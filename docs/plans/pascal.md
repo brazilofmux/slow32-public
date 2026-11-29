@@ -1,6 +1,6 @@
 # ISO 7185 Pascal, self-hosted, on SLOW-32
 
-Status: **plan, nothing built (2026-11-29).**
+Status: **M0 done (2026-11-29): references in place, oracles checked; no compiler yet.**
 
 ## What and why
 
@@ -101,8 +101,38 @@ No binaries are committed.  FPC remains only the seed and an oracle.
 - The usual engine gates (four engines, memcheck) apply to `p7`'s output
   like anyone else's.
 
-The P5 sources go under `~/refs/pascal-p5`, never git, even though they are
-public domain.  That is the same treatment as the other references.
+The P5 sources go under `~/refs/pascal-p5`, never git, the same treatment
+as the other references.  P5 is BSD-2 where it differs from P4 and public
+domain where it is P4's.  The PAT's own header says "All rights reserved".
+
+### What M0 found (2026-11-29)
+
+- **Pascal-P5** is cloned at `~/refs/pascal-p5/p5` (SourceForge git,
+  f730c1c0, December 2022).
+  - `source/pcom.pas` (6,771 lines) and `source/pint.pas` (3,168 lines) are
+    the compiler and the interpreter.
+  - `standard_tests/` holds the PAT (3,725 lines) and 427 PRT programs.
+    Each comes with `.inp` (input), `.ecp` (P5's listing: error count and
+    error numbers) and `.cmp` (P5's run output).  Some PRT cases are errors
+    ISO lets an implementation leave undetected (variant checks, 6.5.3.3).
+    P5 itself reports 0 errors on those, so they need a ruling one by one,
+    not a blanket "must refuse".
+- **The PAT's golden output** is `gpc/bit32/standard_tests/iso7185pat.cmp`:
+  P5 with 32-bit integers (built by GPC), 1,353 lines.  It's the 32-bit
+  reference.  A few lines are implementation-defined (default field widths,
+  real formatting) and are masked rather than matched.
+- **FPC 3.2.2 `-Miso` cannot compile the PAT.**  It has three ISO gaps,
+  each found by bisection:
+  1. `label 0` sends FPC into an endless loop in `LABEL_DEC`.  ISO allows
+     labels 0 to 9999.
+  2. A comment opened with `{` and closed with `*)` is legal ISO (6.1.8:
+     either opener, either closer).  FPC holds out for the matching closer
+     and swallows the code that follows.
+  3. A `goto` from a procedure to a label in the main program is refused
+     ("Interprocedural gotos are allowed only to outer subroutines").
+  So FPC stays the seed that bootstraps `p7` and an oracle for our own small
+  tests, and the compiler's own source avoids those three things.  The PAT
+  is judged against P5's recorded output, not against FPC.
 
 ## Milestones
 
