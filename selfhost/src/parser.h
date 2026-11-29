@@ -941,6 +941,7 @@ static Node *parse_primary(void);
 static int parse_type(void);
 static int ps_fp_store(int *ptys, int *pctys, int np);
 static int ps_enum_value(void);
+static void ps_enum_body(void);
 static int ps_array_size(void);
 
 /* --- Utilities --- */
@@ -2168,7 +2169,6 @@ static int parse_type(void) {
     int arr_last;
     int arr_dims[16];      /* a member array's dimensions, as written */
     int arr_sub;
-    int val;
     int flex_member;
     int first_decl;
     char nm[256];
@@ -2274,25 +2274,7 @@ static int parse_type(void) {
     else if (lex_tok == TK_ENUM) {
         next();
         if (lex_tok == TK_IDENT) next();
-        if (lex_tok == TK_LBRACE) {
-            expect(TK_LBRACE);
-            val = 0;
-            while (lex_tok != TK_RBRACE && lex_tok != TK_EOF) {
-                if (lex_tok != TK_IDENT) p_error("expected enum constant name");
-                ps_consts_room(ps_nconsts + 1);
-                ps_cname[ps_nconsts] = strdup(lex_str);
-                next();
-                if (lex_tok == TK_ASSIGN) {
-                    next();
-                    val = ps_enum_value();
-                }
-                ps_cval[ps_nconsts] = val;
-                ps_nconsts = ps_nconsts + 1;
-                val = val + 1;
-                if (lex_tok == TK_COMMA) next();
-            }
-            expect(TK_RBRACE);
-        }
+        if (lex_tok == TK_LBRACE) ps_enum_body();
         ty = TY_INT;
         ckhint = CT_ENUM;
     }
@@ -5164,13 +5146,14 @@ static void ps_member_static_assert(void) {
  * label (6.8.4.2p3), an enumerator's value (6.7.2.2p2): typed by sema
  * first, then evaluated as before.  case 1.5 was 1, and E = 2.5 was 2. */
 static int parse_const_ll_hi(int *lo);
-static void ps_require_integer_const(char *what) {
+static int ps_require_integer_const(char *what) {
     Node *n;
     ps_lex_mark();
     n = parse_conditional();
     sema_expr(n);
     ps_lex_rewind();
     if (!ct_is_integer(sema_vty(n))) p_error(what);
+    return sema_vty(n);
 }
 
 static int ps_case_value(int *lo) {
@@ -5178,9 +5161,55 @@ static int ps_case_value(int *lo) {
     return parse_const_ll_hi(lo);
 }
 
+/* 6.7.2.2p2: an enumerator's value is representable as int.  t is the
+ * constant's type, lo and hi its value as parse_const_ll_hi gives it.
+ * BIG = 0x100000000LL was 0 and the next enumerator 1, with no word. */
+static int ps_enum_fits(int t, int lo, int hi) {
+    if (ct_sizeof(t) > 4) {
+        if (ct_is_unsigned(t)) return hi == 0 && lo >= 0;
+        if (lo < 0) return hi == -1;
+        return hi == 0;
+    }
+    if (ct_is_unsigned(t) && ct_sizeof(t) == 4) return lo >= 0;
+    return 1;
+}
+
 static int ps_enum_value(void) {
-    ps_require_integer_const("enumerator value is not an integer constant expression");
-    return parse_const_int();
+    int t;
+    int lo;
+    int hi;
+    t = ps_require_integer_const("enumerator value is not an integer constant expression");
+    hi = parse_const_ll_hi(&lo);
+    if (!ps_enum_fits(t, lo, hi)) p_error("enumerator value is not representable as int");
+    return lo;
+}
+
+/* An enum's { ... } list: each enumerator's value is the one given, or
+ * the previous one plus one -- which must not pass INT_MAX either. */
+static void ps_enum_body(void) {
+    int val;
+    int ovf;
+    expect(TK_LBRACE);
+    val = 0;
+    ovf = 0;
+    while (lex_tok != TK_RBRACE && lex_tok != TK_EOF) {
+        if (lex_tok != TK_IDENT) p_error("expected enum constant name");
+        ps_consts_room(ps_nconsts + 1);
+        ps_cname[ps_nconsts] = strdup(lex_str);
+        next();
+        if (lex_tok == TK_ASSIGN) {
+            next();
+            val = ps_enum_value();
+        } else if (ovf) {
+            p_error("enumerator value overflows int");
+        }
+        ps_cval[ps_nconsts] = val;
+        ps_nconsts = ps_nconsts + 1;
+        ovf = val == 0x7fffffff;
+        val = val + 1;
+        if (lex_tok == TK_COMMA) next();
+    }
+    expect(TK_RBRACE);
 }
 
 /* Parse a compile-time constant integer (for initializers and array

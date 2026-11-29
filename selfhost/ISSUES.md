@@ -4231,7 +4231,7 @@ stores too, so the check no longer shows the pass at work.  A test of
 the zero-argument case was tried the same way and dropped for that
 reason.
 
-### 121. [OPEN 2026-11-29] Nine constraint violations stage08 cc accepts
+### 121. [OPEN 2026-11-29] Nine constraint violations stage08 cc accepted (one fixed)
 
 The c-conformance survey's ACCEPTS verdicts: invalid C11 that clang
 (`-std=c11 -pedantic-errors`) refuses and stage08 builds.  They are listed
@@ -4243,9 +4243,16 @@ re-judges it, and a fix is recorded with `--update`.
 
 Worst first:
 
-1. `6.7.2.2-enum-too-big` (6.7.2.2p2): `enum e { BIG = 0x100000000LL, NEXT };`
-   -- **silent wrong values**: stage08 makes `BIG` 0 and `NEXT` 1, with no
-   diagnostic.  (C23 allows wider enums; C11 requires `int`.)
+1. **[FIXED 2026-11-29]** `6.7.2.2-enum-too-big` (6.7.2.2p2): `enum e { BIG =
+   0x100000000LL, NEXT };` -- silent wrong values: stage08 made `BIG` 0 and
+   `NEXT` 1, with no diagnostic.  ps_enum_value (parser.h) now takes the
+   constant's type from sema and its full value from parse_const_ll_hi and
+   refuses one int cannot represent ("enumerator value is not representable
+   as int"); the enumerator list moved out of parse_type into ps_enum_body,
+   which also refuses the implicit increment past INT_MAX ("enumerator value
+   overflows int").  New probes 6.7.2.2-enum-unsigned-too-big (`0x80000000`
+   is an unsigned int) and 6.7.2.2-enum-overflow-implicit; 24 values agree
+   with clang -std=c11 -pedantic-errors, refused or accepted.
 2. `6.7.3-discard-qualifier` (6.5.16.1p1): `int *p = &c;` with `const int c`
    -- the initializer discards `const`.
 3. `6.5.16.1-assign-drop-const` (6.5.16.1p1): the same as an assignment,

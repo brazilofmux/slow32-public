@@ -387,8 +387,10 @@
 6.7.2.1-struct-layout PASS
 6.7.2.2-enum PASS
 6.7.2.2-enum-nonconst DIAG
+6.7.2.2-enum-overflow-implicit DIAG
 6.7.2.2-enum-scope PASS
-6.7.2.2-enum-too-big ACCEPTS
+6.7.2.2-enum-too-big DIAG
+6.7.2.2-enum-unsigned-too-big DIAG
 6.7.2.3-block-tag-shadow PASS
 6.7.2.3-enum-forward ACCEPTS
 6.7.2.3-redefinition DIAG
