@@ -1,6 +1,6 @@
 # ISO 7185 Pascal, self-hosted, on SLOW-32
 
-Status: **M0 done (2026-11-29): references in place, oracles checked; no compiler yet.**
+Status: **M1 done (2026-11-29).**  See `pascal/README.md` for what p7 takes.
 
 ## What and why
 
@@ -138,10 +138,26 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
 
 - **M0:** P5 in `~/refs`.  Host FPC `-Miso` runs the PAT, which checks the
   oracle itself.  `pascal/` skeleton and test harness.
-- **M1:** integer, boolean, char, constants and variables; `if`, `while`,
-  `repeat`, `for`, `case`; procedures and functions, nested, with value and
-  `var` parameters, through static links; `write`/`writeln`.  Small programs
-  run on SLOW-32 and match FPC.
+- **M1 (done 2026-11-29):** integer, boolean, char, constants and variables;
+  `if`, `while`, `repeat`, `for`, `case`, local `goto`; procedures and
+  functions, nested, with value and `var` parameters, through static links;
+  `write`/`writeln`.  17 tests: 7 programs that print what FPC's builds
+  print (one hand-checked where FPC is wrong), 2 run-time errors, 8 programs
+  that must be refused.  Clean under `slow32 -m`.
+
+  Decisions made along the way:
+  - The run-time library is built by clang for now, in the tree's ordinary
+    universe.  Building it with stage08 cc, so the kit can carry it, comes
+    with the kit.
+  - p7 stops at the first error, as Turbo Pascal does.  The listing goes to
+    `output`.  The assembly ends with `# p7: N errors`, which `compile.sh`
+    checks, because ISO 7185 has no way to set an exit status.
+  - The default field widths are P5's: integer 11, boolean 5, char 1.
+    Booleans print as `True` and `False`, P5's case.  The PAT golden is
+    P5's.
+  - Forward conditional jumps are a short branch around a `jal`, since a
+    one-pass compiler can't know whether the target is within 4 KB.  A
+    backward one is a single branch when it's in range.
 - **M2:** enumerations, subranges, arrays (packed or not), records with
   variants, `with`, pointers with `new`/`dispose`, and sets.
 - **M3:** real; text files, `read`/`readln`, `get`/`put` and `f^`; non-local

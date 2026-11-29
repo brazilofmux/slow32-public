@@ -1,0 +1,8 @@
+[  abc][abc][   x]
+[    42][   -42][42][-42][  0]
+[      7][    pad]
+it's 'quoted'
+[a b]
+no newline yet
+
+exit 0
