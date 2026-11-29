@@ -87,7 +87,11 @@ begin
    81: write(output, 'too many real constants');
    82: write(output, 'file expected');
    83: write(output, 'a text file expected');
-   84: write(output, 'a file is passed as a variable parameter only')
+   84: write(output, 'a file is passed as a variable parameter only');
+   85: write(output, 'procedure or function not congruent with the parameter');
+   86: write(output, 'too many parameters in one list');
+   87: write(output, 'packed array expected');
+   88: write(output, 'unpacked array expected')
    end
 end;
 
@@ -481,7 +485,8 @@ begin
       npar := 0;
       nw := 0;
       par := 0;
-      fwd := false
+      fwd := false;
+      isformal := false
    end;
    pooltop := pooltop + idlen;
    enter := symtop

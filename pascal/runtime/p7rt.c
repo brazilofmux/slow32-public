@@ -28,6 +28,8 @@
  *   p7_scmp(a, b, n)         two strings of n characters: <0, 0 or >0
  *   p7_round(x)              round(x)
  *   p7_ln(x), p7_sqrt(x)     ln and sqrt, with ISO's errors
+ *   p7_pack(src, dst, n, ss, ds)   pack and unpack: n elements of ss bytes
+ *                            to ds bytes (a word and a byte differ)
  *
  * Sets are 32 bytes, element k at bit k % 32 of word k / 32 (the code p7
  * emits for "in" reads them so):
@@ -569,4 +571,19 @@ double p7_rdr(p7file *f)
 #undef TAKE
     buf[n] = 0;
     return strtod(buf, 0);
+}
+
+void p7_pack(const unsigned char *src, unsigned char *dst, int n, int ss, int ds)
+{
+    int k;
+    for (k = 0; k < n; k++, src += ss, dst += ds) {
+        if (ss == ds)
+            memcpy(dst, src, (size_t)ss);
+        else if (ds == 1)
+            *dst = *src;                    /* little-endian: the low byte */
+        else {
+            memset(dst, 0, (size_t)ds);
+            *dst = *src;
+        }
+    }
 }

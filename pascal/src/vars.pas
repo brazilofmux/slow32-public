@@ -70,5 +70,7 @@ var
    casev: array [1..casemax] of integer;    { case constants seen, all open
                                               case statements }
    casetop: integer;
+   framelow: array [0..scopemax] of integer;  { each open block's lowest
+                                                frame offset }
    level: integer;           { static level of the block being compiled; 0 = program }
    errors: integer;

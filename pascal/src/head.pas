@@ -34,7 +34,7 @@ label
    99;
 
 const
-   maxidlen = 64;      { significant characters in an identifier }
+   maxidlen = 250;     { significant characters in an identifier: all of them }
    strmax = 1024;      { characters in a string constant }
    poolmax = 200000;   { characters of all identifiers in scope }
    symmax = 8000;      { identifiers in scope }
@@ -49,5 +49,6 @@ const
    setmax = 255;       { the largest set element }
    realmax = 4000;     { real constants }
    ppmax = 32;         { program parameters }
+   plistmax = 64;      { parameters in one list }
    nkw = 35;           { reserved words }
-   nerr = 84;          { error messages }
+   nerr = 88;          { error messages }

@@ -56,7 +56,7 @@ end;
 procedure constant(var t, v: integer);
 var
    signed, neg: boolean;
-   s: integer;
+   s, i: integer;
 begin
    signed := (sy = splus) or (sy = sminus);
    neg := sy = sminus;
@@ -76,9 +76,17 @@ begin
       v := syms[s].val;
       getsym
    end else if (sy = sstring) and not signed then begin
-      if strlen <> 1 then error(32);
-      t := tchar;
-      v := ord(strbuf[1]);
+      if strlen = 1 then begin
+         t := tchar;
+         v := ord(strbuf[1])
+      end else begin
+         { a string constant: its characters kept in parpool }
+         t := strtype(strlen);
+         if parpooltop + strlen > poolmax then error(51);
+         for i := 1 to strlen do parpool[parpooltop + i] := strbuf[i];
+         v := parpooltop + 1;
+         parpooltop := parpooltop + strlen
+      end;
       getsym
    end else
       error(28);
@@ -127,7 +135,7 @@ function typeden: integer; forward;
 { fields of record rec from offset off; last is the field to link after }
 procedure fieldlist(rec: integer; var off, last: integer);
 var
-   first, f, t, k, start, maxoff, tagt, v, vt: integer;
+   first, lastf, f, t, k, start, maxoff, tagt, v, vt: integer;
    more, done: boolean;
    tagname: packed array [1..maxidlen] of char;
    taglen: integer;
@@ -162,8 +170,9 @@ begin
          getsym
       end;
       expect(scolon, 14);
+      lastf := fldtop;           { a nested record's fields come after }
       t := typeden;
-      for f := first to fldtop do begin
+      for f := first to lastf do begin
          flds[f].typ := t;
          flds[f].off := off;
          off := off + round4(typs[t].size)
@@ -606,10 +615,27 @@ begin
    end
 end;
 
+{ parameter lists a (na of them) and b (nb) are congruent (ISO 6.6.3.6) }
+function congruent(a, na, b, nb: integer): boolean;
+var
+   i: integer;
+   c: boolean;
+begin
+   c := na = nb;
+   i := 0;
+   while c and (i < na) do begin
+      c := (pars[a + i].kind = pars[b + i].kind) and (pars[a + i].typ = pars[b + i].typ);
+      if c and (pars[a + i].kind >= 2) then
+         c := congruent(pars[a + i].sub, pars[a + i].nsub, pars[b + i].sub, pars[b + i].nsub);
+      i := i + 1
+   end;
+   congruent := c
+end;
+
 { a call of the procedure or function s, its identifier already read }
 procedure call(s: integer; var x: item);
 var
-   save, mark, n, p, t: integer;
+   save, mark, n, p, t, v: integer;
    a: item;
    done: boolean;
 begin
@@ -621,7 +647,18 @@ begin
          if n >= syms[s].npar then error(35);
          p := syms[s].par + n;
          t := pars[p].typ;
-         if pars[p].isvar then begin
+         if pars[p].kind >= 2 then begin
+            { a procedure or function, passed with its static link }
+            v := declared;
+            if pars[p].kind = 2 then begin
+               if syms[v].cls <> cproc then error(85)
+            end else if syms[v].cls <> cfunc then error(85);
+            if syms[v].typ <> t then error(85);
+            if not congruent(syms[v].par, syms[v].npar, pars[p].sub, pars[p].nsub) then
+               error(85);
+            getsym;
+            gprocarg(v)
+         end else if pars[p].isvar then begin
             variable(a);
             if a.typ <> t then error(29);
             if a.pk then error(74);
@@ -644,7 +681,8 @@ begin
       getsym
    end;
    if n <> syms[s].npar then error(35);
-   gcall(syms[s].adr, syms[s].lev + 1, save, mark);
+   if syms[s].isformal then gcallformal(syms[s].lev, syms[s].adr, save, mark)
+   else gcall(syms[s].adr, syms[s].lev + 1, save, mark);
    if syms[s].cls = cfunc then begin
       x.typ := syms[s].typ;
       gresult(x)
@@ -795,7 +833,7 @@ end;
 
 procedure factor(var x: item);
 var
-   s: integer;
+   s, i: integer;
 begin
    if sy = snumber then begin
       mkconst(x, tint, ival);
@@ -833,8 +871,15 @@ begin
       else begin
          s := declared;
          getsym;
-         if syms[s].cls = cconst then mkconst(x, syms[s].typ, syms[s].val)
-         else if syms[s].cls = cvar then designator(s, x)
+         if syms[s].cls = cconst then begin
+            if isstring(syms[s].typ) then begin
+               strlen := typs[syms[s].typ].hi;
+               for i := 1 to strlen do strbuf[i] := parpool[syms[s].val + i - 1];
+               gstrlit(x);
+               x.typ := syms[s].typ
+            end else
+               mkconst(x, syms[s].typ, syms[s].val)
+         end else if syms[s].cls = cvar then designator(s, x)
          else if syms[s].cls = cfunc then call(s, x)
          else if syms[s].cls = cstdfunc then stdfunc(syms[s].val, x)
          else error(33)
@@ -1028,8 +1073,52 @@ begin
    if not isfile(f.typ) then error(82)
 end;
 
-{ write writeln new dispose read readln reset rewrite get put page:
-  codes 1 to 11 }
+{ the bytes of an element of array type t }
+function elsize(t: integer): integer;
+begin
+   if typs[t].pk then elsize := 1 else elsize := round4(typs[typs[t].base].size)
+end;
+
+{ the arrays of pack or unpack agree: x unpacked, y packed; returns the
+  number of elements y has }
+function packcheck(var x, y: item): integer;
+var
+   n: integer;
+begin
+   if typs[x.typ].form <> farray then error(88);
+   if typs[x.typ].pk then error(88);
+   if not compatible(typs[x.typ].base, typs[y.typ].base) then error(29);
+   n := typs[y.typ].hi - typs[y.typ].lo + 1;
+   if n > typs[x.typ].hi - typs[x.typ].lo + 1 then error(53);
+   packcheck := n
+end;
+
+{ pack or unpack's index into the unpacked array x: read and loaded }
+procedure packindex(var x, i: item);
+var
+   m: integer;
+begin
+   if typs[x.typ].form <> farray then error(88);
+   expect(scomma, 56);
+   m := gtempmark;
+   expression(i);
+   if not compatible(i.typ, typs[x.typ].idx) then error(29);
+   if i.mode <> mconst then gload(i);
+   grelease(m)
+end;
+
+{ x := x[i], the first of n elements pack or unpack takes, all within x }
+procedure packelem(var x, i: item; n: integer);
+var
+   t: integer;
+begin
+   t := x.typ;
+   gindex(x, i, typs[t].lo, typs[t].hi - n + 1, round4(typs[typs[t].base].size), false);
+   x.typ := t
+end;
+
+{ write writeln new dispose read readln reset rewrite get put page pack
+  unpack: codes 1 to 13 }
 procedure stdproc(code: integer);
 var
    x, y, f, b: item;
@@ -1119,6 +1208,30 @@ begin
       if not istext(f.typ) then error(83);
       gfilecall('p7_page ', f);
       gfree(f)
+   end else if code >= 12 then begin   { pack, unpack }
+      expect(slparen, 16);
+      if code = 12 then begin
+         variable(x);                  { pack(a, i, z) }
+         packindex(x, b);
+         expect(scomma, 56);
+         variable(y);
+         if typs[y.typ].form <> farray then error(87);
+         t := packcheck(x, y);
+         v := elsize(x.typ);
+         packelem(x, b, t);
+         gpack(x, y, t, v, elsize(y.typ))
+      end else begin
+         variable(y);                  { unpack(z, a, i) }
+         if typs[y.typ].form <> farray then error(87);
+         expect(scomma, 56);
+         variable(x);
+         t := packcheck(x, y);
+         v := elsize(x.typ);
+         packindex(x, b);
+         packelem(x, b, t);
+         gpack(y, x, t, elsize(y.typ), v)
+      end;
+      expect(srparen, 17)
    end else begin                      { reset rewrite get put }
       expect(slparen, 16);
       filearg(f);
@@ -1300,9 +1413,17 @@ begin
    end else if sy = sgoto then begin
       getsym;
       if sy <> snumber then error(41);
-      l := findlab(ival);
-      if l = 0 then error(38);
-      gjump(labs[l].alab);
+      i := 0;
+      l := labtop;
+      while l > 0 do
+         if labs[l].num = ival then begin
+            i := l;
+            l := 0
+         end else
+            l := l - 1;
+      if i = 0 then error(38);
+      if labs[i].lev = level then gjump(labs[i].alab)
+      else gnonlocal(labs[i].alab, labs[i].lev, framelow[labs[i].lev]);
       getsym
    end else if sy = swith then begin
       getsym;
@@ -1343,6 +1464,7 @@ begin
       if labtop = labmax then error(42);
       labtop := labtop + 1;
       labs[labtop].num := ival;
+      labs[labtop].lev := level;
       labs[labtop].alab := gnewlabel;
       labs[labtop].defined := false;
       getsym;
@@ -1440,23 +1562,134 @@ end;
 
 procedure block(fsym: integer); forward;
 
-{ a parameter of procedure s, into the symbol table again from pars }
-procedure reenter(p, i: integer);
+{ a parameter of a procedure, into the symbol table again from pars }
+procedure reenter(p: integer);
 var
    k, n: integer;
 begin
    idlen := pars[p].len;
    for k := 1 to idlen do idbuf[k] := parpool[pars[p].name + k - 1];
-   n := enter(cvar);
+   if pars[p].kind = 2 then n := enter(cproc)
+   else if pars[p].kind = 3 then n := enter(cfunc)
+   else n := enter(cvar);
    syms[n].typ := pars[p].typ;
    syms[n].isvarpar := pars[p].isvar;
-   syms[n].adr := pars[p].slot
+   syms[n].adr := pars[p].slot;
+   if pars[p].kind >= 2 then begin
+      syms[n].isformal := true;
+      syms[n].par := pars[p].sub;
+      syms[n].npar := pars[p].nsub;
+      syms[n].nw := pars[p].subnw
+   end
+end;
+
+{ the formal parameter list of routine s, if any, and a function's result
+  type: its parameters into the current scope, their entries into pars }
+procedure formals(s: integer; isfunc: boolean);
+var
+   i, k, n, nw, t, first, p, nm, ln: integer;
+   isvar, isproc, done: boolean;
+   plist: array [1..plistmax] of parrec;
+begin
+   n := 0;
+   nw := 0;
+   if sy = slparen then begin
+      getsym;
+      repeat
+         isvar := sy = svar;
+         if isvar then getsym;
+         isproc := (sy = sprocedure) or (sy = sfunction);
+         if isproc then begin
+            { procedure name (its parameters) or function ...: type }
+            k := ord(sy = sfunction);
+            getsym;
+            needident;
+            if k = 1 then p := enter(cfunc) else p := enter(cproc);
+            syms[p].isformal := true;
+            nm := keepname;
+            ln := idlen;
+            getsym;
+            openscope;
+            level := level + 1;
+            formals(p, k = 1);
+            closescope;
+            level := level - 1;
+            if n = plistmax then error(86);
+            n := n + 1;
+            plist[n].typ := syms[p].typ;
+            plist[n].isvar := false;
+            plist[n].kind := 2 + k;
+            plist[n].sub := syms[p].par;
+            plist[n].nsub := syms[p].npar;
+            plist[n].subnw := syms[p].nw;
+            plist[n].slot := gparword(nw, 2, false);
+            plist[n].name := nm;
+            plist[n].len := ln
+         end else begin
+            first := symtop + 1;
+            needident;
+            i := enter(cvar);
+            getsym;
+            while sy = scomma do begin
+               getsym;
+               needident;
+               i := enter(cvar);
+               getsym
+            end;
+            expect(scolon, 14);
+            t := typeden;
+            for i := first to symtop do begin
+               syms[i].typ := t;
+               syms[i].isvarpar := isvar;
+               if n = plistmax then error(86);
+               n := n + 1;
+               plist[n].typ := t;
+               plist[n].isvar := isvar;
+               plist[n].kind := ord(isvar);
+               plist[n].sub := 0;
+               plist[n].nsub := 0;
+               plist[n].subnw := 0;
+               if not isvar and (t = treal) then
+                  plist[n].slot := gparword(nw, 2, true)
+               else
+                  plist[n].slot := gparword(nw, 1, false);
+               if parpooltop + syms[i].len > poolmax then error(51);
+               plist[n].name := parpooltop + 1;
+               plist[n].len := syms[i].len;
+               for k := 0 to syms[i].len - 1 do
+                  parpool[parpooltop + 1 + k] := pool[syms[i].name + k];
+               parpooltop := parpooltop + syms[i].len
+            end
+         end;
+         done := sy <> ssemicolon;
+         if not done then getsym
+      until done;
+      expect(srparen, 17)
+   end;
+   { the list goes into pars in one piece, after any procedural parameter's
+     own; the words' addresses, now that their number is known }
+   if partop + n > parmax then error(50);
+   syms[s].par := partop + 1;
+   syms[s].npar := n;
+   syms[s].nw := nw;
+   for i := 1 to n do begin
+      plist[i].slot := gparadr(plist[i].slot, nw);
+      pars[partop + i] := plist[i];
+      syms[scopesym[scopetop] + i - 1].adr := plist[i].slot
+   end;
+   partop := partop + n;
+   if isfunc then begin
+      expect(scolon, 14);
+      t := typeden;
+      if not isscalar(t) then error(79);
+      syms[s].typ := t
+   end
 end;
 
 procedure procdecl(isfunc: boolean);
 var
-   s, i, k, n, nw, t, first: integer;
-   isvar, done, body: boolean;
+   s, i: integer;
+   body: boolean;
 begin
    getsym;
    needident;
@@ -1475,67 +1708,9 @@ begin
    level := level + 1;
    if body then begin
       if (sy = slparen) or (sy = scolon) then error(55);
-      for i := 0 to syms[s].npar - 1 do reenter(syms[s].par + i, i)
-   end else begin
-      syms[s].par := partop + 1;
-      n := 0;
-      nw := 0;
-      if sy = slparen then begin
-         getsym;
-         repeat
-            isvar := sy = svar;
-            if isvar then getsym;
-            if (sy = sprocedure) or (sy = sfunction) then error(32);
-            first := symtop + 1;
-            needident;
-            i := enter(cvar);
-            getsym;
-            while sy = scomma do begin
-               getsym;
-               needident;
-               i := enter(cvar);
-               getsym
-            end;
-            expect(scolon, 14);
-            t := typeden;
-            for i := first to symtop do begin
-               syms[i].typ := t;
-               syms[i].isvarpar := isvar;
-               if partop = parmax then error(50);
-               partop := partop + 1;
-               pars[partop].typ := t;
-               pars[partop].isvar := isvar;
-               if not isvar and (t = treal) then
-                  pars[partop].slot := gparword(nw, 2, true)
-               else
-                  pars[partop].slot := gparword(nw, 1, false);
-               if parpooltop + syms[i].len > poolmax then error(51);
-               pars[partop].name := parpooltop + 1;
-               pars[partop].len := syms[i].len;
-               for k := 0 to syms[i].len - 1 do
-                  parpool[parpooltop + 1 + k] := pool[syms[i].name + k];
-               parpooltop := parpooltop + syms[i].len;
-               n := n + 1
-            end;
-            done := sy <> ssemicolon;
-            if not done then getsym
-         until done;
-         expect(srparen, 17)
-      end;
-      syms[s].npar := n;
-      syms[s].nw := nw;
-      { the parameter words' addresses, now that their number is known }
-      for i := 0 to n - 1 do begin
-         pars[syms[s].par + i].slot := gparadr(pars[syms[s].par + i].slot, nw);
-         syms[scopesym[scopetop] + i].adr := pars[syms[s].par + i].slot
-      end;
-      if isfunc then begin
-         expect(scolon, 14);
-         t := typeden;
-         if not isscalar(t) then error(79);
-         syms[s].typ := t
-      end
-   end;
+      for i := 0 to syms[s].npar - 1 do reenter(syms[s].par + i)
+   end else
+      formals(s, isfunc);
    expect(ssemicolon, 12);
    if isdirective('forward  ') then begin
       if body then error(10);
@@ -1554,6 +1729,7 @@ procedure block;
 var
    nextadr, i, k, t: integer;
 begin
+   active[level] := fsym;
    if fsym = 0 then nextadr := 0
    else begin
       nextadr := gframestart(syms[fsym].nw);
@@ -1561,21 +1737,22 @@ begin
       for i := 0 to syms[fsym].npar - 1 do begin
          k := scopesym[scopetop] + i;
          t := syms[k].typ;
-         if not syms[k].isvarpar and not isscalar(t) then begin
-            nextadr := nextadr - round4(typs[t].size);
-            syms[k].adr := nextadr
-         end
+         if syms[k].cls = cvar then
+            if not syms[k].isvarpar and not isscalar(t) then begin
+               nextadr := nextadr - round4(typs[t].size);
+               syms[k].adr := nextadr
+            end
       end
    end;
    if sy = slabel then labelpart;
    if sy = sconst then constpart;
    if sy = stype then typepart;
    if sy = svar then varpart(nextadr);
+   framelow[level] := nextadr;
    while (sy = sprocedure) or (sy = sfunction) do procdecl(sy = sfunction);
    for i := scopesym[scopetop] to symtop do
       if (syms[i].cls = cproc) or (syms[i].cls = cfunc) then
          if syms[i].fwd then error(47);
-   active[level] := fsym;
    if fsym = 0 then begin
       gmainentry(syms[inputsym].adr, syms[outputsym].adr);
       for i := 1 to pptop do
@@ -1585,8 +1762,9 @@ begin
       for i := 0 to syms[fsym].npar - 1 do begin
          k := scopesym[scopetop] + i;
          t := syms[k].typ;
-         if not syms[k].isvarpar and not isscalar(t) then
-            gcopyin(pars[syms[fsym].par + i].slot, syms[k].adr, typs[t].size)
+         if syms[k].cls = cvar then
+            if not syms[k].isvarpar and not isscalar(t) then
+               gcopyin(pars[syms[fsym].par + i].slot, syms[k].adr, typs[t].size)
       end;
       for i := scopesym[scopetop] + syms[fsym].npar to symtop do
          if syms[i].cls = cvar then
@@ -1739,7 +1917,11 @@ begin
    s := stdid('put      ', cstdproc);
    syms[s].val := 10;
    s := stdid('page     ', cstdproc);
-   syms[s].val := 11
+   syms[s].val := 11;
+   s := stdid('pack     ', cstdproc);
+   syms[s].val := 12;
+   s := stdid('unpack   ', cstdproc);
+   syms[s].val := 13
 end;
 
 begin { compiler }

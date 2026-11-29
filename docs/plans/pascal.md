@@ -1,6 +1,6 @@
 # ISO 7185 Pascal, self-hosted, on SLOW-32
 
-Status: **M2 done (2026-11-29).**  See `pascal/README.md` for what p7 takes.
+Status: **M3 done (2026-11-29), and the PAT passes: M4's first half.**  See `pascal/README.md` for what p7 takes.
 
 ## What and why
 
@@ -180,10 +180,33 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
     checked.  There's no switch to turn them off yet.
   - `new(p, tags)` and `dispose(p, tags)` accept the tags and allocate the
     whole record.
-- **M3:** real; text files, `read`/`readln`, `get`/`put` and `f^`; non-local
-  `goto`; procedural and functional parameters; `pack`/`unpack`; the
-  standard functions.
-- **M4:** the PAT passes, and the PRT is refused.
+- **M3 (done 2026-11-29):** real; text files, `read`/`readln`, `get`/`put`
+  and `f^`; non-local `goto`; procedural and functional parameters;
+  `pack`/`unpack`; the standard functions.  48 tests, all passing.
+
+  Decisions made along the way:
+  - `real` is a double, in an even-odd register pair; a slot is skipped when
+    needed.  Arguments are laid out as words, a real's two at an odd word
+    number, so the pairs line up; the callee copies its parameter words
+    into one contiguous area.  Neither assembler takes `.double`, so the
+    compiler makes the IEEE bits itself: exactly (one correctly rounded
+    operation) for up to 15 digits and a power of ten up to 22, and within a
+    few units in the last place beyond that.  The compiler's source does
+    real arithmetic only for this, and S/370 will need its own (hex floating
+    point).
+  - Real output follows P5: default width 22, two exponent digits at least.
+  - A file variable is 32 bytes the run-time owns, then `f^`.  Reading is
+    lazy, and a text file's last line reads as ended even when it isn't
+    (FPC differs; that test is hand-checked).  Program parameters bind to
+    the command-line arguments in order; other files are temporary.
+  - A procedural parameter is two words, the code address and the static
+    link.  A `goto` out of a procedure walks the static links to the target
+    frame and resets the stack pointer from that block's frame size.
+  - The compiler's own source must never lean on `and`/`or`
+    short-circuiting: an ISO compiler may evaluate both operands.
+- **M4:** the PAT passes (`tests/run-pat.sh`, done 2026-11-29: 1,346 lines,
+  P5's own output exactly, the same on the DBT, `slow32` and `slow32-fast`,
+  clean under `slow32 -m`), and the PRT is refused.
 - **M5:** the self-host fixed point.
 - **M6:** `p7` builds P5, and that P5 passes the PAT.
 - **After:** level 1 (conformant arrays), the optimiser, then pc370.  Turbo

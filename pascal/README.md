@@ -1,22 +1,24 @@
 # pascal — p7, ISO 7185 Pascal for SLOW-32
 
-Status: **M2 (2026-11-29).**  p7 compiles integer, boolean and char;
-enumerations and subranges; arrays of any ordinal index and any number of
-dimensions, packed arrays of char as strings (assignment, comparison,
-`write`); records with variant parts and `with`; pointers with `new`,
-`dispose` and `nil`, including a pointer type naming a record declared
-later; sets of up to 256 elements with constructors, `+ - *`, the
-relations and `in`.  Every statement but a `goto` out of a procedure;
-procedures and functions nested to any depth, recursive and `forward`,
-value and `var` parameters of any type and number.  Index, subrange, nil
-and `case` errors are caught at run time.  `and` and `or` short-circuit,
-as in Turbo Pascal.  It stops at the first error.  What comes next is in
-`docs/plans/pascal.md`.
+Status: **M3 (2026-11-29): all of ISO 7185 level 0.  The Pascal
+Acceptance Test (Pascal-P5's iso7185pat.pas, 3,725 lines through every
+feature of the standard) compiles, runs, and prints exactly what P5 itself
+prints, line for line.**  integer, real (double), boolean, char,
+enumerations and subranges; arrays, packed arrays and strings, records with
+variants, sets, pointers, files and text files with `input`, `output` and
+program parameters bound to command-line arguments; every statement, `goto`
+out of procedures included; procedures and functions nested to any depth,
+with value, `var`, procedural and functional parameters; all the required
+procedures and functions, `pack` and `unpack` among them.  Index, subrange,
+nil, `case`, file and arithmetic errors are caught at run time.  `and` and
+`or` short-circuit, as in Turbo Pascal.  It stops at the first error.  What
+comes next is in `docs/plans/pascal.md`.
 
     ./build.sh                    # out/p7 (seeded by fpc -Miso) and out/p7rt.s32o
     ./compile.sh prog.pas prog.s32x
     tools/dbt/slow32-dbt prog.s32x
     tests/run-tests.sh            # every test; --update re-takes FPC's answers
+    tests/run-pat.sh              # the PAT against P5's own output (needs ~/refs)
 
 ## How it is built
 

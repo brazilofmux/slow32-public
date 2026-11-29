@@ -1602,3 +1602,91 @@ begin
    x.mode := mreg;
    x.pk := false
 end;
+
+{ -------------------------------------------- non-local goto, procedures }
+
+{ goto label lab of the block at level tlev, whose lowest frame offset is
+  low: back to its frame, its stack as at a statement, then the jump }
+procedure gnonlocal(lab, tlev, low: integer);
+var
+   k: integer;
+begin
+   emitld('ldw     ', 1, 30, offsl);
+   for k := 1 to level - tlev - 1 do emitld('ldw     ', 1, 1, offsl);
+   emitr('add     ', 30, 1, 0);
+   if tlev = 0 then
+      emiti('addi    ', 29, 30, -80)
+   else
+      addimm(29, 30, -((-low + 7) div 8 * 8));
+   gjump(lab)
+end;
+
+{ the address of the frame slot adr of level l, into r2 }
+procedure gslot(l, adr: integer);
+var
+   k: integer;
+begin
+   if l = level then
+      addimm(2, 30, adr)
+   else begin
+      emitld('ldw     ', 2, 30, offsl);
+      for k := 1 to level - l - 1 do emitld('ldw     ', 2, 2, offsl);
+      addimm(2, 2, adr)
+   end
+end;
+
+{ call the procedural parameter in slot adr of level l: its code address
+  and static link are the slot's two words }
+procedure gcallformal(l, adr, save, mark: integer);
+var
+   n: integer;
+begin
+   n := rh;
+   gslot(l, adr);
+   emitld('ldw     ', 1, 2, 0);
+   emitld('ldw     ', 2, 2, 4);
+   gargs;
+   emiti('jalr    ', 31, 1, 0);
+   gaftercall(n, save, mark)
+end;
+
+{ procedure s as an argument: two words, its code address and static link }
+procedure gprocarg(s: integer);
+var
+   t, u, k, body: integer;
+begin
+   t := getreg;
+   u := getreg;
+   if syms[s].isformal then begin
+      gslot(syms[s].lev, syms[s].adr);
+      emitld('ldw     ', t, 2, 0);
+      emitld('ldw     ', u, 2, 4)
+   end else begin
+      wop('lui     ');
+      writeln(obj, ' r', t:1, ', %hi(.Lp', syms[s].adr:1, ')');
+      wop('addi    ');
+      writeln(obj, ' r', t:1, ', r', t:1, ', %lo(.Lp', syms[s].adr:1, ')');
+      pc := pc + 8;
+      body := syms[s].lev + 1;
+      if level = body - 1 then
+         emitr('add     ', u, 30, 0)
+      else begin
+         emitld('ldw     ', u, 30, offsl);
+         for k := 1 to level - body do emitld('ldw     ', u, u, offsl)
+      end
+   end
+end;
+
+{ pack and unpack: n elements from src to dst, of ss and ds bytes; both
+  addressable items, dst above src }
+procedure gpack(var src, dst: item; n, ss, ds: integer);
+begin
+   gaddrto(3, src);
+   gaddrto(4, dst);
+   loadimm(5, n);
+   loadimm(6, ss);
+   loadimm(7, ds);
+   gcallrt('p7_pack ');
+   gfree(dst);
+   gfree(src)
+end;

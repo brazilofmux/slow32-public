@@ -47,12 +47,18 @@ type
                npar: integer;      { procedure: number of parameters }
                nw: integer;        { procedure: words its parameters take }
                par: integer;       { procedure: index of the first in pars }
-               fwd: boolean        { procedure: declared forward, body to come }
+               fwd: boolean;       { procedure: declared forward, body to come }
+               isformal: boolean   { procedure: a procedural parameter; adr
+                                     holds its code address and static link }
             end;
 
    parrec = record
-               typ: integer;
+               typ: integer;       { its type; a functional one's result }
                isvar: boolean;
+               kind: integer;      { 0 value, 1 variable, 2 procedural,
+                                     3 functional }
+               sub, nsub, subnw: integer;  { procedural: its own parameters,
+                                     as a procedure's par, npar and nw }
                slot: integer;      { its frame address in the callee }
                name: integer;      { first character in parpool }
                len: integer
@@ -88,6 +94,7 @@ type
 
    labrec = record
                num: integer;       { the label as written }
+               lev: integer;       { the level of its block }
                alab: integer;      { its assembly label }
                defined: boolean
             end;
