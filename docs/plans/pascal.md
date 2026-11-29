@@ -1,0 +1,124 @@
+# ISO 7185 Pascal, self-hosted, on SLOW-32
+
+Status: **plan, nothing built (2026-11-29).**
+
+## What and why
+
+A Pascal compiler for ISO 7185 (1983) level 0, written in ISO 7185 Pascal,
+that compiles itself on SLOW-32.  It is the tree's second self-hosting
+chain, and the first that owes nothing to C or to stage08.
+
+The order follows the one fort370 and cobc370 used.  The work lands in
+`~/slow-32` first.  Only after that does a port fork into its own repo
+(`~/pc370` or similar) with an S/370 code generator for MVS 3.8j.  That
+goal sets the target dialect.  ISO 7185 is the 1983 standardisation of
+Jensen and Wirth's language, and Jensen and Wirth is what Pascal on MVS
+meant: Pascal 8000 (AAEC, 1978) is installed on TK5 (`PASCAL.*`
+datasets).
+
+After that, the language is meant to grow toward Turbo Pascal: strings,
+units, `uses`, `crt`-style I/O.  COBOL and Fortran grew the same way.
+ISO 7185 is the floor, not the ceiling.
+
+It also exercises the toolchain in ways C and COBOL do not (see
+`user_language_choices`, the third test):
+
+- nested procedures that reach outer locals, through static links or a
+  display;
+- `goto` out of a nested procedure into an outer one, which unwinds
+  frames;
+- sets as bit vectors (`in`, `+`, `*`, `-`, `<=`);
+- variant records, subranges and range checks, `with`, procedural
+  parameters, and file buffer variables (`f^`, `get`, `put`).
+
+## Rules that keep the S/370 port possible
+
+1. **The compiler's own source stays in strict ISO 7185 level 0.**  That
+   holds even after the language it accepts grows toward Turbo.  No FPC
+   extensions, no strings, no units in the compiler itself.  Then any ISO
+   compiler can build it: FPC `-Miso` on the host today, and Pascal 8000 on
+   MVS later, where it may be able to bootstrap the port.  Pascal 8000
+   predates ISO, so the safe subset is where Jensen and Wirth and ISO
+   overlap; where the two differ, the compiler source avoids the feature.
+2. **One pass, Wirth style.**  Scanner, parser and symbol table, with
+   code generated during the parse through Wirth's "items" (delayed code
+   generation).  This is period-correct and small enough for a 24-bit MVS
+   region.  Turbo Pascal was one-pass too, so the shape holds as the
+   language grows.
+3. **The code generator sits behind a narrow interface.**  ISO 7185 has no
+   modules, so the compiler is built by concatenating source parts:
+   `head.pas` (constants, types, the scanner), `gen-s32.pas` (the code
+   generator), and `parse.pas` (the parser and the main program).  This
+   works because Pascal needs every declaration before its use.  The port
+   swaps `gen-s32.pas` for `gen-370.pas`; the rest is shared.
+4. **The run-time interface is small and written down**, so pc370 can
+   rewrite it in S/370 assembler without reading C.
+
+## Shape on SLOW-32
+
+- **Directory:** `pascal/`, in the tree's ordinary universe.  The front
+  end may use anything on the host, but its output must not depend on
+  the host.
+- **Name:** `p7`, for ISO 7185.  `s32pc` and `ppcs32` are already FPC's.
+- **Output:** SLOW-32 assembly.  slow32asm or `s32-as` assembles it, and
+  the result is linked with crt0, `libp7.s32a` and libc.
+- **Run-time:**
+  - text I/O, with `write` and `read` of integer, real, char, boolean and
+    string constants, field widths and `eof`/`eoln`;
+  - file variables and program parameters (`input` and `output` are stdin
+    and stdout, and other parameters bind to command-line names);
+  - `new`/`dispose`, error stops (range, nil, case, file), and set helpers
+    where they aren't inline.
+  - It's written in C at first and built by stage08 cc, so the kit can
+    carry it.  The parts that can be written in Pascal move into Pascal
+    once the compiler can build them.
+
+## Bootstrap and the self-host gate
+
+1. Host `fpc -Miso` builds `p7` as a native program that writes SLOW-32
+   assembly.
+2. That `p7` compiles `p7.pas` into `p7.s32x`.
+3. `p7.s32x` compiles `p7.pas` into `p7-2.s32x`, and `p7-2.s32x` compiles
+   it into `p7-3.s32x`.  The gate requires the assembly of generation 2 and
+   generation 3 to be identical, which is the same fixed point stage08
+   keeps.
+
+No binaries are committed.  FPC remains only the seed and an oracle.
+
+## Oracles and gates
+
+- **The PAT** (`iso7185pat.pas`, Pascal-P5, public domain).  It's one
+  program that goes through each ISO 7185 feature and must print what it
+  expects.  It's the main conformance gate.
+- **The PRT** (P5's rejection tests).  Each is a program ISO says must be
+  refused, and `p7` must refuse it.  The other side of strictness.
+- **FPC `-Miso`** on the host, as the output oracle for our own tests and
+  for random programs.
+- **Pascal-P5 itself** (`pcom.pas` and `pint.pas`, several thousand lines of
+  ISO Pascal).  `p7` compiles it, and the P5 it builds must then pass the
+  PAT.  It's the large real program, as SQLite is for stage08.
+- **Pascal 8000 on TK5**, later: a period oracle for the S/370 side.
+- The usual engine gates (four engines, memcheck) apply to `p7`'s output
+  like anyone else's.
+
+The P5 sources go under `~/refs/pascal-p5`, never git, even though they are
+public domain.  That is the same treatment as the other references.
+
+## Milestones
+
+- **M0:** P5 in `~/refs`.  Host FPC `-Miso` runs the PAT, which checks the
+  oracle itself.  `pascal/` skeleton and test harness.
+- **M1:** integer, boolean, char, constants and variables; `if`, `while`,
+  `repeat`, `for`, `case`; procedures and functions, nested, with value and
+  `var` parameters, through static links; `write`/`writeln`.  Small programs
+  run on SLOW-32 and match FPC.
+- **M2:** enumerations, subranges, arrays (packed or not), records with
+  variants, `with`, pointers with `new`/`dispose`, and sets.
+- **M3:** real; text files, `read`/`readln`, `get`/`put` and `f^`; non-local
+  `goto`; procedural and functional parameters; `pack`/`unpack`; the
+  standard functions.
+- **M4:** the PAT passes, and the PRT is refused.
+- **M5:** the self-host fixed point.
+- **M6:** `p7` builds P5, and that P5 passes the PAT.
+- **After:** level 1 (conformant arrays), the optimiser, then pc370.  Turbo
+  Pascal grows on top, one feature at a time, each with its own oracle.
