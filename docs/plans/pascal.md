@@ -1,6 +1,6 @@
 # ISO 7185 Pascal, self-hosted, on SLOW-32
 
-Status: **M3 done (2026-11-29), and the PAT passes: M4's first half.**  See `pascal/README.md` for what p7 takes.
+Status: **M4 done (2026-11-29).**  The PAT prints what P5 prints; the PRT is held to recorded verdicts.  See `pascal/README.md` for what p7 takes.
 
 ## What and why
 
@@ -204,9 +204,46 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
     frame and resets the stack pointer from that block's frame size.
   - The compiler's own source must never lean on `and`/`or`
     short-circuiting: an ISO compiler may evaluate both operands.
-- **M4:** the PAT passes (`tests/run-pat.sh`, done 2026-11-29: 1,346 lines,
-  P5's own output exactly, the same on the DBT, `slow32` and `slow32-fast`,
-  clean under `slow32 -m`), and the PRT is refused.
+- **M4 (done 2026-11-29):** the PAT passes (`tests/run-pat.sh`: 1,346
+  lines, P5's own output exactly, the same on the DBT, `slow32` and
+  `slow32-fast`, clean under `slow32 -m`).  The PRT (`tests/run-prt.sh`,
+  verdicts in `tests/prt-verdicts.txt`, a run fails when one p7 caught
+  stops being caught):
+  - all 349 programs P5 refuses at compile time, p7 refuses too;
+  - of the 76 P5 stops at run time, p7 refuses 10 at compile time and
+    stops 43;
+  - the 2 P5 lets run, p7 lets run.
+
+  The 23 run-time errors p7 doesn't catch, all ones ISO 7185 lets an
+  implementation leave undetected:
+  - **use of an undefined value (7):** P5 tracks definedness for every
+    location.  `slow32 -m` does too, beneath the program, but program-level
+    variables are zeroed `.bss` and a dead frame's bytes count as defined,
+    so it doesn't see these;
+  - **variant records (8):** a variant read when another is active, a tag
+    changed under a `var` reference, tags that differ between `new` and
+    `dispose`, a tag of a record `new` gave tags;
+  - **pointers (3):** disposing a block a `var` parameter or a `with` still
+    refers to, and a pointer used after `dispose` (`slow32 -m` reports
+    that one);
+  - **file buffers (2):** `f^` changed or advanced under a `var` reference;
+  - **1909:** `(i = 1) and (a[i] = 'g')` with `i` out of range.  p7's `and`
+    short-circuits (M2), so `a[i]` is never evaluated.
+  Each would need hidden state on records, pointers or files.
+
+  Checks M4 added: a `for` statement's control variable threatened
+  (assigned, passed as `var`, read, reused, or assigned by any routine
+  nested in its block); a `goto` into a statement that doesn't contain it;
+  an identifier used before a local declaration of the same name; a
+  function that never assigns its result; a component of a packed
+  structure or a tag field passed as `var`; variant tags that miss a value
+  of the tag type; a file in a value parameter or another file; a number
+  running into a word (`42div`); string types exactly `char` with an
+  integer index.  At run time: integer overflow on `+ - *`, `sqr`, `succ`
+  and `pred` (3 to 5 instructions each, always on for now); `chr`, `succ`,
+  `pred` and a `for` statement's bounds against their types; set elements
+  outside a set's base; `trunc` too large; field widths and fraction digits
+  below 1; `put` with `f^` undefined; `reset` of a file never written.
 - **M5:** the self-host fixed point.
 - **M6:** `p7` builds P5, and that P5 passes the PAT.
 - **After:** level 1 (conformant arrays), the optimiser, then pc370.  Turbo

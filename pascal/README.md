@@ -1,9 +1,10 @@
 # pascal — p7, ISO 7185 Pascal for SLOW-32
 
-Status: **M3 (2026-11-29): all of ISO 7185 level 0.  The Pascal
+Status: **M4 (2026-11-29): all of ISO 7185 level 0.  The Pascal
 Acceptance Test (Pascal-P5's iso7185pat.pas, 3,725 lines through every
 feature of the standard) compiles, runs, and prints exactly what P5 itself
-prints, line for line.**  integer, real (double), boolean, char,
+prints, line for line; every compile-time error of P5's rejection test
+is refused, and 53 of its 76 run-time errors are caught.**  integer, real (double), boolean, char,
 enumerations and subranges; arrays, packed arrays and strings, records with
 variants, sets, pointers, files and text files with `input`, `output` and
 program parameters bound to command-line arguments; every statement, `goto`
@@ -19,6 +20,7 @@ comes next is in `docs/plans/pascal.md`.
     tools/dbt/slow32-dbt prog.s32x
     tests/run-tests.sh            # every test; --update re-takes FPC's answers
     tests/run-pat.sh              # the PAT against P5's own output (needs ~/refs)
+    tests/run-prt.sh              # P5's 427 rejection tests, held to prt-verdicts.txt
 
 ## How it is built
 

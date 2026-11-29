@@ -14,7 +14,7 @@
  *   p7_wrc(c, w, f)          write(f, c: w), c a char
  *   p7_wrb(b, w, f)          write(f, b: w), b a boolean (0 or 1)
  *   p7_wrs(s, n, w, f)       write(f, s: w), s a string of n characters
- *   p7_wrr(x, w, d, f)       write(f, x: w: d), x a real; d < 0: write(f, x: w)
+ *   p7_wrr(x, w, d, f)       write(f, x: w: d), x a real; d = -maxint: write(f, x: w)
  *   p7_wln(f), p7_page(f)    writeln(f), page(f)
  *   p7_rdi(f), p7_rdc(f), p7_rdr(f)   read(f, v): integer, char, real
  *   p7_rdln(f)               readln(f)
@@ -26,7 +26,8 @@
  *   p7_new(n)                new: n bytes, their address in r1
  *   p7_disp(p, line)         dispose(p)
  *   p7_scmp(a, b, n)         two strings of n characters: <0, 0 or >0
- *   p7_round(x)              round(x)
+ *   p7_round(x), p7_trunc(x) round(x), trunc(x)
+ *   p7_schk(s, lo, hi, line) a set has no element outside lo..hi
  *   p7_ln(x), p7_sqrt(x)     ln and sqrt, with ISO's errors
  *   p7_pack(src, dst, n, ss, ds)   pack and unpack: n elements of ss bytes
  *                            to ds bytes (a word and a byte differ)
@@ -61,7 +62,8 @@ typedef struct p7file {
     int size;       /* bytes in an element */
     int arg;        /* the program argument naming it, or 0 */
     int eoln;       /* text, filled: f^ is the space standing for a line end */
-    int last;       /* text: the last character read was a line end (or none was) */
+    int last;       /* text: the last character read was a line end (or none was);
+                       writing: f^ has been given a value since the last put */
     unsigned char buf[4];
 } p7file;
 
@@ -138,12 +140,19 @@ static void pad(int n, FILE *fp)
         putc(' ', fp);
 }
 
+static void width(int w)
+{
+    if (w < 1)
+        p7_err(22, 0);
+}
+
 void p7_wri(int v, int w, p7file *f)
 {
     char buf[12];
     unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
     int n = 0;
     wfile(f, 0);
+    width(w);
     do {
         buf[n++] = (char)('0' + u % 10);
         u /= 10;
@@ -158,6 +167,7 @@ void p7_wri(int v, int w, p7file *f)
 void p7_wrc(int c, int w, p7file *f)
 {
     wfile(f, 0);
+    width(w);
     pad(w - 1, f->fp);
     putc(c, f->fp);
 }
@@ -167,6 +177,7 @@ void p7_wrc(int c, int w, p7file *f)
 void p7_wrs(const char *s, int n, int w, p7file *f)
 {
     wfile(f, 0);
+    width(w);
     if (w < n)
         n = w;
     pad(w - n, f->fp);
@@ -213,6 +224,12 @@ void p7_err(int code, int line)
         "cannot open the file",
         "a digit was expected",
         "integer too large",
+        "integer overflow",
+        "trunc of a number too large",
+        "put with the file buffer undefined",
+        "field width less than 1",
+        "fraction digits less than 1",
+        "reset of a file never written",
     };
     fflush(stdout);
     fprintf(stderr, "p7: run-time error at line %d: %s\n", line,
@@ -310,6 +327,11 @@ void p7_wrr(double x, int w, int d, p7file *f)
 {
     char buf[400];
     int n, digits;
+    width(w);
+    if (d == -2147483647)     /* no fraction digits given */
+        d = -1;
+    else if (d < 1)
+        p7_err(23, 0);
     if (d < 0) {
         digits = w - 7;
         if (digits < 1)
@@ -372,6 +394,8 @@ static void openf(p7file *f, int size, int text, int writing)
             fclose(f->fp);
         f->fp = fopen(name, writing ? "wb" : "rb");
     } else if (!f->fp) {
+        if (!writing)
+            p7_err(24, 0);
         f->fp = tmpfile();
     } else if (writing) {
         fclose(f->fp);
@@ -390,7 +414,7 @@ static void openf(p7file *f, int size, int text, int writing)
     f->text = text;
     f->size = size;
     f->eoln = 0;
-    f->last = 1;
+    f->last = !writing;
 }
 
 void p7_reset(p7file *f, int size, int text)
@@ -439,6 +463,8 @@ void *p7_fbuf(p7file *f)
 {
     if (f->mode == 1)
         fill(f);
+    else if (f->mode == 2)
+        f->last = 1;        /* f^ is being given a value */
     return f->buf;
 }
 
@@ -469,7 +495,10 @@ void p7_get(p7file *f)
 void p7_put(p7file *f)
 {
     wfile(f, 0);
+    if (!f->last)
+        p7_err(21, 0);
     fwrite(f->buf, 1, (size_t)f->size, f->fp);
+    f->last = 0;
 }
 
 int p7_rdc(p7file *f)
@@ -586,4 +615,20 @@ void p7_pack(const unsigned char *src, unsigned char *dst, int n, int ss, int ds
             *dst = *src;
         }
     }
+}
+
+int p7_trunc(double x)
+{
+    if (!(x < 2147483648.0 && x > -2147483648.0))
+        p7_err(20, 0);
+    return (int)x;
+}
+
+void p7_schk(const unsigned *s, int lo, int hi, int line)
+{
+    int v;
+    for (v = 0; v < 256; v++)
+        if ((s[v >> 5] >> (v & 31)) & 1)
+            if (v < lo || v > hi)
+                p7_err(8, line);
 }

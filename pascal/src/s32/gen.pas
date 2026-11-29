@@ -556,6 +556,85 @@ begin
    gcallrt('p7_err  ')
 end;
 
+{ r := r - lo, then a run-time error unless 0 <= r < n }
+procedure grange(r, lo, n, code: integer);
+var
+   lab: integer;
+begin
+   if lo <> 0 then addimm(r, r, -lo);
+   loadimm(1, n);
+   lab := gnewlabel;
+   emitb('bltu    ', r, 1, lab);
+   grterror(code);
+   glabel(lab)
+end;
+
+{ a run-time error unless lo <= x <= hi; x loaded, and kept }
+procedure gcheck(var x: item; lo, hi: integer);
+var
+   lab: integer;
+begin
+   if lo <> 0 then addimm(2, x.r, -lo) else emitr('add     ', 2, x.r, 0);
+   loadimm(1, hi - lo + 1);
+   lab := gnewlabel;
+   emitb('bltu    ', 2, 1, lab);
+   grterror(5);
+   glabel(lab)
+end;
+
+{ a run-time error (integer overflow) when r2 is negative }
+procedure govfneg;
+var
+   lab: integer;
+begin
+   lab := gnewlabel;
+   emitb('bge     ', 2, 0, lab);
+   grterror(19);
+   glabel(lab)
+end;
+
+{ rd := ra op rb for + - *, an error if the result does not fit; rd is ra
+  or a register free to clobber }
+procedure garith(o: opname; d, a, b: integer);
+var
+   lab: integer;
+begin
+   if o = 'mul     ' then begin
+      emitr('mulh    ', 2, a, b);
+      emitr('mul     ', d, a, b);
+      emiti('srai    ', 1, d, 31);
+      lab := gnewlabel;
+      emitb('beq     ', 1, 2, lab);
+      grterror(19);
+      glabel(lab)
+   end else begin
+      emitr(o, 1, a, b);
+      if o = 'add     ' then begin
+         { overflow: the sum's sign differs from both operands' }
+         emitr('xor     ', 2, 1, a);
+         emitr('xor     ', d, 1, b)
+      end else begin
+         { overflow: the operands' signs differ, and the result's differs
+           from the first's }
+         emitr('xor     ', 2, a, b);
+         emitr('xor     ', d, a, 1)
+      end;
+      emitr('and     ', 2, 2, d);
+      emitr('add     ', d, 1, 0);
+      govfneg
+   end
+end;
+
+{ rd := ra + c, an error if it does not fit }
+procedure gaddi(d, a, c: integer);
+begin
+   addimm(1, a, c);
+   if c > 0 then emitr('slt     ', 2, 1, a) else emitr('slt     ', 2, a, 1);
+   emitr('add     ', d, 1, 0);
+   emitr('sub     ', 2, 0, 2);
+   govfneg
+end;
+
 { x := x op y, both integers or both booleans.  When x is in a register
   and y is not, y is loaded above it; otherwise (x a constant, or not yet
   loaded) x goes above y, and the result moves down into y's register. }
@@ -567,8 +646,9 @@ var
 begin
    if (x.mode = mreg) and (y.mode = mconst) and
       ((op = splus) or (op = sminus)) and fits12(y.val) and fits12(-y.val) then begin
-      if op = splus then addimm(x.r, x.r, y.val)
-      else addimm(x.r, x.r, -y.val)
+      if y.val = 0 then
+      else if op = splus then gaddi(x.r, x.r, y.val)
+      else gaddi(x.r, x.r, -y.val)
    end else begin
       swapped := x.mode <> mreg;
       gload(y);
@@ -601,7 +681,10 @@ begin
          else if op = sleq then o := 'sle     '
          else if op = sgtr then o := 'sgt     '
          else if op = sgeq then o := 'sge     ';
-         emitr(o, x.r, x.r, y.r)
+         if (op = splus) or (op = sminus) or (op = sstar) then
+            garith(o, x.r, x.r, y.r)
+         else
+            emitr(o, x.r, x.r, y.r)
       end;
       if swapped then begin
          emitr('add     ', y.r, x.r, 0);
@@ -639,7 +722,7 @@ end;
 procedure gsqr(var x: item);
 begin
    gload(x);
-   emitr('mul     ', x.r, x.r, x.r)
+   garith('mul     ', x.r, x.r, x.r)
 end;
 
 procedure godd(var x: item);
@@ -648,10 +731,16 @@ begin
    emiti('andi    ', x.r, x.r, 1)
 end;
 
-procedure gaddconst(var x: item; v: integer);
+{ succ and pred: x + v, which must stay in lo..hi (integer: must fit) }
+procedure gaddconst(var x: item; v: integer; int: boolean; lo, hi: integer);
 begin
    gload(x);
-   addimm(x.r, x.r, v)
+   if int then
+      gaddi(x.r, x.r, v)
+   else begin
+      addimm(x.r, x.r, v);
+      gcheck(x, lo, hi)
+   end
 end;
 
 { ------------------------------------------------------------------ jumps }
@@ -713,7 +802,8 @@ end;
 { for: x the control variable, a the initial value and b the final, both
   loaded, b above a.  Skips to lend if the loop runs no times; else sets x
   and leaves the final value in a's register. }
-procedure gforbegin(var x, a, b: item; up: boolean; lend: integer);
+procedure gforbegin(var x, a, b: item; up: boolean; lend: integer;
+                    check: boolean; lo, hi: integer);
 var
    k: integer;
    v: item;
@@ -723,6 +813,10 @@ begin
    else emitb('bge     ', a.r, b.r, k);
    gjump(lend);
    glabel(k);
+   if check then begin
+      gcheck(a, lo, hi);
+      gcheck(b, lo, hi)
+   end;
    v := x;
    { store a without freeing it }
    if v.mode = mglob then begin
@@ -1030,32 +1124,6 @@ begin
    memop(true, 'ldw     ', 4, 30, slot);
    loadimm(5, n);
    gcallrt('memcpy  ')
-end;
-
-{ r := r - lo, then a run-time error unless 0 <= r < n }
-procedure grange(r, lo, n, code: integer);
-var
-   lab: integer;
-begin
-   if lo <> 0 then addimm(r, r, -lo);
-   loadimm(1, n);
-   lab := gnewlabel;
-   emitb('bltu    ', r, 1, lab);
-   grterror(code);
-   glabel(lab)
-end;
-
-{ a run-time error unless lo <= x <= hi; x loaded, and kept }
-procedure gcheck(var x: item; lo, hi: integer);
-var
-   lab: integer;
-begin
-   if lo <> 0 then addimm(2, x.r, -lo) else emitr('add     ', 2, x.r, 0);
-   loadimm(1, hi - lo + 1);
-   lab := gnewlabel;
-   emitb('bltu    ', 2, 1, lab);
-   grterror(5);
-   glabel(lab)
 end;
 
 { x is addressable: make it an address in a register (mind), unless it is
@@ -1471,7 +1539,9 @@ var
 begin
    base := slotof(x, rh);
    gload(x);
-   emitr('fcvt.w.d', 1, x.r, 0);
+   emitr('add     ', 3, x.r, 0);
+   emitr('add     ', 4, x.r + 1, 0);
+   gcallrt('p7_trunc');
    gsettle(base, x, false, 1)
 end;
 
@@ -1689,4 +1759,14 @@ begin
    gcallrt('p7_pack ');
    gfree(dst);
    gfree(src)
+end;
+
+{ the set y (addressable) has no element outside lo..hi }
+procedure gsetcheck(var y: item; lo, hi: integer);
+begin
+   gaddrto(3, y);
+   loadimm(4, lo);
+   loadimm(5, hi);
+   loadimm(6, symline);
+   gcallrt('p7_schk ')
 end;

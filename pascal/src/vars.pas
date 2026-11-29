@@ -72,5 +72,20 @@ var
    casetop: integer;
    framelow: array [0..scopemax] of integer;  { each open block's lowest
                                                 frame offset }
+   lastvar: integer;         { the variable the last designator named
+                                     whole, or 0 }
+   forvars: array [1..formax] of integer;   { open for statements' controls }
+   fortop: integer;
+   scopeid: array [1..scopemax] of integer;  { each open scope's serial }
+   scopeserial: integer;
+   seqparent, seqd: array [1..seqmax] of integer;  { statement sequences: the
+                                     enclosing one, and the statement depth
+                                     it was opened at }
+   seqtop, curseq, stmtdepth: integer;
+   blockseq: array [0..scopemax] of integer; { each block's outermost sequence }
+   pendlab, pendseq: array [1..pendmax] of integer;  { gotos ahead of their
+                                     label: the label, the goto's sequence
+                                     (0: from a nested routine) }
+   pendtop: integer;
    level: integer;           { static level of the block being compiled; 0 = program }
    errors: integer;

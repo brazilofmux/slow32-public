@@ -32,7 +32,9 @@ type
              lev: integer;
              adr: integer;
              r: integer;
-             pk: boolean     { a byte: an element of a packed array }
+             pk: boolean;    { a byte: an element of a packed array }
+             novar: boolean  { a component of a packed structure, or a tag
+                               field: no variable parameter may be it }
           end;
 
    symrec = record
@@ -48,8 +50,13 @@ type
                nw: integer;        { procedure: words its parameters take }
                par: integer;       { procedure: index of the first in pars }
                fwd: boolean;       { procedure: declared forward, body to come }
-               isformal: boolean   { procedure: a procedural parameter; adr
+               isformal: boolean;  { procedure: a procedural parameter; adr
                                      holds its code address and static link }
+               threat: boolean;    { variable: assigned from a nested routine,
+                                     so not a for statement's control }
+               resset: boolean;    { function: its result is assigned somewhere }
+               usedid: integer     { the scope (by serial) that last named it
+                                     from inside }
             end;
 
    parrec = record
@@ -72,6 +79,7 @@ type
                idx: integer;       { array: index type }
                lo, hi: integer;    { enumeration, subrange, array index bounds }
                pk: boolean;        { array: its elements are bytes }
+               packd: boolean;     { array, record: declared packed }
                fld: integer        { record: its first field }
             end;
 
@@ -80,6 +88,7 @@ type
                len: integer;
                typ: integer;
                off: integer;       { byte offset in the record }
+               istag: boolean;     { a variant part's tag field }
                next: integer       { the next field of the record, or 0 }
             end;
 
@@ -96,5 +105,7 @@ type
                num: integer;       { the label as written }
                lev: integer;       { the level of its block }
                alab: integer;      { its assembly label }
+               seq: integer;       { the statement sequence it is in, once
+                                     defined }
                defined: boolean
             end;

@@ -1,0 +1,427 @@
+iso7185prt0001 C REFUSED p7: line 9: ";" expected
+iso7185prt0002 C REFUSED p7: line 7: "program" expected
+iso7185prt0003 C REFUSED p7: line 7: identifier expected
+iso7185prt0006 C REFUSED p7: line 10: "." expected
+iso7185prt0007 C REFUSED p7: line 7: "begin" expected
+iso7185prt0008 C REFUSED p7: line 7: identifier expected
+iso7185prt0009 C REFUSED p7: line 7: identifier expected
+iso7185prt0010 C REFUSED p7: line 7: ";" expected
+iso7185prt0011 C REFUSED p7: line 7: identifier expected
+iso7185prt0012 C REFUSED p7: line 7: "begin" expected
+iso7185prt0013 C REFUSED p7: line 9: label must be 0 to 9999
+iso7185prt0014 C REFUSED p7: line 11: ";" expected
+iso7185prt0015 C REFUSED p7: line 9: label must be 0 to 9999
+iso7185prt0016 C REFUSED p7: line 9: label must be 0 to 9999
+iso7185prt0017 C REFUSED p7: line 9: label must be 0 to 9999
+iso7185prt0018 C REFUSED p7: line 9: identifier expected
+iso7185prt0019 C REFUSED p7: line 9: "=" expected
+iso7185prt0020 C REFUSED p7: line 9: "=" expected
+iso7185prt0021 C REFUSED p7: line 10: "=" expected
+iso7185prt0022 C REFUSED p7: line 9: identifier expected
+iso7185prt0023 C REFUSED p7: line 10: ";" expected
+iso7185prt0024 C REFUSED p7: line 11: "begin" expected
+iso7185prt0025 C REFUSED p7: line 9: identifier expected
+iso7185prt0026 C REFUSED p7: line 9: "=" expected
+iso7185prt0027 C REFUSED p7: line 9: "=" expected
+iso7185prt0028 C REFUSED p7: line 9: identifier expected
+iso7185prt0029 C REFUSED p7: line 10: "=" expected
+iso7185prt0030 C REFUSED p7: line 10: ";" expected
+iso7185prt0031 C REFUSED p7: line 11: "begin" expected
+iso7185prt0032 C REFUSED p7: line 9: identifier expected
+iso7185prt0033 C REFUSED p7: line 9: ":" expected
+iso7185prt0034 C REFUSED p7: line 9: identifier expected
+iso7185prt0035 C REFUSED p7: line 9: identifier expected
+iso7185prt0036 C REFUSED p7: line 9: ":" expected
+iso7185prt0037 C REFUSED p7: line 9: identifier expected
+iso7185prt0038 C REFUSED p7: line 10: ":" expected
+iso7185prt0039 C REFUSED p7: line 10: ";" expected
+iso7185prt0040 C REFUSED p7: line 11: "begin" expected
+iso7185prt0041 C REFUSED p7: line 9: "begin" expected
+iso7185prt0042 C REFUSED p7: line 9: identifier expected
+iso7185prt0043 C REFUSED p7: line 9: ";" expected
+iso7185prt0044 C REFUSED p7: line 9: "begin" expected
+iso7185prt0045 C REFUSED p7: line 9: "begin" expected
+iso7185prt0046 C REFUSED p7: line 11: ";" expected
+iso7185prt0047 C REFUSED p7: line 9: "begin" expected
+iso7185prt0048 C REFUSED p7: line 9: "begin" expected
+iso7185prt0049 C REFUSED p7: line 9: "begin" expected
+iso7185prt0050 C REFUSED p7: line 9: "begin" expected
+iso7185prt0051 C REFUSED p7: line 9: "begin" expected
+iso7185prt0052 C REFUSED p7: line 9: ":" expected
+iso7185prt0053 C REFUSED p7: line 9: constant expected
+iso7185prt0054 C REFUSED p7: line 11: "begin" expected
+iso7185prt0055 C REFUSED p7: line 11: "begin" expected
+iso7185prt0056 C REFUSED p7: line 9: "begin" expected
+iso7185prt0057 C REFUSED p7: line 10: "end" expected
+iso7185prt0100 C REFUSED p7: line 11: "end" expected
+iso7185prt0101 C REFUSED p7: line 15: ":" expected
+iso7185prt0102 C REFUSED p7: line 11: "end" expected
+iso7185prt0103 C REFUSED p7: line 13: ":=" expected
+iso7185prt0104 C REFUSED p7: line 21: "end" expected
+iso7185prt0105 C REFUSED p7: line 17: "." expected
+iso7185prt0106 C REFUSED p7: line 11: identifier not declared
+iso7185prt0107 C REFUSED p7: line 15: "end" expected
+iso7185prt0108 C REFUSED p7: line 15: identifier not declared
+iso7185prt0109 C REFUSED p7: line 11: label not declared
+iso7185prt0110 C REFUSED p7: line 11: identifier not declared
+iso7185prt0111 C REFUSED p7: line 13: expression expected
+iso7185prt0112 C REFUSED p7: line 13: "then" expected
+iso7185prt0113 C REFUSED p7: line 13: "then" expected
+iso7185prt0114 C REFUSED p7: line 13: "end" expected
+iso7185prt0115 C REFUSED p7: line 13: ":=" expected
+iso7185prt0116 C REFUSED p7: line 13: identifier not declared
+iso7185prt0117 C REFUSED p7: line 13: expression expected
+iso7185prt0118 C REFUSED p7: line 15: "of" expected
+iso7185prt0119 C REFUSED p7: line 13: "of" expected
+iso7185prt0120 C REFUSED p7: line 15: constant expected
+iso7185prt0121 C REFUSED p7: line 15: constant expected
+iso7185prt0122 C REFUSED p7: line 15: ":" expected
+iso7185prt0123 C REFUSED p7: line 16: "end" expected
+iso7185prt0124 C REFUSED p7: line 18: "end" expected
+iso7185prt0125 C REFUSED p7: line 18: "end" expected
+iso7185prt0126 C REFUSED p7: line 13: label not declared
+iso7185prt0127 C REFUSED p7: line 13: identifier not declared
+iso7185prt0128 C REFUSED p7: line 13: expression expected
+iso7185prt0129 C REFUSED p7: line 13: "do" expected
+iso7185prt0130 C REFUSED p7: line 13: "end" expected
+iso7185prt0131 C REFUSED p7: line 13: identifier not declared
+iso7185prt0132 C REFUSED p7: line 13: "until" expected
+iso7185prt0133 C REFUSED p7: line 13: "until" expected
+iso7185prt0134 C REFUSED p7: line 15: expression expected
+iso7185prt0135 C REFUSED p7: line 13: "end" expected
+iso7185prt0136 C REFUSED p7: line 13: identifier not declared
+iso7185prt0137 C REFUSED p7: line 13: identifier expected
+iso7185prt0138 C REFUSED p7: line 13: identifier not declared
+iso7185prt0139 C REFUSED p7: line 13: ":=" expected
+iso7185prt0140 C REFUSED p7: line 13: expression expected
+iso7185prt0141 C REFUSED p7: line 13: "to" or "downto" expected
+iso7185prt0142 C REFUSED p7: line 13: "to" or "downto" expected
+iso7185prt0143 C REFUSED p7: line 13: "to" or "downto" expected
+iso7185prt0144 C REFUSED p7: line 13: expression expected
+iso7185prt0145 C REFUSED p7: line 13: "do" expected
+iso7185prt0146 C REFUSED p7: line 13: "do" expected
+iso7185prt0147 C REFUSED p7: line 13: ":=" expected
+iso7185prt0148 C REFUSED p7: line 13: identifier not declared
+iso7185prt0149 C REFUSED p7: line 14: identifier expected
+iso7185prt0150 C REFUSED p7: line 14: identifier expected
+iso7185prt0151 C REFUSED p7: line 15: ":" expected
+iso7185prt0152 C REFUSED p7: line 13: identifier not declared
+iso7185prt0153 C REFUSED p7: line 15: label must be 0 to 9999
+iso7185prt0154 C REFUSED p7: line 15: constant expected
+iso7185prt0155 C REFUSED p7: line 15: identifier expected
+iso7185prt0156 C REFUSED p7: line 15: ":" expected
+iso7185prt0157 C REFUSED p7: line 14: "do" expected
+iso7185prt0200 C REFUSED p7: line 9: "end" expected
+iso7185prt0201 C REFUSED p7: line 9: "end" expected
+iso7185prt0202 C REFUSED p7: line 9: identifier expected
+iso7185prt0203 C REFUSED p7: line 9: ":" expected
+iso7185prt0204 C REFUSED p7: line 9: constant expected
+iso7185prt0205 C REFUSED p7: line 10: ";" expected
+iso7185prt0206 C REFUSED p7: line 10: ":" expected
+iso7185prt0207 C REFUSED p7: line 10: identifier expected
+iso7185prt0208 C REFUSED p7: line 10: constant expected
+iso7185prt0209 C REFUSED p7: line 10: identifier expected
+iso7185prt0210 C REFUSED p7: line 11: "of" expected
+iso7185prt0211 C REFUSED p7: line 10: "of" expected
+iso7185prt0212 C REFUSED p7: line 11: constant expected
+iso7185prt0213 C REFUSED p7: line 13: constant expected
+iso7185prt0214 C REFUSED p7: line 13: constant expected
+iso7185prt0215 C REFUSED p7: line 13: ":" expected
+iso7185prt0216 C REFUSED p7: line 13: "(" expected
+iso7185prt0217 C REFUSED p7: line 13: ")" expected
+iso7185prt0218 C REFUSED p7: line 14: the tag constants must cover the tag type, once each
+iso7185prt0219 C REFUSED p7: line 15: constant expected
+iso7185prt0220 C REFUSED p7: line 15: identifier not declared
+iso7185prt0221 C REFUSED p7: line 9: ":" expected
+iso7185prt0222 C REFUSED p7: line 13: ":" expected
+iso7185prt0300 C REFUSED p7: line 9: "begin" expected
+iso7185prt0301 C REFUSED p7: line 9: "begin" expected
+iso7185prt0302 C REFUSED p7: line 9: identifier expected
+iso7185prt0303 C REFUSED p7: line 9: "begin" expected
+iso7185prt0304 C REFUSED p7: line 9: "begin" expected
+iso7185prt0305 C REFUSED p7: line 9: identifier expected
+iso7185prt0306 C REFUSED p7: line 9: constant expected
+iso7185prt0400 C REFUSED p7: line 9: identifier not declared
+iso7185prt0401 C REFUSED p7: line 9: identifier expected
+iso7185prt0402 C REFUSED p7: line 9: identifier expected
+iso7185prt0403 C REFUSED p7: line 9: identifier expected
+iso7185prt0404 C REFUSED p7: line 9: ")" expected
+iso7185prt0405 C REFUSED p7: line 9: constant expected
+iso7185prt0406 C REFUSED p7: line 9: ".." expected
+iso7185prt0407 C REFUSED p7: line 9: constant expected
+iso7185prt0408 C REFUSED p7: line 9: ")" expected
+iso7185prt0500 C REFUSED p7: line 9: identifier expected
+iso7185prt0501 C REFUSED p7: line 9: identifier not declared
+iso7185prt0502 C REFUSED p7: line 9: constant expected
+iso7185prt0503 C REFUSED p7: line 9: "(" expected
+iso7185prt0504 C REFUSED p7: line 9: constant expected
+iso7185prt0505 C REFUSED p7: line 9: constant expected
+iso7185prt0506 C REFUSED p7: line 9: constant expected
+iso7185prt0507 C REFUSED p7: line 9: "]" expected
+iso7185prt0508 C REFUSED p7: line 9: "(" expected
+iso7185prt0509 C REFUSED p7: line 9: "of" expected
+iso7185prt0510 C REFUSED p7: line 9: "of" expected
+iso7185prt0511 C REFUSED p7: line 9: constant expected
+iso7185prt0512 C REFUSED p7: line 9: constant expected
+iso7185prt0513 C REFUSED p7: line 9: identifier not declared
+iso7185prt0514 C REFUSED p7: line 9: "of" expected
+iso7185prt0515 C REFUSED p7: line 9: constant expected
+iso7185prt0516 C REFUSED p7: line 9: identifier not declared
+iso7185prt0517 C REFUSED p7: line 9: "of" expected
+iso7185prt0518 C REFUSED p7: line 9: constant expected
+iso7185prt0519 C REFUSED p7: line 9: constant expected
+iso7185prt0520 C REFUSED p7: line 9: identifier not declared
+iso7185prt0521 C REFUSED p7: line 11: "end" expected
+iso7185prt0522 C REFUSED p7: line 9: "end" expected
+iso7185prt0600 C REFUSED p7: line 9: identifier expected
+iso7185prt0601 C REFUSED p7: line 9: identifier expected
+iso7185prt0602 C REFUSED p7: line 9: identifier expected
+iso7185prt0603 C REFUSED p7: line 9: ":" expected
+iso7185prt0604 C REFUSED p7: line 9: ":" expected
+iso7185prt0605 C REFUSED p7: line 9: constant expected
+iso7185prt0606 C REFUSED p7: line 11: identifier expected
+iso7185prt0607 C REFUSED p7: line 11: ":" expected
+iso7185prt0608 C REFUSED p7: line 9: ")" expected
+iso7185prt0700 C REFUSED p7: line 13: types do not match
+iso7185prt0701 C REFUSED p7: line 13: expression expected
+iso7185prt0702 C REFUSED p7: line 15: expression expected
+iso7185prt0703 C REFUSED p7: line 13: expression expected
+iso7185prt0704 C REFUSED p7: line 15: expression expected
+iso7185prt0705 C REFUSED p7: line 13: expression expected
+iso7185prt0706 C REFUSED p7: line 15: expression expected
+iso7185prt0707 C REFUSED p7: line 13: expression expected
+iso7185prt0708 C REFUSED p7: line 15: expression expected
+iso7185prt0709 C REFUSED p7: line 13: expression expected
+iso7185prt0710 C REFUSED p7: line 15: expression expected
+iso7185prt0711 C REFUSED p7: line 13: expression expected
+iso7185prt0712 C REFUSED p7: line 15: expression expected
+iso7185prt0713 C REFUSED p7: line 15: expression expected
+iso7185prt0714 C REFUSED p7: line 13: expression expected
+iso7185prt0715 C REFUSED p7: line 13: expression expected
+iso7185prt0716 C REFUSED p7: line 13: expression expected
+iso7185prt0717 C REFUSED p7: line 13: expression expected
+iso7185prt0800 C REFUSED p7: line 20: expression expected
+iso7185prt0801 C REFUSED p7: line 20: wrong number of parameters
+iso7185prt0802 C REFUSED p7: line 20: "," or ")" expected
+iso7185prt0803 C REFUSED p7: line 20: expression expected
+iso7185prt0804 C REFUSED p7: line 20: expression expected
+iso7185prt0805 C REFUSED p7: line 22: "," or ")" expected
+iso7185prt0900 C REFUSED p7: line 12: expression expected
+iso7185prt0901 C REFUSED p7: line 12: "end" expected
+iso7185prt0902 C REFUSED p7: line 12: ")" expected
+iso7185prt0903 C REFUSED p7: line 12: expression expected
+iso7185prt0904 C REFUSED p7: line 12: expression expected
+iso7185prt0905 C REFUSED p7: line 12: expression expected
+iso7185prt0906 C REFUSED p7: line 12: expression expected
+iso7185prt0907 C REFUSED p7: line 12: expression expected
+iso7185prt0908 C REFUSED p7: line 14: ")" expected
+iso7185prt1000 C REFUSED p7: line 13: "end" expected
+iso7185prt1001 C REFUSED p7: line 13: expression expected
+iso7185prt1002 C REFUSED p7: line 13: identifier not declared
+iso7185prt1003 C REFUSED p7: line 15: expression expected
+iso7185prt1004 C REFUSED p7: line 13: set expected
+iso7185prt1006 C REFUSED p7: line 13: expression expected
+iso7185prt1007 C REFUSED p7: line 13: expression expected
+iso7185prt1008 C REFUSED p7: line 13: "]" expected
+iso7185prt1009 C REFUSED p7: line 13: expression expected
+iso7185prt1010 C REFUSED p7: line 13: expression expected
+iso7185prt1100 C REFUSED p7: line 13: expression expected
+iso7185prt1101 C REFUSED p7: line 15: expression expected
+iso7185prt1102 C REFUSED p7: line 14: expression expected
+iso7185prt1103 C REFUSED p7: line 16: expression expected
+iso7185prt1104 C REFUSED p7: line 13: expression expected
+iso7185prt1105 C REFUSED p7: line 15: expression expected
+iso7185prt1106 C REFUSED p7: line 13: expression expected
+iso7185prt1107 C REFUSED p7: line 15: expression expected
+iso7185prt1108 C REFUSED p7: line 13: expression expected
+iso7185prt1109 C REFUSED p7: line 15: expression expected
+iso7185prt1200 C REFUSED p7: line 15: expression expected
+iso7185prt1201 C REFUSED p7: line 15: expression expected
+iso7185prt1203 C REFUSED p7: line 15: expression expected
+iso7185prt1205 C REFUSED p7: line 15: expression expected
+iso7185prt1206 C REFUSED p7: line 13: expression expected
+iso7185prt1207 C REFUSED p7: line 15: expression expected
+iso7185prt1300 C REFUSED p7: line 13: identifier not declared
+iso7185prt1400 C REFUSED p7: line 14: expression expected
+iso7185prt1401 C REFUSED p7: line 14: types do not match
+iso7185prt1402 C REFUSED p7: line 14: expression expected
+iso7185prt1403 C REFUSED p7: line 14: expression expected
+iso7185prt1404 C REFUSED p7: line 14: expression expected
+iso7185prt1405 C REFUSED p7: line 14: "]" expected
+iso7185prt1406 C REFUSED p7: line 16: "]" expected
+iso7185prt1407 C REFUSED p7: line 16: identifier expected
+iso7185prt1500 C REFUSED p7: line 13: expression expected
+iso7185prt1501 C REFUSED p7: line 13: digit expected
+iso7185prt1502 C REFUSED p7: line 13: expression expected
+iso7185prt1503 C REFUSED p7: line 13: a number runs into what follows it
+iso7185prt1504 C REFUSED p7: line 14: "end" expected
+iso7185prt1505 C REFUSED p7: line 13: digit expected
+iso7185prt1506 C REFUSED p7: line 13: digit expected
+iso7185prt1507 C REFUSED p7: line 13: digit expected
+iso7185prt1508 C REFUSED p7: line 14: identifier not declared
+iso7185prt1600 C REFUSED p7: line 11: string not closed on its line
+iso7185prt1620 C REFUSED p7: line 11: comment not closed
+iso7185prt1621 C REFUSED p7: line 11: character not allowed here
+iso7185prt1701 C REFUSED p7: line 18: types do not match
+iso7185prt1702A R RUNS 
+iso7185prt1702b R RUNS 
+iso7185prt1702c R RUNS 
+iso7185prt1702d R RUNS 
+iso7185prt1703 R RTERR 
+iso7185prt1704 R RTERR 
+iso7185prt1705 R RUNS 
+iso7185prt1706a R RUNS 
+iso7185prt1706b R RUNS 
+iso7185prt1707a C REFUSED p7: line 23: types do not match
+iso7185prt1707b C REFUSED p7: line 17: a file is passed as a variable parameter only
+iso7185prt1708 R RTERR 
+iso7185prt1709 R RTERR 
+iso7185prt1710 R RTERR 
+iso7185prt1712 R RTERR 
+iso7185prt1713 R RTERR 
+iso7185prt1714 R RTERR 
+iso7185prt1715 R RTERR 
+iso7185prt1716 R RTERR 
+iso7185prt1717 C REFUSED p7: line 20: types do not match
+iso7185prt1718 C REFUSED p7: line 20: types do not match
+iso7185prt1719 R RUNS 
+iso7185prt1720 R RUNS 
+iso7185prt1721 R RUNS 
+iso7185prt1722 R RUNS 
+iso7185prt1723 R RTERR 
+iso7185prt1724 R RTERR 
+iso7185prt1726 C REFUSED p7: line 21: types do not match
+iso7185prt1727 R RUNS 
+iso7185prt1728 R REFUSED p7: line 19: value out of range
+iso7185prt1729 C REFUSED p7: line 20: types do not match
+iso7185prt1730 R RUNS 
+iso7185prt1731 R REFUSED p7: line 17: value out of range
+iso7185prt1732 R REFUSED p7: line 17: overflow in a constant expression
+iso7185prt1733 R RTERR 
+iso7185prt1734 R RTERR 
+iso7185prt1735 R RTERR 
+iso7185prt1736 R RTERR 
+iso7185prt1737 R RTERR 
+iso7185prt1738 R RTERR 
+iso7185prt1739 R RTERR 
+iso7185prt1740 R RTERR 
+iso7185prt1741 R RTERR 
+iso7185prt1743 R RUNS 
+iso7185prt1744 R RTERR 
+iso7185prt1745 R RTERR 
+iso7185prt1746A R RTERR 
+iso7185prt1746b R RTERR 
+iso7185prt1748 C REFUSED p7: line 16: the function result is never assigned
+iso7185prt1749 C REFUSED p7: line 19: types do not match
+iso7185prt1750 R RTERR 
+iso7185prt1751 R RTERR 
+iso7185prt1752 C REFUSED p7: line 18: types do not match
+iso7185prt1753 C REFUSED p7: line 18: types do not match
+iso7185prt1754 R RTERR 
+iso7185prt1755 R RTERR 
+iso7185prt1756 R RTERR 
+iso7185prt1757 R RTERR 
+iso7185prt1758a R RTERR 
+iso7185prt1758b R RTERR 
+iso7185prt1759 C REFUSED p7: line 13: label must be 0 to 9999
+iso7185prt1760 C REFUSED p7: line 12: label must be 0 to 9999
+iso7185prt1761 C REFUSED p7: line 17: types do not match
+iso7185prt1762 C REFUSED p7: line 15: types do not match
+iso7185prt1763 C REFUSED p7: line 15: types do not match
+iso7185prt1764 C REFUSED p7: line 15: types do not match
+iso7185prt1765 C REFUSED p7: line 17: types do not match
+iso7185prt1767 C REFUSED p7: line 10: program parameter repeated
+iso7185prt1800 R RUNS 
+iso7185prt1801 C REFUSED p7: line 20: the control variable of a for statement is threatened
+iso7185prt1802 C REFUSED p7: line 28: the control variable of a for statement is threatened
+iso7185prt1803 C REFUSED p7: line 24: the control variable of a for statement is threatened
+iso7185prt1804 C REFUSED p7: line 21: the control variable of a for statement is threatened
+iso7185prt1805 C REFUSED p7: line 26: the control variable of a for statement is threatened
+iso7185prt1806 C REFUSED p7: line 34: the control variable of a for statement is threatened
+iso7185prt1807 C REFUSED p7: line 29: the control variable of a for statement is threatened
+iso7185prt1808 C REFUSED p7: line 17: control variable must be local to the block
+iso7185prt1809 C REFUSED p7: line 15: ordinal expression expected
+iso7185prt1810 C REFUSED p7: line 20: ordinal expression expected
+iso7185prt1811 R RUNS 
+iso7185prt1820 C REFUSED p7: line 30: types do not match
+iso7185prt1821 C REFUSED p7: line 12: identifier declared twice in this block
+iso7185prt1822 C REFUSED p7: line 12: identifier declared twice in this block
+iso7185prt1823 C REFUSED p7: line 23: types do not match
+iso7185prt1824 C REFUSED p7: line 17: types do not match
+iso7185prt1825 C REFUSED p7: line 20: types do not match
+iso7185prt1826 C REFUSED p7: line 11: a file cannot be part of a file
+iso7185prt1827 C REFUSED p7: line 18: a file cannot be part of a file
+iso7185prt1828 R RTERR 
+iso7185prt1829 C REFUSED p7: line 24: wrong number of parameters
+iso7185prt1830 C REFUSED p7: line 22: wrong number of parameters
+iso7185prt1831 C REFUSED p7: line 22: types do not match
+iso7185prt1832 C REFUSED p7: line 20: goto into a statement that does not contain it
+iso7185prt1833 C REFUSED p7: line 28: goto into a statement that does not contain it
+iso7185prt1834 N RUNS 
+iso7185prt1835 C REFUSED p7: line 22: label declared but not defined
+iso7185prt1836 C REFUSED p7: line 21: label declared but not defined
+iso7185prt1837 C REFUSED p7: line 13: label not declared
+iso7185prt1838 C REFUSED p7: line 11: identifier not declared
+iso7185prt1839 R RTERR 
+iso7185prt1840 R RTERR 
+iso7185prt1841 C REFUSED p7: line 11: a string has at least one character
+iso7185prt1842 C REFUSED p7: line 21: a text file expected
+iso7185prt1843 C REFUSED p7: line 28: an element of a packed structure cannot be a variable parameter
+iso7185prt1844 C REFUSED p7: line 28: an element of a packed structure cannot be a variable parameter
+iso7185prt1845 C REFUSED p7: line 20: label not declared
+iso7185prt1846 C REFUSED p7: line 11: integer too large
+iso7185prt1847 C REFUSED p7: line 11: overflow in a constant expression
+iso7185prt1848 C REFUSED p7: line 28: an element of a packed structure cannot be a variable parameter
+iso7185prt1849 C REFUSED p7: line 37: an element of a packed structure cannot be a variable parameter
+iso7185prt1850 N RUNS 
+iso7185prt1851 R RUNS 
+iso7185prt1852 R RTERR 
+iso7185prt1853 C REFUSED p7: line 12: identifier used in its own definition
+iso7185prt1854 C REFUSED p7: line 17: identifier used in its own definition
+iso7185prt1855 C REFUSED p7: line 21: types do not match
+iso7185prt1856 C REFUSED p7: line 15: the tag constants must cover the tag type, once each
+iso7185prt1857 C REFUSED p7: line 17: value out of range
+iso7185prt1858 C REFUSED p7: line 15: ordinal expression expected
+iso7185prt1859 C REFUSED p7: line 15: ordinal expression expected
+iso7185prt1860 C REFUSED p7: line 13: forward procedure has no body
+iso7185prt1861 C REFUSED p7: line 39: procedure or function not congruent with the parameter
+iso7185prt1862 C REFUSED p7: line 34: procedure or function not congruent with the parameter
+iso7185prt1863 C REFUSED p7: line 36: procedure or function not congruent with the parameter
+iso7185prt1864 R RTERR 
+iso7185prt1865 R RTERR 
+iso7185prt1866 R RTERR 
+iso7185prt1867 R REFUSED p7: line 18: value out of range
+iso7185prt1868 R REFUSED p7: line 18: value out of range
+iso7185prt1869 R REFUSED p7: line 18: value out of range
+iso7185prt1870 R REFUSED p7: line 18: value out of range
+iso7185prt1871 R RUNS 
+iso7185prt1872 R RUNS 
+iso7185prt1873 R RUNS 
+iso7185prt1874 R RUNS 
+iso7185prt1875 R RTERR 
+iso7185prt1876 R RTERR 
+iso7185prt1877 R RTERR 
+iso7185prt1878 R REFUSED p7: line 19: value out of range
+iso7185prt1879 R REFUSED p7: line 17: value out of range
+iso7185prt1880 R REFUSED p7: line 16: value out of range
+iso7185prt1881 C REFUSED p7: line 11: type too large
+iso7185prt1882 C REFUSED p7: line 11: type too large
+iso7185prt1900 C REFUSED p7: line 13: constant expected
+iso7185prt1901 C REFUSED p7: line 17: ordinal expression expected
+iso7185prt1902 C REFUSED p7: line 24: goto into a statement that does not contain it
+iso7185prt1903 C REFUSED p7: line 23: goto into a statement that does not contain it
+iso7185prt1904 C REFUSED p7: line 19: boolean expression expected
+iso7185prt1905 C REFUSED p7: line 21: boolean expression expected
+iso7185prt1906 C REFUSED p7: line 19: boolean expression expected
+iso7185prt1907a C REFUSED p7: line 11: types do not match
+iso7185prt1907b C REFUSED p7: line 11: types do not match
+iso7185prt1908 C REFUSED p7: line 18: types do not match
+iso7185prt1909 R RUNS 
+iso7185prt1911 C REFUSED p7: line 12: identifier expected
+iso7185prt1912 C REFUSED p7: line 12: ".." expected
+iso7185prt1913 C REFUSED p7: line 11: a number runs into what follows it
+iso7185prt1914 C REFUSED p7: line 13: a number runs into what follows it
+iso7185prt1915 C REFUSED p7: line 16: identifier used here before its declaration in this block
+iso7185prt1916 C REFUSED p7: line 16: integer expression expected
+iso7185prt1917 C REFUSED p7: line 16: identifier used in its own definition
+iso7185prt1918 R RUNS 

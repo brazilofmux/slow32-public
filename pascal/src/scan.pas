@@ -91,7 +91,17 @@ begin
    85: write(output, 'procedure or function not congruent with the parameter');
    86: write(output, 'too many parameters in one list');
    87: write(output, 'packed array expected');
-   88: write(output, 'unpacked array expected')
+   88: write(output, 'unpacked array expected');
+   89: write(output, 'a string has at least one character');
+   90: write(output, 'identifier used in its own definition');
+   91: write(output, 'the control variable of a for statement is threatened');
+   92: write(output, 'the tag constants must cover the tag type, once each');
+   93: write(output, 'a number runs into what follows it');
+   94: write(output, 'identifier used here before its declaration in this block');
+   95: write(output, 'program parameter repeated');
+   96: write(output, 'the function result is never assigned');
+   97: write(output, 'goto into a statement that does not contain it');
+   98: write(output, 'a file cannot be part of a file')
    end
 end;
 
@@ -196,6 +206,7 @@ begin
          for i := 1 to 1074 do f := f * 2
       end
    end;
+   if ebits = 2047 then error(45);          { too large for a real }
    h := trunc(f / 4294967296.0);
    l := f - h * 4294967296.0;
    l1 := trunc(l / 65536.0);
@@ -342,6 +353,8 @@ begin
                end;
                if eneg then e10 := e10 - ex else e10 := e10 + ex
             end;
+            if not pending then
+               if isletter[ch] then error(93);
             if isreal then begin
                sy := srealnum;
                rval := realconst(false, e10)
@@ -378,6 +391,7 @@ begin
                   done := false
                end
             until done;
+            if strlen = 0 then error(89);
             sy := sstring
          end else if ch = '{' then begin
             nextch;
@@ -469,6 +483,9 @@ var
 begin
    for i := scopesym[scopetop] to symtop do
       if samename(i) then error(10);
+   i := lookup;     { an outer one of the name, already used in this block? }
+   if i > 0 then
+      if syms[i].usedid = scopeid[scopetop] then error(94);
    if symtop = symmax then error(9);
    if pooltop + idlen > poolmax then error(51);
    symtop := symtop + 1;
@@ -486,7 +503,10 @@ begin
       nw := 0;
       par := 0;
       fwd := false;
-      isformal := false
+      isformal := false;
+      threat := false;
+      resset := false;
+      usedid := 0
    end;
    pooltop := pooltop + idlen;
    enter := symtop
@@ -498,7 +518,9 @@ begin
    scopetop := scopetop + 1;
    scopesym[scopetop] := symtop + 1;
    scopepool[scopetop] := pooltop;
-   scopelab[scopetop] := labtop + 1
+   scopelab[scopetop] := labtop + 1;
+   scopeserial := scopeserial + 1;
+   scopeid[scopetop] := scopeserial
 end;
 
 procedure closescope;
@@ -521,6 +543,7 @@ begin
       lo := 0;
       hi := 0;
       pk := false;
+      packd := false;
       fld := 0
    end;
    newtype := typtop
@@ -631,6 +654,13 @@ begin
    withtop := 0;
    realtop := 0;
    pptop := 0;
+   fortop := 0;
+   scopeserial := 0;
+   seqtop := 0;
+   curseq := 0;
+   stmtdepth := 0;
+   pendtop := 0;
+   lastvar := 0;
    intypepart := false;
    typtop := 0;
    labtop := 0;
@@ -684,6 +714,26 @@ begin
    isfile := typs[t].form = ffile
 end;
 
+{ a file, or a structure with a file in it }
+function hasfile(t: integer): boolean;
+var
+   f: integer;
+   h: boolean;
+begin
+   if typs[t].form = ffile then hasfile := true
+   else if typs[t].form = farray then hasfile := hasfile(typs[t].base)
+   else if typs[t].form = frecord then begin
+      h := false;
+      f := typs[t].fld;
+      while f <> 0 do begin
+         if hasfile(flds[f].typ) then h := true;
+         f := flds[f].next
+      end;
+      hasfile := h
+   end else
+      hasfile := false
+end;
+
 function istext(t: integer): boolean;
 begin
    istext := (typs[t].form = ffile) and (typs[t].lo = 1)
@@ -694,9 +744,10 @@ function isstring(t: integer): boolean;
 begin
    isstring := false;
    if typs[t].form = farray then
-      if typs[t].pk and (host(typs[t].base) = tchar) then
+      if typs[t].pk and (typs[t].base = tchar) then
          if typs[typs[t].idx].form = fsubr then
-            isstring := (typs[t].lo = 1) and (typs[t].hi > 1)
+            if typs[typs[t].idx].base = tint then
+               isstring := (typs[t].lo = 1) and (typs[t].hi > 1)
 end;
 
 { the type of a string constant of n characters }

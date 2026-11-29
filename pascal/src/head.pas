@@ -50,5 +50,8 @@ const
    realmax = 4000;     { real constants }
    ppmax = 32;         { program parameters }
    plistmax = 64;      { parameters in one list }
+   seqmax = 200000;    { statement sequences, all the program }
+   pendmax = 1000;     { gotos to labels not yet defined }
+   formax = 64;        { nested for statements }
    nkw = 35;           { reserved words }
-   nerr = 88;          { error messages }
+   nerr = 98;          { error messages }
