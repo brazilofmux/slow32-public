@@ -4230,3 +4230,45 @@ nothing) passes with the dead-slot pass masked off (`-fopt` without
 stores too, so the check no longer shows the pass at work.  A test of
 the zero-argument case was tried the same way and dropped for that
 reason.
+
+### 121. [OPEN 2026-11-29] Nine constraint violations stage08 cc accepts
+
+The c-conformance survey's ACCEPTS verdicts: invalid C11 that clang
+(`-std=c11 -pedantic-errors`) refuses and stage08 builds.  They are listed
+with their probes in c-conformance/c11-*.md, but they were not tracked
+here.  A side-by-side survey of another small C compiler (2026-11-29)
+accepted 70 of the same probes; ours accept these nine.  Each probe is
+`selfhost/c-conformance/probes/<name>.c`; `./probe.sh probes/<name>.c`
+re-judges it, and a fix is recorded with `--update`.
+
+Worst first:
+
+1. `6.7.2.2-enum-too-big` (6.7.2.2p2): `enum e { BIG = 0x100000000LL, NEXT };`
+   -- **silent wrong values**: stage08 makes `BIG` 0 and `NEXT` 1, with no
+   diagnostic.  (C23 allows wider enums; C11 requires `int`.)
+2. `6.7.3-discard-qualifier` (6.5.16.1p1): `int *p = &c;` with `const int c`
+   -- the initializer discards `const`.
+3. `6.5.16.1-assign-drop-const` (6.5.16.1p1): the same as an assignment,
+   `p = &c;`.
+4. `6.5.9-eq-mismatch` (6.5.9p2): `&x == &y` for an `int` and a `double`
+   -- pointers to incompatible types compared.
+5. `6.5.8-rel-ptr-int` (6.5.8p2): `p < 5` -- a pointer ordered against an
+   integer.
+6. `6.7.6.2-zero-size` (6.7.6.2p1): `int a[0];` -- the size must be
+   greater than zero.  (`-negative-size` is refused, though with a
+   misleading message.)
+7. `6.7.2.3-enum-forward` (6.7.2.3p3): `enum later x;` before
+   `enum later { L1 };` -- no forward enum references in C.
+8. `6.7.9-string-too-long` (6.7.9p2): `char s[2] = "abc";` -- stage08
+   warns ("initializer-string for char array is too long") and stores the
+   two bytes that fit, which is safe; but C11 makes it a constraint
+   violation, and clang an error.
+9. `6.8.1-label-before-declaration` (6.8.1p1): `here: int k = n;` -- in
+   C11 a label must prefix a statement.  stage08 takes the C23 form; the
+   ruling may be to keep it and record it as an extension.
+
+1-5 want diagnostics where the types are checked (sema); 6-7 are
+declaration checks; 8-9 are rulings (error or keep as a warning or
+extension) as much as fixes.  Whatever 2-5 become, they should come out
+as errors or as warnings on the lines clang's default warnings name (the
+c-conformance `expect: warnings` ruling).
