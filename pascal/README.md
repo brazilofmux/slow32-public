@@ -1,13 +1,17 @@
 # pascal — p7, ISO 7185 Pascal for SLOW-32
 
-Status: **M1 (2026-11-29).**  p7 compiles integer, boolean and char
-programs: constants, type and variable declarations, labels; `if`, `while`,
-`repeat`, `for` (both ways), `case`, `goto` within a block, compound
-statements; procedures and functions, nested to any depth, recursive and
-`forward`, with value and `var` parameters, any number of them; `write` and
-`writeln` to `output` with field widths; `abs`, `sqr`, `odd`, `ord`, `chr`,
-`succ`, `pred`.  It stops at the first error, as Turbo Pascal does.  What
-comes next is in `docs/plans/pascal.md`.
+Status: **M2 (2026-11-29).**  p7 compiles integer, boolean and char;
+enumerations and subranges; arrays of any ordinal index and any number of
+dimensions, packed arrays of char as strings (assignment, comparison,
+`write`); records with variant parts and `with`; pointers with `new`,
+`dispose` and `nil`, including a pointer type naming a record declared
+later; sets of up to 256 elements with constructors, `+ - *`, the
+relations and `in`.  Every statement but a `goto` out of a procedure;
+procedures and functions nested to any depth, recursive and `forward`,
+value and `var` parameters of any type and number.  Index, subrange, nil
+and `case` errors are caught at run time.  `and` and `or` short-circuit,
+as in Turbo Pascal.  It stops at the first error.  What comes next is in
+`docs/plans/pascal.md`.
 
     ./build.sh                    # out/p7 (seeded by fpc -Miso) and out/p7rt.s32o
     ./compile.sh prog.pas prog.s32x

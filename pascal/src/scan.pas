@@ -63,7 +63,26 @@ begin
    57: write(output, 'case constant repeated');
    58: write(output, 'not a function');
    59: write(output, 'label must be in this block');
-   60: write(output, 'statement expected')
+   60: write(output, 'statement expected');
+   61: write(output, 'ordinal type expected');
+   62: write(output, 'index type too large');
+   63: write(output, 'set elements must lie in 0..255');
+   64: write(output, 'lower bound greater than upper bound');
+   65: write(output, 'no such field');
+   66: write(output, 'record expected');
+   67: write(output, 'array expected');
+   68: write(output, 'pointer expected');
+   69: write(output, 'field declared twice');
+   70: write(output, 'type too large');
+   71: write(output, 'with statements nested too deeply');
+   72: write(output, 'too many record fields');
+   73: write(output, 'too many pointer types naming types not yet declared');
+   74: write(output, 'an element of a packed structure cannot be a variable parameter');
+   75: write(output, 'set expected');
+   76: write(output, 'operator not allowed on this type');
+   77: write(output, '"]" expected');
+   78: write(output, '".." expected');
+   79: write(output, 'a function returns a simple type or a pointer')
    end
 end;
 
@@ -337,8 +356,16 @@ function newtype(f: typform; s: integer): integer;
 begin
    if typtop = typmax then error(49);
    typtop := typtop + 1;
-   typs[typtop].form := f;
-   typs[typtop].size := s;
+   with typs[typtop] do begin
+      form := f;
+      size := s;
+      base := 0;
+      idx := 0;
+      lo := 0;
+      hi := 0;
+      pk := false;
+      fld := 0
+   end;
    newtype := typtop
 end;
 
@@ -442,8 +469,114 @@ begin
    partop := 0;
    parpooltop := 0;
    casetop := 0;
+   fldtop := 0;
+   fwdtop := 0;
+   withtop := 0;
+   intypepart := false;
    typtop := 0;
    labtop := 0;
    level := 0;
    errors := 0
+end;
+
+{ ------------------------------------------------------------------ types }
+
+{ the type a subrange is of; any other type itself }
+function host(t: integer): integer;
+begin
+   if typs[t].form = fsubr then host := typs[t].base else host := t
+end;
+
+function isordinal(t: integer): boolean;
+begin
+   isordinal := typs[host(t)].form in [fint, fbool, fchar, fenum]
+end;
+
+{ held in a word, loaded and stored whole: ordinals and pointers }
+function isscalar(t: integer): boolean;
+begin
+   isscalar := typs[t].form in [fint, fbool, fchar, fenum, fsubr, fpointer]
+end;
+
+{ the bounds of an ordinal type other than integer }
+procedure bounds(t: integer; var lo, hi: integer);
+begin
+   if typs[t].form = fint then error(62);
+   if typs[t].form = fbool then begin lo := 0; hi := 1 end
+   else if typs[t].form = fchar then begin lo := 0; hi := 255 end
+   else begin
+      lo := typs[t].lo;
+      hi := typs[t].hi
+   end
+end;
+
+{ fits in a byte, as an element of a packed array }
+function bytesized(t: integer): boolean;
+begin
+   if typs[t].form in [fbool, fchar] then bytesized := true
+   else if typs[t].form = fenum then bytesized := typs[t].hi <= 255
+   else if typs[t].form = fsubr then
+      bytesized := (typs[t].lo >= 0) and (typs[t].hi <= 255)
+   else bytesized := false
+end;
+
+{ a string type: packed array [1..n] of char, n > 1 }
+function isstring(t: integer): boolean;
+begin
+   isstring := false;
+   if typs[t].form = farray then
+      if typs[t].pk and (host(typs[t].base) = tchar) then
+         if typs[typs[t].idx].form = fsubr then
+            isstring := (typs[t].lo = 1) and (typs[t].hi > 1)
+end;
+
+{ the type of a string constant of n characters }
+function strtype(n: integer): integer;
+var
+   t, ix: integer;
+begin
+   if strtypes[n] = 0 then begin
+      ix := newtype(fsubr, 4);
+      typs[ix].base := tint;
+      typs[ix].lo := 1;
+      typs[ix].hi := n;
+      t := newtype(farray, n);
+      typs[t].base := tchar;
+      typs[t].idx := ix;
+      typs[t].lo := 1;
+      typs[t].hi := n;
+      typs[t].pk := true;
+      strtypes[n] := t
+   end;
+   strtype := strtypes[n]
+end;
+
+{ set of the host type h }
+function setof(h: integer): integer;
+var
+   t: integer;
+begin
+   if settypes[h] = 0 then begin
+      t := newtype(fset, 32);
+      typs[t].base := h;
+      settypes[h] := t
+   end;
+   setof := settypes[h]
+end;
+
+{ two types an operator may take together }
+function compatible(a, b: integer): boolean;
+var
+   c: boolean;
+begin
+   c := host(a) = host(b);
+   if not c then
+      if (typs[a].form = fset) and (typs[b].form = fset) then
+         c := (a = tempty) or (b = tempty) or
+              (host(typs[a].base) = host(typs[b].base))
+      else if (typs[a].form = fpointer) and (typs[b].form = fpointer) then
+         c := (a = tnil) or (b = tnil)
+      else if isstring(a) and isstring(b) then
+         c := typs[a].hi = typs[b].hi;
+   compatible := c
 end;

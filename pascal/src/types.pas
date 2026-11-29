@@ -14,14 +14,16 @@ type
 
    idclass = (cconst, ctype, cvar, cproc, cfunc, cstdproc, cstdfunc);
 
-   typform = (fint, fbool, fchar);
+   typform = (fint, fbool, fchar, fenum, fsubr, fpointer,
+              farray, frecord, fset);
 
    { a front-end operand: what the code generator is handed }
    itemmode = (mconst,   { val }
-               mglob,    { a static variable: label adr }
+               mglob,    { static data: label adr }
                mlocal,   { a frame variable: level lev, offset adr }
                mind,     { an address in register r, plus adr }
-               mreg);    { a value in register r }
+               mreg,     { a value in register r }
+               mtemp);   { a set temporary on the stack, made at depth adr }
 
    item = record
              mode: itemmode;
@@ -29,7 +31,8 @@ type
              val: integer;
              lev: integer;
              adr: integer;
-             r: integer
+             r: integer;
+             pk: boolean     { a byte: an element of a packed array }
           end;
 
    symrec = record
@@ -55,8 +58,24 @@ type
 
    typrec = record
                form: typform;
-               size: integer
+               size: integer;      { bytes }
+               base: integer;      { subrange: host; pointer: target;
+                                     array: element; set: base type }
+               idx: integer;       { array: index type }
+               lo, hi: integer;    { enumeration, subrange, array index bounds }
+               pk: boolean;        { array: its elements are bytes }
+               fld: integer        { record: its first field }
             end;
+
+   fldrec = record
+               name: integer;      { first character in parpool }
+               len: integer;
+               typ: integer;
+               off: integer;       { byte offset in the record }
+               next: integer       { the next field of the record, or 0 }
+            end;
+
+   setbits = array [0..255] of boolean;
 
    labrec = record
                num: integer;       { the label as written }

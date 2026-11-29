@@ -12,7 +12,10 @@ cat "$S/head.pas" "$S/s32/const.pas" "$S/types.pas" "$S/s32/type.pas" \
     "$S/parse.pas" > "$OUT/p7.pas.new"
 if ! cmp -s "$OUT/p7.pas.new" "$OUT/p7.pas" 2>/dev/null || [ ! -x "$OUT/p7" ]; then
     mv "$OUT/p7.pas.new" "$OUT/p7.pas"
-    (cd "$OUT" && fpc -Miso -Sa -Cr -Co -O1 -vew -op7 p7.pas >"$OUT/fpc.log" 2>&1) || {
+    # -Cr -Co: FPC checks p7's ranges and overflows.  Not -gt (fill locals
+    # with garbage): with it, FPC 3.2.2 on aarch64 breaks the non-local goto
+    # by which an error leaves (illegal instruction).
+    (cd "$OUT" && fpc -Miso -Sa -Cr -Co -O1 -gl -vew -op7 p7.pas >"$OUT/fpc.log" 2>&1) || {
         cat "$OUT/fpc.log"; exit 1; }
 else
     rm -f "$OUT/p7.pas.new"

@@ -43,5 +43,9 @@ const
    labmax = 1000;      { labels in scope }
    scopemax = 64;      { nested scopes }
    casemax = 4000;     { constants of the case statements being compiled }
+   fldmax = 8000;      { record fields, all records }
+   fwdmax = 200;       { pointer types naming a type not yet declared }
+   withmax = 32;       { nested with statements }
+   setmax = 255;       { the largest set element }
    nkw = 35;           { reserved words }
-   nerr = 60;          { error messages }
+   nerr = 79;          { error messages }

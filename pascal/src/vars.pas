@@ -37,6 +37,22 @@ var
    labs: array [1..labmax] of labrec;
    labtop: integer;
    tint, tbool, tchar: integer;   { the required types }
+   tnil, tempty: integer;          { the types of nil and of [] }
+   flds: array [1..fldmax] of fldrec;
+   fldtop: integer;
+   strtypes: array [1..strmax] of integer;   { the type of a string constant
+                                                of each length, made once }
+   settypes: array [1..typmax] of integer;   { set of each host type, made once }
+   fwdptr: array [1..fwdmax] of integer;     { pointer types whose target
+                                                is named later in the type
+                                                part: the type ... }
+   fwdname, fwdlen: array [1..fwdmax] of integer;  { ... and the name }
+   fwdtop: integer;
+   withs: array [1..withmax] of item;        { the records of open with
+                                                statements, innermost last }
+   withtyp: array [1..withmax] of integer;
+   withtop: integer;
+   intypepart: boolean;     { a pointer's target may be named later }
 
    active: array [0..scopemax] of integer;  { the routine whose body is
                                               being compiled at each level }

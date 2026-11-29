@@ -1,6 +1,6 @@
 # ISO 7185 Pascal, self-hosted, on SLOW-32
 
-Status: **M1 done (2026-11-29).**  See `pascal/README.md` for what p7 takes.
+Status: **M2 done (2026-11-29).**  See `pascal/README.md` for what p7 takes.
 
 ## What and why
 
@@ -158,8 +158,28 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
   - Forward conditional jumps are a short branch around a `jal`, since a
     one-pass compiler can't know whether the target is within 4 KB.  A
     backward one is a single branch when it's in range.
-- **M2:** enumerations, subranges, arrays (packed or not), records with
-  variants, `with`, pointers with `new`/`dispose`, and sets.
+- **M2 (done 2026-11-29):** enumerations, subranges, arrays (packed or not),
+  records with variants, `with`, pointers with `new`/`dispose`, and sets.
+  37 tests, all passing; the new programs print what FPC's builds print.
+  Clean under `slow32 -m`.
+
+  Decisions made along the way:
+  - Sets are 32 bytes: 256 elements, bit k of word k/32.  `in` is inline;
+    the other operators call the run-time library.  A constructor whose
+    elements are all constant is data.  Any other set value is a temporary
+    on the stack, addressed from r29 by how deep the stack has grown since
+    the statement began, so set expressions need no registers.  Temporaries
+    are released at the end of each statement and after each condition.
+  - Packed arrays of char, boolean and byte-sized enumerations or subranges
+    hold bytes.  Everything else is a word.  A packed record is laid out as
+    an unpacked one (ISO lets `packed` be a hint).
+  - `and` and `or` short-circuit.  ISO 7185 leaves it to the
+    implementation; Turbo Pascal and FPC both do it, and programs written
+    for them rely on it.
+  - Index, subrange-assignment and nil-dereference errors are always
+    checked.  There's no switch to turn them off yet.
+  - `new(p, tags)` and `dispose(p, tags)` accept the tags and allocate the
+    whole record.
 - **M3:** real; text files, `read`/`readln`, `get`/`put` and `f^`; non-local
   `goto`; procedural and functional parameters; `pack`/`unpack`; the
   standard functions.

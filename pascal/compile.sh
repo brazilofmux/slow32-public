@@ -18,6 +18,6 @@ if [ "$(tail -1 "$WORK/prog.s" 2>/dev/null)" != "# p7: 0 errors" ]; then
     exit 1
 fi
 "$ROOT/tools/assembler/slow32asm" "$WORK/prog.s" "$WORK/prog.s32o" >/dev/null
-"$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 1M -o "$OUTX" \
+"$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 1M --heap-size 16M -o "$OUTX" \
     "$ROOT/runtime/crt0.s32o" "$WORK/prog.s32o" "$P/out/p7rt.s32o" \
     "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
