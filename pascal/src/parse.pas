@@ -339,8 +339,14 @@ begin
       if (off < 0) or (last > setmax) then error(63);
       t := newtype(fset, 32);
       typs[t].base := s
-   end else if sy = sfile then
-      error(32)
+   end else if sy = sfile then begin
+      getsym;
+      expect(sof, 22);
+      s := typeden;
+      if isfile(s) then error(29);
+      t := newtype(ffile, 32 + round4(typs[s].size));
+      typs[t].base := s
+   end
    else if sy = sident then begin
       s := declared;
       if syms[s].cls = ctype then begin
@@ -425,9 +431,13 @@ begin
          getsym
       end else begin
          getsym;
-         if typs[x.typ].form <> fpointer then error(68);
          t := typs[x.typ].base;
-         gderefptr(x);
+         if isfile(x.typ) then
+            gfilebuf(x)
+         else begin
+            if typs[x.typ].form <> fpointer then error(68);
+            gderefptr(x)
+         end;
          x.typ := t
       end
 end;
@@ -618,6 +628,7 @@ begin
             gaddr(a)
          end else begin
             expression(a);
+            if isfile(t) then error(84);
             if not compatible(a.typ, t) then error(29);
             if isscalar(t) then begin
                loadas(t, a);
@@ -641,7 +652,24 @@ begin
 end;
 
 procedure stdfunc(code: integer; var x: item);
+var
+   f: item;
 begin
+   if code >= 16 then begin           { eof, eoln }
+      if sy = slparen then begin
+         getsym;
+         variable(f);
+         if not isfile(f.typ) then error(82);
+         expect(srparen, 17)
+      end else
+         designator(inputsym, f);
+      if code = 16 then gfilepred('p7_eof  ', f, x)
+      else begin
+         if not istext(f.typ) then error(83);
+         gfilepred('p7_eoln ', f, x)
+      end;
+      x.typ := tbool
+   end else begin
    expect(slparen, 16);
    expression(x);
    if (code <= 2) and (x.typ = treal) then
@@ -704,6 +732,7 @@ begin
       else gaddconst(x, -1)
    end;
    expect(srparen, 17)
+   end
 end;
 
 { [ ... ], the bracket already read }
@@ -930,6 +959,7 @@ end;
 { x := y }
 procedure assign(var x, y: item);
 begin
+   if isfile(x.typ) then error(54);
    if not compatible(x.typ, y.typ) then error(29);
    if isscalar(x.typ) then begin
       loadas(x.typ, y);
@@ -938,75 +968,136 @@ begin
       gcopy(x, y, typs[x.typ].size)
 end;
 
-{ write, writeln, new, dispose }
+{ one element of write or writeln to the text file f }
+procedure writeone(var x, f: item);
+var
+   w, d: item;
+   t: integer;
+begin
+   if isstring(x.typ) then begin
+      if sy = scolon then begin
+         getsym;
+         expression(w);
+         if host(w.typ) <> tint then error(30)
+      end else
+         mkconst(w, tint, typs[x.typ].hi);
+      gload(w);
+      gwrstr(x, w, typs[x.typ].hi, f)
+   end else if x.typ = treal then begin
+      gload(x);
+      if sy = scolon then begin
+         getsym;
+         expression(w);
+         if host(w.typ) <> tint then error(30)
+      end else
+         mkconst(w, tint, 22);
+      gload(w);
+      if sy = scolon then begin
+         getsym;
+         expression(d);
+         if host(d.typ) <> tint then error(30)
+      end else
+         mkconst(d, tint, -1);
+      gload(d);
+      gwrreal(x, w, d, f)
+   end else begin
+      t := host(x.typ);
+      if (t <> tint) and (t <> tbool) and (t <> tchar) then error(29);
+      gload(x);
+      if sy = scolon then begin
+         getsym;
+         expression(w);
+         if host(w.typ) <> tint then error(30)
+      end else if t = tint then
+         mkconst(w, tint, 11)
+      else if t = tbool then
+         mkconst(w, tint, 5)
+      else
+         mkconst(w, tint, 1);
+      gload(w);
+      if t = tint then gwrite('p7_wri  ', 2, f)
+      else if t = tbool then gwrite('p7_wrb  ', 2, f)
+      else gwrite('p7_wrc  ', 2, f)
+   end
+end;
+
+{ a file variable, the argument of a file procedure or function }
+procedure filearg(var f: item);
+begin
+   variable(f);
+   if not isfile(f.typ) then error(82)
+end;
+
+{ write writeln new dispose read readln reset rewrite get put page:
+  codes 1 to 11 }
 procedure stdproc(code: integer);
 var
-   x, w, d: item;
+   x, y, f, b: item;
    t, v: integer;
-   done: boolean;
+   paren, more, text: boolean;
 begin
-   if code <= 2 then begin
-      if sy = slparen then begin
+   if (code = 1) or (code = 2) or (code = 5) or (code = 6) then begin
+      if code <= 2 then designator(outputsym, f) else designator(inputsym, f);
+      paren := sy = slparen;
+      more := false;
+      if paren then begin
          getsym;
-         repeat
-            expression(x);
-            if isstring(x.typ) then begin
-               if sy = scolon then begin
-                  getsym;
-                  expression(w);
-                  if host(w.typ) <> tint then error(30)
-               end else
-                  mkconst(w, tint, typs[x.typ].hi);
-               gload(w);
-               gwrstr(x, w, typs[x.typ].hi)
-            end else if x.typ = treal then begin
-               gload(x);
-               if sy = scolon then begin
-                  getsym;
-                  expression(w);
-                  if host(w.typ) <> tint then error(30)
-               end else
-                  mkconst(w, tint, 22);
-               gload(w);
-               if sy = scolon then begin
-                  getsym;
-                  expression(d);
-                  if host(d.typ) <> tint then error(30)
-               end else
-                  mkconst(d, tint, -1);
-               gload(d);
-               gwrreal(x, w, d)
-            end else begin
-               t := host(x.typ);
-               if (t <> tint) and (t <> tbool) and (t <> tchar) then error(29);
-               gload(x);
-               if sy = scolon then begin
-                  getsym;
-                  expression(w);
-                  if host(w.typ) <> tint then error(30)
-               end else if t = tint then
-                  mkconst(w, tint, 11)
-               else if t = tbool then
-                  mkconst(w, tint, 5)
-               else
-                  mkconst(w, tint, 1);
-               gload(w);
-               if t = tint then gcallrtn('p7_wri  ', 2)
-               else if t = tbool then gcallrtn('p7_wrb  ', 2)
-               else gcallrtn('p7_wrc  ', 2)
-            end;
-            done := sy <> scomma;
-            if not done then getsym
-         until done;
-         expect(srparen, 17)
+         if code <= 2 then expression(x) else variable(x);
+         more := true;
+         if isfile(x.typ) then begin
+            f := x;
+            more := sy = scomma;
+            if more then begin
+               getsym;
+               if code <= 2 then expression(x) else variable(x)
+            end
+         end
       end;
-      if code = 2 then gcallrt('p7_wln  ')
-   end else begin
+      text := istext(f.typ);
+      if ((code = 2) or (code = 6)) and not text then error(83);
+      while more do begin
+         if text and (code <= 2) then
+            writeone(x, f)
+         else if text then begin
+            t := host(x.typ);
+            if t = tint then begin
+               gfilefn('p7_rdi  ', f, y, false);
+               y.typ := tint
+            end else if t = tchar then begin
+               gfilefn('p7_rdc  ', f, y, false);
+               y.typ := tchar
+            end else if x.typ = treal then begin
+               y.typ := treal;
+               gfilefn('p7_rdr  ', f, y, true)
+            end else
+               error(29);
+            assign(x, y)
+         end else if code <= 2 then begin
+            gfbuf(f, b);
+            b.typ := typs[f.typ].base;
+            assign(b, x);
+            gfilecall('p7_put  ', f)
+         end else begin
+            gfbuf(f, b);
+            b.typ := typs[f.typ].base;
+            assign(x, b);
+            gfilecall('p7_get  ', f)
+         end;
+         more := sy = scomma;
+         if more then begin
+            getsym;
+            if code <= 2 then expression(x) else variable(x)
+         end
+      end;
+      if paren then expect(srparen, 17);
+      if code = 2 then gfilecall('p7_wln  ', f)
+      else if code = 6 then gfilecall('p7_rdln ', f);
+      gfree(f)
+   end else if (code = 3) or (code = 4) then begin
       expect(slparen, 16);
       if code = 3 then begin           { new }
          variable(x);
-         if typs[x.typ].form <> fpointer then error(68);
-         t := typs[typs[x.typ].base].size
+         if typs[x.typ].form <> fpointer then error(68)
       end else begin                   { dispose }
          expression(x);
          if typs[x.typ].form <> fpointer then error(68)
@@ -1017,6 +1108,29 @@ begin
       end;
       if code = 3 then gnew(x, typs[typs[x.typ].base].size)
       else gdispose(x);
+      expect(srparen, 17)
+   end else if code = 11 then begin    { page }
+      if sy = slparen then begin
+         getsym;
+         filearg(f);
+         expect(srparen, 17)
+      end else
+         designator(outputsym, f);
+      if not istext(f.typ) then error(83);
+      gfilecall('p7_page ', f);
+      gfree(f)
+   end else begin                      { reset rewrite get put }
+      expect(slparen, 16);
+      filearg(f);
+      if code = 7 then
+         gfileopen('p7_reset', f, typs[typs[f.typ].base].size, istext(f.typ))
+      else if code = 8 then
+         gfileopen('p7_rwrt ', f, typs[typs[f.typ].base].size, istext(f.typ))
+      else if code = 9 then
+         gfilecall('p7_get  ', f)
+      else
+         gfilecall('p7_put  ', f);
+      gfree(f);
       expect(srparen, 17)
    end
 end;
@@ -1285,7 +1399,8 @@ end;
 
 procedure varpart(var nextadr: integer);
 var
-   s, first, t: integer;
+   s, first, t, k, i: integer;
+   same: boolean;
 begin
    getsym;
    repeat
@@ -1303,9 +1418,18 @@ begin
       t := typeden;
       for s := first to symtop do begin
          syms[s].typ := t;
-         if level = 0 then
-            syms[s].adr := gglobal(round4(typs[t].size))
-         else begin
+         if level = 0 then begin
+            syms[s].adr := gglobal(round4(typs[t].size));
+            if isfile(t) then
+               for k := 1 to pptop do
+                  if pplen[k] = syms[s].len then begin
+                     same := true;
+                     for i := 0 to pplen[k] - 1 do
+                        if parpool[ppname[k] + i] <> pool[syms[s].name + i] then
+                           same := false;
+                     if same then pplab[k] := syms[s].adr
+                  end
+         end else begin
             nextadr := nextadr - round4(typs[t].size);
             syms[s].adr := nextadr
          end
@@ -1452,15 +1576,21 @@ begin
       if (syms[i].cls = cproc) or (syms[i].cls = cfunc) then
          if syms[i].fwd then error(47);
    active[level] := fsym;
-   if fsym = 0 then gmainentry
-   else begin
+   if fsym = 0 then begin
+      gmainentry(syms[inputsym].adr, syms[outputsym].adr);
+      for i := 1 to pptop do
+         if pplab[i] <> 0 then gfbind(pplab[i], i)
+   end else begin
       gprocentry(fsym, syms[fsym].adr, syms[fsym].nw, nextadr);
       for i := 0 to syms[fsym].npar - 1 do begin
          k := scopesym[scopetop] + i;
          t := syms[k].typ;
          if not syms[k].isvarpar and not isscalar(t) then
             gcopyin(pars[syms[fsym].par + i].slot, syms[k].adr, typs[t].size)
-      end
+      end;
+      for i := scopesym[scopetop] + syms[fsym].npar to symtop do
+         if syms[i].cls = cvar then
+            if isfile(syms[i].typ) then glocalfile('p7_finit', syms[i].adr)
    end;
    expect(sbegin, 25);
    statement;
@@ -1471,12 +1601,17 @@ begin
    expect(send, 23);
    for i := scopelab[scopetop] to labtop do
       if not labs[i].defined then error(40);
+   if fsym <> 0 then
+      for i := scopesym[scopetop] + syms[fsym].npar to symtop do
+         if syms[i].cls = cvar then
+            if isfile(syms[i].typ) then glocalfile('p7_fcls ', syms[i].adr);
    if fsym = 0 then gmainexit
    else gprocexit(syms[fsym].cls = cfunc, syms[fsym].typ = treal)
 end;
 
 procedure programme;
 var
+   s: integer;
    done: boolean;
 begin
    expect(sprogram, 26);
@@ -1486,6 +1621,14 @@ begin
       getsym;
       repeat
          needident;
+         s := lookup;
+         if (s <> inputsym) and (s <> outputsym) then begin
+            if pptop = ppmax then error(50);
+            pptop := pptop + 1;
+            pplen[pptop] := idlen;
+            ppname[pptop] := keepname;
+            pplab[pptop] := 0
+         end;
          getsym;
          done := sy <> scomma;
          if not done then getsym
@@ -1521,6 +1664,17 @@ begin
    syms[s].typ := tchar;
    s := stdid('real     ', ctype);
    syms[s].typ := treal;
+   ttext := newtype(ffile, 36);
+   typs[ttext].base := tchar;
+   typs[ttext].lo := 1;
+   s := stdid('text     ', ctype);
+   syms[s].typ := ttext;
+   inputsym := stdid('input    ', cvar);
+   syms[inputsym].typ := ttext;
+   syms[inputsym].adr := gglobal(36);
+   outputsym := stdid('output   ', cvar);
+   syms[outputsym].typ := ttext;
+   syms[outputsym].adr := gglobal(36);
    s := stdid('false    ', cconst);
    syms[s].typ := tbool;
    syms[s].val := 0;
@@ -1567,13 +1721,31 @@ begin
    s := stdid('sqrt     ', cstdfunc);
    syms[s].val := 14;
    s := stdid('arctan   ', cstdfunc);
-   syms[s].val := 15
+   syms[s].val := 15;
+   s := stdid('eof      ', cstdfunc);
+   syms[s].val := 16;
+   s := stdid('eoln     ', cstdfunc);
+   syms[s].val := 17;
+   s := stdid('read     ', cstdproc);
+   syms[s].val := 5;
+   s := stdid('readln   ', cstdproc);
+   syms[s].val := 6;
+   s := stdid('reset    ', cstdproc);
+   syms[s].val := 7;
+   s := stdid('rewrite  ', cstdproc);
+   syms[s].val := 8;
+   s := stdid('get      ', cstdproc);
+   syms[s].val := 9;
+   s := stdid('put      ', cstdproc);
+   syms[s].val := 10;
+   s := stdid('page     ', cstdproc);
+   syms[s].val := 11
 end;
 
 begin { compiler }
    initscanner;
-   inituniverse;
    ginit;
+   inituniverse;
    nextch;
    getsym;
    programme;

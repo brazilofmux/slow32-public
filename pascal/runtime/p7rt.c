@@ -1,20 +1,33 @@
 /* p7rt.c -- the run-time library of p7, the ISO 7185 Pascal compiler.
  *
  * The interface is small on purpose, so that a port can write it again in
- * its own assembler: every routine takes 32-bit integers (or an address) in
- * the C calling convention and returns nothing.
+ * its own assembler.  Arguments are 32-bit words in the C calling
+ * convention (a double takes two, r3:r4 when first), results in r1 (r1:r2
+ * for a double).  f is the address of a file variable (below).
  *
- *   p7_init(argc, argv)      the program starts
- *   p7_done()                the program ends normally
- *   p7_wri(v, w)             write(v: w), v an integer
- *   p7_wrc(c, w)             write(c: w), c a char
- *   p7_wrb(b, w)             write(b: w), b a boolean (0 or 1)
- *   p7_wrs(s, n, w)          write(s: w), s a string of n characters
- *   p7_wln()                 writeln
+ *   p7_init(argc, argv, input, output)   the program starts
+ *   p7_fbind(f, k)           program parameter f is named by argument k
+ *   p7_done()                the program ends normally: every file closed
  *   p7_err(code, line)       a run-time error at a source line; never returns
+ *
+ *   p7_wri(v, w, f)          write(f, v: w), v an integer
+ *   p7_wrc(c, w, f)          write(f, c: w), c a char
+ *   p7_wrb(b, w, f)          write(f, b: w), b a boolean (0 or 1)
+ *   p7_wrs(s, n, w, f)       write(f, s: w), s a string of n characters
+ *   p7_wrr(x, w, d, f)       write(f, x: w: d), x a real; d < 0: write(f, x: w)
+ *   p7_wln(f), p7_page(f)    writeln(f), page(f)
+ *   p7_rdi(f), p7_rdc(f), p7_rdr(f)   read(f, v): integer, char, real
+ *   p7_rdln(f)               readln(f)
+ *   p7_reset(f, n, text), p7_rwrt(f, n, text)   n: the element's bytes
+ *   p7_get(f), p7_put(f), p7_eof(f), p7_eoln(f)
+ *   p7_fbuf(f)               the address of f^, its element there
+ *   p7_finit(f), p7_fcls(f)   a local file variable made and gone
+ *
  *   p7_new(n)                new: n bytes, their address in r1
  *   p7_disp(p, line)         dispose(p)
- *   p7_scmp(a, b, n)         two strings of n characters: <0, 0 or >0 in r1
+ *   p7_scmp(a, b, n)         two strings of n characters: <0, 0 or >0
+ *   p7_round(x)              round(x)
+ *   p7_ln(x), p7_sqrt(x)     ln and sqrt, with ISO's errors
  *
  * Sets are 32 bytes, element k at bit k % 32 of word k / 32 (the code p7
  * emits for "in" reads them so):
@@ -22,82 +35,158 @@
  *   p7_srng(s, lo, hi, line) include lo..hi
  *   p7_sunn(d, a, b)         d := a + b      p7_sdif  d := a - b
  *   p7_sint(d, a, b)         d := a * b
- *   p7_seq(a, b)             a = b, in r1    p7_sle(a, b)  a <= b
- *
- * Reals are doubles, in r3:r4 when they are arguments and r1:r2 when results:
- *   p7_wrr(x, w, d)          write(x: w: d); d < 0: write(x: w)
- *   p7_round(x)              round(x), in r1
- *   p7_ln(x), p7_sqrt(x)     ln and sqrt, with ISO's errors
+ *   p7_seq(a, b)             a = b           p7_sle(a, b)  a <= b
  *
  * memcpy and memset are the C library's, and sin, cos, exp and atan its libm.
+ *
+ * A file variable is 32 bytes the run-time owns (struct p7file), then the
+ * buffer variable f^.  Zero bytes are a file not yet reset or rewritten.
+ * Reading is lazy, as ISO 7185 6.4.3.5 has it: f^ is filled when it is
+ * looked at, so a program reading the terminal can prompt first.  A text
+ * file's line end reads as a space with eoln true; a last line without one
+ * reads as if it had one.
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
+
+typedef struct p7file {
+    FILE *fp;
+    int mode;       /* 0 none, 1 reading, 2 writing */
+    int state;      /* reading: 0 f^ not filled, 1 filled, 2 at the end */
+    int text;
+    int size;       /* bytes in an element */
+    int arg;        /* the program argument naming it, or 0 */
+    int eoln;       /* text, filled: f^ is the space standing for a line end */
+    int last;       /* text: the last character read was a line end (or none was) */
+    unsigned char buf[4];
+} p7file;
+
+void p7_err(int code, int line);
 
 static int p7_argc;
 static char **p7_argv;
 
-void p7_init(int argc, char **argv)
+static p7file *p7_in, *p7_out;
+static p7file *open_files[256];
+static int nopen;
+
+void p7_init(int argc, char **argv, p7file *in, p7file *out)
 {
     p7_argc = argc;
     p7_argv = argv;
+    p7_in = in;
+    p7_out = out;
+    in->fp = stdin;
+    in->mode = 1;
+    in->text = 1;
+    in->size = 1;
+    in->last = 1;
+    out->fp = stdout;
+    out->mode = 2;
+    out->text = 1;
+    out->size = 1;
+}
+
+void p7_fbind(p7file *f, int k)
+{
+    f->arg = k;
+}
+
+static void forget(p7file *f)
+{
+    int i;
+    for (i = 0; i < nopen; i++)
+        if (open_files[i] == f) {
+            open_files[i] = open_files[--nopen];
+            return;
+        }
+}
+
+void p7_fcls(p7file *f)
+{
+    if (f->fp && f->fp != stdin && f->fp != stdout)
+        fclose(f->fp);
+    forget(f);
+    memset(f, 0, sizeof *f);
+}
+
+void p7_finit(p7file *f)
+{
+    memset(f, 0, sizeof *f);
 }
 
 void p7_done(void)
 {
+    while (nopen > 0)
+        p7_fcls(open_files[0]);
     fflush(stdout);
 }
 
-static void pad(int n)
+static void wfile(p7file *f, int line)
 {
-    while (n-- > 0)
-        putchar(' ');
+    if (f->mode != 2)
+        p7_err(13, line);
 }
 
-void p7_wri(int v, int w)
+static void pad(int n, FILE *fp)
+{
+    while (n-- > 0)
+        putc(' ', fp);
+}
+
+void p7_wri(int v, int w, p7file *f)
 {
     char buf[12];
     unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
     int n = 0;
+    wfile(f, 0);
     do {
         buf[n++] = (char)('0' + u % 10);
         u /= 10;
     } while (u);
     if (v < 0)
         buf[n++] = '-';
-    pad(w - n);
+    pad(w - n, f->fp);
     while (n > 0)
-        putchar(buf[--n]);
+        putc(buf[--n], f->fp);
 }
 
-void p7_wrc(int c, int w)
+void p7_wrc(int c, int w, p7file *f)
 {
-    pad(w - 1);
-    putchar(c);
+    wfile(f, 0);
+    pad(w - 1, f->fp);
+    putc(c, f->fp);
 }
 
 /* ISO 7185 6.9.3.6: a string narrower than its field is padded on the left;
    a field narrower than the string takes its first characters. */
-void p7_wrs(const char *s, int n, int w)
+void p7_wrs(const char *s, int n, int w, p7file *f)
 {
-    int i;
+    wfile(f, 0);
     if (w < n)
         n = w;
-    pad(w - n);
-    for (i = 0; i < n; i++)
-        putchar(s[i]);
+    pad(w - n, f->fp);
+    fwrite(s, 1, (size_t)(n > 0 ? n : 0), f->fp);
 }
 
 /* the case is implementation-defined; P5's is kept */
-void p7_wrb(int b, int w)
+void p7_wrb(int b, int w, p7file *f)
 {
-    p7_wrs(b ? "True" : "False", b ? 4 : 5, w);
+    p7_wrs(b ? "True" : "False", b ? 4 : 5, w, f);
 }
 
-void p7_wln(void)
+void p7_wln(p7file *f)
 {
-    putchar('\n');
+    wfile(f, 0);
+    putc('\n', f->fp);
+}
+
+void p7_page(p7file *f)
+{
+    wfile(f, 0);
+    putc('\f', f->fp);
 }
 
 void p7_err(int code, int line)
@@ -116,6 +205,12 @@ void p7_err(int code, int line)
         "ln of a number not greater than zero",
         "sqrt of a negative number",
         "round of a number too large",
+        "file not open for writing",
+        "file not open for reading",
+        "read past the end of a file",
+        "cannot open the file",
+        "a digit was expected",
+        "integer too large",
     };
     fflush(stdout);
     fprintf(stderr, "p7: run-time error at line %d: %s\n", line,
@@ -209,7 +304,7 @@ int p7_sle(const unsigned *a, const unsigned *b)
    digit after the point.  6.9.3.4.2: fixed point is a minus if negative,
    then the digits, d of them after the point.  Either is right-justified
    in w. */
-void p7_wrr(double x, int w, int d)
+void p7_wrr(double x, int w, int d, p7file *f)
 {
     char buf[400];
     int n, digits;
@@ -231,8 +326,9 @@ void p7_wrr(double x, int w, int d)
             d = 300;
         n = snprintf(buf, sizeof buf, "%.*f", d, x);
     }
-    pad(w - n);
-    fwrite(buf, 1, (size_t)n, stdout);
+    wfile(f, 0);
+    pad(w - n, f->fp);
+    fwrite(buf, 1, (size_t)n, f->fp);
 }
 
 int p7_round(double x)
@@ -255,4 +351,222 @@ double p7_sqrt(double x)
     if (x < 0)
         p7_err(11, 0);
     return sqrt(x);
+}
+
+/* ---------------------------------------------------------------- files */
+
+static void openf(p7file *f, int size, int text, int writing)
+{
+    const char *name = 0;
+    if (f == p7_in || f == p7_out) {
+        if (f->mode != (writing ? 2 : 1))
+            p7_err(writing ? 13 : 14, 0);
+        return;
+    }
+    if (f->arg > 0 && f->arg < p7_argc)
+        name = p7_argv[f->arg];
+    if (name) {
+        if (f->fp)
+            fclose(f->fp);
+        f->fp = fopen(name, writing ? "wb" : "rb");
+    } else if (!f->fp) {
+        f->fp = tmpfile();
+    } else if (writing) {
+        fclose(f->fp);
+        f->fp = tmpfile();
+    } else {
+        fflush(f->fp);
+        rewind(f->fp);
+    }
+    if (!f->fp)
+        p7_err(16, 0);
+    forget(f);
+    if (nopen < 256)
+        open_files[nopen++] = f;
+    f->mode = writing ? 2 : 1;
+    f->state = 0;
+    f->text = text;
+    f->size = size;
+    f->eoln = 0;
+    f->last = 1;
+}
+
+void p7_reset(p7file *f, int size, int text)
+{
+    openf(f, size, text, 0);
+}
+
+void p7_rwrt(p7file *f, int size, int text)
+{
+    openf(f, size, text, 1);
+}
+
+/* fill f^ if it is not */
+static void fill(p7file *f)
+{
+    int c;
+    if (f->mode != 1)
+        p7_err(14, 0);
+    if (f->state != 0)
+        return;
+    if (!f->text) {
+        if (fread(f->buf, 1, (size_t)f->size, f->fp) == (size_t)f->size)
+            f->state = 1;
+        else
+            f->state = 2;
+        return;
+    }
+    c = getc(f->fp);
+    if (c == EOF) {
+        if (!f->last) {             /* the last line had no line end */
+            f->buf[0] = ' ';
+            f->eoln = 1;
+            f->last = 1;
+            f->state = 1;
+        } else
+            f->state = 2;
+        return;
+    }
+    f->last = c == '\n';
+    f->eoln = f->last;
+    f->buf[0] = (unsigned char)(f->last ? ' ' : c);
+    f->state = 1;
+}
+
+void *p7_fbuf(p7file *f)
+{
+    if (f->mode == 1)
+        fill(f);
+    return f->buf;
+}
+
+int p7_eof(p7file *f)
+{
+    if (f->mode == 2)
+        return 1;
+    fill(f);
+    return f->state == 2;
+}
+
+int p7_eoln(p7file *f)
+{
+    fill(f);
+    if (f->state == 2)
+        p7_err(15, 0);
+    return f->eoln;
+}
+
+void p7_get(p7file *f)
+{
+    fill(f);
+    if (f->state == 2)
+        p7_err(15, 0);
+    f->state = 0;
+}
+
+void p7_put(p7file *f)
+{
+    wfile(f, 0);
+    fwrite(f->buf, 1, (size_t)f->size, f->fp);
+}
+
+int p7_rdc(p7file *f)
+{
+    int c;
+    fill(f);
+    if (f->state == 2)
+        p7_err(15, 0);
+    c = f->buf[0];
+    f->state = 0;
+    return c;
+}
+
+void p7_rdln(p7file *f)
+{
+    fill(f);
+    while (f->state != 2 && !f->eoln) {
+        f->state = 0;
+        fill(f);
+    }
+    if (f->state == 2)
+        p7_err(15, 0);
+    f->state = 0;
+}
+
+/* blanks and line ends before a number */
+static void skipblanks(p7file *f)
+{
+    fill(f);
+    while (f->state == 1 && f->buf[0] == ' ') {
+        f->state = 0;
+        fill(f);
+    }
+    if (f->state == 2)
+        p7_err(15, 0);
+}
+
+static int peekc(p7file *f)
+{
+    fill(f);
+    return f->state == 1 && !f->eoln ? f->buf[0] : -1;
+}
+
+int p7_rdi(p7file *f)
+{
+    int neg = 0, c, any = 0;
+    long long v = 0;
+    skipblanks(f);
+    c = peekc(f);
+    if (c == '+' || c == '-') {
+        neg = c == '-';
+        f->state = 0;
+        c = peekc(f);
+    }
+    while (c >= '0' && c <= '9') {
+        v = v * 10 + (c - '0');
+        if (v > 2147483647LL + neg)
+            p7_err(18, 0);
+        any = 1;
+        f->state = 0;
+        c = peekc(f);
+    }
+    if (!any)
+        p7_err(17, 0);
+    return (int)(neg ? -v : v);
+}
+
+double p7_rdr(p7file *f)
+{
+    char buf[400];
+    int n = 0, c, digits = 0;
+    skipblanks(f);
+    c = peekc(f);
+#define TAKE() do { if (n < 398) buf[n++] = (char)c; f->state = 0; c = peekc(f); } while (0)
+    if (c == '+' || c == '-')
+        TAKE();
+    while (c >= '0' && c <= '9') {
+        TAKE();
+        digits++;
+    }
+    if (!digits)
+        p7_err(17, 0);
+    if (c == '.') {
+        TAKE();
+        if (!(c >= '0' && c <= '9'))
+            p7_err(17, 0);
+        while (c >= '0' && c <= '9')
+            TAKE();
+    }
+    if (c == 'e' || c == 'E') {
+        TAKE();
+        if (c == '+' || c == '-')
+            TAKE();
+        if (!(c >= '0' && c <= '9'))
+            p7_err(17, 0);
+        while (c >= '0' && c <= '9')
+            TAKE();
+    }
+#undef TAKE
+    buf[n] = 0;
+    return strtod(buf, 0);
 }

@@ -15,7 +15,7 @@ type
    idclass = (cconst, ctype, cvar, cproc, cfunc, cstdproc, cstdfunc);
 
    typform = (fint, fbool, fchar, fenum, fsubr, fpointer,
-              farray, frecord, fset, freal);
+              farray, frecord, fset, freal, ffile);
 
    { a front-end operand: what the code generator is handed }
    itemmode = (mconst,   { val }

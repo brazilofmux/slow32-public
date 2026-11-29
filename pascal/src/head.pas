@@ -48,5 +48,6 @@ const
    withmax = 32;       { nested with statements }
    setmax = 255;       { the largest set element }
    realmax = 4000;     { real constants }
+   ppmax = 32;         { program parameters }
    nkw = 35;           { reserved words }
-   nerr = 81;          { error messages }
+   nerr = 84;          { error messages }

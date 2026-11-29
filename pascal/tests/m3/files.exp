@@ -1,0 +1,11 @@
+5 17
+x 0
+1 0
+sum 385
+first 1
+second 4
+ 100 *bc
+ 200 a*c
+ 300 ab*
+local 42 43
+exit 0

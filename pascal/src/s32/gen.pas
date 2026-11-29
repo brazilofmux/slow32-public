@@ -942,8 +942,9 @@ begin
    emiti('jalr    ', 0, 31, 0)
 end;
 
-{ main: called by crt0 as C, so it keeps r11..r30 for it }
-procedure gmainentry;
+{ main: called by crt0 as C, so it keeps r11..r30 for it; argc and argv
+  arrive in r3 and r4, and go to p7_init with input and output }
+procedure gmainentry(inlab, outlab: integer);
 var
    i: integer;
 begin
@@ -954,6 +955,8 @@ begin
    emitst('stw     ', 29, 4, 30);
    for i := 0 to nregs - 1 do emitst('stw     ', 29, 8 + 4 * i, rfirst + i);
    emiti('addi    ', 30, 29, 80);
+   gla(5, inlab);
+   gla(6, outlab);
    gcallrt('p7_init ')
 end;
 
@@ -1321,12 +1324,13 @@ begin
    emitr(o, x.r, 1, 0)
 end;
 
-{ write(x: w), x a string of n characters, w loaded above x }
-procedure gwrstr(var x, w: item; n: integer);
+{ write(f, x: w), x a string of n characters, w loaded above x }
+procedure gwrstr(var x, w: item; n: integer; var f: item);
 begin
    gaddrto(3, x);
    loadimm(4, n);
    emitr('add     ', 5, w.r, 0);
+   gaddrto(6, f);
    gcallrt('p7_wrs  ');
    freereg(w.r);
    gfree(x)
@@ -1484,15 +1488,117 @@ begin
    gsettle(base, x, r, 1)
 end;
 
-{ write(x: w: d), x a real pair, w and d loaded above it; f in r7 }
-procedure gwrreal(var x, w, d: item);
+{ write(f, x: w: d), x a real pair, w and d loaded above it }
+procedure gwrreal(var x, w, d, f: item);
 begin
    emitr('add     ', 3, x.r, 0);
    emitr('add     ', 4, x.r + 1, 0);
    emitr('add     ', 5, w.r, 0);
    emitr('add     ', 6, d.r, 0);
+   gaddrto(7, f);
    gcallrt('p7_wrr  ');
    freereg(d.r);
    freereg(w.r);
    freepair(x.r)
+end;
+
+{ ------------------------------------------------------------------ files }
+
+{ call o with the address of file f in r3 }
+procedure gfilecall(o: opname; var f: item);
+begin
+   gaddrto(3, f);
+   gcallrt(o)
+end;
+
+{ reset or rewrite f, elements of n bytes }
+procedure gfileopen(o: opname; var f: item; n: integer; text: boolean);
+begin
+   gaddrto(3, f);
+   loadimm(4, n);
+   loadimm(5, ord(text));
+   gcallrt(o)
+end;
+
+{ x := o(f), an integer (a double if real); f keeps its register }
+procedure gfilefn(o: opname; var f, x: item; real: boolean);
+begin
+   gaddrto(3, f);
+   gcallrt(o);
+   if real then begin
+      x.r := getpair;
+      emitr('add     ', x.r, 1, 0);
+      emitr('add     ', x.r + 1, 2, 0)
+   end else begin
+      x.r := getreg;
+      emitr('add     ', x.r, 1, 0)
+   end;
+   x.mode := mreg;
+   x.pk := false
+end;
+
+{ x := f^: the buffer's address, in a register of x's own }
+procedure gfbuf(var f, x: item);
+begin
+   gaddrto(3, f);
+   gcallrt('p7_fbuf ');
+   x.r := getreg;
+   emitr('add     ', x.r, 1, 0);
+   x.mode := mind;
+   x.adr := 0;
+   x.pk := false
+end;
+
+{ x := x^, x a file: its buffer, in x's own register if it has one }
+procedure gfilebuf(var x: item);
+var
+   r: integer;
+begin
+   gaddrto(3, x);
+   gcallrt('p7_fbuf ');
+   if x.mode = mind then r := x.r else r := getreg;
+   emitr('add     ', r, 1, 0);
+   x.mode := mind;
+   x.r := r;
+   x.adr := 0;
+   x.pk := false
+end;
+
+{ write routine o with the top n registers, then file f }
+procedure gwrite(o: opname; n: integer; var f: item);
+var
+   i: integer;
+begin
+   for i := 0 to n - 1 do
+      emitr('add     ', 3 + i, rfirst + rh - n + i, 0);
+   gaddrto(3 + n, f);
+   gcallrt(o);
+   for i := 1 to n do freereg(rfirst + rh - 1)
+end;
+
+{ the file variable at frame offset adr: o (p7_finit or p7_fclose) }
+procedure glocalfile(o: opname; adr: integer);
+begin
+   addimm(3, 30, adr);
+   gcallrt(o)
+end;
+
+{ program parameter k names the file variable at label lab }
+procedure gfbind(lab, k: integer);
+begin
+   gla(3, lab);
+   loadimm(4, k);
+   gcallrt('p7_fbind')
+end;
+
+{ x := o(f), a boolean; f's register, if any, is freed first }
+procedure gfilepred(o: opname; var f, x: item);
+begin
+   gaddrto(3, f);
+   gcallrt(o);
+   gfree(f);
+   x.r := getreg;
+   emitr('add     ', x.r, 1, 0);
+   x.mode := mreg;
+   x.pk := false
 end;

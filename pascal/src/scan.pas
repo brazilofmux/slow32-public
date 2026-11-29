@@ -84,7 +84,10 @@ begin
    78: write(output, '".." expected');
    79: write(output, 'a function returns a simple type or a pointer');
    80: write(output, 'digit expected');
-   81: write(output, 'too many real constants')
+   81: write(output, 'too many real constants');
+   82: write(output, 'file expected');
+   83: write(output, 'a text file expected');
+   84: write(output, 'a file is passed as a variable parameter only')
    end
 end;
 
@@ -622,6 +625,7 @@ begin
    fwdtop := 0;
    withtop := 0;
    realtop := 0;
+   pptop := 0;
    intypepart := false;
    typtop := 0;
    labtop := 0;
@@ -668,6 +672,16 @@ begin
    else if typs[t].form = fsubr then
       bytesized := (typs[t].lo >= 0) and (typs[t].hi <= 255)
    else bytesized := false
+end;
+
+function isfile(t: integer): boolean;
+begin
+   isfile := typs[t].form = ffile
+end;
+
+function istext(t: integer): boolean;
+begin
+   istext := (typs[t].form = ffile) and (typs[t].lo = 1)
 end;
 
 { a string type: packed array [1..n] of char, n > 1 }

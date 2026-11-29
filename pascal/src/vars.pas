@@ -38,7 +38,12 @@ var
    labtop: integer;
    tint, tbool, tchar: integer;   { the required types }
    tnil, tempty: integer;          { the types of nil and of [] }
-   treal: integer;
+   treal, ttext: integer;
+   inputsym, outputsym: integer;   { the required files }
+   ppname, pplen, pplab: array [1..ppmax] of integer;  { program parameters
+                                     other than input and output: name, and
+                                     the label of the file variable they name }
+   pptop: integer;
    reals: array [1..realmax] of realrec;
    realtop: integer;
    rval: integer;                  { srealnum: its entry in reals }
