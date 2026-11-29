@@ -65,6 +65,10 @@ begin
       t := tint;
       v := ival;
       getsym
+   end else if sy = srealnum then begin
+      t := treal;
+      v := rval;
+      getsym
    end else if sy = sident then begin
       s := declared;
       if syms[s].cls <> cconst then error(28);
@@ -78,10 +82,13 @@ begin
       getsym
    end else
       error(28);
-   if signed then begin
-      if host(t) <> tint then error(30);
-      if neg then v := -v
-   end
+   if signed then
+      if t = treal then begin
+         if neg then v := realneg(v)
+      end else begin
+         if host(t) <> tint then error(30);
+         if neg then v := -v
+      end
 end;
 
 { the name in idbuf, kept in parpool; its first character }
@@ -533,6 +540,17 @@ begin
       if not compatible(x.typ, y.typ) then error(29);
       gop(op, x, y);
       x.typ := tbool
+   end else if (x.typ = treal) or (y.typ = treal) or (op = sslash) then begin
+      if (x.typ <> treal) and (host(x.typ) <> tint) then error(29);
+      if (y.typ <> treal) and (host(y.typ) <> tint) then error(29);
+      if op in [splus, sminus, sstar, sslash] then begin
+         grealop(op, x, y);
+         x.typ := treal
+      end else if rel then begin
+         grealop(op, x, y);
+         x.typ := tbool
+      end else
+         error(76)
    end else begin
       if not isscalar(x.typ) or not isscalar(y.typ) then error(76);
       if op in [splus, sminus, sstar, sdiv, smod] then begin
@@ -561,6 +579,11 @@ end;
   loaded; a subrange is checked against its bounds }
 procedure loadas(t: integer; var y: item);
 begin
+   if (t <> treal) and (y.typ = treal) then error(29);
+   if (t = treal) and (y.typ <> treal) then begin
+      if y.mode = mconst then y.val := realint(y.val) else gtoreal(y);
+      y.typ := treal
+   end;
    if typs[t].form = fsubr then begin
       if y.mode = mconst then begin
          if (y.val < typs[t].lo) or (y.val > typs[t].hi) then error(53)
@@ -610,10 +633,10 @@ begin
       getsym
    end;
    if n <> syms[s].npar then error(35);
-   gcall(syms[s].adr, syms[s].lev + 1, n, save, mark);
+   gcall(syms[s].adr, syms[s].lev + 1, save, mark);
    if syms[s].cls = cfunc then begin
-      gresult(x);
-      x.typ := syms[s].typ
+      x.typ := syms[s].typ;
+      gresult(x)
    end
 end;
 
@@ -621,7 +644,24 @@ procedure stdfunc(code: integer; var x: item);
 begin
    expect(slparen, 16);
    expression(x);
-   if code = 1 then begin          { abs }
+   if (code <= 2) and (x.typ = treal) then
+      grealfn(code, x)
+   else if code >= 8 then begin    { trunc .. arctan: of a real }
+      if (x.typ <> treal) and (host(x.typ) <> tint) then error(29);
+      if x.typ <> treal then begin
+         if x.mode = mconst then x.val := realint(x.val) else gtoreal(x);
+         x.typ := treal
+      end;
+      if code = 8 then gtrunc(x)
+      else if code = 9 then grealcall('p7_round', x, false)
+      else if code = 10 then grealcall('sin     ', x, true)
+      else if code = 11 then grealcall('cos     ', x, true)
+      else if code = 12 then grealcall('exp     ', x, true)
+      else if code = 13 then grealcall('p7_ln   ', x, true)
+      else if code = 14 then grealcall('p7_sqrt ', x, true)
+      else grealcall('atan    ', x, true);
+      if code <= 9 then x.typ := tint
+   end else if code = 1 then begin { abs }
       if host(x.typ) <> tint then error(30);
       if x.mode = mconst then x.val := abs(x.val) else gabs(x);
       x.typ := tint
@@ -731,6 +771,9 @@ begin
    if sy = snumber then begin
       mkconst(x, tint, ival);
       getsym
+   end else if sy = srealnum then begin
+      mkconst(x, treal, rval);
+      getsym
    end else if sy = sstring then begin
       if strlen = 1 then
          mkconst(x, tchar, ord(strbuf[1]))
@@ -821,11 +864,15 @@ begin
    neg := sy = sminus;
    if signed then getsym;
    term(x);
-   if signed then begin
-      if host(x.typ) <> tint then error(30);
-      if neg then
-         if x.mode = mconst then x.val := -x.val else gneg(x)
-   end;
+   if signed then
+      if x.typ = treal then begin
+         if neg then
+            if x.mode = mconst then x.val := realneg(x.val) else grealneg(x)
+      end else begin
+         if host(x.typ) <> tint then error(30);
+         if neg then
+            if x.mode = mconst then x.val := -x.val else gneg(x)
+      end;
    while sy in [splus, sminus, sor] do begin
       op := sy;
       getsym;
@@ -894,7 +941,7 @@ end;
 { write, writeln, new, dispose }
 procedure stdproc(code: integer);
 var
-   x, w: item;
+   x, w, d: item;
    t, v: integer;
    done: boolean;
 begin
@@ -912,6 +959,23 @@ begin
                   mkconst(w, tint, typs[x.typ].hi);
                gload(w);
                gwrstr(x, w, typs[x.typ].hi)
+            end else if x.typ = treal then begin
+               gload(x);
+               if sy = scolon then begin
+                  getsym;
+                  expression(w);
+                  if host(w.typ) <> tint then error(30)
+               end else
+                  mkconst(w, tint, 22);
+               gload(w);
+               if sy = scolon then begin
+                  getsym;
+                  expression(d);
+                  if host(d.typ) <> tint then error(30)
+               end else
+                  mkconst(d, tint, -1);
+               gload(d);
+               gwrreal(x, w, d)
             end else begin
                t := host(x.typ);
                if (t <> tint) and (t <> tbool) and (t <> tchar) then error(29);
@@ -1262,12 +1326,12 @@ begin
    n := enter(cvar);
    syms[n].typ := pars[p].typ;
    syms[n].isvarpar := pars[p].isvar;
-   syms[n].adr := gparadr(i)
+   syms[n].adr := pars[p].slot
 end;
 
 procedure procdecl(isfunc: boolean);
 var
-   s, i, k, n, t, first: integer;
+   s, i, k, n, nw, t, first: integer;
    isvar, done, body: boolean;
 begin
    getsym;
@@ -1291,6 +1355,7 @@ begin
    end else begin
       syms[s].par := partop + 1;
       n := 0;
+      nw := 0;
       if sy = slparen then begin
          getsym;
          repeat
@@ -1312,11 +1377,14 @@ begin
             for i := first to symtop do begin
                syms[i].typ := t;
                syms[i].isvarpar := isvar;
-               syms[i].adr := gparadr(n);
                if partop = parmax then error(50);
                partop := partop + 1;
                pars[partop].typ := t;
                pars[partop].isvar := isvar;
+               if not isvar and (t = treal) then
+                  pars[partop].slot := gparword(nw, 2, true)
+               else
+                  pars[partop].slot := gparword(nw, 1, false);
                if parpooltop + syms[i].len > poolmax then error(51);
                pars[partop].name := parpooltop + 1;
                pars[partop].len := syms[i].len;
@@ -1331,6 +1399,12 @@ begin
          expect(srparen, 17)
       end;
       syms[s].npar := n;
+      syms[s].nw := nw;
+      { the parameter words' addresses, now that their number is known }
+      for i := 0 to n - 1 do begin
+         pars[syms[s].par + i].slot := gparadr(pars[syms[s].par + i].slot, nw);
+         syms[scopesym[scopetop] + i].adr := pars[syms[s].par + i].slot
+      end;
       if isfunc then begin
          expect(scolon, 14);
          t := typeden;
@@ -1358,7 +1432,7 @@ var
 begin
    if fsym = 0 then nextadr := 0
    else begin
-      nextadr := gframestart(syms[fsym].npar);
+      nextadr := gframestart(syms[fsym].nw);
       { a structured value parameter is copied into the frame }
       for i := 0 to syms[fsym].npar - 1 do begin
          k := scopesym[scopetop] + i;
@@ -1380,12 +1454,12 @@ begin
    active[level] := fsym;
    if fsym = 0 then gmainentry
    else begin
-      gprocentry(fsym, syms[fsym].adr, syms[fsym].npar, nextadr);
+      gprocentry(fsym, syms[fsym].adr, syms[fsym].nw, nextadr);
       for i := 0 to syms[fsym].npar - 1 do begin
          k := scopesym[scopetop] + i;
          t := syms[k].typ;
          if not syms[k].isvarpar and not isscalar(t) then
-            gcopyin(gparadr(i), syms[k].adr, typs[t].size)
+            gcopyin(pars[syms[fsym].par + i].slot, syms[k].adr, typs[t].size)
       end
    end;
    expect(sbegin, 25);
@@ -1398,7 +1472,7 @@ begin
    for i := scopelab[scopetop] to labtop do
       if not labs[i].defined then error(40);
    if fsym = 0 then gmainexit
-   else gprocexit(syms[fsym].cls = cfunc)
+   else gprocexit(syms[fsym].cls = cfunc, syms[fsym].typ = treal)
 end;
 
 procedure programme;
@@ -1438,12 +1512,15 @@ begin
    typs[tchar].hi := 255;
    tnil := newtype(fpointer, 4);
    tempty := newtype(fset, 32);
+   treal := newtype(freal, 8);
    s := stdid('integer  ', ctype);
    syms[s].typ := tint;
    s := stdid('boolean  ', ctype);
    syms[s].typ := tbool;
    s := stdid('char     ', ctype);
    syms[s].typ := tchar;
+   s := stdid('real     ', ctype);
+   syms[s].typ := treal;
    s := stdid('false    ', cconst);
    syms[s].typ := tbool;
    syms[s].val := 0;
@@ -1474,7 +1551,23 @@ begin
    s := stdid('succ     ', cstdfunc);
    syms[s].val := 6;
    s := stdid('pred     ', cstdfunc);
-   syms[s].val := 7
+   syms[s].val := 7;
+   s := stdid('trunc    ', cstdfunc);
+   syms[s].val := 8;
+   s := stdid('round    ', cstdfunc);
+   syms[s].val := 9;
+   s := stdid('sin      ', cstdfunc);
+   syms[s].val := 10;
+   s := stdid('cos      ', cstdfunc);
+   syms[s].val := 11;
+   s := stdid('exp      ', cstdfunc);
+   syms[s].val := 12;
+   s := stdid('ln       ', cstdfunc);
+   syms[s].val := 13;
+   s := stdid('sqrt     ', cstdfunc);
+   syms[s].val := 14;
+   s := stdid('arctan   ', cstdfunc);
+   syms[s].val := 15
 end;
 
 begin { compiler }

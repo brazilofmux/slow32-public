@@ -38,6 +38,12 @@ var
    labtop: integer;
    tint, tbool, tchar: integer;   { the required types }
    tnil, tempty: integer;          { the types of nil and of [] }
+   treal: integer;
+   reals: array [1..realmax] of realrec;
+   realtop: integer;
+   rval: integer;                  { srealnum: its entry in reals }
+   realdig: array [1..maxidlen] of integer;   { a real literal's digits }
+   realnd: integer;
    flds: array [1..fldmax] of fldrec;
    fldtop: integer;
    strtypes: array [1..strmax] of integer;   { the type of a string constant

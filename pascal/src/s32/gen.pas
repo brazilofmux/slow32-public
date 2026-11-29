@@ -2,15 +2,22 @@
 { ------------------------------------------------- s32/gen.pas: emitting }
 
 { SLOW-32 assembly, in the subset slow32asm and the self-hosted s32-as both
-  take.  Expressions are evaluated in r11..r28 as a stack (rh of them in
-  use); a Pascal call spills the live ones first, a call into the C run-time
-  needs no spill because C preserves r11..r28.  Frames: r30 is the frame
-  pointer (the stack pointer at entry), with the return address at -4, the
-  caller's r30 at -8, the static link at -12, a function's result at -16 and
-  the parameters from -20 down; parameters past the eighth stay where the
-  caller put them, at 0, 4, ... above r30.  Program-level variables are
-  static.  Branches reach 4 KB, so a forward conditional jump is a short
-  branch around a jal. }
+  take.  Expressions are evaluated in r11..r28 as a stack (rh slots in use);
+  a real takes an even-odd pair, a slot skipped (a pad) when needed.  A
+  Pascal call spills the live slots first; a call into the C run-time needs
+  no spill, because C preserves r11..r28.
+
+  Arguments are words, evaluated into r11 up exactly as they will be laid
+  out: a real's two words start at an odd word number (an even register).
+  The first eight words go in r3..r10, the rest on the stack.
+
+  Frames: r30 is the frame pointer (the stack pointer at entry), with the
+  return address at -4, the caller's r30 at -8, the static link at -12, a
+  function's result at -20 (8 bytes), then the parameter words, word k at
+  base + 4k where base is -20 - 4 * (words), copied there by the prologue
+  from registers and from above the frame; locals below.  Program-level
+  variables are static.  Branches reach 4 KB, so a forward conditional jump
+  is a short branch around a jal. }
 
 procedure wop(o: opname);
 var
@@ -183,13 +190,68 @@ end;
 function getreg: integer;
 begin
    if rh = nregs then error(37);
+   ispad[rh] := false;
    rh := rh + 1;
    getreg := rfirst + rh - 1
 end;
 
+{ a pair for a double: an even register and the next }
+function getpair: integer;
+begin
+   if odd(rfirst + rh) then begin
+      if rh = nregs then error(37);
+      ispad[rh] := true;
+      rh := rh + 1
+   end;
+   if rfirst + rh + 1 > rfirst + nregs - 1 then error(37);
+   ispad[rh] := false;
+   ispad[rh + 1] := false;
+   rh := rh + 2;
+   getpair := rfirst + rh - 2
+end;
+
+{ free the pads left on top.  (The compiler's own source never leans on
+  and/or short-circuiting: an ISO compiler may evaluate both operands.) }
+procedure poppads;
+var
+   done: boolean;
+begin
+   done := false;
+   while not done do
+      if rh = 0 then
+         done := true
+      else if ispad[rh - 1] then begin
+         ispad[rh - 1] := false;
+         rh := rh - 1
+      end else
+         done := true
+end;
+
 procedure freereg(r: integer);
 begin
-   if r >= rfirst then rh := rh - 1
+   if r >= rfirst then begin
+      rh := rh - 1;
+      poppads
+   end
+end;
+
+procedure freepair(r: integer);
+begin
+   rh := rh - 2;
+   poppads
+end;
+
+function isreal(var x: item): boolean;
+begin
+   isreal := typs[x.typ].form = freal
+end;
+
+{ free what x holds: an address, a value, or a double's pair }
+procedure gfreeval(var x: item);
+begin
+   if x.mode = mind then freereg(x.r)
+   else if x.mode = mreg then
+      if isreal(x) then freepair(x.r) else freereg(x.r)
 end;
 
 procedure gstatement;     { between statements no register is in use }
@@ -227,12 +289,87 @@ begin
    if x.pk then stop := 'stb     ' else stop := 'stw     '
 end;
 
-{ x into a register }
+{ the address of label n into register p }
+procedure gla(p, n: integer);
+begin
+   wop('lui     ');
+   write(obj, ' r', p:1, ', %hi(');
+   wglob(n);
+   writeln(obj, ')');
+   wop('addi    ');
+   write(obj, ' r', p:1, ', r', p:1, ', %lo(');
+   wglob(n);
+   writeln(obj, ')');
+   pc := pc + 8
+end;
+
+{ the data label of real constant i }
+function greallab(i: integer): integer;
+var
+   n: integer;
+begin
+   if reals[i].lab = 0 then begin
+      n := gnewlabel;
+      writeln(obj, '        .data');
+      writeln(obj, '        .p2align 2');
+      wglob(n);
+      writeln(obj, ':');
+      with reals[i] do
+         writeln(obj, '        .byte ', c0 mod 256:1, ', ', c0 div 256:1, ', ',
+                 c1 mod 256:1, ', ', c1 div 256:1, ', ', c2 mod 256:1, ', ',
+                 c2 div 256:1, ', ', c3 mod 256:1, ', ', c3 div 256:1);
+      writeln(obj, '        .text');
+      reals[i].lab := n
+   end;
+   greallab := reals[i].lab
+end;
+
+{ a real x into a pair }
+procedure grealload(var x: item);
+var
+   p, t, k: integer;
+begin
+   if x.mode = mconst then begin
+      p := getpair;
+      gla(p, greallab(x.val));
+      emitld('ldw     ', p + 1, p, 4);
+      emitld('ldw     ', p, p, 0)
+   end else if x.mode = mglob then begin
+      p := getpair;
+      gla(p, x.adr);
+      emitld('ldw     ', p + 1, p, 4);
+      emitld('ldw     ', p, p, 0)
+   end else if x.mode = mlocal then begin
+      p := getpair;
+      if x.lev = level then
+         t := 30
+      else begin
+         emitld('ldw     ', p, 30, offsl);
+         for k := 1 to level - x.lev - 1 do emitld('ldw     ', p, p, offsl);
+         t := p
+      end;
+      memop(true, 'ldw     ', p + 1, t, x.adr + 4);
+      memop(true, 'ldw     ', p, t, x.adr)
+   end else begin  { mind }
+      t := x.r;
+      freereg(t);
+      p := getpair;
+      memop(true, 'ldw     ', p + 1, t, x.adr + 4);
+      memop(true, 'ldw     ', p, t, x.adr)
+   end;
+   x.r := p;
+   x.mode := mreg;
+   x.pk := false
+end;
+
+{ x into a register (a pair, for a real) }
 procedure gload(var x: item);
 var
    r: integer;
 begin
-   if x.mode = mconst then begin
+   if isreal(x) and (x.mode <> mreg) then
+      grealload(x)
+   else if x.mode = mconst then begin
       r := getreg;
       loadimm(r, x.val);
       x.r := r
@@ -332,7 +469,7 @@ end;
 { free x's register, if it holds one }
 procedure gfree(var x: item);
 begin
-   if (x.mode = mind) or (x.mode = mreg) then freereg(x.r)
+   gfreeval(x)
 end;
 
 { x is a variable parameter's slot: make it the variable }
@@ -343,11 +480,39 @@ begin
    x.adr := 0
 end;
 
+{ x := y, reals, freeing what both held }
+procedure grealstore(var x, y: item);
+var
+   t: integer;
+begin
+   gload(y);
+   if x.mode = mglob then begin
+      t := getreg;
+      gla(t, x.adr);
+      emitst('stw     ', t, 0, y.r);
+      emitst('stw     ', t, 4, y.r + 1);
+      freereg(t)
+   end else if x.mode = mlocal then begin
+      if x.lev = level then t := 30 else t := gbase(x.lev);
+      memop(false, 'stw     ', y.r, t, x.adr);
+      memop(false, 'stw     ', y.r + 1, t, x.adr + 4);
+      if t <> 30 then freereg(t)
+   end else begin
+      memop(false, 'stw     ', y.r, x.r, x.adr);
+      memop(false, 'stw     ', y.r + 1, x.r, x.adr + 4)
+   end;
+   freepair(y.r);
+   if x.mode = mind then freereg(x.r)
+end;
+
 { x := y, freeing what both held }
 procedure gstore(var x, y: item);
 var
    r, t: integer;
 begin
+   if isreal(x) then
+      grealstore(x, y)
+   else begin
    if (y.mode = mconst) and (y.val = 0) then
       r := 0
    else begin
@@ -378,6 +543,7 @@ begin
       memop(false, stop(x), r, x.r, x.adr);
    if r <> 0 then freereg(r);
    if x.mode = mind then freereg(x.r)
+   end
 end;
 
 { -------------------------------------------------------------- operators }
@@ -600,9 +766,15 @@ end;
 { before a Pascal call: push the registers in use }
 procedure gspill(var save, mark: integer);
 var
-   i: integer;
+   i, pads, p: integer;
 begin
-   save := rh;
+   pads := 0;
+   p := 1;
+   for i := 0 to rh - 1 do begin
+      if ispad[i] then pads := pads + p;
+      p := p * 2
+   end;
+   save := rh + 64 * pads;    { the slots, and which of them were pads }
    if rh > 0 then begin
       addimm(29, 29, -4 * rh);
       depth := depth + 4 * rh;
@@ -637,86 +809,133 @@ begin
    x.pk := false
 end;
 
-{ call the routine at label lab whose body is at level body, its n
-  arguments in r11 up; then restore what gspill pushed }
-procedure gcall(lab, body, n, save, mark: integer);
+{ the static link for a routine whose body is at level body, into r2 }
+procedure gstatlink(body: integer);
 var
-   i, k: integer;
+   k: integer;
 begin
-   if body - 1 > 0 then begin
-      if level = body - 1 then
-         emitr('add     ', 2, 30, 0)
-      else begin
-         emitld('ldw     ', 2, 30, offsl);
-         for k := 1 to level - body do emitld('ldw     ', 2, 2, offsl)
-      end
-   end;
-   for i := 0 to n - 1 do
+   if level = body - 1 then
+      emitr('add     ', 2, 30, 0)
+   else begin
+      emitld('ldw     ', 2, 30, offsl);
+      for k := 1 to level - body do emitld('ldw     ', 2, 2, offsl)
+   end
+end;
+
+{ move the argument words, r11 up, into place for a call }
+procedure gargs;
+var
+   i: integer;
+begin
+   for i := 0 to rh - 1 do
       if i < nargreg then emitr('add     ', 3 + i, rfirst + i, 0);
-   if n > nargreg then begin
-      addimm(29, 29, -4 * (n - nargreg));
-      for i := nargreg to n - 1 do
+   if rh > nargreg then begin
+      addimm(29, 29, -4 * (rh - nargreg));
+      for i := nargreg to rh - 1 do
          emitst('stw     ', 29, 4 * (i - nargreg), rfirst + i)
-   end;
-   wop('jal     ');
-   write(obj, ' r31, ');
-   write(obj, '.Lp', lab:1);
-   writeln(obj);
-   pc := pc + 4;
+   end
+end;
+
+{ after a call: drop the stacked arguments, the set temporaries made by
+  the arguments, and restore what gspill pushed }
+procedure gaftercall(n, save, mark: integer);
+var
+   i, pads: integer;
+begin
    if n > nargreg then addimm(29, 29, 4 * (n - nargreg));
    rh := 0;
    grelease(mark);
+   pads := save div 64;
+   save := save mod 64;
    if save > 0 then begin
       for i := 0 to save - 1 do emitld('ldw     ', rfirst + i, 29, 4 * i);
       addimm(29, 29, 4 * save);
       depth := depth - 4 * save
    end;
+   for i := 0 to save - 1 do begin
+      ispad[i] := odd(pads);
+      pads := pads div 2
+   end;
    rh := save
 end;
 
-{ a function's result, into a register }
+{ call the routine at label lab whose body is at level body, its argument
+  words in r11 up }
+procedure gcall(lab, body, save, mark: integer);
+var
+   n: integer;
+begin
+   n := rh;
+   gstatlink(body);
+   gargs;
+   wop('jal     ');
+   writeln(obj, ' r31, .Lp', lab:1);
+   pc := pc + 4;
+   gaftercall(n, save, mark)
+end;
+
+{ a function's result, into a register (a pair, for a real) }
 procedure gresult(var x: item);
 begin
-   x.r := getreg;
-   emitr('add     ', x.r, 1, 0);
-   x.mode := mreg
+   if isreal(x) then begin
+      x.r := getpair;
+      emitr('add     ', x.r, 1, 0);
+      emitr('add     ', x.r + 1, 2, 0)
+   end else begin
+      x.r := getreg;
+      emitr('add     ', x.r, 1, 0)
+   end;
+   x.mode := mreg;
+   x.pk := false
 end;
 
-{ the address of parameter i (from 0) }
-function gparadr(i: integer): integer;
+{ the address of parameter word k of nw }
+function gparadr(k, nw: integer): integer;
 begin
-   if i < nargreg then gparadr := offpar - 4 * i
-   else gparadr := 4 * (i - nargreg)
+   gparadr := offres - 4 * nw + 4 * k
 end;
 
-{ the first free frame offset below n parameters; locals grow down }
-function gframestart(n: integer): integer;
+{ the first free frame offset below nw parameter words; locals grow down }
+function gframestart(nw: integer): integer;
 begin
-   if n > nargreg then n := nargreg;
-   gframestart := offpar - 4 * n + 4
+   gframestart := offres - 4 * nw
 end;
 
-procedure gprocentry(s, lab, n, lowest: integer);
+{ where parameter words go: a real's two start at an odd word number, so
+  that in r11 up they are an even-odd pair; returns the word, updates k }
+function gparword(var k: integer; words: integer; real: boolean): integer;
+begin
+   if real and not odd(k) then k := k + 1;
+   gparword := k;
+   k := k + words
+end;
+
+procedure gprocentry(s, lab, nw, lowest: integer);
 var
-   i, f: integer;
+   k, f: integer;
 begin
    f := -lowest;
    f := (f + 7) div 8 * 8;
    gcomment(s);
-   write(obj, '.Lp', lab:1);
-   writeln(obj, ':');
+   writeln(obj, '.Lp', lab:1, ':');
    emitst('stw     ', 29, -4, 31);
    emitst('stw     ', 29, -8, 30);
    emiti('addi    ', 30, 29, 0);
    addimm(29, 29, -f);
    emitst('stw     ', 30, offsl, 2);
-   for i := 0 to n - 1 do
-      if i < nargreg then emitst('stw     ', 30, offpar - 4 * i, 3 + i)
+   for k := 0 to nw - 1 do
+      if k < nargreg then
+         memop(false, 'stw     ', 3 + k, 30, gparadr(k, nw))
+      else begin
+         memop(true, 'ldw     ', 2, 30, 4 * (k - nargreg));
+         memop(false, 'stw     ', 2, 30, gparadr(k, nw))
+      end
 end;
 
-procedure gprocexit(isfunc: boolean);
+procedure gprocexit(isfunc, real: boolean);
 begin
    if isfunc then emitld('ldw     ', 1, 30, offres);
+   if real then emitld('ldw     ', 2, 30, offres + 4);
    emiti('addi    ', 29, 30, 0);
    emitld('ldw     ', 31, 29, -4);
    emitld('ldw     ', 30, 29, -8);
@@ -776,6 +995,7 @@ begin
    gcallrt(o);
    for i := 1 to n do freereg(rfirst + rh - 1)
 end;
+
 
 procedure ginit;
 begin
@@ -1134,4 +1354,145 @@ begin
    emitr('add     ', x.r, y.r, 0);
    freereg(y.r);
    glabel(lab)
+end;
+
+{ ------------------------------------------------------------------ reals }
+
+{ the slot of x's register, or n if it holds none }
+function slotof(var x: item; n: integer): integer;
+begin
+   if ((x.mode = mreg) or (x.mode = mind)) and (x.r - rfirst < n) then
+      slotof := x.r - rfirst
+   else
+      slotof := n
+end;
+
+{ everything from slot base up is free again; then the result in src (a
+  pair if real, else one register) moves down to the lowest place }
+procedure gsettle(base: integer; var x: item; real: boolean; src: integer);
+var
+   p: integer;
+begin
+   rh := base;
+   poppads;
+   if real then begin
+      p := getpair;
+      if p <> src then begin
+         emitr('add     ', p, src, 0);
+         emitr('add     ', p + 1, src + 1, 0)
+      end
+   end else begin
+      p := getreg;
+      if p <> src then emitr('add     ', p, src, 0)
+   end;
+   x.r := p;
+   x.mode := mreg;
+   x.pk := false
+end;
+
+{ x as a double in a pair above everything; x an integer or a real }
+function gaspair(var x: item): integer;
+var
+   p: integer;
+begin
+   if isreal(x) then begin
+      if x.mode <> mreg then gload(x);
+      gaspair := x.r
+   end else begin
+      gload(x);
+      p := getpair;
+      emitr('add     ', 1, x.r, 0);
+      emitr('fcvt.d.w', p, 1, 0);
+      gaspair := p
+   end
+end;
+
+{ x := x op y, reals (or an integer with a real, or / on integers) }
+procedure grealop(op: symbol; var x, y: item);
+var
+   base, px, py: integer;
+   o: opname;
+begin
+   base := slotof(y, slotof(x, rh));
+   px := gaspair(x);
+   py := gaspair(y);
+   if op in [splus, sminus, sstar, sslash] then begin
+      o := 'fadd.d  ';
+      if op = sminus then o := 'fsub.d  '
+      else if op = sstar then o := 'fmul.d  '
+      else if op = sslash then o := 'fdiv.d  ';
+      emitr(o, px, px, py);
+      gsettle(base, x, true, px)
+   end else begin
+      if op = seql then emitr('feq.d   ', 1, px, py)
+      else if op = sneq then begin
+         emitr('feq.d   ', 1, px, py);
+         emiti('xori    ', 1, 1, 1)
+      end else if op = slss then emitr('flt.d   ', 1, px, py)
+      else if op = sleq then emitr('fle.d   ', 1, px, py)
+      else if op = sgtr then emitr('flt.d   ', 1, py, px)
+      else emitr('fle.d   ', 1, py, px);
+      gsettle(base, x, false, 1)
+   end
+end;
+
+{ an integer x as a real }
+procedure gtoreal(var x: item);
+var
+   base, p: integer;
+begin
+   base := slotof(x, rh);
+   p := gaspair(x);
+   gsettle(base, x, true, p)
+end;
+
+procedure grealneg(var x: item);
+begin
+   gload(x);
+   emitr('fneg.d  ', x.r, x.r, 0)
+end;
+
+{ abs, sqr, sqrt of a real: code 1, 2, 14 }
+procedure grealfn(code: integer; var x: item);
+begin
+   gload(x);
+   if code = 1 then emitr('fabs.d  ', x.r, x.r, 0)
+   else if code = 2 then emitr('fmul.d  ', x.r, x.r, x.r)
+   else emitr('fsqrt.d ', x.r, x.r, 0)
+end;
+
+procedure gtrunc(var x: item);
+var
+   base: integer;
+begin
+   base := slotof(x, rh);
+   gload(x);
+   emitr('fcvt.w.d', 1, x.r, 0);
+   gsettle(base, x, false, 1)
+end;
+
+{ a run-time routine of a double: o returns a double (r) or an integer }
+procedure grealcall(o: opname; var x: item; r: boolean);
+var
+   base: integer;
+begin
+   base := slotof(x, rh);
+   gload(x);
+   emitr('add     ', 3, x.r, 0);
+   emitr('add     ', 4, x.r + 1, 0);
+   gcallrt(o);
+   gsettle(base, x, r, 1)
+end;
+
+{ write(x: w: d), x a real pair, w and d loaded above it; f in r7 }
+procedure gwrreal(var x, w, d: item);
+begin
+   emitr('add     ', 3, x.r, 0);
+   emitr('add     ', 4, x.r + 1, 0);
+   emitr('add     ', 5, w.r, 0);
+   emitr('add     ', 6, d.r, 0);
+   gcallrt('p7_wrr  ');
+   freereg(d.r);
+   freereg(w.r);
+   freepair(x.r)
 end;

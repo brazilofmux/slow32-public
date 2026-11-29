@@ -82,7 +82,9 @@ begin
    76: write(output, 'operator not allowed on this type');
    77: write(output, '"]" expected');
    78: write(output, '".." expected');
-   79: write(output, 'a function returns a simple type or a pointer')
+   79: write(output, 'a function returns a simple type or a pointer');
+   80: write(output, 'digit expected');
+   81: write(output, 'too many real constants')
    end
 end;
 
@@ -114,6 +116,118 @@ begin
    end
 end;
 
+{ ---------------------------------------------------------- real numbers }
+
+function newreal(a0, a1, a2, a3: integer): integer;
+begin
+   if realtop = realmax then error(81);
+   realtop := realtop + 1;
+   with reals[realtop] do begin
+      c0 := a0;
+      c1 := a1;
+      c2 := a2;
+      c3 := a3;
+      lab := 0
+   end;
+   newreal := realtop
+end;
+
+{ the double nearest realdig[1..realnd] * 10^e10, negated if neg: its
+  entry in reals.  Exact (one correctly rounded operation) for up to 15
+  significant digits and a power of ten up to 22; otherwise within a few
+  units in the last place. }
+function realconst(neg: boolean; e10: integer): integer;
+var
+   v, p, m, f, l: real;
+   i, first, n, e, ebits, h, l1, l0, c3: integer;
+begin
+   first := 1;
+   while (first < realnd) and (realdig[first] = 0) do first := first + 1;
+   n := realnd - first + 1;
+   if n > 17 then begin
+      e10 := e10 + n - 17;
+      n := 17
+   end;
+   v := 0;
+   for i := first to first + n - 1 do v := v * 10 + realdig[i];
+   f := 0;
+   ebits := 0;
+   if v <> 0 then begin
+      if n + e10 > 310 then
+         ebits := 2047
+      else if n + e10 >= -325 then begin
+         p := 1;
+         if abs(e10) <= 22 then begin
+            for i := 1 to abs(e10) do p := p * 10;
+            if e10 >= 0 then v := v * p else v := v / p
+         end else if e10 > 0 then
+            for i := 1 to e10 do v := v * 10
+         else
+            for i := 1 to -e10 do v := v / 10
+      end else
+         v := 0
+   end;
+   if (v <> 0) and (ebits = 0) then begin
+      m := v;
+      e := 0;
+      while m >= 2 do begin
+         m := m / 2;
+         e := e + 1
+      end;
+      while m < 1 do begin
+         m := m * 2;
+         e := e - 1
+      end;
+      if e > 1023 then
+         ebits := 2047
+      else if e >= -1022 then begin
+         ebits := e + 1023;
+         f := (m - 1) * 4503599627370496.0       { 2^52 }
+      end else begin
+         { subnormal: v * 2^1074, an integer below 2^52 }
+         f := v;
+         for i := 1 to 1074 do f := f * 2
+      end
+   end;
+   h := trunc(f / 4294967296.0);
+   l := f - h * 4294967296.0;
+   l1 := trunc(l / 65536.0);
+   l0 := trunc(l - l1 * 65536.0);
+   c3 := ebits * 16 + h div 65536;
+   if neg then c3 := c3 + 32768;
+   realconst := newreal(l0, l1, h mod 65536, c3)
+end;
+
+{ real constant i negated }
+function realneg(i: integer): integer;
+var
+   c3: integer;
+begin
+   c3 := reals[i].c3;
+   if c3 >= 32768 then c3 := c3 - 32768 else c3 := c3 + 32768;
+   realneg := newreal(reals[i].c0, reals[i].c1, reals[i].c2, c3)
+end;
+
+{ the integer v as a real constant }
+function realint(v: integer): integer;
+var
+   neg: boolean;
+   k, i: integer;
+   tmp: array [1..12] of integer;
+begin
+   neg := v < 0;
+   v := abs(v);
+   k := 0;
+   repeat
+      k := k + 1;
+      tmp[k] := v mod 10;
+      v := v div 10
+   until v = 0;
+   realnd := k;
+   for i := 1 to k do realdig[i] := tmp[k + 1 - i];
+   realint := realconst(neg, 0)
+end;
+
 { After the opener: up to and past the closer, either kind (ISO 6.1.8). }
 procedure skipcomment;
 var
@@ -136,9 +250,9 @@ end;
 
 procedure getsym;
 var
-   i, lo, hi, mid, d, startline: integer;
+   i, lo, hi, mid, d, startline, e10, ex: integer;
    key: kwname;
-   done: boolean;
+   done, isreal, eneg: boolean;
 begin
    if pending then begin
       sy := pendsy;
@@ -177,14 +291,15 @@ begin
                end
             end
          end else if isdigit[ch] then begin
-            ival := 0;
+            realnd := 0;
             while isdigit[ch] do begin
-               d := ord(ch) - ord('0');
-               if ival > (maxint - d) div 10 then error(3);
-               ival := ival * 10 + d;
+               if realnd = maxidlen then error(3);
+               realnd := realnd + 1;
+               realdig[realnd] := ord(ch) - ord('0');
                nextch
             end;
-            sy := snumber;
+            isreal := false;
+            e10 := 0;
             if ch = '.' then begin
                nextch;
                if ch = '.' then begin
@@ -195,10 +310,43 @@ begin
                   nextch;
                   pending := true;
                   pendsy := srbrack
-               end else
-                  error(32)     { real numbers come later }
-            end else if (ch = 'e') or (ch = 'E') then
-               error(32)
+               end else begin
+                  if not isdigit[ch] then error(80);
+                  isreal := true;
+                  while isdigit[ch] do begin
+                     if realnd = maxidlen then error(3);
+                     realnd := realnd + 1;
+                     realdig[realnd] := ord(ch) - ord('0');
+                     e10 := e10 - 1;
+                     nextch
+                  end
+               end
+            end;
+            if (ch = 'e') or (ch = 'E') then begin
+               isreal := true;
+               nextch;
+               eneg := ch = '-';
+               if (ch = '+') or (ch = '-') then nextch;
+               if not isdigit[ch] then error(80);
+               ex := 0;
+               while isdigit[ch] do begin
+                  if ex < 10000 then ex := ex * 10 + ord(ch) - ord('0');
+                  nextch
+               end;
+               if eneg then e10 := e10 - ex else e10 := e10 + ex
+            end;
+            if isreal then begin
+               sy := srealnum;
+               rval := realconst(false, e10)
+            end else begin
+               ival := 0;
+               for i := 1 to realnd do begin
+                  d := realdig[i];
+                  if ival > (maxint - d) div 10 then error(3);
+                  ival := ival * 10 + d
+               end;
+               sy := snumber
+            end
          end else if ch = '''' then begin
             strlen := 0;
             startline := lineno;
@@ -328,6 +476,7 @@ begin
       val := 0;
       isvarpar := false;
       npar := 0;
+      nw := 0;
       par := 0;
       fwd := false
    end;
@@ -472,6 +621,7 @@ begin
    fldtop := 0;
    fwdtop := 0;
    withtop := 0;
+   realtop := 0;
    intypepart := false;
    typtop := 0;
    labtop := 0;
@@ -495,7 +645,7 @@ end;
 { held in a word, loaded and stored whole: ordinals and pointers }
 function isscalar(t: integer): boolean;
 begin
-   isscalar := typs[t].form in [fint, fbool, fchar, fenum, fsubr, fpointer]
+   isscalar := typs[t].form in [fint, fbool, fchar, fenum, fsubr, fpointer, freal]
 end;
 
 { the bounds of an ordinal type other than integer }
@@ -570,6 +720,8 @@ var
    c: boolean;
 begin
    c := host(a) = host(b);
+   if not c then
+      c := ((host(a) = tint) and (b = treal)) or ((a = treal) and (host(b) = tint));
    if not c then
       if (typs[a].form = fset) and (typs[b].form = fset) then
          c := (a = tempty) or (b = tempty) or

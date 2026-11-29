@@ -47,5 +47,6 @@ const
    fwdmax = 200;       { pointer types naming a type not yet declared }
    withmax = 32;       { nested with statements }
    setmax = 255;       { the largest set element }
+   realmax = 4000;     { real constants }
    nkw = 35;           { reserved words }
-   nerr = 79;          { error messages }
+   nerr = 81;          { error messages }

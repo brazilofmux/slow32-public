@@ -1,6 +1,6 @@
 
 type
-   symbol = (sident, snumber, sstring, splus, sminus, sstar, sslash,
+   symbol = (sident, snumber, srealnum, sstring, splus, sminus, sstar, sslash,
              seql, sneq, slss, sleq, sgtr, sgeq,
              slparen, srparen, slbrack, srbrack, scomma, ssemicolon,
              scolon, sbecomes, speriod, sdotdot, sarrow,
@@ -15,7 +15,7 @@ type
    idclass = (cconst, ctype, cvar, cproc, cfunc, cstdproc, cstdfunc);
 
    typform = (fint, fbool, fchar, fenum, fsubr, fpointer,
-              farray, frecord, fset);
+              farray, frecord, fset, freal);
 
    { a front-end operand: what the code generator is handed }
    itemmode = (mconst,   { val }
@@ -45,6 +45,7 @@ type
                val: integer;       { constant's value; std routine's code }
                isvarpar: boolean;  { a variable parameter: adr holds its address }
                npar: integer;      { procedure: number of parameters }
+               nw: integer;        { procedure: words its parameters take }
                par: integer;       { procedure: index of the first in pars }
                fwd: boolean        { procedure: declared forward, body to come }
             end;
@@ -52,6 +53,7 @@ type
    parrec = record
                typ: integer;
                isvar: boolean;
+               slot: integer;      { its frame address in the callee }
                name: integer;      { first character in parpool }
                len: integer
             end;
@@ -76,6 +78,13 @@ type
             end;
 
    setbits = array [0..255] of boolean;
+
+   { a real constant: its IEEE 754 double as four 16-bit pieces, c0 the
+     lowest; lab, its data label once the code generator has made one }
+   realrec = record
+                c0, c1, c2, c3: integer;
+                lab: integer
+             end;
 
    labrec = record
                num: integer;       { the label as written }

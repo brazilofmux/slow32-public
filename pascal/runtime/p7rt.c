@@ -24,10 +24,16 @@
  *   p7_sint(d, a, b)         d := a * b
  *   p7_seq(a, b)             a = b, in r1    p7_sle(a, b)  a <= b
  *
- * memcpy and memset are the C library's.
+ * Reals are doubles, in r3:r4 when they are arguments and r1:r2 when results:
+ *   p7_wrr(x, w, d)          write(x: w: d); d < 0: write(x: w)
+ *   p7_round(x)              round(x), in r1
+ *   p7_ln(x), p7_sqrt(x)     ln and sqrt, with ISO's errors
+ *
+ * memcpy and memset are the C library's, and sin, cos, exp and atan its libm.
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 
 static int p7_argc;
 static char **p7_argv;
@@ -107,6 +113,9 @@ void p7_err(int code, int line)
         "dispose of nil",
         "set element out of range",
         "out of memory",
+        "ln of a number not greater than zero",
+        "sqrt of a negative number",
+        "round of a number too large",
     };
     fflush(stdout);
     fprintf(stderr, "p7: run-time error at line %d: %s\n", line,
@@ -193,4 +202,57 @@ int p7_sle(const unsigned *a, const unsigned *b)
         if (a[i] & ~b[i])
             return 0;
     return 1;
+}
+
+/* ISO 7185 6.9.3.4.1: a floating-point field is a sign (a minus or a space),
+   a digit, a point, digits, "e", a sign, and the exponent; at least one
+   digit after the point.  6.9.3.4.2: fixed point is a minus if negative,
+   then the digits, d of them after the point.  Either is right-justified
+   in w. */
+void p7_wrr(double x, int w, int d)
+{
+    char buf[400];
+    int n, digits;
+    if (d < 0) {
+        digits = w - 7;
+        if (digits < 1)
+            digits = 1;
+        if (digits > 300)
+            digits = 300;
+        n = snprintf(buf + 1, sizeof buf - 1, "%.*e", digits, x);
+        if (buf[1] == '-') {
+            n = snprintf(buf, sizeof buf, "%.*e", digits, x);
+        } else {
+            buf[0] = ' ';
+            n++;
+        }
+    } else {
+        if (d > 300)
+            d = 300;
+        n = snprintf(buf, sizeof buf, "%.*f", d, x);
+    }
+    pad(w - n);
+    fwrite(buf, 1, (size_t)n, stdout);
+}
+
+int p7_round(double x)
+{
+    double r = x < 0 ? -floor(-x + 0.5) : floor(x + 0.5);
+    if (r > 2147483647.0 || r < -2147483647.0)
+        p7_err(12, 0);
+    return (int)r;
+}
+
+double p7_ln(double x)
+{
+    if (!(x > 0))
+        p7_err(10, 0);
+    return log(x);
+}
+
+double p7_sqrt(double x)
+{
+    if (x < 0)
+        p7_err(11, 0);
+    return sqrt(x);
 }
