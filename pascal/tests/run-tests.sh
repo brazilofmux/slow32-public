@@ -17,6 +17,14 @@ ENGINE="${ENGINE:-$ROOT/tools/dbt/slow32-dbt}"
 UPDATE=0
 if [ "${1:-}" = --update ]; then UPDATE=1; shift; fi
 bash "$P/build.sh" || exit 1
+# P7=: the compiler under test (default the host build; a .s32x runs on the DBT)
+P7="${P7:-$P/out/p7}"
+runp7() {
+    case "$P7" in
+        *.s32x) "$ROOT/tools/dbt/slow32-dbt" "$P7" "$@" ;;
+        *) "$P7" "$@" ;;
+    esac
+}
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/p7t.XXXXXX")"
 trap 'rm -rf "${WORK:?}"' EXIT
 pass=0; fail=0
@@ -28,7 +36,7 @@ for src in "$T"/*/*.pas; do
     fi
     d="$(dirname "$src")"
     if [ -f "$d/$n.err" ]; then
-        "$P/out/p7" "$src" "$WORK/$n.s" > "$WORK/$n.msg" 2>&1
+        runp7 "$src" "$WORK/$n.s" > "$WORK/$n.msg" 2>&1
         if grep -qF -- "$(cat "$d/$n.err")" "$WORK/$n.msg" &&
            [ "$(tail -1 "$WORK/$n.s")" != "# p7: 0 errors" ]; then
             pass=$((pass + 1))
@@ -38,7 +46,7 @@ for src in "$T"/*/*.pas; do
         fi
         continue
     fi
-    if ! P7="$P/out/p7" "$P/compile.sh" "$src" "$WORK/$n.s32x" > "$WORK/$n.msg" 2>&1; then
+    if ! P7="$P7" "$P/compile.sh" "$src" "$WORK/$n.s32x" > "$WORK/$n.msg" 2>&1; then
         echo "FAIL $n: does not compile"; cat "$WORK/$n.msg"
         fail=$((fail + 1)); continue
     fi

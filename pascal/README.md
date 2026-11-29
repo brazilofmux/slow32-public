@@ -1,6 +1,6 @@
 # pascal — p7, ISO 7185 Pascal for SLOW-32
 
-Status: **M4 (2026-11-29): all of ISO 7185 level 0.  The Pascal
+Status: **M5 (2026-11-29): p7 compiles itself, and all of ISO 7185 level 0.  The Pascal
 Acceptance Test (Pascal-P5's iso7185pat.pas, 3,725 lines through every
 feature of the standard) compiles, runs, and prints exactly what P5 itself
 prints, line for line; every compile-time error of P5's rejection test
@@ -16,6 +16,7 @@ nil, `case`, file and arithmetic errors are caught at run time.  `and` and
 comes next is in `docs/plans/pascal.md`.
 
     ./build.sh                    # out/p7 (seeded by fpc -Miso) and out/p7rt.s32o
+    ./selfhost.sh                 # out/p7.s32x: p7 built by p7, the fixed point
     ./compile.sh prog.pas prog.s32x
     tools/dbt/slow32-dbt prog.s32x
     tests/run-tests.sh            # every test; --update re-takes FPC's answers
@@ -28,8 +29,10 @@ p7 is written in ISO 7185 Pascal and kept to it (no FPC extensions), so any
 ISO compiler can build it.  `build.sh` concatenates the parts in
 `src/` (the order is in `src/head.pas`) into `out/p7.pas`, and the host's
 Free Pascal in ISO mode builds that.  Until p7 compiles itself, FPC is the
-seed.  The code generator is the four files in `src/s32/`; a port replaces
-them.
+seed: `selfhost.sh` has the FPC build compile p7, and that compiler (on
+SLOW-32) compile p7 again, to the same bytes.  Then `out/p7.s32x` is p7
+without FPC; `P7=out/p7.s32x` runs the harnesses with it.  The code
+generator is the four files in `src/s32/`; a port replaces them.
 
 One pass, Wirth style: the parser calls the generator with operands
 ("items") as it goes, and SLOW-32 assembly comes out.  Expressions use

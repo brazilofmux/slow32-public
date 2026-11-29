@@ -301,7 +301,11 @@ begin
    typs[t].pk := pk and bytesized(el);
    typs[t].packd := pk;
    if typs[t].pk then n := 1 else n := round4(typs[el].size);
-   if hi - lo + 1 > 16777216 div n then error(70);
+   { hi - lo cannot overflow unless the bounds' signs differ }
+   if lo < 0 then
+      if hi > 0 then
+         if hi > 16777216 + lo then error(70);
+   if hi - lo >= 16777216 div n then error(70);
    typs[t].size := (hi - lo + 1) * n;
    arraytype := t
 end;

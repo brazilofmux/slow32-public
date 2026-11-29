@@ -19,16 +19,25 @@
   variables are static.  Branches reach 4 KB, so a forward conditional jump
   is a short branch around a jal. }
 
-procedure wop(o: opname);
+{ the characters of o up to its first blank }
+procedure wname(o: opname);
 var
    i: integer;
 begin
-   write(obj, '        ');
    i := 1;
-   while (i <= 8) and (o[i] <> ' ') do begin
-      write(obj, o[i]);
-      i := i + 1
-   end
+   while i <= 8 do
+      if o[i] = ' ' then
+         i := 9
+      else begin
+         write(obj, o[i]);
+         i := i + 1
+      end
+end;
+
+procedure wop(o: opname);
+begin
+   write(obj, '        ');
+   wname(o)
 end;
 
 procedure wlab(n: integer);
@@ -85,16 +94,10 @@ begin
 end;
 
 procedure gcallrt(o: opname);
-var
-   i: integer;
 begin
    wop('jal     ');
    write(obj, ' r31, ');
-   i := 1;
-   while (i <= 8) and (o[i] <> ' ') do begin
-      write(obj, o[i]);
-      i := i + 1
-   end;
+   wname(o);
    writeln(obj);
    pc := pc + 4
 end;
@@ -279,14 +282,16 @@ begin
    write(obj, '.Lg', n:1)
 end;
 
-function ldop(var x: item): opname;
+{ the load and store for x: a byte for an element of a packed array }
+procedure ldst(var x: item; var ld, st: opname);
 begin
-   if x.pk then ldop := 'ldbu    ' else ldop := 'ldw     '
-end;
-
-function stop(var x: item): opname;
-begin
-   if x.pk then stop := 'stb     ' else stop := 'stw     '
+   if x.pk then begin
+      ld := 'ldbu    ';
+      st := 'stb     '
+   end else begin
+      ld := 'ldw     ';
+      st := 'stw     '
+   end
 end;
 
 { the address of label n into register p }
@@ -366,7 +371,9 @@ end;
 procedure gload(var x: item);
 var
    r: integer;
+   ld, st: opname;
 begin
+   ldst(x, ld, st);
    if isreal(x) and (x.mode <> mreg) then
       grealload(x)
    else if x.mode = mconst then begin
@@ -379,7 +386,7 @@ begin
       write(obj, ' r', r:1, ', %hi(');
       wglob(x.adr);
       writeln(obj, ')');
-      wop(ldop(x));
+      wop(ld);
       write(obj, ' r', r:1, ', r', r:1, '+%lo(');
       wglob(x.adr);
       writeln(obj, ')');
@@ -388,14 +395,14 @@ begin
    end else if x.mode = mlocal then begin
       if x.lev = level then begin
          r := getreg;
-         memop(true, ldop(x), r, 30, x.adr)
+         memop(true, ld, r, 30, x.adr)
       end else begin
          r := gbase(x.lev);
-         memop(true, ldop(x), r, r, x.adr)
+         memop(true, ld, r, r, x.adr)
       end;
       x.r := r
    end else if x.mode = mind then
-      memop(true, ldop(x), x.r, x.r, x.adr);
+      memop(true, ld, x.r, x.r, x.adr);
    x.mode := mreg;
    x.pk := false
 end;
@@ -509,7 +516,9 @@ end;
 procedure gstore(var x, y: item);
 var
    r, t: integer;
+   ld, st: opname;
 begin
+   ldst(x, ld, st);
    if isreal(x) then
       grealstore(x, y)
    else begin
@@ -525,7 +534,7 @@ begin
       write(obj, ' r', t:1, ', %hi(');
       wglob(x.adr);
       writeln(obj, ')');
-      wop(stop(x));
+      wop(st);
       write(obj, ' r', t:1, '+%lo(');
       wglob(x.adr);
       writeln(obj, '), r', r:1);
@@ -533,14 +542,14 @@ begin
       freereg(t)
    end else if x.mode = mlocal then begin
       if x.lev = level then
-         memop(false, stop(x), r, 30, x.adr)
+         memop(false, st, r, 30, x.adr)
       else begin
          t := gbase(x.lev);
-         memop(false, stop(x), r, t, x.adr);
+         memop(false, st, r, t, x.adr);
          freereg(t)
       end
    end else if x.mode = mind then
-      memop(false, stop(x), r, x.r, x.adr);
+      memop(false, st, r, x.r, x.adr);
    if r <> 0 then freereg(r);
    if x.mode = mind then freereg(x.r)
    end
@@ -1201,6 +1210,7 @@ begin
    loadimm(3, n);
    gcallrt('p7_new  ');
    y.mode := mreg;
+   y.typ := x.typ;
    y.r := getreg;
    y.pk := false;
    emitr('add     ', y.r, 1, 0);

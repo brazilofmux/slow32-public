@@ -1,6 +1,6 @@
 # ISO 7185 Pascal, self-hosted, on SLOW-32
 
-Status: **M4 done (2026-11-29).**  The PAT prints what P5 prints; the PRT is held to recorded verdicts.  See `pascal/README.md` for what p7 takes.
+Status: **M5 done (2026-11-29): p7 compiles itself.**  The PAT prints what P5 prints; the PRT is held to recorded verdicts.  See `pascal/README.md` for what p7 takes.
 
 ## What and why
 
@@ -244,7 +244,27 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
   `pred` and a `for` statement's bounds against their types; set elements
   outside a set's base; `trunc` too large; field widths and fraction digits
   below 1; `put` with `f^` undefined; `reset` of a file never written.
-- **M5:** the self-host fixed point.
+- **M5 (done 2026-11-29):** the self-host fixed point (`selfhost.sh`).  The
+  FPC build compiles `p7.pas` (generation 1, 44,987 lines of assembly);
+  that, assembled and linked, is `out/p7.s32x`.  On the DBT it compiles
+  `p7.pas` to the same bytes, and so does the compiler built from those.
+  It takes 0.05 seconds on the DBT (0.66 on `slow32-fast`), and the same
+  output comes from `slow32` and from `slow32 -m`, which reports nothing.
+  The two compilers also agree on every other program at hand: the 48
+  tests, the PAT and the 427 PRT programs, assembly and messages alike.
+  The harnesses take `P7=out/p7.s32x` to run with the self-hosted one.
+
+  What self-hosting found in p7's own source:
+  - `ldop`/`stop` were functions returning a packed array, which ISO
+    forbids (FPC allowed them);
+  - two loops read `o[9]` unless `and` short-circuited;
+  - an array-size check overflowed 32 bits for `array [0..maxint]`.  FPC
+    computes in 64 bits on aarch64, so its `-Co` never saw it; p7's
+    overflow check did;
+  - `gnew` left an item's type unset: harmless garbage under FPC, an index
+    error under p7;
+  - the line count at the end of a file without a final line end depended
+    on the run-time library.
 - **M6:** `p7` builds P5, and that P5 passes the PAT.
 - **After:** level 1 (conformant arrays), the optimiser, then pc370.  Turbo
   Pascal grows on top, one feature at a time, each with its own oracle.

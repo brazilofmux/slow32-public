@@ -125,7 +125,9 @@ begin
       ch := ' '
    end else if eoln(src) then begin
       readln(src);
-      lineno := lineno + 1;
+      { a line is counted only if more follows: run-time libraries differ on
+        whether a last line without a line end has one }
+      if not eof(src) then lineno := lineno + 1;
       ch := ' '
    end else begin
       read(src, ch);

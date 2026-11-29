@@ -37,7 +37,10 @@ for src in "$ST"/iso7185prt*.pas; do
     elif grep -q "Runtime error" "$ST/$n.cmp" 2>/dev/null; then cls=R
     else cls=N; fi
     cp "$src" "$WORK/t.pas"
-    "$P/out/p7" "$WORK/t.pas" "$WORK/t.s" > "$WORK/msg" 2>&1
+    case "${P7:-}" in
+        *.s32x) "$ENGINE" "$P7" "$WORK/t.pas" "$WORK/t.s" > "$WORK/msg" 2>&1 ;;
+        *) "$P/out/p7" "$WORK/t.pas" "$WORK/t.s" > "$WORK/msg" 2>&1 ;;
+    esac
     rc=$?
     last="$(tail -1 "$WORK/t.s" 2>/dev/null)"
     if [ $rc -ne 0 ] || ! grep -q '^# p7: [0-9]* errors$' <<< "$last"; then
@@ -46,7 +49,7 @@ for src in "$ST"/iso7185prt*.pas; do
         got=REFUSED
     else
         if ! "$ROOT/tools/assembler/slow32asm" "$WORK/t.s" "$WORK/t.s32o" > /dev/null 2>&1 ||
-           ! "$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 1M --heap-size 16M \
+           ! "$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 64M --heap-size 16M \
                 -o "$WORK/t.s32x" "$ROOT/runtime/crt0.s32o" "$WORK/t.s32o" \
                 "$P/out/p7rt.s32o" "$ROOT/runtime/libc_mmio.s32a" \
                 "$ROOT/runtime/libs32.s32a" > /dev/null 2>&1; then

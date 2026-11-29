@@ -24,7 +24,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/p7pat.XXXXXX")"
 trap 'rm -rf "${WORK:?}"' EXIT
 cp "$PAT" "$P5/standard_tests/iso7185pat.inp" "$WORK/"
 cd "$WORK"
-if ! P7="$P/out/p7" "$P/compile.sh" iso7185pat.pas pat.s32x > msg 2>&1; then
+if ! P7="${P7:-$P/out/p7}" "$P/compile.sh" iso7185pat.pas pat.s32x > msg 2>&1; then
     echo "FAIL: p7 does not compile the PAT"; cat msg; exit 1
 fi
 "$ENGINE" pat.s32x < iso7185pat.inp > pat.out 2> pat.err
