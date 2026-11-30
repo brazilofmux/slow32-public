@@ -1679,7 +1679,8 @@ begin
    if syms[s].ext = 2 then error(107)
 end;
 
-{ a segment begins: its name is the current identifier }
+{ a segment, or a Turbo unit's own compilation, begins: its name is
+  the current identifier }
 procedure gunitbegin;
 begin
 end;

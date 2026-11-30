@@ -3375,12 +3375,12 @@ var
    nm: packed array [1..5] of char;
 begin
    if unittop = unitmax then error(50);
-   { names known outside: alike in their first extlen characters is
-     one name to a linker }
+   { the target names a unit's exports from the unit's name: names
+     alike in their first unitlen characters would be one }
    for u := 1 to unittop do begin
       n := idlen;
-      if n > extlen then n := extlen;
-      same := (ulen[u] = n) or (ulen[u] > extlen) and (n = extlen);
+      if n > unitlen then n := unitlen;
+      same := (ulen[u] = n) or (ulen[u] > unitlen) and (n = unitlen);
       for k := 1 to n do
          if same then same := parpool[uname[u] + k - 1] = idbuf[k];
       if same then error(106)
@@ -3464,6 +3464,9 @@ var
 begin
    getsym;
    needident;
+   { a unit's own compilation: the target hears so while the unit's
+     name is the current identifier, before anything is emitted }
+   if own then gunitbegin;
    openscope;
    u := newunit(own);
    getsym;
@@ -3512,7 +3515,8 @@ begin
       gprocexit(false, false);
       level := 0
    end;
-   if sy <> speriod then error(13)
+   if sy <> speriod then error(13);
+   gunitend
 end;
 
 { ISO 7185's program heading: its parameters are the program's files }

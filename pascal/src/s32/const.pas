@@ -17,3 +17,5 @@
    filehdr = 32;       { a file variable's run-time state, before its
                          buffer }
    extlen = 31;        { characters kept of an external name }
+   unitlen = 31;       { a Turbo unit's name: the characters that
+                         must differ }
