@@ -61,7 +61,8 @@ for src in "$T"/*/*.pas; do
         fail=$((fail + 1)); continue
     fi
     inp=/dev/null; [ -f "$d/$n.inp" ] && inp="$d/$n.inp"
-    "$ENGINE" "$WORK/$n.s32x" < "$inp" > "$WORK/$n.out" 2>/dev/null
+    # in $WORK, where a file a test names (reset(f, name)) is made
+    (cd "$WORK" && "$ENGINE" "$WORK/$n.s32x") < "$inp" > "$WORK/$n.out" 2>/dev/null
     echo "exit $?" >> "$WORK/$n.out"
     if [ $UPDATE = 1 ]; then
         mkdir -p "$WORK/fpc"

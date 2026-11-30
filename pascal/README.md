@@ -53,8 +53,8 @@ by hand.  A `NAME.err` test must be refused with that message, and a
 `NAME.seg` is a segment linked with `NAME.pas`.
 
 Under `{$E+}` p7 also takes the extensions of the era's MVS Pascals:
-`otherwise` in `case`, `external` and `fortran` routines, and `segment`
-units (`compile.sh prog.pas prog.s32x unit.pas ...`).  Without it p7 is
+`otherwise` in `case`, `external` and `fortran` routines, `reset(f,
+name)` and `rewrite(f, name)`, and `segment` units (`compile.sh prog.pas prog.s32x unit.pas ...`).  Without it p7 is
 strict ISO; the plan has the details.
 
 References (never in git): Pascal-P5 at `~/refs/pascal-p5/p5`, with the

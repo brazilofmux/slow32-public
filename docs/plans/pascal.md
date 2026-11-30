@@ -361,6 +361,10 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
     outermost routines are exported (`ext` 3), bracketed by
     `gunitbegin`/`gunitend`.  `input` and `output` (`gstdfile`) are the
     program's, shared by its segments.
+  - `reset(f, s)` and `rewrite(f, s)`, s a string: the file is bound
+    to that name for the open that follows, through `gfname(f, s)`.  On
+    SLOW-32 it is a host file (p7_fname, trailing blanks dropped); on
+    S/370, a DD name.
   - Names known outside must differ in their first `extlen` characters
     (31 here, 8 on S/370).
   - On SLOW-32 an exported or external routine is `p7e_name`, and the

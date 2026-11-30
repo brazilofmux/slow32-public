@@ -1511,7 +1511,7 @@ end;
   unpack: codes 1 to 13 }
 procedure stdproc(code: integer);
 var
-   x, y, f, b: item;
+   x, y, f, b, s: item;
    t, v: integer;
    paren, more, text: boolean;
 begin
@@ -1645,6 +1645,14 @@ begin
    end else begin                      { reset rewrite get put }
       expect(slparen, 16);
       filearg(f);
+      if extend and ((code = 7) or (code = 8)) and (sy = scomma)
+      then begin
+         { Pascal/VS: reset(f, name), rewrite(f, name) }
+         getsym;
+         expression(s);
+         if not isstring(s.typ) then error(108);
+         gfname(f, s)
+      end;
       if code = 7 then
          gfileopen('p7_reset', f, typs[typs[f.typ].base].size,
                    istext(f.typ))

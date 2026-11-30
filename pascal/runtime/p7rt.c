@@ -7,6 +7,8 @@
  *
  *   p7_init(argc, argv, input, output)   the program starts
  *   p7_fbind(f, k)           program parameter f is named by argument k
+ *   p7_fname(f, s, n)        f is named by the string s of n characters,
+ *                            trailing blanks dropped (reset(f, s) under $E+)
  *   p7_done()                the program ends normally: every file closed
  *   p7_err(code, line)       a run-time error at a source line; never returns
  *
@@ -60,7 +62,7 @@ typedef struct p7file {
     int state;      /* reading: 0 f^ not filled, 1 filled, 2 at the end */
     int text;
     int size;       /* bytes in an element */
-    int arg;        /* the program argument naming it, or 0 */
+    int arg;        /* the program argument naming it, or 0; -k: fnames[k-1] */
     int eoln;       /* text, filled: f^ is the space standing for a line end */
     int last;       /* text: the last character read was a line end (or none was);
                        writing: f^ has been given a value since the last put */
@@ -98,6 +100,36 @@ void p7_fbind(p7file *f, int k)
     f->arg = k;
 }
 
+/* names given by p7_fname, each a slot until its file is gone */
+static char *fnames[256];
+
+static void unname(p7file *f)
+{
+    if (f->arg < 0) {
+        free(fnames[-f->arg - 1]);
+        fnames[-f->arg - 1] = 0;
+        f->arg = 0;
+    }
+}
+
+void p7_fname(p7file *f, const char *s, int n)
+{
+    int k;
+    while (n > 0 && s[n - 1] == ' ')
+        n--;
+    unname(f);
+    for (k = 0; k < 256 && fnames[k]; k++)
+        ;
+    if (k == 256 || n == 0)
+        p7_err(16, 0);
+    fnames[k] = malloc((size_t)n + 1);
+    if (!fnames[k])
+        p7_err(9, 0);
+    memcpy(fnames[k], s, (size_t)n);
+    fnames[k][n] = 0;
+    f->arg = -(k + 1);
+}
+
 static void forget(p7file *f)
 {
     int i;
@@ -113,6 +145,7 @@ void p7_fcls(p7file *f)
     if (f->fp && f->fp != stdin && f->fp != stdout)
         fclose(f->fp);
     forget(f);
+    unname(f);
     memset(f, 0, sizeof *f);
 }
 
@@ -389,6 +422,8 @@ static void openf(p7file *f, int size, int text, int writing)
     }
     if (f->arg > 0 && f->arg < p7_argc)
         name = p7_argv[f->arg];
+    else if (f->arg < 0)
+        name = fnames[-f->arg - 1];
     if (name) {
         if (f->fp)
             fclose(f->fp);

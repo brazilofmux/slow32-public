@@ -1,0 +1,6 @@
+p7one.txt   : abcde
+p7two.txt   : pqr
+g p
+g x
+p7one.txt   : xyz
+exit 0

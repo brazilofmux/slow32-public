@@ -2038,6 +2038,17 @@ begin
    gcallrt(o)
 end;
 
+{ the reset or rewrite of f that follows opens the file named by the
+  string s (an era extension); f keeps its register }
+procedure gfname(var f, s: item);
+begin
+   gaddrto(3, f);
+   gaddrto(4, s);
+   loadimm(5, typs[s.typ].hi);
+   gcallrt('p7_fname');
+   gfree(s)
+end;
+
 { x := o(f), an integer (a double if real); f keeps its register }
 procedure gfilefn(o: opname; var f, x: item; real: boolean);
 begin

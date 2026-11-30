@@ -123,7 +123,8 @@ begin
   105: write(output, 'fortran linkage cannot carry this');
   106: write(output, 'external names alike in their first ',
              'characters');
-  107: write(output, 'not supported by this target')
+  107: write(output, 'not supported by this target');
+  108: write(output, 'file name must be a string')
    end
 end;
 
