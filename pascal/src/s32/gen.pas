@@ -1479,14 +1479,26 @@ end;
 { blockread or blockwrite(f, x, n, got): x's address in a register, n
   loaded, got a variable's address (mode mind) or the constant 0 }
 procedure gblock(o: opname; var f, x, n, got: item);
+var
+   w: item;
+   ld, st: opname;
 begin
+   { the run-time writes the count as a word: into a scratch word,
+     then into got as wide as got is (a word is two bytes) }
+   if got.mode <> mconst then gtempn(w, 4);
    gaddrto(3, f);
    emitr('add     ', 4, x.r, 0);
    emitr('add     ', 5, n.r, 0);
    if got.mode = mconst then emitr('add     ', 6, 0, 0)
-   else emitr('add     ', 6, got.r, 0);
+   else gaddrto(6, w);
    gcallrt(o);
-   if got.mode <> mconst then freereg(got.r);
+   if got.mode <> mconst then begin
+      gaddrto(1, w);
+      emitld('ldw     ', 1, 1, 0);
+      ldst(got, ld, st);
+      emitst(st, got.r, 0, 1);
+      freereg(got.r)
+   end;
    freereg(n.r);
    freereg(x.r)
 end;
