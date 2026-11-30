@@ -13,8 +13,14 @@ The order follows the one fort370 and cobc370 used.  The work lands in
 (`~/pc370` or similar) with an S/370 code generator for MVS 3.8j.  That
 goal sets the target dialect.  ISO 7185 is the 1983 standardisation of
 Jensen and Wirth's language, and Jensen and Wirth is what Pascal on MVS
-meant: Pascal 8000 (AAEC, 1978) is installed on TK5 (`PASCAL.*`
-datasets).
+meant.  The Pascal installed on TK5 (`PASCAL.*` datasets) is Stanford
+Pascal (SLAC, S. Hazeghi, version Oct.-79), the Zurich P-compiler with a
+P-code to S/370 translator (ASMPCODE), packaged for MVS 3.8j by Gerhard
+Postpischil.  (Earlier text here called it Pascal 8000; it is not.)  It
+predates ISO.  Its own manual (`PASCAL.PASSRC(PASDOC)`) lists text files
+only, files declared only in the main program, sets of 0..63, strings
+of at most 64 characters, no `goto` out of a procedure, no `dispose`
+(mark and release instead), and reals printed to 12 digits.
 
 After that, the language is meant to grow toward Turbo Pascal: strings,
 units, `uses`, `crt`-style I/O.  COBOL and Fortran grew the same way.
@@ -36,10 +42,11 @@ It also exercises the toolchain in ways C and COBOL do not (see
 1. **The compiler's own source stays in strict ISO 7185 level 0.**  That
    holds even after the language it accepts grows toward Turbo.  No FPC
    extensions, no strings, no units in the compiler itself.  Then any ISO
-   compiler can build it: FPC `-Miso` on the host today, and Pascal 8000 on
-   MVS later, where it may be able to bootstrap the port.  Pascal 8000
-   predates ISO, so the safe subset is where Jensen and Wirth and ISO
-   overlap; where the two differ, the compiler source avoids the feature.
+   compiler can build it: FPC `-Miso` on the host today.  Stanford Pascal
+   on TK5 cannot: p7 leaves through a `goto` out of its procedures, and
+   uses sets of `char` and files Stanford Pascal does not have.  So the
+   S/370 port bootstraps by cross-compiling itself, as p7 already builds
+   itself here.
 2. **One pass, Wirth style.**  Scanner, parser and symbol table, with
    code generated during the parse through Wirth's "items" (delayed code
    generation).  This is period-correct and small enough for a 24-bit MVS
@@ -97,7 +104,8 @@ No binaries are committed.  FPC remains only the seed and an oracle.
 - **Pascal-P5 itself** (`pcom.pas` and `pint.pas`, several thousand lines of
   ISO Pascal).  `p7` compiles it, and the P5 it builds must then pass the
   PAT.  It's the large real program, as SQLite is for stage08.
-- **Pascal 8000 on TK5**, later: a period oracle for the S/370 side.
+- **Stanford Pascal on TK5**, later: the period compiler to match and beat
+  on the S/370 side.
 - The usual engine gates (four engines, memcheck) apply to `p7`'s output
   like anyone else's.
 
