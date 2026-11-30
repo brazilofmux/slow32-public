@@ -620,8 +620,8 @@ var
 begin
    { hi - lo + 1 overflows when the range is wider than maxint }
    wide := false;
-   if lo < 0 then
-      if hi > maxint + lo - 1 then wide := true;
+   if lo <= 0 then
+      if hi >= maxint + lo then wide := true;
    lab := gnewlabel;
    if wide then begin
       lab2 := gnewlabel;

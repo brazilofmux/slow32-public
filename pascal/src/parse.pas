@@ -241,7 +241,10 @@ begin
             more := (sy <> send) and (sy <> srparen)
          end
       until not more;
-      if casetop - first + 1 <> hi - lo + 1 then error(92);
+      { hi - lo cannot overflow unless the bounds' signs differ }
+      if lo < 0 then
+         if hi > maxint + lo then error(92);
+      if casetop - first <> hi - lo then error(92);
       casetop := first - 1;
       off := maxoff
    end
