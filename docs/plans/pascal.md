@@ -381,5 +381,6 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
   characters from it.  Old and new p7 give the same bytes on all 547
   sources at hand.  Stanford's and P4's `l+` is the same letter, so
   P4's `pint.pas` lists.
-- **After:** the optimiser, then pc370.  Turbo Pascal grows on top, one
-  feature at a time, each with its own oracle.
+- **After:** pasc370 carries p7 to MVS (begun 2026-11-30).  Turbo Pascal
+  grows on top, one feature at a time, each with its own oracle:
+  `docs/plans/turbo.md`.

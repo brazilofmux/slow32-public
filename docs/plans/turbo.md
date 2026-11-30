@@ -1,0 +1,160 @@
+# Turbo Pascal in p7
+
+Status: **planned (2026-11-30).**  Nothing written yet.  p7 is ISO 7185
+level 1 and self-hosted (`docs/plans/pascal.md`).  pasc370 carries it to
+MVS 3.8j, with the era's MVS extensions under `$E+`.
+
+## What and why
+
+The ISO plan says ISO 7185 is the floor, not the ceiling.  This is the
+ceiling for now: the language of Turbo Pascal 5.5, then the language
+additions of Turbo/Borland Pascal 6 and 7.  For SLOW-32, Turbo Pascal
+is what "Pascal" means to anyone who wrote it in the 1980s, and that
+memory is the point of the exercise.
+
+Out of scope:
+- what in Turbo was the PC's rather than the language's: `inline(...)`
+  machine-code bytes, `Port[]`, `Mem[]` at real-mode addresses,
+  `interrupt` procedures, overlays, and the Graph unit (BGI).
+- Delphi (Object Pascal with classes, exceptions and long strings) is a
+  possible next ceiling, on SLOW-32 at least.  It is not part of this
+  plan.
+
+## One front end, both machines
+
+The user asked whether SLOW-32's Pascal must outgrow MVS's, given MVS's
+memory.  The answer here is no, for anything up to Turbo Pascal 7.
+
+- Turbo Pascal 5.5's command-line compiler, `TPC.EXE`, is 61,926
+  bytes.  It ran in a 640 KB PC.  The language is not what made later
+  compilers big: their passes, their whole-program representations and
+  their optimisers did.
+- p7 is the same one-pass shape as Turbo.  Today it is about 360 KB of
+  SLOW-32 code (6,150 lines) and about 3.4 MB of tables.  The tables are
+  generous: `seqmax`'s 200,000 entries alone are 1.6 MB.  A front end two
+  or three times the size still fits an MVS 3.8j region below the line.
+
+So the language stays the same on both machines.  What differs is what
+truly belongs to a machine: the run-time units (Crt on an ANSI terminal
+here, something else on a 3270), `asm` blocks (each machine's own
+assembler), and file names.  If one feature someday will not fit on
+MVS, the dialect switch lets a target leave it out.
+
+The compiler's own source stays strict ISO 7185 (rule 1 of the ISO
+plan), so any ISO compiler can still build it.
+
+## The dialect
+
+A target's `ginit` or the driver chooses Turbo mode, or a source says
+so at the top with `{$MODE TURBO}` (FPC's spelling).  It is not a `$`
+letter, because in Turbo every letter already means something.  In
+Turbo mode, the `$` options take Turbo's meanings:
+
+| Directive | Meaning |
+|---|---|
+| `{$R±}` | range checks |
+| `{$I±}` | I/O checks |
+| `{$I file}` | include a file |
+| `{$L file}` | link an object file |
+| `{$M ...}` | memory sizes |
+| `{$B±}` | complete boolean evaluation |
+| `{$V±}` | string var-parameter checks |
+
+So `$E` and `$L` stop being p7's Stanford options there.  Turbo's
+defaults apply, and they are not ISO's: range checks off, no
+integer-overflow checks, short-circuit `and`/`or`.  ISO mode is
+untouched.
+
+**`integer` is 16 bits in Turbo mode** (the user's ruling, 2026-11-30:
+"Pascal is what it is").  `shortint`, `byte`, `integer`, `word` and
+`longint` are 8, 8, 16, 16 and 32 bits, as in Turbo.  Integer operations
+are done in the operands' type and wrap as Turbo's do.  SLOW-32 has
+`ldh`/`ldhu`/`sth`, and S/370 has `LH`/`STH`.  Without this, Turbo's own
+test program (`sum = 705082704`) prints something else.
+
+## Oracle
+
+Turbo Pascal 5.5 itself, under dos-monster (`~/x86`).  Borland gave 5.5
+away through its museum, and `~/x86/disks/tp55` already compiles and runs
+there, from a script:
+
+    dos-monster -V disks/tp55/TPC.EXE prog.pas    # then run PROG.EXE the same way
+
+A test's expected output is what Turbo's build of it prints, recorded,
+as FPC's builds are recorded for the ISO tests now.  The TP 6/7
+additions have no free original, so FPC `-Mtp` is their oracle, with
+FPC's known differences written down.
+
+## Corpus
+
+- The 5.5 disks hold their own: `DEMOS.ARC`, `OOPDEMOS.ARC`, the full
+  source of TurboCalc (`TCALC.ARC`, a spreadsheet), and `TURBO3.ARC`
+  (Turbo 3 compatibility units).
+- SWAG, the public archive of Turbo Pascal code from the 1990s, is the
+  large real-program corpus later, as ACAS was for COBOL.  It goes in
+  `~/refs`, not in git.
+
+## Milestones
+
+- **T0, the switch and the oracle harness.**  `{$MODE TURBO}`, Turbo's
+  `$` letters, and the run-tests path that records TP 5.5's output
+  under dos-monster.
+- **T1, the everyday language.**
+  - Numbers and characters: `$FF` hex, `#13` character constants, and
+    the integer types with their widths.
+  - Operators: `shl`, `shr`, `xor`, and `not` on integers.
+  - Declarations and statements: typed constants (initialised
+    variables), `case ... else`, declaration parts in any order and
+    repeated, and `exit`.
+  - Routines: `halt`, `inc`/`dec`, `hi`/`lo`/`swap`, `succ`/`pred` on
+    any ordinal, `upcase`, `random`/`randomize`, `sizeof`, and `frac`.
+- **T2, strings.**  `string` and `string[n]`, length-prefixed: `s[0]`,
+  `length`, `+`, `copy`, `pos`, `insert`, `delete`, `concat`, `str`,
+  `val`, comparisons, and passing strings to and from `char`.
+- **T3, Turbo files.**  `assign`, `close`, `append`, `erase`, `rename`,
+  `IOResult` under `{$I-}`, `seek`/`filepos`/`filesize`, untyped files
+  with `blockread`/`blockwrite`, and `read`/`write` of strings.
+- **T4, units.**  `unit`, `interface`, `implementation`, `uses`, and
+  initialisation parts, one pass at a time, as Turbo compiled them.  A
+  compiled interface file plays the part of a `.TPU`; its format is
+  p7's.  The units are System (built in), Dos (the parts that mean
+  something here: time, environment, files) and Crt (`ClrScr`, `GotoXY`,
+  `ReadKey`, `KeyPressed`, `TextColor` and the rest, over ANSI).
+  pasc370's `segment` stays: it is MVS's separate compilation.
+- **T5, pointers and procedural types.**  Untyped `pointer`, `@`,
+  `GetMem`/`FreeMem`, `Mark`/`Release`, `MaxAvail`/`MemAvail`, value
+  type casts (`integer(c)`), `absolute` over another variable,
+  procedural types and variables, and `nil` for them.
+- **T6, objects (5.5).**  `object`, inheritance, `virtual`,
+  `constructor`/`destructor`, `new(p, Init)`, `dispose(p, Done)`,
+  `TypeOf`, and the virtual method table.  `OOPDEMOS.ARC` is the test
+  bed.
+- **T7, `asm ... end`.**  A block of SLOW-32 assembly goes through to
+  the `.s` as written.  Pascal names inside it are rewritten to their
+  frame offsets or labels, and the register rules (which registers a
+  block may use, where a function's result goes) are written down.
+  `assembler` procedures too.  On S/370 the same block goes to IFOX00.
+  Turbo 6 introduced this; its x86 code is the part left behind.
+- **T8, the Borland Pascal 7 language, against FPC `-Mtp`.**
+  `break`/`continue`, open array parameters, `const` parameters,
+  `{$Q+}` overflow checks, `High`/`Low`, `Include`/`Exclude`, and
+  `private` in objects.  `PChar` and `Strings` are a later choice.
+
+Each milestone carries its tests through both builds of p7 (FPC's and
+its own), keeps ISO mode's gates exactly as they are (PAT, PRT, P5,
+the self-host fixed point), and is clean under memcheck.  pasc370 takes
+each when it chooses; nothing in Turbo mode changes what ISO or `$E+`
+compile.
+
+## Open questions
+
+- **How Turbo mode is chosen.**  On the command line, by a directive,
+  or by the source's first word (`unit` or `uses` cannot begin an ISO
+  program).  The plan says both of the first two.
+- **Crt's keyboard on SLOW-32.**  `ReadKey` without a line buffer needs
+  raw terminal input through MMIO.  Is the emulator's terminal raw today?
+- **Floating point.**  Turbo's `real` is the 6-byte Borland real.
+  `single`, `double`, `extended` and `comp` need `{$N+}` (an 8087 or its
+  emulation).  Default output (`writeln(x)`) differs between the two.
+  The proposal is that `real` is a double here, written as Turbo writes
+  a `real`, and the oracle tests that print reals take care.
