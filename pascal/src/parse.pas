@@ -1,5 +1,5 @@
 
-{ ---------------------------------------------------------------- parser }
+{ ------------------------------------------------------------- parser }
 
 procedure expect(s: symbol; n: integer);
 begin
@@ -130,7 +130,8 @@ end;
 
 function typeden: integer; forward;
 
-{ fields of record rec from offset off; last is the field to link after }
+{ fields of record rec from offset off; last is the field to link
+  after }
 procedure fieldlist(rec: integer; var off, last: integer);
 var
    first, lastf, f, t, k, start, maxoff, tagt, v, vt, lo, hi: integer;
@@ -416,9 +417,10 @@ begin
 end;
 
 { a conformant array schema (ISO 6.6.3.7), after "array" ("packed array"
-  if pk) and its "[" too unless bracket: a farray type marked cf, which is
-  distinct from every other type.  The bound identifiers are entered when
-  the list is done, and the words that will hold them are set then too }
+  if pk) and its "[" too unless bracket: a farray type marked cf, which
+  is distinct from every other type.  The bound identifiers are entered
+  when the list is done, and the words that will hold them are set then
+  too }
 function schema(pk, bracket: boolean): integer;
 var
    t, it, el, nm, hn, l1, l2: integer;
@@ -446,7 +448,8 @@ begin
       expect(srbrack, 77);
       expect(sof, 22);
       if (sy = spacked) or (sy = sarray) then begin
-         if pk then error(27);     { a packed schema's is a type identifier }
+         if pk then error(27);     { a packed schema's is a type
+                                     identifier }
          ipk := sy = spacked;
          if ipk then getsym;
          expect(sarray, 67);
@@ -493,8 +496,8 @@ begin
    end
 end;
 
-{ the low (or high) bound of array type t: a constant, or the frame word of
-  a conformant array's }
+{ the low (or high) bound of array type t: a constant, or the frame word
+  of a conformant array's }
 procedure bound(t: integer; high: boolean; var b: item);
 begin
    b.typ := tint;
@@ -515,8 +518,8 @@ begin
    end
 end;
 
-{ the bytes an element of array t takes: a constant, unless the element is
-  a conformant array, when it is computed into a register }
+{ the bytes an element of array t takes: a constant, unless the element
+  is a conformant array, when it is computed into a register }
 procedure stride(t: integer; var st: item);
 var
    el: integer;
@@ -547,12 +550,12 @@ begin
       mkconst(s, tint, typs[t].size)
 end;
 
-{ ------------------------------------------------------------ expressions }
+{ -------------------------------------------------------- expressions }
 
 procedure expression(var x: item); forward;
 
-{ the identifier in idbuf as a field of an open with statement: x is that
-  field, and the identifier has been read }
+{ the identifier in idbuf as a field of an open with statement: x is
+  that field, and the identifier has been read }
 function withfield(var x: item): boolean;
 var
    k, f: integer;
@@ -636,7 +639,8 @@ begin
       end
 end;
 
-{ the variable symbol s names (its identifier already read), selectors too }
+{ the variable symbol s names (its identifier already read), selectors
+  too }
 procedure designator(s: integer; var x: item);
 begin
    x.typ := syms[s].typ;
@@ -662,8 +666,8 @@ begin
 end;
 
 { the variable the last designator named whole is assigned to: from a
-  routine nested in its block that is a threat to it as a for statement's
-  control, and inside such a for statement an error }
+  routine nested in its block that is a threat to it as a for
+  statement's control, and inside such a for statement an error }
 procedure threaten;
 var
    k: integer;
@@ -700,11 +704,13 @@ begin
    b := y.val;
    r := 0;
    if op = splus then begin
-      if ((b > 0) and (a > maxint - b)) or ((b < 0) and (a < -maxint - b)) then
+      if ((b > 0) and (a > maxint - b)) or
+         ((b < 0) and (a < -maxint - b)) then
          error(45);
       r := a + b
    end else if op = sminus then begin
-      if ((b < 0) and (a > maxint + b)) or ((b > 0) and (a < -maxint + b)) then
+      if ((b < 0) and (a > maxint + b)) or
+         ((b > 0) and (a < -maxint + b)) then
          error(45);
       r := a - b
    end else if op = sstar then begin
@@ -763,7 +769,8 @@ begin
       if not compatible(x.typ, y.typ) then error(29);
       gop(op, x, y);
       x.typ := tbool
-   end else if (x.typ = treal) or (y.typ = treal) or (op = sslash) then begin
+   end else if (x.typ = treal) or (y.typ = treal) or
+               (op = sslash) then begin
       if (x.typ <> treal) and (host(x.typ) <> tint) then error(29);
       if (y.typ <> treal) and (host(y.typ) <> tint) then error(29);
       if op in [splus, sminus, sstar, sslash] then begin
@@ -777,11 +784,13 @@ begin
    end else begin
       if not isscalar(x.typ) or not isscalar(y.typ) then error(76);
       if op in [splus, sminus, sstar, sdiv, smod] then begin
-         if (host(x.typ) <> tint) or (host(y.typ) <> tint) then error(30)
+         if (host(x.typ) <> tint) or (host(y.typ) <> tint) then
+            error(30)
       end else if op = sslash then
          error(32)
       else if op in [sand, sor] then begin
-         if (host(x.typ) <> tbool) or (host(y.typ) <> tbool) then error(31)
+         if (host(x.typ) <> tbool) or (host(y.typ) <> tbool) then
+            error(31)
       end else if not compatible(x.typ, y.typ) then
          error(29);
       if (x.mode = mconst) and (y.mode = mconst) then fold(op, x, y)
@@ -812,7 +821,8 @@ begin
          if (y.val < typs[t].lo) or (y.val > typs[t].hi) then error(53)
       end else begin
          gload(y);
-         if (typs[y.typ].form <> fsubr) or (typs[y.typ].lo < typs[t].lo) or
+         if (typs[y.typ].form <> fsubr) or
+            (typs[y.typ].lo < typs[t].lo) or
             (typs[y.typ].hi > typs[t].hi) then
             gcheck(y, typs[t].lo, typs[t].hi)
       end
@@ -830,7 +840,8 @@ begin
       if y.typ <> tempty then gsetcheck(y, lo, hi)
 end;
 
-{ types a and b are the same, or are equivalent conformant array schemas }
+{ types a and b are the same, or are equivalent conformant array
+  schemas }
 function equivalent(a, b: integer): boolean;
 var
    e: boolean;
@@ -845,7 +856,8 @@ begin
    equivalent := e
 end;
 
-{ parameter lists a (na of them) and b (nb) are congruent (ISO 6.6.3.6) }
+{ parameter lists a (na of them) and b (nb) are congruent (ISO
+  6.6.3.6) }
 function congruent(a, na, b, nb: integer): boolean;
 var
    i: integer;
@@ -878,7 +890,8 @@ begin
       if typs[at].packd <> typs[t].packd then error(100);
       if not compatible(typs[at].idx, typs[t].idx) then error(100);
       if not typs[at].cf then
-         if (typs[at].lo < typs[t].lo) or (typs[at].hi > typs[t].hi) then
+         if (typs[at].lo < typs[t].lo) or
+            (typs[at].hi > typs[t].hi) then
             error(100);
       if typs[typs[t].base].cf then begin
          at := typs[at].base;
@@ -890,8 +903,8 @@ begin
    until done
 end;
 
-{ the bounds of array type at, as argument words for the conformant array
-  schema t: each dimension's low and high }
+{ the bounds of array type at, as argument words for the conformant
+  array schema t: each dimension's low and high }
 procedure cfbounds(at, t: integer);
 var
    b: item;
@@ -904,7 +917,8 @@ begin
          bound(at, k = 1, b);
          gload(b);
          if typs[at].cf then
-            if (typs[at].lo < typs[t].lo) or (typs[at].hi > typs[t].hi) then
+            if (typs[at].lo < typs[t].lo) or
+               (typs[at].hi > typs[t].hi) then
                gcheck(b, typs[t].lo, typs[t].hi)
       end;
       if typs[typs[t].base].cf then begin
@@ -987,7 +1001,8 @@ begin
       getsym
    end;
    if n <> syms[s].npar then error(35);
-   if syms[s].isformal then gcallformal(syms[s].lev, syms[s].adr, save, mark)
+   if syms[s].isformal then
+      gcallformal(syms[s].lev, syms[s].adr, save, mark)
    else gcall(syms[s].adr, syms[s].lev + 1, save, mark);
    if syms[s].cls = cfunc then begin
       x.typ := syms[s].typ;
@@ -1022,7 +1037,8 @@ begin
    else if code >= 8 then begin    { trunc .. arctan: of a real }
       if (x.typ <> treal) and (host(x.typ) <> tint) then error(29);
       if x.typ <> treal then begin
-         if x.mode = mconst then x.val := gcrealint(x.val) else gtoreal(x);
+         if x.mode = mconst then x.val := gcrealint(x.val)
+         else gtoreal(x);
          x.typ := treal
       end;
       if code = 8 then gtrunc(x)
@@ -1116,7 +1132,8 @@ begin
             getsym;
             expression(e2);
             if host(e2.typ) <> eltyp then error(29);
-            if (e.mode = mconst) and (e2.mode = mconst) and not made then begin
+            if (e.mode = mconst) and (e2.mode = mconst) and
+               not made then begin
                if e.val <= e2.val then begin
                   if (e.val < 0) or (e2.val > setmax) then error(63);
                   for v := e.val to e2.val do bits[v] := true;
@@ -1273,7 +1290,8 @@ begin
    if signed then
       if x.typ = treal then begin
          if neg then
-            if x.mode = mconst then x.val := gcrealneg(x.val) else grealneg(x)
+            if x.mode = mconst then x.val := gcrealneg(x.val)
+            else grealneg(x)
       end else begin
          if host(x.typ) <> tint then error(30);
          if neg then
@@ -1331,7 +1349,7 @@ begin
    grelease(m)
 end;
 
-{ ------------------------------------------------------------- statements }
+{ --------------------------------------------------------- statements }
 
 { x := y }
 procedure assign(var x, y: item);
@@ -1416,7 +1434,8 @@ end;
 { the bytes of an element of array type t }
 function elsize(t: integer): integer;
 begin
-   if typs[t].pk then elsize := 1 else elsize := galign(typs[typs[t].base].size)
+   if typs[t].pk then elsize := 1
+   else elsize := galign(typs[typs[t].base].size)
 end;
 
 { the arrays of pack or unpack agree: x unpacked, y packed; returns the
@@ -1447,7 +1466,8 @@ begin
    grelease(m)
 end;
 
-{ x := x[i], the first of n elements pack or unpack takes, all within x }
+{ x := x[i], the first of n elements pack or unpack takes, all within
+  x }
 procedure packelem(var x, i: item; n: integer);
 var
    t: integer;
@@ -1492,7 +1512,8 @@ var
    paren, more, text: boolean;
 begin
    if (code = 1) or (code = 2) or (code = 5) or (code = 6) then begin
-      if code <= 2 then designator(outputsym, f) else designator(inputsym, f);
+      if code <= 2 then designator(outputsym, f)
+      else designator(inputsym, f);
       paren := sy = slparen;
       more := false;
       if paren then begin
@@ -1621,9 +1642,11 @@ begin
       expect(slparen, 16);
       filearg(f);
       if code = 7 then
-         gfileopen('p7_reset', f, typs[typs[f.typ].base].size, istext(f.typ))
+         gfileopen('p7_reset', f, typs[typs[f.typ].base].size,
+                   istext(f.typ))
       else if code = 8 then
-         gfileopen('p7_rwrt ', f, typs[typs[f.typ].base].size, istext(f.typ))
+         gfileopen('p7_rwrt ', f, typs[typs[f.typ].base].size,
+                   istext(f.typ))
       else if code = 9 then
          gfilecall('p7_get  ', f)
       else
@@ -1633,9 +1656,9 @@ begin
    end
 end;
 
-{ statement sequences, for the rules of goto (ISO 6.8.1): a label must be
-  on a statement of a sequence that contains the goto, and a goto out of a
-  routine must reach the outermost sequence of the target's block }
+{ statement sequences, for the rules of goto (ISO 6.8.1): a label must
+  be on a statement of a sequence that contains the goto, and a goto out
+  of a routine must reach the outermost sequence of the target's block }
 procedure openseq;
 begin
    if seqtop = seqmax then error(48);
@@ -1663,7 +1686,8 @@ begin
    encloses := (b = a) and (a <> 0)
 end;
 
-{ label l is defined in sequence q: the gotos that came first must agree }
+{ label l is defined in sequence q: the gotos that came first must
+  agree }
 procedure labeldefined(l, q: integer);
 var
    k: integer;
@@ -1702,7 +1726,8 @@ begin
       labs[l].defined := true;
       glabelstmt(labs[l].alab);
       if stmtdepth <> seqd[curseq] + 1 then begin
-         { not a statement of a sequence: only gotos inside it reach it }
+         { not a statement of a sequence: only gotos inside it reach
+           it }
          openseq;
          pseudo := true
       end;
@@ -1822,7 +1847,8 @@ begin
       lend := gnewlabel;
       ltop := gnewlabel;
       if typs[x.typ].form = fsubr then
-         gforbegin(x, a, b, up, lend, true, typs[x.typ].lo, typs[x.typ].hi)
+         gforbegin(x, a, b, up, lend, true, typs[x.typ].lo,
+                   typs[x.typ].hi)
       else
          gforbegin(x, a, b, up, lend, false, 0, 0);
       glabel(ltop);
@@ -1928,7 +1954,7 @@ begin
    if gregs <> regs then error(99)
 end;
 
-{ ----------------------------------------------------------- declarations }
+{ ------------------------------------------------------- declarations }
 
 procedure labelpart;
 var
@@ -2015,7 +2041,8 @@ begin
          getsym
       end;
       expect(scolon, 14);
-      lasts := symtop;           { an enumeration's constants come after }
+      lasts := symtop;           { an enumeration's constants come
+                                   after }
       t := typeden;
       for s := first to lasts do begin
          syms[s].typ := t;
@@ -2026,7 +2053,8 @@ begin
                   if pplen[k] = syms[s].len then begin
                      same := true;
                      for i := 0 to pplen[k] - 1 do
-                        if parpool[ppname[k] + i] <> pool[syms[s].name + i] then
+                        if parpool[ppname[k] + i] <>
+                           pool[syms[s].name + i] then
                            same := false;
                      if same then pplab[k] := syms[s].adr
                   end
@@ -2062,8 +2090,9 @@ begin
    end
 end;
 
-{ the formal parameter list of routine s, if any, and a function's result
-  type: its parameters into the current scope, their entries into pars }
+{ the formal parameter list of routine s, if any, and a function's
+  result type: its parameters into the current scope, their entries into
+  pars }
 procedure formals(s: integer; isfunc: boolean);
 var
    i, k, n, nw, t, first, lasts, p, nm, ln, c, d: integer;
@@ -2178,8 +2207,9 @@ begin
       until done;
       expect(srparen, 17)
    end;
-   { the list goes into pars in one piece, after any procedural parameter's
-     own; the words' addresses, now that their number is known }
+   { the list goes into pars in one piece, after any procedural
+     parameter's own; the words' addresses, now that their number is
+     known }
    if partop + n > parmax then error(50);
    syms[s].par := partop + 1;
    syms[s].npar := n;
@@ -2272,7 +2302,8 @@ begin
                syms[k].adr := nextadr
             end;
          if syms[k].cls = cvar then
-            if typs[t].cf and not pars[syms[fsym].par + i].isvar then dyn := 1
+            if typs[t].cf and not pars[syms[fsym].par + i].isvar then
+               dyn := 1
       end;
       if dyn <> 0 then begin
          { a value conformant array is copied below the frame, so the
@@ -2287,7 +2318,8 @@ begin
    if sy = svar then varpart(nextadr);
    framelow[level] := nextadr;
    framedyn[level] := dyn;
-   while (sy = sprocedure) or (sy = sfunction) do procdecl(sy = sfunction);
+   while (sy = sprocedure) or (sy = sfunction) do
+      procdecl(sy = sfunction);
    for i := scopesym[scopetop] to symtop do
       if (syms[i].cls = cproc) or (syms[i].cls = cfunc) then
          if syms[i].fwd then error(47);
@@ -2302,13 +2334,15 @@ begin
          t := syms[k].typ;
          if syms[k].cls = cvar then
             if not syms[k].isvarpar and not isscalar(t) then
-               gcopyin(pars[syms[fsym].par + i].slot, syms[k].adr, typs[t].size)
+               gcopyin(pars[syms[fsym].par + i].slot, syms[k].adr,
+                       typs[t].size)
       end;
       for i := 0 to syms[fsym].npar - 1 do begin
          k := scopesym[scopetop] + i;
          t := syms[k].typ;
          if syms[k].cls = cvar then
-            if typs[t].cf and not pars[syms[fsym].par + i].isvar then begin
+            if typs[t].cf and
+               not pars[syms[fsym].par + i].isvar then begin
                csize(t, n);
                gconfin(pars[syms[fsym].par + i].slot, n)
             end
@@ -2316,7 +2350,8 @@ begin
       if dyn <> 0 then gdynbase(dyn);
       for i := scopesym[scopetop] + syms[fsym].npar to symtop do
          if syms[i].cls = cvar then
-            if isfile(syms[i].typ) then glocalfile('p7_finit', syms[i].adr)
+            if isfile(syms[i].typ) then
+               glocalfile('p7_finit', syms[i].adr)
    end;
    expect(sbegin, 25);
    openseq;
@@ -2336,7 +2371,8 @@ begin
    if fsym <> 0 then
       for i := scopesym[scopetop] + syms[fsym].npar to symtop do
          if syms[i].cls = cvar then
-            if isfile(syms[i].typ) then glocalfile('p7_fcls ', syms[i].adr);
+            if isfile(syms[i].typ) then
+               glocalfile('p7_fcls ', syms[i].adr);
    if fsym = 0 then gmainexit
    else gprocexit(syms[fsym].cls = cfunc, syms[fsym].typ = treal)
 end;

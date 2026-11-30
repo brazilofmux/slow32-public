@@ -1,5 +1,5 @@
 
-{ ---------------------------------------------------------------- errors }
+{ ------------------------------------------------------------- errors }
 
 procedure message(n: integer);
 begin
@@ -76,7 +76,8 @@ begin
    70: write(output, 'type too large');
    71: write(output, 'with statements nested too deeply');
    72: write(output, 'too many record fields');
-   73: write(output, 'too many pointer types naming types not yet declared');
+   73: write(output,
+             'too many pointer types naming types not yet declared');
    74: write(output, 'an element of a packed structure ',
              'cannot be a variable parameter');
    75: write(output, 'set expected');
@@ -89,14 +90,17 @@ begin
    82: write(output, 'file expected');
    83: write(output, 'a text file expected');
    84: write(output, 'a file is passed as a variable parameter only');
-   85: write(output, 'procedure or function not congruent with the parameter');
+   85: write(output,
+             'procedure or function not congruent with the parameter');
    86: write(output, 'too many parameters in one list');
    87: write(output, 'packed array expected');
    88: write(output, 'unpacked array expected');
    89: write(output, 'a string has at least one character');
    90: write(output, 'identifier used in its own definition');
-   91: write(output, 'the control variable of a for statement is threatened');
-   92: write(output, 'the tag constants must cover the tag type, once each');
+   91: write(output,
+             'the control variable of a for statement is threatened');
+   92: write(output,
+             'the tag constants must cover the tag type, once each');
    93: write(output, 'a number runs into what follows it');
    94: write(output, 'identifier used here before its declaration ',
              'in this block');
@@ -104,9 +108,12 @@ begin
    96: write(output, 'the function result is never assigned');
    97: write(output, 'goto into a statement that does not contain it');
    98: write(output, 'a file cannot be part of a file');
-   99: write(output, 'internal error: a statement left registers in use');
-  100: write(output, 'not conformable with the conformant array schema');
-  101: write(output, 'the arrays of one conformant array specification ',
+   99: write(output,
+             'internal error: a statement left registers in use');
+  100: write(output,
+             'not conformable with the conformant array schema');
+  101: write(output,
+             'the arrays of one conformant array specification ',
              'must have one type');
   102: write(output, 'a conformant array is passed whole only ',
              'to a variable parameter');
@@ -123,7 +130,7 @@ begin
    goto 99
 end;
 
-{ --------------------------------------------------------------- scanner }
+{ ------------------------------------------------------------ scanner }
 
 procedure nextch;
 begin
@@ -134,8 +141,8 @@ begin
       ch := ' '
    end else if eoln(src) then begin
       readln(src);
-      { a line is counted only if more follows: run-time libraries differ on
-        whether a last line without a line end has one }
+      { a line is counted only if more follows: run-time libraries
+        differ on whether a last line without a line end has one }
       if not eof(src) then lineno := lineno + 1;
       ch := ' '
    end else begin
@@ -144,7 +151,7 @@ begin
    end
 end;
 
-{ ---------------------------------------------------------- real numbers }
+{ ------------------------------------------------------- real numbers }
 
 function newreal(a0, a1, a2, a3: integer): integer;
 begin
@@ -160,7 +167,8 @@ begin
    newreal := realtop
 end;
 
-{ After the opener: up to and past the closer, either kind (ISO 6.1.8). }
+{ After the opener: up to and past the closer, either kind (ISO
+  6.1.8). }
 procedure skipcomment;
 var
    done: boolean;
@@ -208,7 +216,8 @@ begin
             sy := sident;
             if idlen <= 9 then begin
                for i := 1 to 9 do
-                  if i <= idlen then key[i] := idbuf[i] else key[i] := ' ';
+                  if i <= idlen then key[i] := idbuf[i]
+                  else key[i] := ' ';
                lo := 1;
                hi := nkw;
                while lo <= hi do begin
@@ -359,7 +368,7 @@ begin
    end
 end;
 
-{ ---------------------------------------------------------- symbol table }
+{ ------------------------------------------------------- symbol table }
 
 function samename(i: integer): boolean;
 var
@@ -397,7 +406,8 @@ var
 begin
    for i := scopesym[scopetop] to symtop do
       if samename(i) then error(10);
-   i := lookup;     { an outer one of the name, already used in this block? }
+   i := lookup;     { an outer one of the name, already used in this
+                      block? }
    if i > 0 then
       if syms[i].usedid = scopeid[scopetop] then error(94);
    if symtop = symmax then error(9);
@@ -480,7 +490,7 @@ begin
    findlab := found
 end;
 
-{ ----------------------------------------------------------- initialising }
+{ ------------------------------------------------------- initialising }
 
 procedure setkw(i: integer; k: kwname; s: symbol);
 begin
@@ -588,7 +598,7 @@ begin
    errors := 0
 end;
 
-{ ------------------------------------------------------------------ types }
+{ -------------------------------------------------------------- types }
 
 { the type a subrange is of; any other type itself }
 function host(t: integer): integer;
@@ -719,7 +729,8 @@ begin
       if (typs[a].form = fset) and (typs[b].form = fset) then
          c := (a = tempty) or (b = tempty) or
               (host(typs[a].base) = host(typs[b].base))
-      else if (typs[a].form = fpointer) and (typs[b].form = fpointer) then
+      else if (typs[a].form = fpointer) and
+         (typs[b].form = fpointer) then
          c := (a = tnil) or (b = tnil)
       else if isstring(a) and isstring(b) then
          c := typs[a].hi = typs[b].hi;

@@ -9,13 +9,15 @@ var
    ival: integer;            { snumber: its value }
    idbuf: packed array [1..maxidlen] of char;  { sident: lower case }
    idlen: integer;
-   strbuf: array [1..strmax] of char;          { sstring: its characters }
+   { sstring: its characters }
+   strbuf: array [1..strmax] of char;
    strlen: integer;
    pending: boolean;         { a symbol was read ahead: pendsy }
    pendsy: symbol;
    kw: array [1..nkw] of kwname;
    kwsy: array [1..nkw] of symbol;
-   lower: array [char] of char;     { lower case, whatever the character set }
+   lower: array [char] of char;     { lower case, whatever the character
+                                      set }
    isletter, isdigit: array [char] of boolean;
 
    { the symbol table }
@@ -23,14 +25,17 @@ var
    pooltop: integer;
    syms: array [1..symmax] of symrec;
    symtop: integer;
-   scopesym: array [1..scopemax] of integer;   { first symbol of each scope }
-   scopepool: array [1..scopemax] of integer;  { pool top when it opened }
-   scopelab: array [1..scopemax] of integer;   { first label of each scope }
+   { first symbol of each scope }
+   scopesym: array [1..scopemax] of integer;
+   { pool top when it opened }
+   scopepool: array [1..scopemax] of integer;
+   { first label of each scope }
+   scopelab: array [1..scopemax] of integer;
    scopetop: integer;
    pars: array [1..parmax] of parrec;
    partop: integer;
-   parpool: packed array [1..poolmax] of char;  { parameter names, kept for
-                                                  a forward procedure's body }
+   { parameter names, kept for a forward procedure's body }
+   parpool: packed array [1..poolmax] of char;
    parpooltop: integer;
    typs: array [1..typmax] of typrec;
    typtop: integer;
@@ -40,57 +45,66 @@ var
    tnil, tempty: integer;          { the types of nil and of [] }
    treal, ttext: integer;
    inputsym, outputsym: integer;   { the required files }
-   ppname, pplen, pplab: array [1..ppmax] of integer;  { program parameters
-                                     other than input and output: name, and
-                                     the label of the file variable they name }
+   { program parameters other than input and output: name, and the label
+     of the file variable they name }
+   ppname, pplen, pplab: array [1..ppmax] of integer;
    pptop: integer;
    reals: array [1..realmax] of realrec;
    realtop: integer;
-   realexp: integer;               { srealnum: its value is realdig[1..realnd]
-                                     times ten to this }
-   realdig: array [1..maxidlen] of integer;   { a real literal's digits }
+   realexp: integer;               { srealnum: its value is
+                                     realdig[1..realnd] times ten to
+                                     this }
+   { a real literal's digits }
+   realdig: array [1..maxidlen] of integer;
    realnd: integer;
    flds: array [1..fldmax] of fldrec;
    fldtop: integer;
-   strtypes: array [1..strmax] of integer;   { the type of a string constant
-                                                of each length, made once }
-   settypes: array [1..typmax] of integer;   { set of each host type, made
-                                                once }
-   fwdptr: array [1..fwdmax] of integer;     { pointer types whose target
-                                                is named later in the type
-                                                part: the type ... }
+   { the type of a string constant of each length, made once }
+   strtypes: array [1..strmax] of integer;
+   { set of each host type, made
+                                                once
+     }
+   settypes: array [1..typmax] of integer;
+   { pointer types whose target is named later in the type
+                                                part: the type ...
+     }
+   fwdptr: array [1..fwdmax] of integer;
    fwdname, fwdlen: array [1..fwdmax] of integer;  { ... and the name }
    fwdtop: integer;
-   withs: array [1..withmax] of item;        { the records of open with
-                                                statements, innermost last }
+   { the records of open with statements, innermost last }
+   withs: array [1..withmax] of item;
    withtyp: array [1..withmax] of integer;
    withtop: integer;
    intypepart: boolean;     { a pointer's target may be named later }
 
    active: array [0..scopemax] of integer;  { the routine whose body is
-                                              being compiled at each level }
-   casev: array [1..casemax] of integer;    { case constants seen, all open
-                                              case statements }
+                                              being compiled at each
+                                              level }
+   casev: array [1..casemax] of integer;    { case constants seen, all
+                                              open case statements }
    casetop: integer;
    framelow: array [0..scopemax] of integer;  { each open block's lowest
                                                 frame offset }
-   framedyn: array [0..scopemax] of integer;  { each open block's frame
-                                     word for its stack pointer after value
-                                     conformant arrays are copied, or 0 }
+   { each open block's frame word for its stack pointer after value
+     conformant arrays are copied, or 0 }
+   framedyn: array [0..scopemax] of integer;
    lastvar: integer;         { the variable the last designator named
                                      whole, or 0 }
-   forvars: array [1..formax] of integer;   { open for statements' controls }
+   forvars: array [1..formax] of integer;   { open for statements'
+                                              controls }
    fortop: integer;
-   scopeid: array [1..scopemax] of integer;  { each open scope's serial }
+   { each open scope's serial }
+   scopeid: array [1..scopemax] of integer;
    scopeserial: integer;
-   seqparent, seqd: array [1..seqmax] of integer;  { statement sequences: the
-                                     enclosing one, and the statement depth
-                                     it was opened at }
+   { statement sequences: the enclosing one, and the statement depth it
+     was opened at }
+   seqparent, seqd: array [1..seqmax] of integer;
    seqtop, curseq, stmtdepth: integer;
-   blockseq: array [0..scopemax] of integer; { each block's outermost sequence }
-   pendlab, pendseq: array [1..pendmax] of integer;  { gotos ahead of their
-                                     label: the label, the goto's sequence
-                                     (0: from a nested routine) }
+   { each block's outermost sequence }
+   blockseq: array [0..scopemax] of integer;
+   { gotos ahead of their label: the label, the goto's sequence (0: from
+     a nested routine) }
+   pendlab, pendseq: array [1..pendmax] of integer;
    pendtop: integer;
    level: integer;           { static level of the block being compiled;
                                0 = program }
