@@ -12,13 +12,16 @@ type
              swhile, swith,
              sshl, sshr, sxor, sstrkw,   { Turbo Pascal's, in its
                                            mode only }
+             sunitkw, sinterface, simpl, suses,
              seof);
 
    kwname = packed array [1..9] of char;
    optname = packed array [1..8] of char;   { a directive's word }
+   word14 = packed array [1..14] of char;
 
    idclass = (cconst, ctype, cvar, cproc, cfunc, cstdproc, cstdfunc,
-              cbound);    { a conformant array's bound: adr holds it }
+              cbound,     { a conformant array's bound: adr holds it }
+              cunit);     { a Turbo unit's name: val its index }
 
    typform = (fint, fbool, fchar, fenum, fsubr, fpointer,
               farray, frecord, fset, freal, ffile,
@@ -77,9 +80,14 @@ type
                                      somewhere }
                usedid: integer;    { the scope (by serial) that last
                                      named it from inside }
-               ext: integer        { routine: 0 here, 1 external, 2
+               ext: integer;       { routine: 0 here, 1 external, 2
                                      fortran, 3 exported from a
-                                     segment }
+                                     segment or unit }
+               unit: integer;      { the Turbo unit whose interface
+                                     declares it, or 0 }
+               uord: integer       { and its place among the unit's
+                                     exports (0 its initialisation):
+                                     what a generator names it by }
             end;
 
    parrec = record

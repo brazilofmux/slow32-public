@@ -136,6 +136,20 @@ var
    tshort, tbyte, tint16, tword: integer;
    randsym: integer;         { Turbo's RandSeed }
    tpstrs: array [0..255] of integer;   { Turbo's string[n] types }
+   { Turbo units: the ones whose interfaces this compilation has read,
+     in order (a unit's own, last): name in parpool, its scope's
+     symbols, its initialisation's symbol }
+   uname, ulen, ufirst, ulast, uinit, uexports:
+      array [1..unitmax] of integer;
+   unittop: integer;
+   curunit: integer;         { the unit being compiled, or 0 }
+   textunit: integer;        { the unit whose text is being read (a
+                               used one), or 0 }
+   usedtext: boolean;        { the text being read is a used unit's }
+   ininterface: boolean;     { declaring a unit's interface }
+   declunit: integer;        { the unit whose interface it is }
+   ownunit: boolean;         { that unit's own compilation }
+   headonly: boolean;        { an interface's routine heading }
    iochk: boolean;           { Turbo's $I: an I/O error ends the
                                program (else IOResult has it) }
    vstrict: boolean;         { Turbo's $V: a var string parameter's

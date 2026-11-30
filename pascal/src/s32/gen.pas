@@ -285,26 +285,43 @@ begin
    end
 end;
 
+{ The name a routine or variable is known by outside.  A segment's
+  routine: p7e_ and its name, cut to extlen.  A Turbo unit's export:
+  p7u_, the unit's name, _, its own; its initialisation p7i_ and the
+  unit's name.  (The front end gives a unit's exports their place,
+  syms[s].uord, for a target whose names are short to name them by.) }
+procedure wextname(s: integer);
+var
+   k, n, u: integer;
+begin
+   u := syms[s].unit;
+   if u = 0 then begin
+      n := syms[s].len;
+      if n > extlen then n := extlen;
+      write(obj, 'p7e_');
+      for k := 0 to n - 1 do write(obj, pool[syms[s].name + k])
+   end else begin
+      if syms[s].uord = 0 then write(obj, 'p7i_')
+      else write(obj, 'p7u_');
+      for k := 0 to ulen[u] - 1 do write(obj, parpool[uname[u] + k]);
+      if syms[s].uord <> 0 then begin
+         write(obj, '_');
+         for k := 0 to syms[s].len - 1 do
+            write(obj, pool[syms[s].name + k])
+      end
+   end
+end;
+
 { data label n: input and output are named, a program's own objects
-  that its segments share }
+  that its segments share; a negative n is the unit variable -n's }
 procedure wglob(n: integer);
 begin
-   if n = stdlab[1] then write(obj, 'p7_input')
+   if n < 0 then wextname(-n)
+   else if n = stdlab[1] then write(obj, 'p7_input')
    else if n = stdlab[2] then write(obj, 'p7_output')
    else write(obj, '.Lg', n:1)
 end;
 
-{ the name a routine is known by outside: p7e_ and its name, cut to
-  extlen }
-procedure wextname(s: integer);
-var
-   k, n: integer;
-begin
-   n := syms[s].len;
-   if n > extlen then n := extlen;
-   write(obj, 'p7e_');
-   for k := 0 to n - 1 do write(obj, pool[syms[s].name + k])
-end;
 
 { the load and store for x: a byte for an element of a packed array;
   otherwise as wide as its type (Turbo's are 1, 2 or 4 bytes), signed
@@ -790,6 +807,49 @@ begin
          freereg(y.r)
    end;
    x.mode := mreg
+end;
+
+{ ------------------------------------------------------ Turbo's units }
+
+{ unit variable s of size bytes: its label, -s; defined here (the unit's
+  own compilation) or only used }
+function gunitvar(s, size: integer; define: boolean): integer;
+begin
+   if define then begin
+      writeln(obj, '        .bss');
+      writeln(obj, '        .p2align 2');
+      write(obj, '        .globl ');
+      wextname(s);
+      writeln(obj);
+      wextname(s);
+      writeln(obj, ':');
+      writeln(obj, '        .space ', size:1);
+      writeln(obj, '        .text')
+   end;
+   gunitvar := -s
+end;
+
+{ a unit's typed constant s, its data to follow: its label, -s }
+function gunitdata(s: integer): integer;
+begin
+   writeln(obj, '        .data');
+   writeln(obj, '        .p2align 2');
+   write(obj, '        .globl ');
+   wextname(s);
+   writeln(obj);
+   wextname(s);
+   writeln(obj, ':');
+   gunitdata := -s
+end;
+
+{ the program's start: unit u's initialisation, routine s, called }
+procedure gunitinit(s: integer);
+begin
+   wop('jal     ');
+   write(obj, ' r31, ');
+   wextname(s);
+   writeln(obj);
+   pc := pc + 4
 end;
 
 { ------------------------------------------ Turbo's typed constants }

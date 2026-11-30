@@ -1,0 +1,9 @@
+base init
+helper init
+main 0 100 10
+HELLO/1/hell 2 102
+middle base middle
+HELLO 1
+012
+HELLO/1/bye
+exit 0

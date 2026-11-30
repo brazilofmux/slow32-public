@@ -326,6 +326,53 @@ FPC's known differences written down.
   something here: time, environment, files) and Crt (`ClrScr`, `GotoXY`,
   `ReadKey`, `KeyPressed`, `TextColor` and the rest, over ANSI).
   pasc370's `segment` stays: it is MVS's separate compilation.
+
+  **T4a done (2026-11-30): units.**
+  - **How p7 reads them.**  p7 is written in ISO Pascal, which cannot
+    open a file by name, so `compile.sh --tp` gives it one text.  It
+    finds each used unit as `NAME.pas` (any case) beside the program,
+    in a `units` directory there, or in `pascal/units`, and follows
+    each unit's own `uses`, dependencies first (units using each other
+    are refused).  It writes `{$MODE TURBO}`, then each unit's text
+    after a `{$UNITTEXT}` line, then the program after `{$MAINTEXT}`;
+    each mark starts its text's line count again.  On MVS this is a
+    SYSIN DD concatenation.  p7 reads a used unit's interface into a
+    scope of its own, which stays open, and the scanner passes over
+    its implementation to the next mark (`skipunit`).
+  - **Separate compilation.**  Each unit is compiled to an object of
+    its own, with the texts of only the units it needs ahead of it.
+    Its interface variables, typed constants and routines are exported;
+    the implementation's own are not.  Its initialisation (`begin ...
+    end.`, or none) is a routine of its own, and the program's start
+    calls every unit's, in the order the texts came.
+  - **Names outside.**  The front end does not compose them: each
+    export carries its unit and its place among the unit's exports
+    (`syms[s].unit`, `syms[s].uord`, 0 for the initialisation), which
+    every compilation counts alike from the same interface text, and
+    the generator names it.  SLOW-32 writes `p7u_<unit>_<name>` and
+    `p7i_<unit>`; S/370's 8-character names can be a short unit tag and
+    the number (pasc370's request).  Unit names alike in their first
+    `extlen` characters are refused.
+  - **The language.**
+    - `unit`, `interface`, `implementation` and `uses` (Turbo
+      keywords).
+    - `uses` after a program heading, or after a unit's interface or
+      implementation.
+    - An implementation may write a routine's heading again in full.
+    - `unit.name` reaches a unit's own name past one that hides it;
+      the last unit in `uses` wins where two export one name.
+  - **Tests.**  `tpunit` and `tpunits` (units in `tests/tp/units`;
+    TP builds them with `/M`) print what TP 5.5 prints, the order of
+    initialisation included.  Three refusals: a unit not found, a
+    missing `implementation`, and an interface routine with no body.
+  - **Not yet:** a unit's implementation `uses` of a unit that uses it
+    (TP allows that circle); `{$I file}` (the same mechanism would carry
+    it); every unit's interface is visible to a program, not only the
+    ones its `uses` names.
+
+  T4b, to come: System's `ParamCount`/`ParamStr`, and the Dos and Crt
+  units.
+
 - **T5, pointers and procedural types.**  Untyped `pointer`, `@`,
   `GetMem`/`FreeMem`, `Mark`/`Release`, `MaxAvail`/`MemAvail`, value
   type casts (`integer(c)`), `absolute` over another variable,

@@ -128,7 +128,10 @@ begin
   109: write(output, 'invalid compiler directive');
   110: write(output, 'compiler directive not supported yet');
   111: write(output, 'goto out of a routine');
-  112: write(output, 'invalid string length')
+  112: write(output, 'invalid string length');
+  113: write(output, 'unit not found');
+  114: write(output, '"interface" expected');
+  115: write(output, '"implementation" expected')
    end
 end;
 
@@ -294,6 +297,12 @@ begin
             nextch;
             more := ch = ',';
             if more then nextch
+         end else if (w = 'unittext') or (w = 'maintext') then begin
+            { the driver's marks between the texts of a Turbo program's
+              units: each counts its lines from 1 }
+            usedtext := w = 'unittext';
+            lineno := 0;
+            while (ch <> '}') and not atend do nextch
          end else if w = 'mode    ' then begin
             while ch = ' ' do nextch;
             optword(w, n);
@@ -365,6 +374,43 @@ begin
    idchar := isletter[c] or isdigit[c] or turbo and (c = '_')
 end;
 
+{ A used unit's implementation is not read: the text is passed over to
+  the driver's next mark, a line beginning {$UNITTEXT or {$MAINTEXT. }
+procedure skipunit;
+var
+   found: boolean;
+   i: integer;
+   w: optname;
+begin
+   found := false;
+   while not found and not atend do
+      if needline then begin
+         needline := false;
+         if eof(src) then atend := true else readline(false)
+      end else begin
+         if (srclen >= 10) and not srccont then
+            if (srcline[1] = '{') and (srcline[2] = '$') then begin
+               for i := 1 to 8 do w[i] := lower[srcline[i + 2]];
+               found := (w = 'unittext') or (w = 'maintext')
+            end;
+         if not found then needline := true
+      end;
+   srcpos := 1;
+   ch := ' '
+end;
+
+{ the current identifier is w (14 letters) }
+function isword14(w: word14): boolean;
+var
+   i: integer;
+   same: boolean;
+begin
+   same := idlen = 14;
+   for i := 1 to 14 do
+      if same then same := idbuf[i] = w[i];
+   isword14 := same
+end;
+
 procedure getsym;
 var
    i, lo, hi, mid, d, startline, e10, ex: integer;
@@ -414,7 +460,12 @@ begin
                   else if key = 'shr      ' then sy := sshr
                   else if key = 'xor      ' then sy := sxor
                   else if key = 'string   ' then sy := sstrkw
-            end
+                  else if key = 'unit     ' then sy := sunitkw
+                  else if key = 'interface' then sy := sinterface
+                  else if key = 'uses     ' then sy := suses
+            end;
+            if turbo and (idlen = 14) then
+               if isword14('implementation') then sy := simpl
          end else if turbo and (ch = '$') then begin
             { Turbo's hexadecimal: up to 32 bits, two's complement }
             nextch;
@@ -671,7 +722,9 @@ begin
       threat := false;
       resset := false;
       usedid := 0;
-      ext := 0
+      ext := 0;
+      unit := 0;
+      uord := 0
    end;
    pooltop := pooltop + idlen;
    enter := symtop
@@ -781,6 +834,14 @@ begin
    begun := false;
    vstrict := true;
    iochk := true;
+   unittop := 0;
+   curunit := 0;
+   textunit := 0;
+   usedtext := false;
+   ininterface := false;
+   headonly := false;
+   ownunit := false;
+   declunit := 0;
    setkw(1, 'and      ', sand);
    setkw(2, 'array    ', sarray);
    setkw(3, 'begin    ', sbegin);

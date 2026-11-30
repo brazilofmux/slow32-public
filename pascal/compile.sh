@@ -2,10 +2,18 @@
 # compile.sh [--tp] prog.pas [prog.s32x [unit.pas ...]] -- a Pascal program
 # through p7, assembled and linked with p7's run-time and the C library,
 # and with any segments named after it (units compiled the same way).
+# P7= names the compiler: by default out/p7, the host build; a .s32x
+# (selfhost.sh's out/p7.s32x) runs on the DBT.
+#
 # --tp: the program is Turbo Pascal (docs/plans/turbo.md); p7 is told so by
-# a {$MODE TURBO} put before its first line, as TP itself refuses one.  P7= names the compiler:
-# by default out/p7, the host build; a .s32x (selfhost.sh's out/p7.s32x)
-# runs on the DBT.
+# a {$MODE TURBO} put before its first line, as TP itself refuses one.
+# Its units (uses) are found as NAME.pas, any case, beside the program, in
+# a units directory there, or in pascal/units.  p7, written in ISO Pascal,
+# cannot open a file by name, so this script hands it one text: the used
+# units' texts, dependencies first, each after a {$UNITTEXT} line, then the
+# program after {$MAINTEXT}.  p7 reads each unit's interface and passes
+# over the rest.  Each unit is compiled to an object of its own the same
+# way, with the texts of the units it needs ahead of it, and linked in.
 set -euo pipefail
 P="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$P")"
@@ -30,7 +38,85 @@ p7() {
     [ "$(tail -1 "$2" 2>/dev/null)" = "# p7: 0 errors" ] || exit 1
     "$ROOT/tools/assembler/slow32asm" "$2" "${2%.s}.s32o" >/dev/null
 }
+# the units a Pascal text uses, lower case, comments and strings aside
+usesof() {
+    awk '{ t = t $0 "\n" } END {
+        s = ""; n = length(t); i = 1
+        while (i <= n) {
+            c = substr(t, i, 1)
+            if (c == "{") { while (i <= n && substr(t, i, 1) != "}") i++; i++; s = s " "; continue }
+            if (c == "(" && substr(t, i + 1, 1) == "*") {
+                i += 2; while (i <= n && substr(t, i, 2) != "*)") i++; i += 2; s = s " "; continue }
+            if (c == "\047") { i++; while (i <= n && substr(t, i, 1) != "\047") i++; i++; s = s " "; continue }
+            s = s c; i++
+        }
+        s = tolower(s); gsub(/[^a-z0-9_;,]+/, " ", s); gsub(/;/, " ; ", s); gsub(/,/, " , ", s)
+        m = split(s, w, " ")
+        for (k = 1; k <= m; k++)
+            if (w[k] == "uses")
+                for (k++; k <= m && w[k] != ";"; k++)
+                    if (w[k] != ",") print w[k]
+    }' "$1"
+}
+# NAME.pas, any case, beside the program, in units there, or in pascal/units
+findunit() {
+    local d f
+    for d in "$SRCDIR" "$SRCDIR/units" "$P/units"; do
+        [ -d "$d" ] || continue
+        f="$(find "$d" -maxdepth 1 -iname "$1.pas" | head -1)"
+        if [ -n "$f" ]; then echo "$f"; return; fi
+    done
+    echo "compile.sh: unit $1 not found" >&2; exit 1
+}
+# the units, dependencies first: ORDER; each one's file and the units it
+# needs, kept in $WORK/u (bash 3 has no associative arrays)
+ORDER=()
+mkdir -p "$WORK/u"
+visit() {
+    local u="$1" v
+    [ -f "$WORK/u/$u.done" ] && return
+    if [ -f "$WORK/u/$u.busy" ]; then
+        echo "compile.sh: units use each other: $u" >&2; exit 1
+    fi
+    : > "$WORK/u/$u.busy"
+    findunit "$u" > "$WORK/u/$u.file"
+    : > "$WORK/u/$u.deps"
+    for v in $(usesof "$(cat "$WORK/u/$u.file")"); do
+        visit "$v"
+        { echo "$v"; cat "$WORK/u/$v.deps"; } >> "$WORK/u/$u.deps"
+    done
+    : > "$WORK/u/$u.done"
+    ORDER+=("$u")
+}
+# p7's one text: the units named (in ORDER's order), then the main text
+stream() {
+    local main="$1" out="$2" u; shift 2
+    {
+        printf '{$MODE TURBO}\n'
+        for u in "${ORDER[@]}"; do
+            case " $* " in *" $u "*) ;; *) continue ;; esac
+            printf '{$UNITTEXT %s}\n' "$u"
+            cat "$(cat "$WORK/u/$u.file")"; echo
+        done
+        printf '{$MAINTEXT}\n'
+        cat "$main"
+    } > "$out"
+}
+SRCDIR="$(cd "$(dirname "$SRC")" && pwd)"
+UOBJS=()
 if [ $TP = 1 ]; then
+    for u in $(usesof "$SRC"); do visit "$u"; done
+fi
+if [ ${#ORDER[@]} -gt 0 ]; then
+    for u in "${ORDER[@]}"; do
+        stream "$(cat "$WORK/u/$u.file")" "$WORK/u_$u.pas" \
+            $(sort -u "$WORK/u/$u.deps")
+        p7 "$WORK/u_$u.pas" "$WORK/u_$u.s"
+        UOBJS+=("$WORK/u_$u.s32o")
+    done
+    stream "$SRC" "$WORK/turbo.pas" "${ORDER[@]}"
+    SRC="$WORK/turbo.pas"
+elif [ $TP = 1 ]; then
     { printf '{$MODE TURBO}'; cat "$SRC"; } > "$WORK/turbo.pas"
     SRC="$WORK/turbo.pas"
 fi
@@ -44,4 +130,5 @@ for u in "$@"; do
 done
 "$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 64M --heap-size 16M -o "$OUTX" \
     "$ROOT/runtime/crt0.s32o" "$WORK/prog.s32o" ${objs[@]+"${objs[@]}"} \
+    ${UOBJS[@]+"${UOBJS[@]}"} \
     "$P/out/p7rt.s32o" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"

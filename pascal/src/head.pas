@@ -59,5 +59,6 @@ const
    seqmax = 200000;    { statement sequences, all the program }
    pendmax = 1000;     { gotos to labels not yet defined }
    formax = 64;        { nested for statements }
+   unitmax = 32;       { Turbo units, one compilation's }
    nkw = 35;           { reserved words }
-   nerr = 112;          { error messages }
+   nerr = 115;          { error messages }

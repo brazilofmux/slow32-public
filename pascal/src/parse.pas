@@ -165,11 +165,23 @@ end;
 { the current identifier, which must be declared }
 function declared: integer;
 var
-   s: integer;
+   s, i, u: integer;
 begin
    needident;
    s := lookup;
    if s = 0 then error(11);
+   if syms[s].cls = cunit then begin
+      { Turbo's unit.name: the name as the unit's interface has it }
+      u := syms[s].val;
+      getsym;
+      if sy <> speriod then error(13);
+      getsym;
+      needident;
+      s := 0;
+      for i := ufirst[u] to ulast[u] do
+         if samename(i) then s := i;
+      if s = 0 then error(11)
+   end;
    if s < scopesym[scopetop] then syms[s].usedid := scopeid[scopetop];
    declared := s
 end;
@@ -2737,6 +2749,15 @@ begin
    expect(ssemicolon, 12)
 end;
 
+{ s is an export of the unit whose interface is being declared: its
+  place among the unit's exports, by which a target may name it }
+procedure unitexport(s: integer);
+begin
+   syms[s].unit := declunit;
+   uexports[declunit] := uexports[declunit] + 1;
+   syms[s].uord := uexports[declunit]
+end;
+
 { A typed constant's value of type t, as data at the generator's
   current place: Turbo's (1, 2, 3) for an array, (f: v; g: w) for a
   record, [ ... ] for a set, nil, a string for an array of char }
@@ -2844,7 +2865,17 @@ begin
          syms[s].cls := cvar;
          syms[s].typ := t;
          syms[s].lev := 0;
-         syms[s].adr := gdatabegin;
+         if not ininterface then syms[s].adr := gdatabegin
+         else begin
+            { a unit's: its data in the unit's own object, a user's
+              copy unused }
+            unitexport(s);
+            if ownunit then syms[s].adr := gunitdata(s)
+            else begin
+               v := gdatabegin;
+               syms[s].adr := -s
+            end
+         end;
          tcvalue(t);
          gdataend
       end else begin
@@ -2908,7 +2939,11 @@ begin
       t := typeden;
       for s := first to lasts do begin
          syms[s].typ := t;
-         if level = 0 then begin
+         if ininterface then begin
+            { a unit's interface variable, named for its users }
+            unitexport(s);
+            syms[s].adr := gunitvar(s, galign(typs[t].size), ownunit)
+         end else if level = 0 then begin
             syms[s].adr := gglobal(galign(typs[t].size));
             if isfile(t) then
                for k := 1 to pptop do
@@ -3143,6 +3178,16 @@ begin
    getsym;
    openscope;
    level := level + 1;
+   if body and turbo then begin
+      { Turbo: a routine's heading may be written again in full }
+      i := 0;
+      while (sy <> ssemicolon) or (i > 0) do begin
+         if sy = slparen then i := i + 1;
+         if sy = srparen then i := i - 1;
+         if sy = seof then error(1);
+         getsym
+      end
+   end;
    if body then begin
       if (sy = slparen) or (sy = scolon) then error(55);
       for i := 0 to syms[s].npar - 1 do reenter(syms[s].par + i);
@@ -3155,7 +3200,12 @@ begin
    scopeserial := scopeserial + 1;
    scopeid[scopetop] := scopeserial;
    expect(ssemicolon, 12);
-   if isdirective('forward  ') then begin
+   if headonly then begin
+      { a unit's interface: its body is in the implementation, or (a
+        used unit's) in the unit's own object }
+      unitexport(s);
+      if ownunit then syms[s].fwd := true else syms[s].ext := 1
+   end else if isdirective('forward  ') then begin
       if body then error(10);
       syms[s].fwd := true;
       getsym
@@ -3180,9 +3230,11 @@ begin
          syms[s].ext := 3;
          extname(s)
       end;
+      { a Turbo unit's interface routine: known outside by its name }
+      if syms[s].unit <> 0 then syms[s].ext := 3;
       block(s)
    end;
-   expect(ssemicolon, 12);
+   if not headonly then expect(ssemicolon, 12);
    closescope;
    level := level - 1
 end;
@@ -3249,6 +3301,8 @@ begin
    declarations(nextadr, dyn);
    if fsym = 0 then begin
       gmainentry(syms[inputsym].adr, syms[outputsym].adr);
+      { Turbo's units are initialised first, in the order they came }
+      for i := 1 to unittop do gunitinit(uinit[i]);
       for i := 1 to pptop do
          if pplab[i] <> 0 then gfbind(pplab[i], i)
    end else begin
@@ -3307,6 +3361,158 @@ begin
                glocalfile('p7_fcls ', syms[i].adr);
    if fsym = 0 then gmainexit
    else gprocexit(syms[fsym].cls = cfunc, syms[fsym].typ = treal)
+end;
+
+{ ------------------------------------------------------ Turbo's units }
+
+{ the unit named by the current identifier, its scope just opened:
+  registered (its name, a symbol for unit.name, its initialisation's
+  symbol, $init, which no identifier can be), and its index }
+function newunit(own: boolean): integer;
+var
+   u, i, k, n: integer;
+   same: boolean;
+   nm: packed array [1..5] of char;
+begin
+   if unittop = unitmax then error(50);
+   { names known outside: alike in their first extlen characters is
+     one name to a linker }
+   for u := 1 to unittop do begin
+      n := idlen;
+      if n > extlen then n := extlen;
+      same := (ulen[u] = n) or (ulen[u] > extlen) and (n = extlen);
+      for k := 1 to n do
+         if same then same := parpool[uname[u] + k - 1] = idbuf[k];
+      if same then error(106)
+   end;
+   if parpooltop + idlen > poolmax then error(51);
+   unittop := unittop + 1;
+   u := unittop;
+   uname[u] := parpooltop + 1;
+   ulen[u] := idlen;
+   for k := 1 to idlen do parpool[parpooltop + k] := idbuf[k];
+   parpooltop := parpooltop + idlen;
+   uexports[u] := 0;
+   i := enter(cunit);
+   syms[i].val := u;
+   ufirst[u] := symtop + 1;
+   nm := '$init';
+   idlen := 5;
+   for k := 1 to 5 do idbuf[k] := nm[k];
+   i := enter(cproc);
+   syms[i].adr := gnewlabel;
+   syms[i].unit := u;
+   syms[i].uord := 0;
+   if own then syms[i].ext := 3 else syms[i].ext := 1;
+   uinit[u] := i;
+   newunit := u
+end;
+
+{ uses a, b, ...: each a unit whose text came before }
+procedure usesclause;
+var
+   u, k: integer;
+   found, same, done: boolean;
+begin
+   getsym;
+   repeat
+      needident;
+      found := false;
+      for u := 1 to unittop do
+         if ulen[u] = idlen then begin
+            same := true;
+            for k := 1 to idlen do
+               if parpool[uname[u] + k - 1] <> idbuf[k] then
+                  same := false;
+            if same then found := true
+         end;
+      if not found then error(113);
+      getsym;
+      done := sy <> scomma;
+      if not done then getsym
+   until done;
+   expect(ssemicolon, 12)
+end;
+
+{ a unit's interface: constants, types, variables, routine headings }
+procedure interfacepart(u: integer; own: boolean);
+var
+   k: integer;
+begin
+   declunit := u;
+   ownunit := own;
+   ininterface := true;
+   k := 0;
+   while sy in [sconst, stype, svar, sprocedure, sfunction] do
+      if sy = sconst then constpart
+      else if sy = stype then typepart
+      else if sy = svar then varpart(k)
+      else begin
+         headonly := true;
+         procdecl(sy = sfunction);
+         headonly := false
+      end;
+   ininterface := false;
+   ulast[u] := symtop
+end;
+
+{ unit name; interface ...: the heading and interface of a unit, in a
+  scope of its own that stays open; its index }
+function unithead(own: boolean): integer;
+var
+   u: integer;
+begin
+   getsym;
+   needident;
+   openscope;
+   u := newunit(own);
+   getsym;
+   expect(ssemicolon, 12);
+   expect(sinterface, 114);
+   if sy = suses then usesclause;
+   interfacepart(u, own);
+   unithead := u
+end;
+
+{ a unit this one uses: its interface read, its implementation passed
+  over to the driver's next mark }
+procedure useunit;
+var
+   u: integer;
+begin
+   u := unithead(false);
+   if sy <> simpl then error(115);
+   skipunit;
+   getsym
+end;
+
+{ a unit's own compilation: its interface's variables and routines
+  exported, its initialisation a routine of its own }
+procedure compileunit;
+var
+   u, k, isym: integer;
+begin
+   u := unithead(true);
+   curunit := u;
+   expect(simpl, 115);
+   if sy = suses then usesclause;
+   k := 0;
+   declarations(k, 0);
+   isym := uinit[u];
+   if sy = sbegin then begin
+      openscope;
+      level := 1;
+      block(isym);
+      closescope;
+      level := 0
+   end else begin
+      expect(send, 23);
+      level := 1;
+      gprocentry(isym, syms[isym].adr, 0, gframestart(0));
+      gprocexit(false, false);
+      level := 0
+   end;
+   if sy <> speriod then error(13)
 end;
 
 { ISO 7185's program heading: its parameters are the program's files }
@@ -3377,7 +3583,8 @@ begin
          expect(srparen, 17)
       end;
       expect(ssemicolon, 12)
-   end
+   end;
+   if sy = suses then usesclause
 end;
 
 procedure programme;
@@ -3660,7 +3867,10 @@ begin { compiler }
    getsym;
    begun := true;
    if turbo then turbouniverse;
-   if extend and isdirective('segment  ') then unitpart
+   { the texts of the units this one uses, the driver's, first }
+   while usedtext and (sy = sunitkw) do useunit;
+   if turbo and (sy = sunitkw) then compileunit
+   else if extend and isdirective('segment  ') then unitpart
    else programme;
 99:
    gfinish(errors)

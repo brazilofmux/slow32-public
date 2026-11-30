@@ -16,7 +16,8 @@
 # the directive), and --update takes NAME.exp from Turbo Pascal 5.5 under
 # dos-monster (DM=, default ~/x86/dos-monster; TP55=, default
 # ~/x86/disks/tp55).  A run-time error's address (TP) or line (p7) is not
-# compared.
+# compared.  A Turbo test's units are in tests/tp/units, as NAME.pas;
+# compile.sh finds them for p7, and TP builds them with /M.
 set -uo pipefail
 T="$(cd "$(dirname "$0")" && pwd)"
 P="$(dirname "$T")"
@@ -28,6 +29,7 @@ bash "$P/build.sh" || exit 1
 # The S/370 port feeds these sources through 80-column card images whose
 # columns 73-80 are sequence numbers: no line passes column 72.
 long="$(awk 'length($0) > 72 { print FILENAME ":" FNR }' "$T"/*/*.pas \
+    $(ls "$T"/*/units/*.pas 2>/dev/null) \
     $(ls "$T"/*/*.seg 2>/dev/null))"
 if [ -n "$long" ]; then
     echo "run-tests.sh: test lines past column 72:"; echo "$long"; exit 1
@@ -52,10 +54,10 @@ for src in "$T"/*/*.pas; do
         [ $hit = 1 ] || continue
     fi
     d="$(dirname "$src")"
-    p7src="$src"; tp=0
+    p7src="$src"; tp=0; tpflag=()
     case "$d" in
         */tp|*/tperr)
-            tp=1; p7src="$WORK/$n.pas"
+            tp=1; tpflag=(--tp); p7src="$WORK/$n.pas"
             { printf '{$MODE TURBO}'; cat "$src"; } > "$p7src" ;;
     esac
     if [ -f "$d/$n.err" ]; then
@@ -70,7 +72,9 @@ for src in "$T"/*/*.pas; do
         continue
     fi
     seg=(); [ -f "$d/$n.seg" ] && seg=("$d/$n.seg")
-    if ! P7="$P7" "$P/compile.sh" "$p7src" "$WORK/$n.s32x" ${seg[@]+"${seg[@]}"} \
+    # a Turbo program goes through compile.sh --tp, which finds its units
+    [ $tp = 1 ] && p7src="$src"
+    if ! P7="$P7" "$P/compile.sh" ${tpflag[@]+"${tpflag[@]}"} "$p7src" "$WORK/$n.s32x" ${seg[@]+"${seg[@]}"} \
          > "$WORK/$n.msg" 2>&1; then
         echo "FAIL $n: does not compile"; cat "$WORK/$n.msg"
         fail=$((fail + 1)); continue
@@ -86,7 +90,12 @@ for src in "$T"/*/*.pas; do
         if [ -x "$DM" ] && [ -f "$TP55/TPC.EXE" ] && ! grep -q 'hand-checked' "$src"; then
             cp "$TP55/TPC.EXE" "$TP55/TURBO.TPL" "$o/"
             cp "$src" "$o/$N.PAS"
-            if (cd "$o" && "$DM" -V TPC.EXE "$N.PAS" > tpc.txt 2>&1); then
+            for uf in "$d"/units/*.pas; do
+                [ -f "$uf" ] || continue
+                U="$(basename "$uf" .pas | tr a-z A-Z)"
+                cp "$uf" "$o/$U.PAS"
+            done
+            if (cd "$o" && "$DM" -V TPC.EXE /M "$N.PAS" > tpc.txt 2>&1); then
                 (cd "$o" && "$DM" -V "$N.EXE") < "$inp" > "$WORK/$n.tp" 2>/dev/null
                 echo "exit $?" >> "$WORK/$n.tp"
                 cp "$WORK/$n.tp" "$d/$n.exp"
