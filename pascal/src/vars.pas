@@ -146,6 +146,7 @@ var
    selfvia: boolean;
    selftemp: item;
    methcalled: boolean;
+   methfunc: boolean;        { and it was a function }
    asmbody: boolean;         { the routine about to be compiled is
                                Turbo's assembler one }
    astarget: boolean;        { withfield resolves an assignment's
@@ -182,6 +183,11 @@ var
    deftop: integer;
    cdepth: integer;
    condskip: integer;
+   qcheck: boolean;          { BP 7's $Q: integer overflow checked }
+   { the open loops, innermost last: where break and continue go, and
+     the stack's depth at the loop }
+   lbrk, lcont, ldep: array [1..loopmax] of integer;
+   looptop: integer;
    iochk: boolean;           { Turbo's $I: an I/O error ends the
                                program (else IOResult has it) }
    vstrict: boolean;         { Turbo's $V: a var string parameter's

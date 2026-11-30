@@ -1119,6 +1119,14 @@ void p7_sadd(unsigned *s, int v, int line)
     s[v >> 5] |= 1u << (v & 31);
 }
 
+/* BP 7's Exclude */
+void p7_sdel(unsigned *s, int v, int line)
+{
+    if (v < 0 || v > 255)
+        p7_err(8, line);
+    s[v >> 5] &= ~(1u << (v & 31));
+}
+
 void p7_srng(unsigned *s, int lo, int hi, int line)
 {
     int v;

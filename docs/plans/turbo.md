@@ -1,6 +1,6 @@
 # Turbo Pascal in p7
 
-Status: **T0 to T7 done (2026-11-30).**  Turbo Pascal 5.5's own
+Status: **T0 to T8 done (2026-11-30): the plan's Turbo Pascal is in.**  Turbo Pascal 5.5's own
 object-oriented demo, BREAKOUT, compiles as it comes off the disk and
 plays (`tests/run-tpdemos.sh`).  Turbo mode exists, with
 Turbo's integers, everyday language, strings, files and units (Crt and
@@ -569,6 +569,45 @@ FPC's known differences written down.
   `break`/`continue`, open array parameters, `const` parameters,
   `{$Q+}` overflow checks, `High`/`Low`, `Include`/`Exclude`, and
   `private` in objects.  `PChar` and `Strings` are a later choice.
+
+  **Done (2026-11-30).**  `tests/tp7` holds BP 7's tests; their expected
+  output is FPC `-Mtp`'s (units from `tests/tp7/units`), as no free TP 7
+  exists.
+  - `break` and `continue`, standard procedures as BP 7 has them, in
+    `while`, `repeat` and `for`.  Each loop knows where they go and its
+    stack's depth, so a jump out of a `with` inside it pops the slot.
+    Outside a loop they are error 121.  The labels are made in Turbo mode
+    only, so ISO's code keeps its numbering.
+  - `Include` and `Exclude` (`p7_sdel` beside `p7_sadd`).
+  - `High` and `Low`: of an ordinal type, an array's index, a string
+    (Low 0), an open array (Low 0, High the bound it was passed).
+  - Open array parameters, `array of T`, value, `var` and `const`.  An
+    open array is a conformant schema of one dimension with hidden
+    bounds; any array of its element type is passed, as 0 and its count
+    less one.  So indexing, the value copy and `High` are the conformant
+    code's.
+  - `const` parameters: a scalar by value, a structured one by its
+    address, not copied, and any value of its type taken (a literal or
+    a sum of strings).  Assigning one is error 122.
+  - `inherited m`: the parent's method, called statically on Self.
+  - `private` and `public` sections in objects.  A private entry of a
+    type from a used unit's interface is hidden; the unit's own
+    compilation sees it.
+  - Extended syntax, `$X+` as BP 7's default: a function, or a function
+    method, called as a statement drops its result.
+  - `$Q+`: overflow checked in the operation's own width (16 bits for
+    an integer's), run-time error 215 as TP 7's.  FPC checks other
+    widths, so `bpq` is hand-checked.  TP 7's switch letters (G, P, T,
+    X, Y) are taken.  `tperr/tpbaddir` now uses `$Z`, which neither TP
+    has.
+  - Asm blocks pass '...' strings through as written (S/370's C'..',
+    X'..', =F'..'; pasc370's request).
+  - Tests: `bpbasic`, `bpopen` and `bpprivate` print what FPC -Mtp
+    prints.  `bpq` is hand-checked.  Refusals for a private field from
+    outside (`bpprivx`), `break` outside a loop, and an assigned const
+    parameter.
+  - Not done: `PChar` and the `Strings` unit, which the plan left for
+    later.
 
 Each milestone carries its tests through both builds of p7 (FPC's and
 its own), keeps ISO mode's gates exactly as they are (PAT, PRT, P5,

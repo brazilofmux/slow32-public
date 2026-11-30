@@ -69,7 +69,7 @@ findunit() {
         f="$(find "$d" -maxdepth 1 -iname "$1.pas" | head -1)"
         if [ -n "$f" ]; then echo "$f"; return; fi
     done
-    echo "compile.sh: unit $1 not found" >&2; exit 1
+    echo "compile.sh: unit not found: $1" >&2; exit 1
 }
 # the units, dependencies first: ORDER; each one's file and the units it
 # needs, kept in $WORK/u (bash 3 has no associative arrays)

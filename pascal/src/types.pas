@@ -14,7 +14,7 @@ type
                                            mode only }
              sunitkw, sinterface, simpl, suses,
              sat,                { Turbo's @, address of }
-             sobject, sctor, sdtor, sasm,
+             sobject, sctor, sdtor, sasm, sinherited, sprivate,
              seof);
 
    kwname = packed array [1..9] of char;
@@ -94,7 +94,9 @@ type
                uord: integer;      { and its place among the unit's
                                      exports (0 its initialisation):
                                      what a generator names it by }
-               objt: integer       { a Turbo method: its object type }
+               objt: integer;      { a Turbo method: its object type }
+               isconstpar: boolean { BP 7's const parameter: not to be
+                                     assigned }
             end;
 
    parrec = record
@@ -113,7 +115,8 @@ type
                                      address, then each dimension's
                                      bounds }
                name: integer;      { first character in parpool }
-               len: integer
+               len: integer;
+               isconst: boolean    { BP 7's const parameter }
             end;
 
    typrec = record
@@ -142,7 +145,9 @@ type
                  table's label, its virtual methods, and a symbol to
                  name the table by in a unit }
                isobj: boolean;
-               parent, vmtoff, vmtlab, nvirt, vmtsym: integer
+               parent, vmtoff, vmtlab, nvirt, vmtsym: integer;
+               openarr: boolean     { BP 7's open array: a conformant
+                                      one indexed from 0 }
             end;
 
    fldrec = record
@@ -156,7 +161,9 @@ type
                { an object's method: its routine's symbol (0 for a
                  field), its slot in the virtual-method table (0 for a
                  static one), the object type that declared it }
-               meth, virt, owner: integer
+               meth, virt, owner: integer;
+               hidden: boolean     { BP 7's private, seen from another
+                                     unit }
             end;
 
    setbits = array [0..255] of boolean;

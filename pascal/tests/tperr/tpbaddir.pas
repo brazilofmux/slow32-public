@@ -1,5 +1,5 @@
-{$Q+}
+{$Z+}
 program tpbaddir;
-{ Turbo Pascal 5.5 has no $Q (TP 7 added it): its error 17 too }
+{ neither TP 5.5 nor TP 7 has $Z: TP's error 17 too }
 begin
 end.

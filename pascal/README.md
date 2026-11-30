@@ -57,9 +57,14 @@ Under `{$E+}` p7 also takes the extensions of the era's MVS Pascals:
 name)` and `rewrite(f, name)`, and `segment` units (`compile.sh prog.pas prog.s32x unit.pas ...`).  Without it p7 is
 strict ISO; the plan has the details.
 
-Turbo Pascal is under way (`docs/plans/turbo.md`).  `compile.sh --tp
-prog.pas` compiles a program in Turbo mode, and the tests in `tests/tp`
-are held to Turbo Pascal 5.5's own output.
+Turbo Pascal (`docs/plans/turbo.md`): `compile.sh --tp prog.pas`
+compiles a program in Turbo mode.  It takes TP 5.5's language with its
+units (Crt and Dos among them) and objects, BP 7's additions, and asm
+blocks of SLOW-32 assembly.  The tests in `tests/tp` are held to Turbo
+Pascal 5.5's own output, run under dos-monster (Crt's to its screen),
+and those in `tests/tp7` to FPC -Mtp's.  `tests/run-tpdemos.sh`
+compiles Borland's BREAKOUT demo as it comes off the TP 5.5 disks, and
+plays it.
 
 References (never in git): Pascal-P5 at `~/refs/pascal-p5/p5`, with the
 PAT, the PRT and P5's recorded output.  Clone it from

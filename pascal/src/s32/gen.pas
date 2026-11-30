@@ -695,8 +695,8 @@ procedure garith(o: opname; d, a, b: integer);
 var
    lab: integer;
 begin
-   if turbo then
-      emitr(o, d, a, b)          { Turbo: no overflow checks }
+   if turbo and not qcheck then
+      emitr(o, d, a, b)          { Turbo: no overflow checks, but $Q+ }
    else if o = 'mul     ' then begin
       emitr('mulh    ', 2, a, b);
       emitr('mul     ', d, a, b);
@@ -726,7 +726,8 @@ end;
 { rd := ra + c, an error if it does not fit }
 procedure gaddi(d, a, c: integer);
 begin
-   if turbo then addimm(d, a, c)  { Turbo: no overflow checks }
+   if turbo and not qcheck then
+      addimm(d, a, c)            { Turbo: no overflow checks, but $Q+ }
    else begin
    addimm(1, a, c);
    if c > 0 then emitr('slt     ', 2, 1, a)
@@ -1007,6 +1008,45 @@ begin
    end
 end;
 
+{ BP 7's Include (o p7_sadd) or Exclude (p7_sdel): set s, a variable,
+  element e loaded }
+procedure gsetelem(o: opname; var s, e: item);
+begin
+   gaddrto(3, s);
+   emitr('add     ', 4, e.r, 0);
+   loadimm(5, symline);
+   gcallrt(o);
+   freereg(e.r);
+   gfree(s)
+end;
+
+{ BP 7's break or continue: to label lab, the stack popped back to depth
+  d, the loop's own (a with's slot inside it gone) }
+procedure gloopjump(lab, d: integer);
+begin
+   if depth > d then addimm(29, 29, depth - d);
+   gjump(lab)
+end;
+
+{ BP 7's $Q+: x, worked in 32 bits, must fit type t's width (an
+  integer's 16 bits): else the overflow error }
+procedure gnormq(var x: item; t: integer);
+var
+   lab: integer;
+   y: item;
+begin
+   gload(x);
+   y := x;
+   y.r := getreg;
+   emitr('add     ', y.r, x.r, 0);
+   gnorm(y, t);
+   lab := gnewlabel;
+   emitb('beq     ', y.r, x.r, lab);
+   grterror(19);
+   glabel(lab);
+   freereg(y.r)
+end;
+
 { x := not x, bit by bit (Turbo) }
 procedure gbitnot(var x: item);
 begin
@@ -1196,20 +1236,27 @@ end;
 procedure gforend(var x, a: item; up: boolean; ltop, lend: integer);
 var
    t: item;
+   ld, st: opname;
 begin
    t := x;
    gload(t);
    emitb('beq     ', t.r, a.r, lend);
    if up then emiti('addi    ', t.r, t.r, 1)
    else emiti('addi    ', t.r, t.r, -1);
+   { as wide as the variable (Turbo's are narrower), a unit's by name }
+   ldst(x, ld, st);
    if x.mode = mglob then begin
       wop('lui     ');
-      writeln(obj, ' r1, %hi(.Lg', x.adr:1, ')');
-      wop('stw     ');
-      writeln(obj, ' r1+%lo(.Lg', x.adr:1, '), r', t.r:1);
+      write(obj, ' r1, %hi(');
+      wglob(x.adr);
+      writeln(obj, ')');
+      wop(st);
+      write(obj, ' r1+%lo(');
+      wglob(x.adr);
+      writeln(obj, '), r', t.r:1);
       pc := pc + 8
    end else
-      memop(false, 'stw     ', t.r, 30, x.adr);
+      memop(false, st, t.r, 30, x.adr);
    gjump(ltop);
    glabel(lend);
    freereg(t.r);

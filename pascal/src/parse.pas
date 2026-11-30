@@ -303,7 +303,8 @@ begin
          same := parpool[flds[f].name + k - 1] = idbuf[k];
          k := k + 1
       end;
-      if same then found := f else f := flds[f].next
+      if same and not flds[f].hidden then found := f
+      else f := flds[f].next
    end;
    findfield := found
 end;
@@ -335,6 +336,7 @@ var
       flds[fldtop].meth := 0;
       flds[fldtop].virt := 0;
       flds[fldtop].owner := 0;
+      flds[fldtop].hidden := false;
       if last = 0 then typs[rec].fld := fldtop
       else flds[last].next := fldtop;
       last := fldtop
@@ -532,6 +534,7 @@ begin
    flds[fldtop].meth := 0;
    flds[fldtop].virt := 0;
    flds[fldtop].owner := t;
+   flds[fldtop].hidden := false;
    if last = 0 then typs[t].fld := fldtop
    else flds[last].next := fldtop;
    last := fldtop
@@ -613,6 +616,7 @@ end;
 function objecttype: integer;
 var
    t, a, f, last, off, first, lastf, ty, k, s: integer;
+   priv, more: boolean;
 begin
    getsym;
    if (level <> 0) or (deftype = 0) then error(117);
@@ -646,8 +650,18 @@ begin
          f := flds[f].next
       end
    end;
-   { fields }
-   while sy = sident do begin
+   { fields, methods, and BP 7's private and public sections; a private
+     entry of a used unit's type is hidden }
+   priv := false;
+   more := true;
+   while more do
+   if sy = sprivate then begin
+      priv := true;
+      getsym
+   end else if isdirective('public   ') then begin
+      priv := false;
+      getsym
+   end else if sy = sident then begin
       first := fldtop + 1;
       repeat
          needident;
@@ -663,13 +677,17 @@ begin
       for f := first to lastf do begin
          flds[f].typ := ty;
          flds[f].off := off;
+         flds[f].hidden := priv and ininterface and not ownunit;
          off := off + room(typs[ty].size)
       end;
       expect(ssemicolon, 12)
-   end;
-   { methods }
-   while sy in [sprocedure, sfunction, sctor, sdtor] do
+   end else if sy in [sprocedure, sfunction, sctor, sdtor] then begin
+      f := fldtop;
       methodhead(t, off, last);
+      if fldtop > f then
+         flds[fldtop].hidden := priv and ininterface and not ownunit
+   end else
+      more := false;
    expect(send, 23);
    typs[t].size := off;
    { the virtual-method table: a unit's interface exports it }
@@ -860,6 +878,43 @@ end;
   is distinct from every other type.  The bound identifiers are entered
   when the list is done, and the words that will hold them are set then
   too }
+{ BP 7's open array, array of T: a conformant schema of one dimension,
+  its index integer from 0, its bounds' identifiers names no one can
+  write }
+function openarray: integer;
+var
+   t, el, nm, k: integer;
+begin
+   expect(sof, 22);
+   el := typeident;
+   sigcount := sigcount + 1;
+   idlen := 1;
+   idbuf[1] := '$';
+   k := sigcount;
+   while k > 0 do begin
+      idlen := idlen + 1;
+      idbuf[idlen] := chr(ord('0') + k mod 10);
+      k := k div 10
+   end;
+   idlen := idlen + 1;
+   idbuf[idlen] := 'l';
+   nm := parname;
+   idbuf[idlen] := 'h';
+   k := parname;
+   t := newtype(farray, 0);
+   typs[t].idx := tint;
+   typs[t].base := el;
+   typs[t].lo := -maxint;
+   typs[t].hi := maxint;
+   typs[t].cf := true;
+   typs[t].openarr := true;
+   typs[t].blev := level;
+   typs[t].bnm := nm;
+   typs[t].bl1 := idlen;
+   typs[t].bl2 := idlen;
+   openarray := t
+end;
+
 function schema(pk, bracket: boolean): integer;
 var
    t, it, el, nm, hn, l1, l2: integer;
@@ -1076,7 +1131,9 @@ var
    i, lo, hi, span, st: item;
    done: boolean;
 begin
-   while sy in [slbrack, speriod, sarrow] do
+   while sy in [slbrack, speriod, sarrow] do begin
+      { a method's result selected from is not the statement }
+      if methcalled and methfunc then methcalled := false;
       if sy = slbrack then begin
          getsym;
          repeat
@@ -1148,6 +1205,7 @@ begin
          if t = 0 then t := tvoid;
          x.typ := t
       end
+   end
 end;
 
 { the variable symbol s names (its identifier already read), selectors
@@ -1392,6 +1450,10 @@ begin
          { a 16-bit value shifts right as its 16 bits }
          if (op = sshr) and (w <> tint) then gnorm(x, tword);
          gop(op, x, y);
+         { BP 7's $Q+: + - * must fit their work type }
+         if qcheck and (w <> tint) and
+            (op in [splus, sminus, sstar]) then
+            gnormq(x, w);
          if w <> tint then gnorm(x, w)
       end;
       if rel then x.typ := tbool
@@ -1491,7 +1553,13 @@ var
    done: boolean;
 begin
    done := false;
-   repeat
+   if typs[t].openarr then begin
+      { BP 7's open array: any array of its element type }
+      if typs[at].form <> farray then error(100);
+      if typs[at].base <> typs[t].base then error(100);
+      done := true
+   end;
+   while not done do begin
       if typs[at].form <> farray then error(100);
       if typs[at].packd <> typs[t].packd then error(100);
       if not compatible(typs[at].idx, typs[t].idx) then error(100);
@@ -1506,18 +1574,35 @@ begin
          if typs[at].base <> typs[t].base then error(100);
          done := true
       end
-   until done
+   end
 end;
 
 { the bounds of array type at, as argument words for the conformant
   array schema t: each dimension's low and high }
 procedure cfbounds(at, t: integer);
 var
-   b: item;
+   b, c: item;
    k: integer;
    done: boolean;
 begin
    done := false;
+   if typs[t].openarr then begin
+      { BP 7's open array: 0, and the actual's count less one }
+      mkconst(b, tint, 0);
+      gload(b);
+      if typs[at].cf then begin
+         bound(at, true, c);
+         gload(c);
+         bound(at, false, b);
+         gload(b);
+         gop(sminus, c, b)
+      end else begin
+         mkconst(c, tint, typs[at].hi - typs[at].lo);
+         gload(c)
+      end;
+      done := true
+   end;
+   if not done then
    repeat
       for k := 0 to 1 do begin
          bound(at, k = 1, b);
@@ -1665,6 +1750,15 @@ begin
                if a.typ <> at then error(101);
                gaddr(a)
             end
+         end else if pars[p].isvar and pars[p].isconst then begin
+            { BP 7's const: a value of the type, by its address }
+            expression(a);
+            if istp(t) then begin
+               if not strish(a) then error(29);
+               tostr(a)
+            end else if (a.typ <> t) and not compatible(t, a.typ) then
+               error(29);
+            gaddr(a)
          end else if pars[p].isvar then begin
             variable(a);
             { Turbo's $V-: any string for a var string parameter; any
@@ -1758,7 +1852,8 @@ begin
    selfvia := true;
    selftemp := ts;
    call(s, x);
-   methcalled := syms[s].cls = cproc
+   methcalled := true;
+   methfunc := syms[s].cls = cfunc
 end;
 
 { ts := the address of instance x, kept in a temporary }
@@ -1809,6 +1904,30 @@ var
 begin
    if not typs[t].isobj then error(66);
    getsym;
+   needident;
+   f := findfield(t);
+   if f = 0 then error(65);
+   if flds[f].meth = 0 then error(65);
+   getsym;
+   curself(ts);
+   methodcall(ts, t, f, true, false, x)
+end;
+
+{ BP 7's inherited m: the method m of the ancestor of the object whose
+  method this is, called statically on Self }
+procedure inherited(var x: item);
+var
+   k, t, f: integer;
+   ts: item;
+begin
+   getsym;
+   t := 0;
+   for k := 1 to level do
+      if active[k] <> 0 then
+         if syms[active[k]].objt <> 0 then t := syms[active[k]].objt;
+   if t = 0 then error(117);
+   t := typs[t].parent;
+   if t = 0 then error(65);
    needident;
    f := findfield(t);
    if f = 0 then error(65);
@@ -1881,6 +2000,52 @@ begin
          grandom(f, x, true);
          x.typ := treal
       end
+   end else if (code = 40) or (code = 41) then begin
+      { BP 7's High, Low: of an ordinal type, an array's index, a
+        string's length (Low 0), an open array's (Low 0) }
+      expect(slparen, 16);
+      needident;
+      s := lookup;
+      if s = 0 then error(11);
+      if syms[s].cls = ctype then begin
+         w := syms[s].typ;
+         getsym;
+         f.mode := mconst
+      end else begin
+         variable(f);
+         w := f.typ
+      end;
+      if typs[w].cf then begin
+         { an open array: 0 to the high bound it was passed }
+         if code = 41 then begin
+            gfree(f);
+            mkconst(x, tint, 0)
+         end else begin
+            gfree(f);
+            bound(w, true, x);
+            gload(x)
+         end
+      end else begin
+         if f.mode <> mconst then gfree(f);
+         if typs[w].form = farray then begin
+            lo := typs[w].lo;
+            hi := typs[w].hi;
+            w := typs[w].idx
+         end else if istp(w) then begin
+            lo := 0;
+            hi := typs[w].hi;
+            w := tint
+         end else begin
+            if not isordinal(w) then error(43);
+            if typs[w].form = fint then begin
+               lo := typs[w].lo;
+               hi := typs[w].hi
+            end else
+               bounds(w, lo, hi)
+         end;
+         if code = 40 then mkconst(x, w, hi) else mkconst(x, w, lo)
+      end;
+      expect(srparen, 17)
    end else if code = 39 then begin   { TypeOf: its table's address }
       expect(slparen, 16);
       needident;
@@ -2362,7 +2527,9 @@ begin
    end else if sy = sat then begin
       getsym;
       atop(x)
-   end else if sy = sident then begin
+   end else if turbo and (sy = sinherited) then
+      inherited(x)
+   else if sy = sident then begin
       if withfield(x) then
          selectors(x)
       else begin
@@ -3013,6 +3180,23 @@ begin
       gload(b);
       gfill(x, y, b);
       expect(srparen, 17)
+   end else if (code = 39) or (code = 40) then begin
+      { BP 7's break, continue }
+      if looptop = 0 then error(121);
+      if code = 39 then gloopjump(lbrk[looptop], ldep[looptop])
+      else gloopjump(lcont[looptop], ldep[looptop])
+   end else if (code = 41) or (code = 42) then begin
+      { BP 7's Include(s, e), Exclude(s, e) }
+      expect(slparen, 16);
+      variable(x);
+      if typs[x.typ].form <> fset then error(75);
+      expect(scomma, 56);
+      expression(y);
+      if not compatible(y.typ, typs[x.typ].base) then error(29);
+      gload(y);
+      if code = 41 then gsetelem('p7_sadd ', x, y)
+      else gsetelem('p7_sdel ', x, y);
+      expect(srparen, 17)
    end else if code = 16 then begin    { halt [(code)] }
       if sy = slparen then begin
          getsym;
@@ -3196,6 +3380,7 @@ var
    b, line, s, off, t, v, d, k: integer;
    first, done, reg, pct: boolean;
    w: idname;
+   c: char;
 begin
    b := gasmbegin;
    pct := false;
@@ -3233,12 +3418,15 @@ begin
          nextch
       end else if ch = '#' then begin
          while (lineno = line) and not atend do nextch
-      end else if ch = '"' then begin
+      end else if (ch = '"') or (ch = '''') then begin
+         { a string, '...' or "...", written as it is: S/370's C'..',
+           X'..' and =F'..' among them }
+         c := ch;
          repeat
             gasmchar(ch);
             nextch
-         until (ch = '"') or (lineno <> line) or atend;
-         gasmchar('"');
+         until (ch = c) or (lineno <> line) or atend;
+         gasmchar(c);
          nextch
       end else if ch = '@' then begin
          nextch;
@@ -3321,14 +3509,27 @@ begin
    getsym
 end;
 
+{ a loop opens: BP 7's break goes to brk, continue to cont }
+procedure openloop(brk, cont: integer);
+begin
+   if looptop = loopmax then error(48);
+   looptop := looptop + 1;
+   lbrk[looptop] := brk;
+   lcont[looptop] := cont;
+   ldep[looptop] := gtempmark
+end;
+
 { x := expression, or (Turbo) x a procedural variable: its routine
   called, or given a routine }
 procedure assignto(var x: item);
 var
    y: item;
 begin
-   if methcalled then
-      methcalled := false         { a procedure method: called }
+   if methcalled then begin
+      { a method called: a procedure, or a function for its effect }
+      methcalled := false;
+      if methfunc then gfree(x)
+   end
    else if turbo and (typs[x.typ].form = fproc) and
            (sy <> sbecomes) then
       callvar(x)
@@ -3373,7 +3574,10 @@ begin
    end;
    if turbo and (sy = sasm) then
       asmblock
-   else if turbo and (sy = sat) then begin
+   else if turbo and (sy = sinherited) then begin
+      inherited(x);
+      assignto(x)
+   end else if turbo and (sy = sat) then begin
       { Turbo: @f := p, a procedural variable given as a pointer }
       getsym;
       variable(x);
@@ -3394,6 +3598,7 @@ begin
          s := declared;
          getsym;
          if syms[s].cls = cvar then begin
+            if syms[s].isconstpar and (sy <> speriod) then error(122);
             designator(s, x);
             threaten;
             assignto(x)
@@ -3407,6 +3612,12 @@ begin
             { Turbo: an ancestor's method on Self }
             typemethod(syms[s].typ, x);
             assignto(x)
+         end else if turbo and (syms[s].cls = cfunc) and
+                     (sy <> sbecomes) then begin
+            { BP 7's extended syntax: a function called for its effect,
+              its result dropped }
+            call(s, x);
+            gfree(x)
          end else if syms[s].cls = cfunc then begin
             { the result of a function whose body this is in }
             if syms[s].lev + 1 > level then error(54);
@@ -3467,14 +3678,25 @@ begin
       condition(x);
       expect(sdo, 20);
       gfjump(x, lend);
+      openloop(lend, ltop);
       statement;
+      looptop := looptop - 1;
       gjump(ltop);
       glabel(lend)
    end else if sy = srepeat then begin
       getsym;
       ltop := gnewlabel;
+      { BP 7's break and continue have labels of their own here (only
+        Turbo's: ISO's code keeps its numbering) }
+      lend := 0;
+      l := 0;
+      if turbo then begin
+         lend := gnewlabel;
+         l := gnewlabel
+      end;
       glabel(ltop);
       labpc := gpc;
+      openloop(lend, l);
       openseq;
       statement;
       while sy = ssemicolon do begin
@@ -3482,9 +3704,12 @@ begin
          statement
       end;
       closeseq;
+      looptop := looptop - 1;
       expect(suntil, 24);
+      if turbo then glabel(l);
       condition(x);
-      gbackfjump(x, ltop, labpc)
+      gbackfjump(x, ltop, labpc);
+      if turbo then glabel(lend)
    end else if sy = sfor then begin
       getsym;
       needident;
@@ -3517,8 +3742,13 @@ begin
       if fortop = formax then error(48);
       fortop := fortop + 1;
       forvars[fortop] := s;
+      l := 0;
+      if turbo then l := gnewlabel;
+      openloop(lend, l);
       statement;
+      looptop := looptop - 1;
       fortop := fortop - 1;
+      if turbo then glabel(l);
       gforend(x, a, up, ltop, lend)
    end else if sy = scase then begin
       getsym;
@@ -3912,7 +4142,7 @@ end;
 procedure formals;
 var
    i, k, n, nw, t, first, lasts, p, nm, ln, c, d, st: integer;
-   isvar, isproc, done, pk: boolean;
+   isvar, isproc, done, pk, iscon: boolean;
    plist: array [1..plistmax] of parrec;
    sf: packed array [1..4] of char;
 begin
@@ -3936,6 +4166,7 @@ begin
       plist[1].nsub := 0;
       plist[1].subnw := 0;
       plist[1].cfirst := false;
+      plist[1].isconst := false;
       plist[1].slot := gparword(nw, 1, false);
       plist[1].name := keepname;
       plist[1].len := 4
@@ -3945,6 +4176,10 @@ begin
       repeat
          isvar := sy = svar;
          if isvar then getsym;
+         { BP 7's const parameter: a structured one by its address,
+           not copied, and neither kind to be assigned }
+         iscon := turbo and not isvar and (sy = sconst);
+         if iscon then getsym;
          isproc := (sy = sprocedure) or (sy = sfunction);
          if isproc then begin
             { procedure name (its parameters) or function ...: type }
@@ -3970,6 +4205,7 @@ begin
             plist[n].nsub := syms[p].npar;
             plist[n].subnw := syms[p].nw;
             plist[n].cfirst := false;
+            plist[n].isconst := false;
             plist[n].slot := gparword(nw, 2, false);
             plist[n].name := nm;
             plist[n].len := ln
@@ -3995,18 +4231,22 @@ begin
                   pk := sy = spacked;
                   if pk then getsym;
                   expect(sarray, 67);
-                  t := schema(pk, true)
+                  if turbo and (sy = sof) then t := openarray
+                  else t := schema(pk, true)
                end else
                   t := typeden
             end;
+            if iscon and not isscalar(t) then isvar := true;
             if not isvar and hasfile(t) then error(84);
             for i := first to lasts do begin
                syms[i].typ := t;
                syms[i].isvarpar := isvar;
+               syms[i].isconstpar := iscon;
                if n = plistmax then error(86);
                n := n + 1;
                plist[n].typ := t;
                plist[n].isvar := isvar;
+               plist[n].isconst := iscon;
                plist[n].kind := ord(isvar);
                plist[n].sub := 0;
                plist[n].nsub := 0;
@@ -4898,6 +5138,18 @@ begin
    typs[a].hi := 65535;
    s := stdid('portw    ', cvar);
    syms[s].typ := a;
+   s := stdid('break    ', cstdproc);
+   syms[s].val := 39;
+   s := stdid('continue ', cstdproc);
+   syms[s].val := 40;
+   s := stdid('include  ', cstdproc);
+   syms[s].val := 41;
+   s := stdid('exclude  ', cstdproc);
+   syms[s].val := 42;
+   s := stdid('high     ', cstdfunc);
+   syms[s].val := 40;
+   s := stdid('low      ', cstdfunc);
+   syms[s].val := 41;
    s := stdid('typeof   ', cstdfunc);
    syms[s].val := 39;
    s := stdid('addr     ', cstdfunc);

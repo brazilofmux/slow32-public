@@ -136,7 +136,9 @@ begin
   117: write(output, 'object type not allowed here');
   118: write(output, 'an override of a virtual method is virtual');
   119: write(output, 'not reachable from an asm block');
-  120: write(output, '"asm" expected')
+  120: write(output, '"asm" expected');
+  121: write(output, 'break or continue outside a loop');
+  122: write(output, 'a const parameter is not assigned')
    end
 end;
 
@@ -294,13 +296,17 @@ begin
       vstrict := on
    else if c = 'i' then
       iochk := on
+   else if c = 'q' then
+      qcheck := on             { BP 7's overflow checks }
    else if c = 'b' then begin
       { complete boolean evaluation: not yet }
       if on then error(110)
    end else if (c <> 'a') and (c <> 'd') and (c <> 'e') and
                (c <> 'f') and (c <> 'l') and (c <> 'n') and
-               (c <> 'o') and (c <> 's') then
-      error(109)
+               (c <> 'o') and (c <> 's') and (c <> 'g') and
+               (c <> 'p') and (c <> 't') and (c <> 'x') and
+               (c <> 'y') then
+      error(109)       { the letters of TP 7, the last five its own }
 end;
 
 { A comment starting with '$' holds options.  Switches are letters
@@ -601,6 +607,8 @@ begin
                   else if key = 'uses     ' then sy := suses
                   else if key = 'object   ' then sy := sobject
                   else if key = 'asm      ' then sy := sasm
+                  else if key = 'inherited' then sy := sinherited
+                  else if key = 'private  ' then sy := sprivate
             end;
             if turbo and (idlen = 14) then
                if isword14('implementation') then sy := simpl;
@@ -871,7 +879,8 @@ begin
       ext := 0;
       unit := 0;
       uord := 0;
-      objt := 0
+      objt := 0;
+      isconstpar := false
    end;
    pooltop := pooltop + idlen;
    enter := symtop
@@ -921,7 +930,8 @@ begin
       vmtoff := -1;
       vmtlab := 0;
       nvirt := 0;
-      vmtsym := 0
+      vmtsym := 0;
+      openarr := false
    end;
    newtype := typtop
 end;
@@ -987,6 +997,8 @@ begin
    begun := false;
    vstrict := true;
    iochk := true;
+   qcheck := false;
+   looptop := 0;
    unittop := 0;
    deftop := 1;
    defs[1] := 'ver55           ';
@@ -1006,6 +1018,7 @@ begin
    callvia := false;
    selfvia := false;
    methcalled := false;
+   methfunc := false;
    astarget := false;
    asmbody := false;
    selftyp := 0;

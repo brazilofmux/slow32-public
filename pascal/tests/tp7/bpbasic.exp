@@ -1,0 +1,12 @@
+60 303 5 1 2
+1 2 4 5 6 
+2 4 6 8 
+5
+FALSE TRUE
+32767 -32768 255 2 TRUE
+5
+kid: base 40
+40
+kid: base 40
+done
+exit 0

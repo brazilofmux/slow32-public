@@ -17,7 +17,9 @@
 # dos-monster (DM=, default ~/x86/dos-monster; TP55=, default
 # ~/x86/disks/tp55).  A run-time error's address (TP) or line (p7) is not
 # compared.  A Turbo test's units are in tests/tp/units, as NAME.pas;
-# compile.sh finds them for p7, and TP builds them with /M.  A Turbo test
+# compile.sh finds them for p7, and TP builds them with /M.  tests/tp7 holds
+# Borland Pascal 7's additions, of which no free original exists: their
+# expected output is FPC's -Mtp build (units from tests/tp7/units).  A Turbo test
 # that uses Crt is held to TP's screen (dos-monster -D), and p7's output
 # is played onto one (ansiscreen.py) to be compared.
 set -uo pipefail
@@ -56,14 +58,21 @@ for src in "$T"/*/*.pas; do
         [ $hit = 1 ] || continue
     fi
     d="$(dirname "$src")"
-    p7src="$src"; tp=0; tpflag=()
+    p7src="$src"; tp=0; tp7=0; tpflag=()
     case "$d" in
-        */tp|*/tperr)
+        */tp|*/tperr|*/tp7)
             tp=1; tpflag=(--tp); p7src="$WORK/$n.pas"
+            case "$d" in */tp7) tp7=1 ;; esac
             { printf '{$MODE TURBO}'; cat "$src"; } > "$p7src" ;;
     esac
     if [ -f "$d/$n.err" ]; then
-        runp7 "$p7src" "$WORK/$n.s" > "$WORK/$n.msg" 2>&1
+        if [ $tp = 1 ]; then
+            # through compile.sh, which finds a Turbo test's units
+            : > "$WORK/$n.s"
+            P7="$P7" "$P/compile.sh" --tp "$src" "$WORK/$n.s32x" > "$WORK/$n.msg" 2>&1
+        else
+            runp7 "$p7src" "$WORK/$n.s" > "$WORK/$n.msg" 2>&1
+        fi
         if grep -qF -- "$(cat "$d/$n.err")" "$WORK/$n.msg" &&
            [ "$(tail -1 "$WORK/$n.s")" != "# p7: 0 errors" ]; then
             pass=$((pass + 1))
@@ -92,7 +101,20 @@ for src in "$T"/*/*.pas; do
         mv "$WORK/$n.scr" "$WORK/$n.out"
     fi
     echo "exit $st" >> "$WORK/$n.out"
-    if [ $UPDATE = 1 ] && [ $tp = 1 ]; then
+    if [ $UPDATE = 1 ] && [ $tp7 = 1 ]; then
+        # Borland Pascal 7's language: FPC in its TP mode
+        mkdir -p "$WORK/fpc7"
+        cp "$src" "$WORK/fpc7/"
+        if ! grep -q 'hand-checked' "$src" &&
+           (cd "$WORK/fpc7" && fpc -Mtp -Fu"$d/units" "$n.pas" > /dev/null 2>&1); then
+            (cd "$WORK/fpc7" && ./"$n") < "$inp" > "$WORK/$n.fpc" 2>/dev/null
+            echo "exit $?" >> "$WORK/$n.fpc"
+            cp "$WORK/$n.fpc" "$d/$n.exp"
+        elif [ ! -f "$d/$n.exp" ]; then
+            cp "$WORK/$n.out" "$d/$n.exp"
+            echo "NOTE $n: FPC cannot build it; $n.exp is p7's output -- CHECK IT BY HAND"
+        fi
+    elif [ $UPDATE = 1 ] && [ $tp = 1 ]; then
         # Turbo Pascal 5.5 itself; DOS wants an 8.3 name
         N="$(echo "$n" | tr a-z A-Z)"
         o="$WORK/tp-$n"; mkdir -p "$o"
