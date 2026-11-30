@@ -72,6 +72,9 @@ var
    casetop: integer;
    framelow: array [0..scopemax] of integer;  { each open block's lowest
                                                 frame offset }
+   framedyn: array [0..scopemax] of integer;  { each open block's frame
+                                     word for its stack pointer after value
+                                     conformant arrays are copied, or 0 }
    lastvar: integer;         { the variable the last designator named
                                      whole, or 0 }
    forvars: array [1..formax] of integer;   { open for statements' controls }

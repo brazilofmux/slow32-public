@@ -1,10 +1,10 @@
 # ISO 7185 Pascal, self-hosted, on SLOW-32
 
-Status: **M6 done (2026-11-29): p7 compiles itself and Pascal-P5.**  The PAT prints what P5 prints; the PRT is held to recorded verdicts.  See `pascal/README.md` for what p7 takes.
+Status: **M6 and L1 done (2026-11-29): p7 compiles itself and Pascal-P5, and takes ISO 7185 level 1.**  The PAT prints what P5 prints; the PRT is held to recorded verdicts.  See `pascal/README.md` for what p7 takes.
 
 ## What and why
 
-A Pascal compiler for ISO 7185 (1983) level 0, written in ISO 7185 Pascal,
+A Pascal compiler for ISO 7185 (1983) level 1, written in ISO 7185 Pascal,
 that compiles itself on SLOW-32.  It is the tree's second self-hosting
 chain, and the first that owes nothing to C or to stage08.
 
@@ -291,5 +291,41 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
   Procedures now also have names in the symbol table (`pas_<name>_<n>`),
   so a fault address or a memcheck report says where it is.  Every
   statement checks that it left the expression registers as it found them.
-- **After:** level 1 (conformant arrays), the optimiser, then pc370.  Turbo
-  Pascal grows on top, one feature at a time, each with its own oracle.
+- **L1 (done 2026-11-29):** ISO 7185 level 1, conformant array parameters
+  (6.6.3.7, 6.6.3.8): value and `var`, packed and unpacked, the
+  abbreviated form, any number of dimensions, passed on whole or a row at
+  a time, as procedural parameters' parameters (congruity 6.6.3.6 e), in
+  forward declarations, and under `pack` and `unpack`.
+  - **Words.**  The first parameter of a specification passes its address
+    and each dimension's low and high bound; the others, their address
+    only, since one specification's actuals have one type.  A bound
+    identifier is a frame word, read; it is neither a constant nor a
+    variable, so it cannot be assigned, passed to a `var` parameter, or
+    made a `for` control.  An element's size is a constant unless the
+    element is itself conformant, when it is worked out from the bounds.
+  - **Value conformant arrays** are copied by the callee, below its fixed
+    frame, so the stack pointer is no longer a constant distance from the
+    frame there: the prologue keeps it in a frame word, and a statement
+    label or a non-local `goto` sets it from that word.
+  - **Checks.**  Conformability is checked at compile time against a
+    fixed array.  A conformant array passed on to a narrower schema has its
+    bounds checked when the call is made.  An index is checked against the
+    bounds the call passed; so is `pack`'s and `unpack`'s run of elements.
+  - **What the standard refuses, refused:** a conformant array passed whole
+    (or a row of one) to a value schema (6.6.3.7.2); actuals of different
+    types in one specification; a conformant packed array of `char` used
+    as a string (it has no string type, 6.6.3.7.1 note 3); a conformant
+    array passed to a parameter of a fixed type; a packed schema with more
+    than one index or a schema as its element; files in a value schema.
+  - **Oracle.**  Neither FPC 3.2.2 nor Pascal-P5 takes conformant arrays.
+    So the tests (`tests/l1`, `tests/l1err`) are hand-checked, and each
+    answer is also worked out in the same program without conformant
+    arrays and printed beside it.  The `goto` test was mutation-checked:
+    with the label's reset from the frame word removed, the copy is
+    overwritten and the test fails.
+  - Writing the tests turned up mistakes only in the tests: three wrong
+    hand sums; an actual whose bounds lie outside the schema's index type;
+    a value array passed whole; and a conformant `char` array written as a
+    string.  p7 refused each of the last three, as the standard asks.
+- **After:** the optimiser, then pc370.  Turbo Pascal grows on top, one
+  feature at a time, each with its own oracle.

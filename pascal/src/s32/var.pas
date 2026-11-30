@@ -9,3 +9,6 @@
                          spills, arguments past the eighth, set temporaries }
    curframe: integer;  { the frame size of the block whose body is being
                          compiled: a label resets the stack pointer from it }
+   curdyn: integer;    { the block's frame word holding its stack pointer
+                         after value conformant arrays were copied below
+                         the frame, or 0: a label resets from it }

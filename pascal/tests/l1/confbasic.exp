@@ -1,0 +1,11 @@
+sum v     45   45
+vsum v    45   45
+v kept    3  6  9 12 15
+fill w   19 14 11 10 11 14 19
+sum w     98   98
+width      5   7
+csum c   140  140
+rdot r   39.00  39.00
+upper   BCDEFG BCDEFG
+repeat   102  102
+exit 0

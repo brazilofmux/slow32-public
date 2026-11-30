@@ -1,0 +1,15 @@
+total m    998    998
+total p    284    284
+rows m     666    666
+rows p     826    826
+again m   1664   1664
+ 1004.0    6.0    8.0    2.0  0.0  0.0
+    6.0    8.0   10.0    0.0  2.0  0.0
+    8.0   10.0   12.0    4.0  6.0  8.0
+hagbfcedefgh 4 hgfedcba
+abc*efgh ab*defgh a*cdefgh *bcdefgh abcdefgh
+[conformant]1 10[abcdefgh]1 8[xy]1 2
+  50  49  48  47
+ 100  99  98  97
+   7  20   6  21   5  22   4  23
+exit 0

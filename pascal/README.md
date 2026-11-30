@@ -1,7 +1,7 @@
 # pascal — p7, ISO 7185 Pascal for SLOW-32
 
-Status: **M6 (2026-11-29): p7 compiles itself and Pascal-P5, and all of
-ISO 7185 level 0.  The Pascal
+Status: **L1 (2026-11-29): p7 compiles itself and Pascal-P5, and all of
+ISO 7185 level 1 -- level 0 and conformant array parameters.  The Pascal
 Acceptance Test (Pascal-P5's iso7185pat.pas, 3,725 lines through every
 feature of the standard) compiles, runs, and prints exactly what P5 itself
 prints, line for line; every compile-time error of P5's rejection test
@@ -10,7 +10,8 @@ enumerations and subranges; arrays, packed arrays and strings, records with
 variants, sets, pointers, files and text files with `input`, `output` and
 program parameters bound to command-line arguments; every statement, `goto`
 out of procedures included; procedures and functions nested to any depth,
-with value, `var`, procedural and functional parameters; all the required
+with value, `var`, procedural and functional parameters, and value and
+`var` conformant arrays of any number of dimensions; all the required
 procedures and functions, `pack` and `unpack` among them.  Index, subrange,
 nil, `case`, file and arithmetic errors are caught at run time.  `and` and
 `or` short-circuit, as in Turbo Pascal.  It stops at the first error.  What

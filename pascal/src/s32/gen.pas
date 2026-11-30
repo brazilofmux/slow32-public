@@ -1046,6 +1046,7 @@ begin
    f := -lowest;
    f := (f + 7) div 8 * 8;
    curframe := f;
+   curdyn := 0;
    gcomment(s);
    writeln(obj, '.Lp', lab:1, ':');
    { a name for the symbol table, for memcheck and profiles to show }
@@ -1090,6 +1091,7 @@ begin
    for i := 0 to nregs - 1 do emitst('stw     ', 29, 8 + 4 * i, rfirst + i);
    emiti('addi    ', 30, 29, 80);
    curframe := 80;
+   curdyn := 0;
    gla(5, inlab);
    gla(6, outlab);
    gcallrt('p7_init ')
@@ -1141,6 +1143,7 @@ begin
    labcnt := 0;
    pc := 0;
    depth := 0;
+   curdyn := 0;
    writeln(obj, '# p7: ISO 7185 Pascal for SLOW-32');
    writeln(obj, '        .text')
 end;
@@ -1179,10 +1182,44 @@ begin
    end
 end;
 
-{ x := x[i], an element of n bytes of an array indexed lo..hi; pk: bytes }
-procedure gindex(var x, i: item; lo, hi, n: integer; pk: boolean);
+{ register r := r * n }
+procedure gscale(r, n: integer);
 var
    k, sh: integer;
+begin
+   if n > 1 then begin
+      k := 1;
+      sh := 0;
+      while k < n do begin
+         k := k * 2;
+         sh := sh + 1
+      end;
+      if k = n then emiti('slli    ', r, r, sh)
+      else begin
+         loadimm(1, n);
+         emitr('mul     ', r, r, 1)
+      end
+   end
+end;
+
+{ x := the element whose offset is in i's register }
+procedure gelement(var x, i: item);
+begin
+   if x.mode = mind then begin
+      emitr('add     ', x.r, x.r, i.r);
+      freereg(i.r)
+   end else begin
+      { x has no register; the element's address goes in i's }
+      gaddrto(2, x);
+      emitr('add     ', i.r, i.r, 2);
+      x.mode := mind;
+      x.r := i.r;
+      x.adr := 0
+   end
+end;
+
+{ x := x[i], an element of n bytes of an array indexed lo..hi; pk: bytes }
+procedure gindex(var x, i: item; lo, hi, n: integer; pk: boolean);
 begin
    if i.mode = mconst then begin
       if (i.val < lo) or (i.val > hi) then error(53);
@@ -1191,32 +1228,162 @@ begin
    end else begin
       gload(i);
       grange(i.r, lo, hi - lo + 1, 4);
-      if n > 1 then begin
-         k := 1;
-         sh := 0;
-         while k < n do begin
-            k := k * 2;
-            sh := sh + 1
-         end;
-         if k = n then emiti('slli    ', i.r, i.r, sh)
-         else begin
-            loadimm(1, n);
-            emitr('mul     ', i.r, i.r, 1)
-         end
-      end;
-      if x.mode = mind then begin
-         emitr('add     ', x.r, x.r, i.r);
-         freereg(i.r)
-      end else begin
-         { x has no register; the element's address goes in i's }
-         gaddrto(2, x);
-         emitr('add     ', i.r, i.r, 2);
-         x.mode := mind;
-         x.r := i.r;
-         x.adr := 0
-      end
+      gscale(i.r, n);
+      gelement(x, i)
    end;
    x.pk := pk
+end;
+
+{ ------------------------------------------------- conformant arrays }
+
+{ A conformant array's bounds are words in the frame of the routine it is
+  a parameter of; b is such a word (mlocal), a constant, or a value in a
+  register (mreg).  Into register d, 1 or 2 }
+procedure gscratch(d: integer; var b: item);
+var
+   k: integer;
+begin
+   if b.mode = mconst then loadimm(d, b.val)
+   else if b.mode = mreg then emitr('add     ', d, b.r, 0)
+   else if b.lev = level then memop(true, 'ldw     ', d, 30, b.adr)
+   else begin
+      emitld('ldw     ', d, 30, offsl);
+      for k := 1 to level - b.lev - 1 do emitld('ldw     ', d, d, offsl);
+      memop(true, 'ldw     ', d, d, b.adr)
+   end
+end;
+
+{ s := hi - lo, a constant when both are }
+procedure gspan(var s, lo, hi: item);
+var
+   r: integer;
+begin
+   if (lo.mode = mconst) and (hi.mode = mconst) then begin
+      s.mode := mconst;
+      s.val := hi.val - lo.val
+   end else begin
+      r := getreg;
+      gscratch(1, lo);
+      gscratch(2, hi);
+      emitr('sub     ', r, 2, 1);
+      s.mode := mreg;
+      s.r := r
+   end;
+   s.typ := tint;
+   s.pk := false
+end;
+
+{ s := (hi - lo + 1) * st bytes, rounded up to words if rnd; st is a
+  constant or in the register on top, which s then takes }
+procedure gcsize(var s, lo, hi, st: item; rnd: boolean);
+var
+   r: integer;
+begin
+   if st.mode = mreg then r := st.r else r := getreg;
+   gscratch(1, lo);
+   gscratch(2, hi);
+   emitr('sub     ', 2, 2, 1);
+   emiti('addi    ', 2, 2, 1);
+   if st.mode = mreg then emitr('mul     ', r, 2, r)
+   else if st.val = 1 then emitr('add     ', r, 2, 0)
+   else begin
+      loadimm(1, st.val);
+      emitr('mul     ', r, 2, 1)
+   end;
+   if rnd then begin
+      emiti('addi    ', r, r, 3);
+      emiti('srli    ', r, r, 2);
+      emiti('slli    ', r, r, 2)
+   end;
+   s.mode := mreg;
+   s.r := r;
+   s.typ := tint;
+   s.pk := false
+end;
+
+{ x := x[i] of a conformant array (or with a span, pack's first element):
+  i loaded; the bounds lo and hi; i - lo must lie in 0..hi - lo - span, a
+  run-time error otherwise; elements of st bytes, a constant or in the
+  register on top, freed.  span (constant or in a register) is kept }
+procedure gcindex(var x, i, lo, hi, span, st: item; pk: boolean);
+var
+   lab: integer;
+begin
+   gscratch(1, lo);
+   emitr('sub     ', i.r, i.r, 1);
+   gscratch(2, hi);
+   emitr('sub     ', 2, 2, 1);
+   if (span.mode <> mconst) or (span.val <> 0) then begin
+      if span.mode = mconst then addimm(2, 2, -span.val)
+      else emitr('sub     ', 2, 2, span.r);
+      lab := gnewlabel;
+      emitb('bge     ', 2, 0, lab);
+      grterror(4);
+      glabel(lab)
+   end;
+   lab := gnewlabel;
+   emitb('bgeu    ', 2, i.r, lab);
+   grterror(4);
+   glabel(lab);
+   if st.mode = mconst then gscale(i.r, st.val)
+   else begin
+      emitr('mul     ', i.r, i.r, st.r);
+      freereg(st.r)
+   end;
+   gelement(x, i);
+   x.pk := pk
+end;
+
+{ x := y, n bytes, n in the register on top (or a constant) }
+procedure gcopyv(var x, y, n: item);
+begin
+   gaddrto(3, x);
+   gaddrto(4, y);
+   if n.mode = mconst then loadimm(5, n.val) else emitr('add     ', 5, n.r, 0);
+   gcallrt('memcpy  ');
+   if n.mode = mreg then freereg(n.r);
+   gfree(y);
+   gfree(x)
+end;
+
+{ a value conformant array: n bytes (in the register on top, freed) are
+  copied from where its slot points to below the frame, and the slot then
+  points at the copy }
+procedure gconfin(slot: integer; var n: item);
+begin
+   emiti('addi    ', 1, n.r, 7);
+   emiti('srli    ', 1, 1, 3);
+   emiti('slli    ', 1, 1, 3);
+   emitr('sub     ', 29, 29, 1);
+   emitr('add     ', 3, 29, 0);
+   memop(true, 'ldw     ', 4, 30, slot);
+   emitr('add     ', 5, n.r, 0);
+   gcallrt('memcpy  ');
+   memop(false, 'stw     ', 29, 30, slot);
+   freereg(n.r)
+end;
+
+{ the copies made: the stack pointer, from which a label sets it, goes in
+  the frame word slot }
+procedure gdynbase(slot: integer);
+begin
+   memop(false, 'stw     ', 29, 30, slot);
+   curdyn := slot
+end;
+
+{ pack and unpack: as gpack, the number of elements span + 1 }
+procedure gpackv(var src, dst, span: item; ss, ds: integer);
+begin
+   gaddrto(3, src);
+   gaddrto(4, dst);
+   if span.mode = mconst then loadimm(5, span.val + 1)
+   else emiti('addi    ', 5, span.r, 1);
+   loadimm(6, ss);
+   loadimm(7, ds);
+   gcallrt('p7_pack ');
+   if span.mode = mreg then freereg(span.r);
+   gfree(dst);
+   gfree(src)
 end;
 
 { x := x^, x a pointer }
@@ -1719,7 +1886,7 @@ end;
 
 { goto label lab of the block at level tlev, whose lowest frame offset is
   low: back to its frame, its stack as at a statement, then the jump }
-procedure gnonlocal(lab, tlev, low: integer);
+procedure gnonlocal(lab, tlev, low, dyn: integer);
 var
    k: integer;
 begin
@@ -1728,6 +1895,8 @@ begin
    emitr('add     ', 30, 1, 0);
    if tlev = 0 then
       emiti('addi    ', 29, 30, -80)
+   else if dyn <> 0 then
+      memop(true, 'ldw     ', 29, 30, dyn)
    else
       addimm(29, 30, -((-low + 7) div 8 * 8));
    gjump(lab)
@@ -1847,5 +2016,10 @@ end;
 procedure glabelstmt(lab: integer);
 begin
    glabel(lab);
-   addimm(29, 30, -(curframe + depth))
+   if curdyn = 0 then
+      addimm(29, 30, -(curframe + depth))
+   else begin
+      memop(true, 'ldw     ', 29, 30, curdyn);
+      addimm(29, 29, -depth)
+   end
 end;

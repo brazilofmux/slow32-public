@@ -12,7 +12,8 @@ type
 
    kwname = packed array [1..9] of char;
 
-   idclass = (cconst, ctype, cvar, cproc, cfunc, cstdproc, cstdfunc);
+   idclass = (cconst, ctype, cvar, cproc, cfunc, cstdproc, cstdfunc,
+              cbound);    { a conformant array's bound: adr holds it }
 
    typform = (fint, fbool, fchar, fenum, fsubr, fpointer,
               farray, frecord, fset, freal, ffile);
@@ -69,6 +70,9 @@ type
                sub, nsub, subnw: integer;  { procedural: its own parameters,
                                      as a procedure's par, npar and nw }
                slot: integer;      { its frame address in the callee }
+               cfirst: boolean;    { the first of a conformant array
+                                     specification: its words are the
+                                     address, then each dimension's bounds }
                name: integer;      { first character in parpool }
                len: integer
             end;
@@ -82,7 +86,14 @@ type
                lo, hi: integer;    { enumeration, subrange, array index bounds }
                pk: boolean;        { array: its elements are bytes }
                packd: boolean;     { array, record: declared packed }
-               fld: integer        { record: its first field }
+               fld: integer;       { record: its first field }
+               cf: boolean;        { array: a conformant array schema; lo
+                                     and hi are its index type's bounds }
+               bnd, blev: integer; { conformant: the frame address and level
+                                     of its low bound, the high one above }
+               bnm, bl1, bl2: integer  { conformant: the bound identifiers'
+                                     names in parpool, the high one after the
+                                     low, and their lengths }
             end;
 
    fldrec = record

@@ -102,7 +102,10 @@ begin
    96: write(output, 'the function result is never assigned');
    97: write(output, 'goto into a statement that does not contain it');
    98: write(output, 'a file cannot be part of a file');
-   99: write(output, 'internal error: a statement left registers in use')
+   99: write(output, 'internal error: a statement left registers in use');
+  100: write(output, 'not conformable with the conformant array schema');
+  101: write(output, 'the arrays of one conformant array specification must have one type');
+  102: write(output, 'a conformant array is passed whole only to a variable parameter')
    end
 end;
 
@@ -547,7 +550,13 @@ begin
       hi := 0;
       pk := false;
       packd := false;
-      fld := 0
+      fld := 0;
+      cf := false;
+      bnd := 0;
+      blev := 0;
+      bnm := 0;
+      bl1 := 0;
+      bl2 := 0
    end;
    newtype := typtop
 end;
@@ -746,7 +755,7 @@ end;
 function isstring(t: integer): boolean;
 begin
    isstring := false;
-   if typs[t].form = farray then
+   if (typs[t].form = farray) and not typs[t].cf then
       if typs[t].pk and (typs[t].base = tchar) then
          if typs[typs[t].idx].form = fsubr then
             if typs[typs[t].idx].base = tint then
@@ -769,6 +778,7 @@ begin
       typs[t].lo := 1;
       typs[t].hi := n;
       typs[t].pk := true;
+      typs[t].packd := true;
       strtypes[n] := t
    end;
    strtype := strtypes[n]
