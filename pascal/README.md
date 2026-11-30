@@ -57,6 +57,10 @@ Under `{$E+}` p7 also takes the extensions of the era's MVS Pascals:
 name)` and `rewrite(f, name)`, and `segment` units (`compile.sh prog.pas prog.s32x unit.pas ...`).  Without it p7 is
 strict ISO; the plan has the details.
 
+Turbo Pascal is under way (`docs/plans/turbo.md`).  `compile.sh --tp
+prog.pas` compiles a program in Turbo mode, and the tests in `tests/tp`
+are held to Turbo Pascal 5.5's own output.
+
 References (never in git): Pascal-P5 at `~/refs/pascal-p5/p5`, with the
 PAT, the PRT and P5's recorded output.  Clone it from
 `https://git.code.sf.net/p/pascalp5/code`.

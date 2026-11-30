@@ -7,6 +7,8 @@
  *
  *   p7_init(argc, argv, input, output)   the program starts
  *   p7_fbind(f, k)           program parameter f is named by argument k
+ *   p7_mode(m)               after p7_init: m = 1, Turbo Pascal's ways of
+ *                            writing booleans, strings and reals
  *   p7_fname(f, s, n)        f is named by the string s of n characters,
  *                            trailing blanks dropped (reset(f, s) under $E+)
  *   p7_done()                the program ends normally: every file closed
@@ -95,6 +97,13 @@ void p7_init(int argc, char **argv, p7file *in, p7file *out)
     out->size = 1;
 }
 
+static int turbo;
+
+void p7_mode(int m)
+{
+    turbo = m;
+}
+
 void p7_fbind(p7file *f, int k)
 {
     f->arg = k;
@@ -175,7 +184,7 @@ static void pad(int n, FILE *fp)
 
 static void width(int w)
 {
-    if (w < 1)
+    if (w < 1 && !turbo)      /* Turbo takes 0 as "as wide as it needs" */
         p7_err(22, 0);
 }
 
@@ -211,16 +220,19 @@ void p7_wrs(const char *s, int n, int w, p7file *f)
 {
     wfile(f, 0);
     width(w);
-    if (w < n)
+    if (w < n && !turbo)      /* Turbo writes the whole string */
         n = w;
     pad(w - n, f->fp);
     fwrite(s, 1, (size_t)(n > 0 ? n : 0), f->fp);
 }
 
-/* the case is implementation-defined; P5's is kept */
+/* the case is implementation-defined; P5's is kept, and Turbo's */
 void p7_wrb(int b, int w, p7file *f)
 {
-    p7_wrs(b ? "True" : "False", b ? 4 : 5, w, f);
+    if (turbo)
+        p7_wrs(b ? "TRUE" : "FALSE", b ? 4 : 5, w, f);
+    else
+        p7_wrs(b ? "True" : "False", b ? 4 : 5, w, f);
 }
 
 void p7_wln(p7file *f)
@@ -264,7 +276,20 @@ void p7_err(int code, int line)
         "fraction digits less than 1",
         "reset of a file never written",
     };
+    /* Turbo Pascal's numbers for the same errors (0: none of its own),
+       held to TP 5.5 where it has them */
+    static const short tpcode[] = {
+        0, 0, 200, 200, 201, 201, 204, 204, 201, 203, 207, 207, 207,
+        105, 104, 100, 2, 106, 106, 215, 207, 0, 0, 0, 2,
+    };
     fflush(stdout);
+    if (turbo && code > 0 && code < (int)(sizeof tpcode / sizeof tpcode[0])
+        && tpcode[code]) {
+        /* Turbo's message, on output, with the line for its address */
+        printf("Runtime error %d at line %d.\n", tpcode[code], line);
+        fflush(stdout);
+        exit(tpcode[code]);
+    }
     fprintf(stderr, "p7: run-time error at line %d: %s\n", line,
             code >= 0 && code < (int)(sizeof msg / sizeof msg[0]) ? msg[code] : "error");
     exit(2);
@@ -356,10 +381,107 @@ int p7_sle(const unsigned *a, const unsigned *b)
    digit after the point.  6.9.3.4.2: fixed point is a minus if negative,
    then the digits, d of them after the point.  Either is right-justified
    in w. */
+/* Turbo Pascal's real to text, held to TP 5.5's output (docs/plans/
+   turbo.md).  Its real has a 40-bit significand.  The value is rounded
+   once, half away from zero, at the digit asked for or at its 11th
+   significant digit, whichever comes first; a fixed form shows zeros
+   past that.  With no fraction digits given, a field of w shows w - 7 of
+   them in E form, from 1 to 10.  A fixed form shows at most 11. */
+static int tpreal(double x, int w, int d, char *buf)
+{
+    char dg[48];     /* the value's digits: d0.d1d2... times 10^e */
+    char v[400];
+    int e, neg, n = 0, i, k, p, r, hi, cnt;
+    if (x == 0)
+        x = 0;       /* no negative zero */
+    else {
+        int b;
+        double m = frexp(x, &b);
+        x = ldexp(rint(ldexp(m, 40)), b - 40);
+    }
+    neg = x < 0;
+    if (neg)
+        x = -x;
+    {
+        char t[64];
+        snprintf(t, sizeof t, "%.40e", x);
+        dg[0] = t[0];
+        for (i = 1; i <= 40; i++)
+            dg[i] = t[i + 1];
+        e = atoi(t + 43);
+    }
+    if (d < 0) {
+        int nd = w - 7;
+        if (nd < 1) nd = 1;
+        if (nd > 10) nd = 10;
+        if (dg[nd + 1] >= '5') {
+            for (k = nd; k >= 0 && dg[k] == '9'; k--)
+                dg[k] = '0';
+            if (k < 0) {
+                dg[0] = '1';
+                e++;
+            } else
+                dg[k]++;
+        }
+        buf[n++] = neg ? '-' : ' ';
+        buf[n++] = dg[0];
+        buf[n++] = '.';
+        for (i = 1; i <= nd; i++)
+            buf[n++] = dg[i];
+        n += sprintf(buf + n, "E%c%02d", e < 0 ? '-' : '+', e < 0 ? -e : e);
+        return n;
+    }
+    if (d > 11)
+        d = 11;
+    /* places hi (room for a carry) down to -d, then the rounding digit;
+       rounded at place r, the last kept */
+    r = -d;
+    if (x != 0 && e - 10 > r)
+        r = e - 10;
+    hi = (e > 0 ? e : 0) + 1;
+    cnt = hi + d + 1;
+    if (cnt > (int)sizeof v)
+        cnt = sizeof v;
+    for (k = 0; k < cnt; k++) {
+        p = hi - k;     /* place value 10^p */
+        v[k] = (x != 0 && p >= r && e - p >= 0 && e - p <= 40)
+               ? dg[e - p] : '0';
+    }
+    p = r - 1;          /* the digit that decides the rounding */
+    if (x != 0 && e - p >= 0 && e - p <= 40 && dg[e - p] >= '5') {
+        for (k = hi - r; k >= 0 && v[k] == '9'; k--)
+            v[k] = '0';
+        if (k >= 0)
+            v[k]++;
+    }
+    if (neg)
+        buf[n++] = '-';
+    for (k = 0; k < hi && v[k] == '0'; k++)
+        ;
+    for (; k <= hi; k++)
+        buf[n++] = v[k];
+    if (d > 0) {
+        buf[n++] = '.';
+        for (i = 1; i <= d; i++)
+            buf[n++] = v[hi + i];
+    }
+    return n;
+}
+
 void p7_wrr(double x, int w, int d, p7file *f)
 {
     char buf[400];
     int n, digits;
+    if (turbo) {
+        width(w);
+        if (d == -2147483647)
+            d = -1;
+        n = tpreal(x, w, d, buf);
+        wfile(f, 0);
+        pad(w - n, f->fp);
+        fwrite(buf, 1, (size_t)n, f->fp);
+        return;
+    }
     width(w);
     if (d == -2147483647)     /* no fraction digits given */
         d = -1;

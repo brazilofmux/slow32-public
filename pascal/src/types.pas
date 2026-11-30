@@ -12,6 +12,7 @@ type
              swhile, swith, seof);
 
    kwname = packed array [1..9] of char;
+   optname = packed array [1..8] of char;   { a directive's word }
 
    idclass = (cconst, ctype, cvar, cproc, cfunc, cstdproc, cstdfunc,
               cbound);    { a conformant array's bound: adr holds it }

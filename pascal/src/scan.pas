@@ -124,7 +124,9 @@ begin
   106: write(output, 'external names alike in their first ',
              'characters');
   107: write(output, 'not supported by this target');
-  108: write(output, 'file name must be a string')
+  108: write(output, 'file name must be a string');
+  109: write(output, 'invalid compiler directive');
+  110: write(output, 'compiler directive not supported yet')
    end
 end;
 
@@ -223,37 +225,87 @@ begin
    newreal := realtop
 end;
 
-{ A comment starting with '$' holds options, letters each followed by
-  + or -, separated by commas, as Stanford Pascal and Pascal/VS write
-  them: E+ takes the era's extensions.  Other letters are passed
-  over. }
+{ the next word of a comment's options, lower case, cut to 8 }
+procedure optword(var w: optname; var n: integer);
+var
+   i: integer;
+begin
+   for i := 1 to 8 do w[i] := ' ';
+   n := 0;
+   while isletter[ch] do begin
+      n := n + 1;
+      if n <= 8 then w[n] := lower[ch];
+      nextch
+   end
+end;
+
+{ switch c (a letter) turned on or off }
+procedure switch(c: char; on: boolean);
+begin
+   if not turbo then begin
+      { Stanford Pascal's and Pascal/VS's letters; the others are
+        passed over }
+      if c = 'e' then extend := on;
+      if c = 'l' then begin
+         { the line holding the comment was read before the listing
+           began }
+         if on and not listing then listline;
+         listing := on
+      end
+   end else if c = 'r' then
+      rangecheck := on
+   else if (c = 'b') or (c = 'i') then begin
+      { complete boolean evaluation, and I/O errors left to
+        IOResult: not yet }
+      if (c = 'b') = on then error(110)
+   end else if (c <> 'a') and (c <> 'd') and (c <> 'e') and
+               (c <> 'f') and (c <> 'l') and (c <> 'n') and
+               (c <> 'o') and (c <> 's') and (c <> 'v') then
+      error(109)
+end;
+
+{ A comment starting with '$' holds options.  Switches are letters
+  each followed by + or -, separated by commas: Stanford Pascal's and
+  Pascal/VS's in ISO mode (E+ takes the era's extensions, L+ lists),
+  Turbo Pascal's in Turbo mode.  MODE TURBO and MODE ISO (Free
+  Pascal's spelling) choose the dialect; in Turbo mode a directive
+  with a parameter is Turbo's ($M sizes, passed over). }
 procedure options;
 var
-   c: char;
+   w: optname;
+   n: integer;
    more: boolean;
 begin
    if ch = '$' then begin
       nextch;
       more := true;
-      while more do
-         if isletter[ch] then begin
-            c := lower[ch];
+      while more do begin
+         optword(w, n);
+         more := false;
+         if n = 0 then begin
+            if turbo then error(109)
+         end else if (n = 1) and ((ch = '+') or (ch = '-')) then begin
+            switch(w[1], ch = '+');
             nextch;
-            if (ch = '+') or (ch = '-') then begin
-               if c = 'e' then extend := ch = '+';
-               if c = 'l' then begin
-                  { the line holding the comment was read before
-                    the listing began }
-                  if (ch = '+') and not listing then listline;
-                  listing := ch = '+'
-               end;
-               nextch;
-               more := ch = ',';
-               if more then nextch
-            end else
-               more := false
-         end else
-            more := false
+            more := ch = ',';
+            if more then nextch
+         end else if w = 'mode    ' then begin
+            while ch = ' ' do nextch;
+            optword(w, n);
+            { Turbo's checks are off unless asked for }
+            if w = 'turbo   ' then turbo := true
+            else if w = 'iso     ' then turbo := false
+            else error(109);
+            rangecheck := not turbo
+         end else if turbo then
+            if (n = 1) and (w[1] = 'm') then
+               { stack and heap sizes: nothing to do }
+            else if (n = 1) and ((w[1] = 'i') or (w[1] = 'l')) then
+               { a file to include, an object file to link: not yet }
+               error(110)
+            else
+               error(109)
+      end
    end
 end;
 
@@ -628,6 +680,8 @@ begin
    for i := 1 to 10 do isdigit[digs[i]] := true;
    extend := false;
    unitmode := false;
+   turbo := false;
+   rangecheck := true;
    setkw(1, 'and      ', sand);
    setkw(2, 'array    ', sarray);
    setkw(3, 'begin    ', sbegin);

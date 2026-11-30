@@ -1,8 +1,9 @@
 # Turbo Pascal in p7
 
-Status: **planned (2026-11-30).**  Nothing written yet.  p7 is ISO 7185
-level 1 and self-hosted (`docs/plans/pascal.md`).  pasc370 carries it to
-MVS 3.8j, with the era's MVS extensions under `$E+`.
+Status: **T0 done (2026-11-30).**  Turbo mode exists, and its tests are
+held to Turbo Pascal 5.5's own output.  p7 is ISO 7185 level 1 and
+self-hosted (`docs/plans/pascal.md`).  pasc370 carries it to MVS 3.8j,
+with the era's MVS extensions under `$E+`.
 
 ## What and why
 
@@ -99,6 +100,54 @@ FPC's known differences written down.
 - **T0, the switch and the oracle harness.**  `{$MODE TURBO}`, Turbo's
   `$` letters, and the run-tests path that records TP 5.5's output
   under dos-monster.
+
+  **Done (2026-11-30).**
+  - **Choosing the mode.**  TP 5.5 refuses `{$MODE TURBO}` (its error
+    17), so a source shared with the oracle cannot name its own
+    dialect.  `compile.sh --tp` and the test harness put the directive
+    in front of the source's first line, which keeps the line numbers.
+    A target's `ginit` may also set `turbo`.  `$MODE TURBO` turns range
+    checks off, as Turbo has them.
+  - **Directives.**  In Turbo mode `$R` works.  `$A`, `$D`, `$E`,
+    `$F`, `$L`, `$N`, `$O`, `$S`, `$V` and `$B-` are taken, and `$M`
+    is passed over.  `$B+`, `$I-`, `{$I file}` and `{$L file}` are
+    error 110 (not supported yet), and any other directive is error
+    109, as TP 5.5 has it.
+  - **Turbo's ways.**
+    - The program heading may be left out, and its parameters are
+      passed over.
+    - A `case` that matches nothing does nothing.
+    - `mod` is the remainder, with the dividend's sign; only a zero
+      divisor is an error.
+    - A sign may begin a factor (`a * -b`).
+  - **Writing.**  Integers and booleans are as wide as they need,
+    booleans are `TRUE`/`FALSE`, and a string wider than its field is
+    written whole.  The run-time hears of the mode through
+    `p7_mode(1)`, called after `p7_init`.
+  - **Reals, as TP 5.5 writes them.**  Rounded to the 6-byte real's
+    40-bit significand, then rounded once, half away from zero, at
+    the digit asked for or the 11th significant one, whichever is
+    first, with zeros after.  `r:w` shows `w - 7` digits (1 to 10) in
+    E form, and fixed form at most 11 decimals.  **Known difference:**
+    a value that is an exact decimal tie at the rounding digit (0.35 to
+    one place) can round the other way.  TP's 6-byte arithmetic sits
+    a bit above or below the tie where a double does not, and no
+    rounding rule fits all of TP's answers.  Against 655 TP outputs
+    the ties are the only differences, and the tests leave them out.
+  - **Run-time errors** use Turbo's numbers and its message, `Runtime
+    error 201 at line 6.`, with p7's line where TP gives an address.
+    The program exits with that number.  Checked against TP: 200, 201,
+    106, 207.
+  - **The oracle harness.**  `tests/tp` and `tests/tperr`, with names
+    in 8.3 form.  `run-tests.sh --update` compiles each test with TPC
+    under dos-monster, runs it there, and records its output and exit
+    status.  The address in a run-time error is not compared.
+    dos-monster echoes console input, so tests that read input wait
+    for T3.
+  - **Found on the way.**  `gindex` took the lower bound off the index
+    inside its range check, so with checks off `a[i]` indexed from
+    zero.  `tests/tp/tpindex` covers that path, and fails without the
+    fix.
 - **T1, the everyday language.**
   - Numbers and characters: `$FF` hex, `#13` character constants, and
     the integer types with their widths.

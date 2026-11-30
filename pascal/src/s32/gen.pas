@@ -618,27 +618,29 @@ var
    lab, lab2: integer;
    wide: boolean;
 begin
-   { hi - lo + 1 overflows when the range is wider than maxint }
-   wide := false;
-   if lo <= 0 then
-      if hi >= maxint + lo then wide := true;
-   lab := gnewlabel;
-   if wide then begin
-      lab2 := gnewlabel;
-      loadimm(1, lo);
-      emitb('blt     ', x.r, 1, lab2);
-      loadimm(1, hi);
-      emitb('bge     ', 1, x.r, lab);
-      glabel(lab2);
-      grterror(5)
-   end else begin
-      if lo <> 0 then addimm(2, x.r, -lo)
-      else emitr('add     ', 2, x.r, 0);
-      loadimm(1, hi - lo + 1);
-      emitb('bltu    ', 2, 1, lab);
-      grterror(5)
-   end;
-   glabel(lab)
+   if rangecheck then begin
+      { hi - lo + 1 overflows when the range is wider than maxint }
+      wide := false;
+      if lo <= 0 then
+         if hi >= maxint + lo then wide := true;
+      lab := gnewlabel;
+      if wide then begin
+         lab2 := gnewlabel;
+         loadimm(1, lo);
+         emitb('blt     ', x.r, 1, lab2);
+         loadimm(1, hi);
+         emitb('bge     ', 1, x.r, lab);
+         glabel(lab2);
+         grterror(5)
+      end else begin
+         if lo <> 0 then addimm(2, x.r, -lo)
+         else emitr('add     ', 2, x.r, 0);
+         loadimm(1, hi - lo + 1);
+         emitb('bltu    ', 2, 1, lab);
+         grterror(5)
+      end;
+      glabel(lab)
+   end
 end;
 
 { a run-time error (integer overflow) when r2 is negative }
@@ -721,6 +723,13 @@ begin
          grterror(3);
          glabel(lab);
          emitr('div     ', x.r, x.r, y.r)
+      end else if (op = smod) and turbo then begin
+         { Turbo: the remainder, the dividend's sign }
+         lab := gnewlabel;
+         emitb('bne     ', y.r, 0, lab);
+         grterror(3);
+         glabel(lab);
+         emitr('rem     ', x.r, x.r, y.r)
       end else if op = smod then begin
          lab := gnewlabel;
          emitb('blt     ', 0, y.r, lab);
@@ -1177,7 +1186,12 @@ begin
    curdyn := 0;
    gla(5, inlab);
    gla(6, outlab);
-   gcallrt('p7_init ')
+   gcallrt('p7_init ');
+   if turbo then begin
+      { Turbo's ways of writing }
+      loadimm(3, 1);
+      gcallrt('p7_mode ')
+   end
 end;
 
 procedure gmainexit;
@@ -1460,7 +1474,9 @@ begin
       x.adr := x.adr + (i.val - lo) * n
    end else begin
       gload(i);
-      grange(i.r, lo, hi - lo + 1, 4);
+      { grange takes lo off the index as it checks it }
+      if rangecheck then grange(i.r, lo, hi - lo + 1, 4)
+      else if lo <> 0 then addimm(i.r, i.r, -lo);
       gscale(i.r, n);
       gelement(x, i)
    end;
@@ -2231,11 +2247,13 @@ end;
 { the set y (addressable) has no element outside lo..hi }
 procedure gsetcheck(var y: item; lo, hi: integer);
 begin
-   gaddrto(3, y);
-   loadimm(4, lo);
-   loadimm(5, hi);
-   loadimm(6, symline);
-   gcallrt('p7_schk ')
+   if rangecheck then begin
+      gaddrto(3, y);
+      loadimm(4, lo);
+      loadimm(5, hi);
+      loadimm(6, symline);
+      gcallrt('p7_schk ')
+   end
 end;
 
 { a with statement's record x (made selectable): an address in a

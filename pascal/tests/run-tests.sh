@@ -10,6 +10,13 @@
 # so.  So does a test whose source says "hand-checked": one FPC builds but
 # gets wrong.  A test that must not compile has a NAME.err holding the message.
 # A NAME.seg is a segment (an E+ extension) linked with NAME.pas.
+#
+# tests/tp and tests/tperr are Turbo Pascal (docs/plans/turbo.md): p7 is
+# told so by a {$MODE TURBO} put before the first line (TP itself refuses
+# the directive), and --update takes NAME.exp from Turbo Pascal 5.5 under
+# dos-monster (DM=, default ~/x86/dos-monster; TP55=, default
+# ~/x86/disks/tp55).  A run-time error's address (TP) or line (p7) is not
+# compared.
 set -uo pipefail
 T="$(cd "$(dirname "$0")" && pwd)"
 P="$(dirname "$T")"
@@ -33,6 +40,8 @@ runp7() {
         *) "$P7" "$@" ;;
     esac
 }
+DM="${DM:-$HOME/x86/dos-monster}"
+TP55="${TP55:-$HOME/x86/disks/tp55}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/p7t.XXXXXX")"
 trap 'rm -rf "${WORK:?}"' EXIT
 pass=0; fail=0
@@ -43,8 +52,14 @@ for src in "$T"/*/*.pas; do
         [ $hit = 1 ] || continue
     fi
     d="$(dirname "$src")"
+    p7src="$src"; tp=0
+    case "$d" in
+        */tp|*/tperr)
+            tp=1; p7src="$WORK/$n.pas"
+            { printf '{$MODE TURBO}'; cat "$src"; } > "$p7src" ;;
+    esac
     if [ -f "$d/$n.err" ]; then
-        runp7 "$src" "$WORK/$n.s" > "$WORK/$n.msg" 2>&1
+        runp7 "$p7src" "$WORK/$n.s" > "$WORK/$n.msg" 2>&1
         if grep -qF -- "$(cat "$d/$n.err")" "$WORK/$n.msg" &&
            [ "$(tail -1 "$WORK/$n.s")" != "# p7: 0 errors" ]; then
             pass=$((pass + 1))
@@ -55,7 +70,7 @@ for src in "$T"/*/*.pas; do
         continue
     fi
     seg=(); [ -f "$d/$n.seg" ] && seg=("$d/$n.seg")
-    if ! P7="$P7" "$P/compile.sh" "$src" "$WORK/$n.s32x" ${seg[@]+"${seg[@]}"} \
+    if ! P7="$P7" "$P/compile.sh" "$p7src" "$WORK/$n.s32x" ${seg[@]+"${seg[@]}"} \
          > "$WORK/$n.msg" 2>&1; then
         echo "FAIL $n: does not compile"; cat "$WORK/$n.msg"
         fail=$((fail + 1)); continue
@@ -64,7 +79,25 @@ for src in "$T"/*/*.pas; do
     # in $WORK, where a file a test names (reset(f, name)) is made
     (cd "$WORK" && "$ENGINE" "$WORK/$n.s32x") < "$inp" > "$WORK/$n.out" 2>/dev/null
     echo "exit $?" >> "$WORK/$n.out"
-    if [ $UPDATE = 1 ]; then
+    if [ $UPDATE = 1 ] && [ $tp = 1 ]; then
+        # Turbo Pascal 5.5 itself; DOS wants an 8.3 name
+        N="$(echo "$n" | tr a-z A-Z)"
+        o="$WORK/tp-$n"; mkdir -p "$o"
+        if [ -x "$DM" ] && [ -f "$TP55/TPC.EXE" ] && ! grep -q 'hand-checked' "$src"; then
+            cp "$TP55/TPC.EXE" "$TP55/TURBO.TPL" "$o/"
+            cp "$src" "$o/$N.PAS"
+            if (cd "$o" && "$DM" -V TPC.EXE "$N.PAS" > tpc.txt 2>&1); then
+                (cd "$o" && "$DM" -V "$N.EXE") < "$inp" > "$WORK/$n.tp" 2>/dev/null
+                echo "exit $?" >> "$WORK/$n.tp"
+                cp "$WORK/$n.tp" "$d/$n.exp"
+            else
+                echo "NOTE $n: Turbo Pascal 5.5 refuses it:"; tail -3 "$o/tpc.txt"
+            fi
+        elif [ ! -f "$d/$n.exp" ]; then
+            cp "$WORK/$n.out" "$d/$n.exp"
+            echo "NOTE $n: no Turbo Pascal; $n.exp is p7's output -- CHECK IT BY HAND"
+        fi
+    elif [ $UPDATE = 1 ]; then
         mkdir -p "$WORK/fpc"
         cp "$src" "$WORK/fpc/"
         if ! grep -q 'hand-checked' "$src" &&
@@ -77,10 +110,18 @@ for src in "$T"/*/*.pas; do
             echo "NOTE $n: FPC cannot build it; $n.exp is p7's output -- CHECK IT BY HAND"
         fi
     fi
-    if [ -f "$d/$n.exp" ] && cmp -s "$WORK/$n.out" "$d/$n.exp"; then
+    exp="$d/$n.exp"
+    if [ $tp = 1 ] && [ -f "$exp" ]; then
+        # TP gives an address, p7 a line
+        rterr='s/(Runtime error [0-9]+) at [^.]*\./\1./'
+        sed -E "$rterr" "$exp" > "$WORK/$n.expn"; exp="$WORK/$n.expn"
+        sed -E "$rterr" "$WORK/$n.out" > "$WORK/$n.outn"
+        mv "$WORK/$n.outn" "$WORK/$n.out"
+    fi
+    if [ -f "$exp" ] && cmp -s "$WORK/$n.out" "$exp"; then
         pass=$((pass + 1))
     else
-        echo "FAIL $n"; diff "$WORK/$n.out" "$d/$n.exp" 2>&1 | head -20
+        echo "FAIL $n"; diff "$WORK/$n.out" "$exp" 2>&1 | head -20
         fail=$((fail + 1))
     fi
 done

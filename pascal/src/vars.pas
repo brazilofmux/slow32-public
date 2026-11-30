@@ -125,3 +125,7 @@ var
      source with $E+): otherwise, external, fortran, segment }
    extend: boolean;
    unitmode: boolean;        { compiling a segment, not a program }
+   { Turbo Pascal's dialect (docs/plans/turbo.md): a target sets it in
+     ginit, a source with $MODE TURBO }
+   turbo: boolean;
+   rangecheck: boolean;      { index and subrange checks: Turbo's $R }

@@ -724,9 +724,11 @@ begin
       if b = 0 then error(44);
       r := a div b
    end else if op = smod then begin
-      if b <= 0 then error(44);
+      { ISO: the divisor positive, the result not negative; Turbo:
+        the remainder, the dividend's sign }
+      if (b <= 0) and not turbo or (b = 0) then error(44);
       r := a - (a div b) * b;
-      if r < 0 then r := r + b
+      if (r < 0) and not turbo then r := r + b
    end else if op = sand then r := ord((a = 1) and (b = 1))
    else if op = sor then r := ord((a = 1) or (b = 1))
    else if op = seql then r := ord(a = b)
@@ -1172,11 +1174,32 @@ begin
    if eltyp = 0 then x.typ := tempty else x.typ := setof(eltyp)
 end;
 
+{ a sign before x: - negates it; either needs a number }
+procedure applysign(neg: boolean; var x: item);
+begin
+   if x.typ = treal then begin
+      if neg then
+         if x.mode = mconst then x.val := gcrealneg(x.val)
+         else grealneg(x)
+   end else begin
+      if host(x.typ) <> tint then error(30);
+      if neg then
+         if x.mode = mconst then x.val := -x.val else gneg(x)
+   end
+end;
+
 procedure factor(var x: item);
 var
    s, i: integer;
+   neg: boolean;
 begin
-   if sy = snumber then begin
+   if turbo and ((sy = splus) or (sy = sminus)) then begin
+      { Turbo: a sign may begin a factor, as in a * -b }
+      neg := sy = sminus;
+      getsym;
+      factor(x);
+      applysign(neg, x)
+   end else if sy = snumber then begin
       mkconst(x, tint, ival);
       getsym
    end else if sy = srealnum then begin
@@ -1291,16 +1314,7 @@ begin
    neg := sy = sminus;
    if signed then getsym;
    term(x);
-   if signed then
-      if x.typ = treal then begin
-         if neg then
-            if x.mode = mconst then x.val := gcrealneg(x.val)
-            else grealneg(x)
-      end else begin
-         if host(x.typ) <> tint then error(30);
-         if neg then
-            if x.mode = mconst then x.val := -x.val else gneg(x)
-      end;
+   if signed then applysign(neg, x);
    while sy in [splus, sminus, sor] do begin
       op := sy;
       getsym;
@@ -1396,7 +1410,9 @@ begin
          getsym;
          expression(w);
          if host(w.typ) <> tint then error(30)
-      end else
+      end else if turbo then
+         mkconst(w, tint, 17)
+      else
          mkconst(w, tint, 22);
       gload(w);
       if sy = scolon then begin
@@ -1415,7 +1431,9 @@ begin
          getsym;
          expression(w);
          if host(w.typ) <> tint then error(30)
-      end else if t = tint then
+      end else if turbo and (t <> tchar) then
+         mkconst(w, tint, 0)      { Turbo: as wide as it needs }
+      else if t = tint then
          mkconst(w, tint, 11)
       else if t = tbool then
          mkconst(w, tint, 5)
@@ -1919,8 +1937,8 @@ begin
             statement
          end;
          closeseq
-      end else
-         gcaseerror;
+      end else if not turbo then
+         gcaseerror;              { Turbo: no match does nothing }
       glabel(lend);
       expect(send, 23);
       freereg(x.r);
@@ -2455,7 +2473,8 @@ begin
    else gprocexit(syms[fsym].cls = cfunc, syms[fsym].typ = treal)
 end;
 
-procedure programme;
+{ ISO 7185's program heading: its parameters are the program's files }
+procedure isoheading;
 var
    s, i, k: integer;
    done, seenin, seenout, same: boolean;
@@ -2497,7 +2516,37 @@ begin
       until done;
       expect(srparen, 17)
    end;
-   expect(ssemicolon, 12);
+   expect(ssemicolon, 12)
+end;
+
+{ Turbo Pascal's program heading, which may be left out; its
+  parameters, if any, are passed over (input and output are always
+  there) }
+procedure turboheading;
+var
+   done: boolean;
+begin
+   if sy = sprogram then begin
+      getsym;
+      needident;
+      getsym;
+      if sy = slparen then begin
+         getsym;
+         repeat
+            needident;
+            getsym;
+            done := sy <> scomma;
+            if not done then getsym
+         until done;
+         expect(srparen, 17)
+      end;
+      expect(ssemicolon, 12)
+   end
+end;
+
+procedure programme;
+begin
+   if turbo then turboheading else isoheading;
    openscope;
    block(0);
    if sy <> speriod then error(13)
