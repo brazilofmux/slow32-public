@@ -335,5 +335,13 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
     hand sums; an actual whose bounds lie outside the schema's index type;
     a value array passed whole; and a conformant `char` array written as a
     string.  p7 refused each of the last three, as the standard asks.
+- **Before the S/370 port snapshots (2026-11-29):** what the target
+  decides moved behind the generator.  The scanner keeps a real literal's
+  exact digits and power of ten, and the generator makes the constant
+  (`gcreal`, `gcrealneg`, `gcrealint`; the realrec's meaning is the
+  target's: IEEE here, hex float on S/370).  Every character constant's
+  code comes from `gchar`, a string literal's through `gstrlit`.  Type
+  sizes (`scalarsize`, `realsize`, `setsize`, `filehdr`) are in
+  `s32/const.pas`, and storage rounding is the generator's `galign`.
 - **After:** the optimiser, then pc370.  Turbo Pascal grows on top, one
   feature at a time, each with its own oracle.

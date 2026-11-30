@@ -47,10 +47,6 @@ begin
    declared := s
 end;
 
-function round4(n: integer): integer;
-begin
-   round4 := (n + 3) div 4 * 4
-end;
 
 { a constant: [sign] (unsigned number or constant identifier), or a
   character string of length one }
@@ -68,7 +64,7 @@ begin
       getsym
    end else if sy = srealnum then begin
       t := treal;
-      v := rval;
+      v := gcreal(false, realexp);
       getsym
    end else if sy = sident then begin
       s := declared;
@@ -80,7 +76,7 @@ begin
    end else if (sy = sstring) and not signed then begin
       if strlen = 1 then begin
          t := tchar;
-         v := ord(strbuf[1])
+         v := gchar(strbuf[1])
       end else begin
          { a string constant: its characters kept in parpool }
          t := strtype(strlen);
@@ -94,7 +90,7 @@ begin
       error(28);
    if signed then
       if t = treal then begin
-         if neg then v := realneg(v)
+         if neg then v := gcrealneg(v)
       end else begin
          if host(t) <> tint then error(30);
          if neg then v := -v
@@ -178,7 +174,7 @@ begin
       for f := first to lastf do begin
          flds[f].typ := t;
          flds[f].off := off;
-         off := off + round4(typs[t].size)
+         off := off + galign(typs[t].size)
       end;
       more := false;
       if sy = ssemicolon then begin
@@ -201,7 +197,7 @@ begin
          addfield(tagt);
          flds[last].off := off;
          flds[last].istag := true;
-         off := off + round4(typs[tagt].size)
+         off := off + galign(typs[tagt].size)
       end else begin
          for k := 1 to maxidlen do idbuf[k] := tagname[k];
          idlen := taglen;
@@ -261,7 +257,7 @@ begin
    if host(t1) <> host(t2) then error(29);
    if not isordinal(t1) then error(61);
    if lo > hi then error(64);
-   t := newtype(fsubr, 4);
+   t := newtype(fsubr, scalarsize);
    typs[t].base := host(t1);
    typs[t].lo := lo;
    typs[t].hi := hi;
@@ -300,7 +296,7 @@ begin
    typs[t].hi := hi;
    typs[t].pk := pk and bytesized(el);
    typs[t].packd := pk;
-   if typs[t].pk then n := 1 else n := round4(typs[el].size);
+   if typs[t].pk then n := 1 else n := galign(typs[el].size);
    { hi - lo cannot overflow unless the bounds' signs differ }
    if lo < 0 then
       if hi > 0 then
@@ -320,7 +316,7 @@ begin
    if sy = sarrow then begin
       getsym;
       needident;
-      t := newtype(fpointer, 4);
+      t := newtype(fpointer, scalarsize);
       s := lookup;
       known := false;
       if s >= scopesym[scopetop] then          { s = 0 is below it }
@@ -340,7 +336,7 @@ begin
       end;
       getsym
    end else if sy = slparen then begin
-      t := newtype(fenum, 4);
+      t := newtype(fenum, scalarsize);
       n := 0;
       repeat
          getsym;
@@ -365,21 +361,21 @@ begin
       off := 0;
       last := 0;
       fieldlist(t, off, last);
-      typs[t].size := round4(off);
+      typs[t].size := galign(off);
       expect(send, 23)
    end else if sy = sset then begin
       getsym;
       expect(sof, 22);
       s := ordtype(off, last);
       if (off < 0) or (last > setmax) then error(63);
-      t := newtype(fset, 32);
+      t := newtype(fset, setsize);
       typs[t].base := s
    end else if sy = sfile then begin
       getsym;
       expect(sof, 22);
       s := typeden;
       if hasfile(s) then error(98);
-      t := newtype(ffile, 32 + round4(typs[s].size));
+      t := newtype(ffile, filehdr + galign(typs[s].size));
       typs[t].base := s
    end
    else if sy = sident then begin
@@ -534,7 +530,7 @@ begin
       bound(el, true, hi);
       gcsize(st, lo, hi, s, true)
    end else
-      mkconst(st, tint, round4(typs[el].size))
+      mkconst(st, tint, galign(typs[el].size))
 end;
 
 { the bytes array t takes, likewise }
@@ -607,7 +603,7 @@ begin
                gindex(x, i, typs[t].lo, typs[t].hi, 1, true)
             else
                gindex(x, i, typs[t].lo, typs[t].hi,
-                      round4(typs[typs[t].base].size), false);
+                      galign(typs[typs[t].base].size), false);
             if typs[t].packd then x.novar := true;
             x.typ := typs[t].base;
             done := sy <> scomma;
@@ -808,7 +804,7 @@ procedure loadas(t: integer; var y: item);
 begin
    if (t <> treal) and (y.typ = treal) then error(29);
    if (t = treal) and (y.typ <> treal) then begin
-      if y.mode = mconst then y.val := realint(y.val) else gtoreal(y);
+      if y.mode = mconst then y.val := gcrealint(y.val) else gtoreal(y);
       y.typ := treal
    end;
    if typs[t].form = fsubr then begin
@@ -1023,7 +1019,7 @@ begin
    else if code >= 8 then begin    { trunc .. arctan: of a real }
       if (x.typ <> treal) and (host(x.typ) <> tint) then error(29);
       if x.typ <> treal then begin
-         if x.mode = mconst then x.val := realint(x.val) else gtoreal(x);
+         if x.mode = mconst then x.val := gcrealint(x.val) else gtoreal(x);
          x.typ := treal
       end;
       if code = 8 then gtrunc(x)
@@ -1160,11 +1156,11 @@ begin
       mkconst(x, tint, ival);
       getsym
    end else if sy = srealnum then begin
-      mkconst(x, treal, rval);
+      mkconst(x, treal, gcreal(false, realexp));
       getsym
    end else if sy = sstring then begin
       if strlen = 1 then
-         mkconst(x, tchar, ord(strbuf[1]))
+         mkconst(x, tchar, gchar(strbuf[1]))
       else begin
          gstrlit(x);
          x.typ := strtype(strlen)
@@ -1273,7 +1269,7 @@ begin
    if signed then
       if x.typ = treal then begin
          if neg then
-            if x.mode = mconst then x.val := realneg(x.val) else grealneg(x)
+            if x.mode = mconst then x.val := gcrealneg(x.val) else grealneg(x)
       end else begin
          if host(x.typ) <> tint then error(30);
          if neg then
@@ -1416,7 +1412,7 @@ end;
 { the bytes of an element of array type t }
 function elsize(t: integer): integer;
 begin
-   if typs[t].pk then elsize := 1 else elsize := round4(typs[typs[t].base].size)
+   if typs[t].pk then elsize := 1 else elsize := galign(typs[typs[t].base].size)
 end;
 
 { the arrays of pack or unpack agree: x unpacked, y packed; returns the
@@ -1453,7 +1449,7 @@ var
    t: integer;
 begin
    t := x.typ;
-   gindex(x, i, typs[t].lo, typs[t].hi - n + 1, round4(typs[typs[t].base].size), false);
+   gindex(x, i, typs[t].lo, typs[t].hi - n + 1, galign(typs[typs[t].base].size), false);
    x.typ := t
 end;
 
@@ -2017,7 +2013,7 @@ begin
       for s := first to lasts do begin
          syms[s].typ := t;
          if level = 0 then begin
-            syms[s].adr := gglobal(round4(typs[t].size));
+            syms[s].adr := gglobal(galign(typs[t].size));
             if isfile(t) then
                for k := 1 to pptop do
                   if pplen[k] = syms[s].len then begin
@@ -2028,7 +2024,7 @@ begin
                      if same then pplab[k] := syms[s].adr
                   end
          end else begin
-            nextadr := nextadr - round4(typs[t].size);
+            nextadr := nextadr - galign(typs[t].size);
             syms[s].adr := nextadr
          end
       end;
@@ -2264,7 +2260,7 @@ begin
          t := syms[k].typ;
          if syms[k].cls = cvar then
             if not syms[k].isvarpar and not isscalar(t) then begin
-               nextadr := nextadr - round4(typs[t].size);
+               nextadr := nextadr - galign(typs[t].size);
                syms[k].adr := nextadr
             end;
          if syms[k].cls = cvar then
@@ -2391,14 +2387,14 @@ begin
    for i := 1 to strmax do strtypes[i] := 0;
    for i := 1 to typmax do settypes[i] := 0;
    openscope;
-   tint := newtype(fint, 4);
-   tbool := newtype(fbool, 4);
+   tint := newtype(fint, scalarsize);
+   tbool := newtype(fbool, scalarsize);
    typs[tbool].hi := 1;
-   tchar := newtype(fchar, 4);
+   tchar := newtype(fchar, scalarsize);
    typs[tchar].hi := 255;
-   tnil := newtype(fpointer, 4);
-   tempty := newtype(fset, 32);
-   treal := newtype(freal, 8);
+   tnil := newtype(fpointer, scalarsize);
+   tempty := newtype(fset, setsize);
+   treal := newtype(freal, realsize);
    s := stdid('integer  ', ctype);
    syms[s].typ := tint;
    s := stdid('boolean  ', ctype);
@@ -2407,7 +2403,7 @@ begin
    syms[s].typ := tchar;
    s := stdid('real     ', ctype);
    syms[s].typ := treal;
-   ttext := newtype(ffile, 36);
+   ttext := newtype(ffile, filehdr + galign(1));
    typs[ttext].base := tchar;
    typs[ttext].lo := 1;
    s := stdid('text     ', ctype);

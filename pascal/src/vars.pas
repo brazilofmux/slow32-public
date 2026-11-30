@@ -46,7 +46,8 @@ var
    pptop: integer;
    reals: array [1..realmax] of realrec;
    realtop: integer;
-   rval: integer;                  { srealnum: its entry in reals }
+   realexp: integer;               { srealnum: its value is realdig[1..realnd]
+                                     times ten to this }
    realdig: array [1..maxidlen] of integer;   { a real literal's digits }
    realnd: integer;
    flds: array [1..fldmax] of fldrec;

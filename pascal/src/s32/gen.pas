@@ -1154,6 +1154,130 @@ begin
    writeln(obj, '        .text')
 end;
 
+{ ------------------------------------------- what the target decides }
+
+{ Real constants: the front end hands over a literal's exact decimal
+  digits, realdig[1..realnd], and a power of ten; what goes in the realrec
+  (four 16-bit pieces, c0 lowest) is the target's.  Here an IEEE 754
+  binary64, which greallab emits as data. }
+
+{ the double nearest realdig[1..realnd] * 10^e10, negated if neg: its
+  entry in reals.  Exact (one correctly rounded operation) for up to 15
+  significant digits and a power of ten up to 22; otherwise within a few
+  units in the last place. }
+function gcreal(neg: boolean; e10: integer): integer;
+var
+   v, p, m, f, l: real;
+   i, first, n, e, ebits, h, l1, l0, c3: integer;
+begin
+   first := 1;
+   while (first < realnd) and (realdig[first] = 0) do first := first + 1;
+   n := realnd - first + 1;
+   if n > 17 then begin
+      e10 := e10 + n - 17;
+      n := 17
+   end;
+   v := 0;
+   for i := first to first + n - 1 do v := v * 10 + realdig[i];
+   f := 0;
+   ebits := 0;
+   if v <> 0 then begin
+      if n + e10 > 310 then
+         ebits := 2047
+      else if n + e10 >= -325 then begin
+         p := 1;
+         if abs(e10) <= 22 then begin
+            for i := 1 to abs(e10) do p := p * 10;
+            if e10 >= 0 then v := v * p else v := v / p
+         end else if e10 > 0 then
+            for i := 1 to e10 do v := v * 10
+         else
+            for i := 1 to -e10 do v := v / 10
+      end else
+         v := 0
+   end;
+   if (v <> 0) and (ebits = 0) then begin
+      m := v;
+      e := 0;
+      while m >= 2 do begin
+         m := m / 2;
+         e := e + 1
+      end;
+      while m < 1 do begin
+         m := m * 2;
+         e := e - 1
+      end;
+      if e > 1023 then
+         ebits := 2047
+      else if e >= -1022 then begin
+         ebits := e + 1023;
+         f := (m - 1) * 4503599627370496.0       { 2^52 }
+      end else begin
+         { subnormal: v * 2^1074, an integer below 2^52 }
+         f := v;
+         for i := 1 to 1074 do f := f * 2
+      end
+   end;
+   if ebits = 2047 then error(45);          { too large for a real }
+   h := trunc(f / 4294967296.0);
+   l := f - h * 4294967296.0;
+   l1 := trunc(l / 65536.0);
+   l0 := trunc(l - l1 * 65536.0);
+   c3 := ebits * 16 + h div 65536;
+   if neg then c3 := c3 + 32768;
+   gcreal := newreal(l0, l1, h mod 65536, c3)
+end;
+
+{ real constant i negated }
+function gcrealneg(i: integer): integer;
+var
+   c3: integer;
+begin
+   c3 := reals[i].c3;
+   if c3 >= 32768 then c3 := c3 - 32768 else c3 := c3 + 32768;
+   gcrealneg := newreal(reals[i].c0, reals[i].c1, reals[i].c2, c3)
+end;
+
+{ the integer v as a real constant.  The digits of a real literal the
+  scanner has read and the parser not yet used are kept }
+function gcrealint(v: integer): integer;
+var
+   neg: boolean;
+   k, i, savend: integer;
+   tmp: array [1..12] of integer;
+   save: array [1..maxidlen] of integer;
+begin
+   savend := realnd;
+   for i := 1 to realnd do save[i] := realdig[i];
+   neg := v < 0;
+   v := abs(v);
+   k := 0;
+   repeat
+      k := k + 1;
+      tmp[k] := v mod 10;
+      v := v div 10
+   until v = 0;
+   realnd := k;
+   for i := 1 to k do realdig[i] := tmp[k + 1 - i];
+   gcrealint := gcreal(neg, 0);
+   realnd := savend;
+   for i := 1 to savend do realdig[i] := save[i]
+end;
+
+{ the code of character c in the target's character set: SLOW-32 is
+  ASCII, as is the host p7 is built on.  Every character constant comes
+  through here; a string literal's characters through gstrlit }
+function gchar(c: char): integer;
+begin
+   gchar := ord(c)
+end;
+
+{ the storage n bytes of data take: whole words }
+function galign(n: integer): integer;
+begin
+   galign := (n + 3) div 4 * 4
+end;
+
 { ------------------------------------------------------ structures, sets }
 
 { x := y, n bytes, both addressable; frees what they held }
@@ -1446,7 +1570,7 @@ begin
          write(obj, '        .byte ')
       end else
          write(obj, ', ');
-      write(obj, ord(strbuf[i]):1)
+      write(obj, gchar(strbuf[i]):1)
    end;
    writeln(obj);
    writeln(obj, '        .text');
