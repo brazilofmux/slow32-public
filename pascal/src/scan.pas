@@ -143,10 +143,17 @@ begin
 end;
 
 procedure error(n: integer);
+var
+   k: integer;
 begin
    errors := errors + 1;
    write(output, 'p7: line ', symline:1, ': ');
    message(n);
+   if n = 11 then begin
+      { which identifier }
+      write(output, ': ');
+      for k := 1 to idlen do write(output, idbuf[k])
+   end;
    writeln(output);
    goto 99
 end;

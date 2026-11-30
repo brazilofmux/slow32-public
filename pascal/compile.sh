@@ -14,13 +14,24 @@
 # program after {$MAINTEXT}.  p7 reads each unit's interface and passes
 # over the rest.  Each unit is compiled to an object of its own the same
 # way, with the texts of the units it needs ahead of it, and linked in.
+#
+# -c: compile only, to an object (prog.s32o by default), not linked: a
+# Turbo unit compiled on its own.
 set -euo pipefail
 P="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$P")"
 TP=0
-if [ "${1:-}" = --tp ]; then TP=1; shift; fi
-SRC="${1:?usage: compile.sh [--tp] prog.pas [prog.s32x [unit.pas ...]]}"
-OUTX="${2:-${SRC%.*}.s32x}"
+ONLY=0
+while :; do
+    case "${1:-}" in
+        --tp) TP=1; shift ;;
+        -c) ONLY=1; shift ;;
+        *) break ;;
+    esac
+done
+SRC="${1:?usage: compile.sh [--tp] [-c] prog.pas [prog.s32x [unit.pas ...]]}"
+if [ $ONLY = 1 ]; then OUTX="${2:-${SRC%.*}.s32o}"
+else OUTX="${2:-${SRC%.*}.s32x}"; fi
 shift; [ $# -gt 0 ] && shift
 P7="${P7:-}"
 if [ -z "$P7" ]; then
@@ -131,6 +142,10 @@ elif [ $TP = 1 ]; then
     SRC="$WORK/turbo.pas"
 fi
 p7 "$SRC" "$WORK/prog.s"
+if [ $ONLY = 1 ]; then
+    cp "$WORK/prog.s32o" "$OUTX"
+    exit 0
+fi
 objs=()
 i=0
 for u in "$@"; do
