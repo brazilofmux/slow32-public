@@ -14,13 +14,14 @@ type
                                            mode only }
              sunitkw, sinterface, simpl, suses,
              sat,                { Turbo's @, address of }
-             sobject, sctor, sdtor,
+             sobject, sctor, sdtor, sasm,
              seof);
 
    kwname = packed array [1..9] of char;
    optname = packed array [1..8] of char;   { a directive's word }
    word14 = packed array [1..14] of char;
    condname = packed array [1..16] of char;  { a $DEFINE's name }
+   idname = packed array [1..maxidlen] of char;
 
    idclass = (cconst, ctype, cvar, cproc, cfunc, cstdproc, cstdfunc,
               cbound,     { a conformant array's bound: adr holds it }

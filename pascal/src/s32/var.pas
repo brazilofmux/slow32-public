@@ -18,6 +18,8 @@
    stdvsize: integer;  { RandSeed's }
    quietdata: boolean; { a used unit's typed constant: nothing
                          emitted }
+   asmblocks: integer; { asm blocks made: their labels' numbers }
+   asmbol: boolean;    { an asm block's line not begun }
    curdyn: integer;    { the block's frame word holding its stack
                          pointer after value conformant arrays were
                          copied below the frame, or 0: a label resets

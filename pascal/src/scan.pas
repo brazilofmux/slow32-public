@@ -134,7 +134,9 @@ begin
   115: write(output, '"implementation" expected');
   116: write(output, 'invalid type cast');
   117: write(output, 'object type not allowed here');
-  118: write(output, 'an override of a virtual method is virtual')
+  118: write(output, 'an override of a virtual method is virtual');
+  119: write(output, 'not reachable from an asm block');
+  120: write(output, '"asm" expected')
    end
 end;
 
@@ -598,6 +600,7 @@ begin
                   else if key = 'interface' then sy := sinterface
                   else if key = 'uses     ' then sy := suses
                   else if key = 'object   ' then sy := sobject
+                  else if key = 'asm      ' then sy := sasm
             end;
             if turbo and (idlen = 14) then
                if isword14('implementation') then sy := simpl;
@@ -1004,6 +1007,7 @@ begin
    selfvia := false;
    methcalled := false;
    astarget := false;
+   asmbody := false;
    selftyp := 0;
    deftype := 0;
    ownunit := false;

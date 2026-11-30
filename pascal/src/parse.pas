@@ -3149,6 +3149,178 @@ begin
          k := k + 1
 end;
 
+{ ------------------------------------------------- Turbo's asm blocks }
+
+{ the word at ch: idbuf has it in lower case, w as written }
+procedure asmword(var w: idname);
+begin
+   idlen := 0;
+   while isletter[ch] or isdigit[ch] or (ch = '_') do begin
+      if idlen = maxidlen then error(7);
+      idlen := idlen + 1;
+      w[idlen] := ch;
+      idbuf[idlen] := lower[ch];
+      nextch
+   end
+end;
+
+{ the variable, record or object type t's fields named after it, .f.g:
+  their offsets added to off, t the last one's type }
+procedure asmfields(var t, off: integer);
+var
+   f: integer;
+   w: idname;
+begin
+   while ch = '.' do begin
+      nextch;
+      asmword(w);
+      if typs[t].form <> frecord then error(66);
+      f := findfield(t);
+      if f = 0 then error(65);
+      off := off + flds[f].off;
+      t := flds[f].typ
+   end
+end;
+
+{ asm ... end: SLOW-32 assembly (or the target's), its lines written
+  through as they are, the first word of each instruction its
+  mnemonic.  Later words that are Pascal's names become references:
+  a variable of this routine or a static one (and .field after it), a
+  constant's value, a routine's label, a type's size (or a field's
+  offset), a function's own name its result; rN is a register.
+  @name is the block's own label.  Comments are Pascal's, and # runs
+  to the end of the line; ; separates instructions.  The statement
+  may use r1 to r28 and r31, and leaves sp and fp as they were. }
+procedure asmblock;
+var
+   b, line, s, off, t, v, d, k: integer;
+   first, done, reg, pct: boolean;
+   w: idname;
+begin
+   b := gasmbegin;
+   pct := false;
+   line := lineno;
+   first := true;
+   done := false;
+   while not done do begin
+      if atend then error(1);
+      if lineno <> line then begin
+         gasmeol;
+         line := lineno;
+         first := true
+      end;
+      if ch = ' ' then begin
+         { blanks: one, between words of an instruction }
+         while (ch = ' ') and (lineno = line) and not atend do nextch;
+         if not first then gasmspace
+      end else if ch = '{' then begin
+         while (ch <> '}') and not atend do nextch;
+         nextch
+      end else if ch = '(' then begin
+         nextch;
+         if ch = '*' then begin
+            nextch;
+            repeat
+               while (ch <> '*') and not atend do nextch;
+               nextch
+            until (ch = ')') or atend;
+            nextch
+         end else
+            gasmchar('(')
+      end else if ch = ';' then begin
+         gasmeol;
+         first := true;
+         nextch
+      end else if ch = '#' then begin
+         while (lineno = line) and not atend do nextch
+      end else if ch = '"' then begin
+         repeat
+            gasmchar(ch);
+            nextch
+         until (ch = '"') or (lineno <> line) or atend;
+         gasmchar('"');
+         nextch
+      end else if ch = '@' then begin
+         nextch;
+         asmword(w);
+         if idlen = 0 then error(2);
+         gasmlabel(b);
+         first := false
+      end else if ch = '$' then begin
+         { a Turbo hexadecimal number, made decimal }
+         nextch;
+         v := 0;
+         while isdigit[ch] or (lower[ch] >= 'a') and
+               (lower[ch] <= 'f') do begin
+            if isdigit[ch] then d := ord(ch) - ord('0')
+            else d := ord(lower[ch]) - ord('a') + 10;
+            if v > (maxint - d) div 16 then error(3);
+            v := v * 16 + d;
+            nextch
+         end;
+         gasmnum(v)
+      end else if isletter[ch] or (ch = '_') then begin
+         asmword(w);
+         reg := (idbuf[1] = 'r') and (idlen >= 2) and (idlen <= 3);
+         for k := 2 to idlen do
+            if reg then reg := isdigit[idbuf[k]];
+         s := 0;
+         if (idlen = 3) and (idbuf[1] = 'e') and (idbuf[2] = 'n') and
+            (idbuf[3] = 'd') then
+            done := true
+         else if not first and not reg and not pct then s := lookup;
+         pct := false;
+         if done then
+         else if s = 0 then begin
+            { a mnemonic, a register, the assembler's own name }
+            for k := 1 to idlen do gasmchar(w[k]);
+            first := false
+         end else if syms[s].cls = cconst then begin
+            if not isordinal(syms[s].typ) then error(28);
+            gasmnum(syms[s].val)
+         end else if syms[s].cls = cvar then begin
+            off := 0;
+            t := syms[s].typ;
+            asmfields(t, off);
+            if (syms[s].lev <> 0) and (syms[s].lev <> level) then
+               error(119);
+            gasmmem(syms[s].lev, syms[s].adr, off)
+         end else if (syms[s].cls = cproc) or (syms[s].cls = cfunc)
+         then begin
+            if funcactive(s) then begin
+               { the function's result }
+               if istp(syms[s].typ) then error(119);
+               if syms[s].lev + 1 <> level then error(119);
+               syms[s].resset := true;
+               gasmmem(level, gresultslot, 0)
+            end else
+               gasmproc(s)
+         end else if syms[s].cls = ctype then begin
+            t := syms[s].typ;
+            off := 0;
+            if ch = '.' then begin
+               asmfields(t, off);
+               gasmnum(off)
+            end else
+               gasmnum(typs[t].size)
+         end else
+            error(119)
+      end else if isdigit[ch] then begin
+         while isdigit[ch] or isletter[ch] do begin
+            gasmchar(ch);
+            nextch
+         end
+      end else begin
+         { the word after % is the assembler's: %hi, %lo }
+         pct := ch = '%';
+         gasmchar(ch);
+         nextch
+      end
+   end;
+   gasmend;
+   getsym
+end;
+
 { x := expression, or (Turbo) x a procedural variable: its routine
   called, or given a routine }
 procedure assignto(var x: item);
@@ -3199,7 +3371,9 @@ begin
       getsym;
       expect(scolon, 14)
    end;
-   if turbo and (sy = sat) then begin
+   if turbo and (sy = sasm) then
+      asmblock
+   else if turbo and (sy = sat) then begin
       { Turbo: @f := p, a procedural variable given as a pointer }
       getsym;
       variable(x);
@@ -3935,7 +4109,7 @@ end;
 procedure procdecl(isfunc: boolean);
 var
    s, i, f: integer;
-   body: boolean;
+   body, isasm: boolean;
 begin
    getsym;
    needident;
@@ -3991,6 +4165,12 @@ begin
    scopeserial := scopeserial + 1;
    scopeid[scopetop] := scopeserial;
    expect(ssemicolon, 12);
+   { Turbo's assembler routine: its body one asm block }
+   isasm := turbo and isdirective('assembler');
+   if isasm then begin
+      getsym;
+      expect(ssemicolon, 12)
+   end;
    if headonly then begin
       { a unit's interface: its body is in the implementation, or (a
         used unit's) in the unit's own object }
@@ -4025,6 +4205,7 @@ begin
       end;
       { a Turbo unit's interface routine: known outside by its name }
       if syms[s].unit <> 0 then syms[s].ext := 3;
+      asmbody := isasm;
       block(s)
    end;
    if not headonly then expect(ssemicolon, 12);
@@ -4065,8 +4246,10 @@ procedure block;
 var
    nextadr, i, k, t, dyn: integer;
    n: item;
-   meth: boolean;
+   meth, isasm: boolean;
 begin
+   isasm := asmbody;
+   asmbody := false;
    active[level] := fsym;
    { a Turbo method's block is in a with of its Self, its first
      parameter (nested routines' too) }
@@ -4141,21 +4324,31 @@ begin
                glocalfile('p7_finit', syms[i].adr)
    end;
    if turbo then exitlab[level] := gnewlabel;
-   expect(sbegin, 25);
-   openseq;
-   blockseq[level] := curseq;
-   statement;
-   while sy = ssemicolon do begin
-      getsym;
-      statement
+   if isasm then begin
+      { an assembler routine: a function's result is left in r1 (r1
+        and r2 for a real) }
+      if sy <> sasm then error(120);
+      openseq;
+      blockseq[level] := curseq;
+      asmblock;
+      closeseq
+   end else begin
+      expect(sbegin, 25);
+      openseq;
+      blockseq[level] := curseq;
+      statement;
+      while sy = ssemicolon do begin
+         getsym;
+         statement
+      end;
+      closeseq;
+      expect(send, 23)
    end;
-   closeseq;
-   expect(send, 23);
    { Turbo's exit comes here, its stack as at a statement }
    if turbo then glabelstmt(exitlab[level]);
    for i := scopelab[scopetop] to labtop do
       if not labs[i].defined then error(40);
-   if fsym <> 0 then
+   if (fsym <> 0) and not isasm then
       if syms[fsym].cls = cfunc then
          if not syms[fsym].resset then error(96);
    if fsym <> 0 then
@@ -4164,6 +4357,8 @@ begin
             if isfile(syms[i].typ) then
                glocalfile('p7_fcls ', syms[i].adr);
    if fsym = 0 then gmainexit
+   else if isasm then
+      gprocexit(false, false)     { r1 as the asm left it }
    else gprocexit(syms[fsym].cls = cfunc, syms[fsym].typ = treal);
    if meth then withtop := withtop - 1
 end;

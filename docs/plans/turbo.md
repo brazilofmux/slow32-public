@@ -1,6 +1,6 @@
 # Turbo Pascal in p7
 
-Status: **T0 to T6 done (2026-11-30).**  Turbo Pascal 5.5's own
+Status: **T0 to T7 done (2026-11-30).**  Turbo Pascal 5.5's own
 object-oriented demo, BREAKOUT, compiles as it comes off the disk and
 plays (`tests/run-tpdemos.sh`).  Turbo mode exists, with
 Turbo's integers, everyday language, strings, files and units (Crt and
@@ -531,6 +531,40 @@ FPC's known differences written down.
   block may use, where a function's result goes) are written down.
   `assembler` procedures too.  On S/370 the same block goes to IFOX00.
   Turbo 6 introduced this; its x86 code is the part left behind.
+
+  **Done (2026-11-30).**
+  - **`asm ... end`** as a statement, and **`assembler`** routines whose
+    body is one asm block (a function's result left in r1, or r1 and r2
+    for a real; the frame is made all the same, so parameters and
+    locals are at their places).
+  - **What the front end does.**  It reads the block's characters itself
+    and gives the generator three things: text to write through, Pascal
+    names as references, and the block's own labels.  The assembly
+    syntax is the generator's, so the same block mechanism serves S/370
+    with IFOX00's.  The first word of an instruction is its mnemonic.
+    `rN` is a register, and a word after `%` (`%hi`, `%lo`) is the
+    assembler's.  Other words that name something of Pascal's become:
+    - a variable of the routine's own (`r30+off`) or a static one (its
+      label), with `.field` chains adding offsets;
+    - a constant's value;
+    - a routine's label;
+    - a type's size, or `type.field` a field's offset;
+    - a function's own name, its result's place.
+    An enclosing routine's variables are refused (error 119).  `@name`
+    is a label of the block's own.  `$` hex becomes decimal.  Pascal's
+    comments and `#` to the end of the line are dropped, and `;`
+    separates instructions.
+  - **The rules.**  A block may use r1 to r28 and r31 (between statements
+    no expression register is live), and leaves sp (r29) and fp (r30) as
+    they were.  A call from asm takes its arguments in r3 up; an
+    outermost routine needs no static link.  Each line counts as eight
+    bytes for p7's branch distances, which is never too few.
+  - **Tests.**  `tpasm` is hand-checked (TP's asm is x86, so there is no
+    oracle): an assembler function and procedure, a var parameter
+    through its slot, a loop on a block label, statics through %hi/%lo,
+    record fields by variable and by type, a call to a Pascal function,
+    a function's result set in asm.  Two refusals.  Writing the test
+    was a reminder that Turbo's `integer` is 2 bytes (`ldh`/`sth`).
 - **T8, the Borland Pascal 7 language, against FPC `-Mtp`.**
   `break`/`continue`, open array parameters, `const` parameters,
   `{$Q+}` overflow checks, `High`/`Low`, `Include`/`Exclude`, and

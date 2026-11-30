@@ -146,6 +146,8 @@ var
    selfvia: boolean;
    selftemp: item;
    methcalled: boolean;
+   asmbody: boolean;         { the routine about to be compiled is
+                               Turbo's assembler one }
    astarget: boolean;        { withfield resolves an assignment's
                                target: a function method's own name
                                is its result }

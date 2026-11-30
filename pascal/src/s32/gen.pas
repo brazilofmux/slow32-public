@@ -1943,6 +1943,8 @@ begin
    stdlab[2] := 0;
    stdlab[3] := 0;
    quietdata := false;
+   asmblocks := 0;
+   asmbol := true;
    writeln(obj, '# p7: ISO 7185 Pascal for SLOW-32');
    writeln(obj, '        .text')
 end;
@@ -2918,6 +2920,94 @@ begin
    gargs;
    emiti('jalr    ', 31, 1, 0);
    gaftercall(n, save, mark)
+end;
+
+{ ----------------------------------------------- Turbo's asm blocks }
+
+{ An asm block's lines are SLOW-32 assembly, written through as they
+  are, the front end handing over its text a character at a time and
+  its Pascal names as references, which are made here: a variable's
+  place (r30+off for the routine's own, its label for a static one), a
+  routine's label, a number, a block's own label (@name). }
+
+{ a block begins: its number }
+function gasmbegin: integer;
+begin
+   asmblocks := asmblocks + 1;
+   asmbol := true;
+   writeln(obj, '# asm');
+   gasmbegin := asmblocks
+end;
+
+procedure gasmstart;
+begin
+   if asmbol then begin
+      write(obj, '        ');
+      asmbol := false
+   end
+end;
+
+{ a blank between an instruction's words }
+procedure gasmspace;
+begin
+   if not asmbol then write(obj, ' ')
+end;
+
+procedure gasmchar(c: char);
+begin
+   gasmstart;
+   write(obj, c)
+end;
+
+{ the end of an instruction: counted as two, for branch distances }
+procedure gasmeol;
+begin
+   if not asmbol then begin
+      writeln(obj);
+      pc := pc + 8;
+      asmbol := true
+   end
+end;
+
+{ a variable's place: lev 0 a static one at label adr, else the
+  routine's own frame, plus off }
+procedure gasmmem(lev, adr, off: integer);
+begin
+   gasmstart;
+   if lev = 0 then begin
+      wglob(adr);
+      if off > 0 then write(obj, '+', off:1)
+      else if off < 0 then write(obj, off:1)
+   end else
+      write(obj, 'r30+', adr + off:1)
+end;
+
+procedure gasmproc(s: integer);
+begin
+   gasmstart;
+   wproc(s)
+end;
+
+procedure gasmnum(v: integer);
+begin
+   gasmstart;
+   write(obj, v:1)
+end;
+
+{ block b's own label @name, the name in idbuf }
+procedure gasmlabel(b: integer);
+var
+   k: integer;
+begin
+   gasmstart;
+   write(obj, '.La', b:1, '_');
+   for k := 1 to idlen do write(obj, idbuf[k])
+end;
+
+procedure gasmend;
+begin
+   gasmeol;
+   writeln(obj, '# end asm')
 end;
 
 { ---------------------------------------------------- Turbo's objects }
