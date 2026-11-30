@@ -1411,9 +1411,13 @@ end;
 procedure gval(var s, v, c: item; real: boolean);
 var
    ld, st: opname;
+   w: item;
 begin
+   { the run-time writes the code as a word: into a scratch word,
+     then into c as wide as c is (an integer is two bytes) }
+   gtempn(w, 4);
    gaddrto(3, s);
-   gaddrto(4, c);
+   gaddrto(4, w);
    if real then begin
       gcallrt('p7_valr ');
       emitst('stw     ', v.r, 0, 1);
@@ -1423,6 +1427,10 @@ begin
       ldst(v, ld, st);
       emitst(st, v.r, 0, 1)
    end;
+   gaddrto(1, w);
+   emitld('ldw     ', 1, 1, 0);
+   ldst(c, ld, st);
+   emitst(st, c.r, 0, 1);
    freereg(c.r);
    freereg(v.r);
    gfree(s)
