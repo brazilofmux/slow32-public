@@ -2711,12 +2711,7 @@ begin
             if more then getsym
          until not more;
       expect(srbrack, 16);
-      for i := 0 to setsize - 1 do begin
-         v := 0;
-         for n := 7 downto 0 do
-            v := v * 2 + ord(bits[i * 8 + n]);
-         gdatum(1, v)
-      end
+      gdataset(bits)
    end else if typs[t].form = fpointer then begin
       expect(snil, 28);
       gdatum(scalarsize, 0)

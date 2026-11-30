@@ -820,6 +820,20 @@ begin
    writeln(obj)
 end;
 
+{ a set's elements as data, laid out as the generator's sets are:
+  here element k at bit k mod 8 of byte k div 8 }
+procedure gdataset(var bits: setbits);
+var
+   i, n, v: integer;
+begin
+   for i := 0 to setsize - 1 do begin
+      v := 0;
+      for n := 7 downto 0 do
+         v := v * 2 + ord(bits[i * 8 + n]);
+      gdatum(1, v)
+   end
+end;
+
 { n bytes of zero }
 procedure gdataspace(n: integer);
 begin
