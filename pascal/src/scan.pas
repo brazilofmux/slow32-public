@@ -322,9 +322,13 @@ begin
       qcheck := on             { BP 7's overflow checks }
    else if c = 'b' then
       fullbool := on            { complete boolean evaluation }
+   else if c = 's' then
+      stackchk := on            { the stack checked at each call }
+   else if c = 'n' then
+      n87 := on                 { the 8087's reals: their output }
    else if (c <> 'a') and (c <> 'd') and (c <> 'e') and
-               (c <> 'f') and (c <> 'l') and (c <> 'n') and
-               (c <> 'o') and (c <> 's') and (c <> 'g') and
+               (c <> 'f') and (c <> 'l') and
+               (c <> 'o') and (c <> 'g') and
                (c <> 'p') and (c <> 't') and (c <> 'x') and
                (c <> 'y') then
       error(109)       { the letters of TP 7, the last five its own }
@@ -1079,6 +1083,8 @@ begin
    iochk := true;
    qcheck := false;
    fullbool := false;
+   stackchk := true;
+   n87 := false;
    tufile := 0;
    caretok := false;
    caretlone := false;

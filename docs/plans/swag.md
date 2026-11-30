@@ -1,6 +1,6 @@
 # SWAG: Turbo mode on real programs
 
-Status: **S0, S1's first round and S2 done (2026-11-30): TP 5.5 takes 1,029 parts; p7 compiles 540, refuses 458 by name as the PC's; 31 gaps.**
+Status: **S0, S1's first round, S2 and S3 done (2026-11-30).  Compiling: TP 5.5 takes 1,029 parts, p7 compiles 540, refuses 458 by name as the PC's, 31 gaps.  Running: of 384 programs both build, 224 print what TP prints; none of the rest is wrong code.**
 
 ## What and why
 
@@ -202,6 +202,82 @@ p7's commonest refusals on the in-scope parts, with their causes:
   that read the clock or the environment differ legitimately.  Each one
   is classed and recorded beside the compile verdicts.  This is where
   wrong code shows up.
+
+  **Done (2026-11-30).**  `swag.py run` takes every program both
+  compilers build and compiles each again in its own directory, one
+  copy for each compiler, so a file one writes is not the other's.
+  - **How it runs and compares:**
+    - Each program runs with no input and a 10-second limit: TP's .EXE
+      under dos-monster (`-j -m 486`, an FPU for `$N+` code), p7's on
+      the DBT.
+    - Output past 1 MB (16 MB for Crt) is a flood; a loop at the end of
+      its input stops there.
+    - Crt programs are compared by screen.
+    - Both sides are brought to DOS's bytes: dos-monster prints CP437's
+      glyphs in UTF-8, ESC as an arrow, and a NUL as a blank.
+    - Run-time error addresses are made lines.
+    - `P7DELAY=0` makes Crt's `Delay` instant for the run (dos-monster's
+      TP runs its delay loop fast).
+  - **Classes (`swag.py runreport`):**
+    - `same`;
+    - `input`: dos-monster stopped TP waiting for a key, so the program
+      needs input;
+    - `nondet`: TP's own two runs differ;
+    - `clock`: the program reads the clock or calls Randomize;
+    - `nil`: p7 stopped with 204 on a nil dereference that TP lets
+      through, reading and writing at DS:0;
+    - timeouts and floods;
+    - `differ`.
+  - `swag.py runcheck` holds the classes to `tests/swag/run-verdicts.txt`
+    and fails when a `same` part stops being one.
+  - **What the runs found, fixed** (tests `tpswag2`, `tpstack`, `tpn87`,
+    `tpkeys`, each held to TP but `tpkeys`):
+    - `Val(s, v, c)` stores the code first and then the value, so
+      `Val(s, i, i)` leaves the value, as TP does.
+    - `Truncate` was never written: it always said error 5.
+    - A real divided by zero is run-time error 200 in Turbo mode, not
+      an infinity.
+    - `$S+`, Turbo's default: each routine's prologue checks the stack
+      against a limit the run-time sets 60 MB below main's (compile.sh
+      links 64 MB), and passing it is run-time error 202, not a fault.
+      `$S-` turns it off.
+    - A file name's `\` is a directory separator.  An open that fails
+      says why as DOS numbers it: 3 when the directory is not there, 5
+      when the file is there but refused, else 2.
+    - DOS's device names: `CON` is the console (as `''`), `NUL` is
+      nothing, `PRN` and `LPT1`-`LPT3` are the file the Printer unit
+      writes.  pasc370 maps them the same way on MVS.
+    - `$N+`: reals are written as the 8087 writes them:
+      - 15 digits in a field of 23, w - 9 in a field of w, at most 18;
+      - a four-digit exponent;
+      - 18 significant digits in fixed form;
+      - E form from 10^36.
+      Digits past a double's are not TP's when TP's value is an
+      `extended`.
+    - At the end of its input, `KeyPressed` is true and `ReadKey` gives
+      ^Z (26).  On SLOW-32 the keyboard is the input, and once it has
+      ended no key will come; a program waiting on `KeyPressed` goes on
+      rather than spinning.
+  - **What is left, and why it is not p7's:**
+    - The 384 programs: 224 `same`, 101 `input`, 22 `nondet`, 2
+      `clock`, 2 `nil`, 8 stopped or timed out on one side or both (TP
+      too slow under dos-monster for four), and 25 `differ`.
+    - The 25 that differ:
+      - 19 are the host: directory listings (TP's directory holds
+        TPC.EXE), drives and `C:\` paths, `MemAvail` and the heap's
+        size, a program reading its own .EXE header, a search through a
+        file whose bytes differ, and pointer arithmetic on a segment's
+        offset word.
+      - 2 are TP's Crt drawing control characters as glyphs, where p7
+        sends the byte to the terminal.
+      - 3 are TP's 6-byte real: a last digit, and its range (205 where
+        a double has room).
+      - 1 is an `extended`'s 18th digit.
+  - **Found and left for its own fix:** `gcreal` (the generator's
+    decimal to double) is not correctly rounded beyond 10^22: it
+    multiplies by ten again and again, and `1e36` comes out 1.5 ulp
+    off.  ISO mode has it too.  A correctly rounded conversion wants
+    exact (big-integer) arithmetic.
 
 - **S4, TP 6 and 7.**  Parts TP 5.5 refuses for `asm`, `$G+` and BP 7's
   syntax are tried with FPC `-Mtp` as their oracle, as `tests/tp7` is.

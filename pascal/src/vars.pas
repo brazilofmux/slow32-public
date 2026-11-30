@@ -185,6 +185,8 @@ var
    condskip: integer;
    qcheck: boolean;          { BP 7's $Q: integer overflow checked }
    fullbool: boolean;        { Turbo's $B+: and, or not short-cut }
+   stackchk: boolean;        { Turbo's $S+: the stack checked }
+   n87: boolean;             { Turbo's $N+: the 8087's output }
    tufile: integer;          { Turbo's untyped file type, once made }
    { Turbo's ^X: whether ^ may start one here, whether the string just
      scanned was one alone, and its letter (^T in a type is a pointer

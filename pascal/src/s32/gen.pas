@@ -1556,19 +1556,22 @@ begin
    gtempn(w, 4);
    gaddrto(3, s);
    gaddrto(4, w);
-   if real then begin
-      gcallrt('p7_valr ');
-      emitst('stw     ', v.r, 0, 1);
-      emitst('stw     ', v.r, 4, 2)
-   end else begin
-      gcallrt('p7_vali ');
-      ldst(v, ld, st);
-      emitst(st, v.r, 0, 1)
-   end;
+   if real then gcallrt('p7_valr ') else gcallrt('p7_vali ');
+   { the code first, then the value, as Turbo stores them: val(s, i, i)
+     leaves the value }
+   emitr('add     ', 6, 1, 0);
+   emitr('add     ', 7, 2, 0);
    gaddrto(1, w);
    emitld('ldw     ', 1, 1, 0);
    ldst(c, ld, st);
    emitst(st, c.r, 0, 1);
+   if real then begin
+      emitst('stw     ', v.r, 0, 6);
+      emitst('stw     ', v.r, 4, 7)
+   end else begin
+      ldst(v, ld, st);
+      emitst(st, v.r, 0, 6)
+   end;
    freereg(c.r);
    freereg(v.r);
    gfree(s)
@@ -1863,6 +1866,19 @@ begin
    emitst('stw     ', 29, -8, 30);
    emiti('addi    ', 30, 29, 0);
    addimm(29, 29, -f);
+   if turbo and stackchk then begin
+      { Turbo's $S+: a frame below the run-time's limit is run-time
+        error 202, not a fault }
+      k := gnewlabel;
+      wop('lui     ');
+      writeln(obj, ' r1, %hi(p7_stacklim)');
+      wop('ldw     ');
+      writeln(obj, ' r1, r1+%lo(p7_stacklim)');
+      pc := pc + 8;
+      emitb('bgeu    ', 29, 1, k);
+      grterror(25);
+      glabel(k)
+   end;
    emitst('stw     ', 30, offsl, 2);
    for k := 0 to nw - 1 do
       if k < nargreg then
@@ -1916,8 +1932,8 @@ begin
    gla(6, outlab);
    gcallrt('p7_init ');
    if turbo then begin
-      { Turbo's ways of writing }
-      loadimm(3, 1);
+      { Turbo's ways of writing; 2: its reals as the 8087's ($N+) }
+      if n87 then loadimm(3, 3) else loadimm(3, 1);
       gcallrt('p7_mode ')
    end
 end;
@@ -2785,7 +2801,7 @@ end;
 { x := x op y, reals (or an integer with a real, or / on integers) }
 procedure grealop(op: symbol; var x, y: item);
 var
-   base, px, py: integer;
+   base, px, py, lab: integer;
    o: opname;
 begin
    base := slotof(y, slotof(x, rh));
@@ -2796,6 +2812,16 @@ begin
       if op = sminus then o := 'fsub.d  '
       else if op = sstar then o := 'fmul.d  '
       else if op = sslash then o := 'fdiv.d  ';
+      if turbo and (op = sslash) then begin
+         { Turbo: a real divided by zero is run-time error 200, not an
+           infinity: the divisor's bits but its sign all zero }
+         lab := gnewlabel;
+         emiti('slli    ', 1, py + 1, 1);
+         emitr('or      ', 1, 1, py);
+         emitb('bne     ', 1, 0, lab);
+         grterror(3);
+         glabel(lab)
+      end;
       emitr(o, px, px, py);
       gsettle(base, x, true, px)
    end else begin

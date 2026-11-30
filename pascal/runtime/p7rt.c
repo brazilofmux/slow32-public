@@ -111,8 +111,14 @@ static p7file *p7_in, *p7_out;
 static p7file *open_files[256];
 static int nopen;
 
+/* Turbo's $S+: the lowest a frame may reach, 60 MB below main's
+   (compile.sh links a 64 MB stack) */
+char *p7_stacklim;
+
 void p7_init(int argc, char **argv, p7file *in, p7file *out)
 {
+    char here;
+    p7_stacklim = &here - (60L << 20);
     p7_argc = argc;
     p7_argv = argv;
     p7_in = in;
@@ -129,10 +135,12 @@ void p7_init(int argc, char **argv, p7file *in, p7file *out)
 }
 
 static int turbo;
+static int n87;          /* $N+: reals written as the 8087's */
 
 void p7_mode(int m)
 {
-    turbo = m;
+    turbo = m & 1;
+    n87 = (m & 2) != 0;
 }
 
 /* Turbo's System variables the run-time reads: FileMode (how reset
@@ -826,10 +834,17 @@ void p7e_crtdelline(void)
     fputs("\033[M", stdout);
 }
 
+/* Delay(ms); P7DELAY=0 in the environment makes it none, for a harness
+   that runs programs to compare their output, not to watch them */
 void p7e_crtdelay(int ms)
 {
+    static int nodelay = -1;
     fflush(stdout);
-    if (ms > 0)
+    if (nodelay < 0) {
+        const char *e = getenv("P7DELAY");
+        nodelay = e && !strcmp(e, "0");
+    }
+    if (ms > 0 && !nodelay)
         usleep((unsigned)ms * 1000u);
 }
 
@@ -915,7 +930,7 @@ int p7e_crtkeypressed(void)
     if (!keyok) {                   /* no term service: peek */
         int c = getc(stdin);
         if (c == EOF)
-            return 0;
+            return 1;               /* the end: ReadKey gives ^Z */
         ungetc(c, stdin);
         return 1;
     }
@@ -924,10 +939,12 @@ int p7e_crtkeypressed(void)
     term_set_raw(1);
     k = term_kbhit();
     if (k) {
-        /* a pipe at its end is "ready" too: the key is read ahead,
-           and the end of the input is no key */
+        /* a pipe at its end is "ready" too: the key is read ahead.  At
+           the end of the input no key will ever come; "pressed", so that
+           a program waiting on KeyPressed goes on, and ReadKey gives ^Z,
+           DOS's end of file */
         keypeek = term_getkey();
-        k = keypeek >= 0;
+        k = 1;
     }
     term_set_raw(0);
     return k;
@@ -1043,12 +1060,13 @@ void p7_err(int code, int line)
         "field width less than 1",
         "fraction digits less than 1",
         "reset of a file never written",
+        "stack overflow",
     };
     /* Turbo Pascal's numbers for the same errors (0: none of its own),
        held to TP 5.5 where it has them */
     static const short tpcode[] = {
         0, 0, 200, 200, 201, 201, 204, 204, 201, 203, 207, 207, 207,
-        105, 104, 100, 2, 106, 106, 215, 207, 0, 0, 0, 2,
+        105, 104, 100, 2, 106, 106, 215, 207, 0, 0, 0, 2, 202,
     };
     fflush(stdout);
     if (turbo && code > 0 && code < (int)(sizeof tpcode / sizeof tpcode[0])
@@ -1241,13 +1259,19 @@ int p7_sle(const unsigned *a, const unsigned *b)
    significant digit, whichever comes first; a fixed form shows zeros
    past that.  With no fraction digits given, a field of w shows w - 7 of
    them in E form, from 1 to 10.  A fixed form shows at most 11. */
+/* With $N+ the 8087's writer: no 40-bit rounding (its extended holds a
+   double whole), 18 significant digits, a field of w showing w - 9 of
+   them in E form (1 to 17), a four-digit exponent. */
 static int tpreal(double x, int w, int d, char *buf)
 {
     char dg[48];     /* the value's digits: d0.d1d2... times 10^e */
     char v[400];
     int e, neg, n = 0, i, k, p, r, hi, cnt;
+    int sig = n87 ? 18 : 11;
     if (x == 0)
         x = 0;       /* no negative zero */
+    else if (n87)
+        ;
     else {
         int b;
         double m = frexp(x, &b);
@@ -1264,10 +1288,12 @@ static int tpreal(double x, int w, int d, char *buf)
             dg[i] = t[i + 1];
         e = atoi(t + 43);
     }
-    if (d < 0) {
-        int nd = w - 7;
+    if (d < 0 || (n87 && x != 0 && e >= 36)) {
+        /* E form; $N+ gives a fixed form of 10^36 or more this way too,
+           all 18 digits */
+        int nd = d < 0 ? w - (n87 ? 9 : 7) : sig - 1;
         if (nd < 1) nd = 1;
-        if (nd > 10) nd = 10;
+        if (nd > sig - 1) nd = sig - 1;
         if (dg[nd + 1] >= '5') {
             for (k = nd; k >= 0 && dg[k] == '9'; k--)
                 dg[k] = '0';
@@ -1282,16 +1308,17 @@ static int tpreal(double x, int w, int d, char *buf)
         buf[n++] = '.';
         for (i = 1; i <= nd; i++)
             buf[n++] = dg[i];
-        n += sprintf(buf + n, "E%c%02d", e < 0 ? '-' : '+', e < 0 ? -e : e);
+        n += sprintf(buf + n, n87 ? "E%c%04d" : "E%c%02d", e < 0 ? '-' : '+',
+                     e < 0 ? -e : e);
         return n;
     }
-    if (d > 11)
-        d = 11;
+    if (d > sig)
+        d = sig;
     /* places hi (room for a carry) down to -d, then the rounding digit;
        rounded at place r, the last kept */
     r = -d;
-    if (x != 0 && e - 10 > r)
-        r = e - 10;
+    if (x != 0 && e - (sig - 1) > r)
+        r = e - (sig - 1);
     hi = (e > 0 ? e : 0) + 1;
     cnt = hi + d + 1;
     if (cnt > (int)sizeof v)
@@ -1390,6 +1417,27 @@ double p7_sqrt(double x)
 
 /* ---------------------------------------------------------------- files */
 
+/* why name could not be opened, as DOS numbers it: 3 its directory
+   is not there, 5 it is there and refused, else 2 */
+static int doserrno(const char *name)
+{
+    struct stat st;
+    char d[1024];
+    const char *sl = strrchr(name, '/');
+    if (stat(name, &st) == 0)
+        return 5;
+    if (sl && sl != name) {
+        size_t k = (size_t)(sl - name);
+        if (k >= sizeof d)
+            k = sizeof d - 1;
+        memcpy(d, name, k);
+        d[k] = 0;
+        if (stat(d, &st) != 0 || !S_ISDIR(st.st_mode))
+            return 3;
+    }
+    return 2;
+}
+
 /* writing: 0 reset, 1 rewrite, 2 append (Turbo's).  A Turbo typed or
    untyped file is opened for both reading and writing, mode 3. */
 static void openf(p7file *f, int size, int text, int writing)
@@ -1436,7 +1484,7 @@ static void openf(p7file *f, int size, int text, int writing)
     }
     if (!f->fp) {
         f->mode = 0;
-        ioerr(16, 2, 0);
+        ioerr(16, name ? doserrno(name) : 2, 0);
         return;
     }
     forget(f);
@@ -1477,6 +1525,40 @@ void p7_asgn(p7file *f, const tstr *s)
             p7_err(9, 0);
         memcpy(fnames[k], s + 1, s[0]);
         fnames[k][s[0]] = 0;
+        {   /* DOS's directory separator is the host's */
+            char *q;
+            for (q = fnames[k]; *q; q++)
+                if (*q == '\\')
+                    *q = '/';
+        }
+        {   /* DOS's device names: CON the console (as ''), NUL nothing,
+               PRN and LPT1-3 the list file the Printer unit writes */
+            char u[8];
+            int j;
+            for (j = 0; j < 7 && fnames[k][j]; j++)
+                u[j] = (char)(fnames[k][j] >= 'a' && fnames[k][j] <= 'z'
+                              ? fnames[k][j] - 32 : fnames[k][j]);
+            u[j] = 0;
+            if (j > 0 && u[j - 1] == ':')
+                u[--j] = 0;
+            if (fnames[k][j + (fnames[k][j] == ':')] == 0) {
+                const char *dev = 0;
+                if (!strcmp(u, "CON"))
+                    dev = "";
+                else if (!strcmp(u, "NUL"))
+                    dev = "/dev/null";
+                else if (!strcmp(u, "PRN") || !strcmp(u, "LPT1") ||
+                         !strcmp(u, "LPT2") || !strcmp(u, "LPT3"))
+                    dev = "PRN";
+                if (dev) {
+                    free(fnames[k]);
+                    fnames[k] = malloc(strlen(dev) + 1);
+                    if (!fnames[k])
+                        p7_err(9, 0);
+                    strcpy(fnames[k], dev);
+                }
+            }
+        }
         f->arg = -(k + 1);
     }
 }
@@ -1864,10 +1946,19 @@ void p7_seek(p7file *f, int n)
         fseek(f->fp, (long)n * f->size, SEEK_SET);
 }
 
+/* Truncate(f): the file ends at the current position; the console, a
+   device, has no end to move */
 void p7_trnc(p7file *f)
 {
-    (void)f;            /* truncate: not on this host's stdio */
-    ioerr(0, 5, 0);
+    long here;
+    if (rafile(f))
+        return;
+    if (f->fp == stdin || f->fp == stdout)
+        return;
+    fflush(f->fp);
+    here = ftell(f->fp);
+    if (here < 0 || ftruncate(fileno(f->fp), (int)here) != 0)
+        ioerr(0, 5, 0);
 }
 
 /* read(f, v) and write(f, v) of a typed file: one record at v */

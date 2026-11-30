@@ -5,6 +5,14 @@
   swag.py tp [DIR...]    compile each part with TP 5.5 (dos-monster)
   swag.py p7 [DIR...]    compile each part with p7 --tp
   swag.py report [N]     the two side by side, p7's N commonest refusals
+  swag.py run [DIR...]   run each program both take, no input, under TP
+                         (dos-monster) and p7 (the DBT); compare output
+                         (a Crt program's screen); OUT/run.jsonl
+  swag.py runreport [N]  the run's verdicts, and N of each kind
+  swag.py runcheck [--update]
+                         run, and hold it to tests/swag/run-verdicts.txt:
+                         fail if a part that printed what TP printed
+                         does not; name the parts that came to
   swag.py check [--update]
                          split, sweep p7 (and TP, the first time), and
                          hold p7 to tests/swag/verdicts.txt: fail if a
@@ -310,6 +318,270 @@ def check(update):
         sys.exit(1)
 
 
+ENGINE = os.environ.get('ENGINE', os.path.dirname(P7) +
+                        '/tools/dbt/slow32-dbt')
+RUNLIMIT = int(os.environ.get('RUNLIMIT', '10'))
+RTERR = re.compile(r'(Runtime error [0-9]+) at [^.]*\.')
+
+
+def usescrt(work, name, seen=None):
+    """whether a part, or a unit it uses from its group, uses Crt"""
+    seen = seen or set()
+    if name in seen:
+        return False
+    seen.add(name)
+    try:
+        s = open(os.path.join(work, name + '.PAS'), 'rb').read()
+    except OSError:
+        return False
+    s = re.sub(rb'\{[^}]*\}|\(\*.*?\*\)', b' ', s, flags=re.S).lower()
+    for m in re.finditer(rb'\buses\b([^;]*);', s):
+        for u in re.findall(rb'\w+', m.group(1)):
+            u = u.decode()
+            if u == 'crt' or usescrt(work, u.upper()[:8], seen):
+                return True
+    return False
+
+
+FLOOD = 1 << 20          # more output than this: stopped, 'flood'
+
+
+# CP437 as dos-monster prints it: its glyphs in UTF-8, the control
+# codes' among them (ESC as a left arrow).  Back to DOS's bytes.
+_GLYPHS = ('\u263a\u263b\u2665\u2666\u2663\u2660\u2022\u25d8\u25cb'
+           '\u25d9\u2642\u2640\u266a\u266b\u263c\u25ba\u25c4\u2195'
+           '\u203c\u00b6\u00a7\u25ac\u21a8\u2191\u2193\u2192\u2190'
+           '\u221f\u2194\u25b2\u25bc')
+DOSBYTE = {c: i + 1 for i, c in enumerate(_GLYPHS)}
+DOSBYTE['\u2302'] = 0x7f
+for _b in range(128, 256):
+    DOSBYTE.setdefault(bytes([_b]).decode('cp437'), _b)
+
+
+def dosbytes(b):
+    """dos-monster's output (UTF-8 glyphs) as the bytes DOS wrote"""
+    return bytes(DOSBYTE.get(c, ord(c) & 0xff)
+                 for c in b.decode('utf-8', 'replace'))
+
+
+CLOCK = re.compile(rb'\b(randomize|gettime|getdate|getftime|packtime)\b')
+
+
+def readsclock(work):
+    """whether the group's text reads the clock (Randomize among them):
+    its output is the moment's, not the program's"""
+    for f in os.listdir(work):
+        if f.upper().endswith('.PAS'):
+            s = open(os.path.join(work, f), 'rb').read()
+            s = re.sub(rb'\{[^}]*\}|\(\*.*?\*\)', b' ', s,
+                       flags=re.S).lower()
+            if CLOCK.search(s):
+                return True
+    return False
+
+
+def timed(cmd, cwd, limit, err=None, flood=FLOOD):
+    """(status, stdout bytes): status 'timeout' past the time limit,
+    'flood' past FLOOD bytes (a loop at the end of its empty input)"""
+    import select, time
+    if os.environ.get('SWAGTRACE'):
+        print('  run', cwd, ' '.join(cmd), file=sys.stderr, flush=True)
+    pr = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE,
+                          stderr=open(err, 'wb') if err else
+                          subprocess.DEVNULL)
+    out, end, st = [], time.time() + limit, None
+    n = 0
+    fd = pr.stdout.fileno()
+    while True:
+        left = end - time.time()
+        if left <= 0:
+            st = 'timeout'
+            break
+        r, _, _ = select.select([fd], [], [], min(left, 0.5))
+        if r:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            out.append(b)
+            n += len(b)
+            if n > flood:
+                st = 'flood'
+                break
+    if st:
+        pr.kill()
+    pr.stdout.close()
+    rc = pr.wait()
+    return (st or rc), b''.join(out)[:flood]
+
+
+def run_group(g, names, work):
+    tpw, p7w = work + '/tp', work + '/p7'
+    for w in (tpw, p7w):
+        if os.path.isdir(w):
+            shutil.rmtree(w)
+        shutil.copytree(os.path.join(OUT, 'split', g), w)
+    shutil.copy(TP55 + '/TPC.EXE', tpw)
+    shutil.copy(TP55 + '/TURBO.TPL', tpw)
+    env = dict(os.environ, P7=os.environ.get('P7', P7 + '/out/p7'))
+    res = []
+    for name in names:
+        rel = g + '/' + name
+        if os.environ.get('SWAGTRACE'):
+            print('part', rel, file=sys.stderr, flush=True)
+        crt = usescrt(tpw, name)
+        r = subprocess.run([DM, '-V', 'TPC.EXE', '/M', name + '.PAS'],
+                           cwd=tpw, capture_output=True, timeout=60)
+        if not os.path.exists(os.path.join(tpw, name + '.EXE')):
+            res.append({'file': rel, 'run': 'tp-nocompile'})
+            continue
+        r = subprocess.run([P7 + '/compile.sh', '--tp', name + '.PAS',
+                            name + '.s32x'], cwd=p7w, env=env,
+                           capture_output=True, timeout=120)
+        if r.returncode != 0:
+            res.append({'file': rel, 'run': 'p7-nocompile'})
+            continue
+        errf = os.path.join(work, 'tperr.txt')
+        def tprun():
+            if crt:
+                scr = os.path.join(tpw, 'screen.txt')
+                if os.path.exists(scr):
+                    os.remove(scr)
+                st, _ = timed([DM, '-j', '-m', '486', '-D', 'screen.txt',
+                               name + '.EXE'], tpw, RUNLIMIT, errf)
+                return st, (open(scr, 'rb').read()
+                            if os.path.exists(scr) else b'')
+            return timed([DM, '-j', '-m', '486', name + '.EXE'], tpw,
+                         RUNLIMIT, errf)
+        ts, to = tprun()
+        # dos-monster stops a program waiting for a key after its input
+        # is gone; under DOS it would wait (or, at NUL's end, loop): such
+        # a program needs input and is not compared here
+        if b'input exhausted' in open(errf, 'rb').read():
+            res.append({'file': rel, 'run': 'input', 'crt': crt})
+            continue
+        # twice: a program whose own two runs differ (the clock, a seed
+        # from it) is no question for p7
+        nondet = False
+        if ts not in ('timeout', 'flood'):
+            ts2, to2 = tprun()
+            nondet = (ts2, to2) != (ts, to)
+        os.environ['P7DELAY'] = '0'      # Crt's Delay: no waiting
+        # a Crt program's screen is played from all it sent, much of it
+        # cursor moves
+        ps, po = timed([ENGINE, name + '.s32x'], p7w, RUNLIMIT,
+                       flood=16 * FLOOD if crt else FLOOD)
+        if crt and ps not in ('timeout', 'flood'):
+            # its screen: each byte a character, written in UTF-8
+            po = subprocess.run([sys.executable, os.path.join(
+                P7, 'tests', 'ansiscreen.py')], input=po,
+                capture_output=True).stdout
+            po = bytes(ord(c) & 0xff for c in po.decode('utf-8'))
+        to = dosbytes(to)
+        po = po.replace(b'\0', b' ')      # DOS shows a NUL as a blank
+        to = RTERR.sub(r'\1.', to.decode('latin-1')).replace('\r\n', '\n')
+        po = RTERR.sub(r'\1.', po.decode('latin-1')).replace('\r\n', '\n')
+        keep = os.path.join(OUT, 'run', g)
+        os.makedirs(keep, exist_ok=True)
+        open(os.path.join(keep, name + '.tp'), 'w').write(to)
+        open(os.path.join(keep, name + '.p7'), 'w').write(po)
+        bad = ('timeout', 'flood')
+        if ts in bad and ps in bad:
+            v = 'both-' + ts if ts == ps else 'both-stopped'
+        elif ts in bad:
+            v = 'tp-' + ts
+        elif ps in bad:
+            v = 'p7-' + ps
+        elif nondet:
+            v = 'nondet'
+        elif ps == 204 and ts != 204:
+            # p7 checks a nil dereference; TP reads and writes at DS:0
+            v = 'nil'
+        elif to != po and readsclock(tpw):
+            v = 'clock'
+        elif to == po and ts == ps:
+            v = 'same'
+        elif to == po:
+            v = 'status'
+        else:
+            v = 'differ'
+        res.append({'file': rel, 'run': v, 'crt': crt,
+                    'tpst': ts, 'p7st': ps})
+    return res
+
+
+def runall(dirs):
+    tp, p7 = load('tp'), load('p7')
+    todo = {}
+    for f in tp:
+        if tp[f]['tp'] == 'ok' and tp[f].get('kind') == 'program' and \
+           p7.get(f, {}).get('p7') == 'ok':
+            g, n = f.split('/')
+            if not dirs or g.split('-')[0] in dirs:
+                todo.setdefault(g, []).append(n)
+    gs = sorted(todo)
+    works = [tempfile.mkdtemp(prefix='swagrun%d.' % i) for i in range(JOBS)]
+    def job(i):
+        return [r for k in range(i, len(gs), JOBS)
+                for r in run_group(gs[k], todo[gs[k]], works[i])]
+    with ThreadPoolExecutor(JOBS) as ex:
+        res = [r for rs in ex.map(job, range(JOBS)) for r in rs]
+    for w in works:
+        shutil.rmtree(w)
+    res.sort(key=lambda r: r['file'])
+    with open(os.path.join(OUT, 'run.jsonl'), 'w') as f:
+        for r in res:
+            f.write(json.dumps(r) + '\n')
+    from collections import Counter
+    print('run', Counter(r['run'] for r in res))
+
+
+RUNVERDICTS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           'run-verdicts.txt')
+
+
+def runcheck(update):
+    runall([])
+    now = {r['file']: r['run'] for r in
+           (json.loads(l) for l in open(os.path.join(OUT, 'run.jsonl')))}
+    old = {}
+    if os.path.exists(RUNVERDICTS):
+        for l in open(RUNVERDICTS):
+            if l.strip() and not l.startswith('#'):
+                f, v = l.split()
+                old[f] = v
+    worse = [f for f in old if old[f] == 'same' and now.get(f) != 'same']
+    better = [f for f in now if now[f] == 'same' and old.get(f) != 'same']
+    for f in worse:
+        print('WORSE  %s: %s' % (f, now.get(f, 'not run')))
+    for f in better:
+        print('better %s (was %s)' % (f, old.get(f, 'not run')))
+    if update:
+        with open(RUNVERDICTS, 'w') as o:
+            o.write('# swag.py runcheck: each program both compilers take, '
+                    'run with no input;\n# same: p7 printed what TP '
+                    'printed (docs/plans/swag.md, S3, the rest)\n')
+            for f in sorted(now):
+                o.write('%s %s\n' % (f, now[f]))
+        print('swag: run verdicts recorded')
+    elif worse:
+        sys.exit(1)
+
+
+def runreport(n):
+    from collections import defaultdict
+    rs = [json.loads(l) for l in open(os.path.join(OUT, 'run.jsonl'))]
+    by = defaultdict(list)
+    for r in rs:
+        by[r['run']].append(r)
+    for k in sorted(by, key=lambda k: -len(by[k])):
+        print('%4d %s' % (len(by[k]), k))
+        if k != 'same':
+            for r in by[k][:n]:
+                print('       %s%s' % (r['file'], ' (crt)' if r.get('crt')
+                                       else ''))
+
+
 def load(kind):
     return {r['file']: r for r in
             (json.loads(l) for l in open(os.path.join(OUT, kind + '.jsonl')))}
@@ -342,6 +614,15 @@ def report(n):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] == 'run':
+        runall(sys.argv[2:])
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == 'runcheck':
+        runcheck('--update' in sys.argv)
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == 'runreport':
+        runreport(int(sys.argv[2]) if len(sys.argv) > 2 else 10)
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == 'check':
         check('--update' in sys.argv)
         sys.exit(0)

@@ -2971,7 +2971,9 @@ begin
          getsym;
          expression(w);
          if host(w.typ) <> tint then error(30)
-      end else if turbo then
+      end else if turbo and n87 then
+         mkconst(w, tint, 23)        { $N+: the 8087's field }
+      else if turbo then
          mkconst(w, tint, 17)
       else
          mkconst(w, tint, 22);
