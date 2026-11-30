@@ -1535,6 +1535,9 @@ begin
       w := 0;
       if turbo and (host(x.typ) = tint) and (x.mode <> mconst) then
          w := owntype(x);
+      { loaded at its own width before it is widened: a byte read as an
+        integer reads its neighbour too (on S/370 the wrong end) }
+      if x.mode <> mconst then gload(x);
       x.typ := host(x.typ);
       if x.mode = mconst then begin
          if code = 6 then begin
