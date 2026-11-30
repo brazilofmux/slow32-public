@@ -562,11 +562,18 @@ begin
       typs[t].base := s
    end else if sy = sfile then begin
       getsym;
-      expect(sof, 22);
-      s := typeden;
-      if hasfile(s) then error(98);
-      t := newtype(ffile, filehdr + room(typs[s].size));
-      typs[t].base := s
+      if turbo and (sy <> sof) then begin
+         { Turbo's untyped file: records of a size reset gives }
+         t := newtype(ffile, filehdr + room(1));
+         typs[t].base := tbyte;
+         typs[t].lo := 2
+      end else begin
+         expect(sof, 22);
+         s := typeden;
+         if hasfile(s) then error(98);
+         t := newtype(ffile, filehdr + room(typs[s].size));
+         typs[t].base := s
+      end
    end
    else if sy = sident then begin
       s := declared;
@@ -1321,6 +1328,19 @@ begin
    end
 end;
 
+{ a file variable, the argument of a file procedure or function }
+procedure filearg(var f: item);
+begin
+   variable(f);
+   if not isfile(f.typ) then error(82)
+end;
+
+{ Turbo's $I+: after an I/O operation, its error ends the program }
+procedure iocheck;
+begin
+   if turbo and iochk then giochk
+end;
+
 procedure stdfunc(code: integer; var x: item);
 var
    f, n: item;
@@ -1339,7 +1359,21 @@ begin
          grandom(f, x, true);
          x.typ := treal
       end
-   end else if code >= 27 then begin  { Turbo's string functions }
+   end else if code = 31 then begin   { IOResult }
+      gioresult(x);
+      x.typ := tint16
+   end else if (code = 32) or (code = 33) then begin
+      { filepos, filesize }
+      expect(slparen, 16);
+      filearg(f);
+      expect(srparen, 17);
+      if code = 32 then gfilefn('p7_fpos ', f, x, false)
+      else gfilefn('p7_fsize', f, x, false);
+      gfree(f);
+      x.typ := tint;
+      iocheck
+   end else if (code >= 27) and (code <= 30) then begin
+      { Turbo's string functions }
       expect(slparen, 16);
       expression(x);
       if not strish(x) then error(29);
@@ -1423,7 +1457,8 @@ begin
          if not istext(f.typ) then error(83);
          gfilepred('p7_eoln ', f, x)
       end;
-      x.typ := tbool
+      x.typ := tbool;
+      iocheck
    end else begin
    expect(slparen, 16);
    expression(x);
@@ -1948,13 +1983,6 @@ begin
    end
 end;
 
-{ a file variable, the argument of a file procedure or function }
-procedure filearg(var f: item);
-begin
-   variable(f);
-   if not isfile(f.typ) then error(82)
-end;
-
 { the bytes of an element of array type t }
 function elsize(t: integer): integer;
 begin
@@ -2080,6 +2108,16 @@ begin
             end else
                error(29);
             assign(x, y)
+         end else if turbo then begin
+            { Turbo's typed file: a record from or to a variable }
+            if typs[f.typ].lo = 2 then error(29);
+            if not (x.mode in [mglob, mlocal, mind]) then error(74);
+            if x.typ <> typs[f.typ].base then
+               if not compatible(x.typ, typs[f.typ].base) or
+                  (typs[x.typ].size <> typs[typs[f.typ].base].size) then
+                  error(29);
+            if code <= 2 then gfilevar('p7_twr  ', f, x)
+            else gfilevar('p7_trd  ', f, x)
          end else if code <= 2 then begin
             gfbuf(f, b);
             b.typ := typs[f.typ].base;
@@ -2103,7 +2141,8 @@ begin
       if paren then expect(srparen, 17);
       if code = 2 then gfilecall('p7_wln  ', f)
       else if code = 6 then gfilecall('p7_rdln ', f);
-      gfree(f)
+      gfree(f);
+      iocheck
    end else if (code = 3) or (code = 4) then begin
       expect(slparen, 16);
       if code = 3 then begin           { new }
@@ -2221,6 +2260,51 @@ begin
       b.adr := 0;
       gval(x, y, b, text);
       expect(srparen, 17)
+   end else if (code >= 23) and (code <= 32) then begin
+      { Turbo's file procedures }
+      expect(slparen, 16);
+      filearg(f);
+      if (code = 23) or (code = 27) then begin    { assign, rename }
+         expect(scomma, 56);
+         expression(s);
+         if not strish(s) then error(108);
+         tostr(s);
+         if code = 23 then gfilestr2('p7_asgn ', f, s)
+         else gfilestr2('p7_ren  ', f, s)
+      end else if code = 29 then begin            { seek(f, n) }
+         expect(scomma, 56);
+         expression(y);
+         if host(y.typ) <> tint then error(30);
+         gload(y);
+         gfileint('p7_seek ', f, y)
+      end else if (code = 30) or (code = 31) then begin
+         { blockread, blockwrite(f, buf, count [, result]) }
+         expect(scomma, 56);
+         variable(x);
+         gaddr(x);
+         expect(scomma, 56);
+         expression(y);
+         if host(y.typ) <> tint then error(30);
+         gload(y);
+         if sy = scomma then begin
+            getsym;
+            variable(b);
+            if host(b.typ) <> tint then error(29);
+            gaddr(b);
+            b.mode := mind;
+            b.adr := 0
+         end else
+            mkconst(b, tint, 0);
+         if code = 30 then gblock('p7_blkrd', f, x, y, b)
+         else gblock('p7_blkwr', f, x, y, b)
+      end else if code = 24 then gfilecall('p7_close', f)
+      else if code = 25 then gfilecall('p7_apnd ', f)
+      else if code = 26 then gfilecall('p7_erase', f)
+      else if code = 28 then gfilecall('p7_flush', f)
+      else gfilecall('p7_trnc ', f);
+      gfree(f);
+      expect(srparen, 17);
+      if code <> 23 then iocheck
    end else if code = 16 then begin    { halt [(code)] }
       if sy = slparen then begin
          getsym;
@@ -2279,7 +2363,18 @@ begin
          if not isstring(s.typ) then error(108);
          gfname(f, s)
       end;
-      if code = 7 then
+      if turbo and (typs[f.typ].lo = 2) and (code <= 8) then begin
+         { Turbo's untyped file: its record size, 128 unless given }
+         if sy = scomma then begin
+            getsym;
+            expression(s);
+            if host(s.typ) <> tint then error(30)
+         end else
+            mkconst(s, tint, 128);
+         gload(s);
+         if code = 7 then gfileopenr('p7_reset', f, s)
+         else gfileopenr('p7_rwrt ', f, s)
+      end else if code = 7 then
          gfileopen('p7_reset', f, typs[typs[f.typ].base].size,
                    istext(f.typ))
       else if code = 8 then
@@ -2290,7 +2385,8 @@ begin
       else
          gfilecall('p7_put  ', f);
       gfree(f);
-      expect(srparen, 17)
+      expect(srparen, 17);
+      iocheck
    end
 end;
 
@@ -3522,6 +3618,35 @@ begin
    s := stdid('val      ', cstdproc);
    syms[s].val := 22;
    for i := 0 to 255 do tpstrs[i] := 0;
+   s := stdid('assign   ', cstdproc);
+   syms[s].val := 23;
+   s := stdid('close    ', cstdproc);
+   syms[s].val := 24;
+   s := stdid('append   ', cstdproc);
+   syms[s].val := 25;
+   s := stdid('erase    ', cstdproc);
+   syms[s].val := 26;
+   s := stdid('rename   ', cstdproc);
+   syms[s].val := 27;
+   s := stdid('flush    ', cstdproc);
+   syms[s].val := 28;
+   s := stdid('seek     ', cstdproc);
+   syms[s].val := 29;
+   s := stdid('blockread', cstdproc);
+   syms[s].val := 30;
+   nm := 'blockwrite';
+   idlen := 10;
+   for i := 1 to 10 do idbuf[i] := nm[i];
+   s := enter(cstdproc);
+   syms[s].val := 31;
+   s := stdid('truncate ', cstdproc);
+   syms[s].val := 32;
+   s := stdid('ioresult ', cstdfunc);
+   syms[s].val := 31;
+   s := stdid('filepos  ', cstdfunc);
+   syms[s].val := 32;
+   s := stdid('filesize ', cstdfunc);
+   syms[s].val := 33;
    randsym := stdid('randseed ', cvar);
    syms[randsym].typ := tint;
    syms[randsym].adr := gglobal(scalarsize)

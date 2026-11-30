@@ -1,8 +1,8 @@
 # Turbo Pascal in p7
 
-Status: **T0, T1 and T2 done (2026-11-30).**  Turbo mode exists, with
-Turbo's integers, everyday language and strings, and its tests are
-held to Turbo Pascal 5.5's own output.  p7 is ISO 7185 level 1 and
+Status: **T0 to T3 done (2026-11-30).**  Turbo mode exists, with
+Turbo's integers, everyday language, strings and files, and its tests
+are held to Turbo Pascal 5.5's own output.  p7 is ISO 7185 level 1 and
 self-hosted (`docs/plans/pascal.md`).  pasc370 carries it to MVS 3.8j,
 with the era's MVS extensions under `$E+`.
 
@@ -284,6 +284,41 @@ FPC's known differences written down.
 - **T3, Turbo files.**  `assign`, `close`, `append`, `erase`, `rename`,
   `IOResult` under `{$I-}`, `seek`/`filepos`/`filesize`, untyped files
   with `blockread`/`blockwrite`, and `read`/`write` of strings.
+
+  **Done (2026-11-30).**
+  - **Routines.**  `assign` (`''` is the console), `reset` and
+    `rewrite`, `append`, `close`, `erase`, `rename` and `flush`.
+    Typed files open for reading and writing both, with `read` and
+    `write` of whole records from and to variables, `seek`, `filepos`
+    and `filesize` in records, and writes into the middle.  Untyped
+    `file` has a record size given to `reset`/`rewrite` (128 if none)
+    and `blockread`/`blockwrite`, with or without a result count.
+    `truncate` is refused at run time (error 5): this host's stdio has
+    no way to shorten a file.
+  - **Errors, TP's way.**  An I/O error does not stop the program; it
+    sets a pending result, and later I/O does nothing until `IOResult`
+    is asked, the screen's included.  So TP prints `100` and not
+    `past end: 100`, and p7 does the same.  Under `{$I+}` the compiler
+    emits `p7_iochk` after each I/O operation, which ends the program
+    with `Runtime error 002 at line 26.`  The numbers are TP's: 2 not
+    found, 100 read past the end, 102 not assigned, 103 not open, 104
+    and 105 the wrong direction, 106 a bad number.  TP prints three
+    digits, and so does p7 now.
+  - **Edges, from TP's answers.**
+    - `seek` past the end is no error; a read there is.
+    - At the end of a text file, `read` of a char gives ^Z (26),
+      `eoln` and `eof` are true, and `readln` is no error.
+    - A text line ends at CR, an LF after it passed over (and at an LF
+      alone, which is how p7 writes them).
+    - A number followed by other characters is error 106.
+  - **The bytes agree.**  Records are laid out as TP lays them out, so
+    the files TP 5.5 and p7 write are byte for byte the same.  The
+    tests print a record file's bytes, and they match TP's, down to a
+    shorter string's leftover characters.  Reals aside: 8 bytes here,
+    6 in TP.
+  - **The oracle.**  These tests read and write named files, not the
+    console, so dos-monster's echo of console input does not come into
+    it.  `tpfile`, `tpfile2` and `tpcrlf` print what TP 5.5 prints.
 - **T4, units.**  `unit`, `interface`, `implementation`, `uses`, and
   initialisation parts, one pass at a time, as Turbo compiled them.  A
   compiled interface file plays the part of a `.TPU`; its format is

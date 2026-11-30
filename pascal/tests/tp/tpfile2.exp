@@ -1,0 +1,19 @@
+to the console
+6 FALSE
+-9 -6 -1 6 15 26 TRUE
+100
+seek far: 0
+seek end: 0 TRUE
+-9 -6 -1 -9 15 26 
+12 -7 TRUE
+a 97
+[bc]
+[last] TRUE TRUE
+26
+TRUE
+103
+105 0
+2
+now halting
+Runtime error 002 at 0000:07BB.
+exit 2

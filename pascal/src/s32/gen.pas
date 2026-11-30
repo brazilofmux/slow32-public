@@ -1436,6 +1436,78 @@ begin
    gfree(s)
 end;
 
+{ ---------------------------------------------- Turbo's file routines }
+
+{ o(f, s): s a Turbo string (assign, rename) }
+procedure gfilestr2(o: opname; var f, s: item);
+begin
+   gaddrto(3, f);
+   gaddrto(4, s);
+   gcallrt(o);
+   gfree(s)
+end;
+
+{ o(f, n), n loaded (seek) }
+procedure gfileint(o: opname; var f, n: item);
+begin
+   gaddrto(3, f);
+   emitr('add     ', 4, n.r, 0);
+   gcallrt(o);
+   freereg(n.r)
+end;
+
+{ o(f, x): x a variable, by its address (a typed file's read and
+  write) }
+procedure gfilevar(o: opname; var f, x: item);
+begin
+   gaddrto(3, f);
+   gaddrto(4, x);
+   gcallrt(o);
+   gfree(x)
+end;
+
+{ reset or rewrite of an untyped file, its record size n loaded }
+procedure gfileopenr(o: opname; var f, n: item);
+begin
+   gaddrto(3, f);
+   emitr('add     ', 4, n.r, 0);
+   loadimm(5, 0);
+   gcallrt(o);
+   freereg(n.r)
+end;
+
+{ blockread or blockwrite(f, x, n, got): x's address in a register, n
+  loaded, got a variable's address (mode mind) or the constant 0 }
+procedure gblock(o: opname; var f, x, n, got: item);
+begin
+   gaddrto(3, f);
+   emitr('add     ', 4, x.r, 0);
+   emitr('add     ', 5, n.r, 0);
+   if got.mode = mconst then emitr('add     ', 6, 0, 0)
+   else emitr('add     ', 6, got.r, 0);
+   gcallrt(o);
+   if got.mode <> mconst then freereg(got.r);
+   freereg(n.r);
+   freereg(x.r)
+end;
+
+{ Turbo's IOResult }
+procedure gioresult(var x: item);
+begin
+   gcallrt('p7_iores');
+   x.r := getreg;
+   emitr('add     ', x.r, 1, 0);
+   x.mode := mreg;
+   x.pk := false
+end;
+
+{ $I+: after an I/O operation, its error ends the program }
+procedure giochk;
+begin
+   loadimm(3, symline);
+   gcallrt('p7_iochk')
+end;
+
 { a string function's result: a temporary made before the call, its
   address the hidden last argument word }
 procedure gstrresult(var t: item);

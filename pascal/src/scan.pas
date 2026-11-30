@@ -258,10 +258,11 @@ begin
       rangecheck := on
    else if c = 'v' then
       vstrict := on
-   else if (c = 'b') or (c = 'i') then begin
-      { complete boolean evaluation, and I/O errors left to
-        IOResult: not yet }
-      if (c = 'b') = on then error(110)
+   else if c = 'i' then
+      iochk := on
+   else if c = 'b' then begin
+      { complete boolean evaluation: not yet }
+      if on then error(110)
    end else if (c <> 'a') and (c <> 'd') and (c <> 'e') and
                (c <> 'f') and (c <> 'l') and (c <> 'n') and
                (c <> 'o') and (c <> 's') then
@@ -779,6 +780,7 @@ begin
    rangecheck := true;
    begun := false;
    vstrict := true;
+   iochk := true;
    setkw(1, 'and      ', sand);
    setkw(2, 'array    ', sarray);
    setkw(3, 'begin    ', sbegin);
