@@ -138,22 +138,71 @@ end;
 
 { ------------------------------------------------------------ scanner }
 
-procedure nextch;
+{ the line (or piece) in srcline, to the listing: its number, or
+  blanks for a long line's later pieces }
+procedure listline;
+var
+   i: integer;
 begin
+   if srccont then write(output, ' ':6) else write(output, lineno:6);
+   write(output, '  ');
+   for i := 1 to srclen do write(output, srcline[i]);
+   writeln(output)
+end;
+
+{ the next piece of src into srcline: up to linemax characters, the
+  rest of the line left for the next }
+procedure readline(cont: boolean);
+var
+   c: char;
+begin
+   srclen := 0;
+   srcpos := 1;
+   srccont := cont;
+   while not eof(src) and not eoln(src) and (srclen < linemax) do begin
+      read(src, c);
+      if ord(c) < ord(' ') then c := ' ';    { tabs and the like }
+      srclen := srclen + 1;
+      srcline[srclen] := c
+   end;
+   srcmore := false;
+   if not eof(src) then
+      if eoln(src) then readln(src)
+      else srcmore := true;
+   if listing then listline
+end;
+
+{ ch := the next character of src, a blank at a line end }
+procedure nextch;
+var
+   done: boolean;
+begin
+   if not atend and needline then begin
+      needline := false;
+      if eof(src) then atend := true else readline(false)
+   end;
    if atend then
       ch := ' '
-   else if eof(src) then begin
-      atend := true;
-      ch := ' '
-   end else if eoln(src) then begin
-      readln(src);
-      { a line is counted only if more follows: run-time libraries
-        differ on whether a last line without a line end has one }
-      if not eof(src) then lineno := lineno + 1;
-      ch := ' '
-   end else begin
-      read(src, ch);
-      if ord(ch) < ord(' ') then ch := ' '    { tabs and the like }
+   else begin
+      repeat
+         done := true;
+         if srcpos > srclen then
+            if srcmore then begin
+               readline(true);
+               done := false
+            end
+      until done;
+      if srcpos <= srclen then begin
+         ch := srcline[srcpos];
+         srcpos := srcpos + 1
+      end else begin
+         { the line end.  A line is counted only if more follows:
+           run-time libraries differ on whether a last line without a
+           line end has one }
+         needline := true;
+         if not eof(src) then lineno := lineno + 1;
+         ch := ' '
+      end
    end
 end;
 
@@ -191,6 +240,12 @@ begin
             nextch;
             if (ch = '+') or (ch = '-') then begin
                if c = 'e' then extend := ch = '+';
+               if c = 'l' then begin
+                  { the line holding the comment was read before
+                    the listing began }
+                  if (ch = '+') and not listing then listline;
+                  listing := ch = '+'
+               end;
                nextch;
                more := ch = ',';
                if more then nextch
@@ -611,6 +666,12 @@ begin
    symline := 1;
    prevline := 1;
    atend := false;
+   needline := true;
+   srclen := 0;
+   srcpos := 1;
+   srcmore := false;
+   srccont := false;
+   listing := false;
    pending := false;
    ch := ' ';
    pooltop := 0;

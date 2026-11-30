@@ -39,6 +39,8 @@ const
    maxidlen = 250;     { significant characters in an identifier: all of
                          them }
    strmax = 1024;      { characters in a string constant }
+   linemax = 256;      { characters of a source line read at a time;
+                         a longer line comes in pieces }
    poolmax = 200000;   { characters of all identifiers in scope }
    symmax = 8000;      { identifiers in scope }
    typmax = 4000;      { types }

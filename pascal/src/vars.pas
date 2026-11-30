@@ -3,6 +3,16 @@ var
    { the scanner }
    ch: char;                 { the character after the current symbol }
    atend: boolean;           { src is exhausted }
+   { the source line being scanned (or a piece of a long one), read
+     whole so that a listing shows it before any error in it }
+   srcline: array [1..linemax] of char;
+   srclen, srcpos: integer;  { its length, and the next character }
+   srcmore: boolean;         { the line goes on past this piece }
+   srccont: boolean;         { this piece is not the line's first }
+   needline: boolean;        { the line end was taken: read the next }
+   listing: boolean;         { each line goes to output as it is read
+                               (a target sets it in ginit, a source
+                               with $L+) }
    lineno: integer;          { the line ch is on }
    sy: symbol;               { the current symbol }
    symline: integer;         { the line it started on }

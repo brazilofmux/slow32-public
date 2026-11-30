@@ -368,5 +368,14 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
     (error 107).  `compile.sh prog.pas out.s32x unit.pas ...` links
     segments, and a test's `NAME.seg` is linked with `NAME.pas`.
     Hand-checked tests are in `tests/ext` and `tests/exterr`.
+- **Listing (2026-11-30), for pasc370:** `listing` (vars.pas), set by a
+  target's `ginit` or a `$L+` option (and cleared by `$L-`).  It writes
+  each source line to `output` as it is read, as the number (6 wide), two
+  blanks, then the line, so an error's message follows the line it is
+  in.  The scanner now reads a line whole into `srcline` (pieces of
+  `linemax` for a longer one, listed as continuations) and serves
+  characters from it.  Old and new p7 give the same bytes on all 547
+  sources at hand.  Stanford's and P4's `l+` is the same letter, so
+  P4's `pint.pas` lists.
 - **After:** the optimiser, then pc370.  Turbo Pascal grows on top, one
   feature at a time, each with its own oracle.
