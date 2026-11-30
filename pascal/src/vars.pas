@@ -135,5 +135,8 @@ var
      tint16 }
    tshort, tbyte, tint16, tword: integer;
    randsym: integer;         { Turbo's RandSeed }
+   tpstrs: array [0..255] of integer;   { Turbo's string[n] types }
+   vstrict: boolean;         { Turbo's $V: a var string parameter's
+                               actual has its very length }
    { each open block's label before its epilogue: Turbo's exit }
    exitlab: array [0..scopemax] of integer;

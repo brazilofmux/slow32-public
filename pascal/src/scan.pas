@@ -127,7 +127,8 @@ begin
   108: write(output, 'file name must be a string');
   109: write(output, 'invalid compiler directive');
   110: write(output, 'compiler directive not supported yet');
-  111: write(output, 'goto out of a routine')
+  111: write(output, 'goto out of a routine');
+  112: write(output, 'invalid string length')
    end
 end;
 
@@ -255,13 +256,15 @@ begin
       end
    end else if c = 'r' then
       rangecheck := on
+   else if c = 'v' then
+      vstrict := on
    else if (c = 'b') or (c = 'i') then begin
       { complete boolean evaluation, and I/O errors left to
         IOResult: not yet }
       if (c = 'b') = on then error(110)
    end else if (c <> 'a') and (c <> 'd') and (c <> 'e') and
                (c <> 'f') and (c <> 'l') and (c <> 'n') and
-               (c <> 'o') and (c <> 's') and (c <> 'v') then
+               (c <> 'o') and (c <> 's') then
       error(109)
 end;
 
@@ -409,6 +412,7 @@ begin
                   if key = 'shl      ' then sy := sshl
                   else if key = 'shr      ' then sy := sshr
                   else if key = 'xor      ' then sy := sxor
+                  else if key = 'string   ' then sy := sstrkw
             end
          end else if turbo and (ch = '$') then begin
             { Turbo's hexadecimal: up to 32 bits, two's complement }
@@ -548,7 +552,8 @@ begin
             { Turbo: 'abc'#13#10'def' is one string }
             until not (turbo and ((ch = '#') or (ch = '''')));
             done := true;
-            if strlen = 0 then error(89);
+            { Turbo has the empty string }
+            if (strlen = 0) and not turbo then error(89);
             sy := sstring
          end else if ch = '{' then begin
             nextch;
@@ -773,6 +778,7 @@ begin
    turbo := false;
    rangecheck := true;
    begun := false;
+   vstrict := true;
    setkw(1, 'and      ', sand);
    setkw(2, 'array    ', sarray);
    setkw(3, 'begin    ', sbegin);

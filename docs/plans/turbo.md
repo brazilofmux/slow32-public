@@ -1,8 +1,8 @@
 # Turbo Pascal in p7
 
-Status: **T0 and T1 done (2026-11-30).**  Turbo mode exists, with
-Turbo's integers and everyday language, and its tests are held to
-Turbo Pascal 5.5's own output.  p7 is ISO 7185 level 1 and
+Status: **T0, T1 and T2 done (2026-11-30).**  Turbo mode exists, with
+Turbo's integers, everyday language and strings, and its tests are
+held to Turbo Pascal 5.5's own output.  p7 is ISO 7185 level 1 and
 self-hosted (`docs/plans/pascal.md`).  pasc370 carries it to MVS 3.8j,
 with the era's MVS extensions under `$E+`.
 
@@ -235,6 +235,52 @@ FPC's known differences written down.
 - **T2, strings.**  `string` and `string[n]`, length-prefixed: `s[0]`,
   `length`, `+`, `copy`, `pos`, `insert`, `delete`, `concat`, `str`,
   `val`, comparisons, and passing strings to and from `char`.
+
+  **Done (2026-11-30).**
+  - **The type.**  `string[n]` (1 to 255) and `string`: a length byte
+    and n characters (`sizeof` is n + 1), in variables, records,
+    arrays, typed constants and parameters.  `s[i]` is a char, and
+    `s[0]` the length byte.  `''` is the empty string.
+  - **Values.**  A string value that is not a variable's is made in a
+    256-byte stack temporary, released with the statement, as set
+    temporaries are.  A char, a literal or a packed char array is
+    made a string when an operator, an assignment or a parameter wants
+    one (`tostr`).  The left operand is converted in `leftop`, before
+    the right is parsed, so p7's register stack stays in order.  A
+    char compared with a string stays in its register and goes to the
+    run-time as a char, so `ch = 'a'` keeps its ordinal comparison.
+  - **Operations.**  `+` (cut at 255), the six relations
+    (lexicographic, then by length), and assignment cut to the
+    target's length.  The functions are `length`, `copy`, `pos` and
+    `concat`; the procedures `insert`, `delete`, `str` (integers, and
+    reals in TP's write format) and `val` (integers, `$` hexadecimal,
+    reals; the code is the first wrong character's position).
+    `write`, and `read` up to the line end, of strings.
+  - **Parameters and results.**  A value string parameter is passed by
+    address and copied by the callee only as long as it is.  A `var`
+    string parameter takes a string of its very length under `$V+`
+    (TP's default, its error 26), and any string under `$V-`.  A
+    string function's result goes to a temporary the caller makes
+    before it keeps its registers; its address is a hidden last
+    parameter word.
+  - **TP 5.5's edges, taken from its answers.**
+    - `pos('', s)` is 1, and 0 when `s` is empty.
+    - `copy(s, 0, n)` starts at 1.
+    - `delete(s, 0, n)` counts its run from 0, so it removes `n - 1`
+      characters.
+    - `insert` cuts to the target's length.
+    - `val` sets the variable to 0 on an error, takes leading blanks,
+      and gives code 1 for an empty string.
+    - `val('-5', w)` for a word gives 65531.
+  - **Run-time.**  `p7_sasg`, `p7_sarr`, `p7_scat`, `p7_tcmp`,
+    `p7_ccmp`, `p7_copy`, `p7_pos`, `p7_ins`, `p7_del`, `p7_stri`,
+    `p7_strr`, `p7_vali`, `p7_valr`, `p7_wrt` and `p7_rdt`.
+  - **Tests.**  `tpstr` and `tpstr2` print what TP 5.5 prints.
+    `tpread` is hand-checked, since dos-monster echoes console input.
+    Four refusals agree with TP's errors 25 and 26.
+  - **Not yet:** constant expressions of strings (`const ab = 'a' +
+    'b'`); string arrays and records compared as wholes; procedural
+    parameters of string functions.
 - **T3, Turbo files.**  `assign`, `close`, `append`, `erase`, `rename`,
   `IOResult` under `{$I-}`, `seek`/`filepos`/`filesize`, untyped files
   with `blockread`/`blockwrite`, and `read`/`write` of strings.

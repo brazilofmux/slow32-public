@@ -13,6 +13,17 @@
  *   p7_rand(s, n), p7_randr(s), p7_randz(s)   Turbo's random(n), random
  *                            and randomize, s the address of RandSeed
  *   p7_int(x), p7_frac(x)    Turbo's int and frac
+ *
+ * Turbo strings: a length byte, then up to 255 characters; d holds at most
+ * max of them.  Their behaviour at the edges is TP 5.5's.
+ *   p7_sasg(d, max, s)       d := s            p7_sarr(d, a, n)  d := a[1..n]
+ *   p7_scat(d, a, b)         d := a + b (d may be a)
+ *   p7_tcmp(a, b), p7_ccmp(c, b)   <0, 0, >0; c a char
+ *   p7_copy(d, s, i, n)      d := copy(s, i, n)   p7_pos(sub, s)
+ *   p7_ins(x, d, max, i)     insert(x, d, i)      p7_del(d, i, n)
+ *   p7_stri(v, w, d, max), p7_strr(x, w, dg, d, max)   str
+ *   p7_vali(s, &code), p7_valr(s, &code)   val
+ *   p7_wrt(s, w, f), p7_rdt(f, d, max)   write and read of a string
  *   p7_fname(f, s, n)        f is named by the string s of n characters,
  *                            trailing blanks dropped (reset(f, s) under $E+)
  *   p7_done()                the program ends normally: every file closed
@@ -153,6 +164,221 @@ double p7_frac(double x)
     return x - p7_int(x);
 }
 
+/* ------------------------------------------------------ Turbo strings */
+
+typedef unsigned char tstr;
+
+void p7_sasg(tstr *d, int max, const tstr *s)
+{
+    int n = s[0] < max ? s[0] : max;
+    memmove(d + 1, s + 1, (size_t)n);
+    d[0] = (tstr)n;
+}
+
+void p7_sarr(tstr *d, const char *a, int n)
+{
+    if (n > 255)
+        n = 255;
+    memmove(d + 1, a, (size_t)n);
+    d[0] = (tstr)n;
+}
+
+void p7_scat(tstr *d, const tstr *a, const tstr *b)
+{
+    int na = a[0], nb = b[0];
+    if (na + nb > 255)
+        nb = 255 - na;
+    memmove(d + 1 + na, b + 1, (size_t)nb);
+    if (d != a)
+        memmove(d + 1, a + 1, (size_t)na);
+    d[0] = (tstr)(na + nb);
+}
+
+int p7_tcmp(const tstr *a, const tstr *b)
+{
+    int i, n = a[0] < b[0] ? a[0] : b[0];
+    for (i = 1; i <= n; i++)
+        if (a[i] != b[i])
+            return a[i] < b[i] ? -1 : 1;
+    return a[0] - b[0];
+}
+
+int p7_ccmp(int c, const tstr *b)
+{
+    tstr a[2];
+    a[0] = 1;
+    a[1] = (tstr)c;
+    return p7_tcmp(a, b);
+}
+
+void p7_copy(tstr *d, const tstr *s, int i, int n)
+{
+    if (i < 1)
+        i = 1;
+    if (i > s[0] || n < 0)
+        n = 0;
+    else if (n > s[0] - i + 1)
+        n = s[0] - i + 1;
+    memmove(d + 1, s + i, (size_t)n);
+    d[0] = (tstr)n;
+}
+
+int p7_pos(const tstr *sub, const tstr *s)
+{
+    int i, n = sub[0];
+    if (s[0] == 0)
+        return 0;
+    if (n == 0)
+        return 1;           /* TP 5.5's answers, both */
+    for (i = 1; i + n - 1 <= s[0]; i++)
+        if (memcmp(s + i, sub + 1, (size_t)n) == 0)
+            return i;
+    return 0;
+}
+
+void p7_ins(const tstr *x, tstr *d, int max, int i)
+{
+    tstr t[512];
+    int n = d[0], k;
+    if (i < 1)
+        i = 1;
+    if (i > n + 1)
+        i = n + 1;
+    memcpy(t, d + 1, (size_t)(i - 1));
+    memcpy(t + i - 1, x + 1, x[0]);
+    memcpy(t + i - 1 + x[0], d + i, (size_t)(n - i + 1));
+    k = n + x[0];
+    if (k > max)
+        k = max;
+    memcpy(d + 1, t, (size_t)k);
+    d[0] = (tstr)k;
+}
+
+void p7_del(tstr *d, int i, int n)
+{
+    int len = d[0];
+    if (i < 1) {            /* TP 5.5 counts the run from i all the same */
+        n += i - 1;
+        i = 1;
+    }
+    if (i > len || n <= 0)
+        return;
+    if (n > len - i + 1)
+        n = len - i + 1;
+    memmove(d + i, d + i + n, (size_t)(len - i - n + 1));
+    d[0] = (tstr)(len - n);
+}
+
+static void tostr(tstr *d, int max, const char *buf, int n, int w)
+{
+    tstr t[256];
+    int pad = w > n ? w - n : 0, k;
+    if (pad + n > 255)
+        pad = 255 - n;
+    memset(t + 1, ' ', (size_t)pad);
+    memcpy(t + 1 + pad, buf, (size_t)n);
+    k = pad + n;
+    t[0] = (tstr)k;
+    p7_sasg(d, max, t);
+}
+
+void p7_stri(int v, int w, tstr *d, int max)
+{
+    char buf[16];
+    int n = sprintf(buf, "%d", v);
+    tostr(d, max, buf, n, w);
+}
+
+static int tpreal(double x, int w, int d, char *buf);
+
+void p7_strr(double x, int w, int dg, tstr *d, int max)
+{
+    char buf[400];
+    int n;
+    if (dg == -2147483647)
+        dg = -1;
+    n = tpreal(x, w, dg, buf);
+    tostr(d, max, buf, n, w);
+}
+
+/* val: a number in s, leading blanks allowed; *code is 0, or the
+   position of the first character that is wrong (and the value 0) */
+int p7_vali(const tstr *s, int *code)
+{
+    int i = 1, n = s[0], neg = 0, any = 0, hex = 0;
+    unsigned v = 0;
+    while (i <= n && s[i] == ' ')
+        i++;
+    if (i <= n && (s[i] == '+' || s[i] == '-'))
+        neg = s[i++] == '-';
+    if (i <= n && s[i] == '$') {
+        hex = 1;
+        i++;
+    }
+    for (; i <= n; i++) {
+        int c = s[i], dgt;
+        if (c >= '0' && c <= '9')
+            dgt = c - '0';
+        else if (hex && c >= 'a' && c <= 'f')
+            dgt = c - 'a' + 10;
+        else if (hex && c >= 'A' && c <= 'F')
+            dgt = c - 'A' + 10;
+        else
+            break;
+        v = v * (hex ? 16u : 10u) + (unsigned)dgt;
+        any = 1;
+    }
+    if (i <= n || !any) {
+        *code = i;
+        return 0;
+    }
+    *code = 0;
+    return neg ? (int)(0u - v) : (int)v;
+}
+
+double p7_valr(const tstr *s, int *code)
+{
+    char buf[257];
+    int i = 1, n = s[0], k = 0, digits = 0;
+    while (i <= n && s[i] == ' ')
+        i++;
+    if (i <= n && (s[i] == '+' || s[i] == '-'))
+        buf[k++] = (char)s[i++];
+    while (i <= n && s[i] >= '0' && s[i] <= '9') {
+        buf[k++] = (char)s[i++];
+        digits = 1;
+    }
+    if (i <= n && s[i] == '.') {
+        buf[k++] = (char)s[i++];
+        while (i <= n && s[i] >= '0' && s[i] <= '9') {
+            buf[k++] = (char)s[i++];
+            digits = 1;
+        }
+    }
+    if (digits && i <= n && (s[i] == 'e' || s[i] == 'E')) {
+        int j = i + 1, ed = 0;
+        buf[k++] = 'e';
+        if (j <= n && (s[j] == '+' || s[j] == '-'))
+            buf[k++] = (char)s[j++];
+        while (j <= n && s[j] >= '0' && s[j] <= '9') {
+            buf[k++] = (char)s[j++];
+            ed = 1;
+        }
+        if (!ed) {
+            *code = j;
+            return 0;
+        }
+        i = j;
+    }
+    if (i <= n || !digits) {
+        *code = i;
+        return 0;
+    }
+    buf[k] = 0;
+    *code = 0;
+    return strtod(buf, 0);
+}
+
 void p7_fbind(p7file *f, int k)
 {
     f->arg = k;
@@ -282,6 +508,12 @@ void p7_wrb(int b, int w, p7file *f)
         p7_wrs(b ? "TRUE" : "FALSE", b ? 4 : 5, w, f);
     else
         p7_wrs(b ? "True" : "False", b ? 4 : 5, w, f);
+}
+
+/* Turbo's write of a string, padded on the left to w */
+void p7_wrt(const tstr *s, int w, p7file *f)
+{
+    p7_wrs((const char *)s + 1, s[0], w, f);
 }
 
 void p7_wln(p7file *f)
@@ -680,6 +912,21 @@ int p7_eof(p7file *f)
         return 1;
     fill(f);
     return f->state == 2;
+}
+
+/* Turbo's read of a string: the characters up to the line end (not taken),
+   at most max of them */
+void p7_rdt(p7file *f, tstr *d, int max)
+{
+    int n = 0;
+    while (n < max) {
+        fill(f);
+        if (f->state == 2 || f->eoln)
+            break;
+        d[++n] = f->buf[0];
+        f->state = 0;
+    }
+    d[0] = (tstr)n;
 }
 
 int p7_eoln(p7file *f)

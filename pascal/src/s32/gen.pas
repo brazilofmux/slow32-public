@@ -1165,15 +1165,270 @@ begin
 end;
 
 { a set temporary, uninitialised }
-procedure gtemp(var x: item);
+{ a temporary of n bytes on the stack, released with the statement }
+procedure gtempn(var x: item; n: integer);
 begin
-   addimm(29, 29, -32);
-   depth := depth + 32;
+   n := (n + 3) div 4 * 4;
+   addimm(29, 29, -n);
+   depth := depth + n;
    x.mode := mtemp;
    x.adr := depth;
    x.r := 0;
    x.pk := false
 end;
+
+procedure gtemp(var x: item);
+begin
+   gtempn(x, 32)
+end;
+
+{ ------------------------------------------------- Turbo's strings }
+
+{ A Turbo string is a length byte and up to 255 characters.  A string
+  value that is not a variable's is made in a 256-byte temporary (t,
+  typed by the front end); the operations are run-time routines. }
+
+{ t := a string of the one character in register x.r }
+procedure gstrchar(var x, t: item);
+begin
+   gtempn(t, 256);
+   gaddrto(1, t);
+   emiti('addi    ', 2, 0, 1);
+   emitst('stb     ', 1, 0, 2);
+   emitst('stb     ', 1, 1, x.r);
+   freereg(x.r)
+end;
+
+{ t := the n characters at x (a packed array of char) as a string }
+procedure gstrarr(var x, t: item; n: integer);
+begin
+   gtempn(t, 256);
+   gaddrto(3, t);
+   gaddrto(4, x);
+   loadimm(5, n);
+   gcallrt('p7_sarr ');
+   gfree(x)
+end;
+
+{ t := the empty string, as data }
+procedure gstrempty(var t: item);
+var
+   n: integer;
+begin
+   n := gdatabegin;
+   gdatum(1, 0);
+   gdataend;
+   t.mode := mglob;
+   t.adr := n;
+   t.r := 0;
+   t.pk := false
+end;
+
+{ x := x + y: into x if it is a temporary, else into a new one }
+procedure gstrcat(var x, y: item);
+var
+   d: item;
+begin
+   if x.mode = mtemp then d := x else gtempn(d, 256);
+   gaddrto(3, d);
+   gaddrto(4, x);
+   gaddrto(5, y);
+   gcallrt('p7_scat ');
+   gfree(y);
+   gfree(x);
+   x := d
+end;
+
+{ x := (x op y), two strings, or (charx true) the char in x.r and the
+  string y }
+procedure gstrcmp(op: symbol; var x, y: item; charx: boolean);
+var
+   z: item;
+begin
+   { a char constant was never loaded }
+   if not charx then gaddrto(3, x)
+   else if x.mode = mconst then loadimm(3, x.val)
+   else emitr('add     ', 3, x.r, 0);
+   gaddrto(4, y);
+   if charx then gcallrt('p7_ccmp ') else gcallrt('p7_tcmp ');
+   gfree(y);
+   if not charx then gfree(x)
+   else if x.mode <> mconst then freereg(x.r);
+   x.r := getreg;
+   emitr('add     ', x.r, 1, 0);
+   x.mode := mreg;
+   x.pk := false;
+   z.mode := mconst;
+   z.typ := x.typ;
+   z.val := 0;
+   z.lev := 0;
+   z.adr := 0;
+   z.r := 0;
+   z.pk := false;
+   gop(op, x, z)
+end;
+
+{ x := y, strings, x holding at most n characters }
+procedure gstrasg(var x, y: item; n: integer);
+begin
+   gaddrto(3, x);
+   loadimm(4, n);
+   gaddrto(5, y);
+   gcallrt('p7_sasg ');
+   gfree(y);
+   gfree(x)
+end;
+
+{ a string parameter's value, copied into its frame place local from
+  the address in its parameter word slot }
+procedure gstrcopyin(slot, local, n: integer);
+begin
+   addimm(3, 30, local);
+   loadimm(4, n);
+   memop(true, 'ldw     ', 5, 30, slot);
+   gcallrt('p7_sasg ')
+end;
+
+{ write(f, x: w), x a string, w loaded }
+procedure gwrtstr(var x, w, f: item);
+begin
+   gaddrto(3, x);
+   emitr('add     ', 4, w.r, 0);
+   gaddrto(5, f);
+   gcallrt('p7_wrt  ');
+   freereg(w.r);
+   gfree(x)
+end;
+
+{ read(f, x), x a string variable of at most n characters }
+procedure gfilestr(var f, x: item; n: integer);
+begin
+   gaddrto(3, f);
+   gaddrto(4, x);
+   loadimm(5, n);
+   gcallrt('p7_rdt  ');
+   gfree(x)
+end;
+
+{ x := copy(x, i, n), i and n loaded above x }
+procedure gstrcopy(var x, i, n: item);
+var
+   d: item;
+begin
+   gtempn(d, 256);
+   gaddrto(3, d);
+   gaddrto(4, x);
+   emitr('add     ', 5, i.r, 0);
+   emitr('add     ', 6, n.r, 0);
+   gcallrt('p7_copy ');
+   freereg(n.r);
+   freereg(i.r);
+   gfree(x);
+   x := d
+end;
+
+{ x := pos(x, y), strings }
+procedure gstrpos(var x, y: item);
+begin
+   gaddrto(3, x);
+   gaddrto(4, y);
+   gcallrt('p7_pos  ');
+   gfree(y);
+   gfree(x);
+   x.r := getreg;
+   emitr('add     ', x.r, 1, 0);
+   x.mode := mreg;
+   x.pk := false
+end;
+
+{ insert(x, s, i): s a variable of at most n characters, i loaded }
+procedure gstrins(var x, s, i: item; n: integer);
+begin
+   gaddrto(3, x);
+   gaddrto(4, s);
+   loadimm(5, n);
+   emitr('add     ', 6, i.r, 0);
+   gcallrt('p7_ins  ');
+   freereg(i.r);
+   gfree(s);
+   gfree(x)
+end;
+
+{ delete(s, i, n), i and n loaded }
+procedure gstrdel(var s, i, n: item);
+begin
+   gaddrto(3, s);
+   emitr('add     ', 4, i.r, 0);
+   emitr('add     ', 5, n.r, 0);
+   gcallrt('p7_del  ');
+   freereg(n.r);
+   freereg(i.r);
+   gfree(s)
+end;
+
+{ str(x: w: d, s): x an integer (w loaded, d unused) or a real pair (w
+  and d loaded), s a variable of at most n characters }
+procedure gstrstr(var x, w, d, s: item; n: integer; real: boolean);
+begin
+   if real then begin
+      emitr('add     ', 3, x.r, 0);
+      emitr('add     ', 4, x.r + 1, 0);
+      emitr('add     ', 5, w.r, 0);
+      emitr('add     ', 6, d.r, 0);
+      gaddrto(7, s);
+      loadimm(8, n);
+      gcallrt('p7_strr ')
+   end else begin
+      emitr('add     ', 3, x.r, 0);
+      emitr('add     ', 4, w.r, 0);
+      gaddrto(5, s);
+      loadimm(6, n);
+      gcallrt('p7_stri ')
+   end;
+   gfree(s);
+   if real then freereg(d.r);
+   freereg(w.r);
+   if real then freepair(x.r) else freereg(x.r)
+end;
+
+{ val(s, v, c): each an address in a register (mode mind, adr 0), in
+  that order; v takes the number as wide as its type, c the position
+  of the first wrong character or 0 }
+procedure gval(var s, v, c: item; real: boolean);
+var
+   ld, st: opname;
+begin
+   gaddrto(3, s);
+   gaddrto(4, c);
+   if real then begin
+      gcallrt('p7_valr ');
+      emitst('stw     ', v.r, 0, 1);
+      emitst('stw     ', v.r, 4, 2)
+   end else begin
+      gcallrt('p7_vali ');
+      ldst(v, ld, st);
+      emitst(st, v.r, 0, 1)
+   end;
+   freereg(c.r);
+   freereg(v.r);
+   gfree(s)
+end;
+
+{ a string function's result: a temporary made before the call, its
+  address the hidden last argument word }
+procedure gstrresult(var t: item);
+begin
+   gtempn(t, 256)
+end;
+
+procedure gstrarg(var t: item);
+var
+   r: integer;
+begin
+   r := getreg;
+   gaddrto(r, t)
+end;
+
 
 { the static link for a routine whose body is at level body, into r2 }
 procedure gstatlink(body: integer);
