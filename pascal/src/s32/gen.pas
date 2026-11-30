@@ -1018,6 +1018,12 @@ begin
    x.pk := false
 end;
 
+{ the frame offset of a function's result }
+function gresultslot: integer;
+begin
+   gresultslot := offres
+end;
+
 { the address of parameter word k of nw }
 function gparadr(k, nw: integer): integer;
 begin

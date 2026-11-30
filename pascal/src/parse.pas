@@ -1729,7 +1729,7 @@ begin
             syms[s].resset := true;
             x.mode := mlocal;
             x.lev := syms[s].lev + 1;
-            x.adr := offres;
+            x.adr := gresultslot;
             x.typ := syms[s].typ;
             x.r := 0;
             x.pk := false;
