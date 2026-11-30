@@ -1,6 +1,7 @@
 # pascal — p7, ISO 7185 Pascal for SLOW-32
 
-Status: **M5 (2026-11-29): p7 compiles itself, and all of ISO 7185 level 0.  The Pascal
+Status: **M6 (2026-11-29): p7 compiles itself and Pascal-P5, and all of
+ISO 7185 level 0.  The Pascal
 Acceptance Test (Pascal-P5's iso7185pat.pas, 3,725 lines through every
 feature of the standard) compiles, runs, and prints exactly what P5 itself
 prints, line for line; every compile-time error of P5's rejection test
@@ -22,6 +23,7 @@ comes next is in `docs/plans/pascal.md`.
     tests/run-tests.sh            # every test; --update re-takes FPC's answers
     tests/run-pat.sh              # the PAT against P5's own output (needs ~/refs)
     tests/run-prt.sh              # P5's 427 rejection tests, held to prt-verdicts.txt
+    tests/run-p5.sh               # Pascal-P5 built by p7 runs the PAT (needs ~/refs)
 
 ## How it is built
 

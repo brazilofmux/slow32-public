@@ -412,13 +412,7 @@ begin
       if f = 0 then k := k - 1
    end;
    if f <> 0 then begin
-      x := withs[k];
-      if x.mode = mind then begin
-         { a register of our own, so the with statement keeps its }
-         x.r := getreg;
-         emitr('add     ', x.r, withs[k].r, 0)
-      end;
-      x.adr := x.adr + flds[f].off;
+      gwithfield(withs[k], x, flds[f].off);
       x.novar := typs[withtyp[k]].packd or flds[f].istag;
       x.typ := flds[f].typ;
       x.pk := false;
@@ -1390,11 +1384,12 @@ end;
 
 procedure statement;
 var
-   s, l, ltop, lend, lhit, lnext, labpc, first, t, v, i, mark, nwith: integer;
+   s, l, ltop, lend, lhit, lnext, labpc, first, t, v, i, mark, nwith, regs: integer;
    x, y, a, b: item;
    up, done, more, pseudo: boolean;
 begin
    mark := gtempmark;
+   regs := gregs;
    stmtdepth := stmtdepth + 1;
    pseudo := false;
    if sy = snumber then begin
@@ -1403,7 +1398,7 @@ begin
       if l = 0 then error(38);
       if labs[l].defined then error(39);
       labs[l].defined := true;
-      glabel(labs[l].alab);
+      glabelstmt(labs[l].alab);
       if stmtdepth <> seqd[curseq] + 1 then begin
          { not a statement of a sequence: only gotos inside it reach it }
          openseq;
@@ -1608,6 +1603,7 @@ begin
          variable(x);
          if typs[x.typ].form <> frecord then error(66);
          gselectable(x);
+         gwith(x);
          if withtop = withmax then error(71);
          withtop := withtop + 1;
          withs[withtop] := x;
@@ -1625,7 +1621,8 @@ begin
    end;
    if pseudo then closeseq;
    stmtdepth := stmtdepth - 1;
-   grelease(mark)
+   grelease(mark);
+   if gregs <> regs then error(99)
 end;
 
 { ----------------------------------------------------------- declarations }
@@ -1699,7 +1696,7 @@ end;
 
 procedure varpart(var nextadr: integer);
 var
-   s, first, t, k, i: integer;
+   s, first, lasts, t, k, i: integer;
    same: boolean;
 begin
    getsym;
@@ -1715,8 +1712,9 @@ begin
          getsym
       end;
       expect(scolon, 14);
+      lasts := symtop;           { an enumeration's constants come after }
       t := typeden;
-      for s := first to symtop do begin
+      for s := first to lasts do begin
          syms[s].typ := t;
          if level = 0 then begin
             syms[s].adr := gglobal(round4(typs[t].size));
@@ -1765,7 +1763,7 @@ end;
   type: its parameters into the current scope, their entries into pars }
 procedure formals(s: integer; isfunc: boolean);
 var
-   i, k, n, nw, t, first, p, nm, ln: integer;
+   i, k, n, nw, t, first, lasts, p, nm, ln: integer;
    isvar, isproc, done: boolean;
    plist: array [1..plistmax] of parrec;
 begin
@@ -1815,9 +1813,10 @@ begin
                getsym
             end;
             expect(scolon, 14);
+            lasts := symtop;
             t := typeden;
             if not isvar and hasfile(t) then error(84);
-            for i := first to symtop do begin
+            for i := first to lasts do begin
                syms[i].typ := t;
                syms[i].isvarpar := isvar;
                if n = plistmax then error(86);

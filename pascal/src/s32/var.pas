@@ -7,3 +7,5 @@
    pc: integer;        { bytes of code emitted, for branch distances }
    depth: integer;     { bytes pushed on the stack since the statement began:
                          spills, arguments past the eighth, set temporaries }
+   curframe: integer;  { the frame size of the block whose body is being
+                         compiled: a label resets the stack pointer from it }

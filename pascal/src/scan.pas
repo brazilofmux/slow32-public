@@ -101,7 +101,8 @@ begin
    95: write(output, 'program parameter repeated');
    96: write(output, 'the function result is never assigned');
    97: write(output, 'goto into a statement that does not contain it');
-   98: write(output, 'a file cannot be part of a file')
+   98: write(output, 'a file cannot be part of a file');
+   99: write(output, 'internal error: a statement left registers in use')
    end
 end;
 

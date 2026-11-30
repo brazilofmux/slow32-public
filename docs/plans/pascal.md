@@ -1,6 +1,6 @@
 # ISO 7185 Pascal, self-hosted, on SLOW-32
 
-Status: **M5 done (2026-11-29): p7 compiles itself.**  The PAT prints what P5 prints; the PRT is held to recorded verdicts.  See `pascal/README.md` for what p7 takes.
+Status: **M6 done (2026-11-29): p7 compiles itself and Pascal-P5.**  The PAT prints what P5 prints; the PRT is held to recorded verdicts.  See `pascal/README.md` for what p7 takes.
 
 ## What and why
 
@@ -265,6 +265,31 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
     error under p7;
   - the line count at the end of a file without a final line end depended
     on the run-time library.
-- **M6:** `p7` builds P5, and that P5 passes the PAT.
+- **M6 (done 2026-11-29):** p7 builds Pascal-P5 (`tests/run-p5.sh`): the
+  compiler `pcom.pas` (6,837 lines) and the interpreter `pint.pas` (3,237),
+  after P5's own preprocessing for a 32-bit machine.  The p7-built `pcom`
+  compiles the PAT to P-code byte-identical to what an FPC-built `pcom`
+  writes.  The p7-built `pint` runs it and prints P5's recorded output, all
+  1,353 lines; the only difference is the version line (the recording says
+  1.4.x, this checkout 1.4).  An FPC-built `pint` misses on 1,319 lines,
+  with its own real and boolean formats and more.  It passes with the
+  self-hosted p7 too, and is clean under `slow32 -m`.
+
+  What P5 found in p7, every one a wrong-code or wrong-type bug the tests,
+  the PAT and the self-compile had all passed:
+  - **a `with` field used as an argument of a call** was read through the
+    `with` statement's register after the call's spill had reused it for
+    the arguments.  A `with` record's address now lives in a stack slot,
+    addressed by depth as set temporaries are, and each statement label
+    resets the stack pointer from the frame, so a `goto` out of a `with`
+    statement (or out of a routine) arrives with the stack right;
+  - **a `real` `var` parameter's address** was loaded as a double pair;
+  - **enumeration constants of an anonymous type** in a variable or
+    parameter list (`array [1..n] of (a, b, c)`) were given the list's type;
+  - **a range check of a subrange wider than maxint** (`-maxint..maxint`)
+    overflowed in the compiler.
+  Procedures now also have names in the symbol table (`pas_<name>_<n>`),
+  so a fault address or a memcheck report says where it is.  Every
+  statement checks that it left the expression registers as it found them.
 - **After:** level 1 (conformant arrays), the optimiser, then pc370.  Turbo
   Pascal grows on top, one feature at a time, each with its own oracle.

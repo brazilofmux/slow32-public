@@ -114,6 +114,12 @@ begin
    gnewlabel := labcnt
 end;
 
+{ the registers in use: a statement must leave them as it found them }
+function gregs: integer;
+begin
+   gregs := rh
+end;
+
 function gpc: integer;
 begin
    gpc := pc
@@ -481,8 +487,13 @@ end;
 
 { x is a variable parameter's slot: make it the variable }
 procedure gderef(var x: item);
+var
+   t: integer;
 begin
+   t := x.typ;
+   x.typ := tnil;          { the slot holds an address, whatever x's type }
    gload(x);
+   x.typ := t;
    x.mode := mind;
    x.adr := 0
 end;
@@ -581,13 +592,28 @@ end;
 { a run-time error unless lo <= x <= hi; x loaded, and kept }
 procedure gcheck(var x: item; lo, hi: integer);
 var
-   lab: integer;
+   lab, lab2: integer;
+   wide: boolean;
 begin
-   if lo <> 0 then addimm(2, x.r, -lo) else emitr('add     ', 2, x.r, 0);
-   loadimm(1, hi - lo + 1);
+   { hi - lo + 1 overflows when the range is wider than maxint }
+   wide := false;
+   if lo < 0 then
+      if hi > maxint + lo - 1 then wide := true;
    lab := gnewlabel;
-   emitb('bltu    ', 2, 1, lab);
-   grterror(5);
+   if wide then begin
+      lab2 := gnewlabel;
+      loadimm(1, lo);
+      emitb('blt     ', x.r, 1, lab2);
+      loadimm(1, hi);
+      emitb('bge     ', 1, x.r, lab);
+      glabel(lab2);
+      grterror(5)
+   end else begin
+      if lo <> 0 then addimm(2, x.r, -lo) else emitr('add     ', 2, x.r, 0);
+      loadimm(1, hi - lo + 1);
+      emitb('bltu    ', 2, 1, lab);
+      grterror(5)
+   end;
    glabel(lab)
 end;
 
@@ -1019,8 +1045,13 @@ var
 begin
    f := -lowest;
    f := (f + 7) div 8 * 8;
+   curframe := f;
    gcomment(s);
    writeln(obj, '.Lp', lab:1, ':');
+   { a name for the symbol table, for memcheck and profiles to show }
+   write(obj, 'pas_');
+   for k := 0 to syms[s].len - 1 do write(obj, pool[syms[s].name + k]);
+   writeln(obj, '_', lab:1, ':');
    emitst('stw     ', 29, -4, 31);
    emitst('stw     ', 29, -8, 30);
    emiti('addi    ', 30, 29, 0);
@@ -1058,6 +1089,7 @@ begin
    emitst('stw     ', 29, 4, 30);
    for i := 0 to nregs - 1 do emitst('stw     ', 29, 8 + 4 * i, rfirst + i);
    emiti('addi    ', 30, 29, 80);
+   curframe := 80;
    gla(5, inlab);
    gla(6, outlab);
    gcallrt('p7_init ')
@@ -1779,4 +1811,41 @@ begin
    loadimm(5, hi);
    loadimm(6, symline);
    gcallrt('p7_schk ')
+end;
+
+{ a with statement's record x (made selectable): an address in a register
+  goes into a stack slot, where spills cannot take it -- a call made inside
+  the with statement reuses the registers for its arguments }
+procedure gwith(var x: item);
+begin
+   if x.mode = mind then begin
+      addimm(29, 29, -4);
+      depth := depth + 4;
+      emitst('stw     ', 29, 0, x.r);
+      freereg(x.r);
+      x.mode := mstk;
+      x.lev := depth;
+      x.r := 0
+   end
+end;
+
+{ a field of with record w, at offset off, as x }
+procedure gwithfield(var w, x: item; off: integer);
+begin
+   x := w;
+   if w.mode = mstk then begin
+      x.r := getreg;
+      memop(true, 'ldw     ', x.r, 29, depth - w.lev);
+      x.mode := mind
+   end;
+   x.adr := w.adr + off
+end;
+
+{ a statement's label: the stack pointer is set from the frame, so a goto
+  arriving from anywhere -- out of a with statement, out of a routine --
+  finds the stack as this statement does }
+procedure glabelstmt(lab: integer);
+begin
+   glabel(lab);
+   addimm(29, 30, -(curframe + depth))
 end;

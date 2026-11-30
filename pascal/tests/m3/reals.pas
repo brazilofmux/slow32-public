@@ -21,6 +21,12 @@ begin
    many := a + b + c + d + e + f + g + h
 end;
 
+procedure halve(var r: real; var n: integer);
+begin
+   r := r / 2;
+   n := n + 1
+end;
+
 procedure scale(var q: pt; f: real);
 begin
    q.x := q.x * f;
@@ -45,6 +51,9 @@ begin
    p.x := 1.25; p.y := -3;
    scale(p, 2);
    writeln(p.x:6:2, p.y:6:2);
+   halve(p.x, i);
+   halve(c, i);
+   writeln(p.x:6:3, i:3);
    for i := 1 to 4 do v[i] := i / 8;
    c := 0;
    for i := 1 to 4 do c := c + v[i];

@@ -23,7 +23,9 @@ type
                mlocal,   { a frame variable: level lev, offset adr }
                mind,     { an address in register r, plus adr }
                mreg,     { a value in register r }
-               mtemp);   { a set temporary on the stack, made at depth adr }
+               mtemp,    { a set temporary on the stack, made at depth adr }
+               mstk);    { an address kept in a stack slot made at depth
+                           lev, plus adr: a with statement's record }
 
    item = record
              mode: itemmode;

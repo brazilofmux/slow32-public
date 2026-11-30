@@ -54,4 +54,4 @@ const
    pendmax = 1000;     { gotos to labels not yet defined }
    formax = 64;        { nested for statements }
    nkw = 35;           { reserved words }
-   nerr = 98;          { error messages }
+   nerr = 99;          { error messages }
