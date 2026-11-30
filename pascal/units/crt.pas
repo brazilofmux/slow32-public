@@ -6,6 +6,9 @@ unit crt;
 interface
 const
    bw40 = 0; co40 = 1; bw80 = 2; co80 = 3; mono = 7;
+   c40 = co40; c80 = co80;
+   font8x8 = 256;      { 43 or 50 lines on the PC; the screen here
+                         stays 25 }
    black = 0; blue = 1; green = 2; cyan = 3; red = 4; magenta = 5;
    brown = 6; lightgray = 7; darkgray = 8; lightblue = 9;
    lightgreen = 10; lightcyan = 11; lightred = 12;

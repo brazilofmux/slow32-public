@@ -12,7 +12,7 @@
    curframe: integer;  { the frame size of the block whose body is being
                          compiled: a label resets the stack pointer from
                          it }
-   stdlab: array [1..3] of integer;  { the labels of input, output
+   stdlab: array [1..7] of integer;  { the labels of input, output
                                        and Turbo's RandSeed }
    stdsize: integer;   { the files' size }
    stdvsize: integer;  { RandSeed's }

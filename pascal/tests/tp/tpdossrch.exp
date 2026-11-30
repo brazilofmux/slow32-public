@@ -1,0 +1,18 @@
+. 16 0
+.. 16 0
+alpha.txt 32 5
+beta.pas 32 12
+gamma.txt 32 0
+sub 16 0
+end 18
+alpha.txt gamma.txt 
+beta.pas 0
+files only 3
+nodir 3
+none 18
+attr 32 0
+nope 2
+dated TRUE
+srch/beta.pas
+clean 0
+exit 0

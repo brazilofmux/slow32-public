@@ -320,6 +320,10 @@ begin
    else if n = stdlab[1] then write(obj, 'p7_input')
    else if n = stdlab[2] then write(obj, 'p7_output')
    else if n = stdlab[3] then write(obj, 'p7_randseed')
+   else if n = stdlab[4] then write(obj, 'p7_filemode')
+   else if n = stdlab[5] then write(obj, 'p7_exitproc')
+   else if n = stdlab[6] then write(obj, 'p7_exitcode')
+   else if n = stdlab[7] then write(obj, 'p7_erroraddr')
    else write(obj, '.Lg', n:1)
 end;
 
@@ -1185,6 +1189,18 @@ begin
 end;
 
 { case: to lab if register r holds v (lab is near) }
+{ Turbo's case range lo..hi: r - lo, unsigned, below hi - lo + 1 }
+procedure gcaserange(r, lo, hi, lab: integer);
+var
+   t: integer;
+begin
+   t := getreg;
+   addimm(1, r, -lo);
+   loadimm(t, hi - lo + 1);
+   emitb('bltu    ', 1, t, lab);
+   freereg(t)
+end;
+
 procedure gcasetest(r, v, lab: integer);
 begin
    if v = 0 then
@@ -1967,6 +1983,39 @@ begin
    gstdvar := n
 end;
 
+{ Turbo's System variable k that the run-time keeps and reads: 1
+  FileMode, 2 ExitProc, 3 ExitCode, 4 ErrorAddr; its storage is the
+  run-time's }
+function gcvar(k: integer): integer;
+var
+   n: integer;
+begin
+   n := gnewlabel;
+   stdlab[3 + k] := n;
+   gcvar := n
+end;
+
+{ run-time routine o (ChDir, MkDir, RmDir) given string s and the
+  line }
+procedure gstrrt(o: opname; var s: item);
+begin
+   gaddrto(3, s);
+   loadimm(4, symline);
+   gcallrt(o);
+   gfree(s)
+end;
+
+{ GetDir(d, s): d loaded, s a string variable of max characters }
+procedure ggetdir(var d, s: item; max: integer);
+begin
+   emitr('add     ', 3, d.r, 0);
+   freereg(d.r);
+   gaddrto(4, s);
+   loadimm(5, max);
+   gcallrt('p7_gdir ');
+   gfree(s)
+end;
+
 { call run-time routine o with the top n registers as its arguments }
 procedure gcallrtn(o: opname; n: integer);
 var
@@ -1980,6 +2029,8 @@ end;
 
 
 procedure ginit;
+var
+   i: integer;
 begin
    rh := 0;
    labcnt := 0;
@@ -1988,7 +2039,7 @@ begin
    curdyn := 0;
    stdlab[1] := 0;
    stdlab[2] := 0;
-   stdlab[3] := 0;
+   for i := 3 to 7 do stdlab[i] := 0;
    quietdata := false;
    asmblocks := 0;
    asmbol := true;
@@ -2007,38 +2058,15 @@ end;
   entry in reals.  Exact (one correctly rounded operation) for up to 15
   significant digits and a power of ten up to 22; otherwise within a few
   units in the last place. }
-function gcreal(neg: boolean; e10: integer): integer;
+{ the real constant v (not negative), negated if neg, as its IEEE
+  double's four 16-bit pieces }
+function encreal(v: real; neg: boolean): integer;
 var
-   v, p, m, f, l: real;
-   i, first, n, e, ebits, h, l1, l0, c3: integer;
+   m, f, l: real;
+   i, e, ebits, h, l1, l0, c3: integer;
 begin
-   first := 1;
-   while (first < realnd) and (realdig[first] = 0) do
-      first := first + 1;
-   n := realnd - first + 1;
-   if n > 17 then begin
-      e10 := e10 + n - 17;
-      n := 17
-   end;
-   v := 0;
-   for i := first to first + n - 1 do v := v * 10 + realdig[i];
    f := 0;
    ebits := 0;
-   if v <> 0 then begin
-      if n + e10 > 310 then
-         ebits := 2047
-      else if n + e10 >= -325 then begin
-         p := 1;
-         if abs(e10) <= 22 then begin
-            for i := 1 to abs(e10) do p := p * 10;
-            if e10 >= 0 then v := v * p else v := v / p
-         end else if e10 > 0 then
-            for i := 1 to e10 do v := v * 10
-         else
-            for i := 1 to -e10 do v := v / 10
-      end else
-         v := 0
-   end;
    if (v <> 0) and (ebits = 0) then begin
       m := v;
       e := 0;
@@ -2068,7 +2096,84 @@ begin
    l0 := trunc(l - l1 * 65536.0);
    c3 := ebits * 16 + h div 65536;
    if neg then c3 := c3 + 32768;
-   gcreal := newreal(l0, l1, h mod 65536, c3)
+   encreal := newreal(l0, l1, h mod 65536, c3)
+end;
+
+{ real constant i's value, on the host }
+function decreal(i: integer): real;
+var
+   f, v: real;
+   e, k: integer;
+begin
+   f := ((reals[i].c3 mod 16) * 65536.0 + reals[i].c2) * 4294967296.0 +
+        reals[i].c1 * 65536.0 + reals[i].c0;
+   e := (reals[i].c3 mod 32768) div 16;
+   if e = 0 then begin
+      v := f;
+      for k := 1 to 1074 do v := v / 2
+   end else begin
+      v := 1 + f / 4503599627370496.0;
+      if e >= 1023 then
+         for k := 1 to e - 1023 do v := v * 2
+      else
+         for k := 1 to 1023 - e do v := v / 2
+   end;
+   if reals[i].c3 >= 32768 then v := -v;
+   decreal := v
+end;
+
+{ Turbo's constant expressions: a op b, real constants (+ - * /),
+  worked on the host, whose doubles are the machine's }
+function gcrealop(op: symbol; a, b: integer): integer;
+var
+   x, y, z: real;
+begin
+   x := decreal(a);
+   y := decreal(b);
+   z := 0;
+   if op = splus then z := x + y
+   else if op = sminus then z := x - y
+   else if op = sstar then z := x * y
+   else begin
+      if y = 0 then error(45);
+      z := x / y
+   end;
+   gcrealop := encreal(abs(z), z < 0)
+end;
+
+function gcreal(neg: boolean; e10: integer): integer;
+var
+   v, p: real;
+   i, first, n, ebits: integer;
+begin
+   first := 1;
+   while (first < realnd) and (realdig[first] = 0) do
+      first := first + 1;
+   n := realnd - first + 1;
+   if n > 17 then begin
+      e10 := e10 + n - 17;
+      n := 17
+   end;
+   v := 0;
+   for i := first to first + n - 1 do v := v * 10 + realdig[i];
+   ebits := 0;
+   if v <> 0 then begin
+      if n + e10 > 310 then
+         ebits := 2047
+      else if n + e10 >= -325 then begin
+         p := 1;
+         if abs(e10) <= 22 then begin
+            for i := 1 to abs(e10) do p := p * 10;
+            if e10 >= 0 then v := v * p else v := v / p
+         end else if e10 > 0 then
+            for i := 1 to e10 do v := v * 10
+         else
+            for i := 1 to -e10 do v := v / 10
+      end else
+         v := 0
+   end;
+   if ebits = 2047 then error(45);          { too large for a real }
+   gcreal := encreal(v, neg)
 end;
 
 { real constant i negated }
@@ -2113,6 +2218,12 @@ end;
 function gchar(c: char): integer;
 begin
    gchar := ord(c)
+end;
+
+{ the host's character for the machine's code v: gchar's inverse }
+function gcharof(v: integer): char;
+begin
+   gcharof := chr(v)
 end;
 
 { the storage n bytes of data take: whole words }

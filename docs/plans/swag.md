@@ -1,6 +1,6 @@
 # SWAG: Turbo mode on real programs
 
-Status: **S0 done (2026-11-30): TP 5.5 takes 1,029 parts, p7 418.  S1 next.**
+Status: **S0 done; S1's first round done (2026-11-30): TP 5.5 takes 1,029 parts, p7 642 (was 418).**
 
 ## What and why
 
@@ -87,6 +87,71 @@ p7's commonest refusals on the in-scope parts, with their causes:
   SLOW-32 meaning (`SwapVectors`, `Exec`) do what TP does when they
   fail, and say so in `turbo.md`.
 
+  **First round done (2026-11-30): 418 -> 642 of TP's 1,029; 60 gaps
+  left.**  Each item has a test held to TP unless it says otherwise:
+  - The scanner:
+    - `^M`-style control characters, a dereference after an
+      identifier, `)` or `]`; `^T` in a type is a pointer (`tpcaret`).
+      The code comes from the letter's place in `@A..Z[\]^_`, so it is
+      the same on EBCDIC.
+    - The two comment kinds are distinct: neither closes the other
+      (`tpcomment`).
+  - Case labels with ranges, repeated and overlapping as TP allows,
+    first match taken (`tpcaret`).
+  - Constant expressions (`tpconstx`):
+    - strings, characters, string and character constants and `Chr`
+      joined by `+`;
+    - reals worked at compile time, through a new generator hook
+      `gcrealop` (the double's pieces decoded, worked on the host,
+      encoded; the self-build agrees bit for bit);
+    - set constants, kept as bits;
+    - typed string constants take the same joined expressions.
+  - TP's rules in place of ISO's (`tplabels`, `tpforlev`):
+    - a for statement's control may be a global, and may be assigned
+      in its loop (an enclosing routine's local is still refused, as
+      TP refuses it);
+    - a function's result need not be assigned on every path;
+    - labels may be identifiers.
+  - System:
+    - `FileMode` (0: reset opens read-only), `ExitProc` (the chain
+      run at halt, at the end and on a run-time error), `ExitCode` and
+      `ErrorAddr`.  A handler that clears `ErrorAddr` suppresses the
+      message, as in TP (`tpexit`).  The run-time keeps these four
+      (generator hook `gcvar`) and calls an exit procedure through an
+      `asm` call that names every register p7 uses as clobbered.
+    - `ChDir`, `MkDir`, `RmDir`, `GetDir`.
+    - `SetTextBuf` (the run-time buffers on its own).
+    - `System.name`.
+    - TP 6's `far` and `near` directives, which do nothing here.
+    - The 8087 types (`single`, `double`, `extended`, `comp`) are
+      p7's real under other names; their sizes and TP's output digits
+      for them differ.
+  - Dos:
+    - `FindFirst`/`FindNext`/`SearchRec`: matches sorted by name, `.`
+      and `..` given (as DOS gives them in a subdirectory), directories
+      size 0, hidden meaning a dot file.
+    - `GetFAttr`/`SetFAttr` (read-only only), `GetFTime`, `FSearch`,
+      `FExpand`.
+    - `SetFTime`, `DiskSize` and `DiskFree` answer as TP does when it
+      cannot (DosError 5, -1).
+    - `tpdossrch` is hand-checked: TP under dos-monster upper-cases
+      names and lists no `.`.
+  - Printer: `Lst` writes to a file named `PRN`.
+  - Crt: `C40`, `C80` and `Font8x8` (the screen stays 25 lines).
+  - Smaller items (`tpswag1`): `^string`; arrays of char as strings
+    whether packed or not; `FillChar` with any ordinal; `F[i] := c` on
+    a function's string result; `f(...)^`; `SizeOf` of a `with`'s
+    field; variable casts in `with` and as `var` arguments; one
+    untyped `file` type; `$B+`.
+  - Left (60):
+    - 26 programs whose used unit is refused (S2 should class these
+      by the unit);
+    - `SwapVectors` and `Exec` (10): no processes here, so S2's;
+    - `FileRec`/`TextRec` (6): TP's own record layouts;
+    - constructors as boolean functions and `Fail` (3);
+    - `Overlay` (3);
+    - a handful of single cases.
+
 - **S2, refuse the PC by name.**  `inline`, `interrupt`, `Mem`/`Port`,
   `Seg`/`Ofs`/`Ptr`, `absolute seg:ofs`, and `Intr`/`MsDos` beyond the
   cursor calls Dos has: "real-mode PC: not supported", not a confusing
@@ -105,10 +170,12 @@ p7's commonest refusals on the in-scope parts, with their causes:
   syntax are tried with FPC `-Mtp` as their oracle, as `tests/tp7` is.
   This milestone is smaller and comes later.
 
-Not planned: the `$B800` text screen as memory, mapped onto the
-terminal.  SWAG writes to it everywhere, and it would be fun.  It is
-the PC, though, and S2 refuses it.  It can be reopened as a separate
-question.
+Not planned, by ruling (2026-11-30): the PC.  p7 carries Pascal the
+language, on SLOW-32 and, through pasc370, on MVS.  It does not carry
+the PC: no `$B800` text screen as memory, no `Mem`/`Port`, no
+emulated interrupts.  The user's words: "We're not trying to emulate a
+PC on the mainframe.  That might be interesting in the way you might
+run doom on a Minecraft server, but not useful."
 
 ## Gates
 

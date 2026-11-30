@@ -305,10 +305,9 @@ begin
       iochk := on
    else if c = 'q' then
       qcheck := on             { BP 7's overflow checks }
-   else if c = 'b' then begin
-      { complete boolean evaluation: not yet }
-      if on then error(110)
-   end else if (c <> 'a') and (c <> 'd') and (c <> 'e') and
+   else if c = 'b' then
+      fullbool := on            { complete boolean evaluation }
+   else if (c <> 'a') and (c <> 'd') and (c <> 'e') and
                (c <> 'f') and (c <> 'l') and (c <> 'n') and
                (c <> 'o') and (c <> 's') and (c <> 'g') and
                (c <> 'p') and (c <> 't') and (c <> 'x') and
@@ -467,7 +466,7 @@ begin
    end
 end;
 
-procedure skipcomment;
+procedure skipcomment(brace: boolean);
 var
    done: boolean;
    k: integer;
@@ -475,9 +474,11 @@ begin
    options;
    repeat
       if atend then error(5);
-      if ch = '}' then
+      { Turbo's two kinds are distinct: only the opener's closer ends
+        a comment, so the other kind's closer inside it is text }
+      if (ch = '}') and (brace or not turbo) then
          done := true
-      else if ch = '*' then begin
+      else if (ch = '*') and (not brace or not turbo) then begin
          nextch;
          done := ch = ')'
       end else begin
@@ -560,6 +561,45 @@ begin
    isword14 := same
 end;
 
+{ the control character ^c's code: c's place in @A..Z[\]^_, any case
+  (the code, not the host's characters: EBCDIC's letters have gaps) }
+function ctlin(s: ctlname; c: char): integer;
+var
+   k, n: integer;
+begin
+   n := -1;
+   for k := 1 to 32 do
+      if s[k] = c then n := k - 1;
+   ctlin := n
+end;
+
+function ctlcode(c: char): integer;
+var
+   n: integer;
+begin
+   { a constant is no variable to index (ISO): passed by value }
+   n := ctlin('@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_', c);
+   if n < 0 then n := ctlin('@abcdefghijklmnopqrstuvwxyz[\]^_', c);
+   ctlcode := n
+end;
+
+{ Turbo's ^X, a control character, at ch: ^ then one of @ to _ or a
+  letter, then no identifier character }
+function caretnext: boolean;
+var
+   c: char;
+   ok: boolean;
+begin
+   ok := false;
+   if turbo and (ch = '^') and (srcpos <= srclen) then begin
+      c := srcline[srcpos];
+      ok := ctlcode(c) >= 0;
+      if ok and (srcpos + 1 <= srclen) then
+         ok := not idchar(srcline[srcpos + 1])
+   end;
+   caretnext := ok
+end;
+
 procedure getsym;
 var
    i, lo, hi, mid, d, startline, e10, ex: integer;
@@ -567,6 +607,9 @@ var
    done, isreal, eneg: boolean;
 begin
    prevline := symline;
+   { after an identifier, ) or ], ^ dereferences }
+   caretok := not (sy in [sident, srparen, srbrack, sarrow]);
+   caretlone := false;
    if pending then begin
       sy := pendsy;
       pending := false
@@ -703,10 +746,20 @@ begin
                end;
                sy := snumber
             end
-         end else if (ch = '''') or turbo and (ch = '#') then begin
+         end else if (ch = '''') or turbo and (ch = '#') or
+                     caretok and caretnext then begin
             strlen := 0;
+            caretlone := ch = '^';
             repeat
-               if ch = '#' then begin
+               if ch = '^' then begin
+                  { Turbo: ^M, a control character }
+                  nextch;
+                  if strlen = strmax then error(8);
+                  strlen := strlen + 1;
+                  strbuf[strlen] := chr(ctlcode(ch));
+                  caretch := lower[ch];
+                  nextch
+               end else if ch = '#' then begin
                   { Turbo: #13, #$0D, a character by its code }
                   nextch;
                   d := 0;
@@ -758,15 +811,17 @@ begin
                      end
                   until done
                end
-            { Turbo: 'abc'#13#10'def' is one string }
-            until not (turbo and ((ch = '#') or (ch = '''')));
+            { Turbo: 'abc'#13#10'def' is one string, ^M^J too }
+            until not (turbo and ((ch = '#') or (ch = '''') or
+                                  caretnext));
+            if strlen > 1 then caretlone := false;
             done := true;
             { Turbo has the empty string }
             if (strlen = 0) and not turbo then error(89);
             sy := sstring
          end else if ch = '{' then begin
             nextch;
-            skipcomment;
+            skipcomment(true);
             done := false
          end else begin
             sy := seof;
@@ -810,7 +865,7 @@ begin
                if ch = '.' then begin sy := slbrack; nextch end
                else if ch = '*' then begin
                   nextch;
-                  skipcomment;
+                  skipcomment(false);
                   done := false
                end
             end else
@@ -1005,6 +1060,11 @@ begin
    vstrict := true;
    iochk := true;
    qcheck := false;
+   fullbool := false;
+   tufile := 0;
+   caretok := false;
+   caretlone := false;
+   caretch := ' ';
    looptop := 0;
    unittop := 0;
    deftop := 1;
@@ -1181,8 +1241,10 @@ end;
 function isstring(t: integer): boolean;
 begin
    isstring := false;
+   { Turbo packs every array to the byte: one of char is a string
+     whether or not it says packed }
    if (typs[t].form = farray) and not typs[t].cf then
-      if typs[t].pk and (typs[t].base = tchar) then
+      if (typs[t].pk or turbo) and (typs[t].base = tchar) then
          if typs[typs[t].idx].form = fsubr then
             if typs[typs[t].idx].base = tint then
                isstring := (typs[t].lo = 1) and (typs[t].hi > 1)

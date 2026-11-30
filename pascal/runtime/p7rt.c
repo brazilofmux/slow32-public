@@ -85,6 +85,8 @@
 #include <math.h>
 #include <time.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <sys/stat.h>
 #include "term.h"
 
 typedef struct p7file {
@@ -133,12 +135,64 @@ void p7_mode(int m)
     turbo = m;
 }
 
-/* Turbo's halt: the files closed, the status given */
+/* Turbo's System variables the run-time reads: FileMode (how reset
+   opens a typed or untyped file), ExitProc (the exit procedures'
+   chain), ExitCode and ErrorAddr (what they are told) */
+unsigned char p7_filemode = 2;
+void *p7_exitproc;
+short p7_exitcode;
+void *p7_erroraddr;
+
+/* a parameterless p7 routine at p called from C: p7's code keeps
+   none of the registers C's callees keep, so all it may touch are
+   named clobbered, and the compiler saves what it needs */
+static void p7call(void *p)
+{
+#ifdef __slow32__
+    __asm__ __volatile__("jalr r31, %0, 0" : : "r"(p)
+        : "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10",
+          "r11", "r12", "r13", "r14", "r15", "r16", "r17", "r18", "r19",
+          "r20", "r21", "r22", "r23", "r24", "r25", "r26", "r27", "r28",
+          "r31", "memory");
+#else
+    ((void (*)(void))p)();
+#endif
+}
+
+/* the exit procedures, each taken off the chain before it is called,
+   so that one may put the next back */
+static void exitprocs(void)
+{
+    while (p7_exitproc) {
+        void *p = p7_exitproc;
+        p7_exitproc = 0;
+        p7call(p);
+    }
+}
+
+/* Turbo's halt: the exit procedures, the files closed, the status */
 void p7_done(void);
 void p7_halt(int code)
 {
+    p7_exitcode = (short)code;
+    p7_erroraddr = 0;
     p7_done();
-    exit(code);
+    exit(p7_exitcode);
+}
+
+/* a Turbo run-time error: the exit procedures told of it, which may
+   clear ErrorAddr to say it has been dealt with; then the message */
+static void tpfail(int code, int line)
+{
+    fflush(stdout);
+    p7_exitcode = (short)code;
+    p7_erroraddr = (void *)(long)(line ? line : 1);
+    exitprocs();
+    if (p7_erroraddr) {
+        printf("Runtime error %03d at line %d.\n", code, line);
+        fflush(stdout);
+    }
+    exit(p7_exitcode);
 }
 
 /* Turbo Pascal 5.5's generator, held to its own sequences: RandSeed :=
@@ -468,6 +522,7 @@ void p7_fbind(p7file *f, int k)
     f->arg = k;
 }
 
+
 /* names given by p7_fname, each a slot until its file is gone */
 static char *fnames[256];
 
@@ -524,6 +579,8 @@ void p7_finit(p7file *f)
 
 void p7_done(void)
 {
+    if (turbo)
+        exitprocs();
     while (nopen > 0)
         p7_fcls(open_files[0]);
     fflush(stdout);
@@ -555,10 +612,8 @@ void p7_iochk(int line)
 {
     if (inoutres) {
         int r = inoutres;
-        fflush(stdout);
-        printf("Runtime error %03d at line %d.\n", r, line);
-        fflush(stdout);
-        exit(r);
+        inoutres = 0;
+        tpfail(r, line);
     }
 }
 
@@ -999,9 +1054,7 @@ void p7_err(int code, int line)
     if (turbo && code > 0 && code < (int)(sizeof tpcode / sizeof tpcode[0])
         && tpcode[code]) {
         /* Turbo's message, on output, with the line for its address */
-        printf("Runtime error %03d at line %d.\n", tpcode[code], line);
-        fflush(stdout);
-        exit(tpcode[code]);
+        tpfail(tpcode[code], line);
     }
     fprintf(stderr, "p7: run-time error at line %d: %s\n", line,
             code >= 0 && code < (int)(sizeof msg / sizeof msg[0]) ? msg[code] : "error");
@@ -1365,8 +1418,9 @@ static void openf(p7file *f, int size, int text, int writing)
     } else if (name) {
         if (f->fp && f->fp != stdin && f->fp != stdout)
             fclose(f->fp);
-        if (both)
-            f->fp = fopen(name, writing ? "w+b" : "r+b");
+        if (both)          /* FileMode 0: reset opens to read only */
+            f->fp = fopen(name, writing ? "w+b" :
+                          p7_filemode == 0 ? "rb" : "r+b");
         else
             f->fp = fopen(name, writing == 2 ? "ab" : writing ? "wb" : "rb");
     } else if (!f->fp) {
@@ -1452,6 +1506,287 @@ void p7_close(p7file *f)
 static const char *fname(p7file *f)
 {
     return f->arg < 0 ? fnames[-f->arg - 1] : 0;
+}
+
+/* ----------------------------------------- Turbo's directories, Dos */
+
+/* a Turbo string as a C one, in b (256 bytes) */
+static char *tcs(char *b, const tstr *s)
+{
+    memcpy(b, s + 1, s[0]);
+    b[s[0]] = 0;
+    return b;
+}
+
+/* ChDir, MkDir, RmDir: IOResult 3 (no such path) or 5 (refused) */
+void p7_chdir(const tstr *s, int line)
+{
+    char b[256];
+    if (!PENDING && chdir(tcs(b, s)) != 0)
+        ioerr(16, 3, line);
+}
+
+void p7_mkdir(const tstr *s, int line)
+{
+    char b[256];
+    if (!PENDING && mkdir(tcs(b, s), 0777) != 0)
+        ioerr(16, 5, line);
+}
+
+void p7_rmdir(const tstr *s, int line)
+{
+    char b[256];
+    if (!PENDING && rmdir(tcs(b, s)) != 0)
+        ioerr(16, 5, line);
+}
+
+/* GetDir(drive, s): the current directory, whatever the drive */
+void p7_gdir(int drive, tstr *s, int max)
+{
+    char b[1024];
+    (void)drive;
+    if (!getcwd(b, sizeof b))
+        strcpy(b, "/");
+    tostr(s, max, b, (int)strlen(b), 0);
+}
+
+/* DOS's attributes for what stat says: directories $10, files $20
+   (archive), not writable $01, a dot file hidden ($02) */
+static int dosattr(const char *path, const struct stat *st)
+{
+    const char *b = strrchr(path, '/');
+    int a;
+    b = b ? b + 1 : path;
+    a = S_ISDIR(st->st_mode) ? 0x10 : 0x20;
+    if (!(st->st_mode & S_IWUSR))
+        a |= 0x01;
+    if (b[0] == '.' && strcmp(b, ".") && strcmp(b, ".."))
+        a |= 0x02;
+    return a;
+}
+
+/* a time as DOS packs it, the local time */
+static int dostime(time_t t)
+{
+    struct tm *tm = localtime(&t);
+    if (!tm || tm->tm_year < 80)
+        return 0;
+    return (tm->tm_year - 80) << 25 | (tm->tm_mon + 1) << 21 |
+           tm->tm_mday << 16 | tm->tm_hour << 11 | tm->tm_min << 5 |
+           tm->tm_sec / 2;
+}
+
+/* GetFAttr(f, attr): the error (DosError) */
+int p7e_dosgetfattr(p7file *f, unsigned short *attr)
+{
+    struct stat st;
+    const char *n = fname(f);
+    if (!n || stat(n, &st) != 0)
+        return 2;
+    *attr = (unsigned short)dosattr(n, &st);
+    return 0;
+}
+
+/* SetFAttr(f, attr): only read-only means something here */
+int p7e_dossetfattr(p7file *f, int attr)
+{
+    struct stat st;
+    const char *n = fname(f);
+    if (!n || stat(n, &st) != 0)
+        return 2;
+    if (chmod(n, attr & 1 ? st.st_mode & ~0222 : st.st_mode | S_IWUSR))
+        return 5;
+    return 0;
+}
+
+/* GetFTime(f, time): its modification time, packed */
+int p7e_dosgetftime(p7file *f, int *t)
+{
+    struct stat st;
+    const char *n = fname(f);
+    if (!n || stat(n, &st) != 0)
+        return 6;
+    *t = dostime(st.st_mtime);
+    return 0;
+}
+
+int p7e_dosexists(const tstr *s)
+{
+    char b[256];
+    struct stat st;
+    return stat(tcs(b, s), &st) == 0 && !S_ISDIR(st.st_mode);
+}
+
+/* FExpand: the path made whole, from the current directory, with . and
+   .. taken out */
+void p7e_dosfexpand(const tstr *s, tstr *res)
+{
+    char in[256], b[1024], out[1024], *p;
+    char *part[256];
+    int n = 0, k;
+    tcs(in, s);
+    for (p = in; *p; p++)
+        if (*p == '\\')
+            *p = '/';
+    if (in[0] == '/')
+        strcpy(b, in);
+    else {
+        if (!getcwd(b, sizeof b - 300))
+            strcpy(b, "/");
+        strcat(b, "/");
+        strcat(b, in);
+    }
+    for (p = strtok(b, "/"); p && n < 256; p = strtok(0, "/"))
+        if (!strcmp(p, ".."))
+            n = n > 0 ? n - 1 : 0;
+        else if (strcmp(p, "."))
+            part[n++] = p;
+    out[0] = 0;
+    for (k = 0; k < n; k++) {
+        strcat(out, "/");
+        strcat(out, part[k]);
+    }
+    cstr(res, n ? out : "/");
+}
+
+/* FindFirst and FindNext.  A search's matches are gathered at once,
+   sorted by name (the host's order is no order); SearchRec's first fill
+   byte numbers the search.  DOS's rule for attributes: plain and
+   read-only files always match, directories and hidden files only when
+   asked for. */
+#define NSEARCH 16
+static struct search {
+    char **names;
+    int n, next;
+} searches[NSEARCH];
+
+static int dosmatch(const char *p, const char *s)
+{
+    for (; *p; p++, s++) {
+        if (*p == '*') {
+            for (;; s++) {
+                if (dosmatch(p + 1, s))
+                    return 1;
+                if (!*s)
+                    return 0;
+            }
+        }
+        if (!*s)
+            return 0;
+        if (*p != '?') {
+            int a = *p, b = *s;
+            if (a >= 'a' && a <= 'z') a -= 32;
+            if (b >= 'a' && b <= 'z') b -= 32;
+            if (a != b)
+                return 0;
+        }
+    }
+    return !*s;
+}
+
+static int byname(const void *a, const void *b)
+{
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+/* SearchRec as Turbo lays it out: fill 21, attr 1, time 4, size 4,
+   name string[12] */
+int p7e_dosfindnext(unsigned char *sr);
+void p7e_dosfindclose(unsigned char *sr);
+
+int p7e_dosfindfirst(const tstr *pat, int attr, unsigned char *sr)
+{
+    char b[256], dir[256], *slash, *pp;
+    DIR *d;
+    struct dirent *e;
+    struct search *s;
+    int k;
+    for (k = 1; k < NSEARCH && searches[k].names; k++)
+        ;
+    if (k == NSEARCH) {            /* the oldest given up */
+        k = 1;
+        p7e_dosfindclose((unsigned char *)"\1");
+    }
+    s = &searches[k];
+    tcs(b, pat);
+    for (pp = b; *pp; pp++)
+        if (*pp == '\\')
+            *pp = '/';
+    slash = strrchr(b, '/');
+    if (slash) {
+        memcpy(dir, b, (size_t)(slash - b + 1));
+        dir[slash - b + 1] = 0;
+        pp = slash + 1;
+    } else {
+        strcpy(dir, "");
+        pp = b;
+    }
+    d = opendir(*dir ? dir : ".");
+    if (!d)
+        return 3;
+    s->names = malloc(sizeof(char *));
+    s->n = 0;
+    s->next = 0;
+    while ((e = readdir(d)) != 0) {
+        char path[1024];
+        struct stat st;
+        int a;
+        int star = !strcmp(pp, "*.*") && dosmatch("*", e->d_name);
+        if (!star && !dosmatch(pp, e->d_name))
+            continue;
+        snprintf(path, sizeof path, "%s%s", dir, e->d_name);
+        if (stat(path, &st) != 0)
+            continue;
+        a = dosattr(path, &st);
+        if ((a & 0x12) & ~attr)
+            continue;
+        s->names = realloc(s->names, (size_t)(s->n + 1) * sizeof(char *));
+        s->names[s->n++] = strdup(path);
+    }
+    closedir(d);
+    qsort(s->names, (size_t)s->n, sizeof(char *), byname);
+    memset(sr, 0, 43);
+    sr[0] = (unsigned char)k;
+    return p7e_dosfindnext(sr);
+}
+
+int p7e_dosfindnext(unsigned char *sr)
+{
+    struct search *s = sr[0] < NSEARCH ? &searches[sr[0]] : 0;
+    struct stat st;
+    const char *path, *b;
+    int t, z;
+    if (!s || !s->names)
+        return 18;
+    if (s->next >= s->n) {
+        p7e_dosfindclose(sr);
+        return 18;
+    }
+    path = s->names[s->next++];
+    if (stat(path, &st) != 0)
+        return p7e_dosfindnext(sr);
+    b = strrchr(path, '/');
+    b = b ? b + 1 : path;
+    sr[21] = (unsigned char)dosattr(path, &st);
+    t = dostime(st.st_mtime);
+    z = S_ISDIR(st.st_mode) ? 0 : (int)st.st_size;   /* DOS's */
+    memcpy(sr + 22, &t, 4);
+    memcpy(sr + 26, &z, 4);
+    cstr(sr + 30, b);
+    if (sr[30] > 12)
+        sr[30] = 12;
+    return 0;
+}
+
+void p7e_dosfindclose(unsigned char *sr)
+{
+    struct search *s = &searches[sr[0] < NSEARCH ? sr[0] : 0];
+    int k;
+    for (k = 0; k < s->n; k++)
+        free(s->names[k]);
+    free(s->names);
+    s->names = 0;
+    s->n = 0;
 }
 
 void p7_erase(p7file *f)

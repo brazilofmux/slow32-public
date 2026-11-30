@@ -169,6 +169,17 @@ var
 begin
    needident;
    s := lookup;
+   if turbo and (s = 0) and (idlen = 6) then
+      if (idbuf[1] = 's') and (idbuf[2] = 'y') and (idbuf[3] = 's') and
+         (idbuf[4] = 't') and (idbuf[5] = 'e') and (idbuf[6] = 'm')
+      then begin
+         { Turbo's System.name: a standard identifier }
+         getsym;
+         if sy <> speriod then error(13);
+         getsym;
+         needident;
+         s := lookup
+      end;
    if s = 0 then error(11);
    if syms[s].cls = cunit then begin
       { Turbo's unit.name: the name as the unit's interface has it }
@@ -198,7 +209,141 @@ procedure isoconstant(var t, v: integer); forward;
 { a constant: in Turbo mode any constant expression but a string; full
   (relations too) in a const part, simple elsewhere, where an = or a
   .. may follow (set of 0..15 = [...]) }
-procedure constexpr(full: boolean; var t, v: integer);
+procedure constexpr(full: boolean; var t, v: integer); forward;
+
+{ Turbo's string constant: strings, characters, string and character
+  constants and chr(n), joined by + }
+procedure cstrexpr(var t, v: integer);
+var
+   s, i, n, top: integer;
+   more: boolean;
+   ct, cv: integer;
+begin
+   { the characters gathered at the pool's top }
+   top := parpooltop;
+   n := 0;
+   more := true;
+   while more do begin
+      if sy = sstring then begin
+         if top + n + strlen > poolmax then error(51);
+         for i := 1 to strlen do parpool[top + n + i] := strbuf[i];
+         n := n + strlen;
+         getsym
+      end else begin
+         needident;
+         s := lookup;
+         if s = 0 then error(11);
+         if (syms[s].cls = cstdfunc) and (syms[s].val = 5) then begin
+            { chr(n) }
+            getsym;
+            expect(slparen, 16);
+            constexpr(true, ct, cv);
+            if host(ct) <> tint then error(30);
+            if (cv < 0) or (cv > 255) then error(3);
+            expect(srparen, 17);
+            if top + n + 1 > poolmax then error(51);
+            n := n + 1;
+            parpool[top + n] := gcharof(cv)
+         end else begin
+            s := declared;
+            if syms[s].cls <> cconst then error(28);
+            ct := syms[s].typ;
+            if top + n + 256 > poolmax then error(51);
+            if host(ct) = tchar then begin
+               n := n + 1;
+               parpool[top + n] := gcharof(syms[s].val)
+            end else if istp(ct) then
+               { the empty string }
+            else begin
+               if not isstring(ct) then error(29);
+               for i := 1 to typs[ct].hi do
+                  parpool[top + n + i] := parpool[syms[s].val + i - 1];
+               n := n + typs[ct].hi
+            end;
+            getsym
+         end
+      end;
+      if n > 255 then error(8);
+      more := sy = splus;
+      if more then getsym
+   end;
+   if n = 0 then begin
+      t := tpstr(0);
+      v := 0
+   end else if n = 1 then begin
+      t := tchar;
+      v := gchar(parpool[top + 1])
+   end else begin
+      t := strtype(n);
+      v := top + 1;
+      parpooltop := top + n
+   end
+end;
+
+{ Turbo's set constant, [a, b..c]: its bits kept in the pool, 32
+  characters of 8 }
+procedure csetexpr(var t, v: integer);
+var
+   bits: setbits;
+   el, lo, hi, et, k, j, b: integer;
+   more: boolean;
+begin
+   for k := 0 to setmax do bits[k] := false;
+   el := 0;
+   expect(slbrack, 16);
+   if sy <> srbrack then
+      repeat
+         constexpr(false, et, lo);
+         if not isordinal(et) then error(43);
+         if el = 0 then el := host(et)
+         else if host(et) <> el then error(29);
+         hi := lo;
+         if sy = sdotdot then begin
+            getsym;
+            constexpr(false, et, hi);
+            if host(et) <> el then error(29)
+         end;
+         if hi >= lo then begin
+            if (lo < 0) or (hi > setmax) then error(63);
+            for k := lo to hi do bits[k] := true
+         end;
+         more := sy = scomma;
+         if more then getsym
+      until not more;
+   expect(srbrack, 77);
+   if parpooltop + 32 > poolmax then error(51);
+   for j := 0 to 31 do begin
+      b := 0;
+      for k := 7 downto 0 do begin
+         b := b * 2;
+         if bits[j * 8 + k] then b := b + 1
+      end;
+      parpool[parpooltop + 1 + j] := chr(b)
+   end;
+   v := parpooltop + 1;
+   parpooltop := parpooltop + 32;
+   if el = 0 then t := tempty else t := setof(el)
+end;
+
+{ whether the identifier at hand is a constant that starts a Turbo
+  string constant: a string or character one, or chr }
+function strstart: boolean;
+var
+   s: integer;
+   r: boolean;
+begin
+   r := false;
+   s := lookup;
+   if s > 0 then
+      if (syms[s].cls = cstdfunc) and (syms[s].val = 5) then
+         r := true
+      else if (syms[s].cls = cconst) and (syms[s].typ > 0) then
+         r := isstring(syms[s].typ) or istp(syms[s].typ) or
+              (host(syms[s].typ) = tchar);
+   strstart := r
+end;
+
+procedure constexpr;
 var
    s: integer;
    str: boolean;
@@ -211,7 +356,12 @@ begin
          if syms[s].typ > 0 then
             str := (syms[s].cls = cconst) and isstring(syms[s].typ)
    end;
-   if turbo and not str then begin
+   if turbo and full and ((sy = sstring) or
+                          (sy = sident) and strstart) then
+      cstrexpr(t, v)
+   else if turbo and full and (sy = slbrack) then
+      csetexpr(t, v)
+   else if turbo and not str then begin
       if full then expression(x) else simpleexpr(x);
       if x.mode <> mconst then error(28);
       t := x.typ;
@@ -721,13 +871,29 @@ end;
 function typeden;
 var
    t, s, n, off, last: integer;
-   pk, known: boolean;
+   pk, known, ptr, strptr: boolean;
 begin
    pk := sy = spacked;
    if pk then getsym;
+   ptr := (sy = sarrow) or caretlone and (sy = sstring);
+   strptr := false;
    if sy = sarrow then begin
       getsym;
-      needident;
+      { Turbo's ^string: a pointer to string[255] }
+      strptr := turbo and (sy = sstrkw);
+      if not strptr then needident
+   end else if ptr then begin
+      { Turbo's ^T scanned as a control character: here a pointer to
+        T }
+      idlen := 1;
+      idbuf[1] := caretch;
+      sy := sident
+   end;
+   if strptr then begin
+      t := newtype(fpointer, scalarsize);
+      typs[t].base := tpstr(255);
+      getsym
+   end else if ptr then begin
       t := newtype(fpointer, scalarsize);
       s := lookup;
       known := false;
@@ -824,10 +990,14 @@ begin
    end else if sy = sfile then begin
       getsym;
       if turbo and (sy <> sof) then begin
-         { Turbo's untyped file: records of a size reset gives }
-         t := newtype(ffile, filehdr + room(1));
-         typs[t].base := tbyte;
-         typs[t].lo := 2
+         { Turbo's untyped file: records of a size reset gives; one
+           type, made once, as any two such files are the same type }
+         if tufile = 0 then begin
+            tufile := newtype(ffile, filehdr + room(1));
+            typs[tufile].base := tbyte;
+            typs[tufile].lo := 2
+         end;
+         t := tufile
       end else begin
          expect(sof, 22);
          s := typeden;
@@ -1247,24 +1417,41 @@ var
 begin
    if lastvar <> 0 then begin
       if syms[lastvar].lev < level then syms[lastvar].threat := true;
-      for k := 1 to fortop do
-         if forvars[k] = lastvar then error(91)
+      { Turbo's control variable may be assigned in its loop }
+      if not turbo then
+         for k := 1 to fortop do
+            if forvars[k] = lastvar then error(91)
    end
 end;
 
 { a variable access, from its identifier }
 procedure variable(var x: item);
 var
-   s: integer;
+   s, t: integer;
 begin
    needident;
    if withfield(x) then
       selectors(x)
    else begin
       s := declared;
-      if syms[s].cls <> cvar then error(34);
-      getsym;
-      designator(s, x)
+      if turbo and (syms[s].cls = ctype) then begin
+         { Turbo's variable cast, T(v): v's storage seen as a T, of
+           the same size }
+         t := syms[s].typ;
+         getsym;
+         expect(slparen, 16);
+         variable(x);
+         expect(srparen, 17);
+         if x.typ <> tvoid then
+            if typs[x.typ].size <> typs[t].size then error(116);
+         x.typ := t;
+         x.pk := false;
+         if sy in [speriod, slbrack, sarrow] then selectors(x)
+      end else begin
+         if syms[s].cls <> cvar then error(34);
+         getsym;
+         designator(s, x)
+      end
    end
 end;
 
@@ -1415,7 +1602,14 @@ begin
                (op = sslash) then begin
       if (x.typ <> treal) and (host(x.typ) <> tint) then error(29);
       if (y.typ <> treal) and (host(y.typ) <> tint) then error(29);
-      if op in [splus, sminus, sstar, sslash] then begin
+      if turbo and (x.mode = mconst) and (y.mode = mconst) and
+         (op in [splus, sminus, sstar, sslash]) then begin
+         { Turbo's constant expressions: a real one worked now }
+         if x.typ <> treal then x.val := gcrealint(x.val);
+         if y.typ <> treal then y.val := gcrealint(y.val);
+         x.val := gcrealop(op, x.val, y.val);
+         x.typ := treal
+      end else if op in [splus, sminus, sstar, sslash] then begin
          grealop(op, x, y);
          x.typ := treal
       end else if rel then begin
@@ -2154,12 +2348,16 @@ begin
       expect(slparen, 16);
       s := 0;
       if sy = sident then begin
-         s := declared;
-         if syms[s].cls = ctype then begin
-            w := syms[s].typ;
-            getsym
-         end else
-            s := 0
+         { a type; anything else (a with's field among them) is a
+           variable }
+         s := lookup;
+         if s > 0 then
+            if syms[s].cls = ctype then begin
+               s := declared;
+               w := syms[s].typ;
+               getsym
+            end else
+               s := 0
       end;
       if s = 0 then begin
          variable(f);
@@ -2470,8 +2668,9 @@ end;
 
 procedure factor(var x: item);
 var
-   s, i, w: integer;
+   s, i, w, b, k: integer;
    neg: boolean;
+   bits: setbits;
 begin
    if turbo and ((sy = splus) or (sy = sminus)) then begin
       { Turbo: a sign may begin a factor, as in a * -b }
@@ -2552,10 +2751,34 @@ begin
                   strbuf[i] := parpool[syms[s].val + i - 1];
                gstrlit(x);
                x.typ := syms[s].typ
+            end else if (typs[syms[s].typ].form = fset) or
+                        (syms[s].typ = tempty) then begin
+               { Turbo's set constant: its bits from the pool }
+               for i := 0 to 31 do begin
+                  b := ord(parpool[syms[s].val + i]);
+                  for k := 0 to 7 do begin
+                     bits[i * 8 + k] := odd(b);
+                     b := b div 2
+                  end
+               end;
+               gconstset(bits, x);
+               x.typ := syms[s].typ
             end else
                mkconst(x, syms[s].typ, syms[s].val)
          end else if syms[s].cls = cvar then designator(s, x)
-         else if syms[s].cls = cfunc then call(s, x)
+         else if syms[s].cls = cfunc then begin
+            call(s, x);
+            { Turbo: f(...)^, a pointer result dereferenced }
+            if turbo and (sy = sarrow) and
+               (typs[x.typ].form = fpointer) then begin
+               w := typs[x.typ].base;
+               gderefptr(x);
+               x.novar := false;
+               x.typ := w;
+               getsym;
+               if sy in [speriod, slbrack, sarrow] then selectors(x)
+            end
+         end
          else if syms[s].cls = cstdfunc then stdfunc(syms[s].val, x)
          else if syms[s].cls = cbound then begin
             { neither a constant nor a variable: a frame word, read }
@@ -2610,7 +2833,7 @@ begin
       op := sy;
       getsym;
       if (op = sand) and (x.mode <> mconst) and
-         (host(x.typ) = tbool) then
+         (host(x.typ) = tbool) and not fullbool then
          shortcircuit(op, x, true)
       else begin
          leftop(op, x);
@@ -2637,7 +2860,7 @@ begin
       op := sy;
       getsym;
       if (op = sor) and (x.mode <> mconst) and
-         (host(x.typ) = tbool) then
+         (host(x.typ) = tbool) and not fullbool then
          shortcircuit(op, x, false)
       else begin
          leftop(op, x);
@@ -3175,10 +3398,47 @@ begin
       gload(y);
       expect(scomma, 56);
       expression(b);
-      if (host(b.typ) <> tint) and (host(b.typ) <> tchar) then
-         error(30);
+      { any ordinal value: a byte, a char, a boolean }
+      if not isordinal(b.typ) then error(30);
       gload(b);
       gfill(x, y, b);
+      expect(srparen, 17)
+   end else if (code >= 43) and (code <= 45) then begin
+      { ChDir, MkDir, RmDir(s) }
+      expect(slparen, 16);
+      expression(x);
+      if not strish(x) then error(108);
+      tostr(x);
+      if code = 43 then gstrrt('p7_chdir', x)
+      else if code = 44 then gstrrt('p7_mkdir', x)
+      else gstrrt('p7_rmdir', x);
+      if iochk then giochk;
+      expect(srparen, 17)
+   end else if code = 46 then begin
+      { GetDir(drive, s) }
+      expect(slparen, 16);
+      expression(y);
+      if host(y.typ) <> tint then error(30);
+      gload(y);
+      expect(scomma, 56);
+      variable(x);
+      if not istp(x.typ) then error(29);
+      ggetdir(y, x, typs[x.typ].hi);
+      expect(srparen, 17)
+   end else if code = 47 then begin
+      { SetTextBuf(f, buf [, size]): the run-time buffers on its own }
+      expect(slparen, 16);
+      variable(x);
+      if not isfile(x.typ) then error(29);
+      gfree(x);
+      expect(scomma, 56);
+      variable(y);
+      gfree(y);
+      if sy = scomma then begin
+         getsym;
+         expression(y);
+         gfree(y)
+      end;
       expect(srparen, 17)
    end else if (code = 39) or (code = 40) then begin
       { BP 7's break, continue }
@@ -3509,6 +3769,24 @@ begin
    getsym
 end;
 
+{ Turbo's label named by an identifier: made its number, past 9999,
+  as if that were written }
+function labident: boolean;
+var
+   s: integer;
+begin
+   labident := false;
+   if turbo and (sy = sident) then begin
+      s := lookup;
+      if s > 0 then
+         if syms[s].cls = clabel then begin
+            ival := syms[s].val;
+            sy := snumber;
+            labident := true
+         end
+   end
+end;
+
 { a loop opens: BP 7's break goes to brk, continue to cont }
 procedure openloop(brk, cont: integer);
 begin
@@ -3545,7 +3823,7 @@ end;
 
 procedure statement;
 var
-   s, l, ltop, lend, lhit, lnext, labpc, first, t, v, i, mark, nwith,
+   s, l, ltop, lend, lhit, lnext, labpc, first, t, v, w, i, mark, nwith,
    regs: integer;
    x, y, a, b: item;
    up, done, more, pseudo, other, found: boolean;
@@ -3555,8 +3833,8 @@ begin
    methcalled := false;
    stmtdepth := stmtdepth + 1;
    pseudo := false;
+   if not labident and (sy = snumber) and (ival > 9999) then error(41);
    if sy = snumber then begin
-      if ival > 9999 then error(41);
       l := findlab(ival);
       if l = 0 then error(38);
       if labs[l].defined then error(39);
@@ -3613,7 +3891,7 @@ begin
             typemethod(syms[s].typ, x);
             assignto(x)
          end else if turbo and (syms[s].cls = cfunc) and
-                     (sy <> sbecomes) then begin
+                     (sy <> sbecomes) and (sy <> slbrack) then begin
             { BP 7's extended syntax: a function called for its effect,
               its result dropped }
             call(s, x);
@@ -3634,6 +3912,8 @@ begin
                x.adr := gparadr(syms[s].nw - 1, syms[s].nw);
                gderef(x)
             end;
+            { Turbo: F[i] := c, a character of a string result }
+            if turbo and (sy = slbrack) then selectors(x);
             expect(sbecomes, 15);
             expression(y);
             assign(x, y)
@@ -3716,9 +3996,11 @@ begin
       if withfield(x) then error(52);
       s := declared;
       if syms[s].cls <> cvar then error(34);
-      if (syms[s].lev <> level) or syms[s].isvarpar then error(52);
+      { Turbo's may be a global too, and may be threatened }
+      if (syms[s].lev <> level) and not (turbo and (syms[s].lev = 0))
+         or syms[s].isvarpar then error(52);
       if not isordinal(syms[s].typ) then error(43);
-      if syms[s].threat then error(91);
+      if syms[s].threat and not turbo then error(91);
       getsym;
       designator(s, x);
       threaten;
@@ -3767,12 +4049,25 @@ begin
                constant(t, v);
                if not isordinal(t) then error(29);
                if not compatible(t, x.typ) then error(29);
-               for i := first to casetop do
-                  if casev[i] = v then error(57);
-               if casetop = casemax then error(57);
-               casetop := casetop + 1;
-               casev[casetop] := v;
-               gcasetest(x.r, v, lhit);
+               if turbo then begin
+                  { Turbo's labels may repeat and overlap: the first
+                    that matches is taken; lo..hi a range, empty if
+                    hi < lo }
+                  if sy = sdotdot then begin
+                     getsym;
+                     constant(t, w);
+                     if not compatible(t, x.typ) then error(29);
+                     if w >= v then gcaserange(x.r, v, w, lhit)
+                  end else
+                     gcasetest(x.r, v, lhit)
+               end else begin
+                  for i := first to casetop do
+                     if casev[i] = v then error(57);
+                  if casetop = casemax then error(57);
+                  casetop := casetop + 1;
+                  casev[casetop] := v;
+                  gcasetest(x.r, v, lhit)
+               end;
                done := sy <> scomma;
                if not done then getsym
             until done;
@@ -3810,6 +4105,7 @@ begin
       casetop := first - 1
    end else if sy = sgoto then begin
       getsym;
+      if labident then ;
       if sy <> snumber then error(41);
       i := 0;
       l := labtop;
@@ -3872,11 +4168,18 @@ end;
 procedure labelpart;
 var
    done: boolean;
+   s: integer;
 begin
    getsym;
    repeat
+      if turbo and (sy = sident) then begin
+         { Turbo's label may be an identifier }
+         s := enter(clabel);
+         syms[s].val := 10000 + s;
+         ival := syms[s].val;
+         sy := snumber
+      end else if ival > 9999 then error(41);
       if sy <> snumber then error(41);
-      if ival > 9999 then error(41);
       if findlab(ival) <> 0 then error(39);
       if labtop = labmax then error(42);
       labtop := labtop + 1;
@@ -3901,13 +4204,18 @@ var
    more: boolean;
 begin
    if istp(t) then begin
-      { Turbo's string: its length, its characters, then zeros }
-      if sy <> sstring then error(28);
-      if strlen > typs[t].hi then error(53);
-      gdatum(1, strlen);
-      for i := 1 to strlen do gdatum(1, gchar(strbuf[i]));
-      gdataspace(typs[t].hi - strlen);
-      getsym
+      { Turbo's string: its length, its characters, then zeros; any
+        string constant, joined by + }
+      cstrexpr(vt, v);
+      if istp(vt) then n := 0
+      else if host(vt) = tchar then n := 1
+      else n := typs[vt].hi;
+      if n > typs[t].hi then error(53);
+      gdatum(1, n);
+      if n = 1 then gdatum(1, v)
+      else
+         for i := 1 to n do gdatum(1, gchar(parpool[v + i - 1]));
+      gdataspace(typs[t].hi - n)
    end else if typs[t].form = farray then begin
       n := typs[t].hi - typs[t].lo + 1;
       if (sy = sstring) and (host(typs[t].base) = tchar) then begin
@@ -4405,9 +4713,13 @@ begin
    scopeserial := scopeserial + 1;
    scopeid[scopetop] := scopeserial;
    expect(ssemicolon, 12);
-   { Turbo's assembler routine: its body one asm block }
-   isasm := turbo and isdirective('assembler');
-   if isasm then begin
+   { TP 6's far and near, about the PC's calls: nothing here.  Turbo's
+     assembler routine: its body one asm block }
+   isasm := false;
+   while turbo and (isdirective('far      ') or
+                    isdirective('near     ') or
+                    isdirective('assembler')) do begin
+      if isdirective('assembler') then isasm := true;
       getsym;
       expect(ssemicolon, 12)
    end;
@@ -4590,7 +4902,7 @@ begin
       if not labs[i].defined then error(40);
    if (fsym <> 0) and not isasm then
       if syms[fsym].cls = cfunc then
-         if not syms[fsym].resset then error(96);
+         if not syms[fsym].resset and not turbo then error(96);
    if fsym <> 0 then
       for i := scopesym[scopetop] + syms[fsym].npar to symtop do
          if syms[i].cls = cvar then
@@ -4888,6 +5200,15 @@ begin
    syms[s].typ := tchar;
    s := stdid('real     ', ctype);
    syms[s].typ := treal;
+   { Turbo's 8087 types ($N+): p7's real under other names }
+   s := stdid('single   ', ctype);
+   syms[s].typ := treal;
+   s := stdid('double   ', ctype);
+   syms[s].typ := treal;
+   s := stdid('extended ', ctype);
+   syms[s].typ := treal;
+   s := stdid('comp     ', ctype);
+   syms[s].typ := treal;
    ttext := newtype(ffile, filehdr + galign(1));
    typs[ttext].base := tchar;
    typs[ttext].lo := 1;
@@ -5166,7 +5487,33 @@ begin
    syms[s].val := 33;
    randsym := stdid('randseed ', cvar);
    syms[randsym].typ := tint;
-   syms[randsym].adr := gstdvar(scalarsize)
+   syms[randsym].adr := gstdvar(scalarsize);
+   { the System variables the run-time keeps }
+   s := stdid('filemode ', cvar);
+   syms[s].typ := tbyte;
+   syms[s].adr := gcvar(1);
+   s := stdid('exitproc ', cvar);
+   syms[s].typ := tptr;
+   syms[s].adr := gcvar(2);
+   s := stdid('exitcode ', cvar);
+   syms[s].typ := tint16;
+   syms[s].adr := gcvar(3);
+   s := stdid('erroraddr', cvar);
+   syms[s].typ := tptr;
+   syms[s].adr := gcvar(4);
+   s := stdid('chdir    ', cstdproc);
+   syms[s].val := 43;
+   s := stdid('mkdir    ', cstdproc);
+   syms[s].val := 44;
+   s := stdid('rmdir    ', cstdproc);
+   syms[s].val := 45;
+   s := stdid('getdir   ', cstdproc);
+   syms[s].val := 46;
+   nm := 'settextbuf';
+   idlen := 10;
+   for i := 1 to 10 do idbuf[i] := nm[i];
+   s := enter(cstdproc);
+   syms[s].val := 47
 end;
 
 begin { compiler }

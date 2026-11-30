@@ -184,6 +184,13 @@ var
    cdepth: integer;
    condskip: integer;
    qcheck: boolean;          { BP 7's $Q: integer overflow checked }
+   fullbool: boolean;        { Turbo's $B+: and, or not short-cut }
+   tufile: integer;          { Turbo's untyped file type, once made }
+   { Turbo's ^X: whether ^ may start one here, whether the string just
+     scanned was one alone, and its letter (^T in a type is a pointer
+     to T) }
+   caretok, caretlone: boolean;
+   caretch: char;
    { the open loops, innermost last: where break and continue go, and
      the stack's depth at the loop }
    lbrk, lcont, ldep: array [1..loopmax] of integer;

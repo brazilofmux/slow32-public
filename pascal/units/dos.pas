@@ -1,8 +1,9 @@
 unit dos;
 { Turbo Pascal's Dos unit, the parts that mean something on SLOW-32:
   the date and time, the environment, file names taken apart
-  (\, / and : all separate them), packed DOS times.  The C side is in
-  runtime/p7rt.c. }
+  (\, / and : all separate them), packed DOS times, the directory
+  search, files' attributes and times, FSearch and FExpand.  The C side
+  is in runtime/p7rt.c. }
 interface
 const
    readonly = $01; hidden = $02; sysfile = $04; volumeid = $08;
@@ -15,6 +16,13 @@ type
    datetime = record
                  year, month, day, hour, min, sec: word
               end;
+   searchrec = record
+                  fill: array [1..21] of byte;
+                  attr: byte;
+                  time: longint;
+                  size: longint;
+                  name: string[12]
+               end;
    registers = record
                   case integer of
                      0: (ax, bx, cx, dx, bp, si, di, ds, es,
@@ -37,6 +45,16 @@ procedure packtime(var t: datetime; var p: longint);
 procedure unpacktime(p: longint; var t: datetime);
 procedure intr(intno: byte; var regs: registers);
 procedure msdos(var regs: registers);
+procedure findfirst(path: pathstr; attr: word; var s: searchrec);
+procedure findnext(var s: searchrec);
+procedure getfattr(var f; var attr: word);
+procedure setfattr(var f; attr: word);
+procedure getftime(var f; var time: longint);
+procedure setftime(var f; time: longint);
+function fsearch(path: pathstr; dirlist: string): pathstr;
+function fexpand(path: pathstr): pathstr;
+function diskfree(drive: byte): longint;
+function disksize(drive: byte): longint;
 implementation
 var cursorshape: word;
 { No PC is under SLOW-32.  Of the BIOS, only INT 10h's cursor shape
@@ -58,6 +76,14 @@ end;
 procedure dosgetdate(var y, m, d, w: word); external;
 procedure dosgettime(var h, m, s, c: word); external;
 function dosenvcount: integer; external;
+function dosfindfirst(var path: pathstr; attr: integer;
+                      var s: searchrec): integer; external;
+function dosfindnext(var s: searchrec): integer; external;
+function dosgetfattr(var f; var attr: word): integer; external;
+function dossetfattr(var f; attr: integer): integer; external;
+function dosgetftime(var f; var time: longint): integer; external;
+function dosexists(var path: pathstr): boolean; external;
+function dosfexpand(var path: pathstr): pathstr; external;
 function dosenvstr(index: integer): string; external;
 function dosgetenv(name: string): string; external;
 procedure getdate(var year, month, day, dayofweek: word);
@@ -110,6 +136,70 @@ begin
       name := copy(path, d + 1, e - d - 1);
       ext := copy(path, e, 255)
    end
+end;
+{ the search's matches sorted by name; plain and read-only files
+  always, directories and hidden (dot) files when attr asks }
+procedure findfirst(path: pathstr; attr: word; var s: searchrec);
+begin
+   doserror := dosfindfirst(path, attr, s)
+end;
+procedure findnext(var s: searchrec);
+begin
+   doserror := dosfindnext(s)
+end;
+procedure getfattr(var f; var attr: word);
+begin
+   doserror := dosgetfattr(f, attr)
+end;
+{ of the attributes, only read-only means something here }
+procedure setfattr(var f; attr: word);
+begin
+   doserror := dossetfattr(f, attr)
+end;
+procedure getftime(var f; var time: longint);
+begin
+   doserror := dosgetftime(f, time)
+end;
+{ the host keeps its files' times }
+procedure setftime(var f; time: longint);
+begin
+   doserror := 5
+end;
+{ the file path, in the current directory or one of dirlist's
+  (separated by ;), or '' }
+function fsearch(path: pathstr; dirlist: string): pathstr;
+var
+   d, r: pathstr;
+   i: integer;
+begin
+   r := '';
+   if dosexists(path) then r := path;
+   while (r = '') and (dirlist <> '') do begin
+      i := pos(';', dirlist);
+      if i = 0 then i := length(dirlist) + 1;
+      d := copy(dirlist, 1, i - 1);
+      delete(dirlist, 1, i);
+      if d <> '' then begin
+         if (d[length(d)] <> '/') and (d[length(d)] <> '\') then
+            d := d + '/';
+         d := d + path;
+         if dosexists(d) then r := d
+      end
+   end;
+   fsearch := r
+end;
+function fexpand(path: pathstr): pathstr;
+begin
+   fexpand := dosfexpand(path)
+end;
+{ no drives here: -1, Turbo's answer for an invalid one }
+function diskfree(drive: byte): longint;
+begin
+   diskfree := -1
+end;
+function disksize(drive: byte): longint;
+begin
+   disksize := -1
 end;
 procedure packtime(var t: datetime; var p: longint);
 var dt, tm: longint;
