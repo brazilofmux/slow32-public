@@ -9,6 +9,10 @@
  *   p7_fbind(f, k)           program parameter f is named by argument k
  *   p7_mode(m)               after p7_init: m = 1, Turbo Pascal's ways of
  *                            writing booleans, strings and reals
+ *   p7_halt(c)               Turbo's halt: the program ends with status c
+ *   p7_rand(s, n), p7_randr(s), p7_randz(s)   Turbo's random(n), random
+ *                            and randomize, s the address of RandSeed
+ *   p7_int(x), p7_frac(x)    Turbo's int and frac
  *   p7_fname(f, s, n)        f is named by the string s of n characters,
  *                            trailing blanks dropped (reset(f, s) under $E+)
  *   p7_done()                the program ends normally: every file closed
@@ -57,6 +61,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 
 typedef struct p7file {
     FILE *fp;
@@ -102,6 +107,50 @@ static int turbo;
 void p7_mode(int m)
 {
     turbo = m;
+}
+
+/* Turbo's halt: the files closed, the status given */
+void p7_done(void);
+void p7_halt(int code)
+{
+    p7_done();
+    exit(code);
+}
+
+/* Turbo Pascal 5.5's generator, held to its own sequences: RandSeed :=
+   RandSeed * 134775813 + 1; random(n) is the high 16 bits mod n, random
+   the seed over 2^32 */
+static unsigned nextseed(int *seed)
+{
+    unsigned s = (unsigned)*seed * 134775813u + 1u;
+    *seed = (int)s;
+    return s;
+}
+
+int p7_rand(int *seed, int n)
+{
+    unsigned s = nextseed(seed);
+    return n == 0 ? 0 : (int)((s >> 16) % (unsigned)(n & 0xFFFF));
+}
+
+double p7_randr(int *seed)
+{
+    return nextseed(seed) / 4294967296.0;
+}
+
+void p7_randz(int *seed)
+{
+    *seed = (int)time(0);
+}
+
+double p7_int(double x)
+{
+    return x < 0 ? -floor(-x) : floor(x);
+}
+
+double p7_frac(double x)
+{
+    return x - p7_int(x);
 }
 
 void p7_fbind(p7file *f, int k)

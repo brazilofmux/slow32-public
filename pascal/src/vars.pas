@@ -134,3 +134,6 @@ var
    { Turbo's integer types; its longint is tint, and its integer
      tint16 }
    tshort, tbyte, tint16, tword: integer;
+   randsym: integer;         { Turbo's RandSeed }
+   { each open block's label before its epilogue: Turbo's exit }
+   exitlab: array [0..scopemax] of integer;

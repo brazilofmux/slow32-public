@@ -1,7 +1,8 @@
 # Turbo Pascal in p7
 
-Status: **T0 done (2026-11-30).**  Turbo mode exists, and its tests are
-held to Turbo Pascal 5.5's own output.  p7 is ISO 7185 level 1 and
+Status: **T0 and T1 done (2026-11-30).**  Turbo mode exists, with
+Turbo's integers and everyday language, and its tests are held to
+Turbo Pascal 5.5's own output.  p7 is ISO 7185 level 1 and
 self-hosted (`docs/plans/pascal.md`).  pasc370 carries it to MVS 3.8j,
 with the era's MVS extensions under `$E+`.
 
@@ -188,7 +189,41 @@ FPC's known differences written down.
     prints.  ISO mode gives the same bytes as before on all 548 ISO
     sources.
 
-  T1b, to come:
+  **T1b done (2026-11-30): the rest of the everyday language.**
+  - **Strings.**  `#13` and `#$0D` character codes, and literals
+    joined from parts: `'Hi'#33' there'`.
+  - **`case ... else`**, with or without a `;` before the `else`.
+  - **Declaration parts** in any order, as often as wanted.  Turbo has
+    no `goto` out of a routine; p7 refuses one in Turbo mode (error
+    111), as TP 5.5 does (its error 80).
+  - **Typed constants**, `const name: type = value`: static variables
+    with a first value, kept from call to call inside a routine.
+    Scalars, reals, arrays `(1, 2)`, records `(x: 1; y: 2)` (fields in
+    order, gaps zeroed), sets `[...]`, a string for an array of char,
+    and `nil`.  The generator emits their data (`gdatabegin`,
+    `gdatum`, `gdataspace`, `gdatareal`, `gdataend`).
+  - **Routines.**
+    - `exit`, a jump to a label before the epilogue that resets the
+      stack as a statement label does; in the main program too.
+    - `halt` and `halt(n)`, which close the files and end with status
+      n.
+    - `upcase`, `frac`, `int` and `pi`.
+    - `random(n)`, `random`, `randomize` and `RandSeed`.  This is TP
+      5.5's own generator, worked out from its sequences: `RandSeed :=
+      RandSeed * 134775813 + 1`; `random(n)` is the high 16 bits mod
+      n, and `random` is the seed over 2^32.  Seeded, p7 prints TP's
+      numbers.
+  - **A constant inside a type or a label** is a simple expression, so
+    that `set of 0..15 = [...]` keeps its `=`.  A const part takes a
+    full one.
+  - **Harness note.**  dos-monster turns a program's CR LF into LF, so
+    a test checks `#13#10` by its codes rather than printing it.
+  - Tests `tptyped` and `tpmisc` print what TP 5.5 prints, and
+    `tperr/tpgoto` is refused.
+
+  Not in T1, for later: identifiers as labels; real constant
+  expressions (`const two_pi = 2 * pi`); `^M` control characters.
+  T1's original list:
   - Numbers and characters: `$FF` hex, `#13` character constants, and
     the integer types with their widths.
   - Operators: `shl`, `shr`, `xor`, and `not` on integers.

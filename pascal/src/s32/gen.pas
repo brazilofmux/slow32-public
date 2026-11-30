@@ -792,6 +792,104 @@ begin
    x.mode := mreg
 end;
 
+{ ------------------------------------------ Turbo's typed constants }
+
+{ a typed constant's data begins: its label }
+function gdatabegin: integer;
+var
+   n: integer;
+begin
+   n := gnewlabel;
+   writeln(obj, '        .data');
+   writeln(obj, '        .p2align 2');
+   wglob(n);
+   writeln(obj, ':');
+   gdatabegin := n
+end;
+
+{ size bytes (1, 2 or 4) of value v, the lowest first }
+procedure gdatum(size, v: integer);
+var
+   h, l, i: integer;
+begin
+   split16(v, h, l);
+   write(obj, '        .byte ', l mod 256:1);
+   if size >= 2 then write(obj, ', ', l div 256:1);
+   if size = 4 then write(obj, ', ', h mod 256:1, ', ', h div 256:1);
+   for i := 5 to size do write(obj, ', 0');
+   writeln(obj)
+end;
+
+{ n bytes of zero }
+procedure gdataspace(n: integer);
+begin
+   if n > 0 then writeln(obj, '        .space ', n:1)
+end;
+
+{ real constant i, as data }
+procedure gdatareal(i: integer);
+begin
+   with reals[i] do
+      writeln(obj, '        .byte ',
+              c0 mod 256:1, ', ', c0 div 256:1, ', ',
+              c1 mod 256:1, ', ', c1 div 256:1, ', ',
+              c2 mod 256:1, ', ', c2 div 256:1, ', ',
+              c3 mod 256:1, ', ', c3 div 256:1)
+end;
+
+procedure gdataend;
+begin
+   writeln(obj, '        .text')
+end;
+
+{ ------------------------------------------- Turbo's other routines }
+
+{ halt(x): the files closed, the program ended with x as its status }
+procedure ghalt(var x: item);
+begin
+   gload(x);
+   emitr('add     ', 3, x.r, 0);
+   freereg(x.r);
+   gcallrt('p7_halt ')
+end;
+
+{ randomize: seed (the RandSeed variable) from the clock }
+procedure grandomize(var seed: item);
+begin
+   gaddrto(3, seed);
+   gcallrt('p7_randz')
+end;
+
+{ random(n) (real false: n in a register, the result there too) or
+  random (real: x becomes the real), seed the RandSeed variable;
+  TP 5.5's generator }
+procedure grandom(var seed, x: item; real: boolean);
+begin
+   gaddrto(3, seed);
+   if real then begin
+      gcallrt('p7_randr');
+      x.r := getpair;
+      emitr('add     ', x.r, 1, 0);
+      emitr('add     ', x.r + 1, 2, 0)
+   end else begin
+      emitr('add     ', 4, x.r, 0);
+      gcallrt('p7_rand ');
+      emitr('add     ', x.r, 1, 0)
+   end;
+   x.mode := mreg;
+   x.pk := false
+end;
+
+{ upcase(x), x a char: a to z made capitals (ASCII) }
+procedure gupcase(var x: item);
+begin
+   gload(x);
+   emiti('addi    ', 1, x.r, -97);
+   emiti('sltiu   ', 1, 1, 26);
+   emiti('slli    ', 1, 1, 5);
+   emitr('sub     ', x.r, x.r, 1)
+end;
+
 { x reduced to type t's width: Turbo's integer, word, byte and shortint
   live in registers as their own values, so a result worked in 32 bits
   is cut and extended again }

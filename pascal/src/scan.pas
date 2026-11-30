@@ -126,7 +126,8 @@ begin
   107: write(output, 'not supported by this target');
   108: write(output, 'file name must be a string');
   109: write(output, 'invalid compiler directive');
-  110: write(output, 'compiler directive not supported yet')
+  110: write(output, 'compiler directive not supported yet');
+  111: write(output, 'goto out of a routine')
    end
 end;
 
@@ -489,30 +490,64 @@ begin
                end;
                sy := snumber
             end
-         end else if ch = '''' then begin
+         end else if (ch = '''') or turbo and (ch = '#') then begin
             strlen := 0;
-            startline := lineno;
-            nextch;
             repeat
-               if atend or (lineno <> startline) then error(4);
-               if ch = '''' then begin
+               if ch = '#' then begin
+                  { Turbo: #13, #$0D, a character by its code }
                   nextch;
-                  if ch = '''' then begin
-                     if strlen = strmax then error(8);
-                     strlen := strlen + 1;
-                     strbuf[strlen] := '''';
+                  d := 0;
+                  i := 0;
+                  if ch = '$' then begin
                      nextch;
-                     done := false
+                     while isdigit[ch] or (lower[ch] >= 'a') and
+                           (lower[ch] <= 'f') do begin
+                        if isdigit[ch] then
+                           d := d * 16 + ord(ch) - ord('0')
+                        else
+                           d := d * 16 + ord(lower[ch]) - ord('a') + 10;
+                        if d > 255 then error(3);
+                        i := i + 1;
+                        nextch
+                     end
                   end else
-                     done := true
-               end else begin
+                     while isdigit[ch] do begin
+                        d := d * 10 + ord(ch) - ord('0');
+                        if d > 255 then error(3);
+                        i := i + 1;
+                        nextch
+                     end;
+                  if i = 0 then error(3);
                   if strlen = strmax then error(8);
                   strlen := strlen + 1;
-                  strbuf[strlen] := ch;
+                  strbuf[strlen] := chr(d)
+               end else begin
+                  startline := lineno;
                   nextch;
-                  done := false
+                  repeat
+                     if atend or (lineno <> startline) then error(4);
+                     if ch = '''' then begin
+                        nextch;
+                        if ch = '''' then begin
+                           if strlen = strmax then error(8);
+                           strlen := strlen + 1;
+                           strbuf[strlen] := '''';
+                           nextch;
+                           done := false
+                        end else
+                           done := true
+                     end else begin
+                        if strlen = strmax then error(8);
+                        strlen := strlen + 1;
+                        strbuf[strlen] := ch;
+                        nextch;
+                        done := false
+                     end
+                  until done
                end
-            until done;
+            { Turbo: 'abc'#13#10'def' is one string }
+            until not (turbo and ((ch = '#') or (ch = '''')));
+            done := true;
             if strlen = 0 then error(89);
             sy := sstring
          end else if ch = '{' then begin
