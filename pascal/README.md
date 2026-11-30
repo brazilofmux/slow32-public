@@ -49,7 +49,13 @@ is C for now.
 and holds its output and exit status to `NAME.exp`.  `--update` takes the
 expected output from FPC's build of the same program.  Where FPC is wrong
 (see the plan), the source says "hand-checked" and `NAME.exp` was checked
-by hand.  A `NAME.err` test must be refused with that message.
+by hand.  A `NAME.err` test must be refused with that message, and a
+`NAME.seg` is a segment linked with `NAME.pas`.
+
+Under `{$E+}` p7 also takes the extensions of the era's MVS Pascals:
+`otherwise` in `case`, `external` and `fortran` routines, and `segment`
+units (`compile.sh prog.pas prog.s32x unit.pas ...`).  Without it p7 is
+strict ISO; the plan has the details.
 
 References (never in git): Pascal-P5 at `~/refs/pascal-p5/p5`, with the
 PAT, the PRT and P5's recorded output.  Clone it from

@@ -343,5 +343,30 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
   code comes from `gchar`, a string literal's through `gstrlit`.  Type
   sizes (`scalarsize`, `realsize`, `setsize`, `filehdr`) are in
   `s32/const.pas`, and storage rounding is the generator's `galign`.
+- **Era extensions (2026-11-30), for pasc370:** what 1979-82 MVS Pascals
+  (Pascal/VS, Stanford) had, taken only under `$E+`.  Off, p7 is strict
+  ISO and the errors are exactly as before (`tests/ext/eoff.pas` uses all
+  four words as identifiers).  A target's `ginit` may set `extend`; a
+  comment `(*$E+*)` or `{$E+}` does too, and `$E-` clears it.  Stanford's
+  form is followed, letters with `+` or `-` separated by commas, and the
+  other letters are passed over.
+  - `otherwise` in `case`, Pascal/VS's spelling: statements up to `end`,
+    with or without a `;` before it, run where no constant matched in
+    place of the run-time error.
+  - `external` and `fortran` directives, outermost routines only.  The
+    symbol's `ext` is 1 or 2, and the generator's `gextern(s)` hears of
+    each.  A `fortran` routine takes no routine or conformant parameters,
+    and cannot itself be passed as one.
+  - `segment name;`: declarations with no statement part, then `.`.  Its
+    outermost routines are exported (`ext` 3), bracketed by
+    `gunitbegin`/`gunitend`.  `input` and `output` (`gstdfile`) are the
+    program's, shared by its segments.
+  - Names known outside must differ in their first `extlen` characters
+    (31 here, 8 on S/370).
+  - On SLOW-32 an exported or external routine is `p7e_name`, and the
+    program defines `p7_input` and `p7_output`.  `fortran` is refused
+    (error 107).  `compile.sh prog.pas out.s32x unit.pas ...` links
+    segments, and a test's `NAME.seg` is linked with `NAME.pas`.
+    Hand-checked tests are in `tests/ext` and `tests/exterr`.
 - **After:** the optimiser, then pc370.  Turbo Pascal grows on top, one
   feature at a time, each with its own oracle.

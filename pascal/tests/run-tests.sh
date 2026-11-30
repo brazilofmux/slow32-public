@@ -9,6 +9,7 @@
 # leaves it alone -- writing p7's output only if there is none, and saying
 # so.  So does a test whose source says "hand-checked": one FPC builds but
 # gets wrong.  A test that must not compile has a NAME.err holding the message.
+# A NAME.seg is a segment (an E+ extension) linked with NAME.pas.
 set -uo pipefail
 T="$(cd "$(dirname "$0")" && pwd)"
 P="$(dirname "$T")"
@@ -19,7 +20,8 @@ if [ "${1:-}" = --update ]; then UPDATE=1; shift; fi
 bash "$P/build.sh" || exit 1
 # The S/370 port feeds these sources through 80-column card images whose
 # columns 73-80 are sequence numbers: no line passes column 72.
-long="$(awk 'length($0) > 72 { print FILENAME ":" FNR }' "$T"/*/*.pas)"
+long="$(awk 'length($0) > 72 { print FILENAME ":" FNR }' "$T"/*/*.pas \
+    $(ls "$T"/*/*.seg 2>/dev/null))"
 if [ -n "$long" ]; then
     echo "run-tests.sh: test lines past column 72:"; echo "$long"; exit 1
 fi
@@ -52,7 +54,9 @@ for src in "$T"/*/*.pas; do
         fi
         continue
     fi
-    if ! P7="$P7" "$P/compile.sh" "$src" "$WORK/$n.s32x" > "$WORK/$n.msg" 2>&1; then
+    seg=(); [ -f "$d/$n.seg" ] && seg=("$d/$n.seg")
+    if ! P7="$P7" "$P/compile.sh" "$src" "$WORK/$n.s32x" ${seg[@]+"${seg[@]}"} \
+         > "$WORK/$n.msg" 2>&1; then
         echo "FAIL $n: does not compile"; cat "$WORK/$n.msg"
         fail=$((fail + 1)); continue
     fi

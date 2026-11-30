@@ -951,6 +951,7 @@ begin
                if syms[v].cls <> cproc then error(85)
             end else if syms[v].cls <> cfunc then error(85);
             if syms[v].typ <> t then error(85);
+            if syms[v].ext = 2 then error(105);
             if not congruent(syms[v].par, syms[v].npar,
                              pars[p].sub, pars[p].nsub) then
                error(85);
@@ -1003,7 +1004,7 @@ begin
    if n <> syms[s].npar then error(35);
    if syms[s].isformal then
       gcallformal(syms[s].lev, syms[s].adr, save, mark)
-   else gcall(syms[s].adr, syms[s].lev + 1, save, mark);
+   else gcall(s, syms[s].lev + 1, save, mark);
    if syms[s].cls = cfunc then begin
       x.typ := syms[s].typ;
       gresult(x)
@@ -1712,7 +1713,7 @@ var
    s, l, ltop, lend, lhit, lnext, labpc, first, t, v, i, mark, nwith,
    regs: integer;
    x, y, a, b: item;
-   up, done, more, pseudo: boolean;
+   up, done, more, pseudo, other: boolean;
 begin
    mark := gtempmark;
    regs := gregs;
@@ -1865,34 +1866,50 @@ begin
       lend := gnewlabel;
       first := casetop + 1;
       repeat
-         lhit := gnewlabel;
-         lnext := gnewlabel;
-         repeat
-            constant(t, v);
-            if not isordinal(t) then error(29);
-            if not compatible(t, x.typ) then error(29);
-            for i := first to casetop do
-               if casev[i] = v then error(57);
-            if casetop = casemax then error(57);
-            casetop := casetop + 1;
-            casev[casetop] := v;
-            gcasetest(x.r, v, lhit);
-            done := sy <> scomma;
-            if not done then getsym
-         until done;
-         expect(scolon, 14);
-         gjump(lnext);
-         glabel(lhit);
-         statement;
-         gjump(lend);
-         glabel(lnext);
-         more := sy = ssemicolon;
-         if more then begin
-            getsym;
-            more := sy <> send
+         other := extend and isdirective('otherwise');
+         if not other then begin
+            lhit := gnewlabel;
+            lnext := gnewlabel;
+            repeat
+               constant(t, v);
+               if not isordinal(t) then error(29);
+               if not compatible(t, x.typ) then error(29);
+               for i := first to casetop do
+                  if casev[i] = v then error(57);
+               if casetop = casemax then error(57);
+               casetop := casetop + 1;
+               casev[casetop] := v;
+               gcasetest(x.r, v, lhit);
+               done := sy <> scomma;
+               if not done then getsym
+            until done;
+            expect(scolon, 14);
+            gjump(lnext);
+            glabel(lhit);
+            statement;
+            gjump(lend);
+            glabel(lnext);
+            more := sy = ssemicolon;
+            if more then begin
+               getsym;
+               more := sy <> send
+            end else
+               { Pascal/VS: no ";" needed before otherwise }
+               more := extend and isdirective('otherwise')
          end
-      until not more;
-      gcaseerror;
+      until other or not more;
+      if other then begin
+         { the statements up to end, where no constant matched }
+         getsym;
+         openseq;
+         statement;
+         while sy = ssemicolon do begin
+            getsym;
+            statement
+         end;
+         closeseq
+      end else
+         gcaseerror;
       glabel(lend);
       expect(send, 23);
       freereg(x.r);
@@ -2237,6 +2254,27 @@ begin
    end
 end;
 
+{ Routine s, outermost, is known by its name outside this compilation:
+  no other such name here may match it in the first extlen characters
+  (lower case), all a target's linker may keep. }
+procedure extname(s: integer);
+var
+   i, k, n: integer;
+   same: boolean;
+begin
+   n := syms[s].len;
+   if n > extlen then n := extlen;
+   for i := scopesym[scopetop - 1] to scopesym[scopetop] - 1 do
+      if (i <> s) and (syms[i].ext <> 0) then begin
+         same := (syms[i].len = n) or
+                 (syms[i].len > extlen) and (n = extlen);
+         for k := 0 to n - 1 do
+            if same then
+               same := pool[syms[i].name + k] = pool[syms[s].name + k];
+         if same then error(106)
+      end
+end;
+
 procedure procdecl(isfunc: boolean);
 var
    s, i: integer;
@@ -2273,13 +2311,52 @@ begin
       if body then error(10);
       syms[s].fwd := true;
       getsym
+   end else if extend and (isdirective('external ') or
+                           isdirective('fortran  ')) then begin
+      { a routine compiled elsewhere: no block, no enclosing frame }
+      if body then error(10);
+      if level <> 1 then error(104);
+      if isdirective('external ') then syms[s].ext := 1
+      else begin
+         syms[s].ext := 2;
+         for i := syms[s].par to syms[s].par + syms[s].npar - 1 do
+            if (pars[i].kind >= 2) or typs[pars[i].typ].cf then
+               error(105)
+      end;
+      extname(s);
+      gextern(s);
+      getsym
    end else begin
       syms[s].fwd := false;
+      if unitmode and (level = 1) then begin
+         syms[s].ext := 3;
+         extname(s)
+      end;
       block(s)
    end;
    expect(ssemicolon, 12);
    closescope;
    level := level - 1
+end;
+
+{ a block's parts before its statements; nextadr is the frame offset
+  below the parameters, dyn the frame word of the stack pointer after
+  value conformant arrays, or 0 }
+procedure declarations(var nextadr: integer; dyn: integer);
+var
+   i: integer;
+begin
+   if sy = slabel then labelpart;
+   if sy = sconst then constpart;
+   if sy = stype then typepart;
+   if sy = svar then varpart(nextadr);
+   framelow[level] := nextadr;
+   framedyn[level] := dyn;
+   while (sy = sprocedure) or (sy = sfunction) do
+      procdecl(sy = sfunction);
+   for i := scopesym[scopetop] to symtop do
+      if (syms[i].cls = cproc) or (syms[i].cls = cfunc) then
+         if syms[i].fwd then error(47)
 end;
 
 procedure block;
@@ -2312,17 +2389,7 @@ begin
          dyn := nextadr
       end
    end;
-   if sy = slabel then labelpart;
-   if sy = sconst then constpart;
-   if sy = stype then typepart;
-   if sy = svar then varpart(nextadr);
-   framelow[level] := nextadr;
-   framedyn[level] := dyn;
-   while (sy = sprocedure) or (sy = sfunction) do
-      procdecl(sy = sfunction);
-   for i := scopesym[scopetop] to symtop do
-      if (syms[i].cls = cproc) or (syms[i].cls = cfunc) then
-         if syms[i].fwd then error(47);
+   declarations(nextadr, dyn);
    if fsym = 0 then begin
       gmainentry(syms[inputsym].adr, syms[outputsym].adr);
       for i := 1 to pptop do
@@ -2425,6 +2492,28 @@ begin
    if sy <> speriod then error(13)
 end;
 
+{ Pascal/VS: a segment, declarations without a main program, its
+  outermost routines known outside by their names }
+procedure unitpart;
+var
+   i, k: integer;
+begin
+   unitmode := true;
+   getsym;
+   needident;
+   gunitbegin;
+   getsym;
+   expect(ssemicolon, 12);
+   openscope;
+   active[level] := 0;
+   k := 0;
+   declarations(k, 0);
+   for i := scopelab[scopetop] to labtop do
+      if not labs[i].defined then error(40);
+   if sy <> speriod then error(13);
+   gunitend
+end;
+
 procedure inituniverse;
 var
    s, i: integer;
@@ -2455,10 +2544,10 @@ begin
    syms[s].typ := ttext;
    inputsym := stdid('input    ', cvar);
    syms[inputsym].typ := ttext;
-   syms[inputsym].adr := gglobal(galign(typs[ttext].size));
+   syms[inputsym].adr := gstdfile(galign(typs[ttext].size));
    outputsym := stdid('output   ', cvar);
    syms[outputsym].typ := ttext;
-   syms[outputsym].adr := gglobal(galign(typs[ttext].size));
+   syms[outputsym].adr := gstdfile(galign(typs[ttext].size));
    s := stdid('false    ', cconst);
    syms[s].typ := tbool;
    syms[s].val := 0;
@@ -2536,7 +2625,8 @@ begin { compiler }
    inituniverse;
    nextch;
    getsym;
-   programme;
+   if extend and isdirective('segment  ') then unitpart
+   else programme;
 99:
    gfinish(errors)
 end;

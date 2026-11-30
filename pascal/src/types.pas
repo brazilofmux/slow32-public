@@ -70,8 +70,11 @@ type
                                      control }
                resset: boolean;    { function: its result is assigned
                                      somewhere }
-               usedid: integer     { the scope (by serial) that last
+               usedid: integer;    { the scope (by serial) that last
                                      named it from inside }
+               ext: integer        { routine: 0 here, 1 external, 2
+                                     fortran, 3 exported from a
+                                     segment }
             end;
 
    parrec = record

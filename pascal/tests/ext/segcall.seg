@@ -1,0 +1,43 @@
+{$E+}
+segment lib;
+{ a segment linked with segcall.pas: its outermost routines are known
+  by name; its variables are its own; output is the program's }
+const k = 10;
+type vec = array [1..3] of integer;
+var count: integer;
+    pairs: array [1..2] of real;
+procedure helper(n: integer); forward;
+function twice(x: integer): integer;
+begin
+   count := count + 1;
+   twice := 2 * x
+end;
+procedure bump(var v: integer; by: integer);
+begin
+   v := v + by + k
+end;
+procedure show(s: integer);
+begin
+   helper(s);
+   writeln('lib show ', s:1, ' calls ', count:1)
+end;
+function hyp(a, b: real): real;
+begin
+   pairs[1] := a; pairs[2] := b;
+   hyp := sqrt(sqr(pairs[1]) + sqr(pairs[2]))
+end;
+procedure total(var a: vec; var s: integer);
+var i: integer;
+begin
+   s := 0;
+   for i := 1 to 3 do s := s + a[i]
+end;
+procedure apply(function f(x: integer): integer; n: integer);
+begin
+   writeln('apply ', f(n):1)
+end;
+procedure helper;
+begin
+   count := count + n
+end;
+.

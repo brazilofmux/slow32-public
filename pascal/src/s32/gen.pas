@@ -285,9 +285,25 @@ begin
    end
 end;
 
+{ data label n: input and output are named, a program's own objects
+  that its segments share }
 procedure wglob(n: integer);
 begin
-   write(obj, '.Lg', n:1)
+   if n = stdlab[1] then write(obj, 'p7_input')
+   else if n = stdlab[2] then write(obj, 'p7_output')
+   else write(obj, '.Lg', n:1)
+end;
+
+{ the name a routine is known by outside: p7e_ and its name, cut to
+  extlen }
+procedure wextname(s: integer);
+var
+   k, n: integer;
+begin
+   n := syms[s].len;
+   if n > extlen then n := extlen;
+   write(obj, 'p7e_');
+   for k := 0 to n - 1 do write(obj, pool[syms[s].name + k])
 end;
 
 { the load and store for x: a byte for an element of a packed array }
@@ -1001,9 +1017,16 @@ begin
    rh := save
 end;
 
-{ call the routine at label lab whose body is at level body, its
-  argument words in r11 up }
-procedure gcall(lab, body, save, mark: integer);
+{ the code label of routine s }
+procedure wproc(s: integer);
+begin
+   if syms[s].ext = 1 then wextname(s)
+   else write(obj, '.Lp', syms[s].adr:1)
+end;
+
+{ call routine s, whose body is at level body, its argument words in
+  r11 up }
+procedure gcall(s, body, save, mark: integer);
 var
    n: integer;
 begin
@@ -1011,9 +1034,28 @@ begin
    gstatlink(body);
    gargs;
    wop('jal     ');
-   writeln(obj, ' r31, .Lp', lab:1);
+   write(obj, ' r31, ');
+   wproc(s);
+   writeln(obj);
    pc := pc + 4;
    gaftercall(n, save, mark)
+end;
+
+{ routine s is declared external (ext 1) or fortran (2): compiled
+  elsewhere.  Here an external routine is a p7 routine of a segment,
+  called by its name; there is no fortran linkage. }
+procedure gextern(s: integer);
+begin
+   if syms[s].ext = 2 then error(107)
+end;
+
+{ a segment begins: its name is the current identifier }
+procedure gunitbegin;
+begin
+end;
+
+procedure gunitend;
+begin
 end;
 
 { a function's result, into a register (a pair, for a real) }
@@ -1071,6 +1113,13 @@ begin
    curdyn := 0;
    gcomment(s);
    writeln(obj, '.Lp', lab:1, ':');
+   if syms[s].ext = 3 then begin
+      write(obj, '        .globl ');
+      wextname(s);
+      writeln(obj);
+      wextname(s);
+      writeln(obj, ':')
+   end;
    { a name for the symbol table, for memcheck and profiles to show }
    write(obj, 'pas_');
    for k := 0 to syms[s].len - 1 do write(obj, pool[syms[s].name + k]);
@@ -1105,6 +1154,17 @@ procedure gmainentry(inlab, outlab: integer);
 var
    i: integer;
 begin
+   for i := 1 to 2 do begin
+      writeln(obj, '        .bss');
+      writeln(obj, '        .p2align 2');
+      write(obj, '        .globl ');
+      wglob(stdlab[i]);
+      writeln(obj);
+      wglob(stdlab[i]);
+      writeln(obj, ':');
+      writeln(obj, '        .space ', stdsize:1)
+   end;
+   writeln(obj, '        .text');
    writeln(obj, '        .globl main');
    writeln(obj, 'main:');
    addimm(29, 29, -80);
@@ -1157,6 +1217,18 @@ begin
    gglobal := n
 end;
 
+{ input (first) or output, size bytes: its label.  A program defines
+  them (gmainentry), a segment uses its program's. }
+function gstdfile(size: integer): integer;
+var
+   n: integer;
+begin
+   n := gnewlabel;
+   if stdlab[1] = 0 then stdlab[1] := n else stdlab[2] := n;
+   stdsize := size;
+   gstdfile := n
+end;
+
 { call run-time routine o with the top n registers as its arguments }
 procedure gcallrtn(o: opname; n: integer);
 var
@@ -1176,6 +1248,8 @@ begin
    pc := 0;
    depth := 0;
    curdyn := 0;
+   stdlab[1] := 0;
+   stdlab[2] := 0;
    writeln(obj, '# p7: ISO 7185 Pascal for SLOW-32');
    writeln(obj, '        .text')
 end;
@@ -2111,10 +2185,13 @@ begin
       emitld('ldw     ', u, 2, 4)
    end else begin
       wop('lui     ');
-      writeln(obj, ' r', t:1, ', %hi(.Lp', syms[s].adr:1, ')');
+      write(obj, ' r', t:1, ', %hi(');
+      wproc(s);
+      writeln(obj, ')');
       wop('addi    ');
-      writeln(obj, ' r', t:1, ', r', t:1, ', %lo(.Lp',
-              syms[s].adr:1, ')');
+      write(obj, ' r', t:1, ', r', t:1, ', %lo(');
+      wproc(s);
+      writeln(obj, ')');
       pc := pc + 8;
       body := syms[s].lev + 1;
       if level = body - 1 then

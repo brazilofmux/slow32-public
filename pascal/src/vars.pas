@@ -109,3 +109,7 @@ var
    level: integer;           { static level of the block being compiled;
                                0 = program }
    errors: integer;
+   { the era's extensions are taken (a target sets this in ginit, a
+     source with $E+): otherwise, external, fortran, segment }
+   extend: boolean;
+   unitmode: boolean;        { compiling a segment, not a program }

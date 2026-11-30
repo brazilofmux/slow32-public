@@ -117,7 +117,13 @@ begin
              'must have one type');
   102: write(output, 'a conformant array is passed whole only ',
              'to a variable parameter');
-  103: write(output, 'routine too large for the code generator')
+  103: write(output, 'routine too large for the code generator');
+  104: write(output, 'external or fortran only at the outermost ',
+             'level');
+  105: write(output, 'fortran linkage cannot carry this');
+  106: write(output, 'external names alike in their first ',
+             'characters');
+  107: write(output, 'not supported by this target')
    end
 end;
 
@@ -167,12 +173,41 @@ begin
    newreal := realtop
 end;
 
+{ A comment starting with '$' holds options, letters each followed by
+  + or -, separated by commas, as Stanford Pascal and Pascal/VS write
+  them: E+ takes the era's extensions.  Other letters are passed
+  over. }
+procedure options;
+var
+   c: char;
+   more: boolean;
+begin
+   if ch = '$' then begin
+      nextch;
+      more := true;
+      while more do
+         if isletter[ch] then begin
+            c := lower[ch];
+            nextch;
+            if (ch = '+') or (ch = '-') then begin
+               if c = 'e' then extend := ch = '+';
+               nextch;
+               more := ch = ',';
+               if more then nextch
+            end else
+               more := false
+         end else
+            more := false
+   end
+end;
+
 { After the opener: up to and past the closer, either kind (ISO
   6.1.8). }
 procedure skipcomment;
 var
    done: boolean;
 begin
+   options;
    repeat
       if atend then error(5);
       if ch = '}' then
@@ -430,7 +465,8 @@ begin
       isformal := false;
       threat := false;
       resset := false;
-      usedid := 0
+      usedid := 0;
+      ext := 0
    end;
    pooltop := pooltop + idlen;
    enter := symtop
@@ -533,6 +569,8 @@ begin
       isletter[lows[i]] := true
    end;
    for i := 1 to 10 do isdigit[digs[i]] := true;
+   extend := false;
+   unitmode := false;
    setkw(1, 'and      ', sand);
    setkw(2, 'array    ', sarray);
    setkw(3, 'begin    ', sbegin);

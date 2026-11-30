@@ -16,3 +16,4 @@
    setsize = 32;       { a set: 256 bits }
    filehdr = 32;       { a file variable's run-time state, before its
                          buffer }
+   extlen = 31;        { characters kept of an external name }
