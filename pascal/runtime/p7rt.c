@@ -707,12 +707,12 @@ void p7e_crtgotoxy(int x, int y)
     crtmove();
 }
 
-int p7e_crtwherex(void)
+int p7e_crtwhx(void)
 {
     return wcol - wx1 + 1;
 }
 
-int p7e_crtwherey(void)
+int p7e_crtwhy(void)
 {
     return wrow - wy1 + 1;
 }

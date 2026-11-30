@@ -3131,12 +3131,14 @@ begin
             unitexport(s);
             if ownunit then syms[s].adr := gunitdata(s)
             else begin
+               gquietdata(true);
                v := gdatabegin;
                syms[s].adr := -s
             end
          end;
          tcvalue(t);
-         gdataend
+         gdataend;
+         gquietdata(false)
       end else begin
          expect(seql, 18);
          constexpr(true, t, v);

@@ -16,6 +16,8 @@
                                        and Turbo's RandSeed }
    stdsize: integer;   { the files' size }
    stdvsize: integer;  { RandSeed's }
+   quietdata: boolean; { a used unit's typed constant: nothing
+                         emitted }
    curdyn: integer;    { the block's frame word holding its stack
                          pointer after value conformant arrays were
                          copied below the frame, or 0: a label resets

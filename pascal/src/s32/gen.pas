@@ -861,11 +861,20 @@ var
    n: integer;
 begin
    n := gnewlabel;
-   writeln(obj, '        .data');
-   writeln(obj, '        .p2align 2');
-   wglob(n);
-   writeln(obj, ':');
+   if not quietdata then begin
+      writeln(obj, '        .data');
+      writeln(obj, '        .p2align 2');
+      wglob(n);
+      writeln(obj, ':')
+   end;
    gdatabegin := n
+end;
+
+{ a used unit's typed constant: its value parsed, nothing emitted (the
+  unit's own object has it) }
+procedure gquietdata(on: boolean);
+begin
+   quietdata := on
 end;
 
 { size bytes (1, 2 or 4) of value v, the lowest first }
@@ -873,12 +882,15 @@ procedure gdatum(size, v: integer);
 var
    h, l, i: integer;
 begin
-   split16(v, h, l);
-   write(obj, '        .byte ', l mod 256:1);
-   if size >= 2 then write(obj, ', ', l div 256:1);
-   if size = 4 then write(obj, ', ', h mod 256:1, ', ', h div 256:1);
-   for i := 5 to size do write(obj, ', 0');
-   writeln(obj)
+   if not quietdata then begin
+      split16(v, h, l);
+      write(obj, '        .byte ', l mod 256:1);
+      if size >= 2 then write(obj, ', ', l div 256:1);
+      if size = 4 then
+         write(obj, ', ', h mod 256:1, ', ', h div 256:1);
+      for i := 5 to size do write(obj, ', 0');
+      writeln(obj)
+   end
 end;
 
 { a set's elements as data, laid out as the generator's sets are:
@@ -898,12 +910,14 @@ end;
 { n bytes of zero }
 procedure gdataspace(n: integer);
 begin
-   if n > 0 then writeln(obj, '        .space ', n:1)
+   if (n > 0) and not quietdata then
+      writeln(obj, '        .space ', n:1)
 end;
 
 { real constant i, as data }
 procedure gdatareal(i: integer);
 begin
+   if not quietdata then
    with reals[i] do
       writeln(obj, '        .byte ',
               c0 mod 256:1, ', ', c0 div 256:1, ', ',
@@ -914,7 +928,7 @@ end;
 
 procedure gdataend;
 begin
-   writeln(obj, '        .text')
+   if not quietdata then writeln(obj, '        .text')
 end;
 
 { ------------------------------------------- Turbo's other routines }
@@ -1928,6 +1942,7 @@ begin
    stdlab[1] := 0;
    stdlab[2] := 0;
    stdlab[3] := 0;
+   quietdata := false;
    writeln(obj, '# p7: ISO 7185 Pascal for SLOW-32');
    writeln(obj, '        .text')
 end;

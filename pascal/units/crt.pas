@@ -45,8 +45,8 @@ procedure crtgotoxy(x, y: integer); external;
 procedure crtinsline; external;
 function crtkeypressed: boolean; external;
 function crtreadkey: char; external;
-function crtwherex: integer; external;
-function crtwherey: integer; external;
+function crtwhx: integer; external;
+function crtwhy: integer; external;
 procedure crtwindow(x1, y1, x2, y2: integer); external;
 procedure assigncrt(var f: text); begin assign(f, '') end;
 procedure clreol; begin crtclreol end;
@@ -77,8 +77,8 @@ begin
    normvideo;
    clrscr
 end;
-function wherex: byte; begin wherex := crtwherex end;
-function wherey: byte; begin wherey := crtwherey end;
+function wherex: byte; begin wherex := crtwhx end;
+function wherey: byte; begin wherey := crtwhy end;
 procedure window(x1, y1, x2, y2: byte);
 begin
    if (x1 >= 1) and (y1 >= 1) and (x2 <= 80) and (y2 <= 25) and
