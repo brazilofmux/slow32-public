@@ -6,6 +6,8 @@ var
    lineno: integer;          { the line ch is on }
    sy: symbol;               { the current symbol }
    symline: integer;         { the line it started on }
+   prevline: integer;        { the line the symbol before it started
+                               on }
    ival: integer;            { snumber: its value }
    idbuf: packed array [1..maxidlen] of char;  { sident: lower case }
    idlen: integer;

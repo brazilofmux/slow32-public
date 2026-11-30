@@ -229,6 +229,7 @@ var
    key: kwname;
    done, isreal, eneg: boolean;
 begin
+   prevline := symline;
    if pending then begin
       sy := pendsy;
       pending := false
@@ -608,6 +609,7 @@ begin
    setkw(35, 'with     ', swith);
    lineno := 1;
    symline := 1;
+   prevline := 1;
    atend := false;
    pending := false;
    ch := ' ';
