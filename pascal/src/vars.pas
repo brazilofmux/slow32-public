@@ -129,3 +129,8 @@ var
      ginit, a source with $MODE TURBO }
    turbo: boolean;
    rangecheck: boolean;      { index and subrange checks: Turbo's $R }
+   begun: boolean;           { the first symbol is read: too late to
+                               change the dialect }
+   { Turbo's integer types; its longint is tint, and its integer
+     tint16 }
+   tshort, tbyte, tint16, tword: integer;

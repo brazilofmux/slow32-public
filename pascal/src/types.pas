@@ -9,7 +9,9 @@ type
              slabel, smod, snil, snot, sof, sor, spacked, sprocedure,
              sprogram,
              srecord, srepeat, sset, sthen, sto, stype, suntil, svar,
-             swhile, swith, seof);
+             swhile, swith,
+             sshl, sshr, sxor,   { Turbo Pascal's, in its mode only }
+             seof);
 
    kwname = packed array [1..9] of char;
    optname = packed array [1..8] of char;   { a directive's word }

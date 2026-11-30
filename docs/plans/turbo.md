@@ -149,6 +149,46 @@ FPC's known differences written down.
     zero.  `tests/tp/tpindex` covers that path, and fails without the
     fix.
 - **T1, the everyday language.**
+
+  **T1a done (2026-11-30): the integer model, held to TP 5.5.**
+  - **Types.** `shortint`, `byte`, `integer`, `word` and `longint` are
+    1, 1, 2, 2 and 4 bytes; `maxint` is 32767, and `maxlongint` is
+    there.  `char` and `boolean` are a byte, and enumerations a byte
+    (two bytes past 256 values).  Records and arrays are packed to the
+    byte, as Turbo lays them out (`sizeof` agrees).  Loads and stores
+    take the type's width, signed or not; variables keep word-aligned
+    slots.
+  - **Arithmetic, as TP does it.**  An operation is done in the
+    smallest of `integer`, `word` and `longint` that holds both
+    operands' ranges, a constant operand counting as its own value.
+    So bytes work as integers, `integer` with `word` goes to `longint`,
+    and `w - 2000` stays a word.  The result wraps there, and nothing
+    is checked for overflow.  `not`, `succ` and `pred` work in the
+    operand's own type (`not b` is a byte).  A shift works in the left
+    operand's type, and `shr` of a 16-bit value shifts its 16 bits.
+    Every value sits in its register as its own 32-bit value: a 16- or
+    8-bit result is cut and extended again (`gnorm`), and so is a
+    narrow function's result.
+  - **Constants.**  Constant expressions anywhere a constant goes
+    (strings aside), folded in 32 bits, as TP folds them (`32767 + 1`
+    is 32768).  Bit operations are folded in two 16-bit halves, so the
+    compiler, itself ISO, never overflows.  Two oddities of TP's are
+    kept: `sqr` of a constant is worked in 16 bits, while `abs` of one
+    is folded.
+  - **Syntax.**
+    - `$` hexadecimal, up to 32 bits;
+    - `_` in identifiers;
+    - `shl`, `shr` and `xor`, reserved in Turbo mode only;
+    - `and`, `or` and `not` of integers are bitwise;
+    - a sign binds to its factor (`-16 shr 2` is `(-16) shr 2`).
+  - **Routines:** `inc`/`dec` (with an amount), `hi`, `lo`, `swap`,
+    `sizeof`.
+  - **Known difference:** `sizeof(real)` is 8 (a double), not 6.
+  - Tests `tpint`, `tpint2`, `tpint3` and `tpconst` print what TP 5.5
+    prints.  ISO mode gives the same bytes as before on all 548 ISO
+    sources.
+
+  T1b, to come:
   - Numbers and characters: `$FF` hex, `#13` character constants, and
     the integer types with their widths.
   - Operators: `shl`, `shr`, `xor`, and `not` on integers.

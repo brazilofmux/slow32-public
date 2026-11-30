@@ -306,12 +306,29 @@ begin
    for k := 0 to n - 1 do write(obj, pool[syms[s].name + k])
 end;
 
-{ the load and store for x: a byte for an element of a packed array }
+{ the load and store for x: a byte for an element of a packed array;
+  otherwise as wide as its type (Turbo's are 1, 2 or 4 bytes), signed
+  if its values can be negative }
 procedure ldst(var x: item; var ld, st: opname);
+var
+   n: integer;
+   neg: boolean;
 begin
+   n := scalarsize;
+   neg := false;
+   if x.typ > 0 then begin
+      n := typs[x.typ].size;
+      neg := typs[x.typ].lo < 0
+   end;
    if x.pk then begin
       ld := 'ldbu    ';
       st := 'stb     '
+   end else if n = 1 then begin
+      if neg then ld := 'ldb     ' else ld := 'ldbu    ';
+      st := 'stb     '
+   end else if n = 2 then begin
+      if neg then ld := 'ldh     ' else ld := 'ldhu    ';
+      st := 'sth     '
    end else begin
       ld := 'ldw     ';
       st := 'stw     '
@@ -660,7 +677,9 @@ procedure garith(o: opname; d, a, b: integer);
 var
    lab: integer;
 begin
-   if o = 'mul     ' then begin
+   if turbo then
+      emitr(o, d, a, b)          { Turbo: no overflow checks }
+   else if o = 'mul     ' then begin
       emitr('mulh    ', 2, a, b);
       emitr('mul     ', d, a, b);
       emiti('srai    ', 1, d, 31);
@@ -689,12 +708,15 @@ end;
 { rd := ra + c, an error if it does not fit }
 procedure gaddi(d, a, c: integer);
 begin
+   if turbo then addimm(d, a, c)  { Turbo: no overflow checks }
+   else begin
    addimm(1, a, c);
    if c > 0 then emitr('slt     ', 2, 1, a)
    else emitr('slt     ', 2, a, 1);
    emitr('add     ', d, 1, 0);
    emitr('sub     ', 2, 0, 2);
    govfneg
+   end
 end;
 
 { x := x op y, both integers or both booleans.  When x is in a register
@@ -746,6 +768,9 @@ begin
          else if op = sstar then o := 'mul     '
          else if op = sand then o := 'and     '
          else if op = sor then o := 'or      '
+         else if op = sxor then o := 'xor     '
+         else if op = sshl then o := 'sll     '
+         else if op = sshr then o := 'srl     '
          else if op = seql then o := 'seq     '
          else if op = sneq then o := 'sne     '
          else if op = slss then o := 'slt     '
@@ -765,6 +790,83 @@ begin
          freereg(y.r)
    end;
    x.mode := mreg
+end;
+
+{ x reduced to type t's width: Turbo's integer, word, byte and shortint
+  live in registers as their own values, so a result worked in 32 bits
+  is cut and extended again }
+procedure gnorm(var x: item; t: integer);
+var
+   n: integer;
+   neg: boolean;
+begin
+   n := typs[t].size;
+   neg := typs[t].lo < 0;
+   if x.mode = mconst then begin
+      { only a load can follow; the front end folds its constants }
+      gload(x)
+   end else
+      gload(x);
+   if n = 1 then begin
+      if neg then begin
+         emiti('slli    ', x.r, x.r, 24);
+         emiti('srai    ', x.r, x.r, 24)
+      end else
+         emiti('andi    ', x.r, x.r, 255)
+   end else if n = 2 then begin
+      emiti('slli    ', x.r, x.r, 16);
+      if neg then emiti('srai    ', x.r, x.r, 16)
+      else emiti('srli    ', x.r, x.r, 16)
+   end
+end;
+
+{ x := not x, bit by bit (Turbo) }
+procedure gbitnot(var x: item);
+begin
+   gload(x);
+   emitr('sub     ', x.r, 0, x.r);
+   emiti('addi    ', x.r, x.r, -1)
+end;
+
+{ Turbo's hi (code 18), lo (19) and swap (20) of x }
+procedure gbyteop(code: integer; var x: item);
+begin
+   gload(x);
+   if code = 18 then begin
+      emiti('srli    ', x.r, x.r, 8);
+      emiti('andi    ', x.r, x.r, 255)
+   end else if code = 19 then
+      emiti('andi    ', x.r, x.r, 255)
+   else begin
+      emiti('andi    ', 1, x.r, 255);
+      emiti('slli    ', 1, 1, 8);
+      emiti('srli    ', 2, x.r, 8);
+      emiti('andi    ', 2, 2, 255);
+      emitr('or      ', x.r, 1, 2)
+   end
+end;
+
+{ inc(x, n) (up) or dec(x, n): x is the variable's address in x.r
+  (mode mind, adr 0), n a constant or a register above it; the store
+  wraps the result to x's width }
+procedure gincr(var x, n: item; up: boolean);
+var
+   t: integer;
+   ld, st: opname;
+begin
+   ldst(x, ld, st);
+   t := getreg;
+   memop(true, ld, t, x.r, 0);
+   if n.mode = mconst then begin
+      if up then addimm(t, t, n.val) else addimm(t, t, -n.val)
+   end else begin
+      if up then emitr('add     ', t, t, n.r)
+      else emitr('sub     ', t, t, n.r)
+   end;
+   memop(false, st, t, x.r, 0);
+   freereg(t);
+   if n.mode <> mconst then freereg(n.r);
+   freereg(x.r)
 end;
 
 procedure gneg(var x: item);
@@ -1076,7 +1178,10 @@ begin
       emitr('add     ', x.r + 1, 2, 0)
    end else begin
       x.r := getreg;
-      emitr('add     ', x.r, 1, 0)
+      emitr('add     ', x.r, 1, 0);
+      { a Turbo function of a narrow type left its result in a word }
+      x.mode := mreg;
+      if typs[x.typ].size < scalarsize then gnorm(x, x.typ)
    end;
    x.mode := mreg;
    x.pk := false

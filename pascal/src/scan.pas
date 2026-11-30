@@ -293,6 +293,7 @@ begin
             while ch = ' ' do nextch;
             optword(w, n);
             { Turbo's checks are off unless asked for }
+            if begun then error(109);
             if w = 'turbo   ' then turbo := true
             else if w = 'iso     ' then turbo := false
             else error(109);
@@ -331,6 +332,34 @@ begin
    nextch
 end;
 
+{ 32-bit two's complement values as two 16-bit halves (0..65535 each),
+  for the bit operations of Turbo's constants, without overflow }
+procedure split16(v: integer; var h, l: integer);
+var
+   u: integer;
+begin
+   if v >= 0 then begin
+      h := v div 65536;
+      l := v mod 65536
+   end else begin
+      u := v + maxint + 1;       { v + 2^31 }
+      h := u div 65536 + 32768;
+      l := u mod 65536
+   end
+end;
+
+function join16(h, l: integer): integer;
+begin
+   if h >= 32768 then join16 := (h - 65536) * 65536 + l
+   else join16 := h * 65536 + l
+end;
+
+{ Turbo identifiers may hold an underscore }
+function idchar(c: char): boolean;
+begin
+   idchar := isletter[c] or isdigit[c] or turbo and (c = '_')
+end;
+
 procedure getsym;
 var
    i, lo, hi, mid, d, startline, e10, ex: integer;
@@ -349,9 +378,9 @@ begin
          done := true;
          if atend then
             sy := seof
-         else if isletter[ch] then begin
+         else if isletter[ch] or turbo and (ch = '_') then begin
             idlen := 0;
-            while isletter[ch] or isdigit[ch] do begin
+            while idchar(ch) do begin
                if idlen = maxidlen then error(7);
                idlen := idlen + 1;
                idbuf[idlen] := lower[ch];
@@ -373,8 +402,34 @@ begin
                      lo := mid + 1
                   else
                      hi := mid - 1
-               end
+               end;
+               { Turbo's reserved words; identifiers in ISO 7185 }
+               if turbo and (sy = sident) then
+                  if key = 'shl      ' then sy := sshl
+                  else if key = 'shr      ' then sy := sshr
+                  else if key = 'xor      ' then sy := sxor
             end
+         end else if turbo and (ch = '$') then begin
+            { Turbo's hexadecimal: up to 32 bits, two's complement }
+            nextch;
+            hi := 0;
+            lo := 0;
+            i := 0;
+            while isdigit[ch] or (lower[ch] >= 'a') and
+                  (lower[ch] <= 'f') do begin
+               if isdigit[ch] then d := ord(ch) - ord('0')
+               else d := ord(lower[ch]) - ord('a') + 10;
+               lo := lo * 16 + d;
+               hi := hi * 16 + lo div 65536;
+               lo := lo mod 65536;
+               if hi > 65535 then error(3);
+               i := i + 1;
+               nextch
+            end;
+            if i = 0 then error(3);
+            if idchar(ch) then error(93);
+            ival := join16(hi, lo);
+            sy := snumber
          end else if isdigit[ch] then begin
             realnd := 0;
             while isdigit[ch] do begin
@@ -421,7 +476,7 @@ begin
                if eneg then e10 := e10 - ex else e10 := e10 + ex
             end;
             if not pending then
-               if isletter[ch] then error(93);
+               if idchar(ch) and not isdigit[ch] then error(93);
             if isreal then begin
                sy := srealnum;
                realexp := e10
@@ -682,6 +737,7 @@ begin
    unitmode := false;
    turbo := false;
    rangecheck := true;
+   begun := false;
    setkw(1, 'and      ', sand);
    setkw(2, 'array    ', sarray);
    setkw(3, 'begin    ', sbegin);
