@@ -488,7 +488,7 @@ begin
          idbuf[k] := parpool[typs[t].bnm + typs[t].bl1 + k - 1];
       b := enter(cbound);
       syms[b].typ := typs[t].idx;
-      syms[b].adr := typs[t].bnd + 4;
+      syms[b].adr := typs[t].bnd + scalarsize;
       t := typs[t].base
    end
 end;
@@ -506,7 +506,7 @@ begin
       b.mode := mlocal;
       b.lev := typs[t].blev;
       b.adr := typs[t].bnd;
-      if high then b.adr := b.adr + 4
+      if high then b.adr := b.adr + scalarsize
    end else begin
       b.mode := mconst;
       b.lev := 0;
@@ -2269,7 +2269,7 @@ begin
       if dyn <> 0 then begin
          { a value conformant array is copied below the frame, so the
            stack pointer is not a constant distance from the frame }
-         nextadr := nextadr - 4;
+         nextadr := nextadr - scalarsize;
          dyn := nextadr
       end
    end;
@@ -2410,10 +2410,10 @@ begin
    syms[s].typ := ttext;
    inputsym := stdid('input    ', cvar);
    syms[inputsym].typ := ttext;
-   syms[inputsym].adr := gglobal(36);
+   syms[inputsym].adr := gglobal(galign(typs[ttext].size));
    outputsym := stdid('output   ', cvar);
    syms[outputsym].typ := ttext;
-   syms[outputsym].adr := gglobal(36);
+   syms[outputsym].adr := gglobal(galign(typs[ttext].size));
    s := stdid('false    ', cconst);
    syms[s].typ := tbool;
    syms[s].val := 0;
