@@ -19,6 +19,7 @@ type
 
    kwname = packed array [1..9] of char;
    ctlname = packed array [1..32] of char;   { Turbo's ^X letters }
+   pcword = packed array [1..11] of char;    { a name for the PC }
    optname = packed array [1..8] of char;   { a directive's word }
    word14 = packed array [1..14] of char;
    condname = packed array [1..16] of char;  { a $DEFINE's name }
@@ -27,8 +28,10 @@ type
    idclass = (cconst, ctype, cvar, cproc, cfunc, cstdproc, cstdfunc,
               cbound,     { a conformant array's bound: adr holds it }
               cunit,      { a Turbo unit's name: val its index }
-              clabel);    { a Turbo label's name: val its number,
+              clabel,     { a Turbo label's name: val its number,
                             past 9999 }
+              cpc);       { a Turbo name for the PC itself (Mem, Port,
+                            Intr...): refused by name }
 
    typform = (fint, fbool, fchar, fenum, fsubr, fpointer,
               farray, frecord, fset, freal, ffile,

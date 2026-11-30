@@ -66,10 +66,20 @@ usesof() {
         }
         s = tolower(s); gsub(/[^a-z0-9_;,]+/, " ", s); gsub(/;/, " ; ", s); gsub(/,/, " , ", s)
         m = split(s, w, " ")
+        # after a uses clause only a keyword may come; a name means another
+        # {$IFDEF} branch'"'"'s list ("uses {$IFDEF X} a; {$ELSE} b; {$ENDIF}")
+        split("const type var label procedure function begin interface " \
+              "implementation uses constructor destructor end", kw, " ")
+        for (j in kw) iskw[kw[j]] = 1
         for (k = 1; k <= m; k++)
-            if (w[k] == "uses")
-                for (k++; k <= m && w[k] != ";"; k++)
-                    if (w[k] != ",") print w[k]
+            if (w[k] == "uses") {
+                more = 1
+                while (more) {
+                    for (k++; k <= m && w[k] != ";"; k++)
+                        if (w[k] != ",") print w[k]
+                    more = k < m && !(w[k + 1] in iskw) && w[k + 1] ~ /^[a-z_]/
+                }
+            }
     }' "$1"
 }
 # NAME.pas, any case, beside the program, in units there, or in pascal/units
@@ -80,7 +90,10 @@ findunit() {
         f="$(find "$d" -maxdepth 1 -iname "$1.pas" | head -1)"
         if [ -n "$f" ]; then echo "$f"; return; fi
     done
-    echo "compile.sh: unit not found: $1" >&2; exit 1
+    # none: the uses may be in a branch {$IFDEF} passes over, which this
+    # script does not follow; p7 does, and says so if it is used (the
+    # PC's own, Graph and Overlay among them, by name)
+    echo ""
 }
 # the units, dependencies first: ORDER; each one's file and the units it
 # needs, kept in $WORK/u (bash 3 has no associative arrays)
@@ -95,6 +108,10 @@ visit() {
     : > "$WORK/u/$u.busy"
     findunit "$u" > "$WORK/u/$u.file"
     : > "$WORK/u/$u.deps"
+    if [ -z "$(cat "$WORK/u/$u.file")" ]; then
+        : > "$WORK/u/$u.done"           # not found: p7 judges
+        return
+    fi
     for v in $(usesof "$(cat "$WORK/u/$u.file")"); do
         visit "$v"
         { echo "$v"; cat "$WORK/u/$v.deps"; } >> "$WORK/u/$u.deps"

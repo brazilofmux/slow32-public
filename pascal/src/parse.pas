@@ -181,6 +181,7 @@ begin
          s := lookup
       end;
    if s = 0 then error(11);
+   if syms[s].cls = cpc then error(123);
    if syms[s].cls = cunit then begin
       { Turbo's unit.name: the name as the unit's interface has it }
       u := syms[s].val;
@@ -191,7 +192,13 @@ begin
       s := 0;
       for i := ufirst[u] to ulast[u] do
          if samename(i) then s := i;
-      if s = 0 then error(11)
+      if s = 0 then begin
+         { Dos.Registers: no export, but the PC's }
+         s := lookup;
+         if s > 0 then
+            if syms[s].cls = cpc then error(123);
+         error(11)
+      end
    end;
    if s < scopesym[scopetop] then syms[s].usedid := scopeid[scopetop];
    declared := s
@@ -1382,10 +1389,6 @@ end;
   too }
 procedure designator;
 begin
-   { Turbo's Port and PortW: their storage made when first used }
-   if turbo and (syms[s].cls = cvar) and (syms[s].adr = 0) and
-      (syms[s].lev = 0) then
-      syms[s].adr := gglobal(galign(typs[syms[s].typ].size));
    x.typ := syms[s].typ;
    x.r := 0;
    x.val := 0;
@@ -4384,8 +4387,10 @@ begin
       t := typeden;
       at := 0;
       if turbo and isdirective('absolute ') then begin
-         { Turbo: the variables lie where another does }
+         { Turbo: the variables lie where another does; at a real-mode
+           address, segment:offset, they are the PC's }
          getsym;
+         if sy = snumber then pcerror('absolute   ');
          at := declared;
          if syms[at].cls <> cvar then error(116);
          getsym
@@ -4716,6 +4721,9 @@ begin
    { TP 6's far and near, about the PC's calls: nothing here.  Turbo's
      assembler routine: its body one asm block }
    isasm := false;
+   { the PC's: a routine of machine-code bytes, an interrupt handler }
+   if turbo and (isdirective('inline   ') or isdirective('interrupt'))
+   then error(123);   { the directive's name is the identifier read }
    while turbo and (isdirective('far      ') or
                     isdirective('near     ') or
                     isdirective('assembler')) do begin
@@ -4982,7 +4990,14 @@ begin
                   same := false;
             if same then found := true
          end;
-      if not found then error(113);
+      if not found then begin
+         { Turbo's units for the PC itself: BGI graphics, overlays }
+         if (idlen = 5) or (idlen = 6) or (idlen = 7) then
+            if isdirective('graph    ') or isdirective('graph3   ') or
+               isdirective('overlay  ') or isdirective('turbo3   ') then
+               error(123);
+         error(113)
+      end;
       getsym;
       done := sy <> scomma;
       if not done then getsym
@@ -5175,6 +5190,20 @@ begin
       if not labs[i].defined then error(40);
    if sy <> speriod then error(13);
    gunitend
+end;
+
+{ a name for the PC itself, refused by name when used }
+procedure pcid(w: pcword);
+var
+   k, s: integer;
+begin
+   idlen := 0;
+   for k := 1 to 11 do
+      if w[k] <> ' ' then begin
+         idlen := idlen + 1;
+         idbuf[idlen] := w[k]
+      end;
+   s := enter(cpc)
 end;
 
 procedure inituniverse;
@@ -5439,26 +5468,31 @@ begin
    syms[s].val := 37;
    s := stdid('fillchar ', cstdproc);
    syms[s].val := 38;
-   { Port[n] and PortW[n]: no hardware behind them; a write is kept
-     and a read gives it back }
-   t := newtype(fsubr, scalarsize);
-   typs[t].base := tint;
-   typs[t].lo := 0;
-   typs[t].hi := 65535;
-   a := newtype(farray, 65536);
-   typs[a].idx := t;
-   typs[a].base := tbyte;
-   typs[a].lo := 0;
-   typs[a].hi := 65535;
-   s := stdid('port     ', cvar);
-   syms[s].typ := a;
-   a := newtype(farray, 131072);
-   typs[a].idx := t;
-   typs[a].base := tword;
-   typs[a].lo := 0;
-   typs[a].hi := 65535;
-   s := stdid('portw    ', cvar);
-   syms[s].typ := a;
+   { the PC's own, which p7 does not carry (docs/plans/swag.md, S2):
+     a use is refused by name; a program's own declaration hides one }
+   pcid('mem        ');
+   pcid('memw       ');
+   pcid('meml       ');
+   pcid('port       ');
+   pcid('portw      ');
+   pcid('seg        ');
+   pcid('ofs        ');
+   pcid('dseg       ');
+   pcid('cseg       ');
+   pcid('sseg       ');
+   pcid('sptr       ');
+   pcid('ptr        ');
+   pcid('intr       ');
+   pcid('msdos      ');
+   pcid('getintvec  ');
+   pcid('setintvec  ');
+   pcid('keep       ');
+   pcid('swapvectors');
+   pcid('exec       ');
+   pcid('registers  ');
+   pcid('prefixseg  ');
+   pcid('inline     ');
+   pcid('test8087   ');
    s := stdid('break    ', cstdproc);
    syms[s].val := 39;
    s := stdid('continue ', cstdproc);

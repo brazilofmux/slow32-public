@@ -230,7 +230,11 @@ def sweep(kind, dirs):
 
 VERDICTS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         'verdicts.txt')
-# the real-mode PC, out of scope (docs/plans/swag.md, S2)
+# p7's refusal of the PC's own (docs/plans/swag.md, S2): a part refused
+# so, or through a unit refused so, is classed pc
+PCMSG = "the PC's, not supported here"
+# what looks like the PC in a part's text: a cross-check on the classing
+# (report names the parts it finds that p7 refuses for something else)
 X86 = re.compile(r'\binline\s*\(|;\s*interrupt\s*;|absolute\s+\$?\w+\s*:|'
                  r'\b(mem|memw|meml|port|portw)\s*\[|'
                  r'\b(seg|ofs|dseg|cseg|sseg|sptr|ptr)\s*\(|'
@@ -253,7 +257,7 @@ def verdicts():
         t = 'ok' if tp[f]['tp'] == 'ok' else 'no'
         q = 'ok' if p7.get(f, {}).get('p7') == 'ok' else 'no'
         if t == 'ok' and q == 'no':
-            c = 'x86' if x86(f) else 'gap'
+            c = 'pc' if PCMSG in p7[f].get('msg', '') else 'gap'
         elif t == 'no' and q == 'ok':
             c = 'extra'
         else:
@@ -284,10 +288,10 @@ def check(update):
              (f not in old or old[f][2] != 'extra')]
     from collections import Counter
     c = Counter(x[2] for x in v.values() if x[0] == 'ok')
-    print('swag: TP takes %d parts; p7 takes %d; refused: %d real-mode '
-          'PC, %d gaps' % (sum(x[0] == 'ok' for x in v.values()),
-                          sum(x[0] == 'ok' and x[1] == 'ok'
-                              for x in v.values()), c['x86'], c['gap']))
+    print('swag: TP takes %d parts; p7 takes %d; refused: %d the PC\'s, '
+          '%d gaps' % (sum(x[0] == 'ok' for x in v.values()),
+                       sum(x[0] == 'ok' and x[1] == 'ok'
+                           for x in v.values()), c['pc'], c['gap']))
     for f in worse:
         print('WORSE  ' + f)
     for f in better:
@@ -296,9 +300,9 @@ def check(update):
         print('extra  %s (TP refuses it)' % f)
     if update:
         with open(VERDICTS, 'w') as o:
-            o.write('# swag.py check: part, TP 5.5, p7, class (x86: the '
-                    'real-mode PC;\n# gap: TP takes it, p7 should; '
-                    'extra: p7 takes what TP refuses)\n')
+            o.write('# swag.py check: part, TP 5.5, p7, class (pc: '
+                    'refused as the PC\'s;\n# gap: TP takes it, p7 '
+                    'should; extra: p7 takes what TP refuses)\n')
             for f in sorted(v):
                 o.write('%s %s %s %s\n' % ((f,) + v[f]))
         print('swag: verdicts recorded')
@@ -329,6 +333,12 @@ def report(n):
             ex.setdefault(k, []).append(f)
     for k, v in c.most_common(n):
         print('%4d  %s   e.g. %s' % (v, k[:70], ' '.join(ex[k][:3])))
+    odd = [f for f in ok if p7[f]['p7'] != 'ok' and
+           PCMSG not in p7[f]['msg'] and x86(f)]
+    print('%d parts look like the PC but are refused for something '
+          'else first:' % len(odd))
+    for f in odd[:n]:
+        print('      %s  %s' % (f, p7[f]['msg'].splitlines()[-1][:60]))
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 # SWAG: Turbo mode on real programs
 
-Status: **S0 done; S1's first round done (2026-11-30): TP 5.5 takes 1,029 parts, p7 642 (was 418).**
+Status: **S0, S1's first round and S2 done (2026-11-30): TP 5.5 takes 1,029 parts; p7 compiles 540, refuses 458 by name as the PC's; 31 gaps.**
 
 ## What and why
 
@@ -156,6 +156,43 @@ p7's commonest refusals on the in-scope parts, with their causes:
   `Seg`/`Ofs`/`Ptr`, `absolute seg:ofs`, and `Intr`/`MsDos` beyond the
   cursor calls Dos has: "real-mode PC: not supported", not a confusing
   syntax error.  The verdict file counts them apart.
+
+  **Done (2026-11-30).**  This was an undo as much as anything.  By the
+  ruling below, the PC pieces T4 had added came out: `Port`/`PortW`
+  (no hardware behind them), and Dos's `Registers`, `Intr` and `MsDos`
+  (INT 10h's cursor shape, through ANSI).
+  - p7 says "the PC's, not supported here: NAME" (error 123) for:
+    - the names `Mem`/`MemW`/`MemL`, `Port`/`PortW`,
+      `Seg`/`Ofs`/`DSeg`/`CSeg`/`SSeg`/`SPtr`/`Ptr`, `Intr`, `MsDos`,
+      `Registers`, `GetIntVec`/`SetIntVec`, `Keep`, `Exec`,
+      `SwapVectors`, `PrefixSeg`, `Test8087` and `inline`.  These are a
+      symbol class of their own (`cpc`), so a program's own variable
+      named `mem` or `port` hides one and works;
+    - `Dos.Registers` written in full;
+    - the `inline` and `interrupt` routine directives;
+    - `absolute` at a segment:offset;
+    - `{$L file}` (an object file of x86 code; `{$I}` include files
+      are another matter, still "not yet");
+    - `uses Graph`, `Graph3`, `Overlay` or `Turbo3`.
+  - `compile.sh` now follows a `uses` list through `{$IFDEF}` branches
+    (after a `uses` clause only a keyword may come, so a name means
+    another branch's list).  A unit it cannot find is left to p7,
+    which follows the conditionals and names the unit when it is
+    really used ("unit not found: nosuch").
+  - `swag.py` classes a part `pc` by p7's own message, its units'
+    included.  Its report also names the parts whose text looks like
+    the PC but which p7 refuses for something else first: 10 of them,
+    all the small gaps of S1's list.
+  - BREAKOUT: SCREEN's `SetCursorSpeed` (`Port[$60]`, the keyboard
+    controller) and `Cursor.GetCursor`/`SetCursor` (`Intr($10)`) are
+    the PC.  `run-tpdemos.sh` makes those four statements comments in
+    the unpacked copy, and a `Registers` a record of the fields set.
+    The game plays as before, with the cursor shown.
+  - Tests: refusals `tppcmem`, `tppcinl`, `tppcabs`, `tppcint`,
+    `tppcirq`.
+  - The corpus: 104 parts that compiled through those T4 pieces are
+    refused by name now.  p7 compiles 540 of TP's 1,029; 458 are
+    refused as the PC's; 31 gaps are left for S1's second round.
 
 - **S3, run what both compile.**  Each program that both compilers take
   and that needs no input is run under TP (dos-monster, with a time

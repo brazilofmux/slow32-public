@@ -3,7 +3,9 @@ unit dos;
   the date and time, the environment, file names taken apart
   (\, / and : all separate them), packed DOS times, the directory
   search, files' attributes and times, FSearch and FExpand.  The C side
-  is in runtime/p7rt.c. }
+  is in runtime/p7rt.c.  Not the PC's: Intr, MsDos, Registers, the
+  interrupt vectors, Keep, Exec and SwapVectors are refused by name
+  (docs/plans/swag.md, S2). }
 interface
 const
    readonly = $01; hidden = $02; sysfile = $04; volumeid = $08;
@@ -23,12 +25,6 @@ type
                   size: longint;
                   name: string[12]
                end;
-   registers = record
-                  case integer of
-                     0: (ax, bx, cx, dx, bp, si, di, ds, es,
-                         flags: word);
-                     1: (al, ah, bl, bh, cl, ch, dl, dh: byte)
-               end;
 var
    doserror: integer;
 procedure getdate(var year, month, day, dayofweek: word);
@@ -43,8 +39,6 @@ procedure fsplit(path: pathstr; var dir: dirstr; var name: namestr;
                  var ext: extstr);
 procedure packtime(var t: datetime; var p: longint);
 procedure unpacktime(p: longint; var t: datetime);
-procedure intr(intno: byte; var regs: registers);
-procedure msdos(var regs: registers);
 procedure findfirst(path: pathstr; attr: word; var s: searchrec);
 procedure findnext(var s: searchrec);
 procedure getfattr(var f; var attr: word);
@@ -56,23 +50,6 @@ function fexpand(path: pathstr): pathstr;
 function diskfree(drive: byte): longint;
 function disksize(drive: byte): longint;
 implementation
-var cursorshape: word;
-{ No PC is under SLOW-32.  Of the BIOS, only INT 10h's cursor shape
-  means something (AH 1 sets it, a shape with bit 13 hides it; AH 3
-  reads it), through ANSI's cursor hide and show; the rest is no-op. }
-procedure intr(intno: byte; var regs: registers);
-begin
-   if intno = $10 then
-      if regs.ah = 1 then begin
-         cursorshape := regs.cx;
-         if regs.cx and $2000 <> 0 then write(#27'[?25l')
-         else write(#27'[?25h')
-      end else if regs.ah = 3 then
-         regs.cx := cursorshape
-end;
-procedure msdos(var regs: registers);
-begin
-end;
 procedure dosgetdate(var y, m, d, w: word); external;
 procedure dosgettime(var h, m, s, c: word); external;
 function dosenvcount: integer; external;
@@ -220,6 +197,5 @@ begin
    t.sec := (p and 31) * 2
 end;
 begin
-   doserror := 0;
-   cursorshape := $0607
+   doserror := 0
 end.

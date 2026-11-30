@@ -1,8 +1,9 @@
 # Turbo Pascal in p7
 
 Status: **T0 to T8 done (2026-11-30): the plan's Turbo Pascal is in.**  Turbo Pascal 5.5's own
-object-oriented demo, BREAKOUT, compiles as it comes off the disk and
-plays (`tests/run-tpdemos.sh`).  Turbo mode exists, with
+object-oriented demo, BREAKOUT, compiles off the disk and plays
+(`tests/run-tpdemos.sh`), but for four statements of its SCREEN unit
+that drive the PC itself, which p7 does not carry (`swag.md`, S2).  Turbo mode exists, with
 Turbo's integers, everyday language, strings, files and units (Crt and
 Dos among them), and its tests are held to Turbo Pascal 5.5's own
 output, or its screen.  p7 is ISO 7185 level 1 and
@@ -511,15 +512,16 @@ FPC's known differences written down.
     - `compile.sh` cuts a DOS text at its `^Z` (FPC's text input would
       take it for the end of p7's whole stream), and names the unit
       when one fails.
-    - `Port`/`PortW` with no hardware behind them (a write is kept, a
-      read gives it back, storage made only when used).
-    - Dos's `Registers`, `Intr` and `MsDos`: only INT 10h's cursor
-      shape means something, through ANSI's hide and show.
+    - (Undone in SWAG's S2, 2026-11-30, by the user's ruling that p7
+      carries Pascal and not the PC: `Port`/`PortW` with no hardware
+      behind them, and Dos's `Registers`, `Intr` and `MsDos` for INT
+      10h's cursor shape.  They are refused by name now.)
   - **Tests.**  `tpobj`, `tpobj2`, `tpobjunit` (with `units/objs.pas`)
     and `tpcond` print what TP 5.5 prints; two refusals.
     `tests/run-tpdemos.sh` unpacks OOPDEMOS.ARC from the TP 5.5 disks
     with Borland's UNPACK.COM under dos-monster (the demos are not
-    ours to put in git) and builds BREAKOUT twice: as it comes, and in
+    ours to put in git) and builds BREAKOUT twice: as it comes (since
+    S2, with SCREEN's Port and Intr statements made comments), and in
     its own self-playing Test mode.  It plays that one for 20 seconds
     and finds the game on the screen.  Clean under memcheck for a
     minute of play.

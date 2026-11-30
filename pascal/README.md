@@ -63,8 +63,11 @@ units (Crt and Dos among them) and objects, BP 7's additions, and asm
 blocks of SLOW-32 assembly.  The tests in `tests/tp` are held to Turbo
 Pascal 5.5's own output, run under dos-monster (Crt's to its screen),
 and those in `tests/tp7` to FPC -Mtp's.  `tests/run-tpdemos.sh`
-compiles Borland's BREAKOUT demo as it comes off the TP 5.5 disks, and
-plays it.
+compiles Borland's BREAKOUT demo from the TP 5.5 disks, with the four
+statements of its SCREEN unit that drive the PC made comments, and plays
+it.  The PC itself (Mem, Port, Intr, inline, interrupt handlers, real-
+mode addresses, the Graph and Overlay units) is refused by name: p7
+carries Pascal, not the PC.
 
 References (never in git): Pascal-P5 at `~/refs/pascal-p5/p5`, with the
 PAT, the PRT and P5's recorded output.  Clone it from

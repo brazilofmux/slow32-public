@@ -138,7 +138,8 @@ begin
   119: write(output, 'not reachable from an asm block');
   120: write(output, '"asm" expected');
   121: write(output, 'break or continue outside a loop');
-  122: write(output, 'a const parameter is not assigned')
+  122: write(output, 'a const parameter is not assigned');
+  123: write(output, 'the PC''s, not supported here')
    end
 end;
 
@@ -149,13 +150,27 @@ begin
    errors := errors + 1;
    write(output, 'p7: line ', symline:1, ': ');
    message(n);
-   if n = 11 then begin
+   if (n = 11) or (n = 113) or (n = 123) then begin
       { which identifier }
       write(output, ': ');
       for k := 1 to idlen do write(output, idbuf[k])
    end;
    writeln(output);
    goto 99
+end;
+
+{ the PC's form w, refused by name }
+procedure pcerror(w: pcword);
+var
+   k: integer;
+begin
+   idlen := 0;
+   for k := 1 to 11 do
+      if w[k] <> ' ' then begin
+         idlen := idlen + 1;
+         idbuf[idlen] := w[k]
+      end;
+   error(123)
 end;
 
 { ------------------------------------------------------------ scanner }
@@ -398,8 +413,11 @@ begin
          end else if turbo then
             if (n = 1) and (w[1] = 'm') then
                { stack and heap sizes: nothing to do }
-            else if (n = 1) and ((w[1] = 'i') or (w[1] = 'l')) then
-               { a file to include, an object file to link: not yet }
+            else if (n = 1) and (w[1] = 'l') then
+               { an object file of the PC's machine code to link }
+               pcerror('{$L}       ')
+            else if (n = 1) and (w[1] = 'i') then
+               { a file to include: not yet }
                error(110)
             else
                error(109)
