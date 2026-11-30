@@ -310,6 +310,8 @@ end;
 
 function typeden: integer; forward;
 
+procedure formals(s: integer; isfunc: boolean); forward;
+
 { fields of record rec from offset off; last is the field to link
   after }
 procedure fieldlist(rec: integer; var off, last: integer);
@@ -540,6 +542,29 @@ begin
       typs[t].hi := n - 1;
       if turbo then
          if n <= 256 then typs[t].size := 1 else typs[t].size := 2
+   end else if turbo and ((sy = sprocedure) or (sy = sfunction))
+   then begin
+      { Turbo's procedural type: its signature a routine's symbol, of
+        a name no identifier can be }
+      n := ord(sy = sfunction);
+      getsym;
+      sigcount := sigcount + 1;
+      off := sigcount;
+      idlen := 1;
+      idbuf[1] := '$';
+      while off > 0 do begin
+         idlen := idlen + 1;
+         idbuf[idlen] := chr(ord('0') + off mod 10);
+         off := off div 10
+      end;
+      if n = 1 then s := enter(cfunc) else s := enter(cproc);
+      openscope;
+      level := level + 1;
+      formals(s, n = 1);
+      closescope;
+      level := level - 1;
+      t := newtype(fproc, scalarsize);
+      typs[t].base := s
    end else if sy = sstrkw then begin
       { Turbo's string[n], string being string[255] }
       getsym;
@@ -853,6 +878,8 @@ begin
             gderefptr(x)
          end;
          x.novar := false;
+         { Turbo's untyped pointer: what it points at is untyped }
+         if t = 0 then t := tvoid;
          x.typ := t
       end
 end;
@@ -1239,12 +1266,77 @@ begin
 end;
 
 { a call of the procedure or function s, its identifier already read }
+{ ---------------------------- Turbo's pointers and procedural values }
+
+{ a routine s that a procedural type t's value may be: outermost, and
+  its parameters and result as t's signature has them }
+function fitsproc(s, t: integer): boolean;
+var
+   g: integer;
+begin
+   g := typs[t].base;
+   fitsproc := (syms[s].cls = syms[g].cls) and
+               (syms[s].typ = syms[g].typ) and (syms[s].lev = 0) and
+               not syms[s].isformal and
+               congruent(syms[s].par, syms[s].npar, syms[g].par,
+                         syms[g].npar)
+end;
+
+{ the value for a procedural type t: a routine (its address), or
+  another procedural variable (not called); TP 5.5 has no nil here,
+  only @f := nil }
+procedure procvalue(var x: item; t: integer);
+var
+   s: integer;
+begin
+   begin
+      needident;
+      s := lookup;
+      if s = 0 then error(11);
+      if (syms[s].cls = cproc) or (syms[s].cls = cfunc) then begin
+         if not fitsproc(s, t) then error(85);
+         getsym;
+         gprocaddr(s, x);
+         x.typ := t
+      end else begin
+         variable(x);
+         if typs[x.typ].form <> fproc then error(29)
+      end
+   end
+end;
+
+{ @x, or Addr(x): a variable's address; a routine's; a procedural
+  variable's value (TP's @f) }
+procedure atop(var x: item);
+var
+   s: integer;
+begin
+   needident;
+   s := lookup;
+   if s = 0 then error(11);
+   if ((syms[s].cls = cproc) or (syms[s].cls = cfunc)) and
+      not syms[s].isformal then begin
+      getsym;
+      gprocaddr(s, x)
+   end else begin
+      variable(x);
+      if typs[x.typ].form = fproc then gload(x) else gaddr(x)
+   end;
+   x.mode := mreg;
+   x.typ := tptr
+end;
+
 procedure call(s: integer; var x: item);
 var
    save, mark, n, p, t, v, at: integer;
-   a, rt: item;
-   done, str: boolean;
+   a, rt, vt: item;
+   done, str, via: boolean;
 begin
+   { a call through a procedural variable: its code address is in a
+     temporary already (callvar) }
+   via := callvia;
+   vt := viatemp;
+   callvia := false;
    { Turbo: a string function's result goes to a temporary made before
      the registers are kept }
    str := false;
@@ -1292,13 +1384,18 @@ begin
             end
          end else if pars[p].isvar then begin
             variable(a);
-            { Turbo's $V-: any string for a var string parameter }
-            if a.typ <> t then
+            { Turbo's $V-: any string for a var string parameter; any
+              variable for an untyped one }
+            if (a.typ <> t) and (t <> tvoid) then
                if not (istp(a.typ) and istp(t) and not vstrict) then
                   error(29);
             if a.pk or a.novar then error(74);
             threaten;
             gaddr(a)
+         end else if typs[t].form = fproc then begin
+            { Turbo: a procedural value parameter }
+            procvalue(a, t);
+            gload(a)
          end else if istp(t) then begin
             { Turbo: a string value parameter, passed by its address
               and copied by the callee }
@@ -1328,7 +1425,9 @@ begin
    if n <> syms[s].npar then error(35);
    { a string function's result: the temporary's address, last }
    if str then gstrarg(rt);
-   if syms[s].isformal then
+   if via then
+      gcallind(vt, save, mark)
+   else if syms[s].isformal then
       gcallformal(syms[s].lev, syms[s].adr, save, mark)
    else gcall(s, syms[s].lev + 1, save, mark);
    if str then begin
@@ -1371,6 +1470,14 @@ begin
          grandom(f, x, true);
          x.typ := treal
       end
+   end else if code = 36 then begin   { Addr(x) }
+      expect(slparen, 16);
+      atop(x);
+      expect(srparen, 17)
+   end else if (code = 37) or (code = 38) then begin
+      { MemAvail, MaxAvail }
+      gmemavail(x);
+      x.typ := tint
    end else if code = 34 then begin   { ParamCount }
       gparamcount(x);
       x.typ := tint16
@@ -1686,6 +1793,61 @@ begin
    if eltyp = 0 then x.typ := tempty else x.typ := setof(eltyp)
 end;
 
+{ x := the routine whose code address procedural variable x holds,
+  called (a function, its result) }
+procedure callvar(var x: item);
+var
+   g: integer;
+begin
+   g := typs[x.typ].base;
+   gprocsave(x, viatemp);
+   callvia := true;
+   call(g, x)
+end;
+
+{ Turbo's cast t(y): an ordinal or a pointer made another, cut or
+  extended to t's width; else a variable of t's size seen as a t }
+procedure typecast(t: integer; var x: item);
+var
+   y: item;
+   h, l: integer;
+   val: boolean;
+begin
+   expect(slparen, 16);
+   expression(y);
+   expect(srparen, 17);
+   val := (isordinal(t) or (typs[t].form in [fpointer, fproc])) and
+          (y.typ <> tvoid);
+   if val then
+      val := isordinal(y.typ) or
+             (typs[y.typ].form in [fpointer, fproc]);
+   if val then begin
+      if y.mode = mconst then begin
+         if typs[t].size < 4 then begin
+            split16(y.val, h, l);
+            if typs[t].size = 1 then begin
+               l := l mod 256;
+               if (typs[t].lo < 0) and (l >= 128) then l := l - 256
+            end else if (typs[t].lo < 0) and (l >= 32768) then
+               l := l - 65536;
+            y.val := l
+         end
+      end else begin
+         gload(y);
+         gnorm(y, t)
+      end;
+      x := y
+   end else begin
+      if not (y.mode in [mglob, mlocal, mind]) then error(116);
+      if y.typ <> tvoid then
+         if typs[y.typ].size <> typs[t].size then error(116);
+      x := y;
+      x.pk := false
+   end;
+   x.typ := t;
+   if sy in [speriod, slbrack, sarrow] then selectors(x)
+end;
+
 { a sign before x: - negates it; either needs a number }
 procedure applysign(neg: boolean; var x: item);
 var
@@ -1768,13 +1930,18 @@ begin
          if x.mode = mconst then x.val := 1 - x.val else gnot(x);
          x.typ := tbool
       end
+   end else if sy = sat then begin
+      getsym;
+      atop(x)
    end else if sy = sident then begin
       if withfield(x) then
          selectors(x)
       else begin
          s := declared;
          getsym;
-         if syms[s].cls = cconst then begin
+         if turbo and (syms[s].cls = ctype) and (sy = slparen) then
+            typecast(syms[s].typ, x)
+         else if syms[s].cls = cconst then begin
             if syms[s].typ = tpstrs[0] then begin
                gstrempty(x);
                x.typ := syms[s].typ
@@ -1801,7 +1968,11 @@ begin
             x.novar := true;
             gload(x)
          end else error(33)
-      end
+      end;
+      { Turbo: a procedural variable of a function type is called }
+      if turbo and (x.mode <> mconst) then
+         if typs[x.typ].form = fproc then
+            if syms[typs[x.typ].base].cls = cfunc then callvar(x)
    end else
       error(33)
 end;
@@ -2330,6 +2501,52 @@ begin
       gfree(f);
       expect(srparen, 17);
       if code <> 23 then iocheck
+   end else if (code >= 33) and (code <= 36) then begin
+      { GetMem(p, n), FreeMem(p, n), Mark(p), Release(p) }
+      expect(slparen, 16);
+      variable(x);
+      if typs[x.typ].form <> fpointer then error(68);
+      gaddr(x);
+      if code <= 34 then begin
+         expect(scomma, 56);
+         expression(y);
+         if host(y.typ) <> tint then error(30);
+         gload(y)
+      end else
+         mkconst(y, tint, 0);
+      if code = 33 then gheap('p7_getm ', x, y)
+      else if code = 34 then gheap('p7_freem', x, y)
+      else if code = 35 then gheap('p7_mark ', x, y)
+      else gheap('p7_rels ', x, y);
+      expect(srparen, 17)
+   end else if code = 37 then begin    { Move(src, dst, n) }
+      expect(slparen, 16);
+      variable(x);
+      gaddr(x);
+      expect(scomma, 56);
+      variable(y);
+      gaddr(y);
+      expect(scomma, 56);
+      expression(b);
+      if host(b.typ) <> tint then error(30);
+      gload(b);
+      gmove(x, y, b);
+      expect(srparen, 17)
+   end else if code = 38 then begin    { FillChar(x, n, v) }
+      expect(slparen, 16);
+      variable(x);
+      gaddr(x);
+      expect(scomma, 56);
+      expression(y);
+      if host(y.typ) <> tint then error(30);
+      gload(y);
+      expect(scomma, 56);
+      expression(b);
+      if (host(b.typ) <> tint) and (host(b.typ) <> tchar) then
+         error(30);
+      gload(b);
+      gfill(x, y, b);
+      expect(srparen, 17)
    end else if code = 16 then begin    { halt [(code)] }
       if sy = slparen then begin
          getsym;
@@ -2466,6 +2683,24 @@ begin
          k := k + 1
 end;
 
+{ x := expression, or (Turbo) x a procedural variable: its routine
+  called, or given a routine }
+procedure assignto(var x: item);
+var
+   y: item;
+begin
+   if turbo and (typs[x.typ].form = fproc) and (sy <> sbecomes) then
+      callvar(x)
+   else begin
+      expect(sbecomes, 15);
+      if turbo and (typs[x.typ].form = fproc) then
+         procvalue(y, x.typ)
+      else
+         expression(y);
+      assign(x, y)
+   end
+end;
+
 procedure statement;
 var
    s, l, ltop, lend, lhit, lnext, labpc, first, t, v, i, mark, nwith,
@@ -2494,21 +2729,32 @@ begin
       getsym;
       expect(scolon, 14)
    end;
+   if turbo and (sy = sat) then begin
+      { Turbo: @f := p, a procedural variable given as a pointer }
+      getsym;
+      variable(x);
+      if typs[x.typ].form <> fproc then error(29);
+      x.typ := tptr;
+      expect(sbecomes, 15);
+      expression(y);
+      assign(x, y)
+   end else
    if sy = sident then begin
       if withfield(x) then begin
          selectors(x);
-         expect(sbecomes, 15);
-         expression(y);
-         assign(x, y)
+         assignto(x)
       end else begin
          s := declared;
          getsym;
          if syms[s].cls = cvar then begin
             designator(s, x);
             threaten;
-            expect(sbecomes, 15);
-            expression(y);
-            assign(x, y)
+            assignto(x)
+         end else if turbo and (syms[s].cls = ctype) and
+                     (sy = slparen) then begin
+            { Turbo: a variable seen as another type, assigned }
+            typecast(syms[s].typ, x);
+            assignto(x)
          end else if syms[s].cls = cfunc then begin
             { the result of a function whose body this is in }
             if syms[s].lev + 1 > level then error(54);
@@ -2931,7 +3177,7 @@ end;
 
 procedure varpart(var nextadr: integer);
 var
-   s, first, lasts, t, k, i: integer;
+   s, first, lasts, t, k, i, at: integer;
    same: boolean;
 begin
    getsym;
@@ -2950,9 +3196,21 @@ begin
       lasts := symtop;           { an enumeration's constants come
                                    after }
       t := typeden;
+      at := 0;
+      if turbo and isdirective('absolute ') then begin
+         { Turbo: the variables lie where another does }
+         getsym;
+         at := declared;
+         if syms[at].cls <> cvar then error(116);
+         getsym
+      end;
       for s := first to lasts do begin
          syms[s].typ := t;
-         if ininterface then begin
+         if at <> 0 then begin
+            syms[s].adr := syms[at].adr;
+            syms[s].lev := syms[at].lev;
+            syms[s].isvarpar := syms[at].isvarpar
+         end else if ininterface then begin
             { a unit's interface variable, named for its users }
             unitexport(s);
             syms[s].adr := gunitvar(s, galign(typs[t].size), ownunit)
@@ -3003,7 +3261,7 @@ end;
 { the formal parameter list of routine s, if any, and a function's
   result type: its parameters into the current scope, their entries into
   pars }
-procedure formals(s: integer; isfunc: boolean);
+procedure formals;
 var
    i, k, n, nw, t, first, lasts, p, nm, ln, c, d: integer;
    isvar, isproc, done, pk: boolean;
@@ -3055,15 +3313,21 @@ begin
                i := enter(cvar);
                getsym
             end;
-            expect(scolon, 14);
             lasts := symtop;
-            if (sy = spacked) or (sy = sarray) then begin
-               pk := sy = spacked;
-               if pk then getsym;
-               expect(sarray, 67);
-               t := schema(pk, true)
-            end else
-               t := typeden;
+            if turbo and isvar and (sy <> scolon) then
+               { Turbo's untyped var parameter: any variable, used
+                  through a cast, @ or Move }
+               t := tvoid
+            else begin
+               expect(scolon, 14);
+               if (sy = spacked) or (sy = sarray) then begin
+                  pk := sy = spacked;
+                  if pk then getsym;
+                  expect(sarray, 67);
+                  t := schema(pk, true)
+               end else
+                  t := typeden
+            end;
             if not isvar and hasfile(t) then error(84);
             for i := first to lasts do begin
                syms[i].typ := t;
@@ -3847,7 +4111,6 @@ begin
    syms[s].val := 21;
    s := stdid('val      ', cstdproc);
    syms[s].val := 22;
-   for i := 0 to 255 do tpstrs[i] := 0;
    s := stdid('assign   ', cstdproc);
    syms[s].val := 23;
    s := stdid('close    ', cstdproc);
@@ -3878,6 +4141,28 @@ begin
    syms[s].val := 34;
    s := stdid('paramstr ', cstdfunc);
    syms[s].val := 35;
+   tptr := newtype(fpointer, scalarsize);
+   s := stdid('pointer  ', ctype);
+   syms[s].typ := tptr;
+   tvoid := newtype(frecord, 0);
+   s := stdid('getmem   ', cstdproc);
+   syms[s].val := 33;
+   s := stdid('freemem  ', cstdproc);
+   syms[s].val := 34;
+   s := stdid('mark     ', cstdproc);
+   syms[s].val := 35;
+   s := stdid('release  ', cstdproc);
+   syms[s].val := 36;
+   s := stdid('move     ', cstdproc);
+   syms[s].val := 37;
+   s := stdid('fillchar ', cstdproc);
+   syms[s].val := 38;
+   s := stdid('addr     ', cstdfunc);
+   syms[s].val := 36;
+   s := stdid('memavail ', cstdfunc);
+   syms[s].val := 37;
+   s := stdid('maxavail ', cstdfunc);
+   syms[s].val := 38;
    s := stdid('ioresult ', cstdfunc);
    syms[s].val := 31;
    s := stdid('filepos  ', cstdfunc);

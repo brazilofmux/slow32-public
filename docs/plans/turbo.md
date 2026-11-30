@@ -1,6 +1,6 @@
 # Turbo Pascal in p7
 
-Status: **T0 to T4 done (2026-11-30).**  Turbo mode exists, with
+Status: **T0 to T5 done (2026-11-30).**  Turbo mode exists, with
 Turbo's integers, everyday language, strings, files and units (Crt and
 Dos among them), and its tests are held to Turbo Pascal 5.5's own
 output, or its screen.  p7 is ISO 7185 level 1 and
@@ -419,6 +419,44 @@ FPC's known differences written down.
   `GetMem`/`FreeMem`, `Mark`/`Release`, `MaxAvail`/`MemAvail`, value
   type casts (`integer(c)`), `absolute` over another variable,
   procedural types and variables, and `nil` for them.
+
+  **Done (2026-11-30).**
+  - **Pointers.**  `pointer`, which goes with every pointer type (its
+    `p^` untyped); `@x` and `Addr(x)` (Turbo mode makes `@` address-of;
+    in ISO it is `^`'s other spelling); `GetMem`/`FreeMem`;
+    `Mark`/`Release`; and `MemAvail`/`MaxAvail` (a fixed 655360: the
+    heap is the host's).  For `Release`, Turbo mode's heap gives each
+    block a header on a list in the order the blocks came.  ISO mode's
+    heap is untouched.
+  - **Casts, as TP 5.5 has them.**  A type name and `(` is a cast.
+    Between ordinals and pointers it is a value cast, cut and extended
+    to the type's width (`byte(300)` is 44, `integer(65535)` -1).
+    Anything else is the same variable seen as another type of its
+    size (`rec(l).b`), with selectors after it, on either side of an
+    assignment.  A cast between sizes is error 116, as TP's error 61.
+  - **`absolute`** puts variables where another lies; `Move` and
+    `FillChar`; untyped `var` parameters, used through casts, `@` and
+    `Move`, or passed on.
+  - **Procedural types.**  `procedure(...)` and `function(...): t` as
+    types, their signature a routine symbol.
+    - A variable is given an outermost routine, checked against the
+      signature: a nested one is refused, as TP's error 143.
+    - A call goes through it.  Its code address is kept in a stack
+      temporary before the call keeps its registers, so arrays,
+      records and fields of procedural variables are called alike.
+    - They are parameters too, and `@f` gives the address held.
+    - TP 5.5 has no `f := nil`, only `@f := nil` (its error 20).
+  - **Tests.**  `tpptr` and `tpproc` print what TP 5.5 prints.
+    Three refusals agree with TP's errors 61, 143 and 20.
+  - **Found on the way.**
+    - The empty-string test in `factor` read `tpstrs[0]` in ISO mode,
+      where nothing had set it.  It had been 0 by luck since T2, and
+      T5's new variables made it 2.  The ISO identity check caught it.
+      It is now set for every mode.
+    - `absolute`'s target shared a variable with the loop matching
+      program parameters, so the second of `src, obj: text` became an
+      alias.  Selfhost caught that one, as p7's own source is the only
+      input with such a list.
 - **T6, objects (5.5).**  `object`, inheritance, `virtual`,
   `constructor`/`destructor`, `new(p, Init)`, `dispose(p, Done)`,
   `TypeOf`, and the virtual method table.  `OOPDEMOS.ARC` is the test

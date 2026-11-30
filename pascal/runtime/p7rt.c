@@ -1008,19 +1008,91 @@ void p7_err(int code, int line)
     exit(2);
 }
 
+/* Turbo's heap has Mark and Release: there each block carries a header on
+   a list, in the order the blocks came, so that Release can free all those
+   after a mark.  ISO 7185's has none. */
+typedef struct hblock {
+    struct hblock *prev, *next;
+    unsigned seq;
+    unsigned pad;
+} hblock;
+static hblock *heaplast;
+static unsigned heapseq;
+
 void *p7_new(int n)
 {
-    void *p = malloc(n > 0 ? (size_t)n : 1);
+    void *p;
+    if (turbo) {
+        hblock *h = malloc(sizeof *h + (n > 0 ? (size_t)n : 1));
+        if (!h)
+            p7_err(9, 0);
+        h->prev = heaplast;
+        h->next = 0;
+        h->seq = ++heapseq;
+        h->pad = 0;
+        if (heaplast)
+            heaplast->next = h;
+        heaplast = h;
+        return h + 1;
+    }
+    p = malloc(n > 0 ? (size_t)n : 1);
     if (!p)
         p7_err(9, 0);
     return p;
+}
+
+static void unheap(hblock *h)
+{
+    if (h->prev)
+        h->prev->next = h->next;
+    if (h->next)
+        h->next->prev = h->prev;
+    else
+        heaplast = h->prev;
+    free(h);
 }
 
 void p7_disp(void *p, int line)
 {
     if (!p)
         p7_err(7, line);
-    free(p);
+    if (turbo)
+        unheap((hblock *)p - 1);
+    else
+        free(p);
+}
+
+/* GetMem(p, n), FreeMem(p, n), Mark(p), Release(p): p a pointer
+   variable's address */
+void p7_getm(void **p, int n)
+{
+    *p = p7_new(n);
+}
+
+void p7_freem(void **p, int n)
+{
+    (void)n;
+    p7_disp(*p, 0);
+}
+
+void p7_mark(void **p, int n)
+{
+    (void)n;
+    *p = (void *)(size_t)(heapseq + 1);     /* the next block's number */
+}
+
+void p7_rels(void **p, int n)
+{
+    unsigned m = (unsigned)(size_t)*p;
+    (void)n;
+    while (heaplast && heaplast->seq >= m)
+        unheap(heaplast);
+}
+
+/* MemAvail and MaxAvail: the heap is the host's, and large */
+int p7_mavl(void)
+{
+    return 655360;
 }
 
 int p7_scmp(const unsigned char *a, const unsigned char *b, int n)

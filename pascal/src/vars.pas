@@ -134,6 +134,12 @@ var
    { Turbo's integer types; its longint is tint, and its integer
      tint16 }
    tshort, tbyte, tint16, tword: integer;
+   tptr: integer;            { Turbo's untyped pointer }
+   tvoid: integer;           { an untyped var parameter's type }
+   sigcount: integer;        { procedural types' signatures made }
+   callvia: boolean;         { the call is through a procedural
+                               variable, its code address in viatemp }
+   viatemp: item;
    randsym: integer;         { Turbo's RandSeed }
    tpstrs: array [0..255] of integer;   { Turbo's string[n] types }
    { Turbo units: the ones whose interfaces this compilation has read,

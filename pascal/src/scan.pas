@@ -131,7 +131,8 @@ begin
   112: write(output, 'invalid string length');
   113: write(output, 'unit not found');
   114: write(output, '"interface" expected');
-  115: write(output, '"implementation" expected')
+  115: write(output, '"implementation" expected');
+  116: write(output, 'invalid type cast')
    end
 end;
 
@@ -621,7 +622,11 @@ begin
             else if ch = ',' then begin sy := scomma; nextch end
             else if ch = ';' then begin sy := ssemicolon; nextch end
             else if ch = '^' then begin sy := sarrow; nextch end
-            else if ch = '@' then begin sy := sarrow; nextch end
+            else if ch = '@' then begin
+               { ISO's other ^; Turbo's address of }
+               if turbo then sy := sat else sy := sarrow;
+               nextch
+            end
             else if ch = '[' then begin sy := slbrack; nextch end
             else if ch = ']' then begin sy := srbrack; nextch end
             else if ch = ')' then begin sy := srparen; nextch end
@@ -841,6 +846,12 @@ begin
    ininterface := false;
    headonly := false;
    crtused := false;
+   tptr := 0;
+   tvoid := 0;
+   { every mode: ISO's factor asks whether a type is string[0]'s }
+   for i := 0 to 255 do tpstrs[i] := 0;
+   sigcount := 0;
+   callvia := false;
    ownunit := false;
    declunit := 0;
    setkw(1, 'and      ', sand);
@@ -932,7 +943,8 @@ end;
 function isscalar(t: integer): boolean;
 begin
    isscalar := typs[t].form in
-               [fint, fbool, fchar, fenum, fsubr, fpointer, freal]
+               [fint, fbool, fchar, fenum, fsubr, fpointer, freal,
+                fproc]
 end;
 
 { the bounds of an ordinal type other than integer }
@@ -1048,7 +1060,12 @@ begin
               (host(typs[a].base) = host(typs[b].base))
       else if (typs[a].form = fpointer) and
          (typs[b].form = fpointer) then
-         c := (a = tnil) or (b = tnil)
+         { Turbo's pointer goes with any }
+         c := (a = tnil) or (b = tnil) or turbo and
+              ((a = tptr) or (b = tptr))
+      else if (typs[a].form = fproc) and (b = tnil) or
+              (typs[b].form = fproc) and (a = tnil) then
+         c := true
       else if isstring(a) and isstring(b) then
          c := typs[a].hi = typs[b].hi;
    compatible := c

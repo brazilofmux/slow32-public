@@ -2862,6 +2862,96 @@ begin
    gaftercall(n, save, mark)
 end;
 
+{ ------------------------------------- Turbo's pointers and routines }
+
+{ x := the code address of routine s (outermost: no static link) }
+procedure gprocaddr(s: integer; var x: item);
+begin
+   x.r := getreg;
+   wop('lui     ');
+   write(obj, ' r', x.r:1, ', %hi(');
+   wproc(s);
+   writeln(obj, ')');
+   wop('addi    ');
+   write(obj, ' r', x.r:1, ', r', x.r:1, ', %lo(');
+   wproc(s);
+   writeln(obj, ')');
+   pc := pc + 8;
+   x.mode := mreg;
+   x.pk := false
+end;
+
+{ a procedural variable's value v, kept in a temporary t before a call
+  through it keeps its registers }
+procedure gprocsave(var v, t: item);
+begin
+   gload(v);
+   gtempn(t, 4);
+   emitst('stw     ', 29, depth - t.adr, v.r);
+   freereg(v.r)
+end;
+
+{ a call through the code address kept in temporary t, its argument
+  words in r11 up }
+procedure gcallind(var t: item; save, mark: integer);
+var
+   n: integer;
+begin
+   n := rh;
+   emitld('ldw     ', 1, 29, depth - t.adr);
+   emitr('add     ', 2, 30, 0);
+   gargs;
+   emiti('jalr    ', 31, 1, 0);
+   gaftercall(n, save, mark)
+end;
+
+{ Move(src, dst, n) and FillChar(x, n, v): addresses in registers,
+  n and v loaded }
+procedure gmove(var s, d, n: item);
+begin
+   emitr('add     ', 3, d.r, 0);
+   emitr('add     ', 4, s.r, 0);
+   emitr('add     ', 5, n.r, 0);
+   gcallrt('memmove ');
+   freereg(n.r);
+   freereg(d.r);
+   freereg(s.r)
+end;
+
+procedure gfill(var x, n, v: item);
+begin
+   emitr('add     ', 3, x.r, 0);
+   emitr('add     ', 4, v.r, 0);
+   emitr('add     ', 5, n.r, 0);
+   gcallrt('memset  ');
+   freereg(v.r);
+   freereg(n.r);
+   freereg(x.r)
+end;
+
+{ o(x), x the address of a pointer variable in a register, n loaded or
+  0: GetMem, FreeMem, Mark, Release }
+procedure gheap(o: opname; var x, n: item);
+begin
+   emitr('add     ', 3, x.r, 0);
+   if n.mode = mreg then emitr('add     ', 4, n.r, 0)
+   else loadimm(4, 0);
+   gcallrt(o);
+   if n.mode = mreg then freereg(n.r);
+   freereg(x.r)
+end;
+
+{ x := MemAvail or MaxAvail }
+procedure gmemavail(var x: item);
+begin
+   gcallrt('p7_mavl ');
+   x.r := getreg;
+   emitr('add     ', x.r, 1, 0);
+   x.mode := mreg;
+   x.pk := false
+end;
+
+
 { procedure s as an argument: two words, its code address and static
   link }
 procedure gprocarg(s: integer);

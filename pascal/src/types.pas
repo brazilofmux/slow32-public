@@ -13,6 +13,7 @@ type
              sshl, sshr, sxor, sstrkw,   { Turbo Pascal's, in its
                                            mode only }
              sunitkw, sinterface, simpl, suses,
+             sat,                { Turbo's @, address of }
              seof);
 
    kwname = packed array [1..9] of char;
@@ -25,7 +26,9 @@ type
 
    typform = (fint, fbool, fchar, fenum, fsubr, fpointer,
               farray, frecord, fset, freal, ffile,
-              fstr);    { Turbo's string[n]: a length byte, n chars }
+              fstr,     { Turbo's string[n]: a length byte, n chars }
+              fproc);   { Turbo's procedural type: base its signature,
+                          a routine's symbol }
 
    { a front-end operand: what the code generator is handed }
    itemmode = (mconst,   { val }
