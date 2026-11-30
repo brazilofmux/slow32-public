@@ -40,6 +40,8 @@ def play(data):
                 i += 1
                 continue
             i += m.end()
+            if m.group(1).startswith(b'?'):
+                continue                # a private mode: the cursor shown or hidden
             ps = [int(x) if x else 0 for x in m.group(1).decode().split(';')] \
                 if m.group(1) else []
             f = m.group(2).decode()

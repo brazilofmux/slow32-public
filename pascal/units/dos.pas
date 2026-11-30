@@ -15,6 +15,12 @@ type
    datetime = record
                  year, month, day, hour, min, sec: word
               end;
+   registers = record
+                  case integer of
+                     0: (ax, bx, cx, dx, bp, si, di, ds, es,
+                         flags: word);
+                     1: (al, ah, bl, bh, cl, ch, dl, dh: byte)
+               end;
 var
    doserror: integer;
 procedure getdate(var year, month, day, dayofweek: word);
@@ -29,7 +35,26 @@ procedure fsplit(path: pathstr; var dir: dirstr; var name: namestr;
                  var ext: extstr);
 procedure packtime(var t: datetime; var p: longint);
 procedure unpacktime(p: longint; var t: datetime);
+procedure intr(intno: byte; var regs: registers);
+procedure msdos(var regs: registers);
 implementation
+var cursorshape: word;
+{ No PC is under SLOW-32.  Of the BIOS, only INT 10h's cursor shape
+  means something (AH 1 sets it, a shape with bit 13 hides it; AH 3
+  reads it), through ANSI's cursor hide and show; the rest is no-op. }
+procedure intr(intno: byte; var regs: registers);
+begin
+   if intno = $10 then
+      if regs.ah = 1 then begin
+         cursorshape := regs.cx;
+         if regs.cx and $2000 <> 0 then write(#27'[?25l')
+         else write(#27'[?25h')
+      end else if regs.ah = 3 then
+         regs.cx := cursorshape
+end;
+procedure msdos(var regs: registers);
+begin
+end;
 procedure dosgetdate(var y, m, d, w: word); external;
 procedure dosgettime(var h, m, s, c: word); external;
 function dosenvcount: integer; external;
@@ -105,5 +130,6 @@ begin
    t.sec := (p and 31) * 2
 end;
 begin
-   doserror := 0
+   doserror := 0;
+   cursorshape := $0607
 end.

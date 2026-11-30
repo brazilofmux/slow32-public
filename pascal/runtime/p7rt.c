@@ -1089,6 +1089,14 @@ void p7_rels(void **p, int n)
         unheap(heaplast);
 }
 
+/* Turbo's object assignment: n bytes, all but the target's link to its
+   virtual-method table at off */
+void p7_ocopy(unsigned char *d, const unsigned char *s, int n, int off)
+{
+    memmove(d, s, (size_t)off);
+    memmove(d + off + 4, s + off + 4, (size_t)(n - off - 4));
+}
+
 /* MemAvail and MaxAvail: the heap is the host's, and large */
 int p7_mavl(void)
 {

@@ -1,6 +1,8 @@
 # Turbo Pascal in p7
 
-Status: **T0 to T5 done (2026-11-30).**  Turbo mode exists, with
+Status: **T0 to T6 done (2026-11-30).**  Turbo Pascal 5.5's own
+object-oriented demo, BREAKOUT, compiles as it comes off the disk and
+plays (`tests/run-tpdemos.sh`).  Turbo mode exists, with
 Turbo's integers, everyday language, strings, files and units (Crt and
 Dos among them), and its tests are held to Turbo Pascal 5.5's own
 output, or its screen.  p7 is ISO 7185 level 1 and
@@ -461,6 +463,68 @@ FPC's known differences written down.
   `constructor`/`destructor`, `new(p, Init)`, `dispose(p, Done)`,
   `TypeOf`, and the virtual method table.  `OOPDEMOS.ARC` is the test
   bed.
+
+  **Done (2026-11-30).**
+  - **Object types.**  `object`, `object(Ancestor)`, fields and then
+    methods: `procedure`, `function`, `constructor`, `destructor`, and
+    `virtual`.  An object type is a record that knows its ancestor;
+    the ancestor's fields and methods are copied into its list.  A
+    method is an entry whose routine is named `type.method` (a name no
+    identifier can be), with `Self` its first parameter, a var
+    parameter of the object type.  Object types are declared
+    outermost (TP's error 148).
+  - **The virtual-method table.**  Per type: the instance size, the
+    size negated, then each virtual method's code address.  The
+    link to it lies after the fields of the first type with virtuals,
+    where TP puts it, but it is 4 bytes here (2 in TP), so `sizeof` of
+    such an object differs.  An override takes its inherited slot; one
+    that drops `virtual` is error 118 (TP's 149).
+  - **Calls.**
+    - `obj.m`, `p^.m`, `with obj do m`, and inside a method plain `m`
+      (a method's block is in a `with` of its Self, nested routines'
+      too).
+    - Self's address is kept in a temporary before the call keeps its
+      registers.  A virtual call loads its code address through the
+      table.
+    - `Type.m` calls an ancestor's method statically on the current
+      Self.
+    - A function method's own name on the left of `:=` is its result
+      (`astarget`).
+  - **Construction.**  The caller of `obj.Init(...)` or `new(p,
+    Init(...))` sets the object's link before the constructor runs; an
+    ancestor's constructor called as `TShape.Init` does not, so a
+    circle stays a circle.  `new(PType, Init(...))` is a function too;
+    `dispose(p, Done)` calls the virtual destructor, then frees.
+    `TypeOf(type or object)` is the table's address.
+  - **Compatibility.**  A descendant goes where its ancestor goes:
+    assignment (which copies all but the target's link, as TP does),
+    pointers, var parameters.
+  - **Units.**  Object types in a unit's interface export their methods
+    and their table (named after the type and a dot).
+  - **On the way to BREAKOUT.**
+    - Conditional compilation: `$DEFINE`, `$UNDEF`, `$IFDEF`,
+      `$IFNDEF`, `$IFOPT`, `$ELSE`, `$ENDIF`, with `VER55` defined.
+      A false conditional's text is passed over with strings, comments
+      and nested conditionals minded.
+    - A variant part's labels need not cover its tag type.
+    - `@field` through a `with`.
+    - `compile.sh` cuts a DOS text at its `^Z` (FPC's text input would
+      take it for the end of p7's whole stream), and names the unit
+      when one fails.
+    - `Port`/`PortW` with no hardware behind them (a write is kept, a
+      read gives it back, storage made only when used).
+    - Dos's `Registers`, `Intr` and `MsDos`: only INT 10h's cursor
+      shape means something, through ANSI's hide and show.
+  - **Tests.**  `tpobj`, `tpobj2`, `tpobjunit` (with `units/objs.pas`)
+    and `tpcond` print what TP 5.5 prints; two refusals.
+    `tests/run-tpdemos.sh` unpacks OOPDEMOS.ARC from the TP 5.5 disks
+    with Borland's UNPACK.COM under dos-monster (the demos are not
+    ours to put in git) and builds BREAKOUT twice: as it comes, and in
+    its own self-playing Test mode.  It plays that one for 20 seconds
+    and finds the game on the screen.  Clean under memcheck for a
+    minute of play.
+  - **Not yet:** `private` (TP 6); the other demos need BGI graphics
+    or Borland's assembler `.OBJ` streams.
 - **T7, `asm ... end`.**  A block of SLOW-32 assembly goes through to
   the `.s` as written.  Pascal names inside it are rewritten to their
   frame offsets or labels, and the register rules (which registers a

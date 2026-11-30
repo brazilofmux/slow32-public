@@ -2920,6 +2920,161 @@ begin
    gaftercall(n, save, mark)
 end;
 
+{ ---------------------------------------------------- Turbo's objects }
+
+{ object type t's virtual-method table: its label }
+procedure wvmt(t: integer);
+begin
+   if typs[t].vmtsym <> 0 then wextname(typs[t].vmtsym)
+   else wglob(typs[t].vmtlab)
+end;
+
+{ object type t's virtual-method table, as data: its instances' size and
+  the size negated (as TP's has them), then each virtual method's code
+  address, slot 1 at 8; meth[k] slot k's routine }
+procedure gvmtbegin(t: integer);
+begin
+   if not quietdata then begin
+      writeln(obj, '        .data');
+      writeln(obj, '        .p2align 2');
+      if typs[t].vmtsym <> 0 then begin
+         write(obj, '        .globl ');
+         wvmt(t);
+         writeln(obj)
+      end;
+      wvmt(t);
+      writeln(obj, ':');
+      writeln(obj, '        .word ', typs[t].size:1);
+      writeln(obj, '        .word ', -typs[t].size:1)
+   end
+end;
+
+procedure gvmtslot(s: integer);
+begin
+   if not quietdata then begin
+      write(obj, '        .word ');
+      wproc(s);
+      writeln(obj)
+   end
+end;
+
+procedure gvmtend;
+begin
+   if not quietdata then writeln(obj, '        .text')
+end;
+
+{ a method call's Self: the instance's address loaded from temporary
+  ts into the next argument register }
+procedure gselfarg(var ts: item);
+var
+   r: integer;
+begin
+   r := getreg;
+   emitld('ldw     ', r, 29, depth - ts.adr)
+end;
+
+{ vt := the code address in slot k of the table whose link is at off in
+  the instance whose address temporary ts holds (a virtual call) }
+procedure gvirt(var ts, vt: item; off, k: integer);
+var
+   r: integer;
+begin
+   r := getreg;
+   emitld('ldw     ', r, 29, depth - ts.adr);
+   memop(true, 'ldw     ', r, r, off);
+   memop(true, 'ldw     ', r, r, 8 + 4 * (k - 1));
+   gtempn(vt, 4);
+   emitst('stw     ', 29, depth - vt.adr, r);
+   freereg(r)
+end;
+
+{ the instance whose address temporary ts holds is a t: its link set to
+  t's table, as a constructor's caller does }
+procedure gsetvmt(var ts: item; off, t: integer);
+var
+   r, v: integer;
+begin
+   r := getreg;
+   v := getreg;
+   emitld('ldw     ', r, 29, depth - ts.adr);
+   wop('lui     ');
+   write(obj, ' r', v:1, ', %hi(');
+   wvmt(t);
+   writeln(obj, ')');
+   wop('addi    ');
+   write(obj, ' r', v:1, ', r', v:1, ', %lo(');
+   wvmt(t);
+   writeln(obj, ')');
+   pc := pc + 8;
+   memop(false, 'stw     ', v, r, off);
+   freereg(v);
+   freereg(r)
+end;
+
+{ x := TypeOf: t's table's address (byvar false), or the link at off in
+  instance x }
+procedure gtypeof(var x: item; t, off: integer; byvar: boolean);
+begin
+   if byvar then begin
+      gaddr(x);
+      memop(true, 'ldw     ', x.r, x.r, off)
+   end else begin
+      x.r := getreg;
+      wop('lui     ');
+      write(obj, ' r', x.r:1, ', %hi(');
+      wvmt(t);
+      writeln(obj, ')');
+      wop('addi    ');
+      write(obj, ' r', x.r:1, ', r', x.r:1, ', %lo(');
+      wvmt(t);
+      writeln(obj, ')');
+      pc := pc + 8
+   end;
+   x.mode := mreg;
+   x.pk := false
+end;
+
+{ x := y, objects of n bytes: all but x's link to its table at off,
+  which TP's assignment leaves as it was }
+procedure gobjcopy(var x, y: item; n, off: integer);
+begin
+   gaddrto(3, x);
+   gaddrto(4, y);
+   loadimm(5, n);
+   loadimm(6, off);
+   gcallrt('p7_ocopy');
+   gfree(y);
+   gfree(x)
+end;
+
+{ x := the word temporary ts holds, in a register }
+procedure gtempload(var ts, x: item);
+begin
+   x.r := getreg;
+   emitld('ldw     ', x.r, 29, depth - ts.adr);
+   x.mode := mreg;
+   x.pk := false
+end;
+
+{ x := a new block of n bytes, its address in a register }
+procedure gnewptr(var x: item; n: integer);
+begin
+   loadimm(3, n);
+   gcallrt('p7_new  ');
+   x.r := getreg;
+   emitr('add     ', x.r, 1, 0);
+   x.mode := mreg;
+   x.pk := false
+end;
+
+{ Dispose of the block whose address temporary ts holds }
+procedure gdisptemp(var ts: item);
+begin
+   emitld('ldw     ', 3, 29, depth - ts.adr);
+   loadimm(4, symline);
+   gcallrt('p7_disp ')
+end;
+
 { Move(src, dst, n) and FillChar(x, n, v): addresses in registers,
   n and v loaded }
 procedure gmove(var s, d, n: item);

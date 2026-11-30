@@ -61,4 +61,4 @@ const
    formax = 64;        { nested for statements }
    unitmax = 32;       { Turbo units, one compilation's }
    nkw = 35;           { reserved words }
-   nerr = 116;          { error messages }
+   nerr = 118;          { error messages }

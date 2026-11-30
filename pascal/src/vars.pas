@@ -140,6 +140,20 @@ var
    callvia: boolean;         { the call is through a procedural
                                variable, its code address in viatemp }
    viatemp: item;
+   { Turbo's objects: a method call's Self, its instance's address kept
+     in a temporary; the procedure method just called (no value); the
+     object type whose methods are being declared }
+   selfvia: boolean;
+   selftemp: item;
+   methcalled: boolean;
+   astarget: boolean;        { withfield resolves an assignment's
+                               target: a function method's own name
+                               is its result }
+   selftyp: integer;
+   deftype: integer;         { the type symbol a type part is defining }
+   { an open with record that is a method's Self: its parameter's
+     symbol, read again at each use }
+   withself: array [1..withmax] of integer;
    randsym: integer;         { Turbo's RandSeed }
    tpstrs: array [0..255] of integer;   { Turbo's string[n] types }
    { Turbo units: the ones whose interfaces this compilation has read,
@@ -158,6 +172,14 @@ var
    headonly: boolean;        { an interface's routine heading }
    crtused: boolean;         { the Crt unit is used: a write statement
                                ends with p7_wend }
+   { Turbo's conditional compilation: the names defined, the open
+     conditionals whose text is being compiled, and what the comment
+     just read asks to be passed over (1: to $ELSE or $ENDIF, 2: to
+     $ENDIF) }
+   defs: array [1..32] of condname;
+   deftop: integer;
+   cdepth: integer;
+   condskip: integer;
    iochk: boolean;           { Turbo's $I: an I/O error ends the
                                program (else IOResult has it) }
    vstrict: boolean;         { Turbo's $V: a var string parameter's

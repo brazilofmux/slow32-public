@@ -14,11 +14,13 @@ type
                                            mode only }
              sunitkw, sinterface, simpl, suses,
              sat,                { Turbo's @, address of }
+             sobject, sctor, sdtor,
              seof);
 
    kwname = packed array [1..9] of char;
    optname = packed array [1..8] of char;   { a directive's word }
    word14 = packed array [1..14] of char;
+   condname = packed array [1..16] of char;  { a $DEFINE's name }
 
    idclass = (cconst, ctype, cvar, cproc, cfunc, cstdproc, cstdfunc,
               cbound,     { a conformant array's bound: adr holds it }
@@ -88,9 +90,10 @@ type
                                      segment or unit }
                unit: integer;      { the Turbo unit whose interface
                                      declares it, or 0 }
-               uord: integer       { and its place among the unit's
+               uord: integer;      { and its place among the unit's
                                      exports (0 its initialisation):
                                      what a generator names it by }
+               objt: integer       { a Turbo method: its object type }
             end;
 
    parrec = record
@@ -129,10 +132,16 @@ type
                bnd, blev: integer; { conformant: the frame address and
                                      level of its low bound, the high
                                      one above }
-               bnm, bl1, bl2: integer  { conformant: the bound
+               bnm, bl1, bl2: integer; { conformant: the bound
                                          identifiers' names in parpool,
                                          the high one after the low, and
                                          their lengths }
+               { Turbo's object: its ancestor, the offset of its link
+                 to its virtual-method table (-1 when it has none), the
+                 table's label, its virtual methods, and a symbol to
+                 name the table by in a unit }
+               isobj: boolean;
+               parent, vmtoff, vmtlab, nvirt, vmtsym: integer
             end;
 
    fldrec = record
@@ -141,8 +150,12 @@ type
                typ: integer;
                off: integer;       { byte offset in the record }
                istag: boolean;     { a variant part's tag field }
-               next: integer       { the next field of the record, or
+               next: integer;      { the next field of the record, or
                                      0 }
+               { an object's method: its routine's symbol (0 for a
+                 field), its slot in the virtual-method table (0 for a
+                 static one), the object type that declared it }
+               meth, virt, owner: integer
             end;
 
    setbits = array [0..255] of boolean;

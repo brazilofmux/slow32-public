@@ -132,7 +132,9 @@ begin
   113: write(output, 'unit not found');
   114: write(output, '"interface" expected');
   115: write(output, '"implementation" expected');
-  116: write(output, 'invalid type cast')
+  116: write(output, 'invalid type cast');
+  117: write(output, 'object type not allowed here');
+  118: write(output, 'an override of a virtual method is virtual')
    end
 end;
 
@@ -245,6 +247,32 @@ begin
    end
 end;
 
+{ the next name of a comment's options, lower case, cut to 16 }
+procedure optname16(var w: condname);
+var
+   i, n: integer;
+begin
+   for i := 1 to 16 do w[i] := ' ';
+   while ch = ' ' do nextch;
+   n := 0;
+   while isletter[ch] or isdigit[ch] or (ch = '_') do begin
+      n := n + 1;
+      if n <= 16 then w[n] := lower[ch];
+      nextch
+   end;
+   if n = 0 then error(109)
+end;
+
+function defined(var w: condname): integer;
+var
+   i, k: integer;
+begin
+   k := 0;
+   for i := 1 to deftop do
+      if defs[i] = w then k := i;
+   defined := k
+end;
+
 { switch c (a letter) turned on or off }
 procedure switch(c: char; on: boolean);
 begin
@@ -282,8 +310,10 @@ end;
 procedure options;
 var
    w: optname;
-   n: integer;
-   more: boolean;
+   cw: condname;
+   n, k: integer;
+   more, t, on: boolean;
+   c: char;
 begin
    if ch = '$' then begin
       nextch;
@@ -298,6 +328,44 @@ begin
             nextch;
             more := ch = ',';
             if more then nextch
+         end else if turbo and ((w = 'ifdef   ') or (w = 'ifndef  ') or
+                                (w = 'ifopt   ')) then begin
+            { Turbo's conditionals: a false one's text passed over }
+            if w = 'ifopt   ' then begin
+               while ch = ' ' do nextch;
+               c := lower[ch];
+               nextch;
+               on := ch = '+';
+               nextch;
+               if c = 'r' then t := rangecheck = on
+               else if c = 'i' then t := iochk = on
+               else if c = 'v' then t := vstrict = on
+               else t := not on
+            end else begin
+               optname16(cw);
+               t := (defined(cw) <> 0) = (w = 'ifdef   ')
+            end;
+            if t then cdepth := cdepth + 1 else condskip := 1
+         end else if turbo and (w = 'else    ') then begin
+            if cdepth = 0 then error(109);
+            condskip := 2
+         end else if turbo and (w = 'endif   ') then begin
+            if cdepth = 0 then error(109);
+            cdepth := cdepth - 1
+         end else if turbo and ((w = 'define  ') or (w = 'undef   '))
+         then begin
+            optname16(cw);
+            k := defined(cw);
+            if w = 'define  ' then begin
+               if k = 0 then begin
+                  if deftop = 32 then error(109);
+                  deftop := deftop + 1;
+                  defs[deftop] := cw
+               end
+            end else if k <> 0 then begin
+               defs[k] := defs[deftop];
+               deftop := deftop - 1
+            end
          end else if (w = 'unittext') or (w = 'maintext') then begin
             { the driver's marks between the texts of a Turbo program's
               units: each counts its lines from 1 }
@@ -327,9 +395,67 @@ end;
 
 { After the opener: up to and past the closer, either kind (ISO
   6.1.8). }
+{ Turbo: a false conditional's text passed over, to just after the
+  $ELSE (elsestop: its text is then compiled) or $ENDIF that answers
+  it; strings and comments are minded, nested conditionals counted }
+procedure skipcond(elsestop: boolean);
+var
+   depth, n, line: integer;
+   done, brace, closed: boolean;
+   w: optname;
+begin
+   depth := 0;
+   done := false;
+   while not done do begin
+      if atend then error(1);
+      if ch = '''' then begin
+         line := lineno;
+         nextch;
+         while (ch <> '''') and not atend and (lineno = line) do nextch;
+         nextch
+      end else if (ch = '{') or (ch = '(') then begin
+         brace := ch = '{';
+         nextch;
+         if brace or (ch = '*') then begin
+            if not brace then nextch;
+            if ch = '$' then begin
+               nextch;
+               optword(w, n);
+               if (w = 'ifdef   ') or (w = 'ifndef  ') or
+                  (w = 'ifopt   ') then
+                  depth := depth + 1
+               else if w = 'endif   ' then begin
+                  if depth = 0 then done := true
+                  else depth := depth - 1
+               end else if (w = 'else    ') and (depth = 0) and elsestop
+               then begin
+                  done := true;
+                  cdepth := cdepth + 1
+               end
+            end;
+            closed := false;
+            while not closed do begin
+               if atend then error(5);
+               if brace then begin
+                  closed := ch = '}';
+                  nextch
+               end else if ch = '*' then begin
+                  nextch;
+                  closed := ch = ')';
+                  if closed then nextch
+               end else
+                  nextch
+            end
+         end
+      end else
+         nextch
+   end
+end;
+
 procedure skipcomment;
 var
    done: boolean;
+   k: integer;
 begin
    options;
    repeat
@@ -344,7 +470,14 @@ begin
          done := false
       end
    until done;
-   nextch
+   nextch;
+   { a false conditional, or an $ELSE reached: its text passed over }
+   if condskip <> 0 then begin
+      k := condskip;
+      condskip := 0;
+      if k = 2 then cdepth := cdepth - 1;
+      skipcond(k = 1)
+   end
 end;
 
 { 32-bit two's complement values as two 16-bit halves (0..65535 each),
@@ -400,14 +533,14 @@ begin
    ch := ' '
 end;
 
-{ the current identifier is w (14 letters) }
+{ the current identifier is w (up to 14 letters, padded with blanks) }
 function isword14(w: word14): boolean;
 var
    i: integer;
    same: boolean;
 begin
-   same := idlen = 14;
-   for i := 1 to 14 do
+   same := true;
+   for i := 1 to idlen do
       if same then same := idbuf[i] = w[i];
    isword14 := same
 end;
@@ -464,9 +597,14 @@ begin
                   else if key = 'unit     ' then sy := sunitkw
                   else if key = 'interface' then sy := sinterface
                   else if key = 'uses     ' then sy := suses
+                  else if key = 'object   ' then sy := sobject
             end;
             if turbo and (idlen = 14) then
-               if isword14('implementation') then sy := simpl
+               if isword14('implementation') then sy := simpl;
+            if turbo and (idlen = 11) then
+               if isword14('constructor   ') then sy := sctor;
+            if turbo and (idlen = 10) then
+               if isword14('destructor    ') then sy := sdtor
          end else if turbo and (ch = '$') then begin
             { Turbo's hexadecimal: up to 32 bits, two's complement }
             nextch;
@@ -729,7 +867,8 @@ begin
       usedid := 0;
       ext := 0;
       unit := 0;
-      uord := 0
+      uord := 0;
+      objt := 0
    end;
    pooltop := pooltop + idlen;
    enter := symtop
@@ -773,7 +912,13 @@ begin
       blev := 0;
       bnm := 0;
       bl1 := 0;
-      bl2 := 0
+      bl2 := 0;
+      isobj := false;
+      parent := 0;
+      vmtoff := -1;
+      vmtlab := 0;
+      nvirt := 0;
+      vmtsym := 0
    end;
    newtype := typtop
 end;
@@ -840,6 +985,10 @@ begin
    vstrict := true;
    iochk := true;
    unittop := 0;
+   deftop := 1;
+   defs[1] := 'ver55           ';
+   cdepth := 0;
+   condskip := 0;
    curunit := 0;
    textunit := 0;
    usedtext := false;
@@ -852,6 +1001,11 @@ begin
    for i := 0 to 255 do tpstrs[i] := 0;
    sigcount := 0;
    callvia := false;
+   selfvia := false;
+   methcalled := false;
+   astarget := false;
+   selftyp := 0;
+   deftype := 0;
    ownunit := false;
    declunit := 0;
    setkw(1, 'and      ', sand);
@@ -1046,6 +1200,13 @@ begin
 end;
 
 { two types an operator may take together }
+{ object type b is a, or descends from it }
+function isancestor(a, b: integer): boolean;
+begin
+   while (b <> 0) and (b <> a) do b := typs[b].parent;
+   isancestor := (b = a) and (a <> 0)
+end;
+
 function compatible(a, b: integer): boolean;
 var
    c: boolean;
@@ -1062,7 +1223,12 @@ begin
          (typs[b].form = fpointer) then
          { Turbo's pointer goes with any }
          c := (a = tnil) or (b = tnil) or turbo and
-              ((a = tptr) or (b = tptr))
+              ((a = tptr) or (b = tptr) or
+               (typs[a].base <> 0) and (typs[b].base <> 0) and
+               isancestor(typs[a].base, typs[b].base))
+      else if typs[a].isobj and typs[b].isobj then
+         { Turbo: a descendant where its ancestor goes }
+         c := isancestor(a, b)
       else if (typs[a].form = fproc) and (b = tnil) or
               (typs[b].form = fproc) and (a = tnil) then
          c := true

@@ -35,7 +35,10 @@ p7() {
         *.s32x) "${DBT:-$ROOT/tools/dbt/slow32-dbt}" "$P7" "$1" "$2" || true ;;
         *) "$P7" "$1" "$2" || true ;;
     esac
-    [ "$(tail -1 "$2" 2>/dev/null)" = "# p7: 0 errors" ] || exit 1
+    if [ "$(tail -1 "$2" 2>/dev/null)" != "# p7: 0 errors" ]; then
+        [ -n "${what:-}" ] && echo "compile.sh: in $what"
+        exit 1
+    fi
     "$ROOT/tools/assembler/slow32asm" "$2" "${2%.s}.s32o" >/dev/null
 }
 # the units a Pascal text uses, lower case, comments and strings aside
@@ -88,6 +91,11 @@ visit() {
     : > "$WORK/u/$u.done"
     ORDER+=("$u")
 }
+# a DOS text up to its ^Z, as TP reads one (and FPC's text input would
+# take the ^Z for the end of p7's whole stream)
+dostext() {
+    awk 'BEGIN { RS = "\032" } NR == 1 { printf "%s", $0 }' "$1"
+}
 # p7's one text: the units named (in ORDER's order), then the main text
 stream() {
     local main="$1" out="$2" u; shift 2
@@ -96,10 +104,10 @@ stream() {
         for u in "${ORDER[@]}"; do
             case " $* " in *" $u "*) ;; *) continue ;; esac
             printf '{$UNITTEXT %s}\n' "$u"
-            cat "$(cat "$WORK/u/$u.file")"; echo
+            dostext "$(cat "$WORK/u/$u.file")"; echo
         done
         printf '{$MAINTEXT}\n'
-        cat "$main"
+        dostext "$main"
     } > "$out"
 }
 SRCDIR="$(cd "$(dirname "$SRC")" && pwd)"
@@ -111,7 +119,9 @@ if [ ${#ORDER[@]} -gt 0 ]; then
     for u in "${ORDER[@]}"; do
         stream "$(cat "$WORK/u/$u.file")" "$WORK/u_$u.pas" \
             $(sort -u "$WORK/u/$u.deps")
+        what="unit $u ($(cat "$WORK/u/$u.file"))"
         p7 "$WORK/u_$u.pas" "$WORK/u_$u.s"
+        what=""
         UOBJS+=("$WORK/u_$u.s32o")
     done
     stream "$SRC" "$WORK/turbo.pas" "${ORDER[@]}"

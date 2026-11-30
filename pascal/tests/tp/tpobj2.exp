@@ -1,0 +1,12 @@
+node 5 twice 10
+node 5 [five] twice 10
+TRUE FALSE TRUE
+node 42 twice 84
+132
+node 4 [even] twice 8
+node 3 twice 6
+node 2 [even] twice 4
+node 1 twice 2
+node 5 twice 10
+5 five
+exit 0

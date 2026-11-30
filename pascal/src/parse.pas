@@ -332,6 +332,9 @@ var
       flds[fldtop].off := 0;
       flds[fldtop].istag := false;
       flds[fldtop].next := 0;
+      flds[fldtop].meth := 0;
+      flds[fldtop].virt := 0;
+      flds[fldtop].owner := 0;
       if last = 0 then typs[rec].fld := fldtop
       else flds[last].next := fldtop;
       last := fldtop
@@ -390,9 +393,15 @@ begin
          tagt := syms[k].typ
       end;
       if not isordinal(tagt) then error(61);
-      if host(tagt) = tint then
+      { Turbo: the labels need not cover the tag type (case integer
+        of 0: ...; 1: ...) }
+      if (host(tagt) = tint) and not turbo then
          if typs[tagt].form <> fsubr then error(92);
-      bounds(tagt, lo, hi);
+      if typs[tagt].form = fint then begin
+         lo := typs[tagt].lo;
+         hi := typs[tagt].hi
+      end else
+         bounds(tagt, lo, hi);
       expect(sof, 22);
       start := off;
       maxoff := off;
@@ -423,10 +432,12 @@ begin
             more := (sy <> send) and (sy <> srparen)
          end
       until not more;
-      { hi - lo cannot overflow unless the bounds' signs differ }
-      if lo < 0 then
-         if hi > maxint + lo then error(92);
-      if casetop - first <> hi - lo then error(92);
+      if not turbo then begin
+         { hi - lo cannot overflow unless the bounds' signs differ }
+         if lo < 0 then
+            if hi > maxint + lo then error(92);
+         if casetop - first <> hi - lo then error(92)
+      end;
       casetop := first - 1;
       off := maxoff
    end
@@ -494,6 +505,199 @@ begin
    if hi - lo >= 16777216 div n then error(70);
    typs[t].size := (hi - lo + 1) * n;
    arraytype := t
+end;
+
+{ s is an export of the unit whose interface is being declared: its
+  place among the unit's exports, by which a target may name it }
+procedure unitexport(s: integer);
+begin
+   syms[s].unit := declunit;
+   uexports[declunit] := uexports[declunit] + 1;
+   syms[s].uord := uexports[declunit]
+end;
+
+{ ------------------------------------------------- Turbo's objects }
+
+{ the next entry of object type t's list (after last): name in idbuf }
+procedure objentry(t: integer; var last: integer);
+begin
+   if fldtop = fldmax then error(72);
+   fldtop := fldtop + 1;
+   flds[fldtop].name := keepname;
+   flds[fldtop].len := idlen;
+   flds[fldtop].typ := 0;
+   flds[fldtop].off := 0;
+   flds[fldtop].istag := false;
+   flds[fldtop].next := 0;
+   flds[fldtop].meth := 0;
+   flds[fldtop].virt := 0;
+   flds[fldtop].owner := t;
+   if last = 0 then typs[t].fld := fldtop
+   else flds[last].next := fldtop;
+   last := fldtop
+end;
+
+{ a method's heading in object type t: its routine, named t.name (which
+  no identifier can be), Self its first parameter; an override takes
+  the inherited method's place and slot }
+procedure methodhead(t: integer; var off, last: integer);
+var
+   kind: symbol;
+   s, f, k, n, ln: integer;
+   v: boolean;
+   nm: packed array [1..maxidlen] of char;
+begin
+   kind := sy;
+   getsym;
+   needident;
+   ln := idlen;
+   for k := 1 to idlen do nm[k] := idbuf[k];
+   n := syms[deftype].len;
+   if n + 1 + ln > maxidlen then error(7);
+   for k := 1 to n do idbuf[k] := pool[syms[deftype].name + k - 1];
+   idbuf[n + 1] := '.';
+   for k := 1 to ln do idbuf[n + 1 + k] := nm[k];
+   idlen := n + 1 + ln;
+   if kind = sfunction then s := enter(cfunc) else s := enter(cproc);
+   syms[s].adr := gnewlabel;
+   syms[s].objt := t;
+   if kind = sctor then syms[s].val := 1;
+   if kind = sdtor then syms[s].val := 2;
+   getsym;
+   openscope;
+   level := level + 1;
+   selftyp := t;
+   formals(s, kind = sfunction);
+   closescope;
+   level := level - 1;
+   expect(ssemicolon, 12);
+   v := isdirective('virtual  ');
+   if v then begin
+      getsym;
+      expect(ssemicolon, 12)
+   end;
+   if ininterface then begin
+      unitexport(s);
+      if ownunit then syms[s].fwd := true else syms[s].ext := 1
+   end else
+      syms[s].fwd := true;
+   idlen := ln;
+   for k := 1 to ln do idbuf[k] := nm[k];
+   f := findfield(t);
+   if f <> 0 then begin
+      { an inherited one: overridden }
+      if flds[f].meth = 0 then error(69);
+      if (flds[f].virt > 0) and not v then error(118);
+      flds[f].meth := s;
+      flds[f].owner := t;
+      flds[f].typ := syms[s].typ
+   end else begin
+      objentry(t, last);
+      f := last;
+      flds[f].meth := s;
+      flds[f].typ := syms[s].typ
+   end;
+   if v and (flds[f].virt = 0) then begin
+      typs[t].nvirt := typs[t].nvirt + 1;
+      flds[f].virt := typs[t].nvirt;
+      { the link to the table, after the fields of the first type with
+        virtual methods, as TP 5.5 places it }
+      if typs[t].vmtoff < 0 then begin
+         typs[t].vmtoff := off;
+         off := off + scalarsize
+      end
+   end
+end;
+
+{ object [(ancestor)] fields methods end: an object type, outermost }
+function objecttype: integer;
+var
+   t, a, f, last, off, first, lastf, ty, k, s: integer;
+begin
+   getsym;
+   if (level <> 0) or (deftype = 0) then error(117);
+   t := newtype(frecord, 0);
+   typs[t].isobj := true;
+   syms[deftype].typ := t;      { its methods may name it }
+   off := 0;
+   last := 0;
+   if sy = slparen then begin
+      getsym;
+      a := declared;
+      if syms[a].cls <> ctype then error(27);
+      a := syms[a].typ;
+      if not typs[a].isobj then error(117);
+      getsym;
+      expect(srparen, 17);
+      typs[t].parent := a;
+      typs[t].vmtoff := typs[a].vmtoff;
+      typs[t].nvirt := typs[a].nvirt;
+      off := typs[a].size;
+      { the ancestor's fields and methods, its own now }
+      f := typs[a].fld;
+      while f <> 0 do begin
+         if fldtop = fldmax then error(72);
+         fldtop := fldtop + 1;
+         flds[fldtop] := flds[f];
+         flds[fldtop].next := 0;
+         if last = 0 then typs[t].fld := fldtop
+         else flds[last].next := fldtop;
+         last := fldtop;
+         f := flds[f].next
+      end
+   end;
+   { fields }
+   while sy = sident do begin
+      first := fldtop + 1;
+      repeat
+         needident;
+         if findfield(t) <> 0 then error(69);
+         objentry(t, last);
+         getsym;
+         k := ord(sy = scomma);
+         if k = 1 then getsym
+      until k = 0;
+      lastf := fldtop;
+      expect(scolon, 14);
+      ty := typeden;
+      for f := first to lastf do begin
+         flds[f].typ := ty;
+         flds[f].off := off;
+         off := off + room(typs[ty].size)
+      end;
+      expect(ssemicolon, 12)
+   end;
+   { methods }
+   while sy in [sprocedure, sfunction, sctor, sdtor] do
+      methodhead(t, off, last);
+   expect(send, 23);
+   typs[t].size := off;
+   { the virtual-method table: a unit's interface exports it }
+   if typs[t].vmtoff >= 0 then begin
+      typs[t].vmtlab := gnewlabel;
+      if ininterface then begin
+         { named for its users: the type's name and a dot }
+         idlen := syms[deftype].len + 1;
+         for k := 1 to idlen - 1 do
+            idbuf[k] := pool[syms[deftype].name + k - 1];
+         idbuf[idlen] := '.';
+         s := enter(cvar);
+         unitexport(s);
+         typs[t].vmtsym := s;
+         if not ownunit then gquietdata(true)
+      end;
+      gvmtbegin(t);
+      for k := 1 to typs[t].nvirt do begin
+         f := typs[t].fld;
+         while f <> 0 do begin
+            if flds[f].virt = k then gvmtslot(flds[f].meth);
+            f := flds[f].next
+         end
+      end;
+      gvmtend;
+      gquietdata(false)
+   end;
+   objecttype := t
 end;
 
 function typeden;
@@ -565,7 +769,9 @@ begin
       level := level - 1;
       t := newtype(fproc, scalarsize);
       typs[t].base := s
-   end else if sy = sstrkw then begin
+   end else if turbo and (sy = sobject) then
+      t := objecttype
+   else if sy = sstrkw then begin
       { Turbo's string[n], string being string[255] }
       getsym;
       n := 255;
@@ -788,6 +994,44 @@ end;
 
 { the identifier in idbuf as a field of an open with statement: x is
   that field, and the identifier has been read }
+procedure designator(s: integer; var x: item); forward;
+
+{ s is a function whose body is being compiled, here or outside }
+function funcactive(s: integer): boolean;
+var
+   l: integer;
+   a: boolean;
+begin
+   a := false;
+   if syms[s].cls = cfunc then
+      for l := 1 to level do
+         if active[l] = s then a := true;
+   funcactive := a
+end;
+
+{ x := function s's result, being assigned in its body }
+procedure resultof(s: integer; var x: item);
+begin
+   syms[s].resset := true;
+   x.mode := mlocal;
+   x.lev := syms[s].lev + 1;
+   x.adr := gresultslot;
+   x.typ := syms[s].typ;
+   x.r := 0;
+   x.val := 0;
+   x.pk := false;
+   x.novar := false;
+   if istp(x.typ) then begin
+      { a Turbo string result: through the hidden word }
+      x.adr := gparadr(syms[s].nw - 1, syms[s].nw);
+      gderef(x)
+   end
+end;
+
+procedure withmethod(k, f: integer; var x: item); forward;
+
+procedure objmethod(f: integer; var x: item); forward;
+
 function withfield(var x: item): boolean;
 var
    k, f: integer;
@@ -799,11 +1043,27 @@ begin
       if f = 0 then k := k - 1
    end;
    if f <> 0 then begin
-      gwithfield(withs[k], x, flds[f].off);
-      x.novar := typs[withtyp[k]].packd or flds[f].istag;
-      x.typ := flds[f].typ;
-      x.pk := false;
-      getsym
+      if (flds[f].meth <> 0) and astarget and
+         funcactive(flds[f].meth) then begin
+         { the function method whose body this is: its result }
+         getsym;
+         resultof(flds[f].meth, x)
+      end else if flds[f].meth <> 0 then begin
+         { Turbo: a method of the with's object, called }
+         getsym;
+         withmethod(k, f, x)
+      end else begin
+         if withself[k] <> 0 then begin
+            { a method's Self: its parameter read again }
+            designator(withself[k], x);
+            x.adr := x.adr + flds[f].off
+         end else
+            gwithfield(withs[k], x, flds[f].off);
+         x.novar := typs[withtyp[k]].packd or flds[f].istag;
+         x.typ := flds[f].typ;
+         x.pk := false;
+         getsym
+      end
    end;
    lastvar := 0;
    withfield := f <> 0
@@ -862,12 +1122,18 @@ begin
          needident;
          f := findfield(x.typ);
          if f = 0 then error(65);
-         gselectable(x);
-         x.adr := x.adr + flds[f].off;
-         if typs[x.typ].packd or flds[f].istag then x.novar := true;
-         x.typ := flds[f].typ;
-         x.pk := false;
-         getsym
+         if flds[f].meth <> 0 then begin
+            { Turbo: obj.method, called; Self the object }
+            getsym;
+            objmethod(f, x)
+         end else begin
+            gselectable(x);
+            x.adr := x.adr + flds[f].off;
+            if typs[x.typ].packd or flds[f].istag then x.novar := true;
+            x.typ := flds[f].typ;
+            x.pk := false;
+            getsym
+         end
       end else begin
          getsym;
          t := typs[x.typ].base;
@@ -886,8 +1152,12 @@ end;
 
 { the variable symbol s names (its identifier already read), selectors
   too }
-procedure designator(s: integer; var x: item);
+procedure designator;
 begin
+   { Turbo's Port and PortW: their storage made when first used }
+   if turbo and (syms[s].cls = cvar) and (syms[s].adr = 0) and
+      (syms[s].lev = 0) then
+      syms[s].adr := gglobal(galign(typs[syms[s].typ].size));
    x.typ := syms[s].typ;
    x.r := 0;
    x.val := 0;
@@ -1313,8 +1583,13 @@ var
 begin
    needident;
    s := lookup;
-   if s = 0 then error(11);
-   if ((syms[s].cls = cproc) or (syms[s].cls = cfunc)) and
+   if withfield(x) then begin
+      { a field of an open with (a method's Self's among them) }
+      selectors(x);
+      if typs[x.typ].form = fproc then gload(x) else gaddr(x)
+   end else if s = 0 then
+      error(11)
+   else if ((syms[s].cls = cproc) or (syms[s].cls = cfunc)) and
       not syms[s].isformal then begin
       getsym;
       gprocaddr(s, x)
@@ -1329,14 +1604,18 @@ end;
 procedure call(s: integer; var x: item);
 var
    save, mark, n, p, t, v, at: integer;
-   a, rt, vt: item;
-   done, str, via: boolean;
+   a, rt, vt, st: item;
+   done, str, via, isself: boolean;
 begin
    { a call through a procedural variable: its code address is in a
      temporary already (callvar) }
    via := callvia;
    vt := viatemp;
    callvia := false;
+   { a method: its Self (the instance's address) is in a temporary }
+   isself := selfvia;
+   st := selftemp;
+   selfvia := false;
    { Turbo: a string function's result goes to a temporary made before
      the registers are kept }
    str := false;
@@ -1344,6 +1623,10 @@ begin
    if str then gstrresult(rt);
    gspill(save, mark);
    n := 0;
+   if isself then begin
+      gselfarg(st);
+      n := 1
+   end;
    if sy = slparen then begin
       getsym;
       repeat
@@ -1387,7 +1670,8 @@ begin
             { Turbo's $V-: any string for a var string parameter; any
               variable for an untyped one }
             if (a.typ <> t) and (t <> tvoid) then
-               if not (istp(a.typ) and istp(t) and not vstrict) then
+               if not (istp(a.typ) and istp(t) and not vstrict) and
+                  not (typs[t].isobj and isancestor(t, a.typ)) then
                   error(29);
             if a.pk or a.novar then error(74);
             threaten;
@@ -1452,6 +1736,133 @@ begin
    if turbo and iochk then giochk
 end;
 
+{ ---------------------------------------------- Turbo's method calls }
+
+{ method f of object type t called, the instance's address in temporary
+  ts: through the virtual-method table unless static (a type.method
+  call), the instance's link set first for a constructor when setvmt }
+procedure methodcall(var ts: item; t, f: integer;
+                     static, setvmt: boolean; var x: item);
+var
+   s: integer;
+   vt: item;
+begin
+   s := flds[f].meth;
+   if setvmt and (syms[s].val = 1) and (typs[t].vmtoff >= 0) then
+      gsetvmt(ts, typs[t].vmtoff, t);
+   if (flds[f].virt > 0) and not static then begin
+      gvirt(ts, vt, typs[t].vmtoff, flds[f].virt);
+      viatemp := vt;
+      callvia := true
+   end;
+   selfvia := true;
+   selftemp := ts;
+   call(s, x);
+   methcalled := syms[s].cls = cproc
+end;
+
+{ ts := the address of instance x, kept in a temporary }
+procedure selfaddr(var x, ts: item);
+begin
+   gaddr(x);
+   gprocsave(x, ts)
+end;
+
+{ ts := the address the innermost method's Self holds }
+procedure curself(var ts: item);
+var
+   k: integer;
+   x: item;
+begin
+   k := withtop;
+   while (k > 0) and (withself[k] = 0) do k := k - 1;
+   if k = 0 then error(117);
+   x.mode := mlocal;
+   x.lev := syms[withself[k]].lev;
+   x.adr := syms[withself[k]].adr;
+   x.typ := tptr;
+   x.r := 0;
+   x.val := 0;
+   x.pk := false;
+   x.novar := false;
+   gprocsave(x, ts)
+end;
+
+{ obj.method: method f of the object x, called; a constructor sets
+  the object's link to its type's table first }
+procedure objmethod;
+var
+   ts: item;
+   m: integer;
+begin
+   m := x.typ;
+   selfaddr(x, ts);
+   methodcall(ts, m, f, false, true, x)
+end;
+
+{ Turbo's type.method: an ancestor's method, called on the current
+  Self, statically (and a constructor sets no link) }
+procedure typemethod(t: integer; var x: item);
+var
+   f: integer;
+   ts: item;
+begin
+   if not typs[t].isobj then error(66);
+   getsym;
+   needident;
+   f := findfield(t);
+   if f = 0 then error(65);
+   if flds[f].meth = 0 then error(65);
+   getsym;
+   curself(ts);
+   methodcall(ts, t, f, true, false, x)
+end;
+
+{ Turbo's new(p, Init(...)) as a function: x := the new object's
+  address, its constructor called }
+procedure newfunc(var x: item);
+var
+   s, pt, t, f: integer;
+   ts, y, z: item;
+begin
+   expect(slparen, 16);
+   s := declared;
+   if syms[s].cls <> ctype then error(27);
+   pt := syms[s].typ;
+   if typs[pt].form <> fpointer then error(68);
+   t := typs[pt].base;
+   getsym;
+   gnewptr(y, typs[t].size);
+   y.typ := pt;
+   gprocsave(y, ts);
+   if sy = scomma then begin
+      getsym;
+      needident;
+      f := findfield(t);
+      if f = 0 then error(65);
+      if syms[flds[f].meth].val <> 1 then error(65);
+      getsym;
+      methodcall(ts, t, f, false, true, z)
+   end;
+   expect(srparen, 17);
+   gtempload(ts, x);
+   x.typ := pt
+end;
+
+{ method f of the object of open with k, called }
+procedure withmethod;
+var
+   ts: item;
+begin
+   if withself[k] <> 0 then curself(ts)
+   else begin
+      gwithfield(withs[k], x, 0);
+      x.typ := withtyp[k];
+      selfaddr(x, ts)
+   end;
+   methodcall(ts, withtyp[k], f, false, false, x)
+end;
+
 procedure stdfunc(code: integer; var x: item);
 var
    f, n: item;
@@ -1470,6 +1881,24 @@ begin
          grandom(f, x, true);
          x.typ := treal
       end
+   end else if code = 39 then begin   { TypeOf: its table's address }
+      expect(slparen, 16);
+      needident;
+      s := lookup;
+      if s = 0 then error(11);
+      if syms[s].cls = ctype then begin
+         w := syms[s].typ;
+         if not typs[w].isobj or (typs[w].vmtoff < 0) then error(117);
+         getsym;
+         gtypeof(x, w, 0, false)
+      end else begin
+         variable(x);
+         w := x.typ;
+         if not typs[w].isobj or (typs[w].vmtoff < 0) then error(117);
+         gtypeof(x, w, typs[w].vmtoff, true)
+      end;
+      x.typ := tptr;
+      expect(srparen, 17)
    end else if code = 36 then begin   { Addr(x) }
       expect(slparen, 16);
       atop(x);
@@ -1941,6 +2370,11 @@ begin
          getsym;
          if turbo and (syms[s].cls = ctype) and (sy = slparen) then
             typecast(syms[s].typ, x)
+         else if turbo and (syms[s].cls = ctype) and (sy = speriod) then
+            typemethod(syms[s].typ, x)
+         else if turbo and (syms[s].cls = cstdproc) and
+                 (syms[s].val = 3) then
+            newfunc(x)
          else if syms[s].cls = cconst then begin
             if syms[s].typ = tpstrs[0] then begin
                gstrempty(x);
@@ -1969,8 +2403,9 @@ begin
             gload(x)
          end else error(33)
       end;
-      { Turbo: a procedural variable of a function type is called }
-      if turbo and (x.mode <> mconst) then
+      { Turbo: a procedural variable of a function type is called (a
+        variable being declared has no type yet) }
+      if turbo and (x.mode <> mconst) and (x.typ > 0) then
          if typs[x.typ].form = fproc then
             if syms[typs[x.typ].base].cls = cfunc then callvar(x)
    end else
@@ -2106,7 +2541,9 @@ begin
       if typs[x.typ].cf then begin
          csize(x.typ, n);
          gcopyv(x, y, n)
-      end else
+      end else if typs[x.typ].isobj and (typs[x.typ].vmtoff >= 0) then
+         gobjcopy(x, y, typs[x.typ].size, typs[x.typ].vmtoff)
+      else
          gcopy(x, y, typs[x.typ].size)
    end
 end;
@@ -2253,9 +2690,9 @@ end;
   unpack: codes 1 to 13 }
 procedure stdproc(code: integer);
 var
-   x, y, f, b, s: item;
+   x, y, f, b, s, ts: item;
    t, v: integer;
-   paren, more, text: boolean;
+   paren, more, text, objnew: boolean;
 begin
    if (code = 1) or (code = 2) or (code = 5) or (code = 6) then begin
       if code <= 2 then designator(outputsym, f)
@@ -2348,13 +2785,42 @@ begin
          expression(x);
          if typs[x.typ].form <> fpointer then error(68)
       end;
+      t := typs[x.typ].base;
+      objnew := false;
+      if turbo and (sy = scomma) and (t <> 0) then
+         objnew := typs[t].isobj;
+      if objnew then begin
+         { Turbo: new(p, Init(...)), dispose(p, Done) }
+         getsym;
+         needident;
+         v := findfield(t);
+         if v = 0 then error(65);
+         if flds[v].meth = 0 then error(65);
+         getsym;
+         if code = 3 then begin
+            if syms[flds[v].meth].val <> 1 then error(65);
+            gnewptr(y, typs[t].size);
+            y.typ := x.typ;
+            gprocsave(y, ts);
+            gtempload(ts, y);
+            y.typ := x.typ;
+            gstore(x, y);
+            methodcall(ts, t, v, false, true, b)
+         end else begin
+            gload(x);
+            gprocsave(x, ts);
+            methodcall(ts, t, v, false, false, b);
+            gdisptemp(ts)
+         end
+      end else begin
       { variant tags: the whole record is used }
       while sy = scomma do begin
          getsym;
          constant(t, v)
       end;
       if code = 3 then gnew(x, typs[typs[x.typ].base].size)
-      else gdispose(x);
+      else gdispose(x)
+      end;
       expect(srparen, 17)
    end else if code = 11 then begin    { page }
       if sy = slparen then begin
@@ -2689,7 +3155,10 @@ procedure assignto(var x: item);
 var
    y: item;
 begin
-   if turbo and (typs[x.typ].form = fproc) and (sy <> sbecomes) then
+   if methcalled then
+      methcalled := false         { a procedure method: called }
+   else if turbo and (typs[x.typ].form = fproc) and
+           (sy <> sbecomes) then
       callvar(x)
    else begin
       expect(sbecomes, 15);
@@ -2706,10 +3175,11 @@ var
    s, l, ltop, lend, lhit, lnext, labpc, first, t, v, i, mark, nwith,
    regs: integer;
    x, y, a, b: item;
-   up, done, more, pseudo, other: boolean;
+   up, done, more, pseudo, other, found: boolean;
 begin
    mark := gtempmark;
    regs := gregs;
+   methcalled := false;
    stmtdepth := stmtdepth + 1;
    pseudo := false;
    if sy = snumber then begin
@@ -2740,7 +3210,10 @@ begin
       assign(x, y)
    end else
    if sy = sident then begin
-      if withfield(x) then begin
+      astarget := true;
+      found := withfield(x);
+      astarget := false;
+      if found then begin
          selectors(x);
          assignto(x)
       end else begin
@@ -2754,6 +3227,11 @@ begin
                      (sy = slparen) then begin
             { Turbo: a variable seen as another type, assigned }
             typecast(syms[s].typ, x);
+            assignto(x)
+         end else if turbo and (syms[s].cls = ctype) and
+                     (sy = speriod) then begin
+            { Turbo: an ancestor's method on Self }
+            typemethod(syms[s].typ, x);
             assignto(x)
          end else if syms[s].cls = cfunc then begin
             { the result of a function whose body this is in }
@@ -2967,6 +3445,7 @@ begin
          withtop := withtop + 1;
          withs[withtop] := x;
          withtyp[withtop] := x.typ;
+         withself[withtop] := 0;
          nwith := nwith + 1;
          done := sy <> scomma;
          if not done then getsym
@@ -3006,15 +3485,6 @@ begin
       if not done then getsym
    until done;
    expect(ssemicolon, 12)
-end;
-
-{ s is an export of the unit whose interface is being declared: its
-  place among the unit's exports, by which a target may name it }
-procedure unitexport(s: integer);
-begin
-   syms[s].unit := declunit;
-   uexports[declunit] := uexports[declunit] + 1;
-   syms[s].uord := uexports[declunit]
 end;
 
 { A typed constant's value of type t, as data at the generator's
@@ -3161,7 +3631,9 @@ begin
       s := enter(ctype);
       getsym;
       expect(seql, 18);
+      deftype := s;
       syms[s].typ := typeden;
+      deftype := 0;
       expect(ssemicolon, 12)
    until sy <> sident;
    intypepart := false;
@@ -3265,12 +3737,35 @@ end;
   pars }
 procedure formals;
 var
-   i, k, n, nw, t, first, lasts, p, nm, ln, c, d: integer;
+   i, k, n, nw, t, first, lasts, p, nm, ln, c, d, st: integer;
    isvar, isproc, done, pk: boolean;
    plist: array [1..plistmax] of parrec;
+   sf: packed array [1..4] of char;
 begin
    n := 0;
    nw := 0;
+   { a Turbo method's Self: a var parameter of its object type, first }
+   st := selftyp;
+   selftyp := 0;
+   if st <> 0 then begin
+      sf := 'self';
+      idlen := 4;
+      for k := 1 to 4 do idbuf[k] := sf[k];
+      i := enter(cvar);
+      syms[i].typ := st;
+      syms[i].isvarpar := true;
+      n := 1;
+      plist[1].typ := st;
+      plist[1].isvar := true;
+      plist[1].kind := 1;
+      plist[1].sub := 0;
+      plist[1].nsub := 0;
+      plist[1].subnw := 0;
+      plist[1].cfirst := false;
+      plist[1].slot := gparword(nw, 1, false);
+      plist[1].name := keepname;
+      plist[1].len := 4
+   end;
    if sy = slparen then begin
       getsym;
       repeat
@@ -3439,14 +3934,31 @@ end;
 
 procedure procdecl(isfunc: boolean);
 var
-   s, i: integer;
+   s, i, f: integer;
    body: boolean;
 begin
    getsym;
    needident;
    s := lookup;
    body := false;
-   if s >= scopesym[scopetop] then
+   if turbo and (s <> 0) then
+      if syms[s].cls = ctype then
+         if typs[syms[s].typ].isobj then begin
+            { Turbo: type.method, a method's body }
+            getsym;
+            if sy <> speriod then error(13);
+            getsym;
+            needident;
+            f := findfield(syms[s].typ);
+            if f = 0 then error(65);
+            if (flds[f].meth = 0) or (flds[f].owner <> syms[s].typ) then
+               error(65);
+            s := flds[f].meth;
+            if not syms[s].fwd or ((syms[s].cls = cfunc) <> isfunc) then
+               error(10);
+            body := true
+         end;
+   if not body and (s >= scopesym[scopetop]) then
       if syms[s].fwd and ((syms[s].cls = cfunc) = isfunc) and
          ((syms[s].cls = cproc) or (syms[s].cls = cfunc)) then
          body := true;
@@ -3530,7 +4042,7 @@ begin
    if turbo then
       { Turbo: the parts in any order, each as often as wanted }
       while sy in [slabel, sconst, stype, svar, sprocedure,
-                   sfunction] do
+                   sfunction, sctor, sdtor] do
          if sy = slabel then labelpart
          else if sy = sconst then constpart
          else if sy = stype then typepart
@@ -3553,8 +4065,19 @@ procedure block;
 var
    nextadr, i, k, t, dyn: integer;
    n: item;
+   meth: boolean;
 begin
    active[level] := fsym;
+   { a Turbo method's block is in a with of its Self, its first
+     parameter (nested routines' too) }
+   meth := false;
+   if fsym <> 0 then meth := syms[fsym].objt <> 0;
+   if meth then begin
+      if withtop = withmax then error(71);
+      withtop := withtop + 1;
+      withtyp[withtop] := syms[fsym].objt;
+      withself[withtop] := scopesym[scopetop]
+   end;
    dyn := 0;
    if fsym = 0 then nextadr := 0
    else begin
@@ -3641,7 +4164,8 @@ begin
             if isfile(syms[i].typ) then
                glocalfile('p7_fcls ', syms[i].adr);
    if fsym = 0 then gmainexit
-   else gprocexit(syms[fsym].cls = cfunc, syms[fsym].typ = treal)
+   else gprocexit(syms[fsym].cls = cfunc, syms[fsym].typ = treal);
+   if meth then withtop := withtop - 1
 end;
 
 { ------------------------------------------------------ Turbo's units }
@@ -4041,7 +4565,7 @@ end;
   is 16 bits and longint 32, char and boolean a byte }
 procedure turbouniverse;
 var
-   s, i: integer;
+   s, i, t, a: integer;
    nm: packed array [1..10] of char;
 begin
    { -maxint - 1, worked at run time: an ISO constant cannot be it }
@@ -4159,6 +4683,28 @@ begin
    syms[s].val := 37;
    s := stdid('fillchar ', cstdproc);
    syms[s].val := 38;
+   { Port[n] and PortW[n]: no hardware behind them; a write is kept
+     and a read gives it back }
+   t := newtype(fsubr, scalarsize);
+   typs[t].base := tint;
+   typs[t].lo := 0;
+   typs[t].hi := 65535;
+   a := newtype(farray, 65536);
+   typs[a].idx := t;
+   typs[a].base := tbyte;
+   typs[a].lo := 0;
+   typs[a].hi := 65535;
+   s := stdid('port     ', cvar);
+   syms[s].typ := a;
+   a := newtype(farray, 131072);
+   typs[a].idx := t;
+   typs[a].base := tword;
+   typs[a].lo := 0;
+   typs[a].hi := 65535;
+   s := stdid('portw    ', cvar);
+   syms[s].typ := a;
+   s := stdid('typeof   ', cstdfunc);
+   syms[s].val := 39;
    s := stdid('addr     ', cstdfunc);
    syms[s].val := 36;
    s := stdid('memavail ', cstdfunc);
