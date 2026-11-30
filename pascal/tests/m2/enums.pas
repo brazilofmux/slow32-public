@@ -16,7 +16,8 @@ begin
       end;
    writeln;
    c := green;
-   writeln(ord(succ(c)):1, ' ', ord(pred(c)):1, ' ', ord(c > red):1, ' ', ord(c < blue):1);
+   writeln(ord(succ(c)):1, ' ', ord(pred(c)):1, ' ', ord(c > red):1,
+           ' ', ord(c < blue):1);
    s := 5;
    i := s * 2 + 1;
    writeln(i:1, ' ', s:1);

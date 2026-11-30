@@ -1,7 +1,7 @@
 program gotomain(output);
-{ hand-checked: a goto from a procedure into the main program (ISO allows
-  it; FPC 3.2.2 refuses it), from two levels down, after which the main
-  program's own variables and calls still work }
+{ hand-checked: a goto from a procedure into the main program (ISO
+  allows it; FPC 3.2.2 refuses it), from two levels down, after which
+  the main program's own variables and calls still work }
 label 99;
 var i: integer;
 

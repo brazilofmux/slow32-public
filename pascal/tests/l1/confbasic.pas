@@ -19,7 +19,8 @@ begin
    sum := s
 end;
 
-{ a value conformant array is a copy: changing it leaves the actual alone }
+{ a value conformant array is a copy: changing it leaves the actual
+  alone }
 function vsum(a: array [lo..hi: integer] of integer): integer;
 var k: integer;
 begin
@@ -46,8 +47,10 @@ begin
    csum := inner
 end;
 
-{ reals after the bound words: the pair alignment of the argument words }
-function rdot(var a: array [lo..hi: small] of real; f: real; n: integer): real;
+{ reals after the bound words: the pair alignment of the argument
+  words }
+function rdot(var a: array [lo..hi: small] of real; f: real;
+              n: integer): real;
 var k: integer; s: real;
 begin
    s := 0;

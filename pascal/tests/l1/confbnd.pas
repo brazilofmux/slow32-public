@@ -1,6 +1,6 @@
 program confbnd(output);
-{ hand-checked: a conformant array passed on to a schema whose index type
-  does not hold its bounds -- found when the call is made }
+{ hand-checked: a conformant array passed on to a schema whose index
+  type does not hold its bounds -- found when the call is made }
 type small = 1..10;
 var v: array [1..5] of integer; w: array [0..5] of integer;
 procedure inner(var a: array [lo..hi: small] of integer);

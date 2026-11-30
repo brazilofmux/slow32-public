@@ -4,7 +4,8 @@ program sets(output);
 type color = (red, green, blue, yellow);
      colors = set of color;
      digits = set of 0..9;
-var a, b, c: colors; cs: set of char; d: digits; ch: char; i, lo, hi: integer;
+var a, b, c: colors; cs: set of char; d: digits; ch: char;
+   i, lo, hi: integer;
     col: color;
 
 procedure show(s: colors);
@@ -19,7 +20,8 @@ begin
    a := [red, blue];
    b := [blue..yellow];
    show(a); show(b); show(a + b); show(a - b); show(a * b); show([]);
-   writeln(ord(a = b):1, ord(a <> b):2, ord([blue] <= b):2, ord(b >= [yellow]):2,
+   writeln(ord(a = b):1, ord(a <> b):2, ord([blue] <= b):2,
+           ord(b >= [yellow]):2,
            ord(a <= b):2, ord([] <= a):2);
    col := green;
    c := [col, succ(col)];

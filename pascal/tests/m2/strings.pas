@@ -8,7 +8,8 @@ procedure upcase(var s: str8);
 var k: integer;
 begin
    for k := 1 to 8 do
-      if (s[k] >= 'a') and (s[k] <= 'z') then s[k] := chr(ord(s[k]) - 32)
+      if (s[k] >= 'a') and (s[k] <= 'z') then
+         s[k] := chr(ord(s[k]) - 32)
 end;
 
 function count(s: str8; c: char): integer;
@@ -25,7 +26,8 @@ begin
    upcase(b);
    writeln(a, '|', b, '|');
    writeln(count(a, 'a'):1, ' ', count(b, 'A'):1);
-   writeln(ord(a < b):1, ord(a > b):2, ord(a = 'banana  '):2, ord('apple   ' < a):2);
+   writeln(ord(a < b):1, ord(a > b):2, ord(a = 'banana  '):2,
+           ord('apple   ' < a):2);
    for i := 8 downto 1 do write(a[i]);
    writeln
 end.

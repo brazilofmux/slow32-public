@@ -3,7 +3,8 @@ program writes(output);
 var i: integer; b: boolean;
 begin
    writeln('[', 'abc':5, ']', '[', 'abcdef':3, ']', '[', 'x':4, ']');
-   writeln('[', 42:6, ']', '[', -42:6, ']', '[', 42:1, ']', '[', -42:2, ']', '[', 0:3, ']');
+   writeln('[', 42:6, ']', '[', -42:6, ']', '[', 42:1, ']', '[', -42:2,
+           ']', '[', 0:3, ']');
    i := 7;
    writeln('[', i:i, ']', '[', 'pad':i, ']');
    writeln('it''s', ' ''quoted''');

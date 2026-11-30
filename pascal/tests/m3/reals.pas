@@ -1,8 +1,8 @@
 program reals(output);
 { reals: literals, arithmetic, integers mixed in, comparisons, the
-  functions, real parameters and results in every word position, reals in
-  records and arrays; fixed-point output only (FPC writes e-format its
-  own way) }
+  functions, real parameters and results in every word position, reals
+  in records and arrays; fixed-point output only (FPC writes e-format
+  its own way) }
 type pt = record x, y: real end;
 var a, b, c: real; i, j: integer; p: pt; v: array [1..4] of real;
 
@@ -11,12 +11,14 @@ begin
    hyp := sqrt(sqr(x) + sqr(y))
 end;
 
-function mix(i: integer; r: real; j: integer; s: real; k: integer): real;
+function mix(i: integer; r: real; j: integer; s: real;
+             k: integer): real;
 begin
    mix := i + r * j - s / k
 end;
 
-function many(a, b, c, d: integer; e: real; f: integer; g: real; h: real): real;
+function many(a, b, c, d: integer; e: real; f: integer; g: real;
+              h: real): real;
 begin
    many := a + b + c + d + e + f + g + h
 end;
@@ -44,7 +46,8 @@ begin
    writeln(trunc(3.7):3, trunc(-3.7):3, round(3.5):3, round(-3.5):3,
            round(2.4999):3, round(-0.5):3);
    writeln(abs(b):6:2, sqr(b):8:4, sqrt(16.0):6:2, sqrt(2):10:6);
-   writeln(sin(0):8:5, cos(0):8:5, exp(1):10:6, ln(10):10:6, arctan(1) * 4:10:6);
+   writeln(sin(0):8:5, cos(0):8:5, exp(1):10:6, ln(10):10:6,
+           arctan(1) * 4:10:6);
    writeln(hyp(3, 4):6:2, hyp(5.0, 12):6:2);
    writeln(mix(1, 2.5, 3, 4.5, 5):8:3);
    writeln(many(1, 2, 3, 4, 0.5, 6, 0.25, 0.125):10:4);

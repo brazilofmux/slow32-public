@@ -1,7 +1,7 @@
 program gotos(output);
 { goto out of a procedure into the block that encloses it: out of nested
-  calls, out of recursion, with live registers and set temporaries in the
-  frames given up }
+  calls, out of recursion, with live registers and set temporaries in
+  the frames given up }
 var depth: integer;
 
 procedure search(target: integer);

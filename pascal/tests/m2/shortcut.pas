@@ -17,7 +17,8 @@ begin
    b := probe(true) and probe(false) or probe(true);
    writeln(calls:1, ' ', ord(b):1);
    q := nil;
-   if (q <> nil) and (q^ > 0) then writeln('no') else writeln('nil guarded');
+   if (q <> nil) and (q^ > 0) then writeln('no')
+   else writeln('nil guarded');
    new(q); q^ := 3;
    if (q = nil) or (q^ > 2) then writeln('three')
 end.

@@ -87,14 +87,16 @@ begin
    writeln;
    writeln(count(['a'..'f', 'x'], 'a', 'z'):1, ' ',
            count(['a'..'z'] - ['m'..'p'], 'k', 'r'):1, ' ',
-           count([t[1].tag, t[2].tag], 'a', 'z') + twice(count(['q'], 'p', 'r')):1);
+           count([t[1].tag, t[2].tag], 'a', 'z') +
+              twice(count(['q'], 'p', 'r')):1);
    g.key := 5; g.tag := 'g'; g.seen := false;
    with g do begin
       key := key + twice(key);
       seen := tag in ['a'..'h']
    end;
    writeln(g.key:1, ' ', g.tag, ' ', ord(g.seen):1);
-   if (['a', 'b'] <= ['a'..'c']) and not ('z' in ['a'..'c']) then writeln('set conditions');
+   if (['a', 'b'] <= ['a'..'c']) and not ('z' in ['a'..'c']) then
+      writeln('set conditions');
    outer;
    qhead := nil;
    for i := 1 to 5 do enqueue(i * i);

@@ -10,7 +10,8 @@ var m, n: mat; p: mat2; q: row; a, b, c: sq;
     i, j, t: integer; nm: name;
 
 { the abbreviated form }
-function total(var x: array [l1..h1: integer; l2..h2: integer] of integer): integer;
+function total(var x: array [l1..h1: integer;
+               l2..h2: integer] of integer): integer;
 var i, j, s: integer;
 begin
    s := 0;
@@ -28,7 +29,8 @@ begin
    rowsum := s
 end;
 
-function rows(var x: array [l1..h1: integer] of array [l2..h2: integer] of integer): integer;
+function rows(var x: array [l1..h1: integer] of
+                       array [l2..h2: integer] of integer): integer;
 var i, s: integer;
 begin
    s := 0;
@@ -37,13 +39,15 @@ begin
 end;
 
 { passed on whole, to a variable schema }
-function again(var x: array [a1..b1: integer; a2..b2: integer] of integer): integer;
+function again(var x: array [a1..b1: integer;
+               a2..b2: integer] of integer): integer;
 begin
    again := total(x) + rows(x)
 end;
 
 { one specification, three arrays of one type: assignment between them }
-procedure mul(var x, y, z: array [lo..hi: integer; lo2..hi2: integer] of real);
+procedure mul(var x, y, z: array [lo..hi: integer;
+              lo2..hi2: integer] of real);
 var i, j, k: integer; s: real;
 begin
    for i := lo to hi do
@@ -58,7 +62,8 @@ begin
 end;
 
 { a value conformant array, its copy recursed on }
-function rev(var s: packed array [lo..hi: integer] of char; k: integer): integer;
+function rev(var s: packed array [lo..hi: integer] of char;
+             k: integer): integer;
 var c: char;
 begin
    if k > (hi - lo) div 2 then rev := 0
@@ -90,14 +95,16 @@ begin
    write(']', lo:1, ' ', hi:1)
 end;
 
-procedure fwd(var x: array [lo..hi: integer] of integer; v: integer); forward;
+procedure fwd(var x: array [lo..hi: integer] of integer; v: integer);
+   forward;
 procedure fwd;
 var k: integer;
 begin
    for k := lo to hi do x[k] := v - k
 end;
 
-procedure apply(procedure f(var x: array [l..h: integer] of integer; v: integer);
+procedure apply(procedure f(var x: array [l..h: integer] of integer;
+                            v: integer);
                 var y: array [a..b: integer] of integer);
 begin
    f(y, 100)

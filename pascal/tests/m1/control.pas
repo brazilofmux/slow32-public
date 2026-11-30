@@ -1,5 +1,6 @@
 program control(output);
-{ every statement: if, while, repeat, for both ways, case, goto, compound }
+{ every statement: if, while, repeat, for both ways, case, goto,
+  compound }
 label 1, 2, 9999, 0004;
 const ten = 10; neg = -3; letter = 'q';
 type int = integer;
@@ -45,7 +46,8 @@ begin
       else if i mod 4 = 0 then n := n - i
       else begin n := n * 2; n := n + 1 end;
    writeln(n:1);
-   classify(1); classify(3); classify(-3); classify(10); classify(100); classify(-100);
+   classify(1); classify(3); classify(-3);
+   classify(10); classify(100); classify(-100);
    writeln;
    c := letter;
    case c of 'a': writeln('a'); 'q', 'r': writeln('q or r'); end;

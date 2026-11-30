@@ -37,7 +37,8 @@ begin
    n := 'pascal';
    m := n;
    m[1] := 'P';
-   writeln(n, ' ', m, ' ', n[3], ord(n = m):2, ord(n > m):2, ord(m < n):2);
+   writeln(n, ' ', m, ' ', n[3], ord(n = m):2, ord(n > m):2,
+           ord(m < n):2);
    if n = 'pascal' then writeln('equal to the literal');
    for c := red to blue do cnt[c] := ord(c) * 100;
    writeln(cnt[green]:1, ' ', cnt[blue]:1);

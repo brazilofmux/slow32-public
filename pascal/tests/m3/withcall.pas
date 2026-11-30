@@ -1,7 +1,8 @@
 program withcall(output);
 { a with statement's fields as call arguments, in calls nested in calls,
-  with registers live around them (the with record's address must survive
-  the spill); a goto out of a with statement, and the stack after it }
+  with registers live around them (the with record's address must
+  survive the spill); a goto out of a with statement, and the stack
+  after it }
 label 1;
 type rec = record a, b: integer; s: packed array [1..3] of char end;
      pr = ^rec;

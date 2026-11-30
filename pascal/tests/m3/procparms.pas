@@ -26,7 +26,8 @@ begin
    apply(g, 3)
 end;
 
-function integrate(function f(x: real): real; a, b: real; n: integer): real;
+function integrate(function f(x: real): real; a, b: real;
+                   n: integer): real;
 var h, s: real; i: integer;
 begin
    h := (b - a) / n;
@@ -64,7 +65,10 @@ begin
    writeln('count ', count:1)
 end;
 
-function fact(n: integer; function self(m: integer; function s(q: integer): integer): integer): integer;
+function fact(n: integer;
+              function self(m: integer;
+                            function s(q: integer): integer): integer
+             ): integer;
 begin
    if n = 0 then fact := 1 else fact := n * self(n - 1, twice)
 end;
@@ -79,7 +83,8 @@ begin
    apply(twice, 5);
    apply(square, 5);
    applyon(square);
-   writeln(integrate(cube, 0, 2, 100):10:6, integrate(mysin, 0, 3.14159265358979, 1000):10:6);
+   writeln(integrate(cube, 0, 2, 100):10:6,
+           integrate(mysin, 0, 3.14159265358979, 1000):10:6);
    counter(10);
    counter(100);
    writeln('total ', total:1);

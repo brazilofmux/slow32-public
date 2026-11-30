@@ -1,6 +1,6 @@
 program pointers(output);
-{ pointers: new, dispose, nil, a linked list and a binary tree, a pointer
-  type naming its record before the record is declared }
+{ pointers: new, dispose, nil, a linked list and a binary tree, a
+  pointer type naming its record before the record is declared }
 type link = ^node;
      node = record val: integer; next: link end;
      tree = ^tnode;
@@ -53,10 +53,12 @@ begin
    end;
    writeln(sum:1);
    root := nil;
-   insert(root, 50); insert(root, 30); insert(root, 70); insert(root, 20);
-   insert(root, 40); insert(root, 60); insert(root, 80); insert(root, 35);
+   insert(root, 50); insert(root, 30); insert(root, 70);
+   insert(root, 20); insert(root, 40); insert(root, 60);
+   insert(root, 80); insert(root, 35);
    walk(root);
    writeln;
    writeln(depth(root):1);
-   with root^ do writeln(key:1, ' ', left^.key:1, ' ', right^.right^.key:1)
+   with root^ do
+      writeln(key:1, ' ', left^.key:1, ' ', right^.right^.key:1)
 end.

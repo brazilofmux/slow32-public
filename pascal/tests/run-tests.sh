@@ -17,6 +17,12 @@ ENGINE="${ENGINE:-$ROOT/tools/dbt/slow32-dbt}"
 UPDATE=0
 if [ "${1:-}" = --update ]; then UPDATE=1; shift; fi
 bash "$P/build.sh" || exit 1
+# The S/370 port feeds these sources through 80-column card images whose
+# columns 73-80 are sequence numbers: no line passes column 72.
+long="$(awk 'length($0) > 72 { print FILENAME ":" FNR }' "$T"/*/*.pas)"
+if [ -n "$long" ]; then
+    echo "run-tests.sh: test lines past column 72:"; echo "$long"; exit 1
+fi
 # P7=: the compiler under test (default the host build; a .s32x runs on the DBT)
 P7="${P7:-$P/out/p7}"
 runp7() {

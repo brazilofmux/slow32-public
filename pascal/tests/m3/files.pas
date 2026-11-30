@@ -1,10 +1,10 @@
 program files(output);
 { files not named by the program heading are temporary: text written and
-  read back, a file of integer and a file of records, the buffer variable
-  with get and put, eof on each, a local file in a procedure.
-  hand-checked: a text file whose last line has no line end reads as if it
-  had one (ISO 7185 6.4.3.5), so after the last character eoln is true and
-  eof is not; FPC 3.2.2 says eof }
+  read back, a file of integer and a file of records, the buffer
+  variable with get and put, eof on each, a local file in a procedure.
+  hand-checked: a text file whose last line has no line end reads as if
+  it had one (ISO 7185 6.4.3.5), so after the last character eoln is
+  true and eof is not; FPC 3.2.2 says eof }
 type rec = record k: integer; name: packed array [1..3] of char end;
 var t: text; fi: file of integer; fr: file of rec; i, n, sum: integer;
     c: char; r: rec;

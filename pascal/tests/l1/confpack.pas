@@ -28,7 +28,8 @@ begin
 end;
 
 { a label in a routine with a value conformant array: the stack pointer
-  is set from the frame word, and a goto from a nested routine lands there }
+  is set from the frame word, and a goto from a nested routine lands
+  there }
 procedure jumps(c: array [lo..hi: integer] of integer; n: integer);
 label 1, 2;
 var k, t: integer;
@@ -43,7 +44,8 @@ var k, t: integer;
    var pad: array [1..100] of integer; j: integer;
    begin
       for j := 1 to 100 do pad[j] := 999;
-      if m = 0 then burn := pad[100] - 999 else burn := burn(m - 1) + pad[1] - 999
+      if m = 0 then burn := pad[100] - 999
+      else burn := burn(m - 1) + pad[1] - 999
    end;
 begin
    t := 0;
