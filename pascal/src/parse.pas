@@ -2493,7 +2493,7 @@ begin { compiler }
    getsym;
    programme;
 99:
-   writeln(obj, '# p7: ', errors:1, ' errors')
+   gfinish(errors)
 end;
 
 begin { p7 }

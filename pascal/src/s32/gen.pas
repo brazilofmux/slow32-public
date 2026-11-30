@@ -1116,6 +1116,14 @@ begin
    emiti('jalr    ', 0, 31, 0)
 end;
 
+{ the last line of the output, after everything else or after the first
+  error: how many errors there were (the scripts read "0 errors" as
+  success) }
+procedure gfinish(n: integer);
+begin
+   writeln(obj, '# p7: ', n:1, ' errors')
+end;
+
 { a program-level variable of size bytes; its label }
 function gglobal(size: integer): integer;
 var

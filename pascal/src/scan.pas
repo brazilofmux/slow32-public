@@ -105,7 +105,8 @@ begin
    99: write(output, 'internal error: a statement left registers in use');
   100: write(output, 'not conformable with the conformant array schema');
   101: write(output, 'the arrays of one conformant array specification must have one type');
-  102: write(output, 'a conformant array is passed whole only to a variable parameter')
+  102: write(output, 'a conformant array is passed whole only to a variable parameter');
+  103: write(output, 'routine too large for the code generator')
    end
 end;
 
