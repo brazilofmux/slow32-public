@@ -84,6 +84,8 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#include <unistd.h>
+#include "term.h"
 
 typedef struct p7file {
     FILE *fp;
@@ -390,6 +392,77 @@ double p7_valr(const tstr *s, int *code)
     return strtod(buf, 0);
 }
 
+/* ------------------------------------------------------- Turbo's Dos */
+
+void p7e_dosgetdate(unsigned short *y, unsigned short *m, unsigned short *d,
+                    unsigned short *w)
+{
+    time_t t = time(0);
+    struct tm *tm = localtime(&t);
+    *y = (unsigned short)(tm->tm_year + 1900);
+    *m = (unsigned short)(tm->tm_mon + 1);
+    *d = (unsigned short)tm->tm_mday;
+    *w = (unsigned short)tm->tm_wday;
+}
+
+void p7e_dosgettime(unsigned short *h, unsigned short *m, unsigned short *s,
+                    unsigned short *c)
+{
+    time_t t = time(0);
+    struct tm *tm = localtime(&t);
+    *h = (unsigned short)tm->tm_hour;
+    *m = (unsigned short)tm->tm_min;
+    *s = (unsigned short)tm->tm_sec;
+    *c = 0;
+}
+
+static void cstr(unsigned char *d, const char *s)
+{
+    size_t k = s ? strlen(s) : 0;
+    if (k > 255)
+        k = 255;
+    if (k)
+        memcpy(d + 1, s, k);
+    d[0] = (unsigned char)k;
+}
+
+int p7e_dosenvcount(void)
+{
+    int n = 0;
+    while (environ && environ[n])
+        n++;
+    return n;
+}
+
+void p7e_dosenvstr(int i, unsigned char *res)
+{
+    cstr(res, i >= 1 && i <= p7e_dosenvcount() ? environ[i - 1] : "");
+}
+
+void p7e_dosgetenv(const unsigned char *name, unsigned char *res)
+{
+    char n[256];
+    memcpy(n, name + 1, name[0]);
+    n[name[0]] = 0;
+    cstr(res, getenv(n));
+}
+
+/* Turbo's ParamCount and ParamStr */
+int p7_pcnt(void)
+{
+    return p7_argc > 0 ? p7_argc - 1 : 0;
+}
+
+void p7_pstr(unsigned char *d, int n)
+{
+    const char *a = n >= 0 && n < p7_argc ? p7_argv[n] : "";
+    size_t k = strlen(a);
+    if (k > 255)
+        k = 255;
+    memcpy(d + 1, a, k);
+    d[0] = (unsigned char)k;
+}
+
 void p7_fbind(p7file *f, int k)
 {
     f->arg = k;
@@ -502,10 +575,313 @@ static int wfile(p7file *f, int line)
     return ioerr(13, f->mode == 0 ? 103 : 105, line);
 }
 
+/* ------------------------------------------------------- Turbo's Crt */
+
+/* Crt (pascal/units/crt.pas) on an ANSI terminal.  Once its unit has
+   started (p7e_crtinit), every character written to standard output goes
+   through crtout: it follows the cursor, keeps the text in the window, wraps
+   at the window's right edge as TP does (the next line at once, so that a
+   writeln after a full line leaves an empty one), and sends an SGR whenever
+   the unit's TextAttr is not what the terminal last had.  Its keys come
+   from the term service, in raw mode while one is read.  Screens are 80 by
+   25, as TP's are. */
+static int crt;                 /* Crt has started */
+static unsigned char *crtattr;  /* its TextAttr */
+static int lastattr = 7;
+static int crow = 1, ccol = 1;  /* the cursor, where it is */
+static int wrow = 1, wcol = 1;  /* and where a write statement began */
+static int wx1 = 1, wy1 = 1, wx2 = 80, wy2 = 25;   /* the window */
+static int keyinit, keyok, keynext = -1, keypeek = -1;
+
+static void crtmove(void)
+{
+    printf("\033[%d;%dH", crow, ccol);
+}
+
+static void crtsgr(void)
+{
+    static const char ansi[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };  /* DOS's order */
+    int a = *crtattr;
+    printf("\033[0;%s%d;%d%sm", (a & 8) ? "1;" : "", 30 + ansi[a & 7],
+           40 + ansi[(a >> 4) & 7], (a & 128) ? ";5" : "");
+    lastattr = a;
+}
+
+/* the window full width, so that the terminal can scroll it */
+static int fullwidth(void)
+{
+    return wx1 == 1 && wx2 == 80;
+}
+
+static void crtline(void)
+{
+    ccol = wx1;
+    if (crow < wy2) {
+        crow++;
+        if (fullwidth())
+            fputs("\r\n", stdout);
+        else {
+            ccol = wx1;
+            crtmove();
+        }
+    } else if (fullwidth()) {
+        if (wy1 != 1 || wy2 != 25)
+            printf("\033[%d;%dr\033[%d;1H\n\033[r", wy1, wy2, wy2);
+        else
+            fputs("\r\n", stdout);
+        crtmove();
+    }
+}
+
+static void crtout(int c)
+{
+    if (crtattr && *crtattr != lastattr && c >= ' ')
+        crtsgr();
+    if (c == '\n')
+        crtline();
+    else if (c == '\r') {
+        ccol = wx1;
+        crtmove();
+    } else if (c == '\b') {
+        if (ccol > wx1) {
+            ccol--;
+            crtmove();
+        }
+    } else if (c == 7)
+        putchar(c);
+    else {
+        putchar(c);
+        if (++ccol > wx2) {
+            crtline();
+            ccol = wx1;
+        }
+    }
+}
+
+static void oputc(int c, FILE *fp)
+{
+    if (crt && fp == stdout)
+        crtout(c);
+    else
+        putc(c, fp);
+}
+
+static void owrite(const char *b, int n, FILE *fp)
+{
+    if (crt && fp == stdout)
+        while (n-- > 0)
+            crtout((unsigned char)*b++);
+    else if (n > 0)
+        fwrite(b, 1, (size_t)n, fp);
+}
+
+/* the end of a write statement: WhereX and WhereY see the cursor from here,
+   as TP's buffered Crt output has it */
+void p7_wend(void)
+{
+    wrow = crow;
+    wcol = ccol;
+}
+
+static void crtdone(void)
+{
+    if (keyinit && keyok)
+        term_cleanup();
+    fflush(stdout);
+}
+
+void p7e_crtinit(unsigned char *attr)
+{
+    crt = 1;
+    crtattr = attr;
+    lastattr = *attr;
+    atexit(crtdone);
+}
+
+void p7e_crtgotoxy(int x, int y)
+{
+    if (x < 1 || y < 1 || x > wx2 - wx1 + 1 || y > wy2 - wy1 + 1)
+        return;
+    crow = wrow = wy1 + y - 1;
+    ccol = wcol = wx1 + x - 1;
+    crtmove();
+}
+
+int p7e_crtwherex(void)
+{
+    return wcol - wx1 + 1;
+}
+
+int p7e_crtwherey(void)
+{
+    return wrow - wy1 + 1;
+}
+
+void p7e_crtclreol(void)
+{
+    int k;
+    if (*crtattr != lastattr)
+        crtsgr();
+    if (wx2 == 80)
+        fputs("\033[K", stdout);
+    else {
+        for (k = ccol; k <= wx2; k++)
+            putchar(' ');
+        crtmove();
+    }
+}
+
+void p7e_crtclrscr(void)
+{
+    int r;
+    if (*crtattr != lastattr)
+        crtsgr();
+    if (wx1 == 1 && wy1 == 1 && wx2 == 80 && wy2 == 25)
+        fputs("\033[2J", stdout);
+    else
+        for (r = wy1; r <= wy2; r++) {
+            crow = r;
+            ccol = wx1;
+            crtmove();
+            p7e_crtclreol();
+        }
+    crow = wrow = wy1;
+    ccol = wcol = wx1;
+    crtmove();
+}
+
+void p7e_crtwindow(int x1, int y1, int x2, int y2)
+{
+    if (x1 < 1 || y1 < 1 || x2 > 80 || y2 > 25 || x1 > x2 || y1 > y2)
+        return;
+    wx1 = x1;
+    wy1 = y1;
+    wx2 = x2;
+    wy2 = y2;
+    p7e_crtgotoxy(1, 1);
+}
+
+void p7e_crtinsline(void)
+{
+    fputs("\033[L", stdout);
+}
+
+void p7e_crtdelline(void)
+{
+    fputs("\033[M", stdout);
+}
+
+void p7e_crtdelay(int ms)
+{
+    fflush(stdout);
+    if (ms > 0)
+        usleep((unsigned)ms * 1000u);
+}
+
+static void keystart(void)
+{
+    if (!keyinit) {
+        keyinit = 1;
+        keyok = term_init() == 0;
+    }
+    fflush(stdout);
+}
+
+/* a key: 0 then a scan code for one that is not a character, TP's way;
+   the terminal's escape sequences made those */
+int p7e_crtreadkey(void)
+{
+    int c;
+    if (keynext >= 0) {
+        c = keynext;
+        keynext = -1;
+        return c;
+    }
+    keystart();
+    if (!keyok) {
+        c = getchar();
+        return c == EOF ? 26 : c;
+    }
+    term_set_raw(1);
+    if (keypeek >= 0) {             /* a key KeyPressed read ahead */
+        c = keypeek;
+        keypeek = -1;
+    } else
+        c = term_getkey();
+    if (c == 27 && term_wait_key(30)) {
+        int d = term_getkey(), e = 0, scan = 0;
+        if (d == '[' || d == 'O') {
+            e = term_getkey();
+            switch (e) {
+            case 'A': scan = 72; break;     /* up */
+            case 'B': scan = 80; break;     /* down */
+            case 'C': scan = 77; break;     /* right */
+            case 'D': scan = 75; break;     /* left */
+            case 'H': scan = 71; break;     /* home */
+            case 'F': scan = 79; break;     /* end */
+            case 'P': scan = 59; break;     /* F1 .. F4 */
+            case 'Q': scan = 60; break;
+            case 'R': scan = 61; break;
+            case 'S': scan = 62; break;
+            default:
+                if (e >= '0' && e <= '9') {
+                    int n = e - '0', t;
+                    while ((t = term_getkey()) >= '0' && t <= '9')
+                        n = n * 10 + t - '0';
+                    switch (n) {
+                    case 1: case 7: scan = 71; break;
+                    case 2: scan = 82; break;          /* insert */
+                    case 3: scan = 83; break;          /* delete */
+                    case 4: case 8: scan = 79; break;
+                    case 5: scan = 73; break;          /* page up */
+                    case 6: scan = 81; break;          /* page down */
+                    case 15: scan = 63; break;         /* F5 */
+                    case 17: case 18: case 19: case 20: case 21:
+                        scan = 64 + n - 17; break;     /* F6 .. F10 */
+                    }
+                }
+            }
+        }
+        if (scan) {
+            keynext = scan;
+            c = 0;
+        }
+    }
+    term_set_raw(0);
+    return c < 0 ? 26 : c;
+}
+
+int p7e_crtkeypressed(void)
+{
+    int k;
+    if (keynext >= 0)
+        return 1;
+    keystart();
+    if (!keyok) {                   /* no term service: peek */
+        int c = getc(stdin);
+        if (c == EOF)
+            return 0;
+        ungetc(c, stdin);
+        return 1;
+    }
+    if (keypeek >= 0)
+        return 1;
+    term_set_raw(1);
+    k = term_kbhit();
+    if (k) {
+        /* a pipe at its end is "ready" too: the key is read ahead,
+           and the end of the input is no key */
+        keypeek = term_getkey();
+        k = keypeek >= 0;
+    }
+    term_set_raw(0);
+    return k;
+}
+
 static void pad(int n, FILE *fp)
 {
     while (n-- > 0)
-        putc(' ', fp);
+        oputc(' ', fp);
 }
 
 static void width(int w)
@@ -530,7 +906,7 @@ void p7_wri(int v, int w, p7file *f)
         buf[n++] = '-';
     pad(w - n, f->fp);
     while (n > 0)
-        putc(buf[--n], f->fp);
+        oputc(buf[--n], f->fp);
 }
 
 void p7_wrc(int c, int w, p7file *f)
@@ -539,7 +915,7 @@ void p7_wrc(int c, int w, p7file *f)
         return;
     width(w);
     pad(w - 1, f->fp);
-    putc(c, f->fp);
+    oputc(c, f->fp);
 }
 
 /* ISO 7185 6.9.3.6: a string narrower than its field is padded on the left;
@@ -552,7 +928,7 @@ void p7_wrs(const char *s, int n, int w, p7file *f)
     if (w < n && !turbo)      /* Turbo writes the whole string */
         n = w;
     pad(w - n, f->fp);
-    fwrite(s, 1, (size_t)(n > 0 ? n : 0), f->fp);
+    owrite(s, n, f->fp);
 }
 
 /* the case is implementation-defined; P5's is kept, and Turbo's */
@@ -574,14 +950,14 @@ void p7_wln(p7file *f)
 {
     if (wfile(f, 0))
         return;
-    putc('\n', f->fp);
+    oputc('\n', f->fp);
 }
 
 void p7_page(p7file *f)
 {
     if (wfile(f, 0))
         return;
-    putc('\f', f->fp);
+    oputc('\f', f->fp);
 }
 
 void p7_err(int code, int line)
@@ -817,7 +1193,7 @@ void p7_wrr(double x, int w, int d, p7file *f)
         if (wfile(f, 0))
             return;
         pad(w - n, f->fp);
-        fwrite(buf, 1, (size_t)n, f->fp);
+        owrite(buf, n, f->fp);
         return;
     }
     width(w);
@@ -846,7 +1222,7 @@ void p7_wrr(double x, int w, int d, p7file *f)
     if (wfile(f, 0))
         return;
     pad(w - n, f->fp);
-    fwrite(buf, 1, (size_t)n, f->fp);
+    owrite(buf, n, f->fp);
 }
 
 int p7_round(double x)

@@ -319,6 +319,7 @@ begin
    if n < 0 then wextname(-n)
    else if n = stdlab[1] then write(obj, 'p7_input')
    else if n = stdlab[2] then write(obj, 'p7_output')
+   else if n = stdlab[3] then write(obj, 'p7_randseed')
    else write(obj, '.Lg', n:1)
 end;
 
@@ -1563,6 +1564,29 @@ begin
    freereg(x.r)
 end;
 
+{ Turbo's ParamCount; ParamStr(x), x loaded, its string in a
+  temporary }
+procedure gparamcount(var x: item);
+begin
+   gcallrt('p7_pcnt ');
+   x.r := getreg;
+   emitr('add     ', x.r, 1, 0);
+   x.mode := mreg;
+   x.pk := false
+end;
+
+procedure gparamstr(var x: item);
+var
+   d: item;
+begin
+   gtempn(d, 256);
+   gaddrto(3, d);
+   emitr('add     ', 4, x.r, 0);
+   gcallrt('p7_pstr ');
+   freereg(x.r);
+   x := d
+end;
+
 { Turbo's IOResult }
 procedure gioresult(var x: item);
 begin
@@ -1788,16 +1812,18 @@ procedure gmainentry(inlab, outlab: integer);
 var
    i: integer;
 begin
-   for i := 1 to 2 do begin
-      writeln(obj, '        .bss');
-      writeln(obj, '        .p2align 2');
-      write(obj, '        .globl ');
-      wglob(stdlab[i]);
-      writeln(obj);
-      wglob(stdlab[i]);
-      writeln(obj, ':');
-      writeln(obj, '        .space ', stdsize:1)
-   end;
+   for i := 1 to 3 do
+      if stdlab[i] <> 0 then begin
+         writeln(obj, '        .bss');
+         writeln(obj, '        .p2align 2');
+         write(obj, '        .globl ');
+         wglob(stdlab[i]);
+         writeln(obj);
+         wglob(stdlab[i]);
+         writeln(obj, ':');
+         if i = 3 then writeln(obj, '        .space ', stdvsize:1)
+         else writeln(obj, '        .space ', stdsize:1)
+      end;
    writeln(obj, '        .text');
    writeln(obj, '        .globl main');
    writeln(obj, 'main:');
@@ -1868,6 +1894,18 @@ begin
    gstdfile := n
 end;
 
+{ Turbo's RandSeed, size bytes: its label; the program defines it,
+  units use it (gmainentry) }
+function gstdvar(size: integer): integer;
+var
+   n: integer;
+begin
+   n := gnewlabel;
+   stdlab[3] := n;
+   stdvsize := size;
+   gstdvar := n
+end;
+
 { call run-time routine o with the top n registers as its arguments }
 procedure gcallrtn(o: opname; n: integer);
 var
@@ -1889,6 +1927,7 @@ begin
    curdyn := 0;
    stdlab[1] := 0;
    stdlab[2] := 0;
+   stdlab[3] := 0;
    writeln(obj, '# p7: ISO 7185 Pascal for SLOW-32');
    writeln(obj, '        .text')
 end;

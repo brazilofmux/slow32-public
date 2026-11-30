@@ -1,8 +1,9 @@
 # Turbo Pascal in p7
 
-Status: **T0 to T3 done (2026-11-30).**  Turbo mode exists, with
-Turbo's integers, everyday language, strings and files, and its tests
-are held to Turbo Pascal 5.5's own output.  p7 is ISO 7185 level 1 and
+Status: **T0 to T4 done (2026-11-30).**  Turbo mode exists, with
+Turbo's integers, everyday language, strings, files and units (Crt and
+Dos among them), and its tests are held to Turbo Pascal 5.5's own
+output, or its screen.  p7 is ISO 7185 level 1 and
 self-hosted (`docs/plans/pascal.md`).  pasc370 carries it to MVS 3.8j,
 with the era's MVS extensions under `$E+`.
 
@@ -370,8 +371,49 @@ FPC's known differences written down.
     it); every unit's interface is visible to a program, not only the
     ones its `uses` names.
 
-  T4b, to come: System's `ParamCount`/`ParamStr`, and the Dos and Crt
-  units.
+  **T4b done (2026-11-30): ParamCount, ParamStr, Crt and Dos.**
+  - **System.**  `ParamCount` and `ParamStr`.  `RandSeed` is the
+    program's object, as `input` and `output` are (`gstdvar`), so a
+    unit's `random` and the program's draw from one sequence
+    (pasc370's catch).
+  - **`external`** is taken in Turbo mode, without `$E+`: a unit's way
+    to its run-time, `p7e_<name>` in C.
+  - **Crt** (`pascal/units/crt.pas`, its C side in `p7rt.c`) on an
+    ANSI terminal, 80 by 25 as TP's.
+    - Once the unit starts, every character written to standard output
+      goes through `crtout`.  It follows the cursor, keeps text in the
+      window (and wraps at its right edge, to the next line at once, as
+      TP does), and sends an SGR whenever `TextAttr` differs from what
+      the terminal last had.  The unit hands its `TextAttr`'s address
+      to the C side, so a program without Crt links nothing of it.
+    - DOS's colours are mapped to ANSI's.  `ClrScr`, `ClrEol`, `GotoXY`,
+      `WhereX`/`WhereY`, `Window`, `InsLine`/`DelLine`, `TextColor`/
+      `TextBackground`/`High`/`Low`/`NormVideo`, `Delay`, `ReadKey` and
+      `KeyPressed`.  `Sound` and `NoSound` do nothing.
+    - TP's Crt output is buffered to the end of each write statement,
+      so `WhereX` in a `writeln` sees the statement's start.  p7 has the
+      same: a program using Crt calls `p7_wend` after each write
+      statement.
+    - Keys come from the term service, in raw mode while one is read.
+      An arrow or function key's escape sequence becomes 0 and its scan
+      code, TP's way; `KeyPressed` reads a key ahead, so that the end of
+      piped input is no key.
+    - **The screen oracle.**  TP's Crt writes to video memory, so
+      dos-monster's `-D` dump of the text screen is the expected
+      output.  `tests/ansiscreen.py` plays p7's ANSI onto an 80 by 25
+      screen (xterm's deferred wrap, scroll regions) to compare.
+      `tpcrt` matches TP's screen.  `tpkeys` is hand-checked, as keys
+      reach TP through an echoing console.
+    - `Window` narrower than the screen does not scroll (ANSI cannot
+      scroll part of a line).
+  - **Dos** (`pascal/units/dos.pas`): `GetDate`, `GetTime`,
+    `SetDate`/`SetTime` (refused: `DosError` 5), `DosVersion` (5.0),
+    `EnvCount`, `EnvStr`, `GetEnv`, `FSplit` (separating at `\`, `/`
+    or `:`, the extension from the first dot after the directory, as
+    TP's), `PackTime`/`UnpackTime`, and the `DateTime`, `PathStr` etc.
+    types.  `tpdos` prints what TP 5.5 prints where TP is
+    deterministic.  `FindFirst`/`FindNext`, `Exec` and disk space are
+    not there yet.
 
 - **T5, pointers and procedural types.**  Untyped `pointer`, `@`,
   `GetMem`/`FreeMem`, `Mark`/`Release`, `MaxAvail`/`MemAvail`, value

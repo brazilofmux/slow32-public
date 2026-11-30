@@ -840,6 +840,7 @@ begin
    usedtext := false;
    ininterface := false;
    headonly := false;
+   crtused := false;
    ownunit := false;
    declunit := 0;
    setkw(1, 'and      ', sand);

@@ -17,7 +17,9 @@
 # dos-monster (DM=, default ~/x86/dos-monster; TP55=, default
 # ~/x86/disks/tp55).  A run-time error's address (TP) or line (p7) is not
 # compared.  A Turbo test's units are in tests/tp/units, as NAME.pas;
-# compile.sh finds them for p7, and TP builds them with /M.
+# compile.sh finds them for p7, and TP builds them with /M.  A Turbo test
+# that uses Crt is held to TP's screen (dos-monster -D), and p7's output
+# is played onto one (ansiscreen.py) to be compared.
 set -uo pipefail
 T="$(cd "$(dirname "$0")" && pwd)"
 P="$(dirname "$T")"
@@ -82,7 +84,14 @@ for src in "$T"/*/*.pas; do
     inp=/dev/null; [ -f "$d/$n.inp" ] && inp="$d/$n.inp"
     # in $WORK, where a file a test names (reset(f, name)) is made
     (cd "$WORK" && "$ENGINE" "$WORK/$n.s32x") < "$inp" > "$WORK/$n.out" 2>/dev/null
-    echo "exit $?" >> "$WORK/$n.out"
+    st=$?
+    screen=0
+    if [ $tp = 1 ] && grep -qiE '^[[:space:]]*uses[^;]*crt' "$src"; then
+        screen=1
+        python3 "$T/ansiscreen.py" < "$WORK/$n.out" > "$WORK/$n.scr"
+        mv "$WORK/$n.scr" "$WORK/$n.out"
+    fi
+    echo "exit $st" >> "$WORK/$n.out"
     if [ $UPDATE = 1 ] && [ $tp = 1 ]; then
         # Turbo Pascal 5.5 itself; DOS wants an 8.3 name
         N="$(echo "$n" | tr a-z A-Z)"
@@ -96,8 +105,16 @@ for src in "$T"/*/*.pas; do
                 cp "$uf" "$o/$U.PAS"
             done
             if (cd "$o" && "$DM" -V TPC.EXE /M "$N.PAS" > tpc.txt 2>&1); then
-                (cd "$o" && "$DM" -V "$N.EXE") < "$inp" > "$WORK/$n.tp" 2>/dev/null
-                echo "exit $?" >> "$WORK/$n.tp"
+                if [ $screen = 1 ]; then
+                    (cd "$o" && "$DM" -V -D screen.txt "$N.EXE") < "$inp" \
+                        > /dev/null 2>&1
+                    st=$?
+                    cp "$o/screen.txt" "$WORK/$n.tp"
+                else
+                    (cd "$o" && "$DM" -V "$N.EXE") < "$inp" > "$WORK/$n.tp" 2>/dev/null
+                    st=$?
+                fi
+                echo "exit $st" >> "$WORK/$n.tp"
                 cp "$WORK/$n.tp" "$d/$n.exp"
             else
                 echo "NOTE $n: Turbo Pascal 5.5 refuses it:"; tail -3 "$o/tpc.txt"

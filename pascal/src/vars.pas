@@ -150,6 +150,8 @@ var
    declunit: integer;        { the unit whose interface it is }
    ownunit: boolean;         { that unit's own compilation }
    headonly: boolean;        { an interface's routine heading }
+   crtused: boolean;         { the Crt unit is used: a write statement
+                               ends with p7_wend }
    iochk: boolean;           { Turbo's $I: an I/O error ends the
                                program (else IOResult has it) }
    vstrict: boolean;         { Turbo's $V: a var string parameter's

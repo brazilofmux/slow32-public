@@ -1371,6 +1371,17 @@ begin
          grandom(f, x, true);
          x.typ := treal
       end
+   end else if code = 34 then begin   { ParamCount }
+      gparamcount(x);
+      x.typ := tint16
+   end else if code = 35 then begin   { ParamStr(n) }
+      expect(slparen, 16);
+      expression(x);
+      if host(x.typ) <> tint then error(30);
+      gload(x);
+      expect(srparen, 17);
+      gparamstr(x);
+      x.typ := tpstr(255)
    end else if code = 31 then begin   { IOResult }
       gioresult(x);
       x.typ := tint16
@@ -2154,6 +2165,8 @@ begin
       if code = 2 then gfilecall('p7_wln  ', f)
       else if code = 6 then gfilecall('p7_rdln ', f);
       gfree(f);
+      { Crt: WhereX and WhereY see the cursor from a statement's end }
+      if crtused and (code <= 2) then gcallrt('p7_wend ');
       iocheck
    end else if (code = 3) or (code = 4) then begin
       expect(slparen, 16);
@@ -3210,7 +3223,9 @@ begin
       syms[s].fwd := true;
       getsym
    end else if extend and (isdirective('external ') or
-                           isdirective('fortran  ')) then begin
+                           isdirective('fortran  ')) or
+               turbo and isdirective('external ') then begin
+      { Turbo has external too: a unit's way to its run-time }
       { a routine compiled elsewhere: no block, no enclosing frame }
       if body then error(10);
       if level <> 1 then error(104);
@@ -3386,6 +3401,10 @@ begin
       if same then error(106)
    end;
    if parpooltop + idlen > poolmax then error(51);
+   nm := 'crt  ';
+   if idlen = 3 then
+      if (idbuf[1] = nm[1]) and (idbuf[2] = nm[2]) and
+         (idbuf[3] = nm[3]) then crtused := true;
    unittop := unittop + 1;
    u := unittop;
    uname[u] := parpooltop + 1;
@@ -3852,6 +3871,13 @@ begin
    syms[s].val := 31;
    s := stdid('truncate ', cstdproc);
    syms[s].val := 32;
+   nm := 'paramcount';
+   idlen := 10;
+   for i := 1 to 10 do idbuf[i] := nm[i];
+   s := enter(cstdfunc);
+   syms[s].val := 34;
+   s := stdid('paramstr ', cstdfunc);
+   syms[s].val := 35;
    s := stdid('ioresult ', cstdfunc);
    syms[s].val := 31;
    s := stdid('filepos  ', cstdfunc);
@@ -3860,7 +3886,7 @@ begin
    syms[s].val := 33;
    randsym := stdid('randseed ', cvar);
    syms[randsym].typ := tint;
-   syms[randsym].adr := gglobal(scalarsize)
+   syms[randsym].adr := gstdvar(scalarsize)
 end;
 
 begin { compiler }

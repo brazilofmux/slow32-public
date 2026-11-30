@@ -12,9 +12,10 @@
    curframe: integer;  { the frame size of the block whose body is being
                          compiled: a label resets the stack pointer from
                          it }
-   stdlab: array [1..2] of integer;  { the labels of input and
-                                       output }
-   stdsize: integer;   { their size }
+   stdlab: array [1..3] of integer;  { the labels of input, output
+                                       and Turbo's RandSeed }
+   stdsize: integer;   { the files' size }
+   stdvsize: integer;  { RandSeed's }
    curdyn: integer;    { the block's frame word holding its stack
                          pointer after value conformant arrays were
                          copied below the frame, or 0: a label resets
