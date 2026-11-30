@@ -48,7 +48,8 @@ type
                lev: integer;       { the level it is declared at }
                adr: integer;       { variable: offset or label; proc: label }
                val: integer;       { constant's value; std routine's code }
-               isvarpar: boolean;  { a variable parameter: adr holds its address }
+               isvarpar: boolean;  { a variable parameter: adr holds its
+                                     address }
                npar: integer;      { procedure: number of parameters }
                nw: integer;        { procedure: words its parameters take }
                par: integer;       { procedure: index of the first in pars }
@@ -57,7 +58,8 @@ type
                                      holds its code address and static link }
                threat: boolean;    { variable: assigned from a nested routine,
                                      so not a for statement's control }
-               resset: boolean;    { function: its result is assigned somewhere }
+               resset: boolean;    { function: its result is assigned
+                                     somewhere }
                usedid: integer     { the scope (by serial) that last named it
                                      from inside }
             end;

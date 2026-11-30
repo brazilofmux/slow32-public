@@ -54,7 +54,8 @@ var
    fldtop: integer;
    strtypes: array [1..strmax] of integer;   { the type of a string constant
                                                 of each length, made once }
-   settypes: array [1..typmax] of integer;   { set of each host type, made once }
+   settypes: array [1..typmax] of integer;   { set of each host type, made
+                                                once }
    fwdptr: array [1..fwdmax] of integer;     { pointer types whose target
                                                 is named later in the type
                                                 part: the type ... }
@@ -91,5 +92,6 @@ var
                                      label: the label, the goto's sequence
                                      (0: from a nested routine) }
    pendtop: integer;
-   level: integer;           { static level of the block being compiled; 0 = program }
+   level: integer;           { static level of the block being compiled;
+                               0 = program }
    errors: integer;

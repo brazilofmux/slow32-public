@@ -839,7 +839,8 @@ begin
    if not e then
       if typs[a].cf then
          if typs[b].cf then
-            if (typs[a].idx = typs[b].idx) and (typs[a].packd = typs[b].packd) then
+            if (typs[a].idx = typs[b].idx) and
+               (typs[a].packd = typs[b].packd) then
                e := equivalent(typs[a].base, typs[b].base);
    equivalent := e
 end;
@@ -857,7 +858,8 @@ begin
            (pars[a + i].cfirst = pars[b + i].cfirst) and
            equivalent(pars[a + i].typ, pars[b + i].typ);
       if c and (pars[a + i].kind >= 2) then
-         c := congruent(pars[a + i].sub, pars[a + i].nsub, pars[b + i].sub, pars[b + i].nsub);
+         c := congruent(pars[a + i].sub, pars[a + i].nsub,
+                        pars[b + i].sub, pars[b + i].nsub);
       i := i + 1
    end;
    congruent := c
@@ -935,7 +937,8 @@ begin
                if syms[v].cls <> cproc then error(85)
             end else if syms[v].cls <> cfunc then error(85);
             if syms[v].typ <> t then error(85);
-            if not congruent(syms[v].par, syms[v].npar, pars[p].sub, pars[p].nsub) then
+            if not congruent(syms[v].par, syms[v].npar,
+                             pars[p].sub, pars[p].nsub) then
                error(85);
             getsym;
             gprocarg(v)
@@ -1191,7 +1194,8 @@ begin
          if syms[s].cls = cconst then begin
             if isstring(syms[s].typ) then begin
                strlen := typs[syms[s].typ].hi;
-               for i := 1 to strlen do strbuf[i] := parpool[syms[s].val + i - 1];
+               for i := 1 to strlen do
+                  strbuf[i] := parpool[syms[s].val + i - 1];
                gstrlit(x);
                x.typ := syms[s].typ
             end else
@@ -1449,7 +1453,8 @@ var
    t: integer;
 begin
    t := x.typ;
-   gindex(x, i, typs[t].lo, typs[t].hi - n + 1, galign(typs[typs[t].base].size), false);
+   gindex(x, i, typs[t].lo, typs[t].hi - n + 1,
+          galign(typs[typs[t].base].size), false);
    x.typ := t
 end;
 
@@ -1561,7 +1566,8 @@ begin
          expression(x);
          if typs[x.typ].form <> fpointer then error(68)
       end;
-      while sy = scomma do begin       { variant tags: the whole record is used }
+      { variant tags: the whole record is used }
+      while sy = scomma do begin
          getsym;
          constant(t, v)
       end;
@@ -1679,7 +1685,8 @@ end;
 
 procedure statement;
 var
-   s, l, ltop, lend, lhit, lnext, labpc, first, t, v, i, mark, nwith, regs: integer;
+   s, l, ltop, lend, lhit, lnext, labpc, first, t, v, i, mark, nwith,
+   regs: integer;
    x, y, a, b: item;
    up, done, more, pseudo: boolean;
 begin
@@ -2224,7 +2231,8 @@ begin
       if (sy = slparen) or (sy = scolon) then error(55);
       for i := 0 to syms[s].npar - 1 do reenter(syms[s].par + i);
       for i := 0 to syms[s].npar - 1 do
-         if pars[syms[s].par + i].cfirst then enterbounds(pars[syms[s].par + i].typ)
+         if pars[syms[s].par + i].cfirst then
+            enterbounds(pars[syms[s].par + i].typ)
    end else
       formals(s, isfunc);
    { names used in the heading are not used in the block (ISO 6.2.2.7) }
@@ -2359,7 +2367,8 @@ begin
                if pplen[i] = idlen then begin
                   same := true;
                   for k := 1 to idlen do
-                     if parpool[ppname[i] + k - 1] <> idbuf[k] then same := false;
+                     if parpool[ppname[i] + k - 1] <> idbuf[k] then
+                        same := false;
                   if same then error(95)
                end;
             if pptop = ppmax then error(50);

@@ -6,7 +6,8 @@
    offres = -20;       {        a function's result, 8 bytes }
    nargreg = 8;        { argument words in r3 to r10; the rest above the frame }
    { storage the target decides; the front end lays out types with these }
-   scalarsize = 4;     { integer, boolean, char, enumeration, subrange, pointer }
+   scalarsize = 4;     { integer, boolean, char, enumeration, subrange,
+                         pointer }
    realsize = 8;       { real }
    setsize = 32;       { a set: 256 bits }
    filehdr = 32;       { a file variable's run-time state, before its buffer }

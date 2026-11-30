@@ -680,7 +680,8 @@ var
    o: opname;
 begin
    if (x.mode = mreg) and (y.mode = mconst) and
-      ((op = splus) or (op = sminus)) and fits12(y.val) and fits12(-y.val) then begin
+      ((op = splus) or (op = sminus)) and fits12(y.val) and
+      fits12(-y.val) then begin
       if y.val = 0 then
       else if op = splus then gaddi(x.r, x.r, y.val)
       else gaddi(x.r, x.r, -y.val)

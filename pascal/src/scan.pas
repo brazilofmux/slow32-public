@@ -77,7 +77,8 @@ begin
    71: write(output, 'with statements nested too deeply');
    72: write(output, 'too many record fields');
    73: write(output, 'too many pointer types naming types not yet declared');
-   74: write(output, 'an element of a packed structure cannot be a variable parameter');
+   74: write(output, 'an element of a packed structure ',
+             'cannot be a variable parameter');
    75: write(output, 'set expected');
    76: write(output, 'operator not allowed on this type');
    77: write(output, '"]" expected');
@@ -97,15 +98,18 @@ begin
    91: write(output, 'the control variable of a for statement is threatened');
    92: write(output, 'the tag constants must cover the tag type, once each');
    93: write(output, 'a number runs into what follows it');
-   94: write(output, 'identifier used here before its declaration in this block');
+   94: write(output, 'identifier used here before its declaration ',
+             'in this block');
    95: write(output, 'program parameter repeated');
    96: write(output, 'the function result is never assigned');
    97: write(output, 'goto into a statement that does not contain it');
    98: write(output, 'a file cannot be part of a file');
    99: write(output, 'internal error: a statement left registers in use');
   100: write(output, 'not conformable with the conformant array schema');
-  101: write(output, 'the arrays of one conformant array specification must have one type');
-  102: write(output, 'a conformant array is passed whole only to a variable parameter');
+  101: write(output, 'the arrays of one conformant array specification ',
+             'must have one type');
+  102: write(output, 'a conformant array is passed whole only ',
+             'to a variable parameter');
   103: write(output, 'routine too large for the code generator')
    end
 end;
@@ -600,7 +604,8 @@ end;
 { held in a word, loaded and stored whole: ordinals and pointers }
 function isscalar(t: integer): boolean;
 begin
-   isscalar := typs[t].form in [fint, fbool, fchar, fenum, fsubr, fpointer, freal]
+   isscalar := typs[t].form in
+               [fint, fbool, fchar, fenum, fsubr, fpointer, freal]
 end;
 
 { the bounds of an ordinal type other than integer }
@@ -708,7 +713,8 @@ var
 begin
    c := host(a) = host(b);
    if not c then
-      c := ((host(a) = tint) and (b = treal)) or ((a = treal) and (host(b) = tint));
+      c := ((host(a) = tint) and (b = treal)) or
+           ((a = treal) and (host(b) = tint));
    if not c then
       if (typs[a].form = fset) and (typs[b].form = fset) then
          c := (a = tempty) or (b = tempty) or

@@ -7,6 +7,13 @@ ROOT="$(dirname "$P")"
 OUT="$P/out"
 mkdir -p "$OUT"
 S="$P/src"
+# The S/370 port reads p7's source from 80-column cards on MVS, where a
+# longer line would be cut short: no line of it passes column 80.
+long="$(awk 'length($0) > 80 { print FILENAME ":" FNR }' "$S"/*.pas "$S"/s32/*.pas)"
+if [ -n "$long" ]; then
+    echo "build.sh: source lines past column 80 (the port reads cards):"; echo "$long"
+    exit 1
+fi
 cat "$S/head.pas" "$S/s32/const.pas" "$S/types.pas" "$S/s32/type.pas" \
     "$S/vars.pas" "$S/s32/var.pas" "$S/scan.pas" "$S/s32/gen.pas" \
     "$S/parse.pas" > "$OUT/p7.pas.new"
