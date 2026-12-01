@@ -1095,6 +1095,7 @@ begin
    tufile := 0;
    caretok := false;
    caretlone := false;
+   sy := ssemicolon;        { none yet: the first getsym asks after it }
    caretch := ' ';
    looptop := 0;
    unittop := 0;

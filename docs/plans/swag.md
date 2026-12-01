@@ -321,11 +321,18 @@ p7's commonest refusals on the in-scope parts, with their causes:
       - 3 are TP's 6-byte real: a last digit, and its range (205 where
         a double has room).
       - 1 is an `extended`'s 18th digit.
-  - **Found and left for its own fix:** `gcreal` (the generator's
-    decimal to double) is not correctly rounded beyond 10^22: it
-    multiplies by ten again and again, and `1e36` comes out 1.5 ulp
-    off.  ISO mode has it too.  A correctly rounded conversion wants
-    exact (big-integer) arithmetic.
+  - **Found, and fixed afterwards (2026-11-30):** `gcreal`, the
+    generator's decimal to double, was not correctly rounded.  It kept
+    17 digits and multiplied or divided by ten in host doubles, and
+    2,369 of 3,032 test literals came out an ulp or more off, ISO mode
+    too.  It now works exactly: the literal is num / den in 16-bit limbs
+    (all ISO's 32-bit integers allow), scaled by a power of two until
+    54 quotient bits fall out, then rounded to even on the remainder.
+    Subnormals are redone at 2^1075.  `tests/run-realbits.sh` holds it
+    to Python's float() bit for bit: the hard cases and 3,000 random
+    literals for each of four seeds, none wrong.  ISO mode's output
+    changed in three sources, each one constant's low byte (1e100
+    among them, now the nearest double).
 
 - **S5, TP's file records.**  `FileRec` and `TextRec` (the Dos unit's),
   which seven SWAG parts use: to read `RecSize`, to write text-file
