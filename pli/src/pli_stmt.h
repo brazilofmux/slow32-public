@@ -684,7 +684,11 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
     memset(&r, 0, sizeof(r));
     if (callee->ret) r.t = attr_type(callee->ret, p->name, callee->line);
     if (ret_hidden(callee)) {
-        r.v = dec_temp(r.t);
+        if (r.t.k == TK_CHAR && r.t.len < 0) {
+            w_error("RETURNS(CHARACTER(*)) is not yet taken (P3)");
+            return v_bad();
+        }
+        r.v = frame_alloc(ty_bytes(r.t), ty_align(r.t));
         slots[ns++] = r.v;
     }
     if (proc_parent(callee)) slots[ns++] = chain_to(proc_parent(callee));
@@ -775,12 +779,12 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         }
     }
     r.len = iconst(0);
-    if (callee->ret) {
-        if (r.t.k == TK_CHAR) {
-            w_error("RETURNS(CHARACTER) is not yet taken (P3)");
-            return v_bad();
-        }
-    } else r.t = ty_fixbin(INT_P);
+    if (callee->ret && ret_hidden(callee) && r.t.k != TK_FIXDEC) {
+        /* the value is in the temporary, read as a variable of the
+         * declared type would be */
+        return load_at(r.v, r.t, NULL);
+    }
+    if (!callee->ret) r.t = ty_fixbin(INT_P);
     return r;
 }
 
@@ -1177,7 +1181,14 @@ static void w_return(Ast *s) {
             dead_blk();
             return;
         }
-        if (!ty_fixed(rt)) { w_error("RETURNS other than arithmetic is not yet taken (P2, P3)"); emit_return(-1); return; }
+        if (rt.k == TK_CHAR || rt.k == TK_BIT) {
+            if (rt.k == TK_CHAR && rt.len < 0) { w_error("RETURNS(CHARACTER(*)) is not yet taken (P3)"); emit_return(-1); return; }
+            if (rt.k == TK_BIT && rt.len == 1) { emit_return(bit_reg(to_bits(x))); return; }
+            store_at(ret_addr, rt, x, NULL);
+            emit_return(-1);
+            return;
+        }
+        if (!ty_fixed(rt)) { w_error("RETURNS other than arithmetic and strings is not yet taken"); emit_return(-1); return; }
         if (!need_arith(x, "RETURN")) { emit_return(-1); return; }
         if (rt.k == TK_FIXDEC) {
             /* into the caller's temporary, the hidden first argument */
@@ -1243,7 +1254,7 @@ static void w_stmt1(Ast *s);
 static void w_stmt(Ast *s) {
     DynSave save;
     switch (s->k) {
-    case S_ASSIGN: case S_CALL: case S_PUT:
+    case S_ASSIGN: case S_CALL: case S_PUT: case S_RETURN:
         save = dyn_begin();
         w_stmt1(s);
         dyn_end(save);
@@ -1409,11 +1420,14 @@ static void frame_begins(Ast *list) {
     }
 }
 
-/* A function returning FIXED DECIMAL gets its result's address as a
- * hidden first argument: a packed value does not fit a register. */
+/* A function returning FIXED DECIMAL, CHARACTER or BIT(n) gets its
+ * result's address as a hidden first argument: the value does not fit
+ * a register.  The caller's temporary has the declared type. */
 static int ret_hidden(Ast *proc) {
+    PTy t;
     if (!proc->ret) return 0;
-    return attr_type(proc->ret, proc->lbl[0], proc->line).k == TK_FIXDEC;
+    t = attr_type(proc->ret, proc->lbl[0], proc->line);
+    return t.k == TK_FIXDEC || t.k == TK_CHAR || (t.k == TK_BIT && t.len != 1);
 }
 
 static int proc_params(Ast *proc) {
