@@ -18,3 +18,5 @@ errend.iron as errend.plif: no comment for the ERROR ON-unit's normal return
 convsame.plif the comments alone (IHE799I, ERROR with ONCODE 3799 in pli)
 convsame.iron the comment alone: Iron Spring raises ERROR, with no ONCODE shown, where pli raises ERROR with ONCODE 3799 (docs/impl.md)
 named.iron the comment alone: Iron Spring's for the CONDITION without an ON-unit is on stderr
+mathc.plif EXP(-200) is 0 there with no UNDERFLOW (its library's EXP gives 0 silently); G 9.5.4.28 Step 3 passes EXP's value through ARITHMETIC-RESULT, which raises UNDERFLOW (9.4.2, Case 2)
+mathc.iron neither EXP(-200) nor EXP(200) raises a condition there (NO is printed); G 9.5.4.28 Step 3 raises UNDERFLOW and OVERFLOW.  Exponents of four digits (G 1.5.2 item 23)

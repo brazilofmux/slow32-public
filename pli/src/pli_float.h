@@ -503,7 +503,9 @@ static Val flt_math(int fn, Val x, Val *y, PTy rt) {
         args[na] = iconst(wl_line); tags[na] = 0; na = na + 1;
         lo = call_t("pli_math", na, args, tags, &hi);
     }
-    return to_flt(v_flt(lo, hi, ty_flt(TK_FLTBIN, N_FLTBIN)), rt);
+    /* OVERFLOW and UNDERFLOW of the result in its own precision; EXP
+     * is never 0, so a 0 from it is UNDERFLOW too */
+    return flt_check(to_flt(v_flt(lo, hi, ty_flt(TK_FLTBIN, N_FLTBIN)), rt), fn == MF_EXP ? iconst(1) : -1);
 }
 
 static struct { char *name; int fn; int nargs; } math_bifs[] = {
