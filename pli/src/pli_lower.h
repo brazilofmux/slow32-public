@@ -272,13 +272,23 @@ static int const_dec(Ast *e, long long *kv, int *q) {
 }
 
 /* A STATIC image is in the target's representation, not the host's:
- * SLOW-32's words are little-endian and its floats IEEE; an S/370
- * build (PLI_TARGET_S370, pli370) has big-endian words and
- * hexadecimal floats, the latter from its own pli_s370_float_image.
- * Packed decimal and characters are the same bytes on both. */
+ * SLOW-32's words are little-endian, its floats IEEE and its
+ * characters the source's codes; an S/370 build (PLI_TARGET_S370,
+ * pli370) has big-endian words, hexadecimal floats and the system's
+ * character codes, the last two from its own pli_s370_float_image and
+ * pli_s370_char_image.  Packed decimal is the same bytes on both. */
 #ifdef PLI_TARGET_S370
 static void pli_s370_float_image(unsigned char *o, double d, int n);
+static int pli_s370_char_image(int c);
 #endif
+
+static unsigned char image_char(int c) {
+#ifdef PLI_TARGET_S370
+    return (unsigned char)pli_s370_char_image(c & 255);
+#else
+    return (unsigned char)c;
+#endif
+}
 
 static void image_int(unsigned char *o, unsigned int v, int n) {
     int k;
@@ -356,7 +366,7 @@ static void init_static_one(Sym *s, int idx, Ast *item, void *cx) {
             o = 2;
         }
         for (k = 0; k < s->ty.len; k++)
-            ps_ginit_pool[base + o + k] = (unsigned char)(k < item->len ? item->s[k] : ' ');
+            ps_ginit_pool[base + o + k] = image_char(k < item->len ? item->s[k] : ' ');
     }
 }
 
@@ -370,7 +380,7 @@ static void init_static_members(Sym *st, int base) {
         if (m->ty.k == TK_STRUCT) { init_static_members(m, b); continue; }
         if (m->ty.k == TK_CHAR && !m->ty.var) {
             int k;
-            for (k = 0; k < m->size * own_nelem(m); k++) ps_ginit_pool[b + k] = ' ';
+            for (k = 0; k < m->size * own_nelem(m); k++) ps_ginit_pool[b + k] = image_char(' ');
         }
         if (m->at && (m->at->has & AT_INIT)) {
             int save;
@@ -404,7 +414,7 @@ static void init_static(Sym *s, int g) {
     /* the elements not given: zero, and a CHARACTER one blank */
     for (k = 0; k < sz; k++) ps_ginit_pool[ps_ginit_pool_len + k] = 0;
     if (s->ty.k == TK_CHAR && !s->ty.var)
-        for (k = 0; k < sz; k++) ps_ginit_pool[ps_ginit_pool_len + k] = ' ';
+        for (k = 0; k < sz; k++) ps_ginit_pool[ps_ginit_pool_len + k] = image_char(' ');
     init_walk(s, s->at->init, 0, n, init_static_one, NULL);
     ps_ginit_start[g] = ps_ginit_pool_len;
     ps_ginit_count[g] = sz;
