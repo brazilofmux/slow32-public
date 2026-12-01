@@ -14,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
+#include <sys/time.h>
 
 struct pli_file {
     int col;        /* symbols on the current line */
@@ -787,6 +789,158 @@ double pli_math(int fn, double x, double y, int line) {
     return r;
 }
 
+/* --- BIT strings ---
+ *
+ * A bit string is its address and its length in bits, the first bit
+ * the high-order bit of the first byte (as on S/370, and as UNSPEC
+ * shows it).  Results go to a place the caller gives, its length
+ * returned. */
+
+static int bit_get(const unsigned char *a, int i) { return (a[i >> 3] >> (7 - (i & 7))) & 1; }
+
+static void bit_set(unsigned char *a, int i, int v) {
+    if (v) a[i >> 3] = (unsigned char)(a[i >> 3] | (0x80 >> (i & 7)));
+    else a[i >> 3] = (unsigned char)(a[i >> 3] & ~(0x80 >> (i & 7)));
+}
+
+/* & | and exclusive or (G 9.4.2.2, .13, .17): the shorter padded with
+ * zero bits on the right */
+int pli_bitop(int op, unsigned char *r, const unsigned char *a, int al, const unsigned char *b, int bl) {
+    int n;
+    int i;
+    n = al > bl ? al : bl;
+    for (i = 0; i < n; i++) {
+        int x;
+        int y;
+        x = i < al ? bit_get(a, i) : 0;
+        y = i < bl ? bit_get(b, i) : 0;
+        bit_set(r, i, op == 0 ? (x & y) : op == 1 ? (x | y) : (x ^ y));
+    }
+    return n;
+}
+
+void pli_bitnot(unsigned char *r, const unsigned char *a, int n) {
+    int i;
+    for (i = 0; i < n; i++) bit_set(r, i, !bit_get(a, i));
+}
+
+int pli_bitcat(unsigned char *r, const unsigned char *a, int al, const unsigned char *b, int bl) {
+    int i;
+    unsigned char *t;
+    /* b may be r itself in a chain: through a copy */
+    t = malloc((size_t)((al + bl) / 8 + 2));
+    for (i = 0; i < al; i++) bit_set(t, i, bit_get(a, i));
+    for (i = 0; i < bl; i++) bit_set(t, al + i, bit_get(b, i));
+    memcpy(r, t, (size_t)((al + bl + 7) / 8));
+    free(t);
+    return al + bl;
+}
+
+/* the shorter padded with zeros, compared from the left (G 9.4.2.6.1) */
+int pli_bitcmp(const unsigned char *a, int al, const unsigned char *b, int bl) {
+    int n;
+    int i;
+    n = al > bl ? al : bl;
+    for (i = 0; i < n; i++) {
+        int x;
+        int y;
+        x = i < al ? bit_get(a, i) : 0;
+        y = i < bl ? bit_get(b, i) : 0;
+        if (x != y) return x < y ? -1 : 1;
+    }
+    return 0;
+}
+
+/* assignment: cut, or padded with zero bits */
+void pli_bitmove(unsigned char *d, int dl, const unsigned char *s, int sl) {
+    int i;
+    unsigned char t[512];
+    unsigned char *u;
+    /* the source may overlap the target: through a copy */
+    u = sl / 8 + 1 <= (int)sizeof(t) ? t : malloc((size_t)(sl / 8 + 1));
+    for (i = 0; i < sl; i++) bit_set(u, i, bit_get(s, i));
+    for (i = 0; i < dl; i++) bit_set(d, i, i < sl ? bit_get(u, i) : 0);
+    if (u != t) free(u);
+}
+
+/* SUBSTR of a bit string: n bits from bit i (from 0), to r */
+void pli_bitsub(unsigned char *r, const unsigned char *a, int i, int n) {
+    int k;
+    for (k = 0; k < n; k++) bit_set(r, k, bit_get(a, i + k));
+}
+
+/* CONVERT-TO-ARITHMETIC of a bit string (G 9.6.1.7 Case 2): FIXED
+ * BINARY, unsigned; past 32 bits the low ones */
+int pli_bit2int(const unsigned char *a, int n) {
+    unsigned int v;
+    int i;
+    v = 0;
+    for (i = 0; i < n; i++) v = (v << 1) | (unsigned)bit_get(a, i);
+    return (int)v;
+}
+
+/* CONVERT-TO-BIT of an integer (G 9.6.1.4 Case 1): |v| in n bits */
+void pli_int2bit(unsigned char *r, int v, int n) {
+    unsigned int u;
+    int i;
+    u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
+    for (i = n - 1; i >= 0; i--) { bit_set(r, i, (int)(u & 1)); u = u >> 1; }
+}
+
+/* CONVERT-TO-CHARACTER of a bit string: '0' and '1' */
+void pli_bit2char(char *r, const unsigned char *a, int n) {
+    int i;
+    for (i = 0; i < n; i++) r[i] = bit_get(a, i) ? '1' : '0';
+}
+
+/* CONVERT-TO-BIT of characters (Case 3): 0 and 1 only, else the
+ * CONVERSION condition (P4: its standard system action) */
+void pli_char2bit(unsigned char *r, const char *s, int n, int line) {
+    int i;
+    for (i = 0; i < n; i++) {
+        if (s[i] != '0' && s[i] != '1') raise_error("CONVERSION: a character not 0 or 1, to BIT", line);
+        bit_set(r, i, s[i] == '1');
+    }
+}
+
+void pli_put_bits(struct pli_file *f, const unsigned char *a, int n) {
+    char *b;
+    int i;
+    b = malloc((size_t)n + 4);
+    b[0] = '\'';
+    for (i = 0; i < n; i++) b[1 + i] = bit_get(a, i) ? '1' : '0';
+    b[n + 1] = '\'';
+    b[n + 2] = 'B';
+    put_item(f, b, n + 3);
+    free(b);
+}
+
+int pli_bitindex(const unsigned char *a, int al, const unsigned char *b, int bl) {
+    int i;
+    int k;
+    if (bl <= 0 || bl > al) return 0;
+    for (i = 0; i + bl <= al; i++) {
+        for (k = 0; k < bl; k++) if (bit_get(a, i + k) != bit_get(b, k)) break;
+        if (k == bl) return i + 1;
+    }
+    return 0;
+}
+
+/* BOOL(x, y, z) (G 9.5.4.11): bit i is z's bit at 2*x(i) + y(i) */
+int pli_bool(unsigned char *r, const unsigned char *a, int al, const unsigned char *b, int bl, int z) {
+    int n;
+    int i;
+    n = al > bl ? al : bl;
+    for (i = 0; i < n; i++) {
+        int x;
+        int y;
+        x = i < al ? bit_get(a, i) : 0;
+        y = i < bl ? bit_get(b, i) : 0;
+        bit_set(r, i, (z >> (3 - (2 * x + y))) & 1);
+    }
+    return n;
+}
+
 /* --- character strings --- */
 
 /* dst(1:dlen) = src(1:slen), blank-padded or cut (G 7.x ASSIGN) */
@@ -834,6 +988,112 @@ int pli_index(const char *s, int sl, const char *t, int tl) {
     for (i = 0; i + tl <= sl; i++)
         if (memcmp(s + i, t, (size_t)tl) == 0) return i + 1;
     return 0;
+}
+
+/* INDEX, VERIFY, SEARCH with a start (G 9.5.4.37, .83, .62; App. B.8
+ * item 14): positions from 1; 0 for none */
+int pli_index_from(const char *s, int sl, const char *t, int tl, int start) {
+    int r;
+    if (start < 1) start = 1;
+    if (start > sl) return 0;
+    r = pli_index(s + start - 1, sl - start + 1, t, tl);
+    return r ? r + start - 1 : 0;
+}
+
+/* VERIFY (want 0): the first character not in c; SEARCH (want 1): the
+ * first in c */
+int pli_verify(const char *s, int sl, const char *c, int cl, int start, int want) {
+    int i;
+    if (start < 1) start = 1;
+    for (i = start - 1; i < sl; i++)
+        if ((memchr(c, s[i], (size_t)(cl > 0 ? cl : 0)) != NULL) == want) return i + 1;
+    return 0;
+}
+
+int pli_tally(const char *s, int sl, const char *t, int tl) {
+    int i;
+    int n;
+    if (sl <= 0 || tl <= 0) return 0;
+    n = 0;
+    for (i = 0; i + tl <= sl; i++)
+        if (memcmp(s + i, t, (size_t)tl) == 0) n = n + 1;
+    return n;
+}
+
+/* TRANSLATE(s, to, from) (G 9.5.4.78): each character of s found in
+ * from (its first place) becomes to's character there, to padded with
+ * blanks; from absent (fl < 0) is COLLATE(), every code in order */
+void pli_translate(char *r, const char *s, int sl, const char *to, int tl, const char *from, int fl) {
+    int i;
+    for (i = 0; i < sl; i++) {
+        int k;
+        unsigned char c;
+        c = (unsigned char)s[i];
+        if (fl < 0) k = c;
+        else {
+            const char *p;
+            p = memchr(from, c, (size_t)fl);
+            k = p ? (int)(p - from) : -1;
+        }
+        r[i] = k < 0 ? (char)c : (k < tl ? to[k] : ' ');
+    }
+}
+
+int pli_copy(char *r, const char *s, int sl, int n, int line) {
+    int i;
+    if (n < 0) raise_error("COPY with a negative count", line);
+    for (i = 0; i < n; i++) memmove(r + i * sl, s, (size_t)sl);
+    return n * sl;
+}
+
+void pli_reverse(char *r, const char *s, int sl) {
+    int i;
+    char *t;
+    t = malloc((size_t)sl + 1);
+    for (i = 0; i < sl; i++) t[i] = s[sl - 1 - i];
+    memcpy(r, t, (size_t)sl);
+    free(t);
+}
+
+/* TRIM(s, la, ra) (G 9.5.4.79): leading characters in la, trailing in
+ * ra, removed; the result moved to r, its length returned */
+int pli_trim(char *r, const char *s, int sl, const char *la, int lal, const char *ra, int ral) {
+    int b;
+    int e;
+    b = 0;
+    e = sl;
+    while (b < e && memchr(la, s[b], (size_t)lal)) b = b + 1;
+    while (e > b && memchr(ra, s[e - 1], (size_t)ral)) e = e - 1;
+    memmove(r, s + b, (size_t)(e - b));
+    return e - b;
+}
+
+/* HIGH(n), LOW(n), COLLATE(): the collating sequence is the target's
+ * codes, 0 to 255 (G 1.5.2 item 14) */
+void pli_fill(char *r, int n, int c) {
+    if (n > 0) memset(r, c, (size_t)n);
+}
+
+void pli_collate(char *r) {
+    int i;
+    for (i = 0; i < 256; i++) r[i] = (char)i;
+}
+
+/* DATE, TIME, DATETIME (G 9.5.4.20, .77, .21): yymmdd, hhmmssttt
+ * (nine characters: G 1.5.2 item 12), yyyymmddhhmmssttt */
+void pli_datetime(char *r, int which) {
+    struct timeval tv;
+    struct tm *t;
+    time_t now;
+    char b[32];
+    gettimeofday(&tv, NULL);
+    now = (time_t)tv.tv_sec;
+    t = localtime(&now);
+    snprintf(b, sizeof(b), "%04d%02d%02d%02d%02d%02d%03d", t->tm_year + 1900, t->tm_mon + 1, t->tm_mday,
+             t->tm_hour, t->tm_min, t->tm_sec, (int)(tv.tv_usec / 1000));
+    if (which == 0) memcpy(r, b + 2, 6);
+    else if (which == 1) memcpy(r, b + 8, 9);
+    else memcpy(r, b, 17);
 }
 
 /* --- the program --- */

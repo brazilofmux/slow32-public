@@ -20,6 +20,7 @@ typedef struct {
     PTy t;
     int len;    /* a string's length (HIR value) */
     int vhi;    /* a long float's high word */
+    int mem;    /* a bit string in memory (else BIT(1) as 0 or 1) */
     int isk;    /* a constant, known now: kv */
     long long kv;   /* its value, scaled by t.q */
 } Val;
@@ -56,6 +57,16 @@ static int flt_compare(int op, Val x, Val y);
 static Val ex_power(Val x, Val y);
 static Val flt_const(double d, PTy t);
 static PTy ty_flt(int k, int p);
+static Val bit_const(Ast *e);
+static int bit_reg(Val x);
+static Val bit_logic(int op, Val x, Val y);
+static Val bit_not(Val x);
+static Val bit_cat(Val x, Val y);
+static int bit_compare(int op, Val x, Val y);
+static Val bit_to_char(Val x);
+static Val bit_to_fix(Val x);
+static void bit_store(int addr, PTy t, Val x);
+static Val v_bitmem(int addr, int lenv, int slen);
 
 /* --- per function --------------------------------------------------- */
 
@@ -293,12 +304,18 @@ static void init_static_one(Sym *s, int idx, Ast *item, void *cx) {
     if (s->ty.k == TK_FIXBIN || s->ty.k == TK_BIT) {
         int v;
         int k;
-        if (s->ty.k == TK_BIT && item->k == E_BSTR) v = item->s[0] == '1';
-        else if (!const_int(item, &v)) {
+        if (s->ty.k == TK_BIT && item->k == E_BSTR) {
+            int i;
+            for (i = 0; i < sz; i++) ps_ginit_pool[base + i] = 0;
+            for (i = 0; i < item->len && i < s->ty.len; i++)
+                if (item->s[i] == '1') ps_ginit_pool[base + (i >> 3)] |= (unsigned char)(0x80 >> (i & 7));
+            return;
+        }
+        if (!const_int(item, &v)) {
             pl_error_at(item->line, "STATIC INITIAL takes constants");
             return;
         }
-        if (s->ty.k == TK_BIT) ps_ginit_pool[base] = (unsigned char)v;
+        if (s->ty.k == TK_BIT) ps_ginit_pool[base] = (unsigned char)(v ? 0x80 : 0);
         else image_int(ps_ginit_pool + base, (unsigned)v, sz);
     } else if (s->ty.k == TK_FLTBIN || s->ty.k == TK_FLTDEC) {
         double d;
@@ -418,7 +435,10 @@ static Val load_at(int addr, PTy t, Sym *s) {
         r.v = hi_emit(HI_LOAD, t.p <= 15 ? TY_SHORT : TY_INT, addr, -1, 0, NULL);
         break;
     case TK_BIT:
-        r.v = hi_emit(HI_LOAD, TY_CHAR | TY_UNSIGNED, addr, -1, 0, NULL);
+        if (t.len == 1) {
+            r.v = hi_emit(HI_LOAD, TY_CHAR | TY_UNSIGNED, addr, -1, 0, NULL);
+            r.v = bin(HI_SRL, r.v, iconst(7));
+        } else return v_bitmem(addr, iconst(t.len), t.len);
         break;
     case TK_FIXDEC:
         r.v = addr;          /* packed, in place */
@@ -455,6 +475,7 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
     char m[200];
     char a[64];
     char b[64];
+    if (x.t.k == TK_BIT && ty_arith(t)) x = bit_to_fix(x);
     switch (t.k) {
     case TK_FIXBIN:
         if (!ty_arith(x.t)) {
@@ -506,17 +527,11 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
         }
         return;
     case TK_BIT:
-        if (x.t.k != TK_BIT) {
-            ty_name(x.t, a);
-            sprintf(m, "%s to BIT(1) is not yet taken (P2)", a);
-            w_error(m);
-            return;
-        }
-        hi_emit(HI_STORE, TY_CHAR, addr, x.v, 0, NULL);
+        bit_store(addr, t, x);
         return;
     case TK_CHAR:
         if (x.t.k != TK_CHAR) {
-            if (ty_arith(x.t)) x = to_char_val(x);
+            if (ty_arith(x.t) || x.t.k == TK_BIT) x = to_char_val(x);
             else {
                 ty_name(x.t, a);
                 sprintf(m, "%s to CHARACTER is not yet taken (P2)", a);
@@ -648,6 +663,7 @@ static int dec_addr(Val *x) {
 static int to_int(Val x) {
     if (x.t.k == TK_FIXBIN) return x.v;
     if (ty_float(x.t)) return flt_to_int(x);
+    if (x.t.k == TK_BIT) return bit_to_fix(x).v;
     if (x.t.k == TK_FIXDEC) {
         if (x.isk) return iconst((int)(x.kv / pow10ll(x.t.q)));
         return call2("pli_dec2int", dec_addr(&x), ddesc(x.t));
@@ -869,6 +885,7 @@ static Val to_char_val(Val x) {
     PTy d;
     int buf;
     if (ty_float(x.t)) return flt_to_char(x);
+    if (x.t.k == TK_BIT) return bit_to_char(x);
     d = x.t.k == TK_FIXBIN ? ty_conv_fixed(x.t, TK_FIXDEC) : x.t;
     buf = char_temp(d.p + 3);
     if (x.t.k == TK_FIXDEC) call3("pli_dec2char", buf, dec_addr(&x), ddesc(x.t));
@@ -987,7 +1004,7 @@ static Val ex_compare(int op, Val x, Val y) {
         return v_bit(bin(cmp_op(op), c, iconst(0)));
     }
     if (x.t.k == TK_BIT && y.t.k == TK_BIT)
-        return v_bit(bin(cmp_op(op), x.v, y.v));
+        return v_bit(bit_compare(op, x, y));
     ty_name(x.t, a); ty_name(y.t, b);
     if (ty_arith(x.t) && ty_arith(y.t)) sprintf(m, "comparing %s with %s is not yet taken (P2)", a, b);
     else sprintf(m, "%s and %s are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)", a, b);
@@ -1022,9 +1039,9 @@ static Val ex_cat(Val x, Val y) {
     Val r;
     int n;
     int buf;
+    if (x.t.k == TK_BIT && y.t.k == TK_BIT) return bit_cat(x, y);
     if (x.t.k != TK_CHAR || y.t.k != TK_CHAR) {
-        if (x.t.k == TK_BIT || y.t.k == TK_BIT) w_error("|| of BIT strings is not yet taken (P2)");
-        else w_error("|| takes character strings in Subset G (G App. D.7.2)");
+        w_error("|| takes two character strings or two bit strings in Subset G (G App. D.7.2)");
         return v_bad();
     }
     n = -1;
@@ -1060,14 +1077,13 @@ static Val ex(Ast *e) {
         return r;
     }
     case E_BSTR:
-        if (e->len != 1) { w_error("BIT strings longer than one are not yet taken (P2)"); return v_bit(iconst(0)); }
-        return v_bit(iconst(e->s[0] == '1'));
+        return bit_const(e);
     case E_REF: return ex_ref(e);
     case E_UN:
         x = ex(e->x);
         if (e->op == T_NOT) {
             if (!need_bit(x, "^")) return v_bit(iconst(0));
-            return v_bit(bin(HI_XOR, x.v, iconst(1)));
+            return bit_not(x);
         }
         if (!need_arith(x, e->op == T_MINUS ? "prefix -" : "prefix +")) return v_bad();
         if (e->op == T_MINUS) return ex_neg(x);
@@ -1088,7 +1104,7 @@ static Val ex(Ast *e) {
             return ex_cat(x, y);
         case T_AND: case T_OR: case T_NOT:
             if (!need_bit(x, "a logical operator") || !need_bit(y, "a logical operator")) return v_bit(iconst(0));
-            return v_bit(bin(e->op == T_AND ? HI_AND : e->op == T_OR ? HI_OR : HI_XOR, x.v, y.v));
+            return bit_logic(e->op, x, y);
         default:
             if (is_cmp(e->op)) return ex_compare(e->op, x, y);
         }
@@ -1108,7 +1124,7 @@ static int truth(Ast *e) {
     save = dyn_begin();
     x = ex(e);
     dyn_end(save);
-    if (x.t.k != TK_BIT) {
+    if (x.t.k != TK_BIT || (x.mem && x.t.len != 1)) {
         char m[160];
         char a[64];
         ty_name(x.t, a);
@@ -1116,5 +1132,5 @@ static int truth(Ast *e) {
         w_error(m);
         return iconst(0);
     }
-    return x.v;
+    return bit_reg(x);
 }

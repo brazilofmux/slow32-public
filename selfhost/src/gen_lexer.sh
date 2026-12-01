@@ -8,8 +8,10 @@ set -euo pipefail
 #   - Duff's device pattern (nested switch fix)
 #   - const qualifier (p_btype skips it)
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# ragel runs here with relative names, so the output's #line directives
+# name the .rl relatively, not by a path on one machine.
+cd "$(dirname "$0")"
 
-ragel -G2 -o "$SCRIPT_DIR/c_lexer_gen.c" "$SCRIPT_DIR/c_lexer.rl"
+ragel -G2 -o c_lexer_gen.c c_lexer.rl
 
-echo "Generated: $(wc -l < "$SCRIPT_DIR/c_lexer_gen.c") lines, $(wc -c < "$SCRIPT_DIR/c_lexer_gen.c") bytes"
+echo "Generated: $(wc -l < c_lexer_gen.c) lines, $(wc -c < c_lexer_gen.c) bytes"

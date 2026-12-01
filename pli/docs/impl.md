@@ -10,6 +10,8 @@ is not decided yet.  "S/370" is pli370's answer where it differs.
 | 1 | Restrictions on the size of constructs | identifiers: no limit below 31; external names: 8 characters, the S/370 linkage editor's (checked on SLOW-32 too, so a program means the same on both); 15 dimensions |
 | 2 | Case mapping of identifiers | identifiers are folded to upper case: `abc` and `ABC` are one name |
 | 3 | External names from identifiers | the OPTIONS(MAIN) procedure links by its name; an internal procedure as `HOST.NAME`, local to the object |
+| 10, 11 | UNSPEC | a variable's storage as it is in memory, from its first byte's high-order bit: on SLOW-32 a word's low-order byte first (little-endian); S/370's are big-endian |
+| 12 | Length of TIME and DATETIME | TIME is hhmmssttt, 9 characters; DATETIME yyyymmddhhmmssttt, 17 |
 | 13 | Extralingual characters | `$ @ #` are letters in identifiers (PL/I (F)'s); NOT is also `~` and `¬`, OR also `!` and `¦` |
 | 14 | Collating sequence | the target's character codes: ASCII on SLOW-32, EBCDIC on S/370 |
 | 17 | Default precisions | FIXED BINARY(15), FIXED DECIMAL(5,0), FLOAT BINARY(21), FLOAT DECIMAL(6) -- PL/I (F)'s |
@@ -28,8 +30,9 @@ anyone who looks at memory): FIXED BINARY(p) is a halfword for p <= 15
 and a word otherwise, as on S/370; FIXED DECIMAL(p,q) is packed
 decimal, p/2+1 bytes with the sign (C or D) in the last half-byte, as
 on S/370; FLOAT is 4 or 8 bytes by its size; CHARACTER(n) is n bytes; CHARACTER
-VARYING a halfword length and then the characters; BIT(1) a byte
-(BIT(n) is P2's).  Arrays are row-major, the last subscript varying
+VARYING a halfword length and then the characters; BIT(n) (n+7)/8 bytes, its first bit the
+high-order bit of the first byte (BIT(1) is 0x80 or 0), arrays of BIT
+elements a byte boundary each.  Arrays are row-major, the last subscript varying
 fastest.
 
 A function returning FIXED DECIMAL is given the address of its

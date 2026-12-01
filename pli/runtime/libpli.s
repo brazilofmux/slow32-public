@@ -1620,8 +1620,8 @@ pli_dec:                                # @pli_dec
 	jal r31, fflush
 	lui r1, %hi(stderr)
 	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.17)
-	addi r4, r4, %lo(.L.str.17)
+	lui r4, %hi(.L.str.20)
+	addi r4, r4, %lo(.L.str.20)
 	lui r5, %hi(.L.str.14)
 	addi r5, r5, %lo(.L.str.14)
 	add r6, r13, r0
@@ -3895,8 +3895,8 @@ raise_error:                            # @raise_error
 	jal r31, fflush
 	lui r1, %hi(stderr)
 	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.17)
-	addi r4, r4, %lo(.L.str.17)
+	lui r4, %hi(.L.str.20)
+	addi r4, r4, %lo(.L.str.20)
 	add r5, r12, r0
 	add r6, r11, r0
 	jal r31, fprintf
@@ -3905,6 +3905,851 @@ raise_error:                            # @raise_error
 	jal r31, exit
 .Lfunc_end24:
 	.size	raise_error, .Lfunc_end24-raise_error
+                                        # -- End function
+	.globl	pli_bitop                       # -- Begin function pli_bitop
+	.p2align	2
+	.type	pli_bitop,@function
+pli_bitop:                              # @pli_bitop
+# %bb.0:
+	addi sp, sp, -48
+	stw sp+0, lr
+	stw sp+44, r11
+	stw sp+40, r12
+	stw sp+36, r13
+	stw sp+32, r14
+	stw sp+28, r15
+	stw sp+24, r16
+	stw sp+20, r17
+	stw sp+16, r18
+	xor r1, r6, r8
+	sgt r9, r6, r8
+	sub r9, r0, r9
+	and r1, r1, r9
+	xor r1, r8, r1
+	addi r9, r0, 1
+	blt r1, r9, .LBB25_12
+.LBB25_1:
+	addi r10, r0, -1
+	addi lr, r0, 0
+	addi r11, r0, -129
+	addi r12, r0, 128
+	add r13, r0, r0
+	jal r0, .LBB25_4
+.LBB25_2:
+	or  r15, r16, r15
+.LBB25_3:
+	seq r15, r15, lr
+	add r14, r4, r14
+	ldbu r16, r14+0
+	andi r17, r13, 7
+	sra r18, r11, r17
+	and r18, r16, r18
+	srl r17, r12, r17
+	or  r16, r16, r17
+	xor r17, r18, r16
+	sub r15, r0, r15
+	and r15, r17, r15
+	xor r15, r16, r15
+	stb r14+0, r15
+	addi r13, r13, 1
+	beq r1, r13, .LBB25_12
+.LBB25_4:
+	srli r14, r13, 3
+	bge r13, r6, .LBB25_7
+.LBB25_5:
+	xor r15, r13, r10
+	add r16, r5, r14
+	ldbu r16, r16+0
+	andi r15, r15, 7
+	srl r15, r16, r15
+	andi r15, r15, 1
+	bge r13, r8, .LBB25_8
+.LBB25_6:
+	xor r16, r13, r10
+	add r17, r7, r14
+	ldbu r17, r17+0
+	andi r16, r16, 7
+	srl r16, r17, r16
+	andi r16, r16, 1
+	bne r3, r9, .LBB25_9
+	jal r0, .LBB25_2
+.LBB25_7:
+	add r15, r0, r0
+	blt r13, r8, .LBB25_6
+.LBB25_8:
+	add r16, r0, r0
+	beq r3, r9, .LBB25_2
+.LBB25_9:
+	bne r3, r0, .LBB25_11
+.LBB25_10:
+	and r15, r16, r15
+	jal r0, .LBB25_3
+.LBB25_11:
+	xor r15, r16, r15
+	jal r0, .LBB25_3
+.LBB25_12:
+	ldw r18, sp+16
+	ldw r17, sp+20
+	ldw r16, sp+24
+	ldw r15, sp+28
+	ldw r14, sp+32
+	ldw r13, sp+36
+	ldw r12, sp+40
+	ldw r11, sp+44
+	ldw lr, sp+0
+	addi sp, sp, 48
+	jalr r0, r31, 0
+.Lfunc_end25:
+	.size	pli_bitop, .Lfunc_end25-pli_bitop
+                                        # -- End function
+	.globl	pli_bitnot                      # -- Begin function pli_bitnot
+	.p2align	2
+	.type	pli_bitnot,@function
+pli_bitnot:                             # @pli_bitnot
+# %bb.0:
+	addi sp, sp, -32
+	stw sp+0, lr
+	stw sp+28, r11
+	stw sp+24, r12
+	addi r1, r0, 1
+	blt r5, r1, .LBB26_3
+.LBB26_1:
+	addi r1, r0, 128
+	addi r6, r0, 0
+	addi r7, r0, -129
+	add r8, r0, r0
+.LBB26_2:
+	srli r9, r8, 3
+	add r10, r4, r9
+	ldbu r10, r10+0
+	andi lr, r8, 7
+	srl r11, r1, lr
+	and r10, r11, r10
+	seq r10, r10, r6
+	add r9, r3, r9
+	ldbu r12, r9+0
+	sra lr, r7, lr
+	and lr, r12, lr
+	or  r11, r12, r11
+	xor r11, r11, lr
+	sub r10, r0, r10
+	and r10, r11, r10
+	xor r10, lr, r10
+	stb r9+0, r10
+	addi r8, r8, 1
+	bne r5, r8, .LBB26_2
+.LBB26_3:
+	ldw r12, sp+24
+	ldw r11, sp+28
+	ldw lr, sp+0
+	addi sp, sp, 32
+	jalr r0, r31, 0
+.Lfunc_end26:
+	.size	pli_bitnot, .Lfunc_end26-pli_bitnot
+                                        # -- End function
+	.globl	pli_bitcat                      # -- Begin function pli_bitcat
+	.p2align	2
+	.type	pli_bitcat,@function
+pli_bitcat:                             # @pli_bitcat
+# %bb.0:
+	addi sp, sp, -48
+	stw sp+0, lr
+	stw sp+44, r11
+	stw sp+40, r12
+	stw sp+36, r13
+	stw sp+32, r14
+	stw sp+28, r15
+	stw sp+24, r16
+	stw sp+20, r17
+	add r13, r7, r0
+	add r14, r6, r0
+	add r16, r5, r0
+	add r17, r4, r0
+	add r12, r3, r0
+	add r11, r7, r5
+	srai r1, r11, 31
+	srli r1, r1, 29
+	add r1, r11, r1
+	srai r1, r1, 3
+	addi r3, r1, 2
+	jal r31, malloc
+	add r15, r1, r0
+	addi r4, r0, 1
+	addi r1, r0, 128
+	addi r3, r0, 0
+	blt r16, r4, .LBB27_3
+.LBB27_1:
+	addi r5, r0, -129
+	add r6, r0, r0
+.LBB27_2:
+	srli r7, r6, 3
+	add r8, r17, r7
+	ldbu r8, r8+0
+	andi r9, r6, 7
+	srl r10, r1, r9
+	and r8, r10, r8
+	seq r8, r8, r3
+	add r7, r15, r7
+	ldbu lr, r7+0
+	sra r9, r5, r9
+	and r9, lr, r9
+	or  r10, lr, r10
+	xor r9, r9, r10
+	sub r8, r0, r8
+	and r8, r9, r8
+	xor r8, r10, r8
+	stb r7+0, r8
+	addi r6, r6, 1
+	bne r16, r6, .LBB27_2
+.LBB27_3:
+	blt r13, r4, .LBB27_6
+.LBB27_4:
+	addi r4, r0, -129
+	add r5, r0, r0
+.LBB27_5:
+	add r6, r16, r5
+	srli r7, r5, 3
+	add r7, r14, r7
+	ldbu r7, r7+0
+	andi r8, r5, 7
+	sll r7, r7, r8
+	andi r7, r7, 128
+	seq r7, r7, r3
+	srai r8, r6, 3
+	add r8, r15, r8
+	ldbu r9, r8+0
+	andi r6, r6, 7
+	sra r10, r4, r6
+	and r10, r9, r10
+	srl r6, r1, r6
+	or  r6, r9, r6
+	xor r9, r10, r6
+	sub r7, r0, r7
+	and r7, r9, r7
+	xor r6, r6, r7
+	stb r8+0, r6
+	addi r5, r5, 1
+	bne r13, r5, .LBB27_5
+.LBB27_6:
+	addi r1, r11, 7
+	srai r3, r1, 31
+	srli r3, r3, 29
+	add r1, r1, r3
+	srai r5, r1, 3
+	add r3, r12, r0
+	add r4, r15, r0
+	jal r31, memcpy
+	add r3, r15, r0
+	jal r31, free
+	add r1, r11, r0
+	ldw r17, sp+20
+	ldw r16, sp+24
+	ldw r15, sp+28
+	ldw r14, sp+32
+	ldw r13, sp+36
+	ldw r12, sp+40
+	ldw r11, sp+44
+	ldw lr, sp+0
+	addi sp, sp, 48
+	jalr r0, r31, 0
+.Lfunc_end27:
+	.size	pli_bitcat, .Lfunc_end27-pli_bitcat
+                                        # -- End function
+	.globl	pli_bitcmp                      # -- Begin function pli_bitcmp
+	.p2align	2
+	.type	pli_bitcmp,@function
+pli_bitcmp:                             # @pli_bitcmp
+# %bb.0:
+	addi sp, sp, -32
+	stw sp+0, lr
+	stw sp+28, r11
+	xor r1, r4, r6
+	sgt r7, r4, r6
+	sub r7, r0, r7
+	and r1, r1, r7
+	xor r1, r6, r1
+	addi r7, r0, 1
+	blt r1, r7, .LBB28_9
+.LBB28_1:
+	addi r7, r0, -1
+	add r8, r0, r0
+	jal r0, .LBB28_4
+.LBB28_2:
+	add lr, r5, lr
+	ldbu lr, lr+0
+	andi r10, r10, 7
+	srl r10, lr, r10
+	andi r10, r10, 1
+	bne r9, r10, .LBB28_8
+.LBB28_3:
+	addi r8, r8, 1
+	beq r1, r8, .LBB28_9
+.LBB28_4:
+	xor r10, r8, r7
+	srli lr, r8, 3
+	bge r8, r4, .LBB28_6
+.LBB28_5:
+	add r9, r3, lr
+	ldbu r9, r9+0
+	andi r11, r10, 7
+	srl r9, r9, r11
+	andi r9, r9, 1
+	blt r8, r6, .LBB28_2
+	jal r0, .LBB28_7
+.LBB28_6:
+	add r9, r0, r0
+	blt r8, r6, .LBB28_2
+.LBB28_7:
+	add r10, r0, r0
+	beq r9, r10, .LBB28_3
+.LBB28_8:
+	sltu r1, r9, r10
+	sub r1, r0, r1
+	ori  r1, r1, 1
+	jal r0, .LBB28_10
+.LBB28_9:
+	add r1, r0, r0
+.LBB28_10:
+	ldw r11, sp+28
+	ldw lr, sp+0
+	addi sp, sp, 32
+	jalr r0, r31, 0
+.Lfunc_end28:
+	.size	pli_bitcmp, .Lfunc_end28-pli_bitcmp
+                                        # -- End function
+	.globl	pli_bitmove                     # -- Begin function pli_bitmove
+	.p2align	2
+	.type	pli_bitmove,@function
+pli_bitmove:                            # @pli_bitmove
+# %bb.0:
+	addi sp, sp, -560
+	stw sp+0, lr
+	stw sp+556, r11
+	stw sp+552, r12
+	stw sp+548, r13
+	stw sp+544, r14
+	stw sp+540, r15
+	add r11, r6, r0
+	add r14, r5, r0
+	add r12, r4, r0
+	add r13, r3, r0
+	lui r1, 1
+	addi r3, sp, 28
+	addi r15, r0, 1
+	bge r6, r1, .LBB29_2
+.LBB29_1:
+	bge r11, r15, .LBB29_3
+	jal r0, .LBB29_5
+.LBB29_2:
+	srli r1, r11, 3
+	addi r3, r1, 1
+	jal r31, malloc
+	add r3, r1, r0
+.LBB29_3:
+	addi r1, r0, 128
+	addi r4, r0, 0
+	addi r5, r0, -129
+	add r6, r0, r0
+.LBB29_4:
+	srli r7, r6, 3
+	add r8, r14, r7
+	ldbu r8, r8+0
+	andi r9, r6, 7
+	srl r10, r1, r9
+	and r8, r10, r8
+	seq r8, r8, r4
+	add r7, r3, r7
+	ldbu lr, r7+0
+	sra r9, r5, r9
+	and r9, lr, r9
+	or  r10, lr, r10
+	xor r9, r9, r10
+	sub r8, r0, r8
+	and r8, r9, r8
+	xor r8, r10, r8
+	stb r7+0, r8
+	addi r6, r6, 1
+	bne r11, r6, .LBB29_4
+.LBB29_5:
+	blt r12, r15, .LBB29_11
+.LBB29_6:
+	addi r1, r0, 128
+	addi r4, r0, 0
+	addi r5, r0, -129
+	add r6, r0, r0
+	jal r0, .LBB29_9
+.LBB29_7:
+	add r8, r3, r7
+	ldbu r8, r8+0
+	andi r9, r6, 7
+	srl r10, r1, r9
+	and r8, r10, r8
+	seq r8, r8, r4
+	add r7, r13, r7
+	ldbu lr, r7+0
+	sra r9, r5, r9
+	and r9, lr, r9
+	or  r10, lr, r10
+	xor r9, r9, r10
+	sub r8, r0, r8
+	and r8, r9, r8
+	xor r8, r10, r8
+.LBB29_8:
+	stb r7+0, r8
+	addi r6, r6, 1
+	beq r12, r6, .LBB29_11
+.LBB29_9:
+	srli r7, r6, 3
+	blt r6, r11, .LBB29_7
+.LBB29_10:
+	andi r8, r6, 7
+	add r7, r13, r7
+	ldbu r9, r7+0
+	sra r8, r5, r8
+	and r8, r9, r8
+	jal r0, .LBB29_8
+.LBB29_11:
+	addi r1, sp, 28
+	beq r3, r1, .LBB29_13
+.LBB29_12:
+	jal r31, free
+.LBB29_13:
+	ldw r15, sp+540
+	ldw r14, sp+544
+	ldw r13, sp+548
+	ldw r12, sp+552
+	ldw r11, sp+556
+	ldw lr, sp+0
+	addi sp, sp, 560
+	jalr r0, r31, 0
+.Lfunc_end29:
+	.size	pli_bitmove, .Lfunc_end29-pli_bitmove
+                                        # -- End function
+	.globl	pli_bitsub                      # -- Begin function pli_bitsub
+	.p2align	2
+	.type	pli_bitsub,@function
+pli_bitsub:                             # @pli_bitsub
+# %bb.0:
+	addi sp, sp, -32
+	stw sp+0, lr
+	stw sp+28, r11
+	stw sp+24, r12
+	stw sp+20, r13
+	addi r1, r0, 1
+	blt r6, r1, .LBB30_3
+.LBB30_1:
+	addi r1, r0, 0
+	addi r7, r0, -129
+	addi r8, r0, 128
+	add r9, r0, r0
+.LBB30_2:
+	add r10, r5, r9
+	srai lr, r10, 3
+	add lr, r4, lr
+	ldbu lr, lr+0
+	andi r10, r10, 7
+	sll r10, lr, r10
+	andi r10, r10, 128
+	seq r10, r10, r1
+	srli lr, r9, 3
+	add lr, r3, lr
+	ldbu r11, lr+0
+	andi r12, r9, 7
+	sra r13, r7, r12
+	and r13, r11, r13
+	srl r12, r8, r12
+	or  r11, r11, r12
+	xor r12, r13, r11
+	sub r10, r0, r10
+	and r10, r12, r10
+	xor r10, r11, r10
+	stb lr+0, r10
+	addi r9, r9, 1
+	bne r6, r9, .LBB30_2
+.LBB30_3:
+	ldw r13, sp+20
+	ldw r12, sp+24
+	ldw r11, sp+28
+	ldw lr, sp+0
+	addi sp, sp, 32
+	jalr r0, r31, 0
+.Lfunc_end30:
+	.size	pli_bitsub, .Lfunc_end30-pli_bitsub
+                                        # -- End function
+	.globl	pli_bit2int                     # -- Begin function pli_bit2int
+	.p2align	2
+	.type	pli_bit2int,@function
+pli_bit2int:                            # @pli_bit2int
+# %bb.0:
+	addi r1, r0, 1
+	blt r4, r1, .LBB31_3
+.LBB31_1:
+	addi r5, r0, -1
+	add r6, r0, r0
+	add r1, r0, r0
+.LBB31_2:
+	slli r1, r1, 1
+	xor r7, r6, r5
+	srli r8, r6, 3
+	add r8, r3, r8
+	ldbu r8, r8+0
+	andi r7, r7, 7
+	srl r7, r8, r7
+	andi r7, r7, 1
+	or  r1, r7, r1
+	addi r6, r6, 1
+	bne r4, r6, .LBB31_2
+	jal r0, .LBB31_4
+.LBB31_3:
+	add r1, r0, r0
+.LBB31_4:
+	jalr r0, r31, 0
+.Lfunc_end31:
+	.size	pli_bit2int, .Lfunc_end31-pli_bit2int
+                                        # -- End function
+	.globl	pli_int2bit                     # -- Begin function pli_int2bit
+	.p2align	2
+	.type	pli_int2bit,@function
+pli_int2bit:                            # @pli_int2bit
+# %bb.0:
+	addi sp, sp, -32
+	stw sp+0, lr
+	stw sp+28, r11
+	stw sp+24, r12
+	addi r1, r0, 1
+	blt r5, r1, .LBB32_3
+.LBB32_1:
+	srai r6, r4, 31
+	xor r4, r4, r6
+	sub r4, r4, r6
+	addi r5, r5, 1
+	addi r6, r0, 0
+	addi r7, r0, -129
+	addi r8, r0, 128
+.LBB32_2:
+	addi r9, r5, -2
+	andi r10, r4, 1
+	seq r10, r10, r6
+	srli lr, r9, 3
+	add lr, r3, lr
+	ldbu r11, lr+0
+	andi r9, r9, 7
+	sra r12, r7, r9
+	and r12, r11, r12
+	srl r9, r8, r9
+	or  r9, r11, r9
+	xor r11, r12, r9
+	sub r10, r0, r10
+	and r10, r11, r10
+	xor r9, r9, r10
+	stb lr+0, r9
+	srli r4, r4, 1
+	addi r5, r5, -1
+	bgtu r5, r1, .LBB32_2
+.LBB32_3:
+	ldw r12, sp+24
+	ldw r11, sp+28
+	ldw lr, sp+0
+	addi sp, sp, 32
+	jalr r0, r31, 0
+.Lfunc_end32:
+	.size	pli_int2bit, .Lfunc_end32-pli_int2bit
+                                        # -- End function
+	.globl	pli_bit2char                    # -- Begin function pli_bit2char
+	.p2align	2
+	.type	pli_bit2char,@function
+pli_bit2char:                           # @pli_bit2char
+# %bb.0:
+	addi r1, r0, 1
+	blt r5, r1, .LBB33_3
+.LBB33_1:
+	addi r1, r0, 0
+	add r6, r0, r0
+.LBB33_2:
+	srli r7, r6, 3
+	add r7, r4, r7
+	ldbu r7, r7+0
+	andi r8, r6, 7
+	sll r7, r7, r8
+	andi r7, r7, 128
+	seq r7, r7, r1
+	xori r7, r7, 49
+	add r8, r3, r6
+	stb r8+0, r7
+	addi r6, r6, 1
+	bne r5, r6, .LBB33_2
+.LBB33_3:
+	jalr r0, r31, 0
+.Lfunc_end33:
+	.size	pli_bit2char, .Lfunc_end33-pli_bit2char
+                                        # -- End function
+	.globl	pli_char2bit                    # -- Begin function pli_char2bit
+	.p2align	2
+	.type	pli_char2bit,@function
+pli_char2bit:                           # @pli_char2bit
+# %bb.0:
+	addi sp, sp, -32
+	stw sp+0, lr
+	stw sp+28, r11
+	stw sp+24, r12
+	stw sp+20, r13
+	stw sp+16, r14
+	addi r1, r0, 1
+	blt r5, r1, .LBB34_4
+.LBB34_1:
+	addi r1, r0, 48
+	addi r7, r0, 49
+	addi r8, r0, -129
+	addi r9, r0, 128
+	add r10, r0, r0
+.LBB34_2:
+	add lr, r4, r10
+	ldbu lr, lr+0
+	andi r11, lr, 254
+	bne r11, r1, .LBB34_5
+.LBB34_3:
+	seq lr, lr, r7
+	srli r11, r10, 3
+	add r11, r3, r11
+	ldbu r12, r11+0
+	andi r13, r10, 7
+	sra r14, r8, r13
+	and r14, r12, r14
+	srl r13, r9, r13
+	or  r12, r12, r13
+	xor r12, r12, r14
+	sub lr, r0, lr
+	and lr, r12, lr
+	xor lr, r14, lr
+	stb r11+0, lr
+	addi r10, r10, 1
+	bne r5, r10, .LBB34_2
+.LBB34_4:
+	ldw r14, sp+16
+	ldw r13, sp+20
+	ldw r12, sp+24
+	ldw r11, sp+28
+	ldw lr, sp+0
+	addi sp, sp, 32
+	jalr r0, r31, 0
+.LBB34_5:
+	lui r1, %hi(stdout)
+	ldw r3, r1+%lo(stdout)
+	add r11, r6, r0
+	jal r31, fflush
+	lui r1, %hi(stderr)
+	ldw r3, r1+%lo(stderr)
+	lui r4, %hi(.L.str.20)
+	addi r4, r4, %lo(.L.str.20)
+	lui r5, %hi(.L.str.15)
+	addi r5, r5, %lo(.L.str.15)
+	add r6, r11, r0
+	jal r31, fprintf
+	jal r31, pli_finish
+	addi r3, r0, 1
+	jal r31, exit
+.Lfunc_end34:
+	.size	pli_char2bit, .Lfunc_end34-pli_char2bit
+                                        # -- End function
+	.globl	pli_put_bits                    # -- Begin function pli_put_bits
+	.p2align	2
+	.type	pli_put_bits,@function
+pli_put_bits:                           # @pli_put_bits
+# %bb.0:
+	addi sp, sp, -32
+	stw sp+0, lr
+	stw sp+28, r11
+	stw sp+24, r12
+	stw sp+20, r13
+	stw sp+16, r14
+	add r12, r5, r0
+	add r14, r4, r0
+	add r11, r3, r0
+	addi r3, r5, 4
+	jal r31, malloc
+	add r13, r1, r0
+	addi r1, r0, 39
+	stb r13+0, r1
+	addi r3, r0, 1
+	blt r12, r3, .LBB35_3
+.LBB35_1:
+	addi r3, r13, 1
+	addi r4, r0, 0
+	add r5, r0, r0
+.LBB35_2:
+	srli r6, r5, 3
+	add r6, r14, r6
+	ldbu r6, r6+0
+	andi r7, r5, 7
+	sll r6, r6, r7
+	andi r6, r6, 128
+	seq r6, r6, r4
+	xori r6, r6, 49
+	addi r7, r5, 1
+	add r5, r3, r5
+	stb r5+0, r6
+	add r5, r7, r0
+	bne r12, r7, .LBB35_2
+.LBB35_3:
+	add r3, r13, r12
+	stb r3+1, r1
+	addi r1, r0, 66
+	stb r3+2, r1
+	addi r5, r12, 3
+	add r3, r11, r0
+	add r4, r13, r0
+	jal r31, put_item
+	add r3, r13, r0
+	ldw r14, sp+16
+	ldw r13, sp+20
+	ldw r12, sp+24
+	ldw r11, sp+28
+	ldw lr, sp+0
+	addi sp, sp, 32
+	jal r0, free
+.Lfunc_end35:
+	.size	pli_put_bits, .Lfunc_end35-pli_put_bits
+                                        # -- End function
+	.globl	pli_bitindex                    # -- Begin function pli_bitindex
+	.p2align	2
+	.type	pli_bitindex,@function
+pli_bitindex:                           # @pli_bitindex
+# %bb.0:
+	addi sp, sp, -16
+	stw sp+0, lr
+	add r1, r0, r0
+	addi r7, r0, 1
+	blt r6, r7, .LBB36_9
+.LBB36_1:
+	bgt r6, r4, .LBB36_9
+.LBB36_2:
+	addi r8, r0, -1
+	add r7, r0, r0
+.LBB36_3:
+	add r1, r0, r0
+.LBB36_4:
+	xor r9, r1, r8
+	add r10, r7, r1
+	xor lr, r10, r8
+	srli r10, r10, 3
+	add r10, r3, r10
+	ldbu r10, r10+0
+	andi lr, lr, 7
+	srl r10, r10, lr
+	srli lr, r1, 3
+	add lr, r5, lr
+	ldbu lr, lr+0
+	andi r9, r9, 7
+	srl r9, lr, r9
+	xor r9, r9, r10
+	andi r9, r9, 1
+	bne r9, r0, .LBB36_6
+.LBB36_5:
+	addi r1, r1, 1
+	bne r6, r1, .LBB36_4
+	jal r0, .LBB36_8
+.LBB36_6:
+	beq r6, r1, .LBB36_8
+.LBB36_7:
+	addi r7, r7, 1
+	add r9, r7, r6
+	add r1, r0, r0
+	ble r9, r4, .LBB36_3
+	jal r0, .LBB36_9
+.LBB36_8:
+	addi r1, r7, 1
+.LBB36_9:
+	ldw lr, sp+0
+	addi sp, sp, 16
+	jalr r0, r31, 0
+.Lfunc_end36:
+	.size	pli_bitindex, .Lfunc_end36-pli_bitindex
+                                        # -- End function
+	.globl	pli_bool                        # -- Begin function pli_bool
+	.p2align	2
+	.type	pli_bool,@function
+pli_bool:                               # @pli_bool
+# %bb.0:
+	addi sp, sp, -48
+	stw sp+0, lr
+	stw sp+44, r11
+	stw sp+40, r12
+	stw sp+36, r13
+	stw sp+32, r14
+	stw sp+28, r15
+	stw sp+24, r16
+	stw sp+20, r17
+	xor r1, r5, r7
+	sgt r9, r5, r7
+	sub r9, r0, r9
+	and r1, r1, r9
+	xor r1, r7, r1
+	addi r9, r0, 1
+	blt r1, r9, .LBB37_8
+.LBB37_1:
+	addi r9, r0, -1
+	addi r10, r0, 0
+	addi lr, r0, -129
+	addi r11, r0, 128
+	add r12, r0, r0
+	jal r0, .LBB37_4
+.LBB37_2:
+	add r15, r6, r13
+	ldbu r16, r15+0
+	andi r15, r12, 7
+	xori r17, r15, 7
+	srl r16, r16, r17
+	andi r16, r16, 1
+	or  r14, r16, r14
+.LBB37_3:
+	sll r14, r8, r14
+	andi r14, r14, 8
+	seq r14, r14, r10
+	add r13, r3, r13
+	ldbu r16, r13+0
+	sra r17, lr, r15
+	and r17, r16, r17
+	srl r15, r11, r15
+	or  r15, r16, r15
+	xor r16, r17, r15
+	sub r14, r0, r14
+	and r14, r16, r14
+	xor r14, r15, r14
+	stb r13+0, r14
+	addi r12, r12, 1
+	beq r1, r12, .LBB37_8
+.LBB37_4:
+	srli r13, r12, 3
+	bge r12, r5, .LBB37_6
+.LBB37_5:
+	xor r14, r12, r9
+	add r15, r4, r13
+	ldbu r15, r15+0
+	andi r14, r14, 7
+	srl r14, r15, r14
+	slli r14, r14, 1
+	andi r14, r14, 2
+	blt r12, r7, .LBB37_2
+	jal r0, .LBB37_7
+.LBB37_6:
+	add r14, r0, r0
+	blt r12, r7, .LBB37_2
+.LBB37_7:
+	andi r15, r12, 7
+	jal r0, .LBB37_3
+.LBB37_8:
+	ldw r17, sp+20
+	ldw r16, sp+24
+	ldw r15, sp+28
+	ldw r14, sp+32
+	ldw r13, sp+36
+	ldw r12, sp+40
+	ldw r11, sp+44
+	ldw lr, sp+0
+	addi sp, sp, 48
+	jalr r0, r31, 0
+.Lfunc_end37:
+	.size	pli_bool, .Lfunc_end37-pli_bool
                                         # -- End function
 	.globl	pli_cmove                       # -- Begin function pli_cmove
 	.p2align	2
@@ -3926,15 +4771,15 @@ pli_cmove:                              # @pli_cmove
 	and r1, r1, r3
 	xor r14, r4, r1
 	addi r1, r0, 1
-	blt r14, r1, .LBB25_2
-.LBB25_1:
+	blt r14, r1, .LBB38_2
+.LBB38_1:
 	add r3, r12, r0
 	add r4, r5, r0
 	add r5, r14, r0
 	jal r31, memmove
-.LBB25_2:
-	bge r13, r11, .LBB25_4
-.LBB25_3:
+.LBB38_2:
+	bge r13, r11, .LBB38_4
+.LBB38_3:
 	add r3, r12, r14
 	sub r5, r11, r14
 	addi r4, r0, 32
@@ -3945,7 +4790,7 @@ pli_cmove:                              # @pli_cmove
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jal r0, memset
-.LBB25_4:
+.LBB38_4:
 	ldw r14, sp+16
 	ldw r13, sp+20
 	ldw r12, sp+24
@@ -3953,8 +4798,8 @@ pli_cmove:                              # @pli_cmove
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end25:
-	.size	pli_cmove, .Lfunc_end25-pli_cmove
+.Lfunc_end38:
+	.size	pli_cmove, .Lfunc_end38-pli_cmove
                                         # -- End function
 	.globl	pli_vmove                       # -- Begin function pli_vmove
 	.p2align	2
@@ -3975,8 +4820,8 @@ pli_vmove:                              # @pli_vmove
 	sub r4, r0, r4
 	and r11, r1, r4
 	addi r4, r0, 1
-	blt r1, r4, .LBB26_2
-.LBB26_1:
+	blt r1, r4, .LBB39_2
+.LBB39_1:
 	addi r1, r3, 2
 	add r12, r3, r0
 	add r3, r1, r0
@@ -3984,7 +4829,7 @@ pli_vmove:                              # @pli_vmove
 	add r5, r11, r0
 	jal r31, memmove
 	add r3, r12, r0
-.LBB26_2:
+.LBB39_2:
 	sth sp+20, r11
 	addi r4, sp, 20
 	addi r5, r0, 2
@@ -3994,8 +4839,8 @@ pli_vmove:                              # @pli_vmove
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end26:
-	.size	pli_vmove, .Lfunc_end26-pli_vmove
+.Lfunc_end39:
+	.size	pli_vmove, .Lfunc_end39-pli_vmove
                                         # -- End function
 	.globl	pli_cat                         # -- Begin function pli_cat
 	.p2align	2
@@ -4014,19 +4859,19 @@ pli_cat:                                # @pli_cat
 	add r12, r5, r0
 	add r14, r3, r0
 	addi r15, r0, 1
-	blt r5, r15, .LBB27_2
-.LBB27_1:
+	blt r5, r15, .LBB40_2
+.LBB40_1:
 	add r3, r14, r0
 	add r5, r12, r0
 	jal r31, memmove
-.LBB27_2:
-	blt r11, r15, .LBB27_4
-.LBB27_3:
+.LBB40_2:
+	blt r11, r15, .LBB40_4
+.LBB40_3:
 	add r3, r14, r12
 	add r4, r13, r0
 	add r5, r11, r0
 	jal r31, memmove
-.LBB27_4:
+.LBB40_4:
 	add r1, r11, r12
 	ldw r15, sp+28
 	ldw r14, sp+32
@@ -4036,8 +4881,8 @@ pli_cat:                                # @pli_cat
 	ldw lr, sp+0
 	addi sp, sp, 48
 	jalr r0, r31, 0
-.Lfunc_end27:
-	.size	pli_cat, .Lfunc_end27-pli_cat
+.Lfunc_end40:
+	.size	pli_cat, .Lfunc_end40-pli_cat
                                         # -- End function
 	.globl	pli_ccmp                        # -- Begin function pli_ccmp
 	.p2align	2
@@ -4050,42 +4895,42 @@ pli_ccmp:                               # @pli_ccmp
 	and r1, r1, r7
 	xor r1, r6, r1
 	addi r7, r0, 1
-	blt r1, r7, .LBB28_8
-.LBB28_1:
+	blt r1, r7, .LBB41_8
+.LBB41_1:
 	addi r7, r0, 32
 	add r8, r0, r0
-.LBB28_2:
+.LBB41_2:
 	add r9, r7, r0
-	bge r8, r4, .LBB28_5
-.LBB28_3:
+	bge r8, r4, .LBB41_5
+.LBB41_3:
 	add r9, r3, r8
 	ldbu r9, r9+0
 	add r10, r7, r0
-	blt r8, r6, .LBB28_6
-.LBB28_4:
-	beq r9, r10, .LBB28_7
-	jal r0, .LBB28_9
-.LBB28_5:
+	blt r8, r6, .LBB41_6
+.LBB41_4:
+	beq r9, r10, .LBB41_7
+	jal r0, .LBB41_9
+.LBB41_5:
 	add r10, r7, r0
-	bge r8, r6, .LBB28_4
-.LBB28_6:
+	bge r8, r6, .LBB41_4
+.LBB41_6:
 	add r10, r5, r8
 	ldbu r10, r10+0
-	bne r9, r10, .LBB28_9
-.LBB28_7:
+	bne r9, r10, .LBB41_9
+.LBB41_7:
 	addi r8, r8, 1
-	bne r1, r8, .LBB28_2
-.LBB28_8:
+	bne r1, r8, .LBB41_2
+.LBB41_8:
 	add r1, r0, r0
-	jal r0, .LBB28_10
-.LBB28_9:
+	jal r0, .LBB41_10
+.LBB41_9:
 	sltu r1, r9, r10
 	sub r1, r0, r1
 	ori  r1, r1, 1
-.LBB28_10:
+.LBB41_10:
 	jalr r0, r31, 0
-.Lfunc_end28:
-	.size	pli_ccmp, .Lfunc_end28-pli_ccmp
+.Lfunc_end41:
+	.size	pli_ccmp, .Lfunc_end41-pli_ccmp
                                         # -- End function
 	.globl	pli_index                       # -- Begin function pli_index
 	.p2align	2
@@ -4093,8 +4938,8 @@ pli_ccmp:                               # @pli_ccmp
 pli_index:                              # @pli_index
 # %bb.0:
 	add r1, r0, r0
-	bgt r6, r4, .LBB29_9
-.LBB29_1:
+	bgt r6, r4, .LBB42_9
+.LBB42_1:
 	addi sp, sp, -48
 	stw sp+0, lr
 	stw sp+44, r11
@@ -4105,29 +4950,29 @@ pli_index:                              # @pli_index
 	add r13, r4, r0
 	add r14, r3, r0
 	addi r3, r0, 1
-	blt r4, r3, .LBB29_8
-.LBB29_2:
+	blt r4, r3, .LBB42_8
+.LBB42_2:
 	add r11, r6, r0
-	blt r6, r3, .LBB29_8
-.LBB29_3:
+	blt r6, r3, .LBB42_8
+.LBB42_3:
 	add r12, r5, r0
 	add r15, r0, r0
-.LBB29_4:
+.LBB42_4:
 	add r3, r14, r15
 	add r4, r12, r0
 	add r5, r11, r0
 	jal r31, memcmp
-	beq r1, r0, .LBB29_7
-.LBB29_5:
+	beq r1, r0, .LBB42_7
+.LBB42_5:
 	addi r15, r15, 1
 	add r1, r11, r15
-	ble r1, r13, .LBB29_4
-.LBB29_6:
+	ble r1, r13, .LBB42_4
+.LBB42_6:
 	add r1, r0, r0
-	jal r0, .LBB29_8
-.LBB29_7:
+	jal r0, .LBB42_8
+.LBB42_7:
 	addi r1, r15, 1
-.LBB29_8:
+.LBB42_8:
 	ldw r15, sp+28
 	ldw r14, sp+32
 	ldw r13, sp+36
@@ -4135,10 +4980,546 @@ pli_index:                              # @pli_index
 	ldw r11, sp+44
 	ldw lr, sp+0
 	addi sp, sp, 48
-.LBB29_9:
+.LBB42_9:
 	jalr r0, r31, 0
-.Lfunc_end29:
-	.size	pli_index, .Lfunc_end29-pli_index
+.Lfunc_end42:
+	.size	pli_index, .Lfunc_end42-pli_index
+                                        # -- End function
+	.globl	pli_index_from                  # -- Begin function pli_index_from
+	.p2align	2
+	.type	pli_index_from,@function
+pli_index_from:                         # @pli_index_from
+# %bb.0:
+	addi sp, sp, -48
+	stw sp+0, lr
+	stw sp+44, r11
+	stw sp+40, r12
+	stw sp+36, r13
+	stw sp+32, r14
+	stw sp+28, r15
+	stw sp+24, r16
+	add r11, r6, r0
+	add r12, r5, r0
+	addi r1, r0, 1
+	sgt r5, r7, r1
+	sub r5, r0, r5
+	xori r6, r7, 1
+	and r5, r6, r5
+	xori r13, r5, 1
+	bge r4, r13, .LBB43_3
+.LBB43_1:
+	add r1, r0, r0
+.LBB43_2:
+	ldw r16, sp+24
+	ldw r15, sp+28
+	ldw r14, sp+32
+	ldw r13, sp+36
+	ldw r12, sp+40
+	ldw r11, sp+44
+	ldw lr, sp+0
+	addi sp, sp, 48
+	jalr r0, r31, 0
+.LBB43_3:
+	blt r11, r1, .LBB43_1
+.LBB43_4:
+	sub r1, r4, r13
+	addi r14, r1, 1
+	add r1, r0, r0
+	bgt r11, r14, .LBB43_2
+.LBB43_5:
+	add r1, r3, r13
+	addi r15, r1, -1
+	add r16, r0, r0
+.LBB43_6:
+	add r3, r15, r16
+	add r4, r12, r0
+	add r5, r11, r0
+	jal r31, memcmp
+	beq r1, r0, .LBB43_8
+.LBB43_7:
+	addi r16, r16, 1
+	add r1, r11, r16
+	ble r1, r14, .LBB43_6
+	jal r0, .LBB43_1
+.LBB43_8:
+	add r1, r13, r16
+	jal r0, .LBB43_2
+.Lfunc_end43:
+	.size	pli_index_from, .Lfunc_end43-pli_index_from
+                                        # -- End function
+	.globl	pli_verify                      # -- Begin function pli_verify
+	.p2align	2
+	.type	pli_verify,@function
+pli_verify:                             # @pli_verify
+# %bb.0:
+	addi sp, sp, -48
+	stw sp+0, lr
+	stw sp+44, r11
+	stw sp+40, r12
+	stw sp+36, r13
+	stw sp+32, r14
+	stw sp+28, r15
+	stw sp+24, r16
+	stw sp+20, r17
+	add r13, r5, r0
+	addi r1, r0, 1
+	sgt r1, r7, r1
+	sub r1, r0, r1
+	xori r5, r7, 1
+	and r1, r5, r1
+	xori r12, r1, 1
+	bgt r12, r4, .LBB44_4
+.LBB44_1:
+	add r11, r8, r0
+	addi r15, r0, 0
+	sgt r1, r6, r15
+	sub r1, r0, r1
+	and r14, r6, r1
+	addi r16, r4, 1
+	addi r17, r3, -1
+.LBB44_2:
+	add r1, r17, r12
+	ldb r4, r1+0
+	add r3, r13, r0
+	add r5, r14, r0
+	jal r31, memchr
+	sne r1, r1, r15
+	beq r11, r1, .LBB44_5
+.LBB44_3:
+	addi r12, r12, 1
+	bne r16, r12, .LBB44_2
+.LBB44_4:
+	add r12, r0, r0
+.LBB44_5:
+	add r1, r12, r0
+	ldw r17, sp+20
+	ldw r16, sp+24
+	ldw r15, sp+28
+	ldw r14, sp+32
+	ldw r13, sp+36
+	ldw r12, sp+40
+	ldw r11, sp+44
+	ldw lr, sp+0
+	addi sp, sp, 48
+	jalr r0, r31, 0
+.Lfunc_end44:
+	.size	pli_verify, .Lfunc_end44-pli_verify
+                                        # -- End function
+	.globl	pli_tally                       # -- Begin function pli_tally
+	.p2align	2
+	.type	pli_tally,@function
+pli_tally:                              # @pli_tally
+# %bb.0:
+	addi sp, sp, -48
+	stw sp+0, lr
+	stw sp+44, r11
+	stw sp+40, r12
+	stw sp+36, r13
+	stw sp+32, r14
+	stw sp+28, r15
+	stw sp+24, r16
+	stw sp+20, r17
+	add r12, r0, r0
+	addi r1, r0, 1
+	blt r4, r1, .LBB45_5
+.LBB45_1:
+	add r11, r6, r0
+	blt r6, r1, .LBB45_5
+.LBB45_2:
+	add r14, r4, r0
+	bgt r11, r4, .LBB45_5
+.LBB45_3:
+	add r13, r5, r0
+	add r15, r3, r0
+	addi r16, r0, 0
+	add r12, r0, r0
+	add r17, r0, r0
+.LBB45_4:
+	add r3, r15, r17
+	add r4, r13, r0
+	add r5, r11, r0
+	jal r31, memcmp
+	seq r1, r1, r16
+	add r12, r12, r1
+	addi r17, r17, 1
+	add r1, r11, r17
+	ble r1, r14, .LBB45_4
+.LBB45_5:
+	add r1, r12, r0
+	ldw r17, sp+20
+	ldw r16, sp+24
+	ldw r15, sp+28
+	ldw r14, sp+32
+	ldw r13, sp+36
+	ldw r12, sp+40
+	ldw r11, sp+44
+	ldw lr, sp+0
+	addi sp, sp, 48
+	jalr r0, r31, 0
+.Lfunc_end45:
+	.size	pli_tally, .Lfunc_end45-pli_tally
+                                        # -- End function
+	.globl	pli_translate                   # -- Begin function pli_translate
+	.p2align	2
+	.type	pli_translate,@function
+pli_translate:                          # @pli_translate
+# %bb.0:
+	addi r1, r0, 1
+	blt r5, r1, .LBB46_10
+.LBB46_1:
+	addi sp, sp, -64
+	stw sp+0, lr
+	stw sp+60, r11
+	stw sp+56, r12
+	stw sp+52, r13
+	stw sp+48, r14
+	stw sp+44, r15
+	stw sp+40, r16
+	stw sp+36, r17
+	stw sp+32, r18
+	stw sp+28, r19
+	add r11, r9, r0
+	add r12, r8, r0
+	add r13, r7, r0
+	add r14, r6, r0
+	add r15, r5, r0
+	add r16, r4, r0
+	add r17, r3, r0
+	addi r19, r0, 32
+	jal r0, .LBB46_3
+.LBB46_2:
+	stb r17+0, r18
+	addi r15, r15, -1
+	addi r17, r17, 1
+	addi r16, r16, 1
+	beq r15, r0, .LBB46_9
+.LBB46_3:
+	ldbu r18, r16+0
+	blt r11, r0, .LBB46_7
+.LBB46_4:
+	add r3, r12, r0
+	add r4, r18, r0
+	add r5, r11, r0
+	jal r31, memchr
+	beq r1, r0, .LBB46_2
+.LBB46_5:
+	sub r1, r1, r12
+	blt r1, r0, .LBB46_2
+.LBB46_6:
+	add r18, r19, r0
+	bge r1, r13, .LBB46_2
+	jal r0, .LBB46_8
+.LBB46_7:
+	add r1, r18, r0
+	add r18, r19, r0
+	bge r1, r13, .LBB46_2
+.LBB46_8:
+	add r1, r14, r1
+	ldbu r18, r1+0
+	jal r0, .LBB46_2
+.LBB46_9:
+	ldw r19, sp+28
+	ldw r18, sp+32
+	ldw r17, sp+36
+	ldw r16, sp+40
+	ldw r15, sp+44
+	ldw r14, sp+48
+	ldw r13, sp+52
+	ldw r12, sp+56
+	ldw r11, sp+60
+	ldw lr, sp+0
+	addi sp, sp, 64
+.LBB46_10:
+	jalr r0, r31, 0
+.Lfunc_end46:
+	.size	pli_translate, .Lfunc_end46-pli_translate
+                                        # -- End function
+	.globl	pli_copy                        # -- Begin function pli_copy
+	.p2align	2
+	.type	pli_copy,@function
+pli_copy:                               # @pli_copy
+# %bb.0:
+	addi sp, sp, -48
+	stw sp+0, lr
+	stw sp+44, r11
+	stw sp+40, r12
+	stw sp+36, r13
+	stw sp+32, r14
+	stw sp+28, r15
+	blt r6, r0, .LBB47_5
+.LBB47_1:
+	add r11, r6, r0
+	add r12, r5, r0
+	beq r6, r0, .LBB47_4
+.LBB47_2:
+	add r13, r4, r0
+	add r14, r3, r0
+	add r15, r11, r0
+.LBB47_3:
+	add r3, r14, r0
+	add r4, r13, r0
+	add r5, r12, r0
+	jal r31, memmove
+	addi r15, r15, -1
+	add r14, r14, r12
+	bne r15, r0, .LBB47_3
+.LBB47_4:
+	mul r1, r11, r12
+	ldw r15, sp+28
+	ldw r14, sp+32
+	ldw r13, sp+36
+	ldw r12, sp+40
+	ldw r11, sp+44
+	ldw lr, sp+0
+	addi sp, sp, 48
+	jalr r0, r31, 0
+.LBB47_5:
+	lui r1, %hi(stdout)
+	ldw r3, r1+%lo(stdout)
+	add r11, r7, r0
+	jal r31, fflush
+	lui r1, %hi(stderr)
+	ldw r3, r1+%lo(stderr)
+	lui r4, %hi(.L.str.20)
+	addi r4, r4, %lo(.L.str.20)
+	lui r5, %hi(.L.str.16)
+	addi r5, r5, %lo(.L.str.16)
+	add r6, r11, r0
+	jal r31, fprintf
+	jal r31, pli_finish
+	addi r3, r0, 1
+	jal r31, exit
+.Lfunc_end47:
+	.size	pli_copy, .Lfunc_end47-pli_copy
+                                        # -- End function
+	.globl	pli_reverse                     # -- Begin function pli_reverse
+	.p2align	2
+	.type	pli_reverse,@function
+pli_reverse:                            # @pli_reverse
+# %bb.0:
+	addi sp, sp, -32
+	stw sp+0, lr
+	stw sp+28, r11
+	stw sp+24, r12
+	stw sp+20, r13
+	add r12, r5, r0
+	add r13, r4, r0
+	add r11, r3, r0
+	addi r3, r5, 1
+	jal r31, malloc
+	add r5, r12, r0
+	add r12, r1, r0
+	addi r1, r0, 1
+	blt r5, r1, .LBB48_3
+.LBB48_1:
+	addi r1, r13, -1
+	add r3, r12, r0
+	add r4, r5, r0
+.LBB48_2:
+	add r6, r1, r4
+	ldbu r6, r6+0
+	stb r3+0, r6
+	addi r4, r4, -1
+	addi r3, r3, 1
+	bne r4, r0, .LBB48_2
+.LBB48_3:
+	add r3, r11, r0
+	add r4, r12, r0
+	jal r31, memcpy
+	add r3, r12, r0
+	ldw r13, sp+20
+	ldw r12, sp+24
+	ldw r11, sp+28
+	ldw lr, sp+0
+	addi sp, sp, 32
+	jal r0, free
+.Lfunc_end48:
+	.size	pli_reverse, .Lfunc_end48-pli_reverse
+                                        # -- End function
+	.globl	pli_trim                        # -- Begin function pli_trim
+	.p2align	2
+	.type	pli_trim,@function
+pli_trim:                               # @pli_trim
+# %bb.0:
+	addi sp, sp, -48
+	stw sp+0, lr
+	stw sp+44, r11
+	stw sp+40, r12
+	stw sp+36, r13
+	stw sp+32, r14
+	stw sp+28, r15
+	stw sp+24, r16
+	stw sp+20, r17
+	stw sp+16, r18
+	add r14, r9, r0
+	add r15, r8, r0
+	add r12, r5, r0
+	add r13, r4, r0
+	add r11, r3, r0
+	addi r1, r0, 1
+	blt r5, r1, .LBB49_6
+.LBB49_1:
+	add r16, r7, r0
+	add r17, r6, r0
+	add r18, r0, r0
+.LBB49_2:
+	add r1, r13, r18
+	ldb r4, r1+0
+	add r3, r17, r0
+	add r5, r16, r0
+	jal r31, memchr
+	beq r1, r0, .LBB49_5
+.LBB49_3:
+	addi r18, r18, 1
+	bne r12, r18, .LBB49_2
+.LBB49_4:
+	add r18, r12, r0
+.LBB49_5:
+	bgt r12, r18, .LBB49_7
+	jal r0, .LBB49_10
+.LBB49_6:
+	add r18, r0, r0
+	ble r12, r18, .LBB49_10
+.LBB49_7:
+	addi r16, r13, -1
+.LBB49_8:
+	add r1, r16, r12
+	ldb r4, r1+0
+	add r3, r15, r0
+	add r5, r14, r0
+	jal r31, memchr
+	beq r1, r0, .LBB49_10
+.LBB49_9:
+	addi r12, r12, -1
+	bgt r12, r18, .LBB49_8
+.LBB49_10:
+	add r4, r13, r18
+	sub r12, r12, r18
+	add r3, r11, r0
+	add r5, r12, r0
+	jal r31, memmove
+	add r1, r12, r0
+	ldw r18, sp+16
+	ldw r17, sp+20
+	ldw r16, sp+24
+	ldw r15, sp+28
+	ldw r14, sp+32
+	ldw r13, sp+36
+	ldw r12, sp+40
+	ldw r11, sp+44
+	ldw lr, sp+0
+	addi sp, sp, 48
+	jalr r0, r31, 0
+.Lfunc_end49:
+	.size	pli_trim, .Lfunc_end49-pli_trim
+                                        # -- End function
+	.globl	pli_fill                        # -- Begin function pli_fill
+	.p2align	2
+	.type	pli_fill,@function
+pli_fill:                               # @pli_fill
+# %bb.0:
+	add r1, r4, r0
+	addi r4, r0, 1
+	blt r1, r4, .LBB50_2
+.LBB50_1:
+	add r4, r5, r0
+	add r5, r1, r0
+	jal r0, memset
+.LBB50_2:
+	jalr r0, r31, 0
+.Lfunc_end50:
+	.size	pli_fill, .Lfunc_end50-pli_fill
+                                        # -- End function
+	.globl	pli_collate                     # -- Begin function pli_collate
+	.p2align	2
+	.type	pli_collate,@function
+pli_collate:                            # @pli_collate
+# %bb.0:
+	addi r1, r0, 256
+	add r4, r0, r0
+	add r5, r0, r0
+.LBB51_1:
+	add r6, r3, r5
+	stb r6+0, r4
+	addi r5, r5, 1
+	addi r4, r4, 1
+	bne r5, r1, .LBB51_1
+.LBB51_2:
+	jalr r0, r31, 0
+.Lfunc_end51:
+	.size	pli_collate, .Lfunc_end51-pli_collate
+                                        # -- End function
+	.globl	pli_datetime                    # -- Begin function pli_datetime
+	.p2align	2
+	.type	pli_datetime,@function
+pli_datetime:                           # @pli_datetime
+# %bb.0:
+	addi sp, sp, -80
+	stw sp+0, lr
+	stw sp+76, r11
+	stw sp+72, r12
+	add r12, r4, r0
+	add r11, r3, r0
+	addi r3, sp, 60
+	add r4, r0, r0
+	jal r31, gettimeofday
+	ldw r1, sp+60
+	ldw r3, sp+64
+	stw sp+56, r3
+	stw sp+52, r1
+	addi r3, sp, 52
+	jal r31, localtime
+	ldw r3, r1+20
+	addi r6, r3, 1900
+	ldw r3, r1+16
+	addi r7, r3, 1
+	ldw r8, r1+12
+	ldw r9, r1+8
+	ldw r10, r1+4
+	ldw r1, r1+0
+	ldw r3, sp+68
+	lui r4, 67109
+	addi r4, r4, -557
+	mulh r3, r3, r4
+	srli r4, r3, 31
+	srai r3, r3, 6
+	add r3, r3, r4
+	addi sp, sp, -16
+	stw sp+0, r1
+	stw sp+4, r3
+	lui r5, %hi(.L.str.17)
+	addi r5, r5, %lo(.L.str.17)
+	addi r3, sp, 36
+	addi r4, r0, 32
+	jal r31, snprintf
+	addi sp, sp, 16
+	addi r1, r0, 1
+	beq r12, r1, .LBB52_3
+.LBB52_1:
+	bne r12, r0, .LBB52_4
+.LBB52_2:
+	addi r1, sp, 20
+	addi r4, r1, 2
+	addi r5, r0, 6
+	jal r0, .LBB52_5
+.LBB52_3:
+	addi r1, sp, 20
+	addi r4, r1, 8
+	addi r5, r0, 9
+	jal r0, .LBB52_5
+.LBB52_4:
+	addi r4, sp, 20
+	addi r5, r0, 17
+.LBB52_5:
+	add r3, r11, r0
+	jal r31, memcpy
+	ldw r12, sp+72
+	ldw r11, sp+76
+	ldw lr, sp+0
+	addi sp, sp, 80
+	jalr r0, r31, 0
+.Lfunc_end52:
+	.size	pli_datetime, .Lfunc_end52-pli_datetime
                                         # -- End function
 	.globl	pli_start                       # -- Begin function pli_start
 	.p2align	2
@@ -4146,8 +5527,8 @@ pli_index:                              # @pli_index
 pli_start:                              # @pli_start
 # %bb.0:
 	jalr r0, r31, 0
-.Lfunc_end30:
-	.size	pli_start, .Lfunc_end30-pli_start
+.Lfunc_end53:
+	.size	pli_start, .Lfunc_end53-pli_start
                                         # -- End function
 	.globl	pli_finish                      # -- Begin function pli_finish
 	.p2align	2
@@ -4162,8 +5543,8 @@ pli_finish:                             # @pli_finish
 	ldw r1, r12+%lo(pli_sysprint)
 	addi r3, r0, 1
 	lui r11, %hi(stdout)
-	blt r1, r3, .LBB31_2
-.LBB31_1:
+	blt r1, r3, .LBB54_2
+.LBB54_1:
 	ldw r4, r11+%lo(stdout)
 	addi r3, r0, 10
 	jal r31, putc
@@ -4172,15 +5553,15 @@ pli_finish:                             # @pli_finish
 	ldw r3, r1+%lo(pli_sysprint+4)
 	addi r3, r3, 1
 	stw r1+%lo(pli_sysprint+4), r3
-.LBB31_2:
+.LBB54_2:
 	ldw r3, r11+%lo(stdout)
 	ldw r12, sp+24
 	ldw r11, sp+28
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jal r0, fflush
-.Lfunc_end31:
-	.size	pli_finish, .Lfunc_end31-pli_finish
+.Lfunc_end54:
+	.size	pli_finish, .Lfunc_end54-pli_finish
                                         # -- End function
 	.globl	pli_stop                        # -- Begin function pli_stop
 	.p2align	2
@@ -4192,8 +5573,8 @@ pli_stop:                               # @pli_stop
 	jal r31, pli_finish
 	add r3, r0, r0
 	jal r31, exit
-.Lfunc_end32:
-	.size	pli_stop, .Lfunc_end32-pli_stop
+.Lfunc_end55:
+	.size	pli_stop, .Lfunc_end55-pli_stop
                                         # -- End function
 	.globl	pli_select_error                # -- Begin function pli_select_error
 	.p2align	2
@@ -4209,17 +5590,17 @@ pli_select_error:                       # @pli_select_error
 	jal r31, fflush
 	lui r1, %hi(stderr)
 	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.17)
-	addi r4, r4, %lo(.L.str.17)
-	lui r5, %hi(.L.str.15)
-	addi r5, r5, %lo(.L.str.15)
+	lui r4, %hi(.L.str.20)
+	addi r4, r4, %lo(.L.str.20)
+	lui r5, %hi(.L.str.18)
+	addi r5, r5, %lo(.L.str.18)
 	add r6, r11, r0
 	jal r31, fprintf
 	jal r31, pli_finish
 	addi r3, r0, 1
 	jal r31, exit
-.Lfunc_end33:
-	.size	pli_select_error, .Lfunc_end33-pli_select_error
+.Lfunc_end56:
+	.size	pli_select_error, .Lfunc_end56-pli_select_error
                                         # -- End function
 	.globl	pli_no_return                   # -- Begin function pli_no_return
 	.p2align	2
@@ -4235,17 +5616,17 @@ pli_no_return:                          # @pli_no_return
 	jal r31, fflush
 	lui r1, %hi(stderr)
 	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.17)
-	addi r4, r4, %lo(.L.str.17)
-	lui r5, %hi(.L.str.16)
-	addi r5, r5, %lo(.L.str.16)
+	lui r4, %hi(.L.str.20)
+	addi r4, r4, %lo(.L.str.20)
+	lui r5, %hi(.L.str.19)
+	addi r5, r5, %lo(.L.str.19)
 	add r6, r11, r0
 	jal r31, fprintf
 	jal r31, pli_finish
 	addi r3, r0, 1
 	jal r31, exit
-.Lfunc_end34:
-	.size	pli_no_return, .Lfunc_end34-pli_no_return
+.Lfunc_end57:
+	.size	pli_no_return, .Lfunc_end57-pli_no_return
                                         # -- End function
 	.p2align	2                               # -- Begin function out_symbol
 	.type	out_symbol,@function
@@ -4261,15 +5642,15 @@ out_symbol:                             # @out_symbol
 	ldw r1, r3+0
 	ldw r3, r3+12
 	lui r13, %hi(stdout)
-	blt r1, r3, .LBB35_6
-.LBB35_1:
+	blt r1, r3, .LBB58_6
+.LBB58_1:
 	ldw r1, r11+20
-	beq r1, r0, .LBB35_4
-.LBB35_2:
+	beq r1, r0, .LBB58_4
+.LBB58_2:
 	ldw r1, r11+4
 	ldw r3, r11+16
-	bne r1, r3, .LBB35_4
-.LBB35_3:
+	bne r1, r3, .LBB58_4
+.LBB58_3:
 	ldw r4, r13+%lo(stdout)
 	addi r3, r0, 10
 	jal r31, putc
@@ -4284,19 +5665,19 @@ out_symbol:                             # @out_symbol
 	addi r1, r0, 1
 	stw r11+4, r1
 	addi r1, r0, 8
-	jal r0, .LBB35_5
-.LBB35_4:
+	jal r0, .LBB58_5
+.LBB58_4:
 	ldw r4, r13+%lo(stdout)
 	addi r3, r0, 10
 	jal r31, putc
 	stw r11+0, r0
 	addi r1, r0, 4
-.LBB35_5:
+.LBB58_5:
 	add r1, r11, r1
 	ldw r3, r1+0
 	addi r3, r3, 1
 	stw r1+0, r3
-.LBB35_6:
+.LBB58_6:
 	ldw r4, r13+%lo(stdout)
 	add r3, r12, r0
 	jal r31, putc
@@ -4309,8 +5690,8 @@ out_symbol:                             # @out_symbol
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end35:
-	.size	out_symbol, .Lfunc_end35-out_symbol
+.Lfunc_end58:
+	.size	out_symbol, .Lfunc_end58-out_symbol
                                         # -- End function
 	.p2align	2                               # -- Begin function mag_divmod
 	.type	mag_divmod,@function
@@ -4344,8 +5725,8 @@ mag_divmod:                             # @mag_divmod
 	stw r3+8, r0
 	addi r15, r0, 1
 	addi r1, sp, 120
-	blt r14, r15, .LBB36_38
-.LBB36_1:
+	blt r14, r15, .LBB59_38
+.LBB59_1:
 	add r13, r6, r0
 	addi r16, r5, 12
 	addi r17, r1, 12
@@ -4355,67 +5736,67 @@ mag_divmod:                             # @mag_divmod
 	addi r20, r12, 12
 	addi r21, r1, 11
 	add r1, r0, r0
-	jal r0, .LBB36_3
-.LBB36_2:
+	jal r0, .LBB59_3
+.LBB59_2:
 	add r3, r20, r14
 	stb r3+0, r25
-	ble r22, r15, .LBB36_34
-.LBB36_3:
+	ble r22, r15, .LBB59_34
+.LBB59_3:
 	add r22, r14, r0
 	addi r14, r14, -1
 	add r3, r16, r14
-	blt r1, r15, .LBB36_6
-.LBB36_4:
+	blt r1, r15, .LBB59_6
+.LBB59_4:
 	add r4, r1, r0
 	addi r1, sp, 120
 	add r1, r1, r4
 	ldbu r5, r1+11
 	stb r1+12, r5
 	addi r1, r4, -1
-	bgtu r4, r15, .LBB36_4
-.LBB36_5:
+	bgtu r4, r15, .LBB59_4
+.LBB59_5:
 	ldw r1, sp+124
-	jal r0, .LBB36_7
-.LBB36_6:
+	jal r0, .LBB59_7
+.LBB59_6:
 	ldbu r4, r3+0
-	beq r4, r0, .LBB36_15
-.LBB36_7:
+	beq r4, r0, .LBB59_15
+.LBB59_7:
 	ldbu r3, r3+0
 	stb sp+132, r3
 	addi r3, r1, 1
 	stw sp+124, r3
-	blt r1, r0, .LBB36_12
-.LBB36_8:
+	blt r1, r0, .LBB59_12
+.LBB59_8:
 	add r3, r17, r1
 	ldbu r3, r3+0
-	bne r3, r0, .LBB36_11
-.LBB36_9:
+	bne r3, r0, .LBB59_11
+.LBB59_9:
 	stw sp+124, r1
 	addi r3, r1, -1
 	addi r4, r1, 1
 	add r1, r3, r0
-	bgtu r4, r15, .LBB36_8
-.LBB36_10:
+	bgtu r4, r15, .LBB59_8
+.LBB59_10:
 	addi r1, r3, 1
-	jal r0, .LBB36_14
-.LBB36_11:
+	jal r0, .LBB59_14
+.LBB59_11:
 	addi r1, r1, 1
-	jal r0, .LBB36_15
-.LBB36_12:
+	jal r0, .LBB59_15
+.LBB59_12:
 	add r1, r3, r0
-	bne r3, r0, .LBB36_15
-.LBB36_13:
+	bne r3, r0, .LBB59_15
+.LBB59_13:
 	add r1, r0, r0
-.LBB36_14:
+.LBB59_14:
 	stw sp+120, r0
-.LBB36_15:
+.LBB59_15:
 	ldw r23, r13+4
 	addi r24, r23, 11
 	add r25, r0, r0
-	jal r0, .LBB36_18
-.LBB36_16:
+	jal r0, .LBB59_18
+.LBB59_16:
 	stw sp+28, r0
-.LBB36_17:
+.LBB59_17:
 	addi r3, sp, 120
 	addi r4, sp, 28
 	addi r5, r0, 92
@@ -4423,40 +5804,40 @@ mag_divmod:                             # @mag_divmod
 	stw sp+128, r0
 	addi r25, r25, 1
 	ldw r1, sp+124
-.LBB36_18:
-	bne r1, r23, .LBB36_22
-.LBB36_19:
+.LBB59_18:
+	bne r1, r23, .LBB59_22
+.LBB59_19:
 	add r3, r24, r0
-	blt r23, r15, .LBB36_24
-.LBB36_20:
+	blt r23, r15, .LBB59_24
+.LBB59_20:
 	addi r4, sp, 120
 	add r4, r4, r3
 	ldbu r4, r4+0
 	add r5, r13, r3
 	ldbu r5, r5+0
-	bne r4, r5, .LBB36_23
-.LBB36_21:
+	bne r4, r5, .LBB59_23
+.LBB59_21:
 	addi r4, r3, -1
 	addi r5, r3, -11
 	addi r6, r0, 2
 	add r3, r4, r0
-	bge r5, r6, .LBB36_20
-	jal r0, .LBB36_24
-.LBB36_22:
-	bge r1, r23, .LBB36_24
-	jal r0, .LBB36_2
-.LBB36_23:
-	bltu r4, r5, .LBB36_2
-.LBB36_24:
-	blt r1, r15, .LBB36_33
-.LBB36_25:
+	bge r5, r6, .LBB59_20
+	jal r0, .LBB59_24
+.LBB59_22:
+	bge r1, r23, .LBB59_24
+	jal r0, .LBB59_2
+.LBB59_23:
+	bltu r4, r5, .LBB59_2
+.LBB59_24:
+	blt r1, r15, .LBB59_33
+.LBB59_25:
 	add r4, r0, r0
 	add r3, r0, r0
-	jal r0, .LBB36_28
-.LBB36_26:
+	jal r0, .LBB59_28
+.LBB59_26:
 	add r5, r18, r3
 	ldbu r5, r5+0
-.LBB36_27:
+.LBB59_27:
 	add r6, r17, r3
 	ldbu r6, r6+0
 	add r4, r4, r5
@@ -4472,48 +5853,48 @@ mag_divmod:                             # @mag_divmod
 	add r6, r19, r3
 	stb r6+0, r5
 	addi r3, r3, 1
-	beq r1, r3, .LBB36_30
-.LBB36_28:
-	blt r3, r23, .LBB36_26
-.LBB36_29:
+	beq r1, r3, .LBB59_30
+.LBB59_28:
+	blt r3, r23, .LBB59_26
+.LBB59_29:
 	add r5, r0, r0
-	jal r0, .LBB36_27
-.LBB36_30:
+	jal r0, .LBB59_27
+.LBB59_30:
 	stw sp+32, r1
-.LBB36_31:
+.LBB59_31:
 	add r3, r1, r0
 	add r1, r21, r1
 	ldbu r1, r1+0
-	bne r1, r0, .LBB36_17
-.LBB36_32:
+	bne r1, r0, .LBB59_17
+.LBB59_32:
 	addi r1, r3, -1
 	stw sp+32, r1
-	bgtu r3, r15, .LBB36_31
-	jal r0, .LBB36_16
-.LBB36_33:
+	bgtu r3, r15, .LBB59_31
+	jal r0, .LBB59_16
+.LBB59_33:
 	stw sp+32, r1
-	bne r1, r0, .LBB36_17
-	jal r0, .LBB36_16
-.LBB36_34:
+	bne r1, r0, .LBB59_17
+	jal r0, .LBB59_16
+.LBB59_34:
 	ldw r14, r12+4
-	blt r14, r15, .LBB36_38
-.LBB36_35:
+	blt r14, r15, .LBB59_38
+.LBB59_35:
 	addi r1, r12, 11
-.LBB36_36:
+.LBB59_36:
 	add r4, r1, r14
 	ldbu r4, r4+0
-	bne r4, r0, .LBB36_40
-.LBB36_37:
+	bne r4, r0, .LBB59_40
+.LBB59_37:
 	add r3, r14, r0
 	addi r14, r14, -1
 	stw r12+4, r14
-	bgtu r3, r15, .LBB36_36
-	jal r0, .LBB36_39
-.LBB36_38:
-	bne r14, r0, .LBB36_40
-.LBB36_39:
+	bgtu r3, r15, .LBB59_36
+	jal r0, .LBB59_39
+.LBB59_38:
+	bne r14, r0, .LBB59_40
+.LBB59_39:
 	stw r12+0, r0
-.LBB36_40:
+.LBB59_40:
 	addi r4, sp, 120
 	addi r5, r0, 92
 	add r3, r11, r0
@@ -4536,8 +5917,8 @@ mag_divmod:                             # @mag_divmod
 	ldw lr, sp+0
 	addi sp, sp, 272
 	jalr r0, r31, 0
-.Lfunc_end36:
-	.size	mag_divmod, .Lfunc_end36-mag_divmod
+.Lfunc_end59:
+	.size	mag_divmod, .Lfunc_end59-mag_divmod
                                         # -- End function
 	.type	pli_sysprint,@object            # @pli_sysprint
 	.data
@@ -4640,18 +6021,33 @@ pli_sysprint:
 
 	.type	.L.str.15,@object               # @.str.15
 .L.str.15:
-	.asciz	"no WHEN of the SELECT applies and it has no OTHERWISE"
-	.size	.L.str.15, 54
+	.asciz	"CONVERSION: a character not 0 or 1, to BIT"
+	.size	.L.str.15, 43
 
 	.type	.L.str.16,@object               # @.str.16
 .L.str.16:
-	.asciz	"the END of a function procedure was reached"
-	.size	.L.str.16, 44
+	.asciz	"COPY with a negative count"
+	.size	.L.str.16, 27
 
 	.type	.L.str.17,@object               # @.str.17
 .L.str.17:
+	.asciz	"%04d%02d%02d%02d%02d%02d%03d"
+	.size	.L.str.17, 29
+
+	.type	.L.str.18,@object               # @.str.18
+.L.str.18:
+	.asciz	"no WHEN of the SELECT applies and it has no OTHERWISE"
+	.size	.L.str.18, 54
+
+	.type	.L.str.19,@object               # @.str.19
+.L.str.19:
+	.asciz	"the END of a function procedure was reached"
+	.size	.L.str.19, 44
+
+	.type	.L.str.20,@object               # @.str.20
+.L.str.20:
 	.asciz	"pli: ERROR condition raised: %s (line %d)\n"
-	.size	.L.str.17, 43
+	.size	.L.str.20, 43
 
 	.ident	"clang version 24.0.0git (https://github.com/llvm/llvm-project.git 77f07727152e39f179dfe39786aa3bcae0860790)"
 	.section	".note.GNU-stack","",@progbits

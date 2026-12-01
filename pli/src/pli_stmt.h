@@ -243,17 +243,37 @@ static Val builtin(Ast *e, int *done) {
     }
     if (strcmp(n, "LENGTH") == 0) {
         if (!bif_args(e, 1, 1, a)) return v_bad();
-        if (a[0].t.k != TK_CHAR) { w_error("LENGTH of a BIT string is not yet taken (P2)"); return v_bad(); }
+        if (a[0].t.k == TK_BIT) return v_arith(a[0].mem ? a[0].len : iconst(1), ty_fixbin(INT_P));
+        if (a[0].t.k != TK_CHAR) { w_error("LENGTH takes a string"); return v_bad(); }
         return v_arith(a[0].len, ty_fixbin(INT_P));
+    }
+    if (strcmp(n, "MAXLENGTH") == 0) {
+        /* the declared length (G 9.5.4.47) */
+        if (!bif_args(e, 1, 1, a)) return v_bad();
+        if (a[0].t.k != TK_CHAR && a[0].t.k != TK_BIT) { w_error("MAXLENGTH takes a string"); return v_bad(); }
+        if (a[0].t.len < 0) return v_arith(a[0].len, ty_fixbin(INT_P));
+        return v_arith(iconst(a[0].t.len), ty_fixbin(INT_P));
     }
     if (strcmp(n, "SUBSTR") == 0) {
         Val r;
         int i;
         if (!bif_args(e, 2, 3, a)) return v_bad();
-        if (a[0].t.k != TK_CHAR) { w_error("SUBSTR of a BIT string is not yet taken (P2)"); return v_bad(); }
+        if (a[0].t.k != TK_CHAR && a[0].t.k != TK_BIT) { w_error("SUBSTR takes a string"); return v_bad(); }
         if (!need_arith(a[1], "SUBSTR") || (nargs_of(e) == 3 && !need_arith(a[2], "SUBSTR"))) return v_bad();
         memset(&r, 0, sizeof(r));
         i = to_int(a[1]);
+        if (a[0].t.k == TK_BIT) {
+            Val x;
+            int n2;
+            int sl;
+            x = bit_mem(a[0]);
+            n2 = nargs_of(e) == 3 ? to_int(a[2]) : bin(HI_ADD, bin(HI_SUB, x.len, i), iconst(1));
+            sl = h_kind[n2] == HI_ICONST ? h_val[n2] : -1;
+            r = v_bitmem(bit_place(sl < 0 ? x.t.len : sl, n2), n2, sl);
+            call4("pli_bitsub", r.v, x.v, bin(HI_SUB, i, iconst(1)), n2);
+            if (sl == 1) r.t.len = 1;
+            return r;
+        }
         r.v = bin(HI_ADD, a[0].v, bin(HI_SUB, i, iconst(1)));
         if (nargs_of(e) == 3) r.len = to_int(a[2]);
         else r.len = bin(HI_ADD, bin(HI_SUB, a[0].len, i), iconst(1));
@@ -261,10 +281,178 @@ static Val builtin(Ast *e, int *done) {
         if (nargs_of(e) == 3 && h_kind[r.len] == HI_ICONST) { r.t.len = h_val[r.len]; r.t.var = 0; }
         return r;
     }
-    if (strcmp(n, "INDEX") == 0) {
+    if (strcmp(n, "INDEX") == 0 || strcmp(n, "VERIFY") == 0 || strcmp(n, "SEARCH") == 0) {
+        int st;
+        if (!bif_args(e, 2, 3, a)) return v_bad();
+        st = nargs_of(e) == 3 ? to_int(a[2]) : iconst(1);
+        if (a[0].t.k == TK_BIT && a[1].t.k == TK_BIT && n[0] == 'I' && nargs_of(e) == 2) {
+            Val x;
+            Val y;
+            x = bit_mem(a[0]);
+            y = bit_mem(a[1]);
+            return v_arith(call4("pli_bitindex", x.v, x.len, y.v, y.len), ty_fixbin(INT_P));
+        }
+        if (a[0].t.k != TK_CHAR || a[1].t.k != TK_CHAR) { w_error("this takes character strings here (bit strings: P2's INDEX alone)"); return v_bad(); }
+        if (n[0] == 'I') {
+            int args[5];
+            args[0] = a[0].v; args[1] = a[0].len; args[2] = a[1].v; args[3] = a[1].len; args[4] = st;
+            return v_arith(call_n("pli_index_from", 5, args), ty_fixbin(INT_P));
+        }
+        {
+            int args[6];
+            args[0] = a[0].v; args[1] = a[0].len; args[2] = a[1].v; args[3] = a[1].len; args[4] = st;
+            args[5] = iconst(n[0] == 'S');
+            return v_arith(call_n("pli_verify", 6, args), ty_fixbin(INT_P));
+        }
+    }
+    if (strcmp(n, "TALLY") == 0) {
         if (!bif_args(e, 2, 2, a)) return v_bad();
-        if (a[0].t.k != TK_CHAR || a[1].t.k != TK_CHAR) { w_error("INDEX of BIT strings is not yet taken (P2)"); return v_bad(); }
-        return v_arith(call4("pli_index", a[0].v, a[0].len, a[1].v, a[1].len), ty_fixbin(INT_P));
+        if (a[0].t.k != TK_CHAR || a[1].t.k != TK_CHAR) { w_error("TALLY takes character strings here"); return v_bad(); }
+        return v_arith(call4("pli_tally", a[0].v, a[0].len, a[1].v, a[1].len), ty_fixbin(INT_P));
+    }
+    if (strcmp(n, "TRANSLATE") == 0 || strcmp(n, "REVERSE") == 0 || strcmp(n, "TRIM") == 0) {
+        Val r;
+        if (!bif_args(e, n[1] == 'E' ? 1 : n[1] == 'R' && n[2] == 'I' ? 1 : 2, n[1] == 'E' ? 1 : 3, a)) return v_bad();
+        if (a[0].t.k != TK_CHAR) { w_error("this takes a character string"); return v_bad(); }
+        memset(&r, 0, sizeof(r));
+        r.v = a[0].t.len >= 0 && a[0].t.len <= 4096 ? char_temp(a[0].t.len) : dyn_alloc(a[0].len);
+        r.t = ty_char(a[0].t.len, 1);
+        r.len = a[0].len;
+        if (n[1] == 'E') { call3("pli_reverse", r.v, a[0].v, a[0].len); return r; }
+        if (n[1] == 'R' && n[2] == 'A') {
+            int args[7];
+            if (a[1].t.k != TK_CHAR || (nargs_of(e) == 3 && a[2].t.k != TK_CHAR)) { w_error("TRANSLATE takes character strings"); return v_bad(); }
+            args[0] = r.v; args[1] = a[0].v; args[2] = a[0].len; args[3] = a[1].v; args[4] = a[1].len;
+            args[5] = nargs_of(e) == 3 ? a[2].v : iconst(0);
+            args[6] = nargs_of(e) == 3 ? a[2].len : iconst(-1);
+            call_n("pli_translate", 7, args);
+            return r;
+        }
+        {
+            /* TRIM: blanks by default, each side */
+            int args[7];
+            Val blank;
+            Ast sp;
+            memset(&sp, 0, sizeof(sp));
+            sp.k = E_STR; sp.s = " "; sp.len = 1; sp.line = e->line;
+            blank = ex(&sp);
+            if (nargs_of(e) < 2) a[1] = blank;
+            if (nargs_of(e) < 3) a[2] = blank;
+            if (a[1].t.k != TK_CHAR || a[2].t.k != TK_CHAR) { w_error("TRIM takes character strings"); return v_bad(); }
+            args[0] = r.v; args[1] = a[0].v; args[2] = a[0].len; args[3] = a[1].v; args[4] = a[1].len;
+            args[5] = a[2].v; args[6] = a[2].len;
+            r.len = call_n("pli_trim", 7, args);
+            return r;
+        }
+    }
+    if (strcmp(n, "COPY") == 0) {
+        Val r;
+        int k;
+        int sl;
+        if (!bif_args(e, 2, 2, a) || !need_arith(a[1], "COPY")) return v_bad();
+        if (a[0].t.k != TK_CHAR) { w_error("COPY of a bit string is not yet taken"); return v_bad(); }
+        k = to_int(a[1]);
+        memset(&r, 0, sizeof(r));
+        sl = (a[0].t.len >= 0 && h_kind[k] == HI_ICONST) ? a[0].t.len * h_val[k] : -1;
+        r.v = sl >= 0 && sl <= 4096 ? char_temp(sl) : dyn_alloc(bin(HI_MUL, a[0].len, k));
+        {
+            int args[5];
+            args[0] = r.v; args[1] = a[0].v; args[2] = a[0].len; args[3] = k; args[4] = iconst(wl_line);
+            r.len = call_n("pli_copy", 5, args);
+        }
+        r.t = ty_char(sl, sl < 0);
+        return r;
+    }
+    if (strcmp(n, "HIGH") == 0 || strcmp(n, "LOW") == 0) {
+        Val r;
+        int k;
+        if (!bif_args(e, 1, 1, a) || !need_arith(a[0], n)) return v_bad();
+        k = to_int(a[0]);
+        memset(&r, 0, sizeof(r));
+        r.t = ty_char(h_kind[k] == HI_ICONST ? h_val[k] : -1, 0);
+        r.v = r.t.len >= 0 && r.t.len <= 4096 ? char_temp(r.t.len) : dyn_alloc(k);
+        call3("pli_fill", r.v, k, iconst(n[0] == 'H' ? 255 : 0));
+        r.len = k;
+        return r;
+    }
+    if (strcmp(n, "COLLATE") == 0 || strcmp(n, "DATE") == 0 || strcmp(n, "TIME") == 0 ||
+        strcmp(n, "DATETIME") == 0) {
+        Val r;
+        int len;
+        if (e->hasargs && e->args) { w_error("this takes no arguments"); return v_bad(); }
+        len = n[0] == 'C' ? 256 : strcmp(n, "DATE") == 0 ? 6 : strcmp(n, "TIME") == 0 ? 9 : 17;
+        memset(&r, 0, sizeof(r));
+        r.v = char_temp(len);
+        r.len = iconst(len);
+        r.t = ty_char(len, 0);
+        if (n[0] == 'C') call1("pli_collate", r.v);
+        else call2("pli_datetime", r.v, iconst(strcmp(n, "DATE") == 0 ? 0 : strcmp(n, "TIME") == 0 ? 1 : 2));
+        return r;
+    }
+    if (strcmp(n, "CHARACTER") == 0 || strcmp(n, "CHAR") == 0 || strcmp(n, "BIT") == 0) {
+        /* explicit conversion, to a length if given (G 9.5.4.10, .13) */
+        Val x;
+        int ln;
+        if (!bif_args(e, 1, 2, a)) return v_bad();
+        x = n[0] == 'B' ? to_bits(a[0]) : (a[0].t.k == TK_CHAR ? a[0] : to_char_val(a[0]));
+        if (nargs_of(e) == 2) {
+            PTy t;
+            int place;
+            if (!bif_prec(a[1], &ln)) return v_bad();
+            if (n[0] == 'B') {
+                t = ty_bit(ln);
+                place = bit_place(ln, iconst(ln));
+                bit_store(place, t, x);
+                return v_bitmem(place, iconst(ln), ln);
+            }
+            t = ty_char(ln, 0);
+            place = char_temp(ln);
+            store_at(place, t, x, NULL);
+            x.v = place; x.len = iconst(ln); x.t = t;
+        }
+        return x;
+    }
+    if (strcmp(n, "BOOL") == 0) {
+        Val x;
+        Val y;
+        int z;
+        int place;
+        int args[7];
+        if (!bif_args(e, 3, 3, a)) return v_bad();
+        if (a[2].t.k != TK_BIT) { w_error("BOOL's third argument is a bit string, its truth table"); return v_bad(); }
+        x = bit_mem(to_bits(a[0]));
+        y = bit_mem(to_bits(a[1]));
+        z = bit_to_fix(a[2]).v;
+        /* z is BIT(4); fewer bits are padded on the right (G 9.5.4.11) */
+        if (a[2].t.len >= 0 && a[2].t.len < 4) z = bin(HI_SLL, z, iconst(4 - a[2].t.len));
+        place = bit_place((x.t.len >= 0 && y.t.len >= 0) ? imax(x.t.len, y.t.len) : -1, bin(HI_ADD, x.len, y.len));
+        args[0] = place; args[1] = x.v; args[2] = x.len; args[3] = y.v; args[4] = y.len; args[5] = z;
+        return v_bitmem(place, call_n("pli_bool", 6, args),
+                        (x.t.len >= 0 && y.t.len >= 0) ? imax(x.t.len, y.t.len) : -1);
+    }
+    if (strcmp(n, "UNSPEC") == 0) {
+        /* the bits of a variable's storage (G 9.5.4.81; 1.5.2 item 11) */
+        int addr;
+        PTy t;
+        Sym *s;
+        int nb;
+        if (!e->hasargs || nargs_of(e) != 1) { w_error("UNSPEC takes one argument"); return v_bad(); }
+        s = e->args->k == E_REF ? lookup(cur_env, e->args->s) : NULL;
+        if (!s || s->kind != SK_VAR || !ref_addr(e->args, &addr, &t, &s)) {
+            /* a value, not a variable: its own bits */
+            Val x;
+            x = ex(e->args);
+            wl_line = e->line;
+            if (x.t.k == TK_CHAR) return v_bitmem(x.v, bin(HI_SLL, x.len, iconst(3)), x.t.len >= 0 ? x.t.len * 8 : -1);
+            if (x.t.k == TK_BIT) return x;
+            if (!ty_arith(x.t)) { w_error("UNSPEC of this value is not yet taken"); return v_bad(); }
+            t = x.t;
+            addr = frame_alloc(ty_bytes(t) > 0 ? ty_bytes(t) : 1, 4);
+            store_at(addr, t, x, NULL);
+        }
+        if (t.k == TK_CHAR && t.len < 0) { w_error("UNSPEC of a CHARACTER(*) parameter is not yet taken"); return v_bad(); }
+        nb = ty_bytes(t) * 8;
+        return v_bitmem(addr, iconst(nb), nb);
     }
     *done = 0;
     return v_bad();
@@ -676,7 +864,7 @@ static void w_put(Ast *s) {
             d = x.t.k == TK_FIXBIN ? ty_conv_fixed(x.t, TK_FIXDEC) : x.t;
             call4("pli_put_fixed", f, x.v, iconst(d.p), iconst(d.q));
         } else if (x.t.k == TK_CHAR) call3("pli_put_char", f, x.v, x.len);
-        else if (x.t.k == TK_BIT) call2("pli_put_bit1", f, x.v);
+        else if (x.t.k == TK_BIT) put_bits(f, x);
         else w_error("this PUT LIST item is not yet taken");
     }
 }

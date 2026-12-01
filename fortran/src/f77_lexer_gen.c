@@ -1,5 +1,5 @@
 
-#line 1 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 1 "f77_lexer.rl"
 /* f77_lexer.rl -- Ragel -G2 token scanner for Fortran 77.
  *
  * Build:  bash gen_lexer.sh   ->  f77_lexer_gen.c
@@ -194,11 +194,11 @@ static int f77_number(char *ts, char *te, char *pe) {
 }
 
 
-#line 261 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 272 "f77_lexer.rl"
 
 
 
-#line 191 "/Users/sdennis/slow-32/fortran/src/f77_lexer_gen.c"
+#line 202 "f77_lexer_gen.c"
 static const int f77_lexer_start = 39;
 static const int f77_lexer_first_final = 39;
 static const int f77_lexer_error = 0;
@@ -206,7 +206,7 @@ static const int f77_lexer_error = 0;
 static const int f77_lexer_en_main = 39;
 
 
-#line 264 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 275 "f77_lexer.rl"
 
 /* Point the scanner at the statement the card reader just assembled. */
 static void f77_lex_stmt_init(void) {
@@ -217,7 +217,7 @@ static void f77_lex_stmt_init(void) {
     lx_rp = lx_stmt;
     lx_rpe = lx_stmt + lx_stmt_len;
     
-#line 210 "/Users/sdennis/slow-32/fortran/src/f77_lexer_gen.c"
+#line 221 "f77_lexer_gen.c"
 	{
 	cs = f77_lexer_start;
 	ts = 0;
@@ -225,7 +225,7 @@ static void f77_lex_stmt_init(void) {
 	act = 0;
 	}
 
-#line 274 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 285 "f77_lexer.rl"
     lx_rcs = cs;
     lx_ract = act;
     lx_rts = ts;
@@ -255,7 +255,7 @@ static void f77_tok(void) {
     if (p >= pe) return;
 
     
-#line 248 "/Users/sdennis/slow-32/fortran/src/f77_lexer_gen.c"
+#line 259 "f77_lexer_gen.c"
 	{
 	if ( p == pe )
 		goto _test_eof;
@@ -274,192 +274,192 @@ tr0:
 	}
 	goto st39;
 tr14:
-#line 216 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 227 "f77_lexer.rl"
 	{{p = ((te))-1;}{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr17:
-#line 209 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 220 "f77_lexer.rl"
 	{te = p+1;{ f77_name_tok(ts + 1, te - 1); lx_t = T_DOTOP; {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr20:
-#line 200 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 211 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_AND;   {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr22:
-#line 194 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 205 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_EQ;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr24:
-#line 203 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 214 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_EQV;   {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr29:
-#line 206 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 217 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_FALSE; {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr32:
-#line 199 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 210 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_GE;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr33:
-#line 198 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 209 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_GT;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr36:
-#line 197 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 208 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_LE;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr37:
-#line 196 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 207 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_LT;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr40:
-#line 195 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 206 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_NE;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr43:
-#line 204 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 215 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_NEQV;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr45:
-#line 202 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 213 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_NOT;   {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr47:
-#line 201 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 212 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_OR;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr51:
-#line 205 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 216 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_TRUE;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr52:
-#line 212 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 223 "f77_lexer.rl"
 	{{p = ((te))-1;}{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr55:
-#line 224 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 235 "f77_lexer.rl"
 	{{p = ((te))-1;}{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr60:
-#line 254 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 265 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_PCT;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr61:
-#line 238 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 249 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_LP;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr62:
-#line 239 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 250 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_RP;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr64:
-#line 249 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 260 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_PLUS;   {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr65:
-#line 240 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 251 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_COMMA;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr66:
-#line 250 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 261 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_MINUS;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr70:
-#line 253 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 264 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_COLON;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr74:
-#line 258 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 269 "f77_lexer.rl"
 	{te = p;p--;{ /* skip */ }}
 	goto st39;
 tr75:
-#line 233 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 244 "f77_lexer.rl"
 	{te = p;p--;{ f77_name_tok(ts, te); {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr76:
-#line 230 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 241 "f77_lexer.rl"
 	{te = p;p--;{ f77_string_tok(ts, te); {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr77:
-#line 251 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 262 "f77_lexer.rl"
 	{te = p;p--;{ lx_t = T_STAR;   {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr78:
-#line 236 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 247 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_POWER;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr79:
-#line 216 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 227 "f77_lexer.rl"
 	{te = p;p--;{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr81:
-#line 252 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 263 "f77_lexer.rl"
 	{te = p;p--;{ lx_t = T_SLASH;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr82:
-#line 237 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 248 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_CONCAT; {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr83:
-#line 244 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 255 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_NE;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr84:
-#line 224 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 235 "f77_lexer.rl"
 	{te = p;p--;{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr87:
-#line 212 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 223 "f77_lexer.rl"
 	{te = p;p--;{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr89:
-#line 220 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 231 "f77_lexer.rl"
 	{te = p;p--;{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr90:
-#line 245 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 256 "f77_lexer.rl"
 	{te = p;p--;{ lx_t = T_LT;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr91:
-#line 246 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 257 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_LE;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr92:
-#line 241 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 252 "f77_lexer.rl"
 	{te = p;p--;{ lx_t = T_ASSIGN; {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr93:
-#line 243 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 254 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_EQ;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr94:
-#line 247 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 258 "f77_lexer.rl"
 	{te = p;p--;{ lx_t = T_GT;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr95:
-#line 248 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 259 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_GE;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 st39:
@@ -472,7 +472,7 @@ st39:
 case 39:
 #line 1 "NONE"
 	{ts = p;}
-#line 465 "/Users/sdennis/slow-32/fortran/src/f77_lexer_gen.c"
+#line 476 "f77_lexer_gen.c"
 	switch( (*p) ) {
 		case 9: goto st40;
 		case 32: goto st40;
@@ -541,14 +541,14 @@ case 1:
 tr2:
 #line 1 "NONE"
 	{te = p+1;}
-#line 230 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 241 "f77_lexer.rl"
 	{act = 19;}
 	goto st42;
 st42:
 	if ( ++p == pe )
 		goto _test_eof42;
 case 42:
-#line 541 "/Users/sdennis/slow-32/fortran/src/f77_lexer_gen.c"
+#line 552 "f77_lexer_gen.c"
 	if ( (*p) == 39 )
 		goto st1;
 	goto tr76;
@@ -590,7 +590,7 @@ st44:
 	if ( ++p == pe )
 		goto _test_eof44;
 case 44:
-#line 583 "/Users/sdennis/slow-32/fortran/src/f77_lexer_gen.c"
+#line 594 "f77_lexer_gen.c"
 	if ( (*p) < 68 ) {
 		if ( 48 <= (*p) && (*p) <= 57 )
 			goto tr3;
@@ -1041,7 +1041,7 @@ st47:
 	if ( ++p == pe )
 		goto _test_eof47;
 case 47:
-#line 1034 "/Users/sdennis/slow-32/fortran/src/f77_lexer_gen.c"
+#line 1045 "f77_lexer_gen.c"
 	if ( (*p) == 46 )
 		goto tr85;
 	if ( (*p) < 68 ) {
@@ -1061,7 +1061,7 @@ st48:
 	if ( ++p == pe )
 		goto _test_eof48;
 case 48:
-#line 1054 "/Users/sdennis/slow-32/fortran/src/f77_lexer_gen.c"
+#line 1065 "f77_lexer_gen.c"
 	if ( (*p) < 68 ) {
 		if ( 48 <= (*p) && (*p) <= 57 )
 			goto tr85;
@@ -1228,7 +1228,7 @@ case 53:
 	_out: {}
 	}
 
-#line 303 "/Users/sdennis/slow-32/fortran/src/f77_lexer.rl"
+#line 314 "f77_lexer.rl"
 
     lx_rp = p;
     lx_rcs = cs;

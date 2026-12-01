@@ -90,7 +90,7 @@ static int ty_bytes(PTy t) {
     if (t.k == TK_FLTBIN) return t.p > 21 ? 8 : 4;
     if (t.k == TK_FLTDEC) return t.p > 6 ? 8 : 4;
     if (t.k == TK_CHAR) return t.var ? 2 + t.len : t.len;
-    if (t.k == TK_BIT) return 1;     /* BIT(1) as a byte: P1 */
+    if (t.k == TK_BIT) return (t.len + 7) / 8;
     return 4;
 }
 static int ty_align(PTy t) {
@@ -255,11 +255,7 @@ static void sym_type(Sym *s, Attr *a, int line) {
         }
         if (a->has & AT_BIT) {
             if (a->has & AT_VARYING) pl_error_at(line, "BIT VARYING is not Subset G (G App. D.5.3)");
-            if (n != 1) {
-                sprintf(m, "%s: BIT(%d) is not yet taken (P2); BIT(1) is", s->name, n);
-                pl_error_at(line, m);
-            }
-            s->ty = ty_bit(1);
+            s->ty = ty_bit(n);
         } else s->ty = ty_char(n, (a->has & AT_VARYING) != 0);
         if (n < 0 && a->sc != SC_PARAM && s->pidx < 0) {
             sprintf(m, "%s: CHARACTER(*) is for parameters", s->name);
