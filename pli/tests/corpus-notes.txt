@@ -1,0 +1,12 @@
+# Why each DIFFER of corpus.py is not pli's fault (pli held to G; Iron
+# Spring 1.4.1 the oracle).  One line per program; recorded 2026-12-01.
+# And the PLI-FAIL:
+Yin_and_yang-1 PLI-FAIL: (x/2)*(x/2) of FIXED (DECIMAL(5,0)) is FIXED DECIMAL(15,20) by G 9.4.2.5 and .11, and 12.25 does not fit; pli raises FIXEDOVERFLOW (docs/impl.md), where Iron Spring draws a picture and pli, before, silently drew all #s
+Honaker_primes-1 Iron Spring lists 4 @ 1, 6 @ 2, ... (non-primes); pli the Honaker primes, 131 @ 32 first
+McNuggets_problem-1 the answer is 43, pli's; Iron Spring prints 100
+Mertens_function-1 M(1..) is 1 0 -1 -1 -2 ..., pli's; Iron Spring prints zeros
+Parsing_Shunting_yard_algorithm-1 after the operand 3 the loop drops its blank (in = substr(in, 2)): pli's "+ 4 ..." with 3 output; Iron Spring keeps the blank and outputs nothing
+Price_fraction-2 for 0.00, i = trunc((0-1)/5)+1 = 1 and r(1) = .10, pli's; Iron Spring prints 3.20
+Recaman_s_sequence-1 the first repeated term is a(24) = 42, pli's; Iron Spring says A(15) = 24
+Sorting_algorithms_Gnome_sort-1 pli prints the array sorted, 0 to 9; Iron Spring prints it unsorted
+Zero_to_the_zero_power-1 the values agree (0**0 is 0, G 9.4.2.15 Case 2.2); the exponent's digits differ, two in pli, four in Iron Spring (G 1.5.2 item 23)

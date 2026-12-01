@@ -91,10 +91,12 @@ it.
 ## Conditions: choices within G
 
 - FIXEDOVERFLOW is optional in G (9.4.2 ARITHMETIC-RESULT Case 1.2,
-  9.6.1.2 Case 4.2: "optionally"); SLOW-32 does not raise it, and a
-  binary value past its precision wraps as the machine's word does.
-  pli370 raises it from S/370's fixed-point and decimal overflow
-  interrupts.
+  9.6.1.2 Case 4.2: "optionally").  A FIXED DECIMAL result past its
+  precision raises it (ONCODE 310) -- the classic (X/2)*(X/2) of a
+  FIXED DECIMAL(5), scale 20 in 15 digits -- as S/370's decimal
+  instructions do; a FIXED BINARY one does not on SLOW-32, and wraps
+  as the machine's word does.  pli370 raises both from S/370's
+  fixed-point and decimal overflow interrupts.
 - A CONVERSION ON-unit that returns normally with ONSOURCE as it was
   would, by G 9.6.1.7 Case 3.1.2, be entered again forever; pli raises
   ERROR, PL/I (F)'s ONCODE 3799, instead.
