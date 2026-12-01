@@ -1502,9 +1502,24 @@ static void w_stmt1(Ast *s) {
     case S_GOTO: {
         Sym *l;
         if (!s->x) return;
-        l = lookup(cur_env, s->x->s);
-        if (!l || l->kind != SK_LABEL) { w_error("GO TO names no label"); return; }
-        if (l->blk->proc != cur_proc) { w_error("GO TO out of a procedure is not yet taken (P3)"); return; }
+        l = s->x->z || s->x->hasargs ? NULL : lookup(cur_env, s->x->s);
+        if (!l || l->kind != SK_LABEL) {
+            /* a LABEL variable: longjmp to its activation, its number */
+            Val x;
+            x = ex(s->x);
+            wl_line = s->line;
+            if (x.t.k != TK_LABEL) { w_error("GO TO names no label"); return; }
+            call2("longjmp", x.v, x.vhi);
+            dead_blk();
+            return;
+        }
+        if (l->blk->proc != cur_proc) {
+            /* out of this procedure to an enclosing one's label: its
+             * activation's jmp_buf, by the static link (G 6.4.x) */
+            call2("longjmp", jb_of(l->blk->proc), iconst(l->lidx));
+            dead_blk();
+            return;
+        }
         goto_blk(label_blk(l));
         dead_blk();
         return;
@@ -1736,6 +1751,37 @@ static void lower_proc(Node *fn, Ast *proc) {
     frame_vars(proc->blk);
     frame_begins(proc->body);
     block_init(proc->blk);
+    cur_jb = -1;
+    if (proc->blk->njmp) {
+        /* labels reached by longjmp: setjmp here, after INITIAL; a
+         * nonzero return is a label's number, and control goes there */
+        int r;
+        int bgo;
+        Blk *b;
+        cur_jb = frame_alloc(84, 4);          /* jmp_buf: 21 words */
+        if (cur_up >= 0) hi_emit(HI_STORE, TY_INT, addi(cur_up, proc->blk->jboff), cur_jb, 0, NULL);
+        r = call1("setjmp", cur_jb);
+        bgo = hir_new_block();
+        {
+            int bdisp;
+            bdisp = hir_new_block();
+            hi_emit(HI_BRC, TY_VOID, r, bdisp, bgo, NULL);
+            begin_blk(bdisp);
+        }
+        for (b = blk_all; b; b = b->allnext) {
+            Sym *l;
+            if (b->proc != proc) continue;
+            for (l = b->syms; l; l = l->next)
+                if (l->kind == SK_LABEL && l->lidx) {
+                    int bnext;
+                    bnext = hir_new_block();
+                    hi_emit(HI_BRC, TY_VOID, bin(HI_SEQ, r, iconst(l->lidx)), label_blk(l), bnext, NULL);
+                    begin_blk(bnext);
+                }
+        }
+        hi_emit(HI_RET, TY_INT, iconst(0), -1, 0, NULL);
+        begin_blk(bgo);
+    }
     w_stmts(proc->body);
     if (cur_live) {
         wl_line = proc->line;

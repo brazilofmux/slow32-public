@@ -61,6 +61,14 @@ POINTER is a word, an address; the null pointer is 0.  ALLOCATE takes
 a BASED variable's storage from the C heap and FREE gives it back; no
 storage raises STORAGE.
 
+A GO TO out of a procedure, to a label of an enclosing one, and a GO
+TO through a LABEL variable are a longjmp: a procedure whose labels are
+so reached calls setjmp once it is entered (after INITIAL) and
+dispatches a longjmp's number to the label; a LABEL value is that
+activation's jmp_buf and the label's number, two words.  Such a
+procedure keeps its variables in memory, as C does for a function
+that calls setjmp.
+
 The program's source has no margins: a line is read whole.  PL/I (F)
 reads columns 2-72; tools/plfrun shifts a source right one column for
 it.

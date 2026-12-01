@@ -89,6 +89,15 @@ static int  frame;          /* frame bytes used, from 8 (fp, ra) */
 static Blk *cur_env;        /* the innermost block the walk is in */
 static int  cur_up = -1;    /* this activation's up-level area (if it has one) */
 static Ast *cur_loc;        /* the locator of the reference being addressed (P -> X) */
+static int  cur_jb = -1;    /* this activation's jmp_buf, if its labels are reached by longjmp */
+static int addi(int a, int k);
+static int chain_to(Ast *T);
+
+/* the jmp_buf of procedure T's activation: this one's, or by the link */
+static int jb_of(Ast *T) {
+    if (T == cur_proc) return cur_jb;
+    return hi_emit(HI_LOAD, TY_INT, addi(chain_to(T), T->blk->jboff), -1, 0, NULL);
+}
 static int  cur_link = -1;  /* the area of the procedure it is in, given by the caller */
 
 /* the up-level area of procedure T, an enclosing one or this one:
@@ -175,7 +184,13 @@ static int frame_alloc(int n, int al) {
     frame = (frame + al - 1) & ~(al - 1);
     if (frame & 3) frame = (frame + 3) & ~3;
     t = hi_emit(HI_ALLOCA, TY_INT, -1, -1, 0 - frame, NULL);
+    /* registered as a named local (slot 1): in a procedure that calls
+     * setjmp -- one with labels a GO TO reaches from elsewhere -- the
+     * SSA pass then keeps it in memory, where a longjmp finds what was
+     * last stored (hir_ssa.h, ssa_fn_setjmp); elsewhere the slot is
+     * not looked at */
     f77_alloca_add(t, 0 - frame);
+    hl_aslot[hl_nalloca - 1] = 1;
     return t;
 }
 
@@ -640,6 +655,10 @@ static Val load_at(int addr, PTy t, Sym *s) {
     case TK_PTR:
         r.v = hi_emit(HI_LOAD, TY_INT, addr, -1, 0, NULL);
         break;
+    case TK_LABEL:
+        r.v = hi_emit(HI_LOAD, TY_INT, addr, -1, 0, NULL);
+        r.vhi = hi_emit(HI_LOAD, TY_INT, addi(addr, 4), -1, 0, NULL);
+        break;
     case TK_FLTBIN:
     case TK_FLTDEC:
         if (flt_long(t)) {
@@ -728,6 +747,11 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
         return;
     case TK_BIT:
         bit_store(addr, t, x);
+        return;
+    case TK_LABEL:
+        if (x.t.k != TK_LABEL) { w_error("a LABEL variable is assigned a label"); return; }
+        hi_emit(HI_STORE, TY_INT, addr, x.v, 0, NULL);
+        hi_emit(HI_STORE, TY_INT, addi(addr, 4), x.vhi, 0, NULL);
         return;
     case TK_PTR:
         if (x.t.k != TK_PTR) {
@@ -1168,6 +1192,16 @@ static Val ex_ref(Ast *e) {
         if (done) return r;
     }
     if (s && s->kind == SK_PROC) return call_proc(s, e, 1);
+    if (s && s->kind == SK_LABEL) {
+        /* a label value: its activation's jmp_buf and its number */
+        Val r;
+        memset(&r, 0, sizeof(r));
+        if (!s->lidx) { w_error("this label's value is not known here"); return v_bad(); }
+        r.t.k = TK_LABEL;
+        r.v = jb_of(s->blk->proc);
+        r.vhi = iconst(s->lidx);
+        return r;
+    }
     if (s && s->kind != SK_VAR) {
         sprintf(m, "%s is not a value here", s->name);
         w_error(m);
@@ -1353,6 +1387,12 @@ static Val ex_compare(int op, Val x, Val y) {
     }
     if (x.t.k == TK_BIT && y.t.k == TK_BIT)
         return v_bit(bit_compare(op, x, y));
+    if (x.t.k == TK_LABEL && y.t.k == TK_LABEL) {
+        int c;
+        if (op != T_EQ && op != T_NE) { w_error("labels compare by = and ^= alone"); return v_bit(iconst(0)); }
+        c = bin(HI_AND, bin(HI_SEQ, x.v, y.v), bin(HI_SEQ, x.vhi, y.vhi));
+        return v_bit(op == T_EQ ? c : bin(HI_XOR, c, iconst(1)));
+    }
     if (x.t.k == TK_PTR && y.t.k == TK_PTR) {
         if (op != T_EQ && op != T_NE) { w_error("pointers compare by = and ^= alone"); return v_bit(iconst(0)); }
         return v_bit(bin(cmp_op(op), x.v, y.v));

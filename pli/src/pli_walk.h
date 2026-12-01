@@ -90,6 +90,7 @@ static int ty_bytes(PTy t) {
     if (t.k == TK_FIXBIN) return t.p <= 15 ? 2 : 4;
     if (t.k == TK_FIXDEC) return dec_bytes(t);
     if (t.k == TK_PTR) return 4;
+    if (t.k == TK_LABEL) return 8;
     if (t.k == TK_FLTBIN) return t.p > 21 ? 8 : 4;
     if (t.k == TK_FLTDEC) return t.p > 6 ? 8 : 4;
     if (t.k == TK_CHAR) return t.var ? 2 + t.len : t.len;
@@ -176,6 +177,7 @@ struct Sym {
     int   lov[MAX_DIM];
     int   extv[MAX_DIM];
     int   isext;         /* EXTERNAL: one variable for every compilation, by its name */
+    int   lidx;          /* a label reached by longjmp: its number (1..), else 0 */
     int   size;          /* one element's bytes (a structure: laid out) */
     int   align;
 };
@@ -188,6 +190,8 @@ struct Blk {
     char *link;          /* a procedure's block: the name it links by */
     int   done;          /* the environment is made */
     int   upsize;        /* a procedure's block: its up-level area's bytes */
+    int   njmp;          /* ... its labels reached by longjmp */
+    int   jboff;         /* ... where its jmp_buf's address is in the area */
     int   haskids;       /* ... and whether it has internal procedures */
     Blk  *allnext;       /* every block, made in order */
 };
@@ -318,6 +322,11 @@ static void sym_type(Sym *s, Attr *a, int line) {
     }
     scale = (a->has & AT_FLOAT) ? AT_FLOAT : AT_FIXED;
     base = (a->has & AT_BINARY) ? AT_BINARY : AT_DECIMAL;
+    if (a->has & AT_LABEL) {
+        memset(&s->ty, 0, sizeof(s->ty));
+        s->ty.k = TK_LABEL;
+        return;
+    }
     if (a->has & AT_POINTER) {
         memset(&s->ty, 0, sizeof(s->ty));
         s->ty.k = TK_PTR;
@@ -795,11 +804,18 @@ static Ast *proc_parent(Ast *p) {
 }
 
 static void up_ref(Ast *r, Blk *env, Ast *proc);
+static int up_in_goto;     /* the reference is a GO TO's target */
 
 static void up_tree(Ast *e, Blk *env, Ast *proc) {
     for (; e; e = e->next) {
         if (e->k == S_PROC) continue;              /* a unit of its own */
         if (e->k == S_BEGIN) { up_tree(e->body, e->blk, proc); continue; }
+        if (e->k == S_GOTO && e->x && e->x->k == E_REF) {
+            up_in_goto = 1;
+            up_ref(e->x, env, proc);
+            up_in_goto = 0;
+            continue;
+        }
         if (e->k == E_REF) up_ref(e, env, proc);
         else {
             if (e->x) up_tree(e->x, env, proc);
@@ -853,6 +869,9 @@ static void up_ref(Ast *r, Blk *env, Ast *proc) {
     }
     if (s && s->kind == SK_VAR && (s->sc == SC_AUTO || s->sc == SC_PARAM) && s->blk->proc != proc)
         s->upoff = 1;            /* placed below, when all are known */
+    /* a label reached from another procedure, or used as a value: its
+     * procedure keeps a jmp_buf, and it a number for longjmp */
+    if (s && s->kind == SK_LABEL && (s->blk->proc != proc || !up_in_goto)) s->lidx = -1;
     for (c = r; c; c = c->z)
         if (c->args) up_tree(c->args, env, proc);
     if (r->cv) up_ref(r->cv, env, proc);
@@ -881,6 +900,12 @@ static void uplevel_layout(void) {
         if (!b->proc) continue;
         pb = b->proc->blk;
         if (!pb->upsize) pb->upsize = 4;
+        for (s = b->syms; s; s = s->next)
+            if (s->kind == SK_LABEL && s->lidx) {
+                pb->njmp = pb->njmp + 1;
+                s->lidx = pb->njmp;
+                if (!pb->jboff) { pb->jboff = align_up(pb->upsize, 4); pb->upsize = pb->jboff + 4; }
+            }
         for (s = b->syms; s; s = s->next) {
             int sz;
             int al;

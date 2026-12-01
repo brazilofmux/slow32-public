@@ -654,7 +654,7 @@ static void p_attrs(Attr *a) {
         else if (is_kw("STREAM")) { adv(); a->has |= AT_STREAM; }
         else if (is_kw("OUTPUT")) { adv(); a->has |= AT_OUTPUT; }
         else if (is_kw("INPUT")) { adv(); a->has |= AT_INPUT; }
-        else if (is_kw("LABEL")) { adv(); a->has |= AT_LABEL; at_bad(a, "LABEL variables", "P3"); }
+        else if (is_kw("LABEL")) { adv(); a->has |= AT_LABEL; }
         else if (is_kw2("POINTER", "PTR")) { adv(); a->has |= AT_POINTER; }
         else if (is_kw("ALIGNED")) { adv(); a->has |= AT_ALIGNED; }
         else if (is_kw2("UNALIGNED", "UNAL")) { adv(); a->has |= AT_UNALIGNED; }
