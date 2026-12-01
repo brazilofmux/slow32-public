@@ -19,6 +19,7 @@ typedef struct {
                  * decimal constant not yet in memory) */
     PTy t;
     int len;    /* a string's length (HIR value) */
+    int vhi;    /* a long float's high word */
     int isk;    /* a constant, known now: kv */
     long long kv;   /* its value, scaled by t.q */
 } Val;
@@ -42,6 +43,19 @@ typedef struct {
 static int to_int(Val x);
 static int ddesc(PTy t);
 static int dec_addr(Val *x);
+static int ty_float(PTy t);
+static int flt_long(PTy t);
+static Val to_flt(Val x, PTy t);
+static int flt_to_int(Val x);
+static Val flt_to_dec(Val x, PTy rt);
+static Val flt_to_char(Val x);
+static PTy flt_common(PTy a, PTy b);
+static Val flt_arith2(int op, Val x, Val y, PTy rt);
+static Val flt_neg(Val x);
+static int flt_compare(int op, Val x, Val y);
+static Val ex_power(Val x, Val y);
+static Val flt_const(double d, PTy t);
+static PTy ty_flt(int k, int p);
 
 /* --- per function --------------------------------------------------- */
 
@@ -139,6 +153,7 @@ static Val v_bad(void) {
     Val r;
     memset(&r, 0, sizeof(r));
     r.v = iconst(0);
+    r.vhi = -1;
     r.t = ty_fixbin(15);
     r.len = iconst(0);
     return r;
@@ -240,6 +255,35 @@ static int const_dec(Ast *e, long long *kv, int *q) {
     return 1;
 }
 
+/* A STATIC image is in the target's representation, not the host's:
+ * SLOW-32's words are little-endian and its floats IEEE; an S/370
+ * build (PLI_TARGET_S370, pli370) has big-endian words and
+ * hexadecimal floats, the latter from its own pli_s370_float_image.
+ * Packed decimal and characters are the same bytes on both. */
+#ifdef PLI_TARGET_S370
+static void pli_s370_float_image(unsigned char *o, double d, int n);
+#endif
+
+static void image_int(unsigned char *o, unsigned int v, int n) {
+    int k;
+    for (k = 0; k < n; k++) {
+#ifdef PLI_TARGET_S370
+        o[k] = (unsigned char)(v >> (8 * (n - 1 - k)));
+#else
+        o[k] = (unsigned char)(v >> (8 * k));
+#endif
+    }
+}
+
+static void image_float(unsigned char *o, double d, int n) {
+#ifdef PLI_TARGET_S370
+    pli_s370_float_image(o, d, n);
+#else
+    if (n == 8) memcpy(o, &d, 8);
+    else { float f; f = (float)d; memcpy(o, &f, 4); }
+#endif
+}
+
 static void init_static_one(Sym *s, int idx, Ast *item, void *cx) {
     int base;
     int sz;
@@ -254,7 +298,19 @@ static void init_static_one(Sym *s, int idx, Ast *item, void *cx) {
             pl_error_at(item->line, "STATIC INITIAL takes constants");
             return;
         }
-        for (k = 0; k < sz; k++) ps_ginit_pool[base + k] = (unsigned char)((unsigned)v >> (8 * k));
+        if (s->ty.k == TK_BIT) ps_ginit_pool[base] = (unsigned char)v;
+        else image_int(ps_ginit_pool + base, (unsigned)v, sz);
+    } else if (s->ty.k == TK_FLTBIN || s->ty.k == TK_FLTDEC) {
+        double d;
+        int neg;
+        Ast *e;
+        e = item;
+        neg = 0;
+        while (e && e->k == E_UN && (e->op == T_MINUS || e->op == T_PLUS)) { if (e->op == T_MINUS) neg = !neg; e = e->x; }
+        if (!e || e->k != E_NUM) { pl_error_at(item->line, "STATIC INITIAL takes constants"); return; }
+        d = strtod(e->s, NULL);
+        if (neg) d = -d;
+        image_float(ps_ginit_pool + base, d, sz);
     } else if (s->ty.k == TK_FIXDEC) {
         long long v;
         int q;
@@ -274,8 +330,7 @@ static void init_static_one(Sym *s, int idx, Ast *item, void *cx) {
         if (s->ty.var) {
             int n;
             n = item->len < s->ty.len ? item->len : s->ty.len;
-            ps_ginit_pool[base] = (unsigned char)n;
-            ps_ginit_pool[base + 1] = (unsigned char)(n >> 8);
+            image_int(ps_ginit_pool + base, (unsigned)n, 2);
             o = 2;
         }
         for (k = 0; k < s->ty.len; k++)
@@ -368,6 +423,13 @@ static Val load_at(int addr, PTy t, Sym *s) {
     case TK_FIXDEC:
         r.v = addr;          /* packed, in place */
         break;
+    case TK_FLTBIN:
+    case TK_FLTDEC:
+        if (flt_long(t)) {
+            r.v = hi_emit(HI_LOAD, TY_INT, addr, -1, 0, NULL);
+            r.vhi = hi_emit(HI_LOAD, TY_INT, addi(addr, 4), -1, 0, NULL);
+        } else r.v = hi_emit(HI_LOAD, TY_FLOAT, addr, -1, 0, NULL);
+        break;
     case TK_CHAR:
         if (t.var) {
             r.len = hi_emit(HI_LOAD, TY_SHORT | TY_UNSIGNED, addr, -1, 0, NULL);
@@ -395,7 +457,7 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
     char b[64];
     switch (t.k) {
     case TK_FIXBIN:
-        if (!ty_fixed(x.t)) {
+        if (!ty_arith(x.t)) {
             ty_name(x.t, a); ty_name(t, b);
             sprintf(m, "%s to %s is not yet taken (P2)", a, b);
             w_error(m);
@@ -403,7 +465,26 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
         }
         hi_emit(HI_STORE, t.p <= 15 ? TY_SHORT : TY_INT, addr, narrow(to_int(x), t), 0, NULL);
         return;
+    case TK_FLTBIN:
+    case TK_FLTDEC:
+        if (!ty_arith(x.t)) {
+            ty_name(x.t, a); ty_name(t, b);
+            sprintf(m, "%s to %s is not yet taken (P2)", a, b);
+            w_error(m);
+            return;
+        }
+        x = to_flt(x, t);
+        if (flt_long(t)) {
+            hi_emit(HI_STORE, TY_INT, addr, x.v, 0, NULL);
+            hi_emit(HI_STORE, TY_INT, addi(addr, 4), x.vhi, 0, NULL);
+        } else hi_emit(HI_STORE, TY_FLOAT, addr, x.v, 0, NULL);
+        return;
     case TK_FIXDEC:
+        if (ty_float(x.t)) {
+            Val d;
+            d = flt_to_dec(x, t);
+            x = d;
+        }
         if (!ty_fixed(x.t)) {
             ty_name(x.t, a); ty_name(t, b);
             sprintf(m, "%s to %s is not yet taken (P2)", a, b);
@@ -435,7 +516,7 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
         return;
     case TK_CHAR:
         if (x.t.k != TK_CHAR) {
-            if (ty_fixed(x.t)) x = to_char_val(x);
+            if (ty_arith(x.t)) x = to_char_val(x);
             else {
                 ty_name(x.t, a);
                 sprintf(m, "%s to CHARACTER is not yet taken (P2)", a);
@@ -477,9 +558,9 @@ static PTy ty_fixed_k(int k, int p, int q) {
 static int need_arith(Val x, char *what) {
     char m[160];
     char a[64];
-    if (ty_fixed(x.t)) return 1;
+    if (ty_arith(x.t)) return 1;
     ty_name(x.t, a);
-    if (ty_arith(x.t)) sprintf(m, "%s: %s is not yet taken (P2)", what, a);
+    if (0) sprintf(m, "%s: %s is not yet taken (P2)", what, a);
     else sprintf(m, "%s needs an arithmetic operand, not %s (G App. D.7.2)", what, a);
     w_error(m);
     return 0;
@@ -566,6 +647,7 @@ static int dec_addr(Val *x) {
 /* CONVERT to FIXED BINARY: a decimal's fraction truncated (G 9.6.1.2) */
 static int to_int(Val x) {
     if (x.t.k == TK_FIXBIN) return x.v;
+    if (ty_float(x.t)) return flt_to_int(x);
     if (x.t.k == TK_FIXDEC) {
         if (x.isk) return iconst((int)(x.kv / pow10ll(x.t.q)));
         return call2("pli_dec2int", dec_addr(&x), ddesc(x.t));
@@ -617,8 +699,11 @@ static Val ex_num(Ast *e) {
     for (c = e->s; *c; c++) {
         if (*c == '.') { dot = 1; continue; }
         if (*c == 'E' || *c == 'e') {
-            w_error("FLOAT constants are not yet taken (P2)");
-            return v_bad();
+            /* FLOAT DECIMAL, its precision the mantissa's digits
+             * (G 2.5.4, 4.x) */
+            if (p < 1) p = 1;
+            if (p > N_FLTDEC) p = N_FLTDEC;
+            return flt_const(strtod(e->s, NULL), ty_flt(TK_FLTDEC, p));
         }
         p = p + 1;
         if (dot) q = q + 1;
@@ -783,6 +868,7 @@ static Val to_char_val(Val x) {
     Val r;
     PTy d;
     int buf;
+    if (ty_float(x.t)) return flt_to_char(x);
     d = x.t.k == TK_FIXBIN ? ty_conv_fixed(x.t, TK_FIXDEC) : x.t;
     buf = char_temp(d.p + 3);
     if (x.t.k == TK_FIXDEC) call3("pli_dec2char", buf, dec_addr(&x), ddesc(x.t));
@@ -803,6 +889,7 @@ static Val ex_arith2(int op, Val x, Val y) {
     PTy a;
     PTy b;
     PTy r;
+    if (ty_float(x.t) || ty_float(y.t)) return flt_arith2(op, x, y, flt_common(x.t, y.t));
     k = common_k(x.t, y.t);
     a = ty_conv_fixed(x.t, k);
     b = ty_conv_fixed(y.t, k);
@@ -862,6 +949,7 @@ static Val ex_arith2(int op, Val x, Val y) {
 
 /* prefix - (G 9.3.2.1) */
 static Val ex_neg(Val x) {
+    if (ty_float(x.t)) return flt_neg(x);
     if (x.t.k == TK_FIXBIN) return v_arith(hi_emit(HI_NEG, TY_INT, x.v, -1, 0, NULL), x.t);
     if (x.isk) return v_deck(-x.kv, x.t);
     return dec_op(DOP_NEG, x.t, x, NULL, 0);
@@ -883,6 +971,8 @@ static Val ex_compare(int op, Val x, Val y) {
     char m[200];
     char a[64];
     char b[64];
+    if (ty_arith(x.t) && ty_arith(y.t) && (ty_float(x.t) || ty_float(y.t)))
+        return v_bit(flt_compare(op, x, y));
     if (ty_fixed(x.t) && ty_fixed(y.t)) {
         int c;
         if (common_k(x.t, y.t) == TK_FIXBIN) return v_bit(bin(cmp_op(op), to_int(x), to_int(y)));
@@ -992,8 +1082,8 @@ static Val ex(Ast *e) {
             if (!need_arith(x, "+, -, * and /") || !need_arith(y, "+, -, * and /")) return v_bad();
             return ex_arith2(e->op, x, y);
         case T_POWER:
-            w_error("** is not yet taken (P2)");
-            return v_bad();
+            if (!need_arith(x, "**") || !need_arith(y, "**")) return v_bad();
+            return ex_power(x, y);
         case T_CAT:
             return ex_cat(x, y);
         case T_AND: case T_OR: case T_NOT:

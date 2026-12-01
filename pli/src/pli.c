@@ -36,6 +36,7 @@
 #include "pli_parse.h"
 #include "pli_walk.h"
 #include "pli_lower.h"
+#include "pli_float.h"
 #include "pli_stmt.h"
 #include "hir_codegen.h"
 

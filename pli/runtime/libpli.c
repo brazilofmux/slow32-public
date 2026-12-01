@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 struct pli_file {
     int col;        /* symbols on the current line */
@@ -589,6 +590,201 @@ void pli_put_dec(struct pli_file *f, const unsigned char *a, int ad) {
     int n;
     n = pli_dec2char(b, a, ad);
     put_item(f, b, n);
+}
+
+/* --- FLOAT ---
+ *
+ * FLOAT is the machine's: IEEE single for FLOAT BINARY(p <= 21) and
+ * FLOAT DECIMAL(p <= 6), double past them (G 1.5.2 item 20).  The run
+ * time works in double; the compiler narrows. */
+
+double pli_dec2dbl(const unsigned char *a, int ad) {
+    Dec x;
+    double v;
+    int i;
+    dec_unpack(&x, a, ad);
+    v = 0;
+    for (i = x.n - 1; i >= 0; i--) v = v * 10 + x.d[i];
+    for (i = 0; i < x.q; i++) v = v / 10;
+    return x.neg ? -v : v;
+}
+
+/* CONVERT to FIXED DECIMAL: truncated toward zero at rd's scale */
+void pli_dbl2dec(unsigned char *r, int rd, double x) {
+    char b[64];
+    Dec z;
+    int q;
+    int i;
+    int n;
+    q = (rd >> 8) & 255;
+    /* the digits exactly enough: %.*f rounds, so one more digit,
+     * then cut */
+    snprintf(b, sizeof(b), "%.*f", q + 1, x < 0 ? -x : x);
+    n = (int)strlen(b);
+    z.n = 0;
+    z.neg = x < 0;
+    z.q = q;
+    for (i = n - 2; i >= 0 && z.n < DEC_MAX; i--)
+        if (b[i] >= '0' && b[i] <= '9') z.d[z.n++] = (unsigned char)(b[i] - '0');
+    dec_trim(&z);
+    dec_pack(r, rd, &z);
+}
+
+/* CONVERT-TO-CHARACTER of FLOAT DECIMAL(p) (G 9.6.1.5 Case 2): the
+ * value to p digits (9.6.1.6), then '-9V.(p-1)9' and '<E>S(k)9'.  The
+ * exponent field k is two digits, three when the exponent needs it
+ * (IEEE double's reach past 99; G 1.5.2 item 23). */
+int pli_flt2char(char *buf, int p, double x) {
+    char t[64];
+    char d[32];
+    char *e;
+    int ex;
+    int k;
+    int n;
+    int nd;
+    if (p < 1) p = 1;
+    if (p > 17) p = 17;
+    /* 21 significant digits, then rounded half up at p by hand
+     * (G 9.6.1.6: floor(10^(p-e)*|x| + 0.5)) -- printf would round a
+     * tie to even */
+    snprintf(t, sizeof(t), "%.20e", x < 0 ? -x : x);
+    e = strchr(t, 'e');
+    ex = e ? atoi(e + 1) : 0;
+    nd = 0;
+    for (k = 0; t + k < e && nd < 21; k++)
+        if (t[k] >= '0' && t[k] <= '9') d[nd++] = t[k];
+    if (d[p] >= '5') {
+        for (k = p - 1; k >= 0; k--) {
+            if (d[k] == '9') d[k] = '0';
+            else { d[k] = (char)(d[k] + 1); break; }
+        }
+        if (k < 0) {
+            /* 9.99... rounded to 10.0...: one more power of ten */
+            for (k = p - 1; k > 0; k--) d[k] = d[k - 1];
+            d[0] = '1';
+            ex = ex + 1;
+        }
+    }
+    if (x == 0) ex = 0;
+    n = 0;
+    buf[n++] = x < 0 ? '-' : ' ';
+    buf[n++] = d[0];
+    if (p > 1) {
+        buf[n++] = '.';
+        for (k = 1; k < p; k++) buf[n++] = d[k];
+    }
+    buf[n++] = 'E';
+    buf[n++] = ex < 0 ? '-' : '+';
+    if (ex < 0) ex = -ex;
+    if (ex >= 100) buf[n++] = (char)('0' + ex / 100);
+    buf[n++] = (char)('0' + (ex / 10) % 10);
+    buf[n++] = (char)('0' + ex % 10);
+    return n;
+}
+
+void pli_put_flt(struct pli_file *f, int p, double x) {
+    char b[48];
+    int n;
+    n = pli_flt2char(b, p, x);
+    put_item(f, b, n);
+}
+
+/* The mathematical built-in functions, in double.  A domain or range
+ * difficulty raises ERROR (G App. C item 7). */
+#define MF_SQRT  0
+#define MF_EXP   1
+#define MF_LOG   2
+#define MF_LOG2  3
+#define MF_LOG10 4
+#define MF_SIN   5
+#define MF_COS   6
+#define MF_TAN   7
+#define MF_ASIN  8
+#define MF_ACOS  9
+#define MF_ATAN 10
+#define MF_SINH 11
+#define MF_COSH 12
+#define MF_TANH 13
+#define MF_ATANH 14
+#define MF_SIND 15
+#define MF_COSD 16
+#define MF_TAND 17
+#define MF_ATAND 18
+#define MF_ATAN2 19
+#define MF_ATAND2 20
+#define MF_POW  21   /* G 9.4.2.15, y not an integer */
+#define MF_POWI 22   /* ... y an integer */
+#define MF_ABS  23
+#define MF_CEIL 24
+#define MF_FLOOR 25
+#define MF_TRUNC 26
+#define MF_ROUND 27   /* y: the digits */
+#define MF_MOD  28
+#define MF_MAX  29
+#define MF_MIN  30
+#define MF_SIGN 31
+
+static const double pli_pi = 3.14159265358979323846;
+
+double pli_math(int fn, double x, double y, int line) {
+    double r;
+    switch (fn) {
+    case MF_SQRT:  if (x < 0) raise_error("SQRT of a negative value", line); return sqrt(x);
+    case MF_EXP:   return exp(x);
+    case MF_LOG:   if (x <= 0) raise_error("LOG of a value not positive", line); return log(x);
+    case MF_LOG2:  if (x <= 0) raise_error("LOG2 of a value not positive", line); return log(x) / log(2.0);
+    case MF_LOG10: if (x <= 0) raise_error("LOG10 of a value not positive", line); return log10(x);
+    case MF_SIN:   return sin(x);
+    case MF_COS:   return cos(x);
+    case MF_TAN:   return tan(x);
+    case MF_ASIN:  if (x < -1 || x > 1) raise_error("ASIN outside -1 to 1", line); return asin(x);
+    case MF_ACOS:  if (x < -1 || x > 1) raise_error("ACOS outside -1 to 1", line); return acos(x);
+    case MF_ATAN:  return atan(x);
+    case MF_SINH:  return sinh(x);
+    case MF_COSH:  return cosh(x);
+    case MF_TANH:  return tanh(x);
+    case MF_ATANH:
+        if (x <= -1 || x >= 1) raise_error("ATANH outside -1 to 1", line);
+        return 0.5 * log((1 + x) / (1 - x));
+    case MF_SIND:  return sin(x * pli_pi / 180);
+    case MF_COSD:  return cos(x * pli_pi / 180);
+    case MF_TAND:  return tan(x * pli_pi / 180);
+    case MF_ATAND: return atan(x) * 180 / pli_pi;
+    case MF_ATAN2:
+        if (x == 0 && y == 0) raise_error("ATAN(0,0)", line);
+        return atan2(x, y);
+    case MF_ATAND2:
+        if (x == 0 && y == 0) raise_error("ATAND(0,0)", line);
+        return atan2(x, y) * 180 / pli_pi;
+    case MF_POW:
+        if (x < 0) raise_error("a negative value to a power not an integer (G 9.4.2.15)", line);
+        if (x == 0 && y <= 0) raise_error("zero to a power not positive (G 9.4.2.15)", line);
+        return pow(x, y);
+    case MF_POWI:
+        if (x == 0 && y <= 0) raise_error("zero to a power not positive (G 9.4.2.15)", line);
+        return pow(x, y);
+    case MF_ABS:   return x < 0 ? -x : x;
+    case MF_CEIL:  return ceil(x);
+    case MF_FLOOR: return floor(x);
+    case MF_TRUNC: return x < 0 ? ceil(x) : floor(x);
+    case MF_ROUND: {
+        /* to y significant decimal digits */
+        char b[64];
+        int n;
+        n = (int)y;
+        if (n < 1) n = 1;
+        if (n > 17) n = 17;
+        snprintf(b, sizeof(b), "%.*e", n - 1, x);
+        return strtod(b, NULL);
+    }
+    case MF_MOD:   /* u - w*floor(u/w) (G 9.5.4.49) */
+        if (y == 0) raise_error("ZERODIVIDE", line);
+        return x - y * floor(x / y);
+    case MF_MAX:   return x > y ? x : y;
+    case MF_MIN:   return x < y ? x : y;
+    }
+    r = 0;
+    return r;
 }
 
 /* --- character strings --- */

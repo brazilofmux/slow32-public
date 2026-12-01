@@ -5166,7 +5166,14 @@ static void cg_dce_rewrite_text(void) {
      * the heap nearly full, so any growth of the AST changed the output
      * (2026-10-28). */
     close(cg_fd);
-    fd = open(cg_outpath, 1); /* O_RDONLY */
+    /* DIVERGENCE (f77, from pli): the selfhost libc's raw flag values
+     * were spelled here (1 for reading, 26 to create), which on a host
+     * mean O_WRONLY and no O_CREAT: the first dead static function a
+     * host build dropped ended the compile ("cannot write output") --
+     * f77 makes every unit global and never came here; pli's internal
+     * procedures are local, and one never called did.  <fcntl.h> is
+     * the front end's to include. */
+    fd = open(cg_outpath, O_RDONLY);
     if (fd < 0) {
         fdputs("s12cc: dce: cannot reopen output\n", 2);
         exit(1);
@@ -5178,7 +5185,7 @@ static void cg_dce_rewrite_text(void) {
     }
     memcpy(cg_dce_tmp, cg_outpath, n);
     memcpy(cg_dce_tmp + n, ".dce", 5);
-    cg_fd = open(cg_dce_tmp, 26); /* O_WRONLY|O_CREAT|O_TRUNC */
+    cg_fd = open(cg_dce_tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (cg_fd < 0) {
         fdputs("s12cc: dce: cannot write output\n", 2);
         exit(1);

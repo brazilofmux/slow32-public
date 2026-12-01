@@ -87,6 +87,8 @@ static int dec_bytes(PTy t) { return t.p / 2 + 1; }
 static int ty_bytes(PTy t) {
     if (t.k == TK_FIXBIN) return t.p <= 15 ? 2 : 4;
     if (t.k == TK_FIXDEC) return dec_bytes(t);
+    if (t.k == TK_FLTBIN) return t.p > 21 ? 8 : 4;
+    if (t.k == TK_FLTDEC) return t.p > 6 ? 8 : 4;
     if (t.k == TK_CHAR) return t.var ? 2 + t.len : t.len;
     if (t.k == TK_BIT) return 1;     /* BIT(1) as a byte: P1 */
     return 4;
@@ -276,9 +278,22 @@ static void sym_type(Sym *s, Attr *a, int line) {
         return;
     }
     if (scale == AT_FLOAT) {
-        sprintf(m, "%s: FLOAT is not yet taken (P2)", s->name);
-        pl_error_at(line, m);
-        s->ty = ty_fixbin(15);
+        int n;
+        /* default precisions (G 1.5.2 item 17): PL/I (F)'s */
+        n = base == AT_BINARY ? N_FLTBIN : N_FLTDEC;
+        if (!(a->has & AT_PREC)) a->p = base == AT_BINARY ? 21 : 6;
+        if (a->p < 1 || a->p > n) {
+            sprintf(m, "%s: FLOAT %s(%d) is outside 1 to %d", s->name, base == AT_BINARY ? "BINARY" : "DECIMAL", a->p, n);
+            pl_error_at(line, m);
+            a->p = n;
+        }
+        if ((a->has & AT_PREC) && a->q != 0) {
+            sprintf(m, "%s: FLOAT has no scale factor", s->name);
+            pl_error_at(line, m);
+        }
+        memset(&s->ty, 0, sizeof(s->ty));
+        s->ty.k = base == AT_BINARY ? TK_FLTBIN : TK_FLTDEC;
+        s->ty.p = a->p;
         return;
     }
     if (base == AT_DECIMAL) {
