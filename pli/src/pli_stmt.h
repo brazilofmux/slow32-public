@@ -120,9 +120,20 @@ static void elem_loop(int nv, void (*body)(int, void *), void *cx) {
     begin_blk(bexit);
 }
 
+/* an aggregate operation on s: its base address -- through the
+ * locator whole_array left in cur_loc -- and with it any extents
+ * known only at run time, once, before the loop over its elements */
+static int agg_begin(Sym *s) {
+    s->aggbase = base_addr(s);
+    s->aggset = 1;
+    return s->aggbase;
+}
+
+static void agg_end(Sym *s) { s->aggset = 0; }
+
 static int elem_at(Sym *s, int i) {
     int base;
-    base = base_addr(s);
+    base = s->aggset ? s->aggbase : base_addr(s);
     return bin(HI_ADD, base, vmul(i, elem_bytes_v(s)));
 }
 
@@ -159,7 +170,8 @@ static int aggregate_bif(Ast *e, Val *r) {
             return 1;
         }
         d = d - 1;
-        if (s->dyn) sym_addr(major_of(s));     /* an up-level one's bounds, loaded */
+        if (s->dyn) base_addr(s);     /* its bounds: an up-level one's loaded, a BASED one's evaluated */
+        cur_loc = NULL;
         if (n[0] == 'L') *r = v_arith(dim_lo(s, d), ty_fixbin(INT_P));
         else if (n[0] == 'H') *r = v_arith(addi(bin(HI_ADD, dim_lo(s, d), dim_ext(s, d)), -1), ty_fixbin(INT_P));
         else *r = v_arith(dim_ext(s, d), ty_fixbin(INT_P));
@@ -180,7 +192,9 @@ static int aggregate_bif(Ast *e, Val *r) {
         c.op = n[0] == 'S' ? T_PLUS : T_STAR;
         c.acc = frame_alloc(ty_bytes(c.rt), 4);
         store_at(c.acc, c.rt, v_deck(n[0] == 'S' ? 0 : 1, ty_fixdec(1, 0)), NULL);
+        agg_begin(s);
         elem_loop(nelem_v(s), acc_body, &c);
+        agg_end(s);
         *r = load_at(c.acc, c.rt, NULL);
         return 1;
     }
@@ -1377,7 +1391,9 @@ static void put_items(int f, Ast *a) {
             PutArr c;
             c.s = arr;
             c.f = f;
+            agg_begin(arr);
             elem_loop(nelem_v(arr), put_elem, &c);
+            agg_end(arr);
         } else {
             Val x;
             x = ex(a);
@@ -1471,17 +1487,25 @@ static void asg_elem(int i, void *p) {
     store_at(elem_at(c->s, i), c->s->ty, c->x, c->s);
 }
 
-static void assign_array(Sym *ts, Ast *src) {
+static void assign_array(Sym *ts, Ast *tloc, Ast *src) {
     Sym *ss;
     ArrAsg c;
     int k;
+    int dst;
+    int sa;
+    /* each base once, the target's through its own locator */
+    cur_loc = tloc;
+    dst = base_addr(ts);
+    cur_loc = NULL;
     ss = whole_array(src);
+    sa = ss ? base_addr(ss) : -1;
+    cur_loc = NULL;
     if (ts->ty.k == TK_STRUCT) {
         if (!ss || !struct_same(ss, ts)) {
             w_error("an array of structures is assigned one described alike in Subset G (G App. D.7.2 item 12)");
             return;
         }
-        call3("memmove", base_addr(ts), base_addr(ss), iconst(sym_bytes(ts)));
+        call3("memmove", dst, sa, iconst(sym_bytes(ts)));
         return;
     }
     if (ss) {
@@ -1494,18 +1518,17 @@ static void assign_array(Sym *ts, Ast *src) {
                 w_error("an array assigned an array: the bounds are the same in Subset G (G App. D.7.2 item 12)");
                 return;
             }
-        {
-            int dst;
-            dst = base_addr(ts);
-            call3("memmove", dst, base_addr(ss), vmul(nelem_v(ts), elem_bytes_v(ts)));
-        }
+        call3("memmove", dst, sa, vmul(nelem_v(ts), elem_bytes_v(ts)));
         return;
     }
     c.s = ts;
     c.x = ex(src);
     wl_line = src->line;
     if (c.x.t.k == TK_FIXDEC) dec_addr(&c.x);
+    ts->aggbase = dst;
+    ts->aggset = 1;
     elem_loop(nelem_v(ts), asg_elem, &c);
+    agg_end(ts);
 }
 
 static int blk_has_dyn(Blk *b) {
@@ -1552,6 +1575,7 @@ static void init_based_members(Sym *st, int p) {
 
 static void init_based(Sym *s, int p) {
     wl_line = s->line;
+    if (s->bdyn && s->ndim) { w_error("INITIAL on a BASED array with bounds by expressions is not yet taken"); return; }
     init_walk(s, s->at->init, 0, sym_nelem(s), init_based_one, &p);
 }
 
@@ -1605,7 +1629,7 @@ static void w_alloc(Ast *st) {
             int addr;
             PTy t;
             Sym *ts;
-            if (s->dyn || s->dynlen) { w_error("a BASED variable's extents are constants here"); continue; }
+            if (s->dyn && !s->bdyn) { w_error("a BASED variable's extents are constants here"); continue; }
             /* the target first: SET's, or the variable's own BASED one */
             tgt = it->y ? it->y : (s->at ? s->at->based : NULL);
             if (!tgt || tgt->k != E_REF) {
@@ -1635,6 +1659,12 @@ static void w_alloc(Ast *st) {
                 if (t.k == TK_OFFSET && ar < 0) { w_error("an OFFSET is set by ALLOCATE in an area"); continue; }
                 sz = sym_bytes(s) > 0 ? sym_bytes(s) : 1;
                 szv = iconst(sz);
+                if (s->bdyn) {
+                    /* the extents now, where it is declared */
+                    sym_fresh(s);
+                    based_extents(s);
+                    szv = vmul(nelem_v(s), elem_bytes_v(s));
+                }
                 refn = -1;
                 if (s->refm && s->refm->referto) {
                     /* REFER (G 7.3.5 Step 5, 7.3.8): the extent from its
@@ -1793,7 +1823,7 @@ static void w_stmt1(Ast *s) {
                     return;
                 }
                 call3("memmove", base_addr(ts), base_addr(ss), iconst(ts->size));
-            } else if (ts && ts->kind == SK_VAR && ts->ndim > 0) assign_array(ts, s->y);
+            } else if (ts && ts->kind == SK_VAR && ts->ndim > 0) assign_array(ts, s->x->cv, s->y);
             else if (ts && ts->kind == SK_VAR) w_error("an element of an array of structures is assigned by its members");
             else if (ts) w_error("the target of an assignment is a variable");
             return;

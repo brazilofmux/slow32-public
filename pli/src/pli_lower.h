@@ -606,6 +606,27 @@ static void sym_fresh(Sym *s) {
 
 static int defined_addr(Sym *s);
 
+/* a BASED variable's extents by expressions, evaluated where it is
+ * declared, at each reference and at ALLOCATE (G 7.3.5, 7.7.5) */
+static void based_extents(Sym *s) {
+    Blk *save;
+    Ast *lsave;
+    int i;
+    save = cur_env;
+    lsave = cur_loc;
+    cur_loc = NULL;
+    cur_env = s->blk;
+    if (s->lenx) s->lenv = to_int(ex(s->lenx));
+    for (i = 0; i < s->ndim && s->dyn; i++) {
+        int lo;
+        lo = s->lox[i] ? to_int(ex(s->lox[i])) : iconst(s->lo[i]);
+        s->lov[i] = lo;
+        s->extv[i] = s->hix[i] ? addi(bin(HI_SUB, to_int(ex(s->hix[i])), lo), 1) : iconst(s->ext[i]);
+    }
+    cur_env = save;
+    cur_loc = lsave;
+}
+
 static int sym_addr(Sym *s) {
     sym_fresh(s);
     if (s->sc == SC_DEFINED) return defined_addr(s);
@@ -630,6 +651,7 @@ static int sym_addr(Sym *s) {
         }
         p = ex(loc);
         cur_env = save;
+        if (s->bdyn) based_extents(s);
         if (p.t.k == TK_OFFSET) {
             /* an OFFSET: its area's bytes, plus it */
             if (p.vhi < 0) { w_error("this OFFSET has no area to be read in"); return iconst(0); }
