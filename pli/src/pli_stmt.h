@@ -1398,6 +1398,7 @@ static void w_stmt(Ast *s) {
 static void w_stmt1(Ast *s) {
     int i;
     wl_line = s->line;
+    const_env = cur_env;
     if (s->k != S_PROC) {
         for (i = 0; i < s->nlbl; i++) {
             Sym *l;
@@ -1530,6 +1531,42 @@ static void w_stmt1(Ast *s) {
     default:
         w_error("a statement the walk does not know");
     }
+}
+
+/* DEFINED (G 4.x; App. D.5.2): the base reference's address, read in
+ * the declaring block each time; the two described alike (simple
+ * defining), or both nonvarying strings of a kind and the defined one
+ * no longer (string overlay defining) */
+static int defined_addr(Sym *s) {
+    Blk *save;
+    Ast *r;
+    Sym *bs;
+    int addr;
+    PTy t;
+    char m[200];
+    r = s->at ? s->at->defref : NULL;
+    if (!r) { w_error("DEFINED needs a base reference"); return iconst(0); }
+    save = cur_env;
+    cur_env = s->blk;
+    bs = NULL;
+    addr = -1;
+    if ((bs = whole_struct(r)) != NULL || (bs = whole_array(r)) != NULL) addr = base_addr(bs);
+    else if (!ref_addr(r, &addr, &t, &bs)) addr = -1;
+    cur_env = save;
+    if (addr < 0 || !bs) { w_error("DEFINED's base is a variable"); return iconst(0); }
+    {
+        int simple;
+        int overlay;
+        simple = s->ty.k == TK_STRUCT ? (bs->ty.k == TK_STRUCT && struct_same(s, bs)) : same_type(s->ty, bs->ty);
+        if (simple && s->ndim != (r->hasargs ? 0 : bs->ndim)) simple = 0;
+        overlay = (s->ty.k == TK_CHAR || s->ty.k == TK_BIT) && bs->ty.k == s->ty.k && !s->ty.var && !bs->ty.var &&
+                  s->ty.len >= 0 && bs->ty.len >= 0 && sym_bytes(s) <= (r->hasargs ? ty_bytes(bs->ty) : sym_bytes(bs));
+        if (!simple && !overlay) {
+            sprintf(m, "%s DEFINED %s: neither described alike nor a string overlay (G App. D.5.2)", s->name, bs->name);
+            w_error(m);
+        }
+    }
+    return addr;
 }
 
 /* --- the procedure's entry ------------------------------------------ */

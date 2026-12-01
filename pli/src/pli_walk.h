@@ -129,6 +129,10 @@ static void ty_name(PTy t, char *b) {
 #define SK_PROC    3   /* an internal procedure: an entry constant */
 #define SK_FILE    4
 #define SK_BUILTIN 5
+#define SK_CONST   6   /* DEFINE CONSTANT: at->value, ty its declared type (k 0: the value's) */
+
+/* the block a restricted expression's names are read in (G App. B.6) */
+static Blk *const_env;
 
 typedef struct Sym Sym;
 struct Sym {
@@ -232,10 +236,18 @@ static Sym *new_sym(Blk *b, char *name, int kind, int line) {
 /* A restricted expression's integer value (G App. B.6): constants and
  * the arithmetic operators, for extents and precisions.  P1 takes
  * integer constants and + - * on them. */
+static Sym *lookup(Blk *b, char *name);
+
 static int const_int(Ast *e, int *v) {
     int a;
     int b;
     if (!e) return 0;
+    if (e->k == E_REF && !e->hasargs && !e->z && const_env) {
+        Sym *s;
+        s = lookup(const_env, e->s);
+        if (s && s->kind == SK_CONST && s->at && s->at->value) return const_int(s->at->value, v);
+        return 0;
+    }
     if (e->k == E_NUM) {
         char *c;
         for (c = e->s; *c; c++) if (*c < '0' || *c > '9') return 0;
@@ -426,6 +438,20 @@ static void env_stmt(Blk *b, Ast *s) {
     switch (s->k) {
     case S_DECL: {
         Decl *d;
+        const_env = b;
+        if (s->flags & 1) {
+            /* DEFINE CONSTANT: each name's VALUE, its type declared or
+             * the value's own */
+            for (d = s->decls; d; d = d->next) {
+                Sym *v;
+                v = new_sym(b, d->name, SK_CONST, d->line);
+                v->at = &d->a;
+                if (!d->a.value) { pl_error_at(d->line, "a named constant needs VALUE(e) (G 2.4.11.2)"); continue; }
+                if (d->a.has & (AT_FIXED | AT_FLOAT | AT_BINARY | AT_DECIMAL | AT_CHAR | AT_BIT)) sym_type(v, &d->a, d->line);
+                v->kind = SK_CONST;
+            }
+            break;
+        }
         for (d = s->decls; d; d = d->next) {
             Sym *v;
             if (d->level) {
@@ -436,6 +462,7 @@ static void env_stmt(Blk *b, Ast *s) {
                 d = dd;
                 continue;
             }
+            if (d->a.value) pl_error_at(d->line, "VALUE is for DEFINE CONSTANT");
             v = blk_find(b, d->name);
             if (v && v->kind == SK_VAR && v->pidx >= 0 && !v->at) {
                 /* a parameter's declaration */
@@ -806,6 +833,8 @@ static void up_ref(Ast *r, Blk *env, Ast *proc) {
     if (r->cv) up_ref(r->cv, env, proc);
     if (s && s->sc == SC_BASED && s->at && s->at->based && s->blk->proc != proc)
         up_tree(s->at->based, s->blk, proc);
+    if (s && s->sc == SC_DEFINED && s->at && s->at->defref && s->blk->proc != proc)
+        up_tree(s->at->defref, s->blk, proc);
 }
 
 /* Mark every up-level reference, then lay out each procedure's area:

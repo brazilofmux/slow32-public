@@ -87,6 +87,7 @@ struct Ast {
 #define SC_STATIC  2
 #define SC_BASED   3
 #define SC_PARAM   4
+#define SC_DEFINED 5   /* DEFINED(ref): another's storage */
 
 /* attribute bits (Attr.has) */
 #define AT_FIXED     0x00001
@@ -128,6 +129,8 @@ struct Attr {
     int   dimstar[MAX_DIM];
     Attr *ret;           /* ENTRY ... RETURNS */
     Ast  *based;         /* BASED(p): the pointer reference, or NULL */
+    Ast  *defref;        /* DEFINED(ref): the base reference */
+    Ast  *value;         /* VALUE(e): a named constant's (DEFINE CONSTANT) */
     char *bad;           /* an attribute P1 does not take yet: its name */
     char *badwhen;       /* ... and the milestone that takes it */
 };
@@ -637,7 +640,19 @@ static void p_attrs(Attr *a) {
             if (expect(T_LP, "( after INITIAL")) a->init = p_init_items();
         }
         else if (is_kw2("DIMENSION", "DIM")) { adv(); if (tk() == T_LP) p_dims(a); }
-        else if (is_kw2("DEFINED", "DEF")) { adv(); at_bad(a, "DEFINED", "P3"); if (tk() == T_LP) tp = match_paren(tp); }
+        else if (is_kw2("DEFINED", "DEF")) {
+            /* DEFINED(ref) (G CH37); the parentheses as full PL/I may omit them */
+            adv();
+            a->sc = SC_DEFINED;
+            if (accept(T_LP)) { if (tk() == T_ID) a->defref = p_ref(); else p_error("expected a reference"); expect(T_RP, ")"); }
+            else if (tk() == T_ID) a->defref = p_ref();
+            else p_error("expected a reference after DEFINED");
+        }
+        else if (is_kw("VALUE") && tk_at(tp + 1) == T_LP) {
+            adv(); adv();
+            a->value = p_expr();
+            expect(T_RP, ")");
+        }
         else if (is_kw2("PICTURE", "PIC")) { adv(); at_bad(a, "PICTURE", "P2"); if (tk() == T_STR) adv(); }
         else if (is_kw("CONTROLLED") || is_kw("CTL")) { at_bad(a, "CONTROLLED (not Subset G: G App. D.5.3)", NULL); adv(); }
         else if (is_kw("COMPLEX") || is_kw("CPLX")) { at_bad(a, "COMPLEX (not Subset G: G App. D.5.3)", NULL); adv(); }
@@ -674,6 +689,8 @@ static void merge_attr(Attr *into, Attr *from) {
     if (from->init) into->init = from->init;
     if (from->ret) into->ret = from->ret;
     if (from->based) into->based = from->based;
+    if (from->defref) into->defref = from->defref;
+    if (from->value) into->value = from->value;
     if (from->ndim && !into->ndim) {
         into->ndim = from->ndim;
         for (i = 0; i < from->ndim; i++) {
@@ -1228,6 +1245,11 @@ static Ast *p_stmt(void) {
             if (!expect(T_SEMI, ";")) skip_stmt();
             break;
         }
+    } else if (is_kw("DEFINE") && kw_at(tp + 1, "CONSTANT")) {
+        /* DEFINE CONSTANT (G CH29): named constants, by VALUE(e) */
+        adv(); adv();
+        s = p_declare(line);
+        s->flags |= 1;
     } else if (is_kw("ITERATE")) {
         p_error("ITERATE is not Subset G (G 2.4.5, CH6)");
         skip_stmt();
@@ -1245,7 +1267,7 @@ static Ast *p_stmt(void) {
         static char *later[] = {
             "ON", "P4", "SIGNAL", "P4", "REVERT", "P4", "GET", "P5", "OPEN", "P5", "CLOSE", "P5",
             "FORMAT", "P5", "READ", "P6", "WRITE", "P6", "REWRITE", "P6", "DELETE", "P6",
-            "DEFINE", "P3", "PACKAGE", "P3",
+            "PACKAGE", "P3",
             "LOCATE", NULL, "ENTRY", NULL, "DEFAULT", NULL, "DISPLAY", NULL, 0 };
         int i;
         for (i = 0; later[i]; i = i + 2)

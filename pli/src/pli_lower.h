@@ -509,8 +509,11 @@ static void sym_fresh(Sym *s) {
     }
 }
 
+static int defined_addr(Sym *s);
+
 static int sym_addr(Sym *s) {
     sym_fresh(s);
+    if (s->sc == SC_DEFINED) return defined_addr(s);
     if (s->sc == SC_BASED) {
         /* its locator's value, P -> X, or its BASED(p) pointer's,
          * read in the declaring block's environment (G 4.x) */
@@ -637,6 +640,7 @@ static Val load_at(int addr, PTy t, Sym *s) {
 }
 
 static Val to_char_val(Val x);
+static Val fix_to(Val x, PTy rt);
 static Val char_to_arith(Val x, PTy t);
 
 /* Assign x to the scalar at addr of type t (G 7.x ASSIGN, the
@@ -1096,6 +1100,20 @@ static Val ex_ref(Ast *e) {
     char m[200];
     if (strcmp(e->s, "*") == 0) { w_error("* is not an expression here"); return v_bad(); }
     s = e->z ? NULL : lookup(cur_env, e->s);
+    if (s && s->kind == SK_CONST) {
+        /* a named constant: its VALUE, as the declared type (a
+         * constant still, when it can be) */
+        Val x;
+        Blk *save;
+        save = cur_env;
+        cur_env = s->blk;
+        x = ex(s->at->value);
+        cur_env = save;
+        if (s->ty.k == 0) return x;
+        if (ty_fixed(s->ty) && ty_arith(x.t)) return fix_to(x, s->ty);
+        if (ty_float(s->ty) && ty_arith(x.t)) return to_flt(x, s->ty);
+        return x;
+    }
     if (!s && !e->z) {
         /* a member named alone, or a built-in */
         Sym *f;
