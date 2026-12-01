@@ -1,6 +1,7 @@
 # PL/I on SLOW-32 (and, after it, S/370)
 
-Status: **P0 done (2026-12-01): three oracles run, corpus gathered.**
+Status: **P0 done (2026-12-01): three oracles run, corpus gathered,
+the checklist settled against the standard's text.**
 No compiler yet.  This file says
 what the first goal is, where the compiler's parts come from, what
 holds it to the right answers, and in what order it is built.
@@ -21,13 +22,20 @@ of p7's habits (hooks per target, the character set never assumed).
 
 ANSI X3.74-1987, the General-Purpose Subset, ISO/IEC 6522:1992 since.
 It is the PL/I that was meant to be implemented: the full language
-(X3.53-1976) without its heaviest corners -- as the DR manual
-describes it, no multitasking, no CONTROLLED, no AREA or OFFSET, no DATA-directed I/O, no compile-time
-procedures, a smaller set of conversions -- and with the parts real
-programs use: FIXED BINARY and DECIMAL, FLOAT, CHARACTER and BIT
-strings (VARYING), PICTURE, arrays with asterisk extents, structures,
-BASED and pointers, recursion, internal procedures, ENTRY and LABEL
-values, ON-units, stream and record I/O, `%INCLUDE` and `%REPLACE`.
+(X3.53-1976) without its heaviest corners -- no multitasking, no
+CONTROLLED, no DATA-directed I/O, no COMPLEX, no compile-time
+procedures, no DEFAULT or ENTRY statements, no BY NAME, implicit
+conversion only where it is likely meant, and every name declared --
+and with the parts real programs use: FIXED BINARY and DECIMAL, FLOAT,
+CHARACTER and BIT strings (VARYING), PICTURE, arrays with asterisk
+extents, structures and unions, BASED and pointers, AREA and OFFSET,
+recursion, internal procedures, ENTRY and LABEL values, ON-units,
+stream and record I/O, `%INCLUDE`.  The 1987 revision added to the
+1981 subset (its Appendices A and B): SELECT, LEAVE, DO LOOP, UNTIL,
+packages with EXPORTS, DEFINE CONSTANT, the short-circuit operators,
+exclusive-or, UNION, the L format, and the enquiries (`MAXVAL(: ... :)`
+and the rest).  The DR manual describes 1981's G, so none of those are
+in it.
 
 Full PL/I is not ruled out; it is not the first goal.  What Subset G
 leaves out is refused by name, as f77 refuses what it does not take.
@@ -36,22 +44,29 @@ leaves out is refused by name, as f77 refuses what it does not take.
 
 Held in `~/refs/pli` (not in git):
 
+- **ANSI X3.74-1987 (INCITS 74-1987 R1998)**, bought from the ANSI
+  store, in `std/` with its text.  **The authority.**  Licensed to one
+  user: it never enters git, and this tree cites it by section number
+  (as "G 2.4.8", "G App. D") rather than quoting it.  The concrete
+  syntax is chapter 2 (rules CH1-CH200 and CL1-), the semantics the
+  rest, built-ins 9.5.4, conversions 9.6; Appendix D lists what G
+  leaves out of X3.53-1976, A and B what it added, and 1.5.2 the
+  forty-eight things an implementation defines and must document.
 - **Digital Research, PL/I Language Reference Manual (1982)** -- a
   reference manual for a Subset G compiler (PL/I-80/86).  Appendix D
   lists the five ways it falls short of G (no DEFINED, FLOAT DECIMAL,
   PICTURE as data, asterisk extents; five built-ins) and what it adds
   (ASCII, RANK).  With that appendix read backwards it is the nearest
-  free description of G itself.  Also its PL/I-80 Language Manual (1980).
+  free description of G itself -- of 1981's G, before the 1987
+  additions.  Also its PL/I-80 Language Manual (1980).
 - **IBM PL/I (F) Language Reference, GC28-8201-4 (1972)** and the
   **PL/I (F) Programmer's Guide, GC28-6594-7 (1971)** -- the full
   language as the oracle on TK5 implements it, and its run-time
   messages and options.
 
-Not held: the standard itself.  X3.74-1987 and ISO/IEC 6522:1992 are
-for sale (ANSI, BSI), not free.  **Open question for the user: is it
-worth buying, as the COBOL editions were collected?**  Until then the
-DR manual plus IBM's is the authority, and where they disagree the
-plan records which was followed.
+Where a manual and the standard disagree, the standard wins and the
+difference is a note in the test, as cobol/ holds the NIST text over
+GnuCOBOL.
 
 ## Oracles
 
@@ -114,12 +129,20 @@ one test per feature, checked against an oracle when written.
   carries an expected file per target.
 - **Conditions are checked, not trapped, on SLOW-32.**  The machine
   raises nothing: DIV by zero gives all ones.  ZERODIVIDE,
-  FIXEDOVERFLOW, SIZE, SUBSCRIPTRANGE and STRINGRANGE are tests the
-  compiler emits where the condition is enabled; on S/370 the
-  arithmetic ones come from program interruptions through SPIE, as
-  PL/I (F) does it.
+  FIXEDOVERFLOW and SIZE are tests the compiler emits where the
+  condition is enabled; on S/370 the arithmetic ones come from program
+  interruptions through SPIE, as PL/I (F) does it.  (SUBSCRIPTRANGE
+  and STRINGRANGE are not G's -- App. D.2.3 -- so they come with full
+  PL/I, if it comes.)
 - **External names** are held to what the S/370 linkage editor takes
-  (8 characters, upper case) or mapped, decided in P1, not later.
+  (8 characters, upper case) or mapped, decided in P1, not later.  G
+  makes the mapping the implementation's (1.5.2 item 3) and gives the
+  program `EXTERNAL('name')` to choose its own; identifiers inside the
+  program are at least 31 characters (1.5.1.2).
+- **Document the implementation-defined list.**  G 1.5.2's 48 items
+  (default precisions, the case of identifiers, ONCODE values, LINESIZE
+  and PAGESIZE, the TIME string, ...) get one file, `pli/docs/impl.md`,
+  each answered per target as it is decided.
 - **No PC-isms and no MVS-isms in the language.**  The language is
   ported; neither machine is emulated on the other.  ENVIRONMENT
   options are per target and documented.
@@ -149,48 +172,101 @@ from 463 tasks, 15,300 lines), PL/I-80's
 44 sample programs, Iron Spring's 20 samples and its run time, TK5's
 PRIMPL1.
 
-**The Subset G checklist.**  From DR's reference (Appendix A's
-statements, B's attributes, chapters 9 and 13) with Appendix D read
-backwards; IBM (F) for what both lack.  A mark of *(settle)* is a
-question for the standard's text or, failing it, Iron Spring.
+**The Subset G checklist.**  First drawn from the DR manual; settled
+the same day against the standard (section numbers are G's).  Every
+earlier *(settle)* mark is answered below.
 
-- *Program structure:* external and internal PROCEDUREs, BEGIN blocks,
-  OPTIONS(MAIN), RECURSIVE, RETURNS, parameters by reference with
-  dummies for mismatched arguments, ENTRY declarations with parameter
-  descriptors, `%INCLUDE`, `%REPLACE`.
-- *Statements:* assignment (scalar, array, structure; pseudo-variables
-  SUBSTR and UNSPEC), ALLOCATE ... SET, BEGIN, CALL, CLOSE, DECLARE,
-  DO (simple; TO/BY/WHILE; REPEAT), END, FORMAT, FREE, GET, GO TO, IF,
-  null, ON, OPEN, PUT, READ, RETURN, REVERT, SIGNAL, STOP, WRITE.
-  SELECT, LEAVE and ITERATE *(settle)*: not in PL/I-80 1.4 nor
-  PL/I (F); Iron Spring has them.
-- *Data:* FIXED BINARY, FIXED DECIMAL(p,q), FLOAT BINARY, FLOAT
-  DECIMAL; CHARACTER(n) and BIT(n), VARYING; PICTURE (as data, which
-  PL/I-80 lacks); POINTER, LABEL, ENTRY, FILE (constants and
-  variables); arrays with constant, expression and asterisk bounds;
-  structures; ALIGNED/UNALIGNED; DEFINED; INITIAL with repetition
-  factors.  The limits taken are PL/I (F)'s (FIXED BIN 31, FIXED DEC
-  15, FLOAT DEC 16, strings 32767), so a test within them runs on
-  PL/I (F).
+- *Program structure (2.4.1-2.4.5, 2.4.12-13):* a translation unit is
+  one PACKAGE or one PROCEDURE.  Packages hold declarations (STATIC,
+  BASED, constants -- no AUTOMATIC) and procedures, export by
+  `EXPORTS(name, ...)` or `EXPORTS(*)`.  Internal PROCEDUREs and BEGIN
+  blocks; OPTIONS (its content implementation-defined: MAIN is ours to
+  define), RECURSIVE/NONRECURSIVE, RETURNS with one descriptor
+  (`CHARACTER(*)` and `BIT(*)` allowed), EXTERNAL('name').  Parameters
+  by reference with dummies for mismatched arguments; ENTRY
+  declarations with descriptors, which G requires (App. D.5.2).
+  **Every name is declared** (D.5.2; only SYSIN and SYSPRINT are
+  contextual): no implicit declaration, no I-N rule, no DEFAULT.  One
+  label per statement, none on DECLARE; condition prefixes only on
+  PACKAGE, PROCEDURE and BEGIN; END closes one group and its label must
+  match (D.1.1).  No ENTRY statement.  `%INCLUDE` only (2.5.6); its
+  text-name is ours to define.
+- *Statements (CH6):* assignment (one target -- D.3.1; arrays and
+  structures only as D.7.2 items 11-12 allow; pseudo-variables SUBSTR,
+  UNSPEC, ONSOURCE, EXPONENT, only as targets), ALLOCATE (SET and IN
+  optional, several at once), BEGIN, CALL, CLOSE, DECLARE, DEFINE
+  CONSTANT, DELETE, DO, END, FORMAT, FREE, GET, GO TO, IF, LEAVE
+  (optionally naming the group), null, ON (with SNAP, or SYSTEM), OPEN,
+  PUT, READ, RETURN, REVERT, REWRITE, SELECT, SIGNAL, STOP, WRITE.
+  **ITERATE is not G** (it is not in CH6); nor is LOCATE.
+- *DO (CH65-73):* `DO;`, `DO LOOP;`, `DO WHILE(e) UNTIL(e);` (either or
+  both), `DO v = e TO e BY e WHILE UNTIL`, `DO v = e REPEAT e WHILE
+  UNTIL` -- one spec, no commalist (D.2.1); the control variable
+  arithmetic, pictured or pointer.  IF, WHILE and UNTIL want BIT(1)
+  (D.2.2).
+- *SELECT (CH11-15):* `SELECT;` or `SELECT(e);`, `WHEN(e, ...)` and
+  `WHEN ANY(...)` / `WHEN ALL(...)`, OTHERWISE.
+- *Expressions (CH154-178):* the usual nine levels, with `&:` and `|:`
+  (short-circuit), binary `^` as exclusive-or, `||`, `**`, prefix
+  `+ - ^`.  Operand types are strict (D.7.2): arithmetic with
+  arithmetic, strings with strings of their own kind.  No FIXED DECIMAL
+  result with a negative scale, no scaled FIXED BINARY result.
+  Restricted expressions (App. B.6) are evaluated at translation time
+  in DEFINE CONSTANT, STATIC extents and STATIC INITIAL.
+- *Data (CH37-45):* FIXED BINARY, FIXED DECIMAL(p,q) (a nonzero scale
+  only for FIXED DECIMAL, none negative -- D.5.1), FLOAT BINARY and
+  FLOAT DECIMAL; CHARACTER(n) and BIT(n), CHARACTER VARYING (**BIT
+  VARYING is not G**, D.5.3); PICTURE of fixed-point decimal only, with
+  1987's `<...>` insertion and parentheses for negatives (B.7);
+  POINTER, OFFSET, AREA, LABEL, ENTRY, FILE, FORMAT (as statement
+  names only); arrays with constant, expression and asterisk bounds;
+  structures and UNIONs; ALIGNED, UNALIGNED (strings only), DEFINED
+  (simple and string overlay, D.5.2), INITIAL with iteration factors
+  and `(*)`, VALUE.  **No COMPLEX** (nor its built-ins), LIKE,
+  GENERIC, POSITION, iSUB.  The limits taken are PL/I (F)'s (FIXED BIN
+  31, FIXED DEC 15, FLOAT DEC 16, strings 32767), so a test within them
+  runs on PL/I (F).
 - *Storage:* AUTOMATIC, STATIC, BASED (with or without a pointer),
-  EXTERNAL/INTERNAL, ALLOCATE, FREE, NULL, ADDR.  No CONTROLLED,
-  AREA, OFFSET, REFER *(settle the last)*.
-- *Conditions:* ON/SIGNAL/REVERT with ERROR, FINISH, ZERODIVIDE,
-  FIXEDOVERFLOW, OVERFLOW, UNDERFLOW, SIZE, CONVERSION, STRINGRANGE,
-  SUBSCRIPTRANGE, ENDFILE, ENDPAGE, KEY, UNDEFINEDFILE; condition
-  prefixes; ONCODE, ONFILE, ONKEY; non-local GO TO out of an ON-unit.
-- *I/O:* STREAM (GET/PUT LIST and EDIT, every format item, remote
-  formats, PAGE, LINE, SKIP, PAGESIZE, LINESIZE, PAGENO, LINENO) and
-  RECORD (SEQUENTIAL and DIRECT, KEYED, READ INTO, WRITE FROM, KEY,
-  KEYTO, KEYFROM; REWRITE and DELETE *(settle)*).  No DATA-directed
-  I/O *(settle)*.
-- *Built-ins:* ABS ACOS ADDR ASIN ATAN ATAND ATANH BINARY BIT BOOL
-  CEIL CHARACTER COLLATE COS COSD COSH DATE DECIMAL DIMENSION DIVIDE
-  EXP FIXED FLOAT FLOOR HBOUND INDEX LBOUND LENGTH LINENO LOG LOG2
-  LOG10 MAX MIN MOD NULL ONCODE ONFILE ONKEY PAGENO ROUND SIGN SIN
-  SIND SINH SQRT STRING SUBSTR TAN TAND TANH TIME TRANSLATE TRUNC
-  UNSPEC VALID VERIFY.  PL/I-80's ASCII and RANK are its own
-  additions, not G.
+  EXTERNAL/INTERNAL, RESERVED; ALLOCATE and FREE, both with IN(area);
+  AREA and OFFSET (pointer and offset convert only through POINTER()
+  and OFFSET(ADDR(...)), D.7.2 items 9-10).  **REFER is G**, in one
+  simplified form: once, at the end of a structure, its target FIXED
+  BINARY (D.5.2).  No CONTROLLED.
+- *Conditions (CH17-25, CH82-87):* ON/SIGNAL/REVERT, condition-name
+  lists, SNAP, SYSTEM; CONVERSION, FIXEDOVERFLOW, OVERFLOW, SIZE,
+  UNDERFLOW, ZERODIVIDE (and NO- forms in prefixes); AREA, ERROR,
+  FINISH, STORAGE; BEGINPAGE, ENDFILE, ENDPAGE, KEY, RECORD, TRANSMIT,
+  UNDEFINEDFILE; `CONDITION(name)`.  **Not G:** SUBSCRIPTRANGE,
+  STRINGRANGE, STRINGSIZE, NAME (D.2.3).  No RETURN inside an ON-unit
+  (D.2.2).  A failing mathematical built-in raises ERROR (App. C).
+- *I/O (CH96-153):* OPEN/CLOSE of several files, TITLE, LINESIZE,
+  PAGESIZE, ENVIRONMENT (ours, documented).  STREAM: GET and PUT,
+  FILE or STRING, LIST and EDIT, one list each (D.4.1), the formats F
+  and E (two values), P, A, B (with radix), **L** (new in 1987), TAB,
+  LINE, X, SKIP, COLUMN, PAGE, R; repeat-DO in data lists.  RECORD:
+  READ INTO or SET, with KEY, KEYTO, SIZETO; WRITE FROM with KEYFROM;
+  **REWRITE and DELETE are G** (FROM optional on REWRITE).  **No
+  DATA-directed I/O** (D.4.3; App. F says why), no LOCATE, no C format.
+- *Built-ins (9.5.4):* ABS ACOS ADD ADDR ASIN ATAN ATAND ATANH BINARY
+  BIT BOOL CEIL CHARACTER COLLATE COPY COS COSD COSH CURRENTSIZE DATE
+  DATETIME DECIMAL DIMENSION DIVIDE EDIT EMPTY EVERY EXP EXPONENT
+  FILEOPEN FIXED FLOAT FLOOR HBOUND HIGH IDENTICAL INDEX ISOCHAR LBOUND
+  LENGTH LINENO LOG LOG10 LOG2 LOW MAX MAXLENGTH MIN MOD MULTIPLY NULL
+  OFFSET ONCODE ONFILE ONKEY ONSOURCE PAGENO POINTER PROD REVERSE ROUND
+  SEARCH SIGN SIN SIND SINH SOME SQRT STRING SUBSTR SUBTRACT SUM TALLY
+  TAN TAND TANH TIME TRANSLATE TRIM TRUNC UNSPEC VALID VERIFY.  MAX and
+  MIN take exactly two arguments (D.6.1).  The enquiries, in `(: :)`
+  brackets: DECLARESIZE, NULL, MAXVAL, MINVAL, EPSILON, RADIX.
+  PL/I-80's ASCII and RANK are its own additions, not G.
+
+What the corpus does that G does not: of Rosetta's 508 programs plus
+the PL/I-80 and Iron Spring samples, `%REPLACE` appears in 37 files,
+ITERATE in 23, DATA-directed I/O in about 32, CONTROLLED in 28,
+`DO FOREVER` (G's `DO LOOP`, which none of them spells) in 40 --
+and implicit declaration, which a grep cannot count, on top.  Much of
+the corpus is full PL/I or a vendor's G; P7's verdict file says
+*refused (not G)* for those, by feature, and the count of each is what
+argues for an extension later.
 
 **P1 -- skeleton.**  pli/ with build.sh and compile.sh; lexer, blocks
 (PROCEDURE, BEGIN, END), DECLARE of FIXED BINARY and CHARACTER,
@@ -202,9 +278,9 @@ test.
 **P2 -- data.**  FIXED DECIMAL (p,q), FLOAT BINARY and DECIMAL, BIT,
 VARYING; the precision rules of PL/I arithmetic (the result
 precision of every operator) and the conversions between every pair
-of types -- the part of PL/I that is hardest to get exactly right and
-the one the oracles check best.  Arrays and structures (BY NAME
-assignment is not in the DR manual; P0 settles whether G has it).  The arithmetic and string built-ins.
+of types (G 9.2.3, 9.6) -- the part of PL/I that is hardest to get
+exactly right and the one the oracles check best.  Arrays, structures
+and unions (no BY NAME: D.3.3).  The arithmetic and string built-ins.
 
 **P3 -- storage and procedures.**  AUTOMATIC, STATIC, BASED, pointers,
 ALLOCATE and FREE, DEFINED, INITIAL, asterisk extents; recursion,
@@ -223,7 +299,9 @@ PAGESIZE and LINESIZE, files declared and opened.
 
 **P6 -- record I/O and the preprocessor.**  READ, WRITE, REWRITE,
 DELETE, KEYED and SEQUENTIAL and DIRECT access, ENDFILE and KEY;
-`%INCLUDE` and `%REPLACE`.
+`%INCLUDE`.  (`%REPLACE` is PL/I-80's and IBM's, not G's -- G spells it
+DEFINE CONSTANT; whether to take it as an extension is decided here,
+by how much of the corpus it would admit.)
 
 **P7 -- the gates.**  The oracle differential over the corpus with a
 verdict file (`swag.py`'s shape); a random program generator held to
@@ -247,8 +325,6 @@ timings included, as fort370 is measured against FORTRAN H.
 
 ## Open questions
 
-- Buy the standard (X3.74 or ISO/IEC 6522)?  It would settle the
-  *(settle)* marks above; Iron Spring settles them otherwise.
 - SLOW-32 first through P7, then pli370 (the recommendation, as
   fortran/ led fort370) -- or pli370 started at P3, when the storage
   model is fixed and before the run time hardens around one machine?
