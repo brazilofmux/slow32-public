@@ -1,11 +1,12 @@
 # PL/I on SLOW-32 (and, after it, S/370)
 
-Status: **P5 done (2026-12-01): stream I/O -- files, OPEN and CLOSE,
-GET and PUT LIST and EDIT with every format item, STRING, numeric
-pictures and PICTURE variables -- held to PL/I (F) and Iron Spring;
-P4 (conditions) and P3 (storage and procedures) before it.**  Next:
-P6, record I/O and the preprocessor.  pli370 began at P3, beside
-fort370, and runs every SLOW-32 test on MVS to its oracle's answer.  This file says
+Status: **P6 done (2026-12-01): record I/O (READ, WRITE, REWRITE,
+DELETE; SEQUENTIAL and DIRECT, KEYED) and %INCLUDE, with %REPLACE
+taken as an extension (the user's decision); P5 (stream I/O), P4
+(conditions) and P3 (storage and procedures) before it, held to PL/I
+(F) and Iron Spring where they take the programs.**  Next: P7, the
+gates.  pli370 began at P3, beside fort370, and runs every SLOW-32
+test on MVS to its oracle's answer.  This file says
 what the first goal is, where the compiler's parts come from, what
 holds it to the right answers, and in what order it is built.
 
@@ -399,6 +400,14 @@ DELETE, KEYED and SEQUENTIAL and DIRECT access, ENDFILE and KEY;
 `%INCLUDE`.  (`%REPLACE` is PL/I-80's and IBM's, not G's -- G spells it
 DEFINE CONSTANT; whether to take it as an extension is decided here,
 by how much of the corpus it would admit.)
+
+P6 was done in f9cf2587 (oracles 143d9831).  A record dataset is held
+in memory while its file is open; rec_load and rec_save are the only
+code that touches the host file, the seam pli370's port takes for its
+access methods.  %INCLUDE and %REPLACE are a pass over the tokens
+between the lexer and the parser.  %REPLACE is not G -- G spells it
+DEFINE CONSTANT -- and was taken as an extension on the user's word
+rather than by a count of the corpus.
 
 **P7 -- the gates.**  The oracle differential over the corpus with a
 verdict file (`swag.py`'s shape); a random program generator held to
