@@ -662,10 +662,17 @@ static Val load_at(int addr, PTy t, Sym *s) {
         break;
     case TK_FLTBIN:
     case TK_FLTDEC:
+        r.vhi = -1;
+#ifdef PLI_NATIVE_F64
+        if (flt_long(t)) r.v = hi_emit(HI_LOAD, TY_DOUBLE, addr, -1, 0, NULL);
+        else
+#else
         if (flt_long(t)) {
             r.v = hi_emit(HI_LOAD, TY_INT, addr, -1, 0, NULL);
             r.vhi = hi_emit(HI_LOAD, TY_INT, addi(addr, 4), -1, 0, NULL);
-        } else r.v = hi_emit(HI_LOAD, TY_FLOAT, addr, -1, 0, NULL);
+        } else
+#endif
+        r.v = hi_emit(HI_LOAD, TY_FLOAT, addr, -1, 0, NULL);
         break;
     case TK_CHAR:
         if (t.var) {
@@ -715,10 +722,16 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
             return;
         }
         x = to_flt(x, t);
+#ifdef PLI_NATIVE_F64
+        if (flt_long(t)) hi_emit(HI_STORE, TY_DOUBLE, addr, x.v, 0, NULL);
+        else
+#else
         if (flt_long(t)) {
             hi_emit(HI_STORE, TY_INT, addr, x.v, 0, NULL);
             hi_emit(HI_STORE, TY_INT, addi(addr, 4), x.vhi, 0, NULL);
-        } else hi_emit(HI_STORE, TY_FLOAT, addr, x.v, 0, NULL);
+        } else
+#endif
+        hi_emit(HI_STORE, TY_FLOAT, addr, x.v, 0, NULL);
         return;
     case TK_FIXDEC:
         if (ty_float(x.t)) {

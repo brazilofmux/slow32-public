@@ -826,8 +826,13 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         } else c = call_n(p->link, ns, slots);
         if (!ret_hidden(callee)) r.v = c;
         if (callee->ret && ty_float(r.t)) {
+            r.vhi = -1;
+#ifdef PLI_NATIVE_F64
+            h_ty[c] = flt_long(r.t) ? TY_DOUBLE : TY_FLOAT;
+#else
             if (flt_long(r.t)) r.vhi = hi_emit(HI_CALLHI, TY_INT, c, -1, 0, NULL);
             else h_ty[c] = TY_FLOAT;
+#endif
         }
     }
     r.len = iconst(0);
@@ -921,7 +926,12 @@ static void lower_thunk(Node *fn, Sym *p) {
     if (proc->ret && !ret_hidden(proc)) {
         rt = attr_type(proc->ret, p->name, proc->line);
         if (ty_float(rt) && flt_long(rt)) {
+#ifdef PLI_NATIVE_F64
+            h_ty[c] = TY_DOUBLE;
+            hi_emit(HI_RET, 0, c, -1, 0, NULL);
+#else
             hi_emit(HI_RET, 0, c, hi_emit(HI_CALLHI, TY_INT, c, -1, 0, NULL), 0, NULL);
+#endif
             cur_live = 0;
             return;
         }

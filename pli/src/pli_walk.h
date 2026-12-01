@@ -937,7 +937,6 @@ static void uplevel_layout(void) {
             } else {
                 sz = s->ty.k == TK_STRUCT ? s->size * own_nelem(s) : own_nelem(s) * ty_bytes(s->ty);
                 al = s->ty.k == TK_STRUCT ? s->align : ty_align(s->ty);
-                if (al < 4) al = al;     /* bytes keep their own boundary */
             }
             pb->upsize = align_up(pb->upsize, al > 0 ? al : 1);
             s->upoff = pb->upsize;
