@@ -4279,3 +4279,26 @@ declaration checks; 8-9 are rulings (error or keep as a warning or
 extension) as much as fixes.  Whatever 2-5 become, they should come out
 as errors or as warnings on the lines clang's default warnings name (the
 c-conformance `expect: warnings` ruling).
+
+### 122. [OPEN 2026-12-01] LICM takes a header's latches one at a time: a store on another latch's path is not seen
+
+`licm_find_body(header, latch)` (hir_licm.h) built the loop body from one
+back edge, and `hir_licm` ran `licm_mark`/`licm_hoist` once per back
+edge.  A header with several latches was so taken as several loops, each
+blind to the stores on the others' paths, and a load of the header could
+be hoisted to the preheader past a store that reaches it.  Found by
+pli's EDIT dispatch (P5b): a frame slot -- the format position -- stored
+on each of five back edges, kept in memory because the function calls
+setjmp, and one latch left without its store when constant folding made
+it unreachable (its edge to the header stays in `ssa_pred`); that latch's
+"loop" had no store, the position's load left the loop, and the loop
+spun on a stale position.
+
+Fixed in fortran/src/hir_licm.h (f77 and pli): the body is now the union
+of every latch's, each back edge seeing the whole natural loop.  f77's
+673 tests pass with it.  **Still open in the other copies**, which have
+the same per-latch code: selfhost/src (stage08 cc and both crosses, by
+symlink), cobol/src/hir, sbc/bc/hir (stage07 is frozen).  C rarely shows
+it -- locals are promoted, and a loop's back edges usually meet in one
+latch -- but a load through a pointer in a header with a `continue` path
+that stores through it is the shape.  Port with each component's gates.
