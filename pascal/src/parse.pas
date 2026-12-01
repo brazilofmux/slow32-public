@@ -5436,6 +5436,143 @@ end;
 
 { a unit this one uses: its interface read, its implementation passed
   over to the driver's next mark }
+{ ---------------------------------------- Turbo's units found by name }
+
+{ the names a uses clause gives (sy is uses), into lnm[n + 1..] }
+procedure usenames(var n: integer);
+var
+   k: integer;
+begin
+   repeat
+      getsym;
+      needident;
+      if n = unitmax then error(50);
+      n := n + 1;
+      lnlen[n] := idlen;
+      for k := 1 to idlen do lnm[n][k] := idbuf[k];
+      getsym
+   until sy <> scomma
+end;
+
+{ the names of the units a text uses, its uses clause at hand (after a
+  program or unit heading and interface) }
+procedure scanuses(var n: integer);
+begin
+   if sy = sprogram then begin
+      while (sy <> ssemicolon) and (sy <> seof) do getsym;
+      getsym
+   end else if sy = sunitkw then begin
+      getsym;
+      getsym;
+      expect(ssemicolon, 12);
+      expect(sinterface, 114)
+   end;
+   if sy = suses then usenames(n)
+end;
+
+{ a unit compiled on its own: its implementation's uses too, past its
+  interface }
+procedure scanimpluses(var n: integer);
+begin
+   while (sy <> simpl) and (sy <> seof) do getsym;
+   if sy = simpl then begin
+      getsym;
+      if sy = suses then usenames(n)
+   end
+end;
+
+{ unit i of lnm, and the units it uses first, in lorder: depth first,
+  a unit met again on its own path the error of units that use each
+  other }
+procedure libvisit(i: integer);
+var
+   n, first, j, k, m, i2: integer;
+   same: boolean;
+   deps: array [1..unitmax] of integer;
+begin
+   if lstate[i] = 1 then begin
+      idlen := lnlen[i];
+      for k := 1 to idlen do idbuf[k] := lnm[i][k];
+      error(125)
+   end;
+   if lstate[i] = 0 then begin
+      lstate[i] := 1;
+      if not gunitopen(lnm[i], lnlen[i]) then begin
+         idlen := lnlen[i];
+         for k := 1 to idlen do idbuf[k] := lnm[i][k];
+         error(113)
+      end;
+      starttext(1);
+      nextch;
+      getsym;
+      if sy <> sunitkw then error(114);
+      first := lntop + 1;
+      n := lntop;
+      scanuses(n);
+      { the names it uses, each one entry: a new name new, an old one
+        the old }
+      for j := first to n do begin
+         m := 0;
+         for k := 1 to lntop do
+            if lnlen[k] = lnlen[j] then begin
+               same := true;
+               for i2 := 1 to lnlen[j] do
+                  if same then same := lnm[k][i2] = lnm[j][i2];
+               if same then m := k
+            end;
+         if m = 0 then begin
+            lntop := lntop + 1;
+            if lntop <> j then begin
+               lnm[lntop] := lnm[j];
+               lnlen[lntop] := lnlen[j]
+            end;
+            lstate[lntop] := 0;
+            m := lntop
+         end;
+         deps[j - first + 1] := m
+      end;
+      for j := 1 to n - first + 1 do libvisit(deps[j]);
+      lstate[i] := 2;
+      lotop := lotop + 1;
+      lorder[lotop] := i
+   end
+end;
+
+procedure useunit; forward;
+
+{ $UNITLIB: before the main text, the units it uses (and theirs) found
+  in ulib and read, dependencies first, as the driver's stream would
+  give them; then the main text from its start }
+procedure unitlibrary;
+var
+   n, i, k: integer;
+   own: boolean;
+begin
+   lntop := 0;
+   lotop := 0;
+   n := 0;
+   own := sy = sunitkw;
+   scanuses(n);
+   if own then scanimpluses(n);
+   lntop := n;
+   for i := 1 to n do lstate[i] := 0;
+   for i := 1 to n do libvisit(i);
+   for i := 1 to lotop do begin
+      k := lorder[i];
+      if gunitopen(lnm[k], lnlen[k]) then ;
+      starttext(1);
+      usedtext := true;
+      nextch;
+      getsym;
+      useunit
+   end;
+   usedtext := false;
+   starttext(0);
+   reset(src);
+   nextch;
+   getsym
+end;
+
 procedure useunit;
 var
    u: integer;
@@ -5973,6 +6110,8 @@ begin { compiler }
    getsym;
    begun := true;
    if turbo then turbouniverse;
+   { $UNITLIB: the units it uses found by name, read first }
+   if turbo and unitlib then unitlibrary;
    { the texts of the units this one uses, the driver's, first }
    while usedtext and (sy = sunitkw) do useunit;
    if turbo and (sy = sunitkw) then compileunit

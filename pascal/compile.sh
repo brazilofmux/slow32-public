@@ -17,15 +17,23 @@
 #
 # -c: compile only, to an object (prog.s32o by default), not linked: a
 # Turbo unit compiled on its own.
+#
+# --ulib (or P7ULIB=1): p7 finds the units by name instead of in the
+# stream: this script makes one library of the unit directories' files
+# (each after a line of chr(28) and its name, as pasc370 presents an
+# MVS partitioned data set), gives p7 the main text alone with
+# {$UNITLIB}, and the library as its third file.
 set -euo pipefail
 P="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$P")"
 TP=0
 ONLY=0
+ULIB="${P7ULIB:-0}"
 while :; do
     case "${1:-}" in
         --tp) TP=1; shift ;;
         -c) ONLY=1; shift ;;
+        --ulib) ULIB=1; shift ;;
         *) break ;;
     esac
 done
@@ -42,9 +50,11 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/p7.XXXXXX")"
 trap 'rm -rf "${WORK:?}"' EXIT
 # P7 may be the self-hosted compiler, a .s32x run on the DBT
 p7() {
+    local lib=()
+    [ "$ULIB" = 1 ] && lib=("$WORK/ulib.txt")
     case "$P7" in
-        *.s32x) "${DBT:-$ROOT/tools/dbt/slow32-dbt}" "$P7" "$1" "$2" || true ;;
-        *) "$P7" "$1" "$2" || true ;;
+        *.s32x) "${DBT:-$ROOT/tools/dbt/slow32-dbt}" "$P7" "$1" "$2" ${lib[@]+"${lib[@]}"} || true ;;
+        *) "$P7" "$1" "$2" ${lib[@]+"${lib[@]}"} || true ;;
     esac
     if [ "$(tail -1 "$2" 2>/dev/null)" != "# p7: 0 errors" ]; then
         [ -n "${what:-}" ] && echo "compile.sh: in $what"
@@ -127,6 +137,11 @@ dostext() {
 # p7's one text: the units named (in ORDER's order), then the main text
 stream() {
     local main="$1" out="$2" u; shift 2
+    if [ "$ULIB" = 1 ]; then
+        # the units found by name, in the library
+        { printf '{$MODE TURBO}{$UNITLIB}{$MAINTEXT}\n'; dostext "$main"; } > "$out"
+        return
+    fi
     {
         printf '{$MODE TURBO}\n'
         for u in "${ORDER[@]}"; do
@@ -140,6 +155,22 @@ stream() {
 }
 SRCDIR="$(cd "$(dirname "$SRC")" && pwd)"
 UOBJS=()
+if [ "$ULIB" = 1 ]; then
+    # the library: every .pas in the unit directories, the first of a
+    # name taken, as findunit takes it
+    : > "$WORK/ulib.txt"
+    : > "$WORK/ulib.names"
+    for d in "$SRCDIR" "$SRCDIR/units" "$P/units"; do
+        [ -d "$d" ] || continue
+        for f in "$d"/*.[pP][aA][sS]; do
+            [ -f "$f" ] || continue
+            n="$(basename "$f" | sed 's/\.[pP][aA][sS]$//' | tr A-Z a-z)"
+            grep -qx "$n" "$WORK/ulib.names" && continue
+            echo "$n" >> "$WORK/ulib.names"
+            { printf '\034%s\n' "$n"; dostext "$f"; echo; } >> "$WORK/ulib.txt"
+        done
+    done
+fi
 if [ $TP = 1 ]; then
     for u in $(usesof "$SRC"); do visit "$u"; done
 fi

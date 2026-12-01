@@ -418,6 +418,29 @@ FPC's known differences written down.
     deterministic.  `FindFirst`/`FindNext`, `Exec` and disk space are
     not there yet.
 
+- **Units found by name (2026-11-30, pasc370's request for MVS).**  On
+  MVS a user cannot build the stream: a compiler there finds a unit by
+  member name in a library, as COBOL's copybooks are found.
+  - p7 gains a fourth program file, `ulib`, read only when the text
+    asks with the directive `$UNITLIB`.
+  - Before the main text, p7 reads the text's own `uses` clause (a
+    unit compiled on its own: its implementation's too).  Then, one
+    member at a time, it reads each unit's interface `uses`, depth
+    first, for the dependency order; a unit met again on its own path
+    is "units use each other".  It reads each unit as the stream's are
+    read, then `reset(src)` and the main text from its start.  The
+    stream is unchanged.
+  - Generator hooks `gunitopen(name, len)` and `gulibend`.  Both are
+    ISO code, and pasc370 takes them as they are.  The library is
+    members, each after a line of chr(28) (IFS, 0x1C in EBCDIC too)
+    and the unit's name.  The name is compared without regard to case,
+    with blanks after it allowed, and a name past 8 characters matched
+    on its first 8, as an MVS member's is.  pasc370's run-time presents
+    a partitioned data set on the ULIB DD this way.
+  - `compile.sh --ulib` (or `P7ULIB=1`) builds such a library from the
+    unit directories and compiles through it.  The whole suite passes
+    both ways, with both compilers.
+
 - **T5, pointers and procedural types.**  Untyped `pointer`, `@`,
   `GetMem`/`FreeMem`, `Mark`/`Release`, `MaxAvail`/`MemAvail`, value
   type casts (`integer(c)`), `absolute` over another variable,

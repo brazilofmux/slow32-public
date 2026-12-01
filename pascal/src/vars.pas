@@ -3,6 +3,15 @@ var
    { the scanner }
    ch: char;                 { the character after the current symbol }
    atend: boolean;           { src is exhausted }
+   curin: integer;           { the text read: 0 src, 1 ulib (a unit
+                               found by name) }
+   unitlib: boolean;         { the $UNITLIB directive: units found by
+                               name, in ulib }
+   { the units found by name: their names, each one's state (0 not
+     seen, 1 on the path, 2 read), the order they are read in }
+   lnm: array [1..unitmax] of idname;
+   lnlen, lstate, lorder: array [1..unitmax] of integer;
+   lntop, lotop: integer;
    { the source line being scanned (or a piece of a long one), read
      whole so that a listing shows it before any error in it }
    srcline: array [1..linemax] of char;

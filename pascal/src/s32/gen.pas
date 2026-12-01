@@ -2479,6 +2479,50 @@ begin
    gchar := ord(c)
 end;
 
+{ The unit library, ulib (the $UNITLIB directive): each member a mark
+  line, chr(28)
+  and the unit's name (any case, blanks after it; a name past 8
+  characters may be its first 8, as an MVS member's is), then the
+  unit's text up to the next mark or the end.  pasc370 presents a
+  partitioned data set this way, so this ISO code is both targets'. }
+function gunitopen;
+var
+   buf: idname;
+   k, n, i: integer;
+   found, same: boolean;
+begin
+   found := false;
+   if unitlib then begin
+      reset(ulib);
+      while not found and not eof(ulib) do
+         if ulib^ = chr(28) then begin
+            get(ulib);
+            k := 0;
+            while not eoln(ulib) and (k < maxidlen) do begin
+               k := k + 1;
+               read(ulib, buf[k])
+            end;
+            while (k > 0) and (buf[k] = ' ') do k := k - 1;
+            readln(ulib);
+            n := len;
+            if (n > 8) and (k = 8) then n := 8;
+            same := k = n;
+            for i := 1 to n do
+               if same then same := lower[buf[i]] = lower[nm[i]];
+            found := same
+         end else
+            readln(ulib)
+   end;
+   gunitopen := found
+end;
+
+{ ulib at the end of the unit's text: the end, or the next mark }
+function gulibend;
+begin
+   if eof(ulib) then gulibend := true
+   else gulibend := ulib^ = chr(28)
+end;
+
 { the host's character for the machine's code v: gchar's inverse
   (declared forward before the scanner) }
 function gcharof;

@@ -1,4 +1,4 @@
-program p7(output, src, obj);
+program p7(output, src, obj, ulib);
 
 { p7 -- an ISO 7185 Pascal compiler for SLOW-32, written in ISO 7185
   Pascal.
@@ -24,11 +24,14 @@ program p7(output, src, obj);
   why everything but the program parameters lives inside the procedure
   compiler: an error anywhere leaves by a goto to compiler's label 99.
 
-  Usage: p7 prog.pas prog.s
-  (the listing and the messages go to output) }
+  Usage: p7 prog.pas prog.s [units]
+  (the listing and the messages go to output; units, a library of Turbo
+  units' sources, read only when the program asks for it with the
+  directive $UNITLIB) }
 
 var
    src, obj: text;
+   ulib: text;          { the library a Turbo unit is found in by name }
 
 procedure compiler;
 
@@ -62,4 +65,4 @@ const
    unitmax = 32;       { Turbo units, one compilation's }
    loopmax = 64;       { nested loops: BP 7's break and continue }
    nkw = 35;           { reserved words }
-   nerr = 124;          { error messages }
+   nerr = 125;          { error messages }

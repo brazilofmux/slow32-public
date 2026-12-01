@@ -140,7 +140,8 @@ begin
   121: write(output, 'break or continue outside a loop');
   122: write(output, 'a const parameter is not assigned');
   123: write(output, 'the PC''s, not supported here');
-  124: write(output, 'Fail outside a constructor')
+  124: write(output, 'Fail outside a constructor');
+  125: write(output, 'units use each other')
    end
 end;
 
@@ -151,7 +152,7 @@ begin
    errors := errors + 1;
    write(output, 'p7: line ', symline:1, ': ');
    message(n);
-   if (n = 11) or (n = 113) or (n = 123) then begin
+   if (n = 11) or (n = 113) or (n = 123) or (n = 125) then begin
       { which identifier }
       write(output, ': ');
       for k := 1 to idlen do write(output, idbuf[k])
@@ -188,8 +189,53 @@ begin
    writeln(output)
 end;
 
-{ the next piece of src into srcline: up to linemax characters, the
-  rest of the line left for the next }
+{ the generator's unit library (gen): ulib at unit nm's first line,
+  true if there is one; ulib at that unit's end }
+function gunitopen(var nm: idname; len: integer): boolean; forward;
+
+function gulibend: boolean; forward;
+
+{ the text being read, src or a unit's in ulib: at its end, at a line
+  end, a character, the line end passed }
+function ineof: boolean;
+begin
+   if curin = 0 then ineof := eof(src) else ineof := gulibend
+end;
+
+function ineoln: boolean;
+begin
+   if curin = 0 then ineoln := eoln(src) else ineoln := eoln(ulib)
+end;
+
+procedure inread(var c: char);
+begin
+   if curin = 0 then read(src, c) else read(ulib, c)
+end;
+
+procedure inreadln;
+begin
+   if curin = 0 then readln(src) else readln(ulib)
+end;
+
+{ the scanner set to read a text from its start: src again, or a
+  unit's in ulib }
+procedure starttext(which: integer);
+begin
+   curin := which;
+   lineno := 1;
+   atend := false;
+   needline := true;
+   srclen := 0;
+   srcpos := 1;
+   srcmore := false;
+   pending := false;
+   cdepth := 0;
+   condskip := 0;
+   ch := ' '
+end;
+
+{ the next piece of the text into srcline: up to linemax characters,
+  the rest of the line left for the next }
 procedure readline(cont: boolean);
 var
    c: char;
@@ -197,15 +243,15 @@ begin
    srclen := 0;
    srcpos := 1;
    srccont := cont;
-   while not eof(src) and not eoln(src) and (srclen < linemax) do begin
-      read(src, c);
+   while not ineof and not ineoln and (srclen < linemax) do begin
+      inread(c);
       if ord(c) < ord(' ') then c := ' ';    { tabs and the like }
       srclen := srclen + 1;
       srcline[srclen] := c
    end;
    srcmore := false;
-   if not eof(src) then
-      if eoln(src) then readln(src)
+   if not ineof then
+      if ineoln then inreadln
       else srcmore := true;
    if listing then listline
 end;
@@ -217,7 +263,7 @@ var
 begin
    if not atend and needline then begin
       needline := false;
-      if eof(src) then atend := true else readline(false)
+      if ineof then atend := true else readline(false)
    end;
    if atend then
       ch := ' '
@@ -239,7 +285,7 @@ begin
            run-time libraries differ on whether a last line without a
            line end has one }
          needline := true;
-         if not eof(src) then lineno := lineno + 1;
+         if not ineof then lineno := lineno + 1;
          ch := ' '
       end
    end
@@ -407,16 +453,23 @@ begin
             usedtext := w = 'unittext';
             lineno := 0;
             while (ch <> '}') and not atend do nextch
-         end else if w = 'mode    ' then begin
+         end else if w = 'unitlib ' then
+            { the units a Turbo text uses found by name, in ulib }
+            unitlib := true
+         else if w = 'mode    ' then begin
             while ch = ' ' do nextch;
             optword(w, n);
-            { Turbo's checks are off unless asked for }
-            if begun then error(109);
-            if w = 'turbo   ' then begin
+            { Turbo's checks are off unless asked for; the main text
+              read again after the unit library's units (unitlib)
+              says Turbo again }
+            if begun and not (turbo and (w = 'turbo   ')) then
+               error(109);
+            if (w = 'turbo   ') and not turbo then begin
                turbo := true;
                { a Turbo text file begins with TP's record }
                typs[ttext].size := typs[ttext].size + tprec
             end
+            else if w = 'turbo   ' then
             else if w = 'iso     ' then turbo := false
             else error(109);
             rangecheck := not turbo
@@ -564,7 +617,7 @@ begin
    while not found and not atend do
       if needline then begin
          needline := false;
-         if eof(src) then atend := true else readline(false)
+         if ineof then atend := true else readline(false)
       end else begin
          if (srclen >= 10) and not srccont then
             if (srcline[1] = '{') and (srcline[2] = '$') then begin
@@ -1116,6 +1169,8 @@ begin
    condskip := 0;
    curunit := 0;
    textunit := 0;
+   curin := 0;
+   unitlib := false;
    usedtext := false;
    ininterface := false;
    headonly := false;
