@@ -120,6 +120,32 @@ for all future codegen). None blocking — parity is reached.
 - **x64 DBT back-edge fix validation** ✅: the x86-64 DBT runs the
   differential harnesses on Linux x86-64; `eb49434c` (2026-08-25) fixed an
   x64-only back-edge bug found that way.
+- **llc: inline asm with memory operands and nearly every GPR clobbered**
+  (open, 2026-11-30).  llc dies with "Error while trying to spill from
+  class GPR: Cannot scavenge register without an emergency spill slot!".
+  Found while giving p7's run-time a call into Pascal code (p7 code
+  keeps none of C's callee-saved registers, so the asm names r1-r28 and
+  r31).  The same asm with only a register operand (`"r"(p)`) compiles,
+  and p7rt.c works around it by passing through globals named inside the
+  asm.  Reproduce:
+
+  ```c
+  int call(void *p, int size) {
+      int r = 0;
+      __asm__ __volatile__("ldw r3, %1\n\tjalr r31, %2, 0\n\tstw %0, r1"
+          : "=m"(r) : "m"(size), "r"(p)
+          : "r1","r2","r3","r4","r5","r6","r7","r8","r9","r10","r11","r12",
+            "r13","r14","r15","r16","r17","r18","r19","r20","r21","r22",
+            "r23","r24","r25","r26","r27","r28","r31","memory");
+      return r;
+  }
+  ```
+
+  `clang -target slow32-unknown-none -O2 -S -emit-llvm`, then `llc`.  The
+  frame needs a scavenging slot whenever an `m` operand's address cannot
+  be formed with every allocatable register taken: `SLOW32FrameLowering`
+  should reserve an emergency spill slot (`RS->addScavengingFrameIndex`)
+  in that case, as other targets do for large frames.
 - Negative-input tests for the toolchain (malformed objects/archives/
   relocations) — the linker's hardened paths have no test coverage.
 - See `docs/issues/` and the per-tool `ISSUES.md` files for older, lower
