@@ -80,15 +80,20 @@ static PTy ty_conv_fixed(PTy t, int tk) {
     }
 }
 
+/* packed decimal: p digits and a sign, two to a byte */
+static int dec_bytes(PTy t) { return t.p / 2 + 1; }
+
 /* storage of a scalar of type t: size and alignment */
 static int ty_bytes(PTy t) {
     if (t.k == TK_FIXBIN) return t.p <= 15 ? 2 : 4;
+    if (t.k == TK_FIXDEC) return dec_bytes(t);
     if (t.k == TK_CHAR) return t.var ? 2 + t.len : t.len;
     if (t.k == TK_BIT) return 1;     /* BIT(1) as a byte: P1 */
     return 4;
 }
 static int ty_align(PTy t) {
     if (t.k == TK_FIXBIN) return t.p <= 15 ? 2 : 4;
+    if (t.k == TK_FIXDEC) return 1;
     if (t.k == TK_CHAR) return t.var ? 2 : 1;
     if (t.k == TK_BIT) return 1;
     return 4;
@@ -277,9 +282,24 @@ static void sym_type(Sym *s, Attr *a, int line) {
         return;
     }
     if (base == AT_DECIMAL) {
-        sprintf(m, "%s: FIXED DECIMAL variables are not yet taken (P2)", s->name);
-        pl_error_at(line, m);
-        s->ty = ty_fixbin(15);
+        /* the default precision (G 1.5.2 item 17): PL/I (F)'s (5,0) */
+        if (!(a->has & AT_PREC)) { a->p = 5; a->q = 0; }
+        if (a->p < 1 || a->p > N_FIXDEC) {
+            sprintf(m, "%s: FIXED DECIMAL(%d) is outside 1 to %d", s->name, a->p, N_FIXDEC);
+            pl_error_at(line, m);
+            a->p = 15;
+        }
+        if (a->q < 0) {
+            sprintf(m, "%s: a negative scale factor is not Subset G (G App. D.5.1)", s->name);
+            pl_error_at(line, m);
+            a->q = 0;
+        }
+        if (a->q > a->p) {
+            sprintf(m, "%s: a scale factor past the precision is not yet taken", s->name);
+            pl_error_at(line, m);
+            a->q = a->p;
+        }
+        s->ty = ty_fixdec(a->p, a->q);
         return;
     }
     /* the default precisions (G 1.5.2 item 17): PL/I (F)'s */

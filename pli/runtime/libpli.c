@@ -218,6 +218,379 @@ void pli_put_fixed(struct pli_file *f, int v, int p, int q) {
     put_item(f, b, n);
 }
 
+/* --- FIXED DECIMAL ---
+ *
+ * A FIXED DECIMAL(p,q) variable is packed decimal, as on S/370: p/2+1
+ * bytes, two digits a byte, the last byte's low half the sign (C plus,
+ * D minus; F and A-F read as their usual signs).  A value is passed as
+ * its address and a descriptor, p | q << 8.
+ *
+ * The arithmetic is on digit arrays, so that a product of two fifteen-
+ * digit values, or a quotient scaled to fifteen digits (G 9.4.2.5),
+ * is exact before ARITHMETIC-RESULT (G 9.2.4) cuts it to the result's
+ * precision: truncated toward zero to q fraction digits, and to p
+ * digits in all (the high ones lost, as S/370's AP loses them; the
+ * FIXEDOVERFLOW and SIZE conditions are P4's). */
+
+#define DEC_MAX 80
+
+typedef struct {
+    int neg;
+    int n;                      /* digits used */
+    int q;                      /* fraction digits */
+    unsigned char d[DEC_MAX];   /* d[0] the least significant */
+} Dec;
+
+static void raise_error(const char *what, int line);
+
+static void dec_trim(Dec *x) {
+    while (x->n > 0 && x->d[x->n - 1] == 0) x->n = x->n - 1;
+    if (x->n == 0) x->neg = 0;
+}
+
+static void dec_unpack(Dec *x, const unsigned char *a, int desc) {
+    int p;
+    int nb;
+    int i;
+    int k;
+    int s;
+    p = desc & 255;
+    nb = p / 2 + 1;
+    x->q = (desc >> 8) & 255;
+    s = a[nb - 1] & 15;
+    x->neg = s == 0xD || s == 0xB;
+    k = 0;
+    for (i = nb - 1; i >= 0; i--) {
+        if (i != nb - 1) x->d[k++] = (unsigned char)(a[i] & 15);
+        x->d[k++] = (unsigned char)(a[i] >> 4);
+    }
+    x->n = k < p ? k : p;
+    for (i = 0; i < x->n; i++) if (x->d[i] > 9) x->d[i] = 0;
+    dec_trim(x);
+}
+
+/* x to scale q: drop or add fraction digits (truncation toward 0) */
+static void dec_rescale(Dec *x, int q) {
+    int i;
+    int s;
+    if (x->q > q) {
+        s = x->q - q;
+        for (i = 0; i + s < x->n; i++) x->d[i] = x->d[i + s];
+        x->n = x->n > s ? x->n - s : 0;
+    } else if (x->q < q) {
+        s = q - x->q;
+        if (x->n + s > DEC_MAX) s = DEC_MAX - x->n;
+        for (i = x->n - 1; i >= 0; i--) x->d[i + s] = x->d[i];
+        for (i = 0; i < s; i++) x->d[i] = 0;
+        if (x->n > 0) x->n = x->n + s;
+    }
+    x->q = q;
+    dec_trim(x);
+}
+
+static void dec_pack(unsigned char *r, int desc, Dec *x) {
+    int p;
+    int nb;
+    int i;
+    int k;
+    unsigned char dig[DEC_MAX];
+    p = desc & 255;
+    nb = p / 2 + 1;
+    dec_rescale(x, (desc >> 8) & 255);
+    for (i = 0; i < 2 * nb; i++) dig[i] = (unsigned char)(i < x->n && i < p ? x->d[i] : 0);
+    k = 0;
+    for (i = nb - 1; i >= 0; i--) {
+        if (i == nb - 1) {
+            int nz;
+            int j;
+            nz = 0;
+            for (j = 0; j < p && j < x->n; j++) if (x->d[j]) nz = 1;
+            r[i] = (unsigned char)((dig[k++] << 4) | (x->neg && nz ? 0xD : 0xC));
+        } else {
+            r[i] = (unsigned char)(dig[k] | (dig[k + 1] << 4));
+            k = k + 2;
+        }
+    }
+}
+
+static void dec_from_ll(Dec *x, long long v, int q) {
+    unsigned long long u;
+    x->neg = v < 0;
+    u = x->neg ? (unsigned long long)(-(v + 1)) + 1 : (unsigned long long)v;
+    x->n = 0;
+    while (u) { x->d[x->n++] = (unsigned char)(u % 10); u = u / 10; }
+    x->q = q;
+}
+
+/* the value truncated to an integer, as a long long (low digits kept) */
+static long long dec_to_ll(const Dec *x, int q) {
+    long long v;
+    int i;
+    Dec t;
+    t = *x;
+    dec_rescale(&t, q);
+    v = 0;
+    for (i = t.n - 1; i >= 0; i--) v = v * 10 + t.d[i];
+    return t.neg ? -v : v;
+}
+
+static int mag_cmp(const Dec *a, const Dec *b) {
+    int i;
+    if (a->n != b->n) return a->n < b->n ? -1 : 1;
+    for (i = a->n - 1; i >= 0; i--)
+        if (a->d[i] != b->d[i]) return a->d[i] < b->d[i] ? -1 : 1;
+    return 0;
+}
+
+/* a and b at one scale first */
+static void dec_align(Dec *a, Dec *b) {
+    int q;
+    q = a->q > b->q ? a->q : b->q;
+    dec_rescale(a, q);
+    dec_rescale(b, q);
+}
+
+static void mag_add(Dec *r, const Dec *a, const Dec *b) {
+    int i;
+    int c;
+    int n;
+    n = a->n > b->n ? a->n : b->n;
+    c = 0;
+    for (i = 0; i < n || c; i++) {
+        int s;
+        if (i >= DEC_MAX) break;
+        s = c + (i < a->n ? a->d[i] : 0) + (i < b->n ? b->d[i] : 0);
+        r->d[i] = (unsigned char)(s % 10);
+        c = s / 10;
+    }
+    r->n = i;
+}
+
+/* |a| >= |b| */
+static void mag_sub(Dec *r, const Dec *a, const Dec *b) {
+    int i;
+    int c;
+    c = 0;
+    for (i = 0; i < a->n; i++) {
+        int s;
+        s = a->d[i] - c - (i < b->n ? b->d[i] : 0);
+        c = s < 0;
+        r->d[i] = (unsigned char)(s < 0 ? s + 10 : s);
+    }
+    r->n = a->n;
+    dec_trim(r);
+}
+
+static void dec_addsub(Dec *r, Dec a, Dec b, int sub) {
+    if (sub) b.neg = !b.neg && b.n > 0;
+    dec_align(&a, &b);
+    r->q = a.q;
+    if (a.neg == b.neg) { mag_add(r, &a, &b); r->neg = a.neg; }
+    else if (mag_cmp(&a, &b) >= 0) { mag_sub(r, &a, &b); r->neg = a.neg; }
+    else { mag_sub(r, &b, &a); r->neg = b.neg; }
+    dec_trim(r);
+}
+
+static void dec_mul(Dec *r, const Dec *a, const Dec *b) {
+    int i;
+    int j;
+    int t[2 * DEC_MAX];
+    int n;
+    n = a->n + b->n;
+    if (n > DEC_MAX) n = DEC_MAX;
+    for (i = 0; i < n; i++) t[i] = 0;
+    for (i = 0; i < a->n; i++)
+        for (j = 0; j < b->n && i + j < n; j++) t[i + j] += a->d[i] * b->d[j];
+    for (i = 0; i < n; i++) {
+        if (i + 1 < n) t[i + 1] += t[i] / 10;
+        r->d[i] = (unsigned char)(t[i] % 10);
+    }
+    r->n = n;
+    r->q = a->q + b->q;
+    r->neg = a->neg != b->neg;
+    dec_trim(r);
+}
+
+/* the quotient's integer part, truncated, and the remainder:
+ * magnitudes of integers (scales ignored) */
+static void mag_divmod(Dec *quo, Dec *rem, const Dec *a, const Dec *b) {
+    int i;
+    Dec r;
+    r.n = 0; r.neg = 0; r.q = 0;
+    quo->n = a->n; quo->neg = 0; quo->q = 0;
+    for (i = a->n - 1; i >= 0; i--) {
+        int k;
+        int dgt;
+        /* r = r * 10 + a.d[i] */
+        if (r.n > 0 || a->d[i]) {
+            for (k = r.n; k > 0; k--) r.d[k] = r.d[k - 1];
+            r.d[0] = a->d[i];
+            r.n = r.n + 1;
+            dec_trim(&r);
+        }
+        dgt = 0;
+        while (mag_cmp(&r, b) >= 0) { Dec t; mag_sub(&t, &r, b); r = t; r.q = 0; dgt = dgt + 1; }
+        quo->d[i] = (unsigned char)dgt;
+    }
+    dec_trim(quo);
+    *rem = r;
+}
+
+/* a / b scaled to rq fraction digits, truncated (G 9.4.2.5) */
+static void dec_div(Dec *r, Dec a, Dec b, int rq, int line) {
+    int e;
+    Dec rem;
+    if (b.n == 0) raise_error("ZERODIVIDE", line);
+    /* value = (A / 10^qa) / (B / 10^qb); r = trunc(A * 10^(rq+qb-qa) / B) */
+    e = rq + b.q - a.q;
+    a.q = 0;
+    b.q = 0;
+    if (e >= 0) { a.q = 0; dec_rescale(&a, e); a.q = 0; }
+    else { dec_rescale(&b, -e); b.q = 0; }
+    mag_divmod(r, &rem, &a, &b);
+    r->neg = (a.neg != b.neg) && r->n > 0;
+    r->q = rq;
+}
+
+/* v = u - w*floor(u/w) (G 9.5.4.49) */
+static void dec_mod(Dec *r, Dec u, Dec w, int line) {
+    Dec quo;
+    Dec rem;
+    Dec a;
+    Dec b;
+    if (w.n == 0) raise_error("ZERODIVIDE", line);
+    dec_align(&u, &w);
+    a = u; b = w;
+    a.q = 0; b.q = 0;
+    mag_divmod(&quo, &rem, &a, &b);
+    rem.q = u.q;
+    rem.neg = u.neg && rem.n > 0;
+    /* rem has u's sign; floor wants w's */
+    if (rem.n > 0 && rem.neg != w.neg) {
+        Dec t;
+        dec_addsub(&t, rem, w, 0);
+        rem = t;
+    }
+    *r = rem;
+}
+
+#define DOP_ADD    0
+#define DOP_SUB    1
+#define DOP_MUL    2
+#define DOP_DIV    3
+#define DOP_MOD    4
+#define DOP_MAX    5
+#define DOP_MIN    6
+#define DOP_NEG    7
+#define DOP_ABS    8
+#define DOP_CEIL   9
+#define DOP_FLOOR 10
+#define DOP_TRUNC 11
+#define DOP_ROUND 12   /* bd: the digit count n */
+#define DOP_MOVE  13
+
+static int dec_cmp(Dec a, Dec b) {
+    int m;
+    dec_align(&a, &b);
+    if (a.neg != b.neg) return a.neg ? -1 : 1;
+    m = mag_cmp(&a, &b);
+    return a.neg ? -m : m;
+}
+
+/* r(rd) = a(ad) op b(bd); the line is the statement's, for a message */
+void pli_dec(int op, unsigned char *r, int rd, const unsigned char *a, int ad,
+             const unsigned char *b, int bd, int line) {
+    Dec x;
+    Dec y;
+    Dec z;
+    dec_unpack(&x, a, ad);
+    if (op <= DOP_MIN) dec_unpack(&y, b, bd);
+    switch (op) {
+    case DOP_ADD: dec_addsub(&z, x, y, 0); break;
+    case DOP_SUB: dec_addsub(&z, x, y, 1); break;
+    case DOP_MUL: dec_mul(&z, &x, &y); break;
+    case DOP_DIV: dec_div(&z, x, y, (rd >> 8) & 255, line); break;
+    case DOP_MOD: dec_mod(&z, x, y, line); break;
+    case DOP_MAX: z = dec_cmp(x, y) >= 0 ? x : y; break;
+    case DOP_MIN: z = dec_cmp(x, y) <= 0 ? x : y; break;
+    case DOP_NEG: z = x; z.neg = !x.neg && x.n > 0; break;
+    case DOP_ABS: z = x; z.neg = 0; break;
+    case DOP_CEIL:
+    case DOP_FLOOR:
+    case DOP_TRUNC: {
+        Dec t;
+        int frac;
+        t = x;
+        dec_rescale(&t, 0);
+        z = t;
+        /* was anything cut off? */
+        t.q = 0;
+        dec_rescale(&t, x.q);
+        frac = dec_cmp(t, x) != 0;
+        if (frac && ((op == DOP_CEIL && !x.neg) || (op == DOP_FLOOR && x.neg))) {
+            Dec one;
+            dec_from_ll(&one, x.neg ? -1 : 1, 0);
+            dec_addsub(&z, z, one, 0);
+        }
+        break;
+    }
+    case DOP_ROUND: {
+        /* half away from zero at n fraction digits (G 9.5.4.61) */
+        Dec h;
+        int n;
+        n = bd;
+        z = x;
+        if (z.q > n) {
+            dec_from_ll(&h, 5, n + 1);
+            h.neg = x.neg;
+            dec_addsub(&z, x, h, 0);
+            dec_rescale(&z, n);
+        }
+        break;
+    }
+    default:
+        z = x;
+        break;
+    }
+    dec_pack(r, rd, &z);
+}
+
+int pli_dec_cmp(const unsigned char *a, int ad, const unsigned char *b, int bd) {
+    Dec x;
+    Dec y;
+    dec_unpack(&x, a, ad);
+    dec_unpack(&y, b, bd);
+    return dec_cmp(x, y);
+}
+
+/* CONVERT to FIXED BINARY: the fraction truncated (G 9.6.1.2) */
+int pli_dec2int(const unsigned char *a, int ad) {
+    Dec x;
+    dec_unpack(&x, a, ad);
+    return (int)dec_to_ll(&x, 0);
+}
+
+void pli_int2dec(unsigned char *r, int rd, int v) {
+    Dec x;
+    dec_from_ll(&x, v, 0);
+    dec_pack(r, rd, &x);
+}
+
+int pli_dec2char(char *buf, const unsigned char *a, int ad) {
+    Dec x;
+    int q;
+    q = (ad >> 8) & 255;
+    dec_unpack(&x, a, ad);
+    return fix_chars(buf, dec_to_ll(&x, q), ad & 255, q);
+}
+
+void pli_put_dec(struct pli_file *f, const unsigned char *a, int ad) {
+    char b[48];
+    int n;
+    n = pli_dec2char(b, a, ad);
+    put_item(f, b, n);
+}
+
 /* --- character strings --- */
 
 /* dst(1:dlen) = src(1:slen), blank-padded or cut (G 7.x ASSIGN) */

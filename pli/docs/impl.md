@@ -23,10 +23,16 @@ is not decided yet.  "S/370" is pli370's answer where it differs.
 
 Storage (not in G's list, since G does not fix it, but it matters to
 anyone who looks at memory): FIXED BINARY(p) is a halfword for p <= 15
-and a word otherwise, as on S/370; CHARACTER(n) is n bytes; CHARACTER
+and a word otherwise, as on S/370; FIXED DECIMAL(p,q) is packed
+decimal, p/2+1 bytes with the sign (C or D) in the last half-byte, as
+on S/370; CHARACTER(n) is n bytes; CHARACTER
 VARYING a halfword length and then the characters; BIT(1) a byte
 (BIT(n) is P2's).  Arrays are row-major, the last subscript varying
 fastest.
+
+A function returning FIXED DECIMAL is given the address of its
+result as a hidden first argument; one returning FIXED BINARY returns
+it in r1.
 
 The program's source has no margins: a line is read whole.  PL/I (F)
 reads columns 2-72; tools/plfrun shifts a source right one column for

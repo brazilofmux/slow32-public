@@ -2,20 +2,46 @@
  * each node visited once, its type and HIR value synthesized as the
  * HIR is emitted.  The backend calls hl_func once per procedure.
  *
- * Values (Val): an arithmetic value is a HIR value of its PL/I type --
- * FIXED BINARY in a word, whatever its precision; a FIXED DECIMAL
- * integer constant likewise (P1: no decimal storage yet).  A string is
- * its address and its length (a HIR value each).  BIT(1) is 0 or 1.
+ * Values (Val): FIXED BINARY is a word in a register, whatever its
+ * precision.  FIXED DECIMAL is packed decimal in memory, as on S/370:
+ * the value is its address (a variable's own, or a temporary's), and
+ * its arithmetic is the run time's (pli_dec); a constant is known at
+ * compile time (isk, kv scaled by its q) and put in memory only when
+ * a run-time operation needs it.  A string is its address and its
+ * length (a HIR value each).  BIT(1) is 0 or 1.
  *
  * Conditions are P4's: FIXEDOVERFLOW and SIZE are not raised yet, and
  * a value too wide for its target is cut to it.
  */
 
 typedef struct {
-    int v;      /* the value; a string's address */
+    int v;      /* the value; a string's or a decimal's address (-1: a
+                 * decimal constant not yet in memory) */
     PTy t;
     int len;    /* a string's length (HIR value) */
+    int isk;    /* a constant, known now: kv */
+    long long kv;   /* its value, scaled by t.q */
 } Val;
+
+/* pli_dec's operations (runtime/libpli.c) */
+#define DOP_ADD    0
+#define DOP_SUB    1
+#define DOP_MUL    2
+#define DOP_DIV    3
+#define DOP_MOD    4
+#define DOP_MAX    5
+#define DOP_MIN    6
+#define DOP_NEG    7
+#define DOP_ABS    8
+#define DOP_CEIL   9
+#define DOP_FLOOR 10
+#define DOP_TRUNC 11
+#define DOP_ROUND 12
+#define DOP_MOVE  13
+
+static int to_int(Val x);
+static int ddesc(PTy t);
+static int dec_addr(Val *x);
 
 /* --- per function --------------------------------------------------- */
 
@@ -188,6 +214,32 @@ static int init_walk(Sym *s, Ast *items, int idx, int n, init_fn fn, void *cx) {
     return idx;
 }
 
+static void pack_dec(unsigned char *o, long long v, int p, int q);
+
+/* an arithmetic constant's value scaled by its q, signed (STATIC
+ * INITIAL): digits, a point, a prefix sign */
+static int const_dec(Ast *e, long long *kv, int *q) {
+    char *c;
+    int dot;
+    int n;
+    if (!e) return 0;
+    if (e->k == E_UN && (e->op == T_MINUS || e->op == T_PLUS)) {
+        if (!const_dec(e->x, kv, q)) return 0;
+        if (e->op == T_MINUS) *kv = -*kv;
+        return 1;
+    }
+    if (e->k != E_NUM) return 0;
+    *kv = 0; *q = 0; dot = 0; n = 0;
+    for (c = e->s; *c; c++) {
+        if (*c == '.') { dot = 1; continue; }
+        if (*c < '0' || *c > '9') return 0;
+        if (++n > 18) return 0;
+        *kv = *kv * 10 + (*c - '0');
+        if (dot) *q = *q + 1;
+    }
+    return 1;
+}
+
 static void init_static_one(Sym *s, int idx, Ast *item, void *cx) {
     int base;
     int sz;
@@ -203,6 +255,17 @@ static void init_static_one(Sym *s, int idx, Ast *item, void *cx) {
             return;
         }
         for (k = 0; k < sz; k++) ps_ginit_pool[base + k] = (unsigned char)((unsigned)v >> (8 * k));
+    } else if (s->ty.k == TK_FIXDEC) {
+        long long v;
+        int q;
+        if (!const_dec(item, &v, &q)) {
+            pl_error_at(item->line, "STATIC INITIAL takes constants");
+            return;
+        }
+        /* to the variable's scale: truncation toward zero (G 9.6.1.2) */
+        while (q > s->ty.q) { v = v / 10; q = q - 1; }
+        while (q < s->ty.q) { v = v * 10; q = q + 1; }
+        pack_dec(ps_ginit_pool + base, v, s->ty.p, s->ty.q);
     } else if (s->ty.k == TK_CHAR) {
         int k;
         int o;
@@ -302,6 +365,9 @@ static Val load_at(int addr, PTy t, Sym *s) {
     case TK_BIT:
         r.v = hi_emit(HI_LOAD, TY_CHAR | TY_UNSIGNED, addr, -1, 0, NULL);
         break;
+    case TK_FIXDEC:
+        r.v = addr;          /* packed, in place */
+        break;
     case TK_CHAR:
         if (t.var) {
             r.len = hi_emit(HI_LOAD, TY_SHORT | TY_UNSIGNED, addr, -1, 0, NULL);
@@ -335,7 +401,28 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
             w_error(m);
             return;
         }
-        hi_emit(HI_STORE, t.p <= 15 ? TY_SHORT : TY_INT, addr, narrow(x.v, t), 0, NULL);
+        hi_emit(HI_STORE, t.p <= 15 ? TY_SHORT : TY_INT, addr, narrow(to_int(x), t), 0, NULL);
+        return;
+    case TK_FIXDEC:
+        if (!ty_fixed(x.t)) {
+            ty_name(x.t, a); ty_name(t, b);
+            sprintf(m, "%s to %s is not yet taken (P2)", a, b);
+            w_error(m);
+            return;
+        }
+        if (x.t.k == TK_FIXBIN) { call3("pli_int2dec", addr, ddesc(t), x.v); return; }
+        {
+            int args[8];
+            args[0] = iconst(DOP_MOVE);
+            args[1] = addr;
+            args[2] = ddesc(t);
+            args[3] = dec_addr(&x);
+            args[4] = ddesc(x.t);
+            args[5] = iconst(0);
+            args[6] = iconst(0);
+            args[7] = iconst(wl_line);
+            call_n("pli_dec", 8, args);
+        }
         return;
     case TK_BIT:
         if (x.t.k != TK_BIT) {
@@ -367,9 +454,10 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
 
 /* --- arithmetic types (G 9.2.3, 9.4.2) ------------------------------ */
 
-/* the derived common type of two fixed operands, each converted */
+/* The derived common base of two fixed operands (G 9.2.3.1): binary
+ * if either is binary and neither is a decimal with a fraction. */
 static int common_k(PTy a, PTy b) {
-    /* binary if either is binary (no fractional decimal in P1) */
+    if ((a.k == TK_FIXDEC && a.q > 0) || (b.k == TK_FIXDEC && b.q > 0)) return TK_FIXDEC;
     return (a.k == TK_FIXBIN || b.k == TK_FIXBIN) ? TK_FIXBIN : TK_FIXDEC;
 }
 
@@ -377,12 +465,12 @@ static int nmax(int k) { return k == TK_FIXBIN ? N_FIXBIN : N_FIXDEC; }
 static int imin(int a, int b) { return a < b ? a : b; }
 static int imax(int a, int b) { return a > b ? a : b; }
 
-/* P1 keeps every fixed value in a word: decimal past 9 digits is P2's */
-static PTy check_dec(PTy t) {
-    if (t.k == TK_FIXDEC && t.p > 9) {
-        w_error("FIXED DECIMAL past 9 digits is not yet taken (P2)");
-        t.p = 9;
-    }
+static PTy ty_fixed_k(int k, int p, int q) {
+    PTy t;
+    memset(&t, 0, sizeof(t));
+    t.k = k;
+    t.p = p;
+    t.q = q;
     return t;
 }
 
@@ -423,6 +511,102 @@ static Val v_arith(int v, PTy t) {
 
 static Val v_bit(int v) { return v_arith(v, ty_bit(1)); }
 
+/* --- FIXED DECIMAL values ------------------------------------------ */
+
+static long long pow10ll(int n) {
+    long long v;
+    v = 1;
+    while (n-- > 0) v = v * 10;
+    return v;
+}
+
+static int ddesc(PTy t) { return iconst(t.p | (t.q << 8)); }
+static int dec_temp(PTy t) { return frame_alloc(dec_bytes(t), 1); }
+
+/* a value packed, at compile time: as the run time's dec_pack */
+static void pack_dec(unsigned char *o, long long v, int p, int q) {
+    int nb;
+    int neg;
+    int i;
+    unsigned long long u;
+    unsigned char dig[40];
+    (void)q;
+    nb = p / 2 + 1;
+    neg = v < 0;
+    u = neg ? (unsigned long long)(-(v + 1)) + 1 : (unsigned long long)v;
+    for (i = 0; i < 2 * nb; i++) { dig[i] = (unsigned char)(i < p ? u % 10 : 0); if (i < p) u = u / 10; }
+    o[nb - 1] = (unsigned char)((dig[0] << 4) | (neg && v != 0 ? 0xD : 0xC));
+    for (i = nb - 2; i >= 0; i--) {
+        int k;
+        k = 1 + 2 * (nb - 2 - i);
+        o[i] = (unsigned char)(dig[k] | (dig[k + 1] << 4));
+    }
+}
+
+static Val v_deck(long long kv, PTy t) {
+    Val r;
+    memset(&r, 0, sizeof(r));
+    r.v = -1;
+    r.t = t;
+    r.isk = 1;
+    r.kv = kv;
+    return r;
+}
+
+/* a decimal value's address, a constant's put in the string pool */
+static int dec_addr(Val *x) {
+    if (x->v < 0) {
+        unsigned char b[16];
+        pack_dec(b, x->kv, x->t.p, x->t.q);
+        x->v = hi_emit(HI_SADDR, TY_INT, -1, -1, f77_intern_str((char *)b, dec_bytes(x->t)), NULL);
+    }
+    return x->v;
+}
+
+/* CONVERT to FIXED BINARY: a decimal's fraction truncated (G 9.6.1.2) */
+static int to_int(Val x) {
+    if (x.t.k == TK_FIXBIN) return x.v;
+    if (x.t.k == TK_FIXDEC) {
+        if (x.isk) return iconst((int)(x.kv / pow10ll(x.t.q)));
+        return call2("pli_dec2int", dec_addr(&x), ddesc(x.t));
+    }
+    return x.v;
+}
+
+/* CONVERT to FIXED DECIMAL at the converted precision (G 9.2.3.2) */
+static Val to_dec(Val x) {
+    Val r;
+    if (x.t.k == TK_FIXDEC) return x;
+    memset(&r, 0, sizeof(r));
+    r.t = ty_conv_fixed(x.t, TK_FIXDEC);
+    if (h_kind[x.v] == HI_ICONST) return v_deck(h_val[x.v], r.t);
+    r.v = dec_temp(r.t);
+    call3("pli_int2dec", r.v, ddesc(r.t), x.v);
+    return r;
+}
+
+/* r(rt) = a op b by the run time; b may be absent (unary), bd then
+ * pli_dec's extra integer (ROUND's digits) */
+static Val dec_op(int op, PTy rt, Val a, Val *b, int bd) {
+    Val r;
+    int args[8];
+    memset(&r, 0, sizeof(r));
+    r.t = rt;
+    r.v = dec_temp(rt);
+    args[0] = iconst(op);
+    args[1] = r.v;
+    args[2] = ddesc(rt);
+    args[3] = dec_addr(&a);
+    args[4] = ddesc(a.t);
+    args[5] = b ? dec_addr(b) : iconst(0);
+    args[6] = b ? ddesc(b->t) : iconst(bd);
+    args[7] = iconst(wl_line);
+    call_n("pli_dec", 8, args);
+    return r;
+}
+
+/* An arithmetic constant (G 2.5.4): FIXED DECIMAL(p,q), p every digit
+ * written, q those after the point. */
 static Val ex_num(Ast *e) {
     char *c;
     int p;
@@ -438,18 +622,13 @@ static Val ex_num(Ast *e) {
         }
         p = p + 1;
         if (dot) q = q + 1;
-        if (v < 100000000000LL) v = v * 10 + (*c - '0');
+        if (p <= 18) v = v * 10 + (*c - '0');
     }
-    if (q > 0) {
-        w_error("FIXED DECIMAL constants with a fraction are not yet taken (P2)");
+    if (p > N_FIXDEC) {
+        w_error("a FIXED DECIMAL constant has at most 15 digits (G 1.5.2 item 18: N is 15)");
         return v_bad();
     }
-    if (v > 2147483647LL) {
-        w_error("a FIXED DECIMAL constant past 2147483647 is not yet taken (P2)");
-        return v_bad();
-    }
-    if (p > N_FIXDEC) w_error("a FIXED DECIMAL constant has at most 15 digits");
-    return v_arith(iconst((int)v), ty_fixdec(p, 0));
+    return v_deck(v, ty_fixdec(p, q));
 }
 
 /* the element address of an array reference r to s */
@@ -488,7 +667,7 @@ static int elem_addr(Sym *s, Ast *r) {
             }
             x = ex(sub[i]);
             if (!need_arith(x, "a subscript")) continue;
-            t = bin(HI_SUB, x.v, iconst(s->lo[i]));
+            t = bin(HI_SUB, to_int(x), iconst(s->lo[i]));
             if (strides[i] != 1) t = bin(HI_MUL, t, iconst(strides[i]));
             off = off < 0 ? t : bin(HI_ADD, off, t);
         }
@@ -598,7 +777,7 @@ static int dyn_alloc(int lenv) {
 }
 
 /* CONVERT-TO-CHARACTER of a fixed value (G 9.6.1.5): binary through
- * its converted decimal precision, then the picture '(2)B(p)-9' --
+ * its converted decimal precision, then the pictures of 9.6.1.5 --
  * p+3 characters, right-justified. */
 static Val to_char_val(Val x) {
     Val r;
@@ -606,7 +785,8 @@ static Val to_char_val(Val x) {
     int buf;
     d = x.t.k == TK_FIXBIN ? ty_conv_fixed(x.t, TK_FIXDEC) : x.t;
     buf = char_temp(d.p + 3);
-    call4("pli_fix2char", buf, x.v, iconst(d.p), iconst(d.q));
+    if (x.t.k == TK_FIXDEC) call3("pli_dec2char", buf, dec_addr(&x), ddesc(x.t));
+    else call4("pli_fix2char", buf, x.v, iconst(d.p), iconst(d.q));
     memset(&r, 0, sizeof(r));
     r.v = buf;
     r.t = ty_char(d.p + 3, 0);
@@ -614,33 +794,77 @@ static Val to_char_val(Val x) {
     return r;
 }
 
+/* + - * / of fixed operands (G 9.4.2.1, .5, .11, .16): the result's
+ * base the derived common one, its precision G's rule for the
+ * operator; binary in a register, decimal by the run time -- or now,
+ * when both are constants and the result is exact in 18 digits. */
 static Val ex_arith2(int op, Val x, Val y) {
     int k;
     PTy a;
     PTy b;
     PTy r;
-    int v;
     k = common_k(x.t, y.t);
     a = ty_conv_fixed(x.t, k);
     b = ty_conv_fixed(y.t, k);
-    memset(&r, 0, sizeof(r));
-    r.k = k;
+    r = ty_fixed_k(k, 0, 0);
     switch (op) {
     case T_PLUS:
     case T_MINUS:
         r.p = imin(nmax(k), imax(a.p - a.q, b.p - b.q) + imax(a.q, b.q) + 1);
         r.q = imax(a.q, b.q);
-        v = bin(op == T_PLUS ? HI_ADD : HI_SUB, x.v, y.v);
         break;
     case T_STAR:
         r.p = imin(nmax(k), a.p + b.p + 1);
         r.q = a.q + b.q;
-        v = bin(HI_MUL, x.v, y.v);
+        break;
+    case T_SLASH:
+        if (k == TK_FIXBIN) {
+            w_error("/ between FIXED BINARY operands is not Subset G (G 9.4.2.5): DIVIDE or MOD");
+            return v_bad();
+        }
+        r.p = N_FIXDEC;
+        r.q = N_FIXDEC - a.p + a.q - b.q;
+        if (r.q < 0) {
+            w_error("this / would have a negative scale (G 9.4.2.5): DIVIDE gives the precision");
+            return v_bad();
+        }
         break;
     default:
         return v_bad();
     }
-    return v_arith(v, check_dec(r));
+    if (k == TK_FIXBIN) {
+        int xv;
+        int yv;
+        xv = to_int(x);
+        yv = to_int(y);
+        return v_arith(bin(op == T_PLUS ? HI_ADD : op == T_MINUS ? HI_SUB : HI_MUL, xv, yv), r);
+    }
+    x = to_dec(x);
+    y = to_dec(y);
+    if (x.isk && y.isk && op != T_SLASH) {
+        long long u;
+        long long w;
+        long long z;
+        if (op == T_STAR) {
+            z = x.kv * y.kv;
+            if ((x.kv == 0 || z / x.kv == y.kv) && z > -pow10ll(r.p) && z < pow10ll(r.p) && x.t.p + y.t.p <= 18)
+                return v_deck(z, r);
+        } else {
+            u = x.kv * pow10ll(r.q - x.t.q);
+            w = y.kv * pow10ll(r.q - y.t.q);
+            z = op == T_PLUS ? u + w : u - w;
+            if (z > -pow10ll(r.p) && z < pow10ll(r.p)) return v_deck(z, r);
+        }
+    }
+    return dec_op(op == T_PLUS ? DOP_ADD : op == T_MINUS ? DOP_SUB : op == T_STAR ? DOP_MUL : DOP_DIV,
+                  r, x, &y, 0);
+}
+
+/* prefix - (G 9.3.2.1) */
+static Val ex_neg(Val x) {
+    if (x.t.k == TK_FIXBIN) return v_arith(hi_emit(HI_NEG, TY_INT, x.v, -1, 0, NULL), x.t);
+    if (x.isk) return v_deck(-x.kv, x.t);
+    return dec_op(DOP_NEG, x.t, x, NULL, 0);
 }
 
 static int cmp_op(int op) {
@@ -659,8 +883,14 @@ static Val ex_compare(int op, Val x, Val y) {
     char m[200];
     char a[64];
     char b[64];
-    if (ty_fixed(x.t) && ty_fixed(y.t))
-        return v_bit(bin(cmp_op(op), x.v, y.v));
+    if (ty_fixed(x.t) && ty_fixed(y.t)) {
+        int c;
+        if (common_k(x.t, y.t) == TK_FIXBIN) return v_bit(bin(cmp_op(op), to_int(x), to_int(y)));
+        x = to_dec(x);
+        y = to_dec(y);
+        c = call4("pli_dec_cmp", dec_addr(&x), ddesc(x.t), dec_addr(&y), ddesc(y.t));
+        return v_bit(bin(cmp_op(op), c, iconst(0)));
+    }
     if (x.t.k == TK_CHAR && y.t.k == TK_CHAR) {
         int c;
         c = call4("pli_ccmp", x.v, x.len, y.v, y.len);
@@ -750,7 +980,7 @@ static Val ex(Ast *e) {
             return v_bit(bin(HI_XOR, x.v, iconst(1)));
         }
         if (!need_arith(x, e->op == T_MINUS ? "prefix -" : "prefix +")) return v_bad();
-        if (e->op == T_MINUS) return v_arith(hi_emit(HI_NEG, TY_INT, x.v, -1, 0, NULL), x.t);
+        if (e->op == T_MINUS) return ex_neg(x);
         return x;
     case E_BIN:
         if (e->op == T_ANDTHEN || e->op == T_ORELSE) return ex_shortcircuit(e);
@@ -758,17 +988,9 @@ static Val ex(Ast *e) {
         y = ex(e->y);
         wl_line = e->line;
         switch (e->op) {
-        case T_PLUS: case T_MINUS: case T_STAR:
-            if (!need_arith(x, "+, - and *") || !need_arith(y, "+, - and *")) return v_bad();
+        case T_PLUS: case T_MINUS: case T_STAR: case T_SLASH:
+            if (!need_arith(x, "+, -, * and /") || !need_arith(y, "+, -, * and /")) return v_bad();
             return ex_arith2(e->op, x, y);
-        case T_SLASH:
-            if (!need_arith(x, "/") || !need_arith(y, "/")) return v_bad();
-            if (common_k(x.t, y.t) == TK_FIXBIN) {
-                w_error("/ between FIXED BINARY operands is not Subset G (G 9.4.2.5): DIVIDE or MOD");
-                return v_bad();
-            }
-            w_error("/ of FIXED DECIMAL makes a scaled result: not yet taken (P2)");
-            return v_bad();
         case T_POWER:
             w_error("** is not yet taken (P2)");
             return v_bad();
