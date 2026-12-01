@@ -655,6 +655,7 @@ static Val load_at(int addr, PTy t, Sym *s) {
     case TK_PTR:
         r.v = hi_emit(HI_LOAD, TY_INT, addr, -1, 0, NULL);
         break;
+    case TK_ENTRY:
     case TK_LABEL:
         r.v = hi_emit(HI_LOAD, TY_INT, addr, -1, 0, NULL);
         r.vhi = hi_emit(HI_LOAD, TY_INT, addi(addr, 4), -1, 0, NULL);
@@ -748,8 +749,9 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
     case TK_BIT:
         bit_store(addr, t, x);
         return;
+    case TK_ENTRY:
     case TK_LABEL:
-        if (x.t.k != TK_LABEL) { w_error("a LABEL variable is assigned a label"); return; }
+        if (x.t.k != t.k) { w_error(t.k == TK_LABEL ? "a LABEL variable is assigned a label" : "an ENTRY variable is assigned an entry"); return; }
         hi_emit(HI_STORE, TY_INT, addr, x.v, 0, NULL);
         hi_emit(HI_STORE, TY_INT, addi(addr, 4), x.vhi, 0, NULL);
         return;
@@ -828,6 +830,8 @@ static int need_bit(Val x, char *what) {
 
 static Val ex(Ast *e);
 static Val call_proc(Sym *p, Ast *ref, int want_value);
+static Val call_entry_var(Sym *v, Ast *ref, int want);
+static Val entry_value(Sym *p);
 static Val builtin(Ast *e, int *done);
 
 static Val v_arith(int v, PTy t) {
@@ -1191,7 +1195,11 @@ static Val ex_ref(Ast *e) {
         r = builtin(e, &done);
         if (done) return r;
     }
-    if (s && s->kind == SK_PROC) return call_proc(s, e, 1);
+    if (s && s->kind == SK_PROC) {
+        if (!e->hasargs && !s->proc->ret) return entry_value(s);   /* no RETURNS: its value */
+        return call_proc(s, e, 1);
+    }
+    if (s && s->kind == SK_VAR && s->ty.k == TK_ENTRY && e->hasargs && !e->z) return call_entry_var(s, e, 1);
     if (s && s->kind == SK_LABEL) {
         /* a label value: its activation's jmp_buf and its number */
         Val r;
@@ -1216,6 +1224,16 @@ static Val ex_ref(Ast *e) {
     }
     sym_fresh(s);
     return load_at(addr, t, s);
+}
+
+/* the ENTRY variable or procedure a reference names, for an ENTRY
+ * target or argument: its value; 0 if it names neither */
+static int entry_ref_value(Ast *e, Val *out) {
+    Sym *s;
+    if (!e || e->k != E_REF || e->hasargs || e->z || e->cv) return 0;
+    s = lookup(cur_env, e->s);
+    if (s && s->kind == SK_PROC) { *out = entry_value(s); return 1; }
+    return 0;
 }
 
 /* A character temporary of n bytes (n known now) */
@@ -1387,7 +1405,7 @@ static Val ex_compare(int op, Val x, Val y) {
     }
     if (x.t.k == TK_BIT && y.t.k == TK_BIT)
         return v_bit(bit_compare(op, x, y));
-    if (x.t.k == TK_LABEL && y.t.k == TK_LABEL) {
+    if ((x.t.k == TK_LABEL && y.t.k == TK_LABEL) || (x.t.k == TK_ENTRY && y.t.k == TK_ENTRY)) {
         int c;
         if (op != T_EQ && op != T_NE) { w_error("labels compare by = and ^= alone"); return v_bit(iconst(0)); }
         c = bin(HI_AND, bin(HI_SEQ, x.v, y.v), bin(HI_SEQ, x.vhi, y.vhi));

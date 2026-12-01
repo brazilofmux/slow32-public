@@ -124,6 +124,7 @@ int main(int argc, char **argv) {
     {
         int nu;
         nu = pu_n + (pl_main ? 1 : 0);
+        pl_nunits = nu;
         for (i = 0; i < nu; i++) {
             pu_node[i].unit = i;
             pu_node[i].next = i + 1 < nu ? &pu_node[i + 1] : NULL;

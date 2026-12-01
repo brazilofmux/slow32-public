@@ -91,6 +91,7 @@ static int ty_bytes(PTy t) {
     if (t.k == TK_FIXDEC) return dec_bytes(t);
     if (t.k == TK_PTR) return 4;
     if (t.k == TK_LABEL) return 8;
+    if (t.k == TK_ENTRY) return 8;
     if (t.k == TK_FLTBIN) return t.p > 21 ? 8 : 4;
     if (t.k == TK_FLTDEC) return t.p > 6 ? 8 : 4;
     if (t.k == TK_CHAR) return t.var ? 2 + t.len : t.len;
@@ -156,6 +157,7 @@ struct Sym {
     int   hblk;          /* SK_LABEL: HIR block */
     int   fn_gen;        /* the lowering these belong to */
     Sym  *next;
+    Ast  *edesc;         /* an ENTRY variable: its descriptors, as a procedure without a body */
     /* a structure (ty.k TK_STRUCT) and its members (G 2.4.11) */
     Sym  *parent;        /* the structure a member is in */
     Sym  *members;       /* the first member */
@@ -432,6 +434,7 @@ static void sym_dims(Sym *s, Attr *a, int line) {
 static void env_stmts(Blk *b, Ast *list);
 static Sym *struct_decl(Blk *b, Decl **dp);
 static void entry_decl(Blk *b, Decl *d);
+static Ast *entry_shape(Decl *d, Blk *b);
 static char *proc_link(Ast *proc, Blk *b);
 
 /* Enter the declarations, labels and internal procedures one
@@ -475,6 +478,21 @@ static void env_stmt(Blk *b, Ast *s) {
             }
             if (d->a.value) pl_error_at(d->line, "VALUE is for DEFINE CONSTANT");
             if ((d->a.has & (AT_ENTRY | AT_RETURNS)) && !(d->a.has & AT_BUILTIN)) {
+                Sym *pv;
+                pv = blk_find(b, d->name);
+                if ((d->a.has & AT_VARIABLE) || d->a.ndim || (pv && pv->pidx >= 0 && !pv->at)) {
+                    /* an ENTRY variable or parameter: a value, its
+                     * descriptors kept for calls through it */
+                    Sym *v;
+                    if (pv && pv->pidx >= 0 && !pv->at) { v = pv; v->sc = SC_PARAM; v->line = d->line; }
+                    else { v = new_sym(b, d->name, SK_VAR, d->line); v->sc = d->a.sc ? d->a.sc : SC_AUTO; }
+                    v->at = &d->a;
+                    memset(&v->ty, 0, sizeof(v->ty));
+                    v->ty.k = TK_ENTRY;
+                    sym_dims(v, &d->a, d->line);
+                    v->edesc = entry_shape(d, b);
+                    continue;
+                }
                 entry_decl(b, d);
                 continue;
             }
@@ -597,6 +615,8 @@ static Ast *pu_ast[MAX_UNIT];      /* procedure, or NULL for the main stub */
 static Blk *pu_up[MAX_UNIT];       /* the block the procedure is declared in */
 static Node pu_node[MAX_UNIT];
 static int pu_n;
+static Sym *pu_thunk[MAX_UNIT];    /* a thunk unit: the procedure it calls */
+static int pl_nunits;              /* the units the backend is given, thunks too */
 static Node pl_program;
 static Ast *pl_main;               /* the OPTIONS(MAIN) procedure */
 
@@ -935,12 +955,20 @@ static void uplevel_layout(void) {
  * to it is a call to an internal procedure but for the name. */
 static void entry_decl(Blk *b, Decl *d) {
     Sym *p;
+    p = new_sym(b, d->name, SK_PROC, d->line);
+    p->ty.k = TK_ENTRY;
+    if (strlen(d->name) > 8) pl_error_at(d->line, "an external name is at most 8 characters (pli370's linkage editor)");
+    p->proc = entry_shape(d, b);
+    p->link = d->name;
+}
+
+/* the descriptors of an ENTRY attribute as a procedure without a body */
+static Ast *entry_shape(Decl *d, Blk *b) {
     Ast *fake;
     Blk *fb;
     Ast *last;
     int i;
-    p = new_sym(b, d->name, SK_PROC, d->line);
-    p->ty.k = TK_ENTRY;
+    (void)b;
     fake = new_ast(S_PROC, d->line);
     fake->lbl = malloc(sizeof(char *));
     fake->lbl[0] = d->name;
@@ -970,7 +998,5 @@ static void entry_decl(Blk *b, Decl *d) {
         sym_type(ps, &d->a.desc[i], d->line);
         sym_dims(ps, &d->a.desc[i], d->line);
     }
-    if (strlen(d->name) > 8) pl_error_at(d->line, "an external name is at most 8 characters (pli370's linkage editor)");
-    p->proc = fake;
-    p->link = d->name;
+    return fake;
 }

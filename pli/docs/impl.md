@@ -69,6 +69,11 @@ activation's jmp_buf and the label's number, two words.  Such a
 procedure keeps its variables in memory, as C does for a function
 that calls setjmp.
 
+An ENTRY value is two words, the code's address and a static link; a
+call through one passes the link where a call to an internal procedure
+does.  An external procedure, which takes no link, is reached through
+a thunk the compilation taking its value adds (`pli.thunk.NAME`).
+
 The program's source has no margins: a line is read whole.  PL/I (F)
 reads columns 2-72; tools/plfrun shifts a source right one column for
 it.

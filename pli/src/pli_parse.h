@@ -117,6 +117,7 @@ struct Ast {
 #define AT_OUTPUT   0x400000
 #define AT_INPUT    0x800000
 #define AT_UNION   0x1000000
+#define AT_VARIABLE 0x2000000
 
 struct Attr {
     int   has;
@@ -683,6 +684,7 @@ static void p_attrs(Attr *a) {
         else if (is_kw("LIKE")) { at_bad(a, "LIKE (not Subset G: G App. D.5.3)", NULL); adv(); if (tk() == T_ID) adv(); }
         else if (is_kw("REAL")) { adv(); }
         else if (is_kw("UNION")) { adv(); a->has |= AT_UNION; }
+        else if (is_kw("VARIABLE")) { adv(); a->has |= AT_VARIABLE; }
         else if (is_kw("STRUCTURE") || is_kw("MEMBER")) {
             /* G's own words, not to be written (G 2.4.11.3 Note) */
             at_bad(a, tk_s[tp], NULL);

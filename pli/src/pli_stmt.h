@@ -3,6 +3,7 @@
 
 static int ret_hidden(Ast *proc);
 static void dyn_var(Sym *s);
+static void assign_params(int n);
 static int same_type(PTy a, PTy b);
 
 /* --- built-in functions (G 9.5.4) ----------------------------------- */
@@ -688,6 +689,9 @@ static int same_type(PTy a, PTy b) {
     return 1;
 }
 
+/* a call through an ENTRY value: set around call_proc */
+static Val *call_ev;
+
 static Val call_proc(Sym *p, Ast *ref, int want_value) {
     Ast *callee;
     Blk *cb;
@@ -723,7 +727,8 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         r.v = frame_alloc(ty_bytes(r.t), ty_align(r.t));
         slots[ns++] = r.v;
     }
-    if (proc_parent(callee)) slots[ns++] = chain_to(proc_parent(callee));
+    if (call_ev) slots[ns++] = call_ev->vhi;            /* the value's link, always */
+    else if (proc_parent(callee)) slots[ns++] = chain_to(proc_parent(callee));
     i = 0;
     for (a = ref->args; a; a = a->next, i++) {
         Sym *ps;
@@ -791,7 +796,7 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         }
         {
             Val x;
-            x = ex(a);
+            if (!(ps->ty.k == TK_ENTRY && entry_ref_value(a, &x))) x = ex(a);
             wl_line = a->line;
             if (ps->ty.k == TK_CHAR && ps->ty.len < 0) {
                 if (x.t.k != TK_CHAR) {
@@ -811,7 +816,14 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
     wl_line = ref->line;
     {
         int c;
-        c = call_n(p->link, ns, slots);
+        if (call_ev) {
+            int cb2;
+            int k;
+            cb2 = h_ncarg;
+            for (k = 0; k < ns; k++) carg(slots[k], 0);
+            c = hi_emit(HI_CALLP, TY_INT, call_ev->v, -1, ns, NULL);
+            h_cbase[c] = cb2;
+        } else c = call_n(p->link, ns, slots);
         if (!ret_hidden(callee)) r.v = c;
         if (callee->ret && ty_float(r.t)) {
             if (flt_long(r.t)) r.vhi = hi_emit(HI_CALLHI, TY_INT, c, -1, 0, NULL);
@@ -825,6 +837,122 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         return load_at(r.v, r.t, NULL);
     }
     if (!callee->ret) r.t = ty_fixbin(INT_P);
+    return r;
+}
+
+/* the hidden and parameter words a procedure takes (proc_params's) */
+static int param_words(Ast *proc) {
+    int n;
+    int i;
+    Ast *a;
+    n = ret_hidden(proc) ? 1 : 0;
+    if (proc_parent(proc)) n = n + 1;
+    i = 0;
+    for (a = proc->args; a; a = a->next, i++) {
+        Sym *s;
+        s = param_sym(proc->blk, i);
+        n = n + 1;
+        if (s && s->dimstar) n = n + 2 * s->ndim;
+        if (s && len_dyn(s)) n = n + 1;
+    }
+    return n;
+}
+
+/* An ENTRY value (G 4.x): the code and the static link.  An internal
+ * procedure is its own code and its parent's area; one that takes no
+ * link -- external, or declared ENTRY -- is reached by a thunk this
+ * compilation adds, which takes the link with the rest and drops it,
+ * so that every call through a value passes the same words. */
+static char *thunk_for(Sym *p) {
+    int i;
+    for (i = 0; i < pl_nunits; i++)
+        if (pu_thunk[i] && strcmp(pu_thunk[i]->link, p->link) == 0) return pu_node[i].name;
+    if (pl_nunits >= MAX_UNIT) { w_error("too many procedures"); return p->link; }
+    i = pl_nunits;
+    pl_nunits = pl_nunits + 1;
+    pu_ast[i] = p->proc;
+    pu_thunk[i] = p;
+    pu_node[i].unit = i;
+    pu_node[i].name = pl_strcat3("pli.thunk.", p->link, "");
+    pu_node[i].is_static = 1;
+    pu_node[i].next = NULL;
+    pu_node[i].body = NULL;
+    pu_node[i].is_varargs = 0;
+    pu_node[i - 1].next = &pu_node[i];
+    return pu_node[i].name;
+}
+
+static Val entry_value(Sym *p) {
+    Val r;
+    memset(&r, 0, sizeof(r));
+    r.t.k = TK_ENTRY;
+    if (proc_parent(p->proc)) {
+        r.v = hi_emit(HI_FADDR, TY_INT, -1, -1, 0, p->link);
+        r.vhi = chain_to(proc_parent(p->proc));
+    } else {
+        r.v = hi_emit(HI_FADDR, TY_INT, -1, -1, 0, thunk_for(p));
+        r.vhi = iconst(0);
+    }
+    return r;
+}
+
+/* a thunk's body: its words but the link, to the procedure, its result
+ * back as the procedure gives it */
+static void lower_thunk(Node *fn, Sym *p) {
+    Ast *proc;
+    int n;
+    int i;
+    int k;
+    int prm[64];
+    int out[64];
+    int c;
+    PTy rt;
+    proc = p->proc;
+    n = param_words(proc) + (proc_parent(proc) ? 0 : 1);
+    if (n > 64) { w_error("too many arguments for a thunk"); n = 64; }
+    fn->nparams = n;
+    assign_params(n);
+    for (i = 0; i < n; i++) prm[i] = hi_emit(HI_PARAM, TY_INT, -1, -1, i, NULL);
+    /* the link is after the hidden result, if there is one */
+    k = 0;
+    for (i = 0; i < n; i++)
+        if (i != (ret_hidden(proc) ? 1 : 0)) out[k++] = prm[i];
+    c = call_n(p->link, k, out);
+    if (proc->ret && !ret_hidden(proc)) {
+        rt = attr_type(proc->ret, p->name, proc->line);
+        if (ty_float(rt) && flt_long(rt)) {
+            hi_emit(HI_RET, 0, c, hi_emit(HI_CALLHI, TY_INT, c, -1, 0, NULL), 0, NULL);
+            cur_live = 0;
+            return;
+        }
+        if (ty_float(rt)) h_ty[c] = TY_FLOAT;
+        hi_emit(HI_RET, 0, c, -1, 0, NULL);
+        cur_live = 0;
+        return;
+    }
+    hi_emit(HI_RET, TY_INT, iconst(0), -1, 0, NULL);
+    cur_live = 0;
+}
+
+/* A call through an ENTRY variable (G 6.4.x): its value -- code and
+ * link -- and its descriptors for the arguments */
+static Val call_entry_var(Sym *v, Ast *ref, int want) {
+    Val ev;
+    Val r;
+    Sym fake;
+    int addr;
+    if (!v->edesc) { w_error("an ENTRY variable without descriptors"); return v_bad(); }
+    if (v->ndim) { w_error("calls through an array of ENTRY values are not yet taken"); return v_bad(); }
+    sym_fresh(v);
+    addr = sym_addr(v);
+    ev = load_at(addr, v->ty, v);
+    memset(&fake, 0, sizeof(fake));
+    fake.name = v->name;
+    fake.proc = v->edesc;
+    fake.kind = SK_PROC;
+    call_ev = &ev;
+    r = call_proc(&fake, ref, want);
+    call_ev = NULL;
     return r;
 }
 
@@ -1476,7 +1604,7 @@ static void w_stmt1(Ast *s) {
             else if (ts) w_error("the target of an assignment is a variable");
             return;
         }
-        x = ex(s->y);
+        if (!(t.k == TK_ENTRY && entry_ref_value(s->y, &x))) x = ex(s->y);
         wl_line = s->line;
         sym_fresh(ts);
         store_at(addr, t, x, ts);
@@ -1492,6 +1620,7 @@ static void w_stmt1(Ast *s) {
             w_error(m);
             return;
         }
+        if (p->kind == SK_VAR && p->ty.k == TK_ENTRY) { call_entry_var(p, s->x, 0); return; }
         if (p->kind != SK_PROC) { w_error("CALL names no procedure"); return; }
         call_proc(p, s->x, 0);
         return;
@@ -1816,7 +1945,8 @@ static void hl_func(Node *fn) {
     fn_gen = fn_gen + 1;
     lv_n = 0;
     begin_blk(hir_new_block());
-    if (pu_ast[u]) lower_proc(fn, pu_ast[u]);
+    if (pu_thunk[u]) lower_thunk(fn, pu_thunk[u]);
+    else if (pu_ast[u]) lower_proc(fn, pu_ast[u]);
     else lower_main_stub(fn);
     if (pl_nerr > 0) {
         /* no HIR worth optimizing after an error: a bare return */
