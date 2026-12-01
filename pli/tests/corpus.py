@@ -104,7 +104,14 @@ def pli_one(n):
     src = os.path.join(ROSETTA, n + '.pli')
     exe = os.path.join(OUT, 'pli', n + '.s32x')
     os.makedirs(os.path.dirname(exe), exist_ok=True)
-    c = subprocess.run([PLI + '/compile.sh', src, '-o', exe], capture_output=True)
+    try:
+        c = subprocess.run([PLI + '/compile.sh', src, '-o', exe], capture_output=True,
+                           timeout=TIMEOUT * 3)
+    except subprocess.TimeoutExpired:
+        # the compiler did not finish: pli's failure, not a refusal
+        put(os.path.join(OUT, 'pli', n + '.out'), b'(the compiler did not finish)\n')
+        put(os.path.join(OUT, 'pli', n + '.st'), b'fail')
+        return n, 'fail'
     if c.returncode != 0:
         msg = c.stderr.decode('latin-1')
         put(os.path.join(OUT, 'pli', n + '.out'), b'')

@@ -5,6 +5,8 @@
 # DECIMAL(n)), and some of them are then refused for / between FIXED
 # BINARY values (9.4.2.5, App. D.5.1) -- Honaker primes, Yin and Yang.
 Calculating_the_value_of_e-1 EXP(1.0) is FLOAT DECIMAL(2) by G (9.5.4.28, the argument's converted precision); a precision is the least an implementation keeps (G 1.5.2 item 20): pli 2.71828, Iron Spring 2.7 rounded to two digits
+Continued_fraction-1 FLOAT (18) is FLOAT BINARY(18) by G 4.5.5.3 Step 2.1, about six decimal digits, which pli's LIST prints (1.41421E+00); Iron Spring makes it DECIMAL, eighteen digits
+Continued_fraction-2 e is 2.71828, pli's; Iron Spring prints 2.00980485491902673
 Continued_fraction-3 F(20,17) asks for 17 places in a field of at most N = 15 digits (G 8.8.2.5.3 Case 3.1.2.3, j >= 0 a MUST; impl.md item 48): pli fills the field with *, Iron Spring's N is larger; and FIXED(1) is FIXED BINARY(1) by G, which cannot hold napier's 2 or pi's 3
 Count_in_octal-3 UNSPEC's bits are implementation-defined (G 9.5.4.81 Step 3; impl.md items 10, 11): pli's halfword low byte first; Iron Spring prints nothing
 Diversity_prediction_theorem-1 pli's 3.000, 0.111, 2.889 are the answers; Iron Spring prints 50.000 three times
@@ -21,4 +23,5 @@ Smallest_square_that_begins_with_n-1 1, 25, 36, 4, ... are the smallest squares 
 Sorting_algorithms_Gnome_sort-1 pli prints the array sorted, 0 to 9; Iron Spring prints it unsorted
 Square_but_not_cube-1 pli lists 4 9 16 25 36 49 81 ...; Iron Spring prints nothing
 Strip_whitespace_from_a_string_Top_and_tail-3 SUBSTR(s, i, slen) past s's end breaks G 9.5.4.70 Step 3's MUST: an erroneous program, each printing what lies past the string
+Symmetric_difference-1 the symmetric difference is Serena and Jim, pli's; Iron Spring prints John four times, then Jim
 Zero_to_the_zero_power-1 the values agree (0**0 is 0, G 9.4.2.15 Case 2.2); the exponent's digits differ, two in pli, four in Iron Spring (G 1.5.2 item 23)

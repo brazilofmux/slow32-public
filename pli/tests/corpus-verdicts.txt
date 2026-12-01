@@ -93,8 +93,8 @@ Conditional_structures-4 REFUSED
 Conjugate_transpose-1 REFUSED
 Constrained_random_points_on_a_circle-1 REFUSED
 Constrained_random_points_on_a_circle-2 REFUSED
-Continued_fraction-1 REFUSED
-Continued_fraction-2 REFUSED
+Continued_fraction-1 DIFFER
+Continued_fraction-2 DIFFER
 Continued_fraction-3 DIFFER
 Convert_seconds_to_compound_duration-1 REFUSED
 Conway_s_Game_of_Life-1 REFUSED
@@ -144,7 +144,7 @@ Entropy-1 REFUSED
 Enumerations-1 REFUSED
 Ethiopian_multiplication-1 REFUSED
 Euler_method-1 REFUSED
-Evaluate_binomial_coefficients-1 REFUSED
+Evaluate_binomial_coefficients-1 BOTH-FAIL
 Even_or_odd-1 REFUSED
 Exceptions_Catch_an_exception_thrown_in_a_nested_call-1 REFUSED
 Exponentiation_operator-1 REFUSED
@@ -172,7 +172,7 @@ Flow_control_structures-1 REFUSED
 Floyd_s_triangle-1 REFUSED
 Fork-1 REFUSED
 Formatted_numeric_output-1 REFUSED
-Forward_difference-1 REFUSED
+Forward_difference-1 BOTH-FAIL
 Four_bit_adder-1 BOTH-FAIL
 Function_definition-1 REFUSED
 Function_prototype-1 REFUSED
@@ -307,10 +307,10 @@ Nth_root-1 REFUSED
 Null_object-1 REFUSED
 Number_names-1 REFUSED
 Number_reversal_game-1 REFUSED
-Numerical_integration-1 REFUSED
+Numerical_integration-1 PLI-ONLY
 Numerical_integration_Gauss_Legendre_Quadrature-1 REFUSED
 Odd_and_square_numbers-1 AGREE
-Odd_word_problem-1 REFUSED
+Odd_word_problem-1 BOTH-FAIL
 Order_two_numerical_lists-1 AGREE
 Ordered_words-1 REFUSED
 Palindrome_detection-1 REFUSED
@@ -326,7 +326,7 @@ Perfect_numbers-1 REFUSED
 Perfect_numbers-2 REFUSED
 Perfect_totient_numbers-1 PLI-ONLY
 Pernicious_numbers-1 REFUSED
-Phrase_reversals-1 REFUSED
+Phrase_reversals-1 PLI-ONLY
 Pi-1 REFUSED
 Pick_random_element-1 REFUSED
 Pointers_and_references-1 REFUSED
@@ -360,12 +360,12 @@ Random_numbers-1 REFUSED
 Range_expansion-1 REFUSED
 Range_extraction-1 REFUSED
 Read_a_configuration_file-1 REFUSED
-Read_a_file_line_by_line-1 REFUSED
+Read_a_file_line_by_line-1 AGREE
 Read_a_specific_line_from_a_file-1 REFUSED
 Read_entire_file-1 REFUSED
 Real_constants_and_functions-1 REFUSED
 Recaman_s_sequence-1 DIFFER
-Remove_duplicate_elements-1 REFUSED
+Remove_duplicate_elements-1 AGREE
 Rep_string-1 REFUSED
 Repeat_a_string-1 REFUSED
 Return_multiple_values-1 REFUSED
@@ -380,7 +380,7 @@ Roman_numerals_Encode-1 REFUSED
 Roots_of_a_function-1 REFUSED
 Roots_of_a_quadratic_function-1 REFUSED
 Roots_of_unity-1 REFUSED
-Rot_13-1 REFUSED
+Rot_13-1 BOTH-FAIL
 Rot_13-2 REFUSED
 Run_length_encoding-1 REFUSED
 Runge_Kutta_method-1 REFUSED
@@ -397,7 +397,7 @@ Set_consolidation-1 BOTH-FAIL
 Short_circuit_evaluation-1 REFUSED
 Show_the_epoch-1 REFUSED
 Sierpinski_carpet-1 REFUSED
-Sierpinski_triangle-1 REFUSED
+Sierpinski_triangle-1 AGREE
 Sieve_of_Eratosthenes-1 REFUSED
 Singly_linked_list_Element_definition-1 REFUSED
 Singly_linked_list_Element_insertion-1 REFUSED
@@ -444,9 +444,9 @@ String_concatenation-1 REFUSED
 String_interpolation_included-1 REFUSED
 String_length-1 REFUSED
 String_matching-1 REFUSED
-String_prepend-1 REFUSED
+String_prepend-1 AGREE
 Strip_a_set_of_characters_from_a_string-1 REFUSED
-Strip_block_comments-1 REFUSED
+Strip_block_comments-1 AGREE
 Strip_comments_from_a_string-1 REFUSED
 Strip_control_codes_and_extended_characters_from_a_string-1 REFUSED
 Strip_whitespace_from_a_string_Top_and_tail-1 REFUSED
@@ -465,7 +465,7 @@ Sum_of_elements_below_main_diagonal_of_matrix-1 REFUSED
 Sum_of_first_n_cubes-1 AGREE
 Sum_of_squares-1 REFUSED
 Sum_of_the_digits_of_n_is_substring_of_n-1 REFUSED
-Symmetric_difference-1 REFUSED
+Symmetric_difference-1 DIFFER
 System_time-1 REFUSED
 Table_creation-1 REFUSED
 Take_notes_on_the_command_line-1 REFUSED

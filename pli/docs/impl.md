@@ -141,3 +141,28 @@ it.
   later token that is the name becomes the constant (a number, signed
   or not, or a string).
 
+
+## Beyond G
+
+pli takes some PL/I that is not Subset G (since P7, 2026-12-01).  The
+rule that keeps it one language: **another spelling of what G already
+has**, from full PL/I (X3.53-1976, G's parent) or IBM's compilers, and
+**nothing that changes what a G program means**.  G's own rules stay
+G's: a declaration's defaults are still 4.5.5.3's (FIXED BINARY, not
+IBM's DECIMAL), / between FIXED BINARY values is still refused, and a
+condition G does not have is not enabled by naming it.  `--strict`
+(pli and compile.sh) refuses all of it, each with the reason G gives;
+tests/refuse's `STRICT EXPECT:` tests hold both behaviours.
+
+| Taken | G's spelling | Meaning |
+|---|---|---|
+| `*PROCESS ...;` in column 1, `%PROCESS ...;` | none (a compiler's options) | ignored, the line kept for its number |
+| `DO FOREVER;` | `DO LOOP;` | the same |
+| `PUT (list);`, `GET (list);` | `PUT LIST (list);` | LIST understood when a data list follows PUT or GET at once; `PUT SKIP (n)` is still SKIP(n) |
+| `A, B, ... = e;` | one assignment each | full PL/I's: scalar targets' addresses, then e once, then each target its own conversion of it; an array or structure among them only with a constant e |
+| `ITERATE [label];` | a GO TO to a label on the group's END | to the END of the named iterative DO group, or the innermost one: its UNTIL, then its step; ITERATE of a non-iterative DO is refused |
+
+Not taken: what would be a feature rather than a spelling --
+SUBSCRIPTRANGE and the other conditions G lacks, PUT/GET DATA, a DO
+with several specifications, `+=` and its kin, built-ins G does not
+have.  Each needs its own ruling.
