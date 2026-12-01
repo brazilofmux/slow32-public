@@ -1346,6 +1346,16 @@ static Val ex_ref(Ast *e) {
         if (!f) {
             int done;
             Val r;
+            if (!e->hasargs) {
+                /* G 4.5.4 Case 2.2.2: only a name with arguments is
+                 * declared BUILTIN by its context; NULL alone is
+                 * undeclared, NULL() or DECLARE NULL BUILTIN is not */
+                r = builtin(e, &done);
+                if (done) sprintf(m, "%s is not declared: a built-in function is written %s() or declared BUILTIN (G 4.5.4)", e->s, e->s);
+                else sprintf(m, "%s is not declared (G App. D.5.2)", e->s);
+                w_error(m);
+                return v_bad();
+            }
             r = builtin(e, &done);
             if (done) return r;
             sprintf(m, "%s is not declared (G App. D.5.2)", e->s);

@@ -20,12 +20,14 @@
     END;
     DO I = 1 TO 2;
        DO J = 1 TO 2;
-          PUT SKIP LIST(C(I, J), N(I, J), LENGTH(W(I, J)));
+          W(I, J) = SUBSTR('WXYZ', 1, I + J);
+          PUT SKIP LIST(C(I, J), N(I, J), W(I, J));
        END;
     END;
     CALL AGAIN;
     ALLOCATE NODE;
-    PUT SKIP LIST(K, F(1), F(2), LENGTH(T(3)));
+    T(3) = 'END';
+    PUT SKIP LIST(K, F(1), F(2), T(3));
     FREE NODE;
  AGAIN: PROCEDURE;
     DECLARE 1 PAIR(2),
