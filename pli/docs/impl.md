@@ -9,7 +9,7 @@ is not decided yet.  "S/370" is pli370's answer where it differs.
 |---|---|---|
 | 1 | Restrictions on the size of constructs | identifiers: no limit below 31; external names: 8 characters, the S/370 linkage editor's (checked on SLOW-32 too, so a program means the same on both); 15 dimensions |
 | 2 | Case mapping of identifiers | identifiers are folded to upper case: `abc` and `ABC` are one name |
-| 3 | External names from identifiers | the OPTIONS(MAIN) procedure links by its name; an internal procedure as `HOST.NAME`, local to the object |
+| 3 | External names from identifiers | an external procedure, an exported one of a package and an EXTERNAL variable link by their names (8 characters at most); an internal procedure as `HOST.NAME`, a package's unexported one as `PACKAGE.NAME`, both local to the object; an EXTERNAL variable no INITIAL defines is a common symbol, the linker making one of all |
 | 10, 11 | UNSPEC | a variable's storage as it is in memory, from its first byte's high-order bit: on SLOW-32 a word's low-order byte first (little-endian); S/370's are big-endian |
 | 12 | Length of TIME and DATETIME | TIME is hhmmssttt, 9 characters; DATETIME yyyymmddhhmmssttt, 17 |
 | 13 | Extralingual characters | `$ @ #` are letters in identifiers (PL/I (F)'s); NOT is also `~` and `¬`, OR also `!` and `¦` |

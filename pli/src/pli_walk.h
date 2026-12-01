@@ -175,6 +175,7 @@ struct Sym {
     Ast  *lenx;
     int   lov[MAX_DIM];
     int   extv[MAX_DIM];
+    int   isext;         /* EXTERNAL: one variable for every compilation, by its name */
     int   size;          /* one element's bytes (a structure: laid out) */
     int   align;
 };
@@ -421,6 +422,7 @@ static void sym_dims(Sym *s, Attr *a, int line) {
 
 static void env_stmts(Blk *b, Ast *list);
 static Sym *struct_decl(Blk *b, Decl **dp);
+static void entry_decl(Blk *b, Decl *d);
 static char *proc_link(Ast *proc, Blk *b);
 
 /* Enter the declarations, labels and internal procedures one
@@ -463,6 +465,10 @@ static void env_stmt(Blk *b, Ast *s) {
                 continue;
             }
             if (d->a.value) pl_error_at(d->line, "VALUE is for DEFINE CONSTANT");
+            if ((d->a.has & (AT_ENTRY | AT_RETURNS)) && !(d->a.has & AT_BUILTIN)) {
+                entry_decl(b, d);
+                continue;
+            }
             v = blk_find(b, d->name);
             if (v && v->kind == SK_VAR && v->pidx >= 0 && !v->at) {
                 /* a parameter's declaration */
@@ -476,15 +482,20 @@ static void env_stmt(Blk *b, Ast *s) {
                     v->sc = SC_AUTO;
                 }
             }
+            if ((d->a.has & AT_EXTERNAL) && v->sc == SC_AUTO && !d->a.sc) v->sc = SC_STATIC;
             sym_type(v, &d->a, d->line);
             sym_dims(v, &d->a, d->line);
             if (d->a.has & AT_EXTERNAL) {
                 if (v->kind == SK_FILE) {
                     /* SYSPRINT and SYSIN are the run time's */
                 } else if (v->kind == SK_VAR) {
-                    pl_error_at(d->line, "EXTERNAL variables are not yet taken (P3)");
+                    if (v->sc != SC_STATIC) pl_error_at(d->line, "an EXTERNAL variable is STATIC (G 4.x)");
+                    if (strlen(v->name) > 8) pl_error_at(d->line, "an external name is at most 8 characters (pli370's linkage editor)");
+                    v->isext = 1;
                 }
             }
+            if (b->node && b->node->k == S_PACKAGE && v->kind == SK_VAR && v->sc != SC_STATIC && v->sc != SC_BASED)
+                pl_error_at(d->line, "a package holds STATIC and BASED variables and constants (G App. B.3 item 6)");
             if (v->sc == SC_PARAM && (d->a.has & AT_INIT))
                 pl_error_at(d->line, "a parameter has no INITIAL");
         }
@@ -531,9 +542,10 @@ static Blk *blk_make(Ast *node, Blk *up) {
     b->node = node;
     if (blk_all_tail) blk_all_tail->allnext = b; else blk_all = b;
     blk_all_tail = b;
-    b->proc = node->k == S_PROC ? node : up->proc;
+    b->proc = node->k == S_PROC ? node : node->k == S_PACKAGE ? NULL : up->proc;
     node->blk = b;
     if (node->k == S_PROC) b->link = proc_link(node, up);
+    if (node->k == S_PACKAGE) b->link = node->lbl[0];
     if (node->k == S_PROC) {
         Ast *pa;
         int i;
@@ -590,7 +602,20 @@ static char *pl_strcat3(char *a, char *b, char *c) {
 /* An external procedure links by its name, which must fit the S/370
  * linkage editor (8 characters); an internal one by HOST.NAME, local
  * to the object. */
+static int pkg_exports(Ast *pkg, char *name) {
+    Ast *e;
+    if (pkg->hasargs == 2) return 1;
+    for (e = pkg->args; e; e = e->next)
+        if (strcmp(e->s, name) == 0) return 1;
+    return 0;
+}
+
 static char *proc_link(Ast *proc, Blk *b) {
+    if (b != pl_outer && b->node && b->node->k == S_PACKAGE) {
+        /* a package's procedure: exported, its own name; else local */
+        if (!pkg_exports(b->node, proc->lbl[0])) return pl_strcat3(b->link, ".", proc->lbl[0]);
+        b = pl_outer;
+    }
     if (b == pl_outer) {
         if (strlen(proc->lbl[0]) > 8)
             pl_error_at(proc->line, "an external name is at most 8 characters (pli370's linkage editor)");
@@ -874,4 +899,53 @@ static void uplevel_layout(void) {
             pb->upsize = pb->upsize + (sz > 0 ? sz : 1);
         }
     }
+}
+
+/* --- ENTRY declarations (G 2.4.11.3, CH44) --------------------------- */
+
+/* DECLARE F ENTRY(descriptors) [RETURNS(...)] [EXTERNAL]: a procedure
+ * compiled elsewhere, its parameters described.  It is given the shape
+ * of a procedure without a body -- a tree with parameters named P1..Pn
+ * and a block holding them, typed by the descriptors -- so that a call
+ * to it is a call to an internal procedure but for the name. */
+static void entry_decl(Blk *b, Decl *d) {
+    Sym *p;
+    Ast *fake;
+    Blk *fb;
+    Ast *last;
+    int i;
+    p = new_sym(b, d->name, SK_PROC, d->line);
+    p->ty.k = TK_ENTRY;
+    fake = new_ast(S_PROC, d->line);
+    fake->lbl = malloc(sizeof(char *));
+    fake->lbl[0] = d->name;
+    fake->nlbl = 1;
+    fake->ret = d->a.ret;
+    fb = calloc(1, sizeof(Blk));
+    if (!fb) { fdputs("pli: out of memory\n", 2); exit(1); }
+    fb->up = pl_outer;
+    fb->node = fake;
+    fb->proc = fake;
+    fb->link = d->name;
+    fb->done = 1;
+    fake->blk = fb;
+    last = NULL;
+    for (i = 0; i < d->a.ndesc; i++) {
+        Sym *ps;
+        Ast *pa;
+        char nm[16];
+        sprintf(nm, "P%d", i + 1);
+        pa = new_ast(E_REF, d->line);
+        pa->s = pl_save(nm, (int)strlen(nm));
+        if (last) last->next = pa; else fake->args = pa;
+        last = pa;
+        ps = new_sym(fb, pa->s, SK_VAR, d->line);
+        ps->pidx = i;
+        ps->sc = SC_PARAM;
+        sym_type(ps, &d->a.desc[i], d->line);
+        sym_dims(ps, &d->a.desc[i], d->line);
+    }
+    if (strlen(d->name) > 8) pl_error_at(d->line, "an external name is at most 8 characters (pli370's linkage editor)");
+    p->proc = fake;
+    p->link = d->name;
 }

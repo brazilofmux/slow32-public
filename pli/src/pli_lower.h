@@ -225,6 +225,22 @@ static int g_add(char *name, int size) {
     return i;
 }
 
+/* EXTERNAL variables no INITIAL defines here: common symbols, which
+ * the linker makes one of across compilations (as f77's COMMON) */
+static void cg_s(char *s);
+static void cg_n(int v);
+static void pl_ext_comm(void) {
+    int i;
+    for (i = 0; i < ps_nglobals; i++) {
+        if (!ps_gextern[i] || ps_glocal[i]) continue;
+        cg_s(".comm ");
+        cg_s(ps_gname[i]);
+        cg_s(", ");
+        cg_n(ps_gsize[i] > 0 ? ps_gsize[i] : 4);
+        cg_s(", 8\n");
+    }
+}
+
 static int sym_nelem(Sym *s) {
     int n;
     int i;
@@ -541,11 +557,20 @@ static int sym_addr(Sym *s) {
     if (s->sc == SC_STATIC) {
         if (s->gname < 0) {
             char nb[32];
+            int init;
+            init = (s->at && (s->at->has & AT_INIT)) || (s->ty.k == TK_STRUCT && struct_has_init(s));
             sprintf(nb, ".%d", ps_nglobals);
-            s->link = pl_strcat3(s->blk->proc->blk->link, ".", pl_strcat3(s->name, nb, ""));
+            if (s->isext) s->link = s->name;      /* EXTERNAL: its own name, every compilation's */
+            else s->link = pl_strcat3(s->blk->proc ? s->blk->proc->blk->link : s->blk->link, ".",
+                                      pl_strcat3(s->name, nb, ""));
             s->gname = g_add(s->link, sym_bytes(s));
-            if ((s->at && (s->at->has & AT_INIT)) || (s->ty.k == TK_STRUCT && struct_has_init(s)))
-                init_static(s, s->gname);
+            if (s->isext) {
+                /* defined here if INITIAL is here, else common: the
+                 * linker makes one of every compilation's (pl_ext_comm) */
+                ps_glocal[s->gname] = 0;
+                if (!init) ps_gextern[s->gname] = 1;
+            }
+            if (init) init_static(s, s->gname);
         }
         if (s->addr < 0 || h_blk[s->addr] != hl_cur_blk)
             s->addr = hi_emit(HI_GADDR, TY_INT, -1, -1, 0, s->link);
