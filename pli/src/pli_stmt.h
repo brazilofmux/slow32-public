@@ -468,6 +468,59 @@ static Val builtin(Ast *e, int *done) {
         if (n[0] == 'F') return v_bit(call1("pli_fileopen", f));
         return v_arith(call2(n[0] == 'P' ? "pli_pageno" : "pli_lineno", f, iconst(e->line)), ty_fixbin(INT_P));
     }
+    if (strcmp(n, "VALID") == 0) {
+        /* VALID(x), x pictured (G 9.5.4.82) */
+        int addr;
+        PTy t;
+        Sym *ts;
+        if (!e->hasargs || nargs_of(e) != 1 || e->args->k != E_REF || !ref_addr(e->args, &addr, &t, &ts) ||
+            t.k != TK_PIC) {
+            w_error("VALID takes a PICTURE variable (G 9.5.4.82)");
+            return v_bad();
+        }
+        return v_bit(call2("pli_pic_valid", addr,
+                           hi_emit(HI_SADDR, TY_INT, -1, -1, f77_intern_str(t.pic, (int)strlen(t.pic) + 1), NULL)));
+    }
+    if (strcmp(n, "EDIT") == 0) {
+        /* EDIT(x, picture) (G 9.5.4.25): the picture's, known at run time */
+        Val x;
+        Val ps;
+        Val r;
+        int n2;
+        int ia[6];
+        if (!bif_args(e, 2, 2, a)) return v_bad();
+        x = a[0];
+        ps = a[1];
+        if (ps.t.k != TK_CHAR) { w_error("EDIT's picture is a character string"); return v_bad(); }
+        if (x.t.k == TK_BIT) x = bit_to_fix(x);
+        n2 = call3("pli_pic_len", ps.v, ps.len, iconst(e->line));
+        memset(&r, 0, sizeof(r));
+        r.v = dyn_alloc(addi(n2, 1));
+        r.len = n2;
+        r.t = ty_char(-1, 0);
+        if (x.t.k == TK_CHAR) {
+            ia[0] = r.v; ia[1] = ps.v; ia[2] = ps.len; ia[3] = x.v; ia[4] = x.len; ia[5] = iconst(e->line);
+            call_n("pli_edit_char", 6, ia);
+        } else if (ty_float(x.t)) {
+            int args[8];
+            int tags[8];
+            int na;
+            int lo;
+            int hi;
+            args[0] = r.v; args[1] = ps.v; args[2] = ps.len;
+            tags[0] = tags[1] = tags[2] = 0;
+            na = 3;
+            lo = flt_wide(x, &hi);
+            push_dbl(args, tags, &na, lo, hi);
+            args[na] = iconst(e->line); tags[na] = 0; na++;
+            call_t("pli_edit_dbl", na, args, tags, NULL);
+        } else if (ty_fixed(x.t)) {
+            x = to_dec(x);
+            ia[0] = r.v; ia[1] = ps.v; ia[2] = ps.len; ia[3] = dec_addr(&x); ia[4] = ddesc(x.t); ia[5] = iconst(e->line);
+            call_n("pli_edit_dec", 6, ia);
+        } else { w_error("EDIT edits a computational value"); return v_bad(); }
+        return r;
+    }
     if (strcmp(n, "EMPTY") == 0) {
         /* an area with nothing allocated in it (G 9.5.4.26) */
         Val r;
@@ -2006,6 +2059,19 @@ static void put_items(int f, Ast *a) {
             agg_end(arr);
         } else {
             Val x;
+            Sym *ps;
+            ps = (!ecx && a->k == E_REF && !a->z) ? resolve(a) : NULL;
+            if (ps && ps->kind == SK_VAR && ps->ty.k == TK_PIC) {
+                /* PUT LIST of a pictured value: its characters (G
+                 * 8.8.2.4 Step 5, CONVERT-TO-CHARACTER of a picture) */
+                int addr;
+                PTy t;
+                Sym *ts;
+                if (ref_addr(a, &addr, &t, &ts)) {
+                    call3("pli_put_char", f, addr, iconst(t.len));
+                    continue;
+                }
+            }
             x = ex(a);
             wl_line = a->line;
             put_value(f, x);
@@ -2645,8 +2711,16 @@ static int defined_addr(Sym *s) {
         int overlay;
         simple = s->ty.k == TK_STRUCT ? (bs->ty.k == TK_STRUCT && struct_same(s, bs)) : same_type(s->ty, bs->ty);
         if (simple && s->ndim != (r->hasargs ? 0 : bs->ndim)) simple = 0;
-        overlay = (s->ty.k == TK_CHAR || s->ty.k == TK_BIT) && bs->ty.k == s->ty.k && !s->ty.var && !bs->ty.var &&
-                  s->ty.len >= 0 && bs->ty.len >= 0 && sym_bytes(s) <= (r->hasargs ? ty_bytes(bs->ty) : sym_bytes(bs));
+        /* the same string class (G 7.7.1.2): bit, or character -- a
+         * nonvarying CHARACTER or a PICTURE */
+        {
+            int cs;
+            int cb;
+            cs = s->ty.k == TK_BIT ? 1 : ((s->ty.k == TK_CHAR && !s->ty.var) || s->ty.k == TK_PIC) ? 2 : 0;
+            cb = bs->ty.k == TK_BIT ? 1 : ((bs->ty.k == TK_CHAR && !bs->ty.var) || bs->ty.k == TK_PIC) ? 2 : 0;
+            overlay = cs && cs == cb && s->ty.len >= 0 && bs->ty.len >= 0 &&
+                      sym_bytes(s) <= (r->hasargs ? ty_bytes(bs->ty) : sym_bytes(bs));
+        }
         if (!simple && !overlay) {
             sprintf(m, "%s DEFINED %s: neither described alike nor a string overlay (G App. D.5.2)", s->name, bs->name);
             w_error(m);

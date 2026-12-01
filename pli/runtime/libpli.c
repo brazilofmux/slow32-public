@@ -2938,3 +2938,91 @@ int pli_ein(struct pli_file *f, int *fmv, char **s, int *n) {
     }
 }
 
+/* --- PICTURE variables, EDIT, VALID (G 9.6.2, 9.5.4.25, 9.5.4.82) --- */
+
+/* a pictured value's FIXED DECIMAL(p,q) into r: the characters
+ * validated; CONVERSION when they are not, ONSOURCE them, and tried
+ * again on a normal return */
+void pli_pic_value(unsigned char *r, int rd, const char *s, const char *pic, int line) {
+    Pic pc;
+    char dig[32];
+    int sgn;
+    Dec x;
+    int i;
+    const char *src;
+    int n;
+    if (!pic_parse(&pc, pic, (int)strlen(pic))) { pli_raise(C_ERROR, 3, line, NULL, "a picture the run time cannot take"); return; }
+    src = s;
+    n = pc.nc;
+    while (!pic_valid(&pc, src, n, dig, &sgn))
+        if (!conv_retry(&src, &n, 618, line)) return;
+    memset(&x, 0, sizeof(x));
+    for (i = pc.p - 1; i >= 0; i--) x.d[x.n++] = (unsigned char)(dig[i] - '0');
+    x.q = pc.q;
+    x.neg = sgn < 0;
+    dec_trim(&x);
+    dec_pack(r, rd, &x);
+}
+
+/* a value into a PICTURE variable: edited (SIZE where enabled) */
+void pli_pic_store(char *dst, const char *pic, const unsigned char *a, int ad, int sizeok, int line) {
+    Dec x;
+    char out[PIC_MAX * 2];
+    int nc;
+    dec_unpack(&x, a, ad);
+    if (!edit_pic(pic, &x, sizeok, out, &nc, line)) return;
+    memcpy(dst, out, (size_t)nc);
+}
+
+int pli_pic_valid(const char *s, const char *pic) {
+    Pic pc;
+    char dig[32];
+    int sgn;
+    if (!pic_parse(&pc, pic, (int)strlen(pic))) return 0;
+    return pic_valid(&pc, s, pc.nc, dig, &sgn);
+}
+
+/* EDIT's picture, given at run time: expanded into eb, its length */
+static char eb[PIC_MAX * 2];
+int pli_pic_len(const char *ps, int n, int line) {
+    Pic pc;
+    int k;
+    k = pic_expand(ps, n, eb, (int)sizeof(eb));
+    if (k < 0 || !pic_parse(&pc, eb, k)) {
+        pli_raise(C_ERROR, 3006, line, NULL, "EDIT's picture is not a numeric picture (G 4.6.6)");
+        return 0;
+    }
+    return pc.nc;
+}
+
+static void edit_into(char *dst, const char *ps, int n, Dec *x, int line) {
+    char out[PIC_MAX * 2];
+    int nc;
+    int k;
+    k = pic_expand(ps, n, eb, (int)sizeof(eb));
+    if (k < 0) return;
+    if (!edit_pic(eb, x, 0, out, &nc, line)) return;
+    memcpy(dst, out, (size_t)nc);
+}
+
+void pli_edit_dec(char *dst, const char *ps, int n, const unsigned char *a, int ad, int line) {
+    Dec x;
+    dec_unpack(&x, a, ad);
+    edit_into(dst, ps, n, &x, line);
+}
+
+void pli_edit_dbl(char *dst, const char *ps, int n, double v, int line) {
+    Dec x;
+    dec_from_dbl(&x, v);
+    edit_into(dst, ps, n, &x, line);
+}
+
+void pli_edit_char(char *dst, const char *ps, int n, const char *s, int sn, int line) {
+    Dec x;
+    double fv;
+    int isf;
+    char_num(s, sn, &x, &fv, &isf, line);
+    if (isf) dec_from_dbl(&x, fv);
+    edit_into(dst, ps, n, &x, line);
+}
+

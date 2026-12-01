@@ -207,6 +207,7 @@ struct Attr {
     Ast  *value;         /* VALUE(e): a named constant's (DEFINE CONSTANT) */
     Ast  *offarea;       /* OFFSET(area): the area reference */
     int   fattrs;        /* FILE: its attributes, FA_* */
+    char *pic;           /* PICTURE: the expanded picture */
     Ast  *refer;         /* REFER(member): the member (G CH36) */
     Ast  *referx;        /* ... the extent expression it is beside */
     int   referk;        /* ... which extent: 1 the length, 2+d dimension d's upper bound */
@@ -803,7 +804,20 @@ static void p_attrs(Attr *a) {
             a->value = p_expr();
             expect(T_RP, ")");
         }
-        else if (is_kw2("PICTURE", "PIC")) { adv(); at_bad(a, "PICTURE", "P2"); if (tk() == T_STR) adv(); }
+        else if (is_kw2("PICTURE", "PIC")) {
+            /* PICTURE 'picture' (G CH37, 4.6.6): expanded and checked now */
+            char buf[PIC_MAX * 2];
+            int k;
+            Pic pc;
+            adv();
+            if (tk() != T_STR) p_error("PICTURE is followed by a picture string");
+            else {
+                k = pic_expand(tk_s[tp], tk_len[tp], buf, (int)sizeof(buf));
+                if (k < 0 || !pic_parse(&pc, buf, k)) p_error("this picture is not a numeric picture G takes (G 4.6.6.1)");
+                else a->pic = pl_save(buf, k);
+                adv();
+            }
+        }
         else if (is_kw("CONTROLLED") || is_kw("CTL")) { at_bad(a, "CONTROLLED (not Subset G: G App. D.5.3)", NULL); adv(); }
         else if (is_kw("COMPLEX") || is_kw("CPLX")) { at_bad(a, "COMPLEX (not Subset G: G App. D.5.3)", NULL); adv(); }
         else if (is_kw("LIKE")) { at_bad(a, "LIKE (not Subset G: G App. D.5.3)", NULL); adv(); if (tk() == T_ID) adv(); }
@@ -855,6 +869,7 @@ static void merge_attr(Attr *into, Attr *from) {
     if (from->defref) into->defref = from->defref;
     if (from->value) into->value = from->value;
     if (from->offarea) into->offarea = from->offarea;
+    if (from->pic) into->pic = from->pic;
     if (from->refer) { into->refer = from->refer; into->referx = from->referx; into->referk = from->referk; }
     if (from->hasdesc) { into->desc = from->desc; into->ndesc = from->ndesc; into->hasdesc = 1; }
     if (from->ndim && !into->ndim) {
