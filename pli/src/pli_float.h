@@ -60,6 +60,18 @@ static Val v_flt(int lo, int hi, PTy t) {
     return r;
 }
 
+/* a float constant from its source text: under PLI_FCONST_TEXT the
+ * text itself, so the target converts it once (through an IEEE double
+ * and then to hexadecimal would round twice -- fort370's lesson) */
+static Val flt_const_text(char *text, PTy t) {
+#ifdef PLI_FCONST_TEXT
+    return v_flt(hi_emit(HI_FCONST, flt_long(t) ? TY_DOUBLE : TY_FLOAT, -1, -1, 0, text), -1, t);
+#else
+    return flt_const(strtod(text, NULL), t);
+#endif
+}
+
+/* a float constant the front end makes or folds */
 static Val flt_const(double d, PTy t) {
 #ifdef PLI_FCONST_TEXT
     {

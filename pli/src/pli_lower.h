@@ -69,6 +69,7 @@ static Val flt_neg(Val x);
 static int flt_compare(int op, Val x, Val y);
 static Val ex_power(Val x, Val y);
 static Val flt_const(double d, PTy t);
+static Val flt_const_text(char *text, PTy t);
 static PTy ty_flt(int k, int p);
 static Val bit_const(Ast *e);
 static int bit_reg(Val x);
@@ -969,7 +970,7 @@ static Val ex_num(Ast *e) {
              * (G 2.5.4, 4.x) */
             if (p < 1) p = 1;
             if (p > N_FLTDEC) p = N_FLTDEC;
-            return flt_const(strtod(e->s, NULL), ty_flt(TK_FLTDEC, p));
+            return flt_const_text(e->s, ty_flt(TK_FLTDEC, p));
         }
         p = p + 1;
         if (dot) q = q + 1;
