@@ -1531,6 +1531,16 @@ static void init_based(Sym *s, int p) {
     init_walk(s, s->at->init, 0, sym_nelem(s), init_based_one, &p);
 }
 
+/* a generation's bytes at p: with REFER, by what it holds */
+static int gen_bytes(Sym *s, int p) {
+    Sym *r;
+    r = s->refm;
+    if (!r || !r->referto) return iconst(sym_bytes(s));
+    refer_values(r, p);
+    return bin(HI_ADD, iconst(root_off(r)),
+               refer_bytes(r, r->referk == 1 ? r->lenv : bin(HI_ADD, r->extv[r->referk - 2], iconst(r->lo[r->referk - 2] - 1))));
+}
+
 /* an area variable's address, its reference read in env */
 static int area_addr(Ast *r, Blk *env) {
     Blk *save;
@@ -1583,6 +1593,8 @@ static void w_alloc(Ast *st) {
                 Blk *save;
                 int ar;
                 int sz;
+                int szv;
+                int refn;
                 save = cur_env;
                 if (!it->y) cur_env = s->blk;
                 if (!ref_addr(tgt, &addr, &t, &ts) || (t.k != TK_PTR && t.k != TK_OFFSET)) {
@@ -1598,8 +1610,26 @@ static void w_alloc(Ast *st) {
                     ar = area_addr(ts->at->offarea, ts->blk);
                 if (t.k == TK_OFFSET && ar < 0) { w_error("an OFFSET is set by ALLOCATE in an area"); continue; }
                 sz = sym_bytes(s) > 0 ? sym_bytes(s) : 1;
-                if (ar >= 0) p = call3("pli_area_alloc", ar, iconst(sz), iconst(wl_line));
-                else p = call2("pli_alloc", iconst(sz), iconst(wl_line));
+                szv = iconst(sz);
+                refn = -1;
+                if (s->refm && s->refm->referto) {
+                    /* REFER (G 7.3.5 Step 5, 7.3.8): the extent from its
+                     * expression, read where the structure is declared */
+                    Blk *sv2;
+                    Val nx;
+                    sv2 = cur_env;
+                    cur_env = s->blk;
+                    nx = ex(s->refm->referx);
+                    cur_env = sv2;
+                    if (!need_arith(nx, "a REFER extent")) continue;
+                    refn = to_int(nx);
+                    szv = bin(HI_ADD, iconst(root_off(s->refm)), refer_bytes(s->refm, refn));
+                }
+                if (ar >= 0) p = call3("pli_area_alloc", ar, szv, iconst(wl_line));
+                else p = call2("pli_alloc", szv, iconst(wl_line));
+                if (refn >= 0)
+                    store_at(addi(p, root_off(s->refm->referto)), s->refm->referto->ty,
+                             v_arith(refn, ty_fixbin(N_FIXBIN)), s->refm->referto);
                 if (t.k == TK_OFFSET) hi_emit(HI_STORE, TY_INT, addr, bin(HI_SUB, p, addi(ar, 8)), 0, NULL);
                 else hi_emit(HI_STORE, TY_INT, addr, p, 0, NULL);
             }
@@ -1627,14 +1657,14 @@ static void w_alloc(Ast *st) {
                 pv.v = bin(HI_ADD, addi(pv.vhi, 8), pv.v);
                 if (!it->rep) {
                     int args[4];
-                    args[0] = pv.vhi; args[1] = pv.v; args[2] = iconst(sym_bytes(s)); args[3] = iconst(wl_line);
+                    args[0] = pv.vhi; args[1] = pv.v; args[2] = gen_bytes(s, pv.v); args[3] = iconst(wl_line);
                     call_n("pli_area_free", 4, args);
                     continue;
                 }
             } else if (pv.t.k != TK_PTR) { w_error("a locator is a POINTER or an OFFSET"); continue; }
             if (it->rep) {
                 int args[4];
-                args[0] = area_addr(it->rep, cur_env); args[1] = pv.v; args[2] = iconst(sym_bytes(s)); args[3] = iconst(wl_line);
+                args[0] = area_addr(it->rep, cur_env); args[1] = pv.v; args[2] = gen_bytes(s, pv.v); args[3] = iconst(wl_line);
                 call_n("pli_area_free", 4, args);
             } else call2("pli_free", pv.v, iconst(wl_line));
         }
@@ -1731,6 +1761,10 @@ static void w_stmt1(Ast *s) {
                 ss = whole_struct(s->y);
                 if (!ss || !struct_same(ts, ss)) {
                     w_error("a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)");
+                    return;
+                }
+                if (ts->refm || ss->refm) {
+                    w_error("a structure with REFER is assigned by its members here");
                     return;
                 }
                 call3("memmove", base_addr(ts), base_addr(ss), iconst(ts->size));
