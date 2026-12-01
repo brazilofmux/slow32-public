@@ -551,6 +551,16 @@ cd ~/slow-32/regression/fuzz && ./cfuzz.py reduce SEED --profile wide   # shrink
 cd ~/slow-32/regression/fuzz && ./ffuzz.py run -n 2000
 cd ~/slow-32/regression/fuzz && ./ffuzz.py reduce SEED -o small.f
 
+# PL/I (pli/): its suite, then two gates beside it.  corpus.py runs Rosetta
+# Code's 508 PL/I programs (not in git, ~/refs/pli/rosetta) and holds pli to
+# pli/tests/corpus-verdicts.txt, every difference with Iron Spring explained
+# in corpus-notes.txt (~20 s).  pfuzz.py writes random Subset G programs and
+# runs them itself -- the generator is the oracle, held in turn to IBM PL/I
+# (F) on TK5 by `pfuzz.py plf` -- so pli must print its answer exactly
+# (~8,000/min).  After a change to pli/, libpli or the HIR backends.
+cd ~/slow-32/pli && tests/run-tests.sh && python3 tests/corpus.py check
+cd ~/slow-32/regression/fuzz && ./pfuzz.py run -n 5000
+
 # And random MACHINE CODE, below every compiler: isafuzz.py generates SLOW-32
 # assembly with every Unspecified case of docs/SPEC.md avoided by construction
 # (masked memory, NaNs canonicalized, safe conversion operands, labelled jump

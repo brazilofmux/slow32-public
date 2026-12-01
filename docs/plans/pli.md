@@ -416,6 +416,20 @@ Iron Spring (`ffuzz.py`'s shape, without undefined behaviour --
 PL/I has less of it than C, its conversions being defined); memcheck
 and the LLVM-free HIR paths under the existing sanitizer gate.
 
+Status (2026-12-01): (a) `pli/tests/corpus.py check` -- Rosetta
+Code's 508 PL/I programs, Iron Spring the oracle, verdicts in
+pli/tests/corpus-verdicts.txt and a reason for every difference in
+corpus-notes.txt (each read: G's answer is pli's in all of them); it
+found 0**0, decimal FIXEDOVERFLOW, G's default base BINARY and an
+AUTOMATIC INITIAL that took the compiler minutes.  (b)
+`regression/fuzz/pfuzz.py` -- the generator evaluates its own
+programs, G as written there, and is itself held to PL/I (F) on TK5
+(`pfuzz.py plf`); Iron Spring, wrong on ^ of a BIT(n) and MOD of a
+negative decimal, is only the referee when pli differs.  (c) memcheck
+and the sanitizer: next.  The user's ruling the same day: pli may take
+IBM's dialect beyond G -- spellings of what G has, under --strict
+refused (pli/docs/impl.md, "Beyond G").
+
 **P8 -- pli370.**  The repository beside fort370 and cobc370, the
 front end and run time shared as fort370 shares f77's, the back end
 from fort370's with the dynamic save-area chain and in-line decimal.
