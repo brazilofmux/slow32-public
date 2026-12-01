@@ -589,6 +589,10 @@ begin
    isword14 := same
 end;
 
+{ the host's character for the machine's code v (gen): #n and ^X are
+  the machine's codes, as chr is, whatever the host's characters }
+function gcharof(v: integer): char; forward;
+
 { the control character ^c's code: c's place in @A..Z[\]^_, any case
   (the code, not the host's characters: EBCDIC's letters have gaps) }
 function ctlin(s: ctlname; c: char): integer;
@@ -783,7 +787,7 @@ begin
                   nextch;
                   if strlen = strmax then error(8);
                   strlen := strlen + 1;
-                  strbuf[strlen] := chr(ctlcode(ch));
+                  strbuf[strlen] := gcharof(ctlcode(ch));
                   caretch := lower[ch];
                   nextch
                end else if ch = '#' then begin
@@ -813,7 +817,7 @@ begin
                   if i = 0 then error(3);
                   if strlen = strmax then error(8);
                   strlen := strlen + 1;
-                  strbuf[strlen] := chr(d)
+                  strbuf[strlen] := gcharof(d)
                end else begin
                   startline := lineno;
                   nextch;

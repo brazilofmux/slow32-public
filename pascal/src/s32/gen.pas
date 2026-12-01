@@ -2479,8 +2479,9 @@ begin
    gchar := ord(c)
 end;
 
-{ the host's character for the machine's code v: gchar's inverse }
-function gcharof(v: integer): char;
+{ the host's character for the machine's code v: gchar's inverse
+  (declared forward before the scanner) }
+function gcharof;
 begin
    gcharof := chr(v)
 end;
