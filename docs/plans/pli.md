@@ -353,6 +353,10 @@ timings included, as fort370 is measured against FORTRAN H.
 
 ## Open questions
 
-- SLOW-32 first through P7, then pli370 (the recommendation, as
-  fortran/ led fort370) -- or pli370 started at P3, when the storage
-  model is fixed and before the run time hardens around one machine?
+- ~~SLOW-32 first through P7, or pli370 at P3?~~  Decided
+  2026-12-01: **pli370 starts at P3**, now, in its own repository
+  beside fort370, seeded with pli's front end as of P1 and the tests
+  with their oracle outputs.  The two sides go back and forth: the
+  front end is fixed here first and pulled there by hand (as p7 is
+  pulled into pasc370); what S/370 needs from P3's storage model, P4's
+  conditions and P2's decimal is decided once for both.
