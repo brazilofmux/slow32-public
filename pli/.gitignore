@@ -2,6 +2,6 @@ out/
 # what the oracle runners leave beside a source
 *.lst
 *.plflst
-tests/p1/*.plif.err
+*.plif.err
 *.plf
 *.iron.err
