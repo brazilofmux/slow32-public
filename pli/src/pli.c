@@ -21,6 +21,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <math.h>
+#include <ctype.h>
 
 #include "f77_shim.h"
 #include "f77_contract.h"
@@ -81,30 +82,60 @@ static char *dir_of(char *path) {
     return d;
 }
 
-static char *inc_find(char *dir, char *name, int isstr) {
-    static char buf[1024];
+/* the one place %INCLUDE's text is found and read, with stdio:
+ * NULL if it is not there.  An identifier is looked for beside the
+ * including file as NAME, NAME.pli, name.pli, NAME.inc, name.inc; a
+ * string is a path from there.  pli370 replaces it (a PDS member of
+ * SYSLIB on MVS); *where is the file found, for its own inclusions */
+static char *slurp(FILE *fp, int *n) {
+    char *buf;
+    int cap;
+    int k;
+    int c;
+    cap = 4096;
+    buf = malloc((size_t)cap + 1);
+    if (!buf) { fdputs("pli: out of memory\n", 2); exit(1); }
+    k = 0;
+    while ((c = getc(fp)) != EOF) {
+        if (k == cap) {
+            cap = cap * 2;
+            buf = realloc(buf, (size_t)cap + 1);
+            if (!buf) { fdputs("pli: out of memory\n", 2); exit(1); }
+        }
+        buf[k++] = (char)c;
+    }
+    buf[k] = 0;
+    *n = k;
+    return buf;
+}
+
+static char *pl_include_read(const char *dir, const char *name, int isstring, int *n, char **where) {
+    static char path[1024];
     char low[256];
     int i;
-    char *cand[6];
-    int nc;
-    int fd;
-    if (isstr) {
-        if (name[0] == '/') snprintf(buf, sizeof(buf), "%s", name);
-        else snprintf(buf, sizeof(buf), "%s%s", dir, name);
-        fd = open(buf, O_RDONLY);
-        if (fd >= 0) { close(fd); return buf; }
-        return NULL;
+    FILE *fp;
+    static const char *form[5] = { "%s%s", "%s%s.pli", "%s%s.pli", "%s%s.inc", "%s%s.inc" };
+    if (isstring) {
+        if (name[0] == '/') snprintf(path, sizeof(path), "%s", name);
+        else snprintf(path, sizeof(path), "%s%s", dir, name);
+        fp = fopen(path, "r");
+    } else {
+        for (i = 0; name[i] && i < 255; i++) low[i] = (char)tolower((unsigned char)name[i]);
+        low[i] = 0;
+        fp = NULL;
+        for (i = 0; i < 5 && !fp; i++) {
+            snprintf(path, sizeof(path), form[i], dir, (i == 2 || i == 4) ? low : name);
+            fp = fopen(path, "r");
+        }
     }
-    for (i = 0; name[i] && i < 255; i++) low[i] = (char)(name[i] >= 'A' && name[i] <= 'Z' ? name[i] - 'A' + 'a' : name[i]);
-    low[i] = 0;
-    cand[0] = "%s%s"; cand[1] = "%s%s.pli"; cand[2] = "%s%s.pli"; cand[3] = "%s%s.inc"; cand[4] = "%s%s.inc";
-    nc = 5;
-    for (i = 0; i < nc; i++) {
-        snprintf(buf, sizeof(buf), cand[i], dir, (i == 2 || i == 4) ? low : name);
-        fd = open(buf, O_RDONLY);
-        if (fd >= 0) { close(fd); return buf; }
+    if (!fp) return NULL;
+    {
+        char *b;
+        b = slurp(fp, n);
+        fclose(fp);
+        *where = pl_save(path, (int)strlen(path));
+        return b;
     }
-    return NULL;
 }
 
 static void pp_tokens(TokArr *in, char *path, int depth, int atline);
@@ -132,16 +163,13 @@ static void pp_tokens(TokArr *in, char *path, int depth, int atline) {
             }
             isstr = in->k[i + 2] == T_STR;
             nm = in->s[i + 2];
-            file = depth < 16 ? inc_find(dir_of(path), nm, isstr) : NULL;
-            if (!file) {
+            src = depth < 16 ? pl_include_read(dir_of(path), nm, isstr, &n, &file) : NULL;
+            if (!src) {
                 sprintf(m, depth < 16 ? "%%INCLUDE %.200s: no such text" : "%%INCLUDE nests too deep", nm);
                 pl_error_at(in->l[i], m);
                 i = i + 4;
                 continue;
             }
-            file = pl_save(file, (int)strlen(file));
-            src = read_file(file, &n);
-            if (!src) { sprintf(m, "%%INCLUDE %.200s: cannot read it", nm); pl_error_at(in->l[i], m); i = i + 4; continue; }
             tok_take(&out);
             pl_lex(src, n);
             tok_take(&sub);
