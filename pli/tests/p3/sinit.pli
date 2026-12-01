@@ -5,7 +5,7 @@
               2 SUB(2),
                 3 X FIXED DECIMAL(5,1) INITIAL(1.5, 2.5, (4) 9.9);
     DECLARE 1 GRID(2, 2) AUTOMATIC,
-              2 C CHARACTER(2) INITIAL((4) 'AB'),
+              2 C CHARACTER(2) INITIAL((4) ('AB')),
               2 W CHARACTER(5) VARYING,
               2 N FIXED BINARY(15) INITIAL(11, 12, 21, 22);
     DECLARE 1 NODE BASED(P),
