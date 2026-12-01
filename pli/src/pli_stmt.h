@@ -1046,22 +1046,22 @@ static void init_auto_members(Sym *st) {
     Sym *m;
     for (m = st->members; m; m = m->sib) {
         if (m->ty.k == TK_STRUCT) { init_auto_members(m); continue; }
-        if (m->ty.k == TK_CHAR && m->ty.var && !(m->at && (m->at->has & AT_INIT)))
-            hi_emit(HI_STORE, TY_SHORT, base_addr(m), iconst(0), 0, NULL);
+        if (m->ty.k == TK_CHAR && m->ty.var && !(m->at && (m->at->has & AT_INIT))) {
+            /* every element's length 0, so each reads as '' */
+            int k;
+            for (k = 0; k < path_nelem(m); k++)
+                hi_emit(HI_STORE, TY_SHORT, addi(base_addr(m), elem_off(m, k)), iconst(0), 0, NULL);
+        }
         if (m->ty.k == TK_AREA) {
             /* an area member begins empty too */
             int k;
-            if (path_dims(m) > m->ndim) { pl_error_at(m->line, "an AREA in an array of structures is not yet taken"); continue; }
-            for (k = 0; k < own_nelem(m); k++)
-                call2("pli_area_init", addi(base_addr(m), k * ty_bytes(m->ty)), iconst(m->ty.len));
+            for (k = 0; k < path_nelem(m); k++)
+                call2("pli_area_init", addi(base_addr(m), elem_off(m, k)), iconst(m->ty.len));
         }
         if (m->at && (m->at->has & AT_INIT)) {
-            if (path_dims(m) > m->ndim) {
-                pl_error_at(m->line, "INITIAL in an array of structures is not yet taken");
-                continue;
-            }
+            /* over every element, its structures' arrays too (G 7.4.1) */
             wl_line = m->line;
-            init_walk(m, m->at->init, 0, own_nelem(m), init_auto_one, NULL);
+            init_walk(m, m->at->init, 0, path_nelem(m), init_auto_one, NULL);
         }
     }
 }
@@ -1071,7 +1071,7 @@ static void init_auto_one(Sym *s, int idx, Ast *item, void *cx) {
     int addr;
     Val x;
     (void)cx;
-    addr = addi(base_addr(s), idx * ty_bytes(s->ty));
+    addr = addi(base_addr(s), elem_off(s, idx));
     x = ex(item);
     store_at(addr, s->ty, x, s);
 }
@@ -1523,7 +1523,31 @@ static void init_based_one(Sym *s, int idx, Ast *item, void *cx) {
     Val x;
     base = *(int *)cx;
     x = ex(item);
-    store_at(bin(HI_ADD, base, iconst(idx * ty_bytes(s->ty))), s->ty, x, s);
+    store_at(bin(HI_ADD, base, iconst(elem_off(s, idx))), s->ty, x, s);
+}
+
+/* a new generation of a BASED structure: its members' INITIAL, empty
+ * areas, VARYING strings of length 0 (G 7.3) */
+static void init_based_members(Sym *st, int p) {
+    Sym *m;
+    for (m = st->members; m; m = m->sib) {
+        int b;
+        int k;
+        if (m->ty.k == TK_STRUCT) { init_based_members(m, p); continue; }
+        if (m->referk) {
+            if (m->at && (m->at->has & AT_INIT)) pl_error_at(m->line, "INITIAL on a member with REFER is not yet taken");
+            continue;
+        }
+        b = addi(p, root_off(m));
+        if (m->ty.k == TK_CHAR && m->ty.var && !(m->at && (m->at->has & AT_INIT)))
+            for (k = 0; k < path_nelem(m); k++) hi_emit(HI_STORE, TY_SHORT, addi(b, elem_off(m, k)), iconst(0), 0, NULL);
+        if (m->ty.k == TK_AREA)
+            for (k = 0; k < path_nelem(m); k++) call2("pli_area_init", addi(b, elem_off(m, k)), iconst(m->ty.len));
+        if (m->at && (m->at->has & AT_INIT)) {
+            wl_line = m->line;
+            init_walk(m, m->at->init, 0, path_nelem(m), init_based_one, &b);
+        }
+    }
 }
 
 static void init_based(Sym *s, int p) {
@@ -1639,6 +1663,7 @@ static void w_alloc(Ast *st) {
                 for (k = 0; k < sym_nelem(s); k++)
                     call2("pli_area_init", addi(p, k * ty_bytes(s->ty)), iconst(s->ty.len));
             }
+            if (s->ty.k == TK_STRUCT) init_based_members(s, p);
             if (s->ty.k != TK_STRUCT && s->at && (s->at->has & AT_INIT)) {
                 init_based(s, p);    /* INITIAL, at the new generation */
             }
