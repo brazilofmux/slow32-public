@@ -1102,10 +1102,12 @@ begin
    unittop := 0;
    { TP 5.5's own symbols: VER55, and MSDOS, which selects the code
      written for TP under DOS (what p7's Turbo mode is); not CPU86 or
-     CPU87, the PC's }
-   deftop := 2;
+     CPU87, the PC's.  And the machine's, CPUSLOW32 or CPU370, for a
+     shared unit's asm blocks }
+   deftop := 3;
    defs[1] := 'ver55           ';
    defs[2] := 'msdos           ';
+   defs[3] := cpusym;      { the generator's: its asm blocks }
    cdepth := 0;
    condskip := 0;
    curunit := 0;

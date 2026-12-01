@@ -18,6 +18,8 @@
                          buffer }
    tprec = 256;        { Turbo: TP's file record (TextRec's layout)
                          before that state }
+   cpusym = 'cpuslow32       ';  { Turbo: the machine's conditional
+                                   symbol, for asm blocks }
    extlen = 31;        { characters kept of an external name }
    unitlen = 31;       { a Turbo unit's name: the characters that
                          must differ }

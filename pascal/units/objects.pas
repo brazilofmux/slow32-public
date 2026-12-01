@@ -8,7 +8,8 @@ unit objects;
   or FPC's code.  Where p7 differs from the PC: a TStreamRec's VmtLink
   is the table's address (TypeOf(T)), not its offset; ForEach, FirstThat
   and LastThat call a procedure local to their caller with the caller's
-  frame, as TP does, through a few lines of SLOW-32 assembly. }
+  frame, as TP does, through a few lines of assembly: SLOW-32's, or
+  S/370's (pasc370), chosen by the generator's CPU symbol. }
 interface
 
 const
@@ -762,7 +763,8 @@ end;
 
 { the action, a procedure local to ForEach's caller (or global), of
   each item: its static link is the caller's frame, saved in ForEach's
-  own (r30 - 8).  A while loop, its counters in memory, as the call
+  own (SLOW-32: r30 - 8 to r2, the item in r3; S/370: 3052(10) to R0,
+  the item at 0(9), the result in R15).  A while loop, its counters in memory, as the call
   keeps no register }
 procedure tcollection.foreach(action: pointer);
 var i: integer; it, act: pointer;
@@ -771,12 +773,23 @@ begin
    i := 0;
    while i < count do begin
       it := items^[i];
+      {$IFDEF CPUSLOW32}
       asm
          ldw r3, it
          ldw r2, r30+-8
          ldw r1, act
          jalr r31, r1, 0
       end;
+      {$ENDIF}
+      {$IFDEF CPU370}
+      asm
+         L     1,it
+         ST    1,0(9)
+         L     0,3052(10)
+         L     15,act
+         BALR  14,15
+      end;
+      {$ENDIF}
       i := i + 1
    end
 end;
@@ -790,6 +803,7 @@ begin
    i := 0;
    while i < count do begin
       it := items^[i];
+      {$IFDEF CPUSLOW32}
       asm
          ldw r3, it
          ldw r2, r30+-8
@@ -798,6 +812,18 @@ begin
          andi r1, r1, 255
          stw res, r1
       end;
+      {$ENDIF}
+      {$IFDEF CPU370}
+      asm
+         L     1,it
+         ST    1,0(9)
+         L     0,3052(10)
+         L     15,act
+         BALR  14,15
+         N     15,=F'255'
+         ST    15,res
+      end;
+      {$ENDIF}
       if res <> 0 then begin
          firstthat := it;
          exit
@@ -814,6 +840,7 @@ begin
    i := count - 1;
    while i >= 0 do begin
       it := items^[i];
+      {$IFDEF CPUSLOW32}
       asm
          ldw r3, it
          ldw r2, r30+-8
@@ -822,6 +849,18 @@ begin
          andi r1, r1, 255
          stw res, r1
       end;
+      {$ENDIF}
+      {$IFDEF CPU370}
+      asm
+         L     1,it
+         ST    1,0(9)
+         L     0,3052(10)
+         L     15,act
+         BALR  14,15
+         N     15,=F'255'
+         ST    15,res
+      end;
+      {$ENDIF}
       if res <> 0 then begin
          lastthat := it;
          exit
