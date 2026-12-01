@@ -448,10 +448,10 @@ static Val builtin(Ast *e, int *done) {
         memset(&r, 0, sizeof(r));
         if (n[2] == 'C') return v_arith(call0("pli_oncode"), ty_fixbin(INT_P));
         r.t = ty_char(-1, 0);
-        if (n[2] == 'S' || n[2] == 'F') {
+        if (n[2] == 'S' || n[2] == 'F' || n[2] == 'K') {
             int lp;
             lp = frame_alloc(4, 4);
-            r.v = call1(n[2] == 'S' ? "pli_onsource" : "pli_onfile", lp);
+            r.v = call1(n[2] == 'S' ? "pli_onsource" : n[2] == 'F' ? "pli_onfile" : "pli_onkey", lp);
             r.len = hi_emit(HI_LOAD, TY_INT, lp, -1, 0, NULL);
         } else {
             r.v = iconst(0);
@@ -2448,12 +2448,126 @@ static void w_alloc(Ast *st) {
 
 static void w_stmt1(Ast *s);
 
+/* --- record I/O (G 8.7) ----------------------------------------------- */
+
+/* a record's variable: its address and bytes (8.7.5.11 EVALUATE-SIZE:
+ * its storage) */
+static int rec_target(Ast *r, int *addr, int *size) {
+    Sym *s;
+    PTy t;
+    if ((s = whole_struct(r)) != NULL) { *addr = base_addr(s); *size = iconst(sym_bytes(s)); return 1; }
+    if ((s = whole_array(r)) != NULL) {
+        *addr = agg_begin(s);
+        *size = vmul(nelem_v(s), elem_bytes_v(s));
+        agg_end(s);
+        return 1;
+    }
+    if (!ref_addr(r, addr, &t, &s)) { w_error("a record's variable is a variable"); return 0; }
+    if (t.k == TK_CHAR && t.len < 0) *size = s->ty.var ? addi(s->lenv, 2) : s->lenv;
+    else *size = iconst(ty_bytes(t));
+    return 1;
+}
+
+/* KEY's and KEYFROM's value as characters */
+static Val rec_key(Ast *e) {
+    Val k;
+    k = ex(e);
+    if (k.t.k != TK_CHAR) k = to_char_val(k);
+    return k;
+}
+
+static void w_record(Ast *s) {
+    int f;
+    int a[8];
+    int haskey;
+    Val k;
+    memset(&k, 0, sizeof(k));
+    k.v = iconst(0);
+    k.len = iconst(0);
+    f = file_val(s->x, 0);
+    call3("pli_rec_begin", f, iconst(s->k == S_READ ? 0 : s->k == S_WRITE ? 1 : s->k == S_REWRITE ? 2 : 3), iconst(s->line));
+    haskey = s->rep != NULL;
+    if (haskey) k = rec_key(s->rep);
+    if (s->k == S_READ) {
+        int n;
+        int bend;
+        int bok;
+        a[0] = f; a[1] = k.v; a[2] = k.len; a[3] = iconst(haskey); a[4] = iconst(s->line);
+        n = call_n("pli_read", 5, a);
+        bend = hir_new_block();
+        bok = hir_new_block();
+        hi_emit(HI_BRC, TY_VOID, bin(HI_SLT, n, iconst(0)), bend, bok, NULL);
+        begin_blk(bok);
+        if (s->y) {
+            int addr;
+            int size;
+            if (rec_target(s->y, &addr, &size)) call4("pli_read_into", f, addr, size, iconst(s->line));
+        }
+        if (s->z) {
+            int addr;
+            PTy t;
+            Sym *ts;
+            Val p;
+            if (!ref_addr(s->z, &addr, &t, &ts) || t.k != TK_PTR) w_error("SET names a POINTER variable");
+            else {
+                memset(&p, 0, sizeof(p));
+                p.t.k = TK_PTR;
+                p.v = call1("pli_read_set", f);
+                store_at(addr, t, p, ts);
+            }
+        }
+        if (s->wh) {
+            int addr;
+            PTy t;
+            Sym *ts;
+            if (ref_addr(s->wh, &addr, &t, &ts)) store_at(addr, t, v_arith(n, ty_fixbin(INT_P)), ts);
+        }
+        if (s->cv) {
+            int addr;
+            PTy t;
+            Sym *ts;
+            Val kv;
+            int lp;
+            if (ref_addr(s->cv, &addr, &t, &ts)) {
+                lp = frame_alloc(4, 4);
+                memset(&kv, 0, sizeof(kv));
+                kv.v = call2("pli_read_keyto", f, lp);
+                kv.len = hi_emit(HI_LOAD, TY_INT, lp, -1, 0, NULL);
+                kv.t = ty_char(-1, 0);
+                store_at(addr, t, kv, ts);
+            }
+        }
+        goto_blk(bend);
+        begin_blk(bend);
+        return;
+    }
+    if (s->k == S_WRITE || s->k == S_REWRITE) {
+        int addr;
+        int size;
+        addr = iconst(0);
+        size = iconst(0);
+        if (s->y && !rec_target(s->y, &addr, &size)) return;
+        a[0] = f; a[1] = addr; a[2] = size;
+        if (s->k == S_WRITE) {
+            a[3] = k.v; a[4] = k.len; a[5] = iconst(haskey); a[6] = iconst(s->line);
+            call_n("pli_write", 7, a);
+        } else {
+            a[3] = iconst(s->y != NULL); a[4] = k.v; a[5] = k.len; a[6] = iconst(haskey); a[7] = iconst(s->line);
+            call_n("pli_rewrite", 8, a);
+        }
+        return;
+    }
+    a[0] = f; a[1] = k.v; a[2] = k.len; a[3] = iconst(haskey); a[4] = iconst(s->line);
+    call_n("pli_delete", 5, a);
+}
+
 /* the statements whose expressions are all evaluated on one path get
  * one save of sp around them */
 static void w_stmt(Ast *s) {
     DynSave save;
     switch (s->k) {
     case S_ASSIGN: case S_CALL: case S_PUT: case S_RETURN: case S_GET: case S_OPEN: case S_CLOSE:
+    case S_READ: case S_WRITE: case S_REWRITE: case S_DELETE:
         save = dyn_begin();
         w_stmt1(s);
         dyn_end(save);
@@ -2658,6 +2772,12 @@ static void w_stmt1(Ast *s) {
         return;
     case S_FORMAT:
         return;     /* a format constant: executed only through R */
+    case S_READ:
+    case S_WRITE:
+    case S_REWRITE:
+    case S_DELETE:
+        w_record(s);
+        return;
     case S_GET:
         w_get(s);
         return;

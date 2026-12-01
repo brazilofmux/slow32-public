@@ -41,6 +41,176 @@
 #include "pli_stmt.h"
 #include "hir_codegen.h"
 
+static char *read_file(char *path, int *np);
+
+/* --- %INCLUDE and %REPLACE, between the lexer and the parser ----------
+ *
+ * %INCLUDE text-name; (G CL23-CL24): the text-name's form is the
+ * implementation's (G 1.5.1 item 9) -- an identifier, looked for as
+ * NAME, NAME.pli, name.pli, NAME.inc and name.inc beside the file that
+ * includes it, or a string, a path from there.  The file's tokens take
+ * the place of the statement, its own % statements done, each with the
+ * line of the %INCLUDE (an error inside it names that line).
+ * %REPLACE name BY constant; is not Subset G: PL/I-80's and IBM's,
+ * taken as an extension -- every later name token is the constant. */
+
+typedef struct { int *k; int *l; char **s; int *n; int cnt; int cap; } TokArr;
+
+static void tok_take(TokArr *t) {
+    t->k = tk_kind; t->l = tk_line; t->s = tk_s; t->n = tk_len; t->cnt = tk_n; t->cap = tk_cap;
+    tk_kind = NULL; tk_line = NULL; tk_s = NULL; tk_len = NULL; tk_n = 0; tk_cap = 0;
+}
+
+static void tok_put(TokArr *t) {
+    tk_kind = t->k; tk_line = t->l; tk_s = t->s; tk_len = t->n; tk_n = t->cnt; tk_cap = t->cap;
+}
+
+#define MAX_REPL 256
+static char *repl_name[MAX_REPL];
+static int repl_tok0[MAX_REPL];     /* its constant's tokens, in repl_t */
+static int repl_ntok[MAX_REPL];
+static int n_repl;
+static TokArr repl_t;
+
+static char *dir_of(char *path) {
+    char *d;
+    char *sl;
+    d = pl_save(path, (int)strlen(path));
+    sl = strrchr(d, '/');
+    if (sl) sl[1] = 0; else d[0] = 0;
+    return d;
+}
+
+static char *inc_find(char *dir, char *name, int isstr) {
+    static char buf[1024];
+    char low[256];
+    int i;
+    char *cand[6];
+    int nc;
+    int fd;
+    if (isstr) {
+        if (name[0] == '/') snprintf(buf, sizeof(buf), "%s", name);
+        else snprintf(buf, sizeof(buf), "%s%s", dir, name);
+        fd = open(buf, O_RDONLY);
+        if (fd >= 0) { close(fd); return buf; }
+        return NULL;
+    }
+    for (i = 0; name[i] && i < 255; i++) low[i] = (char)(name[i] >= 'A' && name[i] <= 'Z' ? name[i] - 'A' + 'a' : name[i]);
+    low[i] = 0;
+    cand[0] = "%s%s"; cand[1] = "%s%s.pli"; cand[2] = "%s%s.pli"; cand[3] = "%s%s.inc"; cand[4] = "%s%s.inc";
+    nc = 5;
+    for (i = 0; i < nc; i++) {
+        snprintf(buf, sizeof(buf), cand[i], dir, (i == 2 || i == 4) ? low : name);
+        fd = open(buf, O_RDONLY);
+        if (fd >= 0) { close(fd); return buf; }
+    }
+    return NULL;
+}
+
+static void pp_tokens(TokArr *in, char *path, int depth, int atline);
+
+/* the tokens of in, the % statements done, appended to the globals */
+static void pp_tokens(TokArr *in, char *path, int depth, int atline) {
+    int i;
+    char m[300];
+    i = 0;
+    while (i < in->cnt && in->k[i] != T_EOF) {
+        int line;
+        line = atline > 0 ? atline : in->l[i];
+        if (in->k[i] == T_PCT && i + 1 < in->cnt && in->k[i + 1] == T_ID && strcmp(in->s[i + 1], "INCLUDE") == 0) {
+            char *nm;
+            int isstr;
+            char *file;
+            char *src;
+            int n;
+            TokArr out;
+            TokArr sub;
+            if (i + 3 >= in->cnt || (in->k[i + 2] != T_ID && in->k[i + 2] != T_STR) || in->k[i + 3] != T_SEMI) {
+                pl_error_at(in->l[i], "%INCLUDE text-name; (G CL23)");
+                i = i + 2;
+                continue;
+            }
+            isstr = in->k[i + 2] == T_STR;
+            nm = in->s[i + 2];
+            file = depth < 16 ? inc_find(dir_of(path), nm, isstr) : NULL;
+            if (!file) {
+                sprintf(m, depth < 16 ? "%%INCLUDE %.200s: no such text" : "%%INCLUDE nests too deep", nm);
+                pl_error_at(in->l[i], m);
+                i = i + 4;
+                continue;
+            }
+            file = pl_save(file, (int)strlen(file));
+            src = read_file(file, &n);
+            if (!src) { sprintf(m, "%%INCLUDE %.200s: cannot read it", nm); pl_error_at(in->l[i], m); i = i + 4; continue; }
+            tok_take(&out);
+            pl_lex(src, n);
+            tok_take(&sub);
+            tok_put(&out);
+            pp_tokens(&sub, file, depth + 1, line);
+            i = i + 4;
+            continue;
+        }
+        if (in->k[i] == T_PCT && i + 1 < in->cnt && in->k[i + 1] == T_ID && strcmp(in->s[i + 1], "REPLACE") == 0) {
+            /* %REPLACE name BY constant; */
+            int j;
+            if (i + 4 >= in->cnt || in->k[i + 2] != T_ID || in->k[i + 3] != T_ID || strcmp(in->s[i + 3], "BY") != 0) {
+                pl_error_at(in->l[i], "%REPLACE name BY constant;");
+                i = i + 2;
+                continue;
+            }
+            j = i + 4;
+            while (j < in->cnt && in->k[j] != T_SEMI && in->k[j] != T_EOF) j++;
+            if (j - (i + 4) < 1 || j - (i + 4) > 2 || n_repl >= MAX_REPL) {
+                pl_error_at(in->l[i], "%REPLACE's value is a constant, signed or not");
+                i = j + 1;
+                continue;
+            }
+            {
+                TokArr save;
+                int t;
+                repl_name[n_repl] = in->s[i + 2];
+                tok_take(&save);
+                tok_put(&repl_t);
+                repl_tok0[n_repl] = tk_n;
+                for (t = i + 4; t < j; t++) tk_add(in->k[t], in->l[t], in->s[t], in->n[t]);
+                repl_ntok[n_repl] = j - (i + 4);
+                tok_take(&repl_t);
+                tok_put(&save);
+                n_repl = n_repl + 1;
+            }
+            i = j + 1;
+            continue;
+        }
+        if (in->k[i] == T_ID && n_repl > 0) {
+            int r;
+            for (r = n_repl - 1; r >= 0; r--)
+                if (strcmp(repl_name[r], in->s[i]) == 0) break;
+            if (r >= 0) {
+                int t;
+                for (t = 0; t < repl_ntok[r]; t++)
+                    tk_add(repl_t.k[repl_tok0[r] + t], line, repl_t.s[repl_tok0[r] + t], repl_t.n[repl_tok0[r] + t]);
+                i++;
+                continue;
+            }
+        }
+        tk_add(in->k[i], line, in->s[i], in->n[i]);
+        i++;
+    }
+}
+
+static void pl_preprocess(char *path) {
+    TokArr in;
+    int i;
+    int any;
+    any = 0;
+    for (i = 0; i < tk_n; i++)
+        if (tk_kind[i] == T_PCT) any = 1;
+    if (!any) return;
+    tok_take(&in);
+    pp_tokens(&in, path, 0, 0);
+    tk_add(T_EOF, in.cnt > 0 ? in.l[in.cnt - 1] : 1, 0, 0);
+}
+
 static char *read_file(char *path, int *np) {
     int fd;
     int cap;
@@ -89,6 +259,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     pl_lex(src, n);
+    pl_preprocess(argv[1]);
     if (pl_nerr > 0) { fdputs("pli: compilation failed\n", 2); return 1; }
     root = pl_parse();
     if (!root || pl_nerr > 0) { fdputs("pli: compilation failed\n", 2); return 1; }
