@@ -355,7 +355,7 @@ per parameter its address, its (*) bounds as (lower, extent) per
 dimension and its CHARACTER(*) length.  An ENTRY value is (address,
 link); an external procedure taken as one goes through a thunk.
 Non-local GO TO is setjmp/longjmp on a jmp_buf in the target's
-up-level area.  Writing the oracle notes found seven of pli's own
+up-level area.  Recording the oracles found four of pli's own
 tests outside G -- self-calls without RECURSIVE, a bare NULL, an
 upper bound below the lower, reads of unassigned VARYING members, (4)
 'AB' in INITIAL -- each now refused where the compiler can see it.
