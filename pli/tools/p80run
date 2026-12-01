@@ -1,0 +1,31 @@
+#!/bin/bash
+# p80run prog.pli -- compile, link and run one program with Digital
+# Research PL/I-80 1.4 (a Subset G compiler) on ~/z80's real CP/M 2.2.
+# The console is echoed to LST: (^P before each command) and caught
+# with --list; the program's output goes to stdout, the compile and
+# link messages to prog.p80 beside the source.  CP/M names: the
+# program's file name must be 8 characters or fewer.
+set -eu
+src=$1; base=${src%.pli}
+name=$(basename "$base" | tr a-z A-Z)
+P80=${P80:-$HOME/refs/pli/pli80/DISK1}
+Z80=${Z80:-$HOME/z80}
+w=$(mktemp -d); trap 'rm -r "$w"' EXIT
+sed 's/$/\r/' "$src" > "$w/$name.PLI"; printf '\032' >> "$w/$name.PLI"
+"$Z80/tools/mkdsk" -f hd "$w/a.dsk" "$P80"/* "$w/$name.PLI" >/dev/null
+cat > "$w/job" <<J
+@wait-idle
+\\^PPLI $name\\r
+@wait-idle 200000
+\\^PLINK $name\\r
+@wait-idle 200000
+\\^P$name\\r
+@wait-idle 400000
+@end
+J
+( cd "$w" && "$Z80/z80-monster" -j --script job --list lst -A a.dsk \
+    >/dev/null 2>&1 ) || true
+LC_ALL=C tr -d '\r\032\000' < "$w/lst" > "$w/out"
+awk -v n="$name" '$0 == n { run = 1; next } !run' "$w/out" > "$base.p80"
+awk -v n="$name" 'run { print } $0 == n { run = 1 }' "$w/out" \
+  | sed -e '1{/^$/d;}'

@@ -1,6 +1,7 @@
 # PL/I on SLOW-32 (and, after it, S/370)
 
-Status: **planning (2026-12-01).**  Nothing built yet.  This file says
+Status: **P0 done (2026-12-01): three oracles run, corpus gathered.**
+No compiler yet.  This file says
 what the first goal is, where the compiler's parts come from, what
 holds it to the right answers, and in what order it is built.
 
@@ -125,11 +126,71 @@ one test per feature, checked against an oracle when written.
 
 ## Milestones
 
-**P0 -- collect.**  PL/I (F) compiles, links and runs a program on TK5
-from mvsops; Iron Spring runs in a container; PL/I-80 if the disks
-turn up.  The corpus gathered.  A feature list of Subset G (from DR
-plus Appendix D, checked against IBM) written into this file as the
-checklist the later milestones tick.
+**P0 -- collect.  DONE 2026-12-01.**  All three oracles compile, link
+and run a program, each from one command (`pli/tools`, whose README
+says what each needs):
+
+- `plfrun` -- PL/I (F) on TK5, the deck written out rather than taken
+  from PL1LFCLG so marker steps can bracket GO's output.  IEMAA is
+  there and works; ZERODIVIDE comes out as `IHE330I ZERODIVIDE AT
+  OFFSET +00056 FROM ENTRY POINT X`, GO's RC 2000.
+- `isrun` -- Iron Spring 1.4.1 (Apr 2026), an i386 static ELF, in an
+  amd64 Debian image with binutils, no network.  Its run time is
+  LGPL PL/I source: 98 files, 27,000 lines, a corpus in itself.
+- `p80run` -- PL/I-80 1.4 (cpm.retropc.se) on ~/z80's real CP/M 2.2,
+  keys from a script, the console caught on LST: through ^P.  16-bit:
+  FIXED BINARY(31) is `NOT IMP` there, so tests for it stay within
+  BIN(15) or leave it out.
+
+On one program all three print the same values; they differ in layout
+(blank lines before the first PUT SKIP, PUT LIST's tab stops).  The
+corpus is in ~/refs/pli: Rosetta Code (`rosetta/`, 508 programs
+from 463 tasks, 15,300 lines), PL/I-80's
+44 sample programs, Iron Spring's 20 samples and its run time, TK5's
+PRIMPL1.
+
+**The Subset G checklist.**  From DR's reference (Appendix A's
+statements, B's attributes, chapters 9 and 13) with Appendix D read
+backwards; IBM (F) for what both lack.  A mark of *(settle)* is a
+question for the standard's text or, failing it, Iron Spring.
+
+- *Program structure:* external and internal PROCEDUREs, BEGIN blocks,
+  OPTIONS(MAIN), RECURSIVE, RETURNS, parameters by reference with
+  dummies for mismatched arguments, ENTRY declarations with parameter
+  descriptors, `%INCLUDE`, `%REPLACE`.
+- *Statements:* assignment (scalar, array, structure; pseudo-variables
+  SUBSTR and UNSPEC), ALLOCATE ... SET, BEGIN, CALL, CLOSE, DECLARE,
+  DO (simple; TO/BY/WHILE; REPEAT), END, FORMAT, FREE, GET, GO TO, IF,
+  null, ON, OPEN, PUT, READ, RETURN, REVERT, SIGNAL, STOP, WRITE.
+  SELECT, LEAVE and ITERATE *(settle)*: not in PL/I-80 1.4 nor
+  PL/I (F); Iron Spring has them.
+- *Data:* FIXED BINARY, FIXED DECIMAL(p,q), FLOAT BINARY, FLOAT
+  DECIMAL; CHARACTER(n) and BIT(n), VARYING; PICTURE (as data, which
+  PL/I-80 lacks); POINTER, LABEL, ENTRY, FILE (constants and
+  variables); arrays with constant, expression and asterisk bounds;
+  structures; ALIGNED/UNALIGNED; DEFINED; INITIAL with repetition
+  factors.  The limits taken are PL/I (F)'s (FIXED BIN 31, FIXED DEC
+  15, FLOAT DEC 16, strings 32767), so a test within them runs on
+  PL/I (F).
+- *Storage:* AUTOMATIC, STATIC, BASED (with or without a pointer),
+  EXTERNAL/INTERNAL, ALLOCATE, FREE, NULL, ADDR.  No CONTROLLED,
+  AREA, OFFSET, REFER *(settle the last)*.
+- *Conditions:* ON/SIGNAL/REVERT with ERROR, FINISH, ZERODIVIDE,
+  FIXEDOVERFLOW, OVERFLOW, UNDERFLOW, SIZE, CONVERSION, STRINGRANGE,
+  SUBSCRIPTRANGE, ENDFILE, ENDPAGE, KEY, UNDEFINEDFILE; condition
+  prefixes; ONCODE, ONFILE, ONKEY; non-local GO TO out of an ON-unit.
+- *I/O:* STREAM (GET/PUT LIST and EDIT, every format item, remote
+  formats, PAGE, LINE, SKIP, PAGESIZE, LINESIZE, PAGENO, LINENO) and
+  RECORD (SEQUENTIAL and DIRECT, KEYED, READ INTO, WRITE FROM, KEY,
+  KEYTO, KEYFROM; REWRITE and DELETE *(settle)*).  No DATA-directed
+  I/O *(settle)*.
+- *Built-ins:* ABS ACOS ADDR ASIN ATAN ATAND ATANH BINARY BIT BOOL
+  CEIL CHARACTER COLLATE COS COSD COSH DATE DECIMAL DIMENSION DIVIDE
+  EXP FIXED FLOAT FLOOR HBOUND INDEX LBOUND LENGTH LINENO LOG LOG2
+  LOG10 MAX MIN MOD NULL ONCODE ONFILE ONKEY PAGENO ROUND SIGN SIN
+  SIND SINH SQRT STRING SUBSTR TAN TAND TANH TIME TRANSLATE TRUNC
+  UNSPEC VALID VERIFY.  PL/I-80's ASCII and RANK are its own
+  additions, not G.
 
 **P1 -- skeleton.**  pli/ with build.sh and compile.sh; lexer, blocks
 (PROCEDURE, BEGIN, END), DECLARE of FIXED BINARY and CHARACTER,
@@ -186,7 +247,8 @@ timings included, as fort370 is measured against FORTRAN H.
 
 ## Open questions
 
-- Buy the standard (X3.74 or ISO/IEC 6522)?
+- Buy the standard (X3.74 or ISO/IEC 6522)?  It would settle the
+  *(settle)* marks above; Iron Spring settles them otherwise.
 - SLOW-32 first through P7, then pli370 (the recommendation, as
   fortran/ led fort370) -- or pli370 started at P3, when the storage
   model is fixed and before the run time hardens around one machine?
