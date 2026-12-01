@@ -757,6 +757,18 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         w_error(m);
         return v_bad();
     }
+    if (!call_ev && !(callee->flags & F_RECURSIVE)) {
+        /* G 6.3.1: a procedure active already MUST be RECURSIVE.  The
+         * one being lowered is, and so is every procedure containing
+         * it; a call that goes round through others cannot be seen */
+        Ast *q;
+        for (q = cur_proc; q; q = proc_parent(q))
+            if (q == callee) {
+                sprintf(m, "%s is called while active and is not RECURSIVE (G 6.3.1)", p->name);
+                w_error(m);
+                return v_bad();
+            }
+    }
     if (want_value && !callee->ret) {
         sprintf(m, "%s has no RETURNS: it is called by CALL", p->name);
         w_error(m);
