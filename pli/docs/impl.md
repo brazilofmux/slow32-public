@@ -33,7 +33,10 @@ on S/370; FLOAT is 4 or 8 bytes by its size; CHARACTER(n) is n bytes; CHARACTER
 VARYING a halfword length and then the characters; BIT(n) (n+7)/8 bytes, its first bit the
 high-order bit of the first byte (BIT(1) is 0x80 or 0), arrays of BIT
 elements a byte boundary each.  Arrays are row-major, the last subscript varying
-fastest.
+fastest.  A structure's members are laid out in order, each on its own
+boundary (a structure's is its widest member's), the size rounded up to
+it so arrays of structures stay aligned; a UNION's members all begin at
+its start.
 
 A function returning FIXED DECIMAL is given the address of its
 result as a hidden first argument; one returning FIXED BINARY returns

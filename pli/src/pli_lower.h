@@ -203,7 +203,12 @@ static int sym_nelem(Sym *s) {
 }
 
 static int sym_bytes(Sym *s) {
+    if (s->ty.k == TK_STRUCT) return sym_nelem(s) * s->size;
     return sym_nelem(s) * ty_bytes(s->ty);
+}
+
+static int sym_align(Sym *s) {
+    return s->ty.k == TK_STRUCT ? s->align : ty_align(s->ty);
 }
 
 /* --- INITIAL -------------------------------------------------------- */
@@ -355,11 +360,45 @@ static void init_static_one(Sym *s, int idx, Ast *item, void *cx) {
     }
 }
 
+/* a structure's members' STATIC INITIAL, at their offsets in the image
+ * that starts at base */
+static void init_static_members(Sym *st, int base) {
+    Sym *m;
+    for (m = st->members; m; m = m->sib) {
+        int b;
+        b = base + m->off;
+        if (m->ty.k == TK_STRUCT) { init_static_members(m, b); continue; }
+        if (m->ty.k == TK_CHAR && !m->ty.var) {
+            int k;
+            for (k = 0; k < m->size * own_nelem(m); k++) ps_ginit_pool[b + k] = ' ';
+        }
+        if (m->at && (m->at->has & AT_INIT)) {
+            int save;
+            save = ps_ginit_pool_len;
+            ps_ginit_pool_len = b;
+            init_walk(m, m->at->init, 0, own_nelem(m), init_static_one, NULL);
+            ps_ginit_pool_len = save;
+        }
+    }
+}
+
 static void init_static(Sym *s, int g) {
     int n;
     int sz;
     int k;
     sz = sym_bytes(s);
+    if (s->ty.k == TK_STRUCT) {
+        if (ps_ginit_pool_len + sz > PS_MAX_INIT_POOL) { w_error("too much STATIC INITIAL data"); return; }
+        for (k = 0; k < sz; k++) ps_ginit_pool[ps_ginit_pool_len + k] = 0;
+        if (s->ndim > 0) pl_error_at(s->line, "INITIAL in an array of structures is not yet taken");
+        else init_static_members(s, ps_ginit_pool_len);
+        ps_ginit_start[g] = ps_ginit_pool_len;
+        ps_ginit_count[g] = sz;
+        ps_girel_start[g] = 0;
+        ps_girel_count[g] = 0;
+        ps_ginit_pool_len = ps_ginit_pool_len + sz;
+        return;
+    }
     if (ps_ginit_pool_len + sz > PS_MAX_INIT_POOL) { w_error("too much STATIC INITIAL data"); return; }
     n = sym_nelem(s);
     /* the elements not given: zero, and a CHARACTER one blank */
@@ -375,6 +414,16 @@ static void init_static(Sym *s, int g) {
 }
 
 /* --- addresses ------------------------------------------------------ */
+
+static int struct_has_init(Sym *s) {
+    Sym *m;
+    for (m = s->members; m; m = m->sib) {
+        if (m->ty.k == TK_STRUCT && struct_has_init(m)) return 1;
+        if (m->at && (m->at->has & AT_INIT) && m->ty.k != TK_STRUCT) return 1;
+        if (m->ty.k == TK_CHAR) return 1;   /* blanks, not zeros */
+    }
+    return 0;
+}
 
 static void sym_fresh(Sym *s) {
     if (s->fn_gen != fn_gen) {
@@ -393,7 +442,8 @@ static int sym_addr(Sym *s) {
             sprintf(nb, ".%d", ps_nglobals);
             s->link = pl_strcat3(s->blk->proc->blk->link, ".", pl_strcat3(s->name, nb, ""));
             s->gname = g_add(s->link, sym_bytes(s));
-            if (s->at && (s->at->has & AT_INIT)) init_static(s, s->gname);
+            if ((s->at && (s->at->has & AT_INIT)) || (s->ty.k == TK_STRUCT && struct_has_init(s)))
+                init_static(s, s->gname);
         }
         if (s->addr < 0 || h_blk[s->addr] != hl_cur_blk)
             s->addr = hi_emit(HI_GADDR, TY_INT, -1, -1, 0, s->link);
@@ -410,7 +460,7 @@ static int sym_addr(Sym *s) {
     if (s->addr < 0) {
         /* allocated at the procedure's entry (proc_frame); a name this
          * late is one the walk did not reach there */
-        s->addr = frame_alloc(sym_bytes(s), ty_align(s->ty));
+        s->addr = frame_alloc(sym_bytes(s), sym_align(s));
     }
     return s->addr;
 }
@@ -734,57 +784,156 @@ static Val ex_num(Ast *e) {
     return v_deck(v, ty_fixdec(p, q));
 }
 
-/* the element address of an array reference r to s */
-static int elem_addr(Sym *s, Ast *r) {
-    int base;
-    int off;
-    int i;
-    int stride;
-    Ast *a;
-    int n;
-    char m[160];
-    base = sym_addr(s);
-    n = 0;
-    for (a = r->args; a; a = a->next) n = n + 1;
-    if (n != s->ndim) {
-        sprintf(m, "%s has %d dimension%s; %d subscript%s given", s->name, s->ndim, s->ndim == 1 ? "" : "s", n, n == 1 ? "" : "s");
-        w_error(m);
-        return base;
+/* --- references: names, qualification, subscripts ------------------ */
+
+static void ambiguous(char *nm) {
+    char m[200];
+    sprintf(m, "%s names more than one member here: qualify it (G 4.x)", nm);
+    w_error(m);
+}
+
+/* The Sym a reference names (G 4.6.x): its first component a name of
+ * an enclosing block, or a member of a structure declared there; each
+ * later component a member, at any depth, of the last -- partial
+ * qualification, which must name one member. */
+static Sym *resolve(Ast *r) {
+    Sym *s;
+    Blk *b;
+    Ast *c;
+    s = NULL;
+    for (b = cur_env; b && !s; b = b->up) {
+        Sym *t;
+        int cnt;
+        Sym *f;
+        s = blk_find(b, r->s);
+        if (s) break;
+        cnt = 0;
+        f = NULL;
+        for (t = b->syms; t; t = t->next)
+            if (t->ty.k == TK_STRUCT) member_find(t, r->s, &cnt, &f);
+        if (cnt > 1) ambiguous(r->s);
+        s = f;
     }
-    /* row-major (G's connected storage): the last subscript varies
-     * fastest */
-    off = -1;
-    stride = ty_bytes(s->ty);
-    {
+    if (!s) return NULL;
+    for (c = r->z; c; c = c->z) {
+        int cnt;
+        Sym *f;
+        if (s->ty.k != TK_STRUCT) {
+            char m[200];
+            sprintf(m, "%s is no structure: .%s qualifies nothing", s->name, c->s);
+            w_error(m);
+            return NULL;
+        }
+        cnt = 0;
+        f = NULL;
+        member_find(s, c->s, &cnt, &f);
+        if (!f) {
+            char m[200];
+            sprintf(m, "%s has no member %s", s->name, c->s);
+            w_error(m);
+            return NULL;
+        }
+        if (cnt > 1) ambiguous(c->s);
+        s = f;
+    }
+    return s;
+}
+
+/* the subscripts of a reference, from every component, in order */
+static int ref_subs(Ast *r, Ast **subs, int max) {
+    int n;
+    Ast *c;
+    Ast *a;
+    n = 0;
+    for (c = r; c; c = c->z)
+        for (a = c->args; a; a = a->next)
+            if (n < max) subs[n++] = a;
+    return n;
+}
+
+static Sym *major_of(Sym *m) {
+    while (m->parent) m = m->parent;
+    return m;
+}
+
+/* the dimensions a member has with its structures' (an element of
+ * an array of structures is subscripted by both) */
+static int path_dims(Sym *m) {
+    int n;
+    n = 0;
+    for (; m; m = m->parent) n = n + m->ndim;
+    return n;
+}
+
+/* the address of the element m names with subscripts subs (all of its
+ * dimensions and its structures'), or of m itself when it has none:
+ * the major structure's base, each member's offset, each subscript
+ * times its level's stride -- row-major, the last varying fastest */
+static int member_addr(Sym *m, Ast **subs, int nsub) {
+    Sym *path[64];
+    int np;
+    int i;
+    int k;
+    int addr;
+    int off;
+    char msg[200];
+    np = 0;
+    for (; m && np < 64; m = m->parent) path[np++] = m;
+    addr = sym_addr(path[np - 1]);
+    off = 0;
+    k = 0;
+    if (nsub != path_dims(path[0])) {
+        sprintf(msg, "%s has %d dimension%s; %d subscript%s given", path[0]->name, path_dims(path[0]),
+                path_dims(path[0]) == 1 ? "" : "s", nsub, nsub == 1 ? "" : "s");
+        w_error(msg);
+        return addr;
+    }
+    for (i = np - 1; i >= 0; i--) {
+        Sym *L;
         int strides[MAX_DIM];
-        Ast *sub[MAX_DIM];
-        for (i = s->ndim - 1; i >= 0; i--) { strides[i] = stride; stride = stride * s->ext[i]; }
-        i = 0;
-        for (a = r->args; a; a = a->next) { sub[i] = a; i = i + 1; }
-        for (i = 0; i < s->ndim; i++) {
+        int stride;
+        int d;
+        L = path[i];
+        if (L->parent) off = off + L->off;
+        stride = L->size > 0 ? L->size : ty_bytes(L->ty);
+        for (d = L->ndim - 1; d >= 0; d--) { strides[d] = stride; stride = stride * L->ext[d]; }
+        for (d = 0; d < L->ndim; d++) {
             Val x;
             int t;
-            if (sub[i]->k == E_REF && strcmp(sub[i]->s, "*") == 0) {
-                w_error("cross-sections are not yet taken (P2)");
+            if (subs[k]->k == E_REF && strcmp(subs[k]->s, "*") == 0) {
+                w_error("cross-sections are not Subset G here (G App. D.7.2 item 11)");
+                k = k + 1;
                 continue;
             }
-            x = ex(sub[i]);
+            x = ex(subs[k]);
+            k = k + 1;
             if (!need_arith(x, "a subscript")) continue;
-            t = bin(HI_SUB, to_int(x), iconst(s->lo[i]));
-            if (strides[i] != 1) t = bin(HI_MUL, t, iconst(strides[i]));
-            off = off < 0 ? t : bin(HI_ADD, off, t);
+            t = bin(HI_SUB, to_int(x), iconst(L->lo[d]));
+            if (strides[d] != 1) t = bin(HI_MUL, t, iconst(strides[d]));
+            addr = hi_emit(HI_ADD, TY_INT, addr, t, 0, NULL);
         }
     }
-    if (off < 0) return base;
-    return hi_emit(HI_ADD, TY_INT, base, off, 0, NULL);
+    return addi(addr, off);
+}
+
+/* a member's base address when none of its structures has dimensions
+ * (whole-array operations on it) */
+static int base_addr(Sym *m) {
+    int off;
+    Sym *t;
+    off = 0;
+    for (t = m; t->parent; t = t->parent) off = off + t->off;
+    return addi(sym_addr(t), off);
 }
 
 /* A reference as a target or an argument: its address and type.  0 if
- * it is no variable. */
+ * it names no scalar variable element (an aggregate: *sp says which). */
 static int ref_addr(Ast *r, int *addr, PTy *t, Sym **sp) {
     Sym *s;
+    Ast *subs[64];
+    int n;
     char m[200];
-    s = lookup(cur_env, r->s);
+    s = resolve(r);
     *sp = s;
     if (!s) {
         sprintf(m, "%s is not declared (G App. D.5.2)", r->s);
@@ -793,17 +942,17 @@ static int ref_addr(Ast *r, int *addr, PTy *t, Sym **sp) {
     }
     if (s->kind != SK_VAR) return 0;
     *t = s->ty;
-    if (s->ndim > 0) {
-        if (!r->hasargs) return 0;   /* the whole array: an aggregate */
-        *addr = elem_addr(s, r);
-        return 1;
-    }
-    if (r->hasargs) {
+    n = ref_subs(r, subs, 64);
+    if (n == 0 && path_dims(s) > 0) return 0;        /* a whole array */
+    if (s->ty.k == TK_STRUCT && n < path_dims(s)) return 0;
+    if (s->ty.k == TK_STRUCT && n == 0) return 0;    /* a whole structure */
+    if (n > 0 && path_dims(s) == 0) {
         sprintf(m, "%s is not an array", s->name);
         w_error(m);
+        return 0;
     }
-    *addr = sym_addr(s);
-    return 1;
+    *addr = member_addr(s, subs, n);
+    return s->ty.k != TK_STRUCT;
 }
 
 static Val ex_ref(Ast *e) {
@@ -812,28 +961,48 @@ static Val ex_ref(Ast *e) {
     PTy t;
     char m[200];
     if (strcmp(e->s, "*") == 0) { w_error("* is not an expression here"); return v_bad(); }
-    s = lookup(cur_env, e->s);
-    if (!s || s->kind == SK_BUILTIN) {
+    s = e->z ? NULL : lookup(cur_env, e->s);
+    if (!s && !e->z) {
+        /* a member named alone, or a built-in */
+        Sym *f;
+        Blk *b;
+        int cnt;
+        cnt = 0;
+        f = NULL;
+        for (b = cur_env; b && !f; b = b->up) {
+            Sym *x;
+            for (x = b->syms; x; x = x->next)
+                if (x->ty.k == TK_STRUCT) member_find(x, e->s, &cnt, &f);
+        }
+        if (!f) {
+            int done;
+            Val r;
+            r = builtin(e, &done);
+            if (done) return r;
+            sprintf(m, "%s is not declared (G App. D.5.2)", e->s);
+            w_error(m);
+            return v_bad();
+        }
+    }
+    if (s && s->kind == SK_BUILTIN) {
         int done;
         Val r;
         r = builtin(e, &done);
         if (done) return r;
-        sprintf(m, "%s is not declared (G App. D.5.2)", e->s);
-        w_error(m);
-        return v_bad();
     }
-    if (s->kind == SK_PROC) return call_proc(s, e, 1);
-    if (s->kind != SK_VAR) {
+    if (s && s->kind == SK_PROC) return call_proc(s, e, 1);
+    if (s && s->kind != SK_VAR) {
         sprintf(m, "%s is not a value here", s->name);
         w_error(m);
         return v_bad();
     }
-    if (s->ndim > 0 && !e->hasargs) {
-        sprintf(m, "%s is an array: array expressions are not yet taken (P2)", s->name);
+    if (!ref_addr(e, &addr, &t, &s)) {
+        if (s && s->ty.k == TK_STRUCT) sprintf(m, "%s is a structure: structure expressions are not Subset G (G App. D.7.2)", s->name);
+        else if (s && path_dims(s) > 0) sprintf(m, "%s is an array: array expressions are not Subset G (G App. D.7.2 item 11)", s->name);
+        else return v_bad();
         w_error(m);
         return v_bad();
     }
-    if (!ref_addr(e, &addr, &t, &s)) return v_bad();
     sym_fresh(s);
     return load_at(addr, t, s);
 }

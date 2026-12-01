@@ -32,6 +32,7 @@
 #define TK_FILE    7
 #define TK_LABEL   8
 #define TK_ENTRY   9
+#define TK_STRUCT 10   /* a structure or union: its Sym has the members */
 
 /* The maximum precisions -- G's N for each base and scale, the
  * implementation's (G 1.5.2 item 18): PL/I (F)'s, so a program within
@@ -146,6 +147,14 @@ struct Sym {
     int   hblk;          /* SK_LABEL: HIR block */
     int   fn_gen;        /* the lowering these belong to */
     Sym  *next;
+    /* a structure (ty.k TK_STRUCT) and its members (G 2.4.11) */
+    Sym  *parent;        /* the structure a member is in */
+    Sym  *members;       /* the first member */
+    Sym  *sib;           /* the next member */
+    int   isunion;
+    int   off;           /* a member's offset in its parent */
+    int   size;          /* one element's bytes (a structure: laid out) */
+    int   align;
 };
 
 struct Blk {
@@ -355,6 +364,7 @@ static void sym_dims(Sym *s, Attr *a, int line) {
 }
 
 static void env_stmts(Blk *b, Ast *list);
+static Sym *struct_decl(Blk *b, Decl **dp);
 static char *proc_link(Ast *proc, Blk *b);
 
 /* Enter the declarations, labels and internal procedures one
@@ -375,7 +385,11 @@ static void env_stmt(Blk *b, Ast *s) {
         for (d = s->decls; d; d = d->next) {
             Sym *v;
             if (d->level) {
-                pl_error_at(d->line, "structures are not yet taken (P2)");
+                /* a structure: this declaration and those deeper after it */
+                Decl *dd;
+                dd = d;
+                struct_decl(b, &dd);
+                d = dd;
                 continue;
             }
             v = blk_find(b, d->name);
@@ -534,4 +548,140 @@ static void units_in(Ast *list, Blk *up) {
         default: break;
         }
     }
+}
+
+/* --- structures and unions (G 2.4.11; App. B.2 item 3) --------------- */
+
+static int align_up(int v, int a) { return a > 1 ? (v + a - 1) / a * a : v; }
+
+static int own_nelem(Sym *s) {
+    int n;
+    int i;
+    n = 1;
+    for (i = 0; i < s->ndim; i++) n = n * s->ext[i];
+    return n;
+}
+
+/* Members laid out in order, each at its own alignment (a structure's
+ * the widest of its members'; a union's members all at 0), the size
+ * rounded to the alignment so that arrays of it stay aligned.  The
+ * storage of a structure is not G's to fix; this is S/370's habit. */
+static void struct_layout(Sym *s) {
+    Sym *m;
+    int off;
+    int al;
+    int max;
+    if (s->ty.k != TK_STRUCT) {
+        s->size = ty_bytes(s->ty);
+        s->align = ty_align(s->ty);
+        if (s->size < 1) s->size = 1;
+        return;
+    }
+    off = 0;
+    al = 1;
+    max = 0;
+    for (m = s->members; m; m = m->sib) {
+        int sz;
+        struct_layout(m);
+        if (m->align > al) al = m->align;
+        sz = m->size * own_nelem(m);
+        if (s->isunion) {
+            m->off = 0;
+            if (sz > max) max = sz;
+        } else {
+            off = align_up(off, m->align);
+            m->off = off;
+            off = off + sz;
+        }
+    }
+    s->align = al;
+    s->size = align_up(s->isunion ? max : off, al);
+    if (s->size < 1) s->size = 1;
+}
+
+/* Build the structure that begins at *dp (its level number the major
+ * structure's); *dp is left at its last declaration.  The major
+ * structure is the block's name; its members are reached through it. */
+static Sym *struct_decl(Blk *b, Decl **dp) {
+    Decl *d;
+    Sym *stack[64];
+    int lev[64];
+    int n;
+    Sym *major;
+    d = *dp;
+    major = blk_find(b, d->name);
+    if (major && major->pidx >= 0 && !major->at) {
+        /* a parameter's declaration: the structure it is */
+        major->line = d->line;
+        major->sc = SC_PARAM;
+    } else {
+        major = new_sym(b, d->name, SK_VAR, d->line);
+        major->sc = d->a.sc ? d->a.sc : SC_AUTO;
+    }
+    major->at = &d->a;
+    n = 0;
+    for (;;) {
+        Sym *m;
+        Decl *nx;
+        if (d == *dp) m = major;
+        else {
+            m = calloc(1, sizeof(Sym));
+            if (!m) { fdputs("pli: out of memory\n", 2); exit(1); }
+            m->name = d->name;
+            m->kind = SK_VAR;
+            m->line = d->line;
+            m->blk = b;
+            m->addr = -1; m->lenv = -1; m->hblk = -1; m->pidx = -1; m->gname = -1;
+            m->sc = major->sc;
+            while (n > 0 && lev[n - 1] >= d->level) n = n - 1;
+            if (n == 0) { pl_error_at(d->line, "a member's level is not below its structure's"); break; }
+            m->parent = stack[n - 1];
+            /* append in order */
+            {
+                Sym **pp;
+                pp = &stack[n - 1]->members;
+                while (*pp) pp = &(*pp)->sib;
+                *pp = m;
+            }
+            if (d->a.sc) pl_error_at(d->line, "a member has its structure's storage class");
+        }
+        nx = d->next;
+        if (nx && nx->level > d->level) {
+            /* d is a structure (or a union) */
+            if (d->a.has & ~(AT_UNION | AT_ALIGNED | AT_UNALIGNED | AT_INIT))
+                if (d->a.has & (AT_FIXED | AT_FLOAT | AT_BINARY | AT_DECIMAL | AT_CHAR | AT_BIT))
+                    pl_error_at(d->line, "a structure has no data type of its own");
+            m->ty.k = TK_STRUCT;
+            m->isunion = (d->a.has & AT_UNION) != 0;
+            m->at = &d->a;
+            sym_dims(m, &d->a, d->line);
+            if (n >= 64) { pl_error_at(d->line, "structures nest too deep"); break; }
+            stack[n] = m;
+            lev[n] = d->level;
+            n = n + 1;
+        } else {
+            if (d == *dp) pl_error_at(d->line, "a structure without members");
+            sym_type(m, &d->a, d->line);
+            sym_dims(m, &d->a, d->line);
+            if (d->a.has & AT_UNION) pl_error_at(d->line, "UNION is for a structure with members");
+        }
+        if (!nx || nx->level <= (*dp)->level || nx->level == 0) break;
+        d = nx;
+    }
+    struct_layout(major);
+    *dp = d;
+    return major;
+}
+
+/* the members named nm at any depth under s, the first found */
+static Sym *member_find(Sym *s, char *nm, int *count, Sym **found) {
+    Sym *m;
+    for (m = s->members; m; m = m->sib) {
+        if (strcmp(m->name, nm) == 0) {
+            *count = *count + 1;
+            if (!*found) *found = m;
+        }
+        if (m->ty.k == TK_STRUCT) member_find(m, nm, count, found);
+    }
+    return *found;
 }

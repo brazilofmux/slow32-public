@@ -111,6 +111,7 @@ struct Ast {
 #define AT_STREAM   0x200000
 #define AT_OUTPUT   0x400000
 #define AT_INPUT    0x800000
+#define AT_UNION   0x1000000
 
 struct Attr {
     int   has;
@@ -256,8 +257,12 @@ static Ast *p_list_after_lp(void) {
     }
 }
 
+/* A reference (G CH169-CH173): a name, its subscripts or arguments,
+ * and qualified names after it -- S(2).A.B: each component an E_REF,
+ * the next in z. */
 static Ast *p_ref(void) {
     Ast *r;
+    Ast *c;
     r = new_ast(E_REF, tline());
     r->s = tk_s[tp];
     adv();
@@ -266,9 +271,22 @@ static Ast *p_ref(void) {
         r->hasargs = 1;
         r->args = p_list_after_lp();
     }
-    if (tk() == T_DOT || tk() == T_ARROW) {
-        p_error("structure qualification and locators are not yet taken (P2, P3)");
+    c = r;
+    while (tk() == T_DOT && tk_at(tp + 1) == T_ID) {
+        Ast *q;
+        adv();
+        q = new_ast(E_REF, tline());
+        q->s = tk_s[tp];
+        adv();
+        if (tk() == T_LP) {
+            adv();
+            q->hasargs = 1;
+            q->args = p_list_after_lp();
+        }
+        c->z = q;
+        c = q;
     }
+    if (tk() == T_ARROW) p_error("locators (->) are not yet taken (P3)");
     return r;
 }
 
@@ -601,7 +619,13 @@ static void p_attrs(Attr *a) {
         else if (is_kw("COMPLEX") || is_kw("CPLX")) { at_bad(a, "COMPLEX (not Subset G: G App. D.5.3)", NULL); adv(); }
         else if (is_kw("LIKE")) { at_bad(a, "LIKE (not Subset G: G App. D.5.3)", NULL); adv(); if (tk() == T_ID) adv(); }
         else if (is_kw("REAL")) { adv(); }
-        else if (is_kw("AREA") || is_kw("OFFSET") || is_kw("UNION") || is_kw("CONDITION") ||
+        else if (is_kw("UNION")) { adv(); a->has |= AT_UNION; }
+        else if (is_kw("STRUCTURE") || is_kw("MEMBER")) {
+            /* G's own words, not to be written (G 2.4.11.3 Note) */
+            at_bad(a, tk_s[tp], NULL);
+            adv();
+        }
+        else if (is_kw("AREA") || is_kw("OFFSET") || is_kw("CONDITION") ||
                  is_kw("COND") || is_kw("FORMAT") || is_kw("ENVIRONMENT") || is_kw("ENV") ||
                  is_kw("RECORD") || is_kw("KEYED") || is_kw("DIRECT") || is_kw("SEQUENTIAL") ||
                  is_kw("SEQL") || is_kw("UPDATE") || is_kw("RESERVED") || is_kw("VALUE") ||

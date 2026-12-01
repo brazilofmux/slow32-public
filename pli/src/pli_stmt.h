@@ -2,6 +2,7 @@
  * procedure calls, statements, and the backend's entry, hl_func. */
 
 static int ret_hidden(Ast *proc);
+static int same_type(PTy a, PTy b);
 
 /* --- built-in functions (G 9.5.4) ----------------------------------- */
 
@@ -33,10 +34,59 @@ static int bif_args(Ast *e, int lo, int hi, Val *v) {
 /* the symbol of a whole-array reference (no subscripts), else NULL */
 static Sym *whole_array(Ast *a) {
     Sym *s;
-    if (!a || a->k != E_REF || a->hasargs) return NULL;
+    Ast *c;
+    Sym *p;
+    if (!a || a->k != E_REF) return NULL;
+    for (c = a; c; c = c->z) if (c->hasargs) return NULL;
     s = lookup(cur_env, a->s);
+    if (s && (s->kind == SK_PROC || s->kind == SK_BUILTIN)) return NULL;
+    if (!s && !a->z) {
+        /* a member alone? only if one is visible by that name */
+        Blk *b;
+        int cnt;
+        Sym *f;
+        cnt = 0;
+        f = NULL;
+        for (b = cur_env; b && !f; b = b->up) {
+            Sym *x;
+            for (x = b->syms; x; x = x->next)
+                if (x->ty.k == TK_STRUCT) member_find(x, a->s, &cnt, &f);
+        }
+        if (!f) return NULL;
+    }
+    s = resolve(a);
     if (!s || s->kind != SK_VAR || s->ndim == 0) return NULL;
+    for (p = s->parent; p; p = p->parent)
+        if (p->ndim) return NULL;   /* an array of structures' member: a cross-section */
     return s;
+}
+
+/* a whole structure reference (no subscripts), else NULL */
+static Sym *whole_struct(Ast *a) {
+    Sym *s;
+    Ast *c;
+    if (!a || a->k != E_REF) return NULL;
+    for (c = a; c; c = c->z) if (c->hasargs) return NULL;
+    s = lookup(cur_env, a->s);
+    if (s && s->kind != SK_VAR) return NULL;
+    if (s && s->ty.k != TK_STRUCT && !a->z) return NULL;
+    s = resolve(a);
+    if (!s || s->ty.k != TK_STRUCT || path_dims(s) > 0) return NULL;
+    return s;
+}
+
+/* two structures described alike: the same members, types, dimensions
+ * and layout (G App. D.7.2 item 12) */
+static int struct_same(Sym *a, Sym *b) {
+    Sym *x;
+    Sym *y;
+    int k;
+    if (a->ty.k != b->ty.k || a->ndim != b->ndim || a->size != b->size || a->isunion != b->isunion) return 0;
+    for (k = 0; k < a->ndim; k++) if (a->lo[k] != b->lo[k] || a->ext[k] != b->ext[k]) return 0;
+    if (a->ty.k != TK_STRUCT) return same_type(a->ty, b->ty) && same_type(b->ty, a->ty);
+    for (x = a->members, y = b->members; x && y; x = x->sib, y = y->sib)
+        if (x->off != y->off || !struct_same(x, y)) return 0;
+    return !x && !y;
 }
 
 /* a loop over an array's n elements, its index (from 0) a HIR value
@@ -67,8 +117,8 @@ static void elem_loop(int n, void (*body)(int, void *), void *cx) {
 
 static int elem_at(Sym *s, int i) {
     int sz;
-    sz = ty_bytes(s->ty);
-    return bin(HI_ADD, sym_addr(s), sz == 1 ? i : bin(HI_MUL, i, iconst(sz)));
+    sz = s->ty.k == TK_STRUCT ? s->size : ty_bytes(s->ty);
+    return bin(HI_ADD, base_addr(s), sz == 1 ? i : bin(HI_MUL, i, iconst(sz)));
 }
 
 /* SUM and PROD's accumulation */
@@ -647,6 +697,19 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         if (!ps) return v_bad();
         if (ns + 2 > 64) { w_error("too many arguments"); return v_bad(); }
         wl_line = a->line;
+        if (ps->ty.k == TK_STRUCT) {
+            /* a structure parameter: a structure described alike */
+            Sym *st;
+            st = whole_struct(a);
+            if (!st || !struct_same(st, ps)) {
+                sprintf(m, "argument %d of %s must be a structure described as parameter %s is", i + 1, p->name, ps->name);
+                w_error(m);
+                slots[ns++] = iconst(0);
+                continue;
+            }
+            slots[ns++] = base_addr(st);
+            continue;
+        }
         if (ps->ndim > 0) {
             /* an array parameter: the same array, connected */
             Sym *s;
@@ -743,12 +806,32 @@ static void emit_return(int v) {
     dead_blk();
 }
 
+static void init_auto_one(Sym *s, int idx, Ast *item, void *cx);
+
+/* a structure's members' INITIAL (not in arrays of structures) */
+static void init_auto_members(Sym *st) {
+    Sym *m;
+    for (m = st->members; m; m = m->sib) {
+        if (m->ty.k == TK_STRUCT) { init_auto_members(m); continue; }
+        if (m->ty.k == TK_CHAR && m->ty.var && !(m->at && (m->at->has & AT_INIT)))
+            hi_emit(HI_STORE, TY_SHORT, base_addr(m), iconst(0), 0, NULL);
+        if (m->at && (m->at->has & AT_INIT)) {
+            if (path_dims(m) > m->ndim) {
+                pl_error_at(m->line, "INITIAL in an array of structures is not yet taken");
+                continue;
+            }
+            wl_line = m->line;
+            init_walk(m, m->at->init, 0, own_nelem(m), init_auto_one, NULL);
+        }
+    }
+}
+
 /* AUTOMATIC INITIAL, each time the block is entered */
 static void init_auto_one(Sym *s, int idx, Ast *item, void *cx) {
     int addr;
     Val x;
     (void)cx;
-    addr = addi(sym_addr(s), idx * ty_bytes(s->ty));
+    addr = addi(base_addr(s), idx * ty_bytes(s->ty));
     x = ex(item);
     store_at(addr, s->ty, x, s);
 }
@@ -763,6 +846,7 @@ static void block_init(Blk *b) {
         n = n - 1;
         s = v[n];
         if (s->kind != SK_VAR || s->sc != SC_AUTO) continue;
+        if (s->ty.k == TK_STRUCT) { init_auto_members(s); continue; }
         if (s->ty.k == TK_CHAR && !s->ty.var) {
             /* nothing: an uninitialized CHARACTER is undefined */
         }
@@ -983,14 +1067,45 @@ static void put_value(int f, Val x) {
 }
 
 typedef struct { Sym *s; int f; } PutArr;
+static void put_struct(int f, Sym *s, int addr);
 
 static void put_elem(int i, void *p) {
     PutArr *c;
     c = p;
-    put_value(c->f, load_at(elem_at(c->s, i), c->s->ty, c->s));
+    if (c->s->ty.k == TK_STRUCT) put_struct(c->f, c->s, elem_at(c->s, i));
+    else put_value(c->f, load_at(elem_at(c->s, i), c->s->ty, c->s));
 }
 
+
+
 static void put_items(int f, Ast *a);
+
+/* a structure's scalar members, in order, arrays element by element */
+typedef struct { Sym *m; int base; int f; } PutStr;
+
+static void put_str_elem(int i, void *p) {
+    PutStr *c;
+    int sz;
+    c = p;
+    sz = c->m->ty.k == TK_STRUCT ? c->m->size : ty_bytes(c->m->ty);
+    put_struct(c->f, c->m, bin(HI_ADD, c->base, bin(HI_MUL, i, iconst(sz))));
+}
+
+static void put_struct(int f, Sym *s, int addr) {
+    Sym *m;
+    if (s->ty.k != TK_STRUCT) { put_value(f, load_at(addr, s->ty, s)); return; }
+    for (m = s->members; m; m = m->sib) {
+        int a;
+        a = addi(addr, m->off);
+        if (m->ndim > 0) {
+            PutStr c;
+            c.m = m;
+            c.base = a;
+            c.f = f;
+            elem_loop(own_nelem(m), put_str_elem, &c);
+        } else put_struct(f, m, a);
+    }
+}
 
 static void put_dolist_body(Ast *s, int f) {
     put_items(f, s->args);
@@ -1009,6 +1124,8 @@ static void put_items(int f, Ast *a) {
             spec_loop(a, bexit, put_dolist_body, f);
             goto_blk(bexit);
             begin_blk(bexit);
+        } else if ((arr = whole_struct(a)) != NULL) {
+            put_struct(f, arr, base_addr(arr));
         } else if ((arr = whole_array(a)) != NULL) {
             PutArr c;
             c.s = arr;
@@ -1090,6 +1207,14 @@ static void assign_array(Sym *ts, Ast *src) {
     ArrAsg c;
     int k;
     ss = whole_array(src);
+    if (ts->ty.k == TK_STRUCT) {
+        if (!ss || !struct_same(ss, ts)) {
+            w_error("an array of structures is assigned one described alike in Subset G (G App. D.7.2 item 12)");
+            return;
+        }
+        call3("memmove", base_addr(ts), base_addr(ss), iconst(sym_bytes(ts)));
+        return;
+    }
     if (ss) {
         if (ss->ndim != ts->ndim || !same_type(ss->ty, ts->ty)) {
             w_error("an array assigned an array: the two are described alike in Subset G (G App. D.7.2 item 12)");
@@ -1100,7 +1225,7 @@ static void assign_array(Sym *ts, Ast *src) {
                 w_error("an array assigned an array: the bounds are the same in Subset G (G App. D.7.2 item 12)");
                 return;
             }
-        call3("memmove", sym_addr(ts), sym_addr(ss), iconst(sym_bytes(ts)));
+        call3("memmove", base_addr(ts), base_addr(ss), iconst(sym_bytes(ts)));
         return;
     }
     c.s = ts;
@@ -1189,7 +1314,18 @@ static void w_stmt1(Ast *s) {
         Sym *ts;
         Val x;
         if (!ref_addr(s->x, &addr, &t, &ts)) {
-            if (ts && ts->kind == SK_VAR && ts->ndim > 0) assign_array(ts, s->y);
+            Sym *ss;
+            if (ts && ts->kind == SK_VAR && ts->ty.k == TK_STRUCT && path_dims(ts) == 0) {
+                /* a structure assigned a structure described alike
+                 * (G App. D.7.2 item 12): its bytes */
+                ss = whole_struct(s->y);
+                if (!ss || !struct_same(ts, ss)) {
+                    w_error("a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)");
+                    return;
+                }
+                call3("memmove", base_addr(ts), base_addr(ss), iconst(ts->size));
+            } else if (ts && ts->kind == SK_VAR && ts->ndim > 0) assign_array(ts, s->y);
+            else if (ts && ts->kind == SK_VAR) w_error("an element of an array of structures is assigned by its members");
             else if (ts) w_error("the target of an assignment is a variable");
             return;
         }
@@ -1255,7 +1391,7 @@ static void frame_vars(Blk *b) {
     for (s = b->syms; s; s = s->next)
         if (s->kind == SK_VAR && s->sc == SC_AUTO) {
             sym_fresh(s);
-            s->addr = frame_alloc(sym_bytes(s) > 0 ? sym_bytes(s) : 1, ty_align(s->ty));
+            s->addr = frame_alloc(sym_bytes(s) > 0 ? sym_bytes(s) : 1, sym_align(s));
         }
 }
 
