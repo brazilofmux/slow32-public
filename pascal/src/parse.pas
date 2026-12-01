@@ -155,11 +155,46 @@ begin
       x := t;
       x.typ := tpstr(255)
    end else if isstring(x.typ) then begin
-      gstrarr(x, t, strcount(x.typ));
+      { BP 7: a zero-based one up to its #0 (all of it with none, as TP
+        5.5 has it) }
+      if turbo and (typs[x.typ].lo = 0) then
+         gstrarr(x, t, -strcount(x.typ))
+      else
+         gstrarr(x, t, strcount(x.typ));
       x := t;
       x.typ := tpstr(255)
    end else
       error(29)
+end;
+
+{ BP 7's PChar: a pointer to char, in Turbo mode }
+function ischarptr(t: integer): boolean;
+begin
+   ischarptr := false;
+   if turbo then
+      if typs[t].form = fpointer then ischarptr := typs[t].base = tchar
+end;
+
+{ x made a PChar, where one is wanted ($X+): a string literal (which
+  ends with a #0) or a character, a zero-based char array, by their
+  address; anything else is left to the type check }
+procedure topchar(var x: item);
+begin
+   if (x.mode = mconst) and (x.typ = tchar) or
+      (x.typ = tpstrs[0]) then begin
+      { a character, or the empty string: a literal of it }
+      strlen := 1;
+      if x.typ = tchar then strbuf[1] := gcharof(x.val)
+      else strbuf[1] := chr(0);
+      gfreeval(x);
+      gstrlit(x);
+      gaddr(x);
+      x.typ := tpchar
+   end else if isstring(x.typ) and
+           ((typs[x.typ].lo = 0) or x.novar) then begin
+      gaddr(x);
+      x.typ := tpchar
+   end
 end;
 
 { the current identifier, which must be declared }
@@ -1337,7 +1372,21 @@ begin
          getsym;
          repeat
             t := x.typ;
-            if istp(t) then begin
+            if ischarptr(t) then begin
+               { BP 7's p[i]: the character i past where p points }
+               gload(x);
+               m := gtempmark;
+               expression(i);
+               if host(i.typ) <> tint then error(29);
+               gload(i);
+               grelease(m);
+               gop(splus, x, i);
+               x.mode := mind;
+               x.adr := 0;
+               x.typ := tchar;
+               x.pk := false;
+               x.novar := false
+            end else if istp(t) then begin
                { Turbo: s[i], s[0] its length byte }
                m := gtempmark;
                expression(i);
@@ -1452,6 +1501,8 @@ end;
 { a variable access, from its identifier }
 procedure variable(var x: item); forward;
 
+procedure call(s: integer; var x: item); forward;
+
 { whether a variable of type v may be seen as a t, as TP has it: of the
   same size, or (an ordinal v) of no greater }
 function castfits(t, v: integer): boolean;
@@ -1465,17 +1516,36 @@ begin
    else castfits := typs[t].size = typs[v].size
 end;
 
-{ Turbo's variable cast, T(v), after T: v's storage seen as a T }
+{ Turbo's variable cast, T(v), after T: v's storage seen as a T.  A
+  pointer type's cast may be of any value, its target then the variable
+  (Pointer(@x)^) }
 procedure varcast(t: integer; var x: item);
+var
+   isval: boolean;
 begin
    expect(slparen, 16);
-   variable(x);
+   isval := false;
+   if typs[t].form = fpointer then begin
+      expression(x);
+      isval := not (x.mode in [mglob, mlocal, mind])
+   end else
+      variable(x);
    expect(srparen, 17);
-   if not castfits(t, x.typ) then error(116);
-   gvarcast(x, t);                  { a big-endian machine's low end }
-   x.typ := t;
-   x.pk := false;
-   if sy in [speriod, slbrack, sarrow] then selectors(x)
+   if isval then begin
+      if not isordinal(x.typ) and
+         not (typs[x.typ].form in [fpointer, fproc]) then error(116);
+      gload(x);
+      x.typ := t;
+      x.pk := false;
+      if sy <> sarrow then error(68);
+      selectors(x)
+   end else begin
+      if not castfits(t, x.typ) then error(116);
+      gvarcast(x, t);                { a big-endian machine's low end }
+      x.typ := t;
+      x.pk := false;
+      if sy in [speriod, slbrack, sarrow] then selectors(x)
+   end
 end;
 
 procedure variable;
@@ -1504,6 +1574,13 @@ begin
          if turbo and (syms[s].cls = ctype) then begin
             getsym;
             varcast(syms[s].typ, x)
+         end else if turbo and (syms[s].cls = cfunc) then begin
+            { Turbo: f(...)^, a pointer function's target }
+            getsym;
+            call(s, x);
+            if typs[x.typ].form <> fpointer then error(34);
+            if sy <> sarrow then error(34);
+            selectors(x)
          end else begin
             if syms[s].cls <> cvar then error(34);
             getsym;
@@ -1646,6 +1723,23 @@ begin
          x.typ := tbool
       end else
          error(76)
+   end else if (op in [splus, sminus]) and (ischarptr(x.typ) or
+               turbo and isstring(x.typ) and (typs[x.typ].lo = 0) and
+               (host(y.typ) = tint)) then begin
+      { a zero-based char array here is a PChar }
+      if not ischarptr(x.typ) then topchar(x);
+      { BP 7's PChar arithmetic: p + n, p - n a PChar, p - q their
+        distance }
+      if host(y.typ) <> tint then topchar(y);    { p - buf }
+      gload(x);
+      gload(y);
+      if host(y.typ) = tint then
+         gop(op, x, y)
+      else if (op = sminus) and ischarptr(y.typ) then begin
+         gop(op, x, y);
+         x.typ := tint
+      end else
+         error(76)
    end else if isstring(x.typ) then begin
       if not rel then error(76);
       if not compatible(x.typ, y.typ) then error(29);
@@ -1718,7 +1812,12 @@ end;
 { ready x to be an operator's left operand }
 procedure leftop(op: symbol; var x: item);
 begin
-   if turbo and (op in [splus, seql, sneq, slss, sleq, sgtr, sgeq]) and
+   if turbo and (op = splus) and isstring(x.typ) and
+      (typs[x.typ].lo = 0) then
+      { a zero-based char array: a string or a PChar, as the right
+        operand says (binary) }
+   else if turbo and
+      (op in [splus, seql, sneq, slss, sleq, sgtr, sgeq]) and
       (isstring(x.typ) or (op = splus) and (host(x.typ) = tchar))
    then
       { a Turbo string operand made one now, while it is on top }
@@ -1938,7 +2037,7 @@ begin
    x.typ := tptr
 end;
 
-procedure call(s: integer; var x: item);
+procedure call;
 var
    save, mark, n, p, t, v, at: integer;
    a, rt, vt, st: item;
@@ -2005,9 +2104,12 @@ begin
                gaddr(a)
             end
          end else if pars[p].isvar and pars[p].isconst then begin
-            { BP 7's const: a value of the type, by its address }
+            { BP 7's const: a value of the type, by its address; an
+              untyped one, any variable }
             expression(a);
-            if istp(t) then begin
+            if t = tvoid then begin
+               if not (a.mode in [mglob, mlocal, mind]) then error(34)
+            end else if istp(t) then begin
                if not strish(a) then error(29);
                tostr(a)
             end else if (a.typ <> t) and not compatible(t, a.typ) then
@@ -2042,6 +2144,7 @@ begin
             if hasfile(t) then error(84);
             { the formal's type first: a descendant (or a pointer to
               one) goes where its ancestor is wanted, not the reverse }
+            if ischarptr(t) then topchar(a);
             if not compatible(t, a.typ) then error(29);
             if isscalar(t) then begin
                loadas(t, a);
@@ -2768,7 +2871,8 @@ begin
          mkconst(x, tchar, gchar(strbuf[1]))
       else begin
          gstrlit(x);
-         x.typ := strtype(strlen)
+         x.typ := strtype(strlen);
+         x.novar := true            { a literal: BP 7's PChar takes it }
       end;
       getsym
    end else if sy = snil then begin
@@ -2992,6 +3096,7 @@ var
    n: item;
 begin
    if isfile(x.typ) then error(54);
+   if ischarptr(x.typ) then topchar(y);
    if istp(x.typ) then begin
       { Turbo: a string, a char or a char array, cut to x's length }
       if not strish(y) then error(29);
@@ -3033,6 +3138,18 @@ begin
          mkconst(w, tint, 0);
       gload(w);
       gwrtstr(x, w, f)
+   end else if turbo and isstring(x.typ) and (typs[x.typ].lo = 0) then
+   begin
+      { BP 7: a zero-based char array written up to its #0 (all of it
+        when it has none, as TP 5.5 writes it) }
+      if sy = scolon then begin
+         getsym;
+         expression(w);
+         if host(w.typ) <> tint then error(30)
+      end else
+         mkconst(w, tint, 0);
+      gload(w);
+      gwrstr('p7_wrz  ', x, w, strcount(x.typ), f)
    end else if isstring(x.typ) then begin
       if sy = scolon then begin
          getsym;
@@ -3041,7 +3158,18 @@ begin
       end else
          mkconst(w, tint, strcount(x.typ));
       gload(w);
-      gwrstr(x, w, strcount(x.typ), f)
+      gwrstr('p7_wrs  ', x, w, strcount(x.typ), f)
+   end else if ischarptr(x.typ) then begin
+      { BP 7: a PChar written, its characters up to the #0 }
+      gload(x);
+      if sy = scolon then begin
+         getsym;
+         expression(w);
+         if host(w.typ) <> tint then error(30)
+      end else
+         mkconst(w, tint, 0);
+      gload(w);
+      gwrite('p7_wrpc ', 2, f)
    end else if x.typ = treal then begin
       gload(x);
       if sy = scolon then begin
@@ -3197,7 +3325,22 @@ begin
             writeone(x, f)
          else if text and istp(x.typ) then
             gfilestr(f, x, typs[x.typ].hi)
-         else if text then begin
+         else if text and ischarptr(x.typ) then begin
+            { BP 7: the line's characters into where the PChar points,
+              a #0 after }
+            gload(x);
+            mkconst(y, tint, maxint);
+            gload(y);
+            gwrite('p7_rdpc ', 2, f)
+         end else if text and turbo and isstring(x.typ) and
+                 (typs[x.typ].lo = 0) then begin
+            { and into a zero-based char array, as many as leave room
+              for the #0 }
+            gaddr(x);
+            mkconst(y, tint, strcount(x.typ) - 1);
+            gload(y);
+            gwrite('p7_rdpc ', 2, f)
+         end else if text then begin
             t := host(x.typ);
             if t = tint then begin
                gfilefn('p7_rdi  ', f, y, false);
@@ -3318,7 +3461,8 @@ begin
    end else if (code = 14) or (code = 15) then begin   { inc, dec }
       expect(slparen, 16);
       variable(x);
-      if not isordinal(x.typ) then error(43);
+      { an ordinal, or BP 7's PChar }
+      if not isordinal(x.typ) and not ischarptr(x.typ) then error(43);
       if x.novar then error(74);
       { its address first, so the amount's registers come after }
       gaddr(x);
@@ -3886,6 +4030,18 @@ begin
    end
 end;
 
+{ whether a goto awaits label i }
+function labused(i: integer): boolean;
+var
+   k: integer;
+   r: boolean;
+begin
+   r := false;
+   for k := 1 to pendtop do
+      if pendlab[k] = i then r := true;
+   labused := r
+end;
+
 { a loop opens: BP 7's break goes to brk, continue to cont }
 procedure openloop(brk, cont: integer);
 begin
@@ -4318,8 +4474,11 @@ begin
    end else if typs[t].form = farray then begin
       n := typs[t].hi - typs[t].lo + 1;
       if (sy = sstring) and (host(typs[t].base) = tchar) then begin
-         if strlen <> n then error(53);
-         for i := 1 to n do gdatum(1, gchar(strbuf[i]));
+         { BP 7: a zero-based one may be given fewer, #0s after }
+         if (strlen > n) or (strlen < n) and
+            not (turbo and (typs[t].lo = 0)) then error(53);
+         for i := 1 to strlen do gdatum(1, gchar(strbuf[i]));
+         gdataspace(n - strlen);
          getsym
       end else begin
          expect(slparen, 16);
@@ -4369,6 +4528,45 @@ begin
          until not more;
       expect(srbrack, 16);
       gdataset(bits)
+   end else if (typs[t].form = fproc) and turbo then begin
+      { Turbo: a procedural constant, a routine or nil }
+      if sy = snil then begin
+         gdatum(scalarsize, 0);
+         getsym
+      end else begin
+         v := declared;
+         if not (syms[v].cls in [cproc, cfunc]) or (syms[v].lev <> 0)
+         then error(28);
+         gdataaddr(0, v, 0);
+         getsym
+      end
+   end else if (typs[t].form = fpointer) and turbo and (sy = sat) then
+   begin
+      { Turbo: @v, a global variable's address, or a routine's }
+      getsym;
+      v := declared;
+      getsym;
+      if (syms[v].cls = cvar) and (syms[v].lev = 0) then begin
+         { @v, or @a[i] with constant indexes: an element's address }
+         pos := 0;
+         vt := syms[v].typ;
+         while (sy = slbrack) and (typs[vt].form = farray) do begin
+            repeat
+               getsym;
+               if typs[vt].form <> farray then error(67);
+               constant(i, lo2);
+               pos := pos + (lo2 - typs[vt].lo) *
+                      typs[typs[vt].base].size;
+               vt := typs[vt].base
+            until sy <> scomma;
+            expect(srbrack, 77)
+         end;
+         gdataaddr(syms[v].adr, 0, pos)
+      end else if (syms[v].cls in [cproc, cfunc]) and
+                  (syms[v].lev = 0) then
+         gdataaddr(0, v, 0)
+      else
+         error(28)
    end else if typs[t].form = fpointer then begin
       { Ptr(seg, ofs), the PC's, refused by name }
       if turbo and (sy = sident) then
@@ -4635,7 +4833,12 @@ begin
                getsym
             end;
             lasts := symtop;
-            if turbo and isvar and (sy <> scolon) then
+            if turbo and iscon and (sy <> scolon) then begin
+               { BP 7's untyped const parameter: by address, as an
+                 untyped var one, not assigned }
+               isvar := true;
+               t := tvoid
+            end else if turbo and isvar and (sy <> scolon) then
                { Turbo's untyped var parameter: any variable, used
                   through a cast, @ or Move }
                t := tvoid
@@ -5011,7 +5214,9 @@ begin
    { Turbo's exit comes here, its stack as at a statement }
    if turbo then glabelstmt(exitlab[level]);
    for i := scopelab[scopetop] to labtop do
-      if not labs[i].defined then error(40);
+      if not labs[i].defined then
+         { Turbo: an unused label is no error, a goto to none is }
+         if not turbo or labused(i) then error(40);
    if (fsym <> 0) and not isasm then
       if syms[fsym].cls = cfunc then
          if not syms[fsym].resset and not turbo then error(96);
@@ -5293,7 +5498,9 @@ begin
    k := 0;
    declarations(k, 0);
    for i := scopelab[scopetop] to labtop do
-      if not labs[i].defined then error(40);
+      if not labs[i].defined then
+         { Turbo: an unused label is no error, a goto to none is }
+         if not turbo or labused(i) then error(40);
    if sy <> speriod then error(13);
    gunitend
 end;
@@ -5335,6 +5542,11 @@ begin
    syms[s].typ := tchar;
    s := stdid('real     ', ctype);
    syms[s].typ := treal;
+   { BP 7's PChar, ^Char with its extended syntax }
+   s := stdid('pchar    ', ctype);
+   tpchar := newtype(fpointer, scalarsize);
+   typs[tpchar].base := tchar;
+   syms[s].typ := tpchar;
    { Turbo's 8087 types ($N+): p7's real under other names }
    s := stdid('single   ', ctype);
    syms[s].typ := treal;

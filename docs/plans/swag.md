@@ -425,9 +425,57 @@ p7's commonest refusals on the in-scope parts, with their causes:
     `clock`, alike or not.  28 of them had been `same` by chance from
     run to run.
 
-- **S4, TP 6 and 7.**  Parts TP 5.5 refuses for `asm`, `$G+` and BP 7's
-  syntax are tried with FPC `-Mtp` as their oracle, as `tests/tp7` is.
-  This milestone is smaller and comes later.
+- **S4, TP 6 and 7.**  SWAG parts that TP 5.5 refuses for TP 6 and 7's
+  syntax, held to FPC `-Mtp` as `tests/tp7` is (`swag.py fpc`).
+  Measured (2026-11-30): FPC takes 748 parts (fewer than TP: it has no
+  `Mem`, `Port` or `inline` on this host either).  189 of them are parts
+  TP 5.5 refuses, and p7 compiles 102 of those.  33 of the 189 are only
+  TP 5.5's 127-column limit.  The other 87 need:
+  - **S4a, the harness and small items:** FPC's verdict beside TP's in
+    `verdicts.txt` (the oracle is TP where TP takes a part, else FPC);
+    units that use each other through their implementations' `uses`
+    (TP allows it, compile.sh refuses: 6); `OpenString`; single cases.
+  - **S4b, `PChar` and the Strings unit** (BP 7; 9 parts): `PChar` with
+    its extended syntax (string literals and zero-based char arrays as
+    PChar, `p[i]`, `p + n`, `p - q`), and the unit's functions.
+  - **S4c, the Objects unit** (TP 6; 16 parts): TObject, TCollection,
+    TSortedCollection, TStringCollection, PString, and as far as SWAG
+    needs, streams.
+  - **S4a and S4b done (2026-11-30): 102 -> 118 of the 189.**  `tests/tp7`
+    gains `bpvarref`, `bptcaddr`, `bpelemad`, `bppchar` and `bppchar2`,
+    each printing what FPC prints:
+    - **The harness:** `swag.py fpc`, and FPC's column in
+      `verdicts.txt`.  `check` reports the TP 5.5 parts and the FPC-only
+      parts apart.
+    - **BP 7's syntax:**
+      - `{$K}` and `{$W}`;
+      - untyped `const` parameters;
+      - an unused label;
+      - `Pointer(@x)^` and `f(x)^` as variable references;
+      - typed constants holding `@v`, `@a[i, j]` and routines;
+      - a NUL in the source, as a blank.
+    - **`PChar`:**
+      - the type;
+      - string literals (which now end with a #0 in data) and
+        zero-based char arrays where a PChar is wanted;
+      - `p[i]`, `p + n`, `p - q`, `Inc`/`Dec`;
+      - Write and Readln of one.
+      A zero-based char array is written, read and taken into a string
+      expression up to its #0.  That is BP 7's way, and TP 5.5's for
+      every array without a #0 in it (TP 5.5 writes past one).  A
+      zero-based array typed constant may be given fewer characters.
+    - **The Strings unit:** all of BP 7's, in Pascal on PChar
+      (`units/strings.pas`).
+    - **Left for later:** units that use each other through their
+      implementations (TP allows the cycle, p7 reads one stream of unit
+      texts: 6 parts, which need Objects too); FPC's own leniencies
+      (Inc of a pointer, strings past their type's length, `$apptype`).
+  - Refused still: what FPC takes here but is the PC (`{$L}`,
+    `SwapVectors`, `interrupt`, `Ptr`, `GetIntVec`).  Out of scope:
+    SysUtils (Delphi's) and Turbo Vision (Views, Menus, Drivers: an
+    application framework, not the language).
+  - Runs, as S3, against FPC's programs, once compiling is done: its
+    reals are written in its own format, so those are compared apart.
 
 Not planned, by ruling (2026-11-30): the PC.  p7 carries Pascal the
 language, on SLOW-32 and, through pasc370, on MVS.  It does not carry

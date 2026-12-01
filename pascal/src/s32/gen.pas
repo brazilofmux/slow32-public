@@ -1768,6 +1768,18 @@ begin
    else write(obj, '.Lp', syms[s].adr:1)
 end;
 
+{ a typed constant's pointer: the address of global variable adr, off
+  bytes in, or of routine s's code when s > 0 }
+procedure gdataaddr(adr, s, off: integer);
+begin
+   if not quietdata then begin
+      write(obj, '        .word ');
+      if s > 0 then wproc(s) else wglob(adr);
+      if off <> 0 then write(obj, '+', off:1);
+      writeln(obj)
+   end
+end;
+
 { call routine s, whose body is at level body, its argument words in
   r11 up }
 procedure gcall(s, body, save, mark: integer);
@@ -2770,6 +2782,8 @@ begin
          write(obj, ', ');
       write(obj, gchar(strbuf[i]):1)
    end;
+   { Turbo: a #0 after, so that the literal is a PChar too }
+   if turbo then write(obj, ', 0');
    writeln(obj);
    writeln(obj, '        .text');
    x.mode := mglob;
@@ -2931,13 +2945,15 @@ begin
 end;
 
 { write(f, x: w), x a string of n characters, w loaded above x }
-procedure gwrstr(var x, w: item; n: integer; var f: item);
+{ write(f, x: w), x a char array of n: o, p7_wrs (all of it) or p7_wrz
+  (up to a #0, BP 7's zero-based arrays) }
+procedure gwrstr(o: opname; var x, w: item; n: integer; var f: item);
 begin
    gaddrto(3, x);
    loadimm(4, n);
    emitr('add     ', 5, w.r, 0);
    gfaddr(6, f);
-   gcallrt('p7_wrs  ');
+   gcallrt(o);
    freereg(w.r);
    gfree(x)
 end;

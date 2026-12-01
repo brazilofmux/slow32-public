@@ -232,6 +232,7 @@ begin
       until done;
       if srcpos <= srclen then begin
          ch := srcline[srcpos];
+         if turbo and (ord(ch) = 0) then ch := ' ';   { TP: a blank }
          srcpos := srcpos + 1
       end else begin
          { the line end.  A line is counted only if more follows:
@@ -331,8 +332,8 @@ begin
                (c <> 'f') and (c <> 'l') and
                (c <> 'o') and (c <> 'g') and
                (c <> 'p') and (c <> 't') and (c <> 'x') and
-               (c <> 'y') then
-      error(109)       { the letters of TP 7, the last five its own }
+               (c <> 'y') and (c <> 'k') and (c <> 'w') then
+      error(109)       { the letters of TP 7 and BP 7 }
 end;
 
 { A comment starting with '$' holds options.  Switches are letters

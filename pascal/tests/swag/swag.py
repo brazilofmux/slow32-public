@@ -4,6 +4,8 @@
   swag.py split          cut each file into its programs and units
   swag.py tp [DIR...]    compile each part with TP 5.5 (dos-monster)
   swag.py p7 [DIR...]    compile each part with p7 --tp
+  swag.py fpc [DIR...]   compile each part with fpc -Mtp, the oracle for
+                         TP 6 and 7 (docs/plans/swag.md, S4)
   swag.py report [N]     the two side by side, p7's N commonest refusals
   swag.py run [DIR...]   run each program both take, no input, under TP
                          (dos-monster) and p7 (the DBT); compare output
@@ -189,6 +191,34 @@ def tp_group(g, names, work):
     return res
 
 
+def fpc_group(g, names, work):
+    """FPC in TP mode, compiling only (-s: no assembler, no linker);
+    units found beside the parts"""
+    fresh(work, g, False)
+    for f in os.listdir(work):              # FPC looks for unit.pas
+        if f.endswith('.PAS'):
+            os.rename(os.path.join(work, f),
+                      os.path.join(work, f[:-4].lower() + '.pas'))
+    res = []
+    for name in names:
+        rel = g + '/' + name
+        try:
+            r = subprocess.run(['fpc', '-Mtp', '-s', '-vq0', '-Fu.',
+                                name.lower() + '.pas'], cwd=work,
+                               capture_output=True, timeout=120)
+            out = (r.stdout + r.stderr).decode('latin-1')
+        except subprocess.TimeoutExpired:
+            res.append({'file': rel, 'fpc': 'timeout'})
+            continue
+        if r.returncode == 0:
+            res.append({'file': rel, 'fpc': 'ok'})
+        else:
+            m = re.search(r'(Error|Fatal): (.*)', out)
+            res.append({'file': rel, 'fpc': 'error',
+                        'msg': m.group(2)[:200] if m else out[-200:]})
+    return res
+
+
 def p7_group(g, names, work):
     fresh(work, g, False)
     env = dict(os.environ, P7=os.environ.get('P7', P7 + '/out/p7'))
@@ -225,7 +255,7 @@ def sweep(kind, dirs):
             shutil.copy(TP55 + '/TPC.EXE', w)
             shutil.copy(TP55 + '/TURBO.TPL', w)
         works.append(w)
-    one = tp_group if kind == 'tp' else p7_group
+    one = {'tp': tp_group, 'p7': p7_group, 'fpc': fpc_group}[kind]
     def job(i):
         return [r for k in range(i, len(fs), JOBS)
                 for r in one(fs[k][0], fs[k][1], works[i])]
@@ -263,19 +293,24 @@ def x86(f):
 
 
 def verdicts():
-    """part -> (tp, p7, class) from this sweep"""
+    """part -> (tp, fpc, p7, class) from this sweep: the oracle is TP
+    5.5 where it takes the part, else FPC -Mtp (TP 6 and 7, S4)"""
     tp, p7 = load('tp'), load('p7')
+    fp = load('fpc') if os.path.exists(os.path.join(OUT, 'fpc.jsonl')) \
+        else {}
     v = {}
     for f in tp:
         t = 'ok' if tp[f]['tp'] == 'ok' else 'no'
+        b = 'ok' if fp.get(f, {}).get('fpc') == 'ok' else 'no'
         q = 'ok' if p7.get(f, {}).get('p7') == 'ok' else 'no'
-        if t == 'ok' and q == 'no':
+        oracle = t == 'ok' or b == 'ok'
+        if oracle and q == 'no':
             c = 'pc' if PCMSG in p7[f].get('msg', '') else 'gap'
-        elif t == 'no' and q == 'ok':
+        elif not oracle and q == 'ok':
             c = 'extra'
         else:
             c = '-'
-        v[f] = (t, q, c)
+        v[f] = (t, b, q, c)
     return v
 
 
@@ -284,6 +319,8 @@ def check(update):
         split()
     if not os.path.exists(os.path.join(OUT, 'tp.jsonl')):
         sweep('tp', [])
+    if not os.path.exists(os.path.join(OUT, 'fpc.jsonl')):
+        sweep('fpc', [])
     sweep('p7', [])
     v = verdicts()
     old = {}
@@ -291,20 +328,27 @@ def check(update):
         for l in open(VERDICTS):
             if l.startswith('#') or not l.strip():
                 continue
-            f, t, q, c = l.split()
-            old[f] = (t, q, c)
-    worse = [f for f in v if f in old and old[f][1] == 'ok' and
-             v[f][1] == 'no' and v[f][0] == 'ok']
-    better = [f for f in v if f in old and old[f][1] == 'no' and
-              v[f][1] == 'ok' and v[f][0] == 'ok']
-    extra = [f for f in v if v[f][2] == 'extra' and
-             (f not in old or old[f][2] != 'extra')]
+            w = l.split()
+            if len(w) == 4:                   # before FPC's column
+                w = [w[0], w[1], 'no', w[2], w[3]]
+            old[w[0]] = tuple(w[1:])
+    ok = lambda x: x[0] == 'ok' or x[1] == 'ok'
+    worse = [f for f in v if f in old and old[f][2] == 'ok' and
+             v[f][2] == 'no' and ok(v[f])]
+    better = [f for f in v if f in old and old[f][2] == 'no' and
+              v[f][2] == 'ok' and ok(v[f])]
+    extra = [f for f in v if v[f][3] == 'extra' and
+             (f not in old or old[f][3] != 'extra')]
     from collections import Counter
-    c = Counter(x[2] for x in v.values() if x[0] == 'ok')
-    print('swag: TP takes %d parts; p7 takes %d; refused: %d the PC\'s, '
-          '%d gaps' % (sum(x[0] == 'ok' for x in v.values()),
-                       sum(x[0] == 'ok' and x[1] == 'ok'
-                           for x in v.values()), c['pc'], c['gap']))
+    for name, sel in (('TP 5.5', lambda x: x[0] == 'ok'),
+                      ('FPC -Mtp alone (TP 6, 7)',
+                       lambda x: x[0] != 'ok' and x[1] == 'ok')):
+        part = [x for x in v.values() if sel(x)]
+        c = Counter(x[3] for x in part)
+        print('swag: %s takes %d parts; p7 takes %d; refused: %d the '
+              'PC\'s, %d gaps' % (name, len(part),
+                                  sum(x[2] == 'ok' for x in part),
+                                  c['pc'], c['gap']))
     for f in worse:
         print('WORSE  ' + f)
     for f in better:
@@ -313,11 +357,11 @@ def check(update):
         print('extra  %s (TP refuses it)' % f)
     if update:
         with open(VERDICTS, 'w') as o:
-            o.write('# swag.py check: part, TP 5.5, p7, class (pc: '
-                    'refused as the PC\'s;\n# gap: TP takes it, p7 '
-                    'should; extra: p7 takes what TP refuses)\n')
+            o.write('# swag.py check: part, TP 5.5, FPC -Mtp, p7, class '
+                    '(pc: refused as the PC\'s;\n# gap: TP or FPC takes '
+                    'it, p7 should; extra: p7 takes what both refuse)\n')
             for f in sorted(v):
-                o.write('%s %s %s %s\n' % ((f,) + v[f]))
+                o.write('%s %s %s %s %s\n' % ((f,) + v[f]))
         print('swag: verdicts recorded')
     elif worse:
         sys.exit(1)
@@ -639,7 +683,7 @@ if __name__ == '__main__':
         sys.exit(__doc__)
     if sys.argv[1] == 'split':
         split()
-    elif sys.argv[1] in ('tp', 'p7'):
+    elif sys.argv[1] in ('tp', 'p7', 'fpc'):
         sweep(sys.argv[1], sys.argv[2:])
     else:
         sys.exit(__doc__)
