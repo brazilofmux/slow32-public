@@ -6101,7 +6101,7 @@ pli_math:                               # @pli_math
 	ldw r17, r1+4
 	ldw r16, r1+0
 	addi r1, r0, 30
-	bgtu r3, r1, .LBB47_65
+	bgtu r3, r1, .LBB47_66
 .LBB47_1:
 	add r15, r8, r0
 	add r14, r7, r0
@@ -6167,7 +6167,7 @@ pli_math:                               # @pli_math
 	jal r31, strtod
 	add r16, r1, r0
 	add r17, r2, r0
-	jal r0, .LBB47_65
+	jal r0, .LBB47_66
 .LBB47_6:
 	lui r1, %hi(.LCPI47_2)
 	addi r1, r1, %lo(.LCPI47_2)
@@ -6181,7 +6181,7 @@ pli_math:                               # @pli_math
 	fdiv.d r4, r4, r6
 	add r3, r4, r0
 	add r4, r5, r0
-	jal r0, .LBB47_42
+	jal r0, .LBB47_43
 .LBB47_7:
 	fabs.d r6, r12
 	lui r1, %hi(.LCPI47_3)
@@ -6214,7 +6214,7 @@ pli_math:                               # @pli_math
 	ldw r7, r1+4
 	ldw r6, r1+0
 	fmul.d r16, r4, r6
-	jal r0, .LBB47_65
+	jal r0, .LBB47_66
 .LBB47_10:
 	add r3, r12, r0
 	add r4, r13, r0
@@ -6365,7 +6365,7 @@ pli_math:                               # @pli_math
 	add r4, r1, r0
 	add r5, r2, r0
 	fdiv.d r16, r12, r4
-	jal r0, .LBB47_65
+	jal r0, .LBB47_66
 .LBB47_25:
 	add r3, r12, r0
 	add r4, r13, r0
@@ -6430,7 +6430,7 @@ pli_math:                               # @pli_math
 	add r5, r14, r0
 	add r6, r15, r0
 	jal r31, atan2
-	jal r0, .LBB47_44
+	jal r0, .LBB47_45
 .LBB47_33:
 	add r3, r12, r0
 	add r4, r13, r0
@@ -6461,19 +6461,24 @@ pli_math:                               # @pli_math
 .LBB47_37:
 	feq.d r1, r12, r16
 	xori r1, r1, 1
-	bne r1, r0, .LBB47_54
+	bne r1, r0, .LBB47_40
 .LBB47_38:
-	fle.d r1, r14, r16
+	flt.d r1, r14, r16
 	xori r1, r1, 1
-	bne r1, r0, .LBB47_54
+	bne r1, r0, .LBB47_40
 .LBB47_39:
 	lui r7, %hi(.L.str.21)
 	addi r7, r7, %lo(.L.str.21)
 	addi r3, r0, 8
 	addi r4, r0, 1553
 	add r5, r11, r0
-	jal r0, .LBB47_53
+	add r6, r0, r0
+	jal r31, pli_raise
 .LBB47_40:
+	feq.d r1, r12, r16
+	bne r1, r0, .LBB47_66
+	jal r0, .LBB47_55
+.LBB47_41:
 	add r3, r12, r0
 	add r4, r13, r0
 	ldw r17, sp+84
@@ -6486,10 +6491,10 @@ pli_math:                               # @pli_math
 	ldw lr, sp+0
 	addi sp, sp, 112
 	jal r0, tanh
-.LBB47_41:
+.LBB47_42:
 	add r3, r12, r0
 	add r4, r13, r0
-.LBB47_42:
+.LBB47_43:
 	ldw r17, sp+84
 	ldw r16, sp+88
 	ldw r15, sp+92
@@ -6500,11 +6505,11 @@ pli_math:                               # @pli_math
 	ldw lr, sp+0
 	addi sp, sp, 112
 	jal r0, cos
-.LBB47_43:
+.LBB47_44:
 	add r3, r12, r0
 	add r4, r13, r0
 	jal r31, atan
-.LBB47_44:
+.LBB47_45:
 	add r4, r1, r0
 	add r5, r2, r0
 	lui r1, %hi(.LCPI47_1)
@@ -6517,8 +6522,8 @@ pli_math:                               # @pli_math
 	ldw r7, r1+4
 	ldw r6, r1+0
 	fdiv.d r16, r4, r6
-	jal r0, .LBB47_65
-.LBB47_45:
+	jal r0, .LBB47_66
+.LBB47_46:
 	add r3, r12, r0
 	add r4, r13, r0
 	ldw r17, sp+84
@@ -6531,7 +6536,7 @@ pli_math:                               # @pli_math
 	ldw lr, sp+0
 	addi sp, sp, 112
 	jal r0, atan
-.LBB47_46:
+.LBB47_47:
 	fabs.d r6, r12
 	lui r1, %hi(.LCPI47_3)
 	addi r1, r1, %lo(.LCPI47_3)
@@ -6539,8 +6544,8 @@ pli_math:                               # @pli_math
 	ldw r8, r1+0
 	flt.d r1, r8, r6
 	xori r1, r1, 1
-	bne r1, r0, .LBB47_48
-.LBB47_47:
+	bne r1, r0, .LBB47_49
+.LBB47_48:
 	lui r7, %hi(.L.str.15)
 	addi r7, r7, %lo(.L.str.15)
 	addi r3, r0, 8
@@ -6549,7 +6554,7 @@ pli_math:                               # @pli_math
 	add r4, r1, r0
 	add r6, r0, r0
 	jal r31, pli_raise
-.LBB47_48:
+.LBB47_49:
 	add r3, r12, r0
 	add r4, r13, r0
 	ldw r17, sp+84
@@ -6562,28 +6567,29 @@ pli_math:                               # @pli_math
 	ldw lr, sp+0
 	addi sp, sp, 112
 	jal r0, asin
-.LBB47_49:
-	flt.d r1, r12, r14
-	jal r0, .LBB47_64
 .LBB47_50:
-	feq.d r1, r12, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_54
+	flt.d r1, r12, r14
+	jal r0, .LBB47_65
 .LBB47_51:
-	fle.d r1, r14, r16
-	xori r1, r1, 1
+	feq.d r11, r12, r16
+	xori r1, r11, 1
 	bne r1, r0, .LBB47_54
 .LBB47_52:
+	flt.d r1, r14, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_54
+.LBB47_53:
 	lui r7, %hi(.L.str.21)
 	addi r7, r7, %lo(.L.str.21)
 	addi r3, r0, 8
 	addi r1, r0, 1553
 	add r5, r4, r0
 	add r4, r1, r0
-.LBB47_53:
 	add r6, r0, r0
 	jal r31, pli_raise
 .LBB47_54:
+	bne r11, r0, .LBB47_66
+.LBB47_55:
 	add r3, r12, r0
 	add r4, r13, r0
 	add r5, r14, r0
@@ -6598,15 +6604,15 @@ pli_math:                               # @pli_math
 	ldw lr, sp+0
 	addi sp, sp, 112
 	jal r0, pow
-.LBB47_55:
+.LBB47_56:
 	feq.d r1, r12, r16
 	xori r1, r1, 1
-	bne r1, r0, .LBB47_58
-.LBB47_56:
+	bne r1, r0, .LBB47_59
+.LBB47_57:
 	feq.d r1, r14, r16
 	xori r1, r1, 1
-	bne r1, r0, .LBB47_58
-.LBB47_57:
+	bne r1, r0, .LBB47_59
+.LBB47_58:
 	lui r7, %hi(.L.str.18)
 	addi r7, r7, %lo(.L.str.18)
 	addi r3, r0, 8
@@ -6615,7 +6621,7 @@ pli_math:                               # @pli_math
 	add r4, r1, r0
 	add r6, r0, r0
 	jal r31, pli_raise
-.LBB47_58:
+.LBB47_59:
 	add r3, r12, r0
 	add r4, r13, r0
 	add r5, r14, r0
@@ -6630,7 +6636,7 @@ pli_math:                               # @pli_math
 	ldw lr, sp+0
 	addi sp, sp, 112
 	jal r0, atan2
-.LBB47_59:
+.LBB47_60:
 	flt.d r1, r12, r16
 	fneg.d r4, r12
 	xor r3, r5, r13
@@ -6640,12 +6646,12 @@ pli_math:                               # @pli_math
 	xor r3, r4, r12
 	and r1, r3, r1
 	xor r16, r12, r1
-	jal r0, .LBB47_65
-.LBB47_60:
+	jal r0, .LBB47_66
+.LBB47_61:
 	feq.d r1, r14, r16
 	xori r1, r1, 1
-	bne r1, r0, .LBB47_62
-.LBB47_61:
+	bne r1, r0, .LBB47_63
+.LBB47_62:
 	addi r3, r0, 6
 	addi r1, r0, 320
 	add r5, r4, r0
@@ -6653,7 +6659,7 @@ pli_math:                               # @pli_math
 	add r6, r0, r0
 	add r7, r0, r0
 	jal r31, pli_raise
-.LBB47_62:
+.LBB47_63:
 	fdiv.d r4, r12, r14
 	add r3, r4, r0
 	add r4, r5, r0
@@ -6662,10 +6668,10 @@ pli_math:                               # @pli_math
 	add r5, r2, r0
 	fmul.d r4, r14, r4
 	fsub.d r16, r12, r4
-	jal r0, .LBB47_65
-.LBB47_63:
-	flt.d r1, r14, r12
+	jal r0, .LBB47_66
 .LBB47_64:
+	flt.d r1, r14, r12
+.LBB47_65:
 	xor r3, r13, r15
 	sub r1, r0, r1
 	and r3, r3, r1
@@ -6673,7 +6679,7 @@ pli_math:                               # @pli_math
 	xor r3, r12, r14
 	and r1, r3, r1
 	xor r16, r14, r1
-.LBB47_65:
+.LBB47_66:
 	add r1, r16, r0
 	add r2, r17, r0
 	ldw r17, sp+84
@@ -6686,11 +6692,11 @@ pli_math:                               # @pli_math
 	ldw lr, sp+0
 	addi sp, sp, 112
 	jalr r0, r31, 0
-.LBB47_66:
+.LBB47_67:
 	flt.d r1, r12, r16
 	xori r1, r1, 1
-	bne r1, r0, .LBB47_68
-.LBB47_67:
+	bne r1, r0, .LBB47_69
+.LBB47_68:
 	add r3, r12, r0
 	add r4, r13, r0
 	ldw r17, sp+84
@@ -6703,7 +6709,7 @@ pli_math:                               # @pli_math
 	ldw lr, sp+0
 	addi sp, sp, 112
 	jal r0, ceil
-.LBB47_68:
+.LBB47_69:
 	add r3, r12, r0
 	add r4, r13, r0
 	ldw r17, sp+84
@@ -6728,31 +6734,31 @@ pli_math:                               # @pli_math
 	.word	.LBB47_22
 	.word	.LBB47_11
 	.word	.LBB47_33
-	.word	.LBB47_41
+	.word	.LBB47_42
 	.word	.LBB47_25
-	.word	.LBB47_46
+	.word	.LBB47_47
 	.word	.LBB47_15
-	.word	.LBB47_45
+	.word	.LBB47_46
 	.word	.LBB47_10
 	.word	.LBB47_14
-	.word	.LBB47_40
+	.word	.LBB47_41
 	.word	.LBB47_7
 	.word	.LBB47_21
 	.word	.LBB47_6
 	.word	.LBB47_27
-	.word	.LBB47_43
-	.word	.LBB47_55
+	.word	.LBB47_44
+	.word	.LBB47_56
 	.word	.LBB47_29
 	.word	.LBB47_35
-	.word	.LBB47_50
-	.word	.LBB47_59
-	.word	.LBB47_67
-	.word	.LBB47_68
-	.word	.LBB47_66
-	.word	.LBB47_5
+	.word	.LBB47_51
 	.word	.LBB47_60
-	.word	.LBB47_63
-	.word	.LBB47_49
+	.word	.LBB47_68
+	.word	.LBB47_69
+	.word	.LBB47_67
+	.word	.LBB47_5
+	.word	.LBB47_61
+	.word	.LBB47_64
+	.word	.LBB47_50
 	.size	.LJTI47_0, 124
                                         # -- End function
 	.text
@@ -22029,8 +22035,8 @@ pli_sysprint:
 
 	.type	.L.str.21,@object               # @.str.21
 .L.str.21:
-	.asciz	"zero to a power not positive (G 9.4.2.15)"
-	.size	.L.str.21, 42
+	.asciz	"zero to a negative power (G 9.4.2.15)"
+	.size	.L.str.21, 38
 
 	.type	.L.str.22,@object               # @.str.22
 .L.str.22:
