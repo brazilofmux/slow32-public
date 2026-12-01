@@ -2,6 +2,7 @@
  * procedure calls, statements, and the backend's entry, hl_func. */
 
 static int ret_hidden(Ast *proc);
+static void dyn_var(Sym *s);
 static int same_type(PTy a, PTy b);
 
 /* --- built-in functions (G 9.5.4) ----------------------------------- */
@@ -91,7 +92,7 @@ static int struct_same(Sym *a, Sym *b) {
 
 /* a loop over an array's n elements, its index (from 0) a HIR value
  * the body is given */
-static void elem_loop(int n, void (*body)(int, void *), void *cx) {
+static void elem_loop(int nv, void (*body)(int, void *), void *cx) {
     int islot;
     int bhead;
     int bbody;
@@ -105,7 +106,7 @@ static void elem_loop(int n, void (*body)(int, void *), void *cx) {
     goto_blk(bhead);
     begin_blk(bhead);
     i = hi_emit(HI_LOAD, TY_INT, islot, -1, 0, NULL);
-    hi_emit(HI_BRC, TY_VOID, bin(HI_SLT, i, iconst(n)), bbody, bexit, NULL);
+    hi_emit(HI_BRC, TY_VOID, bin(HI_SLT, i, nv), bbody, bexit, NULL);
     begin_blk(bbody);
     i = hi_emit(HI_LOAD, TY_INT, islot, -1, 0, NULL);
     body(i, cx);
@@ -116,9 +117,9 @@ static void elem_loop(int n, void (*body)(int, void *), void *cx) {
 }
 
 static int elem_at(Sym *s, int i) {
-    int sz;
-    sz = s->ty.k == TK_STRUCT ? s->size : ty_bytes(s->ty);
-    return bin(HI_ADD, base_addr(s), sz == 1 ? i : bin(HI_MUL, i, iconst(sz)));
+    int base;
+    base = base_addr(s);
+    return bin(HI_ADD, base, vmul(i, elem_bytes_v(s)));
 }
 
 /* SUM and PROD's accumulation */
@@ -154,8 +155,10 @@ static int aggregate_bif(Ast *e, Val *r) {
             return 1;
         }
         d = d - 1;
-        *r = v_arith(iconst(n[0] == 'L' ? s->lo[d] : n[0] == 'H' ? s->lo[d] + s->ext[d] - 1 : s->ext[d]),
-                     ty_fixbin(INT_P));
+        if (s->dyn) sym_addr(major_of(s));     /* an up-level one's bounds, loaded */
+        if (n[0] == 'L') *r = v_arith(dim_lo(s, d), ty_fixbin(INT_P));
+        else if (n[0] == 'H') *r = v_arith(addi(bin(HI_ADD, dim_lo(s, d), dim_ext(s, d)), -1), ty_fixbin(INT_P));
+        else *r = v_arith(dim_ext(s, d), ty_fixbin(INT_P));
         return 1;
     }
     if (strcmp(n, "SUM") == 0 || strcmp(n, "PROD") == 0) {
@@ -173,7 +176,7 @@ static int aggregate_bif(Ast *e, Val *r) {
         c.op = n[0] == 'S' ? T_PLUS : T_STAR;
         c.acc = frame_alloc(ty_bytes(c.rt), 4);
         store_at(c.acc, c.rt, v_deck(n[0] == 'S' ? 0 : 1, ty_fixdec(1, 0)), NULL);
-        elem_loop(sym_nelem(s), acc_body, &c);
+        elem_loop(nelem_v(s), acc_body, &c);
         *r = load_at(c.acc, c.rt, NULL);
         return 1;
     }
@@ -716,23 +719,31 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
             continue;
         }
         if (ps->ndim > 0) {
-            /* an array parameter: the same array, connected */
+            /* an array parameter: an array of its element type, its
+             * bounds the parameter's or, for (*), whatever they are --
+             * passed after its address */
             Sym *s;
             int k;
-            s = a->k == E_REF ? lookup(cur_env, a->s) : NULL;
-            if (!s || s->kind != SK_VAR || a->hasargs || s->ndim != ps->ndim || !same_type(s->ty, ps->ty)) {
-                sprintf(m, "argument %d of %s must be an array like parameter %s (P3 makes dummies of arrays)", i + 1, p->name, ps->name);
+            s = whole_array(a);
+            if (!s || s->ndim != ps->ndim || !same_type(s->ty, ps->ty)) {
+                sprintf(m, "argument %d of %s must be an array like parameter %s (no dummy arrays in Subset G)", i + 1, p->name, ps->name);
                 w_error(m);
                 slots[ns++] = iconst(0);
                 continue;
             }
-            for (k = 0; k < s->ndim; k++)
+            if (ns + 2 + 2 * s->ndim > 64) { w_error("too many arguments"); return v_bad(); }
+            for (k = 0; k < s->ndim && !ps->dimstar && !s->dyn; k++)
                 if (s->lo[k] != ps->lo[k] || s->ext[k] != ps->ext[k]) {
                     sprintf(m, "argument %d of %s has other bounds than parameter %s", i + 1, p->name, ps->name);
                     w_error(m);
                     break;
                 }
-            slots[ns++] = sym_addr(s);
+            slots[ns++] = base_addr(s);
+            for (k = 0; ps->dimstar && k < s->ndim; k++) {
+                slots[ns++] = dim_lo(s, k);
+                slots[ns++] = dim_ext(s, k);
+            }
+            if (len_dyn(ps)) slots[ns++] = len_dyn(s) ? s->lenv : iconst(s->ty.len);
             continue;
         }
         /* by reference when the argument is a variable of the
@@ -852,6 +863,7 @@ static void block_init(Blk *b) {
         s = v[n];
         if (s->kind != SK_VAR || s->sc != SC_AUTO) continue;
         if (s->ty.k == TK_STRUCT) { init_auto_members(s); continue; }
+        if (s->dyn || s->dynlen) dyn_var(s);
         if (s->ty.k == TK_CHAR && !s->ty.var) {
             /* nothing: an uninitialized CHARACTER is undefined */
         }
@@ -1107,7 +1119,7 @@ static void put_struct(int f, Sym *s, int addr) {
             c.m = m;
             c.base = a;
             c.f = f;
-            elem_loop(own_nelem(m), put_str_elem, &c);
+            elem_loop(iconst(own_nelem(m)), put_str_elem, &c);
         } else put_struct(f, m, a);
     }
 }
@@ -1135,7 +1147,7 @@ static void put_items(int f, Ast *a) {
             PutArr c;
             c.s = arr;
             c.f = f;
-            elem_loop(sym_nelem(arr), put_elem, &c);
+            elem_loop(nelem_v(arr), put_elem, &c);
         } else {
             Val x;
             x = ex(a);
@@ -1232,19 +1244,30 @@ static void assign_array(Sym *ts, Ast *src) {
             w_error("an array assigned an array: the two are described alike in Subset G (G App. D.7.2 item 12)");
             return;
         }
-        for (k = 0; k < ss->ndim; k++)
+        for (k = 0; k < ss->ndim && !ss->dyn && !ts->dyn; k++)
             if (ss->lo[k] != ts->lo[k] || ss->ext[k] != ts->ext[k]) {
                 w_error("an array assigned an array: the bounds are the same in Subset G (G App. D.7.2 item 12)");
                 return;
             }
-        call3("memmove", base_addr(ts), base_addr(ss), iconst(sym_bytes(ts)));
+        {
+            int dst;
+            dst = base_addr(ts);
+            call3("memmove", dst, base_addr(ss), vmul(nelem_v(ts), elem_bytes_v(ts)));
+        }
         return;
     }
     c.s = ts;
     c.x = ex(src);
     wl_line = src->line;
     if (c.x.t.k == TK_FIXDEC) dec_addr(&c.x);
-    elem_loop(sym_nelem(ts), asg_elem, &c);
+    elem_loop(nelem_v(ts), asg_elem, &c);
+}
+
+static int blk_has_dyn(Blk *b) {
+    Sym *s;
+    for (s = b->syms; s; s = s->next)
+        if (s->kind == SK_VAR && s->sc == SC_AUTO && (s->dyn || s->dynlen)) return 1;
+    return 0;
 }
 
 static void w_stmt1(Ast *s);
@@ -1286,10 +1309,13 @@ static void w_stmt1(Ast *s) {
         return;
     case S_BEGIN: {
         Blk *save;
+        int sp0;
         save = cur_env;
         cur_env = s->blk;
+        sp0 = blk_has_dyn(s->blk) ? hi_emit(HI_GETSP, TY_INT, -1, -1, 0, NULL) : -1;
         block_init(s->blk);
         w_stmts(s->body);
+        if (sp0 >= 0 && cur_live) hi_emit(HI_SETSP, TY_INT, sp0, -1, 0, NULL);
         cur_env = save;
         return;
     }
@@ -1396,6 +1422,52 @@ static void w_stmt1(Ast *s) {
 
 /* --- the procedure's entry ------------------------------------------ */
 
+/* a variable kept in the up-level area by reference: its address, its
+ * bounds, its length (G 4.x; the layout uplevel_layout made) */
+static void up_store(Sym *s) {
+    int d;
+    hi_emit(HI_STORE, TY_INT, addi(cur_up, s->upoff), s->addr, 0, NULL);
+    for (d = 0; s->dyn && d < s->ndim; d++) {
+        hi_emit(HI_STORE, TY_INT, addi(cur_up, s->upoff + 4 + 8 * d), s->lov[d], 0, NULL);
+        hi_emit(HI_STORE, TY_INT, addi(cur_up, s->upoff + 8 + 8 * d), s->extv[d], 0, NULL);
+    }
+    if (len_dyn(s))
+        hi_emit(HI_STORE, TY_INT, addi(cur_up, s->upoff + 4 + (s->dyn ? 8 * s->ndim : 0)), s->lenv, 0, NULL);
+}
+
+/* An AUTOMATIC with extents known at run time, as its block is
+ * entered: bounds and length evaluated, in declaration order, and its
+ * storage taken from the stack (the procedure's end, or its BEGIN
+ * block's, gives it back). */
+static void dyn_var(Sym *s) {
+    int d;
+    int bytes;
+    int sp;
+    wl_line = s->line;
+    for (d = 0; s->dyn && d < s->ndim; d++) {
+        int lo;
+        int hi;
+        lo = s->lox[d] ? to_int(ex(s->lox[d])) : iconst(1);
+        hi = to_int(ex(s->hix[d]));
+        s->lov[d] = lo;
+        /* an upper bound below the lower: no elements */
+        s->extv[d] = addi(bin(HI_SUB, hi, lo), 1);
+        s->extv[d] = bin(HI_AND, s->extv[d], bin(HI_XOR, bin(HI_SRA, s->extv[d], iconst(31)), iconst(-1)));
+    }
+    if (s->dynlen) {
+        int n;
+        n = to_int(ex(s->lenx));
+        /* a negative length is 0 (G 4.x) */
+        s->lenv = bin(HI_AND, n, bin(HI_XOR, bin(HI_SRA, n, iconst(31)), iconst(-1)));
+    }
+    bytes = vmul(nelem_v(s), elem_bytes_v(s));
+    sp = hi_emit(HI_GETSP, TY_INT, -1, -1, 0, NULL);
+    sp = bin(HI_SUB, sp, bin(HI_AND, addi(bytes, 7), iconst(-8)));
+    hi_emit(HI_SETSP, TY_INT, sp, -1, 0, NULL);
+    s->addr = sp;
+    if (s->upoff) up_store(s);
+}
+
 /* Every AUTOMATIC variable of the procedure, its BEGIN blocks' too, in
  * the entry block, where its address dominates every use. */
 static void frame_vars(Blk *b) {
@@ -1403,6 +1475,7 @@ static void frame_vars(Blk *b) {
     for (s = b->syms; s; s = s->next)
         if (s->kind == SK_VAR && s->sc == SC_AUTO) {
             sym_fresh(s);
+            if (s->dyn || s->dynlen) continue;          /* on block entry */
             if (s->upoff) { s->addr = addi(cur_up, s->upoff); continue; }
             s->addr = frame_alloc(sym_bytes(s) > 0 ? sym_bytes(s) : 1, sym_align(s));
         }
@@ -1454,6 +1527,15 @@ static int proc_params(Ast *proc) {
         sym_fresh(s);
         s->addr = hi_emit(HI_PARAM, TY_INT, -1, -1, slot, NULL);
         slot = slot + 1;
+        if (s->dimstar) {
+            /* (*) bounds: each dimension's lower bound and extent */
+            int d;
+            for (d = 0; d < s->ndim; d++) {
+                s->lov[d] = hi_emit(HI_PARAM, TY_INT, -1, -1, slot, NULL);
+                s->extv[d] = hi_emit(HI_PARAM, TY_INT, -1, -1, slot + 1, NULL);
+                slot = slot + 2;
+            }
+        }
         if (s->ty.k == TK_CHAR && s->ty.len < 0) {
             s->lenv = hi_emit(HI_PARAM, TY_INT, -1, -1, slot, NULL);
             slot = slot + 1;
@@ -1499,9 +1581,7 @@ static void lower_proc(Node *fn, Ast *proc) {
         for (a = proc->args; a; a = a->next, i++) {
             s = param_sym(proc->blk, i);
             if (!s || !s->upoff) continue;
-            hi_emit(HI_STORE, TY_INT, addi(cur_up, s->upoff), s->addr, 0, NULL);
-            if (s->ty.k == TK_CHAR && s->ty.len < 0)
-                hi_emit(HI_STORE, TY_INT, addi(cur_up, s->upoff + 4), s->lenv, 0, NULL);
+            up_store(s);
         }
     }
     frame_vars(proc->blk);

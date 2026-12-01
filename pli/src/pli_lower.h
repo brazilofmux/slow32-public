@@ -240,6 +240,40 @@ static int sym_align(Sym *s) {
     return s->ty.k == TK_STRUCT ? s->align : ty_align(s->ty);
 }
 
+/* --- extents, constant or known at run time -------------------------- */
+
+static int vmul(int a, int b) {
+    if (h_kind[a] == HI_ICONST && h_kind[b] == HI_ICONST) return iconst(h_val[a] * h_val[b]);
+    if (h_kind[a] == HI_ICONST && h_val[a] == 1) return b;
+    if (h_kind[b] == HI_ICONST && h_val[b] == 1) return a;
+    return bin(HI_MUL, a, b);
+}
+
+static int dim_lo(Sym *s, int d) { return s->dyn ? s->lov[d] : iconst(s->lo[d]); }
+static int dim_ext(Sym *s, int d) { return s->dyn ? s->extv[d] : iconst(s->ext[d]); }
+
+/* a string element's length known at run time: a CHARACTER(*)
+ * parameter's, or an AUTOMATIC's by an expression */
+static int len_dyn(Sym *s) { return s->ty.k == TK_CHAR && s->ty.len < 0; }
+
+/* kept in an up-level area by its address and descriptors, not itself */
+static int up_byref(Sym *s) { return s->sc == SC_PARAM || s->dyn || s->dynlen; }
+
+/* one element's bytes */
+static int elem_bytes_v(Sym *s) {
+    if (s->ty.k == TK_STRUCT) return iconst(s->size);
+    if (len_dyn(s)) return s->ty.var ? addi(s->lenv, 2) : s->lenv;
+    return iconst(ty_bytes(s->ty));
+}
+
+static int nelem_v(Sym *s) {
+    int n;
+    int d;
+    n = iconst(1);
+    for (d = 0; d < s->ndim; d++) n = vmul(n, dim_ext(s, d));
+    return n;
+}
+
 /* --- INITIAL -------------------------------------------------------- */
 
 /* The scalar values an INITIAL list gives, in order, at most n (the
@@ -500,9 +534,15 @@ static int sym_addr(Sym *s) {
         }
         a = chain_to(s->blk->proc);
         s->addr = -1;
-        if (s->sc == SC_PARAM) {
-            if (s->ty.k == TK_CHAR && s->ty.len < 0)
-                s->lenv = hi_emit(HI_LOAD, TY_INT, addi(a, s->upoff + 4), -1, 0, NULL);
+        if (up_byref(s)) {
+            /* its address, its bounds, its length, as the owner left them */
+            int d;
+            for (d = 0; s->dyn && d < s->ndim; d++) {
+                s->lov[d] = hi_emit(HI_LOAD, TY_INT, addi(a, s->upoff + 4 + 8 * d), -1, 0, NULL);
+                s->extv[d] = hi_emit(HI_LOAD, TY_INT, addi(a, s->upoff + 8 + 8 * d), -1, 0, NULL);
+            }
+            if (len_dyn(s))
+                s->lenv = hi_emit(HI_LOAD, TY_INT, addi(a, s->upoff + 4 + (s->dyn ? 8 * s->ndim : 0)), -1, 0, NULL);
             return hi_emit(HI_LOAD, TY_INT, addi(a, s->upoff), -1, 0, NULL);
         }
         return addi(a, s->upoff);
@@ -641,7 +681,7 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
                 return;
             }
         }
-        if (t.var) call4("pli_vmove", addr, iconst(t.len), x.v, x.len);
+        if (t.var) call4("pli_vmove", addr, t.len < 0 ? (s ? s->lenv : iconst(0)) : iconst(t.len), x.v, x.len);
         else call4("pli_cmove", addr, t.len < 0 ? (s ? s->lenv : iconst(0)) : iconst(t.len), x.v, x.len);
         return;
     default:
@@ -945,8 +985,8 @@ static int member_addr(Sym *m, Ast **subs, int nsub) {
         int d;
         L = path[i];
         if (L->parent) off = off + L->off;
-        stride = L->size > 0 ? L->size : ty_bytes(L->ty);
-        for (d = L->ndim - 1; d >= 0; d--) { strides[d] = stride; stride = stride * L->ext[d]; }
+        stride = (L->dyn || len_dyn(L)) ? elem_bytes_v(L) : iconst(L->size > 0 ? L->size : ty_bytes(L->ty));
+        for (d = L->ndim - 1; d >= 0; d--) { strides[d] = stride; stride = vmul(stride, dim_ext(L, d)); }
         for (d = 0; d < L->ndim; d++) {
             Val x;
             int t;
@@ -958,8 +998,8 @@ static int member_addr(Sym *m, Ast **subs, int nsub) {
             x = ex(subs[k]);
             k = k + 1;
             if (!need_arith(x, "a subscript")) continue;
-            t = bin(HI_SUB, to_int(x), iconst(L->lo[d]));
-            if (strides[d] != 1) t = bin(HI_MUL, t, iconst(strides[d]));
+            t = bin(HI_SUB, to_int(x), dim_lo(L, d));
+            t = vmul(t, strides[d]);
             addr = hi_emit(HI_ADD, TY_INT, addr, t, 0, NULL);
         }
     }

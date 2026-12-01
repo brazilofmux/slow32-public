@@ -155,6 +155,18 @@ struct Sym {
     int   off;           /* a member's offset in its parent */
     int   upoff;         /* used by an inner procedure: its place in its
                           * procedure's up-level area (0: not) */
+    /* extents known at run time (G 4.x): a parameter's asterisk bounds,
+     * or an AUTOMATIC's bounds or length by expressions, evaluated as
+     * its block is entered.  lov, extv and lenv are the values, per
+     * procedure lowered. */
+    int   dyn;           /* bounds known at run time */
+    int   dynlen;        /* a CHARACTER length known at run time (not a parameter's (*)) */
+    int   dimstar;       /* a parameter's bounds are (*): given by the caller */
+    Ast  *lox[MAX_DIM];
+    Ast  *hix[MAX_DIM];
+    Ast  *lenx;
+    int   lov[MAX_DIM];
+    int   extv[MAX_DIM];
     int   size;          /* one element's bytes (a structure: laid out) */
     int   align;
 };
@@ -261,9 +273,16 @@ static void sym_type(Sym *s, Attr *a, int line) {
         n = 1;
         if (a->lenstar) n = -1;
         else if (a->lenx && !const_int(a->lenx, &n)) {
-            sprintf(m, "%s: a length not a constant is not yet taken (P3)", s->name);
-            pl_error_at(line, m);
-            n = 1;
+            if (s->sc == SC_AUTO && !(a->has & AT_BIT) && !s->parent) {
+                /* an AUTOMATIC's length by an expression: on entry */
+                s->dynlen = 1;
+                s->lenx = a->lenx;
+                n = -1;
+            } else {
+                sprintf(m, "%s: a length not a constant is taken for an AUTOMATIC CHARACTER variable alone", s->name);
+                pl_error_at(line, m);
+                n = 1;
+            }
         }
         if (n == 0 || n > 32767) {
             sprintf(m, "%s: a length of %d is outside 1 to 32767", s->name, n);
@@ -274,7 +293,7 @@ static void sym_type(Sym *s, Attr *a, int line) {
             if (a->has & AT_VARYING) pl_error_at(line, "BIT VARYING is not Subset G (G App. D.5.3)");
             s->ty = ty_bit(n);
         } else s->ty = ty_char(n, (a->has & AT_VARYING) != 0);
-        if (n < 0 && a->sc != SC_PARAM && s->pidx < 0) {
+        if (n < 0 && a->sc != SC_PARAM && s->pidx < 0 && !s->dynlen) {
             sprintf(m, "%s: CHARACTER(*) is for parameters", s->name);
             pl_error_at(line, m);
         }
@@ -353,12 +372,20 @@ static void sym_dims(Sym *s, Attr *a, int line) {
         int hi;
         lo = 1;
         if (a->dimstar[i]) {
-            sprintf(m, "%s: asterisk bounds are not yet taken (P3)", s->name);
-            pl_error_at(line, m);
+            if (s->pidx < 0 || s->parent) {
+                sprintf(m, "%s: asterisk bounds are for a parameter (G 2.4.11.1)", s->name);
+                pl_error_at(line, m);
+            } else { s->dyn = 1; s->dimstar = 1; }
             hi = 1;
         } else if ((a->lo[i] && !const_int(a->lo[i], &lo)) || !const_int(a->hi[i], &hi)) {
-            sprintf(m, "%s: bounds not constants are not yet taken (P3)", s->name);
-            pl_error_at(line, m);
+            if (s->sc == SC_AUTO && !s->parent && s->ty.k != TK_STRUCT) {
+                s->dyn = 1;
+                s->lox[i] = a->lo[i];
+                s->hix[i] = a->hi[i];
+            } else {
+                sprintf(m, "%s: bounds not constants are taken for AUTOMATIC arrays and parameters", s->name);
+                pl_error_at(line, m);
+            }
             lo = 1; hi = 1;
         }
         if (hi < lo) {
@@ -792,8 +819,9 @@ static void uplevel_layout(void) {
             int sz;
             int al;
             if (!s->upoff) continue;
-            if (s->sc == SC_PARAM) {
-                sz = s->ty.k == TK_CHAR && s->ty.len < 0 ? 8 : 4;
+            if (s->sc == SC_PARAM || s->dyn || s->dynlen) {
+                /* by its address, then its bounds, then its length */
+                sz = 4 + (s->dyn ? 8 * s->ndim : 0) + (s->ty.k == TK_CHAR && s->ty.len < 0 ? 4 : 0);
                 al = 4;
             } else {
                 sz = s->ty.k == TK_STRUCT ? s->size * own_nelem(s) : own_nelem(s) * ty_bytes(s->ty);

@@ -49,6 +49,14 @@ declared in -- a frame block holding that procedure's own link at 0,
 then the variables its inner procedures use (a parameter by its
 address).
 
+An array parameter with asterisk bounds is given, after the array's
+address, each dimension's lower bound and extent; a CHARACTER(*)
+parameter, or element, its length after those.  An AUTOMATIC
+variable's extents by expressions are evaluated as its block is
+entered, in the order declared, and its storage is taken from the
+stack then (an upper bound below the lower, or a negative length, is
+no elements, or none).
+
 The program's source has no margins: a line is read whole.  PL/I (F)
 reads columns 2-72; tools/plfrun shifts a source right one column for
 it.
