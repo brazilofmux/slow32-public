@@ -1,9 +1,11 @@
 # PL/I on SLOW-32 (and, after it, S/370)
 
-Status: **P2 done (2026-12-01): PL/I's data -- FIXED DECIMAL,
-FLOAT, BIT strings, structures and unions, the conversions and the
-built-ins -- held to PL/I (F) and Iron Spring.**  pli370 began at P3,
-beside fort370.  This file says
+Status: **P3 done (2026-12-01): storage and procedures -- every
+storage class, BASED and AREA/OFFSET, REFER, DEFINED, run-time
+extents, up-level references, ENTRY and LABEL values, non-local GO TO,
+RETURNS(CHARACTER(*)), separate compilation -- held to PL/I (F) and
+Iron Spring.**  Next: P4, conditions.  pli370 began at P3, beside
+fort370, and runs every SLOW-32 test on MVS to its oracle's answer.  This file says
 what the first goal is, where the compiler's parts come from, what
 holds it to the right answers, and in what order it is built.
 
@@ -342,6 +344,21 @@ internal procedures and up-level references, ENTRY and LABEL
 variables, non-local GO TO, RETURNS, parameter dummies (PL/I passes by
 reference, and makes a copy when the types differ -- a classic source
 of surprises, held to the oracles).
+
+P3 was done in sub-steps P3a-P3l, each its own commit with its tests
+in `tests/p3`.  The calling convention it settled, with pli370 (whose
+static areas and save-area chain take the same words): the hidden
+result address first (FIXED DECIMAL, strings; for a (*) result an
+(address, length) pair the callee fills from a run-time generation),
+then the static link of an internal procedure or an ENTRY value, then
+per parameter its address, its (*) bounds as (lower, extent) per
+dimension and its CHARACTER(*) length.  An ENTRY value is (address,
+link); an external procedure taken as one goes through a thunk.
+Non-local GO TO is setjmp/longjmp on a jmp_buf in the target's
+up-level area.  Writing the oracle notes found seven of pli's own
+tests outside G -- self-calls without RECURSIVE, a bare NULL, an
+upper bound below the lower, reads of unassigned VARYING members, (4)
+'AB' in INITIAL -- each now refused where the compiler can see it.
 
 **P4 -- conditions.**  ON, SIGNAL, REVERT, condition prefixes, ONCODE
 and the condition built-ins, the default actions and their messages
