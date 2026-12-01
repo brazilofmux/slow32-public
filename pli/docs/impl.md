@@ -42,6 +42,13 @@ A function returning FIXED DECIMAL is given the address of its
 result as a hidden first argument; one returning FIXED BINARY returns
 it in r1.
 
+An internal procedure reaches its enclosing procedures' AUTOMATIC
+variables and parameters through a static link: a hidden argument
+after the result's address, the up-level area of the procedure it is
+declared in -- a frame block holding that procedure's own link at 0,
+then the variables its inner procedures use (a parameter by its
+address).
+
 The program's source has no margins: a line is read whole.  PL/I (F)
 reads columns 2-72; tools/plfrun shifts a source right one column for
 it.

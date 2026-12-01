@@ -153,6 +153,8 @@ struct Sym {
     Sym  *sib;           /* the next member */
     int   isunion;
     int   off;           /* a member's offset in its parent */
+    int   upoff;         /* used by an inner procedure: its place in its
+                          * procedure's up-level area (0: not) */
     int   size;          /* one element's bytes (a structure: laid out) */
     int   align;
 };
@@ -164,7 +166,13 @@ struct Blk {
     Sym  *syms;
     char *link;          /* a procedure's block: the name it links by */
     int   done;          /* the environment is made */
+    int   upsize;        /* a procedure's block: its up-level area's bytes */
+    int   haskids;       /* ... and whether it has internal procedures */
+    Blk  *allnext;       /* every block, made in order */
 };
+
+static Blk *blk_all;
+static Blk *blk_all_tail;
 
 /* The block around the external procedure: its name alone, so that
  * it can call itself. */
@@ -458,6 +466,8 @@ static Blk *blk_make(Ast *node, Blk *up) {
     if (!b) { fdputs("pli: out of memory\n", 2); exit(1); }
     b->up = up;
     b->node = node;
+    if (blk_all_tail) blk_all_tail->allnext = b; else blk_all = b;
+    blk_all_tail = b;
     b->proc = node->k == S_PROC ? node : up->proc;
     node->blk = b;
     if (node->k == S_PROC) b->link = proc_link(node, up);
@@ -684,4 +694,115 @@ static Sym *member_find(Sym *s, char *nm, int *count, Sym **found) {
         if (m->ty.k == TK_STRUCT) member_find(m, nm, count, found);
     }
     return *found;
+}
+
+/* --- up-level references (G 4.x; a static link) ---------------------- */
+
+/* the procedure a procedure is declared in, NULL for the external one */
+static Ast *proc_parent(Ast *p) {
+    Blk *u;
+    u = p->blk->up;
+    if (!u || u == pl_outer) return NULL;
+    return u->proc;
+}
+
+static void up_ref(Ast *r, Blk *env, Ast *proc);
+
+static void up_tree(Ast *e, Blk *env, Ast *proc) {
+    for (; e; e = e->next) {
+        if (e->k == S_PROC) continue;              /* a unit of its own */
+        if (e->k == S_BEGIN) { up_tree(e->body, e->blk, proc); continue; }
+        if (e->k == E_REF) up_ref(e, env, proc);
+        else {
+            if (e->x) up_tree(e->x, env, proc);
+            if (e->z && e->k != E_REF) up_tree(e->z, env, proc);
+            if (e->args) up_tree(e->args, env, proc);
+        }
+        if (e->k == E_REF) continue;
+        if (e->y) up_tree(e->y, env, proc);
+        if (e->rep) up_tree(e->rep, env, proc);
+        if (e->wh) up_tree(e->wh, env, proc);
+        if (e->un) up_tree(e->un, env, proc);
+        if (e->cv) up_tree(e->cv, env, proc);
+        if (e->body && e->k != S_SELECT) up_tree(e->body, env, proc);
+        if (e->body && e->k == S_SELECT) up_tree(e->body, env, proc);
+        if (e->els) up_tree(e->els, env, proc);
+        if (e->k == S_DECL) {
+            Decl *d;
+            for (d = e->decls; d; d = d->next) {
+                int i;
+                if (d->a.lenx) up_tree(d->a.lenx, env, proc);
+                for (i = 0; i < d->a.ndim; i++) {
+                    if (d->a.lo[i]) up_tree(d->a.lo[i], env, proc);
+                    if (d->a.hi[i]) up_tree(d->a.hi[i], env, proc);
+                }
+                if (d->a.init) up_tree(d->a.init, env, proc);
+            }
+        }
+    }
+}
+
+/* a name used in proc: if it is another procedure's AUTOMATIC or
+ * parameter, that procedure keeps it in its up-level area */
+static void up_ref(Ast *r, Blk *env, Ast *proc) {
+    Blk *b;
+    Sym *s;
+    Ast *c;
+    s = NULL;
+    for (b = env; b && b != pl_outer && !s; b = b->up) {
+        Sym *t;
+        s = blk_find(b, r->s);
+        if (s) break;
+        for (t = b->syms; t && !s; t = t->next)
+            if (t->ty.k == TK_STRUCT) {
+                int cnt;
+                Sym *f;
+                cnt = 0;
+                f = NULL;
+                member_find(t, r->s, &cnt, &f);
+                if (f) s = t;     /* the major structure holds it */
+            }
+    }
+    if (s && s->kind == SK_VAR && (s->sc == SC_AUTO || s->sc == SC_PARAM) && s->blk->proc != proc)
+        s->upoff = 1;            /* placed below, when all are known */
+    for (c = r; c; c = c->z)
+        if (c->args) up_tree(c->args, env, proc);
+}
+
+/* Mark every up-level reference, then lay out each procedure's area:
+ * its incoming link at 0, then each variable so used -- an AUTOMATIC
+ * one itself, a parameter by its address (and a CHARACTER(*) one's
+ * length after it). */
+static void uplevel_layout(void) {
+    int u;
+    Blk *b;
+    for (u = 0; u < pu_n; u++) {
+        Ast *par;
+        up_tree(pu_ast[u]->body, pu_ast[u]->blk, pu_ast[u]);
+        par = proc_parent(pu_ast[u]);
+        if (par) par->blk->haskids = 1;
+    }
+    for (b = blk_all; b; b = b->allnext) {
+        Sym *s;
+        Blk *pb;
+        if (!b->proc) continue;
+        pb = b->proc->blk;
+        if (!pb->upsize) pb->upsize = 4;
+        for (s = b->syms; s; s = s->next) {
+            int sz;
+            int al;
+            if (!s->upoff) continue;
+            if (s->sc == SC_PARAM) {
+                sz = s->ty.k == TK_CHAR && s->ty.len < 0 ? 8 : 4;
+                al = 4;
+            } else {
+                sz = s->ty.k == TK_STRUCT ? s->size * own_nelem(s) : own_nelem(s) * ty_bytes(s->ty);
+                al = s->ty.k == TK_STRUCT ? s->align : ty_align(s->ty);
+                if (al < 4) al = al;     /* bytes keep their own boundary */
+            }
+            pb->upsize = align_up(pb->upsize, al > 0 ? al : 1);
+            s->upoff = pb->upsize;
+            pb->upsize = pb->upsize + (sz > 0 ? sz : 1);
+        }
+    }
 }

@@ -106,6 +106,7 @@ int main(int argc, char **argv) {
     ext->link = proc_link(root, pl_outer);
     unit_add(root, pl_outer);
     if (pl_nerr > 0) { fdputs("pli: compilation failed\n", 2); return 1; }
+    uplevel_layout();
 
     /* the units: every procedure, then the C entry */
     for (i = 0; i <= pu_n; i++) {

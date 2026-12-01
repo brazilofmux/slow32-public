@@ -687,6 +687,7 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         r.v = dec_temp(r.t);
         slots[ns++] = r.v;
     }
+    if (proc_parent(callee)) slots[ns++] = chain_to(proc_parent(callee));
     i = 0;
     for (a = ref->args; a; a = a->next, i++) {
         Sym *ps;
@@ -1391,6 +1392,7 @@ static void frame_vars(Blk *b) {
     for (s = b->syms; s; s = s->next)
         if (s->kind == SK_VAR && s->sc == SC_AUTO) {
             sym_fresh(s);
+            if (s->upoff) { s->addr = addi(cur_up, s->upoff); continue; }
             s->addr = frame_alloc(sym_bytes(s) > 0 ? sym_bytes(s) : 1, sym_align(s));
         }
 }
@@ -1421,9 +1423,15 @@ static int proc_params(Ast *proc) {
     Ast *a;
     slot = 0;
     ret_addr = -1;
+    cur_link = -1;
     if (ret_hidden(proc)) {
         ret_addr = hi_emit(HI_PARAM, TY_INT, -1, -1, 0, NULL);
         slot = 1;
+    }
+    if (proc_parent(proc)) {
+        /* the static link: the area of the procedure this one is in */
+        cur_link = hi_emit(HI_PARAM, TY_INT, -1, -1, slot, NULL);
+        slot = slot + 1;
     }
     i = 0;
     for (a = proc->args; a; a = a->next, i++) {
@@ -1464,6 +1472,24 @@ static void lower_proc(Node *fn, Ast *proc) {
     cur_env = proc->blk;
     fn->nparams = proc_params(proc);
     assign_params(fn->nparams);
+    cur_up = -1;
+    if (proc->blk->haskids) {
+        /* the up-level area: the incoming link at 0, then what inner
+         * procedures use */
+        Sym *s;
+        Ast *a;
+        int i;
+        cur_up = frame_alloc(proc->blk->upsize, 4);
+        hi_emit(HI_STORE, TY_INT, cur_up, cur_link >= 0 ? cur_link : iconst(0), 0, NULL);
+        i = 0;
+        for (a = proc->args; a; a = a->next, i++) {
+            s = param_sym(proc->blk, i);
+            if (!s || !s->upoff) continue;
+            hi_emit(HI_STORE, TY_INT, addi(cur_up, s->upoff), s->addr, 0, NULL);
+            if (s->ty.k == TK_CHAR && s->ty.len < 0)
+                hi_emit(HI_STORE, TY_INT, addi(cur_up, s->upoff + 4), s->lenv, 0, NULL);
+        }
+    }
     frame_vars(proc->blk);
     frame_begins(proc->body);
     block_init(proc->blk);

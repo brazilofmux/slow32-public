@@ -74,6 +74,23 @@ static Ast *cur_proc;       /* the procedure being lowered */
 static int  cur_live;       /* the current HIR block can be reached */
 static int  frame;          /* frame bytes used, from 8 (fp, ra) */
 static Blk *cur_env;        /* the innermost block the walk is in */
+static int  cur_up = -1;    /* this activation's up-level area (if it has one) */
+static int  cur_link = -1;  /* the area of the procedure it is in, given by the caller */
+
+/* the up-level area of procedure T, an enclosing one or this one:
+ * the incoming link, then slot 0 of each area between */
+static int chain_to(Ast *T) {
+    Ast *P;
+    int a;
+    if (T == cur_proc) return cur_up;
+    a = cur_link;
+    P = proc_parent(cur_proc);
+    while (P && P != T) {
+        a = hi_emit(HI_LOAD, TY_INT, a, -1, 0, NULL);
+        P = proc_parent(P);
+    }
+    return a;
+}
 
 /* LEAVE's targets: the DO groups the walk is inside */
 #define MAX_NEST 256
@@ -460,12 +477,23 @@ static int sym_addr(Sym *s) {
         return s->addr;
     }
     if (s->blk->proc != cur_proc) {
-        char m[200];
-        sprintf(m, "%s is %s's: a reference to another procedure's AUTOMATIC or parameter is not yet taken (P3)",
-                s->name, s->blk->proc->lbl[0]);
-        w_error(m);
-        s->addr = frame_alloc(sym_bytes(s) > 0 ? sym_bytes(s) : 4, 4);
-        return s->addr;
+        /* an enclosing procedure's: through the static link, afresh
+         * at each use (the loads must be where they are used) */
+        int a;
+        if (!s->upoff) {
+            char m[200];
+            sprintf(m, "%s: an up-level reference the pre-pass did not see", s->name);
+            w_error(m);
+            return frame_alloc(4, 4);
+        }
+        a = chain_to(s->blk->proc);
+        s->addr = -1;
+        if (s->sc == SC_PARAM) {
+            if (s->ty.k == TK_CHAR && s->ty.len < 0)
+                s->lenv = hi_emit(HI_LOAD, TY_INT, addi(a, s->upoff + 4), -1, 0, NULL);
+            return hi_emit(HI_LOAD, TY_INT, addi(a, s->upoff), -1, 0, NULL);
+        }
+        return addi(a, s->upoff);
     }
     if (s->addr < 0) {
         /* allocated at the procedure's entry (proc_frame); a name this
