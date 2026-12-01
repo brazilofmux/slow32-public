@@ -1,8 +1,9 @@
 unit objects;
 { Turbo Pascal 6's Objects unit, as Borland Pascal 7 has it, for p7
   (docs/plans/swag.md, S4c): TObject, TPoint and TRect, collections
-  (plain, sorted, of strings and of PChars), streams on files (TDosStream,
-  TBufStream) with Get and Put through RegisterType, PString.
+  (plain, sorted, of strings and of PChars), streams on files
+  (TDosStream, TBufStream) with Get and Put through RegisterType,
+  PString.
 
   Written for p7 from Borland's documented interface, not from Borland's
   or FPC's code.  Where p7 differs from the PC: a TStreamRec's VmtLink
@@ -764,8 +765,8 @@ end;
 { the action, a procedure local to ForEach's caller (or global), of
   each item: its static link is the caller's frame, saved in ForEach's
   own (SLOW-32: r30 - 8 to r2, the item in r3; S/370: 3052(10) to R0,
-  the item at 0(9), the result in R15).  A while loop, its counters in memory, as the call
-  keeps no register }
+  the item at 0(9), the result in R15).  A while loop, its counters
+  in memory, as the call keeps no register }
 procedure tcollection.foreach(action: pointer);
 var i: integer; it, act: pointer;
 begin

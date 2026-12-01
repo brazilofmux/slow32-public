@@ -9,8 +9,8 @@ mkdir -p "$OUT"
 S="$P/src"
 # The S/370 port keeps p7's source in 80-column card images on MVS,
 # where columns 73-80 belong to sequence numbers (ISPF NUM, IEBUPDTE):
-# no line of it passes column 72.
-long="$(awk 'length($0) > 72 { print FILENAME ":" FNR }' "$S"/*.pas "$S"/s32/*.pas)"
+# no line of it passes column 72.  Nor of the units, which go there too.
+long="$(awk 'length($0) > 72 { print FILENAME ":" FNR }' "$S"/*.pas "$S"/s32/*.pas "$P"/units/*.pas)"
 if [ -n "$long" ]; then
     echo "build.sh: source lines past column 72 (the port's card images):"; echo "$long"
     exit 1
