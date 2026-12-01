@@ -789,6 +789,116 @@ double pli_math(int fn, double x, double y, int line) {
     return r;
 }
 
+/* --- characters to arithmetic (G 9.6.1.7 Case 3, 9.6.1.8) ---
+ *
+ * A numeric string: blanks, an optional sign, an arithmetic constant
+ * (digits, a point, an exponent), blanks; all blanks is 0.  Anything
+ * else raises CONVERSION, whose standard system action (P4 adds
+ * ON-units) ends the program. */
+
+void pli_dbl2dec(unsigned char *r, int rd, double x);
+
+static int num_parse(const char *s, int n, Dec *x, double *fv, int *isflt) {
+    int i;
+    int neg;
+    int seen;
+    int dot;
+    i = 0;
+    neg = 0;
+    seen = 0;
+    dot = 0;
+    *isflt = 0;
+    x->n = 0; x->q = 0; x->neg = 0;
+    while (i < n && s[i] == ' ') i++;
+    if (i == n) { *fv = 0; return 1; }
+    if (s[i] == '+' || s[i] == '-') { neg = s[i] == '-'; i++; }
+    {
+        unsigned char dg[DEC_MAX];
+        int nd;
+        int k;
+        nd = 0;
+        for (; i < n; i++) {
+            if (s[i] >= '0' && s[i] <= '9') {
+                seen = 1;
+                if (nd == 0 && s[i] == '0' && !dot) continue;   /* leading zeros */
+                if (nd < DEC_MAX) dg[nd++] = (unsigned char)(s[i] - '0');
+                if (dot) x->q++;
+            } else if (s[i] == '.' && !dot) {
+                dot = 1;
+            } else break;
+        }
+        if (!seen) return 0;
+        for (k = 0; k < nd; k++) x->d[k] = dg[nd - 1 - k];
+        x->n = nd;
+        x->neg = neg;
+        dec_trim(x);
+    }
+    if (i < n && (s[i] == 'E' || s[i] == 'e')) {
+        int e;
+        int esign;
+        int edig;
+        i++;
+        esign = 1;
+        if (i < n && (s[i] == '+' || s[i] == '-')) { esign = s[i] == '-' ? -1 : 1; i++; }
+        e = 0;
+        edig = 0;
+        while (i < n && s[i] >= '0' && s[i] <= '9') { e = e * 10 + (s[i] - '0'); i++; edig = 1; }
+        if (!edig) return 0;
+        *isflt = 1;
+        {
+            double v;
+            int k;
+            v = 0;
+            for (k = x->n - 1; k >= 0; k--) v = v * 10 + x->d[k];
+            *fv = (neg ? -v : v) * pow(10.0, (double)(esign * e - x->q));
+        }
+    }
+    while (i < n && s[i] == ' ') i++;
+    return i == n;
+}
+
+static void char_num(const char *s, int n, Dec *x, double *fv, int *isflt, int line) {
+    if (!num_parse(s, n, x, fv, isflt))
+        raise_error("CONVERSION: a character string that is not a number", line);
+}
+
+void pli_char2dec(unsigned char *r, int rd, const char *s, int n, int line) {
+    Dec x;
+    double f;
+    int isf;
+    char_num(s, n, &x, &f, &isf, line);
+    if (isf) { pli_dbl2dec(r, rd, f); return; }
+    dec_pack(r, rd, &x);
+}
+
+int pli_char2int(const char *s, int n, int line) {
+    Dec x;
+    double f;
+    int isf;
+    char_num(s, n, &x, &f, &isf, line);
+    if (isf) return (int)f;
+    return (int)dec_to_ll(&x, 0);
+}
+
+double pli_char2dbl(const char *s, int n, int line) {
+    Dec x;
+    double f;
+    int isf;
+    char_num(s, n, &x, &f, &isf, line);
+    if (isf) return f;
+    {
+        double v;
+        int k;
+        v = 0;
+        for (k = x.n - 1; k >= 0; k--) v = v * 10 + x.d[k];
+        for (k = 0; k < x.q; k++) v = v / 10;
+        return x.neg ? -v : v;
+    }
+}
+
+/* EVERY and SOME (G 9.5.4.27, .67): every bit 1; some bit 1 */
+int pli_every(const unsigned char *a, int n, int some);
+
 /* --- BIT strings ---
  *
  * A bit string is its address and its length in bits, the first bit
@@ -924,6 +1034,13 @@ int pli_bitindex(const unsigned char *a, int al, const unsigned char *b, int bl)
         if (k == bl) return i + 1;
     }
     return 0;
+}
+
+int pli_every(const unsigned char *a, int n, int some) {
+    int i;
+    for (i = 0; i < n; i++)
+        if (bit_get(a, i) == some) return some;
+    return !some;
 }
 
 /* BOOL(x, y, z) (G 9.5.4.11): bit i is z's bit at 2*x(i) + y(i) */
@@ -1114,9 +1231,9 @@ void pli_stop(void) {
 
 /* ERROR's standard system action (G 6.5.4): a comment, FINISH, the end */
 static void raise_error(const char *what, int line) {
-    fflush(stdout);
-    fprintf(stderr, "pli: ERROR condition raised: %s (line %d)\n", what, line);
+    /* FINISH first, so SYSPRINT's line is ended before the comment */
     pli_finish();
+    fprintf(stderr, "pli: ERROR condition raised: %s (line %d)\n", what, line);
     exit(1);
 }
 

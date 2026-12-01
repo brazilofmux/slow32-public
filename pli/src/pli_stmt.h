@@ -30,6 +30,115 @@ static int bif_args(Ast *e, int lo, int hi, Val *v) {
     return 1;
 }
 
+/* the symbol of a whole-array reference (no subscripts), else NULL */
+static Sym *whole_array(Ast *a) {
+    Sym *s;
+    if (!a || a->k != E_REF || a->hasargs) return NULL;
+    s = lookup(cur_env, a->s);
+    if (!s || s->kind != SK_VAR || s->ndim == 0) return NULL;
+    return s;
+}
+
+/* a loop over an array's n elements, its index (from 0) a HIR value
+ * the body is given */
+static void elem_loop(int n, void (*body)(int, void *), void *cx) {
+    int islot;
+    int bhead;
+    int bbody;
+    int bexit;
+    int i;
+    islot = frame_alloc(4, 4);
+    hi_emit(HI_STORE, TY_INT, islot, iconst(0), 0, NULL);
+    bhead = hir_new_block();
+    bbody = hir_new_block();
+    bexit = hir_new_block();
+    goto_blk(bhead);
+    begin_blk(bhead);
+    i = hi_emit(HI_LOAD, TY_INT, islot, -1, 0, NULL);
+    hi_emit(HI_BRC, TY_VOID, bin(HI_SLT, i, iconst(n)), bbody, bexit, NULL);
+    begin_blk(bbody);
+    i = hi_emit(HI_LOAD, TY_INT, islot, -1, 0, NULL);
+    body(i, cx);
+    i = hi_emit(HI_LOAD, TY_INT, islot, -1, 0, NULL);
+    hi_emit(HI_STORE, TY_INT, islot, addi(i, 1), 0, NULL);
+    goto_blk(bhead);
+    begin_blk(bexit);
+}
+
+static int elem_at(Sym *s, int i) {
+    int sz;
+    sz = ty_bytes(s->ty);
+    return bin(HI_ADD, sym_addr(s), sz == 1 ? i : bin(HI_MUL, i, iconst(sz)));
+}
+
+/* SUM and PROD's accumulation */
+typedef struct { Sym *s; int acc; PTy rt; int op; } AccCx;
+
+static void acc_body(int i, void *p) {
+    AccCx *c;
+    Val cur;
+    Val el;
+    c = p;
+    cur = load_at(c->acc, c->rt, NULL);
+    el = load_at(elem_at(c->s, i), c->s->ty, c->s);
+    store_at(c->acc, c->rt, ex_arith2(c->op, cur, el), NULL);
+}
+
+/* HBOUND LBOUND DIMENSION SUM PROD (G 9.5.4), EVERY SOME: 1 if e is one */
+static int aggregate_bif(Ast *e, Val *r) {
+    char *n;
+    Sym *s;
+    n = e->s;
+    if (strcmp(n, "HBOUND") == 0 || strcmp(n, "LBOUND") == 0 || strcmp(n, "DIMENSION") == 0 ||
+        strcmp(n, "DIM") == 0) {
+        int d;
+        if (!e->hasargs || nargs_of(e) < 1 || nargs_of(e) > 2 || !(s = whole_array(e->args))) {
+            w_error("this takes an array and, optionally, a dimension (G 9.5.4.34)");
+            *r = v_bad();
+            return 1;
+        }
+        d = 1;   /* App. B.8 item 13: the first by default */
+        if (nargs_of(e) == 2 && (!const_int(e->args->next, &d) || d < 1 || d > s->ndim)) {
+            w_error("the dimension is a constant from 1 to the array's");
+            *r = v_bad();
+            return 1;
+        }
+        d = d - 1;
+        *r = v_arith(iconst(n[0] == 'L' ? s->lo[d] : n[0] == 'H' ? s->lo[d] + s->ext[d] - 1 : s->ext[d]),
+                     ty_fixbin(INT_P));
+        return 1;
+    }
+    if (strcmp(n, "SUM") == 0 || strcmp(n, "PROD") == 0) {
+        AccCx c;
+        PTy et;
+        if (!e->hasargs || nargs_of(e) != 1 || !(s = whole_array(e->args)) || !ty_arith(s->ty)) {
+            w_error("SUM and PROD take an arithmetic array (G 9.5.4.72, .59)");
+            *r = v_bad();
+            return 1;
+        }
+        et = s->ty;
+        if (n[0] == 'S') c.rt = ty_fixed(et) ? ty_fixed_k(et.k, nmax(et.k), et.q) : et;
+        else c.rt = (ty_fixed(et) && et.q == 0) ? ty_fixed_k(et.k, nmax(et.k), 0) : ty_conv_flt(et, ty_bin(et));
+        c.s = s;
+        c.op = n[0] == 'S' ? T_PLUS : T_STAR;
+        c.acc = frame_alloc(ty_bytes(c.rt), 4);
+        store_at(c.acc, c.rt, v_deck(n[0] == 'S' ? 0 : 1, ty_fixdec(1, 0)), NULL);
+        elem_loop(sym_nelem(s), acc_body, &c);
+        *r = load_at(c.acc, c.rt, NULL);
+        return 1;
+    }
+    if (strcmp(n, "EVERY") == 0 || strcmp(n, "SOME") == 0) {
+        Val a[1];
+        Val x;
+        if (!bif_args(e, 1, 1, a)) { *r = v_bad(); return 1; }
+        if (a[0].t.k != TK_BIT) { w_error("EVERY and SOME take a bit string (G 9.5.4.27)"); *r = v_bad(); return 1; }
+        x = bit_mem(a[0]);
+        *r = v_bit(call3("pli_every", x.v, x.len, iconst(n[0] == 'S')));
+        return 1;
+    }
+    return 0;
+}
+
 /* a precision argument of a built-in: an integer constant (G 9.5.2.2) */
 static int bif_prec(Val v, int *out) {
     if (v.t.k == TK_FIXDEC && v.isk && v.t.q == 0) { *out = (int)v.kv; return 1; }
@@ -78,6 +187,10 @@ static Val builtin(Ast *e, int *done) {
     int i;
     n = e->s;
     *done = 1;
+    {
+        Val r;
+        if (aggregate_bif(e, &r)) return r;
+    }
     for (i = 0; math_bifs[i].name; i++)
         if (strcmp(n, math_bifs[i].name) == 0) {
             PTy rt;
@@ -97,7 +210,9 @@ static Val builtin(Ast *e, int *done) {
     if (strcmp(n, "FLOAT") == 0) {
         PTy rt;
         int p;
-        if (!bif_args(e, 1, 2, a) || !need_arith(a[0], n)) return v_bad();
+        if (!bif_args(e, 1, 2, a)) return v_bad();
+        if (a[0].t.k == TK_CHAR) a[0] = char_to_arith(a[0], ty_fixdec(N_FIXDEC, 0));
+        if (!need_arith(a[0], n)) return v_bad();
         rt = ty_conv_flt(a[0].t, ty_bin(a[0].t));
         if (nargs_of(e) == 2) {
             if (!bif_prec(a[1], &p)) return v_bad();
@@ -221,7 +336,11 @@ static Val builtin(Ast *e, int *done) {
         strcmp(n, "BIN") == 0 || strcmp(n, "FIXED") == 0) {
         int k;
         PTy r;
-        if (!bif_args(e, n[0] == 'F' ? 2 : 1, 3, a) || !need_arith(a[0], n)) return v_bad();
+        if (!bif_args(e, n[0] == 'F' ? 2 : 1, 3, a)) return v_bad();
+        /* characters: their converted precision is FIXED DECIMAL(N,0)
+         * (G 9.2.3.2) */
+        if (a[0].t.k == TK_CHAR) a[0] = char_to_arith(a[0], ty_fixdec(N_FIXDEC, 0));
+        if (!need_arith(a[0], n)) return v_bad();
         if (ty_float(a[0].t) && n[0] != 'F') {
             /* DECIMAL or BINARY of a float: a float of that base */
             PTy rt;
@@ -717,6 +836,55 @@ static void branch_if(int c, int bexit) {
     begin_blk(bgo);
 }
 
+/* A controlled iteration (G 6.4.4.1-6.4.4.4): the control variable
+ * set from the start value, TO and BY evaluated once, TO tested and
+ * then WHILE before each pass, UNTIL after it, then the step -- for a
+ * DO group and for a repetitive data item alike; body(s, cx) is the
+ * pass.  Control leaves to bexit. */
+static void spec_loop(Ast *s, int bexit, void (*body)(Ast *, int), int cx) {
+    int cvaddr;
+    PTy cvt;
+    Sym *cs;
+    Val start;
+    Val to;
+    Val by;
+    int has_by;
+    int bhead;
+    wl_line = s->line;
+    if (!ref_addr(s->cv, &cvaddr, &cvt, &cs)) { w_error("the control variable is no scalar variable"); return; }
+    if (!ty_arith(cvt)) { w_error("the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)"); return; }
+    start = ex(s->x);
+    has_by = s->z || s->y;
+    if (s->y) to = do_once(s->y, "TO");
+    if (s->z) by = do_once(s->z, "BY");
+    else if (s->y) by = v_deck(1, ty_fixdec(1, 0));   /* G 6.4.4.2 Step 2.3.1.2 */
+    wl_line = s->line;
+    store_at(cvaddr, cvt, start, cs);
+    bhead = hir_new_block();
+    goto_blk(bhead);
+    begin_blk(bhead);
+    if (s->y) do_test_to(cvaddr, cvt, cs, to, by, bexit);
+    if (s->wh) branch_unless(truth(s->wh), bexit);
+    body(s, cx);
+    wl_line = s->line;
+    if (s->un) branch_if(truth(s->un), bexit);
+    if (s->rep) {
+        store_at(cvaddr, cvt, ex(s->rep), cs);
+        goto_blk(bhead);
+    } else if (has_by) {
+        Val cv;
+        cv = load_at(cvaddr, cvt, cs);
+        store_at(cvaddr, cvt, ex_arith2(T_PLUS, cv, by), cs);
+        goto_blk(bhead);
+    }
+    /* DO I = e; without TO, BY or REPEAT: once (G 6.4.4.4 Case 3.3) */
+}
+
+static void do_body(Ast *s, int cx) {
+    (void)cx;
+    w_stmts(s->body);
+}
+
 static void w_do(Ast *s) {
     int bhead;
     int bexit;
@@ -739,44 +907,9 @@ static void w_do(Ast *s) {
         if (s->un) { wl_line = s->line; branch_if(truth(s->un), bexit); }
         goto_blk(bhead);
         break;
-    case DO_SPEC: {
-        int cvaddr;
-        PTy cvt;
-        Sym *cs;
-        Val start;
-        Val to;
-        Val by;
-        int has_by;
-        wl_line = s->line;
-        if (!ref_addr(s->cv, &cvaddr, &cvt, &cs)) { w_error("the control variable is no scalar variable"); break; }
-        if (!ty_arith(cvt)) { w_error("the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)"); break; }
-        start = ex(s->x);
-        has_by = s->z || s->y;
-        if (s->y) to = do_once(s->y, "TO");
-        if (s->z) by = do_once(s->z, "BY");
-        else if (s->y) by = v_deck(1, ty_fixdec(1, 0));   /* G 6.4.4.2 Step 2.3.1.2 */
-        wl_line = s->line;
-        store_at(cvaddr, cvt, start, cs);
-        bhead = hir_new_block();
-        goto_blk(bhead);
-        begin_blk(bhead);
-        if (s->y) do_test_to(cvaddr, cvt, cs, to, by, bexit);
-        if (s->wh) branch_unless(truth(s->wh), bexit);
-        w_stmts(s->body);
-        wl_line = s->line;
-        if (s->un) branch_if(truth(s->un), bexit);
-        if (s->rep) {
-            store_at(cvaddr, cvt, ex(s->rep), cs);
-            goto_blk(bhead);
-        } else if (has_by) {
-            Val cv;
-            cv = load_at(cvaddr, cvt, cs);
-            store_at(cvaddr, cvt, ex_arith2(T_PLUS, cv, by), cs);
-            goto_blk(bhead);
-        }
-        /* DO I = e; without TO, BY or REPEAT: once (G 6.4.4.4 Case 3.3) */
+    case DO_SPEC:
+        spec_loop(s, bexit, do_body, 0);
         break;
-    }
     }
     lv_n = lv_n - 1;
     goto_blk(bexit);
@@ -836,6 +969,60 @@ static int file_addr(Ast *f) {
     return hi_emit(HI_GADDR, TY_INT, -1, -1, 0, "pli_sysprint");
 }
 
+/* one scalar PUT LIST item (G 8.8.2.4 Steps 5-9) */
+static void put_value(int f, Val x) {
+    if (ty_float(x.t)) put_flt(f, x);
+    else if (x.t.k == TK_FIXDEC) call3("pli_put_dec", f, dec_addr(&x), ddesc(x.t));
+    else if (ty_fixed(x.t)) {
+        PTy d;
+        d = x.t.k == TK_FIXBIN ? ty_conv_fixed(x.t, TK_FIXDEC) : x.t;
+        call4("pli_put_fixed", f, x.v, iconst(d.p), iconst(d.q));
+    } else if (x.t.k == TK_CHAR) call3("pli_put_char", f, x.v, x.len);
+    else if (x.t.k == TK_BIT) put_bits(f, x);
+    else w_error("this PUT LIST item is not yet taken");
+}
+
+typedef struct { Sym *s; int f; } PutArr;
+
+static void put_elem(int i, void *p) {
+    PutArr *c;
+    c = p;
+    put_value(c->f, load_at(elem_at(c->s, i), c->s->ty, c->s));
+}
+
+static void put_items(int f, Ast *a);
+
+static void put_dolist_body(Ast *s, int f) {
+    put_items(f, s->args);
+}
+
+/* the items of a data list: an array is its elements in row-major
+ * order, a repetitive item its items each pass (G 8.8.1, ESTABLISH-
+ * NEXT-DATA-ITEM) */
+static void put_items(int f, Ast *a) {
+    for (; a; a = a->next) {
+        Sym *arr;
+        wl_line = a->line;
+        if (a->k == E_DOLIST) {
+            int bexit;
+            bexit = hir_new_block();
+            spec_loop(a, bexit, put_dolist_body, f);
+            goto_blk(bexit);
+            begin_blk(bexit);
+        } else if ((arr = whole_array(a)) != NULL) {
+            PutArr c;
+            c.s = arr;
+            c.f = f;
+            elem_loop(sym_nelem(arr), put_elem, &c);
+        } else {
+            Val x;
+            x = ex(a);
+            wl_line = a->line;
+            put_value(f, x);
+        }
+    }
+}
+
 static void w_put(Ast *s) {
     int f;
     Ast *a;
@@ -853,20 +1040,8 @@ static void w_put(Ast *s) {
         call2("pli_put_skip", f, n);
     }
     if (s->hasargs) call1("pli_put_list", f);
-    for (a = s->args; a; a = a->next) {
-        Val x;
-        x = ex(a);
-        wl_line = a->line;
-        if (ty_float(x.t)) put_flt(f, x);
-        else if (x.t.k == TK_FIXDEC) call3("pli_put_dec", f, dec_addr(&x), ddesc(x.t));
-        else if (ty_fixed(x.t)) {
-            PTy d;
-            d = x.t.k == TK_FIXBIN ? ty_conv_fixed(x.t, TK_FIXDEC) : x.t;
-            call4("pli_put_fixed", f, x.v, iconst(d.p), iconst(d.q));
-        } else if (x.t.k == TK_CHAR) call3("pli_put_char", f, x.v, x.len);
-        else if (x.t.k == TK_BIT) put_bits(f, x);
-        else w_error("this PUT LIST item is not yet taken");
-    }
+    (void)a;
+    put_items(f, s->args);
 }
 
 static void w_return(Ast *s) {
@@ -897,6 +1072,42 @@ static void w_return(Ast *s) {
     }
     if (s->x) w_error("RETURN with a value in a procedure without RETURNS");
     emit_return(-1);
+}
+
+/* An array assigned whole (G App. D.7.2 items 11, 12): from an array
+ * of the same description, its bytes; from a scalar, evaluated once
+ * and assigned to each element. */
+typedef struct { Sym *s; Val x; } ArrAsg;
+
+static void asg_elem(int i, void *p) {
+    ArrAsg *c;
+    c = p;
+    store_at(elem_at(c->s, i), c->s->ty, c->x, c->s);
+}
+
+static void assign_array(Sym *ts, Ast *src) {
+    Sym *ss;
+    ArrAsg c;
+    int k;
+    ss = whole_array(src);
+    if (ss) {
+        if (ss->ndim != ts->ndim || !same_type(ss->ty, ts->ty)) {
+            w_error("an array assigned an array: the two are described alike in Subset G (G App. D.7.2 item 12)");
+            return;
+        }
+        for (k = 0; k < ss->ndim; k++)
+            if (ss->lo[k] != ts->lo[k] || ss->ext[k] != ts->ext[k]) {
+                w_error("an array assigned an array: the bounds are the same in Subset G (G App. D.7.2 item 12)");
+                return;
+            }
+        call3("memmove", sym_addr(ts), sym_addr(ss), iconst(sym_bytes(ts)));
+        return;
+    }
+    c.s = ts;
+    c.x = ex(src);
+    wl_line = src->line;
+    if (c.x.t.k == TK_FIXDEC) dec_addr(&c.x);
+    elem_loop(sym_nelem(ts), asg_elem, &c);
 }
 
 static void w_stmt1(Ast *s);
@@ -978,7 +1189,7 @@ static void w_stmt1(Ast *s) {
         Sym *ts;
         Val x;
         if (!ref_addr(s->x, &addr, &t, &ts)) {
-            if (ts && ts->kind == SK_VAR && ts->ndim > 0) w_error("assignment to a whole array is not yet taken (P2)");
+            if (ts && ts->kind == SK_VAR && ts->ndim > 0) assign_array(ts, s->y);
             else if (ts) w_error("the target of an assignment is a variable");
             return;
         }

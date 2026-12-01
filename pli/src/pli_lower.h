@@ -468,6 +468,7 @@ static Val load_at(int addr, PTy t, Sym *s) {
 }
 
 static Val to_char_val(Val x);
+static Val char_to_arith(Val x, PTy t);
 
 /* Assign x to the scalar at addr of type t (G 7.x ASSIGN, the
  * conversions of 9.6). */
@@ -476,6 +477,7 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
     char a[64];
     char b[64];
     if (x.t.k == TK_BIT && ty_arith(t)) x = bit_to_fix(x);
+    if (x.t.k == TK_CHAR && ty_arith(t)) x = char_to_arith(x, t);
     switch (t.k) {
     case TK_FIXBIN:
         if (!ty_arith(x.t)) {

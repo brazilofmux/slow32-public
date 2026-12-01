@@ -173,6 +173,34 @@ static Val flt_to_char(Val x) {
     return r;
 }
 
+/* CONVERT of characters to arithmetic (G 9.6.1.7 Case 3): the run
+ * time parses the numeric string, raising CONVERSION if it is none */
+static Val char_to_arith(Val x, PTy t) {
+    int args[5];
+    int tags[5];
+    if (t.k == TK_FIXBIN) {
+        args[0] = x.v; args[1] = x.len; args[2] = iconst(wl_line);
+        return v_arith(call_n("pli_char2int", 3, args), ty_fixbin(N_FIXBIN));
+    }
+    if (t.k == TK_FIXDEC) {
+        Val r;
+        memset(&r, 0, sizeof(r));
+        r.t = t;
+        r.v = dec_temp(t);
+        args[0] = r.v; args[1] = ddesc(t); args[2] = x.v; args[3] = x.len; args[4] = iconst(wl_line);
+        call_n("pli_char2dec", 5, args);
+        return r;
+    }
+    {
+        int lo;
+        int hi;
+        args[0] = x.v; args[1] = x.len; args[2] = iconst(wl_line);
+        tags[0] = tags[1] = tags[2] = 0;
+        lo = call_t("pli_char2dbl", 3, args, tags, &hi);
+        return to_flt(v_flt(lo, hi, ty_flt(TK_FLTBIN, N_FLTBIN)), t);
+    }
+}
+
 static void put_flt(int f, Val x) {
     int args[4];
     int tags[4];
