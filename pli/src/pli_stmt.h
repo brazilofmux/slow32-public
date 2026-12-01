@@ -2,6 +2,7 @@
  * procedure calls, statements, and the backend's entry, hl_func. */
 
 static int ret_hidden(Ast *proc);
+static int ret_star(PTy t);
 static void dyn_var(Sym *s);
 static void assign_params(int n);
 static int same_type(PTy a, PTy b);
@@ -698,7 +699,7 @@ static PTy attr_type(Attr *at, char *who, int line) {
     Sym t;
     memset(&t, 0, sizeof(t));
     t.name = who;
-    t.pidx = -1;
+    t.pidx = 0;     /* a descriptor: (*) is allowed (G 7.3.5) */
     sym_type(&t, at, line);
     return t.ty;
 }
@@ -751,11 +752,10 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
     memset(&r, 0, sizeof(r));
     if (callee->ret) r.t = attr_type(callee->ret, p->name, callee->line);
     if (ret_hidden(callee)) {
-        if (r.t.k == TK_CHAR && r.t.len < 0) {
-            w_error("RETURNS(CHARACTER(*)) is not yet taken (P3)");
-            return v_bad();
-        }
-        r.v = frame_alloc(ty_bytes(r.t), ty_align(r.t));
+        /* a (*) result: a pair the callee fills, its generation's
+         * address and length */
+        if (ret_star(r.t)) r.v = frame_alloc(8, 4);
+        else r.v = frame_alloc(ty_bytes(r.t), ty_align(r.t));
         slots[ns++] = r.v;
     }
     if (call_ev) slots[ns++] = call_ev->vhi;            /* the value's link, always */
@@ -867,6 +867,25 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         }
     }
     r.len = iconst(0);
+    if (callee->ret && ret_star(r.t)) {
+        /* into a temporary of this statement's, and the generation
+         * freed */
+        int p;
+        int n;
+        int bytes;
+        int t;
+        p = hi_emit(HI_LOAD, TY_INT, r.v, -1, 0, NULL);
+        n = hi_emit(HI_LOAD, TY_INT, addi(r.v, 4), -1, 0, NULL);
+        bytes = r.t.k == TK_BIT ? bin(HI_SRL, addi(n, 7), iconst(3)) : n;
+        t = dyn_alloc(bytes);
+        call3("memmove", t, p, bytes);
+        call2("pli_free", p, iconst(wl_line));
+        if (r.t.k == TK_BIT) return v_bitmem(t, n, -1);
+        r.v = t;
+        r.len = n;
+        r.t = ty_char(-1, 0);
+        return r;
+    }
     if (callee->ret && ret_hidden(callee) && r.t.k != TK_FIXDEC) {
         /* the value is in the temporary, read as a variable of the
          * declared type would be */
@@ -1405,7 +1424,22 @@ static void w_return(Ast *s) {
             return;
         }
         if (rt.k == TK_CHAR || rt.k == TK_BIT) {
-            if (rt.k == TK_CHAR && rt.len < 0) { w_error("RETURNS(CHARACTER(*)) is not yet taken (P3)"); emit_return(-1); return; }
+            if (ret_star(rt)) {
+                /* RETURNS(CHARACTER(*)) or (BIT(*)): the value's own
+                 * length (G 6.4.10 Step 1.2.2, 7.3.5), in a generation
+                 * of the run time's the caller frees */
+                int bytes;
+                int p;
+                if (rt.k == TK_CHAR) x = x.t.k == TK_CHAR ? x : to_char_val(x);
+                else x = bit_mem(to_bits(x));
+                bytes = rt.k == TK_BIT ? bin(HI_SRL, addi(x.len, 7), iconst(3)) : x.len;
+                p = call2("pli_alloc", addi(bytes, 1), iconst(wl_line));
+                call3("memmove", p, x.v, bytes);
+                hi_emit(HI_STORE, TY_INT, ret_addr, p, 0, NULL);
+                hi_emit(HI_STORE, TY_INT, addi(ret_addr, 4), x.len, 0, NULL);
+                emit_return(-1);
+                return;
+            }
             if (rt.k == TK_BIT && rt.len == 1) { emit_return(bit_reg(to_bits(x))); return; }
             store_at(ret_addr, rt, x, NULL);
             emit_return(-1);
@@ -1890,6 +1924,10 @@ static void frame_begins(Ast *list) {
 /* A function returning FIXED DECIMAL, CHARACTER or BIT(n) gets its
  * result's address as a hidden first argument: the value does not fit
  * a register.  The caller's temporary has the declared type. */
+static int ret_star(PTy t) {
+    return (t.k == TK_CHAR || t.k == TK_BIT) && t.len < 0;
+}
+
 static int ret_hidden(Ast *proc) {
     PTy t;
     if (!proc->ret) return 0;

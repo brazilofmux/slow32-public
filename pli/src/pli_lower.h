@@ -1594,16 +1594,17 @@ static Val ex(Ast *e) {
 static int truth(Ast *e) {
     Val x;
     DynSave save;
+    int r;
     save = dyn_begin();
     x = ex(e);
-    dyn_end(save);
     if (x.t.k != TK_BIT || (x.mem && x.t.len != 1)) {
         char m[160];
         char a[64];
         ty_name(x.t, a);
         sprintf(m, "a test is BIT(1) in Subset G, not %s (G App. D.2.2)", a);
         w_error(m);
-        return iconst(0);
-    }
-    return bit_reg(x);
+        r = iconst(0);
+    } else r = bit_reg(x);      /* read before its temporaries go */
+    dyn_end(save);
+    return r;
 }
