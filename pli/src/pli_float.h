@@ -301,9 +301,11 @@ static int flt_compare(int op, Val x, Val y);
 
 /* OVERFLOW and UNDERFLOW of a float result (G 9.4.2 ARITHMETIC-RESULT
  * Case 2): past the largest finite value, or nonzero and below the
- * smallest normal one.  The test in line; the run time (pli_fltchk)
+ * smallest normal one, or 0 where zu (a 0/1 value, or -1) says the
+ * exact result was not: a product of nonzero operands, a quotient of
+ * a nonzero dividend.  The test in line; the run time (pli_fltchk)
  * raises the condition and, for UNDERFLOW, makes the value 0 */
-static Val flt_check(Val r) {
+static Val flt_check(Val r, int zu) {
 #ifndef PLI_HW_CONDITIONS
     int ofl;
     int ufl;
@@ -353,6 +355,8 @@ static Val flt_check(Val r) {
                                       fp64("__fp64_lt", 4, z.v, z.vhi, r.v, thi, NULL)));
 #endif
     }
+    if (ufl && zu >= 0)
+        bad = bin(HI_OR, bad, bin(HI_AND, zu, flt_compare(T_EQ, r, z)));
     slot = frame_alloc(8, 8);
     store_at(slot, r.t, r, NULL);
     {
@@ -368,6 +372,7 @@ static Val flt_check(Val r) {
     }
     return load_at(slot, r.t, NULL);
 #else
+    (void)zu;
     return r;
 #endif
 }
@@ -379,17 +384,30 @@ static Val flt_arith2(int op, Val x, Val y, PTy rt) {
     if (op == T_SLASH && cond_enabled(C_ZERODIVIDE))
         raise_if(flt_compare(T_EQ, y, flt_const(0.0, rt)), C_ZERODIVIDE, 320);
 #endif
-    if (!flt_long(rt)) {
-        int k;
-        k = op == T_PLUS ? HI_FADD : op == T_MINUS ? HI_FSUB : op == T_STAR ? HI_FMUL : HI_FDIV;
-        return flt_check(v_flt(hi_emit(k, TY_FLOAT, x.v, y.v, 0, NULL), -1, rt));
-    }
     {
-        int lo;
-        int hi;
-        lo = fp64(op == T_PLUS ? "__fp64_add" : op == T_MINUS ? "__fp64_sub" :
-                  op == T_STAR ? "__fp64_mul" : "__fp64_div", 4, x.v, x.vhi, y.v, y.vhi, &hi);
-        return flt_check(v_flt(lo, hi, rt));
+        /* a 0 from nonzero operands is UNDERFLOW too */
+        int zu;
+        zu = -1;
+#ifndef PLI_HW_CONDITIONS
+        if (cond_enabled(C_UNDERFLOW)) {
+            if (op == T_STAR)
+                zu = bin(HI_AND, flt_compare(T_NE, x, flt_const(0.0, rt)), flt_compare(T_NE, y, flt_const(0.0, rt)));
+            else if (op == T_SLASH)
+                zu = flt_compare(T_NE, x, flt_const(0.0, rt));
+        }
+#endif
+        if (!flt_long(rt)) {
+            int k;
+            k = op == T_PLUS ? HI_FADD : op == T_MINUS ? HI_FSUB : op == T_STAR ? HI_FMUL : HI_FDIV;
+            return flt_check(v_flt(hi_emit(k, TY_FLOAT, x.v, y.v, 0, NULL), -1, rt), zu);
+        }
+        {
+            int lo;
+            int hi;
+            lo = fp64(op == T_PLUS ? "__fp64_add" : op == T_MINUS ? "__fp64_sub" :
+                      op == T_STAR ? "__fp64_mul" : "__fp64_div", 4, x.v, x.vhi, y.v, y.vhi, &hi);
+            return flt_check(v_flt(lo, hi, rt), zu);
+        }
     }
 }
 

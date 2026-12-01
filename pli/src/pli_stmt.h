@@ -1950,8 +1950,10 @@ static void w_stmt1(Ast *s) {
         PTy t;
         Sym *ts;
         Val x;
-        if (s->x->k == E_REF && strcmp(s->x->s, "ONSOURCE") == 0 && s->x->hasargs && !s->x->args && !s->x->z &&
-            !s->x->cv && (!lookup(cur_env, "ONSOURCE") || lookup(cur_env, "ONSOURCE")->kind == SK_BUILTIN)) {
+        if (s->x->k == E_REF && strcmp(s->x->s, "ONSOURCE") == 0 && !s->x->args && !s->x->z && !s->x->cv &&
+            ((s->x->hasargs && !lookup(cur_env, "ONSOURCE")) ||
+             (lookup(cur_env, "ONSOURCE") && lookup(cur_env, "ONSOURCE")->kind == SK_BUILTIN))) {
+            /* ONSOURCE() undeclared, or ONSOURCE declared BUILTIN (G 4.5.4) */
             /* ONSOURCE() as a pseudo-variable (G 7.6.4.2): the value as
              * characters, to ONSOURCE's length */
             x = ex(s->y);

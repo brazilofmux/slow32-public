@@ -1352,11 +1352,13 @@ static void comment(int cond, int oncode, int line, const char *name, const char
     fputc('\n', stderr);
 }
 
-/* the program ends: FINISH (once), SYSPRINT's line, the code */
-static void terminate(int code, int line) {
+/* the program ends: FINISH (once), SYSPRINT's line, the code.  The
+ * FINISH of an ending by a condition has its ONCODE, as PL/I (F)'s
+ * and Iron Spring's have; a normal end's is 4 */
+static void terminate(int code, int line, int oncode) {
     if (!finishing) {
         finishing = 1;
-        pli_raise(C_FINISH, 4, line, NULL, NULL);
+        pli_raise(C_FINISH, oncode, line, NULL, NULL);
     }
     end_line();
     exit(code);
@@ -1377,7 +1379,7 @@ static void system_action(int cond, int oncode, int line, const char *name, cons
         /* the implementation's (Case 4): a comment, FINISH, the end */
         if (!(cond == C_ERROR && err_quiet)) comment(cond, oncode, line, name, detail, "condition raised");
         err_quiet = 0;
-        terminate(1, line);
+        terminate(1, line, oncode);
         return;
     default:
         if (cond > 10 || cond < 1) {
@@ -1426,7 +1428,7 @@ static int interrupt(int cond, int oncode, int line, const char *name, const cha
         if (cond == C_ERROR || cond == C_FIXEDOVERFLOW || cond == C_OVERFLOW || cond == C_SIZE ||
             cond == C_ZERODIVIDE) {
             comment(cond, oncode, line, name, detail, "ON-unit returned normally (G 6.5.3 Step 4)");
-            terminate(1, line);
+            terminate(1, line, oncode);
         }
     } else system_action(cond, oncode, line, name, detail);
     return at;
@@ -1578,7 +1580,7 @@ void pli_end_main(int line) {
 
 /* STOP (G 6.2.1.1) */
 void pli_stop(int line) {
-    terminate(0, line);
+    terminate(0, line, 4);
 }
 
 /* errors the language makes ERROR conditions, with an ONCODE of the

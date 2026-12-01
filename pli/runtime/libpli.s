@@ -6728,15 +6728,15 @@ interrupt:                              # @interrupt
 	stw sp+64, r22
 	add r15, r9, r0
 	add r18, r8, r0
-	add r13, r7, r0
+	add r14, r7, r0
 	add r16, r6, r0
 	add r11, r5, r0
-	add r14, r4, r0
+	add r12, r4, r0
 	add r17, r3, r0
 	addi r3, sp, 28
-	addi r12, r0, 36
+	addi r13, r0, 36
 	add r4, r0, r0
-	add r5, r12, r0
+	add r5, r13, r0
 	jal r31, memset
 	lui r1, %hi(on_serial)
 	ldw r3, r1+%lo(on_serial)
@@ -6746,7 +6746,7 @@ interrupt:                              # @interrupt
 	addi r1, r0, 2
 	stw sp+32, r1
 	stw sp+36, r17
-	stw sp+44, r14
+	stw sp+44, r12
 	beq r18, r0, .LBB64_3
 .LBB64_1:
 	addi r1, r0, 1
@@ -6781,7 +6781,7 @@ interrupt:                              # @interrupt
 	and r3, r5, r3
 	xor r3, r4, r3
 	stw r1+%lo(on_cap), r3
-	mul r4, r3, r12
+	mul r4, r3, r13
 	add r3, r18, r0
 	jal r31, realloc
 	stw r20+%lo(on_st), r1
@@ -6790,10 +6790,10 @@ interrupt:                              # @interrupt
 	add r18, r1, r0
 	ldw r15, r19+%lo(on_n)
 .LBB64_6:
-	mul r22, r15, r12
+	mul r22, r15, r13
 	add r3, r18, r22
 	addi r4, sp, 28
-	add r5, r12, r0
+	add r5, r13, r0
 	jal r31, memcpy
 	addi r1, r15, 1
 	stw r19+%lo(on_n), r1
@@ -6821,10 +6821,10 @@ interrupt:                              # @interrupt
 	lui r8, %hi(.L.str.27)
 	addi r8, r8, %lo(.L.str.27)
 	add r3, r17, r0
-	add r4, r14, r0
+	add r4, r12, r0
 	add r5, r11, r0
 	add r6, r16, r0
-	add r7, r13, r0
+	add r7, r14, r0
 	jal r31, comment
 	ldw r18, r20+%lo(on_st)
 	add r1, r18, r22
@@ -6852,10 +6852,10 @@ interrupt:                              # @interrupt
 	lui r8, %hi(.L.str.28)
 	addi r8, r8, %lo(.L.str.28)
 	add r3, r17, r0
-	add r4, r14, r0
+	add r4, r12, r0
 	add r5, r11, r0
 	add r6, r16, r0
-	add r7, r13, r0
+	add r7, r14, r0
 	jal r31, comment
 	lui r1, %hi(finishing)
 	ldbu r3, r1+%lo(finishing)
@@ -6863,7 +6863,7 @@ interrupt:                              # @interrupt
 .LBB64_18:
 	stb r1+%lo(finishing), r21
 	addi r3, r0, 9
-	addi r4, r0, 4
+	add r4, r12, r0
 	add r5, r11, r0
 	add r6, r0, r0
 	add r7, r0, r0
@@ -6893,8 +6893,8 @@ interrupt:                              # @interrupt
 	addi r3, r0, 10
 	jal r31, fputc
 .LBB64_23:
-	lui r12, %hi(stderr)
-	ldw r3, r12+%lo(stderr)
+	lui r13, %hi(stderr)
+	ldw r3, r13+%lo(stderr)
 	lui r4, %hi(.L.str.31)
 	addi r4, r4, %lo(.L.str.31)
 	lui r5, %hi(.L.str.37)
@@ -6902,17 +6902,17 @@ interrupt:                              # @interrupt
 	lui r6, %hi(.L.str.43)
 	addi r6, r6, %lo(.L.str.43)
 	add r7, r11, r0
-	add r8, r14, r0
+	add r8, r12, r0
 	jal r31, fprintf
-	beq r13, r0, .LBB64_25
+	beq r14, r0, .LBB64_25
 .LBB64_24:
-	ldw r3, r12+%lo(stderr)
+	ldw r3, r13+%lo(stderr)
 	lui r4, %hi(.L.str.32)
 	addi r4, r4, %lo(.L.str.32)
-	add r5, r13, r0
+	add r5, r14, r0
 	jal r31, fprintf
 .LBB64_25:
-	ldw r4, r12+%lo(stderr)
+	ldw r4, r13+%lo(stderr)
 	addi r3, r0, 10
 	jal r31, fputc
 	jal r0, .LBB64_27
@@ -6921,10 +6921,10 @@ interrupt:                              # @interrupt
 	lui r8, %hi(.L.str.43)
 	addi r8, r8, %lo(.L.str.43)
 	add r3, r17, r0
-	add r4, r14, r0
+	add r4, r12, r0
 	add r5, r11, r0
 	add r6, r16, r0
-	add r7, r13, r0
+	add r7, r14, r0
 	jal r31, comment
 	addi r1, r0, -10
 	bgeu r18, r1, .LBB64_28
@@ -6949,7 +6949,7 @@ interrupt:                              # @interrupt
 	lui r1, %hi(err_quiet)
 	stb r1+%lo(err_quiet), r21
 	addi r3, r0, 8
-	add r4, r14, r0
+	add r4, r12, r0
 	add r5, r11, r0
 	add r6, r0, r0
 	add r7, r0, r0
@@ -6963,7 +6963,7 @@ interrupt:                              # @interrupt
 	addi r3, r1, -1
 	stw r19+%lo(on_n), r3
 	ldw r3, r20+%lo(on_st)
-	mul r1, r1, r12
+	mul r1, r1, r13
 	add r1, r1, r3
 	ldw r3, r1+-8
 	jal r31, free
@@ -6988,10 +6988,10 @@ interrupt:                              # @interrupt
 	lui r8, %hi(.L.str.43)
 	addi r8, r8, %lo(.L.str.43)
 	add r3, r17, r0
-	add r4, r14, r0
+	add r4, r12, r0
 	add r5, r11, r0
 	add r6, r16, r0
-	add r7, r13, r0
+	add r7, r14, r0
 	jal r31, comment
 .LBB64_34:
 	stb r15+%lo(err_quiet), r0
@@ -7014,7 +7014,7 @@ interrupt:                              # @interrupt
 .LBB64_38:
 	stb r1+%lo(finishing), r21
 	addi r3, r0, 9
-	addi r4, r0, 4
+	add r4, r12, r0
 	add r5, r11, r0
 	add r6, r0, r0
 	add r7, r0, r0
@@ -7029,7 +7029,7 @@ interrupt:                              # @interrupt
 	addi r3, r1, -1
 	stw r19+%lo(on_n), r3
 	ldw r3, r20+%lo(on_st)
-	mul r1, r1, r12
+	mul r1, r1, r13
 	add r1, r1, r3
 	ldw r3, r1+-8
 	jal r31, free
