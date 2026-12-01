@@ -1,8 +1,7 @@
 # PL/I on SLOW-32 (and, after it, S/370)
 
-Status: **P0 done (2026-12-01): three oracles run, corpus gathered,
-the checklist settled against the standard's text.**
-No compiler yet.  This file says
+Status: **P1 done (2026-12-01): pli compiles and runs the P1
+programs, held to PL/I (F) and Iron Spring.**  This file says
 what the first goal is, where the compiler's parts come from, what
 holds it to the right answers, and in what order it is built.
 
@@ -268,12 +267,41 @@ the corpus is full PL/I or a vendor's G; P7's verdict file says
 *refused (not G)* for those, by feature, and the count of each is what
 argues for an extension later.
 
-**P1 -- skeleton.**  pli/ with build.sh and compile.sh; lexer, blocks
-(PROCEDURE, BEGIN, END), DECLARE of FIXED BINARY and CHARACTER,
-assignment, DO (all forms), IF, CALL, RETURN, GO TO, PUT LIST and SKIP.
-Lowered to HIR, linked, run.  Factorial, primes (TK5's PRIMPL1),
-hello.  The test harness, with PL/I (F)'s output recorded beside each
-test.
+**P1 -- skeleton.  DONE 2026-12-01.**  pli/ (README there).  A Ragel
+scanner; a recursive descent parser that makes a tree of the whole
+procedure; one attribute walk over it -- each block's environment
+inherited, made when the walk enters the block, so a name may be
+declared after its use; each expression's type and HIR value
+synthesized, the HIR emitted as the node is visited.  fortran/src's
+optimizer and back end by include path, f77's contract headers with
+them.  Taken: FIXED BINARY (a halfword to 15, a word past it),
+CHARACTER and VARYING, BIT(1), FIXED DECIMAL integer constants,
+arrays with constant bounds, STATIC and AUTOMATIC with INITIAL
+(iteration factors, `*`), internal procedures and functions, by
+reference with dummies, CHARACTER(*) parameters, recursion; DO in
+every G form (TO/BY/REPEAT/WHILE/UNTIL, LOOP), IF, SELECT (WHEN ANY,
+ALL), LEAVE, GO TO, BEGIN; PUT LIST, SKIP, LINE, PAGE on SYSPRINT by
+G's PRINT-file model (8.8.2-8.8.3); MOD ABS MAX MIN SIGN LENGTH
+SUBSTR INDEX.  Everything else is refused by name, with its milestone
+or the G section that excludes it.
+
+The gate, `pli/tests/run-tests.sh`: 14 programs held to their expected
+output byte for byte, and to what PL/I (F) (`.plif`) and Iron Spring
+(`.iron`) printed for them, value by value; 18 refusals.  Seven of the
+twelve PL/I (F) runs are byte-identical to ours.  Where an oracle
+differs, `tests/p1/ORACLE-NOTES` says why and which G section decides:
+G's MOD takes the divisor's sign (9.5.4.49) where both oracles give
+IBM's non-negative remainder; PL/I (F) types a function's value at the
+call by the name's default attributes (IEM0567I), G by its RETURNS;
+Iron Spring 1.4.1 loops forever on `DO I = 7;` and dies on `MAX(-X,Y)`.
+PUT-LIST's tab rule was first read wrong (t once per item); both
+oracles printed G's (once per statement), and the run time follows.
+
+PRIMPL1, named here as P1's, is not a P1 program and not Subset G as
+written: it needs GET LIST and PUT EDIT (P5), SQRT (FLOAT, P2), bounds
+computed at run time (P3) and `**`, and it divides FIXED BINARY by
+FIXED BINARY, which G forbids (9.4.2.5).  tests/p1/sieve.pli stands in
+for it; PRIMPL1 is P5's, with its divisions refused.
 
 **P2 -- data.**  FIXED DECIMAL (p,q), FLOAT BINARY and DECIMAL, BIT,
 VARYING; the precision rules of PL/I arithmetic (the result

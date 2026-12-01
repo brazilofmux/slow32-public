@@ -5,7 +5,14 @@
 # messages) and the step return codes go to prog.plf beside the
 # source, the whole job listing to prog.plflst.  Source lines must fit
 # PL/I (F)'s margins, columns 2-72; input, if given, is GO.SYSIN.
+#
+# The card reader (ascii mode) translates with Hercules' own table, in
+# which `|` arrives as 0x6A, the broken bar -- not PL/I's OR, 0x4F, so
+# every | and || was an invalid character.  No ASCII byte arrives as
+# 0x4F; Latin-1 0xD7 does (measured: UNSPEC of each byte, 2026-12-01),
+# so the deck carries that for |.  ^ arrives as 0x5F, PL/I's NOT.
 set -eu
+export LC_ALL=C
 src=$1; inp=${2:-}
 base=${src%.pli}
 MVS=${MVS:-$HOME/mvsops/bin}
@@ -38,7 +45,7 @@ cat <<J
 //             DCB=BLKSIZE=1024
 //SYSIN    DD  *
 J
-sed 's/^/ /' "$src"
+sed 's/^/ /' "$src" | tr '|' '\327'
 cat <<J
 /*
 //LKED   EXEC  PGM=IEWL,PARM='XREF,LIST',COND=(9,LT,PL1L)

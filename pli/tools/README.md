@@ -23,12 +23,16 @@ What each needs:
   script shifts every line right one column).  PL/I (F) wants upper
   case outside strings.  Marker steps bracket GO's output, and the
   script waits for the printer to finish rather than trusting tk5-run's
-  two-second slice.
+  two-second slice.  The card reader's table turns `|` into 0x6A, not
+  PL/I's OR (0x4F), so the deck carries Latin-1 0xD7 for it, the byte
+  that arrives as 0x4F; `^` arrives as NOT already.
 - **isrun**: the image, built once from `ironspring.Containerfile`
   (its header has the command), and the unpacked distribution at
   `IS=` (default `~/refs/pli/ironspring/pli-1.4.1`).  The compiler is a
   closed binary from outside: it sees its own tree read-only and a
-  scratch copy of the source, with no network.
+  scratch copy of the source, with no network.  The program is killed
+  inside the container after `IS_TIMEOUT` seconds (60): a timeout
+  outside stops only the podman client.
 - **p80run**: the distribution's DISK1 at `P80=` (default
   `~/refs/pli/pli80/DISK1`) and `~/z80` built (`Z80=`).  A 16-bit
   compiler: FIXED BINARY to 15, BIT to 16, CHARACTER to 254, no FLOAT
