@@ -4280,7 +4280,7 @@ extension) as much as fixes.  Whatever 2-5 become, they should come out
 as errors or as warnings on the lines clang's default warnings name (the
 c-conformance `expect: warnings` ruling).
 
-### 122. [OPEN 2026-12-01] LICM takes a header's latches one at a time: a store on another latch's path is not seen
+### 122. [RESOLVED 2026-12-01] LICM takes a header's latches one at a time: a store on another latch's path is not seen
 
 `licm_find_body(header, latch)` (hir_licm.h) built the loop body from one
 back edge, and `hir_licm` ran `licm_mark`/`licm_hoist` once per back
@@ -4302,3 +4302,19 @@ symlink), cobol/src/hir, sbc/bc/hir (stage07 is frozen).  C rarely shows
 it -- locals are promoted, and a loop's back edges usually meet in one
 latch -- but a load through a pointer in a header with a `continue` path
 that stores through it is the shape.  Port with each component's gates.
+
+**Resolved 2026-12-01** in all four copies: fortran/src (1719cdfb),
+then selfhost/src (stage08 cc and both crosses, by symlink),
+cobol/src/hir and sbc/bc/hir, the same change.  What it moved:
+stage08's suite 186/186 with the fixed point (gen2 == gen3); SQLite
+by stage08 byte-identical to clang's; xbc by stage08 140/140 and 85/85;
+SLOW BASIC by stage08 541 agree, 26 agree-reject of 567; cc-x64 and
+cc-a64, built before and after, give the same objects for 168 compiles
+(their libc, s32-fast, the DBT, the corpus, the tests); s32-cobc the
+same assembly for all 1,657 programs of asm-snapshot.sh (the harness
+1295 pass, its 3 failures GnuCOBOL's, the oracle's, not ours); s32-bc's
+oracle report identical (480 agree), its fuzzers 485/485 and 300/300.
+fort370 took it too (its d38dd20): one of 331 sources changed, a loop
+of 141 GO TO latches, right on MVS.  stage07, frozen, keeps the old
+code.
+
