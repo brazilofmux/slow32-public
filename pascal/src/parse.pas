@@ -1452,6 +1452,7 @@ begin
    variable(x);
    expect(srparen, 17);
    if not castfits(t, x.typ) then error(116);
+   gvarcast(x, t);                  { a big-endian machine's low end }
    x.typ := t;
    x.pk := false;
    if sy in [speriod, slbrack, sarrow] then selectors(x)
@@ -2671,6 +2672,7 @@ begin
    end else begin
       if not (y.mode in [mglob, mlocal, mind]) then error(116);
       if not castfits(t, y.typ) then error(116);
+      gvarcast(y, t);
       x := y;
       x.pk := false
    end;

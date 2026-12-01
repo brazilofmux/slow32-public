@@ -3333,6 +3333,13 @@ begin
    memop(false, 'stw     ', 1, 30, offres)
 end;
 
+{ a variable cast of x (its own type still) to t: on SLOW-32, little-
+  endian, a narrower ordinal's bytes are already at x's address; a big-
+  endian target moves to the low-order end here }
+procedure gvarcast(var x: item; t: integer);
+begin
+end;
+
 procedure gtempload(var ts, x: item);
 begin
    x.r := getreg;
