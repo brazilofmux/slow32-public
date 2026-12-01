@@ -1,10 +1,9 @@
 # PL/I on SLOW-32 (and, after it, S/370)
 
-Status: **P3 done (2026-12-01): storage and procedures -- every
-storage class, BASED and AREA/OFFSET, REFER, DEFINED, run-time
-extents, up-level references, ENTRY and LABEL values, non-local GO TO,
-RETURNS(CHARACTER(*)), separate compilation -- held to PL/I (F) and
-Iron Spring.**  Next: P4, conditions.  pli370 began at P3, beside
+Status: **P4 done (2026-12-01): conditions -- ON, SIGNAL, REVERT,
+prefixes, ONCODE and ONSOURCE, the system actions, ERROR and FINISH
+-- held to PL/I (F) and Iron Spring; P3 (storage and procedures)
+before it.**  Next: P5, stream I/O.  pli370 began at P3, beside
 fort370, and runs every SLOW-32 test on MVS to its oracle's answer.  This file says
 what the first goal is, where the compiler's parts come from, what
 holds it to the right answers, and in what order it is built.
@@ -363,6 +362,20 @@ upper bound below the lower, reads of unassigned VARYING members, (4)
 **P4 -- conditions.**  ON, SIGNAL, REVERT, condition prefixes, ONCODE
 and the condition built-ins, the default actions and their messages
 (PL/I (F)'s IHE text, as nearly as is useful), ERROR and FINISH.
+
+P4 was done in P4a (a33494e1: the statements, the run-time stack of
+ON-units and interrupts, the emitted tests), P4b (7bb6e637: the
+oracles) and the math built-ins' OVERFLOW and UNDERFLOW (5ee7e166).
+An ON-unit is an internal procedure the run time calls with its
+static link through pli_call_unit, which pli370 replaces with a shim;
+each block activation that can establish ON-units has a serial, and
+every way out of it cuts the stack back.  Enablement is decided at
+compile time.  The comments are pli's own lines on stderr, not PL/I
+(F)'s IHE text: the ONCODEs are (F)'s, which is where a program
+looks.  docs/impl.md has the choices: FIXEDOVERFLOW not raised on
+SLOW-32 (G: optional), a CONVERSION ON-unit leaving ONSOURCE as it
+was raises ERROR 3799, a normal return where G 6.5.3 Step 4 forbids
+one ends the program.
 
 **P5 -- stream I/O.**  GET and PUT, LIST and EDIT, every format item
 including PICTURE and remote formats, PAGE, LINE, SKIP, ENDPAGE,
