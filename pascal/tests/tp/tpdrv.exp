@@ -1,0 +1,13 @@
+TRUE 18 2
+HELLO, DEVICE 42
+TRUE
+[first line]
+12346
+[last] TRUE
+5 TRUE tv
+TRUE
+4 abcd
+[] TRUE
+[efgh]
+7
+exit 0

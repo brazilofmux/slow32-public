@@ -411,7 +411,11 @@ begin
             optword(w, n);
             { Turbo's checks are off unless asked for }
             if begun then error(109);
-            if w = 'turbo   ' then turbo := true
+            if w = 'turbo   ' then begin
+               turbo := true;
+               { a Turbo text file begins with TP's record }
+               typs[ttext].size := typs[ttext].size + tprec
+            end
             else if w = 'iso     ' then turbo := false
             else error(109);
             rangecheck := not turbo
@@ -681,7 +685,6 @@ begin
                   else if key = 'object   ' then sy := sobject
                   else if key = 'asm      ' then sy := sasm
                   else if key = 'inherited' then sy := sinherited
-                  else if key = 'private  ' then sy := sprivate
             end;
             if turbo and (idlen = 14) then
                if isword14('implementation') then sy := simpl;
@@ -967,7 +970,8 @@ begin
       unit := 0;
       uord := 0;
       objt := 0;
-      isconstpar := false
+      isconstpar := false;
+      alias := false
    end;
    pooltop := pooltop + idlen;
    enter := symtop

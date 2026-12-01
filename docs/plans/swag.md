@@ -1,6 +1,6 @@
 # SWAG: Turbo mode on real programs
 
-Status: **S0 to S3 and S1's second round done (2026-11-30).  Compiling: TP 5.5 takes 1,029 parts; p7 compiles 556, refuses 465 by name as the PC's; 8 gaps (TP's FileRec/TextRec, 7, and one interrupt handler).  Running: of 386 programs both build, 231 print what TP prints; none of the rest is wrong code.**
+Status: **S0 to S3, S1's second round and S5 done (2026-11-30).  Compiling: TP 5.5 takes 1,029 parts; p7 compiles 561, refuses 467 by name as the PC's; 1 gap (an interrupt handler).  Running: of 386 programs both build, 207 print what TP prints; 28 read the clock and are not compared; none of the rest is wrong code.**
 
 ## What and why
 
@@ -326,6 +326,97 @@ p7's commonest refusals on the in-scope parts, with their causes:
     multiplies by ten again and again, and `1e36` comes out 1.5 ulp
     off.  ISO mode has it too.  A correctly rounded conversion wants
     exact (big-integer) arithmetic.
+
+- **S5, TP's file records.**  `FileRec` and `TextRec` (the Dos unit's),
+  which seven SWAG parts use: to read `RecSize`, to write text-file
+  device drivers (a string as a text file, a memo field as one), and to
+  turn an open text file into an untyped one by writing `Mode` and
+  `RecSize`.
+  - In Turbo mode a file variable is TP's record:
+    - 256 bytes at offset 0, TP's `TextRec` layout (a `FileRec` is its
+      first 128): Handle, Mode, BufSize or RecSize, Private, BufPos,
+      BufEnd, BufPtr, OpenFunc, InOutFunc, FlushFunc, CloseFunc, UserData,
+      Name, Buffer;
+    - then p7's own state, as in ISO mode.
+    The generator gives the run-time the address past the record
+    (generator constant `tprec`), so the run-time's view of a file and
+    ISO mode are unchanged.  `SizeOf` a file is p7's state more than
+    TP's.
+  - The run-time keeps TP's fields true: Assign sets Mode to fmClosed,
+    BufSize or RecSize to 128, BufPtr to Buffer, Name, and the four
+    functions to its own.  An open sets Mode and Handle, a typed or
+    untyped file's RecSize.  Close sets Mode to fmClosed.
+  - Device drivers: when a text file's OpenFunc is not the run-time's,
+    Reset, Rewrite and Append set Mode and call it, and that file's
+    reads and writes go through BufPtr, BufPos and BufEnd.  InOutFunc is
+    called when the buffer is empty or full, FlushFunc at the end of each
+    Read, Readln, Write and Writeln, and CloseFunc on Close (InOutFunc
+    first for output), as TP's Programmer's Guide lays it out.  A driver
+    is a p7 function of the record, called from C as exit procedures
+    are.
+  - An untyped file's operations read Mode and RecSize from the record,
+    so the "untyped for a moment" trick works.  The text file's FILE
+    underneath is shared, so positions stay consistent.
+  - Tests are held to TP: a string device, a counting device, RecSize,
+    and the Mode/RecSize switch.
+
+  **Done (2026-11-30): 556 -> 561, the gaps 8 -> 1.**  `tpdrv`, held to
+  TP, has:
+  - an output driver collecting into a string;
+  - an input driver serving lines from one, with ReadLn of strings and
+    integers and Eof;
+  - Mode, RecSize and Name from ordinary files;
+  - SWAG's switch to untyped (`file absolute t`, `FileRec absolute`)
+    with a BlockRead.
+
+  The parts:
+  - **Layout:** generator constant `tprec` (256) and `gfaddr`, which
+    every file hook now uses.  The standard files, local files and
+    program parameters are offset too.  `text` grows when
+    `{$MODE TURBO}` is read.  The Dos unit declares `FileRec`,
+    `TextRec`, `TextBuf` and `fmClosed`..`fmInOut`.
+  - **The run-time owns the record:**
+    - Assign fills it in, with the run-time's own four functions;
+    - opens set Mode, Handle and (typed and untyped files) RecSize;
+    - Close sets fmClosed;
+    - input and output are given theirs when Turbo mode is set
+      (`p7_mode`).
+    The generator initializes none of it.
+  - **Drivers:** a program's OpenFunc makes the file a driver's (p7's
+    mark in Private).  Reads go through BufPtr, BufPos and BufEnd with
+    InOutFunc, a ^Z ending them.  Writes fill the buffer and call
+    InOutFunc when it is full.  Writeln gives the driver TP's CR LF.
+    The new `p7_tend`, at each Turbo text statement's end, calls
+    FlushFunc.  Close calls InOutFunc for output, then CloseFunc.  The
+    run-time calls a driver through `p7fn1`, the one-argument bridge
+    HeapError now shares.
+  - **The untyped switch:** `tpfollow` reads Mode and RecSize before an
+    untyped operation and before each text read, putting a read-ahead
+    character back.  So BlockRead and Seek on the overlaid untyped file
+    work, and reading resumes when Mode is put back.
+  - **Small fixes on the way:**
+    - `private` (and `public`) are directives, names elsewhere, as in
+      TP; TextRec has a field Private;
+    - `methodhead` put the method's name over the token after it, a
+      latent bug that a field or `private` after a method showed;
+    - an `absolute` file variable is no longer initialized or closed by
+      its routine.  Before, a local one zeroed the file it aliased on
+      entry;
+    - `(p)^` and `File(v)` are variable references (SWAG's
+      `FileRec((@F)^)`, `FilePos(File((@F)^))`);
+    - a file variable may be cast to a record no larger: TP's record is
+      at its start.
+  - **Differences:**
+    - TP reads native text files in 128-byte blocks, so its FilePos
+      after a ReadLn is a block ahead, and its BufPos and BufEnd say by
+      how much.  p7's position is the logical one with BufPos and
+      BufEnd 0, so SWAG's correction (`FilePos - BufEnd + BufPos`)
+      gives the same answer on both.
+    - Handle is the host's descriptor.
+    - `SizeOf` a file variable is p7's state larger than TP's.
+  - The run harness now classes every program that reads the clock as
+    `clock`, alike or not.  28 of them had been `same` by chance from
+    run to run.
 
 - **S4, TP 6 and 7.**  Parts TP 5.5 refuses for `asm`, `$G+` and BP 7's
   syntax are tried with FPC `-Mtp` as their oracle, as `tests/tp7` is.

@@ -499,11 +499,12 @@ def run_group(g, names, work):
             v = 'p7-' + ps
         elif nondet:
             v = 'nondet'
+        elif readsclock(tpw):
+            # its output is the moment's: the same or not by chance
+            v = 'clock'
         elif ps == 204 and ts != 204:
             # p7 checks a nil dereference; TP reads and writes at DS:0
             v = 'nil'
-        elif to != po and readsclock(tpw):
-            v = 'clock'
         elif to == po and ts == ps:
             v = 'same'
         elif to == po:

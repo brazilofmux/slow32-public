@@ -16,6 +16,8 @@
    setsize = 32;       { a set: 256 bits }
    filehdr = 32;       { a file variable's run-time state, before its
                          buffer }
+   tprec = 256;        { Turbo: TP's file record (TextRec's layout)
+                         before that state }
    extlen = 31;        { characters kept of an external name }
    unitlen = 31;       { a Turbo unit's name: the characters that
                          must differ }

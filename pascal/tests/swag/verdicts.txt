@@ -300,7 +300,7 @@ datatype-0023/P1 no no -
 datatype-0024/CRYPTO no no -
 datatype-0024/P1 no no -
 datatype-0029/P1 no no -
-datatype-0029/P2 ok no gap
+datatype-0029/P2 ok ok -
 datatype-0031/P1 no no -
 datatype-0032/LZH ok ok -
 datatype-0032/P1 ok ok -
@@ -1188,7 +1188,7 @@ faq-0035/P1 no no -
 faq-0040/P1 ok ok -
 files-0002/P1 ok ok -
 files-0005/P1 ok ok -
-files-0006/FILESTR ok no gap
+files-0006/FILESTR ok ok -
 files-0008/P1 ok no pc
 files-0009/P1 no no -
 files-0012/MAXFILES no no -
@@ -1221,7 +1221,7 @@ files-0052/P1 ok no pc
 files-0053/NETWORK ok no pc
 files-0053/P1 ok no pc
 files-0054/BUFFER no no -
-files-0055/P1 ok no gap
+files-0055/P1 ok ok -
 files-0056/P1 ok no pc
 files-0057/BIGARRU ok ok -
 files-0058/APPNDDAT ok ok -
@@ -2126,7 +2126,7 @@ misc-0100/P1 no no -
 misc-0100/P2 ok ok -
 misc-0100/P3 ok no pc
 misc-0102/CFG_DEF ok ok -
-misc-0103/DB3_01 ok no gap
+misc-0103/DB3_01 ok ok -
 misc-0104/P1 ok ok -
 misc-0105/NODEBUG ok no pc
 misc-0106/P1 ok ok -
@@ -3016,12 +3016,12 @@ textfile-0028/P1 ok ok -
 textfile-0029/P1 ok ok -
 textfile-0030/P1 no no -
 textfile-0031/P1 ok ok -
-textfile-0033/TEXTUTL2 ok no gap
+textfile-0033/TEXTUTL2 ok ok -
 textfile-0034/TEXTUTIL no no -
 textfile-0035/P1 no no -
 textfile-0036/P1 no no -
 textfile-0037/OBJTEXT no no -
-textfile-0037/OBJ_01 ok no gap
+textfile-0037/OBJ_01 ok no pc
 textfile-0038/P1 ok ok -
 textfile-0039/P1 ok ok -
 textfile-0041/P1 ok ok -
@@ -3038,7 +3038,7 @@ textfile-0051/P1 ok ok -
 textfile-0052/P1 no no -
 textfile-0053/P1 no no -
 textfile-0054/P1 no no -
-textfile-0055/P1 no no -
+textfile-0055/P1 no ok extra
 textfile-0056/DISPLAY ok no pc
 textfile-0056/P1 ok ok -
 textfile-0056/P2 ok no pc
@@ -3088,7 +3088,7 @@ textwndw-0019/TESTWIN2 no no -
 textwndw-0020/P1 no ok extra
 textwndw-0020/TESTWIN ok ok -
 textwndw-0021/P1 no no -
-textwndw-0021/WRITENLF ok no gap
+textwndw-0021/WRITENLF ok no pc
 textwndw-0024/TEXT no no -
 textwndw-0025/TUI no no -
 textwndw-0026/TXTWIN no no -

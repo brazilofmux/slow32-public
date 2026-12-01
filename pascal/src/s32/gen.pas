@@ -542,6 +542,14 @@ begin
       addimm(d, 29, depth - x.adr)
 end;
 
+{ register r := the run-time's view of file f: in Turbo mode past TP's
+  record, which the file variable begins with (docs/plans/swag.md, S5) }
+procedure gfaddr(r: integer; var f: item);
+begin
+   gaddrto(r, f);
+   if turbo then addimm(r, r, tprec)
+end;
+
 { free x's register, if it holds one }
 procedure gfree(var x: item);
 begin
@@ -1448,7 +1456,7 @@ procedure gwrtstr(var x, w, f: item);
 begin
    gaddrto(3, x);
    emitr('add     ', 4, w.r, 0);
-   gaddrto(5, f);
+   gfaddr(5, f);
    gcallrt('p7_wrt  ');
    freereg(w.r);
    gfree(x)
@@ -1457,7 +1465,7 @@ end;
 { read(f, x), x a string variable of at most n characters }
 procedure gfilestr(var f, x: item; n: integer);
 begin
-   gaddrto(3, f);
+   gfaddr(3, f);
    gaddrto(4, x);
    loadimm(5, n);
    gcallrt('p7_rdt  ');
@@ -1584,7 +1592,7 @@ end;
 { o(f, s): s a Turbo string (assign, rename) }
 procedure gfilestr2(o: opname; var f, s: item);
 begin
-   gaddrto(3, f);
+   gfaddr(3, f);
    gaddrto(4, s);
    gcallrt(o);
    gfree(s)
@@ -1593,7 +1601,7 @@ end;
 { o(f, n), n loaded (seek) }
 procedure gfileint(o: opname; var f, n: item);
 begin
-   gaddrto(3, f);
+   gfaddr(3, f);
    emitr('add     ', 4, n.r, 0);
    gcallrt(o);
    freereg(n.r)
@@ -1603,7 +1611,7 @@ end;
   write) }
 procedure gfilevar(o: opname; var f, x: item);
 begin
-   gaddrto(3, f);
+   gfaddr(3, f);
    gaddrto(4, x);
    gcallrt(o);
    gfree(x)
@@ -1612,7 +1620,7 @@ end;
 { reset or rewrite of an untyped file, its record size n loaded }
 procedure gfileopenr(o: opname; var f, n: item);
 begin
-   gaddrto(3, f);
+   gfaddr(3, f);
    emitr('add     ', 4, n.r, 0);
    loadimm(5, 0);
    gcallrt(o);
@@ -1629,7 +1637,7 @@ begin
    { the run-time writes the count as a word: into a scratch word,
      then into got as wide as got is (a word is two bytes) }
    if got.mode <> mconst then gtempn(w, 4);
-   gaddrto(3, f);
+   gfaddr(3, f);
    emitr('add     ', 4, x.r, 0);
    emitr('add     ', 5, n.r, 0);
    if got.mode = mconst then emitr('add     ', 6, 0, 0)
@@ -1918,7 +1926,10 @@ begin
          writeln(obj);
          wglob(stdlab[i]);
          writeln(obj, ':');
-         writeln(obj, '        .space ', stdsize:1)
+         if turbo then
+            writeln(obj, '        .space ', stdsize + tprec:1)
+         else
+            writeln(obj, '        .space ', stdsize:1)
       end;
    writeln(obj, '        .text');
    writeln(obj, '        .globl main');
@@ -1933,6 +1944,10 @@ begin
    curdyn := 0;
    gla(5, inlab);
    gla(6, outlab);
+   if turbo then begin
+      addimm(5, 5, tprec);
+      addimm(6, 6, tprec)
+   end;
    gcallrt('p7_init ');
    if turbo then begin
       { Turbo's ways of writing; 2: its reals as the 8087's ($N+) }
@@ -2718,7 +2733,7 @@ begin
    gaddrto(3, x);
    loadimm(4, n);
    emitr('add     ', 5, w.r, 0);
-   gaddrto(6, f);
+   gfaddr(6, f);
    gcallrt('p7_wrs  ');
    freereg(w.r);
    gfree(x)
@@ -2897,7 +2912,7 @@ begin
    emitr('add     ', 4, x.r + 1, 0);
    emitr('add     ', 5, w.r, 0);
    emitr('add     ', 6, d.r, 0);
-   gaddrto(7, f);
+   gfaddr(7, f);
    gcallrt('p7_wrr  ');
    freereg(d.r);
    freereg(w.r);
@@ -2909,14 +2924,14 @@ end;
 { call o with the address of file f in r3 }
 procedure gfilecall(o: opname; var f: item);
 begin
-   gaddrto(3, f);
+   gfaddr(3, f);
    gcallrt(o)
 end;
 
 { reset or rewrite f, elements of n bytes }
 procedure gfileopen(o: opname; var f: item; n: integer; text: boolean);
 begin
-   gaddrto(3, f);
+   gfaddr(3, f);
    loadimm(4, n);
    loadimm(5, ord(text));
    gcallrt(o)
@@ -2926,7 +2941,7 @@ end;
   string s (an era extension); f keeps its register }
 procedure gfname(var f, s: item);
 begin
-   gaddrto(3, f);
+   gfaddr(3, f);
    gaddrto(4, s);
    loadimm(5, typs[s.typ].hi);
    gcallrt('p7_fname');
@@ -2936,7 +2951,7 @@ end;
 { x := o(f), an integer (a double if real); f keeps its register }
 procedure gfilefn(o: opname; var f, x: item; real: boolean);
 begin
-   gaddrto(3, f);
+   gfaddr(3, f);
    gcallrt(o);
    if real then begin
       x.r := getpair;
@@ -2953,7 +2968,7 @@ end;
 { x := f^: the buffer's address, in a register of x's own }
 procedure gfbuf(var f, x: item);
 begin
-   gaddrto(3, f);
+   gfaddr(3, f);
    gcallrt('p7_fbuf ');
    x.r := getreg;
    emitr('add     ', x.r, 1, 0);
@@ -2984,7 +2999,7 @@ var
 begin
    for i := 0 to n - 1 do
       emitr('add     ', 3 + i, rfirst + rh - n + i, 0);
-   gaddrto(3 + n, f);
+   gfaddr(3 + n, f);
    gcallrt(o);
    for i := 1 to n do freereg(rfirst + rh - 1)
 end;
@@ -2992,6 +3007,7 @@ end;
 { the file variable at frame offset adr: o (p7_finit or p7_fclose) }
 procedure glocalfile(o: opname; adr: integer);
 begin
+   if turbo then adr := adr + tprec;
    addimm(3, 30, adr);
    gcallrt(o)
 end;
@@ -3000,6 +3016,7 @@ end;
 procedure gfbind(lab, k: integer);
 begin
    gla(3, lab);
+   if turbo then addimm(3, 3, tprec);
    loadimm(4, k);
    gcallrt('p7_fbind')
 end;
@@ -3007,7 +3024,7 @@ end;
 { x := o(f), a boolean; f's register, if any, is freed first }
 procedure gfilepred(o: opname; var f, x: item);
 begin
-   gaddrto(3, f);
+   gfaddr(3, f);
    gcallrt(o);
    gfree(f);
    x.r := getreg;

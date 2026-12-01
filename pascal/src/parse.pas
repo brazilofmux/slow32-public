@@ -703,9 +703,9 @@ end;
 procedure methodhead(t: integer; var off, last: integer);
 var
    kind: symbol;
-   s, f, k, n, ln: integer;
+   s, f, k, n, ln, svlen: integer;
    v: boolean;
-   nm: packed array [1..maxidlen] of char;
+   nm, sv: packed array [1..maxidlen] of char;
 begin
    kind := sy;
    getsym;
@@ -741,6 +741,10 @@ begin
       if ownunit then syms[s].fwd := true else syms[s].ext := 1
    end else
       syms[s].fwd := true;
+   { the method's name, to find and enter it; the token read after the
+     heading (private, a field...) is put back after }
+   svlen := idlen;
+   for k := 1 to idlen do sv[k] := idbuf[k];
    idlen := ln;
    for k := 1 to ln do idbuf[k] := nm[k];
    f := findfield(t);
@@ -772,7 +776,9 @@ begin
         names it }
       typs[t].vmtoff := off;
       off := off + scalarsize
-   end
+   end;
+   idlen := svlen;
+   for k := 1 to svlen do idbuf[k] := sv[k]
 end;
 
 { object [(ancestor)] fields methods end: an object type, outermost }
@@ -818,7 +824,9 @@ begin
    priv := false;
    more := true;
    while more do
-   if sy = sprivate then begin
+   { private and public are directives, names anywhere else (TP's
+     TextRec has a field Private) }
+   if isdirective('private  ') then begin
       priv := true;
       getsym
    end else if isdirective('public   ') then begin
@@ -879,6 +887,18 @@ begin
       gquietdata(false)
    end;
    objecttype := t
+end;
+
+{ Turbo's untyped file: records of a size reset gives; one type, made
+  once, as any two such files are the same type }
+function untypedfile: integer;
+begin
+   if tufile = 0 then begin
+      tufile := newtype(ffile, tprec + filehdr + room(1));
+      typs[tufile].base := tbyte;
+      typs[tufile].lo := 2
+   end;
+   untypedfile := tufile
 end;
 
 function typeden;
@@ -1003,19 +1023,15 @@ begin
    end else if sy = sfile then begin
       getsym;
       if turbo and (sy <> sof) then begin
-         { Turbo's untyped file: records of a size reset gives; one
-           type, made once, as any two such files are the same type }
-         if tufile = 0 then begin
-            tufile := newtype(ffile, filehdr + room(1));
-            typs[tufile].base := tbyte;
-            typs[tufile].lo := 2
-         end;
-         t := tufile
+         t := untypedfile
       end else begin
          expect(sof, 22);
          s := typeden;
          if hasfile(s) then error(98);
-         t := newtype(ffile, filehdr + room(typs[s].size));
+         if turbo then
+            t := newtype(ffile, tprec + filehdr + room(typs[s].size))
+         else
+            t := newtype(ffile, filehdr + room(typs[s].size));
          typs[t].base := s
       end
    end
@@ -1442,6 +1458,10 @@ function castfits(t, v: integer): boolean;
 begin
    if v = tvoid then castfits := true
    else if isordinal(v) then castfits := typs[t].size <= typs[v].size
+   else if isfile(v) then
+      { a file variable is TP's record with p7's state after it: seen
+        as a TextRec or a FileRec, the record }
+      castfits := typs[t].size <= typs[v].size
    else castfits := typs[t].size = typs[v].size
 end;
 
@@ -1462,18 +1482,33 @@ procedure variable;
 var
    s: integer;
 begin
-   needident;
-   if withfield(x) then
+   if turbo and (sy = slparen) then begin
+      { Turbo's (p)^: a pointer's target, its type forgotten when p is
+        untyped (FileRec((@F)^)) }
+      getsym;
+      expression(x);
+      expect(srparen, 17);
+      if typs[x.typ].form <> fpointer then error(68);
+      if not (sy in [speriod, slbrack, sarrow]) then error(68);
       selectors(x)
-   else begin
-      s := declared;
-      if turbo and (syms[s].cls = ctype) then begin
-         getsym;
-         varcast(syms[s].typ, x)
-      end else begin
-         if syms[s].cls <> cvar then error(34);
-         getsym;
-         designator(s, x)
+   end else if turbo and (sy = sfile) then begin
+      { Turbo's File(v): v seen as an untyped file }
+      getsym;
+      varcast(untypedfile, x)
+   end else begin
+      needident;
+      if withfield(x) then
+         selectors(x)
+      else begin
+         s := declared;
+         if turbo and (syms[s].cls = ctype) then begin
+            getsym;
+            varcast(syms[s].typ, x)
+         end else begin
+            if syms[s].cls <> cvar then error(34);
+            getsym;
+            designator(s, x)
+         end
       end
    end
 end;
@@ -3209,6 +3244,8 @@ begin
       if paren then expect(srparen, 17);
       if code = 2 then gfilecall('p7_wln  ', f)
       else if code = 6 then gfilecall('p7_rdln ', f);
+      { Turbo: a text device's FlushFunc at each statement's end }
+      if turbo and text then gfilecall('p7_tend ', f);
       gfree(f);
       { Crt: WhereX and WhereY see the cursor from a statement's end }
       if crtused and (code <= 2) then gcallrt('p7_wend ');
@@ -4463,7 +4500,8 @@ begin
          if at <> 0 then begin
             syms[s].adr := syms[at].adr;
             syms[s].lev := syms[at].lev;
-            syms[s].isvarpar := syms[at].isvarpar
+            syms[s].isvarpar := syms[at].isvarpar;
+            syms[s].alias := true
          end else if ininterface then begin
             { a unit's interface variable, named for its users }
             unitexport(s);
@@ -4942,7 +4980,7 @@ begin
       end;
       if dyn <> 0 then gdynbase(dyn);
       for i := scopesym[scopetop] + syms[fsym].npar to symtop do
-         if syms[i].cls = cvar then
+         if (syms[i].cls = cvar) and not syms[i].alias then
             if isfile(syms[i].typ) then
                glocalfile('p7_finit', syms[i].adr)
    end;
@@ -4979,7 +5017,7 @@ begin
          if not syms[fsym].resset and not turbo then error(96);
    if fsym <> 0 then
       for i := scopesym[scopetop] + syms[fsym].npar to symtop do
-         if syms[i].cls = cvar then
+         if (syms[i].cls = cvar) and not syms[i].alias then
             if isfile(syms[i].typ) then
                glocalfile('p7_fcls ', syms[i].adr);
    if fsym = 0 then gmainexit

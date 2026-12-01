@@ -101,8 +101,11 @@ type
                                      exports (0 its initialisation):
                                      what a generator names it by }
                objt: integer;      { a Turbo method: its object type }
-               isconstpar: boolean { BP 7's const parameter: not to be
-                                     assigned }
+               isconstpar: boolean; { BP 7's const parameter: not
+                                      to be assigned }
+               alias: boolean      { Turbo's absolute: another's
+                                     storage, not its to open or
+                                     close }
             end;
 
    parrec = record

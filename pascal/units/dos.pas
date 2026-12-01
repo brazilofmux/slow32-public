@@ -10,6 +10,7 @@ interface
 const
    readonly = $01; hidden = $02; sysfile = $04; volumeid = $08;
    directory = $10; archive = $20; anyfile = $3F;
+   fmclosed = $D7B0; fminput = $D7B1; fmoutput = $D7B2; fminout = $D7B3;
 type
    pathstr = string[79];
    dirstr = string[67];
@@ -18,6 +19,25 @@ type
    datetime = record
                  year, month, day, hour, min, sec: word
               end;
+   { a file variable's own record, as TP lays it out: the run-time keeps
+     Handle, Mode, RecSize or BufSize and Name; a text file whose
+     OpenFunc is a program's is a device driver's (docs/plans/swag.md,
+     S5) }
+   filerec = record
+                handle, mode, recsize: word;
+                private: array [1..26] of byte;
+                userdata: array [1..16] of byte;
+                name: array [0..79] of char
+             end;
+   textbuf = array [0..127] of char;
+   textrec = record
+                handle, mode, bufsize, private, bufpos, bufend: word;
+                bufptr: ^textbuf;
+                openfunc, inoutfunc, flushfunc, closefunc: pointer;
+                userdata: array [1..16] of byte;
+                name: array [0..79] of char;
+                buffer: textbuf
+             end;
    searchrec = record
                   fill: array [1..21] of byte;
                   attr: byte;
