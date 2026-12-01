@@ -30,6 +30,8 @@
 #define S_STOP    13
 #define S_NULL    14
 #define S_LEAVE   15
+#define S_ALLOC   16   /* args: E_REF items, each SET in y, IN in rep */
+#define S_FREE    17   /* args: E_REF items (a locator in cv), IN in rep */
 /* expressions */
 #define E_NUM     20   /* s: the constant's text */
 #define E_STR     21   /* s, len */
@@ -61,7 +63,7 @@ struct Ast {
     int   len;
     Ast  *x, *y, *z;     /* operands; DO: x start, y TO, z BY; IF: x the test, y THEN */
     Ast  *rep, *wh, *un; /* DO: REPEAT, WHILE, UNTIL */
-    Ast  *cv;            /* DO: the control variable */
+    Ast  *cv;            /* DO: the control variable; E_REF: its locator (P -> X) */
     Ast  *args;          /* reference: its subscripts or arguments; PROCEDURE: parameters */
     int   hasargs;       /* a reference written with a parenthesized list */
     Ast  *body;          /* group or block: its statements */
@@ -125,6 +127,7 @@ struct Attr {
     Ast  *hi[MAX_DIM];
     int   dimstar[MAX_DIM];
     Attr *ret;           /* ENTRY ... RETURNS */
+    Ast  *based;         /* BASED(p): the pointer reference, or NULL */
     char *bad;           /* an attribute P1 does not take yet: its name */
     char *badwhen;       /* ... and the milestone that takes it */
 };
@@ -260,7 +263,25 @@ static Ast *p_list_after_lp(void) {
 /* A reference (G CH169-CH173): a name, its subscripts or arguments,
  * and qualified names after it -- S(2).A.B: each component an E_REF,
  * the next in z. */
+static Ast *p_ref1(void);
+
 static Ast *p_ref(void) {
+    Ast *r;
+    r = p_ref1();
+    /* P -> X: the reference after -> is qualified by this one, its
+     * locator (G CH169-CH170), left to right: P -> Q -> X */
+    while (tk() == T_ARROW && tk_at(tp + 1) == T_ID) {
+        Ast *n;
+        adv();
+        n = p_ref1();
+        n->cv = r;
+        r = n;
+    }
+    return r;
+}
+
+/* one reference without a locator */
+static Ast *p_ref1(void) {
     Ast *r;
     Ast *c;
     r = new_ast(E_REF, tline());
@@ -286,7 +307,6 @@ static Ast *p_ref(void) {
         c->z = q;
         c = q;
     }
-    if (tk() == T_ARROW) p_error("locators (->) are not yet taken (P3)");
     return r;
 }
 
@@ -584,7 +604,11 @@ static void p_attrs(Attr *a) {
         else if (is_kw2("NONVARYING", "NONVAR")) { adv(); a->has |= AT_NONVAR; }
         else if (is_kw2("AUTOMATIC", "AUTO")) { adv(); a->sc = SC_AUTO; }
         else if (is_kw("STATIC")) { adv(); a->sc = SC_STATIC; }
-        else if (is_kw("BASED")) { adv(); a->sc = SC_BASED; at_bad(a, "BASED", "P3"); if (tk() == T_LP) tp = match_paren(tp); }
+        else if (is_kw("BASED")) {
+            adv();
+            a->sc = SC_BASED;
+            if (accept(T_LP)) { a->based = p_expr(); expect(T_RP, ")"); }
+        }
         else if (is_kw2("PARAMETER", "PARM")) { adv(); a->sc = SC_PARAM; }
         else if (is_kw2("EXTERNAL", "EXT")) {
             adv(); a->has |= AT_EXTERNAL;
@@ -604,7 +628,7 @@ static void p_attrs(Attr *a) {
         else if (is_kw("OUTPUT")) { adv(); a->has |= AT_OUTPUT; }
         else if (is_kw("INPUT")) { adv(); a->has |= AT_INPUT; }
         else if (is_kw("LABEL")) { adv(); a->has |= AT_LABEL; at_bad(a, "LABEL variables", "P3"); }
-        else if (is_kw2("POINTER", "PTR")) { adv(); a->has |= AT_POINTER; at_bad(a, "POINTER", "P3"); }
+        else if (is_kw2("POINTER", "PTR")) { adv(); a->has |= AT_POINTER; }
         else if (is_kw("ALIGNED")) { adv(); a->has |= AT_ALIGNED; }
         else if (is_kw2("UNALIGNED", "UNAL")) { adv(); a->has |= AT_UNALIGNED; }
         else if (is_kw2("INITIAL", "INIT")) {
@@ -649,6 +673,7 @@ static void merge_attr(Attr *into, Attr *from) {
     if (from->sc) into->sc = from->sc;
     if (from->init) into->init = from->init;
     if (from->ret) into->ret = from->ret;
+    if (from->based) into->based = from->based;
     if (from->ndim && !into->ndim) {
         into->ndim = from->ndim;
         for (i = 0; i < from->ndim; i++) {
@@ -1177,6 +1202,32 @@ static Ast *p_stmt(void) {
         s = new_ast(S_LEAVE, line);
         if (tk() == T_ID) { s->s = tk_s[tp]; adv(); }
         if (!expect(T_SEMI, ";")) skip_stmt();
+    } else if (is_kw2("ALLOCATE", "ALLOC") || is_kw("FREE")) {
+        /* ALLOCATE X [SET(p)] [IN(a)], ...;  FREE [p ->] X [IN(a)], ...;
+         * (G CH90-CH95) */
+        int alloc;
+        Ast *last;
+        alloc = !is_kw("FREE");
+        adv();
+        s = new_ast(alloc ? S_ALLOC : S_FREE, line);
+        last = NULL;
+        for (;;) {
+            Ast *it;
+            if (tk() != T_ID) { p_error("expected a name"); skip_stmt(); break; }
+            it = p_ref();
+            for (;;) {
+                if (alloc && is_kw("SET") && tk_at(tp + 1) == T_LP) {
+                    adv(); adv(); it->y = p_ref(); expect(T_RP, ")");
+                } else if (is_kw("IN") && tk_at(tp + 1) == T_LP) {
+                    adv(); adv(); it->rep = p_ref(); expect(T_RP, ")");
+                } else break;
+            }
+            if (last) last->next = it; else s->args = it;
+            last = it;
+            if (accept(T_COMMA)) continue;
+            if (!expect(T_SEMI, ";")) skip_stmt();
+            break;
+        }
     } else if (is_kw("ITERATE")) {
         p_error("ITERATE is not Subset G (G 2.4.5, CH6)");
         skip_stmt();
@@ -1194,7 +1245,7 @@ static Ast *p_stmt(void) {
         static char *later[] = {
             "ON", "P4", "SIGNAL", "P4", "REVERT", "P4", "GET", "P5", "OPEN", "P5", "CLOSE", "P5",
             "FORMAT", "P5", "READ", "P6", "WRITE", "P6", "REWRITE", "P6", "DELETE", "P6",
-            "ALLOCATE", "P3", "ALLOC", "P3", "FREE", "P3", "DEFINE", "P3", "PACKAGE", "P3",
+            "DEFINE", "P3", "PACKAGE", "P3",
             "LOCATE", NULL, "ENTRY", NULL, "DEFAULT", NULL, "DISPLAY", NULL, 0 };
         int i;
         for (i = 0; later[i]; i = i + 2)

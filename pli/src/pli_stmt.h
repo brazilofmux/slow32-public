@@ -59,6 +59,7 @@ static Sym *whole_array(Ast *a) {
     if (!s || s->kind != SK_VAR || s->ndim == 0) return NULL;
     for (p = s->parent; p; p = p->parent)
         if (p->ndim) return NULL;   /* an array of structures' member: a cross-section */
+    cur_loc = a->cv;                /* for the base_addr that follows */
     return s;
 }
 
@@ -73,6 +74,7 @@ static Sym *whole_struct(Ast *a) {
     if (s && s->ty.k != TK_STRUCT && !a->z) return NULL;
     s = resolve(a);
     if (!s || s->ty.k != TK_STRUCT || path_dims(s) > 0) return NULL;
+    cur_loc = a->cv;                /* for the base_addr that follows */
     return s;
 }
 
@@ -412,6 +414,33 @@ static Val builtin(Ast *e, int *done) {
         k = n[0] == 'D' ? TK_FIXDEC : n[0] == 'B' ? TK_FIXBIN : a[0].t.k;
         if (!bif_pq(e, a, 1, k, ty_conv_fixed(a[0].t, k), &r)) return v_bad();
         return fix_to(a[0], r);
+    }
+    if (strcmp(n, "NULL") == 0) {
+        /* the null pointer value (G 9.5.4.51): address 0 */
+        Val r;
+        if (e->hasargs && e->args) { w_error("NULL takes no arguments"); return v_bad(); }
+        memset(&r, 0, sizeof(r));
+        r.v = iconst(0);
+        r.t.k = TK_PTR;
+        return r;
+    }
+    if (strcmp(n, "ADDR") == 0) {
+        /* a variable's address (G 9.5.4.4): a scalar element, or an
+         * array or structure whole */
+        Val r;
+        int addr;
+        PTy t;
+        Sym *s;
+        if (!e->hasargs || nargs_of(e) != 1 || e->args->k != E_REF) { w_error("ADDR takes a variable"); return v_bad(); }
+        memset(&r, 0, sizeof(r));
+        r.t.k = TK_PTR;
+        if ((s = whole_struct(e->args)) != NULL || (s = whole_array(e->args)) != NULL) {
+            r.v = base_addr(s);
+            return r;
+        }
+        if (!ref_addr(e->args, &addr, &t, &s)) { w_error("ADDR takes a variable"); return v_bad(); }
+        r.v = addr;
+        return r;
     }
     if (strcmp(n, "LENGTH") == 0) {
         if (!bif_args(e, 1, 1, a)) return v_bad();
@@ -1270,6 +1299,85 @@ static int blk_has_dyn(Blk *b) {
     return 0;
 }
 
+/* ALLOCATE and FREE of BASED variables (G 7.3): the storage is the run
+ * time's (pli_alloc, pli_free); ALLOCATE sets SET's pointer, or the
+ * variable's own BASED one, and applies its INITIAL */
+static void init_based_one(Sym *s, int idx, Ast *item, void *cx) {
+    int base;
+    Val x;
+    base = *(int *)cx;
+    x = ex(item);
+    store_at(bin(HI_ADD, base, iconst(idx * ty_bytes(s->ty))), s->ty, x, s);
+}
+
+static void init_based(Sym *s, int p) {
+    wl_line = s->line;
+    init_walk(s, s->at->init, 0, sym_nelem(s), init_based_one, &p);
+}
+
+static void w_alloc(Ast *st) {
+    Ast *it;
+    for (it = st->args; it; it = it->next) {
+        Sym *s;
+        char m[200];
+        wl_line = it->line;
+        s = resolve(it);
+        if (!s) {
+            sprintf(m, "%s is not declared (G App. D.5.2)", it->s);
+            w_error(m);
+            continue;
+        }
+        if (s->sc != SC_BASED || s->parent) {
+            sprintf(m, "%s is not a BASED variable (CONTROLLED is not Subset G)", s->name);
+            w_error(m);
+            continue;
+        }
+        if (it->rep) { w_error("IN(area) is not yet taken"); continue; }
+        if (st->k == S_ALLOC) {
+            int p;
+            Ast *tgt;
+            int addr;
+            PTy t;
+            Sym *ts;
+            if (s->dyn || s->dynlen) { w_error("a BASED variable's extents are constants here"); continue; }
+            p = call2("pli_alloc", iconst(sym_bytes(s) > 0 ? sym_bytes(s) : 1), iconst(wl_line));
+            tgt = it->y ? it->y : (s->at ? s->at->based : NULL);
+            if (!tgt || tgt->k != E_REF) {
+                sprintf(m, "ALLOCATE %s: SET(p) is needed, its BASED names no pointer variable", s->name);
+                w_error(m);
+                continue;
+            }
+            {
+                Blk *save;
+                save = cur_env;
+                if (!it->y) cur_env = s->blk;
+                if (!ref_addr(tgt, &addr, &t, &ts) || t.k != TK_PTR) {
+                    cur_env = save;
+                    w_error("SET names a POINTER variable");
+                    continue;
+                }
+                hi_emit(HI_STORE, TY_INT, addr, p, 0, NULL);
+                cur_env = save;
+            }
+            if (s->ty.k != TK_STRUCT && s->at && (s->at->has & AT_INIT)) {
+                init_based(s, p);    /* INITIAL, at the new generation */
+            }
+        } else {
+            Ast *loc;
+            Val pv;
+            Blk *save;
+            loc = it->cv ? it->cv : (s->at ? s->at->based : NULL);
+            if (!loc) { sprintf(m, "FREE %s: it needs a locator, P -> %s", s->name, s->name); w_error(m); continue; }
+            save = cur_env;
+            if (!it->cv) cur_env = s->blk;
+            pv = ex(loc);
+            cur_env = save;
+            if (pv.t.k != TK_PTR) { w_error("a locator is a POINTER"); continue; }
+            call2("pli_free", pv.v, iconst(wl_line));
+        }
+    }
+}
+
 static void w_stmt1(Ast *s);
 
 /* the statements whose expressions are all evaluated on one path get
@@ -1405,6 +1513,10 @@ static void w_stmt1(Ast *s) {
         return;
     case S_STOP:
         call0("pli_stop");
+        return;
+    case S_ALLOC:
+    case S_FREE:
+        w_alloc(s);
         return;
     case S_LEAVE: {
         int k;

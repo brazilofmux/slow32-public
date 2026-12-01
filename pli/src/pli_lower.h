@@ -54,6 +54,7 @@ typedef struct {
 #define DOP_MOVE  13
 
 static int to_int(Val x);
+static Val ex(Ast *e);
 static int ddesc(PTy t);
 static int dec_addr(Val *x);
 static int ty_float(PTy t);
@@ -87,6 +88,7 @@ static int  cur_live;       /* the current HIR block can be reached */
 static int  frame;          /* frame bytes used, from 8 (fp, ra) */
 static Blk *cur_env;        /* the innermost block the walk is in */
 static int  cur_up = -1;    /* this activation's up-level area (if it has one) */
+static Ast *cur_loc;        /* the locator of the reference being addressed (P -> X) */
 static int  cur_link = -1;  /* the area of the procedure it is in, given by the caller */
 
 /* the up-level area of procedure T, an enclosing one or this one:
@@ -509,6 +511,30 @@ static void sym_fresh(Sym *s) {
 
 static int sym_addr(Sym *s) {
     sym_fresh(s);
+    if (s->sc == SC_BASED) {
+        /* its locator's value, P -> X, or its BASED(p) pointer's,
+         * read in the declaring block's environment (G 4.x) */
+        Ast *loc;
+        Blk *save;
+        Val p;
+        loc = cur_loc;
+        cur_loc = NULL;
+        save = cur_env;
+        if (!loc) {
+            loc = s->at ? s->at->based : NULL;
+            if (loc) cur_env = s->blk;
+        }
+        if (!loc) {
+            char m[200];
+            sprintf(m, "%s is BASED without a pointer: it needs a locator, P -> %s", s->name, s->name);
+            w_error(m);
+            return iconst(0);
+        }
+        p = ex(loc);
+        cur_env = save;
+        if (p.t.k != TK_PTR) { w_error("a locator is a POINTER (OFFSET is not yet taken)"); return iconst(0); }
+        return p.v;
+    }
     if (s->sc == SC_STATIC) {
         if (s->gname < 0) {
             char nb[32];
@@ -582,6 +608,9 @@ static Val load_at(int addr, PTy t, Sym *s) {
         break;
     case TK_FIXDEC:
         r.v = addr;          /* packed, in place */
+        break;
+    case TK_PTR:
+        r.v = hi_emit(HI_LOAD, TY_INT, addr, -1, 0, NULL);
         break;
     case TK_FLTBIN:
     case TK_FLTDEC:
@@ -670,6 +699,15 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
         return;
     case TK_BIT:
         bit_store(addr, t, x);
+        return;
+    case TK_PTR:
+        if (x.t.k != TK_PTR) {
+            ty_name(x.t, a);
+            sprintf(m, "%s to POINTER: no conversion (G App. D.7.2)", a);
+            w_error(m);
+            return;
+        }
+        hi_emit(HI_STORE, TY_INT, addr, x.v, 0, NULL);
         return;
     case TK_CHAR:
         if (x.t.k != TK_CHAR) {
@@ -1041,7 +1079,13 @@ static int ref_addr(Ast *r, int *addr, PTy *t, Sym **sp) {
         w_error(m);
         return 0;
     }
+    if (r->cv && major_of(s)->sc != SC_BASED) {
+        sprintf(m, "%s is not BASED: a locator qualifies BASED variables (G 4.x)", s->name);
+        w_error(m);
+    }
+    cur_loc = r->cv;
     *addr = member_addr(s, subs, n);
+    cur_loc = NULL;
     return s->ty.k != TK_STRUCT;
 }
 
@@ -1266,6 +1310,10 @@ static Val ex_compare(int op, Val x, Val y) {
     }
     if (x.t.k == TK_BIT && y.t.k == TK_BIT)
         return v_bit(bit_compare(op, x, y));
+    if (x.t.k == TK_PTR && y.t.k == TK_PTR) {
+        if (op != T_EQ && op != T_NE) { w_error("pointers compare by = and ^= alone"); return v_bit(iconst(0)); }
+        return v_bit(bin(cmp_op(op), x.v, y.v));
+    }
     ty_name(x.t, a); ty_name(y.t, b);
     if (ty_arith(x.t) && ty_arith(y.t)) sprintf(m, "comparing %s with %s is not yet taken (P2)", a, b);
     else sprintf(m, "%s and %s are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)", a, b);

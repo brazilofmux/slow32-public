@@ -57,6 +57,10 @@ entered, in the order declared, and its storage is taken from the
 stack then (an upper bound below the lower, or a negative length, is
 no elements, or none).
 
+POINTER is a word, an address; the null pointer is 0.  ALLOCATE takes
+a BASED variable's storage from the C heap and FREE gives it back; no
+storage raises STORAGE.
+
 The program's source has no margins: a line is read whole.  PL/I (F)
 reads columns 2-72; tools/plfrun shifts a source right one column for
 it.

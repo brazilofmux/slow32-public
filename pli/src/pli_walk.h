@@ -33,6 +33,7 @@
 #define TK_LABEL   8
 #define TK_ENTRY   9
 #define TK_STRUCT 10   /* a structure or union: its Sym has the members */
+#define TK_PTR    11   /* POINTER: an address in a word */
 
 /* The maximum precisions -- G's N for each base and scale, the
  * implementation's (G 1.5.2 item 18): PL/I (F)'s, so a program within
@@ -88,6 +89,7 @@ static int dec_bytes(PTy t) { return t.p / 2 + 1; }
 static int ty_bytes(PTy t) {
     if (t.k == TK_FIXBIN) return t.p <= 15 ? 2 : 4;
     if (t.k == TK_FIXDEC) return dec_bytes(t);
+    if (t.k == TK_PTR) return 4;
     if (t.k == TK_FLTBIN) return t.p > 21 ? 8 : 4;
     if (t.k == TK_FLTDEC) return t.p > 6 ? 8 : 4;
     if (t.k == TK_CHAR) return t.var ? 2 + t.len : t.len;
@@ -114,6 +116,8 @@ static void ty_name(PTy t, char *b) {
     case TK_FILE: strcpy(b, "FILE"); break;
     case TK_LABEL: strcpy(b, "LABEL"); break;
     case TK_ENTRY: strcpy(b, "ENTRY"); break;
+    case TK_PTR: strcpy(b, "POINTER"); break;
+    case TK_STRUCT: strcpy(b, "a structure"); break;
     default: strcpy(b, "(no type)"); break;
     }
 }
@@ -301,8 +305,13 @@ static void sym_type(Sym *s, Attr *a, int line) {
     }
     scale = (a->has & AT_FLOAT) ? AT_FLOAT : AT_FIXED;
     base = (a->has & AT_BINARY) ? AT_BINARY : AT_DECIMAL;
+    if (a->has & AT_POINTER) {
+        memset(&s->ty, 0, sizeof(s->ty));
+        s->ty.k = TK_PTR;
+        return;
+    }
     if (!(a->has & (AT_FIXED | AT_FLOAT | AT_BINARY | AT_DECIMAL))) {
-        if (a->has & (AT_ENTRY | AT_LABEL | AT_POINTER)) return;
+        if (a->has & (AT_ENTRY | AT_LABEL)) return;
         /* G App. D.5.2: every name's type is declared */
         sprintf(m, "%s has no data type: Subset G declares every name's (G App. D.5.2)", s->name);
         pl_error_at(line, m);
@@ -794,6 +803,9 @@ static void up_ref(Ast *r, Blk *env, Ast *proc) {
         s->upoff = 1;            /* placed below, when all are known */
     for (c = r; c; c = c->z)
         if (c->args) up_tree(c->args, env, proc);
+    if (r->cv) up_ref(r->cv, env, proc);
+    if (s && s->sc == SC_BASED && s->at && s->at->based && s->blk->proc != proc)
+        up_tree(s->at->based, s->blk, proc);
 }
 
 /* Mark every up-level reference, then lay out each procedure's area:
