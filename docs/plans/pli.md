@@ -1,9 +1,10 @@
 # PL/I on SLOW-32 (and, after it, S/370)
 
-Status: **P4 done (2026-12-01): conditions -- ON, SIGNAL, REVERT,
-prefixes, ONCODE and ONSOURCE, the system actions, ERROR and FINISH
--- held to PL/I (F) and Iron Spring; P3 (storage and procedures)
-before it.**  Next: P5, stream I/O.  pli370 began at P3, beside
+Status: **P5 done (2026-12-01): stream I/O -- files, OPEN and CLOSE,
+GET and PUT LIST and EDIT with every format item, STRING, numeric
+pictures and PICTURE variables -- held to PL/I (F) and Iron Spring;
+P4 (conditions) and P3 (storage and procedures) before it.**  Next:
+P6, record I/O and the preprocessor.  pli370 began at P3, beside
 fort370, and runs every SLOW-32 test on MVS to its oracle's answer.  This file says
 what the first goal is, where the compiler's parts come from, what
 holds it to the right answers, and in what order it is built.
@@ -380,6 +381,18 @@ one ends the program.
 **P5 -- stream I/O.**  GET and PUT, LIST and EDIT, every format item
 including PICTURE and remote formats, PAGE, LINE, SKIP, ENDPAGE,
 PAGESIZE and LINESIZE, files declared and opened.
+
+P5 was done in P5a (96bdb4e2: files, GET LIST, STRING, the I/O
+conditions), PUT LIST's closing blank (f066a8a5), P5b (41e3bd37:
+EDIT and pictures), P5c (a0684d55: PICTURE variables, EDIT, VALID)
+and the oracles (0e3e3f56), where PL/I (F) agrees with every value
+of the EDIT tests.  A format list is flattened at compile time and a
+dispatcher at each data item walks it, so a format item's expressions
+are evaluated as G says, when reached.  Pictures are G 9.6.2 in
+src/pli_pic.h, shared by the compiler and the run time; validation is
+G's own definition, re-editing the digits found.  Found on the way:
+the shared back end's LICM hoisted a load past another latch's store
+(1719cdfb, selfhost ISSUES-122 for the other copies).
 
 **P6 -- record I/O and the preprocessor.**  READ, WRITE, REWRITE,
 DELETE, KEYED and SEQUENTIAL and DIRECT access, ENDFILE and KEY;
