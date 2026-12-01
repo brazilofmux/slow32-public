@@ -1,12 +1,24 @@
 # Why each DIFFER of corpus.py is not pli's fault (pli held to G; Iron
 # Spring 1.4.1 the oracle).  One line per program; recorded 2026-12-01.
-# And the PLI-FAIL:
-Yin_and_yang-1 PLI-FAIL: (x/2)*(x/2) of FIXED (DECIMAL(5,0)) is FIXED DECIMAL(15,20) by G 9.4.2.5 and .11, and 12.25 does not fit; pli raises FIXEDOVERFLOW (docs/impl.md), where Iron Spring draws a picture and pli, before, silently drew all #s
-Honaker_primes-1 Iron Spring lists 4 @ 1, 6 @ 2, ... (non-primes); pli the Honaker primes, 131 @ 32 first
+# Many Rosetta programs declare FIXED or DECIMAL(n) alone, meaning IBM's
+# defaults; pli takes G's (4.5.5.3 Step 2.1: FIXED BINARY, and FIXED
+# DECIMAL(n)), and some of them are then refused for / between FIXED
+# BINARY values (9.4.2.5, App. D.5.1) -- Honaker primes, Yin and Yang.
+Calculating_the_value_of_e-1 EXP(1.0) is FLOAT DECIMAL(2) by G (9.5.4.28, the argument's converted precision); a precision is the least an implementation keeps (G 1.5.2 item 20): pli 2.71828, Iron Spring 2.7 rounded to two digits
+Continued_fraction-3 F(20,17) asks for 17 places in a field of at most N = 15 digits (G 8.8.2.5.3 Case 3.1.2.3, j >= 0 a MUST; impl.md item 48): pli fills the field with *, Iron Spring's N is larger; and FIXED(1) is FIXED BINARY(1) by G, which cannot hold napier's 2 or pi's 3
+Count_in_octal-3 UNSPEC's bits are implementation-defined (G 9.5.4.81 Step 3; impl.md items 10, 11): pli's halfword low byte first; Iron Spring prints nothing
+Diversity_prediction_theorem-1 pli's 3.000, 0.111, 2.889 are the answers; Iron Spring prints 50.000 three times
+Exponentiation_order-1 ** groups right to left (G CH164: its right operand is an expression-two), 5**3**2 = 1953125, pli's; Iron Spring 15625; and 5**(3**2) is FLOAT (3**2 not a constant), pli exact, Iron Spring three digits
+Loops_Do_while-3 ~= is NOT EQUAL; the loop runs to 6, pli's 1..6; Iron Spring stops at 1
 McNuggets_problem-1 the answer is 43, pli's; Iron Spring prints 100
 Mertens_function-1 M(1..) is 1 0 -1 -1 -2 ..., pli's; Iron Spring prints zeros
 Parsing_Shunting_yard_algorithm-1 after the operand 3 the loop drops its blank (in = substr(in, 2)): pli's "+ 4 ..." with 3 output; Iron Spring keeps the blank and outputs nothing
 Price_fraction-2 for 0.00, i = trunc((0-1)/5)+1 = 1 and r(1) = .10, pli's; Iron Spring prints 3.20
 Recaman_s_sequence-1 the first repeated term is a(24) = 42, pli's; Iron Spring says A(15) = 24
+Riordan_numbers-1 DECIMAL(14) alone is FIXED DECIMAL(14,0) by G 4.5.5.3 Step 2.1: pli prints integers; Iron Spring makes it FLOAT, as IBM does
+Safe_and_Sophie_Germain_primes-1 pli lists the primes 2 3 5 11 23 ...; Iron Spring 1 4 6 7 ...
+Smallest_square_that_begins_with_n-1 1, 25, 36, 4, ... are the smallest squares beginning 1, 2, 3, 4, pli's; Iron Spring 4, 1, 1, 1
 Sorting_algorithms_Gnome_sort-1 pli prints the array sorted, 0 to 9; Iron Spring prints it unsorted
+Square_but_not_cube-1 pli lists 4 9 16 25 36 49 81 ...; Iron Spring prints nothing
+Strip_whitespace_from_a_string_Top_and_tail-3 SUBSTR(s, i, slen) past s's end breaks G 9.5.4.70 Step 3's MUST: an erroneous program, each printing what lies past the string
 Zero_to_the_zero_power-1 the values agree (0**0 is 0, G 9.4.2.15 Case 2.2); the exponent's digits differ, two in pli, four in Iron Spring (G 1.5.2 item 23)

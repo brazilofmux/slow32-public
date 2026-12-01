@@ -9,7 +9,9 @@
   corpus.py report [N]        the two side by side; pli's N commonest refusals
   corpus.py check [--update]  pli, then hold it to tests/corpus-verdicts.txt:
                               fail if a program that agreed with Iron Spring
-                              does not, or one pli compiled is refused now;
+                              does not, or one pli compiled is refused now,
+                              or a DIFFER or PLI-FAIL has no line in
+                              tests/corpus-notes.txt saying why;
                               name those that got better; --update records
 
 A verdict is one of
@@ -39,6 +41,7 @@ DBT = os.environ.get('EMU', ROOT + '/tools/dbt/slow32-dbt')
 JOBS = int(os.environ.get('JOBS', '8'))
 TIMEOUT = int(os.environ.get('TIMEOUT', '20'))
 VERDICTS = os.path.join(PLI, 'tests', 'corpus-verdicts.txt')
+NOTES = os.path.join(PLI, 'tests', 'corpus-notes.txt')
 
 
 def names(args):
@@ -224,6 +227,14 @@ def cmd_check(args):
         print('better  ' + b)
     for w in worse:
         print('WORSE   ' + w)
+    noted = set()
+    for line in open(NOTES):
+        if line.strip() and not line.startswith('#'):
+            noted.add(line.split()[0])
+    for n in sorted(t):
+        if t[n][0] in ('DIFFER', 'PLI-FAIL') and n not in noted:
+            worse.append('%s: %s, with no line in corpus-notes.txt' % (n, t[n][0]))
+            print('UNSAID  %s: %s' % (n, t[n][0]))
     count = {}
     for v, _ in t.values():
         count[v] = count.get(v, 0) + 1

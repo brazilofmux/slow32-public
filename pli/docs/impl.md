@@ -7,14 +7,14 @@ is not decided yet.  "S/370" is pli370's answer where it differs.
 
 | G 1.5.2 | Item | SLOW-32 |
 |---|---|---|
-| 1 | Restrictions on the size of constructs | identifiers: no limit below 31; external names: 8 characters, the S/370 linkage editor's (checked on SLOW-32 too, so a program means the same on both); 15 dimensions |
+| 1 | Restrictions on the size of constructs | identifiers: no limit below 31; external names: no limit (pli370 maps one past 8 characters to `#` and seven base-36 digits of a hash of the name, the same in every compilation); 15 dimensions |
 | 2 | Case mapping of identifiers | identifiers are folded to upper case: `abc` and `ABC` are one name |
-| 3 | External names from identifiers | an external procedure, an exported one of a package and an EXTERNAL variable link by their names (8 characters at most); an internal procedure as `HOST.NAME`, a package's unexported one as `PACKAGE.NAME`, both local to the object; an EXTERNAL variable no INITIAL defines is a common symbol, the linker making one of all |
+| 3 | External names from identifiers | an external procedure, an exported one of a package and an EXTERNAL variable link by their names (on S/370, one past 8 characters by its hash); an internal procedure as `HOST.NAME`, a package's unexported one as `PACKAGE.NAME`, both local to the object; an EXTERNAL variable no INITIAL defines is a common symbol, the linker making one of all |
 | 10, 11 | UNSPEC | a variable's storage as it is in memory, from its first byte's high-order bit: on SLOW-32 a word's low-order byte first (little-endian); S/370's are big-endian |
 | 12 | Length of TIME and DATETIME | TIME is hhmmssttt, 9 characters; DATETIME yyyymmddhhmmssttt, 17 |
 | 13 | Extralingual characters | `$ @ #` are letters in identifiers (PL/I (F)'s); NOT is also `~` and `¬`, OR also `!` and `¦` |
 | 14 | Collating sequence | the target's character codes: ASCII on SLOW-32, EBCDIC on S/370 |
-| 17 | Default precisions | FIXED BINARY(15), FIXED DECIMAL(5,0), FLOAT BINARY(21), FLOAT DECIMAL(6) -- PL/I (F)'s |
+| 17 | Default precisions | FIXED BINARY(15), FIXED DECIMAL(5,0), FLOAT BINARY(21), FLOAT DECIMAL(6) -- PL/I (F)'s.  The base and scale are G's, not the implementation's: FIXED and BINARY where none of their kind is given (4.5.5.3 Step 2.1), so FIXED alone is FIXED BINARY(15) and DECIMAL(14) FIXED DECIMAL(14,0), where PL/I (F) and Iron Spring make FIXED alone FIXED DECIMAL(5,0) and DECIMAL(14) FLOAT |
 | 18 | Maximum precisions | FIXED BINARY 31, FIXED DECIMAL 15, FLOAT BINARY 53, FLOAT DECIMAL 16 -- PL/I (F)'s, so a program within them means the same there |
 | 19 | Precision of integer-type | FIXED BINARY(31): LENGTH, INDEX, SIGN and the like return it |
 | 20 | Accuracy and range of FLOAT | the machine's: IEEE single for FLOAT BINARY(p <= 21) and FLOAT DECIMAL(p <= 6), IEEE double past them (S/370: short and long hexadecimal); arithmetic at the result's size, the mathematical built-ins in double |

@@ -139,7 +139,8 @@ one test per feature, checked against an oracle when written.
   and STRINGRANGE are not G's -- App. D.2.3 -- so they come with full
   PL/I, if it comes.)
 - **External names** are held to what the S/370 linkage editor takes
-  (8 characters, upper case) or mapped, decided in P1, not later.  G
+  (8 characters, upper case) or mapped, decided in P1, not later.
+  Decided: mapped (P7, 2026-12-01) -- pli370 hashes a longer one.  G
   makes the mapping the implementation's (1.5.2 item 3) and gives the
   program `EXTERNAL('name')` to choose its own; identifiers inside the
   program are at least 31 characters (1.5.1.2).
