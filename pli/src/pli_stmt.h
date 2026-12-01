@@ -1029,6 +1029,13 @@ static void init_auto_members(Sym *st) {
         if (m->ty.k == TK_STRUCT) { init_auto_members(m); continue; }
         if (m->ty.k == TK_CHAR && m->ty.var && !(m->at && (m->at->has & AT_INIT)))
             hi_emit(HI_STORE, TY_SHORT, base_addr(m), iconst(0), 0, NULL);
+        if (m->ty.k == TK_AREA) {
+            /* an area member begins empty too */
+            int k;
+            if (path_dims(m) > m->ndim) { pl_error_at(m->line, "an AREA in an array of structures is not yet taken"); continue; }
+            for (k = 0; k < own_nelem(m); k++)
+                call2("pli_area_init", addi(base_addr(m), k * ty_bytes(m->ty)), iconst(m->ty.len));
+        }
         if (m->at && (m->at->has & AT_INIT)) {
             if (path_dims(m) > m->ndim) {
                 pl_error_at(m->line, "INITIAL in an array of structures is not yet taken");
@@ -1561,6 +1568,12 @@ static void w_alloc(Ast *st) {
                 else p = call2("pli_alloc", iconst(sz), iconst(wl_line));
                 if (t.k == TK_OFFSET) hi_emit(HI_STORE, TY_INT, addr, bin(HI_SUB, p, addi(ar, 8)), 0, NULL);
                 else hi_emit(HI_STORE, TY_INT, addr, p, 0, NULL);
+            }
+            if (s->ty.k == TK_AREA) {
+                /* a new area generation is empty */
+                int k;
+                for (k = 0; k < sym_nelem(s); k++)
+                    call2("pli_area_init", addi(p, k * ty_bytes(s->ty)), iconst(s->ty.len));
             }
             if (s->ty.k != TK_STRUCT && s->at && (s->at->has & AT_INIT)) {
                 init_based(s, p);    /* INITIAL, at the new generation */

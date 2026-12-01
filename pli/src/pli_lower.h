@@ -482,6 +482,12 @@ static void init_static_one(Sym *s, int idx, Ast *item, void *cx) {
 
 /* a structure's members' STATIC INITIAL, at their offsets in the image
  * that starts at base */
+/* n empty areas: each its size word, nothing in use (G 7.3) */
+static void area_images(unsigned char *o, PTy t, int n) {
+    int k;
+    for (k = 0; k < n; k++) image_int(o + k * ty_bytes(t), (unsigned)t.len, 4);
+}
+
 static void init_static_members(Sym *st, int base) {
     Sym *m;
     for (m = st->members; m; m = m->sib) {
@@ -492,6 +498,7 @@ static void init_static_members(Sym *st, int base) {
             int k;
             for (k = 0; k < m->size * own_nelem(m); k++) ps_ginit_pool[b + k] = image_char(' ');
         }
+        if (m->ty.k == TK_AREA) area_images(ps_ginit_pool + b, m->ty, own_nelem(m));
         if (m->at && (m->at->has & AT_INIT)) {
             int save;
             save = ps_ginit_pool_len;
@@ -525,7 +532,8 @@ static void init_static(Sym *s, int g) {
     for (k = 0; k < sz; k++) ps_ginit_pool[ps_ginit_pool_len + k] = 0;
     if (s->ty.k == TK_CHAR && !s->ty.var)
         for (k = 0; k < sz; k++) ps_ginit_pool[ps_ginit_pool_len + k] = image_char(' ');
-    init_walk(s, s->at->init, 0, n, init_static_one, NULL);
+    if (s->ty.k == TK_AREA) area_images(ps_ginit_pool + ps_ginit_pool_len, s->ty, n);
+    else init_walk(s, s->at->init, 0, n, init_static_one, NULL);
     ps_ginit_start[g] = ps_ginit_pool_len;
     ps_ginit_count[g] = sz;
     ps_girel_start[g] = 0;
@@ -541,6 +549,7 @@ static int struct_has_init(Sym *s) {
         if (m->ty.k == TK_STRUCT && struct_has_init(m)) return 1;
         if (m->at && (m->at->has & AT_INIT) && m->ty.k != TK_STRUCT) return 1;
         if (m->ty.k == TK_CHAR) return 1;   /* blanks, not zeros */
+        if (m->ty.k == TK_AREA) return 1;   /* its size word */
     }
     return 0;
 }
@@ -592,7 +601,8 @@ static int sym_addr(Sym *s) {
         if (s->gname < 0) {
             char nb[32];
             int init;
-            init = (s->at && (s->at->has & AT_INIT)) || (s->ty.k == TK_STRUCT && struct_has_init(s));
+            init = (s->at && (s->at->has & AT_INIT)) || (s->ty.k == TK_STRUCT && struct_has_init(s)) ||
+                   s->ty.k == TK_AREA;
             sprintf(nb, ".%d", ps_nglobals);
             if (s->isext) s->link = s->name;      /* EXTERNAL: its own name, every compilation's */
             else s->link = pl_strcat3(s->blk->proc ? s->blk->proc->blk->link : s->blk->link, ".",
