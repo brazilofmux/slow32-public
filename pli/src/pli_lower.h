@@ -14,6 +14,18 @@
  * a value too wide for its target is cut to it.
  */
 
+/* Constants in the string pool: character strings, which a target
+ * writes in its character code (S/370: the system's), and binary ones
+ * -- packed decimal, BIT strings -- which are their bytes on every
+ * machine.  The binary ones go through intern_bin, so that an S/370
+ * back end can tell them apart (pli370's pli_s370_intern_bin). */
+#ifdef PLI_TARGET_S370
+static int pli_s370_intern_bin(char *b, int n);
+#define intern_bin(b, n) pli_s370_intern_bin(b, n)
+#else
+#define intern_bin(b, n) f77_intern_str(b, n)
+#endif
+
 typedef struct {
     int v;      /* the value; a string's or a decimal's address (-1: a
                  * decimal constant not yet in memory) */
@@ -744,7 +756,7 @@ static int dec_addr(Val *x) {
     if (x->v < 0) {
         unsigned char b[16];
         pack_dec(b, x->kv, x->t.p, x->t.q);
-        x->v = hi_emit(HI_SADDR, TY_INT, -1, -1, f77_intern_str((char *)b, dec_bytes(x->t)), NULL);
+        x->v = hi_emit(HI_SADDR, TY_INT, -1, -1, intern_bin((char *)b, dec_bytes(x->t)), NULL);
     }
     return x->v;
 }

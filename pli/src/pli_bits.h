@@ -36,7 +36,7 @@ static Val bit_const(Ast *e) {
     memset(b, 0, (size_t)(e->len + 7) / 8 + 1);
     for (i = 0; i < e->len; i++)
         if (e->s[i] == '1') b[i >> 3] = (unsigned char)(b[i >> 3] | (0x80 >> (i & 7)));
-    return v_bitmem(hi_emit(HI_SADDR, TY_INT, -1, -1, f77_intern_str((char *)b, (e->len + 7) / 8), NULL),
+    return v_bitmem(hi_emit(HI_SADDR, TY_INT, -1, -1, intern_bin((char *)b, (e->len + 7) / 8), NULL),
                     iconst(e->len), e->len);
 }
 
