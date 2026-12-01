@@ -146,6 +146,7 @@ void p7_mode(int m)
 /* Turbo's System variables the run-time reads: FileMode (how reset
    opens a typed or untyped file), ExitProc (the exit procedures'
    chain), ExitCode and ErrorAddr (what they are told) */
+int p7_randseed;          /* RandSeed: units and the program share it */
 unsigned char p7_filemode = 2;
 void *p7_exitproc;
 short p7_exitcode;
@@ -165,6 +166,38 @@ static void p7call(void *p)
 #else
     ((void (*)(void))p)();
 #endif
+}
+
+/* HeapError, a p7 function(size): 0 the error, 1 nil, 2 try again;
+   called as p7call is, its argument and result through two globals the
+   asm names itself (llc cannot give memory operands registers here) */
+void *p7_heaperror;
+int p7_heaparg, p7_heapres;
+
+static int p7heaperr(int size)
+{
+    p7_heaparg = size;
+#ifdef __slow32__
+    {
+        void *p = p7_heaperror;
+        __asm__ __volatile__(
+            "lui r1, %%hi(p7_heaparg)\n\t"
+            "ldw r3, r1+%%lo(p7_heaparg)\n\t"
+            "jalr r31, %0, 0\n\t"
+            "lui r2, %%hi(p7_heapres)\n\t"
+            "stw r2+%%lo(p7_heapres), r1"
+            : : "r"(p)
+            : "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10",
+              "r11", "r12", "r13", "r14", "r15", "r16", "r17", "r18",
+              "r19", "r20", "r21", "r22", "r23", "r24", "r25", "r26",
+              "r27", "r28", "r31", "memory");
+    }
+#else
+    p7_heapres = ((int (*)(int))p7_heaperror)(size);
+#endif
+    /* an integer function's result is its 16 bits: the word's others
+       are whatever the slot held, as p7's own callers know (gresult) */
+    return (short)p7_heapres;
 }
 
 /* the exit procedures, each taken off the chain before it is called,
@@ -598,7 +631,8 @@ void p7_done(void)
    and returns, later I/O does nothing until IOResult has been asked, and
    under $I+ the compiled code calls p7_iochk after each operation.  ISO
    7185's end it at once.  ioerr says which: 1, return. */
-static int inoutres;
+short p7_inoutres;        /* Turbo's InOutRes, a System variable */
+#define inoutres p7_inoutres
 
 static int ioerr(int iso, int tp, int line)
 {
@@ -1094,9 +1128,19 @@ void *p7_new(int n)
 {
     void *p;
     if (turbo) {
-        hblock *h = malloc(sizeof *h + (n > 0 ? (size_t)n : 1));
-        if (!h)
-            p7_err(9, 0);
+        hblock *h;
+        for (;;) {
+            h = malloc(sizeof *h + (n > 0 ? (size_t)n : 1));
+            if (h)
+                break;
+            {   /* HeapError: 1 nil, 2 again, else the error */
+                int r = p7_heaperror ? p7heaperr(n) : 0;
+                if (r == 1)
+                    return 0;
+                if (r != 2)
+                    p7_err(9, 0);
+            }
+        }
         h->prev = heaplast;
         h->next = 0;
         h->seq = ++heapseq;

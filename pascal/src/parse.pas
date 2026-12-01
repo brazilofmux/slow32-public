@@ -155,7 +155,7 @@ begin
       x := t;
       x.typ := tpstr(255)
    end else if isstring(x.typ) then begin
-      gstrarr(x, t, typs[x.typ].hi);
+      gstrarr(x, t, strcount(x.typ));
       x := t;
       x.typ := tpstr(255)
    end else
@@ -270,7 +270,7 @@ begin
             getsym
          end
       end;
-      if n > 255 then error(8);
+      if n > 255 then n := 255;   { Turbo cuts a joined constant }
       more := sy = splus;
       if more then getsym
    end;
@@ -766,6 +766,12 @@ begin
          typs[t].vmtoff := off;
          off := off + scalarsize
       end
+   end
+   else if (kind = sctor) and (typs[t].vmtoff < 0) then begin
+      { a constructor's object has a table too, as in TP: TypeOf
+        names it }
+      typs[t].vmtoff := off;
+      off := off + scalarsize
    end
 end;
 
@@ -1428,9 +1434,32 @@ begin
 end;
 
 { a variable access, from its identifier }
-procedure variable(var x: item);
+procedure variable(var x: item); forward;
+
+{ whether a variable of type v may be seen as a t, as TP has it: of the
+  same size, or (an ordinal v) of no greater }
+function castfits(t, v: integer): boolean;
+begin
+   if v = tvoid then castfits := true
+   else if isordinal(v) then castfits := typs[t].size <= typs[v].size
+   else castfits := typs[t].size = typs[v].size
+end;
+
+{ Turbo's variable cast, T(v), after T: v's storage seen as a T }
+procedure varcast(t: integer; var x: item);
+begin
+   expect(slparen, 16);
+   variable(x);
+   expect(srparen, 17);
+   if not castfits(t, x.typ) then error(116);
+   x.typ := t;
+   x.pk := false;
+   if sy in [speriod, slbrack, sarrow] then selectors(x)
+end;
+
+procedure variable;
 var
-   s, t: integer;
+   s: integer;
 begin
    needident;
    if withfield(x) then
@@ -1438,18 +1467,8 @@ begin
    else begin
       s := declared;
       if turbo and (syms[s].cls = ctype) then begin
-         { Turbo's variable cast, T(v): v's storage seen as a T, of
-           the same size }
-         t := syms[s].typ;
          getsym;
-         expect(slparen, 16);
-         variable(x);
-         expect(srparen, 17);
-         if x.typ <> tvoid then
-            if typs[x.typ].size <> typs[t].size then error(116);
-         x.typ := t;
-         x.pk := false;
-         if sy in [speriod, slbrack, sarrow] then selectors(x)
+         varcast(syms[s].typ, x)
       end else begin
          if syms[s].cls <> cvar then error(34);
          getsym;
@@ -1594,7 +1613,7 @@ begin
    end else if isstring(x.typ) then begin
       if not rel then error(76);
       if not compatible(x.typ, y.typ) then error(29);
-      gstrrel(op, x, y, typs[x.typ].hi);
+      gstrrel(op, x, y, strcount(x.typ));
       x.typ := tbool
    end else if f = fpointer then begin
       if (op <> seql) and (op <> sneq) then error(76);
@@ -1931,7 +1950,9 @@ begin
          end else if typs[t].cf then begin
             if pars[p].isvar then begin
                variable(a);
-               if a.pk or a.novar then error(74);
+               { Turbo packs to the byte: a packed element (a
+                 string's character) is a variable like any }
+               if a.pk and not turbo or a.novar then error(74);
                threaten
             end else begin
                expression(a);
@@ -1964,7 +1985,9 @@ begin
                if not (istp(a.typ) and istp(t) and not vstrict) and
                   not (typs[t].isobj and isancestor(t, a.typ)) then
                   error(29);
-            if a.pk or a.novar then error(74);
+            { Turbo packs to the byte: a packed element (a string's
+              character) is a variable like any }
+            if a.pk and not turbo or a.novar then error(74);
             threaten;
             gaddr(a)
          end else if typs[t].form = fproc then begin
@@ -1981,7 +2004,9 @@ begin
          end else begin
             expression(a);
             if hasfile(t) then error(84);
-            if not compatible(a.typ, t) then error(29);
+            { the formal's type first: a descendant (or a pointer to
+              one) goes where its ancestor is wanted, not the reverse }
+            if not compatible(t, a.typ) then error(29);
             if isscalar(t) then begin
                loadas(t, a);
                gload(a)
@@ -2010,6 +2035,11 @@ begin
       x.typ := syms[s].typ
    end else if syms[s].cls = cfunc then begin
       x.typ := syms[s].typ;
+      gresult(x)
+   end else if turbo and (syms[s].val = 1) and (syms[s].objt <> 0) then
+   begin
+      { a Turbo constructor: whether it built the object }
+      x.typ := tbool;
       gresult(x)
    end
 end;
@@ -2050,7 +2080,8 @@ begin
    selftemp := ts;
    call(s, x);
    methcalled := true;
-   methfunc := syms[s].cls = cfunc
+   { a constructor gives a boolean too }
+   methfunc := (syms[s].cls = cfunc) or (syms[s].val = 1)
 end;
 
 { ts := the address of instance x, kept in a temporary }
@@ -2138,7 +2169,7 @@ end;
   address, its constructor called }
 procedure newfunc(var x: item);
 var
-   s, pt, t, f: integer;
+   s, pt, t, f, lab: integer;
    ts, y, z: item;
 begin
    expect(slparen, 16);
@@ -2158,7 +2189,10 @@ begin
       if f = 0 then error(65);
       if syms[flds[f].meth].val <> 1 then error(65);
       getsym;
-      methodcall(ts, t, f, false, true, z)
+      methodcall(ts, t, f, false, true, z);
+      methcalled := false;
+      gnewfail(z, ts, lab);       { Fail: disposed of, nil }
+      glabel(lab)
    end;
    expect(srparen, 17);
    gtempload(ts, x);
@@ -2246,9 +2280,11 @@ begin
    end else if code = 39 then begin   { TypeOf: its table's address }
       expect(slparen, 16);
       needident;
+      { a type, or a variable (a method's own field among them) }
       s := lookup;
-      if s = 0 then error(11);
-      if syms[s].cls = ctype then begin
+      if s > 0 then
+         if syms[s].cls <> ctype then s := 0;
+      if s > 0 then begin
          w := syms[s].typ;
          if not typs[w].isobj or (typs[w].vmtoff < 0) then error(117);
          getsym;
@@ -2301,7 +2337,7 @@ begin
       if code = 27 then begin         { length }
          if isstring(x.typ) then begin
             gfree(x);
-            mkconst(x, tint, typs[x.typ].hi)
+            mkconst(x, tint, strcount(x.typ))
          end else if not istp(x.typ) then begin
             gfree(x);
             mkconst(x, tint, 1)
@@ -2634,8 +2670,7 @@ begin
       x := y
    end else begin
       if not (y.mode in [mglob, mlocal, mind]) then error(116);
-      if y.typ <> tvoid then
-         if typs[y.typ].size <> typs[t].size then error(116);
+      if not castfits(t, y.typ) then error(116);
       x := y;
       x.pk := false
    end;
@@ -2925,7 +2960,12 @@ begin
       if not strish(y) then error(29);
       tostr(y);
       gstrasg(x, y, typs[x.typ].hi)
-   end else if not compatible(x.typ, y.typ) then error(29)
+   end else if not compatible(x.typ, y.typ) and
+               { Turbo: char arrays of one length, whatever their
+                 bounds }
+               not (turbo and isstring(x.typ) and isstring(y.typ) and
+                    (strcount(x.typ) = strcount(y.typ))) then
+      error(29)
    else if isscalar(x.typ) then begin
       loadas(x.typ, y);
       gstore(x, y)
@@ -2962,9 +3002,9 @@ begin
          expression(w);
          if host(w.typ) <> tint then error(30)
       end else
-         mkconst(w, tint, typs[x.typ].hi);
+         mkconst(w, tint, strcount(x.typ));
       gload(w);
-      gwrstr(x, w, typs[x.typ].hi, f)
+      gwrstr(x, w, strcount(x.typ), f)
    end else if x.typ = treal then begin
       gload(x);
       if sy = scolon then begin
@@ -3086,7 +3126,7 @@ end;
 procedure stdproc(code: integer);
 var
    x, y, f, b, s, ts: item;
-   t, v: integer;
+   t, v, l: integer;
    paren, more, text, objnew: boolean;
 begin
    if (code = 1) or (code = 2) or (code = 5) or (code = 6) then begin
@@ -3200,7 +3240,16 @@ begin
             gtempload(ts, y);
             y.typ := x.typ;
             gstore(x, y);
-            methodcall(ts, t, v, false, true, b)
+            methodcall(ts, t, v, false, true, b);
+            methcalled := false;
+            { Fail: disposed of, and p nil (p a plain variable; through
+              a pointer or an index its address is gone by now) }
+            gnewfail(b, ts, l);
+            if x.mode in [mglob, mlocal] then begin
+               mkconst(y, tnil, 0);
+               gstore(x, y)
+            end;
+            glabel(l)
          end else begin
             gload(x);
             gprocsave(x, ts);
@@ -3408,6 +3457,12 @@ begin
       gload(b);
       gfill(x, y, b);
       expect(srparen, 17)
+   end else if code = 48 then begin
+      { Turbo's Fail: a constructor gives up, its result false }
+      if active[level] = 0 then error(124);
+      if syms[active[level]].val <> 1 then error(124);
+      gsetresult(0);
+      gjump(exitlab[level])
    end else if (code >= 43) and (code <= 45) then begin
       { ChDir, MkDir, RmDir(s) }
       expect(slparen, 16);
@@ -3888,7 +3943,7 @@ begin
          end else if turbo and (syms[s].cls = ctype) and
                      (sy = slparen) then begin
             { Turbo: a variable seen as another type, assigned }
-            typecast(syms[s].typ, x);
+            varcast(syms[s].typ, x);
             assignto(x)
          end else if turbo and (syms[s].cls = ctype) and
                      (sy = speriod) then begin
@@ -4276,6 +4331,10 @@ begin
       expect(srbrack, 16);
       gdataset(bits)
    end else if typs[t].form = fpointer then begin
+      { Ptr(seg, ofs), the PC's, refused by name }
+      if turbo and (sy = sident) then
+         if lookup > 0 then
+            if syms[lookup].cls = cpc then error(123);
       expect(snil, 28);
       gdatum(scalarsize, 0)
    end else begin
@@ -4886,6 +4945,9 @@ begin
                glocalfile('p7_finit', syms[i].adr)
    end;
    if turbo then exitlab[level] := gnewlabel;
+   if turbo and (fsym <> 0) then
+      if (syms[fsym].val = 1) and (syms[fsym].objt <> 0) then
+         gsetresult(1);           { a constructor: built, unless Fail }
    if isasm then begin
       { an assembler routine: a function's result is left in r1 (r1
         and r2 for a real) }
@@ -4921,7 +4983,9 @@ begin
    if fsym = 0 then gmainexit
    else if isasm then
       gprocexit(false, false)     { r1 as the asm left it }
-   else gprocexit(syms[fsym].cls = cfunc, syms[fsym].typ = treal);
+   else gprocexit((syms[fsym].cls = cfunc) or turbo and
+                  (syms[fsym].val = 1) and (syms[fsym].objt <> 0),
+                  syms[fsym].typ = treal);
    if meth then withtop := withtop - 1
 end;
 
@@ -5537,6 +5601,12 @@ begin
    s := stdid('erroraddr', cvar);
    syms[s].typ := tptr;
    syms[s].adr := gcvar(4);
+   s := stdid('inoutres ', cvar);
+   syms[s].typ := tint16;
+   syms[s].adr := gcvar(5);
+   s := stdid('heaperror', cvar);
+   syms[s].typ := tptr;
+   syms[s].adr := gcvar(6);
    s := stdid('chdir    ', cstdproc);
    syms[s].val := 43;
    s := stdid('mkdir    ', cstdproc);
@@ -5549,7 +5619,9 @@ begin
    idlen := 10;
    for i := 1 to 10 do idbuf[i] := nm[i];
    s := enter(cstdproc);
-   syms[s].val := 47
+   syms[s].val := 47;
+   s := stdid('fail     ', cstdproc);
+   syms[s].val := 48
 end;
 
 begin { compiler }

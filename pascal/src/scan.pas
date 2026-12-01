@@ -139,7 +139,8 @@ begin
   120: write(output, '"asm" expected');
   121: write(output, 'break or continue outside a loop');
   122: write(output, 'a const parameter is not assigned');
-  123: write(output, 'the PC''s, not supported here')
+  123: write(output, 'the PC''s, not supported here');
+  124: write(output, 'Fail outside a constructor')
    end
 end;
 
@@ -938,7 +939,9 @@ begin
    i := lookup;     { an outer one of the name, already used in this
                       block? }
    if i > 0 then
-      if syms[i].usedid = scopeid[scopetop] then error(94);
+      { Turbo has no such rule: char may be a type, then a variable }
+      if (syms[i].usedid = scopeid[scopetop]) and not turbo then
+         error(94);
    if symtop = symmax then error(9);
    if pooltop + idlen > poolmax then error(51);
    symtop := symtop + 1;
@@ -1091,8 +1094,12 @@ begin
    caretch := ' ';
    looptop := 0;
    unittop := 0;
-   deftop := 1;
+   { TP 5.5's own symbols: VER55, and MSDOS, which selects the code
+     written for TP under DOS (what p7's Turbo mode is); not CPU86 or
+     CPU87, the PC's }
+   deftop := 2;
    defs[1] := 'ver55           ';
+   defs[2] := 'msdos           ';
    cdepth := 0;
    condskip := 0;
    curunit := 0;
@@ -1266,12 +1273,22 @@ function isstring(t: integer): boolean;
 begin
    isstring := false;
    { Turbo packs every array to the byte: one of char is a string
-     whether or not it says packed }
+     whether or not it says packed, and whatever its bounds }
    if (typs[t].form = farray) and not typs[t].cf then
       if (typs[t].pk or turbo) and (typs[t].base = tchar) then
          if typs[typs[t].idx].form = fsubr then
             if typs[typs[t].idx].base = tint then
-               isstring := (typs[t].lo = 1) and (typs[t].hi > 1)
+               if turbo then
+                  isstring := typs[t].hi > typs[t].lo
+               else
+                  isstring := (typs[t].lo = 1) and (typs[t].hi > 1)
+end;
+
+{ a string type's characters: an ISO one's from 1, a Turbo char
+  array's any bounds }
+function strcount(t: integer): integer;
+begin
+   strcount := typs[t].hi - typs[t].lo + 1
 end;
 
 { the type of a string constant of n characters }
@@ -1343,6 +1360,6 @@ begin
               (typs[b].form = fproc) and (a = tnil) then
          c := true
       else if isstring(a) and isstring(b) then
-         c := typs[a].hi = typs[b].hi;
+         c := strcount(a) = strcount(b);
    compatible := c
 end;

@@ -324,6 +324,8 @@ begin
    else if n = stdlab[5] then write(obj, 'p7_exitproc')
    else if n = stdlab[6] then write(obj, 'p7_exitcode')
    else if n = stdlab[7] then write(obj, 'p7_erroraddr')
+   else if n = stdlab[8] then write(obj, 'p7_inoutres')
+   else if n = stdlab[9] then write(obj, 'p7_heaperror')
    else write(obj, '.Lg', n:1)
 end;
 
@@ -1905,7 +1907,9 @@ procedure gmainentry(inlab, outlab: integer);
 var
    i: integer;
 begin
-   for i := 1 to 3 do
+   { input and output; RandSeed and the other System variables are
+     the run-time's }
+   for i := 1 to 2 do
       if stdlab[i] <> 0 then begin
          writeln(obj, '        .bss');
          writeln(obj, '        .p2align 2');
@@ -1914,8 +1918,7 @@ begin
          writeln(obj);
          wglob(stdlab[i]);
          writeln(obj, ':');
-         if i = 3 then writeln(obj, '        .space ', stdvsize:1)
-         else writeln(obj, '        .space ', stdsize:1)
+         writeln(obj, '        .space ', stdsize:1)
       end;
    writeln(obj, '        .text');
    writeln(obj, '        .globl main');
@@ -1987,8 +1990,8 @@ begin
    gstdfile := n
 end;
 
-{ Turbo's RandSeed, size bytes: its label; the program defines it,
-  units use it (gmainentry) }
+{ Turbo's RandSeed, size bytes: its label, p7_randseed, which the
+  run-time defines, so a unit may use it without the program }
 function gstdvar(size: integer): integer;
 var
    n: integer;
@@ -2000,8 +2003,8 @@ begin
 end;
 
 { Turbo's System variable k that the run-time keeps and reads: 1
-  FileMode, 2 ExitProc, 3 ExitCode, 4 ErrorAddr; its storage is the
-  run-time's }
+  FileMode, 2 ExitProc, 3 ExitCode, 4 ErrorAddr, 5 InOutRes, 6
+  HeapError; its storage is the run-time's }
 function gcvar(k: integer): integer;
 var
    n: integer;
@@ -2055,7 +2058,7 @@ begin
    curdyn := 0;
    stdlab[1] := 0;
    stdlab[2] := 0;
-   for i := 3 to 7 do stdlab[i] := 0;
+   for i := 3 to 9 do stdlab[i] := 0;
    quietdata := false;
    asmblocks := 0;
    asmbol := true;
@@ -3322,6 +3325,14 @@ begin
 end;
 
 { x := the word temporary ts holds, in a register }
+{ a Turbo constructor's result, v (1: built, 0: Fail), in the result
+  slot it returns from }
+procedure gsetresult(v: integer);
+begin
+   loadimm(1, v);
+   memop(false, 'stw     ', 1, 30, offres)
+end;
+
 procedure gtempload(var ts, x: item);
 begin
    x.r := getreg;
@@ -3347,6 +3358,19 @@ begin
    emitld('ldw     ', 3, 29, depth - ts.adr);
    loadimm(4, symline);
    gcallrt('p7_disp ')
+end;
+
+{ after new(p, Init): the constructor's boolean b; if it failed, the
+  object in temporary ts is disposed of and the temporary made nil;
+  lab is where a caller's own nil store goes past (glabel it) }
+procedure gnewfail(var b, ts: item; var lab: integer);
+begin
+   lab := gnewlabel;
+   gload(b);
+   emitb('bne     ', b.r, 0, lab);
+   freereg(b.r);
+   gdisptemp(ts);
+   emitst('stw     ', 29, depth - ts.adr, 0)
 end;
 
 { Move(src, dst, n) and FillChar(x, n, v): addresses in registers,

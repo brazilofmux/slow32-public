@@ -8,6 +8,7 @@ ansi-0020/P1 same
 ansi-0024/P1 same
 archives-0001/P1 same
 archives-0006/P1 same
+archives-0013/P1 same
 archives-0014/P1 nondet
 archives-0024/P2 same
 archives-0046/P1 same
@@ -48,6 +49,7 @@ datetime-0035/P1 input
 datetime-0038/P1 input
 datetime-0041/P1 same
 datetime-0048/P1 same
+datetime-0052/P1 same
 datetime-0055/P1 same
 datetime-0057/P1 same
 datetime-0061/P1 input
@@ -264,13 +266,17 @@ parsing-0012/P1 same
 parsing-0013/P1 nil
 pointers-0001/P1 same
 pointers-0003/P1 nil
+pointers-0005/P1 same
 pointers-0006/P1 differ
+pointers-0009/P1 same
 pointers-0013/P1 input
+pointers-0016/P1 same
 pointers-0019/P1 input
 pointers-0025/P1 same
 pointers-0026/P1 same
 pointers-0027/P1 input
 pointers-0030/P1 input
+pointers-0032/P1 same
 pointers-0041/P1 input
 printing-0027/P1 same
 printing-0031/P1 same
@@ -295,7 +301,7 @@ sorting-0036/P1 same
 sorting-0044/P1 same
 sorting-0046/P1 input
 sorting-0055/P1 input
-sorting-0063/P1 nondet
+sorting-0063/P1 same
 sorting-0064/P1 nondet
 sorting-0065/P1 same
 sound-0005/P1 same
@@ -350,6 +356,7 @@ textfile-0072/P1 input
 textfile-0082/P1 same
 timing-0014/P1 same
 timing-0025/P1 same
+timing-0041/P1 nondet
 tutor-0004/P1 same
 tutor-0004/P3 same
 tutor-0005/P1 input

@@ -1,6 +1,6 @@
 # SWAG: Turbo mode on real programs
 
-Status: **S0, S1's first round, S2 and S3 done (2026-11-30).  Compiling: TP 5.5 takes 1,029 parts, p7 compiles 540, refuses 458 by name as the PC's, 31 gaps.  Running: of 384 programs both build, 224 print what TP prints; none of the rest is wrong code.**
+Status: **S0 to S3 and S1's second round done (2026-11-30).  Compiling: TP 5.5 takes 1,029 parts; p7 compiles 556, refuses 465 by name as the PC's; 8 gaps (TP's FileRec/TextRec, 7, and one interrupt handler).  Running: of 386 programs both build, 231 print what TP prints; none of the rest is wrong code.**
 
 ## What and why
 
@@ -151,6 +151,54 @@ p7's commonest refusals on the in-scope parts, with their causes:
     - constructors as boolean functions and `Fail` (3);
     - `Overlay` (3);
     - a handful of single cases.
+
+  **Second round done (2026-11-30): 540 -> 556; 31 gaps -> 8.**  Each
+  item is tested against TP (`tpctor`, `tpswag3`, and the refusal
+  `tpfailx`):
+  - **Constructors and `Fail`:** a constructor is a boolean function.
+    It leaves true in the result slot every frame has, and `Fail`
+    stores false and leaves.  `new(p, Init)` and `new(T, Init)` give nil
+    when Init fails, the object disposed of.  An object with a
+    constructor and no virtual methods has a table, as in TP, so
+    `TypeOf` names it.  p7's link is 4 bytes, TP's 2, so `SizeOf` of
+    such an object is 2 more here.
+  - **System:** `InOutRes` (the run-time's I/O state, 16 bits as TP's)
+    and `HeapError`.  On a failed allocation p7 calls it with the size:
+    1 gives nil, 2 tries again, else error 203.  `RandSeed` now lives
+    in the run-time, so a unit may use `Random` without the program.
+    The C side calls `HeapError` through two globals named in its
+    `asm`.  llc's register scavenger cannot give memory operands a
+    register when nearly every register is clobbered: "Cannot scavenge
+    register without an emergency spill slot", an LLVM backend defect.
+  - **Char arrays of any bounds are strings** (`array[$73..$75] of
+    char`, `array[0..5]`); string code counts their characters
+    (`strcount`).
+  - **A joined string constant past 255 characters** is cut there.
+  - **Variable casts:** the same size, or an ordinal variable seen as a
+    type no larger (`Word(l)` of a longint, `r(l)` of a 4-byte record).
+    `tperr/tpcast` still holds, as TP refuses it.
+  - **A descendant (or a pointer to one)** passed for its ancestor's
+    value parameter: `compatible` was given the formal and the actual
+    the wrong way round.
+  - **ISO rules TP does not have:** an identifier (`char`) declared
+    after its use in a block; a string's character as a `var`
+    argument.
+  - **`TypeOf`** of a variable reached through a method's implicit
+    `with`.
+  - **`Ptr(...)`** in a typed constant is refused as the PC's.
+  - **`MSDOS` is defined** beside `VER55`, as in TP, so code written for
+    TP under DOS is the code taken; `CPU86` and `CPU87`, the PC's, are
+    not.
+  - **The splitter** finds `program` and `unit` headers outside
+    comments: a message that shows its demo program in a comment had
+    its unit called a program.
+  - **Left (8):**
+    - TP's `FileRec`/`TextRec` (7), which needs p7's file record laid
+      out as TP's and, for text device drivers (`InOutFunc`,
+      `FlushFunc`), p7's text I/O dispatched through them: a milestone
+      of its own;
+    - one interrupt handler that the PC check meets only after a
+      syntax error (`procedure absolute`).
 
 - **S2, refuse the PC by name.**  `inline`, `interrupt`, `Mem`/`Port`,
   `Seg`/`Ofs`/`Ptr`, `absolute seg:ofs`, and `Intr`/`MsDos` beyond the

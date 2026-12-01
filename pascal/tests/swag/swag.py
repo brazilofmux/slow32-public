@@ -109,8 +109,13 @@ def parts(src):
         else:
             continue
         piece = b'\n'.join(lines[a:])
-        m = re.search(rb'(?im)^\s*unit\s+(\w+)\s*;', piece)
-        if m and not re.search(rb'(?im)^\s*program\s', piece[:m.start()]):
+        # the headers looked for with comments blanked: a message often
+        # shows its demo program inside one
+        bare = re.sub(rb'\{[^}]*\}|\(\*.*?\*\)',
+                      lambda c: re.sub(rb'[^\n]', b' ', c.group(0)), piece,
+                      flags=re.S)
+        m = re.search(rb'(?im)^\s*unit\s+(\w+)\s*;', bare)
+        if m and not re.search(rb'(?im)^\s*program\s', bare[:m.start()]):
             name = m.group(1).decode().upper()[:8]
         else:
             k += 1

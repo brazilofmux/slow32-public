@@ -29,7 +29,7 @@ ansi-0033/P1 no no -
 ansi-0034/ANSIIO no no -
 ansi-0035/COLOR no no -
 ansi-0036/P1 ok no pc
-ansi-0038/ANSI no no -
+ansi-0038/P1 no no -
 ansi-0040/ANSI3 no no -
 ansi-0041/P1 no no -
 ansi-0042/P1 no no -
@@ -53,7 +53,7 @@ archives-0010/ARJV no no -
 archives-0011/LZHV ok ok -
 archives-0012/ZIPV ok no pc
 archives-0013/IHLZW ok ok -
-archives-0013/P1 ok no gap
+archives-0013/P1 ok ok -
 archives-0014/P1 ok ok -
 archives-0014/PCKSELFM ok ok -
 archives-0015/P1 no no -
@@ -104,8 +104,8 @@ cmdline-0003/P1 ok no pc
 cmdline-0004/P1 ok no pc
 cmdline-0008/P1 ok no pc
 cmdline-0011/CMDLIN ok ok -
+cmdline-0012/CMDLINE no no -
 cmdline-0012/P1 no no -
-cmdline-0012/P2 no no -
 cmdline-0013/CMDLINE ok ok -
 cmdline-0014/CMDPARSE no no -
 color-0001/P1 ok no pc
@@ -183,7 +183,7 @@ comm-0086/P1 no no -
 comm-0087/P1 no no -
 comm-0088/P1 no no -
 comm-0089/P1 no no -
-comm-0090/P1 no no -
+comm-0090/P1 no ok extra
 comm-0092/P1 no no -
 comm-0093/FOSSIL no no -
 comm-0094/FOSSILDR no no -
@@ -191,7 +191,7 @@ comm-0095/IO ok no pc
 comm-0095/P1 no no -
 comm-0095/PROTCOMM ok no pc
 comm-0096/UART ok no pc
-comm-0097/P1 no no -
+comm-0097/MYCOM no no -
 comm-0098/PKTDRVR no no -
 comm-0099/ASYNC ok no pc
 comm-0100/P1 no no -
@@ -343,7 +343,7 @@ datetime-0048/P1 ok ok -
 datetime-0049/DATES ok ok -
 datetime-0050/P1 no ok extra
 datetime-0051/DAYUTIL no no -
-datetime-0052/P1 ok no gap
+datetime-0052/P1 ok ok -
 datetime-0053/DTIME ok ok -
 datetime-0054/P1 no no -
 datetime-0055/P1 ok ok -
@@ -434,7 +434,7 @@ delphi-0168/P1 no no -
 delphi-0168/SKEYS no no -
 delphi-0169/NOTIFY no no -
 delphi-0169/P1 no no -
-delphi-0170/U_DATETI no no -
+delphi-0170/P1 no no -
 delphi-0171/XPROCS no no -
 delphi-0172/WIZUNZIP no no -
 delphi-0173/IMPGRID no no -
@@ -447,8 +447,8 @@ delphi-0178/WINEXC32 no no -
 delphi-0179/WINUTIL no no -
 delphi-0180/XGIF no no -
 delphi-0181/FILEFIND no no -
+delphi-0183/HOOKCRT2 no no -
 delphi-0183/P1 no no -
-delphi-0183/P2 no no -
 delphi-0184/RECYCLE no no -
 delphi-0188/PLAYSND1 no no -
 delphi-0190/UKITSCAN no no -
@@ -491,7 +491,7 @@ delphi-0246/WINVERSI no no -
 delphi-0247/P1 no no -
 delphi-0249/VOLINFO no no -
 delphi-0258/SCDATES no no -
-delphi-0272/LCDCONTR no no -
+delphi-0272/P1 no no -
 delphi-0273/TOOLBUTT no no -
 delphi-0281/HASHTABL no no -
 delphi-0282/UBITMAP no no -
@@ -506,7 +506,7 @@ delphi-0301/ESBRTNS no no -
 delphi-0303/NFILISTS no no -
 delphi-0304/AVICTRL no no -
 delphi-0305/CRT32 no no -
-delphi-0306/P1 no no -
+delphi-0306/QUICKPW no no -
 delphi-0311/HASHTABL no no -
 delphi-0312/PREVIEW no no -
 delphi-0313/PGSETUP no no -
@@ -601,7 +601,7 @@ dirs-0038/P1 no no -
 dirs-0038/P2 ok ok -
 dirs-0039/P1 no no -
 dirs-0040/P1 ok no pc
-dirs-0041/P1 ok no gap
+dirs-0041/P1 ok no pc
 dirs-0043/P1 ok ok -
 dirs-0044/P1 ok ok -
 dirs-0045/HOMEBASE ok ok -
@@ -648,14 +648,14 @@ dos-0026/JUMP ok no pc
 dos-0026/P1 ok no pc
 dos-0027/VOLUME ok no pc
 dos-0029/SHARE no no -
-dos-0032/SETENVIR ok no gap
+dos-0032/SETENVIR ok no pc
 dos-0034/SHARE no no -
 dos-0035/P1 ok no pc
 dos-0036/P1 no no -
 dos-0037/P1 no no -
 dos-0038/NLS no no -
 dos-0039/P1 no no -
-dos-0040/SETENVIR ok no gap
+dos-0040/SETENVIR ok no pc
 dos-0042/P1 no no -
 dos-0043/ERRTRP no no -
 dos-0043/P1 no no -
@@ -663,7 +663,7 @@ dos-0044/P1 ok ok -
 dos-0045/EXTEND no no -
 dos-0047/RVOVRLAY no no -
 dos-0049/P1 ok ok -
-dos-0050/P1 no no -
+dos-0050/PEXTEND no no -
 dos-0051/CUSTEXIT ok ok -
 dos-0052/P1 no no -
 dos-0053/P1 ok no pc
@@ -760,8 +760,8 @@ drives-0051/P1 ok no pc
 drives-0052/P1 ok no pc
 drives-0053/P1 ok no pc
 drives-0054/SERIAL no no -
-drives-0055/P1 ok no pc
-drives-0055/P2 no no -
+drives-0055/BDISK ok no pc
+drives-0055/P1 no no -
 drives-0056/VOLFUNCS no no -
 drives-0059/P1 ok no pc
 drives-0060/P1 no no -
@@ -801,7 +801,7 @@ drives-0100/P1 ok ok -
 drives-0101/DRIVES no no -
 drives-0101/P1 no no -
 drives-0103/TESTDRIV no no -
-drives-0104/P1 no no -
+drives-0104/DRVTYPES no no -
 drives-0106/CD_ROM no no -
 drives-0107/P1 ok no pc
 drives-0109/TOOLS no no -
@@ -872,7 +872,7 @@ egavga-0065/P1 ok no pc
 egavga-0066/P1 ok no pc
 egavga-0067/P1 no no -
 egavga-0071/VESA no no -
-egavga-0075/P1 ok no gap
+egavga-0075/P1 ok no pc
 egavga-0081/P1 no no -
 egavga-0083/P1 no no -
 egavga-0084/P1 no no -
@@ -1223,7 +1223,7 @@ files-0053/P1 ok no pc
 files-0054/BUFFER no no -
 files-0055/P1 ok no gap
 files-0056/P1 ok no pc
-files-0057/BIGARRU ok no gap
+files-0057/BIGARRU ok ok -
 files-0058/APPNDDAT ok ok -
 files-0060/P1 no no -
 files-0061/P1 no no -
@@ -1234,7 +1234,7 @@ files-0066/OPENFILE no no -
 files-0066/P1 no no -
 files-0067/P1 ok ok -
 files-0069/P1 no ok extra
-files-0070/FASTFILE ok no gap
+files-0070/FASTFILE ok ok -
 files-0070/P1 no no -
 files-0071/FILES no no -
 files-0072/DATAIO no no -
@@ -1340,7 +1340,7 @@ graphics-0037/P1 ok no pc
 graphics-0038/IMAGESTU no no -
 graphics-0038/P1 no no -
 graphics-0040/FADE ok no pc
-graphics-0043/P1 ok no gap
+graphics-0043/P1 ok no pc
 graphics-0044/PCX_W no no -
 graphics-0046/P1 no no -
 graphics-0048/P1 no no -
@@ -1564,7 +1564,7 @@ graphics-0285/P1 no no -
 graphics-0286/P1 no no -
 graphics-0287/P1 no no -
 graphics-0288/P1 no no -
-graphics-0288/P2 no no -
+graphics-0288/SWAGIDX no no -
 graphics-0289/GRAPHICS no no -
 graphics-0290/P1 no no -
 graphics-0291/P1 no no -
@@ -1742,7 +1742,7 @@ keyboard-0090/P1 no no -
 keyboard-0091/P1 ok no pc
 keyboard-0092/P1 no no -
 keyboard-0093/P1 ok no pc
-keyboard-0095/P1 ok no pc
+keyboard-0095/GAMES ok no pc
 keyboard-0096/FRP_KEY ok no pc
 keyboard-0099/EXECNML ok no pc
 keyboard-0101/MKEYS no no -
@@ -1768,8 +1768,8 @@ keyboard-0119/TTY ok ok -
 keyboard-0120/LED no no -
 keyboard-0120/P1 no no -
 keyboard-0121/TOGGLE ok no pc
-keyboard-0122/EXTKEY ok no gap
-keyboard-0122/P1 ok no gap
+keyboard-0122/EXTKEY ok no pc
+keyboard-0122/P1 ok no pc
 mail-0002/P1 ok no pc
 mail-0003/P1 no no -
 mail-0005/FIDONET no no -
@@ -1796,7 +1796,7 @@ mail-0030/P1 no no -
 mail-0032/P1 ok ok -
 mail-0033/P1 no no -
 mail-0034/P1 no no -
-mail-0034/QWKUSE ok no gap
+mail-0034/QWKUSE ok ok -
 mail-0035/P1 no no -
 mail-0036/PACKETS no no -
 mail-0037/P1 no no -
@@ -2063,7 +2063,7 @@ misc-0027/P1 no ok extra
 misc-0029/P1 no no -
 misc-0030/P1 no no -
 misc-0031/P1 no no -
-misc-0032/INJECT1K ok no pc
+misc-0032/SELFMOD ok no pc
 misc-0034/DIS387 ok ok -
 misc-0034/ERR387 no no -
 misc-0035/P1 no no -
@@ -2116,7 +2116,7 @@ misc-0090/OOPX no no -
 misc-0091/CASEUTIL no no -
 misc-0092/P1 no no -
 misc-0092/VERICARD ok ok -
-misc-0094/HIGHSCR ok no gap
+misc-0094/HIGHSCR ok ok -
 misc-0096/CRYPT ok ok -
 misc-0098/P1 no no -
 misc-0099/MISCLIB ok ok -
@@ -2166,7 +2166,7 @@ misc-0155/ARIT no no -
 misc-0156/NLCS no no -
 misc-0156/P1 no no -
 misc-0157/P1 no no -
-misc-0158/P1 no no -
+misc-0158/INIF no no -
 misc-0159/P1 ok ok -
 misc-0160/P1 no no -
 misc-0161/P1 no ok extra
@@ -2183,7 +2183,7 @@ misc-0171/BULLETIN no no -
 misc-0173/P1 no no -
 misc-0174/INI no no -
 misc-0175/P1 ok ok -
-misc-0176/SCALESTR ok no gap
+misc-0176/SCALESTR ok ok -
 misc-0177/P1 no no -
 misc-0177/PERC_BAR no no -
 misc-0178/P1 ok ok -
@@ -2213,7 +2213,7 @@ misc-0200/P2 ok ok -
 misc-0201/P1 ok no pc
 misc-0202/P1 no no -
 misc-0204/ETC no no -
-misc-0205/P1 ok no gap
+misc-0205/DICE ok ok -
 misc-0206/P1 no no -
 misc-0207/DBASEDB no ok extra
 misc-0208/DICES no ok extra
@@ -2316,7 +2316,7 @@ network-0048/P1 no no -
 network-0049/P1 no no -
 network-0050/P1 no no -
 network-0051/P1 no no -
-network-0052/P1 ok no pc
+network-0052/TENTOOLS ok no pc
 network-0054/P1 ok ok -
 network-0055/NETBIOS no no -
 network-0056/P1 no no -
@@ -2497,17 +2497,17 @@ pointers-0001/P1 ok ok -
 pointers-0002/LINKLIST ok ok -
 pointers-0003/P1 ok ok -
 pointers-0004/P1 no no -
-pointers-0005/P1 ok no gap
+pointers-0005/P1 ok ok -
 pointers-0006/P1 ok ok -
 pointers-0009/LINKLIST ok ok -
-pointers-0009/P1 ok no gap
+pointers-0009/P1 ok ok -
 pointers-0010/BINTREE ok ok -
 pointers-0011/P1 no no -
 pointers-0012/P1 ok no pc
 pointers-0013/P1 ok ok -
 pointers-0014/P1 no ok extra
-pointers-0016/LINKS ok no gap
-pointers-0016/P1 ok no gap
+pointers-0016/LINKS ok ok -
+pointers-0016/P1 ok ok -
 pointers-0017/P1 no no -
 pointers-0018/P1 no ok extra
 pointers-0019/P1 ok ok -
@@ -2522,8 +2522,8 @@ pointers-0028/P1 ok no pc
 pointers-0029/P1 ok no pc
 pointers-0030/P1 ok ok -
 pointers-0031/P1 no no -
-pointers-0032/LINKS ok no gap
-pointers-0032/P1 ok no gap
+pointers-0032/LINKS ok ok -
+pointers-0032/P1 ok ok -
 pointers-0033/P1 no no -
 pointers-0034/P1 no no -
 pointers-0034/P2 no no -
@@ -2861,7 +2861,7 @@ sound-0086/SB_VOICE no no -
 sound-0086/SB_XMS no no -
 sound-0086/XMS no no -
 sound-0087/P1 no no -
-sound-0088/P1 ok no pc
+sound-0088/ADLIB ok no pc
 sound-0089/P1 no no -
 sound-0090/MIXER no no -
 sound-0090/P1 no no -
@@ -3138,8 +3138,8 @@ timing-0035/TIMER no no -
 timing-0037/P1 no no -
 timing-0038/P1 ok no pc
 timing-0039/DURATION ok ok -
-timing-0041/P1 ok no gap
-timing-0041/TIMEIT ok no gap
+timing-0041/P1 ok ok -
+timing-0041/TIMEIT ok ok -
 timing-0042/P1 no no -
 timing-0042/TIMERINT no no -
 timing-0043/P1 no no -
@@ -3374,8 +3374,8 @@ win-os2-0036/P1 no no -
 win-os2-0038/BMPWIN no no -
 win-os2-0039/P1 no no -
 win-os2-0041/P1 no no -
-win-os2-0042/CONSTANT no no -
 win-os2-0042/P1 no no -
+win-os2-0042/P2 no no -
 win-os2-0043/P1 no no -
 win-os2-0044/P1 no no -
 win-os2-0046/HUGE no no -
