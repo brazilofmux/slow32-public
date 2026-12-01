@@ -623,9 +623,9 @@ static void tab(struct pli_file *f, int w) {
 /* PUT-LIST Step 3, once for the statement: no tab before its first
  * item if the column is at a tab position already; every later item
  * tabs once (Step 8). */
-/* PUT-LIST Step 4: the items done (P5 gives it its blank) */
+/* PUT-LIST Step 4: the items done, a blank after them (G 8.8.2.4) */
 void pli_put_list_end(struct pli_file *f) {
-    (void)f;
+    out_symbol(f, ' ');
 }
 
 void pli_put_list(struct pli_file *f) {
