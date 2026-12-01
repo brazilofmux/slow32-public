@@ -303,7 +303,7 @@ sorting-0036/P1 same
 sorting-0044/P1 same
 sorting-0046/P1 input
 sorting-0055/P1 input
-sorting-0063/P1 clock
+sorting-0063/P1 nondet
 sorting-0064/P1 nondet
 sorting-0065/P1 same
 sound-0005/P1 same
@@ -388,7 +388,7 @@ tutor-0018/P4 nondet
 tutor-0019/P1 nondet
 tutor-0019/P2 clock
 tutor-0020/P1 clock
-tutor-0021/P1 nondet
+tutor-0021/P1 tp-timeout
 tutor-0023/P1 same
 tutor-0023/P2 same
 unitinfo-0005/P1 same

@@ -1405,7 +1405,7 @@ graphics-0113/GRAFCONT no no no -
 graphics-0115/P1 no no no -
 graphics-0116/P1 no no no -
 graphics-0117/P1 no no no -
-graphics-0117/PCX no ok no gap
+graphics-0117/PCX no ok ok -
 graphics-0117/VGAGRAPH no no no -
 graphics-0119/P1 no no no -
 graphics-0120/P1 no no no -
@@ -1853,7 +1853,7 @@ math-0064/UBLOCK ok ok ok -
 math-0064/UFINANCE ok ok ok -
 math-0065/P1 ok ok ok -
 math-0067/TRIGHYP ok ok ok -
-math-0070/AJCBCD no no no -
+math-0070/AJCBCD no no ok extra
 math-0071/P1 ok ok ok -
 math-0072/P1 ok ok ok -
 math-0073/TFP_02 ok no no pc
@@ -1876,7 +1876,7 @@ math-0088/P1 ok ok ok -
 math-0089/P1 ok ok ok -
 math-0090/P1 ok ok ok -
 math-0092/P1 ok ok ok -
-math-0093/SIMPLEX no ok no gap
+math-0093/SIMPLEX no ok ok -
 math-0094/P1 no no no -
 math-0094/P2 no no no -
 math-0094/SOLSPAR no no no -
@@ -2122,7 +2122,7 @@ misc-0098/P1 no no no -
 misc-0099/MISCLIB ok ok ok -
 misc-0099/P1 ok ok ok -
 misc-0099/P2 ok ok ok -
-misc-0100/P1 no ok no gap
+misc-0100/P1 no ok ok -
 misc-0100/P2 ok ok ok -
 misc-0100/P3 ok ok no pc
 misc-0102/CFG_DEF ok ok ok -
@@ -2295,7 +2295,7 @@ network-0029/F2CALLS ok no no pc
 network-0030/P1 no no no -
 network-0032/P1 no no no -
 network-0033/IPX no no no -
-network-0034/P1 no ok no gap
+network-0034/P1 no ok ok -
 network-0035/P1 no no no -
 network-0035/P2 no no no -
 network-0036/NETBIND no no no -
@@ -2402,7 +2402,7 @@ oop-0023/P1 ok no no pc
 oop-0024/P1 no no no -
 oop-0025/P1 no no no -
 oop-0026/P1 no no no -
-oop-0027/P1 no ok no gap
+oop-0027/P1 no ok ok -
 oop-0028/P1 no no no -
 oop-0029/DIRVALID no no no -
 oop-0031/RESOURCE no ok no gap
@@ -2422,7 +2422,7 @@ oop-0040/MISC no no no -
 oop-0040/P1 no no no -
 oop-0041/XBOXES no no no -
 oop-0042/FILELIST no no no -
-oop-0043/P1 no no no -
+oop-0043/P1 no no ok extra
 oop-0044/CLOCKS no ok no gap
 oop-0044/P1 no no no -
 oop-0045/P1 no no no -
@@ -2442,7 +2442,7 @@ oop-0057/PASSWD no no no -
 oop-0058/P1 no no no -
 oop-0059/FASTFILE no no no -
 oop-0059/P1 no no no -
-oop-0060/P1 no no no -
+oop-0060/P1 no no ok extra
 oop-0061/PELDIALO no no no -
 oop-0062/GRAFWIN no no no -
 oop-0062/P1 no no no -
@@ -2483,7 +2483,7 @@ oop-0090/MSGOBJ no no no -
 oop-0091/P1 no no no -
 oop-0091/XAPP no no no -
 oop-0092/LAYOUT no no no -
-oop-0092/OODB no no no -
+oop-0092/OODB no no ok extra
 oop-0092/P1 no no no -
 parsing-0002/P1 ok ok ok -
 parsing-0008/P1 no ok ok -
@@ -2508,7 +2508,7 @@ pointers-0013/P1 ok ok ok -
 pointers-0014/P1 no no ok extra
 pointers-0016/LINKS ok ok ok -
 pointers-0016/P1 ok ok ok -
-pointers-0017/P1 no no no -
+pointers-0017/P1 no no ok extra
 pointers-0018/P1 no ok ok -
 pointers-0019/P1 ok ok ok -
 pointers-0020/P1 no no ok extra
@@ -2546,7 +2546,7 @@ pointers-0045/P1 no no no -
 pointers-0046/P1 no no no -
 pointers-0046/TREE ok ok ok -
 pointers-0047/Q ok ok ok -
-pointers-0048/BTREE no no no -
+pointers-0048/BTREE no no ok extra
 pointers-0049/LLIST ok ok ok -
 printing-0001/P1 no no no -
 printing-0002/P1 no no no -
@@ -2741,7 +2741,7 @@ sorting-0036/P1 ok ok ok -
 sorting-0037/QSORT5 ok no no pc
 sorting-0038/P1 no no ok extra
 sorting-0039/P1 no no ok extra
-sorting-0040/P1 no ok no gap
+sorting-0040/P1 no ok ok -
 sorting-0041/SORTER no ok ok -
 sorting-0042/SORT ok ok ok -
 sorting-0043/P1 no no no -
@@ -2893,11 +2893,11 @@ sound-0109/P1 no no no -
 sound-0109/PCSDIAL no no no -
 sound-0110/P1 no no no -
 streams-0001/P1 no no no -
-streams-0002/P1 no ok no gap
+streams-0002/P1 no ok ok -
 streams-0003/P1 no no no -
-streams-0004/P1 no no no -
-streams-0004/STORAGE no no no -
-streams-0005/EXES no ok no gap
+streams-0004/P1 no no ok extra
+streams-0004/STORAGE no no ok extra
+streams-0005/EXES no ok ok -
 streams-0005/P1 no no no -
 streams-0006/P1 no no no -
 streams-0008/STREAMS no no no -
@@ -3001,7 +3001,7 @@ textfile-0012/P1 no no no -
 textfile-0012/TXTSEEK no no no -
 textfile-0013/P1 ok ok ok -
 textfile-0014/P1 ok ok ok -
-textfile-0015/P1 no ok no gap
+textfile-0015/P1 no ok ok -
 textfile-0016/P1 ok ok ok -
 textfile-0017/TEXTUNIT no no no -
 textfile-0018/P1 no no no -
@@ -3011,7 +3011,7 @@ textfile-0021/P1 ok ok ok -
 textfile-0022/P1 ok ok ok -
 textfile-0023/P1 ok ok ok -
 textfile-0024/P1 ok ok ok -
-textfile-0026/P1 no ok no gap
+textfile-0026/P1 no ok ok -
 textfile-0028/P1 ok ok ok -
 textfile-0029/P1 ok ok ok -
 textfile-0030/P1 no no no -

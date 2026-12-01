@@ -11,6 +11,9 @@
                          (dos-monster) and p7 (the DBT); compare output
                          (a Crt program's screen); OUT/run.jsonl
   swag.py runreport [N]  the run's verdicts, and N of each kind
+  swag.py run4           S4's runs: each program only FPC -Mtp takes (TP
+                         6, 7) and p7 builds, FPC's native program
+                         against p7's; OUT/run4.jsonl
   swag.py runcheck [--update]
                          run, and hold it to tests/swag/run-verdicts.txt:
                          fail if a part that printed what TP printed
@@ -618,6 +621,126 @@ def runcheck(update):
         sys.exit(1)
 
 
+def run4_group(g, names, work):
+    fpw, p7w = work + '/fpc', work + '/p7'
+    for w in (fpw, p7w):
+        if os.path.isdir(w):
+            shutil.rmtree(w)
+        shutil.copytree(os.path.join(OUT, 'split', g), w)
+    for f in os.listdir(fpw):
+        if f.endswith('.PAS'):
+            os.rename(os.path.join(fpw, f),
+                      os.path.join(fpw, f[:-4].lower() + '.pas'))
+    env = dict(os.environ, P7=os.environ.get('P7', P7 + '/out/p7'),
+               P7DELAY='0')
+    res = []
+    for name in names:
+        rel = g + '/' + name
+        crt = usescrt(p7w, name)
+        r = subprocess.run(['fpc', '-Mtp', '-vq0', '-Fu.',
+                            name.lower() + '.pas', '-oprog'], cwd=fpw,
+                           capture_output=True, timeout=120)
+        if r.returncode != 0:
+            res.append({'file': rel, 'run': 'fpc-nobuild'})
+            continue
+        r = subprocess.run([P7 + '/compile.sh', '--tp', name + '.PAS',
+                            name + '.s32x'], cwd=p7w, env=env,
+                           capture_output=True, timeout=120)
+        if r.returncode != 0:
+            res.append({'file': rel, 'run': 'p7-nocompile'})
+            continue
+        lim = 16 * FLOOD if crt else FLOOD
+        fs, fo = timed(['./prog'], fpw, RUNLIMIT, flood=lim)
+        os.environ['P7DELAY'] = '0'
+        ps, po = timed([ENGINE, name + '.s32x'], p7w, RUNLIMIT, flood=lim)
+        if crt:
+            play = lambda b: subprocess.run(
+                [sys.executable, os.path.join(P7, 'tests', 'ansiscreen.py')],
+                input=b, capture_output=True).stdout
+            if fs not in ('timeout', 'flood'):
+                fo = play(fo)
+            if ps not in ('timeout', 'flood'):
+                po = play(po)
+        fo = fo.replace(b'\r\n', b'\n')
+        po = po.replace(b'\r\n', b'\n')
+        # FPC writes its run-time error to stderr: p7's line goes when
+        # both programs stop with one
+        if fs not in ('timeout', 'flood', 0) and \
+           ps not in ('timeout', 'flood', 0):
+            po = re.sub(rb'Runtime error \d+ at line \d+\.\n?', b'', po)
+        keep = os.path.join(OUT, 'run4', g)
+        os.makedirs(keep, exist_ok=True)
+        open(os.path.join(keep, name + '.fpc'), 'wb').write(fo)
+        open(os.path.join(keep, name + '.p7'), 'wb').write(po)
+        bad = ('timeout', 'flood')
+        if fs in bad and ps in bad:
+            v = 'both-stopped'
+        elif fs in bad:
+            v = 'fpc-' + fs
+        elif ps in bad:
+            v = 'p7-' + ps
+        elif readsclock(p7w):
+            v = 'clock'
+        elif fo == po and fs == ps:
+            v = 'same'
+        elif fo == po:
+            v = 'status'
+        elif crt:
+            # FPC's Crt with no terminal places and scrolls as TP's does
+            # not: no oracle for a screen
+            v = 'crt'
+        elif realonly(fo, po):
+            v = 'real'                  # FPC writes reals its own way
+        else:
+            v = 'differ'
+        res.append({'file': rel, 'run': v, 'crt': crt, 'fpcst': fs,
+                    'p7st': ps})
+    return res
+
+
+REALTOK = re.compile(rb'-?\d+\.\d+(E[-+]\d+)?')
+
+
+def realonly(a, b):
+    """whether outputs a and b differ only in how their reals are
+    written"""
+    la, lb = a.split(b'\n'), b.split(b'\n')
+    if len(la) != len(lb):
+        return False
+    for x, y in zip(la, lb):
+        if x != y and (REALTOK.sub(b'R', x).split() !=
+                       REALTOK.sub(b'R', y).split()):
+            return False
+    return True
+
+
+def run4():
+    tp, fp, p7 = load('tp'), load('fpc'), load('p7')
+    todo = {}
+    for f in fp:
+        if tp[f]['tp'] != 'ok' and fp[f]['fpc'] == 'ok' and \
+           p7.get(f, {}).get('p7') == 'ok':
+            g, n = f.split('/')
+            if n[0] == 'P' and n[1:].isdigit():
+                todo.setdefault(g, []).append(n)
+    gs = sorted(todo)
+    works = [tempfile.mkdtemp(prefix='swagrun4%d.' % i)
+             for i in range(JOBS)]
+    def job(i):
+        return [r for k in range(i, len(gs), JOBS)
+                for r in run4_group(gs[k], todo[gs[k]], works[i])]
+    with ThreadPoolExecutor(JOBS) as ex:
+        res = [r for rs in ex.map(job, range(JOBS)) for r in rs]
+    for w in works:
+        shutil.rmtree(w)
+    res.sort(key=lambda r: r['file'])
+    with open(os.path.join(OUT, 'run4.jsonl'), 'w') as f:
+        for r in res:
+            f.write(json.dumps(r) + '\n')
+    from collections import Counter
+    print('run4', Counter(r['run'] for r in res))
+
+
 def runreport(n):
     from collections import defaultdict
     rs = [json.loads(l) for l in open(os.path.join(OUT, 'run.jsonl'))]
@@ -666,6 +789,9 @@ def report(n):
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == 'run':
         runall(sys.argv[2:])
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == 'run4':
+        run4()
         sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == 'runcheck':
         runcheck('--update' in sys.argv)

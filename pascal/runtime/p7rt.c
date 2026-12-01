@@ -278,6 +278,14 @@ static void exitprocs(void)
     }
 }
 
+static void tpfail(int code, int line);
+
+/* Turbo's RunError(code): a run-time error of the program's own */
+void p7_runer(int code, int line)
+{
+    tpfail(code, line);
+}
+
 /* Turbo's halt: the exit procedures, the files closed, the status */
 void p7_done(void);
 void p7_halt(int code)
@@ -1771,6 +1779,8 @@ static char *tcs(char *b, const tstr *s)
 void p7_chdir(const tstr *s, int line)
 {
     char b[256];
+    if (s[0] == 0)              /* TP: ChDir('') does nothing */
+        return;
     if (!PENDING && chdir(tcs(b, s)) != 0)
         ioerr(16, 3, line);
 }

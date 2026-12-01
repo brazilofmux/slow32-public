@@ -94,10 +94,22 @@ begin
    strlcat := dest
 end;
 
+{ the cases without arithmetic on the character set: upcase, and its
+  inverse found by trying, as EBCDIC's letters are 64 apart and have
+  gaps (pasc370's) }
 function upc(c: char): char;
 begin
-   if (c >= 'a') and (c <= 'z') then upc := chr(ord(c) - 32)
-   else upc := c
+   upc := upcase(c)
+end;
+
+function lowc(c: char): char;
+var l: char;
+begin
+   lowc := c;
+   if (c >= 'A') and (c <= 'Z') then begin
+      l := chr(ord(c) - ord('A') + ord('a'));
+      if upcase(l) = c then lowc := l
+   end
 end;
 
 { the first difference, as a difference of characters; up to maxlen
@@ -197,8 +209,7 @@ var n: word;
 begin
    n := 0;
    while str[n] <> #0 do begin
-      if (str[n] >= 'A') and (str[n] <= 'Z') then
-         str[n] := chr(ord(str[n]) + 32);
+      str[n] := lowc(str[n]);
       n := n + 1
    end;
    strlower := str

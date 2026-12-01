@@ -1,6 +1,6 @@
 # SWAG: Turbo mode on real programs
 
-Status: **S0 to S3, S1's second round and S5 done (2026-11-30).  Compiling: TP 5.5 takes 1,029 parts; p7 compiles 561, refuses 467 by name as the PC's; 1 gap (an interrupt handler).  Running: of 386 programs both build, 207 print what TP prints; 28 read the clock and are not compared; none of the rest is wrong code.**
+Status: **S0 to S5 done (2026-11-30).  TP 5.5's parts: p7 compiles 561 of 1,029, refuses 467 by name as the PC's, 1 gap.  TP 6/7's (held to FPC -Mtp): 128 of 189, 24 the PC's, 37 left, none of them TP's own language.  Runs: 207 of TP's programs print what TP prints, 44 of FPC's what FPC prints; none of the rest is wrong code.**
 
 ## What and why
 
@@ -470,6 +470,44 @@ p7's commonest refusals on the in-scope parts, with their causes:
       implementations (TP allows the cycle, p7 reads one stream of unit
       texts: 6 parts, which need Objects too); FPC's own leniencies
       (Inc of a pointer, strings past their type's length, `$apptype`).
+  - **S4c done (2026-11-30): 118 -> 128.**  `units/objects.pas`, TP 6's
+    Objects unit as BP 7 has it, written for p7 from Borland's documented
+    interface (`bpobjects`, `bpopenst`):
+    - **TObject:** Init zeroes the fields, the table's link kept.
+      TPoint and TRect.
+    - **TCollection and its sorted, string and PChar kinds**, with
+      Load/Store.  ForEach, FirstThat and LastThat call a procedure local
+      to their caller: the static link is the caller's frame, saved in
+      their own (`r30 - 8`), passed in a few lines of SLOW-32 assembly.
+    - **TStream, TDosStream and TBufStream**, with Get and Put through
+      RegisterType.  A TStreamRec's VmtLink is the table's address, and
+      TP's idiom for it, `Ofs(TypeOf(T)^)`, is taken in a typed constant
+      to mean just that (`Ofs` is otherwise the PC's).  `@T.Load` in a
+      typed constant is the method's address.
+    - **PString, NewStr, DisposeStr, Abstract.**  `RunError` is new.
+    - **OpenString.**
+    - **Fixed on the way:**
+      - `hasfile` walked an object's methods as fields (p7 itself
+        stopped with an index out of range);
+      - a method's locals and parameters now hide its object's fields
+        (its implicit with).
+  - **S4's runs (`swag.py run4`):** each FPC-only program both build,
+    FPC's native program against p7's.  44 print the same.  12 read the
+    clock.  19 are Crt programs, whose screens FPC's Crt cannot place
+    with no terminal, so it is no oracle there.  2 differ only in how
+    reals are written (FPC's own form).  The rest stop on one side or
+    differ for the host.  The runs found two things for p7: a typed
+    constant of an object type with virtual methods had no link to its
+    table, so its first virtual call jumped to nowhere (fixed;
+    `tpobjconst`, held to TP 5.5); and `ChDir('')` is no error, as in
+    TP (FPC differs on `MkDir('')`, TP and p7 agree).
+  - **What is left of the 189 (37), none of it TP's own language:**
+    - units that use each other (6);
+    - Delphi's SysUtils and `$apptype` (3);
+    - Turbo Vision (5);
+    - FPC's leniencies (Inc of a pointer, strings past their type);
+    - three `{$L}` units declaring their external routines twice;
+    - a few single cases.
   - Refused still: what FPC takes here but is the PC (`{$L}`,
     `SwapVectors`, `interrupt`, `Ptr`, `GetIntVec`).  Out of scope:
     SysUtils (Delphi's) and Turbo Vision (Views, Menus, Drivers: an

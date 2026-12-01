@@ -1261,7 +1261,9 @@ begin
       h := false;
       f := typs[t].fld;
       while f <> 0 do begin
-         if hasfile(flds[f].typ) then h := true;
+         { an object's methods are among its fields: not storage }
+         if flds[f].meth = 0 then
+            if hasfile(flds[f].typ) then h := true;
          f := flds[f].next
       end;
       hasfile := h

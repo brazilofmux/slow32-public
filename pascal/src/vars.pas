@@ -189,6 +189,7 @@ var
    n87: boolean;             { Turbo's $N+: the 8087's output }
    tufile: integer;          { Turbo's untyped file type, once made }
    tpchar: integer;          { BP 7's PChar }
+   topenstr: integer;        { BP 7's OpenString }
    { Turbo's ^X: whether ^ may start one here, whether the string just
      scanned was one alone, and its letter (^T in a type is a pointer
      to T) }

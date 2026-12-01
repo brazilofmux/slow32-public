@@ -957,6 +957,16 @@ begin
    gcallrt('p7_halt ')
 end;
 
+{ Turbo's RunError(x): run-time error x at this line }
+procedure grunerror(var x: item);
+begin
+   gload(x);
+   emitr('add     ', 3, x.r, 0);
+   freereg(x.r);
+   loadimm(4, symline);
+   gcallrt('p7_runer')
+end;
+
 { randomize: seed (the RandSeed variable) from the clock }
 procedure grandomize(var seed: item);
 begin
@@ -3440,6 +3450,17 @@ procedure wvmt(t: integer);
 begin
    if typs[t].vmtsym <> 0 then wextname(typs[t].vmtsym)
    else wglob(typs[t].vmtlab)
+end;
+
+{ a typed constant's pointer to object type t's table (a TStreamRec's
+  VmtLink) }
+procedure gdatavmt(t: integer);
+begin
+   if not quietdata then begin
+      write(obj, '        .word ');
+      wvmt(t);
+      writeln(obj)
+   end
 end;
 
 { object type t's virtual-method table, as data: its instances' size and

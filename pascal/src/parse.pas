@@ -1323,13 +1323,21 @@ procedure objmethod(f: integer; var x: item); forward;
 
 function withfield(var x: item): boolean;
 var
-   k, f: integer;
+   k, f, s: integer;
 begin
    f := 0;
    k := withtop;
+   s := lookup;
    while (k > 0) and (f = 0) do begin
-      f := findfield(withtyp[k]);
-      if f = 0 then k := k - 1
+      { a method's own parameters and locals are inner to its object's
+        fields (its implicit with): they hide them }
+      if withself[k] <> 0 then
+         if s > 0 then
+            if syms[s].lev >= syms[withself[k]].lev then k := 0;
+      if k > 0 then begin
+         f := findfield(withtyp[k]);
+         if f = 0 then k := k - 1
+      end
    end;
    if f <> 0 then begin
       if (flds[f].meth <> 0) and astarget and
@@ -2120,7 +2128,8 @@ begin
             { Turbo's $V-: any string for a var string parameter; any
               variable for an untyped one }
             if (a.typ <> t) and (t <> tvoid) then
-               if not (istp(a.typ) and istp(t) and not vstrict) and
+               if not (istp(a.typ) and istp(t) and
+                       (not vstrict or (t = topenstr))) and
                   not (typs[t].isobj and isancestor(t, a.typ)) then
                   error(29);
             { Turbo packs to the byte: a packed element (a string's
@@ -3640,6 +3649,16 @@ begin
       gload(b);
       gfill(x, y, b);
       expect(srparen, 17)
+   end else if code = 49 then begin
+      { Turbo's RunError [(code)] }
+      if sy = slparen then begin
+         getsym;
+         expression(x);
+         if host(x.typ) <> tint then error(30);
+         expect(srparen, 17)
+      end else
+         mkconst(x, tint, 0);
+      grunerror(x)
    end else if code = 48 then begin
       { Turbo's Fail: a constructor gives up, its result false }
       if active[level] = 0 then error(124);
@@ -4452,11 +4471,33 @@ end;
 { A typed constant's value of type t, as data at the generator's
   current place: Turbo's (1, 2, 3) for an array, (f: v; g: w) for a
   record, [ ... ] for a set, nil, a string for an array of char }
+{ whether the identifier at hand is the PC's Ofs }
+function isofs: boolean;
+begin
+   isofs := (idlen = 3) and (idbuf[1] = 'o') and (idbuf[2] = 'f') and
+            (idbuf[3] = 's')
+end;
+
 procedure tcvalue(t: integer);
 var
    i, n, v, vt, f, pos, lo2, hi2: integer;
    bits: setbits;
    more: boolean;
+
+   { a record's bytes from pos up to upto: zeros, but an object's link
+     to its table, which TP's typed constants have set }
+   procedure fillto(upto: integer);
+   begin
+      if typs[t].isobj and (typs[t].vmtoff >= pos) and
+         (typs[t].vmtoff < upto) then begin
+         gdataspace(typs[t].vmtoff - pos);
+         gdatavmt(t);
+         pos := typs[t].vmtoff + scalarsize
+      end;
+      gdataspace(upto - pos);
+      pos := upto
+   end;
+
 begin
    if istp(t) then begin
       { Turbo's string: its length, its characters, then zeros; any
@@ -4498,7 +4539,7 @@ begin
          if flds[f].off < pos then error(34);
          getsym;
          expect(scolon, 14);
-         gdataspace(flds[f].off - pos);
+         fillto(flds[f].off);
          tcvalue(flds[f].typ);
          pos := flds[f].off + typs[flds[f].typ].size;
          more := sy = ssemicolon;
@@ -4508,7 +4549,7 @@ begin
          end
       end;
       expect(srparen, 17);
-      gdataspace(typs[t].size - pos)
+      fillto(typs[t].size)
    end else if typs[t].form = fset then begin
       expect(slbrack, 16);
       for i := 0 to setmax do bits[i] := false;
@@ -4546,7 +4587,19 @@ begin
       getsym;
       v := declared;
       getsym;
-      if (syms[v].cls = cvar) and (syms[v].lev = 0) then begin
+      if (syms[v].cls = ctype) and (sy = speriod) then begin
+         { @T.M: object type T's method M (a TStreamRec's Load,
+           Store) }
+         vt := syms[v].typ;
+         if not typs[vt].isobj then error(117);
+         getsym;
+         needident;
+         f := findfield(vt);
+         if f = 0 then error(65);
+         if flds[f].meth = 0 then error(65);
+         gdataaddr(0, flds[f].meth, 0);
+         getsym
+      end else if (syms[v].cls = cvar) and (syms[v].lev = 0) then begin
          { @v, or @a[i] with constant indexes: an element's address }
          pos := 0;
          vt := syms[v].typ;
@@ -4567,6 +4620,28 @@ begin
          gdataaddr(0, v, 0)
       else
          error(28)
+   end else if (typs[t].form = fpointer) and turbo and (sy = sident) and
+               isofs then begin
+      { Ofs(TypeOf(T)^), TP's idiom for a TStreamRec's VmtLink: T's
+        table, whose address p7's VmtLink holds }
+      getsym;
+      expect(slparen, 16);
+      needident;
+      v := lookup;
+      if v = 0 then error(11);
+      if not ((syms[v].cls = cstdfunc) and (syms[v].val = 39)) then
+         error(123);
+      getsym;
+      expect(slparen, 16);
+      v := declared;
+      if syms[v].cls <> ctype then error(117);
+      vt := syms[v].typ;
+      if not typs[vt].isobj or (typs[vt].vmtoff < 0) then error(117);
+      getsym;
+      expect(srparen, 17);
+      expect(sarrow, 68);
+      expect(srparen, 17);
+      gdatavmt(vt)
    end else if typs[t].form = fpointer then begin
       { Ptr(seg, ofs), the PC's, refused by name }
       if turbo and (sy = sident) then
@@ -5522,6 +5597,7 @@ end;
 procedure inituniverse;
 var
    s, i: integer;
+   nm: packed array [1..10] of char;
 begin
    for i := 1 to strmax do strtypes[i] := 0;
    for i := 1 to typmax do settypes[i] := 0;
@@ -5543,6 +5619,17 @@ begin
    s := stdid('real     ', ctype);
    syms[s].typ := treal;
    { BP 7's PChar, ^Char with its extended syntax }
+   { BP 7's OpenString ($P+): a string parameter of any declared
+     length; a var one takes any string variable, as $V- lets all }
+   nm := 'openstring';
+   idlen := 10;
+   for i := 1 to 10 do idbuf[i] := nm[i];
+   s := enter(ctype);
+   topenstr := newtype(fstr, 256);
+   typs[topenstr].base := tchar;
+   typs[topenstr].lo := 0;
+   typs[topenstr].hi := 255;
+   syms[s].typ := topenstr;
    s := stdid('pchar    ', ctype);
    tpchar := newtype(fpointer, scalarsize);
    typs[tpchar].base := tchar;
@@ -5873,7 +5960,9 @@ begin
    s := enter(cstdproc);
    syms[s].val := 47;
    s := stdid('fail     ', cstdproc);
-   syms[s].val := 48
+   syms[s].val := 48;
+   s := stdid('runerror ', cstdproc);
+   syms[s].val := 49
 end;
 
 begin { compiler }
