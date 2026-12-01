@@ -1,7 +1,9 @@
 # PL/I on SLOW-32 (and, after it, S/370)
 
-Status: **P1 done (2026-12-01): pli compiles and runs the P1
-programs, held to PL/I (F) and Iron Spring.**  This file says
+Status: **P2 done (2026-12-01): PL/I's data -- FIXED DECIMAL,
+FLOAT, BIT strings, structures and unions, the conversions and the
+built-ins -- held to PL/I (F) and Iron Spring.**  pli370 began at P3,
+beside fort370.  This file says
 what the first goal is, where the compiler's parts come from, what
 holds it to the right answers, and in what order it is built.
 
@@ -303,12 +305,36 @@ computed at run time (P3) and `**`, and it divides FIXED BINARY by
 FIXED BINARY, which G forbids (9.4.2.5).  tests/p1/sieve.pli stands in
 for it; PRIMPL1 is P5's, with its divisions refused.
 
-**P2 -- data.**  FIXED DECIMAL (p,q), FLOAT BINARY and DECIMAL, BIT,
-VARYING; the precision rules of PL/I arithmetic (the result
-precision of every operator) and the conversions between every pair
-of types (G 9.2.3, 9.6) -- the part of PL/I that is hardest to get
-exactly right and the one the oracles check best.  Arrays, structures
-and unions (no BY NAME: D.3.3).  The arithmetic and string built-ins.
+**P2 -- data.  DONE 2026-12-01**, in five steps (commits P2a-P2e):
+
+- FIXED DECIMAL is packed decimal, S/370's form; a decimal value in an
+  expression is an address, the arithmetic the run time's on digit
+  arrays, exact before ARITHMETIC-RESULT cuts it; constants folded
+  while exact.  G's precision rules for every operator and built-in;
+  1/3 is FIXED DECIMAL(15,14).
+- FLOAT is the machine's, single to 21 bits or 6 digits, double past;
+  `**` by 9.4.2.15's three cases; the mathematical built-ins in
+  double with ERROR on a domain difficulty; output rounded half up.
+- BIT(n), most significant bit first; BIT(1) from tests in a
+  register.  The string built-ins of G 9.5.4.
+- Arrays assigned whole, PUT LIST of arrays and of `(items DO spec)`,
+  HBOUND LBOUND DIMENSION SUM PROD; characters to numbers with
+  CONVERSION.
+- Structures and unions: qualification (partial, and none when
+  unambiguous), subscripts on any component, layout on natural
+  boundaries, assignment and arguments between structures described
+  alike, PUT LIST of structures.
+
+Held to the oracles: `tests/p2/ORACLE-NOTES` has every difference.
+PL/I (F) parts from G where G chose differently -- App. D.8's decimal
+result for a fractional decimal with a binary integer, ROUND's
+scale, SUM of FIXED, FLOAT(x)'s precision, edited floats rounded --
+and Iron Spring 1.4.1 where it is at fault.  Found on the way, in the
+shared back end: its dead-function pass reopened its output with the
+selfhost libc's raw open flags, which on a host ended the compile at
+the first dead static function (fixed in fortran/src, f77's 673 tests
+passing); and the generated scanners named their .rl by an absolute
+path (fixed in all three trees).
 
 **P3 -- storage and procedures.**  AUTOMATIC, STATIC, BASED, pointers,
 ALLOCATE and FREE, DEFINED, INITIAL, asterisk extents; recursion,
