@@ -124,9 +124,15 @@ it.
 - A record dataset (G 1.5.2 items 38-40, 47) is, on the host, each
   record's length in four bytes (most significant first) and its bytes;
   a KEYED one has each record's key first, two bytes of length and the
-  characters.  A record's "size" (8.7.5.11) is its variable's storage;
+  characters.  A record's "size" (8.7.5.11) is its variable's storage,
+  but for a scalar CHARACTER VARYING, which is a record of its current
+  characters, as in PL/I (F): READ INTO one sets its length to the
+  record's, and RECORD (21) is raised only for a record longer than
+  its maximum (in a structure or array, a VARYING string is its whole
+  storage);
   READ INTO a variable of another size raises RECORD (ONCODE 21 when
-  the record is smaller, 22 when larger) and leaves the variable as it
+  the variable is smaller than the record, 22 when larger, as PL/I (F)
+  has them, measured on TK5 by pli370) and leaves the variable as it
   was.  Keys compare as characters, the shorter padded with blanks; a
   KEYED dataset is kept in key order, so KEYED SEQUENTIAL reads ascend.
   The dataset is held in memory while its file is open, read at OPEN
