@@ -560,6 +560,10 @@ cd ~/slow-32/regression/fuzz && ./ffuzz.py reduce SEED -o small.f
 # (~8,000/min).  After a change to pli/, libpli or the HIR backends.
 cd ~/slow-32/pli && tests/run-tests.sh && python3 tests/corpus.py check
 cd ~/slow-32/regression/fuzz && ./pfuzz.py run -n 5000
+# And pli under ASan/UBSan over every PL/I source at hand, damaged copies of
+# its tests included (~20 s); `run-memcheck.sh pli` runs the suite and pfuzz
+# on the interpreter under memcheck (~15 s).  After a change to pli/src.
+cd ~/slow-32/regression && ./run-pli-sanitize.sh && ./run-memcheck.sh pli
 
 # And random MACHINE CODE, below every compiler: isafuzz.py generates SLOW-32
 # assembly with every Unspecified case of docs/SPEC.md avoided by construction

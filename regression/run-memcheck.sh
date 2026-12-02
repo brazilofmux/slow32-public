@@ -27,7 +27,7 @@
 #      program may report unless regression/memcheck/known.txt lists it.
 #
 #   run-memcheck.sh              the instrument, and the quick sweeps (~8 min):
-#                                regression, forth, fortran, fcvs, kit
+#                                regression, forth, fortran, fcvs, kit, pli
 #   run-memcheck.sh --all        and the long ones (~45 min): cobol, ccvs,
 #                                corpus, xbase, xbc, islisp
 #   run-memcheck.sh NAME ...     the instrument and the sweeps named
@@ -43,7 +43,7 @@ EMU="$ROOT/tools/emulator/slow32"
 KIT="${KIT:-$HOME/s32x}"
 CLANG="${CLANG:-$HOME/llvm-project/build/bin/clang}"
 KNOWN="$HERE/memcheck/known.txt"
-QUICK="regression forth fortran fcvs kit"
+QUICK="regression forth fortran fcvs kit pli"
 LONG="cobol ccvs corpus xbase xbc islisp"
 [ -x "$EMU" ] || { echo "run-memcheck: no $EMU" >&2; exit 2; }
 
@@ -128,6 +128,8 @@ sweep_cmd() {
         fortran)    echo "EMU='$EMU' '$ROOT/fortran/tests/run-tests.sh'" ;;
         fcvs)       echo "EMU='$W/slow32-q' TIMEOUT=600 '$ROOT/fortran/tests/run-fcvs.sh'" ;;
         kit)        echo "cd '$ROOT/regression' && KIT='$KIT' TIMEOUT=60 ./run-kit-differential.sh" ;;
+        # pli's suite, then random programs that carry their answer
+        pli)        echo "EMU='$W/slow32-q' '$ROOT/pli/tests/run-tests.sh' && cd '$ROOT/regression/fuzz' && EMU='$W/slow32-q' ./pfuzz.py run -n 1000" ;;
         # CCVS apart: the suite's both-paths check compares console output byte
         # for byte, and the interpreter's own closing lines carry the wall time
         cobol)      echo "CCVS=0 EMU='$EMU' '$ROOT/cobol/tests/run-tests.sh'" ;;

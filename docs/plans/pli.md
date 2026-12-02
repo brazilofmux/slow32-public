@@ -4,8 +4,9 @@ Status: **P6 done (2026-12-01): record I/O (READ, WRITE, REWRITE,
 DELETE; SEQUENTIAL and DIRECT, KEYED) and %INCLUDE, with %REPLACE
 taken as an extension (the user's decision); P5 (stream I/O), P4
 (conditions) and P3 (storage and procedures) before it, held to PL/I
-(F) and Iron Spring where they take the programs.**  Next: P7, the
-gates.  pli370 began at P3, beside fort370, and runs every SLOW-32
+(F) and Iron Spring where they take the programs; P7 (the gates:
+corpus, pfuzz, sanitizer, memcheck) done 2026-12-02.**  Next: P8,
+pli370.  pli370 began at P3, beside fort370, and runs every SLOW-32
 test on MVS to its oracle's answer.  This file says
 what the first goal is, where the compiler's parts come from, what
 holds it to the right answers, and in what order it is built.
@@ -425,8 +426,16 @@ AUTOMATIC INITIAL that took the compiler minutes.  (b)
 `regression/fuzz/pfuzz.py` -- the generator evaluates its own
 programs, G as written there, and is itself held to PL/I (F) on TK5
 (`pfuzz.py plf`); Iron Spring, wrong on ^ of a BIT(n) and MOD of a
-negative decimal, is only the referee when pli differs.  (c) memcheck
-and the sanitizer: next.  The user's ruling the same day: pli may take
+negative decimal, is only the referee when pli differs.  (c)
+(2026-12-02) `regression/run-pli-sanitize.sh` -- pli under ASan and
+UBSan over the tests (and under --strict), Rosetta, pfuzz programs
+and damaged copies of the tests, clean; and a `pli` sweep in
+`run-memcheck.sh` (the suite and 1,000 pfuzz programs on the
+interpreter).  memcheck found AUTOMATIC arrays past the linker's 64 KB
+stack, run by the DBT over whatever lay below it: pli programs now
+link a 16 MB stack.  Its one report on Rosetta is the program's own
+(Strip_whitespace...-3 takes SUBSTR past a string's length, which G
+9.5.4.70 Step 3 forbids, STRINGRANGE being outside G).  P7 done.  The user's ruling the same day: pli may take
 IBM's dialect beyond G -- spellings of what G has, under --strict
 refused (pli/docs/impl.md, "Beyond G").
 
