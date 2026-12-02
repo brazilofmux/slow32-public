@@ -8,6 +8,9 @@
 #   - Rosetta Code's PL/I where it is (ROSETTA=, default ~/refs/pli/rosetta;
 #     not in git, not needed): IBM's dialect, mostly refused, so mostly
 #     the paths after a refusal;
+#   - Hugh Gleaves's PLI-2000 test programs where they are (PLI2000=,
+#     default ~/refs/pli/pli2000/pl1; GPL, not in git, not needed), their
+#     DOS end-of-file marks taken out: a G compiler's own bug files;
 #   - NFUZZ programs (default 300) from regression/fuzz/pfuzz.py;
 #   - damaged copies of the tests: each test with one line taken out and,
 #     apart, one line cut short at a seeded column.  A compiler's error
@@ -19,6 +22,7 @@ set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; ROOT="$(dirname "$HERE")"
 CC="${CC:-cc}"
 ROSETTA="${ROSETTA:-$HOME/refs/pli/rosetta}"
+PLI2000="${PLI2000:-$HOME/refs/pli/pli2000/pl1}"
 NFUZZ="${NFUZZ:-300}"
 W="$(mktemp -d "${TMPDIR:-/tmp}/pli-san.XXXXXX")" || exit 2
 trap 'rm -rf "${W:?}"' EXIT
@@ -27,12 +31,21 @@ trap 'rm -rf "${W:?}"' EXIT
       -o "$W/plisan" "$ROOT/pli/src/pli.c" -lm || { echo "run-pli-sanitize: no sanitizer build with $CC" >&2; exit 2; }
 
 mkdir -p "$W/src"
-python3 - "$ROOT" "$ROSETTA" "$NFUZZ" "$W/src" > "$W/files" <<'PY' || { echo "run-pli-sanitize: no sources" >&2; exit 2; }
+python3 - "$ROOT" "$ROSETTA" "$NFUZZ" "$W/src" "$PLI2000" > "$W/files" <<'PY' || { echo "run-pli-sanitize: no sources" >&2; exit 2; }
 import glob, os, random, sys
 root, rosetta, nfuzz, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
 tests = sorted(glob.glob(root + '/pli/tests/*/*.pli') + glob.glob(root + '/pli/tests/*/lib/*.pli'))
 for f in tests + sorted(glob.glob(rosetta + '/*.pli')):
     print(f)
+# PLI-2000's %INCLUDE texts beside its programs, so they are found
+p2k = sorted(glob.glob(sys.argv[5] + '/*'))
+if p2k:
+    os.makedirs(out + '/p2k')
+for f in p2k:
+    t = open(f, 'rb').read().replace(b'\x1a', b'')
+    open(out + '/p2k/' + os.path.basename(f), 'wb').write(t)
+    if f.lower().endswith(('.pl1', '.pli')):
+        print(out + '/p2k/' + os.path.basename(f))
 sys.path.insert(0, root + '/regression/fuzz')
 import pfuzz
 for seed in range(1, nfuzz + 1):

@@ -2925,6 +2925,16 @@ static int defined_addr(Sym *s) {
     if (!r) { w_error("DEFINED needs a base reference"); return iconst(0); }
     save = cur_env;
     cur_env = s->blk;
+    /* a <base-item> is neither DEFINED nor BASED (G A14), which also
+     * keeps a cycle of DEFINED names from being followed forever */
+    bs = resolve(r);
+    if (bs && (major_of(bs)->sc == SC_DEFINED || major_of(bs)->sc == SC_BASED)) {
+        cur_env = save;
+        sprintf(m, "%s DEFINED %s: the base is %s, which a base may not be (G A14)", s->name, bs->name,
+                major_of(bs)->sc == SC_DEFINED ? "DEFINED" : "BASED");
+        w_error(m);
+        return iconst(0);
+    }
     bs = NULL;
     addr = -1;
     if ((bs = whole_struct(r)) != NULL || (bs = whole_array(r)) != NULL) addr = base_addr(bs);
