@@ -3037,6 +3037,21 @@ static void w_stmt1(Ast *s) {
     }
 }
 
+/* a string overlay's class: 1 bit, 2 character (nonvarying CHARACTER
+ * or PICTURE), 0 neither; a structure is 2 if every element is
+ * (beyond G) */
+static int str_class(Sym *s) {
+    Sym *x;
+    if (s->ty.k == TK_STRUCT) {
+        if (s->isunion || !s->members) return 0;
+        for (x = s->members; x; x = x->sib)
+            if (str_class(x) != 2) return 0;
+        return 2;
+    }
+    if (s->ty.len < 0) return 0;
+    return s->ty.k == TK_BIT ? 1 : ((s->ty.k == TK_CHAR && !s->ty.var) || s->ty.k == TK_PIC) ? 2 : 0;
+}
+
 /* DEFINED (G 4.x; App. D.5.2): the base reference's address, read in
  * the declaring block each time; the two described alike (simple
  * defining), or both nonvarying strings of a kind and the defined one
@@ -3073,15 +3088,53 @@ static int defined_addr(Sym *s) {
         int overlay;
         simple = s->ty.k == TK_STRUCT ? (bs->ty.k == TK_STRUCT && struct_same(s, bs)) : same_type(s->ty, bs->ty);
         if (simple && s->ndim != (r->hasargs ? 0 : bs->ndim)) simple = 0;
+        int cs;
+        int nb;
         /* the same string class (G 7.7.1.2): bit, or character -- a
-         * nonvarying CHARACTER or a PICTURE */
-        {
-            int cs;
-            int cb;
-            cs = s->ty.k == TK_BIT ? 1 : ((s->ty.k == TK_CHAR && !s->ty.var) || s->ty.k == TK_PIC) ? 2 : 0;
-            cb = bs->ty.k == TK_BIT ? 1 : ((bs->ty.k == TK_CHAR && !bs->ty.var) || bs->ty.k == TK_PIC) ? 2 : 0;
-            overlay = cs && cs == cb && s->ty.len >= 0 && bs->ty.len >= 0 &&
-                      sym_bytes(s) <= (r->hasargs ? ty_bytes(bs->ty) : sym_bytes(bs));
+         * nonvarying CHARACTER or a PICTURE; beyond G (IBM's), a
+         * structure of character strings either side */
+        cs = str_class(s);
+        nb = r->hasargs ? (bs->ty.k == TK_STRUCT ? bs->size : ty_bytes(bs->ty)) : sym_bytes(bs);
+        overlay = cs && cs == str_class(bs) && sym_bytes(s) <= nb;
+        if (s->at->pos) {
+            /* POSITION (IBM's): overlay from the e-th character or bit
+             * of the base, e evaluated at each reference, from 1 to
+             * N(base) - N(defined) + 1 */
+            int p;
+            int room;
+            if (!overlay) {
+                sprintf(m, "%s DEFINED %s POSITION: both strings of one class, the defined no longer (SC26-3114 \"POSITION\")", s->name, bs->name);
+                w_error(m);
+                return addr;
+            }
+            if (cs == 1 && (s->ndim || bs->ndim)) {
+                w_error("POSITION in a bit string overlay of an array is not taken");
+                return addr;
+            }
+            room = cs == 1 ? bs->ty.len - s->ty.len + 1 : nb - sym_bytes(s) + 1;
+            save = cur_env;
+            cur_env = s->blk;
+            p = to_int(ex(s->at->pos));
+            cur_env = save;
+            if (h_kind[p] == HI_ICONST) {
+                int k;
+                k = h_val[p];
+                if (k < 1 || k > room) {
+                    sprintf(m, "%s POSITION(%d) is outside %s: 1 to %d", s->name, k, bs->name, room);
+                    w_error(m);
+                    return addr;
+                }
+                if (cs == 1 && (k - 1) % 8 != 0) {
+                    sprintf(m, "%s POSITION(%d): a bit overlay begins at a byte's first bit here (1, 9, 17, ...)", s->name, k);
+                    w_error(m);
+                    return addr;
+                }
+                return addi(addr, cs == 1 ? (k - 1) / 8 : k - 1);
+            }
+            if (cs == 1) { w_error("POSITION in a bit string overlay is a constant here"); return addr; }
+            /* outside the base at run time: ERROR, ONCODE 3 */
+            raise_if(bin(HI_SEQ, bin(HI_SLTU, addi(p, -1), iconst(room)), iconst(0)), C_ERROR, 3);
+            return bin(HI_ADD, addr, addi(p, -1));
         }
         if (!simple && !overlay) {
             sprintf(m, "%s DEFINED %s: neither described alike nor a string overlay (G App. D.5.2)", s->name, bs->name);

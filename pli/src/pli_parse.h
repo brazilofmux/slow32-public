@@ -208,6 +208,7 @@ struct Attr {
     Attr *ret;           /* ENTRY ... RETURNS */
     Ast  *based;         /* BASED(p): the pointer reference, or NULL */
     Ast  *defref;        /* DEFINED(ref): the base reference */
+    Ast  *pos;           /* POSITION(e), IBM's: where in the base it begins */
     Ast  *value;         /* VALUE(e): a named constant's (DEFINE CONSTANT) */
     Ast  *offarea;       /* OFFSET(area): the area reference */
     int   fattrs;        /* FILE: its attributes, FA_* */
@@ -1016,6 +1017,14 @@ static void p_attrs(Attr *a) {
             else if (tk() == T_ID) a->defref = p_ref();
             else p_error("expected a reference after DEFINED");
         }
+        else if (is_kw2("POSITION", "POS") && tk_at(tp + 1) == T_LP) {
+            /* IBM's, beyond G: string overlay defining from the e-th
+             * character or bit of the base (SC26-3114 "POSITION") */
+            p_beyond("POSITION is IBM's, not Subset G (G App. D.5.2)");
+            adv(); adv();
+            a->pos = p_expr();
+            expect(T_RP, ")");
+        }
         else if (is_kw("VALUE") && tk_at(tp + 1) == T_LP) {
             adv(); adv();
             a->value = p_expr();
@@ -1089,6 +1098,7 @@ static void merge_attr(Attr *into, Attr *from) {
     if (from->ret) into->ret = from->ret;
     if (from->based) into->based = from->based;
     if (from->defref) into->defref = from->defref;
+    if (from->pos) into->pos = from->pos;
     if (from->value) into->value = from->value;
     if (from->offarea) into->offarea = from->offarea;
     into->fattrs |= from->fattrs;

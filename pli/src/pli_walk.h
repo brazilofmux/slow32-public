@@ -1368,6 +1368,8 @@ static void up_ref(Ast *r, Blk *env, Ast *proc) {
     }
     if (s && s->sc == SC_DEFINED && s->at && s->at->defref && s->blk->proc != proc)
         up_tree(s->at->defref, s->blk, proc);
+    if (s && s->sc == SC_DEFINED && s->at && s->at->pos && s->blk->proc != proc)
+        up_tree(s->at->pos, s->blk, proc);
 }
 
 /* Mark every up-level reference, then lay out each procedure's area:
