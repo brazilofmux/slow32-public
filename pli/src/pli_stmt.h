@@ -2014,6 +2014,7 @@ static void get_items(int f, Ast *a) {
         } else if (a->k != E_REF) {
             w_error("a GET target is a variable (G CH125)");
         } else if ((arr = whole_struct(a)) != NULL) {
+            if (arr->refm) { w_error("a structure with REFER is transmitted by its members here"); continue; }
             get_struct(f, arr, base_addr(arr));
         } else if ((arr = whole_array(a)) != NULL) {
             GetArr c;
@@ -2148,6 +2149,7 @@ static void put_items(int f, Ast *a) {
             goto_blk(bexit);
             begin_blk(bexit);
         } else if ((arr = whole_struct(a)) != NULL) {
+            if (arr->refm) { w_error("a structure with REFER is transmitted by its members here"); continue; }
             put_struct(f, arr, base_addr(arr));
         } else if ((arr = whole_array(a)) != NULL) {
             PutArr c;
@@ -2380,7 +2382,7 @@ static void init_based_members(Sym *st, int p) {
             if (m->at && (m->at->has & AT_INIT)) pl_error_at(m->line, "INITIAL on a member with REFER is not yet taken");
             continue;
         }
-        b = addi(p, root_off(m));
+        b = bin(HI_ADD, p, lay_off(m, p));
         if (m->ty.k == TK_CHAR && m->ty.var && !(m->at && (m->at->has & AT_INIT)))
             for (k = 0; k < path_nelem(m); k++) hi_emit(HI_STORE, TY_SHORT, addi(b, elem_off(m, k)), iconst(0), 0, NULL);
         if (m->ty.k == TK_AREA)
@@ -2403,6 +2405,7 @@ static int gen_bytes(Sym *s, int p) {
     Sym *r;
     r = s->refm;
     if (!r || !r->referto) return iconst(sym_bytes(s));
+    if (s->dynlay) return lay_size(s, p);
     refer_values(r, p);
     return bin(HI_ADD, iconst(root_off(r)),
                refer_bytes(r, r->referk == 1 ? r->lenv : bin(HI_ADD, r->extv[r->referk - 2], iconst(r->lo[r->referk - 2] - 1))));
@@ -2485,6 +2488,37 @@ static void w_alloc(Ast *st) {
                     szv = vmul(nelem_v(s), elem_bytes_v(s));
                 }
                 refn = -1;
+                if (s->dynlay) {
+                    /* REFER beyond G: each extent from its expression,
+                     * where the structure is declared; the generation's
+                     * bytes and its REFER members' places by them */
+                    Blk *sv2;
+                    Sym *r;
+                    int bad;
+                    bad = 0;
+                    sv2 = cur_env;
+                    cur_env = s->blk;
+                    for (r = s->refm; r; r = r->nextref) {
+                        Val nx;
+                        nx = ex(r->referx);
+                        if (!need_arith(nx, "a REFER extent")) { bad = 1; break; }
+                        r->allocv = to_int(nx);
+                        r->allocset = 1;
+                    }
+                    cur_env = sv2;
+                    if (bad) { for (r = s->refm; r; r = r->nextref) r->allocset = 0; continue; }
+                    szv = lay_size(s, -1);
+                    if (ar >= 0) p = call3("pli_area_alloc", ar, szv, iconst(pl_rtline(wl_line)));
+                    else p = call2("pli_alloc", szv, iconst(pl_rtline(wl_line)));
+                    for (r = s->refm; r; r = r->nextref)
+                        store_at(bin(HI_ADD, p, lay_off(r->referto, p)), r->referto->ty,
+                                 v_arith(r->allocv, ty_fixbin(N_FIXBIN)), r->referto);
+                    if (t.k == TK_OFFSET) hi_emit(HI_STORE, TY_INT, addr, bin(HI_SUB, p, addi(ar, 8)), 0, NULL);
+                    else hi_emit(HI_STORE, TY_INT, addr, p, 0, NULL);
+                    init_based_members(s, p);
+                    for (r = s->refm; r; r = r->nextref) r->allocset = 0;
+                    continue;
+                }
                 if (s->refm && s->refm->referto) {
                     /* REFER (G 7.3.5 Step 5, 7.3.8): the extent from its
                      * expression, read where the structure is declared */
@@ -2606,7 +2640,11 @@ static int rec_target(Ast *r, int *addr, int *size, int *var) {
     Sym *s;
     PTy t;
     *var = 0;
-    if ((s = whole_struct(r)) != NULL) { *addr = base_addr(s); *size = iconst(sym_bytes(s)); return 1; }
+    if ((s = whole_struct(r)) != NULL) {
+        *addr = base_addr(s);
+        *size = s->refm ? gen_bytes(s, *addr) : iconst(sym_bytes(s));    /* REFER: the generation's */
+        return 1;
+    }
     if ((s = whole_array(r)) != NULL) {
         *addr = agg_begin(s);
         *size = vmul(nelem_v(s), elem_bytes_v(s));

@@ -173,45 +173,45 @@ COV264/@SUBCMDA REFUSED 1: empty source
 COV264/@SUBCMDB REFUSED 2: @PARM is not a preprocessor variable or procedure (declare it with %DECLARE)
 COV264/@TYPE REFUSED 1: empty source
 COV264/ABE REFUSED 142: FETCH is not a statement
-COV264/ABE001 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE001:6)
+COV264/ABE001 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE001:6)
 COV264/ABE002 REFUSED 17: CMDLAB is not a statement
 COV264/ABE003 REFUSED 41: CMDLAB is not a statement
 COV264/ABE006 REFUSED 20: CMDLAB is not a statement
-COV264/ABE007 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE007:6)
-COV264/ABE008 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE008:6)
-COV264/ABE010 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE010:6)
-COV264/ABE011 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE011:6)
-COV264/ABE013 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE013:6)
-COV264/ABE014 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE014:6)
+COV264/ABE007 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE007:6)
+COV264/ABE008 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE008:6)
+COV264/ABE010 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE010:6)
+COV264/ABE011 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE011:6)
+COV264/ABE013 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE013:6)
+COV264/ABE014 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE014:6)
 COV264/ABE016 REFUSED 986: END with no group or block to close
 COV264/ABE018 REFUSED 15: CMDLAB is not a statement
-COV264/ABE020 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE020:5)
+COV264/ABE020 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE020:5)
 COV264/ABE021 REFUSED 81: CMDLAB is not a statement
-COV264/ABE024 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE024:5)
+COV264/ABE024 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE024:5)
 COV264/ABE025 REFUSED 112: KEYLAB is not a statement
-COV264/ABE027 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE027:6)
-COV264/ABE028 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE028:5)
-COV264/ABE030 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE030:5)
+COV264/ABE027 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE027:6)
+COV264/ABE028 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE028:5)
+COV264/ABE030 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE030:5)
 COV264/ABE031 REFUSED 40: expected , or ; in DECLARE (an attribute not known?)
 COV264/ABE032 REFUSED 270: END with no group or block to close
-COV264/ABE033 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE033:6)
+COV264/ABE033 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE033:6)
 COV264/ABE034 REFUSED 72: KEYLAB is not a statement
 COV264/ABE035 REFUSED 16: CMDLAB is not a statement
-COV264/ABE037 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE037:5)
+COV264/ABE037 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE037:5)
 COV264/ABE038 REFUSED 64: expected ; after BEGIN
 COV264/ABE041 REFUSED 59: KEYLAB is not a statement
 COV264/ABE044 REFUSED 59: KEYLAB is not a statement
-COV264/ABE046 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE046:6)
+COV264/ABE046 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE046:6)
 COV264/ABE048 REFUSED 80: expected ;
-COV264/ABE049 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE049:6)
-COV264/ABE050 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE050:5)
+COV264/ABE049 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE049:6)
+COV264/ABE050 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE050:5)
 COV264/ABE050A REFUSED 39: text after the program's END
-COV264/ABE051 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE051:5)
-COV264/ABE053 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE053:5)
-COV264/ABE055 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE055:5)
-COV264/ABE056 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE056:5)
-COV264/ABE057 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE057:5)
-COV264/ABE060 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE060:5)
+COV264/ABE051 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE051:5)
+COV264/ABE053 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE053:5)
+COV264/ABE055 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE055:5)
+COV264/ABE056 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE056:5)
+COV264/ABE057 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE057:5)
+COV264/ABE060 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE060:5)
 COV264/ABE061 REFUSED ABEREC:28: more than one REFER in a declaration (G 4.7.3 Step 1) (included at COV264/ABE061:5)
 COV264/ABE061B REFUSED ABE061A:213: expected a statement (included at COV264/ABE061B:12)
 COV264/ABE061C REFUSED ABE061A:213: expected a statement (included at COV264/ABE061C:12)
@@ -224,26 +224,26 @@ COV264/ABE063C REFUSED 22: an ENTRY variable is assigned an entry
 COV264/ABE063D REFUSED ABE063I:79: a structure without members (included at COV264/ABE063D:12)
 COV264/ABE063F REFUSED 18: SETCAPS takes 0 arguments; 1 given
 COV264/ABE063M REFUSED 9: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
-COV264/ABE064 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE064:9)
+COV264/ABE064 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE064:9)
 COV264/ABE064A REFUSED ABE063I:79: a structure without members (included at COV264/ABE064A:8)
 COV264/ABE064B REFUSED ABE063I:79: a structure without members (included at COV264/ABE064B:8)
 COV264/ABE064D REFUSED ABE063I:79: a structure without members (included at COV264/ABE064D:7)
 COV264/ABE064E REFUSED ABE063I:79: a structure without members (included at COV264/ABE064E:7)
 COV264/ABE064H REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABE064H:10)
 COV264/ABE064J REFUSED 34: RH_SEQ_1 is not declared (G App. D.5.2)
-COV264/ABE065 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE065:6)
-COV264/ABE066 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE066:6)
+COV264/ABE065 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE065:6)
+COV264/ABE066 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE066:6)
 COV264/ABE066C REFUSED 1151: %INCLUDE ADMUPINA: no such text
 COV264/ABE066J REFUSED 34: RH_SEQ_INTERNAL is not declared (G App. D.5.2)
-COV264/ABE067 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE067:5)
-COV264/ABE068 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE068:6)
+COV264/ABE067 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE067:5)
+COV264/ABE068 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE068:6)
 COV264/ABE069 REFUSED 178: expected , or ; in DECLARE (an attribute not known?)
 COV264/ABE070 REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABE070:11)
-COV264/ABE071 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE071:7)
+COV264/ABE071 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE071:7)
 COV264/ABE072B REFUSED 21: this assignment is not yet taken
-COV264/ABE073 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE073:6)
+COV264/ABE073 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE073:6)
 COV264/ABE074 REFUSED ABEREC:28: more than one REFER in a declaration (G 4.7.3 Step 1) (included at COV264/ABE074:5)
-COV264/ABE3179 REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABE3179:13)
+COV264/ABE3179 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE3179:13)
 COV264/ABE3800 REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABE3800:67)
 COV264/ABE49A REFUSED 30: SELPTR is not declared (G App. D.5.2)
 COV264/ABE49B REFUSED 21: UNSPEC is not declared (G App. D.5.2)
@@ -257,13 +257,13 @@ COV264/ABEAVL REFUSED 30: a translation unit is one PROCEDURE or one PACKAGE (G 
 COV264/ABEB REFUSED 205: FETCH is not a statement
 COV264/ABEBCH REFUSED 18: #PROMPT is not declared (G App. D.5.2)
 COV264/ABEBDRS REFUSED 18: more than one REFER in a declaration (G 4.7.3 Step 1)
-COV264/ABEBDRY REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABEBDRY:3)
+COV264/ABEBDRY REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABEBDRY:3)
 COV264/ABEBLD REFUSED 37: SYSDCBP takes 0 arguments; 2 given
-COV264/ABEBOOK REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABEBOOK:3)
+COV264/ABEBOOK REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABEBOOK:3)
 COV264/ABEBROT REFUSED 18: more than one REFER in a declaration (G 4.7.3 Step 1)
 COV264/ABEC REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABEC:15)
 COV264/ABECD REFUSED 126: PUT DATA is not Subset G (G App. D.4.3)
-COV264/ABECHRT REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABECHRT:3)
+COV264/ABECHRT REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABECHRT:3)
 COV264/ABECIN REFUSED 14: PDATA: CHARACTER(*) is for parameters
 COV264/ABECMD REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABECMD:31)
 COV264/ABECMDA REFUSED 1: empty source
@@ -274,35 +274,35 @@ COV264/ABEDAIR REFUSED 4: I is not declared (G App. D.5.2)
 COV264/ABEDBDI REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABEDBDI:14)
 COV264/ABEDBDO REFUSED 21: RH_APL is not declared (G App. D.5.2)
 COV264/ABEDIR REFUSED 27: J is not declared (G App. D.5.2)
-COV264/ABEDIS REFUSED ABEPNL:32: more than one REFER in a declaration (G 4.7.3 Step 1) (included at COV264/ABEDIS:10)
+COV264/ABEDIS REFUSED 31: TERMCTL takes 0 arguments; 4 given
 COV264/ABEDSN REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABEDSN:12)
 COV264/ABEDSP REFUSED @SBACON:63: SUBSTR(string of 255, 257, 3) is outside the string (included at COV264/ABEDSP:11)
 COV264/ABEFI COMPILED
 COV264/ABEHX REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABEHX:9)
-COV264/ABEIMAG REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABEIMAG:3)
+COV264/ABEIMAG REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABEIMAG:3)
 COV264/ABEINS REFUSED 18: BLEN1 is not declared (G App. D.5.2)
 COV264/ABELDD REFUSED 41: DSASTAT is not declared (G App. D.5.2)
-COV264/ABELSP REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABELSP:13)
+COV264/ABELSP REFUSED 32: #PUTSLOT is not declared: external procedures are not yet taken (P3)
 COV264/ABELSPP REFUSED 31: CMDBUF: CHARACTER(*) is for parameters
-COV264/ABEPDF REFUSED 86: more than one REFER in a declaration (G 4.7.3 Step 1)
+COV264/ABEPDF REFUSED 141: STRPTR is not declared (G App. D.5.2)
 COV264/ABEPDS REFUSED 33: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
-COV264/ABEPFN REFUSED ABEPFD:18: more than one REFER in a declaration (G 4.7.3 Step 1) (included at COV264/ABEPFN:11)
-COV264/ABEPFO REFUSED ABEPFD:18: more than one REFER in a declaration (G 4.7.3 Step 1) (included at COV264/ABEPFO:16)
-COV264/ABEPI REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABEPI:59)
+COV264/ABEPFN REFUSED 18: STRPTR is not declared (G App. D.5.2)
+COV264/ABEPFO REFUSED 18: T is not declared (G App. D.5.2)
+COV264/ABEPI REFUSED 96: STMTPTR is not declared (G App. D.5.2)
 COV264/ABEPIB REFUSED 44: SYSDCBP takes 0 arguments; 2 given
-COV264/ABEPOS REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABEPOS:66)
+COV264/ABEPOS REFUSED 70: CBUF: CHARACTER(*) is for parameters
 COV264/ABEPRS REFUSED 28: cross-sections are not Subset G here (G App. D.7.2 item 11)
-COV264/ABEREP REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABEREP:28)
-COV264/ABERGB REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABERGB:3)
+COV264/ABEREP REFUSED 40: BUFFER: CHARACTER(*) is for parameters
+COV264/ABERGB REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABERGB:3)
 COV264/ABERP REFUSED 40: ENTRY is not Subset G (G App. D)
 COV264/ABES REFUSED 7: %INCLUDE MACUSER: no such text
-COV264/ABESCF REFUSED ABEPNL:32: more than one REFER in a declaration (G 4.7.3 Step 1) (included at COV264/ABESCF:10)
+COV264/ABESCF REFUSED 2: parameter SUBENT is not declared (G App. D.5.2)
 COV264/ABESCG REFUSED 73: expected ;
-COV264/ABESCI REFUSED 34: P1 has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/ABESCR REFUSED 15: P2 has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/ABESCI REFUSED 3: parameter SUBENT is not declared (G App. D.5.2)
+COV264/ABESCR REFUSED 23: SCRWRIT takes 0 arguments; 1 given
 COV264/ABESI REFUSED 9: FETCH is not a statement
 COV264/ABESK REFUSED 23: RHRC is not declared (G App. D.5.2)
-COV264/ABESPHE REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/ABESPHE:3)
+COV264/ABESPHE REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABESPHE:3)
 COV264/ABESUB REFUSED 1: empty source
 COV264/ABESYMA REFUSED 77: ENTRY is not Subset G (G App. D)
 COV264/ABESYMC REFUSED 169: ENTRY is not Subset G (G App. D)
@@ -313,8 +313,8 @@ COV264/ACALC REFUSED 39: FETCH is not a statement
 COV264/AHMSEDI REFUSED 5: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
 COV264/AHMSEDR REFUSED 7: EXEC is not a statement
 COV264/AHMSEDSO REFUSED 7: EXEC is not a statement
-COV264/AHMSEDT REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/AHMSEDT:4)
-COV264/AHMSEDU REFUSED ABEREC:231: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/AHMSEDU:5)
+COV264/AHMSEDT REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/AHMSEDT:4)
+COV264/AHMSEDU REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/AHMSEDU:5)
 COV264/AHMSEDV REFUSED 1: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
 COV264/AHMSFAM REFUSED 45: EXEC is not a statement
 COV264/AID REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/AID:4)
@@ -335,7 +335,7 @@ COV264/BTREE REFUSED 18: MATRIX: CONTROLLED (not Subset G: G App. D.5.3)
 COV264/BUG REFUSED 10: EXEC is not a statement
 COV264/CADVIEW REFUSED 202: %INCLUDE ADMUPINA: no such text
 COV264/CALC REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/CALC:7)
-COV264/CALCEVB REFUSED 62: P4 has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/CALCEVB REFUSED 253: BIT VARYING is not Subset G (G App. D.5.3)
 COV264/CALCPRT REFUSED 35: UNSPEC is not declared (G App. D.5.2)
 COV264/CATLIST REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/CATLIST:90)
 COV264/CHBDLOD REFUSED 33: GET DATA is not Subset G (G App. D.4.3)
@@ -349,7 +349,7 @@ COV264/COMPRP REFUSED 33: expected , or ; in DECLARE (an attribute not known?)
 COV264/CONVERT REFUSED 68: BIT VARYING is not Subset G (G App. D.5.3)
 COV264/COPYRPT REFUSED 57: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
 COV264/CPINIT2 REFUSED 3: @CMP is not a preprocessor variable or procedure (declare it with %DECLARE)
-COV264/CRTIO REFUSED 78: more than one REFER in a declaration (G 4.7.3 Step 1)
+COV264/CRTIO REFUSED 98: DYNPTR is not declared (G App. D.5.2)
 COV264/CSECTLS REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/CSECTLS:28)
 COV264/DAIRERR REFUSED 48: RETPTR is not declared (G App. D.5.2)
 COV264/DATAENT REFUSED 429: ATTENTION is not a condition name (G CH84)
@@ -366,105 +366,105 @@ COV264/DENT REFUSED 253: FETCH is not a statement
 COV264/DENT013 REFUSED 38: expected ;
 COV264/DENT016 REFUSED 162: KEYLAB is not a statement
 COV264/DENT018 REFUSED 14: CMDLAB is not a statement
-COV264/DENT020 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT020:7)
+COV264/DENT020 REFUSED 20: L1 is not declared (G App. D.5.2)
 COV264/DENT025 REFUSED 97: KEYLAB is not a statement
-COV264/DENT027 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT027:7)
-COV264/DENT028 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT028:7)
+COV264/DENT027 REFUSED 37: LM is not declared (G App. D.5.2)
+COV264/DENT028 REFUSED DENTSUB:180: cross-sections are not Subset G here (G App. D.7.2 item 11) (included at COV264/DENT028:7)
 COV264/DENT030 REFUSED 37: expected ;
 COV264/DENT031 REFUSED 22: expected , or ; in DECLARE (an attribute not known?)
 COV264/DENT032 REFUSED 84: expected ;
-COV264/DENT033 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT033:7)
+COV264/DENT033 REFUSED 24: BASE is not declared (G App. D.5.2)
 COV264/DENT034 REFUSED 73: KEYLAB is not a statement
 COV264/DENT035 REFUSED 14: CMDLAB is not a statement
-COV264/DENT037 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT037:5)
+COV264/DENT037 REFUSED 27: a structure without members
 COV264/DENT038 REFUSED 71: expected ; after BEGIN
 COV264/DENT041 REFUSED 59: KEYLAB is not a statement
 COV264/DENT044 REFUSED 59: KEYLAB is not a statement
-COV264/DENT046 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT046:5)
+COV264/DENT046 REFUSED 38: I is not declared (G App. D.5.2)
 COV264/DENT048 REFUSED 105: expected ;
 COV264/DENT049 REFUSED 219: expected ;
-COV264/DENT050 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT050:7)
-COV264/DENT053 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT053:7)
-COV264/DENT055 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT055:7)
-COV264/DENT056 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT056:7)
-COV264/DENT057 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT057:7)
+COV264/DENT050 REFUSED 333: PRMPTR: CONTROLLED (not Subset G: G App. D.5.3)
+COV264/DENT053 REFUSED 38: SETCAPS takes 0 arguments; 1 given
+COV264/DENT055 REFUSED 19: GO is not declared (G App. D.5.2)
+COV264/DENT056 REFUSED 12: RANGE is not declared (G App. D.5.2)
+COV264/DENT057 REFUSED 48: SETCAPS takes 0 arguments; 1 given
 COV264/DENT059 REFUSED 15: more than one REFER in a declaration (G 4.7.3 Step 1)
-COV264/DENT060 REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT060:7)
+COV264/DENT060 REFUSED 16: L1 is not declared (G App. D.5.2)
 COV264/DENT49A REFUSED 30: SELPTR is not declared (G App. D.5.2)
-COV264/DENT49B REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT49B:13)
-COV264/DENT49C REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT49C:16)
+COV264/DENT49B REFUSED 22: UNSPEC is not declared (G App. D.5.2)
+COV264/DENT49C REFUSED 40: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
 COV264/DENT49D REFUSED 15: PUT DATA is not Subset G (G App. D.4.3)
-COV264/DENT49L REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT49L:11)
-COV264/DENT49R REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT49R:11)
-COV264/DENT49S REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT49S:11)
-COV264/DENT49U REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENT49U:10)
+COV264/DENT49L REFUSED 16: UNSPEC is not declared (G App. D.5.2)
+COV264/DENT49R REFUSED 16: UNSPEC is not declared (G App. D.5.2)
+COV264/DENT49S REFUSED 23: N is not declared (G App. D.5.2)
+COV264/DENT49U REFUSED 17: UNSPEC is not declared (G App. D.5.2)
 COV264/DENTA REFUSED 54: ATTENTION is not a condition name (G CH84)
-COV264/DENTAP REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTAP:11)
+COV264/DENTAP REFUSED 34: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
 COV264/DENTAR REFUSED 44: expected ;
 COV264/DENTBCH REFUSED 23: expected ;
 COV264/DENTBLD REFUSED 23: SYSDCBP takes 0 arguments; 2 given
 COV264/DENTC REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTC:9)
 COV264/DENTCD REFUSED 123: PUT DATA is not Subset G (G App. D.4.3)
-COV264/DENTCI REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTCI:7)
-COV264/DENTCIN REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTCIN:7)
+COV264/DENTCI REFUSED 28: STRING is not declared (G App. D.5.2)
+COV264/DENTCIN REFUSED 14: LM is not declared (G App. D.5.2)
 COV264/DENTCMDA REFUSED 1: empty source
 COV264/DENTCMDB REFUSED 4: @PARM is not a preprocessor variable or procedure (declare it with %DECLARE)
-COV264/DENTCMK REFUSED DENTSUB:545: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/DENTCMK:8)
+COV264/DENTCMK REFUSED 13: I is not declared (G App. D.5.2)
 COV264/DENTCOLD REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/DENTCOLD:4)
-COV264/DENTCP REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTCP:14)
+COV264/DENTCP REFUSED 37: N is not declared (G App. D.5.2)
 COV264/DENTCPR REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTCPR:10)
-COV264/DENTCS REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTCS:11)
-COV264/DENTCT REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTCT:7)
-COV264/DENTDFN REFUSED DENTSUB:545: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/DENTDFN:8)
-COV264/DENTDIS REFUSED DENTSUB:545: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/DENTDIS:9)
-COV264/DENTDL REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTDL:6)
+COV264/DENTCS REFUSED 40: ALLOCATION is not declared (G App. D.5.2)
+COV264/DENTCT REFUSED 26: MAXSC is not declared (G App. D.5.2)
+COV264/DENTDFN REFUSED 15: || takes two character strings or two bit strings in Subset G (G App. D.7.2)
+COV264/DENTDIS REFUSED 33: TERMCTL takes 0 arguments; 4 given
+COV264/DENTDL REFUSED 12: #MD takes 0 arguments; 3 given
 COV264/DENTDSN REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTDSN:10)
 COV264/DENTDSP REFUSED @SBACON:63: SUBSTR(string of 255, 257, 3) is outside the string (included at COV264/DENTDSP:11)
-COV264/DENTDT REFUSED DENTSUB:545: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/DENTDT:7)
+COV264/DENTDT REFUSED 10: XI is not declared (G App. D.5.2)
 COV264/DENTFI COMPILED
 COV264/DENTFSC REFUSED 89: expected ;
 COV264/DENTFSD REFUSED 43: expected ;
-COV264/DENTFSL REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTFSL:6)
+COV264/DENTFSL REFUSED 30: SETCAPS takes 0 arguments; 1 given
 COV264/DENTFSO REFUSED 54: expected ;
 COV264/DENTFSS REFUSED 45: expected ;
-COV264/DENTFSU REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTFSU:6)
-COV264/DENTGS REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTGS:13)
-COV264/DENTHX REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTHX:8)
-COV264/DENTIN REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTIN:40)
+COV264/DENTFSU REFUSED 31: SETCAPS takes 0 arguments; 1 given
+COV264/DENTGS COMPILED
+COV264/DENTHX REFUSED 17: L is not declared (G App. D.5.2)
+COV264/DENTIN REFUSED 42: the target of an assignment is a variable
 COV264/DENTLDD REFUSED 32: DSASTAT is not declared (G App. D.5.2)
-COV264/DENTMD REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTMD:5)
-COV264/DENTNC REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTNC:7)
+COV264/DENTMD REFUSED 12: #NC takes 0 arguments; 3 given
+COV264/DENTNC COMPILED
 COV264/DENTOLD REFUSED 437: ATTENTION is not a condition name (G CH84)
-COV264/DENTPDF REFUSED 86: more than one REFER in a declaration (G 4.7.3 Step 1)
-COV264/DENTPFK REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTPFK:6)
+COV264/DENTPDF REFUSED 141: STRPTR is not declared (G App. D.5.2)
+COV264/DENTPFK REFUSED 15: a structure without members
 COV264/DENTPFN REFUSED 29: expected ;
-COV264/DENTPFO REFUSED DENTPFD:18: more than one REFER in a declaration (G 4.7.3 Step 1) (included at COV264/DENTPFO:16)
+COV264/DENTPFO REFUSED 18: T is not declared (G App. D.5.2)
 COV264/DENTPI REFUSED 285: END with no group or block to close
 COV264/DENTPIB REFUSED 44: SYSDCBP takes 0 arguments; 2 given
 COV264/DENTPRE REFUSED 17: ENTRY is not Subset G (G App. D)
-COV264/DENTPS REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTPS:8)
+COV264/DENTPS REFUSED 13: #NC takes 0 arguments; 3 given
 COV264/DENTR REFUSED 41: END with no group or block to close
-COV264/DENTRF REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTRF:5)
+COV264/DENTRF REFUSED 22: I is not declared (G App. D.5.2)
 COV264/DENTRP REFUSED 76: ENTRY is not Subset G (G App. D)
 COV264/DENTRS REFUSED 64: expected ;
-COV264/DENTSCF REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTSCF:9)
+COV264/DENTSCF REFUSED 15: TERMCTL takes 0 arguments; 4 given
 COV264/DENTSCG REFUSED 73: expected ;
-COV264/DENTSCI REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTSCI:9)
-COV264/DENTSCR REFUSED 15: P2 has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/DENTSCI REFUSED 55: TIOERR is not declared a CONDITION (G 4.6.2 Case 7)
+COV264/DENTSCR REFUSED 23: SCRWRIT takes 0 arguments; 1 given
 COV264/DENTSI REFUSED 9: FETCH is not a statement
 COV264/DENTSK REFUSED 19: RHRC is not declared (G App. D.5.2)
-COV264/DENTSPF REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTSPF:6)
-COV264/DENTSQ REFUSED DENTSUB:545: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/DENTSQ:9)
+COV264/DENTSPF REFUSED 14: I is not declared (G App. D.5.2)
+COV264/DENTSQ REFUSED 29: DENTDIS takes 0 arguments; 1 given
 COV264/DENTSQL REFUSED 19: FETCH is not a statement
 COV264/DENTSUBA REFUSED 4: @PROCNAME is not a preprocessor variable or procedure (declare it with %DECLARE)
-COV264/DENTTD REFUSED DENTSUB:545: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/DENTTD:6)
-COV264/DENTTS REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTTS:6)
-COV264/DENTTSO REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTTSO:6)
-COV264/DENTTST REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTTST:7)
+COV264/DENTTD REFUSED 9: DYNPTR is not declared (G App. D.5.2)
+COV264/DENTTS REFUSED 14: XI is not declared (G App. D.5.2)
+COV264/DENTTSO REFUSED 9: DENTIN takes 0 arguments; 7 given
+COV264/DENTTST REFUSED 12: DENTIN takes 0 arguments; 7 given
 COV264/DENTUD REFUSED 123: ENTRY is not Subset G (G App. D)
 COV264/DENTVTC REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTVTC:8)
-COV264/DENTW REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/DENTW:6)
-COV264/DENTZA REFUSED DENTSUB:545: REFER's member is the structure's last, and not in an array or union (G 4.7.3 Steps 2.3, 2.5) (included at COV264/DENTZA:6)
+COV264/DENTW REFUSED 38: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
+COV264/DENTZA COMPILED
 COV264/DES REFUSED 57: expected , or ; in DECLARE (an attribute not known?)
 COV264/DES1920 REFUSED 11: SCRWRIT takes 0 arguments; 1 given
 COV264/DES2560 REFUSED 13: SCRWRIT takes 0 arguments; 1 given
@@ -484,7 +484,7 @@ COV264/DUMPDSCB REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not
 COV264/DUMPSTR REFUSED 90: SDVPTR is not declared (G App. D.5.2)
 COV264/ELAPTME REFUSED 70: END with no group or block to close
 COV264/ELAPTMS COMPILED
-COV264/EVAL REFUSED 152: P5 has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/EVAL REFUSED 201: STACKPTR is not declared (G App. D.5.2)
 COV264/EXCPCNT REFUSED 36: STRPTR is not declared (G App. D.5.2)
 COV264/EXPANP REFUSED 34: expected , or ; in DECLARE (an attribute not known?)
 COV264/FAMPDSR REFUSED 27: RETURNS other than arithmetic and strings is not yet taken
@@ -505,14 +505,14 @@ COV264/GPPP REFUSED 102: expected )
 COV264/GPPPOLD REFUSED 99: expected )
 COV264/GPRNT REFUSED 126: END with no group or block to close
 COV264/GPRNTPDS REFUSED 435: END with no group or block to close
-COV264/GPRT REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/GPRT:7)
+COV264/GPRT REFUSED 27: cross-sections are not Subset G here (G App. D.7.2 item 11)
 COV264/GRAFIT REFUSED 157: %INCLUDE ADMUPINA: no such text
 COV264/GREPLAY REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/GREPLAY:2)
 COV264/GRLOG REFUSED 47: LAB is not a statement
 COV264/HASPQ REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/HASPQ:98)
 COV264/HEX REFUSED 32: REPEAT is not declared (G App. D.5.2)
 COV264/HEXCP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/HEXCP:2)
-COV264/HIWATR REFUSED 97: P2 has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/HIWATR REFUSED 105: DSCB1ADJ DEFINED DSCB1PTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/HSUASAR REFUSED 12: ASARHP is not declared (G App. D.5.2)
 COV264/INTRDR REFUSED @9:15: UNSPEC is not declared (G App. D.5.2) (included at COV264/INTRDR:43)
 COV264/INVERSE COMPILED
@@ -600,7 +600,7 @@ COV264/RPUSERID REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alik
 COV264/RPVSPCID REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/RPVSPCID:44)
 COV264/RSTFLG REFUSED 9: SYSJFCB is not declared: external procedures are not yet taken (P3)
 COV264/SASBIGI REFUSED 33: STACK takes 0 arguments; 5 given
-COV264/SASTOP2 REFUSED 7: P4 has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/SASTOP2 REFUSED 34: OUT has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/SASTOPS REFUSED 7: %INCLUDE MACUSER: no such text
 COV264/SBA REFUSED 3: @RENTKEY is not a preprocessor variable (declare it with %DECLARE)
 COV264/SBACONV REFUSED 59: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
@@ -623,22 +623,22 @@ COV264/SETFLG REFUSED 10: SYSJFCB is not declared: external procedures are not y
 COV264/SETTRK REFUSED 163: OPLAB is not a statement
 COV264/SETTRKI REFUSED 165: OPLAB is not a statement
 COV264/SETUP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/SETUP:4)
-COV264/SHORTV2 REFUSED 6: P4 has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/SHORTV2 REFUSED 7: NAMEARY: CONTROLLED (not Subset G: G App. D.5.3)
 COV264/SMFEDIT REFUSED 78: %INCLUDE SMF254H: no such text
 COV264/SMFEDIT2 REFUSED 78: %INCLUDE SMF254H: no such text
 COV264/SMFMVSED REFUSED 289: SMFTYPE is not a statement
 COV264/SMFSPLIT REFUSED 152: KEYLAB is not a statement
-COV264/SNOBOL REFUSED 129: P2 has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/SNOBOL REFUSED 142: L is not declared (G App. D.5.2)
 COV264/SNOFUN REFUSED 46: RETURN with a value in a procedure without RETURNS
 COV264/SNOPRS REFUSED 18: RETURNS other than arithmetic and strings is not yet taken
-COV264/SORTGENL REFUSED 90: more than one REFER in a declaration (G 4.7.3 Step 1)
+COV264/SORTGENL REFUSED 89: REFER's member is not in an array or union (G 4.7.3 Steps 2.3, 2.5)
 COV264/SORTSMF REFUSED 12: JCLOUT has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/SORTSMG REFUSED 6: JCLOUT has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/SPARS COMPILED
 COV264/SPLASAR REFUSED 59: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
 COV264/SPLINE REFUSED 91: I is not declared (G App. D.5.2)
 COV264/SQL2 REFUSED 22: TSOMOCK takes 0 arguments; 3 given
-COV264/SSEBP REFUSED DENTSUB:107: P2 has no data type: Subset G declares every name's (G App. D.5.2) (included at COV264/SSEBP:5)
+COV264/SSEBP REFUSED 15: IX is not declared (G App. D.5.2)
 COV264/STRIP REFUSED 10: END with no group or block to close
 COV264/STRIPDOC REFUSED 1: expected a statement
 COV264/STRPARS REFUSED 48: I is not declared (G App. D.5.2)

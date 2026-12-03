@@ -1349,6 +1349,18 @@ static int root_off(Sym *m) {
     return off;
 }
 
+static int lay_off(Sym *m, int root);
+static int refer_bytes(Sym *r, int n);
+
+/* REFER r's extent in the generation at root: what its REFER member
+ * holds, or at ALLOCATE the value being given it */
+static int refer_n(Sym *r, int root) {
+    Sym *o;
+    o = r->referto;
+    if (r->allocset) return r->allocv;
+    return to_int(load_at(bin(HI_ADD, root, lay_off(o, root)), o->ty, o));
+}
+
 /* REFER (G 7.7.5): the extent of member r is what the generation at
  * root holds in r's REFER member, read at each reference */
 static void refer_values(Sym *r, int root) {
@@ -1358,7 +1370,7 @@ static void refer_values(Sym *r, int root) {
     o = r->referto;
     if (!o) return;
     sym_fresh(r);       /* first, or it would clear lenv after */
-    n = to_int(load_at(addi(root, root_off(o)), o->ty, o));
+    n = refer_n(r, root);
     if (r->referk == 1) { r->lenv = n; return; }
     for (i = 0; i < r->ndim; i++) { r->lov[i] = iconst(r->lo[i]); r->extv[i] = iconst(r->ext[i]); }
     i = r->referk - 2;
@@ -1379,6 +1391,70 @@ static int refer_bytes(Sym *r, int n) {
     return b;
 }
 
+/* A dynlay structure's offsets (REFER not last, beyond G): the layout
+ * struct_layout makes, walked in order at run time, each REFER member
+ * its generation's bytes and every member after it aligned as there.
+ * A constant until the first REFER member. */
+typedef struct { int dyn; int c; int v; } LOff;
+
+static LOff lo_align(LOff o, int a) {
+    if (a <= 1) return o;
+    if (!o.dyn) o.c = align_up(o.c, a);
+    else o.v = bin(HI_AND, addi(o.v, a - 1), iconst(-a));
+    return o;
+}
+
+static LOff lo_add(LOff o, int c, int v) {
+    if (v < 0) {
+        if (o.dyn) o.v = addi(o.v, c); else o.c += c;
+        return o;
+    }
+    o.v = o.dyn ? bin(HI_ADD, o.v, v) : addi(v, o.c);
+    o.dyn = 1;
+    return o;
+}
+
+static int in_tree(Sym *m, Sym *x) {
+    for (; m; m = m->parent) if (m == x) return 1;
+    return 0;
+}
+
+/* through s's members from *cur to target (1) or the end (0) */
+static int lay_walk(Sym *s, LOff *cur, Sym *target, int root) {
+    Sym *x;
+    for (x = s->members; x; x = x->sib) {
+        *cur = lo_align(*cur, x->align);
+        if (!x->hasref && !x->referk) {
+            if (target && in_tree(target, x)) { *cur = lo_add(*cur, root_off(target) - root_off(x), -1); return 1; }
+            *cur = lo_add(*cur, x->size * own_nelem(x), -1);
+            continue;
+        }
+        if (x == target) return 1;
+        if (x->referk) { *cur = lo_add(*cur, 0, refer_bytes(x, refer_n(x, root))); continue; }
+        if (lay_walk(x, cur, target, root)) return 1;
+        *cur = lo_align(*cur, x->align);
+    }
+    return 0;
+}
+
+/* member m's offset in the generation at root (a value) */
+static int lay_off(Sym *m, int root) {
+    LOff c;
+    if (!major_of(m)->dynlay) return iconst(root_off(m));
+    memset(&c, 0, sizeof(c));
+    lay_walk(major_of(m), &c, m, root);
+    return c.dyn ? c.v : iconst(c.c);
+}
+
+/* the bytes of a dynlay generation at root */
+static int lay_size(Sym *s, int root) {
+    LOff c;
+    memset(&c, 0, sizeof(c));
+    lay_walk(s, &c, NULL, root);
+    c = lo_align(c, s->align);
+    return c.dyn ? c.v : iconst(c.c);
+}
+
 static int member_addr(Sym *m, Ast **subs, int nsub) {
     Sym *path[64];
     int np;
@@ -1387,10 +1463,12 @@ static int member_addr(Sym *m, Ast **subs, int nsub) {
     int addr;
     int off;
     char msg[200];
+    int dynoff;
     np = 0;
     for (; m && np < 64; m = m->parent) path[np++] = m;
     addr = sym_addr(path[np - 1]);
     if (path[0]->referk) refer_values(path[0], addr);
+    dynoff = path[np - 1]->dynlay ? lay_off(path[0], addr) : -1;
     off = 0;
     k = 0;
     if (nsub != path_dims(path[0])) {
@@ -1424,6 +1502,7 @@ static int member_addr(Sym *m, Ast **subs, int nsub) {
             addr = hi_emit(HI_ADD, TY_INT, addr, t, 0, NULL);
         }
     }
+    if (dynoff >= 0) return bin(HI_ADD, addr, dynoff);
     return addi(addr, off);
 }
 
@@ -1437,6 +1516,7 @@ static int base_addr(Sym *m) {
     for (t = m; t->parent; t = t->parent) off = off + t->off;
     root = sym_addr(t);
     if (m->referk) refer_values(m, root);
+    if (t->dynlay && m != t) return bin(HI_ADD, root, lay_off(m, root));
     return addi(root, off);
 }
 
