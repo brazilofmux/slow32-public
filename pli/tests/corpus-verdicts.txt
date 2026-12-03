@@ -279,7 +279,7 @@ Map_range-1 REFUSED
 Matrix_multiplication-1 REFUSED
 Matrix_transposition-1 REFUSED
 Matrix_transposition-2 REFUSED
-Maximum_triangle_path_sum-1 REFUSED
+Maximum_triangle_path_sum-1 PLI-ONLY
 Maze_generation-1 REFUSED
 McNuggets_problem-1 DIFFER
 Memory_allocation-1 REFUSED
