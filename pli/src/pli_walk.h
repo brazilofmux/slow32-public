@@ -695,6 +695,7 @@ static char *proc_link(Ast *proc, Blk *b);
  * "L(i,j)" sets that element of the block's LABEL array L, made its
  * INITIAL -- * for the elements no prefix names, which are not set. */
 static int sym_nelem(Sym *s);
+static int len_dyn(Sym *s);
 
 static int lbl_of_array(Sym *k, char *nm, int n) {
     return k->kind == SK_LABEL && strncmp(k->name, nm, (size_t)n) == 0 && k->name[n] == '(';
@@ -1403,7 +1404,7 @@ static void uplevel_layout(void) {
             if (!s->upoff) continue;
             if (s->sc == SC_PARAM || s->dyn || s->dynlen) {
                 /* by its address, then its bounds, then its length */
-                sz = 4 + (s->dyn ? 8 * s->ndim : 0) + (s->ty.k == TK_CHAR && s->ty.len < 0 ? 4 : 0);
+                sz = 4 + (s->dyn ? 8 * s->ndim : 0) + (len_dyn(s) ? 4 : 0);   /* what up_store stores */
                 al = 4;
             } else {
                 sz = s->ty.k == TK_STRUCT ? s->size * own_nelem(s) : own_nelem(s) * ty_bytes(s->ty);
