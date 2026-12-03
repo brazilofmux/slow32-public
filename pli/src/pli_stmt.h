@@ -1340,6 +1340,12 @@ static int same_type(PTy a, PTy b) {
 /* a call through an ENTRY value: set around call_proc */
 static Val *call_ev;
 
+#ifdef PLI_TARGET_S370
+/* pli370's (s370/pli_s370_main.h): a call to an ENTRY OPTIONS(ASM ...),
+ * MVS's linkage */
+static Val pli_s370_call(Sym *p, Ast *ref, int want_value);
+#endif
+
 static Val call_proc(Sym *p, Ast *ref, int want_value) {
     Ast *callee;
     Blk *cb;
@@ -1351,6 +1357,9 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
     char m[200];
     Val r;
     if (p->bad) { w_error(p->bad); return v_bad(); }
+#ifdef PLI_TARGET_S370
+    if (p->s370opts) return pli_s370_call(p, ref, want_value);
+#endif
     callee = p->proc;
     cb = callee->blk;
     np = 0;
