@@ -1894,6 +1894,13 @@ static Ast *p_stmt(void) {
         adv(); adv();
         s = p_declare(line);
         s->flags |= 1;
+    } else if (is_kw("HALT") && tk_at(tp + 1) == T_SEMI) {
+        /* HALT; -- the Checkout compiler's: it suspends a program run
+         * at a terminal; in batch and under the Optimizer it is a null
+         * statement (GC33-0009-3, 446), and so it is here (beyond G) */
+        p_beyond("HALT is the Checkout compiler's, not Subset G");
+        adv(); adv();
+        s = new_ast(S_NULL, line);
     } else if (is_kw("ITERATE")) {
         /* ITERATE [label]: to the END of the iterative DO group (beyond G) */
         p_beyond("ITERATE is not Subset G (G 2.4.5, CH6)");

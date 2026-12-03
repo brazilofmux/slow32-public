@@ -216,6 +216,7 @@ tests/refuse's `STRICT EXPECT:` tests hold both behaviours.
 |---|---|---|
 | `*PROCESS ...;` in column 1, `%PROCESS ...;` (blanks after the `*` or `%` allowed) | none (a compiler's options) | ignored, the line kept for its number |
 | `REORDER`, `ORDER` after a PROCEDURE's parameters | none (the Optimizer's hints) | ignored |
+| `HALT;` (the Checkout compiler's) | `;` | a null statement, as in batch and under the Optimizer (GC33-0009-3, 446) |
 | `%INCLUDE A, B;`, `%INCLUDE SYSLIB(A);` | `%INCLUDE A; %INCLUDE B;` | the same; the member is the name |
 | `DO FOREVER;` | `DO LOOP;` | the same |
 | `PUT (list);`, `GET (list);` | `PUT LIST (list);` | LIST understood when a data list follows PUT or GET at once; `PUT SKIP (n)` is still SKIP(n) |
