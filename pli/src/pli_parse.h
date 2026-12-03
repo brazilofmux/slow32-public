@@ -225,7 +225,7 @@ struct Attr {
     Attr **gdesc;        /* ... and its WHEN descriptors */
     int  *gnd;
     char *bad;           /* an attribute P1 does not take yet: its name */
-    char *badwhen;       /* ... and the milestone that takes it */
+    char *badwhen;       /* ... and the milestone that takes it; NULL: bad is the whole reason */
 };
 
 struct Decl {
@@ -1076,6 +1076,16 @@ static void p_attrs(Attr *a) {
             adv();
         }
         else if (is_kw("CONDITION") || is_kw("COND")) { adv(); a->has |= AT_CONDITION; }
+#ifndef PLI_TARGET_S370
+        else if (is_kw("OPTIONS")) {
+            /* ENTRY ... OPTIONS(ASM, INTER, RETCODE): MVS's linkage to
+             * assembler routines and its services -- pli370's, never
+             * SLOW-32's (the user's ruling, 2026-12-02) */
+            at_bad(a, "OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32", NULL);
+            adv();
+            if (tk() == T_LP) tp = match_paren(tp);
+        }
+#endif
         else if (is_kw("FORMAT") || is_kw("RESERVED") || is_kw("VALUE") || is_kw("OPTIONS")) {
             at_bad(a, tk_s[tp], "a later milestone");
             adv();

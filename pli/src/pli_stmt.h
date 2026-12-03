@@ -838,6 +838,7 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
     int np;
     char m[200];
     Val r;
+    if (p->bad) { w_error(p->bad); return v_bad(); }
     callee = p->proc;
     cb = callee->blk;
     np = 0;
