@@ -203,8 +203,9 @@ earlier *(settle)* mark is answered below.
   match (D.1.1).  No ENTRY statement.  `%INCLUDE` only (2.5.6); its
   text-name is ours to define.
 - *Statements (CH6):* assignment (one target -- D.3.1; arrays and
-  structures only as D.7.2 items 11-12 allow; pseudo-variables SUBSTR,
-  UNSPEC, ONSOURCE, EXPONENT, only as targets), ALLOCATE (SET and IN
+  structures only as D.7.2 items 11-12 allow; pseudo-variables
+  EXPONENT, ONSOURCE, PAGENO, STRING, SUBSTR, UNSPEC, only as targets
+  -- all six since cfdc90ed; written with arguments, BUILTIN by context), ALLOCATE (SET and IN
   optional, several at once), BEGIN, CALL, CLOSE, DECLARE, DEFINE
   CONSTANT, DELETE, DO, END, FORMAT, FREE, GET, GO TO, IF, LEAVE
   (optionally naming the group), null, ON (with SNAP, or SYSTEM), OPEN,
