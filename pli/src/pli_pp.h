@@ -603,6 +603,7 @@ typedef struct {
     long to;
     long by;
     int hasto;
+    int hasby;      /* DO I = 1; -- neither: once */
     int skip_else;  /* THEN units ending with this group: as many ELSEs
                        are passed after its END */
 } PPDo;
@@ -1322,7 +1323,7 @@ static int pp_do(PPCtx *x) {
         d->by = 1;
         for (;;) {
             if (pt_take_id(&x->cur, "TO")) { d->to = pv_tofixed(pp_expr(x)); d->hasto = 1; continue; }
-            if (pt_take_id(&x->cur, "BY")) { d->by = pv_tofixed(pp_expr(x)); continue; }
+            if (pt_take_id(&x->cur, "BY")) { d->by = pv_tofixed(pp_expr(x)); d->hasby = 1; continue; }
             break;
         }
         if (!pt_take(&x->cur, T_SEMI)) { pp_err("expected ; after the DO's specification"); pt_skip_stmt(&x->cur); }
@@ -1353,7 +1354,9 @@ static int pp_end(PPCtx *x) {
         long v;
         v = pv_tofixed(d->var->val) + d->by;
         pp_assign(d->var, pv_fixed(v));
-        if (!d->hasto || (d->by >= 0 ? v <= d->to : v >= d->to)) {
+        /* to the next iteration: BY with no TO is endless; a
+         * specification with neither runs once */
+        if (pl_nerr == 0 && (d->hasto ? (d->by >= 0 ? v <= d->to : v >= d->to) : d->hasby)) {
             x->cur.i = d->body;
             x->cur.line = d->bline;
             return PX_NORMAL;
@@ -1379,6 +1382,9 @@ static int pp_goto(PPCtx *x) {
         pp_err(m);
         return PX_NORMAL;
     }
+    /* after an error, never back: the program is refused already, and
+     * a loop whose way out the error broke would not end */
+    if (pl_nerr > 0 && at < x->cur.i) return PX_NORMAL;
     /* out of the groups it is not in */
     while (x->nd > 0 && !(at >= x->d[x->nd - 1].body && at < x->d[x->nd - 1].end)) x->nd--;
     pc_seek(&x->cur, at);
