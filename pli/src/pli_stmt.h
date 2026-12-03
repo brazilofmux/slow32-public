@@ -820,7 +820,7 @@ static int same_type(PTy a, PTy b) {
     if (a.k == TK_FIXBIN) return a.p == b.p;
     if (a.k == TK_FIXDEC) return a.p == b.p && a.q == b.q;
     if (a.k == TK_CHAR) return a.var == b.var && (a.len == b.len || b.len < 0);
-    if (a.k == TK_BIT) return a.len == b.len;
+    if (a.k == TK_BIT) return a.len == b.len || b.len < 0;
     if (ty_float(a)) return a.p == b.p;
     return 1;
 }
@@ -960,7 +960,7 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
             if (as && as->kind == SK_VAR && (as->ndim == 0 || a->hasargs) && same_type(as->ty, ps->ty) &&
                 ref_addr(a, &addr, &at, &as)) {
                 slots[ns++] = addr;
-                if (ps->ty.k == TK_CHAR && ps->ty.len < 0) {
+                if (len_dyn(ps)) {
                     sym_fresh(as);
                     slots[ns++] = as->ty.len < 0 ? as->lenv : iconst(as->ty.len);
                 }
@@ -971,7 +971,16 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
             Val x;
             if (!(ps->ty.k == TK_ENTRY && entry_ref_value(a, &x))) x = ex(a);
             wl_line = a->line;
-            if (ps->ty.k == TK_CHAR && ps->ty.len < 0) {
+            if (ps->ty.k == TK_BIT && ps->ty.len < 0) {
+                /* BIT(*): a dummy of the argument's bits, and their count */
+                int t;
+                if (x.t.k != TK_BIT) x = to_bits(x);
+                x = bit_mem(x);
+                t = bit_place(x.t.len, x.len);
+                call4("pli_bitmove", t, x.len, x.v, x.len);
+                slots[ns++] = t;
+                slots[ns++] = x.len;
+            } else if (ps->ty.k == TK_CHAR && ps->ty.len < 0) {
                 if (x.t.k != TK_CHAR) {
                     if (ty_fixed(x.t)) x = to_char_val(x);
                     else { w_error("this argument to CHARACTER(*) is not yet taken (P2)"); x = v_bad(); }
@@ -2921,6 +2930,7 @@ static void w_stmt1(Ast *s) {
             w_error(m);
             return;
         }
+        if (p->kind == SK_GENERIC && !(p = generic_pick(p, s->x))) return;
         if (p->kind == SK_VAR && p->ty.k == TK_ENTRY) { call_entry_var(p, s->x, 0); return; }
         if (p->kind != SK_PROC) { w_error("CALL names no procedure"); return; }
         call_proc(p, s->x, 0);
@@ -3201,7 +3211,7 @@ static int proc_params(Ast *proc) {
                 slot = slot + 2;
             }
         }
-        if (s->ty.k == TK_CHAR && s->ty.len < 0) {
+        if (len_dyn(s)) {
             s->lenv = hi_emit(HI_PARAM, TY_INT, -1, -1, slot, NULL);
             slot = slot + 1;
         }

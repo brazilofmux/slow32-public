@@ -85,6 +85,8 @@ static Val bit_to_char(Val x);
 static Val bit_to_fix(Val x);
 static void bit_store(int addr, PTy t, Val x);
 static Val v_bitmem(int addr, int lenv, int slen);
+static Val to_bits(Val x);
+static Val bit_mem(Val x);
 
 /* --- per function --------------------------------------------------- */
 
@@ -350,7 +352,8 @@ static int dim_ext(Sym *s, int d) { return s->dyn ? s->extv[d] : iconst(s->ext[d
 
 /* a string element's length known at run time: a CHARACTER(*)
  * parameter's, or an AUTOMATIC's by an expression */
-static int len_dyn(Sym *s) { return s->ty.k == TK_CHAR && s->ty.len < 0; }
+/* a CHARACTER(*) or BIT(*) parameter's length: its lenv, characters or bits */
+static int len_dyn(Sym *s) { return (s->ty.k == TK_CHAR || s->ty.k == TK_BIT) && s->ty.len < 0; }
 
 /* kept in an up-level area by its address and descriptors, not itself */
 static int up_byref(Sym *s) { return s->sc == SC_PARAM || s->dyn || s->dynlen; }
@@ -358,6 +361,7 @@ static int up_byref(Sym *s) { return s->sc == SC_PARAM || s->dyn || s->dynlen; }
 /* one element's bytes */
 static int elem_bytes_v(Sym *s) {
     if (s->ty.k == TK_STRUCT) return iconst(s->size);
+    if (len_dyn(s) && s->ty.k == TK_BIT) return bin(HI_SRL, addi(s->lenv, 7), iconst(3));
     if (len_dyn(s)) return s->ty.var ? addi(s->lenv, 2) : s->lenv;
     return iconst(ty_bytes(s->ty));
 }
@@ -844,7 +848,8 @@ static Val load_at(int addr, PTy t, Sym *s) {
         if (t.len == 1) {
             r.v = hi_emit(HI_LOAD, TY_CHAR | TY_UNSIGNED, addr, -1, 0, NULL);
             r.v = bin(HI_SRL, r.v, iconst(7));
-        } else return v_bitmem(addr, iconst(t.len), t.len);
+        } else if (t.len < 0) return v_bitmem(addr, s ? s->lenv : iconst(0), -1);    /* BIT(*) */
+        else return v_bitmem(addr, iconst(t.len), t.len);
         break;
     case TK_FIXDEC:
         r.v = addr;          /* packed, in place */
@@ -1001,6 +1006,13 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
         }
         return;
     case TK_BIT:
+        if (t.len < 0) {
+            /* a BIT(*) parameter: its length the caller's */
+            if (x.t.k != TK_BIT) x = to_bits(x);
+            x = bit_mem(x);
+            call4("pli_bitmove", addr, s ? s->lenv : iconst(0), x.v, x.len);
+            return;
+        }
         bit_store(addr, t, x);
         return;
     case TK_ENTRY:
@@ -1555,6 +1567,105 @@ static int ref_addr(Ast *r, int *addr, PTy *t, Sym **sp) {
     return s->ty.k != TK_STRUCT;
 }
 
+/* GENERIC (full PL/I's, beyond G): the first member whose WHEN
+ * descriptors match the arguments, one each -- every attribute a
+ * descriptor writes is the argument's, a precision or length written
+ * equal, * anything (SC26-3114 "GENERIC attribute").  An argument's
+ * type is known before code for it: a variable, member or element,
+ * or a constant. */
+static int static_ty(Ast *a, PTy *t, int *ndim) {
+    Ast *c;
+    Sym *s;
+    *ndim = 0;
+    while (a && a->k == E_UN && (a->op == T_MINUS || a->op == T_PLUS) && a->x && a->x->k == E_NUM) a = a->x;
+    if (!a) return 0;
+    if (a->k == E_NUM) {
+        char *p;
+        int n;
+        int q;
+        int dot;
+        if (a->flags & 0x100) { *t = ty_fixbin(a->len); return 1; }
+        n = 0; q = 0; dot = 0;
+        for (p = a->s; *p && *p != 'E' && *p != 'e'; p++) {
+            if (*p == '.') { dot = 1; continue; }
+            n++;
+            if (dot) q++;
+        }
+        if (*p) { *t = ty_flt(TK_FLTDEC, n); return 1; }
+        *t = ty_fixdec(n, q);
+        return 1;
+    }
+    if (a->k == E_STR) { *t = ty_char(a->len, 0); return 1; }
+    if (a->k == E_BSTR) { *t = ty_bit(a->len); return 1; }
+    if (a->k != E_REF) return 0;
+    s = resolve(a);
+    if (!s || (s->kind != SK_VAR && s->kind != SK_CONST) || s->ty.k == 0) return 0;
+    *t = s->ty;
+    for (c = a; c; c = c->z) if (c->hasargs) return 1;
+    *ndim = path_dims(s);
+    return 1;
+}
+
+static int desc_match(Attr *d, PTy t, int ndim) {
+    int h;
+    int fixed;
+    int n;
+    if (d->nulldesc) return 1;
+    if (d->ndim != ndim) return 0;
+    h = d->has;
+    fixed = t.k == TK_FIXBIN || t.k == TK_FIXDEC;
+    if ((h & AT_FIXED) && !fixed) return 0;
+    if ((h & AT_FLOAT) && t.k != TK_FLTBIN && t.k != TK_FLTDEC) return 0;
+    if ((h & AT_BINARY) && t.k != TK_FIXBIN && t.k != TK_FLTBIN) return 0;
+    if ((h & AT_DECIMAL) && t.k != TK_FIXDEC && t.k != TK_FLTDEC) return 0;
+    if ((h & AT_CHAR) && t.k != TK_CHAR) return 0;
+    if ((h & AT_BIT) && t.k != TK_BIT) return 0;
+    if ((h & AT_VARYING) && !t.var) return 0;
+    if ((h & AT_POINTER) && t.k != TK_PTR) return 0;
+    if ((h & AT_PREC) && (d->p != t.p || (fixed && d->q != t.q))) return 0;
+    if (d->lenx && (!const_int(d->lenx, &n) || n != t.len)) return 0;
+    return 1;
+}
+
+static Sym *generic_pick(Sym *g, Ast *ref) {
+    Attr *a;
+    PTy t[64];
+    int nd[64];
+    int n;
+    int i;
+    int k;
+    Ast *x;
+    char m[300];
+    a = g->at;
+    n = 0;
+    for (x = ref->hasargs ? ref->args : NULL; x; x = x->next) {
+        if (n >= 64 || !static_ty(x, &t[n], &nd[n])) {
+            sprintf(m, "an argument of GENERIC %s is a variable or a constant here, its type known before it is evaluated", g->name);
+            w_error(m);
+            return NULL;
+        }
+        n++;
+    }
+    for (i = 0; i < a->ngen; i++) {
+        if (a->gnd[i] != n) continue;
+        for (k = 0; k < n; k++)
+            if (!desc_match(&a->gdesc[i][k], t[k], nd[k])) break;
+        if (k == n) {
+            Sym *s;
+            s = lookup(g->blk, a->gname[i]);
+            if (!s || (s->kind != SK_PROC && !(s->kind == SK_VAR && s->ty.k == TK_ENTRY))) {
+                sprintf(m, "%s, of GENERIC %s, is not declared an entry", a->gname[i], g->name);
+                w_error(m);
+                return NULL;
+            }
+            return s;
+        }
+    }
+    sprintf(m, "no entry of GENERIC %s is for these arguments", g->name);
+    w_error(m);
+    return NULL;
+}
+
 static Val ex_ref(Ast *e) {
     Sym *s;
     int addr;
@@ -1607,6 +1718,11 @@ static Val ex_ref(Ast *e) {
             w_error(m);
             return v_bad();
         }
+    }
+    if (s && s->kind == SK_GENERIC) {
+        s = generic_pick(s, e);
+        if (!s) return v_bad();
+        if (s->kind == SK_VAR && s->ty.k == TK_ENTRY && e->hasargs && !e->z) return call_entry_var(s, e, 1);
     }
     if (s && s->kind == SK_BUILTIN) {
         int done;

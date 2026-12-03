@@ -192,6 +192,7 @@ struct Ast {
 #define AT_OFFSET  0x8000000
 #define AT_CONDITION 0x10000000
 #define AT_SYSTEM  0x20000000   /* SYSTEM: no DEFAULT rule applies */
+#define AT_GENERIC 0x40000000   /* GENERIC(...): gname, gdesc, gnd */
 
 struct Attr {
     int   has;
@@ -217,7 +218,11 @@ struct Attr {
     Attr *desc;          /* ENTRY(descriptors): an array of them */
     int   ndesc;
     int   hasdesc;       /* ENTRY was given a list */
-    int   nulldesc;      /* a descriptor: none written, ENTRY(,X) */
+    int   nulldesc;      /* a descriptor: none written, ENTRY(,X); in WHEN, also * */
+    int   ngen;          /* GENERIC: its members, each an entry's name */
+    char **gname;
+    Attr **gdesc;        /* ... and its WHEN descriptors */
+    int  *gnd;
     char *bad;           /* an attribute P1 does not take yet: its name */
     char *badwhen;       /* ... and the milestone that takes it */
 };
@@ -779,6 +784,40 @@ static Attr *p_returns(void) {
     return r;
 }
 
+static void p_dims(Attr *a);
+
+/* descriptors, after ENTRY( or WHEN(, to their ), each a dimension
+ * suffix and attributes as a parameter's declaration (G CH38, CH44):
+ * how many, the array of them in *out.  None written is full PL/I's
+ * null descriptor: in ENTRY the argument passed as it is (X3.53
+ * 4.3.6.1; GC33-0009 "ENTRY attribute"), in WHEN, as * is, any. */
+static int p_descs(Attr **out, int when) {
+    int n;
+    n = 0;
+    *out = NULL;
+    if (accept(T_RP)) return 0;
+    for (;;) {
+        Attr *d;
+        *out = realloc(*out, (size_t)(n + 1) * sizeof(Attr));
+        if (!*out) { fdputs("pli: out of memory\n", 2); exit(1); }
+        d = &(*out)[n];
+        memset(d, 0, sizeof(Attr));
+        if (when && tk() == T_STAR) { adv(); d->nulldesc = 1; }
+        else if (tk() == T_COMMA || tk() == T_RP) {
+            if (!when) p_beyond("a null descriptor, ENTRY(,X), is full PL/I's, not Subset G (G App. D)");
+            d->nulldesc = 1;
+        } else {
+            if (tk() == T_NUM) { adv(); p_error("structure descriptors are not yet taken"); }
+            if (tk() == T_LP) p_dims(d);
+            p_attrs(d);
+        }
+        n++;
+        if (accept(T_COMMA)) continue;
+        expect(T_RP, ")");
+        return n;
+    }
+}
+
 /* INITIAL (G CH50-CH55): items, iteration factors, (*) */
 static Ast *p_init_items(void) {
     Ast *first;
@@ -913,28 +952,33 @@ static void p_attrs(Attr *a) {
             a->has |= AT_ENTRY;
             if (accept(T_LP)) {
                 a->hasdesc = 1;
-                if (!accept(T_RP)) {
-                    for (;;) {
-                        Attr *d;
-                        a->desc = realloc(a->desc, (size_t)(a->ndesc + 1) * sizeof(Attr));
-                        d = &a->desc[a->ndesc];
-                        memset(d, 0, sizeof(Attr));
-                        if (tk() == T_COMMA || tk() == T_RP) {
-                            /* full PL/I's null descriptor: the argument
-                             * passed as it is (X3.53 4.3.6.1; GC33-0009
-                             * "ENTRY attribute") */
-                            p_beyond("a null descriptor, ENTRY(,X), is full PL/I's, not Subset G (G App. D)");
-                            d->nulldesc = 1;
-                        }
-                        if (tk() == T_NUM) { adv(); p_error("structure descriptors are not yet taken"); }
-                        if (tk() == T_LP) p_dims(d);
-                        p_attrs(d);
-                        a->ndesc = a->ndesc + 1;
-                        if (accept(T_COMMA)) continue;
-                        expect(T_RP, ")");
-                        break;
-                    }
-                }
+                a->ndesc = p_descs(&a->desc, 0);
+            }
+        }
+        else if (is_kw("GENERIC")) {
+            /* full PL/I's GENERIC (the Optimizer's form): entries, each
+             * chosen WHEN its descriptors match the arguments */
+            adv();
+            p_beyond("GENERIC is full PL/I's, not Subset G (G App. D)");
+            a->has |= AT_GENERIC;
+            expect(T_LP, "(");
+            for (;;) {
+                if (tk() != T_ID) { p_error("GENERIC lists entries: name WHEN(descriptors)"); break; }
+                a->gname = realloc(a->gname, (size_t)(a->ngen + 1) * sizeof(char *));
+                a->gdesc = realloc(a->gdesc, (size_t)(a->ngen + 1) * sizeof(Attr *));
+                a->gnd = realloc(a->gnd, (size_t)(a->ngen + 1) * sizeof(int));
+                if (!a->gname || !a->gdesc || !a->gnd) { fdputs("pli: out of memory\n", 2); exit(1); }
+                a->gname[a->ngen] = tk_s[tp];
+                a->gdesc[a->ngen] = NULL;
+                adv();
+                if (!is_kw("WHEN")) { p_error("a GENERIC member is name WHEN(descriptors)"); break; }
+                adv();
+                expect(T_LP, "(");
+                a->gnd[a->ngen] = p_descs(&a->gdesc[a->ngen], 1);
+                a->ngen++;
+                if (accept(T_COMMA)) continue;
+                expect(T_RP, ")");
+                break;
             }
         }
         else if (is_kw("RETURNS")) { adv(); a->has |= AT_RETURNS; a->ret = p_returns(); }

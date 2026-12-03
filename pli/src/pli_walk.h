@@ -147,6 +147,7 @@ static void ty_name(PTy t, char *b) {
 #define SK_FILE    4
 #define SK_BUILTIN 5
 #define SK_CONST   6   /* DEFINE CONSTANT: at->value, ty its declared type (k 0: the value's) */
+#define SK_GENERIC 7   /* GENERIC (beyond G): at->gname, gdesc -- a call picks one */
 
 /* the block a restricted expression's names are read in (G App. B.6) */
 static Blk *const_env;
@@ -730,6 +731,12 @@ static void env_stmt(Blk *b, Ast *s) {
                 continue;
             }
             if (d->a.value) pl_error_at(d->line, "VALUE is for DEFINE CONSTANT");
+            if (d->a.has & AT_GENERIC) {
+                if (d->a.has & ~(AT_GENERIC | AT_INTERNAL | AT_EXTERNAL)) pl_error_at(d->line, "GENERIC is a name's only attribute");
+                v = new_sym(b, d->name, SK_GENERIC, d->line);
+                v->at = &d->a;
+                continue;
+            }
             if ((d->a.has & (AT_ENTRY | AT_RETURNS)) && !(d->a.has & AT_BUILTIN)) {
                 Sym *pv;
                 pv = blk_find(b, d->name);
