@@ -1928,6 +1928,40 @@ static Ast *p_stmt(void) {
             adv(); adv();
             continue;
         }
+        if (tk() == T_ID && tk_at(tp + 1) == T_LP && tk_at(match_paren(tp + 1)) == T_COLON) {
+            /* IBM's subscripted label prefix, beyond G: L(3): sets
+             * element 3 of the LABEL array L as its block is entered
+             * (GC33-0009 "LABEL attribute").  Its name is "L(3)",
+             * which no identifier can be; the block makes it L's
+             * INITIAL (lbl_arrays) */
+            char nm[256];
+            int n;
+            int end;
+            end = match_paren(tp + 1) - 1;      /* the ) */
+            p_beyond("a subscripted label prefix, L(n):, is IBM's, not Subset G (G App. D.1.1)");
+            n = snprintf(nm, sizeof(nm), "%s(", tk_s[tp]);
+            adv(); adv();
+            while (tp < end) {
+                int neg;
+                neg = accept(T_MINUS);
+                if (tk() != T_NUM || strspn(tk_s[tp], "0123456789") != strlen(tk_s[tp])) {
+                    p_error("a label prefix's subscripts are integer constants");
+                    tp = end;
+                    break;
+                }
+                n += snprintf(nm + n, sizeof(nm) - (size_t)n, "%s%s", neg ? "-" : "", tk_s[tp]);
+                adv();
+                if (tk() == T_COMMA) { adv(); n += snprintf(nm + n, sizeof(nm) - (size_t)n, ","); }
+                else if (tp != end) { p_error("a label prefix's subscripts are integer constants"); tp = end; }
+                if (n >= (int)sizeof(nm) - 16) { p_error("a label prefix's subscripts are too long"); tp = end; }
+            }
+            adv(); adv();          /* ) : */
+            snprintf(nm + n, sizeof(nm) - (size_t)n, ")");
+            lbl = realloc(lbl, (size_t)(nlbl + 1) * sizeof(char *));
+            lbl[nlbl] = pl_save(nm, (int)strlen(nm));
+            nlbl = nlbl + 1;
+            continue;
+        }
         if (tk() == T_LP && tk_at(match_paren(tp)) == T_COLON) {
             p_prefix(&cpon, &cpoff);
             continue;

@@ -691,6 +691,95 @@ static void entry_decl(Blk *b, Decl *d);
 static Ast *entry_shape(Decl *d, Blk *b);
 static char *proc_link(Ast *proc, Blk *b);
 
+/* IBM's subscripted label prefixes (beyond G): each label named
+ * "L(i,j)" sets that element of the block's LABEL array L, made its
+ * INITIAL -- * for the elements no prefix names, which are not set. */
+static int sym_nelem(Sym *s);
+
+static int lbl_of_array(Sym *k, char *nm, int n) {
+    return k->kind == SK_LABEL && strncmp(k->name, nm, (size_t)n) == 0 && k->name[n] == '(';
+}
+
+static void lbl_array(Blk *b, Sym *l, char *nm, int nl) {
+    Sym *a;
+    Sym *k;
+    Ast **items;
+    Ast *last;
+    int n;
+    int i;
+    char m[300];
+    a = blk_find(b, nm);
+    if (!a || a->kind != SK_VAR || a->ty.k != TK_LABEL || a->ndim == 0) {
+        sprintf(m, "%s: a subscripted label prefix sets an element of a LABEL array this block declares", l->name);
+        pl_error_at(l->line, m);
+        return;
+    }
+    if (a->sc != SC_AUTO || a->dyn || !a->at || (a->at->has & AT_INIT)) {
+        sprintf(m, "%s: the LABEL array label prefixes set is AUTOMATIC, its bounds constants, with no INITIAL", a->name);
+        pl_error_at(l->line, m);
+        return;
+    }
+    n = sym_nelem(a);
+    if (n > 65536) { pl_error_at(l->line, "a LABEL array set by label prefixes has at most 65536 elements"); return; }
+    items = calloc((size_t)n, sizeof(Ast *));
+    if (!items) { fdputs("pli: out of memory\n", 2); exit(1); }
+    for (k = b->syms; k; k = k->next) {
+        int sub[MAX_DIM];
+        int ns;
+        int idx;
+        char *q;
+        if (!lbl_of_array(k, nm, nl)) continue;
+        ns = 0;
+        for (q = k->name + nl + 1; *q && *q != ')' && ns < MAX_DIM; ) {
+            sub[ns++] = (int)strtol(q, &q, 10);
+            if (*q == ',') q++;
+        }
+        if (ns != a->ndim) {
+            sprintf(m, "%s has %d subscript%s; %s has %d dimension%s", k->name, ns, ns == 1 ? "" : "s",
+                    a->name, a->ndim, a->ndim == 1 ? "" : "s");
+            pl_error_at(k->line, m);
+            continue;
+        }
+        idx = 0;
+        for (i = 0; i < ns && idx >= 0; i++) {
+            if (sub[i] < a->lo[i] || sub[i] >= a->lo[i] + a->ext[i]) idx = -1;
+            else idx = idx * a->ext[i] + (sub[i] - a->lo[i]);
+        }
+        if (idx < 0) { sprintf(m, "%s is outside %s's bounds", k->name, a->name); pl_error_at(k->line, m); continue; }
+        if (items[idx]) { sprintf(m, "%s is a label prefix twice", k->name); pl_error_at(k->line, m); continue; }
+        items[idx] = new_ast(E_REF, k->line);
+        items[idx]->s = k->name;
+    }
+    last = NULL;
+    for (i = 0; i < n; i++) {
+        Ast *e;
+        e = items[i];
+        if (!e) { e = new_ast(E_REF, l->line); e->s = "*"; }
+        if (last) last->next = e; else a->at->init = e;
+        last = e;
+    }
+    a->at->has |= AT_INIT;
+    free(items);
+}
+
+static void lbl_arrays(Blk *b) {
+    Sym *l;
+    for (l = b->syms; l; l = l->next) {
+        Sym *k;
+        char *p;
+        int nl;
+        if (l->kind != SK_LABEL || !(p = strchr(l->name, '('))) continue;
+        nl = (int)(p - l->name);
+        /* each array once, at the first of its prefixes */
+        for (k = b->syms; k != l && !lbl_of_array(k, l->name, nl); k = k->next) ;
+        if (k == l) {
+            char nm[256];
+            snprintf(nm, sizeof(nm), "%.*s", nl, l->name);
+            lbl_array(b, l, nm, nl);
+        }
+    }
+}
+
 /* Enter the declarations, labels and internal procedures one
  * statement immediately holds; for a group, those of its body too (a
  * DO group is no block: its names are the block's). */
@@ -872,6 +961,7 @@ static Blk *blk_make(Ast *node, Blk *up) {
         }
     }
     env_stmts(b, node->body);
+    lbl_arrays(b);
     /* parameters G requires declared (G App. D.5.2) */
     for (s = b->syms; s; s = s->next)
         if (s->pidx >= 0 && !s->at) {

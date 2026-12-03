@@ -174,9 +174,9 @@ COV264/@SUBCMDB REFUSED 2: @PARM is not a preprocessor variable or procedure (de
 COV264/@TYPE REFUSED 1: empty source
 COV264/ABE REFUSED 142: FETCH is not a statement
 COV264/ABE001 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE001:6)
-COV264/ABE002 REFUSED 17: CMDLAB is not a statement
-COV264/ABE003 REFUSED 41: CMDLAB is not a statement
-COV264/ABE006 REFUSED 20: CMDLAB is not a statement
+COV264/ABE002 REFUSED 21: a statement has one label in Subset G (G App. D.1.1)
+COV264/ABE003 REFUSED 41: a statement has one label in Subset G (G App. D.1.1)
+COV264/ABE006 REFUSED 32: a statement has one label in Subset G (G App. D.1.1)
 COV264/ABE007 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE007:6)
 COV264/ABE008 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE008:6)
 COV264/ABE010 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE010:6)
@@ -184,23 +184,23 @@ COV264/ABE011 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later 
 COV264/ABE013 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE013:6)
 COV264/ABE014 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE014:6)
 COV264/ABE016 REFUSED 986: END with no group or block to close
-COV264/ABE018 REFUSED 15: CMDLAB is not a statement
+COV264/ABE018 REFUSED 15: a statement has one label in Subset G (G App. D.1.1)
 COV264/ABE020 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE020:5)
-COV264/ABE021 REFUSED 81: CMDLAB is not a statement
+COV264/ABE021 REFUSED 100: a statement has one label in Subset G (G App. D.1.1)
 COV264/ABE024 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE024:5)
-COV264/ABE025 REFUSED 112: KEYLAB is not a statement
+COV264/ABE025 REFUSED 136: a statement has one label in Subset G (G App. D.1.1)
 COV264/ABE027 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE027:6)
 COV264/ABE028 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE028:5)
 COV264/ABE030 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE030:5)
 COV264/ABE031 REFUSED 40: expected , or ; in DECLARE (an attribute not known?)
 COV264/ABE032 REFUSED 270: END with no group or block to close
 COV264/ABE033 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE033:6)
-COV264/ABE034 REFUSED 72: KEYLAB is not a statement
-COV264/ABE035 REFUSED 16: CMDLAB is not a statement
+COV264/ABE034 REFUSED 94: END with no group or block to close
+COV264/ABE035 REFUSED 16: a statement has one label in Subset G (G App. D.1.1)
 COV264/ABE037 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE037:5)
 COV264/ABE038 REFUSED 64: expected ; after BEGIN
-COV264/ABE041 REFUSED 59: KEYLAB is not a statement
-COV264/ABE044 REFUSED 59: KEYLAB is not a statement
+COV264/ABE041 REFUSED 112: END with no group or block to close
+COV264/ABE044 REFUSED 103: END with no group or block to close
 COV264/ABE046 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE046:6)
 COV264/ABE048 REFUSED 80: expected ;
 COV264/ABE049 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS is not yet taken (a later milestone) (included at COV264/ABE049:6)
@@ -364,22 +364,22 @@ COV264/DEARCH REFUSED 20: %INCLUDE PDEDCL: no such text
 COV264/DEARCHM REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/DEARCHM:19)
 COV264/DENT REFUSED 253: FETCH is not a statement
 COV264/DENT013 REFUSED 38: expected ;
-COV264/DENT016 REFUSED 162: KEYLAB is not a statement
-COV264/DENT018 REFUSED 14: CMDLAB is not a statement
+COV264/DENT016 REFUSED 336: a statement has one label in Subset G (G App. D.1.1)
+COV264/DENT018 REFUSED 14: a statement has one label in Subset G (G App. D.1.1)
 COV264/DENT020 REFUSED 20: L1 is not declared (G App. D.5.2)
-COV264/DENT025 REFUSED 97: KEYLAB is not a statement
+COV264/DENT025 REFUSED 101: a statement has one label in Subset G (G App. D.1.1)
 COV264/DENT027 REFUSED 37: LM is not declared (G App. D.5.2)
 COV264/DENT028 REFUSED DENTSUB:180: cross-sections are not Subset G here (G App. D.7.2 item 11) (included at COV264/DENT028:7)
 COV264/DENT030 REFUSED 37: expected ;
 COV264/DENT031 REFUSED 22: expected , or ; in DECLARE (an attribute not known?)
 COV264/DENT032 REFUSED 84: expected ;
 COV264/DENT033 REFUSED 24: BASE is not declared (G App. D.5.2)
-COV264/DENT034 REFUSED 73: KEYLAB is not a statement
-COV264/DENT035 REFUSED 14: CMDLAB is not a statement
+COV264/DENT034 REFUSED 95: END with no group or block to close
+COV264/DENT035 REFUSED 14: a statement has one label in Subset G (G App. D.1.1)
 COV264/DENT037 REFUSED 27: a structure without members
 COV264/DENT038 REFUSED 71: expected ; after BEGIN
-COV264/DENT041 REFUSED 59: KEYLAB is not a statement
-COV264/DENT044 REFUSED 59: KEYLAB is not a statement
+COV264/DENT041 REFUSED 112: END with no group or block to close
+COV264/DENT044 REFUSED 103: END with no group or block to close
 COV264/DENT046 REFUSED 38: I is not declared (G App. D.5.2)
 COV264/DENT048 REFUSED 105: expected ;
 COV264/DENT049 REFUSED 219: expected ;
@@ -508,7 +508,7 @@ COV264/GPRNTPDS REFUSED 435: END with no group or block to close
 COV264/GPRT REFUSED 27: cross-sections are not Subset G here (G App. D.7.2 item 11)
 COV264/GRAFIT REFUSED 157: %INCLUDE ADMUPINA: no such text
 COV264/GREPLAY REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/GREPLAY:2)
-COV264/GRLOG REFUSED 47: LAB is not a statement
+COV264/GRLOG COMPILED
 COV264/HASPQ REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/HASPQ:98)
 COV264/HEX REFUSED 32: REPEAT is not declared (G App. D.5.2)
 COV264/HEXCP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/HEXCP:2)
@@ -553,11 +553,11 @@ COV264/PERF001 REFUSED 8: SMF26ADJ1 DEFINED SMF26PTR1: neither described alike n
 COV264/PERF002 REFUSED 5: SMF72WKLA DEFINED SMF72WKLP: neither described alike nor a string overlay (G App. D.5.2)
 COV264/PERFA REFUSED 1: no END for this group or block
 COV264/PERFB REFUSED 3: @EOJSW is not a preprocessor variable or procedure (declare it with %DECLARE)
-COV264/PERFBIG REFUSED 384: CASE is not a statement
+COV264/PERFBIG REFUSED 387: END with no group or block to close
 COV264/PERFVER REFUSED 128: END with no group or block to close
 COV264/PHONE REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/PHONE:4)
 COV264/PHUPDTA REFUSED 117: BY NAME is not Subset G (G App. D.3.3)
-COV264/PIL REFUSED 91: OPLAB is not a statement
+COV264/PIL REFUSED 143: a statement has one label in Subset G (G App. D.1.1)
 COV264/PILMAIN REFUSED 6: BDAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PILREST REFUSED 59: PUT DATA is not Subset G (G App. D.4.3)
 COV264/PILRPT REFUSED 38: END with no group or block to close
@@ -595,7 +595,7 @@ COV264/REQRPT5 REFUSED TGSINITA:3: a structure without members (included at COV2
 COV264/RETRIEVE REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/RETRIEVE:25)
 COV264/RETRIEVO REFUSED 29: %INCLUDE PDEDCL: no such text
 COV264/ROMANS REFUSED 29: NTEST has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/RPT251 REFUSED 61: KEYLAB is not a statement
+COV264/RPT251 REFUSED 92: a statement has one label in Subset G (G App. D.1.1)
 COV264/RPUSERID REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/RPUSERID:51)
 COV264/RPVSPCID REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/RPVSPCID:44)
 COV264/RSTFLG REFUSED 9: SYSJFCB is not declared: external procedures are not yet taken (P3)
@@ -620,14 +620,14 @@ COV264/SET@ REFUSED 67: MYHDC DEFINED MYHD: neither described alike nor a string
 COV264/SETASAR REFUSED 9: ASARHP is not declared (G App. D.5.2)
 COV264/SETDSN@ REFUSED 90: PDEPTR is not declared (G App. D.5.2)
 COV264/SETFLG REFUSED 10: SYSJFCB is not declared: external procedures are not yet taken (P3)
-COV264/SETTRK REFUSED 163: OPLAB is not a statement
-COV264/SETTRKI REFUSED 165: OPLAB is not a statement
+COV264/SETTRK REFUSED 11: TRKFILE is not declared (G App. D.5.2)
+COV264/SETTRKI REFUSED 401: expected ;
 COV264/SETUP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/SETUP:4)
 COV264/SHORTV2 REFUSED 7: NAMEARY: CONTROLLED (not Subset G: G App. D.5.3)
 COV264/SMFEDIT REFUSED 78: %INCLUDE SMF254H: no such text
 COV264/SMFEDIT2 REFUSED 78: %INCLUDE SMF254H: no such text
-COV264/SMFMVSED REFUSED 289: SMFTYPE is not a statement
-COV264/SMFSPLIT REFUSED 152: KEYLAB is not a statement
+COV264/SMFMVSED REFUSED 295: a statement has one label in Subset G (G App. D.1.1)
+COV264/SMFSPLIT REFUSED 187: END with no group or block to close
 COV264/SNOBOL REFUSED 142: L is not declared (G App. D.5.2)
 COV264/SNOFUN REFUSED 46: RETURN with a value in a procedure without RETURNS
 COV264/SNOPRS REFUSED 18: RETURNS other than arithmetic and strings is not yet taken
@@ -655,7 +655,7 @@ COV264/TGSCNTLA REFUSED TGSINITA:3: a structure without members (included at COV
 COV264/TGSCOMPR REFUSED 19: FILE1 is not declared (G App. D.5.2)
 COV264/TGSDELA REFUSED 50: END with no group or block to close
 COV264/TGSDLVL REFUSED TGSINITA:3: a structure without members (included at COV264/TGSDLVL:4)
-COV264/TGSGPRNT REFUSED 274: DCBL is not a statement
+COV264/TGSGPRNT REFUSED 320: an option this record statement does not take
 COV264/TGSGTVL REFUSED TGSINITA:3: a structure without members (included at COV264/TGSGTVL:4)
 COV264/TGSIO REFUSED 11: a structure without members
 COV264/TGSMSGP REFUSED 47: SYSLOAD is not declared: external procedures are not yet taken (P3)
@@ -688,10 +688,10 @@ COV264/TSOMOCK REFUSED 43: UNSPEC is not declared (G App. D.5.2)
 COV264/TSORDRC REFUSED 6: I is not declared (G App. D.5.2)
 COV264/TSOSPMVS REFUSED 68: %INCLUDE BBCHG: no such text
 COV264/TSOSPRPT REFUSED 226: END with no group or block to close
-COV264/TSTFLG REFUSED 127: OPLAB is not a statement
+COV264/TSTFLG REFUSED 34: CONTROL is not declared (G App. D.5.2)
 COV264/TSTSPCE REFUSED 19: CVTADJ DEFINED CVTPTRPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/TUM REFUSED 45: REPEAT is not a value here
-COV264/U0247 REFUSED 67: KEYLAB is not a statement
+COV264/U0247 REFUSED 72: a statement has one label in Subset G (G App. D.1.1)
 COV264/U0251 REFUSED 38: PUT DATA is not Subset G (G App. D.4.3)
 COV264/UID REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/UID:1)
 COV264/UNCLGDG REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/UNCLGDG:38)
@@ -711,131 +711,131 @@ COV276/CMPFLD REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV276/CMPFLD0 REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV276/GETSTMT REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV278/ABORT REFUSED 4: ENTRY is not Subset G (G App. D)
-COV278/BEGIN1 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/BEGIN1:349)
+COV278/BEGIN1 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/BEGIN1:349)
 COV278/BEGIN2 REFUSED 11: END with no group or block to close
 COV278/CDATE REFUSED 7: SUBSTR is not declared (G App. D.5.2)
-COV278/DEFAP REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFAP:59)
-COV278/DEFBX REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFBX:321)
-COV278/DEFCD REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFCD:44)
-COV278/DEFCS REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFCS:38)
-COV278/DEFCW REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFCW:141)
-COV278/DEFDM REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFDM:89)
+COV278/DEFAP REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFAP:59)
+COV278/DEFBX REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFBX:321)
+COV278/DEFCD REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFCD:44)
+COV278/DEFCS REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFCS:38)
+COV278/DEFCW REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFCW:141)
+COV278/DEFDM REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFDM:89)
 COV278/DEFEF REFUSED 33: an option this record statement does not take
 COV278/DEFFN REFUSED 58: BY NAME is not Subset G (G App. D.3.3)
-COV278/DEFHD REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFHD:107)
+COV278/DEFHD REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFHD:107)
 COV278/DEFHN REFUSED 34: BY NAME is not Subset G (G App. D.3.3)
-COV278/DEFHY REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFHY:97)
+COV278/DEFHY REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFHY:97)
 COV278/DEFIF REFUSED 78: END with no group or block to close
 COV278/DEFIX REFUSED 46: a DO with several specifications is not Subset G (G App. D.2.1)
-COV278/DEFKP REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFKP:90)
-COV278/DEFLAB REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFLAB:39)
-COV278/DEFPN REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFPN:51)
-COV278/DEFRC REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFRC:56)
-COV278/DEFRD REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFRD:28)
-COV278/DEFRV REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFRV:25)
-COV278/DEFSE REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFSE:181)
-COV278/DEFSK REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFSK:37)
-COV278/DEFTB REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFTB:54)
-COV278/DEFTE REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFTE:38)
-COV278/DEFTR REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFTR:24)
+COV278/DEFKP REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFKP:90)
+COV278/DEFLAB REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFLAB:39)
+COV278/DEFPN REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFPN:51)
+COV278/DEFRC REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFRC:56)
+COV278/DEFRD REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFRD:28)
+COV278/DEFRV REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFRV:25)
+COV278/DEFSE REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFSE:181)
+COV278/DEFSK REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFSK:37)
+COV278/DEFTB REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFTB:54)
+COV278/DEFTE REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFTE:38)
+COV278/DEFTR REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFTR:24)
 COV278/DEFTT REFUSED 5: ENTRY is not Subset G (G App. D)
-COV278/DEFUD REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFUD:31)
-COV278/DEFUS REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFUS:38)
-COV278/EJECT REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/EJECT:84)
+COV278/DEFUD REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFUD:31)
+COV278/DEFUS REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/DEFUS:38)
+COV278/EJECT REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/EJECT:84)
 COV278/ENGLISH REFUSED 15: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
-COV278/FORMAT REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/FORMAT:285)
-COV278/GETCHAR REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/GETCHAR:51)
-COV278/GETCW REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/GETCW:471)
+COV278/FORMAT REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/FORMAT:285)
+COV278/GETCHAR REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/GETCHAR:51)
+COV278/GETCW REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/GETCW:471)
 COV278/GETTEXT REFUSED 57: expected , or ; in DECLARE (an attribute not known?)
 COV278/GOTO REFUSED 17: an option this record statement does not take
 COV278/IMBED REFUSED 68: an option this record statement does not take
-COV278/INPUT REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/INPUT:62)
+COV278/INPUT REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/INPUT:62)
 COV278/JUSTIFY REFUSED 61: a DO with several specifications is not Subset G (G App. D.2.1)
-COV278/KEEPER REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/KEEPER:32)
-COV278/KEEPOUT REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/KEEPOUT:75)
+COV278/KEEPER REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/KEEPER:32)
+COV278/KEEPOUT REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/KEEPOUT:75)
 COV278/KWIC REFUSED 51: expected , or ; in DECLARE (an attribute not known?)
-COV278/MAIN REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/MAIN:54)
+COV278/MAIN REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/MAIN:54)
 COV278/NO1620S REFUSED 29: SORTIN has no data type: Subset G declares every name's (G App. D.5.2)
 COV278/OUTPUT REFUSED 40: LOCATE is not Subset G (G App. D)
 COV278/PROMPT REFUSED 18: EXIT is not a statement
-COV278/PUTBX REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/PUTBX:47)
+COV278/PUTBX REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/PUTBX:47)
 COV278/PUTIX REFUSED 11: BY NAME is not Subset G (G App. D.3.3)
-COV278/PUTTB REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/PUTTB:45)
+COV278/PUTTB REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/PUTTB:45)
 COV278/PUTTC REFUSED 21: BY NAME is not Subset G (G App. D.3.3)
-COV278/PUTTT REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/PUTTT:106)
-COV278/PUTUS REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/PUTUS:30)
+COV278/PUTTT REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/PUTTT:106)
+COV278/PUTUS REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/PUTUS:30)
 COV278/ROMAN REFUSED 32: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
-COV278/SCR003 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR003:466)
+COV278/SCR003 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR003:466)
 COV278/SCR005 REFUSED 47: expected , or ; in DECLARE (an attribute not known?)
-COV278/SCR006 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR006:74)
-COV278/SCR007 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR007:141)
-COV278/SCR008 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR008:45)
-COV278/SCR009 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR009:54)
+COV278/SCR006 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR006:74)
+COV278/SCR007 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR007:141)
+COV278/SCR008 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR008:45)
+COV278/SCR009 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR009:54)
 COV278/SCR013 REFUSED 32: an option this record statement does not take
-COV278/SCR015 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR015:59)
+COV278/SCR015 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR015:59)
 COV278/SCR018 REFUSED 71: an option this record statement does not take
 COV278/SCR019 REFUSED 178: %INCLUDE SCR000: no such text
 COV278/SCR020 REFUSED 5: ENTRY is not Subset G (G App. D)
-COV278/SCR021 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR021:320)
-COV278/SCR022 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR022:88)
-COV278/SCR023 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR023:98)
-COV278/SCR024 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR024:44)
-COV278/SCR026 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR026:52)
-COV278/SCR028 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR028:42)
-COV278/SCR029 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR029:27)
-COV278/SCR030 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR030:35)
+COV278/SCR021 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR021:320)
+COV278/SCR022 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR022:88)
+COV278/SCR023 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR023:98)
+COV278/SCR024 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR024:44)
+COV278/SCR026 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR026:52)
+COV278/SCR028 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR028:42)
+COV278/SCR029 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR029:27)
+COV278/SCR030 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR030:35)
 COV278/SCR031 REFUSED 7: BY NAME is not Subset G (G App. D.3.3)
 COV278/SCR033 REFUSED 13: BY NAME is not Subset G (G App. D.3.3)
-COV278/SCR035 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR035:36)
-COV278/SCR036 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR036:44)
-COV278/SCR038 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR038:52)
-COV278/SCR040 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR040:180)
+COV278/SCR035 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR035:36)
+COV278/SCR036 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR036:44)
+COV278/SCR038 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR038:52)
+COV278/SCR040 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR040:180)
 COV278/SCR041 REFUSED 7: ENTRY is not Subset G (G App. D)
-COV278/SCR042 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR042:50)
-COV278/SCR043 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR043:29)
-COV278/SCR044 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR044:64)
+COV278/SCR042 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR042:50)
+COV278/SCR043 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR043:29)
+COV278/SCR044 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR044:64)
 COV278/SCR045 REFUSED 62: BY NAME is not Subset G (G App. D.3.3)
-COV278/SCR046 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR046:103)
-COV278/SCR049 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR049:44)
+COV278/SCR046 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR046:103)
+COV278/SCR049 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR049:44)
 COV278/SCR050 REFUSED 40: LOCATE is not Subset G (G App. D)
-COV278/SCR051 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR051:38)
-COV278/SCR052 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR052:49)
-COV278/SCR053 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR053:89)
-COV278/SCR055 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR055:288)
+COV278/SCR051 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR051:38)
+COV278/SCR052 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR052:49)
+COV278/SCR053 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR053:89)
+COV278/SCR055 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR055:288)
 COV278/SCR056 REFUSED 18: a DO with several specifications is not Subset G (G App. D.2.1)
 COV278/SCR058 REFUSED 56: a DO with several specifications is not Subset G (G App. D.2.1)
-COV278/SCR059 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR059:45)
-COV278/SCR060 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR060:38)
-COV278/SCR069 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR069:102)
-COV278/SCR072 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR072:52)
-COV278/SCR073 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR073:107)
+COV278/SCR059 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR059:45)
+COV278/SCR060 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR060:38)
+COV278/SCR069 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR069:102)
+COV278/SCR072 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR072:52)
+COV278/SCR073 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR073:107)
 COV278/SCR074 REFUSED 42: LOCATE is not Subset G (G App. D)
 COV278/SCR075 REFUSED 21: BY NAME is not Subset G (G App. D.3.3)
-COV278/SCR076 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR076:71)
-COV278/SCR077 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR077:33)
-COV278/SCR078 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR078:50)
+COV278/SCR076 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR076:71)
+COV278/SCR077 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR077:33)
+COV278/SCR078 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR078:50)
 COV278/SCR079 REFUSED 18: EXIT is not a statement
 COV278/SCR080 REFUSED 124: expected , or ; in DECLARE (an attribute not known?)
-COV278/SCR081 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR081:31)
-COV278/SCR091 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR091:38)
-COV278/SCR092 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR092:37)
-COV278/SCR093 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR093:29)
-COV278/SCR097 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR097:42)
-COV278/SCR099 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR099:154)
+COV278/SCR081 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR081:31)
+COV278/SCR091 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR091:38)
+COV278/SCR092 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR092:37)
+COV278/SCR093 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR093:29)
+COV278/SCR097 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR097:42)
+COV278/SCR099 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR099:154)
 COV278/SCR150 REFUSED 78: END with no group or block to close
-COV278/SCR155 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR155:39)
+COV278/SCR155 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR155:39)
 COV278/SCR160 REFUSED 26: an option this record statement does not take
-COV278/SCR190 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR190:52)
-COV278/SCR200 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR200:25)
-COV278/SCR224 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR224:48)
-COV278/SCR333 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR333:32)
-COV278/SCR345 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR345:24)
-COV278/SCR400 REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR400:41)
+COV278/SCR190 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR190:52)
+COV278/SCR200 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR200:25)
+COV278/SCR224 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR224:48)
+COV278/SCR333 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR333:32)
+COV278/SCR345 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR345:24)
+COV278/SCR400 REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SCR400:41)
 COV278/SCR701 REFUSED 46: a DO with several specifications is not Subset G (G App. D.2.1)
 COV278/SCR702 REFUSED 11: BY NAME is not Subset G (G App. D.3.3)
-COV278/SUMMARY REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SUMMARY:51)
+COV278/SUMMARY REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/SUMMARY:51)
 COV278/VAXTAPE REFUSED 51: LOCATE is not Subset G (G App. D)
-COV278/WRAPUP REFUSED MACRO:3: expected , or ; in DECLARE (an attribute not known?) (included at COV278/WRAPUP:36)
+COV278/WRAPUP REFUSED MACRO:10: expected , or ; in DECLARE (an attribute not known?) (included at COV278/WRAPUP:36)
 COV281/PLOTAB REFUSED 180: expected ; after BEGIN
 COV283/LOG1512 REFUSED 1: expected a statement
 COV283/LOG1764 REFUSED 688: a character PL/I does not have
@@ -861,10 +861,10 @@ COV290/IO3270 REFUSED 54: expected , or ; in DECLARE (an attribute not known?)
 COV290/NUM REFUSED 9: UNSPEC is not declared (G App. D.5.2)
 COV290/PDUMVS REFUSED 66: expected , or ; in DECLARE (an attribute not known?)
 COV290/PICK REFUSED 19: SROW is not declared (G App. D.5.2)
-COV290/S99VAL1 REFUSED 13: ACT is not a statement
+COV290/S99VAL1 REFUSED 13: a statement has one label in Subset G (G App. D.1.1)
 COV290/S99VAL2 REFUSED 6: I is not declared (G App. D.5.2)
 COV290/S99VCC REFUSED 16: PARM: bounds not constants are taken for AUTOMATIC arrays and parameters
-COV290/S99VFR1 REFUSED 13: ACT is not a statement
+COV290/S99VFR1 REFUSED 13: a statement has one label in Subset G (G App. D.1.1)
 COV290/S99VIN REFUSED 24: X80PTR is not declared (G App. D.5.2)
 COV290/SCANNER REFUSED 42: TYPE: CHARACTER(*) is for parameters
 COV290/SELECT REFUSED 6: PAG# is not declared (G App. D.5.2)
