@@ -407,6 +407,28 @@ static void pc_skipblank(PPCur *c) {
 #define PLI_LEX_KEY(c) (c)
 #endif
 #define PT_KEY(j) PLI_LEX_KEY((unsigned char)s[j])
+/* PLI_LEX_KEY's values are ASCII codes (the lexer's tables are ASCII),
+ * so they are compared with ASCII codes, never with character constants:
+ * under cc370 ';' is X'5E', and the key of a semicolon is 0x3B */
+#define PK_EXCL   0x21  /* ! */
+#define PK_PCT    0x25  /* % */
+#define PK_AND    0x26  /* & */
+#define PK_LP     0x28  /* ( */
+#define PK_RP     0x29  /* ) */
+#define PK_STAR   0x2A  /* * */
+#define PK_PLUS   0x2B  /* + */
+#define PK_COMMA  0x2C  /* , */
+#define PK_MINUS  0x2D  /* - */
+#define PK_DOT    0x2E  /* . */
+#define PK_SLASH  0x2F  /* / */
+#define PK_COLON  0x3A  /* : */
+#define PK_SEMI   0x3B  /* ; */
+#define PK_LT     0x3C  /* < */
+#define PK_EQ     0x3D  /* = */
+#define PK_GT     0x3E  /* > */
+#define PK_CARET  0x5E  /* ^ */
+#define PK_BAR    0x7C  /* | */
+#define PK_TILDE  0x7E  /* ~ */
 
 static int pt_next(PPCur *c) {
     char *s;
@@ -464,31 +486,31 @@ static int pt_next(PPCur *c) {
     }
     c->i++;
     switch (PLI_LEX_KEY(ch)) {
-    case '(': return T_LP;
-    case ')': return T_RP;
-    case ',': return T_COMMA;
-    case ';': return T_SEMI;
-    case ':': return T_COLON;
-    case '.': return T_DOT;
-    case '=': return T_EQ;
-    case '+': return T_PLUS;
-    case '-': return T_MINUS;
-    case '%': return T_PCT;
-    case '&': return T_AND;
-    case '*':
-        if (c->i < n && PT_KEY(c->i) == '*') { c->i++; return T_POWER; }
+    case PK_LP: return T_LP;
+    case PK_RP: return T_RP;
+    case PK_COMMA: return T_COMMA;
+    case PK_SEMI: return T_SEMI;
+    case PK_COLON: return T_COLON;
+    case PK_DOT: return T_DOT;
+    case PK_EQ: return T_EQ;
+    case PK_PLUS: return T_PLUS;
+    case PK_MINUS: return T_MINUS;
+    case PK_PCT: return T_PCT;
+    case PK_AND: return T_AND;
+    case PK_STAR:
+        if (c->i < n && PT_KEY(c->i) == PK_STAR) { c->i++; return T_POWER; }
         return T_STAR;
-    case '/': return T_SLASH;
-    case '<':
-        if (c->i < n && PT_KEY(c->i) == '=') { c->i++; return T_LE; }
+    case PK_SLASH: return T_SLASH;
+    case PK_LT:
+        if (c->i < n && PT_KEY(c->i) == PK_EQ) { c->i++; return T_LE; }
         return T_LT;
-    case '>':
-        if (c->i < n && PT_KEY(c->i) == '=') { c->i++; return T_GE; }
+    case PK_GT:
+        if (c->i < n && PT_KEY(c->i) == PK_EQ) { c->i++; return T_GE; }
         return T_GT;
-    case '|': case '!':
-        if (c->i < n && (PT_KEY(c->i) == '|' || PT_KEY(c->i) == '!')) { c->i++; return T_CAT; }
+    case PK_BAR: case PK_EXCL:
+        if (c->i < n && (PT_KEY(c->i) == PK_BAR || PT_KEY(c->i) == PK_EXCL)) { c->i++; return T_CAT; }
         return T_OR;
-    case '^': case '~':
+    case PK_CARET: case PK_TILDE:
         goto not;
     case 0xC2:
         if (c->i < n && (unsigned char)s[c->i] == 0xAC) { c->i++; goto not; }
@@ -502,9 +524,9 @@ static int pt_next(PPCur *c) {
     pp_err("a character the preprocessor does not take");
     return T_SEMI;
 not:
-    if (c->i < n && PT_KEY(c->i) == '=') { c->i++; return T_NE; }
-    if (c->i < n && PT_KEY(c->i) == '<') { c->i++; return T_NLT; }
-    if (c->i < n && PT_KEY(c->i) == '>') { c->i++; return T_NGT; }
+    if (c->i < n && PT_KEY(c->i) == PK_EQ) { c->i++; return T_NE; }
+    if (c->i < n && PT_KEY(c->i) == PK_LT) { c->i++; return T_NLT; }
+    if (c->i < n && PT_KEY(c->i) == PK_GT) { c->i++; return T_NGT; }
     return T_NOT;
 }
 
