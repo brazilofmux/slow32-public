@@ -164,6 +164,7 @@ struct Sym {
     Blk  *blk;           /* the declaring block */
     Ast  *proc;          /* SK_PROC: its tree; SK_LABEL: the statement */
     int   pidx;          /* SC_PARAM: position in the parameter list */
+    int   anyarg;        /* a parameter of a null descriptor: any argument */
     int   gname;         /* SC_STATIC: index into ps_g* */
     char *link;          /* SK_PROC, SC_STATIC: the name it links by */
     /* per function being lowered */
@@ -1336,6 +1337,13 @@ static Ast *entry_shape(Decl *d, Blk *b) {
         ps = new_sym(fb, pa->s, SK_VAR, d->line);
         ps->pidx = i;
         ps->sc = SC_PARAM;
+        if (d->a.desc[i].nulldesc) {
+            /* no type: the argument goes as it is, and DEFAULT does
+             * not give one (SC26-3114, DESCRIPTORS) */
+            ps->anyarg = 1;
+            ps->ty = ty_fixbin(31);
+            continue;
+        }
         dft_apply(b, "", &d->a.desc[i], DM_DESC);
         sym_type(ps, &d->a.desc[i], d->line);
         sym_dims(ps, &d->a.desc[i], d->line);

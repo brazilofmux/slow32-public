@@ -217,6 +217,7 @@ struct Attr {
     Attr *desc;          /* ENTRY(descriptors): an array of them */
     int   ndesc;
     int   hasdesc;       /* ENTRY was given a list */
+    int   nulldesc;      /* a descriptor: none written, ENTRY(,X) */
     char *bad;           /* an attribute P1 does not take yet: its name */
     char *badwhen;       /* ... and the milestone that takes it */
 };
@@ -918,6 +919,13 @@ static void p_attrs(Attr *a) {
                         a->desc = realloc(a->desc, (size_t)(a->ndesc + 1) * sizeof(Attr));
                         d = &a->desc[a->ndesc];
                         memset(d, 0, sizeof(Attr));
+                        if (tk() == T_COMMA || tk() == T_RP) {
+                            /* full PL/I's null descriptor: the argument
+                             * passed as it is (X3.53 4.3.6.1; GC33-0009
+                             * "ENTRY attribute") */
+                            p_beyond("a null descriptor, ENTRY(,X), is full PL/I's, not Subset G (G App. D)");
+                            d->nulldesc = 1;
+                        }
                         if (tk() == T_NUM) { adv(); p_error("structure descriptors are not yet taken"); }
                         if (tk() == T_LP) p_dims(d);
                         p_attrs(d);

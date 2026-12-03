@@ -886,6 +886,32 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         if (!ps) return v_bad();
         if (ns + 2 > 64) { w_error("too many arguments"); return v_bad(); }
         wl_line = a->line;
+        if (ps->anyarg) {
+            /* a null descriptor: the argument as it is, unconverted --
+             * a variable's own storage, else a dummy of the
+             * expression's own type */
+            Sym *s;
+            Val x;
+            int t;
+            if (a->k == E_REF && !(a->flags & 4)) {
+                s = whole_struct(a);
+                if (!s) s = whole_array(a);
+                if (s) { slots[ns++] = base_addr(s); continue; }
+                as = lookup(cur_env, a->s);
+                if (as && as->kind == SK_VAR && ref_addr(a, &addr, &at, &as)) { slots[ns++] = addr; continue; }
+            }
+            x = ex(a);
+            wl_line = a->line;
+            if ((x.t.k == TK_CHAR && x.t.len < 0) || x.t.k == TK_BIT) {
+                w_error("a string expression of no fixed length to a null descriptor is not yet taken");
+                slots[ns++] = iconst(0);
+                continue;
+            }
+            t = frame_alloc(ty_bytes(x.t), ty_align(x.t));
+            store_at(t, x.t, x, NULL);
+            slots[ns++] = t;
+            continue;
+        }
         if (ps->ty.k == TK_STRUCT) {
             /* a structure parameter: a structure described alike */
             Sym *st;

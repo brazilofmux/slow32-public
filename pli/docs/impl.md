@@ -255,6 +255,7 @@ tests/refuse's `STRICT EXPECT:` tests hold both behaviours.
 | `DO FOREVER;` | `DO LOOP;` | the same |
 | `(n)'AB'`, `(n)'01'B`, n an integer constant (IBM's string repetition factor) | `'ABAB...'` written out | the string n times, as one constant; only the factor next to the string, so in `INIT((18)(1)' ')` the 18 is an iteration factor (G CH52 refuses `(n)'...'`, wanting `(n)('...')`) |
 | `101B` (IBM's binary constant) | `5` | FIXED BINARY, a bit of precision to a digit |
+| `ENTRY(PTR, , FIXED BIN(31))`, a null descriptor (full PL/I's) | a descriptor written | the argument as it is: a variable by reference, whatever its type, a whole array or structure by its address, an expression as a dummy of its own type; DEFAULT gives it nothing |
 | `PUT (list);`, `GET (list);` | `PUT LIST (list);` | LIST understood when a data list follows PUT or GET at once; `PUT SKIP (n)` is still SKIP(n) |
 | `A, B, ... = e;` | one assignment each | full PL/I's: scalar targets' addresses, then e once, then each target its own conversion of it; an array or structure among them only with a constant e |
 | `ITERATE [label];` | a GO TO to a label on the group's END | to the END of the named iterative DO group, or the innermost one: its UNTIL, then its step; ITERATE of a non-iterative DO is refused |
