@@ -1537,6 +1537,18 @@ void pli_bitsub(unsigned char *r, const unsigned char *a, int i, int n) {
     for (k = 0; k < n; k++) bit_set(r, k, bit_get(a, i + k));
 }
 
+/* SUBSTR as a pseudo-variable (G 7.6.4.5): n bits of d from bit i
+ * (from 0) set from s, cut or padded with zero bits */
+void pli_bitput(unsigned char *d, int i, int n, const unsigned char *s, int sl) {
+    int k;
+    unsigned char t[512];
+    unsigned char *u;
+    u = sl / 8 + 1 <= (int)sizeof(t) ? t : malloc((size_t)(sl / 8 + 1));
+    for (k = 0; k < sl; k++) bit_set(u, k, bit_get(s, k));
+    for (k = 0; k < n; k++) bit_set(d, i + k, k < sl ? bit_get(u, k) : 0);
+    if (u != t) free(u);
+}
+
 /* CONVERT-TO-ARITHMETIC of a bit string (G 9.6.1.7 Case 2): FIXED
  * BINARY, unsigned; past 32 bits the low ones */
 int pli_bit2int(const unsigned char *a, int n) {

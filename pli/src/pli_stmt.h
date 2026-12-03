@@ -796,6 +796,114 @@ static Val builtin(Ast *e, int *done) {
     return v_bad();
 }
 
+/* --- pseudo-variables (G 7.6.4) ------------------------------------ */
+
+/* SUBSTR, UNSPEC, STRING or EXPONENT written with arguments as an
+ * assignment's target, not declared otherwise: the pseudo-variable
+ * (G 4.5.4 Case 2.2.2 makes it BUILTIN); PAGENO and ONSOURCE are
+ * taken in S_ASSIGN itself */
+static int pseudo_target(Ast *x) {
+    Sym *b;
+    if (x->k != E_REF || !x->hasargs || x->z || x->cv) return 0;
+    if (strcmp(x->s, "SUBSTR") != 0 && strcmp(x->s, "UNSPEC") != 0) return 0;
+    b = lookup(cur_env, x->s);
+    return !b || b->kind == SK_BUILTIN;
+}
+
+/* the run time's ERROR (ONCODE 3) unless 0 <= i-1 <= i-1+n <= k: what
+ * G 7.6.4.5 Case 3.2 says MUST NOT occur, which would write outside
+ * the string */
+static void substr_range(int i, int n, int k) {
+    int bad;
+    bad = bin(HI_OR, bin(HI_SLT, addi(i, -1), iconst(0)),
+              bin(HI_OR, bin(HI_SLT, n, iconst(0)),
+                  bin(HI_SGT, bin(HI_ADD, addi(i, -1), n), k)));
+    raise_if(bad, C_ERROR, 3);
+}
+
+/* SUBSTR(t, i[, j]) = v (G 7.6.4.5): v converted to t's string type,
+ * j long, set into t from its i-th character or bit; t keeps its
+ * length */
+static void assign_substr(Ast *s) {
+    Ast *pv;
+    int addr;
+    PTy t;
+    Sym *ts;
+    Val iv;
+    Val jv;
+    Val x;
+    Val str;
+    int i;
+    int n;
+    int k;
+    int na;
+    pv = s->x;
+    na = nargs_of(pv);
+    if (na < 2 || na > 3) { w_error("SUBSTR takes two or three arguments"); return; }
+    if (!ref_addr(pv->args, &addr, &t, &ts)) {
+        w_error("SUBSTR as a target is of a string variable (G 7.6.4.5)");
+        return;
+    }
+    if (t.k != TK_CHAR && t.k != TK_BIT) { w_error("SUBSTR as a target is of a string variable (G 7.6.4.5)"); return; }
+    iv = ex(pv->args->next);
+    jv = na == 3 ? ex(pv->args->next->next) : iv;
+    if (!need_arith(iv, "SUBSTR") || (na == 3 && !need_arith(jv, "SUBSTR"))) return;
+    x = ex(s->y);
+    wl_line = s->line;
+    i = to_int(iv);
+    if (t.k == TK_CHAR) {
+        str = load_at(addr, t, ts);
+        k = str.len;
+        n = na == 3 ? to_int(jv) : bin(HI_ADD, bin(HI_SUB, k, i), iconst(1));
+        substr_range(i, n, k);
+        if (x.t.k != TK_CHAR) {
+            if (ty_arith(x.t) || x.t.k == TK_BIT) x = to_char_val(x);
+            else { w_error("SUBSTR of a character string is assigned a value convertible to characters"); return; }
+        }
+        call4("pli_cmove", bin(HI_ADD, str.v, addi(i, -1)), n, x.v, x.len);
+        return;
+    }
+    if (t.var) { w_error("SUBSTR of a BIT VARYING target is not yet taken"); return; }
+    k = t.len < 0 ? (ts ? ts->lenv : iconst(0)) : iconst(t.len);
+    n = na == 3 ? to_int(jv) : bin(HI_ADD, bin(HI_SUB, k, i), iconst(1));
+    substr_range(i, n, k);
+    if (x.t.k != TK_BIT) x = to_bits(x);
+    x = bit_mem(x);
+    {
+        int a[5];
+        a[0] = addr; a[1] = addi(i, -1); a[2] = n; a[3] = x.v; a[4] = x.len;
+        call_n("pli_bitput", 5, a);
+    }
+}
+
+/* UNSPEC(x) = v (G 7.6.4.6): v converted to a bit string as long as
+ * x's storage, which it becomes -- the bits UNSPEC(x) gives */
+static void assign_unspec(Ast *s) {
+    Ast *pv;
+    int addr;
+    PTy t;
+    Sym *ts;
+    Sym *agg;
+    int nb;
+    Val x;
+    pv = s->x;
+    if (nargs_of(pv) != 1) { w_error("UNSPEC takes one argument"); return; }
+    if ((agg = whole_struct(pv->args)) != NULL || (agg = whole_array(pv->args)) != NULL) {
+        if (agg->refm || agg->dyn || len_dyn(agg)) { w_error("UNSPEC of this aggregate as a target is not yet taken"); return; }
+        addr = base_addr(agg);
+        nb = sym_bytes(agg) * 8;
+    } else {
+        if (!ref_addr(pv->args, &addr, &t, &ts)) { w_error("UNSPEC as a target is of a variable (G 7.6.4.6)"); return; }
+        if (len_dyn(ts)) { w_error("UNSPEC of a CHARACTER(*) or BIT(*) parameter is not yet taken"); return; }
+        nb = ty_bytes(t) * 8;
+    }
+    x = ex(s->y);
+    wl_line = s->line;
+    if (x.t.k != TK_BIT) x = to_bits(x);
+    x = bit_mem(x);
+    call4("pli_bitmove", addr, iconst(nb), x.v, x.len);
+}
+
 /* --- procedure calls ------------------------------------------------ */
 
 /* the type a RETURNS (or any attribute set) gives */
@@ -2893,6 +3001,11 @@ static void w_stmt1(Ast *s) {
                 else { w_error("ONSOURCE is assigned a value convertible to characters"); return; }
             }
             call3("pli_onsource_set", x.v, x.len, iconst(pl_rtline(s->line)));
+            return;
+        }
+        if (pseudo_target(s->x)) {
+            if (strcmp(s->x->s, "SUBSTR") == 0) assign_substr(s);
+            else assign_unspec(s);
             return;
         }
         if (!ref_addr(s->x, &addr, &t, &ts)) {
