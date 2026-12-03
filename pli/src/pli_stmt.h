@@ -1002,7 +1002,8 @@ static Val builtin(Ast *e, int *done) {
     }
     if (strcmp(n, "ISOCHAR") == 0) {
         /* G 9.5.4.38: the control character at column c, row r of the
-         * ISO tables -- the byte c*16+r in SLOW-32's ISO 8859-1 */
+         * ISO tables -- the byte c*16+r in SLOW-32's ISO 8859-1, the
+         * target's code for it on S/370 (iso_char) */
         Val r;
         int c;
         int w;
@@ -1020,7 +1021,7 @@ static Val builtin(Ast *e, int *done) {
         r.t = ty_char(1, 0);
         r.v = char_temp(1);
         r.len = iconst(1);
-        call3("pli_fill", r.v, iconst(1), iconst(c * 16 + w));
+        call3("pli_fill", r.v, iconst(1), iconst(iso_char(c * 16 + w)));
         return r;
     }
     if (strcmp(n, "CURRENTSIZE") == 0) {
