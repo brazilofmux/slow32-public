@@ -1614,7 +1614,9 @@ static void imp_ref(Ast *r, Blk *b, int ctx) {
     Ast *c;
     for (c = r; c; c = c->z) imp_list(c->args, b);
     if (r->cv) imp_ref(r->cv, b, IMP_PTR);
-    if (!r->s || imp_known(b, r->s) || r->z) return;
+    /* an identifier: INITIAL's * (no value) is an E_REF named * */
+    if (!r->s || !(isalpha((unsigned char)r->s[0]) || strchr("$@#", r->s[0]))) return;
+    if (imp_known(b, r->s) || r->z) return;
     /* G's standard files, known undeclared */
     if (strcmp(r->s, "SYSPRINT") == 0 || strcmp(r->s, "SYSIN") == 0) return;
     if (ctx == IMP_FILE) { imp_declare(r->s, IMP_FILE, r->line); return; }
