@@ -93,6 +93,24 @@
 !sbc/compile.sh
 !sbc/bc/
 
+# PL/I image (Dockerfile.pli): pli's sources, and fortran/src (above) whose
+# HIR back end it includes.
+!pli/build.sh
+!pli/compile.sh
+!pli/src/
+!pli/runtime/
+
+# p7 image (Dockerfile.p7): p7's sources, its Turbo units, and its tests
+# (selfhost.sh holds the FPC-seeded and the self-built compiler to the same
+# output on them).
+!pascal/build.sh
+!pascal/selfhost.sh
+!pascal/compile.sh
+!pascal/src/
+!pascal/runtime/
+!pascal/units/
+!pascal/tests/
+
 # Kit image (Dockerfile.kit): scripts/build-kit.sh and what its apps part
 # builds -- each app's own build script and sources (docs/plans/containers.md).
 !slow32cc
@@ -197,3 +215,8 @@ tzlookup/slow32/*.s32o
 tzlookup/slow32/*.s32x
 tzlookup/slow32/*.ll
 tzlookup/slow32/*.s
+# pli's and p7's build outputs (rebuilt in their builder stages)
+pli/out/
+pli/runtime/*.ll
+pli/runtime/*.s32o
+pascal/out/

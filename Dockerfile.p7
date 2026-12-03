@@ -1,0 +1,59 @@
+# SLOW-32 p7 Image: p7, the ISO 7185 Pascal compiler written in ISO
+# Pascal (pascal/README.md), with its Turbo Pascal mode and units, on
+# slow32:base.
+#
+#   slow32:base   emulators + as/ld/ar/utilities + runtime
+#     -> slow32:p7    + p7.s32x (p7 compiled by itself: a SLOW-32
+#                     program, run on the DBT), p7rt.s32o (its run
+#                     time), the Turbo units (Crt, Dos, Objects,
+#                     Printer, Strings) and `s32p7`, the compile driver
+#                     (pascal/compile.sh).
+#
+# Not slow32:pascal, which is Free Pascal's SLOW-32 back end (ppcs32).
+# Here FPC is only the seed: a released host FPC (docker/fetch-fpc.sh)
+# builds p7 in ISO mode, that p7 compiles p7, and the result compiles
+# p7 again to the same bytes (pascal/selfhost.sh, which also holds the
+# two compilers to the same output on every test).  The image ships the
+# self-built p7.s32x, so it carries no FPC, no LLVM and no host binary
+# of p7's: the same p7 on every architecture.
+#
+# Gate: pascal/tests/run-image.sh, in the image with the tree mounted.
+ARG BASE_IMAGE=slow32:base
+ARG TOOLCHAIN_IMAGE=slow32:toolchain
+
+# Stage 1: a host FPC, as Dockerfile.pascal fetches it
+FROM alpine:3.21 AS fpc
+WORKDIR /build
+ARG FPC_VERSION=3.2.2
+COPY docker/fetch-fpc.sh /build/
+RUN FPC_VERSION=${FPC_VERSION} sh /build/fetch-fpc.sh
+
+# Stage 2: p7 seeded by FPC, its run time by clang, then p7 by p7
+FROM ${TOOLCHAIN_IMAGE} AS p7-builder
+COPY --from=fpc /opt/fpc /opt/fpc
+# `fpc` for pascal/build.sh: the compiler itself, with its units
+RUN printf '#!/bin/sh\nexec /opt/fpc/bin/ppc-host -Fu"/opt/fpc/units/host/*" "$@"\n' \
+        > /usr/local/bin/fpc && chmod +x /usr/local/bin/fpc
+WORKDIR /build
+COPY pascal/build.sh pascal/selfhost.sh pascal/compile.sh /build/pascal/
+COPY pascal/src /build/pascal/src
+COPY pascal/runtime /build/pascal/runtime
+COPY pascal/units /build/pascal/units
+COPY pascal/tests /build/pascal/tests
+ENV CLANG=/opt/llvm/bin/clang LLC=/opt/llvm/bin/llc \
+    S32_AS=/opt/slow32/bin/slow32asm S32_LD=/opt/slow32/bin/s32-ld \
+    S32_RT=/opt/slow32/lib S32_RT_INCLUDE=/opt/slow32/include
+RUN ENGINE=$(command -v slow32-dbt) bash pascal/selfhost.sh
+
+# Stage 3: layer onto base
+FROM ${BASE_IMAGE}
+COPY --from=p7-builder /build/pascal/out/p7.s32x /build/pascal/out/p7rt.s32o \
+     /build/pascal/compile.sh /opt/slow32/p7/
+COPY --from=p7-builder /build/pascal/units /opt/slow32/p7/units
+COPY docker/bin/s32p7 /opt/slow32/bin/
+RUN chmod +x /opt/slow32/bin/s32p7
+
+# Usage:  s32p7 prog.pas [prog.s32x [segment.pas ...]]   ISO 7185 ({$E+} for the MVS Pascals' extensions)
+#         s32p7 --tp prog.pas [prog.s32x]                 Turbo Pascal (uses Crt, Dos, ...)
+#         s32run prog.s32x
+WORKDIR /data

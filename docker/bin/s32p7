@@ -1,0 +1,14 @@
+#!/bin/bash
+# s32p7 -- compile Pascal to a SLOW-32 executable inside slow32:p7.
+#   s32p7 [--tp] [-c] prog.pas [prog.s32x [segment.pas ...]]
+# p7 (itself a SLOW-32 program, run on the DBT) writes SLOW-32 assembly,
+# which is assembled and linked with p7's run time and the C library.
+# --tp: Turbo Pascal, its units (uses) found beside the program, in a
+# units directory there, or among the image's own (Crt, Dos, Objects,
+# Printer, Strings).  The output defaults to prog.s32x beside the source.
+# Then `s32run prog.s32x`.
+X=/opt/slow32/p7
+export P7=$X/p7.s32x P7RT=$X/p7rt.s32o
+export S32_AS=/opt/slow32/bin/slow32asm S32_LD=/opt/slow32/bin/s32-ld S32_RT=/opt/slow32/lib
+export DBT="${DBT:-$(command -v slow32-dbt)}"
+exec bash $X/compile.sh "$@"

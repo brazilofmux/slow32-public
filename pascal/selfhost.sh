@@ -12,13 +12,16 @@ set -euo pipefail
 P="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$P")"
 ENGINE="${ENGINE:-$ROOT/tools/dbt/slow32-dbt}"
+S32_AS="${S32_AS:-$ROOT/tools/assembler/slow32asm}"
+S32_LD="${S32_LD:-$ROOT/tools/linker/s32-ld}"
+S32_RT="${S32_RT:-$ROOT/runtime}"
 bash "$P/build.sh"
 OUT="$P/out"
 link() {
-    "$ROOT/tools/assembler/slow32asm" "$1" "${1%.s}.s32o" > /dev/null
-    "$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 64M --heap-size 16M -o "$2" \
-        "$ROOT/runtime/crt0.s32o" "${1%.s}.s32o" "$OUT/p7rt.s32o" \
-        "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
+    "$S32_AS" "$1" "${1%.s}.s32o" > /dev/null
+    "$S32_LD" --mmio 64K --stack-size 64M --heap-size 16M -o "$2" \
+        "$S32_RT/crt0.s32o" "${1%.s}.s32o" "$OUT/p7rt.s32o" \
+        "$S32_RT/libc_mmio.s32a" "$S32_RT/libs32.s32a"
 }
 "$OUT/p7" "$OUT/p7.pas" "$OUT/gen1.s"
 link "$OUT/gen1.s" "$OUT/p7.s32x"

@@ -26,6 +26,13 @@
 set -euo pipefail
 P="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$P")"
+# the tools and the C run-time: the tree's, or (S32_AS=, S32_LD=, S32_RT=,
+# DBT=) an installed set -- slow32:p7's /opt/slow32
+S32_AS="${S32_AS:-$ROOT/tools/assembler/slow32asm}"
+S32_LD="${S32_LD:-$ROOT/tools/linker/s32-ld}"
+S32_RT="${S32_RT:-$ROOT/runtime}"
+DBT="${DBT:-$ROOT/tools/dbt/slow32-dbt}"
+P7RT="${P7RT:-$P/out/p7rt.s32o}"     # p7's run-time
 TP=0
 ONLY=0
 ULIB="${P7ULIB:-0}"
@@ -53,14 +60,14 @@ p7() {
     local lib=()
     [ "$ULIB" = 1 ] && lib=("$WORK/ulib.txt")
     case "$P7" in
-        *.s32x) "${DBT:-$ROOT/tools/dbt/slow32-dbt}" "$P7" "$1" "$2" ${lib[@]+"${lib[@]}"} || true ;;
+        *.s32x) "$DBT" "$P7" "$1" "$2" ${lib[@]+"${lib[@]}"} || true ;;
         *) "$P7" "$1" "$2" ${lib[@]+"${lib[@]}"} || true ;;
     esac
     if [ "$(tail -1 "$2" 2>/dev/null)" != "# p7: 0 errors" ]; then
         [ -n "${what:-}" ] && echo "compile.sh: in $what"
         exit 1
     fi
-    "$ROOT/tools/assembler/slow32asm" "$2" "${2%.s}.s32o" >/dev/null
+    "$S32_AS" "$2" "${2%.s}.s32o" >/dev/null
 }
 # the units a Pascal text uses, lower case, comments and strings aside
 usesof() {
@@ -201,7 +208,7 @@ for u in "$@"; do
     p7 "$u" "$WORK/unit$i.s"
     objs+=("$WORK/unit$i.s32o")
 done
-"$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 64M --heap-size 16M -o "$OUTX" \
-    "$ROOT/runtime/crt0.s32o" "$WORK/prog.s32o" ${objs[@]+"${objs[@]}"} \
+"$S32_LD" --mmio 64K --stack-size 64M --heap-size 16M -o "$OUTX" \
+    "$S32_RT/crt0.s32o" "$WORK/prog.s32o" ${objs[@]+"${objs[@]}"} \
     ${UOBJS[@]+"${UOBJS[@]}"} \
-    "$P/out/p7rt.s32o" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
+    "$P7RT" "$S32_RT/libc_mmio.s32a" "$S32_RT/libs32.s32a"

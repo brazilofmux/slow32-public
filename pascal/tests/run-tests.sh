@@ -27,9 +27,12 @@ T="$(cd "$(dirname "$0")" && pwd)"
 P="$(dirname "$T")"
 ROOT="$(dirname "$P")"
 ENGINE="${ENGINE:-$ROOT/tools/dbt/slow32-dbt}"
+DBT="${DBT:-$ROOT/tools/dbt/slow32-dbt}"
 UPDATE=0
 if [ "${1:-}" = --update ]; then UPDATE=1; shift; fi
-bash "$P/build.sh" || exit 1
+# P7= given (an installed compiler, as tests/run-image.sh gives
+# slow32:p7's): nothing is built
+[ -n "${P7:-}" ] || bash "$P/build.sh" || exit 1
 # The S/370 port feeds these sources through 80-column card images whose
 # columns 73-80 are sequence numbers: no line passes column 72.
 long="$(awk 'length($0) > 72 { print FILENAME ":" FNR }' "$T"/*/*.pas \
@@ -42,7 +45,7 @@ fi
 P7="${P7:-$P/out/p7}"
 runp7() {
     case "$P7" in
-        *.s32x) "$ROOT/tools/dbt/slow32-dbt" "$P7" "$@" ;;
+        *.s32x) "$DBT" "$P7" "$@" ;;
         *) "$P7" "$@" ;;
     esac
 }
@@ -50,7 +53,7 @@ DM="${DM:-$HOME/x86/dos-monster}"
 TP55="${TP55:-$HOME/x86/disks/tp55}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/p7t.XXXXXX")"
 trap 'rm -rf "${WORK:?}"' EXIT
-pass=0; fail=0
+pass=0; fail=0; skip=0
 for src in "$T"/*/*.pas; do
     n="$(basename "${src%.pas}")"
     if [ $# -gt 0 ]; then
@@ -81,6 +84,11 @@ for src in "$T"/*/*.pas; do
             fail=$((fail + 1))
         fi
         continue
+    fi
+    # a Crt test is compared as a screen, which takes python3
+    if [ $tp = 1 ] && grep -qiE '^[[:space:]]*uses[^;]*crt' "$src" && ! command -v python3 >/dev/null; then
+        echo "SKIP $n: a Crt screen, and no python3 to play it"
+        skip=$((skip + 1)); continue
     fi
     seg=(); [ -f "$d/$n.seg" ] && seg=("$d/$n.seg")
     # a Turbo program goes through compile.sh --tp, which finds its units
@@ -173,5 +181,7 @@ for src in "$T"/*/*.pas; do
         fail=$((fail + 1))
     fi
 done
-echo "p7 tests: $pass passed, $fail failed"
+msg="p7 tests: $pass passed, $fail failed"
+[ $skip -gt 0 ] && msg="$msg, $skip skipped"
+echo "$msg"
 [ $fail = 0 ]

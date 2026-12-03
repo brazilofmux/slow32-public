@@ -1,0 +1,10 @@
+#!/bin/bash
+# s32pli -- compile PL/I to a SLOW-32 executable inside slow32:pli.
+#   s32pli [--strict] [--margins=L,R] prog.pli [more.pli ...] [-o prog.s32x]
+# pli (a host program) writes SLOW-32 assembly for each source, and they
+# are assembled and linked with libpli and the C library.  The output
+# defaults to prog.s32x beside the first source.  Then `s32run prog.s32x`.
+X=/opt/slow32/pli
+export S32_PLI=$X/pli S32_LIBPLI=$X/libpli.s32o
+export S32_AS=/opt/slow32/bin/slow32asm S32_LD=/opt/slow32/bin/s32-ld S32_RT=/opt/slow32/lib
+exec bash $X/compile.sh "$@"

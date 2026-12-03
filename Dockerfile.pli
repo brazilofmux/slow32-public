@@ -1,0 +1,42 @@
+# SLOW-32 PL/I Image: pli, the PL/I compiler (Subset G, X3.74-1987, with
+# IBM's preprocessor and DEFAULT beyond it; pli/README.md), on
+# slow32:base.
+#
+#   slow32:base   emulators + as/ld/ar/utilities + runtime
+#     -> slow32:pli   + pli (host compiler: PL/I to SLOW-32 assembly),
+#                     libpli.s32o (its run time) and `s32pli`, the
+#                     compile driver (pli/compile.sh).
+#
+# pli includes fortran/src's HIR optimizer and back end at build time (one
+# copy of them, docs/plans/pli.md), so the image carries neither them nor
+# LLVM: the host cc builds pli and clang builds libpli in a stage FROM
+# slow32:toolchain, and only the results are layered onto base.  pli is a
+# host binary, so the image is per-architecture.  Its lexer is generated
+# by Ragel and checked in (pli/src/pli_lexer_gen.c): no Ragel here.
+#
+# Gate: pli/tests/run-image.sh, in the image with the tree mounted.
+ARG BASE_IMAGE=slow32:base
+ARG TOOLCHAIN_IMAGE=slow32:toolchain
+
+# Stage 1: pli and libpli, with the toolchain image
+FROM ${TOOLCHAIN_IMAGE} AS pli-builder
+WORKDIR /build
+COPY fortran/src /build/fortran/src
+COPY pli/build.sh pli/compile.sh /build/pli/
+COPY pli/src /build/pli/src
+COPY pli/runtime /build/pli/runtime
+ENV LLVM_BIN=/opt/llvm/bin S32_AS=/opt/slow32/bin/slow32asm S32_RT_INCLUDE=/opt/slow32/include
+RUN bash pli/build.sh && strip pli/out/pli
+
+# Stage 2: layer onto base
+FROM ${BASE_IMAGE}
+COPY --from=pli-builder /build/pli/out/pli /build/pli/runtime/libpli.s32o \
+     /build/pli/compile.sh /opt/slow32/pli/
+COPY docker/bin/s32pli /opt/slow32/bin/
+RUN chmod +x /opt/slow32/bin/s32pli
+
+# Usage:  s32pli prog.pli [more.pli ...] [-o prog.s32x]
+#         s32pli --margins=2,72 cards.pli     (80-column card images)
+#         s32pli --strict prog.pli            (Subset G alone)
+#         s32run prog.s32x
+WORKDIR /data

@@ -28,7 +28,13 @@ EMU="${EMU:-$ROOT/tools/dbt/slow32-dbt}"
 W="$(mktemp -d "${TMPDIR:-/tmp}/pli-tests.XXXXXX")"
 trap 'rm -rf "${W:?}"' EXIT
 
-"$PDIR/build.sh" >/dev/null || { echo "pli: build failed"; exit 1; }
+# S32_PLI= given (an installed pli, as tests/run-image.sh gives
+# slow32:pli's, with S32_LIBPLI= and the tools compile.sh takes): nothing
+# is built
+if [ -z "${S32_PLI:-}" ]; then
+    "$PDIR/build.sh" >/dev/null || { echo "pli: build failed"; exit 1; }
+fi
+PLI="${S32_PLI:-$PDIR/out/pli}"
 
 PASS=0; FAIL=0
 report() {
@@ -91,11 +97,11 @@ if [ $# -eq 0 ]; then
         # --strict alone, and compiled without it
         st=(); if head -1 "$f" | grep -q "STRICT EXPECT:"; then
             st=(--strict)
-            if ! "$PDIR/out/pli" "$f" "$W/r.s" 2>"$W/r.err"; then
+            if ! "$PLI" "$f" "$W/r.s" 2>"$W/r.err"; then
                 report "refuse/$n" 1 "beyond G, but refused: $(head -1 "$W/r.err")"; continue
             fi
         fi
-        if "$PDIR/out/pli" ${st[@]+"${st[@]}"} "$f" "$W/r.s" 2>"$W/r.err"; then report "refuse/$n" 1 "compiled"
+        if "$PLI" ${st[@]+"${st[@]}"} "$f" "$W/r.s" 2>"$W/r.err"; then report "refuse/$n" 1 "compiled"
         elif grep -qF -- "$want" "$W/r.err"; then report "refuse/$n" 0
         else report "refuse/$n" 1 "said: $(head -1 "$W/r.err")"; fi
     done

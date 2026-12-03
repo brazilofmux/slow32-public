@@ -5,6 +5,8 @@ set -euo pipefail
 P="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$P")"
 OUT="$P/out"
+S32_AS="${S32_AS:-$ROOT/tools/assembler/slow32asm}"
+S32_RT_INCLUDE="${S32_RT_INCLUDE:-$ROOT/runtime/include}"
 mkdir -p "$OUT"
 S="$P/src"
 # The S/370 port keeps p7's source in 80-column card images on MVS,
@@ -28,11 +30,13 @@ if ! cmp -s "$OUT/p7.pas.new" "$OUT/p7.pas" 2>/dev/null || [ ! -x "$OUT/p7" ]; t
 else
     rm -f "$OUT/p7.pas.new"
 fi
+# P7_SEED_ONLY=1: the host compiler alone (an image's FPC stage, no clang)
+[ "${P7_SEED_ONLY:-0}" = 1 ] && exit 0
 CLANG="${CLANG:-$HOME/llvm-project/build/bin/clang}"
 LLC="${LLC:-$HOME/llvm-project/build/bin/llc}"
 if [ ! -f "$OUT/p7rt.s32o" ] || [ "$P/runtime/p7rt.c" -nt "$OUT/p7rt.s32o" ]; then
-    "$CLANG" -target slow32-unknown-none -S -emit-llvm -O2 -I"$ROOT/runtime/include" \
+    "$CLANG" -target slow32-unknown-none -S -emit-llvm -O2 -I"$S32_RT_INCLUDE" \
         "$P/runtime/p7rt.c" -o "$OUT/p7rt.ll"
     "$LLC" -mtriple=slow32-unknown-none "$OUT/p7rt.ll" -o "$OUT/p7rt.s"
-    "$ROOT/tools/assembler/slow32asm" "$OUT/p7rt.s" "$OUT/p7rt.s32o" >/dev/null
+    "$S32_AS" "$OUT/p7rt.s" "$OUT/p7rt.s32o" >/dev/null
 fi
