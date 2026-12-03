@@ -6177,8 +6177,8 @@ pli_math:                               # @pli_math
 	addi r1, r1, %lo(.LCPI47_0)
 	ldw r17, r1+4
 	ldw r16, r1+0
-	addi r1, r0, 30
-	bgtu r3, r1, .LBB47_66
+	addi r1, r0, 33
+	bgtu r3, r1, .LBB47_74
 .LBB47_1:
 	add r15, r8, r0
 	add r14, r7, r0
@@ -6217,6 +6217,529 @@ pli_math:                               # @pli_math
 	addi sp, sp, 112
 	jal r0, sqrt
 .LBB47_5:
+	add r3, r12, r0
+	add r4, r13, r0
+	jal r31, atan
+	jal r0, .LBB47_66
+.LBB47_6:
+	add r11, r4, r0
+	flt.d r1, r12, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_8
+.LBB47_7:
+	lui r7, %hi(.L.str.21)
+	addi r7, r7, %lo(.L.str.21)
+	addi r3, r0, 8
+	addi r4, r0, 1553
+	add r5, r11, r0
+	add r6, r0, r0
+	jal r31, pli_raise
+.LBB47_8:
+	feq.d r1, r12, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_11
+.LBB47_9:
+	flt.d r1, r14, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_11
+.LBB47_10:
+	lui r7, %hi(.L.str.22)
+	addi r7, r7, %lo(.L.str.22)
+	addi r3, r0, 8
+	addi r4, r0, 1553
+	add r5, r11, r0
+	add r6, r0, r0
+	jal r31, pli_raise
+.LBB47_11:
+	feq.d r1, r12, r16
+	bne r1, r0, .LBB47_74
+	jal r0, .LBB47_22
+.LBB47_12:
+	flt.d r1, r12, r16
+	fneg.d r4, r12
+	xor r3, r5, r13
+	sub r1, r0, r1
+	and r3, r3, r1
+	xor r17, r13, r3
+	xor r3, r4, r12
+	and r1, r3, r1
+	xor r16, r12, r1
+	jal r0, .LBB47_74
+.LBB47_13:
+	feq.d r1, r14, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_15
+.LBB47_14:
+	addi r3, r0, 6
+	addi r1, r0, 320
+	add r5, r4, r0
+	add r4, r1, r0
+	add r6, r0, r0
+	add r7, r0, r0
+	jal r31, pli_raise
+.LBB47_15:
+	fdiv.d r4, r12, r14
+	add r3, r4, r0
+	add r4, r5, r0
+	jal r31, floor
+	add r4, r1, r0
+	add r5, r2, r0
+	fmul.d r4, r14, r4
+	fsub.d r16, r12, r4
+	jal r0, .LBB47_74
+.LBB47_16:
+	add r3, r12, r0
+	add r4, r13, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, cosh
+.LBB47_17:
+	add r3, r12, r0
+	add r4, r13, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, sinh
+.LBB47_18:
+	feq.d r11, r12, r16
+	xori r1, r11, 1
+	bne r1, r0, .LBB47_21
+.LBB47_19:
+	flt.d r1, r14, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_21
+.LBB47_20:
+	lui r7, %hi(.L.str.22)
+	addi r7, r7, %lo(.L.str.22)
+	addi r3, r0, 8
+	addi r1, r0, 1553
+	add r5, r4, r0
+	add r4, r1, r0
+	add r6, r0, r0
+	jal r31, pli_raise
+.LBB47_21:
+	bne r11, r0, .LBB47_74
+.LBB47_22:
+	add r3, r12, r0
+	add r4, r13, r0
+	add r5, r14, r0
+	add r6, r15, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, pow
+.LBB47_23:
+	feq.d r1, r12, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_26
+.LBB47_24:
+	feq.d r1, r14, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_26
+.LBB47_25:
+	lui r7, %hi(.L.str.19)
+	addi r7, r7, %lo(.L.str.19)
+	addi r3, r0, 8
+	addi r1, r0, 1511
+	add r5, r4, r0
+	add r4, r1, r0
+	add r6, r0, r0
+	jal r31, pli_raise
+.LBB47_26:
+	add r3, r12, r0
+	add r4, r13, r0
+	add r5, r14, r0
+	add r6, r15, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, atan2
+.LBB47_27:
+	flt.d r1, r14, r12
+	jal r0, .LBB47_53
+.LBB47_28:
+	feq.d r1, r12, r16
+	bne r1, r0, .LBB47_74
+.LBB47_29:
+	addi r5, sp, 20
+	add r3, r12, r0
+	add r4, r13, r0
+	jal r31, frexp
+	ldw r1, sp+20
+	fcvt.d.w r16, r1
+	jal r0, .LBB47_74
+.LBB47_30:
+	add r3, r12, r0
+	add r4, r13, r0
+	jal r0, .LBB47_60
+.LBB47_31:
+	add r3, r12, r0
+	add r4, r13, r0
+	jal r0, .LBB47_57
+.LBB47_32:
+	fle.d r1, r12, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_34
+.LBB47_33:
+	lui r7, %hi(.L.str.14)
+	addi r7, r7, %lo(.L.str.14)
+	addi r3, r0, 8
+	addi r1, r0, 1505
+	add r5, r4, r0
+	add r4, r1, r0
+	add r6, r0, r0
+	jal r31, pli_raise
+.LBB47_34:
+	add r3, r12, r0
+	add r4, r13, r0
+	jal r31, log
+	add r12, r1, r0
+	add r13, r2, r0
+	lui r1, %hi(.LCPI47_5)
+	addi r1, r1, %lo(.LCPI47_5)
+	ldw r4, r1+4
+	ldw r3, r1+0
+	jal r31, log
+	add r4, r1, r0
+	add r5, r2, r0
+	fdiv.d r16, r12, r4
+	jal r0, .LBB47_74
+.LBB47_35:
+	fle.d r1, r12, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_37
+.LBB47_36:
+	lui r7, %hi(.L.str.15)
+	addi r7, r7, %lo(.L.str.15)
+	addi r3, r0, 8
+	addi r1, r0, 1505
+	add r5, r4, r0
+	add r4, r1, r0
+	add r6, r0, r0
+	jal r31, pli_raise
+.LBB47_37:
+	add r3, r12, r0
+	add r4, r13, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, log10
+.LBB47_38:
+	add r3, r12, r0
+	add r4, r13, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, exp
+.LBB47_39:
+	fabs.d r6, r12
+	lui r1, %hi(.LCPI47_3)
+	addi r1, r1, %lo(.LCPI47_3)
+	ldw r9, r1+4
+	ldw r8, r1+0
+	flt.d r1, r8, r6
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_41
+.LBB47_40:
+	lui r7, %hi(.L.str.17)
+	addi r7, r7, %lo(.L.str.17)
+	addi r3, r0, 8
+	addi r1, r0, 1517
+	add r5, r4, r0
+	add r4, r1, r0
+	add r6, r0, r0
+	jal r31, pli_raise
+.LBB47_41:
+	add r3, r12, r0
+	add r4, r13, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, acos
+.LBB47_42:
+	fabs.d r6, r12
+	lui r1, %hi(.LCPI47_3)
+	addi r1, r1, %lo(.LCPI47_3)
+	ldw r9, r1+4
+	ldw r8, r1+0
+	flt.d r1, r8, r6
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_44
+.LBB47_43:
+	lui r7, %hi(.L.str.16)
+	addi r7, r7, %lo(.L.str.16)
+	addi r3, r0, 8
+	addi r1, r0, 1517
+	add r5, r4, r0
+	add r4, r1, r0
+	add r6, r0, r0
+	jal r31, pli_raise
+.LBB47_44:
+	add r3, r12, r0
+	add r4, r13, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, asin
+.LBB47_45:
+	fabs.d r6, r12
+	lui r1, %hi(.LCPI47_3)
+	addi r1, r1, %lo(.LCPI47_3)
+	ldw r15, r1+4
+	ldw r14, r1+0
+	fle.d r1, r14, r6
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_47
+.LBB47_46:
+	lui r7, %hi(.L.str.18)
+	addi r7, r7, %lo(.L.str.18)
+	addi r3, r0, 8
+	addi r1, r0, 1515
+	add r5, r4, r0
+	add r4, r1, r0
+	add r6, r0, r0
+	jal r31, pli_raise
+.LBB47_47:
+	fadd.d r4, r12, r14
+	fsub.d r6, r14, r12
+	fdiv.d r4, r4, r6
+	add r3, r4, r0
+	add r4, r5, r0
+	jal r31, log
+	add r4, r1, r0
+	add r5, r2, r0
+	lui r1, %hi(.LCPI47_4)
+	addi r1, r1, %lo(.LCPI47_4)
+	ldw r7, r1+4
+	ldw r6, r1+0
+	fmul.d r16, r4, r6
+	jal r0, .LBB47_74
+.LBB47_48:
+	fle.d r1, r12, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_50
+.LBB47_49:
+	lui r7, %hi(.L.str.13)
+	addi r7, r7, %lo(.L.str.13)
+	addi r3, r0, 8
+	addi r1, r0, 1505
+	add r5, r4, r0
+	add r4, r1, r0
+	add r6, r0, r0
+	jal r31, pli_raise
+.LBB47_50:
+	add r3, r12, r0
+	add r4, r13, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, log
+.LBB47_51:
+	lui r1, %hi(.LCPI47_2)
+	addi r1, r1, %lo(.LCPI47_2)
+	ldw r5, r1+4
+	ldw r4, r1+0
+	fmul.d r4, r12, r4
+	lui r1, %hi(.LCPI47_1)
+	addi r1, r1, %lo(.LCPI47_1)
+	ldw r7, r1+4
+	ldw r6, r1+0
+	fdiv.d r4, r4, r6
+	add r3, r4, r0
+	add r4, r5, r0
+	jal r0, .LBB47_55
+.LBB47_52:
+	flt.d r1, r12, r14
+.LBB47_53:
+	xor r3, r13, r15
+	sub r1, r0, r1
+	and r3, r3, r1
+	xor r17, r15, r3
+	xor r3, r12, r14
+	and r1, r3, r1
+	xor r16, r14, r1
+	jal r0, .LBB47_74
+.LBB47_54:
+	add r3, r12, r0
+	add r4, r13, r0
+.LBB47_55:
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, sin
+.LBB47_56:
+	lui r1, %hi(.LCPI47_2)
+	addi r1, r1, %lo(.LCPI47_2)
+	ldw r5, r1+4
+	ldw r4, r1+0
+	fmul.d r4, r12, r4
+	lui r1, %hi(.LCPI47_1)
+	addi r1, r1, %lo(.LCPI47_1)
+	ldw r7, r1+4
+	ldw r6, r1+0
+	fdiv.d r4, r4, r6
+	add r3, r4, r0
+	add r4, r5, r0
+.LBB47_57:
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, tan
+.LBB47_58:
+	add r3, r12, r0
+	add r4, r13, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, atan
+.LBB47_59:
+	lui r1, %hi(.LCPI47_2)
+	addi r1, r1, %lo(.LCPI47_2)
+	ldw r5, r1+4
+	ldw r4, r1+0
+	fmul.d r4, r12, r4
+	lui r1, %hi(.LCPI47_1)
+	addi r1, r1, %lo(.LCPI47_1)
+	ldw r7, r1+4
+	ldw r6, r1+0
+	fdiv.d r4, r4, r6
+	add r3, r4, r0
+	add r4, r5, r0
+.LBB47_60:
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, cos
+.LBB47_61:
+	add r3, r12, r0
+	add r4, r13, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jal r0, tanh
+.LBB47_62:
+	feq.d r1, r12, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_65
+.LBB47_63:
+	feq.d r1, r14, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_65
+.LBB47_64:
+	lui r7, %hi(.L.str.20)
+	addi r7, r7, %lo(.L.str.20)
+	addi r3, r0, 8
+	addi r1, r0, 1511
+	add r5, r4, r0
+	add r4, r1, r0
+	add r6, r0, r0
+	jal r31, pli_raise
+.LBB47_65:
+	add r3, r12, r0
+	add r4, r13, r0
+	add r5, r14, r0
+	add r6, r15, r0
+	jal r31, atan2
+.LBB47_66:
+	add r4, r1, r0
+	add r5, r2, r0
+	lui r1, %hi(.LCPI47_1)
+	addi r1, r1, %lo(.LCPI47_1)
+	ldw r7, r1+4
+	ldw r6, r1+0
+	fmul.d r4, r4, r6
+	lui r1, %hi(.LCPI47_2)
+	addi r1, r1, %lo(.LCPI47_2)
+	ldw r7, r1+4
+	ldw r6, r1+0
+	fdiv.d r16, r4, r6
+	jal r0, .LBB47_74
+.LBB47_67:
 	fcvt.w.d r1, r14
 	addi r3, r0, 1
 	sgt r3, r1, r3
@@ -6242,550 +6765,11 @@ pli_math:                               # @pli_math
 	add r3, r11, r0
 	add r4, r0, r0
 	jal r31, strtod
-	add r16, r1, r0
-	add r17, r2, r0
-	jal r0, .LBB47_66
-.LBB47_6:
-	lui r1, %hi(.LCPI47_2)
-	addi r1, r1, %lo(.LCPI47_2)
-	ldw r5, r1+4
-	ldw r4, r1+0
-	fmul.d r4, r12, r4
-	lui r1, %hi(.LCPI47_1)
-	addi r1, r1, %lo(.LCPI47_1)
-	ldw r7, r1+4
-	ldw r6, r1+0
-	fdiv.d r4, r4, r6
-	add r3, r4, r0
-	add r4, r5, r0
-	jal r0, .LBB47_43
-.LBB47_7:
-	fabs.d r6, r12
-	lui r1, %hi(.LCPI47_3)
-	addi r1, r1, %lo(.LCPI47_3)
-	ldw r15, r1+4
-	ldw r14, r1+0
-	fle.d r1, r14, r6
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_9
-.LBB47_8:
-	lui r7, %hi(.L.str.18)
-	addi r7, r7, %lo(.L.str.18)
-	addi r3, r0, 8
-	addi r1, r0, 1515
-	add r5, r4, r0
-	add r4, r1, r0
-	add r6, r0, r0
-	jal r31, pli_raise
-.LBB47_9:
-	fadd.d r4, r12, r14
-	fsub.d r6, r14, r12
-	fdiv.d r4, r4, r6
-	add r3, r4, r0
-	add r4, r5, r0
-	jal r31, log
-	add r4, r1, r0
-	add r5, r2, r0
-	lui r1, %hi(.LCPI47_4)
-	addi r1, r1, %lo(.LCPI47_4)
-	ldw r7, r1+4
-	ldw r6, r1+0
-	fmul.d r16, r4, r6
-	jal r0, .LBB47_66
-.LBB47_10:
-	add r3, r12, r0
-	add r4, r13, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, sinh
-.LBB47_11:
-	fle.d r1, r12, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_13
-.LBB47_12:
-	lui r7, %hi(.L.str.15)
-	addi r7, r7, %lo(.L.str.15)
-	addi r3, r0, 8
-	addi r1, r0, 1505
-	add r5, r4, r0
-	add r4, r1, r0
-	add r6, r0, r0
-	jal r31, pli_raise
-.LBB47_13:
-	add r3, r12, r0
-	add r4, r13, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, log10
-.LBB47_14:
-	add r3, r12, r0
-	add r4, r13, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, cosh
-.LBB47_15:
-	fabs.d r6, r12
-	lui r1, %hi(.LCPI47_3)
-	addi r1, r1, %lo(.LCPI47_3)
-	ldw r9, r1+4
-	ldw r8, r1+0
-	flt.d r1, r8, r6
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_17
-.LBB47_16:
-	lui r7, %hi(.L.str.17)
-	addi r7, r7, %lo(.L.str.17)
-	addi r3, r0, 8
-	addi r1, r0, 1517
-	add r5, r4, r0
-	add r4, r1, r0
-	add r6, r0, r0
-	jal r31, pli_raise
-.LBB47_17:
-	add r3, r12, r0
-	add r4, r13, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, acos
-.LBB47_18:
-	fle.d r1, r12, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_20
-.LBB47_19:
-	lui r7, %hi(.L.str.13)
-	addi r7, r7, %lo(.L.str.13)
-	addi r3, r0, 8
-	addi r1, r0, 1505
-	add r5, r4, r0
-	add r4, r1, r0
-	add r6, r0, r0
-	jal r31, pli_raise
-.LBB47_20:
-	add r3, r12, r0
-	add r4, r13, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, log
-.LBB47_21:
-	lui r1, %hi(.LCPI47_2)
-	addi r1, r1, %lo(.LCPI47_2)
-	ldw r5, r1+4
-	ldw r4, r1+0
-	fmul.d r4, r12, r4
-	lui r1, %hi(.LCPI47_1)
-	addi r1, r1, %lo(.LCPI47_1)
-	ldw r7, r1+4
-	ldw r6, r1+0
-	fdiv.d r4, r4, r6
-	add r3, r4, r0
-	add r4, r5, r0
-	jal r0, .LBB47_34
-.LBB47_22:
-	fle.d r1, r12, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_24
-.LBB47_23:
-	lui r7, %hi(.L.str.14)
-	addi r7, r7, %lo(.L.str.14)
-	addi r3, r0, 8
-	addi r1, r0, 1505
-	add r5, r4, r0
-	add r4, r1, r0
-	add r6, r0, r0
-	jal r31, pli_raise
-.LBB47_24:
-	add r3, r12, r0
-	add r4, r13, r0
-	jal r31, log
-	add r12, r1, r0
-	add r13, r2, r0
-	lui r1, %hi(.LCPI47_5)
-	addi r1, r1, %lo(.LCPI47_5)
-	ldw r4, r1+4
-	ldw r3, r1+0
-	jal r31, log
-	add r4, r1, r0
-	add r5, r2, r0
-	fdiv.d r16, r12, r4
-	jal r0, .LBB47_66
-.LBB47_25:
-	add r3, r12, r0
-	add r4, r13, r0
-	jal r0, .LBB47_28
-.LBB47_26:
-	add r3, r12, r0
-	add r4, r13, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, exp
-.LBB47_27:
-	lui r1, %hi(.LCPI47_2)
-	addi r1, r1, %lo(.LCPI47_2)
-	ldw r5, r1+4
-	ldw r4, r1+0
-	fmul.d r4, r12, r4
-	lui r1, %hi(.LCPI47_1)
-	addi r1, r1, %lo(.LCPI47_1)
-	ldw r7, r1+4
-	ldw r6, r1+0
-	fdiv.d r4, r4, r6
-	add r3, r4, r0
-	add r4, r5, r0
-.LBB47_28:
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, tan
-.LBB47_29:
-	feq.d r1, r12, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_32
-.LBB47_30:
-	feq.d r1, r14, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_32
-.LBB47_31:
-	lui r7, %hi(.L.str.20)
-	addi r7, r7, %lo(.L.str.20)
-	addi r3, r0, 8
-	addi r1, r0, 1511
-	add r5, r4, r0
-	add r4, r1, r0
-	add r6, r0, r0
-	jal r31, pli_raise
-.LBB47_32:
-	add r3, r12, r0
-	add r4, r13, r0
-	add r5, r14, r0
-	add r6, r15, r0
-	jal r31, atan2
-	jal r0, .LBB47_45
-.LBB47_33:
-	add r3, r12, r0
-	add r4, r13, r0
-.LBB47_34:
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, sin
-.LBB47_35:
-	add r11, r4, r0
-	flt.d r1, r12, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_37
-.LBB47_36:
-	lui r7, %hi(.L.str.21)
-	addi r7, r7, %lo(.L.str.21)
-	addi r3, r0, 8
-	addi r4, r0, 1553
-	add r5, r11, r0
-	add r6, r0, r0
-	jal r31, pli_raise
-.LBB47_37:
-	feq.d r1, r12, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_40
-.LBB47_38:
-	flt.d r1, r14, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_40
-.LBB47_39:
-	lui r7, %hi(.L.str.22)
-	addi r7, r7, %lo(.L.str.22)
-	addi r3, r0, 8
-	addi r4, r0, 1553
-	add r5, r11, r0
-	add r6, r0, r0
-	jal r31, pli_raise
-.LBB47_40:
-	feq.d r1, r12, r16
-	bne r1, r0, .LBB47_66
-	jal r0, .LBB47_55
-.LBB47_41:
-	add r3, r12, r0
-	add r4, r13, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, tanh
-.LBB47_42:
-	add r3, r12, r0
-	add r4, r13, r0
-.LBB47_43:
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, cos
-.LBB47_44:
-	add r3, r12, r0
-	add r4, r13, r0
-	jal r31, atan
-.LBB47_45:
-	add r4, r1, r0
-	add r5, r2, r0
-	lui r1, %hi(.LCPI47_1)
-	addi r1, r1, %lo(.LCPI47_1)
-	ldw r7, r1+4
-	ldw r6, r1+0
-	fmul.d r4, r4, r6
-	lui r1, %hi(.LCPI47_2)
-	addi r1, r1, %lo(.LCPI47_2)
-	ldw r7, r1+4
-	ldw r6, r1+0
-	fdiv.d r16, r4, r6
-	jal r0, .LBB47_66
-.LBB47_46:
-	add r3, r12, r0
-	add r4, r13, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, atan
-.LBB47_47:
-	fabs.d r6, r12
-	lui r1, %hi(.LCPI47_3)
-	addi r1, r1, %lo(.LCPI47_3)
-	ldw r9, r1+4
-	ldw r8, r1+0
-	flt.d r1, r8, r6
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_49
-.LBB47_48:
-	lui r7, %hi(.L.str.16)
-	addi r7, r7, %lo(.L.str.16)
-	addi r3, r0, 8
-	addi r1, r0, 1517
-	add r5, r4, r0
-	add r4, r1, r0
-	add r6, r0, r0
-	jal r31, pli_raise
-.LBB47_49:
-	add r3, r12, r0
-	add r4, r13, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, asin
-.LBB47_50:
-	flt.d r1, r12, r14
-	jal r0, .LBB47_65
-.LBB47_51:
-	feq.d r11, r12, r16
-	xori r1, r11, 1
-	bne r1, r0, .LBB47_54
-.LBB47_52:
-	flt.d r1, r14, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_54
-.LBB47_53:
-	lui r7, %hi(.L.str.22)
-	addi r7, r7, %lo(.L.str.22)
-	addi r3, r0, 8
-	addi r1, r0, 1553
-	add r5, r4, r0
-	add r4, r1, r0
-	add r6, r0, r0
-	jal r31, pli_raise
-.LBB47_54:
-	bne r11, r0, .LBB47_66
-.LBB47_55:
-	add r3, r12, r0
-	add r4, r13, r0
-	add r5, r14, r0
-	add r6, r15, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, pow
-.LBB47_56:
-	feq.d r1, r12, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_59
-.LBB47_57:
-	feq.d r1, r14, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_59
-.LBB47_58:
-	lui r7, %hi(.L.str.19)
-	addi r7, r7, %lo(.L.str.19)
-	addi r3, r0, 8
-	addi r1, r0, 1511
-	add r5, r4, r0
-	add r4, r1, r0
-	add r6, r0, r0
-	jal r31, pli_raise
-.LBB47_59:
-	add r3, r12, r0
-	add r4, r13, r0
-	add r5, r14, r0
-	add r6, r15, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, atan2
-.LBB47_60:
-	flt.d r1, r12, r16
-	fneg.d r4, r12
-	xor r3, r5, r13
-	sub r1, r0, r1
-	and r3, r3, r1
-	xor r17, r13, r3
-	xor r3, r4, r12
-	and r1, r3, r1
-	xor r16, r12, r1
-	jal r0, .LBB47_66
-.LBB47_61:
-	feq.d r1, r14, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_63
-.LBB47_62:
-	addi r3, r0, 6
-	addi r1, r0, 320
-	add r5, r4, r0
-	add r4, r1, r0
-	add r6, r0, r0
-	add r7, r0, r0
-	jal r31, pli_raise
-.LBB47_63:
-	fdiv.d r4, r12, r14
-	add r3, r4, r0
-	add r4, r5, r0
-	jal r31, floor
-	add r4, r1, r0
-	add r5, r2, r0
-	fmul.d r4, r14, r4
-	fsub.d r16, r12, r4
-	jal r0, .LBB47_66
-.LBB47_64:
-	flt.d r1, r14, r12
-.LBB47_65:
-	xor r3, r13, r15
-	sub r1, r0, r1
-	and r3, r3, r1
-	xor r17, r15, r3
-	xor r3, r12, r14
-	and r1, r3, r1
-	xor r16, r14, r1
-.LBB47_66:
-	add r1, r16, r0
-	add r2, r17, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jalr r0, r31, 0
-.LBB47_67:
-	flt.d r1, r12, r16
-	xori r1, r1, 1
-	bne r1, r0, .LBB47_69
+	jal r0, .LBB47_73
 .LBB47_68:
-	add r3, r12, r0
-	add r4, r13, r0
-	ldw r17, sp+84
-	ldw r16, sp+88
-	ldw r15, sp+92
-	ldw r14, sp+96
-	ldw r13, sp+100
-	ldw r12, sp+104
-	ldw r11, sp+108
-	ldw lr, sp+0
-	addi sp, sp, 112
-	jal r0, ceil
+	flt.d r1, r12, r16
+	xori r1, r1, 1
+	bne r1, r0, .LBB47_70
 .LBB47_69:
 	add r3, r12, r0
 	add r4, r13, r0
@@ -6798,7 +6782,48 @@ pli_math:                               # @pli_math
 	ldw r11, sp+108
 	ldw lr, sp+0
 	addi sp, sp, 112
+	jal r0, ceil
+.LBB47_70:
+	add r3, r12, r0
+	add r4, r13, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
 	jal r0, floor
+.LBB47_71:
+	feq.d r1, r12, r16
+	bne r1, r0, .LBB47_74
+.LBB47_72:
+	addi r5, sp, 20
+	add r3, r12, r0
+	add r4, r13, r0
+	jal r31, frexp
+	fcvt.w.d r5, r14
+	add r3, r1, r0
+	add r4, r2, r0
+	jal r31, ldexp
+.LBB47_73:
+	add r16, r1, r0
+	add r17, r2, r0
+.LBB47_74:
+	add r1, r16, r0
+	add r2, r17, r0
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
+	ldw lr, sp+0
+	addi sp, sp, 112
+	jalr r0, r31, 0
 .Lfunc_end47:
 	.size	pli_math, .Lfunc_end47-pli_math
 	.section	.rodata,"a",@progbits
@@ -6806,37 +6831,40 @@ pli_math:                               # @pli_math
 	.type	.LJTI47_0,@object
 .LJTI47_0:
 	.word	.LBB47_2
-	.word	.LBB47_26
-	.word	.LBB47_18
-	.word	.LBB47_22
-	.word	.LBB47_11
-	.word	.LBB47_33
-	.word	.LBB47_42
-	.word	.LBB47_25
-	.word	.LBB47_47
-	.word	.LBB47_15
-	.word	.LBB47_46
-	.word	.LBB47_10
-	.word	.LBB47_14
-	.word	.LBB47_41
-	.word	.LBB47_7
-	.word	.LBB47_21
-	.word	.LBB47_6
-	.word	.LBB47_27
-	.word	.LBB47_44
-	.word	.LBB47_56
-	.word	.LBB47_29
+	.word	.LBB47_38
+	.word	.LBB47_48
+	.word	.LBB47_32
 	.word	.LBB47_35
-	.word	.LBB47_51
-	.word	.LBB47_60
-	.word	.LBB47_68
-	.word	.LBB47_69
-	.word	.LBB47_67
-	.word	.LBB47_5
+	.word	.LBB47_54
+	.word	.LBB47_30
+	.word	.LBB47_31
+	.word	.LBB47_42
+	.word	.LBB47_39
+	.word	.LBB47_58
+	.word	.LBB47_17
+	.word	.LBB47_16
 	.word	.LBB47_61
-	.word	.LBB47_64
-	.word	.LBB47_50
-	.size	.LJTI47_0, 124
+	.word	.LBB47_45
+	.word	.LBB47_51
+	.word	.LBB47_59
+	.word	.LBB47_56
+	.word	.LBB47_5
+	.word	.LBB47_23
+	.word	.LBB47_62
+	.word	.LBB47_6
+	.word	.LBB47_18
+	.word	.LBB47_12
+	.word	.LBB47_69
+	.word	.LBB47_70
+	.word	.LBB47_68
+	.word	.LBB47_67
+	.word	.LBB47_13
+	.word	.LBB47_27
+	.word	.LBB47_52
+	.word	.LBB47_74
+	.word	.LBB47_28
+	.word	.LBB47_71
+	.size	.LJTI47_0, 136
                                         # -- End function
 	.text
 	.globl	pli_char2dec                    # -- Begin function pli_char2dec

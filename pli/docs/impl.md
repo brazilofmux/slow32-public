@@ -13,12 +13,13 @@ is not decided yet.  "S/370" is pli370's answer where it differs.
 | 10, 11 | UNSPEC | a variable's storage as it is in memory, from its first byte's high-order bit: on SLOW-32 a word's low-order byte first (little-endian); S/370's are big-endian |
 | 12 | Length of TIME and DATETIME | TIME is hhmmssttt, 9 characters; DATETIME yyyymmddhhmmssttt, 17 |
 | 13 | Extralingual characters | `$ @ #` are letters in identifiers (PL/I (F)'s); NOT is also `~` and `¬`, OR also `!` and `¦` |
-| 14 | Collating sequence | the target's character codes: ASCII on SLOW-32, EBCDIC on S/370 |
+| 14 | Collating sequence | the target's character codes: ASCII on SLOW-32, EBCDIC on S/370.  ISOCHAR(c, r) is the byte c*16+r, ISO 8859-1's control character at that place (ISOCHAR(0, 10) line feed) |
 | 17 | Default precisions | FIXED BINARY(15), FIXED DECIMAL(5,0), FLOAT BINARY(21), FLOAT DECIMAL(6) -- PL/I (F)'s.  The base and scale are G's, not the implementation's: FIXED and BINARY where none of their kind is given (4.5.5.3 Step 2.1), so FIXED alone is FIXED BINARY(15) and DECIMAL(14) FIXED DECIMAL(14,0), where PL/I (F) and Iron Spring make FIXED alone FIXED DECIMAL(5,0) and DECIMAL(14) FLOAT |
 | 18 | Maximum precisions | FIXED BINARY 31, FIXED DECIMAL 15, FLOAT BINARY 53, FLOAT DECIMAL 16 -- PL/I (F)'s, so a program within them means the same there |
 | 19 | Precision of integer-type | FIXED BINARY(31): LENGTH, INDEX, SIGN and the like return it |
 | 20 | Accuracy and range of FLOAT | the machine's: IEEE single for FLOAT BINARY(p <= 21) and FLOAT DECIMAL(p <= 6), IEEE double past them (S/370: short and long hexadecimal); arithmetic at the result's size, the mathematical built-ins in double |
 | 23 | Digits in a float's exponent, edited | two, three when the exponent needs it (an IEEE double's reaches 308) |
+| 25 | EXPONENT | the model's base is 2 (IEEE binary): EXPONENT(x) is e with 2**(e-1) <= ABS(x) < 2**e, 0 for 0; as a pseudo-variable it keeps x's fraction and sets that exponent, OVERFLOW or UNDERFLOW past what x's precision holds.  S/370's base is 16 |
 | 26 | Default AREA size | 1000 bytes, PL/I (F)'s |
 | 28 | Use of AREA size | an AREA(n) is a word of n, a word of bytes in use and n bytes; ALLOCATE IN takes word-aligned bytes in turn, FREE IN gives back only the last; AREA is raised when the bytes are gone |
 | 29 | Information output with SNAP | a comment line before the ON-unit is entered: `pli: COND SNAP at line N (ONCODE c)` |
@@ -95,6 +96,12 @@ column 72 are its own.  `--margins=2,72` for F-format sources,
 Included text is read the same way; `*PROCESS` is then looked for in
 the column before L too.  A column is a character (the not sign in
 UTF-8 is one).  Errors name the record a line began in.
+
+## Built-ins: choices within G
+
+CURRENTSIZE (9.5.4.19), whose units G leaves to the implementation,
+counts bytes: what ALLOCATE took for the generation, a VARYING
+string's two-byte length included.
 
 ## Conditions: choices within G
 
