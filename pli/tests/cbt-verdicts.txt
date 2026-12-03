@@ -1,32 +1,32 @@
 # tests/cbt.py check --update: the CBT tape's PL/I members, pli's verdicts
 CBT090/DELINK REFUSED 254: a bit string constant holds only 0 and 1
-CBT091/IEMSP2 REFUSED 1: expected a statement
+CBT091/IEMSP2 REFUSED 25: PUT DATA is not Subset G (G App. D.4.3)
 CBT096/PDUMP REFUSED 2: ENTRY is not Subset G (G App. D)
-CBT096/TSJESSMF REFUSED 254: END with no group or block to close
+CBT096/TSJESSMF REFUSED 78: a structure without members
 CBT134/PROGRAM REFUSED 85: expected , or ; in DECLARE (an attribute not known?)
 CBT183/PLI2JOB REFUSED 113: a character PL/I does not have
 CBT269/ADVNTOPT REFUSED 399: PUT DATA is not Subset G (G App. D.4.3)
 CBT300/CALCSUB REFUSED 158: ENTRY is not Subset G (G App. D)
 CBT336/MAPDISK REFUSED 254: FETCH is not a statement
-CBT357/ADDCC REFUSED 3: a comment is not closed
-CBT357/BASEPLI REFUSED 98: a comment is not closed
-CBT357/DETAB REFUSED 506: a comment is not closed
-CBT357/DIRLIST REFUSED 3: a comment is not closed
-CBT357/DIRSCNQ REFUSED 139: a comment is not closed
-CBT357/DYNAMP REFUSED 3: a comment is not closed
-CBT357/DYNPLIA REFUSED 157: a comment is not closed
-CBT357/DYNPLII REFUSED 109: a comment is not closed
-CBT357/DYNPLIN REFUSED 155: a comment is not closed
-CBT357/DYNPLIS REFUSED 113: a comment is not closed
-CBT357/HEXDUMP REFUSED 100: a comment is not closed
-CBT357/HEXUDUMP REFUSED 104: a comment is not closed
-CBT357/PAGES REFUSED 3: a comment is not closed
-CBT357/PDSMATC REFUSED 3: a comment is not closed
-CBT357/PULL REFUSED 3: a comment is not closed
-CBT357/SMARTGN REFUSED 3: a comment is not closed
-CBT357/TOUCH REFUSED 451: a comment is not closed
-CBT357/UNTOUCH REFUSED 135: a comment is not closed
-CBT357/VALUES REFUSED 3: a comment is not closed
+CBT357/ADDCC REFUSED 51: I is not declared (G App. D.5.2)
+CBT357/BASEPLI REFUSED 30: I is not declared (G App. D.5.2)
+CBT357/DETAB REFUSED 186: SYSOUT is not declared (G App. D.5.2)
+CBT357/DIRLIST REFUSED 48: GET DATA is not Subset G (G App. D.4.3)
+CBT357/DIRSCNQ REFUSED 72: GET DATA is not Subset G (G App. D.4.3)
+CBT357/DYNAMP REFUSED 24: FETCH is not a statement
+CBT357/DYNPLIA REFUSED 62: DYNA: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
+CBT357/DYNPLII REFUSED 39: DYNI: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
+CBT357/DYNPLIN REFUSED 60: DYNN: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
+CBT357/DYNPLIS REFUSED 42: DYNS: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
+CBT357/HEXDUMP REFUSED 39: SYSUT1 is not declared (G App. D.5.2)
+CBT357/HEXUDUMP REFUSED 66: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+CBT357/PAGES REFUSED 50: GET DATA is not Subset G (G App. D.4.3)
+CBT357/PDSMATC REFUSED 43: a comment is not closed
+CBT357/PULL REFUSED 30: I is not declared (G App. D.5.2)
+CBT357/SMARTGN REFUSED 46: SYSCTL is not declared (G App. D.5.2)
+CBT357/TOUCH REFUSED 132: GET DATA is not Subset G (G App. D.4.3)
+CBT357/UNTOUCH REFUSED 60: GET DATA is not Subset G (G App. D.4.3)
+CBT357/VALUES REFUSED 85: expected ;
 CBT530/FORM01 REFUSED 3: SUBRG is not a computational condition (G CH21-CH22)
 CBT681/PLEA REFUSED 123: FIXED takes 2 to 3 arguments
 CBT681/PLEAREP REFUSED 171: expected )
@@ -183,7 +183,7 @@ COV264/ABE010 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLE
 COV264/ABE011 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE011:6)
 COV264/ABE013 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE013:6)
 COV264/ABE014 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE014:6)
-COV264/ABE016 REFUSED 986: END with no group or block to close
+COV264/ABE016 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE016:6)
 COV264/ABE018 REFUSED 15: a statement has one label in Subset G (G App. D.1.1)
 COV264/ABE020 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE020:5)
 COV264/ABE021 REFUSED 100: a statement has one label in Subset G (G App. D.1.1)
@@ -193,14 +193,14 @@ COV264/ABE027 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLE
 COV264/ABE028 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE028:5)
 COV264/ABE030 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE030:5)
 COV264/ABE031 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE031:6)
-COV264/ABE032 REFUSED 270: END with no group or block to close
+COV264/ABE032 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE032:5)
 COV264/ABE033 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE033:6)
-COV264/ABE034 REFUSED 94: END with no group or block to close
+COV264/ABE034 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE034:5)
 COV264/ABE035 REFUSED 16: a statement has one label in Subset G (G App. D.1.1)
 COV264/ABE037 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE037:5)
 COV264/ABE038 REFUSED 64: expected ; after BEGIN
-COV264/ABE041 REFUSED 112: END with no group or block to close
-COV264/ABE044 REFUSED 103: END with no group or block to close
+COV264/ABE041 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE041:8)
+COV264/ABE044 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE044:8)
 COV264/ABE046 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE046:6)
 COV264/ABE048 REFUSED 80: expected ;
 COV264/ABE049 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE049:6)
@@ -374,12 +374,12 @@ COV264/DENT030 REFUSED 37: expected ;
 COV264/DENT031 REFUSED 37: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
 COV264/DENT032 REFUSED 84: expected ;
 COV264/DENT033 REFUSED 24: BASE is not declared (G App. D.5.2)
-COV264/DENT034 REFUSED 95: END with no group or block to close
+COV264/DENT034 REFUSED 39: OTKEY is not declared (G App. D.5.2)
 COV264/DENT035 REFUSED 14: a statement has one label in Subset G (G App. D.1.1)
 COV264/DENT037 REFUSED 27: a structure without members
 COV264/DENT038 REFUSED 71: expected ; after BEGIN
-COV264/DENT041 REFUSED 112: END with no group or block to close
-COV264/DENT044 REFUSED 103: END with no group or block to close
+COV264/DENT041 REFUSED 53: BREAK is not declared (G App. D.5.2)
+COV264/DENT044 REFUSED 53: BREAK is not declared (G App. D.5.2)
 COV264/DENT046 REFUSED 38: I is not declared (G App. D.5.2)
 COV264/DENT048 REFUSED 105: expected ;
 COV264/DENT049 REFUSED 219: expected ;
@@ -405,7 +405,7 @@ COV264/DENTBCH REFUSED 23: expected ;
 COV264/DENTBLD REFUSED 23: SYSDCBP takes 0 arguments; 2 given
 COV264/DENTC REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTC:9)
 COV264/DENTCD REFUSED 123: PUT DATA is not Subset G (G App. D.4.3)
-COV264/DENTCI REFUSED 28: STRING is not declared (G App. D.5.2)
+COV264/DENTCI REFUSED 40: DENTDIS takes 0 arguments; 1 given
 COV264/DENTCIN REFUSED 14: LM is not declared (G App. D.5.2)
 COV264/DENTCMDA REFUSED 1: empty source
 COV264/DENTCMDB REFUSED 6: expected )
@@ -439,11 +439,11 @@ COV264/DENTPDF REFUSED 141: STRPTR is not declared (G App. D.5.2)
 COV264/DENTPFK REFUSED 15: a structure without members
 COV264/DENTPFN REFUSED 29: expected ;
 COV264/DENTPFO REFUSED 18: T is not declared (G App. D.5.2)
-COV264/DENTPI REFUSED 285: END with no group or block to close
+COV264/DENTPI REFUSED 97: ALLOCATION is not declared (G App. D.5.2)
 COV264/DENTPIB REFUSED 44: SYSDCBP takes 0 arguments; 2 given
 COV264/DENTPRE REFUSED 17: ENTRY is not Subset G (G App. D)
 COV264/DENTPS REFUSED 13: #NC takes 0 arguments; 3 given
-COV264/DENTR REFUSED 41: END with no group or block to close
+COV264/DENTR COMPILED
 COV264/DENTRF REFUSED 22: I is not declared (G App. D.5.2)
 COV264/DENTRP REFUSED 76: ENTRY is not Subset G (G App. D)
 COV264/DENTRS REFUSED 64: expected ;
@@ -477,12 +477,12 @@ COV264/DIRSIZ REFUSED 53: / between FIXED BINARY operands is not Subset G (G 9.4
 COV264/DLMNEXT REFUSED 66: L is not declared (G App. D.5.2)
 COV264/DOPDS REFUSED 73: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/DOW REFUSED 35: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
-COV264/DSIZESB REFUSED 111: END with no group or block to close
+COV264/DSIZESB REFUSED 75: EXTPTR is not declared (G App. D.5.2)
 COV264/DSNCNT REFUSED 38: RET is not declared (G App. D.5.2)
 COV264/DSNINTF REFUSED 108: FETCH is not a statement
 COV264/DUMPDSCB REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/DUMPDSCB:18)
 COV264/DUMPSTR REFUSED 90: SDVPTR is not declared (G App. D.5.2)
-COV264/ELAPTME REFUSED 70: END with no group or block to close
+COV264/ELAPTME REFUSED 44: SDDD is not declared (G App. D.5.2)
 COV264/ELAPTMS COMPILED
 COV264/EVAL REFUSED 201: STACKPTR is not declared (G App. D.5.2)
 COV264/EXCPCNT REFUSED 36: STRPTR is not declared (G App. D.5.2)
@@ -503,8 +503,8 @@ COV264/GOPHER REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not k
 COV264/GPDS REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/GPDS:4)
 COV264/GPPP REFUSED 102: expected )
 COV264/GPPPOLD REFUSED 99: expected )
-COV264/GPRNT REFUSED 126: END with no group or block to close
-COV264/GPRNTPDS REFUSED 435: END with no group or block to close
+COV264/GPRNT REFUSED 63: L is not declared (G App. D.5.2)
+COV264/GPRNTPDS REFUSED 117: VRPTR is not declared (G App. D.5.2)
 COV264/GPRT REFUSED 27: cross-sections are not Subset G here (G App. D.7.2 item 11)
 COV264/GRAFIT REFUSED 157: %INCLUDE ADMUPINA: no such text
 COV264/GREPLAY REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/GREPLAY:2)
@@ -553,20 +553,20 @@ COV264/PERF001 REFUSED 8: SMF26ADJ1 DEFINED SMF26PTR1: neither described alike n
 COV264/PERF002 REFUSED 5: SMF72WKLA DEFINED SMF72WKLP: neither described alike nor a string overlay (G App. D.5.2)
 COV264/PERFA REFUSED 1: no END for this group or block
 COV264/PERFB REFUSED 2: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
-COV264/PERFBIG REFUSED 387: END with no group or block to close
-COV264/PERFVER REFUSED 128: END with no group or block to close
+COV264/PERFBIG REFUSED 389: FETCH is not a statement
+COV264/PERFVER REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/PERFVER:15)
 COV264/PHONE REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/PHONE:4)
 COV264/PHUPDTA REFUSED 117: BY NAME is not Subset G (G App. D.3.3)
 COV264/PIL REFUSED 143: a statement has one label in Subset G (G App. D.1.1)
 COV264/PILMAIN REFUSED 6: BDAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PILREST REFUSED 59: PUT DATA is not Subset G (G App. D.4.3)
-COV264/PILRPT REFUSED 38: END with no group or block to close
+COV264/PILRPT REFUSED 6: BDAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PLOT REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/PLOT:4)
 COV264/PLOT005 REFUSED 39: expected ;
 COV264/PLOT006 REFUSED 44: expected ;
 COV264/PLOT009 REFUSED 36: expected ;
 COV264/PLOT79 REFUSED ABE063I:79: a structure without members (included at COV264/PLOT79:14)
-COV264/PLOTA REFUSED 179: END with no group or block to close
+COV264/PLOTA REFUSED 16: DAFILE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PLOTAD REFUSED 12: DSCB1PTR is not declared (G App. D.5.2)
 COV264/PLOTHST REFUSED 36: CALL names no procedure
 COV264/PLOTIX REFUSED 21: I is not declared (G App. D.5.2)
@@ -586,9 +586,9 @@ COV264/REFASAR REFUSED 20: ASARHP is not declared (G App. D.5.2)
 COV264/REGRESS REFUSED 83: DET is not declared (G App. D.5.2)
 COV264/REP@ REFUSED 47: BUFFER: CHARACTER(*) is for parameters
 COV264/REQCHNG REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/REQCHNG:5)
-COV264/REQDEL REFUSED 1: expected a statement
+COV264/REQDEL REFUSED 35: NEXTDD is not declared: external procedures are not yet taken (P3)
 COV264/REQRPT1 REFUSED 13: %INCLUDE BBCHG: no such text
-COV264/REQRPT2 REFUSED 41: END with no group or block to close
+COV264/REQRPT2 REFUSED 9: a structure without members
 COV264/REQRPT3 REFUSED 18: a structure without members
 COV264/REQRPT4 REFUSED 67: a structure without members
 COV264/REQRPT5 REFUSED TGSINITA:3: a structure without members (included at COV264/REQRPT5:36)
@@ -627,7 +627,7 @@ COV264/SHORTV2 REFUSED 7: NAMEARY: CONTROLLED (not Subset G: G App. D.5.3)
 COV264/SMFEDIT REFUSED 78: %INCLUDE SMF254H: no such text
 COV264/SMFEDIT2 REFUSED 78: %INCLUDE SMF254H: no such text
 COV264/SMFMVSED REFUSED 295: a statement has one label in Subset G (G App. D.1.1)
-COV264/SMFSPLIT REFUSED 187: END with no group or block to close
+COV264/SMFSPLIT REFUSED 149: IT is not declared (G App. D.5.2)
 COV264/SNOBOL REFUSED 142: L is not declared (G App. D.5.2)
 COV264/SNOFUN REFUSED 46: RETURN with a value in a procedure without RETURNS
 COV264/SNOPRS REFUSED 18: RETURNS other than arithmetic and strings is not yet taken
@@ -639,21 +639,21 @@ COV264/SPLASAR REFUSED 59: the control variable of DO ... TO, BY or REPEAT is ar
 COV264/SPLINE REFUSED 91: I is not declared (G App. D.5.2)
 COV264/SQL2 REFUSED 22: TSOMOCK takes 0 arguments; 3 given
 COV264/SSEBP REFUSED 15: IX is not declared (G App. D.5.2)
-COV264/STRIP REFUSED 10: END with no group or block to close
-COV264/STRIPDOC REFUSED 1: expected a statement
+COV264/STRIP REFUSED 3: IN is not declared (G App. D.5.2)
+COV264/STRIPDOC REFUSED 8: I is not declared (G App. D.5.2)
 COV264/STRPARS REFUSED 48: I is not declared (G App. D.5.2)
 COV264/SUM COMPILED
 COV264/SYM@ REFUSED 62: ENTRY is not Subset G (G App. D)
 COV264/SYMB REFUSED 153: structure descriptors are not yet taken
 COV264/SYMBATCH REFUSED 36: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
-COV264/SYSTEM REFUSED 262: END with no group or block to close
+COV264/SYSTEM REFUSED 1369: a condition prefix is on a PROCEDURE, BEGIN or PACKAGE statement in Subset G (G CH2, CH3, CH16)
 COV264/T REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/T:65)
-COV264/TGSADDA REFUSED 63: END with no group or block to close
+COV264/TGSADDA REFUSED TGSINITA:3: a structure without members (included at COV264/TGSADDA:4)
 COV264/TGSCHNGA REFUSED TGSINITA:3: a structure without members (included at COV264/TGSCHNGA:4)
 COV264/TGSCNTL REFUSED TGSINITA:3: a structure without members (included at COV264/TGSCNTL:22)
 COV264/TGSCNTLA REFUSED TGSINITA:3: a structure without members (included at COV264/TGSCNTLA:47)
 COV264/TGSCOMPR REFUSED 19: FILE1 is not declared (G App. D.5.2)
-COV264/TGSDELA REFUSED 50: END with no group or block to close
+COV264/TGSDELA REFUSED TGSINITA:3: a structure without members (included at COV264/TGSDELA:4)
 COV264/TGSDLVL REFUSED TGSINITA:3: a structure without members (included at COV264/TGSDLVL:4)
 COV264/TGSGPRNT REFUSED 320: an option this record statement does not take
 COV264/TGSGTVL REFUSED TGSINITA:3: a structure without members (included at COV264/TGSGTVL:4)
@@ -668,8 +668,8 @@ COV264/TGSREST REFUSED 51: PUT DATA is not Subset G (G App. D.4.3)
 COV264/TGSRESTI REFUSED 7: BACKUP is not declared (G App. D.5.2)
 COV264/TGSRESTL REFUSED 25: CARD2 DEFINED CARD: neither described alike nor a string overlay (G App. D.5.2)
 COV264/TGSTST REFUSED 5: a structure without members
-COV264/TGSUNL REFUSED 12: END with no group or block to close
-COV264/TGSUNLI REFUSED 11: END with no group or block to close
+COV264/TGSUNL REFUSED 5: a structure without members
+COV264/TGSUNLI REFUSED 4: a structure without members
 COV264/TIMEDL REFUSED 44: NOW is not declared (G App. D.5.2)
 COV264/TIMEDTE COMPILED
 COV264/TIMEOFF REFUSED 47: / between FIXED BINARY operands is not Subset G (G 9.4.2.5): DIVIDE or MOD
@@ -687,7 +687,7 @@ COV264/TSOCLN REFUSED 30: CTLGPTR is not declared (G App. D.5.2)
 COV264/TSOMOCK REFUSED 43: TCBPTRPTR is not declared (G App. D.5.2)
 COV264/TSORDRC REFUSED 6: I is not declared (G App. D.5.2)
 COV264/TSOSPMVS REFUSED 68: %INCLUDE BBCHG: no such text
-COV264/TSOSPRPT REFUSED 226: END with no group or block to close
+COV264/TSOSPRPT REFUSED 4: CTLGERR is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/TSTFLG REFUSED 34: CONTROL is not declared (G App. D.5.2)
 COV264/TSTSPCE REFUSED 19: CVTADJ DEFINED CVTPTRPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/TUM REFUSED 45: REPEAT is not a value here
@@ -697,9 +697,9 @@ COV264/UID REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not know
 COV264/UNCLGDG REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/UNCLGDG:38)
 COV264/VSPBTC REFUSED 54: SYSLOAD takes 0 arguments; 2 given
 COV264/VSPBTCH REFUSED 54: SYSLOAD takes 0 arguments; 2 given
-COV264/VSPCDSC REFUSED 37: END with no group or block to close
+COV264/VSPCDSC REFUSED 26: CTLGPTR is not declared (G App. D.5.2)
 COV264/VSPCLOG REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/VSPCLOG:3)
-COV264/VSPCTAB REFUSED 52: END with no group or block to close
+COV264/VSPCTAB REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/VSPCTAB:6)
 COV264/VSUBSTR REFUSED 69: REPEAT is not declared (G App. D.5.2)
 COV264/VTAMIN REFUSED 6: SYSLOAD takes 0 arguments; 2 given
 COV264/WAIT REFUSED 17: SYSWAIT takes 0 arguments; 2 given
@@ -712,7 +712,7 @@ COV276/CMPFLD0 REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV276/GETSTMT REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV278/ABORT REFUSED 4: ENTRY is not Subset G (G App. D)
 COV278/BEGIN1 REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/BEGIN1:349)
-COV278/BEGIN2 REFUSED 11: END with no group or block to close
+COV278/BEGIN2 REFUSED 133: a DO with several specifications is not Subset G (G App. D.2.1)
 COV278/CDATE COMPILED
 COV278/DEFAP REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/DEFAP:59)
 COV278/DEFBX REFUSED 302: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
@@ -725,7 +725,7 @@ COV278/DEFFN REFUSED 58: BY NAME is not Subset G (G App. D.3.3)
 COV278/DEFHD REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/DEFHD:107)
 COV278/DEFHN REFUSED 34: BY NAME is not Subset G (G App. D.3.3)
 COV278/DEFHY REFUSED 15: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/DEFIF REFUSED 78: END with no group or block to close
+COV278/DEFIF REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/DEFIF:114)
 COV278/DEFIX REFUSED 46: a DO with several specifications is not Subset G (G App. D.2.1)
 COV278/DEFKP REFUSED 31: BUFFERK: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/DEFLAB REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/DEFLAB:39)
@@ -822,7 +822,7 @@ COV278/SCR092 REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3
 COV278/SCR093 REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/SCR093:29)
 COV278/SCR097 REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/SCR097:42)
 COV278/SCR099 REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/SCR099:154)
-COV278/SCR150 REFUSED 78: END with no group or block to close
+COV278/SCR150 REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/SCR150:114)
 COV278/SCR155 REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/SCR155:39)
 COV278/SCR160 REFUSED 26: an option this record statement does not take
 COV278/SCR190 REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/SCR190:52)
@@ -837,11 +837,11 @@ COV278/SUMMARY REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.
 COV278/VAXTAPE REFUSED 51: LOCATE is not Subset G (G App. D)
 COV278/WRAPUP REFUSED MACRO:182: PAGEBFR: CONTROLLED (not Subset G: G App. D.5.3) (included at COV278/WRAPUP:36)
 COV281/PLOTAB REFUSED 180: expected ; after BEGIN
-COV283/LOG1512 REFUSED 1: expected a statement
-COV283/LOG1764 REFUSED 688: a character PL/I does not have
+COV283/LOG1512 REFUSED 25: text after the program's END
+COV283/LOG1764 REFUSED 30: text after the program's END
 COV284/CURV1 REFUSED 66: TEMP: CONTROLLED (not Subset G: G App. D.5.3)
 COV284/CURV2 REFUSED 54: S is not declared (G App. D.5.2)
-COV284/LSPYSMO0 REFUSED 172: END with no group or block to close
+COV284/LSPYSMO0 REFUSED 218: text after the program's END
 COV285/BINSRCH REFUSED 96: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
 COV285/SCAN REFUSED 99: a logical operator needs a BIT operand, not FIXED BINARY(31) (G App. D.7.2)
 COV285/UTW16 REFUSED 170: %INCLUDE PWRDJFCB: no such text
@@ -849,7 +849,7 @@ COV285/UTW17 REFUSED 209: OTHER is not Subset G's spelling: OTHERWISE
 COV286/AREAD REFUSED 106: DISPLAY is not Subset G (G App. D)
 COV286/BINSRCH REFUSED 96: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
 COV286/PLMACPD REFUSED 79: OTHER is not Subset G's spelling: OTHERWISE
-COV286/PLMPLAC REFUSED 106: END with no group or block to close
+COV286/PLMPLAC REFUSED 87: FIXED DECIMAL(2) and CHARACTER(2) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
 COV286/PLWPLAC REFUSED 62: PLWPLIO is not declared: external procedures are not yet taken (P3)
 COV286/PLWPRE REFUSED 68: I is not declared (G App. D.5.2)
 COV286/PLWPRH REFUSED 63: I is not declared (G App. D.5.2)
@@ -886,7 +886,7 @@ COV301/MSSDUMP REFUSED 314: a subscript needs an arithmetic operand, not BIT(4) 
 COV301/MSSVOL REFUSED 17: expected , or ; in DECLARE (an attribute not known?)
 COV301/P963P00 REFUSED 843: BY NAME is not Subset G (G App. D.3.3)
 COV301/P963P00A REFUSED 60: text after the program's END
-COV301/P963P02 REFUSED 153: PLIRETC is not declared: external procedures are not yet taken (P3)
+COV301/P963P02 REFUSED 190: PLISRTD is not declared: external procedures are not yet taken (P3)
 COV301/P963P10 REFUSED 211: BY NAME is not Subset G (G App. D.3.3)
 COV301/P963P20 REFUSED 133: PUT DATA is not Subset G (G App. D.4.3)
 COV301/P963P27 REFUSED 638: DISPLAY is not Subset G (G App. D)

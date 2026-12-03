@@ -25,7 +25,8 @@ compilers and their services.  A refusal is often pli refusing what is
 not Subset G and not yet taken beyond it; the message says which.  The
 include texts are members too, and refused as no program (G 2.4.1).
 
-Which members are PL/I is a guess (a DECLARE, a PROCEDURE, and a
+A member that is a job (its first card //) is compiled as the PL/I of
+its in-stream data, its other lines blank.  Which members are PL/I is a guess (a DECLARE, a PROCEDURE, and a
 semicolon to every three lines or so), and so are the margins:
 10,100 where nearly every line begins with eight digits (numbered
 V-format), else IBM's 2,72.  A %INCLUDE finds the members beside the
@@ -81,6 +82,37 @@ def looks_pli(t):
     return None
 
 
+def margins_of(t):
+    ne = [l for l in t.split('\n') if l.strip()]
+    v = ne and sum(1 for l in ne if re.match(r'\d{8}', l)) > 0.8 * len(ne)
+    return '10,100' if v else '2,72'
+
+
+def in_stream(t):
+    """a job (its first card //): the PL/I of its in-stream data, every
+    other line blank so the numbers stay the member's; None if not a job.
+    Data is what lies between JCL cards (JES makes data with no DD card
+    of its own SYSIN), ended by a // card or /* in column 1; a block is
+    kept if it looks like PL/I, so a link step's control cards are not"""
+    if not t.startswith('//'):
+        return None
+    lines = t.split('\n')
+    out = [''] * len(lines)
+    block = []
+    def flush():
+        if block and looks_pli('\n'.join(lines[i] for i in block) + '\n'):
+            for i in block:
+                out[i] = lines[i]
+        del block[:]
+    for i, l in enumerate(lines):
+        if l.startswith('//') or l.startswith('/*'):
+            flush()
+        else:
+            block.append(i)
+    flush()
+    return '\n'.join(out)
+
+
 def extract():
     z = CBT + '/zip'
     if not os.path.isdir(z):
@@ -105,16 +137,15 @@ def extract():
     rows = []
     for dp, dn, fn in os.walk(TEXT):
         for x in fn:
-            if x.endswith('.bin') or x == 'members.tsv':
+            if x.endswith('.bin') or x == 'members.tsv' or x.startswith('.'):
                 continue
             p = os.path.join(dp, x)
             t = open(p, encoding='utf-8').read()
             kind = looks_pli(t)
             if not kind:
                 continue
-            ne = [l for l in t.split('\n') if l.strip()]
-            v = ne and sum(1 for l in ne if re.match(r'\d{8}', l)) > 0.8 * len(ne)
-            rows.append((os.path.relpath(p, TEXT), kind, '10,100' if v else '2,72'))
+            j = in_stream(t)
+            rows.append((os.path.relpath(p, TEXT), kind, margins_of(j if j is not None else t)))
     rows.sort()
     with open(MEMBERS, 'w') as f:
         for r in rows:
@@ -152,6 +183,21 @@ def first_message(err, path):
 
 def one(name, mg):
     src = os.path.join(TEXT, name)
+    j = in_stream(open(src, encoding='utf-8').read())
+    if j is not None:
+        # beside the member, for its %INCLUDEs; a name no %INCLUDE finds
+        d, b = os.path.split(src)
+        src = os.path.join(d, '.' + b + '.job')
+        with open(src, 'w', encoding='utf-8') as f:
+            f.write(j)
+    try:
+        return compile_one(src, mg)
+    finally:
+        if j is not None:
+            os.remove(src)
+
+
+def compile_one(src, mg):
     with tempfile.TemporaryDirectory() as tmp:
         s = os.path.join(tmp, 'x.s')
         try:

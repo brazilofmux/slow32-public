@@ -179,7 +179,7 @@ Function_prototype-1 REFUSED
 Gamma_function-1 REFUSED
 Gaussian_elimination-1 REFUSED
 Generate_lower_case_ASCII_alphabet-1 REFUSED
-Generator_Exponential-1 REFUSED
+Generator_Exponential-1 AGREE
 Generic_swap-1 REFUSED
 Generic_swap-2 REFUSED
 Generic_swap-3 REFUSED
@@ -259,7 +259,7 @@ Loops_Continue-1 REFUSED
 Loops_Do_while-1 REFUSED
 Loops_Do_while-2 REFUSED
 Loops_Do_while-3 DIFFER
-Loops_Do_while-4 REFUSED
+Loops_Do_while-4 AGREE
 Loops_Downward_for-1 REFUSED
 Loops_For-1 REFUSED
 Loops_For-2 REFUSED
