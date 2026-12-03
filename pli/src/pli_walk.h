@@ -253,8 +253,8 @@ static Sym *new_sym(Blk *b, char *name, int kind, int line) {
     Sym *old;
     old = blk_find(b, name);
     if (old) {
-        char m[200];
-        sprintf(m, "%s is already declared in this block (line %d)", name, old->line);
+        char m[400], lb[160];
+        sprintf(m, "%s is already declared in this block (line %s)", name, pl_linestr(old->line, lb));
         pl_error_at(line, m);
     }
     s = calloc(1, sizeof(Sym));

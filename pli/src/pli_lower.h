@@ -211,7 +211,7 @@ static void raise_call(int k, int c) {
     int a[5];
     a[0] = iconst(k);
     a[1] = iconst(c);
-    a[2] = iconst(wl_line);
+    a[2] = iconst(pl_rtline(wl_line));
     a[3] = iconst(0);
     a[4] = iconst(0);
     call_n("pli_raise", 5, a);
@@ -868,7 +868,7 @@ static Val load_at(int addr, PTy t, Sym *s) {
         a[1] = ddesc(d);
         a[2] = addr;
         a[3] = hi_emit(HI_SADDR, TY_INT, -1, -1, f77_intern_str(t.pic, (int)strlen(t.pic) + 1), NULL);
-        a[4] = iconst(wl_line);
+        a[4] = iconst(pl_rtline(wl_line));
         call_n("pli_pic_value", 5, a);
         return r;
     }
@@ -983,8 +983,8 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
         }
         if (cond_enabled(C_SIZE)) {
             /* SIZE (G 9.6.1.2 Step 4): integer digits beyond the target's */
-            if (x.t.k == TK_FIXBIN) call3("pli_size_int", x.v, ddesc(t), iconst(wl_line));
-            else call4("pli_size_dec", dec_addr(&x), ddesc(x.t), ddesc(t), iconst(wl_line));
+            if (x.t.k == TK_FIXBIN) call3("pli_size_int", x.v, ddesc(t), iconst(pl_rtline(wl_line)));
+            else call4("pli_size_dec", dec_addr(&x), ddesc(x.t), ddesc(t), iconst(pl_rtline(wl_line)));
         }
         if (x.t.k == TK_FIXBIN) { call3("pli_int2dec", addr, ddesc(t), x.v); return; }
         {
@@ -996,7 +996,7 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
             args[4] = ddesc(x.t);
             args[5] = iconst(0);
             args[6] = iconst(0);
-            args[7] = iconst(wl_line);
+            args[7] = iconst(pl_rtline(wl_line));
             call_n("pli_dec", 8, args);
         }
         return;
@@ -1024,7 +1024,7 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
         a[2] = dec_addr(&x);
         a[3] = ddesc(x.t);
         a[4] = iconst(cond_enabled(C_SIZE));
-        a[5] = iconst(wl_line);
+        a[5] = iconst(pl_rtline(wl_line));
         call_n("pli_pic_store", 6, a);
         return;
     }
@@ -1039,7 +1039,7 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
     case TK_AREA:
         if (x.t.k != TK_AREA) { w_error("an AREA is assigned an area"); return; }
         if (x.isk) call2("pli_area_init", addr, iconst(t.len));      /* EMPTY() */
-        else call3("pli_area_copy", addr, x.v, iconst(wl_line));
+        else call3("pli_area_copy", addr, x.v, iconst(pl_rtline(wl_line)));
         return;
     case TK_PTR:
         if (x.t.k != TK_PTR) {
@@ -1221,7 +1221,7 @@ static Val dec_op(int op, PTy rt, Val a, Val *b, int bd) {
     args[4] = ddesc(a.t);
     args[5] = b ? dec_addr(b) : iconst(0);
     args[6] = b ? ddesc(b->t) : iconst(bd);
-    args[7] = iconst(wl_line);
+    args[7] = iconst(pl_rtline(wl_line));
     call_n("pli_dec", 8, args);
     return r;
 }

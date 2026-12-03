@@ -229,14 +229,7 @@ static PVal pv_bit(const char *s, int n) {
 }
 
 static int pp_errline;
-static char *pp_errwhere;    /* included text: its name, and its own line */
-static int pp_errinline;
-static void pp_err(char *msg) {
-    char m[600];
-    if (!pp_errwhere) { pl_error_at(pp_errline, msg); return; }
-    snprintf(m, sizeof(m), "%s (%s, its line %d)", msg, pp_errwhere, pp_errinline);
-    pl_error_at(pp_errline, m);
-}
+static void pp_err(char *msg) { pl_error_at(pp_errline, msg); }
 
 /* FIXED DECIMAL(5,0) to CHARACTER: eight wide, the number at the right,
  * a minus before it (GC33-0009 ch. 16, "Preprocessor Expressions") */
@@ -354,7 +347,8 @@ typedef struct PPSrc {
     char *s;
     int n;
     char *path;
-    int fix;        /* > 0: included, every line reported as this one */
+    int fix;        /* > 0: replacement text, every line reported as this one */
+    int vbase;      /* > 0: included text, its line 1's number (PL_INCL) */
     int *lm;        /* the main source's margins map, or NULL */
 } PPSrc;
 
@@ -366,6 +360,7 @@ typedef struct {
 
 static int pc_line(PPCur *c) {
     if (c->src->fix) return c->src->fix;
+    if (c->src->vbase) return c->src->vbase + c->line - 1;
     if (c->src->lm) return c->src->lm[c->line - 1];
     return c->line;
 }
@@ -445,12 +440,6 @@ static int pt_next(PPCur *c) {
     n = c->src->n;
     pc_skipblank(c);
     pp_errline = pc_line(c);
-    if (c->src->fix && c->src->path) {
-        char *b;
-        b = strrchr(c->src->path, '/');
-        pp_errwhere = b ? b + 1 : c->src->path;
-        pp_errinline = c->line;
-    } else pp_errwhere = NULL;
     pt_n = 0;
     pt_s[0] = 0;
     if (c->i >= n) return T_EOF;
@@ -1841,17 +1830,25 @@ static void pp_include_one(PPCtx *x, char *nm, int isstr, int line) {
     int n;
     PPSrc *ss;
     char m[600];
+    int *cards;
+    int nl;
+    int k;
     text = x->depth < 16 ? pl_include_read(dir_of(x->cur.src->path), nm, isstr, &n, &file) : NULL;
     if (!text) {
         snprintf(m, sizeof(m), x->depth < 16 ? "%%INCLUDE %.200s: no such text" : "%%INCLUDE nests too deep", nm);
         pl_error_at(line, m);
         return;
     }
+    cards = NULL;
+    nl = 1;
+    for (k = 0; k < n; k++)
+        if (text[k] == '\n') nl++;
     if (pl_margin_l) {
-        /* included text is card images too */
+        /* included text is card images too: each line's card */
         PPOut mo;
         margins_apply(text, n, &mo);
-        free(mo.lm);
+        cards = mo.lm;
+        nl = mo.nl;
         text = mo.s;
         n = mo.n;
     }
@@ -1860,7 +1857,8 @@ static void pp_include_one(PPCtx *x, char *nm, int isstr, int line) {
     ss->s = text;
     ss->n = n;
     ss->path = file;
-    ss->fix = line;
+    ss->vbase = pl_incl_lines(file, cards, nl, line);
+    free(cards);
     pp_source(ss, x->depth + 1);
 }
 

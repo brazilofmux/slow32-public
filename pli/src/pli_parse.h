@@ -286,15 +286,74 @@ struct Dft {
 static int pl_nerr;
 static char *pl_inname;
 
+/* A line of %INCLUDEd text is PL_INCL + its index here: the text's
+ * name, its own line, and the line of the %INCLUDE (itself such a line
+ * when the %INCLUDE was included).  A message names the text and its
+ * line; the generated code, which tells the run time where it is, has
+ * the main source's line (pl_rtline). */
+#define PL_INCL 0x40000000
+typedef struct { char *name; int line; int at; } PlIncl;
+static PlIncl *pl_incl;
+static int pl_nincl;
+static int pl_cincl;
+
+/* n lines of text `name', its line i being lines[i] (or i + 1), included
+ * at `at': the first's number, the rest following it */
+static int pl_incl_lines(char *name, int *lines, int n, int at) {
+    int i;
+    int base;
+    if (pl_nincl + n > pl_cincl) {
+        while (pl_nincl + n > pl_cincl) pl_cincl = pl_cincl ? pl_cincl * 2 : 4096;
+        pl_incl = realloc(pl_incl, (size_t)pl_cincl * sizeof(PlIncl));
+        if (!pl_incl) { fdputs("pli: out of memory\n", 2); exit(1); }
+    }
+    base = pl_nincl;
+    for (i = 0; i < n; i++) {
+        pl_incl[base + i].name = name;
+        pl_incl[base + i].line = lines ? lines[i] : i + 1;
+        pl_incl[base + i].at = at;
+    }
+    pl_nincl += n;
+    return PL_INCL + base;
+}
+
+static int pl_rtline(int line) {
+    while (line >= PL_INCL) line = pl_incl[line - PL_INCL].at;
+    return line;
+}
+
+/* "12", or "CPINIT line 12" for included text */
+static char *pl_linestr(int line, char *b) {
+    char *s;
+    if (line < PL_INCL) { sprintf(b, "%d", line); return b; }
+    s = strrchr(pl_incl[line - PL_INCL].name, '/');
+    snprintf(b, 160, "%s line %d", s ? s + 1 : pl_incl[line - PL_INCL].name, pl_incl[line - PL_INCL].line);
+    return b;
+}
+
 static void pl_msg_at(int line, char *kind, char *msg) {
     char b[32];
-    fdputs(pl_inname, 2);
+    int at;
+    at = 0;
+    if (line >= PL_INCL) {
+        at = pl_rtline(line);
+        fdputs(pl_incl[line - PL_INCL].name, 2);
+        line = pl_incl[line - PL_INCL].line;
+    } else fdputs(pl_inname, 2);
     fdputc(':', 2);
     sprintf(b, "%d", line);
     fdputs(b, 2);
     fdputs(": ", 2);
     fdputs(kind, 2);
     fdputs(msg, 2);
+    if (at) {
+        sprintf(b, "%d", at);
+        fdputs(" (included at ", 2);
+        fdputs(pl_inname, 2);
+        fdputc(':', 2);
+        fdputs(b, 2);
+        fdputc(')', 2);
+    }
     fdputc('\n', 2);
 }
 
@@ -1129,8 +1188,8 @@ static Ast *p_body(Ast *owner) {
             adv();
             if (tk() == T_ID) {
                 if (owner->nlbl == 0 || strcmp(owner->lbl[0], tk_s[tp]) != 0) {
-                    char m[160];
-                    sprintf(m, "END %s does not close the group or block of line %d", tk_s[tp], owner->line);
+                    char m[400], lb[160];
+                    sprintf(m, "END %s does not close the group or block of line %s", tk_s[tp], pl_linestr(owner->line, lb));
                     p_error(m);
                 }
                 adv();

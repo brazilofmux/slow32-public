@@ -141,9 +141,10 @@ def first_message(err, path):
             continue
         # NAME:LINE: msg -- the member's path off; an included member's
         # own name is kept
+        l = l.replace(TEXT + '/', '')
         m = re.match(r'(.*?):(\d+): (.*)', l)
         if m:
-            where = m.group(2) if m.group(1) == path else os.path.basename(m.group(1)) + ':' + m.group(2)
+            where = m.group(2) if m.group(1) == os.path.relpath(path, TEXT) else os.path.basename(m.group(1)) + ':' + m.group(2)
             return (where + ': ' + m.group(3))[:200]
         return l[:200]
     return ''
@@ -199,6 +200,7 @@ def counts(res):
 
 def shape(m):
     m = re.sub(r'^\S*?\d+: ', '', m)
+    m = re.sub(r' \(included at [^)]*\)$', ' (included)', m)
     return re.sub(r'\b[A-Z@#$][A-Z0-9_@#$]+\b', 'X', m)[:100]
 
 
