@@ -186,7 +186,9 @@ text itself (`pli --pp` writes ours); tests/p9 holds pli370's probes.
   ignored; fewer leave the rest null or 0.  From a % statement, a
   variable passed alone, its type the parameter's, is passed itself: an
   assignment to the parameter assigns the caller's variable (the CBT
-  tape's command parsers move their cursors so).
+  tape's command parsers move their cursors so; PL/I (F) does the same,
+  tests/p9/ppref.plif).  tests/p9/ppf is the preprocessor F has, its
+  deck the same as `pli --pp`'s character for character.
 - Built-ins SUBSTR, INDEX, LENGTH, COUNTER ('00001' and on),
   COMPILETIME (DD MMM YY HH.MM.SS, the compile's), PARMSET ('0'B:
   there is no compile-time PARM).  FIXED arithmetic is in a C long, not
