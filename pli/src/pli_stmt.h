@@ -548,6 +548,12 @@ static Val builtin(Ast *e, int *done) {
         Val r;
         if (aggregate_bif(e, &r)) return r;
     }
+    if (strcmp(n, "PLIRETV") == 0) {
+        /* IBM's, beyond G: the return code PLIRETC set */
+        if (pl_strict) { w_error("PLIRETV is IBM's, not Subset G's"); return v_bad(); }
+        if (e->hasargs && nargs_of(e) != 0) { w_error("PLIRETV takes no argument"); return v_bad(); }
+        return v_arith(call0("pli_retv"), ty_fixbin(INT_P));
+    }
     if (strcmp(n, "STRING") == 0) {
         Val r;
         if (!e->hasargs || nargs_of(e) != 1) { w_error("STRING takes one argument"); return v_bad(); }
@@ -3453,6 +3459,15 @@ static void w_stmt1(Ast *s) {
         Sym *p;
         if (!s->x) return;
         p = lookup(cur_env, s->x->s);
+        if (strcmp(s->x->s, "PLIRETC") == 0 && (!p || p->kind == SK_BUILTIN)) {
+            /* IBM's, beyond G: the return code, the program's exit
+             * status at its END, RETURN or STOP */
+            Val a[1];
+            if (pl_strict) { w_error("PLIRETC is IBM's, not Subset G's"); return; }
+            if (!bif_args(s->x, 1, 1, a) || !need_arith(a[0], "PLIRETC")) return;
+            call1("pli_retc", to_int(a[0]));
+            return;
+        }
         if (!p) {
             char m[160];
             sprintf(m, "%s is not declared: external procedures are not yet taken (P3)", s->x->s);
@@ -3922,7 +3937,8 @@ static void lower_main_stub(Node *fn) {
     call0("pli_start");
     call0(pl_main->blk->link);
     call0("pli_finish");
-    hi_emit(HI_RET, TY_INT, iconst(0), -1, 0, NULL);
+    /* the exit status: the return code PLIRETC set, 0 if none */
+    hi_emit(HI_RET, TY_INT, call0("pli_retv"), -1, 0, NULL);
     cur_live = 0;
 }
 
