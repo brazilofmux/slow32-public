@@ -103,6 +103,13 @@ static int pp_idchar(int c) { return isalnum(c) || c == '$' || c == '@' || c == 
 
 static int pl_margin_l, pl_margin_r;    /* 0: none */
 
+/* A source is UTF-8 only where characters are ASCII: under EBCDIC
+ * (pli370's cc370, 'A' X'C1') a capital is X'C1'-X'E9' and a small
+ * letter X'81'-X'A9', which as UTF-8 would be a lead byte and its
+ * continuation -- "Bs" one column.  A C expression, not #if: it is
+ * the execution character set that counts. */
+#define PP_UTF8 ('A' == 0x41)
+
 static void margins_apply(char *src, int n, PPOut *o) {
     int i;
     int line;
@@ -137,7 +144,7 @@ static void margins_apply(char *src, int n, PPOut *o) {
             while (col <= pl_margin_r && rl < w) {
                 int len;
                 len = 1;
-                if (b < j && ((unsigned char)src[b] & 0xC0) == 0xC0)
+                if (PP_UTF8 && b < j && ((unsigned char)src[b] & 0xC0) == 0xC0)
                     while (b + len < j && ((unsigned char)src[b + len] & 0xC0) == 0x80) len++;
                 if (col >= pl_margin_l) {
                     if (b < j && src[b] != '\r') { memcpy(rec + rl, src + b, (size_t)len); rl += len; }
