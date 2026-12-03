@@ -3273,16 +3273,20 @@ static void lower_proc(Node *fn, Ast *proc) {
             hi_emit(HI_STORE, TY_INT, proc->blk->onslot, call0("pli_blk_enter"), 0, NULL);
         }
     }
-    block_init(proc->blk);
+    /* the jmp_buf's place before INITIAL, which may hold a label value
+     * (its activation's jmp_buf and its number) */
     cur_jb = -1;
+    if (proc->blk->njmp) {
+        cur_jb = frame_alloc(84, 4);          /* jmp_buf: 21 words */
+        if (cur_up >= 0) hi_emit(HI_STORE, TY_INT, addi(cur_up, proc->blk->jboff), cur_jb, 0, NULL);
+    }
+    block_init(proc->blk);
     if (proc->blk->njmp) {
         /* labels reached by longjmp: setjmp here, after INITIAL; a
          * nonzero return is a label's number, and control goes there */
         int r;
         int bgo;
         Blk *b;
-        cur_jb = frame_alloc(84, 4);          /* jmp_buf: 21 words */
-        if (cur_up >= 0) hi_emit(HI_STORE, TY_INT, addi(cur_up, proc->blk->jboff), cur_jb, 0, NULL);
         r = call1("setjmp", cur_jb);
         bgo = hir_new_block();
         {
