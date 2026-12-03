@@ -399,6 +399,15 @@ static void pc_skipblank(PPCur *c) {
     }
 }
 
+/* Punctuation is classed through PLI_LEX_KEY, as the lexer classes it:
+ * on MVS (pli370) it maps the source's EBCDIC to ASCII, where the bar
+ * and the not sign are not the bytes the C compiler gives '|' and '^'.
+ * The text itself -- names, strings -- is kept as its own bytes. */
+#ifndef PLI_LEX_KEY
+#define PLI_LEX_KEY(c) (c)
+#endif
+#define PT_KEY(j) PLI_LEX_KEY((unsigned char)s[j])
+
 static int pt_next(PPCur *c) {
     char *s;
     int n;
@@ -454,7 +463,7 @@ static int pt_next(PPCur *c) {
         return T_STR;
     }
     c->i++;
-    switch (ch) {
+    switch (PLI_LEX_KEY(ch)) {
     case '(': return T_LP;
     case ')': return T_RP;
     case ',': return T_COMMA;
@@ -467,17 +476,17 @@ static int pt_next(PPCur *c) {
     case '%': return T_PCT;
     case '&': return T_AND;
     case '*':
-        if (c->i < n && s[c->i] == '*') { c->i++; return T_POWER; }
+        if (c->i < n && PT_KEY(c->i) == '*') { c->i++; return T_POWER; }
         return T_STAR;
     case '/': return T_SLASH;
     case '<':
-        if (c->i < n && s[c->i] == '=') { c->i++; return T_LE; }
+        if (c->i < n && PT_KEY(c->i) == '=') { c->i++; return T_LE; }
         return T_LT;
     case '>':
-        if (c->i < n && s[c->i] == '=') { c->i++; return T_GE; }
+        if (c->i < n && PT_KEY(c->i) == '=') { c->i++; return T_GE; }
         return T_GT;
     case '|': case '!':
-        if (c->i < n && (s[c->i] == '|' || s[c->i] == '!')) { c->i++; return T_CAT; }
+        if (c->i < n && (PT_KEY(c->i) == '|' || PT_KEY(c->i) == '!')) { c->i++; return T_CAT; }
         return T_OR;
     case '^': case '~':
         goto not;
@@ -493,9 +502,9 @@ static int pt_next(PPCur *c) {
     pp_err("a character the preprocessor does not take");
     return T_SEMI;
 not:
-    if (c->i < n && s[c->i] == '=') { c->i++; return T_NE; }
-    if (c->i < n && s[c->i] == '<') { c->i++; return T_NLT; }
-    if (c->i < n && s[c->i] == '>') { c->i++; return T_NGT; }
+    if (c->i < n && PT_KEY(c->i) == '=') { c->i++; return T_NE; }
+    if (c->i < n && PT_KEY(c->i) == '<') { c->i++; return T_NLT; }
+    if (c->i < n && PT_KEY(c->i) == '>') { c->i++; return T_NGT; }
     return T_NOT;
 }
 
