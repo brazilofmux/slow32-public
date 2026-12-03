@@ -129,6 +129,14 @@ if [ $# -eq 0 ]; then
                          !cards && length($0) > 71 { print FILENAME ":" FNR }' | sed "s|$HERE/||")
     if [ -n "$long" ]; then report "columns 1-71" 1 "past column 71: $(echo $long)"
     else report "columns 1-71" 0; fi
+    # and a test's name is its own in 8 characters: pli370 names an MVS
+    # job's steps and data sets by it, letters and digits, upper case
+    dup=$(for f in "$HERE"/p*/*.pli; do
+              b=$(basename "$f" .pli | tr -cd 'A-Za-z0-9' | tr a-z A-Z | cut -c1-8)
+              echo "$b ${f#$HERE/}"
+          done | sort | awk '$1 == prev { print last, $2 } { prev = $1; last = $2 }')
+    if [ -n "$dup" ]; then report "names in 8 characters" 1 "the same on MVS: $(echo $dup)"
+    else report "names in 8 characters" 0; fi
 fi
 
 echo "$PASS passed, $FAIL failed"
