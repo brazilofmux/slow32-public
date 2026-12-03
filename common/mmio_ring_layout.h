@@ -58,12 +58,13 @@ enum {
 // positive host/guest errno (ENOENT, EBADF, EINVAL, …). Guests map that into
 // the C `errno` variable. If length is 0 or out of range, guests fall back to
 // EIO. Success statuses (OK, byte counts, fds) leave errno unchanged.
-enum {
-    S32_MMIO_STATUS_OK    = 0u,
-    S32_MMIO_STATUS_EOF   = 0xFFFFFFFDu,  // End of file/directory
-    S32_MMIO_STATUS_EINTR = 0xFFFFFFFEu,
-    S32_MMIO_STATUS_ERR   = 0xFFFFFFFFu,
-};
+//
+// Macros, not an enum: an enumerator is an int (C11 6.7.2.2p2, a
+// constraint stage08 cc enforces since 47f19cd9), and these are not.
+#define S32_MMIO_STATUS_OK    0u
+#define S32_MMIO_STATUS_EOF   0xFFFFFFFDu  // End of file/directory
+#define S32_MMIO_STATUS_EINTR 0xFFFFFFFEu
+#define S32_MMIO_STATUS_ERR   0xFFFFFFFFu
 
 // Special status value for STAT requests that target a pathname (not fd)
 #define S32_MMIO_STAT_PATH_SENTINEL 0xFFFFFFFFu
