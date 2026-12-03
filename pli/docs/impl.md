@@ -253,6 +253,8 @@ tests/refuse's `STRICT EXPECT:` tests hold both behaviours.
 | `HALT;` (the Checkout compiler's) | `;` | a null statement, as in batch and under the Optimizer (GC33-0009-3, 446) |
 | `%INCLUDE A, B;`, `%INCLUDE SYSLIB(A);` | `%INCLUDE A; %INCLUDE B;` | the same; the member is the name |
 | `DO FOREVER;` | `DO LOOP;` | the same |
+| `(n)'AB'`, `(n)'01'B`, n an integer constant (IBM's string repetition factor) | `'ABAB...'` written out | the string n times, as one constant; only the factor next to the string, so in `INIT((18)(1)' ')` the 18 is an iteration factor (G CH52 refuses `(n)'...'`, wanting `(n)('...')`) |
+| `101B` (IBM's binary constant) | `5` | FIXED BINARY, a bit of precision to a digit |
 | `PUT (list);`, `GET (list);` | `PUT LIST (list);` | LIST understood when a data list follows PUT or GET at once; `PUT SKIP (n)` is still SKIP(n) |
 | `A, B, ... = e;` | one assignment each | full PL/I's: scalar targets' addresses, then e once, then each target its own conversion of it; an array or structure among them only with a constant e |
 | `ITERATE [label];` | a GO TO to a label on the group's END | to the END of the named iterative DO group, or the innermost one: its UNTIL, then its step; ITERATE of a non-iterative DO is refused |

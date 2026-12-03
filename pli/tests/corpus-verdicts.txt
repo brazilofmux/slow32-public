@@ -65,7 +65,7 @@ Boolean_values-1 REFUSED
 Boolean_values-2 PLI-ONLY
 CRC_32-1 REFUSED
 CSV_data_manipulation-1 REFUSED
-Caesar_cipher-1 REFUSED
+Caesar_cipher-1 BOTH-FAIL
 Calculating_the_value_of_e-1 DIFFER
 Calendar-1 REFUSED
 Calendar_for_REAL_programmers-1 REFUSED
@@ -293,7 +293,7 @@ Modular_inverse-1 REFUSED
 Monty_Hall_problem-1 REFUSED
 Morse_code-1 REFUSED
 Move_to_front_algorithm-1 REFUSED
-Multiplication_tables-1 REFUSED
+Multiplication_tables-1 DIFFER
 Munchausen_numbers-1 AGREE
 Munching_squares-1 REFUSED
 Mutual_recursion-1 AGREE

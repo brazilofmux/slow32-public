@@ -1235,6 +1235,7 @@ static Val ex_num(Ast *e) {
     int dot;
     long long v;
     p = 0; q = 0; dot = 0; v = 0;
+    if (e->flags & 0x100) return v_arith(iconst(atoi(e->s)), ty_fixbin(e->len));    /* 101B */
     for (c = e->s; *c; c++) {
         if (*c == '.') { dot = 1; continue; }
         if (*c == 'E' || *c == 'e') {

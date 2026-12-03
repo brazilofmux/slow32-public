@@ -368,6 +368,56 @@ static void pl_lex_error(int line, char *msg) { pl_error_at(line, msg); }
 
 static int tp;   /* the current token's index */
 
+/* IBM's string repetition factor, beyond G: (n)'...' or (n)'...'B, n
+ * an integer constant, is one string, the constant n times (GC33-0009
+ * "String constants"; G CH52 has (n)('...') for an iteration factor
+ * and no repetition).  Only the factor next to the string: in
+ * INITIAL((18)(1)' ') the 18 is an iteration factor.  tk_rep marks
+ * such a string, which INITIAL then takes after an iteration factor. */
+static int pl_strict;
+static unsigned char *tk_rep;
+
+static void pl_strrep(void) {
+    int i;
+    int o;
+    tk_rep = calloc((size_t)tk_n + 1, 1);
+    if (!tk_rep) { fdputs("pli: out of memory\n", 2); exit(1); }
+    o = 0;
+    for (i = 0; i < tk_n; i++) {
+        if (tk_kind[i] == T_LP && i + 3 < tk_n && tk_kind[i + 1] == T_NUM && tk_kind[i + 2] == T_RP &&
+            (tk_kind[i + 3] == T_STR || tk_kind[i + 3] == T_BSTR) &&
+            strspn(tk_s[i + 1], "0123456789") == strlen(tk_s[i + 1]) &&
+            !(o > 0 && tk_kind[o - 1] == T_ID)) {
+            long k;
+            long j;
+            int len;
+            char *s;
+            k = atol(tk_s[i + 1]);
+            len = tk_len[i + 3];
+            if (pl_strict) pl_error_at(tk_line[i], "a string repetition factor, (n)'...', is IBM's, not Subset G: an iteration factor before a string is (n)('...') (G CH52)");
+            if (k * len > 32767) { pl_error_at(tk_line[i], "a string repetition factor makes more than 32767 characters"); k = 0; }
+            s = malloc((size_t)(k * len) + 1);
+            if (!s) { fdputs("pli: out of memory\n", 2); exit(1); }
+            for (j = 0; j < k; j++) memcpy(s + j * len, tk_s[i + 3], (size_t)len);
+            s[k * len] = 0;
+            tk_kind[o] = tk_kind[i + 3];
+            tk_line[o] = tk_line[i];
+            tk_s[o] = s;
+            tk_len[o] = (int)(k * len);
+            tk_rep[o] = 1;
+            o++;
+            i += 3;
+            continue;
+        }
+        tk_kind[o] = tk_kind[i];
+        tk_line[o] = tk_line[i];
+        tk_s[o] = tk_s[i];
+        tk_len[o] = tk_len[i];
+        o++;
+    }
+    tk_n = o;
+}
+
 static int tk(void) { return tk_kind[tp]; }
 static int tk_at(int i) { return i < tk_n ? tk_kind[i] : T_EOF; }
 static int tline(void) { return tk_line[tp]; }
@@ -379,7 +429,6 @@ static void p_error(char *msg) { pl_error_at(tline(), msg); }
  * PUT (list), A, B = e, ITERATE, *PROCESS -- and nothing that changes
  * a G program's meaning.  --strict refuses them with G's reasons
  * (docs/impl.md, "Beyond G"). */
-static int pl_strict;
 static void p_beyond(char *msg) { if (pl_strict) p_error(msg); }
 
 /* the current token is the identifier w (or its abbreviation a) */
@@ -519,6 +568,21 @@ static Ast *p_primary(void) {
     if (tk() == T_NUM) {
         e = new_ast(E_NUM, line);
         e->s = tk_s[tp];
+        if (e->s[strlen(e->s) - 1] == 'B' || e->s[strlen(e->s) - 1] == 'b') {
+            /* IBM's binary constant, beyond G: FIXED BINARY, a digit to
+             * a bit of precision; the text kept as the decimal value */
+            char *c;
+            long v;
+            char b[32];
+            p_beyond("a binary constant (101B) is IBM's, not Subset G (G App. D)");
+            v = 0;
+            for (c = e->s; *c == '0' || *c == '1'; c++) v = v * 2 + (*c - '0');
+            e->len = (int)(c - e->s);
+            if (e->len > 31) p_error("a binary constant has at most 31 digits");
+            sprintf(b, "%ld", v);
+            e->s = pl_save(b, (int)strlen(b));
+            e->flags |= 0x100;
+        }
         adv();
         return e;
     }
@@ -737,6 +801,7 @@ static Ast *p_init_items(void) {
                 expect(T_RP, ")");
                 if (accept(T_LP)) e->args = p_init_items();
                 else if (tk() == T_STAR) { adv(); e->args = NULL; }
+                else if ((tk() == T_STR || tk() == T_BSTR) && tk_rep && tk_rep[tp]) e->args = p_e2();
                 else if (tk() == T_STR || tk() == T_BSTR) {
                     /* G CH52: after an iteration factor a string is in
                      * parentheses, (n)('..'), so it cannot be read as
