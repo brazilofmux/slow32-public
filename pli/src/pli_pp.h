@@ -336,6 +336,29 @@ static PPSym *pp_new(PPSym **list, const char *nm) {
     return s;
 }
 
+/* A name a preprocessor statement uses that no %DECLARE declared:
+ * beyond G (and an error in IBM's compilers too), taken as they
+ * recover -- CHARACTER, not activated, so it is not replaced in the
+ * text until an %ACTIVATE names it (GC33-0009-3 p. 232; SC26-3114,
+ * "Preprocessor Variables").  --strict refuses it, as G does. */
+static PPSym *pp_implicit(const char *nm, const char *what) {
+    PPSym *s;
+    char m[300];
+    if (pl_strict) {
+        snprintf(m, sizeof(m), "%.60s is not a preprocessor variable%s (declare it with %%DECLARE)", nm, what);
+        pp_err(m);
+        return NULL;
+    }
+    snprintf(m, sizeof(m), "%.60s is not declared: CHARACTER, not activated, as IBM's compilers take it "
+             "(an error there; declare it with %%DECLARE)", nm);
+    pl_msg_at(pp_errline, "warning: ", m);
+    s = pp_new(&pp_glob, nm);
+    s->kind = PS_VAR;
+    s->val = pv_char("", 0);
+    s->active = 0;
+    return s;
+}
+
 static int pp_is_builtin(const char *nm) {
     return strcmp(nm, "SUBSTR") == 0 || strcmp(nm, "INDEX") == 0 || strcmp(nm, "LENGTH") == 0 ||
            strcmp(nm, "COUNTER") == 0 || strcmp(nm, "COMPILETIME") == 0 || strcmp(nm, "PARMSET") == 0;
@@ -739,6 +762,11 @@ static PVal pp_primary(PPCtx *x) {
         if ((!s || s->kind == PS_BUILTIN) && pp_is_builtin(nm)) {
             na = pp_args(x, a, refs);
             return pp_builtin(nm, a, na);
+        }
+        if (!s && pt_peek(&x->cur) != T_LP) {
+            /* --strict: refused there */
+            s = pp_implicit(nm, " or procedure");
+            return s ? s->val : pv_char("", 0);
         }
         snprintf(m, sizeof(m), "%.60s is not a preprocessor variable or procedure (declare it with %%DECLARE)", nm);
         pp_err(m);
@@ -1278,13 +1306,15 @@ static int pp_do(PPCtx *x) {
         PVal m1;
         if (pt_next(&x->cur) != T_ID) { pp_err("expected ; or a variable after DO"); pt_skip_stmt(&x->cur); return PX_NORMAL; }
         v = pp_lookup(x, pt_s);
-        if (!v || v->kind != PS_VAR) {
+        if (!v) v = pp_implicit(pt_s, ", to control a DO");
+        if (v && v->kind != PS_VAR) {
             char m[160];
             snprintf(m, sizeof(m), "%.60s is not a preprocessor variable, to control a DO", pt_s);
             pp_err(m);
             pt_skip_stmt(&x->cur);
             return PX_NORMAL;
         }
+        if (!v) { pt_skip_stmt(&x->cur); return PX_NORMAL; }     /* --strict: refused */
         if (!pt_take(&x->cur, T_EQ)) { pp_err("expected = after the DO's variable"); pt_skip_stmt(&x->cur); return PX_NORMAL; }
         m1 = pp_expr(x);
         d->iter = 1;
@@ -1422,10 +1452,11 @@ static int pp_stmt(PPCtx *x, int then_unit) {
         pt_next(&x->cur);
         v = pp_expr(x);
         s = pp_lookup(x, kw);
-        if (!s || s->kind != PS_VAR) {
+        if (!s) s = pp_implicit(kw, "");
+        if (s && s->kind != PS_VAR) {
             snprintf(m, sizeof(m), "%.60s is not a preprocessor variable (declare it with %%DECLARE)", kw);
             pp_err(m);
-        } else pp_assign(s, v);
+        } else if (s) pp_assign(s, v);
         if (!pt_take(&x->cur, T_SEMI)) { pp_err("expected ; after a preprocessor assignment"); pt_skip_stmt(&x->cur); }
         r = PX_NORMAL;
         goto done;
