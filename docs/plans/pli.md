@@ -505,7 +505,16 @@ each documented in pli/docs/impl.md.
   lacks (its own %INCLUDE members, MVS service routines) named.  More
   than one external procedure in a source was on the first list; the
   118 turned out to be preprocessor procedures, so it waits until a
-  program needs it.
+  program needs it.  (2026-12-02) Done: tests/cbt.py fetches the 55
+  files, unpacks them (tools/unxmi.py), compiles and assembles the 908
+  members, and holds tests/cbt-verdicts.txt -- no CRASH or ASM-FAIL
+  ever, nothing that compiled refused.  16 compile; 4 of them are
+  OPTIONS(MAIN) programs, of 197.  Nothing is run: the programs are
+  MVS's.  The walls, commonest first: include texts that are no
+  program (120), attributes pli does not know (103), `expected )`
+  (96: `1B` binary constants, `(n)'x'` repetition), null parameter
+  descriptors (56), names never declared (50), REFER beyond G's
+  (46).
 
 ## Names
 

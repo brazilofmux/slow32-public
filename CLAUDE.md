@@ -551,14 +551,19 @@ cd ~/slow-32/regression/fuzz && ./cfuzz.py reduce SEED --profile wide   # shrink
 cd ~/slow-32/regression/fuzz && ./ffuzz.py run -n 2000
 cd ~/slow-32/regression/fuzz && ./ffuzz.py reduce SEED -o small.f
 
-# PL/I (pli/): its suite, then two gates beside it.  corpus.py runs Rosetta
+# PL/I (pli/): its suite, then three gates beside it.  corpus.py runs Rosetta
 # Code's 508 PL/I programs (not in git, ~/refs/pli/rosetta) and holds pli to
 # pli/tests/corpus-verdicts.txt, every difference with Iron Spring explained
 # in corpus-notes.txt (~20 s).  pfuzz.py writes random Subset G programs and
 # runs them itself -- the generator is the oracle, held in turn to IBM PL/I
 # (F) on TK5 by `pfuzz.py plf` -- so pli must print its answer exactly
-# (~8,000/min).  After a change to pli/, libpli or the HIR backends.
-cd ~/slow-32/pli && tests/run-tests.sh && python3 tests/corpus.py check
+# (~8,000/min).  cbt.py compiles the CBT tape's 908 PL/I members (MVS
+# programs of the '70s-'90s, IBM's dialect; not in git, ~/refs/pli/cbt,
+# `cbt.py fetch` then `extract`) and holds pli to tests/cbt-verdicts.txt:
+# none may crash or write assembly the assembler refuses, none that
+# compiled may be refused (~2 s).  After a change to pli/, libpli or the
+# HIR backends.
+cd ~/slow-32/pli && tests/run-tests.sh && python3 tests/corpus.py check && python3 tests/cbt.py check
 cd ~/slow-32/regression/fuzz && ./pfuzz.py run -n 5000
 # And pli under ASan/UBSan over every PL/I source at hand, damaged copies of
 # its tests included (~20 s); `run-memcheck.sh pli` runs the suite and pfuzz

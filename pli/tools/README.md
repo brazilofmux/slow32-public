@@ -45,3 +45,8 @@ normalizes layout or holds each test to one oracle.
 
 `rosetta.py` fetches Rosetta Code's PL/I and PL/I-80 solutions into
 `~/refs/pli/rosetta` (GFDL; not in git), one second between pages.
+
+`unxmi.py XMI OUTDIR` unpacks a TSO TRANSMIT (XMIT) file -- a PDS's
+members, nested TRANSMIT files and IEBUPDTE decks -- into UTF-8 text,
+code page 037 decoded.  `tests/cbt.py extract` runs it over the CBT
+tape's files.
