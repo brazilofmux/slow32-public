@@ -62,7 +62,7 @@ Bitmap_Write_a_PPM_file-1 REFUSED
 Bitwise_IO-1 REFUSED
 Bitwise_operations-1 REFUSED
 Boolean_values-1 REFUSED
-Boolean_values-2 REFUSED
+Boolean_values-2 PLI-ONLY
 CRC_32-1 REFUSED
 CSV_data_manipulation-1 REFUSED
 Caesar_cipher-1 REFUSED
@@ -84,7 +84,7 @@ Comments-1 REFUSED
 Comments-2 REFUSED
 Compare_a_list_of_strings-1 REFUSED
 Compare_length_of_two_strings-1 REFUSED
-Compile_time_calculation-1 REFUSED
+Compile_time_calculation-1 PLI-ONLY
 Compound_data_type-1 REFUSED
 Conditional_structures-1 REFUSED
 Conditional_structures-2 REFUSED

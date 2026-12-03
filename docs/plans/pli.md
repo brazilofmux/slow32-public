@@ -5,8 +5,9 @@ DELETE; SEQUENTIAL and DIRECT, KEYED) and %INCLUDE, with %REPLACE
 taken as an extension (the user's decision); P5 (stream I/O), P4
 (conditions) and P3 (storage and procedures) before it, held to PL/I
 (F) and Iron Spring where they take the programs; P7 (the gates:
-corpus, pfuzz, sanitizer, memcheck) done 2026-12-02.**  Next: P8,
-pli370.  pli370 began at P3, beside fort370, and runs every SLOW-32
+corpus, pfuzz, sanitizer, memcheck) done 2026-12-02.**  P8, pli370,
+under way in its repository; P9, the IBM programs of the CBT tape
+(the preprocessor first), next here.  pli370 began at P3, beside fort370, and runs every SLOW-32
 test on MVS to its oracle's answer.  This file says
 what the first goal is, where the compiler's parts come from, what
 holds it to the right answers, and in what order it is built.
@@ -68,6 +69,10 @@ Held in `~/refs/pli` (not in git):
   **PL/I (F) Programmer's Guide, GC28-6594-7 (1971)** -- the full
   language as the oracle on TK5 implements it, and its run-time
   messages and options.
+- **IBM OS PL/I Checkout and Optimizing Compilers: Language
+  Reference, GC33-0009-3 (1974)**, from bitsavers -- the dialect of
+  the CBT tape's programs (P9): the preprocessor as the Optimizer has
+  it, DEFAULT.
 
 Where a manual and the standard disagree, the standard wins and the
 difference is a note in the test, as cobol/ holds the NIST text over
@@ -444,6 +449,54 @@ front end and run time shared as fort370 shares f77's, the back end
 from fort370's with the dynamic save-area chain and in-line decimal.
 The PL/I (F) comparison then on the same machine as the oracle,
 timings included, as fort370 is measured against FORTRAN H.
+
+**P9 -- the IBM programs (decided 2026-12-02).**  The CBT tape's PL/I
+(`~/refs/pli/cbt`, not in git; `~/refs/pli/bin/unxmi.py` reads its
+TRANSMIT files): 908 members, ~190,000 lines, most of them the old
+SHARE PL/I tape on the overflow tape (files 260-298) -- the ABE
+full-screen editor (673 members, 129,000 lines), the Teledyne script
+processor, PLEA, Adventure -- and the Scientific Subroutine Package
+for PL/I (CBT 783, in the 48-character set).  It is the Optimizing
+compiler's language, not G's.  On the first survey pli took 13; the
+first refusal of the rest was the preprocessor in 252 and in the 118
+include members that are preprocessor procedures, `*PROCESS` in 126
+(the survey cut column 1), `DEFAULT` in 75, then scattered things
+(PUT DATA, members the tape lacks, MVS service routines).  So, beyond
+G, as the spellings were: taken by default, refused under --strict,
+each documented in pli/docs/impl.md.
+
+- **P9a, the preprocessor** -- PL/I (F)'s compile-time facilities
+  (GC28-8201-4 chapter 16) and the Optimizer's additions (GC33-0009):
+  `%DECLARE` (CHARACTER, FIXED), `%` assignment, `%IF`/`%THEN`/`%ELSE`,
+  `%DO`/`%END`, `%GO TO` and `%` labels, `%ACTIVATE`/`%DEACTIVATE`
+  (RESCAN, NORESCAN), `%PROCEDURE` with RETURN and STATEMENT,
+  SUBSTR/LENGTH/INDEX at compile time, replacement with rescanning,
+  `%INCLUDE` within; `%PAGE`, `%SKIP`, `%PRINT`, `%NOPRINT` taken and
+  ignored.  `%REPLACE` stays.  The oracle: PL/I (F) on TK5 prints the
+  preprocessed text (its MACRO and INSOURCE options), so a generator
+  of preprocessor programs is held to it as pfuzz is to the generator.
+  (2026-12-02) Done: `pli_pp.h`, on characters as IBM's is, before
+  the lexer, with `--margins=L,R` for card images (a token runs on
+  from column 72 into column 2) and `--pp` to write the preprocessed
+  text.  pli370's two probes come out as PL/I (F)'s MACDCK deck does,
+  character for character.  On the CBT tape every member now gets
+  through the preprocessor but for @HEXCHAR (a string of all 256
+  EBCDIC codes, for MVS alone) and the members it includes that the
+  tape does not have; the tape's macros needed STATEMENT procedures
+  with keyword arguments, a variable passed by reference, IF ... ELSE
+  chains through DO groups, and %INCLUDE of a list.  Of its 716
+  programs the commonest refusal is now `DEFAULT` (145), then the
+  Checkout compiler's `HALT` (110: ABE is built CHECK(YES)).  Rosetta:
+  Compile_time_calculation-1 and Boolean_values-2 run (Iron Spring
+  runs neither).
+- **P9b, DEFAULT** -- `DEFAULT RANGE(...)/DESCRIPTORS ... VALUE(...)`
+  (GC33-0009); PL/I (F) does not have it.
+- **P9c, the corpus as a gate** -- a cbt.py beside corpus.py: every
+  member compiled, verdicts held; what a program needs that the tape
+  lacks (its own %INCLUDE members, MVS service routines) named.  More
+  than one external procedure in a source was on the first list; the
+  118 turned out to be preprocessor procedures, so it waits until a
+  program needs it.
 
 ## Names
 

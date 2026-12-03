@@ -1345,6 +1345,11 @@ static Ast *p_proc(int line, char **lbl, int nlbl) {
             adv(); s->flags |= F_RECURSIVE;
         } else if (is_kw("NONRECURSIVE")) {
             adv();
+        } else if (is_kw("REORDER") || is_kw("ORDER")) {
+            /* the Optimizer's: may it move code across statements --
+             * a hint, a G program's meaning the same either way */
+            p_beyond("REORDER and ORDER are IBM's, not Subset G");
+            adv();
         } else if (is_kw("RETURNS")) {
             adv();
             s->ret = p_returns();

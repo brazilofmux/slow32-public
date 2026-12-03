@@ -84,9 +84,17 @@ call through one passes the link where a call to an internal procedure
 does.  An external procedure, which takes no link, is reached through
 a thunk the compilation taking its value adds (`pli.thunk.NAME`).
 
-The program's source has no margins: a line is read whole.  PL/I (F)
-reads columns 2-72; tools/plfrun shifts a source right one column for
-it.
+The program's source has no margins by default: a line is read whole.
+PL/I (F) reads columns 2-72; tools/plfrun shifts a source right one
+column for it.  `--margins=L,R` (pli and compile.sh) reads card images
+as IBM does: columns L-R of each record are the text, and the records
+run on without a break -- a string or an identifier may go on from
+column 72 into column 2 of the next card, and a string's blanks to
+column 72 are its own.  `--margins=2,72` for F-format sources,
+`--margins=10,100` for V-format (eight-digit numbers in columns 1-8).
+Included text is read the same way; `*PROCESS` is then looked for in
+the column before L too.  A column is a character (the not sign in
+UTF-8 is one).  Errors name the record a line began in.
 
 ## Conditions: choices within G
 
@@ -148,6 +156,48 @@ it.
   or not, or a string).
 
 
+## The preprocessor (P9a): beyond G
+
+The user's ruling of 2026-12-02, for the CBT tape's programs
+(docs/plans/pli.md, P9): IBM's compile-time facilities, which G leaves
+out but for %INCLUDE.  Not a spelling of something G has -- a feature,
+taken because a G program, having no % statements but %INCLUDE, means
+what it meant.  `--strict` refuses every % statement but %INCLUDE.  The
+texts: PL/I (F)'s (GC28-8201-4 ch. 16), the Optimizer's (GC33-0009
+ch. 16), and the STATEMENT option and keyword arguments (SC26-3114
+ch. 18).  The oracle: PL/I (F)'s MACDCK deck on TK5, the preprocessed
+text itself (`pli --pp` writes ours); tests/p9 holds pli370's probes.
+
+- It works on characters, as IBM's does.  A replaced name comes out
+  with a blank before and after; a FIXED value as eight characters,
+  right-aligned (FIXED DECIMAL(5,0) to CHARACTER); an argument written
+  in text is that text, its own replacements made -- TWICE(D), D being
+  'Q', passes ' Q ', whose LENGTH is 3.  Strings and comments are not
+  scanned.
+- %DECLARE (CHARACTER, FIXED, ENTRY, BUILTIN; factored lists) activates
+  a name with RESCAN; %ACTIVATE name [RESCAN|NORESCAN] and %DEACTIVATE.
+  % assignment, %IF/%THEN/%ELSE (each unit a % statement or a %DO
+  group), %DO; and %DO i = m1 [TO m2] [BY m3];, %END, %GO TO and %
+  labels, %null.  A %PROCEDURE's statements have no %: DECLARE,
+  assignment, IF, DO, GO TO (to a label in the procedure), RETURN(e).
+- A procedure is invoked in text only when its name is active; with
+  STATEMENT, by keyword too -- GEN TYPE(X) NAME(Y); -- the reference
+  ending at a ; that is not kept.  More arguments than parameters are
+  ignored; fewer leave the rest null or 0.  From a % statement, a
+  variable passed alone, its type the parameter's, is passed itself: an
+  assignment to the parameter assigns the caller's variable (the CBT
+  tape's command parsers move their cursors so).
+- Built-ins SUBSTR, INDEX, LENGTH, COUNTER ('00001' and on),
+  COMPILETIME (DD MMM YY HH.MM.SS, the compile's), PARMSET ('0'B:
+  there is no compile-time PARM).  FIXED arithmetic is in a C long, not
+  held to five digits.
+- %INCLUDE takes IBM's list of names and ddname(member), the member
+  the name looked for; %PAGE, %SKIP, %PRINT, %NOPRINT, %CONTROL, %NOTE
+  and %PROCESS do nothing.  %REPLACE is a name always replaced, without
+  rescanning, by its constant.
+- An error in included text names the %INCLUDE's line and, after it,
+  the member and its own line.
+
 ## Beyond G
 
 pli takes some PL/I that is not Subset G (since P7, 2026-12-01).  The
@@ -162,7 +212,9 @@ tests/refuse's `STRICT EXPECT:` tests hold both behaviours.
 
 | Taken | G's spelling | Meaning |
 |---|---|---|
-| `*PROCESS ...;` in column 1, `%PROCESS ...;` | none (a compiler's options) | ignored, the line kept for its number |
+| `*PROCESS ...;` in column 1, `%PROCESS ...;` (blanks after the `*` or `%` allowed) | none (a compiler's options) | ignored, the line kept for its number |
+| `REORDER`, `ORDER` after a PROCEDURE's parameters | none (the Optimizer's hints) | ignored |
+| `%INCLUDE A, B;`, `%INCLUDE SYSLIB(A);` | `%INCLUDE A; %INCLUDE B;` | the same; the member is the name |
 | `DO FOREVER;` | `DO LOOP;` | the same |
 | `PUT (list);`, `GET (list);` | `PUT LIST (list);` | LIST understood when a data list follows PUT or GET at once; `PUT SKIP (n)` is still SKIP(n) |
 | `A, B, ... = e;` | one assignment each | full PL/I's: scalar targets' addresses, then e once, then each target its own conversion of it; an array or structure among them only with a constant e |
