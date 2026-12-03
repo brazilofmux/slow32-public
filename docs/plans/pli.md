@@ -490,7 +490,16 @@ each documented in pli/docs/impl.md.
   Compile_time_calculation-1 and Boolean_values-2 run (Iron Spring
   runs neither).
 - **P9b, DEFAULT** -- `DEFAULT RANGE(...)/DESCRIPTORS ... VALUE(...)`
-  (GC33-0009); PL/I (F) does not have it.
+  (GC33-0009); PL/I (F) does not have it.  (2026-12-02) Done, with
+  SYSTEM, and HALT before it (a null statement, the user's ruling:
+  ABE is built for the Checkout compiler).  On the tape no program
+  stops at DEFAULT now, nor at HALT; what the 259 then met is their
+  next wall: null parameter descriptors (`ENTRY(,FIXED)`), binary
+  constants (`INIT(1B)`), string repetition factors (`(130)'X'`),
+  REFER beyond G's one-per-structure.  Not taken: INITIAL in a rule,
+  RETURNS by DEFAULT (no program on the tape needs it), two rules of
+  one block giving one attribute differently (the first listed wins;
+  neither manual says).
 - **P9c, the corpus as a gate** -- a cbt.py beside corpus.py: every
   member compiled, verdicts held; what a program needs that the tape
   lacks (its own %INCLUDE members, MVS service routines) named.  More

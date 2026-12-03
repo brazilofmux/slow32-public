@@ -200,6 +200,40 @@ text itself (`pli --pp` writes ours); tests/p9 holds pli370's probes.
 - An error in included text names the %INCLUDE's line and, after it,
   the member and its own line.
 
+## DEFAULT (P9b): beyond G
+
+Full PL/I's DEFAULT statement, which G leaves out (App. D), as the
+Optimizer and PL/I for MVS & VM have it (GC33-0009-3, 81-83; SC26-3114,
+151-156): taken for the CBT tape, where 259 programs begin with
+`DFT RANGE(*) FIXED BIN VALUE(FIXED BIN(31,0));` or the like.
+`--strict` refuses it, and SYSTEM.
+
+- `DEFAULT spec, ...;` -- a spec `RANGE(*)`, `RANGE(A:J)`, `RANGE(ABC)`
+  (names that begin so), several in one RANGE, or `DESCRIPTORS`; or
+  `(spec, ...) attributes`, those factored onto each.  The attributes,
+  and `VALUE(FIXED BIN(31), CHAR(10), AREA(2000), ...)`.
+- A rule only completes: what a declaration gives is never changed, and
+  SYSTEM in a declaration takes no rule at all.  The data type of a
+  variable, a parameter, a member or a parameter descriptor with at
+  least one attribute (DESCRIPTORS); the storage class (AUTOMATIC,
+  STATIC, BASED(p)), scope and alignment of a level-1 variable that is
+  no parameter; then VALUE's precision, string length or area size for
+  a type that has none.  A rule with BUILTIN makes a name declared
+  without attributes a built-in.
+- A block's rules hold for it and the blocks within, wherever in it
+  they stand; a block with a rule that takes a name holds that name
+  alone -- its container's rules are not added (SC26-3114's "the range
+  ... is reduced").  Within one block every rule that takes a name
+  applies; where two give one attribute differently the first listed
+  wins (neither manual says).
+- What a declaration still lacks after the rules is completed as
+  without DEFAULT: G's base BINARY (4.5.5.3 Step 2.1), not IBM's
+  DECIMAL, so `DFT RANGE(*) VALUE(FIXED BIN(31))` makes `DCL I FIXED;`
+  FIXED BINARY(31) here and FIXED DECIMAL(5) under IBM's compilers.
+- Not taken: INITIAL in a rule, RETURNS by DEFAULT, names declared by
+  no DECLARE (G declares every name).  A label on DEFAULT is a null
+  statement's.
+
 ## Beyond G
 
 pli takes some PL/I that is not Subset G (since P7, 2026-12-01).  The
