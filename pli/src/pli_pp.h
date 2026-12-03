@@ -111,7 +111,9 @@ static void margins_apply(char *src, int n, PPOut *o) {
     char rec[1024];
     int rl;
     int first;
+    int full;       /* the record before was not blank in column R */
     po_init(o, 1, 1);
+    full = 0;
     i = 0;
     line = 1;
     instr = 0;
@@ -146,11 +148,12 @@ static void margins_apply(char *src, int n, PPOut *o) {
             }
         }
         if (!first) {
-            /* the break before this record: none within a string or a
-             * token, else a line break */
+            /* the break before this record: none within a string, or
+             * within a name that reaches column R and goes on in L;
+             * else a line break */
             int prev;
             prev = o->n > 0 ? (unsigned char)o->s[o->n - 1] : ' ';
-            if (instr || (pp_idchar(prev) && rl > 0 && pp_idchar((unsigned char)rec[0])))
+            if (instr || (full && pp_idchar(prev) && rl > 0 && pp_idchar((unsigned char)rec[0])))
                 ;
             else
                 po_nl(o, line);
@@ -167,6 +170,7 @@ static void margins_apply(char *src, int n, PPOut *o) {
             } else if (c == '\'') instr = 1;
             else if (c == '/' && k + 1 < rl && rec[k + 1] == '*') { incmt = 1; k++; }
         }
+        full = rl > 0 && rec[rl - 1] != ' ';
         /* trailing blanks off, but not a string's that runs on */
         if (!instr) while (rl > 0 && rec[rl - 1] == ' ') rl--;
         po_puts(o, rec, rl);
