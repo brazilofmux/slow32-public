@@ -10,7 +10,13 @@ switch, break and continue, and calls between the generated functions;
 in the wide profile also doubles, some held in locals across statements
 and calls, and changed through a union the way C libraries write fabs and
 copysign (one word kept, the other made new: selfhost ISSUES-113's shape,
-though 10,000 programs did not re-find it -- ffuzz.py did).  main prints
+though 10,000 programs did not re-find it -- ffuzz.py did); and two-
+dimensional arrays with pointers to their rows, spelled every way C
+allows -- T (*p)[N], a pointer to an array typedef, a pointer-to-array
+typedef, an array parameter -- with long long, unsigned, unsigned short
+and long elements (selfhost ISSUES-124: fe * for typedef long fe[16]
+was a long **, and long rows were int, with every gate here green,
+because nothing generated the shape).  main prints
 one line per call.  The program is built with clang (the oracle) and with
 stage08's cc.s32x, both run under the reference-speed emulator, and the
 outputs must match.  The oracle is built with -ffp-contract=off: stage08
@@ -66,6 +72,8 @@ class Fn:
         self.body = []          # statements
         self.ret = None         # expression
         self.dlocals = []       # double locals, live across statements and calls
+        self.mats = []          # (name, row kind): a local array of 4 rows
+        self.rptrs = []         # (name, row kind, row offset): a pointer to a row of a mat
 
 
 PROFILE = 'wide'     # 'narrow': scalars, local arrays and counted loops only
@@ -81,6 +89,7 @@ class Gen:
         self.loop_nest = 0
         self.cur = None
         self.nloop = 0
+        self.in_row = False     # inside a row read's subscripts: no more of them
 
     # -- expressions
     def leaf(self):
@@ -106,6 +115,8 @@ class Gen:
             return ('deref', r.choice(f.ptrs))
         if c < 0.80 and f.structs:
             return ('fld', r.choice(f.structs), r.choice('abcd'))
+        if c < 0.88 and (f.mats or f.rptrs) and not self.in_row:
+            return self.rowread()
         if f.locals:
             return ('v', r.choice(f.locals)[0])
         return ('k', r.randrange(1 << 16))
@@ -170,9 +181,38 @@ class Gen:
         u4 = [a for a in f.arrays if a[1] == 'unsigned' and a[2] >= 4] + [('ga', 'unsigned', 8)]
         if c < 0.90:
             return ('sum4', r.choice(u4)[0])
+        if f.rptrs and r.random() < 0.5:
+            p = r.choice(f.rptrs)
+            if r.random() < 0.5:
+                return ('rsum', p[0], p[1], p[2])
+            return ('rsz', p[0])
+        if r.random() < 0.3:
+            return ('rpmix', self.expr(d - 1), self.expr(d - 1))
         if f.structs:
             return ('shash', r.choice(f.structs))
         return ('sum4', 'ga')
+
+    def rowread(self):
+        """An element of a 2-D array: of a local one, through a pointer to
+        one of its rows in any of C's spellings, or of the read-only
+        globals through their row pointers."""
+        self.in_row = True
+        try:
+            return self.rowread1()
+        finally:
+            self.in_row = False
+
+    def rowread1(self):
+        r = self.r
+        f = self.cur
+        c = r.random()
+        if f.rptrs and c < 0.55:
+            p = r.choice(f.rptrs)
+            return ('rx', p[0], p[1], p[2], r.randrange(3), self.expr(1), self.expr(1))
+        if f.mats and c < 0.85:
+            m = r.choice(f.mats)
+            return ('mx', m[0], m[1], self.expr(1), self.expr(1))
+        return ('gx', r.choice(['gmp', 'glp']), self.expr(1), self.expr(1))
 
     def dexpr(self, d):
         r = self.r
@@ -287,11 +327,28 @@ class Gen:
             return ('scopy', a, b)
         if c < 0.46 and f.structs:
             return ('smix', r.choice(f.structs), r.choice(f.structs), self.expr(2))
+        if c < 0.62 and (f.mats or f.rptrs):
+            return self.rowstore()
         if c < 0.70 and self.loop_nest < 2:
             return self.wloop()
         if c < 0.80:
             return ('goto', self.cond())
         return ('asg', '=', self.lvalue(), self.expr())
+
+    def rowstore(self):
+        r = self.r
+        f = self.cur
+        op = r.choice(['=', '+=', '^=', '='])
+        if f.rptrs and (not f.mats or r.random() < 0.6):
+            p = r.choice(f.rptrs)
+            same = [m for m in f.mats if m[1] == p[1]]
+            if same and r.random() < 0.2:
+                # point it at another array of its kind, the same row
+                return ('rre', p[0], r.choice(same)[0], p[2], r.randrange(2))
+            return ('rset', op, p[0], p[1], p[2], r.randrange(3), self.expr(1), self.expr(1),
+                    self.expr(2))
+        m = r.choice(f.mats)
+        return ('mset', op, m[0], m[1], self.expr(1), self.expr(1), self.expr(2))
 
     def ptarget(self):
         """Something an unsigned * may point at, valid for the whole call."""
@@ -353,6 +410,12 @@ class Gen:
             f.ptrs.append('q%d' % k)
         if self.wide_on and r.random() < 0.5:
             f.dlocals = ['dl0', 'dl1']
+        if self.wide_on and r.random() < 0.4:
+            for k in range(r.randrange(1, 3)):
+                f.mats.append(('m%d' % k, r.choice(sorted(ROWK))))
+            for k in range(r.randrange(0, 3)):
+                m = r.choice(f.mats)
+                f.rptrs.append(('r%d' % k, m[1], r.randrange(4)))
         f.locals = [(n, t, self.expr(2)) for (n, t, _) in f.locals]
         f.body = self.stmts(r.randrange(2, 7))
         f.ret = self.expr()
@@ -448,7 +511,34 @@ def rx(e):
         return 'sum4(%s)' % e[1]
     if k == 'shash':
         return 'shash(%s)' % e[1]
+    if k == 'mx':
+        return '(unsigned)%s[(%s) & 3u][(%s) %% %du]' % (e[1], rx(e[3]), rx(e[4]), ROWK[e[2]][1])
+    if k == 'rx':
+        return '(unsigned)%s' % rrow(e[1], e[2], e[3], e[4], e[5], e[6])
+    if k == 'gx':
+        cols = 4 if e[1] == 'gmp' else 6
+        return '(unsigned)%s[(%s) %% 3u][(%s) %% %du]' % (e[1], rx(e[2]), rx(e[3]), cols)
+    if k == 'rsum':
+        return 'rsum_%s(%s, %d)' % (e[2], e[1], 4 - e[3])
+    if k == 'rsz':
+        return ('(unsigned)(sizeof *%s + sizeof %s[0][0] * 3u + '
+                '(unsigned)((char *)(%s + 1) - (char *)%s))' % (e[1], e[1], e[1], e[1]))
+    if k == 'rpmix':
+        return 'rpmix(%s, %s)' % (rx(e[1]), rx(e[2]))
     raise ValueError(k)
+
+
+def rrow(p, kind, off, form, i, j):
+    """Element [i][j] of the rows p points to, p's row off of 4: as
+    p[i][j], (*(p + i))[j] or (p + i)[0][j]."""
+    n = 4 - off
+    ri = '(%s) %% %du' % (rx(i), n)
+    cj = '(%s) %% %du' % (rx(j), ROWK[kind][1])
+    if form == 1:
+        return '(*(%s + %s))[%s]' % (p, ri, cj)
+    if form == 2:
+        return '(%s + %s)[0][%s]' % (p, ri, cj)
+    return '%s[%s][%s]' % (p, ri, cj)
 
 
 def rd(e):
@@ -507,7 +597,52 @@ static struct S smix(struct S x, unsigned k) {
     return x;
 }
 static unsigned shash(struct S x) { return x.a ^ x.b ^ ((unsigned)x.c << 8) ^ (unsigned)(x.d >> 7); }
+typedef unsigned long long fe[4];
+typedef unsigned short hrow[3];
+typedef long (*lrowp)[6];
+static fe gm[4] = { { 1u, 2u, 3u, 4u }, { 5u, 6u, 7u, 8u }, { 0x123456789ull, 10u, 11u, 12u },
+                    { 13u, 14u, 15u, 0xfedcba987ull } };
+static long gl[4][6] = { { 1, -2, 3, -4, 5, -6 }, { 7, 8, 9, 10, 11, 12 },
+                         { -13, 14, -15, 16, -17, 18 }, { 19, 20, 21, 22, 23, 24 } };
+static fe *gmp = gm + 1;
+static lrowp glp = &gl[1];
+struct RP { fe *a; long (*b)[6]; };
+static unsigned rpmix(unsigned i, unsigned j) {
+    struct RP s;
+    s.a = gm;
+    s.b = gl + 1;
+    return (unsigned)s.a[i & 3u][j & 3u] ^ (unsigned)s.b[(i >> 2) % 3u][j % 6u] ^
+           (unsigned)(sizeof *s.a + sizeof s.b[0]);
+}
+static unsigned rsum_fe(fe *p, int n) {
+    unsigned long long t = 0; int i, j;
+    for (i = 0; i < n; i++) for (j = 0; j < 4; j++) t = t * 3u + p[i][j];
+    return (unsigned)(t ^ (t >> 32));
+}
+static unsigned rsum_u5(unsigned p[][5], int n) {
+    unsigned t = 0; int i, j;
+    for (i = 0; i < n; i++) for (j = 0; j < 5; j++) t = t * 5u + p[i][j];
+    return t;
+}
+static unsigned rsum_hr(hrow p[4], int n) {
+    unsigned t = 0; int i, j;
+    for (i = 0; i < n; i++) for (j = 0; j < 3; j++) t = t * 7u + (*(p + i))[j];
+    return t;
+}
+static unsigned rsum_l6(lrowp p, int n) {
+    unsigned t = 0; int i, j;
+    for (i = 0; i < n; i++) for (j = 0; j < 6; j++) t = t * 9u + (unsigned)p[i][j];
+    return t;
+}
 '''
+# The row kinds: element type, row length, a 4-row array's declaration and
+# a pointer to one of its rows' -- each kind spelled differently.
+ROWK = {
+    'fe': ('unsigned long long', 4, 'fe %s[4]', 'fe *%s'),
+    'u5': ('unsigned', 5, 'unsigned %s[4][5]', 'unsigned (*%s)[5]'),
+    'hr': ('unsigned short', 3, 'hrow %s[4]', 'hrow *%s'),
+    'l6': ('long', 6, 'long %s[4][6]', 'lrowp %s'),
+}
 
 
 def rlv(lv, types):
@@ -608,6 +743,16 @@ def rs(s, ind, out, types):
             out.append('%s} while (%s < %d && %s);' % (p, v, lim, rx(cond)))
     elif k == 'goto':
         out.append('%sif (%s) goto done;' % (p, rx(s[1])))
+    elif k == 'mset':
+        _, op, m, kind, i, j, e = s
+        out.append('%s%s[(%s) & 3u][(%s) %% %du] %s (%s)%s;' %
+                   (p, m, rx(i), rx(j), ROWK[kind][1], op, ROWK[kind][0], rx(e)))
+    elif k == 'rset':
+        _, op, ptr, kind, off, form, i, j, e = s
+        out.append('%s%s %s (%s)%s;' % (p, rrow(ptr, kind, off, form, i, j), op, ROWK[kind][0], rx(e)))
+    elif k == 'rre':
+        _, ptr, m, off, form = s
+        out.append('%s%s = %s;' % (p, ptr, ('%s + %d' if form else '&%s[%d]') % (m, off)))
     else:
         raise ValueError(k)
 
@@ -640,6 +785,11 @@ def render(fns, calls):
             out.append('    %s %s = 0;' % (t, n))
         for (n, t, sz) in f.arrays:
             out.append('    %s %s[%d];' % (t, n, sz))
+        for (n, kind) in f.mats:
+            out.append('    %s;' % (ROWK[kind][2] % n))
+        for (n, kind, off) in f.rptrs:
+            m = [x for x in f.mats if x[1] == kind][0][0]
+            out.append('    %s = %s + %d;' % (ROWK[kind][3] % n, m, off))
         for n in f.structs:
             out.append('    struct S %s;' % n)
         for n in f.ptrs:
@@ -648,6 +798,10 @@ def render(fns, calls):
             out.append('    double dl0 = -487.0 + (double)(p0 & 7u), dl1 = 150.53;')
         for (n, t, sz) in f.arrays:
             out.append('    { int z; for (z = 0; z < %d; z++) %s[z] = (%s)(z * 37u + %du); }' % (sz, n, t, sz))
+        for i, (n, kind) in enumerate(f.mats):
+            out.append('    { int z, y; for (z = 0; z < 4; z++) for (y = 0; y < %d; y++) '
+                       '%s[z][y] = (%s)(z * 131u + y * 7u + %du); }' %
+                       (ROWK[kind][1], n, ROWK[kind][0], 17 * i + 3))
         for i, n in enumerate(f.structs):
             out.append('    %s.a = %du; %s.b = %du; %s.c = %du; %s.d = %dull;' %
                        (n, 1000 + i, n, 77 + i, n, 5 + i, n, 0x123456789 * (i + 1)))
@@ -784,6 +938,10 @@ def sequence(stmts):
         elif k == 'dasg':
             (e,) = full_expr(s[2])
             s = ('dasg', s[1], e)
+        elif k == 'mset':
+            s = s[:4] + full_expr(*s[4:7])
+        elif k == 'rset':
+            s = s[:6] + full_expr(*s[6:9])
         out.append(s)
     return out
 
@@ -964,6 +1122,7 @@ def with_fn(fns, fi, **kw):
             g = Fn(f.name, f.nparams)
             g.locals, g.arrays, g.body, g.ret = f.locals, f.arrays, f.body, f.ret
             g.ptrs, g.structs = f.ptrs, f.structs
+            g.dlocals, g.mats, g.rptrs = f.dlocals, f.mats, f.rptrs
             for k, v in kw.items():
                 setattr(g, k, v)
             out.append(g)
@@ -1007,7 +1166,8 @@ def replace_list(body, path, new):
 
 
 EXPR_KINDS = {'bin', 'shl', 'shr', 'sar', 'cmp', 'sel', 'cast', 'div', 'mulhi', 'un', 'call', 'icall', 'addk', 'idx',
-              'w64', 'sgn', 'flt', 'dbits', 'sum4', 'shash', 'deref', 'fld'}
+              'w64', 'sgn', 'flt', 'dbits', 'sum4', 'shash', 'deref', 'fld',
+              'mx', 'rx', 'gx', 'rsum', 'rsz', 'rpmix'}
 
 
 def shrink_tree(t):

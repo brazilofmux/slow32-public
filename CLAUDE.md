@@ -521,7 +521,10 @@ cd ~/slow-32/regression && ./run-local-symbols.sh
 # array indexes, counted loops that the unroller and peeler take, switch,
 # break/continue, calls; in the wide profile also globals, pointers into
 # locals/arrays/fields, structs by value, 64-bit, signed in range, doubles,
-# while/do, goto, calls through function-pointer tables -- with at most one
+# while/do, goto, calls through function-pointer tables, 2-D arrays and
+# pointers to their rows in every spelling (T (*p)[N], fe * for an array
+# typedef, a pointer-to-array typedef, an array parameter; selfhost
+# ISSUES-124 was in that shape) -- with at most one
 # call per full expression and none beside shared memory, C leaving that
 # order open) and requires stage08's output to match clang's at -O2 AND -Os;
 # llc runs with -verify-machineinstrs (a failure is `clang-verify`);
