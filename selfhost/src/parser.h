@@ -8907,6 +8907,26 @@ static void parse_typedef_decl(void) {
             memcpy(nm, lex_str, lex_slen + 1);
             next();
             expect(TK_RPAREN);
+            if (lex_tok == TK_LBRACK && ps_fnptr_nstar > 0) {
+                /* typedef T (*Name)[N]: a pointer to an array, spelled as
+                 * the declared T (*p)[N] is -- T * with the row width,
+                 * which its objects take from the C type (ps_rowptr_cols).
+                 * It was refused. */
+                int k;
+                int sub;
+                int rcty;
+                int cols;
+                cols = ps_inner_dims(0, &sub);
+                rcty = ct_ptr(ps_rows_cty(ps_rowptr_elem_of(cty, ty), cols, sub));
+                k = ps_fnptr_nstar;
+                while (k > 1) { rcty = ct_ptr(rcty); ty = ty + TY_PTR; k = k - 1; }
+                add_typedef(nm, ty + TY_PTR);
+                ps_tdcty[ps_ntypedefs - 1] = rcty;
+                ps_typedef_check();
+                skip_gnu_decl_suffixes();
+                expect(TK_SEMI);
+                return;
+            }
             /* Record the parameter list so a call through this typedef
              * converts i64 args (GitHub issue 41). */
             {
@@ -9438,6 +9458,24 @@ static Node *parse_stmt(void) {
                     next();
                     afpb = ps_parse_fp_params(&afpn);
                     ps_fp_set_ret(afpb, ty);
+                }
+                if (!has_params && lex_tok == TK_LBRACK && !is_static && nstars == 1) {
+                    /* T (*name[N])[M]: an array of N pointers to arrays of
+                     * M, each spelled as T (*p)[M] is (ps_local_rowptr).
+                     * It was refused. */
+                    int rsub;
+                    int rcols;
+                    int rcty;
+                    rcols = ps_inner_dims(0, &rsub);
+                    rcty = ct_ptr(ps_rows_cty(ps_rowptr_elem(ty), rcols, rsub));
+                    if (fpcount < 0) {
+                        p_error("array size required without initializer");
+                        return nd_num(0);
+                    }
+                    add_local_array(nm, ty + TY_PTR, fpcount);
+                    ps_lcty[ps_nlocals - 1] = ct_array(rcty, fpcount);
+                    expect(TK_SEMI);
+                    return nd_block(NULL);
                 }
                 if (!has_params) {
                     while (nstars > 0) {

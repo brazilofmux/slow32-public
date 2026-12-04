@@ -4373,7 +4373,11 @@ tests/test_typedef_array_ptr.c, every shape above with its values and
 sizes; the old compiler refuses it at line 51.  stage08 188/188 with the
 fixed point, SQLite by stage08 byte-identical, C11 probes 0 worse, xbc
 by stage08 87 agree, cfuzz 2,000 x 2 ok, cc-x64's tests, the kit
-differential.
+differential.  (cc-x64's own tests need a Linux cross gcc and were
+skipped on the Mac; it builds.)
 
-Still refused (loudly, "expected token"): `typedef long (*fep)[16];`,
-an array of pointers to arrays `long (*r[3])[16]`, and a cast to fep.
+Refused as well, loudly ("expected token"), and taken since:
+`typedef long (*fep)[16];` (and so a cast to fep), and a block-scope
+array of pointers to arrays, `long (*r[3])[16]` -- each spelled as the
+declared T (*p)[N] is.  A static one, or one at file scope, is still
+refused.

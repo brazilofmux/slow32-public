@@ -5,7 +5,9 @@
  * incompatible pointer types".  And a long element: long (*r)[16]
  * spelled out, a struct member of that type, a global long g[4][16] and
  * an array of a long typedef had int elements in the C type, where a
- * local long q[4][16] kept long, and the two would not meet. */
+ * local long q[4][16] kept long, and the two would not meet.  Last,
+ * typedef long (*fep)[16] and a local array of pointers to arrays,
+ * long (*r[3])[16], which were refused. */
 #include <stdarg.h>
 
 typedef long long fe[16];
@@ -16,6 +18,27 @@ struct L { long (*m)[16]; };
 long lg[4][16];
 lrow lgt[4];
 long (*lgp)[16] = lg;
+typedef long (*fep)[16];
+typedef long (**fepp)[16];
+fep gfp = lg;
+
+static long via_fep(fep p, char *c) {
+    fep r;
+    fepp rr;
+    long (*s)[16];
+    r = p;
+    rr = &r;
+    s = (fep)c;
+    return r[2][3] + (*rr)[1][2] + (long)sizeof *r + s[1][1] + gfp[3][3];
+}
+
+static long via_rows(int i) {
+    long (*r[3])[16];
+    r[0] = lg;
+    r[1] = lg + 1;
+    r[2] = &lg[2];
+    return r[i][1][2] + (long)sizeof r + (long)sizeof *r[1];
+}
 
 struct S { fe *p; int tag; };
 
@@ -120,6 +143,15 @@ int main(void) {
         sl.m = lgt;
         if (lr[1][5] != 15 || lp[3][1] != 31 || sl.m[2][2] != 22 || lgp[3][1] != 31) return 20;
         if (sizeof *lr != 16 * sizeof(long) || sizeof *sl.m != sizeof(lrow)) return 21;
+        lg[2][3] = 1;
+        lg[1][2] = 2;
+        lg[1][1] = 4;
+        lg[3][3] = 8;
+        if (via_fep(lg, (char *)lg) != 1 + 2 + (long)sizeof(lrow) + 4 + 8) return 22;
+        lg[2][2] = 5;
+        lg[3][2] = 7;
+        i = (int)(3 * sizeof(long *) + sizeof(lrow));
+        if (via_rows(0) != 2 + i || via_rows(1) != 5 + i || via_rows(2) != 7 + i) return 23;
     }
     return 0;
 }
