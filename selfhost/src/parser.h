@@ -13,7 +13,6 @@ static int parse_string_literal(void);
 static int parse_const_int(void);
 static int parse_const_unary(void);
 static int pc_hi_of(int lo);
-static int ps_rowptr_cty(int elem_ty, int cols);
 static void ps_local_rows_cty(int li);
 static void next(void);
 static void expect(int tok);
@@ -228,14 +227,30 @@ static int ps_fnptr_cty(int ret_cty) {
     return t;
 }
 
+/* The parsed C type c for an object of machine type ty, past c's array
+ * dimensions: the element of long q[4][16] or of fe q[4] (typedef long
+ * fe[16]) is long, where the machine type alone says int.  -1 when it
+ * does not agree. */
+static int ps_cty_elem_agrees(int c, int ty) {
+    while (c > 0 && ct_is_array(c)) c = ct_baseof(c);
+    if (c > 0 && ct_mty_agrees(c, ty)) return c;
+    return -1;
+}
+
 /* ps_obj_cty without the report: for a type already recorded once. */
 static int ps_cty_quiet(int ty) {
+    int c;
     if (ps_type_cty > 0 && ct_mty_agrees(ps_type_cty, ty)) return ps_type_cty;
+    c = ps_cty_elem_agrees(ps_type_cty, ty);
+    if (c > 0) return c;
     return ct_from_mty(ty, 0);
 }
 
 static int ps_obj_cty(int ty) {
+    int c;
     if (ps_type_cty > 0 && ct_mty_agrees(ps_type_cty, ty)) return ps_type_cty;
+    c = ps_cty_elem_agrees(ps_type_cty, ty);
+    if (c > 0) return c;
     if (ps_cty_check < 0) ps_cty_check = getenv("S12CC_CTY_CHECK") != 0;
     if (ps_cty_check) {
         ps_cty_fallbacks = ps_cty_fallbacks + 1;
@@ -251,6 +266,28 @@ static int ps_obj_cty(int ty) {
         fdputs("\n", 2);
     }
     return ct_from_mty(ty, 0);
+}
+
+/* The element's C type in T (*name)[N], elem_ty its machine type, c the
+ * C type parse_type left: T itself, or -- where the declarator went
+ * through the function-pointer path -- a pointer to a function
+ * returning T, the form that path made of it.  It was built from the
+ * machine type, in which long is int: long (*r)[16] = q, q a local
+ * long q[4][16], was "conversion between incompatible pointer types". */
+static int ps_rowptr_elem_of(int c, int elem_ty) {
+    int f;
+    f = c;
+    while (f > 0 && ct_is_ptr(f)) f = ct_baseof(f);
+    if (f > 0 && ct_is_func(f)) c = ct_baseof(f);
+    if (c > 0 && !ct_is_func(c)) {
+        c = ps_cty_elem_agrees(c, elem_ty);
+        if (c > 0) return c;
+    }
+    return ct_from_mty(elem_ty, 0);
+}
+
+static int ps_rowptr_elem(int elem_ty) {
+    return ps_rowptr_elem_of(ps_type_cty, elem_ty);
 }
 static int ps_type_constp;
 static int ps_skipq_const;
@@ -393,9 +430,10 @@ static int ps_member_cty(int mi) {
     if (!stm_is_arr[mi] && stm_arr_cols[mi] > 0 && ty_is_ptr(stm_type[mi])) {
         /* T (*name)[N]: a pointer to an array of N (its declarator went
          * through the function-pointer path, so the pending C type is a
-         * function pointer's) */
+         * function pointer's, whose return type is T) */
+        t = ps_pending_member_cty > 0 ? ps_pending_member_cty : ps_type_cty;
         ps_pending_member_cty = 0;
-        return ct_ptr(ps_rows_cty(ct_from_mty(ty_deref(stm_type[mi]), 0),
+        return ct_ptr(ps_rows_cty(ps_rowptr_elem_of(t, ty_deref(stm_type[mi])),
                                   stm_arr_cols[mi], stm_arr_sub[mi]));
     }
     if (ps_pending_member_cty > 0 && !stm_is_arr[mi]) {
@@ -455,6 +493,29 @@ static void skip_decl_qualifiers(void) {
     }
 }
 
+
+/* Is C type c an array of a known size?  A pointer to one -- fe * for
+ * typedef int64_t fe[16], or a parameter fe p[4] -- is spelled as a row
+ * pointer is: its machine type the element's pointer, the one an array
+ * typedef already has (elem + TY_PTR), and the row's width beside it
+ * (ps_rowptr_cols).  A star on it added a pointer level, and fe * was
+ * an int64_t **: p[1][2] loaded a pointer, and sizeof *p was 4. */
+static int ps_cty_sized_array(int c) {
+    return c > 0 && ct_is_array(c) && ct_countof(c) > 0 && !ct_runtime_size(c);
+}
+
+/* A variable or member whose C type is a pointer to such an array: its
+ * row width, as T (*name)[N]'s declarator records it, from that type. */
+static void ps_rowptr_cols(Node *n) {
+    int x;
+    if (n->is_array || n->arr_cols > 0 || n->cty <= 0 || !ty_is_ptr(n->ty)) return;
+    if (!ct_is_ptr(n->cty)) return;
+    x = ct_baseof(n->cty);
+    if (!ps_cty_sized_array(x)) return;
+    n->arr_cols = ps_cty_scalars(x);
+    n->arr_sub = ps_cty_sub(x);
+}
+
 /* A declarator's stars after the first: `*` and their qualifiers, onto
  * machine type ty and C type cty (0: rebuild it from ty).  Leaves the
  * C type in ps_type_cty, the count in ps_type_nstar, and in
@@ -465,7 +526,7 @@ static int ps_declarator_stars(int ty, int cty) {
     ps_type_nstar = 0;
     ps_type_constp = 0;
     while (lex_tok == TK_STAR) {
-        ty = ty + TY_PTR;
+        if (!ps_cty_sized_array(ps_type_cty)) ty = ty + TY_PTR;
         next();
         ps_skipq_const = 0;
         ps_skipq_cq = 0;
@@ -2926,7 +2987,8 @@ static int parse_type(void) {
          * tab[0](x) and (*tab)(x) to resolve (GitHub issue 70).  It
          * describes what one [] or unary * yields, and is only ever read
          * through those, so a pointer carrying it is not callable. */
-        ty = ty + TY_PTR; ps_type_arrcount = 0; next();
+        if (!ps_cty_sized_array(ps_type_cty)) ty = ty + TY_PTR;
+        ps_type_arrcount = 0; next();
         ps_type_nstar = ps_type_nstar + 1;
         ps_type_constp = 0;
         ps_type_cty = ct_ptr(ps_type_cty);
@@ -3109,14 +3171,7 @@ static void ps_bind_var(Node *n, int li) {
     n->is_array = ps_larr[li];
     n->arr_cols = ps_lcols[li];
     n->arr_sub = ps_lsub[li];
-}
-
-/* The C type of T (*name)[cols]: a pointer to an array of cols T.  The
- * element is built from its machine type: what parse_type left in
- * ps_type_cty is the declarator's function-pointer type by now, and it
- * "agrees" with int. */
-static int ps_rowptr_cty(int elem_ty, int cols) {
-    return ct_ptr(ct_array(ct_from_mty(elem_ty, 0), cols));
+    ps_rowptr_cols(n);
 }
 
 /* A local T (*name)[N] = ...;, the cursor on the `[`: a pointer to an
@@ -3143,7 +3198,7 @@ static Node *ps_local_rowptr(char *nm, int ty, int nstars, int is_static) {
     li = ps_nlocals - 1;
     ps_lcols[li] = nstars == 1 ? cols : 0;
     ps_lsub[li] = nstars == 1 ? ps_dims_sub : 0;
-    rcty = ct_ptr(ps_rows_cty(ct_from_mty(ty, 0), cols, ps_dims_sub));
+    rcty = ct_ptr(ps_rows_cty(ps_rowptr_elem(ty), cols, ps_dims_sub));
     while (nstars > 1) { rcty = ct_ptr(rcty); nstars = nstars - 1; }
     ps_lcty[li] = rcty;
     if (lex_tok != TK_ASSIGN) {
@@ -3173,7 +3228,7 @@ static int ps_param_rowptr(Node *p, int pty) {
     nst = ps_fnptr_nstar;
     if (nst < 1) nst = 1;
     pcols = ps_inner_dims(0, &ps_dims_sub);   /* T (*name)[M][K]: rows of rows */
-    cty = ct_ptr(ps_rows_cty(ct_from_mty(pty, 0), pcols, ps_dims_sub));
+    cty = ct_ptr(ps_rows_cty(ps_rowptr_elem(pty), pcols, ps_dims_sub));
     k = nst;
     while (k > 1) { cty = ct_ptr(cty); k = k - 1; }
     pty = pty + nst * TY_PTR;
@@ -3312,11 +3367,15 @@ static int ps_global_cty(int ty, int size_bytes) {
         /* the declaration's C type is the array, or its pointer form:
          * either way its base is the element -- static H tab[4], H a
          * function-pointer typedef, had int elements */
-        if (ps_type_cty > 0 && (ct_is_ptr(ps_type_cty) || ct_is_array(ps_type_cty)) &&
-            ct_mty_agrees(ct_baseof(ps_type_cty), ty_deref(ty)))
+        elem = -1;
+        if (ps_type_cty > 0 && (ct_is_ptr(ps_type_cty) || ct_is_array(ps_type_cty))) {
+            /* past every dimension: long q[4][16]'s rows were int's,
+             * the machine type's, when only one was stripped */
             elem = ct_baseof(ps_type_cty);
-        else
-            elem = ps_obj_cty(ty_deref(ty));
+            while (ct_is_array(elem)) elem = ct_baseof(elem);
+            if (!ct_mty_agrees(elem, ty_deref(ty))) elem = -1;
+        }
+        if (elem < 0) elem = ps_obj_cty(ty_deref(ty));
         return ct_array(elem, esz > 0 ? size_bytes / esz : -1);
     }
     return ps_obj_cty(ty);
@@ -4145,7 +4204,7 @@ static int ps_parse_param_dims(int *pty) {
     /* the dimensions after the first make the row it points to, with
      * the strides below in ps_dims_sub past two dimensions */
     cols = ps_inner_dims(0, &ps_dims_sub);
-    *pty = *pty + TY_PTR;
+    if (!ps_cty_sized_array(ps_type_cty)) *pty = *pty + TY_PTR;
     /* the C type too: a parameter declared as an array is a pointer to
      * its element, a row for T a[][M] (6.7.6.3p7) */
     if (cols > 0) ps_type_cty = ct_ptr(ps_rows_cty(ps_type_cty, cols, ps_dims_sub));
@@ -4478,27 +4537,14 @@ static int ps_abstract_dims(int elem) {
  * opaque pointer here; T (*)[N]... is a pointer to an array, one pointer
  * wide (the [N] was left for sizeof to multiply: sizeof(int (*)[3]) was
  * 12, W11).  Its machine type is a pointer to the element; the C type
- * says how far p[1] is from p, and ps_rowptr_value gives a value of it
- * the row width and strides a declared T (*p)[N]... has. */
-static int ps_abs_rowptr;
-
-/* n, a value whose C type the cast or va_arg just read: when that is a
- * pointer to an array, the elements one step moves (arr_cols) and the
- * strides below (arr_sub), so n[i] is a row as p[i] is on a declared
- * pointer to an array.  Refused until 2026-10-30. */
-static void ps_rowptr_value(Node *n) {
-    int x;
-    if (!ps_abs_rowptr || n->cty <= 0 || !ct_is_ptr(n->cty)) return;
-    x = ct_baseof(n->cty);
-    if (!ct_is_array(x) || ps_cty_scalars(x) <= 0) return;
-    n->arr_cols = ps_cty_scalars(x);
-    n->arr_sub = ps_cty_sub(x);
-}
+ * says how far p[1] is from p, and ps_rowptr_cols gives a value of it
+ * (a cast's, va_arg's) the row width and strides a declared T (*p)[N]...
+ * has -- (int (*)[4])p, and (fe *)p for an array typedef fe.  Refused
+ * until 2026-10-30. */
 
 static int ps_abstract_fnptr(int ty) {
     int nstar;
     int ndim;
-    ps_abs_rowptr = 0;
     if (lex_tok != TK_LPAREN) return ty;
     next();
     if (lex_tok != TK_STAR) { p_error("expected * in abstract declarator"); return ty; }
@@ -4515,7 +4561,6 @@ static int ps_abstract_fnptr(int ty) {
     if (lex_tok == TK_LBRACK) {
         ps_type_cty = ps_abstract_dims(ps_type_cty);
         ty = ty + TY_PTR * nstar;
-        ps_abs_rowptr = 1;
     } else {
         if (lex_tok == TK_LPAREN) { next(); p_skip_to_rparen(); }
         /* the C type: that many pointers to a function returning the
@@ -6919,7 +6964,6 @@ static Node *ps_c11_primary(void) {
 static Node *parse_primary(void) {
     int cast_cty;
     int cast_vol;
-    int cast_rowptr;
     Node *n;
     int v;
     int ty;
@@ -7038,6 +7082,7 @@ static Node *parse_primary(void) {
                 n->is_array = ps_larr[li];
                 n->arr_cols = ps_lcols[li];
                 n->arr_sub = ps_lsub[li];
+                ps_rowptr_cols(n);
             } else {
                 n = nd_var(nm, ps_loff[li], ps_ltype[li]);
                 ps_var_vol(n, ps_ltype[li], ps_larr[li], ps_lvolb[li], ps_lvolp[li]);
@@ -7064,6 +7109,7 @@ static Node *parse_primary(void) {
             n->is_array = (ps_gsize[gi] > 0) ? 1 : 0;
             n->arr_cols = ps_gcols[gi];
             n->arr_sub = ps_gsub[gi];
+            ps_rowptr_cols(n);
             if (ps_gfpbase[gi] >= 0) {
                 n->is_fnptr = 1;
                 n->val = ps_gfpbase[gi];
@@ -7109,7 +7155,7 @@ static Node *parse_primary(void) {
             n->lhs = arg;
             n->ty = ty;
             n->cty = ps_type_cty;   /* va_arg(ap, fnptr_t) was an int */
-            ps_rowptr_value(n);
+            ps_rowptr_cols(n);
             return n;
         }
 
@@ -7301,7 +7347,6 @@ static Node *parse_primary(void) {
                 if (arr_count > 0 && ps_cl_cols > 0) arr_count = arr_count * ps_cl_cols;
             }
             ty = ps_abstract_fnptr(ty);   /* (int (**)(sqlite3_vtab *))p */
-            cast_rowptr = ps_abs_rowptr;
             cast_cty = ps_type_cty;       /* before the operand runs parse_type again */
             skip_decl_qualifiers();
             expect(TK_RPAREN);
@@ -7313,8 +7358,7 @@ static Node *parse_primary(void) {
             n = nd_cast(n, ty);
             n->cty = cast_cty;
             if (cast_vol && ty_is_ptr(ty)) n->is_volptr = 1;   /* (volatile u8 *)REG */
-            ps_abs_rowptr = cast_rowptr;
-            ps_rowptr_value(n);         /* (int (*)[4])p: a pointer to rows */
+            ps_rowptr_cols(n);          /* (int (*)[4])p: a pointer to rows */
             return n;
         }
         n = parse_expr();
@@ -7521,6 +7565,7 @@ static Node *parse_postfix_from(Node *n) {
             n->is_fnptr = stm_isfp[mi];
             n->arr_cols = stm_arr_cols[mi];
             n->arr_sub = stm_arr_sub[mi];
+            ps_rowptr_cols(n);
         } else if (lex_tok == TK_ARROW) {
             next();
             if (lex_tok != TK_IDENT) {
@@ -7551,6 +7596,7 @@ static Node *parse_postfix_from(Node *n) {
             n->is_fnptr = stm_isfp[mi];
             n->arr_cols = stm_arr_cols[mi];
             n->arr_sub = stm_arr_sub[mi];
+            ps_rowptr_cols(n);
         } else if (lex_tok == TK_INC) {
             next();
             pi = nd_new(ND_POST_INC);
@@ -8436,6 +8482,7 @@ static Node *ps_file_compound_literal(int ty, int arr_count) {
     n->is_array = arr_count != 0;
     n->arr_cols = ps_gcols[gi];
     n->arr_sub = ps_gsub[gi];
+    ps_rowptr_cols(n);
     return n;
 }
 
@@ -10052,7 +10099,7 @@ static void ps_global_rowptr(char *nm, int ty, int is_static, int is_extern) {
     else           idx = add_defined_global(nm, ty + TY_PTR, 0);
     if (is_static) ps_glocal[idx] = 1;
     ps_set_gcols(idx, cols);
-    ps_gcty[idx] = ct_ptr(ps_rows_cty(ct_from_mty(ty, 0), cols, ps_gsub[idx]));
+    ps_gcty[idx] = ct_ptr(ps_rows_cty(ps_rowptr_elem(ty), cols, ps_gsub[idx]));
     if (lex_tok == TK_ASSIGN) {
         next();
         ps_scalar_global_init(idx, ty + TY_PTR);

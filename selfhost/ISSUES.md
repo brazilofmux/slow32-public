@@ -4341,3 +4341,39 @@ follows.  tests/test_dim_leading_num.c holds every operator, a leading
 number in a VLA's bound, a two-dimensional and an initialised one;
 the old compiler refuses it.  stage08 187/187 with the fixed point,
 SQLite by stage08 byte-identical, the C11 probes 0 worse.
+
+### 124. [RESOLVED 2026-12-03] A pointer to an array typedef was a pointer to a pointer: wrong code, silently; and long rows were int
+
+Two defects, found from outside (a typedef int64_t fe[16] with fe p[4]
+point parameters), both in the C types of pointers to arrays.
+
+**fe * was elem \*\*.**  An array typedef's machine type is elem +
+TY_PTR, and a star on it added another level, so with typedef long fe[16]
+`fe *p` and a parameter `fe p[4]` were long **: p[2][3] loaded a word
+from p + 8 and then read through it, sizeof *p was 4, and nothing was
+said -- the C type was right, and "conversion between incompatible
+pointer types" came only where such a pointer met a real long (*)[16].
+Every position had it: locals, globals, static locals, members, return
+types, casts, va_arg.  Now a star (or a parameter's []) on a sized
+array type keeps the machine type and the row width is taken from the C
+type wherever a variable, member, cast or va_arg value is made
+(ps_rowptr_cols, which the cast's ps_rowptr_value became), the
+representation T (*p)[N] already had.
+
+**long rows were int.**  A C type built from the machine type has int
+for long.  T (*name)[N] -- local, parameter, global, member -- built its
+element that way, and so did a global long g[4][16] and an array of a
+long typedef (only one array level was looked through), while a local
+long q[4][16] kept long: long (*r)[16] = q refused locals and
+parameters, and a global int-typed g took an int (*)[16].  The element
+is now the parsed one past every dimension (ps_cty_elem_agrees,
+ps_rowptr_elem_of).
+
+tests/test_typedef_array_ptr.c, every shape above with its values and
+sizes; the old compiler refuses it at line 51.  stage08 188/188 with the
+fixed point, SQLite by stage08 byte-identical, C11 probes 0 worse, xbc
+by stage08 87 agree, cfuzz 2,000 x 2 ok, cc-x64's tests, the kit
+differential.
+
+Still refused (loudly, "expected token"): `typedef long (*fep)[16];`,
+an array of pointers to arrays `long (*r[3])[16]`, and a cast to fep.
