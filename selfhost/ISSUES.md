@@ -4318,3 +4318,26 @@ fort370 took it too (its d38dd20): one of 331 sources changed, a loop
 of 141 GO TO latches, right on MVS.  stage07, frozen, keeps the old
 code.
 
+
+### 123. [RESOLVED 2026-12-03] `int x[16 / 2];` in a block: "unexpected token in expression"
+
+An automatic array whose dimension began with a number followed by
+`/ % << >> | ^` was refused; `static`, file scope, a struct member, a
+parenthesised or enum-led bound all compiled.  Found from outside,
+building a program for SLOW-32 that had `[N / 4]`-shaped bounds.
+
+The cause was the VLA look-ahead, ps_vla_ahead, which every automatic
+declarator runs and a static one does not.  It takes `[ number ]`
+without parsing, but it consumed the number before seeing whether `]`
+came next, then handed the rest -- `/ 2]` -- to parse_assign.  `+ - *
+&` begin a unary expression, so `[16 + 1]` was judged as `[+1]` and came
+out right by chance; the dimension itself is read afterwards by
+parse_local_array_dims, so no size was ever wrong, only the six
+operators refused.  `[*]` had the same shape for `[* n]`.
+
+Fixed in selfhost/src/parser.h (stage08 cc and both crosses): the
+number or `*` is read under a mark of its own and put back unless `]`
+follows.  tests/test_dim_leading_num.c holds every operator, a leading
+number in a VLA's bound, a two-dimensional and an initialised one;
+the old compiler refuses it.  stage08 187/187 with the fixed point,
+SQLite by stage08 byte-identical, the C11 probes 0 worse.

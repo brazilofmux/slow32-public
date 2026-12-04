@@ -3670,6 +3670,7 @@ static void ps_type_state_restore(int *s) {
 
 static int ps_vla_ahead(void) {
     int vm;
+    int tok;
     Node *e;
     int st[PS_TYPE_STATE];
     if (lex_tok != TK_LBRACK) return 0;
@@ -3681,13 +3682,21 @@ static int ps_vla_ahead(void) {
         while (lex_tok == TK_CONST || lex_tok == TK_VOLATILE || lex_tok == TK_RESTRICT ||
                lex_tok == TK_STATIC || is_gnu_qual_ident())
             next();
-        if (lex_tok == TK_NUM) {
+        /* [ number ] and [*] are read without parsing; a number or a *
+         * that begins a longer dimension is put back for the parse.
+         * It was not: [16 / 2] was read as [/ 2], an error (and
+         * [16 + 1] as [+ 1], right by chance). */
+        if (lex_tok == TK_NUM || lex_tok == TK_STAR) {
+            tok = lex_tok;
+            ps_lex_mark();
             next();
-            if (lex_tok == TK_RBRACK) { next(); continue; }
-        }
-        if (lex_tok == TK_STAR) {
-            next();
-            if (lex_tok == TK_RBRACK) { vm = 1; break; }
+            if (lex_tok == TK_RBRACK) {
+                ps_lex_commit();
+                if (tok == TK_STAR) { vm = 1; break; }
+                next();
+                continue;
+            }
+            ps_lex_rewind();
         }
         if (lex_tok != TK_RBRACK) {
             e = parse_assign();
