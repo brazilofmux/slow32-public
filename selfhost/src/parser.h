@@ -194,6 +194,10 @@ static void ps_lex_rewind(void);
 static void ps_typedef_check(void);
 static int ps_vla_ahead(void);
 static Node *ps_local_vm_ptr(char *nm, int ty, int nstars, int is_static);
+static void ps_scalar_global_init(int idx, int ty);
+static void ps_set_gcols(int gi, int cols);
+static void ps_mangle_static(char *func, char *var);
+static int add_global(char *name, int ty, int size_bytes);
 static int ps_decl_inner;          /* a typedef'd array's own dimension (parse_local_array_dims) */
 static void ps_align_stack(int a);
 /* static in the file-scope declaration being read: one that follows a
@@ -534,6 +538,22 @@ static int ps_declarator_stars(int ty, int cty) {
         ps_type_nstar = ps_type_nstar + 1;
         ps_type_constp = ps_skipq_const;
         ps_type_cty = ct_qualify(ct_ptr(ps_type_cty), ps_skipq_cq);
+    }
+    return ty;
+}
+
+/* T (*name) with nothing after the `)` but `;`, `=` or `,`: T *name
+ * (6.7.6p6), the n stars read inside the parentheses put on ty and
+ * ps_type_cty as ps_declarator_stars puts them.  It was taken for a
+ * function pointer: int (*q) = &x was "incompatible pointer types",
+ * and at file scope int (*q) = &x; "expected token 56" (selfhost
+ * ISSUES-125). */
+static int ps_paren_stars(int ty, int n) {
+    if (ps_type_cty <= 0) ps_type_cty = ct_from_mty(ty, 0);
+    while (n > 0) {
+        if (!ps_cty_sized_array(ps_type_cty)) ty = ty + TY_PTR;
+        ps_type_cty = ct_ptr(ps_type_cty);
+        n = n - 1;
     }
     return ty;
 }
@@ -3174,19 +3194,21 @@ static void ps_bind_var(Node *n, int li) {
     ps_rowptr_cols(n);
 }
 
-/* A local T (*name)[N] = ...;, the cursor on the `[`: a pointer to an
+/* A local T (*name)[N] = ..., the cursor on the `[`: a pointer to an
  * array of N, its machine type T * with the row width beside it, as a
- * parameter of that type has.  It was refused. */
+ * parameter of that type has.  It was refused; a static one until
+ * selfhost ISSUES-125.  The caller ends the declarator. */
 static Node *ps_local_rowptr(char *nm, int ty, int nstars, int is_static) {
     int cols;
     int off;
     int li;
     int rty;
     int rcty;
+    int gi;
     Node *n;
     if (ps_vla_ahead()) return ps_local_vm_ptr(nm, ty, nstars, is_static);
     cols = ps_inner_dims(0, &ps_dims_sub);     /* T (*name)[M][K]: rows of rows */
-    if (nstars < 1 || is_static) {
+    if (nstars < 1) {
         p_error("pointer to array: only a local T (*name)[N] is supported");
         return nd_num(0);
     }
@@ -3194,22 +3216,37 @@ static Node *ps_local_rowptr(char *nm, int ty, int nstars, int is_static) {
      * row pointer.  The row width belongs to what the last star reaches,
      * so it is in the C type alone; the variable indexes by pointers. */
     rty = ty + nstars * TY_PTR;
-    off = add_local(nm, rty);
-    li = ps_nlocals - 1;
-    ps_lcols[li] = nstars == 1 ? cols : 0;
-    ps_lsub[li] = nstars == 1 ? ps_dims_sub : 0;
     rcty = ct_ptr(ps_rows_cty(ps_rowptr_elem(ty), cols, ps_dims_sub));
     while (nstars > 1) { rcty = ct_ptr(rcty); nstars = nstars - 1; }
-    ps_lcty[li] = rcty;
-    if (lex_tok != TK_ASSIGN) {
-        expect(TK_SEMI);
+    if (nstars == 1 && rty != ty + TY_PTR) cols = 0;
+    if (rty != ty + TY_PTR) ps_dims_sub = 0;
+    if (is_static) {
+        /* in .data under a mangled name, as ps_global_rowptr makes one */
+        ps_mangle_static(ps_cur_func, nm);
+        gi = add_global(ps_sl_buf, rty, 0);
+        ps_glocal[gi] = 1;
+        ps_set_gcols(gi, cols);
+        ps_gcty[gi] = rcty;
+        if (lex_tok == TK_ASSIGN) {
+            next();
+            ps_scalar_global_init(gi, rty);
+        }
+        li = ps_add_local_alias_cty(nm, rty, ps_sl_buf, rcty);
+        if (li < 0) return nd_num(0);
+        ps_lcols[li] = cols;
+        ps_lsub[li] = cols > 0 ? ps_gsub[gi] : 0;
         return nd_block(NULL);
     }
+    off = add_local(nm, rty);
+    li = ps_nlocals - 1;
+    ps_lcols[li] = cols;
+    ps_lsub[li] = ps_dims_sub;
+    ps_lcty[li] = rcty;
+    if (lex_tok != TK_ASSIGN) return nd_block(NULL);
     next();
     n = nd_var(nm, off, rty);
     ps_bind_var(n, li);
     n = nd_assign(n, parse_assign());
-    expect(TK_SEMI);
     return nd_expr_stmt(n);
 }
 
@@ -3983,7 +4020,6 @@ static Node *ps_local_vm_ptr(char *nm, int ty, int nstars, int is_static) {
         ps_bind_var(n, li);
         init = nd_expr_stmt(nd_assign(n, parse_assign()));
     }
-    expect(TK_SEMI);
     return nd_block(ps_vla_pend_stmts(init));
 }
 
@@ -9016,6 +9052,51 @@ static void parse_typedef_decl(void) {
  * optional `= expr`.  A single `name = value` is still the loop's init
  * expression, as before; anything else comes back in *pre, statements
  * to run ahead of the loop, in its scope. */
+/* A block-scope declaration whose list goes on past a declarator that
+ * opens with ( -- int x, (*fp)(void); int (*r)[4], (*s)[4]; -- as
+ * ps_decl_resume does at file scope: the rest is a statement of its
+ * own, parse_stmt entered again with the base type kept here (selfhost
+ * ISSUES-125; each of these paths ended at its `;`, and the comma was
+ * "expected token 56").  The two run in order as one block. */
+static int ps_ldecl_resume;
+static int ps_ldr_base;
+static int ps_ldr_cty;
+static int ps_ldr_static;
+static int ps_ldr_extern;
+static int ps_ldr_tdac;
+
+/* d, then the declarators after the comma at the cursor. */
+static Node *ps_local_decl_rest(Node *d, int base, int base_cty, int is_static,
+                                int is_extern, int tdac) {
+    Node *rest;
+    Node *t;
+    ps_ldecl_resume = 1;
+    ps_ldr_base = base;
+    ps_ldr_cty = base_cty;
+    ps_ldr_static = is_static;
+    ps_ldr_extern = is_extern;
+    ps_ldr_tdac = tdac;
+    rest = parse_stmt();
+    if (d == NULL) return rest;
+    t = d;
+    while (t->next != NULL) t = t->next;
+    t->next = rest;
+    return nd_block(d);
+}
+
+/* The end of a declarator its own path does not continue from: `;`, or
+ * `,` and the rest. */
+static Node *ps_local_decl_end(Node *d, int base, int base_cty, int is_static,
+                               int is_extern, int tdac) {
+    if (lex_tok == TK_COMMA) {
+        next();
+        return ps_local_decl_rest(d, base, base_cty, is_static, is_extern, tdac);
+    }
+    expect(TK_SEMI);
+    if (d == NULL) return nd_block(NULL);
+    return d;
+}
+
 static Node *ps_for_decl(Node **pre) {
     Node *d;
     d = parse_stmt();
@@ -9399,13 +9480,25 @@ static Node *parse_stmt(void) {
     }
 
     /* local variable declaration */
-    if (is_type()) {
+    if (ps_ldecl_resume || is_type()) {
         int was_enum;
-        was_enum = (lex_tok == TK_ENUM);
-        ty = parse_type();
-        base = ps_type_nostar;   /* before an initializer parses a type */
-        base_cty = ps_type_nostar_cty;
-        tdac = ps_type_arrcount;
+        was_enum = 0;
+        if (ps_ldecl_resume) {
+            /* the declarators after a comma (ps_local_decl_rest) */
+            ps_ldecl_resume = 0;
+            is_static = ps_ldr_static;
+            is_extern = ps_ldr_extern;
+            base = ps_ldr_base;
+            base_cty = ps_ldr_cty;
+            tdac = ps_ldr_tdac;
+            ty = ps_declarator_stars(base, base_cty);
+        } else {
+            was_enum = (lex_tok == TK_ENUM);
+            ty = parse_type();
+            base = ps_type_nostar;   /* before an initializer parses a type */
+            base_cty = ps_type_nostar_cty;
+            tdac = ps_type_arrcount;
+        }
         td_elem = -1;
         skip_decl_qualifiers();
         /* Bare tag definition as a statement: `enum { A, B };` or
@@ -9427,6 +9520,8 @@ static Node *parse_stmt(void) {
                 nstars = nstars + 1;
                 next();
             }
+            skip_decl_qualifiers();          /* (*const name)(...) */
+            fparens = fparens + ps_fnptr_parens();   /* (*(name))[N] */
             if (lex_tok != TK_IDENT) {
                 p_error("expected identifier in fn ptr decl");
                 return nd_num(0);
@@ -9459,23 +9554,44 @@ static Node *parse_stmt(void) {
                     afpb = ps_parse_fp_params(&afpn);
                     ps_fp_set_ret(afpb, ty);
                 }
-                if (!has_params && lex_tok == TK_LBRACK && !is_static && nstars == 1) {
+                if (!has_params && lex_tok == TK_LBRACK && nstars == 1) {
                     /* T (*name[N])[M]: an array of N pointers to arrays of
                      * M, each spelled as T (*p)[M] is (ps_local_rowptr).
-                     * It was refused. */
+                     * It was refused; a static one until ISSUES-125. */
                     int rsub;
                     int rcols;
                     int rcty;
                     rcols = ps_inner_dims(0, &rsub);
                     rcty = ct_ptr(ps_rows_cty(ps_rowptr_elem(ty), rcols, rsub));
+                    if (is_static) {
+                        ps_mangle_static(ps_cur_func, nm);
+                        ps_type_cty = ct_array(rcty, fpcount);
+                        sl_gi = add_global(ps_sl_buf, ty + TY_PTR + TY_PTR,
+                                           (fpcount >= 0) ? ty_size(ty + TY_PTR) * fpcount : 0);
+                        ps_glocal[sl_gi] = 1;
+                        if (lex_tok == TK_ASSIGN) {
+                            next();
+                            ps_ginit_begin(sl_gi);
+                            fpcount = parse_global_init_array_at(ty + TY_PTR, fpcount, sl_gi, 0);
+                            ps_gsize[sl_gi] = ty_size(ty + TY_PTR) * fpcount;
+                            ps_fix_global_array(sl_gi, fpcount, 0);
+                            ps_ginit_ensure_len(sl_gi, ps_gsize[sl_gi]);
+                            ps_ginit_finish(sl_gi);
+                        } else if (fpcount < 0) {
+                            p_error("array size required without initializer");
+                            return nd_num(0);
+                        }
+                        ps_type_cty = ct_array(rcty, fpcount);
+                        if (ps_add_static_array_alias(nm, ty + TY_PTR, 0, sl_gi) < 0) return nd_num(0);
+                        return ps_local_decl_end(NULL, base, base_cty, is_static, is_extern, tdac);
+                    }
                     if (fpcount < 0) {
                         p_error("array size required without initializer");
                         return nd_num(0);
                     }
                     add_local_array(nm, ty + TY_PTR, fpcount);
                     ps_lcty[ps_nlocals - 1] = ct_array(rcty, fpcount);
-                    expect(TK_SEMI);
-                    return nd_block(NULL);
+                    return ps_local_decl_end(NULL, base, base_cty, is_static, is_extern, tdac);
                 }
                 if (!has_params) {
                     while (nstars > 0) {
@@ -9498,9 +9614,8 @@ static Node *parse_stmt(void) {
                             p_error("array size required without initializer");
                             return nd_num(0);
                         }
-                        expect(TK_SEMI);
                         if (ps_add_static_array_alias(nm, ty, 0, sl_gi) < 0) return nd_num(0);
-                        return nd_block(NULL);
+                        return ps_local_decl_end(NULL, base, base_cty, is_static, is_extern, tdac);
                     }
                     if (lex_tok == TK_ASSIGN) {
                         next();
@@ -9509,20 +9624,47 @@ static Node *parse_stmt(void) {
                         head = ps_li_head;
                         off = add_local_array(nm, ty, count);
                         local_init_patch_offsets(head, nm, off);
-                        expect(TK_SEMI);
-                        return nd_block(head);
+                        return ps_local_decl_end(nd_block(head), base, base_cty, is_static, is_extern, tdac);
                     }
                     if (fpcount < 0) {
                         p_error("array size required without initializer");
                         return nd_num(0);
                     }
                     add_local_array(nm, ty, fpcount);
-                    expect(TK_SEMI);
-                    return nd_block(NULL);
+                    return ps_local_decl_end(NULL, base, base_cty, is_static, is_extern, tdac);
                 }
                 if (!is_static) {
-                    p_error("non-static local fn-ptr arrays unsupported");
-                    return nd_num(0);
+                    /* T (*name[N])(params): N function pointers in the
+                     * frame, each an int word as a local T (*fp)(params)
+                     * is, the C type an array of them.  It was refused
+                     * (selfhost ISSUES-125). */
+                    int fli;
+                    int fret;
+                    fret = ps_type_cty;         /* the return type, as the static path has it */
+                    if (lex_tok == TK_ASSIGN) {
+                        next();
+                        ps_fnptr_nstar = nstars;
+                        ps_type_cty = ct_array(ps_fnptr_cty(fret), fpcount);
+                        local_init_begin(nm, 0, TY_INT + TY_PTR, 1);
+                        fpcount = parse_local_init_array_at(TY_INT, fpcount, 0);
+                        head = ps_li_head;
+                        off = add_local_array(nm, TY_INT, fpcount);
+                        local_init_patch_offsets(head, nm, off);
+                    } else {
+                        if (fpcount < 0) {
+                            p_error("array size required without initializer");
+                            return nd_num(0);
+                        }
+                        head = NULL;
+                        add_local_array(nm, TY_INT, fpcount);
+                    }
+                    fli = ps_nlocals - 1;
+                    ps_fnptr_nstar = nstars;
+                    ps_lcty[fli] = ct_array(ps_fnptr_cty(fret), fpcount);
+                    ps_lfpbase[fli] = afpb;
+                    ps_lfpn[fli] = afpn;
+                    return ps_local_decl_end(head != NULL ? nd_block(head) : NULL,
+                                             base, base_cty, is_static, is_extern, tdac);
                 }
                 ps_mangle_static(ps_cur_func, nm);
                 sl_gi = add_global(ps_sl_buf, TY_INT + TY_PTR,
@@ -9557,17 +9699,22 @@ static Node *parse_stmt(void) {
                     p_error("fn-ptr array size required without initializer");
                     return nd_num(0);
                 }
-                expect(TK_SEMI);
                 sl_li = ps_add_static_fnptr_alias(nm, nstars, sl_gi);
                 if (sl_li < 0) return nd_num(0);
                 ps_lfpbase[sl_li] = afpb;
                 ps_lfpn[sl_li] = afpn;
                 ps_gfpbase[sl_gi] = afpb;
                 ps_gfpn[sl_gi] = afpn;
-                return nd_block(NULL);
+                return ps_local_decl_end(NULL, base, base_cty, is_static, is_extern, tdac);
             }
             expect(TK_RPAREN);
-            if (lex_tok == TK_LBRACK) return ps_local_rowptr(nm, ty, nstars, is_static);
+            if (lex_tok == TK_LBRACK)
+                return ps_local_decl_end(ps_local_rowptr(nm, ty, nstars, is_static), base, base_cty, is_static, is_extern, tdac);
+            if (lex_tok != TK_LPAREN) {
+                ty = ps_paren_stars(ty, nstars);    /* T (*name): T *name */
+                tdac = 0;
+                goto local_plain_named;
+            }
             /* Record the parameter list so a call through this local
              * converts i64 args (GitHub issue 41). */
             {
@@ -9599,11 +9746,9 @@ static Node *parse_stmt(void) {
                 next();
                 n = nd_assign(nd_var(nm, off, TY_INT), parse_assign());
                 ps_bind_var(n->lhs, li);
-                expect(TK_SEMI);
-                return nd_expr_stmt(n);
+                return ps_local_decl_end(nd_expr_stmt(n), base, base_cty, is_static, is_extern, tdac);
             }
-            expect(TK_SEMI);
-            return nd_block(NULL);
+            return ps_local_decl_end(NULL, base, base_cty, is_static, is_extern, tdac);
         }
 local_plain_name:
         if (lex_tok != TK_IDENT) {
@@ -9613,6 +9758,7 @@ local_plain_name:
         memcpy(nm, lex_str, lex_slen + 1);
         next();
         skip_gnu_decl_suffixes();
+local_plain_named:
 
         /* Typedef'd array object: typedef byte sha1_digest_t[20];
          * sha1_digest_t digest;  — materialize the array. */
@@ -9693,6 +9839,8 @@ static_scalar_decl:
                 next();
                 ty = ps_declarator_stars(base, base_cty);
                 skip_decl_qualifiers();
+                if (lex_tok == TK_LPAREN)
+                    return ps_local_decl_rest(NULL, ty, ps_type_cty, is_static, is_extern, tdac);
                 if (lex_tok != TK_IDENT) { p_error("expected name after comma"); return nd_num(0); }
                 memcpy(nm, lex_str, lex_slen + 1);
                 next();
@@ -9790,6 +9938,8 @@ static_array_decl:
             next();
             ty = ps_declarator_stars(base, base_cty);
             skip_decl_qualifiers();
+            if (lex_tok == TK_LPAREN)
+                return ps_local_decl_rest(NULL, ty, ps_type_cty, is_static, is_extern, tdac);
             if (lex_tok != TK_IDENT) { p_error("expected name after comma"); return nd_num(0); }
             memcpy(nm, lex_str, lex_slen + 1);
             next();
@@ -9815,6 +9965,8 @@ static_array_decl:
             }
             if (lex_tok != TK_COMMA) break;
             next();
+            if (lex_tok == TK_LPAREN)
+                return ps_local_decl_rest(head, base, base_cty, is_static, is_extern, tdac);
             if (tdac > 0 && td_elem >= 0 && lex_tok != TK_STAR) {
                 /* the next name is of the typedef'd array type too */
                 ty = ps_declarator_stars(td_elem, 0);
@@ -9823,6 +9975,8 @@ static_array_decl:
                 ty = ps_declarator_stars(base, base_cty);
             }
             skip_decl_qualifiers();
+            if (lex_tok == TK_LPAREN)
+                return ps_local_decl_rest(head, ty, ps_type_cty, is_static, is_extern, tdac);
             if (lex_tok != TK_IDENT) break;
             memcpy(nm, lex_str, lex_slen + 1);
             next();
@@ -10550,6 +10704,7 @@ static Node *parse_top_decl(void) {
     int i;
     int count;
     int g2cols;
+    int growp;          /* T (*name[N])[M]: the element, a pointer to rows */
     int gtdac;
     int was_enum;
     int neg;
@@ -10595,6 +10750,7 @@ static Node *parse_top_decl(void) {
      * inline, register, restrict, auto, GNU attrs) have no semantic
      * effect in this single-file compiler. */
     fp_n = 0;
+    growp = 0;
     if (ps_decl_resume) {
         ty = ps_decl_resumed(&is_static, &is_extern, &base_const);
         lead_const = base_const;
@@ -10677,6 +10833,7 @@ declarators:
             next();
         }
         skip_decl_qualifiers();              /* (*const name)(...) */
+        fp_parens = fp_parens + ps_fnptr_parens();   /* (*(name))[N] */
         if (lex_tok != TK_IDENT) {
             p_error("expected name in fn ptr decl");
             return NULL;
@@ -10705,6 +10862,11 @@ declarators:
             ps_global_rowptr(nm, ty, is_static, is_extern);
             return NULL;
         }
+        if (!fp_is_arr && lex_tok != TK_LPAREN && lex_tok != TK_LBRACK) {
+            ty = ps_paren_stars(ty, fp_nstars);     /* T (*name): T *name */
+            g2cols = 0;
+            goto plain_named;
+        }
         fp_has_params = 0;
         fp_n = 0;
         fp_tys[0] = -1;
@@ -10720,6 +10882,15 @@ declarators:
          * char *(azHelp[]) (star outside, grouping hack above); the
          * ordinary spelling is char (*azHelp[]). */
         if (fp_is_arr && !fp_has_params) {
+            /* T (*name[N])[M]: an array of N pointers to arrays of M,
+             * each as a T (*p)[M] is (ps_global_rowptr).  It was refused
+             * at the [M]. */
+            if (lex_tok == TK_LBRACK && fp_nstars == 1) {
+                int rsub;
+                int rcols;
+                rcols = ps_inner_dims(0, &rsub);
+                growp = ct_ptr(ps_rows_cty(ps_rowptr_elem(ty), rcols, rsub));
+            }
             i = 0;
             while (i < fp_nstars) {
                 ty = ty + TY_PTR;
@@ -10799,6 +10970,7 @@ plain_name:
     memcpy(nm, lex_str, lex_slen + 1);
     next();
     skip_gnu_decl_suffixes();
+plain_named:
 
     /* Typedef'd array global: sha1_digest_t g;  — real array storage. */
     if (g2cols > 0 && lex_tok == TK_SEMI) {
@@ -10931,7 +11103,9 @@ array_after_brackets:
         /* An array's C type before it is registered: an initializer may
          * fix its length after add_*_global has run (T a[] = {...}), and
          * a size-0 registration would look like a pointer. */
-        ps_type_cty = ps_array_cty(ps_cty_quiet(xty), count, g2cols, g2cols > 0 ? ps_dims_sub : 0);
+        if (growp > 0) ps_type_cty = ct_array(growp, count);
+        else ps_type_cty = ps_array_cty(ps_cty_quiet(xty), count, g2cols, g2cols > 0 ? ps_dims_sub : 0);
+        growp = 0;
         if (g2cols > 0 && lex_tok == TK_ASSIGN) {
             next();
             if (lex_tok != TK_LBRACE) {

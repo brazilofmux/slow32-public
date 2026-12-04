@@ -4380,4 +4380,54 @@ Refused as well, loudly ("expected token"), and taken since:
 `typedef long (*fep)[16];` (and so a cast to fep), and a block-scope
 array of pointers to arrays, `long (*r[3])[16]` -- each spelled as the
 declared T (*p)[N] is.  A static one, or one at file scope, is still
-refused.
+refused (taken since: ISSUES-125).
+
+### 125. [RESOLVED 2026-12-04] Parenthesized declarators: refused, or taken for function pointers (once silently wrong)
+
+What ISSUES-124 left refused, and what turned up beside it.  The one
+that was not refused is the worst: `T (*name)` with nothing after the
+`)`, which is plain `T *name` (6.7.6p6), went down the
+function-pointer path at both scopes -- `int (*q) = &x;` was
+"conversion between incompatible pointer types" in a block, and at file
+scope `int (*q) = &x;` was "expected token 56 got 52".
+
+**Refused, and taken now:**
+- a static or file-scope array of pointers to arrays,
+  `static long (*r[3])[16]`, `long (*r[3])[16] = { a, b, c };`
+  (refused at the `[16]`, "expected token 56 got 52");
+- a block-scope `static T (*p)[N]` ("pointer to array: only a local
+  T (*name)[N] is supported");
+- an automatic array of function pointers, `int (*fa[2])(int)`
+  ("non-static local fn-ptr arrays unsupported"; the static one was
+  taken);
+- grouping parentheses round the name after the stars,
+  `int (*(r))[4]`;
+- at block scope, a declarator list that goes on past any declarator
+  opening with `(`: `int (*a)[4], (*b)[4];`, `int x, (*fp)(int);`,
+  `static int (*sa[2])[4] = {...}, k = 3;`.  Every one of those paths
+  ended at its own `expect(TK_SEMI)`, so the comma was "expected token
+  56 got 57".  File scope has resumed such a list in a fresh call
+  since `int x = 4, (*fp)(void);` (ps_decl_resume); a block now does
+  the same (ps_local_decl_rest): parse_stmt entered again with the
+  base type kept, the two statements one block.
+
+The arrays of row pointers are registered as the automatic one is: the
+machine type is a pointer to the element's pointer, the C type an array
+of `ct_ptr(rows)`, and since `ct_mty` of a pointer to an array is the
+innermost element's pointer, ps_global_cty takes the element as it
+stands.  It came up when a peer reported the remaining refusal's
+message, which named token numbers and nothing else.
+
+Not all of it was loud.  The function-pointer reading of `T (*name)`
+was mostly caught where the pointer met a real one, but a `void *` meets
+anything: `long long (*p); p = (void *)w; return (int)p[1];` compiled and
+returned 0 (clang: 9).  Narrower types were refused on the way ("invalid
+operands", "pointer converted to an integer"), so the silent case needs
+a 64-bit element and a `void *` source.
+
+tests/test_paren_declarators.c holds every shape with its values and
+sizes (and runs under the host's compiler); the old compiler refuses
+it at line 12.  stage08 189/189 with the fixed point, SQLite by stage08
+byte-identical, C11 probes 0 worse, xbc by stage08 87 agree, cfuzz
+2,000 x 2 ok, the kit differential 166 agree + 2 rejected, cc-x64 and
+cc-a64 build (their tests need Linux and were left to the builder).
