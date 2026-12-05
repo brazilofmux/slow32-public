@@ -1547,6 +1547,42 @@ static Val *call_ev;
 static Val pli_s370_call(Sym *p, Ast *ref, int want_value);
 #endif
 
+/* A call to an ENTRY declared with no descriptor list (IBM's; G has it
+ * take no arguments).  A procedure of the name in the
+ * same source -- a package's, or one of several external procedures --
+ * is the one called, its parameters known; else, given arguments, each
+ * goes as it is, as to null descriptors (SC26-3114, DESCRIPTORS).
+ * G 4.6.5.9 Case 2.2. */
+static Sym *bare_entry(Sym *p, Ast *ref) {
+    Blk *b;
+    Sym *q;
+    Decl d;
+    int n;
+    int i;
+    if (!p->bare || pl_strict || call_ev) return p;
+    for (b = cur_env; b && b != pl_outer; b = b->up)
+        if (b->node && b->node->k == S_PACKAGE) {
+            q = blk_find(b, p->name);
+            if (q && q != p && q->kind == SK_PROC && !q->bare && q->proc && q->proc->blk && q->proc->blk->up == b) return q;
+            break;
+        }
+    n = nargs_of(ref);
+    if (n == 0) return p;
+    memset(&d, 0, sizeof(d));
+    d.name = p->name;
+    d.line = p->proc->line;
+    d.a.ret = p->proc->ret;
+    d.a.ndesc = n;
+    d.a.desc = calloc((size_t)n, sizeof(Attr));
+    if (!d.a.desc) { fdputs("pli: out of memory\n", 2); exit(1); }
+    for (i = 0; i < n; i++) d.a.desc[i].nulldesc = 1;
+    q = malloc(sizeof(Sym));
+    if (!q) { fdputs("pli: out of memory\n", 2); exit(1); }
+    *q = *p;
+    q->proc = entry_shape(&d, p->blk);
+    return q;
+}
+
 static Val call_proc(Sym *p, Ast *ref, int want_value) {
     Ast *callee;
     Blk *cb;
@@ -1561,12 +1597,14 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
 #ifdef PLI_TARGET_S370
     if (p->s370opts) return pli_s370_call(p, ref, want_value);
 #endif
+    p = bare_entry(p, ref);
     callee = p->proc;
     cb = callee->blk;
     np = 0;
     for (a = callee->args; a; a = a->next) np = np + 1;
     if (nargs_of(ref) != np) {
-        sprintf(m, "%s takes %d argument%s; %d given", p->name, np, np == 1 ? "" : "s", nargs_of(ref));
+        if (p->bare) sprintf(m, "%s is declared ENTRY with no descriptor list: no arguments in Subset G (G 4.6.5.9 Case 2.2)", p->name);
+        else sprintf(m, "%s takes %d argument%s; %d given", p->name, np, np == 1 ? "" : "s", nargs_of(ref));
         w_error(m);
         return v_bad();
     }

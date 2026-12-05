@@ -45,7 +45,8 @@ cat <<J
 //             DCB=BLKSIZE=1024
 //SYSIN    DD  *
 J
-sed 's/^/ /' "$src" | tr '|' '\327'
+# a *PROCESS card stays in column 1: F's batch of external procedures
+sed '/^\*/!s/^/ /' "$src" | tr '|' '\327'
 cat <<J
 /*
 //LKED   EXEC  PGM=IEWL,PARM='XREF,LIST',COND=(9,LT,PL1L)

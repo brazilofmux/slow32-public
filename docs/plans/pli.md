@@ -602,6 +602,15 @@ held to a generator that computes its own answers as pfuzz does.
   (characters to `**`).  30 more Rosetta programs compile (the
   new DIFFERs Iron Spring's fault, the one failure the program's), the CBT tape went
   from 101 members compiled to 123.
+  Then several external procedures in one source, as Enterprise PL/I
+  reads them (a package with EXPORTS(*)), and an ENTRY with no
+  descriptor list called with arguments: the procedure of that name in
+  the source if there is one, else the arguments as they are.  Few
+  Rosetta programs are made of procedures alone -- most refused for
+  "one PROCEDURE" are fragments, a declaration or a loop with no
+  procedure round it, rightly refused -- but MVS code declares its
+  externals ENTRY bare: the CBT tape went from 123 members compiled
+  to 150.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --
