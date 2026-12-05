@@ -628,6 +628,11 @@ held to a generator that computes its own answers as pfuzz does.
   targets, WAIT on MVS alone; done.  Found on the way: a structure's
   member as an argument went as a dummy, not by reference (wrong
   code since P3).  CBT to 219.
+  Then the rest of pli370's list: several labels on a statement,
+  contextual CONDITION EXTERNAL, BY NAME, RETURNS of any data
+  attributes (G CH62 allows them: a gap, not an extension; PICTURE
+  results print edited in PUT LIST), ENTRY members of structures.
+  An OFFSET's area was missed by the up-level pre-pass.  CBT to 245.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --

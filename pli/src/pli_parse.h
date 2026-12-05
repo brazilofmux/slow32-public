@@ -458,6 +458,14 @@ static void p_error(char *msg) { pl_error_at(tline(), msg); }
  * (docs/impl.md, "Beyond G"). */
 static void p_beyond(char *msg) { if (pl_strict) p_error(msg); }
 
+/* is nm one of statement s's labels (IBM's: a statement may have
+ * several, beyond G) */
+static int has_label(Ast *s, char *nm) {
+    int i;
+    for (i = 0; i < s->nlbl; i++) if (strcmp(s->lbl[i], nm) == 0) return 1;
+    return 0;
+}
+
 /* the current token is the identifier w (or its abbreviation a) */
 static int is_kw(char *w) { return tk() == T_ID && strcmp(tk_s[tp], w) == 0; }
 static int is_kw2(char *w, char *a) { return tk() == T_ID && (strcmp(tk_s[tp], w) == 0 || (a && strcmp(tk_s[tp], a) == 0)); }
@@ -1391,7 +1399,7 @@ static Ast *p_body(Ast *owner) {
         if (is_kw("END") && (tk_at(tp + 1) == T_SEMI || (tk_at(tp + 1) == T_ID && tk_at(tp + 2) == T_SEMI))) {
             adv();
             if (tk() == T_ID) {
-                if (owner->nlbl == 0 || strcmp(owner->lbl[0], tk_s[tp]) != 0) {
+                if (!has_label(owner, tk_s[tp])) {
                     char m[400], lb[160];
                     sprintf(m, "END %s does not close the group or block of line %s", tk_s[tp], pl_linestr(owner->line, lb));
                     p_error(m);
@@ -1832,7 +1840,7 @@ static void p_select_end(Ast *s) {
     if (is_kw("END")) {
         adv();
         if (tk() == T_ID) {
-            if (s->nlbl == 0 || strcmp(s->lbl[0], tk_s[tp]) != 0) p_error("END's label does not name this SELECT");
+            if (!has_label(s, tk_s[tp])) p_error("END's label does not name this SELECT");
             adv();
         }
         expect(T_SEMI, ";");
@@ -2146,7 +2154,9 @@ static Ast *p_stmt(void) {
         }
         break;
     }
-    if (nlbl > 1) pl_error_at(line, "a statement has one label in Subset G (G App. D.1.1)");
+    if (nlbl > 1 && pl_strict) pl_error_at(line, "a statement has one label in Subset G (G App. D.1.1)");
+    else if (nlbl > 1 && (is_kw2("PROCEDURE", "PROC") || is_kw("PACKAGE") || (is_kw("ENTRY") && tk_at(tp + 1) != T_EQ)))
+        pl_error_at(line, "several names of one PROCEDURE, ENTRY or PACKAGE are not yet taken");
     if ((cpon | cpoff) && !is_kw2("PROCEDURE", "PROC") && !is_kw("BEGIN") && !is_kw("PACKAGE")) {
         /* IBM's prefix on any statement, beyond G: it holds for that
          * statement alone (w_stmt) */
@@ -2192,9 +2202,12 @@ static Ast *p_stmt(void) {
         expect(T_EQ, "=");
         s->y = p_expr();
         if (accept(T_COMMA) && is_kw("BY")) {
-            p_error("BY NAME is not Subset G (G App. D.3.3)");
-            skip_stmt();
-            return s;
+            /* , BY NAME: IBM's (beyond G) -- the members of like names */
+            p_beyond("BY NAME is not Subset G (G App. D.3.3)");
+            adv();
+            if (!is_kw("NAME")) { p_error("expected NAME after BY"); skip_stmt(); return s; }
+            adv();
+            s->op = 1;
         }
         if (!expect(T_SEMI, ";")) skip_stmt();
     } else if (is_kw("ENTRY") && tk_at(tp + 1) != T_EQ) {

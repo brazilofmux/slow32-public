@@ -1293,6 +1293,7 @@ static int need_bit(Val *xp, char *what) {
 static Val ex(Ast *e);
 static Val call_proc(Sym *p, Ast *ref, int want_value);
 static Val call_entry_var(Sym *v, Ast *ref, int want);
+static Sym *entry_member(Ast *e);
 static Val entry_value(Sym *p);
 static Val builtin(Ast *e, int *done);
 static Sym *imp_entry(Ast *r, int func);
@@ -1932,6 +1933,7 @@ static Val ex_ref_val(Ast *e) {
     PTy t;
     char m[200];
     if (strcmp(e->s, "*") == 0) { w_error("* is not an expression here"); return v_bad(); }
+    if ((s = entry_member(e)) != NULL) return call_entry_var(s, e, 1);
     s = e->z ? NULL : lookup(cur_env, e->s);
     if (s && s->kind == SK_CONST) {
         /* a named constant: its VALUE, as the declared type (a

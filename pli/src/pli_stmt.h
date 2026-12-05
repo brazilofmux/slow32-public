@@ -2,6 +2,7 @@
  * procedure calls, statements, and the backend's entry, hl_func. */
 
 static int ret_hidden(Ast *proc);
+static int ret_other(PTy t);
 static int file_val(Ast *f, int in);
 static int ret_star(PTy t);
 static void dyn_var(Sym *s);
@@ -1552,6 +1553,7 @@ static PTy attr_type(Attr *at, char *who, int line) {
     t.name = who;
     t.pidx = 0;     /* a descriptor: (*) is allowed (G 7.3.5) */
     sym_type(&t, at, line);
+    if ((at->has & AT_ENTRY) && t.ty.k == TK_NONE) t.ty.k = TK_ENTRY;   /* RETURNS(ENTRY) */
     return t.ty;
 }
 
@@ -1638,6 +1640,11 @@ static Sym *bare_entry(Sym *p, Ast *ref) {
     return q;
 }
 
+/* PUT LIST's: a RETURNS(PICTURE) function's value as its characters
+ * (G 8.8.2.4 Step 5), not its numeric value -- for the call itself,
+ * taken and cleared before its arguments are evaluated */
+static int call_pic_chars;
+
 static Val call_proc(Sym *p, Ast *ref, int want_value) {
     Ast *callee;
     Blk *cb;
@@ -1648,6 +1655,9 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
     int np;
     char m[200];
     Val r;
+    int picchars;
+    picchars = call_pic_chars;
+    call_pic_chars = 0;
     if (p->bad) { w_error(p->bad); return v_bad(); }
 #ifdef PLI_TARGET_S370
     if (p->s370opts) return pli_s370_call(p, ref, want_value);
@@ -1688,6 +1698,7 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
          * address and length */
         if (ret_star(r.t)) r.v = frame_alloc(8, 4);
         else r.v = frame_alloc(ty_bytes(r.t), ty_align(r.t));
+        if (r.t.k == TK_AREA) call2("pli_area_init", r.v, iconst(r.t.len));   /* empty, its size known */
         slots[ns++] = r.v;
     }
     if (call_ev) slots[ns++] = call_ev->vhi;            /* the value's link, always */
@@ -1875,6 +1886,11 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         r.t = ty_char(-1, 0);
         return r;
     }
+    if (picchars && callee->ret && r.t.k == TK_PIC) {
+        r.len = iconst(ty_bytes(r.t));
+        r.t = ty_char(ty_bytes(r.t), 0);
+        return r;
+    }
     if (callee->ret && ret_hidden(callee) && r.t.k != TK_FIXDEC) {
         /* the value is in the temporary, read as a variable of the
          * declared type would be */
@@ -1988,16 +2004,68 @@ static void lower_thunk(Node *fn, Sym *p) {
 
 /* A call through an ENTRY variable (G 6.4.x): its value -- code and
  * link -- and its descriptors for the arguments */
+/* a call through an ENTRY member of a structure, qualified or named
+ * alone, its argument list on the reference's last name: the member,
+ * else NULL (nothing emitted) */
+static Sym *entry_member(Ast *e) {
+    Sym *v;
+    Sym *g;
+    Ast *last;
+    if (!e || e->k != E_REF) return NULL;
+    g = e->z ? NULL : lookup(cur_env, e->s);
+    if (g) return NULL;                    /* a name declared itself */
+    for (last = e; last->z; last = last->z) ;
+    if (!last->hasargs && e->z) return NULL;
+    v = resolve(e);
+    if (!v || v->kind != SK_VAR || v->ty.k != TK_ENTRY || !v->parent) return NULL;
+    return v;
+}
+
 static Val call_entry_var(Sym *v, Ast *ref, int want) {
     Val ev;
     Val r;
     Sym fake;
     int addr;
+    Ast *last;
     if (!v->edesc) { w_error("an ENTRY variable without descriptors"); return v_bad(); }
-    if (v->ndim) { w_error("calls through an array of ENTRY values are not yet taken"); return v_bad(); }
-    sym_fresh(v);
-    addr = sym_addr(v);
+    for (last = ref; last->z; last = last->z) ;
+    {
+        /* the subscripts before the call's argument list: an element
+         * of an array of structures, T(2).F(X) */
+        int n;
+        Ast *c;
+        Ast *x;
+        n = 0;
+        for (c = ref; c != last; c = c->z) for (x = c->args; x; x = x->next) n++;
+        if (v->ndim || n != path_dims(v)) { w_error("calls through an array of ENTRY values are not yet taken"); return v_bad(); }
+    }
+    if (v->parent) {
+        /* a member: its address from the reference without the call's
+         * argument list, which the last name carries */
+        Ast *h;
+        Ast **tl;
+        Ast *c;
+        PTy t;
+        Sym *ts;
+        h = NULL;
+        tl = &h;
+        for (c = ref; c; c = c->z) {
+            Ast *n;
+            n = malloc(sizeof(Ast));
+            if (!n) { fdputs("pli: out of memory\n", 2); exit(1); }
+            *n = *c;
+            n->z = NULL;
+            if (c == last) { n->args = NULL; n->hasargs = 0; }
+            *tl = n;
+            tl = &n->z;
+        }
+        if (!ref_addr(h, &addr, &t, &ts)) return v_bad();
+    } else {
+        sym_fresh(v);
+        addr = sym_addr(v);
+    }
     ev = load_at(addr, v->ty, v);
+    ref = last;
     memset(&fake, 0, sizeof(fake));
     fake.name = v->name;
     fake.proc = v->edesc;
@@ -3309,7 +3377,11 @@ static void put_items(int f, Ast *a) {
                     continue;
                 }
             }
+            if (!ecx && a->k == E_REF && !a->z && (ps = lookup(cur_env, a->s)) != NULL && ps->kind == SK_PROC &&
+                ps->proc && ps->proc->ret && attr_type(ps->proc->ret, ps->name, ps->line).k == TK_PIC)
+                call_pic_chars = 1;
             x = ex(a);
+            call_pic_chars = 0;
             wl_line = a->line;
             put_value(f, x);
         }
@@ -3560,7 +3632,15 @@ static void w_return_entries(Ast *s) {
     Ast *e;
     int bdone;
     if (!s->x) { emit_return(-1); return; }
-    x = ex(s->x);
+    {
+        /* an entry's value, if any entry returns one (as an assignment
+         * to an ENTRY variable takes it) */
+        int ent;
+        ent = 0;
+        for (e = cur_proc; e; e = e == cur_proc ? cur_proc->body : e->next)
+            if ((e == cur_proc || e->k == S_ENTRY) && e->ret && attr_type(e->ret, e->lbl[0], e->line).k == TK_ENTRY) ent = 1;
+        if (!(ent && entry_ref_value(s->x, &x))) x = ex(s->x);
+    }
     wl_line = s->line;
     bdone = hir_new_block();
     for (e = cur_proc; e; e = e == cur_proc ? cur_proc->body : e->next) {
@@ -3591,7 +3671,7 @@ static void w_return(Ast *s) {
         PTy rt;
         if (!s->x) { w_error("RETURN in a procedure with RETURNS needs a value"); emit_return(-1); return; }
         rt = attr_type(cur_proc->ret, cur_proc->lbl[0], cur_proc->line);
-        x = ex(s->x);
+        if (!(rt.k == TK_ENTRY && entry_ref_value(s->x, &x))) x = ex(s->x);
         wl_line = s->line;
         if (ty_float(rt)) {
             if (!need_arith(&x, "RETURN")) { emit_return(-1); return; }
@@ -3612,7 +3692,12 @@ static void w_return(Ast *s) {
             emit_return(-1);
             return;
         }
-        if (!ty_fixed(rt)) { w_error("RETURNS other than arithmetic and strings is not yet taken"); emit_return(-1); return; }
+        if (ret_other(rt)) {
+            store_at(ret_addr, rt, x, NULL);
+            emit_return(-1);
+            return;
+        }
+        if (!ty_fixed(rt)) { w_error("RETURNS of this type is not taken"); emit_return(-1); return; }
         if (!need_arith(&x, "RETURN")) { emit_return(-1); return; }
         if (rt.k == TK_FIXDEC) {
             /* into the caller's temporary, the hidden first argument */
@@ -4133,6 +4218,139 @@ static void w_stmt1(Ast *s);
  * array or structure among them takes the value only when it is a
  * constant, each as its own assignment then, nothing evaluated twice
  * that could tell. */
+/* --- BY NAME (IBM's; beyond G, App. D.3.3) ------------------------- */
+
+/* a reference to one structure -- a whole one, or one element of an
+ * array of them, subscripted anywhere in the name: its Sym; NULL for
+ * anything else.  *arr: an array of structures named whole */
+static Sym *bn_struct(Ast *a, int *arr) {
+    Sym *v;
+    Ast *c;
+    Ast *x;
+    int n;
+    *arr = 0;
+    if (!a || a->k != E_REF) return NULL;
+    v = lookup(cur_env, a->s);
+    if (v && v->kind != SK_VAR) return NULL;
+    if (v && v->ty.k != TK_STRUCT && !a->z) return NULL;
+    v = resolve(a);
+    if (!v || v->kind != SK_VAR || v->ty.k != TK_STRUCT) return NULL;
+    n = 0;
+    for (c = a; c; c = c->z)
+        if (c->hasargs) for (x = c->args; x; x = x->next) n++;
+    if (n == 0 && path_dims(v) > 0) { *arr = 1; return NULL; }
+    if (n != path_dims(v)) return NULL;
+    return v;
+}
+
+/* the reference a, then .nm */
+static Ast *bn_member(Ast *a, char *nm) {
+    Ast *h;
+    Ast **tl;
+    Ast *c;
+    Ast *m;
+    h = NULL;
+    tl = &h;
+    for (c = a; c; c = c->z) {
+        Ast *n;
+        n = malloc(sizeof(Ast));
+        if (!n) { fdputs("pli: out of memory\n", 2); exit(1); }
+        *n = *c;
+        n->z = NULL;
+        *tl = n;
+        tl = &n->z;
+    }
+    m = new_ast(E_REF, a->line);
+    m->s = nm;
+    *tl = m;
+    return h;
+}
+
+static Sym *bn_child(Sym *s, char *nm) {
+    Sym *m;
+    for (m = s->members; m; m = m->sib) if (strcmp(m->name, nm) == 0) return m;
+    return NULL;
+}
+
+/* does every structure operand of e have a member nm (*any: is there one) */
+static int bn_has(Ast *e, char *nm, int *any) {
+    Sym *v;
+    int arr;
+    Ast *c;
+    if (!e) return 1;
+    if (e->k == E_REF && (v = bn_struct(e, &arr)) != NULL) { *any = 1; return bn_child(v, nm) != NULL; }
+    if (e->k == E_REF) {
+        for (c = e; c; c = c->z) { Ast *x; for (x = c->args; x; x = x->next) if (!bn_has(x, nm, any)) return 0; }
+        return 1;
+    }
+    if (!bn_has(e->x, nm, any) || !bn_has(e->y, nm, any)) return 0;
+    for (c = e->args; c; c = c->next) if (!bn_has(c, nm, any)) return 0;
+    return 1;
+}
+
+/* a copy of the list l, each item through bn_subst */
+static Ast *bn_subst(Ast *e, char *nm);
+static Ast *bn_list(Ast *l, char *nm) {
+    Ast *h;
+    Ast **tl;
+    h = NULL;
+    tl = &h;
+    for (; l; l = l->next) { *tl = bn_subst(l, nm); tl = &(*tl)->next; }
+    return h;
+}
+
+/* e with each structure operand replaced by its member nm */
+static Ast *bn_subst(Ast *e, char *nm) {
+    Ast *n;
+    int arr;
+    if (!e) return NULL;
+    if (e->k == E_REF && bn_struct(e, &arr)) return bn_member(e, nm);
+    n = malloc(sizeof(Ast));
+    if (!n) { fdputs("pli: out of memory\n", 2); exit(1); }
+    *n = *e;
+    n->next = NULL;
+    n->args = bn_list(e->args, nm);    /* a function's or a subscript's arguments too */
+    if (e->k == E_REF) n->z = bn_subst(e->z, nm);
+    else {
+        n->x = bn_subst(e->x, nm);
+        n->y = bn_subst(e->y, nm);
+    }
+    return n;
+}
+
+/* t = e, BY NAME: for each member of t in order, an assignment of the
+ * members of that name where every structure on the right has one;
+ * itself BY NAME where it assigns a structure from structures (PL/I
+ * for MVS & VM, "Assignment", steps 1-3) */
+static void w_byname(Ast *s, Ast *t, Ast *e) {
+    Sym *ts;
+    Sym *m;
+    int arr;
+    int any;
+    ts = bn_struct(t, &arr);
+    if (!ts) {
+        w_error(arr ? "BY NAME of an array of structures is not yet taken" : "BY NAME assigns a structure (IBM's)");
+        return;
+    }
+    any = 0;
+    bn_has(e, "", &any);
+    if (!any) { w_error("BY NAME needs a structure on the right (IBM's)"); return; }
+    for (m = ts->members; m; m = m->sib) {
+        Ast one;
+        if (!bn_has(e, m->name, &any)) continue;
+        one = *s;
+        one.nlbl = 0;
+        one.op = 0;
+        one.args = NULL;
+        one.x = bn_member(t, m->name);
+        one.y = bn_subst(e, m->name);
+        any = 0;
+        if (m->ty.k == TK_STRUCT) bn_has(one.y, "", &any);
+        if (any) w_byname(&one, one.x, one.y);
+        else w_stmt1(&one);
+    }
+}
+
 static void w_assign_many(Ast *s) {
     int addr[64];
     PTy t[64];
@@ -4432,6 +4650,11 @@ static void w_stmt1(Ast *s) {
         PTy t;
         Sym *ts;
         Val x;
+        if (s->op == 1) {
+            if (s->args) { w_error("BY NAME with several targets is not yet taken"); return; }
+            w_byname(s, s->x, s->y);
+            return;
+        }
         if (s->args) { w_assign_many(s); return; }
         if (s->x->k == E_REF && strcmp(s->x->s, "PAGENO") == 0 && s->x->hasargs && s->x->args && !s->x->args->next &&
             (!lookup(cur_env, "PAGENO") || lookup(cur_env, "PAGENO")->kind == SK_BUILTIN)) {
@@ -4504,6 +4727,15 @@ static void w_stmt1(Ast *s) {
             if (!bif_args(s->x, 1, 1, a) || !need_arith(&a[0], "PLIRETC")) return;
             call1("pli_retc", to_int(a[0]));
             return;
+        }
+        {
+            Sym *em;
+            /* an ENTRY member: S.G, or G named alone */
+            em = (s->x->z || !p) ? resolve(s->x) : NULL;
+            if (em && em->kind == SK_VAR && em->ty.k == TK_ENTRY && em->parent) {
+                call_entry_var(em, s->x, 0);
+                return;
+            }
         }
         if (!p && !pl_strict) p = imp_entry(s->x, 0);
         if (!p) {
@@ -4641,7 +4873,7 @@ static void w_stmt1(Ast *s) {
          * one: its UNTIL, then its step (full PL/I; beyond G) */
         int k;
         for (k = lv_n - 1; k >= 0; k--) {
-            if (s->s) { if (lv_do[k]->nlbl && strcmp(lv_do[k]->lbl[0], s->s) == 0) break; }
+            if (s->s) { if (has_label(lv_do[k], s->s)) break; }
             else if (lv_do[k]->op != DO_SIMPLE) break;
         }
         if (k < 0) { w_error(s->s ? "ITERATE names no DO group around it" : "ITERATE outside an iterative DO group"); return; }
@@ -4653,7 +4885,7 @@ static void w_stmt1(Ast *s) {
     case S_LEAVE: {
         int k;
         for (k = lv_n - 1; k >= 0; k--)
-            if (!s->s || (lv_do[k]->nlbl && strcmp(lv_do[k]->lbl[0], s->s) == 0)) break;
+            if (!s->s || has_label(lv_do[k], s->s)) break;
         if (k < 0) { w_error(s->s ? "LEAVE names no DO group around it" : "LEAVE outside a DO group"); return; }
         goto_blk(lv_exit[k]);
         dead_blk();
@@ -4852,11 +5084,19 @@ static int ret_star(PTy t) {
     return (t.k == TK_CHAR || t.k == TK_BIT) && t.len < 0;
 }
 
+/* RETURNS of a type not arithmetic nor a string -- POINTER, OFFSET,
+ * LABEL, ENTRY, FILE, AREA, PICTURE (any data attributes, G CH62):
+ * through the hidden result, as FIXED DECIMAL */
+static int ret_other(PTy t) {
+    return t.k == TK_PTR || t.k == TK_OFFSET || t.k == TK_LABEL || t.k == TK_ENTRY ||
+           t.k == TK_FILE || t.k == TK_AREA || t.k == TK_PIC;
+}
+
 static int ret_hidden(Ast *proc) {
     PTy t;
     if (!proc->ret) return 0;
     t = attr_type(proc->ret, proc->lbl[0], proc->line);
-    return t.k == TK_FIXDEC || t.k == TK_CHAR || (t.k == TK_BIT && t.len != 1);
+    return t.k == TK_FIXDEC || t.k == TK_CHAR || (t.k == TK_BIT && t.len != 1) || ret_other(t);
 }
 
 static int proc_params(Ast *proc) {

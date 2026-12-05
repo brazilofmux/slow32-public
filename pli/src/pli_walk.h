@@ -1541,6 +1541,13 @@ static Sym *struct_decl(Blk *b, Decl **dp) {
             if (d == *dp) pl_error_at(d->line, "a structure without members");
             else dft_apply(b, d->name, &d->a, DM_DATA);
             sym_type(m, &d->a, d->line);
+            if ((d->a.has & (AT_ENTRY | AT_RETURNS)) && !(d->a.has & AT_BUILTIN)) {
+                /* an ENTRY member: a value, its descriptors kept for
+                 * calls through it, as an ENTRY variable's */
+                memset(&m->ty, 0, sizeof(m->ty));
+                m->ty.k = TK_ENTRY;
+                m->edesc = entry_shape(d, b);
+            }
             sym_dims(m, &d->a, d->line);
             if (d->a.has & AT_UNION) pl_error_at(d->line, "UNION is for a structure with members");
             if (d->a.refer) {
@@ -1693,6 +1700,8 @@ static void up_ref(Ast *r, Blk *env, Ast *proc) {
             }
         }
     }
+    if (s && s->ty.k == TK_OFFSET && s->at && s->at->offarea)
+        up_tree(s->at->offarea, s->blk, proc);     /* its area, which its value carries */
     if (s && s->sc == SC_DEFINED && s->at && s->at->defref && s->blk->proc != proc)
         up_tree(s->at->defref, s->blk, proc);
     if (s && s->sc == SC_DEFINED && s->at && s->at->pos && s->blk->proc != proc)
@@ -1833,6 +1842,7 @@ static Ast *entry_shape(Decl *d, Blk *b) {
 #define IMP_VAR  0
 #define IMP_FILE 1
 #define IMP_PTR  2
+#define IMP_COND 3   /* ON, SIGNAL or REVERT CONDITION(X): IBM's CONDITION EXTERNAL */
 
 static Blk *imp_outer;
 static int imp_ctxpass;    /* the first pass: FILE and locator contexts only */
@@ -1883,6 +1893,9 @@ static void imp_declare(char *nm, int ctx, int line) {
     } else if (ctx == IMP_PTR) {
         d->a.has = AT_POINTER;
         what = "POINTER";
+    } else if (ctx == IMP_COND) {
+        d->a.has = AT_CONDITION | AT_EXTERNAL;
+        what = "CONDITION EXTERNAL";
     } else {
         dft_apply(imp_outer, nm, &d->a, DM_VAR);
         if ((d->a.has & (AT_FIXED | AT_FLOAT | AT_BINARY | AT_DECIMAL | AT_CHAR | AT_BIT | AT_POINTER | AT_FILE |
@@ -1918,7 +1931,7 @@ static void imp_ref(Ast *r, Blk *b, int ctx) {
     if (strcmp(r->s, "SYSPRINT") == 0 || strcmp(r->s, "SYSIN") == 0) return;
     if (ctx == IMP_FILE) { imp_declare(r->s, IMP_FILE, r->line); return; }
     if (r->hasargs || imp_bare_builtin(r->s)) return;
-    if (imp_ctxpass && ctx != IMP_PTR) return;
+    if (imp_ctxpass && ctx != IMP_PTR && ctx != IMP_COND) return;
     imp_declare(r->s, ctx, r->line);
 }
 
@@ -1964,8 +1977,10 @@ static void imp_one(Ast *n, Blk *b, int ctx) {
         } else if (n->x) imp_one(n->x, b, IMP_VAR);
         return;
     case S_ON: case S_SIGNAL: case S_REVERT:
-        for (c = n->args; c; c = c->next)
+        for (c = n->args; c; c = c->next) {
             if (c->op >= C_IO && c->x) imp_one(c->x, b, IMP_FILE);
+            if (c->op == C_NAMED && c->x) imp_one(c->x, b, IMP_COND);
+        }
         if (n->y) imp_one(n->y, b, IMP_VAR);
         return;
     case S_OPEN: case S_CLOSE:
