@@ -1,4 +1,5 @@
  GDATA: PROC OPTIONS(MAIN);
+    DCL GS CHAR(20) VARYING;
     /* GET DATA: name = constant, in any order, a semicolon last;
        a name not in the list, or with bad subscripts, is NAME's */
     DCL (ONCODE, DATAFIELD) BUILTIN;
@@ -24,6 +25,7 @@
        AV(I) = BV(I + 1) + BV(I);
     END;
     PUT SKIP DATA(AV);
-    GET STRING('B = 42, A=1E1;') DATA(A, B);
+    GS = 'B = 42, A=1E1;';
+    GET STRING(GS) DATA(A, B);
     PUT SKIP LIST(A, B);
  END GDATA;

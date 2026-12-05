@@ -67,6 +67,7 @@ struct pli_file {
     int iany;       /* the dataset had a symbol (8.8.1.4.1 Case 1.1.1) */
     int first_comma;
     int gdata;      /* in a GET DATA: a ; ends an item too, and is left */
+    int gcap;       /* GET DATA: the symbols read kept, for DATAFIELD */
     /* a string file (G 8.8.1.3, 8.8.2.3): 1 input, 2 output */
     int sio;
     char *obuf;
@@ -378,7 +379,7 @@ void pli_set_pageno(struct pli_file *f, int v, int line) { need_print(f, line, "
 
 /* the I/O statement is over */
 void pli_io_end(void) {
-    if (io_cur) io_cur->data = io_cur->glue = io_cur->gdata = 0;
+    if (io_cur) io_cur->data = io_cur->glue = io_cur->gdata = io_cur->gcap = 0;
     io_cur = NULL;
 }
 
@@ -417,6 +418,7 @@ static int in_peek(struct pli_file *f) {
     return f->sio == 1 ? ENDDATA : LINEMARK;
 }
 
+static void gd_rawadd(int c);
 static int in_next(struct pli_file *f) {
     int c;
     c = in_peek(f);
@@ -424,6 +426,7 @@ static int in_next(struct pli_file *f) {
     f->iany = 1;
     if (c == LINEMARK) { f->ihave = 0; return c; }
     f->ipos = f->ipos + 1;
+    if (f->gcap) gd_rawadd(c);
     return c;
 }
 
@@ -589,8 +592,20 @@ int pli_get_item(struct pli_file *f, char **s, int *n) {
 static char gd_name[300];
 static int gd_nsub;
 static int gd_subs[GD_MAXSUB];
-static char *gd_field;          /* DATAFIELD: the field NAME was raised for */
+static char *gd_field;          /* the name part, blanks and linemarks out */
 static int gd_flen, gd_fcap;
+static char *gd_raw;            /* DATAFIELD: the field as it was read, through its delimiter */
+static int gd_rlen, gd_rcap;
+
+static void gd_rawadd(int c) {
+    if (gd_rlen + 2 >= gd_rcap) {
+        gd_rcap = gd_rcap ? gd_rcap * 2 : 128;
+        gd_raw = realloc(gd_raw, (size_t)gd_rcap);
+        if (!gd_raw) { fprintf(stderr, "pli: no storage for GET DATA\n"); exit(1); }
+    }
+    gd_raw[gd_rlen++] = (char)c;
+    gd_raw[gd_rlen] = 0;
+}
 
 static void gd_fadd(int c) {
     if (gd_flen + 2 >= gd_fcap) {
@@ -639,24 +654,21 @@ static int gd_parse(void) {
     return i == gd_flen;
 }
 
-/* NAME (or ERROR on a string): the rest of the field skipped */
+/* NAME (or ERROR on a string): the rest of the field skipped, kept
+ * as it was read through the delimiter that ends it -- a semicolon
+ * too, though it is left to end the GET (PL/I (F)'s DATAFIELD) */
 void pli_gd_noname(struct pli_file *f, int skipval) {
     if (skipval) {
         char *s;
         int n;
-        int i;
-        int k;
-        gd_fadd('=');
-        k = pli_get_item(f, &s, &n);
-        /* the constant as it was written: a string's quotes back */
-        if (k == 1 || k == 2) gd_fadd('\'');
-        if (k > 0) for (i = 0; i < n; i++) { gd_fadd(s[i]); if (k == 1 && s[i] == '\'') gd_fadd('\''); }
-        if (k == 1 || k == 2) gd_fadd('\'');
-        if (k == 2) gd_fadd('B');
+        f->gcap = 1;
+        (void)pli_get_item(f, &s, &n);
+        f->gcap = 0;
     }
-    gd_field[gd_flen] = 0;
+    if (in_peek(f) == ';') gd_rawadd(';');
+    if (!gd_raw) gd_rawadd(0), gd_rlen = 0;
     if (f->sio == 1) pli_raise(C_ERROR, 1018, io_line, NULL, "GET STRING DATA: a name not in the data list");
-    else raise_io(f, IO_NAME, 10, io_line, gd_field);
+    else raise_io(f, IO_NAME, 10, io_line, gd_raw);
 }
 
 /* the next name: 1 one read (its = passed), 0 the semicolon that
@@ -674,6 +686,8 @@ int pli_get_data_name(struct pli_file *f) {
     if (c == ENDDATA) { end_of_data(f); f->gdata = 0; return -1; }
     if (c == ';') { in_next(f); f->gdata = 0; return 0; }
     gd_flen = 0;
+    gd_rlen = 0;
+    f->gcap = 1;
     while (c != ENDDATA && c != '=' && c != ';') {
         if (c != ' ' && c != LINEMARK) gd_fadd(c);
         in_next(f);
@@ -681,8 +695,9 @@ int pli_get_data_name(struct pli_file *f) {
     }
     gd_fadd(0);
     gd_flen--;
-    if (c != '=') { pli_gd_noname(f, 0); return 2; }
+    if (c != '=') { f->gcap = 0; pli_gd_noname(f, 0); return 2; }
     in_next(f);
+    f->gcap = 0;
     if (!gd_parse()) { pli_gd_noname(f, 1); return 2; }
     return 1;
 }
@@ -696,8 +711,8 @@ int pli_gd_sub(int i) { return gd_subs[i]; }
 
 /* DATAFIELD (IBM's): the field NAME was last raised for */
 char *pli_datafield(int *len) {
-    *len = gd_field ? (int)strlen(gd_field) : 0;
-    return gd_field ? gd_field : "";
+    *len = gd_raw ? gd_rlen : 0;
+    return gd_raw ? gd_raw : "";
 }
 
 /* --- string files: GET STRING, PUT STRING (8.8.1.3, 8.8.2.3) --- */
