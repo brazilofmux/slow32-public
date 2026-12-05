@@ -3,7 +3,7 @@
        FREE in the callee push and pop the caller's generations */
     DCL (A, B, C)(*,*) FLOAT DEC(6) CTL;
     DCL S CHAR(5) CTL, T CHAR(*) VARYING CTL;
-    DCL (I, J) FIXED BIN(15);
+    DCL (I, J, K) FIXED BIN(15);
     ALLOCATE A(2,3), B(3,2);
     DO I = 1 TO 2; DO J = 1 TO 3;
        A(I,J) = I + J; B(J,I) = I * J;
@@ -13,7 +13,7 @@
     PUT SKIP LIST(C);
     CALL MMULT(A, B, C);
     PUT SKIP LIST(ALLOCATION(C));
-    CALL IDENT(C, 3);
+    K = 3; CALL IDENT(C, K);
     PUT SKIP LIST(ALLOCATION(C), SUM(C));
     ALLOCATE S; S = 'OUTER';
     CALL PUSH(S, T);

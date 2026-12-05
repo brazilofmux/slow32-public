@@ -3,7 +3,7 @@
        ordinary parameters, extents from the generation below */
     DCL N FIXED BIN(15), I FIXED BIN(15);
     DCL X(20) FIXED BIN(15) CTL;
-    DCL V(N) FIXED BIN(15) CTL;
+    DCL V(N) FIXED BIN(31) CTL;
     DCL S CHAR(5) CTL, Q BIT(4) CTL;
     DCL 1 R(2) CTL, 2 K FIXED BIN(15), 2 L CHAR(2) VARYING;
     DCL E FIXED BIN(31) EXTERNAL CTL;
