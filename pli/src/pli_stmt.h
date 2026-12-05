@@ -765,6 +765,19 @@ static Val builtin(Ast *e, int *done) {
         }
         return r;
     }
+    if (strcmp(n, "ALLOCATION") == 0 || strcmp(n, "ALLOCN") == 0) {
+        /* IBM's: a CONTROLLED variable's generations, FIXED BINARY(31)
+         * (SC26-3114-01; PL/I (F)'s is BIT(1), whether there is one) */
+        Sym *s;
+        if (pl_strict) { w_error("ALLOCATION is IBM's, not Subset G's"); return v_bad(); }
+        s = NULL;
+        if (!e->hasargs || nargs_of(e) != 1 || e->args->k != E_REF || e->args->hasargs || e->args->z || e->args->cv ||
+            !(s = resolve(e->args)) || !is_ctl(s)) {
+            w_error("ALLOCATION takes a level-1 CONTROLLED variable, unsubscripted");
+            return v_bad();
+        }
+        return v_arith(call1("pli_ctl_count", ctl_anchor(s)), ty_fixbin(31));
+    }
     if (strcmp(n, "DATAFIELD") == 0) {
         /* IBM's: the field NAME was raised for (beyond G) */
         Val r;
@@ -1477,6 +1490,27 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
             slots[ns++] = t;
             continue;
         }
+        if (is_ctl(ps)) {
+            /* a CONTROLLED parameter (IBM's): a CONTROLLED variable
+             * described alike, its asterisk extents any; passed as its
+             * anchor's address, so that the parameter is its stack */
+            Sym *s;
+            int ok;
+            s = NULL;
+            ok = a->k == E_REF && !(a->flags & 4) && !a->hasargs && !a->cv && (s = resolve(a)) && is_ctl(s) &&
+                 s->ndim == ps->ndim;
+            if (ok && ps->ty.k == TK_STRUCT) ok = s->ty.k == TK_STRUCT && struct_same(s, ps);
+            else if (ok && ctl_str(ps)) ok = s->ty.k == ps->ty.k && s->ty.var == ps->ty.var && (len_dyn(ps) || s->ty.len == ps->ty.len);
+            else if (ok) ok = same_type(s->ty, ps->ty);
+            if (!ok) {
+                sprintf(m, "argument %d of %s must be a CONTROLLED variable described as parameter %s is", i + 1, p->name, ps->name);
+                w_error(m);
+                slots[ns++] = iconst(0);
+                continue;
+            }
+            slots[ns++] = ctl_anchor(s);
+            continue;
+        }
         if (ps->ty.k == TK_STRUCT) {
             /* a structure parameter: a structure described alike */
             Sym *st;
@@ -1624,7 +1658,7 @@ static int param_words(Ast *proc) {
         s = param_sym(proc->blk, i);
         n = n + 1;
         if (s && s->dimstar) n = n + 2 * s->ndim;
-        if (s && len_dyn(s)) n = n + 1;
+        if (s && len_dyn(s) && !is_ctl(s)) n = n + 1;
     }
     return n;
 }
@@ -2787,7 +2821,7 @@ static void get_data(int f, Ast *list) {
         for (c = a; c && a->k == E_REF; c = c->z) if (c->hasargs) sub = 1;
         s = a->k == E_REF && !sub && !a->cv ? resolve(a) : NULL;
         if (!s || s->kind != SK_VAR) { w_error("GET DATA's list names variables, arrays and structures, not elements (GC28-8201-4)"); continue; }
-        if (major_of(s)->refm || major_of(s)->sc == SC_BASED) { w_error("GET DATA of a BASED variable is not taken (GC28-8201-4)"); continue; }
+        if (major_of(s)->refm || (major_of(s)->sc == SC_BASED && !is_ctl(major_of(s)))) { w_error("GET DATA of a BASED variable is not taken (GC28-8201-4)"); continue; }
         gd_leaves(l, s);
     }
     bloop = hir_new_block();
@@ -3429,6 +3463,200 @@ static int area_addr(Ast *r, Blk *env) {
     return addr;
 }
 
+/* CONTROLLED (IBM's, beyond G; SC26-3114-01 ch. 8): ALLOCATE pushes
+ * a generation, FREE pops one (none: no action), ALLOCATION counts
+ * them.  The storage is the run time's (pli_ctl_alloc, a header before
+ * the data); each extent is the ALLOCATE's, else the declaration's
+ * evaluated now where it is declared, an asterisk the current
+ * generation's -- none, ERROR.  INITIAL is the ALLOCATE's, else the
+ * declaration's, read where it is declared. */
+typedef struct { int data; int eb; int nv; int known; } CtlInit;
+
+static void init_ctl_one(Sym *s, int idx, Ast *item, void *cx) {
+    CtlInit *c;
+    int bs;
+    int bk;
+    Val x;
+    c = cx;
+    bs = bk = -1;
+    if (!c->known) {
+        /* past the generation's elements, nothing */
+        bs = hir_new_block();
+        bk = hir_new_block();
+        hi_emit(HI_BRC, TY_VOID, bin(HI_SLT, iconst(idx), c->nv), bs, bk, NULL);
+        begin_blk(bs);
+    }
+    x = ex(item);
+    store_at(bin(HI_ADD, c->data, vmul(iconst(idx), c->eb)), s->ty, x, s);
+    if (!c->known) { goto_blk(bk); begin_blk(bk); }
+}
+
+static int init_has_star(Ast *items) {
+    Ast *it;
+    for (it = items; it; it = it->next)
+        if (it->k == E_ITER && (!it->x || init_has_star(it->args))) return 1;
+    return 0;
+}
+
+static void area_init_body(int i, void *cx) {
+    CtlInit *c;
+    c = cx;
+    call2("pli_area_init", bin(HI_ADD, c->data, vmul(i, c->eb)), iconst(c->known));
+}
+
+static int ctl_extent(Ast *lo, Ast *hi, int klo, int *lov) {
+    Val l;
+    Val h;
+    int lv;
+    lv = iconst(klo);
+    if (lo) {
+        l = ex(lo);
+        if (!need_arith(l, "a bound")) return -1;
+        lv = to_int(l);
+    }
+    h = ex(hi);
+    if (!need_arith(h, "a bound")) return -1;
+    *lov = lv;
+    return addi(bin(HI_SUB, to_int(h), lv), 1);
+}
+
+static void w_alloc_ctl(Ast *it, Sym *s) {
+    char m[200];
+    int lov[MAX_DIM];
+    int extv[MAX_DIM];
+    int lenv;
+    int cur;
+    int anchor;
+    int line;
+    int d;
+    int nb;
+    int g;
+    int data;
+    int szv;
+    Ast *b;
+    Ast *items;
+    Blk *ienv;
+    Blk *save;
+    line = pl_rtline(wl_line);
+    if (it->y || it->rep) { w_error("SET and IN are for BASED variables, not CONTROLLED ones"); return; }
+    nb = 0;
+    for (b = it->args; b; b = b->next) nb++;
+    if (it->hasargs && (s->ty.k == TK_STRUCT || nb != s->ndim)) {
+        if (s->ty.k == TK_STRUCT) sprintf(m, "ALLOCATE %s: bounds for a structure are not yet taken", s->name);
+        else sprintf(m, "ALLOCATE %s: it has %d dimension%s", s->name, s->ndim, s->ndim == 1 ? "" : "s");
+        w_error(m);
+        return;
+    }
+    if (((it->op & 1) && s->ty.k != TK_CHAR) || ((it->op & 2) && s->ty.k != TK_BIT)) {
+        sprintf(m, "ALLOCATE %s: CHARACTER and BIT are for a variable declared so", s->name);
+        w_error(m);
+        return;
+    }
+    anchor = ctl_anchor(s);
+    cur = -1;
+    save = cur_env;
+    b = it->args;
+    for (d = 0; d < s->ndim; d++) {
+        int bad;
+        bad = 0;
+        if ((b && b->op == 1) || (!b && s->ctlstar)) {
+            if (cur < 0) cur = call2("pli_ctl_cur", anchor, iconst(line));
+            lov[d] = hi_emit(HI_LOAD, TY_INT, addi(cur, 4 + 8 * d), -1, 0, NULL);
+            extv[d] = hi_emit(HI_LOAD, TY_INT, addi(cur, 8 + 8 * d), -1, 0, NULL);
+        } else if (b) {
+            if ((extv[d] = ctl_extent(b->x, b->y, 1, &lov[d])) < 0) bad = 1;
+        } else if (s->hix[d]) {
+            cur_env = s->blk;
+            if ((extv[d] = ctl_extent(s->lox[d], s->hix[d], 1, &lov[d])) < 0) bad = 1;
+            cur_env = save;
+        } else {
+            lov[d] = iconst(s->lo[d]);
+            extv[d] = iconst(s->ext[d]);
+        }
+        if (bad) return;
+        if (h_kind[extv[d]] != HI_ICONST)
+            raise_if(bin(HI_SLT, extv[d], iconst(1)), C_ERROR, 3);
+        else if (h_val[extv[d]] < 1) {
+            sprintf(m, "ALLOCATE %s: an upper bound below the lower", s->name);
+            w_error(m);
+            return;
+        }
+        if (b) b = b->next;
+    }
+    lenv = -1;
+    if (ctl_str(s) && !len_dyn(s)) {
+        /* the declared constant length, the type's: kept in the header
+         * too, for a CONTROLLED parameter of length (*) */
+        int k;
+        if ((it->op & 3) && !(it->op & 4) && (!const_int(it->els, &k) || k != s->ty.len)) {
+            sprintf(m, "ALLOCATE %s: a length other than its declared constant is not yet taken", s->name);
+            w_error(m);
+            return;
+        }
+        lenv = iconst(s->ty.len);
+    } else if (len_dyn(s)) {
+        Val l;
+        if ((it->op & 4) || (!(it->op & 3) && s->ctllstar)) {
+            if (cur < 0) cur = call2("pli_ctl_cur", anchor, iconst(line));
+            lenv = hi_emit(HI_LOAD, TY_INT, addi(cur, 4 + 8 * s->ndim), -1, 0, NULL);
+        } else if ((it->op & 3) || s->lenx) {
+            if (!(it->op & 3)) cur_env = s->blk;
+            l = ex((it->op & 3) ? it->els : s->lenx);
+            cur_env = save;
+            if (!need_arith(l, "a length")) return;
+            lenv = to_int(l);
+            /* a negative length is 0 (G 4.x, as an AUTOMATIC's) */
+            lenv = bin(HI_AND, lenv, hi_emit(HI_XOR, TY_INT, bin(HI_SRA, lenv, iconst(31)), iconst(-1), 0, NULL));
+        } else lenv = iconst(1);
+    }
+    sym_fresh(s);
+    for (d = 0; d < s->ndim; d++) { s->lov[d] = lov[d]; s->extv[d] = extv[d]; }
+    if (lenv >= 0 && len_dyn(s)) s->lenv = lenv;
+    szv = s->ty.k == TK_STRUCT ? iconst(sym_bytes(s)) : vmul(nelem_v(s), elem_bytes_v(s));
+    {
+        int a[4];
+        a[0] = anchor; a[1] = iconst(ctl_hdr(s)); a[2] = szv; a[3] = iconst(line);
+        g = call_n("pli_ctl_alloc", 4, a);
+    }
+    for (d = 0; d < s->ndim; d++) {
+        hi_emit(HI_STORE, TY_INT, addi(g, 4 + 8 * d), lov[d], 0, NULL);
+        hi_emit(HI_STORE, TY_INT, addi(g, 8 + 8 * d), extv[d], 0, NULL);
+    }
+    if (lenv >= 0) hi_emit(HI_STORE, TY_INT, addi(g, 4 + 8 * s->ndim), lenv, 0, NULL);
+    data = addi(g, ctl_hdr(s));
+    if (s->ty.k == TK_AREA) {
+        CtlInit c;
+        c.data = data; c.eb = iconst(ty_bytes(s->ty)); c.known = s->ty.len;
+        elem_loop(nelem_v(s), area_init_body, &c);
+    }
+    if (s->ty.k == TK_STRUCT) {
+        init_based_members(s, data);
+        if (it->op & 8) w_error("INITIAL in ALLOCATE of a structure is not yet taken");
+        return;
+    }
+    items = NULL;
+    ienv = cur_env;
+    if (it->op & 8) items = it->wh;
+    else if (s->at && (s->at->has & AT_INIT)) { items = s->at->init; ienv = s->blk; }
+    if (items) {
+        CtlInit c;
+        init_run_fn rsave;
+        int n;
+        c.data = data;
+        c.eb = elem_bytes_v(s);
+        c.nv = nelem_v(s);
+        c.known = h_kind[c.nv] == HI_ICONST;
+        n = c.known ? h_val[c.nv] : 0x3FFFFFFF;
+        if (!c.known && init_has_star(items)) { w_error("INITIAL with (*) for bounds known at run time is not yet taken"); return; }
+        rsave = init_run;
+        init_run = NULL;
+        cur_env = ienv;
+        init_walk(s, items, 0, n, init_ctl_one, &c);
+        cur_env = save;
+        init_run = rsave;
+    }
+}
+
 static void w_alloc(Ast *st) {
     Ast *it;
     for (it = st->args; it; it = it->next) {
@@ -3441,8 +3669,19 @@ static void w_alloc(Ast *st) {
             w_error(m);
             continue;
         }
+        if (is_ctl(s)) {
+            if (st->k == S_ALLOC) w_alloc_ctl(it, s);
+            else if (it->cv || it->rep) w_error("a locator and IN are for BASED variables, not CONTROLLED ones");
+            else call2("pli_ctl_free", ctl_anchor(s), iconst(pl_rtline(wl_line)));
+            continue;
+        }
         if (s->sc != SC_BASED || s->parent) {
-            sprintf(m, "%s is not a BASED variable (CONTROLLED is not Subset G)", s->name);
+            sprintf(m, "%s is neither BASED nor CONTROLLED", s->name);
+            w_error(m);
+            continue;
+        }
+        if (it->hasargs == 2 || (it->op & 15)) {
+            sprintf(m, "ALLOCATE %s: bounds, lengths and INITIAL are for CONTROLLED variables", s->name);
             w_error(m);
             continue;
         }
@@ -4098,7 +4337,7 @@ static int defined_addr(Sym *s) {
     if (bs && (major_of(bs)->sc == SC_DEFINED || major_of(bs)->sc == SC_BASED)) {
         cur_env = save;
         sprintf(m, "%s DEFINED %s: the base is %s, which a base may not be (G A14)", s->name, bs->name,
-                major_of(bs)->sc == SC_DEFINED ? "DEFINED" : "BASED");
+                major_of(bs)->sc == SC_DEFINED ? "DEFINED" : is_ctl(major_of(bs)) ? "CONTROLLED" : "BASED");
         w_error(m);
         return iconst(0);
     }
@@ -4176,6 +4415,7 @@ static int defined_addr(Sym *s) {
 static void up_store(Sym *s) {
     int d;
     hi_emit(HI_STORE, TY_INT, addi(cur_up, s->upoff), s->addr, 0, NULL);
+    if (is_ctl(s)) return;     /* its anchor's address alone */
     for (d = 0; s->dyn && d < s->ndim; d++) {
         hi_emit(HI_STORE, TY_INT, addi(cur_up, s->upoff + 4 + 8 * d), s->lov[d], 0, NULL);
         hi_emit(HI_STORE, TY_INT, addi(cur_up, s->upoff + 8 + 8 * d), s->extv[d], 0, NULL);
@@ -4289,7 +4529,7 @@ static int proc_params(Ast *proc) {
                 slot = slot + 2;
             }
         }
-        if (len_dyn(s)) {
+        if (len_dyn(s) && !is_ctl(s)) {
             s->lenv = hi_emit(HI_PARAM, TY_INT, -1, -1, slot, NULL);
             slot = slot + 1;
         }

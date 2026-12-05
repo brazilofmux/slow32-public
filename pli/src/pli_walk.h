@@ -223,7 +223,18 @@ struct Sym {
     int   lidx;          /* a label reached by longjmp: its number (1..), else 0 */
     int   size;          /* one element's bytes (a structure: laid out) */
     int   align;
+    /* CONTROLLED (beyond G): the run time keeps each generation with a
+     * header -- the generation below it, then every dimension's lower
+     * bound and extent, then a string's length -- and the variable's
+     * STATIC anchor word the current one.  lox, hix and lenx are the
+     * declared expressions, evaluated at ALLOCATE; an asterisk takes
+     * the current generation's. */
+    int   ctlstar;       /* the dimensions declared (*): every one, or none */
+    int   ctllstar;      /* the length declared (*) */
+    char *ctllink;       /* the anchor's name */
 };
+
+static int is_ctl(Sym *s) { return s && !s->parent && s->at && s->at->ctl; }
 
 struct Blk {
     Blk  *up;
@@ -360,7 +371,15 @@ static void sym_type(Sym *s, Attr *a, int line) {
             pl_error_at(line, m);
         }
         n = 1;
-        if (a->lenstar) n = -1;
+        if (a->ctl && !s->parent && (a->lenstar || (a->lenx && !const_int(a->lenx, &n)))) {
+            /* CONTROLLED: each generation's, set at ALLOCATE -- the
+             * ALLOCATE's, the declared expression's, or for (*) the
+             * current generation's; a constant is the type's */
+            if (a->lenstar) s->ctllstar = 1;
+            else s->lenx = a->lenx;
+            n = -1;
+        }
+        else if (a->lenstar) n = -1;
         else if (a->referk == 1) n = -1;      /* REFER: its generation's */
         else if (a->lenx && !const_int(a->lenx, &n)) {
             if (s->sc == SC_AUTO && !(a->has & AT_BIT) && !s->parent) {
@@ -388,7 +407,7 @@ static void sym_type(Sym *s, Attr *a, int line) {
             if (a->has & AT_VARYING) pl_error_at(line, "BIT VARYING is not Subset G (G App. D.5.3)");
             s->ty = ty_bit(n);
         } else s->ty = ty_char(n, (a->has & AT_VARYING) != 0);
-        if (n < 0 && a->sc != SC_PARAM && s->pidx < 0 && !s->dynlen && !s->bdyn && a->referk != 1) {
+        if (n < 0 && a->sc != SC_PARAM && s->pidx < 0 && !s->dynlen && !s->bdyn && a->referk != 1 && !is_ctl(s)) {
             sprintf(m, "%s: CHARACTER(*) is for parameters", s->name);
             pl_error_at(line, m);
         }
@@ -500,7 +519,15 @@ static void sym_dims(Sym *s, Attr *a, int line) {
         int lo;
         int hi;
         lo = 1;
-        if (a->dimstar[i]) {
+        if (is_ctl(s) && s->ty.k != TK_STRUCT) {
+            /* CONTROLLED: each generation's bounds, set at ALLOCATE --
+             * the ALLOCATE's, the declared ones, or for (*) the current
+             * generation's */
+            s->dyn = 1;
+            if (a->dimstar[i]) s->ctlstar = 1;
+            else { s->lox[i] = a->lo[i]; s->hix[i] = a->hi[i]; }
+            lo = 1; hi = 1;
+        } else if (a->dimstar[i]) {
             if (s->pidx < 0 || s->parent) {
                 sprintf(m, "%s: asterisk bounds are for a parameter (G 2.4.11.1)", s->name);
                 pl_error_at(line, m);
@@ -642,7 +669,7 @@ static void dft_complete(Attr *a, Attr *d, int mode) {
         }
     }
     if ((mode == DM_VAR || mode == DM_STRUCT) && !(a->has & (AT_FILE | AT_CONDITION | AT_BUILTIN | AT_ENTRY)) && !a->fattrs) {
-        if (!a->sc && d->sc && !((a->has & AT_EXTERNAL) && d->sc != SC_STATIC)) { a->sc = d->sc; a->based = d->based; }
+        if (!a->sc && d->sc && !((a->has & AT_EXTERNAL) && d->sc != SC_STATIC)) { a->sc = d->sc; a->based = d->based; a->ctl = d->ctl; }
         if (!(a->has & (AT_EXTERNAL | AT_INTERNAL)) && !(d->has & AT_EXTERNAL && a->sc && a->sc != SC_STATIC))
             a->has |= d->has & (AT_EXTERNAL | AT_INTERNAL);
     }
@@ -881,7 +908,7 @@ static void env_stmt(Blk *b, Ast *s) {
                 if (v->kind == SK_FILE) {
                     /* below */
                 } else if (v->kind == SK_VAR) {
-                    if (v->sc != SC_STATIC) pl_error_at(d->line, "an EXTERNAL variable is STATIC (G 4.x)");
+                    if (v->sc != SC_STATIC && !is_ctl(v)) pl_error_at(d->line, "an EXTERNAL variable is STATIC (G 4.x)");
                     v->isext = 1;
                 }
             }
@@ -1312,6 +1339,19 @@ static void up_tree(Ast *e, Blk *env, Ast *proc) {
     for (; e; e = e->next) {
         if (e->k == S_PROC) continue;              /* a unit of its own */
         if (e->k == S_BEGIN) { up_tree(e->body, e->blk, proc); continue; }
+        if (e->k == S_ALLOC || e->k == S_FREE) {
+            /* each item: the variable, SET's and IN's, a locator, and a
+             * CONTROLLED one's bounds, length and INITIAL */
+            Ast *it;
+            for (it = e->args; it; it = it->next) {
+                up_ref(it, env, proc);
+                if (it->y) up_tree(it->y, env, proc);
+                if (it->rep) up_tree(it->rep, env, proc);
+                if (it->els) up_tree(it->els, env, proc);
+                if (it->wh) up_tree(it->wh, env, proc);
+            }
+            continue;
+        }
         if (e->k == S_GOTO && e->x && e->x->k == E_REF) {
             up_in_goto = 1;
             up_ref(e->x, env, proc);
@@ -1387,10 +1427,11 @@ static void up_ref(Ast *r, Blk *env, Ast *proc) {
         if (c->args) up_tree(c->args, env, proc);
     if (r->cv) up_ref(r->cv, env, proc);
     if (s && s->sc == SC_BASED && s->at && s->blk->proc != proc) {
-        /* its pointer, and the extents each reference evaluates */
+        /* its pointer, and the extents each reference evaluates (a
+         * CONTROLLED one's, an ALLOCATE) */
         int i;
         if (s->at->based) up_tree(s->at->based, s->blk, proc);
-        if (s->bdyn) {
+        if (s->bdyn || is_ctl(s)) {
             if (s->lenx) up_tree(s->lenx, s->blk, proc);
             for (i = 0; i < s->ndim; i++) {
                 if (s->lox[i]) up_tree(s->lox[i], s->blk, proc);
@@ -1683,6 +1724,8 @@ static void imp_one(Ast *n, Blk *b, int ctx) {
             imp_one(c, b, IMP_VAR);
             if (c->y) imp_one(c->y, b, IMP_PTR);
             if (c->rep) imp_one(c->rep, b, IMP_VAR);
+            if (c->els) imp_one(c->els, b, IMP_VAR);   /* a CONTROLLED one's length */
+            imp_list(c->wh, b);                         /* ... and INITIAL */
         }
         return;
     case S_PUT: case S_GET: case S_READ: case S_WRITE: case S_REWRITE: case S_DELETE:

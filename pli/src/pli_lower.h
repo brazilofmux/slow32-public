@@ -766,9 +766,61 @@ static void based_extents(Sym *s) {
     cur_loc = lsave;
 }
 
+/* CONTROLLED (beyond G): a generation's header bytes -- the one
+ * below it, each dimension's lower bound and extent, a string's length
+ * -- kept a doubleword multiple, the data after it */
+static int ctl_str(Sym *s) { return s->ty.k == TK_CHAR || s->ty.k == TK_BIT; }
+static int ctl_hdr(Sym *s) { return (4 + 8 * s->ndim + (ctl_str(s) ? 4 : 0) + 7) & ~7; }
+
+/* the address of its anchor, a STATIC word holding the current
+ * generation (0: none); EXTERNAL, one for every compilation.  A
+ * CONTROLLED parameter's is its argument's, passed as its address. */
+static int ctl_anchor(Sym *s) {
+    if (s->sc == SC_PARAM) {
+        sym_fresh(s);
+        if (s->blk->proc == cur_proc) return s->addr;
+        if (!s->upoff) { w_error("a CONTROLLED parameter up-level the pre-pass did not see"); return iconst(0); }
+        return hi_emit(HI_LOAD, TY_INT, addi(chain_to(s->blk->proc), s->upoff), -1, 0, NULL);
+    }
+    if (!s->ctllink) {
+        char nb[32];
+        sprintf(nb, ".%d", ps_nglobals);
+        if (s->isext) s->ctllink = link_spelling(s->name);
+        else s->ctllink = pl_strcat3(s->blk->proc ? s->blk->proc->blk->link : s->blk->link, ".",
+                                     pl_strcat3(link_spelling(s->name), nb, ".ctl"));
+        s->gname = g_add(s->ctllink, 4);
+        if (s->isext) { ps_glocal[s->gname] = 0; ps_gextern[s->gname] = 1; }
+    }
+    return hi_emit(HI_GADDR, TY_INT, -1, -1, 0, s->ctllink);
+}
+
+/* the current generation's header, its extents read from it */
+static int ctl_cur(Sym *s) {
+    int b;
+    int d;
+    b = hi_emit(HI_LOAD, TY_INT, ctl_anchor(s), -1, 0, NULL);
+    for (d = 0; s->dyn && d < s->ndim; d++) {
+        s->lov[d] = hi_emit(HI_LOAD, TY_INT, addi(b, 4 + 8 * d), -1, 0, NULL);
+        s->extv[d] = hi_emit(HI_LOAD, TY_INT, addi(b, 8 + 8 * d), -1, 0, NULL);
+    }
+    if (len_dyn(s)) s->lenv = hi_emit(HI_LOAD, TY_INT, addi(b, 4 + 8 * s->ndim), -1, 0, NULL);
+    return b;
+}
+
 static int sym_addr(Sym *s) {
     sym_fresh(s);
     if (s->sc == SC_DEFINED) return defined_addr(s);
+    if (is_ctl(s)) {
+        /* its current generation (an unallocated one's: undefined,
+         * as IBM's) */
+        if (cur_loc) {
+            char m[200];
+            sprintf(m, "%s is CONTROLLED: a locator qualifies BASED variables", s->name);
+            w_error(m);
+            cur_loc = NULL;
+        }
+        return addi(ctl_cur(s), ctl_hdr(s));
+    }
     if (s->sc == SC_BASED) {
         /* its locator's value, P -> X, or its BASED(p) pointer's,
          * read in the declaring block's environment (G 4.x) */

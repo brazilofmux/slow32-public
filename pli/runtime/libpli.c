@@ -2498,6 +2498,43 @@ void pli_free(void *p, int line) {
     free(p);
 }
 
+/* CONTROLLED (IBM's, beyond G): each generation a header -- the one
+ * below it, then what the compiled code keeps there, its extents --
+ * and the data after it; the variable's anchor word the current one */
+void *pli_ctl_alloc(void **anchor, int hdr, int n, int line) {
+    void **g;
+    if (n < 0 || hdr + n < 0) raise_error("ALLOCATE: more storage than there can be", line);
+    g = pli_alloc(hdr + n, line);
+    g[0] = *anchor;
+    *anchor = g;
+    return g;
+}
+
+/* the current generation, for an extent ALLOCATE takes from it */
+void *pli_ctl_cur(void **anchor, int line) {
+    if (!*anchor) raise_error("ALLOCATE: an asterisk takes the current generation's extent, and there is none", line);
+    return *anchor;
+}
+
+/* FREE: the generation below is current; none, no action (SC26-3114-01) */
+void pli_ctl_free(void **anchor, int line) {
+    void **g;
+    (void)line;
+    g = *anchor;
+    if (!g) return;
+    *anchor = g[0];
+    free(g);
+}
+
+/* ALLOCATION: how many generations */
+int pli_ctl_count(void **anchor) {
+    void **g;
+    int n;
+    n = 0;
+    for (g = *anchor; g; g = g[0]) n++;
+    return n;
+}
+
 /* AREA (G 7.3, App. A.2 item 2): a word of size, a word of bytes in
  * use, then the bytes; ALLOCATE IN(area) takes from the bytes in turn
  * (word-aligned), raising AREA when they are gone, and FREE IN(area)

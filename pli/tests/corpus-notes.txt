@@ -31,3 +31,4 @@ Array_length-1 PUT DATA (beyond G): Iron Spring puts a blank before the semicolo
 Euler_method-1 PUT DATA's semicolon as in Array_length-1; and FLOAT alone is FLOAT BINARY(21) by G (4.5.5.3), which F(17,10) shows as its value is (8.8.2.5.3 edits cv, the value itself): pli 89.5486602783, Iron Spring rounds to six digits first, 89.5487000000
 Memory_allocation-1 PUT DATA's semicolon as in Array_length-1
 Pythagorean_triples-2 PUT DATA's semicolon as in Array_length-1
+Memory_allocation-2 CONTROLLED (beyond G), PUT DATA's semicolon as in Array_length-1: the three generations, newest first, agree

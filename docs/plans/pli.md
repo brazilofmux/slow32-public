@@ -575,7 +575,11 @@ held to a generator that computes its own answers as pfuzz does.
   by the specification running; pfuzz writes them now.  Then PUT DATA and GET DATA with a data list (17 Rosetta refusals),
   NAME(file) and DATAFIELD with them; Rosetta's PUT DATA programs
   agree with Iron Spring but for a blank it writes before the
-  semicolon, which PL/I (F)'s book does not.
+  semicolon, which PL/I (F) does not (its run on TK5 agrees with
+  pli's in every column).  Then CONTROLLED, its parameters, and
+  ALLOCATION: the storage libpli's heap, as pli370 asked; the CBT
+  tape went from 55 members compiled to 88, and Rosetta's Cholesky
+  decomposition runs (Iron Spring does not compile it).
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --

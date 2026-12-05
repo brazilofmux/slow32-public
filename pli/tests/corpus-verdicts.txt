@@ -75,7 +75,7 @@ Catalan_numbers-1 REFUSED
 Character_codes-1 REFUSED
 Character_codes-2 REFUSED
 Check_that_file_exists-1 REFUSED
-Cholesky_decomposition-1 REFUSED
+Cholesky_decomposition-1 PLI-ONLY
 Circles_of_given_radius_through_two_points-1 REFUSED
 Collections-1 REFUSED
 Comma_quibbling-1 REFUSED
@@ -283,7 +283,7 @@ Maximum_triangle_path_sum-1 PLI-ONLY
 Maze_generation-1 REFUSED
 McNuggets_problem-1 DIFFER
 Memory_allocation-1 DIFFER
-Memory_allocation-2 REFUSED
+Memory_allocation-2 DIFFER
 Memory_allocation-3 REFUSED
 Memory_layout_of_a_data_structure-1 REFUSED
 Menu-1 REFUSED
