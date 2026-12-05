@@ -567,8 +567,16 @@ held to a generator that computes its own answers as pfuzz does.
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --
   in place of the run time's home-grown form (a 4-byte length before
   each record, which no IBM type is); `DD:ddname` beside the `DD_title`
-  environment variables pli reads now.  pli370 keeps the mainframe's
-  datasets; the seams are open_dataset and rec_load/rec_save.
+  environment variables pli reads now.  These are SLOW-32's alone and
+  do not go to pli370, which keeps the mainframe's datasets (RECFM,
+  LRECL and the DD statement); the seams are open_dataset and
+  rec_load/rec_save.  As IBM does it both ways -- the z/OS book has no
+  TYPE option, and the Windows guide takes the mainframe's ENVIRONMENT
+  options (BUFFERS, NCP, REGIONAL(2), ...), ignores them, and flags
+  them only under LANGLVL(NOEXT) -- the front end reads every
+  ENVIRONMENT option and hands it to the target: an option for the
+  other target is ignored, with a warning under --strict, and one known
+  to neither is an error.
   Exception already taken (5b145386): SYSIN read as RECORD from
   standard input is cards, one to a line, 80 columns -- the Windows
   guide allows READ from stdin only with a record length of 1, which
