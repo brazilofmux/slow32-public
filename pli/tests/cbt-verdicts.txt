@@ -1,12 +1,12 @@
 # tests/cbt.py check --update: the CBT tape's PL/I members, pli's verdicts
 CBT090/DELINK REFUSED 254: a bit string constant holds only 0 and 1
 CBT091/IEMSP2 REFUSED 9: CARDS has no data type: Subset G declares every name's (G App. D.5.2)
-CBT096/PDUMP REFUSED 2: ENTRY is not Subset G (G App. D)
+CBT096/PDUMP REFUSED 194: an ENTRY statement in an internal procedure is not yet taken
 CBT096/TSJESSMF REFUSED 78: a structure without members
 CBT134/PROGRAM REFUSED 85: expected , or ; in DECLARE (an attribute not known?)
 CBT183/PLI2JOB REFUSED 113: a character PL/I does not have
 CBT269/ADVNTOPT REFUSED 903: ITIME: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
-CBT300/CALCSUB REFUSED 158: ENTRY is not Subset G (G App. D)
+CBT300/CALCSUB REFUSED 270: a statement has one label in Subset G (G App. D.1.1)
 CBT336/MAPDISK REFUSED 254: FETCH is not a statement
 CBT357/ADDCC REFUSED 125: too much STATIC INITIAL data
 CBT357/BASEPLI COMPILED
@@ -221,20 +221,20 @@ COV264/ABE061F REFUSED 25: RH_APL_RHCOUNT is not BASED: a locator qualifies BASE
 COV264/ABE063A REFUSED ABE063I:79: a structure without members (included at COV264/ABE063A:6)
 COV264/ABE063B REFUSED 74: this assignment is not yet taken
 COV264/ABE063C REFUSED 22: an ENTRY variable is assigned an entry
-COV264/ABE063D REFUSED ABE063I:79: a structure without members (included at COV264/ABE063D:12)
+COV264/ABE063D REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE063D:9)
 COV264/ABE063F REFUSED 22: an ENTRY variable is assigned an entry
 COV264/ABE063M REFUSED 9: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
 COV264/ABE064 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE064:9)
-COV264/ABE064A REFUSED ABE063I:79: a structure without members (included at COV264/ABE064A:8)
-COV264/ABE064B REFUSED ABE063I:79: a structure without members (included at COV264/ABE064B:8)
+COV264/ABE064A REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE064A:6)
+COV264/ABE064B REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE064B:6)
 COV264/ABE064D REFUSED ABE063I:79: a structure without members (included at COV264/ABE064D:7)
 COV264/ABE064E REFUSED ABE063I:79: a structure without members (included at COV264/ABE064E:7)
 COV264/ABE064H REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABE064H:10)
-COV264/ABE064J REFUSED 48: GSCOL is not declared: external procedures are not yet taken (P3)
+COV264/ABE064J REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE064J:12)
 COV264/ABE065 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE065:6)
 COV264/ABE066 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE066:6)
 COV264/ABE066C REFUSED 1151: %INCLUDE ADMUPINA: no such text
-COV264/ABE066J REFUSED 48: GSCOL is not declared: external procedures are not yet taken (P3)
+COV264/ABE066J REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE066J:12)
 COV264/ABE067 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE067:5)
 COV264/ABE068 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE068:6)
 COV264/ABE069 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE069:6)
@@ -246,16 +246,16 @@ COV264/ABE074 REFUSED ABEREC:28: more than one REFER in a declaration (G 4.7.3 S
 COV264/ABE3179 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE3179:13)
 COV264/ABE3800 REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABE3800:67)
 COV264/ABE49A REFUSED 35: BADSTMT is not declared a CONDITION (G 4.6.2 Case 7)
-COV264/ABE49B REFUSED 50: FIXED BINARY(31) to POINTER: no conversion (G App. D.7.2)
-COV264/ABE49C REFUSED 30: BUFSTR is neither BASED nor CONTROLLED
-COV264/ABE49L REFUSED 20: LOC_DB is not declared: external procedures are not yet taken (P3)
-COV264/ABE49R REFUSED 20: LOC_DB is not declared: external procedures are not yet taken (P3)
-COV264/ABE49S REFUSED 20: FIXED BINARY(31) to POINTER: no conversion (G App. D.7.2)
-COV264/ABE49U REFUSED 24: LOC_DB is not declared: external procedures are not yet taken (P3)
+COV264/ABE49B REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE49B:12)
+COV264/ABE49C REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE49C:15)
+COV264/ABE49L REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE49L:10)
+COV264/ABE49R REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE49R:10)
+COV264/ABE49S REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE49S:10)
+COV264/ABE49U REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE49U:10)
 COV264/ABEA REFUSED 29: ATTENTION is not a condition name (G CH84)
 COV264/ABEAVL REFUSED 30: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
 COV264/ABEB REFUSED 205: FETCH is not a statement
-COV264/ABEBCH REFUSED 18: ENTRY to FIXED BINARY(31) is not yet taken (P2)
+COV264/ABEBCH REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEBCH:10)
 COV264/ABEBDRS REFUSED 18: more than one REFER in a declaration (G 4.7.3 Step 1)
 COV264/ABEBDRY REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEBDRY:3)
 COV264/ABEBLD COMPILED
@@ -264,7 +264,7 @@ COV264/ABEBROT REFUSED 18: more than one REFER in a declaration (G 4.7.3 Step 1)
 COV264/ABEC REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABEC:15)
 COV264/ABECD REFUSED 55: WCC DEFINED WCCB: neither described alike nor a string overlay (G App. D.5.2)
 COV264/ABECHRT REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABECHRT:3)
-COV264/ABECIN REFUSED 14: PDATA: CHARACTER(*) is for parameters
+COV264/ABECIN REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABECIN:10)
 COV264/ABECMD REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABECMD:31)
 COV264/ABECMDA REFUSED 1: empty source
 COV264/ABECMDB REFUSED 29: expected WHEN, OTHERWISE or END in SELECT
@@ -272,7 +272,7 @@ COV264/ABECMK REFUSED 5: parameter PARPTR is not declared (G App. D.5.2)
 COV264/ABECT REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABECT:10)
 COV264/ABEDAIR COMPILED
 COV264/ABEDBDI REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEDBDI:14)
-COV264/ABEDBDO REFUSED 21: FIXED BINARY(31) and POINTER are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
+COV264/ABEDBDO REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEDBDO:15)
 COV264/ABEDIR REFUSED 28: BUFPADJ DEFINED BUFPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/ABEDIS REFUSED ABEPNL:33: cross-sections are not Subset G here (G App. D.7.2 item 11) (included at COV264/ABEDIS:10)
 COV264/ABEDSN REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABEDSN:12)
@@ -282,19 +282,19 @@ COV264/ABEHX REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER
 COV264/ABEIMAG REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEIMAG:3)
 COV264/ABEINS COMPILED
 COV264/ABELDD REFUSED 60: DAPARM_HIBIT DEFINED DAPARM: neither described alike nor a string overlay (G App. D.5.2)
-COV264/ABELSP REFUSED 32: #PUTSLOT is not declared: external procedures are not yet taken (P3)
-COV264/ABELSPP REFUSED 31: CMDBUF: CHARACTER(*) is for parameters
+COV264/ABELSP REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABELSP:12)
+COV264/ABELSPP REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABELSPP:25)
 COV264/ABEPDF REFUSED 228: RETURNS other than arithmetic and strings is not yet taken
 COV264/ABEPDS REFUSED 33: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
-COV264/ABEPFN REFUSED 19: FIXED BINARY(31) to POINTER: no conversion (G App. D.7.2)
+COV264/ABEPFN REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEPFN:9)
 COV264/ABEPFO REFUSED 65: RETURNS other than arithmetic and strings is not yet taken
-COV264/ABEPI REFUSED 150: a string expression of no fixed length to a null descriptor is not yet taken
+COV264/ABEPI REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEPI:59)
 COV264/ABEPIB REFUSED 63: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
-COV264/ABEPOS REFUSED 70: CBUF: CHARACTER(*) is for parameters
+COV264/ABEPOS REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEPOS:64)
 COV264/ABEPRS REFUSED 28: cross-sections are not Subset G here (G App. D.7.2 item 11)
-COV264/ABEREP REFUSED 40: BUFFER: CHARACTER(*) is for parameters
+COV264/ABEREP REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEREP:27)
 COV264/ABERGB REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABERGB:3)
-COV264/ABERP REFUSED 40: ENTRY is not Subset G (G App. D)
+COV264/ABERP REFUSED 53: POINTER to FIXED BINARY(31) is not yet taken (P2)
 COV264/ABES REFUSED 7: %INCLUDE MACUSER: no such text
 COV264/ABESCF REFUSED 2: parameter SUBENT is not declared (G App. D.5.2)
 COV264/ABESCG REFUSED 73: expected ;
@@ -304,8 +304,8 @@ COV264/ABESI REFUSED 9: FETCH is not a statement
 COV264/ABESK REFUSED 40: RETURNS other than arithmetic and strings is not yet taken
 COV264/ABESPHE REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABESPHE:3)
 COV264/ABESUB REFUSED 1: empty source
-COV264/ABESYMA REFUSED 77: ENTRY is not Subset G (G App. D)
-COV264/ABESYMC REFUSED 169: ENTRY is not Subset G (G App. D)
+COV264/ABESYMA REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABESYMA:13)
+COV264/ABESYMC REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABESYMC:13)
 COV264/ABETSO COMPILED
 COV264/ABETST COMPILED
 COV264/ABEVTC REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABEVTC:8)
@@ -358,8 +358,8 @@ COV264/DATEOFF COMPILED
 COV264/DB2COM REFUSED 68: EXEC is not a statement
 COV264/DB2GET REFUSED 94: EXEC is not a statement
 COV264/DB2PUT REFUSED 148: EXEC is not a statement
-COV264/DB2VAL REFUSED 22: KEYWORD: CHARACTER(*) is for parameters
-COV264/DDENQ REFUSED 62: ENTRY is not Subset G (G App. D)
+COV264/DB2VAL REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/DB2VAL:20)
+COV264/DDENQ REFUSED 59: POINTER to FIXED BINARY(15) is not yet taken (P2)
 COV264/DEARCH REFUSED 20: %INCLUDE PDEDCL: no such text
 COV264/DEARCHM REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/DEARCHM:19)
 COV264/DENT REFUSED 253: FETCH is not a statement
@@ -441,11 +441,11 @@ COV264/DENTPFN REFUSED 29: expected ;
 COV264/DENTPFO REFUSED 65: RETURNS other than arithmetic and strings is not yet taken
 COV264/DENTPI REFUSED 99: EOF is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/DENTPIB REFUSED 63: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
-COV264/DENTPRE REFUSED 17: ENTRY is not Subset G (G App. D)
+COV264/DENTPRE REFUSED 13: RHFAMEP is not an array
 COV264/DENTPS COMPILED
 COV264/DENTR COMPILED
 COV264/DENTRF REFUSED 60: a string expression of no fixed length to a null descriptor is not yet taken
-COV264/DENTRP REFUSED 76: ENTRY is not Subset G (G App. D)
+COV264/DENTRP REFUSED 36: BUFFER: CHARACTER(*) is for parameters
 COV264/DENTRS REFUSED 64: expected ;
 COV264/DENTSCF REFUSED 34: SFLDADJ DEFINED SFLDPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/DENTSCG REFUSED 73: expected ;
@@ -461,7 +461,7 @@ COV264/DENTTD COMPILED
 COV264/DENTTS COMPILED
 COV264/DENTTSO COMPILED
 COV264/DENTTST REFUSED 11: PLIDUMP is not declared: external procedures are not yet taken (P3)
-COV264/DENTUD REFUSED 123: ENTRY is not Subset G (G App. D)
+COV264/DENTUD COMPILED
 COV264/DENTVTC REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTVTC:8)
 COV264/DENTW COMPILED
 COV264/DENTZA COMPILED
@@ -487,7 +487,7 @@ COV264/ELAPTMS COMPILED
 COV264/EVAL REFUSED 204: BADEXP is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/EXCPCNT COMPILED
 COV264/EXPANP REFUSED 40: S DEFINED W POSITION: both strings of one class, the defined no longer (SC26-3114 "POSITION")
-COV264/FAMPDSR REFUSED 27: RETURNS other than arithmetic and strings is not yet taken
+COV264/FAMPDSR REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/FAMPDSR:11)
 COV264/FAMPLOT REFUSED 114: BY NAME is not Subset G (G App. D.3.3)
 COV264/FDRSUB REFUSED 24: BUFADJ DEFINED BUFPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/FINDDCB REFUSED 53: CVTADJ DEFINED CVTPTRPTR: neither described alike nor a string overlay (G App. D.5.2)
@@ -497,7 +497,7 @@ COV264/FORMFED REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (
 COV264/FORMOUT REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/FORMOUT:2)
 COV264/GCMD REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/GCMD:4)
 COV264/GETDIR REFUSED 71: BUFPADJ DEFINED BUFPTR: neither described alike nor a string overlay (G App. D.5.2)
-COV264/GETWORD REFUSED 175: ENTRY is not Subset G (G App. D)
+COV264/GETWORD COMPILED
 COV264/GFASAR REFUSED 18: RETURNS other than arithmetic and strings is not yet taken
 COV264/GOPHER REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/GOPHER:6)
 COV264/GPDS REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/GPDS:4)
@@ -516,7 +516,7 @@ COV264/HIWATR REFUSED 105: DSCB1ADJ DEFINED DSCB1PTR: neither described alike no
 COV264/HSUASAR REFUSED 23: UNSPEC of this value is not yet taken
 COV264/INTRDR COMPILED
 COV264/INVERSE COMPILED
-COV264/IWTCALC REFUSED 36: ENTRY is not Subset G (G App. D)
+COV264/IWTCALC COMPILED
 COV264/IWTRPT REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/IWTRPT:83)
 COV264/JCLRETR REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/JCLRETR:4)
 COV264/JOBCK REFUSED 66: a structure without members
@@ -546,7 +546,7 @@ COV264/NEWVOLP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not 
 COV264/NXTASAR REFUSED 31: RETURNS other than arithmetic and strings is not yet taken
 COV264/OCT REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/OCT:2)
 COV264/PARSEGP REFUSED 177: KEYWORDS: asterisk bounds are for a parameter (G 2.4.11.1)
-COV264/PDEMOA REFUSED 12: ENTRY is not Subset G (G App. D)
+COV264/PDEMOA REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/PDEMOA:8)
 COV264/PDSSCAN REFUSED 63: SYSPRINT has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PDSXREF REFUSED 63: CALL names no procedure
 COV264/PERF001 REFUSED 8: SMF26ADJ1 DEFINED SMF26PTR1: neither described alike nor a string overlay (G App. D.5.2)
@@ -579,7 +579,7 @@ COV264/POTOPS REFUSED 89: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/PRNT REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/PRNT:3)
 COV264/PSTOPO REFUSED 136: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/PSTR COMPILED
-COV264/PTRIN REFUSED 39: ENTRY is not Subset G (G App. D)
+COV264/PTRIN REFUSED 38: FIXED BINARY(31) to POINTER: no conversion (G App. D.7.2)
 COV264/QSTR COMPILED
 COV264/QTR3800 REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/QTR3800:3)
 COV264/REFASAR REFUSED 117: RETURNS other than arithmetic and strings is not yet taken
@@ -643,7 +643,7 @@ COV264/STRIP COMPILED
 COV264/STRIPDOC COMPILED
 COV264/STRPARS COMPILED
 COV264/SUM COMPILED
-COV264/SYM@ REFUSED 62: ENTRY is not Subset G (G App. D)
+COV264/SYM@ REFUSED 63: MYHDC DEFINED MYHD: neither described alike nor a string overlay (G App. D.5.2)
 COV264/SYMB REFUSED 153: structure descriptors are not yet taken
 COV264/SYMBATCH REFUSED 36: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
 COV264/SYSTEM REFUSED 1374: parameter I is not declared (G App. D.5.2)
@@ -710,7 +710,7 @@ COV276/CMPCHNG REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV276/CMPFLD REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV276/CMPFLD0 REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV276/GETSTMT REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
-COV278/ABORT REFUSED 4: ENTRY is not Subset G (G App. D)
+COV278/ABORT REFUSED 13: ONLOC is not a value here
 COV278/BEGIN1 REFUSED 90: TITLE: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/BEGIN2 REFUSED 175: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/CDATE COMPILED
@@ -738,7 +738,7 @@ COV278/DEFSK REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/DEFTB COMPILED
 COV278/DEFTE REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/DEFTR COMPILED
-COV278/DEFTT REFUSED 5: ENTRY is not Subset G (G App. D)
+COV278/DEFTT REFUSED 98: TITLE: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/DEFUD COMPILED
 COV278/DEFUS COMPILED
 COV278/EJECT REFUSED 72: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
@@ -775,7 +775,7 @@ COV278/SCR013 REFUSED 32: an option this record statement does not take
 COV278/SCR015 COMPILED
 COV278/SCR018 REFUSED 71: an option this record statement does not take
 COV278/SCR019 REFUSED 178: %INCLUDE SCR000: no such text
-COV278/SCR020 REFUSED 5: ENTRY is not Subset G (G App. D)
+COV278/SCR020 REFUSED 89: TITLE: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/SCR021 REFUSED 301: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/SCR022 REFUSED 78: NAME: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/SCR023 REFUSED 15: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
@@ -790,7 +790,7 @@ COV278/SCR035 COMPILED
 COV278/SCR036 COMPILED
 COV278/SCR038 REFUSED 13: FILE( ) names no file
 COV278/SCR040 COMPILED
-COV278/SCR041 REFUSED 7: ENTRY is not Subset G (G App. D)
+COV278/SCR041 COMPILED
 COV278/SCR042 COMPILED
 COV278/SCR043 COMPILED
 COV278/SCR044 REFUSED 27: IN names more than one member here: qualify it (G 4.x)
@@ -853,7 +853,7 @@ COV286/PLMPLAC REFUSED 79: STATIC INITIAL takes constants
 COV286/PLWPLAC REFUSED 62: PLWPLIO is not declared: external procedures are not yet taken (P3)
 COV286/PLWPRE COMPILED
 COV286/PLWPRH COMPILED
-COV286/PLWREE REFUSED 69: ENTRY is not Subset G (G App. D)
+COV286/PLWREE REFUSED 146: expected a statement
 COV286/VSNFIND COMPILED
 COV290/BATCH REFUSED 150: EXIT takes 2 arguments; 0 given
 COV290/CLRSCN REFUSED 16: SELECT is not declared: external procedures are not yet taken (P3)

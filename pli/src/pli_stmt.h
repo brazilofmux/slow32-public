@@ -1829,6 +1829,15 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
 }
 
 /* the hidden and parameter words a procedure takes (proc_params's) */
+/* a parameter's words: its address, then (*) bounds, then a length */
+static int param_nwords(Sym *s) {
+    int n;
+    n = 1;
+    if (s && s->dimstar) n = n + 2 * s->ndim;
+    if (s && len_dyn(s) && !is_ctl(s)) n = n + 1;
+    return n;
+}
+
 static int param_words(Ast *proc) {
     int n;
     int i;
@@ -1836,13 +1845,7 @@ static int param_words(Ast *proc) {
     n = ret_hidden(proc) ? 1 : 0;
     if (proc_parent(proc)) n = n + 1;
     i = 0;
-    for (a = proc->args; a; a = a->next, i++) {
-        Sym *s;
-        s = param_sym(proc->blk, i);
-        n = n + 1;
-        if (s && s->dimstar) n = n + 2 * s->ndim;
-        if (s && len_dyn(s) && !is_ctl(s)) n = n + 1;
-    }
+    for (a = proc->args; a; a = a->next, i++) n = n + param_nwords(param_sym(proc->blk, i));
     return n;
 }
 
@@ -1964,6 +1967,7 @@ static int label_blk(Sym *l) {
 }
 
 static int ret_addr;    /* a FIXED DECIMAL result's place, given by the caller */
+static int cur_entry;   /* a body's: the number of the entry called, 0 its own */
 
 /* --- ON-units' activations (G 6.5.2) --------------------------------- */
 
@@ -3466,7 +3470,39 @@ static void w_put(Ast *s) {
     call0("pli_io_end");
 }
 
+/* RETURN in a procedure with ENTRY statements: the value converted to
+ * the RETURNS of the entry called (IBM's), into its stub's place */
+static void w_return_entries(Ast *s) {
+    Val x;
+    Ast *e;
+    int bdone;
+    if (!s->x) { emit_return(-1); return; }
+    x = ex(s->x);
+    wl_line = s->line;
+    bdone = hir_new_block();
+    for (e = cur_proc; e; e = e == cur_proc ? cur_proc->body : e->next) {
+        PTy rt;
+        int bs;
+        int bn;
+        if (e != cur_proc && e->k != S_ENTRY) continue;
+        if (!e->ret) continue;
+        rt = attr_type(e->ret, e->lbl[0], e->line);
+        if (ret_star(rt)) { w_error("RETURNS(*) of a procedure with ENTRY statements is not yet taken"); continue; }
+        bs = hir_new_block();
+        bn = hir_new_block();
+        hi_emit(HI_BRC, TY_VOID, bin(HI_SEQ, cur_entry, iconst(e == cur_proc ? 0 : e->eidx)), bs, bn, NULL);
+        begin_blk(bs);
+        store_at(ret_addr, rt, x, NULL);
+        goto_blk(bdone);
+        begin_blk(bn);
+    }
+    goto_blk(bdone);
+    begin_blk(bdone);
+    emit_return(-1);
+}
+
 static void w_return(Ast *s) {
+    if (cur_proc->eidx) { w_return_entries(s); return; }
     if (cur_proc->ret) {
         Val x;
         PTy rt;
@@ -4460,6 +4496,13 @@ static void w_stmt1(Ast *s) {
     case S_FREE:
         w_alloc(s);
         return;
+    case S_ENTRY:
+        /* reached in turn: on, as if it were not there */
+        if (s->eblk > 0) {
+            if (cur_live) goto_blk(s->eblk);
+            begin_blk(s->eblk);
+        }
+        return;
     case S_ITERATE: {
         /* to the END of the iterative DO group named, or the innermost
          * one: its UNTIL, then its step (full PL/I; beyond G) */
@@ -4691,6 +4734,34 @@ static int proc_params(Ast *proc) {
     slot = 0;
     ret_addr = -1;
     cur_link = -1;
+    cur_entry = -1;
+    if (proc->eidx) {
+        /* a body (lower_entry_stub calls it): the result's place, the
+         * entry's number, then every entry's parameters, each once */
+        ret_addr = hi_emit(HI_PARAM, TY_INT, -1, -1, 0, NULL);
+        cur_entry = hi_emit(HI_PARAM, TY_INT, -1, -1, 1, NULL);
+        slot = 2;
+        for (i = 0; i < proc->blk->nuparm; i++) {
+            s = param_sym(proc->blk, i);
+            if (!s) continue;
+            sym_fresh(s);
+            s->addr = hi_emit(HI_PARAM, TY_INT, -1, -1, slot, NULL);
+            slot = slot + 1;
+            if (s->dimstar) {
+                int d;
+                for (d = 0; d < s->ndim; d++) {
+                    s->lov[d] = hi_emit(HI_PARAM, TY_INT, -1, -1, slot, NULL);
+                    s->extv[d] = hi_emit(HI_PARAM, TY_INT, -1, -1, slot + 1, NULL);
+                    slot = slot + 2;
+                }
+            }
+            if (len_dyn(s) && !is_ctl(s)) {
+                s->lenv = hi_emit(HI_PARAM, TY_INT, -1, -1, slot, NULL);
+                slot = slot + 1;
+            }
+        }
+        return slot;
+    }
     if (ret_hidden(proc)) {
         ret_addr = hi_emit(HI_PARAM, TY_INT, -1, -1, 0, NULL);
         slot = 1;
@@ -4825,10 +4896,22 @@ static void lower_proc(Node *fn, Ast *proc) {
         hi_emit(HI_RET, TY_INT, iconst(0), -1, 0, NULL);
         begin_blk(bgo);
     }
+    if (proc->eidx) {
+        /* a body: on at the ENTRY statement of the entry called */
+        Ast *e;
+        for (e = proc->body; e; e = e->next)
+            if (e->k == S_ENTRY) {
+                int bnext;
+                e->eblk = hir_new_block();
+                bnext = hir_new_block();
+                hi_emit(HI_BRC, TY_VOID, bin(HI_SEQ, cur_entry, iconst(e->eidx)), e->eblk, bnext, NULL);
+                begin_blk(bnext);
+            }
+    }
     w_stmts(proc->body);
     if (cur_live) {
         wl_line = proc->line;
-        if (proc->ret) {
+        if (proc->ret && !proc->eidx) {
             /* the END of a function reached: ERROR (G 6.x) */
             call1("pli_no_return", iconst(pl_rtline(proc->line)));
         }
@@ -4836,6 +4919,64 @@ static void lower_proc(Node *fn, Ast *proc) {
         hi_emit(HI_RET, TY_INT, iconst(0), -1, 0, NULL);
         cur_live = 0;
     }
+}
+
+/* An entry's stub: the procedure its callers see, sig (an ENTRY's
+ * shape, or the procedure itself for its own name).  Its words go to
+ * the body in the body's places, 0 for a parameter it lacks; a result
+ * comes back in the caller's place, or in the stub's, and is returned
+ * as a procedure returns it. */
+static void lower_entry_stub(Node *fn, Ast *sig, Ast *proc) {
+    int prm[256];
+    int out[256];
+    int n;
+    int no;
+    int i;
+    int rbuf;
+    PTy rt;
+    Ast *a;
+    cur_proc = sig;
+    cur_env = sig->blk;
+    memset(&rt, 0, sizeof(rt));
+    n = param_words(sig);
+    if (n > 256 || 2 + param_words(proc) > 256) { w_error("too many parameters for an entry"); return; }
+    fn->nparams = n;
+    assign_params(n);
+    for (i = 0; i < n; i++) prm[i] = hi_emit(HI_PARAM, TY_INT, -1, -1, i, NULL);
+    rbuf = iconst(0);
+    if (sig->ret) {
+        rt = attr_type(sig->ret, sig->lbl[0], sig->line);
+        if (ret_star(rt)) { w_error("RETURNS(*) of a procedure with ENTRY statements is not yet taken"); return; }
+        rbuf = ret_hidden(sig) ? prm[0] : frame_alloc(8, 8);
+    }
+    no = 0;
+    out[no++] = rbuf;
+    out[no++] = iconst(sig == proc ? 0 : sig->eidx);
+    for (i = 0; i < proc->blk->nuparm; i++) {
+        Sym *u;
+        int at;
+        int slot;
+        int j;
+        int w;
+        u = param_sym(proc->blk, i);
+        w = param_nwords(u);
+        at = -1;
+        slot = ret_hidden(sig) ? 1 : 0;
+        for (j = 0, a = sig->args; a; a = a->next, j++) {
+            if (u && strcmp(a->s, u->name) == 0) { at = slot; break; }
+            slot = slot + param_nwords(param_sym(sig->blk, j));
+        }
+        for (j = 0; j < w; j++) out[no++] = at >= 0 ? prm[at + j] : iconst(0);
+    }
+    call_n(body_link(proc), no, out);
+    if (sig->ret && !ret_hidden(sig)) {
+        Val x;
+        x = load_at(rbuf, rt, NULL);
+        if (ty_float(rt)) hi_emit(HI_RET, 0, x.v, flt_long(rt) ? x.vhi : -1, 0, NULL);
+        else if (rt.k == TK_BIT) hi_emit(HI_RET, 0, bit_reg(x), -1, 0, NULL);
+        else hi_emit(HI_RET, 0, x.v, -1, 0, NULL);
+    } else hi_emit(HI_RET, TY_INT, iconst(0), -1, 0, NULL);
+    cur_live = 0;
 }
 
 /* the C entry: start the run time, the MAIN procedure, finish */
@@ -4861,7 +5002,8 @@ static void hl_func(Node *fn) {
     fn_gen = fn_gen + 1;
     lv_n = 0;
     begin_blk(hir_new_block());
-    if (pu_thunk[u]) lower_thunk(fn, pu_thunk[u]);
+    if (pu_esig[u]) lower_entry_stub(fn, pu_esig[u], pu_ebody[u]);
+    else if (pu_thunk[u]) lower_thunk(fn, pu_thunk[u]);
     else if (pu_ast[u]) lower_proc(fn, pu_ast[u]);
     else lower_main_stub(fn);
     if (pl_nerr > 0) {
