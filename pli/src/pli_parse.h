@@ -238,6 +238,7 @@ struct Attr {
     char *badwhen;       /* ... and the milestone that takes it; NULL: bad is the whole reason */
     int   s370opts;      /* ENTRY OPTIONS(ASM, INTER, RETCODE ...): pli370's, 0 on SLOW-32 */
     int   ctl;           /* CONTROLLED (beyond G): sc is SC_BASED, the locator the run time's */
+    int   event;         /* EVENT (IBM's, beyond G): an MVS ECB, a word */
     char *like;          /* LIKE s (beyond G): the structure whose members it copies, A.B qualified */
     int   likeline;
     int   likegen;       /* 1: LIKE written here; 2: a member LIKE made */
@@ -269,6 +270,7 @@ struct Decl {
 #define S_DELETE  50
 #define S_ITERATE 51
 #define S_DEFAULT 52   /* dft: its rules (beyond G) */
+#define S_WAIT    54   /* WAIT(events) [(n)] (IBM's): args the events, x n or NULL */
 #define S_ENTRY   53   /* a secondary entry point (IBM's): args, ret, flags
                         * as PROCEDURE's */
 
@@ -1124,6 +1126,14 @@ static void p_attrs(Attr *a) {
             adv();
         }
         else if (is_kw("CONDITION") || is_kw("COND")) { adv(); a->has |= AT_CONDITION; }
+        else if (is_kw("EVENT")) {
+            /* IBM's EVENT: on MVS an ECB, a word WAIT waits on
+             * (beyond G; the user's ruling, 2026-12-05: declared on
+             * both targets, WAIT on MVS alone) */
+            p_beyond("EVENT is IBM's, not Subset G (G App. D.5.3)");
+            adv();
+            a->event = 1;
+        }
 #ifndef PLI_TARGET_S370
         else if (is_kw("OPTIONS")) {
             /* ENTRY ... OPTIONS(ASM, INTER, RETCODE): MVS's linkage to
@@ -1173,6 +1183,8 @@ static void merge_attr(Attr *into, Attr *from) {
     }
     if (from->bad && !into->bad) { into->bad = from->bad; into->badwhen = from->badwhen; }
     if (from->s370opts) into->s370opts = from->s370opts;
+    if (from->event) into->event = 1;
+    if (from->like) { into->like = from->like; into->likeline = from->likeline; into->likegen = from->likegen; }
 }
 
 static Decl *p_declaration(Decl **tail) {
@@ -2498,6 +2510,25 @@ static Ast *p_stmt(void) {
         p_beyond("HALT is the Checkout compiler's, not Subset G");
         adv(); adv();
         s = new_ast(S_NULL, line);
+    } else if (is_kw("WAIT") && tk_at(tp + 1) == T_LP) {
+        /* WAIT(e, ...) [(n)]: IBM's, for its tasks (beyond G) */
+        Ast **tl;
+        p_beyond("WAIT is IBM's, not Subset G (G App. D.3.3)");
+        adv();
+        s = new_ast(S_WAIT, line);
+        adv();
+        tl = &s->args;
+        for (;;) {
+            *tl = p_expr();
+            if (*tl) tl = &(*tl)->next;
+            if (!accept(T_COMMA)) break;
+        }
+        if (!expect(T_RP, ")")) { skip_stmt(); return s; }
+        if (accept(T_LP)) {
+            s->x = p_expr();
+            if (!expect(T_RP, ")")) { skip_stmt(); return s; }
+        }
+        if (!expect(T_SEMI, ";")) skip_stmt();
     } else if (is_kw("ITERATE")) {
         /* ITERATE [label]: to the END of the iterative DO group (beyond G) */
         p_beyond("ITERATE is not Subset G (G 2.4.5, CH6)");

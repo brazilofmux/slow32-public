@@ -21,6 +21,9 @@
  * machine.  The binary ones go through intern_bin, so that an S/370
  * back end can tell them apart (pli370's pli_s370_intern_bin). */
 #ifdef PLI_TARGET_S370
+/* WAIT(e, ...) [(n)]: the n ECBs' addresses (HIR values), and the
+ * count wanted or -1 for all of them (pli370's) */
+static void pli_s370_wait(int n, int *ecb, int cnt);
 static int pli_s370_intern_bin(char *b, int n);
 #define intern_bin(b, n) pli_s370_intern_bin(b, n)
 #else
@@ -977,6 +980,7 @@ static Val load_at(int addr, PTy t, Sym *s) {
         r.vhi = s && s->at && s->at->offarea ? area_addr(s->at->offarea, s->blk) : -1;
         break;
     case TK_AREA:
+    case TK_EVENT:
         r.v = addr;
         break;
     case TK_ENTRY:
@@ -1147,6 +1151,9 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
     case TK_OFFSET:
         if (x.t.k != TK_OFFSET) { w_error("an OFFSET is assigned an offset (G App. D.7.2 item 9)"); return; }
         hi_emit(HI_STORE, TY_INT, addr, x.v, 0, NULL);
+        return;
+    case TK_EVENT:
+        w_error("an EVENT is not assigned: WAIT and the tasks that complete it set it (IBM's)");
         return;
     case TK_AREA:
         if (x.t.k != TK_AREA) { w_error("an AREA is assigned an area"); return; }

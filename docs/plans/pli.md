@@ -624,7 +624,10 @@ held to a generator that computes its own answers as pfuzz does.
   no chains).  An implicit declaration's context now decides wherever
   it stands.  A wrong-code fault pli370 found: a label was placed
   after the stack level its statement saves.  CBT to 205.  EVENT waits
-  on a ruling.
+  on a ruling.  Ruled (user, 2026-12-05): EVENT declared on both
+  targets, WAIT on MVS alone; done.  Found on the way: a structure's
+  member as an argument went as a dummy, not by reference (wrong
+  code since P3).  CBT to 219.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --

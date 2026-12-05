@@ -37,6 +37,7 @@
 #define TK_AREA   12   /* AREA(n): a size word, a word in use, n bytes; len is n */
 #define TK_OFFSET 13   /* OFFSET(a): a word, from a's bytes */
 #define TK_PIC    14   /* PICTURE (G 9.6.2): its len characters; its value FIXED DECIMAL(p,q) */
+#define TK_EVENT  15   /* EVENT (IBM's): a word, an MVS ECB; 0 incomplete */
 
 /* AREA's default size (G 1.5.2 item 26): PL/I (F)'s */
 #define AREA_DEFAULT 1000
@@ -139,6 +140,7 @@ static void ty_name(PTy t, char *b) {
     case TK_AREA: strcpy(b, "AREA"); break;
     case TK_OFFSET: strcpy(b, "OFFSET"); break;
     case TK_PIC: strcpy(b, "PICTURE"); break;
+    case TK_EVENT: strcpy(b, "EVENT"); break;
     case TK_STRUCT: strcpy(b, "a structure"); break;
     default: strcpy(b, "(no type)"); break;
     }
@@ -447,6 +449,16 @@ static void sym_type(Sym *s, Attr *a, int line) {
         s->ty.k = TK_OFFSET;
         return;
     }
+    if (a->event) {
+        if (a->has & (AT_FIXED | AT_FLOAT | AT_BINARY | AT_DECIMAL | AT_CHAR | AT_BIT | AT_POINTER | AT_LABEL | AT_ENTRY | AT_AREA | AT_OFFSET) || a->pic) {
+            sprintf(m, "%s: EVENT is the data type alone", s->name);
+            pl_error_at(line, m);
+        }
+        if (a->init) { sprintf(m, "%s: an EVENT has no INITIAL", s->name); pl_error_at(line, m); }
+        memset(&s->ty, 0, sizeof(s->ty));
+        s->ty.k = TK_EVENT;
+        return;
+    }
     if (a->has & AT_LABEL) {
         memset(&s->ty, 0, sizeof(s->ty));
         s->ty.k = TK_LABEL;
@@ -650,7 +662,7 @@ static void dft_complete(Attr *a, Attr *d, int mode) {
     int typed;
     if (mode != DM_STRUCT) {
         typed = (a->has & (AT_ARITH | AT_CHAR | AT_BIT | AT_AREA | AT_OFFSET | AT_LABEL | AT_POINTER | AT_ENTRY |
-                           AT_FILE | AT_BUILTIN | AT_CONDITION | AT_RETURNS)) || a->pic || a->fattrs;
+                           AT_FILE | AT_BUILTIN | AT_CONDITION | AT_RETURNS)) || a->pic || a->fattrs || a->event;
         if (!typed) {
             if (d->has & (AT_CHAR | AT_BIT)) {
                 a->has |= d->has & (AT_CHAR | AT_BIT);
@@ -1874,7 +1886,7 @@ static void imp_declare(char *nm, int ctx, int line) {
     } else {
         dft_apply(imp_outer, nm, &d->a, DM_VAR);
         if ((d->a.has & (AT_FIXED | AT_FLOAT | AT_BINARY | AT_DECIMAL | AT_CHAR | AT_BIT | AT_POINTER | AT_FILE |
-                         AT_LABEL | AT_ENTRY | AT_AREA | AT_OFFSET | AT_BUILTIN | AT_CONDITION)) || d->a.pic)
+                         AT_LABEL | AT_ENTRY | AT_AREA | AT_OFFSET | AT_BUILTIN | AT_CONDITION)) || d->a.pic || d->a.event)
             what = "what the DEFAULT statements give it";
         else if (nm[0] >= 'I' && nm[0] <= 'N') {
             d->a.has |= AT_FIXED | AT_BINARY | AT_PREC;

@@ -1562,6 +1562,27 @@ static Sym *param_sym(Blk *b, int i) {
     return NULL;
 }
 
+/* an argument that names a scalar variable or one element (a member
+ * of a structure included, its subscripts anywhere in the qualified
+ * name): its Sym, else NULL -- nothing emitted */
+static Sym *arg_var(Ast *a) {
+    Sym *v;
+    Ast *c;
+    Ast *x;
+    int n;
+    v = lookup(cur_env, a->s);
+    if (!(v && v->kind == SK_VAR && !a->z && v->ty.k != TK_STRUCT)) {
+        if (!(v && v->kind == SK_VAR) && !a->z && v) return NULL;   /* a procedure, a built-in */
+        v = resolve(a);
+    }
+    if (!v || v->kind != SK_VAR || v->ty.k == TK_STRUCT) return NULL;
+    n = 0;
+    for (c = a; c; c = c->z)
+        if (c->hasargs) for (x = c->args; x; x = x->next) n++;
+    if (n != path_dims(v)) return NULL;
+    return v;
+}
+
 static int same_type(PTy a, PTy b) {
     if (a.k != b.k) return 0;
     if (a.k == TK_FIXBIN) return a.p == b.p && a.q == b.q;
@@ -1692,8 +1713,8 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
                 s = whole_struct(a);
                 if (!s) s = whole_array(a);
                 if (s) { slots[ns++] = base_addr(s); continue; }
-                as = lookup(cur_env, a->s);
-                if (as && as->kind == SK_VAR && ref_addr(a, &addr, &at, &as)) { slots[ns++] = addr; continue; }
+                as = arg_var(a);
+                if (as && ref_addr(a, &addr, &at, &as)) { slots[ns++] = addr; continue; }
             }
             x = ex(a);
             wl_line = a->line;
@@ -1770,11 +1791,12 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
             continue;
         }
         /* by reference when the argument is a variable of the
-         * parameter's type, not parenthesized; else a dummy (G 6.4.7) */
+         * parameter's type, not parenthesized -- a structure's member
+         * too, qualified or not, an element of an array of them
+         * subscripted anywhere in the name; else a dummy (G 6.4.7) */
         if (a->k == E_REF && !(a->flags & 4)) {
-            as = lookup(cur_env, a->s);
-            if (as && as->kind == SK_VAR && (as->ndim == 0 || a->hasargs) && same_type(as->ty, ps->ty) &&
-                ref_addr(a, &addr, &at, &as)) {
+            as = arg_var(a);
+            if (as && same_type(as->ty, ps->ty) && ref_addr(a, &addr, &at, &as)) {
                 slots[ns++] = addr;
                 if (len_dyn(ps)) {
                     sym_fresh(as);
@@ -2135,6 +2157,12 @@ static void init_auto_members(Sym *st) {
             for (k = 0; k < path_nelem(m); k++)
                 hi_emit(HI_STORE, TY_SHORT, addi(base_addr(m), elem_off(m, k)), iconst(0), 0, NULL);
         }
+        if (m->ty.k == TK_EVENT) {
+            /* an event begins incomplete: its ECB 0 */
+            int k;
+            for (k = 0; k < path_nelem(m); k++)
+                hi_emit(HI_STORE, TY_INT, addi(base_addr(m), elem_off(m, k)), iconst(0), 0, NULL);
+        }
         if (m->ty.k == TK_AREA) {
             /* an area member begins empty too */
             int k;
@@ -2193,6 +2221,12 @@ static void block_init(Blk *b) {
             continue;
         }
         if (s->dyn || s->dynlen) dyn_var(s);
+        if (s->ty.k == TK_EVENT) {
+            /* an event begins incomplete: its ECB 0 */
+            int k;
+            for (k = 0; k < sym_nelem(s); k++)
+                hi_emit(HI_STORE, TY_INT, addi(sym_addr(s), k * 4), iconst(0), 0, NULL);
+        }
         if (s->ty.k == TK_AREA) {
             /* an area begins empty (G 7.3) */
             int k;
@@ -3683,6 +3717,8 @@ static void init_based_members(Sym *st, int p) {
             for (k = 0; k < path_nelem(m); k++) hi_emit(HI_STORE, TY_SHORT, addi(b, elem_off(m, k)), iconst(0), 0, NULL);
         if (m->ty.k == TK_AREA)
             for (k = 0; k < path_nelem(m); k++) call2("pli_area_init", addi(b, elem_off(m, k)), iconst(m->ty.len));
+        if (m->ty.k == TK_EVENT)
+            for (k = 0; k < path_nelem(m); k++) hi_emit(HI_STORE, TY_INT, addi(b, elem_off(m, k)), iconst(0), 0, NULL);
         if (m->at && (m->at->has & AT_INIT)) {
             wl_line = m->line;
             init_walk(m, m->at->init, 0, path_nelem(m), init_based_one, &b);
@@ -3885,6 +3921,10 @@ static void w_alloc_ctl(Ast *it, Sym *s) {
     }
     if (lenv >= 0) hi_emit(HI_STORE, TY_INT, addi(g, 4 + 8 * s->ndim), lenv, 0, NULL);
     data = addi(g, ctl_hdr(s));
+    if (s->ty.k == TK_EVENT) {
+        if (s->ndim == 0) hi_emit(HI_STORE, TY_INT, data, iconst(0), 0, NULL);
+        else call3("memset", data, iconst(0), bin(HI_MUL, nelem_v(s), iconst(4)));
+    }
     if (s->ty.k == TK_AREA) {
         CtlInit c;
         c.data = data; c.eb = iconst(ty_bytes(s->ty)); c.known = s->ty.len;
@@ -4040,6 +4080,12 @@ static void w_alloc(Ast *st) {
                              v_arith(refn, ty_fixbin(N_FIXBIN)), s->refm->referto);
                 if (t.k == TK_OFFSET) hi_emit(HI_STORE, TY_INT, addr, bin(HI_SUB, p, addi(ar, 8)), 0, NULL);
                 else hi_emit(HI_STORE, TY_INT, addr, p, 0, NULL);
+            }
+            if (s->ty.k == TK_EVENT) {
+                /* a new event generation is incomplete */
+                int k;
+                for (k = 0; k < sym_nelem(s); k++)
+                    hi_emit(HI_STORE, TY_INT, addi(p, k * 4), iconst(0), 0, NULL);
             }
             if (s->ty.k == TK_AREA) {
                 /* a new area generation is empty */
@@ -4552,6 +4598,44 @@ static void w_stmt1(Ast *s) {
             begin_blk(s->eblk);
         }
         return;
+    case S_WAIT: {
+        /* IBM's WAIT(e, ...) [(n)]: until n of the events (all of them
+         * without n) are complete.  On MVS a WAIT on their ECBs,
+         * pli370's back end (pli_s370_wait: the ECBs' addresses, and n
+         * or -1); SLOW-32 runs one task, nothing would complete the
+         * event, and the WAIT would never end (the user's ruling,
+         * 2026-12-05: EVENT on both targets, WAIT on MVS alone) */
+        int ecb[64];
+        int n;
+        int cnt;
+        Ast *a;
+        n = 0;
+        for (a = s->args; a; a = a->next) {
+            int addr;
+            PTy t;
+            Sym *es;
+            if (n >= 64) { w_error("WAIT names at most 64 events here"); return; }
+            if (a->k != E_REF || !ref_addr(a, &addr, &t, &es) || t.k != TK_EVENT) {
+                w_error("WAIT waits on EVENT variables (IBM's)");
+                return;
+            }
+            ecb[n++] = addr;
+        }
+        cnt = -1;
+        if (s->x) {
+            Val v;
+            v = ex(s->x);
+            if (!need_arith(&v, "WAIT's count")) return;
+            cnt = to_int(v);
+        }
+#ifdef PLI_TARGET_S370
+        pli_s370_wait(n, ecb, cnt);
+#else
+        (void)cnt;
+        w_error("WAIT is MVS's: SLOW-32 runs one task, so nothing would complete the EVENT; pli370 takes it, not SLOW-32");
+#endif
+        return;
+    }
     case S_ITERATE: {
         /* to the END of the iterative DO group named, or the innermost
          * one: its UNTIL, then its step (full PL/I; beyond G) */
