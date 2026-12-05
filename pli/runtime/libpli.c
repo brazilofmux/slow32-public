@@ -2031,6 +2031,21 @@ int pli_copy(char *r, const char *s, int sl, int n, int line) {
     return n * sl;
 }
 
+/* REPEAT of bits: n copies of the sl bits at s */
+void pli_bitrep(unsigned char *r, const unsigned char *s, int sl, int n) {
+    int i;
+    int j;
+    int o;
+    o = 0;
+    for (i = 0; i < n; i++)
+        for (j = 0; j < sl; j++, o++) {
+            int b;
+            b = (s[j >> 3] >> (7 - (j & 7))) & 1;
+            if (b) r[o >> 3] = (unsigned char)(r[o >> 3] | (0x80 >> (o & 7)));
+            else r[o >> 3] = (unsigned char)(r[o >> 3] & ~(0x80 >> (o & 7)));
+        }
+}
+
 void pli_reverse(char *r, const char *s, int sl) {
     int i;
     char *t;

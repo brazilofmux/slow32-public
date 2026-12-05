@@ -5,12 +5,12 @@ CBT096/PDUMP REFUSED 2: ENTRY is not Subset G (G App. D)
 CBT096/TSJESSMF REFUSED 78: a structure without members
 CBT134/PROGRAM REFUSED 85: expected , or ; in DECLARE (an attribute not known?)
 CBT183/PLI2JOB REFUSED 113: a character PL/I does not have
-CBT269/ADVNTOPT REFUSED 477: prefix - needs an arithmetic operand, not CHARACTER(5) (G App. D.7.2)
+CBT269/ADVNTOPT REFUSED 903: ITIME: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 CBT300/CALCSUB REFUSED 158: ENTRY is not Subset G (G App. D)
 CBT336/MAPDISK REFUSED 254: FETCH is not a statement
-CBT357/ADDCC REFUSED 90: +, -, * and / needs an arithmetic operand, not BIT(1) (G App. D.7.2)
+CBT357/ADDCC REFUSED 125: too much STATIC INITIAL data
 CBT357/BASEPLI COMPILED
-CBT357/DETAB REFUSED 265: REPEAT is not a value here
+CBT357/DETAB REFUSED 89: INITIAL of a CHARACTER variable takes strings here (P2 converts)
 CBT357/DIRLIST REFUSED 48: GET DATA without a data list is not yet taken
 CBT357/DIRSCNQ REFUSED 72: GET DATA without a data list is not yet taken
 CBT357/DYNAMP REFUSED 24: FETCH is not a statement
@@ -23,7 +23,7 @@ CBT357/HEXUDUMP COMPILED
 CBT357/PAGES REFUSED 50: GET DATA without a data list is not yet taken
 CBT357/PDSMATC REFUSED 43: a comment is not closed
 CBT357/PULL COMPILED
-CBT357/SMARTGN REFUSED 91: SUBSTR takes a string
+CBT357/SMARTGN COMPILED
 CBT357/TOUCH REFUSED 132: expected FILE, STRING, SKIP or LIST in GET
 CBT357/UNTOUCH REFUSED 89: expected ;
 CBT357/VALUES COMPILED
@@ -273,18 +273,18 @@ COV264/ABECT REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER
 COV264/ABEDAIR COMPILED
 COV264/ABEDBDI REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEDBDI:14)
 COV264/ABEDBDO REFUSED 21: FIXED BINARY(31) and POINTER are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
-COV264/ABEDIR REFUSED 27: +, -, * and / needs an arithmetic operand, not BIT(5) (G App. D.7.2)
+COV264/ABEDIR REFUSED 28: BUFPADJ DEFINED BUFPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/ABEDIS REFUSED 31: TERMCTL takes 0 arguments; 4 given
 COV264/ABEDSN REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABEDSN:12)
 COV264/ABEDSP REFUSED @SBACON:63: SUBSTR(string of 255, 257, 3) is outside the string (included at COV264/ABEDSP:11)
 COV264/ABEFI COMPILED
 COV264/ABEHX REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEHX:9)
 COV264/ABEIMAG REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEIMAG:3)
-COV264/ABEINS REFUSED 40: REPEAT is not a value here
+COV264/ABEINS COMPILED
 COV264/ABELDD REFUSED 60: DAPARM_HIBIT DEFINED DAPARM: neither described alike nor a string overlay (G App. D.5.2)
 COV264/ABELSP REFUSED 32: #PUTSLOT is not declared: external procedures are not yet taken (P3)
 COV264/ABELSPP REFUSED 31: CMDBUF: CHARACTER(*) is for parameters
-COV264/ABEPDF REFUSED 165: || takes two character strings or two bit strings in Subset G (G App. D.7.2)
+COV264/ABEPDF REFUSED 216: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
 COV264/ABEPDS REFUSED 33: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/ABEPFN REFUSED 19: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
 COV264/ABEPFO REFUSED 19: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
@@ -415,12 +415,12 @@ COV264/DENTCP REFUSED 55: the control variable of DO ... TO, BY or REPEAT is ari
 COV264/DENTCPR REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTCPR:10)
 COV264/DENTCS REFUSED 51: SETCAPS takes 0 arguments; 1 given
 COV264/DENTCT REFUSED 36: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
-COV264/DENTDFN REFUSED 15: || takes two character strings or two bit strings in Subset G (G App. D.7.2)
+COV264/DENTDFN COMPILED
 COV264/DENTDIS REFUSED 33: TERMCTL takes 0 arguments; 4 given
 COV264/DENTDL REFUSED 12: #MD takes 0 arguments; 3 given
 COV264/DENTDSN REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTDSN:10)
 COV264/DENTDSP REFUSED @SBACON:63: SUBSTR(string of 255, 257, 3) is outside the string (included at COV264/DENTDSP:11)
-COV264/DENTDT REFUSED 24: REPEAT is not declared (G App. D.5.2)
+COV264/DENTDT COMPILED
 COV264/DENTFI COMPILED
 COV264/DENTFSC REFUSED 89: expected ;
 COV264/DENTFSD REFUSED 43: expected ;
@@ -435,7 +435,7 @@ COV264/DENTLDD REFUSED 43: DAPARM_HIBIT DEFINED DAPARM: neither described alike 
 COV264/DENTMD REFUSED 12: #NC takes 0 arguments; 3 given
 COV264/DENTNC COMPILED
 COV264/DENTOLD REFUSED 437: ATTENTION is not a condition name (G CH84)
-COV264/DENTPDF REFUSED 165: || takes two character strings or two bit strings in Subset G (G App. D.7.2)
+COV264/DENTPDF REFUSED 216: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
 COV264/DENTPFK REFUSED 15: a structure without members
 COV264/DENTPFN REFUSED 29: expected ;
 COV264/DENTPFO REFUSED 19: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
@@ -457,7 +457,7 @@ COV264/DENTSPF REFUSED 14: calls through an array of ENTRY values are not yet ta
 COV264/DENTSQ REFUSED 29: DENTDIS takes 0 arguments; 1 given
 COV264/DENTSQL REFUSED 19: FETCH is not a statement
 COV264/DENTSUBA REFUSED 12: no END for this group or block
-COV264/DENTTD REFUSED 13: REPEAT is not declared (G App. D.5.2)
+COV264/DENTTD COMPILED
 COV264/DENTTS COMPILED
 COV264/DENTTSO REFUSED 9: DENTIN takes 0 arguments; 7 given
 COV264/DENTTST REFUSED 12: DENTIN takes 0 arguments; 7 given
@@ -496,7 +496,7 @@ COV264/FNDASAR REFUSED 25: the control variable of DO ... TO, BY or REPEAT is ar
 COV264/FORMFED REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/FORMFED:3)
 COV264/FORMOUT REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/FORMOUT:2)
 COV264/GCMD REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/GCMD:4)
-COV264/GETDIR REFUSED 70: +, -, * and / needs an arithmetic operand, not BIT(5) (G App. D.7.2)
+COV264/GETDIR REFUSED 71: BUFPADJ DEFINED BUFPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/GETWORD REFUSED 175: ENTRY is not Subset G (G App. D)
 COV264/GFASAR REFUSED 15: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
 COV264/GOPHER REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/GOPHER:6)
@@ -510,7 +510,7 @@ COV264/GRAFIT REFUSED 157: %INCLUDE ADMUPINA: no such text
 COV264/GREPLAY REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/GREPLAY:2)
 COV264/GRLOG COMPILED
 COV264/HASPQ REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/HASPQ:98)
-COV264/HEX REFUSED 32: REPEAT is not declared (G App. D.5.2)
+COV264/HEX REFUSED 33: TROUT takes 0 arguments; 2 given
 COV264/HEXCP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/HEXCP:2)
 COV264/HIWATR REFUSED 105: DSCB1ADJ DEFINED DSCB1PTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/HSUASAR REFUSED 16: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
@@ -673,7 +673,7 @@ COV264/TGSUNLI REFUSED 4: a structure without members
 COV264/TIMEDL COMPILED
 COV264/TIMEDTE COMPILED
 COV264/TIMEOFF COMPILED
-COV264/TITLE REFUSED 274: REPEAT is not declared (G App. D.5.2)
+COV264/TITLE COMPILED
 COV264/TITLECP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/TITLECP:2)
 COV264/TO7371 COMPILED
 COV264/TOP20 REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/TOP20:3)
@@ -684,13 +684,13 @@ COV264/TSIZE REFUSED 4: %INCLUDE PDEDCL: no such text
 COV264/TSIZEM REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/TSIZEM:4)
 COV264/TSOACCT REFUSED 38: SYSDCBP is not declared: external procedures are not yet taken (P3)
 COV264/TSOCLN REFUSED 57: SYSCTLG is not declared: external procedures are not yet taken (P3)
-COV264/TSOMOCK REFUSED 47: BIT(32) and FIXED DECIMAL(1) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
+COV264/TSOMOCK COMPILED
 COV264/TSORDRC COMPILED
 COV264/TSOSPMVS REFUSED 68: %INCLUDE BBCHG: no such text
 COV264/TSOSPRPT REFUSED 4: CTLGERR is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/TSTFLG REFUSED 36: TRIN is not declared: external procedures are not yet taken (P3)
 COV264/TSTSPCE REFUSED 19: CVTADJ DEFINED CVTPTRPTR: neither described alike nor a string overlay (G App. D.5.2)
-COV264/TUM REFUSED 45: REPEAT is not a value here
+COV264/TUM COMPILED
 COV264/U0247 REFUSED 72: a statement has one label in Subset G (G App. D.1.1)
 COV264/U0251 REFUSED 5: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/UID REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/UID:1)
@@ -700,7 +700,7 @@ COV264/VSPBTCH REFUSED 54: SYSLOAD takes 0 arguments; 2 given
 COV264/VSPCDSC REFUSED 27: SYSCTLG is not declared: external procedures are not yet taken (P3)
 COV264/VSPCLOG REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/VSPCLOG:3)
 COV264/VSPCTAB REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/VSPCTAB:6)
-COV264/VSUBSTR REFUSED 69: REPEAT is not declared (G App. D.5.2)
+COV264/VSUBSTR COMPILED
 COV264/VTAMIN REFUSED 6: SYSLOAD takes 0 arguments; 2 given
 COV264/WAIT REFUSED 17: SYSWAIT takes 0 arguments; 2 given
 COV264/WATDATE REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/WATDATE:2)
@@ -714,7 +714,7 @@ COV278/ABORT REFUSED 4: ENTRY is not Subset G (G App. D)
 COV278/BEGIN1 REFUSED 90: TITLE: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/BEGIN2 REFUSED 175: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/CDATE COMPILED
-COV278/DEFAP REFUSED 17: FIXED BINARY(15) and BIT(1) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
+COV278/DEFAP COMPILED
 COV278/DEFBX REFUSED 302: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/DEFCD COMPILED
 COV278/DEFCS COMPILED
@@ -728,11 +728,11 @@ COV278/DEFHY REFUSED 15: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/DEFIF COMPILED
 COV278/DEFIX REFUSED 33: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/DEFKP REFUSED 31: BUFFERK: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/DEFLAB REFUSED 7: FIXED BINARY(15) and BIT(1) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
+COV278/DEFLAB COMPILED
 COV278/DEFPN REFUSED 13: FILE( ) names no file
-COV278/DEFRC REFUSED 42: +, -, * and / needs an arithmetic operand, not BIT(1) (G App. D.7.2)
+COV278/DEFRC COMPILED
 COV278/DEFRD REFUSED 2: parameter LINX is not declared (G App. D.5.2)
-COV278/DEFRV REFUSED 6: FIXED BINARY(15) and BIT(1) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
+COV278/DEFRV COMPILED
 COV278/DEFSE COMPILED
 COV278/DEFSK REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/DEFTB COMPILED
@@ -746,10 +746,10 @@ COV278/ENGLISH COMPILED
 COV278/FORMAT REFUSED 40: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/GETCHAR COMPILED
 COV278/GETCW REFUSED 78: IN names more than one member here: qualify it (G 4.x)
-COV278/GETTEXT REFUSED RC:3: a test is BIT(1) in Subset G, not BIT(9) (G App. D.2.2) (included at COV278/GETTEXT:58)
+COV278/GETTEXT REFUSED RC:3: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4) (included at COV278/GETTEXT:58)
 COV278/GOTO REFUSED 17: an option this record statement does not take
 COV278/IMBED REFUSED 68: an option this record statement does not take
-COV278/INPUT REFUSED 22: FIXED BINARY(15) and BIT(1) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
+COV278/INPUT REFUSED 39: FILE( ) names no file
 COV278/JUSTIFY REFUSED 6: IN names more than one member here: qualify it (G 4.x)
 COV278/KEEPER REFUSED 30: TEXT: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/KEEPOUT REFUSED 69: TEXT: REFER names a member before it (G 4.7.3 Step 2.4)
@@ -760,7 +760,7 @@ COV278/OUTPUT REFUSED 40: LOCATE is not Subset G (G App. D)
 COV278/PROMPT REFUSED 18: EXIT is not a statement
 COV278/PUTBX REFUSED 41: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/PUTIX REFUSED 11: BY NAME is not Subset G (G App. D.3.3)
-COV278/PUTTB REFUSED 27: REPEAT is not a value here
+COV278/PUTTB COMPILED
 COV278/PUTTC REFUSED 21: BY NAME is not Subset G (G App. D.3.3)
 COV278/PUTTT REFUSED 91: TITLE: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/PUTUS COMPILED
@@ -770,9 +770,9 @@ COV278/SCR005 REFUSED 36: OJ names more than one member here: qualify it (G 4.x)
 COV278/SCR006 REFUSED 66: NAME: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/SCR007 COMPILED
 COV278/SCR008 COMPILED
-COV278/SCR009 REFUSED 25: FIXED BINARY(15) and BIT(1) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
+COV278/SCR009 COMPILED
 COV278/SCR013 REFUSED 32: an option this record statement does not take
-COV278/SCR015 REFUSED 17: FIXED BINARY(15) and BIT(1) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
+COV278/SCR015 COMPILED
 COV278/SCR018 REFUSED 71: an option this record statement does not take
 COV278/SCR019 REFUSED 178: %INCLUDE SCR000: no such text
 COV278/SCR020 REFUSED 5: ENTRY is not Subset G (G App. D)
@@ -783,7 +783,7 @@ COV278/SCR024 COMPILED
 COV278/SCR026 REFUSED 10: RC names more than one member here: qualify it (G 4.x)
 COV278/SCR028 REFUSED 33: IN names more than one member here: qualify it (G 4.x)
 COV278/SCR029 COMPILED
-COV278/SCR030 REFUSED 10: +, -, * and / needs an arithmetic operand, not CHARACTER(256) VARYING (G App. D.7.2)
+COV278/SCR030 COMPILED
 COV278/SCR031 REFUSED 7: BY NAME is not Subset G (G App. D.3.3)
 COV278/SCR033 REFUSED 13: BY NAME is not Subset G (G App. D.3.3)
 COV278/SCR035 COMPILED
@@ -823,11 +823,11 @@ COV278/SCR093 REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/SCR097 REFUSED 11: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
 COV278/SCR099 REFUSED 59: ONCHAR is not a value here
 COV278/SCR150 COMPILED
-COV278/SCR155 REFUSED 7: FIXED BINARY(15) and BIT(1) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
+COV278/SCR155 COMPILED
 COV278/SCR160 REFUSED 26: an option this record statement does not take
 COV278/SCR190 COMPILED
-COV278/SCR200 REFUSED 6: FIXED BINARY(15) and BIT(1) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
-COV278/SCR224 REFUSED 28: REPEAT is not a value here
+COV278/SCR200 COMPILED
+COV278/SCR224 COMPILED
 COV278/SCR333 COMPILED
 COV278/SCR345 COMPILED
 COV278/SCR400 COMPILED
@@ -843,21 +843,21 @@ COV284/CURV1 COMPILED
 COV284/CURV2 COMPILED
 COV284/LSPYSMO0 REFUSED 218: text after the program's END
 COV285/BINSRCH COMPILED
-COV285/SCAN REFUSED 99: a logical operator needs a BIT operand, not FIXED BINARY(31) (G App. D.7.2)
+COV285/SCAN COMPILED
 COV285/UTW16 REFUSED 170: %INCLUDE PWRDJFCB: no such text
 COV285/UTW17 REFUSED 209: OTHER is not Subset G's spelling: OTHERWISE
 COV286/AREAD REFUSED 106: DISPLAY is not Subset G (G App. D)
 COV286/BINSRCH COMPILED
 COV286/PLMACPD REFUSED 79: OTHER is not Subset G's spelling: OTHERWISE
-COV286/PLMPLAC REFUSED 87: FIXED DECIMAL(2) and CHARACTER(2) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
+COV286/PLMPLAC REFUSED 79: STATIC INITIAL takes constants
 COV286/PLWPLAC REFUSED 62: PLWPLIO is not declared: external procedures are not yet taken (P3)
 COV286/PLWPRE COMPILED
 COV286/PLWPRH COMPILED
 COV286/PLWREE REFUSED 69: ENTRY is not Subset G (G App. D)
 COV286/VSNFIND COMPILED
 COV290/BATCH REFUSED 150: EXIT takes 2 arguments; 0 given
-COV290/CLRSCN REFUSED 12: a test is BIT(1) in Subset G, not FLOAT DECIMAL(6) (G App. D.2.2)
-COV290/IO3270 REFUSED 147: REPEAT is not a value here
+COV290/CLRSCN REFUSED 16: SELECT is not declared: external procedures are not yet taken (P3)
+COV290/IO3270 REFUSED CLRSCN:21: cross-sections are not Subset G here (G App. D.7.2 item 11) (included at COV290/IO3270:428)
 COV290/NUM COMPILED
 COV290/PDUMVS REFUSED 66: expected , or ; in DECLARE (an attribute not known?)
 COV290/PICK REFUSED 41: TPUT is not declared (G App. D.5.2)
@@ -882,7 +882,7 @@ COV294/MACROS REFUSED 550: SVC99: OPTIONS on a declaration (ASSEMBLER, INTER, RE
 COV295/VERIFPCR REFUSED PCRCBP:49: expected ) (included at COV295/VERIFPCR:8)
 COV301/ANLZUCB REFUSED 148: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
 COV301/COMPMEMB REFUSED 113: structure descriptors are not yet taken
-COV301/MSSDUMP REFUSED 314: a subscript needs an arithmetic operand, not BIT(4) (G App. D.7.2)
+COV301/MSSDUMP COMPILED
 COV301/MSSVOL REFUSED 17: expected , or ; in DECLARE (an attribute not known?)
 COV301/P963P00 REFUSED 843: BY NAME is not Subset G (G App. D.3.3)
 COV301/P963P00A REFUSED 60: text after the program's END

@@ -593,7 +593,15 @@ held to a generator that computes its own answers as pfuzz does.
   and PRIORITY stay out with COMPLEX and tasking).  F's run found a
   fault of pli's own: GET LIST took the linemark after a line's last
   item with it, so GET SKIP went a line too far (G 8.8.1.4.1 Case 2.4
-  leaves it).
+  leaves it).  Then IBM's implicit conversions among
+  computational types, which G App. D.7.2 forbids (the user's word,
+  2026-12-05: "it isn't really controllable. But, it is what it is"):
+  `N || 'X'`, `TRIM(N)`, `C + 1`, `IF N`, `B + 1`, as assignment
+  would convert, and --strict refuses them.  PL/I (F) agrees in every
+  value but where G says otherwise (a blank string is 0) or F faults
+  (characters to `**`).  30 more Rosetta programs compile (the
+  new DIFFERs Iron Spring's fault, the one failure the program's), the CBT tape went
+  from 101 members compiled to 123.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --
