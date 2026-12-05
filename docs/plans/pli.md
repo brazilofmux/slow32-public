@@ -579,7 +579,16 @@ held to a generator that computes its own answers as pfuzz does.
   pli's in every column).  Then CONTROLLED, its parameters, and
   ALLOCATION: the storage libpli's heap, as pli370 asked; the CBT
   tape went from 55 members compiled to 88, and Rosetta's Cholesky
-  decomposition runs (Iron Spring does not compile it).
+  decomposition runs (Iron Spring does not compile it).  Then IBM's
+  FIXED BINARY division and FIXED BINARY(p,q) with it (34 Rosetta
+  refusals by then): the quotient FIXED BINARY(31, 31-p+q-s), held to
+  PL/I (F) in every digit, and pfuzz writes quotients now (its
+  generator held to F again).  28 Rosetta programs run that were
+  refused, ten of them right where Iron Spring is wrong; the CBT tape
+  went from 88 members compiled to 101.  Under G's defaults FIXED is
+  BINARY, so a program written for IBM's DECIMAL meets binary
+  quotients with fractions: Rosetta's Zeller congruence prints Sunday
+  for Christmas 2021, as IBM's own decimal quotients would.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --

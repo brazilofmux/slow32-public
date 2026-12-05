@@ -45,6 +45,11 @@ What the programs hold, and the rules that keep their answer unique:
     alone), and functions RETURNS(FIXED BINARY(31)) of a parameter
     they do not change, given dummy arguments;
   - ABS, MAX, MIN, MOD (positive divisors), SIGN;
+  - beyond G, IBM's / of FIXED BINARY: a variable of precision p by a
+    constant from 1 to 97 or by MOD(v, 97) + 1, the quotient FIXED
+    BINARY(31, 31-p) -- x * 2**(31-p) / y truncated toward zero --
+    assigned to a binary variable (its integer) or a decimal one (its
+    binary fraction, truncated to the target's scale);
   - output by PUT SKIP EDIT with explicit formats alone: F(w) for
     binary, F(w,d) with d the value's own scale for decimal, A for
     strings and bits (a bit string converted to characters).
@@ -266,6 +271,26 @@ class Gen:
             return '%s - %s' % (t1, t2), (lambda e, f1=f1, f2=f2: f1(e) - f2(e))
         return self.int_term()
 
+    def bin_quotient(self):
+        """IBM's x / y of FIXED BINARY (SC26-3114-01; G 9.4.2.5 forbids
+        it): the quotient FIXED BINARY(31, 31-p), p x's precision"""
+        r = self.r
+        x = self.pick(('bin',))
+        tx, fx = self.ref(x)
+        if r.random() < 0.5:
+            k = r.randint(1, 97)
+            ty, fy = str(k), (lambda e, k=k: k)
+        else:
+            t, f = self.ref(self.pick(('bin',)))
+            ty, fy = '(MOD(%s, 97) + 1)' % t, (lambda e, f=f: pmod(f(e), 97) + 1)
+        q = 31 - x.p
+
+        def fn(e, fx=fx, fy=fy, q=q):
+            a, b = fx(e), fy(e)
+            w = abs(a) * 2 ** q // b
+            return Decimal(-w if a < 0 else w) / Decimal(2 ** q)
+        return '%s / %s' % (tx, ty), fn
+
     def dec_leaf(self):
         r = self.r
         if r.random() < 0.6:
@@ -388,7 +413,9 @@ class Gen:
         r = self.r
         v = r.choice(self.vars)
         tt, put = self.target(v)
-        if v.kind == 'bin':
+        if v.kind in ('bin', 'dec') and r.random() < 0.08 and self.pick(('bin',)):
+            t, ff = self.bin_quotient()
+        elif v.kind == 'bin':
             if r.random() < 0.15 and self.pick(('dec',)):
                 t, f = self.dec_leaf()
                 t = 'MOD(%s, %d)' % (t, DMOD)

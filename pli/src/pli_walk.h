@@ -77,9 +77,14 @@ static int dig_dec2bin(int p) { return (p * 3322 + 999) / 1000; }
 static PTy ty_conv_fixed(PTy t, int tk) {
     if (t.k == tk) return t;
     if (t.k == TK_FIXBIN && tk == TK_FIXDEC) {
+        /* a scale factor too, IBM's (SC26-3114-01, Table 13):
+         * ceil(q/3.32) digits */
         int p;
+        int q;
         p = dig_bin2dec(t.p) + 1;
-        return ty_fixdec(p < N_FIXDEC ? p : N_FIXDEC, 0);
+        q = dig_bin2dec(t.q);
+        p = p < N_FIXDEC ? p : N_FIXDEC;
+        return ty_fixdec(p, q < p ? q : p);
     }
     /* decimal to binary: the scale must come out 0 (G 9.2.3.2) */
     {
@@ -120,7 +125,7 @@ static int ty_align(PTy t) {
 
 static void ty_name(PTy t, char *b) {
     switch (t.k) {
-    case TK_FIXBIN: sprintf(b, "FIXED BINARY(%d)", t.p); break;
+    case TK_FIXBIN: if (t.q) sprintf(b, "FIXED BINARY(%d,%d)", t.p, t.q); else sprintf(b, "FIXED BINARY(%d)", t.p); break;
     case TK_FIXDEC: if (t.q) sprintf(b, "FIXED DECIMAL(%d,%d)", t.p, t.q); else sprintf(b, "FIXED DECIMAL(%d)", t.p); break;
     case TK_FLTBIN: sprintf(b, "FLOAT BINARY(%d)", t.p); break;
     case TK_FLTDEC: sprintf(b, "FLOAT DECIMAL(%d)", t.p); break;
@@ -499,7 +504,7 @@ static void sym_type(Sym *s, Attr *a, int line) {
     }
     /* the default precisions (G 1.5.2 item 17): PL/I (F)'s */
     if (!(a->has & AT_PREC)) { a->p = 15; a->q = 0; }
-    if (a->q != 0) {
+    if (a->q != 0 && pl_strict) {
         sprintf(m, "%s: a scale factor is for FIXED DECIMAL alone (G App. D.5.1)", s->name);
         pl_error_at(line, m);
     }
@@ -508,7 +513,14 @@ static void sym_type(Sym *s, Attr *a, int line) {
         pl_error_at(line, m);
         a->p = 31;
     }
+    /* IBM's FIXED BINARY(p,q): the word holds the value times 2**q */
+    if (a->q < 0 || a->q > a->p) {
+        sprintf(m, "%s: a binary scale factor outside 0 to the precision is not yet taken", s->name);
+        pl_error_at(line, m);
+        a->q = 0;
+    }
     s->ty = ty_fixbin(a->p);
+    s->ty.q = a->q;
 }
 
 static void sym_dims(Sym *s, Attr *a, int line) {

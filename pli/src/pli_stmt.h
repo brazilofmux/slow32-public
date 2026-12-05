@@ -221,7 +221,7 @@ static int bif_prec(Val v, int *out) {
 /* x converted to the fixed type rt (G 9.6.1.2): binary to a word,
  * decimal by the run time; a fraction going to binary is truncated */
 static Val fix_to(Val x, PTy rt) {
-    if (rt.k == TK_FIXBIN) return v_arith(to_int(x), rt);
+    if (rt.k == TK_FIXBIN) return v_arith(bin_at(x, rt.q), rt);
     x = to_dec(x);
     if (x.isk && x.t.q <= rt.q && x.kv > -pow10ll(rt.p - rt.q + x.t.q) && x.kv < pow10ll(rt.p - rt.q + x.t.q))
         return v_deck(x.kv * pow10ll(rt.q - x.t.q), rt);
@@ -242,8 +242,9 @@ static int bif_pq(Ast *e, Val *a, int ip, int k, PTy conv, PTy *rt) {
     q = 0;
     if (n > ip + 1 && !bif_prec(a[ip + 1], &q)) return 0;
     if (p < 1 || p > nmax(k)) { w_error("a precision outside 1 to N (G 9.5.2.2.1)"); return 0; }
-    if (q != 0 && k == TK_FIXBIN) { w_error("a scale factor for a binary result (G 9.5.2.2.1)"); return 0; }
+    if (q != 0 && k == TK_FIXBIN && pl_strict) { w_error("a scale factor for a binary result (G 9.5.2.2.1)"); return 0; }
     if (q < 0) { w_error("a negative scale factor (G 9.5.2.2.1)"); return 0; }
+    if (q > p && k == TK_FIXBIN) { w_error("a binary scale factor past the precision is not yet taken"); return 0; }
     *rt = ty_fixed_k(k, p, q);
     return 1;
 }
@@ -618,8 +619,8 @@ static Val builtin(Ast *e, int *done) {
         }
         {
             int u; int w; int t; int c; int m;
-            u = to_int(a[0]);
-            w = to_int(a[1]);
+            u = bin_at(a[0], r.q);
+            w = bin_at(a[1], r.q);
             if (n[1] == 'O') {
                 /* u - w*floor(u/w): the remainder, moved by w when it and
                  * w differ in sign */
@@ -664,6 +665,16 @@ static Val builtin(Ast *e, int *done) {
         if (ty_float(a[0].t)) return bif_flt(n[0] == 'C' ? MF_CEIL : n[0] == 'F' ? MF_FLOOR : MF_TRUNC, a[0].t, a[0], NULL);
         /* G 9.5.4.12, .33, .80: min(N, max(r-s+1, 1)) digits, scale 0 */
         r = ty_fixed_k(a[0].t.k, imin(nmax(a[0].t.k), imax(a[0].t.p - a[0].t.q + 1, 1)), 0);
+        if (a[0].t.k == TK_FIXBIN && a[0].t.q) {
+            /* the binary point's place: FLOOR the arithmetic shift,
+             * CEIL its negation's, TRUNC toward zero */
+            int v;
+            v = a[0].v;
+            if (n[0] == 'F') v = bin(HI_SRA, v, iconst(a[0].t.q));
+            else if (n[0] == 'C') v = hi_emit(HI_NEG, TY_INT, bin(HI_SRA, hi_emit(HI_NEG, TY_INT, v, -1, 0, NULL), iconst(a[0].t.q)), -1, 0, NULL);
+            else v = to_int(a[0]);
+            return v_arith(v, r);
+        }
         if (a[0].t.k == TK_FIXBIN || a[0].t.q == 0) { a[0].t = r; return a[0]; }
         return dec_op(n[0] == 'C' ? DOP_CEIL : n[0] == 'F' ? DOP_FLOOR : DOP_TRUNC, r, a[0], NULL, 0);
     }
@@ -706,9 +717,27 @@ static Val builtin(Ast *e, int *done) {
             int u;
             int w;
             op = n[0] == 'D' ? HI_DIV : n[0] == 'A' ? HI_ADD : n[0] == 'S' ? HI_SUB : HI_MUL;
-            u = to_int(a[0]);
-            w = to_int(a[1]);
-            if (op == HI_DIV) check_zdiv(w);
+            if (op == HI_MUL) {
+                /* the product at the operands' scales together, then r's */
+                int qa;
+                int qb;
+                qa = a[0].t.k == TK_FIXBIN ? a[0].t.q : 0;
+                qb = a[1].t.k == TK_FIXBIN ? a[1].t.q : 0;
+                if (qa + qb > N_FIXBIN) { w_error("this product would have a binary scale past 31: not yet taken"); return v_bad(); }
+                return v_arith(bin_rescale(bin(HI_MUL, bin_at(a[0], qa), bin_at(a[1], qb)), qa + qb, r.q), r);
+            }
+            if (op == HI_DIV) {
+                /* the quotient at r's scale: the dividend at r's plus the divisor's */
+                int qb;
+                qb = a[1].t.k == TK_FIXBIN ? a[1].t.q : 0;
+                if (r.q + qb > N_FIXBIN) { w_error("this quotient would need a binary scale past 31: not yet taken"); return v_bad(); }
+                u = bin_at(a[0], r.q + qb);
+                w = bin_at(a[1], qb);
+                check_zdiv(w);
+                return v_arith(bin(op, u, w), r);
+            }
+            u = bin_at(a[0], r.q);
+            w = bin_at(a[1], r.q);
             return v_arith(bin(op, u, w), r);
         }
         a[0] = to_dec(a[0]);
@@ -730,6 +759,7 @@ static Val builtin(Ast *e, int *done) {
             PTy rt;
             int p;
             rt = ty_conv_flt(a[0].t, n[0] == 'B');
+            if (nargs_of(e) == 3) { w_error("q is for a fixed result (G 9.5.2.2.1)"); return v_bad(); }
             if (nargs_of(e) >= 2) { if (!bif_prec(a[1], &p)) return v_bad(); rt.p = p; }
             return to_flt(a[0], rt);
         }
@@ -737,7 +767,7 @@ static Val builtin(Ast *e, int *done) {
             /* FIXED(x,p,q): fixed of x's base */
             PTy rt;
             if (!bif_pq(e, a, 1, ty_bin(a[0].t) ? TK_FIXBIN : TK_FIXDEC, ty_fixbin(15), &rt)) return v_bad();
-            if (rt.k == TK_FIXBIN) return v_arith(flt_to_int(a[0]), rt);
+            if (rt.k == TK_FIXBIN) return v_arith(bin_at(a[0], rt.q), rt);
             return flt_to_dec(a[0], rt);
         }
         k = n[0] == 'D' ? TK_FIXDEC : n[0] == 'B' ? TK_FIXBIN : a[0].t.k;
@@ -1385,7 +1415,7 @@ static Sym *param_sym(Blk *b, int i) {
 
 static int same_type(PTy a, PTy b) {
     if (a.k != b.k) return 0;
-    if (a.k == TK_FIXBIN) return a.p == b.p;
+    if (a.k == TK_FIXBIN) return a.p == b.p && a.q == b.q;
     if (a.k == TK_FIXDEC) return a.p == b.p && a.q == b.q;
     if (a.k == TK_CHAR) return a.var == b.var && (a.len == b.len || b.len < 0);
     if (a.k == TK_BIT) return a.len == b.len || b.len < 0;
@@ -2649,8 +2679,10 @@ static void edit_put_value(int f, Val x) {
         a[0] = f; a[1] = ecx->fm; a[2] = dec_addr(&x); a[3] = ddesc(x.t);
         a[4] = x.pica; a[5] = iconst(x.picn);
         call_n("pli_eout_pic", 6, a);
-    } else if (x.t.k == TK_FIXDEC) call4("pli_eout_dec", f, ecx->fm, dec_addr(&x), ddesc(x.t));
-    else if (ty_fixed(x.t)) {
+    } else if (x.t.k == TK_FIXDEC || (x.t.k == TK_FIXBIN && x.t.q)) {
+        x = to_dec(x);
+        call4("pli_eout_dec", f, ecx->fm, dec_addr(&x), ddesc(x.t));
+    } else if (ty_fixed(x.t)) {
         int a[5];
         a[0] = f; a[1] = ecx->fm; a[2] = to_int(x);
         a[3] = iconst(ty_conv_fixed(x.t, TK_FIXDEC).p);
@@ -2957,7 +2989,7 @@ static void w_get(Ast *s) {
 static void put_value(int f, Val x) {
     if (ecx) { edit_put_value(f, x); return; }
     if (ty_float(x.t)) put_flt(f, x);
-    else if (x.t.k == TK_FIXDEC) call3("pli_put_dec", f, dec_addr(&x), ddesc(x.t));
+    else if (x.t.k == TK_FIXDEC || (x.t.k == TK_FIXBIN && x.t.q)) { x = to_dec(x); call3("pli_put_dec", f, dec_addr(&x), ddesc(x.t)); }
     else if (ty_fixed(x.t)) {
         PTy d;
         d = x.t.k == TK_FIXBIN ? ty_conv_fixed(x.t, TK_FIXDEC) : x.t;
@@ -3325,7 +3357,7 @@ static void w_return(Ast *s) {
             emit_return(-1);
             return;
         }
-        emit_return(narrow(to_int(x), rt));
+        emit_return(narrow(bin_at(x, rt.q), rt));
         return;
     }
     if (s->x) w_error("RETURN with a value in a procedure without RETURNS");

@@ -8,7 +8,7 @@ CBT183/PLI2JOB REFUSED 113: a character PL/I does not have
 CBT269/ADVNTOPT REFUSED 477: prefix - needs an arithmetic operand, not CHARACTER(5) (G App. D.7.2)
 CBT300/CALCSUB REFUSED 158: ENTRY is not Subset G (G App. D)
 CBT336/MAPDISK REFUSED 254: FETCH is not a statement
-CBT357/ADDCC REFUSED 87: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+CBT357/ADDCC REFUSED 90: +, -, * and / needs an arithmetic operand, not BIT(1) (G App. D.7.2)
 CBT357/BASEPLI COMPILED
 CBT357/DETAB REFUSED 265: REPEAT is not a value here
 CBT357/DIRLIST REFUSED 48: GET DATA without a data list is not yet taken
@@ -18,8 +18,8 @@ CBT357/DYNPLIA REFUSED 62: DYNA: OPTIONS on a declaration (ASSEMBLER, INTER, RET
 CBT357/DYNPLII REFUSED 39: DYNI: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 CBT357/DYNPLIN REFUSED 60: DYNN: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 CBT357/DYNPLIS REFUSED 42: DYNS: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
-CBT357/HEXDUMP REFUSED 62: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
-CBT357/HEXUDUMP REFUSED 66: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+CBT357/HEXDUMP COMPILED
+CBT357/HEXUDUMP COMPILED
 CBT357/PAGES REFUSED 50: GET DATA without a data list is not yet taken
 CBT357/PDSMATC REFUSED 43: a comment is not closed
 CBT357/PULL COMPILED
@@ -386,7 +386,7 @@ COV264/DENT049 REFUSED 219: expected ;
 COV264/DENT050 REFUSED 35: BADSTMT is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/DENT053 REFUSED 38: SETCAPS takes 0 arguments; 1 given
 COV264/DENT055 REFUSED 69: SYSCTLG takes 0 arguments; 5 given
-COV264/DENT056 REFUSED 40: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV264/DENT056 REFUSED 76: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
 COV264/DENT057 REFUSED 48: SETCAPS takes 0 arguments; 1 given
 COV264/DENT059 REFUSED 15: more than one REFER in a declaration (G 4.7.3 Step 1)
 COV264/DENT060 REFUSED 31: #MD takes 0 arguments; 3 given
@@ -473,10 +473,10 @@ COV264/DES3564 REFUSED 13: SCRWRIT takes 0 arguments; 1 given
 COV264/DESCHAR REFUSED 61: INPUTB DEFINED DATA: neither described alike nor a string overlay (G App. D.5.2)
 COV264/DESPLI REFUSED 61: INPUTB DEFINED DATA: neither described alike nor a string overlay (G App. D.5.2)
 COV264/DIRCNTCP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/DIRCNTCP:14)
-COV264/DIRSIZ REFUSED 53: / between FIXED BINARY operands is not Subset G (G 9.4.2.5): DIVIDE or MOD
+COV264/DIRSIZ COMPILED
 COV264/DLMNEXT COMPILED
 COV264/DOPDS REFUSED 73: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
-COV264/DOW REFUSED 35: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV264/DOW COMPILED
 COV264/DSIZESB REFUSED 84: SYSVTOC is not declared: external procedures are not yet taken (P3)
 COV264/DSNCNT COMPILED
 COV264/DSNINTF REFUSED 108: FETCH is not a statement
@@ -537,7 +537,7 @@ COV264/MCHASAR COMPILED
 COV264/MEMLIST REFUSED 2: OPTIMIZE is not a statement
 COV264/MERGSMF REFUSED 95: expected = in DO
 COV264/MESMER REFUSED 21: SBACONV is not declared: external procedures are not yet taken (P3)
-COV264/MONTHEN REFUSED 48: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV264/MONTHEN COMPILED
 COV264/MTREE REFUSED 80: FIXED takes 2 to 3 arguments
 COV264/NEAT REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/NEAT:60)
 COV264/NEATER REFUSED 75: a statement has one label in Subset G (G App. D.1.1)
@@ -603,7 +603,7 @@ COV264/SASBIGI REFUSED 33: STACK takes 0 arguments; 5 given
 COV264/SASTOP2 REFUSED 34: OUT has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/SASTOPS REFUSED 7: %INCLUDE MACUSER: no such text
 COV264/SBA REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/SBA:4)
-COV264/SBACONV REFUSED 59: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV264/SBACONV REFUSED 60: SBAWRKB DEFINED SBAWRK: neither described alike nor a string overlay (G App. D.5.2)
 COV264/SCALC REFUSED 12: %INCLUDE ADMUPLNB: no such text
 COV264/SCANAPL REFUSED 183: SETCAPS takes 0 arguments; 1 given
 COV264/SCANNER REFUSED 242: SETCAPS takes 0 arguments; 1 given
@@ -612,7 +612,7 @@ COV264/SCR1920 REFUSED 7: SCRWRIT takes 0 arguments; 1 given
 COV264/SCR3440 REFUSED 9: SCRWRIT takes 0 arguments; 1 given
 COV264/SCR3564 REFUSED 9: SCRWRIT takes 0 arguments; 1 given
 COV264/SCRDEF REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/SCRDEF:4)
-COV264/SCREEN REFUSED 69: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV264/SCREEN COMPILED
 COV264/SCRMEM REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/SCRMEM:4)
 COV264/SCRWRIT REFUSED 314: a structure without members
 COV264/SENDZAP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/SENDZAP:4)
@@ -623,7 +623,7 @@ COV264/SETFLG REFUSED 10: SYSJFCB is not declared: external procedures are not y
 COV264/SETTRK REFUSED 11: TRKREC DEFINED TRACK: neither described alike nor a string overlay (G App. D.5.2)
 COV264/SETTRKI REFUSED 401: expected ;
 COV264/SETUP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/SETUP:4)
-COV264/SHORTV2 REFUSED 24: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV264/SHORTV2 COMPILED
 COV264/SMFEDIT REFUSED 78: %INCLUDE SMF254H: no such text
 COV264/SMFEDIT2 REFUSED 78: %INCLUDE SMF254H: no such text
 COV264/SMFMVSED REFUSED 295: a statement has one label in Subset G (G App. D.1.1)
@@ -672,7 +672,7 @@ COV264/TGSUNL REFUSED 5: a structure without members
 COV264/TGSUNLI REFUSED 4: a structure without members
 COV264/TIMEDL COMPILED
 COV264/TIMEDTE COMPILED
-COV264/TIMEOFF REFUSED 47: / between FIXED BINARY operands is not Subset G (G 9.4.2.5): DIVIDE or MOD
+COV264/TIMEOFF COMPILED
 COV264/TITLE REFUSED 274: REPEAT is not declared (G App. D.5.2)
 COV264/TITLECP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/TITLECP:2)
 COV264/TO7371 COMPILED
@@ -742,7 +742,7 @@ COV278/DEFTT REFUSED 5: ENTRY is not Subset G (G App. D)
 COV278/DEFUD COMPILED
 COV278/DEFUS COMPILED
 COV278/EJECT REFUSED 72: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/ENGLISH REFUSED 15: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV278/ENGLISH COMPILED
 COV278/FORMAT REFUSED 40: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/GETCHAR COMPILED
 COV278/GETCW REFUSED 78: IN names more than one member here: qualify it (G 4.x)
@@ -764,7 +764,7 @@ COV278/PUTTB REFUSED 27: REPEAT is not a value here
 COV278/PUTTC REFUSED 21: BY NAME is not Subset G (G App. D.3.3)
 COV278/PUTTT REFUSED 91: TITLE: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/PUTUS COMPILED
-COV278/ROMAN REFUSED 32: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV278/ROMAN COMPILED
 COV278/SCR003 REFUSED 78: IN names more than one member here: qualify it (G 4.x)
 COV278/SCR005 REFUSED 36: OJ names more than one member here: qualify it (G 4.x)
 COV278/SCR006 REFUSED 66: NAME: REFER names a member before it (G 4.7.3 Step 2.4)
@@ -800,7 +800,7 @@ COV278/SCR049 REFUSED 35: WORD: REFER names a member before it (G 4.7.3 Step 2.4
 COV278/SCR050 REFUSED 40: LOCATE is not Subset G (G App. D)
 COV278/SCR051 COMPILED
 COV278/SCR052 COMPILED
-COV278/SCR053 REFUSED 17: / between FIXED BINARY operands is not Subset G (G 9.4.2.5): DIVIDE or MOD
+COV278/SCR053 COMPILED
 COV278/SCR055 REFUSED 278: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/SCR056 REFUSED 53: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/SCR058 REFUSED 6: IN names more than one member here: qualify it (G 4.x)
@@ -821,7 +821,7 @@ COV278/SCR091 REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/SCR092 REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/SCR093 REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/SCR097 REFUSED 11: the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)
-COV278/SCR099 REFUSED 6: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV278/SCR099 REFUSED 59: ONCHAR is not a value here
 COV278/SCR150 COMPILED
 COV278/SCR155 REFUSED 7: FIXED BINARY(15) and BIT(1) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
 COV278/SCR160 REFUSED 26: an option this record statement does not take
@@ -842,12 +842,12 @@ COV283/LOG1764 REFUSED 30: text after the program's END
 COV284/CURV1 COMPILED
 COV284/CURV2 COMPILED
 COV284/LSPYSMO0 REFUSED 218: text after the program's END
-COV285/BINSRCH REFUSED 96: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV285/BINSRCH COMPILED
 COV285/SCAN REFUSED 99: a logical operator needs a BIT operand, not FIXED BINARY(31) (G App. D.7.2)
 COV285/UTW16 REFUSED 170: %INCLUDE PWRDJFCB: no such text
 COV285/UTW17 REFUSED 209: OTHER is not Subset G's spelling: OTHERWISE
 COV286/AREAD REFUSED 106: DISPLAY is not Subset G (G App. D)
-COV286/BINSRCH REFUSED 96: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV286/BINSRCH COMPILED
 COV286/PLMACPD REFUSED 79: OTHER is not Subset G's spelling: OTHERWISE
 COV286/PLMPLAC REFUSED 87: FIXED DECIMAL(2) and CHARACTER(2) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
 COV286/PLWPLAC REFUSED 62: PLWPLIO is not declared: external procedures are not yet taken (P3)
@@ -906,4 +906,4 @@ COV301/SMFDSNPR REFUSED 73: DATTIM: OPTIONS on a declaration (ASSEMBLER, INTER, 
 COV301/SMFRACF REFUSED 95: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
 COV301/SMFTERM REFUSED 122: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
 COV301/SPACZAP REFUSED 19: expected , or ; in DECLARE (an attribute not known?)
-COV301/TSO049 REFUSED 63: this / is FIXED BINARY with a fraction, not Subset G (G 9.4.2.5, App. D.5.1): DIVIDE or MOD
+COV301/TSO049 REFUSED 65: ENCIPH: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32

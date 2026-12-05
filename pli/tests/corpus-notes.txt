@@ -32,3 +32,13 @@ Euler_method-1 PUT DATA's semicolon as in Array_length-1; and FLOAT alone is FLO
 Memory_allocation-1 PUT DATA's semicolon as in Array_length-1
 Pythagorean_triples-2 PUT DATA's semicolon as in Array_length-1
 Memory_allocation-2 CONTROLLED (beyond G), PUT DATA's semicolon as in Array_length-1: the three generations, newest first, agree
+Abundant_odd_numbers-1 FIXED BINARY division (IBM's, beyond G): pli's are the odd abundant numbers, 945 (975), 1575 (1649), ... 11025 (11946); Iron Spring finds none until the FIXED BINARY(15) counter has wrapped, then prints negative numbers with divisor sum 1
+Digital_root_Multiplicative_digital_root-1 FIXED BINARY division (IBM's, beyond G), and PUT DATA's semicolon as in Array_length-1: every value agrees
+Honaker_primes-1 FIXED BINARY division (IBM's, beyond G): pli's are the Honaker primes, 131 @ 32, 263 @ 56, 457 @ 88, ...; Iron Spring's list begins 4 @ 1, 6 @ 2, composites
+Pi-1 FIXED BINARY division (IBM's, beyond G): pli prints pi's first thousand digits after the spigot's leading 0, 03141592653589...; Iron Spring prints 034 and zeros
+Sorting_algorithms_Pancake_sort-1 FIXED BINARY division (IBM's, beyond G): pli's flips sort the list, 1 to 10 by the last line; Iron Spring prints the list unchanged on every line
+Special_divisors-1 FIXED BINARY division (IBM's, beyond G): pli's are the numbers whose divisors' reversals divide its reversal, 1 ... 9, 11, 13, 17, 19, 22, ...; Iron Spring prints 1 alone
+Strange_numbers-1 FIXED BINARY division (IBM's, beyond G): pli's are those whose adjacent digits differ by a prime, 130, 131, 135, ...; Iron Spring prints every number from 100 on
+Strange_plus_numbers-1 FIXED BINARY division (IBM's, beyond G): pli's are those whose adjacent digits sum to a prime, 111, 112, 114, ...; Iron Spring's begin 100, 102
+Totient_function-1 FIXED BINARY division (IBM's, beyond G): every totient agrees; the prime counts are pli's 9, 25, 168, 1229 up to 25, 100, 1000, 10000, Iron Spring's 01183, 01199, 01342, 02403
+Day_of_the_week_of_Christmas_and_New_Year-1 FIXED BINARY division (IBM's, beyond G): Zeller's congruence written for integer division, where PL/I's / keeps the fraction -- ((m+1)*26)/10 is 33.796875, k/4 5.25 -- so MOD(190.05,7) is 1.05 and 12/25/2021 prints Sunday (it was a Saturday); IBM's FIXED DECIMAL quotients keep theirs too.  Iron Spring fails
