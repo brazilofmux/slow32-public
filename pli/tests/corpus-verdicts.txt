@@ -375,7 +375,7 @@ Reverse_a_string-1 REFUSED
 Reverse_words_in_a_string-1 BOTH-FAIL
 Riordan_numbers-1 DIFFER
 Rock_paper_scissors-1 REFUSED
-Roman_numerals_Decode-1 REFUSED
+Roman_numerals_Decode-1 AGREE
 Roman_numerals_Encode-1 REFUSED
 Roots_of_a_function-1 REFUSED
 Roots_of_a_quadratic_function-1 REFUSED

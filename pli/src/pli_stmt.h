@@ -2278,7 +2278,9 @@ static void spec_loop(Ast *s, int bexit, void (*body)(Ast *, int), int cx) {
     int bhead;
     wl_line = s->line;
     if (!ref_addr(s->cv, &cvaddr, &cvt, &cs)) { w_error("the control variable is no scalar variable"); return; }
-    if (!ty_arith(cvt)) { w_error("the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)"); return; }
+    /* with REPEAT or alone, any scalar (IBM's, beyond G): a POINTER
+     * walking a chain, DO P = HEAD REPEAT P->NEXT WHILE(P ^= NULL) */
+    if (!ty_arith(cvt) && (pl_strict || s->y || s->z)) { w_error("the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)"); return; }
     start = ex(s->x);
     has_by = s->z || s->y;
     if (s->y) to = do_once(s->y, "TO");
@@ -2381,7 +2383,7 @@ static void specs_loop(Ast *s, int bexit, void (*body)(Ast *, int), int cx) {
         wl_line = e->line;
         hi_emit(HI_STORE, TY_INT, which, iconst(k), 0, NULL);
         if (!ref_addr(s->cv, &cvaddr, &cvt, &cs)) { w_error("the control variable is no scalar variable"); return; }
-        if (!ty_arith(cvt)) { w_error("the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)"); return; }
+        if (!ty_arith(cvt) && (pl_strict || e->y || e->z)) { w_error("the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)"); return; }
         hi_emit(HI_STORE, TY_INT, sp[k].cva, cvaddr, 0, NULL);
         start = ex(e->x);
         if (e->y && !is_lit(e->y)) {

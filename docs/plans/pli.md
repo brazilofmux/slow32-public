@@ -611,6 +611,8 @@ held to a generator that computes its own answers as pfuzz does.
   procedure round it, rightly refused -- but MVS code declares its
   externals ENTRY bare: the CBT tape went from 123 members compiled
   to 150.
+  Then DO with a control variable not arithmetic, REPEAT walking a
+  chain of POINTERs (asked for by pli370): the CBT tape to 166.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --
