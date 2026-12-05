@@ -2,7 +2,7 @@
 CBT090/DELINK REFUSED 254: a bit string constant holds only 0 and 1
 CBT091/IEMSP2 REFUSED 9: CARDS has no data type: Subset G declares every name's (G App. D.5.2)
 CBT096/PDUMP REFUSED 179: ARRY DEFINED STRING POSITION: both strings of one class, the defined no longer (SC26-3114 "POSITION")
-CBT096/TSJESSMF REFUSED 78: a structure without members
+CBT096/TSJESSMF COMPILED
 CBT134/PROGRAM REFUSED 85: expected , or ; in DECLARE (an attribute not known?)
 CBT183/PLI2JOB REFUSED 113: a character PL/I does not have
 CBT269/ADVNTOPT REFUSED 903: ITIME: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
@@ -218,7 +218,7 @@ COV264/ABE061C REFUSED ABE061A:213: expected a statement (included at COV264/ABE
 COV264/ABE061D REFUSED ABE061A:213: expected a statement (included at COV264/ABE061D:12)
 COV264/ABE061E REFUSED ABE061A:213: expected a statement (included at COV264/ABE061E:12)
 COV264/ABE061F REFUSED 25: RH_APL_RHCOUNT is not BASED: a locator qualifies BASED variables (G 4.x)
-COV264/ABE063A REFUSED ABE063I:79: a structure without members (included at COV264/ABE063A:6)
+COV264/ABE063A COMPILED
 COV264/ABE063B REFUSED 74: this assignment is not yet taken
 COV264/ABE063C REFUSED 22: an ENTRY variable is assigned an entry
 COV264/ABE063D REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE063D:9)
@@ -227,8 +227,8 @@ COV264/ABE063M REFUSED 9: a translation unit is one PROCEDURE or one PACKAGE (G 
 COV264/ABE064 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE064:9)
 COV264/ABE064A REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE064A:6)
 COV264/ABE064B REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE064B:6)
-COV264/ABE064D REFUSED ABE063I:79: a structure without members (included at COV264/ABE064D:7)
-COV264/ABE064E REFUSED ABE063I:79: a structure without members (included at COV264/ABE064E:7)
+COV264/ABE064D COMPILED
+COV264/ABE064E COMPILED
 COV264/ABE064H REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABE064H:10)
 COV264/ABE064J REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE064J:12)
 COV264/ABE065 REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABE065:6)
@@ -294,7 +294,7 @@ COV264/ABEPOS REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLE
 COV264/ABEPRS REFUSED 28: cross-sections are not Subset G here (G App. D.7.2 item 11)
 COV264/ABEREP REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEREP:27)
 COV264/ABERGB REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABERGB:3)
-COV264/ABERP REFUSED 53: POINTER to FIXED BINARY(31) is not yet taken (P2)
+COV264/ABERP REFUSED 137: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
 COV264/ABES REFUSED 7: %INCLUDE MACUSER: no such text
 COV264/ABESCF REFUSED 2: parameter SUBENT is not declared (G App. D.5.2)
 COV264/ABESCG REFUSED 73: expected ;
@@ -321,13 +321,13 @@ COV264/AID REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not know
 COV264/ALCASAR REFUSED 76: RETURNS other than arithmetic and strings is not yet taken
 COV264/ARCHDEF REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/ARCHDEF:58)
 COV264/ARCHIVE REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/ARCHIVE:29)
-COV264/ARCHRSB REFUSED 5: POINTER to FIXED BINARY(31) is not yet taken (P2)
+COV264/ARCHRSB REFUSED 122: WRKADJ DEFINED WRKPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/ARCHRST REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/ARCHRST:4)
 COV264/ARCHSET REFUSED 19: BADNAME is not declared a CONDITION (G 4.6.2 Case 7)
-COV264/ARCHSIZ REFUSED 3: POINTER to FIXED BINARY(15) is not yet taken (P2)
+COV264/ARCHSIZ REFUSED 38: WRKADJ DEFINED WRKPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/AVLTREE COMPILED
 COV264/BIGIDLE REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/BIGIDLE:5)
-COV264/BIGRPT REFUSED 37: a structure without members
+COV264/BIGRPT REFUSED 98: CALL names no procedure
 COV264/BINDEX COMPILED
 COV264/BREAK COMPILED
 COV264/BROT REFUSED 18: more than one REFER in a declaration (G 4.7.3 Step 1)
@@ -342,7 +342,7 @@ COV264/CHBDLOD REFUSED 4: VSAMFLE has no data type: Subset G declares every name
 COV264/CHBDPGM REFUSED 16: %INCLUDE CHBD: no such text
 COV264/CHBDPGMC REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/CHBDPGMC:4)
 COV264/CHBDRNK REFUSED 62: RETURNS other than arithmetic and strings is not yet taken
-COV264/CKMEM REFUSED 16: SYSDCBP is not declared: external procedures are not yet taken (P3)
+COV264/CKMEM COMPILED
 COV264/CLEARSC COMPILED
 COV264/COMPLOTP REFUSED 288: FIXED takes 2 to 3 arguments
 COV264/COMPRP REFUSED 62: S DEFINED W POSITION: both strings of one class, the defined no longer (SC26-3114 "POSITION")
@@ -351,7 +351,7 @@ COV264/COPYRPT COMPILED
 COV264/CPINIT2 REFUSED 68: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
 COV264/CRTIO REFUSED 103: DFLDADJ DEFINED DFLDPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/CSECTLS REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/CSECTLS:28)
-COV264/DAIRERR REFUSED 60: TROUT is not declared: external procedures are not yet taken (P3)
+COV264/DAIRERR COMPILED
 COV264/DATAENT REFUSED 429: ATTENTION is not a condition name (G CH84)
 COV264/DATAENTC REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/DATAENTC:4)
 COV264/DATEOFF COMPILED
@@ -359,7 +359,7 @@ COV264/DB2COM REFUSED 68: EXEC is not a statement
 COV264/DB2GET REFUSED 94: EXEC is not a statement
 COV264/DB2PUT REFUSED 148: EXEC is not a statement
 COV264/DB2VAL REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/DB2VAL:20)
-COV264/DDENQ REFUSED 59: POINTER to FIXED BINARY(15) is not yet taken (P2)
+COV264/DDENQ COMPILED
 COV264/DEARCH REFUSED 20: %INCLUDE PDEDCL: no such text
 COV264/DEARCHM REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/DEARCHM:19)
 COV264/DENT REFUSED 253: FETCH is not a statement
@@ -373,10 +373,10 @@ COV264/DENT028 REFUSED DENTSUB:180: cross-sections are not Subset G here (G App.
 COV264/DENT030 REFUSED 37: expected ;
 COV264/DENT031 COMPILED
 COV264/DENT032 REFUSED 84: expected ;
-COV264/DENT033 REFUSED 47: SETCAPS is not declared: external procedures are not yet taken (P3)
+COV264/DENT033 COMPILED
 COV264/DENT034 REFUSED 102: ENDRNGE is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/DENT035 REFUSED 14: a statement has one label in Subset G (G App. D.1.1)
-COV264/DENT037 REFUSED 27: a structure without members
+COV264/DENT037 REFUSED DENTSUB:559: L: an up-level reference the pre-pass did not see (included at COV264/DENT037:5)
 COV264/DENT038 REFUSED 71: expected ; after BEGIN
 COV264/DENT041 REFUSED 132: WRKADJ DEFINED WRKPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/DENT044 REFUSED 126: WRKADJ DEFINED WRKPTR: neither described alike nor a string overlay (G App. D.5.2)
@@ -391,13 +391,13 @@ COV264/DENT057 REFUSED 156: GET_OPERAND_CHAR takes 1 argument; 0 given
 COV264/DENT059 REFUSED 15: more than one REFER in a declaration (G 4.7.3 Step 1)
 COV264/DENT060 COMPILED
 COV264/DENT49A REFUSED 35: BADSTMT is not declared a CONDITION (G 4.6.2 Case 7)
-COV264/DENT49B REFUSED 55: LOC_DBD is not declared: external procedures are not yet taken (P3)
-COV264/DENT49C REFUSED 80: DEL_LIST is not declared: external procedures are not yet taken (P3)
-COV264/DENT49D REFUSED 73: FIXED BINARY(31) and POINTER are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
-COV264/DENT49L REFUSED 21: LOC_DB is not declared: external procedures are not yet taken (P3)
-COV264/DENT49R REFUSED 21: LOC_DB is not declared: external procedures are not yet taken (P3)
+COV264/DENT49B REFUSED 108: BADSTMT is not declared a CONDITION (G 4.6.2 Case 7)
+COV264/DENT49C COMPILED
+COV264/DENT49D COMPILED
+COV264/DENT49L REFUSED 40: EVAL_COMMON is not an array
+COV264/DENT49R REFUSED 40: EVAL_COMMON is not an array
 COV264/DENT49S REFUSED 94: SIGNUM is not an array
-COV264/DENT49U REFUSED 23: LOC_DB is not declared: external procedures are not yet taken (P3)
+COV264/DENT49U REFUSED 68: EVAL_COMMON is not an array
 COV264/DENTA REFUSED 54: ATTENTION is not a condition name (G CH84)
 COV264/DENTAP COMPILED
 COV264/DENTAR REFUSED 44: expected ;
@@ -436,7 +436,7 @@ COV264/DENTMD COMPILED
 COV264/DENTNC COMPILED
 COV264/DENTOLD REFUSED 437: ATTENTION is not a condition name (G CH84)
 COV264/DENTPDF REFUSED 228: RETURNS other than arithmetic and strings is not yet taken
-COV264/DENTPFK REFUSED 15: a structure without members
+COV264/DENTPFK COMPILED
 COV264/DENTPFN REFUSED 29: expected ;
 COV264/DENTPFO REFUSED 65: RETURNS other than arithmetic and strings is not yet taken
 COV264/DENTPI REFUSED 99: EOF is not declared a CONDITION (G 4.6.2 Case 7)
@@ -460,7 +460,7 @@ COV264/DENTSUBA REFUSED 12: no END for this group or block
 COV264/DENTTD COMPILED
 COV264/DENTTS COMPILED
 COV264/DENTTSO COMPILED
-COV264/DENTTST REFUSED 11: PLIDUMP is not declared: external procedures are not yet taken (P3)
+COV264/DENTTST COMPILED
 COV264/DENTUD COMPILED
 COV264/DENTVTC REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTVTC:8)
 COV264/DENTW COMPILED
@@ -477,11 +477,11 @@ COV264/DIRSIZ COMPILED
 COV264/DLMNEXT COMPILED
 COV264/DOPDS REFUSED 73: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/DOW COMPILED
-COV264/DSIZESB REFUSED 84: SYSVTOC is not declared: external procedures are not yet taken (P3)
+COV264/DSIZESB COMPILED
 COV264/DSNCNT COMPILED
 COV264/DSNINTF REFUSED 108: FETCH is not a statement
 COV264/DUMPDSCB REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/DUMPDSCB:18)
-COV264/DUMPSTR REFUSED 91: POINTER to FLOAT DECIMAL(6) is not yet taken (P2)
+COV264/DUMPSTR REFUSED 95: PTRFIX DEFINED WORDPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/ELAPTME COMPILED
 COV264/ELAPTMS COMPILED
 COV264/EVAL REFUSED 204: BADEXP is not declared a CONDITION (G 4.6.2 Case 7)
@@ -504,7 +504,7 @@ COV264/GPDS REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not kno
 COV264/GPPP REFUSED 102: expected )
 COV264/GPPPOLD REFUSED 99: expected )
 COV264/GPRNT COMPILED
-COV264/GPRNTPDS REFUSED 117: POINTER to FLOAT DECIMAL(6) is not yet taken (P2)
+COV264/GPRNTPDS REFUSED 273: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/GPRT REFUSED 27: cross-sections are not Subset G here (G App. D.7.2 item 11)
 COV264/GRAFIT REFUSED 157: %INCLUDE ADMUPINA: no such text
 COV264/GREPLAY REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/GREPLAY:2)
@@ -519,13 +519,13 @@ COV264/INVERSE COMPILED
 COV264/IWTCALC COMPILED
 COV264/IWTRPT REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/IWTRPT:83)
 COV264/JCLRETR REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/JCLRETR:4)
-COV264/JOBCK REFUSED 66: a structure without members
+COV264/JOBCK REFUSED 68: CVTADJ DEFINED CVTPTRPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/LISTDD REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/LISTDD:78)
 COV264/LISTDSN REFUSED 11: %INCLUDE RLBINPUT: no such text
 COV264/LISTRF REFUSED 3: %INCLUDE PDEDCL: no such text
 COV264/LISTRFM REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/LISTRFM:4)
 COV264/LISTVOL REFUSED 7: %INCLUDE RLBINPUT: no such text
-COV264/LISTVTOC REFUSED 190: NEXTDD is not declared: external procedures are not yet taken (P3)
+COV264/LISTVTOC REFUSED 219: BKEY DEFINED KEY: neither described alike nor a string overlay (G App. D.5.2)
 COV264/LOCDSN REFUSED 87: %INCLUDE CTGPL: no such text
 COV264/LOGPRNT REFUSED 3: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/LOGSCAN REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/LOGSCAN:5)
@@ -536,7 +536,7 @@ COV264/MATMULT COMPILED
 COV264/MCHASAR COMPILED
 COV264/MEMLIST REFUSED 2: OPTIMIZE is not a statement
 COV264/MERGSMF REFUSED 95: expected = in DO
-COV264/MESMER REFUSED 21: SBACONV is not declared: external procedures are not yet taken (P3)
+COV264/MESMER REFUSED 26: cross-sections are not Subset G here (G App. D.7.2 item 11)
 COV264/MONTHEN COMPILED
 COV264/MTREE REFUSED 80: FIXED takes 2 to 3 arguments
 COV264/NEAT REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/NEAT:60)
@@ -565,15 +565,15 @@ COV264/PLOT REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not kno
 COV264/PLOT005 REFUSED 39: expected ;
 COV264/PLOT006 REFUSED 44: expected ;
 COV264/PLOT009 REFUSED 36: expected ;
-COV264/PLOT79 REFUSED ABE063I:79: a structure without members (included at COV264/PLOT79:14)
+COV264/PLOT79 REFUSED 29: FORTEP: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV264/PLOTA REFUSED 16: DAFILE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PLOTAD REFUSED 23: RET DEFINED RETCODE: neither described alike nor a string overlay (G App. D.5.2)
 COV264/PLOTHST REFUSED 36: CALL names no procedure
 COV264/PLOTIX REFUSED 54: cross-sections are not Subset G here (G App. D.7.2 item 11)
-COV264/PLOTMERG REFUSED 23: PLIDUMP is not declared: external procedures are not yet taken (P3)
+COV264/PLOTMERG COMPILED
 COV264/PLOTSUB REFUSED 5: no END for this group or block
 COV264/PNL REFUSED 91: cross-sections are not Subset G here (G App. D.7.2 item 11)
-COV264/POLICY REFUSED 33: SBACONV is not declared: external procedures are not yet taken (P3)
+COV264/POLICY COMPILED
 COV264/POLISH REFUSED 167: RETURNS other than arithmetic and strings is not yet taken
 COV264/POTOPS REFUSED 89: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
 COV264/PRNT REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/PRNT:3)
@@ -586,19 +586,19 @@ COV264/REFASAR REFUSED 117: RETURNS other than arithmetic and strings is not yet
 COV264/REGRESS COMPILED
 COV264/REP@ REFUSED 47: BUFFER: CHARACTER(*) is for parameters
 COV264/REQCHNG REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/REQCHNG:5)
-COV264/REQDEL REFUSED 35: NEXTDD is not declared: external procedures are not yet taken (P3)
+COV264/REQDEL REFUSED 48: RET DEFINED RETB: neither described alike nor a string overlay (G App. D.5.2)
 COV264/REQRPT1 REFUSED 13: %INCLUDE BBCHG: no such text
-COV264/REQRPT2 REFUSED 9: a structure without members
-COV264/REQRPT3 REFUSED 18: a structure without members
-COV264/REQRPT4 REFUSED 67: a structure without members
-COV264/REQRPT5 REFUSED TGSINITA:3: a structure without members (included at COV264/REQRPT5:36)
+COV264/REQRPT2 COMPILED
+COV264/REQRPT3 COMPILED
+COV264/REQRPT4 REFUSED 99: parameter CYCLE is not declared (G App. D.5.2)
+COV264/REQRPT5 COMPILED
 COV264/RETRIEVE REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/RETRIEVE:25)
 COV264/RETRIEVO REFUSED 29: %INCLUDE PDEDCL: no such text
 COV264/ROMANS REFUSED 29: NTEST has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/RPT251 REFUSED 92: a statement has one label in Subset G (G App. D.1.1)
 COV264/RPUSERID REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/RPUSERID:51)
 COV264/RPVSPCID REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/RPVSPCID:44)
-COV264/RSTFLG REFUSED 9: SYSJFCB is not declared: external procedures are not yet taken (P3)
+COV264/RSTFLG REFUSED 27: MASK DEFINED SWOUT: neither described alike nor a string overlay (G App. D.5.2)
 COV264/SASBIGI COMPILED
 COV264/SASTOP2 REFUSED 34: OUT has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/SASTOPS REFUSED 7: %INCLUDE MACUSER: no such text
@@ -607,19 +607,19 @@ COV264/SBACONV REFUSED 60: SBAWRKB DEFINED SBAWRK: neither described alike nor a
 COV264/SCALC REFUSED 12: %INCLUDE ADMUPLNB: no such text
 COV264/SCANAPL COMPILED
 COV264/SCANNER COMPILED
-COV264/SCANVTC REFUSED 79: DEVTYPE is not declared: external procedures are not yet taken (P3)
+COV264/SCANVTC REFUSED 81: TTD DEFINED TT: neither described alike nor a string overlay (G App. D.5.2)
 COV264/SCR1920 COMPILED
 COV264/SCR3440 COMPILED
 COV264/SCR3564 COMPILED
 COV264/SCRDEF REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/SCRDEF:4)
 COV264/SCREEN COMPILED
 COV264/SCRMEM REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/SCRMEM:4)
-COV264/SCRWRIT REFUSED 314: a structure without members
+COV264/SCRWRIT REFUSED 107: WCC DEFINED WCCB: neither described alike nor a string overlay (G App. D.5.2)
 COV264/SENDZAP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/SENDZAP:4)
 COV264/SET@ REFUSED 67: MYHDC DEFINED MYHD: neither described alike nor a string overlay (G App. D.5.2)
 COV264/SETASAR COMPILED
-COV264/SETDSN@ REFUSED 102: SYSCTLG is not declared: external procedures are not yet taken (P3)
-COV264/SETFLG REFUSED 10: SYSJFCB is not declared: external procedures are not yet taken (P3)
+COV264/SETDSN@ REFUSED 111: Q2 DEFINED Q1: neither described alike nor a string overlay (G App. D.5.2)
+COV264/SETFLG REFUSED 33: SWITCHES DEFINED CTLOUT: neither described alike nor a string overlay (G App. D.5.2)
 COV264/SETTRK REFUSED 11: TRKREC DEFINED TRACK: neither described alike nor a string overlay (G App. D.5.2)
 COV264/SETTRKI REFUSED 401: expected ;
 COV264/SETUP REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/SETUP:4)
@@ -627,7 +627,7 @@ COV264/SHORTV2 COMPILED
 COV264/SMFEDIT REFUSED 78: %INCLUDE SMF254H: no such text
 COV264/SMFEDIT2 REFUSED 78: %INCLUDE SMF254H: no such text
 COV264/SMFMVSED REFUSED 295: a statement has one label in Subset G (G App. D.1.1)
-COV264/SMFSPLIT REFUSED 150: SPARS is not declared: external procedures are not yet taken (P3)
+COV264/SMFSPLIT REFUSED 209: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/SNOBOL REFUSED 142: STORAGE is not a value here
 COV264/SNOFUN REFUSED 46: RETURN with a value in a procedure without RETURNS
 COV264/SNOPRS REFUSED 18: RETURNS other than arithmetic and strings is not yet taken
@@ -648,28 +648,28 @@ COV264/SYMB REFUSED 153: structure descriptors are not yet taken
 COV264/SYMBATCH REFUSED 36: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
 COV264/SYSTEM REFUSED 1374: parameter I is not declared (G App. D.5.2)
 COV264/T REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/T:65)
-COV264/TGSADDA REFUSED TGSINITA:3: a structure without members (included at COV264/TGSADDA:4)
-COV264/TGSCHNGA REFUSED TGSINITA:3: a structure without members (included at COV264/TGSCHNGA:4)
-COV264/TGSCNTL REFUSED TGSINITA:3: a structure without members (included at COV264/TGSCNTL:22)
-COV264/TGSCNTLA REFUSED TGSINITA:3: a structure without members (included at COV264/TGSCNTLA:47)
+COV264/TGSADDA REFUSED 23: RET DEFINED RETCODE: neither described alike nor a string overlay (G App. D.5.2)
+COV264/TGSCHNGA COMPILED
+COV264/TGSCNTL REFUSED 156: MYRET DEFINED MYRETB: neither described alike nor a string overlay (G App. D.5.2)
+COV264/TGSCNTLA REFUSED 242: DTCK2 DEFINED DTCK1: neither described alike nor a string overlay (G App. D.5.2)
 COV264/TGSCOMPR COMPILED
-COV264/TGSDELA REFUSED TGSINITA:3: a structure without members (included at COV264/TGSDELA:4)
-COV264/TGSDLVL REFUSED TGSINITA:3: a structure without members (included at COV264/TGSDLVL:4)
+COV264/TGSDELA COMPILED
+COV264/TGSDLVL COMPILED
 COV264/TGSGPRNT REFUSED 320: an option this record statement does not take
-COV264/TGSGTVL REFUSED TGSINITA:3: a structure without members (included at COV264/TGSGTVL:4)
-COV264/TGSIO REFUSED 11: a structure without members
-COV264/TGSMSGP REFUSED 47: SYSLOAD is not declared: external procedures are not yet taken (P3)
+COV264/TGSGTVL COMPILED
+COV264/TGSIO COMPILED
+COV264/TGSMSGP REFUSED 51: TABSDF DEFINED MSGPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/TGSMSGPA COMPILED
 COV264/TGSNEWDS REFUSED TGSINIT:34: @ALLOC is not a statement (included at COV264/TGSNEWDS:2)
 COV264/TGSNEWVL REFUSED TGSINIT:34: @ALLOC is not a statement (included at COV264/TGSNEWVL:2)
-COV264/TGSNQA REFUSED TGSINITA:3: a structure without members (included at COV264/TGSNQA:3)
-COV264/TGSREADC REFUSED TGSINITA:3: a structure without members (included at COV264/TGSREADC:4)
-COV264/TGSREST REFUSED 7: a structure without members
+COV264/TGSNQA COMPILED
+COV264/TGSREADC COMPILED
+COV264/TGSREST REFUSED 30: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
 COV264/TGSRESTI COMPILED
 COV264/TGSRESTL REFUSED 25: CARD2 DEFINED CARD: neither described alike nor a string overlay (G App. D.5.2)
-COV264/TGSTST REFUSED 5: a structure without members
-COV264/TGSUNL REFUSED 5: a structure without members
-COV264/TGSUNLI REFUSED 4: a structure without members
+COV264/TGSTST COMPILED
+COV264/TGSUNL COMPILED
+COV264/TGSUNLI COMPILED
 COV264/TIMEDL COMPILED
 COV264/TIMEDTE COMPILED
 COV264/TIMEOFF COMPILED
@@ -682,13 +682,13 @@ COV264/TOP50 REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike n
 COV264/TRANSFER COMPILED
 COV264/TSIZE REFUSED 4: %INCLUDE PDEDCL: no such text
 COV264/TSIZEM REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/TSIZEM:4)
-COV264/TSOACCT REFUSED 38: SYSDCBP is not declared: external procedures are not yet taken (P3)
-COV264/TSOCLN REFUSED 57: SYSCTLG is not declared: external procedures are not yet taken (P3)
+COV264/TSOACCT REFUSED 46: SYSEOD is not declared a CONDITION (G 4.6.2 Case 7)
+COV264/TSOCLN REFUSED 79: DTCK2 DEFINED DTCK1: neither described alike nor a string overlay (G App. D.5.2)
 COV264/TSOMOCK COMPILED
 COV264/TSORDRC COMPILED
 COV264/TSOSPMVS REFUSED 68: %INCLUDE BBCHG: no such text
 COV264/TSOSPRPT REFUSED 4: CTLGERR is not declared a CONDITION (G 4.6.2 Case 7)
-COV264/TSTFLG REFUSED 36: TRIN is not declared: external procedures are not yet taken (P3)
+COV264/TSTFLG REFUSED 48: SWITCHES DEFINED CTLOUT: neither described alike nor a string overlay (G App. D.5.2)
 COV264/TSTSPCE REFUSED 19: CVTADJ DEFINED CVTPTRPTR: neither described alike nor a string overlay (G App. D.5.2)
 COV264/TUM COMPILED
 COV264/U0247 REFUSED 72: a statement has one label in Subset G (G App. D.1.1)
@@ -697,7 +697,7 @@ COV264/UID REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not know
 COV264/UNCLGDG REFUSED PPLINIT:22: expected , or ; in DECLARE (an attribute not known?) (included at COV264/UNCLGDG:38)
 COV264/VSPBTC REFUSED 143: NLCHAR DEFINED NLCHARDF: neither described alike nor a string overlay (G App. D.5.2)
 COV264/VSPBTCH REFUSED 143: NLCHAR DEFINED NLCHARDF: neither described alike nor a string overlay (G App. D.5.2)
-COV264/VSPCDSC REFUSED 27: SYSCTLG is not declared: external procedures are not yet taken (P3)
+COV264/VSPCDSC COMPILED
 COV264/VSPCLOG REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/VSPCLOG:3)
 COV264/VSPCTAB REFUSED SMFDEFI:7: SMFADJ DEFINED SMFPTR: neither described alike nor a string overlay (G App. D.5.2) (included at COV264/VSPCTAB:6)
 COV264/VSUBSTR COMPILED
@@ -837,8 +837,8 @@ COV278/SUMMARY COMPILED
 COV278/VAXTAPE REFUSED 51: LOCATE is not Subset G (G App. D)
 COV278/WRAPUP COMPILED
 COV281/PLOTAB REFUSED 180: expected ; after BEGIN
-COV283/LOG1512 REFUSED 791: expected , or ; in DECLARE (an attribute not known?)
-COV283/LOG1764 REFUSED 450: expected , or ; in DECLARE (an attribute not known?)
+COV283/LOG1512 REFUSED 464: cross-sections are not Subset G here (G App. D.7.2 item 11)
+COV283/LOG1764 REFUSED 450: LIKE ARRAY: a structure with a REFER (IBM's rule)
 COV284/CURV1 COMPILED
 COV284/CURV2 COMPILED
 COV284/LSPYSMO0 REFUSED 3: parameter DX is not declared (G App. D.5.2)
@@ -850,29 +850,29 @@ COV286/AREAD REFUSED 106: DISPLAY is not Subset G (G App. D)
 COV286/BINSRCH COMPILED
 COV286/PLMACPD REFUSED 79: OTHER is not Subset G's spelling: OTHERWISE
 COV286/PLMPLAC REFUSED 79: STATIC INITIAL takes constants
-COV286/PLWPLAC REFUSED 62: PLWPLIO is not declared: external procedures are not yet taken (P3)
+COV286/PLWPLAC COMPILED
 COV286/PLWPRE COMPILED
 COV286/PLWPRH COMPILED
 COV286/PLWREE REFUSED 146: expected a statement
 COV286/VSNFIND COMPILED
 COV290/BATCH REFUSED 150: EXIT takes 2 arguments; 0 given
-COV290/CLRSCN REFUSED 16: SELECT is not declared: external procedures are not yet taken (P3)
+COV290/CLRSCN REFUSED 21: SCR is not an array
 COV290/IO3270 REFUSED CLRSCN:21: cross-sections are not Subset G here (G App. D.7.2 item 11) (included at COV290/IO3270:428)
 COV290/NUM COMPILED
 COV290/PDUMVS REFUSED 66: expected , or ; in DECLARE (an attribute not known?)
-COV290/PICK REFUSED 41: TPUT is not declared (G App. D.5.2)
+COV290/PICK COMPILED
 COV290/S99VAL1 REFUSED 13: a statement has one label in Subset G (G App. D.1.1)
-COV290/S99VAL2 REFUSED 10: SETUPL is not declared: external procedures are not yet taken (P3)
+COV290/S99VAL2 COMPILED
 COV290/S99VCC REFUSED 16: PARM: bounds not constants are taken for AUTOMATIC arrays and parameters
 COV290/S99VFR1 REFUSED 13: a statement has one label in Subset G (G App. D.1.1)
 COV290/S99VIN COMPILED
 COV290/SCANNER REFUSED 42: TYPE: CHARACTER(*) is for parameters
-COV290/SELECT REFUSED 16: PAGING is not declared (G App. D.5.2)
+COV290/SELECT COMPILED
 COV290/SETUPL REFUSED 6: S99TUPL is not declared (G App. D.5.2)
-COV290/VALID REFUSED 6: KEY is not declared (G App. D.5.2)
+COV290/VALID COMPILED
 COV291/MACRO REFUSED 4: expected )
 COV291/PLI REFUSED 13: expected , or ; in DECLARE (an attribute not known?)
-COV292/CHART REFUSED 570: a structure without members
+COV292/CHART REFUSED 196: ONSOURCE is not declared (G App. D.5.2)
 COV293/CALC REFUSED 13: DISPLAY is not Subset G (G App. D)
 COV293/SCANCMS REFUSED 29: expected , or ; in DECLARE (an attribute not known?)
 COV293/SCANNER COMPILED
@@ -886,12 +886,12 @@ COV301/MSSDUMP COMPILED
 COV301/MSSVOL REFUSED 17: expected , or ; in DECLARE (an attribute not known?)
 COV301/P963P00 REFUSED 843: BY NAME is not Subset G (G App. D.3.3)
 COV301/P963P00A REFUSED 137: SUBSTR is not declared (G App. D.5.2)
-COV301/P963P02 REFUSED 190: PLISRTD is not declared: external procedures are not yet taken (P3)
+COV301/P963P02 REFUSED 250: R963A30: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV301/P963P10 REFUSED 211: BY NAME is not Subset G (G App. D.3.3)
 COV301/P963P20 REFUSED 219: BY NAME is not Subset G (G App. D.3.3)
 COV301/P963P27 REFUSED 638: DISPLAY is not Subset G (G App. D)
 COV301/P963P30 REFUSED 20: expected , or ; in DECLARE (an attribute not known?)
-COV301/P963P35 REFUSED 112: PLISRTD is not declared: external procedures are not yet taken (P3)
+COV301/P963P35 COMPILED
 COV301/P963P70 REFUSED 68: DISPLAY is not Subset G (G App. D)
 COV301/P963P71 REFUSED 189: DISPLAY is not Subset G (G App. D)
 COV301/P963P75 REFUSED 499: DISPLAY is not Subset G (G App. D)

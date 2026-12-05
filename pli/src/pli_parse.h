@@ -238,6 +238,9 @@ struct Attr {
     char *badwhen;       /* ... and the milestone that takes it; NULL: bad is the whole reason */
     int   s370opts;      /* ENTRY OPTIONS(ASM, INTER, RETCODE ...): pli370's, 0 on SLOW-32 */
     int   ctl;           /* CONTROLLED (beyond G): sc is SC_BASED, the locator the run time's */
+    char *like;          /* LIKE s (beyond G): the structure whose members it copies, A.B qualified */
+    int   likeline;
+    int   likegen;       /* 1: LIKE written here; 2: a member LIKE made */
 };
 
 struct Decl {
@@ -1073,7 +1076,25 @@ static void p_attrs(Attr *a) {
             a->ctl = 1;
         }
         else if (is_kw("COMPLEX") || is_kw("CPLX")) { at_bad(a, "COMPLEX (not Subset G: G App. D.5.3)", NULL); adv(); }
-        else if (is_kw("LIKE")) { at_bad(a, "LIKE (not Subset G: G App. D.5.3)", NULL); adv(); if (tk() == T_ID) adv(); }
+        else if (is_kw("LIKE")) {
+            /* IBM's LIKE s: the members of the structure s (beyond G) */
+            p_beyond("LIKE (not Subset G: G App. D.5.3)");
+            a->likeline = tk_line[tp];
+            adv();
+            if (tk() == T_ID) {
+                char q[256];
+                snprintf(q, sizeof(q), "%s", tk_s[tp]);
+                adv();
+                while (tk() == T_DOT && tk_at(tp + 1) == T_ID) {
+                    adv();
+                    if (strlen(q) + strlen(tk_s[tp]) + 2 < sizeof(q)) { strcat(q, "."); strcat(q, tk_s[tp]); }
+                    adv();
+                }
+                a->like = strdup(q);
+                a->likegen = 1;
+                if (tk() == T_LP) p_error("LIKE names a structure, not an element of an array of them (IBM's rule)");
+            } else p_error("expected the structure LIKE copies");
+        }
         else if (is_kw("REAL")) { adv(); }
         else if (is_kw("UNION")) { adv(); a->has |= AT_UNION; }
         else if (is_kw("AREA")) {

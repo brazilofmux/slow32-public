@@ -1326,6 +1326,40 @@ static Val builtin(Ast *e, int *done) {
     return v_bad();
 }
 
+/* IBM's contextual declaration (beyond G, which declares every name):
+ * a name CALLed, or written with arguments and no built-in, and not
+ * declared, is an EXTERNAL ENTRY with no descriptor list, declared in
+ * the external procedure as implicit declarations are.  Its arguments
+ * go as bare_entry has them; a function's result has the attributes
+ * of the name's first letter, I to N FIXED BINARY(15), any other FLOAT
+ * DECIMAL(6), as PL/I (F) gives them. */
+static Sym *imp_entry(Ast *r, int func) {
+    Blk *b;
+    Decl *d;
+    char m[300];
+    b = cur_env;
+    while (b->up && b->up != pl_outer && !(b->up->node && b->up->node->k == S_PACKAGE)) b = b->up;
+    d = calloc(1, sizeof(Decl));
+    if (!d) { fdputs("pli: out of memory\n", 2); exit(1); }
+    d->name = r->s;
+    d->line = r->line;
+    d->a.has = AT_ENTRY | AT_EXTERNAL;
+    if (func) {
+        Attr *ra;
+        ra = calloc(1, sizeof(Attr));
+        if (!ra) { fdputs("pli: out of memory\n", 2); exit(1); }
+        if (r->s[0] >= 'I' && r->s[0] <= 'N') { ra->has = AT_FIXED | AT_BINARY | AT_PREC; ra->p = 15; }
+        else { ra->has = AT_FLOAT | AT_DECIMAL | AT_PREC; ra->p = 6; }
+        d->a.ret = ra;
+    }
+    snprintf(m, sizeof(m), "%.60s is not declared: EXTERNAL ENTRY%s, as IBM's compilers declare a name %s (G declares every name, App. D.5.2)",
+             r->s, func ? (r->s[0] >= 'I' && r->s[0] <= 'N' ? " RETURNS(FIXED BINARY(15))" : " RETURNS(FLOAT DECIMAL(6))") : "",
+             func ? "used with arguments" : "CALLed");
+    pl_msg_at(r->line, "warning: ", m);
+    entry_decl(b, d);
+    return blk_find(b, r->s);
+}
+
 /* --- pseudo-variables (G 7.6.4) ------------------------------------ */
 
 /* SUBSTR, UNSPEC, STRING or EXPONENT written with arguments as an
@@ -4253,8 +4287,35 @@ static void w_stmt(Ast *s) {
     st_off = off;
 }
 
+/* a statement's labels: each begins a block of its own, the statement
+ * the first in it.  Before anything the statement emits -- the stack
+ * level dyn_begin saves above all, which a GOTO to the label would
+ * otherwise pass by (pli370 found it: CBT269/ADVNTOPT) */
+static void w_labels(Ast *s) {
+    int i;
+    wl_line = s->line;
+    if (s->k != S_PROC) {
+        for (i = 0; i < s->nlbl; i++) {
+            Sym *l;
+            l = blk_find(cur_env, s->lbl[i]);
+            if (l && l->kind == SK_LABEL) {
+                int b;
+                b = label_blk(l);
+                goto_blk(b);
+                begin_blk(b);
+            }
+        }
+    }
+#ifdef PLI_HW_CONDITIONS
+    /* the statement's line in the frame, for a program interrupt's
+     * condition to report (pli370's back end: HI_LINE) */
+    if (cur_live && s->k != S_PROC && s->k != S_DECL && s->k != S_DEFAULT) hi_emit(HI_LINE, TY_INT, -1, -1, s->line, NULL);
+#endif
+}
+
 static void w_stmt2(Ast *s) {
     DynSave save;
+    w_labels(s);
     switch (s->k) {
     case S_ASSIGN: case S_CALL: case S_PUT: case S_RETURN: case S_GET: case S_OPEN: case S_CLOSE:
     case S_READ: case S_WRITE: case S_REWRITE: case S_DELETE:
@@ -4270,24 +4331,7 @@ static void w_stmt2(Ast *s) {
 static void w_stmt1(Ast *s) {
     int i;
     wl_line = s->line;
-#ifdef PLI_HW_CONDITIONS
-    /* the statement's line in the frame, for a program interrupt's
-     * condition to report (pli370's back end: HI_LINE) */
-    if (cur_live && s->k != S_PROC && s->k != S_DECL && s->k != S_DEFAULT) hi_emit(HI_LINE, TY_INT, -1, -1, s->line, NULL);
-#endif
     const_env = cur_env;
-    if (s->k != S_PROC) {
-        for (i = 0; i < s->nlbl; i++) {
-            Sym *l;
-            l = blk_find(cur_env, s->lbl[i]);
-            if (l && l->kind == SK_LABEL) {
-                int b;
-                b = label_blk(l);
-                goto_blk(b);
-                begin_blk(b);
-            }
-        }
-    }
     switch (s->k) {
     case S_PROC:
     case S_DECL:
@@ -4415,9 +4459,10 @@ static void w_stmt1(Ast *s) {
             call1("pli_retc", to_int(a[0]));
             return;
         }
+        if (!p && !pl_strict) p = imp_entry(s->x, 0);
         if (!p) {
             char m[160];
-            sprintf(m, "%s is not declared: external procedures are not yet taken (P3)", s->x->s);
+            sprintf(m, "%s is not declared: a procedure called is declared ENTRY in Subset G (G App. D.5.2)", s->x->s);
             w_error(m);
             return;
         }

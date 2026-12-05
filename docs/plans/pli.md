@@ -619,6 +619,12 @@ held to a generator that computes its own answers as pfuzz does.
   a preprocessor fault found on the way: a STATEMENT procedure's
   keyword argument kept only what followed its last comma.
   Then ENTRY in internal procedures and with RETURNS(*).
+  Then pli370's order for the rest of P10: contextual declaration of
+  external entries; a level 1 without members, and LIKE (IBM's rules,
+  no chains).  An implicit declaration's context now decides wherever
+  it stands.  A wrong-code fault pli370 found: a label was placed
+  after the stack level its statement saves.  CBT to 205.  EVENT waits
+  on a ruling.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --

@@ -1288,6 +1288,7 @@ static Val call_proc(Sym *p, Ast *ref, int want_value);
 static Val call_entry_var(Sym *v, Ast *ref, int want);
 static Val entry_value(Sym *p);
 static Val builtin(Ast *e, int *done);
+static Sym *imp_entry(Ast *r, int func);
 
 static Val v_arith(int v, PTy t) {
     Val r;
@@ -1973,6 +1974,13 @@ static Val ex_ref_val(Ast *e) {
             }
             r = builtin(e, &done);
             if (done) return r;
+            if (!pl_strict) {
+                /* IBM's: a name with arguments, no built-in, is an
+                 * external entry by its context */
+                Sym *p;
+                p = imp_entry(e, 1);
+                return call_proc(p, e, 1);
+            }
             sprintf(m, "%s is not declared (G App. D.5.2)", e->s);
             w_error(m);
             return v_bad();
