@@ -1,7 +1,7 @@
 # tests/cbt.py check --update: the CBT tape's PL/I members, pli's verdicts
 CBT090/DELINK REFUSED 254: a bit string constant holds only 0 and 1
 CBT091/IEMSP2 REFUSED 9: CARDS has no data type: Subset G declares every name's (G App. D.5.2)
-CBT096/PDUMP REFUSED 194: an ENTRY statement in an internal procedure is not yet taken
+CBT096/PDUMP REFUSED 179: ARRY DEFINED STRING POSITION: both strings of one class, the defined no longer (SC26-3114 "POSITION")
 CBT096/TSJESSMF REFUSED 78: a structure without members
 CBT134/PROGRAM REFUSED 85: expected , or ; in DECLARE (an attribute not known?)
 CBT183/PLI2JOB REFUSED 113: a character PL/I does not have

@@ -1,7 +1,0 @@
- /* EXPECT: an ENTRY statement in an internal procedure */
- R: PROCEDURE OPTIONS(MAIN);
-    CALL C;
- C: PROCEDURE;
- D: ENTRY;
-    END C;
- END R;

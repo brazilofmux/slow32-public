@@ -1140,10 +1140,6 @@ static void entry_syms(Ast *proc, Blk *b) {
     for (e = proc->body; e; e = e->next) {
         Sym *p;
         if (e->k != S_ENTRY || e->nlbl != 1) continue;
-        if (b != pl_outer && !(b->node && b->node->k == S_PACKAGE)) {
-            pl_error_at(e->line, "an ENTRY statement in an internal procedure is not yet taken");
-            continue;
-        }
         p = new_sym(b, e->lbl[0], SK_PROC, e->line);
         p->ty.k = TK_ENTRY;
         p->proc = e;
@@ -1172,7 +1168,7 @@ static Ast *entry_sig(Ast *e, Sym *es) {
     fake->eidx = e->eidx;
     fb = calloc(1, sizeof(Blk));
     if (!fb) { fdputs("pli: out of memory\n", 2); exit(1); }
-    fb->up = pl_outer;
+    fb->up = proc->blk->up;    /* an internal one's callers pass the link they pass it */
     fb->node = fake;
     fb->proc = fake;
     fb->link = es->link;
