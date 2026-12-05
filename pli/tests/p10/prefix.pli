@@ -13,6 +13,6 @@
  NEXT:
     C = 'XYZ';
     PUT SKIP LIST(C);
- (NOSTRZ): C = 'UVW';
+ L: (NOSTRZ): C = 'UVW';      /* G's order either way (CH3) */
     PUT SKIP LIST(C);
  END PREFIX;

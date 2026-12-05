@@ -2,7 +2,9 @@
 # conditions it has -- SUBSCRIPTRANGE and STRINGRANGE.  STRINGSIZE is
 # the Optimizer's (F has none), and prefix.pli uses IBM's PREFIX compiler
 # option, so neither has a .plif.  A line names a NAME.plif whose words
-# differ from NAME.expected, and why.
+# differ from NAME.expected, and why.  The sources keep to F's
+# language: REPEAT and UNTIL (the Optimizer's) are in dospec2.pli, and
+# a prefix comes before a label (F ignores one after it, IEM0116I).
 
 subrgerr.plif F goes on after a normal return from SUBSCRIPTRANGE's ON-unit (NOT REACHED, then OUT); its book leaves the reference undefined.  pli raises ERROR there, as PL/I for MVS & VM and Enterprise do (docs/plans/pli.md: the standard, then IBM; impl.md, Beyond G).
 strgsys.plif F's message for STRINGRANGE without an ON-unit is IHE350I on SYSPRINT, with the offset from the entry point; pli's comment is on stderr, as for every condition.  Both then go on with the revised SUBSTR: /YZ/ and ON alike.

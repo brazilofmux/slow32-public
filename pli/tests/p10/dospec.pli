@@ -9,9 +9,7 @@
     PUT SKIP LIST('AFTER', I);
     N = 2;
     PUT SKIP;
-    DO I = N TO N + 1, N * 5, 20 REPEAT I + 3 WHILE(I < 30);
-       PUT LIST(I);
-    END;
+    /* (REPEAT, which PL/I (F) lacks, is in dospec2.pli) */
     PUT SKIP;
     DO I = 1 TO 10 WHILE(I < 3), 5 TO 6;
        PUT LIST(I);
