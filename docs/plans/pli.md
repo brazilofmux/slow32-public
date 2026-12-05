@@ -562,6 +562,13 @@ held to a generator that computes its own answers as pfuzz does.
   never meets it); GENERIC; the built-ins PL/I (F) has and G does not.
   More than one external procedure in a source belongs here too, but
   waits for the user's word (2026-12-02).
+  (2026-12-04) The range conditions done: SUBSCRIPTRANGE, STRINGRANGE,
+  STRINGSIZE (ONCODEs 520, 350, 150), a prefix on any statement, and
+  IBM's PREFIX option as `--prefix`.  With `--prefix=SUBRG,STRG` the
+  suite's programs raise nothing they should not; it found the
+  STRINGRANGE revision losing SUBSTR(b,i,1)'s BIT(1) before it landed.
+  Rosetta's 17 programs that stopped at them now reach their next
+  walls (Gray_code-1 runs; Iron Spring does not).
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --

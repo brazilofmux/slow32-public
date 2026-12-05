@@ -18,14 +18,16 @@ ROOT="$(cd "$HERE/.." && pwd)"
 : "${S32_AS:=$ROOT/tools/assembler/slow32asm}"
 : "${S32_LD:=$ROOT/tools/linker/s32-ld}"
 : "${S32_RT:=$ROOT/runtime}"
-USAGE="usage: compile.sh [--strict] [--margins=L,R] prog.pli [more.pli ...] [-o prog.s32x]"
+USAGE="usage: compile.sh [--strict] [--margins=L,R] [--prefix=c,...] prog.pli [more.pli ...] [-o prog.s32x]"
 # --strict: Subset G alone, refusing what pli takes beyond it
 # --margins=L,R: card images, columns L-R the text (IBM's: 2,72)
+# --prefix=c,...: IBM's PREFIX option, the conditions named enabled
+#   wherever no prefix of the program disables them
 srcs=(); out=""; strict=()
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; out="$2"; shift ;;
-        --strict|--margins=*) strict+=("$1") ;;
+        --strict|--margins=*|--prefix=*) strict+=("$1") ;;
         *.pli|*.pl1|*.PLI|*.PL1) srcs+=("$1") ;;
         *) echo "compile.sh: what is $1?" >&2; exit 2 ;;
     esac

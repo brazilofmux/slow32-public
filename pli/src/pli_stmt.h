@@ -538,6 +538,7 @@ static int identical(Ast *xa, Ast *ya, Val *r) {
     return 1;
 }
 
+static void strg_revise(int *i, int *n, int k, int hasj);
 static Val builtin(Ast *e, int *done) {
     Val a[4];
     char *n;
@@ -912,14 +913,20 @@ static Val builtin(Ast *e, int *done) {
             x = bit_mem(a[0]);
             n2 = nargs_of(e) == 3 ? to_int(a[2]) : bin(HI_ADD, bin(HI_SUB, x.len, i), iconst(1));
             sl = h_kind[n2] == HI_ICONST ? h_val[n2] : -1;
+            /* STRINGRANGE's revised length is the value's; the type
+             * keeps the length written, and a revised null BIT(1) is
+             * a zero byte */
+            if (cond_enabled(C_STRINGRANGE)) strg_revise(&i, &n2, x.len, nargs_of(e) == 3);
             r = v_bitmem(bit_place(sl < 0 ? x.t.len : sl, n2), n2, sl);
+            if (sl == 1 && cond_enabled(C_STRINGRANGE)) hi_emit(HI_STORE, TY_CHAR, r.v, iconst(0), 0, NULL);
             call4("pli_bitsub", r.v, x.v, bin(HI_SUB, i, iconst(1)), n2);
             if (sl == 1) r.t.len = 1;
             return r;
         }
-        r.v = bin(HI_ADD, a[0].v, bin(HI_SUB, i, iconst(1)));
         if (nargs_of(e) == 3) r.len = to_int(a[2]);
         else r.len = bin(HI_ADD, bin(HI_SUB, a[0].len, i), iconst(1));
+        if (cond_enabled(C_STRINGRANGE)) strg_revise(&i, &r.len, a[0].len, nargs_of(e) == 3);
+        r.v = bin(HI_ADD, a[0].v, bin(HI_SUB, i, iconst(1)));
         r.t = ty_char(a[0].t.len, 1);
         if (nargs_of(e) == 3 && h_kind[r.len] == HI_ICONST) { r.t.len = h_val[r.len]; r.t.var = 0; }
         return r;
@@ -1166,8 +1173,21 @@ static int pseudo_target(Ast *x) {
 /* the run time's ERROR (ONCODE 3) unless 0 <= i-1 <= i-1+n <= k: what
  * G 7.6.4.5 Case 3.2 says MUST NOT occur, which would write outside
  * the string */
+/* STRINGRANGE (beyond G): SUBSTR(s, *i, *n) of a string k long is
+ * checked by the run time, which raises the condition and gives back
+ * the arguments forced within the limits (IBM's normal return) */
+static void strg_revise(int *i, int *n, int k, int hasj) {
+    int a[6];
+    int t;
+    t = char_temp(4);
+    a[0] = *i; a[1] = *n; a[2] = k; a[3] = iconst(hasj); a[4] = t; a[5] = iconst(pl_rtline(wl_line));
+    *i = call_n("pli_strg", 6, a);
+    *n = hi_emit(HI_LOAD, TY_INT, t, -1, 0, NULL);
+}
+
 static void substr_range(int i, int n, int k) {
     int bad;
+    if (cond_enabled(C_STRINGRANGE)) return;     /* strg_revise has checked */
     bad = bin(HI_OR, bin(HI_SLT, addi(i, -1), iconst(0)),
               bin(HI_OR, bin(HI_SLT, n, iconst(0)),
                   bin(HI_SGT, bin(HI_ADD, addi(i, -1), n), k)));
@@ -1208,20 +1228,24 @@ static void assign_substr(Ast *s) {
         str = load_at(addr, t, ts);
         k = str.len;
         n = na == 3 ? to_int(jv) : bin(HI_ADD, bin(HI_SUB, k, i), iconst(1));
+        if (cond_enabled(C_STRINGRANGE)) strg_revise(&i, &n, k, na == 3);
         substr_range(i, n, k);
         if (x.t.k != TK_CHAR) {
             if (ty_arith(x.t) || x.t.k == TK_BIT) x = to_char_val(x);
             else { w_error("SUBSTR of a character string is assigned a value convertible to characters"); return; }
         }
+        strz_check(x.len, n);
         call4("pli_cmove", bin(HI_ADD, str.v, addi(i, -1)), n, x.v, x.len);
         return;
     }
     if (t.var) { w_error("SUBSTR of a BIT VARYING target is not yet taken"); return; }
     k = t.len < 0 ? (ts ? ts->lenv : iconst(0)) : iconst(t.len);
     n = na == 3 ? to_int(jv) : bin(HI_ADD, bin(HI_SUB, k, i), iconst(1));
+    if (cond_enabled(C_STRINGRANGE)) strg_revise(&i, &n, k, na == 3);
     substr_range(i, n, k);
     if (x.t.k != TK_BIT) x = to_bits(x);
     x = bit_mem(x);
+    strz_check(x.len, n);
     {
         int a[5];
         a[0] = addr; a[1] = addi(i, -1); a[2] = n; a[3] = x.v; a[4] = x.len;
@@ -3313,7 +3337,24 @@ static void w_record(Ast *s) {
 
 /* the statements whose expressions are all evaluated on one path get
  * one save of sp around them */
+static void w_stmt2(Ast *s);
 static void w_stmt(Ast *s) {
+    int on;
+    int off;
+    /* a prefix on a statement that is no block (beyond G) holds for
+     * that statement alone -- an IF's test, not its THEN or ELSE, a
+     * DO's specification, not its group: each of those statements
+     * comes through here with its own */
+    on = st_on;
+    off = st_off;
+    if (s->k == S_PROC || s->k == S_BEGIN || s->k == S_PACKAGE) st_on = st_off = 0;
+    else { st_on = s->cpon; st_off = s->cpoff; }
+    w_stmt2(s);
+    st_on = on;
+    st_off = off;
+}
+
+static void w_stmt2(Ast *s) {
     DynSave save;
     switch (s->k) {
     case S_ASSIGN: case S_CALL: case S_PUT: case S_RETURN: case S_GET: case S_OPEN: case S_CLOSE:

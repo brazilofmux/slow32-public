@@ -248,8 +248,10 @@ rule that keeps it one language: **another spelling of what G already
 has**, from full PL/I (X3.53-1976, G's parent) or IBM's compilers, and
 **nothing that changes what a G program means**.  G's own rules stay
 G's: a declaration's defaults are still 4.5.5.3's (FIXED BINARY, not
-IBM's DECIMAL), / between FIXED BINARY values is still refused, and a
-condition G does not have is not enabled by naming it.  `--strict`
+IBM's DECIMAL), / between FIXED BINARY values is still refused.
+Since P10 (docs/plans/pli.md, 2026-12-04) features are taken too, in
+the order of authority there: G where G speaks, then IBM, an
+exception for SLOW-32 written down with its reason.  `--strict`
 (pli and compile.sh) refuses all of it, each with the reason G gives;
 tests/refuse's `STRICT EXPECT:` tests hold both behaviours.
 
@@ -274,7 +276,10 @@ tests/refuse's `STRICT EXPECT:` tests hold both behaviours.
 | `CALL PLIRETC(n);`, `PLIRETV()` (IBM's return code; the user's ruling, 2026-12-03: both targets) | none: G has no return code | not a spelling but a feature, taken by ruling: PLIRETC sets the return code (n converted to FIXED BINARY(31)), PLIRETV returns it, 0 until set; the program's END, RETURN or STOP makes it the exit status (SLOW-32's exit status keeps what the host keeps, commonly the low eight bits); an end by a condition has its own.  pli370's RETCODE entries set it from R15 |
 | a name used and not declared (IBM's and full PL/I's implicit declaration; the user's ruling, 2026-12-03) | `DECLARE` it | a warning; declared in the external procedure, AUTOMATIC, with what the DEFAULT statements in force there give it, then by its first letter: I to N FIXED BINARY(15), any other FLOAT DECIMAL(6) -- IBM's rule, since G gives a name declared without a type none (it refuses `DCL X;`).  In FILE(...) or an I/O condition it is FILE EXTERNAL; as a locator (`P -> X`, BASED(P), SET(P)) POINTER.  A name with an argument list is left to G 4.5.4; a built-in written alone (`NULL`, `DATE`) is the built-in, with a warning.  SYSIN and SYSPRINT are G's own |
 
-Not taken: what would be a feature rather than a spelling --
-SUBSCRIPTRANGE and the other conditions G lacks, PUT/GET DATA, a DO
-with several specifications, `+=` and its kin, built-ins G does not
-have.  Each needs its own ruling.
+| `SUBSCRIPTRANGE` (`SUBRG`), `STRINGRANGE` (`STRG`), `STRINGSIZE` (`STRZ`): IBM's checkout conditions (P10) | none (G App. D.2.3 leaves them out) | disabled unless a prefix or `--prefix` enables them; checked where enabled, as SIZE is (SLOW-32 traps nothing).  ONCODEs 520, 350, 150 (IBM's).  SUBSCRIPTRANGE: each subscript of an element reference against its dimension's bounds; the standard action a comment and ERROR, and a normal return from its ON-unit ERROR too (PL/I for MVS & VM, Enterprise; PL/I (F) leaves the reference undefined).  STRINGRANGE: SUBSTR, as a function and as a target, outside its string; a comment and on; on a normal return the arguments are forced within the string (m = MAX(i,1), n = MAX(0, MIN(j+MIN(i,1)-1, k-m+1)), k-m+1 without j), k the length before the ON-unit -- an ON-unit that changes a VARYING string's length is not seen.  Where STRINGRANGE is disabled, SUBSTR as a target outside its string is still G's ERROR (ONCODE 3).  STRINGSIZE: a character or bit string assigned to a shorter target (a SUBSTR target's length included); a comment, then the string cut.  Not yet raised for an EDIT A(w) or B(w) field too narrow (IBM raises it there) |
+| `(c): stmt`, a condition prefix on any statement (IBM's) | a BEGIN block around it | the prefix holds for that statement alone: an IF's test, not its THEN or ELSE units, a DO's specification, not its group.  Not on DECLARE, DEFAULT, ENTRY, FORMAT or END (refused) |
+| `--prefix=c,...` (pli and compile.sh), IBM's PREFIX compiler option | prefixes on the external procedure | the conditions named enabled wherever no prefix disables them: `--prefix=SUBRG,STRG` checks every subscript and SUBSTR of a program |
+
+Not taken yet: PUT/GET DATA, a DO with several specifications,
+CONTROLLED, `+=` and its kin, built-ins G does not have -- P10-P12 of
+docs/plans/pli.md.

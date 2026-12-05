@@ -30,6 +30,12 @@
 #define C_ERROR 8
 #define C_FINISH 9
 #define C_STORAGE 10
+/* 11 is the compiler's CONDITION(name), which comes here as an address;
+ * beyond G, IBM's checkout conditions */
+#define C_SUBSCRIPTRANGE 12
+#define C_STRINGRANGE 13
+#define C_STRINGSIZE 14
+#define C_LAST 14
 void pli_raise(int cond, int oncode, int line, const char *name, const char *detail);
 
 struct pli_file {
@@ -1920,7 +1926,8 @@ static struct pli_file *io_file_of(int cond, int *k) {
 
 static const char *cond_names[] = {
     "?", "CONVERSION", "FIXEDOVERFLOW", "OVERFLOW", "SIZE", "UNDERFLOW",
-    "ZERODIVIDE", "AREA", "ERROR", "FINISH", "STORAGE"
+    "ZERODIVIDE", "AREA", "ERROR", "FINISH", "STORAGE", "?",
+    "SUBSCRIPTRANGE", "STRINGRANGE", "STRINGSIZE"
 };
 
 /* the end: every open file closed, a stream output's last line ended */
@@ -1938,14 +1945,14 @@ static void comment(int cond, int oncode, int line, const char *name, const char
     {
         int k;
         struct pli_file *f;
-        if (cond > 10 && (f = io_file_of(cond, &k)) != NULL) {
+        if (cond > C_LAST && (f = io_file_of(cond, &k)) != NULL) {
             fprintf(stderr, "pli: %s(%s) %s at line %d (ONCODE %d)", io_names[k], f->name, what, line, oncode);
             if (detail) fprintf(stderr, ": %s", detail);
             fputc('\n', stderr);
             return;
         }
     }
-    if (cond > 10 || cond < 1) fprintf(stderr, "pli: CONDITION(%s) %s at line %d (ONCODE %d)", name ? name : "?", what, line, oncode);
+    if (cond > C_LAST || cond < 1 || cond == 11) fprintf(stderr, "pli: CONDITION(%s) %s at line %d (ONCODE %d)", name ? name : "?", what, line, oncode);
     else fprintf(stderr, "pli: %s %s at line %d (ONCODE %d)", cond_names[cond], what, line, oncode);
     if (detail) fprintf(stderr, ": %s", detail);
     fputc('\n', stderr);
@@ -1972,7 +1979,7 @@ static void system_action(int cond, int oncode, int line, const char *name, cons
          * nothing (Case 1), the rest a comment and ERROR (Case 5) */
         int k;
         struct pli_file *f;
-        if (cond > 10 && (f = io_file_of(cond, &k)) != NULL) {
+        if (cond > C_LAST && (f = io_file_of(cond, &k)) != NULL) {
             if (k == IO_ENDPAGE) { put_pagemark(f); return; }
             if (k == IO_BEGINPAGE) return;
             comment(cond, oncode, line, name, detail, "condition raised");
@@ -1985,6 +1992,8 @@ static void system_action(int cond, int oncode, int line, const char *name, cons
     case C_FINISH:
         return;
     case C_UNDERFLOW:
+    case C_STRINGRANGE:     /* a comment, then the revised SUBSTR */
+    case C_STRINGSIZE:      /* a comment, then the string cut */
         comment(cond, oncode, line, name, detail, "condition raised");
         return;
     case C_ERROR:
@@ -1995,7 +2004,7 @@ static void system_action(int cond, int oncode, int line, const char *name, cons
         terminate(1, line, oncode);
         return;
     default:
-        if (cond > 10 || cond < 1) {
+        if (cond > C_LAST || cond < 1 || cond == 11) {
             comment(cond, oncode, line, name, detail, "condition raised");
             return;
         }
@@ -2027,7 +2036,7 @@ static int interrupt(int cond, int oncode, int line, const char *name, const cha
     {
         int k;
         struct pli_file *f;
-        f = cond > 10 ? io_file_of(cond, &k) : NULL;
+        f = cond > C_LAST ? io_file_of(cond, &k) : NULL;
         if (f) e.onfile = f->name;
         else if (cond == C_CONVERSION && io_cur) e.onfile = io_cur->name;
         if (f && onkey_s) {
@@ -2053,6 +2062,13 @@ static int interrupt(int cond, int oncode, int line, const char *name, const cha
             cond == C_ZERODIVIDE) {
             comment(cond, oncode, line, name, detail, "ON-unit returned normally (G 6.5.3 Step 4)");
             terminate(1, line, oncode);
+        }
+        /* SUBSCRIPTRANGE's normal return raises ERROR (IBM: the
+         * reference is undefined) */
+        if (cond == C_SUBSCRIPTRANGE) {
+            comment(cond, oncode, line, name, detail, "ON-unit returned normally");
+            err_quiet = 1;
+            pli_raise(C_ERROR, oncode, line, NULL, NULL);
         }
     } else system_action(cond, oncode, line, name, detail);
     return at;
@@ -2092,11 +2108,11 @@ char *pli_onfile(int *len) {
 }
 
 void pli_signal(int cond, int line, const char *name) {
-    static const int codes[] = { 500, 600, 310, 300, 340, 330, 320, 362, 9, 4, 454 };
+    static const int codes[] = { 500, 600, 310, 300, 340, 330, 320, 362, 9, 4, 454, 500, 520, 350, 150 };
     static const int iocodes[] = { 70, 90, 80, 40, 50, 20, 91 };
     {
         int k;
-        if (cond > 10 && io_file_of(cond, &k)) { pli_raise(cond, iocodes[k], line, NULL, NULL); return; }
+        if (cond > C_LAST && io_file_of(cond, &k)) { pli_raise(cond, iocodes[k], line, NULL, NULL); return; }
     }
     if (cond == C_CONVERSION) {
         int at;
@@ -2104,7 +2120,27 @@ void pli_signal(int cond, int line, const char *name) {
         while (on_n > at) on_pop();
         return;
     }
-    pli_raise(cond, cond >= 1 && cond <= 10 ? codes[cond] : 500, line, name, NULL);
+    pli_raise(cond, cond >= 1 && cond <= C_LAST && cond != 11 ? codes[cond] : 500, line, name, NULL);
+}
+
+/* STRINGRANGE (beyond G): SUBSTR(s, i[, j]) of a string k long with
+ * arguments outside it raises the condition; the start comes back,
+ * the length in *np, forced within the limits as IBM gives them for a
+ * normal return: m = MAX(i,1), n = MAX(0, MIN(j+MIN(i,1)-1, k-m+1)),
+ * or k-m+1 without j (k the length before the ON-unit here) */
+int pli_strg(int i, int j, int k, int hasj, int *np, int line) {
+    int m;
+    int n;
+    if (i >= 1 && j >= 0 && i - 1 <= k - j) { *np = j; return i; }
+    pli_raise(C_STRINGRANGE, 350, line, NULL, "SUBSTR outside its string");
+    m = i > 1 ? i : 1;
+    if (i > k) { *np = 0; return m; }
+    if (hasj) {
+        n = j + (i < 1 ? i : 1) - 1;
+        if (n > k - m + 1) n = k - m + 1;
+    } else n = k - m + 1;
+    *np = n > 0 ? n : 0;
+    return m;
 }
 
 /* CONVERSION with the string: on a normal return, *s and *n are the

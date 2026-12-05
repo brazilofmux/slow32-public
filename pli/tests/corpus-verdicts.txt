@@ -186,7 +186,7 @@ Generic_swap-3 REFUSED
 Generic_swap-4 REFUSED
 Generic_swap-5 REFUSED
 Generic_swap-6 REFUSED
-Gray_code-1 REFUSED
+Gray_code-1 PLI-ONLY
 Grayscale_image-1 REFUSED
 Greatest_common_divisor-1 REFUSED
 Greatest_element_of_a_list-1 REFUSED

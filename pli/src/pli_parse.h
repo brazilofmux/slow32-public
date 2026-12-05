@@ -100,6 +100,10 @@
 #define C_FINISH 9
 #define C_STORAGE 10
 #define C_NAMED 11
+/* beyond G (P10): IBM's checkout conditions, disabled by default */
+#define C_SUBSCRIPTRANGE 12
+#define C_STRINGRANGE 13
+#define C_STRINGSIZE 14
 /* expressions */
 #define E_NUM     20   /* s: the constant's text */
 #define E_STR     21   /* s, len */
@@ -1835,8 +1839,31 @@ static int comp_cond(char *n) {
     return 0;
 }
 
+/* IBM's checkout conditions (beyond G, App. D.2.3): SUBSCRIPTRANGE,
+ * STRINGRANGE, STRINGSIZE; prefixes take them as G's own */
+static int check_cond(char *n) {
+    int k;
+    k = 0;
+    if (!strcmp(n, "SUBSCRIPTRANGE") || !strcmp(n, "SUBRG")) k = C_SUBSCRIPTRANGE;
+    else if (!strcmp(n, "STRINGRANGE") || !strcmp(n, "STRG")) k = C_STRINGRANGE;
+    else if (!strcmp(n, "STRINGSIZE") || !strcmp(n, "STRZ")) k = C_STRINGSIZE;
+    if (k) {
+        char m[160];
+        sprintf(m, "%s is not Subset G (G App. D.2.3)", n);
+        p_beyond(m);
+    }
+    return k;
+}
+
+static int prefix_cond(char *n) {
+    int k;
+    k = comp_cond(n);
+    return k ? k : check_cond(n);
+}
+
 static char *cond_full[] = { "", "CONVERSION", "FIXEDOVERFLOW", "OVERFLOW", "SIZE", "UNDERFLOW",
-                             "ZERODIVIDE", "AREA", "ERROR", "FINISH", "STORAGE", "CONDITION" };
+                             "ZERODIVIDE", "AREA", "ERROR", "FINISH", "STORAGE", "CONDITION",
+                             "SUBSCRIPTRANGE", "STRINGRANGE", "STRINGSIZE" };
 
 /* a condition name (G CH84): its E_REF, op its code */
 static Ast *p_condname(void) {
@@ -1844,7 +1871,7 @@ static Ast *p_condname(void) {
     int k;
     if (tk() != T_ID) { p_error("expected a condition name"); return NULL; }
     c = new_ast(E_REF, tline());
-    k = comp_cond(tk_s[tp]);
+    k = prefix_cond(tk_s[tp]);
     if (!k) {
         if (is_kw("AREA")) k = C_AREA;
         else if (is_kw("ERROR")) k = C_ERROR;
@@ -1905,8 +1932,8 @@ static void p_prefix(int *on, int *off) {
         int no;
         if (tk() != T_ID) { p_error("expected a condition in the prefix"); break; }
         no = 0;
-        k = comp_cond(tk_s[tp]);
-        if (!k && tk_s[tp][0] == 'N' && tk_s[tp][1] == 'O') { k = comp_cond(tk_s[tp] + 2); no = 1; }
+        k = prefix_cond(tk_s[tp]);
+        if (!k && tk_s[tp][0] == 'N' && tk_s[tp][1] == 'O') { k = prefix_cond(tk_s[tp] + 2); no = 1; }
         if (!k) {
             char m[160];
             sprintf(m, "%s is not a computational condition (G CH21-CH22)", tk_s[tp]);
@@ -2029,8 +2056,15 @@ static Ast *p_stmt(void) {
         break;
     }
     if (nlbl > 1) pl_error_at(line, "a statement has one label in Subset G (G App. D.1.1)");
-    if ((cpon | cpoff) && !is_kw2("PROCEDURE", "PROC") && !is_kw("BEGIN") && !is_kw("PACKAGE"))
-        pl_error_at(line, "a condition prefix is on a PROCEDURE, BEGIN or PACKAGE statement in Subset G (G CH2, CH3, CH16)");
+    if ((cpon | cpoff) && !is_kw2("PROCEDURE", "PROC") && !is_kw("BEGIN") && !is_kw("PACKAGE")) {
+        /* IBM's prefix on any statement, beyond G: it holds for that
+         * statement alone (w_stmt) */
+        if (pl_strict) pl_error_at(line, "a condition prefix is on a PROCEDURE, BEGIN or PACKAGE statement in Subset G (G CH2, CH3, CH16)");
+        if (is_kw2("DECLARE", "DCL") || is_kw("DEFAULT") || is_kw("DFT") || is_kw("ENTRY") || is_kw("END") || is_kw("FORMAT")) {
+            pl_error_at(line, "a condition prefix is not on a DECLARE, DEFAULT, ENTRY, FORMAT or END statement");
+            cpon = cpoff = 0;
+        }
+    }
     line = tline();
     if (nlbl && endok && is_kw("END")) {
         /* G CH75: <ending> ::= [<statement-name>] <end-statement>.  The
@@ -2119,6 +2153,7 @@ static Ast *p_stmt(void) {
         adv();
         s = p_do(line);
         s->lbl = lbl; s->nlbl = nlbl;
+        s->cpon = cpon; s->cpoff = cpoff;
         s->body = p_body(s);
         return s;
     } else if (is_kw("SELECT")) {
@@ -2362,6 +2397,7 @@ static Ast *p_stmt(void) {
     }
     s->lbl = lbl;
     s->nlbl = nlbl;
+    s->cpon = cpon; s->cpoff = cpoff;
     return s;
 }
 
