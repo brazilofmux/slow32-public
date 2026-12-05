@@ -1596,7 +1596,7 @@ static Blk *imp_outer;
 /* IBM's built-ins that take no argument */
 static int imp_bare_builtin(const char *nm) {
     static const char *bif[] = {
-        "DATE", "TIME", "DATETIME", "NULL", "SYSNULL", "EMPTY", "ONCODE", "ONSOURCE",
+        "DATE", "TIME", "DATETIME", "NULL", "NULLO", "SYSNULL", "EMPTY", "ONCODE", "ONSOURCE",
         "ONCHAR", "ONFILE", "ONKEY", "ONLOC", "ONCOUNT", "ONSUBCODE", "PLIRETV",
         "PRIORITY", "STATUS", "COMPLETION", "ONFIELD", "DATAFIELD", NULL };
     int i;

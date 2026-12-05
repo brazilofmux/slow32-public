@@ -151,6 +151,19 @@ static void acc_body(int i, void *p) {
     store_at(c->acc, c->rt, ex_arith2(c->op, cur, el), NULL);
 }
 
+/* POLY's: a(m) + a(m+1)*x + ... + a(n)*x**(n-m), a power kept */
+typedef struct { Sym *s; int acc; int pw; Val x; PTy rt; } PolyCx;
+
+static void poly_body(int i, void *p) {
+    PolyCx *c;
+    Val pw;
+    c = p;
+    pw = load_at(c->pw, c->rt, NULL);
+    store_at(c->acc, c->rt, ex_arith2(T_PLUS, load_at(c->acc, c->rt, NULL),
+                                      ex_arith2(T_STAR, load_at(elem_at(c->s, i), c->s->ty, c->s), pw)), NULL);
+    store_at(c->pw, c->rt, ex_arith2(T_STAR, pw, c->x), NULL);
+}
+
 /* HBOUND LBOUND DIMENSION SUM PROD (G 9.5.4), EVERY SOME: 1 if e is one */
 static int aggregate_bif(Ast *e, Val *r) {
     char *n;
@@ -195,6 +208,34 @@ static int aggregate_bif(Ast *e, Val *r) {
         store_at(c.acc, c.rt, v_deck(n[0] == 'S' ? 0 : 1, ty_fixdec(1, 0)), NULL);
         agg_begin(s);
         elem_loop(nelem_v(s), acc_body, &c);
+        agg_end(s);
+        *r = load_at(c.acc, c.rt, NULL);
+        return 1;
+    }
+    if (strcmp(n, "POLY") == 0) {
+        /* PL/I (F)'s POLY(a, x) (GC28-8201-4), x an element: float, the
+         * common type of a's and x's (an array x is not yet taken) */
+        PolyCx c;
+        Val x;
+        if (pl_strict) { w_error("POLY is PL/I (F)'s, not Subset G's"); *r = v_bad(); return 1; }
+        if (!e->hasargs || nargs_of(e) != 2 || !(s = whole_array(e->args)) || s->ndim != 1 || !ty_arith(s->ty)) {
+            w_error("POLY takes a one-dimensional arithmetic array and an element");
+            *r = v_bad();
+            return 1;
+        }
+        if (whole_array(e->args->next)) { w_error("POLY with an array x is not yet taken"); *r = v_bad(); return 1; }
+        x = ex(e->args->next);
+        if (!need_arith(x, "POLY")) { *r = v_bad(); return 1; }
+        c.rt = flt_common(ty_float(s->ty) ? s->ty : ty_conv_flt(s->ty, ty_bin(s->ty)),
+                          ty_float(x.t) ? x.t : ty_conv_flt(x.t, ty_bin(x.t)));
+        c.s = s;
+        c.acc = frame_alloc(ty_bytes(c.rt), 8);
+        c.pw = frame_alloc(ty_bytes(c.rt), 8);
+        c.x = to_flt(x, c.rt);
+        store_at(c.acc, c.rt, v_deck(0, ty_fixdec(1, 0)), NULL);
+        store_at(c.pw, c.rt, v_deck(1, ty_fixdec(1, 0)), NULL);
+        agg_begin(s);
+        elem_loop(nelem_v(s), poly_body, &c);
         agg_end(s);
         *r = load_at(c.acc, c.rt, NULL);
         return 1;
@@ -574,6 +615,10 @@ static Val builtin(Ast *e, int *done) {
         if (strcmp(n, math_bifs[i].name) == 0) {
             PTy rt;
             int na;
+            if (pl_strict && (math_bifs[i].fn == MF_ERF || math_bifs[i].fn == MF_ERFC)) {
+                w_error("ERF and ERFC are PL/I (F)'s, not Subset G's");
+                return v_bad();
+            }
             if (!bif_args(e, 1, math_bifs[i].nargs, a) || !need_arith(a[0], n)) return v_bad();
             na = nargs_of(e);
             if (na == 2) {
@@ -905,14 +950,37 @@ static Val builtin(Ast *e, int *done) {
         if (n[0] == 'P') {
             if (x.t.k != TK_OFFSET) { w_error("POINTER's first argument is an OFFSET"); return v_bad(); }
             r.t.k = TK_PTR;
-            r.v = bin(HI_ADD, addi(ar, 8), x.v);
+            /* the null offset (NULLO, -1) to the null pointer */
+            r.v = bin(HI_AND, bin(HI_ADD, addi(ar, 8), x.v),
+                      hi_emit(HI_NEG, TY_INT, bin(HI_SNE, x.v, iconst(-1)), -1, 0, NULL));
         } else {
             if (x.t.k != TK_PTR) { w_error("OFFSET's first argument is a POINTER, ADDR's (G App. D.7.2 item 9)"); return v_bad(); }
             r.t.k = TK_OFFSET;
-            r.v = bin(HI_SUB, x.v, addi(ar, 8));
+            /* the null pointer to the null offset, -1 */
+            r.v = bin(HI_OR, bin(HI_SUB, x.v, addi(ar, 8)),
+                      hi_emit(HI_NEG, TY_INT, bin(HI_SEQ, x.v, iconst(0)), -1, 0, NULL));
             r.vhi = ar;
         }
         return r;
+    }
+    if (strcmp(n, "NULLO") == 0) {
+        /* PL/I (F)'s null offset (GC28-8201-4): -1, as no offset into
+         * an area is; POINTER of it is NULL, OFFSET of NULL it */
+        Val r;
+        if (pl_strict) { w_error("NULLO is PL/I (F)'s, not Subset G's"); return v_bad(); }
+        if (e->hasargs && e->args) { w_error("NULLO takes no arguments"); return v_bad(); }
+        memset(&r, 0, sizeof(r));
+        r.v = iconst(-1);
+        r.vhi = -1;
+        r.t.k = TK_OFFSET;
+        return r;
+    }
+    if (strcmp(n, "COUNT") == 0) {
+        /* PL/I (F)'s COUNT(file): the data items the last GET or PUT
+         * on it transmitted */
+        if (pl_strict) { w_error("COUNT is PL/I (F)'s, not Subset G's"); return v_bad(); }
+        if (!e->hasargs || nargs_of(e) != 1) { w_error("COUNT takes a file"); return v_bad(); }
+        return v_arith(call1("pli_count", file_val(e->args, 0)), ty_fixbin(15));
     }
     if (strcmp(n, "NULL") == 0) {
         /* the null pointer value (G 9.5.4.51): address 0 */
