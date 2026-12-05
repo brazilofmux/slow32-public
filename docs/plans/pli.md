@@ -581,9 +581,12 @@ held to a generator that computes its own answers as pfuzz does.
   TYPE option, and the Windows guide takes the mainframe's ENVIRONMENT
   options (BUFFERS, NCP, REGIONAL(2), ...), ignores them, and flags
   them only under LANGLVL(NOEXT) -- the front end reads every
-  ENVIRONMENT option and hands it to the target: an option for the
-  other target is ignored, with a warning under --strict, and one known
-  to neither is an error.
+  ENVIRONMENT option and hands it to a hook of the target's (as
+  ISOCHAR's is), which says whether it is used, ignored or refused --
+  no fixed list in the front end, so pli370's classifier takes IBM's
+  whole list (CONSECUTIVE, REGIONAL(n), F/FB/V/VB/U, CTLASA, BUFFERS,
+  KEYLENGTH, ...) and SLOW-32's takes the workstation types and
+  ignores the mainframe's, with a warning under --strict.
   Exception already taken (5b145386): SYSIN read as RECORD from
   standard input is cards, one to a line, 80 columns -- the Windows
   guide allows READ from stdin only with a record length of 1, which
