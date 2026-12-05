@@ -2115,6 +2115,7 @@ static Val ex(Ast *e) {
     wl_line = e->line;
     switch (e->k) {
     case E_NUM: return ex_num(e);
+    case E_HV: return v_arith(e->len, ty_fixbin(31));
     case E_STR: {
         Val r;
         memset(&r, 0, sizeof(r));

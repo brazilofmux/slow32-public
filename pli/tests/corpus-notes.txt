@@ -27,3 +27,7 @@ Strip_whitespace_from_a_string_Top_and_tail-3 SUBSTR(s, i, slen) past s's end br
 Symmetric_difference-1 the symmetric difference is Serena and Jim, pli's; Iron Spring prints John four times, then Jim
 Zero_to_the_zero_power-1 the values agree (0**0 is 0, G 9.4.2.15 Case 2.2); the exponent's digits differ, two in pli, four in Iron Spring (G 1.5.2 item 23)
 Map_range-1 F(10,6) of a FLOAT value: Iron Spring drops the decimal point (-910000 for -0.91) and leaves 0 blank in the last line; pli prints -0.910000 ... 0.000000, map(0,10,-1,0,d) = -1 + d/10.  The loop's two specifications (beyond G) run alike in both
+Array_length-1 PUT DATA (beyond G): Iron Spring puts a blank before the semicolon after the last item; PL/I (F)'s book (GC28-8201-4, Figure 9-2) shows none, and pli writes none
+Euler_method-1 PUT DATA's semicolon as in Array_length-1; and FLOAT alone is FLOAT BINARY(21) by G (4.5.5.3), which F(17,10) shows as its value is (8.8.2.5.3 edits cv, the value itself): pli 89.5486602783, Iron Spring rounds to six digits first, 89.5487000000
+Memory_allocation-1 PUT DATA's semicolon as in Array_length-1
+Pythagorean_triples-2 PUT DATA's semicolon as in Array_length-1

@@ -28,7 +28,7 @@ Arithmetic_derivative-1 REFUSED
 Arithmetic_geometric_mean-1 REFUSED
 Arithmetic_numbers-1 REFUSED
 Array_concatenation-1 REFUSED
-Array_length-1 REFUSED
+Array_length-1 DIFFER
 Arrays-1 REFUSED
 Associative_array_Creation-1 REFUSED
 Attractive_numbers-1 REFUSED
@@ -104,7 +104,7 @@ Count_in_octal-1 AGREE
 Count_in_octal-2 REFUSED
 Count_in_octal-3 DIFFER
 Count_in_octal-4 REFUSED
-Count_occurrences_of_a_substring-1 REFUSED
+Count_occurrences_of_a_substring-1 BOTH-FAIL
 Create_a_file-1 REFUSED
 Create_a_two_dimensional_array_at_runtime-1 REFUSED
 Create_a_two_dimensional_array_at_runtime-2 REFUSED
@@ -143,7 +143,7 @@ Enforced_immutability-1 REFUSED
 Entropy-1 REFUSED
 Enumerations-1 REFUSED
 Ethiopian_multiplication-1 REFUSED
-Euler_method-1 REFUSED
+Euler_method-1 DIFFER
 Evaluate_binomial_coefficients-1 BOTH-FAIL
 Even_or_odd-1 REFUSED
 Exceptions_Catch_an_exception_thrown_in_a_nested_call-1 REFUSED
@@ -282,7 +282,7 @@ Matrix_transposition-2 REFUSED
 Maximum_triangle_path_sum-1 PLI-ONLY
 Maze_generation-1 REFUSED
 McNuggets_problem-1 DIFFER
-Memory_allocation-1 REFUSED
+Memory_allocation-1 DIFFER
 Memory_allocation-2 REFUSED
 Memory_allocation-3 REFUSED
 Memory_layout_of_a_data_structure-1 REFUSED
@@ -347,7 +347,7 @@ Program_termination-2 REFUSED
 Program_termination-3 REFUSED
 Proper_divisors-1 REFUSED
 Pythagorean_triples-1 REFUSED
-Pythagorean_triples-2 REFUSED
+Pythagorean_triples-2 DIFFER
 Quaternion-1 REFUSED
 Queue_Definition-1 REFUSED
 Queue_Usage-1 REFUSED
@@ -359,7 +359,7 @@ Random_number_generator_included-1 REFUSED
 Random_numbers-1 REFUSED
 Range_expansion-1 REFUSED
 Range_extraction-1 REFUSED
-Read_a_configuration_file-1 REFUSED
+Read_a_configuration_file-1 BOTH-FAIL
 Read_a_file_line_by_line-1 AGREE
 Read_a_specific_line_from_a_file-1 REFUSED
 Read_entire_file-1 REFUSED
@@ -398,7 +398,7 @@ Short_circuit_evaluation-1 REFUSED
 Show_the_epoch-1 REFUSED
 Sierpinski_carpet-1 REFUSED
 Sierpinski_triangle-1 AGREE
-Sieve_of_Eratosthenes-1 REFUSED
+Sieve_of_Eratosthenes-1 BOTH-FAIL
 Singly_linked_list_Element_definition-1 REFUSED
 Singly_linked_list_Element_insertion-1 REFUSED
 Singly_linked_list_Traversal-1 REFUSED

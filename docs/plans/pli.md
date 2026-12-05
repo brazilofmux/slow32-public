@@ -572,7 +572,10 @@ held to a generator that computes its own answers as pfuzz does.
   reference undefined (impl.md), and found SIGNAL of a disabled one
   raising it.  Then several specifications in a DO (12 Rosetta
   refusals): each in turn, the body lowered once and the step chosen
-  by the specification running; pfuzz writes them now.
+  by the specification running; pfuzz writes them now.  Then PUT DATA and GET DATA with a data list (17 Rosetta refusals),
+  NAME(file) and DATAFIELD with them; Rosetta's PUT DATA programs
+  agree with Iron Spring but for a blank it writes before the
+  semicolon, which PL/I (F)'s book does not.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --

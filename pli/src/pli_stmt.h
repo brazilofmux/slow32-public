@@ -765,6 +765,19 @@ static Val builtin(Ast *e, int *done) {
         }
         return r;
     }
+    if (strcmp(n, "DATAFIELD") == 0) {
+        /* IBM's: the field NAME was raised for (beyond G) */
+        Val r;
+        int lp;
+        if (pl_strict) { w_error("DATAFIELD is IBM's, not Subset G's"); return v_bad(); }
+        if (e->hasargs && e->args) { w_error("this built-in takes no arguments"); return v_bad(); }
+        memset(&r, 0, sizeof(r));
+        r.t = ty_char(-1, 0);
+        lp = frame_alloc(4, 4);
+        r.v = call1("pli_datafield", lp);
+        r.len = hi_emit(HI_LOAD, TY_INT, lp, -1, 0, NULL);
+        return r;
+    }
     if (strcmp(n, "PAGENO") == 0 || strcmp(n, "LINENO") == 0 || strcmp(n, "FILEOPEN") == 0) {
         /* a file's page, line, or whether it is open (G 9.5.4.57,
          * .41, .30) */
@@ -2733,6 +2746,127 @@ static void get_items(int f, Ast *a) {
     }
 }
 
+/* --- GET DATA (beyond G; GC28-8201-4 "Data-Directed Input Format") --
+ *
+ * The scalars the data list covers, each with its full name and the
+ * dimensions of all its levels; a name read from the stream is held
+ * to each in turn, its subscripts to the levels' bounds, and the
+ * element it names is the next item's target.  The list names whole
+ * variables, arrays and structures, never an element. */
+#define MAX_GDL 512
+static void qual_name(Sym *m, char *b, int max);
+typedef struct { Sym *m[MAX_GDL]; int n; } GdList;
+
+static void gd_leaves(GdList *l, Sym *m) {
+    Sym *x;
+    if (m->ty.k != TK_STRUCT) {
+        if (l->n >= MAX_GDL) { w_error("GET DATA: more than 512 elements in the data list"); return; }
+        l->m[l->n++] = m;
+        return;
+    }
+    for (x = m->members; x; x = x->sib) gd_leaves(l, x);
+}
+
+static void get_data(int f, Ast *list) {
+    GdList *l;
+    Ast *a;
+    int bloop;
+    int bdone;
+    int bname;
+    int k;
+    int e;
+    l = malloc(sizeof(GdList));
+    if (!l) { fdputs("pli: out of memory\n", 2); exit(1); }
+    l->n = 0;
+    for (a = list; a; a = a->next) {
+        Sym *s;
+        Ast *c;
+        int sub;
+        wl_line = a->line;
+        sub = 0;
+        for (c = a; c && a->k == E_REF; c = c->z) if (c->hasargs) sub = 1;
+        s = a->k == E_REF && !sub && !a->cv ? resolve(a) : NULL;
+        if (!s || s->kind != SK_VAR) { w_error("GET DATA's list names variables, arrays and structures, not elements (GC28-8201-4)"); continue; }
+        if (major_of(s)->refm || major_of(s)->sc == SC_BASED) { w_error("GET DATA of a BASED variable is not taken (GC28-8201-4)"); continue; }
+        gd_leaves(l, s);
+    }
+    bloop = hir_new_block();
+    bdone = hir_new_block();
+    bname = hir_new_block();
+    goto_blk(bloop);
+    begin_blk(bloop);
+    k = call1("pli_get_data_name", f);
+    {
+        int b1;
+        int b2;
+        b1 = hir_new_block();
+        b2 = hir_new_block();
+        hi_emit(HI_BRC, TY_VOID, bin(HI_SLT, k, iconst(0)), get_end, b1, NULL);
+        begin_blk(b1);
+        hi_emit(HI_BRC, TY_VOID, bin(HI_SEQ, k, iconst(0)), bdone, b2, NULL);
+        begin_blk(b2);
+        b1 = hir_new_block();
+        hi_emit(HI_BRC, TY_VOID, bin(HI_SEQ, k, iconst(2)), bloop, b1, NULL);
+        begin_blk(b1);
+    }
+    for (e = 0; e < l->n; e++) {
+        Sym *m;
+        Sym *path[64];
+        int np;
+        int nd;
+        int bhit;
+        int bnext;
+        int bad;
+        int i;
+        int d;
+        char nm[300];
+        Ast hv[64];
+        Ast *hp[64];
+        m = l->m[e];
+        nd = path_dims(m);
+        if (nd > 64) continue;
+        qual_name(m, nm, sizeof(nm));
+        bhit = hir_new_block();
+        bnext = hir_new_block();
+        hi_emit(HI_BRC, TY_VOID, call2("pli_gd_is", cstr(nm), iconst(nd)), bhit, bnext, NULL);
+        begin_blk(bhit);
+        /* the subscripts, major structure's first, each in its bounds */
+        np = 0;
+        for (path[0] = m; path[np] && np < 63; np++) path[np + 1] = path[np]->parent;
+        if (major_of(m)->dyn) base_addr(major_of(m));
+        bad = iconst(0);
+        i = 0;
+        for (d = np - 1; d >= 0; d--) {
+            int j;
+            for (j = 0; j < path[d]->ndim; j++) {
+                int v;
+                v = call1("pli_gd_sub", iconst(i));
+                memset(&hv[i], 0, sizeof(Ast));
+                hv[i].k = E_HV;
+                hv[i].len = v;
+                hp[i] = &hv[i];
+                bad = bin(HI_OR, bad, bin(HI_XOR, bin(HI_SLTU, bin(HI_SUB, v, dim_lo(path[d], j)), dim_ext(path[d], j)), iconst(1)));
+                i++;
+            }
+        }
+        {
+            int bok;
+            bok = hir_new_block();
+            hi_emit(HI_BRC, TY_VOID, bad, bname, bok, NULL);
+            begin_blk(bok);
+            get_at(f, member_addr(m, hp, nd), m->ty, m);
+            goto_blk(bloop);
+        }
+        begin_blk(bnext);
+    }
+    goto_blk(bname);
+    begin_blk(bname);
+    call2("pli_gd_noname", f, iconst(1));
+    goto_blk(bloop);
+    begin_blk(bdone);
+    free(l);
+}
+
 static void w_get(Ast *s) {
     int f;
     int save_end;
@@ -2773,6 +2907,9 @@ static void w_get(Ast *s) {
             ecx = save;
             free(c);
         }
+    } else if (s->hasargs == 3) {
+        if (!s->args) w_error("GET DATA without a data list is not yet taken");
+        else get_data(f, s->args);
     } else get_items(f, s->args);
     goto_blk(get_end);
     begin_blk(get_end);
@@ -2886,6 +3023,159 @@ static void put_items(int f, Ast *a) {
     }
 }
 
+/* --- PUT DATA (beyond G; PL/I (F), GC28-8201-4 "Data-Directed Output
+ * Format") ---------------------------------------------------------
+ *
+ * Each scalar the list names is written as NAME= and its value: the
+ * name qualified in full, the subscripts of every level moved to the
+ * right of it (Y.Q(1,-3)); an array is its elements in row-major
+ * order, a structure its members, as PUT LIST takes them.  A
+ * subscript written in the list is evaluated once, its value the
+ * element's and the name's. */
+#define MAX_DSUB 32
+typedef struct { int f; Sym *m; int base; int sz; int ns; int subs[MAX_DSUB]; } DataCx;
+
+static void data_walk(int f, Sym *m, int addr, int *subs, int ns, int top);
+
+/* the name with every structure above it, A.B.C */
+static void qual_name(Sym *m, char *b, int max) {
+    Sym *p[64];
+    int n;
+    int k;
+    int l;
+    n = 0;
+    for (; m && n < 64; m = m->parent) p[n++] = m;
+    l = 0;
+    b[0] = 0;
+    for (k = n - 1; k >= 0 && l < max - 40; k--)
+        l += snprintf(b + l, (size_t)(max - l), "%s%s", k == n - 1 ? "" : ".", p[k]->name);
+}
+
+static void data_scalar(int f, Sym *m, int addr, int *subs, int ns) {
+    char nm[300];
+    int sa;
+    int i;
+    qual_name(m, nm, sizeof(nm));
+    sa = iconst(0);
+    if (ns > 0) {
+        sa = frame_alloc(4 * ns, 4);
+        for (i = 0; i < ns; i++) hi_emit(HI_STORE, TY_INT, addi(sa, 4 * i), subs[i], 0, NULL);
+    }
+    {
+        int a[4];
+        a[0] = f; a[1] = cstr(nm); a[2] = iconst(ns); a[3] = sa;
+        call_n("pli_put_data_name", 4, a);
+    }
+    if (m->ty.k == TK_PIC) { call3("pli_put_data_pic", f, addr, iconst(ty_bytes(m->ty))); return; }
+    put_value(f, load_at(addr, m->ty, m));
+}
+
+/* element i of m (from 0): its address, and its subscripts after the
+ * levels' above it -- i taken apart by m's extents, the last fastest */
+static void data_elem(int i, void *p) {
+    DataCx *c;
+    int subs[MAX_DSUB];
+    int d;
+    int r;
+    c = p;
+    memcpy(subs, c->subs, sizeof(int) * (size_t)c->ns);
+    r = i;
+    for (d = c->m->ndim - 1; d >= 0; d--) {
+        int ext;
+        ext = dim_ext(c->m, d);
+        subs[c->ns + d] = bin(HI_ADD, bin(HI_REM, r, ext), dim_lo(c->m, d));
+        if (d > 0) r = bin(HI_DIV, r, ext);
+    }
+    data_walk(c->f, c->m, bin(HI_ADD, c->base, vmul(i, c->sz)), subs, c->ns + c->m->ndim, 0);
+}
+
+/* m at addr: an array element by element (top: the walk begins at m,
+ * not at one of its elements), a structure member by member, a scalar
+ * written */
+static void data_walk(int f, Sym *m, int addr, int *subs, int ns, int top) {
+    Sym *x;
+    if (top && m->ndim > 0) {
+        DataCx *c;
+        if (ns + m->ndim > MAX_DSUB) { w_error("PUT DATA: too many subscripts"); return; }
+        c = malloc(sizeof(DataCx));
+        if (!c) { fdputs("pli: out of memory\n", 2); exit(1); }
+        c->f = f;
+        c->m = m;
+        c->base = addr;
+        c->sz = m->parent ? iconst(m->ty.k == TK_STRUCT ? m->size : ty_bytes(m->ty)) : elem_bytes_v(m);
+        c->ns = ns;
+        memcpy(c->subs, subs, sizeof(int) * (size_t)ns);
+        elem_loop(m->parent ? iconst(own_nelem(m)) : nelem_v(m), data_elem, c);
+        free(c);
+        return;
+    }
+    if (m->ty.k != TK_STRUCT) { data_scalar(f, m, addr, subs, ns); return; }
+    for (x = m->members; x; x = x->sib) data_walk(f, x, addi(addr, x->off), subs, ns, 1);
+}
+
+static void put_data_items(int f, Ast *a);
+static void put_data_dolist_body(Ast *s, int f) { put_data_items(f, s->args); }
+
+static void put_data_items(int f, Ast *a) {
+    for (; a; a = a->next) {
+        Sym *s;
+        Ast *subs[64];
+        int n;
+        int i;
+        int sv[MAX_DSUB];
+        Ast hv[MAX_DSUB];
+        Ast *hp[MAX_DSUB];
+        wl_line = a->line;
+        if (a->k == E_DOLIST) {
+            int bexit;
+            bexit = hir_new_block();
+            specs_loop(a, bexit, put_data_dolist_body, f);
+            goto_blk(bexit);
+            begin_blk(bexit);
+            continue;
+        }
+        s = a->k == E_REF ? resolve(a) : NULL;
+        if (!s || s->kind != SK_VAR) { w_error("a PUT DATA item is a variable, an array or a structure (GC28-8201-4)"); continue; }
+        if (major_of(s)->refm) { w_error("a structure with REFER is not yet taken in PUT DATA"); continue; }
+        n = ref_subs(a, subs, 64);
+        if (n == 0) {
+            /* the whole of it: through member_addr with no subscripts
+             * when no level above has dimensions */
+            Sym *p;
+            int dims_above;
+            dims_above = 0;
+            for (p = s->parent; p; p = p->parent) if (p->ndim) dims_above = 1;
+            if (dims_above) { w_error("PUT DATA of a member of an array of structures needs its subscripts (a cross-section)"); continue; }
+            cur_loc = a->cv;
+            if (s->ndim > 0 && !s->parent) data_walk(f, s, agg_begin(s), sv, 0, 1), agg_end(s);
+            else data_walk(f, s, member_addr(s, subs, 0), sv, 0, 1);
+            cur_loc = NULL;
+            continue;
+        }
+        if (n != path_dims(s) || n > MAX_DSUB) { w_error("PUT DATA takes an element with all its subscripts, or the whole of an array"); continue; }
+        for (i = 0; i < n; i++) {
+            Val x;
+            if (subs[i]->k == E_REF && strcmp(subs[i]->s, "*") == 0) { w_error("cross-sections are not taken in PUT DATA"); break; }
+            x = ex(subs[i]);
+            if (!need_arith(x, "a subscript")) break;
+            sv[i] = to_int(x);
+            memset(&hv[i], 0, sizeof(Ast));
+            hv[i].k = E_HV;
+            hv[i].line = a->line;
+            hv[i].len = sv[i];
+            hp[i] = &hv[i];
+        }
+        if (i < n) continue;
+        cur_loc = a->cv;
+        {
+            int addr;
+            addr = member_addr(s, hp, n);
+            cur_loc = NULL;
+            data_walk(f, s, addr, sv, n, 0);
+        }
+    }
+}
+
 static void w_put(Ast *s) {
     int f;
     Ast *a;
@@ -2933,6 +3223,11 @@ static void w_put(Ast *s) {
             ecx = save;
             free(c);
         }
+    } else if (s->hasargs == 3) {
+        if (!s->args) w_error("PUT DATA without a data list is not yet taken");
+        call1("pli_put_data", f);
+        put_data_items(f, s->args);
+        call1("pli_put_data_end", f);
     } else {
         if (s->hasargs) call1("pli_put_list", f);
         (void)a;

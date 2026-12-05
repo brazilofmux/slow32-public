@@ -83,6 +83,7 @@
 #define IO_KEY 4
 #define IO_RECORD 5
 #define IO_BEGINPAGE 6
+#define IO_NAME 7       /* beyond G: GET DATA's, IBM's */
 #define ON_SNAP    1
 #define ON_SYSTEM  2
 
@@ -250,6 +251,7 @@ struct Decl {
                         * s an expanded picture, len a B item's radix; rep an
                         * iteration factor, args its list (op FK_ITER); z R's name */
 #define E_PAIR    29   /* an EDIT pair: args the data list, y the format list */
+#define E_HV      30   /* a value already computed: len its HIR value, FIXED BIN(31) */
 #define S_FORMAT  46   /* label: FORMAT(list); args the format list */
 #define S_READ    47   /* record I/O (G CH104-CH114): x FILE, y INTO or FROM,
                         * z SET, rep KEY or KEYFROM, cv KEYTO, wh SIZETO */
@@ -1665,9 +1667,11 @@ static Ast *p_put(int line) {
             s->args = p_edit_pairs();
             s->hasargs = 2;
         } else if (is_kw("DATA")) {
-            p_error("PUT DATA is not Subset G (G App. D.4.3)");
-            skip_stmt();
-            return s;
+            /* data-directed output (beyond G, G App. D.4.3) */
+            p_beyond("PUT DATA is not Subset G (G App. D.4.3)");
+            adv();
+            s->hasargs = 3;
+            if (accept(T_LP)) s->args = p_data_list();
         } else if (is_kw("STRING") && tk_at(tp + 1) == T_LP) {
             adv(); adv();
             s->cv = p_ref();
@@ -1907,12 +1911,15 @@ static Ast *p_condname(void) {
         else if (is_kw("STORAGE")) k = C_STORAGE;
         else if (is_kw("CONDITION") || is_kw("COND")) k = C_NAMED;
         else if (is_kw("ENDFILE") || is_kw("ENDPAGE") || is_kw("KEY") || is_kw("RECORD") ||
-                 is_kw("TRANSMIT") || is_kw("UNDEFINEDFILE") || is_kw("UNDF") || is_kw("BEGINPAGE")) {
-            /* io-condition(file) (G CH85-CH86) */
+                 is_kw("TRANSMIT") || is_kw("UNDEFINEDFILE") || is_kw("UNDF") || is_kw("BEGINPAGE") ||
+                 (is_kw("NAME") && tk_at(tp + 1) == T_LP)) {
+            /* io-condition(file) (G CH85-CH86); NAME(file) IBM's, for
+             * GET DATA */
             int io;
             io = is_kw("ENDFILE") ? IO_ENDFILE : is_kw("ENDPAGE") ? IO_ENDPAGE : is_kw("KEY") ? IO_KEY :
                  is_kw("RECORD") ? IO_RECORD : is_kw("TRANSMIT") ? IO_TRANSMIT : is_kw("BEGINPAGE") ? IO_BEGINPAGE :
-                 IO_UNDEFINEDFILE;
+                 is_kw("NAME") ? IO_NAME : IO_UNDEFINEDFILE;
+            if (io == IO_NAME) p_beyond("NAME is not Subset G (G App. D.4.3: no GET DATA)");
             adv();
             c->op = C_IO + io;
             c->s = "IO";
@@ -2309,9 +2316,11 @@ static Ast *p_stmt(void) {
                 s->args = p_edit_pairs();
                 s->hasargs = 2;
             } else if (is_kw("DATA")) {
-                p_error("GET DATA is not Subset G (G App. D.4.3)");
-                skip_stmt();
-                break;
+                /* data-directed input (beyond G, G App. D.4.3) */
+                p_beyond("GET DATA is not Subset G (G App. D.4.3)");
+                adv();
+                s->hasargs = 3;
+                if (accept(T_LP)) s->args = p_data_list();
             } else if (tk() == T_LP) {
                 p_beyond("GET (list) is not Subset G: G spells it GET LIST (list)");
                 adv();
