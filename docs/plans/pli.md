@@ -73,10 +73,31 @@ Held in `~/refs/pli` (not in git):
   Reference, GC33-0009-3 (1974)**, from bitsavers -- the dialect of
   the CBT tape's programs (P9): the preprocessor as the Optimizer has
   it, DEFAULT.
+- **IBM PL/I for MVS & VM Language Reference, SC26-3114-01 (1995)**
+  -- the classic IBM language complete, the Optimizer's successor.
+- **IBM Enterprise PL/I for z/OS V3R3: Language Reference,
+  SC27-1460-03, and Messages and Codes, SC27-1461-03 (2004)** -- the
+  modern language: UNION, ORDINAL, DEFINE ALIAS/STRUCTURE/ORDINAL and
+  HANDLE, SIGNED/UNSIGNED, compound assignment, VALUE, WIDECHAR,
+  LIMITED, none of them in the 1995 book.  The messages say what IBM
+  holds an error, a warning, or nothing.
+- **IBM PL/I for Windows Programming Guide, SC18-9977-00 (RDz 7.1,
+  2007)** -- IBM's own PL/I on an ASCII, IEEE, little-endian machine
+  with files and standard streams, SLOW-32's position: DEFAULT(ASCII
+  IEEE NATIVE), workstation record types (`TYPE(LF)`, `CRLF`,
+  `FIXED`, `VARLS`, `LLZZ`, ...), `DD:ddname` environment variables,
+  SYSIN on stdin and SYSPRINT on stdout.
 
-Where a manual and the standard disagree, the standard wins and the
-difference is a note in the test, as cobol/ holds the NIST text over
-GnuCOBOL.
+**The order of authority (the user's ruling, 2026-12-04): the
+standard first, then IBM, with an exception for SLOW-32 only where
+IBM's rule makes no sense there.**  Where a manual and the standard
+disagree, the standard wins and the difference is a note in the test,
+as cobol/ holds the NIST text over GnuCOBOL.  Where the standard says
+nothing -- beyond G, or what it leaves to the implementation (1.5.2)
+-- IBM decides: the mainframe books for the language, the Windows
+guide for how a workstation sees files and streams.  An exception is
+written down in pli/docs/impl.md with its reason; none is taken
+silently.
 
 ## Oracles
 
@@ -516,6 +537,50 @@ each documented in pli/docs/impl.md.
   (96: `1B` binary constants, `(n)'x'` repetition), null parameter
   descriptors (56), names never declared (50), REFER beyond G's
   (46).
+
+**Beyond G (planned 2026-12-04, from the three new IBM books).**  The
+same order of authority: G where G speaks, IBM where it does not --
+taken by default, refused under --strict, each in pli/docs/impl.md.
+What the programs want decided the order.  Of Rosetta's 508, PUT/GET
+DATA is in 31, compound assignment 31, CONTROLLED 28, SUBSCRIPTRANGE
+21, DEFINE 14, VALUE 14, HANDLE 10, SIGNED/UNSIGNED 7, UNION 5.  (The
+commonest refusal, one PROCEDURE per source, 122, is mostly not
+demand: 113 of those have no PROCEDURE at all, statements alone,
+which no compiler takes as a program.)  The CBT tape's walls are P9's.
+The oracles decide the order too: PL/I (F) on TK5 holds only the
+classic language, Iron Spring is partial and often wrong, and nothing
+at hand runs Enterprise PL/I -- that layer is built from the book,
+held to a generator that computes its own answers as pfuzz does.
+
+- **P10, the classic IBM language** (PL/I (F), the Optimizer, MVS &
+  VM; PL/I (F) the oracle where it has the feature, the CBT tape the
+  corpus): CONTROLLED storage (ALLOCATE/FREE stacking, ALLOCATION);
+  PUT and GET DATA; DO with several specifications, and UNTIL;
+  SUBSCRIPTRANGE, STRINGRANGE and STRINGSIZE checked where enabled
+  (the checked-not-trapped rule above); IBM's FIXED BINARY division
+  with a fraction (23 Rosetta refusals; G refuses it, and a G program
+  never meets it); GENERIC; the built-ins PL/I (F) has and G does not.
+  More than one external procedure in a source belongs here too, but
+  waits for the user's word (2026-12-02).
+- **P11, the workstation conventions** (the Windows guide): the
+  ENVIRONMENT options and record types IBM gives a byte-stream file
+  system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --
+  in place of the run time's home-grown form (a 4-byte length before
+  each record, which no IBM type is); `DD:ddname` beside the `DD_title`
+  environment variables pli reads now.  pli370 keeps the mainframe's
+  datasets; the seams are open_dataset and rec_load/rec_save.
+  Exception already taken (5b145386): SYSIN read as RECORD from
+  standard input is cards, one to a line, 80 columns -- the Windows
+  guide allows READ from stdin only with a record length of 1, which
+  would make the mainframe's card programs unrunnable here, and the
+  mainframe's own SYSIN is 80-column cards.
+- **P12, the Enterprise layer** (the V3R3 book alone; the messages
+  for what is an error): first what is a statement or an attribute --
+  compound assignment (`+=` and the rest), VALUE, SIGNED and UNSIGNED
+  FIXED BINARY, LIMITED, NONASSIGNABLE -- then the types: DEFINE
+  ALIAS, ORDINAL, DEFINE STRUCTURE with HANDLE, UNION.  Not planned:
+  ATTACH (threads), the XML and Java built-ins, WIDECHAR until a
+  program wants it.
 
 ## Names
 
