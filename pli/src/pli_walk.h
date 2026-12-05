@@ -1715,7 +1715,7 @@ static void imp_one(Ast *n, Blk *b, int ctx) {
         if (n->cv) imp_one(n->cv, b, IMP_VAR);
         imp_list(n->args, b);
         imp_list(n->body, b);
-        if (n->els) imp_one(n->els, b, IMP_VAR);
+        imp_list(n->els, b);     /* IF's ELSE; DO's further specifications */
         return;
     }
 }

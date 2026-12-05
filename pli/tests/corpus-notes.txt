@@ -26,3 +26,4 @@ Square_but_not_cube-1 pli lists 4 9 16 25 36 49 81 ...; Iron Spring prints nothi
 Strip_whitespace_from_a_string_Top_and_tail-3 SUBSTR(s, i, slen) past s's end breaks G 9.5.4.70 Step 3's MUST: an erroneous program, each printing what lies past the string
 Symmetric_difference-1 the symmetric difference is Serena and Jim, pli's; Iron Spring prints John four times, then Jim
 Zero_to_the_zero_power-1 the values agree (0**0 is 0, G 9.4.2.15 Case 2.2); the exponent's digits differ, two in pli, four in Iron Spring (G 1.5.2 item 23)
+Map_range-1 F(10,6) of a FLOAT value: Iron Spring drops the decimal point (-910000 for -0.91) and leaves 0 blank in the last line; pli prints -0.910000 ... 0.000000, map(0,10,-1,0,d) = -1 + d/10.  The loop's two specifications (beyond G) run alike in both

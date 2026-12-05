@@ -1359,6 +1359,43 @@ static Ast *p_body(Ast *owner) {
     }
 }
 
+/* a specification after its `=` (G CH63-CH66): the start, then TO and
+ * BY in either order or REPEAT, then WHILE and UNTIL in either order */
+static void p_spec_rest(Ast *e) {
+    e->x = p_expr();
+    if (is_kw("TO")) { adv(); e->y = p_expr(); if (is_kw("BY")) { adv(); e->z = p_expr(); } }
+    else if (is_kw("BY")) { adv(); e->z = p_expr(); if (is_kw("TO")) { adv(); e->y = p_expr(); } }
+    else if (is_kw("REPEAT")) { adv(); e->rep = p_expr(); }
+    for (;;) {
+        if (is_kw("WHILE") && !e->wh) {
+            adv();
+            if (expect(T_LP, "( after WHILE")) { e->wh = p_expr(); expect(T_RP, ")"); }
+        } else if (is_kw("UNTIL") && !e->un) {
+            adv();
+            if (expect(T_LP, "( after UNTIL")) { e->un = p_expr(); expect(T_RP, ")"); }
+        } else break;
+    }
+}
+
+/* full PL/I's further specifications, `, spec, spec ...` (beyond G,
+ * App. D.2.1): each a node of e's kind on e->els, by next, the control
+ * variable e's */
+static void p_more_specs(Ast *e) {
+    Ast *last;
+    last = NULL;
+    while (tk() == T_COMMA) {
+        Ast *n;
+        p_beyond("a DO with several specifications is not Subset G (G App. D.2.1)");
+        adv();
+        n = new_ast(e->k, tline());
+        n->op = e->op;
+        n->cv = e->cv;
+        p_spec_rest(n);
+        if (last) last->next = n; else e->els = n;
+        last = n;
+    }
+}
+
 static Ast *p_do(int line) {
     Ast *s;
     s = new_ast(S_DO, line);
@@ -1381,10 +1418,8 @@ static Ast *p_do(int line) {
         if (tk() != T_ID) { p_error("expected a control variable"); skip_stmt(); return s; }
         s->cv = p_ref();
         if (!expect(T_EQ, "= in DO")) { skip_stmt(); return s; }
-        s->x = p_expr();
-        if (is_kw("TO")) { adv(); s->y = p_expr(); if (is_kw("BY")) { adv(); s->z = p_expr(); } }
-        else if (is_kw("BY")) { adv(); s->z = p_expr(); if (is_kw("TO")) { adv(); s->y = p_expr(); } }
-        else if (is_kw("REPEAT")) { adv(); s->rep = p_expr(); }
+        p_spec_rest(s);
+        p_more_specs(s);
     }
     for (;;) {
         if (is_kw("WHILE") && !s->wh) {
@@ -1439,15 +1474,8 @@ static Ast *p_data_item(void) {
     if (tk() != T_ID) { p_error("expected a control variable"); return NULL; }
     e->cv = p_ref();
     if (!expect(T_EQ, "= in DO")) return NULL;
-    e->x = p_expr();
-    if (is_kw("TO")) { adv(); e->y = p_expr(); if (is_kw("BY")) { adv(); e->z = p_expr(); } }
-    else if (is_kw("BY")) { adv(); e->z = p_expr(); if (is_kw("TO")) { adv(); e->y = p_expr(); } }
-    else if (is_kw("REPEAT")) { adv(); e->rep = p_expr(); }
-    for (;;) {
-        if (is_kw("WHILE") && !e->wh) { adv(); if (expect(T_LP, "(")) { e->wh = p_expr(); expect(T_RP, ")"); } }
-        else if (is_kw("UNTIL") && !e->un) { adv(); if (expect(T_LP, "(")) { e->un = p_expr(); expect(T_RP, ")"); } }
-        else break;
-    }
+    p_spec_rest(e);
+    p_more_specs(e);
     expect(T_RP, ") after the DO specification");
     return e;
 }

@@ -275,7 +275,7 @@ Ludic_numbers-1 REFUSED
 Luhn_test_of_credit_card_numbers-1 REFUSED
 Mad_Libs-1 REFUSED
 Magic_squares_of_odd_order-1 REFUSED
-Map_range-1 REFUSED
+Map_range-1 DIFFER
 Matrix_multiplication-1 REFUSED
 Matrix_transposition-1 REFUSED
 Matrix_transposition-2 REFUSED

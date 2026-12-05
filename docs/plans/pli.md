@@ -568,7 +568,11 @@ held to a generator that computes its own answers as pfuzz does.
   suite's programs raise nothing they should not; it found the
   STRINGRANGE revision losing SUBSTR(b,i,1)'s BIT(1) before it landed.
   Rosetta's 17 programs that stopped at them now reach their next
-  walls (Gray_code-1 runs; Iron Spring does not).
+  walls (Gray_code-1 runs; Iron Spring does not).  PL/I (F) agreed on every value but where its book leaves the
+  reference undefined (impl.md), and found SIGNAL of a disabled one
+  raising it.  Then several specifications in a DO (12 Rosetta
+  refusals): each in turn, the body lowered once and the step chosen
+  by the specification running; pfuzz writes them now.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --

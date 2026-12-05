@@ -38,7 +38,8 @@ What the programs hold, and the rules that keep their answer unique:
     truncates; IF on a BIT(1);
   - IF/ELSE, SELECT (expression and WHEN lists, OTHERWISE), DO groups,
     DO I = a TO b BY c with constant bounds and its variable never
-    assigned in the body, DO WHILE on a counter of its own;
+    assigned in the body (beyond G, sometimes several specifications,
+    a single value among them), DO WHILE on a counter of its own;
   - internal procedures that change their FIXED BINARY(31) parameters
     (arguments distinct variables, the body reading its parameters
     alone), and functions RETURNS(FIXED BINARY(31)) of a parameter
@@ -460,22 +461,33 @@ class Gen:
             if c < 0.2:
                 lv = 'I%d' % self.nloop
                 self.nloop += 1
-                a, b = r.randint(-3, 5), r.randint(-3, 8)
-                by = r.choice([1, 1, 2, 3, -1, -2])
+                # one specification, or (beyond G, full PL/I's) several:
+                # each a TO b [BY c], or a single value
+                specs = []
+                for k in range(1 if self.plf or r.random() < 0.7 else r.randint(2, 3)):
+                    a, b = r.randint(-3, 5), r.randint(-3, 8)
+                    by = r.choice([1, 1, 2, 3, -1, -2])
+                    if k > 0 and r.random() < 0.3:
+                        specs.append(('%d' % a, [a], None, a))
+                        continue
+                    rng = list(range(a, b + 1, by)) if by > 0 else list(range(a, b - 1, by))
+                    byt = '' if by == 1 and r.random() < 0.5 else ' BY %d' % by
+                    specs.append(('%d TO %d%s' % (a, b, byt), rng, by, a))
                 self.loopvars.append(lv)
                 body, bf = self.block(depth + 1, r.randint(1, 3))
                 self.loopvars.pop()
-                rng = list(range(a, b + 1, by)) if by > 0 else list(range(a, b - 1, by))
-                byt = '' if by == 1 and r.random() < 0.5 else ' BY %d' % by
-                lines = ['DO %s = %d TO %d%s;' % (lv, a, b, byt)] + ind(body) + ['END;']
+                lines = ['DO %s = %s;' % (lv, ', '.join(sp[0] for sp in specs))] + ind(body) + ['END;']
 
-                def run(e, lv=lv, rng=rng, bf=bf, by=by, a=a):
-                    # the variable is set to a, then stepped past b
-                    # (G 6.4.4): a when the loop runs no pass
-                    for i in rng:
-                        e[lv] = i
-                        bf(e)
-                    e[lv] = (rng[-1] + by) if rng else a
+                def run(e, lv=lv, specs=specs, bf=bf):
+                    # each specification in turn: the variable set to a,
+                    # then stepped past b (G 6.4.4), a when it runs no
+                    # pass; a single value once, the variable left at it
+                    for _, rng, by, a in specs:
+                        for i in rng:
+                            e[lv] = i
+                            bf(e)
+                        if by is not None:
+                            e[lv] = (rng[-1] + by) if rng else a
                 return lines, run
             if c < 0.26:
                 kv = 'K%d' % self.nloop

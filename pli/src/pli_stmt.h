@@ -1825,8 +1825,10 @@ static void w_signal(Ast *s) {
     int nm;
     c = s->args;
     if (!c) return;
-    /* a disabled computational condition: nothing (G 6.5.1.3 Case 1.1) */
-    if (c->op >= C_CONVERSION && c->op <= C_ZERODIVIDE && !cond_enabled(c->op)) return;
+    /* a disabled computational condition: nothing (G 6.5.1.3 Case 1.1);
+     * IBM's checkout conditions alike (PL/I (F), GC28-8201-4, SIGNAL) */
+    if (((c->op >= C_CONVERSION && c->op <= C_ZERODIVIDE) ||
+         (c->op >= C_SUBSCRIPTRANGE && c->op <= C_STRINGSIZE)) && !cond_enabled(c->op)) return;
     nm = iconst(0);
     if (c->op == C_NAMED && c->x)
         nm = hi_emit(HI_SADDR, TY_INT, -1, -1, f77_intern_str(c->x->s, (int)strlen(c->x->s) + 1), NULL);
@@ -2080,6 +2082,142 @@ static void spec_loop(Ast *s, int bexit, void (*body)(Ast *, int), int cx) {
     /* DO I = e; without TO, BY or REPEAT: once (G 6.4.4.4 Case 3.3) */
 }
 
+/* a literal: written again where it is used rather than kept */
+static int is_lit(Ast *e) {
+    if (!e) return 1;
+    if (e->k == E_UN && (e->op == T_MINUS || e->op == T_PLUS)) e = e->x;
+    return e->k == E_NUM;
+}
+
+#define MAX_SPECS 64
+#define SPEC_SLOT 16        /* bytes for a TO or BY value: FIXED DECIMAL(31) */
+
+typedef struct { int cva; int to; int by; PTy tot; PTy byt; int bhead; int bstep; int bout; } SpecK;
+
+/* a TO or BY value of spec k, where it is used: a literal written
+ * again, any other loaded from the slot it was kept in */
+static Val spec_val(Ast *e, int slot, PTy t) {
+    if (!e) return v_deck(1, ty_fixdec(1, 0));      /* G 6.4.4.2 Step 2.3.1.2 */
+    if (is_lit(e)) return do_once(e, "TO or BY");
+    return load_at(slot, t, NULL);
+}
+
+/* DO with several specifications (beyond G, full PL/I's): each in
+ * turn, as spec_loop does one, the group's body lowered once.  The
+ * body's end goes to the step of the specification running, by a
+ * word set as each begins.  What a specification evaluates once --
+ * the control variable's address, TO, BY -- is kept in the frame, in
+ * slots made before the first, since its test and step are reached
+ * from the body, which its own start does not dominate. */
+static void specs_loop(Ast *s, int bexit, void (*body)(Ast *, int), int cx) {
+    SpecK sp[MAX_SPECS];
+    Ast *spec[MAX_SPECS];
+    Ast *a;
+    int n;
+    int k;
+    int which;
+    int bbody;
+    int bnext;
+    PTy cvt;
+    Sym *cs;
+    if (!s->els) { spec_loop(s, bexit, body, cx); return; }
+    n = 0;
+    spec[n++] = s;
+    for (a = s->els; a; a = a->next) {
+        if (n >= MAX_SPECS) { w_error("a DO with more than 64 specifications"); return; }
+        spec[n++] = a;
+    }
+    which = frame_alloc(4, 4);
+    for (k = 0; k < n; k++) {
+        sp[k].cva = frame_alloc(4, 4);
+        sp[k].to = frame_alloc(SPEC_SLOT, 8);
+        sp[k].by = frame_alloc(SPEC_SLOT, 8);
+        sp[k].bhead = hir_new_block();
+        sp[k].bstep = hir_new_block();
+        sp[k].bout = k + 1 < n ? hir_new_block() : bexit;
+    }
+    bbody = hir_new_block();
+    bnext = do_next >= 0 ? do_next : hir_new_block();
+    do_next = -1;
+    cs = NULL;
+    memset(&cvt, 0, sizeof(cvt));
+    /* each specification's start and test; a test that fails goes on
+     * to the next specification's start */
+    for (k = 0; k < n; k++) {
+        Ast *e;
+        int cvaddr;
+        Val start;
+        e = spec[k];
+        wl_line = e->line;
+        hi_emit(HI_STORE, TY_INT, which, iconst(k), 0, NULL);
+        if (!ref_addr(s->cv, &cvaddr, &cvt, &cs)) { w_error("the control variable is no scalar variable"); return; }
+        if (!ty_arith(cvt)) { w_error("the control variable of DO ... TO, BY or REPEAT is arithmetic (G 6.4.4)"); return; }
+        hi_emit(HI_STORE, TY_INT, sp[k].cva, cvaddr, 0, NULL);
+        start = ex(e->x);
+        if (e->y && !is_lit(e->y)) {
+            Val to;
+            to = do_once(e->y, "TO");
+            if (ty_bytes(to.t) > SPEC_SLOT) { w_error("this TO value is too long to keep"); return; }
+            sp[k].tot = to.t;
+            store_at(sp[k].to, to.t, to, NULL);
+        }
+        if (e->z && !is_lit(e->z)) {
+            Val by;
+            by = do_once(e->z, "BY");
+            if (ty_bytes(by.t) > SPEC_SLOT) { w_error("this BY value is too long to keep"); return; }
+            sp[k].byt = by.t;
+            store_at(sp[k].by, by.t, by, NULL);
+        }
+        wl_line = e->line;
+        store_at(cvaddr, cvt, start, cs);
+        goto_blk(sp[k].bhead);
+        begin_blk(sp[k].bhead);
+        if (e->y) {
+            Val to;
+            Val by;
+            to = spec_val(e->y, sp[k].to, sp[k].tot);
+            by = spec_val(e->z, sp[k].by, sp[k].byt);
+            do_test_to(hi_emit(HI_LOAD, TY_INT, sp[k].cva, -1, 0, NULL), cvt, cs, to, by, sp[k].bout);
+        }
+        if (e->wh) branch_unless(truth(e->wh), sp[k].bout);
+        goto_blk(bbody);
+        if (k + 1 < n) begin_blk(sp[k].bout);
+    }
+    /* the body, once; then the step of the specification running */
+    begin_blk(bbody);
+    body(s, cx);
+    goto_blk(bnext);
+    begin_blk(bnext);
+    for (k = 0; k + 1 < n; k++) {
+        int bno;
+        bno = hir_new_block();
+        hi_emit(HI_BRC, TY_VOID, hi_emit(HI_SEQ, TY_INT, hi_emit(HI_LOAD, TY_INT, which, -1, 0, NULL), iconst(k), 0, NULL),
+                sp[k].bstep, bno, NULL);
+        begin_blk(bno);
+    }
+    goto_blk(sp[n - 1].bstep);
+    for (k = 0; k < n; k++) {
+        Ast *e;
+        int cvaddr;
+        e = spec[k];
+        begin_blk(sp[k].bstep);
+        wl_line = e->line;
+        if (e->un) branch_if(truth(e->un), sp[k].bout);
+        cvaddr = hi_emit(HI_LOAD, TY_INT, sp[k].cva, -1, 0, NULL);
+        if (e->rep) {
+            store_at(cvaddr, cvt, ex(e->rep), cs);
+            goto_blk(sp[k].bhead);
+        } else if (e->z || e->y) {
+            Val cv;
+            Val by;
+            by = spec_val(e->z, sp[k].by, sp[k].byt);
+            cv = load_at(cvaddr, cvt, cs);
+            store_at(cvaddr, cvt, ex_arith2(T_PLUS, cv, by), cs);
+            goto_blk(sp[k].bhead);
+        } else goto_blk(sp[k].bout);       /* DO I = e: once */
+    }
+}
+
 static void do_body(Ast *s, int cx) {
     (void)cx;
     w_stmts(s->body);
@@ -2114,7 +2252,7 @@ static void w_do(Ast *s) {
         break;
     case DO_SPEC:
         do_next = lv_next[lv_n - 1];
-        spec_loop(s, bexit, do_body, 0);
+        specs_loop(s, bexit, do_body, 0);
         break;
     }
     lv_n = lv_n - 1;
@@ -2576,7 +2714,7 @@ static void get_items(int f, Ast *a) {
         if (a->k == E_DOLIST) {
             int bexit;
             bexit = hir_new_block();
-            spec_loop(a, bexit, get_dolist_body, f);
+            specs_loop(a, bexit, get_dolist_body, f);
             goto_blk(bexit);
             begin_blk(bexit);
         } else if (a->k != E_REF) {
@@ -2713,7 +2851,7 @@ static void put_items(int f, Ast *a) {
         if (a->k == E_DOLIST) {
             int bexit;
             bexit = hir_new_block();
-            spec_loop(a, bexit, put_dolist_body, f);
+            specs_loop(a, bexit, put_dolist_body, f);
             goto_blk(bexit);
             begin_blk(bexit);
         } else if ((arr = whole_struct(a)) != NULL) {
