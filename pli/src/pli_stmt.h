@@ -4572,8 +4572,11 @@ static void w_labels(Ast *s) {
     }
 #ifdef PLI_HW_CONDITIONS
     /* the statement's line in the frame, for a program interrupt's
-     * condition to report (pli370's back end: HI_LINE) */
-    if (cur_live && s->k != S_PROC && s->k != S_DECL && s->k != S_DEFAULT) hi_emit(HI_LINE, TY_INT, -1, -1, s->line, NULL);
+     * condition to report (pli370's back end: HI_LINE), with the
+     * OVERFLOW, UNDERFLOW and ZERODIVIDE bits this statement has off
+     * in its high byte, as the run time's software raisers are told */
+    if (cur_live && s->k != S_PROC && s->k != S_DECL && s->k != S_DEFAULT)
+        hi_emit(HI_LINE, TY_INT, -1, -1, hw_cond_line_at(s->line), NULL);
 #endif
 }
 
