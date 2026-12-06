@@ -134,6 +134,25 @@ if [ $# -eq 0 ]; then
     else report "pli_pp.h PK_ codes" 0; fi
 fi
 
+# statement numbers as PL/I (F)'s listing has them, for pli370's: a
+# host build with its hooks (stmtno/hook.h), each line's first number
+# held to NAME.fstno, taken from F's listing of NAME.pli
+if [ $# -eq 0 ]; then
+    echo "statement numbers:"
+    if ! ${CC:-cc} -O1 -w -I"$PDIR/../fortran/src" -DPLI_STMT_HOOK -DPLI_MSG_HOOK \
+            -include "$HERE/stmtno/hook.h" -o "$W/plihook" "$PDIR/src/pli.c" -lm 2>"$W/hook.err"; then
+        report "the hooks build" 1 "$(head -1 "$W/hook.err")"
+    else
+        for f in "$HERE"/stmtno/*.pli; do
+            n=$(basename "$f" .pli)
+            "$W/plihook" "$f" "$W/h.s" 2>&1 >/dev/null |
+                awk '$1 == "STMT" && !($2 in seen) { seen[$2] = 1; print $2, $3 }' > "$W/$n.stno"
+            if cmp -s "$W/$n.stno" "$HERE/stmtno/$n.fstno"; then report "stmtno/$n" 0
+            else report "stmtno/$n" 1 "not F's: $(diff "$HERE/stmtno/$n.fstno" "$W/$n.stno" | head -2 | tr '\n' ' ')"; fi
+        done
+    fi
+fi
+
 # every test source fits columns 1-71: PL/I (F) reads 2-72 and pli370
 # on MVS 1-72, and a longer line loses its end there -- but a test of
 # card images (MARGINS: on its first line) is 80 columns already
