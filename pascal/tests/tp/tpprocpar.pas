@@ -1,6 +1,8 @@
 program tpprocpar;
-{ a procedural type between two parameters must not take the later
-  parameter's frame slot; the local file is still opened }
+{ hand-checked: TP 5.5 refuses a type written in a parameter list
+  (error 12), which p7 takes.  The names that type enters must not
+  move the later parameter's frame slot (they gave -14716), and the
+  local file is still opened }
 procedure dummy;
 begin
 end;

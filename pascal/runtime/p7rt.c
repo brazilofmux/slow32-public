@@ -522,7 +522,10 @@ int p7_vali(const tstr *s, int *code)
         {
             unsigned long long nv =
                 (unsigned long long)v * (hex ? 16u : 10u) + (unsigned)dgt;
-            unsigned lim = neg && !hex ? 2147483648u : 2147483647u;
+            /* TP 5.5: decimal to 2147483647 whatever the sign (it
+               refuses -2147483648, code 11); hex takes all 32 bits,
+               $FFFFFFFF being -1 */
+            unsigned lim = hex ? 4294967295u : 2147483647u;
             if (nv > lim) {
                 *code = i;
                 return 0;
@@ -582,7 +585,7 @@ double p7_valr(const tstr *s, int *code)
     {
         double r = strtod(buf, 0);
         if (errno == ERANGE && isinf(r)) {
-            *code = i > n ? n : i;
+            *code = i;      /* TP 5.5: one past the end, 7 for '1e9999' */
             return 0;
         }
         *code = 0;
@@ -1654,19 +1657,9 @@ static void openf(p7file *f, int size, int text, int writing)
     if (f == p7_in || f == p7_out) {
         if (f->mode != (writing ? 2 : 1))
             ioerr(writing ? 13 : 14, writing ? 105 : 104, 0);
-        else if (f == p7_in) {
-            clearerr(stdin);
-            rewind(stdin);
-            f->state = 0;
-            f->eoln = 0;
-            f->last = 1;
-        } else {
-            struct stat st;
-            fflush(stdout);
-            if (fstat(fileno(stdout), &st) == 0 && S_ISREG(st.st_mode))
-                if (lseek(fileno(stdout), 0, SEEK_SET) >= 0)
-                    ftruncate(fileno(stdout), 0);
-        }
+        /* neither rewound nor emptied: what went down a pipe cannot be
+           taken back, and a program must not answer otherwise for a
+           file; TP 5.5 does neither either */
         return;
     }
     if (f->arg > 0 && f->arg < p7_argc)
@@ -2635,8 +2628,11 @@ static int skipblanks(p7file *f)
             return 1;
     }
     if (f->state == 2) {
-        ioerr(15, 100, 0);  /* Turbo: IOResult 100; ISO ends here */
-        return 1;
+        /* TP 5.5 reads a number at the end as 0, no error, under $I+
+           and $I- alike (SWAG's programs count on it) */
+        if (turbo)
+            return 1;
+        p7_err(15, 0);
     }
     return 0;
 }

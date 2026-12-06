@@ -1227,13 +1227,14 @@ end;
 
 { Turbo's case range lo..hi.  hi - lo + 1, and -lo, overflow in this
   compiler when the span does not fit or lo is -maxint-1: two signed
-  comparisons then, done at run time }
+  comparisons then, done at run time.  (lo < -maxint, not
+  lo = -maxint - 1: p7 cannot fold -maxint - 1, and builds itself) }
 procedure gcaserange(r, lo, hi, lab: integer);
 var
    t, k: integer;
    wide: boolean;
 begin
-   wide := lo = -maxint - 1;
+   wide := lo < -maxint;
    if not wide then
       if lo <= 0 then
          if hi >= maxint + lo then wide := true;

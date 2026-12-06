@@ -181,6 +181,29 @@ for src in "$T"/*/*.pas; do
         fail=$((fail + 1))
     fi
 done
+# A source line longer than p7's linemax (256) is read in pieces, and
+# none can be a test file (column 72 above), so this one is made here:
+# ^M split between two pieces, the M the line's last character.  TP 5.5
+# refuses a line past 127 characters; the answer is hand-checked.
+if [ $# -eq 0 ] || printf '%s\n' "$@" | grep -qx tpcarlong; then
+    python3 - "$WORK/tpcarlong.pas" <<'PY'
+import sys
+pre = "  s := '"
+line = pre + 'a' * (256 - len(pre) - len("' + ") - 1) + "' + ^M"
+assert line.index('^') == 255 and len(line) == 257
+open(sys.argv[1], 'w').write(
+    "program tpcarlong;\nvar s: string;\nbegin\n" + line +
+    "\n  ;\n  writeln(length(s), ' ', ord(s[length(s)]))\nend.\n")
+PY
+    if P7="$P7" "$P/compile.sh" --tp "$WORK/tpcarlong.pas" "$WORK/tpcarlong.s32x" \
+           > "$WORK/tpcarlong.msg" 2>&1 &&
+       [ "$("$ENGINE" "$WORK/tpcarlong.s32x" 2>&1)" = "244 13" ]; then
+        pass=$((pass + 1))
+    else
+        echo "FAIL tpcarlong: ^M across a long line's pieces"; head -3 "$WORK/tpcarlong.msg"
+        fail=$((fail + 1))
+    fi
+fi
 msg="p7 tests: $pass passed, $fail failed"
 [ $skip -gt 0 ] && msg="$msg, $skip skipped"
 echo "$msg"

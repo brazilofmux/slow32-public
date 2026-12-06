@@ -253,7 +253,9 @@ begin
    srclen := 0;
    srcpos := 1;
    srccont := cont;
-   while not ineof and not ineoln and (srclen < linemax) do begin
+   { what caretnext put back first: it may be the line's last }
+   while ((holdn > 0) or not ineof and not ineoln) and
+         (srclen < linemax) do begin
       inread(c);
       if ord(c) < ord(' ') then c := ' ';    { tabs and the like }
       srclen := srclen + 1;
@@ -331,20 +333,30 @@ begin
    end
 end;
 
-{ the next name of a comment's options, lower case, cut to 16 }
-procedure optname16(var w: condname);
+{ the next name of a comment's options, lower case; TP 5.5 compares
+  the first 63 characters and passes over the rest }
+procedure condword(var w: condname);
 var
    i, n: integer;
 begin
-   for i := 1 to 16 do w[i] := ' ';
+   for i := 1 to 63 do w[i] := ' ';
    while ch = ' ' do nextch;
    n := 0;
    while isletter[ch] or isdigit[ch] or (ch = '_') do begin
       n := n + 1;
-      if n <= 16 then w[n] := lower[ch];
+      if n <= 63 then w[n] := lower[ch];
       nextch
    end;
-   if (n = 0) or (n > 16) then error(109)
+   if n = 0 then error(109)
+end;
+
+{ a name written in p7, 16 characters, as a $DEFINE's }
+procedure defset(var w: condname; s: cond16);
+var
+   i: integer;
+begin
+   for i := 1 to 63 do w[i] := ' ';
+   for i := 1 to 16 do w[i] := s[i]
 end;
 
 function defined(var w: condname): integer;
@@ -446,7 +458,7 @@ begin
                   t := false
                end
             end else begin
-               optname16(cw);
+               condword(cw);
                t := (defined(cw) <> 0) = (w = 'ifdef   ')
             end;
             if t then cdepth := cdepth + 1 else condskip := 1
@@ -458,7 +470,7 @@ begin
             cdepth := cdepth - 1
          end else if turbo and ((w = 'define  ') or (w = 'undef   '))
          then begin
-            optname16(cw);
+            condword(cw);
             k := defined(cw);
             if w = 'define  ' then begin
                if k = 0 then begin
@@ -1224,9 +1236,9 @@ begin
      CPU87, the PC's.  And the machine's, CPUSLOW32 or CPU370, for a
      shared unit's asm blocks }
    deftop := 3;
-   defs[1] := 'ver55           ';
-   defs[2] := 'msdos           ';
-   defs[3] := cpusym;      { the generator's: its asm blocks }
+   defset(defs[1], 'ver55           ');
+   defset(defs[2], 'msdos           ');
+   defset(defs[3], cpusym);      { the generator's: its asm blocks }
    cdepth := 0;
    condskip := 0;
    curunit := 0;

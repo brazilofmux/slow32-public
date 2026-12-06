@@ -22,7 +22,9 @@ type
    pcword = packed array [1..11] of char;    { a name for the PC }
    optname = packed array [1..8] of char;   { a directive's word }
    word14 = packed array [1..14] of char;
-   condname = packed array [1..16] of char;  { a $DEFINE's name }
+   condname = packed array [1..63] of char;  { a $DEFINE's name: TP
+                                                compares 63 characters }
+   cond16 = packed array [1..16] of char;    { one written in p7 }
    idname = packed array [1..maxidlen] of char;
 
    idclass = (cconst, ctype, cvar, cproc, cfunc, cstdproc, cstdfunc,

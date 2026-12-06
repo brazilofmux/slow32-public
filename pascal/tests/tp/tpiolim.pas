@@ -1,6 +1,7 @@
 program tpiolim;
-{ I/O checking off: a real past range, a number read at end of
-  file, get past the end, and blockread of a file not opened }
+{ hand-checked (TP has no get).  I/O checking off: a real past
+  range, a number read at end of file (0, no error, as TP 5.5 has
+  it), get past the end, and blockread of a file not opened }
 var t: text; i, c: integer; r: real; u: file;
     buf: array [1..4] of byte; got: word;
 begin

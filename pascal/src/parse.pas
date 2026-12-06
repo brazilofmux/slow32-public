@@ -4271,9 +4271,11 @@ begin
       s := declared;
       if syms[s].cls <> cvar then error(34);
       { Turbo's may be a global too, and may be threatened }
-      { a parameter, value or variable, is not the block's variable }
+      { a parameter is not the block's variable (ISO 6.8.3.9); TP 5.5
+        takes a value parameter, and refuses a var one (error 97) }
       if (syms[s].lev <> level) and not (turbo and (syms[s].lev = 0))
-         or syms[s].isparam then error(52);
+         or syms[s].isvarpar or syms[s].isparam and not turbo then
+         error(52);
       if not isordinal(syms[s].typ) then error(43);
       if syms[s].threat and not turbo then error(91);
       getsym;
