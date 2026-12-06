@@ -16,6 +16,10 @@ var
      whole so that a listing shows it before any error in it }
    srcline: array [1..linemax] of char;
    srclen, srcpos: integer;  { its length, and the next character }
+   { characters put back into the input, so a peek can cross a piece
+     of a long line and the next read still sees them }
+   holdn: integer;
+   holdch: array [1..2] of char;
    srcmore: boolean;         { the line goes on past this piece }
    srccont: boolean;         { this piece is not the line's first }
    needline: boolean;        { the line end was taken: read the next }

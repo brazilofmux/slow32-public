@@ -1208,27 +1208,51 @@ begin
    end
 end;
 
-{ case: to lab if register r holds v (lab is near) }
-{ Turbo's case range lo..hi: r - lo, unsigned, below hi - lo + 1 }
-procedure gcaserange(r, lo, hi, lab: integer);
-var
-   t: integer;
-begin
-   t := getreg;
-   addimm(1, r, -lo);
-   loadimm(t, hi - lo + 1);
-   emitb('bltu    ', 1, t, lab);
-   freereg(t)
-end;
-
+{ case: to lab if register r holds v.  The arm is not yet emitted, so
+  the branch is a short one around a jal, as gfjump's is }
 procedure gcasetest(r, v, lab: integer);
+var
+   k: integer;
 begin
+   k := gnewlabel;
    if v = 0 then
-      emitb('beq     ', r, 0, lab)
+      emitb('bne     ', r, 0, k)
    else begin
       loadimm(1, v);
-      emitb('beq     ', r, 1, lab)
-   end
+      emitb('bne     ', r, 1, k)
+   end;
+   gjump(lab);
+   glabel(k)
+end;
+
+{ Turbo's case range lo..hi.  hi - lo + 1, and -lo, overflow in this
+  compiler when the span does not fit or lo is -maxint-1: two signed
+  comparisons then, done at run time }
+procedure gcaserange(r, lo, hi, lab: integer);
+var
+   t, k: integer;
+   wide: boolean;
+begin
+   wide := lo = -maxint - 1;
+   if not wide then
+      if lo <= 0 then
+         if hi >= maxint + lo then wide := true;
+   k := gnewlabel;
+   if wide then begin
+      loadimm(1, lo);
+      emitb('blt     ', r, 1, k);
+      loadimm(1, hi);
+      emitb('blt     ', 1, r, k);
+      gjump(lab)
+   end else begin
+      t := getreg;
+      addimm(1, r, -lo);
+      loadimm(t, hi - lo + 1);
+      emitb('bgeu    ', 1, t, k);
+      gjump(lab);
+      freereg(t)
+   end;
+   glabel(k)
 end;
 
 procedure gcaseerror;
@@ -1243,7 +1267,7 @@ procedure gforbegin(var x, a, b: item; up: boolean; lend: integer;
                     check: boolean; lo, hi: integer);
 var
    k: integer;
-   v: item;
+   ld, st: opname;
 begin
    k := gnewlabel;
    if up then emitb('bge     ', b.r, a.r, k)
@@ -1254,16 +1278,21 @@ begin
       gcheck(a, lo, hi);
       gcheck(b, lo, hi)
    end;
-   v := x;
-   { store a without freeing it }
-   if v.mode = mglob then begin
+   { the same store as the increment: the variable's width and, for a
+     unit variable, its name.  a stays live }
+   ldst(x, ld, st);
+   if x.mode = mglob then begin
       wop('lui     ');
-      writeln(obj, ' r1, %hi(.Lg', v.adr:1, ')');
-      wop('stw     ');
-      writeln(obj, ' r1+%lo(.Lg', v.adr:1, '), r', a.r:1);
+      write(obj, ' r1, %hi(');
+      wglob(x.adr);
+      writeln(obj, ')');
+      wop(st);
+      write(obj, ' r1+%lo(');
+      wglob(x.adr);
+      writeln(obj, '), r', a.r:1);
       pc := pc + 8
    end else
-      memop(false, 'stw     ', a.r, 30, v.adr);
+      memop(false, st, a.r, 30, x.adr);
    emitr('add     ', a.r, b.r, 0);
    freereg(b.r)
 end;

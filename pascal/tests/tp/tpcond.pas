@@ -22,5 +22,10 @@ begin
 {$R+}
 {$IFOPT R+} writeln('range on'); {$ELSE} writeln('wrong'); {$ENDIF}
 {$IFDEF VER55} writeln('ver55'); {$ENDIF}
+{$IFDEF nosuch}
+  writeln('lost
+{$ENDIF}
+  writeln('kept');
+{$IFOPT S+} writeln('stack on'); {$ENDIF}
   writeln('done')
 end.

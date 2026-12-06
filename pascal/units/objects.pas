@@ -423,6 +423,7 @@ begin
    plink(p)^ := r^.vmtlink;
    @lf := r^.load;
    if lf(p, self) then get := p
+   else dispose(pobject(p), done)
 end;
 
 function tstream.readstr: pstring;
@@ -493,8 +494,8 @@ begin
    filemode := old;
    errorinfo := ioresult;
    if errorinfo <> 0 then begin
-      status := stiniterror;
-      handle := $FFFF
+      handle := $FFFF;
+      error(stiniterror, errorinfo)
    end else
       handle := 0            { the run-time keeps the host's }
 end;

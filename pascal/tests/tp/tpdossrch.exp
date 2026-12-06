@@ -3,16 +3,23 @@
 alpha.txt 32 5
 beta.pas 32 12
 gamma.txt 32 0
+plain 32 3
 sub 16 0
 end 18
 alpha.txt gamma.txt 
 beta.pas 0
-files only 3
+files only 4
 nodir 3
 none 18
+star 18
+nostar plain 0
 attr 32 0
 nope 2
 dated TRUE
 srch/beta.pas
+srch\alpha.txt
+mksl 0
+rmfwd 0
+rmback 0
 clean 0
 exit 0

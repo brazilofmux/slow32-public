@@ -83,9 +83,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <errno.h>
 #include <time.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include "term.h"
 
@@ -517,7 +519,16 @@ int p7_vali(const tstr *s, int *code)
             dgt = c - 'A' + 10;
         else
             break;
-        v = v * (hex ? 16u : 10u) + (unsigned)dgt;
+        {
+            unsigned long long nv =
+                (unsigned long long)v * (hex ? 16u : 10u) + (unsigned)dgt;
+            unsigned lim = neg && !hex ? 2147483648u : 2147483647u;
+            if (nv > lim) {
+                *code = i;
+                return 0;
+            }
+            v = (unsigned)nv;
+        }
         any = 1;
     }
     if (i <= n || !any) {
@@ -567,8 +578,16 @@ double p7_valr(const tstr *s, int *code)
         return 0;
     }
     buf[k] = 0;
-    *code = 0;
-    return strtod(buf, 0);
+    errno = 0;
+    {
+        double r = strtod(buf, 0);
+        if (errno == ERANGE && isinf(r)) {
+            *code = i > n ? n : i;
+            return 0;
+        }
+        *code = 0;
+        return r;
+    }
 }
 
 /* ------------------------------------------------------- Turbo's Dos */
@@ -953,14 +972,27 @@ void p7e_crtwindow(int x1, int y1, int x2, int y2)
     p7e_crtgotoxy(1, 1);
 }
 
+/* insert or delete a row inside the window, then restore the region */
+static void crtrow(int insert)
+{
+    if (crtattr && *crtattr != lastattr)
+        crtsgr();
+    if (wy1 != 1 || wy2 != 25)
+        printf("\033[%d;%dr", wy1, wy2);
+    printf("\033[%d;%dH\033[%c", crow, wx1, insert ? 'L' : 'M');
+    if (wy1 != 1 || wy2 != 25)
+        fputs("\033[r", stdout);
+    crtmove();
+}
+
 void p7e_crtinsline(void)
 {
-    fputs("\033[L", stdout);
+    crtrow(1);
 }
 
 void p7e_crtdelline(void)
 {
-    fputs("\033[M", stdout);
+    crtrow(0);
 }
 
 /* Delay(ms); P7DELAY=0 in the environment makes it none, for a harness
@@ -1056,12 +1088,15 @@ int p7e_crtkeypressed(void)
     if (keynext >= 0)
         return 1;
     keystart();
-    if (!keyok) {                   /* no term service: peek */
-        int c = getc(stdin);
-        if (c == EOF)
-            return 1;               /* the end: ReadKey gives ^Z */
-        ungetc(c, stdin);
-        return 1;
+    if (!keyok) {                   /* no term service: poll stdin */
+        struct pollfd p;
+        p.fd = 0;
+        p.events = POLLIN;
+        p.revents = 0;
+        /* a pending character, or the end (ReadKey then gives ^Z) */
+        if (poll(&p, 1, 0) > 0 && (p.revents & (POLLIN | POLLHUP)))
+            return 1;
+        return 0;
     }
     if (keypeek >= 0)
         return 1;
@@ -1514,7 +1549,8 @@ static int tpreal(double x, int w, int d, char *buf)
 
 void p7_wrr(double x, int w, int d, p7file *f)
 {
-    char buf[400];
+    /* a double's integer part is about 309 digits, plus a fraction */
+    char buf[640];
     int n, digits;
     if (turbo) {
         width(w);
@@ -1550,6 +1586,8 @@ void p7_wrr(double x, int w, int d, p7file *f)
             d = 300;
         n = snprintf(buf, sizeof buf, "%.*f", d, x);
     }
+    if (n < 0 || n >= (int)sizeof buf)
+        n = (int)sizeof buf - 1;
     if (wfile(f, 0))
         return;
     pad(w - n, f);
@@ -1559,7 +1597,8 @@ void p7_wrr(double x, int w, int d, p7file *f)
 int p7_round(double x)
 {
     double r = x < 0 ? -floor(-x + 0.5) : floor(x + 0.5);
-    if (r > 2147483647.0 || r < -2147483647.0)
+    /* NaN fails both comparisons.  -2147483648 is a representable int */
+    if (!(r >= -2147483648.0 && r <= 2147483647.0))
         p7_err(12, 0);
     return (int)r;
 }
@@ -1615,6 +1654,19 @@ static void openf(p7file *f, int size, int text, int writing)
     if (f == p7_in || f == p7_out) {
         if (f->mode != (writing ? 2 : 1))
             ioerr(writing ? 13 : 14, writing ? 105 : 104, 0);
+        else if (f == p7_in) {
+            clearerr(stdin);
+            rewind(stdin);
+            f->state = 0;
+            f->eoln = 0;
+            f->last = 1;
+        } else {
+            struct stat st;
+            fflush(stdout);
+            if (fstat(fileno(stdout), &st) == 0 && S_ISREG(st.st_mode))
+                if (lseek(fileno(stdout), 0, SEEK_SET) >= 0)
+                    ftruncate(fileno(stdout), 0);
+        }
         return;
     }
     if (f->arg > 0 && f->arg < p7_argc)
@@ -1775,28 +1827,43 @@ static char *tcs(char *b, const tstr *s)
     return b;
 }
 
+/* DOS paths use \; the host uses / */
+static void dosslash(char *b)
+{
+    char *p;
+    for (p = b; *p; p++)
+        if (*p == '\\')
+            *p = '/';
+}
+
 /* ChDir, MkDir, RmDir: IOResult 3 (no such path) or 5 (refused) */
 void p7_chdir(const tstr *s, int line)
 {
     char b[256];
     if (s[0] == 0)              /* TP: ChDir('') does nothing */
         return;
-    if (!PENDING && chdir(tcs(b, s)) != 0)
-        ioerr(16, 3, line);
+    tcs(b, s);
+    dosslash(b);
+    if (!PENDING && chdir(b) != 0)
+        ioerr(16, errno == ENOENT ? 3 : 5, line);
 }
 
 void p7_mkdir(const tstr *s, int line)
 {
     char b[256];
-    if (!PENDING && mkdir(tcs(b, s), 0777) != 0)
-        ioerr(16, 5, line);
+    tcs(b, s);
+    dosslash(b);
+    if (!PENDING && mkdir(b, 0777) != 0)
+        ioerr(16, errno == ENOENT ? 3 : 5, line);
 }
 
 void p7_rmdir(const tstr *s, int line)
 {
     char b[256];
-    if (!PENDING && rmdir(tcs(b, s)) != 0)
-        ioerr(16, 5, line);
+    tcs(b, s);
+    dosslash(b);
+    if (!PENDING && rmdir(b) != 0)
+        ioerr(16, errno == ENOENT ? 3 : 5, line);
 }
 
 /* GetDir(drive, s): the current directory, whatever the drive */
@@ -1879,7 +1946,9 @@ int p7e_dosexists(const tstr *s)
 {
     char b[256];
     struct stat st;
-    return stat(tcs(b, s), &st) == 0 && !S_ISDIR(st.st_mode);
+    tcs(b, s);
+    dosslash(b);
+    return stat(b, &st) == 0 && !S_ISDIR(st.st_mode);
 }
 
 /* FExpand: the path made whole, from the current directory, with . and
@@ -1925,28 +1994,58 @@ static struct search {
     int n, next;
 } searches[NSEARCH];
 
-static int dosmatch(const char *p, const char *s)
+/* one 8.3 field: * and ? do not cross the dot that split the name */
+static int fieldmatch(const char *p, int pn, const char *s, int sn)
 {
-    for (; *p; p++, s++) {
-        if (*p == '*') {
-            for (;; s++) {
-                if (dosmatch(p + 1, s))
+    int i = 0, j = 0;
+    while (i < pn) {
+        if (p[i] == '*') {
+            for (; j <= sn; j++)
+                if (fieldmatch(p + i + 1, pn - i - 1, s + j, sn - j))
                     return 1;
-                if (!*s)
-                    return 0;
-            }
-        }
-        if (!*s)
             return 0;
-        if (*p != '?') {
-            int a = *p, b = *s;
+        }
+        if (j >= sn)
+            return 0;
+        if (p[i] != '?') {
+            int a = p[i], b = s[j];
             if (a >= 'a' && a <= 'z') a -= 32;
             if (b >= 'a' && b <= 'z') b -= 32;
             if (a != b)
                 return 0;
         }
+        i++;
+        j++;
     }
-    return !*s;
+    return j == sn;
+}
+
+static void split83(const char *s, const char **name, int *nlen,
+                    const char **ext, int *elen)
+{
+    const char *dot = strrchr(s, '.');
+    if (dot) {
+        *name = s;
+        *nlen = (int)(dot - s);
+        *ext = dot + 1;
+        *elen = (int)strlen(dot + 1);
+    } else {
+        *name = s;
+        *nlen = (int)strlen(s);
+        *ext = "";
+        *elen = 0;
+    }
+}
+
+/* DOS matches the name and the extension separately.  * does not
+   match a file that has an extension; *.* does, and is special-cased */
+static int dosmatch(const char *p, const char *s)
+{
+    const char *pn, *pe, *sn, *se;
+    int pnl, pel, snl, sel;
+    split83(p, &pn, &pnl, &pe, &pel);
+    split83(s, &sn, &snl, &se, &sel);
+    return fieldmatch(pn, pnl, sn, snl) && fieldmatch(pe, pel, se, sel);
 }
 
 static int byname(const void *a, const void *b)
@@ -1996,7 +2095,7 @@ int p7e_dosfindfirst(const tstr *pat, int attr, unsigned char *sr)
         char path[1024];
         struct stat st;
         int a;
-        int star = !strcmp(pp, "*.*") && dosmatch("*", e->d_name);
+        int star = !strcmp(pp, "*.*");
         if (!star && !dosmatch(pp, e->d_name))
             continue;
         snprintf(path, sizeof path, "%s%s", dir, e->d_name);
@@ -2335,8 +2434,11 @@ void p7_twr(p7file *f, const void *v)
 void p7_blkrd(p7file *f, void *v, int n, int *got)
 {
     size_t k;
-    if (rafile(f))
+    if (rafile(f)) {
+        if (got)
+            *got = 0;
         return;
+    }
     fseek(f->fp, 0, SEEK_CUR);
     k = fread(v, (size_t)f->size, (size_t)n, f->fp);
     if (got)
@@ -2348,8 +2450,11 @@ void p7_blkrd(p7file *f, void *v, int n, int *got)
 void p7_blkwr(p7file *f, const void *v, int n, int *got)
 {
     size_t k;
-    if (rafile(f))
+    if (rafile(f)) {
+        if (got)
+            *got = 0;
         return;
+    }
     fseek(f->fp, 0, SEEK_CUR);
     k = fwrite(v, (size_t)f->size, (size_t)n, f->fp);
     if (got)
@@ -2466,8 +2571,14 @@ int p7_eoln(p7file *f)
 void p7_get(p7file *f)
 {
     fill(f);
-    if (f->state == 2)
-        p7_err(15, 0);
+    if (f->state == 2) {
+        /* Turbo {$I-} records it; ISO ends the program */
+        if (turbo)
+            ioerr(15, 100, 0);
+        else
+            p7_err(15, 0);
+        return;
+    }
     f->state = 0;
 }
 
@@ -2524,9 +2635,8 @@ static int skipblanks(p7file *f)
             return 1;
     }
     if (f->state == 2) {
-        if (turbo)
-            return 1;       /* Turbo: nothing read, no error */
-        p7_err(15, 0);
+        ioerr(15, 100, 0);  /* Turbo: IOResult 100; ISO ends here */
+        return 1;
     }
     return 0;
 }
@@ -2603,7 +2713,15 @@ double p7_rdr(p7file *f)
 #undef TAKE
 #undef BAD
     buf[n] = 0;
-    return strtod(buf, 0);
+    errno = 0;
+    {
+        double r = strtod(buf, 0);
+        if (errno == ERANGE && isinf(r)) {
+            ioerr(17, 106, 0);
+            return 0;
+        }
+        return r;
+    }
 }
 
 void p7_pack(const unsigned char *src, unsigned char *dst, int n, int ss, int ds)
@@ -2623,7 +2741,8 @@ void p7_pack(const unsigned char *src, unsigned char *dst, int n, int ss, int ds
 
 int p7_trunc(double x)
 {
-    if (!(x < 2147483648.0 && x > -2147483648.0))
+    /* trunc(-2147483648.9) is -2147483648; a NaN fails the comparisons */
+    if (!(x < 2147483648.0 && x > -2147483649.0))
         p7_err(20, 0);
     return (int)x;
 }

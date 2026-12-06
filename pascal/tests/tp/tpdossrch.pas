@@ -19,6 +19,7 @@ begin
   mk('srch/alpha.txt', 5);
   mk('srch/beta.pas', 12);
   mk('srch/gamma.txt', 0);
+  mk('srch/plain', 3);
   mkdir('srch/sub');
   findfirst('srch/*.*', anyfile, s);
   while doserror = 0 do begin
@@ -36,15 +37,26 @@ begin
   writeln('files only ', k);
   findfirst('nosuch/*.*', anyfile, s); writeln('nodir ', doserror);
   findfirst('srch/*.zzz', anyfile, s); writeln('none ', doserror);
+  findfirst('srch/a*', archive, s); writeln('star ', doserror);
+  findfirst('srch/*', archive, s);
+  writeln('nostar ', s.name, ' ', doserror);
   assign(g, 'srch/alpha.txt'); getfattr(g, a);
   writeln('attr ', a, ' ', doserror);
   assign(g, 'srch/nope'); getfattr(g, a); writeln('nope ', doserror);
   assign(g, 'srch/beta.pas'); reset(g, 1); getftime(g, t); close(g);
   unpacktime(t, dt); writeln('dated ', dt.year > 1990);
   writeln(fsearch('beta.pas', 'nowhere;srch'));
+  writeln(fsearch('alpha.txt', 'srch\'));
   assign(f, 'srch/alpha.txt'); erase(f);
   assign(f, 'srch/beta.pas'); erase(f);
   assign(f, 'srch/gamma.txt'); erase(f);
+  assign(f, 'srch/plain'); erase(f);
   rmdir('srch/sub'); rmdir('srch');
+  mkdir('back');
+  {$I-}
+  mkdir('back\sub'); writeln('mksl ', ioresult);
+  rmdir('back/sub'); writeln('rmfwd ', ioresult);
+  rmdir('back'); writeln('rmback ', ioresult);
+  {$I+}
   writeln('clean ', ioresult)
 end.

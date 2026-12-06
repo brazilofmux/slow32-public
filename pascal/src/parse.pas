@@ -4271,8 +4271,9 @@ begin
       s := declared;
       if syms[s].cls <> cvar then error(34);
       { Turbo's may be a global too, and may be threatened }
+      { a parameter, value or variable, is not the block's variable }
       if (syms[s].lev <> level) and not (turbo and (syms[s].lev = 0))
-         or syms[s].isvarpar then error(52);
+         or syms[s].isparam then error(52);
       if not isordinal(syms[s].typ) then error(43);
       if syms[s].threat and not turbo then error(91);
       getsym;
@@ -4814,7 +4815,9 @@ begin
    else n := enter(cvar);
    syms[n].typ := pars[p].typ;
    syms[n].isvarpar := pars[p].isvar or typs[pars[p].typ].cf;
+   syms[n].isparam := true;
    syms[n].adr := pars[p].slot;
+   pars[p].sym := n;
    if pars[p].kind >= 2 then begin
       syms[n].isformal := true;
       syms[n].par := pars[p].sub;
@@ -4845,7 +4848,9 @@ begin
       i := enter(cvar);
       syms[i].typ := st;
       syms[i].isvarpar := true;
+      syms[i].isparam := true;
       n := 1;
+      plist[1].sym := i;
       plist[1].typ := st;
       plist[1].isvar := true;
       plist[1].kind := 1;
@@ -4885,6 +4890,7 @@ begin
             level := level - 1;
             if n = plistmax then error(86);
             n := n + 1;
+            plist[n].sym := p;
             plist[n].typ := syms[p].typ;
             plist[n].isvar := false;
             plist[n].kind := 2 + k;
@@ -4934,8 +4940,10 @@ begin
                syms[i].typ := t;
                syms[i].isvarpar := isvar;
                syms[i].isconstpar := iscon;
+               syms[i].isparam := true;
                if n = plistmax then error(86);
                n := n + 1;
+               plist[n].sym := i;
                plist[n].typ := t;
                plist[n].isvar := isvar;
                plist[n].isconst := iscon;
@@ -5003,7 +5011,7 @@ begin
    for i := 1 to n do begin
       plist[i].slot := gparadr(plist[i].slot, nw);
       pars[partop + i] := plist[i];
-      syms[scopesym[scopetop] + i - 1].adr := plist[i].slot
+      syms[plist[i].sym].adr := plist[i].slot
    end;
    partop := partop + n;
    for i := 1 to n do
@@ -5206,7 +5214,7 @@ begin
       nextadr := gframestart(syms[fsym].nw);
       { a structured value parameter is copied into the frame }
       for i := 0 to syms[fsym].npar - 1 do begin
-         k := scopesym[scopetop] + i;
+         k := pars[syms[fsym].par + i].sym;
          t := syms[k].typ;
          if syms[k].cls = cvar then
             if not syms[k].isvarpar and not isscalar(t) then begin
@@ -5234,7 +5242,7 @@ begin
    end else begin
       gprocentry(fsym, syms[fsym].adr, syms[fsym].nw, nextadr);
       for i := 0 to syms[fsym].npar - 1 do begin
-         k := scopesym[scopetop] + i;
+         k := pars[syms[fsym].par + i].sym;
          t := syms[k].typ;
          if syms[k].cls = cvar then
             if not syms[k].isvarpar and istp(t) then
@@ -5247,7 +5255,7 @@ begin
                        typs[t].size)
       end;
       for i := 0 to syms[fsym].npar - 1 do begin
-         k := scopesym[scopetop] + i;
+         k := pars[syms[fsym].par + i].sym;
          t := syms[k].typ;
          if syms[k].cls = cvar then
             if typs[t].cf and
@@ -5257,8 +5265,9 @@ begin
             end
       end;
       if dyn <> 0 then gdynbase(dyn);
-      for i := scopesym[scopetop] + syms[fsym].npar to symtop do
-         if (syms[i].cls = cvar) and not syms[i].alias then
+      for i := scopesym[scopetop] to symtop do
+         if (syms[i].cls = cvar) and not syms[i].alias and
+            not syms[i].isparam then
             if isfile(syms[i].typ) then
                glocalfile('p7_finit', syms[i].adr)
    end;
@@ -5296,8 +5305,9 @@ begin
       if syms[fsym].cls = cfunc then
          if not syms[fsym].resset and not turbo then error(96);
    if fsym <> 0 then
-      for i := scopesym[scopetop] + syms[fsym].npar to symtop do
-         if (syms[i].cls = cvar) and not syms[i].alias then
+      for i := scopesym[scopetop] to symtop do
+         if (syms[i].cls = cvar) and not syms[i].alias and
+            not syms[i].isparam then
             if isfile(syms[i].typ) then
                glocalfile('p7_fcls ', syms[i].adr);
    if fsym = 0 then gmainexit

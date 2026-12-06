@@ -103,9 +103,11 @@ type
                objt: integer;      { a Turbo method: its object type }
                isconstpar: boolean; { BP 7's const parameter: not
                                       to be assigned }
-               alias: boolean      { Turbo's absolute: another's
+               alias: boolean;     { Turbo's absolute: another's
                                      storage, not its to open or
                                      close }
+               isparam: boolean    { a formal parameter: not a for
+                                     statement's control variable }
             end;
 
    parrec = record
@@ -125,7 +127,9 @@ type
                                      bounds }
                name: integer;      { first character in parpool }
                len: integer;
-               isconst: boolean    { BP 7's const parameter }
+               isconst: boolean;   { BP 7's const parameter }
+               sym: integer        { its symbol: a type denoter may
+                                     enter names between parameters }
             end;
 
    typrec = record

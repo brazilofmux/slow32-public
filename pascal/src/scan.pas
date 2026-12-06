@@ -207,9 +207,18 @@ begin
    if curin = 0 then ineoln := eoln(src) else ineoln := eoln(ulib)
 end;
 
+procedure inunread(c: char);
+begin
+   holdn := holdn + 1;
+   holdch[holdn] := c
+end;
+
 procedure inread(var c: char);
 begin
-   if curin = 0 then read(src, c) else read(ulib, c)
+   if holdn > 0 then begin
+      c := holdch[holdn];
+      holdn := holdn - 1
+   end else if curin = 0 then read(src, c) else read(ulib, c)
 end;
 
 procedure inreadln;
@@ -228,6 +237,7 @@ begin
    srclen := 0;
    srcpos := 1;
    srcmore := false;
+   holdn := 0;
    pending := false;
    cdepth := 0;
    condskip := 0;
@@ -334,7 +344,7 @@ begin
       if n <= 16 then w[n] := lower[ch];
       nextch
    end;
-   if n = 0 then error(109)
+   if (n = 0) or (n > 16) then error(109)
 end;
 
 function defined(var w: condname): integer;
@@ -421,7 +431,20 @@ begin
                if c = 'r' then t := rangecheck = on
                else if c = 'i' then t := iochk = on
                else if c = 'v' then t := vstrict = on
-               else t := not on
+               else if c = 'b' then t := fullbool = on
+               else if c = 's' then t := stackchk = on
+               else if c = 'q' then t := qcheck = on
+               else if c = 'n' then t := n87 = on
+               else if (c = 'a') or (c = 'd') or (c = 'e') or
+                       (c = 'f') or (c = 'l') or (c = 'o') or
+                       (c = 'g') or (c = 'p') or (c = 't') or
+                       (c = 'x') or (c = 'y') or (c = 'k') or
+                       (c = 'w') then
+                  t := not on
+               else begin
+                  error(109);
+                  t := false
+               end
             end else begin
                optname16(cw);
                t := (defined(cw) <> 0) = (w = 'ifdef   ')
@@ -447,7 +470,8 @@ begin
                defs[k] := defs[deftop];
                deftop := deftop - 1
             end
-         end else if (w = 'unittext') or (w = 'maintext') then begin
+         end else if (n = 8) and
+                     ((w = 'unittext') or (w = 'maintext')) then begin
             { the driver's marks between the texts of a Turbo program's
               units: each counts its lines from 1 }
             usedtext := w = 'unittext';
@@ -504,10 +528,19 @@ begin
    while not done do begin
       if atend then error(1);
       if ch = '''' then begin
+         { a quote ends the string; a second one is a quote in it.
+           A line end does not: the next line's first character is
+           still to be read }
          line := lineno;
          nextch;
-         while (ch <> '''') and not atend and (lineno = line) do nextch;
-         nextch
+         closed := false;
+         while not closed and not atend and (lineno = line) do
+            if ch = '''' then begin
+               nextch;
+               if (ch = '''') and (lineno = line) then nextch
+               else closed := true
+            end else
+               nextch
       end else if (ch = '{') or (ch = '(') then begin
          brace := ch = '{';
          nextch;
@@ -669,18 +702,44 @@ begin
 end;
 
 { Turbo's ^X, a control character, at ch: ^ then one of @ to _ or a
-  letter, then no identifier character }
+  letter, then no identifier character.  A long line is read in
+  pieces; the two characters may lie in the next piece }
 function caretnext: boolean;
 var
-   c: char;
-   ok: boolean;
+   c1, c2: char;
+   have1, have2, ok: boolean;
 begin
    ok := false;
-   if turbo and (ch = '^') and (srcpos <= srclen) then begin
-      c := srcline[srcpos];
-      ok := ctlcode(c) >= 0;
-      if ok and (srcpos + 1 <= srclen) then
-         ok := not idchar(srcline[srcpos + 1])
+   have1 := false;
+   have2 := false;
+   if turbo and (ch = '^') then begin
+      if srcpos <= srclen then begin
+         c1 := srcline[srcpos];
+         have1 := true;
+         if srcpos + 1 <= srclen then begin
+            c2 := srcline[srcpos + 1];
+            have2 := true
+         end
+      end;
+      if not have2 and srcmore and not ineof and not ineoln then
+         if not have1 then begin
+            inread(c1);
+            have1 := true;
+            if not ineof and not ineoln then begin
+               inread(c2);
+               have2 := true;
+               inunread(c2)
+            end;
+            inunread(c1)
+         end else begin
+            inread(c2);
+            have2 := true;
+            inunread(c2)
+         end;
+      if have1 then begin
+         ok := ctlcode(c1) >= 0;
+         if ok and have2 then ok := not idchar(c2)
+      end
    end;
    caretnext := ok
 end;
@@ -803,6 +862,8 @@ begin
                   end
                end
             end;
+            { an e after a pending .. or .) is the next token }
+            if not pending then
             if (ch = 'e') or (ch = 'E') then begin
                isreal := true;
                nextch;
@@ -1029,7 +1090,8 @@ begin
       uord := 0;
       objt := 0;
       isconstpar := false;
-      alias := false
+      alias := false;
+      isparam := false
    end;
    pooltop := pooltop + idlen;
    enter := symtop
@@ -1234,6 +1296,7 @@ begin
    srcpos := 1;
    srcmore := false;
    srccont := false;
+   holdn := 0;
    listing := false;
    pending := false;
    ch := ' ';
