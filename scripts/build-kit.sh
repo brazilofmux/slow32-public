@@ -69,7 +69,7 @@ part_apps() {
     mkdir -p "$OUT/sqlite"
     cp "$ROOT/sqlite/out/sqlite3.s32x" "$OUT/"
     cp "$ROOT/sqlite/out/libsqlite3.s32a" "$ROOT/sqlite/sqlite3.h" "$OUT/sqlite/"
-    make -s -C "$ROOT/tzlookup/slow32" tz.s32x >/dev/null
+    make -s -B -C "$ROOT/tzlookup/slow32" tz.s32x >/dev/null
     cp "$ROOT/tzlookup/slow32/tz.s32x" "$OUT/"
     say "apps: built"
 }
