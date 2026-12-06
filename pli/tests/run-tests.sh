@@ -135,16 +135,22 @@ if [ $# -eq 0 ]; then
 fi
 
 # statement numbers as PL/I (F)'s listing has them, for pli370's: a
-# host build with its hooks (stmtno/hook.h), each line's first number
-# held to NAME.fstno, taken from F's listing of NAME.pli
+# host build with its hooks (stmtno/hookbuild.c), each line's first
+# number held to NAME.fstno, taken from F's listing of NAME.pli
 if [ $# -eq 0 ]; then
     echo "statement numbers:"
-    if ! ${CC:-cc} -O1 -w -I"$PDIR/../fortran/src" -DPLI_STMT_HOOK -DPLI_MSG_HOOK \
-            -include "$HERE/stmtno/hook.h" -o "$W/plihook" "$PDIR/src/pli.c" -lm 2>"$W/hook.err"; then
+    if ! ${CC:-cc} -O1 -w -I"$PDIR/../fortran/src" -I"$PDIR/src" -DPLI_STMT_HOOK -DPLI_MSG_HOOK \
+            -DPLI_REF_HOOK -o "$W/plihook" "$HERE/stmtno/hookbuild.c" -lm 2>"$W/hook.err"; then
         report "the hooks build" 1 "$(head -1 "$W/hook.err")"
     else
+        # and the references a cross-reference lists (stmtno/xref.refs,
+        # pli's own: F's XREF is pli370's to compare with)
+        "$W/plihook" "$HERE/stmtno/xref.pli" "$W/h.s" 2>&1 >/dev/null | grep '^REF ' > "$W/xref.refs"
+        if cmp -s "$W/xref.refs" "$HERE/stmtno/xref.refs"; then report "stmtno/xref references" 0
+        else report "stmtno/xref references" 1 "$(diff "$HERE/stmtno/xref.refs" "$W/xref.refs" | head -2 | tr '\n' ' ')"; fi
         for f in "$HERE"/stmtno/*.pli; do
             n=$(basename "$f" .pli)
+            [ -f "$HERE/stmtno/$n.fstno" ] || continue
             "$W/plihook" "$f" "$W/h.s" 2>&1 >/dev/null |
                 awk '$1 == "STMT" && !($2 in seen) { seen[$2] = 1; print $2, $3 }' > "$W/$n.stno"
             if cmp -s "$W/$n.stno" "$HERE/stmtno/$n.fstno"; then report "stmtno/$n" 0

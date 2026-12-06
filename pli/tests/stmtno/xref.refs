@@ -1,0 +1,39 @@
+REF F line 6 stmt 6
+REF C line 7 stmt 8
+REF R.A line 8 stmt 10
+REF R.B line 8 stmt 11
+REF V line 9 stmt 12
+REF R.A line 9 stmt 12
+REF LENGTH (no Sym) line 9 stmt 12
+REF R.B line 9 stmt 12
+REF R.A line 9 stmt 12
+REF SUB line 10 stmt 14
+REF V line 10 stmt 14
+REF K line 10 stmt 15 implicit
+REF V line 10 stmt 13
+REF Q line 12 stmt 17 implicit
+REF I line 12 stmt 17 implicit
+REF V line 11 stmt 16
+REF I line 11 stmt 16 implicit
+REF I line 11 stmt 16 implicit
+REF C line 15 stmt 21
+REF I line 14 stmt 19 implicit
+REF V line 15 stmt 20
+REF EXTRN line 18 stmt 25 implicit
+REF Q line 18 stmt 25 implicit
+REF F line 20 stmt 26
+REF R.A line 20 stmt 26
+REF R.B line 20 stmt 26
+REF K line 20 stmt 26 implicit
+REF Q line 20 stmt 26 implicit
+REF SYSPRINT (no Sym) line 21 stmt 27
+REF Q line 21 stmt 27 implicit
+REF N line 22 stmt 28
+REF DONE line 6 stmt 7
+REF SYSPRINT (no Sym) line 7 stmt 9
+REF N line 24 stmt 30
+REF N line 24 stmt 30
+REF V line 24 stmt 30
+REF N line 26 stmt 32
+REF N line 27 stmt 33
+REF N line 27 stmt 33
