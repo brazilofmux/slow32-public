@@ -159,6 +159,8 @@ struct Ast {
     Ast  *esig;          /* ENTRY: its shape, the procedure callers see */
     int   stno;          /* a statement, and WHEN: its number as PL/I (F)
                           * numbers it (pl_stmt_begin) */
+    int   nstar;         /* a reference: the asterisks of a subscript
+                          * list of nothing else, dropped (A(*) is A) */
 };
 
 /* --- Declarations --------------------------------------------------- */
@@ -633,6 +635,31 @@ static Ast *p_ref1(void) {
         }
         c->z = q;
         c = q;
+    }
+    /* every subscript an asterisk, A(*,*) or S(*).X(*): the whole
+     * array, as IBM's take it -- the name without them, the count kept
+     * for resolve to check against the dimensions */
+    {
+        int any;
+        int all;
+        any = 0;
+        all = 1;
+        for (c = r; c; c = c->z) {
+            Ast *a;
+            if (!c->hasargs) continue;
+            any = 1;
+            for (a = c->args; a; a = a->next)
+                if (a->k != E_REF || !a->s || strcmp(a->s, "*") != 0 || a->hasargs || a->z) all = 0;
+            if (!c->args) all = 0;
+        }
+        if (any && all)
+            for (c = r; c; c = c->z) {
+                Ast *a;
+                if (!c->hasargs) continue;
+                for (a = c->args; a; a = a->next) c->nstar++;
+                c->hasargs = 0;
+                c->args = NULL;
+            }
     }
     return r;
 }

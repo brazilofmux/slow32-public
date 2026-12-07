@@ -47,3 +47,4 @@ Count_in_factors-1 N || ' =' and TRIM(I) are IBM's implicit conversions (beyond 
 Kaprekar_numbers-1 S = I*I and SUBSTR(S,1,J) + SUBSTR(S,J+1) are IBM's implicit conversions (beyond G): 1, 9, 45, 55, 99, 297, 703, ... 99999 are the Kaprekar numbers, pli's; Iron Spring stops after 1
 Sum_digits_of_an_integer-1 SD + CH is IBM's implicit conversion (beyond G); with no input, PUT DATA's semicolon as in Array_length-1
 Levenshtein_distance-1 MIN of three arguments (PL/I (F)'s, beyond G); kitten/sitting 3, rosettacode/raisethysword 8, Sunday/Saturday 3, equal strings 0, 24, ''/abc 3 -- the known distances, pli's; Iron Spring prints none of the strings and distances of 50, 662 and 774
+Bitmap_Midpoint_circle_algorithm-1 cross-sections image(0,*) = '-' and PUT EDIT(image(j,*)) (A(1)), IBM's (beyond G): three circles on 41 lines of 41 characters, pli's; Iron Spring prints only the axis character of each line

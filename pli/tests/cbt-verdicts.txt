@@ -291,7 +291,7 @@ COV264/ABEPFO COMPILED
 COV264/ABEPI REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEPI:59)
 COV264/ABEPIB REFUSED 20: CURADJ DEFINED(CURPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
 COV264/ABEPOS REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEPOS:64)
-COV264/ABEPRS REFUSED 28: cross-sections are not Subset G here (G App. D.7.2 item 11)
+COV264/ABEPRS COMPILED
 COV264/ABEREP REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEREP:27)
 COV264/ABERGB REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABERGB:3)
 COV264/ABERP COMPILED
@@ -331,7 +331,7 @@ COV264/BIGRPT REFUSED 98: CALL names no procedure
 COV264/BINDEX COMPILED
 COV264/BREAK COMPILED
 COV264/BROT REFUSED 18: more than one REFER in a declaration (G 4.7.3 Step 1)
-COV264/BTREE REFUSED 36: cross-sections are not Subset G here (G App. D.7.2 item 11)
+COV264/BTREE COMPILED
 COV264/BUG REFUSED 10: EXEC is not a statement
 COV264/CADVIEW REFUSED 202: %INCLUDE ADMUPINA: no such text
 COV264/CALC REFUSED 9: several targets with an array or a structure among them take a constant here
@@ -367,9 +367,9 @@ COV264/DENT013 REFUSED 38: expected ;
 COV264/DENT016 REFUSED 450: expected ;
 COV264/DENT018 COMPILED
 COV264/DENT020 COMPILED
-COV264/DENT025 REFUSED DENTSUB:180: cross-sections are not Subset G here (G App. D.7.2 item 11) (included at COV264/DENT025:7)
+COV264/DENT025 COMPILED
 COV264/DENT027 COMPILED
-COV264/DENT028 REFUSED DENTSUB:180: cross-sections are not Subset G here (G App. D.7.2 item 11) (included at COV264/DENT028:7)
+COV264/DENT028 COMPILED
 COV264/DENT030 REFUSED 37: expected ;
 COV264/DENT031 COMPILED
 COV264/DENT032 REFUSED 84: expected ;
@@ -505,7 +505,7 @@ COV264/GPPP REFUSED 102: expected )
 COV264/GPPPOLD REFUSED 99: expected )
 COV264/GPRNT COMPILED
 COV264/GPRNTPDS REFUSED 136: CURADJ DEFINED(CURPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
-COV264/GPRT REFUSED 27: cross-sections are not Subset G here (G App. D.7.2 item 11)
+COV264/GPRT COMPILED
 COV264/GRAFIT REFUSED 157: %INCLUDE ADMUPINA: no such text
 COV264/GREPLAY COMPILED
 COV264/GRLOG COMPILED
@@ -536,7 +536,7 @@ COV264/MATMULT COMPILED
 COV264/MCHASAR COMPILED
 COV264/MEMLIST REFUSED 2: OPTIMIZE is not a statement
 COV264/MERGSMF REFUSED 95: expected = in DO
-COV264/MESMER REFUSED 26: cross-sections are not Subset G here (G App. D.7.2 item 11)
+COV264/MESMER COMPILED
 COV264/MONTHEN COMPILED
 COV264/MTREE REFUSED 80: FIXED takes 2 to 3 arguments
 COV264/NEAT COMPILED
@@ -569,10 +569,10 @@ COV264/PLOT79 REFUSED 29: FORTEP: OPTIONS on a declaration (ASSEMBLER, INTER, RE
 COV264/PLOTA REFUSED 16: DAFILE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PLOTAD REFUSED 15: RETC DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and RETCODE is FIXED BINARY(31) (G App. D.5.2)
 COV264/PLOTHST REFUSED 36: CALL names no procedure
-COV264/PLOTIX REFUSED 54: cross-sections are not Subset G here (G App. D.7.2 item 11)
+COV264/PLOTIX REFUSED 134: the target of an assignment is a variable
 COV264/PLOTMERG COMPILED
 COV264/PLOTSUB REFUSED 5: no END for this group or block
-COV264/PNL REFUSED 91: cross-sections are not Subset G here (G App. D.7.2 item 11)
+COV264/PNL COMPILED
 COV264/POLICY COMPILED
 COV264/POLISH COMPILED
 COV264/POTOPS REFUSED 131: CURADJ DEFINED(CURPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
@@ -837,7 +837,7 @@ COV278/SUMMARY COMPILED
 COV278/VAXTAPE REFUSED 51: LOCATE is not Subset G (G App. D)
 COV278/WRAPUP COMPILED
 COV281/PLOTAB REFUSED 180: expected ; after BEGIN
-COV283/LOG1512 REFUSED 464: cross-sections are not Subset G here (G App. D.7.2 item 11)
+COV283/LOG1512 COMPILED
 COV283/LOG1764 REFUSED 450: LIKE ARRAY: a structure with a REFER (IBM's rule)
 COV284/CURV1 COMPILED
 COV284/CURV2 COMPILED
@@ -856,8 +856,8 @@ COV286/PLWPRH COMPILED
 COV286/PLWREE REFUSED 146: expected a statement
 COV286/VSNFIND COMPILED
 COV290/BATCH REFUSED 150: EXIT takes 2 arguments; 0 given
-COV290/CLRSCN REFUSED 21: SCR is not an array
-COV290/IO3270 REFUSED CLRSCN:21: cross-sections are not Subset G here (G App. D.7.2 item 11) (included at COV290/IO3270:428)
+COV290/CLRSCN REFUSED 21: SCR has 0 dimensions; 2 subscripts given
+COV290/IO3270 COMPILED
 COV290/NUM COMPILED
 COV290/PDUMVS REFUSED 66: expected , or ; in DECLARE (an attribute not known?)
 COV290/PICK COMPILED

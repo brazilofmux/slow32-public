@@ -100,6 +100,7 @@ static Val v_bitmem(int addr, int lenv, int slen);
 static Val to_bits(Val x);
 static Val bit_mem(Val x);
 static int bit_place(int slen, int lenv);
+static int path_dims(Sym *m);
 
 /* --- per function --------------------------------------------------- */
 
@@ -1715,6 +1716,19 @@ static Sym *resolve(Ast *r) {
         }
         if (cnt > 1 && !resolve_quiet) ambiguous(c->s);
         s = f;
+    }
+    {
+        /* A(*): as many asterisks as dimensions */
+        int ns;
+        ns = 0;
+        for (c = r; c; c = c->z) ns += c->nstar;
+        if (ns && ns != path_dims(s)) {
+            char m[200];
+            sprintf(m, "%s has %d dimension%s; %d subscript%s given", s->name, path_dims(s),
+                    path_dims(s) == 1 ? "" : "s", ns, ns == 1 ? "" : "s");
+            if (!resolve_quiet) w_error(m);
+            return NULL;
+        }
     }
     return s;
 }

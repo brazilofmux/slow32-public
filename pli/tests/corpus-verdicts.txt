@@ -56,7 +56,7 @@ Bitmap-1 REFUSED
 Bitmap_Bresenham_s_line_algorithm-1 REFUSED
 Bitmap_Bresenham_s_line_algorithm-2 REFUSED
 Bitmap_Flood_fill-1 REFUSED
-Bitmap_Midpoint_circle_algorithm-1 REFUSED
+Bitmap_Midpoint_circle_algorithm-1 DIFFER
 Bitmap_Read_a_PPM_file-1 BOTH-FAIL
 Bitmap_Write_a_PPM_file-1 REFUSED
 Bitwise_IO-1 REFUSED
@@ -318,7 +318,7 @@ Pangram_checker-1 REFUSED
 Parsing_RPN_calculator_algorithm-1 REFUSED
 Parsing_RPN_to_infix_conversion-1 REFUSED
 Parsing_Shunting_yard_algorithm-1 DIFFER
-Pascal_matrix_generation-1 REFUSED
+Pascal_matrix_generation-1 BOTH-FAIL
 Pascal_matrix_generation-2 REFUSED
 Pascal_matrix_generation-3 REFUSED
 Pascal_s_triangle-1 REFUSED
