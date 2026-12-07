@@ -548,6 +548,11 @@ class Gen:
             ff = lambda e, f=f: pmod(f(e), DMOD)
         once = not leaves.get('used')
         self.ax = None
+        if once and self.plf and tv.name + '(' in t:
+            # G assigns the value once (7.6.3, PROMOTE-AND-CONVERT);
+            # PL/I (F) evaluates it again for each element, so where it
+            # reads the target the two differ: not asked of (F)
+            return None
 
         def run(e, tv=tv, tix=tix, n=n, ff=ff, once=once):
             # no array in it: an element expression, its value once
