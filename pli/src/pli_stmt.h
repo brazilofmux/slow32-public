@@ -3841,6 +3841,60 @@ static void asg_elem(int i, void *p) {
     store_at(elem_at(c->s, i), c->s->ty, c->x, c->s);
 }
 
+/* a structure assigned a scalar (IBM's, beyond G: App. D.7.2 item 12):
+ * the value, evaluated once as for an array, to every element of every
+ * member, the structure's at base (a HIR address) */
+static int sts_members(Sym *st, int base, Val x) {
+    Sym *m;
+    for (m = st->members; m; m = m->sib) {
+        int a;
+        if (m->referk || m->hasref) { w_error("a structure with REFER is assigned by its members here"); return 0; }
+        a = addi(base, m->off);
+        if (m->ty.k == TK_STRUCT) {
+            if (m->ndim) {
+                int i;
+                if (sym_nelem(m) > 4096) { w_error("a scalar to a structure's array of structures this large is not yet taken"); return 0; }
+                for (i = 0; i < sym_nelem(m); i++)
+                    if (!sts_members(m, addi(a, i * m->size), x)) return 0;
+            } else if (!sts_members(m, a, x)) return 0;
+        } else if (m->ndim) {
+            ArrAsg c;
+            c.s = m;
+            c.x = x;
+            m->aggbase = a;
+            m->aggset = 1;
+            elem_loop(nelem_v(m), asg_elem, &c);
+            agg_end(m);
+        } else store_at(a, m->ty, x, m);
+    }
+    return 1;
+}
+
+typedef struct { Sym *s; Val x; } StsCx;
+
+static void sts_elem(int i, void *p) {
+    StsCx *c;
+    c = p;
+    sts_members(c->s, elem_at(c->s, i), c->x);
+}
+
+static void assign_struct_scalar(Sym *ts, int base, Ast *src) {
+    Val x;
+    x = ex(src);
+    wl_line = src->line;
+    if (x.t.k == TK_STRUCT || x.t.k == 0) { w_error("a structure is assigned a structure or a scalar"); return; }
+    if (x.t.k == TK_FIXDEC) dec_addr(&x);
+    if (ts->ndim) {
+        StsCx c;
+        c.s = ts;
+        c.x = x;
+        ts->aggbase = base;
+        ts->aggset = 1;
+        elem_loop(nelem_v(ts), sts_elem, &c);
+        agg_end(ts);
+    } else sts_members(ts, base, x);
+}
+
 static void assign_array(Sym *ts, Ast *tloc, Ast *src) {
     Sym *ss;
     ArrAsg c;
@@ -3855,6 +3909,10 @@ static void assign_array(Sym *ts, Ast *tloc, Ast *src) {
     sa = ss ? base_addr(ss) : -1;
     cur_loc = NULL;
     if (ts->ty.k == TK_STRUCT) {
+        if (!ss && !pl_strict && !whole_struct(src)) {
+            assign_struct_scalar(ts, dst, src);
+            return;
+        }
         if (!ss || !struct_same(ss, ts)) {
             w_error("an array of structures is assigned one described alike in Subset G (G App. D.7.2 item 12)");
             return;
@@ -4917,12 +4975,29 @@ static void w_stmt1(Ast *s) {
             else assign_unspec(s);
             return;
         }
+        addr = -1;
         if (!ref_addr(s->x, &addr, &t, &ts)) {
             Sym *ss;
+            if (ts && ts->kind == SK_VAR && ts->ty.k == TK_STRUCT && path_dims(ts) > 0 && addr >= 0 && !pl_strict &&
+                !whole_struct(s->y) && !whole_array(s->y)) {
+                /* an element of an array of structures, S(2) = 0 */
+                Val x;
+                x = ex(s->y);
+                wl_line = s->line;
+                if (x.t.k == TK_FIXDEC) dec_addr(&x);
+                sts_members(ts, addr, x);
+                return;
+            }
             if (ts && ts->kind == SK_VAR && ts->ty.k == TK_STRUCT && path_dims(ts) == 0) {
                 /* a structure assigned a structure described alike
                  * (G App. D.7.2 item 12): its bytes */
                 ss = whole_struct(s->y);
+                if (!ss && !pl_strict && !whole_array(s->y)) {
+                    cur_loc = s->x->cv;
+                    assign_struct_scalar(ts, base_addr(ts), s->y);
+                    cur_loc = NULL;
+                    return;
+                }
                 if (!ss || !struct_same(ts, ss)) {
                     w_error("a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)");
                     return;

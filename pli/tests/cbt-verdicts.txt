@@ -294,7 +294,7 @@ COV264/ABEPOS REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLE
 COV264/ABEPRS REFUSED 28: cross-sections are not Subset G here (G App. D.7.2 item 11)
 COV264/ABEREP REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEREP:27)
 COV264/ABERGB REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABERGB:3)
-COV264/ABERP REFUSED 137: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
+COV264/ABERP COMPILED
 COV264/ABES REFUSED 7: %INCLUDE MACUSER: no such text
 COV264/ABESCF REFUSED 2: parameter SUBENT is not declared (G App. D.5.2)
 COV264/ABESCG REFUSED 73: expected ;
@@ -664,7 +664,7 @@ COV264/TGSNEWDS REFUSED TGSINIT:34: @ALLOC is not a statement (included at COV26
 COV264/TGSNEWVL REFUSED TGSINIT:34: @ALLOC is not a statement (included at COV264/TGSNEWVL:2)
 COV264/TGSNQA REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
 COV264/TGSREADC REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
-COV264/TGSREST REFUSED 30: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
+COV264/TGSREST COMPILED
 COV264/TGSRESTI COMPILED
 COV264/TGSRESTL REFUSED 6: CARD2 DEFINED(CARD): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and NXTAVLBL is FIXED DECIMAL(7) (G App. D.5.2);
 COV264/TGSTST COMPILED
@@ -872,7 +872,7 @@ COV290/SETUPL REFUSED 6: S99TUPL is not declared (G App. D.5.2)
 COV290/VALID COMPILED
 COV291/MACRO REFUSED 4: expected )
 COV291/PLI REFUSED 13: expected , or ; in DECLARE (an attribute not known?)
-COV292/CHART REFUSED 253: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
+COV292/CHART REFUSED 577: ENTRY is a structure: structure expressions are not Subset G (G App. D.7.2)
 COV293/CALC REFUSED 13: DISPLAY is not Subset G (G App. D)
 COV293/SCANCMS REFUSED 29: expected , or ; in DECLARE (an attribute not known?)
 COV293/SCANNER COMPILED
@@ -880,11 +880,11 @@ COV293/SCANPDS REFUSED 61: DISPLAY is not Subset G (G App. D)
 COV294/DDINFO REFUSED 167: expected )
 COV294/MACROS REFUSED 407: INSTRUCTION DEFINED(LINE): a string overlay is no longer than its base, and INSTRUCTION is 255 bytes, LINE only 1 (G App. D.5.2)
 COV295/VERIFPCR REFUSED PCRCBP:49: expected ) (included at COV295/VERIFPCR:8)
-COV301/ANLZUCB REFUSED 148: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
+COV301/ANLZUCB REFUSED 197: PUT DATA without a data list is not yet taken
 COV301/COMPMEMB REFUSED 113: structure descriptors are not yet taken
 COV301/MSSDUMP COMPILED
 COV301/MSSVOL REFUSED 17: expected , or ; in DECLARE (an attribute not known?)
-COV301/P963P00 REFUSED 378: an array of structures is assigned one described alike in Subset G (G App. D.7.2 item 12)
+COV301/P963P00 REFUSED 428: R941X12: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV301/P963P00A REFUSED 137: SUBSTR is not declared (G App. D.5.2)
 COV301/P963P02 REFUSED 250: R963A30: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV301/P963P10 COMPILED
@@ -898,12 +898,12 @@ COV301/P963P75 REFUSED 499: DISPLAY is not Subset G (G App. D)
 COV301/PANSCAN REFUSED 57: structure descriptors are not yet taken
 COV301/SHOWRAW COMPILED
 COV301/SHOWTRC REFUSED 98: LOCINDEX: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
-COV301/SMFACF2 REFUSED 91: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
+COV301/SMFACF2 REFUSED 448: R941X12: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV301/SMFACFM COMPILED
-COV301/SMFACFPR REFUSED 71: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
+COV301/SMFACFPR REFUSED 251: R941X12: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV301/SMFDSND REFUSED 184: DATTIM: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV301/SMFDSNPR REFUSED 73: DATTIM: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
-COV301/SMFRACF REFUSED 95: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
-COV301/SMFTERM REFUSED 122: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
+COV301/SMFRACF REFUSED 888: R941X12: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
+COV301/SMFTERM REFUSED 386: this takes an array and, optionally, a dimension (G 9.5.4.34)
 COV301/SPACZAP REFUSED 19: expected , or ; in DECLARE (an attribute not known?)
 COV301/TSO049 REFUSED 65: ENCIPH: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
