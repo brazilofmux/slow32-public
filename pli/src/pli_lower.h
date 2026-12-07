@@ -1381,6 +1381,28 @@ static Val v_arith(int v, PTy t) {
 
 static Val v_bit(int v) { return v_arith(v, ty_bit(1)); }
 
+/* PL/I (F)'s built-ins (GC28-8201-4) that pli does not take: written
+ * undeclared they are the built-in to IBM's compilers, so they are
+ * refused by name, not declared an EXTERNAL ENTRY the link step cannot
+ * find */
+static int f_builtin_untaken(const char *nm) {
+    static const char *bif[] = {
+        "ONLOC", "ONCOUNT", "COMPLETION", "STATUS", "PRIORITY",
+        "COMPLEX", "REAL", "IMAG", "CONJG", NULL };
+    int i;
+    for (i = 0; bif[i]; i++)
+        if (strcmp(nm, bif[i]) == 0) return 1;
+    return 0;
+}
+
+static void f_builtin_msg(char *m, const char *nm) {
+    const char *why;
+    why = strcmp(nm, "ONLOC") == 0 ? "" :
+          (strcmp(nm, "ONCOUNT") == 0 || strcmp(nm, "COMPLETION") == 0 || strcmp(nm, "STATUS") == 0 ||
+           strcmp(nm, "PRIORITY") == 0) ? " (a tasking built-in)" : " (COMPLEX data)";
+    sprintf(m, "%s is PL/I (F)'s built-in%s, which pli does not take: declare it ENTRY if it is a procedure of yours", nm, why);
+}
+
 /* --- FIXED DECIMAL values ------------------------------------------ */
 
 static long long pow10ll(int n) {
@@ -2054,12 +2076,20 @@ static Val ex_ref_val(Ast *e) {
                     return r;
                 }
                 if (done) sprintf(m, "%s is not declared: a built-in function is written %s() or declared BUILTIN (G 4.5.4)", e->s, e->s);
+                else if (f_builtin_untaken(e->s)) f_builtin_msg(m, e->s);
                 else sprintf(m, "%s is not declared (G App. D.5.2)", e->s);
                 w_error(m);
                 return v_bad();
             }
             r = builtin(e, &done);
             if (done) return r;
+            if (f_builtin_untaken(e->s)) {
+                /* IBM's would take it as the built-in: never an
+                 * external entry that the link step cannot find */
+                f_builtin_msg(m, e->s);
+                w_error(m);
+                return v_bad();
+            }
             if (!pl_strict) {
                 /* IBM's: a name with arguments, no built-in, is an
                  * external entry by its context */

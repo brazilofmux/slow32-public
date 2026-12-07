@@ -262,7 +262,7 @@ COV264/ABEBLD COMPILED
 COV264/ABEBOOK REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEBOOK:3)
 COV264/ABEBROT REFUSED 18: more than one REFER in a declaration (G 4.7.3 Step 1)
 COV264/ABEC REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABEC:15)
-COV264/ABECD REFUSED 26: WCC DEFINED(WCCB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and WCCB BIT, the overlay
+COV264/ABECD REFUSED 46: RAORDER DEFINED(RAORDEB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and RAORDEB BIT, t
 COV264/ABECHRT REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABECHRT:3)
 COV264/ABECIN REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABECIN:10)
 COV264/ABECMD REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABECMD:31)
@@ -274,18 +274,18 @@ COV264/ABEDAIR COMPILED
 COV264/ABEDBDI REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEDBDI:14)
 COV264/ABEDBDO REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEDBDO:15)
 COV264/ABEDIR REFUSED 8: BUFPADJ DEFINED(BUFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
-COV264/ABEDIS REFUSED ABEPNL:33: cross-sections are not Subset G here (G App. D.7.2 item 11) (included at COV264/ABEDIS:10)
+COV264/ABEDIS REFUSED 24: WRKSBA DEFINED(WRKSBAB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and WRKSBAB is FIXED BINARY(15) (G App. D.5.
 COV264/ABEDSN REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/ABEDSN:12)
 COV264/ABEDSP REFUSED @SBACON:63: SUBSTR(string of 255, 257, 3) is outside the string (included at COV264/ABEDSP:11)
 COV264/ABEFI COMPILED
 COV264/ABEHX REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEHX:9)
 COV264/ABEIMAG REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEIMAG:3)
 COV264/ABEINS COMPILED
-COV264/ABELDD REFUSED 58: DAPARM_HIBIT DEFINED(DAPARM): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(8) (G App. D.5.2); to vie
+COV264/ABELDD REFUSED 83: DAPTRDEF DEFINED(DAPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view DA
 COV264/ABELSP REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABELSP:12)
 COV264/ABELSPP REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABELSPP:25)
 COV264/ABEPDF COMPILED
-COV264/ABEPDS REFUSED 14: BUFPADJ DEFINED(BUFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
+COV264/ABEPDS REFUSED 24: CURADJ DEFINED(CURPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
 COV264/ABEPFN REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEPFN:9)
 COV264/ABEPFO COMPILED
 COV264/ABEPI REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEPI:59)
@@ -320,7 +320,7 @@ COV264/AHMSFAM REFUSED 45: EXEC is not a statement
 COV264/AID REFUSED 32: this assignment is not yet taken
 COV264/ALCASAR COMPILED
 COV264/ARCHDEF COMPILED
-COV264/ARCHIVE REFUSED 39: RET DEFINED(RETB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view RETB's s
+COV264/ARCHIVE REFUSED 41: RETC DEFINED(RETB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and RETB is FIXED BINARY(31) (G App. D.5.2); to v
 COV264/ARCHRSB REFUSED 17: WRKADJ DEFINED(WRKPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
 COV264/ARCHRST COMPILED
 COV264/ARCHSET COMPILED
@@ -378,8 +378,8 @@ COV264/DENT034 COMPILED
 COV264/DENT035 REFUSED 95: expected ;
 COV264/DENT037 REFUSED DENTSUB:559: L: an up-level reference the pre-pass did not see (included at COV264/DENT037:5)
 COV264/DENT038 REFUSED 71: expected ; after BEGIN
-COV264/DENT041 REFUSED DENTPNL:42: WRKADJ DEFINED(WRKPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.
-COV264/DENT044 REFUSED DENTPNL:42: WRKADJ DEFINED(WRKPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.
+COV264/DENT041 REFUSED DENTPNL:46: DFLDADJ DEFINED(DFLDPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App.
+COV264/DENT044 REFUSED DENTPNL:46: DFLDADJ DEFINED(DFLDPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App.
 COV264/DENT046 REFUSED 51: calls through an array of ENTRY values are not yet taken
 COV264/DENT048 REFUSED 180: BIT VARYING is not Subset G (G App. D.5.3)
 COV264/DENT049 REFUSED 219: expected ;
@@ -404,19 +404,19 @@ COV264/DENTAR REFUSED 44: expected ;
 COV264/DENTBCH REFUSED 23: expected ;
 COV264/DENTBLD COMPILED
 COV264/DENTC REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTC:9)
-COV264/DENTCD REFUSED 23: WCC DEFINED(WCCB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and WCCB BIT, the overlay
+COV264/DENTCD REFUSED 43: RAORDER DEFINED(RAORDEB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and RAORDEB BIT, t
 COV264/DENTCI COMPILED
 COV264/DENTCIN COMPILED
 COV264/DENTCMDA REFUSED 1: empty source
 COV264/DENTCMDB REFUSED 6: expected )
 COV264/DENTCMK COMPILED
 COV264/DENTCOLD REFUSED 61: this assignment is not yet taken
-COV264/DENTCP REFUSED 71: DATAPTR: an up-level reference the pre-pass did not see
+COV264/DENTCP REFUSED 69: LOALL DEFINED(BALL): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and BALL BIT, the overl
 COV264/DENTCPR REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTCPR:10)
 COV264/DENTCS COMPILED
-COV264/DENTCT COMPILED
+COV264/DENTCT REFUSED DENTPNL:46: DFLDADJ DEFINED(DFLDPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App.
 COV264/DENTDFN COMPILED
-COV264/DENTDIS REFUSED DENTPNL:33: cross-sections are not Subset G here (G App. D.7.2 item 11) (included at COV264/DENTDIS:10)
+COV264/DENTDIS REFUSED 26: WRKSBA DEFINED(WRKSBAB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and WRKSBAB is FIXED BINARY(15) (G App. D.5.
 COV264/DENTDL COMPILED
 COV264/DENTDSN REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTDSN:10)
 COV264/DENTDSP REFUSED @SBACON:63: SUBSTR(string of 255, 257, 3) is outside the string (included at COV264/DENTDSP:11)
@@ -424,14 +424,14 @@ COV264/DENTDT COMPILED
 COV264/DENTFI COMPILED
 COV264/DENTFSC REFUSED 89: expected ;
 COV264/DENTFSD REFUSED 43: expected ;
-COV264/DENTFSL REFUSED DENTPNL:42: WRKADJ DEFINED(WRKPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.
+COV264/DENTFSL REFUSED DENTPNL:46: DFLDADJ DEFINED(DFLDPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App.
 COV264/DENTFSO REFUSED 54: expected ;
 COV264/DENTFSS REFUSED 45: expected ;
-COV264/DENTFSU REFUSED 37: a string expression of no fixed length to a null descriptor is not yet taken
+COV264/DENTFSU REFUSED 29: SBADDC DEFINED(SBADDR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and SBADDR is FIXED BINARY(15) (G App. D.5.2)
 COV264/DENTGS COMPILED
 COV264/DENTHX COMPILED
 COV264/DENTIN REFUSED 42: the target of an assignment is a variable
-COV264/DENTLDD REFUSED 41: DAPARM_HIBIT DEFINED(DAPARM): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(8) (G App. D.5.2); to vie
+COV264/DENTLDD REFUSED 66: DAPTRDEF DEFINED(DAPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view DA
 COV264/DENTMD COMPILED
 COV264/DENTNC COMPILED
 COV264/DENTOLD REFUSED 437: ATTENTION is not a condition name (G CH84)
@@ -447,17 +447,17 @@ COV264/DENTR COMPILED
 COV264/DENTRF COMPILED
 COV264/DENTRP REFUSED 36: BUFFER: CHARACTER(*) is for parameters
 COV264/DENTRS REFUSED 64: expected ;
-COV264/DENTSCF REFUSED DENTPNL:44: SFLDADJ DEFINED(SFLDPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App.
+COV264/DENTSCF REFUSED DENTPNL:46: DFLDADJ DEFINED(DFLDPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App.
 COV264/DENTSCG REFUSED 73: expected ;
 COV264/DENTSCI REFUSED 40: ECBPRMDF DEFINED(ECBPRM): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and ECBPDH is BIT(1) (G App. D.5.2); to vie
 COV264/DENTSCR COMPILED
 COV264/DENTSI REFUSED 9: FETCH is not a statement
 COV264/DENTSK COMPILED
 COV264/DENTSPF REFUSED 14: calls through an array of ENTRY values are not yet taken
-COV264/DENTSQ COMPILED
+COV264/DENTSQ REFUSED 15: WRKSBA DEFINED(WRKSBAB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and WRKSBAB is FIXED BINARY(15) (G App. D.5.
 COV264/DENTSQL REFUSED 19: FETCH is not a statement
 COV264/DENTSUBA REFUSED 12: no END for this group or block
-COV264/DENTTD COMPILED
+COV264/DENTTD REFUSED DENTPNL:46: DFLDADJ DEFINED(DFLDPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App.
 COV264/DENTTS COMPILED
 COV264/DENTTSO COMPILED
 COV264/DENTTST COMPILED
@@ -465,22 +465,22 @@ COV264/DENTUD COMPILED
 COV264/DENTVTC REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/DENTVTC:8)
 COV264/DENTW COMPILED
 COV264/DENTZA COMPILED
-COV264/DES REFUSED 48: INPUT DEFINED(DATA): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and DATA CHARACTER, the overl
+COV264/DES REFUSED 63: RETB DEFINED(RET): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and RET CHARACTER, the overlay
 COV264/DES1920 COMPILED
 COV264/DES2560 COMPILED
 COV264/DES3440 COMPILED
 COV264/DES3564 COMPILED
-COV264/DESCHAR REFUSED 40: INPUTB DEFINED(DATA): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and DATA CHARACTER, the over
-COV264/DESPLI REFUSED 40: INPUTB DEFINED(DATA): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and DATA CHARACTER, the over
+COV264/DESCHAR REFUSED 55: RETB DEFINED(RET): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and RET CHARACTER, the overlay
+COV264/DESPLI REFUSED 55: RETB DEFINED(RET): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and RET CHARACTER, the overlay
 COV264/DIRCNTCP COMPILED
-COV264/DIRSIZ COMPILED
+COV264/DIRSIZ REFUSED 42: BUFPADJ DEFINED(BUFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
 COV264/DLMNEXT COMPILED
-COV264/DOPDS REFUSED 77: CALL names no procedure
+COV264/DOPDS REFUSED 64: CURADJ DEFINED(CURPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
 COV264/DOW COMPILED
 COV264/DSIZESB COMPILED
 COV264/DSNCNT COMPILED
 COV264/DSNINTF REFUSED 108: FETCH is not a statement
-COV264/DUMPDSCB REFUSED 22: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view RETCO
+COV264/DUMPDSCB REFUSED 23: RETC DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and RETCODE is FIXED BINARY(31) (G App. D.5.2)
 COV264/DUMPSTR REFUSED 112: PTRFIX DEFINED(WORDPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2);
 COV264/ELAPTME COMPILED
 COV264/ELAPTMS COMPILED
@@ -489,8 +489,8 @@ COV264/EXCPCNT COMPILED
 COV264/EXPANP REFUSED 40: S DEFINED W POSITION: both strings of one class, the defined no longer (SC26-3114 "POSITION")
 COV264/FAMPDSR REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/FAMPDSR:11)
 COV264/FAMPLOT REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/FAMPLOT:13)
-COV264/FDRSUB REFUSED 16: BUFADJ DEFINED(BUFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
-COV264/FINDDCB REFUSED 44: CVTADJ DEFINED(CVTPTRPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2);
+COV264/FDRSUB REFUSED 18: WRKADJ DEFINED(WRKPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
+COV264/FINDDCB REFUSED 52: DCBADJ DEFINED(DCBPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
 COV264/FIX3800 REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/FIX3800:2)
 COV264/FNDASAR COMPILED
 COV264/FORMFED REFUSED @HEXCHAR:42: expected ; after a preprocessor assignment (included at COV264/FORMFED:3)
@@ -504,7 +504,7 @@ COV264/GPDS REFUSED 37: PTRADJ DEFINED(PTRWRK): a variable is DEFINED on one des
 COV264/GPPP REFUSED 102: expected )
 COV264/GPPPOLD REFUSED 99: expected )
 COV264/GPRNT COMPILED
-COV264/GPRNTPDS REFUSED 370: BUFPADJ DEFINED(BUFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2);
+COV264/GPRNTPDS REFUSED 136: CURADJ DEFINED(CURPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
 COV264/GPRT REFUSED 27: cross-sections are not Subset G here (G App. D.7.2 item 11)
 COV264/GRAFIT REFUSED 157: %INCLUDE ADMUPINA: no such text
 COV264/GREPLAY COMPILED
@@ -517,15 +517,15 @@ COV264/HSUASAR REFUSED 23: UNSPEC of this value is not yet taken
 COV264/INTRDR COMPILED
 COV264/INVERSE COMPILED
 COV264/IWTCALC COMPILED
-COV264/IWTRPT REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
+COV264/IWTRPT REFUSED SMFMVS:635: SMF26ADJ3 DEFINED(SMF26PTR3): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
 COV264/JCLRETR COMPILED
-COV264/JOBCK REFUSED 67: CVTADJ DEFINED(CVTPTRPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2);
-COV264/LISTDD REFUSED 165: DAPARM_HIBIT DEFINED(DAPARM): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(8) (G App. D.5.2); to vi
+COV264/JOBCK REFUSED 93: ZEROADJ DEFINED(ZERO): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
+COV264/LISTDD REFUSED 182: DAPTRDEF DEFINED(DAPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view D
 COV264/LISTDSN REFUSED 11: %INCLUDE RLBINPUT: no such text
 COV264/LISTRF REFUSED 3: %INCLUDE PDEDCL: no such text
-COV264/LISTRFM REFUSED 8: RETCODC DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and RETCODE is FIXED BINARY(31) (G App. D.5.
+COV264/LISTRFM REFUSED 26: WKAREA3 DEFINED(WKAREA): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and YYREF is BIT(8) (G App. D.5.2); to view
 COV264/LISTVOL REFUSED 7: %INCLUDE RLBINPUT: no such text
-COV264/LISTVTOC REFUSED 218: BKEY DEFINED(KEY): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and KEY CHARACTER, the overlay
+COV264/LISTVTOC REFUSED 340: ECCHHA DEFINED(ECHA): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and ECCA is FIXED BINARY(15) (G App. D.5.2); t
 COV264/LOCDSN REFUSED 87: %INCLUDE CTGPL: no such text
 COV264/LOGPRNT REFUSED 3: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/LOGSCAN REFUSED 7: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
@@ -541,7 +541,7 @@ COV264/MONTHEN COMPILED
 COV264/MTREE REFUSED 80: FIXED takes 2 to 3 arguments
 COV264/NEAT COMPILED
 COV264/NEATER REFUSED 32: LEVELD has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/NEWDSN REFUSED TGSINITT:5: CVTADJ DEFINED(CVTPTRPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App.
+COV264/NEWDSN REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
 COV264/NEWVOLP REFUSED 284: parameter I is not declared (G App. D.5.2)
 COV264/NXTASAR COMPILED
 COV264/OCT REFUSED 10: FD DEFINED(F): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and TOP is FIXED BINARY(15) (G App. D.5.2); to view F'
@@ -549,35 +549,35 @@ COV264/PARSEGP REFUSED 177: KEYWORDS: asterisk bounds are for a parameter (G 2.4
 COV264/PDEMOA REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/PDEMOA:8)
 COV264/PDSSCAN REFUSED 63: SYSPRINT has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PDSXREF REFUSED 63: CALL names no procedure
-COV264/PERF001 REFUSED SMFMVS:633: SMF26ADJ1 DEFINED(SMF26PTR1): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
-COV264/PERF002 REFUSED SMFRMF:544: SMF72WKLA DEFINED(SMF72WKLP): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
+COV264/PERF001 REFUSED SMFMVS:635: SMF26ADJ3 DEFINED(SMF26PTR3): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
+COV264/PERF002 REFUSED SMFMVS:635: SMF26ADJ3 DEFINED(SMF26PTR3): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
 COV264/PERFA REFUSED 1: no END for this group or block
 COV264/PERFB REFUSED 2: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
 COV264/PERFBIG REFUSED 389: FETCH is not a statement
-COV264/PERFVER REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
+COV264/PERFVER REFUSED SMFRMF:546: SMF72PGPA DEFINED(SMF72PGPP): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
 COV264/PHONE REFUSED 7: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PHUPDTA REFUSED 21: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PIL REFUSED 12: TEXT has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PILMAIN REFUSED 6: BDAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PILREST REFUSED 11: BDAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/PILRPT REFUSED 6: BDAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/PLOT REFUSED 115: WRKADJ DEFINED(WRKPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
+COV264/PLOT REFUSED 122: RETC DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and RETCODE is FIXED BINARY(31) (G App. D.5.2
 COV264/PLOT005 REFUSED 39: expected ;
 COV264/PLOT006 REFUSED 44: expected ;
 COV264/PLOT009 REFUSED 36: expected ;
 COV264/PLOT79 REFUSED 29: FORTEP: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV264/PLOTA REFUSED 16: DAFILE has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/PLOTAD REFUSED 14: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view RETCO
+COV264/PLOTAD REFUSED 15: RETC DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and RETCODE is FIXED BINARY(31) (G App. D.5.2)
 COV264/PLOTHST REFUSED 36: CALL names no procedure
 COV264/PLOTIX REFUSED 54: cross-sections are not Subset G here (G App. D.7.2 item 11)
 COV264/PLOTMERG COMPILED
 COV264/PLOTSUB REFUSED 5: no END for this group or block
 COV264/PNL REFUSED 91: cross-sections are not Subset G here (G App. D.7.2 item 11)
 COV264/POLICY COMPILED
-COV264/POLISH REFUSED 173: MAX takes 2 arguments
-COV264/POTOPS REFUSED 125: BUFPADJ DEFINED(BUFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2);
+COV264/POLISH COMPILED
+COV264/POTOPS REFUSED 131: CURADJ DEFINED(CURPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
 COV264/PRNT COMPILED
-COV264/PSTOPO COMPILED
+COV264/PSTOPO REFUSED 46: BUFPADJ DEFINED(BUFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
 COV264/PSTR COMPILED
 COV264/PTRIN REFUSED 38: FIXED BINARY(31) to POINTER: no conversion (G App. D.7.2)
 COV264/QSTR COMPILED
@@ -586,19 +586,19 @@ COV264/REFASAR COMPILED
 COV264/REGRESS COMPILED
 COV264/REP@ REFUSED 47: BUFFER: CHARACTER(*) is for parameters
 COV264/REQCHNG REFUSED 10: a DECLARE has no label (G App. D.1.1)
-COV264/REQDEL REFUSED 8: RET DEFINED(RETB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view RETB's st
+COV264/REQDEL REFUSED 9: REG15 DEFINED(RETB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(8) (G App. D.5.2); to view RETB's s
 COV264/REQRPT1 REFUSED 13: %INCLUDE BBCHG: no such text
 COV264/REQRPT2 COMPILED
 COV264/REQRPT3 COMPILED
 COV264/REQRPT4 REFUSED 99: parameter CYCLE is not declared (G App. D.5.2)
-COV264/REQRPT5 COMPILED
-COV264/RETRIEVE REFUSED 35: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view RETCO
+COV264/REQRPT5 REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
+COV264/RETRIEVE REFUSED 43: PTRFIX DEFINED(CTLGPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
 COV264/RETRIEVO REFUSED 29: %INCLUDE PDEDCL: no such text
 COV264/ROMANS REFUSED 29: NTEST has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/RPT251 REFUSED 8: several targets with an array or a structure among them take a constant here
-COV264/RPUSERID REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
+COV264/RPT251 REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
+COV264/RPUSERID REFUSED 70: ACTADJ DEFINED(ACTPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
 COV264/RPVSPCID REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
-COV264/RSTFLG REFUSED 16: MASK DEFINED(SWOUT): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and SWOUT CHARACTER, the over
+COV264/RSTFLG REFUSED 24: SWITCHES DEFINED(CTLOUT): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and CTLOUT CHARACTER, th
 COV264/SASBIGI COMPILED
 COV264/SASTOP2 REFUSED 34: OUT has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/SASTOPS REFUSED 7: %INCLUDE MACUSER: no such text
@@ -607,27 +607,27 @@ COV264/SBACONV REFUSED 55: SBAWRKB DEFINED(SBAWRK): a variable is DEFINED on one
 COV264/SCALC REFUSED 12: %INCLUDE ADMUPLNB: no such text
 COV264/SCANAPL COMPILED
 COV264/SCANNER COMPILED
-COV264/SCANVTC REFUSED 65: TTD DEFINED(TT): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and TT is FIXED BINARY(31) (G App. D.5.2); to view T
+COV264/SCANVTC REFUSED 72: CCHHR DEFINED(CCHHR1): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and CC is FIXED BINARY(15) (G App. D.5.2); to
 COV264/SCR1920 COMPILED
 COV264/SCR3440 COMPILED
 COV264/SCR3564 COMPILED
 COV264/SCRDEF REFUSED 93: RELEASE is not a statement
 COV264/SCREEN COMPILED
 COV264/SCRMEM COMPILED
-COV264/SCRWRIT REFUSED 73: WCC DEFINED(WCCB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and WCCB BIT, the overlay
-COV264/SENDZAP REFUSED 19: WCC DEFINED(WCCB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and WCCB BIT, the overlay
-COV264/SET@ REFUSED 59: MYHDC DEFINED(MYHD): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and MYHD is POINTER (G App. D.5.2); to view MYHD
+COV264/SCRWRIT REFUSED 313: WCCWRKC DEFINED(WCCWRKB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and WCCWRKB BIT,
+COV264/SENDZAP REFUSED 23: SBAWRKC DEFINED(SBAWRKB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and SBAWRKB is FIXED BINARY(15) (G App. D.5
+COV264/SET@ REFUSED 63: AVCBPTD DEFINED(AVCBPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2);
 COV264/SETASAR COMPILED
-COV264/SETDSN@ REFUSED 86: Q2 DEFINED(Q1): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and QUALEN is FIXED BINARY(15) (G App. D.5.2); to vie
+COV264/SETDSN@ REFUSED 88: Q3 DEFINED(Q1): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and QUALEN is FIXED BINARY(15) (G App. D.5.2); to vie
 COV264/SETFLG REFUSED 30: SWITCHES DEFINED(CTLOUT): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and CTLOUT CHARACTER, th
-COV264/SETTRK REFUSED 4: TRKREC DEFINED(TRACK): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and TRACK BIT, the ove
+COV264/SETTRK REFUSED 214: ICCHAR DEFINED(ICBIN): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and ICBIN is FIXED BINARY(15) (G App. D.5.2);
 COV264/SETTRKI REFUSED 401: expected ;
 COV264/SETUP REFUSED 26: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view RETCO
 COV264/SHORTV2 COMPILED
 COV264/SMFEDIT REFUSED 78: %INCLUDE SMF254H: no such text
 COV264/SMFEDIT2 REFUSED 78: %INCLUDE SMF254H: no such text
-COV264/SMFMVSED REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
-COV264/SMFSPLIT REFUSED 207: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
+COV264/SMFMVSED REFUSED 91: ACTADJ DEFINED(ACTPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
+COV264/SMFSPLIT REFUSED 234: OUTCHAR DEFINED(RECEIVE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and RECEIVE is FIXED BINARY(15) (G App. D.
 COV264/SNOBOL REFUSED 142: STORAGE is not a value here
 COV264/SNOFUN REFUSED 46: RETURN with a value in a procedure without RETURNS
 COV264/SNOPRS COMPILED
@@ -643,27 +643,27 @@ COV264/STRIP COMPILED
 COV264/STRIPDOC COMPILED
 COV264/STRPARS COMPILED
 COV264/SUM COMPILED
-COV264/SYM@ REFUSED 83: MYHDC DEFINED(MYHD): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and MYHD is POINTER (G App. D.5.2); to view MYHD
+COV264/SYM@ REFUSED 164: DUMADJ DEFINED(DUMPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
 COV264/SYMB REFUSED 153: structure descriptors are not yet taken
 COV264/SYMBATCH REFUSED 36: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
 COV264/SYSTEM REFUSED 1374: parameter I is not declared (G App. D.5.2)
 COV264/T COMPILED
 COV264/TGSADDA REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
-COV264/TGSCHNGA COMPILED
-COV264/TGSCNTL REFUSED 19: MYRET DEFINED(MYRETB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view MYRE
+COV264/TGSCHNGA REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
+COV264/TGSCNTL REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
 COV264/TGSCNTLA REFUSED 102: DTCK2 DEFINED(DTCK1): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and DTCK1 is FIXED BINARY(31) (G App. D.5.2);
 COV264/TGSCOMPR COMPILED
-COV264/TGSDELA COMPILED
-COV264/TGSDLVL COMPILED
+COV264/TGSDELA REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
+COV264/TGSDLVL REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
 COV264/TGSGPRNT REFUSED 320: an option this record statement does not take
-COV264/TGSGTVL COMPILED
+COV264/TGSGTVL REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
 COV264/TGSIO COMPILED
 COV264/TGSMSGP REFUSED 28: TABSDF DEFINED(MSGPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
 COV264/TGSMSGPA COMPILED
 COV264/TGSNEWDS REFUSED TGSINIT:34: @ALLOC is not a statement (included at COV264/TGSNEWDS:2)
 COV264/TGSNEWVL REFUSED TGSINIT:34: @ALLOC is not a statement (included at COV264/TGSNEWVL:2)
-COV264/TGSNQA COMPILED
-COV264/TGSREADC COMPILED
+COV264/TGSNQA REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
+COV264/TGSREADC REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
 COV264/TGSREST REFUSED 30: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
 COV264/TGSRESTI COMPILED
 COV264/TGSRESTL REFUSED 6: CARD2 DEFINED(CARD): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and NXTAVLBL is FIXED DECIMAL(7) (G App. D.5.2);
@@ -676,9 +676,9 @@ COV264/TIMEOFF COMPILED
 COV264/TITLE COMPILED
 COV264/TITLECP COMPILED
 COV264/TO7371 COMPILED
-COV264/TOP20 REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
-COV264/TOP200 REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
-COV264/TOP50 REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
+COV264/TOP20 REFUSED 14: DUMADJ DEFINED(DUMPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
+COV264/TOP200 REFUSED 14: DUMADJ DEFINED(DUMPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
+COV264/TOP50 REFUSED 14: DUMADJ DEFINED(DUMPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
 COV264/TRANSFER COMPILED
 COV264/TSIZE REFUSED 4: %INCLUDE PDEDCL: no such text
 COV264/TSIZEM REFUSED 18: PTR1ADJ DEFINED(DSCB1PTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2);
@@ -689,16 +689,16 @@ COV264/TSORDRC COMPILED
 COV264/TSOSPMVS REFUSED 68: %INCLUDE BBCHG: no such text
 COV264/TSOSPRPT REFUSED 23: BUFPADJ DEFINED(BUFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
 COV264/TSTFLG REFUSED 17: SWITCHES DEFINED(CTLOUT): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and CTLOUT CHARACTER, th
-COV264/TSTSPCE REFUSED 18: CVTADJ DEFINED(CVTPTRPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2);
+COV264/TSTSPCE REFUSED 40: DSCB4ADJ DEFINED(DSCB4PTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2)
 COV264/TUM COMPILED
-COV264/U0247 REFUSED 25: PTR5ADJ DEFINED(PTR5): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
+COV264/U0247 REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
 COV264/U0251 REFUSED 5: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/UID COMPILED
 COV264/UNCLGDG REFUSED 50: CTLGRET DEFINED(CTLGRETC): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and CTLGRETC CHARACTER,
 COV264/VSPBTC REFUSED 61: NLCHAR DEFINED(NLCHARDF): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and NLCHARDF BIT,
 COV264/VSPBTCH REFUSED 61: NLCHAR DEFINED(NLCHARDF): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and NLCHARDF BIT,
 COV264/VSPCDSC COMPILED
-COV264/VSPCLOG REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
+COV264/VSPCLOG REFUSED SMFMVS:635: SMF26ADJ3 DEFINED(SMF26PTR3): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
 COV264/VSPCTAB REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
 COV264/VSUBSTR COMPILED
 COV264/VTAMIN REFUSED 11: NLCHAR DEFINED(NLCHARDF): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and NLCHARDF BIT,
@@ -821,7 +821,7 @@ COV278/SCR091 REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/SCR092 REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/SCR093 REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/SCR097 COMPILED
-COV278/SCR099 REFUSED 59: ONCHAR is not a value here
+COV278/SCR099 COMPILED
 COV278/SCR150 COMPILED
 COV278/SCR155 COMPILED
 COV278/SCR160 REFUSED 26: an option this record statement does not take
@@ -872,13 +872,13 @@ COV290/SETUPL REFUSED 6: S99TUPL is not declared (G App. D.5.2)
 COV290/VALID COMPILED
 COV291/MACRO REFUSED 4: expected )
 COV291/PLI REFUSED 13: expected , or ; in DECLARE (an attribute not known?)
-COV292/CHART REFUSED 196: ONSOURCE is not declared (G App. D.5.2)
+COV292/CHART REFUSED 253: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
 COV293/CALC REFUSED 13: DISPLAY is not Subset G (G App. D)
 COV293/SCANCMS REFUSED 29: expected , or ; in DECLARE (an attribute not known?)
 COV293/SCANNER COMPILED
 COV293/SCANPDS REFUSED 61: DISPLAY is not Subset G (G App. D)
 COV294/DDINFO REFUSED 167: expected )
-COV294/MACROS REFUSED 550: SVC99: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
+COV294/MACROS REFUSED 407: INSTRUCTION DEFINED(LINE): a string overlay is no longer than its base, and INSTRUCTION is 255 bytes, LINE only 1 (G App. D.5.2)
 COV295/VERIFPCR REFUSED PCRCBP:49: expected ) (included at COV295/VERIFPCR:8)
 COV301/ANLZUCB REFUSED 148: a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)
 COV301/COMPMEMB REFUSED 113: structure descriptors are not yet taken

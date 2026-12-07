@@ -243,7 +243,7 @@ Leap_year-1 REFUSED
 Least_common_multiple-1 REFUSED
 Left_factorials-1 REFUSED
 Letter_frequency-1 BOTH-FAIL
-Levenshtein_distance-1 REFUSED
+Levenshtein_distance-1 DIFFER
 Levenshtein_distance-2 REFUSED
 Literals_Floating_point-1 REFUSED
 Literals_Integer-1 REFUSED

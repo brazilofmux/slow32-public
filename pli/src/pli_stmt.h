@@ -165,6 +165,15 @@ static void poly_body(int i, void *p) {
     store_at(c->pw, c->rt, ex_arith2(T_STAR, pw, c->x), NULL);
 }
 
+/* ANY and ALL's accumulation */
+typedef struct { Sym *s; int acc; PTy bt; int op; } BitAccCx;
+
+static void bitacc_body(int i, void *p) {
+    BitAccCx *c;
+    c = p;
+    store_at(c->acc, c->bt, bit_logic(c->op, load_at(c->acc, c->bt, NULL), load_at(elem_at(c->s, i), c->s->ty, c->s)), NULL);
+}
+
 /* HBOUND LBOUND DIMENSION SUM PROD (G 9.5.4), EVERY SOME: 1 if e is one */
 static int aggregate_bif(Ast *e, Val *r) {
     char *n;
@@ -239,6 +248,32 @@ static int aggregate_bif(Ast *e, Val *r) {
         elem_loop(nelem_v(s), poly_body, &c);
         agg_end(s);
         *r = load_at(c.acc, c.rt, NULL);
+        return 1;
+    }
+    if (strcmp(n, "ANY") == 0 || strcmp(n, "ALL") == 0) {
+        /* PL/I (F)'s ANY and ALL (GC28-8201-4): of an array of bit
+         * strings, the string whose bits are the elements' or-ed (ANY)
+         * or and-ed (ALL); an element is refused, as F refuses it
+         * (IEM1058I) */
+        BitAccCx c;
+        if (pl_strict) { w_error("ANY and ALL are PL/I (F)'s, not Subset G's (EVERY and SOME are G's)"); *r = v_bad(); return 1; }
+        if (!e->hasargs || nargs_of(e) != 1) { w_error("ANY and ALL take one argument, a bit string array"); *r = v_bad(); return 1; }
+        if (!(s = whole_array(e->args)) || s->ty.k != TK_BIT || s->ty.len < 0 || len_dyn(s)) {
+            w_error("ANY and ALL take an array of bit strings of a constant length");
+            *r = v_bad();
+            return 1;
+        }
+        c.s = s;
+        c.op = n[1] == 'N' ? T_OR : T_AND;
+        c.bt = ty_bit(s->ty.len);
+        c.acc = frame_alloc((s->ty.len + 7) / 8 > 4 ? (s->ty.len + 7) / 8 : 4, 4);
+        agg_begin(s);
+        /* ANY from zeros; ALL from the first element (and-ed again) */
+        if (c.op == T_OR) store_at(c.acc, c.bt, v_bit(iconst(0)), NULL);
+        else store_at(c.acc, c.bt, load_at(elem_at(s, iconst(0)), s->ty, s), NULL);
+        elem_loop(nelem_v(s), bitacc_body, &c);
+        agg_end(s);
+        *r = load_at(c.acc, c.bt, NULL);
         return 1;
     }
     if (strcmp(n, "EVERY") == 0 || strcmp(n, "SOME") == 0) {
@@ -646,6 +681,55 @@ static Val builtin(Ast *e, int *done) {
         }
         return to_flt(a[0], rt);
     }
+    if ((strcmp(n, "MAX") == 0 || strcmp(n, "MIN") == 0) && e->hasargs && nargs_of(e) > 2) {
+        /* PL/I (F)'s: any number of arguments, MAX(MAX(a,b),c): the
+         * precision rules compose (the most integer digits, the
+         * largest scale; the common float) */
+        Ast *inner, *last, *c, *t, **tail;
+        if (pl_strict) { w_error("MAX and MIN of more than two arguments are PL/I (F)'s, not Subset G's"); return v_bad(); }
+        inner = new_ast(E_REF, e->line);
+        *inner = *e;
+        inner->next = NULL;
+        inner->args = NULL;
+        tail = &inner->args;
+        for (c = e->args; c->next; c = c->next) {
+            t = new_ast(c->k, c->line);
+            *t = *c;
+            t->next = NULL;
+            *tail = t;
+            tail = &t->next;
+        }
+        last = new_ast(c->k, c->line);
+        *last = *c;
+        last->next = NULL;
+        inner->next = last;
+        t = new_ast(E_REF, e->line);
+        *t = *e;
+        t->next = NULL;
+        t->args = inner;
+        return builtin(t, done);
+    }
+    if (strcmp(n, "PRECISION") == 0 || strcmp(n, "PREC") == 0) {
+        /* PL/I (F)'s PRECISION(x, p[, q]): x of its own base and scale,
+         * at precision (p,q) */
+        PTy rt;
+        int p;
+        if (pl_strict) { w_error("PRECISION is PL/I (F)'s, not Subset G's"); return v_bad(); }
+        if (!bif_args(e, 2, 3, a)) return v_bad();
+        if (a[0].t.k == TK_CHAR) a[0] = char_to_arith(a[0], ty_fixdec(N_FIXDEC, 0));
+        if (!need_arith(&a[0], n)) return v_bad();
+        if (ty_float(a[0].t)) {
+            if (nargs_of(e) == 3) { w_error("q is for a fixed value (GC28-8201-4 PRECISION)"); return v_bad(); }
+            if (!bif_prec(a[1], &p)) return v_bad();
+            rt = a[0].t;
+            if (p < 1 || p > (ty_bin(rt) ? N_FLTBIN : N_FLTDEC)) { w_error("a precision outside 1 to N (G 9.5.2.2.1)"); return v_bad(); }
+            rt.p = p;
+            return to_flt(a[0], rt);
+        }
+        if (nargs_of(e) != 3) { w_error("PRECISION of a fixed value takes p and q, as PL/I (F)'s does (IEM1061I)"); return v_bad(); }
+        if (!bif_pq(e, a, 1, a[0].t.k, a[0].t, &rt)) return v_bad();
+        return fix_to(a[0], rt);
+    }
     if (strcmp(n, "MOD") == 0 || strcmp(n, "MAX") == 0 || strcmp(n, "MIN") == 0) {
         int k; PTy x; PTy y; PTy r;
         if (!bif_args(e, 2, 2, a) || !need_arith(&a[0], n) || !need_arith(&a[1], n)) return v_bad();
@@ -819,6 +903,20 @@ static Val builtin(Ast *e, int *done) {
         k = n[0] == 'D' ? TK_FIXDEC : n[0] == 'B' ? TK_FIXBIN : a[0].t.k;
         if (!bif_pq(e, a, 1, k, ty_conv_fixed(a[0].t, k), &r)) return v_bad();
         return fix_to(a[0], r);
+    }
+    if (strcmp(n, "ONCHAR") == 0) {
+        /* PL/I (F)'s: the character of ONSOURCE that the conversion
+         * failed at, CHARACTER(1); a blank outside a CONVERSION ON-unit */
+        Val r;
+        int lp;
+        if (pl_strict) { w_error("ONCHAR is PL/I (F)'s, not Subset G's"); return v_bad(); }
+        if (e->hasargs && e->args) { w_error("this built-in takes no arguments"); return v_bad(); }
+        memset(&r, 0, sizeof(r));
+        r.t = ty_char(-1, 0);
+        lp = frame_alloc(4, 4);
+        r.v = call1("pli_onchar", lp);
+        r.len = hi_emit(HI_LOAD, TY_INT, lp, -1, 0, NULL);
+        return r;
     }
     if (strcmp(n, "ONCODE") == 0 || strcmp(n, "ONSOURCE") == 0 || strcmp(n, "ONFILE") == 0 ||
         strcmp(n, "ONKEY") == 0) {
@@ -1839,7 +1937,17 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
                     if (ty_fixed(x.t)) x = to_char_val(x);
                     else { w_error("this argument to CHARACTER(*) is not yet taken (P2)"); x = v_bad(); }
                 }
-                slots[ns++] = x.v;
+                if (ps->ty.var) {
+                    /* CHARACTER(*) VARYING: a VARYING dummy (G 6.4.7),
+                     * its length prefix and the characters, its maximum
+                     * length theirs */
+                    int t;
+                    t = dyn_alloc(addi(x.len, 2));
+                    hi_emit(HI_STORE, TY_SHORT, t, x.len, 0, NULL);
+                    call3("memmove", addi(t, 2), x.v, x.len);
+                    slots[ns++] = t;
+                } else
+                    slots[ns++] = x.v;
                 slots[ns++] = x.len;
             } else {
                 int t;
@@ -4774,19 +4882,27 @@ static void w_stmt1(Ast *s) {
             call3("pli_set_pageno", f, to_int(x), iconst(pl_rtline(s->line)));
             return;
         }
-        if (s->x->k == E_REF && strcmp(s->x->s, "ONSOURCE") == 0 && !s->x->args && !s->x->z && !s->x->cv &&
-            ((s->x->hasargs && !lookup(cur_env, "ONSOURCE")) ||
-             (lookup(cur_env, "ONSOURCE") && lookup(cur_env, "ONSOURCE")->kind == SK_BUILTIN))) {
-            /* ONSOURCE() undeclared, or ONSOURCE declared BUILTIN (G 4.5.4) */
+        if (s->x->k == E_REF && (strcmp(s->x->s, "ONSOURCE") == 0 || strcmp(s->x->s, "ONCHAR") == 0) &&
+            !s->x->args && !s->x->z && !s->x->cv &&
+            ((s->x->hasargs && !lookup(cur_env, s->x->s)) ||
+             (!pl_strict && !lookup(cur_env, s->x->s)) ||
+             (lookup(cur_env, s->x->s) && lookup(cur_env, s->x->s)->kind == SK_BUILTIN))) {
+            /* ONSOURCE() undeclared, or ONSOURCE declared BUILTIN (G 4.5.4);
+             * IBM's: ONSOURCE alone, and PL/I (F)'s ONCHAR */
             /* ONSOURCE() as a pseudo-variable (G 7.6.4.2): the value as
-             * characters, to ONSOURCE's length */
+             * characters, to ONSOURCE's length; ONCHAR: its first
+             * character, in the place of the one that failed */
+            int och;
+            och = s->x->s[2] == 'C';
+            if (och && pl_strict) { w_error("ONCHAR is PL/I (F)'s, not Subset G's"); return; }
             x = ex(s->y);
             wl_line = s->line;
             if (x.t.k != TK_CHAR) {
                 if (ty_arith(x.t) || x.t.k == TK_BIT) x = to_char_val(x);
-                else { w_error("ONSOURCE is assigned a value convertible to characters"); return; }
+                else { w_error(och ? "ONCHAR is assigned a value convertible to characters"
+                                   : "ONSOURCE is assigned a value convertible to characters"); return; }
             }
-            call3("pli_onsource_set", x.v, x.len, iconst(pl_rtline(s->line)));
+            call3(och ? "pli_onchar_set" : "pli_onsource_set", x.v, x.len, iconst(pl_rtline(s->line)));
             return;
         }
         if (pseudo_target(s->x)) {
@@ -5066,6 +5182,31 @@ static void defined_refused(Sym *s, Sym *bs, int nb) {
              "storage another way, declare %s BASED(ADDR(%s))",
              s->name, bs->name, why, bs->name, s->name, bs->name);
     pl_error_at(s->line, m);
+}
+
+/* a DEFINED variable checked as its procedure is lowered, used or not
+ * (PL/I (F) refuses it at the DECLARE, IEM0152I): simple defining or a
+ * string overlay; what defined_addr says of a base DEFINED or BASED,
+ * or of POSITION, it says at a use */
+static void defined_check(Sym *s) {
+    Ast *r;
+    Sym *bs;
+    Blk *save;
+    int simple, nb;
+    r = s->at ? s->at->defref : NULL;
+    if (!r || s->at->pos || s->defbad) return;
+    save = cur_env;
+    cur_env = s->blk;
+    resolve_quiet = 1;
+    bs = resolve(r);
+    resolve_quiet = 0;
+    cur_env = save;
+    if (!bs || major_of(bs)->sc == SC_DEFINED || major_of(bs)->sc == SC_BASED) return;
+    simple = s->ty.k == TK_STRUCT ? (bs->ty.k == TK_STRUCT && struct_same(s, bs)) : same_type(s->ty, bs->ty);
+    if (simple && s->ndim != (r->hasargs ? 0 : bs->ndim)) simple = 0;
+    nb = r->hasargs ? (bs->ty.k == TK_STRUCT ? bs->size : ty_bytes(bs->ty)) : sym_bytes(bs);
+    if (!simple && !(str_class(s) && str_class(s) == str_class(bs) && sym_bytes(s) <= nb))
+        defined_refused(s, bs, nb);
 }
 
 /* DEFINED (G 4.x; App. D.5.2): the base reference's address, read in
@@ -5350,6 +5491,14 @@ static void assign_params(int n) {
 static void lower_proc(Node *fn, Ast *proc) {
     cur_proc = proc;
     cur_env = proc->blk;
+    {
+        Blk *b;
+        Sym *l;
+        for (b = blk_all; b; b = b->allnext)
+            if (b->proc == proc)
+                for (l = b->syms; l; l = l->next)
+                    if (l->sc == SC_DEFINED && !l->parent) defined_check(l);
+    }
     fn->nparams = proc_params(proc);
     assign_params(fn->nparams);
     cur_up = -1;
