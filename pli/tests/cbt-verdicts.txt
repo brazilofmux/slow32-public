@@ -712,7 +712,7 @@ COV276/CMPFLD0 REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV276/GETSTMT REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV278/ABORT REFUSED 13: ONLOC is not a value here
 COV278/BEGIN1 COMPILED
-COV278/BEGIN2 REFUSED 32: HEAD names more than one member here: qualify it (G 4.x)
+COV278/BEGIN2 REFUSED 59: FILE( ) names no file
 COV278/CDATE COMPILED
 COV278/DEFAP COMPILED
 COV278/DEFBX COMPILED
@@ -722,7 +722,7 @@ COV278/DEFCW COMPILED
 COV278/DEFDM COMPILED
 COV278/DEFEF REFUSED 33: an option this record statement does not take
 COV278/DEFFN REFUSED 24: INITIAL on a member with REFER is not yet taken
-COV278/DEFHD REFUSED 11: HEAD names more than one member here: qualify it (G 4.x)
+COV278/DEFHD REFUSED 23: this takes an array and, optionally, a dimension (G 9.5.4.34)
 COV278/DEFHN REFUSED 24: INITIAL on a member with REFER is not yet taken
 COV278/DEFHY COMPILED
 COV278/DEFIF COMPILED
@@ -745,12 +745,12 @@ COV278/EJECT REFUSED 42: FILE( ) names no file
 COV278/ENGLISH COMPILED
 COV278/FORMAT COMPILED
 COV278/GETCHAR COMPILED
-COV278/GETCW REFUSED 78: IN names more than one member here: qualify it (G 4.x)
-COV278/GETTEXT REFUSED 44: OJ names more than one member here: qualify it (G 4.x)
+COV278/GETCW REFUSED 299: FILE( ) names no file
+COV278/GETTEXT COMPILED
 COV278/GOTO REFUSED 17: an option this record statement does not take
 COV278/IMBED REFUSED 68: an option this record statement does not take
 COV278/INPUT REFUSED 39: FILE( ) names no file
-COV278/JUSTIFY REFUSED 6: IN names more than one member here: qualify it (G 4.x)
+COV278/JUSTIFY COMPILED
 COV278/KEEPER COMPILED
 COV278/KEEPOUT COMPILED
 COV278/KWIC REFUSED 97: LOCATE is not Subset G (G App. D)
@@ -759,14 +759,14 @@ COV278/NO1620S REFUSED 29: SORTIN has no data type: Subset G declares every name
 COV278/OUTPUT REFUSED 40: LOCATE is not Subset G (G App. D)
 COV278/PROMPT COMPILED
 COV278/PUTBX COMPILED
-COV278/PUTIX REFUSED 11: IN names more than one member here: qualify it (G 4.x)
+COV278/PUTIX COMPILED
 COV278/PUTTB COMPILED
-COV278/PUTTC REFUSED 16: HEAD names more than one member here: qualify it (G 4.x)
+COV278/PUTTC REFUSED 16: HEAD names more than one member here: qualify it (GC28-8201-4 Chapter 7)
 COV278/PUTTT COMPILED
 COV278/PUTUS COMPILED
 COV278/ROMAN COMPILED
-COV278/SCR003 REFUSED 78: IN names more than one member here: qualify it (G 4.x)
-COV278/SCR005 REFUSED 36: OJ names more than one member here: qualify it (G 4.x)
+COV278/SCR003 REFUSED 296: FILE( ) names no file
+COV278/SCR005 COMPILED
 COV278/SCR006 COMPILED
 COV278/SCR007 COMPILED
 COV278/SCR008 COMPILED
@@ -780,12 +780,12 @@ COV278/SCR021 COMPILED
 COV278/SCR022 COMPILED
 COV278/SCR023 COMPILED
 COV278/SCR024 COMPILED
-COV278/SCR026 REFUSED 10: RC names more than one member here: qualify it (G 4.x)
-COV278/SCR028 REFUSED 33: IN names more than one member here: qualify it (G 4.x)
+COV278/SCR026 REFUSED 10: RC names more than one member here: qualify it (GC28-8201-4 Chapter 7)
+COV278/SCR028 COMPILED
 COV278/SCR029 COMPILED
 COV278/SCR030 COMPILED
-COV278/SCR031 REFUSED 7: OJ names more than one member here: qualify it (G 4.x)
-COV278/SCR033 REFUSED 13: IN names more than one member here: qualify it (G 4.x)
+COV278/SCR031 COMPILED
+COV278/SCR033 COMPILED
 COV278/SCR035 COMPILED
 COV278/SCR036 COMPILED
 COV278/SCR038 REFUSED 13: FILE( ) names no file
@@ -793,7 +793,7 @@ COV278/SCR040 COMPILED
 COV278/SCR041 COMPILED
 COV278/SCR042 COMPILED
 COV278/SCR043 COMPILED
-COV278/SCR044 REFUSED 27: IN names more than one member here: qualify it (G 4.x)
+COV278/SCR044 REFUSED 35: HEAD names more than one member here: qualify it (GC28-8201-4 Chapter 7)
 COV278/SCR045 REFUSED 60: CHARACTER(1000) VARYING to POINTER: no conversion (G App. D.7.2)
 COV278/SCR046 REFUSED 41: HEAD is an array: array expressions are not Subset G (G App. D.7.2 item 11)
 COV278/SCR049 COMPILED
@@ -803,19 +803,19 @@ COV278/SCR052 COMPILED
 COV278/SCR053 COMPILED
 COV278/SCR055 COMPILED
 COV278/SCR056 COMPILED
-COV278/SCR058 REFUSED 6: IN names more than one member here: qualify it (G 4.x)
+COV278/SCR058 COMPILED
 COV278/SCR059 COMPILED
 COV278/SCR060 COMPILED
 COV278/SCR069 REFUSED 57: POINTER and CHARACTER(0) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
 COV278/SCR072 REFUSED 20: FILE( ) names no file
-COV278/SCR073 REFUSED 11: HEAD names more than one member here: qualify it (G 4.x)
+COV278/SCR073 REFUSED 23: this takes an array and, optionally, a dimension (G 9.5.4.34)
 COV278/SCR074 REFUSED 42: LOCATE is not Subset G (G App. D)
-COV278/SCR075 REFUSED 16: HEAD names more than one member here: qualify it (G 4.x)
+COV278/SCR075 REFUSED 16: HEAD names more than one member here: qualify it (GC28-8201-4 Chapter 7)
 COV278/SCR076 REFUSED 65: INITIAL on a member with REFER is not yet taken
-COV278/SCR077 REFUSED 8: HEAD names more than one member here: qualify it (G 4.x)
+COV278/SCR077 REFUSED 8: HEAD names more than one member here: qualify it (GC28-8201-4 Chapter 7)
 COV278/SCR078 COMPILED
 COV278/SCR079 COMPILED
-COV278/SCR080 REFUSED 7: SP names more than one member here: qualify it (G 4.x)
+COV278/SCR080 COMPILED
 COV278/SCR081 COMPILED
 COV278/SCR091 REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/SCR092 REFUSED 2: parameter LINX is not declared (G App. D.5.2)
@@ -832,7 +832,7 @@ COV278/SCR333 COMPILED
 COV278/SCR345 COMPILED
 COV278/SCR400 COMPILED
 COV278/SCR701 COMPILED
-COV278/SCR702 REFUSED 11: IN names more than one member here: qualify it (G 4.x)
+COV278/SCR702 COMPILED
 COV278/SUMMARY COMPILED
 COV278/VAXTAPE REFUSED 51: LOCATE is not Subset G (G App. D)
 COV278/WRAPUP COMPILED
