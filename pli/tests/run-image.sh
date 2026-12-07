@@ -17,4 +17,8 @@ done
 export S32_PLI="$X/pli" S32_LIBPLI="$X/libpli.s32o"
 export S32_AS="$B/slow32asm" S32_LD="$B/s32-ld" S32_RT=/opt/slow32/lib
 export EMU="${EMU:-$(command -v slow32-dbt)}"
+# the statement-number checks build the source tree with the host's C
+# compiler (pli370's hooks): not the installed compiler, and the image
+# has no C compiler
+export PLI_NO_HOST_BUILD=1
 exec "$(cd "$(dirname "$0")" && pwd)/run-tests.sh" "$@"

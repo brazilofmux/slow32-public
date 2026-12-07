@@ -139,7 +139,11 @@ fi
 # number held to NAME.fstno, taken from F's listing of NAME.pli
 if [ $# -eq 0 ]; then
     echo "statement numbers:"
-    if ! ${CC:-cc} -O1 -w -I"$PDIR/../fortran/src" -I"$PDIR/src" -DPLI_STMT_HOOK -DPLI_MSG_HOOK \
+    if [ -n "${PLI_NO_HOST_BUILD:-}" ]; then
+        # run-image.sh: the image has no C compiler, and this builds the
+        # source tree, not the compiler the image installs
+        echo "  the hooks build:             SKIP (a host build of the source; PLI_NO_HOST_BUILD)"
+    elif ! ${CC:-cc} -O1 -w -I"$PDIR/../fortran/src" -I"$PDIR/src" -DPLI_STMT_HOOK -DPLI_MSG_HOOK \
             -DPLI_REF_HOOK -o "$W/plihook" "$HERE/stmtno/hookbuild.c" -lm 2>"$W/hook.err"; then
         report "the hooks build" 1 "$(head -1 "$W/hook.err")"
     else
