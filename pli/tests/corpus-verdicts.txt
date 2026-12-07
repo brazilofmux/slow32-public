@@ -38,7 +38,7 @@ Averages_Mean_time_of_day-1 REFUSED
 Averages_Median-1 REFUSED
 Averages_Mode-1 PLI-FAIL
 Averages_Pythagorean_means-1 REFUSED
-Averages_Root_mean_square-1 REFUSED
+Averages_Root_mean_square-1 PLI-ONLY
 Averages_Simple_moving_average-1 REFUSED
 Averages_Simple_moving_average-2 REFUSED
 Babbage_problem-1 AGREE
@@ -112,7 +112,7 @@ Create_a_two_dimensional_array_at_runtime-3 REFUSED
 Create_a_two_dimensional_array_at_runtime-4 REFUSED
 Create_a_two_dimensional_array_at_runtime-5 REFUSED
 Create_an_HTML_table-1 REFUSED
-Cumulative_standard_deviation-1 REFUSED
+Cumulative_standard_deviation-1 PLI-ONLY
 Date_format-1 REFUSED
 Date_format-2 REFUSED
 Date_manipulation-1 REFUSED
@@ -177,7 +177,7 @@ Four_bit_adder-1 BOTH-FAIL
 Function_definition-1 REFUSED
 Function_prototype-1 REFUSED
 Gamma_function-1 REFUSED
-Gaussian_elimination-1 REFUSED
+Gaussian_elimination-1 BOTH-FAIL
 Generate_lower_case_ASCII_alphabet-1 REFUSED
 Generator_Exponential-1 AGREE
 Generic_swap-1 REFUSED
@@ -495,7 +495,7 @@ Variable_size_Set-1 REFUSED
 Variables-1 REFUSED
 Variadic_function-1 REFUSED
 Vector-1 REFUSED
-Vector_products-1 REFUSED
+Vector_products-1 PLI-ONLY
 Vector_products-2 REFUSED
 Vigen_re_cipher-1 REFUSED
 Word_wrap-1 REFUSED

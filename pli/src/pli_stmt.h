@@ -174,6 +174,8 @@ static void bitacc_body(int i, void *p) {
     store_at(c->acc, c->bt, bit_logic(c->op, load_at(c->acc, c->bt, NULL), load_at(elem_at(c->s, i), c->s->ty, c->s)), NULL);
 }
 
+static int ax_has(Ast *e);
+static Val ax_sum(Ast *x, int op);
 /* HBOUND LBOUND DIMENSION SUM PROD (G 9.5.4), EVERY SOME: 1 if e is one */
 static int aggregate_bif(Ast *e, Val *r) {
     char *n;
@@ -204,6 +206,11 @@ static int aggregate_bif(Ast *e, Val *r) {
     if (strcmp(n, "SUM") == 0 || strcmp(n, "PROD") == 0) {
         AccCx c;
         PTy et;
+        if (e->hasargs && nargs_of(e) == 1 && !whole_array(e->args) && !pl_strict && ax_has(e->args)) {
+            /* IBM's: of an array expression, SUM(MOD(A, 7)) */
+            *r = ax_sum(e->args, n[0] == 'S' ? T_PLUS : T_STAR);
+            return 1;
+        }
         if (!e->hasargs || nargs_of(e) != 1 || !(s = whole_array(e->args)) || !ty_arith(s->ty)) {
             w_error("SUM and PROD take an arithmetic array (G 9.5.4.72, .59)");
             *r = v_bad();
@@ -3163,8 +3170,9 @@ static void get_struct(int f, Sym *s, int addr);
  * divides A(1) by itself first).  A computational built-in given an
  * array is applied to each element (GC28-8201-4: "an argument of an
  * arithmetic built-in function may be an element or array
- * expression"), MOD(A, 7) an array; the arguments of anything else
- * are not looked into: SUM(A) is SUM's, F(A) passes the array. */
+ * expression"), MOD(A, 7) an array; SUM and PROD of one
+ * accumulate its elements (ax_sum); the arguments of anything else are
+ * not looked into: F(A) passes the array. */
 
 #define AX_MAX (MAX_DIM * 4)
 
@@ -3428,6 +3436,7 @@ static void w_stmt1(Ast *s);
 #define AX_PUT    1
 #define AX_GET    2
 #define AX_EACH   3   /* fn on each element's address */
+#define AX_VAL    4   /* vfn on each element's value */
 
 typedef struct {
     int mode;
@@ -3436,6 +3445,7 @@ typedef struct {
     int once;
     int f;
     void (*fn)(int, Sym *, void *);
+    void (*vfn)(Val, void *);
     void *cx;
     int slot[AX_MAX];
     AxCx c;
@@ -3466,7 +3476,9 @@ static void ax_loop(AxAsg *a, int k) {
         Ast *t;
         for (j = 0; j < a->c.nf; j++) a->c.idx[j] = hi_emit(HI_LOAD, TY_INT, a->slot[j], -1, 0, NULL);
         t = ax_sub(a->s->x, &a->c);
-        if (a->mode == AX_EACH) {
+        if (a->mode == AX_VAL) {
+            if (!a->c.bad) a->vfn(ex(t), a->cx);
+        } else if (a->mode == AX_EACH) {
             int addr;
             PTy ty;
             Sym *ts;
@@ -3499,6 +3511,75 @@ static void ax_loop(AxAsg *a, int k) {
     hi_emit(HI_STORE, TY_INT, a->slot[k], addi(i, 1), 0, NULL);
     goto_blk(bhead);
     begin_blk(bexit);
+}
+
+/* SUM and PROD of an array expression (IBM's: PL/I (F) takes them):
+ * each element's value accumulated, the first assigned -- the
+ * accumulator's type is known from it -- and none 0 (SUM) or 1 (PROD) */
+static void ax_shape(AxAsg *a, Sym *ts, int *pos, int f);
+typedef struct { int acc; int first; PTy rt; int op; int set; } AxSum;
+
+static void ax_sum_el(Val v, void *p) {
+    AxSum *c;
+    int b1;
+    int b2;
+    int bj;
+    c = p;
+    if (v.t.k == 0) return;
+    if (!need_arith(&v, c->op == T_PLUS ? "SUM" : "PROD")) return;
+    if (!c->set) {
+        PTy et;
+        et = v.t;
+        if (c->op == T_PLUS) c->rt = ty_fixed(et) ? ty_fixed_k(et.k, nmax(et.k), et.q) : et;
+        else c->rt = (ty_fixed(et) && et.q == 0) ? ty_fixed_k(et.k, nmax(et.k), 0) : ty_conv_flt(et, ty_bin(et));
+        c->acc = frame_alloc(ty_bytes(c->rt), 8);
+        c->set = 1;
+    }
+    if (v.t.k == TK_FIXDEC) dec_addr(&v);
+    b1 = hir_new_block();
+    b2 = hir_new_block();
+    bj = hir_new_block();
+    hi_emit(HI_BRC, TY_VOID, hi_emit(HI_LOAD, TY_INT, c->first, -1, 0, NULL), b1, b2, NULL);
+    begin_blk(b1);
+    store_at(c->acc, c->rt, v, NULL);
+    hi_emit(HI_STORE, TY_INT, c->first, iconst(0), 0, NULL);
+    goto_blk(bj);
+    begin_blk(b2);
+    store_at(c->acc, c->rt, ex_arith2(c->op, load_at(c->acc, c->rt, NULL), v), NULL);
+    goto_blk(bj);
+    begin_blk(bj);
+}
+
+static Val ax_sum(Ast *x, int op) {
+    AxAsg a;
+    AxSum c;
+    Sym *s;
+    int pos[AX_MAX];
+    int f;
+    int b1;
+    int bj;
+    memset(&a, 0, sizeof(a));
+    memset(&c, 0, sizeof(c));
+    f = ax_first(x, &s, pos);
+    a.mode = AX_VAL;
+    a.s = new_ast(S_ASSIGN, x->line);
+    a.s->x = x;
+    ax_shape(&a, s, pos, f);
+    c.op = op;
+    c.first = frame_alloc(4, 4);
+    hi_emit(HI_STORE, TY_INT, c.first, iconst(1), 0, NULL);
+    a.vfn = ax_sum_el;
+    a.cx = &c;
+    ax_loop(&a, 0);
+    if (!c.set || a.c.bad) return v_bad();
+    b1 = hir_new_block();
+    bj = hir_new_block();
+    hi_emit(HI_BRC, TY_VOID, hi_emit(HI_LOAD, TY_INT, c.first, -1, 0, NULL), b1, bj, NULL);
+    begin_blk(b1);
+    store_at(c.acc, c.rt, v_deck(op == T_PLUS ? 0 : 1, ty_fixdec(1, 0)), NULL);
+    goto_blk(bj);
+    begin_blk(bj);
+    return load_at(c.acc, c.rt, NULL);
 }
 
 /* the loop's dimensions: those of ts the free ones of a reference to
