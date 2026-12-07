@@ -234,6 +234,8 @@ struct Sym {
     int   lidx;          /* a label reached by longjmp: its number (1..), else 0 */
     int   size;          /* one element's bytes (a structure: laid out) */
     int   align;
+    int   dwoff;         /* a structure: its start's offset from a
+                          * doubleword boundary in IBM's mapping */
     /* CONTROLLED (beyond G): the run time keeps each generation with a
      * header -- the generation below it, then every dimension's lower
      * bound and extent, then a string's length -- and the variable's
@@ -1379,40 +1381,128 @@ static int own_nelem(Sym *s) {
     return n;
 }
 
-/* Members laid out in order, each at its own alignment (a structure's
- * the widest of its members'; a union's members all at 0), the size
- * rounded to the alignment so that arrays of it stay aligned.  The
- * storage of a structure is not G's to fix; this is S/370's habit. */
+/* UNALIGNED in effect for a member: its own ALIGNED or UNALIGNED, else
+ * the nearest containing structure's, else the default -- UNALIGNED
+ * for strings and pictures, ALIGNED for the rest (GC28-8201-4) */
+static int mem_unaligned(Sym *m) {
+    Sym *x;
+    for (x = m; x; x = x->parent)
+        if (x->at && (x->at->has & (AT_ALIGNED | AT_UNALIGNED))) return (x->at->has & AT_UNALIGNED) != 0;
+    return m->ty.k == TK_CHAR || m->ty.k == TK_BIT || m->ty.k == TK_PIC;
+}
+
+/* a member element's alignment in a structure, IBM's (GC28-8201-4
+ * Figures K-1, K-2): halfword FIXED BINARY(15), fullword the longer and
+ * short floats, doubleword the long, byte the rest; UNALIGNED takes
+ * arithmetic data and strings to the byte (pointers, files, labels,
+ * entries, areas and events cannot be unaligned).  A VARYING string
+ * ALIGNED is halfword, as the Optimizer has it: its length prefix */
+static int mem_align(Sym *m) {
+    PTy t;
+    int un;
+    t = m->ty;
+    un = mem_unaligned(m);
+    switch (t.k) {
+    case TK_FIXBIN: return un ? 1 : t.p <= 15 ? 2 : 4;
+    case TK_FLTBIN: return un ? 1 : t.p > 21 ? 8 : 4;
+    case TK_FLTDEC: return un ? 1 : t.p > 6 ? 8 : 4;
+    case TK_FIXDEC: case TK_BIT: case TK_PIC: return 1;
+    case TK_CHAR: return t.var && !un ? 2 : 1;
+    default: return ty_align(t);
+    }
+}
+
+/* G leaves a structure's layout to the implementation; pli maps it as
+ * IBM's compilers do (GC28-8201-4 Section K, "Structure Mapping"; the
+ * Optimizer and PL/I for MVS & VM the same), so that a record or a
+ * control block a PL/I (F) program shares has the same offsets.  Minor
+ * structures first, each then a unit of known length, alignment and
+ * offset from a doubleword boundary; a structure's members are combined
+ * in pairs: the next member at the first position after the unit that
+ * its alignment (and, a minor structure, its offset) allows, and the
+ * unit shifted toward it as far as the unit's own alignment allows, so
+ * that the padding between members is the least.  A structure's length
+ * is its members' and the padding between them; dimensioned, each
+ * element is padded to its alignment, so that every element has the
+ * same offset.  Differences from PL/I (F)'s: a VARYING string keeps its
+ * two-byte length in its storage, as the Optimizer's does (F keeps it
+ * in a descriptor), and an UNALIGNED bit string takes whole bytes.  A
+ * structure holding REFER is laid out in order, each member at its
+ * alignment, as lay_walk finds offsets at run time. */
 static void struct_layout(Sym *s) {
     Sym *m;
-    int off;
+    Sym *maj;
     int al;
-    int max;
     if (s->ty.k != TK_STRUCT) {
         s->size = ty_bytes(s->ty);
-        s->align = ty_align(s->ty);
+        s->align = s->parent ? mem_align(s) : ty_align(s->ty);
         if (s->size < 1) s->size = 1;
+        s->dwoff = 0;
         return;
     }
-    off = 0;
+    for (maj = s; maj->parent; maj = maj->parent) ;
+    for (m = s->members; m; m = m->sib) struct_layout(m);
     al = 1;
-    max = 0;
-    for (m = s->members; m; m = m->sib) {
-        int sz;
-        struct_layout(m);
-        if (m->align > al) al = m->align;
-        sz = m->referk ? 0 : m->size * own_nelem(m);   /* REFER: the generation's */
-        if (s->isunion) {
-            m->off = 0;
-            if (sz > max) max = sz;
-        } else {
-            off = align_up(off, m->align);
-            m->off = off;
-            off = off + sz;
+    if (s->isunion || maj->refm) {
+        int off;
+        int max;
+        off = 0;
+        max = 0;
+        for (m = s->members; m; m = m->sib) {
+            int sz;
+            if (m->align > al) al = m->align;
+            sz = m->referk ? 0 : m->size * own_nelem(m);   /* REFER: the generation's */
+            if (s->isunion) {
+                m->off = 0;
+                if (sz > max) max = sz;
+            } else {
+                off = align_up(off, m->align);
+                m->off = off;
+                off = off + sz;
+            }
         }
+        s->align = al;
+        s->dwoff = 0;
+        s->size = align_up(s->isunion ? max : off, al);
+    } else {
+        /* the pairing: positions in a model of doublewords (begin and
+         * end of the unit, ub and ue); a member's off is its position
+         * until the unit's start is known */
+        int ub, ue;
+        ub = ue = 0;
+        for (m = s->members; m; m = m->sib) {
+            int sz;
+            sz = m->size * own_nelem(m);
+            if (m == s->members) {
+                ub = m->ty.k == TK_STRUCT ? m->dwoff : 0;
+                m->off = ub;
+                ue = ub + sz;
+                al = m->align;
+            } else {
+                int p;
+                int sh;
+                Sym *x;
+                int want;
+                want = m->ty.k == TK_STRUCT ? m->dwoff % m->align : 0;
+                p = ue;
+                while (p % m->align != want) p++;
+                /* the unit toward it: by its alignment's multiples */
+                sh = (p - ue) / al * al;
+                if (sh) {
+                    for (x = s->members; x != m; x = x->sib) x->off += sh;
+                    ub += sh;
+                }
+                m->off = p;
+                ue = p + sz;
+                if (m->align > al) al = m->align;
+            }
+        }
+        for (m = s->members; m; m = m->sib) m->off -= ub;
+        s->align = al;
+        s->dwoff = ub % 8;
+        s->size = ue - ub;
+        if (s->ndim > 0) s->size = align_up(s->size, al);
     }
-    s->align = al;
-    s->size = align_up(s->isunion ? max : off, al);
     if (s->size < 1) s->size = 1;
 }
 

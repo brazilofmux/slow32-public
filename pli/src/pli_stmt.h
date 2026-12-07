@@ -1104,7 +1104,12 @@ static Val builtin(Ast *e, int *done) {
             r.v = base_addr(s);
             return r;
         }
-        if (!ref_addr(e->args, &addr, &t, &s)) { w_error("ADDR takes a variable"); return v_bad(); }
+        addr = -1;
+        if (!ref_addr(e->args, &addr, &t, &s) && !(addr >= 0 && s && s->ty.k == TK_STRUCT)) {
+            /* (a structure's element, S(2), has its address) */
+            w_error("ADDR takes a variable");
+            return v_bad();
+        }
         r.v = addr;
         return r;
     }
@@ -1412,7 +1417,7 @@ static Val builtin(Ast *e, int *done) {
             wl_line = e->line;
             if (x.t.k == TK_CHAR) return v_bitmem(x.v, bin(HI_SLL, x.len, iconst(3)), x.t.len >= 0 ? x.t.len * 8 : -1);
             if (x.t.k == TK_BIT) return x;
-            if (!ty_arith(x.t)) { w_error("UNSPEC of this value is not yet taken"); return v_bad(); }
+            if (!ty_arith(x.t) && x.t.k != TK_PTR) { w_error("UNSPEC of this value is not yet taken"); return v_bad(); }
             t = x.t;
             addr = frame_alloc(ty_bytes(t) > 0 ? ty_bytes(t) : 1, 4);
             store_at(addr, t, x, NULL);

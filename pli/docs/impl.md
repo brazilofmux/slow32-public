@@ -97,6 +97,39 @@ Included text is read the same way; `*PROCESS` is then looked for in
 the column before L too.  A column is a character (the not sign in
 UTF-8 is one).  Errors name the record a line began in.
 
+## Storage: choices within G
+
+G does not fix how a structure's members lie in storage.  pli maps a
+structure as IBM's compilers do (GC28-8201-4 Section K, "Structure
+Mapping"; the Optimizer and PL/I for MVS & VM the same), so that a
+record or control block shared with PL/I (F) programs has the same
+offsets (tests/p10/structmap, held to PL/I (F) on TK5):
+
+- minor structures first; then each structure's members are paired,
+  the next member at the first position its alignment allows after
+  the unit so far, and the unit shifted toward it as far as its own
+  alignment allows -- the least padding, the structure's start at an
+  offset from a doubleword boundary (C CHAR(1) then W FIXED BIN(31)
+  puts W at offset 1, not 4);
+- alignments as IBM's Figures K-1 and K-2: FIXED BINARY(15) halfword,
+  FIXED BINARY(31), POINTER and short floats fullword, long floats
+  doubleword, decimal, strings and pictures byte; UNALIGNED -- the
+  member's own, else its nearest structure's, else the default
+  (UNALIGNED for strings and pictures, ALIGNED for the rest) -- takes
+  arithmetic data and VARYING strings to the byte;
+- a structure's length is its members' and the padding between them;
+  dimensioned, each element is padded to the alignment.
+
+Where pli differs from PL/I (F): a VARYING string keeps its two-byte
+current length in its storage, as the Optimizer's does (F keeps it in
+a descriptor, so F's VARYING CHAR(5) takes 5 bytes, pli's 7); an
+UNALIGNED bit string takes whole bytes (F packs consecutive ones to
+the bit); a structure is allocated at its alignment, not at its
+doubleword offset (its members may then lie off their boundaries,
+which neither machine requires); and a structure holding REFER is
+laid out in order, each member at its alignment, since its offsets
+are found at run time.
+
 ## Built-ins: choices within G
 
 CURRENTSIZE (9.5.4.19), whose units G leaves to the implementation,

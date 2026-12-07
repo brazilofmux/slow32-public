@@ -513,7 +513,7 @@ COV264/HASPQ REFUSED 492: an option this record statement does not take
 COV264/HEX COMPILED
 COV264/HEXCP REFUSED 12: TRINSTR DEFINED(TRINBIN): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and TRINBIN is FIXED BINARY(31) (G App. D.5
 COV264/HIWATR REFUSED 89: DSCB1ADJ DEFINED(DSCB1PTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2)
-COV264/HSUASAR REFUSED 23: UNSPEC of this value is not yet taken
+COV264/HSUASAR COMPILED
 COV264/INTRDR COMPILED
 COV264/INVERSE COMPILED
 COV264/IWTCALC COMPILED
@@ -530,7 +530,7 @@ COV264/LOCDSN REFUSED 87: %INCLUDE CTGPL: no such text
 COV264/LOGPRNT REFUSED 3: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/LOGSCAN REFUSED 7: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
 COV264/LSQR COMPILED
-COV264/LSUASAR REFUSED 12: UNSPEC of this value is not yet taken
+COV264/LSUASAR COMPILED
 COV264/MACRO REFUSED 40: a character PL/I does not have
 COV264/MATMULT COMPILED
 COV264/MCHASAR COMPILED
