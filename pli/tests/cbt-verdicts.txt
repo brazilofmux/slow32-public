@@ -711,23 +711,23 @@ COV276/CMPFLD REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV276/CMPFLD0 REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV276/GETSTMT REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
 COV278/ABORT REFUSED 13: ONLOC is not a value here
-COV278/BEGIN1 REFUSED 90: TITLE: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/BEGIN2 REFUSED 175: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/BEGIN1 COMPILED
+COV278/BEGIN2 REFUSED 32: HEAD names more than one member here: qualify it (G 4.x)
 COV278/CDATE COMPILED
 COV278/DEFAP COMPILED
-COV278/DEFBX REFUSED 302: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/DEFBX COMPILED
 COV278/DEFCD COMPILED
 COV278/DEFCS COMPILED
 COV278/DEFCW COMPILED
-COV278/DEFDM REFUSED 23: NAME: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/DEFDM COMPILED
 COV278/DEFEF REFUSED 33: an option this record statement does not take
-COV278/DEFFN REFUSED 24: BUFFERK: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/DEFFN REFUSED 24: INITIAL on a member with REFER is not yet taken
 COV278/DEFHD REFUSED 11: HEAD names more than one member here: qualify it (G 4.x)
-COV278/DEFHN REFUSED 24: BUFFERK: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/DEFHY REFUSED 15: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/DEFHN REFUSED 24: INITIAL on a member with REFER is not yet taken
+COV278/DEFHY COMPILED
 COV278/DEFIF COMPILED
-COV278/DEFIX REFUSED 33: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/DEFKP REFUSED 31: BUFFERK: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/DEFIX COMPILED
+COV278/DEFKP REFUSED 31: INITIAL on a member with REFER is not yet taken
 COV278/DEFLAB COMPILED
 COV278/DEFPN REFUSED 13: FILE( ) names no file
 COV278/DEFRC COMPILED
@@ -738,12 +738,12 @@ COV278/DEFSK REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/DEFTB COMPILED
 COV278/DEFTE REFUSED 2: parameter LINX is not declared (G App. D.5.2)
 COV278/DEFTR COMPILED
-COV278/DEFTT REFUSED 98: TITLE: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/DEFTT REFUSED 103: INITIAL on a member with REFER is not yet taken
 COV278/DEFUD COMPILED
 COV278/DEFUS COMPILED
-COV278/EJECT REFUSED 72: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/EJECT REFUSED 42: FILE( ) names no file
 COV278/ENGLISH COMPILED
-COV278/FORMAT REFUSED 40: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/FORMAT COMPILED
 COV278/GETCHAR COMPILED
 COV278/GETCW REFUSED 78: IN names more than one member here: qualify it (G 4.x)
 COV278/GETTEXT REFUSED 44: OJ names more than one member here: qualify it (G 4.x)
@@ -751,23 +751,23 @@ COV278/GOTO REFUSED 17: an option this record statement does not take
 COV278/IMBED REFUSED 68: an option this record statement does not take
 COV278/INPUT REFUSED 39: FILE( ) names no file
 COV278/JUSTIFY REFUSED 6: IN names more than one member here: qualify it (G 4.x)
-COV278/KEEPER REFUSED 30: TEXT: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/KEEPOUT REFUSED 69: TEXT: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/KEEPER COMPILED
+COV278/KEEPOUT COMPILED
 COV278/KWIC REFUSED 97: LOCATE is not Subset G (G App. D)
 COV278/MAIN COMPILED
 COV278/NO1620S REFUSED 29: SORTIN has no data type: Subset G declares every name's (G App. D.5.2)
 COV278/OUTPUT REFUSED 40: LOCATE is not Subset G (G App. D)
 COV278/PROMPT COMPILED
-COV278/PUTBX REFUSED 41: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/PUTIX REFUSED 35: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/PUTBX COMPILED
+COV278/PUTIX REFUSED 11: IN names more than one member here: qualify it (G 4.x)
 COV278/PUTTB COMPILED
 COV278/PUTTC REFUSED 16: HEAD names more than one member here: qualify it (G 4.x)
-COV278/PUTTT REFUSED 91: TITLE: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/PUTTT COMPILED
 COV278/PUTUS COMPILED
 COV278/ROMAN COMPILED
 COV278/SCR003 REFUSED 78: IN names more than one member here: qualify it (G 4.x)
 COV278/SCR005 REFUSED 36: OJ names more than one member here: qualify it (G 4.x)
-COV278/SCR006 REFUSED 66: NAME: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/SCR006 COMPILED
 COV278/SCR007 COMPILED
 COV278/SCR008 COMPILED
 COV278/SCR009 COMPILED
@@ -775,10 +775,10 @@ COV278/SCR013 REFUSED 32: an option this record statement does not take
 COV278/SCR015 COMPILED
 COV278/SCR018 REFUSED 71: an option this record statement does not take
 COV278/SCR019 REFUSED 178: %INCLUDE SCR000: no such text
-COV278/SCR020 REFUSED 89: TITLE: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/SCR021 REFUSED 301: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/SCR022 REFUSED 78: NAME: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/SCR023 REFUSED 15: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/SCR020 REFUSED 94: INITIAL on a member with REFER is not yet taken
+COV278/SCR021 COMPILED
+COV278/SCR022 COMPILED
+COV278/SCR023 COMPILED
 COV278/SCR024 COMPILED
 COV278/SCR026 REFUSED 10: RC names more than one member here: qualify it (G 4.x)
 COV278/SCR028 REFUSED 33: IN names more than one member here: qualify it (G 4.x)
@@ -794,24 +794,24 @@ COV278/SCR041 COMPILED
 COV278/SCR042 COMPILED
 COV278/SCR043 COMPILED
 COV278/SCR044 REFUSED 27: IN names more than one member here: qualify it (G 4.x)
-COV278/SCR045 REFUSED 27: TEXT: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/SCR046 REFUSED 22: ITEM: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/SCR049 REFUSED 35: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/SCR045 REFUSED 60: CHARACTER(1000) VARYING to POINTER: no conversion (G App. D.7.2)
+COV278/SCR046 REFUSED 41: HEAD is an array: array expressions are not Subset G (G App. D.7.2 item 11)
+COV278/SCR049 COMPILED
 COV278/SCR050 REFUSED 40: LOCATE is not Subset G (G App. D)
 COV278/SCR051 COMPILED
 COV278/SCR052 COMPILED
 COV278/SCR053 COMPILED
-COV278/SCR055 REFUSED 278: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/SCR056 REFUSED 53: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/SCR055 COMPILED
+COV278/SCR056 COMPILED
 COV278/SCR058 REFUSED 6: IN names more than one member here: qualify it (G 4.x)
-COV278/SCR059 REFUSED 40: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/SCR059 COMPILED
 COV278/SCR060 COMPILED
-COV278/SCR069 REFUSED 87: TITLE: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/SCR069 REFUSED 57: POINTER and CHARACTER(0) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
 COV278/SCR072 REFUSED 20: FILE( ) names no file
 COV278/SCR073 REFUSED 11: HEAD names more than one member here: qualify it (G 4.x)
 COV278/SCR074 REFUSED 42: LOCATE is not Subset G (G App. D)
 COV278/SCR075 REFUSED 16: HEAD names more than one member here: qualify it (G 4.x)
-COV278/SCR076 REFUSED 60: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/SCR076 REFUSED 65: INITIAL on a member with REFER is not yet taken
 COV278/SCR077 REFUSED 8: HEAD names more than one member here: qualify it (G 4.x)
 COV278/SCR078 COMPILED
 COV278/SCR079 COMPILED
@@ -831,8 +831,8 @@ COV278/SCR224 COMPILED
 COV278/SCR333 COMPILED
 COV278/SCR345 COMPILED
 COV278/SCR400 COMPILED
-COV278/SCR701 REFUSED 33: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
-COV278/SCR702 REFUSED 32: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
+COV278/SCR701 COMPILED
+COV278/SCR702 REFUSED 11: IN names more than one member here: qualify it (G 4.x)
 COV278/SUMMARY COMPILED
 COV278/VAXTAPE REFUSED 51: LOCATE is not Subset G (G App. D)
 COV278/WRAPUP COMPILED

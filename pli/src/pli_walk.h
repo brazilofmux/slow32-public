@@ -1615,9 +1615,35 @@ static void refer_check(Sym *major, Decl *d0) {
         for (t = r->parent; t != major; t = t->parent) t->hasref = 1;
         ref = r->referref;
         o = NULL;
-        if (ref && ref->k == E_REF && !ref->z && !ref->args)
-            for (i = 0; i < nf && fl[i] != r; i++)
-                if (fl[i]->ty.k != TK_STRUCT && fl[i]->name && strcmp(fl[i]->name, ref->s) == 0) o = fl[i];
+        if (ref && ref->k == E_REF && !ref->args) {
+            /* a member before it, by its name, qualified perhaps
+             * (REFER(HY.LONG), IBM's): the names before the last its
+             * structures', outermost first, some left out */
+            Ast *nm[32];
+            int nn;
+            Ast *c;
+            int bad;
+            nn = 0;
+            bad = 0;
+            for (c = ref; c; c = c->z) {
+                if (c->args || nn >= 32) bad = 1;
+                else nm[nn++] = c;
+            }
+            for (i = 0; !bad && i < nf && fl[i] != r; i++) {
+                int k;
+                if (fl[i]->ty.k == TK_STRUCT || !fl[i]->name || strcmp(fl[i]->name, nm[nn - 1]->s) != 0) continue;
+                k = nn - 2;
+                for (t = fl[i]->parent; t && k >= 0; t = t->parent)
+                    if (t->name && strcmp(t->name, nm[k]->s) == 0) k--;
+                if (k >= 0) continue;
+                if (o) {
+                    sprintf(m, "%s: REFER's %s names more than one member: qualify it", r->name, nm[nn - 1]->s);
+                    pl_error_at(r->line, m);
+                    return;
+                }
+                o = fl[i];
+            }
+        }
         if (!o) { sprintf(m, "%s: REFER names a member before it (G 4.7.3 Step 2.4)", r->name); pl_error_at(r->line, m); return; }
         if (o->ty.k != TK_FIXBIN || o->ndim) {
             sprintf(m, "%s: REFER's member %s is FIXED BINARY and not an array (G 4.7.3 Step 2.3)", r->name, o->name);
