@@ -52,7 +52,19 @@ What the programs hold, and the rules that keep their answer unique:
     binary fraction, truncated to the target's scale);
   - output by PUT SKIP EDIT with explicit formats alone: F(w) for
     binary, F(w,d) with d the value's own scale for decimal, A for
-    strings and bits (a bit string converted to characters).
+    strings and bits (a bit string converted to characters);
+  - beyond G, IBM's (GC28-8201-4): a 3 x 3 FIXED BINARY(15) array;
+    array assignments -- a 1-D array, a row or column of the 3 x 3 one
+    (M(*,2), M(1,*)), or it whole, assigned MOD of an expression of
+    arrays of its shape and scalars, once for each element in
+    row-major order, an element assigned before it is read read new;
+    with no array in it, the value once -- and PUT SKIP EDIT of an
+    array, a cross-section or MOD of one; structures, ALIGNED or
+    UNALIGNED (BIT members packed), of members of every kind above,
+    assigned one another member by member where alike in shape (types
+    aside, within arithmetic, string or bit) or BY NAME; and PUT SKIP
+    DATA of variables, elements, arrays and structures, the items laid
+    out as the run time lays out PUT LIST's (put_data_lines).
 
     pfuzz.py run    [-n N] [-s FIRST] [-j JOBS] [--iron] [--keep DIR]
     pfuzz.py show   [--plf] SEED  the program, then its expected output
@@ -139,9 +151,22 @@ def fmt_f(v, w, d=0):
 # --- the program as it is made: text and meaning together -----------
 
 class Var:
-    def __init__(self, name, kind, p=0, q=0, n=0, dims=0):
+    def __init__(self, name, kind, p=0, q=0, n=0, dims=0, d2=False, struct=None):
         self.name, self.kind, self.p, self.q, self.n = name, kind, p, q, n
-        self.dims = dims             # an array's extent, 0 for a scalar
+        self.dims = dims             # an array's elements, 0 for a scalar
+        self.d2 = d2                 # 3 x 3, row-major, dims 9
+        self.struct = struct         # its major structure's name: a member
+
+    def elems(self):
+        """each element's text and index, row-major"""
+        if self.d2:
+            return [('%s(%d,%d)' % (self.name, i // 3 + 1, i % 3 + 1), i) for i in range(9)]
+        if self.dims:
+            return [('%s(%d)' % (self.name, i + 1), i) for i in range(self.dims)]
+        return [(self.name, None)]
+
+    def family(self):
+        return {'bin': 'a', 'dec': 'a', 'char': 'c', 'vchar': 'c', 'bit': 'b'}[self.kind]
 
     def decl(self):
         if self.kind == 'bin':
@@ -154,7 +179,9 @@ class Var:
             t = 'CHARACTER(%d) VARYING' % self.n
         else:
             t = 'BIT(%d)' % self.n
-        return '%s%s %s' % (self.name, '(%d)' % self.dims if self.dims else '', t)
+        if self.struct:
+            return '%s %s' % (self.name.split('.')[-1], t)
+        return '%s%s %s' % (self.name, '(3,3)' if self.d2 else '(%d)' % self.dims if self.dims else '', t)
 
     def init(self):
         if self.kind == 'bin':
@@ -166,6 +193,55 @@ class Var:
         if self.kind == 'vchar':
             return ''
         return '0' * self.n
+
+    def init_text(self):
+        return {'bin': '0', 'dec': '0', 'char': "''", 'vchar': "''", 'bit': "''B"}[self.kind]
+
+
+def data_value(var, v):
+    """a value as PUT DATA writes it: list-directed, a string quoted"""
+    if var.kind in ('bin', 'dec'):
+        return arith_chars(var, v)
+    if var.kind == 'bit':
+        return "'%s'B" % v
+    return "'%s'" % v.replace("'", "''")
+
+
+TABS = [25, 49, 73, 97]          # SYSPRINT's tab positions short of LINESIZE 120
+LINESIZE = 120
+
+
+def put_data_lines(items):
+    """PUT SKIP DATA's lines, its items (name, value) placed as the run
+    time places PUT LIST's: the first at column 1, each later one at the
+    next tab position (a new line when none is left), a new line before
+    a name longer than the line's rest; a value runs on after its name,
+    to the next line at LINESIZE; ; after the last"""
+    lines, cur = [], ''
+
+    def sym(ch):
+        nonlocal cur
+        if len(cur) >= LINESIZE:
+            lines.append(cur)
+            cur = ''
+        cur += ch
+    for k, (name, val) in enumerate(items):
+        if k:
+            nxt = [t for t in TABS if t > len(cur) + 1]
+            if nxt:
+                while len(cur) < nxt[0] - 1:
+                    sym(' ')
+            else:
+                lines.append(cur)
+                cur = ''
+        if len(name) > LINESIZE - len(cur) and cur:
+            lines.append(cur)
+            cur = ''
+        for ch in name + val:
+            sym(ch)
+    sym(';')
+    lines.append(cur)
+    return lines
 
 
 def store(var, v):
@@ -193,6 +269,8 @@ class Gen:
         self.loopvars = []
         self.nloop = 0
         self.out = []
+        self.structs = []            # (name, aligned, members)
+        self.ax = None               # an array assignment's arrays: {'a': [...], 'd': [...]}
 
     def pick(self, kinds):
         vs = [v for v in self.vars if v.kind in kinds]
@@ -202,21 +280,32 @@ class Gen:
 
     def ref(self, v):
         if v.dims:
-            i = self.r.randint(1, v.dims)
-            return '%s(%d)' % (v.name, i), (lambda e, v=v, i=i: e[v.name][i - 1])
+            t, i = self.r.choice(v.elems())
+            return t, (lambda e, v=v, i=i: e[v.name][i])
         return v.name, (lambda e, v=v: e[v.name])
+
+    def ax_leaf(self, fam):
+        """in an array assignment, now and then one of its arrays:
+        the element the assignment is at"""
+        if self.ax and self.ax[fam] and self.r.random() < 0.6:
+            self.ax['used'] = True
+            return self.r.choice(self.ax[fam])
+        return None
 
     def int_leaf(self):
         r = self.r
         c = r.random()
         if c < 0.35:
+            a = self.ax_leaf('a')
+            if a:
+                return a
             v = self.pick(('bin',))
             if v:
                 return self.ref(v)
         if c < 0.5 and self.loopvars:
             lv = r.choice(self.loopvars)
             return lv, (lambda e, lv=lv: e[lv])
-        if c < 0.6 and self.funcs:
+        if c < 0.6 and self.funcs and not self.ax:
             name = r.choice(self.funcs)[1]
             t, f = self.int_leaf()
             return '%s(%s)' % (name, t), (lambda e, f=f, name=name: e['@' + name](f(e)))
@@ -293,6 +382,9 @@ class Gen:
 
     def dec_leaf(self):
         r = self.r
+        a = self.ax_leaf('d')
+        if a:
+            return a
         if r.random() < 0.6:
             v = self.pick(('dec',))
             if v:
@@ -405,9 +497,138 @@ class Gen:
 
     def target(self, v):
         if v.dims:
-            i = self.r.randint(1, v.dims)
-            return '%s(%d)' % (v.name, i), (lambda e, val, v=v, i=i: e[v.name].__setitem__(i - 1, store(v, val)))
+            t, i = self.r.choice(v.elems())
+            return t, (lambda e, val, v=v, i=i: e[v.name].__setitem__(i, store(v, val)))
         return v.name, (lambda e, val, v=v: e.__setitem__(v.name, store(v, val)))
+
+    # --- beyond G, IBM's: array expressions, cross-sections, structures,
+    # PUT DATA (GC28-8201-4) ---
+
+    def sections(self, n):
+        """the arrays of n elements an expression may name, each (text,
+        element index fn(i)): 1-D arrays whole, the 3 x 3 one's rows and
+        columns, or it whole (n 9)"""
+        out = []
+        for v in self.vars:
+            if v.d2:
+                if n == 9:
+                    out.append((v, v.name, lambda i: i))
+                elif n == 3:
+                    for k in range(3):
+                        out.append((v, '%s(*,%d)' % (v.name, k + 1), lambda i, k=k: i * 3 + k))
+                        out.append((v, '%s(%d,*)' % (v.name, k + 1), lambda i, k=k: k * 3 + i))
+            elif v.dims == n and not v.struct and v.kind in ('bin', 'dec'):
+                out.append((v, v.name, lambda i: i))
+        return out
+
+    def arr_assign(self):
+        """A = expression of arrays and scalars, once for each element of
+        A in row-major order, an element assigned before it is read read
+        new (IBM's); MOD of the array keeps each element in range"""
+        r = self.r
+        tg = []
+        for n in (2, 3, 9):
+            for sec in self.sections(n):
+                tg.append((n, sec))
+        if not tg:
+            return None
+        n, (tv, tt, tix) = r.choice(tg)
+        leaves = {'a': [], 'd': []}
+        for v, t, ix in self.sections(n):
+            fam = 'a' if v.kind == 'bin' else 'd'
+            leaves[fam].append((t, lambda e, v=v, ix=ix: e[v.name][ix(e['@i'])]))
+        self.ax = leaves
+        if tv.kind == 'bin':
+            t, f = self.int_expr()
+            t = 'MOD(%s, %d)' % (t, IMOD)
+            ff = lambda e, f=f: pmod(f(e), IMOD)
+        else:
+            t, f = self.dec_expr()
+            t = 'MOD(%s, %d)' % (t, DMOD)
+            ff = lambda e, f=f: pmod(f(e), DMOD)
+        once = not leaves.get('used')
+        self.ax = None
+
+        def run(e, tv=tv, tix=tix, n=n, ff=ff, once=once):
+            # no array in it: an element expression, its value once
+            if once:
+                x = store(tv, ff(e))
+            for i in range(n):
+                e['@i'] = i
+                e[tv.name][tix(i)] = x if once else store(tv, ff(e))
+        return ['%s = %s;' % (tt, t)], run
+
+    def put_arr(self):
+        """PUT SKIP EDIT of an array or a cross-section, or MOD of one,
+        each element by the one format, on one line"""
+        r = self.r
+        secs = [(n, x) for n in (2, 3) for x in self.sections(n)]
+        if not secs:
+            return None
+        n, (v, t, ix) = r.choice(secs)
+        if v.kind == 'bin':
+            if r.random() < 0.4:
+                k = r.randint(2, 97)
+                txt, fn = 'MOD(%s, %d)' % (t, k), (lambda e, i, v=v, ix=ix, k=k: pmod(e[v.name][ix(i)], k))
+            else:
+                txt, fn = t, (lambda e, i, v=v, ix=ix: e[v.name][ix(i)])
+            line = 'PUT SKIP EDIT(%s) (%d F(12));' % (txt, n)
+            out = lambda e, fn=fn, n=n: ''.join(fmt_f(fn(e, i), 12) for i in range(n))
+        else:
+            line = 'PUT SKIP EDIT(%s) (%d F(14,%d));' % (t, n, v.q)
+            out = lambda e, v=v, ix=ix, n=n: ''.join(fmt_f(e[v.name][ix(i)], 14, v.q) for i in range(n))
+        return [line], (lambda e, out=out: e['@out'].append(out(e)))
+
+    def struct_assign(self):
+        """one structure to another: alike in shape, member by member, or
+        BY NAME, the members of a name in both"""
+        r = self.r
+        pairs = [(a, b) for a in self.structs for b in self.structs if a is not b]
+        if not pairs:
+            return None
+        (an, _, am), (bn, _, bm) = r.choice(pairs)
+        # target (an) from source (bn)
+        if len(am) == len(bm) and all(x.family() == y.family() for x, y in zip(am, bm)) and r.random() < 0.5:
+            moves = list(zip(am, bm))
+            line = '%s = %s;' % (an, bn)
+        else:
+            bnames = {y.name.split('.')[1]: y for y in bm}
+            moves = [(x, bnames[x.name.split('.')[1]]) for x in am
+                     if x.name.split('.')[1] in bnames and bnames[x.name.split('.')[1]].family() == x.family()]
+            if not moves or len(moves) < sum(1 for x in am if x.name.split('.')[1] in bnames):
+                return None          # a name in both, of kinds that do not convert simply
+            line = '%s = %s, BY NAME;' % (an, bn)
+
+        def run(e, moves=moves):
+            vals = [e[y.name] for _, y in moves]
+            for (x, _), v in zip(moves, vals):
+                e[x.name] = store(x, v)
+        return [line], run
+
+    def put_data(self):
+        r = self.r
+        names, items = [], []
+        for _ in range(r.randint(1, 4)):
+            c = r.random()
+            if c < 0.25 and self.structs:
+                sn, _, mem = r.choice(self.structs)
+                names.append(sn)
+                items += [(m.name, m, None) for m in mem]
+                continue
+            v = r.choice(self.vars)
+            if v.dims and c < 0.5:
+                names.append(v.name)
+                items += [(t, v, i) for t, i in v.elems()]
+            else:
+                t, i = r.choice(v.elems())
+                names.append(t)
+                items.append((t, v, i))
+        line = 'PUT SKIP DATA(%s);' % ', '.join(names)
+
+        def run(e, items=items):
+            vals = [(t + '=', data_value(v, e[v.name] if i is None else e[v.name][i])) for t, v, i in items]
+            e['@out'].extend(put_data_lines(vals))
+        return [line], run
 
     def assign(self):
         r = self.r
@@ -557,7 +778,7 @@ class Gen:
                 return lines, run
         if c < 0.38 and self.procs:
             name, np_, body = self.r.choice(self.procs)
-            vs = [v for v in self.vars if v.kind == 'bin' and v.p == 31 and not v.dims]
+            vs = [v for v in self.vars if v.kind == 'bin' and v.p == 31 and not v.dims and not v.struct]
             if len(vs) >= np_:
                 args = r.sample(vs, np_)
                 line = 'CALL %s(%s);' % (name, ', '.join(a.name for a in args))
@@ -568,7 +789,11 @@ class Gen:
                     for a, v in zip(args, vals):
                         e[a.name] = v
                 return [line], run
-        if c < 0.55:
+        if c < 0.47:
+            x = r.choice([self.arr_assign, self.arr_assign, self.put_arr, self.struct_assign, self.put_data])()
+            if x:
+                return x
+        if c < 0.6:
             return self.put()
         return self.assign()
 
@@ -660,6 +885,38 @@ def make(seed, plf=False):
     # some BIN(31) scalars for CALL arguments
     for _ in range(2):
         g.vars.append(Var('B%d' % n, 'bin', p=31)); n += 1
+    if r.random() < 0.5:
+        g.vars.append(Var('M%d' % n, 'bin', p=15, dims=9, d2=True)); n += 1
+    # structures, ALIGNED or UNALIGNED (BIT members packed), alike in
+    # their members' names now and then for assignment BY NAME
+    for k in range(r.choice([0, 1, 2, 2])):
+        sn = 'S%d' % n
+        n += 1
+        aligned = r.random() < 0.5
+        if k and r.random() < 0.6:
+            proto = [(m.name.split('.')[1], m.family()) for m in g.structs[0][2]]
+            if r.random() < 0.5:
+                r.shuffle(proto)
+                proto = proto[:r.randint(1, len(proto))] + [('W%d' % j, r.choice('acb')) for j in range(r.randint(0, 2))]
+        else:
+            proto = [('X%d' % j, r.choice('aacbb')) for j in range(r.randint(2, 5))]
+        mem = []
+        for nm, fam in proto:
+            full = sn + '.' + nm
+            if fam == 'a':
+                if r.random() < 0.5:
+                    m = Var(full, 'bin', p=r.choice([31, 15]), struct=sn)
+                else:
+                    p, q = r.choice([(7, 2), (9, 3), (6, 0)])
+                    m = Var(full, 'dec', p=p, q=q, struct=sn)
+            elif fam == 'c':
+                m = Var(full, 'vchar', n=r.randint(4, 12), struct=sn) if r.random() < 0.3 else \
+                    Var(full, 'char', n=r.randint(1, 8), struct=sn)
+            else:
+                m = Var(full, 'bit', n=r.randint(1, 9), struct=sn)
+            mem.append(m)
+        g.structs.append((sn, aligned, mem))
+        g.vars += mem
     sub = []
     # (F) types a function's result by its name's defaults and passes
     # a constant argument undummied unless an ENTRY declaration -- which
@@ -672,8 +929,7 @@ def make(seed, plf=False):
     # the last word: every variable
     tail_lines, tail_fns = [], []
     for v in g.vars:
-        for i in range(max(v.dims, 1)):
-            t = '%s(%d)' % (v.name, i + 1) if v.dims else v.name
+        for t, i in v.elems():
             f = (lambda e, v=v, i=i: e[v.name][i]) if v.dims else (lambda e, v=v: e[v.name])
             if v.kind == 'bin':
                 tail_lines.append("PUT SKIP EDIT('%s', %s) (A, F(12));" % (t, t))
@@ -689,13 +945,19 @@ def make(seed, plf=False):
     env = {'@out': []}
     for v in g.vars:
         iv = v.init()
-        init = {'bin': '0', 'dec': '0', 'char': "''", 'vchar': "''", 'bit': "''B"}[v.kind]
+        init = v.init_text()
+        if v.struct:
+            env[v.name] = iv
+            continue
         if v.dims:
             decls.append('DECLARE %s INITIAL((%d)%s);' % (v.decl(), v.dims, '(%s)' % init if v.kind in ('char', 'vchar', 'bit') else init))
             env[v.name] = [iv] * v.dims
         else:
             decls.append('DECLARE %s INITIAL(%s);' % (v.decl(), init))
             env[v.name] = iv
+    for sn, aligned, mem in g.structs:
+        decls.append('DECLARE 1 %s%s, %s;' % (sn, '' if aligned else ' UNALIGNED', ', '.join(
+            '2 %s INITIAL(%s)' % (m.decl(), m.init_text()) for m in mem)))
     lvs = ['I%d' % i for i in range(g.nloop)] + ['K%d' % i for i in range(g.nloop)]
     decls.append('DECLARE (%s) FIXED BINARY(31);' % ', '.join(lvs) if g.nloop else '')
     for _, name, fn in g.funcs:

@@ -3160,8 +3160,11 @@ static void get_struct(int f, Sym *s, int addr);
  * the loop's subscripts -- appended to a name written without them, in
  * place of the asterisks of a cross-section.  An element of the target
  * assigned before another is read is read new, as IBM's do (A = A/A(1)
- * divides A(1) by itself first).  The arguments of a function are not
- * looked into: SUM(A) is SUM's. */
+ * divides A(1) by itself first).  A computational built-in given an
+ * array is applied to each element (GC28-8201-4: "an argument of an
+ * arithmetic built-in function may be an element or array
+ * expression"), MOD(A, 7) an array; the arguments of anything else
+ * are not looked into: SUM(A) is SUM's, F(A) passes the array. */
 
 #define AX_MAX (MAX_DIM * 4)
 
@@ -3222,12 +3225,38 @@ static int ax_free(Ast *r, Sym **sp, int *pos) {
     return f;
 }
 
+/* a reference to a built-in function that is applied to each element
+ * of an array argument: the string, arithmetic and mathematical ones */
+static int ax_bif(Ast *e) {
+    static const char *bif[] = {
+        "BIT", "BOOL", "CHAR", "CHARACTER", "HIGH", "INDEX", "LENGTH", "LOW", "REPEAT", "SUBSTR",
+        "TRANSLATE", "UNSPEC", "VERIFY",
+        "ABS", "ADD", "BINARY", "CEIL", "DECIMAL", "DIVIDE", "FIXED", "FLOAT", "FLOOR", "MAX", "MIN",
+        "MOD", "MULTIPLY", "PRECISION", "ROUND", "SIGN", "TRUNC",
+        "ACOS", "ASIN", "ATAN", "ATAND", "ATANH", "COS", "COSD", "COSH", "ERF", "ERFC", "EXP", "LOG",
+        "LOG2", "LOG10", "SIN", "SIND", "SINH", "SQRT", "TAN", "TAND", "TANH", NULL };
+    Sym *b;
+    int i;
+    if (!e || e->k != E_REF || !e->s || !e->hasargs || e->z || e->cv) return 0;
+    for (i = 0; bif[i]; i++)
+        if (strcmp(e->s, bif[i]) == 0) break;
+    if (!bif[i]) return 0;
+    b = lookup(cur_env, e->s);
+    return !b || b->kind == SK_BUILTIN;
+}
+
 static int ax_has(Ast *e) {
     Sym *s;
+    Ast *a;
     int pos[AX_MAX];
     if (!e) return 0;
     if (e->k == E_BIN) return ax_has(e->x) || ax_has(e->y);
     if (e->k == E_UN) return ax_has(e->x);
+    if (ax_bif(e)) {
+        for (a = e->args; a; a = a->next)
+            if (ax_has(a)) return 1;
+        return 0;
+    }
     if (e->k == E_REF) return ax_free(e, &s, pos) > 0;
     return 0;
 }
@@ -3260,6 +3289,26 @@ static Ast *ax_sub(Ast *e, AxCx *c) {
         *n = *e;
         n->x = ax_sub(e->x, c);
         if (e->k == E_BIN) n->y = ax_sub(e->y, c);
+        return n;
+    }
+    if (ax_bif(e)) {
+        /* the built-in of this element's arguments */
+        Ast *a;
+        Ast *t;
+        Ast *al;
+        n = new_ast(e->k, e->line);
+        *n = *e;
+        n->args = NULL;
+        al = NULL;
+        for (a = e->args; a; a = a->next) {
+            Ast *x;
+            x = ax_sub(a, c);
+            t = new_ast(x->k, x->line);
+            *t = *x;
+            t->next = NULL;
+            if (al) al->next = t; else n->args = t;
+            al = t;
+        }
         return n;
     }
     if (e->k != E_REF) return e;
@@ -3356,6 +3405,12 @@ static int ax_first(Ast *e, Sym **sp, int *pos) {
         return f ? f : ax_first(e->y, sp, pos);
     }
     if (e->k == E_UN) return ax_first(e->x, sp, pos);
+    if (ax_bif(e)) {
+        Ast *a;
+        for (a = e->args; a; a = a->next)
+            if ((f = ax_first(a, sp, pos)) > 0) return f;
+        return 0;
+    }
     if (e->k == E_REF) {
         f = ax_free(e, sp, pos);
         return f > 0 ? f : 0;
@@ -3552,7 +3607,14 @@ static int ax_assign(Ast *s) {
     int f;
     f = ax_free(s->x, &ts, pos);
     if (f <= 0) return 0;
-    if (whole_array(s->x) && (!ax_has(s->y) || whole_array(s->y))) return 0;
+    if (whole_array(s->x) && !ax_has(s->y)) return 0;
+    if (whole_array(s->x) && whole_array(s->y)) {
+        /* an array assigned one described alike: its bytes; otherwise
+         * (IBM's) element by element, converted */
+        Sym *ws;
+        ws = whole_array(s->y);
+        if (pl_strict || (ws->ndim == ts->ndim && same_type(ws->ty, ts->ty) && same_type(ts->ty, ws->ty))) return 0;
+    }
     if (pl_strict) {
         w_error("array expressions and cross-sections are not Subset G (G App. D.7.2 item 11)");
         return 1;
@@ -4991,6 +5053,41 @@ static void w_byname(Ast *s, Ast *t, Ast *e) {
     }
 }
 
+/* IBM's identical structuring (GC28-8201-4, "Structure Expressions"):
+ * the same minor structures, as many members in each, arrays where the
+ * other has arrays of the same bounds; names and types aside */
+static int struct_shape(Sym *a, Sym *b) {
+    Sym *x;
+    Sym *y;
+    int d;
+    for (x = a->members, y = b->members; x && y; x = x->sib, y = y->sib) {
+        if ((x->ty.k == TK_STRUCT) != (y->ty.k == TK_STRUCT) || x->ndim != y->ndim) return 0;
+        if (x->ndim && (x->dyn || y->dyn)) return 0;
+        for (d = 0; d < x->ndim; d++)
+            if (x->lo[d] != y->lo[d] || x->ext[d] != y->ext[d]) return 0;
+        if (x->ty.k == TK_STRUCT && !struct_shape(x, y)) return 0;
+    }
+    return !x && !y;
+}
+
+/* t = e of identical structuring: each member of t assigned e's in the
+ * same place, in order */
+static void w_bypos(Ast *s, Ast *t, Sym *ts, Ast *e, Sym *es) {
+    Sym *x;
+    Sym *y;
+    for (x = ts->members, y = es->members; x && y; x = x->sib, y = y->sib) {
+        Ast one;
+        one = *s;
+        one.nlbl = 0;
+        one.op = 0;
+        one.args = NULL;
+        one.x = bn_member(t, x->name);
+        one.y = bn_member(e, y->name);
+        if (x->ty.k == TK_STRUCT) w_bypos(&one, one.x, x, one.y, y);
+        else w_stmt1(&one);
+    }
+}
+
 static void w_assign_many(Ast *s) {
     int addr[64];
     PTy t[64];
@@ -5463,8 +5560,15 @@ static void w_stmt1(Ast *s) {
                     cur_loc = NULL;
                     return;
                 }
+                if (ss && !struct_same(ts, ss) && !pl_strict && struct_shape(ts, ss)) {
+                    /* IBM's: identical structuring, the members' types
+                     * aside -- each assigned its fellow, converted */
+                    w_bypos(s, s->x, ts, s->y, ss);
+                    return;
+                }
                 if (!ss || !struct_same(ts, ss)) {
-                    w_error("a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)");
+                    w_error(pl_strict ? "a structure is assigned a structure described alike in Subset G (G App. D.7.2 item 12)"
+                                      : "a structure is assigned a structure of the same structuring: as many members, minor structures and arrays alike, in the same places (GC28-8201-4, \"Structure Expressions\")");
                     return;
                 }
                 if (ts->refm || ss->refm) {
