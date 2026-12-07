@@ -234,8 +234,16 @@ struct Sym {
     int   lidx;          /* a label reached by longjmp: its number (1..), else 0 */
     int   size;          /* one element's bytes (a structure: laid out) */
     int   align;
-    int   dwoff;         /* a structure: its start's offset from a
-                          * doubleword boundary in IBM's mapping */
+    int   dwoff;         /* a structure: its start's offset in bits from
+                          * a doubleword boundary in IBM's mapping */
+    int   bits;          /* a structure: its length in bits */
+    int   abits;         /* a structure: its alignment in bits */
+    int   relbits;       /* a member: its position in bits from its
+                          * structure's start (struct_layout's) */
+    int   boff;          /* a member: the bit of its first byte it starts
+                          * at (0 the high-order), off being that byte's
+                          * offset from its structure's first byte */
+    int   packed;        /* an UNALIGNED bit string packed to the bit */
     /* CONTROLLED (beyond G): the run time keeps each generation with a
      * header -- the generation below it, then every dimension's lower
      * bound and extent, then a string's length -- and the variable's
@@ -1429,6 +1437,34 @@ static int mem_align(Sym *m) {
  * in a descriptor), and an UNALIGNED bit string takes whole bytes.  A
  * structure holding REFER is laid out in order, each member at its
  * alignment, as lay_walk finds offsets at run time. */
+/* a member's alignment in bits: a packed bit string's 1 */
+static int mem_abits(Sym *m) {
+    if (m->packed) return 1;
+    if (m->ty.k == TK_STRUCT) return m->abits;
+    return m->align * 8;
+}
+
+/* its length in bits, every element */
+static int mem_lbits(Sym *m) {
+    if (m->packed) return m->ty.len;
+    if (m->ty.k == TK_STRUCT && !m->ndim) return m->bits;
+    return m->size * own_nelem(m) * 8;
+}
+
+/* the major structure's members' byte offsets and first bits, from
+ * their positions in bits: off from the parent's first byte, boff the
+ * bit of the member's first byte */
+static void struct_fix_offsets(Sym *s, int abs) {
+    Sym *m;
+    for (m = s->members; m; m = m->sib) {
+        int a;
+        a = abs + m->relbits;
+        m->off = a / 8 - abs / 8;
+        m->boff = a % 8;
+        if (m->ty.k == TK_STRUCT) struct_fix_offsets(m, m->ndim ? a - a % 8 : a);
+    }
+}
+
 static void struct_layout(Sym *s) {
     Sym *m;
     Sym *maj;
@@ -1438,6 +1474,13 @@ static void struct_layout(Sym *s) {
         s->align = s->parent ? mem_align(s) : ty_align(s->ty);
         if (s->size < 1) s->size = 1;
         s->dwoff = 0;
+        /* an UNALIGNED bit string of a known length, not dimensioned,
+         * in a structure that is neither a union nor laid out at run
+         * time: packed to the bit (GC28-8201-4 Figure K-2) */
+        s->packed = s->parent && s->ty.k == TK_BIT && s->ty.len > 0 && s->ndim == 0 && !s->parent->isunion &&
+                    mem_unaligned(s);
+        for (maj = s; maj->parent; maj = maj->parent) ;
+        if (s->packed && maj->refm) s->packed = 0;
         return;
     }
     for (maj = s; maj->parent; maj = maj->parent) ;
@@ -1460,50 +1503,68 @@ static void struct_layout(Sym *s) {
                 m->off = off;
                 off = off + sz;
             }
+            m->relbits = m->off * 8;
         }
         s->align = al;
         s->dwoff = 0;
         s->size = align_up(s->isunion ? max : off, al);
+        s->bits = s->size * 8;
     } else {
-        /* the pairing: positions in a model of doublewords (begin and
-         * end of the unit, ub and ue); a member's off is its position
-         * until the unit's start is known */
-        int ub, ue;
+        /* the pairing, in bits: positions in a model of doublewords
+         * (begin and end of the unit, ub and ue); a member's relbits
+         * is its position until the unit's start is known */
+        int ub, ue, ab;
         ub = ue = 0;
+        ab = 1;
         for (m = s->members; m; m = m->sib) {
-            int sz;
-            sz = m->size * own_nelem(m);
+            int lb;
+            int a;
+            lb = mem_lbits(m);
+            a = mem_abits(m);
             if (m == s->members) {
-                ub = m->ty.k == TK_STRUCT ? m->dwoff : 0;
-                m->off = ub;
-                ue = ub + sz;
-                al = m->align;
+                ub = m->ty.k == TK_STRUCT ? m->dwoff % a : 0;
+                m->relbits = ub;
+                ue = ub + lb;
+                ab = a;
             } else {
                 int p;
                 int sh;
-                Sym *x;
                 int want;
-                want = m->ty.k == TK_STRUCT ? m->dwoff % m->align : 0;
+                Sym *x;
+                want = m->ty.k == TK_STRUCT ? m->dwoff % a : 0;
                 p = ue;
-                while (p % m->align != want) p++;
+                while (p % a != want) p++;
                 /* the unit toward it: by its alignment's multiples */
-                sh = (p - ue) / al * al;
+                sh = (p - ue) / ab * ab;
                 if (sh) {
-                    for (x = s->members; x != m; x = x->sib) x->off += sh;
+                    for (x = s->members; x != m; x = x->sib) x->relbits += sh;
                     ub += sh;
                 }
-                m->off = p;
-                ue = p + sz;
-                if (m->align > al) al = m->align;
+                m->relbits = p;
+                ue = p + lb;
+                if (a > ab) ab = a;
             }
         }
-        for (m = s->members; m; m = m->sib) m->off -= ub;
-        s->align = al;
-        s->dwoff = ub % 8;
-        s->size = ue - ub;
-        if (s->ndim > 0) s->size = align_up(s->size, al);
+        for (m = s->members; m; m = m->sib) m->relbits -= ub;
+        s->bits = ue - ub;
+        /* dimensioned, each element begins at a byte */
+        if (s->ndim) {
+            int d;
+            d = ub % 8;
+            for (m = s->members; m; m = m->sib) m->relbits += d;
+            s->bits += d;
+            ub -= d;
+            if (ab < 8) ab = 8;
+        }
+        s->dwoff = ub % 64;
+        s->abits = ab;
+        s->align = ab / 8 > 1 ? ab / 8 : 1;
+        s->size = (ub % 8 + s->bits + 7) / 8;
+        if (s->ndim > 0) s->size = align_up(s->size, s->align);
     }
+    if (s->isunion || maj->refm) s->abits = s->align * 8;
     if (s->size < 1) s->size = 1;
+    if (!s->parent) struct_fix_offsets(s, s->dwoff % 8);
 }
 
 /* the members of s in order, depth first, into v (n of them) */

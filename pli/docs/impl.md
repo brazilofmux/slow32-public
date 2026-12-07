@@ -118,13 +118,22 @@ offsets (tests/p10/structmap, held to PL/I (F) on TK5):
   (UNALIGNED for strings and pictures, ALIGNED for the rest) -- takes
   arithmetic data and VARYING strings to the byte;
 - a structure's length is its members' and the padding between them;
-  dimensioned, each element is padded to the alignment.
+  dimensioned, each element is padded to the alignment;
+- an UNALIGNED bit string -- the default for bit strings in a
+  structure -- is packed to the bit: BIT(3) then BIT(4) share a byte,
+  eight BIT(1) flags make one (tests/p10/bitpack, bitpack2).  Its
+  value moves through pli_bitsub and pli_bitput; passed where it would
+  go by reference, it goes as a copy put back after the call (F passes
+  its bit offset; pli's arguments are addresses), which differs only if
+  the procedure reads it through another name meanwhile.
 
 Where pli differs from PL/I (F): a VARYING string keeps its two-byte
 current length in its storage, as the Optimizer's does (F keeps it in
-a descriptor, so F's VARYING CHAR(5) takes 5 bytes, pli's 7); an
-UNALIGNED bit string takes whole bytes (F packs consecutive ones to
-the bit); a structure is allocated at its alignment, not at its
+a descriptor, so F's VARYING CHAR(5) takes 5 bytes, pli's 7); a
+dimensioned bit string, a bit string of a length known only at run
+time, and one in a union take whole bytes for each element (F packs a
+bit array too); an array of structures begins each element at a byte;
+a structure is allocated at its alignment, not at its
 doubleword offset (its members may then lie off their boundaries,
 which neither machine requires); and a structure holding REFER is
 laid out in order, each member at its alignment, since its offsets

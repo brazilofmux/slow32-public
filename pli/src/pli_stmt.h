@@ -92,7 +92,7 @@ static int struct_same(Sym *a, Sym *b) {
     for (k = 0; k < a->ndim; k++) if (a->lo[k] != b->lo[k] || a->ext[k] != b->ext[k]) return 0;
     if (a->ty.k != TK_STRUCT) return same_type(a->ty, b->ty) && same_type(b->ty, a->ty);
     for (x = a->members, y = b->members; x && y; x = x->sib, y = y->sib)
-        if (x->off != y->off || !struct_same(x, y)) return 0;
+        if (x->off != y->off || x->boff != y->boff || x->packed != y->packed || !struct_same(x, y)) return 0;
     return !x && !y;
 }
 
@@ -461,7 +461,12 @@ static void str_put(int addr, Sym *el, void *p) {
     c = p;
     pos = hi_emit(HI_LOAD, TY_INT, c->pos, -1, 0, NULL);
     k = el->ty.k == TK_PIC ? ty_bytes(el->ty) : el->ty.len;
-    if (el->ty.k == TK_BIT) {
+    if (el->ty.k == TK_BIT && el->packed) {
+        int place;
+        place = bit_place(k, iconst(k));
+        call4("pli_bitsub", place, c->src, pos, iconst(k));
+        store_at(addr, el->ty, v_bitmem(place, iconst(k), k), el);
+    } else if (el->ty.k == TK_BIT) {
         call4("pli_bitsub", addr, c->src, pos, iconst(k));      /* BIT VARYING is not G's */
     } else if (el->ty.k == TK_PIC) call3("memmove", addr, bin(HI_ADD, c->src, pos), iconst(k));
     else if (el->ty.var) call4("pli_vmove", addr, iconst(k), bin(HI_ADD, c->src, pos), iconst(k));
@@ -1423,6 +1428,7 @@ static Val builtin(Ast *e, int *done) {
             store_at(addr, t, x, NULL);
         }
         if (t.k == TK_CHAR && t.len < 0) { w_error("UNSPEC of a CHARACTER(*) parameter is not yet taken"); return v_bad(); }
+        if (s && s->packed) return load_at(addr, t, s);    /* its own bits, packed */
         nb = ty_bytes(t) * 8;
         return v_bitmem(addr, iconst(nb), nb);
     }
@@ -1562,7 +1568,8 @@ static void assign_substr(Ast *s) {
     strz_check(x.len, n);
     {
         int a[5];
-        a[0] = addr; a[1] = addi(i, -1); a[2] = n; a[3] = x.v; a[4] = x.len;
+        /* a packed member's bits begin at its boff'th */
+        a[0] = addr; a[1] = addi(i, ts && ts->packed ? ts->boff - 1 : -1); a[2] = n; a[3] = x.v; a[4] = x.len;
         call_n("pli_bitput", 5, a);
     }
 }
@@ -1649,6 +1656,13 @@ static void assign_unspec(Ast *s) {
     wl_line = s->line;
     if (x.t.k != TK_BIT) x = to_bits(x);
     x = bit_mem(x);
+    if (!agg && ts && ts->packed) {
+        /* packed to the bit: its own bits */
+        int a[5];
+        a[0] = addr; a[1] = iconst(ts->boff); a[2] = iconst(t.len); a[3] = x.v; a[4] = x.len;
+        call_n("pli_bitput", 5, a);
+        return;
+    }
     call4("pli_bitmove", addr, iconst(nb), x.v, x.len);
 }
 
@@ -1758,6 +1772,13 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
     Blk *cb;
     int slots[64];
     int ns;
+    /* packed bit strings passed by reference: by a copy, put back
+     * after the call (PL/I (F) passes them by reference, with their bit
+     * offset; pli's arguments are addresses) */
+    Sym *cbs[64];
+    int cbaddr[64];
+    int cbtmp[64];
+    int ncb;
     int i;
     Ast *a;
     int np;
@@ -1766,6 +1787,7 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
     int picchars;
     picchars = call_pic_chars;
     call_pic_chars = 0;
+    ncb = 0;
     if (p->bad) { w_error(p->bad); return v_bad(); }
 #ifdef PLI_TARGET_S370
     if (p->s370opts) return pli_s370_call(p, ref, want_value);
@@ -1916,6 +1938,17 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
         if (a->k == E_REF && !(a->flags & 4)) {
             as = arg_var(a);
             if (as && same_type(as->ty, ps->ty) && ref_addr(a, &addr, &at, &as)) {
+                if (as->packed && ncb < 64) {
+                    Val x;
+                    x = load_at(addr, as->ty, as);
+                    cbs[ncb] = as;
+                    cbaddr[ncb] = addr;
+                    cbtmp[ncb] = x.v;
+                    ncb++;
+                    slots[ns++] = x.v;
+                    if (len_dyn(ps)) slots[ns++] = iconst(as->ty.len);
+                    continue;
+                }
                 slots[ns++] = addr;
                 if (len_dyn(ps)) {
                     sym_fresh(as);
@@ -1973,6 +2006,8 @@ static Val call_proc(Sym *p, Ast *ref, int want_value) {
             c = hi_emit(HI_CALLP, TY_INT, call_ev->v, -1, ns, NULL);
             h_cbase[c] = cb2;
         } else c = call_n(p->link, ns, slots);
+        for (i = 0; i < ncb; i++)
+            store_at(cbaddr[i], cbs[i]->ty, v_bitmem(cbtmp[i], iconst(cbs[i]->ty.len), cbs[i]->ty.len), cbs[i]);
         if (!ret_hidden(callee)) r.v = c;
         if (callee->ret && ty_float(r.t)) {
             r.vhi = -1;

@@ -99,6 +99,7 @@ static void bit_store(int addr, PTy t, Val x);
 static Val v_bitmem(int addr, int lenv, int slen);
 static Val to_bits(Val x);
 static Val bit_mem(Val x);
+static int bit_place(int slen, int lenv);
 
 /* --- per function --------------------------------------------------- */
 
@@ -768,7 +769,36 @@ static void init_static_members(Sym *st, int base) {
             int e;
             for (e = 0; e < path_nelem(m); e++) area_images(ps_ginit_pool + b + elem_off(m, e), m->ty, 1);
         }
-        if (m->at && (m->at->has & AT_INIT)) {
+        if (m->at && (m->at->has & AT_INIT) && m->packed) {
+            /* packed to the bit: its elements' images made at the
+             * pool's end, then each one's bits put at the boff'th bit of
+             * its byte */
+            int save;
+            int sc;
+            int ne;
+            int e;
+            int k;
+            ne = path_nelem(m);
+            sc = PS_MAX_INIT_POOL - (elem_off(m, ne - 1) + m->size);
+            if (sc <= b + elem_off(m, ne - 1) + m->size + 8) { w_error("too much STATIC INITIAL data"); continue; }
+            for (k = 0; k < elem_off(m, ne - 1) + m->size; k++) ps_ginit_pool[sc + k] = 0;
+            save = ps_ginit_pool_len;
+            ps_ginit_pool_len = sc;
+            init_walk(m, m->at->init, 0, ne, init_static_one, NULL);
+            ps_ginit_pool_len = save;
+            for (e = 0; e < ne; e++) {
+                unsigned char *d;
+                unsigned char *f;
+                d = ps_ginit_pool + b + elem_off(m, e);
+                f = ps_ginit_pool + sc + elem_off(m, e);
+                for (k = 0; k < m->ty.len; k++) {
+                    int at;
+                    at = m->boff + k;
+                    if ((f[k / 8] >> (7 - k % 8)) & 1) d[at / 8] = (unsigned char)(d[at / 8] | (0x80 >> (at % 8)));
+                    else d[at / 8] = (unsigned char)(d[at / 8] & ~(0x80 >> (at % 8)));
+                }
+            }
+        } else if (m->at && (m->at->has & AT_INIT)) {
             int save;
             save = ps_ginit_pool_len;
             ps_ginit_pool_len = b;
@@ -1008,6 +1038,14 @@ static int narrow(int v, PTy t) {
 
 static Val load_at(int addr, PTy t, Sym *s) {
     Val r;
+    if (s && s->packed && t.k == TK_BIT) {
+        /* an UNALIGNED bit string packed to the bit: its bits from
+         * the boff'th of the byte at addr, to a place of its own */
+        int place;
+        place = bit_place(t.len, iconst(t.len));
+        call4("pli_bitsub", place, addr, iconst(s->boff), iconst(t.len));
+        return v_bitmem(place, iconst(t.len), t.len);
+    }
     memset(&r, 0, sizeof(r));
     r.t = t;
     switch (t.k) {
@@ -1189,6 +1227,15 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
         if (cond_enabled(C_STRINGSIZE)) {
             if (x.t.k != TK_BIT) x = to_bits(x);
             if (x.mem) strz_check(x.len, iconst(t.len));
+        }
+        if (s && s->packed) {
+            /* packed to the bit: from the boff'th bit of the byte */
+            int a[5];
+            if (x.t.k != TK_BIT) x = to_bits(x);
+            x = bit_mem(x);
+            a[0] = addr; a[1] = iconst(s->boff); a[2] = iconst(t.len); a[3] = x.v; a[4] = x.len;
+            call_n("pli_bitput", 5, a);
+            return;
         }
         bit_store(addr, t, x);
         return;
