@@ -757,7 +757,7 @@ COV278/KWIC REFUSED 97: LOCATE is not Subset G (G App. D)
 COV278/MAIN COMPILED
 COV278/NO1620S REFUSED 29: SORTIN has no data type: Subset G declares every name's (G App. D.5.2)
 COV278/OUTPUT REFUSED 40: LOCATE is not Subset G (G App. D)
-COV278/PROMPT REFUSED 18: EXIT is not a statement
+COV278/PROMPT COMPILED
 COV278/PUTBX REFUSED 41: LOC: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/PUTIX REFUSED 35: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/PUTTB COMPILED
@@ -814,7 +814,7 @@ COV278/SCR075 REFUSED 16: HEAD names more than one member here: qualify it (G 4.
 COV278/SCR076 REFUSED 60: WORD: REFER names a member before it (G 4.7.3 Step 2.4)
 COV278/SCR077 REFUSED 8: HEAD names more than one member here: qualify it (G 4.x)
 COV278/SCR078 COMPILED
-COV278/SCR079 REFUSED 18: EXIT is not a statement
+COV278/SCR079 COMPILED
 COV278/SCR080 REFUSED 7: SP names more than one member here: qualify it (G 4.x)
 COV278/SCR081 COMPILED
 COV278/SCR091 REFUSED 2: parameter LINX is not declared (G App. D.5.2)

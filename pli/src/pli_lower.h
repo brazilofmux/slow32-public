@@ -607,7 +607,7 @@ static int init_prec(Ast *e, int *bin) {
         return 0;
     }
     if (e->k == E_NUM) {
-        if (e->flags & 0x100) { *bin = 1; return e->len; }
+        if (e->flags & (0x100 | 0x200 | 0x400)) { *bin = 1; return e->len; }
         return (int)strlen(e->s);
     }
     if (e->k == E_UN && (e->op == T_PLUS || e->op == T_MINUS)) return init_prec(e->x, bin);
@@ -1582,6 +1582,17 @@ static Val ex_num(Ast *e) {
     long long v;
     p = 0; q = 0; dot = 0; v = 0;
     if (e->flags & 0x100) return v_arith(iconst(atoi(e->s)), ty_fixbin(e->len));    /* 101B */
+    if (e->flags & 0x200) return flt_const_text(e->s, ty_flt(TK_FLTBIN, e->len < N_FLTBIN ? e->len : N_FLTBIN));
+    if (e->flags & 0x400) {
+        /* 1.1B: the decimal value's exact, to FIXED BINARY(p,q) */
+        Ast d;
+        PTy t;
+        d = *e;
+        d.flags &= ~0x400;
+        t = ty_fixbin(e->len);
+        t.q = e->op;
+        return fix_to(ex_num(&d), t);
+    }
     for (c = e->s; *c; c++) {
         if (*c == '.') { dot = 1; continue; }
         if (*c == 'E' || *c == 'e') {
@@ -1927,6 +1938,8 @@ static int static_ty(Ast *a, PTy *t, int *ndim) {
         int q;
         int dot;
         if (a->flags & 0x100) { *t = ty_fixbin(a->len); return 1; }
+        if (a->flags & 0x200) { *t = ty_flt(TK_FLTBIN, a->len < N_FLTBIN ? a->len : N_FLTBIN); return 1; }
+        if (a->flags & 0x400) { *t = ty_fixbin(a->len); t->q = a->op; return 1; }
         n = 0; q = 0; dot = 0;
         for (p = a->s; *p && *p != 'E' && *p != 'e'; p++) {
             if (*p == '.') { dot = 1; continue; }
