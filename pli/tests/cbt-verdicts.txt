@@ -1,6 +1,6 @@
 # tests/cbt.py check --update: the CBT tape's PL/I members, pli's verdicts
 CBT090/DELINK REFUSED 254: a bit string constant holds only 0 and 1
-CBT091/IEMSP2 REFUSED 9: CARDS has no data type: Subset G declares every name's (G App. D.5.2)
+CBT091/IEMSP2 COMPILED
 CBT096/PDUMP REFUSED 179: ARRY DEFINED STRING POSITION: both strings of one class, the defined no longer (SC26-3114 "POSITION")
 CBT096/TSJESSMF COMPILED
 CBT134/PROGRAM REFUSED 85: expected , or ; in DECLARE (an attribute not known?)
@@ -338,9 +338,9 @@ COV264/CALC REFUSED 9: several targets with an array or a structure among them t
 COV264/CALCEVB REFUSED 253: BIT VARYING is not Subset G (G App. D.5.3)
 COV264/CALCPRT COMPILED
 COV264/CATLIST REFUSED 231: ATTENTION is not a condition name (G CH84)
-COV264/CHBDLOD REFUSED 4: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/CHBDLOD COMPILED
 COV264/CHBDPGM REFUSED 16: %INCLUDE CHBD: no such text
-COV264/CHBDPGMC REFUSED 20: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/CHBDPGMC COMPILED
 COV264/CHBDRNK COMPILED
 COV264/CKMEM COMPILED
 COV264/CLEARSC COMPILED
@@ -527,8 +527,8 @@ COV264/LISTRFM REFUSED 26: WKAREA3 DEFINED(WKAREA): a variable is DEFINED on one
 COV264/LISTVOL REFUSED 7: %INCLUDE RLBINPUT: no such text
 COV264/LISTVTOC REFUSED 340: ECCHHA DEFINED(ECHA): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and ECCA is FIXED BINARY(15) (G App. D.5.2); t
 COV264/LOCDSN REFUSED 87: %INCLUDE CTGPL: no such text
-COV264/LOGPRNT REFUSED 3: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/LOGSCAN REFUSED 7: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/LOGPRNT COMPILED
+COV264/LOGSCAN COMPILED
 COV264/LSQR COMPILED
 COV264/LSUASAR COMPILED
 COV264/MACRO REFUSED 40: a character PL/I does not have
@@ -547,7 +547,7 @@ COV264/NXTASAR COMPILED
 COV264/OCT REFUSED 10: FD DEFINED(F): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and TOP is FIXED BINARY(15) (G App. D.5.2); to view F'
 COV264/PARSEGP REFUSED 177: KEYWORDS: asterisk bounds are for a parameter (G 2.4.11.1)
 COV264/PDEMOA REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/PDEMOA:8)
-COV264/PDSSCAN REFUSED 63: SYSPRINT has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/PDSSCAN REFUSED 98: RETURN_LABEL: bounds not constants are taken for AUTOMATIC arrays and parameters
 COV264/PDSXREF REFUSED 63: CALL names no procedure
 COV264/PERF001 REFUSED SMFMVS:635: SMF26ADJ3 DEFINED(SMF26PTR3): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
 COV264/PERF002 REFUSED SMFMVS:635: SMF26ADJ3 DEFINED(SMF26PTR3): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
@@ -555,18 +555,18 @@ COV264/PERFA REFUSED 1: no END for this group or block
 COV264/PERFB REFUSED 2: a translation unit is one PROCEDURE or one PACKAGE (G 2.4.1)
 COV264/PERFBIG REFUSED 389: FETCH is not a statement
 COV264/PERFVER REFUSED SMFRMF:546: SMF72PGPA DEFINED(SMF72PGPP): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
-COV264/PHONE REFUSED 7: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/PHUPDTA REFUSED 21: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/PIL REFUSED 12: TEXT has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/PILMAIN REFUSED 6: BDAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/PILREST REFUSED 11: BDAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/PILRPT REFUSED 6: BDAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/PHONE COMPILED
+COV264/PHUPDTA COMPILED
+COV264/PIL REFUSED 17: STATIC INITIAL takes constants
+COV264/PILMAIN COMPILED
+COV264/PILREST COMPILED
+COV264/PILRPT COMPILED
 COV264/PLOT REFUSED 122: RETC DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and RETCODE is FIXED BINARY(31) (G App. D.5.2
 COV264/PLOT005 REFUSED 39: expected ;
 COV264/PLOT006 REFUSED 44: expected ;
 COV264/PLOT009 REFUSED 36: expected ;
 COV264/PLOT79 REFUSED 29: FORTEP: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
-COV264/PLOTA REFUSED 16: DAFILE has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/PLOTA REFUSED 8: the target of an assignment is a variable
 COV264/PLOTAD REFUSED 15: RETC DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and RETCODE is FIXED BINARY(31) (G App. D.5.2)
 COV264/PLOTHST REFUSED 36: CALL names no procedure
 COV264/PLOTIX REFUSED 134: the target of an assignment is a variable
@@ -600,7 +600,7 @@ COV264/RPUSERID REFUSED 70: ACTADJ DEFINED(ACTPTR): a variable is DEFINED on one
 COV264/RPVSPCID REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
 COV264/RSTFLG REFUSED 24: SWITCHES DEFINED(CTLOUT): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and CTLOUT CHARACTER, th
 COV264/SASBIGI COMPILED
-COV264/SASTOP2 REFUSED 34: OUT has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/SASTOP2 COMPILED
 COV264/SASTOPS REFUSED 7: %INCLUDE MACUSER: no such text
 COV264/SBA REFUSED 14: SBAC DEFINED(SBAB): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and SBAB is FIXED BINARY(15) (G App. D.5.2); to v
 COV264/SBACONV REFUSED 55: SBAWRKB DEFINED(SBAWRK): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(16) (G App. D.5.2); to view SB
@@ -632,8 +632,8 @@ COV264/SNOBOL REFUSED 142: STORAGE is not a value here
 COV264/SNOFUN REFUSED 46: RETURN with a value in a procedure without RETURNS
 COV264/SNOPRS COMPILED
 COV264/SORTGENL REFUSED 89: REFER's member is not in an array or union (G 4.7.3 Steps 2.3, 2.5)
-COV264/SORTSMF REFUSED 12: JCLOUT has no data type: Subset G declares every name's (G App. D.5.2)
-COV264/SORTSMG REFUSED 6: JCLOUT has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/SORTSMF REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
+COV264/SORTSMG REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
 COV264/SPARS COMPILED
 COV264/SPLASAR COMPILED
 COV264/SPLINE COMPILED
@@ -692,7 +692,7 @@ COV264/TSTFLG REFUSED 17: SWITCHES DEFINED(CTLOUT): a variable is DEFINED on one
 COV264/TSTSPCE REFUSED 40: DSCB4ADJ DEFINED(DSCB4PTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2)
 COV264/TUM COMPILED
 COV264/U0247 REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
-COV264/U0251 REFUSED 5: VSAMFLE has no data type: Subset G declares every name's (G App. D.5.2)
+COV264/U0251 REFUSED 35: CALL names no procedure
 COV264/UID COMPILED
 COV264/UNCLGDG REFUSED 50: CTLGRET DEFINED(CTLGRETC): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and CTLGRETC CHARACTER,
 COV264/VSPBTC REFUSED 61: NLCHAR DEFINED(NLCHARDF): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and NLCHARDF BIT,
@@ -755,7 +755,7 @@ COV278/KEEPER COMPILED
 COV278/KEEPOUT COMPILED
 COV278/KWIC REFUSED 97: LOCATE is not Subset G (G App. D)
 COV278/MAIN COMPILED
-COV278/NO1620S REFUSED 29: SORTIN has no data type: Subset G declares every name's (G App. D.5.2)
+COV278/NO1620S REFUSED 8: CALL names no procedure
 COV278/OUTPUT REFUSED 40: LOCATE is not Subset G (G App. D)
 COV278/PROMPT COMPILED
 COV278/PUTBX COMPILED

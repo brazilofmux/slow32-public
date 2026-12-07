@@ -74,7 +74,7 @@ Case_sensitivity_of_identifiers-1 REFUSED
 Catalan_numbers-1 BOTH-FAIL
 Character_codes-1 REFUSED
 Character_codes-2 REFUSED
-Check_that_file_exists-1 REFUSED
+Check_that_file_exists-1 PLI-ONLY
 Cholesky_decomposition-1 PLI-ONLY
 Circles_of_given_radius_through_two_points-1 REFUSED
 Collections-1 REFUSED
@@ -82,7 +82,7 @@ Comma_quibbling-1 REFUSED
 Command_line_arguments-1 REFUSED
 Comments-1 REFUSED
 Comments-2 REFUSED
-Compare_a_list_of_strings-1 REFUSED
+Compare_a_list_of_strings-1 DIFFER
 Compare_length_of_two_strings-1 REFUSED
 Compile_time_calculation-1 PLI-ONLY
 Compound_data_type-1 REFUSED
@@ -190,7 +190,7 @@ Gray_code-1 PLI-ONLY
 Grayscale_image-1 REFUSED
 Greatest_common_divisor-1 REFUSED
 Greatest_element_of_a_list-1 REFUSED
-Greatest_subsequential_sum-1 REFUSED
+Greatest_subsequential_sum-1 AGREE
 Hailstone_sequence-1 REFUSED
 Hailstone_sequence-2 REFUSED
 Hamming_numbers-1 PLI-ONLY
@@ -388,7 +388,7 @@ SEDOLs-1 BOTH-FAIL
 Safe_and_Sophie_Germain_primes-1 DIFFER
 Scope_Function_names_and_labels-1 REFUSED
 Search_a_list-1 REFUSED
-Selective_file_copy-1 REFUSED
+Selective_file_copy-1 BOTH-FAIL
 Semiprime-1 REFUSED
 Semiprime-2 REFUSED
 Semordnilap-1 BOTH-FAIL
@@ -401,7 +401,7 @@ Sierpinski_triangle-1 AGREE
 Sieve_of_Eratosthenes-1 BOTH-FAIL
 Singly_linked_list_Element_definition-1 REFUSED
 Singly_linked_list_Element_insertion-1 REFUSED
-Singly_linked_list_Traversal-1 REFUSED
+Singly_linked_list_Traversal-1 BOTH-FAIL
 Sleep-1 REFUSED
 Smallest_square_that_begins_with_n-1 DIFFER
 Smith_numbers-1 AGREE
@@ -500,7 +500,7 @@ Vector_products-2 REFUSED
 Vigen_re_cipher-1 REFUSED
 Word_wrap-1 REFUSED
 Words_containing_the_substring-1 BOTH-FAIL
-Write_float_arrays_to_a_text_file-1 REFUSED
+Write_float_arrays_to_a_text_file-1 PLI-FAIL
 Yin_and_yang-1 REFUSED
 Zeckendorf_number_representation-1 REFUSED
 Zero_to_the_zero_power-1 DIFFER
