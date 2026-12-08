@@ -179,6 +179,8 @@ struct Sym {
     char *bad;           /* SK_PROC: an ENTRY declared with an attribute refused, why (when it is called) */
     int   s370opts;      /* SK_PROC: ENTRY OPTIONS(ASM ...), pli370's; 0 on SLOW-32 */
     int   defbad;        /* DEFINED refused already: said once, at its DECLARE */
+    int   corr;          /* DEFINED by correspondence (iSUB, or arrays of one
+                          * shape apart): 0 not known yet, 1 no, 2 yes */
     int   implicit;      /* declared implicitly (imp_declare, imp_entry): no
                           * DECLARE of the program's */
     /* per function being lowered */

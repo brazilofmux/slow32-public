@@ -2035,6 +2035,14 @@ static int lay_size(Sym *s, int root) {
     return c.dyn ? c.v : iconst(c.c);
 }
 
+/* iSUB's values while an element of a correspondence-defined array
+ * is found in its base: the element's subscripts */
+static int isub_v[MAX_DIM];
+static int isub_n;
+
+static int def_corr(Sym *s);
+static int corr_addr(Sym *s, Ast **subs, int nsub);
+
 static int member_addr(Sym *m, Ast **subs, int nsub) {
     Sym *path[64];
     int np;
@@ -2044,6 +2052,7 @@ static int member_addr(Sym *m, Ast **subs, int nsub) {
     int off;
     char msg[200];
     int dynoff;
+    if (!m->parent && m->sc == SC_DEFINED && def_corr(m)) return corr_addr(m, subs, nsub);
     np = 0;
     for (; m && np < 64; m = m->parent) path[np++] = m;
     addr = sym_addr(path[np - 1]);
@@ -2724,6 +2733,13 @@ static Val ex(Ast *e) {
     wl_line = e->line;
     switch (e->k) {
     case E_NUM: return ex_num(e);
+    case E_ISUB:
+        if (e->op > isub_n) {
+            w_error(isub_n ? "iSUB: i is at most the defined array's dimensions (GC28-8201-4 Section I)"
+                           : "iSUB is in the subscripts of a DEFINED attribute's base (GC28-8201-4 Section I)");
+            return v_bad();
+        }
+        return v_arith(isub_v[e->op - 1], ty_fixbin(31));
     case E_HV:
         if (e->op == 1) {
             Val r;

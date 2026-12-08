@@ -267,6 +267,8 @@ struct Decl {
                         * s an expanded picture, len a B item's radix; rep an
                         * iteration factor, args its list (op FK_ITER); z R's name */
 #define E_PAIR    29   /* an EDIT pair: args the data list, y the format list */
+#define E_ISUB    31   /* iSUB, a defined array's i-th subscript in its DEFINED
+                        * base's subscripts (IBM's): op i */
 #define E_HV      30   /* a value already computed: len its HIR value, FIXED BIN(31);
                         * op 1, CHARACTER: len its address, eidx its length */
 #define S_FORMAT  46   /* label: FORMAT(list); args the format list */
@@ -674,6 +676,17 @@ static Ast *p_primary(void) {
     Ast *e;
     int line;
     line = tline();
+    if (tk() == T_NUM && tk_at(tp + 1) == T_ID && strcmp(tk_s[tp + 1], "SUB") == 0 &&
+        strspn(tk_s[tp], "0123456789") == strlen(tk_s[tp]) && atoi(tk_s[tp]) >= 1) {
+        /* iSUB (IBM's): the defined array's i-th subscript, in the
+         * subscripts of its DEFINED base (GC28-8201-4 Section I) */
+        p_beyond("iSUB defining is IBM's, not Subset G (G App. D)");
+        e = new_ast(E_ISUB, line);
+        e->op = atoi(tk_s[tp]);
+        adv();
+        adv();
+        return e;
+    }
     if (tk() == T_NUM) {
         e = new_ast(E_NUM, line);
         e->s = tk_s[tp];

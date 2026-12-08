@@ -281,7 +281,7 @@ COV264/ABEFI COMPILED
 COV264/ABEHX REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEHX:9)
 COV264/ABEIMAG REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABEIMAG:3)
 COV264/ABEINS COMPILED
-COV264/ABELDD REFUSED 83: DAPTRDEF DEFINED(DAPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view DA
+COV264/ABELDD REFUSED 83: DAPTRDEF DEFINED DAPTR: by correspondence, the elements have the same attributes (GC28-8201-4 Section I)
 COV264/ABELSP REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABELSP:12)
 COV264/ABELSPP REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/ABELSPP:25)
 COV264/ABEPDF COMPILED
@@ -431,7 +431,7 @@ COV264/DENTFSU REFUSED 29: SBADDC DEFINED(SBADDR): a variable is DEFINED on one 
 COV264/DENTGS COMPILED
 COV264/DENTHX COMPILED
 COV264/DENTIN REFUSED 42: the target of an assignment is a variable
-COV264/DENTLDD REFUSED 66: DAPTRDEF DEFINED(DAPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view DA
+COV264/DENTLDD REFUSED 66: DAPTRDEF DEFINED DAPTR: by correspondence, the elements have the same attributes (GC28-8201-4 Section I)
 COV264/DENTMD COMPILED
 COV264/DENTNC COMPILED
 COV264/DENTOLD REFUSED 437: ATTENTION is not a condition name (G CH84)
@@ -520,7 +520,7 @@ COV264/IWTCALC COMPILED
 COV264/IWTRPT REFUSED SMFMVS:635: SMF26ADJ3 DEFINED(SMF26PTR3): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
 COV264/JCLRETR COMPILED
 COV264/JOBCK REFUSED 93: ZEROADJ DEFINED(ZERO): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
-COV264/LISTDD REFUSED 182: DAPTRDEF DEFINED(DAPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to view D
+COV264/LISTDD REFUSED 182: DAPTRDEF DEFINED DAPTR: by correspondence, the elements have the same attributes (GC28-8201-4 Section I)
 COV264/LISTDSN REFUSED 11: %INCLUDE RLBINPUT: no such text
 COV264/LISTRF REFUSED 3: %INCLUDE PDEDCL: no such text
 COV264/LISTRFM REFUSED 26: WKAREA3 DEFINED(WKAREA): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and YYREF is BIT(8) (G App. D.5.2); to view
