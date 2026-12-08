@@ -722,7 +722,7 @@ COV278/DEFCW COMPILED
 COV278/DEFDM COMPILED
 COV278/DEFEF REFUSED 33: an option this record statement does not take
 COV278/DEFFN REFUSED 24: INITIAL on a member with REFER is not yet taken
-COV278/DEFHD REFUSED 23: this takes an array and, optionally, a dimension (G 9.5.4.34)
+COV278/DEFHD REFUSED 28: INIT is a structure: structure expressions are not Subset G (G App. D.7.2)
 COV278/DEFHN REFUSED 24: INITIAL on a member with REFER is not yet taken
 COV278/DEFHY COMPILED
 COV278/DEFIF COMPILED
@@ -808,7 +808,7 @@ COV278/SCR059 COMPILED
 COV278/SCR060 COMPILED
 COV278/SCR069 REFUSED 57: POINTER and CHARACTER(0) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
 COV278/SCR072 REFUSED 20: FILE( ) names no file
-COV278/SCR073 REFUSED 23: this takes an array and, optionally, a dimension (G 9.5.4.34)
+COV278/SCR073 REFUSED 28: INIT is a structure: structure expressions are not Subset G (G App. D.7.2)
 COV278/SCR074 REFUSED 42: LOCATE is not Subset G (G App. D)
 COV278/SCR075 REFUSED 16: HEAD names more than one member here: qualify it (GC28-8201-4 Chapter 7)
 COV278/SCR076 REFUSED 65: INITIAL on a member with REFER is not yet taken
@@ -846,7 +846,7 @@ COV285/BINSRCH COMPILED
 COV285/SCAN COMPILED
 COV285/UTW16 REFUSED 170: %INCLUDE PWRDJFCB: no such text
 COV285/UTW17 REFUSED 209: OTHER is not Subset G's spelling: OTHERWISE
-COV286/AREAD REFUSED 106: DISPLAY is not Subset G (G App. D)
+COV286/AREAD COMPILED
 COV286/BINSRCH COMPILED
 COV286/PLMACPD REFUSED 79: OTHER is not Subset G's spelling: OTHERWISE
 COV286/PLMPLAC REFUSED 79: STATIC INITIAL takes constants
@@ -863,7 +863,7 @@ COV290/PDUMVS REFUSED 66: expected , or ; in DECLARE (an attribute not known?)
 COV290/PICK COMPILED
 COV290/S99VAL1 REFUSED 103: a string expression of no fixed length to a null descriptor is not yet taken
 COV290/S99VAL2 COMPILED
-COV290/S99VCC REFUSED 16: PARM: bounds not constants are taken for AUTOMATIC arrays and parameters
+COV290/S99VCC COMPILED
 COV290/S99VFR1 COMPILED
 COV290/S99VIN COMPILED
 COV290/SCANNER REFUSED 42: TYPE: CHARACTER(*) is for parameters
@@ -873,10 +873,10 @@ COV290/VALID COMPILED
 COV291/MACRO REFUSED 4: expected )
 COV291/PLI REFUSED 13: expected , or ; in DECLARE (an attribute not known?)
 COV292/CHART REFUSED 577: ENTRY is a structure: structure expressions are not Subset G (G App. D.7.2)
-COV293/CALC REFUSED 13: DISPLAY is not Subset G (G App. D)
+COV293/CALC COMPILED
 COV293/SCANCMS REFUSED 29: expected , or ; in DECLARE (an attribute not known?)
 COV293/SCANNER COMPILED
-COV293/SCANPDS REFUSED 61: DISPLAY is not Subset G (G App. D)
+COV293/SCANPDS COMPILED
 COV294/DDINFO REFUSED 167: expected )
 COV294/MACROS REFUSED 407: INSTRUCTION DEFINED(LINE): a string overlay is no longer than its base, and INSTRUCTION is 255 bytes, LINE only 1 (G App. D.5.2)
 COV295/VERIFPCR REFUSED PCRCBP:49: expected ) (included at COV295/VERIFPCR:8)
@@ -889,12 +889,12 @@ COV301/P963P00A REFUSED 137: SUBSTR is not declared (G App. D.5.2)
 COV301/P963P02 REFUSED 250: R963A30: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV301/P963P10 COMPILED
 COV301/P963P20 REFUSED 122: R062A10: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
-COV301/P963P27 REFUSED 638: DISPLAY is not Subset G (G App. D)
+COV301/P963P27 COMPILED
 COV301/P963P30 REFUSED 20: expected , or ; in DECLARE (an attribute not known?)
 COV301/P963P35 COMPILED
-COV301/P963P70 REFUSED 68: DISPLAY is not Subset G (G App. D)
-COV301/P963P71 REFUSED 189: DISPLAY is not Subset G (G App. D)
-COV301/P963P75 REFUSED 499: DISPLAY is not Subset G (G App. D)
+COV301/P963P70 COMPILED
+COV301/P963P71 REFUSED 234: READ_REPLY is called while active and is not RECURSIVE (G 6.3.1)
+COV301/P963P75 COMPILED
 COV301/PANSCAN REFUSED 57: structure descriptors are not yet taken
 COV301/SHOWRAW COMPILED
 COV301/SHOWTRC REFUSED 98: LOCINDEX: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
@@ -904,6 +904,6 @@ COV301/SMFACFPR REFUSED 251: R941X12: OPTIONS on a declaration (ASSEMBLER, INTER
 COV301/SMFDSND REFUSED 184: DATTIM: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV301/SMFDSNPR REFUSED 73: DATTIM: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV301/SMFRACF REFUSED 888: R941X12: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
-COV301/SMFTERM REFUSED 386: this takes an array and, optionally, a dimension (G 9.5.4.34)
+COV301/SMFTERM REFUSED 323: PUT DATA without a data list is not yet taken
 COV301/SPACZAP REFUSED 19: expected , or ; in DECLARE (an attribute not known?)
 COV301/TSO049 REFUSED 65: ENCIPH: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32

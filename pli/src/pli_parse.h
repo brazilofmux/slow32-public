@@ -277,6 +277,7 @@ struct Decl {
 #define S_ITERATE 51
 #define S_DEFAULT 52   /* dft: its rules (beyond G) */
 #define S_WAIT    54   /* WAIT(events) [(n)] (IBM's): args the events, x n or NULL */
+#define S_DISPLAY 55   /* x the message, y REPLY's target (IBM's) */
 #define S_ENTRY   53   /* a secondary entry point (IBM's): args, ret, flags
                         * as PROCEDURE's */
 
@@ -2191,7 +2192,7 @@ static Ast *p_on(int line) {
     if (!u) return s;
     switch (u->k) {
     case S_BEGIN: case S_ASSIGN: case S_CALL: case S_FREE: case S_ALLOC: case S_GOTO: case S_NULL:
-    case S_PUT: case S_RETURN: case S_REVERT: case S_SIGNAL: case S_STOP:
+    case S_PUT: case S_RETURN: case S_REVERT: case S_SIGNAL: case S_STOP: case S_DISPLAY:
         break;
     default:
         pl_error_at(u->line, "an ON-unit is a single statement (not a DO, IF, SELECT, LEAVE or declaration) or a BEGIN block (G CH18)");
@@ -2665,6 +2666,27 @@ static Ast *p_stmt1(void) {
         p_beyond("HALT is the Checkout compiler's, not Subset G");
         adv(); adv();
         s = new_ast(S_NULL, line);
+    } else if (is_kw("DISPLAY") && tk_at(tp + 1) == T_LP) {
+        /* DISPLAY(e) [REPLY(c)]: to the operator, PL/I (F)'s (beyond G) */
+        p_beyond("DISPLAY is IBM's, not Subset G (G App. D)");
+        adv();
+        s = new_ast(S_DISPLAY, line);
+        adv();
+        s->x = p_expr();
+        if (!expect(T_RP, ")")) { skip_stmt(); return s; }
+        while (is_kw("REPLY") || is_kw("EVENT")) {
+            if (is_kw("EVENT")) {
+                p_error("DISPLAY's EVENT is IBM's multitasking: not taken");
+                skip_stmt();
+                return s;
+            }
+            adv();
+            if (s->y) p_error("DISPLAY has one REPLY");
+            if (!expect(T_LP, "( after REPLY")) { skip_stmt(); return s; }
+            s->y = p_ref();
+            if (!expect(T_RP, ")")) { skip_stmt(); return s; }
+        }
+        if (!expect(T_SEMI, ";")) skip_stmt();
     } else if (is_kw("WAIT") && tk_at(tp + 1) == T_LP) {
         /* WAIT(e, ...) [(n)]: IBM's, for its tasks (beyond G) */
         Ast **tl;

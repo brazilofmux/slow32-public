@@ -2413,6 +2413,34 @@ char *pli_onfile(int *len) {
     return "";
 }
 
+/* DISPLAY (GC28-8201-4 Section J): the message to the operator, F's
+ * 72 characters at most; none is ERROR, ONCODE 1005.  The operator is
+ * stderr here (on S/370 PLIRT's are WTO and WTOR). */
+void pli_display(const char *s, int n, int line) {
+    if (n <= 0) { pli_raise(C_ERROR, 1005, line, NULL, "DISPLAY's message is empty"); return; }
+    if (n > 72) n = 72;
+    fflush(stdout);
+    fwrite(s, 1, (size_t)n, stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
+/* DISPLAY ... REPLY: the answer is stdin's next line, at most F's 126
+ * characters and rmax, into reply blank-padded to rmax; its length
+ * the value (a VARYING target's) */
+int pli_display_reply(const char *s, int n, char *reply, int rmax, int line) {
+    int c;
+    int k;
+    int i;
+    pli_display(s, n, line);
+    k = 0;
+    while ((c = getc(stdin)) != EOF && c != '\n')
+        if (k < rmax && k < 126) reply[k++] = (char)c;
+    if (k > 0 && reply[k - 1] == '\r') k = k - 1;
+    for (i = k; i < rmax; i++) reply[i] = ' ';
+    return k;
+}
+
 void pli_signal(int cond, int line, const char *name) {
     static const int codes[] = { 500, 600, 310, 300, 340, 330, 320, 362, 9, 4, 454, 500, 520, 350, 150 };
     static const int iocodes[] = { 70, 90, 80, 40, 50, 20, 91, 10 };
