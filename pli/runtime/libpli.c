@@ -3576,7 +3576,7 @@ static int ein(struct pli_file *f, int *fmv, char **s, int *n) {
                     return 1;
                 case FK_F:
                 case FK_E:
-                    if (vcap < srcn * 2 + 80) { vcap = srcn * 2 + 80; vb = realloc(vb, (size_t)vcap); }
+                    if (vcap < srcn * 2 + 300) { vcap = srcn * 2 + 300;   /* 300: an F(n) picture's zeros, 128 at most */ vb = realloc(vb, (size_t)vcap); }
                     ok = val_num(src, srcn, fm.d < 0 ? 0 : fm.d, fm.kind == FK_E, vb);
                     if (ok) { *s = vb; *n = (int)strlen(vb); free(keep); return 3; }
                     break;
@@ -3633,10 +3633,16 @@ static int ein(struct pli_file *f, int *fmv, char **s, int *n) {
                         int kk;
                         kk = 0;
                         if (sgn < 0) vb[kk++] = '-';
+                        if (pc.q > pc.p) {
+                            /* a scale past the digits: .000ddd */
+                            vb[kk++] = '.';
+                            for (t = pc.p; t < pc.q; t++) vb[kk++] = '0';
+                        }
                         for (t = 0; t < pc.p; t++) {
                             if (t == pc.p - pc.q) vb[kk++] = '.';
                             vb[kk++] = dig[t];
                         }
+                        for (t = pc.q; t < 0; t++) vb[kk++] = '0';   /* F(n): ddd000 */
                         vb[kk] = 0;
                         *s = vb;
                         *n = kk;
