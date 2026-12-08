@@ -3876,162 +3876,232 @@ pli_fix2char:                           # @pli_fix2char
 	.type	fix_chars,@function
 fix_chars:                              # @fix_chars
 # %bb.0:
-	addi sp, sp, -96
+	addi sp, sp, -112
 	stw sp+0, lr
-	stw sp+92, r11
-	stw sp+88, r12
-	stw sp+84, r13
-	stw sp+80, r14
-	stw sp+76, r15
-	stw sp+72, r16
-	stw sp+68, r17
-	stw sp+64, r18
-	stw sp+60, r19
+	stw sp+108, r11
+	stw sp+104, r12
+	stw sp+100, r13
+	stw sp+96, r14
+	stw sp+92, r15
+	stw sp+88, r16
+	stw sp+84, r17
+	stw sp+80, r18
+	stw sp+76, r19
 	srai r1, r5, 31
 	xor r4, r4, r1
 	sltu r8, r4, r1
 	xor r9, r5, r1
 	sub r9, r9, r1
-	sub r8, r9, r8
-	sub r11, r4, r1
+	sub r10, r9, r8
+	sub r12, r4, r1
 	lui r4, 838861
 	addi r1, r4, -819
-	addi r10, r0, -4
-	addi lr, r4, -820
-	addi r4, sp, 20
-	addi r12, r0, 9
+	addi lr, r0, -4
+	addi r11, r4, -820
+	addi r8, sp, 36
+	addi r9, r0, 9
 	addi r13, r0, 0
-	add r9, r0, r0
+	add r4, r0, r0
 .LBB44_1:
-	add r14, r9, r0
-	srli r9, r11, 1
-	slli r15, r8, 31
-	or  r9, r9, r15
-	srli r15, r8, 1
-	add r16, r9, r15
-	sltu r17, r16, r9
+	add r14, r4, r0
+	srli r4, r12, 1
+	slli r15, r10, 31
+	or  r4, r4, r15
+	srli r15, r10, 1
+	add r16, r4, r15
+	sltu r17, r16, r4
 	add r16, r16, r17
 	mulhu r17, r16, r1
-	and r18, r17, r10
+	and r18, r17, lr
 	srli r17, r17, 2
 	add r17, r18, r17
 	sub r16, r16, r17
-	sub r17, r9, r16
-	mul r18, r17, lr
+	sub r17, r4, r16
+	mul r18, r17, r11
 	mulhu r19, r17, r1
 	add r18, r19, r18
-	sltu r9, r9, r16
-	sub r9, r15, r9
-	mul r9, r9, r1
-	add r15, r18, r9
+	sltu r4, r4, r16
+	sub r4, r15, r4
+	mul r4, r4, r1
+	add r15, r18, r4
 	mul r16, r17, r1
-	slli r9, r17, 1
-	sub r9, r11, r9
-	ori  r17, r9, 48
-	addi r9, r14, 1
-	add r14, r4, r14
+	slli r4, r17, 1
+	sub r4, r12, r4
+	ori  r17, r4, 48
+	addi r4, r14, 1
+	add r14, r8, r14
 	stb r14+0, r17
-	sgtu r11, r11, r12
-	sne r14, r8, r13
-	xor r11, r11, r14
-	seq r8, r8, r13
-	and r8, r11, r8
-	xor r14, r14, r8
-	add r11, r16, r0
-	add r8, r15, r0
+	sgtu r12, r12, r9
+	sne r14, r10, r13
+	xor r12, r12, r14
+	seq r10, r10, r13
+	and r10, r12, r10
+	xor r14, r14, r10
+	add r12, r16, r0
+	add r10, r15, r0
 	bne r14, r0, .LBB44_1
 .LBB44_2:
-	addi r8, r9, -1
-	bge r8, r7, .LBB44_6
+	blt r7, r0, .LBB44_14
 .LBB44_3:
-	add r10, r4, r9
-	addi r1, r7, 1
-	sub r9, r7, r9
-	addi r9, r9, 1
-	addi lr, r0, 48
+	addi r9, r4, -1
+	bge r9, r7, .LBB44_7
 .LBB44_4:
-	stb r10+0, lr
-	addi r9, r9, -1
-	addi r10, r10, 1
-	bne r9, r0, .LBB44_4
+	add r10, r8, r4
+	addi r1, r7, 1
+	sub r4, r7, r4
+	addi r4, r4, 1
+	addi lr, r0, 48
 .LBB44_5:
-	add r9, r1, r0
+	stb r10+0, lr
+	addi r4, r4, -1
+	addi r10, r10, 1
+	bne r4, r0, .LBB44_5
 .LBB44_6:
+	add r4, r1, r0
+.LBB44_7:
 	addi r1, r6, 3
 	addi r10, r0, 1
-	blt r1, r10, .LBB44_9
-.LBB44_7:
-	addi lr, r0, 32
-	add r11, r3, r0
-	add r12, r1, r0
+	blt r1, r10, .LBB44_10
 .LBB44_8:
-	stb r11+0, lr
-	addi r12, r12, -1
-	addi r11, r11, 1
-	bne r12, r0, .LBB44_8
+	addi r10, r0, 32
+	add lr, r3, r0
+	add r11, r1, r0
 .LBB44_9:
-	blt r7, r10, .LBB44_13
-.LBB44_10:
-	addi r10, r3, 2
-	add lr, r4, r0
-	add r11, r7, r0
-.LBB44_11:
-	ldbu r12, lr+0
-	add r13, r10, r6
-	stb r13+0, r12
-	addi r6, r6, -1
+	stb lr+0, r10
 	addi r11, r11, -1
 	addi lr, lr, 1
-	bne r11, r0, .LBB44_11
+	bne r11, r0, .LBB44_9
+.LBB44_10:
+	beq r7, r0, .LBB44_26
+.LBB44_11:
+	addi r10, r3, 2
+	add lr, r7, r0
 .LBB44_12:
-	addi r10, r6, 1
-	add r6, r3, r6
-	addi lr, r0, 46
-	stb r6+2, lr
-	blt r7, r9, .LBB44_14
-	jal r0, .LBB44_16
-.LBB44_13:
-	addi r10, r6, 2
-	bge r7, r9, .LBB44_16
-.LBB44_14:
-	xor r6, r7, r8
-	sgt r9, r7, r8
-	sub r9, r0, r9
-	and r6, r6, r9
-	xor r6, r8, r6
-	sub r6, r6, r7
-	addi r6, r6, 1
-	add r4, r4, r7
-.LBB44_15:
-	add r7, r10, r0
-	ldbu r8, r4+0
-	addi r10, r10, -1
-	add r7, r3, r7
-	stb r7+0, r8
+	ldbu r11, r8+0
+	add r12, r10, r6
+	stb r12+0, r11
 	addi r6, r6, -1
-	addi r4, r4, 1
-	bne r6, r0, .LBB44_15
+	addi lr, lr, -1
+	addi r8, r8, 1
+	bne lr, r0, .LBB44_12
+.LBB44_13:
+	addi r8, r6, 1
+	add r6, r3, r6
+	addi r10, r0, 46
+	stb r6+2, r10
+	blt r7, r4, .LBB44_27
+	jal r0, .LBB44_29
+.LBB44_14:
+	sub r11, r0, r7
+	add r8, r3, r6
+	addi r7, r0, 10
+	addi r10, sp, 28
+	add lr, r0, r0
+.LBB44_15:
+	add r12, r11, r0
+	add r13, lr, r0
+	mulhu lr, r11, r1
+	srli r11, lr, 3
+	mul lr, r11, r7
+	sub lr, r12, lr
+	ori  r14, lr, 48
+	addi lr, r13, 1
+	add r13, r10, r13
+	stb r13+0, r14
+	bgtu r12, r9, .LBB44_15
 .LBB44_16:
-	addi r4, r0, -1
-	bgt r5, r4, .LBB44_19
+	add r1, r6, lr
+	addi r1, r1, 3
+	addi r7, r0, 1
+	blt r1, r7, .LBB44_19
 .LBB44_17:
-	blt r10, r0, .LBB44_19
+	addi r9, r0, 32
+	add r11, r0, r0
 .LBB44_18:
-	add r3, r3, r10
+	add r12, r3, r11
+	stb r12+0, r9
+	addi r11, r11, 1
+	bne r1, r11, .LBB44_18
+.LBB44_19:
+	addi r9, lr, -1
+	addi r3, r0, -1
+.LBB44_20:
+	ldbu r11, r10+0
+	add r12, r8, lr
+	stb r12+2, r11
+	addi lr, lr, -1
+	addi r9, r9, -1
+	addi r10, r10, 1
+	bne r9, r3, .LBB44_20
+.LBB44_21:
+	add r8, r8, lr
+	addi r9, r0, 43
+	stb r8+2, r9
+	addi r9, r0, 70
+	stb r8+1, r9
+	add r6, r6, lr
+	addi r6, r6, 1
+	addi r9, sp, 36
+	add r10, r0, r0
+.LBB44_22:
+	add lr, r9, r10
+	ldbu lr, lr+0
+	stb r8+0, lr
+	addi r10, r10, 1
+	addi r6, r6, -1
+	addi r8, r8, -1
+	bne r4, r10, .LBB44_22
+.LBB44_23:
+	bgt r5, r3, .LBB44_32
+.LBB44_24:
+	blt r6, r7, .LBB44_32
+.LBB44_25:
+	addi r3, r0, 45
+	stb r8+0, r3
+	jal r0, .LBB44_32
+.LBB44_26:
+	addi r8, r6, 2
+	bge r7, r4, .LBB44_29
+.LBB44_27:
+	xor r4, r7, r9
+	sgt r6, r7, r9
+	sub r6, r0, r6
+	and r4, r4, r6
+	xor r4, r9, r4
+	sub r4, r4, r7
+	addi r4, r4, 1
+	addi r6, sp, 36
+	add r6, r6, r7
+.LBB44_28:
+	add r7, r8, r0
+	ldbu r9, r6+0
+	addi r8, r8, -1
+	add r7, r3, r7
+	stb r7+0, r9
+	addi r4, r4, -1
+	addi r6, r6, 1
+	bne r4, r0, .LBB44_28
+.LBB44_29:
+	addi r4, r0, -1
+	bgt r5, r4, .LBB44_32
+.LBB44_30:
+	blt r8, r0, .LBB44_32
+.LBB44_31:
+	add r3, r3, r8
 	addi r4, r0, 45
 	stb r3+0, r4
-.LBB44_19:
-	ldw r19, sp+60
-	ldw r18, sp+64
-	ldw r17, sp+68
-	ldw r16, sp+72
-	ldw r15, sp+76
-	ldw r14, sp+80
-	ldw r13, sp+84
-	ldw r12, sp+88
-	ldw r11, sp+92
+.LBB44_32:
+	ldw r19, sp+76
+	ldw r18, sp+80
+	ldw r17, sp+84
+	ldw r16, sp+88
+	ldw r15, sp+92
+	ldw r14, sp+96
+	ldw r13, sp+100
+	ldw r12, sp+104
+	ldw r11, sp+108
 	ldw lr, sp+0
-	addi sp, sp, 96
+	addi sp, sp, 112
 	jalr r0, r31, 0
 .Lfunc_end44:
 	.size	fix_chars, .Lfunc_end44-fix_chars
@@ -4091,8 +4161,8 @@ pli_dec:                                # @pli_dec
 	add r14, r3, r0
 	andi r3, r7, 255
 	srli r5, r3, 1
-	srli r1, r7, 8
-	andi r15, r1, 255
+	slli r1, r7, 16
+	srai r15, r1, 24
 	stw sp+1044, r15
 	add r1, r6, r5
 	ldbu r7, r1+0
@@ -4180,8 +4250,8 @@ pli_dec:                                # @pli_dec
 .LBB46_13:
 	andi r5, r9, 255
 	srli r6, r5, 1
-	srli r3, r9, 8
-	andi r3, r3, 255
+	slli r3, r9, 16
+	srai r3, r3, 24
 	stw sp+952, r3
 	add r3, r8, r6
 	ldbu r7, r3+0
@@ -4602,8 +4672,8 @@ pli_dec:                                # @pli_dec
 	stw r1+0, r16
 	jal r0, .LBB46_56
 .LBB46_59:
-	srli r1, r11, 8
-	andi r16, r1, 255
+	slli r1, r11, 16
+	srai r16, r1, 24
 	addi r1, sp, 2047
 	addi r14, r1, 193
 	addi r4, sp, 944
@@ -5012,8 +5082,8 @@ pli_dec:                                # @pli_dec
 	addi r5, r0, 92
 	add r3, r14, r0
 	jal r31, memcpy
-	srli r1, r11, 8
-	andi r4, r1, 255
+	slli r1, r11, 16
+	srai r4, r1, 24
 	add r3, r14, r0
 	jal r31, dec_rescale
 	ldw r1, sp+1132
@@ -5520,8 +5590,8 @@ dec_pack:                               # @dec_pack
 	add r13, r4, r0
 	add r12, r3, r0
 	andi r14, r4, 255
-	srli r1, r4, 8
-	andi r4, r1, 255
+	slli r1, r4, 16
+	srai r4, r1, 24
 	add r3, r5, r0
 	jal r31, dec_rescale
 	andi r4, r13, 254
@@ -5638,8 +5708,8 @@ pli_dec_cmp:                            # @pli_dec_cmp
 	stw sp+208, r14
 	andi r7, r4, 255
 	srli r9, r7, 1
-	srli r1, r4, 8
-	andi r1, r1, 255
+	slli r1, r4, 16
+	srai r1, r1, 24
 	stw sp+24, r1
 	add r1, r3, r9
 	ldbu r10, r1+0
@@ -5720,8 +5790,8 @@ pli_dec_cmp:                            # @pli_dec_cmp
 .LBB50_12:
 	andi r3, r6, 255
 	srli r7, r3, 1
-	srli r6, r6, 8
-	andi r6, r6, 255
+	slli r6, r6, 16
+	srai r6, r6, 24
 	stw sp+120, r6
 	add r6, r5, r7
 	ldbu r6, r6+0
@@ -5886,8 +5956,8 @@ pli_dec2int:                            # @pli_dec2int
 	stw sp+0, lr
 	andi r1, r4, 255
 	srli r5, r1, 1
-	srli r4, r4, 8
-	andi r4, r4, 255
+	slli r4, r4, 16
+	srai r4, r4, 24
 	stw sp+28, r4
 	add r4, r3, r5
 	ldbu r6, r4+0
@@ -6098,134 +6168,221 @@ pli_bin2dec:                            # @pli_bin2dec
 	stw sp+152, r16
 	stw sp+148, r17
 	stw sp+144, r18
-	stw sp+140, r19
 	add r14, r6, r0
 	add r13, r5, r0
 	add r11, r4, r0
 	add r12, r3, r0
-	addi r3, sp, 48
+	addi r3, sp, 52
 	addi r5, r0, 92
 	add r4, r0, r0
 	jal r31, memset
 	srai r1, r13, 31
 	xor r3, r13, r1
-	sub r3, r3, r1
-	addi r1, r0, 31
-	sgtu r1, r14, r1
-	sub r4, r0, r1
-	addi r1, r0, 1
-	blt r14, r1, .LBB53_5
+	sub r1, r3, r1
+	addi r7, r0, -1
+	ble r14, r7, .LBB53_13
 .LBB53_1:
-	addi r8, r0, -1
-	sll r7, r8, r14
-	xori r5, r14, 31
-	lui r6, 524288
-	addi r6, r6, -1
-	srl r6, r6, r5
-	or  r9, r7, r6
-	addi r6, r14, -32
-	sll r10, r8, r6
-	xor r10, r10, r9
-	and r10, r10, r4
-	xor r9, r9, r10
-	and r10, r7, r4
-	xor r10, r7, r10
-	xor r7, r9, r8
-	xor r8, r10, r8
-	addi r9, sp, 16
-	addi r10, r0, 10
-	add lr, r14, r0
-	add r15, r3, r0
-	add r16, r0, r0
+	addi r3, r0, 31
+	sgtu r3, r14, r3
+	sub r3, r0, r3
+	beq r14, r0, .LBB53_6
 .LBB53_2:
-	and r16, r16, r7
-	and r15, r15, r8
-	mulhu r17, r15, r10
-	mul r16, r16, r10
-	add r16, r17, r16
-	mul r15, r15, r10
-	srl r17, r16, r6
-	slli r18, r16, 1
-	sll r18, r18, r5
-	srl r19, r15, r14
-	or  r18, r19, r18
-	xor r17, r17, r18
-	and r17, r17, r4
-	xor r17, r18, r17
-	stb r9+0, r17
-	addi lr, lr, -1
-	addi r9, r9, 1
-	bne lr, r0, .LBB53_2
+	sll r6, r7, r14
+	xori r4, r14, 31
+	lui r5, 524288
+	addi r5, r5, -1
+	srl r5, r5, r4
+	or  r8, r6, r5
+	addi r5, r14, -32
+	sll r9, r7, r5
+	xor r9, r9, r8
+	and r9, r9, r3
+	xor r8, r8, r9
+	and r9, r6, r3
+	xor r9, r6, r9
+	xor r6, r8, r7
+	xor r7, r9, r7
+	addi r8, sp, 20
+	addi r9, r0, 10
+	add r10, r14, r0
+	add lr, r1, r0
+	add r15, r0, r0
 .LBB53_3:
-	addi r5, sp, 48
-	addi r5, r5, 12
-	addi r6, sp, 16
-	addi r6, r6, -1
-	add r7, r14, r0
+	and r15, r15, r6
+	and lr, lr, r7
+	mulhu r16, lr, r9
+	mul r15, r15, r9
+	add r15, r16, r15
+	mul lr, lr, r9
+	srl r16, r15, r5
+	slli r17, r15, 1
+	sll r17, r17, r4
+	srl r18, lr, r14
+	or  r17, r18, r17
+	xor r16, r16, r17
+	and r16, r16, r3
+	xor r16, r17, r16
+	stb r8+0, r16
+	addi r10, r10, -1
+	addi r8, r8, 1
+	bne r10, r0, .LBB53_3
 .LBB53_4:
+	addi r4, sp, 52
+	addi r4, r4, 12
+	addi r5, sp, 20
+	addi r5, r5, -1
+	addi r6, r0, 1
+	add r7, r14, r0
+.LBB53_5:
 	add r8, r7, r0
 	addi r7, r7, -1
-	add r9, r6, r8
+	add r9, r5, r8
 	ldbu r9, r9+0
-	ldw r10, sp+52
+	ldw r10, sp+56
 	addi lr, r10, 1
-	stw sp+52, lr
-	add r10, r5, r10
-	stb r10+0, r9
-	bgtu r8, r1, .LBB53_4
-.LBB53_5:
-	srl r3, r3, r14
-	and r4, r3, r4
-	xor r3, r3, r4
-	beq r3, r0, .LBB53_8
-.LBB53_6:
-	addi r4, sp, 48
-	addi r4, r4, 12
-	lui r5, 838861
-	addi r5, r5, -819
-	addi r6, r0, 10
-	addi r7, r0, 9
-.LBB53_7:
-	add r8, r3, r0
-	mulhu r3, r3, r5
-	srli r3, r3, 3
-	mul r9, r3, r6
-	sub r9, r8, r9
-	ldw r10, sp+52
-	addi lr, r10, 1
-	stw sp+52, lr
+	stw sp+56, lr
 	add r10, r4, r10
 	stb r10+0, r9
-	bgtu r8, r7, .LBB53_7
+	bgtu r8, r6, .LBB53_5
+.LBB53_6:
+	srl r1, r1, r14
+	and r3, r1, r3
+	xor r1, r1, r3
+	beq r1, r0, .LBB53_9
+.LBB53_7:
+	addi r3, sp, 52
+	addi r3, r3, 12
+	lui r4, 838861
+	addi r4, r4, -819
+	addi r5, r0, 10
+	addi r6, r0, 9
 .LBB53_8:
-	stw sp+56, r14
-	srli r3, r13, 31
-	stw sp+48, r3
-	ldw r3, sp+52
-	blt r3, r1, .LBB53_12
+	add r7, r1, r0
+	mulhu r1, r1, r4
+	srli r1, r1, 3
+	mul r8, r1, r5
+	sub r8, r7, r8
+	ldw r9, sp+56
+	addi r10, r9, 1
+	stw sp+56, r10
+	add r9, r3, r9
+	stb r9+0, r8
+	bgtu r7, r6, .LBB53_8
 .LBB53_9:
-	addi r4, sp, 48
-	addi r4, r4, 11
+	stw sp+60, r14
+	srli r1, r13, 31
+	stw sp+52, r1
+	ldw r3, sp+56
+	addi r1, r0, 1
+	blt r3, r1, .LBB53_20
 .LBB53_10:
+	addi r4, sp, 52
+	addi r4, r4, 11
+.LBB53_11:
 	add r5, r3, r0
 	add r3, r4, r3
 	ldbu r3, r3+0
-	bne r3, r0, .LBB53_14
-.LBB53_11:
-	addi r3, r5, -1
-	stw sp+52, r3
-	bgtu r5, r1, .LBB53_10
-	jal r0, .LBB53_13
+	bne r3, r0, .LBB53_22
 .LBB53_12:
-	bne r3, r0, .LBB53_14
+	addi r3, r5, -1
+	stw sp+56, r3
+	bgtu r5, r1, .LBB53_11
+	jal r0, .LBB53_21
 .LBB53_13:
-	stw sp+48, r0
+	sub r4, r0, r14
+	addi r3, r0, 31
+	sgtu r3, r4, r3
+	sub r5, r0, r3
+	sll r3, r1, r4
+	and r6, r3, r5
+	xor r3, r3, r6
+	addi r6, r0, -32
+	sub r6, r6, r14
+	sll r6, r1, r6
+	srli r1, r1, 1
+	xori r4, r4, 31
+	srl r1, r1, r4
+	xor r4, r6, r1
+	and r4, r4, r5
+	xor r1, r1, r4
+	or  r4, r3, r1
+	beq r4, r0, .LBB53_16
 .LBB53_14:
-	addi r5, sp, 48
+	addi r4, sp, 52
+	addi r4, r4, 12
+	lui r7, 838861
+	addi r5, r7, -819
+	addi r6, r0, -4
+	addi r7, r7, -820
+	addi r8, r0, 9
+	addi r9, r0, 0
+.LBB53_15:
+	srli r10, r3, 1
+	slli lr, r1, 31
+	or  r10, r10, lr
+	srli lr, r1, 1
+	add r14, r10, lr
+	sltu r15, r14, r10
+	add r14, r14, r15
+	mulhu r15, r14, r5
+	and r16, r15, r6
+	srli r15, r15, 2
+	add r15, r16, r15
+	sub r14, r14, r15
+	sub r15, r10, r14
+	mul r16, r15, r7
+	mulhu r17, r15, r5
+	add r16, r17, r16
+	sltu r10, r10, r14
+	sub r10, lr, r10
+	mul r10, r10, r5
+	add r10, r16, r10
+	mul lr, r15, r5
+	slli r14, r15, 1
+	sub r14, r3, r14
+	ldw r15, sp+56
+	addi r16, r15, 1
+	stw sp+56, r16
+	add r15, r4, r15
+	stb r15+0, r14
+	sgtu r3, r3, r8
+	sne r14, r1, r9
+	xor r3, r3, r14
+	seq r1, r1, r9
+	and r1, r3, r1
+	xor r14, r14, r1
+	add r3, lr, r0
+	add r1, r10, r0
+	bne r14, r0, .LBB53_15
+.LBB53_16:
+	stw sp+60, r0
+	srli r1, r13, 31
+	stw sp+52, r1
+	ldw r3, sp+56
+	addi r1, r0, 1
+	blt r3, r1, .LBB53_20
+.LBB53_17:
+	addi r4, sp, 52
+	addi r4, r4, 11
+.LBB53_18:
+	add r5, r3, r0
+	add r3, r4, r3
+	ldbu r3, r3+0
+	bne r3, r0, .LBB53_22
+.LBB53_19:
+	addi r3, r5, -1
+	stw sp+56, r3
+	bgtu r5, r1, .LBB53_18
+	jal r0, .LBB53_21
+.LBB53_20:
+	bne r3, r0, .LBB53_22
+.LBB53_21:
+	stw sp+52, r0
+.LBB53_22:
+	addi r5, sp, 52
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, dec_pack
-	ldw r19, sp+140
 	ldw r18, sp+144
 	ldw r17, sp+148
 	ldw r16, sp+152
@@ -6252,174 +6409,220 @@ pli_dec2bin:                            # @pli_dec2bin
 	stw sp+116, r13
 	stw sp+112, r14
 	stw sp+108, r15
-	andi r8, r4, 255
-	srli r9, r8, 1
-	srli r1, r4, 8
-	andi r1, r1, 255
+	add r11, r5, r0
+	andi r5, r4, 255
+	srli r6, r5, 1
+	slli r1, r4, 16
+	srai r1, r1, 24
 	stw sp+24, r1
-	add r4, r3, r9
-	ldbu r4, r4+0
-	andi r6, r4, 15
-	addi r7, r0, 13
-	seq r7, r6, r7
-	addi r10, r0, 11
-	seq r6, r6, r10
-	or  r7, r7, r6
-	stw sp+16, r7
-	addi r6, sp, 16
-	srli r4, r4, 4
-	stb sp+28, r4
-	beq r9, r0, .LBB54_4
+	add r4, r3, r6
+	ldbu r7, r4+0
+	andi r4, r7, 15
+	addi r8, r0, 13
+	seq r8, r4, r8
+	addi r9, r0, 11
+	seq r4, r4, r9
+	or  r4, r8, r4
+	stw sp+16, r4
+	addi r4, sp, 16
+	srli r7, r7, 4
+	stb sp+28, r7
+	beq r6, r0, .LBB54_4
 .LBB54_1:
 	addi r3, r3, -1
-	addi r10, r0, 1
-	add r4, r0, r0
+	addi r8, r0, 1
+	add r7, r0, r0
 .LBB54_2:
-	add lr, r9, r0
-	addi r9, r9, -1
-	add r11, r3, lr
-	ldbu r11, r11+0
-	andi r12, r11, 15
-	add r13, r6, r4
-	stb r13+13, r12
-	srli r11, r11, 4
-	stb r13+14, r11
-	addi r4, r4, 2
-	bgtu lr, r10, .LBB54_2
+	add r9, r6, r0
+	addi r6, r6, -1
+	add r10, r3, r9
+	ldbu r10, r10+0
+	andi lr, r10, 15
+	addi r12, sp, 16
+	add r12, r12, r7
+	stb r12+13, lr
+	srli r10, r10, 4
+	stb r12+14, r10
+	addi r7, r7, 2
+	bgtu r9, r8, .LBB54_2
 .LBB54_3:
-	addi r3, r4, 1
+	addi r3, r7, 1
 	jal r0, .LBB54_5
 .LBB54_4:
 	addi r3, r0, 1
 .LBB54_5:
-	xor r4, r3, r8
-	slt r3, r3, r8
+	xor r6, r3, r5
+	slt r3, r3, r5
 	sub r3, r0, r3
-	and r3, r4, r3
-	xor r4, r8, r3
-	stw sp+20, r4
-	beq r8, r0, .LBB54_11
+	and r3, r6, r3
+	xor r3, r5, r3
+	stw sp+20, r3
+	beq r5, r0, .LBB54_11
 .LBB54_6:
-	addi r3, r6, 12
-	addi r8, r0, 9
-	add r9, r4, r0
+	addi r4, r4, 12
+	addi r5, r0, 9
+	add r6, r3, r0
 .LBB54_7:
-	ldbu r10, r3+0
-	sgtu lr, r10, r8
-	sub lr, r0, lr
-	and lr, r10, lr
-	xor r10, r10, lr
-	stb r3+0, r10
-	addi r9, r9, -1
-	addi r3, r3, 1
-	bne r9, r0, .LBB54_7
+	ldbu r7, r4+0
+	sgtu r8, r7, r5
+	sub r8, r0, r8
+	and r8, r7, r8
+	xor r7, r7, r8
+	stb r4+0, r7
+	addi r6, r6, -1
+	addi r4, r4, 1
+	bne r6, r0, .LBB54_7
 .LBB54_8:
-	addi r3, r6, 11
-	addi r8, r0, 1
+	addi r4, sp, 16
+	addi r4, r4, 11
+	addi r5, r0, 1
 .LBB54_9:
-	add r9, r4, r0
-	add r4, r3, r4
-	ldbu r4, r4+0
-	bne r4, r0, .LBB54_20
+	add r6, r3, r0
+	add r3, r4, r3
+	ldbu r3, r3+0
+	bne r3, r0, .LBB54_21
 .LBB54_10:
-	addi r4, r9, -1
-	stw sp+20, r4
-	bgtu r9, r8, .LBB54_9
+	addi r3, r6, -1
+	stw sp+20, r3
+	bgtu r6, r5, .LBB54_9
 .LBB54_11:
 	stw sp+16, r0
-	addi r3, r0, 1
-	ble r4, r1, .LBB54_21
+	addi r4, r0, -1
+	ble r1, r4, .LBB54_22
 .LBB54_12:
-	addi r8, r6, 11
-	addi r9, r0, 10
-	add r10, r4, r0
-	add r7, r0, r0
+	ble r3, r1, .LBB54_23
 .LBB54_13:
-	addi lr, r10, -1
-	mul r7, r7, r9
-	add r10, r8, r10
-	ldbu r10, r10+0
-	add r7, r7, r10
-	add r10, lr, r0
-	bgt lr, r1, .LBB54_13
+	addi r4, sp, 16
+	addi r6, r4, 11
+	addi r7, r0, 10
+	add r8, r3, r0
+	add r5, r0, r0
+	add r4, r0, r0
 .LBB54_14:
-	addi lr, r0, 1
-	beq r1, r0, .LBB54_22
+	addi r9, r8, -1
+	mul r10, r5, r7
+	mulhu r5, r5, r7
+	mul r4, r4, r7
+	add r8, r6, r8
+	ldbu r8, r8+0
+	add r4, r5, r4
+	add r5, r10, r8
+	sltu r8, r5, r10
+	add r4, r4, r8
+	add r8, r9, r0
+	bgt r9, r1, .LBB54_14
 .LBB54_15:
-	addi r11, r6, 11
+	addi r10, r0, 1
+	blt r1, r10, .LBB54_24
+.LBB54_16:
+	addi r6, sp, 16
+	addi lr, r6, 11
 	addi r12, r0, 1
 	addi r13, r0, 10
 	add r6, r12, r0
+	add r7, r0, r0
 	add r8, r0, r0
 	add r9, r0, r0
-	add r10, r0, r0
-	jal r0, .LBB54_18
-.LBB54_16:
-	add r1, r0, r0
+	jal r0, .LBB54_19
 .LBB54_17:
-	mulhu r15, r9, r13
-	mul r10, r10, r13
-	add r10, r15, r10
-	mul r15, r9, r13
-	add r9, r15, r1
-	sltu r1, r9, r15
-	add r10, r10, r1
+	add r1, lr, r14
+	ldbu r1, r1+0
+.LBB54_18:
+	mulhu r15, r8, r13
+	mul r9, r9, r13
+	add r9, r15, r9
+	mul r15, r8, r13
+	add r8, r15, r1
+	sltu r1, r8, r15
+	add r9, r9, r1
 	mulhu r1, r6, r13
-	mul r8, r8, r13
-	add r8, r1, r8
+	mul r7, r7, r13
+	add r7, r1, r7
 	mul r6, r6, r13
 	addi r1, r14, -1
-	ble r14, r12, .LBB54_23
-.LBB54_18:
-	add r14, r1, r0
-	bgt r1, r4, .LBB54_16
+	bleu r14, r12, .LBB54_25
 .LBB54_19:
-	add r1, r11, r14
-	ldbu r1, r1+0
-	jal r0, .LBB54_17
+	add r14, r1, r0
+	ble r1, r3, .LBB54_17
 .LBB54_20:
-	xori r3, r7, 1
-	add r4, r9, r0
-	bgt r4, r1, .LBB54_12
+	add r1, r0, r0
+	jal r0, .LBB54_18
 .LBB54_21:
-	add r7, r0, r0
-	addi lr, r0, 1
-	bne r1, r0, .LBB54_15
+	add r3, r6, r0
+	addi r4, r0, -1
+	bgt r1, r4, .LBB54_12
 .LBB54_22:
-	add r9, r0, r0
-	add r10, r0, r0
-	add r6, lr, r0
-	add r8, r0, r0
+	addi r3, sp, 16
+	add r4, r0, r0
+	jal r31, dec_rescale
+	ldw r3, sp+20
+	ldw r1, sp+24
+	bgt r3, r1, .LBB54_13
 .LBB54_23:
-	blt r5, lr, .LBB54_25
+	add r5, r0, r0
+	add r4, r0, r0
+	addi r10, r0, 1
+	bge r1, r10, .LBB54_16
 .LBB54_24:
-	srli r1, r9, 31
-	slli r4, r10, 1
-	or  r1, r4, r1
-	slli r4, r9, 1
-	slli r7, r7, 1
-	sgeu r9, r4, r6
-	sgeu r10, r1, r8
+	add r8, r0, r0
+	add r9, r0, r0
+	add r6, r10, r0
+	add r7, r0, r0
+.LBB54_25:
+	blt r11, r10, .LBB54_28
+.LBB54_26:
+	add r1, r11, r0
+.LBB54_27:
+	srli r3, r8, 31
+	slli r9, r9, 1
+	or  r3, r9, r3
+	slli r8, r8, 1
+	srli r9, r5, 31
+	slli r4, r4, 1
+	or  r4, r4, r9
+	slli r5, r5, 1
+	sgeu r9, r8, r6
+	sgeu r10, r3, r7
 	xor r9, r9, r10
-	seq lr, r1, r8
+	seq lr, r3, r7
 	and r9, r9, lr
 	xor r9, r10, r9
-	or  r7, r7, r9
+	or  r5, r5, r9
 	sub r9, r0, r9
-	and r10, r8, r9
-	and r9, r6, r9
-	sltu lr, r4, r9
-	sub r1, r1, r10
-	sub r10, r1, lr
-	sub r9, r4, r9
-	addi r5, r5, -1
-	bne r5, r0, .LBB54_24
-.LBB54_25:
-	sub r1, r0, r7
-	xor r4, r7, r1
+	and r10, r7, r9
+	and lr, r6, r9
+	sltu r9, r8, lr
+	sub r3, r3, r10
+	sub r9, r3, r9
+	sub r8, r8, lr
+	addi r1, r1, -1
+	bne r1, r0, .LBB54_27
+.LBB54_28:
+	srai r1, r11, 31
+	and r1, r11, r1
+	sub r3, r0, r1
+	srl r5, r5, r3
+	xori r6, r3, 31
+	slli r7, r4, 1
+	sll r6, r7, r6
+	or  r5, r5, r6
+	addi r6, r0, -32
+	sub r1, r6, r1
+	srl r1, r4, r1
+	xor r1, r1, r5
+	addi r4, r0, 31
+	sgtu r3, r3, r4
 	sub r3, r0, r3
-	and r3, r4, r3
-	xor r1, r1, r3
+	and r1, r1, r3
+	xor r1, r5, r1
+	ldw r3, sp+16
+	addi r4, r0, 0
+	seq r3, r3, r4
+	sub r4, r0, r1
+	xor r1, r1, r4
+	sub r3, r0, r3
+	and r1, r1, r3
+	xor r1, r4, r1
 	ldw r15, sp+108
 	ldw r14, sp+112
 	ldw r13, sp+116
@@ -6442,8 +6645,8 @@ pli_dec2char:                           # @pli_dec2char
 	stw sp+120, r12
 	stw sp+116, r13
 	add r12, r3, r0
-	srli r1, r5, 8
-	andi r11, r1, 255
+	slli r1, r5, 16
+	srai r11, r1, 24
 	andi r13, r5, 255
 	srli r3, r13, 1
 	stw sp+32, r11
@@ -6624,8 +6827,8 @@ pli_dec2dbl:                            # @pli_dec2dbl
 	stw sp+116, r13
 	andi r7, r4, 255
 	srli r5, r7, 1
-	srli r1, r4, 8
-	andi r1, r1, 255
+	slli r1, r4, 16
+	srai r1, r1, 24
 	stw sp+32, r1
 	add r4, r3, r5
 	ldbu r8, r4+0
@@ -6725,7 +6928,7 @@ pli_dec2dbl:                            # @pli_dec2dbl
 	fadd.d r6, r6, r12
 	bgtu r9, r8, .LBB57_15
 .LBB57_16:
-	beq r1, r0, .LBB57_19
+	blt r1, r8, .LBB57_19
 .LBB57_17:
 	lui r8, %hi(.LCPI57_1)
 	addi r8, r8, %lo(.LCPI57_1)
@@ -6735,7 +6938,22 @@ pli_dec2dbl:                            # @pli_dec2dbl
 	fdiv.d r6, r6, r4
 	addi r1, r1, -1
 	bne r1, r0, .LBB57_18
+	jal r0, .LBB57_22
 .LBB57_19:
+	addi r4, r0, -1
+	bgt r1, r4, .LBB57_22
+.LBB57_20:
+	lui r9, %hi(.LCPI57_1)
+	addi r9, r9, %lo(.LCPI57_1)
+	ldw r5, r9+4
+	ldw r4, r9+0
+.LBB57_21:
+	fmul.d r6, r6, r4
+	addi r9, r1, 1
+	sltu r10, r9, r1
+	add r1, r9, r0
+	bne r10, r8, .LBB57_21
+.LBB57_22:
 	fneg.d r4, r6
 	xor r1, r7, r5
 	sub r3, r0, r3
@@ -6778,8 +6996,12 @@ pli_dbl2dec:                            # @pli_dbl2dec
 	add r14, r5, r0
 	add r11, r4, r0
 	add r12, r3, r0
-	srli r1, r4, 8
-	andi r16, r1, 255
+	slli r1, r4, 16
+	srai r1, r1, 24
+	addi r3, r0, 0
+	sgt r3, r1, r3
+	sub r3, r0, r3
+	and r16, r1, r3
 	addi r6, r16, 1
 	lui r1, %hi(.LCPI58_0)
 	addi r1, r1, %lo(.LCPI58_0)
@@ -6813,25 +7035,25 @@ pli_dbl2dec:                            # @pli_dbl2dec
 	addi r5, r3, 12
 	addi r6, r0, 9
 	addi r1, r0, 1
-	addi r7, r0, 80
 	add r3, r0, r0
 .LBB58_2:
-	addi r8, sp, 116
-	add r8, r8, r4
-	ldbu r8, r8+0
-	addi r8, r8, -48
-	andi r9, r8, 255
-	bgtu r9, r6, .LBB58_4
+	addi r7, sp, 116
+	add r7, r7, r4
+	ldbu r7, r7+0
+	addi r7, r7, -48
+	andi r8, r7, 255
+	bgtu r8, r6, .LBB58_4
 .LBB58_3:
-	addi r9, r3, 1
-	stw sp+28, r9
+	addi r8, r3, 1
+	stw sp+28, r8
 	add r3, r5, r3
-	stb r3+0, r8
+	stb r3+0, r7
 	ldw r3, sp+28
 .LBB58_4:
 	blt r4, r1, .LBB58_6
 .LBB58_5:
 	addi r4, r4, -1
+	addi r7, r0, 80
 	blt r3, r7, .LBB58_2
 .LBB58_6:
 	blt r3, r1, .LBB58_10
@@ -11939,8 +12161,8 @@ pli_size_dec:                           # @pli_size_dec
 	stw sp+112, r14
 	andi r7, r4, 255
 	srli r8, r7, 1
-	srli r1, r4, 8
-	andi r1, r1, 255
+	slli r1, r4, 16
+	srai r1, r1, 24
 	stw sp+28, r1
 	add r4, r3, r8
 	ldbu r9, r4+0
@@ -12017,8 +12239,8 @@ pli_size_dec:                           # @pli_size_dec
 	add r3, r8, r0
 .LBB111_12:
 	andi r4, r5, 255
-	srli r5, r5, 8
-	andi r5, r5, 255
+	slli r5, r5, 16
+	srai r5, r5, 24
 	sub r1, r3, r1
 	sub r3, r4, r5
 	ble r1, r3, .LBB111_16
@@ -12108,8 +12330,8 @@ pli_size_int:                           # @pli_size_int
 	bgtu r7, r6, .LBB112_2
 .LBB112_3:
 	andi r1, r12, 255
-	srli r3, r12, 8
-	andi r3, r3, 255
+	slli r3, r12, 16
+	srai r3, r3, 24
 	ldw r4, sp+24
 	ldw r5, sp+28
 	sub r4, r4, r5
@@ -15825,8 +16047,8 @@ pli_eout_dec:                           # @pli_eout_dec
 	stw r3+164, r1
 	andi r15, r6, 255
 	srli r3, r15, 1
-	srli r1, r6, 8
-	andi r1, r1, 255
+	slli r1, r6, 16
+	srai r1, r1, 24
 	stw sp+136, r1
 	add r1, r5, r3
 	ldbu r4, r1+0
@@ -16028,8 +16250,8 @@ pli_eout_pic:                           # @pli_eout_pic
 	stw r3+164, r1
 	andi r16, r6, 255
 	srli r3, r16, 1
-	srli r1, r6, 8
-	andi r1, r1, 255
+	slli r1, r6, 16
+	srai r1, r1, 24
 	stw sp+100, r1
 	add r1, r5, r3
 	ldbu r4, r1+0
@@ -20367,8 +20589,8 @@ pli_pic_store:                          # @pli_pic_store
 	add r11, r3, r0
 	andi r3, r6, 255
 	srli r7, r3, 1
-	srli r4, r6, 8
-	andi r4, r4, 255
+	slli r4, r6, 16
+	srai r4, r4, 24
 	stw sp+284, r4
 	add r4, r5, r7
 	ldbu r6, r4+0
@@ -22647,8 +22869,8 @@ pli_edit_dec:                           # @pli_edit_dec
 	add r11, r3, r0
 	andi r1, r7, 255
 	srli r8, r1, 1
-	srli r3, r7, 8
-	andi r3, r3, 255
+	slli r3, r7, 16
+	srai r3, r3, 24
 	stw sp+24, r3
 	add r3, r6, r8
 	ldbu r7, r3+0
