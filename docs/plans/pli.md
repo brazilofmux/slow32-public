@@ -650,9 +650,10 @@ held to a generator that computes its own answers as pfuzz does.
      the F(n) scaling factor at a numeric picture's end (F's Section
      D), which the negative scales make natural; sterling pictures
      (6, 7, 8, G, H, M, P) stay out.
-  4. PLIDUMP and PLICKPT: a dump of the program's state to SYSPRINT;
-     a checkpoint, which SLOW-32 has no restart for (return code 0
-     and no checkpoint taken, as when CHKPT has no DD).
+  4. PLIDUMP and PLICKPT -- F's IHEDUMx and IHECKPS: a dump of what
+     the run time knows on PL1DUMP; a checkpoint, which SLOW-32 has
+     no restart for, not taken, with the code F gives when CHKPT has
+     no DD (12 for SYSCHK, 8 for a ddname named; measured on TK5).
   5. The CHECK condition and its prefix: each assignment to a name
      listed, and each label reached, printed.
   6. EVENT on record I/O (READ ... EVENT(e)) and on DISPLAY: the I/O

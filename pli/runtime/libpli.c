@@ -2686,6 +2686,117 @@ void pli_retc(int n) { pli_rc = n; }
 
 int pli_retv(void) { return pli_rc; }
 
+/* --- dumps and checkpoints (PL/I (F)'s IHEDUMC/J/P/T, IHECKPS/T and
+ * IHEREST/N, GC28-6594 Chapter 14; IBM's later PLIDUMP, PLICKPT,
+ * PLIREST and PLICANC).  SLOW-32 has no storage dump that means
+ * anything and no checkpoint or restart: a dump is what the run time
+ * knows -- where it was taken, the ON-units established, the files
+ * open -- on the PL1DUMP data set (PLIDUMP's on PLIDUMP); a checkpoint
+ * is not taken, with the code PL/I (F) returns when its data set's DD
+ * is missing; a restart ends the program as F's does when none can be
+ * made (U4092) --------------------------------------------------- */
+
+/* the program ends abnormally, as by an ABEND: no FINISH */
+static void pli_abend(const char *what, int line) {
+    fflush(stdout);
+    if (pli_sysprint.col > 0) fputc('\n', stderr);
+    fprintf(stderr, "pli: %s at line %d\n", what, line);
+    end_line();
+    exit(1);
+}
+
+static void *dump_fp[2];
+
+/* kind: C J P T (IHEDUMx), D (PLIDUMP, with its options and title);
+ * n the IHEDUMx argument, -1 if none */
+void pli_dump(int kind, int n, const char *opt, int olen, const char *title, int tlen, int line) {
+    FILE *fp;
+    int trace;
+    int files;
+    int stop;
+    int i;
+    struct pli_file *f;
+    const char *dd;
+    trace = 1;
+    files = 1;
+    stop = kind == 'P' || kind == 'T';
+    if (kind == 'D') {
+        /* left to right, the rightmost of a contradiction taken; what
+         * else is there ignored */
+        for (i = 0; i < olen; i++) {
+            int c;
+            int no;
+            c = toupper((unsigned char)opt[i]);
+            no = 0;
+            if (c == 'N' && i + 1 < olen) { no = 1; i++; c = toupper((unsigned char)opt[i]); }
+            if (c == 'T') trace = !no;
+            else if (c == 'F') files = !no;
+            else if (!no && (c == 'S' || c == 'E')) stop = 1;
+            else if (!no && c == 'C') stop = 0;
+        }
+    }
+    dd = kind == 'D' ? "PLIDUMP" : "PL1DUMP";
+    fp = (FILE *)dump_fp[kind == 'D'];
+    if (!fp) {
+        fp = fopen(dataset_path(dd), "w");
+        if (!fp) {
+            char m[80];
+            sprintf(m, "%s: no %s data set; the program ends", kind == 'D' ? "PLIDUMP" : "IHEDUMP", dd);
+            pli_abend(m, line);
+        }
+        dump_fp[kind == 'D'] = fp;
+    }
+    if (n < 0 || n > 127) n = n < 0 ? -1 : 127;      /* F: 0 through 127, else 127 */
+    if (kind == 'D') {
+        fprintf(fp, "PL/I DUMP, PLIDUMP at line %d\n", line);
+        if (tlen > 0) { fwrite(title, 1, (size_t)tlen, fp); fputc('\n', fp); }
+    } else if (n >= 0) fprintf(fp, "PL/I DUMP %d, IHEDUM%c at line %d\n", n, kind, line);
+    else fprintf(fp, "PL/I DUMP, IHEDUM%c at line %d\n", kind, line);
+    if (trace) fprintf(fp, "  calling trace: none kept on SLOW-32\n");
+    fprintf(fp, "  ON-units established, the latest first:\n");
+    for (i = on_n - 1; i >= 0; i--) {
+        int k;
+        if (on_st[i].kind != K_ON) continue;
+        if (on_st[i].cond > C_LAST && (f = io_file_of(on_st[i].cond, &k)) != NULL) fprintf(fp, "    %s(%s)", io_names[k], f->name);
+        else if (on_st[i].cond > C_LAST || on_st[i].cond < 1 || on_st[i].cond == 11) fprintf(fp, "    CONDITION");
+        else fprintf(fp, "    %s", cond_names[on_st[i].cond]);
+        fprintf(fp, "%s%s\n", on_st[i].flags & F_SYSTEM ? " SYSTEM" : "", on_st[i].flags & F_SNAP ? " SNAP" : "");
+    }
+    if (files) {
+        fprintf(fp, "  files open:\n");
+        for (f = pli_files; f; f = f->next) {
+            int a;
+            if (!f->open) continue;
+            a = f->oattrs;
+            fprintf(fp, "    %s %s %s", f->name, a & F_RECORD ? "RECORD" : "STREAM",
+                    a & F_UPDATE ? "UPDATE" : a & F_OUTPUT ? "OUTPUT" : "INPUT");
+            if (a & F_PRINT) fprintf(fp, " PRINT, line %d of page %d", f->line, f->page);
+            if (a & F_RECORD) fprintf(fp, " %s%s, record %d", a & F_DIRECT ? "DIRECT" : "SEQUENTIAL", a & F_KEYED ? " KEYED" : "", f->rpos + 1);
+            if (f->title && strcmp(f->title, f->name) != 0) fprintf(fp, ", TITLE('%s')", f->title);
+            fputc('\n', fp);
+        }
+    }
+    fputc('\n', fp);      /* a blank line after each */
+    fflush(fp);
+    if (stop) {
+        char m[80];
+        sprintf(m, "%s ends the program", kind == 'D' ? "PLIDUMP" : kind == 'P' ? "IHEDUMP" : "IHEDUMT");
+        pli_abend(m, line);
+    }
+}
+
+/* IHECKPS, PLICKPT: no checkpoint; the code is F's without the DD --
+ * 12 for SYSCHK, the default (a null ddname), 8 for a ddname named */
+int pli_ckpt(const char *dd, int ddlen) {
+    (void)dd;
+    return ddlen > 0 ? 8 : 12;
+}
+
+/* IHEREST, PLIREST: no restart can be made */
+void pli_restart(int line) {
+    pli_abend("IHEREST: no restart can be made on SLOW-32; the program ends", line);
+}
+
 /* STOP (G 6.2.1.1) */
 void pli_stop(int line) {
     terminate(pli_rc, line, 4);
