@@ -509,7 +509,7 @@ COV264/GPRT COMPILED
 COV264/GRAFIT REFUSED 157: %INCLUDE ADMUPINA: no such text
 COV264/GREPLAY COMPILED
 COV264/GRLOG COMPILED
-COV264/HASPQ REFUSED 492: an option this record statement does not take
+COV264/HASPQ REFUSED 239: JESADJ DEFINED(JESPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); t
 COV264/HEX COMPILED
 COV264/HEXCP REFUSED 12: TRINSTR DEFINED(TRINBIN): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and TRINBIN is FIXED BINARY(31) (G App. D.5
 COV264/HIWATR REFUSED 89: DSCB1ADJ DEFINED(DSCB1PTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2)
@@ -655,7 +655,7 @@ COV264/TGSCNTLA REFUSED 102: DTCK2 DEFINED(DTCK1): a variable is DEFINED on one 
 COV264/TGSCOMPR COMPILED
 COV264/TGSDELA REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
 COV264/TGSDLVL REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
-COV264/TGSGPRNT REFUSED 320: an option this record statement does not take
+COV264/TGSGPRNT REFUSED 265: DSCB1ADJ DEFINED(DSCB1PTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2
 COV264/TGSGTVL REFUSED TGSINITA:17: RET DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT(32) (G App. D.5.2); to v
 COV264/TGSIO COMPILED
 COV264/TGSMSGP REFUSED 28: TABSDF DEFINED(MSGPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
@@ -720,7 +720,7 @@ COV278/DEFCD COMPILED
 COV278/DEFCS COMPILED
 COV278/DEFCW COMPILED
 COV278/DEFDM COMPILED
-COV278/DEFEF REFUSED 33: an option this record statement does not take
+COV278/DEFEF COMPILED
 COV278/DEFFN REFUSED 24: INITIAL on a member with REFER is not yet taken
 COV278/DEFHD REFUSED 28: INIT is a structure: structure expressions are not Subset G (G App. D.7.2)
 COV278/DEFHN REFUSED 24: INITIAL on a member with REFER is not yet taken
@@ -747,21 +747,21 @@ COV278/FORMAT COMPILED
 COV278/GETCHAR COMPILED
 COV278/GETCW REFUSED 299: FILE( ) names no file
 COV278/GETTEXT COMPILED
-COV278/GOTO REFUSED 17: an option this record statement does not take
-COV278/IMBED REFUSED 68: an option this record statement does not take
+COV278/GOTO COMPILED
+COV278/IMBED COMPILED
 COV278/INPUT REFUSED 39: FILE( ) names no file
 COV278/JUSTIFY COMPILED
 COV278/KEEPER COMPILED
 COV278/KEEPOUT COMPILED
-COV278/KWIC REFUSED 97: LOCATE is not Subset G (G App. D)
+COV278/KWIC REFUSED 150: CALL names no procedure
 COV278/MAIN COMPILED
 COV278/NO1620S REFUSED 8: CALL names no procedure
-COV278/OUTPUT REFUSED 40: LOCATE is not Subset G (G App. D)
+COV278/OUTPUT REFUSED 77: a record's variable is unsubscripted, an element of an array of structures not (GC28-8201-4)
 COV278/PROMPT COMPILED
 COV278/PUTBX COMPILED
 COV278/PUTIX COMPILED
 COV278/PUTTB COMPILED
-COV278/PUTTC REFUSED 16: HEAD names more than one member here: qualify it (GC28-8201-4 Chapter 7)
+COV278/PUTTC REFUSED 63: a precision argument is an integer constant (G 9.5.2.2)
 COV278/PUTTT COMPILED
 COV278/PUTUS COMPILED
 COV278/ROMAN COMPILED
@@ -771,9 +771,9 @@ COV278/SCR006 COMPILED
 COV278/SCR007 COMPILED
 COV278/SCR008 COMPILED
 COV278/SCR009 COMPILED
-COV278/SCR013 REFUSED 32: an option this record statement does not take
+COV278/SCR013 COMPILED
 COV278/SCR015 COMPILED
-COV278/SCR018 REFUSED 71: an option this record statement does not take
+COV278/SCR018 COMPILED
 COV278/SCR019 REFUSED 178: %INCLUDE SCR000: no such text
 COV278/SCR020 REFUSED 94: INITIAL on a member with REFER is not yet taken
 COV278/SCR021 COMPILED
@@ -793,11 +793,11 @@ COV278/SCR040 COMPILED
 COV278/SCR041 COMPILED
 COV278/SCR042 COMPILED
 COV278/SCR043 COMPILED
-COV278/SCR044 REFUSED 35: HEAD names more than one member here: qualify it (GC28-8201-4 Chapter 7)
+COV278/SCR044 COMPILED
 COV278/SCR045 REFUSED 60: CHARACTER(1000) VARYING to POINTER: no conversion (G App. D.7.2)
 COV278/SCR046 REFUSED 41: HEAD is an array: array expressions are not Subset G (G App. D.7.2 item 11)
 COV278/SCR049 COMPILED
-COV278/SCR050 REFUSED 40: LOCATE is not Subset G (G App. D)
+COV278/SCR050 REFUSED 77: a record's variable is unsubscripted, an element of an array of structures not (GC28-8201-4)
 COV278/SCR051 COMPILED
 COV278/SCR052 COMPILED
 COV278/SCR053 COMPILED
@@ -809,10 +809,10 @@ COV278/SCR060 COMPILED
 COV278/SCR069 REFUSED 57: POINTER and CHARACTER(0) are not comparable: both arithmetic, both strings of a kind (G App. D.7.2)
 COV278/SCR072 REFUSED 20: FILE( ) names no file
 COV278/SCR073 REFUSED 28: INIT is a structure: structure expressions are not Subset G (G App. D.7.2)
-COV278/SCR074 REFUSED 42: LOCATE is not Subset G (G App. D)
-COV278/SCR075 REFUSED 16: HEAD names more than one member here: qualify it (GC28-8201-4 Chapter 7)
+COV278/SCR074 COMPILED
+COV278/SCR075 REFUSED 22: CHARACTER(9) to POINTER: no conversion (G App. D.7.2)
 COV278/SCR076 REFUSED 65: INITIAL on a member with REFER is not yet taken
-COV278/SCR077 REFUSED 8: HEAD names more than one member here: qualify it (GC28-8201-4 Chapter 7)
+COV278/SCR077 COMPILED
 COV278/SCR078 COMPILED
 COV278/SCR079 COMPILED
 COV278/SCR080 COMPILED
@@ -824,7 +824,7 @@ COV278/SCR097 COMPILED
 COV278/SCR099 COMPILED
 COV278/SCR150 COMPILED
 COV278/SCR155 COMPILED
-COV278/SCR160 REFUSED 26: an option this record statement does not take
+COV278/SCR160 COMPILED
 COV278/SCR190 COMPILED
 COV278/SCR200 COMPILED
 COV278/SCR224 COMPILED
@@ -834,7 +834,7 @@ COV278/SCR400 COMPILED
 COV278/SCR701 COMPILED
 COV278/SCR702 COMPILED
 COV278/SUMMARY COMPILED
-COV278/VAXTAPE REFUSED 51: LOCATE is not Subset G (G App. D)
+COV278/VAXTAPE COMPILED
 COV278/WRAPUP COMPILED
 COV281/PLOTAB REFUSED 180: expected ; after BEGIN
 COV283/LOG1512 COMPILED

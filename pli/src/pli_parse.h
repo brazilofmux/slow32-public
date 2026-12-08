@@ -267,7 +267,8 @@ struct Decl {
                         * s an expanded picture, len a B item's radix; rep an
                         * iteration factor, args its list (op FK_ITER); z R's name */
 #define E_PAIR    29   /* an EDIT pair: args the data list, y the format list */
-#define E_HV      30   /* a value already computed: len its HIR value, FIXED BIN(31) */
+#define E_HV      30   /* a value already computed: len its HIR value, FIXED BIN(31);
+                        * op 1, CHARACTER: len its address, eidx its length */
 #define S_FORMAT  46   /* label: FORMAT(list); args the format list */
 #define S_READ    47   /* record I/O (G CH104-CH114): x FILE, y INTO or FROM,
                         * z SET, rep KEY or KEYFROM, cv KEYTO, wh SIZETO */
@@ -278,6 +279,8 @@ struct Decl {
 #define S_DEFAULT 52   /* dft: its rules (beyond G) */
 #define S_WAIT    54   /* WAIT(events) [(n)] (IBM's): args the events, x n or NULL */
 #define S_DISPLAY 55   /* x the message, y REPLY's target (IBM's) */
+#define S_LOCATE  56   /* LOCATE v (IBM's): args v (y its SET), x FILE,
+                        * rep KEYFROM */
 #define S_ENTRY   53   /* a secondary entry point (IBM's): args, ret, flags
                         * as PROCEDURE's */
 
@@ -2503,6 +2506,10 @@ static Ast *p_stmt1(void) {
             else if (isread && is_kw("SET") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->z = p_ref(); expect(T_RP, ")"); }
             else if (isread && is_kw("SIZETO") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->wh = p_ref(); expect(T_RP, ")"); }
             else if (isread && is_kw("KEYTO") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->cv = p_ref(); expect(T_RP, ")"); }
+            else if (isread && is_kw("IGNORE") && tk_at(tp + 1) == T_LP) {
+                p_beyond("READ IGNORE is IBM's, not Subset G (G CH106)");
+                adv(); adv(); s->un = p_expr(); expect(T_RP, ")");
+            }
             else if (s->k != S_WRITE && is_kw("KEY") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->rep = p_expr(); expect(T_RP, ")"); }
             else if (s->k == S_WRITE && is_kw("KEYFROM") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->rep = p_expr(); expect(T_RP, ")"); }
             else if (is_kw2("ENVIRONMENT", "ENV")) { adv(); if (tk() == T_LP) tp = match_paren(tp); }
@@ -2510,7 +2517,16 @@ static Ast *p_stmt1(void) {
         }
         if (!expect(T_SEMI, ";")) skip_stmt();
         if (!s->x) pl_error_at(line, "a record statement needs FILE(f) (G CH104-CH111)");
-        if (s->k == S_READ && !!s->y == !!s->z) pl_error_at(line, "READ has INTO or SET, one of them (G CH106)");
+        if (s->k == S_READ && !s->y && !s->z && !s->un && !pl_strict) {
+            /* none of INTO, SET and IGNORE: IGNORE(1) (GC28-8201-4) */
+            s->un = new_ast(E_NUM, line);
+            s->un->s = "1";
+        }
+        if (s->k == S_READ && (!!s->y + !!s->z + !!s->un) != 1)
+            pl_error_at(line, s->un ? "READ has INTO, SET or IGNORE, one of them (GC28-8201-4)"
+                                    : "READ has INTO or SET, one of them (G CH106)");
+        if (s->k == S_READ && s->un && (s->rep || s->cv || s->wh))
+            pl_error_at(line, "READ IGNORE has no KEY, KEYTO or SIZETO (GC28-8201-4)");
         if (s->k == S_READ && s->rep && s->cv) pl_error_at(line, "READ has KEY or KEYTO, not both (G CH106)");
         if (s->k == S_READ && s->wh && !s->z) pl_error_at(line, "SIZETO goes with SET (G CH106)");
         if (s->k == S_WRITE && !s->y) pl_error_at(line, "WRITE needs FROM (G CH111)");
@@ -2571,6 +2587,27 @@ static Ast *p_stmt1(void) {
         s = new_ast(S_LEAVE, line);
         if (tk() == T_ID) { s->s = tk_s[tp]; adv(); }
         if (!expect(T_SEMI, ";")) skip_stmt();
+    } else if (is_kw("LOCATE") && tk_at(tp + 1) == T_ID) {
+        /* LOCATE v FILE(f) [SET(p)] [KEYFROM(e)] (IBM's): v allocated in
+         * the file's next record, written at its next LOCATE, WRITE or
+         * CLOSE (GC28-8201-4) */
+        Ast *it;
+        p_beyond("LOCATE is IBM's, not Subset G (G App. D)");
+        adv();
+        s = new_ast(S_LOCATE, line);
+        it = new_ast(E_REF, tline());
+        it->s = tk_s[tp];
+        adv();
+        s->args = it;
+        if (tk() != T_ID) { p_error("LOCATE's variable is a name, unsubscripted (GC28-8201-4)"); skip_stmt(); return s; }
+        while (tk() == T_ID) {
+            if (is_kw("FILE") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->x = p_ref(); expect(T_RP, ")"); }
+            else if (is_kw("SET") && tk_at(tp + 1) == T_LP) { adv(); adv(); it->y = p_ref(); expect(T_RP, ")"); }
+            else if (is_kw("KEYFROM") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->rep = p_expr(); expect(T_RP, ")"); }
+            else { p_error("an option LOCATE does not take"); skip_stmt(); return s; }
+        }
+        if (!expect(T_SEMI, ";")) skip_stmt();
+        if (!s->x) pl_error_at(line, "LOCATE needs FILE(f) (GC28-8201-4)");
     } else if (is_kw2("ALLOCATE", "ALLOC") || is_kw("FREE")) {
         /* ALLOCATE X [SET(p)] [IN(a)], ...;  FREE [p ->] X [IN(a)], ...;
          * (G CH90-CH95) */

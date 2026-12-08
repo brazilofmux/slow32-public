@@ -4571,7 +4571,22 @@ static void w_put(Ast *s) {
         /* PUT STRING (G 8.8.2.3): into the target's maximum length,
          * then assigned */
         int lim;
-        if (!ref_addr(s->cv, &addr, &t, &ts) || t.k != TK_CHAR) { w_error("PUT STRING's target is a CHARACTER variable"); return; }
+        if (pseudo_target(s->cv) && strcmp(s->cv->s, "SUBSTR") == 0 && s->cv->args) {
+            /* SUBSTR(c, i, j) (PL/I (F) takes it): at most c's maximum
+             * length, the characters then assigned to the
+             * pseudo-variable, its arguments evaluated then */
+            Sym *b;
+            b = s->cv->args->k == E_REF ? resolve(s->cv->args) : NULL;
+            if (!b || b->kind != SK_VAR || b->ty.k != TK_CHAR || b->ty.len < 0) {
+                w_error("PUT STRING(SUBSTR(c, ...)): c is a CHARACTER variable of a constant length, here");
+                return;
+            }
+            ts = NULL;
+            t = b->ty;
+        } else if (!ref_addr(s->cv, &addr, &t, &ts) || t.k != TK_CHAR) {
+            w_error("PUT STRING's target is a CHARACTER variable, or SUBSTR of one");
+            return;
+        }
         lim = t.len >= 0 ? iconst(t.len) : ts->lenv;
         buf = t.len >= 0 ? char_temp(t.len) : dyn_alloc(lim);
         f = call3("pli_sfile_out", buf, lim, iconst(pl_rtline(s->line)));
@@ -4622,7 +4637,22 @@ static void w_put(Ast *s) {
         v.v = buf;
         v.len = call1("pli_sfile_len", f);
         v.t = ty_char(-1, 0);
-        store_at(addr, t, v, ts);
+        if (addr < 0) {
+            Ast as;
+            Ast hv;
+            memset(&as, 0, sizeof(as));
+            memset(&hv, 0, sizeof(hv));
+            hv.k = E_HV;
+            hv.op = 1;
+            hv.line = s->line;
+            hv.len = v.v;
+            hv.eidx = v.len;
+            as.k = S_ASSIGN;
+            as.line = s->line;
+            as.x = s->cv;
+            as.y = &hv;
+            assign_substr(&as);
+        } else store_at(addr, t, v, ts);
     }
     call0("pli_io_end");
 }
@@ -5127,6 +5157,62 @@ static void w_alloc_ctl(Ast *it, Sym *s) {
     }
 }
 
+/* LOCATE's file and key while w_alloc lowers it, and the block its
+ * statement ends in, there when LOCATE ended in an error */
+static int loc_f = -1;
+static Val loc_k;
+static int loc_haskey;
+static int loc_end;
+
+/* a based generation's storage: szv bytes, pad before them; in an
+ * area, the heap, or LOCATE's record */
+static int gen_storage(int ar, int szv, int pad) {
+    int p;
+    if (loc_f >= 0) {
+        int a[7];
+        int bok;
+        a[0] = loc_f; a[1] = szv; a[2] = iconst(pad); a[3] = loc_k.v; a[4] = loc_k.len;
+        a[5] = iconst(loc_haskey); a[6] = iconst(pl_rtline(wl_line));
+        p = call_n("pli_locate", 7, a);
+        bok = hir_new_block();
+        hi_emit(HI_BRC, TY_VOID, bin(HI_SEQ, p, iconst(0)), loc_end, bok, NULL);
+        begin_blk(bok);
+        return p;
+    }
+    if (ar >= 0) p = call3("pli_area_alloc", ar, addi(szv, pad), iconst(pl_rtline(wl_line)));
+    else p = call2("pli_alloc", addi(szv, pad), iconst(pl_rtline(wl_line)));
+    return addi(p, pad);
+}
+
+static void w_alloc(Ast *st);
+static Val rec_key(Ast *e);
+
+/* LOCATE v FILE(f) [SET(p)] [KEYFROM(e)] (GC28-8201-4): ALLOCATE's
+ * work, its storage the file's next record */
+static void w_locate(Ast *st) {
+    Sym *s;
+    char m[200];
+    wl_line = st->line;
+    s = resolve(st->args);
+    if (s && (s->sc != SC_BASED || s->parent || is_ctl(s))) {
+        sprintf(m, "LOCATE's variable, %s, is a level-1 BASED variable (GC28-8201-4)", s->name);
+        w_error(m);
+        return;
+    }
+    loc_f = file_val(st->x, 0);
+    call3("pli_rec_begin", loc_f, iconst(1), iconst(pl_rtline(st->line)));
+    memset(&loc_k, 0, sizeof(loc_k));
+    loc_k.v = iconst(0);
+    loc_k.len = iconst(0);
+    loc_haskey = st->rep != NULL;
+    if (loc_haskey) loc_k = rec_key(st->rep);
+    loc_end = hir_new_block();
+    w_alloc(st);
+    loc_f = -1;
+    goto_blk(loc_end);
+    begin_blk(loc_end);
+}
+
 static void w_alloc(Ast *st) {
     Ast *it;
     for (it = st->args; it; it = it->next) {
@@ -5140,7 +5226,7 @@ static void w_alloc(Ast *st) {
             continue;
         }
         if (is_ctl(s)) {
-            if (st->k == S_ALLOC) w_alloc_ctl(it, s);
+            if (st->k != S_FREE) w_alloc_ctl(it, s);
             else if (it->cv || it->rep) w_error("a locator and IN are for BASED variables, not CONTROLLED ones");
             else call2("pli_ctl_free", ctl_anchor(s), iconst(pl_rtline(wl_line)));
             continue;
@@ -5155,7 +5241,7 @@ static void w_alloc(Ast *st) {
             w_error(m);
             continue;
         }
-        if (st->k == S_ALLOC) {
+        if (st->k != S_FREE) {
             int p;
             Ast *tgt;
             int addr;
@@ -5218,8 +5304,7 @@ static void w_alloc(Ast *st) {
                     cur_env = sv2;
                     if (bad) { for (r = s->refm; r; r = r->nextref) r->allocset = 0; continue; }
                     szv = lay_size(s, -1);
-                    if (ar >= 0) p = call3("pli_area_alloc", ar, szv, iconst(pl_rtline(wl_line)));
-                    else p = call2("pli_alloc", szv, iconst(pl_rtline(wl_line)));
+                    p = gen_storage(ar, szv, 0);
                     for (r = s->refm; r; r = r->nextref)
                         store_at(bin(HI_ADD, p, lay_off(r->referto, p)), r->referto->ty,
                                  v_arith(r->allocv, ty_fixbin(N_FIXBIN)), r->referto);
@@ -5242,9 +5327,7 @@ static void w_alloc(Ast *st) {
                     refn = to_int(nx);
                     szv = bin(HI_ADD, iconst(root_off(s->refm)), refer_bytes(s->refm, refn));
                 }
-                if (ar >= 0) p = call3("pli_area_alloc", ar, addi(szv, str_pad(s)), iconst(pl_rtline(wl_line)));
-                else p = call2("pli_alloc", addi(szv, str_pad(s)), iconst(pl_rtline(wl_line)));
-                p = addi(p, str_pad(s));
+                p = gen_storage(ar, szv, str_pad(s));
                 if (refn >= 0)
                     store_at(addi(p, root_off(s->refm->referto)), s->refm->referto->ty,
                              v_arith(refn, ty_fixbin(N_FIXBIN)), s->refm->referto);
@@ -5538,7 +5621,14 @@ static int rec_target(Ast *r, int *addr, int *size, int *var) {
         agg_end(s);
         return 1;
     }
-    if (!ref_addr(r, addr, &t, &s)) { w_error("a record's variable is a variable"); return 0; }
+    if (!ref_addr(r, addr, &t, &s)) {
+        if (t.k == TK_STRUCT || (s && s->ty.k == TK_STRUCT))
+            /* IX(2), an element of an array of structures: PL/I (F)
+             * refuses the subscript (IEM0236I) */
+            w_error("a record's variable is unsubscripted, an element of an array of structures not (GC28-8201-4)");
+        else w_error("a record's variable is a variable");
+        return 0;
+    }
     if (t.k == TK_CHAR && t.var) {
         *var = 1;
         *size = t.len < 0 ? s->lenv : iconst(t.len);
@@ -5573,6 +5663,14 @@ static void w_record(Ast *s) {
         int n;
         int bend;
         int bok;
+        if (s->un) {
+            /* IGNORE(n): n records passed over */
+            Val nv;
+            nv = ex(s->un);
+            if (need_arith(&nv, "IGNORE's count"))
+                call3("pli_read_ignore", f, to_int(nv), iconst(pl_rtline(s->line)));
+            return;
+        }
         a[0] = f; a[1] = k.v; a[2] = k.len; a[3] = iconst(haskey); a[4] = iconst(pl_rtline(s->line));
         n = call_n("pli_read", 5, a);
         bend = hir_new_block();
@@ -5748,6 +5846,15 @@ static void ref_stmt(Ast *s) {
         ref_expr(s->cv, s->stno);
         ref_list(s->args, s->stno);
         if (s->k == S_DO) ref_list(s->els, s->stno);
+        if (s->k == S_ALLOC || s->k == S_LOCATE || s->k == S_FREE)
+            /* each item's SET and IN, a CONTROLLED one's length and
+             * INITIAL */
+            for (a = s->args; a; a = a->next) {
+                ref_expr(a->y, s->stno);
+                ref_expr(a->rep, s->stno);
+                ref_expr(a->els, s->stno);
+                ref_list(a->wh, s->stno);
+            }
         return;
     }
 }
@@ -5806,7 +5913,7 @@ static void w_stmt2(Ast *s) {
     w_labels(s);
     switch (s->k) {
     case S_ASSIGN: case S_CALL: case S_PUT: case S_RETURN: case S_GET: case S_OPEN: case S_CLOSE:
-    case S_READ: case S_WRITE: case S_REWRITE: case S_DELETE:
+    case S_READ: case S_WRITE: case S_REWRITE: case S_DELETE: case S_LOCATE:
         save = dyn_begin();
         w_stmt1(s);
         dyn_end(save);
@@ -6088,6 +6195,9 @@ static void w_stmt1(Ast *s) {
     case S_ALLOC:
     case S_FREE:
         w_alloc(s);
+        return;
+    case S_LOCATE:
+        w_locate(s);
         return;
     case S_ENTRY:
         /* reached in turn: on, as if it were not there */

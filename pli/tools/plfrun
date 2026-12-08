@@ -4,7 +4,9 @@
 # program's SYSPRINT goes to stdout; the compiler's diagnostics (IEM
 # messages) and the step return codes go to prog.plf beside the
 # source, the whole job listing to prog.plflst.  Source lines must fit
-# PL/I (F)'s margins, columns 2-72; input, if given, is GO.SYSIN.
+# PL/I (F)'s margins, columns 2-72; input, if given, is GO.SYSIN;
+# prog.plfdd, if there, holds the GO step's DD statements for record
+# files.
 #
 # The card reader (ascii mode) translates with Hercules' own table, in
 # which `|` arrives as 0x6A, the broken bar -- not PL/I's OR, 0x4F, so
@@ -66,6 +68,9 @@ cat <<J
 //GO     EXEC  PGM=*.LKED.SYSLMOD,COND=((9,LT,LKED),(9,LT,PL1L))
 //SYSPRINT DD  SYSOUT=Z
 J
+# the GO step's own datasets, if the program has record files: the DD
+# statements in prog.plfdd beside it
+if [ -f "$base.plfdd" ]; then cat "$base.plfdd"; fi
 if [ -n "$inp" ]; then echo "//SYSIN    DD  *"; cat "$inp"; echo "/*"; fi
 mark MARK2 END | sed "1s/\$/,COND=EVEN/"
 } > "$deck"
