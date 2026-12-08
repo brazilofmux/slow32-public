@@ -2752,7 +2752,7 @@ static void block_init(Blk *b) {
     for (s = b->syms; s && n < 1024; s = s->next) v[n++] = s;
     nd = 0;
     while (n > 0) d[nd++] = v[--n];          /* the order declared */
-    dep = calloc((size_t)nd * (size_t)(nd > 0 ? nd : 1), 1);
+    dep = calloc((size_t)nd * (size_t)nd + 1, 1);     /* never 0: a libc may give NULL */
     if (!dep) { fdputs("pli: out of memory\n", 2); exit(1); }
     for (i = 0; i < nd; i++) {
         done[i] = 0;
