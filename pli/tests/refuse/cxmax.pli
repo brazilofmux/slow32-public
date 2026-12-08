@@ -1,4 +1,4 @@
- /* EXPECT: MAX of a COMPLEX value is not yet taken */
+ /* EXPECT: MAX takes a real value, not a COMPLEX one */
  R: PROCEDURE OPTIONS(MAIN);
     DCL Z COMPLEX FLOAT DEC(6);
     Z = 1I;

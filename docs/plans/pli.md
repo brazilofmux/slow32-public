@@ -670,9 +670,10 @@ held to a generator that computes its own answers as pfuzz does.
      the type, constants, + - * /, = and ^=, REAL, IMAG, CONJG,
      COMPLEX, ABS and the pseudo-variables, conversion to and from
      real values and to characters, PUT LIST and PUT DATA, RETURNS,
-     SUM and PROD.  Stage B: **, the mathematical built-ins, GET and
-     conversion from characters, the C format item; then the other
-     built-ins (MAX, POLY, FLOAT, PRECISION ...) and complex
+     SUM and PROD.  Stage B: ** and the mathematical built-ins done
+     2026-12-09 (F's values and ONCODEs, all but LOG(0)'s); GET and
+     conversion from characters and the C format item next; then the
+     other built-ins (ROUND, POLY, FLOAT, PRECISION ...) and complex
      pictures.
   9. Multitasking -- TASK, PRIORITY, CALL ... TASK -- and DELAY.  DELAY
      alone is small; the tasks want a ruling on whether to take them.

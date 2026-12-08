@@ -1634,6 +1634,134 @@ void pli_put_flt(struct pli_file *f, int p, double x) {
 
 static const double pli_pi = 3.14159265358979323846;
 
+/* --- COMPLEX mathematics (GC28-8201-4 Section G, Figure G-1) ------
+ * z[0] + z[1]i the argument (x), z[2] + z[3]i the exponent of **; the
+ * value into z[0], z[1].  Each function as the manual defines it,
+ * from the real ones, principal values throughout. */
+static void cx_div(double a, double b, double c, double d, double *re, double *im) {
+    double den;
+    den = c * c + d * d;
+    *re = (a * c + b * d) / den;
+    *im = (b * c - a * d) / den;
+}
+
+static void cx_log(double a, double b, double *re, double *im) {
+    *re = log(hypot(a, b));
+    *im = atan2(b == 0 ? 0.0 : b, a);     /* -pi < v <= pi */
+}
+
+/* ATANH(x) = LOG((1+x)/(1-x))/2 */
+static void cx_atanh(double a, double b, double *re, double *im, int line) {
+    double p;
+    double q;
+    if (b == 0 && (a == 1 || a == -1)) pli_raise(C_ERROR, 1559, line, NULL, "complex ATANH of 1 or -1, ATAN of 1I or -1I");
+    cx_div(1 + a, b, 1 - a, -b, &p, &q);
+    cx_log(p, q, re, im);
+    *re = *re / 2;
+    *im = *im / 2;
+}
+
+/* x ** n, n an integer: by squaring, the reciprocal for n < 0 */
+static void cx_powi(double a, double b, long long n, double *re, double *im) {
+    double rr;
+    double ri;
+    double t;
+    unsigned long long k;
+    rr = 1;
+    ri = 0;
+    k = n < 0 ? 0ull - (unsigned long long)n : (unsigned long long)n;
+    while (k) {
+        if (k & 1) { t = rr * a - ri * b; ri = rr * b + ri * a; rr = t; }
+        t = a * a - b * b; b = 2 * a * b; a = t;
+        k = k >> 1;
+    }
+    if (n < 0) cx_div(1, 0, rr, ri, &rr, &ri);
+    *re = rr;
+    *im = ri;
+}
+
+void pli_cmath(int fn, double *z, int line) {
+    double a;
+    double b;
+    double re;
+    double im;
+    a = z[0];
+    b = z[1];
+    switch (fn) {
+    case MF_SQRT: {
+        /* w = u+vi with u > 0, or u = 0 and v >= 0 */
+        double r;
+        double u;
+        r = hypot(a, b);
+        if (r == 0) { re = 0; im = 0; break; }
+        u = sqrt((r + fabs(a)) / 2);
+        if (a >= 0) { re = u; im = b / (2 * u); }
+        else { re = fabs(b) / (2 * u); im = b < 0 ? -u : u; }
+        break;
+    }
+    case MF_EXP:  re = exp(a) * cos(b); im = exp(a) * sin(b); break;
+    case MF_LOG:
+        if (a == 0 && b == 0) pli_raise(C_ERROR, 1505, line, NULL, "LOG of 0+0I");
+        cx_log(a, b, &re, &im);
+        break;
+    case MF_SIN:  re = sin(a) * cosh(b); im = cos(a) * sinh(b); break;
+    case MF_COS:  re = cos(a) * cosh(b); im = -sin(a) * sinh(b); break;
+    case MF_TAN:  cx_div(sin(a) * cosh(b), cos(a) * sinh(b), cos(a) * cosh(b), -sin(a) * sinh(b), &re, &im); break;
+    case MF_SINH: re = sinh(a) * cos(b); im = cosh(a) * sin(b); break;
+    case MF_COSH: re = cosh(a) * cos(b); im = sinh(a) * sin(b); break;
+    case MF_TANH: cx_div(sinh(a) * cos(b), cosh(a) * sin(b), cosh(a) * cos(b), sinh(a) * sin(b), &re, &im); break;
+    case MF_ATANH: cx_atanh(a, b, &re, &im, line); break;
+    case MF_ATAN: {
+        /* -i * ATANH(i*x) */
+        double p;
+        double q;
+        cx_atanh(-b, a, &p, &q, line);
+        re = q;
+        im = -p;
+        break;
+    }
+    case MF_POWI: {
+        /* the exponent an integer, z[2] */
+        long long n;
+        n = (long long)z[2];
+        if (a == 0 && b == 0) {
+            if (n <= 0) pli_raise(C_ERROR, 1555, line, NULL, "complex zero to a power not positive");
+            re = 0; im = 0;
+            break;
+        }
+        cx_powi(a, b, n, &re, &im);
+        break;
+    }
+    case MF_POW: {
+        /* EXP(y * LOG(x)); 0 ** y is 0 for y real and positive, else
+         * ERROR */
+        double c;
+        double d;
+        double p;
+        double q;
+        c = z[2];
+        d = z[3];
+        if (a == 0 && b == 0) {
+            if (!(c > 0 && d == 0)) pli_raise(C_ERROR, 1557, line, NULL, "complex zero to a power whose real part is not positive or with an imaginary part");
+            re = 0; im = 0;
+            break;
+        }
+        cx_log(a, b, &p, &q);
+        a = c * p - d * q;
+        b = c * q + d * p;
+        re = exp(a) * cos(b);
+        im = exp(a) * sin(b);
+        break;
+    }
+    default:
+        re = a;
+        im = b;
+        break;
+    }
+    z[0] = re;
+    z[1] = im;
+}
+
 double pli_math(int fn, double x, double y, int line) {
     double r;
     switch (fn) {
@@ -2771,9 +2899,12 @@ char *pli_onfile(int *len) {
 
 /* COMPLEX to characters (GC28-8201-4 Section F): the real part's
  * string as it is, the imaginary part's without its blanks and always
- * signed, and I; the length */
+ * signed, and I, then the blanks taken from the imaginary part -- the
+ * two parts' lengths and one, as F has it; the length */
 int pli_cx_char(char *buf, const char *a, int na, const char *b, int nb) {
     int n;
+    int full;
+    full = na + nb + 1;
     memcpy(buf, a, (size_t)na);
     n = na;
     while (nb > 0 && *b == ' ') { b++; nb--; }
@@ -2781,6 +2912,7 @@ int pli_cx_char(char *buf, const char *a, int na, const char *b, int nb) {
     memcpy(buf + n, b, (size_t)nb);
     n = n + nb;
     buf[n++] = 'I';
+    while (n < full) buf[n++] = ' ';
     return n;
 }
 

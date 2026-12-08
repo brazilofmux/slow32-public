@@ -2699,7 +2699,8 @@ static Val to_char_val(Val x) {
     int buf;
     if (x.t.cx) {
         /* COMPLEX (GC28-8201-4 Section F): the real part's string, the
-         * imaginary part's -- its blanks gone, signed -- and I */
+         * imaginary part's -- its blanks gone, signed -- and I, then
+         * those blanks */
         Val a;
         Val b;
         int n;
@@ -2712,7 +2713,7 @@ static Val to_char_val(Val x) {
         memset(&r, 0, sizeof(r));
         r.v = buf;
         r.len = call_n("pli_cx_char", 5, args);
-        r.t = ty_char(n, 0);
+        r.t = ty_char(n - 1, 0);      /* the parts' lengths and 1 */
         return r;
     }
     if (x.picn > 0) {

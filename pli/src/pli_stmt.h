@@ -39,14 +39,21 @@ static int bif_args(Ast *e, int lo, int hi, Val *v) {
     {
         /* COMPLEX arguments: the built-ins that take them (GC28-8201-4
          * Section G), the rest not yet */
-        static const char *cxok[] = { "ABS", "REAL", "IMAG", "CONJG", "COMPLEX", NULL };
+        static const char *cxok[] = { "ABS", "REAL", "IMAG", "CONJG", "COMPLEX", "SQRT", "EXP", "LOG",
+                                      "SIN", "COS", "TAN", "SINH", "COSH", "TANH", "ATAN", "ATANH", NULL };
         int i;
         int j;
         for (i = 0; i < n; i++)
             if (v[i].t.cx) {
                 for (j = 0; cxok[j] && strcmp(cxok[j], e->s) != 0; j++) ;
                 if (!cxok[j]) {
-                    sprintf(m, "%s of a COMPLEX value is not yet taken", e->s);
+                    /* those whose argument must be real (Section G) */
+                    static const char *realonly[] = { "CEIL", "FLOOR", "TRUNC", "SIGN", "MOD", "MAX", "MIN",
+                                                      "LOG2", "LOG10", "ASIN", "ACOS", "SIND", "COSD", "TAND",
+                                                      "ATAND", "ERF", "ERFC", NULL };
+                    for (j = 0; realonly[j] && strcmp(realonly[j], e->s) != 0; j++) ;
+                    if (realonly[j]) sprintf(m, "%s takes a real value, not a COMPLEX one (GC28-8201-4 Section G)", e->s);
+                    else sprintf(m, "%s of a COMPLEX value is not yet taken", e->s);
                     w_error(m);
                     return 0;
                 }
@@ -741,6 +748,13 @@ static Val builtin(Ast *e, int *done) {
             }
             if (!bif_args(e, 1, math_bifs[i].nargs, a) || !need_arith(&a[0], n)) return v_bad();
             na = nargs_of(e);
+            if (a[0].t.cx || (na == 2 && a[1].t.cx)) {
+                /* of a COMPLEX value: float, its mode, base and
+                 * precision (GC28-8201-4 Figure G-1) */
+                if (na == 2) { w_error("ATAN of two arguments takes real values (GC28-8201-4 Section G)"); return v_bad(); }
+                rt = ty_conv_flt(a[0].t, ty_bin(a[0].t));
+                return cx_math(math_bifs[i].fn, a[0], NULL, rt);
+            }
             if (na == 2) {
                 /* ATAN(y,x), ATAND(y,x): the common base (G 9.5.4.6) */
                 if (!need_arith(&a[1], n)) return v_bad();
