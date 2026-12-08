@@ -646,7 +646,10 @@ held to a generator that computes its own answers as pfuzz does.
   2. A scale factor past the precision, FIXED DECIMAL(3,5) (IBM's
      0 <= q <= 127; the other half of the negative scales).
   3. The T, I and R pictures (a digit with the sign overpunched) and
-     Y (a zero digit blank) -- numeric pictures G leaves out.
+     Y (a zero digit blank) -- numeric pictures G leaves out.  Then
+     the F(n) scaling factor at a numeric picture's end (F's Section
+     D), which the negative scales make natural; sterling pictures
+     (6, 7, 8, G, H, M, P) stay out.
   4. PLIDUMP and PLICKPT: a dump of the program's state to SYSPRINT;
      a checkpoint, which SLOW-32 has no restart for (return code 0
      and no checkpoint taken, as when CHKPT has no DD).
