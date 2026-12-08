@@ -1471,7 +1471,15 @@ static Val builtin(Ast *e, int *done) {
             addr = frame_alloc(ty_bytes(t) > 0 ? ty_bytes(t) : 1, 4);
             store_at(addr, t, x, NULL);
         }
-        if (t.k == TK_CHAR && t.len < 0) { w_error("UNSPEC of a CHARACTER(*) parameter is not yet taken"); return v_bad(); }
+        if ((t.k == TK_CHAR || t.k == TK_BIT) && t.len < 0) {
+            /* a parameter of (*) length: its storage, as long as its
+             * argument's, a VARYING one's two bytes of length too */
+            int nbv;
+            if (!s) { w_error("UNSPEC of this (*) value is not yet taken"); return v_bad(); }
+            if (t.k == TK_CHAR) nbv = bin(HI_SLL, t.var ? addi(s->lenv, 2) : s->lenv, iconst(3));
+            else nbv = bin(HI_SLL, bin(HI_SRL, addi(s->lenv, 7), iconst(3)), iconst(3));
+            return v_bitmem(addr, nbv, -1);
+        }
         if (s && s->packed) return load_at(addr, t, s);    /* its own bits, packed */
         nb = ty_bytes(t) * 8;
         return v_bitmem(addr, iconst(nb), nb);

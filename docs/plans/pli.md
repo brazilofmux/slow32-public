@@ -633,6 +633,34 @@ held to a generator that computes its own answers as pfuzz does.
   attributes (G CH62 allows them: a gap, not an extension; PICTURE
   results print edited in PUT LIST), ENTRY members of structures.
   An OFFSET's area was missed by the up-level pre-pass.  CBT to 245.
+- **P10, the F round (2026-12-08)**, done in the user's order: adjustable
+  structure extents, DISPLAY/REPLY, LOCATE and READ IGNORE, *PROCESS
+  continued, iSUB defining, F's character-string and floating-point
+  pictures, negative scale factors, and the sort interface (IHESRTA-D,
+  PLISRTA-D) -- each held to F on TK5 where F has it, OS/360
+  Sort/Merge for the sort, and each in pli370.  **What F has that pli
+  still refuses**, in the order to take it (the user, 2026-12-08: the
+  small gaps first, a few at a time):
+  1. UNSPEC of a CHARACTER(*) or BIT(*) parameter (a G built-in on a G
+     parameter: a gap, not an extension).
+  2. A scale factor past the precision, FIXED DECIMAL(3,5) (IBM's
+     0 <= q <= 127; the other half of the negative scales).
+  3. The T, I and R pictures (a digit with the sign overpunched) and
+     Y (a zero digit blank) -- numeric pictures G leaves out.
+  4. PLIDUMP and PLICKPT: a dump of the program's state to SYSPRINT;
+     a checkpoint, which SLOW-32 has no restart for (return code 0
+     and no checkpoint taken, as when CHKPT has no DD).
+  5. The CHECK condition and its prefix: each assignment to a name
+     listed, and each label reached, printed.
+  6. EVENT on record I/O (READ ... EVENT(e)) and on DISPLAY: the I/O
+     done at once and the event complete; WAIT on SLOW-32 too.
+  7. EXCLUSIVE files, UNLOCK, NOLOCK: one program, so every lock is
+     its own and granted.
+  8. COMPLEX, and with it the C format item: the type, its
+     arithmetic and built-ins (REAL, IMAG, CONJG, COMPLEX), and its
+     I/O.  The large one.
+  9. Multitasking -- TASK, PRIORITY, CALL ... TASK -- and DELAY.  DELAY
+     alone is small; the tasks want a ruling on whether to take them.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --

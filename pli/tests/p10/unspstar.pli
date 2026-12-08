@@ -1,0 +1,13 @@
+ UNSPSTAR: PROC OPTIONS(MAIN);
+   /* UNSPEC (G 9.5.4.81) of CHARACTER(*) and BIT(*) parameters: the
+      bits of the argument's storage, as UNSPEC of the argument gives
+      them -- a VARYING string's two bytes of length too */
+   DCL C CHAR(2) INIT('AB'), V CHAR(5) VARYING INIT('XY');
+   DCL B BIT(3) INIT('101'B), A(2) CHAR(1) INIT('P', 'Q');
+   PUT SKIP LIST(UNSPEC(C), UNSPEC(V), UNSPEC(B));
+   CALL P(C, V, B, A);
+ P: PROC(X, Y, Z, W);
+   DCL X CHAR(*), Y CHAR(*) VARYING, Z BIT(*), W(*) CHAR(*);
+   PUT SKIP LIST(UNSPEC(X), UNSPEC(Y), UNSPEC(Z), UNSPEC(W(2)));
+ END P;
+ END UNSPSTAR;
