@@ -655,7 +655,9 @@ held to a generator that computes its own answers as pfuzz does.
      no restart for, not taken, with the code F gives when CHKPT has
      no DD (12 for SYSCHK, 8 for a ddname named; measured on TK5).
   5. The CHECK condition and its prefix: each assignment to a name
-     listed, and each label reached, printed.
+     listed, and each label reached, printed.  Done 2026-12-09, held
+     to F on TK5 (impl.md says what is raised where); a member of an
+     array of structures is still refused.
   6. EVENT on record I/O (READ ... EVENT(e)) and on DISPLAY: the I/O
      done at once and the event complete; WAIT on SLOW-32 too.
   7. EXCLUSIVE files, UNLOCK, NOLOCK: one program, so every lock is

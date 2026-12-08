@@ -706,10 +706,10 @@ COV264/WAIT COMPILED
 COV264/WATDATE COMPILED
 COV265/BREAK REFUSED 2: GENERALIZED is not a statement
 COV265/SYSLINK REFUSED 3: GENERALIZED is not a statement
-COV276/CMPCHNG REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
-COV276/CMPFLD REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
-COV276/CMPFLD0 REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
-COV276/GETSTMT REFUSED 1: CHECK is not a computational condition (G CH21-CH22)
+COV276/CMPCHNG COMPILED
+COV276/CMPFLD REFUSED 122: argument 1 of PATCH must be a structure described as parameter CHAIN_ENDS is
+COV276/CMPFLD0 REFUSED 69: argument 1 of PATCH must be a structure described as parameter CHAIN_ENDS is
+COV276/GETSTMT COMPILED
 COV278/ABORT REFUSED 13: ONLOC is not a value here
 COV278/BEGIN1 COMPILED
 COV278/BEGIN2 REFUSED 59: FILE( ) names no file
