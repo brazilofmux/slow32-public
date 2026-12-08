@@ -122,6 +122,7 @@ struct pli_recds {
 #define F_NONPRINT 512
 #define F_BUFFERED 1024
 #define F_UNBUFFERED 2048
+#define F_EXCLUSIVE 4096
 
 /* the I/O conditions, by their place in cond[] */
 #define IO_ENDFILE 0
@@ -269,6 +270,7 @@ static int file_open(struct pli_file *f, int a, const char *title, int tlen, int
     if (f->open) return 1;
     a = a | f->attrs;
     /* Step 2: implied */
+    if (a & F_EXCLUSIVE) a = a | F_RECORD | F_KEYED | F_DIRECT | F_UPDATE;    /* GC28-8201-4 */
     if (a & F_DIRECT) a = a | F_RECORD | F_KEYED;
     if (a & (F_KEYED | F_SEQUENTIAL | F_UPDATE | F_BUFFERED | F_UNBUFFERED)) a = a | F_RECORD;
     if ((a & (F_BUFFERED | F_UNBUFFERED)) && !(a & F_DIRECT)) a = a | F_SEQUENTIAL;
@@ -4919,8 +4921,9 @@ void pli_rec_begin(struct pli_file *f, int which, int line) {
     int a;
     io_line = line;
     a = F_RECORD;
-    if (!(f->attrs & F_UPDATE)) a = a | (which == 0 ? F_INPUT : which == 1 ? F_OUTPUT : 0);
+    if (!(f->attrs & (F_UPDATE | F_EXCLUSIVE))) a = a | (which == 0 ? F_INPUT : which == 1 ? F_OUTPUT : 0);
     if (which >= 2) a = a | F_UPDATE;
+    if (which == 4) a = a | F_EXCLUSIVE;          /* UNLOCK's implicit opening */
     if (!f->open && !file_open(f, a, NULL, 0, -1, -1)) {
         raise_io(f, IO_UNDEFINEDFILE, 84, line, "the file cannot be opened");
         if (!f->open) pli_raise(C_ERROR, 84, line, NULL, "the file is not open after UNDEFINEDFILE");
@@ -4928,6 +4931,20 @@ void pli_rec_begin(struct pli_file *f, int which, int line) {
     if (!(f->oattrs & F_RECORD))
         pli_raise(C_ERROR, 1009, line, NULL, "a record statement on a file not open for RECORD");
     io_cur = f;
+}
+
+/* EXCLUSIVE files (IBM's, GC28-8201-4 Chapter 15): SLOW-32 runs one
+ * task, so a record a READ locks is its own and no statement waits;
+ * NOLOCK and UNLOCK change nothing.  Both want an EXCLUSIVE file, as
+ * PL/I (F) has it: else ERROR, ONCODE 1009 */
+void pli_nolock(struct pli_file *f, int line) {
+    if (f->open && !(f->oattrs & F_EXCLUSIVE))
+        pli_raise(C_ERROR, 1009, line, NULL, "READ NOLOCK on a file not EXCLUSIVE");
+}
+
+void pli_unlock(struct pli_file *f, int line) {
+    if (f->open && !(f->oattrs & F_EXCLUSIVE))
+        pli_raise(C_ERROR, 1009, line, NULL, "UNLOCK on a file not EXCLUSIVE");
 }
 
 /* READ (8.7.1.2): to the record, the next or the key's; -1 when ENDFILE

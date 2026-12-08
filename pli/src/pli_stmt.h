@@ -6156,6 +6156,7 @@ static void w_record2(Ast *s, int ev) {
     k.len = iconst(0);
     f = file_val(s->x, 0);
     call3("pli_rec_begin", f, iconst(s->k == S_READ ? 0 : s->k == S_WRITE ? 1 : s->k == S_REWRITE ? 2 : 3), iconst(pl_rtline(s->line)));
+    if (s->k == S_READ && (s->flags & 1)) call2("pli_nolock", f, iconst(pl_rtline(s->line)));    /* NOLOCK */
     if (ev >= 0) call3("pli_io_event", f, ev, iconst(pl_rtline(s->line)));
     haskey = s->rep != NULL;
     if (haskey) k = rec_key(s->rep);
@@ -6452,7 +6453,7 @@ static void w_stmt2(Ast *s) {
     w_labels(s);
     switch (s->k) {
     case S_ASSIGN: case S_CALL: case S_PUT: case S_RETURN: case S_GET: case S_OPEN: case S_CLOSE:
-    case S_READ: case S_WRITE: case S_REWRITE: case S_DELETE: case S_LOCATE:
+    case S_READ: case S_WRITE: case S_REWRITE: case S_DELETE: case S_LOCATE: case S_UNLOCK:
         save = dyn_begin();
         w_stmt1(s);
         dyn_end(save);
@@ -6985,6 +6986,19 @@ static void w_stmt1(Ast *s) {
     case S_DELETE:
         w_record(s);
         return;
+    case S_UNLOCK: {
+        /* one task: no record is locked by another, so UNLOCK lets go
+         * of nothing; the file must be EXCLUSIVE (ERROR, 1009, as F
+         * has it), implicitly opened so (GC28-8201-4) */
+        int f;
+        Val k;
+        f = file_val(s->x, 0);
+        call3("pli_rec_begin", f, iconst(4), iconst(pl_rtline(s->line)));
+        k = rec_key(s->rep);
+        (void)k;
+        call2("pli_unlock", f, iconst(pl_rtline(s->line)));
+        return;
+    }
     case S_GET:
         w_get(s);
         return;

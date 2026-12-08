@@ -75,6 +75,7 @@
 #define FA_NONPRINT 512
 #define FA_BUFFERED 1024     /* IBM's (GC28-8201-4): SEQUENTIAL RECORD files */
 #define FA_UNBUFFERED 2048
+#define FA_EXCLUSIVE 4096    /* IBM's: RECORD KEYED DIRECT UPDATE, its records locked */
 
 /* the I/O conditions: op of their condition name, C_IO + libpli's IO_* */
 #define C_IO 20
@@ -289,6 +290,7 @@ struct Decl {
 #define S_DEFAULT 52   /* dft: its rules (beyond G) */
 #define S_WAIT    54   /* WAIT(events) [(n)] (IBM's): args the events, x n or NULL */
 #define S_DISPLAY 55   /* x the message, y REPLY's target (IBM's) */
+#define S_UNLOCK  57   /* UNLOCK FILE(f) KEY(k) (IBM's): x FILE, rep KEY */
 #define S_LOCATE  56   /* LOCATE v (IBM's): args v (y its SET), x FILE,
                         * rep KEYFROM */
 #define S_ENTRY   53   /* a secondary entry point (IBM's): args, ret, flags
@@ -1191,6 +1193,7 @@ static void p_attrs(Attr *a) {
         else if (is_kw("NONPRINT")) { adv(); a->fattrs |= FA_NONPRINT; }
         else if (is_kw2("BUFFERED", "BUF")) { p_beyond("BUFFERED is IBM's, not Subset G"); adv(); a->fattrs |= FA_BUFFERED; }
         else if (is_kw2("UNBUFFERED", "UNBUF")) { p_beyond("UNBUFFERED is IBM's, not Subset G"); adv(); a->fattrs |= FA_UNBUFFERED; }
+        else if (is_kw2("EXCLUSIVE", "EXCL")) { p_beyond("EXCLUSIVE is IBM's, not Subset G"); adv(); a->fattrs |= FA_EXCLUSIVE; }
         else if (is_kw2("ENVIRONMENT", "ENV")) {
             /* the implementation's (G 8.6.1.2 Step 2.5): none, taken and ignored */
             adv();
@@ -2605,6 +2608,7 @@ static Ast *p_stmt1(void) {
                 else if (isopen && is_kw("DIRECT")) { adv(); o->flags |= FA_DIRECT; }
                 else if (isopen && is_kw2("BUFFERED", "BUF")) { p_beyond("BUFFERED is IBM's, not Subset G"); adv(); o->flags |= FA_BUFFERED; }
                 else if (isopen && is_kw2("UNBUFFERED", "UNBUF")) { p_beyond("UNBUFFERED is IBM's, not Subset G"); adv(); o->flags |= FA_UNBUFFERED; }
+                else if (isopen && is_kw2("EXCLUSIVE", "EXCL")) { p_beyond("EXCLUSIVE is IBM's, not Subset G"); adv(); o->flags |= FA_EXCLUSIVE; }
                 else if (isopen && is_kw("PRINT")) { adv(); o->flags |= FA_PRINT; }
                 else if (isopen && is_kw("NONPRINT")) { adv(); o->flags |= FA_NONPRINT; }
                 else if (isopen && is_kw("KEYED")) { adv(); o->flags |= FA_KEYED; }
@@ -2616,6 +2620,18 @@ static Ast *p_stmt1(void) {
             if (!accept(T_COMMA)) break;
         }
         if (!expect(T_SEMI, ";")) skip_stmt();
+    } else if (is_kw("UNLOCK") && (tk_at(tp + 1) == T_ID)) {
+        /* UNLOCK FILE(f) KEY(k): IBM's, an EXCLUSIVE file's record let go */
+        p_beyond("UNLOCK is IBM's, not Subset G");
+        adv();
+        s = new_ast(S_UNLOCK, line);
+        while (tk() == T_ID) {
+            if (is_kw("FILE") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->x = p_ref(); expect(T_RP, ")"); }
+            else if (is_kw("KEY") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->rep = p_expr(); expect(T_RP, ")"); }
+            else { p_error("UNLOCK takes FILE and KEY"); skip_stmt(); return s; }
+        }
+        if (!expect(T_SEMI, ";")) skip_stmt();
+        if (!s->x || !s->rep) pl_error_at(line, "UNLOCK needs FILE(f) and KEY(k) (GC28-8201-4 Section J)");
     } else if (is_kw("READ") || is_kw("WRITE") || is_kw("REWRITE") || is_kw("DELETE")) {
         /* the record statements, their options in any order */
         char *w;
@@ -2638,6 +2654,12 @@ static Ast *p_stmt1(void) {
             else if (s->k != S_WRITE && is_kw("KEY") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->rep = p_expr(); expect(T_RP, ")"); }
             else if (s->k == S_WRITE && is_kw("KEYFROM") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->rep = p_expr(); expect(T_RP, ")"); }
             else if (is_kw2("ENVIRONMENT", "ENV")) { adv(); if (tk() == T_LP) tp = match_paren(tp); }
+            else if (isread && is_kw("NOLOCK")) {
+                /* IBM's: an EXCLUSIVE file's record read, not locked */
+                p_beyond("NOLOCK is IBM's, not Subset G");
+                adv();
+                s->flags |= 1;
+            }
             else if (is_kw("EVENT") && tk_at(tp + 1) == T_LP) {
                 /* IBM's (GC28-8201-4 Chapter 10): its conditions at the WAIT */
                 p_beyond("EVENT is IBM's, not Subset G (G App. D.5.3)");

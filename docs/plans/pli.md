@@ -663,7 +663,7 @@ held to a generator that computes its own answers as pfuzz does.
      2026-12-09 with COMPLETION, STATUS, event assignment, BUFFERED
      and UNBUFFERED, held to F on TK5 (impl.md).
   7. EXCLUSIVE files, UNLOCK, NOLOCK: one program, so every lock is
-     its own and granted.
+     its own and granted.  Done 2026-12-09, held to F on TK5.
   8. COMPLEX, and with it the C format item: the type, its
      arithmetic and built-ins (REAL, IMAG, CONJG, COMPLEX), and its
      I/O.  The large one.
