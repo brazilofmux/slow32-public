@@ -1403,7 +1403,9 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
         hi_emit(HI_STORE, TY_INT, addr, x.v, 0, NULL);
         return;
     case TK_EVENT:
-        w_error("an EVENT is not assigned: WAIT and the tasks that complete it set it (IBM's)");
+        /* both values, completion and status (GC28-8201-4 Section I) */
+        if (x.t.k != TK_EVENT) { w_error("an EVENT is assigned an event: conversion to or from one is not possible (IBM's)"); return; }
+        call3("pli_ev_assign", addr, x.v, iconst(pl_rtline(wl_line)));
         return;
     case TK_AREA:
         if (x.t.k != TK_AREA) { w_error("an AREA is assigned an area"); return; }
@@ -1573,7 +1575,7 @@ static Val v_bit(int v) { return v_arith(v, ty_bit(1)); }
  * find */
 static int f_builtin_untaken(const char *nm) {
     static const char *bif[] = {
-        "ONLOC", "ONCOUNT", "COMPLETION", "STATUS", "PRIORITY",
+        "ONLOC", "ONCOUNT", "PRIORITY",
         "COMPLEX", "REAL", "IMAG", "CONJG", NULL };
     int i;
     for (i = 0; bif[i]; i++)
@@ -1584,8 +1586,7 @@ static int f_builtin_untaken(const char *nm) {
 static void f_builtin_msg(char *m, const char *nm) {
     const char *why;
     why = strcmp(nm, "ONLOC") == 0 ? "" :
-          (strcmp(nm, "ONCOUNT") == 0 || strcmp(nm, "COMPLETION") == 0 || strcmp(nm, "STATUS") == 0 ||
-           strcmp(nm, "PRIORITY") == 0) ? " (a tasking built-in)" : " (COMPLEX data)";
+          (strcmp(nm, "ONCOUNT") == 0 || strcmp(nm, "PRIORITY") == 0) ? " (a tasking built-in)" : " (COMPLEX data)";
     sprintf(m, "%s is PL/I (F)'s built-in%s, which pli does not take: declare it ENTRY if it is a procedure of yours", nm, why);
 }
 

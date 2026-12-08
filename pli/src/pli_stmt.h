@@ -666,6 +666,8 @@ static int identical(Ast *xa, Ast *ya, Val *r) {
 }
 
 static void strg_revise(int *i, int *n, int k, int hasj);
+static int ev_addr(Ast *r, const char *what);
+
 static Val builtin(Ast *e, int *done) {
     Val a[4];
     char *n;
@@ -681,6 +683,17 @@ static Val builtin(Ast *e, int *done) {
         if (pl_strict) { w_error("PLIRETV is IBM's, not Subset G's"); return v_bad(); }
         if (e->hasargs && nargs_of(e) != 0) { w_error("PLIRETV takes no argument"); return v_bad(); }
         return v_arith(call0("pli_retv"), ty_fixbin(INT_P));
+    }
+    if ((strcmp(n, "COMPLETION") == 0 || strcmp(n, "STATUS") == 0) && e->hasargs) {
+        /* IBM's: an event's completion value, BIT(1), and its status,
+         * FIXED BINARY(15) (GC28-8201-4 Section G) */
+        int ev;
+        if (pl_strict) { w_error("COMPLETION and STATUS are IBM's, not Subset G's"); return v_bad(); }
+        if (nargs_of(e) != 1) { w_error("COMPLETION and STATUS take one argument, an EVENT"); return v_bad(); }
+        ev = ev_addr(e->args, n);
+        if (ev < 0) return v_bad();
+        if (n[0] == 'C') return v_bit(call1("pli_ev_completion", ev));
+        return v_arith(call1("pli_ev_status", ev), ty_fixbin(15));
     }
     if (strcmp(n, "STRING") == 0) {
         Val r;
@@ -2452,12 +2465,31 @@ static void w_on(Ast *s) {
  * CHARACTER element, gets the operator's answer -- blank-padded, or a
  * VARYING one's length what was typed.  On SLOW-32 the operator is
  * stderr and the answer stdin's next line; on S/370, WTO and WTOR. */
+/* an EVENT element's address: what EVENT(e), WAIT, COMPLETION and
+ * STATUS name; -1 and an error for anything else */
+static int ev_addr(Ast *r, const char *what) {
+    int addr;
+    PTy t;
+    Sym *es;
+    char m[200];
+    if (r && r->k == E_REF && ref_addr(r, &addr, &t, &es) && t.k == TK_EVENT) return addr;
+    sprintf(m, "%s names an EVENT variable, an element (IBM's)", what);
+    w_error(m);
+    return -1;
+}
+
 static void w_display(Ast *s) {
     Val x;
     int a[5];
     int addr;
     PTy t;
     Sym *ts;
+    int ev;
+    ev = -1;
+    if (s->evt) {
+        ev = ev_addr(s->evt, "DISPLAY's EVENT");
+        if (ev < 0) return;
+    }
     x = ex(s->x);
     wl_line = s->line;
     if (x.t.k == 0) return;
@@ -2478,11 +2510,13 @@ static void w_display(Ast *s) {
     a[2] = t.var ? addi(addr, 2) : addr;
     a[3] = t.len >= 0 ? iconst(t.len) : ts->lenv;
     a[4] = iconst(pl_rtline(s->line));
+    if (ev >= 0) call2("pli_display_event", ev, a[4]);
     {
         int n;
         n = call_n("pli_display_reply", 5, a);
         if (t.var) hi_emit(HI_STORE, TY_SHORT, addr, n, 0, NULL);
     }
+    if (ev >= 0) call1("pli_display_event_end", ev);     /* the reply is in: complete */
 }
 
 static void w_revert(Ast *s) {
@@ -6099,7 +6133,20 @@ static Val rec_key(Ast *e) {
     return k;
 }
 
+static void w_record2(Ast *s, int ev);
+
+/* a record statement; with EVENT (IBM's), its ENDFILE, KEY, RECORD
+ * and TRANSMIT kept for the WAIT (pli_io_event) */
 static void w_record(Ast *s) {
+    int ev;
+    if (!s->evt) { w_record2(s, -1); return; }
+    ev = ev_addr(s->evt, "EVENT");
+    if (ev < 0) return;
+    w_record2(s, ev);
+    if (cur_live) call0("pli_io_event_end");
+}
+
+static void w_record2(Ast *s, int ev) {
     int f;
     int a[8];
     int haskey;
@@ -6109,6 +6156,7 @@ static void w_record(Ast *s) {
     k.len = iconst(0);
     f = file_val(s->x, 0);
     call3("pli_rec_begin", f, iconst(s->k == S_READ ? 0 : s->k == S_WRITE ? 1 : s->k == S_REWRITE ? 2 : 3), iconst(pl_rtline(s->line)));
+    if (ev >= 0) call3("pli_io_event", f, ev, iconst(pl_rtline(s->line)));
     haskey = s->rep != NULL;
     if (haskey) k = rec_key(s->rep);
     if (s->k == S_READ) {
@@ -6747,6 +6795,32 @@ static void w_stmt1(Ast *s) {
             call3(och ? "pli_onchar_set" : "pli_onsource_set", x.v, x.len, iconst(pl_rtline(s->line)));
             return;
         }
+        if (s->x->k == E_REF && (strcmp(s->x->s, "COMPLETION") == 0 || strcmp(s->x->s, "STATUS") == 0) &&
+            s->x->hasargs && !s->x->z && !s->x->cv &&
+            (!lookup(cur_env, s->x->s) || lookup(cur_env, s->x->s)->kind == SK_BUILTIN)) {
+            /* COMPLETION(e) = b, STATUS(e) = n: IBM's pseudo-variables */
+            int ev;
+            if (pl_strict) { w_error("COMPLETION and STATUS are IBM's, not Subset G's"); return; }
+            if (nargs_of(s->x) != 1) { w_error("COMPLETION and STATUS take one argument, an EVENT"); return; }
+            ev = ev_addr(s->x->args, s->x->s);
+            if (ev < 0) return;
+            x = ex(s->y);
+            wl_line = s->line;
+            if (s->x->s[0] == 'C') {
+                int b;
+                if (x.t.k != TK_BIT) {
+                    if (ty_arith(x.t) || x.t.k == TK_CHAR) x = to_bits(x);
+                    else { w_error("COMPLETION is assigned a bit string"); return; }
+                }
+                if (x.mem) b = bin(HI_AND, bit_reg(x), bin(HI_SLT, iconst(0), x.len));    /* '' is '0'B */
+                else b = x.v;
+                call3("pli_ev_set_completion", ev, b, iconst(pl_rtline(s->line)));
+            } else {
+                if (!need_arith(&x, "STATUS")) return;
+                call2("pli_ev_set_status", ev, to_int(x));
+            }
+            return;
+        }
         if (pseudo_target(s->x)) {
             if (strcmp(s->x->s, "SUBSTR") == 0) assign_substr(s);
             else if (strcmp(s->x->s, "STRING") == 0) assign_string(s);
@@ -6936,26 +7010,23 @@ static void w_stmt1(Ast *s) {
         return;
     case S_WAIT: {
         /* IBM's WAIT(e, ...) [(n)]: until n of the events (all of them
-         * without n) are complete.  On MVS a WAIT on their ECBs,
-         * pli370's back end (pli_s370_wait: the ECBs' addresses, and n
-         * or -1); SLOW-32 runs one task, nothing would complete the
-         * event, and the WAIT would never end (the user's ruling,
-         * 2026-12-05: EVENT on both targets, WAIT on MVS alone) */
+         * without n) are complete.  An input/output event is completed
+         * here first, the conditions its statement raised raised now
+         * (pli_wait_mark, pli_wait_io), on both targets.  Then on MVS a WAIT on the
+         * ECBs, pli370's back end (pli_s370_wait: their addresses, and
+         * n or -1); SLOW-32 runs one task, so an event still incomplete
+         * would never be completed: ERROR, F's ONCODE 3900 */
         int ecb[64];
         int n;
         int cnt;
+        int i;
         Ast *a;
         n = 0;
         for (a = s->args; a; a = a->next) {
-            int addr;
-            PTy t;
-            Sym *es;
             if (n >= 64) { w_error("WAIT names at most 64 events here"); return; }
-            if (a->k != E_REF || !ref_addr(a, &addr, &t, &es) || t.k != TK_EVENT) {
-                w_error("WAIT waits on EVENT variables (IBM's)");
-                return;
-            }
-            ecb[n++] = addr;
+            ecb[n] = ev_addr(a, "WAIT");
+            if (ecb[n] < 0) return;
+            n++;
         }
         cnt = -1;
         if (s->x) {
@@ -6964,11 +7035,22 @@ static void w_stmt1(Ast *s) {
             if (!need_arith(&v, "WAIT's count")) return;
             cnt = to_int(v);
         }
+        for (i = 0; i < n; i++) call1("pli_wait_mark", ecb[i]);
+        call0("pli_wait_io");
 #ifdef PLI_TARGET_S370
         pli_s370_wait(n, ecb, cnt);
 #else
-        (void)cnt;
-        w_error("WAIT is MVS's: SLOW-32 runs one task, so nothing would complete the EVENT; pli370 takes it, not SLOW-32");
+        {
+            int done;
+            int b[4];
+            done = iconst(0);
+            for (i = 0; i < n; i++) done = bin(HI_ADD, done, call1("pli_ev_completion", ecb[i]));
+            b[0] = done;
+            b[1] = s->x ? cnt : iconst(-1);
+            b[2] = iconst(n);
+            b[3] = iconst(pl_rtline(s->line));
+            call_n("pli_wait_check", 4, b);
+        }
 #endif
         return;
     }

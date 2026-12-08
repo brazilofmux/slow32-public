@@ -659,7 +659,9 @@ held to a generator that computes its own answers as pfuzz does.
      to F on TK5 (impl.md says what is raised where); a member of an
      array of structures is still refused.
   6. EVENT on record I/O (READ ... EVENT(e)) and on DISPLAY: the I/O
-     done at once and the event complete; WAIT on SLOW-32 too.
+     done at once and the event complete; WAIT on SLOW-32 too.  Done
+     2026-12-09 with COMPLETION, STATUS, event assignment, BUFFERED
+     and UNBUFFERED, held to F on TK5 (impl.md).
   7. EXCLUSIVE files, UNLOCK, NOLOCK: one program, so every lock is
      its own and granted.
   8. COMPLEX, and with it the C format item: the type, its

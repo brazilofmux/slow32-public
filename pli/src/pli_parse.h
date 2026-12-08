@@ -73,6 +73,8 @@
 #define FA_DIRECT 128
 #define FA_KEYED 256
 #define FA_NONPRINT 512
+#define FA_BUFFERED 1024     /* IBM's (GC28-8201-4): SEQUENTIAL RECORD files */
+#define FA_UNBUFFERED 2048
 
 /* the I/O conditions: op of their condition name, C_IO + libpli's IO_* */
 #define C_IO 20
@@ -154,6 +156,7 @@ struct Ast {
     int   cpon, cpoff;   /* PROCEDURE, BEGIN: the computational conditions its
                           * prefix enables and disables, bit 1<<C_*; cpoff's
                           * CHK_ALL a NOCHECK with no names */
+    Ast  *evt;           /* READ, WRITE, REWRITE, DELETE, DISPLAY: EVENT(e) (IBM's) */
     Ast  *chk, *nochk;   /* PROCEDURE, BEGIN: the names of its CHECK and
                           * NOCHECK prefixes (PL/I (F)'s), E_REFs */
     Dft  *dft;           /* DEFAULT: its rules */
@@ -1186,6 +1189,8 @@ static void p_attrs(Attr *a) {
         else if (is_kw("DIRECT")) { adv(); a->fattrs |= FA_DIRECT; }
         else if (is_kw2("SEQUENTIAL", "SEQL")) { adv(); a->fattrs |= FA_SEQUENTIAL; }
         else if (is_kw("NONPRINT")) { adv(); a->fattrs |= FA_NONPRINT; }
+        else if (is_kw2("BUFFERED", "BUF")) { p_beyond("BUFFERED is IBM's, not Subset G"); adv(); a->fattrs |= FA_BUFFERED; }
+        else if (is_kw2("UNBUFFERED", "UNBUF")) { p_beyond("UNBUFFERED is IBM's, not Subset G"); adv(); a->fattrs |= FA_UNBUFFERED; }
         else if (is_kw2("ENVIRONMENT", "ENV")) {
             /* the implementation's (G 8.6.1.2 Step 2.5): none, taken and ignored */
             adv();
@@ -2598,6 +2603,8 @@ static Ast *p_stmt1(void) {
                 else if (isopen && is_kw("UPDATE")) { adv(); o->flags |= FA_UPDATE; }
                 else if (isopen && is_kw2("SEQUENTIAL", "SEQL")) { adv(); o->flags |= FA_SEQUENTIAL; }
                 else if (isopen && is_kw("DIRECT")) { adv(); o->flags |= FA_DIRECT; }
+                else if (isopen && is_kw2("BUFFERED", "BUF")) { p_beyond("BUFFERED is IBM's, not Subset G"); adv(); o->flags |= FA_BUFFERED; }
+                else if (isopen && is_kw2("UNBUFFERED", "UNBUF")) { p_beyond("UNBUFFERED is IBM's, not Subset G"); adv(); o->flags |= FA_UNBUFFERED; }
                 else if (isopen && is_kw("PRINT")) { adv(); o->flags |= FA_PRINT; }
                 else if (isopen && is_kw("NONPRINT")) { adv(); o->flags |= FA_NONPRINT; }
                 else if (isopen && is_kw("KEYED")) { adv(); o->flags |= FA_KEYED; }
@@ -2631,6 +2638,12 @@ static Ast *p_stmt1(void) {
             else if (s->k != S_WRITE && is_kw("KEY") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->rep = p_expr(); expect(T_RP, ")"); }
             else if (s->k == S_WRITE && is_kw("KEYFROM") && tk_at(tp + 1) == T_LP) { adv(); adv(); s->rep = p_expr(); expect(T_RP, ")"); }
             else if (is_kw2("ENVIRONMENT", "ENV")) { adv(); if (tk() == T_LP) tp = match_paren(tp); }
+            else if (is_kw("EVENT") && tk_at(tp + 1) == T_LP) {
+                /* IBM's (GC28-8201-4 Chapter 10): its conditions at the WAIT */
+                p_beyond("EVENT is IBM's, not Subset G (G App. D.5.3)");
+                if (s->evt) p_error("a record statement has one EVENT");
+                adv(); adv(); s->evt = p_ref(); expect(T_RP, ")");
+            }
             else { p_error("an option this record statement does not take"); skip_stmt(); return s; }
         }
         if (!expect(T_SEMI, ";")) skip_stmt();
@@ -2831,9 +2844,12 @@ static Ast *p_stmt1(void) {
         if (!expect(T_RP, ")")) { skip_stmt(); return s; }
         while (is_kw("REPLY") || is_kw("EVENT")) {
             if (is_kw("EVENT")) {
-                p_error("DISPLAY's EVENT is IBM's multitasking: not taken");
-                skip_stmt();
-                return s;
+                adv();
+                if (s->evt) p_error("DISPLAY has one EVENT");
+                if (!expect(T_LP, "( after EVENT")) { skip_stmt(); return s; }
+                s->evt = p_ref();
+                if (!expect(T_RP, ")")) { skip_stmt(); return s; }
+                continue;
             }
             adv();
             if (s->y) p_error("DISPLAY has one REPLY");
@@ -2841,6 +2857,7 @@ static Ast *p_stmt1(void) {
             s->y = p_ref();
             if (!expect(T_RP, ")")) { skip_stmt(); return s; }
         }
+        if (s->evt && !s->y) pl_error_at(line, "DISPLAY's EVENT goes with REPLY (GC28-8201-4 Section J)");
         if (!expect(T_SEMI, ";")) skip_stmt();
     } else if (is_kw("WAIT") && tk_at(tp + 1) == T_LP) {
         /* WAIT(e, ...) [(n)]: IBM's, for its tasks (beyond G) */

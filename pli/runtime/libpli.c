@@ -120,6 +120,8 @@ struct pli_recds {
 #define F_DIRECT 128
 #define F_KEYED 256
 #define F_NONPRINT 512
+#define F_BUFFERED 1024
+#define F_UNBUFFERED 2048
 
 /* the I/O conditions, by their place in cond[] */
 #define IO_ENDFILE 0
@@ -268,13 +270,18 @@ static int file_open(struct pli_file *f, int a, const char *title, int tlen, int
     a = a | f->attrs;
     /* Step 2: implied */
     if (a & F_DIRECT) a = a | F_RECORD | F_KEYED;
-    if (a & (F_KEYED | F_SEQUENTIAL | F_UPDATE)) a = a | F_RECORD;
+    if (a & (F_KEYED | F_SEQUENTIAL | F_UPDATE | F_BUFFERED | F_UNBUFFERED)) a = a | F_RECORD;
+    if ((a & (F_BUFFERED | F_UNBUFFERED)) && !(a & F_DIRECT)) a = a | F_SEQUENTIAL;
     if (a & (F_PRINT | F_NONPRINT)) a = a | F_STREAM | F_OUTPUT;
     /* Step 3: defaults */
     if (!(a & (F_STREAM | F_RECORD))) a = a | F_STREAM;
     if (!(a & (F_INPUT | F_OUTPUT | F_UPDATE))) a = a | F_INPUT;
     /* Step 4 */
     if ((a & F_RECORD) && !(a & (F_SEQUENTIAL | F_DIRECT))) a = a | F_SEQUENTIAL;
+    if ((a & F_SEQUENTIAL) && !(a & F_UNBUFFERED)) a = a | F_BUFFERED;     /* F's default */
+    /* BUFFERED and UNBUFFERED: SEQUENTIAL RECORD files' (GC28-8201-4) */
+    if ((a & F_BUFFERED) && (a & F_UNBUFFERED)) return 0;
+    if ((a & (F_BUFFERED | F_UNBUFFERED)) && (a & F_DIRECT)) return 0;
     /* Step 5: SYSPRINT is PRINT */
     if (f == &pli_sysprint && (a & F_STREAM) && (a & F_OUTPUT) && !(a & F_NONPRINT)) a = a | F_PRINT;
     /* Step 6 */
@@ -346,8 +353,11 @@ static void rec_save(struct pli_file *f);
 static void rec_free(struct pli_file *f);
 static void loc_flush(struct pli_file *f);
 
+static void evio_close(struct pli_file *f);
+
 static void file_close(struct pli_file *f) {
     if (!f->open) return;
+    evio_close(f);
     if (f->oattrs & F_RECORD) {
         loc_flush(f);
         if (f->rdirty) rec_save(f);
@@ -2535,8 +2545,202 @@ void pli_raise(int cond, int oncode, int line, const char *name, const char *det
 
 /* SIGNAL (G 6.5.1.3): enablement is the compiler's to decide */
 /* an I/O condition, of file f (8.4.1) */
+static void evio_note(struct pli_file *f, int k, int oncode, int line, const char *detail);
+static int evio_defers(struct pli_file *f, int k);
+
 static void raise_io(struct pli_file *f, int k, int oncode, int line, const char *detail) {
+    if (evio_defers(f, k)) { evio_note(f, k, oncode, line, detail); return; }
     pli_raise((int)(size_t)&f->cond[k], oncode, line, f->name, detail);
+}
+
+/* --- events (IBM's: GC28-8201-4 Chapters 10 and 15) ----------------
+ * An event is a word, an MVS ECB: EV_DONE its completion value, the
+ * low 16 bits its status (FIXED BINARY(15)); EV_ACTIVE marks one an
+ * input/output statement's EVENT option has named and no WAIT has
+ * completed yet -- the run time's own bit, which MVS's POST, writing
+ * the whole word, clears.  0 is incomplete and normal.
+ *
+ * SLOW-32 does each input/output statement at once.  With EVENT, the
+ * conditions it raises -- ENDFILE, KEY, RECORD, TRANSMIT -- are kept,
+ * not raised: the WAIT for the event raises them (F: "no I/O
+ * interrupt ... will take place until the WAIT statement is
+ * executed"), the event complete with status 0 while their ON-units
+ * run and 1 after, as PL/I (F) does on TK5. */
+#define EV_DONE 0x40000000
+#define EV_ACTIVE 0x20000000
+
+struct pli_evcond {
+    int k;
+    int oncode;
+    int line;
+    char *detail;
+    char *key;
+    int klen;
+};
+
+struct pli_evio {
+    int *e;                     /* its event */
+    int mark;                   /* named by the WAIT running */
+    struct pli_file *f;
+    struct pli_evcond c[8];
+    int n;
+    struct pli_evio *next;
+};
+
+static struct pli_evio *evio_all;     /* those no WAIT has taken */
+static struct pli_evio *evio_cur;     /* the statement running's */
+
+static int evio_defers(struct pli_file *f, int k) {
+    return evio_cur && evio_cur->f == f &&
+           (k == IO_ENDFILE || k == IO_KEY || k == IO_RECORD || k == IO_TRANSMIT);
+}
+
+static char *evio_dup(const char *s, int n) {
+    char *r;
+    r = malloc((size_t)n + 1);
+    if (!r) { fprintf(stderr, "pli: no storage for an EVENT\n"); exit(1); }
+    memcpy(r, s, (size_t)n);
+    r[n] = 0;
+    return r;
+}
+
+static void evio_note(struct pli_file *f, int k, int oncode, int line, const char *detail) {
+    struct pli_evcond *c;
+    (void)f;
+    if (evio_cur->n >= 8) return;
+    c = &evio_cur->c[evio_cur->n++];
+    c->k = k;
+    c->oncode = oncode;
+    c->line = line;
+    c->detail = detail ? evio_dup(detail, (int)strlen(detail)) : NULL;
+    c->key = onkey_s ? evio_dup(onkey_s, onkey_n) : NULL;
+    c->klen = onkey_s ? onkey_n : 0;
+}
+
+/* READ, WRITE, REWRITE, DELETE ... EVENT(e), after the implicit
+ * opening: an UNBUFFERED or DIRECT file's (else ERROR, ONCODE 1009, as
+ * F has it); e not active (else ERROR, 1015) */
+void pli_io_event(struct pli_file *f, int *e, int line) {
+    struct pli_evio *v;
+    evio_cur = NULL;
+    if (!f->open || !(f->oattrs & (F_UNBUFFERED | F_DIRECT))) {
+        pli_raise(C_ERROR, 1009, line, NULL, "EVENT on a file neither UNBUFFERED nor DIRECT");
+        return;
+    }
+    if (*e & EV_ACTIVE) {
+        pli_raise(C_ERROR, 1015, line, NULL, "the EVENT variable is already in use");
+        return;
+    }
+    v = calloc(1, sizeof(*v));
+    if (!v) { fprintf(stderr, "pli: no storage for an EVENT\n"); exit(1); }
+    v->e = e;
+    v->f = f;
+    v->next = evio_all;
+    evio_all = v;
+    *e = EV_ACTIVE;
+    evio_cur = v;
+}
+
+void pli_io_event_end(void) {
+    evio_cur = NULL;
+}
+
+/* WAIT: the input/output events among those it names completed, the
+ * conditions their statements raised raised now -- in the order the
+ * statements ran, not the order the WAIT names them (F: "does not
+ * depend on the order in which the event names appear").  The WAIT
+ * marks each (pli_wait_mark), then takes them (pli_wait_io) */
+void pli_wait_mark(int *e) {
+    struct pli_evio *v;
+    if (!(*e & EV_ACTIVE)) return;
+    for (v = evio_all; v; v = v->next)
+        if (v->e == e) v->mark = 1;
+}
+
+void pli_wait_io(void) {
+    for (;;) {
+        struct pli_evio **pp;
+        struct pli_evio **old;
+        struct pli_evio *v;
+        int i;
+        old = NULL;
+        for (pp = &evio_all; *pp; pp = &(*pp)->next)      /* newest first: the last marked is the oldest */
+            if ((*pp)->mark) old = pp;
+        if (!old) return;
+        v = *old;
+        *old = v->next;
+        *v->e = EV_DONE;
+        for (i = 0; i < v->n; i++) {
+            struct pli_evcond *c;
+            c = &v->c[i];
+            onkey_s = c->key;
+            onkey_n = c->klen;
+            pli_raise((int)(size_t)&v->f->cond[c->k], c->oncode, c->line, v->f->name, c->detail);
+            onkey_s = NULL;
+        }
+        if (v->n) *v->e = (*v->e & ~0xFFFF) | 1;      /* abnormal, after the ON-units */
+        for (i = 0; i < v->n; i++) { free(v->c[i].detail); free(v->c[i].key); }
+        free(v);
+    }
+}
+
+/* the file closes: its events with it (F's rule g), complete */
+static void evio_close(struct pli_file *f) {
+    struct pli_evio **pp;
+    pp = &evio_all;
+    while (*pp) {
+        struct pli_evio *v;
+        v = *pp;
+        if (v->f == f) {
+            int i;
+            *pp = v->next;
+            *v->e = EV_DONE | (v->n ? 1 : 0);
+            for (i = 0; i < v->n; i++) { free(v->c[i].detail); free(v->c[i].key); }
+            free(v);
+        } else pp = &v->next;
+    }
+}
+
+/* WAIT on SLOW-32, which runs one task: after the input/output events
+ * have been taken, done of the n events are complete; fewer than need
+ * (n when need < 0 or more than n), and nothing will complete the rest
+ * -- F's ERROR, ONCODE 3900, an attempt to wait on an inactive and
+ * incomplete event */
+void pli_wait_check(int done, int need, int n, int line) {
+    if (need < 0 || need > n) need = n;
+    if (done < need)
+        pli_raise(C_ERROR, 3900, line, NULL, "WAIT on an inactive and incomplete event: nothing will complete it");
+}
+
+int pli_ev_completion(int *e) { return (*e & EV_DONE) != 0; }
+int pli_ev_status(int *e) { return (short)(*e & 0xFFFF); }
+
+/* COMPLETION(e) = b: not of an active event (ERROR, 3904) */
+void pli_ev_set_completion(int *e, int b, int line) {
+    if (*e & EV_ACTIVE) { pli_raise(C_ERROR, 3904, line, NULL, "COMPLETION of an active EVENT"); return; }
+    *e = (*e & ~EV_DONE) | (b ? EV_DONE : 0);
+}
+
+void pli_ev_set_status(int *e, int v) {
+    *e = (*e & ~0xFFFF) | (v & 0xFFFF);
+}
+
+/* e = x: both values; not to an active event (ERROR, 3906) */
+void pli_ev_assign(int *e, int *x, int line) {
+    if (*e & EV_ACTIVE) { pli_raise(C_ERROR, 3906, line, NULL, "assignment to an active EVENT"); return; }
+    *e = *x & (EV_DONE | 0xFFFF);
+}
+
+/* DISPLAY ... REPLY(c) EVENT(e): the reply read at once here, so the
+ * event complete when the statement ends; e not active (1015) */
+int pli_display_event(int *e, int line) {
+    if (*e & EV_ACTIVE) { pli_raise(C_ERROR, 1015, line, NULL, "the EVENT variable is already in use"); return 0; }
+    *e = 0;
+    return 1;
+}
+
+void pli_display_event_end(int *e) {
+    *e = EV_DONE;
 }
 
 /* the condition of ENDFILE(F) and the rest, for ON, SIGNAL, REVERT */
