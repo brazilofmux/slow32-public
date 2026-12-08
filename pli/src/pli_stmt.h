@@ -6030,7 +6030,7 @@ static void w_dump(Ast *s, int kind) {
     wl_line = s->line;
     switch (kind) {
     case 'D': case 'C': case 'J': case 'P': case 'T':
-        args[0] = iconst(kind);
+        args[0] = iconst(kind == 'D' ? 5 : (int)(strchr("CJPT", kind) - "CJPT") + 1);   /* a number: the run time's character set is not the host's */
         args[1] = strchr("CJPT", kind) && n ? to_int(v[0]) : iconst(-1);
         args[2] = kind == 'D' && n > 0 ? v[0].v : iconst(0);
         args[3] = kind == 'D' && n > 0 ? v[0].len : iconst(0);

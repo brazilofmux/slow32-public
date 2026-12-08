@@ -2705,11 +2705,15 @@ static void pli_abend(const char *what, int line) {
     exit(1);
 }
 
-static void *dump_fp[2];
+static int dump_used[2];
 
-/* kind: C J P T (IHEDUMx), D (PLIDUMP, with its options and title);
- * n the IHEDUMx argument, -1 if none */
-void pli_dump(int kind, int n, const char *opt, int olen, const char *title, int tlen, int line) {
+/* kind: 1-4 IHEDUMC, J, P, T; 5 PLIDUMP, with its options and title;
+ * n the IHEDUMx argument, -1 if none.  The data set is opened anew for
+ * each dump and closed after it, so that a dump is all there however
+ * the program ends (and a record system writes its last block) */
+void pli_dump(int nkind, int n, const char *opt, int olen, const char *title, int tlen, int line) {
+    static const char *names[] = { "", "IHEDUMC", "IHEDUMJ", "IHEDUMP", "IHEDUMT", "PLIDUMP" };
+    int kind;
     FILE *fp;
     int trace;
     int files;
@@ -2717,6 +2721,8 @@ void pli_dump(int kind, int n, const char *opt, int olen, const char *title, int
     int i;
     struct pli_file *f;
     const char *dd;
+    if (nkind < 1 || nkind > 5) nkind = 1;
+    kind = "?CJPTD"[nkind];
     trace = 1;
     files = 1;
     stop = kind == 'P' || kind == 'T';
@@ -2736,23 +2742,21 @@ void pli_dump(int kind, int n, const char *opt, int olen, const char *title, int
         }
     }
     dd = kind == 'D' ? "PLIDUMP" : "PL1DUMP";
-    fp = (FILE *)dump_fp[kind == 'D'];
+    /* the run's first dump begins the data set, later ones add */
+    fp = fopen(dataset_path(dd), dump_used[kind == 'D'] ? "a" : "w");
     if (!fp) {
-        fp = fopen(dataset_path(dd), "w");
-        if (!fp) {
-            char m[80];
-            sprintf(m, "%s: no %s data set; the program ends", kind == 'D' ? "PLIDUMP" : "IHEDUMP", dd);
-            pli_abend(m, line);
-        }
-        dump_fp[kind == 'D'] = fp;
+        char m[80];
+        sprintf(m, "%s: no %s data set; the program ends", names[nkind], dd);
+        pli_abend(m, line);
     }
+    dump_used[kind == 'D'] = 1;
     if (n < 0 || n > 127) n = n < 0 ? -1 : 127;      /* F: 0 through 127, else 127 */
     if (kind == 'D') {
-        fprintf(fp, "PL/I DUMP, PLIDUMP at line %d\n", line);
+        fprintf(fp, "PL/I DUMP, %s at line %d\n", names[nkind], line);
         if (tlen > 0) { fwrite(title, 1, (size_t)tlen, fp); fputc('\n', fp); }
-    } else if (n >= 0) fprintf(fp, "PL/I DUMP %d, IHEDUM%c at line %d\n", n, kind, line);
-    else fprintf(fp, "PL/I DUMP, IHEDUM%c at line %d\n", kind, line);
-    if (trace) fprintf(fp, "  calling trace: none kept on SLOW-32\n");
+    } else if (n >= 0) fprintf(fp, "PL/I DUMP %d, %s at line %d\n", n, names[nkind], line);
+    else fprintf(fp, "PL/I DUMP, %s at line %d\n", names[nkind], line);
+    if (trace) fprintf(fp, "  calling trace: none kept\n");
     fprintf(fp, "  ON-units established, the latest first:\n");
     for (i = on_n - 1; i >= 0; i--) {
         int k;
@@ -2777,10 +2781,10 @@ void pli_dump(int kind, int n, const char *opt, int olen, const char *title, int
         }
     }
     fputc('\n', fp);      /* a blank line after each */
-    fflush(fp);
+    fclose(fp);
     if (stop) {
         char m[80];
-        sprintf(m, "%s ends the program", kind == 'D' ? "PLIDUMP" : kind == 'P' ? "IHEDUMP" : "IHEDUMT");
+        sprintf(m, "%s ends the program", names[nkind]);
         pli_abend(m, line);
     }
 }
@@ -2794,7 +2798,7 @@ int pli_ckpt(const char *dd, int ddlen) {
 
 /* IHEREST, PLIREST: no restart can be made */
 void pli_restart(int line) {
-    pli_abend("IHEREST: no restart can be made on SLOW-32; the program ends", line);
+    pli_abend("IHEREST: no restart can be made; the program ends", line);
 }
 
 /* STOP (G 6.2.1.1) */
