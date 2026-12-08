@@ -254,6 +254,7 @@ struct Attr {
     int   s370opts;      /* ENTRY OPTIONS(ASM, INTER, RETCODE ...): pli370's, 0 on SLOW-32 */
     int   ctl;           /* CONTROLLED (beyond G): sc is SC_BASED, the locator the run time's */
     int   event;         /* EVENT (IBM's, beyond G): an MVS ECB, a word */
+    int   cplx;          /* 1 COMPLEX, 2 REAL written (IBM's mode attributes) */
     char *like;          /* LIKE s (beyond G): the structure whose members it copies, A.B qualified */
     int   likeline;
     int   likegen;       /* 1: LIKE written here; 2: a member LIKE made */
@@ -278,6 +279,7 @@ struct Decl {
 #define E_PAIR    29   /* an EDIT pair: args the data list, y the format list */
 #define E_ISUB    31   /* iSUB, a defined array's i-th subscript in its DEFINED
                         * base's subscripts (IBM's): op i */
+#define E_IMAG    32   /* an imaginary constant, 27I (IBM's): x the real constant */
 #define E_HV      30   /* a value already computed: len its HIR value, FIXED BIN(31);
                         * op 1, CHARACTER: len its address, eidx its length */
 #define S_FORMAT  46   /* label: FORMAT(list); args the format list */
@@ -723,6 +725,20 @@ static Ast *p_primary(void) {
         e->op = atoi(tk_s[tp]);
         adv();
         adv();
+        return e;
+    }
+    if (tk() == T_NUM && (tk_s[tp][strlen(tk_s[tp]) - 1] == 'I' || tk_s[tp][strlen(tk_s[tp]) - 1] == 'i')) {
+        /* an imaginary constant, a real one and I (GC28-8201-4 Chapter
+         * 3): its real constant parsed as one, then wrapped */
+        Ast *im;
+        char *t;
+        p_beyond("an imaginary constant (27I) is IBM's COMPLEX, not Subset G (G App. D.5.3)");
+        t = tk_s[tp];
+        tk_s[tp] = pl_save(t, (int)strlen(t) - 1);
+        im = p_primary();
+        if (!im) return NULL;
+        e = new_ast(E_IMAG, line);
+        e->x = im;
         return e;
     }
     if (tk() == T_NUM) {
@@ -1253,7 +1269,14 @@ static void p_attrs(Attr *a) {
             a->sc = SC_BASED;
             a->ctl = 1;
         }
-        else if (is_kw("COMPLEX") || is_kw("CPLX")) { at_bad(a, "COMPLEX (not Subset G: G App. D.5.3)", NULL); adv(); }
+        else if (is_kw("COMPLEX") || is_kw("CPLX")) {
+            /* IBM's mode attribute (GC28-8201-4 Chapter 3): a precision may follow */
+            p_beyond("COMPLEX is IBM's, not Subset G (G App. D.5.3)");
+            adv();
+            if (a->cplx == 2) p_error("REAL and COMPLEX together");
+            a->cplx = 1;
+            p_precision(a);
+        }
         else if (is_kw("LIKE")) {
             /* IBM's LIKE s: the members of the structure s (beyond G) */
             p_beyond("LIKE (not Subset G: G App. D.5.3)");
@@ -1273,7 +1296,12 @@ static void p_attrs(Attr *a) {
                 if (tk() == T_LP) p_error("LIKE names a structure, not an element of an array of them (IBM's rule)");
             } else p_error("expected the structure LIKE copies");
         }
-        else if (is_kw("REAL")) { adv(); }
+        else if (is_kw("REAL")) {
+            adv();
+            if (a->cplx == 1) p_error("REAL and COMPLEX together");
+            a->cplx = 2;
+            p_precision(a);
+        }
         else if (is_kw("UNION")) { adv(); a->has |= AT_UNION; }
         else if (is_kw("AREA")) {
             /* AREA[(size | *)] (G CH38-CH39) */
@@ -1361,6 +1389,7 @@ static void merge_attr(Attr *into, Attr *from) {
     if (from->bad && !into->bad) { into->bad = from->bad; into->badwhen = from->badwhen; }
     if (from->s370opts) into->s370opts = from->s370opts;
     if (from->event) into->event = 1;
+    if (from->cplx) into->cplx = from->cplx;
     if (from->like) { into->like = from->like; into->likeline = from->likeline; into->likegen = from->likegen; }
 }
 

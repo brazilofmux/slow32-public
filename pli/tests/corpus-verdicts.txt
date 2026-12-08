@@ -494,7 +494,7 @@ Variable_size_Get-1 REFUSED
 Variable_size_Set-1 REFUSED
 Variables-1 REFUSED
 Variadic_function-1 REFUSED
-Vector-1 REFUSED
+Vector-1 DIFFER
 Vector_products-1 PLI-ONLY
 Vector_products-2 REFUSED
 Vigen_re_cipher-1 REFUSED

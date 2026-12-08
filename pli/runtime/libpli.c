@@ -920,6 +920,12 @@ void pli_put_data_pic(struct pli_file *f, const char *s, int n) {
     put_item(f, s, n);
 }
 
+/* a COMPLEX value's string, written as a number is -- in PUT LIST and
+ * PUT DATA alike, never quoted */
+void pli_put_text(struct pli_file *f, const char *s, int n) {
+    put_item(f, s, n);
+}
+
 void pli_put_data_end(struct pli_file *f) {
     out_symbol(f, ';');
     f->data = f->glue = 0;
@@ -2761,6 +2767,21 @@ char *pli_onfile(int *len) {
         }
     *len = 0;
     return "";
+}
+
+/* COMPLEX to characters (GC28-8201-4 Section F): the real part's
+ * string as it is, the imaginary part's without its blanks and always
+ * signed, and I; the length */
+int pli_cx_char(char *buf, const char *a, int na, const char *b, int nb) {
+    int n;
+    memcpy(buf, a, (size_t)na);
+    n = na;
+    while (nb > 0 && *b == ' ') { b++; nb--; }
+    if (nb > 0 && *b != '-' && *b != '+') buf[n++] = '+';
+    memcpy(buf + n, b, (size_t)nb);
+    n = n + nb;
+    buf[n++] = 'I';
+    return n;
 }
 
 /* DISPLAY (GC28-8201-4 Section J): the message to the operator, F's

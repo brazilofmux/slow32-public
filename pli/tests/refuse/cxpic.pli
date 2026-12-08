@@ -1,0 +1,4 @@
+ /* EXPECT: a COMPLEX picture is not yet taken */
+ R: PROCEDURE OPTIONS(MAIN);
+    DCL P PICTURE '999' COMPLEX;
+ END R;

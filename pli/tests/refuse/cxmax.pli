@@ -1,0 +1,6 @@
+ /* EXPECT: MAX of a COMPLEX value is not yet taken */
+ R: PROCEDURE OPTIONS(MAIN);
+    DCL Z COMPLEX FLOAT DEC(6);
+    Z = 1I;
+    PUT LIST(MAX(Z, 1));
+ END R;

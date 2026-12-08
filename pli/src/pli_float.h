@@ -151,6 +151,8 @@ static int flt_wide(Val x, int *hi);
 static Val to_flt(Val x, PTy t) {
     int lo;
     int hi;
+    if (x.t.cx) x = cx_re(x);
+    t.cx = 0;
     if (ty_float(x.t)) {
         if (flt_long(x.t) == flt_long(t)) { x.t = t; return x; }
         if (flt_long(t)) {
@@ -219,6 +221,8 @@ static int flt_to_int(Val x) {
 static Val flt_to_dec(Val x, PTy rt) {
     Val r;
     int args[4];
+    if (x.t.cx) x = cx_re(x);
+    rt.cx = 0;
     int tags[4];
     int hi;
     memset(&r, 0, sizeof(r));
@@ -555,6 +559,7 @@ static Val fix_to(Val x, PTy rt);
 
 /* x ** y (G 9.4.2.15) */
 static Val ex_power(Val x, Val y) {
+    if (x.t.cx || y.t.cx) { w_error("** with a COMPLEX operand is not yet taken"); return v_bad(); }
     int yk;
     /* Case 1: x fixed, y a positive integer constant, and the result's
      * precision within N: fixed, by repeated multiplication */
