@@ -321,7 +321,7 @@ tests/refuse's `STRICT EXPECT:` tests hold both behaviours.
 
 | Taken | G's spelling | Meaning |
 |---|---|---|
-| `*PROCESS ...;` in column 1, `%PROCESS ...;` (blanks after the `*` or `%` allowed) | none (a compiler's options) | ignored, the line kept for its number |
+| `*PROCESS ...;` in column 1, `%PROCESS ...;` (blanks after the `*` or `%` allowed) | none (a compiler's options) | ignored, the line kept for its number.  One without its `;` is continued onto the lines after it through the `;` (IBM's: "you can continue the %PROCESS statement onto the next line"), if those lines hold options only -- names, numbers, parentheses, commas, quoted strings -- and nothing after the `;`; otherwise it is the one line, so a `*PROCESS` whose `;` was left off does not take the procedure after it (tests/p10/proccont, procnosc) |
 | `REORDER`, `ORDER` after a PROCEDURE's parameters | none (the Optimizer's hints) | ignored |
 | `HALT;` (the Checkout compiler's) | `;` | a null statement, as in batch and under the Optimizer (GC33-0009-3, 446) |
 | `%INCLUDE A, B;`, `%INCLUDE SYSLIB(A);` | `%INCLUDE A; %INCLUDE B;` | the same; the member is the name |
