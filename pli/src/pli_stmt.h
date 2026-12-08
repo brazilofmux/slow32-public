@@ -1025,7 +1025,7 @@ static Val builtin(Ast *e, int *done) {
         PTy t;
         Sym *ts;
         if (!e->hasargs || nargs_of(e) != 1 || e->args->k != E_REF || !ref_addr(e->args, &addr, &t, &ts) ||
-            t.k != TK_PIC) {
+            !(t.k == TK_PIC || (t.k == TK_CHAR && t.pic))) {
             w_error("VALID takes a PICTURE variable (G 9.5.4.82)");
             return v_bad();
         }
@@ -3435,8 +3435,8 @@ static void edit_begin(EditCx *c, Ast *pair, int f, int isget, int line) {
 static void edit_put_value(int f, Val x) {
     edit_next();
     if (ty_float(x.t)) {
-        int args[6];
-        int tags[6];
+        int args[8];
+        int tags[8];
         int hi;
         int na;
         int lo;
@@ -3446,7 +3446,12 @@ static void edit_put_value(int f, Val x) {
         lo = flt_wide(x, &hi);
         push_dbl(args, tags, &na, lo, hi);
         args[na] = iconst(ty_conv_flt(x.t, 0).p); tags[na] = 0; na++;
-        call_t("pli_eout_flt", na, args, tags, NULL);
+        if (x.picn > 0) {
+            /* a floating-point picture's value: for A, its characters */
+            args[na] = x.pica; tags[na] = 0; na++;
+            args[na] = iconst(x.picn); tags[na] = 0; na++;
+            call_t("pli_eout_fltpic", na, args, tags, NULL);
+        } else call_t("pli_eout_flt", na, args, tags, NULL);
     } else if (x.t.k == TK_FIXDEC && x.picn > 0) {
         int a[6];
         a[0] = f; a[1] = ecx->fm; a[2] = dec_addr(&x); a[3] = ddesc(x.t);

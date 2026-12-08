@@ -672,6 +672,25 @@ static Ast *p_ref1(void) {
     return r;
 }
 
+#define PIC_BAD "this picture is not one this implementation takes: numeric (G 4.6.6.1), " \
+                "floating-point or character-string (GC28-8201-4 Section D)"
+
+/* a picture's kind: 1 numeric (G's), 2 floating-point, 3 character-
+ * string (PL/I (F)'s, beyond G); 0 if it is none of them */
+static int pic_kind(Pic *pc, const char *s, int n) {
+    static Pic fe;
+    if (pic_parse(pc, s, n)) return 1;
+    if (pic_ischar(s, n)) {
+        p_beyond("a character-string picture is IBM's, not Subset G (G 4.6.6.1)");
+        return 3;
+    }
+    if (pic_fparse(pc, &fe, s, n)) {
+        p_beyond("a floating-point picture is IBM's, not Subset G (G 4.6.6.1)");
+        return 2;
+    }
+    return 0;
+}
+
 static Ast *p_primary(void) {
     Ast *e;
     int line;
@@ -1199,7 +1218,7 @@ static void p_attrs(Attr *a) {
             if (tk() != T_STR) p_error("PICTURE is followed by a picture string");
             else {
                 k = pic_expand(tk_s[tp], tk_len[tp], buf, (int)sizeof(buf));
-                if (k < 0 || !pic_parse(&pc, buf, k)) p_error("this picture is not a numeric picture G takes (G 4.6.6.1)");
+                if (k < 0 || !pic_kind(&pc, buf, k)) p_error(PIC_BAD);
                 else a->pic = pl_save(buf, k);
                 adv();
             }
@@ -1724,7 +1743,7 @@ static Ast *p_fmt_item(void) {
         f->op = FK_P;
         if (tk() != T_STR) { p_error("P is followed by a picture string"); return NULL; }
         k = pic_expand(tk_s[tp], tk_len[tp], buf, (int)sizeof(buf));
-        if (k < 0 || !pic_parse(&pc, buf, k)) p_error("this picture is not a numeric picture G takes (G 4.6.6.1)");
+        if (k < 0 || !pic_kind(&pc, buf, k)) p_error(PIC_BAD);
         f->s = pl_save(buf, k < 0 ? 0 : k);
         f->len = k < 0 ? 0 : k;
         adv();
