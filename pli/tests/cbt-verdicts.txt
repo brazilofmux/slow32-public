@@ -327,7 +327,7 @@ COV264/ARCHSET COMPILED
 COV264/ARCHSIZ REFUSED 11: WRKADJ DEFINED(WRKPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2); to
 COV264/AVLTREE COMPILED
 COV264/BIGIDLE REFUSED 218: ATTENTION is not a condition name (G CH84)
-COV264/BIGRPT REFUSED 98: CALL names no procedure
+COV264/BIGRPT COMPILED
 COV264/BINDEX COMPILED
 COV264/BREAK COMPILED
 COV264/BROT REFUSED 18: more than one REFER in a declaration (G 4.7.3 Step 1)
@@ -548,7 +548,7 @@ COV264/OCT REFUSED 10: FD DEFINED(F): a variable is DEFINED on one described ali
 COV264/PARSEGP REFUSED 177: KEYWORDS: asterisk bounds are for a parameter (G 2.4.11.1)
 COV264/PDEMOA REFUSED ABENTRYS:100: #ISPLINK: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32 (included at COV264/PDEMOA:8)
 COV264/PDSSCAN REFUSED 98: RETURN_LABEL: bounds not constants are taken for AUTOMATIC arrays and parameters
-COV264/PDSXREF REFUSED 63: CALL names no procedure
+COV264/PDSXREF COMPILED
 COV264/PERF001 REFUSED SMFMVS:635: SMF26ADJ3 DEFINED(SMF26PTR3): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
 COV264/PERF002 REFUSED SMFMVS:635: SMF26ADJ3 DEFINED(SMF26PTR3): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G A
 COV264/PERFA REFUSED 1: no END for this group or block
@@ -568,7 +568,7 @@ COV264/PLOT009 REFUSED 36: expected ;
 COV264/PLOT79 REFUSED 29: FORTEP: OPTIONS on a declaration (ASSEMBLER, INTER, RETCODE) is MVS's linkage: pli370 takes it, not SLOW-32
 COV264/PLOTA REFUSED 8: the target of an assignment is a variable
 COV264/PLOTAD REFUSED 15: RETC DEFINED(RETCODE): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and RETCODE is FIXED BINARY(31) (G App. D.5.2)
-COV264/PLOTHST REFUSED 36: CALL names no procedure
+COV264/PLOTHST COMPILED
 COV264/PLOTIX REFUSED 134: the target of an assignment is a variable
 COV264/PLOTMERG COMPILED
 COV264/PLOTSUB REFUSED 5: no END for this group or block
@@ -692,7 +692,7 @@ COV264/TSTFLG REFUSED 17: SWITCHES DEFINED(CTLOUT): a variable is DEFINED on one
 COV264/TSTSPCE REFUSED 40: DSCB4ADJ DEFINED(DSCB4PTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5.2)
 COV264/TUM COMPILED
 COV264/U0247 REFUSED SMFDEFI:5: SMFADJ DEFINED(SMFPTR): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is FIXED BINARY(31) (G App. D.5
-COV264/U0251 REFUSED 35: CALL names no procedure
+COV264/U0251 COMPILED
 COV264/UID COMPILED
 COV264/UNCLGDG REFUSED 50: CTLGRET DEFINED(CTLGRETC): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is BIT data and CTLGRETC CHARACTER,
 COV264/VSPBTC REFUSED 61: NLCHAR DEFINED(NLCHARDF): a variable is DEFINED on one described alike, or as a string overlay of CHARACTER (or BIT) data only, no longer than its base, and it is CHARACTER data and NLCHARDF BIT,
@@ -753,9 +753,9 @@ COV278/INPUT REFUSED 39: FILE( ) names no file
 COV278/JUSTIFY COMPILED
 COV278/KEEPER COMPILED
 COV278/KEEPOUT COMPILED
-COV278/KWIC REFUSED 150: CALL names no procedure
+COV278/KWIC COMPILED
 COV278/MAIN COMPILED
-COV278/NO1620S REFUSED 8: CALL names no procedure
+COV278/NO1620S REFUSED 62: PUT STRING(SUBSTR(c, ...)): c is a CHARACTER variable of a constant length, here
 COV278/OUTPUT REFUSED 77: a record's variable is unsubscripted, an element of an array of structures not (GC28-8201-4)
 COV278/PROMPT COMPILED
 COV278/PUTBX COMPILED
