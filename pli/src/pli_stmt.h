@@ -359,7 +359,10 @@ static int bif_pq(Ast *e, Val *a, int ip, int k, PTy conv, PTy *rt) {
     if (p < 1 || p > nmax(k)) { w_error("a precision outside 1 to N (G 9.5.2.2.1)"); return 0; }
     if (q != 0 && k == TK_FIXBIN && pl_strict) { w_error("a scale factor for a binary result (G 9.5.2.2.1)"); return 0; }
     if (q < 0 && (pl_strict || q < -128)) { w_error("a negative scale factor (G 9.5.2.2.1)"); return 0; }
-    if (q > p && k == TK_FIXBIN) { w_error("a binary scale factor past the precision is not yet taken"); return 0; }
+    if (q > p && (pl_strict || q > (k == TK_FIXBIN ? N_FIXBIN : 127))) {
+        w_error(pl_strict ? "a scale factor past the precision (G 9.5.2.2.1)" : "a scale factor past what this implementation holds");
+        return 0;
+    }
     *rt = ty_fixed_k(k, p, q);
     return 1;
 }
