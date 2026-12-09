@@ -281,7 +281,8 @@ struct Decl {
                         * base's subscripts (IBM's): op i */
 #define E_IMAG    32   /* an imaginary constant, 27I (IBM's): x the real constant */
 #define E_HV      30   /* a value already computed: len its HIR value, FIXED BIN(31);
-                        * op 1, CHARACTER: len its address, eidx its length */
+                        * op 1, CHARACTER: len its address, eidx its length;
+                        * op 2, any value: len its index in hv_pool */
 #define S_FORMAT  46   /* label: FORMAT(list); args the format list */
 #define S_READ    47   /* record I/O (G CH104-CH114): x FILE, y INTO or FROM,
                         * z SET, rep KEY or KEYFROM, cv KEYTO, wh SIZETO */

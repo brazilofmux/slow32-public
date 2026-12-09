@@ -152,7 +152,7 @@ Exponentiation_order-1 DIFFER
 Factorial-1 REFUSED
 Factors_of_an_integer-1 AGREE
 Fairshare_between_two_and_more-1 AGREE
-Fast_Fourier_transform-1 REFUSED
+Fast_Fourier_transform-1 PLI-ONLY
 Fibonacci_n_step_number_sequences-1 BOTH-FAIL
 Fibonacci_sequence-1 REFUSED
 Fibonacci_word-1 REFUSED

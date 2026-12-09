@@ -410,9 +410,11 @@ static void sym_type(Sym *s, Attr *a, int line) {
         a->has |= AT_FLOAT | AT_DECIMAL;
     sym_type1(s, a, line);
     if (a->cplx != 1) return;
-    if (s->ty.k >= TK_FIXBIN && s->ty.k <= TK_FLTDEC && !(a->has & AT_FILE) && !a->event) { s->ty.cx = 1; return; }
-    if (s->ty.k == TK_PIC) sprintf(m, "%s: a COMPLEX picture is not yet taken", s->name);
-    else sprintf(m, "%s: COMPLEX is for arithmetic data (GC28-8201-4 Chapter 3)", s->name);
+    if (((s->ty.k >= TK_FIXBIN && s->ty.k <= TK_FLTDEC) || s->ty.k == TK_PIC) && !(a->has & AT_FILE) && !a->event) {
+        s->ty.cx = 1;
+        return;
+    }
+    sprintf(m, "%s: COMPLEX is for arithmetic data (GC28-8201-4 Chapter 3)", s->name);
     pl_error_at(line, m);
 }
 

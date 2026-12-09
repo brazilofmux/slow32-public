@@ -49,6 +49,8 @@ typedef struct {
 } Val;
 
 static Val cx_make(Val re, Val im);
+static Val *hv_pool;
+static Ast *hv_ast(Val v, int line);
 static Val cx_re(Val x);
 static Val cx_im(Val x);
 static PTy ty_re(PTy t) { t.cx = 0; return t; }
@@ -670,12 +672,74 @@ static int init_prec(Ast *e, int *bin) {
     return 0;
 }
 
+/* a COMPLEX INITIAL constant's parts: a real constant (imaginary part
+ * 0), an imaginary one, or the two joined by + or -; 0 if not one */
+static Ast *cx_zero_ast;
+
+static int cx_init_parts(Ast *e, Ast **re, Ast **im) {
+    Ast *y;
+    int neg;
+    if (!cx_zero_ast) {
+        cx_zero_ast = new_ast(E_NUM, e->line);
+        cx_zero_ast->s = "0";
+    }
+    /* [-] I-constant */
+    y = e;
+    neg = 0;
+    while (y->k == E_UN && (y->op == T_MINUS || y->op == T_PLUS)) { if (y->op == T_MINUS) neg = !neg; y = y->x; }
+    if (y->k == E_IMAG) {
+        *re = cx_zero_ast;
+        *im = e == y ? y->x : NULL;
+        if (!*im) {
+            Ast *u;
+            u = new_ast(E_UN, e->line);
+            u->op = neg ? T_MINUS : T_PLUS;
+            u->x = y->x;
+            *im = u;
+        }
+        return 1;
+    }
+    /* real +|- I-constant */
+    if (e->k == E_BIN && (e->op == T_PLUS || e->op == T_MINUS) && e->y && e->y->k == E_IMAG) {
+        Ast *u;
+        *re = e->x;
+        u = new_ast(E_UN, e->line);
+        u->op = e->op;
+        u->x = e->y->x;
+        *im = u;
+        return 1;
+    }
+    *re = e;
+    *im = cx_zero_ast;
+    return 1;
+}
+
 static void init_static_one(Sym *s, int idx, Ast *item, void *cx) {
     int base;
     int sz;
     (void)cx;
     sz = ty_bytes(s->ty);
     base = ps_ginit_pool_len + elem_off(s, idx);
+    if (s->ty.cx) {
+        /* COMPLEX: each part as a variable of the real type there */
+        Sym part;
+        Ast *re;
+        Ast *im;
+        int save;
+        cx_init_parts(item, &re, &im);
+        part = *s;
+        part.ty.cx = 0;
+        part.ndim = 0;
+        part.parent = NULL;
+        part.size = 0;
+        save = ps_ginit_pool_len;
+        ps_ginit_pool_len = base;
+        init_static_one(&part, 0, re, cx);
+        ps_ginit_pool_len = base + ty_bytes(part.ty);
+        init_static_one(&part, 0, im, cx);
+        ps_ginit_pool_len = save;
+        return;
+    }
     if (s->ty.k == TK_FIXBIN || s->ty.k == TK_BIT) {
         int v;
         int k;
@@ -1692,6 +1756,27 @@ static Val *cx_pool;
 static int cx_n;
 static int cx_cap;
 
+/* a value already computed, as an expression (E_HV, op 2): a
+ * built-in applied to each part of a COMPLEX argument evaluates it
+ * once */
+static Val *hv_pool;
+static int hv_n;
+static int hv_cap;
+
+static Ast *hv_ast(Val v, int line) {
+    Ast *a;
+    if (hv_n == hv_cap) {
+        hv_cap = hv_cap ? hv_cap * 2 : 64;
+        hv_pool = realloc(hv_pool, (size_t)hv_cap * sizeof(Val));
+        if (!hv_pool) { fdputs("pli: out of memory\n", 2); exit(1); }
+    }
+    hv_pool[hv_n] = v;
+    a = new_ast(E_HV, line);
+    a->op = 2;
+    a->len = hv_n++;
+    return a;
+}
+
 static Val cx_make(Val re, Val im) {
     Val r;
     if (re.t.cx) re = cx_re(re);
@@ -1713,6 +1798,8 @@ static Val cx_make(Val re, Val im) {
 static Val cx_re(Val x) {
     x.t.cx = 0;
     x.cxi = 0;
+    x.pica = 0;     /* a COMPLEX picture's images are both parts' */
+    x.picn = 0;
     return x;
 }
 
@@ -2713,6 +2800,20 @@ static Val to_char_val(Val x) {
     Val r;
     PTy d;
     int buf;
+    if (x.picn > 0) {
+        /* a pictured variable (a COMPLEX one's: both images, as F
+         * has it): its characters (CONVERT-TO-CHARACTER
+         * Case 4), copied -- an argument's dummy, say, is not the
+         * variable.  They were its FIXED DECIMAL value's: C = K, K
+         * PICTURE '9999', gave '      2', and KEYFROM(K) blanks. */
+        buf = char_temp(x.picn);
+        call3("memmove", buf, x.pica, iconst(x.picn));
+        memset(&r, 0, sizeof(r));
+        r.v = buf;
+        r.t = ty_char(x.picn, 0);
+        r.len = iconst(x.picn);
+        return r;
+    }
     if (x.t.cx) {
         /* COMPLEX (GC28-8201-4 Section F): the real part's string, the
          * imaginary part's -- its blanks gone, signed -- and I, then
@@ -2730,19 +2831,6 @@ static Val to_char_val(Val x) {
         r.v = buf;
         r.len = call_n("pli_cx_char", 5, args);
         r.t = ty_char(n - 1, 0);      /* the parts' lengths and 1 */
-        return r;
-    }
-    if (x.picn > 0) {
-        /* a pictured variable: its characters (CONVERT-TO-CHARACTER
-         * Case 4), copied -- an argument's dummy, say, is not the
-         * variable.  They were its FIXED DECIMAL value's: C = K, K
-         * PICTURE '9999', gave '      2', and KEYFROM(K) blanks. */
-        buf = char_temp(x.picn);
-        call3("memmove", buf, x.pica, iconst(x.picn));
-        memset(&r, 0, sizeof(r));
-        r.v = buf;
-        r.t = ty_char(x.picn, 0);
-        r.len = iconst(x.picn);
         return r;
     }
     if (ty_float(x.t)) return flt_to_char(x);
@@ -3043,6 +3131,7 @@ static Val ex(Ast *e) {
         }
         return v_arith(isub_v[e->op - 1], ty_fixbin(31));
     case E_HV:
+        if (e->op == 2) return hv_pool[e->len];
         if (e->op == 1) {
             Val r;
             memset(&r, 0, sizeof(r));

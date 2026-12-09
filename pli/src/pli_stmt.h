@@ -298,13 +298,14 @@ static int aggregate_bif(Ast *e, Val *r) {
         if (whole_array(e->args->next)) { w_error("POLY with an array x is not yet taken"); *r = v_bad(); return 1; }
         x = ex(e->args->next);
         if (!need_arith(&x, "POLY")) { *r = v_bad(); return 1; }
-        if (x.t.cx || s->ty.cx) { w_error("POLY of a COMPLEX value is not yet taken"); *r = v_bad(); return 1; }
         c.rt = flt_common(ty_float(s->ty) ? s->ty : ty_conv_flt(s->ty, ty_bin(s->ty)),
                           ty_float(x.t) ? x.t : ty_conv_flt(x.t, ty_bin(x.t)));
+        c.rt.cx = 0;
         c.s = s;
+        c.x = x.t.cx ? cx_make(to_flt(cx_re(x), c.rt), to_flt(cx_im(x), c.rt)) : to_flt(x, c.rt);
+        c.rt.cx = x.t.cx || s->ty.cx;     /* COMPLEX: a complex sum */
         c.acc = frame_alloc(ty_bytes(c.rt), 8);
         c.pw = frame_alloc(ty_bytes(c.rt), 8);
-        c.x = to_flt(x, c.rt);
         store_at(c.acc, c.rt, v_deck(0, ty_fixdec(1, 0)), NULL);
         store_at(c.pw, c.rt, v_deck(1, ty_fixdec(1, 0)), NULL);
         agg_begin(s);
@@ -696,6 +697,100 @@ static int identical(Ast *xa, Ast *ya, Val *r) {
 static void strg_revise(int *i, int *n, int k, int hasj);
 static int ev_addr(Ast *r, const char *what);
 
+/* 1 of a real type */
+static Val one_of(PTy t) {
+    t.cx = 0;
+    if (ty_float(t)) return flt_const(1.0, t);
+    if (t.k == TK_FIXDEC) return v_deck(t.q > 0 && t.q < 18 ? pow10ll(t.q) : 1, t);
+    return v_arith(iconst(t.q > 0 && t.q < 31 ? 1 << t.q : 1), t);
+}
+
+/* e with its first argument, or its first two, the values given */
+static Ast *bif_with(Ast *e, Val x, Val *y) {
+    Ast *c;
+    Ast *a;
+    c = new_ast(E_REF, e->line);
+    *c = *e;
+    a = hv_ast(x, e->line);
+    a->next = e->args->next;
+    if (y) {
+        Ast *b;
+        b = hv_ast(*y, e->line);
+        b->next = e->args->next->next;
+        a->next = b;
+    }
+    c->args = a;
+    return c;
+}
+
+/* the built-ins that take a COMPLEX value part by part (GC28-8201-4
+ * Section G): FLOAT, FIXED, BINARY, DECIMAL, PRECISION and ROUND
+ * each part, their other arguments the same; ADD, SUBTRACT, MULTIPLY
+ * and DIVIDE the complex operation fitted to the type the real one
+ * gives; CHAR the value's string, BIT its real part's */
+static int cx_bif(Ast *e, Val *r) {
+    static const char *each[] = { "FLOAT", "FIXED", "BINARY", "BIN", "DECIMAL", "DEC", "PRECISION", "PREC",
+                                  "ROUND", NULL };
+    static const char *ops[] = { "ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", NULL };
+    int i;
+    int d;
+    int kind;
+    Val x;
+    Val y;
+    Ast *a;
+    if (!e->hasargs || !e->args || e->z) return 0;
+    if (e->args->k == E_HV && e->args->op == 2) return 0;     /* bif_with's: evaluated */
+    kind = 0;
+    for (i = 0; each[i]; i++) if (strcmp(e->s, each[i]) == 0) kind = 1;
+    for (i = 0; ops[i]; i++) if (strcmp(e->s, ops[i]) == 0) kind = 2;
+    if (strcmp(e->s, "CHAR") == 0 || strcmp(e->s, "CHARACTER") == 0 || strcmp(e->s, "BIT") == 0) kind = 3;
+    if (!kind || (kind == 2 && !e->args->next)) return 0;
+    if (whole_array(e->args) || (kind == 2 && whole_array(e->args->next))) return 0;
+    x = ex(e->args);
+    y = x;
+    if (kind == 2) y = ex(e->args->next);
+    wl_line = e->line;
+    if (!x.t.cx && !(kind == 2 && y.t.cx)) {
+        /* real: the built-in itself, its arguments evaluated already */
+        a = bif_with(e, x, kind == 2 ? &y : NULL);
+        *r = builtin(a, &d);
+        return 1;
+    }
+    if (pl_strict) { w_error("COMPLEX is IBM's, not Subset G's"); *r = v_bad(); return 1; }
+    if (kind == 1) {
+        Val re;
+        Val im;
+        re = builtin(bif_with(e, cx_re(x), NULL), &d);
+        im = builtin(bif_with(e, cx_im(x), NULL), &d);
+        if (re.t.k == 0 || im.t.k == 0) { *r = v_bad(); return 1; }
+        *r = cx_make(re, cx_fit(im, re.t));
+        return 1;
+    }
+    if (kind == 3) {
+        a = bif_with(e, e->s[0] == 'B' ? cx_re(x) : to_char_val(x), NULL);
+        *r = builtin(a, &d);
+        return 1;
+    }
+    {
+        /* the real built-in on constants of the parts' types gives
+         * the type (1s: DIVIDE's divisor not 0) */
+        Val t;
+        Val v;
+        int op;
+        Val zx;
+        Val zy;
+        zx = one_of(x.t);
+        zy = one_of(y.t);
+        t = builtin(bif_with(e, zx, &zy), &d);
+        if (t.t.k == 0) { *r = v_bad(); return 1; }
+        op = e->s[0] == 'A' ? T_PLUS : e->s[0] == 'S' ? T_MINUS : e->s[0] == 'M' ? T_STAR : T_SLASH;
+        v = cx_arith2(op, x, y);
+        if (v.t.k == 0) { *r = v_bad(); return 1; }
+        *r = cx_make(cx_fit(cx_re(v), t.t), cx_fit(cx_im(v), t.t));
+        return 1;
+    }
+}
+
 static Val builtin(Ast *e, int *done) {
     Val a[4];
     char *n;
@@ -706,6 +801,7 @@ static Val builtin(Ast *e, int *done) {
     {
         Val r;
         if (aggregate_bif(e, &r)) return r;
+        if (cx_bif(e, &r)) return r;
     }
     if (strcmp(n, "PLIRETV") == 0) {
         /* IBM's, beyond G: the return code PLIRETC set */
@@ -3669,6 +3765,17 @@ static void edit_begin(EditCx *c, Ast *pair, int f, int isget, int line) {
 
 static void edit_put1(int f, int fm, Val x);
 
+/* a COMPLEX value's real part by a real format item; a COMPLEX
+ * picture's images stay with it, both parts' (A writes them, as F
+ * does) */
+static Val cx_re_pic(Val x) {
+    Val r;
+    r = cx_re(x);
+    r.pica = x.pica;
+    r.picn = x.picn;
+    return r;
+}
+
 /* a data item's output by its format item: a COMPLEX value's real
  * part by a real item (as F has it), both parts by C, a real value's
  * imaginary part 0 there (GC28-8201-4 Chapter 9) */
@@ -3677,7 +3784,7 @@ static void edit_put_value(int f, Val x) {
     int br;
     int bj;
     edit_next();
-    if (!ecx->hasc) { edit_put1(f, ecx->fm, x.t.cx ? cx_re(x) : x); return; }
+    if (!ecx->hasc) { edit_put1(f, ecx->fm, x.t.cx ? cx_re_pic(x) : x); return; }
     bc = hir_new_block();
     br = hir_new_block();
     bj = hir_new_block();
@@ -3687,7 +3794,7 @@ static void edit_put_value(int f, Val x) {
     if (ty_arith(x.t)) edit_put1(f, addi(ecx->fm, 28), cx_im(x));
     goto_blk(bj);
     begin_blk(br);
-    edit_put1(f, ecx->fm, x.t.cx ? cx_re(x) : x);
+    edit_put1(f, ecx->fm, x.t.cx ? cx_re_pic(x) : x);
     goto_blk(bj);
     begin_blk(bj);
 }
@@ -4682,11 +4789,22 @@ static void put_value(int f, Val x) {
 typedef struct { Sym *s; int f; } PutArr;
 static void put_struct(int f, Sym *s, int addr);
 
+/* the scalar at addr, an element or a member: a pictured one's
+ * characters in PUT LIST (G 8.8.2.4 Step 5) as a pictured variable's
+ * are, and with its value for EDIT's A (a COMPLEX one's both images) */
+static void put_at(int f, int addr, PTy ty, Sym *s) {
+    Val v;
+    if (ty.k == TK_PIC && !ecx) { call3("pli_put_char", f, addr, iconst(ty_bytes(ty))); return; }
+    v = load_at(addr, ty, s);
+    if (ty.k == TK_PIC) { v.pica = addr; v.picn = ty_bytes(ty); }
+    put_value(f, v);
+}
+
 static void put_elem(int i, void *p) {
     PutArr *c;
     c = p;
     if (c->s->ty.k == TK_STRUCT) put_struct(c->f, c->s, elem_at(c->s, i));
-    else put_value(c->f, load_at(elem_at(c->s, i), c->s->ty, c->s));
+    else put_at(c->f, elem_at(c->s, i), c->s->ty, c->s);
 }
 
 
@@ -4706,7 +4824,7 @@ static void put_str_elem(int i, void *p) {
 
 static void put_struct(int f, Sym *s, int addr) {
     Sym *m;
-    if (s->ty.k != TK_STRUCT) { put_value(f, load_at(addr, s->ty, s)); return; }
+    if (s->ty.k != TK_STRUCT) { put_at(f, addr, s->ty, s); return; }
     for (m = s->members; m; m = m->sib) {
         int a;
         a = m_at(m, addr);
@@ -4760,7 +4878,8 @@ static void put_items(int f, Ast *a) {
                 PTy t;
                 Sym *ts;
                 if (ref_addr(a, &addr, &t, &ts)) {
-                    call3("pli_put_char", f, addr, iconst(t.len));
+                    /* COMPLEX: both parts' images, as F writes them */
+                    call3("pli_put_char", f, addr, iconst(t.cx ? ty_bytes(t) : t.len));
                     continue;
                 }
             }

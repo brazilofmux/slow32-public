@@ -673,8 +673,8 @@ held to a generator that computes its own answers as pfuzz does.
      SUM and PROD.  Stage B: ** and the mathematical built-ins done
      2026-12-09 (F's values and ONCODEs, all but LOG(0)'s); GET,
      conversion from characters and the C format item done the same
-     day.  Stage C: the other built-ins that take COMPLEX (ROUND, POLY,
-     FLOAT, PRECISION, ADD, MULTIPLY, DIVIDE ...) and complex pictures.
+     day.  Stage C, the other built-ins that take COMPLEX and complex
+     pictures, the same day: item 8 done.
   9. Multitasking -- TASK, PRIORITY, CALL ... TASK -- and DELAY.  DELAY
      alone is small; the tasks want a ruling on whether to take them.
 - **P11, the workstation conventions** (the Windows guide): the
