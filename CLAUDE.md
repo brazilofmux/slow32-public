@@ -86,13 +86,13 @@ make
 
 ✅ clang for SLOW-32 does not contract floating point (2026-11-07): the driver passes `-ffp-contract=off` unless `-ffp-contract`, `-ffast-math` or `-ffp-model` is given.  No FMA, so `a*b+c` folded fused at compile time and rounded twice at run time -- one program, two answers.  stage08 never contracts; musl builds its libm the same way
 
-⚠️ See docs/IMPROVEMENTS.md for known issues
+Known issues are in docs/IMPROVEMENTS.md.
 
 
-## Important Notes for Toolchain
+## Toolchain Notes
 
-- **Always use the linker** - Never concatenate .s files!
-- **crt0.s32o must be explicitly linked first** - Contains _start at address 0 (not included in archives)
+- **Use the linker** - programs are linked, not made by concatenating .s files
+- **crt0.s32o is linked first, by name** - Contains _start at address 0 (not included in archives)
 - **Link order**: crt0.s32o, program.s32o, libc_debug.s32a (or libc_mmio.s32a), libs32.s32a
 - **Use -O2** - Default optimization level, -O1 also works
 - **Archives available**: libs32.s32a (runtime intrinsics + 64-bit builtins), libc_debug.s32a (DEBUG I/O), libc_mmio.s32a (MMIO ring buffer I/O), libs32cxx.s32a (the runtime's C++ ABI)
@@ -271,10 +271,10 @@ objdump -d tools/emulator/slow32-fast | sed -n '/<op_add>:/,/ret/p'  # gcc code
 # Key benchmark: ~/s32x/benchmark_core.s32x (full 10M iters, 285M instructions)
 # Expected checksum: 0x8d70b2b
 #
-# HEADLINE (Jun 2026, Xeon 8259CL / Cascade Lake): cc-x64 now reaches GCC
-# PARITY on benchmark_core — median 1.07s vs gcc's 1.06s (was 1.39x at the
-# start of this whole effort). The gap was code LAYOUT, not instruction
-# selection, and it is now CLOSED in-compiler. Two effects, both gcc does:
+# Result (Jun 2026, Xeon 8259CL / Cascade Lake): cc-x64 now reaches GCC
+# parity on benchmark_core — median 1.07s vs gcc's 1.06s (was 1.39x at the
+# start of this whole effort). The gap was code layout, not instruction
+# selection, and it is now closed in-compiler. Two effects, both gcc does:
 #   (1) DSB µop-cache packing of the hot di->handler() loop  -> loop-head
 #       alignment (S32_LOOP_ALIGN, default 32).
 #   (2) Jcc erratum: a branch whose bytes cross a 32B line is evicted from the
@@ -289,11 +289,10 @@ objdump -d tools/emulator/slow32-fast | sed -n '/<op_add>:/,/ret/p'  # gcc code
 # Source-robust (fixes every straddling branch, not one loop's lucky phase);
 # behavior-neutral (27 tests byte-identical, checksum 0x8d70b2b); +3% .text NOPs.
 # Disable per-knob: S32_BRANCH32=0 / S32_LOOP_ALIGN=0.
-# RULE THAT GOT US HERE: layout:run-noise ~25:1, so ALWAYS measure layout-area
-# changes by the layout-sweep MEDIAN across offsets — a single-build A/B is
-# worthless (it mis-killed loop-align once; verdict retracted, then this shipped).
-# CORRECTION: an earlier note here said "not the Jcc erratum" — that was wrong,
-# undercalled from too few branches/phases; the erratum was central.
+# Measuring: layout:run-noise is ~25:1, so layout-area changes are measured by
+# the layout-sweep median across offsets; a single-build A/B cannot see them
+# (one said loop-align did not help; the sweep said it did, and it shipped).
+# The Jcc erratum is central to this result.
 # Durable codegen wins also landed: branchless boolean ternary (18a172fc) + a
 # latent arg-marshalling miscompile fix. Heavier BOLT-style pass not needed.
 ```
@@ -322,7 +321,7 @@ issue 81); nothing should ask for it except the a64 Makefile's plain smoke rules
 # stage08 cc accepts — GitHub issue 71).
 bash selfhost/check-host-frontend.sh
 
-# stage08's own suite, INCLUDING the self-rebuild gate (gen1 -> gen2 ->
+# stage08's own suite, including the self-rebuild gate (gen1 -> gen2 ->
 # gen3, gen2 == gen3), which is on by default since GitHub issue 75: the
 # compiler passed every other gate here -- 82/82, FP differential
 # bit-identical, regression 92/0, SQLite byte-identical -- while unable to
@@ -330,7 +329,7 @@ bash selfhost/check-host-frontend.sh
 # --no-fixed-point skips it when iterating; do not commit on that run.
 cd ~/slow-32/selfhost/stage08 && ./run-tests.sh
 
-# IMPORTANT: Run regression tests before committing any backend changes!
+# The regression tests, run before committing a backend change
 cd ~/slow-32/regression && ./run-tests.sh
 
 # Run specific regression test
@@ -338,10 +337,10 @@ cd ~/slow-32/regression && ./run-tests.sh feature-arithmetic
 
 # Cross-engine differential harness: every test under slow32, slow32-fast,
 # slow32-dbt, and qemu, outputs diffed against the reference interpreter.
-# Run after ANY emulator/DBT change.
+# Run after any emulator/DBT change.
 cd ~/slow-32/regression && ./run-differential.sh
 
-# ...but that suite is built ENTIRELY BY CLANG, so it never executes a byte of
+# ...but that suite is built entirely by clang, so it never executes a byte of
 # stage08 self-hosted output. The two compilers choose visibly different
 # instruction sequences, and an engine bug in a pattern only one of them emits
 # is invisible to a suite built from the other. On 2026-09-01 that gap was
@@ -349,7 +348,7 @@ cd ~/slow-32/regression && ./run-differential.sh
 # backwards) and the qemu fused compare-branch clobbering its own operand on
 # "seq r3, r3, r0". Both engines passed the clang suite throughout.
 #
-# So run BOTH after any emulator/DBT/qemu change. This one builds the stage08
+# So run both after any emulator/DBT/qemu change. This one builds the stage08
 # corpus with the kit toolchain (cc.s32x -> s32-as.s32x -> s32-ld.s32x) and
 # diffs every engine. Needs a kit: KIT=<dir> (default ~/s32x).
 cd ~/slow-32/regression && ./run-kit-differential.sh
@@ -583,7 +582,7 @@ cd ~/slow-32/regression && ./run-pli-sanitize.sh && ./run-memcheck.sh pli
 cd ~/slow-32/regression/fuzz && ./isafuzz.py run -n 5000      # after any engine change
 cd ~/slow-32/regression/fuzz && ./isafuzz.py reduce SEED --engines dbt
 
-# And after ANY change under llvm/lib/Target/SLOW32: the LLVM machine
+# And after any change under llvm/lib/Target/SLOW32: the LLVM machine
 # verifier over every C library clang builds for SLOW-32 (runtime, libcob,
 # libf77, SQLite; 90 units).  Output-comparing gates see a backend defect
 # only when some program's answer changes; the verifier sees it in every
@@ -611,7 +610,7 @@ time ./tools/emulator/slow32-fast program.s32x  # Optimized version
 
 ## Regression Testing
 
-**CRITICAL:** Before committing any LLVM backend changes:
+Before committing an LLVM backend change:
 
 1. Run the regression suite: `cd ~/slow-32/regression && ./run-tests.sh`
 2. Check that no previously passing tests now fail
@@ -675,7 +674,7 @@ items across ~13,600 lines, many of them defensive code-review suggestions
 rather than actionable bugs; filing them would destroy the tracker's signal.
 Promote items one at a time, on the criteria above.
 
-**CRITICAL — citing an in-tree item: never write a bare `#N`.**
+**Citing an in-tree item: name the component, not a bare `#N`.**
 The two numbering spaces overlap. Commit subjects already cite in-tree item
 numbers across the range #1–#60 (48 commits, 36 distinct numbers, mostly
 `selfhost/ISSUES.md`), and the GitHub counter has since passed through that
