@@ -677,9 +677,18 @@ held to a generator that computes its own answers as pfuzz does.
      pictures, the same day: item 8 done.
   9. Multitasking -- TASK, PRIORITY, CALL ... TASK -- and DELAY.  DELAY
      done 2026-12-09 on the user's word, F agreeing on TK5.  The
-     tasks themselves still want a ruling (the proposal: cooperative
-     fibers inside libpli, switched only at WAIT, DELAY, an EVENT
-     statement's I/O and a task's end, one waiter to the emulator).
+     tasks themselves are not done, by the user's ruling the same
+     day: the language offers them and next to no one used them --
+     one program of the CBT tape's 908 attaches a task, none of
+     Rosetta's 508 -- so nothing is retooled for them.  CALL with
+     TASK, EVENT or PRIORITY and the TASK attribute are refused by
+     name (tests/refuse/calltask, dcltask).  Item 9 closed.  Had
+     they been done: fibers inside libpli, each task a stack of its
+     own from the heap and a switch of sp and the saved registers,
+     no change to SLOW-32 -- the cost is in libpli's per-task
+     condition state and in memcheck's one-stack model.  Should
+     SLOW-32's own cooperative tasking ever want more, that is the
+     side to come at it from.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --
