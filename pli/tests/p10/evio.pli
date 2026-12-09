@@ -4,9 +4,7 @@
       incomplete and active until a WAIT; ENDFILE raised at the WAIT,
       the event complete with status 0 in its ON-unit and 1 after.
       COMPLETION, STATUS, their pseudo-variables, event assignment,
-      WAIT(...)(n), and a WAIT on an event nothing will complete:
-      ERROR, ONCODE 3900. */
-   DCL ONCODE BUILTIN;
+      WAIT(...)(n).  A WAIT nothing completes is evwait's. */
    DCL F FILE RECORD UNBUFFERED, R CHAR(8), (E1, E2) EVENT;
    DCL N FIXED BIN(15) INIT(0);
    ON ENDFILE(F) BEGIN;
@@ -42,12 +40,4 @@
    COMPLETION(E2) = '1'B;
    WAIT(E1, E2) (1);
    PUT SKIP LIST('B');
-   ON ERROR BEGIN;
-     PUT SKIP LIST('ERROR', ONCODE);
-     GO TO OUT;
-   END;
-   WAIT(E1);
-   PUT SKIP LIST('NOT HERE');
- OUT:
-   PUT SKIP LIST('END');
  END EVIO;
