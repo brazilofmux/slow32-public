@@ -1269,10 +1269,26 @@ static void store_at(int addr, PTy t, Val x, Sym *s) {
          * Section F, Mode Conversion) */
         PTy u;
         u = ty_re(t);
-        if (x.t.k == TK_CHAR || x.t.k == TK_BIT) {
-            if (x.t.k == TK_CHAR) { w_error("a character string to COMPLEX is not yet taken"); return; }
-            x = bit_to_fix(x);
+        if (x.t.k == TK_CHAR) {
+            /* each part's string converted to the part's type */
+            int pt;
+            Val r;
+            Val i;
+            if (x.v < 0 || x.len < 0) x = to_char_val(x);
+            pt = frame_alloc(16, 4);
+            call3("pli_cx_split", x.v, x.len, pt);
+            r = x;
+            r.v = bin(HI_ADD, x.v, hi_emit(HI_LOAD, TY_INT, pt, -1, 0, NULL));
+            r.len = hi_emit(HI_LOAD, TY_INT, addi(pt, 4), -1, 0, NULL);
+            r.t = ty_char(-1, 0);
+            i = r;
+            i.v = bin(HI_ADD, x.v, hi_emit(HI_LOAD, TY_INT, addi(pt, 8), -1, 0, NULL));
+            i.len = hi_emit(HI_LOAD, TY_INT, addi(pt, 12), -1, 0, NULL);
+            store_at(addr, u, char_to_arith(r, u), NULL);
+            store_at(addi(addr, ty_bytes(u)), u, char_to_arith(i, u), NULL);
+            return;
         }
+        if (x.t.k == TK_BIT) x = bit_to_fix(x);
         if (!ty_arith(x.t)) {
             ty_name(x.t, a); ty_name(t, b);
             sprintf(m, "%s to %s is not possible", a, b);

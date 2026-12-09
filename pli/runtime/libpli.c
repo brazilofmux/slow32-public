@@ -1919,8 +1919,25 @@ static int num_parse1(const char *s, int n, Dec *x, double *fv, int *isflt, int 
 /* CONVERSION (G 9.6.1.7 Case 3.1.2): raised with ONSOURCE the string;
  * on the ON-unit's normal return, tried again with ONSOURCE as it left
  * it */
+void pli_cx_split(const char *s, int n, int *part);
+
+/* a complex constant's real part, its imaginary part a number too
+ * (GC28-8201-4 Section F: characters to a real target, by way of
+ * COMPLEX); 1 if so */
+static int cx_real_part(const char *s, int n, Dec *x, double *fv, int *isflt) {
+    int part[4];
+    Dec y;
+    double g;
+    int isg;
+    pli_cx_split(s, n, part);
+    if (part[3] == 0) return 0;
+    if (!num_parse(s + part[2], part[3], &y, &g, &isg)) return 0;
+    if (part[1] == 0) { num_parse("0", 1, x, fv, isflt); return 1; }
+    return num_parse(s + part[0], part[1], x, fv, isflt);
+}
+
 static void char_num(const char *s, int n, Dec *x, double *fv, int *isflt, int line) {
-    while (!num_parse(s, n, x, fv, isflt))
+    while (!num_parse(s, n, x, fv, isflt) && !cx_real_part(s, n, x, fv, isflt))
         conv_retry(&s, &n, 612, line);
 }
 
@@ -2895,6 +2912,34 @@ char *pli_onfile(int *len) {
         }
     *len = 0;
     return "";
+}
+
+/* characters to COMPLEX (GC28-8201-4 Section F): a real constant, an
+ * imaginary one, or the two joined by a sign, blanks around it --
+ * 1.5, 2I, -1.5E+2-2.0I.  The real and imaginary parts' strings into
+ * part[0..3] (each an offset and a length: none for a missing part,
+ * which is 0); their conversion raises CONVERSION if either is not a
+ * number.  The split is at the last sign that neither begins the
+ * string nor follows an exponent's E, the imaginary part's I gone. */
+void pli_cx_split(const char *s, int n, int *part) {
+    int a;
+    int b;
+    int i;
+    int k;
+    a = 0;
+    b = n;
+    while (a < b && s[a] == ' ') a++;
+    while (b > a && s[b - 1] == ' ') b--;
+    if (b > a && (s[b - 1] == 'I' || s[b - 1] == 'i')) {
+        k = a;
+        for (i = b - 2; i > a; i--)
+            if ((s[i] == '+' || s[i] == '-') && s[i - 1] != 'E' && s[i - 1] != 'e') { k = i; break; }
+        part[0] = a; part[1] = k - a;
+        part[2] = k; part[3] = b - 1 - k;
+        return;
+    }
+    part[0] = a; part[1] = b - a;
+    part[2] = 0; part[3] = 0;
 }
 
 /* COMPLEX to characters (GC28-8201-4 Section F): the real part's
@@ -4065,6 +4110,78 @@ static int val_num(const char *s, int n, int d, int ise, char *out) {
 /* one data item's input by its format item: as pli_get_item's kinds */
 static int ein(struct pli_file *f, int *fmv, char **s, int *n);
 
+/* pli_ein_cx's: ein returns -2 at a field it cannot convert, CONVERSION
+ * not raised, its ONCODE in ein_code; each field's text in ein_raw */
+static int ein_noretry;
+static int ein_code;
+static char *ein_raw;
+static int ein_rawn;
+
+static char *ein_keep(char *b, const char *s, int n) {
+    b = realloc(b, (size_t)n + 1);
+    if (!b) { fprintf(stderr, "pli: no storage for input\n"); exit(1); }
+    memcpy(b, s, (size_t)n);
+    b[n] = 0;
+    return b;
+}
+
+/* a C format item's input (GC28-8201-4 Chapter 9): the real and the
+ * imaginary part from adjacent fields, fmv and fmv + 7 their formats.
+ * Either not a number is CONVERSION once, ONSOURCE the two fields
+ * together, as F has it; on a normal return the new ONSOURCE is taken
+ * as a complex constant.  The parts' texts into *s, *n and *s2, *n2;
+ * 3, or -1 at the end of the data. */
+int pli_ein_cx(struct pli_file *f, int *fmv, char **s, int *n, char **s2, int *n2) {
+    static char *v1;
+    static char *v2;
+    static char *r1;
+    static char *src;
+    int k1;
+    int k2;
+    int c1;
+    int n1;
+    int m1;
+    char *t;
+    int tn;
+    ein_noretry = 1;
+    k1 = ein(f, fmv, &t, &tn);
+    if (k1 == -1) { ein_noretry = 0; return -1; }
+    c1 = ein_code;
+    r1 = ein_keep(r1, ein_raw, ein_rawn);
+    n1 = ein_rawn;
+    m1 = 0;
+    if (k1 > 0) { v1 = ein_keep(v1, t, tn); m1 = tn; }
+    k2 = ein(f, fmv + 7, &t, &tn);
+    ein_noretry = 0;
+    if (k2 == -1) return -1;
+    if (k1 > 0 && k2 > 0) {
+        v2 = ein_keep(v2, t, tn);
+        *s = v1; *n = m1;
+        *s2 = v2; *n2 = tn;
+        f->count++;
+        return 3;
+    }
+    {
+        const char *ns;
+        int nn;
+        int part[4];
+        src = realloc(src, (size_t)(n1 + ein_rawn) + 1);
+        if (!src) { fprintf(stderr, "pli: no storage for input\n"); exit(1); }
+        memcpy(src, r1, (size_t)n1);
+        memcpy(src + n1, ein_raw, (size_t)ein_rawn);
+        ns = src;
+        nn = n1 + ein_rawn;
+        if (!conv_retry(&ns, &nn, k1 < 0 ? c1 : ein_code, io_line)) return -1;
+        pli_cx_split(ns, nn, part);
+        v1 = ein_keep(v1, ns + part[0], part[1]);
+        v2 = ein_keep(v2, ns + part[2], part[3]);
+        *s = v1; *n = part[1];
+        *s2 = v2; *n2 = part[3];
+        f->count++;
+        return 3;
+    }
+}
+
 int pli_ein(struct pli_file *f, int *fmv, char **s, int *n) {
     int k;
     k = ein(f, fmv, s, n);
@@ -4131,6 +4248,7 @@ static int ein(struct pli_file *f, int *fmv, char **s, int *n) {
             memcpy(keep, tokb, (size_t)k + 1);
             src = keep;
             srcn = k;
+            if (ein_noretry) { ein_raw = ein_keep(ein_raw, keep, k); ein_rawn = k; }
             for (;;) {
                 int ok;
                 ok = 0;
@@ -4224,9 +4342,12 @@ static int ein(struct pli_file *f, int *fmv, char **s, int *n) {
                 {
                     const char *ns;
                     int nn;
+                    int code;
                     ns = src;
                     nn = srcn;
-                    if (!conv_retry(&ns, &nn, fm.kind == FK_E ? 607 : fm.kind == FK_B ? 610 : fm.kind == FK_P ? (pic_ischar(fm.pic, (int)strlen(fm.pic)) ? 625 : 622) : 604, io_line)) {
+                    code = fm.kind == FK_E ? 607 : fm.kind == FK_B ? 610 : fm.kind == FK_P ? (pic_ischar(fm.pic, (int)strlen(fm.pic)) ? 625 : 622) : 604;
+                    if (ein_noretry) { ein_code = code; free(keep); return -2; }
+                    if (!conv_retry(&ns, &nn, code, io_line)) {
                         free(keep);
                         return -1;
                     }

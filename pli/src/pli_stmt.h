@@ -3461,9 +3461,11 @@ typedef struct {
     FEnt prog[MAX_FE];
     int n;
     int pos;        /* the frame word: the position */
-    int fm;         /* the six words */
+    int fm;         /* the six words; a seventh, 1 for C, and six more:
+                     * its imaginary part's format, at fm + 28 */
     int f;
     int isget;
+    int hasc;       /* a C item in the list */
 } EditCx;
 static EditCx *ecx;
 static int get_end;
@@ -3510,6 +3512,22 @@ static int fmt_int(Ast *e, int dflt) {
     return to_int(x);
 }
 
+/* a real data format item's six words at base */
+static void fmt_words(int base, Ast *nd) {
+    int w;
+    int d;
+    w = fmt_int(nd->x, -1);
+    d = fmt_int(nd->y, -1);
+    hi_emit(HI_STORE, TY_INT, base, iconst(nd->op), 0, NULL);
+    hi_emit(HI_STORE, TY_INT, addi(base, 4), w, 0, NULL);
+    hi_emit(HI_STORE, TY_INT, addi(base, 8), d, 0, NULL);
+    hi_emit(HI_STORE, TY_INT, addi(base, 12),
+            nd->op == FK_P ? hi_emit(HI_SADDR, TY_INT, -1, -1, f77_intern_str(nd->s, nd->len + 1), NULL) : iconst(0),
+            0, NULL);
+    hi_emit(HI_STORE, TY_INT, addi(base, 16), iconst(nd->len), 0, NULL);
+    hi_emit(HI_STORE, TY_INT, addi(base, 20), iconst(cond_enabled(C_SIZE)), 0, NULL);
+}
+
 /* the next data format item into ecx->fm (ESTABLISH-NEXT-FORMAT-ITEM) */
 static void edit_next(void) {
     EditCx *c;
@@ -3550,18 +3568,11 @@ static void edit_next(void) {
         wl_line = nd->line;
         switch (e->type) {
         case FE_DATA: {
-            int w;
-            int d;
-            w = fmt_int(nd->x, -1);
-            d = fmt_int(nd->y, -1);
-            hi_emit(HI_STORE, TY_INT, c->fm, iconst(nd->op), 0, NULL);
-            hi_emit(HI_STORE, TY_INT, addi(c->fm, 4), w, 0, NULL);
-            hi_emit(HI_STORE, TY_INT, addi(c->fm, 8), d, 0, NULL);
-            hi_emit(HI_STORE, TY_INT, addi(c->fm, 12),
-                    nd->op == FK_P ? hi_emit(HI_SADDR, TY_INT, -1, -1, f77_intern_str(nd->s, nd->len + 1), NULL) : iconst(0),
-                    0, NULL);
-            hi_emit(HI_STORE, TY_INT, addi(c->fm, 16), iconst(nd->len), 0, NULL);
-            hi_emit(HI_STORE, TY_INT, addi(c->fm, 20), iconst(cond_enabled(C_SIZE)), 0, NULL);
+            if (nd->op == FK_C) {
+                fmt_words(c->fm, nd->args);
+                fmt_words(addi(c->fm, 28), nd->args->next ? nd->args->next : nd->args);
+            } else fmt_words(c->fm, nd);
+            if (c->hasc) hi_emit(HI_STORE, TY_INT, addi(c->fm, 24), iconst(nd->op == FK_C), 0, NULL);
             hi_emit(HI_STORE, TY_INT, c->pos, iconst(i + 1), 0, NULL);
             goto_blk(bdone);
             break;
@@ -3632,10 +3643,19 @@ static void edit_begin(EditCx *c, Ast *pair, int f, int isget, int line) {
     c->isget = isget;
     fmt_flatten(c, pair->y, 0);
     has = 0;
+    c->hasc = 0;
     for (i = 0; i < c->n; i++) {
         Ast *nd;
         nd = c->prog[i].node;
         if (c->prog[i].type == FE_DATA) has = 1;
+        if (c->prog[i].type == FE_DATA && nd->op == FK_C) {
+            Ast *r;
+            if (pl_strict) pl_error_at(nd->line, "the C format item is IBM's, not Subset G's");
+            c->hasc = 1;
+            for (r = nd->args; r; r = r->next)
+                if (!isget && r->op != FK_P && !r->x) pl_error_at(nd->line, "F and E have a width (G CH139-CH140)");
+            continue;
+        }
         if (c->prog[i].type == FE_CTRL && isget && (nd->op == FC_LINE || nd->op == FC_PAGE || nd->op == FC_TAB))
             pl_error_at(nd->line, "PAGE, LINE and TAB are output's format items (G 8.8.1.5.1 Step 1.1)");
         if (c->prog[i].type == FE_DATA && !isget && nd->op != FK_A && nd->op != FK_B && nd->op != FK_L && !nd->x && nd->op != FK_P)
@@ -3643,20 +3663,44 @@ static void edit_begin(EditCx *c, Ast *pair, int f, int isget, int line) {
     }
     if (!has) pl_error_at(line, "a format list needs a data format item (G 8.8.3.5)");
     c->pos = frame_alloc(4, 4);
-    c->fm = frame_alloc(24, 4);
+    c->fm = frame_alloc(52, 4);
     hi_emit(HI_STORE, TY_INT, c->pos, iconst(0), 0, NULL);
 }
 
-/* a data item's output by its format item */
+static void edit_put1(int f, int fm, Val x);
+
+/* a data item's output by its format item: a COMPLEX value's real
+ * part by a real item (as F has it), both parts by C, a real value's
+ * imaginary part 0 there (GC28-8201-4 Chapter 9) */
 static void edit_put_value(int f, Val x) {
+    int bc;
+    int br;
+    int bj;
     edit_next();
+    if (!ecx->hasc) { edit_put1(f, ecx->fm, x.t.cx ? cx_re(x) : x); return; }
+    bc = hir_new_block();
+    br = hir_new_block();
+    bj = hir_new_block();
+    hi_emit(HI_BRC, TY_VOID, hi_emit(HI_LOAD, TY_INT, addi(ecx->fm, 24), -1, 0, NULL), bc, br, NULL);
+    begin_blk(bc);
+    edit_put1(f, ecx->fm, x.t.cx ? cx_re(x) : x);
+    if (ty_arith(x.t)) edit_put1(f, addi(ecx->fm, 28), cx_im(x));
+    goto_blk(bj);
+    begin_blk(br);
+    edit_put1(f, ecx->fm, x.t.cx ? cx_re(x) : x);
+    goto_blk(bj);
+    begin_blk(bj);
+}
+
+/* one value's output by the format item at fm */
+static void edit_put1(int f, int fm, Val x) {
     if (ty_float(x.t)) {
         int args[8];
         int tags[8];
         int hi;
         int na;
         int lo;
-        args[0] = f; args[1] = ecx->fm;
+        args[0] = f; args[1] = fm;
         tags[0] = tags[1] = 0;
         na = 2;
         lo = flt_wide(x, &hi);
@@ -3670,25 +3714,25 @@ static void edit_put_value(int f, Val x) {
         } else call_t("pli_eout_flt", na, args, tags, NULL);
     } else if (x.t.k == TK_FIXDEC && x.picn > 0) {
         int a[6];
-        a[0] = f; a[1] = ecx->fm; a[2] = dec_addr(&x); a[3] = ddesc(x.t);
+        a[0] = f; a[1] = fm; a[2] = dec_addr(&x); a[3] = ddesc(x.t);
         a[4] = x.pica; a[5] = iconst(x.picn);
         call_n("pli_eout_pic", 6, a);
     } else if (x.t.k == TK_FIXDEC || (x.t.k == TK_FIXBIN && x.t.q)) {
         x = to_dec(x);
-        call4("pli_eout_dec", f, ecx->fm, dec_addr(&x), ddesc(x.t));
+        call4("pli_eout_dec", f, fm, dec_addr(&x), ddesc(x.t));
     } else if (ty_fixed(x.t)) {
         int a[5];
-        a[0] = f; a[1] = ecx->fm; a[2] = to_int(x);
+        a[0] = f; a[1] = fm; a[2] = to_int(x);
         a[3] = iconst(ty_conv_fixed(x.t, TK_FIXDEC).p);
         a[4] = iconst(x.t.p);
         call_n("pli_eout_int", 5, a);
     } else if (x.t.k == TK_CHAR) {
         int a[5];
-        a[0] = f; a[1] = ecx->fm; a[2] = x.v; a[3] = x.len; a[4] = iconst(pl_rtline(wl_line));
+        a[0] = f; a[1] = fm; a[2] = x.v; a[3] = x.len; a[4] = iconst(pl_rtline(wl_line));
         call_n("pli_eout_char", 5, a);
     } else if (x.t.k == TK_BIT) {
         x = bit_mem(x);
-        call4("pli_eout_bits", f, ecx->fm, x.v, x.len);
+        call4("pli_eout_bits", f, fm, x.v, x.len);
     } else w_error("this EDIT item has no conversion to a stream");
 }
 
@@ -4263,8 +4307,63 @@ static void get_target(int f, Ast *t) {
     get_at(f, addr, ty, ts);
 }
 
-/* an element at addr of type t: as a target */
+static void get_field(int f, int fm, int addr, PTy ty, Sym *ts);
+
+/* an element at addr of type t: as a target -- by C, a COMPLEX one's
+ * parts from two fields, a real one's from the first, the second
+ * read past (GC28-8201-4 Chapter 9) */
 static void get_at(int f, int addr, PTy ty, Sym *ts) {
+    int bc;
+    int br;
+    int bj;
+    if (!ecx) { get_field(f, -1, addr, ty, ts); return; }
+    edit_next();
+    if (!ecx->hasc) { get_field(f, ecx->fm, addr, ty, ts); return; }
+    bc = hir_new_block();
+    br = hir_new_block();
+    bj = hir_new_block();
+    hi_emit(HI_BRC, TY_VOID, hi_emit(HI_LOAD, TY_INT, addi(ecx->fm, 24), -1, 0, NULL), bc, br, NULL);
+    begin_blk(bc);
+    {
+        /* both fields at once: CONVERSION in either is one, ONSOURCE
+         * the two (pli_ein_cx) */
+        int a[6];
+        int k;
+        int sp2;
+        int np2;
+        int bok;
+        Val r;
+        Val im;
+        sp2 = frame_alloc(4, 4);
+        np2 = frame_alloc(4, 4);
+        a[0] = f; a[1] = ecx->fm; a[2] = get_sp; a[3] = get_np; a[4] = sp2; a[5] = np2;
+        k = call_n("pli_ein_cx", 6, a);
+        bok = hir_new_block();
+        hi_emit(HI_BRC, TY_VOID, bin(HI_SLT, k, iconst(0)), get_end, bok, NULL);
+        begin_blk(bok);
+        memset(&r, 0, sizeof(r));
+        r.v = hi_emit(HI_LOAD, TY_INT, get_sp, -1, 0, NULL);
+        r.len = hi_emit(HI_LOAD, TY_INT, get_np, -1, 0, NULL);
+        r.t = ty_char(-1, 0);
+        im = r;
+        im.v = hi_emit(HI_LOAD, TY_INT, sp2, -1, 0, NULL);
+        im.len = hi_emit(HI_LOAD, TY_INT, np2, -1, 0, NULL);
+        if (ty.cx) {
+            PTy u;
+            u = ty_re(ty);
+            store_at(addr, u, r, NULL);
+            store_at(addi(addr, ty_bytes(u)), u, im, NULL);
+        } else store_at(addr, ty, r, ts);
+    }
+    goto_blk(bj);
+    begin_blk(br);
+    get_field(f, ecx->fm, addr, ty, ts);
+    goto_blk(bj);
+    begin_blk(bj);
+}
+
+/* one field (fm, edit-directed) or item (fm < 0) into addr */
+static void get_field(int f, int fm, int addr, PTy ty, Sym *ts) {
     int k;
     int bnull;
     int bnext;
@@ -4272,10 +4371,8 @@ static void get_at(int f, int addr, PTy ty, Sym *ts) {
     int bbit;
     int bchar;
     Val v;
-    if (ecx) {
-        edit_next();
-        k = call4("pli_ein", f, ecx->fm, get_sp, get_np);
-    } else k = call3("pli_get_item", f, get_sp, get_np);
+    if (fm >= 0) k = call4("pli_ein", f, fm, get_sp, get_np);
+    else k = call3("pli_get_item", f, get_sp, get_np);
     bnull = hir_new_block();
     bnext = hir_new_block();
     b3 = hir_new_block();
@@ -4569,7 +4666,6 @@ static void w_get(Ast *s) {
 
 /* one scalar PUT LIST item (G 8.8.2.4 Steps 5-9) */
 static void put_value(int f, Val x) {
-    if (ecx && x.t.cx) { w_error("a COMPLEX value in PUT EDIT is not yet taken (the C format item)"); return; }
     if (ecx) { edit_put_value(f, x); return; }
     if (x.t.cx) { x = to_char_val(x); call3("pli_put_text", f, x.v, x.len); return; }    /* its string, as F writes it */
     if (ty_float(x.t)) put_flt(f, x);

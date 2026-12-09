@@ -323,6 +323,7 @@ struct Dft {
 #define FK_A 4
 #define FK_B 5
 #define FK_L 6
+#define FK_C 7      /* C(r[, r]): args the real items, IBM's */
 #define FC_X 11
 #define FC_SKIP 12
 #define FC_LINE 13
@@ -1798,6 +1799,18 @@ static Ast *p_fmt_item(void) {
         f->s = pl_save(buf, k < 0 ? 0 : k);
         f->len = k < 0 ? 0 : k;
         adv();
+    } else if (!strcmp(n, "C")) {
+        /* C(real-item[, real-item]) (GC28-8201-4 Chapter 9): F, E or P
+         * each, the second the first's when omitted */
+        Ast *r;
+        f->op = FK_C;
+        expect(T_LP, "(");
+        f->args = p_fmt_item();
+        if (accept(T_COMMA)) { if (f->args) f->args->next = p_fmt_item(); }
+        expect(T_RP, ")");
+        for (r = f->args; r; r = r->next)
+            if (r->op != FK_F && r->op != FK_E && r->op != FK_P) p_error("C's format items are F, E or P");
+        if (!f->args) return NULL;
     } else if (!strcmp(n, "A")) {
         f->op = FK_A;
         if (tk() == T_LP) f->x = p_fmt_paren_expr();
