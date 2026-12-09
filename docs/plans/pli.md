@@ -676,7 +676,10 @@ held to a generator that computes its own answers as pfuzz does.
      day.  Stage C, the other built-ins that take COMPLEX and complex
      pictures, the same day: item 8 done.
   9. Multitasking -- TASK, PRIORITY, CALL ... TASK -- and DELAY.  DELAY
-     alone is small; the tasks want a ruling on whether to take them.
+     done 2026-12-09 on the user's word, F agreeing on TK5.  The
+     tasks themselves still want a ruling (the proposal: cooperative
+     fibers inside libpli, switched only at WAIT, DELAY, an EVENT
+     statement's I/O and a task's end, one waiter to the emulator).
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
   system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --

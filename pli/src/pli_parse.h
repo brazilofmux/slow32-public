@@ -293,6 +293,7 @@ struct Decl {
 #define S_DEFAULT 52   /* dft: its rules (beyond G) */
 #define S_WAIT    54   /* WAIT(events) [(n)] (IBM's): args the events, x n or NULL */
 #define S_DISPLAY 55   /* x the message, y REPLY's target (IBM's) */
+#define S_DELAY   58   /* DELAY(n) (IBM's): x n, milliseconds */
 #define S_UNLOCK  57   /* UNLOCK FILE(f) KEY(k) (IBM's): x FILE, rep KEY */
 #define S_LOCATE  56   /* LOCATE v (IBM's): args v (y its SET), x FILE,
                         * rep KEYFROM */
@@ -2923,6 +2924,15 @@ static Ast *p_stmt1(void) {
             if (!expect(T_RP, ")")) { skip_stmt(); return s; }
         }
         if (s->evt && !s->y) pl_error_at(line, "DISPLAY's EVENT goes with REPLY (GC28-8201-4 Section J)");
+        if (!expect(T_SEMI, ";")) skip_stmt();
+    } else if (is_kw("DELAY") && tk_at(tp + 1) == T_LP) {
+        /* DELAY(n): IBM's, its task suspended n milliseconds (beyond G) */
+        p_beyond("DELAY is IBM's, not Subset G (G App. D.3.3)");
+        adv();
+        s = new_ast(S_DELAY, line);
+        adv();
+        s->x = p_expr();
+        if (!expect(T_RP, ")")) { skip_stmt(); return s; }
         if (!expect(T_SEMI, ";")) skip_stmt();
     } else if (is_kw("WAIT") && tk_at(tp + 1) == T_LP) {
         /* WAIT(e, ...) [(n)]: IBM's, for its tasks (beyond G) */

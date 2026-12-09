@@ -6764,7 +6764,7 @@ static void w_stmt2(Ast *s) {
     w_labels(s);
     switch (s->k) {
     case S_ASSIGN: case S_CALL: case S_PUT: case S_RETURN: case S_GET: case S_OPEN: case S_CLOSE:
-    case S_READ: case S_WRITE: case S_REWRITE: case S_DELETE: case S_LOCATE: case S_UNLOCK:
+    case S_READ: case S_WRITE: case S_REWRITE: case S_DELETE: case S_LOCATE: case S_UNLOCK: case S_DELAY:
         save = dyn_begin();
         w_stmt1(s);
         dyn_end(save);
@@ -7331,6 +7331,17 @@ static void w_stmt1(Ast *s) {
     case S_DELETE:
         w_record(s);
         return;
+    case S_DELAY: {
+        /* IBM's DELAY(n) (GC28-8201-4 Section J): n converted to an
+         * integer, execution suspended n milliseconds -- the one task
+         * here, by the run time's pli_delay */
+        Val x;
+        x = ex(s->x);
+        wl_line = s->line;
+        if (!need_arith(&x, "DELAY")) return;
+        call2("pli_delay", to_int(x), iconst(pl_rtline(s->line)));
+        return;
+    }
     case S_UNLOCK: {
         /* one task: no record is locked by another, so UNLOCK lets go
          * of nothing; the file must be EXCLUSIVE (ERROR, 1009, as F

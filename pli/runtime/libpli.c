@@ -5216,6 +5216,19 @@ void pli_nolock(struct pli_file *f, int line) {
         pli_raise(C_ERROR, 1009, line, NULL, "READ NOLOCK on a file not EXCLUSIVE");
 }
 
+/* DELAY(n) (GC28-8201-4 Section J): n milliseconds, none for n <= 0
+ * (on SLOW-32 the emulator's sleep service, by the C library's
+ * nanosleep; on MVS pli370's STIMER) */
+void pli_delay(int ms, int line) {
+    struct timespec t;
+    (void)line;
+    if (ms <= 0) return;
+    fflush(stdout);
+    t.tv_sec = ms / 1000;
+    t.tv_nsec = (long)(ms % 1000) * 1000000L;
+    nanosleep(&t, NULL);
+}
+
 void pli_unlock(struct pli_file *f, int line) {
     if (f->open && !(f->oattrs & F_EXCLUSIVE))
         pli_raise(C_ERROR, 1009, line, NULL, "UNLOCK on a file not EXCLUSIVE");
