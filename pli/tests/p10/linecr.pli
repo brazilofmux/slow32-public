@@ -20,7 +20,8 @@
          (F(4), F(3), X(1), A, A, A);
      GET EDIT(LINE) (L);
    END;
-   IF HI > 'A' & ^(HI < 'A') & HI ^= 'A' THEN PUT SKIP LIST('unsigned');
+   IF HI > 'A' & ^(HI < 'A') & HI ^= 'A' THEN
+     PUT SKIP LIST('unsigned');
    /* over the line size, and from a column within it */
    DO I = 1 TO 150;
      SUBSTR(OUT, I, 1) = SUBSTR('0123456789', MOD(I, 10) + 1, 1);
