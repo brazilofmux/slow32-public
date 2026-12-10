@@ -697,7 +697,10 @@ held to a generator that computes its own answers as pfuzz does.
   environment variables pli reads now.  These are SLOW-32's alone and
   do not go to pli370, which keeps the mainframe's datasets (RECFM,
   LRECL and the DD statement); the seams are open_dataset and
-  rec_load/rec_save.  As IBM does it both ways -- the z/OS book has no
+  rec_load/rec_save.  A use for it (2026-12-09): a CSV converter in
+  PL/I agrees with its C++ original byte for byte over STREAM input but
+  for one case, a last line with no newline, which a stream file does
+  not show.  As IBM does it both ways -- the z/OS book has no
   TYPE option, and the Windows guide takes the mainframe's ENVIRONMENT
   options (BUFFERS, NCP, REGIONAL(2), ...), ignores them, and flags
   them only under LANGLVL(NOEXT) -- the front end reads every

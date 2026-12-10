@@ -1816,7 +1816,7 @@ static void assign_substr(Ast *s) {
             else { w_error("SUBSTR of a character string is assigned a value convertible to characters"); return; }
         }
         strz_check(x.len, n);
-        call4("pli_cmove", bin(HI_ADD, str.v, addi(i, -1)), n, x.v, x.len);
+        char_move(bin(HI_ADD, str.v, addi(i, -1)), n, x.v, x.len);
         return;
     }
     if (t.var) { w_error("SUBSTR of a BIT VARYING target is not yet taken"); return; }

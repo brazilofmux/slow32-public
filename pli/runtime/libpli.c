@@ -205,6 +205,25 @@ static void out_symbol(struct pli_file *f, int c) {
     f->pagetop = 0;
 }
 
+/* n symbols: the first by out_symbol, which sees to the line's and the
+ * page's end, then as many as the line has room for at once */
+static void out_run(struct pli_file *f, const char *s, int n) {
+    int m;
+    while (n > 0) {
+        out_symbol(f, (unsigned char)*s);
+        s++;
+        n--;
+        if (f->sio == 2) continue;
+        m = f->linesize - f->col;
+        if (m > n) m = n;
+        if (m <= 0) continue;
+        fwrite(s, 1, (size_t)m, (FILE *)f->fp);
+        f->col = f->col + m;
+        s = s + m;
+        n = n - m;
+    }
+}
+
 /* --- files: declaring, opening, closing (G 8.3, 8.6) --- */
 
 static void file_link(struct pli_file *f) {
@@ -422,19 +441,20 @@ void pli_io_end(void) {
 /* the one place a line is read: 0 at the dataset's end.  pli370's
  * port reads a record here */
 static int get_line(struct pli_file *f) {
-    int c;
+    size_t cap;
+    ssize_t n;
+    cap = (size_t)f->icap;
+    n = getline(&f->ibuf, &cap, (FILE *)f->fp);
+    f->icap = (int)cap;
     f->ilen = 0;
-    c = getc((FILE *)f->fp);
-    if (c == EOF) return 0;
-    while (c != EOF && c != '\n') {
-        if (f->ilen + 1 >= f->icap) {
-            f->icap = f->icap ? f->icap * 2 : 256;
-            f->ibuf = realloc(f->ibuf, (size_t)f->icap);
-            if (!f->ibuf) { fprintf(stderr, "pli: no storage for input\n"); exit(1); }
-        }
-        if (c != '\r') f->ibuf[f->ilen++] = (char)c;
-        c = getc((FILE *)f->fp);
+    if (n < 0) return 0;
+    /* the line's end is '\n' or '\r\n'; any other '\r' is data */
+    if (n > 0 && f->ibuf[n - 1] == '\n') {
+        n--;
+        if (n > 0 && f->ibuf[n - 1] == '\r') n--;
     }
+    f->ibuf[n] = 0;
+    f->ilen = (int)n;
     return 1;
 }
 
@@ -3452,8 +3472,7 @@ typedef struct {
 } Fmt;
 
 static void out_str(struct pli_file *f, const char *s, int n) {
-    int i;
-    for (i = 0; i < n; i++) out_symbol(f, (unsigned char)s[i]);
+    out_run(f, s, n);
 }
 
 static void out_stars(struct pli_file *f, int w) {
@@ -3722,7 +3741,8 @@ static void edit_a(struct pli_file *f, Fmt *fm, const char *s, int n) {
     int i;
     int w;
     w = fm->w < 0 ? n : fm->w;
-    for (i = 0; i < w; i++) out_symbol(f, i < n ? (unsigned char)s[i] : ' ');
+    out_run(f, s, n < w ? n : w);
+    for (i = n; i < w; i++) out_symbol(f, ' ');
 }
 
 /* B(w), B1-B4 (8.8.2.5.2 Case 1): bits in groups of m, then blanks */
@@ -4206,6 +4226,14 @@ static int ein(struct pli_file *f, int *fmv, char **s, int *n) {
         if (f->sio) { pli_raise(C_ERROR, 3, io_line, NULL, "the L format is for a file"); return -1; }
         k = 0;
         if (in_peek(f) == ENDDATA) { end_of_data(f); return -1; }
+        if (!f->gcap) {
+            /* where it lies: get_line ended it with a null */
+            *s = f->ibuf + f->ipos;
+            *n = f->ilen - f->ipos;
+            f->iany = 1;
+            f->ihave = 0;
+            return 1;
+        }
         for (;;) {
             c = in_next(f);
             if (c == LINEMARK || c == ENDDATA) break;
