@@ -691,16 +691,13 @@ held to a generator that computes its own answers as pfuzz does.
      side to come at it from.
 - **P11, the workstation conventions** (the Windows guide): the
   ENVIRONMENT options and record types IBM gives a byte-stream file
-  system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, RECSIZE --
+  system -- `TYPE(LF)`, `CRLF`, `FIXED`, `VARLS`, `LLZZ`, `U`, RECSIZE --
   in place of the run time's home-grown form (a 4-byte length before
   each record, which no IBM type is); `DD:ddname` beside the `DD_title`
   environment variables pli reads now.  These are SLOW-32's alone and
   do not go to pli370, which keeps the mainframe's datasets (RECFM,
   LRECL and the DD statement); the seams are open_dataset and
-  rec_load/rec_save.  A use for it (2026-12-09): a CSV converter in
-  PL/I agrees with its C++ original byte for byte over STREAM input but
-  for one case, a last line with no newline, which a stream file does
-  not show.  As IBM does it both ways -- the z/OS book has no
+  rec_load/rec_save.  As IBM does it both ways -- the z/OS book has no
   TYPE option, and the Windows guide takes the mainframe's ENVIRONMENT
   options (BUFFERS, NCP, REGIONAL(2), ...), ignores them, and flags
   them only under LANGLVL(NOEXT) -- the front end reads every
@@ -715,6 +712,19 @@ held to a generator that computes its own answers as pfuzz does.
   guide allows READ from stdin only with a record length of 1, which
   would make the mainframe's card programs unrunnable here, and the
   mainframe's own SYSIN is 80-column cards.
+  *The first piece, when there is one: `TYPE(U)`* (added 2026-12-09),
+  a file with no records at all.  Only OPEN and CLOSE take it as
+  statements; the rest is built-ins, defined in the V3R3 Language
+  Reference (415-416): `FILEREAD(f, p, n)` reads up to n bytes of f to
+  the storage at p and returns how many it read, `FILEWRITE(f, p, n)`
+  writes likewise, p a POINTER, or an OFFSET declared with its AREA;
+  FILESEEK and FILETELL (C's fseek and ftell, the origins -1, 0 and 1)
+  go with them.  It needs nothing of the record forms, so it does not
+  wait for them.  The program that wants it is a CSV converter: over
+  STREAM input it agrees with its C++ original byte for byte but for a
+  last line with no newline, which a stream file does not show and
+  TYPE(LF), discarding the LFs, need not either; and read in blocks it
+  would not pay for a line at a time.
 - **P12, the Enterprise layer** (the V3R3 book alone; the messages
   for what is an error): first what is a statement or an attribute --
   compound assignment (`+=` and the rest), VALUE, SIGNED and UNSIGNED
