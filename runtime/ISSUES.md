@@ -395,3 +395,18 @@ registers from the context, which by then was below it.  No interrupt
 exists to write there (docs/SPEC.md 7), so nothing was wrong; the order is
 now r3 and sp last, through sp, and nothing is read below the stack
 pointer.
+
+## A landing pad's SP after a call with stack arguments (fixed 2026-12-09)
+
+A call with nine or more argument words lowers SP for the ones on the
+stack.  When the callee threw and the caller itself caught (or had a
+cleanup), control came to the landing pad with SP still low, and the
+function returned through the wrong word: a crash at any -O level.  The
+2026-10-20 fix (cpp-throw-stack-args) made the unwinder find the frame;
+this is the other half.  `landing_pad_sp` in unwind.c takes the
+difference between the CFA offsets of the call's and the pad's CFI rows.
+Where the CFA is FP's the rows do not say, and the backend starts the pad
+with `addi sp, fp, -N`.  What is left: a function with a dynamic alloca
+returns correctly, but each such throw leaves SP lower until it returns.
+Found by building a CSV converter in C++ and fuzzing it against its host
+build; tests cpp-landing-pad-sp, llvm-backend/test/landing-pad-sp.ll.

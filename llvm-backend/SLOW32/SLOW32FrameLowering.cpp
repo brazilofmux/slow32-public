@@ -283,6 +283,30 @@ void SLOW32FrameLowering::emitPrologue(MachineFunction &MF,
     }
   }
 
+  // A call with stack arguments is made with SP lowered by their size.  When
+  // it throws, control comes to a landing pad instead of to the code that
+  // moves SP back.  Where the CFA is SP-relative the unwinder sees the
+  // difference in the CFI and corrects SP itself (runtime/unwind.c); where
+  // it is FP-relative the CFI says nothing, so the pad sets SP from FP.  A
+  // dynamic alloca leaves no SP to compute here, and the epilogue there
+  // takes SP from FP already.
+  {
+    const MachineFrameInfo &MFI = MF.getFrameInfo();
+    if (HasFP && !MFI.hasVarSizedObjects() &&
+        (!MFI.isMaxCallFrameSizeComputed() || MFI.getMaxCallFrameSize() != 0))
+      for (MachineBasicBlock &Pad : MF) {
+        if (!Pad.isEHPad())
+          continue;
+        MachineBasicBlock::iterator I = Pad.begin();
+        while (I != Pad.end() && (I->isPHI() || I->isPosition()))
+          ++I;
+        emitAddImmediateChain(Pad, I, I != Pad.end() ? I->getDebugLoc() : DebugLoc(),
+                              *TII, StackPtr, FramePtr,
+                              -static_cast<int64_t>(FrameSize),
+                              MachineInstr::NoFlags);
+      }
+  }
+
   // The callee-saved registers PEI spills (r30/r31 are the fixed slots
   // above and never in this list) follow the prologue, one store each.
   // Describe where they went: an unwinder restores them from these slots

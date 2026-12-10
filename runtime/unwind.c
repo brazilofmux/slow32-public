@@ -527,6 +527,35 @@ static fde_info_t *find_fde(uint32_t pc) {
  * Frame stepping: restore previous frame's registers
  * ======================================================================== */
 
+/* The CFI state of fde's function at pc: its CIE's initial instructions,
+ * then its own up to pc */
+static void frame_state(fde_info_t *fde, uint32_t pc, cfa_state_t *state) {
+    memset(state, 0, sizeof(*state));
+    state->cfa_reg = 29; /* SP default */
+    execute_cfi(fde->cie->initial_instructions,
+                fde->cie->initial_instructions_len,
+                fde->cie->code_align, fde->cie->data_align, 0xFFFFFFFF, state);
+    execute_cfi(fde->instructions, fde->instructions_len,
+                fde->cie->code_align, fde->cie->data_align,
+                pc - fde->pc_begin, state);
+}
+
+/* A call with arguments on the stack is made with SP below the frame, by
+ * their size, and the code after the call moves it back.  A landing pad is
+ * not that code: it expects SP where it is between calls.  The CFA is the
+ * same at both places and the pad's own row says how far below it SP is.
+ * (Where the CFA is FP's, the row does not say; the compiler sets SP from
+ * FP at such a pad.) */
+static void landing_pad_sp(_Unwind_Context *ctx, uint32_t call_ip) {
+    fde_info_t *fde = find_fde(call_ip - 1);
+    cfa_state_t at_call, at_pad;
+    if (!fde || !fde->cie) return;
+    frame_state(fde, call_ip - 1, &at_call);
+    frame_state(fde, ctx->ip, &at_pad);
+    if (at_call.cfa_reg == 29 && at_pad.cfa_reg == 29)
+        ctx->regs[29] += at_call.cfa_offset - at_pad.cfa_offset;
+}
+
 static int step_frame(_Unwind_Context *ctx) {
     UNWIND_TRACE("[unwind] step_frame: ip=0x%X sp=0x%X fp=0x%X\n",
                  ctx->ip, ctx->regs[29], ctx->regs[30]);
@@ -543,23 +572,8 @@ static int step_frame(_Unwind_Context *ctx) {
      * looked up for the NEW ip after step_frame returns. See
      * lookup_frame_info() which is called after step_frame(). */
 
-    /* Initialize CFA state from CIE initial instructions */
     cfa_state_t state;
-    memset(&state, 0, sizeof(state));
-    state.cfa_reg = 29; /* SP default */
-
-    uint32_t code_align = fde->cie->code_align;
-    int32_t data_align = fde->cie->data_align;
-
-    /* Execute CIE initial instructions (no target offset limit) */
-    execute_cfi(fde->cie->initial_instructions,
-                fde->cie->initial_instructions_len,
-                code_align, data_align, 0xFFFFFFFF, &state);
-
-    /* Execute FDE instructions up to current PC (use lookup_ip for consistency) */
-    uint32_t pc_offset = lookup_ip - fde->pc_begin;
-    execute_cfi(fde->instructions, fde->instructions_len,
-                code_align, data_align, pc_offset, &state);
+    frame_state(fde, lookup_ip, &state);
 
     /* Compute CFA value */
     uint32_t cfa = ctx->regs[state.cfa_reg] + state.cfa_offset;
@@ -731,10 +745,12 @@ static _Unwind_Reason_Code unwind_phase2(struct _Unwind_Exception *exc,
 
             _Unwind_Personality_Fn personality =
                 (_Unwind_Personality_Fn)(uintptr_t)ctx->personality;
+            uint32_t call_ip = ctx->ip;
             _Unwind_Reason_Code result = personality(
                 1, actions, exc->exception_class, exc, ctx);
 
             if (result == _URC_INSTALL_CONTEXT) {
+                landing_pad_sp(ctx, call_ip);
                 /* Personality has set IP to landing pad and GR to exception info.
                  * Transfer control. */
                 _unwind_restore_context(ctx);

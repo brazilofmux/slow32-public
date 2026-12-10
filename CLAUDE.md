@@ -76,7 +76,7 @@ make
 ✅ LLVM backend shrink-wraps (2026-10-28): the prologue moves off early-exit paths, CFI functions included; the constant 0 is r0; a global's `%lo` folds into the loads/stores when every use shares one offset
 ✅ LLVM backend adds a register and an immediate into another register in one ADDI (2026-11-12): a frame with a frame pointer has `addi fp, sp, N` and `addi sp, fp, -N`, an instruction less at each end
 ✅ Clang driver links too: `SLOW32_HOME=~/slow-32 clang --target=slow32-unknown-none prog.c -o prog.s32x` (crt0, libc_mmio, libs32, `--mmio 64K`)
-✅ Regression tests: 140 in regression/tests, all passing on every engine (run-differential.sh)
+✅ Regression tests: 146 in regression/tests, all passing on every engine (run-differential.sh)
 ✅ Runtime libraries built as archives: libs32.s32a, libc_debug.s32a, libc_mmio.s32a, libs32cxx.s32a (C++ ABI), plus crt0.s32o and locales.s32o -- all tracked, so a backend change means `make -B -C runtime` and committing them
 ✅ MMIO support: Emulators use MMIO base from executable header, linker provides __mmio_base symbol
 ✅ Fixed emulator MMIO bug: no longer treats address 0x0-0xFFFF as MMIO when mmio_base=0
