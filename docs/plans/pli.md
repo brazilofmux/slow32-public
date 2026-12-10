@@ -712,19 +712,17 @@ held to a generator that computes its own answers as pfuzz does.
   guide allows READ from stdin only with a record length of 1, which
   would make the mainframe's card programs unrunnable here, and the
   mainframe's own SYSIN is 80-column cards.
-  *The first piece, when there is one: `TYPE(U)`* (added 2026-12-09),
-  a file with no records at all.  Only OPEN and CLOSE take it as
-  statements; the rest is built-ins, defined in the V3R3 Language
-  Reference (415-416): `FILEREAD(f, p, n)` reads up to n bytes of f to
-  the storage at p and returns how many it read, `FILEWRITE(f, p, n)`
-  writes likewise, p a POINTER, or an OFFSET declared with its AREA;
-  FILESEEK and FILETELL (C's fseek and ftell, the origins -1, 0 and 1)
-  go with them.  It needs nothing of the record forms, so it does not
-  wait for them.  The program that wants it is a CSV converter: over
-  STREAM input it agrees with its C++ original byte for byte but for a
-  last line with no newline, which a stream file does not show and
-  TYPE(LF), discarding the LFs, need not either; and read in blocks it
-  would not pay for a line at a time.
+  *`TYPE(U)` is done* (2026-12-09), a file with no records at all:
+  OPEN and CLOSE, and the built-ins `FILEREAD(f, p, n)` and
+  `FILEWRITE(f, p, n)` of the V3R3 Language Reference (415-416); the
+  rules are in pli/docs/impl.md, the tests in pli/tests/p11.
+  p_environment in pli_parse.h reads the option and file_open takes it.
+  The program that wanted it is a CSV converter.  Over STREAM input it
+  agreed with its C++ original but for a last line with no newline,
+  which a stream file does not show; with TYPE(U) it agrees on all of
+  1,500 random inputs, and takes 73 ms where it took 98 (C++ on the
+  same DBT 34, COBOL 136).  Left with the record types: FILESEEK and
+  FILETELL (C's fseek and ftell, the origins -1, 0 and 1).
 - **P12, the Enterprise layer** (the V3R3 book alone; the messages
   for what is an error): first what is a statement or an attribute --
   compound assignment (`+=` and the rest), VALUE, SIGNED and UNSIGNED

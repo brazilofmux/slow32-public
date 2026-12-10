@@ -1,0 +1,6 @@
+ /* a TYPE not taken yet is said; the mainframe's options are not */
+ TYPELF: PROC OPTIONS(MAIN);
+   DCL A FILE RECORD ENV(TYPE(LF));
+   DCL B FILE RECORD ENV(CONSECUTIVE F RECSIZE(80) BLKSIZE(800));
+   PUT SKIP LIST('done');
+ END TYPELF;

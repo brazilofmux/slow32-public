@@ -1,0 +1,85 @@
+ /* ENVIRONMENT(TYPE(U)), FILEREAD and FILEWRITE (IBM's workstation
+    PL/I): a file's bytes as they are, all 256 of them */
+ TYPEU: PROC OPTIONS(MAIN);
+   DCL (OUT OUTPUT, IN INPUT, UPD UPDATE) FILE RECORD ENV(TYPE(U));
+   DCL PLAIN FILE STREAM INPUT;
+   DCL (ADDR, FILEREAD, FILEWRITE, UNSPEC, SUBSTR) BUILTIN;
+   DCL BUF CHAR(300), BACK CHAR(300), V CHAR(5) VARYING;
+   DCL (I, N, TOTAL) FIXED BIN(31);
+   DCL A AREA(200), (O1, O2) OFFSET(A);
+   DCL T CHAR(16) BASED;
+   DCL B8 BIT(8) ALIGNED, C1 CHAR(1);
+
+   DO I = 0 TO 255;
+     B8 = SUBSTR(UNSPEC(I), 1, 8);
+     UNSPEC(C1) = B8;
+     SUBSTR(BUF, I + 1, 1) = C1;
+   END;
+   OPEN FILE(OUT) TITLE('TYPEU.DAT');
+   N = FILEWRITE(OUT, ADDR(BUF), 256);
+   PUT SKIP LIST('written', N, FILEWRITE(OUT, ADDR(BUF), 0));
+   CLOSE FILE(OUT);
+
+   /* in blocks of 100: the last is short, then nothing */
+   OPEN FILE(IN) TITLE('TYPEU.DAT');
+   TOTAL = 0;
+   DO I = 1 TO 4;
+     BACK = '';
+     N = FILEREAD(IN, ADDR(BACK), 100);
+     PUT SKIP LIST('read', N);
+     IF N > 0 THEN
+       IF SUBSTR(BACK, 1, N) ^= SUBSTR(BUF, TOTAL + 1, N) THEN
+         PUT LIST('differs');
+     TOTAL = TOTAL + N;
+   END;
+   CLOSE FILE(IN);
+
+   /* a text's last line with and without its newline */
+   CALL TEXT('AB', 2);
+   CALL TEXT('AB', 3);
+
+   /* UPDATE: a read and then a write, where the read stopped */
+   OPEN FILE(UPD) TITLE('TYPEU.DAT');
+   N = FILEREAD(UPD, ADDR(BACK), 1);
+   N = FILEWRITE(UPD, ADDR(BUF), 1);
+   N = FILEREAD(UPD, ADDR(BACK), 10);
+   PUT SKIP LIST('after update', N, RANK1(BACK));
+   CLOSE FILE(UPD);
+
+   /* through offsets, the type on the OPEN */
+   ALLOCATE T IN(A) SET(O1);
+   ALLOCATE T IN(A) SET(O2);
+   O1 -> T = 'SIXTEEN LETTERS.';
+   OPEN FILE(PLAIN) TITLE('TYPEU.DAT');
+   CLOSE FILE(PLAIN);
+   OPEN FILE(OUT) TITLE('TYPEU.DAT');
+   N = FILEWRITE(OUT, O1, 16);
+   CLOSE FILE(OUT);
+   OPEN FILE(PLAIN) TITLE('TYPEU.DAT') ENV(TYPE(U));
+   N = FILEREAD(PLAIN, O2, 16);
+   PUT SKIP LIST(N, O2 -> T);
+   CLOSE FILE(PLAIN);
+   /* and without it, a stream file again */
+   OPEN FILE(PLAIN) TITLE('TYPEU.DAT');
+   GET FILE(PLAIN) EDIT(V) (A(5));
+   PUT SKIP LIST(V);
+   CLOSE FILE(PLAIN);
+
+ TEXT: PROC(S, L);
+   DCL S CHAR(2), L FIXED BIN(31), W CHAR(3), R CHAR(80);
+   W = S;
+   UNSPEC(C1) = '00001010'B;
+   SUBSTR(W, 3, 1) = C1;
+   OPEN FILE(OUT) TITLE('TYPEU.TXT');
+   N = FILEWRITE(OUT, ADDR(W), L);
+   CLOSE FILE(OUT);
+   OPEN FILE(IN) TITLE('TYPEU.TXT');
+   PUT SKIP LIST('text', FILEREAD(IN, ADDR(R), 80));
+   CLOSE FILE(IN);
+ END TEXT;
+
+ RANK1: PROC(C) RETURNS(BIT(8));
+   DCL C CHAR(*);
+   RETURN(UNSPEC(SUBSTR(C, 1, 1)));
+ END RANK1;
+ END TYPEU;

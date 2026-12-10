@@ -1,0 +1,52 @@
+ /* what a TYPE(U) file is not for, and what is not one */
+ TYPEUER: PROC OPTIONS(MAIN);
+   DCL (U ENV(F RECSIZE(80) TYPE(U)), S STREAM) FILE;
+   DCL P FILE PRINT ENV(TYPE(U));
+   DCL (ADDR, FILEREAD, FILEWRITE, ONCODE) BUILTIN;
+   DCL C CHAR(80) INIT('SOME TEXT');
+   DCL (N, K) FIXED BIN(31);
+   DCL L(9) LABEL;
+   ON UNDEFINEDFILE(P) BEGIN;
+     PUT SKIP LIST(K, 'UNDEFINEDFILE');
+     GO TO NEXT;
+   END;
+   ON ERROR BEGIN;
+     PUT SKIP LIST(K, 'ERROR', ONCODE());
+     GO TO NEXT;
+   END;
+   K = 0;
+ NEXT:
+   K = K + 1;
+   CLOSE FILE(U), FILE(S);
+   IF K > 9 THEN RETURN;
+   GO TO L(K);
+ L(1): N = FILEREAD(U, ADDR(C), 1);            /* not open */
+   GO TO BAD;
+ L(2): OPEN FILE(U) TITLE('TYPEUERR.DAT') OUTPUT;
+   N = FILEWRITE(U, ADDR(C), 80);
+   N = FILEREAD(U, ADDR(C), 1);                /* OUTPUT */
+   GO TO BAD;
+ L(3): OPEN FILE(U) TITLE('TYPEUERR.DAT');
+   N = FILEWRITE(U, ADDR(C), 1);               /* INPUT */
+   GO TO BAD;
+ L(4): OPEN FILE(U) TITLE('TYPEUERR.DAT');
+   N = FILEREAD(U, ADDR(C), -1);
+   GO TO BAD;
+ L(5): OPEN FILE(U) TITLE('TYPEUERR.DAT');
+   READ FILE(U) INTO(C);                       /* a record statement */
+   GO TO BAD;
+ L(6): OPEN FILE(U) TITLE('TYPEUERR.DAT');
+   GET FILE(U) LIST(C);                        /* a stream statement */
+   GO TO BAD;
+ L(7): OPEN FILE(S) TITLE('TYPEUERR.DAT');
+   N = FILEREAD(S, ADDR(C), 1);                /* not TYPE(U) */
+   GO TO BAD;
+ L(8): OPEN FILE(P) TITLE('TYPEUERR.PRT');     /* PRINT has pages */
+   GO TO BAD;
+ L(9): OPEN FILE(U) TITLE('TYPEUERR.DAT');
+   PUT SKIP LIST(K, FILEREAD(U, ADDR(C), 99), C);
+   GO TO NEXT;
+ BAD:
+   PUT SKIP LIST(K, 'NOTHING RAISED');
+   GO TO NEXT;
+ END TYPEUER;
