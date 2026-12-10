@@ -1,0 +1,27 @@
+ /* the heap holds what an ordinary program allocates: more than the
+    linker's 1 MB, and when it is gone STORAGE is raised */
+ BIGHEAP: PROC OPTIONS(MAIN);
+   DCL A(250000) FIXED BIN(31) BASED(P), P PTR;
+   DCL C(N) CHAR(1000) CONTROLLED, N FIXED BIN(31) INIT(2000);
+   DCL (I, K) FIXED BIN(31);
+   DCL S FIXED BIN(31) INIT(0);
+   DO K = 1 TO 8;
+     ALLOCATE A;
+     DO I = 1 TO 250000;
+       A(I) = K;
+     END;
+     S = S + A(1) + A(250000);
+   END;
+   ALLOCATE C;
+   C(1) = 'FIRST';
+   C(N) = 'LAST';
+   PUT SKIP LIST('allocated', S, SUBSTR(C(1), 1, 5),
+       SUBSTR(C(N), 1, 4));
+   ON STORAGE BEGIN;
+     PUT SKIP LIST('STORAGE');
+     STOP;
+   END;
+   DO WHILE('1'B);
+     ALLOCATE A;
+   END;
+ END BIGHEAP;

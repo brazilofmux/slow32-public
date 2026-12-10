@@ -1230,6 +1230,10 @@ static Val builtin(Ast *e, int *done) {
         Val p;
         Val k;
         if (pl_strict) { w_error("FILEREAD and FILEWRITE are IBM's, not Subset G's"); return v_bad(); }
+#ifdef PLI_TARGET_S370
+        w_error("FILEREAD and FILEWRITE are the workstation's: an S/370 has no file of bytes");
+        return v_bad();
+#endif
         if (!e->hasargs || nargs_of(e) != 3) { w_error("FILEREAD and FILEWRITE take a file, a locator and a number of bytes"); return v_bad(); }
         f = file_val(e->args, n[4] == 'R');
         p = ex(e->args->next);

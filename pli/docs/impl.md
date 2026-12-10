@@ -80,7 +80,9 @@ empty, the bounds constants or not (tests/p10/initdyn, varyarr).
 
 POINTER is a word, an address; the null pointer is 0.  ALLOCATE takes
 a BASED variable's storage from the C heap and FREE gives it back; no
-storage raises STORAGE.
+storage raises STORAGE.  The heap is 16 MB (compile.sh and s32pli;
+`--heap-size 64M` for more), the stack 16 MB: an AUTOMATIC array is on
+the stack, a record file's dataset, while it is open, on the heap.
 
 A GO TO out of a procedure, to a label of an enclosing one, and a GO
 TO through a LABEL variable are a longjmp: a procedure whose labels are

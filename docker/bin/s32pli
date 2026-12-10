@@ -1,6 +1,6 @@
 #!/bin/bash
 # s32pli -- compile PL/I to a SLOW-32 executable inside slow32:pli.
-#   s32pli [--strict] [--margins=L,R] prog.pli [more.pli ...] [-o prog.s32x]
+#   s32pli [--strict] [--margins=L,R] [--heap-size SIZE] prog.pli [more.pli ...] [-o prog.s32x]
 # pli (a host program) writes SLOW-32 assembly for each source, and they
 # are assembled and linked with libpli and the C library.  The output
 # defaults to prog.s32x beside the first source.  Then `s32run prog.s32x`.
