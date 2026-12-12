@@ -8,6 +8,12 @@ if git -C "$SCRIPT_DIR" rev-parse --show-toplevel >/dev/null 2>&1; then
 fi
 
 choose_default_emu() {
+    # the DBT when built: the fastest engine, and the one the image
+    # bootstrap runs on; the kit differentials hold it to the others
+    if [[ -x "$ROOT_DIR/tools/dbt/slow32-dbt" ]]; then
+        printf '%s\n' "$ROOT_DIR/tools/dbt/slow32-dbt"
+        return
+    fi
     if [[ -x "$ROOT_DIR/tools/emulator/slow32-fast" ]]; then
         printf '%s\n' "$ROOT_DIR/tools/emulator/slow32-fast"
         return
@@ -47,7 +53,8 @@ Default sequence:
 Options:
   --from stageNN   Start stage (stage00..stage08)
   --to stageNN     End stage (stage00..stage08)
-  --emu path       Emulator for stage01..stage08 (default: slow32-fast, then stage00 s32-emu, then slow32)
+  --emu path       Emulator for stage01..stage08 (default: slow32-dbt, then slow32-fast,
+                   then stage00 s32-emu, then slow32)
   --skip-selfhost-kernel
                    Skip stage01 selfhost-kernel regeneration/boot gate (dev fast-path)
   --skip-purity-guard
