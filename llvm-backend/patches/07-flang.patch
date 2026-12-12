@@ -1,8 +1,8 @@
 diff --git a/flang-rt/CMakeLists.txt b/flang-rt/CMakeLists.txt
-index 52a42c0267a2..262653a750cb 100644
+index fdeeb2de7b89..f9065c2dd450 100644
 --- a/flang-rt/CMakeLists.txt
 +++ b/flang-rt/CMakeLists.txt
-@@ -218,6 +218,7 @@ if (UNIX AND CMAKE_SYSTEM_NAME MATCHES "AIX")
+@@ -183,6 +183,7 @@ if (UNIX AND CMAKE_SYSTEM_NAME MATCHES "AIX")
  endif ()
  
  # Indicates REAL(16) support via an external library (e.g. libquadmath).
@@ -44,7 +44,7 @@ index 7147c3a6b940..00ea0306db03 100644
  #elif USE_PTHREADS
    pthread_mutex_t mutex_{};
 diff --git a/flang-rt/lib/runtime/__fortran_builtins.f90 b/flang-rt/lib/runtime/__fortran_builtins.f90
-index 8c3983f38dd3..ea94c5a3d769 100644
+index 773b5679cfd7..adc335fe3a41 100644
 --- a/flang-rt/lib/runtime/__fortran_builtins.f90
 +++ b/flang-rt/lib/runtime/__fortran_builtins.f90
 @@ -43,12 +43,18 @@ module __fortran_builtins
@@ -143,7 +143,7 @@ index 875cb597fa07..fb82bb7c6128 100644
  
  } // namespace Fortran::runtime
 diff --git a/flang-rt/lib/runtime/ieee_arithmetic.f90 b/flang-rt/lib/runtime/ieee_arithmetic.f90
-index 0e7d4493385f..5d19ddbfcd2d 100644
+index 0277e3b74d4a..7b8fc98f9ded 100644
 --- a/flang-rt/lib/runtime/ieee_arithmetic.f90
 +++ b/flang-rt/lib/runtime/ieee_arithmetic.f90
 @@ -166,8 +166,13 @@ module ieee_arithmetic
@@ -199,7 +199,7 @@ index 28f16872ddad..87d56be42cd3 100644
    auto *open{io.get_if<OpenStatementState>()};
    if (!open) {
 diff --git a/flang-rt/lib/runtime/iso_c_binding.f90 b/flang-rt/lib/runtime/iso_c_binding.f90
-index 619b1f2e5c6d..96f606e26342 100644
+index e88cad1df55e..3520a5f6cd96 100644
 --- a/flang-rt/lib/runtime/iso_c_binding.f90
 +++ b/flang-rt/lib/runtime/iso_c_binding.f90
 @@ -45,7 +45,7 @@ module iso_c_binding
@@ -226,7 +226,7 @@ index 950d0839863f..dac5766e58af 100644
  }
  
 diff --git a/flang-rt/lib/runtime/transformational.cpp b/flang-rt/lib/runtime/transformational.cpp
-index 4e6f24ed79e8..deec1f33914c 100644
+index 6ded436dbf54..95341f20be3f 100644
 --- a/flang-rt/lib/runtime/transformational.cpp
 +++ b/flang-rt/lib/runtime/transformational.cpp
 @@ -287,8 +287,10 @@ static inline RT_API_ATTRS void DoBesselYn(Descriptor &result, int32_t n1,
@@ -260,10 +260,10 @@ index 7b38db2db195..a1164c22e658 100644
  
  private:
 diff --git a/flang/include/flang/Optimizer/Builder/FIRBuilder.h b/flang/include/flang/Optimizer/Builder/FIRBuilder.h
-index 3857d2b73c4e..8e02a101e38a 100644
+index f983ccfe8361..a6dc74dfd925 100644
 --- a/flang/include/flang/Optimizer/Builder/FIRBuilder.h
 +++ b/flang/include/flang/Optimizer/Builder/FIRBuilder.h
-@@ -777,6 +777,14 @@ private:
+@@ -796,6 +796,14 @@ private:
  
  namespace fir::factory {
  
@@ -279,10 +279,10 @@ index 3857d2b73c4e..8e02a101e38a 100644
  
  //===----------------------------------------------------------------------===//
 diff --git a/flang/include/flang/Optimizer/Builder/IntrinsicCall.h b/flang/include/flang/Optimizer/Builder/IntrinsicCall.h
-index 53c975e4b3f6..d93db496285d 100644
+index 60ff21087a09..c14981faef1f 100644
 --- a/flang/include/flang/Optimizer/Builder/IntrinsicCall.h
 +++ b/flang/include/flang/Optimizer/Builder/IntrinsicCall.h
-@@ -339,6 +339,7 @@ struct IntrinsicLibrary {
+@@ -338,6 +338,7 @@ struct IntrinsicLibrary {
    mlir::Value genNint(mlir::Type, llvm::ArrayRef<mlir::Value>);
    fir::ExtendedValue genNorm2(mlir::Type, llvm::ArrayRef<fir::ExtendedValue>);
    mlir::Value genNot(mlir::Type, llvm::ArrayRef<mlir::Value>);
@@ -291,7 +291,7 @@ index 53c975e4b3f6..d93db496285d 100644
    fir::ExtendedValue genNumImages(mlir::Type,
                                    llvm::ArrayRef<fir::ExtendedValue>);
 diff --git a/flang/include/flang/Optimizer/Builder/Runtime/RTBuilder.h b/flang/include/flang/Optimizer/Builder/Runtime/RTBuilder.h
-index 67bdf6867251..89adf494c9b5 100644
+index 85e747a3eebb..fcc50aed16df 100644
 --- a/flang/include/flang/Optimizer/Builder/Runtime/RTBuilder.h
 +++ b/flang/include/flang/Optimizer/Builder/Runtime/RTBuilder.h
 @@ -17,6 +17,7 @@
@@ -302,7 +302,7 @@ index 67bdf6867251..89adf494c9b5 100644
  #include "flang/Common/uint128.h"
  #include "flang/Optimizer/Builder/FIRBuilder.h"
  #include "flang/Optimizer/Dialect/FIRType.h"
-@@ -85,7 +86,7 @@ using FuncTypeBuilderFunc = mlir::FunctionType (*)(mlir::MLIRContext *);
+@@ -87,7 +88,7 @@ using FuncTypeBuilderFunc = mlir::FunctionType (*)(mlir::MLIRContext *);
        auto voidTy = fir::LLVMPointerType::get(                                 \
            context, mlir::IntegerType::get(context, 8));                        \
        auto size_tTy =                                                          \
@@ -311,7 +311,7 @@ index 67bdf6867251..89adf494c9b5 100644
        auto refTy = fir::ReferenceType::get(f(context));                        \
        return mlir::FunctionType::get(                                          \
            context, {refTy, size_tTy, refTy, refTy, size_tTy, size_tTy},        \
-@@ -260,7 +261,7 @@ getModel<void *(*)(void *, const void *, unsigned long)>() {
+@@ -262,7 +263,7 @@ getModel<void *(*)(void *, const void *, unsigned long)>() {
      auto voidPtrTy =
          fir::LLVMPointerType::get(context, mlir::IntegerType::get(context, 8));
      auto unsignedLongTy =
@@ -320,7 +320,7 @@ index 67bdf6867251..89adf494c9b5 100644
      auto funcTy = mlir::FunctionType::get(
          context, {voidPtrTy, voidPtrTy, unsignedLongTy}, {voidPtrTy});
      return fir::LLVMPointerType::get(context, funcTy);
-@@ -298,7 +299,7 @@ constexpr TypeBuilderFunc getModel<void **>() {
+@@ -300,7 +301,7 @@ constexpr TypeBuilderFunc getModel<void **>() {
  template <>
  constexpr TypeBuilderFunc getModel<long>() {
    return [](mlir::MLIRContext *context) -> mlir::Type {
@@ -329,7 +329,7 @@ index 67bdf6867251..89adf494c9b5 100644
    };
  }
  template <>
-@@ -347,7 +348,7 @@ constexpr TypeBuilderFunc getModel<const long long *>() {
+@@ -349,7 +350,7 @@ constexpr TypeBuilderFunc getModel<const long long *>() {
  template <>
  constexpr TypeBuilderFunc getModel<unsigned long>() {
    return [](mlir::MLIRContext *context) -> mlir::Type {
@@ -338,7 +338,7 @@ index 67bdf6867251..89adf494c9b5 100644
    };
  }
  template <>
-@@ -380,6 +381,8 @@ constexpr TypeBuilderFunc getModel<const double *>() {
+@@ -382,6 +383,8 @@ constexpr TypeBuilderFunc getModel<const double *>() {
  template <>
  constexpr TypeBuilderFunc getModel<long double>() {
    return [](mlir::MLIRContext *context) -> mlir::Type {
@@ -347,7 +347,7 @@ index 67bdf6867251..89adf494c9b5 100644
      // See TODO at the top of the file. This is configuring for the host system
      // - it might be incorrect when cross-compiling!
      constexpr size_t size = sizeof(long double);
-@@ -487,7 +490,7 @@ template <>
+@@ -489,7 +492,7 @@ template <>
  constexpr TypeBuilderFunc getModel<unsigned long *>() {
    return [](mlir::MLIRContext *context) -> mlir::Type {
      return fir::ReferenceType::get(
@@ -356,7 +356,7 @@ index 67bdf6867251..89adf494c9b5 100644
    };
  }
  template <>
-@@ -658,8 +661,8 @@ REDUCTION_REF_OPERATION_MODEL(std::int16_t)
+@@ -660,8 +663,8 @@ REDUCTION_REF_OPERATION_MODEL(std::int16_t)
  REDUCTION_VALUE_OPERATION_MODEL(std::int16_t)
  REDUCTION_REF_OPERATION_MODEL(std::int32_t)
  REDUCTION_VALUE_OPERATION_MODEL(std::int32_t)
@@ -367,7 +367,7 @@ index 67bdf6867251..89adf494c9b5 100644
  REDUCTION_REF_OPERATION_MODEL(Fortran::common::int128_t)
  REDUCTION_VALUE_OPERATION_MODEL(Fortran::common::int128_t)
  
-@@ -669,8 +672,8 @@ REDUCTION_REF_OPERATION_MODEL(std::uint16_t)
+@@ -671,8 +674,8 @@ REDUCTION_REF_OPERATION_MODEL(std::uint16_t)
  REDUCTION_VALUE_OPERATION_MODEL(std::uint16_t)
  REDUCTION_REF_OPERATION_MODEL(std::uint32_t)
  REDUCTION_VALUE_OPERATION_MODEL(std::uint32_t)
@@ -482,7 +482,7 @@ index 4b38e3090380..1d58c225d00a 100644
  
  } // namespace Fortran::runtime::cuda
 diff --git a/flang/include/flang/Runtime/allocatable.h b/flang/include/flang/Runtime/allocatable.h
-index ba065331e392..5bc858a2132d 100644
+index f7300408379b..9c563e0a247c 100644
 --- a/flang/include/flang/Runtime/allocatable.h
 +++ b/flang/include/flang/Runtime/allocatable.h
 @@ -11,6 +11,7 @@
@@ -1203,10 +1203,10 @@ index 3393ed1dc981..9705e3e339e9 100644
  void RTDECL(Transpose)(Descriptor &result, const Descriptor &matrix,
      const char *sourceFile = nullptr, int line = 0);
 diff --git a/flang/include/flang/Tools/TargetSetup.h b/flang/include/flang/Tools/TargetSetup.h
-index fe6215b7a538..fac0b2fe0275 100644
+index a14264e26f60..e7a7200323f1 100644
 --- a/flang/include/flang/Tools/TargetSetup.h
 +++ b/flang/include/flang/Tools/TargetSetup.h
-@@ -97,6 +97,34 @@ namespace Fortran::tools {
+@@ -95,6 +95,34 @@ namespace Fortran::tools {
    targetCharacteristics.set_integerKindForPointer(
        targetTriple.getArchPointerBitWidth() / 8);
  
@@ -1242,37 +1242,39 @@ index fe6215b7a538..fac0b2fe0275 100644
    // type size and alignment info.
  }
 diff --git a/flang/lib/Evaluate/fold-logical.cpp b/flang/lib/Evaluate/fold-logical.cpp
-index 3be91c0b5882..3ef99714c833 100644
+index 654553f0671f..bf6c24bfff99 100644
 --- a/flang/lib/Evaluate/fold-logical.cpp
 +++ b/flang/lib/Evaluate/fold-logical.cpp
-@@ -152,6 +152,11 @@ public:
-       }
-       if (promote) {
-         constexpr int nextKind{T::kind < 4 ? 4 : T::kind == 4 ? 8 : 16};
-+        // No wider real on this target: the caller has another way.
-+        if (!context_.targetCharacteristics().IsTypeEnabled(
-+                TypeCategory::Real, nextKind)) {
-+          return std::nullopt;
-+        }
-         using T2 = Type<TypeCategory::Real, nextKind>;
-         hi_ = Expr<SomeReal>{Fold(context_, ConvertToType<T2>(std::move(hi_)))};
-         lo_ = Expr<SomeReal>{Fold(context_, ConvertToType<T2>(std::move(lo_)))};
-@@ -552,7 +557,7 @@ static Expr<Type<TypeCategory::Logical, KIND>> RewriteOutOfRange(
+@@ -106,6 +106,11 @@ static std::optional<Expr<Type<TypeCategory::Real>>> RealToIntLimit(
+   }
+   if (promote) {
+     const int nextKind{kind < 4 ? 4 : kind == 4 ? 8 : 16};
++    // No wider real on this target: the caller has another way.
++    if (!context.targetCharacteristics().IsTypeEnabled(
++            TypeCategory::Real, nextKind)) {
++      return std::nullopt;
++    }
+     hi = Expr<Type<TypeCategory::Real>>{
+         Fold(context, ConvertToType<T>(nextKind, std::move(hi)))};
+     lo = Expr<Type<TypeCategory::Real>>{
+@@ -364,7 +369,7 @@ static Expr<Type<TypeCategory::Logical>> RewriteOutOfRange(
                        ActualArguments{
                            ActualArgument{Expr<SomeType>{std::move(rhi)}},
                            ActualArgument{Expr<SomeType>{std::move(hi)}},
 -                          ActualArgument{std::move(*round)}}))};
 +                          ActualArgument{Expr<SomeType>{*round}}}))};
-               lo = std::move(DEREF(UnwrapExpr<Expr<SomeReal>>(mlo)));
-               hi = std::move(DEREF(UnwrapExpr<Expr<SomeReal>>(mhi)));
-             }
-@@ -561,11 +566,25 @@ static Expr<Type<TypeCategory::Logical, KIND>> RewriteOutOfRange(
+               lo = std::move(
+                   DEREF(UnwrapExpr<Expr<Type<TypeCategory::Real>>>(mlo)));
+               hi = std::move(
+@@ -375,12 +380,26 @@ static Expr<Type<TypeCategory::Logical>> RewriteOutOfRange(
            //   TRANSFER(x - lo, int) .UGT. TRANSFER(hi - lo, int)
            hi = Fold(context, std::move(hi));
            lo = Fold(context, std::move(lo));
 -          if (auto rhs{RealToIntLimit(context, std::move(hi), lo)}) {
-+          if (auto rhs{RealToIntLimit(context, Expr<SomeReal>{hi}, lo)}) {
-             Expr<SomeReal> lhs{std::move(*rXExpr) - std::move(lo)};
++          if (auto rhs{RealToIntLimit(
++                  context, Expr<Type<TypeCategory::Real>>{hi}, lo)}) {
+             Expr<Type<TypeCategory::Real>> lhs{
+                 std::move(*rXExpr) - std::move(lo)};
              result = CompareUnsigned(context, "bgt",
                  GetRealBits(context, std::move(lhs)),
                  GetRealBits(context, std::move(*rhs)));
@@ -1280,21 +1282,20 @@ index 3be91c0b5882..3ef99714c833 100644
 +            // No real wide enough for the above.  A constant can be named
 +            // twice; anything else stays a call, for lowering.
 +            auto ge{Relate(context.messages(), RelationalOperator::GE,
-+                AsGenericExpr(Expr<SomeReal>{*rXExpr}),
++                AsGenericExpr(Expr<Type<TypeCategory::Real>>{*rXExpr}),
 +                AsGenericExpr(std::move(lo)))};
 +            auto le{Relate(context.messages(), RelationalOperator::LE,
 +                AsGenericExpr(std::move(*rXExpr)),
 +                AsGenericExpr(std::move(hi)))};
 +            if (ge && le) {
-+              result = LogicalNegation(Expr<LogicalResult>{
-+                  LogicalOperation<LogicalResult::kind>{
-+                      LogicalOperator::And, std::move(*ge), std::move(*le)}});
++              result = LogicalNegation(Expr<LogicalResult>{LogicalOperation{
++                  LogicalOperator::And, std::move(*ge), std::move(*le)}});
 +            }
            }
-         } else if (auto *rMoldExpr{UnwrapExpr<Expr<SomeReal>>(*mold)}) {
-           // REAL -> REAL
+         } else if (auto *rMoldExpr{
+                        UnwrapExpr<Expr<Type<TypeCategory::Real>>>(*mold)}) {
 diff --git a/flang/lib/Evaluate/intrinsics.cpp b/flang/lib/Evaluate/intrinsics.cpp
-index f7ea85a455ac..e7b3bc635c5b 100644
+index 82e560ce08b7..43147a61aa3f 100644
 --- a/flang/lib/Evaluate/intrinsics.cpp
 +++ b/flang/lib/Evaluate/intrinsics.cpp
 @@ -104,6 +104,7 @@ ENUM_CLASS(KindCode, none, defaultIntegerKind,
@@ -1322,7 +1323,7 @@ index f7ea85a455ac..e7b3bc635c5b 100644
          Rank::scalar, IntrinsicClass::inquiryFunction},
      {"spacing", {{"x", SameReal}}, SameReal},
      {"spread",
-@@ -2654,6 +2656,13 @@ std::optional<SpecificCall> IntrinsicInterface::Match(
+@@ -2677,6 +2679,13 @@ std::optional<SpecificCall> IntrinsicInterface::Match(
        resultType =
            DynamicType{TypeCategory::Integer, defaults.subscriptIntegerKind()};
        break;
@@ -1337,10 +1338,10 @@ index f7ea85a455ac..e7b3bc635c5b 100644
        CHECK(result.categorySet == IntType);
        CHECK(*category == TypeCategory::Integer);
 diff --git a/flang/lib/Frontend/CompilerInvocation.cpp b/flang/lib/Frontend/CompilerInvocation.cpp
-index d4c6b44e1147..c6bc318cf40b 100644
+index 8f6bde08057f..3fc4f7508b95 100644
 --- a/flang/lib/Frontend/CompilerInvocation.cpp
 +++ b/flang/lib/Frontend/CompilerInvocation.cpp
-@@ -2029,6 +2029,9 @@ void CompilerInvocation::setDefaultPredefinitions() {
+@@ -2069,6 +2069,9 @@ void CompilerInvocation::setDefaultPredefinitions() {
    }
  
    llvm::Triple targetTriple{llvm::Triple(this->targetOpts.triple)};
@@ -1350,7 +1351,7 @@ index d4c6b44e1147..c6bc318cf40b 100644
    if (targetTriple.isOSLinux()) {
      fortranOptions.predefinitions.emplace_back("__linux__", "1");
    } else if (targetTriple.isOSAIX()) {
-@@ -2056,6 +2059,9 @@ void CompilerInvocation::setDefaultPredefinitions() {
+@@ -2096,6 +2099,9 @@ void CompilerInvocation::setDefaultPredefinitions() {
      fortranOptions.predefinitions.emplace_back("__aarch64__", "1");
      fortranOptions.predefinitions.emplace_back("__aarch64", "1");
      break;
@@ -1361,10 +1362,10 @@ index d4c6b44e1147..c6bc318cf40b 100644
      fortranOptions.predefinitions.emplace_back("__s390x__", "1");
      fortranOptions.predefinitions.emplace_back("__s390x", "1");
 diff --git a/flang/lib/Lower/Bridge.cpp b/flang/lib/Lower/Bridge.cpp
-index 18ce19eafae9..a0b493b3d3e2 100644
+index f860636f5ef5..a7892a117a64 100644
 --- a/flang/lib/Lower/Bridge.cpp
 +++ b/flang/lib/Lower/Bridge.cpp
-@@ -52,6 +52,7 @@
+@@ -53,6 +53,7 @@
  #include "flang/Optimizer/Dialect/FIROps.h"
  #include "flang/Optimizer/Dialect/Support/FIRContext.h"
  #include "flang/Optimizer/HLFIR/HLFIROps.h"
@@ -1372,7 +1373,7 @@ index 18ce19eafae9..a0b493b3d3e2 100644
  #include "flang/Optimizer/Support/AllocationPolicy.h"
  #include "flang/Optimizer/Support/DataLayout.h"
  #include "flang/Optimizer/Support/FatalError.h"
-@@ -145,6 +146,12 @@ struct IncrementLoopInfo {
+@@ -151,6 +152,12 @@ struct IncrementLoopInfo {
    mlir::Block *exitBlock = nullptr;   // loop exit target block
  };
  
@@ -1385,7 +1386,7 @@ index 18ce19eafae9..a0b493b3d3e2 100644
  /// Information to support stack management, object deallocation, and
  /// object finalization at early and normal construct exits.
  struct ConstructContext {
-@@ -3159,6 +3166,9 @@ private:
+@@ -3362,6 +3369,9 @@ private:
              mlir::arith::DivFOp::create(*builder, loc, diff2, stepValue);
          tripCount =
              builder->createConvert(loc, builder->getIndexType(), tripCount);
@@ -1395,7 +1396,7 @@ index 18ce19eafae9..a0b493b3d3e2 100644
        } else {
          auto diff1 =
              mlir::arith::SubIOp::create(*builder, loc, upperValue, lowerValue);
-@@ -3170,8 +3180,15 @@ private:
+@@ -3373,8 +3383,15 @@ private:
        if (forceLoopToExecuteOnce) { // minimum tripCount is 1
          mlir::Value one =
              builder->createIntegerConstant(loc, tripCount.getType(), 1);
@@ -1412,7 +1413,7 @@ index 18ce19eafae9..a0b493b3d3e2 100644
          tripCount =
              mlir::arith::SelectOp::create(*builder, loc, cond, one, tripCount);
        }
-@@ -3186,7 +3203,10 @@ private:
+@@ -3389,7 +3406,10 @@ private:
        mlir::Value zero =
            builder->createIntegerConstant(loc, tripCount.getType(), 0);
        auto cond = mlir::arith::CmpIOp::create(
@@ -1424,7 +1425,7 @@ index 18ce19eafae9..a0b493b3d3e2 100644
        if (info.maskExpr) {
          genConditionalBranch(cond, info.maskBlock, info.exitBlock);
          startBlock(info.maskBlock);
-@@ -3293,18 +3313,29 @@ private:
+@@ -3496,18 +3516,29 @@ private:
          auto doLoopOp = mlir::cast<fir::DoLoopOp>(info.loopOp);
          builder->setInsertionPointAfter(doLoopOp);
          mlir::Type idxTy = builder->getIndexType();
@@ -1462,7 +1463,7 @@ index 18ce19eafae9..a0b493b3d3e2 100644
          last = mlir::arith::AddIOp::create(*builder, loc, lb, last);
          last = builder->createConvert(loc, info.getLoopVariableType(), last);
 diff --git a/flang/lib/Lower/ConvertArrayConstructor.cpp b/flang/lib/Lower/ConvertArrayConstructor.cpp
-index 1d22da615ba0..61f6abd4da66 100644
+index 9127a4d1f043..4e0cbb90513e 100644
 --- a/flang/lib/Lower/ConvertArrayConstructor.cpp
 +++ b/flang/lib/Lower/ConvertArrayConstructor.cpp
 @@ -13,6 +13,7 @@
@@ -1473,7 +1474,7 @@ index 1d22da615ba0..61f6abd4da66 100644
  #include "flang/Optimizer/Builder/HLFIRTools.h"
  #include "flang/Optimizer/Builder/Runtime/ArrayConstructor.h"
  #include "flang/Optimizer/Builder/TemporaryStorage.h"
-@@ -219,6 +220,7 @@ public:
+@@ -239,6 +240,7 @@ public:
      // implied-do-index = lower+((i-1)*stride)
      mlir::Value diff = mlir::arith::SubIOp::create(
          builder, loc, elementalOp.getIndices()[0], one);
@@ -1481,7 +1482,7 @@ index 1d22da615ba0..61f6abd4da66 100644
      mlir::Value mul = mlir::arith::MulIOp::create(builder, loc, diff, stride);
      mlir::Value add = mlir::arith::AddIOp::create(builder, loc, lower, mul);
      return add;
-@@ -747,8 +749,17 @@ static void genAcValue(mlir::Location loc,
+@@ -750,8 +752,17 @@ static void genAcValue(mlir::Location loc,
                         Fortran::lower::SymMap &symMap,
                         Fortran::lower::StatementContext &stmtCtx,
                         ArrayCtorLoweringStrategy &arrayBuilder) {
@@ -1500,10 +1501,10 @@ index 1d22da615ba0..61f6abd4da66 100644
    };
    mlir::Value lower = lowerIndex(impledDo.lower());
 diff --git a/flang/lib/Optimizer/Builder/FIRBuilder.cpp b/flang/lib/Optimizer/Builder/FIRBuilder.cpp
-index 7f03f3f050d5..edd9362710c1 100644
+index b13d2f919134..471be37598ce 100644
 --- a/flang/lib/Optimizer/Builder/FIRBuilder.cpp
 +++ b/flang/lib/Optimizer/Builder/FIRBuilder.cpp
-@@ -1973,3 +1973,35 @@ std::optional<mlir::Value> fir::factory::genAddressBasedDisjointnessCheck(
+@@ -1991,3 +1991,35 @@ std::optional<mlir::Value> fir::factory::genAddressBasedDisjointnessCheck(
        builder, loc, mlir::arith::CmpIPredicate::ult, rhsEnd, lhsStart);
    return mlir::arith::OrIOp::create(builder, loc, cond1, cond2);
  }
@@ -1540,10 +1541,10 @@ index 7f03f3f050d5..edd9362710c1 100644
 +  return choose(empty, zero, count);
 +}
 diff --git a/flang/lib/Optimizer/Builder/IntrinsicCall.cpp b/flang/lib/Optimizer/Builder/IntrinsicCall.cpp
-index 43c23ba28fa9..f9f3c88febd0 100644
+index 6917775a7b00..256d44aa01ce 100644
 --- a/flang/lib/Optimizer/Builder/IntrinsicCall.cpp
 +++ b/flang/lib/Optimizer/Builder/IntrinsicCall.cpp
-@@ -645,6 +645,9 @@ static constexpr IntrinsicHandler handlers[]{
+@@ -651,6 +651,9 @@ static constexpr IntrinsicHandler handlers[]{
       &I::genNumImages,
       {{{"team_number", asValue}, {"team", asAddr}}},
       /*isElemental*/ false},
@@ -1553,7 +1554,7 @@ index 43c23ba28fa9..f9f3c88febd0 100644
      {"pack",
       &I::genPack,
       {{{"array", asBox},
-@@ -1455,9 +1458,9 @@ static constexpr MathOperation mathOperations[] = {
+@@ -1461,9 +1464,9 @@ static constexpr MathOperation mathOperations[] = {
      {"nearbyint", RTNAME_STRING(NearbyintF128), FuncTypeReal16Real16,
       genLibF128Call},
      // llvm.lround behaves the same way as libm's lround.
@@ -1565,7 +1566,7 @@ index 43c23ba28fa9..f9f3c88febd0 100644
       genLibCall},
      {"nint", RTNAME_STRING(LlroundF128), FuncTypeInteger8Real16,
       genLibF128Call},
-@@ -6284,6 +6287,8 @@ IntrinsicLibrary::genIeeeSupportFlag(mlir::Type resultType,
+@@ -6304,6 +6307,8 @@ IntrinsicLibrary::genIeeeSupportFlag(mlir::Type resultType,
                                       llvm::ArrayRef<fir::ExtendedValue> args) {
    // Check if a floating point exception flag is supported.
    assert(args.size() == 1 || args.size() == 2);
@@ -1574,7 +1575,7 @@ index 43c23ba28fa9..f9f3c88febd0 100644
    mlir::Type i1Ty = builder.getI1Type();
    mlir::Type i32Ty = builder.getIntegerType(32);
    auto [fieldRef, fieldTy] = getFieldRef(builder, loc, getBase(args[0]));
-@@ -6372,6 +6377,13 @@ fir::ExtendedValue IntrinsicLibrary::genIeeeSupportRounding(
+@@ -6392,6 +6397,13 @@ fir::ExtendedValue IntrinsicLibrary::genIeeeSupportRounding(
    assert(args.size() == 1 || args.size() == 2);
    auto [fieldRef, fieldTy] = getFieldRef(builder, loc, getBase(args[0]));
    mlir::Value mode = fir::LoadOp::create(builder, loc, fieldRef);
@@ -1588,7 +1589,7 @@ index 43c23ba28fa9..f9f3c88febd0 100644
    mlir::Value lbOk = mlir::arith::CmpIOp::create(
        builder, loc, mlir::arith::CmpIPredicate::sge, mode,
        builder.createIntegerConstant(loc, fieldTy,
-@@ -7516,6 +7528,52 @@ IntrinsicLibrary::genNorm2(mlir::Type resultType,
+@@ -7536,6 +7548,52 @@ IntrinsicLibrary::genNorm2(mlir::Type resultType,
  }
  
  // NOT
@@ -1642,10 +1643,10 @@ index 43c23ba28fa9..f9f3c88febd0 100644
                                       llvm::ArrayRef<mlir::Value> args) {
    assert(args.size() == 1);
 diff --git a/flang/lib/Optimizer/Builder/Runtime/Intrinsics.cpp b/flang/lib/Optimizer/Builder/Runtime/Intrinsics.cpp
-index 9be86f357e74..0447b405b5ca 100644
+index 5fe4fe3c10f4..7ce41295f937 100644
 --- a/flang/lib/Optimizer/Builder/Runtime/Intrinsics.cpp
 +++ b/flang/lib/Optimizer/Builder/Runtime/Intrinsics.cpp
-@@ -146,10 +146,9 @@ void fir::runtime::genFlush(fir::FirOpBuilder &builder, mlir::Location loc,
+@@ -145,10 +145,9 @@ void fir::runtime::genFlush(fir::FirOpBuilder &builder, mlir::Location loc,
  void fir::runtime::genFree(fir::FirOpBuilder &builder, mlir::Location loc,
                             mlir::Value ptr) {
    auto runtimeFunc = fir::runtime::getRuntimeFunc<mkRTKey(Free)>(loc, builder);
@@ -1659,10 +1660,10 @@ index 9be86f357e74..0447b405b5ca 100644
  
  mlir::Value fir::runtime::genFseek(fir::FirOpBuilder &builder,
 diff --git a/flang/lib/Optimizer/Builder/Runtime/Main.cpp b/flang/lib/Optimizer/Builder/Runtime/Main.cpp
-index 2427088ec7f8..5a29705ab000 100644
+index dbd9fa071abd..22c27b32216b 100644
 --- a/flang/lib/Optimizer/Builder/Runtime/Main.cpp
 +++ b/flang/lib/Optimizer/Builder/Runtime/Main.cpp
-@@ -26,7 +26,13 @@ void fir::runtime::genMain(
+@@ -27,7 +27,13 @@ void fir::runtime::genMain(
      const std::vector<Fortran::lower::EnvironmentDefault> &defs, bool initCuda,
      bool initCoarrayEnv, unsigned fpExceptionTraps) {
    auto *context = builder.getContext();
@@ -1678,10 +1679,10 @@ index 2427088ec7f8..5a29705ab000 100644
  
    // void ProgramStart(int argc, char** argv, char** envp,
 diff --git a/flang/lib/Optimizer/CodeGen/CodeGen.cpp b/flang/lib/Optimizer/CodeGen/CodeGen.cpp
-index cf13475d4f88..b246d3c1e8de 100644
+index aa41bc367729..0d8739821414 100644
 --- a/flang/lib/Optimizer/CodeGen/CodeGen.cpp
 +++ b/flang/lib/Optimizer/CodeGen/CodeGen.cpp
-@@ -2592,7 +2592,8 @@ struct XEmboxOpConversion : public EmboxCommonConversion<fir::cg::XEmboxOp> {
+@@ -2653,7 +2653,8 @@ struct XEmboxOpConversion : public EmboxCommonConversion<fir::cg::XEmboxOp> {
      // each dimension. Initially, this is the size of the input element.
      // Note that when there are no components/substring, the resultEleSize
      // that was previously computed matches the input element size.
@@ -1692,10 +1693,10 @@ index cf13475d4f88..b246d3c1e8de 100644
        // We have a subcomponent. The step value needs to be the number of
        // bytes per element (which is a derived type).
 diff --git a/flang/lib/Optimizer/CodeGen/FIROpPatterns.cpp b/flang/lib/Optimizer/CodeGen/FIROpPatterns.cpp
-index 995a2efba25a..3efea2073df3 100644
+index 9bc02386a879..1568111c421d 100644
 --- a/flang/lib/Optimizer/CodeGen/FIROpPatterns.cpp
 +++ b/flang/lib/Optimizer/CodeGen/FIROpPatterns.cpp
-@@ -146,9 +146,12 @@ mlir::Value ConvertFIRToLLVMPattern::loadDimFieldFromBox(
+@@ -190,9 +190,12 @@ mlir::Value ConvertFIRToLLVMPattern::loadDimFieldFromBox(
           "in memory");
    mlir::LLVM::GEPOp p = genGEP(loc, boxTy.llvm, rewriter, box, 0,
                                 static_cast<int>(kDimsPosInBox), dim, off);
@@ -1710,7 +1711,7 @@ index 995a2efba25a..3efea2073df3 100644
  }
  
  mlir::Value ConvertFIRToLLVMPattern::getDimFieldFromBox(
-@@ -157,13 +160,15 @@ mlir::Value ConvertFIRToLLVMPattern::getDimFieldFromBox(
+@@ -201,13 +204,15 @@ mlir::Value ConvertFIRToLLVMPattern::getDimFieldFromBox(
    if (mlir::isa<mlir::LLVM::LLVMPointerType>(box.getType())) {
      mlir::LLVM::GEPOp p = genGEP(loc, boxTy.llvm, rewriter, box, 0,
                                   static_cast<int>(kDimsPosInBox), dim, off);
@@ -1730,10 +1731,10 @@ index 995a2efba25a..3efea2073df3 100644
  
  mlir::Value ConvertFIRToLLVMPattern::getStrideFromBox(
 diff --git a/flang/lib/Optimizer/CodeGen/Target.cpp b/flang/lib/Optimizer/CodeGen/Target.cpp
-index 3e6a2151fb31..8bd80591ce02 100644
+index f78bbe04e62f..90db64da81f9 100644
 --- a/flang/lib/Optimizer/CodeGen/Target.cpp
 +++ b/flang/lib/Optimizer/CodeGen/Target.cpp
-@@ -1453,6 +1453,43 @@ struct TargetRISCV64 : public GenericTarget<TargetRISCV64> {
+@@ -1455,6 +1455,43 @@ struct TargetRISCV64 : public GenericTarget<TargetRISCV64> {
  };
  } // namespace
  
@@ -1777,7 +1778,7 @@ index 3e6a2151fb31..8bd80591ce02 100644
  //===----------------------------------------------------------------------===//
  // AMDGPU linux target specifics.
  //===----------------------------------------------------------------------===//
-@@ -2082,6 +2119,10 @@ std::unique_ptr<fir::CodeGenSpecifics> fir::CodeGenSpecifics::get(
+@@ -2090,6 +2127,10 @@ std::unique_ptr<fir::CodeGenSpecifics> fir::CodeGenSpecifics::get(
      return std::make_unique<TargetSparcV9>(ctx, std::move(trp),
                                             std::move(kindMap), targetCPU,
                                             targetFeatures, targetABI, dl);
@@ -1789,34 +1790,33 @@ index 3e6a2151fb31..8bd80591ce02 100644
      return std::make_unique<TargetRISCV64>(ctx, std::move(trp),
                                             std::move(kindMap), targetCPU,
 diff --git a/flang/lib/Optimizer/CodeGen/TargetRewrite.cpp b/flang/lib/Optimizer/CodeGen/TargetRewrite.cpp
-index f8eb8087a9b9..c93f86fa2aea 100644
+index 75d66cd85b46..6ba34513ac4a 100644
 --- a/flang/lib/Optimizer/CodeGen/TargetRewrite.cpp
 +++ b/flang/lib/Optimizer/CodeGen/TargetRewrite.cpp
-@@ -477,6 +477,23 @@ public:
-             rewriteCallComplexInputType(loc, cmplx, oper, newInTyAndAttrs,
-                                         newOpers, savedStackPtr);
+@@ -514,6 +514,22 @@ public:
+             }
            })
-+          .Case([&](fir::CharacterType charTy) {
-+            mlir::func::FuncOp callee = nullptr;
-+            if constexpr (std::is_same_v<std::decay_t<A>, fir::CallOp>)
-+              if (auto name = callOp.getCallee())
-+                callee = getModule().template lookupSymbol<mlir::func::FuncOp>(
-+                    *name);
-+            if (callee && isCCharByValue(callee, charTy)) {
-+              auto m = specifics->integerArgumentType(loc, rewriter->getIntegerType(8));
-+              newInTyAndAttrs.push_back(m[0]);
-+              newOpers.push_back(convertValueInMemory(
-+                  loc, oper, rewriter->getIntegerType(8), /*inputMayBeBigger=*/true));
-+            } else {
-+              newInTyAndAttrs.push_back(
-+                  fir::CodeGenSpecifics::getTypeAndAttr(charTy));
-+              newOpers.push_back(oper);
+           .Default([&](mlir::Type ty) {
++            if (auto charTy = mlir::dyn_cast<fir::CharacterType>(ty)) {
++              mlir::func::FuncOp callee = nullptr;
++              if constexpr (std::is_same_v<std::decay_t<A>, fir::CallOp>)
++                if (auto name = callOp.getCallee())
++                  callee =
++                      getModule().template lookupSymbol<mlir::func::FuncOp>(
++                          *name);
++              if (callee && isCCharByValue(callee, charTy)) {
++                mlir::IntegerType i8Ty = rewriter->getIntegerType(8);
++                auto m = specifics->integerArgumentType(loc, i8Ty);
++                newInTyAndAttrs.push_back(m[0]);
++                newOpers.push_back(convertValueInMemory(
++                    loc, oper, i8Ty, /*inputMayBeBigger=*/true));
++                return;
++              }
 +            }
-+          })
-           .Case([&](fir::RecordType recTy) {
-             rewriteCallStructInputType(loc, recTy, oper, newInTyAndAttrs,
-                                        newOpers, savedStackPtr);
-@@ -820,6 +837,27 @@ public:
+             if constexpr (std::is_same_v<std::decay_t<A>, fir::DispatchOp>) {
+               if (callOp.getPassArgPos() && *callOp.getPassArgPos() == index)
+                 passArgShift = newOpers.size() - *callOp.getPassArgPos();
+@@ -851,6 +867,27 @@ public:
    }
  
    // Returns true if the function should be interoperable with C.
@@ -1844,41 +1844,45 @@ index f8eb8087a9b9..c93f86fa2aea 100644
    static bool isFuncWithCCallingConvention(mlir::Operation *op) {
      auto funcOp = mlir::dyn_cast<mlir::func::FuncOp>(op);
      if (!funcOp)
-@@ -851,6 +889,7 @@ public:
-            !noCharacterConversion) ||
-           (fir::isa_complex(ty) && !noComplexConversion) ||
-           (mlir::isa<mlir::IntegerType>(ty) && hasCCallingConv) ||
-+          needsCCharRewrite(op, ty) ||
+@@ -948,7 +985,7 @@ public:
+           (mlir::isa<mlir::IntegerType>(ty) && needsIntExt) ||
+           (extendAll && !getExtensionAttrName(op, ty).empty()) ||
+           (call && !getCallArgExtensionAttrName(call, ty).empty()) ||
+-          getCharAsIntType(op, ty) ||
++          getCharAsIntType(op, ty) || needsCCharRewrite(op, ty) ||
            (mlir::isa<fir::RecordType>(ty) && !noStructConversion)) {
          LLVM_DEBUG(llvm::dbgs() << "rewrite " << signature << " for target\n");
          return false;
-@@ -997,6 +1036,26 @@ public:
- 
-             newInTyAndAttrs.push_back(m[0]);
+@@ -1134,11 +1171,28 @@ public:
            })
-+          .Case([&](fir::CharacterType charTy) {
-+            if (!isCCharByValue(func, charTy)) {
-+              newInTyAndAttrs.push_back(
-+                  fir::CodeGenSpecifics::getTypeAndAttr(charTy));
+           .Case([&](fir::CharacterType charTy) {
+             mlir::Type intTy = getCharAsIntType(func, charTy);
+-            if (!intTy) {
++            bool cChar = !intTy && isCCharByValue(func, charTy);
++            if (!intTy && !cChar) {
+               newInTyAndAttrs.push_back(
+                   fir::CodeGenSpecifics::getTypeAndAttr(charTy));
+               return;
+             }
++            if (cChar) {
++              mlir::IntegerType i8Ty = rewriter->getIntegerType(8);
++              auto m = specifics->integerArgumentType(func.getLoc(),
++                                                      i8Ty);
++              auto attr = std::get<fir::CodeGenSpecifics::Attributes>(m[0]);
++              auto argNo = newInTyAndAttrs.size();
++              llvm::StringRef extensionAttrName = attr.getIntExtensionAttrName();
++              fixups.emplace_back(FixupTy::Codes::ArgumentType, argNo,
++                                  [=](FuncOpTy func) {
++                                    func.setArgAttr(
++                                        argNo, extensionAttrName,
++                                        mlir::UnitAttr::get(func.getContext()));
++                                  });
++              newInTyAndAttrs.push_back(m[0]);
 +              return;
 +            }
-+            mlir::IntegerType i8Ty = rewriter->getIntegerType(8);
-+            auto m = specifics->integerArgumentType(func.getLoc(),
-+                                                    i8Ty);
-+            auto attr = std::get<fir::CodeGenSpecifics::Attributes>(m[0]);
-+            auto argNo = newInTyAndAttrs.size();
-+            llvm::StringRef extensionAttrName = attr.getIntExtensionAttrName();
-+            fixups.emplace_back(FixupTy::Codes::ArgumentType, argNo,
-+                                [=](FuncOpTy func) {
-+                                  func.setArgAttr(
-+                                      argNo, extensionAttrName,
-+                                      mlir::UnitAttr::get(func.getContext()));
-+                                });
-+            newInTyAndAttrs.push_back(m[0]);
-+          })
-           .Case([&](fir::RecordType recTy) {
-             doStructArg(func, recTy, newInTyAndAttrs, fixups);
-           })
+             auto argNo = newInTyAndAttrs.size();
+             llvm::StringRef extensionAttrName =
+                 getExtensionAttrName(func, charTy);
 diff --git a/flang/lib/Optimizer/CodeGen/TypeConverter.cpp b/flang/lib/Optimizer/CodeGen/TypeConverter.cpp
 index 31194f9c274f..cf719eb62514 100644
 --- a/flang/lib/Optimizer/CodeGen/TypeConverter.cpp
@@ -1895,19 +1899,20 @@ index 31194f9c274f..cf719eb62514 100644
  
  // fir.type<name(p : TY'...){f : TY...}>  -->  llvm<"%name = { ty... }">
 diff --git a/flang/lib/Optimizer/Dialect/Support/FIRContext.cpp b/flang/lib/Optimizer/Dialect/Support/FIRContext.cpp
-index 66ae5c4c653a..91b4d34e4791 100644
+index 9561802dad99..0e4575a2c8ee 100644
 --- a/flang/lib/Optimizer/Dialect/Support/FIRContext.cpp
 +++ b/flang/lib/Optimizer/Dialect/Support/FIRContext.cpp
-@@ -10,15 +10,34 @@
+@@ -10,6 +10,7 @@
  //
  //===----------------------------------------------------------------------===//
  
 +#include "flang/Optimizer/Support/TargetModel.h"
  #include "flang/Optimizer/Dialect/Support/FIRContext.h"
  #include "flang/Optimizer/Dialect/Support/KindMapping.h"
- #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
- #include "mlir/IR/BuiltinAttributes.h"
+ #include "mlir/Dialect/LLVMIR/LLVMDialectDecl.h"
+@@ -17,9 +18,27 @@
  #include "mlir/IR/BuiltinOps.h"
+ #include "llvm/Analysis/TargetLibraryInfo.h"
  #include "llvm/TargetParser/Host.h"
 +#include <atomic>
 +#include <cstddef>
@@ -1934,7 +1939,7 @@ index 66ae5c4c653a..91b4d34e4791 100644
                 mlir::StringAttr::get(mod.getContext(), target));
  }
 diff --git a/flang/lib/Optimizer/Transforms/ControlFlowConverter.cpp b/flang/lib/Optimizer/Transforms/ControlFlowConverter.cpp
-index b12cabf6cd73..dca1e389e19d 100644
+index 1db634376334..edccc60d5cd8 100644
 --- a/flang/lib/Optimizer/Transforms/ControlFlowConverter.cpp
 +++ b/flang/lib/Optimizer/Transforms/ControlFlowConverter.cpp
 @@ -6,10 +6,12 @@
@@ -1950,7 +1955,7 @@ index b12cabf6cd73..dca1e389e19d 100644
  #include "flang/Optimizer/Transforms/Passes.h"
  #include "mlir/Dialect/Affine/IR/AffineOps.h"
  #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
-@@ -62,7 +64,18 @@ public:
+@@ -60,7 +62,18 @@ public:
      // conditional block since it already has the induction variable and
      // loop-carried values as arguments.
      auto *conditionalBlock = &loop.getRegion().front();
@@ -1970,7 +1975,7 @@ index b12cabf6cd73..dca1e389e19d 100644
      auto *firstBlock =
          rewriter.splitBlock(conditionalBlock, conditionalBlock->begin());
      auto *lastBlock = &loop.getRegion().back();
-@@ -79,27 +92,50 @@ public:
+@@ -77,27 +90,50 @@ public:
      // Initalization block
      rewriter.setInsertionPointToEnd(initBlock);
      auto toIndex = [&](mlir::Value value) -> mlir::Value {
@@ -2031,7 +2036,7 @@ index b12cabf6cd73..dca1e389e19d 100644
      llvm::SmallVector<mlir::Value> loopOperands;
      loopOperands.push_back(low);
      auto operands = loop.getIterOperands();
-@@ -112,12 +148,16 @@ public:
+@@ -110,12 +146,16 @@ public:
      auto *terminator = lastBlock->getTerminator();
      rewriter.setInsertionPointToEnd(lastBlock);
      auto iv = conditionalBlock->getArgument(0);
@@ -2050,7 +2055,7 @@ index b12cabf6cd73..dca1e389e19d 100644
      mlir::Value itersMinusOne =
          mlir::arith::SubIOp::create(rewriter, loc, itersLeft, one);
  
-@@ -138,9 +178,15 @@ public:
+@@ -136,9 +176,15 @@ public:
  
      // Conditional block
      rewriter.setInsertionPointToEnd(conditionalBlock);
@@ -2070,10 +2075,10 @@ index b12cabf6cd73..dca1e389e19d 100644
      mlir::cf::CondBranchOp::create(rewriter, loc, comparison, firstBlock,
                                     llvm::ArrayRef<mlir::Value>(), endBlock,
 diff --git a/flang/lib/Semantics/compute-offsets.cpp b/flang/lib/Semantics/compute-offsets.cpp
-index ce9e19c57a86..7edfa497fd53 100644
+index 3fd5d739e155..a7df440a6b80 100644
 --- a/flang/lib/Semantics/compute-offsets.cpp
 +++ b/flang/lib/Semantics/compute-offsets.cpp
-@@ -521,10 +521,9 @@ auto ComputeOffsetsHelper::GetSizeAndAlignment(
+@@ -523,10 +523,9 @@ auto ComputeOffsetsHelper::GetSizeAndAlignment(
      int lenParams{derived ? CountLenParameters(*derived) : 0};
      bool needAddendum{derived || (dyType && dyType->IsUnlimitedPolymorphic())};
  

@@ -1,5 +1,5 @@
 diff --git a/rtl/embedded/sysutils.pp b/rtl/embedded/sysutils.pp
-index 46accdd50a..3b301456ef 100644
+index 46accdd50a..f3448f922d 100644
 --- a/rtl/embedded/sysutils.pp
 +++ b/rtl/embedded/sysutils.pp
 @@ -47,10 +47,12 @@ implementation
@@ -17,11 +17,60 @@ index 46accdd50a..3b301456ef 100644
  {$ENDIF FPC_DOTTEDUNITS}
  
    { Include platform independent implementation part }
+@@ -240,9 +242,48 @@ procedure sysBeep;
+                               Locale Functions
+ ****************************************************************************}
+ 
++{$ifdef CPUSLOW32}
++{ SLOW-32 has a clock: the C library reads the host's (the MMIO GETTIME
++  request), and every program links that library.  The records are C's
++  struct timespec and struct tm, time_t 64 bits. }
++type
++  TS32TimeSpec = record
++    tv_sec: Int64;
++    tv_nsec: LongInt;
++  end;
++  TS32Tm = record
++    tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year,
++    tm_wday, tm_yday, tm_isdst: LongInt;
++    tm_gmtoff: LongInt;
++    tm_zone: PChar;
++  end;
++
++function s32_clock_gettime(id: LongInt; ts: Pointer): LongInt; cdecl; external name 'clock_gettime';
++function s32_localtime_r(t: Pointer; r: Pointer): Pointer; cdecl; external name 'localtime_r';
++
++Procedure GetLocalTime(var SystemTime: TSystemTime);
++var
++  ts: TS32TimeSpec;
++  tm: TS32Tm;
++begin
++  { without a clock, a time of 0 rather than whatever the caller held }
++  FillChar(SystemTime, SizeOf(SystemTime), 0);
++  if (s32_clock_gettime(0, @ts) <> 0) or (s32_localtime_r(@ts.tv_sec, @tm) = nil) then
++    exit;
++  SystemTime.Year := tm.tm_year + 1900;
++  SystemTime.Month := tm.tm_mon + 1;
++  SystemTime.Day := tm.tm_mday;
++  SystemTime.DayOfWeek := tm.tm_wday;
++  SystemTime.Hour := tm.tm_hour;
++  SystemTime.Minute := tm.tm_min;
++  SystemTime.Second := tm.tm_sec;
++  SystemTime.MilliSecond := ts.tv_nsec div 1000000;
++end;
++{$else}
+ Procedure GetLocalTime(var SystemTime: TSystemTime);
+ begin
+ end ;
++{$endif}
+ 
+ 
+ function SysErrorMessage(ErrorCode: Integer): String;
 diff --git a/rtl/inc/softfpu.pp b/rtl/inc/softfpu.pp
-index 7aad37bf77..7c8a25911e 100644
+index b071b7b7e9..f81c2eb4a1 100644
 --- a/rtl/inc/softfpu.pp
 +++ b/rtl/inc/softfpu.pp
-@@ -4249,6 +4249,11 @@ function float32_to_float128( a: float32 ): float128;
+@@ -4250,6 +4250,11 @@ function float32_to_float128( a: float32 ): float128;
           OR ( ( extractFloat32Exp( b.float32 ) = $FF ) AND  (extractFloat32Frac( b.float32 )<>0) )
         ) then
      Begin
@@ -33,7 +82,7 @@ index 7aad37bf77..7c8a25911e 100644
          float_raise( float_flag_invalid );
          float32_le := 0;
          exit;
-@@ -4280,6 +4285,11 @@ function float32_to_float128( a: float32 ): float128;
+@@ -4281,6 +4286,11 @@ function float32_to_float128( a: float32 ): float128;
           OR ( ( extractFloat32Exp( b.float32 ) = $FF ) AND  (extractFloat32Frac( b.float32 ) <>0) )
         ) then
      Begin
@@ -45,7 +94,7 @@ index 7aad37bf77..7c8a25911e 100644
          float_raise( float_flag_invalid );
          float32_lt :=0;
          exit;
-@@ -5641,7 +5651,12 @@ function float64_sqrt( a: float64 ): float64;
+@@ -5642,7 +5652,12 @@ function float64_sqrt( a: float64 ): float64;
             )
         ) then
      Begin
@@ -59,7 +108,7 @@ index 7aad37bf77..7c8a25911e 100644
          float64_le := 0;
          exit;
      End;
-@@ -5689,7 +5704,12 @@ function float64_sqrt( a: float64 ): float64;
+@@ -5690,7 +5705,12 @@ function float64_sqrt( a: float64 ): float64;
             )
         ) then
      Begin
@@ -74,7 +123,7 @@ index 7aad37bf77..7c8a25911e 100644
          exit;
      End;
 diff --git a/rtl/inc/system.inc b/rtl/inc/system.inc
-index dec670be73..ad9818030f 100644
+index 36aaa35b74..25d995000c 100644
 --- a/rtl/inc/system.inc
 +++ b/rtl/inc/system.inc
 @@ -366,6 +366,14 @@ function do_isdevice(handle:thandle):boolean;forward;
@@ -93,7 +142,7 @@ index dec670be73..ad9818030f 100644
    {$Error Can't determine processor type !}
  {$endif}
 diff --git a/rtl/inc/systemh.inc b/rtl/inc/systemh.inc
-index ca9a8ee0fd..28dd748e38 100644
+index 4ce5f23a84..230c5f9f61 100644
 --- a/rtl/inc/systemh.inc
 +++ b/rtl/inc/systemh.inc
 @@ -429,6 +429,24 @@

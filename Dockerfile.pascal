@@ -24,7 +24,7 @@ RUN FPC_VERSION=${FPC_VERSION} sh /build/fetch-fpc.sh
 
 # Clone FPC source at pinned commit
 # Pin to the upstream merge-base of ~/fpc (same SHA patches are regenerated against).
-ARG FPC_COMMIT=3f9ea418a294b249613e3e585f36dd398316bfa9
+ARG FPC_COMMIT=3c830e807d0f47158ccd9006e2ff0b4f4560aa0c
 RUN git init /fpc-src && cd /fpc-src && \
     git remote add origin https://gitlab.com/freepascal.org/fpc/source.git && \
     git fetch --depth=1 origin ${FPC_COMMIT} && \

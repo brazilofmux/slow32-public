@@ -44,10 +44,10 @@ public:
   // load/store IS atomic with respect to every observer. Lower all atomic
   // operations to their non-atomic equivalents. Revisit if the ISA ever
   // gains preemptive interrupts or true multi-hart shared memory.
-  AtomicExpansionKind shouldExpandAtomicLoadInIR(LoadInst *LI) const override {
+  AtomicExpansionKind shouldExpandAtomicLoadInIR(const LoadInst *LI) const override {
     return AtomicExpansionKind::NotAtomic;
   }
-  AtomicExpansionKind shouldExpandAtomicStoreInIR(StoreInst *SI) const override {
+  AtomicExpansionKind shouldExpandAtomicStoreInIR(const StoreInst *SI) const override {
     return AtomicExpansionKind::NotAtomic;
   }
   AtomicExpansionKind

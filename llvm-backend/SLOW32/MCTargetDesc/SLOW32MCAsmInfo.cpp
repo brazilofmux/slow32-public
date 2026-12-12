@@ -11,12 +11,11 @@
 using namespace llvm;
 
 SLOW32MCAsmInfo::SLOW32MCAsmInfo(const Triple &TT, const MCTargetOptions &Options)
-    : MCAsmInfoELF(Options) {
+    : MCAsmInfoELF(TT, Options) {
   CodePointerSize = CalleeSaveStackSlotSize = 4;
   CommentString = "#";
   AlignmentIsInBytes = false;
   SupportsDebugInformation = true;
-  ExceptionsType = ExceptionHandling::DwarfCFI;
   UseIntegratedAssembler = false;  // Disable for inline asm support without parser
   
   // SLOW32 assembler uses .word instead of .long for 32-bit data

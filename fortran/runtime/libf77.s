@@ -3259,7 +3259,7 @@ fio_efmt:                               # @fio_efmt
 	ldw r1, r1+%lo(fio_scale)
 	bgt r4, r0, .LBB23_2
 .LBB23_1:
-	ble r1, r0, .LBB23_51
+	ble r1, r0, .LBB23_50
 .LBB23_2:
 	addi r18, r0, 0
 	sgt r3, r4, r18
@@ -3317,7 +3317,7 @@ fio_efmt:                               # @fio_efmt
 	addi r3, r3, 1
 .LBB23_4:
 	ldbu r6, r3+-1
-	beq r6, r0, .LBB23_11
+	beq r6, r0, .LBB23_22
 .LBB23_5:
 	beq r6, r1, .LBB23_10
 .LBB23_6:
@@ -3337,130 +3337,127 @@ fio_efmt:                               # @fio_efmt
 	add r4, r0, r0
 	jal r31, strtol
 	addi r1, r1, 1
-	jal r0, .LBB23_12
+	add r4, r14, r0
+	bne r21, r20, .LBB23_12
 .LBB23_11:
-	add r1, r17, r0
-.LBB23_12:
-	lui r3, %hi(.LCPI23_0)
-	addi r3, r3, %lo(.LCPI23_0)
-	ldw r5, r3+4
-	ldw r4, r3+0
-	feq.d r3, r12, r4
-	sub r3, r0, r3
-	and r3, r1, r3
-	add r6, r14, r0
-	bne r21, r20, .LBB23_14
-.LBB23_13:
-	addi r6, r14, 1
+	addi r4, r14, 1
 	stb r14+0, r20
+.LBB23_12:
+	blt r19, r17, .LBB23_17
+.LBB23_13:
+	blt r15, r17, .LBB23_23
 .LBB23_14:
-	xor r1, r1, r3
-	blt r19, r17, .LBB23_19
-.LBB23_15:
-	blt r15, r17, .LBB23_24
-.LBB23_16:
 	xor r3, r19, r15
-	slt r7, r19, r15
-	sub r7, r0, r7
-	and r3, r3, r7
+	slt r5, r19, r15
+	sub r5, r0, r5
+	and r3, r3, r5
 	xor r3, r15, r3
-	add r7, r0, r0
+	add r5, r0, r0
+.LBB23_15:
+	add r6, r4, r5
+	addi r7, sp, 36
+	add r7, r7, r5
+	ldbu r7, r7+0
+	stb r6+0, r7
+	addi r5, r5, 1
+	bne r3, r5, .LBB23_15
+.LBB23_16:
+	add r4, r4, r5
+	jal r0, .LBB23_24
 .LBB23_17:
-	add r8, r6, r7
-	addi r9, sp, 36
-	add r9, r9, r7
-	ldbu r9, r9+0
-	stb r8+0, r9
-	addi r7, r7, 1
-	bne r3, r7, .LBB23_17
+	addi r6, r0, 48
+	stb r4+0, r6
+	addi r7, r4, 2
+	stb r4+1, r16
+	addi r5, r0, 1015
+	beq r19, r0, .LBB23_29
 .LBB23_18:
-	add r6, r6, r7
-	jal r0, .LBB23_25
+	sub r3, r7, r14
+	bgt r3, r5, .LBB23_29
 .LBB23_19:
-	addi r8, r0, 48
-	stb r6+0, r8
-	addi r9, r6, 2
-	stb r6+1, r16
-	addi r7, r0, 1015
-	beq r19, r0, .LBB23_30
+	sub r3, r4, r14
+	addi r10, r3, 3
+	addi r4, r0, -2
+	addi r8, r0, 1016
+	add r9, r19, r0
 .LBB23_20:
-	sub r3, r9, r14
-	bgt r3, r7, .LBB23_30
+	addi r3, r7, 1
+	stb r7+0, r6
+	bgt r9, r4, .LBB23_30
 .LBB23_21:
-	sub r3, r6, r14
-	addi r16, r3, 3
-	addi r6, r0, -2
-	addi r10, r0, 1016
-	add lr, r19, r0
+	add lr, r10, r0
+	addi r9, r9, 1
+	addi r10, r10, 1
+	add r7, r3, r0
+	blt lr, r8, .LBB23_20
+	jal r0, .LBB23_30
 .LBB23_22:
-	addi r3, r9, 1
-	stb r9+0, r8
-	bgt lr, r6, .LBB23_31
+	add r1, r17, r0
+	add r4, r14, r0
+	beq r21, r20, .LBB23_11
+	jal r0, .LBB23_12
 .LBB23_23:
-	add r20, r16, r0
-	addi lr, lr, 1
-	addi r16, r16, 1
-	add r9, r3, r0
-	blt r20, r10, .LBB23_22
-	jal r0, .LBB23_31
+	add r5, r0, r0
 .LBB23_24:
-	add r7, r0, r0
+	stb r4+0, r16
+	addi r3, r4, 1
+	bge r5, r15, .LBB23_36
 .LBB23_25:
-	stb r6+0, r16
-	addi r3, r6, 1
-	bge r7, r15, .LBB23_37
-.LBB23_26:
-	sub r8, r3, r14
-	addi r9, r0, 1015
-	bgt r8, r9, .LBB23_37
-.LBB23_27:
-	sub r6, r6, r14
-	addi r8, r6, 2
-	addi r6, r0, 1016
-.LBB23_28:
-	add r9, r8, r0
-	addi r8, sp, 36
-	add r8, r8, r7
-	ldbu r8, r8+0
-	stb r3+0, r8
-	addi r7, r7, 1
-	addi r3, r3, 1
-	bge r7, r15, .LBB23_37
-.LBB23_29:
-	addi r8, r9, 1
-	blt r9, r6, .LBB23_28
-	jal r0, .LBB23_37
-.LBB23_30:
-	add r3, r9, r0
-.LBB23_31:
-	blt r15, r17, .LBB23_37
-.LBB23_32:
 	sub r6, r3, r14
-	bgt r6, r7, .LBB23_37
+	addi r7, r0, 1015
+	bgt r6, r7, .LBB23_36
+.LBB23_26:
+	sub r4, r4, r14
+	addi r6, r4, 2
+	addi r4, r0, 1016
+.LBB23_27:
+	add r7, r6, r0
+	addi r6, sp, 36
+	add r6, r6, r5
+	ldbu r6, r6+0
+	stb r3+0, r6
+	addi r5, r5, 1
+	addi r3, r3, 1
+	bge r5, r15, .LBB23_36
+.LBB23_28:
+	addi r6, r7, 1
+	blt r7, r4, .LBB23_27
+	jal r0, .LBB23_36
+.LBB23_29:
+	add r3, r7, r0
+.LBB23_30:
+	blt r15, r17, .LBB23_36
+.LBB23_31:
+	sub r4, r3, r14
+	bgt r4, r5, .LBB23_36
+.LBB23_32:
+	addi r4, r4, 1
+	addi r5, r0, 1016
+	add r6, r0, r0
 .LBB23_33:
-	addi r6, r6, 1
-	addi r7, r0, 1016
-	add r8, r0, r0
+	add r7, r3, r6
+	addi r8, sp, 36
+	add r8, r8, r6
+	ldbu r8, r8+0
+	stb r7+0, r8
+	addi r7, r6, 1
+	bge r7, r15, .LBB23_35
 .LBB23_34:
-	add r9, r3, r8
-	addi r10, sp, 36
-	add r10, r10, r8
-	ldbu r10, r10+0
-	stb r9+0, r10
-	addi r9, r8, 1
-	bge r9, r15, .LBB23_36
+	add r8, r4, r6
+	add r6, r7, r0
+	blt r8, r5, .LBB23_33
 .LBB23_35:
-	add r10, r6, r8
-	add r8, r9, r0
-	blt r10, r7, .LBB23_34
+	add r3, r3, r7
 .LBB23_36:
-	add r3, r3, r9
-.LBB23_37:
-	feq.d r4, r12, r4
-	xori r4, r4, 1
+	lui r4, %hi(.LCPI23_0)
+	addi r4, r4, %lo(.LCPI23_0)
+	ldw r7, r4+4
+	ldw r6, r4+0
+	feq.d r4, r12, r6
+	sub r1, r1, r19
 	sub r4, r0, r4
-	and r4, r19, r4
-	sub r7, r1, r4
+	and r4, r1, r4
+	xor r7, r1, r4
 	srai r1, r7, 31
 	xor r4, r7, r1
 	sub r5, r4, r1
@@ -3468,18 +3465,18 @@ fio_efmt:                               # @fio_efmt
 	ldw r4, r1+%lo(fio_e)
 	addi r1, r0, 100
 	sltu r6, r5, r1
-	bne r4, r0, .LBB23_40
-.LBB23_38:
+	bne r4, r0, .LBB23_39
+.LBB23_37:
 	addi r1, r5, -100
 	addi r8, r0, 900
-	bgeu r1, r8, .LBB23_40
-.LBB23_39:
+	bgeu r1, r8, .LBB23_39
+.LBB23_38:
 	add r1, r3, r0
-	jal r0, .LBB23_41
-.LBB23_40:
+	jal r0, .LBB23_40
+.LBB23_39:
 	addi r1, r3, 1
 	stb r3+0, r11
-.LBB23_41:
+.LBB23_40:
 	xori r6, r6, 3
 	slt r3, r7, r18
 	sub r3, r0, r3
@@ -3491,7 +3488,7 @@ fio_efmt:                               # @fio_efmt
 	addi r8, r0, 10
 	addi r9, r0, 14
 	add r3, r0, r0
-.LBB23_42:
+.LBB23_41:
 	add r10, r3, r0
 	mulhu r3, r5, r7
 	srli lr, r3, 3
@@ -3503,11 +3500,11 @@ fio_efmt:                               # @fio_efmt
 	addi r12, r13, 37
 	add r12, r12, r10
 	stb r12+0, r11
-	bltu r5, r8, .LBB23_44
-.LBB23_43:
+	bltu r5, r8, .LBB23_43
+.LBB23_42:
 	add r5, lr, r0
-	bltu r10, r9, .LBB23_42
-.LBB23_44:
+	bltu r10, r9, .LBB23_41
+.LBB23_43:
 	sgt r5, r4, r18
 	addi r7, r0, 15
 	slt r7, r4, r7
@@ -3521,32 +3518,32 @@ fio_efmt:                               # @fio_efmt
 	xor r4, r6, r4
 	addi r6, sp, 2047
 	addi r5, r6, 37
-	bge r3, r4, .LBB23_48
-.LBB23_45:
+	bge r3, r4, .LBB23_47
+.LBB23_44:
 	add r5, r5, r3
 	addi r6, r0, 48
 	add r7, r4, r0
-.LBB23_46:
+.LBB23_45:
 	stb r5+0, r6
 	addi r5, r5, 1
 	addi r7, r7, -1
-	bne r3, r7, .LBB23_46
-.LBB23_47:
+	bne r3, r7, .LBB23_45
+.LBB23_46:
 	add r3, r4, r0
-.LBB23_48:
+.LBB23_47:
 	addi r1, r1, 1
 	addi r5, sp, 2047
 	addi r4, r5, 37
 	addi r4, r4, -1
-.LBB23_49:
+.LBB23_48:
 	add r5, r3, r0
 	addi r3, r3, -1
 	add r6, r4, r5
 	ldbu r6, r6+0
 	stb r1+0, r6
 	addi r1, r1, 1
-	bgt r5, r17, .LBB23_49
-.LBB23_50:
+	bgt r5, r17, .LBB23_48
+.LBB23_49:
 	stb r1+0, r0
 	addi r1, sp, 2047
 	ldw r21, r1+53
@@ -3564,7 +3561,7 @@ fio_efmt:                               # @fio_efmt
 	addi sp, sp, 2047
 	addi sp, sp, 97
 	jalr r0, r31, 0
-.LBB23_51:
+.LBB23_50:
 	jal r31, fio_flush_line
 	lui r1, %hi(stderr)
 	ldw r3, r1+%lo(stderr)
@@ -23598,5 +23595,5 @@ f77_rng:
 	.word	.L.str.115
 	.size	.Lswitch.table.fio_fmt_use, 72
 
-	.ident	"clang version 24.0.0git (https://github.com/llvm/llvm-project.git 77f07727152e39f179dfe39786aa3bcae0860790)"
+	.ident	"clang version 24.0.0git (https://github.com/llvm/llvm-project.git 4b9d90771abd6de947511c99e3d48939a830c7ea)"
 	.section	".note.GNU-stack","",@progbits

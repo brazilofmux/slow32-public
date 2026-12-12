@@ -2,12 +2,12 @@ add_llvm_component_group(SLOW32)
 
 set(LLVM_TARGET_DEFINITIONS SLOW32.td)
 
-tablegen(LLVM SLOW32GenRegisterInfo.inc -gen-register-info)
-tablegen(LLVM SLOW32GenInstrInfo.inc -gen-instr-info)
-tablegen(LLVM SLOW32GenAsmWriter.inc -gen-asm-writer)
-tablegen(LLVM SLOW32GenDAGISel.inc -gen-dag-isel)
-tablegen(LLVM SLOW32GenCallingConv.inc -gen-callingconv)
-tablegen(LLVM SLOW32GenSubtargetInfo.inc -gen-subtarget)
+llvm_tablegen(SLOW32GenRegisterInfo.inc -gen-register-info)
+llvm_tablegen(SLOW32GenInstrInfo.inc -gen-instr-info)
+llvm_tablegen(SLOW32GenAsmWriter.inc -gen-asm-writer)
+llvm_tablegen(SLOW32GenDAGISel.inc -gen-dag-isel)
+llvm_tablegen(SLOW32GenCallingConv.inc -gen-callingconv)
+llvm_tablegen(SLOW32GenSubtargetInfo.inc -gen-subtarget)
 
 add_public_tablegen_target(SLOW32CommonTableGen)
 

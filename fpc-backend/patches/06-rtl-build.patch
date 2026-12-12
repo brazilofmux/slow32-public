@@ -32,7 +32,7 @@ index b7fd07602b..8af8c54afb 100644
  linux_all:
  	$(MAKE) -C linux all
 diff --git a/rtl/embedded/Makefile b/rtl/embedded/Makefile
-index 450de4dd30..255c31f34d 100644
+index 9ac884fee2..0421a3721b 100644
 --- a/rtl/embedded/Makefile
 +++ b/rtl/embedded/Makefile
 @@ -2,7 +2,7 @@
@@ -44,7 +44,7 @@ index 450de4dd30..255c31f34d 100644
  BSDs = freebsd netbsd openbsd darwin dragonfly
  UNIXs = linux $(BSDs) solaris qnx haiku aix
  LIMIT83fs = go32v2 os2 emx watcom msdos win16 atari human68k
-@@ -1211,6 +1211,9 @@ endif
+@@ -1215,6 +1215,9 @@ endif
  ifeq ($(CPU_OS_TARGET),z80-embedded)
  override TARGET_UNITS+=$(SYSTEMUNIT) $(CPU_UNITS) $(UUCHARUNIT) $(OBJPASUNIT) $(ISO7185UNIT) $(EXTPASUNIT) $(HEAPMGRUNIT) $(CONSOLEIOUNIT) $(CPU_SPECIFIC_COMMON_UNITS) $(STRINGSUNIT) $(SORTBASEUNIT) $(DOSUNIT) $(CTYPESUNIT) $(CHARSETUNIT) $(CPALLUNIT) $(SYSCONSTUNIT)
  endif
@@ -54,7 +54,7 @@ index 450de4dd30..255c31f34d 100644
  ifeq ($(CPU_OS_TARGET),i386-embedded)
  override TARGET_LOADERS+=$(LOADERS)
  endif
-@@ -1262,6 +1265,9 @@ endif
+@@ -1266,6 +1269,9 @@ endif
  ifeq ($(CPU_OS_TARGET),z80-embedded)
  override TARGET_LOADERS+=$(LOADERS)
  endif
@@ -64,7 +64,7 @@ index 450de4dd30..255c31f34d 100644
  override INSTALL_FPCPACKAGE=y y
  ifeq ($(CPU_OS_TARGET),i386-embedded)
  override COMPILER_INCLUDEDIR+=$(INC) $(PROCINC) $(ARCH)
-@@ -1314,6 +1320,9 @@ endif
+@@ -1318,6 +1324,9 @@ endif
  ifeq ($(CPU_OS_TARGET),z80-embedded)
  override COMPILER_INCLUDEDIR+=$(INC) $(PROCINC) $(ARCH)
  endif
@@ -74,7 +74,7 @@ index 450de4dd30..255c31f34d 100644
  ifeq ($(CPU_OS_TARGET),i386-embedded)
  override COMPILER_SOURCEDIR+=$(INC) $(PROCINC) $(COMMON) $(ARCH)
  endif
-@@ -1365,6 +1374,9 @@ endif
+@@ -1369,6 +1378,9 @@ endif
  ifeq ($(CPU_OS_TARGET),z80-embedded)
  override COMPILER_SOURCEDIR+=$(INC) $(PROCINC) $(COMMON) $(ARCH)
  endif
@@ -85,7 +85,7 @@ index 450de4dd30..255c31f34d 100644
  override UNITSDIR+=$(REQUIRE_UNITSDIR)
  endif
 diff --git a/rtl/embedded/Makefile.fpc b/rtl/embedded/Makefile.fpc
-index e83cd4eabb..f3ca421b20 100644
+index 4363ee9a48..89ac962e9d 100644
 --- a/rtl/embedded/Makefile.fpc
 +++ b/rtl/embedded/Makefile.fpc
 @@ -296,6 +296,11 @@ $(error No CPUs enabled for given SUBARCH, pass either a SUBARCH or set CPU_UNIT

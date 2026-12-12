@@ -30,8 +30,15 @@ extern uint32_t __udivsi3(uint32_t n, uint32_t d);
 uint32_t __umodsi3(uint32_t n, uint32_t d) {
     if (d == 0)
         return n; // match compiler-rt semantics
-    if ((int32_t)(n | d) >= 0)
-        return (uint32_t)((int32_t)n % (int32_t)d);   // the hardware REM serves
+    if ((int32_t)(n | d) >= 0) {
+        /* The hardware REM serves, and is named: written as a signed %,
+         * LLVM (since 2026-12) knows from the test above that both are
+         * non-negative, makes it an unsigned rem, and lowers that by
+         * calling this function. */
+        uint32_t r;
+        __asm__("rem %0, %1, %2" : "=r"(r) : "r"(n), "r"(d));
+        return r;
+    }
     uint32_t q = __udivsi3(n, d);
     return n - q * d;
 }

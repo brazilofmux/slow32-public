@@ -20,7 +20,7 @@ FROM alpine:3.21 AS build
 RUN apk add --no-cache build-base cmake ninja python3 linux-headers patch
 
 WORKDIR /build
-ARG LLVM_COMMIT=ac5d3955cd1931f71109caa8c026319ca69ca252
+ARG LLVM_COMMIT=058dc3571cffcca8bf8b60847ae74b09a2070f3d
 RUN wget -q https://github.com/llvm/llvm-project/archive/${LLVM_COMMIT}.zip -O llvm-project.zip && \
     unzip -q llvm-project.zip && \
     mv llvm-project-${LLVM_COMMIT} llvm-project && \

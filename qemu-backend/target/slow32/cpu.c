@@ -544,7 +544,6 @@ static const TCGCPUOps slow32_tcg_ops = {
 #ifndef CONFIG_USER_ONLY
     .tlb_fill = slow32_cpu_tlb_fill,
     .cpu_exec_interrupt = slow32_cpu_exec_interrupt,
-    .cpu_exec_halt = slow32_cpu_has_work,
     .cpu_exec_reset = cpu_reset,
     .do_interrupt = slow32_cpu_do_interrupt,
 #endif

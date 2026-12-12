@@ -1,11 +1,11 @@
 diff --git a/llvm/CMakeLists.txt b/llvm/CMakeLists.txt
-index 5dd8797b5067..cab721c2cd59 100644
+index 030aa7e8d9ba..c2f3ef6f0b08 100644
 --- a/llvm/CMakeLists.txt
 +++ b/llvm/CMakeLists.txt
-@@ -589,6 +589,7 @@ set(LLVM_ALL_EXPERIMENTAL_TARGETS
-   ARC
+@@ -575,6 +575,7 @@ set(LLVM_ALL_EXPERIMENTAL_TARGETS
    CSKY
    M68k
+   PISA
 +  SLOW32
    Xtensa
  )

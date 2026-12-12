@@ -479,8 +479,8 @@ void HELPER(slow32_native_math)(CPUSlow32State *env, uint32_t index)
         uint32_t guest_ptr = r[5];
         uint64_t ibits;
         memcpy(&ibits, &ipart, 8);
-        cpu_stl_data_ra(env, guest_ptr, (uint32_t)ibits, ra);
-        cpu_stl_data_ra(env, guest_ptr + 4, (uint32_t)(ibits >> 32), ra);
+        cpu_stl_le_data_ra(env, guest_ptr, (uint32_t)ibits, ra);
+        cpu_stl_le_data_ra(env, guest_ptr + 4, (uint32_t)(ibits >> 32), ra);
         break;
     }
     case SLOW32_SIG_F64_F64_IPTR: {
@@ -497,7 +497,7 @@ void HELPER(slow32_native_math)(CPUSlow32State *env, uint32_t index)
         r[2] = (uint32_t)(rbits >> 32);
         /* Write exponent to guest memory at address in r5 */
         uint32_t guest_ptr = r[5];
-        cpu_stl_data_ra(env, guest_ptr, (uint32_t)exp_val, ra);
+        cpu_stl_le_data_ra(env, guest_ptr, (uint32_t)exp_val, ra);
         break;
     }
     case SLOW32_SIG_F32_F32_FPTR: {
@@ -512,7 +512,7 @@ void HELPER(slow32_native_math)(CPUSlow32State *env, uint32_t index)
         uint32_t guest_ptr = r[4];
         uint32_t ibits;
         memcpy(&ibits, &ipart, 4);
-        cpu_stl_data_ra(env, guest_ptr, ibits, ra);
+        cpu_stl_le_data_ra(env, guest_ptr, ibits, ra);
         break;
     }
     case SLOW32_SIG_F32_F32_IPTR: {
@@ -525,7 +525,7 @@ void HELPER(slow32_native_math)(CPUSlow32State *env, uint32_t index)
         memcpy(&r[1], &res, 4);
         /* Write exponent to guest memory at address in r4 */
         uint32_t guest_ptr = r[4];
-        cpu_stl_data_ra(env, guest_ptr, (uint32_t)exp_val, ra);
+        cpu_stl_le_data_ra(env, guest_ptr, (uint32_t)exp_val, ra);
         break;
     }
     case SLOW32_SIG_I32_F64: {
