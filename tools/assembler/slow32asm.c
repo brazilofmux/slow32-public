@@ -2668,7 +2668,8 @@ static bool assemble_line(assembler_t *as, char *line) {
             // ADDI sign-extends the low 12 bits, so compensate in the upper:
             // if bit 11 of the low part is set, add 1 to upper to cancel
             // the sign extension.
-            uint32_t lower = imm & 0xFFF;
+            /* the low 12 bits as ADDI takes them, -2048 to 2047 */
+            int32_t lower = (int32_t)((uint32_t)imm << 20) >> 20;
             uint32_t upper = (((uint32_t)imm + 0x800) >> 12) & 0xFFFFF;
 
             // LUI rd, upper

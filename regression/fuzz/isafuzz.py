@@ -74,6 +74,7 @@ R_OPS = ['add', 'sub', 'xor', 'or', 'and', 'sll', 'srl', 'sra', 'slt', 'sltu', '
 I_SIGNED = ['addi', 'slti']
 I_UNSIGNED = ['ori', 'andi', 'xori', 'sltiu']
 I_SHIFT = ['slli', 'srli', 'srai']
+SHIFT_OP = {'slli': 0x13, 'srli': 0x14, 'srai': 0x15}
 LOADS = ['ldb', 'ldh', 'ldw', 'ldbu', 'ldhu']
 STORES = ['stb', 'sth', 'stw']
 BRANCHES = ['beq', 'bne', 'blt', 'bge', 'bltu', 'bgeu']
@@ -150,9 +151,16 @@ class Gen:
             return ('i', '%s r%d, r%d, %d' % (op, self.reg(True), self.reg(),
                                                r.choice([0, 1, 0x7ff, 0x800, 0xfff, r.randrange(4096)])))
         if c < 0.54:
-            # the shift amount is imm & 31, and the immediate is 12 bits signed
-            return ('i', '%s r%d, r%d, %d' % (r.choice(I_SHIFT), self.reg(True), self.reg(),
-                                               r.choice([0, 1, 31, 32, 33, -1, r.randrange(-2048, 2048)])))
+            # the shift amount is imm & 31, and the immediate is 12 bits
+            # signed; the assemblers take 0 to 31 only, so a field outside
+            # that is written as the instruction's word
+            op = r.choice(I_SHIFT)
+            rd, rs1 = self.reg(True), self.reg()
+            amt = r.choice([0, 1, 31, 32, 33, -1, r.randrange(-2048, 2048)])
+            if 0 <= amt <= 31:
+                return ('i', '%s r%d, r%d, %d' % (op, rd, rs1, amt))
+            word = SHIFT_OP[op] | rd << 7 | rs1 << 15 | (amt & 0xfff) << 20
+            return ('i', '.word 0x%08x   # %s r%d, r%d, %d' % (word, op, rd, rs1, amt))
         if c < 0.57:
             return ('i', 'lui r%d, %d' % (self.reg(True), r.randrange(1 << 20)))
         if c < 0.70:
