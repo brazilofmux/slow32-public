@@ -273,3 +273,6 @@ islisp/out/
 sbc/tests/native/CHTB.TMP
 sbc/tests/native/CHTC.TMP
 /flang/out/
+
+# The manuals, built by scripts/manual.py
+/out/manuals/

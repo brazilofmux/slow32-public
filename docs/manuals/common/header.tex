@@ -1,0 +1,10 @@
+% The PDF's additions to pandoc's LaTeX template (scripts/manual.py).
+% Code is not broken across lines (the container has no fvextra):
+% scripts/manual.py check holds every line of a code block to 72
+% columns, which the page holds.
+\usepackage{xurl}
+% Tables of instructions and fields want a little more room between rows.
+\renewcommand{\arraystretch}{1.15}
+% No widows or orphans.
+\widowpenalty=10000
+\clubpenalty=10000

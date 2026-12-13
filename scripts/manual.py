@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""manual.py -- the SLOW-32 manuals (docs/manuals/NAME): their examples
+held to the toolchain, and the books made from their chapters.
+
+    python3 -I scripts/manual.py check NAME [--engines]
+    python3 -I scripts/manual.py build NAME [html|pdf|all]
+    python3 -I scripts/manual.py list
+
+A manual is docs/manuals/NAME: manual.yaml (title, subtitle, status,
+then `chapters:` and a `- file.md` line for each, in order) and the
+chapters.  docs/manuals/common holds what every manual shares: the
+PDF's LaTeX additions (header.tex) and the HTML's style (manual.css).
+
+An example is a fenced code block whose first class names its
+language, `asm` (SLOW-32 assembly) or `c`; what it must do is in its
+other classes and attributes:
+
+    ```{.asm .assemble}     assembles, no message
+    ```{.asm .refuse expect="unknown instruction"}
+                            the assembler refuses it, with that text
+    ```{.asm .run}          assembled, linked and run on the reference
+                            interpreter; the ```{.output}``` block after
+                            it is what it must write (a ```{.input}```
+                            block between them is its standard input)
+    ```{.c .run}            the same, compiled by clang for SLOW-32
+    ```{.asm}               a fragment: shown, not assembled
+
+Attributes of a .run example: status="N", the exit status it must
+end with (0 if not given); stderr="text", text its standard error
+must hold (a fault's diagnostic); args="a b", its arguments.  An
+assembly example that defines _start is linked alone, as the machine
+sees it; any other is linked after crt0 with the C library
+(libc_mmio, libs32) and a host-interface window, as compilers link.
+
+`check` also holds every line of a code block to 72 columns, which is
+what the PDF's page holds.  With --engines every .run example also
+runs on slow32-fast and slow32-dbt (and qemu-system-slow32 when it is
+built) and must do there exactly what it does on the reference.
+
+`build` writes out/manuals/NAME/NAME.md (the chapters joined, the
+commit in the title block), NAME.html by the host's pandoc, and
+NAME.pdf by pandoc and xelatex in a container (podman, the image
+localhost/pandoc, --network=none; no TeX on the host).
+"""
+import os, re, shutil, subprocess, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MANUALS = os.path.join(ROOT, 'docs', 'manuals')
+COMMON = os.path.join(MANUALS, 'common')
+AS = os.path.join(ROOT, 'tools', 'assembler', 'slow32asm')
+LD = os.path.join(ROOT, 'tools', 'linker', 's32-ld')
+RT = os.path.join(ROOT, 'runtime')
+CLANG = os.environ.get('CLANG', os.path.expanduser('~/llvm-project/build/bin/clang'))
+ENGINES = {
+    'slow32': os.path.join(ROOT, 'tools', 'emulator', 'slow32'),
+    'slow32-fast': os.path.join(ROOT, 'tools', 'emulator', 'slow32-fast'),
+    'slow32-dbt': os.path.join(ROOT, 'tools', 'dbt', 'slow32-dbt'),
+    'qemu': os.path.expanduser('~/qemu/build/qemu-system-slow32'),
+}
+
+
+def config(name):
+    """manual.yaml: `key: value` lines and a `chapters:` list (the
+    standard library only: no YAML module)."""
+    meta, chapters, inlist = {}, [], False
+    for line in open(os.path.join(MANUALS, name, 'manual.yaml'), encoding='utf-8'):
+        line = line.rstrip('\n')
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        if line.startswith('chapters:'):
+            inlist = True
+            continue
+        if inlist and line.lstrip().startswith('- '):
+            chapters.append(line.lstrip()[2:].split('#')[0].strip())
+            continue
+        inlist = False
+        k, _, v = line.partition(':')
+        meta[k.strip()] = v.strip().strip('"')
+    return meta, chapters
+
+
+FENCE = re.compile(r'^```\{([^}]*)\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
+CODE = re.compile(r'^```[^\n]*\n(.*?)^```[ \t]*$', re.M | re.S)
+ATTR = re.compile(r'(\.[\w-]+)|(#[\w-]+)|([\w-]+)="([^"]*)"')
+INPUT = re.compile(r'\s*```\{\.input\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
+OUTPUT = re.compile(r'\s*```\{\.output\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
+
+
+def long_lines(text):
+    for m in CODE.finditer(text):
+        first = text.count('\n', 0, m.start(1)) + 1
+        for i, l in enumerate(m.group(1).split('\n')):
+            if len(l) > 72:
+                yield first + i
+
+
+def examples(text):
+    """(line, language, classes, attributes, body, input, output)."""
+    for m in FENCE.finditer(text):
+        classes, attrs = [], {}
+        for c, _, k, v in ATTR.findall(m.group(1)):
+            if c:
+                classes.append(c[1:])
+            elif k:
+                attrs[k] = v
+        if not classes or classes[0] not in ('asm', 'c'):
+            continue
+        line = text.count('\n', 0, m.start()) + 1
+        inp = out = None
+        if 'run' in classes:
+            im = INPUT.match(text, m.end())
+            om = OUTPUT.match(text, im.end() if im else m.end())
+            inp = im.group(1) if im else ''
+            out = om.group(1) if om else None
+        yield line, classes[0], classes[1:], attrs, m.group(2), inp, out
+
+
+def tool(argv, **kw):
+    return subprocess.run(argv, capture_output=True, text=True, **kw)
+
+
+def build_exe(d, lang, body):
+    """The example as d/ex.s32x: (ok, the messages)."""
+    exe = os.path.join(d, 'ex.s32x')
+    if lang == 'c':
+        src = os.path.join(d, 'ex.c')
+        open(src, 'w', encoding='utf-8').write(body)
+        r = tool([CLANG, '--target=slow32-unknown-none', '-O2', src, '-o', exe],
+                 env=dict(os.environ, SLOW32_HOME=ROOT))
+        return r.returncode == 0, r.stdout + r.stderr
+    src = os.path.join(d, 'ex.s')
+    obj = os.path.join(d, 'ex.s32o')
+    open(src, 'w', encoding='utf-8').write(body)
+    r = tool([AS, src, obj])
+    if r.returncode:
+        return False, r.stdout + r.stderr
+    if re.search(r'^\s*_start\s*:', body, re.M):
+        r = tool([LD, '-o', exe, obj])
+    else:
+        r = tool([LD, '--mmio', '64K', '-o', exe, os.path.join(RT, 'crt0.s32o'), obj,
+                  os.path.join(RT, 'libc_mmio.s32a'), os.path.join(RT, 'libs32.s32a')])
+    return r.returncode == 0, r.stdout + r.stderr
+
+
+# The engines' own lines around a program's output (their banners and
+# statistics), as regression/run-differential.sh strips them; what is
+# left, trailing blank lines aside, must agree between engines.
+BANNER = re.compile(r'^(Starting execution|MMIO enabled|HALT at|Program halted|Exit code:|'
+                    r'Instructions executed|Simulated cycles:|Wall time:|Performance:|'
+                    r'Cycles:|slow32: native intrinsics detected:|slow32: math intercepts:|'
+                    r'  mem[a-z]*: +0x[0-9a-f]*$|  strlen: +0x[0-9a-f]*$)|instructions/second')
+
+
+def program_output(text):
+    lines = [l for l in text.replace('\r\n', '\n').split('\n') if not BANNER.search(l)]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
+
+
+def run_on(engine, exe, inp, args):
+    argv = [ENGINES[engine]]
+    if engine == 'qemu':
+        # qemu takes no guest arguments (run-differential.sh skips it)
+        if args:
+            return None
+        argv += ['-machine', 'slow32-tcg', '-nographic', '-monitor', 'none', '-kernel', exe]
+    else:
+        if engine == 'slow32':
+            argv.append('-q')
+        argv.append(exe)
+        if args:
+            argv += ['--'] + args.split() if engine == 'slow32' else args.split()
+    r = subprocess.run(argv, input=inp, capture_output=True, text=True, timeout=60)
+    return r.returncode, r.stdout, r.stderr
+
+
+def check(name, engines):
+    meta, chapters = config(name)
+    n = bad = 0
+    for ch in chapters:
+        text = open(os.path.join(MANUALS, name, ch), encoding='utf-8').read()
+        for line in long_lines(text):
+            bad += 1
+            print(f'FAIL {ch}:{line}: a line of code past 72 columns')
+        for line, lang, cls, attrs, body, inp, out in examples(text):
+            kinds = [c for c in cls if c in ('assemble', 'refuse', 'run')]
+            if not kinds:
+                continue
+            where = f'{ch}:{line}'
+            n += 1
+            why = None
+            with tempfile.TemporaryDirectory() as d:
+                if kinds[0] in ('assemble', 'refuse'):
+                    src = os.path.join(d, 'ex.s')
+                    open(src, 'w', encoding='utf-8').write(body)
+                    r = tool([AS, src, os.path.join(d, 'ex.s32o')])
+                    msg = r.stdout + r.stderr
+                if kinds[0] == 'assemble':
+                    if r.returncode:
+                        why = f'expected it to assemble: {msg.strip()[:200]}'
+                elif kinds[0] == 'refuse':
+                    if r.returncode == 0 or attrs.get('expect', '') not in msg:
+                        why = f'expected a refusal with "{attrs.get("expect", "")}", ' \
+                              f'got rc {r.returncode}: {msg.strip()[:200]}'
+                else:
+                    if out is None:
+                        why = 'a .run example with no {.output} block after it'
+                    else:
+                        ok, msg = build_exe(d, lang, body)
+                        if not ok:
+                            why = f'does not build: {msg.strip()[:300]}'
+                        else:
+                            why = judge(os.path.join(d, 'ex.s32x'), attrs, inp, out, engines)
+            if why:
+                bad += 1
+                print(f'FAIL {where}: {why}')
+    print(f'manual {name}: {n} examples, {bad} failures')
+    return bad == 0
+
+
+def judge(exe, attrs, inp, out, engines):
+    want_rc = int(attrs.get('status', '0'))
+    rc, so, se = run_on('slow32', exe, inp, attrs.get('args'))
+    if so != out:
+        return 'output differs:\n' + ''.join(f'   got | {l}\n' for l in so.split('\n')) + \
+               ''.join(f'  want | {l}\n' for l in out.split('\n'))
+    if rc != want_rc:
+        return f'exit status {rc}, not {want_rc} ({se.strip()[:200]})'
+    if attrs.get('stderr', '') not in se:
+        return f'standard error lacks "{attrs["stderr"]}": {se.strip()[:200]}'
+    if engines:
+        for e in ('slow32-fast', 'slow32-dbt', 'qemu'):
+            if not os.path.exists(ENGINES[e]):
+                continue
+            got = run_on(e, exe, inp, attrs.get('args'))
+            if got is None:
+                continue
+            rc2, so2, _ = got
+            if rc2 != rc or program_output(so2) != program_output(so):
+                return f'{e} differs from the reference: status {rc2}, output {so2[:200]!r}'
+    return None
+
+
+def assemble(name):
+    meta, chapters = config(name)
+    out = os.path.join(ROOT, 'out', 'manuals', name)
+    os.makedirs(out, exist_ok=True)
+    commit = tool(['git', '-C', ROOT, 'log', '-1', '--format=%h %cs']).stdout.split()
+    head = ['---']
+    for k in ('title', 'subtitle', 'author'):
+        if k in meta:
+            head.append(f'{k}: "{meta[k]}"')
+    if commit:
+        head.append(f'date: "{meta.get("status", "")} -- from {commit[0]}, {commit[1]}"')
+    head.append('---\n')
+    parts = ['\n'.join(head)]
+    for ch in chapters:
+        text = open(os.path.join(MANUALS, name, ch), encoding='utf-8').read().rstrip('\n') + '\n'
+        # what an example reads and writes, labelled as such in the book
+        text = re.sub(r'^```\{\.input\}', '\n*Input:*\n\n```{.input}', text, flags=re.M)
+        text = re.sub(r'^```\{\.output\}', '\n*Output:*\n\n```{.output}', text, flags=re.M)
+        parts.append(text)
+    md = os.path.join(out, name + '.md')
+    open(md, 'w', encoding='utf-8').write('\n'.join(parts))
+    return md, out
+
+
+def build(name, what):
+    md, out = assemble(name)
+    common = ['-f', 'markdown', '--toc', '--toc-depth=2', '--number-sections']
+    if what in ('html', 'all'):
+        r = subprocess.run(['pandoc'] + common + [
+            '-s', '--embed-resources', '--css', os.path.join(COMMON, 'manual.css'),
+            md, '-o', os.path.join(out, name + '.html')])
+        if r.returncode:
+            sys.exit('manual: pandoc (html) failed')
+        print(f'manual: {os.path.relpath(os.path.join(out, name + ".html"), ROOT)}')
+    if what in ('pdf', 'all'):
+        rel = lambda p: os.path.relpath(p, ROOT)
+        r = subprocess.run(['podman', 'run', '--rm', '--network=none',
+                            '-v', f'{ROOT}:/data', '-w', '/data', 'localhost/pandoc'] + common + [
+            '--pdf-engine=xelatex',
+            '-V', 'documentclass=report', '-V', 'papersize=letter',
+            '-V', 'geometry=margin=1in', '-V', 'fontsize=10pt',
+            '-V', 'mainfont=DejaVu Serif', '-V', 'sansfont=DejaVu Sans',
+            '-V', 'monofont=DejaVu Sans Mono', '-V', 'monofontoptions=Scale=0.85',
+            '-V', 'colorlinks=true',
+            '--include-in-header', rel(os.path.join(COMMON, 'header.tex')),
+            rel(md), '-o', rel(os.path.join(out, name + '.pdf'))])
+        if r.returncode:
+            sys.exit('manual: pandoc (pdf, in the container) failed')
+        print(f'manual: {os.path.relpath(os.path.join(out, name + ".pdf"), ROOT)}')
+
+
+def manuals():
+    return sorted(d for d in os.listdir(MANUALS)
+                  if os.path.exists(os.path.join(MANUALS, d, 'manual.yaml')))
+
+
+def main():
+    a = sys.argv[1:]
+    if not a:
+        sys.exit(__doc__)
+    if a[0] == 'list':
+        for m in manuals():
+            print(m, '--', config(m)[0].get('title', ''))
+        return
+    if len(a) < 2 or a[1] not in manuals():
+        sys.exit(f'manual: which manual?  ({", ".join(manuals())})')
+    if a[0] == 'check':
+        sys.exit(0 if check(a[1], '--engines' in a[2:]) else 1)
+    if a[0] == 'build':
+        build(a[1], a[2] if len(a) > 2 else 'all')
+        return
+    sys.exit(__doc__)
+
+
+if __name__ == '__main__':
+    main()
