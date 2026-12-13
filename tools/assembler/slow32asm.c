@@ -1465,24 +1465,38 @@ static uint32_t encode_r(uint32_t op, int rd, int rs1, int rs2) {
     return op | (rd << 7) | (rs1 << 15) | (rs2 << 20);
 }
 
+/* Immediates that do not fit their field.  They were a warning, and the
+   instruction was assembled with the value cut to the field: addi 2048
+   became addi -2048, with the exit status 0.  Now each is an error,
+   counted here; the line is named, and the assembler fails. */
+static int imm_errors;
+
 static uint32_t encode_i(uint32_t op, int rd, int rs1, int imm) {
     int is_zero_extended =
         (op == 0x11) || /* ori */
         (op == 0x12) || /* andi */
         (op == 0x1E) || /* xori */
         (op == 0x17);   /* sltiu */
+    int is_shift = op == 0x13 || op == 0x14 || op == 0x15;
 
-    if (is_zero_extended) {
+    if (is_shift) {
+        if (imm < 0 || imm > 31) {
+            fprintf(stderr, "Error: shift amount %d is not 0 to 31\n", imm);
+            imm_errors++;
+        }
+    } else if (is_zero_extended) {
         if (imm < 0 || imm > 4095) {
             fprintf(stderr,
-                    "Warning: I-type immediate %d (0x%X) truncated to 12-bit unsigned range\n",
+                    "Error: immediate %d (0x%X) is not 0 to 4095 (12 bits, zero-extended)\n",
                     imm, imm);
+            imm_errors++;
         }
     } else {
         if (imm < -2048 || imm > 2047) {
             fprintf(stderr,
-                    "Warning: I-type immediate %d (0x%X) truncated to 12-bit signed range\n",
+                    "Error: immediate %d (0x%X) is not -2048 to 2047 (12 bits, signed)\n",
                     imm, imm);
+            imm_errors++;
         }
     }
     return op | (rd << 7) | (rs1 << 15) | ((imm & 0xFFF) << 20);
@@ -1490,7 +1504,9 @@ static uint32_t encode_i(uint32_t op, int rd, int rs1, int imm) {
 
 static uint32_t encode_s(uint32_t op, int rs1, int rs2, int imm) {
     if (imm < -2048 || imm > 2047) {
-        fprintf(stderr, "Warning: S-type immediate %d (0x%X) truncated to 12-bit signed range\n", imm, imm);
+        fprintf(stderr, "Error: offset %d (0x%X) is not -2048 to 2047 (12 bits, signed)\n",
+                imm, imm);
+        imm_errors++;
     }
     int imm_11_5 = (imm >> 5) & 0x7F;
     int imm_4_0 = imm & 0x1F;
@@ -3202,6 +3218,12 @@ static bool assemble_line(assembler_t *as, char *line) {
                 inst->symbol_addend = res.val;
                 inst->instruction = encode_u(inst->opcode, rd, 0);
             } else {
+                /* 20 bits: 0 to 0xFFFFF, or written signed */
+                if (res.val < -0x80000 || res.val > 0xFFFFF) {
+                    fprintf(stderr, "Error: lui value %d (0x%X) does not fit 20 bits\n",
+                            res.val, (unsigned)res.val);
+                    return false;
+                }
                 inst->instruction = encode_u(inst->opcode, rd, res.val);
             }
             break;
@@ -3930,8 +3952,9 @@ int main(int argc, char *argv[]) {
     int line_num = 0;
 
     while (getline(&line, &line_cap, input) != -1) {
+        int imm_before = imm_errors;
         line_num++;
-        if (!assemble_line(&as, line)) {
+        if (!assemble_line(&as, line) || imm_errors != imm_before) {
             fprintf(stderr, "Error at line %d: %.200s%s\n", line_num, line,
                     strlen(line) > 200 ? "..." : "");
             fclose(input);
@@ -4081,6 +4104,13 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    /* an immediate that did not fit, met after the lines were read
+       (a branch relaxed, a local symbol resolved): no object */
+    if (imm_errors) {
+        fprintf(stderr, "Error: %d immediate%s out of range\n", imm_errors,
+                imm_errors == 1 ? "" : "s");
+        return 1;
+    }
     int result = write_object_file(&as, output_file);
     free(as.instructions);
     free(as.labels);

@@ -298,7 +298,13 @@ static void disassemble_instruction(uint32_t addr, uint32_t inst) {
             if (opcode == 0x41) {  // jalr
                 printf("%s, %s, %d", get_reg_name(rd), get_reg_name(rs1), imm);
             } else if (opcode >= 0x30 && opcode <= 0x34) {  // loads
-                printf("%s, %s+%d", get_reg_name(rd), get_reg_name(rs1), imm);
+                printf("%s, %s%+d", get_reg_name(rd), get_reg_name(rs1), imm);
+            } else if (opcode == 0x11 || opcode == 0x12 || opcode == 0x1E ||
+                       opcode == 0x17) {
+                /* ori, andi, xori, sltiu zero-extend: 0xFFF is 4095, not
+                   -1, and printed signed it would not assemble back */
+                printf("%s, %s, %u", get_reg_name(rd), get_reg_name(rs1),
+                       (inst >> 20) & 0xFFF);
             } else {
                 printf("%s, %s, %d", get_reg_name(rd), get_reg_name(rs1), imm);
             }
@@ -309,7 +315,7 @@ static void disassemble_instruction(uint32_t addr, uint32_t inst) {
             int rs1 = extract_rs1(inst);
             int rs2 = extract_rs2(inst);
             int imm = extract_imm_s(inst);
-            printf("%s+%d, %s", get_reg_name(rs1), imm, get_reg_name(rs2));
+            printf("%s%+d, %s", get_reg_name(rs1), imm, get_reg_name(rs2));
             break;
         }
 
@@ -330,7 +336,7 @@ static void disassemble_instruction(uint32_t addr, uint32_t inst) {
         case FMT_U: {
             int rd = extract_rd(inst);
             int imm = extract_imm_u(inst);
-            printf("%s, 0x%x", get_reg_name(rd), imm >> 12);
+            printf("%s, 0x%x", get_reg_name(rd), (uint32_t)imm >> 12);
             break;
         }
 

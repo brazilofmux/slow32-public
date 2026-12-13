@@ -798,6 +798,30 @@ int enc_u(int op, int rd, int imm20) {
     return op | (rd << 7) | ((imm20 & 0xFFFFF) << 12);
 }
 
+/* An immediate written that its field cannot hold: 1, and said.  It was
+ * cut to the field without a word (addi 2048 became addi -2048), as the
+ * host assembler's was too.  The I-format immediates are 12 bits,
+ * signed but for ori, andi, xori and sltiu; a shift is 0 to 31; a store's
+ * offset is 12 bits signed (op 0x38-0x3A); lui's value is 20 bits. */
+int imm_bad(int op, int imm) {
+    int lo;
+    int hi;
+    lo = -2048;
+    hi = 2047;
+    if (op == 0x11 || op == 0x12 || op == 0x1E || op == 0x17) { lo = 0; hi = 4095; }
+    if (op == 0x13 || op == 0x14 || op == 0x15) { lo = 0; hi = 31; }
+    if (op == 0x20) { lo = -524288; hi = 1048575; }
+    if (imm >= lo && imm <= hi) return 0;
+    fputs("s32-as: immediate ", stderr);
+    fprintf(stderr, "%d", imm);
+    fputs(" does not fit its field (", stderr);
+    fprintf(stderr, "%d", lo);
+    fputs(" to ", stderr);
+    fprintf(stderr, "%d", hi);
+    fputs(")\n", stderr);
+    return 1;
+}
+
 int enc_j(int op, int rd, int imm) {
     int u;
     int w;
@@ -1268,6 +1292,7 @@ int handle(char *line) {
         else if (strcmp(tok[0], "ldbu") == 0 || strcmp(tok[0], "lbu") == 0) op = 0x33;
         else if (strcmp(tok[0], "ldhu") == 0 || strcmp(tok[0], "lhu") == 0) op = 0x34;
         else op = 0x41;
+        if (imm_bad(op, imm)) return -1;
         if (emit32(enc_i(op, rd, rs1, imm)) != 0) return -1;
         off = cur_off() - 4;
         if (has_lo) return add_reloc_ex(S32O_REL_LO12, off, sym, rel_add);
@@ -1311,6 +1336,7 @@ int handle(char *line) {
         if (strcmp(tok[0], "stw") == 0) op = 0x3A;
         else if (strcmp(tok[0], "sth") == 0) op = 0x39;
         else op = 0x38;
+        if (imm_bad(0x3A, imm)) return -1;
         if (emit32(enc_s(op, rs1, rs2, imm)) != 0) return -1;
         off = cur_off() - 4;
         if (has_lo) return add_reloc_ex(S32O_REL_LO12, off, sym, rel_add);
@@ -1368,6 +1394,7 @@ int handle(char *line) {
             } else return -1;
         }
         if (rd < 0 || !ok) return -1;
+        if (imm_bad(0x20, imm)) return -1;
         if (emit32(enc_u(0x20, rd, imm)) != 0) return -1;
         if (!has_hi && !has_pcrel_hi) return 0;
         off = cur_off() - 4;
