@@ -133,3 +133,14 @@ regression suite and the cross-engine differential agree, 17 KB and 64 KB
 strings assemble, and `regression/tests/asm-long-string` (a 20,000-
 character constant) fails on the old binary and passes on the new.
 
+
+### 14. No `.float` or `.double` directive (deferred, 2026-12-13)
+
+Neither assembler (this one nor the kit's `s32-as`) takes a
+floating-point constant in decimal; a program writes the encoding with
+`.word` or `.quad`, as every compiler does.  Found writing the machine
+manual's chapter on floating point, which documents it that way.
+Deferred by the user: correct decimal-to-binary conversion would add a
+good deal to both assemblers, and the compilers do not need it.  If it
+is done, both assemblers get it together, held to each other by
+`run-as-differential.sh`.
