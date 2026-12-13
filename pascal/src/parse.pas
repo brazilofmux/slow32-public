@@ -3297,6 +3297,23 @@ end;
 
 { write writeln new dispose read readln reset rewrite get put page pack
   unpack: codes 1 to 13 }
+{ halt's argument, the exit status, if it has one (0 if not), and the
+  call: Turbo's halt, and under E+ in ISO mode the era's (Pascal/VS,
+  Stanford Pascal: the step's return code) }
+procedure haltargs;
+var
+   x: item;
+begin
+   if sy = slparen then begin
+      getsym;
+      expression(x);
+      if host(x.typ) <> tint then error(30);
+      expect(srparen, 17)
+   end else
+      mkconst(x, tint, 0);
+   ghalt(x)
+end;
+
 procedure stdproc(code: integer);
 var
    x, y, f, b, s, ts: item;
@@ -3719,16 +3736,9 @@ begin
       if code = 41 then gsetelem('p7_sadd ', x, y)
       else gsetelem('p7_sdel ', x, y);
       expect(srparen, 17)
-   end else if code = 16 then begin    { halt [(code)] }
-      if sy = slparen then begin
-         getsym;
-         expression(x);
-         if host(x.typ) <> tint then error(30);
-         expect(srparen, 17)
-      end else
-         mkconst(x, tint, 0);
-      ghalt(x)
-   end else if code = 17 then          { exit: to the epilogue }
+   end else if code = 16 then          { halt [(code)] }
+      haltargs
+   else if code = 17 then          { exit: to the epilogue }
       gjump(exitlab[level])
    else if code = 18 then begin        { randomize }
       designator(randsym, x);
@@ -4146,6 +4156,11 @@ begin
       if found then begin
          selectors(x);
          assignto(x)
+      end else if not turbo and extend and isdirective('halt     ')
+                  and (lookup = 0) then begin
+         { E+: halt, unless the program has a halt of its own }
+         getsym;
+         haltargs
       end else begin
          s := declared;
          getsym;
@@ -6130,7 +6145,16 @@ begin { compiler }
    else if extend and isdirective('segment  ') then unitpart
    else programme;
 99:
-   gfinish(errors)
+   gfinish(errors);
+   { a failed compile leaves no assembler, and ends with the return
+     code 8 (IBM's for errors), so a make, a script or a job step can
+     tell.  The file is emptied rather than left half written: FPC's
+     halt does not write out what obj still holds }
+   (*$E+*)
+   if errors > 0 then begin
+      rewrite(obj);
+      halt(8)
+   end
 end;
 
 begin { p7 }

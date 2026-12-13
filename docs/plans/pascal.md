@@ -158,8 +158,10 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
     universe.  Building it with stage08 cc, so the kit can carry it, comes
     with the kit.
   - p7 stops at the first error, as Turbo Pascal does.  The listing goes to
-    `output`.  The assembly ends with `# p7: N errors`, which `compile.sh`
-    checks, because ISO 7185 has no way to set an exit status.
+    `output`.  The assembly ends with `# p7: 0 errors`, which `compile.sh`
+    checks.  Since 2026-12-13 a compile with an error ends with the exit
+    status 8 and an empty assembler file (`halt(8)` under `$E+`, below);
+    ISO 7185 itself has no way to set an exit status.
   - The default field widths are P5's: integer 11, boolean 5, char 1.
     Booleans print as `True` and `False`, P5's case.  The PAT golden is
     P5's.
@@ -365,6 +367,16 @@ domain where it is P4's.  The PAT's own header says "All rights reserved".
     to that name for the open that follows, through `gfname(f, s)`.  On
     SLOW-32 it is a host file (p7_fname, trailing blanks dropped); on
     S/370, a DD name.
+  - `halt` and `halt(n)` (2026-12-13), the era's way to set a step's
+    return code: the program ends there, through the generator's
+    `ghalt`, with n (0 if none) as its exit status.  It is the halt of
+    Turbo mode, known by its spelling where a statement begins and only
+    when nothing of the name is declared, so a program's own `halt`
+    stays its own.  p7 itself uses it: after `gfinish`, a compile with
+    errors empties its assembler file and ends `halt(8)` (IBM's code for
+    errors), so a make, a script or a job step can tell.  Emptied, not
+    left as it was: FPC's halt does not write out a file's buffer, and
+    the FPC build and the self-built p7 must leave the same bytes.
   - Names known outside must differ in their first `extlen` characters
     (31 here, 8 on S/370).
   - On SLOW-32 an exported or external routine is `p7e_name`, and the

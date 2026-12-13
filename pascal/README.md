@@ -54,8 +54,11 @@ by hand.  A `NAME.err` test must be refused with that message, and a
 
 Under `{$E+}` p7 also takes the extensions of the era's MVS Pascals:
 `otherwise` in `case`, `external` and `fortran` routines, `reset(f,
-name)` and `rewrite(f, name)`, and `segment` units (`compile.sh prog.pas prog.s32x unit.pas ...`).  Without it p7 is
+name)` and `rewrite(f, name)`, `halt(n)`, and `segment` units (`compile.sh prog.pas prog.s32x unit.pas ...`).  Without it p7 is
 strict ISO; the plan has the details.
+
+p7 ends with the exit status 8 when it finds an error in the program,
+0 when it finds none.
 
 Turbo Pascal (`docs/plans/turbo.md`): `compile.sh --tp prog.pas`
 compiles a program in Turbo mode.  It takes TP 5.5's language with its

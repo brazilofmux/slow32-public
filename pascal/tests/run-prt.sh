@@ -43,10 +43,11 @@ for src in "$ST"/iso7185prt*.pas; do
     esac
     rc=$?
     last="$(tail -1 "$WORK/t.s" 2>/dev/null)"
-    if [ $rc -ne 0 ] || ! grep -q '^# p7: [0-9]* errors$' <<< "$last"; then
-        got=P7CRASH
-    elif [ "$last" != "# p7: 0 errors" ]; then
+    # 8: p7 refused it (and left no assembler); 0: compiled
+    if [ $rc -eq 8 ] && grep -q '^p7: line [0-9]*: ' "$WORK/msg"; then
         got=REFUSED
+    elif [ $rc -ne 0 ] || [ "$last" != "# p7: 0 errors" ]; then
+        got=P7CRASH
     else
         if ! "$ROOT/tools/assembler/slow32asm" "$WORK/t.s" "$WORK/t.s32o" > /dev/null 2>&1 ||
            ! "$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 64M --heap-size 16M \
