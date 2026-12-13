@@ -43,13 +43,18 @@ done
 # Canonical form: everything that must match, nothing that need not.
 # Section OFFSETS are excluded (pure file layout); symbol and
 # relocation lines are sorted so ordering cannot cause a false failure.
+# .eh_frame is excluded too: the host assembler builds it from .cfi_
+# directives for C++ unwinding, and the self-hosted one ignores them by
+# design (docs/manuals/machine, chapter 8).  It came into view when the
+# self-hosted one stopped taking the colon in a .ident string for a
+# label and began to accept clang's output for runtime/debug_char.s.
 canon() {
     local obj="$1" out="$2"
     {
         echo "--sections--"
         "$DUMP" "$obj" 2>/dev/null | awk '
             /^Idx Name/{on=1;next} /^---/{next}
-            on && NF>=7 {print $2, $3, $4, $6, $7, $8}
+            on && NF>=7 && $2 != ".eh_frame" {print $2, $3, $4, $6, $7, $8}
             on && NF==0{exit}'
         echo "--symbols--"
         "$DUMP" "$obj" 2>/dev/null | awk '
@@ -58,11 +63,14 @@ canon() {
             on && NF==0{exit}' | sort
         echo "--relocs--"
         "$DUMP" "$obj" 2>/dev/null | awk '
+            /^Relocation section for/{eh = ($0 ~ /\.eh_frame/)}
             /^Offset +Type/{on=1;next} /^---/{next}
-            on && NF>=5 {print $1, $2, $4, $5}
+            on && NF>=5 && !eh {print $1, $2, $4, $5}
             on && NF==0{on=0}' | sort
         echo "--contents--"
-        "$DUMP" "$obj" 2>/dev/null | sed -n '/^Contents of section/,$p'
+        "$DUMP" "$obj" 2>/dev/null | sed -n '/^Contents of section/,$p' | awk '
+            /^Contents of section/{eh = ($0 ~ /\.eh_frame/)}
+            !eh && NF'
     } > "$out"
 }
 

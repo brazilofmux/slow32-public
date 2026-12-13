@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -187,7 +188,12 @@ static void scanner_next(scanner_t *s) {
                 s->curr.type = TOK_NUMBER;
                 s->p--;
                 char *end;
-                s->curr.val = (int32_t)strtol(s->p, &end, 0);
+                errno = 0;
+                long long v = strtoll(s->p, &end, 0);
+                /* 0 to 2^32-1 (a sign is its own token): wider used to be
+                   cut to its low word, `addi r1, r0, 0x100000005` an addi of 5 */
+                if (errno == ERANGE || v > 0xFFFFFFFFLL) s->curr.type = TOK_ERROR;
+                s->curr.val = (int32_t)(uint32_t)v;
                 s->p = end;
                 return;
             }
@@ -302,7 +308,7 @@ static bool parse_expression_all(const char *str, expr_result_t *res) {
     scanner_next(&s);
     if (s.curr.type == TOK_END) return false;
     if (!parse_expression(&s, res)) return false;
-    return true;
+    return s.curr.type == TOK_END;     /* `.word 12abc` is not 12 */
 }
 
 static int parse_immediate(const char *str) {
@@ -1496,14 +1502,16 @@ static int process_string_literal(assembler_t *as, const char *str) {
                 }
                 byte = (uint8_t)val;
             } else if (*p == 'x') {
-                // Hex escape \xHH
-                if (*(p+1) && *(p+2)) {
-                    char hex[3] = {*(p+1), *(p+2), '\0'};
-                    byte = (uint8_t)strtol(hex, NULL, 16);
-                    p += 3;
-                } else {
-                    return -1; // Invalid hex escape
-                }
+                /* \x and one or two hex digits.  It took the next two
+                   characters whatever they were: "\x4g" lost the g, and
+                   "\x4" its closing quote. */
+                p++;
+                if (!isxdigit((unsigned char)*p)) return -1;
+                int val = 0;
+                for (int k = 0; k < 2 && isxdigit((unsigned char)*p); k++, p++)
+                    val = val * 16 + (isdigit((unsigned char)*p) ? *p - '0'
+                                      : (tolower((unsigned char)*p) - 'a' + 10));
+                byte = (uint8_t)val;
             } else {
                 switch (*p) {
                     case 'a': byte = '\a'; break;  // alert/bell
@@ -2232,6 +2240,10 @@ static bool assemble_line(assembler_t *as, char *line) {
             for (int i = 1; i < num_tokens; i++) {
                 int hval;
                 if (!parse_data_immediate(tokens[i], ".half", &hval)) return false;
+                if (hval < -32768 || hval > 65535) {
+                    fprintf(stderr, ".half: %d does not fit a halfword (-32768 to 65535)\n", hval);
+                    return false;
+                }
                 uint16_t value = (uint16_t)hval;
                 // Store as two bytes in little-endian order
                 ensure_instruction_capacity(as, 2);
@@ -2404,6 +2416,10 @@ static bool assemble_line(assembler_t *as, char *line) {
                     // Process numeric byte
                     int bval;
                     if (!parse_data_immediate(tokens[i], ".byte", &bval)) return false;
+                    if (bval < -128 || bval > 255) {
+                        fprintf(stderr, ".byte: %d does not fit a byte (-128 to 255)\n", bval);
+                        return false;
+                    }
                     uint8_t byte = (uint8_t)bval;
                     ensure_instruction_capacity(as, 1);
                     as->instructions[as->num_instructions].instruction = byte | 0x80000000;
@@ -2487,13 +2503,30 @@ static bool assemble_line(assembler_t *as, char *line) {
         } else if (strcmp(tokens[0], ".quad") == 0 && num_tokens > 1) {
             // .quad - emit 64-bit values (as two 32-bit words, little-endian)
             for (int i = 1; i < num_tokens; i++) {
+                /* A number, -2^63 to 2^64-1, in any base, or a constant
+                   expression.  It read hex and decimal only (`.quad 017`
+                   was 17), stopped at the first stray character, wrote a
+                   symbol as 0 with no relocation, and saturated a value too
+                   wide. */
                 int64_t value = 0;
-                if (tokens[i][0] == '0' && tokens[i][1] == 'x') {
-                    value = strtoull(tokens[i] + 2, NULL, 16);
-                } else if (tokens[i][0] == '-') {
-                    value = strtoll(tokens[i], NULL, 10);
-                } else {
-                    value = strtoull(tokens[i], NULL, 10);
+                const char *t = tokens[i];
+                char *end;
+                errno = 0;
+                if (t[0] == '-') value = strtoll(t, &end, 0);
+                else value = (int64_t)strtoull(t[0] == '+' ? t + 1 : t, &end, 0);
+                if (end == t || *end != '\0') {
+                    expr_result_t res;
+                    label_t *k = NULL;
+                    if (!parse_expression_all(t, &res) || res.has_minus_symbol ||
+                        (res.has_symbol && !((k = find_label(as, res.symbol)) && k->is_defined &&
+                                             k->is_absolute))) {
+                        fprintf(stderr, ".quad: '%s' is not a number or a constant expression\n", t);
+                        return false;
+                    }
+                    value = (int32_t)(res.val + (k ? (int32_t)k->address : 0));
+                } else if (errno == ERANGE) {
+                    fprintf(stderr, ".quad: %s does not fit 64 bits\n", t);
+                    return false;
                 }
                 
                 // Low 32 bits

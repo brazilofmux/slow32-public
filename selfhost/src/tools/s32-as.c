@@ -175,11 +175,27 @@ char *trim(char *s) {
     return s;
 }
 
+/* A comment starts at a # outside a string: `.asciz "a#b"` was cut to
+   "a" without a word. */
 void strip_comment(char *s) {
+    int q;
+    q = 0;
     while (*s) {
-        if (*s == '#') { *s = 0; return; }
+        if (q && *s == '\\' && s[1] != 0) s = s + 1;
+        else if (*s == '"') q = !q;
+        else if (*s == '#' && !q) { *s = 0; return; }
         s = s + 1;
     }
+}
+
+/* The colon that ends a label: one before any string, so the colon in
+   `.ascii "x:y"` is not taken for one. */
+char *label_colon(char *s) {
+    while (*s && *s != '"') {
+        if (*s == ':') return s;
+        s = s + 1;
+    }
+    return 0;
 }
 
 /* A line's tokens, as many as it has.  This was an array of eight and
@@ -243,6 +259,9 @@ int parse_reg(char *s) {
  * above 2^31 assembled as 0x7FFFFFFF.)  A decimal, 0x hexadecimal or
  * 0 octal number with an optional sign; the value is taken modulo
  * 2^32, as the host assembler's (int32_t)strtol on a 64-bit long is. */
+/* Set when a number did not fit 32 bits; the data directives refuse it. */
+int g_num_wide;
+
 int as_word(char *s, char **end) {
     char *p;
     int neg;
@@ -250,6 +269,7 @@ int as_word(char *s, char **end) {
     int d;
     int any;
     unsigned int v;
+    unsigned int nv;
 
     p = s;
     neg = 0;
@@ -274,7 +294,9 @@ int as_word(char *s, char **end) {
         else if (*p >= 'A' && *p <= 'F') d = *p - 'A' + 10;
         else break;
         if (d >= base) break;
-        v = v * base + d;
+        nv = v * base + d;
+        if ((nv - d) / base != v) g_num_wide = 1;
+        v = nv;
         any = 1;
         p = p + 1;
     }
@@ -293,6 +315,120 @@ int parse_num(char *s, int *ok) {
     if (*s == 0 || *e != 0) { *ok = 0; return 0; }
     *ok = 1;
     return v;
+}
+
+/* A data value of `bytes` bytes: -2^(8n-1) to 2^(8n)-1, as signed or
+   unsigned.  It used to be cut to its low bytes without a word. */
+int data_fits(int v, int bytes) {
+    if (g_num_wide) return 0;
+    if (bytes == 1) return v >= -128 && v <= 255;
+    if (bytes == 2) return v >= -32768 && v <= 65535;
+    return 1;
+}
+
+int data_range_error(char *dir) {
+    fputs("s32-as: a value does not fit ", stderr);
+    fputs(dir, stderr);
+    fputc('\n', stderr);
+    return -1;
+}
+
+/* A plain number for .quad, all 64 bits of it: sign, then hex, octal or
+   decimal.  The low word is kept as two 16-bit halves so that no product
+   overflows.  Returns 1 and the two words, or 0 if s is not a number
+   (an expression is then the 32-bit path's) or does not fit. */
+int quad_num(char *s, int *lo, int *hi, int *wide) {
+    char *p;
+    int neg;
+    int base;
+    int d;
+    int a;
+    int b;
+    int t1;
+    int t2;
+    unsigned int h;
+    unsigned int nh;
+
+    p = s;
+    neg = 0;
+    *wide = 0;
+    if (*p == '-') { neg = 1; p = p + 1; }
+    else if (*p == '+') p = p + 1;
+    base = 10;
+    if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) { base = 16; p = p + 2; }
+    else if (p[0] == '0') base = 8;
+    if (*p == 0) return 0;
+    a = 0;
+    b = 0;
+    h = 0;
+    while (*p) {
+        if (*p >= '0' && *p <= '9') d = *p - '0';
+        else if (*p >= 'a' && *p <= 'f') d = *p - 'a' + 10;
+        else if (*p >= 'A' && *p <= 'F') d = *p - 'A' + 10;
+        else return 0;
+        if (d >= base) return 0;
+        t1 = b * base + d;
+        t2 = a * base + (t1 >> 16);
+        b = t1 & 0xFFFF;
+        a = t2 & 0xFFFF;
+        nh = h * base + (t2 >> 16);
+        if ((nh - (t2 >> 16)) / base != h) *wide = 1;
+        h = nh;
+        p = p + 1;
+    }
+    if (neg) {
+        /* two's complement of (h, a, b) */
+        b = (0 - b) & 0xFFFF;
+        a = (0xFFFF - a + (b == 0 ? 1 : 0)) & 0xFFFF;
+        if (b == 0 && a == 0) h = 0 - h;
+        else h = 0 - h - 1;
+    }
+    *lo = (a << 16) | b;
+    *hi = (int)h;
+    return 1;
+}
+
+/* One escape in a string, *pc at the character after the backslash, as
+   slow32asm takes them: \a \b \f \n \r \t \v \\ \", one to three
+   octal digits, \x and one or two hex digits; any other character is
+   itself.  Returns the byte, or -1 for \x with no digit. */
+int hexval(int c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+int str_escape(char **pc) {
+    char *c;
+    int v;
+    int k;
+    c = *pc;
+    if (*c >= '0' && *c <= '7') {
+        v = 0;
+        k = 0;
+        while (k < 3 && *c >= '0' && *c <= '7') { v = v * 8 + (*c - '0'); c = c + 1; k = k + 1; }
+        *pc = c;
+        return v & 255;
+    }
+    if (*c == 'x') {
+        c = c + 1;
+        if (hexval(*c) < 0) return -1;
+        v = hexval(*c);
+        c = c + 1;
+        if (hexval(*c) >= 0) { v = v * 16 + hexval(*c); c = c + 1; }
+        *pc = c;
+        return v;
+    }
+    *pc = c + 1;
+    if (*c == 'a') return 7;
+    if (*c == 'b') return 8;
+    if (*c == 'f') return 12;
+    if (*c == 'n') return 10;
+    if (*c == 'r') return 13;
+    if (*c == 't') return 9;
+    if (*c == 'v') return 11;
+    return *c & 255;
 }
 
 static void ex_skip(char *s, int *p) {
@@ -416,6 +552,7 @@ int parse_num_or_abs(char *s, int *ok) {
     int v;
     p = 0;
     *ok = 1;
+    g_num_wide = 0;
     v = ex_expr_abs(s, &p, ok);
     if (!*ok) return 0;
     ex_skip(s, &p);
@@ -681,8 +818,10 @@ int emit_byte_list(char *p) {
     while (1) {
         while (*p == ' ' || *p == '\t' || *p == ',') p = p + 1;
         if (*p == 0) return 0;
+        g_num_wide = 0;
         v = as_word(p, &e);
         if (e == p || (*e != 0 && *e != ',' && *e != ' ' && *e != '\t')) return -1;
+        if (!data_fits(v, 1)) return data_range_error(".byte");
         if (emit8(v & 255) != 0) return -1;
         p = e;
     }
@@ -694,8 +833,10 @@ int emit_word_list(char *p) {
     while (1) {
         while (*p == ' ' || *p == '\t' || *p == ',') p = p + 1;
         if (*p == 0) return 0;
+        g_num_wide = 0;
         v = as_word(p, &e);
         if (e == p || (*e != 0 && *e != ',' && *e != ' ' && *e != '\t')) return -1;
+        if (!data_fits(v, 4)) return data_range_error(".word");
         if (emit32(v) != 0) return -1;
         p = e;
     }
@@ -1033,11 +1174,17 @@ int handle(char *line) {
     line = trim(line);
     if (*line == 0) return 0;
 
-    c = strchr(line, ':');
+    c = label_colon(line);
     if (c) {
         *c = 0;
         li = get_lbl(trim(line));
         if (li < 0) return -1;
+        if (g_lbl_defd[li]) {
+            fputs("s32-as: label defined twice: ", stderr);
+            fputs(trim(line), stderr);
+            fputc('\n', stderr);
+            return -1;
+        }
         g_lbl_defd[li] = 1;
         g_lbl_sec[li] = g_sec;
         g_lbl_val[li] = cur_off();
@@ -1053,25 +1200,40 @@ int handle(char *line) {
     /* .word/.long handled in tokenized path for symbol relocation support */
     if (strncmp(line, ".asciz", 6) == 0 || strncmp(line, ".string", 7) == 0 || strncmp(line, ".ascii", 6) == 0) {
         int nul;
+        int more;
         nul = (strncmp(line, ".ascii", 6) == 0 && line[6] != 'z') ? 0 : 1;
         c = strchr(line, '"');
         if (!c) return -1;
-        c = c + 1;
-        while (*c && *c != '"') {
-            if (*c == '\\') {
-                c = c + 1;
-                if (*c == 'n') { if (emit8(10) != 0) return -1; }
-                else if (*c == 't') { if (emit8(9) != 0) return -1; }
-                else if (*c == '\\') { if (emit8(92) != 0) return -1; }
-                else if (*c == '"') { if (emit8(34) != 0) return -1; }
-                else if (*c == '0') { if (emit8(0) != 0) return -1; }
-                else { if (emit8(*c & 255) != 0) return -1; }
-            } else {
-                if (emit8(*c & 255) != 0) return -1;
-            }
+        /* one string or more, each its own: `.asciz "a", "b"` dropped the "b" */
+        more = 1;
+        while (more) {
             c = c + 1;
+            while (*c && *c != '"') {
+                if (*c == '\\' && c[1] != 0) {
+                    c = c + 1;
+                    v = str_escape(&c);
+                    if (v < 0) {
+                        fputs("s32-as: \\x with no hex digit\n", stderr);
+                        return -1;
+                    }
+                    if (emit8(v) != 0) return -1;
+                } else {
+                    if (emit8(*c & 255) != 0) return -1;
+                    c = c + 1;
+                }
+            }
+            if (*c != '"') return -1;
+            if (nul) { if (emit8(0) != 0) return -1; }
+            c = c + 1;
+            while (*c == ' ' || *c == '\t') c = c + 1;
+            more = 0;
+            if (*c == ',') {
+                c = c + 1;
+                while (*c == ' ' || *c == '\t') c = c + 1;
+                if (*c != '"') return -1;
+                more = 1;
+            } else if (*c != 0) return -1;
         }
-        if (nul) { if (emit8(0) != 0) return -1; }
         return 0;
     }
 
@@ -1112,6 +1274,7 @@ int handle(char *line) {
             for (i = 1; i < n; i = i + 1) {
                 v = parse_num_or_abs(tok[i], &ok);
                 if (!ok) return -1;
+                if (!data_fits(v, 1)) return data_range_error(".byte");
                 if (emit8(v & 255) != 0) return -1;
             }
             return 0;
@@ -1119,6 +1282,7 @@ int handle(char *line) {
         if (strcmp(tok[0], ".word") == 0 || strcmp(tok[0], ".long") == 0) {
             for (i = 1; i < n; i = i + 1) {
                 v = parse_num_or_abs(tok[i], &ok);
+                if (ok && !data_fits(v, 4)) return data_range_error(".word");
                 if (ok) { if (emit32(v) != 0) return -1; }
                 else {
                     rel_has_plus = 0;
@@ -1141,6 +1305,12 @@ int handle(char *line) {
         }
         if (strcmp(tok[0], ".quad") == 0) {
             for (i = 1; i < n; i = i + 1) {
+                if (quad_num(tok[i], &lo, &hi, &ok)) {
+                    if (ok) return data_range_error(".quad");
+                    if (emit32(lo) != 0) return -1;
+                    if (emit32(hi) != 0) return -1;
+                    continue;
+                }
                 v = parse_num_or_abs(tok[i], &ok);
                 if (ok) {
                     lo = v;
@@ -1230,6 +1400,7 @@ int handle(char *line) {
             for (i = 1; i < n; i = i + 1) {
                 v = parse_num_or_abs(tok[i], &ok);
                 if (!ok) return -1;
+                if (!data_fits(v, 2)) return data_range_error(".half");
                 if (emit8(v & 255) != 0) return -1;
                 if (emit8((v >> 8) & 255) != 0) return -1;
             }
@@ -1247,7 +1418,21 @@ int handle(char *line) {
             if (!ok) return -1;
             return emit_sleb128(v);
         }
-        return 0;
+        /* The directives taken and ignored, as slow32asm ignores them;
+           any other used to be ignored too, without a word. */
+        if (strncmp(tok[0], ".cfi_", 5) == 0) return 0;
+        if (strcmp(tok[0], ".weak") == 0 || strcmp(tok[0], ".hidden") == 0 ||
+            strcmp(tok[0], ".local") == 0 || strcmp(tok[0], ".internal") == 0 ||
+            strcmp(tok[0], ".protected") == 0 || strcmp(tok[0], ".loc") == 0 ||
+            strcmp(tok[0], ".addrsig") == 0 || strcmp(tok[0], ".addrsig_sym") == 0 ||
+            strcmp(tok[0], ".attribute") == 0 || strcmp(tok[0], ".option") == 0 ||
+            strcmp(tok[0], ".code") == 0 || strcmp(tok[0], ".reference") == 0 ||
+            strcmp(tok[0], ".stabs") == 0 || strcmp(tok[0], ".stabn") == 0 ||
+            strcmp(tok[0], ".stabd") == 0) return 0;
+        fputs("s32-as: unknown directive ", stderr);
+        fputs(tok[0], stderr);
+        fputc('\n', stderr);
+        return -1;
     }
 
     if (strcmp(tok[0], "add") == 0 || strcmp(tok[0], "sub") == 0 || strcmp(tok[0], "and") == 0 || strcmp(tok[0], "or") == 0 || strcmp(tok[0], "xor") == 0 || strcmp(tok[0], "mul") == 0 || strcmp(tok[0], "mulh") == 0 || strcmp(tok[0], "mulhu") == 0 || strcmp(tok[0], "div") == 0 || strcmp(tok[0], "rem") == 0 || strcmp(tok[0], "slt") == 0 || strcmp(tok[0], "sltu") == 0 || strcmp(tok[0], "sge") == 0 || strcmp(tok[0], "sgeu") == 0 || strcmp(tok[0], "sle") == 0 || strcmp(tok[0], "sleu") == 0 || strcmp(tok[0], "seq") == 0 || strcmp(tok[0], "sne") == 0 || strcmp(tok[0], "sgt") == 0 || strcmp(tok[0], "sgtu") == 0 || strcmp(tok[0], "sll") == 0 || strcmp(tok[0], "srl") == 0 || strcmp(tok[0], "sra") == 0) {
