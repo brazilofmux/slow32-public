@@ -21,3 +21,4 @@ chapters:
   - 03-encoding.md
   - 04-integer.md
   - 05-memory-control.md
+  - 06-floating-point.md
