@@ -1654,7 +1654,10 @@ static void openf(p7file *f, int size, int text, int writing)
     /* a text file a program's device driver serves */
     if (turbo && text && drvopen(f, writing))
         return;
-    if (f == p7_in || f == p7_out) {
+    /* Input and Output as the program got them; once assign has
+       named one (Turbo's way of redirecting it), it opens as any file
+       does: TP 5.5 reads the named file, and says 2 for a missing one */
+    if ((f == p7_in || f == p7_out) && !(turbo && f->arg < 0)) {
         if (f->mode != (writing ? 2 : 1))
             ioerr(writing ? 13 : 14, writing ? 105 : 104, 0);
         /* neither rewound nor emptied: what went down a pipe cannot be
