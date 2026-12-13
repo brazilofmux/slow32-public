@@ -1330,8 +1330,10 @@ static void gc_add_move(int a, int b) {
     gc_add_move_tag(a, b, 0);
 }
 
-/* Tentatively re-declared: defined with the pair machinery below,
- * needed by gc_build/gc_combine above it. */
+/* Defined here, before gc_build/gc_combine; the pair machinery below
+ * describes them.  Once only: stage07, which builds this compiler,
+ * gives a repeated tentative definition storage and a label of its own
+ * each time, and the kit's s32-as refuses a label defined twice. */
 static int *ra_pair_of;
 static int *ra_pair_lo;
 
@@ -2690,8 +2692,7 @@ static int hcg_fp64_kind(char *nm);   /* defined in hir_codegen.h */
 
 static int ra_stat_pair_pref;
 static int ra_pair_share_fate = 1;
-static int *ra_pair_of;
-static int *ra_pair_lo;
+/* ra_pair_of and ra_pair_lo are defined above gc_build. */
 
 /* Link lo and hi as one fp64 pair.  A value is half of ONE pair: the
  * first pairing stands.  A value can be offered two -- the CALL of an

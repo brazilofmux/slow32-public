@@ -4431,3 +4431,21 @@ it at line 12.  stage08 189/189 with the fixed point, SQLite by stage08
 byte-identical, C11 probes 0 worse, xbc by stage08 87 agree, cfuzz
 2,000 x 2 ok, the kit differential 166 agree + 2 rejected, cc-x64 and
 cc-a64 build (their tests need Linux and were left to the builder).
+
+### 126. [OPEN 2026-12-13] stage07 gives a repeated tentative definition storage of its own each time
+
+`static int *p; ... static int *p;` is one object in C (6.9.2): two
+tentative definitions of the same identifier.  stage07 emits a label
+and a word for each, so the assembly defines `p` twice.  The kit's
+s32-as took the second label without a word, and since it resolves
+every reference after the whole file is read, all of them went to the
+second word: the program was right by luck.  stage08 cc emits one.
+
+Found when s32-as began refusing a label defined twice (writing the
+machine manual's chapter on the assembler): stage08's own
+hir_regalloc.h declared `ra_pair_of` and `ra_pair_lo` twice, once
+ahead of their first use and once with the code that fills them, and
+the stage walk stopped at the assembly of gen1_cc.  The header now
+declares each once.  stage07 is frozen and left as it is; this joins
+its dialect limits (no repeated tentative definition in what it
+compiles), and s32-as now says so at once if one slips in.
