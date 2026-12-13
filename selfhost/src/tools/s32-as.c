@@ -1603,6 +1603,12 @@ int handle(char *line) {
         else if (strcmp(tok[0], "fcvt.lu.d") == 0) op = 0x76;
         else if (strcmp(tok[0], "fcvt.d.l") == 0) op = 0x77;
         else op = 0x78;
+        /* an operation of two sources needs both: fadd.s r2, r3 is not fadd.s r2, r3, r0 */
+        if (n != 4 && ((op >= 0x53 && op <= 0x56) || (op >= 0x58 && op <= 0x5A) ||
+                       (op >= 0x61 && op <= 0x64) || (op >= 0x66 && op <= 0x68))) {
+            fputs("s32-as: a floating-point operation of two sources takes 3 operands\n", stderr);
+            return -1;
+        }
         return emit32(enc_r(op, rd, rs1, rs2));
     }
 

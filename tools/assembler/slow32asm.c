@@ -351,6 +351,21 @@ static int parse_register(const char *str) {
     return -1;
 }
 
+/* Operands from the scanner's place to the end of the line: commas
+   outside parentheses, plus one (0 for none).  The scanner is a copy. */
+static int count_operands(scanner_t s) {
+    int n, depth = 0;
+    if (s.curr.type == TOK_END) return 0;
+    n = 1;
+    while (s.curr.type != TOK_END) {
+        if (s.curr.type == TOK_LPAREN) depth++;
+        else if (s.curr.type == TOK_RPAREN) depth--;
+        else if (s.curr.type == TOK_COMMA && depth == 0) n++;
+        scanner_next(&s);
+    }
+    return n;
+}
+
 static int parse_register_scanner(scanner_t *s) {
     if (s->curr.type == TOK_IDENTIFIER) {
         int reg = parse_register(s->curr.sval);
@@ -2718,6 +2733,27 @@ static bool assemble_line(assembler_t *as, char *line) {
         as->current_addr += 4;
         bump_size(as, as->current_section, 4);
         return true;
+    } else if (strcmp(tokens[0], "jr") == 0) {
+        // jr rs - jump to the address in rs (jalr r0, rs, 0), as the kit's s32-as
+        scanner_t s_op = { .p = line };
+        scanner_next(&s_op);
+        scanner_next(&s_op);
+        if (count_operands(s_op) != 1) {
+            fprintf(stderr, "Error: jr takes 1 operand\n");
+            return false;
+        }
+        int rs = parse_register_scanner(&s_op);
+        if (!check_register(rs, "jr")) return false;
+        ensure_instruction_capacity(as, 1);
+        instruction_t *inst = &as->instructions[as->num_instructions];
+        inst->opcode = 0x41;  // JALR
+        inst->address = as->current_addr;
+        inst->section = as->current_section;
+        inst->instruction = encode_i(0x41, 0, rs, 0);
+        as->num_instructions++;
+        as->current_addr += 4;
+        bump_size(as, as->current_section, 4);
+        return true;
     } else if (strcmp(tokens[0], "mv") == 0) {
         // mv rd, rs - move register (add rd, rs, r0)
         scanner_t s_op = { .p = line };
@@ -3000,9 +3036,48 @@ static bool assemble_line(assembler_t *as, char *line) {
     inst->section = as->current_section;
     inst->is_data_byte = false;
     
+    /* The number of operands, before any is parsed: a missing one was
+       taken as r0 or 0 and an extra one dropped, so that `add r2, r3`
+       assembled as `add r2, r3, r0` and `jalr r5` jumped to 0. */
+    {
+        int nops = count_operands(s_op);
+        int lo = 3, hi = 3;
+        uint32_t op = inst->opcode;
+        switch (inst_def->format) {
+            case FMT_R:
+                if (op == 0x51) { lo = 0; hi = 3; }                 /* yield: operands, if any, ignored */
+                else if (op == 0x52) lo = hi = 1;                   /* debug */
+                else if (op == 0x3F) lo = hi = 2;                   /* assert_eq */
+                else if (op == 0x57 || (op >= 0x5B && op <= 0x60) || op == 0x65 ||
+                         (op >= 0x69 && op <= 0x78)) lo = 2;        /* one-operand fp */
+                break;
+            case FMT_I:
+                if ((op >= 0x30 && op <= 0x34) || op == 0x41) lo = 2;  /* loads, jalr */
+                break;
+            case FMT_S: lo = 2; break;
+            case FMT_B: break;
+            case FMT_U: lo = hi = 2; break;
+            case FMT_J: lo = 1; hi = 2; break;
+            default: lo = 0; hi = 99; break;
+        }
+        if (nops < lo || nops > hi) {
+            if (lo == hi)
+                fprintf(stderr, "Error: %s takes %d operand%s, not %d\n", tokens[0], lo,
+                        lo == 1 ? "" : "s", nops);
+            else
+                fprintf(stderr, "Error: %s takes %d or %d operands, not %d\n", tokens[0], lo,
+                        hi, nops);
+            return false;
+        }
+    }
+
     switch (inst_def->format) {
         case FMT_R: {
-            if (inst->opcode == 0x51 || inst->opcode == 0x52) { // YIELD, DEBUG
+            if (inst->opcode == 0x51) {
+                /* YIELD has no operands (SPEC 4); `yield r0, r0, 0`, as
+                   the compilers write it, is taken and the word is the same */
+                inst->instruction = encode_r(0x51, 0, 0, 0);
+            } else if (inst->opcode == 0x52) { // DEBUG
                 int rs1 = parse_register_scanner(&s_op);
                 if (!check_register(rs1, tokens[0])) return false;
                 inst->instruction = encode_r(inst->opcode, 0, rs1, 0);
