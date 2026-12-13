@@ -74,6 +74,18 @@ static int sema_arg_class(int ty) {
     return 0;
 }
 
+/* A char or short parameter, signed or unsigned.  Its class is a word's,
+ * but the convention passes it converted: the caller sign- or zero-
+ * extends it (clang's signext/zeroext), and a clang-built callee adds
+ * the register as it comes.  An int handed to it unconverted reached
+ * clang's `int f(signed char c)` as 0x1FF, not -1. */
+static int sema_arg_narrow(int ty) {
+    int b;
+    if ((ty & TY_PTR_MASK) != 0) return 0;
+    b = ty & TY_BASE_MASK;
+    return b == TY_CHAR || b == TY_SHORT;
+}
+
 /* --- Expression walk --- */
 
 /* sema_expr: each node's machine type and conversions (sema_expr_mty,
@@ -771,8 +783,9 @@ static void sema_expr_mty(Node *n) {
             if (pt < 0 && ty_is_float(a->ty)) pt = TY_DOUBLE;
             if (pt < 0) pt = nd_bf_promoted(a);    /* likewise the integer promotions */
             if (pt >= 0 &&
-                sema_arg_class(a->ty) != sema_arg_class(pt) &&
-                sema_arg_class(a->ty) != 4 && sema_arg_class(pt) != 4) {
+                ((sema_arg_class(a->ty) != sema_arg_class(pt) &&
+                  sema_arg_class(a->ty) != 4 && sema_arg_class(pt) != 4) ||
+                 (sema_arg_narrow(pt) && a->ty != pt))) {
                 cast = nd_cast(a, pt);
                 cast->next = a->next;
                 a->next = NULL;
@@ -810,8 +823,9 @@ static void sema_expr_mty(Node *n) {
                 if (pt < 0 && ty_is_float(a->ty)) pt = TY_DOUBLE;
             if (pt < 0) pt = nd_bf_promoted(a);    /* likewise the integer promotions */
                 if (pt >= 0 &&
-                    sema_arg_class(a->ty) != sema_arg_class(pt) &&
-                    sema_arg_class(a->ty) != 4 && sema_arg_class(pt) != 4) {
+                    ((sema_arg_class(a->ty) != sema_arg_class(pt) &&
+                      sema_arg_class(a->ty) != 4 && sema_arg_class(pt) != 4) ||
+                     (sema_arg_narrow(pt) && a->ty != pt))) {
                     cast = nd_cast(a, pt);
                     cast->next = a->next;
                     a->next = NULL;

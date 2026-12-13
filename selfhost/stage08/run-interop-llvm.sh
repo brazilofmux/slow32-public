@@ -175,6 +175,18 @@ int drive_promote(void) {
     if (negate64(2) != -2LL) return 3;
     return 0;
 }
+/* char and short parameters arrive converted: the caller sign- or zero-
+ * extends (clang's signext/zeroext), and clang's callee adds the
+ * registers as they come.  stage08 passed the int unconverted until
+ * 2026-12-13: 0x1FFFF reached narrow4 as itself four times. */
+extern int narrow4(signed char a, unsigned char b, short c, unsigned short d);
+int drive_narrow(void) {
+    int x;
+    int (*fp)(signed char, unsigned char, short, unsigned short);
+    x = 0x1FFFF;                    /* -1, 255, -1 and 65535 */
+    fp = narrow4;
+    return narrow4(x, x, x, x) + fp(x, x, x, x);
+}
 EOF
 cat > "$W/main_clang.c" <<'EOF'
 #include <stdio.h>
@@ -209,6 +221,8 @@ struct Bits { char c; unsigned a : 3; _Bool f : 1; unsigned short h : 9;
 extern int bitslayout(struct Bits *b);
 extern int drive_cmut(void);
 extern int drive_promote(void);
+extern int drive_narrow(void);
+int narrow4(signed char a, unsigned char b, short c, unsigned short d) { return a + b + c + d; }
 long long negate64(long long v) { return -v; }
 struct Big mkbig(int k) { struct Big b; int i; for (i = 0; i < 6; i++) b.a[i] = k * 10 + i; return b; }
 extern struct Big pickbig(int k);
@@ -243,6 +257,7 @@ int main(void) {
     if (bigmix(1,2,3,4,5,6,7,8, bg, 10, 11) != 73) { fail = 1; printf("GATE struct-stack-mix FAIL\n"); }
     if (drive_cmut() != 111) { fail = 1; printf("GATE struct-byval-copy FAIL\n"); }
     if (drive_promote() != 0) { fail = 1; printf("GATE arg-promote FAIL (%d)\n", drive_promote()); }
+    if (drive_narrow() != 131576) { fail = 1; printf("GATE narrow-args stage08->clang FAIL (%d)\n", drive_narrow()); }
     if (drive_mkbig() != 0) { fail = 1; printf("GATE struct-ret-big FAIL (%d)\n", drive_mkbig()); }
     if (drive_mkbigd() != 0) { fail = 1; printf("GATE struct-ret-double FAIL (%d)\n", drive_mkbigd()); }
     if (pickbig(1).a[5] != 6 || pickbig(0).a[0] != 11) { fail = 1; printf("GATE struct-ret-cond FAIL\n"); }
