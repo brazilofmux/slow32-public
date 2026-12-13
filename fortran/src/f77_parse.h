@@ -1356,7 +1356,7 @@ static int ctl_body[F77_MAX_CTL];    /* DO: body head, the rotated back edge */
 static int ctl_exit[F77_MAX_CTL];    /* DO/IF: block after the construct */
 static int ctl_cont[F77_MAX_CTL];    /* DO: the step, made by the first CYCLE (-1: none) */
 static int ctl_else[F77_MAX_CTL];    /* IF: pending else block */
-static int ctl_lab0[F77_MAX_CTL];    /* IF: the labels the unit knew when it opened (f77_nlabel) */
+static int ctl_lab0[F77_MAX_CTL];    /* IF/DO: the labels the unit knew when it opened (f77_nlabel) */
 static char ctl_name[F77_MAX_CTL][64]; /* DO/IF: its construct name, or "" */
 /* SELECT CASE: the selector (ctl_var its value, ctl_stephi a CHARACTER
  * one's length), its kind (0 INTEGER, 1 LOGICAL, 2 CHARACTER), the
@@ -11332,6 +11332,7 @@ static void f77_open_do(void) {
     ctl_stephi[ctl_n] = step_hi;
     ctl_trip[ctl_n] = f77_do_head(count, &ctl_test[ctl_n], &ctl_body[ctl_n], &ctl_exit[ctl_n]);
     ctl_cont[ctl_n] = -1;
+    ctl_lab0[ctl_n] = f77_nlabel;
     ctl_n = ctl_n + 1;
 }
 
@@ -11420,6 +11421,7 @@ static void f77_do_uncounted(int lab, int forever) {
     ctl_body[ctl_n] = b_body;
     ctl_exit[ctl_n] = b_exit;
     ctl_cont[ctl_n] = -1;
+    ctl_lab0[ctl_n] = f77_nlabel;
     ctl_n = ctl_n + 1;
 }
 
@@ -21435,6 +21437,17 @@ static void f77_statement(void) {
                     char m[64];
                     sprintf(m, "statement label %d is on two statements", lx_stmt_label);
                     f77_error(m);
+                }
+                if (f77_ldef[q] == 0 && !f77_starts("FORMAT")) {
+                    /* a label named before the innermost open DO began
+                     * was named from outside its range (11.10.8): a GO
+                     * TO to it starts the loop's body with no trip
+                     * count.  Out and back in again names it inside. */
+                    int k;
+                    k = ctl_n - 1;
+                    while (k >= f77_ctl_base && ctl_kind[k] != F77_CTL_DO) k = k - 1;
+                    if (k >= f77_ctl_base && q < ctl_lab0[k] && ctl_label[k] != lx_stmt_label && !f77_nerr)
+                        f77_error("a jump from before a DO loop into its range");
                 }
                 f77_ldef[q] = 1;
             } }

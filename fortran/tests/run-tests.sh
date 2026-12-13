@@ -597,6 +597,7 @@ if [ -x "$F77" ]; then
     printf "      X = 1.0\n      DIMENSION B(3)\n      END\n" > "$W/latedim.f"
     printf "      X = 1.0\n      EXTERNAL F\n      END\n" > "$W/lateext.f"
     printf "      X = 1.0\n      INTRINSIC SIN\n      END\n" > "$W/lateintr.f"
+    printf "      N = 0\n      GO TO 10\n      DO 20 I = 1, 3\n   10 N = N + 1\n   20 CONTINUE\n      END\n" > "$W/dojumpin.f"
     printf "      I = 1\n      J = 2\n      K = 3\n" > "$W/incok.inc"
     for c in "noend:line 3: PROGRAM statement inside a subprogram: the END before it is missing" \
              "twomain:line 3: more than one main program" \
@@ -925,6 +926,7 @@ if [ -x "$F77" ]; then
              "latedim:line 2: DIMENSION after the first executable statement" \
              "lateext:line 2: EXTERNAL after the first executable statement" \
              "lateintr:line 2: INTRINSIC after the first executable statement" \
+             "dojumpin:line 4: a jump from before a DO loop into its range" \
              "incafter:f77: line 3: statement label 99 is referred to but never defined"; do
         b="${c%%:*}"; msg="${c#*:}"
         f="$W/$b.f"; for e in F f90; do [ -f "$W/$b.$e" ] && f="$W/$b.$e"; done
