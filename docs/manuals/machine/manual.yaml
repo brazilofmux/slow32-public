@@ -20,3 +20,4 @@ chapters:
   - 02-state.md
   - 03-encoding.md
   - 04-integer.md
+  - 05-memory-control.md
