@@ -590,9 +590,13 @@ if [ -x "$F77" ]; then
     printf "      DOUBLE PRECISION D\n      D = DMOD(1.0, 2.0)\n      END\n" > "$W/indmod.f"
     printf "      INCLUDE 'incloop'\n      END\n" > "$W/incself.f"
     printf "C     the text includes itself\n      INCLUDE 'incloop'\n" > "$W/incloop.inc"
-    printf "      X = 1.0\n      INCLUDE (INCBAD)\n      END\n" > "$W/incerr.f"
-    printf "      Y = 2.0\n      DIMENSION A(3) B(2)\n" > "$W/incbad.inc"
+    printf "      INCLUDE (INCBAD)\n      X = 1.0\n      END\n" > "$W/incerr.f"
+    printf "      REAL Y\n      DIMENSION A(3) B(2)\n" > "$W/incbad.inc"
     printf "      INCLUDE 'incok'\n      GO TO 99\n      END\n" > "$W/incafter.f"
+    printf "      SUBROUTINE S(Y)\n      A = Y\n      INTEGER A\n      Y = A\n      END\n" > "$W/latetype.f"
+    printf "      X = 1.0\n      DIMENSION B(3)\n      END\n" > "$W/latedim.f"
+    printf "      X = 1.0\n      EXTERNAL F\n      END\n" > "$W/lateext.f"
+    printf "      X = 1.0\n      INTRINSIC SIN\n      END\n" > "$W/lateintr.f"
     printf "      I = 1\n      J = 2\n      K = 3\n" > "$W/incok.inc"
     for c in "noend:line 3: PROGRAM statement inside a subprogram: the END before it is missing" \
              "twomain:line 3: more than one main program" \
@@ -917,6 +921,10 @@ if [ -x "$F77" ]; then
              "datadosyn:line 2: a loop control is variable = first, last [, step]" \
              "incself:f77: incloop line 2: INCLUDE of a text being read: incloop" \
              "incerr:f77: INCBAD line 2: unexpected text after the statement" \
+             "latetype:line 3: a type statement after the first executable statement" \
+             "latedim:line 2: DIMENSION after the first executable statement" \
+             "lateext:line 2: EXTERNAL after the first executable statement" \
+             "lateintr:line 2: INTRINSIC after the first executable statement" \
              "incafter:f77: line 3: statement label 99 is referred to but never defined"; do
         b="${c%%:*}"; msg="${c#*:}"
         f="$W/$b.f"; for e in F f90; do [ -f "$W/$b.$e" ] && f="$W/$b.$e"; done

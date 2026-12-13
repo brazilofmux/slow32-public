@@ -9097,6 +9097,13 @@ static void f77_stmt_decl(int ty, int skip) {
     dcolon = 0;
     a_param = 0; a_save = 0; a_ext = 0; a_intr = 0;
     dim_off = -1;
+    /* A spliced callee's declarations are read again inside its
+     * caller's body; only the unit's own text is held to the order. */
+    if (!f77_decls_open && f77_inline_depth == 0) {
+        f77_error(ty < 0 ? "DIMENSION after the first executable statement"
+                         : "a type statement after the first executable statement");
+        return;
+    }
     {
         int c;
         c = f77_toplevel(':', 0);
@@ -21643,6 +21650,10 @@ static void f77_statement(void) {
         /* Names of external procedures.  Recorded so that passing one
          * as an actual argument is refused instead of passing the
          * address of a variable of that name. */
+        if (!f77_decls_open && f77_inline_depth == 0) {
+            f77_error("EXTERNAL after the first executable statement");
+            goto done;
+        }
         if (strncmp(lx_stmt + n, "::", 2) == 0) n = n + 2;    /* Fortran 90 */
         f77_scan_from(n);
         while (lx_t == T_NAME) {
@@ -21654,6 +21665,10 @@ static void f77_statement(void) {
         goto done;
     }
     if ((n = f77_starts("INTRINSIC")) != 0) {
+        if (!f77_decls_open && f77_inline_depth == 0) {
+            f77_error("INTRINSIC after the first executable statement");
+            goto done;
+        }
         if (strncmp(lx_stmt + n, "::", 2) == 0) n = n + 2;    /* Fortran 90 */
         f77_scan_from(n);
         while (lx_t == T_NAME) {
