@@ -94,15 +94,6 @@ begin
    pc := pc + 4
 end;
 
-procedure gcallrt(o: opname);
-begin
-   wop('jal     ');
-   write(obj, ' r31, ');
-   wname(o);
-   writeln(obj);
-   pc := pc + 4
-end;
-
 procedure glabel(lab: integer);
 begin
    wlab(lab);
@@ -357,6 +348,26 @@ begin
       ld := 'ldw     ';
       st := 'stw     '
    end
+end;
+
+{ a call into the run-time, the source line in p7_line first: an
+  error the library finds itself (a digit expected, a field width
+  less than 1) is told at the line of the statement that called it }
+procedure gcallrt(o: opname);
+begin
+   if o <> 'p7_err  ' then begin
+      loadimm(2, symline);
+      wop('lui     ');
+      writeln(obj, ' r1, %hi(p7_line)');
+      wop('stw     ');
+      writeln(obj, ' r1+%lo(p7_line), r2');
+      pc := pc + 8
+   end;
+   wop('jal     ');
+   write(obj, ' r31, ');
+   wname(o);
+   writeln(obj);
+   pc := pc + 4
 end;
 
 { the address of label n into register p }

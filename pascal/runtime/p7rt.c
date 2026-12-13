@@ -1223,6 +1223,10 @@ void p7_page(p7file *f)
     oputc('\f', f);
 }
 
+/* the line of the statement whose call into the run-time is under
+   way, for an error the library finds itself (line 0) */
+int p7_line;
+
 void p7_err(int code, int line)
 {
     static const char *const msg[] = {
@@ -1259,6 +1263,8 @@ void p7_err(int code, int line)
         0, 0, 200, 200, 201, 201, 204, 204, 201, 203, 207, 207, 207,
         105, 104, 100, 2, 106, 106, 215, 207, 0, 0, 0, 2, 202,
     };
+    if (line == 0)
+        line = p7_line;
     fflush(stdout);
     if (turbo && code > 0 && code < (int)(sizeof tpcode / sizeof tpcode[0])
         && tpcode[code]) {
