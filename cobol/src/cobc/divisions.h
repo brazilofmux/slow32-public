@@ -1719,6 +1719,16 @@ static void parse_rd(void)
                 }
                 if (fd.value && fd.value->kind == T_STR && fd.value->nat && !rfield_is_nat(&fd))
                     die_at(eline, "a national VALUE goes to a national field (PICTURE N)");
+                /* a nonnumeric literal VALUE of a numeric-edited field is laid
+                 * in as written, not moved as a number (X3.23-1985 VALUE rule
+                 * 5.15.4(3)): the field is the literal's alphanumeric width */
+                if (fd.value && fd.value->kind == T_STR && !fd.value->nat && !fd.usage_nat && fd.pi.category == PIC_NUMERIC_EDITED) {
+                    int w = fd.pi.bytes > 0 ? fd.pi.bytes : 1;
+                    if (fd.value->len > w) die_at(eline, "VALUE: the literal has %d characters, the PICTURE %d (X3.23-1985 XIII 3.22.3 rule 2)", fd.value->len, w);
+                    snprintf(fd.pic, sizeof fd.pic, "x(%d)", w);
+                    if (pic_analyse(fd.pic, &fd.pi) < 0) die_at(eline, "report field: %s", fd.pi.err);
+                    fd.blank_zero = 0;
+                }
                 if (!fd.has_pic) die_at(eline, "a report field needs a PICTURE");
                 if (fd.has_source + !!fd.value + fd.has_sum != 1) die_at(eline, "a report field needs exactly one of SOURCE, VALUE and SUM");
                 if (fd.value && fd.value->kind == T_STR && !fd.value->nat && fd.pi.category != PIC_NATIONAL && fd.value->len > fd.pi.bytes)

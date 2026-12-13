@@ -6781,4 +6781,11 @@ the number before SECTION, so the header was read as a sentence
 well.  The check now has the right order, and the label scan knows the
 section, so the one message is the refusal.
 
+A third, found checking IBM's answers for these fields (cobc370 measured
+IKFCBL00): a nonnumeric literal VALUE of a numeric-edited report field
+(`PIC ZZ9.99 VALUE ' N/A  '`) was moved as a number and printed `  0.00`.
+It is laid in as written (X3.23-1985 VALUE rule 5.15.4(3)), as GnuCOBOL
+does.  ZERO still edits; SPACE is laid in as blanks, the 85 reading,
+where IBM substitutes zero with a warning.
+
 Tests: free/rwfig, bad/segnum.
