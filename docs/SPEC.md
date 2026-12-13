@@ -408,7 +408,13 @@ Every existing executable has this shape (values from a typical one):
 - `heap_base` = `data_limit` rounded up to 4 KB (0x19000).
 - `stack_base` = `mem_size` − 16, 0x0FFFFFF0 at 256 MB; `stack_end`
   0x0FFEFFF0 (a 64 KB stack by
-  default; the linker can make it larger).
+  default; the linker can make it larger).  The exception is a program
+  whose code, read-only data and data each fit in 4 KB (a few lines of
+  assembly linked alone, or with `s32-ld --compact`): the linker packs
+  it, and puts the stack 4 KB above `heap_base` instead, so `stack_end`
+  = `heap_base` + 0x1000 and `stack_base` = `stack_end` + the stack
+  size (0x2000 and 0x12000 for a program of one page).  A machine
+  takes the regions from the header either way.
 - With MMIO, `mmio_base` = the end of the heap, a 64 KB window, and the
   heap ends at `mmio_base`. Without MMIO, `mmio_base` is 0.
 

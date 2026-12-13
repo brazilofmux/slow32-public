@@ -145,22 +145,30 @@ typedef struct {
 static sym_entry_t *sym_table = NULL;
 static int num_syms = 0;
 
+/* The linker's own names (__code_start, __eh_frame_hdr_end, ...) come
+   after the program's at the same address, so that address 0 of a
+   program is _start, not whichever name the search met first. */
+static int sym_rank(const char *name) {
+    return name[0] == '_' && name[1] == '_';
+}
+
 static int sym_cmp(const void *a, const void *b) {
-    uint32_t aa = ((const sym_entry_t *)a)->addr;
-    uint32_t bb = ((const sym_entry_t *)b)->addr;
-    return (aa > bb) - (aa < bb);
+    const sym_entry_t *x = a, *y = b;
+    if (x->addr != y->addr)
+        return (x->addr > y->addr) - (x->addr < y->addr);
+    return sym_rank(x->name) - sym_rank(y->name);
 }
 
 static const char *lookup_symbol(uint32_t addr) {
     if (!sym_table || num_syms == 0) return NULL;
-    // Binary search
-    int lo = 0, hi = num_syms - 1;
-    while (lo <= hi) {
+    // Binary search for the first entry at addr
+    int lo = 0, hi = num_syms;
+    while (lo < hi) {
         int mid = (lo + hi) / 2;
-        if (sym_table[mid].addr == addr) return sym_table[mid].name;
         if (sym_table[mid].addr < addr) lo = mid + 1;
-        else hi = mid - 1;
+        else hi = mid;
     }
+    if (lo < num_syms && sym_table[lo].addr == addr) return sym_table[lo].name;
     return NULL;
 }
 

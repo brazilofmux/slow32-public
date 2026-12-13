@@ -227,6 +227,8 @@ int parse_reg(char *s) {
     if (strcmp(s, "fp") == 0) return 30;
     if (strcmp(s, "ra") == 0 || strcmp(s, "lr") == 0) return 31;
     if (s[0] != 'r' && s[0] != 'R') return -1;
+    /* digits only: strtol took r alone, r+3 and r-0 as registers */
+    if (s[1] < '0' || s[1] > '9') return -1;
     v = strtol(s + 1, &e, 10);
     if (*e != 0 || v < 0 || v > 31) return -1;
     return v;

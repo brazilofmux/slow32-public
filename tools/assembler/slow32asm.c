@@ -328,7 +328,10 @@ static bool parse_data_immediate(const char *str, const char *directive, int *ou
 }
 
 static int parse_register(const char *str) {
-    if (str[0] == 'r' || str[0] == 'R') {
+    /* rN, N decimal: anything else after the r (rabbit, r12x) is not a
+       register; atoi alone made those r0 and r12 */
+    if ((str[0] == 'r' || str[0] == 'R') && str[1] &&
+        strspn(str + 1, "0123456789") == strlen(str + 1)) {
         int reg = atoi(str + 1);
         if (reg < 0 || reg > 31) {
             fprintf(stderr, "Error: register r%d out of range (must be r0-r31)\n", reg);
@@ -344,6 +347,7 @@ static int parse_register(const char *str) {
     if (strcmp(tmp, "sp")   == 0) return 29;
     if (strcmp(tmp, "fp")   == 0) return 30;
     if (strcmp(tmp, "lr")   == 0) return 31;
+    if (strcmp(tmp, "ra")   == 0) return 31;   /* as the kit's s32-as */
     return -1;
 }
 
