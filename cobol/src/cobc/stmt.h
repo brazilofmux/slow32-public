@@ -211,6 +211,9 @@ static void prescan_paragraphs(int from)
             else if (unit_start(t)) break;   /* a contained program's */
             else if (g_tok[i + 1].kind == T_PERIOD) { para_add(t->s, tok_orig(t), 0, t->line); }
             else if (is_word(&g_tok[i + 1], "section") && g_tok[i + 2].kind == T_PERIOD) para_add(t->s, tok_orig(t), 1, t->line);
+            /* a segment number: refused by name where the header is parsed;
+             * known here, so a PERFORM of it is not a second error */
+            else if (is_word(&g_tok[i + 1], "section") && g_tok[i + 2].kind == T_NUM && g_tok[i + 3].kind == T_PERIOD) para_add(t->s, tok_orig(t), 1, t->line);
         }
         sentence_start = (t->kind == T_PERIOD);
     }

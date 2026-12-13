@@ -6758,3 +6758,27 @@ The reader now pads the last physical line's text out to column 72 when
 a literal is open, measuring from the column where that text begins.
 
 Tests: fixed/litpad (two continuations, neither line with its blanks).
+
+### 138. Report VALUE refused figurative constants; segment numbers misread (2026-12-13, fixed)
+
+The second list from the cobc370 session's manual work (nineteen items)
+found two defects here; the other seventeen behave as 85 says or are
+rulings already recorded (segment numbers refused, BP-E20's long
+literals).
+
+A report field's VALUE took only a literal.  A figurative constant may
+stand wherever a format has one (X3.23-1985 IV-12): `VALUE ALL '-'`,
+`VALUE SPACE`, `VALUE ZERO` were refused.  Now, once the PICTURE is
+known, ZERO becomes the number 0 in a numeric or numeric-edited field,
+and any other constant a literal of the field's width, its character or
+the ALL literal repeated.  A numeric field refuses a constant other than
+ZERO.  GnuCOBOL 4.0 prints blanks for ZERO and QUOTE there
+(docs/oracles.md).
+
+`name SECTION 60.` should be refused by name, but the check looked for
+the number before SECTION, so the header was read as a sentence
+(`'d1' is not a COBOL verb`) and a PERFORM of the section failed as
+well.  The check now has the right order, and the label scan knows the
+section, so the one message is the refusal.
+
+Tests: free/rwfig, bad/segnum.

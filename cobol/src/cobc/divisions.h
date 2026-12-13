@@ -1504,7 +1504,12 @@ static void parse_rd(void)
                 }
                 if (accept_word("value")) {
                     accept_word("is");
-                    if (cur()->kind != T_STR && cur()->kind != T_NUM) die_at(t->line, "VALUE in a report field needs a literal");
+                    /* a figurative constant stands wherever a format has a
+                     * literal (X3.23-1985 IV-12): ALL literal too */
+                    int all = accept_word("all");
+                    if (cur()->kind == T_WORD && is_figurative(cur()->s) && strncmp(cur()->s, "null", 4)) fd.value_fig = 1;
+                    else if (all && cur()->kind == T_STR && !cur()->nat && !cur()->boolv && cur()->len > 0) fd.value_fig = 2;
+                    else if (all || (cur()->kind != T_STR && cur()->kind != T_NUM)) die_at(t->line, "VALUE in a report field needs a literal or a figurative constant");
                     fd.value = cur(); advance(); is_field = 1;
                     continue;
                 }
@@ -1684,6 +1689,25 @@ static void parse_rd(void)
                         snprintf(fd.pic, sizeof fd.pic, "x(%d)", fd.value->len > 0 ? fd.value->len : 1);
                         if (pic_analyse(fd.pic, &fd.pi) < 0) die_at(eline, "report field: %s", fd.pi.err);
                     }
+                }
+                if (fd.value_fig) {
+                    /* the constant as a literal of the field: ZERO a number to
+                     * a numeric or numeric-edited field, else the field's
+                     * width of the character, or of the ALL literal repeated */
+                    if (!fd.has_pic) die_at(eline, "a report field whose VALUE is a figurative constant needs a PICTURE");
+                    if (rfield_is_nat(&fd)) die_at(eline, "a figurative constant VALUE in a national report field is not implemented");
+                    Tok *o = fd.value, *v = xmalloc(sizeof *v); *v = *o;
+                    int numcat = fd.pi.category == PIC_NUMERIC || fd.pi.category == PIC_NUMERIC_EDITED;
+                    if (fd.value_fig == 1 && !strncmp(o->s, "zero", 4) && numcat) { v->kind = T_NUM; v->s = "0"; v->len = 1; }
+                    else {
+                        if (fd.pi.category == PIC_NUMERIC) die_at(eline, "VALUE of a numeric report field: a numeric literal or ZERO (X3.23-1985 VALUE rule 5.15.6(3))");
+                        int w = fd.pi.bytes > 0 ? fd.pi.bytes : 1;
+                        unsigned char *b = xmalloc((size_t)w + 1);
+                        for (int k = 0; k < w; k++) b[k] = fd.value_fig == 1 ? (unsigned char)fig_byte(o->s) : (unsigned char)o->s[k % o->len];
+                        b[w] = 0;
+                        v->kind = T_STR; v->s = (char *)b; v->len = w; v->nat = 0; v->hex = 0; v->orig = NULL;
+                    }
+                    fd.value = v; fd.value_fig = 0;
                 }
                 if (fd.blank_zero) bwz_check("the report field", &fd.pi, 0, eline);
                 if (usage_disp && fd.pi.category == PIC_NATIONAL)

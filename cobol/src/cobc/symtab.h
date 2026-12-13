@@ -573,6 +573,7 @@ typedef struct {
     int has_source; int source_tp;      /* token position of the SOURCE reference, parsed at the first GENERATE */
     struct Ref_ *source;                /* ... and kept, parsed */
     Tok *value;
+    int value_fig;                      /* VALUE is a figurative constant (1) or ALL literal (2): made a literal once the PICTURE is known */
     int just, blank_zero;
     int usage_nat;                      /* USAGE NATIONAL on a numeric or numeric-edited PICTURE */
     char ename[64];                     /* the entry's data-name (a SUM entry's names its counter) */

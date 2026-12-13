@@ -1892,7 +1892,7 @@ static void parse_procedure_division(void)
             }
             continue;
         }
-        if (t->kind == T_WORD && !is_verb(t->s) && peek(1)->kind == T_NUM && is_word(peek(2), "section"))
+        if (t->kind == T_WORD && !is_verb(t->s) && is_word(peek(1), "section") && peek(2)->kind == T_NUM)   /* name SECTION number */
             die_at(t->line, "section segment numbers are obsolete in COBOL 85; not supported");
 
         /* a sentence; after an error in it, the next one (ISSUES-41) */
