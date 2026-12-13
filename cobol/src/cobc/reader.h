@@ -14,7 +14,7 @@
  * may be continued with the floating indicator "- or '- in either format
  * (cobol ISSUES-51). */
 
-typedef struct { char *text; int line; int dbg, dir; const char *file; int ff; } SrcLine;   /* dbg: a D in column 7; dir: a compiler directive kept for the parser; file: where it was read; ff: read in free form */
+typedef struct { char *text; int line; int dbg, dir; const char *file; int ff; size_t tail; int tailcol; } SrcLine;   /* dbg: a D in column 7; dir: a compiler directive kept for the parser; file: where it was read; ff: read in free form; tail, tailcol: where the text of its last physical line begins (after a continuation), in bytes of text and columns after column 7 */
 static SrcLine *g_lines;
 static int g_nlines;
 
@@ -158,7 +158,7 @@ static int read_lines(const char *path, SrcLine **out, int *nout)
                     for (const char *q = t0; q + 1 < de; q++) if (q[0] == '*' && q[1] == '>') { cm = q; break; }
                     if (cm) tl = (int)(cm - t0);
                     if (n == cap) { cap *= 2; lines = realloc(lines, cap * sizeof *lines); }
-                    lines[n].text = xstrndup(t0, tl); lines[n].line = lineno; lines[n].dbg = 0; lines[n].dir = 1; lines[n].file = fpath; lines[n].ff = free_form;
+                    lines[n].text = xstrndup(t0, tl); lines[n].line = lineno; lines[n].dbg = 0; lines[n].dir = 1; lines[n].file = fpath; lines[n].ff = free_form; lines[n].tail = 0; lines[n].tailcol = 0;
                     n++;
                     if (!e) break;
                     p = e + 1;
@@ -267,9 +267,11 @@ static int read_lines(const char *path, SrcLine **out, int *nout)
                      * line beginning with the same quote: the two are the halves
                      * of an embedded doubled quote, the literal still open (NC215A:
                      * "...8J" at column 72, then -    ""9K...) */
+                    size_t tail = lines[n - 1].tail;
+                    int tailcol = lines[n - 1].tailcol;
                     if (!open) {
                         size_t pl = strlen(prev);
-                        if (colcount(prev, (int)pl) == 65 && (prev[pl - 1] == '"' || prev[pl - 1] == '\'') && c < ce && *c == prev[pl - 1]) open = prev[pl - 1];   /* column 72 exactly */
+                        if (tailcol + colcount(prev + tail, (int)(pl - tail)) == 65 && (prev[pl - 1] == '"' || prev[pl - 1] == '\'') && c < ce && *c == prev[pl - 1]) open = prev[pl - 1];   /* column 72 exactly */
                     }
                     if (open) {
                         /* a SQL string continued with the other quote mark:
@@ -280,16 +282,23 @@ static int read_lines(const char *path, SrcLine **out, int *nout)
                         c++;
                     }
                     size_t pl = strlen(prev), cl = (size_t)(ce - c);
+                    /* inside a literal the line runs to column 72, the blanks
+                     * an editor trimmed from its end included */
+                    int pad = 0;
+                    if (open) { pad = 65 - tailcol - colcount(prev + tail, (int)(pl - tail)); if (pad < 0) pad = 0; }
                     if (!open) while (pl > 0 && (prev[pl - 1] == ' ' || prev[pl - 1] == '\t')) pl--;
                     /* outside a literal, a line whose last character and a
                      * continuation whose first are both word characters join a
                      * word: the continuation of COBOL words, removed by 2023 */
                     if (!open && pl > 0 && cl > 0 && (isalnum((unsigned char)prev[pl - 1]) || prev[pl - 1] == '-') &&
                         (isalnum((unsigned char)*c) || *c == '-')) bp(BP_R1_WORD_CONTINUATION, lineno);
-                    char *joined = xmalloc(pl + cl + 1);
-                    memcpy(joined, prev, pl); memcpy(joined + pl, c, cl); joined[pl + cl] = 0;
+                    char *joined = xmalloc(pl + (size_t)pad + cl + 1);
+                    memcpy(joined, prev, pl); memset(joined + pl, ' ', (size_t)pad);
+                    memcpy(joined + pl + pad, c, cl); joined[pl + pad + cl] = 0;
                     free(prev);
                     lines[n - 1].text = joined;
+                    lines[n - 1].tail = pl + (size_t)pad;
+                    lines[n - 1].tailcol = colcount(p + i8, (int)(c - (p + i8)));
                     text = NULL;
                 }
                 else if (ind != ' ')
@@ -351,7 +360,7 @@ static int read_lines(const char *path, SrcLine **out, int *nout)
             if (n == cap) { cap *= 2; lines = realloc(lines, cap * sizeof *lines); }
             lines[n].text = text;
             lines[n].line = lineno;
-            lines[n].dbg = dbg; lines[n].dir = 0; lines[n].file = fpath; lines[n].ff = free_form;
+            lines[n].dbg = dbg; lines[n].dir = 0; lines[n].file = fpath; lines[n].ff = free_form; lines[n].tail = 0; lines[n].tailcol = 0;
             n++;
         }
         if (!e) break;

@@ -6739,3 +6739,22 @@ zeroed for the field's width first, as any receiving item has contents.
 
 Tests: free/dynlen and free/natreport, which are silent under memcheck now
 (`regression/run-memcheck.sh cobol`).
+
+### 137. A continued literal lost the blanks an editor trimmed (2026-12-13, fixed)
+
+In reference format a line continued inside a nonnumeric literal runs to
+column 72: its trailing blanks are part of the literal (X3.23-1985 IV-7;
+docs/dialect.md says so).  The reader kept them only when the file held
+them.  A line saved without its trailing blanks joined the next part
+directly, so the literal came out short, its text shifted left.  A line
+continued twice was measured as if its text began in column 8.
+
+The cobc370 session found the rule (its item 14) writing that compiler's
+manual; the probe found the defect here.  Five Open Systems programs
+carried it in report headings -- `B A L A NC E`, `DISCOUNT GROSS` run
+together -- and their pinned papers had recorded the short headings.
+
+The reader now pads the last physical line's text out to column 72 when
+a literal is open, measuring from the column where that text begins.
+
+Tests: fixed/litpad (two continuations, neither line with its blanks).
