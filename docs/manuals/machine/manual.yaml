@@ -19,3 +19,4 @@ chapters:
   - 01-introduction.md
   - 02-state.md
   - 03-encoding.md
+  - 04-integer.md
