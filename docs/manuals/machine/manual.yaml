@@ -22,3 +22,4 @@ chapters:
   - 04-integer.md
   - 05-memory-control.md
   - 06-floating-point.md
+  - 07-system.md
