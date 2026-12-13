@@ -106,7 +106,8 @@ typedef struct {
 
 typedef enum {
     TOK_END, TOK_NUMBER, TOK_IDENTIFIER, TOK_PLUS, TOK_MINUS, TOK_MUL, TOK_DIV,
-    TOK_LPAREN, TOK_RPAREN, TOK_COMMA, TOK_PERCENT, TOK_STRING, TOK_BRACKET_L, TOK_BRACKET_R
+    TOK_LPAREN, TOK_RPAREN, TOK_COMMA, TOK_PERCENT, TOK_STRING, TOK_BRACKET_L, TOK_BRACKET_R,
+    TOK_ERROR       /* a character no operand has: refused, not taken as the line's end */
 } token_type_t;
 
 typedef struct {
@@ -202,7 +203,7 @@ static void scanner_next(scanner_t *s) {
                 s->curr.sval[i] = '\0';
                 return;
             }
-            s->curr.type = TOK_END;
+            s->curr.type = TOK_ERROR;
     }
 }
 
@@ -240,6 +241,7 @@ static bool parse_factor(scanner_t *s, expr_result_t *res) {
     } else if (s->curr.type == TOK_MINUS) {
         scanner_next(s);
         if (!parse_factor(s, res)) return false;
+        if (res->has_symbol) return false;   /* -sym: the addend's sign is not the symbol's */
         res->val = -res->val;
     } else if (s->curr.type == TOK_PLUS) {
         scanner_next(s);
@@ -410,6 +412,38 @@ static int parse_register_scanner(scanner_t *s) {
         return 0; // r0
     }
     return -1;
+}
+
+/* The operands of a pseudo-instruction, from the scanner's place: as
+   many as it takes, each one item or expression -- not two side by side
+   (`li r2, 5 6`, `mv r2, r3 r4`), parentheses balanced, no character an
+   operand cannot have.  The scanner is a copy. */
+static bool pseudo_operands_ok(scanner_t s, int want, const char *mn) {
+    int depth = 0;
+    bool atom = false;
+    int n = count_operands(s);
+    if (n != want) {
+        fprintf(stderr, "Error: %s takes %d operand%s, not %d\n", mn, want, want == 1 ? "" : "s", n);
+        return false;
+    }
+    for (; s.curr.type != TOK_END; scanner_next(&s)) {
+        token_type_t t = s.curr.type;
+        bool is_atom = t == TOK_NUMBER || t == TOK_IDENTIFIER || t == TOK_STRING;
+        if (t == TOK_ERROR || (atom && is_atom)) goto bad;
+        if (t == TOK_LPAREN) depth++;
+        else if (t == TOK_RPAREN && --depth < 0) goto bad;
+        atom = is_atom || t == TOK_RPAREN;
+        if (t == TOK_COMMA) atom = false;
+    }
+    if (depth == 0) return true;
+bad:
+    fprintf(stderr, "Error: %s: an operand that is not a register, number or symbol expression\n", mn);
+    return false;
+}
+
+static bool operand_error(const char *mn) {
+    fprintf(stderr, "Error: %s: an operand that is not a register, number or symbol expression\n", mn);
+    return false;
 }
 
 static bool parse_operand_scanner(scanner_t *s, expr_result_t *res) {
@@ -2684,6 +2718,20 @@ static bool assemble_line(assembler_t *as, char *line) {
     }
     
     // Handle pseudo-instructions before real instructions
+    {
+        static const struct { const char *name; int operands; } pseudo[] = {
+            {"li", 2}, {"ret", 0}, {"jr", 1}, {"mv", 2}, {"nop", 0}, {"j", 1}, {"call", 1},
+            {"tail", 1}, {"not", 2}, {"neg", 2}, {"seqz", 2}, {"snez", 2}, {"la", 2},
+        };
+        for (size_t i = 0; i < sizeof pseudo / sizeof pseudo[0]; i++) {
+            if (strcmp(tokens[0], pseudo[i].name) != 0) continue;
+            scanner_t sc = { .p = line };
+            scanner_next(&sc);
+            scanner_next(&sc);
+            if (!pseudo_operands_ok(sc, pseudo[i].operands, tokens[0])) return false;
+        }
+    }
+
     if (strcmp(tokens[0], "li") == 0) {
         scanner_t s_op = { .p = line };
         scanner_next(&s_op); // skip 'li' (mnemonic)
@@ -2836,7 +2884,7 @@ static bool assemble_line(assembler_t *as, char *line) {
             inst->instruction = encode_j(0x40, 0, 0);
         } else {
             expr_result_t res;
-            parse_operand_scanner(&s_op, &res);
+            if (!parse_operand_scanner(&s_op, &res) || res.has_symbol) return operand_error(tokens[0]);
             inst->instruction = encode_j(0x40, 0, res.val);
         }
         as->num_instructions++;
@@ -2861,7 +2909,7 @@ static bool assemble_line(assembler_t *as, char *line) {
             inst->instruction = encode_j(0x40, 31, 0);
         } else {
             expr_result_t res;
-            parse_operand_scanner(&s_op, &res);
+            if (!parse_operand_scanner(&s_op, &res) || res.has_symbol) return operand_error(tokens[0]);
             inst->instruction = encode_j(0x40, 31, res.val);
         }
         as->num_instructions++;
@@ -2886,7 +2934,7 @@ static bool assemble_line(assembler_t *as, char *line) {
             inst->instruction = encode_j(0x40, 0, 0);
         } else {
             expr_result_t res;
-            parse_operand_scanner(&s_op, &res);
+            if (!parse_operand_scanner(&s_op, &res) || res.has_symbol) return operand_error(tokens[0]);
             inst->instruction = encode_j(0x40, 0, res.val);
         }
         as->num_instructions++;
@@ -3090,7 +3138,7 @@ static bool assemble_line(assembler_t *as, char *line) {
             case FMT_B: break;
             case FMT_U: lo = hi = 2; break;
             case FMT_J: lo = 1; hi = 2; break;
-            default: lo = 0; hi = 99; break;
+            default: lo = 0; hi = 3; break;                     /* halt */
         }
         if (nops < lo || nops > hi) {
             if (lo == hi)
@@ -3109,6 +3157,7 @@ static bool assemble_line(assembler_t *as, char *line) {
                 /* YIELD has no operands (SPEC 4); `yield r0, r0, 0`, as
                    the compilers write it, is taken and the word is the same */
                 inst->instruction = encode_r(0x51, 0, 0, 0);
+                while (s_op.curr.type != TOK_END && s_op.curr.type != TOK_ERROR) scanner_next(&s_op);
             } else if (inst->opcode == 0x52) { // DEBUG
                 int rs1 = parse_register_scanner(&s_op);
                 if (!check_register(rs1, tokens[0])) return false;
@@ -3163,7 +3212,8 @@ static bool assemble_line(assembler_t *as, char *line) {
                 if (s_op.curr.type == TOK_COMMA) scanner_next(&s_op);
 
                 expr_result_t res;
-                if (parse_operand_scanner(&s_op, &res)) {
+                if (s_op.curr.type != TOK_END) {
+                    if (!parse_operand_scanner(&s_op, &res)) return operand_error(tokens[0]);
                     imm = res.val;
                     if (res.has_symbol) {
                         inst->has_symbol_ref = true;
@@ -3178,7 +3228,8 @@ static bool assemble_line(assembler_t *as, char *line) {
             } else {
                 // Not a register. Format: rd, offset(rs1) OR rd, symbol
                 expr_result_t res;
-                if (parse_operand_scanner(&s_op, &res)) {
+                if (s_op.curr.type != TOK_END) {
+                    if (!parse_operand_scanner(&s_op, &res)) return operand_error(tokens[0]);
                     imm = res.val;
                     if (res.has_symbol) {
                         inst->has_symbol_ref = true;
@@ -3240,7 +3291,8 @@ static bool assemble_line(assembler_t *as, char *line) {
                     rs1 = reg1;
                     rs2 = reg2;
                     if (s_op.curr.type == TOK_COMMA) scanner_next(&s_op);
-                    if (parse_operand_scanner(&s_op, &res)) {
+                    if (s_op.curr.type != TOK_END) {
+                        if (!parse_operand_scanner(&s_op, &res)) return operand_error(tokens[0]);
                         if (res.has_symbol) {
                             inst->has_symbol_ref = true;
                             inst->symbol_ref = sym_intern(res.symbol);
@@ -3305,7 +3357,7 @@ static bool assemble_line(assembler_t *as, char *line) {
                 scanner_next(&s_op);
             } else {
                 expr_result_t res;
-                parse_operand_scanner(&s_op, &res);
+                if (!parse_operand_scanner(&s_op, &res) || res.has_symbol) return operand_error(tokens[0]);
                 inst->instruction = encode_b(inst->opcode, rs1, rs2, res.val);
             }
             break;
@@ -3317,7 +3369,7 @@ static bool assemble_line(assembler_t *as, char *line) {
             if (s_op.curr.type == TOK_COMMA) scanner_next(&s_op);
 
             expr_result_t res;
-            parse_operand_scanner(&s_op, &res);
+            if (!parse_operand_scanner(&s_op, &res)) return operand_error(tokens[0]);
 
             if (res.has_symbol) {
                 inst->has_symbol_ref = true;
@@ -3358,16 +3410,26 @@ static bool assemble_line(assembler_t *as, char *line) {
                 scanner_next(&s_op);
             } else {
                 expr_result_t res;
-                parse_operand_scanner(&s_op, &res);
+                if (!parse_operand_scanner(&s_op, &res) || res.has_symbol) return operand_error(tokens[0]);
                 inst->instruction = encode_j(inst->opcode, rd, res.val);
             }
             break;
         }
         
         case FMT_NONE: {
+            /* halt: no operands, but the compilers write `halt r0, r0, 0`,
+               as they do yield; up to three are taken and change nothing */
             inst->instruction = inst->opcode;
+            while (s_op.curr.type != TOK_END && s_op.curr.type != TOK_ERROR) scanner_next(&s_op);
             break;
         }
+    }
+
+    /* Every operand read: anything left (`addi r2, r0, 3)`, `12abc`, a
+       character no operand has) is refused, not dropped. */
+    if (s_op.curr.type != TOK_END) {
+        fprintf(stderr, "Error: %s: unexpected text after the operands\n", tokens[0]);
+        return false;
     }
     
     as->num_instructions++;
@@ -4097,10 +4159,53 @@ int main(int argc, char *argv[]) {
             } else if (inst->symbol_is_pcrel_lo) {
                 reloc_type = S32O_REL_PCREL_LO12;
             } else {
-                // Default to 32-bit relocation if no specific type
+                /* A bare symbol in an instruction.  REL_32 would write the
+                   symbol's whole value over the instruction; a .equ constant
+                   is folded in below, anything else is refused. */
                 reloc_type = S32O_REL_32;
             }
-            
+
+            /* A .equ/.set constant is known here: its value, or %hi/%lo of
+               it, goes into the immediate, and no relocation is made.  (It
+               used to get REL_32, and the linker wrote the constant over
+               the instruction: `addi r1, r0, N` became the word N.) */
+            label_t *k = find_label(&as, inst->symbol_ref);
+            if (k && k->is_defined && k->is_absolute) {
+                uint32_t v = k->address + (uint32_t)inst->symbol_addend;
+                uint32_t w = inst->instruction;
+                uint32_t op = w & 0x7F;
+                if (inst->symbol_is_pcrel_hi || inst->symbol_is_pcrel_lo) {
+                    fprintf(stderr, "Error: %%pcrel of the constant %s\n", inst->symbol_ref);
+                    imm_errors++;
+                } else if (op == 0x20) {                                  /* lui */
+                    int32_t hi = inst->symbol_is_hi ? (int32_t)(((v + 0x800) >> 12) & 0xFFFFF)
+                                                    : (int32_t)v;
+                    if (!inst->symbol_is_hi && (hi < -0x80000 || hi > 0xFFFFF)) {
+                        fprintf(stderr, "Error: lui value %d (0x%X) does not fit 20 bits\n", hi, (unsigned)hi);
+                        imm_errors++;
+                    } else {
+                        inst->instruction = encode_u(0x20, (w >> 7) & 31, (uint32_t)hi & 0xFFFFF);
+                    }
+                } else {
+                    int32_t imm = inst->symbol_is_lo ? ((int32_t)(v << 20) >> 20) : (int32_t)v;
+                    if (inst->symbol_is_hi) {
+                        fprintf(stderr, "Error: %%hi in a 12-bit immediate\n");
+                        imm_errors++;
+                    } else if (op >= 0x38 && op <= 0x3A)
+                        inst->instruction = encode_s(op, (w >> 15) & 31, (w >> 20) & 31, imm);
+                    else
+                        inst->instruction = encode_i(op, (w >> 7) & 31, (w >> 15) & 31, imm);
+                }
+                inst->has_symbol_ref = false;
+                continue;
+            }
+            if (reloc_type == S32O_REL_32) {
+                fprintf(stderr, "Error: the symbol %s in an instruction needs %%hi or %%lo\n",
+                        inst->symbol_ref);
+                imm_errors++;
+                continue;
+            }
+
             // Add relocation with the addend
             add_relocation(&as, inst->address, inst->symbol_ref, 
                           reloc_type, inst->symbol_addend, inst->section);
