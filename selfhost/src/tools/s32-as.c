@@ -803,6 +803,42 @@ int enc_u(int op, int rd, int imm20) {
  * host assembler's was too.  The I-format immediates are 12 bits,
  * signed but for ori, andi, xori and sltiu; a shift is 0 to 31; a store's
  * offset is 12 bits signed (op 0x38-0x3A); lui's value is 20 bits. */
+/* Which operands of a floating-point instruction are register pairs
+   (a double, or a 64-bit integer): 1 rd, 2 rs1, 4 rs2.  SPEC 2: a pair
+   is (rN, rN+1) with N even and below 31, and a double is not written
+   to (r0, r1). */
+int pair_operands(int op) {
+    if (op >= 0x61 && op <= 0x64) return 7;
+    if (op == 0x65 || op == 0x6F || op == 0x70 || (op >= 0x75 && op <= 0x78)) return 3;
+    if (op >= 0x66 && op <= 0x68) return 6;
+    if (op == 0x69 || op == 0x6A || op == 0x6E || op == 0x73 || op == 0x74) return 2;
+    if ((op >= 0x6B && op <= 0x6D) || op == 0x71 || op == 0x72) return 1;
+    return 0;
+}
+
+int pair_reg_bad(int r) {
+    if ((r & 1) != 0 || r > 30) {
+        fputs("s32-as: a register pair must be even, r0 to r30\n", stderr);
+        return 1;
+    }
+    return 0;
+}
+
+int pair_bad(int op, int rd, int rs1, int rs2) {
+    int m;
+    m = pair_operands(op);
+    if ((m & 1) != 0) {
+        if (pair_reg_bad(rd)) return 1;
+        if (rd == 0) {
+            fputs("s32-as: the destination pair cannot be r0, r1\n", stderr);
+            return 1;
+        }
+    }
+    if ((m & 2) != 0 && pair_reg_bad(rs1)) return 1;
+    if ((m & 4) != 0 && pair_reg_bad(rs2)) return 1;
+    return 0;
+}
+
 int imm_bad(int op, int imm) {
     int lo;
     int hi;
@@ -1609,6 +1645,7 @@ int handle(char *line) {
             fputs("s32-as: a floating-point operation of two sources takes 3 operands\n", stderr);
             return -1;
         }
+        if (pair_bad(op, rd, rs1, rs2)) return -1;
         return emit32(enc_r(op, rd, rs1, rs2));
     }
 

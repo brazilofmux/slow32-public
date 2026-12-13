@@ -351,6 +351,38 @@ static int parse_register(const char *str) {
     return -1;
 }
 
+/* Which operands of a floating-point instruction are register pairs
+   (a double, or a 64-bit integer): 1 rd, 2 rs1, 4 rs2.  SPEC 2: a
+   pair is (rN, rN+1) with N even and below 31, and a double is not
+   written to (r0, r1). */
+static int pair_operands(uint32_t op) {
+    if (op >= 0x61 && op <= 0x64) return 7;
+    if (op == 0x65 || op == 0x6F || op == 0x70 || (op >= 0x75 && op <= 0x78)) return 3;
+    if (op >= 0x66 && op <= 0x68) return 6;
+    if (op == 0x69 || op == 0x6A || op == 0x6E || op == 0x73 || op == 0x74) return 2;
+    if ((op >= 0x6B && op <= 0x6D) || op == 0x71 || op == 0x72) return 1;
+    return 0;
+}
+
+static bool check_pairs(uint32_t op, int rd, int rs1, int rs2, const char *mn) {
+    int m = pair_operands(op);
+    int regs[3] = { rd, rs1, rs2 };
+    const char *what[3] = { "destination", "first source", "second source" };
+    for (int i = 0; i < 3; i++) {
+        if (!(m & (1 << i))) continue;
+        if ((regs[i] & 1) || regs[i] > 30) {
+            fprintf(stderr, "Error: %s: the %s is a register pair and must be even, r0 to r30, not r%d\n",
+                    mn, what[i], regs[i]);
+            return false;
+        }
+        if (i == 0 && regs[i] == 0) {
+            fprintf(stderr, "Error: %s: the destination pair cannot be r0, r1\n", mn);
+            return false;
+        }
+    }
+    return true;
+}
+
 /* Operands from the scanner's place to the end of the line: commas
    outside parentheses, plus one (0 for none).  The scanner is a copy. */
 static int count_operands(scanner_t s) {
@@ -3098,6 +3130,7 @@ static bool assemble_line(assembler_t *as, char *line) {
                     if (!check_register(rs2, tokens[0])) return false;
                 }
                 if (!check_register(rd, tokens[0]) || !check_register(rs1, tokens[0])) return false;
+                if (!check_pairs(inst->opcode, rd, rs1, rs2, tokens[0])) return false;
                 inst->instruction = encode_r(inst->opcode, rd, rs1, rs2);
             }
             break;
