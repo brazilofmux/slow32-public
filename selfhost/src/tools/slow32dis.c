@@ -183,13 +183,32 @@ void disassemble_inst(int pc, int inst) {
     fputs(": ", stdout);
     out_hex32(stdout, inst);
     fputs("  ", stdout);
+    if (strcmp(op_name(op), "unknown") == 0) {
+        /* not an instruction: say which opcode, not three registers */
+        fputs("unknown opcode 0x", stdout);
+        out_hex32(stdout, op);
+        fputc('\n', stdout);
+        return;
+    }
     fputs(op_name(op), stdout);
     fputs(" ", stdout);
 
     if (op == 0x20) {
+        /* lui takes the 20-bit value, as the assemblers do */
         fputs(reg_name(rd), stdout);
         fputs(", 0x", stdout);
-        out_hex32(stdout, imm_u);
+        out_hex32(stdout, (imm_u >> 12) & 0xFFFFF);
+    } else if (op == 0x11 || op == 0x12 || op == 0x17 || op == 0x1E) {
+        /* ori, andi, sltiu, xori: the immediate is zero-extended */
+        fputs(reg_name(rd), stdout);
+        fputs(", ", stdout);
+        fputs(reg_name(rs1), stdout);
+        fputs(", ", stdout);
+        out_dec(stdout, (inst >> 20) & 0xFFF);
+    } else if (op == 0x3F) {
+        fputs(reg_name(rs1), stdout);
+        fputs(", ", stdout);
+        fputs(reg_name(rs2), stdout);
     } else if (op == 0x40) {
         fputs(reg_name(rd), stdout);
         fputs(", 0x", stdout);

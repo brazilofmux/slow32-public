@@ -270,8 +270,13 @@ static void disassemble_instruction(uint32_t addr, uint32_t inst) {
     printf("%-10s", info->mnemonic);
 
     // Special cases
-    if (opcode == 0x7F) {  // HALT
+    if (opcode == 0x7F || opcode == 0x50 || opcode == 0x51) {  // HALT, NOP, YIELD: no operands
         printf("\n");
+        return;
+    }
+
+    if (opcode == 0x3F) {  // ASSERT_EQ rs1, rs2
+        printf("%s, %s\n", get_reg_name(extract_rs1(inst)), get_reg_name(extract_rs2(inst)));
         return;
     }
 
