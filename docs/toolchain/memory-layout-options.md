@@ -3,7 +3,10 @@
 > Status 2026-10-29: plan from 2025-09. Phase 1 shipped (`--code-size`,
 > `--rodata-size`, `--data-size`, `--stack-size`, `--heap-size`,
 > `--print-map`, `--pack-sections` as the default, `--compact`); see
-> `s32-ld --help`. Phases 2 and 3 are not done.
+> `s32-ld --help`. Phases 2 and 3 are not done.  Since 2026-12-13
+> `--wxorx`/`--no-wxorx` are gone (code is always protected), the stack is
+> 1MB by default, and the compact layout is used only when `--compact`
+> asks; the machine manual, chapter 11, describes the layout as it is.
 
 ## Current State
 The linker currently has hardcoded memory layout with limited options:

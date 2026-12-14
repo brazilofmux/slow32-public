@@ -116,7 +116,7 @@ map within constraints. The emulator enforces these boundaries for protection.
 ### Executable Flags
 
 ```c
-#define S32X_FLAG_W_XOR_X    0x0001  // W^X protection enabled
+#define S32X_FLAG_W_XOR_X    0x0001  // W^X: always set; code is protected either way
 #define S32X_FLAG_HAS_EVT    0x0002  // Has Exception Vector Table
 #define S32X_FLAG_HAS_TSR    0x0004  // Has Thread Service Routines
 #define S32X_FLAG_HAS_DEBUG  0x0008  // Contains debug information

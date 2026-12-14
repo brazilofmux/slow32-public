@@ -57,6 +57,7 @@ pass=0; fail=0
 # drops (it builds no C++ unwinding), so their addresses differ by design.
 IMAGE=1
 SELF_REJECT=SKIP   # FAIL where the selfhost linker must accept the input
+RUN_ENV=(-u S32_CLOCK)   # the host clock; a test's env.txt, below, may give it its own
 check() {
     local tag="$1"; shift
     if ! "$HOST_LD" -o "$W/h.s32x" "$@" >/dev/null 2>&1 || [ ! -s "$W/h.s32x" ]; then
@@ -80,8 +81,8 @@ check() {
         return
     fi
     # Behaviour: same stdout, same exit status.
-    "$RUN" -q "$W/h.s32x" >"$W/h.out" 2>&1; local hr=$?
-    "$RUN" -q "$W/s.s32x" >"$W/s.out" 2>&1; local sr=$?
+    env "${RUN_ENV[@]}" "$RUN" -q "$W/h.s32x" >"$W/h.out" 2>&1; local hr=$?
+    env "${RUN_ENV[@]}" "$RUN" -q "$W/s.s32x" >"$W/s.out" 2>&1; local sr=$?
     if [ "$hr" != "$sr" ] || ! diff -q "$W/h.out" "$W/s.out" >/dev/null; then
         printf "  %-26s DIFFER (behaviour: rc %s vs %s)\n" "$tag" "$hr" "$sr"; fail=$((fail+1))
         return
@@ -116,7 +117,7 @@ if [ -f "$CC" ] && [ -f "$AS" ] && [ -f "$L/crt0.s32o" ]; then
 fi
 
 # Clang's world: regression objects with the runtime's archives, sizes
-# given (the two linkers' default stack differs, 64KB and 1MB); and a
+# given; and a
 # weak reference left undefined, which must resolve to 0 -- the runtime's
 # locale hooks are such references, and this linker rejected them.
 IMAGE=0
@@ -126,6 +127,15 @@ n=0
 for o in "$HERE"/results/feature-*/test.s32o; do
     [ -f "$o" ] || continue
     [ "$n" -ge 8 ] && break
+    # its env.txt too: feature-clock-step runs on a clock of its own, and
+    # on the host's its output depends on how fast the machine is
+    RUN_ENV=(-u S32_CLOCK)
+    envf="$HERE/tests/$(basename "$(dirname "$o")")/env.txt"
+    if [ -f "$envf" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            [ -n "$line" ] && RUN_ENV+=("$line")
+        done < "$envf"
+    fi
     check "clang:$(basename "$(dirname "$o")")" --mmio 64K --stack-size 64K --heap-size 1M \
         "$RT/crt0.s32o" "$o" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
     n=$((n+1))

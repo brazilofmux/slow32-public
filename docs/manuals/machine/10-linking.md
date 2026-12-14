@@ -333,5 +333,5 @@ The host's takes those and also `-e SYMBOL` (the entry point, `_start`
 unless it says otherwise), `-L DIR` and `-l NAME` (a library
 `libNAME.s32a` searched for in the `-L` directories), `-s` (no symbol
 table in the executable), `-v`, `--print-map`, `--rodata-size`,
-`--data-size`, `--compact`, `--wxorx`, `--no-wxorx`,
+`--data-size`, `--compact`,
 `--localize-hidden` and `--redefine-sym`.  Sizes take a `K` or `M`.

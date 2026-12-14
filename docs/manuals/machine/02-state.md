@@ -200,17 +200,15 @@ A program linked with the C library, with 256 MB, looks like this
             |                       |
             | (no region)           |
             |                       |
-0x0FFEFFF0  +-----------------------+  stack_end
-            | stack (64 KB)         |  grows down
+0x0FEFFFF0  +-----------------------+  stack_end
+            | stack (1 MB)          |  grows down
 0x0FFFFFF0  +-----------------------+  stack_base (initial sp)
 0x10000000                             the end of the address space
 ```
 
 `slow32dump` prints these values for any executable (chapter 16).
 The linker's options change the sizes: `--heap-size`, `--stack-size`
-and `--mem-size`, among others (chapter 10).  A very small program,
-whose code and data each fit in 4 KB, is packed tighter, with the
-stack just above the heap.
+and `--mem-size`, among others (chapter 11).
 
 ### Protection
 
@@ -258,7 +256,7 @@ never touches the gaps.
 ### The stack
 
 The stack is an ordinary read-write region at the top of the address
-space, 64 KB unless the linker is told otherwise.  `sp` starts at its
+space, 1 MB unless the linker is told otherwise.  `sp` starts at its
 top, 16 bytes below the end of the address space, and the compilers
 grow it downward.  Nothing in the machine knows it is a stack: pushing
 and popping are an `addi` to `sp` and loads and stores relative to it,

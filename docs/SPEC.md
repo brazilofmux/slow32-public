@@ -355,7 +355,7 @@ Flags:
 
 | Bit | Name | Meaning |
 |---|---|---|
-| 0x0001 | W^X | code and read-only data are not writable. Set by the linker in every executable. |
+| 0x0001 | W^X | code and read-only data are not writable. Set by the linker in every executable; informative: a machine protects them whether or not it is set (6.3). |
 | 0x0080 | MMIO | the executable uses the host interface; `mmio_base` is valid |
 
 Other flag bits (0x0002 EVT, 0x0004 TSR, 0x0008 DEBUG, 0x0010 STRIPPED,
@@ -370,6 +370,11 @@ exactly 0x10000000).  A machine runs any `mem_size` up to what it
 supports, and refuses a larger one with a message saying so; it
 refuses one over 0x80000000.  What a value below 0x10000000, or one
 that is not a multiple of 4 KB, would mean is **Unspecified**.
+
+A machine may also refuse a region larger than it supports, with a
+message saying so: the reference interpreter, slow32-fast and the DBT,
+which share one loader, refuse a `code_limit` over 0x4000000 (64 MB);
+qemu takes any.
 
 A machine that refuses an executable runs none of it: it writes one line
 saying why to standard error and exits with status 1.
@@ -400,21 +405,22 @@ object file (`file-formats.md`) and a machine ignores them.
 
 Every existing executable has this shape (values from a typical one):
 
-- Code from 0 to `code_limit`, a multiple of 4 KB (0x11000). Entry 0.
+- Code from 0 to `code_limit`, a multiple of 4 KB (0x11000). Entry 0,
+  or 0x8000 when the linker has put a veneer island at the start of the
+  code (a program with calls beyond 1 MB).
 - Read-only data (`.rodata`, `.eh_frame`, `.eh_frame_hdr`) from
   `code_limit` to `rodata_limit`, a multiple of 4 KB (0x18000).
 - Data and BSS from `rodata_limit` to `data_limit` (0x18E24, not
   rounded).
 - `heap_base` = `data_limit` rounded up to 4 KB (0x19000).
 - `stack_base` = `mem_size` − 16, 0x0FFFFFF0 at 256 MB; `stack_end`
-  0x0FFEFFF0 (a 64 KB stack by
-  default; the linker can make it larger).  The exception is a program
-  whose code, read-only data and data each fit in 4 KB (a few lines of
-  assembly linked alone, or with `s32-ld --compact`): the linker packs
-  it, and puts the stack 4 KB above `heap_base` instead, so `stack_end`
-  = `heap_base` + 0x1000 and `stack_base` = `stack_end` + the stack
-  size (0x2000 and 0x12000 for a program of one page).  A machine
-  takes the regions from the header either way.
+  0x0FEFFFF0 (a 1 MB stack by default; until 2026-12-13 the host
+  linker's default was 64 KB).  `s32-ld --compact` puts the stack 4 KB
+  above `heap_base` instead, so `stack_end` = `heap_base` + 0x1000 and
+  `stack_base` = `stack_end` + the stack size.  (Until 2026-12-13 the
+  host linker did that unasked for a program whose code, read-only data
+  and data each fit in 4 KB.)  A machine takes the regions from the
+  header either way.
 - With MMIO, `mmio_base` = the end of the heap, a 64 KB window, and the
   heap ends at `mmio_base`. Without MMIO, `mmio_base` is 0.
 
@@ -470,8 +476,9 @@ every engine.
 
 - **Fetch:** an instruction may be fetched only from `[0, code_limit)`.
   Fetching outside it faults.
-- **Write:** with flag W^X (always set), writes to `[0, rodata_limit)`
-  fault.
+- **Write:** writes to `[0, rodata_limit)` fault.  This holds whether
+  or not flag W^X is set: until 2026-12-13 three engines let an
+  executable without the flag write its code, and qemu did not.
 - **Read:** the code region is readable. (Earlier documents called code
   "execute-only"; no engine enforces that for loads, and no executable
   relies on either behaviour. Programs should not read their own code.)

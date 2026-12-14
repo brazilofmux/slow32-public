@@ -120,7 +120,11 @@ static s32x_load_result_t load_s32x_header(const char *filename) {
     result.mmio_base = header.mmio_base;
     result.mem_size = header.mem_size;
     result.flags = header.flags;
-    result.has_wxorx = (header.flags & S32X_FLAG_W_XOR_X) != 0;
+    /* W^X is always on (2026-12-13): every executable has the flag, and an
+       engine protects code and read-only data whether or not it is set.
+       Writable code was honoured here and not by qemu, and the DBT has no
+       way to see a translated block change under it. */
+    result.has_wxorx = 1;
     result.has_mmio = (header.flags & S32X_FLAG_MMIO) != 0;
 
     return result;
@@ -348,7 +352,11 @@ static s32x_load_result_t load_s32x_file(const char *filename, s32x_loader_confi
     result.mmio_base = header.mmio_base;
     result.mem_size = header.mem_size;
     result.flags = header.flags;
-    result.has_wxorx = (header.flags & S32X_FLAG_W_XOR_X) != 0;
+    /* W^X is always on (2026-12-13): every executable has the flag, and an
+       engine protects code and read-only data whether or not it is set.
+       Writable code was honoured here and not by qemu, and the DBT has no
+       way to see a translated block change under it. */
+    result.has_wxorx = 1;
     result.has_mmio = (header.flags & S32X_FLAG_MMIO) != 0;
 
     if (config->verbose) {

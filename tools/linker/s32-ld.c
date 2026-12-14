@@ -46,7 +46,7 @@ static char *ld_local_name(const char *name, int f) {
 #define DEFAULT_CODE_SIZE    0x00100000  // 1MB for code
 #define DEFAULT_RODATA_SIZE  0x00100000  // 1MB for rodata
 #define DEFAULT_DATA_SIZE    0x00100000  // 1MB for data
-#define DEFAULT_STACK_SIZE   0x00010000  // 64KB stack
+#define DEFAULT_STACK_SIZE   0x00100000  // 1MB stack, as the kit's s32-ld
 #define DEFAULT_STACK_BASE   0x0FFFFFF0
 #define DEFAULT_MEM_SIZE     0x10000000  // 256MB: the floor of the address space
 #define MAX_MEM_SIZE         0x80000000u // 2GB: past it an address is negative as an int
@@ -195,7 +195,6 @@ typedef struct {
     // Options
     bool verbose;
     bool strip_symbols;
-    bool enable_wxorx;
     bool print_map;         // Generate memory map file
     bool pack_sections;     // Pack sections tightly
     bool compact_mode;      // Ultra-compact 4KB page mode
@@ -1094,45 +1093,12 @@ static bool is_rodata_like_section(uint32_t type) {
 }
 
 static void layout_sections(linker_state_t *ld) {
-    // First, calculate actual sizes needed
-    uint32_t code_size_needed = 0;
-    uint32_t rodata_size_needed = 0;
-    uint32_t data_size_needed = 0;
-    uint32_t bss_size_needed = 0;
-    
-    for (int i = 0; i < ld->num_sections; i++) {
-        combined_section_t *sec = &ld->sections[i];
-        switch (sec->type) {
-            case S32_SEC_CODE:
-                code_size_needed += sec->size;
-                break;
-            case S32_SEC_RODATA:
-            case S32_SEC_EVT:
-            case S32_SEC_TSR:
-            case S32_SEC_DEBUG:
-            case S32_SEC_EH_FRAME:
-            case S32_SEC_EH_FRAME_HDR:
-            case S32_SEC_EXCEPT_TABLE:
-                rodata_size_needed += sec->size;
-                break;
-            case S32_SEC_DATA:
-                data_size_needed += sec->size;
-                break;
-            case S32_SEC_BSS:
-                bss_size_needed += sec->size;
-                break;
-        }
-    }
-    
-    // Automatic compact layout if sizes are small enough
-    bool auto_compact = false;
-    if (ld->compact_mode || 
-        (code_size_needed <= COMPACT_PAGE_SIZE && 
-         rodata_size_needed <= COMPACT_PAGE_SIZE && 
-         data_size_needed + bss_size_needed <= COMPACT_PAGE_SIZE)) {
-        auto_compact = true;
-    }
-    
+    // The compact layout, the stack just above the heap, only when
+    // --compact asks for it.  It used to be chosen for any program whose
+    // parts each fit in 4KB, which gave a few lines of assembly a memory
+    // map of their own (and the kit's s32-ld never did).
+    bool auto_compact = ld->compact_mode;
+
     if (auto_compact || ld->pack_sections) {
         // Automatic compact/packed layout with alignment-aware sizing.
         uint32_t current_addr = ld->code_base;
@@ -2630,8 +2596,7 @@ static void write_executable(linker_state_t *ld) {
     }
 
     // Write header
-    uint32_t flags = 0;
-    if (ld->enable_wxorx) flags |= S32X_FLAG_W_XOR_X;
+    uint32_t flags = S32X_FLAG_W_XOR_X;   /* in every executable (SPEC 5.1) */
     if (ld->mmio_size > 0) flags |= S32X_FLAG_MMIO;
 
     s32x_header_t header = {
@@ -3158,20 +3123,18 @@ static void print_usage(const char *prog) {
     fprintf(stderr, "  -l NAME           Link with library libNAME.s32a\n");
     fprintf(stderr, "  -s                Strip symbols\n");
     fprintf(stderr, "  -v                Verbose output\n");
-    fprintf(stderr, "  --wxorx           Enable W^X protection\n");
-    fprintf(stderr, "  --no-wxorx        Disable W^X protection\n");
     fprintf(stderr, "Memory layout options:\n");
     fprintf(stderr, "  --code-size SIZE  Max code segment size (default: 1MB)\n");
     fprintf(stderr, "  --rodata-size SIZE Max rodata size (default: 1MB)\n");
     fprintf(stderr, "  --data-size SIZE  Max data+bss size (default: 1MB)\n");
-    fprintf(stderr, "  --stack-size SIZE Stack size (default: 64KB)\n");
+    fprintf(stderr, "  --stack-size SIZE Stack size (default: 1MB)\n");
     fprintf(stderr, "  --heap-size SIZE  Heap space before MMIO (default: 1MB; max: up to the stack)\n");
     fprintf(stderr, "  --mem-size SIZE   Address space, at least (default and floor: 256MB; the parts\n"
                     "                    added up when more; at most 2GB); the stack is at its top\n");
     fprintf(stderr, "  --mmio SIZE       Reserve SIZE bytes for MMIO region\n");
     fprintf(stderr, "  --pack-sections   Pack sections tightly to minimize gaps (default)\n");
     fprintf(stderr, "  --no-pack-sections Disable tight packing; use fixed region sizes\n");
-    fprintf(stderr, "  --compact         Ultra-compact mode (4KB pages, minimal memory)\n");
+    fprintf(stderr, "  --compact         The stack just above the heap, not at the top\n");
     fprintf(stderr, "  --print-map       Generate memory map file (.map)\n");
     fprintf(stderr, "Partial link (output is a .s32o):\n");
     fprintf(stderr, "  -r                Merge the inputs into one relocatable object\n");
@@ -3204,7 +3167,6 @@ int main(int argc, char *argv[]) {
     ld.stack_base = DEFAULT_STACK_BASE;
     ld.mem_size = DEFAULT_MEM_SIZE;
     ld.pack_sections = true;  // Default to tight section packing
-    ld.enable_wxorx = true;  // Default to secure
 
     // Initialize dynamic string table
     ld.string_table_cap = 4096;
@@ -3254,10 +3216,6 @@ int main(int argc, char *argv[]) {
             ld.strip_symbols = true;
         } else if (strcmp(argv[i], "-v") == 0) {
             ld.verbose = true;
-        } else if (strcmp(argv[i], "--wxorx") == 0) {
-            ld.enable_wxorx = true;
-        } else if (strcmp(argv[i], "--no-wxorx") == 0) {
-            ld.enable_wxorx = false;
         } else if (strcmp(argv[i], "--code-size") == 0 && i + 1 < argc) {
             ld.code_size = parse_size(argv[++i]);
         } else if (strcmp(argv[i], "--rodata-size") == 0 && i + 1 < argc) {
