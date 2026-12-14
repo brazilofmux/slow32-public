@@ -14,6 +14,8 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
+#include "llvm/IR/DiagnosticInfo.h"
+#include "llvm/IR/Function.h"
 #include <algorithm>
 #include <cassert>
 
@@ -137,10 +139,65 @@ SLOW32FrameLowering::getPrologueSaveSize(const MachineFunction &MF) const {
 uint64_t
 SLOW32FrameLowering::getAlignedFrameSize(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-  // The datalayout advertises S128: SP must stay 16-byte aligned, so the
-  // prologue's single adjustment (locals + fixed saves) is rounded up.
+  // The datalayout advertises S32: SP stays 4-byte aligned, which is all
+  // the other compilers keep (stage08 cc, f77, PL/I, ...), so it is all a
+  // function may assume of the SP it is called with.  It was S128 until
+  // 2026-12-13, and a clang function called from their code took a
+  // `_Alignas(16)` local to be aligned that was not.
   return alignTo(MFI.getStackSize() + getPrologueSaveSize(MF),
                  getStackAlign().value());
+}
+
+bool SLOW32FrameLowering::isRealigned(const MachineFunction &MF) const {
+  return MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF);
+}
+
+// The LR/FP saves go below the fixed objects that sit below the incoming SP
+// -- the varargs register save area, written FP-relative by the body.
+uint64_t SLOW32FrameLowering::getRealignTop(const MachineFunction &MF) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  int64_t Below = 0;
+  for (int FI = MFI.getObjectIndexBegin(); FI < 0; ++FI)
+    if (!MFI.isDeadObjectIndex(FI))
+      Below = std::min(Below, MFI.getObjectOffset(FI));
+  return static_cast<uint64_t>(-Below) + 8;
+}
+
+static Align getRealignment(const MachineFunction &MF, Align StackAlign) {
+  return std::max(MF.getFrameInfo().getMaxAlign(), StackAlign);
+}
+
+uint64_t
+SLOW32FrameLowering::getRealignLocalSize(const MachineFunction &MF) const {
+  return alignTo(MF.getFrameInfo().getStackSize(),
+                 getRealignment(MF, getStackAlign()).value());
+}
+
+// SP = ((FP - Top) rounded down to the alignment) - LocalSize; FromFP
+// false when SP already equals FP - Top.  Shifts, not an AND: no
+// register to hold the mask is free in a landing pad (r1/r2 carry the
+// exception) or at a shrink-wrapped prologue.
+void SLOW32FrameLowering::emitRealignSP(MachineBasicBlock &MBB,
+                                        MachineBasicBlock::iterator I,
+                                        const DebugLoc &DL, bool FromFP,
+                                        MachineInstr::MIFlag Flag) const {
+  MachineFunction &MF = *MBB.getParent();
+  const SLOW32InstrInfo &TII =
+      *static_cast<const SLOW32InstrInfo *>(MF.getSubtarget().getInstrInfo());
+  const unsigned Shift = Log2(getRealignment(MF, getStackAlign()));
+  if (FromFP)
+    emitAddImmediateChain(MBB, I, DL, TII, StackPtr, FramePtr,
+                          -static_cast<int64_t>(getRealignTop(MF)), Flag);
+  BuildMI(MBB, I, DL, TII.get(SLOW32::SRLI), StackPtr)
+      .addReg(StackPtr)
+      .addImm(Shift)
+      .setMIFlag(Flag);
+  BuildMI(MBB, I, DL, TII.get(SLOW32::SLLI), StackPtr)
+      .addReg(StackPtr)
+      .addImm(Shift)
+      .setMIFlag(Flag);
+  emitAddImmediateChain(MBB, I, DL, TII, StackPtr, StackPtr,
+                        -static_cast<int64_t>(getRealignLocalSize(MF)), Flag);
 }
 
 void SLOW32FrameLowering::determineCalleeSaves(MachineFunction &MF,
@@ -166,6 +223,16 @@ void SLOW32FrameLowering::determineCalleeSaves(MachineFunction &MF,
                  MFI.isReturnAddressTaken() || hasFP(MF) ||
                  MRI.isPhysRegModified(SLOW32::R31));
   FI->setFPSaved(hasFP(MF) || MRI.isPhysRegModified(SLOW32::R30));
+
+  // A realigned frame addresses its locals from SP, which a dynamic alloca
+  // moves; that would take a base pointer, which SLOW-32 does not have.
+  // Say so rather than leave the object unaligned.
+  if (MFI.hasVarSizedObjects() &&
+      MFI.getMaxAlign() > getStackAlign())
+    MF.getFunction().getContext().diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(),
+        "a local aligned past 16 bytes beside a variable-length array or "
+        "alloca"));
 }
 
 StackOffset
@@ -175,6 +242,18 @@ SLOW32FrameLowering::getFrameIndexReference(const MachineFunction &MF, int FI,
   const bool HasFP = hasFP(MF);
 
   FrameReg = HasFP ? FramePtr : StackPtr;
+
+  if (isRealigned(MF)) {
+    int64_t Off = MFI.getObjectOffset(FI) + MFI.getOffsetAdjustment();
+    if (MFI.isFixedObjectIndex(FI))
+      return StackOffset::getFixed(Off);
+    for (const CalleeSavedInfo &CS : MFI.getCalleeSavedInfo())
+      if (CS.getFrameIdx() == FI)
+        return StackOffset::getFixed(Off - 8);
+    FrameReg = StackPtr;
+    return StackOffset::getFixed(Off +
+                                 static_cast<int64_t>(getRealignLocalSize(MF)));
+  }
 
   // ObjectOffset is relative to the incoming SP (where FP points after a
   // hasFP prologue). SP-relative addressing must add the full allocation so
@@ -201,7 +280,13 @@ void SLOW32FrameLowering::emitPrologue(MachineFunction &MF,
   const bool HasFP = hasFP(MF);
   const bool SaveLR = needsLRSave(MF);
   const bool SaveFP = needsFPSave(MF);
-  const uint64_t FrameSize = getAlignedFrameSize(MF);
+  // A realigned frame first takes only the saves (and what is above them),
+  // then realigns SP for the rest.
+  const bool Realign = isRealigned(MF);
+  const uint64_t FrameSize =
+      Realign ? getRealignTop(MF) : getAlignedFrameSize(MF);
+  assert((!Realign || (HasFP && SaveLR && SaveFP)) &&
+         "a realigned frame saves LR and FP");
 
   if (FrameSize == 0)
     return;
@@ -281,6 +366,9 @@ void SLOW32FrameLowering::emitPrologue(MachineFunction &MF,
       CFIInstBuilder CFIBuilder(MBB, MBBI, MachineInstr::FrameSetup);
       CFIBuilder.buildDefCFA(FramePtr, 0);
     }
+    if (Realign)
+      emitRealignSP(MBB, MBBI, DL, /*FromFP=*/false,
+                    MachineInstr::FrameSetup);
   }
 
   // A call with stack arguments is made with SP lowered by their size.  When
@@ -300,10 +388,14 @@ void SLOW32FrameLowering::emitPrologue(MachineFunction &MF,
         MachineBasicBlock::iterator I = Pad.begin();
         while (I != Pad.end() && (I->isPHI() || I->isPosition()))
           ++I;
-        emitAddImmediateChain(Pad, I, I != Pad.end() ? I->getDebugLoc() : DebugLoc(),
-                              *TII, StackPtr, FramePtr,
-                              -static_cast<int64_t>(FrameSize),
-                              MachineInstr::NoFlags);
+        DebugLoc PadDL = I != Pad.end() ? I->getDebugLoc() : DebugLoc();
+        if (Realign)
+          emitRealignSP(Pad, I, PadDL, /*FromFP=*/true,
+                        MachineInstr::NoFlags);
+        else
+          emitAddImmediateChain(Pad, I, PadDL, *TII, StackPtr, FramePtr,
+                                -static_cast<int64_t>(FrameSize),
+                                MachineInstr::NoFlags);
       }
   }
 
@@ -326,7 +418,8 @@ void SLOW32FrameLowering::emitPrologue(MachineFunction &MF,
       CFIInstBuilder CFIBuilder(MBB, After, MachineInstr::FrameSetup);
       for (const CalleeSavedInfo &CS : CSI)
         CFIBuilder.buildOffset(CS.getReg(),
-                               MFI.getObjectOffset(CS.getFrameIdx()));
+                               MFI.getObjectOffset(CS.getFrameIdx()) -
+                                   (Realign ? 8 : 0));
     }
   }
 }
@@ -345,15 +438,18 @@ void SLOW32FrameLowering::emitEpilogue(MachineFunction &MF,
   const bool HasFP = hasFP(MF);
   const bool SaveLR = needsLRSave(MF);
   const bool SaveFP = needsFPSave(MF);
-  const uint64_t FrameSize = getAlignedFrameSize(MF);
+  const bool Realign = isRealigned(MF);
+  const uint64_t FrameSize =
+      Realign ? getRealignTop(MF) : getAlignedFrameSize(MF);
 
   if (FrameSize == 0)
     return;
 
-  // A dynamic alloca leaves SP below the static frame at the return, so
+  // A dynamic alloca leaves SP below the static frame at the return, and
+  // a realigned frame has it at a distance only the run knows, so
   // recompute it from FP (which points at the incoming SP) before touching
   // the save slots at SP+0/+4.
-  if (MFI.hasVarSizedObjects()) {
+  if (MFI.hasVarSizedObjects() || Realign) {
     assert(HasFP && "variable-sized objects require a frame pointer");
     emitAddImmediateChain(MBB, MBBI, DL, *TII, StackPtr, FramePtr,
                           -static_cast<int64_t>(FrameSize),
@@ -431,7 +527,7 @@ MachineBasicBlock::iterator SLOW32FrameLowering::eliminateCallFramePseudoInstr(
       static_cast<const SLOW32InstrInfo *>(MF.getSubtarget().getInstrInfo());
 
   if (!hasReservedCallFrame(MF)) {
-    // Keep SP 16-byte aligned across the call boundary too: the callee's
+    // Keep SP aligned across the call boundary too: the callee's
     // prologue math assumes an aligned incoming SP.
     int64_t Amount = alignSPAdjust(I->getOperand(0).getImm());
     if (Amount != 0) {

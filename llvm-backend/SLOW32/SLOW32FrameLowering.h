@@ -11,7 +11,7 @@ class RegScavenger;
 class SLOW32FrameLowering : public TargetFrameLowering {
 public:
   SLOW32FrameLowering()
-      : TargetFrameLowering(StackGrowsDown, Align(16), 0, Align(16)) {}
+      : TargetFrameLowering(StackGrowsDown, Align(4), 0, Align(4)) {}
 
   void emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
   void emitEpilogue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
@@ -47,7 +47,17 @@ public:
     return MFI.hasStackObjects() || MFI.adjustsStack();
   }
 
-  // NOTE: canSimplifyCallFramePseudos is deliberately NOT overridden.
+  /// The base-class answer, hasReservedCallFrame || hasFP, but false for a
+  /// realigned frame: it has FP, yet addresses its locals from SP, so the
+  /// SPAdj walk must see the pseudos (the note below).  Without this a
+  /// local's address taken between ADJCALLSTACKDOWN and the call came out
+  /// low by the outgoing-argument size: libc++'s map insertion in a
+  /// realigned main read the tree through a pointer to the wrong slot.
+  bool canSimplifyCallFramePseudos(const MachineFunction &MF) const override {
+    return hasFP(MF) && !isRealigned(MF);
+  }
+
+  // NOTE: why it is not simply true.
   // An earlier override forced it to true (to stop ADJCALLSTACK pseudos
   // leaking into the asm printer as comments in leaf callers), but
   // "true" lets PEI eliminate the pseudos BEFORE replaceFrameIndices
@@ -78,8 +88,23 @@ public:
   bool needsFPSave(const MachineFunction &MF) const;
 
   /// Full SP adjustment the prologue performs: locals + fixed saves,
-  /// rounded up to the 16-byte stack alignment the datalayout advertises.
+  /// rounded up to the 4-byte stack alignment the datalayout advertises.
   uint64_t getAlignedFrameSize(const MachineFunction &MF) const;
+
+  /// A frame realigned for a local aligned past the stack's 16 bytes
+  /// (`_Alignas(64)`).  Its layout, from the incoming SP (= FP) down:
+  ///   the fixed objects below the incoming SP (the varargs save area),
+  ///   FP-Top+4 : old FP,  FP-Top : LR,
+  ///   the callee-saved spill slots, 8 bytes below PEI's offsets,
+  ///   padding to a multiple of the alignment, B,
+  ///   the locals at B + their offset, down to SP = B - getRealignLocalSize.
+  /// Fixed objects and spill slots are FP-relative, locals SP-relative.
+  bool isRealigned(const MachineFunction &MF) const;
+  uint64_t getRealignTop(const MachineFunction &MF) const;
+  uint64_t getRealignLocalSize(const MachineFunction &MF) const;
+  void emitRealignSP(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
+                     const DebugLoc &DL, bool FromFP,
+                     MachineInstr::MIFlag Flag) const;
 
   /// Fixes the LR/FP save decisions (see SLOW32MachineFunctionInfo) and
   /// keeps r30/r31 out of the generic CSR spill machinery — the fixed

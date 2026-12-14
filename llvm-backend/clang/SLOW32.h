@@ -75,7 +75,7 @@ public:
     // f32:32:32 = float has 32-bit alignment
     // f64:32:32 = double has 32-bit alignment (simpler than 64-bit)
     // n8:16:32 = native integer widths are 8, 16, 32
-    // S128 = 16-byte stack alignment (matches SLOW32FrameLowering)
+    // S32 = 4-byte stack alignment (matches SLOW32FrameLowering)
     // The string itself lives in Triple::computeDataLayout()
     // (llvm/lib/TargetParser/TargetDataLayout.cpp).
     resetDataLayout();

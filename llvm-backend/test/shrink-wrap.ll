@@ -67,14 +67,14 @@ declare ptr @llvm.returnaddress(i32)
 ; CHECK: .cfi_startproc
 ; CHECK-NEXT: # %bb.0:
 ; CHECK-NEXT: beq r4, r0, [[RET:.LBB[0-9_]+]]
-; CHECK: addi sp, sp, -16
-; CHECK-NEXT: .cfi_def_cfa_offset 16
+; CHECK: addi sp, sp, -4
+; CHECK-NEXT: .cfi_def_cfa_offset 4
 ; CHECK-NEXT: stw sp+0, lr
-; CHECK-NEXT: .cfi_offset lr, -16
+; CHECK-NEXT: .cfi_offset lr, -4
 ; CHECK: jal r31, slow
 ; CHECK: ldw lr, sp+0
 ; CHECK-NEXT: .cfi_restore lr
-; CHECK-NEXT: addi sp, sp, 16
+; CHECK-NEXT: addi sp, sp, 4
 ; CHECK-NEXT: .cfi_def_cfa_offset 0
 ; CHECK-NEXT: jalr r0, r31, 0
 ; CHECK-NEXT: [[RET]]:

@@ -34,7 +34,7 @@ define void @store0(ptr %p) nounwind {
 ; prologue in the entry block here.)
 declare ptr @get(i32)
 ; CHECK-LABEL: around:
-; CHECK: addi sp, sp, -16
+; CHECK: addi sp, sp, -4
 ; CHECK-NEXT: stw sp+0, lr
 ; CHECK-NEXT: beq r3, r0,
 ; CHECK-NOT: r11

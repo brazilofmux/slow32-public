@@ -59,4 +59,9 @@ def Tuples2GPR : RegisterTuples<[gsub_0, gsub_1],
                                  (add R1, R3, R5, R7, R9, R11, R13, R15,
                                       R17, R19, R21, R23, R25, R27, R29, R31)]>;
 
-def GPRPair : RegisterClass<"SLOW32", [f64], 64, (add Tuples2GPR)>;
+// A pair spills to a slot of 4-byte alignment, as every type here has:
+// the stack keeps 4, and a slot asking for 8 would make the frame realign
+// after the allocator had already chosen its frame register.
+def GPRPair : RegisterClass<"SLOW32", [f64], 32, (add Tuples2GPR)> {
+  let RegInfos = RegInfoByHwMode<[DefaultMode], [RegInfo<64, 64, 32>]>;
+}

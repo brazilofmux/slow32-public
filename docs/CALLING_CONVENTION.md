@@ -41,6 +41,27 @@ calling convention packs everything sequentially.
 
 Return values use R1 (and R1:R2 for 64-bit).
 
+A `char`, `short` or `_Bool` argument or return value is widened to 32
+bits by whoever produces it, sign-extended for a signed type and
+zero-extended otherwise (clang's `signext`/`zeroext`); the receiver uses
+the register as it comes. stage08 cc converts its arguments so since
+2026-12-13 (`run-interop-llvm.sh`, gate narrow-args).
+
+## Stack Alignment
+
+SP is a multiple of 4 at every call, and a function may assume no more
+(datalayout `S32`, `SLOW32FrameLowering`'s stack alignment 4). Every type
+aligns to 4, `max_align_t` included. A function with a local aligned
+past 4 (`_Alignas(16)`) realigns its own frame: LR and FP are saved at the
+top, FP is the incoming SP, SP is rounded down with `srli`/`slli`, the
+locals are SP-relative, and the epilogue takes SP from FP.
+
+It was `S128` until 2026-12-13, but only clang kept 16: stage08 cc, f77
+and the other compilers keep 4, and a clang function called from their
+code had a `_Alignas(16)` local wherever the caller's SP left it. clang
+had never realigned a frame at all, so `_Alignas(64)` was wrong even in
+an all-clang program.
+
 ## Structs by Value
 
 A struct argument (clang's `byval`) is copied by the caller into its own

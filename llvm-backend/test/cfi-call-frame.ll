@@ -12,12 +12,12 @@ declare void @ten(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32)
 
 define void @frameless_stack_args(i32 %a) {
 ; CHECK-LABEL: frameless_stack_args:
-; CHECK: .cfi_def_cfa_offset 16
-; CHECK: addi sp, sp, -16
-; CHECK-NEXT: .cfi_adjust_cfa_offset 16
+; CHECK: .cfi_def_cfa_offset 4
+; CHECK: addi sp, sp, -8
+; CHECK-NEXT: .cfi_adjust_cfa_offset 8
 ; CHECK: jal r31, ten
-; CHECK-NEXT: addi sp, sp, 16
-; CHECK-NEXT: .cfi_adjust_cfa_offset -16
+; CHECK-NEXT: addi sp, sp, 8
+; CHECK-NEXT: .cfi_adjust_cfa_offset -8
 ; CHECK: .cfi_endproc
   call void @ten(i32 %a, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9)
   ret void

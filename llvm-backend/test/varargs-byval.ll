@@ -13,7 +13,7 @@ declare i32 @v(i32, ...)
 declare void @f(i32, ptr byval(%struct.T) align 4, i32)
 
 ; CHECK-LABEL: caller:
-; CHECK: addi [[COPY:r[0-9]+]], sp, 16
+; CHECK: addi [[COPY:r[0-9]+]], sp, 4
 ; CHECK: jal r31, memcpy
 ; CHECK-DAG: addi r3, r0, 1
 ; CHECK-DAG: addi r5, r0, 42
