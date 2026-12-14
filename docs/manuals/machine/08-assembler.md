@@ -83,15 +83,13 @@ or an address, which only the linker knows.  An address may be added
 to or subtracted from a number, and inside a section the difference
 of two labels is a number too, but nothing else may be done with it.
 
-An address goes into an instruction through one of four operators,
-which split it into the instruction's fields (chapter 3):
+An address goes into an instruction through one of two operators,
+which split it between `lui` and the instruction after it (chapter 3):
 
 | Operator | Value |
 |---|---|
 | `%hi(sym)` | the upper 20 bits, for `lui`, adjusted for the sign of the lower 12 |
 | `%lo(sym)` | the lower 12 bits, for `addi`, a load or a store |
-| `%pcrel_hi(sym)` | the upper bits of the distance from this instruction to `sym` |
-| `%pcrel_lo(label)` | the lower bits, where `label` marks the `%pcrel_hi` |
 
 An address without an operator cannot be an instruction's immediate.
 The assemblers refuse it, and ask for `%hi` or `%lo`.

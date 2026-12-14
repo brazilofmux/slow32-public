@@ -96,8 +96,6 @@ char *rel_type_name(int t) {
     if (t == S32O_REL_BRANCH) return "BRANCH";
     if (t == S32O_REL_JAL) return "JAL";
     if (t == S32O_REL_CALL) return "CALL";
-    if (t == S32O_REL_PCREL_HI20) return "PCREL_HI20";
-    if (t == S32O_REL_PCREL_LO12) return "PCREL_LO12";
     return "UNKNOWN";
 }
 

@@ -1157,8 +1157,6 @@ int handle(char *line) {
     char rexpr[128];
     int has_lo;
     int has_hi;
-    int has_pcrel_lo;
-    int has_pcrel_hi;
     int rel_add;
     int rel_has_plus;
     int rel_has_minus;
@@ -1469,9 +1467,6 @@ int handle(char *line) {
     if (strcmp(tok[0], "addi") == 0 || strcmp(tok[0], "ori") == 0 || strcmp(tok[0], "andi") == 0 || strcmp(tok[0], "xori") == 0 || strcmp(tok[0], "slli") == 0 || strcmp(tok[0], "srli") == 0 || strcmp(tok[0], "srai") == 0 || strcmp(tok[0], "slti") == 0 || strcmp(tok[0], "sltiu") == 0 || strcmp(tok[0], "ldw") == 0 || strcmp(tok[0], "ldb") == 0 || strcmp(tok[0], "ldbu") == 0 || strcmp(tok[0], "lbu") == 0 || strcmp(tok[0], "ldh") == 0 || strcmp(tok[0], "ldhu") == 0 || strcmp(tok[0], "lhu") == 0 || strcmp(tok[0], "jalr") == 0) {
         op = 0;
         has_lo = 0;
-        has_hi = 0;
-        has_pcrel_lo = 0;
-        has_pcrel_hi = 0;
         rel_add = 0;
         if (n != 4) return -1;
         rd = parse_reg(tok[1]); rs1 = parse_reg(tok[2]); imm = parse_num_or_abs(tok[3], &ok);
@@ -1480,20 +1475,8 @@ int handle(char *line) {
                 parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
                 if (!ok) return -1;
                 has_lo = 1;
-            } else if (parse_reloc_expr(tok[3], "%hi(", rexpr, 128)) {
-                parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
-                if (!ok) return -1;
-                has_hi = 1;
-            } else if (parse_reloc_expr(tok[3], "%pcrel_lo(", rexpr, 128)) {
-                parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
-                if (!ok) return -1;
-                has_pcrel_lo = 1;
-            } else if (parse_reloc_expr(tok[3], "%pcrel_hi(", rexpr, 128)) {
-                parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
-                if (!ok) return -1;
-                has_pcrel_hi = 1;
             }
-            else return -1;
+            else return -1;     /* a 12-bit field takes %lo, never %hi */
             imm = 0;
             ok = 1;
         }
@@ -1517,17 +1500,11 @@ int handle(char *line) {
         if (emit32(enc_i(op, rd, rs1, imm)) != 0) return -1;
         off = cur_off() - 4;
         if (has_lo) return add_reloc_ex(S32O_REL_LO12, off, sym, rel_add);
-        if (has_hi) return add_reloc_ex(S32O_REL_HI20, off, sym, rel_add);
-        if (has_pcrel_lo) return add_reloc_ex(S32O_REL_PCREL_LO12, off, sym, rel_add);
-        if (has_pcrel_hi) return add_reloc_ex(S32O_REL_PCREL_HI20, off, sym, rel_add);
         return 0;
     }
 
     if (strcmp(tok[0], "stw") == 0 || strcmp(tok[0], "sth") == 0 || strcmp(tok[0], "stb") == 0) {
         has_lo = 0;
-        has_hi = 0;
-        has_pcrel_lo = 0;
-        has_pcrel_hi = 0;
         rel_add = 0;
         if (n != 4) return -1;
         rs1 = parse_reg(tok[1]); rs2 = parse_reg(tok[2]); imm = parse_num_or_abs(tok[3], &ok);
@@ -1536,20 +1513,8 @@ int handle(char *line) {
                 parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
                 if (!ok) return -1;
                 has_lo = 1;
-            } else if (parse_reloc_expr(tok[3], "%hi(", rexpr, 128)) {
-                parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
-                if (!ok) return -1;
-                has_hi = 1;
-            } else if (parse_reloc_expr(tok[3], "%pcrel_lo(", rexpr, 128)) {
-                parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
-                if (!ok) return -1;
-                has_pcrel_lo = 1;
-            } else if (parse_reloc_expr(tok[3], "%pcrel_hi(", rexpr, 128)) {
-                parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
-                if (!ok) return -1;
-                has_pcrel_hi = 1;
             }
-            else return -1;
+            else return -1;     /* a 12-bit field takes %lo, never %hi */
             imm = 0;
             ok = 1;
         }
@@ -1561,9 +1526,6 @@ int handle(char *line) {
         if (emit32(enc_s(op, rs1, rs2, imm)) != 0) return -1;
         off = cur_off() - 4;
         if (has_lo) return add_reloc_ex(S32O_REL_LO12, off, sym, rel_add);
-        if (has_hi) return add_reloc_ex(S32O_REL_HI20, off, sym, rel_add);
-        if (has_pcrel_lo) return add_reloc_ex(S32O_REL_PCREL_LO12, off, sym, rel_add);
-        if (has_pcrel_hi) return add_reloc_ex(S32O_REL_PCREL_HI20, off, sym, rel_add);
         return 0;
     }
 
@@ -1595,7 +1557,6 @@ int handle(char *line) {
 
     if (strcmp(tok[0], "lui") == 0) {
         has_hi = 0;
-        has_pcrel_hi = 0;
         rel_add = 0;
         if (n != 3) return -1;
         rd = parse_reg(tok[1]); imm = parse_num_or_abs(tok[2], &ok);
@@ -1606,21 +1567,14 @@ int handle(char *line) {
                 has_hi = 1;
                 imm = 0;
                 ok = 1;
-            } else if (parse_reloc_expr(tok[2], "%pcrel_hi(", rexpr, 128)) {
-                parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
-                if (!ok) return -1;
-                has_pcrel_hi = 1;
-                imm = 0;
-                ok = 1;
-            } else return -1;
+            } else return -1;   /* no %pcrel: SLOW-32 has no AUIPC */
         }
         if (rd < 0 || !ok) return -1;
         if (imm_bad(0x20, imm)) return -1;
         if (emit32(enc_u(0x20, rd, imm)) != 0) return -1;
-        if (!has_hi && !has_pcrel_hi) return 0;
+        if (!has_hi) return 0;
         off = cur_off() - 4;
-        if (has_hi) return add_reloc_ex(S32O_REL_HI20, off, sym, rel_add);
-        return add_reloc_ex(S32O_REL_PCREL_HI20, off, sym, rel_add);
+        return add_reloc_ex(S32O_REL_HI20, off, sym, rel_add);
     }
 
     if (strcmp(tok[0], "jal") == 0) {

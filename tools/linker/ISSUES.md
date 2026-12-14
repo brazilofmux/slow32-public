@@ -67,6 +67,7 @@ The linker assumes 4-byte alignment for most things but does not strictly honor 
 The code for `S32O_REL_PCREL_LO12` previously used the symbol value directly and lacked pairing logic.
 
 - **Status**: Fixed in `e7de1d1`. Added `find_pcrel_hi_pc()` to find the matching `PCREL_HI20` (AUIPC) address and correctly calculate the 12-bit delta from that address.
+- **Removed** (2026-12-13).  The pairing took the first `PCREL_HI20` with the same symbol and addend, so a second pair to one symbol got the first one's distance; `%pcrel_lo(label)`, the RISC-V spelling, matched nothing, and the link printed "Error" and exited 0.  There is no AUIPC, so nothing could use the distance; no compiler wrote either operator.  The assemblers refuse `%pcrel_hi`/`%pcrel_lo`, the linkers refuse types 7 and 8, and both are reserved in `common/s32_formats.h`.
 
 ---
 

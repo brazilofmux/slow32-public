@@ -279,8 +279,10 @@ static void register_object_globals_for_archive(linker_state_t *ld,
     }
 }
 
-// True if some loaded object has a GLOBAL undefined reference to the name
-// and no loaded object has defined it yet.
+// True if some loaded object has a global or weak undefined reference to
+// the name and no loaded object has defined it yet.  A weak reference pulls
+// an archive member in as a global one does (ELF linkers leave it undefined);
+// the kit's s32-ld does the same.
 static bool is_symbol_undefined(linker_state_t *ld, const char *symbol_name) {
     if (s32_hashmap_get(&ld->archive_def_map, symbol_name) >= 0) {
         return false;
@@ -928,7 +930,6 @@ static void merge_sections(linker_state_t *ld) {
 
 // Forward declarations for helper functions
 static bool symbol_referenced_in_file(const input_file_t *inf, uint32_t sym_index);
-static int find_reloc_at(linker_state_t *ld, int file_idx, int section_idx, uint32_t offset);
 
 // Build combined symbol table
 static void build_symbol_table(linker_state_t *ld) {
@@ -2186,38 +2187,6 @@ static void update_symbol_values(linker_state_t *ld) {
 }
 
 // Apply relocations
-// Find the AUIPC PC for a matching PCREL_HI20 relocation.
-// Returns true and sets hi_pc_out on success.
-//
-// NOTE: Matches by (symbol, file, section, addend) and returns the first hit.
-// If two AUIPC instructions target the same symbol in the same section, this
-// could return the wrong one. RISC-V solves this by having LO12 reference the
-// AUIPC label rather than the target symbol. Currently not a problem since no
-// code in the toolchain uses %pcrel_hi/%pcrel_lo relocations. If PCREL is ever
-// used for real, this needs proximity-based matching or the RISC-V label approach.
-static bool find_pcrel_hi_pc(linker_state_t *ld, relocation_entry_t *rel, uint32_t *hi_pc_out) {
-    for (int j = 0; j < ld->num_relocations; j++) {
-        relocation_entry_t *other = &ld->relocations[j];
-        if (other->type != S32O_REL_PCREL_HI20) continue;
-        if (other->symbol_idx != rel->symbol_idx) continue;
-        if (other->file_idx != rel->file_idx) continue;
-        if (other->section_idx != rel->section_idx) continue;
-        if (other->combined_section != rel->combined_section) continue;
-        if (other->addend != rel->addend) continue;
-
-        input_file_t *inf_other = &ld->input_files[other->file_idx];
-        combined_section_t *sec_other = &ld->sections[other->combined_section];
-        uint32_t combined_offset_other = inf_other->section_base[other->section_idx] + other->offset;
-        if (sec_other->ngaps) {
-            combined_offset_other = map_file_off(sec_other, combined_offset_other);
-        }
-        if (combined_offset_other + 4 > sec_other->size) continue;
-        *hi_pc_out = sec_other->vaddr + combined_offset_other;
-        return true;
-    }
-    return false;
-}
-
 static void apply_relocations(linker_state_t *ld) {
     int unresolved = 0;
     int reloc_errors = 0;
@@ -2368,68 +2337,6 @@ static void apply_relocations(linker_state_t *ld) {
             case S32O_REL_CALL:
                 if (apply_jal(ld, sec, target, pc, value) != 0) {
                     reloc_errors++;
-                }
-                break;
-                
-            case S32O_REL_PCREL_HI20:
-                // PC-relative high 20 bits (for AUIPC)
-                {
-                    // Calculate PC-relative offset (pc already defined above)
-                    int32_t offset = (int32_t)(value - pc);
-                    
-                    // Extract high 20 bits with bit 11 adjustment (same as HI20)
-                    uint32_t lo12 = offset & 0xFFF;
-                    uint32_t hi20 = (offset >> 12) & 0xFFFFF;
-                    
-                    // If bit 11 of lo12 is set, increment hi20
-                    if (lo12 & 0x800) {
-                        hi20 = (hi20 + 1) & 0xFFFFF;
-                    }
-                    
-                    // Clear upper 20 bits and set new value
-                    *target = (*target & 0xFFF) | (hi20 << 12);
-                    
-                    if (ld->verbose) {
-                        printf("  PCREL_HI20: PC=0x%x, target=0x%x, offset=0x%x, hi20=0x%x\n",
-                               pc, value, offset, hi20);
-                    }
-                }
-                break;
-                
-            case S32O_REL_PCREL_LO12:
-                // PC-relative low 12 bits (paired with PCREL_HI20)
-                // This is tricky: it needs to reference the address of the PCREL_HI20
-                {
-                    uint32_t hi_pc = 0;
-                    if (!find_pcrel_hi_pc(ld, rel, &hi_pc)) {
-                        fprintf(stderr, "Error: PCREL_LO12 missing matching PCREL_HI20 for '%s' at PC=0x%08X\n",
-                                sym->name, pc);
-                        continue;
-                    }
-
-                    int32_t offset = (int32_t)(value - hi_pc);
-                    uint32_t imm = (uint32_t)offset & 0xFFF;
-                    uint32_t opcode = *target & 0x7F;
-                    
-                    // Different instruction formats need different handling
-                    if (opcode == 0x10 || opcode == 0x11 || opcode == 0x12 || opcode == 0x1E ||
-                        opcode == 0x13 || opcode == 0x14 || opcode == 0x15) {
-                        // I-type: ADDI, ORI, ANDI, XORI, etc.
-                        *target = (*target & 0xFFFFF) | (imm << 20);
-                    } else if (opcode >= 0x30 && opcode <= 0x34) {
-                        // Load instructions (I-type format)
-                        *target = (*target & 0xFFFFF) | (imm << 20);
-                    } else if (opcode >= 0x38 && opcode <= 0x3A) {
-                        // Store instructions (S-type format)
-                        uint32_t imm11_5 = (imm >> 5) & 0x7F;
-                        uint32_t imm4_0 = imm & 0x1F;
-                        *target = (*target & 0x01FFF07F) | (imm11_5 << 25) | (imm4_0 << 7);
-                    }
-                    
-                    if (ld->verbose) {
-                        printf("  PCREL_LO12: value=0x%x, hi_pc=0x%x, offset=0x%x, imm=0x%x\n",
-                               value, hi_pc, offset, imm);
-                    }
                 }
                 break;
                 
@@ -3494,13 +3401,3 @@ static bool symbol_referenced_in_file(const input_file_t *inf, uint32_t sym_inde
     return false;
 }
 
-// Linear lookup (small N): find relocation index for (file,section,offset)
-static int find_reloc_at(linker_state_t *ld, int file_idx, int section_idx, uint32_t offset) {
-    for (int i = 0; i < ld->num_relocations; i++) {
-        relocation_entry_t *r = &ld->relocations[i];
-        if (r->file_idx == file_idx && r->section_idx == section_idx && r->offset == offset) {
-            return i;
-        }
-    }
-    return -1;
-}

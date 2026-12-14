@@ -130,8 +130,6 @@ typedef struct {
     bool has_minus_symbol;
     bool is_hi;
     bool is_lo;
-    bool is_pcrel_hi;
-    bool is_pcrel_lo;
 } expr_result_t;
 
 /* An operand's name or string past MAX_TOKEN_LEN is refused: it used to be
@@ -235,9 +233,14 @@ static bool parse_factor(scanner_t *s, expr_result_t *res) {
         if (s->curr.type != TOK_IDENTIFIER) return false;
         if (strcmp(s->curr.sval, "hi") == 0) res->is_hi = true;
         else if (strcmp(s->curr.sval, "lo") == 0) res->is_lo = true;
-        else if (strcmp(s->curr.sval, "pcrel_hi") == 0) res->is_pcrel_hi = true;
-        else if (strcmp(s->curr.sval, "pcrel_lo") == 0) res->is_pcrel_lo = true;
-        else return false;
+        else {
+            /* %pcrel_hi/%pcrel_lo were RISC-V's, for AUIPC, which SLOW-32
+               does not have; nothing could use the distance they gave. */
+            if (strncmp(s->curr.sval, "pcrel_", 6) == 0)
+                fprintf(stderr, "Error: %%%s: SLOW-32 has no AUIPC, and no PC-relative operators\n",
+                        s->curr.sval);
+            return false;
+        }
         scanner_next(s);
         if (s->curr.type != TOK_LPAREN) return false;
         scanner_next(s);
@@ -467,11 +470,9 @@ typedef struct {
     const char *label_ref;
     int label_offset;
     bool has_symbol_ref;    // True if this references a global symbol
-    const char *symbol_ref;  // Symbol name for %hi()/%lo()/%pcrel_hi()/%pcrel_lo()
+    const char *symbol_ref;  // Symbol name for %hi()/%lo()
     bool symbol_is_hi;      // True if this is %hi(symbol)
     bool symbol_is_lo;      // True if this is %lo(symbol)
-    bool symbol_is_pcrel_hi;// True if this is %pcrel_hi(symbol)
-    bool symbol_is_pcrel_lo;// True if this is %pcrel_lo(label)
     int32_t symbol_addend;  // Addend for symbol+offset forms
     section_t section;      // Which section this belongs to
     bool is_data_byte;      // True if this is a .db directive byte
@@ -1602,14 +1603,14 @@ static uint32_t encode_s(uint32_t op, int rs1, int rs2, int imm) {
     return op | (imm_4_0 << 7) | (rs1 << 15) | (rs2 << 20) | (imm_11_5 << 25);
 }
 
-// %hi/%pcrel_hi produce a 20-bit upper value that only fits the U-type LUI/AUIPC
+// %hi produces a 20-bit upper value that only fits LUI's
 // immediate; on a 12-bit I/S-type operand there is no relocation that patches
 // just the immediate, so the emitter would silently fall back to REL_32 and the
 // linker would overwrite the entire instruction word. Reject it explicitly.
 static bool reject_hi_on_imm12(const expr_result_t *res, const char *mnemonic) {
-    if (res->is_hi || res->is_pcrel_hi) {
+    if (res->is_hi) {
         fprintf(stderr,
-                "Error: %%hi/%%pcrel_hi does not fit a 12-bit immediate (use %%lo, or LUI/AUIPC) in '%s'\n",
+                "Error: %%hi does not fit a 12-bit immediate (use %%lo, or LUI) in '%s'\n",
                 mnemonic);
         return true;
     }
@@ -3143,8 +3144,6 @@ static bool assemble_line(assembler_t *as, char *line) {
     inst->has_symbol_ref = false;
     inst->symbol_is_hi = false;
     inst->symbol_is_lo = false;
-    inst->symbol_is_pcrel_hi = false;
-    inst->symbol_is_pcrel_lo = false;
     inst->symbol_addend = 0;
     inst->section = as->current_section;
     inst->is_data_byte = false;
@@ -3253,7 +3252,6 @@ static bool assemble_line(assembler_t *as, char *line) {
                         inst->symbol_ref = sym_intern(res.symbol);
                         if (reject_hi_on_imm12(&res, tokens[0])) return false;
                         inst->symbol_is_lo = res.is_lo;
-                        inst->symbol_is_pcrel_lo = res.is_pcrel_lo;
                         inst->symbol_addend = res.val;
                         imm = 0;
                     }
@@ -3269,7 +3267,6 @@ static bool assemble_line(assembler_t *as, char *line) {
                         inst->symbol_ref = sym_intern(res.symbol);
                         if (reject_hi_on_imm12(&res, tokens[0])) return false;
                         inst->symbol_is_lo = res.is_lo;
-                        inst->symbol_is_pcrel_lo = res.is_pcrel_lo;
                         inst->symbol_addend = res.val;
                         imm = 0;
                     }
@@ -3306,7 +3303,6 @@ static bool assemble_line(assembler_t *as, char *line) {
                     inst->symbol_ref = sym_intern(res.symbol);
                     if (reject_hi_on_imm12(&res, tokens[0])) return false;
                     inst->symbol_is_lo = res.is_lo;
-                    inst->symbol_is_pcrel_lo = res.is_pcrel_lo;
                     inst->symbol_addend = res.val;
                     imm = 0;
                 } else {
@@ -3331,7 +3327,6 @@ static bool assemble_line(assembler_t *as, char *line) {
                             inst->symbol_ref = sym_intern(res.symbol);
                             if (reject_hi_on_imm12(&res, tokens[0])) return false;
                             inst->symbol_is_lo = res.is_lo;
-                            inst->symbol_is_pcrel_lo = res.is_pcrel_lo;
                             inst->symbol_addend = res.val;
                             imm = 0;
                         } else {
@@ -3347,7 +3342,6 @@ static bool assemble_line(assembler_t *as, char *line) {
                         inst->symbol_ref = sym_intern(res.symbol);
                         if (reject_hi_on_imm12(&res, tokens[0])) return false;
                         inst->symbol_is_lo = res.is_lo;
-                        inst->symbol_is_pcrel_lo = res.is_pcrel_lo;
                         inst->symbol_addend = res.val;
                         imm = 0;
                     } else {
@@ -3408,7 +3402,6 @@ static bool assemble_line(assembler_t *as, char *line) {
                 inst->has_symbol_ref = true;
                 inst->symbol_ref = sym_intern(res.symbol);
                 inst->symbol_is_hi = res.is_hi;
-                inst->symbol_is_pcrel_hi = res.is_pcrel_hi;
                 inst->symbol_addend = res.val;
                 inst->instruction = encode_u(inst->opcode, rd, 0);
             } else {
@@ -4177,7 +4170,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    // Process all symbol references (%hi, %lo, %pcrel_hi, %pcrel_lo)
+    // Process all symbol references (%hi, %lo)
     for (int i = 0; i < as.num_instructions; i++) {
         instruction_t *inst = &as.instructions[i];
         if (inst->has_symbol_ref) {
@@ -4187,10 +4180,6 @@ int main(int argc, char *argv[]) {
                 reloc_type = S32O_REL_HI20;
             } else if (inst->symbol_is_lo) {
                 reloc_type = S32O_REL_LO12;
-            } else if (inst->symbol_is_pcrel_hi) {
-                reloc_type = S32O_REL_PCREL_HI20;
-            } else if (inst->symbol_is_pcrel_lo) {
-                reloc_type = S32O_REL_PCREL_LO12;
             } else {
                 /* A bare symbol in an instruction.  REL_32 would write the
                    symbol's whole value over the instruction; a .equ constant
@@ -4207,10 +4196,7 @@ int main(int argc, char *argv[]) {
                 uint32_t v = k->address + (uint32_t)inst->symbol_addend;
                 uint32_t w = inst->instruction;
                 uint32_t op = w & 0x7F;
-                if (inst->symbol_is_pcrel_hi || inst->symbol_is_pcrel_lo) {
-                    fprintf(stderr, "Error: %%pcrel of the constant %s\n", inst->symbol_ref);
-                    imm_errors++;
-                } else if (op == 0x20) {                                  /* lui */
+                if (op == 0x20) {                                  /* lui */
                     int32_t hi = inst->symbol_is_hi ? (int32_t)(((v + 0x800) >> 12) & 0xFFFFF)
                                                     : (int32_t)v;
                     if (!inst->symbol_is_hi && (hi < -0x80000 || hi > 0xFFFFF)) {

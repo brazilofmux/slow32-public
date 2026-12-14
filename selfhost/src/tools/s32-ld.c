@@ -4,7 +4,7 @@
  * Supports:
  *   - Multiple .s32o object files with section merging
  *   - .s32a archive iterative pull loop
- *   - All 9 relocation types
+ *   - The seven relocation types (7 and 8, once PC-relative, are refused)
  *   - JAL veneer islands (start/end/interior, GitHub issue 85)
  *   - Linker-defined symbols (__bss_start, __mmio_base, etc.)
  *   - Dynamic expression resolution for __mmio_base+N patterns
@@ -54,8 +54,6 @@ void exit(int status);
 #define REL_BRANCH     4
 #define REL_JAL        5
 #define REL_CALL       6
-#define REL_PCREL_HI20 7
-#define REL_PCREL_LO12 8
 #define REL_ABS32      32
 
 #define BIND_LOCAL  0
@@ -193,7 +191,6 @@ int *grel_sec;
 int *grel_typ;
 int *grel_add;
 int *grel_sym;
-int *grel_file;
 int *grel_lsec;   /* the local symbol's section and value, when grel_sym is SYM_LOCAL_REL */
 int *grel_lval;
 int grel_cnt;
@@ -281,8 +278,6 @@ int stack_base_va;
 /* Pack sections flag: 1=packed (default), 0=fixed 1MB floor */
 int pack_sections;
 
-/* Input file index for PCREL matching */
-int input_file_idx;
 
 /* Emitted symbol table (parallel arrays) */
 
@@ -380,7 +375,6 @@ void grel_room(int need) {
     c = grel_cap; grel_typ = (int *)sv_grow((char *)grel_typ, &c, need, 4, "relocations");
     c = grel_cap; grel_add = (int *)sv_grow((char *)grel_add, &c, need, 4, "relocations");
     c = grel_cap; grel_sym = (int *)sv_grow((char *)grel_sym, &c, need, 4, "relocations");
-    c = grel_cap; grel_file = (int *)sv_grow((char *)grel_file, &c, need, 4, "relocations");
     c = grel_cap; grel_lsec = (int *)sv_grow((char *)grel_lsec, &c, need, 4, "relocations");
     c = grel_cap; grel_lval = (int *)sv_grow((char *)grel_lval, &c, need, 4, "relocations");
     grel_cap = c;
@@ -953,7 +947,6 @@ void merge_relocs() {
 
                 /* Store section type and file index */
                 grel_sec[grel_cnt] = merge_type;
-                grel_file[grel_cnt] = input_file_idx;
 
                 grel_cnt = grel_cnt + 1;
             }
@@ -975,7 +968,6 @@ void link_obj(char *path) {
     fputs(path, stderr);
     fputc('\n', stderr);
 
-    input_file_idx = input_file_idx + 1;
 
     sz = read_file(path);
     if (sz < 0) {
@@ -1044,7 +1036,6 @@ void load_ar_member(FILE *ar_fh, int midx) {
     if (midx >= ar_nmembers) return;
     if (mem_loaded[midx]) return;
     mem_loaded[midx] = 1;
-    input_file_idx = input_file_idx + 1;
 
     mem_sz = ar_mem_size(midx);
     mem_off = ar_mem_offset(midx);
@@ -1916,8 +1907,6 @@ void apply_rel(int idx) {
     int imm20;
     int imm19_12;
     int imm10_1;
-    int hi_pc;
-    int j;
 
     r_off = grel_off[idx];
     r_sec = grel_sec[idx];
@@ -2009,55 +1998,6 @@ void apply_rel(int idx) {
             wr32(tgt, 0, insn);
         }
 
-    } else if (r_typ == REL_PCREL_HI20) {
-        offset = val - pc;
-        lo12 = offset & MASK12;
-        hi20 = (offset >> 12) & MASK20;
-        if (lo12 & HALF12) {
-            hi20 = (hi20 + 1) & MASK20;
-        }
-        insn = rd32(tgt, 0);
-        insn = (insn & MASK12) | (hi20 << 12);
-        wr32(tgt, 0, insn);
-
-    } else if (r_typ == REL_PCREL_LO12) {
-        /* Find matching PCREL_HI20 */
-        hi_pc = -1;
-        j = 0;
-        while (j < grel_cnt) {
-            if (grel_typ[j] == REL_PCREL_HI20) {
-                if (grel_sym[j] == r_gsym &&
-                    (r_gsym != SYM_LOCAL_REL ||
-                     (grel_lsec[j] == grel_lsec[idx] && grel_lval[j] == grel_lval[idx])) &&
-                    grel_sec[j] == r_sec &&
-                    grel_add[j] == r_add &&
-                    grel_file[j] == grel_file[idx]) {
-                    hi_pc = sec_va_get(grel_sec[j]) + grel_off[j];
-                    if (grel_sec[j] == SEC_CODE) {
-                        hi_pc = sec_va_get(grel_sec[j]) + map_code_off(grel_off[j]);
-                    }
-                    break;
-                }
-            }
-            j = j + 1;
-        }
-        if (hi_pc < 0) {
-            fputs("error: PCREL_LO12 no matching HI20\n", stderr);
-            link_error = 1;
-        } else {
-            lo12 = (val - hi_pc) & MASK12;
-            insn = rd32(tgt, 0);
-            opcode = insn & MASK7;
-            if (is_store(opcode)) {
-                insn = insn & S_MASK;
-                insn = insn | ((lo12 & MASK5) << 7);
-                insn = insn | (((lo12 >> 5) & MASK7) << 25);
-            } else {
-                insn = insn & MASK20;
-                insn = insn | (lo12 << 20);
-            }
-            wr32(tgt, 0, insn);
-        }
     } else {
         fputs("error: unknown relocation type\n", stderr);
         link_error = 1;
@@ -2487,7 +2427,6 @@ int main(int argc, char **argv) {
     heap_size_given = 0;
     code_size_arg = 0;
     pack_sections = 1;
-    input_file_idx = 0;
     link_error = 0;
     ngaps = 0;
     nveneers = 0;

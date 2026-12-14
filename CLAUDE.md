@@ -59,7 +59,7 @@ make
 ✅ LLVM intrinsics: memcpy, memset, lifetime, smax/smin  
 ✅ Varargs fully working with clang SLOW32 target!  
 ✅ Jump tables for switch statements (assembler, linker, LLVM backend all support)  
-✅ Advanced relocations: %hi(symbol+offset), %lo(symbol+offset), %pcrel_hi, %pcrel_lo  
+✅ Advanced relocations: %hi(symbol+offset), %lo(symbol+offset)  
 ✅ 64-bit integers: FULLY COMPLETE including:
 
   - ADD/SUB with carry/borrow

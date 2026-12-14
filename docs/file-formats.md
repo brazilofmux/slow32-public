@@ -521,8 +521,8 @@ typedef struct {
 #define S32O_REL_BRANCH   0x0004  // 13-bit PC-relative branch
 #define S32O_REL_JAL      0x0005  // 21-bit PC-relative jump
 #define S32O_REL_CALL     0x0006  // Function call (HI20+LO12 pair)
-#define S32O_REL_PCREL_HI20 0x0007 // PC-relative high 20 bits (for AUIPC)
-#define S32O_REL_PCREL_LO12 0x0008 // PC-relative low 12 bits (paired with PCREL_HI20)
+// 0x0007, 0x0008: reserved.  They were RISC-V's PC-relative pair, for an
+// AUIPC SLOW-32 does not have; no tool writes them and the linkers refuse them.
 ```
 
 ### Common Section Names

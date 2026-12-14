@@ -57,8 +57,7 @@
 #define S32O_REL_BRANCH     0x0004
 #define S32O_REL_JAL        0x0005
 #define S32O_REL_CALL       0x0006
-#define S32O_REL_PCREL_HI20 0x0007
-#define S32O_REL_PCREL_LO12 0x0008
+/* 0x0007, 0x0008 reserved (once PC-relative; there is no AUIPC) */
 
 #define SIZEOF_S32O_HEADER  40
 #define SIZEOF_S32O_SECTION 32

@@ -234,6 +234,28 @@ for f in "${corpus[@]}"; do
     fi
 done
 
+# Lines both assemblers must refuse.  %pcrel_hi/%pcrel_lo were taken
+# until 2026-12-13, for an AUIPC SLOW-32 does not have; the self-hosted
+# assembler also took %hi on a 12-bit field, a HI20 relocation that the
+# linker wrote over an addi's register fields.
+if [ $# -eq 0 ]; then
+    i=0
+    for line in "lui r3, %pcrel_hi(x)" "addi r3, r3, %pcrel_lo(x)" \
+                "ldw r3, r3, %pcrel_lo(x)" "addi r3, r3, %hi(x)" \
+                "ldw r3, r3, %hi(x)" "stw r3, r4, %hi(x)"; do
+        i=$((i+1)); f="$W/refuse_$i.s"
+        printf '.text\n.globl f\nf:\n    %s\n    jalr r0, r31, 0\n.data\nx:\n    .word 0\n' "$line" > "$f"
+        rm -f "$W/h.o" "$W/s.o"
+        "$HOST_AS" "$f" "$W/h.o" >/dev/null 2>&1; h=$?
+        timeout 600 "$EMU" "$SELF_AS" "$f" "$W/s.o" >/dev/null 2>&1; sf=$?
+        if [ $h -ne 0 ] && [ $sf -ne 0 ]; then
+            printf "  %-28s REFUSED (%s)\n" "refuse_$i" "$line"; pass=$((pass+1))
+        else
+            printf "  %-28s FAIL (%s: host %s, selfhost %s)\n" "refuse_$i" "$line" $h $sf; fail=$((fail+1))
+        fi
+    done
+fi
+
 echo ""
 echo "assembler differential: $pass agree, $fail differ, $skip skipped"
 [ "$fail" -eq 0 ]
