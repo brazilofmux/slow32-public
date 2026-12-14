@@ -28,8 +28,10 @@ is in its other classes and attributes:
     ```{.c .run}            the same, compiled by clang for SLOW-32
     ```{.cobol .run}        the same, compiled by s32-cobc and linked by
                             cobol/compile.sh; opts="-free -std=2002"
-                            are its options; .body puts IDENTIFICATION
-                            DIVISION and PROGRAM-ID before the text
+                            are its options, which may name a .c or
+                            .cbl {.file} to link with it; .body puts
+                            IDENTIFICATION DIVISION and PROGRAM-ID
+                            before the text
     ```{.asm}               a fragment: shown, not assembled
 
 A block ```{.file name="custrec.cpy"} is a file every later example of
@@ -173,7 +175,13 @@ def build_exe(d, lang, cls, attrs, body):
     exe = os.path.join(d, 'ex.s32x')
     if lang == 'cobol':
         src = source(d, lang, cls, body)
-        r = tool(['bash', COBOL_SH] + attrs.get('opts', '').split() + [src, '-o', exe])
+        # in the example's directory, so opts may name a C source or a
+        # second COBOL program given as a {.file} block; those follow
+        # the example, which compile.sh takes as the main program
+        opts = attrs.get('opts', '').split()
+        files = [o for o in opts if o.endswith(('.cbl', '.c', '.s32o'))]
+        flags = [o for o in opts if o not in files]
+        r = tool(['bash', COBOL_SH] + flags + [src] + files + ['-o', exe], cwd=d)
         return r.returncode == 0, r.stdout.replace(exe, '').strip() + r.stderr
     if lang == 'c':
         src = os.path.join(d, 'ex.c')
