@@ -3,14 +3,9 @@
 # (scripts/manual.py reads this; `python3 -I scripts/manual.py build
 # machine` makes the book).
 #
-# Chapters to come, in this order: 02 the machine's state and memory,
-# 03 instruction encoding, 04 integer instructions, 05 loads, stores
-# and control transfer, 06 floating point, 07 system instructions,
-# faults and stopping, 08 the assembler, 09 the calling convention,
-# 10 objects, archives and the linker, 11 executables and loading,
-# 12 the host interface, 13 its services, 14 the run-time library,
-# 15 the engines, 16 the utilities; appendices of the opcodes and the
-# host-interface requests (with the error numbers chapter 12 cites).
+# The chapters run from the machine's state up through the toolchain,
+# the host interface and the engines; the appendices are reference
+# tables.
 title: "SLOW-32 Principles of Operation"
 subtitle: "The machine, its toolchain and its host interface"
 status: "Draft"
@@ -34,3 +29,4 @@ chapters:
   - 16-utilities.md
 appendices:
   - A-opcodes.md
+  - B-requests.md
