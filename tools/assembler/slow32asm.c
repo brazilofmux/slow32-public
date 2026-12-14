@@ -2137,10 +2137,10 @@ static bool assemble_line(assembler_t *as, char *line) {
         } else if (strcmp(tokens[0], ".local") == 0) {
             // .local NAME - the symbol stays file-local even if a later
             // .comm defines it (the GAS static-BSS idiom llc emits).
-            if (num_tokens > 1) {
-                label_t *label = find_label(as, tokens[1]);
+            for (int i = 1; i < num_tokens; i++) {
+                label_t *label = find_label(as, tokens[i]);
                 if (!label) {
-                    add_label(as, tokens[1], 0);
+                    add_label(as, tokens[i], 0);
                     label = &as->labels[as->num_labels - 1];
                     label->is_defined = false;
                 }
@@ -2168,15 +2168,17 @@ static bool assemble_line(assembler_t *as, char *line) {
             // ignored, which left every weak definition LOCAL: an inline
             // function or template instantiation another file needed (libc++
             // exports its explicit instantiations weak) could not be found.
+            // Every name in the list, as GNU as takes them: only the first
+            // used to be, and the rest stayed local without a word.
             bool weak = strcmp(tokens[0], ".weak") == 0;
-            if (num_tokens > 1) {
-                label_t *label = find_label(as, tokens[1]);
+            for (int i = 1; i < num_tokens; i++) {
+                label_t *label = find_label(as, tokens[i]);
                 if (label) {
                     label->is_global = true;
                     if (weak) label->is_weak = true;
                 } else {
                     // Create placeholder for forward reference
-                    add_label(as, tokens[1], 0);
+                    add_label(as, tokens[i], 0);
                     as->labels[as->num_labels - 1].is_global = true;
                     as->labels[as->num_labels - 1].is_weak = weak;
                     as->labels[as->num_labels - 1].is_defined = false;

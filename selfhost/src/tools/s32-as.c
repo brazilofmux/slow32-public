@@ -1244,7 +1244,12 @@ int handle(char *line) {
         if (strcmp(tok[0], ".data") == 0) { g_sec = SEC_DATA; return 0; }
         if (strcmp(tok[0], ".bss") == 0) { g_sec = SEC_BSS; return 0; }
         if (strcmp(tok[0], ".rodata") == 0) { g_sec = SEC_RODATA; return 0; }
-        if (strcmp(tok[0], ".global") == 0 || strcmp(tok[0], ".globl") == 0) { if (n < 2) return -1; ok = get_lbl(tok[1]); if (ok < 0) return -1; g_lbl_glob[ok] = 1; return 0; }
+        if (strcmp(tok[0], ".global") == 0 || strcmp(tok[0], ".globl") == 0) {
+            /* every name in the list: only the first used to be */
+            if (n < 2) return -1;
+            for (i = 1; i < n; i = i + 1) { ok = get_lbl(tok[i]); if (ok < 0) return -1; g_lbl_glob[ok] = 1; }
+            return 0;
+        }
         if (strcmp(tok[0], ".align") == 0 || strcmp(tok[0], ".p2align") == 0) { if (n < 2) return -1; ok = parse_num_or_abs(tok[1], &n); if (!n) return -1; return do_align(ok); }
         if (strcmp(tok[0], ".balign") == 0) {
             if (n < 2) return -1;
