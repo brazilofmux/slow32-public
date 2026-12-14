@@ -376,6 +376,14 @@ static bool slow32_load_s32x(Slow32MachineState *sms, MachineState *machine,
         }
     }
 
+    /* An entry outside the code makes the file invalid (SPEC 6.1): refuse
+     * it, status 1, as the other engines do, not fault at the first fetch. */
+    if (hdr.entry >= hdr.code_limit) {
+        error_setg(errp, "Invalid entry point 0x%08X outside code segment [0, 0x%08X)",
+                   hdr.entry, hdr.code_limit);
+        return false;
+    }
+
     CPUSlow32State *env = &cpu->env;
     env->pc = hdr.entry;
     env->next_pc = hdr.entry;
