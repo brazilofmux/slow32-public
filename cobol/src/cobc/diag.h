@@ -311,7 +311,7 @@ enum { BP_M1_VARYING_AFTER, BP_M2_ODO_RECEIVE,
        BP_E15_INIT_ODO, BP_E16_NUMERIC_KEY, BP_E17_NUMERIC_STATUS, BP_E18_NO_ATEND, BP_E19_LINESEQ_CLAUSES,
        BP_E20_LONG_LITERAL, BP_E21_EXIT_PROGRAM_NOT_LAST, BP_E22_SEPARATOR_SPACE, BP_E23_CONDNAME_GROUP,
        BP_E24_COMMENT_ENTRY_2002, BP_E25_CONSTANT_NO_AS, BP_E26_LEVEL_78, BP_E27_TRIM, BP_E28_ANY_LENGTH_OUTER, BP_E29_ROUNDED_MODE, BP_E30_DOLLAR_SET,
-       BP_D1_MF_NO_FILE_CONTROL, BP_D2_MF_SPLIT_KEY, BP_D3_MF_STOP_NOT_LAST, BP_D4_MF_EXIT_NOT_ALONE, BP_D5_MF_NO_FILE_SECTION, BP_D6_MF_ASSIGN_IMPLICIT, BP_D7_MF_VALUE_TRUNCATED, BP_E31_ENVIRONMENT, BP_E32_SCREEN_DIMS, BP_E33_SHARING_85,
+       BP_D1_MF_NO_FILE_CONTROL, BP_D2_MF_SPLIT_KEY, BP_D3_MF_STOP_NOT_LAST, BP_D4_MF_EXIT_NOT_ALONE, BP_D5_MF_NO_FILE_SECTION, BP_D6_MF_ASSIGN_IMPLICIT, BP_D7_MF_VALUE_TRUNCATED, BP_E31_ENVIRONMENT, BP_E32_SCREEN_DIMS, BP_E33_SHARING_85, BP_E34_LONG_WORD,
        BP_G1_SET_ENVIRONMENT, BP_G2_COB_CRT_STATUS, BP_G3_ACCEPT_SCREEN_UPDATE, BP_G4_SCREEN_ITEM_STORAGE, BP_G5_SCREEN_SLOT_NO_PIC, BP_G6_SCREEN_WITH_IGNORED, BP_G7_C_JUSTIFY,
        BP_R1_WORD_CONTINUATION, BP_R2_CALL_ON_OVERFLOW, BP_R3_CLOSE_WITH_LOCK, BP_R4_COPY_REPLACING_WORD, BP_R5_EXIT_FUNCTION,
        BP_COUNT };
@@ -404,6 +404,8 @@ static const struct { const char *id; char cls; const char *msg; } g_bp[BP_COUNT
                      "Focus's, not standard COBOL (the standard names devices through SPECIAL-NAMES)" },
     { "BP-E32", 'E', "ACCEPT ... FROM LINES and FROM COLUMNS, the terminal's size, are X/Open's, not standard COBOL" },
     { "BP-E33", 'E', "the SHARING and LOCK MODE clauses are COBOL 2002's (12.4.5.15, 12.4.5.9), not in X3.23-1985" },
+    { "BP-E34", 'E', "a user-defined word longer than the edition allows: 30 characters in COBOL 85 (X3.23-1985 IV-5, "
+                     "4.2.2.1), 31 in 2002 and 2014 (2002 8.3.1.1), 63 in 2023 (2023 8.3.2.1); taken up to 63" },
     { "BP-G1", 'G', "SET ENVIRONMENT name TO value is GnuCOBOL's own, not standard COBOL nor X/Open's (X/Open "
                     "sets a variable with DISPLAY ... UPON ENVIRONMENT-NAME and ENVIRONMENT-VALUE)" },
     { "BP-G2", 'G', "COB-CRT-STATUS, declared by no one, is GnuCOBOL's implicit CRT STATUS item; the standard's "
@@ -477,6 +479,14 @@ static int g_repo_all_intrinsic;
 static void user_word(const char *w, int line, const char *what)
 {
     if (strchr(w, '_')) bp(BP_E13_UNDERSCORE, line);
+    /* a COBOL word's length (X3.23-1985 IV-5; 2002 8.3.1.1; 2023 8.3.2.1):
+     * past the edition's limit an extension, as GnuCOBOL takes words to
+     * 63 under every dialect -- majesty's names run to 33 under -std=85;
+     * past 63, which no edition allows, refused */
+    size_t wl = 0;                                  /* characters, not bytes: a word may hold Unicode letters */
+    for (const char *c = w; *c; c++) if (((unsigned char)*c & 0xC0) != 0x80) wl++;
+    if (wl > 63) die_at(line, "'%s' is %d characters long; a COBOL word is at most 63 (2023 8.3.2.1)", w, (int)wl);
+    if (wl > (size_t)(g_std >= 2023 ? 63 : g_std >= 2002 ? 31 : 30)) bp(BP_E34_LONG_WORD, line);
     if (g_ncw) {
         if (cw_freed(w)) return;                    /* >>COBOL-WORDS UNDEFINE / SUBSTITUTE: a user word now (7.3.10.4 rules 3-4) */
         for (int i = 0; i < g_ncw; i++)

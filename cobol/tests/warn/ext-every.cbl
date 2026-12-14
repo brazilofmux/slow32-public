@@ -18,6 +18,8 @@ fd  ix.
     05 ixk pic 9(4).
     05 ixd pic x(6).
 working-storage section.
+*> BP-E34: a word past COBOL 85's 30 characters
+01  a-name-longer-than-thirty-characters pic x.
 78 ext-width value 4.
 01 longlit pic x(170) value "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL".   *> BP-E20
 01  ixs    pic 99.
