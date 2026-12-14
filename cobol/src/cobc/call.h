@@ -91,6 +91,12 @@ static const char *link_name(const char *name)
         else b[n++] = '_';
     }
     b[n] = 0;
+    /* a program named MAIN would be the symbol main, which the executable's
+     * own entry (esql.h, the main program's start) already is: the
+     * assembler refused the duplicate label.  Its symbol is main.cob, which
+     * no COBOL name can spell, here for its definition and every static CALL
+     * alike (C reaches it under that name) */
+    if (!strcmp(b, "main")) return "main.cob";
     return b;
 }
 
