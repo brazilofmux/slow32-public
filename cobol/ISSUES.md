@@ -7035,17 +7035,22 @@ warn gate takes `std2014` in a test's name as it took `std2002`; test
 warn/ext-std2014-literal-161, which expects no note.  Found writing
 the manual's appendix of limits.
 
-### 151. A word COBOL 2002 reserved, used as a name, fails where it is used (2026-12-14, open)
+### 151. A word COBOL 2002 reserved could name an item under -std=2002 (2026-12-14, fixed)
 
 Under `-std=2002` and later, an item named `RESUME` (or another word
-COBOL 2002 reserved that is also a statement or clause word) is
-declared without a message, and `MOVE X TO RESUME` is then refused as
-"MOVE needs a receiving item"; `TYPEDEF` as a name is refused as a
-misplaced TYPEDEF clause.  The words COBOL 2014 and 2023 added are
-refused as names under their editions with a message naming the
-annex; 2002's were left unreserved by the comment in user_word
-(ISSUES-43's survey covered the COBOL 85 list).  The choice is the
-user's: reserve 2002's additions under `-std=2002` and later, after a
-survey of the corpora compiled that way, or keep them free and say so.
-Found writing the manual's appendix of reserved words, which describes
-the present behaviour.
+COBOL 2002 reserved that is also a statement or clause word) was
+declared without a message, and `MOVE X TO RESUME` was then refused as
+"MOVE needs a receiving item"; `TYPEDEF` as a name was refused as a
+misplaced TYPEDEF clause.  The words 2014 and 2023 added were refused
+as names under their editions, but 2002's 83 were left free
+(ISSUES-43's survey covered the COBOL 85 list).  Found writing the
+manual's appendix of reserved words.
+
+The user ruled to reserve them (2026-12-14).  user_word now refuses,
+under `-std=2002` and later, the words of 2002 8.9 that COBOL 85's list
+lacks, naming the clause; under `-std=85` they stay names.  Surveyed
+first, old compiler against new: X-COBOL row for row the same (205
+compile; none meets the refusal), ACAS 115 of 115 with both, and the
+harness's 2002-2023 tests, of which 2002/natfiles named a file `AS`,
+renamed.  Tests bad/std2002-reserved-word and free/rw2002name (the
+words as names under 85; GnuCOBOL's -std=cobol85 agrees).

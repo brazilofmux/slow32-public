@@ -19,7 +19,7 @@ file-control.
     select al assign to "tmp/natfiles.txt" organization line sequential
         file status is st.
     select ns assign to "tmp/natfiles.dat" organization sequential.
-    select as assign to "tmp/natfiles.dat" organization sequential.
+    select ar assign to "tmp/natfiles.dat" organization sequential.
     select ix assign to "tmp/natfiles.idx" organization indexed
         access dynamic record key ix-key file status is st.
 data division.
@@ -32,8 +32,8 @@ fd  al.
 01  al-rec       pic x(24).
 fd  ns.
 01  ns-rec       pic n(2).
-fd  as.
-01  as-rec       pic x(4).
+fd  ar.
+01  ar-rec       pic x(4).
 fd  ix.
 01  ix-rec group-usage national.
     05 ix-key    pic n(2).
@@ -80,10 +80,10 @@ main.
     open output ns
     move n"日本" to ns-rec  write ns-rec
     close ns
-    open input as
-    read as
-    if as-rec = x"65E5672C" display "record sequential: UTF-16BE bytes" end-if
-    close as
+    open input ar
+    read ar
+    if ar-rec = x"65E5672C" display "record sequential: UTF-16BE bytes" end-if
+    close ar
     open output ix
     move n"ﾜ" to ix-key  move n"half" to ix-val  write ix-rec
     move n"あ" to ix-key  move n"hir" to ix-val  write ix-rec

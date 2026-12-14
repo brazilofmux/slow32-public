@@ -137,14 +137,44 @@ compile, and `-warn-74` names each use (behavior point BP-N1).
 
 ## COBOL 2002
 
-COBOL 2002 reserved many more words, among them `GOBACK`,
-`RAISE`, `RESUME`, `TYPEDEF`, `LOCAL-STORAGE` and `SCREEN`.  s32-cobc
-does not refuse them as names, so that a COBOL 85 program that uses
-one compiles under a later `-std`.  A name that is also a word of a
-statement or clause the program's edition has cannot be told from it,
-though: an item named `RESUME` is declared without complaint under
-`-std=2002`, and a `MOVE` to it is then not understood.  Under any
-`-std` from 2002 on, a program does best to avoid them.
+Under `-std=2002` and later, the 83 words COBOL 2002 added are
+reserved as well:
+
+```
+ACTIVE-CLASS            END-ACCEPT              OBJECT-REFERENCE
+ADDRESS                 END-DISPLAY             OPTIONS
+ALIGNED                 EO                      OVERRIDE
+ALLOCATE                EXCEPTION-OBJECT        PRESENT
+ANYCASE                 FACTORY                 PROGRAM-POINTER
+AS                      FLOAT-EXTENDED          PROPERTY
+B-AND                   FLOAT-LONG              PROTOTYPE
+B-NOT                   FLOAT-SHORT             RAISE
+B-OR                    FORMAT                  RAISING
+B-XOR                   FREE                    REPOSITORY
+BASED                   FUNCTION-ID             RESUME
+BINARY-CHAR             GET                     RETRY
+BINARY-DOUBLE           GOBACK                  RETURNING
+BINARY-LONG             GROUP-USAGE             SCREEN
+BINARY-SHORT            INHERITS                SELF
+BIT                     INTERFACE               SHARING
+BOOLEAN                 INTERFACE-ID            SOURCES
+CLASS-ID                INVOKE                  SUPER
+COL                     LOCAL-STORAGE           SYSTEM-DEFAULT
+COLS                    LOCALE                  TYPEDEF
+COLUMNS                 METHOD                  UNIVERSAL
+CONDITION               METHOD-ID               UNLOCK
+CONSTANT                MINUS                   USER-DEFAULT
+CRT                     NATIONAL                VAL-STATUS
+CURSOR                  NATIONAL-EDITED         VALID
+DATA-POINTER            NESTED                  VALIDATE
+DEFAULT                 NULL                    VALIDATE-STATUS
+EC                      OBJECT
+```
+
+Under `-std=85` they are ordinary words, so a COBOL 85 program that
+uses one as a name compiles as it did.  COBOL 2002 also dropped some
+words from the list, among them `AUTHOR`, `LABEL` and `WORDS`; they
+stay reserved here in every edition.
 
 ## COBOL 2014 and 2023
 

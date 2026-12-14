@@ -493,8 +493,24 @@ static void user_word(const char *w, int line, const char *what)
             if (g_cw[i].kind == CW_RESERVE && !strcasecmp(w, g_cw[i].a))
                 die_at(line, "'%s' is reserved by >>COBOL-WORDS RESERVE and cannot name %s (2023 7.3.10.4 rule 5)", w, what);
     }
-    /* the words COBOL 2014 reserved (2014 E.2 item 24), under -std=2014;
-     * 2002's additions stay unreserved (ISSUES-43's survey) */
+    /* the words COBOL 2002 reserved beyond COBOL 85's (2002 8.9), under
+     * -std=2002 and later (cobol ISSUES-151, the user's ruling 2026-12-14:
+     * left free, a name like RESUME was declared and then misread where it
+     * was used, as the statement it names) */
+    static const char *const rw2002[] = {
+        "active-class", "address", "aligned", "allocate", "anycase", "as", "b-and", "b-not", "b-or", "b-xor",
+        "based", "binary-char", "binary-double", "binary-long", "binary-short", "bit", "boolean", "class-id", "col",
+        "cols", "columns", "condition", "constant", "crt", "cursor", "data-pointer", "default", "ec", "end-accept",
+        "end-display", "eo", "exception-object", "factory", "float-extended", "float-long", "float-short", "format",
+        "free", "function-id", "get", "goback", "group-usage", "inherits", "interface", "interface-id", "invoke",
+        "local-storage", "locale", "method", "method-id", "minus", "national", "national-edited", "nested", "null",
+        "object", "object-reference", "options", "override", "present", "program-pointer", "property", "prototype",
+        "raise", "raising", "repository", "resume", "retry", "returning", "screen", "self", "sharing", "sources",
+        "super", "system-default", "typedef", "universal", "unlock", "user-default", "val-status", "valid",
+        "validate", "validate-status", NULL };
+    if (g_std >= 2002) for (int i = 0; rw2002[i]; i++) if (!strcasecmp(w, rw2002[i]))
+        die_at(line, "'%s' is a reserved word of COBOL 2002 and cannot name %s (2002 8.9)", w, what);
+    /* the words COBOL 2014 reserved (2014 E.2 item 24), under -std=2014 */
     static const char *const rw2014[] = { "farthest-from-zero", "float-binary-32", "float-binary-64", "float-binary-128",
         "float-decimal-16", "float-decimal-34", "float-infinity", "float-not-a-number", "float-not-a-number-quiet",
         "float-not-a-number-signaling", "function-pointer", "in-arithmetic-range", "nearest-to-zero", NULL };
