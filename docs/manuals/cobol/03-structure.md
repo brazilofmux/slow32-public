@@ -45,10 +45,23 @@ use: the name in lower case, with each hyphen written as an
 underscore, so `PAY-CALC` is the symbol `pay_calc`.  `AS literal`
 (COBOL 2002) gives the entry the literal's spelling instead, case
 kept, with any character a symbol cannot hold written as an
-underscore.  The one
-exception is a program named `MAIN`.  `main` is the executable's own
-entry, where the run begins, so a program named `MAIN` has the symbol
-`main.cob`, which no COBOL name can spell.
+underscore.  `main` is the executable's own entry, where the run
+begins, so a program named `MAIN` has the symbol `main.cob`, which no
+COBOL name can spell.
+
+Because a program's symbol is in C's namespace, a program may not be
+named like a function or variable of the run-time libraries: a
+program named `TIME`, `GETENV` or `COB-INIT` is refused, since its
+entry would collide with the library's own `time`, `getenv` or
+`cob_init`.  A contained program has no symbol outside its container,
+so the rule does not apply to it.
+
+```{.cobol .refuse expect="which the run-time library defines"}
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. TIME.
+       PROCEDURE DIVISION.
+           GOBACK.
+```
 
 The three attributes:
 
