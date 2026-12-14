@@ -47,7 +47,7 @@ int main(void)
     ok(clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &c0) == 0, "processor-time clock answers");
     clock_t k0 = clock();
     volatile unsigned spin = 0;
-    for (unsigned i = 0; i < 20000000u; i++) spin += i;
+    for (unsigned i = 0; i < 2000000u; i++) spin += i;  /* a tick, not a second: -O0 under load hit the 2 s limit */
     clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &c1);
     clock_t k1 = clock();
     ok(before(&c0, &c1), "work advances it");
