@@ -6789,3 +6789,32 @@ does.  ZERO still edits; SPACE is laid in as blanks, the 85 reading,
 where IBM substitutes zero with a warning.
 
 Tests: free/rwfig, bad/segnum.
+
+### 139. A program named like a C library function (2026-12-14, open)
+
+A program's symbol is its name in lower case, in the C namespace, so
+that COBOL, C and Fortran call one another with no glue (CALL 'printf'
+reaches C, and C calls a COBOL program by name).  A program named like
+a function of libc, libm or libcob is then that function's symbol too.
+Most such names fail to link, loudly: TRUNC, TIME, ABS, RAND, CLOCK,
+LOG, EXP, ROUND, SQRT and ATOI each give "Multiple definitions",
+because the archive member that holds the function is pulled in for
+another of its symbols.  Some link in silence and replace the library's
+function for the whole run unit: SYSTEM and GETENV did.  libcob calls
+getenv at start-up (COB_SWITCH_n), so a program named GETENV is entered
+by the run time's own initialisation.
+
+MAIN was the first of these, fixed in ef21ecea: its symbol is
+main.cob, since main is the executable's entry.  The general fix is a
+choice between designs, not a defect with one answer:
+
+- give every program a symbol of its own namespace (`name.cob`), and
+  let CALL of a name that no COBOL program defines fall back to the C
+  symbol at link time -- which needs the linker or a stub to say which;
+- keep C names, and refuse at compile time a program whose name is a
+  symbol of the run-time libraries (a list made from the archives);
+- keep C names, and rename only the colliding ones, as MAIN is --
+  which breaks a CALL from another file, which cannot know.
+
+Found writing the COBOL manual, chapter 4 (a program named TRUNC would
+not link).  Waiting on a ruling.
