@@ -24,3 +24,4 @@ chapters:
   - 06-floating-point.md
   - 07-system.md
   - 08-assembler.md
+  - 09-calling.md
