@@ -58,8 +58,12 @@ path and pre-computes branch targets.
 
 A full QEMU system emulator using the Tiny Code Generator (TCG) backend.
 Translates SLOW-32 basic blocks to host code on the fly. Hooks intrinsic
-functions (strlen, memcpy, strcpy, memswap, sin, cos, tan, etc.) for
-native-speed execution of common library calls.
+functions (memcpy, memset, memmove, strlen, memswap, and the math functions
+the DBT hooks) for native-speed execution of common library calls; a math
+stub sets the guest's errno as the library's wrapper would.  It has its own
+host interface (`target/slow32/mmio.c`), without the tube service, the
+`--deny`/`--allow` policy, `S32_STDIN_PREFIX`, `S32_FAULT` or
+`S32_MMIO_TRACE`; it reads `S32_CLOCK`.
 
 - **Build**: Separate `~/qemu` checkout with SLOW-32 target patches
 - **Availability**: `slow32:emulator` Docker container, or build from source
@@ -79,7 +83,8 @@ SLOW-32 code to x86-64 (or AArch64) native code. Features include:
 - **Direct block chaining**: Patches jumps between translated blocks
 - **Intrinsic hooking**: Recognizes memcpy, memset, memmove, strlen, memswap,
   memcmp and memchr plus math functions (via symbol table lookup) and replaces
-  them with native host calls
+  them with native host calls; a math stub sets the guest's errno by the C
+  library's rule (tools/dbt/ISSUES.md, DBT-32).  `-I` turns all of it off
 
 It is faster than QEMU TCG (about 5× on `benchmark_core`,
 [benchmarks.md](benchmarks.md)) because it converts **larger**
@@ -216,9 +221,10 @@ rest), published for amd64 and arm64 as `hurriedreformist/slow32:<variant>`:
   qemu-system-slow32) and `s32run`; no compilers
 - **slow32:base** — + assembler, linker, archiver, dump/disassembler and the
   runtime archives and headers
-- **slow32:toolchain** — + LLVM/clang, libc++ and the `s32c++` driver, Free Pascal
-- **slow32:cobol**, **slow32:fortran**, **slow32:forth**, **slow32:kit** —
-  the COBOL 85, Fortran 77 and Forth compilers, and the self-hosted kit
+- **slow32:toolchain** — + LLVM/clang, libc++, the `s32c++` driver and flang
+- **slow32:cobol**, **slow32:fortran**, **slow32:pascal**, **slow32:forth**,
+  **slow32:basic**, **slow32:kit** — the COBOL 85, Fortran 77, Free Pascal,
+  Forth and BASIC compilers, and the self-hosted kit (CLAUDE.md lists them all)
 
 ```bash
 # Run a program with the emulator container
