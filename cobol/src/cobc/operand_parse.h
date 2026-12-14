@@ -232,7 +232,7 @@ static const struct { const char *name; int id, kind, scale, minargs, maxargs, f
      * locale's format; the locale-name is not in fargs; the seconds are numeric */
     { "locale-date", -16, FK_ALNUM, -1, 1, 1, 160, 2002 },
     { "locale-time", -17, FK_ALNUM, -1, 1, 1, 160, 2002 },
-    { "locale-time-from-seconds", -18, FK_NUMS, -1, 1, 1, 160, 2002 },
+    { "locale-time-from-seconds", -18, FK_NUMS, -1, 1, 1, 160, 2014 },   /* new in 2014 (15.54 there) */
     { "exp", COB_FN_EXP, FK_NUMS, 9, 1, 1, 19, 2002 },
     { "exp10", COB_FN_EXP10, FK_NUMS, 9, 1, 1, 19, 2002 },
     { "pi", COB_FN_PI, FK_NUMS, 9, 0, 0, 19, 2002 },
@@ -593,6 +593,7 @@ static int fn89_parse(Opnd *o, Tok *n)
              * computed length gives a result of run-time length, at most
              * the item's (the runtime records the actual one) */
             if (x->kind == O_REF && x->ref.rm && ref_static_len(&x->ref) <= 0) { o->fsize = (int)x->ref.sym->size; o->fvar = 1; }
+            else if (x->kind == O_FUNC && x->fvar) { o->fsize = x->fsize; o->fvar = 1; }   /* REVERSE(TRIM(x)): the argument's run-time length */
             else o->fsize = x->kind == O_REF ? (x->ref.rm ? ref_static_len(&x->ref) : (int)x->ref.sym->size)
                           : x->kind == O_FUNC ? x->fsize : x->tok->len;
         }

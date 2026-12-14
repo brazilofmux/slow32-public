@@ -6571,7 +6571,7 @@ Witness: ICU 78 (CLDR 48) formatting the same values through Node's
 Intl, line for line -- but for the spaces CLDR 46 writes as U+202F before
 AM/PM (en, el) and before the year word (uk), which CLDR 48 has as plain
 spaces; the data here is 46's and the tests say so.  Tests:
-2002/localedate (ten locales, items, a national argument, seconds with a
+2014/localedate (ten locales, items, a national argument, seconds with a
 fraction, the current LC_TIME, SET switching it, hour 24, the bad
 arguments unchecked then one checked -- EC-ARGUMENT-FUNCTION is fatal);
 gate 1k now 152 checks.
@@ -6915,3 +6915,24 @@ from one image); on a dynamic-length item; with a computed subscript
 on a bit item in INITIALIZE.  docs/conformance/value.md has the rules.
 Tests 2002/tablevalue, bad/tablevalue-85, bad/std2002-tablevalue-rules,
 bad/std2014-tablevalue-dyn.
+
+### 144. A string function's argument of run-time length was passed at its maximum (2026-12-14, fixed)
+
+`FUNCTION REVERSE(FUNCTION TRIM(x))` was as long as x: the generic
+path for one-string functions (REVERSE, ORD, the NUMVAL family, the
+formatted-date readers) passed a function argument at its largest
+size, so the spaces TRIM had taken off came back and REVERSE put them
+in front.  UPPER-CASE and LOWER-CASE already asked the runtime for the
+argument's actual length (emit_str_arg); the generic path now does
+too, and REVERSE of such an argument has a result of run-time length.
+Test 2014/revtrim; GnuCOBOL agrees.  Found writing the COBOL manual's
+chapter on functions.
+
+### 145. LOCALE-TIME-FROM-SECONDS was taken under -std=2002 (2026-12-14, fixed)
+
+It is new in COBOL 2014 (15.54 there; not in 2002's list), but its
+table entry said 2002.  A probe of every function the 2023 text lists,
+under each -std, against the three editions' tables of contents found
+it the only one taken early, TRIM aside (BP-E27, an extension by
+ruling).  Test 2002/localedate moved to tests/2014;
+bad/std2002-locale-time-secs.

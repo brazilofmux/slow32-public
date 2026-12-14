@@ -32,7 +32,10 @@ Found and fixed on the way:
   missing.** It is added, to 31 decimals likewise. With it, every 2002
   function is implemented except LOCALE-COMPARE, LOCALE-DATE,
   LOCALE-TIME, LOCALE-TIME-FROM-SECONDS and STANDARD-COMPARE, which are
-  refused, naming what they need.
+  refused, naming what they need.  (LOCALE-TIME-FROM-SECONDS is not
+  among 2002's functions: it is new in 2014, 15.54 there, and since
+  2026-12-14 needs -std=2014, cobol ISSUES-145.  All five were
+  implemented on 2026-10-09, docs/plans/locale.md steps 1 and 2.)
 - **MAX and MIN over strings padded the result to the widest
   argument.** Its size is the selected argument's (15.59.4 rule 3).
 - **TEST-NUMVAL-C("1,,2") said 2.** The character in error is the

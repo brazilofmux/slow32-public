@@ -942,7 +942,7 @@ static void emit_fn_value_raw_1(Opnd *f)
             emit_call("cob_fn_dtfmt_arg");
             ax = f->fargs[1];
         }
-        if (ax->kind == O_FUNC) { emit_fn_value(ax); emit("\tadd r3, r1, r0"); emit_li("r4", ax->fsize); }
+        if (ax->kind == O_FUNC) emit_str_arg(ax);   /* a result of run-time length (TRIM's) at that length */
         else if (ax->kind == O_REF) emit_ref_addr_len(&ax->ref);
         else { emit_la("r3", lit_label((unsigned char *)ax->tok->s, ax->tok->len)); emit_li("r4", ax->tok->len); }
         switch (f->fnid) {
