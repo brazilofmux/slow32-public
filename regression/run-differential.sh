@@ -14,7 +14,7 @@
 #   qemu         qemu-system-slow32 (TCG)   output + exit code compared
 #
 # Missing engines are reported as loud SKIPs, never silently dropped.
-# Tests with args.txt are skipped under QEMU (-kernel has no guest argv).
+# QEMU takes a test's args.txt in -append (run_engine).
 # A test's env.txt (NAME=value lines) is every engine's environment.
 #
 # Usage: ./run-differential.sh [test-name ...]
@@ -188,8 +188,13 @@ run_engine() {
         viewer_env=(S32_TUBE_PORT="$out.port")
     fi
     if [ "$name" = "qemu" ]; then
+        # The guest's arguments go in -append, which qemu splits as a shell
+        # would (g_shell_parse_argv): each one single-quoted.
+        local append=() q="'\\''" a quoted=""
+        for a in "$@"; do quoted="$quoted '${a//\'/$q}'"; done
+        [ $# -gt 0 ] && append=(-append "${quoted# }")
         with_stdin env "${TEST_ENV[@]}" timeout "$TIMEOUT" "$path" -machine slow32-tcg -nographic -monitor none \
-            -kernel "$s32x" >"$out" 2>&1 || rc=$?
+            -kernel "$s32x" "${append[@]}" >"$out" 2>&1 || rc=$?
     else
         with_stdin env "${TEST_ENV[@]}" "${viewer_env[@]}" timeout "$TIMEOUT" "$path" "$s32x" "$@" >"$out" 2>&1 || rc=$?
     fi
@@ -287,10 +292,6 @@ run_test() {
         path="$(echo "$spec" | cut -d'|' -f2)"
         cmp_rc="$(echo "$spec" | cut -d'|' -f3)"
 
-        if [ "$name" = "qemu" ] && [ ${#run_args[@]} -gt 0 ]; then
-            details="$details [qemu: skipped, guest argv unsupported]"
-            continue
-        fi
         if [ "$name" = "qemu" ] && [ -f "$test_path/skip_qemu" ]; then
             details="$details [qemu: skipped, no guest surface]"
             continue

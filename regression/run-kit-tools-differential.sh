@@ -14,8 +14,8 @@
 # perturbs a single emitted byte shows up as a hard mismatch rather than as a
 # program that happens to print the same thing.
 #
-# QEMU is NOT in the roster: -kernel provides no guest argv, and every tool
-# here needs arguments. That is a stated limitation, not an oversight.
+# QEMU takes the tools' arguments in -append (run_tool); until 2026-12-14
+# this harness left it out, believing -kernel gave the guest no argv.
 #
 # WHAT THIS DOES AND DOES NOT CATCH -- it does NOT supersede
 # run-kit-differential.sh, and the two are not ranked. Measured by mutation on
@@ -48,6 +48,7 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SLOW32="${SLOW32:-$ROOT/tools/emulator/slow32}"
 SLOW32_FAST="${SLOW32_FAST:-$ROOT/tools/emulator/slow32-fast}"
 SLOW32_DBT="${SLOW32_DBT:-$ROOT/tools/dbt/slow32-dbt}"
+QEMU_S32="${QEMU_S32:-$HOME/qemu/build/qemu-system-slow32}"
 
 KIT="${KIT:-$HOME/s32x}"
 SH="$KIT/selfhost"
@@ -80,7 +81,7 @@ done
 # Engine roster: name|path. The reference is separate and always first.
 ENGINES=()
 SKIPPED_ENGINES=()
-for spec in "slow32-fast|$SLOW32_FAST" "slow32-dbt|$SLOW32_DBT"; do
+for spec in "slow32-fast|$SLOW32_FAST" "slow32-dbt|$SLOW32_DBT" "qemu|$QEMU_S32"; do
     path="${spec#*|}"
     if [ -x "$path" ]; then
         ENGINES+=("$spec")
@@ -100,7 +101,6 @@ for spec in "${ENGINES[@]}"; do echo "  ${spec%%|*}: ${spec#*|}"; done
 for s in "${SKIPPED_ENGINES[@]}"; do
     echo -e "  ${YELLOW}SKIPPED ENGINE${NC}: $s -- not built/available on this host"
 done
-echo -e "  ${YELLOW}NOT APPLICABLE${NC}: qemu -- -kernel passes no guest argv; every tool here needs args"
 echo ""
 
 normalize_output() {
@@ -136,6 +136,14 @@ DIVERGED_ITEMS=()
 run_tool() {
     local engine="$1" out="$2"; shift 2
     local rc=0
+    if [ "${engine##*/}" = "qemu-system-slow32" ]; then
+        # the program is -kernel, its arguments -append, which qemu splits
+        # as a shell would: each one single-quoted
+        local prog="$1" q="'\\''" a quoted=""; shift
+        for a in "$@"; do quoted="$quoted '${a//\'/$q}'"; done
+        set -- -machine slow32-tcg -nographic -monitor none -kernel "$prog" \
+            -append "${quoted# }"
+    fi
     ( cd "$ROOT" && timeout "$TIMEOUT" "$engine" "$@" ) >"$out" 2>&1 || rc=$?
     echo "$rc"
 }

@@ -161,10 +161,10 @@ def program_output(text):
 def run_on(engine, exe, inp, args):
     argv = [ENGINES[engine]]
     if engine == 'qemu':
-        # qemu takes no guest arguments (run-differential.sh skips it)
-        if args:
-            return None
+        # the guest's arguments go in -append (s32run --qemu does the same)
         argv += ['-machine', 'slow32-tcg', '-nographic', '-monitor', 'none', '-kernel', exe]
+        if args:
+            argv += ['-append', args]
     else:
         if engine == 'slow32':
             argv.append('-q')
