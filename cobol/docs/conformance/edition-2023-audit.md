@@ -15,7 +15,7 @@ edition.
 | item | the change | -std=2014 | -std=2023 |
 |---|---|---|---|
 | 2 | ALIGN among the clauses that typed items must agree on; corresponding bit items aligned alike | **n/a**: TYPE conformance between strongly typed items is by the type's own description (docs/typedef.md), which carries ALIGNED with it, so two items of one type agree by construction | the same |
-| 3 | the boolean shifts B-SHIFT-L, -R, -LC, -RC | implemented (docs/boolean.md) under 2002 on, where they were an extension | the same; the words reserved (item 25) |
+| 3 | the boolean shifts B-SHIFT-L, -R, -LC, -RC | **refused** since 2026-12-14 (ruling: 2023's additions are -std=2023's); taken from 2002 on before that | implemented (docs/boolean.md); the words reserved (item 25) |
 | 4 | U+037A no longer a user-word character; U+30FB not first or last | **implemented** with item 47 (lexical.md): extended letters are Annex B's, which has neither; **refused**: bad/extlet-ypogegrammeni, -middle-dot-last | the same |
 | 5 | the compiler-directive words COBOL-WORDS, DISPLAY, FLAG-14, I-O-STATUS-04, NUM-ED-ZERO-FIG-CONSTANT, POP, PUSH, REF-MOD-ZERO-LENGTH, UPON: no compilation-variable names | a >>DEFINE of one of these names was taken | **changed**: **refused** under -std=2023 (copy.h `dirw2023`): bad/std2023-define-dirword |
 | 6 | the mode of compile-time arithmetic is the implementor's | long double, the result truncated to an integer where a >>DEFINE takes an expression (directives.md) | the same; FLAG-14 COMPILE-TIME-ARITHMETIC-EXPRESSIONS flags a division |

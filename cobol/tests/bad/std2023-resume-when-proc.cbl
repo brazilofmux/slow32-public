@@ -1,5 +1,5 @@
 identification division.
-program-id. p-std2002-resume-when-proc.
+program-id. p-std2023-resume-when-proc.
 *> RESUME in a WHEN phrase takes NEXT STATEMENT (14.9.33.3 rule 1).
 data division.
 working-storage section.

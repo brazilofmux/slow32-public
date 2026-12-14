@@ -56,7 +56,7 @@ section finds only the USE procedures declared before it in the source
 | EC-BOUND-PTR | Fatal | **gap**: pointer SET UP/DOWN and pointer arithmetic are unchecked (no bounds are known for a data-pointer here) |
 | EC-BOUND-REF-MOD | Fatal | **test**: 2002/ecrefmod, 2002/fnrmpast, 2002/fnrmzero |
 | EC-BOUND-SET | NF | SET of a dynamic-capacity table's capacity past its expected capacity (set.md; 2014/dyntable) |
-| EC-BOUND-SUBSCRIPT | Fatal | **test**: 2002/ecbound, 2002/ecperform, 2002/ecpfatal |
+| EC-BOUND-SUBSCRIPT | Fatal | **test**: 2002/ecbound, 2023/ecperform, 2023/ecpfatal |
 | EC-BOUND-TABLE-LIMIT | Fatal | a dynamic-capacity table past the implementor's maximum, 16,777,215 occurrences, or past the storage there is; raised when checked, fatal in the runtime otherwise; no test drives it |
 
 ## EC-CONTINUE
@@ -116,7 +116,7 @@ section finds only the USE procedures declared before it in the source
 
 | name | cat | disposition |
 |---|---|---|
-| EC-I-O-AT-END | NF | **test**: 2002/ecio, 2002/ecpreview, 2002/ecturnfile |
+| EC-I-O-AT-END | NF | **test**: 2023/ecio, 2023/ecpreview, 2002/ecturnfile |
 | EC-I-O-EOP | NF | **test**: 2002/eceop -- a WRITE on a LINAGE file that reaches the footing area (14.9.51.4 rule 27a), with or without an END-OF-PAGE phrase (2026-10-08) |
 | EC-I-O-EOP-OVERFLOW | NF | **test**: 2002/eceop -- a WRITE that passes the page body (rule 26a), the device on the next page's first line (2026-10-08) |
 | EC-I-O-FILE-SHARING | NF | raised from I-O status class 6: **61** at an OPEN Table 19 refuses beside another connector of the run unit, **62** at DELETE FILE of a file open through another (locking.md; 2002/locking, 2023/lockdel) |
@@ -124,10 +124,10 @@ section finds only the USE procedures declared before it in the source
 | EC-I-O-INVALID-KEY | NF | **test**: 2002/usefile |
 | EC-I-O-LINAGE | Fatal | **test**: 2002/eceop -- the LINAGE items say a page of 0 lines, or a footing outside 1..page size (13.18.34.4 rule 6): at the WRITE, fatal; nothing written, LINAGE-COUNTER 0, and every later WRITE until CLOSE the same (2026-10-08) |
 | EC-I-O-LOGIC-ERROR | Fatal | raised from I-O status class 4; **test**: 2002/eclogic (41, an OPEN of a file already open; EXCEPTION-FILE names it) (2026-10-08) |
-| EC-I-O-PERMANENT-ERROR | Fatal | **test**: 2002/ecio |
+| EC-I-O-PERMANENT-ERROR | Fatal | **test**: 2023/ecio |
 | EC-I-O-RECORD-CONTENT | Fatal | raised from I-O status class 7; **gap**: no test drives that class -- the one producer here is 71, a national record whose text holds a lone surrogate and so has no UTF-8 form on a LINE SEQUENTIAL file |
 | EC-I-O-RECORD-OPERATION | NF | raised from I-O status class 5: **51** a record locked by another connector of the run unit, **53**/**54** the lock limits (locking.md; 2002/locking) |
-| EC-I-O-WARNING | NF | **test**: 2002/ecio, 2002/ecturn, 2002/seqbyteec |
+| EC-I-O-WARNING | NF | **test**: 2023/ecio, 2023/ecturn, 2023/seqbyteec |
 
 ## EC-LOCALE
 
@@ -199,7 +199,7 @@ section finds only the USE procedures declared before it in the source
 | name | cat | disposition |
 |---|---|---|
 | EC-RAISING-IMP | Imp | **ruling**: no implementor-defined condition is defined here, so it never arises |
-| EC-RAISING-NOT-SPECIFIED | Fatal | **test**: 2002/ecraising (case nspec, run by hand): GOBACK RAISING LAST EXCEPTION of an EC-USER name the header's RAISING does not list |
+| EC-RAISING-NOT-SPECIFIED | Fatal | **test**: 2023/ecraising (case nspec, run by hand): GOBACK RAISING LAST EXCEPTION of an EC-USER name the header's RAISING does not list |
 
 ## EC-RANGE
 

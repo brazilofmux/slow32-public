@@ -32,6 +32,7 @@ sd wk.
 01 sr pic x(4).
 working-storage section.
 01 fs pic xx.
+01 eof pic x value "n".
 01 fname pic x(30) value spaces.
 01 rname pic x(30) value "tmp/au.rel".
 01 ixname pic x(30) value "tmp/au.idx".
@@ -83,7 +84,9 @@ give-some.
     move "a" to sr release sr
     move "b" to sr release sr.
 take-some.
-    perform until exit
-        return wk at end exit perform end-return
-        display "sorted " sr
+    move "n" to eof
+    perform until eof = "y"
+        return wk at end move "y" to eof
+            not at end display "sorted " sr
+        end-return
     end-perform.

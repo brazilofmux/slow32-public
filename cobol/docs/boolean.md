@@ -44,6 +44,7 @@ Literals: `B"0101"`, and `BX"5"`, each hexadecimal digit four positions
 
 `B-NOT`, `B-AND`, `B-XOR`, `B-OR` and the shifts `B-SHIFT-L`, `-R`,
 `-LC`, `-RC` (8.8.2), in COMPUTE's format 2 (14.9.8) and in conditions.
+The shifts are COBOL 2023's and need `-std=2023`; the others are 2002's.
 Precedence is B-NOT, B-AND, B-XOR, B-OR, left to right; a shift takes
 the precedence of the operation before it, or B-AND's (rule 7b), and its
 count is an integer literal or item. A binary operation extends the

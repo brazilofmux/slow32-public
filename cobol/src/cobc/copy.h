@@ -965,6 +965,7 @@ static int cond_directive(const TW *t)
          * is produced, so the compile-time device is the standard error,
          * one line, the operands in order (rules 1, 2, 4); PARAMETER name
          * is the variable's value from -D, nothing when it has none (rule 3) */
+        if (g_std < 2023) cdie(">>DISPLAY is COBOL 2023 (7.3.12); compile with -std=2023%s", "");
         g_cp = 1;
         char out[1024]; int o = 0; int any = 0;
         while (g_cp < g_nct && !cword("upon")) {

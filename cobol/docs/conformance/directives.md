@@ -97,7 +97,7 @@ syntax checked. Test: 2002/smalldir (GnuCOBOL 4 as the oracle).
 
 Implemented 2026-10-06 (standard-queue item 3, with EXIT PROGRAM and
 GOBACK RAISING: docs/conformance/exit.md, control.md). Test:
-2002/ecraising, case prop (run by hand: the propagated condition is fatal
+2023/ecraising, case prop (run by hand: the propagated condition is fatal
 in the caller, which has no handler for it, so the run ends there as
 14.9.28 rule 20 says). The directive is read in the first text
 manipulation step, with the others; what it leaves for the parser is a
@@ -106,8 +106,8 @@ mark at each unit that begins while it is on.
 | rule | paraphrase | disposition |
 |---|---|---|
 | SR 1 | not inside a compilation unit | **refused**: bad/std2002-propagate-inside |
-| GR 1, 3 | ON: propagation enabled for the units that follow, until OFF or the end of the group; OFF the reverse | **test**: 2002/ecraising (lib/ecpropagate.cbl: sub5 after `>>PROPAGATE ON`, sub6 before it, which does not propagate) |
-| GR 2 | a condition raised in such a unit and handled by neither a statement's exception phrase nor a declarative is propagated as GOBACK RAISING LAST in a declarative for it would | **test**: 2002/ecraising case prop: where the fatal end would be, the unit returns with the condition and the caller takes it up (goto_set.h `emit_ec_dispatch`, the `g_propagate` arm) |
+| GR 1, 3 | ON: propagation enabled for the units that follow, until OFF or the end of the group; OFF the reverse | **test**: 2023/ecraising (lib/ecpropagate.cbl: sub5 after `>>PROPAGATE ON`, sub6 before it, which does not propagate) |
+| GR 2 | a condition raised in such a unit and handled by neither a statement's exception phrase nor a declarative is propagated as GOBACK RAISING LAST in a declarative for it would | **test**: 2023/ecraising case prop: where the fatal end would be, the unit returns with the condition and the caller takes it up (goto_set.h `emit_ec_dispatch`, the `g_propagate` arm) |
 | GR 4 | the default is OFF | **test**: every other subprogram test |
 
 ## REF-MOD-ZERO-LENGTH (7.3.23)

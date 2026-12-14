@@ -59,14 +59,10 @@ edition takes the one before it, with its own additions:
 
 `-std=85` is the default.  A construct from a later edition is
 refused under an earlier one, and the message names the switch that
-takes it.  The exceptions are of two kinds.  A few that older programs
-came to use before their edition was out, such as `FUNCTION TRIM` and
-names longer than 30 characters, are taken under `-std=85`, and
-`-warn-extensions` names each (appendix C).  And a few of COBOL 2023's
-were implemented before `-std=2023` existed and are taken from
-`-std=2002`: the exception-checking `PERFORM`, `PERFORM UNTIL EXIT`,
-the `B-SHIFT` operators, `EC-I-O-WARNING` and the `>>DISPLAY`
-directive.
+takes it.  The exceptions are a few that older programs came to use
+before their edition was out, such as `FUNCTION TRIM` and names
+longer than 30 characters; those are taken, and `-warn-extensions`
+names each (appendix C).
 
 ```{.cobol .refuse expect="is COBOL 2002; compile with -std=2002"}
        IDENTIFICATION DIVISION.

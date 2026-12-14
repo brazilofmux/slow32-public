@@ -1,4 +1,4 @@
-*> sub5 and sub6 of 2002/ecraising, built as separate programs under
+*> sub5 and sub6 of 2023/ecraising, built as separate programs under
 *> >>PROPAGATE ON (7.3.21: outside a compilation unit, so a file of its
 *> own): a condition nothing in the program handles is handed to the
 *> caller as if by GOBACK RAISING LAST EXCEPTION; a program that

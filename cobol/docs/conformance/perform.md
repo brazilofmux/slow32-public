@@ -17,14 +17,14 @@ AFTER) -- all 348 programs match GnuCOBOL's tally.
 | 5 | FROM an index-name: the VARYING item and a BY identifier integers, a BY literal an integer (85 rule 8) | **refused**: bad/perform-from-index -- not checked before this sweep |
 | 6 | the BY literal is not zero (85 rule 9) | **refused**: bad/perform-by-zero -- not checked before this sweep |
 | 7 | the conditions may be any conditional expression | **test**: the conditions tests throughout |
-| 8 | UNTIL EXIT not with VARYING, nor with TEST | **refused**: bad/std2002-until-exit-varying (was "'exit' is not declared"), bad/std2002-until-exit-test |
+| 8 | UNTIL EXIT not with VARYING, nor with TEST | **refused**: bad/std2023-until-exit-varying (was "'exit' is not declared"), bad/std2023-until-exit-test |
 | 9 | at least six AFTER phrases | **test**: free/vary4 has three; eight are allowed |
 | 10 | THRU and THROUGH are the same | **test**: fixed/control |
 | 11 | a range that names a declarative procedure stays in one declarative section (85 rule 11) | **refused**: bad/perform-thru-decl -- not checked before this sweep |
 | 12, 13 | procedure-names in the same source element | **refused**: "'x' is not a paragraph or section" |
-| 14 | a file-name at most once in the WHEN phrases unless with an exception-name | **refused**: bad/std2002-ecp-file-twice; WHEN EXCEPTION file-name or open mode **test**: 2002/ecpfile (2026-10-06): the file's WHEN, else the mode's, ahead of the USE procedure, resuming after the statement |
-| 15 | an exception-name once in the WHEN phrases, unless with different file-names | **refused**: bad/std2002-ecp-dup |
-| 16 | a WHEN file-name goes with an EC-I-O name | **refused**: bad/std2002-ecp-file-io |
+| 14 | a file-name at most once in the WHEN phrases unless with an exception-name | **refused**: bad/std2023-ecp-file-twice; WHEN EXCEPTION file-name or open mode **test**: 2023/ecpfile (2026-10-06): the file's WHEN, else the mode's, ahead of the USE procedure, resuming after the statement |
+| 15 | an exception-name once in the WHEN phrases, unless with different file-names | **refused**: bad/std2023-ecp-dup |
+| 16 | a WHEN file-name goes with an EC-I-O name | **refused**: bad/std2023-ecp-file-io |
 | 85 only | an in-line PERFORM VARYING takes no AFTER (X3.23-1985 rule 2; 2023 allows it) | **refused** under -std=85: bad/perform-inline-after-85 -- accepted before this sweep, and GnuCOBOL accepts it too; three of this project's own tests used it and were rewritten out-of-line. No Open Systems, CCVS or majesty program uses it |
 
 ## General rules
@@ -37,17 +37,17 @@ AFTER) -- all 348 programs match GnuCOBOL's tally.
 | 4-8 | out-of-line and inline alike; the return mechanism; THRU; falling into a range; basic PERFORM | **test**: fixed/control, CCVS NC101A-NC108M |
 | 9 | TIMES: the count taken at the start, zero or negative runs nothing | **test**: fixed/control, CCVS |
 | 10 | UNTIL, TEST BEFORE and AFTER | **test**: fixed/control, CCVS NC201A |
-| 11 | UNTIL EXIT never true | **test**: 2002/exitperform |
+| 11 | UNTIL EXIT never true | **test**: 2023/exitperform |
 | 12, 13 | VARYING and AFTER, the sequence of operation, both TEST forms | **test**: free/vary4, CCVS NC231A-NC236A |
-| 14 | the implicit TURN, PUSH/POP ALL around the phrases | **test**: 2002/ecpreview (ISSUES-94 E4-E7) |
-| 15 | control to imperative-statement-1 | **test**: 2002/ecperform |
-| 16 | FINALLY; EXIT PERFORM there goes past END-PERFORM; no transfer out of it | **test**: 2002/exitperform; **refused**: bad/std2002-finally-goto (GO TO, EXIT PARAGRAPH, EXIT SECTION) -- not checked before this sweep |
-| 17 | a WHEN takes the condition by USE rule 3c-3g; USE ignored | **test**: 2002/ecpreview (E8, E11) |
-| 18 | WHEN OTHER for a condition no WHEN names | **test**: 2002/ecperform; a fatal one never goes there (2002/ecpfatal) |
-| 19 | WHEN COMMON after the phrase | **test**: 2002/ecperform |
-| 20 | resume after the raising statement, or the fatal rules | **test**: 2002/ecprecur, ecpfatal2 |
-| 21 | raises in the phrases are not taken by them | **test**: 2002/ecperform; RAISE there is refused (bad/std2002-ecp-raise) |
-| 22 | after END-PERFORM, implicitly enabled checking is off again | **test**: 2002/ecpreview (E5) |
+| 14 | the implicit TURN, PUSH/POP ALL around the phrases | **test**: 2023/ecpreview (ISSUES-94 E4-E7) |
+| 15 | control to imperative-statement-1 | **test**: 2023/ecperform |
+| 16 | FINALLY; EXIT PERFORM there goes past END-PERFORM; no transfer out of it | **test**: 2023/exitperform; **refused**: bad/std2023-finally-goto (GO TO, EXIT PARAGRAPH, EXIT SECTION) -- not checked before this sweep |
+| 17 | a WHEN takes the condition by USE rule 3c-3g; USE ignored | **test**: 2023/ecpreview (E8, E11) |
+| 18 | WHEN OTHER for a condition no WHEN names | **test**: 2023/ecperform; a fatal one never goes there (2023/ecpfatal) |
+| 19 | WHEN COMMON after the phrase | **test**: 2023/ecperform |
+| 20 | resume after the raising statement, or the fatal rules | **test**: 2023/ecprecur, ecpfatal2 |
+| 21 | raises in the phrases are not taken by them | **test**: 2023/ecperform; RAISE there is refused (bad/std2023-ecp-raise) |
+| 22 | after END-PERFORM, implicitly enabled checking is off again | **test**: 2023/ecpreview (E5) |
 
 ## Found by this sweep
 

@@ -803,7 +803,7 @@ else before each statement; the same bytes as nine-byte records, one
 straddling every buffer and the last short; EXTEND; nine-byte records
 out and bytes in; a file with no status item; and one connector closed
 and opened the other way round, with the wrong statement in the middle
-of a run of right ones (47, 48).  `2002/seqbyteec`: an invalid key
+of a run of right ones (47, 48).  `2023/seqbyteec`: an invalid key
 condition on another file between short-path statements, under EC-I-O
 checking -- the status they leave must raise nothing.
 `free/faultbyte`: the full device, one-byte records and records that

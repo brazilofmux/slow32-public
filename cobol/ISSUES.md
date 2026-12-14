@@ -1786,7 +1786,7 @@ their contents (the function machinery has fixed widths); and 2023's
 exception-checking PERFORM (E.2 item 19).
 
 No oracle: GnuCOBOL 4 warns that USE AFTER EXCEPTION CONDITION is not
-implemented and runs past a fatal RAISE. 2002/ecraise and 2002/ecturn
+implemented and runs past a fatal RAISE. 2002/ecraise and 2023/ecturn
 are reviewed against the text. Refusals: raise-85, use-ec-85,
 std2002-raise-level2, std2002-ec-unknown, std2002-turn-file.
 std2002-intrinsic-module now uses CHAR-NATIONAL, since EXCEPTION-STATUS
@@ -1800,7 +1800,7 @@ majesty PASS; majesty-functions PASS; Open Systems paper unchanged.
 in its own format (FIPS PUB 21-3, the reference-modifier format:
 FUNCTION function-name-1 [(argument-1 ...)] (leftmost:[length])), so
 this is a COBOL 85 conformance gap, and a common idiom in real code.
-Found writing 2002/ecturn. No corpus program uses it (checked: majesty,
+Found writing 2023/ecturn. No corpus program uses it (checked: majesty,
 Open Systems); CCVS-85 does not exercise it.
 
 **Fixed.** After an alphanumeric function, a `(leftmost:[length])` with
@@ -1920,7 +1920,7 @@ USE AFTER ERROR procedure handled it, the run goes on as COBOL 85
 programs expect; when an exception declarative did, or nothing did,
 the run ends.
 
-2002/ecio: AT END with and without the phrase, a duplicate alternate
+2023/ecio: AT END with and without the phrase, a duplicate alternate
 key's 02 as a warning, a missing file's own USE procedure coming first,
 and a missing file with none ending the run. Writing it turned up the
 text's own rule working: a READ after the AT END condition was reported
@@ -2520,7 +2520,7 @@ and one CCVS program failed. The peek now runs only under -std=2002, at
 a word or literal. The dangling-operator refusal also named the next
 statement's verb ("'stop' is not declared"), and now names the rule.
 
-2002/boolexpr (no oracle): Table A.2 row by row, the Annex D.10
+2023/boolexpr (no oracle): Table A.2 row by row, the Annex D.10
 examples, precedence and parentheses, the shift-precedence rule, unequal
 lengths, two receivers, a USAGE NATIONAL operand, and expressions in
 conditions. Refusals: std2002-bexpr-numeric, -bexpr-mixed,
@@ -2717,7 +2717,7 @@ majesty-functions PASS (with the fix); Open Systems paper unchanged.
   101010 unequal to it. `cond_rel` now repeats ALL to the other
   operand's length; ZERO stays one zero, which the padding extends.
 
-2002/boolexpr and 2002/boolean gain the cases (four new lines, nothing
+2023/boolexpr and 2002/boolean gain the cases (four new lines, nothing
 else changed). Refusals: std2002-bexpr-all-both, -bexpr-all-shift,
 -bexpr-all-alone. Harness 266/266; -std=85 byte-identical on all 227
 Open Systems programs; majesty PASS; majesty-functions PASS; Open
@@ -2901,11 +2901,11 @@ ALL around the phrases. So it fits the model.
 - WHEN EXCEPTION with a bare file-name or an open mode is refused.
 - EXIT PERFORM does not exist here at all.
 
-2002/ecperform (no oracle): a nonfatal RAISE resumed with its USE
+2023/ecperform (no oracle): a nonfatal RAISE resumed with its USE
 declarative bypassed, WITH LOCATION, WHEN OTHER and WHEN COMMON,
 FINALLY, the enablement gone after END-PERFORM and a USE running once
 TURNed on outside, a fatal EC-BOUND-SUBSCRIPT's phrase then the end of
-the run. Refusals: std2002-ecp-raise, -ecp-file-io, -ecp-filename.
+the run. Refusals: std2023-ecp-raise, -ecp-file-io, -ecp-filename.
 Harness 277/277; -std=85 byte-identical on all 227 Open Systems
 programs; majesty PASS; majesty-functions PASS; Open Systems paper
 unchanged.
@@ -2936,7 +2936,7 @@ On the way: the exception-checking PERFORM's pre-scans counted the
 PERFORM of EXIT PERFORM as a nested inline PERFORM, and so missed the
 WHEN phrases; a PERFORM after EXIT opens nothing now.
 
-2002/exitperform (no oracle): CYCLE and EXIT in a VARYING loop, EXIT
+2023/exitperform (no oracle): CYCLE and EXIT in a VARYING loop, EXIT
 from an inner loop, UNTIL EXIT, EXIT PARAGRAPH and EXIT SECTION through
 PERFORM, EXIT PERFORM to FINALLY. Refusals:
 std2002-exit-perform-outside, -exit-cycle-ecp, -exit-section-nosec,
@@ -3302,9 +3302,9 @@ comments are back on their functions (R5).
   the PERFORM altogether escapes it; NOTE 9 of 14.9.28 warns against
   that.
 
-Tests: 2002/ecpreview (E4-E8, E11), ecprecur (E9), ecpfatal (E12),
+Tests: 2023/ecpreview (E4-E8, E11), ecprecur (E9), ecpfatal (E12),
 ecpfatal2 (E18), ecflowuse (E14), fnrmzero (E1, E2), fnrmpast (E3),
-rmnonint (E17); bad/std2002-ecp-turn (E13), -until-exit-test (E15),
+rmnonint (E17); bad/std2023-ecp-turn (E13), -until-exit-test (E15),
 -ecp-dup (E16), -ecp-recovery (E10). Harness 299/299; -std=85
 byte-identical on all 229 Open Systems programs; majesty PASS;
 majesty-functions PASS; Open Systems paper unchanged.
@@ -3371,7 +3371,7 @@ records `user_rm`, whether the program wrote a reference modification.
   three-state GB11 tracker, and test_s32utf.c has the case, which
   GraphemeBreakTest lacks.
 
-Tests: 2002/boolreview, strongsend; bad/std2002-bool-relation,
+Tests: 2023/boolreview, strongsend; bad/std2002-bool-relation,
 -bool-88-thru, -strong-value, -strong-accept, -strong-unstring,
 -bit-byref, -type-later. Harness 308/308; regression 94/94; kit
 differential 80/80; cross-engine 90/94 (the four pre-existing QEMU
@@ -3473,8 +3473,8 @@ paper unchanged.
 
 Tests: 2002/perfvary; bad/perform-times-nonint, perform-by-zero,
 perform-index-from, perform-from-index, perform-thru-decl,
-perform-inline-after-85, std2002-until-exit-varying,
-std2002-finally-goto. CCVS-85 unchanged; harness 331/331; -std=85
+perform-inline-after-85, std2023-until-exit-varying,
+std2023-finally-goto. CCVS-85 unchanged; harness 331/331; -std=85
 byte-identical on all 229 Open Systems programs; majesty PASS;
 majesty-functions PASS; Open Systems paper unchanged.
 
@@ -4866,7 +4866,7 @@ node over its operands' (bool_apply), so the tree's postfix walk
 a condition operand (O_BEXPR) keeps the tree, not its tokens, and
 bool_push walks it instead of re-parsing.  With that, no Opnd keeps a
 token range.  The snapshot diffs empty; the boolean tests
-(2002/boolexpr, boolreview, boolbit, bitarray2) are among it.
+(2023/boolexpr, boolreview, boolbit, bitarray2) are among it.
 
 Step 4 begins: **ADD, SUBTRACT, MULTIPLY and DIVIDE as nodes.**  Each
 is read whole into an Arith node -- operands, receivers with ROUNDED,
@@ -5373,11 +5373,11 @@ in esql.c a local named for a typedef, which stage08 cc misread
 `tests/selfhost-libcob.sh` builds the runtime that way and runs the
 suite's programs against it; it is one of the gates now.
 
-Checks: free/seqbyte, 2002/seqbyteec, free/faultbyte, free/codesetrecs
+Checks: free/seqbyte, 2023/seqbyteec, free/faultbyte, free/codesetrecs
 (new), free/seqblock, free/faultwrite.  Forty-eight mutants of the new
 paths, the status word, the header's inlines, the library's repair and
 the compiler's extra word: thirty-seven caught -- six of them only
-after 2002/seqbyteec was rewritten (a successful statement's status is
+after 2023/seqbyteec was rewritten (a successful statement's status is
 read only under EC-I-O-WARNING checking, which the first draft did not
 turn on) and free/codesetrecs written (no test wrote a second record
 through a CODE-SET).  The eleven that survive change nothing a program
@@ -5719,7 +5719,7 @@ island is made, the compile's >>TURN state having moved on (2002/ecbound
 turns EC-BOUND on after a statement an island took), and a statement whose
 code begins with an inner statement's placeholder -- an exception-checking
 PERFORM, whose body comes first -- is not itself lowered: only uncut
-placeholders are a statement's own (2002/exitperform).  S32_HIR_DUMP=.LislN
+placeholders are a statement's own (2023/exitperform).  S32_HIR_DUMP=.LislN
 prints that island's HIR as lowered and after the optimizer.  Twelve
 generators the same on and off at both policies.
 
@@ -6863,5 +6863,26 @@ Two expected files had recorded the nine digits: 2014/stddec's NATIVE
 rounded, the intermediate rounding now at the receiver's tenth digit
 rather than the old ninth.  Test: free/divscale (GnuCOBOL and gcobol
 agree).
+
+Found writing the COBOL manual, chapter 5.
+
+### 141. Five 2023 additions were taken below -std=2023 (2026-12-14, fixed)
+
+The exception-checking PERFORM, PERFORM UNTIL EXIT, the B-SHIFT
+operators, EC-I-O-WARNING and the >>DISPLAY directive are COBOL 2023's
+(Annex E.3.3 items 3, 16, 18, 36 and 37) but compiled under -std=2002
+and -std=2014.  The first four were implemented before -std=2023
+existed and recorded as taken from -std=2002 (standard-queue.md);
+>>DISPLAY was simply ungated.  Every other 2023 addition probed was
+already -std=2023's alone.
+
+**Ruled 2026-12-14 by the user: refused below -std=2023.**  Each now
+says "is COBOL 2023; compile with -std=2023".  The fourteen tests that
+used them moved from tests/2002 to tests/2023 and fourteen refusal
+tests from bad/std2002-* to bad/std2023-*; 2002/assignusing and
+2002/rw2002, which used UNTIL EXIT only to read to the end, read with
+an end-of-file flag instead and print the same.  No program in
+majesty, Open Systems or ACAS uses any of the five.  Tests:
+bad/std2014-2023-forms, std2014-ec-io-warning, std2014-display-dir.
 
 Found writing the COBOL manual, chapter 5.

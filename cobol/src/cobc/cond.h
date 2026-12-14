@@ -154,7 +154,11 @@ static int bool_op(const Tok *t)
 {
     if (g_std < 2002 || t->kind != T_WORD) return 0;
     static const char *w[] = { "", "b-and", "b-or", "b-xor", "b-not", "b-shift-l", "b-shift-r", "b-shift-lc", "b-shift-rc" };
-    for (int i = 1; i <= 8; i++) if (!strcmp(t->s, w[i])) return i;
+    for (int i = 1; i <= 8; i++) if (!strcmp(t->s, w[i])) {
+        /* the shifts are 2023's (E.3.3 item 3) */
+        if (i >= BO_SL && g_std < 2023) die_at(t->line, "the boolean operator %s is COBOL 2023 (8.8.2); compile with -std=2023", w[i]);
+        return i;
+    }
     return 0;
 }
 static int bool_opnd_len(const Opnd *o)

@@ -138,7 +138,7 @@ static int lw_stmt_text(int b0)
     /* the statement's own placeholders are the uncut ones; a statement
      * whose code begins with an inner statement's -- an exception-checking
      * PERFORM, whose body comes first -- is not lowered, and that one was
-     * cut when its own statement ended (2002/exitperform) */
+     * cut when its own statement ended (2023/exitperform) */
     while (p < g_nasm && lw_is_place(g_asm[p], &st) && !g_lw_s[st].cut) { last = st; g_lw_s[st].cut = 1; p++; }
     if (last < 0) {
         /* a statement not lowered: placeholders inside it are its inner

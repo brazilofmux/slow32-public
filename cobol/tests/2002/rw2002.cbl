@@ -18,6 +18,7 @@ fd prt report is rep.
 fd chk.
 01 chk-line pic x(70).
 working-storage section.
+01 eof pic x value "n".
 01 rec.
    05 r-name pic x(8).
    05 r-qty pic 9(3).
@@ -63,9 +64,11 @@ procedure division.
     terminate rep.
     close prt.
     open input chk.
-    perform until exit
-        read chk at end exit perform end-read
-        if chk-line not = spaces display "[" function trim(chk-line trailing) "]" end-if
+    perform until eof = "y"
+        read chk at end move "y" to eof
+            not at end
+                if chk-line not = spaces display "[" function trim(chk-line trailing) "]" end-if
+        end-read
     end-perform.
     close chk.
     stop run.

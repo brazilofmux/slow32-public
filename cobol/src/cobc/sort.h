@@ -568,6 +568,7 @@ static void parse_perform_ecp(void)
 {
     static int ecp_ids;
     int line = cur()->line, loc = 0, start = g_tp;
+    if (g_std < 2023) die_at(line, "the exception-checking PERFORM is COBOL 2023 (14.9.28 format 3); compile with -std=2023");
     if (at_word("with") && is_word(peek(1), "location")) { advance(); advance(); loc = 1; }
     Ecp *e = xmalloc(sizeof *e); memset(e, 0, sizeof *e);
     e->id = ecp_ids++; e->Lother = e->Lcommon = -1; e->Lend = new_label();
@@ -723,6 +724,7 @@ static void parse_perform(void)
     Vary v[8]; int nv = 0;                     /* the text sets no limit; NC233A/NC243A nest four */
     Opnd n; memset(&n, 0, sizeof n);
     if (accept_word("until") && g_std >= 2002 && accept_word("exit")) {
+        if (g_std < 2023) die_at(g_tok[g_tp - 1].line, "PERFORM ... UNTIL EXIT is COBOL 2023 (14.9.28); compile with -std=2023");
         if (test_given) die_at(g_tok[g_tp - 1].line, "UNTIL EXIT takes no WITH TEST phrase (2023 14.9.28.3 rule 8)");
         kind = PF_UNTIL_EXIT;
     } else if (g_tok[g_tp - 1].kind == T_WORD && !strcmp(g_tok[g_tp - 1].s, "until")) {

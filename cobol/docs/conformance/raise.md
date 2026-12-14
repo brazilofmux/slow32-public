@@ -9,7 +9,7 @@ refused (bad/raise-85).
 |---|---|---|
 | 1 | exception-name-1 is a level-3 exception-name | **refused**: bad/std2002-raise-level2 (a level-2 name), bad/std2002-ec-unknown (no such name) |
 | 2, 3 | RAISE identifier-1: an object reference | **n/a**: object orientation, deferred (refused by name) |
-| 4 | inside an exception-checking PERFORM, RAISE only in imperative-statement-1 | **refused**: bad/std2002-ecp-raise |
+| 4 | inside an exception-checking PERFORM, RAISE only in imperative-statement-1 | **refused**: bad/std2023-ecp-raise |
 
 ## General rules
 

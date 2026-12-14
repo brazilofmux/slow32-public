@@ -310,6 +310,9 @@ static int ec_fatal(int i) { return i < NEC && g_ec[i].fatal == 'F'; }
 /* the index of an exception-name, or -1; a new EC-USER-suffix is added */
 static int ec_find(const char *w, int line)
 {
+    /* written in the source (line > 0): EC-I-O-WARNING is 2023's (E.3.3 item 18) */
+    if (line > 0 && g_std < 2023 && !strcasecmp(w, "ec-i-o-warning"))
+        die_at(line, "EC-I-O-WARNING is COBOL 2023 (14.6.13.1.2); compile with -std=2023");
     for (int i = 0; i < NEC; i++) if (!strcasecmp(w, g_ec[i].name)) return i;
     if (!strncasecmp(w, "ec-user-", 8) && w[8]) {
         size_t n = strlen(w);

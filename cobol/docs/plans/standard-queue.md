@@ -67,7 +67,7 @@ the matrix's keyword and ancestor credits fixed (Report Writer's re-keying stays
 
 **3. Exception propagation.** 14.9.14/14.9.18 RAISING, 14.2 header RAISING, 7.3.21 PROPAGATE; Ed.
 2002; M; deps none. DONE 2026-10-06 (exit.md, control.md, call.md, directives.md; test
-2002/ecraising + lib/ecpropagate.cbl): EXIT PROGRAM / GOBACK RAISING exception-name and LAST, the
+2023/ecraising + lib/ecpropagate.cbl): EXIT PROGRAM / GOBACK RAISING exception-name and LAST, the
 header's RAISING list of EC-USER names, EC-RAISING-NOT-SPECIFIED, >>PROPAGATE ON/OFF. The
 callee leaves the name with libcob; every CALL and function invocation at -std=2002 asks for it
 against the caller's enabled names and dispatches it as a raise of its own. RAISING an object
@@ -100,7 +100,7 @@ EC-REPORT-PAGE-LIMIT at run time; the others wait on their features.
 
 **5. Exception leftovers.** 14.9.49, 14.9.28 WHEN, 14.9.1; Ed. 2002/2023; S; deps none. DONE
 2026-10-06: USE AFTER EC ... FILE and WHEN EXCEPTION file-name / open mode (2002/usefile,
-2002/ecpfile). The third piece was not standard: ACCEPT FROM ARGUMENT-NUMBER, ARGUMENT-VALUE and
+2023/ecpfile). The third piece was not standard: ACCEPT FROM ARGUMENT-NUMBER, ARGUMENT-VALUE and
 COMMAND-LINE are X/Open's and appear in no ISO edition, so their ON EXCEPTION stays refused.
 - Today: "USE AFTER EXCEPTION CONDITION ... FILE is not implemented yet"; "WHEN EXCEPTION with a
   file-name or an open mode is not implemented yet"; `ACCEPT ... FROM ARGUMENT-VALUE ON EXCEPTION`
@@ -524,7 +524,7 @@ at run time, a record of the file written as itself -- completes it (io-statemen
 **42. RESUME.** A.4.12; 14.9.33; Ed. 2002; S-M; deps 3. **DONE 2026-10-07**: AT NEXT STATEMENT
 from a declarative (the section's exit, with a mark that lets a fatal condition's return go on) and
 from a WHEN phrase (the phrase's return); AT procedure-name a GO TO with the declarative's frame
-dropped (conformance/resume.md; test 2002/resume; 5 bad tests).
+dropped (conformance/resume.md; test 2023/resume; 5 bad tests).
 - Was: "RESUME is not implemented (COBOL 2014 made it optional)".
 
 **43. Dynamic-length items.** A.4.5; 13.18.19, SPECIAL-NAMES DYNAMIC LENGTH STRUCTURE, SET format
@@ -650,7 +650,9 @@ REPOSITORY, FUNCTION ALL INTRINSIC; free form, `>>SOURCE`, floating continuation
 USE AFTER EXCEPTION, EXCEPTION-STATUS/-LOCATION/-FILE, SET LAST EXCEPTION; the 2023
 exception-checking PERFORM; EXIT PERFORM [CYCLE] / PARAGRAPH / SECTION and PERFORM UNTIL EXIT
 (2023); NATIONAL throughout; BOOLEAN, B-XOR, and the 2023 shifts B-SHIFT-L/-RC (accepted under
--std=2002); USAGE BIT; TYPEDEF and STRONG; ALLOCATE, FREE, BASED, ADDRESS OF, data pointers; ANY
+-std=2002 until 2026-12-14, when the user ruled that these 2023 forms -- with the
+exception-checking PERFORM, UNTIL EXIT, EC-I-O-WARNING and >>DISPLAY -- are refused below
+-std=2023; their tests moved to tests/2023); USAGE BIT; TYPEDEF and STRONG; ALLOCATE, FREE, BASED, ADDRESS OF, data pointers; ANY
 LENGTH; `01 name CONSTANT AS`; 31-digit arithmetic; ROUNDED MODE (2014, BP-E29); TRIM with 2023's
 characters (BP-E27); `<>` (2014); `&` concatenation; 63-character words (2023); STOP RUN WITH
 STATUS; FLOAT-SHORT/-LONG/-EXTENDED (2002); READ PREVIOUS for indexed and relative; split keys

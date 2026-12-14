@@ -55,7 +55,7 @@ VALUE, OPTIONAL and sixteen parameters. Not swept here: 11.6, 11.7,
 | SR 2 | BY VALUE parameters numeric or pointer (object: n/a) | **refused**: bad/std2002-using-value-alnum |
 | SR 3-4 | RETURNING in a function; allowed in a program | **test**: 2002/userfn, 2002/callreturning |
 | SR 5-6 | the returning item level 01/77 LINKAGE, not BASED or REDEFINES, not a parameter | **refused**: bad/std2002-returning-ws, -returning-using |
-| SR 7 | RAISING names level-3 EC-USER exception-names | **test**: 2002/ecraising (implemented 2026-10-06, standard-queue item 3: the names an EXIT PROGRAM / GOBACK RAISING of this unit may hand its caller, and what RAISING LAST turns into EC-RAISING-NOT-SPECIFIED); **refused**: bad/std2002-procedure-raising (a name that is not EC-USER), an object-class or interface name by name |
+| SR 7 | RAISING names level-3 EC-USER exception-names | **test**: 2023/ecraising (implemented 2026-10-06, standard-queue item 3: the names an EXIT PROGRAM / GOBACK RAISING of this unit may hand its caller, and what RAISING LAST turns into EC-RAISING-NOT-SPECIFIED); **refused**: bad/std2002-procedure-raising (a name that is not EC-USER), an object-class or interface name by name |
 | SR 8-9, 12-13 | object orientation | **n/a** |
 | SR 10-11 | a function or program prototype's procedure division is its header | **refused**: bad/std2002-proto-body ("a function prototype has no statements"); a program prototype the same |
 | GR 2 (BY VALUE, function) | BY VALUE parameters of a function | **test**: 2002/fnproto (scale: 7 and 1.5 into 9(3) and 9V9, converted; twelve: four BY VALUE after eight BY REFERENCE) |

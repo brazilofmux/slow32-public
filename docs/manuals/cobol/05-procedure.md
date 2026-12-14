@@ -150,7 +150,7 @@ statements up to `END-PERFORM`.  Either form may repeat:
 | `n TIMES` | *n* times |
 | `UNTIL condition` | until the condition is true, tested before each time, or after with `WITH TEST AFTER` |
 | `VARYING i FROM a BY b UNTIL condition` | stepping *i*; `AFTER j FROM ...` nests a loop inside it, as many deep as wanted |
-| `UNTIL EXIT` | (2023, taken from `-std=2002`) until an `EXIT PERFORM` leaves it |
+| `UNTIL EXIT` | (2023) until an `EXIT PERFORM` leaves it |
 
 Inside an inline `PERFORM`, `EXIT PERFORM` (2002) leaves the loop and
 `EXIT PERFORM CYCLE` ends this time round.  In COBOL 85 an inline
@@ -207,8 +207,8 @@ I=3
 ```
 
 COBOL 2023 also has an exception-checking `PERFORM`, whose `WHEN`
-phrases take the exceptions its statements raise; s32-cobc takes it
-from `-std=2002`, and chapter 15 describes it.
+phrases take the exceptions its statements raise; chapter 15
+describes it.
 
 When control falls into the end of a paragraph that a `PERFORM` is
 running, it returns there.  When it reaches the end of a paragraph

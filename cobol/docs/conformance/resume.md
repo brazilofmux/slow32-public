@@ -1,7 +1,7 @@
 # 14.9.33 RESUME statement
 
 Implemented 2026-10-07 (docs/plans/standard-queue.md item 42). COBOL
-2002 and later; under -std=85 refused (bad/resume-85). Test 2002/resume
+2002 and later; under -std=85 refused (bad/resume-85). Test 2023/resume
 (no oracle: GnuCOBOL 4 has no RESUME).
 
 How: RESUME AT NEXT STATEMENT leaves the procedure as its end would --
@@ -27,6 +27,6 @@ inactive.
 | rule | paraphrase | disposition |
 |---|---|---|
 | 1 | in a global declarative, as CONTINUE | **n/a**: rule 2 refuses the statement there |
-| 2a | NEXT STATEMENT after an exception condition: the implicit CONTINUE after the statement that raised it (a CALL's for a propagated one; the lowest-level statement) | **test**: 2002/resume (a fatal EC-BOUND-REF-MOD taken twice by a declarative, the run going on after each MOVE; a WHEN phrase's RESUME); a propagated condition's CALL is the statement the condition arrives at (control.h) |
+| 2a | NEXT STATEMENT after an exception condition: the implicit CONTINUE after the statement that raised it (a CALL's for a propagated one; the lowest-level statement) | **test**: 2023/resume (a fatal EC-BOUND-REF-MOD taken twice by a declarative, the run going on after each MOVE; a WHEN phrase's RESUME); a propagated condition's CALL is the statement the condition arrives at (control.h) |
 | 2b | a declarative performed from the nondeclarative part: after the PERFORM's range | the declarative's exit returns where the PERFORM put it: **ruling**: the same code path, a PERFORM of a declarative being refused here (use.md rule 3) |
-| 3 | procedure-name-1: as GO TO | **test**: 2002/resume (`RESUME AT recovery` on the second raise) |
+| 3 | procedure-name-1: as GO TO | **test**: 2023/resume (`RESUME AT recovery` on the second raise) |
