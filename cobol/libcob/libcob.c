@@ -6730,6 +6730,9 @@ static void rw_put_line(cob_report *r, const char *p, int n)
     for (int k = 0; k < nrwcodes; k++) if (rwcodes[k].r == r) code = &rwcodes[k];
     if (!f->open_mode || !f->fp) cob_fatal("GENERATE: the report's print file is not open");
     unsigned cn = code ? (unsigned)code->n : 0;
+    /* the blank lines a NEXT GROUP owes, now that a line follows them;
+     * LINE-COUNTER counted them when the clause ran */
+    while (r->owed > 0) { r->owed--; r->line_counter--; rw_put_line(r, "", 0); }
     if (f->org != COB_ORG_LINESEQ && f->recsize) {
         /* a record-oriented print file: each line is one record, space-filled */
         if (cn > f->recsize) cn = f->recsize;
@@ -6927,6 +6930,11 @@ void cob_rw_next_group(cob_report *r, int kind, int n)
         if (n > r->line_counter && n <= r->last_detail) { while (r->line_counter < n) rw_put_line(r, "", 0); }
         else { r->next_page = 1; r->next_line = n; }
     } else if (kind == 2) {
+        /* a report without PAGE: the clause sets LINE-COUNTER (2023
+         * 13.18.37.4 rule 2), and the paper moves only when another line
+         * of the report is printed -- none after the last group (cobol
+         * ISSUES-148) */
+        if (!r->page_limit) { r->line_counter += n; r->owed += n; return; }
         if (r->line_counter + n > r->last_detail) r->next_page = 1;
         else for (int i = 0; i < n; i++) rw_put_line(r, "", 0);
     } else r->next_page = 1;
@@ -6950,6 +6958,7 @@ void cob_rw_rf_begin(cob_report *r, int abs, int plus)
 void cob_rw_terminate(cob_report *r)
 {
     if (r->page_started) while (r->line_counter < r->page_limit) rw_put_line(r, "", 0);
+    r->owed = 0;
     r->active = 0;
 }
 

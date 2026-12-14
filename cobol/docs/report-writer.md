@@ -222,8 +222,15 @@ standard's tables (its slices 3-5, which IKFCBL00 corroborated):
 - **GENERATE report-name** (summary reporting): breaks and sums,
   no detail lines; counters with UPON take nothing.
 
-Still out, by choice: `CODE` (refused; nothing prints to a device that
-wants it) and `REPORTS ARE` with several reports on one FD.
+Still out then, by choice: `CODE` and `REPORTS ARE` with several
+reports on one FD.  Both work now: CODE in fixed/rwcode, and two
+reports on one file in the COBOL manual's chapter 12, whose examples
+`scripts/manual.py check cobol` runs.
+
+On a report without PAGE, LINE-COUNTER and the paper part in one
+place: NEXT GROUP PLUS counts its lines at once and the paper shows
+them before the report's next line, never after its last (cobol
+ISSUES-148).
 
 ### Where GnuCOBOL 4 disagrees (the text wins; oracles.md)
 

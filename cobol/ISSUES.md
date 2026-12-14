@@ -6988,3 +6988,19 @@ and READ PREVIOUS set the DEPENDING ON item.  A fixed-length file is
 unchanged.  Test free/idxvary (GnuCOBOL's own answers, which clamp a
 long length and differ on two 02s, in idxvary.oracle-expected).  No
 program of the corpora declares a variable-length indexed file.
+
+### 148. NEXT GROUP left blank lines at the end of a report without PAGE (2026-12-14, fixed)
+
+On a report without a PAGE clause, `NEXT GROUP PLUS n` wrote its n
+blank lines as soon as its group had printed, so a report whose last
+group carried the clause ended with blank lines no group printed.  The
+clause sets LINE-COUNTER (2023 13.18.37.4 rule 2); the paper moves
+when the next line of the report prints, and after TERMINATE none
+does.  The lines are now owed (a new cell at the end of the report
+block, so the compiler and libcob change together): LINE-COUNTER
+counts them at once, the next line of the report writes them first,
+and TERMINATE drops them.  A report with PAGE is unchanged: TERMINATE
+fills its last page in any case.  Found writing the manual's chapter
+on the Report Writer, where GnuCOBOL's output lacked the line.  Test
+free/rwnextend; GnuCOBOL agrees on the file and keeps LINE-COUNTER at
+0 on such a report (oracles.md).
