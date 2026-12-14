@@ -693,7 +693,61 @@ static Opnd init_value_opnd(Sym *s)
     if (s->value_all && s->value_tok->kind == T_STR) o.kind = O_ALL;
     return o;
 }
+static void init_elem2k_v(Sym *s, Ref *r, const InitSpec *sp);
+/* the element of s whose row-major number is f, as a reference with literal subscripts */
+static Ref tv_elem_ref(Sym *s, const Ref *r, long f)
+{
+    Ref e = *r;
+    for (int d = s->ndims - 1; d >= 0; d--) { e.sub[d].sym = NULL; e.sub[d].x = NULL; e.sub[d].adj = 0; e.sub[d].lit = f % s->dim_count[d] + 1; f /= s->dim_count[d]; }
+    e.nsub = s->ndims;
+    return e;
+}
+/* an item with a table's VALUE clause (2002 13.16.61 format 2): each
+ * element takes its own literal, or none.  With literal subscripts the
+ * element is known here; otherwise its address picks the run of elements
+ * it is in, each run's first and last compared, at run time. */
 static void init_elem2k(Sym *s, Ref *r, const InitSpec *sp)
+{
+    int cat = init_cat(s);
+    if (!s->tv_map || !sp->value || !(sp->value_all || sp->value_cat == cat)) { init_elem2k_v(s, r, sp); return; }
+    Tok *save = s->value_tok;
+    int lit = 1;
+    for (int i = 0; i < r->nsub; i++) if (r->sub[i].sym) lit = 0;
+    if (lit) {
+        long sub[MAXDIM]; for (int i = 0; i < s->ndims; i++) sub[i] = r->sub[i].lit;
+        Tok *v = s->tv_map[tv_flat(s, sub)];
+        s->value_tok = v; s->value_fig = v && v->kind == T_WORD;
+        init_elem2k_v(s, r, sp);
+        s->value_tok = save; s->value_fig = 0;
+        return;
+    }
+    if (s->usage == U_BIT || s->bitdim >= 0)
+        die_at(r->line, "INITIALIZE ... TO VALUE of '%s', a bit item with a table's VALUE clause, by a computed subscript is not implemented; write the subscripts as literals", s->name);
+    int Lend = new_label();
+    emit_ref_addr(r, "r3");
+    emit("\tstw sp+%d, r3", SLOT_C);
+    for (long a = 0; a < s->tv_n; ) {
+        long b = a;
+        while (b + 1 < s->tv_n && s->tv_map[b + 1] == s->tv_map[a]) b++;
+        int Lnext = new_label();
+        Ref lo = tv_elem_ref(s, r, a), hi = tv_elem_ref(s, r, b);
+        emit_ref_addr(&lo, "r4");
+        emit("\tldw r3, sp+%d", SLOT_C);
+        emit("\tblt r3, r4, .L%d", Lnext);
+        emit_ref_addr(&hi, "r4");
+        emit("\tldw r3, sp+%d", SLOT_C);
+        emit("\tblt r4, r3, .L%d", Lnext);
+        Tok *v = s->tv_map[a];
+        s->value_tok = v; s->value_fig = v && v->kind == T_WORD;
+        init_elem2k_v(s, r, sp);
+        s->value_tok = save; s->value_fig = 0;
+        emit_jump(Lend);
+        emit_label(Lnext);
+        a = b + 1;
+    }
+    emit_label(Lend);
+}
+static void init_elem2k_v(Sym *s, Ref *r, const InitSpec *sp)
 {
     static Tok tz = { T_WORD, 0, "zero", 4, NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     static Tok ts = { T_WORD, 0, "spaces", 6, NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0 };

@@ -138,6 +138,7 @@ static int cen_value_is_number(const Sym *s)
 {
     const Tok *v = s->value_tok;
     if (!v) return 1;
+    if (s->tvph) return 0;                          /* a table's VALUE: each element its own literal, made in the image */
     if (s->value_fig) return !strncmp(v->s, "zero", 4);
     return v->kind == T_NUM && !s->value_all;
 }

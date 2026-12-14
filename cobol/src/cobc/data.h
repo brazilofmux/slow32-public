@@ -57,7 +57,7 @@ static void sym_finish(Sym *s)
     }
     int native = usage_is_native(u);
 
-    if (!s->has_pic && !native && g_std >= 2002 && s->value_tok && s->value_tok->kind == T_STR && !s->value_all && s->value_tok->len > 0) {
+    if (!s->has_pic && !native && g_std >= 2002 && s->value_tok && !s->tvph && s->value_tok->kind == T_STR && !s->value_all && s->value_tok->len > 0) {
         /* no PICTURE, but an alphanumeric, boolean or national literal in
          * the VALUE clause: PICTURE X(length), 1(length) or N(length) is
          * implied (2023 13.16.3 rule 9) */
@@ -69,7 +69,7 @@ static void sym_finish(Sym *s)
         else if (v->nat) { if (!nat_picture(s->pic, &s->pi, s->line)) die_at(s->line, "internal: the implied national picture"); }
         else if (pic_analyse(s->pic, &s->pi) < 0) die_at(s->line, "internal: the implied picture '%s': %s", s->pic, s->pi.err);
     }
-    if (!s->has_pic && !native && s->value_tok && s->value_tok->kind == T_STR && !s->value_all && s->value_tok->len == 0)
+    if (!s->has_pic && !native && s->value_tok && !s->tvph && s->value_tok->kind == T_STR && !s->value_all && s->value_tok->len == 0)
         die_at(s->line, "'%s' has no PICTURE clause, and a zero-length VALUE implies none (2023 13.16.3 rule 9)", s->name);
     if (!s->has_pic && !native)
         die_at(s->line, "'%s' has no PICTURE clause%s (%s)", s->name,
@@ -303,6 +303,57 @@ static void store_numeric(Sym *s, const NumLit *n, unsigned char *p, int line)
     }
     if (sym_be(s))                              /* built little-endian above; COMP is stored big-endian */
         for (int i = 0, j = s->size - 1; i < j; i++, j--) { unsigned char c = p[i]; p[i] = p[j]; p[j] = c; }
+}
+
+/* a literal of a table's VALUE clause: a literal or a figurative constant */
+static int tv_at_literal(void)
+{
+    const Tok *t = cur();
+    return t->kind == T_STR || t->kind == T_NUM || (t->kind == T_WORD && is_figurative(t->s) && strcmp(t->s, "all"));
+}
+
+/* the subscripts of a FROM or TO phrase: ( integer ... ) (2023 13.18.63.3
+ * rule 19) */
+static int tv_subscripts(long *sub, const char *what, int line)
+{
+    if (cur()->kind != T_LP) die_at(line, "VALUE ... %s: expected '(' and the subscripts", what);
+    advance();
+    int n = 0;
+    while (cur()->kind != T_RP) {
+        Tok *k = cur();
+        if (k->kind != T_NUM || strpbrk(k->s, ".,+-") || atol(k->s) < 1)
+            die_at(k->line, "VALUE ... %s: a subscript is a positive integer literal (2023 13.18.63.3 rule 19), not %s", what, tok_desc(k));
+        if (n == MAXDIM) die_at(k->line, "VALUE ... %s: more than %d subscripts", what, MAXDIM);
+        sub[n++] = atol(k->s); advance();
+    }
+    advance();
+    if (!n) die_at(line, "VALUE ... %s: no subscripts", what);
+    return n;
+}
+
+/* VALUE format 2 (2002 13.16.61; 2023 13.18.63): { literal ... FROM
+ * (subscript ...) [TO (subscript ...)] } ..., the first literal taken
+ * already (s->value_tok); resolved against the dimensions by tv_resolve */
+static void parse_value_table(Sym *s, int line)
+{
+    if (g_std < 2002) die_at(line, "a table's VALUE clause (literals FROM subscripts) is COBOL 2002; compile with -std=2002");
+    Tok *first = s->value_tok;
+    for (;;) {
+        s->tvph = realloc(s->tvph, (size_t)(s->ntvph + 1) * sizeof *s->tvph);
+        TabVal *ph = &s->tvph[s->ntvph++];
+        memset(ph, 0, sizeof *ph); ph->line = cur()->line;
+        if (first) { ph->lit = malloc(sizeof *ph->lit); ph->lit[ph->nlit++] = first; first = NULL; }
+        while (tv_at_literal()) {
+            ph->lit = realloc(ph->lit, (size_t)(ph->nlit + 1) * sizeof *ph->lit);
+            ph->lit[ph->nlit++] = cur(); advance();
+        }
+        if (!ph->nlit) die_at(cur()->line, "VALUE ... FROM: expected a literal, found %s", tok_desc(cur()));
+        if (!accept_word("from")) die_at(cur()->line, "a table's VALUE clause gives its literals FROM (subscripts); found %s", tok_desc(cur()));
+        ph->nfrom = tv_subscripts(ph->from, "FROM", line);
+        if (accept_word("to")) ph->nto = tv_subscripts(ph->to, "TO", line);
+        if (!tv_at_literal()) break;
+    }
+    s->value_fig = 0; s->value_all = 0;
 }
 
 static int parse_level(void)
@@ -843,13 +894,17 @@ static void parse_data_item1(void)
             continue;
         }
 
-        if (!strcmp(t->s, "value")) {
-            advance(); accept_word("is");
-            if (accept_word("all")) s->value_all = 1;
+        if (!strcmp(t->s, "value") || !strcmp(t->s, "values")) {
+            int plural = !strcmp(t->s, "values");
+            advance();
+            if (plural) accept_word("are"); else accept_word("is");
+            if (!plural && accept_word("all")) s->value_all = 1;
             Tok *v = cur();
             if (v->kind == T_STR || v->kind == T_NUM) { s->value_tok = v; advance(); }
             else if (v->kind == T_WORD && is_figurative(v->s)) { s->value_fig = 1; s->value_tok = v; advance(); }
             else die_at(v->line, "expected a literal after VALUE, found %s", tok_desc(v));
+            if (!s->value_all && (plural || at_word("from") || tv_at_literal())) parse_value_table(s, t->line);
+            else if (plural) die_at(t->line, "VALUES ARE belongs to a table's VALUE clause, literals FROM (subscripts) (2023 13.18.63 format 2)");
             if (at_word("thru") || at_word("through"))
                 die_at(cur()->line, "VALUE ... THRU is only for level 88");
             continue;

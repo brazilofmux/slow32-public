@@ -29,7 +29,8 @@ table, or a row or column of one, with `ALL` in place of a subscript
 
 A table can be given its contents by redefining a list of `FILLER`
 items that have values, as below; `VALUE` on the entry itself gives
-every occurrence the same value.
+every occurrence the same value.  COBOL 2002 can also give the
+elements different values; that is the next section.
 
 ```{.cobol .run}
        IDENTIFICATION DIVISION.
@@ -106,9 +107,66 @@ statement reads or writes whatever lies there.
 ```{.output}
 ```
 
-COBOL 2002's second format of `VALUE`, which gives a table's elements
-different values (`VALUE 'MON' 'TUE' FROM (1)`), is not implemented;
-use `REDEFINES` as above.
+## Values by occurrence
+
+COBOL 2002 adds a form of `VALUE` for an entry in a table, giving
+its elements values one by one:
+
+```
+VALUE[S] {literal ... FROM (subscript ...) [TO (subscript ...)]} ...
+```
+
+The subscripts are integer literals, one for each `OCCURS` over the
+entry and its own, as a reference would write them.  The literals go
+into the elements in order from the `FROM` element, the last
+subscript varying fastest.  When they run out they are used again from
+the first, up to the `TO` element, or to the end of the table when
+there is no `TO` phrase.  A later phrase replaces what an earlier one
+put in an element.  An element that no phrase reaches starts as an
+item without a `VALUE` would.  `INITIALIZE ... TO VALUE` gives each
+element its own literal again, and leaves alone an element that has
+none.
+
+```{.cobol .run opts="-std=2002"}
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. BY-OCCURRENCE.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01  DAYS-TABLE.
+           05  DAY-NAME        PIC X(3) OCCURS 7 TIMES
+               VALUES ARE 'MON' 'TUE' 'WED' 'THU' 'FRI' FROM (1)
+                          'SAT' 'SUN' FROM (6).
+       01  STRIPES.
+           05  STRIPE          PIC X OCCURS 9 VALUE 'R' 'W' FROM (1).
+       01  GRID.
+           05  GRID-ROW        OCCURS 3 TIMES.
+               10  CELL        PIC 99 OCCURS 4 TIMES
+                   VALUE 1 2 FROM (1 2) TO (2 3)
+                         99 FROM (3 1) TO (3 2).
+       01  I                   PIC 9.
+       PROCEDURE DIVISION.
+           DISPLAY DAYS-TABLE.
+           DISPLAY STRIPES.
+           DISPLAY GRID.
+           MOVE ALL '*' TO DAYS-TABLE.
+           MOVE 6 TO I.
+           INITIALIZE DAY-NAME(I) ALL TO VALUE.
+           DISPLAY DAYS-TABLE.
+           STOP RUN.
+```
+
+```{.output}
+MONTUEWEDTHUFRISATSUN
+RWRWRWRWR
+000102010201020099990000
+***************SAT***
+```
+
+`MON` through `FRI` would go round again into elements 6 and 7, but
+the second phrase puts `SAT` and `SUN` there.  In the grid, elements
+(1, 1), (2, 4) and the end of the last row are reached by no phrase and start
+at zero.  This form of `VALUE` is not taken in a table of `OCCURS
+DYNAMIC`.
 
 ## Indexes
 

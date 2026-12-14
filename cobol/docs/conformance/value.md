@@ -7,12 +7,9 @@ report section) is the Report Writer's (reportwriter.md); format 5,
 VALIDATE's content-validation entries, is not built, by the ruling of
 2026-10-07 (standard-queue.md).
 
-Format 2, a table's values by occurrence (`VALUE lit ... FROM (sub)
-[TO (sub)]`, 2002 13.16.61; 2023 13.18.63), is **not implemented**:
-the literals after the first are refused as "unexpected literal".  GnuCOBOL 4
-refuses it too, and none of CCVS-85, Open Systems, majesty or ACAS
-uses it.  Noted 2026-12-14, writing the manual's chapter on tables;
-not started without the user's word (a new feature).
+Format 2, a table's values by occurrence (`VALUE[S] lit ... FROM
+(sub ...) [TO (sub ...)] ...`, 2002 13.16.61; 2023 13.18.63), since
+2026-12-14 (cobol ISSUES-143); its rows are the table below.
 
 The rules that need the whole description are checked in one pass
 after layout (value_rules), each entry on its own so that a mistake is
@@ -49,3 +46,30 @@ where its image is built, with the messages it always had.
 
 None of the new refusals fires in CCVS-85, the Open Systems suite or
 majesty.
+
+## Format 2, a table's values (ISSUES-143)
+
+Parsed into its phrases (`parse_value_table`, data.h), resolved after
+layout to each element's literal in row-major order (`tv_resolve`,
+data_rules.h).  The image builder sets the subscripts of the occurrence
+it is making (`g_tv_sub`) and gives the item that element's literal
+(`init_one`, layout.h).  INITIALIZE ... TO VALUE takes the element's
+literal when the subscripts are literals; otherwise the element's
+address picks, at run time, the run of elements that share one literal
+(`init_elem2k`, verbs.h).  Tests 2002/tablevalue (no oracle: GnuCOBOL
+4 refuses the form), bad/tablevalue-85, bad/std2002-tablevalue-rules,
+bad/std2014-tablevalue-dyn.
+
+| rule | paraphrase | disposition |
+|---|---|---|
+| 2023 SR 16 (2002 SR 12) | format 1's rules 10-15 for each literal | **implemented**: each literal checked as a format 1 VALUE (std2002-tablevalue-rules: too long, numeric, a VALUE under a group that has one) |
+| SR 17, 39 | VALUE IS or VALUES ARE | **implemented** (VALUES only in this format) |
+| SR 18 | the entry has OCCURS or is under one | **refused** |
+| SR 19 | the subscripts integer literals | **refused** (positive integers) |
+| SR 20, 21 | one subscript per dimension, within each OCCURS; TO not before FROM | **refused** |
+| SR 22, 23; GR 16 | a dynamic-capacity table's initial capacity | **refused**: not implemented in this stage (bad/std2014-tablevalue-dyn) -- a dynamic table's elements are made from one element's image |
+| GR 12-14 | from the FROM element, the literals in turn, the last subscript fastest; reused to the TO element, or to the table's last without TO | **test**: tablevalue (days, odds, the grid) |
+| GR 15 | a later phrase over an element wins | **test**: tablevalue (SAT, SUN over the reused MON, TUE; 99 over 2) |
+| GR 11 (GR 5, 6, 7, 8) | a group subject initialized whole; an ODO table as at its maximum; aligned as a MOVE without editing | **test**: tablevalue (pairs, a group); the image is built at the maximum |
+| -- | an element no phrase reaches | its category's default, as an item without VALUE; INITIALIZE ... TO VALUE leaves it alone (14.9.20.4 rule 6c) -- **test**: tablevalue (grid's first cell) |
+| -- | national, numeric-edited, bit and signed subjects | **test**: tablevalue (nats, bits, signs); numeric-edited by its rule 6 under -std=2023 |

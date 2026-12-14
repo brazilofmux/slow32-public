@@ -6896,3 +6896,22 @@ data-name-1 is optional, and when it is omitted the element is the key
 "expected a key data-name after KEY".  The phrase now keys on the
 whole element, elementary or group.  Test 2002/sortelemkey; GnuCOBOL
 agrees.  Found writing the COBOL manual's chapter on tables.
+
+### 143. VALUE format 2, a table's values by occurrence (2026-12-14, implemented)
+
+COBOL 2002's `VALUE lit ... FROM (subscripts) [TO (subscripts)] ...`
+(2002 13.16.61; 2023 13.18.63) was not implemented: the literals after
+the first were refused as "unexpected literal".  GnuCOBOL 4 refuses it
+too, and no corpus here uses it; found writing the manual's chapter on
+tables and done on the user's word.
+
+The phrases are resolved after layout into each element's literal; the
+image builder gives each occurrence its own (layout.h init_one, by the
+subscripts it is making); INITIALIZE ... TO VALUE does too, at compile
+time for literal subscripts and by a run-time choice among runs of
+elements otherwise.  Refused: under -std=85; on a dynamic-capacity
+table (rules 22-23 and general rule 16, a gap: its elements are made
+from one image); on a dynamic-length item; with a computed subscript
+on a bit item in INITIALIZE.  docs/conformance/value.md has the rules.
+Tests 2002/tablevalue, bad/tablevalue-85, bad/std2002-tablevalue-rules,
+bad/std2014-tablevalue-dyn.

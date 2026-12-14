@@ -1,0 +1,7 @@
+belongs to an entry with OCCURS or one under it
+FROM has 2 subscripts; 'b' takes 1
+subscript 4 is past OCCURS 3
+TO names an element before the FROM phrase's
+has a VALUE clause inside the group 'g'
+is longer than 'e'
+VALUE of the numeric item 'f' must be numeric

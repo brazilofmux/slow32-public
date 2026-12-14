@@ -310,7 +310,22 @@ static void init_national(Sym *s, unsigned char *p, int defaults)
 }
 
 static void init_elem(Sym *s, unsigned char *p, int defaults);
+/* the subscripts of the occurrence being initialized, one for each
+ * dimension above and of the item (init_instance sets them): a table's
+ * VALUE clause picks each element's literal by them */
+static long g_tv_sub[MAXDIM];
+static void init_one_v(Sym *rec, int si, int base, int defaults);
 static void init_one(Sym *rec, int si, int base, int defaults)
+{
+    Sym *s = &g_sym[si];
+    if (!s->tv_map || g_no_values) { init_one_v(rec, si, base, defaults); return; }
+    Tok *save = s->value_tok, *v = s->tv_map[tv_flat(s, g_tv_sub)];
+    s->value_tok = v; s->value_fig = v && v->kind == T_WORD;
+    init_one_v(rec, si, base, defaults);
+    s = &g_sym[si];
+    s->value_tok = save; s->value_fig = 0;
+}
+static void init_one_v(Sym *rec, int si, int base, int defaults)
 {
     Sym *s = &g_sym[si];
     unsigned char *p = rec->image + base;
@@ -607,6 +622,7 @@ static void init_instance(Sym *rec, int si, int base, int defaults)
          * group's items shifted to it while it is initialized */
         int off0 = s->offset;
         for (int k = 0; k < n; k++) {
+            g_tv_sub[s->ndims - 1] = k + 1;
             shift_bits(si, k * bit_stride(s));
             init_one(rec, si, base + (s->offset - off0), defaults);
             shift_bits(si, -k * bit_stride(s));
@@ -616,11 +632,11 @@ static void init_instance(Sym *rec, int si, int base, int defaults)
     if (!s->is_group && s->usage == U_BIT) {
         /* a bit array: each occurrence at the next bits (cobol ISSUES-84) */
         int bo = s->bitoff;
-        for (int k = 0; k < n; k++) { s->bitoff = bo + k * bit_stride(s); init_one(rec, si, base, defaults); }
+        for (int k = 0; k < n; k++) { if (s->occurs) g_tv_sub[s->ndims - 1] = k + 1; s->bitoff = bo + k * bit_stride(s); init_one(rec, si, base, defaults); }
         s->bitoff = bo;
         return;
     }
-    for (int k = 0; k < n; k++) init_one(rec, si, base + k * s->size, defaults);
+    for (int k = 0; k < n; k++) { if (s->occurs) g_tv_sub[s->ndims - 1] = k + 1; init_one(rec, si, base + k * s->size, defaults); }
 }
 
 /* A record's initial image.  An error in its VALUE clauses is reported

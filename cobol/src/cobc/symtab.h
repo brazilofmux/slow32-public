@@ -40,6 +40,14 @@ static int usage_is_native(int u)
 #define MAXDIM 7
 #define MAXCV 32
 
+/* one phrase of a format 2 VALUE (2002 13.16.61; 2023 13.18.63): literals
+ * FROM (subscripts) [TO (subscripts)] */
+typedef struct TabVal {
+    Tok **lit; int nlit;
+    long from[MAXDIM], to[MAXDIM]; int nfrom, nto;  /* nto 0: no TO phrase */
+    int line;
+} TabVal;
+
 typedef struct Sym {
     char name[64];
     int  level, line, is_filler;
@@ -96,6 +104,11 @@ typedef struct Sym {
     int  bitdim, bitdim_stride;     /* the dimension (or -1) whose occurrences follow at the next bit -- a bit array's own, or an occurring bit group's above it -- and its stride in bits */
     /* VALUE (elementary or group) */
     Tok *value_tok; int value_all, value_fig;
+    /* VALUE format 2, a table's values (2002): the phrases as written
+     * (value_tok their first literal, so that the rules on a VALUE's
+     * presence see one), and once the dimensions are laid out each
+     * element's literal, row-major, NULL where none (tv_resolve) */
+    TabVal *tvph; int ntvph; Tok **tv_map; long tv_n;
     /* level 88 */
     int  ncv; Tok *cv_lo[MAXCV], *cv_hi[MAXCV];
     Tok *cv_false;                  /* level 88 ... [WHEN SET TO] FALSE IS literal-4 (COBOL 2002) */

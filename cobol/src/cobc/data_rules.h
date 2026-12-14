@@ -140,6 +140,52 @@ static void value_literal_check(Sym *x, Tok *v, int is_all, const char *who, int
     }
 }
 static void value_rules_one(int i);
+static void value_rules_entry(int i, Sym *s, int e85);
+
+/* the row-major number of the element at sub[0..n-1] of s */
+static long tv_flat(const Sym *s, const long *sub)
+{
+    long f = 0;
+    for (int d = 0; d < s->ndims; d++) f = f * s->dim_count[d] + (sub[d] - 1);
+    return f;
+}
+
+/* A table's VALUE clause, its phrases resolved to each element's literal
+ * (2023 13.18.63.4 rules 12-15): from the FROM phrase's element, the
+ * literals in turn, again from the first when they run out, to the TO
+ * phrase's element or the table's last; a later phrase over an element
+ * wins.  The rules on the subscripts are 13.18.63.3 rules 18, 20, 21. */
+static void tv_resolve(Sym *s)
+{
+    int line = s->tvph[0].line;
+    if (!s->ndims) die_at(line, "'%s': a table's VALUE clause (literals FROM subscripts) belongs to an entry with OCCURS or one under it (2023 13.18.63.3 rule 18)", s->name);
+    long n = 1;
+    for (int d = 0; d < s->ndims; d++) {
+        if (s->dim_count[d] == INT_MAX)
+            die_at(line, "'%s': a table's VALUE clause in a dynamic-capacity table is not implemented (2023 13.18.63.3 rules 22-23, general rule 16)", s->name);
+        n *= s->dim_count[d];
+    }
+    if (s->dynl) die_at(line, "'%s': a table's VALUE clause on a dynamic-length item is not implemented", s->name);
+    if (n > 16 * 1024 * 1024) die_at(line, "'%s': a table's VALUE clause over more than 16,777,216 elements", s->name);
+    s->tv_map = calloc((size_t)n, sizeof *s->tv_map); s->tv_n = n;
+    for (int p = 0; p < s->ntvph; p++) {
+        TabVal *ph = &s->tvph[p];
+        for (int w = 0; w < 2; w++) {
+            const long *sub = w ? ph->to : ph->from;
+            int ns = w ? ph->nto : ph->nfrom;
+            if (w && !ns) continue;
+            if (ns != s->ndims)
+                die_at(ph->line, "'%s': VALUE ... %s has %d subscript%s; '%s' takes %d, one for each OCCURS over it (2023 13.18.63.3 rule %d)", s->name, w ? "TO" : "FROM", ns, ns == 1 ? "" : "s", s->name, s->ndims, w ? 21 : 20);
+            for (int d = 0; d < ns; d++)
+                if (sub[d] > s->dim_count[d])
+                    die_at(ph->line, "'%s': VALUE ... %s: subscript %ld is past OCCURS %d (2023 13.18.63.3 rule %d)", s->name, w ? "TO" : "FROM", sub[d], s->dim_count[d], w ? 21 : 20);
+        }
+        long a = tv_flat(s, ph->from), b = ph->nto ? tv_flat(s, ph->to) : n - 1;
+        if (b < a) die_at(ph->line, "'%s': VALUE ... TO names an element before the FROM phrase's (2023 13.18.63.3 rule 21)", s->name);
+        for (long f = a, k = 0; f <= b; f++, k++) s->tv_map[f] = ph->lit[k % ph->nlit];
+    }
+}
+
 /* each entry on its own: an error is reported and the next one checked
  * (ISSUES-41), as the records' images are */
 static void value_rules(void)
@@ -200,6 +246,25 @@ static void value_rules_one(int i)
             return;
         }
         if (!s->value_tok) return;
+        if (s->tvph) {
+            /* a table's VALUE: each literal as a format 1 VALUE would be
+             * (2023 13.18.63.3 rule 16), then each element's (tv_resolve) */
+            Tok *first = s->value_tok;
+            for (int p = 0; p < s->ntvph; p++)
+                for (int k = 0; k < s->tvph[p].nlit; k++) {
+                    s->value_tok = s->tvph[p].lit[k]; s->value_fig = s->value_tok->kind == T_WORD;
+                    value_rules_entry(i, s, e85);
+                }
+            s->value_tok = first; s->value_fig = 0;
+            tv_resolve(s);
+            return;
+        }
+        value_rules_entry(i, s, e85);
+    }
+}
+static void value_rules_entry(int i, Sym *s, int e85)
+{
+    {
         if (e85 && s->record >= 0 && (g_sym[s->record].fd >= 0 || g_sym[s->record].is_linkage))
             die_at(s->value_tok->line, "'%s': in the %s SECTION a VALUE clause belongs to a condition-name; COBOL 2002 allows it (X3.23-1985 VALUE rule 5.15.6(1))",
                    s->name, g_sym[s->record].fd >= 0 ? "FILE" : "LINKAGE");
