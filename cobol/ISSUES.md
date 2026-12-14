@@ -6790,7 +6790,7 @@ where IBM substitutes zero with a warning.
 
 Tests: free/rwfig, bad/segnum.
 
-### 139. A program named like a C library function (2026-12-14, open)
+### 139. A program named like a C library function (2026-12-14, fixed)
 
 A program's symbol is its name in lower case, in the C namespace, so
 that COBOL, C and Fortran call one another with no glue (CALL 'printf'
@@ -6817,4 +6817,19 @@ choice between designs, not a defect with one answer:
   which breaks a CALL from another file, which cannot know.
 
 Found writing the COBOL manual, chapter 4 (a program named TRUNC would
-not link).  Waiting on a ruling.
+not link).
+
+**Ruled 2026-12-14: refuse them at compile time.**  src/gen-libsyms.sh
+writes src/cobc/libsyms.h, every global symbol the objects and archives
+compile.sh links define (1,596: crt0, libcob, esql, libcobloc, libm,
+libc_mmio, libs32), and s32-cobc refuses a separate program or function
+whose symbol -- its name, or its AS literal -- is one of them.  A
+contained program's symbol is local and a prototype defines none, so
+neither is checked; a CALL of such a name still reaches C, as it should.
+tests/run-tests.sh checks the list against the libraries as built
+(gen-libsyms.sh --check), so a library that gains a global makes the
+harness say the list is out of date.
+
+The sweep of every PROGRAM-ID and FUNCTION-ID in majesty, Open Systems,
+ACAS, CCVS and the tests (2,377) found one: tests/2002/setlocale, a
+program named setlocale, renamed setloc.  Test: bad/progid-libsym.

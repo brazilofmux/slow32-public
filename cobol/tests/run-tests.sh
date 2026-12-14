@@ -222,6 +222,14 @@ if [ ! -x "$COBC" ] || [ ! -f "$LIBCOB" ]; then
     "$CDIR/build.sh" >/dev/null || { echo "build failed"; exit 1; }
 fi
 
+# --- Gate 0: the run-time libraries' symbols ---------------------------
+# s32-cobc refuses a program named like one (src/cobc/libsyms.h, cobol
+# ISSUES-139); the list must be the libraries' as built.  Exit 2: a
+# library or tool is missing here, and the check is skipped, said so.
+"$CDIR/src/gen-libsyms.sh" --check 2>"$W/libsyms.log"; rc=$?
+if [ $rc = 2 ]; then echo "SKIP  libsyms  ($(head -1 "$W/libsyms.log"))"
+else report "libsyms" $rc "$(head -1 "$W/libsyms.log")"; fi
+
 # --- Gate 1: PICTURE ---------------------------------------------------
 # Gates 1 and 1b build host programs.  Without a host C compiler (the
 # slow32:cobol image has none) they are SKIPPED, and the summary says so:

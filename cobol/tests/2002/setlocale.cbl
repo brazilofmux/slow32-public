@@ -7,7 +7,7 @@
 *> the declarative. GnuCOBOL spells the locale as a string: no oracle;
 *> ICU's orders are the witness.
 identification division.
-program-id. setlocale.
+program-id. setloc.
 environment division.
 configuration section.
 special-names.
@@ -55,7 +55,7 @@ m1.
     set locale lc_all to junkptr
     display "not reached: EC-LOCALE-INVALID-PTR is fatal, the run unit ends after the declarative (14.6.12)"
     stop run.
-end program setlocale.
+end program setloc.
 identification division.
 program-id. setsub.
 environment division.

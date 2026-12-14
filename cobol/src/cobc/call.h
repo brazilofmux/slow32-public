@@ -100,6 +100,14 @@ static const char *link_name(const char *name)
     return b;
 }
 
+#include "libsyms.h"
+static int libsym_cmp(const void *k, const void *e) { return strcmp((const char *)k, *(const char *const *)e); }
+/* is sym a global symbol of the run-time libraries (src/gen-libsyms.sh)? */
+static int lib_symbol(const char *sym)
+{
+    return bsearch(sym, g_libsyms, sizeof g_libsyms / sizeof *g_libsyms, sizeof *g_libsyms, libsym_cmp) != NULL;
+}
+
 static void parse_call(void)
 {
     int line = cur()->line;

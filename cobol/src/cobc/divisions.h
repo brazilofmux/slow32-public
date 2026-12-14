@@ -174,6 +174,7 @@ static void parse_identification_division(void)
     if (cur()->kind != T_WORD) die_at(cur()->line, "expected a program-name");
     snprintf(g_progid, sizeof g_progid, "%s", cur()->s);
     snprintf(g_progid_orig, sizeof g_progid_orig, "%s", tok_orig(cur()));
+    int name_line = cur()->line;
     advance();
     if (g_is_function) {
         if (accept_word("as")) {
@@ -222,6 +223,17 @@ static void parse_identification_division(void)
     if (g_initial && g_recursive) die_at(cur()->line, "a program cannot be both INITIAL and RECURSIVE");
     accept_word("program");
     expect_period();
+    /* a separate program or function is the symbol of its name, in C's
+     * namespace; one named like a symbol of the run-time libraries would
+     * fail to link or replace the library's function (cobol ISSUES-139).
+     * A contained program's symbol is local, and a prototype defines none */
+    if (!g_prototype && !g_udepth) {
+        const char *as = g_fn_as[0] ? g_fn_as : g_prog_as;
+        const char *sym = link_name(as[0] ? as : g_progid);
+        if (lib_symbol(sym))
+            die_at(name_line, "%s %s%s%s is the symbol %s, which the run-time library defines; it needs another name",
+                   g_is_function ? "function" : "program", as[0] ? "'" : "", as[0] ? as : g_progid_orig, as[0] ? "'" : "", sym);
+    }
 
     static const char *paras[] = { "author", "installation", "date-written",
         "date-compiled", "security", "remarks", NULL };
