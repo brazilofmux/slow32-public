@@ -31,7 +31,7 @@ index dc396ec71499..9ce6fc8f27f4 100644
  
    /// True if the target uses TLSDESC by default.
 diff --git a/llvm/lib/TargetParser/TargetDataLayout.cpp b/llvm/lib/TargetParser/TargetDataLayout.cpp
-index 7ba038690c04..831077af2a04 100644
+index 7ba038690c04..0948c39a969b 100644
 --- a/llvm/lib/TargetParser/TargetDataLayout.cpp
 +++ b/llvm/lib/TargetParser/TargetDataLayout.cpp
 @@ -570,6 +570,12 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
