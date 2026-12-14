@@ -347,6 +347,7 @@ static bool dump_s32x(const char *filename, FILE *f, long file_size, options_t *
         if (header.flags & S32X_FLAG_HAS_EVT) printf(" EVT");
         if (header.flags & S32X_FLAG_HAS_TSR) printf(" TSR");
         if (header.flags & S32X_FLAG_HAS_DEBUG) printf(" DEBUG");
+        if (header.flags & S32X_FLAG_MMIO) printf(" MMIO");
         printf("\n");
         printf("  Memory Layout:\n");
         printf("    Code limit:   0x%08X\n", header.code_limit);
@@ -356,6 +357,8 @@ static bool dump_s32x(const char *filename, FILE *f, long file_size, options_t *
         printf("    Stack end:    0x%08X\n", header.stack_end);
         printf("    Heap base:    0x%08X\n", header.heap_base);
         printf("    Memory size:  0x%08X\n", header.mem_size);
+        if (header.flags & S32X_FLAG_MMIO)
+            printf("    MMIO base:    0x%08X\n", header.mmio_base);
     }
 
     if (opts->show_sections) {

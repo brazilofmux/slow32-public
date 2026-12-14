@@ -106,7 +106,7 @@ line:
 
 ```
   Entry Point:  0x00000000
-  Flags:        0x00000081 W^X
+  Flags:        0x00000081 W^X MMIO
   Memory Layout:
     Code limit:   0x00013000
     ROData limit: 0x0001B000
@@ -115,6 +115,7 @@ line:
     Stack end:    0x0FEFFFF0
     Heap base:    0x0001D000
     Memory size:  0x10000000
+    MMIO base:    0x0011D000
 ```
 
 Two other layouts are there for those who ask.  `--no-pack-sections`
