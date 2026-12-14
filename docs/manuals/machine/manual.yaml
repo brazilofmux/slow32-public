@@ -26,3 +26,4 @@ chapters:
   - 08-assembler.md
   - 09-calling.md
   - 10-linking.md
+  - 11-executables.md
