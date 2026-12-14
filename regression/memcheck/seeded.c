@@ -7,8 +7,11 @@
 
 struct pair { char tag; int n; };
 
-/* the index is the caller's, so no compiler keeps x in registers */
-static int stale(int i) { int x[4]; x[i & 1] = 3; return x[2 | (i & 1)]; }
+/* the index is the caller's, so no compiler keeps x in registers; the
+ * stale element is deep in the frame, clear of the 8 bytes under the
+ * caller's sp that memcheck's red zone leaves as they were (x[3] of an
+ * x[4] was there once frames shrank to 4-byte multiples) */
+static int stale(int i) { int x[8]; x[i & 1] = 3; return x[4 | (i & 1)]; }
 static int *dangling(void) { int local[8]; local[0] = 42; return local + (local[0] - 42); }
 static int deep(int n) { volatile int pad[32]; pad[0] = n; return n ? deep(n - 1) + pad[0] : 0; }
 

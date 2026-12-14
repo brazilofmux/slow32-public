@@ -14,9 +14,10 @@
  *   (and a load through a null pointer is one from code: see mc_load).
  *   The stack is addressable from sp up, and for MC_REDZONE bytes below
  *   it: the machine has no interrupts (docs/SPEC.md 7), so nothing but
- *   the program writes there, and the HIR backends' large-frame prologue
- *   saves lr and fp at sp-4 and sp-8 before it moves sp.  Below that, a
- *   byte is not the program's.  When the
+ *   the program writes there, and a large-frame prologue of the frozen
+ *   stage07 (and of the HIR backends before 2026-12-13) saves lr and fp
+ *   at sp-4 and sp-8 before it moves sp.  Below that, a byte is not the
+ *   program's.  When the
  *   executable names malloc and free, the heap is addressable only inside
  *   a live block, to the byte: the allocator's own headers, a freed block
  *   and the padding after an odd-sized one are not.
@@ -36,7 +37,9 @@
  * WHAT IS NOT SEEN
  *
  *   An overrun from one global into the next, or from one local into
- *   another in the same or a caller's frame: both are addressable.  A use
+ *   another in the same or a caller's frame: both are addressable.  An
+ *   uninitialised read of the top 8 bytes of a new frame, if something
+ *   wrote them while they were the red zone: they keep that state.  A use
  *   after free once the allocator has handed the block out again.  A heap
  *   the program manages by itself (no malloc symbol: Pascal's RTL, the
  *   Forth kernel) is plain defined memory.  The DBT and slow32-fast do

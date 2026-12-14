@@ -957,7 +957,11 @@ if [[ -s "$GEN1_CC_EXE" ]]; then
         # GitHub issue 73: a >2047-byte frame that took the r30 color pops
         # through r3, not r1 (the return value).
         if [[ "$tname" == "test_bigframe_r30" ]]; then
-            if ! awk '/^bigframe:/{p=1;next} p&&/^[A-Za-z_]/{exit} p' "$WORKDIR/${tname}.s" | grep -qE 'add r29, r29, r3'; then
+            # the pop goes through r3, never r1 (the return value), and
+            # the saves are read from the frame's top before sp moves
+            bf="$(awk '/^bigframe:/{p=1;next} p&&/^[A-Za-z_]/{exit} p' "$WORKDIR/${tname}.s")"
+            if ! grep -qE 'add r3, r29, r3' <<< "$bf" || ! grep -qE 'addi r29, r3, 0' <<< "$bf" ||
+               grep -qE 'ldw r3[01], r29, -[48]$' <<< "$bf"; then
                 printf "  %-30s FAIL (bigframe does not pop through r3)\n" "$tname:"
                 FAIL=$((FAIL + 1))
                 continue

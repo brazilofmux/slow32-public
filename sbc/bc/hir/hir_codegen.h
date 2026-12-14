@@ -2544,17 +2544,20 @@ static void hcg_emit_epilogue_inline(void) {
         }
         cg_rri("addi", 29, 29, fs);
     } else {
+        /* Tail call: args sit in r3-r10, nothing is in r1 yet.  The
+         * loads come before sp moves, as in hcg_func's epilogue. */
         if (hcg_omit_fp) {
-            /* Tail call: args sit in r3-r10, nothing is in r1 yet. */
             hcg_li(1, fs);
-            cg_rrr("add", 29, 29, 1);
+            cg_rrr("add", 1, 29, 1);
+            if (hcg_save_lr)
+                cg_s("    ldw r31, r1, -4\n");
         } else {
-            cg_rri("addi", 29, 30, 0);
+            if (hcg_save_lr)
+                cg_s("    ldw r31, r30, -4\n");
+            cg_rri("addi", 1, 30, 0);
+            cg_s("    ldw r30, r30, -8\n");
         }
-        if (hcg_save_lr)
-            cg_s("    ldw r31, r29, -4\n");
-        if (!hcg_omit_fp)
-            cg_s("    ldw r30, r29, -8\n");
+        cg_rri("addi", 29, 1, 0);
     }
 }
 
@@ -4965,14 +4968,19 @@ static void hcg_func(Node *fn) {
                 cg_rri("addi", 30, 29, fs);
             }
         } else {
-            if (hcg_save_lr)
-                cg_s("    stw r29, r31, -4\n");
-            if (!hcg_omit_fp) {
-                cg_s("    stw r29, r30, -8\n");
-                cg_rri("addi", 30, 29, 0);
-            }
+            /* sp first, then the saves, through r1 (dead at entry; r2
+             * holds a realigned frame's entry sp): nothing is written
+             * below sp.  The saves went to sp-4 and sp-8 before sp
+             * moved, which memcheck has to allow for (its red zone). */
             hcg_li(1, fs);
             cg_rrr("sub", 29, 29, 1);
+            cg_rrr("add", 1, 29, 1);            /* r1 = the frame's top */
+            if (hcg_save_lr)
+                cg_s("    stw r1, r31, -4\n");
+            if (!hcg_omit_fp) {
+                cg_s("    stw r1, r30, -8\n");
+                cg_rri("addi", 30, 1, 0);
+            }
         }
     }
 
@@ -5016,21 +5024,37 @@ static void hcg_func(Node *fn) {
             if (hcg_align) hcg_entry_sp_load(fs);
             else cg_rri("addi", 29, 29, fs);
         } else {
+            /* Every load before sp moves: what lies below sp is not the
+             * program's (memcheck says so, and so would an interrupt).
+             * r1/r2 carry the return value here; r3 is dead at a
+             * return (caller-saved, no args live).  Popping through
+             * r1 clobbered sqlite3VdbeExec's rc on every statement
+             * once r30 took a color on its 24KB frame. */
             if (hcg_omit_fp) {
-                /* r1/r2 carry the return value here; r3 is dead at a
-                 * return (caller-saved, no args live).  Popping through
-                 * r1 clobbered sqlite3VdbeExec's rc on every statement
-                 * once r30 took a color on its 24KB frame. */
                 hcg_li(3, fs);
-                cg_rrr("add", 29, 29, 3);
+                cg_rrr("add", 3, 29, 3);        /* r3 = the frame's top */
+                if (hcg_save_lr)
+                    cg_s("    ldw r31, r3, -4\n");
+                if (hcg_align) hcg_entry_sp_load(fs);
+                else cg_rri("addi", 29, 3, 0);
             } else {
-                cg_rri("addi", 29, 30, 0);
+                if (hcg_save_lr)
+                    cg_s("    ldw r31, r30, -4\n");
+                if (hcg_align) {
+                    /* the entry sp, fp-relative, into r3 */
+                    if (hcg_entry_off >= -2048) {
+                        cg_rri("ldw", 3, 30, hcg_entry_off);
+                    } else {
+                        hcg_li(3, hcg_entry_off);
+                        cg_rrr("add", 3, 30, 3);
+                        cg_rri("ldw", 3, 3, 0);
+                    }
+                } else {
+                    cg_rri("addi", 3, 30, 0);
+                }
+                cg_s("    ldw r30, r30, -8\n");
+                cg_rri("addi", 29, 3, 0);
             }
-            if (hcg_save_lr)
-                cg_s("    ldw r31, r29, -4\n");
-            if (!hcg_omit_fp)
-                cg_s("    ldw r30, r29, -8\n");
-            if (hcg_align) hcg_entry_sp_load(0);
         }
         if (hcg_va_save_size > 0) {
             cg_rri("addi", 29, 29, hcg_va_save_size);
