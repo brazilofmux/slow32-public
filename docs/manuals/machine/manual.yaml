@@ -10,7 +10,7 @@
 # 10 objects, archives and the linker, 11 executables and loading,
 # 12 the host interface, 13 its services, 14 the run-time library,
 # 15 the engines, 16 the utilities; appendices of the opcodes and the
-# host-interface requests.
+# host-interface requests (with the error numbers chapter 12 cites).
 title: "SLOW-32 Principles of Operation"
 subtitle: "The machine, its toolchain and its host interface"
 status: "Draft"
@@ -27,3 +27,4 @@ chapters:
   - 09-calling.md
   - 10-linking.md
   - 11-executables.md
+  - 12-host-interface.md
