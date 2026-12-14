@@ -8284,6 +8284,7 @@ static void hl_func(Node *fn) {
     hl_nalloca = 0;
     hl_temp_stack = 0;
     frame = 8;
+    frame_align = 4;
     fn_gen = fn_gen + 1;
     lv_n = 0;
     begin_blk(hir_new_block());
@@ -8296,9 +8297,11 @@ static void hl_func(Node *fn) {
         hir_reset();
         hl_nalloca = 0;
         frame = 8;
+        frame_align = 4;
         begin_blk(hir_new_block());
         hi_emit(HI_RET, TY_INT, iconst(0), -1, 0, NULL);
     }
     hl_cur_blk = -1;
     fn->locals_size = frame;
+    fn->bit_width = frame_align > 4 ? frame_align : 0;
 }
