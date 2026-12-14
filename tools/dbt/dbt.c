@@ -1010,6 +1010,46 @@ static int host_isnan(double x) { return isnan(x) ? 1 : 0; }
 static int host_isinf(double x) { return isinf(x) ? 1 : 0; }
 static int host_isfinite(double x) { return isfinite(x) ? 1 : 0; }
 
+static uint8_t *math_errno_ptr;     // the guest's errno, or NULL
+
+#ifndef __S12CC__
+// errno as the C libraries' math wrappers set it (runtime/libm/errno.c,
+// math_errhandling MATH_ERRNO): a NaN from arguments that were not NaN is a
+// domain error, an infinity from finite arguments a pole error or an
+// overflow.  A stub stands in for the wrapper, so it does the same; until
+// 2026-12-14 it did not, and exp(1000) left errno alone here (DBT-32).
+
+static void math_errno(double r, int nan_in, int all_finite) {
+    int32_t e = 0;
+    if (isnan(r)) { if (!nan_in) e = 33; }          // EDOM
+    else if (isinf(r) && all_finite) e = 34;        // ERANGE
+    if (e && math_errno_ptr) memcpy(math_errno_ptr, &e, 4);
+}
+
+#define MATH_F1(f) static float w_##f(float x) { \
+    float r = f(x); math_errno(r, isnan(x), isfinite(x)); return r; }
+#define MATH_D1(f) static double w_##f(double x) { \
+    double r = f(x); math_errno(r, isnan(x), isfinite(x)); return r; }
+#define MATH_F2(f) static float w_##f(float x, float y) { \
+    float r = f(x, y); \
+    math_errno(r, isnan(x) || isnan(y), isfinite(x) && isfinite(y)); return r; }
+#define MATH_D2(f) static double w_##f(double x, double y) { \
+    double r = f(x, y); \
+    math_errno(r, isnan(x) || isnan(y), isfinite(x) && isfinite(y)); return r; }
+MATH_F1(sinf) MATH_F1(cosf) MATH_F1(tanf) MATH_F1(asinf) MATH_F1(acosf)
+MATH_F1(atanf) MATH_F1(sinhf) MATH_F1(coshf) MATH_F1(tanhf) MATH_F1(expf)
+MATH_F1(logf) MATH_F1(log10f)
+MATH_D1(sin) MATH_D1(cos) MATH_D1(tan) MATH_D1(asin) MATH_D1(acos)
+MATH_D1(atan) MATH_D1(sinh) MATH_D1(cosh) MATH_D1(tanh) MATH_D1(exp)
+MATH_D1(log) MATH_D1(log10)
+MATH_F2(fmodf) MATH_F2(powf) MATH_F2(atan2f)
+MATH_D2(fmod) MATH_D2(pow) MATH_D2(atan2)
+static float w_ldexpf(float x, int n) {
+    float r = ldexpf(x, n); math_errno(r, isnan(x), isfinite(x)); return r; }
+static double w_ldexp(double x, int n) {
+    double r = ldexp(x, n); math_errno(r, isnan(x), isfinite(x)); return r; }
+#endif
+
 // Math function interception table: maps symbol names to host libm functions
 static const struct {
     const char *name;
@@ -1026,57 +1066,56 @@ static const struct {
     // results were 0 (tools/dbt/ISSUES.md, DBT-18).  There the guest's own
     // libm runs, correct and slower.
 
+    // Not sqrt, sqrtf, fabs or fabsf: the guest's are one instruction
+    // (FSQRT, FABS), and its sqrt also sets EDOM for a negative argument.
+
     // f32 unary: float fn(float)
-    { "sqrtf",    (void*)(uintptr_t)sqrtf,    SIG_F32_F32 },
-    { "fabsf",    (void*)(uintptr_t)fabsf,    SIG_F32_F32 },
-    { "sinf",     (void*)(uintptr_t)sinf,     SIG_F32_F32 },
-    { "cosf",     (void*)(uintptr_t)cosf,     SIG_F32_F32 },
-    { "tanf",     (void*)(uintptr_t)tanf,     SIG_F32_F32 },
-    { "asinf",    (void*)(uintptr_t)asinf,    SIG_F32_F32 },
-    { "acosf",    (void*)(uintptr_t)acosf,    SIG_F32_F32 },
-    { "atanf",    (void*)(uintptr_t)atanf,    SIG_F32_F32 },
-    { "sinhf",    (void*)(uintptr_t)sinhf,    SIG_F32_F32 },
-    { "coshf",    (void*)(uintptr_t)coshf,    SIG_F32_F32 },
-    { "tanhf",    (void*)(uintptr_t)tanhf,    SIG_F32_F32 },
-    { "expf",     (void*)(uintptr_t)expf,     SIG_F32_F32 },
-    { "logf",     (void*)(uintptr_t)logf,     SIG_F32_F32 },
-    { "log10f",   (void*)(uintptr_t)log10f,   SIG_F32_F32 },
+    { "sinf",     (void*)(uintptr_t)w_sinf,     SIG_F32_F32 },
+    { "cosf",     (void*)(uintptr_t)w_cosf,     SIG_F32_F32 },
+    { "tanf",     (void*)(uintptr_t)w_tanf,     SIG_F32_F32 },
+    { "asinf",    (void*)(uintptr_t)w_asinf,    SIG_F32_F32 },
+    { "acosf",    (void*)(uintptr_t)w_acosf,    SIG_F32_F32 },
+    { "atanf",    (void*)(uintptr_t)w_atanf,    SIG_F32_F32 },
+    { "sinhf",    (void*)(uintptr_t)w_sinhf,    SIG_F32_F32 },
+    { "coshf",    (void*)(uintptr_t)w_coshf,    SIG_F32_F32 },
+    { "tanhf",    (void*)(uintptr_t)w_tanhf,    SIG_F32_F32 },
+    { "expf",     (void*)(uintptr_t)w_expf,     SIG_F32_F32 },
+    { "logf",     (void*)(uintptr_t)w_logf,     SIG_F32_F32 },
+    { "log10f",   (void*)(uintptr_t)w_log10f,   SIG_F32_F32 },
     { "ceilf",    (void*)(uintptr_t)ceilf,    SIG_F32_F32 },
     { "floorf",   (void*)(uintptr_t)floorf,   SIG_F32_F32 },
     { "roundf",   (void*)(uintptr_t)roundf,   SIG_F32_F32 },
     { "truncf",   (void*)(uintptr_t)truncf,   SIG_F32_F32 },
     // f64 unary: double fn(double)
-    { "sqrt",     (void*)(uintptr_t)sqrt,     SIG_F64_F64 },
-    { "fabs",     (void*)(uintptr_t)fabs,     SIG_F64_F64 },
-    { "sin",      (void*)(uintptr_t)sin,      SIG_F64_F64 },
-    { "cos",      (void*)(uintptr_t)cos,      SIG_F64_F64 },
-    { "tan",      (void*)(uintptr_t)tan,      SIG_F64_F64 },
-    { "asin",     (void*)(uintptr_t)asin,     SIG_F64_F64 },
-    { "acos",     (void*)(uintptr_t)acos,     SIG_F64_F64 },
-    { "atan",     (void*)(uintptr_t)atan,     SIG_F64_F64 },
-    { "sinh",     (void*)(uintptr_t)sinh,     SIG_F64_F64 },
-    { "cosh",     (void*)(uintptr_t)cosh,     SIG_F64_F64 },
-    { "tanh",     (void*)(uintptr_t)tanh,     SIG_F64_F64 },
-    { "exp",      (void*)(uintptr_t)exp,      SIG_F64_F64 },
-    { "log",      (void*)(uintptr_t)log,      SIG_F64_F64 },
-    { "log10",    (void*)(uintptr_t)log10,    SIG_F64_F64 },
+    { "sin",      (void*)(uintptr_t)w_sin,      SIG_F64_F64 },
+    { "cos",      (void*)(uintptr_t)w_cos,      SIG_F64_F64 },
+    { "tan",      (void*)(uintptr_t)w_tan,      SIG_F64_F64 },
+    { "asin",     (void*)(uintptr_t)w_asin,     SIG_F64_F64 },
+    { "acos",     (void*)(uintptr_t)w_acos,     SIG_F64_F64 },
+    { "atan",     (void*)(uintptr_t)w_atan,     SIG_F64_F64 },
+    { "sinh",     (void*)(uintptr_t)w_sinh,     SIG_F64_F64 },
+    { "cosh",     (void*)(uintptr_t)w_cosh,     SIG_F64_F64 },
+    { "tanh",     (void*)(uintptr_t)w_tanh,     SIG_F64_F64 },
+    { "exp",      (void*)(uintptr_t)w_exp,      SIG_F64_F64 },
+    { "log",      (void*)(uintptr_t)w_log,      SIG_F64_F64 },
+    { "log10",    (void*)(uintptr_t)w_log10,    SIG_F64_F64 },
     { "ceil",     (void*)(uintptr_t)ceil,     SIG_F64_F64 },
     { "floor",    (void*)(uintptr_t)floor,    SIG_F64_F64 },
     { "round",    (void*)(uintptr_t)round,    SIG_F64_F64 },
     { "trunc",    (void*)(uintptr_t)trunc,    SIG_F64_F64 },
     // f32 binary: float fn(float, float)
-    { "fmodf",    (void*)(uintptr_t)fmodf,    SIG_F32_F32_F32 },
-    { "powf",     (void*)(uintptr_t)powf,     SIG_F32_F32_F32 },
-    { "atan2f",   (void*)(uintptr_t)atan2f,   SIG_F32_F32_F32 },
+    { "fmodf",    (void*)(uintptr_t)w_fmodf,    SIG_F32_F32_F32 },
+    { "powf",     (void*)(uintptr_t)w_powf,     SIG_F32_F32_F32 },
+    { "atan2f",   (void*)(uintptr_t)w_atan2f,   SIG_F32_F32_F32 },
     { "copysignf",(void*)(uintptr_t)copysignf,SIG_F32_F32_F32 },
     // f64 binary: double fn(double, double)
-    { "fmod",     (void*)(uintptr_t)fmod,     SIG_F64_F64_F64 },
-    { "pow",      (void*)(uintptr_t)pow,      SIG_F64_F64_F64 },
-    { "atan2",    (void*)(uintptr_t)atan2,    SIG_F64_F64_F64 },
+    { "fmod",     (void*)(uintptr_t)w_fmod,     SIG_F64_F64_F64 },
+    { "pow",      (void*)(uintptr_t)w_pow,      SIG_F64_F64_F64 },
+    { "atan2",    (void*)(uintptr_t)w_atan2,    SIG_F64_F64_F64 },
     { "copysign", (void*)(uintptr_t)copysign, SIG_F64_F64_F64 },
     // float/int mixed
-    { "ldexpf",   (void*)(uintptr_t)ldexpf,   SIG_F32_F32_I32 },
-    { "ldexp",    (void*)(uintptr_t)ldexp,    SIG_F64_F64_I32 },
+    { "ldexpf",   (void*)(uintptr_t)w_ldexpf,   SIG_F32_F32_I32 },
+    { "ldexp",    (void*)(uintptr_t)w_ldexp,    SIG_F64_F64_I32 },
     // Pointer-out
     { "frexpf",   (void*)(uintptr_t)frexpf,   SIG_F32_F32_IPTR2 },
     { "frexp",    (void*)(uintptr_t)frexp,    SIG_F64_F64_IPTR },
@@ -1246,7 +1285,17 @@ bool dbt_load_s32x(dbt_cpu_state_t *cpu, const char *filename) {
             (void)memcmp_names; (void)memchr_names;
 #endif
 
-            // Populate math function intercept table
+            // Populate math function intercept table: the public names.
+            // The C libraries' public functions wrap musl's __musl_<name>
+            // and set errno from the result (runtime/libm/errno.c); the
+            // stub stands in for the whole wrapper and sets errno by the
+            // same rule (math_errno, above).  Binding musl's own names
+            // instead would put host code inside musl's other functions
+            // (ynf calls __musl_sinf) and change their results.
+            {
+                uint32_t ea = s32x_symtab_lookup(&st, "errno");
+                math_errno_ptr = (ea && ea <= cpu->mem_size - 4) ? cpu->mem_base + ea : NULL;
+            }
             cpu->num_intercepts = 0;
             for (int i = 0; math_intercepts[i].name != NULL; i++) {
                 if (cpu->num_intercepts >= MAX_INTERCEPTS) break;

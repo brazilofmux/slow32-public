@@ -383,6 +383,29 @@ void HELPER(slow32_fp_op)(CPUSlow32State *env, uint32_t raw)
  *   f64 ret:  r1:r2
  *   int ret:  r1
  */
+/*
+ * errno as the C libraries' math wrappers set it (runtime/libm/errno.c,
+ * math_errhandling MATH_ERRNO): a NaN from arguments that were not NaN is
+ * a domain error, an infinity from finite arguments a pole error or an
+ * overflow.  The stub stands in for the wrapper, so it does the same.
+ */
+static void slow32_math_errno(CPUSlow32State *env, double res, int nan_in,
+                              int all_finite, uintptr_t ra)
+{
+    uint32_t e = 0;
+
+    if (isnan(res)) {
+        if (!nan_in) {
+            e = 33;     /* EDOM */
+        }
+    } else if (isinf(res) && all_finite) {
+        e = 34;         /* ERANGE */
+    }
+    if (e && env->math_errno_addr) {
+        cpu_stl_le_data_ra(env, env->math_errno_addr, e, ra);
+    }
+}
+
 void HELPER(slow32_native_math)(CPUSlow32State *env, uint32_t index)
 {
     if (index >= (uint32_t)env->num_math_intercepts) {
@@ -401,6 +424,7 @@ void HELPER(slow32_native_math)(CPUSlow32State *env, uint32_t index)
         memcpy(&a, &r[3], 4);
         float res = f(a);
         memcpy(&r[1], &res, 4);
+        slow32_math_errno(env, res, isnan(a), isfinite(a), ra);
         break;
     }
     case SLOW32_SIG_F64_F64: {
@@ -413,6 +437,7 @@ void HELPER(slow32_native_math)(CPUSlow32State *env, uint32_t index)
         memcpy(&rbits, &res, 8);
         r[1] = (uint32_t)rbits;
         r[2] = (uint32_t)(rbits >> 32);
+        slow32_math_errno(env, res, isnan(a), isfinite(a), ra);
         break;
     }
     case SLOW32_SIG_F32_F32_F32: {
@@ -422,6 +447,8 @@ void HELPER(slow32_native_math)(CPUSlow32State *env, uint32_t index)
         memcpy(&b, &r[4], 4);
         float res = f(a, b);
         memcpy(&r[1], &res, 4);
+        slow32_math_errno(env, res, isnan(a) || isnan(b),
+                          isfinite(a) && isfinite(b), ra);
         break;
     }
     case SLOW32_SIG_F64_F64_F64: {
@@ -436,6 +463,8 @@ void HELPER(slow32_native_math)(CPUSlow32State *env, uint32_t index)
         memcpy(&rbits, &res, 8);
         r[1] = (uint32_t)rbits;
         r[2] = (uint32_t)(rbits >> 32);
+        slow32_math_errno(env, res, isnan(a) || isnan(b),
+                          isfinite(a) && isfinite(b), ra);
         break;
     }
     case SLOW32_SIG_F64_F64_I32: {
@@ -450,6 +479,7 @@ void HELPER(slow32_native_math)(CPUSlow32State *env, uint32_t index)
         memcpy(&rbits, &res, 8);
         r[1] = (uint32_t)rbits;
         r[2] = (uint32_t)(rbits >> 32);
+        slow32_math_errno(env, res, isnan(a), isfinite(a), ra);
         break;
     }
     case SLOW32_SIG_F32_F32_I32: {
@@ -460,6 +490,7 @@ void HELPER(slow32_native_math)(CPUSlow32State *env, uint32_t index)
         int32_t n = (int32_t)r[4];
         float res = f(a, n);
         memcpy(&r[1], &res, 4);
+        slow32_math_errno(env, res, isnan(a), isfinite(a), ra);
         break;
     }
     case SLOW32_SIG_F64_F64_DPTR: {

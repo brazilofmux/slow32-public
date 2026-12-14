@@ -83,9 +83,11 @@ static const struct {
     void       *host_fn;
     uint8_t     sig;
 } slow32_math_table[] = {
+    /*
+     * Not sqrt, sqrtf, fabs or fabsf: the guest's are one instruction
+     * (FSQRT, FABS), and its sqrt also sets EDOM for a negative argument.
+     */
     /* f32 unary: float fn(float) */
-    { "sqrtf",     (void *)(uintptr_t)sqrtf,     SLOW32_SIG_F32_F32 },
-    { "fabsf",     (void *)(uintptr_t)fabsf,     SLOW32_SIG_F32_F32 },
     { "sinf",      (void *)(uintptr_t)sinf,      SLOW32_SIG_F32_F32 },
     { "cosf",      (void *)(uintptr_t)cosf,      SLOW32_SIG_F32_F32 },
     { "tanf",      (void *)(uintptr_t)tanf,      SLOW32_SIG_F32_F32 },
@@ -103,8 +105,6 @@ static const struct {
     { "roundf",    (void *)(uintptr_t)roundf,    SLOW32_SIG_F32_F32 },
     { "truncf",    (void *)(uintptr_t)truncf,    SLOW32_SIG_F32_F32 },
     /* f64 unary: double fn(double) */
-    { "sqrt",      (void *)(uintptr_t)sqrt,      SLOW32_SIG_F64_F64 },
-    { "fabs",      (void *)(uintptr_t)fabs,      SLOW32_SIG_F64_F64 },
     { "sin",       (void *)(uintptr_t)sin,       SLOW32_SIG_F64_F64 },
     { "cos",       (void *)(uintptr_t)cos,       SLOW32_SIG_F64_F64 },
     { "tan",       (void *)(uintptr_t)tan,       SLOW32_SIG_F64_F64 },
@@ -259,24 +259,39 @@ next_lookup:;
         }
     }
 
-    /* Scan for math function symbols */
+    /*
+     * Scan for math function symbols: the public names, global ones only
+     * (not a program's own static sin).  The C libraries' public functions
+     * wrap musl's __musl_<name> and set errno from the result
+     * (runtime/libm/errno.c); the stub stands in for the whole wrapper and
+     * sets errno by the same rule (helper.c), so binding musl's own names
+     * is not needed -- and would put host code inside musl's other
+     * functions (ynf calls __musl_sinf), changing their results.
+     */
     env->num_math_intercepts = 0;
+    env->math_errno_addr = 0;
+    for (uint32_t i = 0; i < nsyms; i++) {
+        if (syms[i].binding != 0 && syms[i].name_offset < sym_strtab_size &&
+            strcmp(&sym_str[syms[i].name_offset], "errno") == 0) {
+            env->math_errno_addr = syms[i].value;
+            break;
+        }
+    }
     for (size_t m = 0; m < G_N_ELEMENTS(slow32_math_table); m++) {
         if (env->num_math_intercepts >= SLOW32_MAX_MATH_INTERCEPTS) {
             break;
         }
         for (uint32_t i = 0; i < nsyms; i++) {
-            if (syms[i].name_offset < sym_strtab_size &&
+            if (syms[i].binding != 0 &&
+                syms[i].name_offset < sym_strtab_size &&
                 strcmp(&sym_str[syms[i].name_offset],
                        slow32_math_table[m].name) == 0 &&
                 syms[i].value != 0) {
                 int idx = env->num_math_intercepts++;
-                env->math_intercepts[idx].guest_addr =
-                    syms[i].value;
+                env->math_intercepts[idx].guest_addr = syms[i].value;
                 env->math_intercepts[idx].host_fn =
                     slow32_math_table[m].host_fn;
-                env->math_intercepts[idx].sig =
-                    slow32_math_table[m].sig;
+                env->math_intercepts[idx].sig = slow32_math_table[m].sig;
                 break;
             }
         }

@@ -1,0 +1,19 @@
+sqrt(neg)      EDOM
+exp(big)       ERANGE
+log(zero)      ERANGE
+log(neg)       EDOM
+log10(zero)    ERANGE
+acos(two)      EDOM
+asin(two)      EDOM
+pow(neg, 0.5)  EDOM
+pow(zero, -1.5) ERANGE
+cosh(big)      ERANGE
+sinh(big)      ERANGE
+fmod(two, zero) EDOM
+exp(1.0)       0
+sin(two)       0
+sqrtf(negf)    EDOM
+expf(bigf)     ERANGE
+logf(zerof)    ERANGE
+powf(negf, 0.5f) EDOM
+acosf(2.0f)    EDOM

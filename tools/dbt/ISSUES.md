@@ -1035,3 +1035,29 @@ programs between them, both much older than the fuzzer:
 Validated on kagura: the reduced cases in all seven modes, isafuzz
 20,000 clean, regression/engine/kit/kit-tools differentials green.  The
 a64 translator had neither bug (70,000 isafuzz seeds on the M5).
+
+## 32. Math Stubs Bypassed the errno Wrappers (FIXED 2026-12-14)
+
+`exp(1000.0)` set `errno` to `ERANGE` on the interpreter and left it
+alone here and under qemu; `sqrt(-1.0)` the same with `EDOM`.  Since
+the C libraries took musl's libm (runtime/libm), the public `exp` is a
+wrapper that calls `__musl_exp` and sets `errno` from the result; the
+intercept table bound the host's `exp` to the public name, so the
+wrapper never ran.  Found writing chapter 14 of the machine manual:
+its example printed `unchanged` on two engines of four.
+
+Fix: the stub stands in for the whole wrapper, as it did, and sets
+`errno` by the wrappers' rule: a NaN from arguments that were not NaN is
+`EDOM`, an infinity from finite arguments `ERANGE`, stored at the guest's
+`errno` (found by name at load).  Each host function is called through a
+small wrapper of the same signature (`MATH_F1` and the rest in dbt.c).
+Binding `__musl_<name>` instead, the first attempt, let the wrappers run
+but put host code inside musl's other functions too -- `ynf` calls
+`__musl_sinf` -- and gfortran's bessel_7.f90 failed its tolerance on the
+DBT and passed with `-I`.  `sqrt`, `sqrtf`, `fabs` and `fabsf` left the
+table: the guest's are one instruction, and its `sqrt` sets `EDOM`
+itself.  qemu's helper had the same gap and the same fix
+(qemu-backend: hw/slow32/slow32-tcg.c, target/slow32/helper.c), and its
+table now binds global symbols only, as the DBT's lookup does.  Guard:
+`regression/tests/libm-errno`, nineteen calls and the `errno` each
+leaves, on every engine.

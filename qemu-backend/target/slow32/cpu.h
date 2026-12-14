@@ -84,6 +84,9 @@ struct CPUArchState {
     /* Math function interception table (populated at load time) */
     Slow32MathIntercept math_intercepts[SLOW32_MAX_MATH_INTERCEPTS];
     int num_math_intercepts;
+    /* the guest's errno (0 if none): a math stub sets it as the
+       library's wrappers do (helper.c) */
+    uint32_t math_errno_addr;
 };
 
 static inline uint32_t slow32_get_reg(const CPUSlow32State *env, int idx)
