@@ -20,7 +20,7 @@ fail() { echo "shift64: FAIL ($1)"; exit 1; }
 "$AS" "$RTL_DIR/system.s" "$W/system.s32o" > /dev/null 2>&1 || fail "assemble system"
 "$AS" "$BACKEND/runtime/fpc_startup.s" "$W/fpc_startup.s32o" > /dev/null 2>&1 || fail "assemble startup"
 "$LD" --mmio 64K -o "$W/shift64.s32x" "$RT/crt0.s32o" "$W/fpc_startup.s32o" "$W/system.s32o" \
-    "$W/shift64.s32o" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > "$W/ld.log" 2>&1 || { cat "$W/ld.log"; fail "link"; }
+    "$W/shift64.s32o" "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > "$W/ld.log" 2>&1 || { cat "$W/ld.log"; fail "link"; }
 "$EMU" "$W/shift64.s32x" 2>/dev/null | grep -E "^i?sh[lr] " > "$W/out.txt"
 if diff "$HERE/expected.txt" "$W/out.txt" > "$W/diff.txt"; then
     echo "shift64: PASS"

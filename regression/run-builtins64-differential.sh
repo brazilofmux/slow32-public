@@ -169,9 +169,9 @@ LD="$ROOT/tools/linker/s32-ld"
 # The only difference between the two link lines is builtins64.s32o, which
 # goes in front of the archive and therefore wins every symbol it defines.
 "$LD" -o "$WORK/asm.s32x" "$ROOT/runtime/crt0.s32o" "$WORK/b64diff.s32o" \
-    "$WORK/builtins64.s32o" "$ROOT/runtime/libc_debug.s32a" "$ROOT/runtime/libs32.s32a"
+    "$WORK/builtins64.s32o" "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_debug.s32a" "$ROOT/runtime/libs32.s32a"
 "$LD" -o "$WORK/c.s32x" "$ROOT/runtime/crt0.s32o" "$WORK/b64diff.s32o" \
-    "$ROOT/runtime/libc_debug.s32a" "$ROOT/runtime/libs32.s32a"
+    "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_debug.s32a" "$ROOT/runtime/libs32.s32a"
 
 run() { "$EMU" "$1" | awk '/b64 checksum/{s=$3} /Instructions executed/{n=$3} END{print s, n}'; }
 read -r asum ains <<EOF

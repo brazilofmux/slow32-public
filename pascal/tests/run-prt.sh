@@ -52,7 +52,7 @@ for src in "$ST"/iso7185prt*.pas; do
         if ! "$ROOT/tools/assembler/slow32asm" "$WORK/t.s" "$WORK/t.s32o" > /dev/null 2>&1 ||
            ! "$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 64M --heap-size 16M \
                 -o "$WORK/t.s32x" "$ROOT/runtime/crt0.s32o" "$WORK/t.s32o" \
-                "$P/out/p7rt.s32o" "$ROOT/runtime/libc_mmio.s32a" \
+                "$P/out/p7rt.s32o" "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" \
                 "$ROOT/runtime/libs32.s32a" > /dev/null 2>&1; then
             got=ASMFAIL
         else

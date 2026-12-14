@@ -13,6 +13,7 @@ EMU="$SLOW32_ROOT/tools/emulator/slow32"
 
 RUNTIME="$SLOW32_ROOT/runtime"
 CRT0="$RUNTIME/crt0.s32o"
+LIBM="$RUNTIME/libm.s32a"
 LIBC="$RUNTIME/libc_debug.s32a"
 LIBS32="$RUNTIME/libs32.s32a"
 LIBS32CXX="$RUNTIME/libs32cxx.s32a"   # the C++ run time (guards, new/delete, ...)
@@ -59,7 +60,7 @@ for src in "$SCRIPT_DIR"/*.cpp; do
 
     # Link
     x_file="$WORK/${name}.s32x"
-    if ! "$LD" -o "$x_file" "$CRT0" "$o_file" "$LIBS32CXX" "$LIBC" "$LIBS32" 2>/dev/null; then
+    if ! "$LD" -o "$x_file" "$CRT0" "$o_file" "$LIBS32CXX" "$LIBM" "$LIBC" "$LIBS32" 2>/dev/null; then
         echo "FAIL (link)"
         ((failed++))
         continue

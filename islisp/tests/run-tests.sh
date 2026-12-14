@@ -36,10 +36,10 @@ stale() {       # binary, then what it depends on
     [ -f "$bin" ] || return 1
     [ -n "$(find "$IDIR/src" "$@" -newer "$bin" 2>/dev/null | head -1)" ]
 }
-if stale "$IDIR/out/islisp.s32x" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"; then
+if stale "$IDIR/out/islisp.s32x" "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"; then
     "$IDIR/build.sh" >/dev/null
 fi
-if stale "$IDIR/out/islisp-stage08.s32x" "$KIT/selfhost/libc.s32a" "$KIT/cc.s32x"; then
+if stale "$IDIR/out/islisp-stage08.s32x" "$KIT/selfhost/libm.s32a" "$KIT/selfhost/libc.s32a" "$KIT/cc.s32x"; then
     "$IDIR/build.sh" stage08 >/dev/null
 fi
 

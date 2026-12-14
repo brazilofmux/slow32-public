@@ -35,7 +35,7 @@ trap 'rm -rf "${W:?}"' EXIT
 as_ld() {  # as_ld the-program's-other-objects...
     "$EMU" "$KIT/s32-as.s32x" "$W/$b.s" "$W/$b.s32o" >"$W/log" 2>&1 || { cat "$W/log" >&2; exit 1; }
     "$EMU" "$KIT/s32-ld.s32x" -o "$out" --mmio 64K --stack-size 1M --heap-size 16M \
-        "$SH/crt0.s32o" "$W/$b.s32o" "$@" "$B/libsbasic.s32a" "$SH/libc.s32a" >"$W/log" 2>&1 ||
+        "$SH/crt0.s32o" "$W/$b.s32o" "$@" "$B/libsbasic.s32a" "$SH/libm.s32a" "$SH/libc.s32a" >"$W/log" 2>&1 ||
         { cat "$W/log" >&2; exit 1; }
 }
 

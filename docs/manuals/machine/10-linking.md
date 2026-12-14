@@ -12,7 +12,8 @@ same bytes and behave the same (`regression/run-ld-differential.sh`).
 The host one has more options; the last section lists them.
 
 ```
-s32-ld -o prog.s32x crt0.s32o prog.s32o libc_mmio.s32a libs32.s32a
+s32-ld -o prog.s32x crt0.s32o prog.s32o \
+    libm.s32a libc_mmio.s32a libs32.s32a
 ```
 
 All three files are little-endian throughout, and every offset in them
@@ -228,8 +229,9 @@ global or a weak reference, and that nothing has defined yet.  A
 member taken in may refer to names in turn, and the linker goes
 through the archive's index again until a pass takes nothing new.  It
 does not go back to an archive it has finished, so a library comes
-after the files that use it, and `libc_mmio.s32a` comes before
-`libs32.s32a`, whose helpers the C library calls.
+after the files that use it: `libm.s32a` before `libc_mmio.s32a`,
+whose `errno` the math library sets, and the C library before
+`libs32.s32a`, whose helpers it calls.
 
 A weak reference takes a member in just as a global one does.  This
 differs from ELF linkers, which leave a weak reference that only an

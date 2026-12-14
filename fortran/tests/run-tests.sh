@@ -53,7 +53,7 @@ else
     "$LLVM_BIN/llc" -mtriple=slow32-unknown-none "$W/drv.ll" -o "$W/drv.s" 2>/dev/null
     "$AS" "$W/drv.s" "$W/drv.s32o" >/dev/null 2>&1
     "$LD" -o "$W/slice.s32x" "$RT/crt0.s32o" "$W/drv.s32o" "$W/slice.s32o" \
-        "$RT/libc_debug.s32a" "$RT/libs32.s32a" >/dev/null 2>&1
+        "$RT/libm.s32a" "$RT/libc_debug.s32a" "$RT/libs32.s32a" >/dev/null 2>&1
     "$EMU" "$W/slice.s32x" 2>/dev/null \
         | grep -vE "^Starting execution|^HALT at|^$|^Program halted|^Instructions|^Cycles|^Wall|^Performance|^MMIO" \
         > "$W/slice.out"
@@ -1014,7 +1014,7 @@ if [ -x "$F77" ]; then
         if ! "$F77" "$f" "$W/stop-$b.s" >"$W/stop-$b.cc.log" 2>&1 ||
            ! "$AS" "$W/stop-$b.s" "$W/stop-$b.s32o" >/dev/null 2>&1 ||
            ! "$LD" -o "$W/stop-$b.s32x" --mmio 64K "$RT/crt0.s32o" "$W/stop-$b.s32o" "$LIBF77" \
-                 "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >/dev/null 2>&1; then
+                 "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >/dev/null 2>&1; then
             report "stop:$b" 1 "build"; continue
         fi
         (cd "$W" && "$EMU" "$W/stop-$b.s32x" < "$IN" 2>"$W/stop-$b.err") \

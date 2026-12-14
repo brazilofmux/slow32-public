@@ -140,6 +140,7 @@ slow32asm "${BASE}.s" "${BASE}.s32o" || exit 1\n\
 s32-ld -o "$OUTPUT" \\\n\
     ${SLOW32_LIB}/crt0.s32o \\\n\
     "${BASE}.s32o" \\\n\
+    ${SLOW32_LIB}/libm.s32a \\\n\
     ${SLOW32_LIB}/libc_debug.s32a \\\n\
     ${SLOW32_LIB}/libs32.s32a || exit 1\n\
 \n\

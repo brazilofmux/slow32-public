@@ -56,7 +56,7 @@ cc08() {  # cc08 SRC OUT.s  (stage08 cc under the emulator; fails if no output)
 link() {  # link OBJ EXE  -- builtins64 for __muldi3; the harness needs > 1 MB of stack (co_sort_words frame)
     "$LD" -o "$2" --mmio 64K --stack-size 4M "$ROOT/runtime/crt0.s32o" "$1" \
         "$OUT/libutf.s32a" "$ROOT/selfhost/stage08/lib/builtins64.s32o" \
-        "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
+        "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
 }
 
 echo "== libutf: $(echo "$SRCS" | wc -l | tr -d ' ') units"

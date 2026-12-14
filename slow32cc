@@ -309,7 +309,7 @@ done
 
 info "Linking final binary..."
 
-"$LINKER" -o "$OUTPUT_FILE" "${LINKER_EXTRA_ARGS[@]}" "$CRT0" "$OBJ_FILE" "$LIBC_ARCHIVE" "$LIBS32" \
+"$LINKER" -o "$OUTPUT_FILE" "${LINKER_EXTRA_ARGS[@]}" "$CRT0" "$OBJ_FILE" "$SCRIPT_DIR/runtime/libm.s32a" "$LIBC_ARCHIVE" "$LIBS32" \
     2>"$TEMP_DIR/link.err" || {
     cat "$TEMP_DIR/link.err" >&2
     error "Linking failed"

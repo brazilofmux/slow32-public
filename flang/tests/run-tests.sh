@@ -16,7 +16,7 @@ one() { # name extra-objects...
   if ! $B/flang -fc1 -triple slow32-unknown-none -O2 -fintrinsic-modules-path $M -module-dir . -emit-llvm $HERE/$n.f90 -o $n.ll \
     || ! $B/llc -mtriple=slow32-unknown-none -O2 $n.ll -o $n.s \
     || ! $AS $n.s $n.s32o >/dev/null \
-    || ! $ROOT/tools/linker/s32-ld -o $n.s32x --mmio 64K --heap-size 16M $R/crt0.s32o $n.s32o "$@" $FL/out/libflangrt.s32a $LX/libc++.a $LX/libc++abi.a $R/libc_mmio.s32a $R/libs32.s32a $R/libs32cxx.s32a
+    || ! $ROOT/tools/linker/s32-ld -o $n.s32x --mmio 64K --heap-size 16M $R/crt0.s32o $n.s32o "$@" $FL/out/libflangrt.s32a $LX/libc++.a $LX/libc++abi.a $R/libm.s32a $R/libc_mmio.s32a $R/libs32.s32a $R/libs32cxx.s32a
   then print "FAIL $n: did not build"; bad=$((bad+1)); return; fi
   for e in $ENGINES; do
     out=$(timeout 60 $e $n.s32x 2>&1)   # the slower engines report statistics after it

@@ -18,7 +18,7 @@ make
 ~/llvm-project/build/bin/clang -target slow32-unknown-none -S -emit-llvm -O2 -Iruntime/include program.c -o program.ll
 ~/llvm-project/build/bin/llc -mtriple=slow32-unknown-none program.ll -o program.s
 ./tools/assembler/slow32asm program.s program.s32o
-./tools/linker/s32-ld -o program.s32x runtime/crt0.s32o program.s32o runtime/libc_debug.s32a runtime/libs32.s32a
+./tools/linker/s32-ld -o program.s32x runtime/crt0.s32o program.s32o runtime/libm.s32a runtime/libc_debug.s32a runtime/libs32.s32a
 ./tools/emulator/slow32 program.s32x
 
 # The other C compiler is stage08 cc, the self-hosted one (selfhost/,
@@ -78,7 +78,7 @@ make
 ✅ LLVM backend adds a register and an immediate into another register in one ADDI (2026-11-12): a frame with a frame pointer has `addi fp, sp, N` and `addi sp, fp, -N`, an instruction less at each end
 ✅ Clang driver links too: `SLOW32_HOME=~/slow-32 clang --target=slow32-unknown-none prog.c -o prog.s32x` (crt0, libc_mmio, libs32, `--mmio 64K`)
 ✅ Regression tests: 146 in regression/tests, all passing on every engine (run-differential.sh)
-✅ Runtime libraries built as archives: libs32.s32a, libc_debug.s32a, libc_mmio.s32a, libs32cxx.s32a (C++ ABI), plus crt0.s32o and locales.s32o -- all tracked, so a backend change means `make -B -C runtime` and committing them
+✅ Runtime libraries built as archives: libs32.s32a, libm.s32a (musl's libm, its own archive since 2026-12-14), libc_debug.s32a, libc_mmio.s32a, libs32cxx.s32a (C++ ABI), plus crt0.s32o and locales.s32o -- all tracked, so a backend change means `make -B -C runtime` and committing them
 ✅ MMIO support: Emulators use MMIO base from executable header, linker provides __mmio_base symbol
 ✅ Fixed emulator MMIO bug: no longer treats address 0x0-0xFFFF as MMIO when mmio_base=0
 ✅ Fixed LLVM backend stack argument bug: arguments 9+ now correctly accessed at fp+0, fp+4, etc.
@@ -94,9 +94,9 @@ Known issues are in docs/IMPROVEMENTS.md.
 
 - **Use the linker** - programs are linked, not made by concatenating .s files
 - **crt0.s32o is linked first, by name** - Contains _start at address 0 (not included in archives)
-- **Link order**: crt0.s32o, program.s32o, libc_debug.s32a (or libc_mmio.s32a), libs32.s32a
+- **Link order**: crt0.s32o, program.s32o, libm.s32a, libc_debug.s32a (or libc_mmio.s32a), libs32.s32a.  The drivers link libm unasked; `s32-ld -L runtime -lm` finds it by name
 - **Use -O2** - Default optimization level, -O1 also works
-- **Archives available**: libs32.s32a (runtime intrinsics + 64-bit builtins), libc_debug.s32a (DEBUG I/O), libc_mmio.s32a (MMIO ring buffer I/O), libs32cxx.s32a (the runtime's C++ ABI)
+- **Archives available**: libs32.s32a (runtime intrinsics + 64-bit builtins), libm.s32a (math, <complex.h>, <fenv.h>), libc_debug.s32a (DEBUG I/O), libc_mmio.s32a (MMIO ring buffer I/O), libs32cxx.s32a (the runtime's C++ ABI)
 - **MMIO support**: Use `--mmio SIZE` flag with linker (e.g., `--mmio 64K`), access via __mmio_base symbol
 
 ## Working C Examples

@@ -40,7 +40,7 @@ build_clang() {
         objs="$objs $HERE/out/$b.s32o"
     done
     "$LD" --mmio 64K --stack-size 4M --heap-size 32M -o "$HERE/out/islisp.s32x" \
-        "$RT/crt0.s32o" $objs "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >/dev/null
+        "$RT/crt0.s32o" $objs "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >/dev/null
     echo "built: $HERE/out/islisp.s32x"
 }
 
@@ -60,7 +60,7 @@ build_stage08() {
         objs="$objs $HERE/out/$b.k.s32o"
     done
     "$LD" --mmio 64K --stack-size 4M --heap-size 32M -o "$HERE/out/islisp-stage08.s32x" \
-        "$KIT/selfhost/crt0.s32o" $objs "$KIT/selfhost/libc.s32a" >/dev/null
+        "$KIT/selfhost/crt0.s32o" $objs "$KIT/selfhost/libm.s32a" "$KIT/selfhost/libc.s32a" >/dev/null
     echo "built: $HERE/out/islisp-stage08.s32x"
 }
 

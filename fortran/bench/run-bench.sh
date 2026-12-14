@@ -19,7 +19,7 @@ W="$(mktemp -d /tmp/f77bench.XXXXXX)"
 trap 'rm -rf "$W"' EXIT
 
 link() { "$LD" -o "$1" --mmio 64K "$ROOT/runtime/crt0.s32o" "$2" \
-        "$FDIR/runtime/libf77.s32o" "$ROOT/runtime/libc_mmio.s32a" \
+        "$FDIR/runtime/libf77.s32o" "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" \
         "$ROOT/runtime/libs32.s32a" >/dev/null; }
 
 # --- f77 ---

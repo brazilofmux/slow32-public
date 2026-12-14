@@ -82,5 +82,5 @@ cc1 "$SRC/pcre2test.c"
 "$TOOLCHAIN/linker/s32-ld" --mmio 64K --code-size 2M --stack-size 1M --heap-size 64M \
     -o "$OUTDIR/pcre2test.s32x" "$RUNTIME/crt0.s32o" "$OUTDIR/pcre2test.s32o" \
     "$OUTDIR/libpcre2-posix.s32a" "$OUTDIR/libpcre2-8.s32a" \
-    "$RUNTIME/libc_mmio.s32a" "$RUNTIME/libs32.s32a"
+    "$RUNTIME/libm.s32a" "$RUNTIME/libc_mmio.s32a" "$RUNTIME/libs32.s32a"
 echo "  -> $OUTDIR/pcre2test.s32x"

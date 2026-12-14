@@ -9,7 +9,7 @@
 # Parts (all three, in order, when none is named):
 #   stage08  selfhost/stage08 built from the checked-in stage07 on the emulator,
 #            laid out as RUNTIME_KIT.md "Regenerating" says: cc.s32x and the
-#            tools at OUT/, selfhost/{include,crt0.s32o,libc.s32a,README.md}
+#            tools at OUT/, selfhost/{include,crt0.s32o,libm.s32a,libc.s32a,README.md}
 #   apps     the programs the kit ships, each by its own build script, with
 #            clang and llc from LLVM_BIN (default ~/llvm-project/build/bin,
 #            which every script assumes)
@@ -40,9 +40,7 @@ part_stage08() {
     rm -rf "$OUT/selfhost/include"; cp -r "$S/include" "$OUT/selfhost/include"
     cp "$S/lib/crt0.s32o" "$OUT/selfhost/"
     cp "$S/RUNTIME_KIT.md" "$OUT/selfhost/README.md"
-    rm -f "$OUT/selfhost/libc.s32a"
-    local objs=(); for o in "$S"/lib/*.s32o; do [ "$(basename "$o")" = crt0.s32o ] || objs+=("$o"); done
-    "${S32_AR:-$ROOT/tools/utilities/s32-ar}" rc "$OUT/selfhost/libc.s32a" "${objs[@]}" >/dev/null
+    bash "$S/kit-archives.sh" "$S/lib" "$OUT/selfhost" "${S32_AR:-$ROOT/tools/utilities/s32-ar}"
     say "stage08: cc.s32x $(shasum -a 256 "$OUT/cc.s32x" | cut -c1-16)"
 }
 

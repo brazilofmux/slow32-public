@@ -7,7 +7,7 @@ build() {
   "$R/tools/assembler/slow32asm" "$2.s" "$2.s32o" >/dev/null
   "$R/tools/linker/s32-ld" --mmio 64K --stack-size 128K --heap-size 8M -o "$2.s32x" \
     "$R/runtime/crt0.s32o" "$2.s32o" "$B/libcob/libcob.s32o" "$B/out/builtins64.s32o" \
-    "$R/runtime/libc_mmio.s32a" "$R/runtime/libs32.s32a" >/dev/null
+    "$R/runtime/libm.s32a" "$R/runtime/libc_mmio.s32a" "$R/runtime/libs32.s32a" >/dev/null
 }
 med() { sort -n | awk '{v[NR]=$1} END{printf "%.3f", v[int((NR+1)/2)]}'; }
 now() { python3 -c 'import time;print(time.time())'; }

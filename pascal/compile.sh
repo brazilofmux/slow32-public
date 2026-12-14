@@ -211,4 +211,4 @@ done
 "$S32_LD" --mmio 64K --stack-size 64M --heap-size 16M -o "$OUTX" \
     "$S32_RT/crt0.s32o" "$WORK/prog.s32o" ${objs[@]+"${objs[@]}"} \
     ${UOBJS[@]+"${UOBJS[@]}"} \
-    "$P7RT" "$S32_RT/libc_mmio.s32a" "$S32_RT/libs32.s32a"
+    "$P7RT" "$S32_RT/libm.s32a" "$S32_RT/libc_mmio.s32a" "$S32_RT/libs32.s32a"

@@ -28,6 +28,7 @@ CRT0="$SLOW32_BASE/runtime/crt0.s32o"
 LIBC_DEBUG="$SLOW32_BASE/runtime/libc_debug.s32a"
 LIBC_MMIO="$SLOW32_BASE/runtime/libc_mmio.s32a"
 LIBS32="$SLOW32_BASE/runtime/libs32.s32a"
+LIBM="$SLOW32_BASE/runtime/libm.s32a"
 # The runtime's C++ ABI; a C program pulls nothing from it
 LIBS32CXX="$SLOW32_BASE/runtime/libs32cxx.s32a"
 
@@ -228,7 +229,7 @@ run_test() {
 
     if ! $LINKER -o "$result_path/test.s32x" \
          "${linker_args[@]}" \
-         $CRT0 "$result_path/test.s32o" "${extra_objs[@]}" "$LIBS32CXX" "$libc_archive" $LIBS32 \
+         $CRT0 "$result_path/test.s32o" "${extra_objs[@]}" "$LIBS32CXX" "$LIBM" "$libc_archive" $LIBS32 \
          2>"$result_path/link.err"; then
         echo -e "${RED}FAIL${NC} (link)"
         FAILED=$((FAILED + 1))

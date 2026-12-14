@@ -2393,6 +2393,63 @@ int parse_mmio_size(char *arg) {
     return val * mult;
 }
 
+/* === Libraries by name === */
+
+/* -L DIR and -lNAME, as tools/linker/s32-ld.c has them: -lNAME is
+ * libNAME.s32a in the first -L directory that holds it (-lm: libm.s32a,
+ * the math library, which the kit keeps beside libc.s32a).  The -L
+ * directories are gathered before any input is read, wherever they stand
+ * on the command line. */
+char *lib_dirs[32];
+int lib_ndirs;
+char lib_path[1024];
+
+void add_lib_dir(char *dir) {
+    if (lib_ndirs < 32) {
+        lib_dirs[lib_ndirs] = dir;
+        lib_ndirs = lib_ndirs + 1;
+    }
+}
+
+char *find_lib(char *name) {
+    int d;
+    int n;
+    int k;
+    FILE *f;
+    k = strlen(name);
+    d = 0;
+    while (d < lib_ndirs) {
+        n = strlen(lib_dirs[d]);
+        if (n + k + 10 < 1024) {
+            memcpy(lib_path, lib_dirs[d], n);
+            memcpy(lib_path + n, "/lib", 4);
+            memcpy(lib_path + n + 4, name, k);
+            memcpy(lib_path + n + 4 + k, ".s32a", 6);
+            f = fopen(lib_path, "rb");
+            if (f) {
+                fclose(f);
+                return lib_path;
+            }
+        }
+        d = d + 1;
+    }
+    return 0;
+}
+
+/* -lNAME: link the archive, or say it is not there */
+int link_lib(char *name) {
+    char *path;
+    path = find_lib(name);
+    if (!path) {
+        fputs("error: cannot find -l", stderr);
+        fputs(name, stderr);
+        fputc('\n', stderr);
+        return 1;
+    }
+    link_archive(path);
+    return 0;
+}
+
 /* === Main === */
 
 /* Detect file type by reading first 4 bytes */
@@ -2455,8 +2512,21 @@ int main(int argc, char **argv) {
     ostrtab_init();
 
     if (argc < 3) {
-        fputs("Usage: s32-ld-port -o output.s32x [--mmio SIZE] [--heap-size SIZE|max] [--stack-size SIZE] [--mem-size SIZE] [--code-size SIZE] file1 file2 ...\n", stderr);
+        fputs("Usage: s32-ld-port -o output.s32x [--mmio SIZE] [--heap-size SIZE|max] [--stack-size SIZE] [--mem-size SIZE] [--code-size SIZE] [-L DIR] file1 [-lNAME] file2 ...\n", stderr);
         return 1;
+    }
+
+    /* the -L directories first */
+    lib_ndirs = 0;
+    i = 1;
+    while (i < argc) {
+        if (streq(argv[i], "-L") && i + 1 < argc) {
+            i = i + 1;
+            add_lib_dir(argv[i]);
+        } else if (argv[i][0] == '-' && argv[i][1] == 'L' && argv[i][2] != 0) {
+            add_lib_dir(argv[i] + 2);
+        }
+        i = i + 1;
     }
 
     /* Parse arguments */
@@ -2525,6 +2595,21 @@ int main(int argc, char **argv) {
             pack_sections = 1;
         } else if (streq(argv[i], "--no-pack-sections")) {
             pack_sections = 0;
+        } else if (streq(argv[i], "-L")) {
+            i = i + 1;                  /* gathered above */
+        } else if (argv[i][0] == '-' && argv[i][1] == 'L') {
+            /* gathered above */
+        } else if (streq(argv[i], "-l")) {
+            i = i + 1;
+            if (i >= argc) {
+                fputs("error: -l requires an argument\n", stderr);
+                return 1;
+            }
+            if (link_lib(argv[i])) return 1;
+            if (link_error) return 1;
+        } else if (argv[i][0] == '-' && argv[i][1] == 'l' && argv[i][2] != 0) {
+            if (link_lib(argv[i] + 2)) return 1;
+            if (link_error) return 1;
         } else {
             /* Input file -- process it */
             ftype = detect_file_type(argv[i]);

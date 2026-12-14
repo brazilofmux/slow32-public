@@ -15,7 +15,7 @@ W="$C/out/kerndiff"; rm -rf "$W"; mkdir -p "$W"
 . "$C/cctool.sh"
 s32_cc_obj "$W/kern_diff.s32o" "$HERE/kern_diff.c" -I"$C/libcob" || exit 1
 "$ROOT/tools/linker/s32-ld" --mmio 64K -o "$W/kern_diff.s32x" "$ROOT/runtime/crt0.s32o" "$W/kern_diff.s32o" \
-    "$C/libcob/libcob.s32o" $(s32_cc_builtins) "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null || exit 1
+    "$C/libcob/libcob.s32o" $(s32_cc_builtins) "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null || exit 1
 guest() { grep -E '^(put |sort |sweep |kern_diff: )'; }
 "$S32_FAST" "$W/kern_diff.s32x" 2>/dev/null | guest > "$W/fast.txt"
 "$S32_DBT" -s "$W/kern_diff.s32x" 2>"$W/dbt.stats" | guest > "$W/dbt.txt"

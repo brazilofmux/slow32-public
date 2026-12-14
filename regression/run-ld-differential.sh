@@ -137,7 +137,7 @@ for o in "$HERE"/results/feature-*/test.s32o; do
         done < "$envf"
     fi
     check "clang:$(basename "$(dirname "$o")")" --mmio 64K --stack-size 64K --heap-size 1M \
-        "$RT/crt0.s32o" "$o" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
+        "$RT/crt0.s32o" "$o" "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
     n=$((n+1))
 done
 LLVM_BIN="${LLVM_BIN:-$HOME/llvm-project/build/bin}"
@@ -149,7 +149,7 @@ if [ -x "$LLVM_BIN/clang" ]; then
        "$LLVM_BIN/llc" -mtriple=slow32-unknown-none "$W/weak.ll" -o "$W/weak.s" 2>/dev/null &&
        "$ROOT/tools/assembler/slow32asm" "$W/weak.s" "$W/weak.s32o" >/dev/null 2>&1; then
         check "clang:weak-undefined" --mmio 64K --stack-size 64K --heap-size 1M \
-            "$RT/crt0.s32o" "$W/weak.s32o" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
+            "$RT/crt0.s32o" "$W/weak.s32o" "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
     else
         printf "  %-26s SKIP (clang cannot build it)\n" "clang:weak-undefined"
     fi
@@ -246,12 +246,12 @@ done
 SELF_REJECT=FAIL
 check "common-symbols" --mmio 64K --stack-size 64K --heap-size 1M \
     "$RT/crt0.s32o" "$W/common1.s32o" "$W/common2.s32o" "$W/common3.s32o" \
-    "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
+    "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
 # 7: the other file sees block.  0: filling all of its 128 bytes leaves after alone.
 # 0: writing after leaves its last word alone.  1: mine is not the other file's.
 # 0: aligned to 64.  A: given's data.
 "$HOST_LD" -o "$W/h.s32x" --mmio 64K --stack-size 64K --heap-size 1M "$RT/crt0.s32o" \
-    "$W/common1.s32o" "$W/common2.s32o" "$W/common3.s32o" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >/dev/null 2>&1
+    "$W/common1.s32o" "$W/common2.s32o" "$W/common3.s32o" "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >/dev/null 2>&1
 got="$("$RUN" -q "$W/h.s32x" 2>&1)"
 if [ "$got" = "70010A" ]; then
     printf "  %-26s AGREE\n" "common-symbols: right"; pass=$((pass+1))
@@ -261,7 +261,7 @@ fi
 # A partial link keeps them common: the same program through -r.
 "$HOST_LD" -r -o "$W/partial.s32o" "$W/common1.s32o" "$W/common2.s32o" "$W/common3.s32o" >/dev/null 2>&1
 "$HOST_LD" -o "$W/h.s32x" --mmio 64K --stack-size 64K --heap-size 1M "$RT/crt0.s32o" \
-    "$W/partial.s32o" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >/dev/null 2>&1
+    "$W/partial.s32o" "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >/dev/null 2>&1
 got="$("$RUN" -q "$W/h.s32x" 2>&1)"
 if [ "$got" = "70010A" ]; then
     printf "  %-26s AGREE\n" "common-symbols: -r"; pass=$((pass+1))

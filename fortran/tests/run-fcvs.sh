@@ -103,7 +103,7 @@ for name in "${NAMES[@]}"; do
         outcome="ASM-FAIL"; note="$(grep -m1 -i 'error' "$d/as.err" | cut -c1-100)"
         cat "$d/as.err" >> "$log"
     elif ! "$LD" -o "$d/$name.s32x" --mmio 64K "$RT/crt0.s32o" "$d/$name.s32o" "$LIBF77" \
-            "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >"$d/ld.err" 2>&1; then
+            "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >"$d/ld.err" 2>&1; then
         outcome="LINK-FAIL"; note="$(grep -m1 -i 'undefined\|error' "$d/ld.err" | cut -c1-100)"
         cat "$d/ld.err" >> "$log"
     else

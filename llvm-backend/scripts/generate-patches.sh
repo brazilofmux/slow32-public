@@ -92,6 +92,7 @@ git diff $BASE HEAD -- \
     clang/lib/Driver/CMakeLists.txt \
     clang/include/clang/Options/Options.td \
     clang/test/Driver/slow32-toolchain.c \
+    clang/test/Driver/Inputs/slow32_installed_tree \
     > "$PATCHES_DIR/05-clang-driver.patch" 2>/dev/null || true
 
 if [ -s "$PATCHES_DIR/05-clang-driver.patch" ]; then

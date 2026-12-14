@@ -85,7 +85,7 @@ for src in "$HERE"/libc-tests/*.c; do
        ! "$LLC" -mtriple=slow32-unknown-none -O2 "$W/c.ll" -o "$W/c.s" 2>/dev/null ||
        ! "$AS" "$W/c.s" "$W/c.s32o" >/dev/null 2>&1 ||
        ! "$LD" -o "$W/c.s32x" --mmio 64K "$ROOT/runtime/crt0.s32o" "$W/c.s32o" \
-            "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null 2>&1; then
+            "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null 2>&1; then
         printf "  %-16s FAIL (clang side did not build)\n" "$tag"; fail=$((fail+1)); continue
     fi
     # self-hosted side

@@ -39,7 +39,7 @@ for src in "$ROOT"/xbase/src/*.c; do
 done
 "$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 128K --data-size 8M --heap-size 64M \
     -o "$OUT/xbase.s32x" "$ROOT/runtime/crt0.s32o" "${objs[@]}" \
-    "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" || { echo "link failed"; exit 1; }
+    "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" || { echo "link failed"; exit 1; }
 XBASE="$OUT/xbase.s32x" bash "$ROOT/xbase/tests/run-tests.sh" > "$OUT/suite.log" 2>&1 || fail=1
 grep -E "FAIL|passed" "$OUT/suite.log"
 

@@ -39,7 +39,7 @@ LLVM_BIN="${LLVM_BIN:-$HOME/llvm-project/build/bin}"
 "$ROOT/tools/assembler/slow32asm" "$work/door.s" "$work/door.s32o"
 "$ROOT/tools/linker/s32-ld" --mmio 64K -o "$work/door.s32x" \
     "$ROOT/runtime/crt0.s32o" "$work/door.s32o" \
-    "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
+    "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
 
 (cd "$work" && "$EMU" "$BBS_DIR/bbs.s32x" USERS.DBF) \
     >"$work/server.out" 2>"$work/server.err" &

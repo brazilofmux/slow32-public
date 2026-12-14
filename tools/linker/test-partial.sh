@@ -74,7 +74,7 @@ int main(void) {
 EOF
 cc main
 "$LD" -o "$W/prog.s32x" "$RT/crt0.s32o" "$W/main.s32o" "$W/mod_a.s32o" "$W/mod_b.s32o" \
-    "$RT/libc_debug.s32a" "$RT/libs32.s32a"
+    "$RT/libm.s32a" "$RT/libc_debug.s32a" "$RT/libs32.s32a"
 
 # a: scale1(1)=3, helper 3+10=13 (tally 1), a_second: scale2(13)=65, tally 2
 #    -> 2065; second call: 6+10=16 (tally 3), 80 + 4000 -> 4080.

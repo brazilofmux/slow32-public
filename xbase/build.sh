@@ -43,7 +43,7 @@ echo -n "  Linking... "
 $LD --mmio 64K --stack-size 128K --data-size 8M --heap-size 64M -o xbase.s32x \
     "$RT/crt0.s32o" \
     $OBJECTS \
-    "$RT/libc_mmio.s32a" \
+    "$RT/libm.s32a" "$RT/libc_mmio.s32a" \
     "$RT/libs32.s32a" 2>&1
 echo "OK"
 

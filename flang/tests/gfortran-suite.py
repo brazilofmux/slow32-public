@@ -157,7 +157,7 @@ def build_f77(src, text, work, opts):
         if linked:
             objs.append(o + '.s32o')
     rc, out, err = proc([LD, '-o', os.path.join(work, 't.s32x'), '--mmio', '64K', '--heap-size', '16M', os.path.join(RT, 'crt0.s32o')] + objs
-                        + [F77_LIB, os.path.join(RT, 'libc_mmio.s32a'), os.path.join(RT, 'libs32.s32a')], work, BUILD_TIMEOUT)
+                        + [F77_LIB, os.path.join(RT, 'libm.s32a'), os.path.join(RT, 'libc_mmio.s32a'), os.path.join(RT, 'libs32.s32a')], work, BUILD_TIMEOUT)
     if rc != 0:
         return 'ld', first_error(out + err)
     return None, ''

@@ -110,7 +110,7 @@ if [ -f "$KIT/cc.s32x" ] && [ -f "$KIT/selfhost/libc.s32a" ]; then
     F="$ROOT/tools/emulator/slow32-fast"
     if "$F" "$KIT/cc.s32x" -I"$KIT/selfhost/include" "$HERE/memcheck/seeded.c" "$W/k.s" > "$W/build.log" 2>&1 &&
        "$F" "$KIT/s32-as.s32x" "$W/k.s" "$W/k.s32o" >> "$W/build.log" 2>&1 &&
-       "$F" "$KIT/s32-ld.s32x" --mmio 64K -o "$W/seeded-kit.s32x" "$KIT/selfhost/crt0.s32o" "$W/k.s32o" "$KIT/selfhost/libc.s32a" >> "$W/build.log" 2>&1
+       "$F" "$KIT/s32-ld.s32x" --mmio 64K -o "$W/seeded-kit.s32x" "$KIT/selfhost/crt0.s32o" "$W/k.s32o" "$KIT/selfhost/libm.s32a" "$KIT/selfhost/libc.s32a" >> "$W/build.log" 2>&1
     then instrument kit "$W/seeded-kit.s32x"
     else say "instrument/kit:" "FAIL (does not build: $W/build.log)"; fail=1; fi
 else

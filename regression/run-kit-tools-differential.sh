@@ -70,7 +70,7 @@ if [ ! -x "$SLOW32" ]; then
 fi
 for f in "$KIT/cc.s32x" "$KIT/s32-as.s32x" "$KIT/s32-ld.s32x" "$KIT/s32-ar.s32x" \
          "$KIT/slow32dis.s32x" "$KIT/slow32dump.s32x" \
-         "$SH/crt0.s32o" "$SH/libc.s32a"; do
+         "$SH/crt0.s32o" "$SH/libm.s32a" "$SH/libc.s32a"; do
     if [ ! -e "$f" ]; then
         echo "ERROR: kit incomplete, missing: $f" >&2
         echo "       set KIT=<dir> (default ~/s32x)" >&2
@@ -227,7 +227,7 @@ do_source() {
         rc=$(run_tool "$path" "$dir/as.log" "$KIT/s32-as.s32x" "$dir/out.s" "$dir/out.s32o")
         ok_rc "$rc" || tool_failed "$name" as "$rc"
         rc=$(run_tool "$path" "$dir/ld.log" "$KIT/s32-ld.s32x" -o "$dir/out.s32x" \
-                --mmio 64K "$SH/crt0.s32o" "$dir/out.s32o" "$SH/libc.s32a")
+                --mmio 64K "$SH/crt0.s32o" "$dir/out.s32o" "$SH/libm.s32a" "$SH/libc.s32a")
         ok_rc "$rc" || tool_failed "$name" ld "$rc"
         rc=$(run_tool "$path" "$dir/ar.log" "$KIT/s32-ar.s32x" rc "$dir/out.s32a" "$dir/out.s32o")
         ok_rc "$rc" || tool_failed "$name" ar "$rc"

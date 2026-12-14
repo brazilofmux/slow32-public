@@ -50,5 +50,5 @@ for src in "${srcs[@]}"; do
 done
 s32-ld -o "$out" --mmio 64K ${heap[@]+"${heap[@]}"} "$RT/crt0.s32o" "${objs[@]}" ${extra[@]+"${extra[@]}"} \
     "$CXX_HOME/lib/libc++.a" "$CXX_HOME/lib/libc++abi.a" \
-    "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >"$W/ld.log" 2>&1 || { cat "$W/ld.log" >&2; exit 1; }
+    "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" >"$W/ld.log" 2>&1 || { cat "$W/ld.log" >&2; exit 1; }
 echo "$out"

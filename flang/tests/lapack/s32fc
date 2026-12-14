@@ -24,4 +24,4 @@ if (( compile )); then
   rm -f $t.ll $t.s
   exit $rc
 fi
-exec $ROOT/tools/linker/s32-ld -o $out --mmio 64K --heap-size 64M --stack-size 256M $R/crt0.s32o $objs $O/libflangrt.s32a $LX/libc++.a $LX/libc++abi.a $R/libc_mmio.s32a $R/libs32.s32a $R/libs32cxx.s32a
+exec $ROOT/tools/linker/s32-ld -o $out --mmio 64K --heap-size 64M --stack-size 256M $R/crt0.s32o $objs $O/libflangrt.s32a $LX/libc++.a $LX/libc++abi.a $R/libm.s32a $R/libc_mmio.s32a $R/libs32.s32a $R/libs32cxx.s32a

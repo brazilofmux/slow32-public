@@ -97,4 +97,4 @@ cc_one "$WORK/$BASE.c" "$WORK/$BASE.s32o"
 
 "$LD" --mmio 64K --stack-size 1M --heap-size 16M -o "$OUTX" \
     "$RT/crt0.s32o" "$WORK/$BASE.s32o" "${RUNTIME[@]}" \
-    "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
+    "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"

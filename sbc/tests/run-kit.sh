@@ -34,11 +34,7 @@ if [ -z "${KIT:-}" ]; then
     cp "$T/cc.s32x" "$T/s32-as.s32x" "$T/s32-ld.s32x" "$T/s32-ar.s32x" "$KIT/"
     cp -R "$T/include" "$KIT/selfhost/include"
     cp "$T/lib/crt0.s32o" "$KIT/selfhost/"
-    members=()
-    for o in "$T"/lib/*.s32o; do
-        [ "$(basename "$o")" = crt0.s32o ] || members+=("$o")
-    done
-    "$EMU" "$T/s32-ar.s32x" rc "$KIT/selfhost/libc.s32a" "${members[@]}" >/dev/null
+    bash "$T/kit-archives.sh" "$T/lib" "$KIT/selfhost" "$EMU" "$T/s32-ar.s32x"
     KIT_TOOLS="$KIT" KIT_RT="$KIT/selfhost" bash "$SBC_DIR/build-kit.sh" "$KIT" >/dev/null || exit 1
 fi
 export KIT

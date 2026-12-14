@@ -36,7 +36,7 @@ SLOW32_HOME=$PWD ~/llvm-project/build/bin/clang --target=slow32-unknown-none -O2
 ~/llvm-project/build/bin/clang -target slow32-unknown-none -S -emit-llvm -O2 -Iruntime/include program.c -o program.ll
 ~/llvm-project/build/bin/llc -mtriple=slow32-unknown-none program.ll -o program.s
 ./tools/assembler/slow32asm program.s program.s32o
-./tools/linker/s32-ld -o program.s32x runtime/crt0.s32o program.s32o runtime/libc_debug.s32a runtime/libs32.s32a
+./tools/linker/s32-ld -o program.s32x runtime/crt0.s32o program.s32o runtime/libm.s32a runtime/libc_debug.s32a runtime/libs32.s32a
 ./tools/emulator/slow32 program.s32x
 ```
 
@@ -65,7 +65,7 @@ bootstrap assets and host-agnostic across little-endian machines.
 - Tracked bootstrap artifacts:
   - `forth/kernel.s32x`
   - `runtime/crt0.s32o`, `runtime/locales.s32o`
-  - `runtime/libc_debug.s32a`, `runtime/libc_mmio.s32a`, `runtime/libs32.s32a`,
+  - `runtime/libm.s32a`, `runtime/libc_debug.s32a`, `runtime/libc_mmio.s32a`, `runtime/libs32.s32a`,
     `runtime/libs32cxx.s32a`
 - Also tracked, ready-to-run builds of some apps: `doom`,
   `xbase`, `lua`, `nano`, `prolog`, `sbasic`, `zork`, `ppu-reel/reel` and
@@ -351,7 +351,7 @@ make assembler    # Builds slow32asm
 make linker       # Builds s32-ld
 make utilities    # Builds slow32dump, slow32dis, s32-ar
 make dbt          # Builds slow32-dbt (dynamic binary translator)
-make runtime      # Builds crt0.s32o, locales.s32o, libs32.s32a, libc_debug.s32a, libc_mmio.s32a, libs32cxx.s32a
+make runtime      # Builds crt0.s32o, locales.s32o, libs32.s32a, libm.s32a, libc_debug.s32a, libc_mmio.s32a, libs32cxx.s32a
 ```
 
 ## Documentation

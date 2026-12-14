@@ -89,7 +89,7 @@ run_one() {
         "$AS" "$s" "${s%.s}.s32o" > "$w/as.log" 2>&1 || { printf '%s\tASM-FAIL\t%s\n' "$rel" "$(grep -m1 -i error "$w/as.log" | cut -c1-120)"; return; }
         objs="$objs ${s%.s}.s32o"
     done
-    "$LD" --mmio 64K --stack-size 8M --heap-size 32M -o "$w/t.s32x" "$RT/crt0.s32o" "$OUT/fpc_startup.s32o" "$UNITS/system.s32o" $objs "$UNITS/fpcrtl.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > "$w/ld.log" 2>&1 \
+    "$LD" --mmio 64K --stack-size 8M --heap-size 32M -o "$w/t.s32x" "$RT/crt0.s32o" "$OUT/fpc_startup.s32o" "$UNITS/system.s32o" $objs "$UNITS/fpcrtl.s32a" "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > "$w/ld.log" 2>&1 \
         || { printf '%s\tLINK-FAIL\t%s\n' "$rel" "$(grep -m1 -i 'error\|undefined' "$w/ld.log" | cut -c1-120)"; return; }
     ( cd "$w" && timeout 60 "$EMU" t.s32x < /dev/null > run.log 2>&1 ); rrc=$?
     if [[ $rrc -eq 124 ]]; then printf '%s\tTIMEOUT\t\n' "$rel"; return; fi

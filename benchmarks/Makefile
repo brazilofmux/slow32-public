@@ -8,7 +8,7 @@ LD := $(SLOW32_ROOT)/tools/linker/s32-ld
 RUNTIME := $(SLOW32_ROOT)/runtime
 CRT0 := $(RUNTIME)/crt0.s32o
 LIBS32 := $(RUNTIME)/libs32.s32a
-LIBC := $(RUNTIME)/libc_debug.s32a
+LIBC := $(RUNTIME)/libm.s32a $(RUNTIME)/libc_debug.s32a
 
 CFLAGS := -target slow32-unknown-none -S -emit-llvm -O2 -I$(RUNTIME)/include
 LDFLAGS :=

@@ -64,14 +64,14 @@ names "$W/a.s32o" LOCAL | grep -qx table_a;  check "object: a static table, LOCA
 names "$W/a.s32o" GLOBAL | grep -qx from_a;  check "object: the global as before" $?
 
 "$LD" -o "$W/h.s32x" --print-map --mmio 64K "$RT/crt0.s32o" "$W/a.s32o" "$W/b.s32o" "$W/m.s32o" \
-    "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > /dev/null 2>&1
+    "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > /dev/null 2>&1
 check "links" $?
 [ "$("$DBT" "$W/h.s32x")" = "14 15" ]; check "runs, each file its own helper" $?
 [ "$(names "$W/h.s32x" LOCAL | grep -cx helper)" = 2 ]; check "executable: both files' helper" $?
 [ "$("$DUMP" "$W/h.s32x" 2>/dev/null | grep -c 'helper@')" = 0 ]; check "executable: the source's name, no @file" $?
 [ "$(names "$W/h.s32x" LOCAL | grep -c '^\.L')" = 0 ]; check "executable: no assembler-private label" $?
 "$LD" -s -o "$W/hs.s32x" --mmio 64K "$RT/crt0.s32o" "$W/a.s32o" "$W/b.s32o" "$W/m.s32o" \
-    "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > /dev/null 2>&1
+    "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > /dev/null 2>&1
 [ -z "$(names "$W/hs.s32x" LOCAL)" ]; check "-s leaves no local name" $?
 [ "$("$DBT" "$W/hs.s32x")" = "14 15" ]; check "-s runs" $?
 
@@ -127,7 +127,7 @@ int main(void) {
 E
 "$LLVM/clang" -target slow32-unknown-none -S -O1 -fno-builtin -fno-inline -I"$RT/include" "$W/own.c" -o "$W/own.s" &&
 "$AS" "$W/own.s" "$W/own.s32o" > /dev/null &&
-"$LD" -o "$W/own.s32x" --mmio 64K "$RT/crt0.s32o" "$W/own.s32o" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > /dev/null 2>&1
+"$LD" -o "$W/own.s32x" --mmio 64K "$RT/crt0.s32o" "$W/own.s32o" "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > /dev/null 2>&1
 check "builds" $?
 names "$W/own.s32x" LOCAL | grep -qx memcpy; check "its name is in the table, LOCAL" $?
 [ "$("$DBT" "$W/own.s32x")" = "XXXXX" ]; check "slow32-dbt calls it" $?
@@ -156,7 +156,7 @@ if [ -f "$S8/s32-as.s32x" ]; then
     "$DBT" "$S8/s32-as.s32x" "$W/big.s" "$W/big_s.s32o" > "$W/as.log" 2>&1; check "s32-as: 80,000 names" $?
     [ "$(names "$W/big_s.s32o" LOCAL | wc -l | tr -d ' ')" = 80000 ]; check "s32-as: all of them" $?
     "$DBT" "$S8/s32-ld.s32x" -o "$W/big.s32x" "$S8/crt0.s32o" "$W/big_s.s32o" "$S8/libc/libc.s32a" > "$W/ld.log" 2>&1 ||
-    "$DBT" "$S8/s32-ld.s32x" -o "$W/big.s32x" "$RT/crt0.s32o" "$W/big_s.s32o" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > "$W/ld.log" 2>&1
+    "$DBT" "$S8/s32-ld.s32x" -o "$W/big.s32x" "$RT/crt0.s32o" "$W/big_s.s32o" "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > "$W/ld.log" 2>&1
     st=$?; check "s32-ld: an object of 80,000" $st
     [ $st -ne 0 ] && head -3 "$W/ld.log"
     [ "$(names "$W/big.s32x" LOCAL | wc -l | tr -d ' ')" -ge 80000 ]; check "s32-ld: writes them" $?
@@ -204,13 +204,13 @@ bad:
     jalr r0, lr, 0
 E
 for u in z1 z2 z3; do "$AS" "$W/$u.s" "$W/h$u.s32o" > /dev/null 2>&1; check "slow32asm: $u" $?; done
-"$LD" -o "$W/hz.s32x" "$RT/crt0.s32o" "$W/hz3.s32o" "$W/hz1.s32o" "$W/hz2.s32o" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" --mmio 64K > /dev/null 2>&1
+"$LD" -o "$W/hz.s32x" "$RT/crt0.s32o" "$W/hz3.s32o" "$W/hz1.s32o" "$W/hz2.s32o" "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" --mmio 64K > /dev/null 2>&1
 check "s32-ld: zero-sized symbols resolve" $?
 "$DBT" "$W/hz.s32x" > /dev/null 2>&1; check "slow32asm + s32-ld: runs" $?
 if [ -f "$S8/s32-as.s32x" ]; then
     for u in z1 z2 z3; do "$DBT" "$S8/s32-as.s32x" "$W/$u.s" "$W/s$u.s32o" > /dev/null 2>&1; check "s32-as: $u" $?
         cmp -s "$W/h$u.s32o" "$W/s$u.s32o"; check "both assemblers: the same object, $u" $?; done
-    "$DBT" "$S8/s32-ld.s32x" -o "$W/sz.s32x" "$RT/crt0.s32o" "$W/sz3.s32o" "$W/sz1.s32o" "$W/sz2.s32o" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" --mmio 64K > /dev/null 2>&1
+    "$DBT" "$S8/s32-ld.s32x" -o "$W/sz.s32x" "$RT/crt0.s32o" "$W/sz3.s32o" "$W/sz1.s32o" "$W/sz2.s32o" "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" --mmio 64K > /dev/null 2>&1
     check "s32-ld.s32x: zero-sized symbols resolve" $?
     "$DBT" "$W/sz.s32x" > /dev/null 2>&1; check "s32-as + s32-ld.s32x: runs" $?
 fi

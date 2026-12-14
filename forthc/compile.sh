@@ -41,7 +41,7 @@ printf '%sS" %s" S" %s" FORTHC BYE\n' "$MODE" "$FULLSRC" "$ASM" \
 if [ "$HOSTED" = 1 ]; then
     "$LD" --mmio 64K -o "$OUT" \
         "$RT/crt0.s32o" "$OBJ" \
-        "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
+        "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
 else
     "$LD" -o "$OUT" "$OBJ"
 fi

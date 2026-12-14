@@ -39,7 +39,7 @@ echo -n "  Linking... "
 $LD --mmio 64K --stack-size 128K --data-size 5M -o prolog.s32x \
     ../runtime/crt0.s32o \
     $OBJECTS \
-    ../runtime/libc_mmio.s32a \
+    ../runtime/libm.s32a ../runtime/libc_mmio.s32a \
     ../runtime/libs32.s32a 2>&1
 echo "OK"
 

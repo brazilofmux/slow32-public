@@ -49,5 +49,5 @@ for src in "${srcs[@]}"; do
     objs+=("$o.s32o")
 done
 "$S32_LD" -o "$out" --mmio 64K --stack-size 16M --heap-size "$heap" "$S32_RT/crt0.s32o" "${objs[@]}" "$S32_LIBPLI" \
-    "$S32_RT/libc_mmio.s32a" "$S32_RT/libs32.s32a" >"$W/ld.log" 2>&1 || { cat "$W/ld.log" >&2; exit 1; }
+    "$S32_RT/libm.s32a" "$S32_RT/libc_mmio.s32a" "$S32_RT/libs32.s32a" >"$W/ld.log" 2>&1 || { cat "$W/ld.log" >&2; exit 1; }
 echo "$out"

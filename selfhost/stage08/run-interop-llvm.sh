@@ -293,7 +293,7 @@ EOF
 "$AS" "$SCRIPT_DIR/builtins64.s" "$W/b64.s32o" >/dev/null
 "$AS" "$SCRIPT_DIR/builtins_fp64.s" "$W/bfp64.s32o" >/dev/null
 "$LD" -o "$W/interop.s32x" "$ROOT/runtime/crt0.s32o" "$W/main.s32o" "$W/lib_s12.s32o" \
-      "$W/b64.s32o" "$W/bfp64.s32o" "$ROOT/runtime/libc_debug.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null
+      "$W/b64.s32o" "$W/bfp64.s32o" "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_debug.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null
 # main returns nonzero when a gate fails: keep going, so the gate is named
 out="$("$RUN" "$W/interop.s32x" 2>&1)" || true
 echo "$out" | grep -E "GATE|diverge|INTEROP"

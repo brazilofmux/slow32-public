@@ -12,7 +12,7 @@
 #
 #   KIT_TOOLS  the directory holding cc.s32x, s32-as.s32x, s32-ld.s32x,
 #              s32-ar.s32x (default selfhost/stage08)
-#   KIT_RT     the directory holding include/, crt0.s32o, libc.s32a
+#   KIT_RT     the directory holding include/, crt0.s32o, libm.s32a, libc.s32a
 #              (default: stage08's include and lib, archived here)
 #   KIT_EMU    the engine (default tools/dbt/slow32-dbt)
 set -euo pipefail
@@ -27,16 +27,16 @@ W="$(mktemp -d "${TMPDIR:-/tmp}/kitbasic.XXXXXX")"
 trap 'rm -rf "${W:?}"' EXIT
 
 if [ -n "${KIT_RT:-}" ]; then
-    INC="$KIT_RT/include"; CRT0="$KIT_RT/crt0.s32o"; LIBC="$KIT_RT/libc.s32a"
+    INC="$KIT_RT/include"; CRT0="$KIT_RT/crt0.s32o"; LIBS=("$KIT_RT/libm.s32a" "$KIT_RT/libc.s32a")
 else
     INC="$ROOT/selfhost/stage08/include"
     CRT0="$ROOT/selfhost/stage08/lib/crt0.s32o"
-    LIBC="$W/libc.s32a"
+    LIBS=("$W/libc.s32a")      # libm and libc in one archive will do
     members=()
     for o in "$ROOT"/selfhost/stage08/lib/*.s32o; do
         [ "$(basename "$o")" = crt0.s32o ] || members+=("$o")
     done
-    "$EMU" "$TOOLS/s32-ar.s32x" rc "$LIBC" "${members[@]}" >/dev/null
+    "$EMU" "$TOOLS/s32-ar.s32x" rc "${LIBS[0]}" "${members[@]}" >/dev/null
 fi
 
 # The interpreter's machine services that stage08's libc does not have:
@@ -61,7 +61,7 @@ front=(program lexer parser ast value error builtin_names)
 link_tool() {  # link_tool out.s32x objects...
     local o="$1"; shift
     "$EMU" "$TOOLS/s32-ld.s32x" -o "$o" --mmio 64K --heap-size max --stack-size 16M --mem-size 1G \
-        "$CRT0" "$@" "$LIBC" >"$W/ld.log" 2>&1 || { cat "$W/ld.log" >&2; echo "build-kit.sh: link failed: $o" >&2; exit 1; }
+        "$CRT0" "$@" "${LIBS[@]}" >"$W/ld.log" 2>&1 || { cat "$W/ld.log" >&2; echo "build-kit.sh: link failed: $o" >&2; exit 1; }
 }
 
 objs=(); for f in "${front[@]}" strict; do objs+=("$(compile bc_ "$SB/$f.c")"); done

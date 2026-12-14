@@ -87,7 +87,7 @@ for b in "${NAMES[@]}"; do
            ! "$S32_AS" "$o.s" "$o.s32o" >/dev/null 2>>"$o.err" ||
            ! "$S32_LD" -o "$o.s32x" --mmio 64K "$S32_RT/crt0.s32o" "$o.s32o" ${extra[@]+"${extra[@]}"} \
                 "$LIBCXX/lib/libc++.a" "$LIBCXX/lib/libc++abi.a" \
-                "$S32_RT/libc_mmio.s32a" "$S32_RT/libs32.s32a" >/dev/null 2>>"$o.err"; then
+                "$S32_RT/libm.s32a" "$S32_RT/libc_mmio.s32a" "$S32_RT/libs32.s32a" >/dev/null 2>>"$o.err"; then
             printf "  %-30s FAIL (build)\n" "$b $opt"; head -3 "$o.err"; FAIL=$((FAIL+1)); continue
         fi
         for spec in "${ENGINES[@]}"; do

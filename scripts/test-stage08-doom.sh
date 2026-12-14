@@ -60,7 +60,7 @@ PYEOF
 
 "$LD" --mmio 1M --stack-size 1M --heap-size 64M -o "$WORK/doom_s08.s32x" \
     "$ROOT/runtime/crt0.s32o" $OBJECTS "$WORK/muldi3.s32o" "$WORK/bfp64.s32o" \
-    "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" || { echo "stage08-doom: FAIL (link)"; exit 1; }
+    "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" || { echo "stage08-doom: FAIL (link)"; exit 1; }
 
 for EMU in "$ROOT/tools/emulator/slow32-fast" "$ROOT/tools/dbt/slow32-dbt"; do
     [ -x "$EMU" ] || continue

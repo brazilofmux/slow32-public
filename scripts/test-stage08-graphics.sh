@@ -25,7 +25,7 @@ cc08() { # cc08 <src> <out.s32x> [extra -I]
     "$DBT" "$CC08" -I"$ROOT/runtime/include" "$@" "$src" "$WORK/t.s" >/dev/null 2>&1 || return 1
     "$AS" "$WORK/t.s" "$WORK/t.s32o" >/dev/null 2>&1 || return 1
     "$LD" --mmio 64K -o "$out" "$ROOT/runtime/crt0.s32o" "$WORK/t.s32o" \
-        "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null 2>&1
+        "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null 2>&1
 }
 
 # --- ppu-reel against the frozen goldens ---

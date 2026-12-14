@@ -31,7 +31,7 @@ echo -n "  Linking... "
 $LD --mmio 64K --stack-size 128K --data-size 2M -o zork.s32x \
     ../runtime/crt0.s32o \
     src/mojozork.s32o \
-    ../runtime/libc_mmio.s32a \
+    ../runtime/libm.s32a ../runtime/libc_mmio.s32a \
     ../runtime/libs32.s32a 2>&1
 echo "OK"
 

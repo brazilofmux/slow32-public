@@ -21,7 +21,7 @@ link() {
     "$S32_AS" "$1" "${1%.s}.s32o" > /dev/null
     "$S32_LD" --mmio 64K --stack-size 64M --heap-size 16M -o "$2" \
         "$S32_RT/crt0.s32o" "${1%.s}.s32o" "$OUT/p7rt.s32o" \
-        "$S32_RT/libc_mmio.s32a" "$S32_RT/libs32.s32a"
+        "$S32_RT/libm.s32a" "$S32_RT/libc_mmio.s32a" "$S32_RT/libs32.s32a"
 }
 "$OUT/p7" "$OUT/p7.pas" "$OUT/gen1.s"
 link "$OUT/gen1.s" "$OUT/p7.s32x"

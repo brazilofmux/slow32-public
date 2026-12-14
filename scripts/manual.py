@@ -144,7 +144,7 @@ def build_exe(d, lang, body):
         r = tool([LD, '-o', exe, obj])
     else:
         r = tool([LD, '--mmio', '64K', '-o', exe, os.path.join(RT, 'crt0.s32o'), obj,
-                  os.path.join(RT, 'libc_mmio.s32a'), os.path.join(RT, 'libs32.s32a')])
+                  os.path.join(RT, 'libm.s32a'), os.path.join(RT, 'libc_mmio.s32a'), os.path.join(RT, 'libs32.s32a')])
     return r.returncode == 0, r.stdout + r.stderr
 
 

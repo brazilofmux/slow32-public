@@ -19,7 +19,7 @@ LLCFLAGS = -mtriple=$(TARGET)
 
 # libc_mmio gives us argv + stdio over the MMIO ring buffers; --mmio carves out
 # the MMIO region the emulator uses for args/console I/O.
-LIBS     = $(RT)/libc_mmio.s32a $(RT)/libs32.s32a
+LIBS     = $(RT)/libm.s32a $(RT)/libc_mmio.s32a $(RT)/libs32.s32a
 CRT0     = $(RT)/crt0.s32o
 LDFLAGS  = --mmio 64K
 

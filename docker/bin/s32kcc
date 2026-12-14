@@ -32,7 +32,7 @@ for step in as ld; do
     if [ "$step" = as ]; then
         "$EMU" "$KIT/s32-as.s32x" "$base.s" "$base.s32o" >"$base.$step.log" 2>&1 && continue
     else
-        "$EMU" "$KIT/s32-ld.s32x" -o "$out" --mmio 64K "$SH/crt0.s32o" "$base.s32o" "$SH/libc.s32a" >"$base.$step.log" 2>&1 && continue
+        "$EMU" "$KIT/s32-ld.s32x" -o "$out" --mmio 64K "$SH/crt0.s32o" "$base.s32o" "$SH/libm.s32a" "$SH/libc.s32a" >"$base.$step.log" 2>&1 && continue
     fi
     cat "$base.$step.log" >&2; exit 1
 done

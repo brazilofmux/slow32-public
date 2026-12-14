@@ -32,7 +32,7 @@ done
 "$AS" "$RTL_DIR/system.s" "$W/system.s32o" > /dev/null 2>&1 || fail "assemble system"
 "$AS" "$BACKEND/runtime/fpc_startup.s" "$W/fpc_startup.s32o" > /dev/null 2>&1 || fail "assemble startup"
 "$LD" --mmio 64K -o "$W/abi.s32x" "$RT/crt0.s32o" "$W/fpc_startup.s32o" "$W/system.s32o" \
-    "$W/abi.s32o" "$W/cside.s32o" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > "$W/ld.log" 2>&1 || { cat "$W/ld.log"; fail "link"; }
+    "$W/abi.s32o" "$W/cside.s32o" "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" > "$W/ld.log" 2>&1 || { cat "$W/ld.log"; fail "link"; }
 "$EMU" "$W/abi.s32x" 2>/dev/null | grep -E "^(c_|p_)" > "$W/out.txt"
 if diff "$HERE/expected.txt" "$W/out.txt" > "$W/diff.txt"; then
     echo "cdecl-abi: PASS"

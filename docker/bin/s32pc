@@ -36,5 +36,5 @@ for s in "$W"/*.s; do
 done
 s32-ld --mmio 64K -o "$out" "$LIB/crt0.s32o" "$LIB/fpc/fpc_startup.s32o" "$W/$base.s32o" \
     $(ls "$W"/*.s32o | grep -v "/$base\.s32o\$" || true) "$RTL/librtl.s32a" \
-    "$LIB/libc_mmio.s32a" "$LIB/libs32.s32a" >"$W/ld.log" 2>&1 || { cat "$W/ld.log" >&2; exit 1; }
+    "$LIB/libm.s32a" "$LIB/libc_mmio.s32a" "$LIB/libs32.s32a" >"$W/ld.log" 2>&1 || { cat "$W/ld.log" >&2; exit 1; }
 echo "$out"

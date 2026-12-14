@@ -120,6 +120,6 @@ echo "  link $OUT"
     "$RT/crt0.s32o" \
     "$WORK/${BASE}.s32o" \
     $RUNTIME \
-    "$RT/libc_mmio.s32a" \
+    "$RT/libm.s32a" "$RT/libc_mmio.s32a" \
     "$RT/libs32.s32a"
 echo "OK"

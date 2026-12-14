@@ -20,7 +20,7 @@ compile() {
     "$ASM" "$base.s" "$base.s32o"
     "$LD" --mmio 64K -o "$base.s32x" \
         "$ROOT/runtime/crt0.s32o" "$base.s32o" \
-        "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
+        "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
     echo "OK"
 }
 

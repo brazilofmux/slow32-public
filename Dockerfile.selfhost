@@ -4,7 +4,7 @@
 #
 #   /kit/        what ~/s32x holds at its top and in selfhost/: stage08's
 #                cc.s32x, s32-as/ld/ar.s32x, slow32dis/dump.s32x, and
-#                selfhost/{include,crt0.s32o,libc.s32a,README.md}
+#                selfhost/{include,crt0.s32o,libm.s32a,libc.s32a,README.md}
 #                (selfhost/stage08/RUNTIME_KIT.md "Regenerating")
 #   /cross/x64/  cc-x64, ld-x64, crt0.o, libc_x64.a  (C -> native ELF; host
 #   /cross/a64/  cc-a64, ld-a64, crt0.o, libc_a64.a   tools, this arch)
@@ -48,7 +48,7 @@ RUN cd /build/selfhost/stage08 && \
     cp -r include /out/kit/selfhost/include && \
     cp lib/crt0.s32o /out/kit/selfhost/ && \
     cp RUNTIME_KIT.md /out/kit/selfhost/README.md && \
-    s32-ar rc /out/kit/selfhost/libc.s32a $(ls lib/*.s32o | grep -v '/crt0\.s32o$') >/dev/null
+    bash kit-archives.sh lib /out/kit/selfhost s32-ar
 
 # The cross compilers, built by host gcc from the shared stage08 front end.
 # rm -rf out: no dev-host artifacts; mkdir: cc-a64's target lacks the

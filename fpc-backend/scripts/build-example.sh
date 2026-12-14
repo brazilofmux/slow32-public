@@ -124,7 +124,7 @@ echo "=== Linking ==="
     "$STARTUP_OBJ" \
     "$SYSTEM_OBJ" \
     "$OUTDIR/$BASENAME.s32o" \
-    "$RUNTIME/libc_mmio.s32a" \
+    "$RUNTIME/libm.s32a" "$RUNTIME/libc_mmio.s32a" \
     "$RUNTIME/libs32.s32a"
 echo "  -> $OUTDIR/$BASENAME.s32x"
 

@@ -17,7 +17,7 @@ $ASM kernel.s kernel.s32o
 # Link with MMIO libc
 echo "Linking..."
 $LD --mmio 64K --heap-size 8M --stack-size 256K --pack-sections \
-    -o kernel.s32x "$RT/crt0.s32o" kernel.s32o "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
+    -o kernel.s32x "$RT/crt0.s32o" kernel.s32o "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
 
 [ "${FORTH_RUN:-1}" = 0 ] && exit 0
 

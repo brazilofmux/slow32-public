@@ -45,7 +45,7 @@ for src in "$ROOT"/sbasic/src/*.c; do
     objs+=("$W/$b.s32o")
 done
 "$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 1M --heap-size 16M -o "$W/sbasic.s32x" \
-    "$ROOT/runtime/crt0.s32o" "${objs[@]}" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" ||
+    "$ROOT/runtime/crt0.s32o" "${objs[@]}" "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" ||
     { echo "link failed"; exit 1; }
 SBASIC="$W/sbasic.s32x" bash "$ROOT/sbasic/tests/run-tests.sh" > "$W/suite.log" 2>&1 || fail=1
 grep -E "FAIL|passed" "$W/suite.log"

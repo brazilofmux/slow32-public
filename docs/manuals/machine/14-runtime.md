@@ -12,6 +12,7 @@ library where a program can see it.
 | File | What it is |
 |---|---|
 | `crt0.s32o` | `_start`, linked first, by name (chapter 11) |
+| `libm.s32a` | the math library: `<math.h>`, `<complex.h>`, `<fenv.h>` |
 | `libc_mmio.s32a` | the C library, over the host interface |
 | `libc_debug.s32a` | the same library with console output over DEBUG, and no window |
 | `libs32.s32a` | what the compilers call: division, 64-bit shifts and division, `memcpy`, `memset` |
@@ -19,18 +20,28 @@ library where a program can see it.
 | `locales.s32o` | the named locales, for a program that wants them |
 
 They are linked in this order: crt0, the program's objects, the C++
-run time for a C++ program, the C library, then `libs32`.
+run time for a C++ program, the math library, the C library, then
+`libs32`.  The math library comes before the C library because it sets
+`errno`, which the C library defines; nothing in the C library calls
+into it, so a program that does no mathematics links without it.
 
 ```
 s32-ld --mmio 64K -o prog.s32x crt0.s32o prog.s32o \
-    libc_mmio.s32a libs32.s32a
+    libm.s32a libc_mmio.s32a libs32.s32a
 ```
+
+`s32-ld` also finds a library by name: `-L runtime -lm` is
+`runtime/libm.s32a`.
 
 The clang driver does this by itself, from `SLOW32_HOME` (the tree, or
 an installed prefix).  `-mdebug-io` asks it for `libc_debug` and no
-window instead.  The math library is inside the C library, as musl
-has it, so `-lm` and `-lc` ask for nothing more and the driver
-drops them.  A C++ program gets a 16 MB heap unless it asks for
+window instead.  It links the math library whether or not the command
+line says `-lm`, so a program written for a system where the math
+library is part of the C library builds unchanged, and so does one
+that says `-lm`.  (Until December 2026 the math library was inside
+both C libraries, as musl has it; it was taken out so that one copy
+serves both, and so that another can take its place by being linked
+ahead of it.)  A C++ program gets a 16 MB heap unless it asks for
 another (`-Wl,--heap-size,SIZE`).
 
 `libc_debug` is for programs that need nothing but a console: its
@@ -43,7 +54,8 @@ else is the same library.
 There are two C libraries in the tree.  `runtime/` is the one the
 clang toolchain links, described above.  The self-hosted toolchain,
 which runs on SLOW-32 and builds itself (stage08), has its own in
-`selfhost/stage08/libc`, linked as `crt0.s32o` and one `libc.s32a`.
+`selfhost/stage08/libc`, linked as `crt0.s32o`, `libm.s32a` (the same
+musl code) and `libc.s32a`.
 It is smaller: it has files, directories, the clock, the command line
 and `<termios.h>`, but no sockets, no terminal or tube service and no
 named locales.  It ends a program with HALT rather than an exit

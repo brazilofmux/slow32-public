@@ -8,7 +8,7 @@ build() {
   "$R/tools/assembler/slow32asm" "$2.s" "$2.s32o" >/dev/null
   "$R/tools/linker/s32-ld" --mmio 64K --stack-size 128K --heap-size 8M -o "$2.s32x" \
     "$R/runtime/crt0.s32o" "$2.s32o" "$B/libcob/libcob.s32o" "$B/out/builtins64.s32o" \
-    "$R/runtime/libc_mmio.s32a" "$R/runtime/libs32.s32a" >/dev/null
+    "$R/runtime/libm.s32a" "$R/runtime/libc_mmio.s32a" "$R/runtime/libs32.s32a" >/dev/null
 }
 for v in ${VARIANTS:-s32-cobc-pre29 s32-cobc}; do
   build "$v" "b5-$v" b5

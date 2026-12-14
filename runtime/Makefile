@@ -30,13 +30,21 @@ COMPILER_RT_OBJS = intrinsics.s32o intrinsics_extra.s32o \
 # libm/compat.h ahead of it; libm/errno.c is the public face (errno per
 # math_errhandling == MATH_ERRNO).  The hardware's square root and
 # absolute value (math_hw.c) stand in for musl's.  libm/gen.py makes the
-# glue (sources.txt, rename.h, errno.c).  In libc, not libs32: errno.c
-# sets errno, which libc defines, and libs32 links after libc.
+# glue (sources.txt, rename.h, errno.c).  An archive of its own, libm.s32a,
+# one for both C libraries, linked ahead of libc (errno.c sets errno, which
+# libc defines; nothing in libc calls into it).  Until 2026-12-14 it was
+# inside both libc archives, as musl has it, where -lm asked for nothing
+# and nothing could take its place; the drivers link it unasked, so -lm
+# still need not be said.  The floating-point environment (fenv.c), the
+# square roots and absolute values, the CORDIC routines and the complex
+# multiply and divide the compilers call (complex_rt.c, which needs fmax,
+# logb and scalbn) are with it.
 LIBM_SRCS := $(filter-out fabs.c fabsf.c,$(shell cat libm/sources.txt))
 LIBM_OBJS := $(patsubst %.c,libm/obj/m_%.s32o,$(LIBM_SRCS)) libm/obj/m_errno.s32o libm/obj/m_legacy.s32o
 # <complex.h>: musl's too (libm/musl/src/complex), objects mc_<name>
 LIBMC_SRCS := $(shell cat libm/complex_sources.txt)
 LIBM_OBJS += $(patsubst %.c,libm/obj/mc_%.s32o,$(LIBMC_SRCS))
+LIBM_OBJS += fenv.s32o math_hw.s32o math_cordic.s32o complex_rt.s32o
 LIBM_CFLAGS = -fno-builtin -Ilibm/musl/src/math -Ilibm/musl/src/internal \
               -Ilibm/musl/arch/generic -Ilibm/include
 
@@ -50,8 +58,8 @@ LIBC_CORE_OBJS = string.s32o string_extra.s32o \
                  setjmp.s32o emutls.s32o atomic.s32o \
                  unwind.s32o unwind_asm.s32o posix_extra.s32o locale.s32o locale_state.s32o \
                  netdb.s32o process.s32o getpid.s32o mman.s32o environ.s32o posix_env.s32o \
-                 fenv.s32o math_hw.s32o math_cordic.s32o strtof.s32o assert.s32o inttypes.s32o quick_exit.s32o timespec_get.s32o \
-                 wchar.s32o wctype.s32o wcs.s32o complex_rt.s32o $(LIBM_OBJS)
+                 strtof.s32o assert.s32o inttypes.s32o quick_exit.s32o timespec_get.s32o \
+                 wchar.s32o wctype.s32o wcs.s32o
 
 # The C++ run time for freestanding C++ (libs32cxx.s32a): guards, new/delete,
 # exceptions, RTTI and the std:: exception classes.  Not in libc: a program
@@ -90,7 +98,7 @@ STARTUP_OBJ = crt0.s32o
 LOCALES_OBJ = locales.s32o
 
 # All object files
-ALL_OBJS = $(STARTUP_OBJ) $(LOCALES_OBJ) $(COMPILER_RT_OBJS) $(LIBC_CORE_OBJS) \
+ALL_OBJS = $(STARTUP_OBJ) $(LOCALES_OBJ) $(COMPILER_RT_OBJS) $(LIBC_CORE_OBJS) $(LIBM_OBJS) \
            $(STDIO_DEBUG_OBJS) $(STDIO_MMIO_OBJS) $(LIBC_MMIO_EXTRA_OBJS) \
            $(LIBC_DEBUG_EXTRA_OBJS) $(CXXRT_OBJS)
 
@@ -115,7 +123,7 @@ C_SOURCES = printf_enhanced.c convert.c builtins.c powi.c string.c malloc.c stdl
             cxa_support.c cxa_exception.c cxa_personality.c cxa_typeinfo.c
 
 # Default target builds everything
-all: tools $(ALL_OBJS) libs32.s32a libc_debug.s32a libc_mmio.s32a libs32cxx.s32a
+all: tools $(ALL_OBJS) libs32.s32a libm.s32a libc_debug.s32a libc_mmio.s32a libs32cxx.s32a
 
 # Ensure tools are built first
 tools:
@@ -284,6 +292,13 @@ libs32.s32a: $(COMPILER_RT_OBJS)
 	$(ARCHIVER) c $@ $^
 	@echo "Archive size: $$(ls -lh $@ | awk '{print $$5}')"
 
+# The math library, ahead of libc
+libm.s32a: $(LIBM_OBJS)
+	@echo "Creating libm.s32a (math library)..."
+	rm -f $@
+	$(ARCHIVER) c $@ $^
+	@echo "Archive size: $$(ls -lh $@ | awk '{print $$5}')"
+
 # Debug version of libc (uses DEBUG instruction for I/O)
 libc_debug.s32a: $(LIBC_CORE_OBJS) $(STDIO_DEBUG_OBJS) $(LIBC_DEBUG_EXTRA_OBJS)
 	@echo "Creating libc_debug.s32a (DEBUG I/O)..."
@@ -354,7 +369,7 @@ size:
 	@ls -lh *.s32o 2>/dev/null | head -20 || echo "No object files built yet"
 
 # Check critical symbols are present
-check: libs32.s32a libc_debug.s32a libc_mmio.s32a
+check: libs32.s32a libm.s32a libc_debug.s32a libc_mmio.s32a
 	@echo "Checking critical symbols..."
 	@echo -n "  __udivsi3 in libs32.s32a: "
 	@$(ARCHIVER) -t libs32.s32a | grep -q "divsi3.s32o" && echo "✓" || (echo "✗ MISSING!"; exit 1)
@@ -373,6 +388,7 @@ help:
 	@echo ""
 	@echo "Libraries produced:"
 	@echo "  libs32.s32a      - Compiler runtime (intrinsics, division, builtins)"
+	@echo "  libm.s32a        - The math library (musl's), <fenv.h>, complex arithmetic"
 	@echo "  libc_debug.s32a  - C library using DEBUG instruction for I/O"
 	@echo "  libc_mmio.s32a   - C library using MMIO ring buffer for I/O"
 	@echo "  crt0.s32o        - Startup code (not in any archive)"
@@ -387,8 +403,8 @@ help:
 	@echo "  size             - Show sizes of built archives and objects"
 	@echo "  help             - Show this help message"
 	@echo ""
-	@echo "Link order: crt0.s32o user.s32o libc_*.s32a libs32.s32a"
-	@echo "Example: s32-ld -o prog.s32x crt0.s32o prog.s32o libc_debug.s32a libs32.s32a"
+	@echo "Link order: crt0.s32o user.s32o libm.s32a libc_*.s32a libs32.s32a"
+	@echo "Example: s32-ld -o prog.s32x crt0.s32o prog.s32o libm.s32a libc_debug.s32a libs32.s32a"
 
 .PHONY: all clean clean-build clean-intermediate clean-old rebuild size help tools check
 # Archive size comparison:

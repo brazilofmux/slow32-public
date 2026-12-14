@@ -62,7 +62,7 @@ def leg_rt(src, d, inp):
          sh([LLVM + '/llc', '-mtriple=slow32-unknown-none', d + '/c.ll', '-o', d + '/c.s'])[0] == 0 and \
          sh([AS, d + '/c.s', d + '/c.s32o'])[0] == 0 and \
          sh([LD, '-o', d + '/c.s32x', '--mmio', '64K', '--heap-size', '16M', ROOT + '/runtime/crt0.s32o',
-             d + '/c.s32o', ROOT + '/runtime/libc_mmio.s32a', ROOT + '/runtime/libs32.s32a'])[0] == 0
+             d + '/c.s32o', ROOT + '/runtime/libm.s32a', ROOT + '/runtime/libc_mmio.s32a', ROOT + '/runtime/libs32.s32a'])[0] == 0
     return run_emu(d + '/c.s32x', d, inp) if ok else 'NOBUILD'
 
 def leg_sh(src, d, inp):

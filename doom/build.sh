@@ -45,7 +45,7 @@ echo -n "  LD doom.s32x... "
 $LD --mmio 1M --stack-size 1M --heap-size 64M -o doom.s32x \
     ../runtime/crt0.s32o \
     $OBJECTS \
-    ../runtime/libc_mmio.s32a \
+    ../runtime/libm.s32a ../runtime/libc_mmio.s32a \
     ../runtime/libs32.s32a
 echo "OK"
 echo ""

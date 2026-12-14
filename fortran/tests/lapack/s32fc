@@ -28,4 +28,4 @@ if [ "$compile" = 1 ]; then
 fi
 exec "$ROOT/tools/linker/s32-ld" -o "$out" --mmio 64K --heap-size 64M --stack-size 256M \
     "$ROOT/runtime/crt0.s32o" "${objs[@]}" "$FL/runtime/libf77.s32o" \
-    "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
+    "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"

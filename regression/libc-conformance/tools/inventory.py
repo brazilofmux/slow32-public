@@ -54,7 +54,7 @@ def build(leg, src, d, link):
         if not run([AS, d + '/c.s', d + '/c.s32o']): return False
         if not link: return True
         return run([LD, '-o', d + '/c.s32x', '--mmio', '64K', ROOT + '/runtime/crt0.s32o', d + '/c.s32o',
-                    ROOT + '/runtime/libc_mmio.s32a', ROOT + '/runtime/libs32.s32a'])
+                    ROOT + '/runtime/libm.s32a', ROOT + '/runtime/libc_mmio.s32a', ROOT + '/runtime/libs32.s32a'])
     if leg == 'stage08':
         if not run([DBT, CC8, '-I' + ROOT + '/selfhost/stage08/include', src, d + '/s.s']): return False
         if not os.path.exists(d + '/s.s') or os.path.getsize(d + '/s.s') == 0: return False

@@ -71,7 +71,7 @@ echo -e "${GREEN}OK${NC}"
 
 # Step 4: Link
 echo -n "  Linking... "
-./tools/linker/s32-ld $MMIO_FLAG -o "$OUTPUT" runtime/crt0.s32o "$BASE.s32o" "$LIBC_ARCHIVE" runtime/libs32.s32a
+./tools/linker/s32-ld $MMIO_FLAG -o "$OUTPUT" runtime/crt0.s32o "$BASE.s32o" runtime/libm.s32a "$LIBC_ARCHIVE" runtime/libs32.s32a
 if [ $? -ne 0 ]; then
     echo -e "${RED}FAILED${NC}"
     exit 1

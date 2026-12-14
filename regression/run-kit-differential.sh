@@ -55,7 +55,7 @@ if [ ! -x "$SLOW32" ]; then
     exit 2
 fi
 for f in "$KIT/cc.s32x" "$KIT/s32-as.s32x" "$KIT/s32-ld.s32x" \
-         "$SH/crt0.s32o" "$SH/libc.s32a" "$SH/include"; do
+         "$SH/crt0.s32o" "$SH/libm.s32a" "$SH/libc.s32a" "$SH/include"; do
     if [ ! -e "$f" ]; then
         echo "ERROR: kit incomplete, missing: $f" >&2
         echo "       set KIT=<dir> (default ~/s32x)" >&2
@@ -195,7 +195,7 @@ build_kit() {
         echo "=== ld"
         timeout "$BUILD_TIMEOUT" "$BUILD" "$KIT/s32-ld.s32x" \
             -o "$dir/test.s32x" --mmio 64K \
-            "$SH/crt0.s32o" "$dir/$base.s32o" "$SH/libc.s32a"
+            "$SH/crt0.s32o" "$dir/$base.s32o" "$SH/libm.s32a" "$SH/libc.s32a"
     ) >>"$log" 2>&1
     [ -f "$dir/test.s32x" ]
 }
@@ -228,7 +228,7 @@ run_test() {
     fi
     local stale=
     for f in "$src" "$KIT/cc.s32x" "$KIT/s32-as.s32x" "$KIT/s32-ld.s32x" \
-             "$SH/crt0.s32o" "$SH/libc.s32a"; do
+             "$SH/crt0.s32o" "$SH/libm.s32a" "$SH/libc.s32a"; do
         [ "$f" -nt "$s32x" ] && stale=1
     done
     if [ ! -f "$s32x" ] || [ -n "$stale" ] || [ -n "$REBUILD" ]; then

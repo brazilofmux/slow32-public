@@ -76,6 +76,7 @@ formatted output is byte-identical across the two libcs.
 
 - `include/` — C headers; pass with `-Iinclude` (cc.s32x has no default search path)
 - `crt0.s32o` — startup object; link **first**, do not put in an archive
+- `libm.s32a` — the math library (musl's, as the clang runtime has it), linked ahead of `libc.s32a`
 - `libc.s32a` — archived runtime (MMIO I/O variant) built from `stage08/lib/*.s32o`
 
 ## Build + link a program
@@ -87,9 +88,13 @@ SH=~/s32x/selfhost
 KIT=~/s32x
 slow32 $KIT/cc.s32x     -I$SH/include prog.c prog.s
 slow32 $KIT/s32-as.s32x prog.s prog.s32o
-slow32 $KIT/s32-ld.s32x -o prog.s32x --mmio 64K $SH/crt0.s32o prog.s32o $SH/libc.s32a
+slow32 $KIT/s32-ld.s32x -o prog.s32x --mmio 64K $SH/crt0.s32o prog.s32o $SH/libm.s32a $SH/libc.s32a
 slow32 prog.s32x
 ```
+
+or, the same, `-L $SH -lm -lc` in place of the two archives.  Until
+2026-12-14 the math library was inside `libc.s32a`; a kit older than that
+has no `libm.s32a`, and a program built for this one wants it.
 
 `--mmio 64K` is required — this libc is the MMIO I/O variant. Without it
 `__mmio_base` resolves to 0 and the program faults on the first write
@@ -949,7 +954,9 @@ three by default):
   - `cc.s32x`, `s32-as/ld/ar.s32x`, `slow32dis/dump.s32x` at the top
   - `selfhost/include/` from `stage08/include/`
   - `selfhost/crt0.s32o` from `stage08/lib/crt0.s32o`
-  - `selfhost/libc.s32a`: `s32-ar rc` over `stage08/lib/*.s32o`, minus `crt0.s32o`
+  - `selfhost/libm.s32a` and `selfhost/libc.s32a`: `stage08/kit-archives.sh`
+    over `stage08/lib/*.s32o`, minus `crt0.s32o`: the math library's members
+    in the first, the rest in the second
   - `selfhost/README.md`: this file
 - **apps:** each program by its own build script, with clang.
 - **basic:** the two BASIC compilers by the kit's own tools

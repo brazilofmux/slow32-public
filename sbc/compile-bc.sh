@@ -40,4 +40,4 @@ else
 fi
 "$LD" --mmio 64K --stack-size 1M --heap-size 16M -o "$OUTX" \
     "$RT/crt0.s32o" "$WORK/$BASE.s32o" "$BCRT" "${OBJS[@]}" \
-    "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
+    "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"

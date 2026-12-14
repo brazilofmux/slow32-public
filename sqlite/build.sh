@@ -52,7 +52,7 @@ cc1() {   # cc1 name.c [cflags...] -> out/name.s32o
 link() {  # link out.s32x objects...
     local out="$1"; shift
     "$TOOLCHAIN/linker/s32-ld" --mmio 64K --code-size 2M --stack-size 256K --heap-size 32M -o "$out" \
-        "$RUNTIME/crt0.s32o" "$@" "$OUTDIR/libsqlite3.s32a" "$RUNTIME/libc_mmio.s32a" "$RUNTIME/libs32.s32a"
+        "$RUNTIME/crt0.s32o" "$@" "$OUTDIR/libsqlite3.s32a" "$RUNTIME/libm.s32a" "$RUNTIME/libc_mmio.s32a" "$RUNTIME/libs32.s32a"
 }
 
 echo "=== library"

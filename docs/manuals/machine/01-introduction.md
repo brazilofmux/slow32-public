@@ -40,7 +40,7 @@ A program reaches the machine through these pieces:
 | `s32-ar` | the archiver: objects into libraries (`.s32a`) | `tools/utilities` |
 | `slow32dump`, `slow32dis` | take objects and executables apart | `tools/utilities` |
 | `crt0.s32o` | the start-up code compiled programs begin in | `runtime` |
-| `libc_mmio.s32a`, `libs32.s32a` | the C library and the compiler's support routines | `runtime` |
+| `libm.s32a`, `libc_mmio.s32a`, `libs32.s32a` | the math library, the C library and the compiler's support routines | `runtime` |
 | `slow32` | the reference interpreter, with tracing and debugging | `tools/emulator` |
 | `slow32-fast` | a faster interpreter | `tools/emulator` |
 | `slow32-dbt` | a translator to the host's machine code, the fastest engine | `tools/dbt` |

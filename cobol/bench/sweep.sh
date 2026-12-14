@@ -55,7 +55,7 @@ for n in "${@:-0 8 16 24 40}"; do
     [ -f "$CDIR/out/builtins64.s32o" ] && extra="$CDIR/out/builtins64.s32o"
     "$ROOT/tools/linker/s32-ld" --mmio 64K --stack-size 128K --heap-size 8M -o "$base-$n.s32x" \
         "$ROOT/runtime/crt0.s32o" "$base-$n.s32o" "$CDIR/libcob/libcob.s32o" $extra \
-        "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null
+        "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null
     insns=$("$FAST" "$base-$n.s32x" | awk '/Instructions executed/{print $3}')
     ft=$(i=0; while [ $i -lt "$REPS" ]; do elapsed "$FAST" "$base-$n.s32x"; echo; i=$((i+1)); done | med)
     dt=$(i=0; while [ $i -lt "$REPS" ]; do elapsed "$DBT"  "$base-$n.s32x"; echo; i=$((i+1)); done | med)

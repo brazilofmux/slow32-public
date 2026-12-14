@@ -997,7 +997,7 @@ def build_clang(src, d, opt='-O2'):
               d + '/c.ll', '-o', d + '/c.s'],
              [AS, d + '/c.s', d + '/c.s32o'],
              [LD, '-o', d + '/c.s32x', '--mmio', '64K', rt + '/crt0.s32o', d + '/c.s32o',
-              rt + '/libc_mmio.s32a', rt + '/libs32.s32a']]
+              rt + '/libm.s32a', rt + '/libc_mmio.s32a', rt + '/libs32.s32a']]
     for st in steps:
         rc, out = sh(st)
         if rc != 0:
@@ -1011,7 +1011,7 @@ def build_s08(src, d, cc):
     if rc != 0 or not os.path.exists(d + '/s.s') or os.path.getsize(d + '/s.s') == 0:
         return None, 'cc: rc=%d %s' % (rc, out[-400:])
     for st in [[AS, d + '/s.s', d + '/s.s32o'],
-               [LD, '-o', d + '/s.s32x', '--mmio', '64K', sh8 + '/crt0.s32o', d + '/s.s32o', sh8 + '/libc.s32a']]:
+               [LD, '-o', d + '/s.s32x', '--mmio', '64K', sh8 + '/crt0.s32o', d + '/s.s32o', sh8 + '/libm.s32a', sh8 + '/libc.s32a']]:
         rc, out = sh(st)
         if rc != 0:
             return None, out[-400:]

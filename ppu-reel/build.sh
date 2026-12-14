@@ -14,7 +14,7 @@ echo -n "  reel... "
 ../tools/assembler/slow32asm src/reel.s src/reel.s32o >/dev/null
 ../tools/linker/s32-ld --mmio 64K -o reel.s32x \
     ../runtime/crt0.s32o src/reel.s32o \
-    ../runtime/libc_mmio.s32a ../runtime/libs32.s32a
+    ../runtime/libm.s32a ../runtime/libc_mmio.s32a ../runtime/libs32.s32a
 rm -f src/reel.ll src/reel.s src/reel.s32o
 echo OK
 echo "Golden test:   bash tests/run-tests.sh"

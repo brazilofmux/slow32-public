@@ -68,7 +68,7 @@ fi
 "$ROOT/tools/assembler/slow32asm" "$work/hello.s" "$work/hello.s32o"
 "$ROOT/tools/linker/s32-ld" --mmio 64K -o "$work/hello.s32x" \
     "$ROOT/runtime/crt0.s32o" "$work/hello.s32o" \
-    "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
+    "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"
 
 echo "=== Running exec.cmd ==="
 (cd "$work" && "$EMU" "$CMD_DIR/command.s32x") < "$SCRIPT_DIR/exec.cmd" \

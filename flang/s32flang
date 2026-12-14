@@ -23,4 +23,4 @@ for x in "$@"; do n=$((n+1)); e=$b.$n
   esac
   back $e; objs+=($e.s32o)
 done
-${=S32_LD:-$ROOT/tools/linker/s32-ld} -o $o --mmio 64K --heap-size 16M --stack-size 8M $R/crt0.s32o $objs $O/libflangrt.s32a $LX/libc++.a $LX/libc++abi.a $R/libc_mmio.s32a $R/libs32.s32a $R/libs32cxx.s32a || exit 14
+${=S32_LD:-$ROOT/tools/linker/s32-ld} -o $o --mmio 64K --heap-size 16M --stack-size 8M $R/crt0.s32o $objs $O/libflangrt.s32a $LX/libc++.a $LX/libc++abi.a $R/libm.s32a $R/libc_mmio.s32a $R/libs32.s32a $R/libs32cxx.s32a || exit 14

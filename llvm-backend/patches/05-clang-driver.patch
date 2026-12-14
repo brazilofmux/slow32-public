@@ -64,10 +64,10 @@ index b05e9ce494e7..e7a42a7d431b 100644
      break;
 diff --git a/clang/lib/Driver/ToolChains/SLOW32.cpp b/clang/lib/Driver/ToolChains/SLOW32.cpp
 new file mode 100644
-index 000000000000..87b89bfe9052
+index 000000000000..16652baa0c75
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/SLOW32.cpp
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,203 @@
 +//===--- SLOW32.cpp - SLOW-32 ToolChain Implementations ---------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -146,28 +146,38 @@ index 000000000000..87b89bfe9052
 +  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles))
 +    CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("crt0.s32o")));
 +
-+  // -lm and -lc name what the C library below already is: the math
-+  // library is musl's libm, inside libc, as musl has it.  There is no
-+  // libm.s32a or libc.s32a to find, so they are dropped rather than
-+  // failing a portable command line (cc prog.c -lm).
++  // -lm and -lc name libraries the driver links anyway, from the runtime
++  // root rather than a search path: libm.s32a (musl's libm, an archive of
++  // its own since 2026-12-14) and the C library -mdebug-io chooses.  They
++  // are taken out of the inputs, so that a portable command line (cc
++  // prog.c -lm) works; without the default libraries, -lm still brings
++  // in libm.
++  bool WantM = false;
 +  InputInfoList LinkInputs;
 +  for (const InputInfo &II : Inputs) {
 +    if (II.isInputArg()) {
 +      const Arg &A = II.getInputArg();
 +      if (A.getOption().matches(options::OPT_l) &&
-+          (StringRef(A.getValue()) == "m" || StringRef(A.getValue()) == "c"))
++          (StringRef(A.getValue()) == "m" || StringRef(A.getValue()) == "c")) {
++        WantM |= StringRef(A.getValue()) == "m";
 +        continue;
++      }
 +    }
 +    LinkInputs.push_back(II);
 +  }
 +  AddLinkerInputs(TC, LinkInputs, Args, CmdArgs, JA);
 +
-+  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
++  bool DefaultLibs = !Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs);
++  if (WantM && !DefaultLibs)
++    CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("libm.s32a")));
++  if (DefaultLibs) {
 +    // C++: the runtime's C++ ABI (guards, new/delete, exceptions, RTTI),
 +    // before libc, which it calls into.  -nostdlib++ leaves it out for a
 +    // program linking libc++ and libc++abi instead.
 +    if (TC.getDriver().CCCIsCXX() && !Args.hasArg(options::OPT_nostdlibxx))
 +      CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("libs32cxx.s32a")));
++    // the math library ahead of libc, whose errno it sets
++    CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("libm.s32a")));
 +    CmdArgs.push_back(Args.MakeArgString(
 +        TC.GetFilePath(DebugIO ? "libc_debug.s32a" : "libc_mmio.s32a")));
 +    CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("libs32.s32a")));
@@ -368,12 +378,27 @@ index 000000000000..e99f78135259
 +} // end namespace clang
 +
 +#endif // LLVM_CLANG_LIB_DRIVER_TOOLCHAINS_SLOW32_H
+diff --git a/clang/test/Driver/Inputs/slow32_installed_tree/include/stdio.h b/clang/test/Driver/Inputs/slow32_installed_tree/include/stdio.h
+new file mode 100644
+index 000000000000..e69de29bb2d1
+diff --git a/clang/test/Driver/Inputs/slow32_installed_tree/lib/crt0.s32o b/clang/test/Driver/Inputs/slow32_installed_tree/lib/crt0.s32o
+new file mode 100644
+index 000000000000..e69de29bb2d1
+diff --git a/clang/test/Driver/Inputs/slow32_installed_tree/lib/libc_mmio.s32a b/clang/test/Driver/Inputs/slow32_installed_tree/lib/libc_mmio.s32a
+new file mode 100644
+index 000000000000..e69de29bb2d1
+diff --git a/clang/test/Driver/Inputs/slow32_installed_tree/lib/libm.s32a b/clang/test/Driver/Inputs/slow32_installed_tree/lib/libm.s32a
+new file mode 100644
+index 000000000000..e69de29bb2d1
+diff --git a/clang/test/Driver/Inputs/slow32_installed_tree/lib/libs32.s32a b/clang/test/Driver/Inputs/slow32_installed_tree/lib/libs32.s32a
+new file mode 100644
+index 000000000000..e69de29bb2d1
 diff --git a/clang/test/Driver/slow32-toolchain.c b/clang/test/Driver/slow32-toolchain.c
 new file mode 100644
-index 000000000000..341f64b00d0b
+index 000000000000..b113499beec1
 --- /dev/null
 +++ b/clang/test/Driver/slow32-toolchain.c
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,110 @@
 +// Check the SLOW-32 driver pipeline: clang -cc1, then slow32asm, then s32-ld.
 +
 +// RUN: %clang -### --target=slow32-unknown-none --sysroot=/s32 %s 2>&1 \
@@ -394,6 +419,7 @@ index 000000000000..341f64b00d0b
 +// CHECK: s32-ld
 +// CHECK-SAME: "--mmio" "64K"
 +// CHECK-SAME: crt0.s32o
++// CHECK-SAME: libm.s32a
 +// CHECK-SAME: libc_mmio.s32a
 +// CHECK-SAME: libs32.s32a
 +
@@ -405,6 +431,7 @@ index 000000000000..341f64b00d0b
 +// INSTALLED-SAME: "-internal-isystem" "{{.*}}slow32_installed_tree{{/|\\\\}}include"
 +// INSTALLED: s32-ld
 +// INSTALLED-SAME: "{{.*}}slow32_installed_tree{{/|\\\\}}lib{{/|\\\\}}crt0.s32o"
++// INSTALLED-SAME: "{{.*}}slow32_installed_tree{{/|\\\\}}lib{{/|\\\\}}libm.s32a"
 +// INSTALLED-SAME: "{{.*}}slow32_installed_tree{{/|\\\\}}lib{{/|\\\\}}libc_mmio.s32a"
 +
 +// -mdebug-io selects the DEBUG-instruction runtime and drops the MMIO window.
@@ -422,6 +449,22 @@ index 000000000000..341f64b00d0b
 +// NOSTDLIB-NOT: crt0.s32o
 +// NOSTDLIB-NOT: libc_mmio.s32a
 +// NOSTDLIB-NOT: libs32.s32a
++
++// -lm and -lc are the driver's own: dropped, libm linked once ahead of libc;
++// without the default libraries -lm still brings in libm.
++// RUN: %clang -### --target=slow32-unknown-none --sysroot=/s32 %s -lm -lc \
++// RUN:   2>&1 | FileCheck --check-prefix=LM %s
++// LM: s32-ld
++// LM-NOT: "-lm"
++// LM-NOT: "-lc"
++// LM-SAME: libm.s32a
++// LM-NOT: libm.s32a
++// LM-SAME: libc_mmio.s32a
++// RUN: %clang -### --target=slow32-unknown-none --sysroot=/s32 -nostdlib %s -lm \
++// RUN:   2>&1 | FileCheck --check-prefix=NOSTDLIBM %s
++// NOSTDLIBM: s32-ld
++// NOSTDLIBM-SAME: libm.s32a
++// NOSTDLIBM-NOT: libc_mmio.s32a
 +
 +int main(void) { return 0; }
 +

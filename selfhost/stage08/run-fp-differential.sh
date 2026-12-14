@@ -69,14 +69,14 @@ if grep -q "jal r31, __fp64_" "$W/fptort_s08.s"; then
 fi
 "$AS" "$W/fptort_s08.s" "$W/fptort_s08.s32o" >/dev/null
 "$LD" -o "$W/fptort_s08.s32x" "$ROOT/runtime/crt0.s32o" "$W/fptort_s08.s32o" \
-      "$W/muldi3.s32o" "$ROOT/runtime/libc_debug.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null
+      "$W/muldi3.s32o" "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_debug.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null
 
 # LLVM side
 "$LLVM_BIN/clang" -target slow32-unknown-none -S -emit-llvm -O2 -I"$ROOT/runtime/include" "$W/fptort.c" -o "$W/fptort.ll"
 "$LLVM_BIN/llc" -mtriple=slow32-unknown-none "$W/fptort.ll" -o "$W/fptort_cl.s"
 "$AS" "$W/fptort_cl.s" "$W/fptort_cl.s32o" >/dev/null
 "$LD" -o "$W/fptort_cl.s32x" "$ROOT/runtime/crt0.s32o" "$W/fptort_cl.s32o" \
-      "$ROOT/runtime/libc_debug.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null
+      "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_debug.s32a" "$ROOT/runtime/libs32.s32a" >/dev/null
 
 "$RUN" "$W/fptort_s08.s32x" 2>/dev/null | grep -v "^[A-Z]" > "$W/out_s08.txt"
 "$RUN" "$W/fptort_cl.s32x" 2>/dev/null | grep -v "^[A-Z]" > "$W/out_cl.txt"

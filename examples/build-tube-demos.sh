@@ -15,7 +15,7 @@ for name in vecscope fire sprites; do
     ../tools/assembler/slow32asm "$name.s" "$name.s32o" >/dev/null
     ../tools/linker/s32-ld --mmio 64K -o "$name.s32x" \
         ../runtime/crt0.s32o "$name.s32o" \
-        ../runtime/libc_mmio.s32a ../runtime/libs32.s32a
+        ../runtime/libm.s32a ../runtime/libc_mmio.s32a ../runtime/libs32.s32a
     rm -f "$name.ll" "$name.s" "$name.s32o"
     echo OK
 done
