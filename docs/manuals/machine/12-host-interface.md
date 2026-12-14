@@ -176,9 +176,9 @@ hi!
 wrote 4; then status -1, errno 22
 ```
 
-`printf` and the WRITE both reach standard output, through the same
-window; `printf`'s line comes second because the C library holds it
-until the program ends.
+`printf` and the WRITE both reach standard output through the same
+window, each in its turn: the C library sends a line of standard
+output when it is complete (chapter 14).
 
 ## Service points
 
