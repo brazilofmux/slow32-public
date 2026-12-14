@@ -171,7 +171,9 @@ def run_on(engine, exe, inp, args):
         argv.append(exe)
         if args:
             argv += ['--'] + args.split() if engine == 'slow32' else args.split()
-    r = subprocess.run(argv, input=inp, capture_output=True, text=True, timeout=60)
+    # in the example's own directory, where a program's files go
+    r = subprocess.run(argv, input=inp, capture_output=True, text=True, timeout=60,
+                       cwd=os.path.dirname(exe))
     return r.returncode, r.stdout, r.stderr
 
 
