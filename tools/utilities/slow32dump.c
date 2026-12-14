@@ -404,9 +404,14 @@ static bool dump_s32x(const char *filename, FILE *f, long file_size, options_t *
                 printf("--- -------- -------- -------- -------- ---- -----------------\n");
                 for (uint32_t i = 0; i < nsyms; i++) {
                     const char *name = syms[i].name_offset < namesec.size ? &names[syms[i].name_offset] : "<invalid>";
-                    printf("%3d %08X %8d %-8s %-8s %4d %s\n", i, syms[i].value, syms[i].size,
-                           symbol_type_name(syms[i].type), symbol_binding_name(syms[i].binding),
-                           syms[i].section, name);
+                    /* an executable counts sections from 0; 0xFFFF is none */
+                    printf("%3d %08X %8d %-8s %-8s ", i, syms[i].value, syms[i].size,
+                           symbol_type_name(syms[i].type), symbol_binding_name(syms[i].binding));
+                    if (syms[i].section == 0xFFFF)
+                        printf("ABS  ");
+                    else
+                        printf("%4d ", syms[i].section);
+                    printf("%s\n", name);
                 }
             } else {
                 fprintf(stderr, "Error: Cannot read the symbol table\n");
@@ -463,7 +468,7 @@ static void print_usage(const char *prog) {
     fprintf(stderr, "Options:\n");
     fprintf(stderr, "  -h    Display file header\n");
     fprintf(stderr, "  -S    Display section headers\n");
-    fprintf(stderr, "  -s    Display symbol table (s32o only)\n");
+    fprintf(stderr, "  -s    Display symbol table\n");
     fprintf(stderr, "  -r    Display relocations (s32o only)\n");
     fprintf(stderr, "  -x    Display section contents as hex\n");
     fprintf(stderr, "  -a    Display all information\n");

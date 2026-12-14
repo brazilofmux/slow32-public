@@ -520,7 +520,7 @@ typedef struct {
 #define S32O_REL_LO12     0x0003  // Low 12 bits (for ADDI/LD/ST)
 #define S32O_REL_BRANCH   0x0004  // 13-bit PC-relative branch
 #define S32O_REL_JAL      0x0005  // 21-bit PC-relative jump
-#define S32O_REL_CALL     0x0006  // Function call (HI20+LO12 pair)
+#define S32O_REL_CALL     0x0006  // Taken as JAL; no tool writes it
 // 0x0007, 0x0008: reserved.  They were RISC-V's PC-relative pair, for an
 // AUIPC SLOW-32 does not have; no tool writes them and the linkers refuse them.
 ```
@@ -555,7 +555,7 @@ For each relocation:
 3. **S32O_REL_LO12**: Write lower 12 bits to I-type instruction
 4. **S32O_REL_BRANCH**: Calculate PC-relative offset, check 13-bit range
 5. **S32O_REL_JAL**: Calculate PC-relative offset, check 21-bit range
-6. **S32O_REL_CALL**: Generate LUI+JALR sequence for long calls
+6. **S32O_REL_CALL**: The same as S32O_REL_JAL (no tool now writes it)
 
 ### Address Assignment
 

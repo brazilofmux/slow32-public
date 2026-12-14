@@ -245,7 +245,7 @@ Then it lays out the sections.  Each output section is the input
 sections of its kind, in the order of the inputs, each one placed at
 the next multiple of its alignment; the regions they go in, and where
 those are, are the next chapter's.  Last it applies the relocations,
-writes the executable and, with `--print-map`, `prog.map`, a list of
+writes the executable and, with `--print-map`, `prog.s32x.map`, a list of
 where each section and symbol went.
 
 A weak reference lets a program use a function only if something else

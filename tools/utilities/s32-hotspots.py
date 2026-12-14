@@ -9,8 +9,8 @@ instructions inside one function.
     s32-hotspots.py prog.s32x.map hist             # per function
     s32-hotspots.py prog.s32x.map hist cob_get_num # per instruction (needs slow32dis)
 
-The map lists global symbols only: a static function is charged to the
-global before it.  A trace window can skip the program's start-up so the
+The map lists static functions too, as the symbol table does (since
+2026-11; regression/run-local-symbols.sh).  A trace window can skip the program's start-up so the
 steady state is what gets counted.
 """
 import bisect, os, re, subprocess, sys

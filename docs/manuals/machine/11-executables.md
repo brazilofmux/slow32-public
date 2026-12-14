@@ -64,7 +64,10 @@ A section's `size` and `mem_size` are equal except for `.bss`, whose
 `size` is 0.  Two sections take no memory at all (`mem_size` 0):
 `.symtab`, the program's symbols in the object file's format, and
 `.sym_strtab`, their names.  They are for debuggers, profilers and
-`slow32dis`, and `s32-ld -s` leaves them out.
+`slow32dis`, and `s32-ld -s` leaves them out.  A symbol's section
+number counts differently from an object file's: 0 is the
+executable's first section, and 0xFFFF marks a symbol with no
+section (`__bss_start` and the others the linker defines).
 
 ## The layout
 

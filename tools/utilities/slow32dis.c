@@ -507,10 +507,27 @@ static void free_symbols(void) {
 // Disassemble a code section
 // ============================================================================
 
+/* An object's relocations, one line each after the word they apply to:
+ * its instruction shows only the placeholder the linker will fill. */
+typedef struct { uint32_t offset; char text[96]; } reloc_note_t;
+
+static const char *reloc_type_name(uint32_t type) {
+    switch (type) {
+        case S32O_REL_32:     return "32";
+        case S32O_REL_HI20:   return "HI20";
+        case S32O_REL_LO12:   return "LO12";
+        case S32O_REL_BRANCH: return "BRANCH";
+        case S32O_REL_JAL:    return "JAL";
+        case S32O_REL_CALL:   return "CALL";
+        default:              return "?";
+    }
+}
+
 static void disassemble_section(FILE *f, const char *name, uint32_t vaddr,
                                 uint32_t file_offset, uint32_t size,
                                 uint32_t start_addr, uint32_t end_addr,
-                                bool have_range) {
+                                bool have_range,
+                                const reloc_note_t *notes, uint32_t nnotes) {
     printf("Section: %s at 0x%08x (%d bytes)\n", name, vaddr, size);
     printf("----------------------------------------\n");
 
@@ -546,10 +563,46 @@ static void disassemble_section(FILE *f, const char *name, uint32_t vaddr,
 
     for (uint32_t j = start; j < end && j < size / 4; j++) {
         disassemble_instruction(vaddr + j * 4, code[j]);
+        for (uint32_t k = 0; k < nnotes; k++)
+            if (notes[k].offset == j * 4)
+                printf("                        %s\n", notes[k].text);
     }
 
     free(code);
     printf("\n");
+}
+
+static uint32_t read_reloc_notes(FILE *f, const s32o_header_t *h,
+                                 const s32o_section_t *sec, const char *strtab,
+                                 reloc_note_t **out) {
+    *out = NULL;
+    if (sec->nrelocs == 0 || sec->nrelocs > (1u << 24)) return 0;
+    s32o_reloc_t *rel = malloc(sec->nrelocs * sizeof *rel);
+    s32o_symbol_t *sym = h->nsymbols ? malloc(h->nsymbols * sizeof *sym) : NULL;
+    reloc_note_t *notes = malloc(sec->nrelocs * sizeof *notes);
+    uint32_t n = 0;
+    if (rel && notes && (sym || !h->nsymbols)
+        && fseek(f, sec->reloc_offset, SEEK_SET) == 0
+        && fread(rel, sizeof *rel, sec->nrelocs, f) == sec->nrelocs
+        && (!h->nsymbols || (fseek(f, h->sym_offset, SEEK_SET) == 0
+            && fread(sym, sizeof *sym, h->nsymbols, f) == h->nsymbols))) {
+        for (; n < sec->nrelocs; n++) {
+            const char *nm = "<invalid>";
+            if (rel[n].symbol < h->nsymbols && sym[rel[n].symbol].name_offset < h->str_size)
+                nm = strtab + sym[rel[n].symbol].name_offset;
+            notes[n].offset = rel[n].offset;
+            if (rel[n].addend)
+                snprintf(notes[n].text, sizeof notes[n].text, "%s %s%+d",
+                         reloc_type_name(rel[n].type), nm, rel[n].addend);
+            else
+                snprintf(notes[n].text, sizeof notes[n].text, "%s %s",
+                         reloc_type_name(rel[n].type), nm);
+        }
+    }
+    free(rel); free(sym);
+    if (n == 0) { free(notes); notes = NULL; }
+    *out = notes;
+    return n;
 }
 
 // ============================================================================
@@ -633,7 +686,7 @@ int main(int argc, char *argv[]) {
                 long pos = ftell(f);
                 const char *name = (sect.name_offset < header.str_size) ? &strtab[sect.name_offset] : "<invalid>";
                 disassemble_section(f, name, sect.vaddr, sect.offset, sect.size,
-                                    start_addr, end_addr, have_range);
+                                    start_addr, end_addr, have_range, NULL, 0);
                 fseek(f, pos, SEEK_SET);
             }
         }
@@ -681,8 +734,11 @@ int main(int argc, char *argv[]) {
         for (uint32_t i = 0; i < header.nsections; i++) {
             if (sects[i].type == S32_SEC_CODE && sects[i].size > 0) {
                 const char *name = (sects[i].name_offset < header.str_size) ? &strtab[sects[i].name_offset] : "<invalid>";
+                reloc_note_t *notes = NULL;
+                uint32_t nnotes = read_reloc_notes(f, &header, &sects[i], strtab, &notes);
                 disassemble_section(f, name, 0, sects[i].offset, sects[i].size,
-                                    start_addr, end_addr, have_range);
+                                    start_addr, end_addr, have_range, notes, nnotes);
+                free(notes);
             }
         }
 
