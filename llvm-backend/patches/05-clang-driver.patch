@@ -64,10 +64,10 @@ index b05e9ce494e7..e7a42a7d431b 100644
      break;
 diff --git a/clang/lib/Driver/ToolChains/SLOW32.cpp b/clang/lib/Driver/ToolChains/SLOW32.cpp
 new file mode 100644
-index 000000000000..a0240b0799c9
+index 000000000000..87b89bfe9052
 --- /dev/null
 +++ b/clang/lib/Driver/ToolChains/SLOW32.cpp
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,193 @@
 +//===--- SLOW32.cpp - SLOW-32 ToolChain Implementations ---------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -146,7 +146,21 @@ index 000000000000..a0240b0799c9
 +  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles))
 +    CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("crt0.s32o")));
 +
-+  AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
++  // -lm and -lc name what the C library below already is: the math
++  // library is musl's libm, inside libc, as musl has it.  There is no
++  // libm.s32a or libc.s32a to find, so they are dropped rather than
++  // failing a portable command line (cc prog.c -lm).
++  InputInfoList LinkInputs;
++  for (const InputInfo &II : Inputs) {
++    if (II.isInputArg()) {
++      const Arg &A = II.getInputArg();
++      if (A.getOption().matches(options::OPT_l) &&
++          (StringRef(A.getValue()) == "m" || StringRef(A.getValue()) == "c"))
++        continue;
++    }
++    LinkInputs.push_back(II);
++  }
++  AddLinkerInputs(TC, LinkInputs, Args, CmdArgs, JA);
 +
 +  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
 +    // C++: the runtime's C++ ABI (guards, new/delete, exceptions, RTTI),
