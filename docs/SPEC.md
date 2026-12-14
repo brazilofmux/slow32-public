@@ -773,9 +773,9 @@ The host puts errno `e` in `length` only if `0 < e < 4096`; otherwise it uses
 `EIO`.  The one ERR that carries no errno is `GETCHAR`'s end of input
 (length 0, the quirk below). Guest library behaviour (for reference): `runtime/` sets C `errno` to
 `length` on ERR (to `EIO` if `length` is 0 or ≥ 4096) and to `EINTR` on
-`0xFFFFFFFE`; success leaves `errno` alone. The stage01/stage08 assembly
-helper sets `errno = EIO` on any ERR and `EINTR` on `0xFFFFFFFE`, ignoring
-`length`.
+`0xFFFFFFFE`; success leaves `errno` alone. The stage08 assembly helper
+(`selfhost/stage08/mmio_no_start.s`) does the same, `EIO` when `length` is 0
+(before 2026-10-25 it set `EIO` on any ERR, ignoring `length`).
 
 **Quirk:** `GETCHAR` at end of input returns status `0xFFFFFFFF` with
 length 0 (it is the C `EOF` value, not `STATUS_EOF`); existing binaries test
