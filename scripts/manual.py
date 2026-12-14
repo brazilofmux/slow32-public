@@ -32,6 +32,10 @@ is in its other classes and attributes:
                             DIVISION and PROGRAM-ID before the text
     ```{.asm}               a fragment: shown, not assembled
 
+A block ```{.file name="custrec.cpy"} is a file every later example of
+its chapter finds in its directory (a copybook, a program's input):
+shown, and written out, not checked itself.
+
 Attributes of a .run example: status="N", the exit status it must
 end with (0 if not given); stderr="text", text its standard error
 must hold (a fault's diagnostic); args="a b", its arguments.  An
@@ -225,6 +229,20 @@ def run_on(engine, exe, inp, args):
     return r.returncode, r.stdout, r.stderr
 
 
+def files_before(text, line):
+    """The {.file name=...} blocks above a line: {name: contents}."""
+    out = {}
+    for m in FENCE.finditer(text):
+        if text.count('\n', 0, m.start()) + 1 >= line:
+            break
+        cls = ATTR.findall(m.group(1))
+        if any(c == '.file' for c, _, _, _ in cls):
+            nm = dict((k, v) for _, _, k, v in cls if k).get('name')
+            if nm:
+                out[nm] = m.group(2)
+    return out
+
+
 def check(name, engines):
     meta, chapters = config(name)
     n = bad = 0
@@ -241,6 +259,8 @@ def check(name, engines):
             n += 1
             why = None
             with tempfile.TemporaryDirectory() as d:
+                for fn, body2 in files_before(text, line).items():
+                    open(os.path.join(d, fn), 'w', encoding='utf-8').write(body2)
                 if kinds[0] in ('assemble', 'compile', 'refuse'):
                     rc, msg = translate(d, lang, cls, attrs, body)
                 if kinds[0] in ('assemble', 'compile'):
@@ -307,7 +327,9 @@ def assemble(name):
         text = open(os.path.join(MANUALS, name, ch), encoding='utf-8').read().rstrip('\n') + '\n'
         # what an example reads and writes, labelled as such in the book
         text = re.sub(r'^```\{\.input\}', '\n*Input:*\n\n```{.input}', text, flags=re.M)
+        text = re.sub(r'^```\{\.output\}[ \t]*\n```[ \t]*$', '*It writes nothing to standard output.*', text, flags=re.M)
         text = re.sub(r'^```\{\.output\}', '\n*Output:*\n\n```{.output}', text, flags=re.M)
+        text = re.sub(r'^```\{\.file name="([^"]*)"\}', '\n*The file `\\1`:*\n\n```{.file}', text, flags=re.M)
         if ch in meta['appendices']:
             text = unnumbered(text)
         parts.append(text)

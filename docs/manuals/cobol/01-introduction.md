@@ -57,9 +57,12 @@ edition takes the one before it, with its own additions:
 | `-std=2014` | the above, and COBOL 2014 | likewise |
 | `-std=2023` | the above, and COBOL 2023 | what 2023 removed from 2014 |
 
-`-std=85` is the default.  A construct from a later edition is never
-taken in silence under an earlier one: it is refused, and the message
-names the switch that takes it.
+`-std=85` is the default.  A construct from a later edition is
+refused under an earlier one, and the message names the switch that
+takes it.  The exceptions are a few that older programs came to use
+before their edition was out, such as `FUNCTION TRIM` and names
+longer than 30 characters; those are taken, and `-warn-extensions`
+names each (appendix C).
 
 ```{.cobol .refuse expect="is COBOL 2002; compile with -std=2002"}
        IDENTIFICATION DIVISION.
