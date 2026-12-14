@@ -1,0 +1,51 @@
+# The SLOW-32 COBOL reference: the language s32-cobc compiles and what
+# its programs do.  Its title block and its chapters, in order
+# (scripts/manual.py reads this; `python3 -I scripts/manual.py build
+# cobol` makes the book).
+#
+# The outline follows the COBC370 manual's order where the languages
+# meet, and adds what COBOL 85 through 2023 hold beyond COBOL 74.
+# Chapters to come, in order:
+#   02-using.md          compiling and running: s32cob, options, the
+#                        two source formats, COPY and REPLACE, the
+#                        compiler directives, messages, exit status
+#   03-structure.md      the divisions; IDENTIFICATION and ENVIRONMENT,
+#                        SPECIAL-NAMES, alphabets, classes, currency
+#   04-data.md           levels, PICTURE, USAGE, VALUE, REDEFINES,
+#                        RENAMES, constants, TYPEDEF, BASED, ANY LENGTH
+#   05-procedure.md      conditions, control, MOVE, arithmetic, ROUNDED
+#                        modes, SIZE ERROR, the 2023 PERFORM forms
+#   06-characters.md     INSPECT, STRING, UNSTRING, reference
+#                        modification, UTF-8 text, national data,
+#                        Boolean data
+#   07-tables.md         OCCURS, DEPENDING ON, SEARCH, SET, SORT of a
+#                        table
+#   08-functions.md      the intrinsic functions, 1989 through 2023
+#   09-sequential.md     files on the host: ASSIGN, framing (line
+#                        sequential, record sequential, RDW), FILE
+#                        STATUS, LINAGE
+#   10-relative-indexed.md  relative and indexed files, their format,
+#                        sharing and record locks
+#   11-sort-merge.md     SORT and MERGE of files
+#   12-report-writer.md  the Report Writer
+#   13-screens.md        the SCREEN SECTION, positioned ACCEPT and
+#                        DISPLAY, the terminal
+#   14-calls.md          CALL, nested and recursive programs, EXTERNAL
+#                        and GLOBAL, user-defined functions, C
+#   15-exceptions.md     exception conditions: >>TURN, RAISE, USE
+#                        AFTER EXCEPTION, EXCEPTION-STATUS
+#   16-sql.md            EXEC SQL on SQLite and PostgreSQL
+#   17-locales.md        locales, collation, LOCALE-DATE and friends
+#   18-runtime.md        the run time: libcob, run-time errors, exit
+#                        status, what the HIR back end changes (nothing
+#                        a program can see)
+#   A-limits.md          the language's limits and the compiler's
+#   B-reserved.md        reserved words, by edition
+#   C-dialects.md        -dialect=mf, -dialect=gnucobol, RM/COBOL and
+#                        IBM forms; -warn-74
+title: "SLOW-32 COBOL Language Reference"
+subtitle: "COBOL 85 through COBOL 2023, compiled by s32-cobc"
+status: "Draft"
+chapters:
+  - 00-preface.md
+  - 01-introduction.md

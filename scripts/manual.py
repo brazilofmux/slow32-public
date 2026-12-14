@@ -13,17 +13,23 @@ unnumbered in the book; its title says which it is.  docs/manuals/common holds w
 PDF's LaTeX additions (header.tex) and the HTML's style (manual.css).
 
 An example is a fenced code block whose first class names its
-language, `asm` (SLOW-32 assembly) or `c`; what it must do is in its
-other classes and attributes:
+language, `asm` (SLOW-32 assembly), `c` or `cobol`; what it must do
+is in its other classes and attributes:
 
-    ```{.asm .assemble}     assembles, no message
+    ```{.asm .assemble}     assembles, no message (.compile is the same,
+                            for any language: translates, no message)
     ```{.asm .refuse expect="unknown instruction"}
-                            the assembler refuses it, with that text
+                            the assembler (or compiler) refuses it, with
+                            that text
     ```{.asm .run}          assembled, linked and run on the reference
                             interpreter; the ```{.output}``` block after
                             it is what it must write (a ```{.input}```
                             block between them is its standard input)
     ```{.c .run}            the same, compiled by clang for SLOW-32
+    ```{.cobol .run}        the same, compiled by s32-cobc and linked by
+                            cobol/compile.sh; opts="-free -std=2002"
+                            are its options; .body puts IDENTIFICATION
+                            DIVISION and PROGRAM-ID before the text
     ```{.asm}               a fragment: shown, not assembled
 
 Attributes of a .run example: status="N", the exit status it must
@@ -31,7 +37,8 @@ end with (0 if not given); stderr="text", text its standard error
 must hold (a fault's diagnostic); args="a b", its arguments.  An
 assembly example that defines _start is linked alone, as the machine
 sees it; any other is linked after crt0 with the C library
-(libc_mmio, libs32) and a host-interface window, as compilers link.
+(libm, libc_mmio, libs32) and a host-interface window, as compilers
+link.
 
 `check` also holds every line of a code block to 72 columns, which is
 what the PDF's page holds.  With --engines every .run example also
@@ -51,6 +58,9 @@ COMMON = os.path.join(MANUALS, 'common')
 AS = os.path.join(ROOT, 'tools', 'assembler', 'slow32asm')
 LD = os.path.join(ROOT, 'tools', 'linker', 's32-ld')
 RT = os.path.join(ROOT, 'runtime')
+COBC = os.path.join(ROOT, 'cobol', 'out', 's32-cobc')
+COBOL_SH = os.path.join(ROOT, 'cobol', 'compile.sh')
+LANGS = ('asm', 'c', 'cobol')
 CLANG = os.environ.get('CLANG', os.path.expanduser('~/llvm-project/build/bin/clang'))
 ENGINES = {
     'slow32': os.path.join(ROOT, 'tools', 'emulator', 'slow32'),
@@ -109,7 +119,7 @@ def examples(text):
                 classes.append(c[1:])
             elif k:
                 attrs[k] = v
-        if not classes or classes[0] not in ('asm', 'c'):
+        if not classes or classes[0] not in LANGS:
             continue
         line = text.count('\n', 0, m.start()) + 1
         inp = out = None
@@ -125,9 +135,41 @@ def tool(argv, **kw):
     return subprocess.run(argv, capture_output=True, text=True, **kw)
 
 
-def build_exe(d, lang, body):
+BODY = '       IDENTIFICATION DIVISION.\n       PROGRAM-ID. EX.\n'
+
+
+def source(d, lang, cls, body):
+    """The example written out as its language's source file."""
+    if lang == 'cobol':
+        src = os.path.join(d, 'ex.cbl')
+        if 'body' in cls:
+            body = BODY + body
+    else:
+        src = os.path.join(d, 'ex.c' if lang == 'c' else 'ex.s')
+    open(src, 'w', encoding='utf-8').write(body)
+    return src
+
+
+def translate(d, lang, cls, attrs, body):
+    """Compile (or assemble) only: (return code, the messages)."""
+    src = source(d, lang, cls, body)
+    if lang == 'cobol':
+        r = tool([COBC] + attrs.get('opts', '').split() + ['-o', os.path.join(d, 'ex.s'), src])
+    elif lang == 'c':
+        r = tool([CLANG, '--target=slow32-unknown-none', '-O2', '-c', src,
+                  '-o', os.path.join(d, 'ex.o')], env=dict(os.environ, SLOW32_HOME=ROOT))
+    else:
+        r = tool([AS, src, os.path.join(d, 'ex.s32o')])
+    return r.returncode, r.stdout + r.stderr
+
+
+def build_exe(d, lang, cls, attrs, body):
     """The example as d/ex.s32x: (ok, the messages)."""
     exe = os.path.join(d, 'ex.s32x')
+    if lang == 'cobol':
+        src = source(d, lang, cls, body)
+        r = tool(['bash', COBOL_SH] + attrs.get('opts', '').split() + [src, '-o', exe])
+        return r.returncode == 0, r.stdout.replace(exe, '').strip() + r.stderr
     if lang == 'c':
         src = os.path.join(d, 'ex.c')
         open(src, 'w', encoding='utf-8').write(body)
@@ -192,30 +234,28 @@ def check(name, engines):
             bad += 1
             print(f'FAIL {ch}:{line}: a line of code past 72 columns')
         for line, lang, cls, attrs, body, inp, out in examples(text):
-            kinds = [c for c in cls if c in ('assemble', 'refuse', 'run')]
+            kinds = [c for c in cls if c in ('assemble', 'compile', 'refuse', 'run')]
             if not kinds:
                 continue
             where = f'{ch}:{line}'
             n += 1
             why = None
             with tempfile.TemporaryDirectory() as d:
-                if kinds[0] in ('assemble', 'refuse'):
-                    src = os.path.join(d, 'ex.s')
-                    open(src, 'w', encoding='utf-8').write(body)
-                    r = tool([AS, src, os.path.join(d, 'ex.s32o')])
-                    msg = r.stdout + r.stderr
-                if kinds[0] == 'assemble':
-                    if r.returncode:
-                        why = f'expected it to assemble: {msg.strip()[:200]}'
+                if kinds[0] in ('assemble', 'compile', 'refuse'):
+                    rc, msg = translate(d, lang, cls, attrs, body)
+                if kinds[0] in ('assemble', 'compile'):
+                    if rc or msg.strip():
+                        why = f'expected it to {kinds[0]} without a message: rc {rc}: ' \
+                              f'{msg.strip()[:200]}'
                 elif kinds[0] == 'refuse':
-                    if r.returncode == 0 or attrs.get('expect', '') not in msg:
+                    if rc == 0 or attrs.get('expect', '') not in msg:
                         why = f'expected a refusal with "{attrs.get("expect", "")}", ' \
-                              f'got rc {r.returncode}: {msg.strip()[:200]}'
-                else:
+                              f'got rc {rc}: {msg.strip()[:200]}'
+                if kinds[0] == 'run':
                     if out is None:
                         why = 'a .run example with no {.output} block after it'
                     else:
-                        ok, msg = build_exe(d, lang, body)
+                        ok, msg = build_exe(d, lang, cls, attrs, body)
                         if not ok:
                             why = f'does not build: {msg.strip()[:300]}'
                         else:
