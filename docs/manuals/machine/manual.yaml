@@ -32,3 +32,5 @@ chapters:
   - 14-runtime.md
   - 15-engines.md
   - 16-utilities.md
+appendices:
+  - A-opcodes.md

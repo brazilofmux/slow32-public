@@ -7,8 +7,9 @@ held to the toolchain, and the books made from their chapters.
     python3 -I scripts/manual.py list
 
 A manual is docs/manuals/NAME: manual.yaml (title, subtitle, status,
-then `chapters:` and a `- file.md` line for each, in order) and the
-chapters.  docs/manuals/common holds what every manual shares: the
+then `chapters:` and a `- file.md` line for each, in order, and
+`appendices:` likewise) and the chapters.  An appendix's headings are
+unnumbered in the book; its title says which it is.  docs/manuals/common holds what every manual shares: the
 PDF's LaTeX additions (header.tex) and the HTML's style (manual.css).
 
 An example is a fenced code block whose first class names its
@@ -60,20 +61,25 @@ ENGINES = {
 
 
 def config(name):
-    """manual.yaml: `key: value` lines and a `chapters:` list (the
-    standard library only: no YAML module)."""
-    meta, chapters, inlist = {}, [], False
+    """manual.yaml: `key: value` lines and `chapters:` and `appendices:`
+    lists (the standard library only: no YAML module).  The chapters
+    come back with the appendices after them; meta['appendices'] names
+    the appendices."""
+    meta, chapters, inlist = {'appendices': set()}, [], None
     for line in open(os.path.join(MANUALS, name, 'manual.yaml'), encoding='utf-8'):
         line = line.rstrip('\n')
         if not line.strip() or line.lstrip().startswith('#'):
             continue
-        if line.startswith('chapters:'):
-            inlist = True
+        if line.startswith(('chapters:', 'appendices:')):
+            inlist = line.split(':')[0]
             continue
         if inlist and line.lstrip().startswith('- '):
-            chapters.append(line.lstrip()[2:].split('#')[0].strip())
+            f = line.lstrip()[2:].split('#')[0].strip()
+            chapters.append(f)
+            if inlist == 'appendices':
+                meta['appendices'].add(f)
             continue
-        inlist = False
+        inlist = None
         k, _, v = line.partition(':')
         meta[k.strip()] = v.strip().strip('"')
     return meta, chapters
@@ -262,10 +268,24 @@ def assemble(name):
         # what an example reads and writes, labelled as such in the book
         text = re.sub(r'^```\{\.input\}', '\n*Input:*\n\n```{.input}', text, flags=re.M)
         text = re.sub(r'^```\{\.output\}', '\n*Output:*\n\n```{.output}', text, flags=re.M)
+        if ch in meta['appendices']:
+            text = unnumbered(text)
         parts.append(text)
     md = os.path.join(out, name + '.md')
     open(md, 'w', encoding='utf-8').write('\n'.join(parts))
     return md, out
+
+
+def unnumbered(text):
+    """Every heading outside a code block marked {.unnumbered}."""
+    out, fence = [], False
+    for line in text.split('\n'):
+        if line.startswith('```'):
+            fence = not fence
+        elif not fence and re.match(r'#{1,6} ', line) and not line.endswith('}'):
+            line += ' {.unnumbered}'
+        out.append(line)
+    return '\n'.join(out)
 
 
 def build(name, what):
