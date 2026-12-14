@@ -26,7 +26,6 @@ A selection; the authoritative list of what goes into each archive is the
 - `flush_debug.c` - Flush function for DEBUG I/O backend
 - `flush_mmio.c` - Flush function for MMIO I/O backend
 - `malloc.c` - Memory allocation (malloc, free, calloc, realloc)
-- `memory_extra.c` - Additional memory functions (memrchr)
 - `printf_enhanced.c` - Printf family implementation (the one built; `printf.c` is an older copy not in the Makefile)
 - `putchar.c` - Character output via DEBUG instruction (inline assembly)
 - `stdio.c` - Standard I/O functions (fopen, fclose, etc.)
@@ -40,10 +39,11 @@ A selection; the authoritative list of what goes into each archive is the
 
 ## Archives Built
 
-- `libs32.s32a` - Compiler runtime (intrinsics, division, builtins, libm)
-  - Contains: `COMPILER_RT_OBJS` -- intrinsics, intrinsics_extra, math_hw,
-    math_soft, math_fma, math_cordic, builtins, builtins_hk, divsi3,
-    debug_char
+- `libs32.s32a` - Compiler runtime (intrinsics, division, builtins)
+  - Contains: `COMPILER_RT_OBJS` -- intrinsics, intrinsics_extra,
+    builtins, builtins_hk, divsi3, powi, debug_char.  The math library is
+    musl's libm (`runtime/libm`), in libc, not here: its public functions
+    set errno, which libc defines.
 
 - `libc_debug.s32a` - C library using DEBUG instruction for I/O
   - Contains: `LIBC_CORE_OBJS` + putchar.s32o + stdio_minimal.s32o + the
@@ -74,7 +74,7 @@ libc has the C locale ("C", "POSIX", "C.UTF-8") and refuses every other
 name.  The named locales -- the 53 CLDR 46 locales libutf has collators
 for, with their dates, numbers, currency and collation -- are
 `locales.s32o`, an object linked ahead of libc by a program that wants
-them; its collation tables want `--rodata-size 2M`:
+them (the linker sizes read-only data to fit its collation tables):
 ```
 crt0.s32o user.s32o locales.s32o libc_mmio.s32a libs32.s32a
 ```

@@ -5,7 +5,7 @@
  * A program has them by linking locales.s32o (ahead of libc); without it
  * the C library knows "C" and "POSIX" and refuses every other name.  The
  * object is large -- the collation tables are most of a megabyte of
- * rodata, so a program that links it wants --rodata-size 2M -- which is
+ * rodata, which the linker's default layout sizes to fit -- which is
  * why it is not in libc: libc's locale.c reaches it only through weak
  * references (locale_impl.h), and what a program does not link it does
  * not carry.

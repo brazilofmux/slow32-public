@@ -34,8 +34,7 @@ Open defects and their history are kept in `runtime/ISSUES.md`.
 ### Standard I/O (stdio.h) - WORKING ✅
 
 - `printf` family with integer and floating-point conversions (see [PRINTF_STATUS.md](PRINTF_STATUS.md))
-- `sscanf`, `vsscanf` (MMIO build); `scanf` and `fscanf` are declared but
-  not implemented
+- `scanf`, `fscanf`, `sscanf` and the `v` forms (MMIO build)
 - `fopen`, `fclose`, `fread`, `fwrite`, `fdopen`, `tmpfile`, `getline`, `setvbuf` (honours its size) - buffered, MMIO-based
 - `fmemopen`, `open_memstream`
 - `stat`, `fstat`, directories (`dirent.h`) - MMIO-based
@@ -47,10 +46,14 @@ console-only stdio over the DEBUG instruction.
 
 - The ISA has f32 and f64 instructions (since 2026-02-01); `sqrt` and `fabs`
   compile to them (`math_hw.c`).
-- Transcendentals and the rest of `math.h` are C in `math_soft.c`
-  (plus `math_fma.c`, `math_cordic.c`), compiled to those instructions.
-  slow32-dbt and QEMU may replace hot ones with host calls.
-  [MATH_COMPARISON.md](MATH_COMPARISON.md) compares the Taylor and CORDIC versions.
+- The rest of `math.h` and `<complex.h>` is musl 1.2.6's libm, compiled
+  unchanged (`runtime/libm/README.md`), in libc; both C libraries build
+  it.  Errors are reported through `errno` (`math_errhandling` is
+  `MATH_ERRNO`): the public functions are wrappers around musl's
+  `__musl_<name>`.  slow32-dbt and QEMU may run the `__musl_` functions as
+  host calls (the wrappers still run); `slow32-dbt -I` turns that off.
+- `math_cordic.c` remains, for the CORDIC routines
+  [MATH_COMPARISON.md](MATH_COMPARISON.md) compares.
 - Integer helpers remain in `math_int.c` (`iabs`, `imin`, `imax`, `isqrt`, `ipow`).
 
 ### Other
@@ -91,7 +94,7 @@ Later backend work is recorded in [IMPROVEMENTS.md](IMPROVEMENTS.md) and
 The sources are listed, by archive, in `runtime/Makefile`:
 
 - `libs32.s32a` - compiler support: intrinsics, 32- and 64-bit division,
-  `math_hw`/`math_soft`/`math_fma`/`math_cordic`, `builtins.c`
+  `builtins.c`, `powi.c`
 - `libc_mmio.s32a` - the C library with MMIO I/O (`stdio.c`,
   `stdio_buffered.c`, `*_mmio.c`, ...)
 - `libc_debug.s32a` - the same core with DEBUG-instruction console I/O and
