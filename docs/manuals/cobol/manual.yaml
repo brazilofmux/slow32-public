@@ -5,7 +5,7 @@
 #
 # The outline follows the COBC370 manual's order where the languages
 # meet, and adds what COBOL 85 through 2023 hold beyond COBOL 74.
-# Chapters to come, in order:
+# The chapters, in order:
 #   02-using.md          compiling and running: s32cob, options, the
 #                        two source formats, COPY and REPLACE, the
 #                        compiler directives, messages, exit status
@@ -66,3 +66,7 @@ chapters:
   - 16-sql.md
   - 17-locales.md
   - 18-runtime.md
+appendices:
+  - A-limits.md
+  - B-reserved.md
+  - C-dialects.md
