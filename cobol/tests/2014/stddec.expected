@@ -25,7 +25,7 @@ prohibited
   1/8*8       +001.000000000000000000
   2/3 unchecked, no phrase: s unchanged +001.000000000000000000
 native again, by its own clause
-  2/3*3       +001.999999998000000000
+  2/3*3       +001.999999999999999998
 outer again   +002.000000000000000000
 checked overflow last: EC-SIZE-OVERFLOW is fatal, the run unit ends after the declarative
   EC-SIZE-OVERFLOW

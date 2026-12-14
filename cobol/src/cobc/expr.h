@@ -102,7 +102,7 @@ static Expr *parse_term(void)
         int mul = at_op("*"); advance();
         Expr *r = parse_power();
         xd_binop(mul ? '*' : '/');
-        emit_call(mul ? "cob_nmul" : "cob_ndiv");
+        if (mul) emit_call("cob_nmul"); else emit_div();
         e = ex_node(mul ? '*' : '/', e, r);
     }
     return e;
@@ -182,7 +182,7 @@ static void emit_expr_node(Expr *e)
     switch (e->op) {
     case '^': xd_binop('^'); emit_call("cob_npow"); break;
     case '*': xd_binop('*'); emit_call("cob_nmul"); break;
-    case '/': xd_binop('/'); emit_call("cob_ndiv"); break;
+    case '/': xd_binop('/'); emit_div(); break;
     case '+': xd_binop('+'); emit_call("cob_nadd"); break;
     default:  xd_binop('+'); emit_call("cob_nsub"); break;
     }
@@ -271,7 +271,14 @@ static int paren_is_condition(void)
 }
 
 static int lw_compute(Ref *rs, int *rd, int nr, Expr *e, int size_err);     /* lower.h */
+static void parse_compute_stmt(void);
 static void parse_compute(void)
+{
+    int save = g_div_need;
+    parse_compute_stmt();
+    g_div_need = save;
+}
+static void parse_compute_stmt(void)
 {
     Ref rs[MAXOPS]; int rd[MAXOPS];
     g_noemit++;                                 /* receivers: their calls wait for the store (recv_calls) */
@@ -314,6 +321,7 @@ static void parse_compute(void)
      * leave this statement's ROUNDED MODE or width behind them) */
     int size_err = at_size_error_clause() || ec_size_on();
     int rmode = g_rmode; SizePh ph; parse_size_phrases(&ph, size_err, "end-compute"); g_rmode = rmode;
+    g_div_need = div_need_of(rs, rd, nr);       /* its quotients' digits (ISSUES-140) */
     g_wide = wide;
     if (flt) g_fstmt = 1;
     g_hn_wants_chk = 0;

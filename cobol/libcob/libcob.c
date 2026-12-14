@@ -2133,11 +2133,21 @@ void cob_nmul(void)
  * receiver with a wider scale than either operand still gets its digits;
  * the store truncates.  (The 85 intermediate rules are implementor-defined;
  * this is the stage-2 rule and stage 3 may tighten it.) */
-static int ndiv_core(cob_num *a, const cob_num *b, int need);
+static int ndiv_core(cob_num *a, const cob_num *b, int lo, int hi);
 void cob_ndiv(void)
 {
     cob_num *a = &nstk[nsp - 2], *b = &nstk[nsp - 1];
-    if (ndiv_core(a, b, 99)) div0 = 1;             /* size error; the left operand stands in */
+    if (ndiv_core(a, b, 0, 99)) div0 = 1;          /* size error; the left operand stands in */
+    nsp--;
+}
+/* the same, in a statement whose receivers keep `need` fraction digits
+ * (one more for a ROUNDED one), more than the rule's nine: a quotient
+ * stored is the receiver's to truncate, so it is made to that many
+ * (cobol ISSUES-140) */
+void cob_ndivn(int need)
+{
+    cob_num *a = &nstk[nsp - 2], *b = &nstk[nsp - 1];
+    if (ndiv_core(a, b, need, 99)) div0 = 1;
     nsp--;
 }
 
@@ -2152,14 +2162,15 @@ int cob_xdiv_scale;
 long long cob_xdivn(long long a, long long b, int sa, int sb, int need)
 {
     cob_num x = { a, sa }, y = { b, sb };
-    if (ndiv_core(&x, &y, need)) { cob_xdiv_scale = -1; return 0; }
+    if (ndiv_core(&x, &y, need, need)) { cob_xdiv_scale = -1; return 0; }
     cob_xdiv_scale = x.scale;
     return x.v;
 }
 
-/* a / b into *a; 1 for a zero divisor (a left as it was).  need: the
- * fraction digits wanted at most (99: the stack's own rule alone) */
-static int ndiv_core(cob_num *a, const cob_num *b, int need)
+/* a / b into *a; 1 for a zero divisor (a left as it was).  The quotient's
+ * fraction digits are the stack's rule's, but at least lo and at most hi
+ * (0 and 99: the rule alone) */
+static int ndiv_core(cob_num *a, const cob_num *b, int lo, int hi)
 {
     if (b->v == 0) return 1;
     /* long division in decimal: the integer quotient of the scaled values,
@@ -2177,8 +2188,9 @@ static int ndiv_core(cob_num *a, const cob_num *b, int need)
     int scale = a->scale - b->scale;
     int want = (a->scale > b->scale ? a->scale : b->scale) + 6;
     if (want < 9) want = 9;                         /* an intrinsic's argument keeps nine fraction digits (TAN(1 / 180)) */
+    if (want < lo) want = lo;                       /* a receiver keeps more (ISSUES-140) */
+    if (want > hi) want = hi;                       /* no receiver keeps more (cob_xdivn) */
     if (want > 18) want = 18;                       /* the stack's scale never passes 18 */
-    if (want > need) want = need;                   /* no receiver keeps more (cob_xdivn) */
     if (ub < (1u << 28)) {                          /* r * 10 stays in 32 bits: the hardware divider */
         unsigned d32 = (unsigned)ub, r32 = (unsigned)r;
         while (scale < want && q < (unsigned long long)pow10tab[17]) {
@@ -2490,7 +2502,7 @@ void cob_wmul(void) { w_mul(&wstk[wsp - 2], &wstk[wsp - 1]); wsp--; }
 /* the quotient to the operands' larger scale and six guard digits (at
  * least nine), truncated, as the narrow division; as many as 38 digits
  * hold */
-static void w_div(cob_wnum *a, const cob_wnum *b)
+static void w_div(cob_wnum *a, const cob_wnum *b, int lo)
 {
     cob_wnum qb; if (b->isf && a->isq && !w_from_dbl_q(&qb, b->f)) b = &qb;
     if (a->isf && b->isq) { cob_wnum qa; if (!w_from_dbl_q(&qa, a->f)) *a = qa; }
@@ -2503,6 +2515,7 @@ static void w_div(cob_wnum *a, const cob_wnum *b)
     int fq = a->isq || b->isq;
     int want = (a->scale > b->scale ? a->scale : b->scale) + 6;
     if (want < 9) want = 9;
+    if (want < lo) want = lo;                       /* a receiver keeps more (ISSUES-140) */
     if (want > 38) want = 38;
     if (fq) {
         /* a floating quotient: as many digits as 38 hold, from the operands'
@@ -2539,7 +2552,8 @@ static void w_div(cob_wnum *a, const cob_wnum *b)
     a->isq = fq;
     sd_round(a);
 }
-void cob_wdiv(void) { w_div(&wstk[wsp - 2], &wstk[wsp - 1]); wsp--; }
+void cob_wdiv(void) { w_div(&wstk[wsp - 2], &wstk[wsp - 1], 0); wsp--; }
+void cob_wdivn(int need) { w_div(&wstk[wsp - 2], &wstk[wsp - 1], need); wsp--; }   /* cob_ndivn's */
 
 void cob_wneg(void) { cob_wnum *a = &wstk[wsp - 1]; if (a->isf) { a->f = -a->f; return; } a->neg = !a->neg && !mp_is_zero(a->m, WL); }
 void cob_wabs(void) { cob_wnum *a = &wstk[wsp - 1]; if (a->isf) { if (a->f < 0) a->f = -a->f; return; } a->neg = 0; }
@@ -9029,17 +9043,17 @@ char *cob_fn_wnum(int which, int n, int fscale)
                 ix[j] = i;
             }
             r = a[ix[n / 2]];
-            if (!(n & 1)) { cob_wnum two; w_from_i64(&two, 2, 0); w_addsub(&r, &a[ix[n / 2 - 1]], 0); w_div(&r, &two); }
+            if (!(n & 1)) { cob_wnum two; w_from_i64(&two, 2, 0); w_addsub(&r, &a[ix[n / 2 - 1]], 0); w_div(&r, &two, 0); }
             free(ix);
         } else {
             cob_wnum m = a[0];
             for (int i = 1; i < n; i++) w_addsub(&m, &a[i], 0);
-            w_div(&m, &cnt);
+            w_div(&m, &cnt, 0);
             if (which == COB_FN_MEAN) r = m;
             else {
                 w_from_i64(&r, 0, 0);
                 for (int i = 0; i < n; i++) { cob_wnum d = a[i]; w_addsub(&d, &m, 1); w_mul(&d, &d); w_addsub(&r, &d, 0); }
-                w_div(&r, &cnt);
+                w_div(&r, &cnt, 0);
             }
         }
         if (div0) { fn_argbad = 1; w_from_i64(&r, 0, 0); }   /* past 38 digits: not a returned value it can give */
@@ -9078,7 +9092,7 @@ char *cob_fn_wnum(int which, int n, int fscale)
             cob_wnum tp, q, x = a[0];
             memset(&tp, 0, sizeof tp); w_from_digits(tp.m, twopi_d, 38); tp.scale = 37;
             int save = div0; div0 = 0;
-            q = x; w_div(&q, &tp);
+            q = x; w_div(&q, &tp, 0);
             if (!div0) {
                 int nz; w_drop_digits(q.m, WL, q.scale, 0, &nz); q.scale = 0;   /* the quotient's integer part (toward zero) */
                 w_mul(&q, &tp); w_addsub(&x, &q, 1);                           /* x - q * 2 pi: in (-2 pi, 2 pi) */

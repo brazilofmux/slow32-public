@@ -1232,7 +1232,7 @@ static void emit_remainder(Opnd *dividend, Ref *q, int q_rounded, Opnd *divisor,
         if ((di + vf + 1) + vi + qs + vf > 18) g_wide = 1;
     }
     emit_push_kept(dividend, kdividend);
-    emit_push_kept(dividend, kdividend); emit_push_kept(divisor, kdivisor); emit_call("cob_ndiv");
+    emit_push_kept(dividend, kdividend); emit_push_kept(divisor, kdivisor); emit_div();
     emit_li("r3", q->sym->pi.scale); emit_call("cob_ntrunc");
     /* COBOL 85: the quotient (identifier-3), or the intermediate field
      * with its presence or absence of a sign -- an unsigned quotient
@@ -1290,6 +1290,7 @@ static void parse_divide_node(Arith *st)
 static void emit_divide_giving(Arith *st, Opnd *dividend, Opnd *divisor)
 {
     Ref *rs = st->rs; int *rd = st->rd; int nr = st->nr, size_err = st->size_err;
+    int save_need = g_div_need; g_div_need = div_need_of(rs, rd, nr);   /* ISSUES-140 */
     emit_incompat(&st->a); emit_incompat(&st->b);
     { Opnd ab[2] = { st->a, st->b }; g_wide = (g_std >= 2002 && st->comp > 18) || opnds_wide(ab, 2) || refs_wide(rs, nr) || round_wide(rs, rd, nr); }
     g_nhn = 0; int root = hn_new('/', hx_leaf(dividend), hx_leaf(divisor), NULL); long long bd; int nn;
@@ -1320,12 +1321,13 @@ static void emit_divide_giving(Arith *st, Opnd *dividend, Opnd *divisor)
                 emit_item_addr("r3", kd[k], kd[k]->offset);
                 emit_call("cob_nsave");
             }
-        emit_push(dividend); emit_push(divisor); emit_call("cob_ndiv");
+        emit_push(dividend); emit_push(divisor); emit_div();
         emit_store_receivers(rs, rd, nr, 0, 1, 0, size_err, -1, 0);
         emit_remainder(dividend, &rs[0], rd[0], divisor, size_err, rr, kd[0], kd[1]);
     }
     if (mode == 2) emit_label(Ldone);
     g_wide = 0; g_fstmt = g_qstmt = 0;
+    g_div_need = save_need;
 }
 
 static void parse_divide(void)
@@ -1357,7 +1359,9 @@ static void parse_divide(void)
         }
         if (mode == 2) { Ldone = new_label(); emit_jump(Ldone); emit_label(Lslow); }
         Opnd r; memset(&r, 0, sizeof r); r.kind = O_REF; r.ref = rs[i]; r.line = rs[i].line;
-        emit_push(&r); emit_push(&a); emit_call("cob_ndiv");
+        int save_need = g_div_need; g_div_need = div_need_of(&rs[i], &rd[i], 1);
+        emit_push(&r); emit_push(&a); emit_div();
+        g_div_need = save_need;
         emit_top_op(&rs[i], "cob_top_store", rnd_opts(rd[i]) | (size_err ? 2 : 0)); emit_call("cob_drop");
         if (mode == 2) emit_label(Ldone);
     }

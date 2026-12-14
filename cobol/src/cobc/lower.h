@@ -636,16 +636,14 @@ static const char *lw_stmt_refused(int size_err)
     return NULL;
 }
 
-/* a division at the root: the quotient's scale and bound by the stack's
- * rule (cob_xdivn), or 0 when the rule's answer depends on the values */
+/* a division at the root: the quotient's scale and bound by cob_xdivn's
+ * rule -- the receivers' need, no more and no less (ISSUES-140) -- or 0
+ * when the rule's answer depends on the values */
 static int lw_div_shape(int n, int need, int *e_out, int *sc_out, long double *bd_out)
 {
     LNode *d = &g_lw_n[n], *a = &g_lw_n[d->l], *b = &g_lw_n[d->r];
     if (a->bd >= DX_LIM || b->bd >= DX_LIM) return 0;
-    int want = (a->sc > b->sc ? a->sc : b->sc) + 6;
-    if (want < 9) want = 9;
-    if (want > 18) want = 18;
-    if (want > need) want = need;
+    int want = need > 18 ? 18 : need;
     int scale = a->sc - b->sc, e = want > scale ? want - scale : 0;
     long double bq = a->bd * dx_p10(e);             /* the divisor is at least one unit of its scale */
     if (bq >= dx_p10(17)) return 0;                 /* the stack would stop short of want */
@@ -664,10 +662,11 @@ static int lw_div_shape(int n, int need, int *e_out, int *sc_out, long double *b
 static int lw_rem_shape(int n, const Sym *q, int *e2, int *down, int *sr, long double *br)
 {
     LNode *d = &g_lw_n[n], *a = &g_lw_n[d->l], *b = &g_lw_n[d->r];
-    int want = (a->sc > b->sc ? a->sc : b->sc) + 6;
+    int want = (a->sc > b->sc ? a->sc : b->sc) + 6, qn = q->pi.scale > 0 ? q->pi.scale : 0;
     if (want < 9) want = 9;
+    if (want < qn) want = qn;                       /* the quotient's own digits at least (emit_div, ISSUES-140) */
     if (want > 18) want = 18;
-    int qs = q->pi.scale < want ? (q->pi.scale > 0 ? q->pi.scale : 0) : want;
+    int qs = qn < want ? qn : want;
     int scale = a->sc - b->sc;
     *e2 = qs > scale ? qs - scale : 0;
     *down = scale > qs ? scale - qs : 0;

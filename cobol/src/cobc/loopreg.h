@@ -190,8 +190,8 @@ static void lr_call(const char *fn, const LrVal *v, LrItem *it, int nit)
         "cob_refmod_len_z", "cob_refmod_len_chk_z", "cob_refmod_desc_z", "cob_bound_refmod_z",
         "cob_push", "cob_push_lit", "cob_pop_int", "cob_pop_pos", "cob_io_unhandled", "cob_stop_run", "cob_get_edited",
         /* the arithmetic stacks' own work, and the compiler's 64-bit helpers */
-        "cob_nadd", "cob_nsub", "cob_nmul", "cob_ndiv", "cob_nneg", "cob_ncmp", "cob_drop", "cob_xdivn",
-        "cob_wpush", "cob_wpush_lit", "cob_wadd", "cob_wsub", "cob_wmul", "cob_wdiv", "cob_wcmp", "cob_wdrop",
+        "cob_nadd", "cob_nsub", "cob_nmul", "cob_ndiv", "cob_ndivn", "cob_nneg", "cob_ncmp", "cob_drop", "cob_xdivn",
+        "cob_wpush", "cob_wpush_lit", "cob_wadd", "cob_wsub", "cob_wmul", "cob_wdiv", "cob_wdivn", "cob_wcmp", "cob_wdrop",
         "__muldi3", "__divdi3", "__udivdi3", "__moddi3", "__umoddi3",
         /* a numeric function: from the stack, to a buffer of the runtime's */
         "cob_fn_num", "cob_fn_wnum", NULL };

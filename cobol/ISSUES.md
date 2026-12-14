@@ -6821,7 +6821,7 @@ not link).
 
 **Ruled 2026-12-14: refuse them at compile time.**  src/gen-libsyms.sh
 writes src/cobc/libsyms.h, every global symbol the objects and archives
-compile.sh links define (1,596: crt0, libcob, esql, libcobloc, libm,
+compile.sh links define (1,598 since ISSUES-140: crt0, libcob, esql, libcobloc, libm,
 libc_mmio, libs32), and s32-cobc refuses a separate program or function
 whose symbol -- its name, or its AS literal -- is one of them.  A
 contained program's symbol is local and a prototype defines none, so
@@ -6833,3 +6833,35 @@ harness say the list is out of date.
 The sweep of every PROGRAM-ID and FUNCTION-ID in majesty, Open Systems,
 ACAS, CCVS and the tests (2,377) found one: tests/2002/setlocale, a
 program named setlocale, renamed setloc.  Test: bad/progid-libsym.
+
+### 140. A quotient stopped at nine fraction digits (2026-12-14, fixed)
+
+`DIVIDE ONE BY THREE GIVING R`, with R `PIC 9V9(17)`, stored
+.33333333300000000; GnuCOBOL stores .33333333333333333.  Every
+division -- the stack's (ndiv_core, w_div) and the registers'
+(cob_xdivn) -- made the operands' larger scale plus six digits, never
+fewer than nine, whatever the receiver kept: the rule comes from the
+quotient inside an expression, where the standard leaves the
+intermediate's precision to the implementor.  A quotient stored in a
+receiver is not an intermediate: DIVIDE's result goes to its receiver
+by the MOVE rules (X3.23-1985 6.4 and 6.11, VI-69 and VI-80), truncated, so it has the
+receiver's digits.  The register path was passed the receivers' need
+but only ever lowered its scale to it.
+
+Now the compiler knows the most fraction digits the statement's
+receivers keep (one more for a ROUNDED one) and the quotient is made to
+at least that many: cob_xdivn makes exactly that many, as its comment
+always said, and a division on either stack under a statement whose
+receivers keep more than nine digits calls cob_ndivn or cob_wdivn with
+the count.  A division inside a COMPUTE's expression gets the same
+digits, so `ONE / THREE * 3` is .99999999999999999, as GnuCOBOL has it.
+
+Two expected files had recorded the nine digits: 2014/stddec's NATIVE
+`2 / 3 * 3` into 18 places is now 1.999999999999999998 (it was
+1.999999998), still not 2, which is what the test shows; 2014/iround's
+`1 / 7` into ten places is .1428571428 truncated and .1428571429
+rounded, the intermediate rounding now at the receiver's tenth digit
+rather than the old ninth.  Test: free/divscale (GnuCOBOL and gcobol
+agree).
+
+Found writing the COBOL manual, chapter 5.

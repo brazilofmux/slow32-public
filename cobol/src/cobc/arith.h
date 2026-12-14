@@ -699,6 +699,17 @@ static int prod_wide(const Opnd *a, const Opnd *b)
  * ROUNDED needs the digit after them: 73844192123.9531 / 0.561 into
  * 9(12)V9(6) ROUNDED is ...978.526025, and gave ...978.526024 (tests/gen
  * found it; tests/free/divround18) */
+/* the most fraction digits the receivers keep, one more for a ROUNDED one */
+static int div_need_of(const Ref *rs, const int *rd, int nr)
+{
+    int need = 0;
+    for (int i = 0; i < nr; i++) {
+        if (rs[i].sym->is_group) continue;
+        int n = rs[i].sym->pi.scale + (rd[i] ? 1 : 0);
+        if (n > need) need = n;
+    }
+    return need;
+}
 static int round_wide(const Ref *rs, const int *rd, int nr)
 {
     for (int i = 0; i < nr; i++) if (rd[i] && !rs[i].sym->is_group && rs[i].sym->pi.digits >= 18) return 1;

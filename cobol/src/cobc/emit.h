@@ -375,7 +375,7 @@ static const char *wide_fn(const char *fn)
 {
     static const char *map[][2] = {
         { "cob_push", "cob_wpush" }, { "cob_push_lit", "cob_wpush_lit" }, { "cob_nadd", "cob_wadd" },
-        { "cob_nsub", "cob_wsub" }, { "cob_nmul", "cob_wmul" }, { "cob_ndiv", "cob_wdiv" }, { "cob_nneg", "cob_wneg" }, { "cob_nabs", "cob_wabs" },
+        { "cob_nsub", "cob_wsub" }, { "cob_nmul", "cob_wmul" }, { "cob_ndiv", "cob_wdiv" }, { "cob_ndivn", "cob_wdivn" }, { "cob_nneg", "cob_wneg" }, { "cob_nabs", "cob_wabs" },
         { "cob_ntrunc", "cob_wtrunc" }, { "cob_npow", "cob_wpow" }, { "cob_ncmp", "cob_wcmp" },
         { "cob_top_store", "cob_wtop_store" }, { "cob_top_addto", "cob_wtop_addto" }, { "cob_top_subfrom", "cob_wtop_subfrom" },
         { "cob_drop", "cob_wdrop" }, { "cob_pop_int", "cob_wpop_int" }, { "cob_pop_pos", "cob_wpop_pos" },
@@ -390,6 +390,16 @@ static const char *wide_fn(const char *fn)
     return fn;
 }
 static void emit_call(const char *fn) { if (g_cen_on) cen_called(fn); if (g_wide) fn = wide_fn(fn); emit("\tjal r31, %s", fn); }
+/* the fraction digits the receivers of the statement being emitted keep,
+ * one more for a ROUNDED one (div_need_of); 0 outside such a statement */
+static int g_div_need;
+/* a division on the stack: past the rule's nine digits when the
+ * statement's receivers keep more (cobol ISSUES-140) */
+static void emit_div(void)
+{
+    if (g_div_need > 9) { emit_li("r3", g_div_need); emit_call("cob_ndivn"); }
+    else emit_call("cob_ndiv");
+}
 static void emit_jump(int label) { emit("\tjal r0, .L%d", label); }
 static void emit_label(int label) { emit(".L%d:", label); }
 
