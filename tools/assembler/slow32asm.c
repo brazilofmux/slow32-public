@@ -476,6 +476,9 @@ typedef struct {
     int32_t symbol_addend;  // Addend for symbol+offset forms
     section_t section;      // Which section this belongs to
     bool is_data_byte;      // True if this is a .db directive byte
+    uint32_t run;           // a data byte: written this many times (.space);
+                            // 0 and 1 are once.  One record for a run, so
+                            // a large .space costs no more than a small one.
     bool needs_relocation;  // True if this instruction references an undefined symbol
 } instruction_t;
 
@@ -1293,6 +1296,10 @@ static void ensure_instruction_capacity(assembler_t *as, int additional) {
         fprintf(stderr, "Memory allocation failed while expanding instruction buffer\n");
         exit(1);
     }
+    /* zeroed, as calloc gave the first records: a field no directive sets
+     * (run) is 0, not what the heap held */
+    memset(new_buf + as->instructions_capacity, 0,
+           (size_t)(new_cap - as->instructions_capacity) * sizeof(instruction_t));
 
     as->instructions = new_buf;
     as->instructions_capacity = new_cap;
@@ -2492,16 +2499,16 @@ static bool assemble_line(assembler_t *as, char *line) {
                 fprintf(stderr, ".zero/.space in .bss holds zeros only\n");
                 return false;
             }
-            ensure_instruction_capacity(as, num_bytes);
-            for (int i = 0; i < num_bytes; i++) {
-                as->instructions[as->num_instructions].instruction = 0x80000000u | (uint32_t)fill;
-                as->instructions[as->num_instructions].address = as->current_addr;
-                as->instructions[as->num_instructions].section = as->current_section;
-                as->instructions[as->num_instructions].is_data_byte = true;
-                as->num_instructions++;
-                as->current_addr++;
-                bump_size(as, as->current_section, 1);
-            }
+            if (num_bytes == 0) return true;
+            ensure_instruction_capacity(as, 1);
+            instruction_t *run = &as->instructions[as->num_instructions++];
+            run->instruction = 0x80000000u | (uint32_t)fill;
+            run->address = as->current_addr;
+            run->section = as->current_section;
+            run->is_data_byte = true;
+            run->run = (uint32_t)num_bytes;
+            as->current_addr += (uint32_t)num_bytes;
+            bump_size(as, as->current_section, (uint32_t)num_bytes);
             return true;
         } else if (strcmp(tokens[0], ".quad") == 0 && num_tokens > 1) {
             // .quad - emit 64-bit values (as two 32-bit words, little-endian)
@@ -3536,6 +3543,29 @@ static bool section_has_label(const assembler_t *as, section_t section) {
     return false;
 }
 
+/* A section's bytes, in order: an instruction's word, or a data byte as
+ * many times as its run says. */
+static void write_section(FILE *f, const assembler_t *as, section_t sec) {
+    for (int i = 0; i < as->num_instructions; i++) {
+        const instruction_t *inst = &as->instructions[i];
+        if (inst->section != sec) continue;
+        if (inst->is_data_byte) {
+            uint8_t byte = inst->instruction & 0xFF;
+            uint32_t n = inst->run > 1 ? inst->run : 1;
+            if (n == 1) { fwrite(&byte, 1, 1, f); continue; }
+            uint8_t buf[4096];
+            memset(buf, byte, sizeof buf);
+            while (n > 0) {
+                uint32_t k = n < sizeof buf ? n : (uint32_t)sizeof buf;
+                fwrite(buf, 1, k, f);
+                n -= k;
+            }
+        } else {
+            fwrite(&inst->instruction, 4, 1, f);
+        }
+    }
+}
+
 static int write_object_file(assembler_t *as, const char *filename) {
     // Resolve label-difference fixups before emitting
     if (as->num_label_diffs > 0) {
@@ -3953,65 +3983,25 @@ static int write_object_file(assembler_t *as, const char *filename) {
     // Write .text section
     if (as->code_size > 0) {
         fseek(f, code_offset, SEEK_SET);
-        for (int i = 0; i < as->num_instructions; i++) {
-            instruction_t *inst = &as->instructions[i];
-            if (inst->section != SECTION_CODE) continue;
-            
-            if (inst->is_data_byte) {
-                uint8_t byte = inst->instruction & 0xFF;
-                fwrite(&byte, 1, 1, f);
-            } else {
-                fwrite(&inst->instruction, 4, 1, f);
-            }
-        }
+        write_section(f, as, SECTION_CODE);
     }
     
     // Write .rodata section
     if (as->rodata_size > 0) {
         fseek(f, rodata_offset, SEEK_SET);
-        for (int i = 0; i < as->num_instructions; i++) {
-            instruction_t *inst = &as->instructions[i];
-            if (inst->section != SECTION_RODATA) continue;
-            
-            if (inst->is_data_byte) {
-                uint8_t byte = inst->instruction & 0xFF;
-                fwrite(&byte, 1, 1, f);
-            } else {
-                fwrite(&inst->instruction, 4, 1, f);
-            }
-        }
+        write_section(f, as, SECTION_RODATA);
     }
     
     // Write .data section
     if (as->data_size > 0) {
         fseek(f, data_offset, SEEK_SET);
-        for (int i = 0; i < as->num_instructions; i++) {
-            instruction_t *inst = &as->instructions[i];
-            if (inst->section != SECTION_DATA) continue;
-
-            if (inst->is_data_byte) {
-                uint8_t byte = inst->instruction & 0xFF;
-                fwrite(&byte, 1, 1, f);
-            } else {
-                fwrite(&inst->instruction, 4, 1, f);
-            }
-        }
+        write_section(f, as, SECTION_DATA);
     }
 
     // Write .init_array section
     if (as->init_array_size > 0) {
         fseek(f, init_array_offset, SEEK_SET);
-        for (int i = 0; i < as->num_instructions; i++) {
-            instruction_t *inst = &as->instructions[i];
-            if (inst->section != SECTION_INIT_ARRAY) continue;
-
-            if (inst->is_data_byte) {
-                uint8_t byte = inst->instruction & 0xFF;
-                fwrite(&byte, 1, 1, f);
-            } else {
-                fwrite(&inst->instruction, 4, 1, f);
-            }
-        }
+        write_section(f, as, SECTION_INIT_ARRAY);
     }
     // Write .eh_frame section (from binary buffer, not instruction array)
     if (as->eh_frame_data_size > 0) {
@@ -4022,17 +4012,7 @@ static int write_object_file(assembler_t *as, const char *filename) {
     // Write .gcc_except_table section
     if (as->except_table_size > 0) {
         fseek(f, except_table_offset, SEEK_SET);
-        for (int i = 0; i < as->num_instructions; i++) {
-            instruction_t *inst = &as->instructions[i];
-            if (inst->section != SECTION_EXCEPT_TABLE) continue;
-
-            if (inst->is_data_byte) {
-                uint8_t byte = inst->instruction & 0xFF;
-                fwrite(&byte, 1, 1, f);
-            } else {
-                fwrite(&inst->instruction, 4, 1, f);
-            }
-        }
+        write_section(f, as, SECTION_EXCEPT_TABLE);
     }
     // BSS has no data to write
 

@@ -301,7 +301,7 @@ static void push_literal(const Lexeme *l, int line)
         g_std < 2002 ? "X3.23-1985: 1 through 160 characters" : rule); \
         if ((n) > 8191) die_at(line, "this %s literal has %d positions, more than 8,191, the most any edition allows (%s)", what, (int)(n), \
         g_std < 2002 ? "X3.23-1985 nonnumeric literals allow 160" : rule); \
-        if ((n) > 160) bp(BP_E20_LONG_LITERAL, line); } while (0)   /* 1985 and 2002 say 160: taken (preservation) */
+        if ((n) > 160 && g_std < 2014) bp(BP_E20_LONG_LITERAL, line); } while (0)   /* 1985 and 2002 say 160: taken (preservation); 2014 allows 8,191 */
     if (l->prefix == 1 && (c == 'x' || c == 'X')) {
         /* Hexadecimal literal X'..' */
         const char *s0 = p + 2, *e = l->s + l->len - 1;

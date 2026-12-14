@@ -7004,3 +7004,48 @@ fills its last page in any case.  Found writing the manual's chapter
 on the Report Writer, where GnuCOBOL's output lacked the line.  Test
 free/rwnextend; GnuCOBOL agrees on the file and keeps LINE-COUNTER at
 0 on such a report (oracles.md).
+
+### 149. WORKING-STORAGE past about 19 MB did not assemble (2026-12-14, fixed)
+
+A program whose data came to about 19 MB stopped at the assembler with
+"Instruction buffer size overflow" and nothing more.  Every item's
+initial value was written as `.byte` lines, eight characters of
+assembly a byte, and each item twice -- in .data, and its image in
+.rodata for CANCEL -- and the assembler keeps a record of some 56
+bytes for each data byte, which an int's range caps near 38 million.
+An 18 MB item took 9.5 seconds to compile; two items of 20 and 100 MB
+made 825 MB of assembly and failed.
+
+`emit_bytes` now writes a run of 32 or more of one byte as `.space N,
+B`, and the assembler holds a `.space` as one record however long
+(tools/assembler ISSUES 15).  The 18 MB program compiles in 0.07
+seconds, and the 120 MB one builds and runs.  Each item is still
+carried twice in the executable (240 MB there); a main program, which
+nothing can CANCEL, would not need its image, which is left for when a
+program wants it.  Found writing the manual's appendix of limits.
+Test free/bigws (a 24 MB item, past the old limit).
+
+### 150. A literal past 160 positions was noted as an extension under 2014 (2026-12-14, fixed)
+
+BP-E20, a literal of more than 160 positions, was given under
+`-warn-extensions` in every edition, though 2014 and 2023 allow 8,191
+and docs/behavior-points.md lists the point for 85 and 2002 alone.
+Both places that give it now ask for an edition before 2014.  The
+warn gate takes `std2014` in a test's name as it took `std2002`; test
+warn/ext-std2014-literal-161, which expects no note.  Found writing
+the manual's appendix of limits.
+
+### 151. A word COBOL 2002 reserved, used as a name, fails where it is used (2026-12-14, open)
+
+Under `-std=2002` and later, an item named `RESUME` (or another word
+COBOL 2002 reserved that is also a statement or clause word) is
+declared without a message, and `MOVE X TO RESUME` is then refused as
+"MOVE needs a receiving item"; `TYPEDEF` as a name is refused as a
+misplaced TYPEDEF clause.  The words COBOL 2014 and 2023 added are
+refused as names under their editions with a message naming the
+annex; 2002's were left unreserved by the comment in user_word
+(ISSUES-43's survey covered the COBOL 85 list).  The choice is the
+user's: reserve 2002's additions under `-std=2002` and later, after a
+survey of the corpora compiled that way, or keep them free and say so.
+Found writing the manual's appendix of reserved words, which describes
+the present behaviour.

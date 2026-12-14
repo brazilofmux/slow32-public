@@ -79,7 +79,7 @@ static void join_concat(void)
         buf[n] = 0;
         int pos = nat ? n / 2 : n;
         if (pos > 8191) die_at(t->line, "a concatenation of %d positions, more than 8,191 (2023 8.8.3.2 rules 2-4)", pos);
-        if (pos > 160) bp(BP_E20_LONG_LITERAL, t->line);
+        if (pos > 160 && g_std < 2014) bp(BP_E20_LONG_LITERAL, t->line);   /* 2014 allows 8,191 */
         Tok *m = &g_tok[w - 1];
         if (m->kind != T_STR) { *m = b; m->line = a.line; m->file = a.file; m->after_comma = a.after_comma; }
         m->kind = T_STR; m->s = (char *)buf; m->len = n; m->nat = (unsigned char)nat; m->boolv = (unsigned char)bl; m->orig = NULL;

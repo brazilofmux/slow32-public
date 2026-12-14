@@ -591,13 +591,30 @@ static void emit_phrases(const Phrases *p, int slot, int on_one)
     emit_label(Lend);
 }
 
+/* Bytes of data: a run of 32 or more of one byte as `.space N, B` (the
+ * spaces of a large item, which as .byte lines made 8 characters of
+ * assembly a byte, and to the assembler a record a byte), the rest as
+ * .byte lines of up to 16. */
 static void emit_bytes(const unsigned char *b, int n)
 {
-    for (int i = 0; i < n; i += 16) {
+    int i = 0;
+    while (i < n) {
+        int r = i + 1;
+        while (r < n && b[r] == b[i]) r++;
+        if (r - i >= 32) { emit("\t.space %d, %d", r - i, b[i]); i = r; continue; }
+        /* a .byte line: up to 16 bytes, stopping before a long run */
         char line[128]; int k = snprintf(line, sizeof line, "\t.byte ");
-        for (int j = i; j < n && j < i + 16; j++)
+        int j = i;
+        for (; j < n && j < i + 16; j++) {
+            if (j > i && b[j] != b[j - 1]) {
+                int e = j + 1;
+                while (e < n && e < j + 32 && b[e] == b[j]) e++;
+                if (e - j >= 32) break;
+            }
             k += snprintf(line + k, sizeof line - (size_t)k, "%s%d", j == i ? "" : ",", b[j]);
+        }
         emit("%s", line);
+        i = j;
     }
 }
 

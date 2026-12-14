@@ -595,7 +595,7 @@ for src in "$HERE/warn"/*.cbl; do
     flag="-fixed"; grep -q "^identification division" "$src" && flag="-free"
     # ext-*: the extensions (class E) under -warn-extensions, not -warn-74
     wflag="-warn-74"; case "$name" in ext-*) wflag="-warn-extensions" ;; esac
-    stdflag=""; case "$name" in *std2002*) stdflag="-std=2002" ;; esac   # a point that exists only under 2002
+    stdflag=""; case "$name" in *std2002*) stdflag="-std=2002" ;; *std2014*) stdflag="-std=2014" ;; esac   # a point that exists only under 2002, or not under 2014
     case "$name" in *-mf-*|mf-*|ext-mf*) stdflag="$stdflag -dialect=mf" ;; esac   # a dialect point (class D)
     # flag14-*: >>FLAG-14's warnings (2023 7.3.15), [F14-OPTION] ids, the
     # directive in the source turning them on -- no flag, no silent run

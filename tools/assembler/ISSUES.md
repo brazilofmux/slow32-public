@@ -144,3 +144,15 @@ Deferred by the user: correct decimal-to-binary conversion would add a
 good deal to both assemblers, and the compilers do not need it.  If it
 is done, both assemblers get it together, held to each other by
 `run-as-differential.sh`.
+
+### 15. A `.space` cost a record a byte (fixed 2026-12-14)
+
+`.space N[, FILL]` made N records of the instruction array, each some
+56 bytes, so a few tens of megabytes of data passed the array's int
+bound and the assembler stopped with "Instruction buffer size
+overflow" (cobol ISSUES 149: a COBOL program's large WORKING-STORAGE).
+A `.space` is now one record carrying its length (`run`); the
+writers, five copies of one loop, are one function, `write_section`,
+which writes a run in blocks.  Records added when the array grows are
+zeroed, as calloc gave the first ones.  Every `.s` in the tree that
+assembles -- 8,656 files -- makes the same object bytes as before.

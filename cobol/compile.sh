@@ -1,6 +1,6 @@
 #!/bin/bash
 # compile.sh -- COBOL source(s), C source(s) and objects to a SLOW-32 executable.
-#   ./compile.sh [-free|-fixed] [-std=85|-std=2002|-std=2014|-std=2023] [-dialect=mf] [-dialect=gnucobol] [-fixed-columns=bytes] [-fbinary-byteorder=native] [-fprofile-lines] [-D name=value]... main.cbl [sub.cbl ...] [x.c ...] [x.s32o ...] [-I dir]... [-o prog.s32x]
+#   ./compile.sh [-free|-fixed] [-std=85|-std=2002|-std=2014|-std=2023] [-dialect=mf] [-dialect=gnucobol] [-warn-74] [-warn-extensions] [-fixed-columns=bytes] [-fbinary-byteorder=native] [-fprofile-lines] [-D name=value]... main.cbl [sub.cbl ...] [x.c ...] [x.s32o ...] [-I dir]... [-o prog.s32x]
 # The first .cbl is the main program; further .cbl are subprogram
 # modules (-m); .c files are built by the SLOW-32 C toolchain, which is
 # how dateutil.c joins gl030 (docs/lowering.md: one convention, the C
@@ -15,7 +15,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         -free|-fixed) fmt="$1" ;;
         -std=*) std="$1" ;;
-        -fixed-columns=*|-fbinary-byteorder=*|-fcomp1=*|-fno-hot-arith|-fno-loop-reg|-fno-avail-reg|-fno-native-items|-fnumproc=*|-fno-hir|-fprofile-lines|-dialect=*) cols="$cols $1" ;;
+        -fixed-columns=*|-fbinary-byteorder=*|-fcomp1=*|-fno-hot-arith|-fno-loop-reg|-fno-avail-reg|-fno-native-items|-fnumproc=*|-fno-hir|-fprofile-lines|-dialect=*|-warn-74|-warn-extensions) cols="$cols $1" ;;
         -o) out="$2"; shift ;;
         -D) cols="$cols -D $2"; shift ;;               # a >>DEFINE ... PARAMETER value
         -D*) cols="$cols $1" ;;
