@@ -6936,3 +6936,33 @@ under each -std, against the three editions' tables of contents found
 it the only one taken early, TRIM aside (BP-E27, an extension by
 ruling).  Test 2002/localedate moved to tests/2014;
 bad/std2002-locale-time-secs.
+
+### 146. A LINAGE file's records were a line higher than the text puts them (2026-12-14, fixed)
+
+LINAGE-COUNTER is the line of the page body the device stands on, 1
+at OPEN (2023 13.18.34.4 rule 7); AFTER n moves the device n lines and
+then presents the record, and a WRITE with no ADVANCING phrase is
+AFTER 1 (14.9.51.4 rule 25).  The runtime laid LINAGE files out as
+GnuCOBOL does: AFTER n wrote n-1 blank lines and the record, a line
+higher than the counter said, and no phrase was BEFORE 1.  So the first
+AFTER 1 after OPEN printed on the body's first line with the counter
+at 2, and a heading written AFTER PAGE after BEFORE writes landed on
+the next page's top margin.  Found writing the manual's chapter on
+sequential files.
+
+The device is now a printer's, as a print file's has been since
+ISSUES-46: a record's newline is written when the device next moves,
+a record on a line already printed is an overprint after a carriage
+return, and records go out without their trailing spaces (GnuCOBOL 4
+also trims them now), so a record of spaces leaves no ink.  The
+compiler passes an explicit zero count as -2, which no ADVANCING
+phrase (0) had shadowed.
+
+CCVS-85 is the witness: SQ201M and SQ208M-SQ210M say on their pages
+where each line must fall, and every one of their claims holds now --
+among them SQ209M's AFTER test, 39 detail lines on its first page and
+the end-of-page line second on the next, which GnuCOBOL's layout
+fills with 40.  Their tallies, which look only at the counter, are
+unchanged (SQ: 84 programs match).  Tests free/linage (GnuCOBOL's
+layout in linage.oracle-expected) and 2023/stmts2023 changed; neither
+the Open Systems programs nor majesty use LINAGE.

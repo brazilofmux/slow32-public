@@ -3,7 +3,10 @@ program-id. linage.
 *> FD LINAGE: the logical page of a print file -- LINES, FOOTING, TOP,
 *> BOTTOM -- the LINAGE-COUNTER register, page overflow, ADVANCING PAGE,
 *> and WRITE ... [NOT] AT END-OF-PAGE (EOP).  The page bytes are the
-*> ones GnuCOBOL writes (docs/dialect.md); the file is read back below.
+*> 2023 text's (cobol ISSUES-146): the device starts on the body's first
+*> line, so the first AFTER 1 lands on its second; "before" overprints
+*> "two".  GnuCOBOL's, a line higher, are in linage.oracle-expected
+*> (docs/oracles.md).  The file is read back below.
 environment division.
 input-output section.
 file-control.

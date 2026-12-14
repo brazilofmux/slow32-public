@@ -384,8 +384,16 @@ footing line f, or that would go past the page body, raises the
 end-of-page condition, and its `AT END-OF-PAGE` phrase runs; a `WRITE`
 past the end of the body goes on to the next page first.  A program
 uses the phrase to print its footings and the next page's headings.
-In a `LINAGE` file a `WRITE` without `ADVANCING` is `BEFORE ADVANCING 1
-LINE`, and records are written with their trailing spaces.
+After `OPEN` the device stands on the first line of the body, so a
+first `WRITE ... AFTER ADVANCING 1 LINE`, or a first `WRITE` with no
+phrase, prints on the second.  Records are written as on any print
+file: without their trailing spaces, and over a line already printed
+after a carriage return.
+
+GnuCOBOL lays a `LINAGE` file out one line higher than this: its `AFTER
+n` writes the record after n-1 lines, and a `WRITE` with no phrase is
+its `BEFORE 1`.  The layout here is the standard's, and the one the
+CCVS-85 test programs require.
 
 ```{.cobol .run}
        IDENTIFICATION DIVISION.
@@ -435,23 +443,25 @@ LINE`, and records are written with their trailing spaces.
 END OF PAGE AFTER 03
 END OF PAGE AFTER 04
 01 |        |
-02 |01      |
-03 |02      |
-04 |03      |
-05 |04      |
+02 |        |
+03 |01      |
+04 |02      |
+05 |03      |
 06 |        |
 07 |        |
-08 |05      |
-09 |06      |
+08 |04      |
+09 |05      |
+10 |06      |
 ```
 
 Each page here is six lines: a blank line at the top, four lines of
-body, and a blank line at the bottom.  After item 3 is written on
-line 3 of the body, the device stands on line 4, the footing, and
-the end-of-page condition is raised.  Item 4 fills the body, so its
-`WRITE` raises the condition too, and item 5 begins the next page.
-The second page's bottom margin is not written, as the file is closed
-before the page is finished.
+body, and a blank line at the bottom.  The device starts on line 1 of
+the body, so item 1, written after advancing one line, is on line 2.
+Item 3 is written on line 4, the footing, which raises the end-of-page
+condition.  Item 4 would go past the body: that is the end of the page
+too, and the device moves to the next page, where item 4 is written on
+the first line of the body.  The second page's bottom margin is not
+written, as the file is closed before the page is finished.
 
 ## Other forms
 

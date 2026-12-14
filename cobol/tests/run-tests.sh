@@ -681,6 +681,12 @@ elif [ -d "$CCVS_TREE" ]; then
     fi
     if [ -z "$bpd" ]; then report "ccvs/both-paths" 0 "$bpn reports and outputs identical with -fno-hot-arith"
     else report "ccvs/both-paths" 1 "$bpd"; fi
+    # SQ201M and SQ208M-SQ210M print where each LINAGE page's lines must
+    # fall; the tallies look only at LINAGE-COUNTER (ISSUES-146)
+    if [ -n "$cd1" ] && command -v python3 >/dev/null 2>&1; then
+        if lay="$(python3 "$HERE/sq-linage-layout.py" "$cd1/SQ")"; then report "ccvs/sq-linage-layout" 0 "$(echo "$lay" | tail -1)"
+        else report "ccvs/sq-linage-layout" 1 "$(echo "$lay" | tail -1): $(echo "$lay" | head -1)"; fi
+    fi
     rm -rf "$cd1" "$cd2"
     # SQ101M's 57 tests are the suite's visual inspection of WRITE
     # ADVANCING; the program states where every line must land, so the

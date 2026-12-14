@@ -536,13 +536,18 @@ given, because majesty's `.prn` oracles were produced under it.
 - **`FD ... LINAGE IS n [LINES] [WITH FOOTING AT f] [LINES AT TOP t]
   [LINES AT BOTTOM b]`** (integers or integer items, taken at OPEN and
   at each new page) makes the file a print file with a logical page,
-  laid out as GnuCOBOL lays it (fileio.c): a WRITE AFTER n LINES adds n
-  to `LINAGE-COUNTER` and n-1 blank lines before the record, BEFORE n
-  the same after it, no ADVANCING is BEFORE 1; past the last line the
-  page is filled, the bottom and next top margins written, and the
-  counter starts at 1; ADVANCING PAGE does the same at once; the
-  record is written whole, trailing spaces kept. `LINAGE-COUNTER [OF
-  file]` reads the counter (1 at OPEN). `WRITE ... [NOT] [AT]
+  laid out as the 2023 text says (cobol ISSUES-146; it was GnuCOBOL's
+  layout, a line higher, until 2026-12-14): `LINAGE-COUNTER [OF file]`
+  is the line of the page body the device stands on, 1 at OPEN; a
+  WRITE AFTER n LINES moves the device n lines and presents the record
+  there, BEFORE n presents it where the device stands and then moves,
+  no ADVANCING is AFTER 1 (14.9.51.4 rule 25); a move past the body's
+  last line fills the page, writes the bottom and next top margins and
+  puts the device on the next body's first line (the counter 1);
+  ADVANCING PAGE does the same at once.  A record presented on a line
+  already printed is an overprint, after a carriage return, as on a
+  print file; records are written without their trailing spaces, so a
+  record of spaces leaves no ink. `WRITE ... [NOT] [AT]
   END-OF-PAGE` (or `EOP`) sees the footing reached or the page
   overflowed by that WRITE.
 - **Report Writer, the page half at 85 width** (Stage 32): report

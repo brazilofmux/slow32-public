@@ -4053,12 +4053,19 @@ static __attribute__((noinline)) int cob_read_rest(cob_file *f)
 
 /* ---- LINAGE: the logical page of a print file ------------------------- */
 /* The page is lin_top blank lines, lin_lines lines the records go on, and
- * lin_bot blank lines; LINAGE-COUNTER is the line the device stands on.
- * The steps below are GnuCOBOL's (fileio.c, cob_linage_write_opt), so the
- * bytes and the counter agree with the oracle: a WRITE AFTER n LINES adds
- * n to the counter and n-1 blank lines before the record; past the last
- * line it fills the page, the bottom and the next top and starts at 1;
- * END-OF-PAGE is the footing reached or the page overflowed. */
+ * lin_bot blank lines.  LINAGE-COUNTER is the line of the page body the
+ * device stands on (2023 13.18.34.4 rule 7): 1 at OPEN, on the first line
+ * of the body.  The device is a printer's (cobol ISSUES-146): AFTER n
+ * moves it n lines and presents the record there, BEFORE n presents the
+ * record where it stands and then moves it, and no ADVANCING phrase is
+ * AFTER 1 (14.9.51.4 rule 25).  A move that would leave the page body
+ * repositions the device on the first line of the next logical page
+ * (rule 26a: the overflow, EC-I-O-EOP-OVERFLOW); a WRITE that leaves it
+ * in the footing area is the footing condition (rule 26b, EC-I-O-EOP).
+ * A record's newline is written when the device next moves, so a record
+ * presented on a line already printed is an overprint, written after a
+ * carriage return, as on a print file.  pr_state is 3 while the line the
+ * device stands on has ink, else 0 (cob_close ends the line). */
 
 static unsigned lin_value(cob_file *f, int which)
 {
@@ -4085,25 +4092,40 @@ static void lin_values(cob_file *f)
 
 static void lin_newlines(cob_file *f, unsigned n) { FILE *fp = (FILE *)f->fp; for (unsigned i = 0; i < n; i++) fputc('\n', fp); f->fpos += n; }
 
-static void lin_new_page(cob_file *f, unsigned from)
+/* the device n lines down the page body, n not past its end */
+static void lin_move(cob_file *f, unsigned n)
 {
-    if (from < f->lin_lines) lin_newlines(f, f->lin_lines - from);
+    if (!n) return;
+    lin_newlines(f, n);                         /* with ink, the first ends the line printed */
+    f->lin_counter += n;
+    f->pr_state = 0;
+}
+
+/* the device on the first line of the next logical page: the rest of this
+ * page's body, its bottom margin, the next one's top (its values taken
+ * now, rule 6b) */
+static void lin_new_page(cob_file *f)
+{
+    unsigned at = f->lin_counter + (f->pr_state ? 1 : 0);   /* the first line not yet ended */
+    if (f->pr_state) lin_newlines(f, 1);
+    if (at <= f->lin_lines) lin_newlines(f, f->lin_lines - at + 1);
     lin_newlines(f, f->lin_bot);
     lin_values(f);
     lin_newlines(f, f->lin_top);
     f->lin_counter = 1;
+    f->pr_state = 0;
 }
 
-/* ADVANCING n LINES on a LINAGE file, before or after the record */
-static void lin_lines_opt(cob_file *f, unsigned n)
+/* ADVANCING n LINES: within the body, or the overflow */
+static void lin_advance(cob_file *f, unsigned n)
 {
-    unsigned was = f->lin_counter;
-    f->lin_counter += n;
-    if (f->lin_foot && f->lin_counter >= f->lin_foot && f->lin_counter <= f->lin_lines) f->lin_eop |= 1;
-    if (f->lin_counter > f->lin_lines) { f->lin_eop |= 2; lin_new_page(f, was); }
-    else if (n > 1) lin_newlines(f, n - 1);
+    if (f->lin_counter + n > f->lin_lines) { f->lin_eop |= 2; lin_new_page(f); }
+    else lin_move(f, n);
 }
 
+/* before: the AFTER phrase's count, after: the BEFORE phrase's; -1 PAGE,
+ * -2 zero lines, 0 the phrase absent; both 0, no ADVANCING phrase */
+static inline unsigned ls_trim(const char *rec, unsigned n);
 static int lin_write(cob_file *f, int before, int after)
 {
     FILE *fp = (FILE *)f->fp;
@@ -4111,21 +4133,24 @@ static int lin_write(cob_file *f, int before, int after)
     unsigned n = f->recsize;
     f->lin_eop = 0;
     if (f->lin_needs_top & 2) { f->lin_eop = 4; f->lin_counter = 0; f->last_len = 0; return file_result(f, "00", ""); }   /* EC-I-O-LINAGE: until the file is closed */
-    if (f->lin_needs_top & 1) { lin_newlines(f, f->lin_top); f->lin_needs_top &= ~1u; }
-    if (before == 0 && after == 0) after = 1;               /* no ADVANCING phrase: BEFORE ADVANCING 1 */
-    /* a record's own newline is one line of movement: the BEFORE phrase's
-     * first line, or the AFTER phrase's.  After a WRITE whose BEFORE took
-     * it, an AFTER n is n whole lines (pr_state, the print file's cursor,
-     * says so for a LINAGE file; found with 2023's BEFORE and AFTER
-     * together, which puts both on one record) */
-    if (before < 0) lin_new_page(f, f->lin_counter);       /* AFTER ADVANCING PAGE */
-    else if (before > 0) { if (f->pr_state) lin_newlines(f, 1); lin_lines_opt(f, (unsigned)before); }
-    f->pr_state = 0;
-    /* the whole record, trailing spaces included (GnuCOBOL keeps them on a LINAGE file) */
-    if (fwrite(rec, 1, n, fp) != n) return file_result(f, write_fail_st(), "write failed");
-    fputc('\n', fp); f->fpos += n + 1;
-    if (after < 0) lin_new_page(f, f->lin_counter);        /* BEFORE ADVANCING PAGE */
-    else if (after > 0) { lin_lines_opt(f, (unsigned)after); f->pr_state = 1; }
+    if (f->lin_needs_top & 1) { lin_newlines(f, f->lin_top); f->lin_needs_top &= ~1u; f->pr_state = 0; }
+    if (before == 0 && after == 0) before = 1;              /* no ADVANCING phrase: AFTER ADVANCING 1 LINE */
+    if (before == -1) lin_new_page(f);                      /* AFTER ADVANCING PAGE */
+    else if (before > 0) lin_advance(f, (unsigned)before);
+    /* the record without its trailing spaces, as on any line sequential
+     * file: a record of spaces puts no ink on the line, and nothing written
+     * over it is an overprint (SQ201M prints a message BEFORE 1 on the line
+     * of the blank it wrote AFTER 1) */
+    n = ls_trim(rec, n);
+    if (n) {
+        if (f->pr_state) { fputc('\r', fp); f->fpos++; }  /* a line already printed: the record over it */
+        if (fwrite(rec, 1, n, fp) != n) return file_result(f, write_fail_st(), "write failed");
+        f->fpos += n;
+        f->pr_state = 3;
+    }
+    if (after == -1) lin_new_page(f);                       /* BEFORE ADVANCING PAGE */
+    else if (after > 0) lin_advance(f, (unsigned)after);
+    if (f->lin_foot && !(f->lin_eop & 2) && f->lin_counter >= f->lin_foot && f->lin_counter <= f->lin_lines) f->lin_eop |= 1;
     f->last_len = 0;
     return file_result(f, "00", "");
 }

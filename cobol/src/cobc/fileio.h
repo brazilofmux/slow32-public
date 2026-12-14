@@ -417,7 +417,8 @@ static void parse_write(void)
         if (n.kind == O_NUM) {
             long v = (long)numlit_int(&n.num);
             /* the runtime's counts are the newlines beyond the record's own; PAGE is -1, ZERO lines -2 (no advance at all) */
-            if (f->linage) { if (after_kw) before = (int)v; else after = (int)v; }
+            /* a LINAGE file takes the counts themselves, zero lines -2 (0 is the phrase absent) */
+            if (f->linage) { int c = v ? (int)v : -2; if (after_kw) before = c; else after = c; }
             else if (after_kw) before = v ? (int)v - 1 : -2; else after = v ? (int)v - 1 : -2;
         }
         else if (n.kind == O_REF && is_int_item(n.ref.sym)) dyn = 1;
@@ -441,7 +442,7 @@ advancing_done:;
         if (m.kind != O_NUM) die_at(m.line, "WRITE with both BEFORE and AFTER ADVANCING: the counts are integer literals here");
         long v = (long)numlit_int(&m.num);
         accept_word("line"); accept_word("lines");
-        if (f->linage) { if (second_after) before = (int)v; else after = (int)v; }
+        if (f->linage) { int c = v ? (int)v : -2; if (second_after) before = c; else after = c; }
         else {
             /* the print file: the AFTER phrase's count by the usual encoding, the BEFORE's aside */
             int aft = second_after ? (int)v : (after >= 0 ? after + 1 : 0), bef = second_after ? (after >= 0 ? after + 1 : 0) : (int)v;
@@ -464,7 +465,8 @@ advancing_done:;
      * cobol ISSUES-44) */
     if (adv && f->org == COB_ORG_SEQ && !f->org_given && !f->varying) f->org = COB_ORG_LINESEQ;
     /* (a LINAGE file took the line counts themselves above, not n-1: AFTER n
-     * in r4, BEFORE n in r5, -1 for PAGE, 0/0 for no ADVANCING) */
+     * in r4, BEFORE n in r5, -1 for PAGE, -2 for zero lines, 0/0 for no
+     * ADVANCING) */
     int keyed_org = f->org == COB_ORG_INDEXED || f->org == COB_ORG_RELATIVE;
     if (keyed_org && adv) die_at(rec.line, "ADVANCING is not valid on an %s file", f->org == COB_ORG_INDEXED ? "INDEXED" : "RELATIVE");
     if (!keyed_org && at_word("invalid")) die_at(cur()->line, "INVALID KEY needs an INDEXED or RELATIVE file");
@@ -474,6 +476,7 @@ advancing_done:;
         /* the runtime's counts are n-1, and zero lines is -2: a zero in the
          * item must not become -1, which is PAGE (SQ101M's LONG-ZERO) */
         if (!f->linage) { emit("\tseq r2, r1, r0"); emit("\taddi r1, r1, -1"); emit("\tsub r1, r1, r2"); }
+        else { emit("\tseq r2, r1, r0"); emit("\tadd r2, r2, r2"); emit("\tsub r1, r1, r2"); }   /* zero lines: -2 */
         emit("\tstw sp+%d, r1", SLOT_C);
         emit_file_addr("r3", f);
         if (after_kw) { emit("\tldw r4, sp+%d", SLOT_C); emit_li("r5", 0); }
