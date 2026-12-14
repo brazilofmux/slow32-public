@@ -38,7 +38,8 @@ the same exit status.  Three things are excepted:
 
 - what the specification calls **Unspecified**, which no program may
   depend on: whether an access between two regions faults, for one
-  (the reference faults; a faster engine need not check);
+  (the reference and slow32-fast fault; the DBT faults below the stack
+  but a few KB later at most; qemu does not check);
 - the host's own lines: a banner, statistics, and anything else the
   engine says of itself;
 - the wording of a fault's diagnostic.  The kind of fault, and the
@@ -142,8 +143,11 @@ and each piece chained straight to the next.  The translation returns
 to the DBT itself only at YIELD, HALT, DEBUG or a fault, which is
 where the host interface is serviced; SLOW-32 has no interrupts, so a
 piece never has to stop in its middle.  It checks every access
-against the regions, as the specification requires, and does not
-check the gaps between them.
+against the regions, as the specification requires.  The gap below
+the stack it maps inaccessible, in host pages, so that a stack
+overflow faults there as on the reference, at no cost per
+instruction; the few KB at either end that do not fill a host page
+go unchecked.
 
 It also runs some library routines as the host's own, found by their
 names in the executable's symbol table: `memcpy`, `memset`, `memmove`,

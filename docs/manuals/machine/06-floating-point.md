@@ -244,10 +244,56 @@ In each name the destination comes first: `fcvt.w.d` makes a word
 from a double.
 
 A conversion to an integer truncates toward zero, as C's cast does:
-−2.75 becomes −2.  The result for a NaN, or for a value outside the
-integer type's range, is not defined by the machine; the engines give
-what their host processors give, and those disagree.  A program that
-may meet such a value tests it first.
+−2.75 becomes −2.  A value past the integer type's range gives the
+nearest end of the range, and a NaN gives 0:
+
+```{.asm .run}
+        .text
+        .globl  main
+main:
+        addi    sp, sp, -16
+        stw     sp+0, lr
+        lui     r2, %hi(vals)
+        addi    r2, r2, %lo(vals)
+        ldw     r10, r2+0           # 1e10
+        ldw     r11, r2+4
+        fcvt.w.d r4, r10            # past the top: 0x7FFFFFFF
+        ldw     r12, r2+8           # -1.0
+        ldw     r13, r2+12
+        fcvt.wu.d r5, r12           # below an unsigned word: 0
+        ldw     r14, r2+16          # a NaN
+        ldw     r15, r2+20
+        fcvt.w.d r6, r14            # 0
+        ldw     r16, r2+24          # -1e30
+        ldw     r17, r2+28
+        fcvt.l.d r8, r16            # the lowest 64-bit integer
+        add     r7, r9, r0          # printed high word first
+        lui     r3, %hi(fmt)
+        addi    r3, r3, %lo(fmt)
+        jal     r31, printf
+        addi    r1, r0, 0
+        ldw     lr, sp+0
+        addi    sp, sp, 16
+        jalr    r0, r31, 0
+
+        .section .rodata
+vals:   .quad   0x4202A05F20000000  # 1e10
+        .quad   0xBFF0000000000000  # -1.0
+        .quad   0x7FF8000000000000  # a NaN
+        .quad   0xC6293E5939A08CEA  # -1e30
+fmt:    .asciz  "%08x %08x %08x %08x%08x\n"
+```
+```{.output}
+7fffffff 00000000 00000000 8000000000000000
+```
+
+This is what AArch64's conversion instructions do, and what Java's
+casts and WebAssembly's saturating conversions do; an engine on an
+x86-64 host corrects what that host's instruction gives.  Until
+December 2026 these results were not defined, and each engine gave
+its host's.  C leaves an out-of-range conversion undefined, so a C
+program cannot count on them; assembly language and the other
+languages' run times can.
 
 A conversion to floating point rounds to nearest, ties to even, when
 the value has more bits than the format holds: 16,777,217 is

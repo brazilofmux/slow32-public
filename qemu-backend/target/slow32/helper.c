@@ -10,6 +10,7 @@
 #include "accel/tcg/probe.h"
 #include "system/runstate.h"
 #include "qemu/log.h"
+#include "s32_fcvt.h"
 
 void HELPER(slow32_debug)(CPUSlow32State *env, uint32_t value)
 {
@@ -331,8 +332,8 @@ void HELPER(slow32_fp_op)(CPUSlow32State *env, uint32_t raw)
     case 0x58: { float a, b; memcpy(&a, &r[rs1], 4); memcpy(&b, &r[rs2], 4); r[rd] = (a == b) ? 1 : 0; break; }
     case 0x59: { float a, b; memcpy(&a, &r[rs1], 4); memcpy(&b, &r[rs2], 4); r[rd] = (a < b) ? 1 : 0; break; }
     case 0x5A: { float a, b; memcpy(&a, &r[rs1], 4); memcpy(&b, &r[rs2], 4); r[rd] = (a <= b) ? 1 : 0; break; }
-    case 0x5B: { float a; memcpy(&a, &r[rs1], 4); r[rd] = (uint32_t)(int32_t)a; break; }
-    case 0x5C: { float a; memcpy(&a, &r[rs1], 4); r[rd] = (uint32_t)a; break; }
+    case 0x5B: { float a; memcpy(&a, &r[rs1], 4); r[rd] = (uint32_t)s32_fcvt_w(a); break; }
+    case 0x5C: { float a; memcpy(&a, &r[rs1], 4); r[rd] = s32_fcvt_wu(a); break; }
     case 0x5D: { float res = (float)(int32_t)r[rs1]; memcpy(&r[rd], &res, 4); break; }
     case 0x5E: { float res = (float)r[rs1]; memcpy(&r[rd], &res, 4); break; }
     case 0x5F: r[rd] = r[rs1] ^ 0x80000000u; break;
@@ -347,8 +348,8 @@ void HELPER(slow32_fp_op)(CPUSlow32State *env, uint32_t raw)
     case 0x66: { double a, b; qemu_load_f64(env, rs1, &a); qemu_load_f64(env, rs2, &b); r[rd] = (a == b) ? 1 : 0; break; }
     case 0x67: { double a, b; qemu_load_f64(env, rs1, &a); qemu_load_f64(env, rs2, &b); r[rd] = (a < b) ? 1 : 0; break; }
     case 0x68: { double a, b; qemu_load_f64(env, rs1, &a); qemu_load_f64(env, rs2, &b); r[rd] = (a <= b) ? 1 : 0; break; }
-    case 0x69: { double a; qemu_load_f64(env, rs1, &a); r[rd] = (uint32_t)(int32_t)a; break; }
-    case 0x6A: { double a; qemu_load_f64(env, rs1, &a); r[rd] = (uint32_t)a; break; }
+    case 0x69: { double a; qemu_load_f64(env, rs1, &a); r[rd] = (uint32_t)s32_fcvt_w(a); break; }
+    case 0x6A: { double a; qemu_load_f64(env, rs1, &a); r[rd] = s32_fcvt_wu(a); break; }
     case 0x6B: qemu_store_f64(env, rd, (double)(int32_t)r[rs1]); break;
     case 0x6C: qemu_store_f64(env, rd, (double)r[rs1]); break;
     case 0x6D: { float a; memcpy(&a, &r[rs1], 4); qemu_store_f64(env, rd, (double)a); break; }
@@ -357,12 +358,12 @@ void HELPER(slow32_fp_op)(CPUSlow32State *env, uint32_t raw)
     case 0x70: r[rd] = r[rs1]; r[rd + 1] = r[rs1 + 1] & 0x7FFFFFFFu; break;
 
     /* float <-> int64 */
-    case 0x71: { float a; memcpy(&a, &r[rs1], 4); int64_t v = (int64_t)a; r[rd] = (uint32_t)v; r[rd+1] = (uint32_t)((uint64_t)v >> 32); break; }
-    case 0x72: { float a; memcpy(&a, &r[rs1], 4); uint64_t v = (uint64_t)a; r[rd] = (uint32_t)v; r[rd+1] = (uint32_t)(v >> 32); break; }
+    case 0x71: { float a; memcpy(&a, &r[rs1], 4); int64_t v = s32_fcvt_l(a); r[rd] = (uint32_t)v; r[rd+1] = (uint32_t)((uint64_t)v >> 32); break; }
+    case 0x72: { float a; memcpy(&a, &r[rs1], 4); uint64_t v = s32_fcvt_lu(a); r[rd] = (uint32_t)v; r[rd+1] = (uint32_t)(v >> 32); break; }
     case 0x73: { int64_t v = (int64_t)(((uint64_t)r[rs1+1] << 32) | r[rs1]); float res = (float)v; memcpy(&r[rd], &res, 4); break; }
     case 0x74: { uint64_t v = ((uint64_t)r[rs1+1] << 32) | r[rs1]; float res = (float)v; memcpy(&r[rd], &res, 4); break; }
-    case 0x75: { double a; qemu_load_f64(env, rs1, &a); int64_t v = (int64_t)a; r[rd] = (uint32_t)v; r[rd+1] = (uint32_t)((uint64_t)v >> 32); break; }
-    case 0x76: { double a; qemu_load_f64(env, rs1, &a); uint64_t v = (uint64_t)a; r[rd] = (uint32_t)v; r[rd+1] = (uint32_t)(v >> 32); break; }
+    case 0x75: { double a; qemu_load_f64(env, rs1, &a); int64_t v = s32_fcvt_l(a); r[rd] = (uint32_t)v; r[rd+1] = (uint32_t)((uint64_t)v >> 32); break; }
+    case 0x76: { double a; qemu_load_f64(env, rs1, &a); uint64_t v = s32_fcvt_lu(a); r[rd] = (uint32_t)v; r[rd+1] = (uint32_t)(v >> 32); break; }
     case 0x77: { int64_t v = (int64_t)(((uint64_t)r[rs1+1] << 32) | r[rs1]); qemu_store_f64(env, rd, (double)v); break; }
     case 0x78: { uint64_t v = ((uint64_t)r[rs1+1] << 32) | r[rs1]; qemu_store_f64(env, rd, (double)v); break; }
     }

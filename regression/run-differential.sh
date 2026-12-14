@@ -293,7 +293,10 @@ run_test() {
         cmp_rc="$(echo "$spec" | cut -d'|' -f3)"
 
         if [ "$name" = "qemu" ] && [ -f "$test_path/skip_qemu" ]; then
-            details="$details [qemu: skipped, no guest surface]"
+            # the file's first line says why; empty, the tube tests' reason
+            local why
+            why="$(head -n 1 "$test_path/skip_qemu")"
+            details="$details [qemu: skipped, ${why:-no guest surface}]"
             continue
         fi
 

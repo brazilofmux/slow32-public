@@ -575,8 +575,9 @@ cd ~/slow-32/regression && ./run-pli-sanitize.sh && ./run-memcheck.sh pli
 
 # And random MACHINE CODE, below every compiler: isafuzz.py generates SLOW-32
 # assembly with every Unspecified case of docs/SPEC.md avoided by construction
-# (masked memory, NaNs canonicalized, safe conversion operands, labelled jump
-# targets) and requires slow32-fast, the DBT in seven modes and qemu to print
+# (masked memory, NaNs canonicalized, labelled jump targets; since
+# 2026-12-14 conversions take any operand, their results being defined)
+# and requires slow32-fast, the DBT in seven modes and qemu to print
 # what the reference interpreter prints.  Compilers have habits; this reaches
 # what none of them emits.  Its first run (2026-10-27) found the qemu
 # translator sign-extending SLTIU's immediate.  ~4,000 programs/min x 10 runs.

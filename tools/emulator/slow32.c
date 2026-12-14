@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../common/s32_fcvt.h"
 #include <stdbool.h>
 #include <getopt.h>
 #include <time.h>
@@ -833,13 +834,13 @@ void cpu_step(cpu_state_t *cpu) {
         case OP_FCVT_W_S: {
             float a;
             memcpy(&a, &cpu->regs[inst.rs1], 4);
-            cpu->regs[inst.rd] = (uint32_t)(int32_t)a;
+            cpu->regs[inst.rd] = (uint32_t)s32_fcvt_w(a);
             break;
         }
         case OP_FCVT_WU_S: {
             float a;
             memcpy(&a, &cpu->regs[inst.rs1], 4);
-            cpu->regs[inst.rd] = (uint32_t)a;
+            cpu->regs[inst.rd] = s32_fcvt_wu(a);
             break;
         }
         case OP_FCVT_S_W: {
@@ -950,13 +951,13 @@ void cpu_step(cpu_state_t *cpu) {
         case OP_FCVT_W_D: {
             double a;
             LOAD_F64(inst.rs1, a);
-            cpu->regs[inst.rd] = (uint32_t)(int32_t)a;
+            cpu->regs[inst.rd] = (uint32_t)s32_fcvt_w(a);
             break;
         }
         case OP_FCVT_WU_D: {
             double a;
             LOAD_F64(inst.rs1, a);
-            cpu->regs[inst.rd] = (uint32_t)a;
+            cpu->regs[inst.rd] = s32_fcvt_wu(a);
             break;
         }
         case OP_FCVT_D_W: {
@@ -998,7 +999,7 @@ void cpu_step(cpu_state_t *cpu) {
         case OP_FCVT_L_S: {
             float a;
             memcpy(&a, &cpu->regs[inst.rs1], 4);
-            int64_t r = (int64_t)a;
+            int64_t r = s32_fcvt_l(a);
             cpu->regs[inst.rd] = (uint32_t)r;
             cpu->regs[inst.rd + 1] = (uint32_t)((uint64_t)r >> 32);
             break;
@@ -1006,7 +1007,7 @@ void cpu_step(cpu_state_t *cpu) {
         case OP_FCVT_LU_S: {
             float a;
             memcpy(&a, &cpu->regs[inst.rs1], 4);
-            uint64_t r = (uint64_t)a;
+            uint64_t r = s32_fcvt_lu(a);
             cpu->regs[inst.rd] = (uint32_t)r;
             cpu->regs[inst.rd + 1] = (uint32_t)(r >> 32);
             break;
@@ -1026,7 +1027,7 @@ void cpu_step(cpu_state_t *cpu) {
         case OP_FCVT_L_D: {
             double a;
             LOAD_F64(inst.rs1, a);
-            int64_t r = (int64_t)a;
+            int64_t r = s32_fcvt_l(a);
             cpu->regs[inst.rd] = (uint32_t)r;
             cpu->regs[inst.rd + 1] = (uint32_t)((uint64_t)r >> 32);
             break;
@@ -1034,7 +1035,7 @@ void cpu_step(cpu_state_t *cpu) {
         case OP_FCVT_LU_D: {
             double a;
             LOAD_F64(inst.rs1, a);
-            uint64_t r = (uint64_t)a;
+            uint64_t r = s32_fcvt_lu(a);
             cpu->regs[inst.rd] = (uint32_t)r;
             cpu->regs[inst.rd + 1] = (uint32_t)(r >> 32);
             break;

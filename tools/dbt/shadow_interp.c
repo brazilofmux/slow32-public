@@ -13,6 +13,7 @@
 
 #include "shadow_interp.h"
 #include "translate.h"      // decode_instruction, OP_* constants
+#include "../../common/s32_fcvt.h"
 
 bool paranoid_mode = false;
 bool paranoid_lite_mode = false;
@@ -449,11 +450,11 @@ static bool shadow_step(shadow_state_t *s) {
     }
     case 0x5B: { // FCVT.W.S
         float a; memcpy(&a, &r[rs1], 4);
-        r[rd] = (uint32_t)(int32_t)a; break;
+        r[rd] = (uint32_t)s32_fcvt_w(a); break;
     }
     case 0x5C: { // FCVT.WU.S
         float a; memcpy(&a, &r[rs1], 4);
-        r[rd] = (uint32_t)a; break;
+        r[rd] = s32_fcvt_wu(a); break;
     }
     case 0x5D: { // FCVT.S.W
         float res = (float)(int32_t)r[rs1];
@@ -515,11 +516,11 @@ static bool shadow_step(shadow_state_t *s) {
     }
     case 0x69: { // FCVT.W.D
         double a; SHADOW_LOAD_F64(rs1, a);
-        r[rd] = (uint32_t)(int32_t)a; break;
+        r[rd] = (uint32_t)s32_fcvt_w(a); break;
     }
     case 0x6A: { // FCVT.WU.D
         double a; SHADOW_LOAD_F64(rs1, a);
-        r[rd] = (uint32_t)a; break;
+        r[rd] = s32_fcvt_wu(a); break;
     }
     case 0x6B: { // FCVT.D.W
         double res = (double)(int32_t)r[rs1];
@@ -544,12 +545,12 @@ static bool shadow_step(shadow_state_t *s) {
     // float <-> int64 conversions
     case 0x71: { // FCVT.L.S
         float a; memcpy(&a, &r[rs1], 4);
-        int64_t res = (int64_t)a;
+        int64_t res = s32_fcvt_l(a);
         r[rd] = (uint32_t)res; r[rd+1] = (uint32_t)((uint64_t)res >> 32); break;
     }
     case 0x72: { // FCVT.LU.S
         float a; memcpy(&a, &r[rs1], 4);
-        uint64_t res = (uint64_t)a;
+        uint64_t res = s32_fcvt_lu(a);
         r[rd] = (uint32_t)res; r[rd+1] = (uint32_t)(res >> 32); break;
     }
     case 0x73: { // FCVT.S.L
@@ -562,12 +563,12 @@ static bool shadow_step(shadow_state_t *s) {
     }
     case 0x75: { // FCVT.L.D
         double a; SHADOW_LOAD_F64(rs1, a);
-        int64_t res = (int64_t)a;
+        int64_t res = s32_fcvt_l(a);
         r[rd] = (uint32_t)res; r[rd+1] = (uint32_t)((uint64_t)res >> 32); break;
     }
     case 0x76: { // FCVT.LU.D
         double a; SHADOW_LOAD_F64(rs1, a);
-        uint64_t res = (uint64_t)a;
+        uint64_t res = s32_fcvt_lu(a);
         r[rd] = (uint32_t)res; r[rd+1] = (uint32_t)(res >> 32); break;
     }
     case 0x77: { // FCVT.D.L

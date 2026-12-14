@@ -249,9 +249,10 @@ kind of fault and its diagnostic.
 
 An access to an address at or above the end of the address space
 always faults.  An access into a gap between regions faults on the
-reference interpreter, but the faster engines may not check every
-access, so whether it faults there is Unspecified.  A correct program
-never touches the gaps.
+reference interpreter, but a faster engine need not check every
+access, so whether it faults there is Unspecified.  (The DBT guards
+the gap below the stack, a few KB short of its ends; qemu does not
+check it.)  A correct program never touches the gaps.
 
 ### The stack
 

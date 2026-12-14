@@ -17,6 +17,8 @@
  * All public functions match the f32 signatures in fpu_ops.c. */
 
 #include <string.h>
+#include <stdint.h>
+#include "../../../common/s32_fcvt.h"
 
 extern float sqrtf(float x);
 
@@ -69,11 +71,11 @@ unsigned int fpu_abs_s(unsigned int a) {
 }
 
 int fpu_cvt_w_s(unsigned int a) {
-    return (int)to_f32(a);
+    return s32_fcvt_w(to_f32(a));
 }
 
 unsigned int fpu_cvt_wu_s(unsigned int a) {
-    return (unsigned int)to_f32(a);
+    return s32_fcvt_wu(to_f32(a));
 }
 
 unsigned int fpu_cvt_s_w(int a) {

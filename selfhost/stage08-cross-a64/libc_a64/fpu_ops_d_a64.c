@@ -13,6 +13,7 @@
 
 #include <string.h>
 #include <stdint.h>
+#include "../../../common/s32_fcvt.h"
 
 extern double sqrt(double x);
 
@@ -95,11 +96,11 @@ void fpu_abs_d(unsigned int a_lo, unsigned int a_hi,
 }
 
 int fpu_cvt_w_d(unsigned int a_lo, unsigned int a_hi) {
-    return (int)to_f64(a_lo, a_hi);
+    return s32_fcvt_w(to_f64(a_lo, a_hi));
 }
 
 unsigned int fpu_cvt_wu_d(unsigned int a_lo, unsigned int a_hi) {
-    return (unsigned int)to_f64(a_lo, a_hi);
+    return s32_fcvt_wu(to_f64(a_lo, a_hi));
 }
 
 void fpu_cvt_d_w(int a, unsigned int *r_lo, unsigned int *r_hi) {
@@ -121,13 +122,13 @@ unsigned int fpu_cvt_s_d(unsigned int a_lo, unsigned int a_hi) {
 /* int64 ↔ f32/f64 paths.  These exercise sf=1 (X-form) on
  * scvtf/fcvtzs/ucvtf/fcvtzu via the codegen's TY_LLONG type sniff. */
 void fpu_cvt_l_s(unsigned int a, unsigned int *r_lo, unsigned int *r_hi) {
-    int64_t v = (int64_t)to_f32(a);
+    int64_t v = s32_fcvt_l(to_f32(a));
     *r_lo = (unsigned int)v;
     *r_hi = (unsigned int)((uint64_t)v >> 32);
 }
 
 void fpu_cvt_lu_s(unsigned int a, unsigned int *r_lo, unsigned int *r_hi) {
-    uint64_t v = (uint64_t)to_f32(a);
+    uint64_t v = s32_fcvt_lu(to_f32(a));
     *r_lo = (unsigned int)v;
     *r_hi = (unsigned int)(v >> 32);
 }
@@ -144,14 +145,14 @@ unsigned int fpu_cvt_s_lu(unsigned int a_lo, unsigned int a_hi) {
 
 void fpu_cvt_l_d(unsigned int a_lo, unsigned int a_hi,
                  unsigned int *r_lo, unsigned int *r_hi) {
-    int64_t v = (int64_t)to_f64(a_lo, a_hi);
+    int64_t v = s32_fcvt_l(to_f64(a_lo, a_hi));
     *r_lo = (unsigned int)v;
     *r_hi = (unsigned int)((uint64_t)v >> 32);
 }
 
 void fpu_cvt_lu_d(unsigned int a_lo, unsigned int a_hi,
                   unsigned int *r_lo, unsigned int *r_hi) {
-    uint64_t v = (uint64_t)to_f64(a_lo, a_hi);
+    uint64_t v = s32_fcvt_lu(to_f64(a_lo, a_hi));
     *r_lo = (unsigned int)v;
     *r_hi = (unsigned int)(v >> 32);
 }

@@ -21,8 +21,10 @@ Defined by construction (SPEC.md's Unspecified cases are avoided):
   or base + 0..300 directly; unaligned is permitted and used;
 - every floating-point result that could be a NaN is canonicalized at
   once (feq x,x; mask), since a NaN's bit pattern is unspecified;
-- float-to-integer conversions take an operand loaded just before from a
-  list of values that fit the destination;
+- float-to-integer conversions take any operand: half the time one loaded
+  just before from a list of values that fit the destination, otherwise
+  whatever bits a register holds, NaNs and values past the range included
+  (saturation and NaN -> 0 are defined since 2026-12-14);
 - doubles use even pairs below 31, never (r0, r1);
 - branches go forward, loops count down in r27 and do not nest, and every
   JALR target is a label.
@@ -48,7 +50,7 @@ AS = os.path.join(ROOT, 'tools/assembler/slow32asm')
 LD = os.path.join(ROOT, 'tools/linker/s32-ld')
 REF = os.path.join(ROOT, 'tools/emulator/slow32')
 FAST = os.path.join(ROOT, 'tools/emulator/slow32-fast')
-DBT = os.path.join(ROOT, 'tools/dbt/slow32-dbt')
+DBT = os.environ.get('SLOW32_DBT', os.path.join(ROOT, 'tools/dbt/slow32-dbt'))
 QEMU = os.environ.get('QEMU_S32', os.path.expanduser('~/qemu/build/qemu-system-slow32'))
 
 # name -> argv prefix (the program path is appended; qemu's comes after -kernel)
@@ -242,8 +244,15 @@ class Gen:
                 return ('seq', ['fcvt.d.s r%d, r%d' % (rd, self.reg())] + self.canon_d(rd))
             rd = self.reg(True)
             return ('seq', ['fcvt.s.d r%d, r%d' % (rd, self.pair())] + self.canon_s(rd))
-        # float to integer: a safe operand loaded just before
+        # float to integer: a value in range loaded just before, or any bits
         kind = r.choice(['w', 'wu', 'l', 'lu'])
+        rd = self.pair() if kind in ('l', 'lu') else self.reg(True)
+        if r.random() < 0.5:
+            if r.random() < 0.5:
+                op = {'w': 'fcvt.w.s', 'wu': 'fcvt.wu.s', 'l': 'fcvt.l.s', 'lu': 'fcvt.lu.s'}[kind]
+                return ('i', '%s r%d, r%d' % (op, rd, self.reg()))
+            op = {'w': 'fcvt.w.d', 'wu': 'fcvt.wu.d', 'l': 'fcvt.l.d', 'lu': 'fcvt.lu.d'}[kind]
+            return ('i', '%s r%d, r%d' % (op, rd, self.pair()))
         v = r.choice(SAFE[kind])
         if r.random() < 0.5:
             src = f32(v)
@@ -255,7 +264,6 @@ class Gen:
             op = {'w': 'fcvt.w.d', 'wu': 'fcvt.wu.d', 'l': 'fcvt.l.d', 'lu': 'fcvt.lu.d'}[kind]
             srcr = self.pair()
             pre = self.li(srcr, lo) + self.li(srcr + 1, hi)
-        rd = self.pair() if kind in ('l', 'lu') else self.reg(True)
         return ('seq', pre + ['%s r%d, r%d' % (op, rd, srcr)])
 
     def block(self, n, depth, in_loop):

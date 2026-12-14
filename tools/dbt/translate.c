@@ -10,6 +10,7 @@
 #include "stage5_lift.h"
 #include "stage5_burg.h"
 #include "divrem.h"
+#include "../../common/s32_fcvt.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -3779,8 +3780,11 @@ static int x64_insn_length(const uint8_t *code, size_t offset, size_t len) {
             }
             return 0;
         }
-        // IMUL r32, r/m32 (0x0F 0xAF + ModR/M)
-        if (op2 == 0xAF) {
+        // IMUL r32, r/m32 (0x0F 0xAF + ModR/M), and CMOVcc r32, r32
+        // (0x0F 0x40-0x4F), which the select fusion and the float-to-int
+        // fix-ups emit: unknown, it stopped every scan of a block there,
+        // and x64_block_has_call could miss a later call.
+        if (op2 == 0xAF || (op2 >= 0x40 && op2 <= 0x4F)) {
             if (i + 2 >= len) return 0;
             uint8_t modrm = code[i + 2];
             uint8_t mod = modrm & 0xC0;
@@ -4586,8 +4590,8 @@ void dbt_fp_helper(dbt_cpu_state_t *cpu, uint32_t opcode,
     case OP_FEQ_S: { float a, b; memcpy(&a, &r[rs1], 4); memcpy(&b, &r[rs2], 4); r[rd] = (a == b) ? 1 : 0; break; }
     case OP_FLT_S: { float a, b; memcpy(&a, &r[rs1], 4); memcpy(&b, &r[rs2], 4); r[rd] = (a < b) ? 1 : 0; break; }
     case OP_FLE_S: { float a, b; memcpy(&a, &r[rs1], 4); memcpy(&b, &r[rs2], 4); r[rd] = (a <= b) ? 1 : 0; break; }
-    case OP_FCVT_W_S: { float a; memcpy(&a, &r[rs1], 4); r[rd] = (uint32_t)(int32_t)a; break; }
-    case OP_FCVT_WU_S: { float a; memcpy(&a, &r[rs1], 4); r[rd] = (uint32_t)a; break; }
+    case OP_FCVT_W_S: { float a; memcpy(&a, &r[rs1], 4); r[rd] = (uint32_t)s32_fcvt_w(a); break; }
+    case OP_FCVT_WU_S: { float a; memcpy(&a, &r[rs1], 4); r[rd] = s32_fcvt_wu(a); break; }
     case OP_FCVT_S_W: { float res = (float)(int32_t)r[rs1]; memcpy(&r[rd], &res, 4); break; }
     case OP_FCVT_S_WU: { float res = (float)r[rs1]; memcpy(&r[rd], &res, 4); break; }
     case OP_FNEG_S: r[rd] = r[rs1] ^ 0x80000000u; break;
@@ -4610,8 +4614,8 @@ void dbt_fp_helper(dbt_cpu_state_t *cpu, uint32_t opcode,
     case OP_FEQ_D: { double a, b; load_f64_pair(r, rs1, &a); load_f64_pair(r, rs2, &b); r[rd] = (a == b) ? 1 : 0; break; }
     case OP_FLT_D: { double a, b; load_f64_pair(r, rs1, &a); load_f64_pair(r, rs2, &b); r[rd] = (a < b) ? 1 : 0; break; }
     case OP_FLE_D: { double a, b; load_f64_pair(r, rs1, &a); load_f64_pair(r, rs2, &b); r[rd] = (a <= b) ? 1 : 0; break; }
-    case OP_FCVT_W_D: { double a; load_f64_pair(r, rs1, &a); r[rd] = (uint32_t)(int32_t)a; break; }
-    case OP_FCVT_WU_D: { double a; load_f64_pair(r, rs1, &a); r[rd] = (uint32_t)a; break; }
+    case OP_FCVT_W_D: { double a; load_f64_pair(r, rs1, &a); r[rd] = (uint32_t)s32_fcvt_w(a); break; }
+    case OP_FCVT_WU_D: { double a; load_f64_pair(r, rs1, &a); r[rd] = s32_fcvt_wu(a); break; }
     case OP_FCVT_D_W: { store_f64_pair(r, rd, (double)(int32_t)r[rs1]); break; }
     case OP_FCVT_D_WU: { store_f64_pair(r, rd, (double)r[rs1]); break; }
     case OP_FCVT_D_S: { float a; memcpy(&a, &r[rs1], 4); store_f64_pair(r, rd, (double)a); break; }
@@ -4640,13 +4644,13 @@ void dbt_fp_helper(dbt_cpu_state_t *cpu, uint32_t opcode,
     // float <-> int64
     case OP_FCVT_L_S: {
         float a; memcpy(&a, &r[rs1], 4);
-        int64_t v = (int64_t)a;
+        int64_t v = s32_fcvt_l(a);
         store_u64_pair(r, rd, (uint64_t)v);
         break;
     }
     case OP_FCVT_LU_S: {
         float a; memcpy(&a, &r[rs1], 4);
-        uint64_t v = (uint64_t)a;
+        uint64_t v = s32_fcvt_lu(a);
         store_u64_pair(r, rd, v);
         break;
     }
@@ -4666,13 +4670,13 @@ void dbt_fp_helper(dbt_cpu_state_t *cpu, uint32_t opcode,
     }
     case OP_FCVT_L_D: {
         double a; load_f64_pair(r, rs1, &a);
-        int64_t v = (int64_t)a;
+        int64_t v = s32_fcvt_l(a);
         store_u64_pair(r, rd, (uint64_t)v);
         break;
     }
     case OP_FCVT_LU_D: {
         double a; load_f64_pair(r, rs1, &a);
-        uint64_t v = (uint64_t)a;
+        uint64_t v = s32_fcvt_lu(a);
         store_u64_pair(r, rd, v);
         break;
     }
@@ -4768,28 +4772,54 @@ static void translate_fp_f32_abs(translate_ctx_t *ctx, uint8_t rd, uint8_t rs1) 
     emit_store_guest_reg(ctx, rd, RAX);
 }
 
-// float -> signed int32 (truncating): FCVT_W_S
+// x86 condition codes for the conversions' fix-ups (the low nibble of
+// Jcc/CMOVcc): unsigned above, sign, signed >=, signed >.
+enum { CC_X_A = 0x7, CC_X_S = 0x8, CC_X_GE = 0xD, CC_X_G = 0xF };
+
+// float -> signed int32: FCVT_W_S.  SPEC 4.7 saturates and gives 0 for a
+// NaN (common/s32_fcvt.h); CVTTSS2SI gives 0x80000000 for both.  The
+// fix-up reads only the input's bits, in EAX, compared as a signed word:
+// at or above 0x4F000000 (2^31, up through +inf and the positive NaNs)
+// the answer is INT32_MAX; above 0x7F800000, a positive NaN, 0; and
+// unsigned above 0xFF800000, a negative NaN, 0.  A negative value below
+// -2^31 is left the 0x80000000 the instruction gave, which is right.
 static void translate_fp_f32_cvt_w_s(translate_ctx_t *ctx, uint8_t rd, uint8_t rs1) {
     emit_ctx_t *e = &ctx->emit;
 
     emit_load_guest_reg(ctx, RAX, rs1);
     emit_movd_xmm_r32(e, 0, RAX);
-    emit_cvttss2si_r32_xmm(e, RAX, 0);
-    emit_store_guest_reg(ctx, rd, RAX);
+    emit_cvttss2si_r32_xmm(e, RCX, 0);
+    emit_mov_r32_imm32(e, RDX, 0x7FFFFFFF);         // mov: flags untouched
+    emit_cmp_r32_imm32(e, RAX, 0x4F000000);
+    emit_cmovcc_r32_r32(e, CC_X_GE, RCX, RDX);
+    emit_mov_r32_imm32(e, RDX, 0);
+    emit_cmp_r32_imm32(e, RAX, 0x7F800000);
+    emit_cmovcc_r32_r32(e, CC_X_G, RCX, RDX);
+    emit_cmp_r32_imm32(e, RAX, (int32_t)0xFF800000);
+    emit_cmovcc_r32_r32(e, CC_X_A, RCX, RDX);
+    emit_store_guest_reg(ctx, rd, RCX);
 }
 
-// float -> unsigned int32 (truncating): FCVT_WU_S
-// Use 64-bit cvttss2si then truncate to 32-bit to handle full uint32 range
+// float -> unsigned int32: FCVT_WU_S.  The 64-bit CVTTSS2SI is exact over
+// the whole uint32 range (the 32-bit form returned 0x80000000 for every
+// value in [2^31, 2^32), DBT-23); the fix-up, from the input's bits as
+// above: at or above 0x4F800000 (2^32) UINT32_MAX, a positive NaN 0, and
+// anything with the sign bit set (negative values and NaNs) 0.
 static void translate_fp_f32_cvt_wu_s(translate_ctx_t *ctx, uint8_t rd, uint8_t rs1) {
     emit_ctx_t *e = &ctx->emit;
 
     emit_load_guest_reg(ctx, RAX, rs1);
     emit_movd_xmm_r32(e, 0, RAX);
-    // 64-bit cvttss2si, low 32 bits stored: exact over the whole uint32
-    // range.  The 32-bit form returned 0x80000000 for every value in
-    // [2^31, 2^32) (DBT-23).
-    emit_cvttss2si_r64_xmm(e, RAX, 0);
-    emit_store_guest_reg(ctx, rd, RAX);
+    emit_cvttss2si_r64_xmm(e, RCX, 0);
+    emit_mov_r32_imm32(e, RDX, 0xFFFFFFFF);
+    emit_cmp_r32_imm32(e, RAX, 0x4F800000);
+    emit_cmovcc_r32_r32(e, CC_X_GE, RCX, RDX);
+    emit_mov_r32_imm32(e, RDX, 0);
+    emit_cmp_r32_imm32(e, RAX, 0x7F800000);
+    emit_cmovcc_r32_r32(e, CC_X_G, RCX, RDX);
+    emit_test_r32_r32(e, RAX, RAX);
+    emit_cmovcc_r32_r32(e, CC_X_S, RCX, RDX);
+    emit_store_guest_reg(ctx, rd, RCX);
 }
 
 // signed int32 -> float: FCVT_S_W

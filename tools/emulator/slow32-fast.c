@@ -14,6 +14,7 @@
 #include <math.h>
 #include "slow32.h"
 #include "s32x_loader.h"
+#include "../../common/s32_fcvt.h"
 #include "memory_manager.h"
 #include "mmio_ring.h"
 
@@ -823,13 +824,13 @@ F32_CMP_OP(fle_s, <=)
 static void op_fcvt_w_s(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *next_pc) {
     UNUSED(next_pc);
     float a; memcpy(&a, &cpu->regs[inst->rs1], 4);
-    cpu->regs[inst->rd] = (uint32_t)(int32_t)a;
+    cpu->regs[inst->rd] = (uint32_t)s32_fcvt_w(a);
 }
 
 static void op_fcvt_wu_s(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *next_pc) {
     UNUSED(next_pc);
     float a; memcpy(&a, &cpu->regs[inst->rs1], 4);
-    cpu->regs[inst->rd] = (uint32_t)a;
+    cpu->regs[inst->rd] = s32_fcvt_wu(a);
 }
 
 static void op_fcvt_s_w(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *next_pc) {
@@ -927,13 +928,13 @@ F64_CMP_OP(fle_d, <=)
 static void op_fcvt_w_d(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *next_pc) {
     UNUSED(next_pc);
     double a; load_f64(cpu, inst->rs1, &a);
-    cpu->regs[inst->rd] = (uint32_t)(int32_t)a;
+    cpu->regs[inst->rd] = (uint32_t)s32_fcvt_w(a);
 }
 
 static void op_fcvt_wu_d(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *next_pc) {
     UNUSED(next_pc);
     double a; load_f64(cpu, inst->rs1, &a);
-    cpu->regs[inst->rd] = (uint32_t)a;
+    cpu->regs[inst->rd] = s32_fcvt_wu(a);
 }
 
 static void op_fcvt_d_w(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *next_pc) {
@@ -975,7 +976,7 @@ static void op_fabs_d(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *nex
 static void op_fcvt_l_s(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *next_pc) {
     UNUSED(next_pc);
     float a; memcpy(&a, &cpu->regs[inst->rs1], 4);
-    int64_t r = (int64_t)a;
+    int64_t r = s32_fcvt_l(a);
     cpu->regs[inst->rd] = (uint32_t)r;
     cpu->regs[inst->rd + 1] = (uint32_t)((uint64_t)r >> 32);
 }
@@ -983,7 +984,7 @@ static void op_fcvt_l_s(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *n
 static void op_fcvt_lu_s(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *next_pc) {
     UNUSED(next_pc);
     float a; memcpy(&a, &cpu->regs[inst->rs1], 4);
-    uint64_t r = (uint64_t)a;
+    uint64_t r = s32_fcvt_lu(a);
     cpu->regs[inst->rd] = (uint32_t)r;
     cpu->regs[inst->rd + 1] = (uint32_t)(r >> 32);
 }
@@ -1005,7 +1006,7 @@ static void op_fcvt_s_lu(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *
 static void op_fcvt_l_d(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *next_pc) {
     UNUSED(next_pc);
     double a; load_f64(cpu, inst->rs1, &a);
-    int64_t r = (int64_t)a;
+    int64_t r = s32_fcvt_l(a);
     cpu->regs[inst->rd] = (uint32_t)r;
     cpu->regs[inst->rd + 1] = (uint32_t)((uint64_t)r >> 32);
 }
@@ -1013,7 +1014,7 @@ static void op_fcvt_l_d(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *n
 static void op_fcvt_lu_d(fast_cpu_state_t *cpu, decoded_inst_t *inst, uint32_t *next_pc) {
     UNUSED(next_pc);
     double a; load_f64(cpu, inst->rs1, &a);
-    uint64_t r = (uint64_t)a;
+    uint64_t r = s32_fcvt_lu(a);
     cpu->regs[inst->rd] = (uint32_t)r;
     cpu->regs[inst->rd + 1] = (uint32_t)(r >> 32);
 }

@@ -610,7 +610,43 @@ static int probe_hex64(char *buf, uint64_t val) {
     return 18;
 }
 
+// The guard: the gap between the host window and the stack, which belongs
+// to no region (docs/SPEC.md 6.2), mapped PROT_NONE, so that a store or
+// load there -- a stack overflow, mostly -- faults as it does on the
+// reference interpreter, at no cost per instruction.  Until 2026-12-14
+// the DBT did not check the gap, and a program that overflowed its stack
+// ran on into it.  Rounded inward to host pages: a few KB at either end
+// stay unchecked, which the specification allows (an access in a gap is
+// Unspecified).  The bounds are host addresses.
+static uint8_t *g_guard_lo, *g_guard_hi;
+
+// A guard hit: report it as the guest's memory fault, put back what the
+// services changed (the terminal's modes), and end with 139 as the
+// dispatcher would.  Not through the dispatcher: the fault is in the
+// middle of translated code.  write() and _exit() are async-signal-safe;
+// fflush and the services' cleanup run on a thread stopped in translated
+// code or in a hooked memcpy, never inside stdio.
+static void dbt_guard_fault(uint8_t *addr) {
+    char msg[96];
+    uint32_t gaddr = (uint32_t)(addr - g_dbt_cpu->mem_base);
+    int n = snprintf(msg, sizeof msg, "DBT: Memory fault at PC=0x%08X, addr=0x%08X\n",
+                     g_dbt_cpu->pc, gaddr);
+    fflush(stdout);
+    if (n > 0) {
+        ssize_t w = write(2, msg, (size_t)n);
+        (void)w;
+    }
+    if (mmio_initialized) {
+        mmio_cleanup_services(&mmio_state);
+    }
+    _exit(139);
+}
+
 static void dbt_sigfault_handler(int sig, siginfo_t *si, void *ucontext) {
+    if (si && g_dbt_cpu && g_guard_lo &&
+        (uint8_t *)si->si_addr >= g_guard_lo && (uint8_t *)si->si_addr < g_guard_hi) {
+        dbt_guard_fault((uint8_t *)si->si_addr);
+    }
     char buf[320];
     int pos = 0;
     const char prefix[] = "[dbt-fault] signal=";
@@ -648,7 +684,11 @@ static void dbt_sigfault_handler(int sig, siginfo_t *si, void *ucontext) {
     bool have_host_ctx = false;
     if (ucontext) {
         ucontext_t *uc = (ucontext_t *)ucontext;
-#if defined(__x86_64__)
+#if defined(__x86_64__) && defined(__APPLE__)
+        host_pc = (uint64_t)uc->uc_mcontext->__ss.__rip;
+        host_sp = (uint64_t)uc->uc_mcontext->__ss.__rsp;
+        have_host_ctx = true;
+#elif defined(__x86_64__)
         host_pc = (uint64_t)uc->uc_mcontext.gregs[REG_RIP];
         host_sp = (uint64_t)uc->uc_mcontext.gregs[REG_RSP];
         have_host_ctx = true;
@@ -1212,6 +1252,22 @@ bool dbt_load_s32x(dbt_cpu_state_t *cpu, const char *filename) {
         size_t prot_size = (size_t)cpu->code_limit & ~((size_t)pagesize - 1);
         if (prot_size > 0) {
             mprotect(cpu->mem_base, prot_size, PROT_READ);
+        }
+    }
+
+    // The gap below the stack: from the end of the host window, which
+    // ends the data region when it lies below the stack, to stack_end.
+    // Without a window the data region runs to the stack, and there is no
+    // gap to guard.
+    g_guard_lo = g_guard_hi = NULL;
+    if (cpu->mmio_enabled && hdr.stack_end <= cpu->mem_size &&
+        cpu->mmio_base < hdr.stack_end && hdr.stack_end - cpu->mmio_base > 0x10000) {
+        uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
+        uint64_t lo = ((uint64_t)cpu->mmio_base + 0x10000 + page - 1) & ~(page - 1);
+        uint64_t hi = (uint64_t)hdr.stack_end & ~(page - 1);
+        if (lo < hi && mprotect(cpu->mem_base + lo, (size_t)(hi - lo), PROT_NONE) == 0) {
+            g_guard_lo = cpu->mem_base + lo;
+            g_guard_hi = cpu->mem_base + hi;
         }
     }
 

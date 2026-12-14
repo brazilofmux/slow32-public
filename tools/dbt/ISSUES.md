@@ -1061,3 +1061,43 @@ itself.  qemu's helper had the same gap and the same fix
 table now binds global symbols only, as the DBT's lookup does.  Guard:
 `regression/tests/libm-errno`, nineteen calls and the `errno` each
 leaves, on every engine.
+
+## 33. A Stack Overflow Ran On Into the Gap (FIXED 2026-12-14)
+
+A recursion 5 MB deep on a 1 MB stack faulted on the reference
+interpreter and slow32-fast, and printed its answer here and under qemu:
+the translated code checks an access against `mem_size` and the
+read-only regions, not against the gap between the host window and the
+stack, which belongs to no region.  docs/SPEC.md 6.2 lets an engine
+leave the gaps unchecked, but stack overflow is the commonest run-time
+error, and the fast engines are the ones programs run on.  Found in the
+review of the machine manual's choices.
+
+Fix: at load the gap -- from the end of the host window to `stack_end`,
+when the window lies below the stack -- is mapped `PROT_NONE`, rounded
+inward to host pages, and the SIGSEGV handler reports a fault there as
+the guest's memory fault (`dbt_guard_fault`): the dispatcher's message,
+the services' cleanup (the terminal's modes back), exit 139.  It cannot
+go through the dispatcher, the fault being in the middle of translated
+code, and does not need `sigsetjmp`, which the cross-built DBTs' libc
+lacks.  Nothing per instruction.  With 16 KB host pages up to 16 KB at
+each end of the gap stay unchecked, so an overflow a word at a time
+faults a little later than on the reference, at another address (the
+specification allows it).  qemu still does not check.  Guard:
+`regression/tests/feature-stack-overflow`, a frame whose lowest byte is
+half a megabyte into the gap, the first byte it touches.
+
+The same day, on x86-64: FCVT.W.S and FCVT.WU.S, translated inline with
+CVTTSS2SI, gave 0x80000000 for a NaN or a value past the range, and the
+helper's C casts the host's answers too (DBT-23 had made FCVT.WU.S
+exact within range).  docs/SPEC.md 4.7 now defines those results --
+saturation, a NaN 0 -- and the inline code corrects CVTTSS2SI's from the
+input's bits with two or three CMOVs; the helper and the shadow
+interpreter use common/s32_fcvt.h.  AArch64's FCVTZS/FCVTZU already
+gave them.  x64_insn_length learned CMOV, which the select fusion had
+emitted all along; unknown, it ended every scan of a block there.
+Checked under Rosetta: isafuzz, now converting any bits, diverges on 14
+of 300 programs with the old x86-64 DBT and none of 2,000 in seven modes
+with the new.  The DBT also builds for x86-64 macOS now (its fault
+handler read the registers the Linux way).  Guard:
+`regression/tests/feature-fcvt-saturate`.

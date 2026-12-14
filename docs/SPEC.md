@@ -308,10 +308,15 @@ All are format R. "f" is a single in R[x]; "d" a double in the pair
 | 0x77 | FCVT.D.L | d[rd] = signed 64-bit (R[rs1], R[rs1+1]), rounded |
 | 0x78 | FCVT.D.LU | d[rd] = unsigned 64-bit (R[rs1], R[rs1+1]), rounded |
 
-Float-to-integer conversions truncate toward zero. **Unspecified:** the
-result when the value is a NaN or does not fit the destination type
-(the engines follow their host processors, which disagree). The
-toolchain's runtime does not rely on it.
+Float-to-integer conversions truncate toward zero. A value that does not
+fit the destination type gives the nearest end of its range (saturation:
+0x7FFFFFFF or 0x80000000 for a signed word, 0xFFFFFFFF or 0 for an
+unsigned one, and likewise for 64 bits), and a NaN gives 0, whatever its
+sign. This is AArch64's FCVTZS/FCVTZU; an engine on another host corrects
+what its host's conversion gives (`common/s32_fcvt.h` is the rule in C).
+(Until 2026-12-14 these results were Unspecified, and the reference
+interpreter itself gave 0x7FFFFFFF for +1e10 on an AArch64 host and
+0x80000000 on an x86-64 one.)
 
 Operations that write a single register (compares, conversions to a
 32-bit integer or to a single) may name any rd, odd or even.
@@ -470,7 +475,10 @@ Any address outside these regions, including every address at or above
 **Unspecified:** whether an access in a gap *between* regions faults;
 the reference interpreter faults, a faster engine may not check. Programs
 must not touch the gaps. Accesses at or above `mem_size` must fault in
-every engine.
+every engine. (Informative: slow32-fast checks as the reference does; the
+DBT maps the gap below the stack inaccessible, rounded inward to host
+pages, so a stack overflow faults there too, a few KB later at most;
+qemu does not check the gaps.)
 
 ### 6.3 Protection
 
