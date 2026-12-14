@@ -38,7 +38,8 @@ shown, and written out, not checked itself.
 
 Attributes of a .run example: status="N", the exit status it must
 end with (0 if not given); stderr="text", text its standard error
-must hold (a fault's diagnostic); args="a b", its arguments.  An
+must hold (a fault's diagnostic); args="a b", its arguments;
+env="NAME=value ...", variables added to its environment.  An
 assembly example that defines _start is linked alone, as the machine
 sees it; any other is linked after crt0 with the C library
 (libm, libc_mmio, libs32) and a host-interface window, as compilers
@@ -210,7 +211,7 @@ def program_output(text):
     return lines
 
 
-def run_on(engine, exe, inp, args):
+def run_on(engine, exe, inp, args, env=None):
     argv = [ENGINES[engine]]
     if engine == 'qemu':
         # the guest's arguments go in -append (s32run --qemu does the same)
@@ -224,8 +225,9 @@ def run_on(engine, exe, inp, args):
         if args:
             argv += ['--'] + args.split() if engine == 'slow32' else args.split()
     # in the example's own directory, where a program's files go
+    extra = dict(kv.split('=', 1) for kv in (env or '').split())
     r = subprocess.run(argv, input=inp, capture_output=True, text=True, timeout=60,
-                       cwd=os.path.dirname(exe))
+                       cwd=os.path.dirname(exe), env=dict(os.environ, **extra))
     return r.returncode, r.stdout, r.stderr
 
 
@@ -289,7 +291,7 @@ def check(name, engines):
 
 def judge(exe, attrs, inp, out, engines):
     want_rc = int(attrs.get('status', '0'))
-    rc, so, se = run_on('slow32', exe, inp, attrs.get('args'))
+    rc, so, se = run_on('slow32', exe, inp, attrs.get('args'), attrs.get('env'))
     if so != out:
         return 'output differs:\n' + ''.join(f'   got | {l}\n' for l in so.split('\n')) + \
                ''.join(f'  want | {l}\n' for l in out.split('\n'))
@@ -301,7 +303,7 @@ def judge(exe, attrs, inp, out, engines):
         for e in ('slow32-fast', 'slow32-dbt', 'qemu'):
             if not os.path.exists(ENGINES[e]):
                 continue
-            got = run_on(e, exe, inp, attrs.get('args'))
+            got = run_on(e, exe, inp, attrs.get('args'), attrs.get('env'))
             if got is None:
                 continue
             rc2, so2, _ = got

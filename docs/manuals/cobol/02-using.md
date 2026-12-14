@@ -407,8 +407,13 @@ A message names the file and the line, then says what is wrong:
 prog.cbl:4: error: 'nowhere' is not declared
 ```
 
-The first error ends the compile, and the command ends with status 1.
-A warning does not stop it, and is written in the same form with
+An error in a statement or a data description is reported, and the
+compile goes on after that sentence or entry, so one compile can
+report several errors.  After the thirtieth it stops.  A program with
+any error yields no output, and the command ends with status 1.  An
+error elsewhere, in a division header or a paragraph of the
+environment division, ends the compile where it is.  A warning does
+not stop it, and is written in the same form with
 `warning:` in place of `error:`.  Most warnings are asked for, by
 `-warn-74` or `-warn-extensions`, and begin with a tag in brackets
 that names the point (appendix C).  Many errors cite the rule of the
