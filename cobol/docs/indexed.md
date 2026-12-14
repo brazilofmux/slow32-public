@@ -56,7 +56,9 @@ ours. It does not have to be `.NDX`.
 
 **As built (Stage 5, 2026-08-30; the key file rebuilt as a B+tree 2026-09-04,
 `libcob/btree.h`):** the data file named by `ASSIGN` holds `recsize`-byte
-slots in arrival order; beside it `<name>.key` holds the keys, one B+tree per
+slots in arrival order (a variable-length file's slot is the record area and
+then the record's length, a big-endian u32, and the key file's recsize is the
+slot's: cobol ISSUES-147); beside it `<name>.key` holds the keys, one B+tree per
 key in a file of 4K pages:
 
     page 0   "S32BT001" | u32 pagesize | u32 recsize | u32 keyoff | u32 keylen
@@ -153,7 +155,7 @@ turned out to be exactly what makes empty and variable-length slots
 representable (`RECORD CONTAINS 10 TO 98` is what glentry declares:
 a 10-byte control record in slot 1, 98-byte data records after it).
 The bytes past a short record are zero. Random access reads and writes
-the slot the key names (22 occupied, 23 absent, 24 for key 0);
+the slot the key names (22 occupied, 23 absent; a WRITE of key 0 is 24, a READ of it 23);
 sequential access fills the next slot on WRITE and tells the key item
 its number, READ NEXT skips empty slots and sets the key item, and
 REWRITE/DELETE act on the last record read (43 when there was none);

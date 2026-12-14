@@ -3174,7 +3174,7 @@ static const char *file_name(cob_file *f)
 static int idx_open(cob_file *f, int mode);
 static int idx_close(cob_file *f);
 static int idx_read_next(cob_file *f);
-static int idx_write(cob_file *f);
+static int idx_write(cob_file *f, int reclen);
 static int rel_read_next(cob_file *f);
 static int rel_read_key(cob_file *f);
 static int rel_write(cob_file *f, int reclen);
@@ -4278,7 +4278,7 @@ static __attribute__((noinline)) int cob_write_rest(cob_file *f, int before, int
     if (f->open_mode == COB_OPEN_INPUT) return file_result(f, "48", "WRITE of a file open for input");
     if (f->open_mode == COB_OPEN_IO && (f->org == COB_ORG_SEQ || f->org == COB_ORG_LINESEQ))
         return file_result(f, "48", "WRITE of a sequential file open I-O");
-    if (f->org == COB_ORG_INDEXED) return idx_write(f);
+    if (f->org == COB_ORG_INDEXED) return idx_write(f, reclen);
     if (f->org == COB_ORG_RELATIVE) return rel_write(f, reclen);
     if (ls_national(f)) return ls_write_national(f, before, after, reclen);
     if (f->linage) return lin_write(f, before, after);
@@ -5875,6 +5875,7 @@ typedef struct {
     int last_slot;          /* slot the last READ delivered, for REWRITE/DELETE; -1 */
     unsigned char *tmp;     /* a record's worth of scratch */
     btpos hint;             /* where the last lookup landed (bt_first_ge_near) */
+    unsigned wlen;          /* a variable-length file: the length the next slot_write stores */
 } cob_idx;
 
 #define KEYMAGIC1 "S32KEY01"
@@ -5904,42 +5905,82 @@ static const char *key_file_name(cob_file *f)
  * it), OPEN reads it whole and READ serves from memory; WRITE and REWRITE
  * go to both.  Larger files keep the stream path.  fseek flushes pending
  * writes, so slot_write no longer flushes per record. */
-static int slot_read_to(cob_file *f, unsigned slot, unsigned char *buf)
+/* A variable-length file's slot is the record area and then the record's
+ * length, four bytes big-endian (cobol ISSUES-147): the slots stay one
+ * size, the keys where the record puts them, and READ has the length to
+ * give the DEPENDING ON item.  A fixed-length file's slot is the record. */
+static unsigned idx_ssz(cob_file *f) { return f->recsize + (f->varying ? 4 : 0); }
+static int slot_read_len(cob_file *f, unsigned slot, unsigned char *buf, unsigned *len)
 {
     cob_idx *x = f->idx;
-    if (x && x->sh->cache && slot < x->sh->cache_slots) { memcpy(buf, x->sh->cache + (size_t)slot * f->recsize, f->recsize); return 1; }
+    unsigned ssz = idx_ssz(f);
+    unsigned char tr[4];
+    if (x && x->sh->cache && slot < x->sh->cache_slots) {
+        const unsigned char *c = x->sh->cache + (size_t)slot * ssz;
+        memcpy(buf, c, f->recsize);
+        if (len) *len = f->varying ? bt_getbe(c + f->recsize) : f->recsize;
+        return 1;
+    }
     FILE *fp = (FILE *)f->fp;
-    long at = (long)slot * (long)f->recsize;
+    long at = (long)slot * (long)ssz;
     if (!x || x->sh->fpos != at) { if (fseek(fp, at, 0) != 0) return 0; }
-    int ok = fread(buf, 1, f->recsize, fp) == f->recsize;
-    if (x) x->sh->fpos = ok ? at + (long)f->recsize : -1;
+    int ok = fread(buf, 1, f->recsize, fp) == f->recsize && (!f->varying || fread(tr, 1, 4, fp) == 4);
+    if (x) x->sh->fpos = ok ? at + (long)ssz : -1;
+    if (ok && len) *len = f->varying ? bt_getbe(tr) : f->recsize;
     return ok;
 }
-static int slot_read(cob_file *f, unsigned slot) { return slot_read_to(f, slot, (unsigned char *)f->record); }
+static int slot_read_to(cob_file *f, unsigned slot, unsigned char *buf) { return slot_read_len(f, slot, buf, 0); }
+/* a record delivered to the program: a variable-length one's length to the DEPENDING ON item */
+static int slot_read(cob_file *f, unsigned slot)
+{
+    unsigned len;
+    if (!slot_read_len(f, slot, (unsigned char *)f->record, &len)) return 0;
+    if (f->varying && f->dep_item) cob_put_num(f->dep_item, (const cob_desc *)f->dep_desc, (long long)len, 0);
+    return 1;
+}
 static int slot_write(cob_file *f, unsigned slot)
 {
     cob_idx *x = f->idx;
     FILE *fp = (FILE *)f->fp;
-    long at = (long)slot * (long)f->recsize;
+    unsigned ssz = idx_ssz(f);
+    long at = (long)slot * (long)ssz;
+    unsigned char tr[4];
+    if (f->varying) bt_putbe(tr, x ? x->wlen : f->recsize);
     /* a seek flushes the stream: 24,584 records written in slot order used
      * to be 24,584 seeks and as many short writes.  The position is tracked
      * so the common case, the next slot, is one buffered fwrite. */
     if (!x || x->sh->fpos != at) { if (fseek(fp, at, 0) != 0) return 0; }
-    if (fwrite(f->record, 1, f->recsize, fp) != f->recsize) { if (x) x->sh->fpos = -1; return 0; }
+    if (fwrite(f->record, 1, f->recsize, fp) != f->recsize || (f->varying && fwrite(tr, 1, 4, fp) != 4)) { if (x) x->sh->fpos = -1; return 0; }
     if (x) {
-        x->sh->fpos = at + (long)f->recsize;
+        x->sh->fpos = at + (long)ssz;
         if (x->sh->cache) {
             if (slot >= x->sh->cache_slots) {              /* grow, or give the cache up */
                 unsigned want = x->sh->cache_slots ? x->sh->cache_slots : 256;
                 while (want <= slot) want *= 2;
                 size_t heap = (size_t)(__heap_end - __heap_start);
-                unsigned char *nc = (size_t)want * f->recsize <= heap / 4 ? realloc(x->sh->cache, (size_t)want * f->recsize) : 0;
+                unsigned char *nc = (size_t)want * ssz <= heap / 4 ? realloc(x->sh->cache, (size_t)want * ssz) : 0;
                 if (!nc) { free(x->sh->cache); x->sh->cache = 0; x->sh->cache_slots = 0; return 1; }
                 x->sh->cache = nc; x->sh->cache_slots = want;
             }
-            memcpy(x->sh->cache + (size_t)slot * f->recsize, f->record, f->recsize);
+            memcpy(x->sh->cache + (size_t)slot * ssz, f->record, f->recsize);
+            if (f->varying) memcpy(x->sh->cache + (size_t)slot * ssz + f->recsize, tr, 4);
         }
     }
+    return 1;
+}
+
+/* WRITE and REWRITE of a variable-length record: its length, from the
+ * DEPENDING ON item or the record named, inside the RECORD clause's range */
+static int idx_set_wlen(cob_file *f, cob_idx *x, int reclen)
+{
+    if (!f->varying) return 1;
+    unsigned len = reclen > 0 && (unsigned)reclen <= f->recsize ? (unsigned)reclen : f->recsize;
+    if (f->dep_item) {
+        long long d = cob_get_num(f->dep_item, (const cob_desc *)f->dep_desc);
+        if (d < (long long)f->minlen || d > (long long)f->recsize) return 0;
+        len = (unsigned)d;
+    }
+    x->wlen = len;
     return 1;
 }
 
@@ -5947,14 +5988,14 @@ static int slot_write(cob_file *f, unsigned slot)
 static void idx_cache_load(cob_file *f, cob_idx *x)
 {
     FILE *fp = (FILE *)f->fp;
-    if (!fp || !f->recsize) return;
+    if (!fp || !idx_ssz(f)) return;
     if (fseek(fp, 0, 2) != 0) return;
     long sz = ftell(fp);
     if (sz < 0) return;
     size_t heap = (size_t)(__heap_end - __heap_start);
     if ((size_t)sz > heap / 4) { fseek(fp, 0, 0); return; }
-    unsigned slots = (unsigned)(sz / f->recsize);
-    size_t bytes = (size_t)slots * f->recsize;
+    unsigned slots = (unsigned)(sz / idx_ssz(f));
+    size_t bytes = (size_t)slots * idx_ssz(f);
     unsigned char *c = malloc(bytes ? bytes : 1);
     if (!c) { fseek(fp, 0, 0); return; }
     if (fseek(fp, 0, 0) != 0 || (bytes && fread(c, 1, bytes, fp) != bytes)) { free(c); fseek(fp, 0, 0); return; }
@@ -5994,7 +6035,7 @@ static int idx_keys_match(cob_file *f, const btf *b)
 {
     btkey keys[BT_MAXKEYS];
     unsigned n = idx_fd_keys(f, keys);
-    if (b->recsize != f->recsize || b->keyoff != f->keyoff || b->keylen != f->keylen) return 0;
+    if (b->recsize != idx_ssz(f) || b->keyoff != f->keyoff || b->keylen != f->keylen) return 0;
     if (b->nkeys != n) return 0;
     for (unsigned i = 0; i < n; i++)
         if (b->k[i].off != keys[i].off || b->k[i].klen != keys[i].klen || b->k[i].dups != keys[i].dups || b->k[i].extra != keys[i].extra) return 0;
@@ -6086,7 +6127,7 @@ static int idx_migrate(cob_file *f, cob_idx *x, FILE *kf, const unsigned char *h
     if (!ok) { free(prime.e); if (alt) { for (unsigned a = 0; a < f->naltkeys; a++) free(alt[a].e); free(alt); } return 0; }
     btkey keys[BT_MAXKEYS];
     unsigned nkeys = idx_fd_keys(f, keys);
-    if (!bt_create(&x->sh->bt, key_file_name(f), idx_cache_pages(), f->recsize, f->keyoff, f->keylen, keys, nkeys, cob_fatal)) return 0;
+    if (!bt_create(&x->sh->bt, key_file_name(f), idx_cache_pages(), idx_ssz(f), f->keyoff, f->keylen, keys, nkeys, cob_fatal)) return 0;
     btf *b = &x->sh->bt;
     b->nslots = nslots; b->seq = seq;
     unsigned maxslot = nslots;
@@ -6123,7 +6164,7 @@ static int idx_rekey(cob_file *f, cob_idx *x)
     btkey keys[BT_MAXKEYS];
     unsigned nkeys = idx_fd_keys(f, keys);
     btf nb;
-    if (!bt_create(&nb, tmpname, idx_cache_pages(), f->recsize, f->keyoff, f->keylen, keys, nkeys, cob_fatal)) return 0;
+    if (!bt_create(&nb, tmpname, idx_cache_pages(), idx_ssz(f), f->keyoff, f->keylen, keys, nkeys, cob_fatal)) return 0;
     nb.nslots = old.nslots; nb.seq = old.seq;
     unsigned char zero[BT_KEYMAX + 4], ka[BT_KEYMAX + 4];
     memset(zero, 0, sizeof zero);
@@ -6149,7 +6190,7 @@ static int idx_load(cob_file *f, cob_idx *x, int rdonly)
     const char *kn = key_file_name(f);
     if (bt_open(&x->sh->bt, kn, rdonly, idx_cache_pages(), cob_fatal)) {
         if (idx_keys_match(f, &x->sh->bt)) return 1;
-        if (x->sh->bt.recsize != f->recsize || x->sh->bt.keyoff != f->keyoff || x->sh->bt.keylen != f->keylen) { bt_close(&x->sh->bt, 0); return 0; }
+        if (x->sh->bt.recsize != idx_ssz(f) || x->sh->bt.keyoff != f->keyoff || x->sh->bt.keylen != f->keylen) { bt_close(&x->sh->bt, 0); return 0; }
         return idx_rekey(f, x);                       /* the alternates changed under the file */
     }
     FILE *kf = fopen(kn, "rb");
@@ -6205,7 +6246,7 @@ static int idx_open(cob_file *f, int mode)
     idx_sh *have = mode == COB_OPEN_OUTPUT ? 0 : idx_find_shared(name);
     if (have) {
         /* another connector has the file open: its image, one cursor more */
-        if (have->bt.recsize != f->recsize || have->bt.keyoff != f->keyoff || have->bt.keylen != f->keylen)
+        if (have->bt.recsize != idx_ssz(f) || have->bt.keyoff != f->keyoff || have->bt.keylen != f->keylen)
             return file_result(f, "39", "another connector has the file open with a different record or key");
         cob_idx *x = calloc(1, sizeof *x);
         if (!x) cob_fatal("out of memory");
@@ -6224,7 +6265,7 @@ static int idx_open(cob_file *f, int mode)
         if (!fp) { idx_free(x, 0); return file_result(f, open_fail_st(errno), name); }
         btkey keys[BT_MAXKEYS];
         unsigned nkeys = idx_fd_keys(f, keys);
-        if (!bt_create(&x->sh->bt, key_file_name(f), idx_cache_pages(), f->recsize, f->keyoff, f->keylen, keys, nkeys, cob_fatal)) { fclose(fp); idx_free(x, 0); return file_result(f, "30", "key file"); }
+        if (!bt_create(&x->sh->bt, key_file_name(f), idx_cache_pages(), idx_ssz(f), f->keyoff, f->keylen, keys, nkeys, cob_fatal)) { fclose(fp); idx_free(x, 0); return file_result(f, "30", "key file"); }
     } else {
         fp = fopen(name, mode == COB_OPEN_INPUT ? "rb" : "r+b");
         if (!fp && errno && errno != ENOENT) {      /* there, but not to be opened so: never taken for absent */
@@ -6238,7 +6279,7 @@ static int idx_open(cob_file *f, int mode)
             if (!fp) { idx_free(x, 0); return file_result(f, "30", name); }
             btkey keys[BT_MAXKEYS];
             unsigned nkeys = idx_fd_keys(f, keys);
-            if (!bt_create(&x->sh->bt, key_file_name(f), idx_cache_pages(), f->recsize, f->keyoff, f->keylen, keys, nkeys, cob_fatal)) { fclose(fp); idx_free(x, 0); return file_result(f, "30", "key file"); }
+            if (!bt_create(&x->sh->bt, key_file_name(f), idx_cache_pages(), idx_ssz(f), f->keyoff, f->keylen, keys, nkeys, cob_fatal)) { fclose(fp); idx_free(x, 0); return file_result(f, "30", "key file"); }
             x->sh->fp = fp; idx_publish(x->sh);
             f->fp = fp; f->idx = x; f->open_mode = (unsigned char)mode; f->at_eof = 0; f->eof_seen = 0;
             return file_result(f, "05", name);
@@ -6332,11 +6373,12 @@ static void split_fill(cob_file *f)
     }
 }
 
-static int idx_write(cob_file *f)
+static int idx_write(cob_file *f, int reclen)
 {
     split_fill(f);
     cob_idx *x = f->idx;
     if (!x) return file_result(f, "48", "WRITE to an OPTIONAL file that is absent");
+    if (!idx_set_wlen(f, x, reclen)) return file_result(f, "44", "record length outside RECORD VARYING bounds");
     btf *b = &x->sh->bt;
     const unsigned char *k = (const unsigned char *)f->record + f->keyoff;
     unsigned page, ix;
@@ -6503,10 +6545,11 @@ static int cob_start_1(cob_file *f, int op, int ki, int len)
  * sequential access it must be the last one read (21 otherwise); an
  * alternate key may change, keeping the duplicates rule (22), 02 when a
  * duplicate-allowing one now duplicates */
-static int idx_rewrite(cob_file *f)
+static int idx_rewrite(cob_file *f, int reclen)
 {
     split_fill(f);
     cob_idx *x = f->idx;
+    if (!idx_set_wlen(f, x, reclen)) return file_result(f, "44", "record length outside RECORD VARYING bounds");
     btf *b = &x->sh->bt;
     const unsigned char *k = (const unsigned char *)f->record + f->keyoff;
     unsigned page, ix;
@@ -6552,7 +6595,7 @@ static int cob_rewrite_1(cob_file *f, int reclen)
     if (!f->open_mode) return file_result(f, "49", "REWRITE of a file not open");
     if (f->open_mode != COB_OPEN_IO) return file_result(f, "49", "REWRITE needs OPEN I-O");
     if (f->org == COB_ORG_RELATIVE) return rel_rewrite(f);
-    if (f->org == COB_ORG_INDEXED) return idx_rewrite(f);
+    if (f->org == COB_ORG_INDEXED) return idx_rewrite(f, reclen);
     if (f->org == COB_ORG_SEQ) {
         /* the record last read, at the position libcob kept (the libc's
          * buffered stream reads ahead, so its own position is not it);

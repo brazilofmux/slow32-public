@@ -6966,3 +6966,25 @@ fills with 40.  Their tallies, which look only at the counter, are
 unchanged (SQ: 84 programs match).  Tests free/linage (GnuCOBOL's
 layout in linage.oracle-expected) and 2023/stmts2023 changed; neither
 the Open Systems programs nor majesty use LINAGE.
+
+### 147. An indexed file's variable-length records came back at full length (2026-12-14, fixed)
+
+An indexed file's data slots held the record area alone, so a file
+declared RECORD VARYING ... DEPENDING ON (or RECORD CONTAINS m TO n)
+lost every record's length: WRITE ignored the DEPENDING ON item, READ
+left it alone, and a short record read back as the whole area.  No
+test used one; CCVS-85's IX105A and IX401M declare such files but
+read back only through the 01s.  Found writing the manual's chapter on
+relative and indexed files.
+
+A variable-length file's slot is now the record area and then the
+record's length, four bytes big-endian: the slots stay one size, the
+keys stay where the record puts them, and the key file's recorded slot
+size tells the two formats apart (a file of the old shape opens with
+39).  WRITE and REWRITE take the length from the DEPENDING ON item,
+else the record named, and a length outside the RECORD clause's range
+is 44 with nothing written, as on a sequential file; READ, READ NEXT
+and READ PREVIOUS set the DEPENDING ON item.  A fixed-length file is
+unchanged.  Test free/idxvary (GnuCOBOL's own answers, which clamp a
+long length and differ on two 02s, in idxvary.oracle-expected).  No
+program of the corpora declares a variable-length indexed file.

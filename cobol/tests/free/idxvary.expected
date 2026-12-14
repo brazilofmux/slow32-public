@@ -1,0 +1,11 @@
+too short 44
+too long 44
+25 [A1BLUa much longer record]
+11 [B1RED short]
+14 [C1RED mid size]
+random 11 [B1RED short]
+rewrite 02
+23 [B1RED now rather longer]
+14 [C1RED mid size]
+tag 02 23 [B1RED now rather longer]
+tag 00 14 [C1RED mid size]
