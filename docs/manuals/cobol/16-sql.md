@@ -26,6 +26,7 @@ SQL does not carry SQLite.
        01  DEPT-WANTED         PIC X(5).
        01  TOTAL-PAY           PIC 9(7)V99.
        PROCEDURE DIVISION.
+           EXEC SQL DROP TABLE IF EXISTS STAFF END-EXEC.
            EXEC SQL
                CREATE TABLE STAFF (ID INTEGER PRIMARY KEY,
                    NAME CHAR(12), DEPT CHAR(5), PAY DECIMAL(7,2))
@@ -90,7 +91,8 @@ needed.  A `SELECT ... INTO` reads one row into host variables.  A
 query of many rows is read through a *cursor*: `DECLARE` names the
 query, `OPEN` runs it, each `FETCH` takes the next row, and `CLOSE`
 ends it.  A `CREATE TABLE` or any other SQL statement can be written
-the same way.
+the same way; the `DROP TABLE IF EXISTS` first lets the program be run
+again on the same data.
 
 ## Status: SQLCODE, SQLSTATE and the SQLCA
 
@@ -148,6 +150,7 @@ full length when a character value was cut short.  Before an
        PROCEDURE DIVISION.
            EXEC SQL WHENEVER NOT FOUND GO TO NONE-LEFT END-EXEC.
            EXEC SQL WHENEVER SQLERROR GO TO SQL-FAILED END-EXEC.
+           EXEC SQL DROP TABLE IF EXISTS STAFF END-EXEC.
            EXEC SQL CREATE TABLE STAFF (ID INTEGER PRIMARY KEY,
                NAME CHAR(12), DEPT CHAR(5))
            END-EXEC.
@@ -215,6 +218,7 @@ statement's columns in advance.
        01  ITEM-QTY            PIC 999.
        01  LOW-QTY             PIC 999.
        PROCEDURE DIVISION.
+           EXEC SQL DROP TABLE IF EXISTS PARTS END-EXEC.
            MOVE 'CREATE TABLE PARTS (NAME CHAR(10), QTY INTEGER)'
                TO STMT-TEXT.
            EXEC SQL EXECUTE IMMEDIATE :STMT-TEXT END-EXEC.
