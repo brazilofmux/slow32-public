@@ -71,7 +71,7 @@ static void sort_key_class(const Sym *k, int line, const char *rule)
 }
 
 /* SORT table (COBOL 2002; 2023 14.9.40 format 2): SORT data-name-2 [ON
- * {ASCENDING | DESCENDING} KEY data-name-1 ...]... [WITH DUPLICATES [IN
+ * {ASCENDING | DESCENDING} KEY [data-name-1] ...]... [WITH DUPLICATES [IN
  * ORDER]] [COLLATING SEQUENCE alphabet-name]: the table's occurrences
  * (the DEPENDING ON count, or all) put in order in place */
 static void parse_sort_table(int line)
@@ -115,7 +115,13 @@ static void parse_sort_table(int line)
             t->k[t->nk].offset = k.sym->offset - e->offset; t->k[t->nk].desc = sym_desc(k.sym); t->k[t->nk].descending = descending; t->nk++;
             any = 1;
         }
-        if (!any) die_at(cur()->line, "expected a key data-name after KEY");
+        if (!any) {
+            /* data-name-1 omitted: the element is the key (2023 14.9.40.4
+             * rule 23; 2002 rule 22) */
+            sort_key_class(e, line, "2023 14.9.40.3 rule 14c");
+            if (t->nk == 16) die_at(line, "too many SORT keys (16)");
+            t->k[t->nk].offset = 0; t->k[t->nk].desc = sym_desc(e); t->k[t->nk].descending = descending; t->nk++;
+        }
     }
     if (!t->nk) {
         /* no KEY phrase: the table's own (rule 15) */

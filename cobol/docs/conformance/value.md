@@ -2,8 +2,17 @@
 
 Swept 2026-09-29 (ISSUES-107). X3.23-1985: 5.15, the VALUE clause
 (VI-47..49), and its condition-name rules. 2023: 13.18.63, formats 1
-(an item's initial value) and 3 (condition-names). Format 2 (table
-values), 4 and 5 are 2014's.
+(an item's initial value) and 3 (condition-names). Format 4 (the
+report section) is the Report Writer's (reportwriter.md); format 5,
+VALIDATE's content-validation entries, is not built, by the ruling of
+2026-10-07 (standard-queue.md).
+
+Format 2, a table's values by occurrence (`VALUE lit ... FROM (sub)
+[TO (sub)]`, 2002 13.16.61; 2023 13.18.63), is **not implemented**:
+the literals after the first are refused as "unexpected literal".  GnuCOBOL 4
+refuses it too, and none of CCVS-85, Open Systems, majesty or ACAS
+uses it.  Noted 2026-12-14, writing the manual's chapter on tables;
+not started without the user's word (a new feature).
 
 The rules that need the whole description are checked in one pass
 after layout (value_rules), each entry on its own so that a mistake is

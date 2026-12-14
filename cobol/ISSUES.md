@@ -6886,3 +6886,13 @@ majesty, Open Systems or ACAS uses any of the five.  Tests:
 bad/std2014-2023-forms, std2014-ec-io-warning, std2014-display-dir.
 
 Found writing the COBOL manual, chapter 5.
+
+### 142. A table SORT's KEY phrase without a data-name was refused (2026-12-14, fixed)
+
+`SORT table ASCENDING` or `SORT table ON DESCENDING KEY`, the KEY
+phrase naming no data item, is format 2 of SORT in 2002, 2014 and 2023:
+data-name-1 is optional, and when it is omitted the element is the key
+(2023 14.9.40.4 general rule 23; 2002 rule 22).  s32-cobc said
+"expected a key data-name after KEY".  The phrase now keys on the
+whole element, elementary or group.  Test 2002/sortelemkey; GnuCOBOL
+agrees.  Found writing the COBOL manual's chapter on tables.
