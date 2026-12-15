@@ -182,21 +182,49 @@ static int   ps_girel_add[PS_MAX_INIT_RELOCS];
 static char *ps_girel_name[PS_MAX_INIT_RELOCS];
 
 /* String pool: Fortran character constants (Hollerith and '...' alike)
- * land here and are emitted as .L.str labels by gen_data(). */
-#define LEX_STRPOOL_MAX 262144
-#define LEX_MAX_STRINGS 8192
-static char lex_strpool[LEX_STRPOOL_MAX];
-static int  lex_str_off[LEX_MAX_STRINGS];
-static int  lex_str_len[LEX_MAX_STRINGS];
-static int  lex_str_count;
-static int  lex_strpool_len;
-static char lex_str_used[LEX_MAX_STRINGS];   /* set by the backend as it refers to one; only those are emitted */
-static int  lex_str_width[LEX_MAX_STRINGS];  /* C's wide literals: 0, all narrow */
+ * land here and are emitted as .L.str labels by gen_data().  The
+ * tables grow as constants come: they were 8192 strings and 256 KB of
+ * pool, unchecked, and pli's 8193rd constant (PUT LIST of a decimal
+ * constant interns one) wrote past them.  Every reader indexes them
+ * afresh (lex_strpool + lex_str_off[i]), so moving them is safe. */
+static char *lex_strpool;
+static int  *lex_str_off;
+static int  *lex_str_len;
+static int   lex_str_count;
+static int   lex_strpool_len;
+static char *lex_str_used;    /* set by the backend as it refers to one; only those are emitted */
+static int  *lex_str_width;   /* C's wide literals: 0, all narrow */
+static int   lex_str_cap;
+static int   lex_strpool_cap;
+
+static void *lex_grow(void *p, int oldn, int newn, int size) {
+    char *q;
+    q = realloc(p, (size_t)newn * (size_t)size);
+    if (!q) { fdputs("out of memory for string constants\n", 2); exit(1); }
+    memset(q + (size_t)oldn * (size_t)size, 0, (size_t)(newn - oldn) * (size_t)size);
+    return q;
+}
 
 /* Intern a string constant; returns its pool index. */
 static int f77_intern_str(char *s, int len) {
     int idx;
     int i;
+    if (lex_str_count >= lex_str_cap) {
+        int n;
+        n = lex_str_cap ? lex_str_cap * 2 : 8192;
+        lex_str_off = lex_grow(lex_str_off, lex_str_cap, n, (int)sizeof(int));
+        lex_str_len = lex_grow(lex_str_len, lex_str_cap, n, (int)sizeof(int));
+        lex_str_used = lex_grow(lex_str_used, lex_str_cap, n, 1);
+        lex_str_width = lex_grow(lex_str_width, lex_str_cap, n, (int)sizeof(int));
+        lex_str_cap = n;
+    }
+    if (lex_strpool_len + len + 1 > lex_strpool_cap) {
+        int n;
+        n = lex_strpool_cap ? lex_strpool_cap : 262144;
+        while (lex_strpool_len + len + 1 > n) n = n * 2;
+        lex_strpool = lex_grow(lex_strpool, lex_strpool_cap, n, 1);
+        lex_strpool_cap = n;
+    }
     idx = lex_str_count;
     lex_str_off[idx] = lex_strpool_len;
     lex_str_len[idx] = len;
