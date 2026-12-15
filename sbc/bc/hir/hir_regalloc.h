@@ -88,8 +88,6 @@ static int *ra_csplit_head;
 static int *ra_csplit_next;
 static int ra_split_orig;
 static int ra_stat_csplit;
-static int *ra_after_stamp;
-static int ra_after_tick;
 static char *ra_is_csplit;   /* COPY dest of a call split: always callee-saved */
 static int *ra_dom_wl;      /* dom-tree walk for after-use rewire */
 static void ra_dump_signed(int v);       /* diagnostics; defined near the dump */
@@ -4641,7 +4639,6 @@ static void ra_tables(void) {
     hir_inst_table((char **)&ra_web_e, (int)sizeof(int));
     hir_inst_table((char **)&ra_csplit_head, (int)sizeof(int));
     hir_inst_table((char **)&ra_csplit_next, (int)sizeof(int));
-    hir_inst_table((char **)&ra_after_stamp, (int)sizeof(int));
     hir_inst_table((char **)&ra_is_csplit, (int)sizeof(char));
     hir_inst_table((char **)&ra_arg_pref_phys, (int)sizeof(int));
     hir_inst_table((char **)&ra_reg, (int)sizeof(int));
@@ -4924,140 +4921,30 @@ static void ra_mark_call_crossing(void) {
     }
 }
 
-static void ra_after_mark(int v) {
-    if (v >= 0 && v < hir_inst_cap) ra_after_stamp[v] = ra_after_tick;
-}
-
-static int ra_after_has(int v) {
-    if (v < 0 || v >= hir_inst_cap) return 0;
-    return ra_after_stamp[v] == ra_after_tick;
-}
-
-/* nw < 0: mark uses.  nw >= 0: rewrite old -> nw. */
+/* old -> nw in instruction i's operands and in the split copies made
+ * at it (region splitting's; the call splitter keeps use lists) */
 static void ra_csplit_on_inst(int i, int old, int nw) {
     int j;
     int n;
     int base;
     int sp;
-    if (nw < 0) {
-        if (h_src1[i] >= 0) ra_after_mark(h_src1[i]);
-        if (h_src2[i] >= 0 && ho_src2_is_ref(h_kind[i]))
-            ra_after_mark(h_src2[i]);
-    } else {
-        if (h_src1[i] == old) h_src1[i] = nw;
-        if (h_src2[i] == old && ho_src2_is_ref(h_kind[i])) h_src2[i] = nw;
-    }
+    if (h_src1[i] == old) h_src1[i] = nw;
+    if (h_src2[i] == old && ho_src2_is_ref(h_kind[i])) h_src2[i] = nw;
     if ((h_kind[i] == HI_CALL || h_kind[i] == HI_CALLP) &&
         h_cbase[i] >= 0) {
         n = h_val[i];
         base = h_cbase[i];
         j = 0;
         while (j < n) {
-            if (nw < 0) ra_after_mark(h_carg[base + j]);
-            else if (h_carg[base + j] == old) h_carg[base + j] = nw;
+            if (h_carg[base + j] == old) h_carg[base + j] = nw;
             j = j + 1;
         }
     }
     sp = ra_csplit_head[i];
     while (sp >= 0) {
-        if (nw < 0) ra_after_mark(h_src1[sp]);
-        else if (h_src1[sp] == old) h_src1[sp] = nw;
+        if (h_src1[sp] == old) h_src1[sp] = nw;
         sp = ra_csplit_next[sp];
     }
-}
-
-/* Phi args on edges that are after the call: the predecessor is the
- * call block, or is strictly dominated by it (every path through that
- * pred already went through the call). */
-static void ra_csplit_on_phis(int b, int cb, int old, int nw) {
-    int phi;
-    int j;
-    int pred;
-    int a;
-    phi = ssa_phi_head[b];
-    while (phi >= 0) {
-        if (h_kind[phi] == HI_PHI && h_pbase[phi] >= 0) {
-            j = 0;
-            while (j < h_pcnt[phi]) {
-                pred = h_pblk[h_pbase[phi] + j];
-                if (pred == cb ||
-                    (pred >= 0 && pred < bb_nblk &&
-                     licm_dominates(cb, pred))) {
-                    a = h_pval[h_pbase[phi] + j];
-                    if (nw < 0) {
-                        if (a >= 0) ra_after_mark(a);
-                    } else if (a == old) {
-                        h_pval[h_pbase[phi] + j] = nw;
-                    }
-                }
-                j = j + 1;
-            }
-        }
-        phi = ssa_phi_next[phi];
-    }
-}
-
-/* Blocks strictly dominated by the call's block: every path to them
- * went through the call, so uses there are after-uses.  A miss used
- * to cost the split (V stayed live-out and still crossed) rather
- * than correctness. */
-static void ra_csplit_on_dom(int cb, int old, int nw) {
-    int nwl;
-    int i;
-    int b;
-    int inst;
-    nwl = 0;
-    i = 0;
-    while (i < ssa_dtc_cnt[cb] && nwl < hir_blk_cap) {
-        ra_dom_wl[nwl] = ssa_dtc[ssa_dtc_base[cb] + i];
-        nwl = nwl + 1;
-        i = i + 1;
-    }
-    while (nwl > 0) {
-        nwl = nwl - 1;
-        b = ra_dom_wl[nwl];
-        if (b >= 0 && b < bb_nblk) {
-            inst = bb_start[b];
-            while (inst < bb_end[b]) {
-                ra_csplit_on_inst(inst, old, nw);
-                inst = inst + 1;
-            }
-            ra_csplit_on_phis(b, cb, old, nw);
-            i = 0;
-            while (i < ssa_dtc_cnt[b] && nwl < hir_blk_cap) {
-                ra_dom_wl[nwl] = ssa_dtc[ssa_dtc_base[b] + i];
-                nwl = nwl + 1;
-                i = i + 1;
-            }
-        }
-    }
-}
-
-static void ra_mark_after_uses(int call) {
-    int i;
-    int si;
-    int s;
-    int cb;
-    ra_after_tick = ra_after_tick + 1;
-    if (ra_after_tick <= 0) {
-        i = 0;
-        while (i < hir_inst_cap) { ra_after_stamp[i] = 0; i = i + 1; }
-        ra_after_tick = 1;
-    }
-    cb = h_blk[call];
-    if (cb < 0) return;
-    i = call + 1;
-    while (i < bb_end[cb]) {
-        ra_csplit_on_inst(i, -1, -1);
-        i = i + 1;
-    }
-    si = 0;
-    while (si < ssa_nsucc[cb]) {
-        s = ssa_succ[ssa_soff[cb] + si];
-        if (s >= 0 && s < bb_nblk) ra_csplit_on_phis(s, cb, -1, -1);
-        si = si + 1;
-    }
-    ra_csplit_on_dom(cb, -1, -1);
 }
 
 static int ra_new_split_copy(int src, int blk) {
@@ -5126,26 +5013,6 @@ static int ra_new_split_copy(int src, int blk) {
     return cl;
 }
 
-static void ra_rewire_after(int old, int nw, int call) {
-    int i;
-    int cb;
-    int si;
-    int s;
-    cb = h_blk[call];
-    i = call + 1;
-    while (i < bb_end[cb]) {
-        ra_csplit_on_inst(i, old, nw);
-        i = i + 1;
-    }
-    si = 0;
-    while (si < ssa_nsucc[cb]) {
-        s = ssa_succ[ssa_soff[cb] + si];
-        if (s >= 0 && s < bb_nblk) ra_csplit_on_phis(s, cb, old, nw);
-        si = si + 1;
-    }
-    ra_csplit_on_dom(cb, old, nw);
-}
-
 static int ra_split_pairing = 0;  /* guards the fp64 partner recursion below */
 
 /* Does block a dominate block b (ssa_idom)? */
@@ -5159,6 +5026,271 @@ static int ra_blk_dominates(int a, int b) {
         depth = depth + 1;
     }
     return 0;
+}
+
+/* The call splitter's use lists.  ra_split_at_calls asks, of each
+ * argument of each call, whether it is used after the call, and if it
+ * splits one, rewrites those uses.  It used to ask by marking every
+ * value used after the call -- the rest of the block and every block
+ * the call's dominates -- and to rewrite by scanning that region again,
+ * so a block of n calls cost n squared: 10,000 PUT statements in pli
+ * took 8.6 s.  Each value now has a list of its uses, built once, and
+ * the question is asked of the argument's own list.  "After" is what
+ * those scans counted, so the splits are the same: an operand
+ * of an instruction later in the call's block, or in a block it
+ * strictly dominates, or of a split copy made at such an instruction;
+ * a phi's argument on an edge from the call's block or one it
+ * dominates, the phi in a successor of the call's block or in a block
+ * it dominates. */
+#define RS_SRC1 0
+#define RS_SRC2 1
+#define RS_CARG 2
+#define RS_PVAL 3
+static int *rs_head;     /* a value's first use, or -1 */
+static int *rs_next;
+static int *rs_kind;     /* RS_* */
+static int *rs_inst;     /* the instruction (RS_PVAL: the phi) */
+static int *rs_slot;     /* RS_CARG: its h_carg index; RS_PVAL: its h_pval index */
+static int *rs_pblk;     /* RS_PVAL: the phi's block */
+static int  rs_n;
+static int  rs_cap;      /* the entries */
+static int  rs_vcap;     /* the values: ra_split_orig plus the copies there may be */
+static int *rs_call;     /* a copy's call, by its index less ra_split_orig */
+static int *rs_iblk;     /* an instruction's block, by the blocks' ranges; -1 none */
+static int *rs_din;      /* the dominator tree's preorder number, -1 unreached */
+static int *rs_dlast;    /* the last number in the block's subtree */
+
+static void rs_add(int v, int kind, int inst, int slot, int pblk) {
+    int n;
+    if (v < 0 || v >= rs_vcap || rs_n >= rs_cap) return;
+    n = rs_n;
+    rs_n = rs_n + 1;
+    rs_kind[n] = kind;
+    rs_inst[n] = inst;
+    rs_slot[n] = slot;
+    rs_pblk[n] = pblk;
+    rs_next[n] = rs_head[v];
+    rs_head[v] = n;
+}
+
+/* does block a strictly dominate block b (ssa_dtc's tree)? */
+static int rs_sdom(int a, int b) {
+    if (a < 0 || b < 0 || a >= bb_nblk || b >= bb_nblk) return 0;
+    if (rs_din[a] < 0 || rs_din[b] < 0) return 0;
+    return rs_din[a] < rs_din[b] && rs_din[b] <= rs_dlast[a];
+}
+
+/* is the instruction at i -- a split copy counting as the call it was
+ * made at -- after call c? */
+static int rs_inst_after(int i, int c) {
+    int cb;
+    if (i >= ra_split_orig) {
+        i = rs_call[i - ra_split_orig];
+        if (i < 0) return 0;
+    }
+    cb = h_blk[c];
+    if (cb < 0) return 0;
+    if (i > c && i < bb_end[cb]) return 1;
+    return rs_sdom(cb, rs_iblk[i]);
+}
+
+static int rs_after(int u, int c) {
+    int cb;
+    int b;
+    int pred;
+    int si;
+    if (rs_kind[u] != RS_PVAL) return rs_inst_after(rs_inst[u], c);
+    cb = h_blk[c];
+    if (cb < 0) return 0;
+    pred = h_pblk[rs_slot[u]];
+    if (!(pred == cb || (pred >= 0 && pred < bb_nblk && licm_dominates(cb, pred)))) return 0;
+    b = rs_pblk[u];
+    if (rs_sdom(cb, b)) return 1;
+    si = 0;
+    while (si < ssa_nsucc[cb]) {
+        if (ssa_succ[ssa_soff[cb] + si] == b) return 1;
+        si = si + 1;
+    }
+    return 0;
+}
+
+static int rs_has_after(int v, int c) {
+    int u;
+    if (v < 0 || v >= rs_vcap) return 0;
+    u = rs_head[v];
+    while (u >= 0) {
+        if (rs_after(u, c)) return 1;
+        u = rs_next[u];
+    }
+    return 0;
+}
+
+/* v's uses after c now read nw: rewritten, and moved to nw's list */
+static void rs_rewire(int v, int nw, int c) {
+    int u;
+    int nx;
+    int keep;
+    if (v < 0 || v >= rs_vcap || nw < 0 || nw >= rs_vcap) return;
+    keep = -1;
+    u = rs_head[v];
+    while (u >= 0) {
+        nx = rs_next[u];
+        if (rs_after(u, c)) {
+            if (rs_kind[u] == RS_SRC1) h_src1[rs_inst[u]] = nw;
+            else if (rs_kind[u] == RS_SRC2) h_src2[rs_inst[u]] = nw;
+            else if (rs_kind[u] == RS_CARG) h_carg[rs_slot[u]] = nw;
+            else h_pval[rs_slot[u]] = nw;
+            rs_next[u] = rs_head[nw];
+            rs_head[nw] = u;
+        } else {
+            rs_next[u] = keep;
+            keep = u;
+        }
+        u = nx;
+    }
+    rs_head[v] = keep;
+}
+
+static int *rs_alloc(int n) {
+    int *p;
+    p = malloc(sizeof(int) * (size_t)(n > 0 ? n : 1));
+    if (!p) { fdputs("out of memory in the call splitter\n", 2); exit(1); }
+    return p;
+}
+
+/* the lists, the blocks' numbering, room for ncopy copies */
+static void rs_build(int ncopy) {
+    int i;
+    int j;
+    int b;
+    int n;
+    int phi;
+    int *stk;
+    int *child;
+    int sp;
+    int num;
+    n = 0;
+    i = 0;
+    while (i < ra_split_orig) {
+        n = n + 2;
+        if ((h_kind[i] == HI_CALL || h_kind[i] == HI_CALLP) && h_cbase[i] >= 0) n = n + h_val[i];
+        if (h_kind[i] == HI_PHI && h_pbase[i] >= 0) n = n + h_pcnt[i];
+        i = i + 1;
+    }
+    rs_cap = n + ncopy;
+    rs_vcap = ra_split_orig + ncopy;
+    rs_head = rs_alloc(rs_vcap);
+    rs_next = rs_alloc(rs_cap);
+    rs_kind = rs_alloc(rs_cap);
+    rs_inst = rs_alloc(rs_cap);
+    rs_slot = rs_alloc(rs_cap);
+    rs_pblk = rs_alloc(rs_cap);
+    rs_call = rs_alloc(ncopy);
+    rs_iblk = rs_alloc(ra_split_orig);
+    rs_din = rs_alloc(bb_nblk);
+    rs_dlast = rs_alloc(bb_nblk);
+    rs_n = 0;
+    i = 0;
+    while (i < rs_vcap) { rs_head[i] = -1; i = i + 1; }
+    i = 0;
+    while (i < ncopy) { rs_call[i] = -1; i = i + 1; }
+    i = 0;
+    while (i < ra_split_orig) { rs_iblk[i] = -1; i = i + 1; }
+    b = 0;
+    while (b < bb_nblk) {
+        i = bb_start[b];
+        while (i < bb_end[b]) {
+            if (i >= 0 && i < ra_split_orig) rs_iblk[i] = b;
+            i = i + 1;
+        }
+        b = b + 1;
+    }
+    /* uses, the last first in each list (the order does not matter) */
+    i = 0;
+    while (i < ra_split_orig) {
+        if (h_src1[i] >= 0) rs_add(h_src1[i], RS_SRC1, i, -1, -1);
+        if (h_src2[i] >= 0 && ho_src2_is_ref(h_kind[i])) rs_add(h_src2[i], RS_SRC2, i, -1, -1);
+        if ((h_kind[i] == HI_CALL || h_kind[i] == HI_CALLP) && h_cbase[i] >= 0) {
+            j = 0;
+            while (j < h_val[i]) {
+                rs_add(h_carg[h_cbase[i] + j], RS_CARG, i, h_cbase[i] + j, -1);
+                j = j + 1;
+            }
+        }
+        i = i + 1;
+    }
+    b = 0;
+    while (b < bb_nblk) {
+        phi = ssa_phi_head[b];
+        while (phi >= 0) {
+            if (h_kind[phi] == HI_PHI && h_pbase[phi] >= 0) {
+                j = 0;
+                while (j < h_pcnt[phi]) {
+                    rs_add(h_pval[h_pbase[phi] + j], RS_PVAL, phi, h_pbase[phi] + j, b);
+                    j = j + 1;
+                }
+            }
+            phi = ssa_phi_next[phi];
+        }
+        b = b + 1;
+    }
+    /* the dominator tree's preorder: roots are the blocks no block
+     * lists as a child */
+    child = rs_alloc(bb_nblk);
+    stk = rs_alloc(bb_nblk * 2 + 2);
+    b = 0;
+    while (b < bb_nblk) { child[b] = 0; rs_din[b] = -1; rs_dlast[b] = -1; b = b + 1; }
+    b = 0;
+    while (b < bb_nblk) {
+        i = 0;
+        while (i < ssa_dtc_cnt[b]) {
+            j = ssa_dtc[ssa_dtc_base[b] + i];
+            if (j >= 0 && j < bb_nblk && j != b) child[j] = 1;
+            i = i + 1;
+        }
+        b = b + 1;
+    }
+    num = 0;
+    b = 0;
+    while (b < bb_nblk) {
+        if (!child[b] && rs_din[b] < 0) {
+            /* iterative: a block is pushed as itself, then as ~itself to close */
+            sp = 0;
+            stk[sp] = b;
+            sp = sp + 1;
+            while (sp > 0) {
+                int x;
+                sp = sp - 1;
+                x = stk[sp];
+                if (x < 0) { rs_dlast[~x] = num - 1; continue; }
+                if (rs_din[x] >= 0) continue;
+                rs_din[x] = num;
+                num = num + 1;
+                stk[sp] = ~x;
+                sp = sp + 1;
+                i = ssa_dtc_cnt[x] - 1;
+                while (i >= 0) {
+                    j = ssa_dtc[ssa_dtc_base[x] + i];
+                    if (j >= 0 && j < bb_nblk && rs_din[j] < 0 && sp < bb_nblk * 2 + 2) {
+                        stk[sp] = j;
+                        sp = sp + 1;
+                    }
+                    i = i - 1;
+                }
+            }
+        }
+        b = b + 1;
+    }
+    free(child);
+    free(stk);
+}
+
+static void rs_free(void) {
+    free(rs_head); free(rs_next); free(rs_kind); free(rs_inst); free(rs_slot);
+    free(rs_pblk); free(rs_call); free(rs_iblk); free(rs_din); free(rs_dlast);
+    rs_head = NULL;
+    rs_vcap = 0;
+    rs_cap = 0;
 }
 
 static int ra_split_one(int v, int call) {
@@ -5180,19 +5312,19 @@ static int ra_split_one(int v, int call) {
      * original word from it.  Wrong code; LAPACK's ZLARTG under f77 (the
      * ZEC, ZGG, ZGD suites). */
     if (h_blk[v] != h_blk[call] && !ra_blk_dominates(h_blk[v], h_blk[call])) return -1;
-    if (!ra_after_has(v)) return -1;
+    if (!rs_has_after(v, call)) return -1;
+    if (h_ninst >= rs_vcap) return -1;          /* no room counted for it (never) */
     cp = ra_new_split_copy(v, h_blk[call]);
     if (cp < 0) return -1;
     ra_csplit_next[cp] = ra_csplit_head[call];
     ra_csplit_head[call] = cp;
-    ra_rewire_after(v, cp, call);
-    /* v's after-uses now all name cp, so v has none left.  Clear the
-     * stamp or the next ra_split_one(v, call) at this same call sees a
-     * stale "has after-uses" and splits v again into a copy nothing
-     * reads: an fp64 argument occupies TWO adjacent h_carg slots, so
-     * the argument loop calls us once per half and the second call
-     * re-split both halves. */
-    ra_after_stamp[v] = 0;
+    rs_call[cp - ra_split_orig] = call;
+    rs_rewire(v, cp, call);
+    rs_add(v, RS_SRC1, cp, -1, -1);             /* the copy reads v */
+    /* v's after-uses now all name cp, so v has none left, and a second
+     * ra_split_one(v, call) at this call finds none and splits nothing:
+     * an fp64 argument occupies TWO adjacent h_carg slots, so the
+     * argument loop calls us once per half. */
     ra_stat_csplit = ra_stat_csplit + 1;
     w = ra_pair_of[v];
     /* Split the fp64 partner too, but NEVER let that inner call take
@@ -5236,10 +5368,20 @@ static void ra_split_at_calls(void) {
         ra_is_csplit[i] = 0;
         i = i + 1;
     }
+    /* a copy for each argument and its fp64 partner, at most */
+    n = 0;
+    c = 0;
+    while (c < ra_split_orig) {
+        if (h_kind[c] == HI_CALL || h_kind[c] == HI_CALLP) {
+            if (h_cbase[c] >= 0) n = n + 2 * h_val[c];
+            n = n + 2;
+        }
+        c = c + 1;
+    }
+    rs_build(n);
     c = ra_split_orig - 1;
     while (c >= 0) {
         if (h_kind[c] == HI_CALL || h_kind[c] == HI_CALLP) {
-            ra_mark_after_uses(c);
             if (h_cbase[c] >= 0) {
                 n = h_val[c];
                 base = h_cbase[c];
@@ -5255,6 +5397,7 @@ static void ra_split_at_calls(void) {
         }
         c = c - 1;
     }
+    rs_free();
 }
 
 static void hir_regalloc(void) {

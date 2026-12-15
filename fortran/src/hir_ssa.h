@@ -1726,7 +1726,7 @@ static void hir_ssa_construct(void) {
     ssa_compute_df();
     /* The dominator-tree children are built whether or not anything
      * gets promoted: the allocator's call-site splitting walks them
-     * (ra_csplit_on_dom, GitHub issue 67) long after this pass.  They
+     * (rs_build's numbering, GitHub issue 67) long after this pass.  They
      * used to be built only past the early return below, so a function
      * with nothing to promote read the previous function's table -- a
      * Fortran CHARACTER function with three RETURN arms (FCVS FM715,
