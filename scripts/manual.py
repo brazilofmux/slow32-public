@@ -13,7 +13,7 @@ unnumbered in the book; its title says which it is.  docs/manuals/common holds w
 PDF's LaTeX additions (header.tex) and the HTML's style (manual.css).
 
 An example is a fenced code block whose first class names its
-language, `asm` (SLOW-32 assembly), `c` or `cobol`; what it must do
+language, `asm` (SLOW-32 assembly), `c`, `cobol` or `pli`; what it must do
 is in its other classes and attributes:
 
     ```{.asm .assemble}     assembles, no message (.compile is the same,
@@ -32,6 +32,16 @@ is in its other classes and attributes:
                             .cbl {.file} to link with it; .body puts
                             IDENTIFICATION DIVISION and PROGRAM-ID
                             before the text
+    ```{.pli .run}          the same, compiled by pli and linked by
+                            pli/compile.sh; opts="--strict" are its
+                            options, which may name a further .pli
+                            {.file} to link with it; its output is
+                            compared without the blanks that end
+                            its lines (PUT LIST leaves one); .body
+                            makes the text the statements of a main
+                            procedure, EX
+    ```{.pli .warn expect="not declared"}
+                            compiles, with a message holding that text
     ```{.asm}               a fragment: shown, not assembled
 
 A block ```{.file name="custrec.cpy"} is a file every later example of
@@ -67,7 +77,9 @@ LD = os.path.join(ROOT, 'tools', 'linker', 's32-ld')
 RT = os.path.join(ROOT, 'runtime')
 COBC = os.path.join(ROOT, 'cobol', 'out', 's32-cobc')
 COBOL_SH = os.path.join(ROOT, 'cobol', 'compile.sh')
-LANGS = ('asm', 'c', 'cobol')
+PLI = os.path.join(ROOT, 'pli', 'out', 'pli')
+PLI_SH = os.path.join(ROOT, 'pli', 'compile.sh')
+LANGS = ('asm', 'c', 'cobol', 'pli')
 CLANG = os.environ.get('CLANG', os.path.expanduser('~/llvm-project/build/bin/clang'))
 ENGINES = {
     'slow32': os.path.join(ROOT, 'tools', 'emulator', 'slow32'),
@@ -143,6 +155,7 @@ def tool(argv, **kw):
 
 
 BODY = '       IDENTIFICATION DIVISION.\n       PROGRAM-ID. EX.\n'
+PLI_BODY = 'EX: PROCEDURE OPTIONS(MAIN);\n%sEND EX;\n'
 
 
 def source(d, lang, cls, body):
@@ -151,6 +164,10 @@ def source(d, lang, cls, body):
         src = os.path.join(d, 'ex.cbl')
         if 'body' in cls:
             body = BODY + body
+    elif lang == 'pli':
+        src = os.path.join(d, 'ex.pli')
+        if 'body' in cls:
+            body = PLI_BODY % body
     else:
         src = os.path.join(d, 'ex.c' if lang == 'c' else 'ex.s')
     open(src, 'w', encoding='utf-8').write(body)
@@ -162,6 +179,8 @@ def translate(d, lang, cls, attrs, body):
     src = source(d, lang, cls, body)
     if lang == 'cobol':
         r = tool([COBC] + attrs.get('opts', '').split() + ['-o', os.path.join(d, 'ex.s'), src])
+    elif lang == 'pli':
+        r = tool([PLI] + attrs.get('opts', '').split() + [src, os.path.join(d, 'ex.s')], cwd=d)
     elif lang == 'c':
         r = tool([CLANG, '--target=slow32-unknown-none', '-O2', '-c', src,
                   '-o', os.path.join(d, 'ex.o')], env=dict(os.environ, SLOW32_HOME=ROOT))
@@ -173,15 +192,16 @@ def translate(d, lang, cls, attrs, body):
 def build_exe(d, lang, cls, attrs, body):
     """The example as d/ex.s32x: (ok, the messages)."""
     exe = os.path.join(d, 'ex.s32x')
-    if lang == 'cobol':
+    if lang in ('cobol', 'pli'):
         src = source(d, lang, cls, body)
         # in the example's directory, so opts may name a C source or a
-        # second COBOL program given as a {.file} block; those follow
-        # the example, which compile.sh takes as the main program
+        # second program given as a {.file} block; those follow the
+        # example, which compile.sh takes as the first
         opts = attrs.get('opts', '').split()
-        files = [o for o in opts if o.endswith(('.cbl', '.c', '.s32o'))]
+        files = [o for o in opts if o.endswith(('.cbl', '.pli', '.c', '.s32o'))]
         flags = [o for o in opts if o not in files]
-        r = tool(['bash', COBOL_SH] + flags + [src] + files + ['-o', exe], cwd=d)
+        sh = COBOL_SH if lang == 'cobol' else PLI_SH
+        r = tool(['bash', sh] + flags + [src] + files + ['-o', exe], cwd=d)
         return r.returncode == 0, r.stdout.replace(exe, '').strip() + r.stderr
     if lang == 'c':
         src = os.path.join(d, 'ex.c')
@@ -262,7 +282,7 @@ def check(name, engines):
             bad += 1
             print(f'FAIL {ch}:{line}: a line of code past 72 columns')
         for line, lang, cls, attrs, body, inp, out in examples(text):
-            kinds = [c for c in cls if c in ('assemble', 'compile', 'refuse', 'run')]
+            kinds = [c for c in cls if c in ('assemble', 'compile', 'refuse', 'warn', 'run')]
             if not kinds:
                 continue
             where = f'{ch}:{line}'
@@ -271,12 +291,16 @@ def check(name, engines):
             with tempfile.TemporaryDirectory() as d:
                 for fn, body2 in files_before(text, line).items():
                     open(os.path.join(d, fn), 'w', encoding='utf-8').write(body2)
-                if kinds[0] in ('assemble', 'compile', 'refuse'):
+                if kinds[0] in ('assemble', 'compile', 'refuse', 'warn'):
                     rc, msg = translate(d, lang, cls, attrs, body)
                 if kinds[0] in ('assemble', 'compile'):
                     if rc or msg.strip():
                         why = f'expected it to {kinds[0]} without a message: rc {rc}: ' \
                               f'{msg.strip()[:200]}'
+                elif kinds[0] == 'warn':
+                    if rc or attrs.get('expect', '') not in msg:
+                        why = f'expected it to compile with "{attrs.get("expect", "")}", ' \
+                              f'got rc {rc}: {msg.strip()[:200]}'
                 elif kinds[0] == 'refuse':
                     if rc == 0 or attrs.get('expect', '') not in msg:
                         why = f'expected a refusal with "{attrs.get("expect", "")}", ' \
@@ -289,7 +313,7 @@ def check(name, engines):
                         if not ok:
                             why = f'does not build: {msg.strip()[:300]}'
                         else:
-                            why = judge(os.path.join(d, 'ex.s32x'), attrs, inp, out, engines)
+                            why = judge(os.path.join(d, 'ex.s32x'), attrs, inp, out, engines, lang)
             if why:
                 bad += 1
                 print(f'FAIL {where}: {why}')
@@ -297,9 +321,16 @@ def check(name, engines):
     return bad == 0
 
 
-def judge(exe, attrs, inp, out, engines):
+def judge(exe, attrs, inp, out, engines, lang=None):
     want_rc = int(attrs.get('status', '0'))
+    def norm(text):
+        # PUT LIST ends every item with a blank (G 8.8.2.4), so a PL/I
+        # line ends in one the book cannot show: compared without them
+        if lang != 'pli':
+            return text
+        return '\n'.join(l.rstrip(' ') for l in text.split('\n'))
     rc, so, se = run_on('slow32', exe, inp, attrs.get('args'), attrs.get('env'))
+    so = norm(so)
     if so != out:
         return 'output differs:\n' + ''.join(f'   got | {l}\n' for l in so.split('\n')) + \
                ''.join(f'  want | {l}\n' for l in out.split('\n'))
@@ -315,7 +346,7 @@ def judge(exe, attrs, inp, out, engines):
             if got is None:
                 continue
             rc2, so2, _ = got
-            if rc2 != rc or program_output(so2) != program_output(so):
+            if rc2 != rc or program_output(norm(so2)) != program_output(so):
                 return f'{e} differs from the reference: status {rc2}, output {so2[:200]!r}'
     return None
 

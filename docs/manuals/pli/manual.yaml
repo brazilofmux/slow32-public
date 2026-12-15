@@ -1,0 +1,42 @@
+# The SLOW-32 PL/I reference: the language pli compiles and what its
+# programs do.  Its title block and its chapters, in order
+# (scripts/manual.py reads this; `python3 -I scripts/manual.py build
+# pli` makes the book).
+#
+# The outline follows the PLI370 manual's order where the two compilers
+# meet (~/pli370/docs/manual: one front end, two machines), and puts
+# SLOW-32's host files, run time and system services where PLI370 has
+# MVS's.  The chapters, in order:
+#   01-introduction.md   pli, the standard and IBM's compilers; the
+#                        defaults; what pli takes beyond Subset G and
+#                        what it does not take; --strict
+#   02-using.md          compiling and running: s32pli, options, the
+#                        source, margins, messages, exit status
+#   03-structure.md      characters, names, constants, statements,
+#                        procedures, blocks, packages, scope
+#   04-data.md           arithmetic, pictures, strings, locators,
+#                        program-control data, arrays, structures
+#   05-declarations.md   DECLARE, storage classes, parameters,
+#                        INITIAL, DEFAULT, LIKE
+#   06-expressions.md    operators, arithmetic results, conversion,
+#                        assignment
+#   07-control.md        IF, DO, SELECT, LEAVE, ITERATE, GO TO, CALL,
+#                        RETURN, ENTRY, STOP
+#   08-conditions.md     the conditions, prefixes, ON, SIGNAL, REVERT,
+#                        the system action
+#   09-stream.md         PUT and GET: LIST, EDIT, DATA, STRING
+#   10-record.md         record files: sequential, keyed, LOCATE
+#   11-services.md       PLIRETC, sorting, dumps, DISPLAY, DELAY,
+#                        events
+#   12-builtins.md       the built-in functions
+#   13-preprocessor.md   %INCLUDE, %REPLACE, the IBM preprocessor
+#   14-runtime.md        libpli, messages, exit status, memory, the
+#                        environment
+#   A-limits.md          limits
+#   B-implementation.md  what G 1.5.2 leaves to the implementation
+title: "SLOW-32 PL/I Language Reference"
+subtitle: "PL/I Subset G and IBM's PL/I, compiled by pli"
+status: "Draft"
+chapters:
+  - 00-preface.md
+  - 01-introduction.md
