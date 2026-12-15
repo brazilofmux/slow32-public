@@ -974,6 +974,9 @@ static int fio_list_real_text(char *buf, int bufsz, double v, int dbl) {
         snprintf(cf, sizeof cf, "%%.%df", sig - ((a < 1.0 && a != 0.0) ? 0 : intd));
         snprintf(buf, (size_t)bufsz, cf, v);
         if (a < 1.0 && a != 0.0 && strlen(buf) > (size_t)(sig + 2 + (v < 0))) buf[sig + 2 + (v < 0)] = 0;
+        /* every digit before the point, %.0f: the point all the same,
+         * 299790016. as gfortran has it (it was 299790016) */
+        if (!strchr(buf, '.') && strlen(buf) + 1 < (size_t)bufsz) strcat(buf, ".");
         return 1;
     }
     snprintf(cf, sizeof cf, "%%.%dE", sig - 1);

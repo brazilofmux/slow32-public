@@ -3039,114 +3039,133 @@ fio_list_real_text:                     # @fio_list_real_text
 	stw sp+28, r19
 	stw sp+24, r20
 	stw sp+20, r21
-	add r13, r6, r0
-	add r12, r5, r0
+	add r15, r6, r0
+	add r14, r5, r0
 	add r11, r3, r0
 	lui r1, %hi(.LCPI22_0)
 	addi r1, r1, %lo(.LCPI22_0)
-	ldw r19, r1+4
-	ldw r18, r1+0
-	flt.d r1, r12, r18
+	ldw r17, r1+4
+	ldw r16, r1+0
+	flt.d r1, r14, r16
 	sub r1, r0, r1
-	feq.d r3, r12, r12
+	feq.d r3, r14, r14
 	and r3, r3, r3
 	xori r3, r3, 1
-	bne r3, r0, .LBB22_11
+	bne r3, r0, .LBB22_14
 .LBB22_1:
-	fsub.d r8, r12, r12
-	feq.d r5, r8, r18
-	beq r5, r0, .LBB22_11
+	add r12, r4, r0
+	fsub.d r4, r14, r14
+	feq.d r4, r4, r16
+	beq r4, r0, .LBB22_14
 .LBB22_2:
-	fneg.d r14, r12
-	xor r3, r15, r13
+	fneg.d r8, r14
+	xor r3, r9, r15
 	and r3, r3, r1
-	xor r9, r13, r3
-	xor r3, r14, r12
+	xor r5, r15, r3
+	xor r3, r8, r14
 	and r1, r3, r1
-	xor r8, r12, r1
+	xor r4, r14, r1
 	addi r1, r0, 0
 	sne r1, r7, r1
 	sub r1, r0, r1
 	andi r3, r1, 24
-	xori r17, r3, 9
-	feq.d r3, r12, r18
+	xori r18, r3, 9
+	feq.d r3, r14, r16
 	bne r3, r0, .LBB22_5
 .LBB22_3:
 	lui r3, %hi(.LCPI22_2)
 	addi r3, r3, %lo(.LCPI22_2)
-	ldw r15, r3+4
-	ldw r14, r3+0
-	fle.d r3, r14, r8
+	ldw r9, r3+4
+	ldw r8, r3+0
+	fle.d r3, r8, r4
 	xori r3, r3, 1
-	bne r3, r0, .LBB22_14
+	bne r3, r0, .LBB22_17
 .LBB22_4:
 	andi r1, r1, 8
 	lui r3, %hi(.LCPI22_1)
 	addi r3, r3, %lo(.LCPI22_1)
 	add r1, r3, r1
-	ldw r15, r1+4
-	ldw r14, r1+0
-	flt.d r1, r8, r14
+	ldw r9, r1+4
+	ldw r8, r1+0
+	flt.d r1, r4, r8
 	xori r1, r1, 1
-	bne r1, r0, .LBB22_14
+	bne r1, r0, .LBB22_17
 .LBB22_5:
-	add r15, r4, r0
-	addi r14, r0, 1
+	addi r19, r0, 1
 	lui r1, %hi(.LCPI22_3)
 	addi r1, r1, %lo(.LCPI22_3)
-	ldw r5, r1+4
-	ldw r4, r1+0
-	fle.d r1, r4, r8
+	ldw r7, r1+4
+	ldw r6, r1+0
+	fle.d r1, r6, r4
 	xori r3, r1, 1
-	add r1, r14, r0
+	add r1, r19, r0
 	bne r3, r0, .LBB22_8
 .LBB22_6:
 	lui r1, %hi(.LCPI22_4)
 	addi r1, r1, %lo(.LCPI22_4)
-	ldw r7, r1+4
-	ldw r6, r1+0
-	add r20, r8, r0
-	add r21, r9, r0
+	ldw r9, r1+4
+	ldw r8, r1+0
+	add r20, r4, r0
+	add r21, r5, r0
 	add r1, r0, r0
 .LBB22_7:
-	fdiv.d r20, r20, r6
+	fdiv.d r20, r20, r8
 	addi r1, r1, 1
-	fle.d r3, r4, r20
+	fle.d r3, r6, r20
 	bne r3, r0, .LBB22_7
 .LBB22_8:
-	flt.d r3, r8, r4
-	feq.d r4, r12, r18
+	flt.d r3, r4, r6
+	feq.d r4, r14, r16
 	xori r4, r4, 1
 	and r20, r4, r3
 	sub r3, r0, r20
 	and r3, r1, r3
 	xor r1, r1, r3
-	sub r6, r17, r1
+	sub r6, r18, r1
 	lui r5, %hi(.L.str.14)
 	addi r5, r5, %lo(.L.str.14)
-	addi r16, sp, 4
+	addi r13, sp, 4
 	addi r4, r0, 16
-	add r3, r16, r0
+	add r3, r13, r0
 	jal r31, snprintf
 	add r3, r11, r0
-	add r4, r15, r0
-	add r5, r16, r0
-	add r6, r12, r0
-	add r7, r13, r0
+	add r4, r12, r0
+	add r5, r13, r0
+	add r6, r14, r0
+	add r7, r15, r0
 	jal r31, snprintf
-	bne r20, r14, .LBB22_13
+	bne r20, r19, .LBB22_11
 .LBB22_9:
-	flt.d r12, r12, r18
+	flt.d r13, r14, r16
 	add r3, r11, r0
 	jal r31, strlen
-	add r3, r12, r17
+	add r3, r13, r18
 	addi r3, r3, 2
-	bleu r1, r3, .LBB22_13
+	bleu r1, r3, .LBB22_11
 .LBB22_10:
 	add r1, r11, r3
 	stb r1+0, r0
-	jal r0, .LBB22_13
 .LBB22_11:
+	addi r4, r0, 46
+	add r3, r11, r0
+	jal r31, strchr
+	add r3, r1, r0
+	addi r1, r0, 1
+	bne r3, r0, .LBB22_16
+.LBB22_12:
+	add r13, r1, r0
+	add r3, r11, r0
+	jal r31, strlen
+	addi r1, r1, 1
+	bgeu r1, r12, .LBB22_21
+.LBB22_13:
+	lui r4, %hi(.L.str.15)
+	addi r4, r4, %lo(.L.str.15)
+	add r3, r11, r0
+	jal r31, strcat
+	add r1, r13, r0
+	jal r0, .LBB22_16
+.LBB22_14:
 	lui r4, %hi(.L.str.12)
 	addi r4, r4, %lo(.L.str.12)
 	lui r5, %hi(.L.str.121)
@@ -3162,10 +3181,9 @@ fio_list_real_text:                     # @fio_list_real_text
 	xor r4, r1, r3
 	add r3, r11, r0
 	jal r31, strcpy
-.LBB22_12:
-	add r14, r0, r0
-.LBB22_13:
-	add r1, r14, r0
+.LBB22_15:
+	add r1, r0, r0
+.LBB22_16:
 	ldw r21, sp+20
 	ldw r20, sp+24
 	ldw r19, sp+28
@@ -3180,37 +3198,36 @@ fio_list_real_text:                     # @fio_list_real_text
 	ldw lr, sp+0
 	addi sp, sp, 64
 	jalr r0, r31, 0
-.LBB22_14:
-	addi r6, r17, -1
+.LBB22_17:
+	addi r6, r18, -1
 	lui r5, %hi(.L.str.122)
 	addi r5, r5, %lo(.L.str.122)
-	addi r14, sp, 4
-	addi r1, r0, 16
-	add r3, r14, r0
-	add r15, r4, r0
-	add r4, r1, r0
+	addi r13, sp, 4
+	addi r4, r0, 16
+	add r3, r13, r0
 	add r16, r7, r0
 	jal r31, snprintf
 	add r3, r11, r0
-	add r4, r15, r0
-	add r5, r14, r0
-	add r6, r12, r0
-	add r7, r13, r0
+	add r4, r12, r0
+	add r5, r13, r0
+	add r6, r14, r0
+	add r7, r15, r0
 	jal r31, snprintf
 	addi r4, r0, 69
 	add r3, r11, r0
 	jal r31, strchr
-	beq r16, r0, .LBB22_12
-.LBB22_15:
-	add r14, r0, r0
-	beq r1, r0, .LBB22_13
-.LBB22_16:
-	addi r11, r1, 2
+	beq r16, r0, .LBB22_15
+.LBB22_18:
+	add r3, r1, r0
+	add r1, r0, r0
+	beq r3, r0, .LBB22_16
+.LBB22_19:
+	addi r11, r3, 2
 	add r3, r11, r0
 	jal r31, strlen
 	addi r3, r0, 2
-	bgt r1, r3, .LBB22_12
-.LBB22_17:
+	bgt r1, r3, .LBB22_15
+.LBB22_20:
 	addi r3, r0, 3
 	sub r12, r3, r1
 	add r3, r11, r12
@@ -3221,7 +3238,10 @@ fio_list_real_text:                     # @fio_list_real_text
 	add r3, r11, r0
 	add r5, r12, r0
 	jal r31, memset
-	jal r0, .LBB22_12
+	jal r0, .LBB22_15
+.LBB22_21:
+	add r1, r13, r0
+	jal r0, .LBB22_16
 .Lfunc_end22:
 	.size	fio_list_real_text, .Lfunc_end22-fio_list_real_text
                                         # -- End function

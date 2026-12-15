@@ -371,7 +371,12 @@ typed twice; a unit with no END, at the end of the file or before the next
 unit; PROGRAM with no name or more than one; a declaration of nothing
 (`INTEGER`, `INTEGER I1, I2,`); a statement label on two statements;
 IMPLICIT NONE twice; an IF whose condition is no LOGICAL; a unit that is no
-INTEGER; a LOGICAL assigned a number, and the reverse.
+INTEGER; a LOGICAL assigned a number, and the reverse.  Found writing the
+manual's chapter 5 (2026-12-15): an IMPLICIT letter typed twice, an IMPLICIT
+after a type statement, dimensions given twice, SAVE of a dummy or of a
+COMMON member, a FUNCTION's result in COMMON or in DATA, a LOGICAL value
+for a numeric DATA item and the reverse, an item given two initial values
+(gfortran keeps the first, f77 kept the last), a second unnamed BLOCK DATA.
 
 Left, and read:
 - a SUBROUTINE or FUNCTION statement's own form (`SUBROUTINE S X)`), a
@@ -433,7 +438,10 @@ ones a program is likeliest to meet:
   local or a dummy of such a length is taken, since 2026-12-15);
 - TRANSFER to a structure; an intrinsic's first argument by keyword;
 - in constant expressions: a component of a structure PARAMETER,
-  RESHAPE's PAD and ORDER, CHARACTER and COMPLEX comparisons;
+  RESHAPE's PAD and ORDER, CHARACTER and COMPLEX comparisons, the
+  intrinsics Fortran 2003 added there (ATAN, EXP, ...);
+- a host's statement function in an internal procedure (it had compiled
+  to a call of an external of its name, which the linker could not find);
 - in FORALL: a WHERE in its body; an assignment that reads what it
   assigns when the target is an assumed-size array, a POINTER or
   ALLOCATABLE component, or a structure with ALLOCATABLE components; a

@@ -1169,7 +1169,7 @@ pass	derived_comp_array_ref_1.f90
 pass	derived_comp_array_ref_2.f90
 f77	derived_comp_array_ref_3.f90
 pass	derived_comp_array_ref_4.f90
-f77	derived_comp_array_ref_7.f90
+pass	derived_comp_array_ref_7.f90
 pass	derived_constructor_comps_1.f90
 f77	derived_constructor_comps_4.f90
 f77	derived_constructor_comps_5.f90

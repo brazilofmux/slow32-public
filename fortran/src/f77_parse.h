@@ -591,6 +591,9 @@ static int f77_imp_map[26];
 static int f77_imp_ready;
 static int f77_imp_none;       /* the letters IMPLICIT NONE leaves untyped, a bit each (A = bit 0) */
 static int f77_imp_said;       /* this unit's IMPLICIT statements: 1 NONE, 2 a typed one */
+static int f77_imp_set;        /* the letters its IMPLICIT statements gave a type, a bit each */
+static int f77_imp_late;       /* a specification IMPLICIT may not follow has been seen */
+static int f77_ib_in;          /* in an interface body (f77_ib_begin) */
 #define F77_IMP_ALL ((1 << 26) - 1)
 /* Is a name with nm's first letter left untyped by IMPLICIT NONE?  A
  * contained procedure's own IMPLICIT gives back the letters it names
@@ -817,7 +820,15 @@ static char *f77_tyname(int ty, int lg) {
  * referencing unit -- an external, a dummy procedure or a FUNCTION of this
  * file alike (F77 needs it of every function name; gfortran: "has no
  * IMPLICIT type").  s < 0: the name was never declared here. */
+/* A host that failed to compile leaves its internal procedures no
+ * table of its names (f77.c, hl_func1): they are not told that the
+ * host's names are not declared, which is not so. */
+static int f77_host_failed;
+static int f77_noty_sym = -1;   /* f77_sym said this one is not declared */
+static int f77_noty_line;
 static void f77_need_type(int s, char *nm) {
+    if (s >= 0 && s == f77_noty_sym && lx_stmt_line == f77_noty_line) return;
+    if (f77_host_failed) return;
     if (f77_imp_none_for(nm) && (s < 0 || !f77_styped[s])) {
         static char msg[F77_MAX_NAME + 40];
         strcpy(msg, nm);
@@ -827,6 +838,7 @@ static void f77_need_type(int s, char *nm) {
 }
 
 static int f77_is_cname(char *nm);
+static void f77_host_stf_check(char *nm);
 static int f77_sym(char *nm) {
     int i;
     i = f77_stfb_n;
@@ -846,13 +858,16 @@ static int f77_sym(char *nm) {
         strcat(cmsg, " is a construct name, not a variable");
         f77_error(cmsg);
     }
-    if (f77_imp_none_for(nm) && !f77_decls_open) {
+    if (f77_imp_none_for(nm) && !f77_decls_open && !f77_host_failed) {
         /* A name first seen in executable code has no declaration. */
         static char msg[F77_MAX_NAME + 40];
         strcpy(msg, nm);
         strcat(msg, " is not declared (IMPLICIT NONE)");
         f77_error(msg);
+        f77_noty_sym = f77_nsym;
+        f77_noty_line = lx_stmt_line;
     }
+    if (!f77_decls_open) f77_host_stf_check(nm);
     strcpy(f77_sname[f77_nsym], nm);
     f77_sty[f77_nsym] = f77_implicit_ty(nm);
     f77_srank[f77_nsym] = 0;
@@ -978,6 +993,22 @@ static char f77_uname[F77_MAX_UNIT][F77_MAX_NAME];
  * procedure, where a USE brings it). */
 static int  f77_uhosted[F77_MAX_UNIT];  /* the scan read a constant of its host's for it (f77_scan_const) */
 static int  f77_uhost[F77_MAX_UNIT];
+/* A host's statement functions, ",A,B,": an internal procedure that
+ * uses one is refused by name, not left to call an external of that
+ * name the linker cannot find (do_iterator_2.f90). */
+static char f77_ustf_names[F77_MAX_UNIT][256];
+static void f77_host_stf_check(char *nm) {
+    int h;
+    char key[F77_MAX_NAME + 2];
+    char m[F77_MAX_NAME + 80];
+    if (f77_inline_depth > 0 || f77_cur_unit < 0) return;
+    h = f77_uhost[f77_cur_unit];
+    if (h < 0) return;
+    sprintf(key, ",%s,", nm);
+    if (!strstr(f77_ustf_names[h], key)) return;
+    sprintf(m, "%s is its host's statement function: using one in an internal procedure is not supported", nm);
+    f77_error(m);
+}
 static char f77_ulink[F77_MAX_UNIT][F77_MAX_LINK];
 
 /* modules (Fortran 90): see f77_mod_snapshot */
@@ -4058,6 +4089,7 @@ static int f77_primary1(int *intr) {
                 int clog;
                 /* looked up, not made: a symbol made here moved the frame */
                 s = f77_sym_at(nm, f77_scope_base);
+                if (s < 0 || !f77_sexternal[s]) f77_host_stf_check(nm);
                 /* an internal or module procedure has an explicit
                  * interface (Fortran 90): its definition types the
                  * reference, and the caller declares nothing */
@@ -4228,6 +4260,7 @@ static int f77_primary1(int *intr) {
             aamk = f77_naa;
             fptr = (f77_sarg[s] && f77_srank[s] == 0) ? f77_sval[s] : -1;
             f77_need_type(s, nm);
+            if (!f77_sexternal[s] && !f77_sarg[s]) f77_host_stf_check(nm);
             nargs = 0;
             el = f77_elem_ref(nm, 0);
             if (!el) f77_hoist_actuals();
@@ -8566,6 +8599,26 @@ static void f77_cprimary(void) {
             f77_tok();
             return;
         }
+        if (lx_rp < lx_rpe && *lx_rp == '(' && f77_csym_find(lex_name) < 0) {
+            /* a function f77_cintrinsic does not evaluate: said by name,
+             * its arguments passed over, so nothing after is said too */
+            char m[F77_MAX_NAME + 80];
+            int depth;
+            if (f77_intrinsic(lex_name) != IN_NONE)
+                sprintf(m, "%s in a constant expression is not supported (Fortran 2003)", lex_name);
+            else sprintf(m, "%s is not a function a constant expression may use", lex_name);
+            f77_error(m);
+            f77_tok();
+            depth = 0;
+            for (;;) {
+                if (lx_t == T_EOF) break;
+                if (lx_t == T_LP) depth = depth + 1;
+                if (lx_t == T_RP) { depth = depth - 1; if (depth == 0) { f77_tok(); break; } }
+                f77_tok();
+            }
+            f77_cx_ty = TY_INT; f77_cx_i = 1; f77_cx_d = 1.0;
+            return;
+        }
         s = f77_td_in ? f77_csym_find(lex_name) : f77_sym(lex_name);
         if (s < 0) {
             f77_error("only PARAMETER constants may appear in a constant expression");
@@ -8599,6 +8652,10 @@ static void f77_cprimary(void) {
         }
         if (f77_sparam[s] && f77_sty[s] == TY_CHAR) {
             f77_cx_ty = TY_CHAR; f77_cx_sidx = f77_spstr[s]; f77_cx_i = f77_slen[s]; f77_cx_d = 0.0;
+            if (f77_cx_sidx < 0 || f77_cx_i < 0) {
+                /* one whose value was refused (said there): no string */
+                f77_cx_sidx = f77_intern_str("", 0); f77_cx_i = 0;
+            }
             f77_tok();
             return;
         }
@@ -8774,13 +8831,34 @@ static void f77_carith(void) {
  * order.  A truth value is the INTEGER 0 or 1, as .TRUE. and .FALSE.
  * are here. */
 static void f77_cx_truth(int v) { f77_cx_ty = TY_INT; f77_cx_i = v != 0; f77_cx_d = (double)f77_cx_i; }
+/* a // b of CHARACTER constants (F77 6.7: a character constant
+ * expression may concatenate) */
+static void f77_cconcat(void) {
+    char buf[F77_MAX_STMT];
+    int n; int sidx; int len;
+    f77_carith();
+    while (lx_t == T_CONCAT) {
+        if (f77_cx_ty != TY_CHAR) { f77_error("// joins CHARACTER values"); f77_tok(); f77_carith(); continue; }
+        sidx = f77_cx_sidx; len = f77_cx_i;
+        f77_tok();
+        f77_carith();
+        if (f77_cx_ty != TY_CHAR) { f77_error("// joins CHARACTER values"); continue; }
+        if (len + f77_cx_i >= F77_MAX_STMT) { f77_error("a CHARACTER constant expression too long"); continue; }
+        n = 0;
+        memcpy(buf, lex_strpool + lex_str_off[sidx], len); n = len;
+        memcpy(buf + n, lex_strpool + lex_str_off[f77_cx_sidx], f77_cx_i); n = n + f77_cx_i;
+        f77_cx_sidx = f77_intern_str(buf, n);
+        f77_cx_i = n;
+        f77_cx_d = 0.0;
+    }
+}
 static void f77_crel(void) {
     int op; int ty; int iv; double dv; int r;
-    f77_carith();
+    f77_cconcat();
     if (!(lx_t == T_EQ || lx_t == T_NE || lx_t == T_LT || lx_t == T_LE || lx_t == T_GT || lx_t == T_GE)) return;
     op = lx_t; ty = f77_cx_ty; iv = f77_cx_i; dv = f77_cx_d;
     f77_tok();
-    f77_carith();
+    f77_cconcat();
     if (ty == TY_CHAR || f77_cx_ty == TY_CHAR || f77_iscx(ty) || f77_iscx(f77_cx_ty)) {
         f77_error("a CHARACTER or COMPLEX comparison in a constant expression is not supported");
         f77_cx_truth(0);
@@ -8931,6 +9009,11 @@ static void f77_parse_dims(int s) {
     int hi;
     int losym;
     int hisym;
+    if (f77_srank[s] > 0 && f77_inline_depth == 0 && s != f77_result_sym && !f77_td_in) {
+        char m[F77_MAX_NAME + 40];
+        sprintf(m, "%s already has its dimensions", f77_sname[s]);
+        f77_error(m);
+    }
     if (f77_spec_is_assumed()) { f77_parse_assumed(s); return; }
     rank = 0;
     f77_tok();                       /* past ( */
@@ -9607,6 +9690,7 @@ static void f77_stmt_common(int skip) {
         if (f77_sarg[s]) { f77_error("a dummy argument cannot be in COMMON"); return; }
         if (f77_sparam[s]) { f77_error("a PARAMETER cannot be in COMMON"); return; }
         if (f77_scom[s]) { f77_error("variable appears in COMMON twice"); return; }
+        if (s == f77_result_sym && f77_inline_depth == 0) { f77_error("a FUNCTION's result cannot be in COMMON"); return; }
         f77_tok();
         if (lx_t == T_LP) {             /* dimensions declared here */
             f77_parse_dims(s);
@@ -9689,6 +9773,7 @@ static void f77_stmt_implicit(int skip) {
     f77_scan_from(skip);
     if (lx_t == T_NAME && strcmp(lex_name, "NONE") == 0) {
         if (f77_imp_said & 1) { f77_error("IMPLICIT NONE twice in one unit"); return; }
+        if (f77_imp_late && !f77_ib_in) { f77_error("IMPLICIT NONE after a specification other than PARAMETER"); return; }
         f77_imp_none = F77_IMP_ALL;
         f77_imp_said |= 1;
         if (f77_imp_said == 3) f77_error("IMPLICIT NONE is the only IMPLICIT statement of its unit");
@@ -9697,6 +9782,7 @@ static void f77_stmt_implicit(int skip) {
     }
     f77_imp_said |= 2;
     if (f77_imp_said == 3) { f77_error("IMPLICIT NONE is the only IMPLICIT statement of its unit"); return; }
+    if (f77_imp_late && !f77_ib_in) { f77_error("IMPLICIT after a specification other than PARAMETER"); return; }
     for (;;) {
         int clen;
         int lg;
@@ -9744,6 +9830,13 @@ static void f77_stmt_implicit(int skip) {
                 return;
             }
             for (c = lo; c <= hi; c++) {
+                if (f77_imp_set & (1 << (c - 'A'))) {
+                    char m[64];
+                    sprintf(m, "the letter %c already has an IMPLICIT type", c);
+                    f77_error(m);
+                    return;
+                }
+                f77_imp_set |= 1 << (c - 'A');
                 f77_imp_map[c - 'A'] = ty; f77_imp_len[c - 'A'] = clen; f77_imp_log[c - 'A'] = lg; f77_imp_nar[c - 'A'] = nar;
                 f77_imp_none &= ~(1 << (c - 'A'));
             }
@@ -9884,6 +9977,21 @@ static int    f77_di_n;
 /* A DATA triple: symbol s's element elem (or, sub > 0, its bytes from
  * byte elem) takes the constant in f77_cx_*.  0 when the pool is full
  * (said). */
+/* DATA's marks on the init pool (f77_layout_static), taken off for the
+ * first n items again. */
+static unsigned char f77_di_mark[PS_MAX_INIT_POOL];
+static int f77_di_place(int i, int *off, int *sty, int *snar);
+static void f77_di_unmark(int n) {
+    int i; int g; int off; int sty; int snar; int esz;
+    for (i = 0; i < n; i++) {
+        if (f77_di_boff[i] >= 0) continue;
+        g = f77_sgidx[f77_di_sym[i]];
+        if (g < 0) continue;
+        esz = f77_di_place(i, &off, &sty, &snar);
+        if (off < 0) continue;
+        memset(f77_di_mark + ps_ginit_start[g] + f77_sgoff[f77_di_sym[i]] + off, 0, (size_t)esz);
+    }
+}
 static int f77_di_add(int s, int elem, int sub) {
     if (f77_di_n >= F77_MAX_DINIT) { f77_error("too many DATA initializers"); return 0; }
     f77_di_sym[f77_di_n] = s; f77_di_elem[f77_di_n] = elem; f77_di_sub[f77_di_n] = sub;
@@ -10285,16 +10393,18 @@ static int f77_bitconst(const char *d, int n, int base) {
 /* One DATA constant: sign, literal, .TRUE./.FALSE., or a PARAMETER
  * name.  NOT f77_cexpr: `/` is the value-list delimiter here, and the
  * evaluator would read it as division. */
+static int f77_dcv_log;     /* the DATA constant just read: 1 LOGICAL, 0 numeric, -1 either */
 static void f77_data_const(void) {
     int neg;
     neg = 0;
+    f77_dcv_log = -1;
     if (lx_t == T_MINUS) { neg = 1; f77_tok(); }
     else if (lx_t == T_PLUS) f77_tok();
-    if (lx_t == T_ICON) { f77_icon_fits(); f77_cx_ty = TY_INT; f77_cx_i = lex_ival; f77_cx_d = (double)lex_ival; f77_tok(); }
-    else if (lx_t == T_RCON) { f77_cx_ty = TY_FLOAT; f77_cx_d = (double)(float)lex_dval; f77_cx_i = f77_d2i(f77_cx_d); f77_tok(); }
-    else if (lx_t == T_DCON) { f77_cx_ty = TY_DOUBLE; f77_cx_d = lex_dval; f77_cx_i = f77_d2i(lex_dval); f77_tok(); }
-    else if (lx_t == T_TRUE)  { f77_cx_ty = TY_INT; f77_cx_i = 1; f77_cx_d = 1.0; f77_tok(); }
-    else if (lx_t == T_FALSE) { f77_cx_ty = TY_INT; f77_cx_i = 0; f77_cx_d = 0.0; f77_tok(); }
+    if (lx_t == T_ICON) { f77_icon_fits(); f77_cx_ty = TY_INT; f77_cx_i = lex_ival; f77_cx_d = (double)lex_ival; f77_tok(); f77_dcv_log = 0; }
+    else if (lx_t == T_RCON) { f77_cx_ty = TY_FLOAT; f77_cx_d = (double)(float)lex_dval; f77_cx_i = f77_d2i(f77_cx_d); f77_tok(); f77_dcv_log = 0; }
+    else if (lx_t == T_DCON) { f77_cx_ty = TY_DOUBLE; f77_cx_d = lex_dval; f77_cx_i = f77_d2i(lex_dval); f77_tok(); f77_dcv_log = 0; }
+    else if (lx_t == T_TRUE)  { f77_cx_ty = TY_INT; f77_cx_i = 1; f77_cx_d = 1.0; f77_tok(); f77_dcv_log = 1; }
+    else if (lx_t == T_FALSE) { f77_cx_ty = TY_INT; f77_cx_i = 0; f77_cx_d = 0.0; f77_tok(); f77_dcv_log = 1; }
     else if (lx_t == T_SCON) { f77_cx_ty = TY_CHAR; f77_cx_sidx = lex_sidx; f77_cx_i = lex_slen; f77_cx_d = 0.0; f77_tok(); }
     else if (lx_t == T_LP) {
         /* (re, im) */
@@ -10334,6 +10444,7 @@ static void f77_data_const(void) {
         f77_cx_d = f77_spdval[s];
         f77_cx_d2 = f77_spdval2[s];
         if (f77_cx_ty == TY_CHAR) { f77_cx_sidx = f77_spstr[s]; f77_cx_i = f77_slen[s]; }
+        else if (f77_cx_ty != TY_DERIVED) f77_dcv_log = f77_cx_ty == TY_INT && f77_slog[s];
     } else {
         f77_error("DATA value must be a constant");
         f77_cx_ty = TY_INT; f77_cx_i = 0; f77_cx_d = 0.0;
@@ -10392,6 +10503,7 @@ static int f77_data_target(int stop) {
     s = f77_sym(lex_name);
     if (f77_sarg[s]) { f77_error("a dummy argument cannot appear in DATA"); return 0; }
     if (f77_sparam[s]) { f77_error("a PARAMETER cannot appear in DATA"); return 0; }
+    if (s == f77_result_sym && f77_inline_depth == 0) { f77_error("a FUNCTION's result cannot appear in DATA"); return 0; }
     f77_tok();
     if (f77_dt_n >= F77_MAX_DTGT) { f77_error("too many DATA items"); return 0; }
     f77_dt_sym[f77_dt_n] = s;
@@ -10480,6 +10592,11 @@ static int f77_data_values(void) {
         while (rep > 0) {
             while (ti < f77_dt_n && te >= f77_dt_count[ti]) { ti = ti + 1; te = 0; }
             if (ti >= f77_dt_n) { f77_error("more DATA values than variables"); return 0; }
+            if (f77_dcv_log >= 0 && f77_sty[f77_dt_sym[ti]] != TY_CHAR && f77_sty[f77_dt_sym[ti]] != TY_DERIVED &&
+                f77_dcv_log != (f77_sty[f77_dt_sym[ti]] == TY_INT && f77_slog[f77_dt_sym[ti]])) {
+                f77_error(f77_dcv_log ? "a LOGICAL value for a numeric item in DATA" : "a numeric value for a LOGICAL item in DATA");
+                return 0;
+            }
             if (!f77_di_add(f77_dt_sym[ti], f77_dt_sublen[ti] ? f77_dt_start[ti] : f77_dt_start[ti] + te, f77_dt_sublen[ti])) return 0;
             te = te + 1;
             rep = rep - 1;
@@ -10580,11 +10697,16 @@ static int f77_decl_init(int s) {
 }
 
 
+/* DATA statements f77_data_ahead took, by line */
+#define F77_MAX_LATE_DATA 256
+static int f77_ldata_line[F77_MAX_LATE_DATA];
+static int f77_ldata_n;
 static void f77_stmt_data(int skip) {
     int s;
     int k;
 
     if (!f77_decls_open) {
+        for (k = 0; k < f77_ldata_n; k++) if (f77_ldata_line[k] == lx_stmt_line) return;   /* f77_data_ahead took it */
         f77_error("DATA after the first executable statement");
         return;
     }
@@ -11167,7 +11289,17 @@ static void f77_layout_static(void) {
     if (f77_save_all) {
         for (s = f77_scope_base; s < f77_nsym; s++) f77_ssaved[s] = 1;
     }
-    for (i = 0; i < f77_sv_n; i++) f77_ssaved[f77_sv_sym[i]] = 1;
+    for (i = 0; i < f77_sv_n; i++) {
+        s = f77_sv_sym[i];
+        if (f77_ukind[f77_cur_unit] != F77_UNIT_MODULE && f77_inline_depth == 0 && f77_sme[s] < 0 && !f77_sassoc[s]) {
+            char m[F77_MAX_NAME + 80];
+            m[0] = 0;
+            if (f77_sarg[s]) sprintf(m, "%s is a dummy argument, which cannot be SAVEd", f77_sname[s]);
+            else if (f77_scom[s]) sprintf(m, "%s is in COMMON: SAVE /block/ saves it", f77_sname[s]);
+            if (m[0]) { f77_error(m); return; }
+        }
+        f77_ssaved[s] = 1;
+    }
     /* A main program's arrays are static, SAVEd or not, as FORTRAN H
      * kept them: the unit runs once and is never inlined, so static
      * storage is indistinguishable from a frame.  On the stack,
@@ -11274,7 +11406,11 @@ static void f77_layout_static(void) {
     /* Pour DATA values into the init pool, now that every DATA'd
      * variable is a static object of known size.  A touched object
      * moves from .bss to .data whole: its image is reserved and
-     * zeroed first, then each triple lands at element*size. */
+     * zeroed first, then each triple lands at element*size.  The bytes
+     * DATA gives are marked: a byte given twice is an item given two
+     * values, by two DATA statements or through an EQUIVALENCE, which
+     * the standard forbids -- gfortran keeps the first and f77 kept the
+     * last.  The marks go when the unit's are poured. */
     for (i = 0; i < f77_di_n; i++) {
         int g;
         int esz;
@@ -11299,8 +11435,23 @@ static void f77_layout_static(void) {
                 return;
             }
         }
-        if (!f77_di_encode(i, ps_ginit_pool + ps_ginit_start[g] + f77_sgoff[s] + off, sty, snar, esz)) return;
+        if (f77_di_boff[i] < 0) {
+            int b; int at;
+            at = ps_ginit_start[g] + f77_sgoff[s] + off;
+            for (b = 0; b < esz; b++) {
+                if (f77_di_mark[at + b]) {
+                    char m[F77_MAX_NAME + 60];
+                    sprintf(m, "%s is given an initial value twice", f77_sname[s]);
+                    f77_error(m);
+                    f77_di_unmark(i);
+                    return;
+                }
+            }
+            memset(f77_di_mark + at, 1, (size_t)esz);
+        }
+        if (!f77_di_encode(i, ps_ginit_pool + ps_ginit_start[g] + f77_sgoff[s] + off, sty, snar, esz)) { f77_di_unmark(i + 1); return; }
     }
+    f77_di_unmark(f77_di_n);
 }
 
 /* Does s name a scalar variable: what a DO variable and a FORALL index
@@ -17786,7 +17937,6 @@ static int f77_iface_open = -1;
  * bound to nothing; at its END what a caller needs is taken from them --
  * a procedure entity like a module procedure's (f77_ib_end) -- and the
  * scope dropped. */
-static int f77_ib_in;
 static int f77_ib_base; static int f77_ib_frame; static int f77_ib_scope;
 static int f77_ib_kind; static int f77_ib_elem; static int f77_ib_rty; static int f77_ib_rlog; static int f77_ib_rlen;
 static char f77_ib_kname[F77_MAX_NAME];       /* its header's kind, when that is a name */
@@ -17796,7 +17946,7 @@ static char f77_ib_tname[F77_MAX_NAME];
 static char f77_ib_dn[16][F77_MAX_NAME];
 static int f77_ib_nd;
 static int f77_ib_imap[26]; static int f77_ib_ilen[26]; static int f77_ib_ilog[26]; static int f77_ib_inar[26];
-static int f77_ib_inone; static int f77_ib_isaid;
+static int f77_ib_inone; static int f77_ib_isaid; static int f77_ib_iset;
 static int f77_ib_tab = -1;                   /* this unit's interface bodies' table ("@u") */
 static int f77_ib_tab_unit = -1;
 
@@ -17811,12 +17961,12 @@ static void f77_ib_begin(void) {
      * default implicit typing, unless it says otherwise */
     memcpy(f77_ib_imap, f77_imp_map, sizeof f77_ib_imap); memcpy(f77_ib_ilen, f77_imp_len, sizeof f77_ib_ilen);
     memcpy(f77_ib_ilog, f77_imp_log, sizeof f77_ib_ilog); memcpy(f77_ib_inar, f77_imp_nar, sizeof f77_ib_inar);
-    f77_ib_inone = f77_imp_none; f77_ib_isaid = f77_imp_said;
+    f77_ib_inone = f77_imp_none; f77_ib_isaid = f77_imp_said; f77_ib_iset = f77_imp_set;
     for (c = 0; c < 26; c++) {
         f77_imp_map[c] = (c >= 'I' - 'A' && c <= 'N' - 'A') ? TY_INT : TY_FLOAT;
         f77_imp_len[c] = 1; f77_imp_log[c] = 0; f77_imp_nar[c] = 0;
     }
-    f77_imp_none = 0; f77_imp_said = 0;
+    f77_imp_none = 0; f77_imp_said = 0; f77_imp_set = 0;
     ty = f77_unit_header_ty();
     f77_ib_kind = ty >= 0 ? F77_UNIT_FUNC : F77_UNIT_SUBR;
     f77_ib_elem = lx_stmt_elemental;
@@ -17917,7 +18067,7 @@ static void f77_ib_end(void) {
     f77_frame = f77_ib_frame;
     memcpy(f77_imp_map, f77_ib_imap, sizeof f77_ib_imap); memcpy(f77_imp_len, f77_ib_ilen, sizeof f77_ib_ilen);
     memcpy(f77_imp_log, f77_ib_ilog, sizeof f77_ib_ilog); memcpy(f77_imp_nar, f77_ib_inar, sizeof f77_ib_inar);
-    f77_imp_none = f77_ib_inone; f77_imp_said = f77_ib_isaid;
+    f77_imp_none = f77_ib_inone; f77_imp_said = f77_ib_isaid; f77_imp_set = f77_ib_iset;
     f77_ib_in = 0;
     if (f77_sym_find(f77_ib_name) >= 0) {
         char m[F77_MAX_NAME + 60];
@@ -18188,6 +18338,8 @@ static void f77_bind_unit(int u) {
     f77_imp_ready = 1;
     f77_imp_none = 0;
     f77_imp_said = 0;
+    f77_imp_set = 0;
+    f77_imp_late = 0;
     f77_hostnames_n = 0;
     if (f77_uhost[u] >= 0) {
         /* a hosted procedure (Fortran 90): its host's implicit typing,
@@ -20286,6 +20438,7 @@ static int f77_stmt_is_declaration(int cls) {
     if (f77_starts("PUBLIC")) return 1;
     if (f77_starts("PRIVATE")) return 1;
     if (f77_starts("OPTIONAL")) return 1;
+    if (f77_starts("ALLOCATABLE") || f77_starts("INTENT(")) return 1;
     if (f77_starts("TYPE")) return 1;                /* a definition, TYPE(name) a declaration */
     if (f77_starts("POINTER") || f77_starts("TARGET")) return 1;
     if (f77_starts("ENDTYPE") || f77_starts("SEQUENCE")) return 1;
@@ -21585,6 +21738,40 @@ static void f77_stmt_forall(void) {
 }
 
 /* Dispatch one statement.  Called once per assembled statement. */
+/* DATA among the executable statements (F77 3.5, F90 2.3.1): its
+ * variables are static and their values the program's from the start,
+ * wherever it stands, but the storage of a unit is laid out where its
+ * declarations end.  So there, before the layout, the rest of the
+ * unit's body is read ahead and each DATA in it taken as though it
+ * stood with the declarations; reached again in its place, it is
+ * passed over.  A unit with DATA is never spliced (f77_unosplice), so
+ * this is the unit's own compilation. */
+static void f77_data_ahead(void) {
+    F77LxSave sv;
+    int pos; int line; int sline; int label; int after; int tail;
+    char cname[64];
+    f77_ldata_n = 0;
+    if (f77_is_unit_end() || f77_is_contains()) return;    /* nothing of the unit's is ahead */
+    f77_lx_save(&sv);
+    pos = lx_pos; line = lx_line; sline = lx_stmt_line; label = lx_stmt_label;
+    after = lx_after_blank; tail = f77_if_tail;
+    strcpy(cname, lx_stmt_cname);
+    while (f77_next_stmt()) {
+        if (f77_is_unit_end() || f77_is_contains()) break;
+        if (f77_unit_header_ty() >= 0 || f77_starts("SUBROUTINE") || f77_starts("PROGRAM") ||
+            f77_starts("BLOCKDATA") || (f77_starts("MODULE") && !f77_starts("MODULEPROCEDURE"))) break;
+        if (f77_classify() != S_KEYWORD || !f77_starts("DATA")) continue;
+        if (f77_ldata_n >= F77_MAX_LATE_DATA) { f77_error("too many DATA statements after the first executable statement"); break; }
+        f77_ldata_line[f77_ldata_n++] = lx_stmt_line;
+        lx_t = T_EOF;
+        f77_stmt_data(f77_starts("DATA"));
+    }
+    lx_pos = pos; lx_line = line; lx_stmt_line = sline; lx_stmt_label = label;
+    lx_after_blank = after; f77_if_tail = tail;
+    strcpy(lx_stmt_cname, cname);
+    f77_lx_restore(&sv);
+}
+
 static void f77_statement(void) {
     int cls;
     int n;
@@ -21603,6 +21790,11 @@ static void f77_statement(void) {
     nerr0 = f77_nerr;
     f77_vec_n = 0;                     /* a statement's vector subscripts (f77_sec_at) */
     cls = f77_classify();
+    if (f77_decls_open && !f77_ib_in && !f77_td_in && f77_inline_depth == 0 && f77_stmt_is_declaration(cls) &&
+        !f77_starts("IMPLICIT") && !f77_starts("PARAMETER") && !f77_starts("FORMAT") && !f77_starts("ENTRY") &&
+        !f77_starts("USE") && !f77_starts("PROGRAM") && !f77_starts("SUBROUTINE") && !f77_starts("MODULE") &&
+        !f77_starts("BLOCKDATA") && f77_unit_header_ty() < 0)
+        f77_imp_late = 1;      /* F77 3.5, F90 2.3.1: IMPLICIT before them */
 
     /* A construct name (the card reader took it off the text) is on a
      * DO or a block IF; the construct pushed is given it at done: */
@@ -21665,7 +21857,7 @@ static void f77_statement(void) {
      * layout emits hidden-argument PARAMs and must stay in the entry
      * block, and it runs once, which a labelled first statement (a
      * loop target) would not guarantee. */
-    if (f77_decls_open && !f77_stmt_is_declaration(cls)) f77_emit_copyin();
+    if (f77_decls_open && !f77_stmt_is_declaration(cls)) { f77_data_ahead(); f77_emit_copyin(); }
     if (f77_entry_state == 1 && !f77_decls_open) {
         /* The text before the ENTRY: reached only by a GO TO */
         f77_goto_blk(f77_entry_blk);
@@ -22030,6 +22222,58 @@ static void f77_statement(void) {
             if (lx_t == T_LP) { if (ptr) { if (!f77_parse_deferred(ts)) goto done; } else f77_parse_dims(ts); }
             if (ptr) { if (!f77_ptr_note(ts)) goto done; }
             else { f77_starg[ts] = 1; f77_realloc_sym(ts); }
+            if (lx_t != T_COMMA) break;
+            f77_tok();
+        }
+        goto done;
+    }
+    if (cls == S_KEYWORD && (n = f77_starts("ALLOCATABLE")) != 0) {
+        /* ALLOCATABLE [::] name [(:...)], ... */
+        if (strncmp(lx_stmt + n, "::", 2) == 0) n = n + 2;
+        f77_scan_from(n);
+        while (lx_t == T_NAME) {
+            int ts;
+            ts = f77_sym_decl(lex_name);
+            f77_tok();
+            if (f77_sarg[ts]) { f77_error("an ALLOCATABLE dummy argument is not supported"); goto done; }
+            if (lx_t == T_LP) {
+                if (f77_srank[ts] > 0) {
+                    char m[F77_MAX_NAME + 40];
+                    sprintf(m, "%s already has its dimensions", f77_sname[ts]);
+                    f77_error(m);
+                    goto done;
+                }
+                if (!f77_parse_deferred(ts)) goto done;
+                f77_realloc_sym(ts);
+            } else if (!f77_salloc[ts]) {
+                f77_error("an ALLOCATABLE array needs its rank, as (:) or (:,:)");
+                goto done;
+            }
+            if (lx_t != T_COMMA) break;
+            f77_tok();
+        }
+        goto done;
+    }
+    if (cls == S_KEYWORD && (n = f77_starts("INTENT(")) != 0) {
+        /* INTENT (IN | OUT | INOUT) [::] dummies */
+        int out;
+        f77_scan_from(n - 1);
+        f77_tok();
+        if (lx_t != T_NAME || (strcmp(lex_name, "IN") != 0 && strcmp(lex_name, "OUT") != 0 && strcmp(lex_name, "INOUT") != 0)) {
+            f77_error("INTENT needs (IN), (OUT) or (INOUT)");
+            goto done;
+        }
+        out = strcmp(lex_name, "OUT") == 0;
+        f77_tok();
+        if (lx_t != T_RP) { f77_error("expected ) after INTENT"); goto done; }
+        f77_tok();
+        if (lx_t == T_COLON) { f77_tok(); if (lx_t != T_COLON) { f77_error("expected :: in an INTENT statement"); goto done; } f77_tok(); }
+        while (lx_t == T_NAME) {
+            int ts;
+            ts = f77_sym(lex_name);
+            if (f77_inline_depth == 0 && (!f77_sarg[ts] || ts == f77_result_sym)) { f77_error("INTENT is a dummy argument's"); goto done; }
+            if (out) f77_sintout[ts] = 1;
+            f77_tok();
             if (lx_t != T_COMMA) break;
             f77_tok();
         }

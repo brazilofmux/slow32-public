@@ -930,6 +930,23 @@ static void f77_scan_units(void) {
             strcpy(f77_uname[f77_nunit], "f77bd_");
             if (lx_t == T_NAME) strcat(f77_uname[f77_nunit], lex_name);
             {
+                /* f77bd_<name>_<n>: the same <name> twice */
+                int v; int l;
+                l = (int)strlen(f77_uname[f77_nunit]);
+                for (v = 0; v < f77_nunit; v++) {
+                    char *e;
+                    if (f77_ukind[v] != F77_UNIT_BDATA) continue;
+                    e = strrchr(f77_uname[v], '_');
+                    if (e && e - f77_uname[v] == l && strncmp(f77_uname[v], f77_uname[f77_nunit], (size_t)l) == 0) {
+                        char m[F77_MAX_NAME + 40];
+                        if (l == 6) strcpy(m, "a second unnamed BLOCK DATA");
+                        else sprintf(m, "BLOCK DATA %s twice", f77_uname[f77_nunit] + 6);
+                        f77_error(m);
+                        return;
+                    }
+                }
+            }
+            {
                 char num[12];
                 int q;
                 int v;
@@ -1222,8 +1239,16 @@ static void f77_scan_units(void) {
  * it read before its tables, by luck with no worse result than the
  * "compilation failed" that followed.) */
 static void hl_func1(Node *fn);
+static unsigned char f77_ufailed[F77_MAX_UNIT];   /* the unit had an error */
 static void hl_func(Node *fn) {
+    int nerr0;
+    int h;
+    nerr0 = f77_nerr;
+    h = f77_uhost[fn->unit];
+    f77_host_failed = h >= 0 && f77_ukind[h] != F77_UNIT_MODULE && f77_ufailed[h];
     hl_func1(fn);
+    f77_host_failed = 0;
+    if (f77_nerr > nerr0) f77_ufailed[fn->unit] = 1;
     if (f77_nerr > 0) {
         hir_reset();
         hl_nalloca = 0;
@@ -1371,6 +1396,16 @@ static void hl_func1(Node *fn) {
         int v;
         for (v = 0; v < f77_nunit; v++)
             if (f77_uhost[v] == u) { f77_host_save(u); break; }
+        if (v < f77_nunit) {
+            int k; int l;
+            strcpy(f77_ustf_names[u], ",");
+            for (k = 0; k < f77_stf_n; k++) {
+                l = (int)strlen(f77_ustf_names[u]);
+                if (l + (int)strlen(f77_sname[f77_stf_sym[k]]) + 2 >= (int)sizeof f77_ustf_names[u]) break;
+                strcat(f77_ustf_names[u], f77_sname[f77_stf_sym[k]]);
+                strcat(f77_ustf_names[u], ",");
+            }
+        }
     }
     if (f77_uhost[u] >= 0 && f77_uentry_parent[u] < 0) {
         if (f77_ukind[f77_uhost[u]] == F77_UNIT_MODULE) {

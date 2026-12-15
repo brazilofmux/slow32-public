@@ -268,18 +268,22 @@ since the statements before it have already used its names:
       END
 ```
 
-FORTRAN 77 and Fortran 90 also let a `DATA` statement stand among the
-executable statements.  f77 does not: it wants `DATA` before the first
-executable statement, as FORT370 does, and refuses one after it.  A
-`DATA` statement's values are the variable's from the start of the
-program wherever it stands, so moving it up changes nothing.
+A `DATA` statement may also stand among the executable statements, as
+FORTRAN 77 and Fortran 90 allow.  Its values are the variables' from
+the start of the program wherever it stands, so it means the same as it
+would among the declarations.  The executable statements before it may
+use its variables:
 
-```{.fortran .refuse expect="DATA after the first executable statement"}
+```{.fortran .run}
       PROGRAM LATEDATA
       X = 1.0
-      DATA Y /2.0/
       PRINT *, X + Y
+      DATA Y /2.0/
       END
+```
+
+```{.output}
+   3.00000000
 ```
 
 ## INCLUDE

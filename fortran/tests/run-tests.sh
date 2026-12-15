@@ -610,6 +610,27 @@ if [ -x "$F77" ]; then
     printf "subroutine q(n)\ninteger :: n\ncharacter(len=n), allocatable :: a(:)\nend\n" > "$W/autoalloc.f90"
     printf "function f(n)\ninteger :: n\ncharacter(len=n) :: f\nf = 'a'\nend\n" > "$W/autores.f90"
     printf "subroutine q(n)\ninteger :: n\ncharacter(len=n) :: a\ncommon /c/ a\nend\n" > "$W/autocom.f90"
+    # a DATA among the executable statements is read ahead of them, and
+    # its error said once, on its own line; a name not declared, once
+    printf "      X = 1.0\n      DATA Y /2.0, 3.0/\n      END\n" > "$W/latedataerr.f"
+    printf "program p\nimplicit none\ninteger :: n\nn = 2\nprint *, total(5)\ncontains\nsubroutine inner()\nprint *, n\nend subroutine inner\nend program p\n" > "$W/notdecl2.f90"
+    # specifications gfortran refuses that f77 had taken without a word
+    printf "      IMPLICIT REAL (A-C), INTEGER (B)\n      END\n" > "$W/impl2.f"
+    printf "      REAL A(2)\n      DIMENSION A(3)\n      END\n" > "$W/dim2.f"
+    printf "      SUBROUTINE S\n      COMMON /C/ A\n      SAVE A\n      A = 1.0\n      END\n" > "$W/savecom.f"
+    printf "      SUBROUTINE S(A)\n      SAVE A\n      A = 1.0\n      END\n" > "$W/savearg.f"
+    printf "      FUNCTION F()\n      COMMON /C/ F\n      END\n" > "$W/comfn.f"
+    printf "      LOGICAL L\n      DATA L /1/\n      END\n" > "$W/datalog.f"
+    printf "      INTEGER I\n      DATA I /.TRUE./\n      END\n" > "$W/dataint.f"
+    printf "      REAL A\n      DATA A /1.0/, A /2.0/\n      END\n" > "$W/data2.f"
+    printf "      BLOCK DATA\n      END\n      BLOCK DATA\n      END\n" > "$W/bdata2.f"
+    printf "      PARAMETER (PI = 4.0 * ATAN(1.0))\n      PRINT *, PI\n      END\n" > "$W/paratan.f"
+    printf "      PARAMETER (PI = 4.0 * FOO(1.0))\n      PRINT *, PI\n      END\n" > "$W/parafn.f"
+    printf "allocatable :: w\nend\n" > "$W/allocnr.f90"
+    printf "subroutine s\nreal :: x\nintent(in) :: x\nend\n" > "$W/intentloc.f90"
+    printf "      FUNCTION F()\n      DATA F /1.0/\n      END\n" > "$W/datafn.f"
+    printf "subroutine s\ncharacter line*8, lit*1\nlit(i) = line(i:i)\nline = 'ab'\nprint *, f(1)\ncontains\ncharacter function f(j)\nf = lit(j)\nend function f\nend subroutine s\n" > "$W/hoststf.f90"
+    printf "      INTEGER I\n      IMPLICIT REAL (A-C)\n      END\n" > "$W/implate.f"
     # constants past their type's range were an infinity or wrapped
     printf "      X = 3.4E39\n      END\n" > "$W/rbig.f"
     printf "      DOUBLE PRECISION D\n      D = 1.0D309\n      END\n" > "$W/dbig.f"
@@ -957,6 +978,24 @@ if [ -x "$F77" ]; then
              "lateext:line 2: EXTERNAL after the first executable statement" \
              "lateintr:line 2: INTRINSIC after the first executable statement" \
              "dojumpin:line 4: a jump from before a DO loop into its range" \
+             "latedataerr:line 2: more DATA values than variables" \
+             "impl2:line 1: the letter B already has an IMPLICIT type" \
+             "dim2:line 2: A already has its dimensions" \
+             "savecom:line 4: A is in COMMON: SAVE /block/ saves it" \
+             "savearg:line 3: A is a dummy argument, which cannot be SAVEd" \
+             "comfn:line 2: a FUNCTION's result cannot be in COMMON" \
+             "datalog:line 2: a numeric value for a LOGICAL item in DATA" \
+             "dataint:line 2: a LOGICAL value for a numeric item in DATA" \
+             "data2:line 3: A is given an initial value twice" \
+             "bdata2:line 3: a second unnamed BLOCK DATA" \
+             "paratan:line 1: ATAN in a constant expression is not supported (Fortran 2003)" \
+             "parafn:line 1: FOO is not a function a constant expression may use" \
+             "allocnr:line 1: an ALLOCATABLE array needs its rank, as (:) or (:,:)" \
+             "intentloc:line 3: INTENT is a dummy argument's" \
+             "datafn:line 2: a FUNCTION's result cannot appear in DATA" \
+             "hoststf:line 8: LIT is its host's statement function: using one in an internal procedure is not supported" \
+             "implate:line 2: IMPLICIT after a specification other than PARAMETER" \
+             "notdecl2:line 5: TOTAL is not declared (IMPLICIT NONE)" \
              "autoprog:line 3: a CHARACTER length that is not a constant is only for a subprogram's dummies and variables" \
              "autosave:line 4: an automatic object cannot be in COMMON, SAVEd, initialized, or in an EQUIVALENCE" \
              "autoalloc:line 4: an ALLOCATABLE or POINTER CHARACTER's length must be a constant" \
