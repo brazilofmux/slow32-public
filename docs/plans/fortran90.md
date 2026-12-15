@@ -377,6 +377,11 @@ after a type statement, dimensions given twice, SAVE of a dummy or of a
 COMMON member, a FUNCTION's result in COMMON or in DATA, a LOGICAL value
 for a numeric DATA item and the reverse, an item given two initial values
 (gfortran keeps the first, f77 kept the last), a second unnamed BLOCK DATA.
+Found writing chapter 7: a DO variable changed in its loop (by assignment,
+READ or another DO), a labelled DO ending on a GO TO, STOP, RETURN, an
+arithmetic IF or a construct's statement (gfortran only warns of the
+arithmetic IF).  A jump into an IF construct is taken, as gfortran takes
+it under -std=legacy: its goto_1.f holds old code to it.
 
 Left, and read:
 - a SUBROUTINE or FUNCTION statement's own form (`SUBROUTINE S X)`), a
@@ -385,8 +390,7 @@ Left, and read:
 - an actual argument of another type, rank or count than a unit of the
   same file declares (about fifty): f77 does not check a call against its
   callee, as no Fortran 77 compiler had to;
-- a DO variable assigned in its loop; an INTEGER constant expression that
-  overflows;
+- an INTEGER constant expression that overflows;
 - a second PROGRAM statement in a main program (forty-two): taken, on
   purpose -- forty FCVS files as distributed open with the card twice.
 

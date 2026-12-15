@@ -5356,6 +5356,30 @@ static int f77_classify(void) {
     return S_KEYWORD;
 }
 
+/* What a labelled DO may not end on (F77 11.10, F90 8.1.4.1.2), the
+ * statement of class cls at the scanner: its name for the message, or
+ * 0.  A logical IF may end one, its statement a GO TO or not. */
+static const char *f77_do_term_bad(int cls) {
+    if (cls == S_IF_BLOCK) return "a block IF";
+    if (cls == S_DO) return "a DO";
+    if (cls == S_IF_LOGIC)
+        return f77_if_tail < lx_stmt_len && lx_isdigit(lx_stmt[f77_if_tail]) ? "an arithmetic IF" : 0;
+    if (cls != S_KEYWORD) return 0;
+    if (f77_starts("GOTO") && !f77_starts("GOTO(")) return "a GO TO";
+    if (f77_starts("RETURN")) return "RETURN";
+    if (f77_starts("STOP")) return "STOP";
+    if (f77_starts("EXIT")) return "EXIT";
+    if (f77_starts("CYCLE")) return "CYCLE";
+    if (f77_starts("ELSE")) return "ELSE";
+    if (f77_starts("SELECTCASE") || f77_starts("CASE")) return "SELECT CASE";
+    if (f77_starts("WHERE(") && f77_if_tail == lx_stmt_len) return "a WHERE construct";
+    if (f77_forall_tail() == lx_stmt_len) return "a FORALL construct";
+    if (f77_starts("DOWHILE") || (f77_starts("DO") && !f77_starts("DOUBLE"))) return "a DO";
+    if (f77_starts("ENDIF")) return "END IF";
+    if (f77_starts("END") && !f77_starts("ENDDO") && !f77_starts("ENDFILE")) return "END";
+    return 0;
+}
+
 /* --- statements ------------------------------------------------------ */
 
 static int f77_stop_code;    /* value for the trailing RET */
@@ -7480,6 +7504,7 @@ static void f77_stmt_elsewhere(void) {
 }
 
 static void f77_stmt_assign1(void);
+static void f77_do_var_chk(int s);
 /* An assignment.  A vector subscript on its left that is an expression
  * is evaluated first (f77_vecsub_hoist), its temporary freed after. */
 static void f77_stmt_assign(void) {
@@ -7504,6 +7529,7 @@ static void f77_stmt_assign1(void) {
     f77_scan_from(0);
     if (lx_t != T_NAME) { f77_error("expected variable on the left of ="); return; }
     s = f77_sym(lex_name);
+    f77_do_var_chk(s);
     if (f77_sparam[s] || f77_sparr[s]) { f77_error("cannot assign to a PARAMETER"); return; }
     f77_tok();
     if (f77_sptr[s] && f77_srank[s] == 0) s = f77_ptr_deref(s);       /* its target */
@@ -11510,6 +11536,20 @@ static int f77_do_operand(int vty, int ac, int *v, int *hi, int *nonint) {
  * that name has its value again afterwards -- *keep is the slot that
  * value waits in.  Otherwise V is the unit's variable, and INTEGER,
  * REAL or DOUBLE PRECISION. */
+/* A DO variable is not changed inside its loop (F77 11.10.5, F90
+ * 8.1.4.4.2): by an assignment, a READ, or another DO or implied DO.
+ * (Through an argument or COMMON it is not seen.) */
+static void f77_do_var_chk(int s) {
+    int k;
+    char m[96];
+    for (k = f77_ctl_base; k < ctl_n; k++)
+        if (ctl_kind[k] == F77_CTL_DO && ctl_var[k] == s) {
+            sprintf(m, "%s cannot be changed inside the DO loop it controls", f77_sname[s]);
+            f77_error(m);
+            return;
+        }
+}
+
 static int f77_do_control(int *var, int *step, int *step_hi, int *keep) {
     int s; int vty; int nerr0; int nonint;
     int m1, m2, m3;
@@ -11518,6 +11558,7 @@ static int f77_do_control(int *var, int *step, int *step_hi, int *keep) {
     nerr0 = f77_nerr;
     if (lx_t != T_NAME) { f77_error(F77_DO_SYNTAX); return -1; }
     s = f77_sym(lex_name);
+    if (!keep) f77_do_var_chk(s);
     if (f77_nerr != nerr0) return -1;
     f77_tok();
     if (lx_t != T_ASSIGN) { f77_error(F77_DO_SYNTAX); return -1; }
@@ -19088,6 +19129,7 @@ static void f77_wr_one(void) {
 
     if (f77_io_rd) {
         int a;
+        if (lx_t == T_NAME && (a = f77_sym_find(lex_name)) >= 0) f77_do_var_chk(a);
         a = f77_rd_target(&vty);
         f77_rd_item(a, vty);
         return;
@@ -21789,6 +21831,7 @@ static void f77_statement(void) {
     int lab;
     int nerr0;
     int ctl_n0;
+    const char *dterm;
     char cname[64];
 
     /* A statement no handler scans leaves no tokens; one that
@@ -21797,6 +21840,9 @@ static void f77_statement(void) {
     nerr0 = f77_nerr;
     f77_vec_n = 0;                     /* a statement's vector subscripts (f77_sec_at) */
     cls = f77_classify();
+    /* a labelled DO's end, judged before a logical IF's statement is
+     * classified in its turn */
+    dterm = lx_stmt_label >= 0 ? f77_do_term_bad(cls) : 0;
     if (f77_decls_open && !f77_ib_in && !f77_td_in && f77_inline_depth == 0 && f77_stmt_is_declaration(cls) &&
         !f77_starts("IMPLICIT") && !f77_starts("PARAMETER") && !f77_starts("FORMAT") && !f77_starts("ENTRY") &&
         !f77_starts("USE") && !f77_starts("PROGRAM") && !f77_starts("SUBROUTINE") && !f77_starts("MODULE") &&
@@ -22570,6 +22616,12 @@ done:
      * loop body and has just been emitted. */
     if (lx_stmt_label >= 0) {
         lab = lx_stmt_label;
+        if (dterm && f77_nerr == nerr0 && ctl_n > f77_ctl_base &&
+            ctl_kind[ctl_n - 1] == F77_CTL_DO && ctl_label[ctl_n - 1] == lab) {
+            char m[96];
+            sprintf(m, "%s cannot end DO %d: CONTINUE can", dterm, lab);
+            f77_error(m);
+        }
         f77_close_do(lab);
     }
 }

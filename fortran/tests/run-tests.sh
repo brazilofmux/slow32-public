@@ -541,6 +541,12 @@ if [ -x "$F77" ]; then
     printf '      CHARACTER*8 B\n      WRITE (B) 3.5\n      END\n' > "$W/intunf.f"
     printf "      CHARACTER*6 G\n      G = 'KLMNOP'\n      WRITE (6, *) G(0:4)\n      END\n" > "$W/sub0.f"
     printf "      CHARACTER*6 G\n      G(2:7) = 'R'\n      END\n" > "$W/sublen.f"
+    printf '      DO 10 I = 1, 2\n   10 GO TO 20\n   20 CONTINUE\n      END\n' > "$W/doterm1.f"
+    printf '      DO 10 I = 1, 2\n   10 IF (I - 1) 20, 20, 20\n   20 CONTINUE\n      END\n' > "$W/doterm2.f"
+    printf '      DO 10 I = 1, 2\n      IF (I .GT. 0) THEN\n   10 END IF\n      END\n' > "$W/doterm3.f"
+    printf 'do i = 1, 2\n  if (i == 1) i = 5\nend do\nend\n' > "$W/dovar1.f90"
+    printf 'do i = 1, 2\n  read (*, *) i\nend do\nend\n' > "$W/dovar2.f90"
+    printf 'do i = 1, 2\n  do i = 1, 3\n  end do\nend do\nend\n' > "$W/dovar3.f90"
     printf "      INTEGER K\n      DATA K /Z'12G4'/\n      END\n" > "$W/bozdig.f"
     printf "      INTEGER K\n      DATA K /-O'17'/\n      END\n" > "$W/bozneg.f"
     printf "      COMPLEX C\n      DATA C /Z'3F800000'/\n      END\n" > "$W/bozcx.f"
@@ -899,6 +905,12 @@ if [ -x "$F77" ]; then
              "intunf:line 2: a CHARACTER unit is an internal file and needs a format" \
              "sub0:line 3: substring outside its string" \
              "sublen:line 2: substring outside its string" \
+             "doterm1:line 2: a GO TO cannot end DO 10: CONTINUE can" \
+             "doterm2:line 2: an arithmetic IF cannot end DO 10: CONTINUE can" \
+             "doterm3:line 3: END IF cannot end DO 10: CONTINUE can" \
+             "dovar1:line 2: I cannot be changed inside the DO loop it controls" \
+             "dovar2:line 2: I cannot be changed inside the DO loop it controls" \
+             "dovar3:line 2: I cannot be changed inside the DO loop it controls" \
              "bozdig:line 2: bad hexadecimal constant" \
              "bozneg:line 2: a sign cannot precede a binary, octal or hexadecimal constant" \
              "bozcx:a hexadecimal or octal constant cannot initialize a COMPLEX item" \
