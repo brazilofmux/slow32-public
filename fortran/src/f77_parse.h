@@ -19837,14 +19837,16 @@ static void f77_check_format(const char *s, int n) {
             nh = nh + 1;
             continue;
         }
+        if (cnt == 0 && c != 'P') { f77_fmt_bad("a repeat count of zero"); return; }
         if (cnt >= 0 && c == '(') { depth = depth + 1; i = i + 1; continue; }   /* a group repeated */
+        if (cnt >= 0 && c == '/') { i = i + 1; continue; }     /* 2/ is // (F90 10.6.2) */
         if (cnt >= 0 && (c == 'X' || c == 'P')) { i = i + 1; continue; }
         if (c == 'X') { i = i + 1; continue; }        /* X alone: IBM's 1X */
         if (c == 'T') {
             i = i + 1;
             k = f77_fmt_peek(s, n, &i);
             if (k == 'L' || k == 'R' || k == 'l' || k == 'r') i = i + 1;
-            if (f77_fmt_digits(s, n, &i) < 0) { f77_fmt_bad("T, TL and TR take a column"); return; }
+            if (f77_fmt_digits(s, n, &i) <= 0) { f77_fmt_bad("T, TL and TR take a column"); return; }
             continue;
         }
         if (c == 'S') {
@@ -19861,7 +19863,14 @@ static void f77_check_format(const char *s, int n) {
         }
         if (c == 'A' || c == 'Z' || c == 'O' || c == 'B') {    /* Bw.m Ow.m Zw.m (F90); A's width may be left out */
             i = i + 1;
-            if (f77_fmt_digits(s, n, &i) < 0 && c == 'B') { f77_fmt_bad("B needs a width, Bw or Bw.m"); return; }
+            k = f77_fmt_digits(s, n, &i);
+            if (k < 0 && c != 'A') {
+                char m[48];
+                sprintf(m, "%c needs a width, %cw or %cw.m", c, c, c);
+                f77_fmt_bad(m);
+                return;
+            }
+            if (k == 0 && c == 'A') { f77_fmt_bad("A0 is no width"); return; }
             if (c != 'A' && f77_fmt_peek(s, n, &i) == '.') {
                 i = i + 1;
                 if (f77_fmt_digits(s, n, &i) < 0) { f77_fmt_bad("a . needs digits after it"); return; }
@@ -19890,7 +19899,7 @@ static void f77_check_format(const char *s, int n) {
                 /* Iw.m: m digits at least, in a field of w (13.5.9.1);
                  * I10.20 printed asterisks (fort370 issue 38, from MV410) */
                 if ((c == 'I' || c == 'i') && d > w && w != 0) { f77_fmt_bad("Iw.m needs m no more than w"); return; }
-            }
+            }                            /* F8 is F8.0, as old programs have it */
             k = f77_fmt_peek(s, n, &i);
             if ((c == 'E' || c == 'G' || c == 'D') && (k == 'E' || k == 'e')) {
                 i = i + 1;

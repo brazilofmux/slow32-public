@@ -28,10 +28,10 @@
 #include <errno.h>
 #include <stdarg.h>
 
-#define FIO_MAXFMT   1024
+#define FIO_MAXFMT   16384       /* a statement of 39 continuation lines is past 5,000 */
 #define FIO_MAXLINE  1024        /* a numeric field's text; records grow (fio_room) */
 #define FIO_NUMTOK   256         /* a list-directed number's text */
-#define FIO_MAXGROUP 16
+#define FIO_MAXGROUP 64
 
 /* What an absent OPTIONAL argument reads as, where f77 must evaluate one
  * to hand an intrinsic its own optional argument (f77_absent_arg): wide
@@ -303,7 +303,7 @@ static int fio_isdigit(int c) { return c >= '0' && c <= '9'; }
  * 13.5.9.2: the zero is optional, and gfortran omits it exactly then). */
 static void fio_drop_zero(char *buf, int w) {
     int n = (int)strlen(buf);
-    if (w <= 0 || n != w + 1) return;
+    if (w < 0 || (w > 0 && n != w + 1)) return;     /* F0.d: the smallest field, so never the zero */
     /* the zero is optional only beside another digit: F1.0 of 0.01 is
      * "*", not "." */
     if (!fio_isdigit(buf[n - 1])) return;
@@ -526,7 +526,7 @@ static int fio_fmt_prep(const char *fmt, int fmtlen) {
         }
         fio_fbuf[j++] = (char)c;
         i++;
-        if (c == '(') depth++;
+        if (c == '(' && ++depth > FIO_MAXGROUP) { fio_fmt_why = "groups nested more than 63 deep"; return -1; }
         if (c == ')' && --depth == 0) break;  /* what follows is ignored (F77 13.1.1) */
     }
     fio_fbuf[j] = 0;
@@ -572,13 +572,14 @@ static int fio_fmt_check(void) {
             i = i + 1 + cnt;                 /* fio_fmt_prep counted it */
             continue;
         }
-        if (cnt >= 0 && c == '(') { i++; continue; }
+        if (cnt == 0 && c != 'P') { fio_fmt_why = "a repeat count of zero"; return -1; }
+        if (cnt >= 0 && (c == '(' || c == '/')) { i++; continue; }      /* 2/ is // (F90 10.6.2) */
         if (c == 'X' || (cnt >= 0 && c == 'P')) { i++; continue; }
         if (c == 'T') {
             i++;
             c = toupper((unsigned char)s[i]);
             if (c == 'L' || c == 'R') i++;
-            if (fio_fmt_digits(s, &i) < 0) { fio_fmt_why = "T, TL and TR take a column"; return -1; }
+            if (fio_fmt_digits(s, &i) <= 0) { fio_fmt_why = "T, TL and TR take a column"; return -1; }
             continue;
         }
         if (c == 'S') {
@@ -595,16 +596,20 @@ static int fio_fmt_check(void) {
             continue;
         }
         if (c == 'I' || c == 'F' || c == 'E' || c == 'D' || c == 'G' || c == 'L') {
+            int w;
             i++;
             if (c == 'E' && (toupper((unsigned char)s[i]) == 'S' || toupper((unsigned char)s[i]) == 'N')) i++;   /* ES, EN (F90) */
-            if (fio_fmt_digits(s, &i) < 0) {
+            w = fio_fmt_digits(s, &i);
+            if (w < 0) {
                 sprintf(why, "%c needs a width", c);
                 fio_fmt_why = why;
                 return -1;
             }
             if (s[i] == '.') {
                 i++;
-                if (fio_fmt_digits(s, &i) < 0) { fio_fmt_why = "a . needs digits after it"; return -1; }
+                cnt = fio_fmt_digits(s, &i);
+                if (cnt < 0) { fio_fmt_why = "a . needs digits after it"; return -1; }
+                if (c == 'I' && w > 0 && cnt > w) { fio_fmt_why = "Iw.m needs m no more than w"; return -1; }
             }
             if ((c == 'E' || c == 'G' || c == 'D') && toupper((unsigned char)s[i]) == 'E') {
                 i++;
@@ -718,8 +723,7 @@ static int fio_next_desc(void) {
         }
 
         if (c == '\'') {
-            /* Apostrophe editing is output-only in F77; on input the
-             * text is skipped rather than transferred. */
+            if (fio_reading) fio_die(2, "READ: a quoted string in a format is for output");
             fio_pos++;
             while (fio_fmt[fio_pos]) {
                 if (fio_fmt[fio_pos] == '\'') {
@@ -781,6 +785,11 @@ static int fio_next_desc(void) {
             }
             continue;
         }
+        if (c == '/') {                           /* r/ */
+            fio_pos++;
+            while (n-- > 0) if (fio_reading) fio_next_record(); else fio_flush_line();
+            continue;
+        }
         if (c == 'X' || c == 'x') {
             fio_pos++;
             if (fio_reading) fio_rpos += n;   /* skip columns */
@@ -838,6 +847,8 @@ static int fio_next_desc(void) {
                 if (fio_isdigit(fio_fmt[fio_pos])) fio_e = fio_number();
                 else fio_pos = save;
             }
+            if (fio_reading && fio_w == 0 && c != 'A' && c != 'a')
+                fio_die(2, "FORMAT: a width of 0 is for output");
             fio_rep = n;
             fio_desc = esn ? FIO_ESN + esn : toupper((unsigned char)c);
             fio_since_data = 1;
@@ -854,6 +865,16 @@ static int fio_want(void) {
     if (fio_desc && fio_rep > 0) return fio_desc;
     fio_desc = 0;
     return fio_next_desc();
+}
+
+/* Item and descriptor do not go together (F95 10.5): the types' names
+ * as a programmer says them.  1.5 under I3 was written as 1. */
+static void fio_no_match(const char *type, int d) {
+    static const char *esn[2] = { "EN", "ES" };
+    char c[2];
+    c[0] = (char)d; c[1] = 0;
+    fio_die(2, "%s: %s editing is not for %s item", fio_reading ? "READ" : "WRITE",
+            d >= FIO_ESN ? esn[d == FIO_ESN + 'S'] : c, type);
 }
 
 static void fio_consumed(void) {
@@ -875,6 +896,7 @@ static void fio_consumed(void) {
  * 99, three digits and no letter up to 999 (13.5.9.2.2).  An exponent that
  * needs more digits than its field is written in full, which makes the
  * item too wide and the field asterisks.  Returns past it. */
+static int fio_eover;
 static char *fio_exp_out(char *q, int expv, int letter) {
     int sign = expv < 0 ? '-' : '+';
     int digits;
@@ -888,6 +910,8 @@ static char *fio_exp_out(char *q, int expv, int letter) {
     *q++ = (char)sign;
     do { dbuf[nd++] = (char)('0' + expv % 10); expv /= 10; } while (expv > 0 && nd < 15);
     while (nd < digits && nd < 15) dbuf[nd++] = '0';
+    /* more digits than Ew.dEe gave: the field is asterisks however wide it is */
+    if (fio_e > 0 && nd > fio_e) fio_eover = 1;
     for (i2 = nd - 1; i2 >= 0; i2--) *q++ = dbuf[i2];
     return q;
 }
@@ -1385,6 +1409,17 @@ static void fio_list_int(int v, int w) {
     fio_prev_char = 0;
 }
 
+/* u in digits of `bits` bits each, m of them at least. */
+static void fio_base_text(char *buf, unsigned long long u, int bits, int m) {
+    int nd = 1, k;
+    while (nd * bits < 64 && (u >> (nd * bits)) != 0) nd++;
+    if (nd < m) nd = m;
+    if (nd > FIO_MAXLINE - 1) nd = FIO_MAXLINE - 1;
+    for (k = 0; k < nd; k++)
+        buf[nd - 1 - k] = k * bits < 64 ? "0123456789ABCDEF"[(u >> (k * bits)) & ((1u << bits) - 1)] : '0';
+    buf[nd] = 0;
+}
+
 static void fio_xwr_i(int v) {
     char buf[FIO_MAXLINE];             /* I50.40 is a field: m digits overran 32 */
     int d;
@@ -1392,6 +1427,8 @@ static void fio_xwr_i(int v) {
     d = fio_want();
     if (d == 0) return;
     if (d == 'A') { fio_hol_out(&v, (int)sizeof v); return; }
+    if (d == 'G') fio_d = 0;                   /* Gw.d is Iw here (F95 10.5.4.1.1) */
+    else if (d != 'I' && d != 'L' && d != 'B' && d != 'O' && d != 'Z') fio_no_match("an INTEGER", d);
     if (d == 'L') {
         if (fio_w > 1) fio_blanks(fio_w - 1);
         fio_putc(v ? 'T' : 'F');
@@ -1401,14 +1438,7 @@ static void fio_xwr_i(int v) {
     if (d == 'B' || d == 'O' || d == 'Z') {
         /* Bw.m, Ow.m, Zw.m (13.5.9.1): the bits as an unsigned number in
          * base 2, 8 or 16, m digits at least; Bw.0 of zero blanks */
-        unsigned int u = (unsigned int)v;
-        int base = d == 'B' ? 2 : d == 'O' ? 8 : 16;
-        char dig[FIO_MAXLINE];
-        int nd = 0, k;
-        do { dig[nd++] = "0123456789ABCDEF"[u % base]; u /= base; } while (u);
-        while (nd < fio_d && nd < (int)sizeof dig - 1) dig[nd++] = '0';
-        for (k = 0; k < nd; k++) buf[k] = dig[nd - 1 - k];
-        buf[nd] = 0;
+        fio_base_text(buf, (unsigned int)v, d == 'B' ? 1 : d == 'O' ? 3 : 4, fio_d);
         if (v == 0 && fio_d == 0 && fio_fmt[fio_pos - 1] == '0' && fio_fmt[fio_pos - 2] == '.') buf[0] = 0;
         fio_field(buf, fio_w);
         fio_consumed();
@@ -1423,7 +1453,7 @@ static void fio_xwr_i(int v) {
         nd = (int)strlen(dig);
         snprintf(buf, sizeof buf, "%s%0*d%s", v < 0 ? "-" : "", nd < fio_d ? fio_d - nd : 0, 0, dig);
         if (nd >= fio_d) snprintf(buf, sizeof buf, "%s%s", v < 0 ? "-" : "", dig);
-    } else if (fio_fmt[fio_pos - 1] == '0' && fio_fmt[fio_pos - 2] == '.' && v == 0) {
+    } else if (d == 'I' && fio_fmt[fio_pos - 1] == '0' && fio_fmt[fio_pos - 2] == '.' && v == 0) {
         buf[0] = 0;                        /* Iw.0 of zero: blanks */
     } else {
         snprintf(buf, sizeof buf, "%d", v);
@@ -1431,6 +1461,52 @@ static void fio_xwr_i(int v) {
     fio_plus(buf);
     fio_field(buf, fio_w);
     fio_consumed();
+}
+
+/* v times 10**k with d digits after the point: the point moved in v's own
+ * digits, not v multiplied -- 2.675D0 under 3PF25.15 is
+ * 2674.999999999999822, and the product had rounded to 2675. */
+static void fio_fscaled(char *buf, int bufsz, double v, int k, int d) {
+    char t[FIO_MAXLINE], *q = buf;
+    int n, ip, i, keep = d + k;            /* digits of v after its point */
+    if (keep >= 0) {
+        snprintf(t, sizeof t, "%.*f", keep, fabs(v));
+        ip = 0;
+        while (fio_isdigit(t[ip])) ip++;
+        if (t[ip] == '.') memmove(t + ip, t + ip + 1, strlen(t + ip + 1) + 1);
+    } else {
+        /* rounded above its units: to -keep digits before the point */
+        int e10;
+        snprintf(t, sizeof t, "%.17e", fabs(v));
+        e10 = v == 0.0 ? 0 : atoi(strchr(t, 'e') + 1);
+        if (v == 0.0 || e10 + keep < -1) strcpy(t, "0");
+        else if (e10 + keep == -1) {
+            /* less than one unit: over half of it is one */
+            double half = 5.0;
+            for (i = 0; i < e10; i++) half *= 10.0;
+            strcpy(t, fabs(v) > half ? "1" : "0");
+        } else {
+            char *e;
+            snprintf(t, sizeof t, "%.*e", e10 + keep, fabs(v));
+            e = strchr(t, 'e');
+            i = atoi(e + 1) > e10;                 /* 9.96 rounded to 10.0 */
+            *e = 0;
+            if (t[1] == '.') memmove(t + 1, t + 2, strlen(t + 2) + 1);
+            if (i) strcat(t, "0");
+        }
+        ip = (int)strlen(t) + -keep;               /* where v's point would be */
+    }
+    n = (int)strlen(t);
+    ip += k;                                       /* digits before the new point */
+    if (v < 0 || (v == 0 && 1.0 / v < 0)) *q++ = '-';
+    i = 0;
+    while (i < ip - 1 && i < n && t[i] == '0') i++;
+    if (ip <= 0) *q++ = '0';
+    for (; i < ip; i++) if (q < buf + bufsz - 2) *q++ = i < n ? t[i] : '0';
+    *q++ = '.';
+    for (i = ip; i < ip + d; i++)
+        if (q < buf + bufsz - 1) *q++ = i >= 0 && i < n ? t[i] : '0';
+    *q = 0;
 }
 
 static void fio_xwr_d(double v) {
@@ -1441,7 +1517,19 @@ static void fio_xwr_d(double v) {
     d = fio_want();
     if (d == 0) return;
     if (d == 'A') { fio_hol_out(&v, (int)sizeof v); return; }   /* DOUBLE PRECISION text, 8 bytes */
-    if (d != 'I' && (v != v || v - v != 0.0)) {
+    if (d == 'I' || d == 'L') fio_no_match("a REAL", d);
+    if (d == 'B' || d == 'O' || d == 'Z') {
+        /* its bits, as FORTRAN H and gfortran write them; %g of the value
+         * was what came out */
+        unsigned long long u;
+        if (fio_single) { float f = (float)v; unsigned int w4; memcpy(&w4, &f, 4); u = w4; }
+        else memcpy(&u, &v, 8);
+        fio_base_text(buf, u, d == 'B' ? 1 : d == 'O' ? 3 : 4, fio_d);
+        fio_field(buf, fio_w);
+        fio_consumed();
+        return;
+    }
+    if ((v != v || v - v != 0.0)) {
         /* Infinity and NaN under F, E, D, G, ES, EN: libgfortran's text.
          * "Infinity" when 8 columns are left after the sign, else "Inf", the sign
          * before it (- always, + under SP); "NaN" unsigned; asterisks below
@@ -1458,17 +1546,14 @@ static void fio_xwr_d(double v) {
         fio_consumed();
         return;
     }
-    if (d == 'I') {
-        snprintf(buf, sizeof buf, "%d", (int)v);
-    } else if (d == 'F') {
-        double fv = v;
-        int k = fio_scale;
-        while (k > 0) { fv *= 10.0; k--; }
-        while (k < 0) { fv /= 10.0; k++; }
-        snprintf(cf, sizeof cf, "%%.%df", fio_d);
-        snprintf(buf, sizeof buf, cf, fv);
-        /* Fw.0 keeps the decimal point ("3."); C's %.0f drops it. */
-        if (fio_d == 0) strcat(buf, ".");
+    if (d == 'F') {
+        if (fio_scale) fio_fscaled(buf, sizeof buf, v, fio_scale, fio_d);
+        else {
+            snprintf(cf, sizeof cf, "%%.%df", fio_d);
+            snprintf(buf, sizeof buf, cf, v);
+            /* Fw.0 keeps the decimal point ("3."); C's %.0f drops it. */
+            if (fio_d == 0) strcat(buf, ".");
+        }
         fio_plus(buf);
         fio_drop_zero(buf, fio_w);
     } else if (d == 'G' && fio_w == 0 && !fio_dgiven) {
@@ -1508,7 +1593,7 @@ static void fio_xwr_d(double v) {
             snprintf(buf, sizeof buf, cf, v);
             if (nd - k <= 0) strcat(buf, ".");
             fio_plus(buf);
-            fio_drop_zero(buf, fw);
+            fio_drop_zero(buf, fio_w > 0 ? fw : -1);
             if (fio_w > 0 && (int)strlen(buf) > fw) {
                 int j;                      /* too wide for w-n: w asterisks, no blanks */
                 for (j = 0; j < fio_w; j++) fio_putc('*');
@@ -1521,17 +1606,18 @@ static void fio_xwr_d(double v) {
         }
         fio_efmt(buf, sizeof buf, v, fio_d, 'E');
         fio_plus(buf);
-        fio_drop_zero(buf, fio_w);
+        fio_drop_zero(buf, fio_w > 0 ? fio_w : -1);
     } else if (d == 'E' || d == 'D') {
         fio_efmt(buf, sizeof buf, v, fio_d, d);
         fio_plus(buf);
-        fio_drop_zero(buf, fio_w);
+        fio_drop_zero(buf, fio_w > 0 ? fio_w : -1);
     } else if (d == FIO_ESN + 'S' || d == FIO_ESN + 'N') {
         fio_esn(buf, sizeof buf, v, fio_d, d == FIO_ESN + 'N');
         fio_plus(buf);
     } else {
         snprintf(buf, sizeof buf, "%g", v);
     }
+    if (fio_eover) { fio_eover = 0; strcpy(buf, "**"); while ((int)strlen(buf) <= fio_w && strlen(buf) < sizeof buf - 1) strcat(buf, "*"); }
     fio_field(buf, fio_w);
     fio_consumed();
 }
@@ -1619,6 +1705,7 @@ static void fio_xwr_a(const char *s, int len) {
     }
     d = fio_want();
     if (d == 0) return;
+    if (d != 'A' && d != 'G') fio_no_match("a CHARACTER", d);
     if (fio_w > 0 && fio_w < len) len = fio_w;
     else if (fio_w > len) fio_blanks(fio_w - len);
     for (i = 0; i < len; i++) fio_putc(s[i]);
@@ -2414,6 +2501,8 @@ static void fio_xwr_l(int v) {
     }
     d = fio_want();
     if (d == 0) { return; }
+    if (d == 'A') { fio_hol_out(&v, (int)sizeof v); return; }
+    if (d != 'L' && d != 'G') fio_no_match("a LOGICAL", d);
     if (fio_w > 1) fio_blanks(fio_w - 1);
     fio_putc(v ? 'T' : 'F');
     fio_consumed();
@@ -2539,9 +2628,9 @@ static int fio_in_int(int w) {
     return (int)v;
 }
 /* B, O and Z input: digits of the base, the bits of the item */
-static int fio_in_base(int w, int base) {
+static unsigned long long fio_in_base(int w, int base, int bytes) {
     char buf[FIO_MAXLINE];
-    unsigned int u = 0;
+    unsigned long long u = 0, top = bytes == 8 ? ~0ULL : 0xFFFFFFFFULL;
     int i;
     fio_field_in(buf, w);
     for (i = 0; buf[i]; i++) {
@@ -2549,9 +2638,10 @@ static int fio_in_base(int w, int base) {
         if (c == ' ') continue;
         x = c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : 99;
         if (x >= base) { fio_die(2, "bad digit '%c' in a B, O or Z input field", buf[i]); }
+        if (u > (top - (unsigned int)x) / (unsigned int)base) fio_die(2, "READ: %s is too many bits for its item", buf);
         u = u * (unsigned int)base + (unsigned int)x;
     }
-    return (int)u;
+    return u;
 }
 
 static int fio_in_logical(int w) {
@@ -2610,7 +2700,7 @@ static double fio_in_real(int w, int d) {
     n = 0;
     for (; raw[i] && !has_exp; i++) {
         int c = raw[i];
-        if (c == '.') { has_point = 1; continue; }
+        if (c == '.') { if (has_point) fio_bad_num(raw); has_point = 1; continue; }
         if (fio_isdigit(c)) {
             if (n < FIO_MAXLINE - 1) mant[n++] = (char)c;
             if (has_point) pfrac++;
@@ -2631,6 +2721,7 @@ static double fio_in_real(int w, int d) {
         fio_bad_num(raw);
     }
     if (has_exp) {
+        if (n > 0 && !raw[i]) fio_bad_num(raw);
         for (; raw[i]; i++) {
             if (!fio_isdigit(raw[i])) fio_bad_num(raw);
             expv = expv * 10 + (raw[i] - '0');
@@ -2708,6 +2799,18 @@ static int fio_list_tok(void) {
 
     n = 0;
     fio_l_quoted = 0;
+    /* r* before a quoted constant: 3*'ab c' is that three times, and was
+     * taken as text to the first blank, quotes and all */
+    {
+        int k = fio_rpos, r = 0;
+        while (k < fio_rlen && fio_isdigit(fio_rec[k])) { if (r < 100000000) r = r * 10 + (fio_rec[k] - '0'); k++; }
+        if (k > fio_rpos && k + 1 < fio_rlen && fio_rec[k] == '*' && (fio_rec[k + 1] == '\'' || fio_rec[k + 1] == '"')) {
+            if (r == 0) fio_die(2, "zero repeat count in list-directed input");
+            fio_l_pending = r - 1;
+            fio_rpos = k + 1;
+            c = fio_rec[fio_rpos];
+        }
+    }
     if (c == '\'' || c == '"') {
         int q = c;
         fio_l_quoted = 1;
@@ -2753,7 +2856,7 @@ static double fio_list_real(void) {
     char num[FIO_NUMTOK + 1];
     int i;
     int j = 0;
-    if (strlen(fio_ltok) >= FIO_NUMTOK) fio_bad_num(fio_ltok);
+    if (fio_l_quoted || strlen(fio_ltok) >= FIO_NUMTOK) fio_bad_num(fio_ltok);
     for (i = 0; fio_ltok[i]; i++) {
         int c = fio_ltok[i];
         if (c == ' ' || c == '\t') continue;            /* ( 1.0 , 2.0 ): blanks around a part */
@@ -2858,8 +2961,17 @@ static int fio_list_take(void) {
 static void fio_xrd_i(int *p);
 static void fio_xrd_l(int *p) {
     const char *t;
-    if (!fio_listed) { fio_xrd_i(p); return; }
+    if (!fio_listed) {
+        int d = fio_want();
+        if (d == 0) return;
+        if (d == 'A') { fio_xrd_s((char *)p, (int)sizeof *p); return; }
+        if (d != 'L' && d != 'G') fio_no_match("a LOGICAL", d);
+        *p = fio_in_logical(fio_w);
+        fio_consumed();
+        return;
+    }
     if (!fio_list_take()) return;
+    if (fio_l_quoted) fio_die(2, "READ: '%s' is neither T nor F", fio_ltok);
     t = fio_ltok[0] == '.' ? fio_ltok + 1 : fio_ltok;
     if (*t == 'T' || *t == 't') *p = 1;
     else if (*t == 'F' || *t == 'f') *p = 0;
@@ -2874,6 +2986,7 @@ static void fio_xrd_i(int *p) {
             long v;
             errno = 0;
             v = strtol(fio_ltok, &end, 10);
+            if (fio_l_quoted) fio_bad_num(fio_ltok);
             if (errno == ERANGE) fio_die(2, "READ: %s is too large for an INTEGER", fio_ltok);
             if (end == fio_ltok || *end) fio_bad_num(fio_ltok);
             *p = (int)v;
@@ -2883,10 +2996,10 @@ static void fio_xrd_i(int *p) {
     d = fio_want();
     if (d == 0) return;
     if (d == 'L') *p = fio_in_logical(fio_w);
-    else if (d == 'I') *p = fio_in_int(fio_w);
-    else if (d == 'B' || d == 'O' || d == 'Z') *p = fio_in_base(fio_w, d == 'B' ? 2 : d == 'O' ? 8 : 16);
+    else if (d == 'I' || d == 'G') *p = fio_in_int(fio_w);       /* Gw.d is Iw (F95 10.5.4.1.1): 12 under G4.2 was 0.12, and so 0 */
+    else if (d == 'B' || d == 'O' || d == 'Z') *p = (int)fio_in_base(fio_w, d == 'B' ? 2 : d == 'O' ? 8 : 16, 4);
     else if (d == 'A') { fio_xrd_s((char *)p, (int)sizeof *p); return; }   /* text into an INTEGER */
-    else *p = (int)fio_in_real(fio_w, fio_d);
+    else fio_no_match("an INTEGER", d);
     fio_consumed();
 }
 
@@ -2930,10 +3043,11 @@ static void fio_xrd_d(double *p) {
     }
     d = fio_want();
     if (d == 0) return;
-    if (d == 'I') *p = (double)fio_in_int(fio_w);
-    else if (d == 'A') { fio_xrd_s((char *)p, (int)sizeof *p); return; }   /* text into a DOUBLE PRECISION */
-    else if (d == 'L') {
-        fio_die(2, "%c editing does not match a numeric READ item", d);
+    if (d == 'I' || d == 'L') fio_no_match("a REAL", d);
+    if (d == 'A') { fio_xrd_s((char *)p, (int)sizeof *p); return; }   /* text into a DOUBLE PRECISION */
+    if (d == 'B' || d == 'O' || d == 'Z') {
+        unsigned long long u = (unsigned long long)fio_in_base(fio_w, d == 'B' ? 2 : d == 'O' ? 8 : 16, 8);
+        memcpy(p, &u, sizeof *p);
     }
     else *p = fio_in_real(fio_w, fio_d);
     fio_consumed();
@@ -2958,10 +3072,11 @@ static void fio_rd_r(float *p) {
     }
     d = fio_want();
     if (d == 0) return;
-    if (d == 'I') *p = (float)fio_in_int(fio_w);
-    else if (d == 'A') { fio_xrd_s((char *)p, (int)sizeof *p); return; }   /* text into a REAL */
-    else if (d == 'L') {
-        fio_die(2, "%c editing does not match a numeric READ item", d);
+    if (d == 'I' || d == 'L') fio_no_match("a REAL", d);
+    if (d == 'A') { fio_xrd_s((char *)p, (int)sizeof *p); return; }   /* text into a REAL */
+    if (d == 'B' || d == 'O' || d == 'Z') {
+        unsigned int u = (unsigned int)fio_in_base(fio_w, d == 'B' ? 2 : d == 'O' ? 8 : 16, 4);
+        memcpy(p, &u, sizeof *p);
     }
     else *p = (float)fio_in_real(fio_w, fio_d);
     fio_consumed();
@@ -2988,9 +3103,7 @@ static void fio_xrd_s(char *p, int len) {
     }
     d = fio_want();
     if (d == 0) return;
-    if (d != 'A') {
-        fio_die(2, "%c editing does not match a CHARACTER READ item", d);
-    }
+    if (d != 'A' && d != 'G') fio_no_match("a CHARACTER", d);
     w = fio_w > 0 ? fio_w : len;
     if (w >= len) {
         int skip = w - len;

@@ -1339,7 +1339,7 @@ pass	equiv_constraint_4.f90
 f77	erfc_scaled_1.f90
 pass	error_format.f90
 pass	error_format_2.f90
-exit-differs	error_recovery_5.f90
+pass	error_recovery_5.f90
 f77	error_stop_1.f08
 f77	execute_command_line_2.f90
 f77	execute_command_line_3.f90
@@ -1436,14 +1436,14 @@ pass	fmt_error_4.f90
 pass	fmt_error_5.f90
 f77	fmt_error_9.f
 pass	fmt_exhaust.f90
-exit-differs	fmt_f0_1.f90
+pass	fmt_f0_1.f90
 f77	fmt_f0_2.f90
 f77	fmt_f0_3.f90
 pass	fmt_f_an_p.f
 skip-flag	fmt_f_default_field_width_1.f90
 skip-flag	fmt_f_default_field_width_2.f90
 pass	fmt_float.f90
-exit-differs	fmt_fw_d.f90
+pass	fmt_fw_d.f90
 pass	fmt_g.f
 f77	fmt_g0_1.f08
 f77	fmt_g0_2.f08
@@ -2883,7 +2883,7 @@ f77	size_optional_dim_2.f90
 f77	sizeof.f90
 f77	sizeof_4.f90
 f77	sizeof_6.f90
-f77	slash_1.f90
+pass	slash_1.f90
 f77	sms-1.f90
 pass	sms-2.f90
 f77	spec_expr_7.f90

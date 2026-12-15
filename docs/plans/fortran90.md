@@ -409,7 +409,19 @@ CLOSE; records of more than 1,023 characters were cut, and unformatted ones
 of more than 64 KB refused; an internal file that was an ALLOCATABLE or
 adjustable array; and a CHARACTER*(*) dummy's hidden length copied on entry
 over another dummy's register (every parameter is now emitted at entry,
-f77_params_keep).  A jump into an IF construct is taken, as gfortran takes
+f77_params_keep).
+Chapter 12 (2026-12-15): an item under a descriptor not its type's (1.5
+under I3 was 1, 3 under F5.1 was 3); `1e`, `1..5` and a quoted number in
+input; more hexadecimal digits than the item holds; a repeat count of zero,
+T0, A0; a string in a format used for input.  Valid programs it found
+wrong: an INTEGER read under Gw.d (12 under G4.2 was 0) or written under it
+(3 under G5.2 was 03), LOGICAL and CHARACTER read under G; `3*'a b'` in
+list-directed input, taken as text to the first blank; a scale factor under
+F rounded in binary before the digits were made; Ew.dEe whose exponent did
+not fit, written wider; `2/`; formats past 1,023 characters and groups past
+16 deep.  Right here and not in gfortran: G10.3 of 9.995 (the REAL is
+9.99499988, so 9.99), G10.1 of 0.95, and A6 of a two-character record into
+a CHARACTER*4 (blanks, as flang has it).  A jump into an IF construct is taken, as gfortran takes
 it under -std=legacy: its goto_1.f holds old code to it.
 
 Left, and read:

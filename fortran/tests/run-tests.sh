@@ -573,6 +573,10 @@ if [ -x "$F77" ]; then
     printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\ninquire (10, file='a', number=i)\n9 continue\nend\n" > "$W/ioinqb.f90"
     printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\nwrite ('abc', *) 1\n9 continue\nend\n" > "$W/iointc.f90"
     printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\nwrite (*, nml=foo)\n9 continue\nend\n" > "$W/ionmlf.f90"
+    printf "print '(0i3)', 5\nend\n" > "$W/fmtzr.f90"
+    printf "print '(t0,i3)', 5\nend\n" > "$W/fmttz.f90"
+    printf "print '(a0)', 5\nend\n" > "$W/fmtaz.f90"
+    printf "print '(z)', 5\nend\n" > "$W/fmtzw.f90"
     printf 'subroutine s(x)\nreal, optional :: x\nend subroutine s\ncall s(1.0)\nend\n' > "$W/optext.f90"
     printf 'elemental function f(a)\nreal, intent(in) :: a(:)\nf = 1.0\nend function f\nend\n' > "$W/elemarr.f90"
     printf 'module m\ntype t\nprivate\nreal :: x\nend type t\nend module m\nuse m\ntype(t) :: v\nv%%x = 1.0\nend\n' > "$W/privcomp.f90"
@@ -969,6 +973,10 @@ if [ -x "$F77" ]; then
              "ioinqb:line 4: INQUIRE is by UNIT= or by FILE=, not both" \
              "iointc:line 4: an internal file is a CHARACTER variable" \
              "ionmlf:line 4: NML= names a NAMELIST group" \
+             "fmtzr:line 1: FORMAT: a repeat count of zero" \
+             "fmttz:line 1: FORMAT: T, TL and TR take a column" \
+             "fmtaz:line 1: FORMAT: A0 is no width" \
+             "fmtzw:line 1: FORMAT: Z needs a width, Zw or Zw.m" \
              "optext:line 4: S has an OPTIONAL dummy argument: it needs an explicit interface" \
              "elemarr:A, a dummy argument of an ELEMENTAL procedure, must be a scalar and no POINTER" \
              "privcomp:line 9: the components of T are PRIVATE to the module M" \
