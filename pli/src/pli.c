@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <math.h>
+#include <float.h>
 #include <ctype.h>
 
 #include "f77_shim.h"

@@ -281,6 +281,14 @@ struct Decl {
 #define E_ISUB    31   /* iSUB, a defined array's i-th subscript in its DEFINED
                         * base's subscripts (IBM's): op i */
 #define E_IMAG    32   /* an imaginary constant, 27I (IBM's): x the real constant */
+#define E_ENQ     33   /* an enquiry (G CH178-CH200), NAME(: ... :): op ENQ_*;
+                        * ret the description, s DECLARESIZE's identifier */
+#define ENQ_MAXVAL  1
+#define ENQ_MINVAL  2
+#define ENQ_EPSILON 3
+#define ENQ_RADIX   4
+#define ENQ_NULL    5
+#define ENQ_DSIZE   6
 #define E_HV      30   /* a value already computed: len its HIR value, FIXED BIN(31);
                         * op 1, CHARACTER: len its address, eidx its length;
                         * op 2, any value: len its index in hv_pool */
@@ -744,10 +752,39 @@ static int pic_kind(Pic *pc, const char *s, int n) {
     return 0;
 }
 
+static void p_attrs(Attr *a);
+
 static Ast *p_primary(void) {
     Ast *e;
     int line;
     line = tline();
+    if (tk() == T_ID && tk_at(tp + 1) == T_LP && tk_at(tp + 2) == T_COLON) {
+        /* an enquiry (G CH178-CH200): its own brackets, (: and :),
+         * around a description, or DECLARESIZE's identifier */
+        int w;
+        w = is_kw("MAXVAL") ? ENQ_MAXVAL : is_kw("MINVAL") ? ENQ_MINVAL :
+            is_kw("EPSILON") ? ENQ_EPSILON : is_kw("RADIX") ? ENQ_RADIX :
+            is_kw("NULL") ? ENQ_NULL : is_kw("DECLARESIZE") ? ENQ_DSIZE : 0;
+        if (w) {
+            e = new_ast(E_ENQ, line);
+            e->op = w;
+            adv();
+            adv();
+            adv();
+            if (w == ENQ_DSIZE) {
+                if (tk() != T_ID) { p_error("DECLARESIZE(: :) names a BASED variable (G CH184)"); return NULL; }
+                e->s = tk_s[tp];
+                adv();
+            } else {
+                e->ret = calloc(1, sizeof(Attr));
+                if (!e->ret) { fdputs("pli: out of memory\n", 2); exit(1); }
+                p_attrs(e->ret);
+            }
+            if (!expect(T_COLON, ":")) return NULL;
+            if (!expect(T_RP, ")")) return NULL;
+            return e;
+        }
+    }
     if (tk() == T_NUM && tk_at(tp + 1) == T_ID && strcmp(tk_s[tp + 1], "SUB") == 0 &&
         strspn(tk_s[tp], "0123456789") == strlen(tk_s[tp]) && atoi(tk_s[tp]) >= 1) {
         /* iSUB (IBM's): the defined array's i-th subscript, in the

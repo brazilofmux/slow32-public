@@ -1059,13 +1059,15 @@ static Val builtin(Ast *e, int *done) {
         int d;
         if (!bif_args(e, 2, 2, a) || !need_arith(&a[0], "ROUND") || !bif_prec(a[1], &d)) return v_bad();
         if (ty_float(a[0].t)) {
-            /* to n digits of the model (G 9.5.4.61 Case 2): min(n,N) */
+            /* to n digits of the argument's base (G 9.5.4.61 Case 2:
+             * the precision min(n,N), the value rounded to it): bits
+             * for a FLOAT BINARY, told the run time as -n */
             PTy rt;
             Val dv;
             rt = a[0].t;
             if (d < 1) { w_error("ROUND of a float takes n > 0 (G 9.5.4.61)"); return v_bad(); }
             if (d < rt.p) rt.p = d;
-            dv = v_arith(iconst(d), ty_fixbin(INT_P));
+            dv = v_arith(iconst(rt.k == TK_FLTBIN ? -d : d), ty_fixbin(INT_P));
             return bif_flt(MF_ROUND, rt, a[0], &dv);
         }
         if (a[0].t.k != TK_FIXDEC) { w_error("ROUND takes DECIMAL or FLOAT (G 9.5.4.61)"); return v_bad(); }
@@ -1955,6 +1957,83 @@ static void assign_unspec(Ast *s) {
 /* --- procedure calls ------------------------------------------------ */
 
 /* the type a RETURNS (or any attribute set) gives */
+static PTy attr_type(Attr *at, char *who, int line);
+
+/* The enquiries (G 9.2.10).  MAXVAL, MINVAL, EPSILON and RADIX of a
+ * float description are its model's (G 9.2.9): on SLOW-32 the IEEE
+ * format the precision takes, base 2, p 24 or 53 -- MAXVAL the largest
+ * finite value, MINVAL the smallest normal one, EPSILON 2**(1-p).  On
+ * S/370 base 16, p 6 or 14 hexadecimal digits; there the values are
+ * the text the target converts, each at or inside its bound.  NULL of
+ * a locator, entry, label or file is the null value pli gives each;
+ * DECLARESIZE the bytes ALLOCATE would take for the BASED variable,
+ * its extents evaluated now. */
+static Val ex_enquiry(Ast *e) {
+    PTy t;
+    Val r;
+    int lng;
+    Sym *s;
+    memset(&r, 0, sizeof(r));
+    if (e->op == ENQ_DSIZE) {
+        s = lookup(cur_env, e->s);
+        if (!s || s->kind != SK_VAR || s->sc != SC_BASED || s->parent || is_ctl(s)) {
+            w_error("DECLARESIZE(: :) names a BASED variable, a level-1 one (G 9.2.10 Case 2.1)");
+            return v_bad();
+        }
+        if (s->dynlay || s->hasref || s->refm) {
+            w_error("DECLARESIZE of a structure with REFER is not taken");
+            return v_bad();
+        }
+        if (s->bdyn) {
+            /* the extents now, where it is declared: ALLOCATE's bytes */
+            sym_fresh(s);
+            based_extents(s);
+            return v_arith(vmul(nelem_v(s), elem_bytes_v(s)), ty_fixbin(INT_P));
+        }
+        return v_arith(iconst(sym_bytes(s)), ty_fixbin(INT_P));
+    }
+    t = attr_type(e->ret, "an enquiry's description", e->line);
+    if (e->op == ENQ_NULL) {
+        r.t.k = t.k;
+        switch (t.k) {
+        case TK_PTR: case TK_FILE:
+            r.v = iconst(0);
+            return r;
+        case TK_OFFSET:
+            r.v = iconst(-1);       /* NULLO's */
+            r.vhi = -1;
+            return r;
+        case TK_ENTRY: case TK_LABEL:
+            r.v = iconst(0);
+            r.vhi = iconst(0);
+            return r;
+        default:
+            w_error("NULL(: :) describes a POINTER, OFFSET, ENTRY, LABEL or FILE (G CH187)");
+            return v_bad();
+        }
+    }
+    if (t.k != TK_FLTBIN && t.k != TK_FLTDEC) {
+        w_error("MAXVAL, MINVAL, EPSILON and RADIX describe a FLOAT (G 4.6.8.1 Step 3)");
+        return v_bad();
+    }
+    lng = flt_long(t);
+#ifdef PLI_TARGET_S370
+    switch (e->op) {
+    case ENQ_MAXVAL: return flt_const_text(lng ? "7.2370055773322621E+75" : "7.2370051459731155E+75", t);
+    case ENQ_MINVAL: return flt_const_text("5.3976053469340279E-79", t);
+    case ENQ_EPSILON: return flt_const_text(lng ? "2.220446049250313080847263336181640625E-16" : "9.5367431640625E-7", t);
+    default: return flt_const_text("16", t);
+    }
+#else
+    switch (e->op) {
+    case ENQ_MAXVAL: return flt_const(lng ? DBL_MAX : (double)FLT_MAX, t);
+    case ENQ_MINVAL: return flt_const(lng ? DBL_MIN : (double)FLT_MIN, t);
+    case ENQ_EPSILON: return flt_const(lng ? DBL_EPSILON : (double)FLT_EPSILON, t);
+    default: return flt_const(2.0, t);
+    }
+#endif
+}
+
 static PTy attr_type(Attr *at, char *who, int line) {
     Sym t;
     memset(&t, 0, sizeof(t));

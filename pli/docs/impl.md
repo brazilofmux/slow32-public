@@ -2,32 +2,48 @@
 
 X3.74-1987 (Subset G) section 1.5.2 lists 48 things the
 implementation defines, and requires them documented.  This file is
-that document, filled in as each is decided; an item not listed here
-is not decided yet.  "S/370" is pli370's answer where it differs.
+that document, every item decided (the manual's appendix B gives them
+to the programmer).  "S/370" is pli370's answer where it differs.
 
 | G 1.5.2 | Item | SLOW-32 |
 |---|---|---|
 | 1 | Restrictions on the size of constructs | identifiers: no limit below 31; external names: no limit (pli370 maps one past 8 characters to `#` and seven base-36 digits of a hash of the name, the same in every compilation); 15 dimensions |
 | 2 | Case mapping of identifiers | identifiers are folded to upper case: `abc` and `ABC` are one name |
 | 3 | External names from identifiers | an external procedure, an exported one of a package and an EXTERNAL variable link by their names (on S/370, one past 8 characters by its hash); an internal procedure as `HOST.NAME`, a package's unexported one as `PACKAGE.NAME`, both local to the object; an EXTERNAL variable no INITIAL defines is a common symbol, the linker making one of all |
+| 4 | Datasets given the program | host files by title or `DD_<title>`; SYSIN and SYSPRINT standard input and output |
+| 5 | The entry value interpreted | the external procedure with OPTIONS(MAIN), its one parameter IBM's PARM (below) |
+| 6 | ENVIRONMENT | any parenthesized list; TYPE(U) a file of bytes, another TYPE warned of and ignored, the rest ignored (S/370: all ignored) |
+| 7 | OPTIONS | PROCEDURE OPTIONS(MAIN); another warned of and ignored; on a declaration refused on SLOW-32 (pli370 takes ASM, INTER, RETCODE) |
+| 8 | ENVIRONMENT and OPTIONS consistency | not checked |
+| 9 | %INCLUDE's text-name | below, "Record I/O and the preprocessor" |
 | 10, 11 | UNSPEC | a variable's storage as it is in memory, from its first byte's high-order bit: on SLOW-32 a word's low-order byte first (little-endian); S/370's are big-endian.  A bit string's n bits, not its bytes' (PL/I (F)'s rule); a VARYING character string's two bytes of length and its current characters, not the bytes past them (IBM's later compilers'), so that no bit returned is undefined |
 | 12 | Length of TIME and DATETIME | TIME is hhmmssttt, 9 characters; DATETIME yyyymmddhhmmssttt, 17 |
 | 13 | Extralingual characters | `$ @ #` are letters in identifiers (PL/I (F)'s); NOT is also `~` and `¬`, OR also `!` and `¦` |
 | 14 | Collating sequence | the target's character codes: ASCII on SLOW-32, EBCDIC on S/370.  ISOCHAR(c, r) is the byte c*16+r, ISO 8859-1's control character at that place (ISOCHAR(0, 10) line feed) |
+| 15 | Source characters | ASCII; NOT and OR also in UTF-8 (`¬` C2 AC, `¦` C2 A6); a string any bytes |
+| 16 | Currency, digit and sign symbols | `$`; the rest ASCII's |
 | 17 | Default precisions | FIXED BINARY(15), FIXED DECIMAL(5,0), FLOAT BINARY(21), FLOAT DECIMAL(6) -- PL/I (F)'s.  The base and scale are G's, not the implementation's: FIXED and BINARY where none of their kind is given (4.5.5.3 Step 2.1), so FIXED alone is FIXED BINARY(15) and DECIMAL(14) FIXED DECIMAL(14,0), where PL/I (F) and Iron Spring make FIXED alone FIXED DECIMAL(5,0) and DECIMAL(14) FLOAT |
 | 18 | Maximum precisions | FIXED BINARY 31, FIXED DECIMAL 15, FLOAT BINARY 53, FLOAT DECIMAL 16 -- PL/I (F)'s, so a program within them means the same there |
 | 19 | Precision of integer-type | FIXED BINARY(31): LENGTH, INDEX, SIGN and the like return it |
 | 20 | Accuracy and range of FLOAT | the machine's: IEEE single for FLOAT BINARY(p <= 21) and FLOAT DECIMAL(p <= 6), IEEE double past them (S/370: short and long hexadecimal); arithmetic at the result's size, the mathematical built-ins in double |
+| 21 | ROUND of a float | to n digits of the argument's base, nearest: bits for FLOAT BINARY (frexp/ldexp, a tie away from zero), decimal digits for FLOAT DECIMAL (at most 17, printf's rounding) |
+| 22 | Numeric conversions | to FIXED truncated toward zero; to FLOAT the nearest (FIXED DECIMAL of 15 digits or fewer, scale within 22, by one division by an exact power of ten, else strtod; until 2026-12-14 a division per digit, 0.07 a double low); to decimal characters rounded |
 | 23 | Digits in a float's exponent, edited | two, three when the exponent needs it (an IEEE double's reaches 308) |
+| 24 | MAXVAL, MINVAL, EPSILON, RADIX | IEEE single or double: FLT_MAX/DBL_MAX, FLT_MIN/DBL_MIN (normal), FLT_EPSILON/DBL_EPSILON, 2.  S/370: (1-16**-6)*16**63 or (1-16**-14)*16**63, 16**-65, 16**-5 or 16**-13, 16, as constant text at or inside the bound (ex_enquiry) |
 | 25 | EXPONENT | the model's base is 2 (IEEE binary): EXPONENT(x) is e with 2**(e-1) <= ABS(x) < 2**e, 0 for 0; as a pseudo-variable it keeps x's fraction and sets that exponent, OVERFLOW or UNDERFLOW past what x's precision holds.  S/370's base is 16 |
 | 26 | Default AREA size | 1000 bytes, PL/I (F)'s |
+| 27 | An AREA dummy argument | the parameter's size; AREA(*) given EMPTY(), 0 bytes |
 | 28 | Use of AREA size | an AREA(n) is a word of n, a word of bytes in use and n bytes; ALLOCATE IN takes word-aligned bytes in turn, FREE IN gives back only the last; AREA is raised when the bytes are gone |
 | 29 | Information output with SNAP | a comment line before the ON-unit is entered: `pli: COND SNAP at line N (ONCODE c)` |
 | 30 | Form of the system action's comment | a line on stderr, `pli: COND condition raised at line N (ONCODE c)[: detail]` (`CONDITION(NAME)` for a programmer-named one); SYSPRINT's own line is left as it is, the comment begun on a line of its own |
 | 31 | ONCODE's values | PL/I (F)'s (its Language Reference, Section H): 300 OVERFLOW, 310 FIXEDOVERFLOW, 320 ZERODIVIDE, 330 UNDERFLOW, 340 SIZE, 360-362 AREA (allocation, assignment, signaled), 500 CONDITION, 600 CONVERSION signaled, 612 character to arithmetic, 615 character to bit, 4 FINISH, 9 ERROR signaled, 15xx math errors as (F)'s (1517 ASIN/ACOS, (F) having none), 3798/3799 ONSOURCE misused; 454 STORAGE, 3 the language's other errors (SELECT with no WHEN, a function's END reached) |
 | 32 | Standard system action for STORAGE | as ERROR's |
 | 33 | Standard system action for ERROR | the comment (none when ERROR came from another condition's system action, whose comment stands), FINISH, exit code 1 |
+| 34 | TRANSMIT | never raised: a record dataset is read whole at OPEN (UNDEFINEDFILE, ONCODE 84, when it cannot be) and written whole at CLOSE |
+| 35 | KEY | ONCODE 51 a key not there (READ, REWRITE, DELETE), 52 WRITE of one there |
+| 36, 37 | RECORD on WRITE and REWRITE | never: a record is as long as the variable written |
 | 38 | Representation of a dataset | a stream file is text: a linemark is a newline, a pagemark a form feed, a carriage return (SKIP(0)) a carriage return |
+| 39, 40, 47 | A record's size; a key's length; KEYED SEQUENTIAL order | below, "Record I/O and the preprocessor": the variable's storage; the KEYFROM string's, at most 32,767; key order |
 | 41 | Stream dataset control items | a linemark is a newline (a carriage return before it is dropped on input), a pagemark a form feed, a carriage return a CR |
 | 42 | Determination of a dataset on opening | the title -- TITLE's, else the file's name, trailing blanks off -- names a host file, or the environment's `DD_<title>` names it when set; SYSPRINT and SYSIN without a TITLE are standard output and input; SYSIN opened RECORD reads standard input as cards, one to a line, 80 columns with blanks after a short line's characters (a longer line a longer record; a CR before the newline dropped) -- an exception to IBM's PL/I for Windows, which reads stdin with RECORD only at a record length of 1: the mainframe's card programs would not run, and the mainframe's own SYSIN is 80-column cards.  pli370 maps the title to a DD name |
 | 43 | Length of a file title | 255 characters |

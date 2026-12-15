@@ -1560,15 +1560,34 @@ void pli_put_dec(struct pli_file *f, const unsigned char *a, int ad) {
  * FLOAT DECIMAL(p <= 6), double past them (G 1.5.2 item 20).  The run
  * time works in double; the compiler narrows. */
 
+/* The value nearest the decimal one: its digits, an integer a double
+ * holds exactly when there are 15 or fewer, then one division or
+ * multiplication by a power of ten a double holds exactly (10**22 at
+ * most), so one rounding.  It divided by 10 once for each digit after
+ * the point, rounding each time: FIXED DECIMAL 0.07 became the double
+ * below the nearest, 6.999999999999999E-02.  Past those bounds the
+ * text goes to strtod. */
 double pli_dec2dbl(const unsigned char *a, int ad) {
     Dec x;
     double v;
+    double p;
     int i;
     dec_unpack(&x, a, ad);
-    v = 0;
-    for (i = x.n - 1; i >= 0; i--) v = v * 10 + x.d[i];
-    for (i = 0; i < x.q; i++) v = v / 10;
-    for (i = x.q; i < 0; i++) v = v * 10;
+    if (x.n <= 15 && x.q <= 22 && x.q >= -22) {
+        v = 0;
+        for (i = x.n - 1; i >= 0; i--) v = v * 10 + x.d[i];
+        p = 1;
+        for (i = 0; i < (x.q < 0 ? -x.q : x.q); i++) p = p * 10;
+        v = x.q < 0 ? v * p : v / p;
+    } else {
+        char b[DEC_MAX + 16];
+        int n;
+        n = 0;
+        for (i = x.n - 1; i >= 0; i--) b[n++] = (char)('0' + x.d[i]);
+        if (n == 0) b[n++] = '0';
+        snprintf(b + n, sizeof(b) - (size_t)n, "E%d", -x.q);
+        v = strtod(b, NULL);
+    }
     return x.neg ? -v : v;
 }
 
@@ -1874,10 +1893,19 @@ double pli_math(int fn, double x, double y, int line) {
     case MF_FLOOR: return floor(x);
     case MF_TRUNC: return x < 0 ? ceil(x) : floor(x);
     case MF_ROUND: {
-        /* to y significant decimal digits */
+        /* to y significant decimal digits, or -y binary ones (a FLOAT
+         * BINARY's), the nearest; a tie away from zero */
         char b[64];
         int n;
         n = (int)y;
+        if (n < 0) {
+            int e;
+            double m;
+            n = -n;
+            if (n >= 53 || x == 0 || !isfinite(x)) return x;
+            m = frexp(x, &e);
+            return ldexp(round(ldexp(m, n)), e - n);
+        }
         if (n < 1) n = 1;
         if (n > 17) n = 17;
         snprintf(b, sizeof(b), "%.*e", n - 1, x);

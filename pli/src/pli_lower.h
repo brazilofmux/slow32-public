@@ -3130,6 +3130,8 @@ static Val ex_cat(Val x, Val y) {
     return r;
 }
 
+static Val ex_enquiry(Ast *e);
+
 static Val ex(Ast *e) {
     Val x;
     Val y;
@@ -3138,6 +3140,7 @@ static Val ex(Ast *e) {
     wl_line = e->line;
     switch (e->k) {
     case E_NUM: return ex_num(e);
+    case E_ENQ: return ex_enquiry(e);
     case E_IMAG: {
         /* 27I: 0 and the constant (GC28-8201-4 Chapter 3) */
         Val im;
