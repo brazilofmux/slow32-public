@@ -17,7 +17,8 @@
 #   04-data.md           arithmetic, pictures, strings, locators,
 #                        program-control data, arrays, structures
 #   05-declarations.md   DECLARE, storage classes, parameters,
-#                        INITIAL, DEFAULT, LIKE
+#                        INITIAL, DEFAULT, BUILTIN, CONDITION,
+#                        named constants
 #   06-expressions.md    operators, arithmetic results, conversion,
 #                        assignment
 #   07-control.md        IF, DO, SELECT, LEAVE, ITERATE, GO TO, CALL,
@@ -43,3 +44,4 @@ chapters:
   - 02-using.md
   - 03-structure.md
   - 04-data.md
+  - 05-declarations.md
