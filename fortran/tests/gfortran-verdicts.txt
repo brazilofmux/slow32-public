@@ -71,7 +71,7 @@ f77	adjustl_1.f90
 pass	advance_1.f90
 pass	advance_4.f90
 exit-differs	advance_5.f90
-exit-differs	advance_6.f90
+f77	advance_6.f90
 pass	aint_anint_1.f90
 pass	aliasing_array_result_1.f90
 f77	aliasing_complex_pointer.f90
@@ -204,7 +204,7 @@ f77	and_or_xor.f90
 pass	anint_1.f90
 pass	any_all_1.f90
 f77	anyallcount_1.f90
-exit-differs	append_1.f90
+pass	append_1.f90
 pass	argument_checking_1.f90
 f77	argument_checking_8.f90
 pass	arithmetic_if.f90
@@ -416,7 +416,7 @@ pass	backspace_4.f
 pass	backspace_5.f
 pass	backspace_6.f
 pass	backspace_7.f90
-exit-differs	backspace_8.f
+pass	backspace_8.f
 pass	backspace_9.f
 ld	backtrace_1.f90
 f77	bessel_1.f90
@@ -1189,8 +1189,8 @@ f77	dfloat_1.f90
 f77	dim_sum_1.f90
 f77	dim_sum_2.f90
 f77	dim_sum_3.f90
-f77	direct_io_1.f90
-f77	direct_io_10.f
+pass	direct_io_1.f90
+pass	direct_io_10.f
 pass	direct_io_11.f90
 pass	direct_io_12.f90
 f77	direct_io_2.f90
@@ -1199,7 +1199,7 @@ f77	direct_io_4.f90
 pass	direct_io_5.f90
 pass	direct_io_6.f90
 f77	direct_io_7.f90
-exit-differs	direct_io_8.f90
+pass	direct_io_8.f90
 pass	direct_io_9.f
 pass	do_1.f90
 skip-flag	do_3.F90
@@ -1296,7 +1296,7 @@ pass	endfile.f90
 pass	endfile_2.f90
 exit-differs	endfile_3.f90
 exit-differs	endfile_4.f90
-exit-differs	endfile_5.f90
+pass	endfile_5.f90
 pass	entry_1.f90
 pass	entry_10.f90
 pass	entry_12.f90
@@ -1317,7 +1317,7 @@ pass	eof_1.f90
 pass	eof_2.f90
 pass	eof_3.f90
 f77	eof_4.f90
-exit-differs	eof_5.f90
+pass	eof_5.f90
 skip-flag	eof_6.f90
 pass	eor_1.f90
 pass	eor_handling_1.f90
@@ -1338,7 +1338,7 @@ f77	equiv_9.f90
 pass	equiv_constraint_4.f90
 f77	erfc_scaled_1.f90
 pass	error_format.f90
-exit-differs	error_format_2.f90
+pass	error_format_2.f90
 exit-differs	error_recovery_5.f90
 f77	error_stop_1.f08
 f77	execute_command_line_2.f90
@@ -1419,7 +1419,7 @@ skip-conditional	findloc_8.f90
 f77	float_1.f90
 f77	flush_1.f90
 pass	fmt_bz_bn.f
-exit-differs	fmt_bz_bn_err.f
+pass	fmt_bz_bn_err.f
 pass	fmt_cache_1.f
 pass	fmt_cache_2.f
 pass	fmt_cache_3.f90
@@ -1435,7 +1435,7 @@ f77	fmt_error_11.f03
 pass	fmt_error_4.f90
 pass	fmt_error_5.f90
 f77	fmt_error_9.f
-exit-differs	fmt_exhaust.f90
+pass	fmt_exhaust.f90
 exit-differs	fmt_f0_1.f90
 f77	fmt_f0_2.f90
 f77	fmt_f0_3.f90
@@ -1836,7 +1836,7 @@ skip-conditional	io_real_boz_4.f90
 skip-conditional	io_real_boz_5.f90
 f77	iomsg_1.f90
 exit-differs	iostat_1.f90
-exit-differs	iostat_2.f90
+pass	iostat_2.f90
 f77	iostat_4.f90
 f77	iostat_5.f90
 f77	is_contiguous_1.f90
@@ -1876,7 +1876,7 @@ skip-conditional	list_directed_large.f90
 pass	list_read_1.f90
 pass	list_read_10.f90
 skip-flag	list_read_11.f90
-exit-differs	list_read_12.f90
+f77	list_read_12.f90
 pass	list_read_13.f
 f77	list_read_14.f90
 pass	list_read_2.f90
@@ -1886,7 +1886,7 @@ f77	list_read_5.f90
 pass	list_read_6.f90
 pass	list_read_7.f90
 pass	list_read_8.f90
-ld	list_read_9.f90
+f77	list_read_9.f90
 f77	literal_character_constant_1_x.F
 skip-flag	literal_character_constant_1_y.F
 skip-flag	literal_character_constant_1_z.F
@@ -2083,7 +2083,7 @@ pass	namelist_22.f90
 f77	namelist_23.f90
 exit-differs	namelist_24.f90
 exit-differs	namelist_26.f90
-exit-differs	namelist_27.f90
+pass	namelist_27.f90
 pass	namelist_28.f90
 f77	namelist_29.f90
 pass	namelist_37.f90
@@ -2155,8 +2155,8 @@ f77	nearest_6.f90
 f77	negative-z-descriptor.f90
 pass	negative_automatic_size.f90
 pass	negative_stride_1.f90
-exit-differs	negative_unit.f
-exit-differs	negative_unit2.f90
+pass	negative_unit.f
+pass	negative_unit2.f90
 skip-flag	negative_unit_int8.f
 pass	nested_allocatables_1.f90
 skip-flag	nested_array_constructor_2.f90
@@ -2193,15 +2193,15 @@ skip-flag	null_actual_7.f90
 skip-flag	nullify_3.f90
 pass	oldstyle_1.f90
 pass	open-options-blanks.f
-exit-differs	open_access_append_1.f90
+f77	open_access_append_1.f90
 pass	open_access_append_2.f90
 f77	open_errors.f90
 pass	open_errors_2.f90
 pass	open_errors_3.f90
 f77	open_negative_unit_1.f90
 ld	open_new.f90
-pass	open_new_segv.f90
-exit-differs	open_readonly_1.f90
+f77	open_new_segv.f90
+pass	open_readonly_1.f90
 pass	open_status_1.f90
 pass	open_status_2.f90
 pass	open_status_3.f90
@@ -2668,8 +2668,8 @@ pass	random_seed_3.f90
 pass	read_2.f90
 pass	read_3.f90
 f77	read_4.f90
-exit-differs	read_5.f90
-exit-differs	read_bad_advance.f90
+pass	read_5.f90
+pass	read_bad_advance.f90
 exit-differs	read_bang.f90
 f77	read_bang4.f90
 pass	read_comma.f
@@ -2678,11 +2678,11 @@ pass	read_empty_file.f
 pass	read_eof_1.f90
 pass	read_eof_2.f90
 pass	read_eof_3.f90
-exit-differs	read_eof_4.f90
+pass	read_eof_4.f90
 f77	read_eof_5.f90
 pass	read_eof_6.f
 pass	read_eof_7.f90
-exit-differs	read_eof_8.f90
+f77	read_eof_8.f90
 f77	read_eof_all.f90
 pass	read_eor.f90
 pass	read_float_1.f90
@@ -2691,7 +2691,7 @@ pass	read_float_3.f90
 pass	read_float_4.f90
 pass	read_infnan_1.f90
 f77	read_legacy_comma.f90
-exit-differs	read_list_eof_1.f90
+f77	read_list_eof_1.f90
 pass	read_logical.f90
 pass	read_many_1.f
 f77	read_no_eor.f90
@@ -2702,7 +2702,7 @@ pass	read_size_noadvance.f90
 pass	read_x_eof.f90
 text-differs	read_x_eor.f90
 f77	read_x_past.f
-exit-differs	readwrite_unf_direct_eor_1.f90
+pass	readwrite_unf_direct_eor_1.f90
 skip-conditional	real4-10-real8-10.f90
 skip-conditional	real4-10-real8-16.f90
 skip-conditional	real4-10-real8-4.f90
@@ -2914,13 +2914,13 @@ f77	streamio_16.f90
 f77	streamio_17.f90
 f77	streamio_18.f90
 f77	streamio_2.f90
-exit-differs	streamio_3.f90
+f77	streamio_3.f90
 f77	streamio_4.f90
 f77	streamio_5.f90
 f77	streamio_6.f90
 f77	streamio_7.f90
 f77	streamio_8.f90
-exit-differs	streamio_9.f90
+f77	streamio_9.f90
 f77	string_array_constructor_2.f90
 f77	string_array_constructor_4.f90
 skip-flag	string_assign_2.f90
@@ -3075,7 +3075,7 @@ f77	unf_read_corrupted_1.f90
 pass	unf_read_corrupted_2.f90
 f77	unf_short_record_1.f90
 pass	unformatted_recl_1.f90
-exit-differs	unformatted_subrecord_1.f90
+f77	unformatted_subrecord_1.f90
 f77	unit_1.f90
 f77	unlimited_fmt_1.f08
 f77	unlimited_polymorphic_1.f03
@@ -3202,7 +3202,7 @@ pass	write_0_pe_format.f90
 pass	write_back.f
 pass	write_check.f90
 exit-differs	write_check3.f90
-exit-differs	write_direct_eor.f90
+pass	write_direct_eor.f90
 f77	write_fmt_trim.f90
 pass	write_padding.f90
 exit-differs	write_recursive.f90

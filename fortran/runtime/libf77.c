@@ -24,9 +24,13 @@
 #include <sys/time.h>
 #include <ctype.h>
 #include <unistd.h>
+#include <setjmp.h>
+#include <errno.h>
+#include <stdarg.h>
 
 #define FIO_MAXFMT   1024
-#define FIO_MAXLINE  1024
+#define FIO_MAXLINE  1024        /* a numeric field's text; records grow (fio_room) */
+#define FIO_NUMTOK   256         /* a list-directed number's text */
 #define FIO_MAXGROUP 16
 
 /* What an absent OPTIONAL argument reads as, where f77 must evaluate one
@@ -37,7 +41,8 @@ const int f77_absent[4] = { 0, 0, 0, 0 };
 static const char *fio_fmt;      /* format text, without outer parens */
 static int   fio_pos;            /* cursor into fio_fmt */
 static int   fio_unit;
-static char  fio_line[FIO_MAXLINE];
+static char  fio_line0[FIO_MAXLINE], *fio_line = fio_line0;
+static int   fio_linecap = FIO_MAXLINE;
 static int   fio_len;
 
 /* Repeat state for the descriptor currently being consumed. */
@@ -64,13 +69,15 @@ static int   fio_first_item;
  * fio_reading flips the direction of the record-affecting descriptors
  * (literals, X, /, end-of-format reversion). */
 static int   fio_reading;        /* 1 = READ in progress */
-static char  fio_rec[FIO_MAXLINE];  /* current input record */
+static char  fio_rec0[FIO_MAXLINE], *fio_rec = fio_rec0;  /* current input record */
+static int   fio_reccap = FIO_MAXLINE;
 static int   fio_rlen;
 static int   fio_rpos;
 static int   fio_ldone;          /* list-directed: '/' seen, rest untouched */
 static int   fio_l_pending;      /* list-directed r*c: repeats left on fio_ltok */
 static int   fio_l_rep;          /* the item is a repeat of the last (r*c) */
-static char  fio_ltok[128];
+static char  fio_ltok0[128], *fio_ltok = fio_ltok0;
+static int   fio_ltokcap = 128;
 
 /* Open units.  0/5/6 are preconnected (stderr/stdin/stdout, matching
  * gfortran) and may not be OPENed; everything else goes through the
@@ -88,16 +95,15 @@ static long  fio_uend[FIO_MAXUNIT];
 static int   fio_uend_init;
 static int   fio_udirect[FIO_MAXUNIT];   /* ACCESS='DIRECT' */
 static int   fio_uunf[FIO_MAXUNIT];      /* FORM='UNFORMATTED' */
+static int   fio_uform[FIO_MAXUNIT];     /* ... as OPEN said it: 1 formatted, 2 not, 0 no OPEN */
 static int   fio_urecl[FIO_MAXUNIT];     /* RECL= in bytes */
 static int   fio_ubz[FIO_MAXUNIT];       /* BLANK='ZERO' */
 static int   fio_rec_next;               /* REC= of the statement about to begin, or 0 */
 static int   fio_uaeof[FIO_MAXUNIT];     /* positioned after the endfile record */
 static int   fio_uwrote[FIO_MAXUNIT];    /* the last transfer was a sequential WRITE */
-static int   fio_recoverable;            /* ERR=/IOSTAT= present: report, do not exit */
-static int   fio_err;                    /* set when a recoverable error happened */
 /* Unformatted record buffer: assembled on WRITE, consumed on READ. */
-#define FIO_MAXUREC 65536
-static unsigned char fio_urec[FIO_MAXUREC];
+static char  fio_urec0[FIO_MAXLINE], *fio_urec = fio_urec0;
+static int   fio_ureccap = FIO_MAXLINE;
 static int   fio_ulen;
 static int   fio_upos;
 /* Internal file in progress (NULL = external): the CHARACTER entity's
@@ -116,6 +122,66 @@ static int   fio_prev_char;
 static FILE *fio_in;             /* stream of the READ in progress */
 static FILE *fio_out;            /* stream of the WRITE in progress */
 
+/* --- errors in an I/O statement -----------------------------------------
+ *
+ * A statement with END=, ERR= or IOSTAT= announces them (f77_io_flags)
+ * before it begins.  A condition one of them takes, wherever in the
+ * statement it is met, is kept in fio_stat and the entry point it was
+ * met in is left (fio_die, FIO_GUARD); the statement's other items then
+ * do nothing, and its last call gives the status, 1 the end of the file
+ * and 2 an error.  Any other stops the program with its message.  (Only
+ * what was met where the statement began could be taken: a READ of text
+ * that is no number stopped a program that had asked with IOSTAT=.) */
+static int fio_flags;                    /* this statement's: 1 END=, 2 ERR=, 4 IOSTAT=, 8 EOR= */
+static int fio_flags_next;
+static int fio_stat;
+static int fio_in_guard;
+static jmp_buf fio_jb;
+extern int setjmp(jmp_buf) __attribute__((returns_twice));      /* -fno-builtin: clang is not told */
+void f77_io_flags(int f) { fio_flags_next = f; }
+
+#define FIO_GUARD(call) do { \
+        if (fio_stat) break; \
+        if (!fio_flags || fio_in_guard) { call; break; } \
+        fio_in_guard = 1; \
+        if (!setjmp(fio_jb)) { call; } \
+        fio_in_guard = 0; \
+    } while (0)
+
+static int fio_catch(int st) { return fio_flags & (st == 1 ? 5 : 6); }
+static void fio_die(int st, const char *fmt, ...) {
+    if (fio_catch(st)) {
+        fio_stat = st;
+        longjmp(fio_jb, 1);
+    }
+    {
+        va_list ap;
+        fflush(stdout);
+        va_start(ap, fmt);
+        fprintf(stderr, "f77: ");
+        vfprintf(stderr, fmt, ap);
+        fputc('\n', stderr);
+        va_end(ap);
+    }
+    exit(2);
+}
+
+/* A buffer of at least n bytes: the first one is static, for the many
+ * programs that need no other. */
+static void fio_room(char **buf, int *cap, char *first, int n) {
+    int c = *cap;
+    char *t;
+    if (n <= c) return;
+    while (c < n) c = c > 0x3fffffff ? n : c * 2;
+    t = (char *)malloc((size_t)c);
+    if (!t) fio_die(2, "out of memory for a record of %d characters", n);
+    memcpy(t, *buf, (size_t)*cap);
+    if (*buf != first) free(*buf);
+    *buf = t;
+    *cap = c;
+}
+
+static void fio_exit_set(void);
 static FILE *fio_resolve(int unit, int writing) {
     if (unit >= 0 && unit < FIO_MAXUNIT && fio_ufile[unit]) return fio_ufile[unit];
     if (writing) {
@@ -136,14 +202,14 @@ static FILE *fio_resolve(int unit, int writing) {
         if (f) {
             fio_ufile[unit] = f;
             strcpy(fio_ufname[unit], nm);
+            fio_exit_set();
             fio_uend[unit] = -1;
+            fio_uform[unit] = 0; fio_uaction[unit] = 0; fio_uposn[unit] = 0; fio_udelim[unit] = 0;
             fio_udirect[unit] = 0; fio_uunf[unit] = 0; fio_urecl[unit] = 0; fio_ubz[unit] = 0;
             return f;
         }
     }
-    fprintf(stderr, "f77: unit %d is not open for %s\n",
-            unit, writing ? "WRITE" : "READ");
-    exit(2);
+    fio_die(2, "unit %d is not open for %s", unit, writing ? "WRITE" : "READ");
     return 0;
 }
 
@@ -170,7 +236,7 @@ static int fio_col;
 static int fio_noadv;            /* this statement is non-advancing (f77_io_adv) */
 static int fio_open_rec;         /* the record being flushed stays open: no end of record */
 static void fio_putc(int c) {
-    if (fio_col >= FIO_MAXLINE - 1) return;
+    if (fio_col >= fio_linecap - 1) fio_room(&fio_line, &fio_linecap, fio_line0, fio_col + 2);
     while (fio_len < fio_col) fio_line[fio_len++] = ' ';
     fio_line[fio_col] = (char)c;
     fio_col++;
@@ -190,12 +256,10 @@ static void fio_flush_line(void) {
     if (fio_ibuf) {
         int i;
         if (fio_irec >= fio_inrec) {
-            fprintf(stderr, "f77: WRITE past the end of an internal file\n");
-            exit(2);
+            fio_die(2, "WRITE past the end of an internal file");
         }
         if (fio_len > fio_ilen) {
-            fprintf(stderr, "f77: record longer than the internal file (%d > %d)\n", fio_len, fio_ilen);
-            exit(2);
+            fio_die(2, "record longer than the internal file (%d > %d)", fio_len, fio_ilen);
         }
         memcpy(fio_ibuf + fio_irec * fio_ilen, fio_line, (size_t)fio_len);
         for (i = fio_len; i < fio_ilen; i++) fio_ibuf[fio_irec * fio_ilen + i] = ' ';
@@ -207,8 +271,7 @@ static void fio_flush_line(void) {
         int recl = fio_urecl[fio_unit];
         int i;
         if (fio_len > recl) {
-            fprintf(stderr, "f77: record longer than RECL (%d > %d)\n", fio_len, recl);
-            exit(2);
+            fio_die(2, "record longer than RECL (%d > %d)", fio_len, recl);
         }
         fwrite(fio_line, 1, (size_t)fio_len, f);
         for (i = fio_len; i < recl; i++) fputc(' ', f);
@@ -290,7 +353,7 @@ void f77_io_adv(const char *a, int alen, int *sizep) {
     if (j - i == 2 && toupper((unsigned char)a[i]) == 'N' && toupper((unsigned char)a[i + 1]) == 'O') fio_noadv = 1;
     else if (j - i == 3 && toupper((unsigned char)a[i]) == 'Y' && toupper((unsigned char)a[i + 1]) == 'E' &&
              toupper((unsigned char)a[i + 2]) == 'S') fio_noadv = 0;
-    else { fprintf(stderr, "f77: ADVANCE= is 'YES' or 'NO'\n"); exit(2); }
+    else fio_noadv = -1;                 /* an error, when the statement begins */
     fio_sizep = sizep;
     fio_eor = 0;
     fio_size = 0;
@@ -311,6 +374,7 @@ int f77_io_eor(void) { int r = fio_eor; fio_eor = 0; return r; }
 static int fio_getrec(void) {
     if (fio_ibuf) {
         if (fio_irec >= fio_inrec) return 1;
+        fio_room(&fio_rec, &fio_reccap, fio_rec0, fio_ilen + 1);
         memcpy(fio_rec, fio_ibuf + fio_irec * fio_ilen, (size_t)fio_ilen);
         fio_rlen = fio_ilen;
         fio_rpos = 0;
@@ -322,7 +386,7 @@ static int fio_getrec(void) {
     if (fio_unit > 0 && fio_unit < FIO_MAXUNIT && fio_udirect[fio_unit]) {
         int recl = fio_urecl[fio_unit];
         size_t n;
-        if (recl > FIO_MAXLINE - 1) recl = FIO_MAXLINE - 1;
+        fio_room(&fio_rec, &fio_reccap, fio_rec0, recl + 1);
         n = fread(fio_rec, 1, (size_t)recl, fio_in);
         if (n == 0) return 1;
         fio_rlen = (int)n;
@@ -333,7 +397,8 @@ static int fio_getrec(void) {
     {
         FILE *in = fio_in ? fio_in : stdin;
         int c = 0, n = 0;
-        while (n < FIO_MAXLINE - 1 && (c = getc(in)) != EOF) {
+        while ((c = getc(in)) != EOF) {
+            if (n >= fio_reccap - 1) fio_room(&fio_rec, &fio_reccap, fio_rec0, n + 2);
             fio_rec[n++] = (char)c;
             if (c == '\n') break;
         }
@@ -351,12 +416,9 @@ static int fio_getrec(void) {
     return 0;
 }
 
-/* Mid-statement end of file is an error: END= is checked only when the
- * READ begins, which covers the read-until-EOF idiom. */
 static void fio_next_record(void) {
     if (fio_getrec()) {
-        fprintf(stderr, "f77: end of file on READ\n");
-        exit(2);
+        fio_die(1, "end of file on READ");
     }
 }
 
@@ -570,7 +632,7 @@ static void fio_fmt_fail(const char *fmt, int fmtlen) {
         if (c == ')' && --depth == 0) { n++; break; }
         n++;
     }
-    fprintf(stderr, "f77: FORMAT: %s\n  in: %.*s\n", fio_fmt_why, n, fmt);
+    fio_die(2, "FORMAT: %s\n  in: %.*s", fio_fmt_why, n, fmt);
 }
 
 /* 0, fio_fmt the checked format; -1 refused, the message written. */
@@ -589,8 +651,7 @@ static int fio_fmt_use(const char *fmt, int fmtlen) {
 static void fio_no_data(void) {
     if (!fio_since_data) {
         fio_flush_line();
-        fprintf(stderr, "f77: FORMAT: no data edit descriptor for the items left\n");
-        exit(2);
+        fio_die(2, "FORMAT: no data edit descriptor for the items left");
     }
     fio_since_data = 0;
 }
@@ -901,8 +962,7 @@ static void fio_efmt(char *out, int outsz, double v, int nd, int letter) {
         /* Ew.0 has no digit to show unless a scale factor puts one
          * ahead of the point (1PE9.0 is 4.E-02); six were printed */
         fio_flush_line();
-        fprintf(stderr, "f77: FORMAT: E, D and G with no digits (d = 0) need a positive scale factor\n");
-        exit(2);
+        fio_die(2, "FORMAT: E, D and G with no digits (d = 0) need a positive scale factor");
     }
     if (nd < 0) nd = 0;
     if (k <= -nd || k >= nd + 2) k = 0;             /* out of 13.5.9's range: no effect */
@@ -1022,11 +1082,12 @@ void f77_set_rec(int rec) { fio_rec_next = rec; }
 static void fio_position(FILE *f, int unit) {
     int rec = fio_rec_next;
     fio_rec_next = 0;
-    if (unit <= 0 || unit >= FIO_MAXUNIT) return;
-    if (!fio_udirect[unit]) return;
+    if (unit <= 0 || unit >= FIO_MAXUNIT || !fio_udirect[unit]) {
+        if (rec) fio_die(2, "REC= on unit %d, which is not open for direct access", unit);
+        return;
+    }
     if (rec <= 0) {
-        fprintf(stderr, "f77: a direct-access unit needs REC=\n");
-        exit(2);
+        fio_die(2, "a direct-access unit needs REC=");
     }
     fseek(f, (long)(rec - 1) * fio_urecl[unit], SEEK_SET);
 }
@@ -1035,11 +1096,11 @@ static void fio_position(FILE *f, int unit) {
  * statement state below is one set: a function referenced in a PRINT
  * list that did an internal WRITE took it over, and the outer record was
  * lost without a word (fort370 issue 39, from MV410).  Every statement's
- * begin marks it busy and its end clears it; a READ's begin that
- * branches away (END=, ERR=, IOSTAT) has no list and no end to come, so
- * it clears the mark itself.  (F2003 allows recursive I/O to an internal
+ * begin marks it busy and its end, which every statement reaches, clears
+ * it.  (F2003 allows recursive I/O to an internal
  * unit, and gfortran does it; this follows F77.) */
 static int fio_busy;
+static int fio_rd_single;
 static void fio_enter(void) {
     if (fio_busy) {
         fflush(stdout);
@@ -1047,10 +1108,28 @@ static void fio_enter(void) {
         exit(2);
     }
     fio_busy = 1;
+    fio_init_units();
+    fio_flags = fio_flags_next;
+    fio_flags_next = 0;
+    fio_stat = 0;
+    fio_in_guard = 0;
 }
-static int fio_rd_done(int r) {
-    if (r) fio_busy = 0;
-    return r;
+/* The statement's end: its status, and the state as the next finds it. */
+static int fio_over(void) {
+    int st = fio_stat;
+    fio_stat = 0;
+    fio_flags = 0;
+    fio_busy = 0;
+    fio_reading = 0;
+    fio_ibuf = 0;
+    fio_noadv = 0;
+    fio_open_rec = 0;
+    fio_draining = 0;
+    fio_sizep = 0;
+    fio_rec_next = 0;
+    fio_rd_single = 0;
+    if (st) fio_len = fio_col = 0;
+    return st;
 }
 
 /* A sequential WRITE makes its record the file's last (F77 12.9.5.2.3):
@@ -1063,12 +1142,15 @@ static int fio_rd_done(int r) {
 static void fio_action(int unit, int writing) {
     if (unit <= 0 || unit >= FIO_MAXUNIT || !fio_ufile[unit]) return;
     if (fio_uaction[unit] == (writing ? 1 : 2)) {
-        fprintf(stderr, "f77: %s unit %d, opened with ACTION='%s'\n", writing ? "WRITE to" : "READ from", unit, writing ? "READ" : "WRITE");
-        exit(2);
+        fio_die(2, "%s unit %d, opened with ACTION='%s'", writing ? "WRITE to" : "READ from", unit, writing ? "READ" : "WRITE");
     }
 }
+/* A unit opened formatted or not holds to it (F77 12.9.1). */
+static void fio_form(int unit, int unf) {
+    if (unit > 0 && unit < FIO_MAXUNIT && fio_ufile[unit] && fio_uform[unit] == (unf ? 1 : 2))
+        fio_die(2, "%s I/O on unit %d, opened %s", unf ? "unformatted" : "formatted", unit, unf ? "FORMATTED" : "UNFORMATTED");
+}
 static void fio_wrote(int unit) {
-    fio_action(unit, 1);
     if (unit > 0 && unit < FIO_MAXUNIT && fio_ufile[unit] && !fio_udirect[unit]) fio_uwrote[unit] = 1;
 }
 static void fio_cut(int unit, FILE *f) {
@@ -1077,16 +1159,26 @@ static void fio_cut(int unit, FILE *f) {
     fflush(f);
     ftruncate(fileno(f), (int)ftell(f));
 }
+/* A program that ends leaves its files as CLOSE would (F77 12.10.1). */
+static void fio_at_exit(void) {
+    int i;
+    for (i = 1; i < FIO_MAXUNIT; i++) if (fio_ufile[i]) fio_cut(i, fio_ufile[i]);
+}
+static void fio_exit_set(void) {
+    static int done;
+    if (!done) { done = 1; atexit(fio_at_exit); }
+}
 
-void f77_wr_begin(int unit, const char *fmt, int fmtlen) {
-    fio_enter();
+static void fio_xwr_begin(int unit, const char *fmt, int fmtlen) {
     fio_init_units();
     fio_ibuf = 0;
     fio_out = fio_resolve(unit, 1);
+    fio_form(unit, 0);
     fio_unit = unit;
     if (unit > 0 && unit < FIO_MAXUNIT) { fio_uunf[unit] = 0; fio_uaeof[unit] = 0; }
-    fio_wrote(unit);
+    fio_action(unit, 1);
     fio_position(fio_out, unit);
+    fio_wrote(unit);                     /* not before: a WRITE refused leaves the file */
     fio_wr_setup(fmt, fmtlen);
 }
 
@@ -1095,33 +1187,29 @@ void f77_wr_begin(int unit, const char *fmt, int fmtlen) {
  * Sequential records carry a 4-byte length before and after the data
  * (gfortran's layout, so files are interchangeable with the oracle);
  * direct-access records are RECL bytes.  Items are raw bytes. */
-void f77_wu_begin(int unit) {
-    fio_enter();
+static void fio_xwu_begin(int unit) {
     fio_init_units();
     fio_out = fio_resolve(unit, 1);
+    fio_form(unit, 1);
     fio_unit = unit;
     if (unit > 0 && unit < FIO_MAXUNIT) { fio_uunf[unit] = 1; fio_uaeof[unit] = 0; }   /* BACKSPACE needs to know */
-    fio_wrote(unit);
+    fio_action(unit, 1);
     fio_position(fio_out, unit);
+    fio_wrote(unit);                     /* not before: a WRITE refused leaves the file */
     fio_ulen = 0;
 }
-void f77_wu(const void *p, int n) {
+static void fio_xwu(const void *p, int n) {
     if (n <= 0) return;
-    if (fio_ulen + n > FIO_MAXUREC) {
-        fprintf(stderr, "f77: unformatted record too long\n");
-        exit(2);
-    }
+    fio_room(&fio_urec, &fio_ureccap, fio_urec0, fio_ulen + n);
     memcpy(fio_urec + fio_ulen, p, (size_t)n);
     fio_ulen += n;
 }
-void f77_wu_end(void) {
-    fio_busy = 0;
+static void fio_xwu_end(void) {
     FILE *f = fio_out ? fio_out : stdout;
     if (fio_unit > 0 && fio_unit < FIO_MAXUNIT && fio_udirect[fio_unit]) {
         int recl = fio_urecl[fio_unit];
         if (fio_ulen > recl) {
-            fprintf(stderr, "f77: unformatted record longer than RECL\n");
-            exit(2);
+            fio_die(2, "unformatted record longer than RECL");
         }
         fwrite(fio_urec, 1, (size_t)fio_ulen, f);
         while (fio_ulen < recl) { fputc(0, f); fio_ulen++; }
@@ -1138,16 +1226,11 @@ void f77_wu_end(void) {
         if (fio_unit > 0 && fio_unit < FIO_MAXUNIT) fio_uend[fio_unit] = ftell(f);
     }
 }
-/* flags: 1 END= present, 2 ERR=/IOSTAT= present.  0 ok, 1 eof, 2 error */
-static int fio_ru_begin(int unit, int flags);
-int f77_ru_begin(int unit, int flags) {
-    fio_enter();
-    return fio_rd_done(fio_ru_begin(unit, flags));
-}
-static int fio_ru_begin(int unit, int flags) {
+static void fio_ru_begin(int unit) {
     FILE *f;
     fio_init_units();
     f = fio_resolve(unit, 0);
+    fio_form(unit, 1);
     fio_action(unit, 0);
     if (unit > 0 && unit < FIO_MAXUNIT) fio_uwrote[unit] = 0;
     fio_in = f;
@@ -1156,57 +1239,49 @@ static int fio_ru_begin(int unit, int flags) {
     fio_position(f, unit);
     fio_upos = 0;
     if (unit > 0 && unit < FIO_MAXUNIT && fio_udirect[unit]) {
-        size_t n = fread(fio_urec, 1, (size_t)fio_urecl[unit], f);
+        size_t n;
+        fio_room(&fio_urec, &fio_ureccap, fio_urec0, fio_urecl[unit]);
+        n = fread(fio_urec, 1, (size_t)fio_urecl[unit], f);
         fio_ulen = (int)n;
         if (n == 0) {
-            if (flags & 2) return 2;
-            fprintf(stderr, "f77: READ past the end of a direct-access file\n");
-            exit(2);
+            fio_die(2, "READ past the end of a direct-access file");
         }
-        return 0;
+        return;
     }
     if (fio_uend[unit] >= 0 && ftell(f) >= fio_uend[unit]) {
         fio_uaeof[unit] = 1;
-        if (flags & 1) return 1;
-        if (flags & 2) return 1;
-        fprintf(stderr, "f77: end of file on READ\n");
-        exit(2);
+        fio_die(1, "end of file on READ");
     }
     {
         unsigned char lw[4];
         int n;
         if (fread(lw, 1, 4, f) != 4) {
             fio_uaeof[unit] = 1;
-            if (flags & 3) return 1;
-            fprintf(stderr, "f77: end of file on READ\n");
-            exit(2);
+            fio_die(1, "end of file on READ");
         }
         n = lw[0] | (lw[1] << 8) | (lw[2] << 16) | (lw[3] << 24);
-        if (n < 0 || n > FIO_MAXUREC) {
-            if (flags & 2) return 2;
-            fprintf(stderr, "f77: bad unformatted record\n");
-            exit(2);
+        if (n < 0) {
+            fio_die(2, "bad unformatted record");
         }
+        fio_room(&fio_urec, &fio_ureccap, fio_urec0, n);
         fio_ulen = (int)fread(fio_urec, 1, (size_t)n, f);
         fread(lw, 1, 4, f);
     }
-    return 0;
+    return;
 }
-void f77_ru(void *p, int n) {
+static void fio_xru(void *p, int n) {
     if (n <= 0) return;
     if (fio_upos + n > fio_ulen) {
-        fprintf(stderr, "f77: unformatted READ past the end of the record\n");
-        exit(2);
+        fio_die(2, "unformatted READ past the end of the record");
     }
     memcpy(p, fio_urec + fio_upos, (size_t)n);
     fio_upos += n;
 }
-void f77_ru_end(void) { fio_busy = 0; }
 
 /* BACKSPACE: back over the previous record.  Formatted: scan back to
  * the newline before it; unformatted: the trailing length word says
  * how far.  After ENDFILE the endfile record is what is backed over. */
-void f77_backspace(int unit) {
+static void fio_xbackspace(int unit) {
     FILE *f;
     long pos;
     fio_pend[fio_pslot(unit)] = 0;          /* a non-advancing READ's record given up */
@@ -1240,8 +1315,7 @@ void f77_backspace(int unit) {
 
 /* WRITE into an internal file: the CHARACTER entity at buf, nrec
  * records of len bytes. */
-void f77_wr_begin_int(char *buf, int len, int nrec, const char *fmt, int fmtlen) {
-    fio_enter();
+static void fio_xwr_begin_int(char *buf, int len, int nrec, const char *fmt, int fmtlen) {
     fio_init_units();
     fio_out = stdout;
     fio_unit = -1;
@@ -1271,7 +1345,7 @@ static void fio_wr_setup(const char *fmt, int fmtlen) {
         return;
     }
     fio_listed = 0;
-    if (fio_fmt_use(fmt, fmtlen) < 0) exit(2);
+    if (fio_fmt_use(fmt, fmtlen) < 0) return;
     fio_pos = 0;
     fio_revert = -1;
     fio_since_data = 0;
@@ -1290,7 +1364,7 @@ static void fio_wr_setup(const char *fmt, int fmtlen) {
  * bytes as they lie in storage: Aw with w no larger than the item takes
  * its first w bytes, a larger w pads on the left, A alone is the item's
  * size.  fio_want() has been called and returned 'A'. */
-void f77_rd_s(char *p, int len);
+static void fio_xrd_s(char *p, int len);
 static void fio_hol_out(const void *item, int n) {
     const char *b = (const char *)item;
     int len = n;
@@ -1311,7 +1385,7 @@ static void fio_list_int(int v, int w) {
     fio_prev_char = 0;
 }
 
-void f77_wr_i(int v) {
+static void fio_xwr_i(int v) {
     char buf[FIO_MAXLINE];             /* I50.40 is a field: m digits overran 32 */
     int d;
     if (fio_listed) { fio_list_int(v, 12); return; }
@@ -1359,7 +1433,7 @@ void f77_wr_i(int v) {
     fio_consumed();
 }
 
-void f77_wr_d(double v) {
+static void fio_xwr_d(double v) {
     char buf[FIO_MAXLINE];             /* E199.192 is a field too */
     char cf[16];
     int d;
@@ -1462,11 +1536,11 @@ void f77_wr_d(double v) {
     fio_consumed();
 }
 
-void f77_wr_r(float v) {
+static void fio_xwr_r(float v) {
     if (fio_listed) { fio_list_out_real((double)v, 0); return; }
     if (fio_want() == 'A') { fio_hol_out(&v, (int)sizeof v); return; }   /* REAL text, 4 bytes */
     fio_single = 1;
-    f77_wr_d((double)v);
+    fio_xwr_d((double)v);
     fio_single = 0;
 }
 
@@ -1492,7 +1566,8 @@ static void fio_list_cplx(double re, double im, int dbl) {
         {
             int n = fio_len - start0;
             int pad = (dbl ? 53 : 35) - n;
-            if (pad > 0 && fio_len + pad < FIO_MAXLINE - 1) {
+            if (pad > 0) {
+                fio_room(&fio_line, &fio_linecap, fio_line0, fio_len + pad + 1);
                 memmove(fio_line + start0 + pad, fio_line + start0, (size_t)n);
                 memset(fio_line + start0, ' ', (size_t)pad);
                 fio_len += pad;
@@ -1504,22 +1579,22 @@ static void fio_list_cplx(double re, double im, int dbl) {
     }
 }
 
-void f77_wr_c(float re, float im) {
+static void fio_xwr_c(float re, float im) {
     if (fio_listed) { fio_list_cplx((double)re, (double)im, 0); return; }
-    f77_wr_d((double)re);
-    f77_wr_d((double)im);
+    fio_xwr_d((double)re);
+    fio_xwr_d((double)im);
 }
 
 /* A COMPLEX*16 item, by its address: list-directed as one pair, formatted
  * as two DOUBLE PRECISION items, each taking the next edit descriptor. */
-void f77_wr_z(const double *z) {
+static void fio_xwr_z(const double *z) {
     double re = z[0], im = z[1];
     if (fio_listed) { fio_list_cplx(re, im, 1); return; }
-    f77_wr_d(re);
-    f77_wr_d(im);
+    fio_xwr_d(re);
+    fio_xwr_d(im);
 }
 
-void f77_wr_a(const char *s, int len) {
+static void fio_xwr_a(const char *s, int len) {
     int d;
     int i;
     if (fio_listed) {
@@ -2328,7 +2403,7 @@ int f77_index(const char *a, int la, const char *b, int lb) {
     return 0;
 }
 
-void f77_wr_l(int v) {
+static void fio_xwr_l(int v) {
     int d;
     if (fio_listed) {
         fio_putc(' ');
@@ -2346,8 +2421,7 @@ void f77_wr_l(int v) {
 
 /* Finish the record: emit any trailing literal text, but stop at the
  * first data descriptor that has no item to feed it. */
-void f77_wr_end(void) {
-    fio_busy = 0;
+static void fio_xwr_end(void) {
     /* A data descriptor with repeats left (3A1 with fewer than 3 items)
      * wants the next item itself: the record ends there, and the
      * literal after the group is not written.  Draining from a fresh
@@ -2372,7 +2446,7 @@ void f77_wr_end(void) {
 
 /* ENDFILE: the file ends here; a READ past this point sees end of
  * file until a WRITE moves the end. */
-void f77_endfile(int unit) {
+static void fio_xendfile(int unit) {
     FILE *f;
     fio_init_units();
     f = fio_resolve(unit, 1);
@@ -2438,8 +2512,7 @@ static void fio_field_in(char *buf, int w) {
  * error (F77 13.5.9: "a field of this form").  What parsed was kept and
  * the rest dropped: 'end' read by F20.0 was 0.0 and went on. */
 static void fio_bad_num(const char *text) {
-    fprintf(stderr, "f77: READ: '%s' is no number\n", text);
-    exit(2);
+    fio_die(2, "READ: '%s' is no number", text);
 }
 /* Infinity and NaN, as output writes them and gfortran reads them: 1,
  * and the value. */
@@ -2459,7 +2532,9 @@ static int fio_in_int(int w) {
     long v;
     fio_field_in(buf, w);
     if (!buf[0]) return 0;
+    errno = 0;
     v = strtol(buf, &end, 10);
+    if (errno == ERANGE) fio_die(2, "READ: %s is too large for an INTEGER", buf);
     if (end == buf || *end) fio_bad_num(buf);
     return (int)v;
 }
@@ -2473,7 +2548,7 @@ static int fio_in_base(int w, int base) {
         int c = toupper((unsigned char)buf[i]), x;
         if (c == ' ') continue;
         x = c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : 99;
-        if (x >= base) { fprintf(stderr, "f77: bad digit '%c' in a B, O or Z input field\n", buf[i]); exit(2); }
+        if (x >= base) { fio_die(2, "bad digit '%c' in a B, O or Z input field", buf[i]); }
         u = u * (unsigned int)base + (unsigned int)x;
     }
     return (int)u;
@@ -2487,8 +2562,7 @@ static int fio_in_logical(int w) {
     if (buf[i] == 'T' || buf[i] == 't') return 1;
     if (buf[i] == 'F' || buf[i] == 'f') return 0;
     if (buf[i] == 0) return 0;             /* all-blank field */
-    fprintf(stderr, "f77: bad LOGICAL input field '%s'\n", buf);
-    exit(2);
+    fio_die(2, "bad LOGICAL input field '%s'", buf);
     return 0;   /* not reached; -fno-builtin hides exit's noreturn */
 }
 
@@ -2645,7 +2719,7 @@ static int fio_list_tok(void) {
                 if (fio_rpos < fio_rlen && fio_rec[fio_rpos] == q) { fio_rpos++; }
                 else break;
             }
-            if (n < (int)sizeof fio_ltok - 1) fio_ltok[n++] = (char)c;
+            { if (n >= fio_ltokcap - 1) fio_room(&fio_ltok, &fio_ltokcap, fio_ltok0, n + 2); fio_ltok[n++] = (char)c; }
         }
         fio_ltok[n] = 0;
         fio_l_after = 1;
@@ -2654,7 +2728,7 @@ static int fio_list_tok(void) {
     while (fio_rpos < fio_rlen) {
         c = fio_rec[fio_rpos];
         if (c == ' ' || c == '\t' || c == ',' || c == '/') break;
-        if (n < (int)sizeof fio_ltok - 1) fio_ltok[n++] = (char)c;
+        { if (n >= fio_ltokcap - 1) fio_room(&fio_ltok, &fio_ltokcap, fio_ltok0, n + 2); fio_ltok[n++] = (char)c; }
         fio_rpos++;
     }
     fio_ltok[n] = 0;
@@ -2666,8 +2740,7 @@ static int fio_list_tok(void) {
     if (n > 0 && fio_ltok[n] == '*') {
         int r = (int)strtol(fio_ltok, 0, 10);
         if (r == 0) {
-            fprintf(stderr, "f77: zero repeat count in list-directed input\n");
-            exit(2);
+            fio_die(2, "zero repeat count in list-directed input");
         }
         if (fio_ltok[n + 1] == 0) { fio_l_nulls = r - 1; return 2; }
         if (r > 1) fio_l_pending = r - 1;
@@ -2677,9 +2750,10 @@ static int fio_list_tok(void) {
 }
 
 static double fio_list_real(void) {
-    char num[sizeof fio_ltok];
+    char num[FIO_NUMTOK + 1];
     int i;
     int j = 0;
+    if (strlen(fio_ltok) >= FIO_NUMTOK) fio_bad_num(fio_ltok);
     for (i = 0; fio_ltok[i]; i++) {
         int c = fio_ltok[i];
         if (c == ' ' || c == '\t') continue;            /* ( 1.0 , 2.0 ): blanks around a part */
@@ -2704,27 +2778,23 @@ static double fio_list_real(void) {
 
 /* --- READ entry points ------------------------------------------------ */
 
-/* Begin a READ.  Returns 1 at end of file when the statement carries
- * END= (has_end); without END=, end of file is fatal here.  The first
- * record is fetched now, which is what makes the read-until-EOF idiom
- * (`READ (5, *, END=99) X` in a loop) work; end of file in the middle
- * of a statement is always fatal (see fio_next_record). */
-static int fio_rd_setup(const char *fmt, int fmtlen, int has_end);
-int f77_rd_begin(int unit, const char *fmt, int fmtlen, int has_end) {
-    fio_enter();
+/* Begin a READ: its first record is fetched now, so a READ with no
+ * items skips one. */
+static void fio_rd_setup(const char *fmt, int fmtlen);
+static void fio_xrd_begin(int unit, const char *fmt, int fmtlen) {
     fio_init_units();
     fio_ibuf = 0;
     fio_in = fio_resolve(unit, 0);
+    fio_form(unit, 0);
     fio_unit = unit;
     fio_action(unit, 0);
     if (unit > 0 && unit < FIO_MAXUNIT) { fio_uunf[unit] = 0; fio_uwrote[unit] = 0; }
     fio_position(fio_in, unit);
     fio_bz = (unit > 0 && unit < FIO_MAXUNIT) ? fio_ubz[unit] : 0;
-    return fio_rd_done(fio_rd_setup(fmt, fmtlen, has_end));
+    fio_rd_setup(fmt, fmtlen);
 }
 
-int f77_rd_begin_int(char *buf, int len, int nrec, const char *fmt, int fmtlen, int has_end) {
-    fio_enter();
+static void fio_xrd_begin_int(char *buf, int len, int nrec, const char *fmt, int fmtlen) {
     fio_init_units();
     fio_in = stdin;
     fio_unit = -1;
@@ -2732,10 +2802,10 @@ int f77_rd_begin_int(char *buf, int len, int nrec, const char *fmt, int fmtlen, 
     fio_ilen = len;
     fio_inrec = nrec;
     fio_irec = 0;
-    return fio_rd_done(fio_rd_setup(fmt, fmtlen, has_end));
+    fio_rd_setup(fmt, fmtlen);
 }
 
-static int fio_rd_setup(const char *fmt, int fmtlen, int has_end) {
+static void fio_rd_setup(const char *fmt, int fmtlen) {
     if (fio_unit <= 0) fio_bz = 0;
     fio_l_nulls = 0;
     fio_l_after = 0;
@@ -2753,11 +2823,7 @@ static int fio_rd_setup(const char *fmt, int fmtlen, int has_end) {
     fio_pos = 0;
     fio_revert = -1;
     fio_since_data = 0;
-    if (!fio_listed && fio_fmt_use(fmt, fmtlen) < 0) {
-        fio_reading = 0;
-        if (has_end & 2) return 2;
-        exit(2);
-    }
+    if (!fio_listed && fio_fmt_use(fmt, fmtlen) < 0) return;
     if (!fio_listed) {
         while (fio_fmt[fio_pos] == ' ') fio_pos++;
         if (fio_fmt[fio_pos] == '(') { fio_pos++; fio_revert = fio_pos; }   /* inside it: see fio_wr_setup's */
@@ -2765,44 +2831,50 @@ static int fio_rd_setup(const char *fmt, int fmtlen, int has_end) {
     if (!fio_ibuf && fio_pend[fio_pslot(fio_unit)]) {
         /* the record a non-advancing READ left, where it left it */
         int sl = fio_pslot(fio_unit);
+        fio_room(&fio_rec, &fio_reccap, fio_rec0, fio_plen[sl] + 1);
         memcpy(fio_rec, fio_psave[sl], (size_t)fio_plen[sl]);
         fio_rlen = fio_plen[sl];
         fio_rpos = fio_ppos[sl];
         fio_pend[sl] = 0;
-        return 0;
+        return;
     }
     if (fio_getrec()) {
-        fio_reading = 0;
-        fio_noadv = 0;
-        if (has_end & 3) return 1;
-        fprintf(stderr, "f77: end of file on READ\n");
-        exit(2);
+        fio_die(1, "end of file on READ");
     }
-    return 0;
 }
 
 /* INTEGER and LOGICAL targets share TY_INT in the compiler, so both
  * arrive here; the format descriptor (or the token's first character,
  * list-directed) says which conversion applies. */
-void f77_rd_i(int *p) {
+static int fio_list_take(void) {
+    int t;
+    if (fio_ldone) return 0;
+    t = fio_list_tok();
+    if (t == 1) fio_ldone = 1;
+    return t == 0;
+}
+/* A LOGICAL, list-directed: T or F, or .T or .F, whatever follows (F77
+ * 13.6.1); formatted as an INTEGER is, by its descriptor. */
+static void fio_xrd_i(int *p);
+static void fio_xrd_l(int *p) {
+    const char *t;
+    if (!fio_listed) { fio_xrd_i(p); return; }
+    if (!fio_list_take()) return;
+    t = fio_ltok[0] == '.' ? fio_ltok + 1 : fio_ltok;
+    if (*t == 'T' || *t == 't') *p = 1;
+    else if (*t == 'F' || *t == 'f') *p = 0;
+    else fio_die(2, "READ: '%s' is neither T nor F", fio_ltok);
+}
+static void fio_xrd_i(int *p) {
     int d;
     if (fio_listed) {
-        int c0;
-        int t;
-        if (fio_ldone) return;
-        t = fio_list_tok();
-        if (t == 1) { fio_ldone = 1; return; }
-        if (t == 2) return;
-        c0 = fio_ltok[0];
-        if (c0 == '.' || c0 == 'T' || c0 == 't' || c0 == 'F' || c0 == 'f') {
-            int i = (c0 == '.') ? 1 : 0;
-            *p = (fio_ltok[i] == 'T' || fio_ltok[i] == 't') ? 1 : 0;
-            return;
-        }
+        if (!fio_list_take()) return;
         {
             char *end;
             long v;
+            errno = 0;
             v = strtol(fio_ltok, &end, 10);
+            if (errno == ERANGE) fio_die(2, "READ: %s is too large for an INTEGER", fio_ltok);
             if (end == fio_ltok || *end) fio_bad_num(fio_ltok);
             *p = (int)v;
         }
@@ -2813,7 +2885,7 @@ void f77_rd_i(int *p) {
     if (d == 'L') *p = fio_in_logical(fio_w);
     else if (d == 'I') *p = fio_in_int(fio_w);
     else if (d == 'B' || d == 'O' || d == 'Z') *p = fio_in_base(fio_w, d == 'B' ? 2 : d == 'O' ? 8 : 16);
-    else if (d == 'A') { f77_rd_s((char *)p, (int)sizeof *p); return; }   /* text into an INTEGER */
+    else if (d == 'A') { fio_xrd_s((char *)p, (int)sizeof *p); return; }   /* text into an INTEGER */
     else *p = (int)fio_in_real(fio_w, fio_d);
     fio_consumed();
 }
@@ -2823,17 +2895,17 @@ void f77_rd_i(int *p) {
  * as FORTRAN H's does: A2 of an INTEGER*2 is its two characters.  Any
  * other descriptor reads a fullword and keeps its low n bytes, a
  * halfword sign extended -- H keeps 4464 of 70000. */
-void f77_rd_in(void *p, int n) {
+static void fio_xrd_in(void *p, int n) {
     int t;
-    if (!fio_listed && fio_want() == 'A') { f77_rd_s((char *)p, n); return; }
+    if (!fio_listed && fio_want() == 'A') { fio_xrd_s((char *)p, n); return; }
     t = n == 2 ? *(short *)p : *(unsigned char *)p;     /* a null value leaves it */
-    f77_rd_i(&t);
+    if (n == 1) fio_xrd_l(&t); else fio_xrd_i(&t);
     if (n == 2) *(short *)p = (short)t;
     else *(unsigned char *)p = (unsigned char)t;
 }
 
-void f77_wr_i(int v);
-void f77_wr_in(int v, int n) {
+static void fio_xwr_i(int v);
+static void fio_xwr_in(int v, int n) {
     if (fio_listed && n == 2) { fio_list_int(v, 7); return; }
     if (!fio_listed && fio_want() == 'A') {
         short h = (short)v;
@@ -2842,10 +2914,10 @@ void f77_wr_in(int v, int n) {
         else fio_hol_out(&c, 1);
         return;
     }
-    f77_wr_i(v);
+    fio_xwr_i(v);
 }
 
-void f77_rd_d(double *p) {
+static void fio_xrd_d(double *p) {
     int d;
     if (fio_listed) {
         int t;
@@ -2859,17 +2931,16 @@ void f77_rd_d(double *p) {
     d = fio_want();
     if (d == 0) return;
     if (d == 'I') *p = (double)fio_in_int(fio_w);
-    else if (d == 'A') { f77_rd_s((char *)p, (int)sizeof *p); return; }   /* text into a DOUBLE PRECISION */
+    else if (d == 'A') { fio_xrd_s((char *)p, (int)sizeof *p); return; }   /* text into a DOUBLE PRECISION */
     else if (d == 'L') {
-        fprintf(stderr, "f77: %c editing does not match a numeric READ item\n", d);
-        exit(2);
+        fio_die(2, "%c editing does not match a numeric READ item", d);
     }
     else *p = fio_in_real(fio_w, fio_d);
     fio_consumed();
 }
 
 static void fio_rd_r(float *p);
-void f77_rd_r(float *p) {
+static void fio_xrd_r(float *p) {
     fio_rd_single = 1;
     fio_rd_r(p);
     fio_rd_single = 0;
@@ -2888,10 +2959,9 @@ static void fio_rd_r(float *p) {
     d = fio_want();
     if (d == 0) return;
     if (d == 'I') *p = (float)fio_in_int(fio_w);
-    else if (d == 'A') { f77_rd_s((char *)p, (int)sizeof *p); return; }   /* text into a REAL */
+    else if (d == 'A') { fio_xrd_s((char *)p, (int)sizeof *p); return; }   /* text into a REAL */
     else if (d == 'L') {
-        fprintf(stderr, "f77: %c editing does not match a numeric READ item\n", d);
-        exit(2);
+        fio_die(2, "%c editing does not match a numeric READ item", d);
     }
     else *p = (float)fio_in_real(fio_w, fio_d);
     fio_consumed();
@@ -2901,7 +2971,7 @@ static void fio_rd_r(float *p) {
  * w < len left-justifies and blank-fills; a bare A uses len.  Blanks
  * are data here, not squeezed.  List-directed: a quoted token (with
  * '' as the embedded quote) or an unquoted one. */
-void f77_rd_s(char *p, int len) {
+static void fio_xrd_s(char *p, int len) {
     int d;
     int w;
     int i;
@@ -2919,8 +2989,7 @@ void f77_rd_s(char *p, int len) {
     d = fio_want();
     if (d == 0) return;
     if (d != 'A') {
-        fprintf(stderr, "f77: %c editing does not match a CHARACTER READ item\n", d);
-        exit(2);
+        fio_die(2, "%c editing does not match a CHARACTER READ item", d);
     }
     w = fio_w > 0 ? fio_w : len;
     if (w >= len) {
@@ -2957,7 +3026,7 @@ static void fio_list_cplx_in1(double *re, double *im) {
         /* ( re , im ) with blanks anywhere inside, possibly split
          * over records: gather the text up to the ')' and parse
          * the two numbers out of it. */
-        char buf[sizeof fio_ltok];
+        char buf[FIO_NUMTOK];
         int n = 0;
         int i;
         char *comma;
@@ -2984,7 +3053,7 @@ static void fio_list_cplx_in1(double *re, double *im) {
 }
 
 static void fio_rd_c(float *p);
-void f77_rd_c(float *p) {
+static void fio_xrd_c(float *p) {
     fio_rd_single = 1;
     fio_rd_c(p);
     fio_rd_single = 0;
@@ -3002,12 +3071,12 @@ static void fio_rd_c(float *p) {
         p[1] = (float)im;
         return;
     }
-    f77_rd_r(p);
-    f77_rd_r(p + 1);
+    fio_xrd_r(p);
+    fio_xrd_r(p + 1);
 }
 
 /* COMPLEX*16 input, as f77_rd_c: a READ item and NAMELIST's code 5 */
-void f77_rd_z(double *p) {
+static void fio_xrd_z(double *p) {
     if (fio_listed) {
         int t;
         double re, im;
@@ -3020,29 +3089,83 @@ void f77_rd_z(double *p) {
         p[1] = im;
         return;
     }
-    f77_rd_d(p);
-    f77_rd_d(p + 1);
+    fio_xrd_d(p);
+    fio_xrd_d(p + 1);
 }
 
-void f77_rd_end(void) {
+static void fio_xrd_end(void) {
     if (fio_noadv) {
         /* the record kept for the next READ, unless it ended here */
         int sl = fio_pslot(fio_unit);
         if (!fio_eor) {                    /* at its end too: the next READ meets the end of record */
-            if (!fio_psave[sl]) fio_psave[sl] = (char *)malloc(FIO_MAXLINE);
+            free(fio_psave[sl]);
+            fio_psave[sl] = (char *)malloc((size_t)fio_rlen + 1);
             memcpy(fio_psave[sl], fio_rec, (size_t)fio_rlen);
             fio_plen[sl] = fio_rlen;
             fio_ppos[sl] = fio_rpos;
             fio_pend[sl] = 1;
         }
         if (fio_sizep) *fio_sizep = fio_size;
-        fio_noadv = 0;
-        fio_sizep = 0;
+        if (fio_eor && !(fio_flags & 12)) {
+            /* neither EOR= nor IOSTAT= to take it (F90 9.4.3) */
+            fio_flags = 0;
+            fio_die(2, "end of record on a READ with ADVANCE='NO'");
+        }
     }
-    fio_busy = 0;
-    fio_reading = 0;
-    fio_ibuf = 0;
 }
+
+/* OPEN, CLOSE, REWIND, BACKSPACE, ENDFILE: a statement of one call.  One
+ * in a function an I/O list refers to leaves that statement's state. */
+#define FIO_STMT(call) do { \
+        int of = fio_flags, os = fio_stat, og = fio_in_guard, st; \
+        fio_init_units(); \
+        fio_flags = fio_flags_next; fio_flags_next = 0; fio_stat = 0; fio_in_guard = 0; \
+        FIO_GUARD(call); \
+        st = fio_stat; \
+        fio_flags = of; fio_stat = os; fio_in_guard = og; \
+        return st; \
+    } while (0)
+
+static void fio_begin_x(void) {
+    if (fio_noadv < 0) fio_die(2, "ADVANCE= is 'YES' or 'NO'");
+}
+
+/* --- the entry points ----------------------------------------------------
+ *
+ * One call begins a statement, one takes each item, one ends it and gives
+ * its status (see fio_die). */
+int f77_wr_begin(int unit, const char *fmt, int fmtlen) { fio_enter(); FIO_GUARD(fio_begin_x(); fio_xwr_begin(unit, fmt, fmtlen)); return fio_stat; }
+int f77_wr_begin_int(char *buf, int len, int nrec, const char *fmt, int fmtlen) { fio_enter(); FIO_GUARD(fio_begin_x(); fio_xwr_begin_int(buf, len, nrec, fmt, fmtlen)); return fio_stat; }
+int f77_wu_begin(int unit) { fio_enter(); FIO_GUARD(fio_begin_x(); fio_xwu_begin(unit)); return fio_stat; }
+int f77_rd_begin(int unit, const char *fmt, int fmtlen) { fio_enter(); FIO_GUARD(fio_begin_x(); fio_xrd_begin(unit, fmt, fmtlen)); return fio_stat; }
+int f77_rd_begin_int(char *buf, int len, int nrec, const char *fmt, int fmtlen) { fio_enter(); FIO_GUARD(fio_begin_x(); fio_xrd_begin_int(buf, len, nrec, fmt, fmtlen)); return fio_stat; }
+int f77_ru_begin(int unit) { fio_enter(); FIO_GUARD(fio_ru_begin(unit)); return fio_stat; }
+void f77_wr_i(int v) { FIO_GUARD(fio_xwr_i(v)); }
+void f77_wr_in(int v, int n) { FIO_GUARD(fio_xwr_in(v, n)); }
+void f77_wr_d(double v) { FIO_GUARD(fio_xwr_d(v)); }
+void f77_wr_r(float v) { FIO_GUARD(fio_xwr_r(v)); }
+void f77_wr_c(float re, float im) { FIO_GUARD(fio_xwr_c(re, im)); }
+void f77_wr_z(const double *z) { FIO_GUARD(fio_xwr_z(z)); }
+void f77_wr_a(const char *s, int len) { FIO_GUARD(fio_xwr_a(s, len)); }
+void f77_wr_l(int v) { FIO_GUARD(fio_xwr_l(v)); }
+void f77_wu(const void *p, int n) { FIO_GUARD(fio_xwu(p, n)); }
+void f77_ru(void *p, int n) { FIO_GUARD(fio_xru(p, n)); }
+void f77_rd_i(int *p) { FIO_GUARD(fio_xrd_i(p)); }
+void f77_rd_l(int *p) { FIO_GUARD(fio_xrd_l(p)); }
+void f77_rd_in(void *p, int n) { FIO_GUARD(fio_xrd_in(p, n)); }
+void f77_rd_d(double *p) { FIO_GUARD(fio_xrd_d(p)); }
+void f77_rd_r(float *p) { FIO_GUARD(fio_xrd_r(p)); }
+void f77_rd_s(char *p, int len) { FIO_GUARD(fio_xrd_s(p, len)); }
+void f77_rd_c(float *p) { FIO_GUARD(fio_xrd_c(p)); }
+void f77_rd_z(double *p) { FIO_GUARD(fio_xrd_z(p)); }
+int f77_wr_end(void) { FIO_GUARD(fio_xwr_end()); return fio_over(); }
+int f77_wu_end(void) { FIO_GUARD(fio_xwu_end()); return fio_over(); }
+int f77_rd_end(void) { FIO_GUARD(fio_xrd_end()); return fio_over(); }
+int f77_ru_end(void) { return fio_over(); }
+/* INQUIRE (IOLENGTH=n) list: the list goes into a record as an
+ * unformatted WRITE's does, and only its length is taken. */
+void f77_iolen_begin(void) { fio_enter(); fio_ulen = 0; }
+int f77_iolen_end(void) { int n = fio_ulen; fio_over(); return n; }
 
 /* --- NAMELIST --------------------------------------------------------- */
 
@@ -3106,9 +3229,11 @@ static int fio_nml_width(int unit) {
 }
 
 static void nml_record(const char *s, int n) {
+    if (nml_status) return;
+    f77_io_flags(nml_flags);
     f77_wr_begin(nml_unit, "(A)", 3);
     f77_wr_a(s, n);
-    f77_wr_end();
+    nml_status = f77_wr_end();
 }
 
 static void nml_flush(void) {
@@ -3360,9 +3485,10 @@ static void nml_parse(void) {
 }
 
 /* The group's text: from the record that starts &GROUP, after it, up
- * to &END.  Returns 1 at an end of file before or inside the group. */
+ * to &END.  Returns 1 at an end of file before or inside the group, 2
+ * when a record cannot be read (both only where the statement takes them). */
 static int nml_read_group(void) {
-    char rec[FIO_MAXLINE];
+    char *rec = 0;
     int in = 0;
     int col1 = 0;                                    /* the group began in column 1: F90's records, read whole */
     int glen = (int)strlen(nml_grp);
@@ -3370,12 +3496,15 @@ static int nml_read_group(void) {
     nml_text_add("", 0);
     for (;;) {
         int r, i, n;
-        r = f77_rd_begin(nml_unit, "(A)", 3, 3);
-        if (r == 1) return 1;
-        if (r != 0) { nml_fail("the record could not be read"); return 0; }
-        f77_rd_s(rec, FIO_MAXLINE - 1);
-        f77_rd_end();
-        n = FIO_MAXLINE - 1;
+        f77_io_flags(nml_flags);
+        f77_rd_begin(nml_unit, "(A)", 3);
+        n = fio_rlen + 1;                            /* the whole record, a blank after it */
+        free(rec);
+        rec = (char *)malloc((size_t)n + 4);
+        if (!rec) { fprintf(stderr, "f77: out of storage for a NAMELIST\n"); exit(2); }
+        f77_rd_s(rec, n);
+        r = f77_rd_end();
+        if (r) { free(rec); return r; }
         while (n > 1 && rec[n - 1] == ' ') n--;
         i = col1 ? 0 : 1;                            /* column 1 is not read, as on H */
         if (!in) {
@@ -3401,6 +3530,7 @@ static int nml_read_group(void) {
                     toupper((unsigned char)rec[j + 1]) == 'E' && toupper((unsigned char)rec[j + 2]) == 'N' &&
                     toupper((unsigned char)rec[j + 3]) == 'D')) {
                     nml_text_add(rec + i, j - i);
+                    free(rec);
                     return 0;
                 }
             }
@@ -3415,6 +3545,7 @@ void f77_nml_begin(int unit, const char *grp, int glen, int reading, int flags) 
     nml_unit = unit;
     nml_reading = reading;
     nml_flags = flags;
+    fio_flags_next = 0;
     nml_status = 0;
     nml_ndim = 0;
     nml_err[0] = 0;
@@ -3437,7 +3568,7 @@ void f77_nml_begin(int unit, const char *grp, int glen, int reading, int flags) 
     }
     nml_nasg = 0;
     nml_nval = 0;
-    if (nml_read_group()) { nml_status = 1; return; }
+    if ((k = nml_read_group()) != 0) { nml_status = k; return; }
     nml_parse();
 }
 
@@ -3477,8 +3608,8 @@ static void nml_store(const struct nml_val *v, int code, char *p, int elen) {
         if (n >= FIO_MAXLINE) n = FIO_MAXLINE - 1;
         memcpy(buf, s, (size_t)n);
         buf[n] = 0;
-        r = f77_rd_begin_int(buf, n, 1, 0, 0, 3);
-        if (r != 0) { nml_fail("a value could not be read"); return; }
+        f77_io_flags(7);
+        f77_rd_begin_int(buf, n, 1, 0, 0);
         if (code == 1) {
             int t = 0;
             f77_rd_i(&t);
@@ -3490,7 +3621,8 @@ static void nml_store(const struct nml_val *v, int code, char *p, int elen) {
         else if (code == 3) f77_rd_d((double *)p);
         else if (code == 4) f77_rd_c((float *)p);
         else f77_rd_z((double *)p);
-        f77_rd_end();
+        r = f77_rd_end();
+        if (r != 0) nml_fail("a value is no number");
     }
 }
 
@@ -3588,7 +3720,7 @@ int f77_nml_end(void) {
         nml_put_pending(0);
         nml_flush();
         nml_record(" &END", 5);
-        return 0;
+        return nml_status;
     }
     if (nml_status == 0) {
         int a;
@@ -3600,11 +3732,7 @@ int f77_nml_end(void) {
                 break;
             }
     }
-    if (nml_status == 1 && !(nml_flags & 1)) {
-        fprintf(stderr, "f77: end of file on unit %d looking for NAMELIST &%s\n", nml_unit, nml_grp);
-        exit(2);
-    }
-    if (nml_status == 2 && !(nml_flags & 2)) {
+    if (nml_status == 2 && !(nml_flags & 6)) {
         fprintf(stderr, "f77: NAMELIST &%s on unit %d: %s\n", nml_grp, nml_unit, nml_err);
         exit(2);
     }
@@ -3721,23 +3849,24 @@ void f77_open_f90(const char *pos, int poslen, const char *act, int actlen,
     fio_o_pad = pad; fio_o_padlen = padlen; fio_o_delim = delim; fio_o_delimlen = delimlen;
 }
 static int fio_str_is(const char *s, int n, const char *want);
-int f77_open(int unit, const char *name, int nlen,
+static void fio_xclose(int unit, const char *status, int slen);
+static void fio_xopen(int unit, const char *name, int nlen,
              const char *status, int slen,
              const char *access, int alen,
              const char *form, int fmlen,
              const char *blank, int blen,
-             int recl, int recoverable) {
-    FILE *f;
+             int recl) {
+    FILE *f = 0;
     char nm[FIO_MAXNAME];
     int direct;
     int unf;
-    int scratch;
+    int scratch, bz;
+    int act = 0, posn = 0, delim = 0;
+    const char *o_pos = fio_o_pos, *o_act = fio_o_act, *o_pad = fio_o_pad, *o_delim = fio_o_delim;
 
-    fio_init_units();
+    fio_o_pos = fio_o_act = fio_o_pad = fio_o_delim = 0;     /* this OPEN's, whatever comes of it */
     if (unit <= 0 || unit >= FIO_MAXUNIT || unit == 5 || unit == 6) {
-        if (recoverable) return 2;
-        fprintf(stderr, "f77: cannot OPEN unit %d\n", unit);
-        exit(2);
+        fio_die(2, "cannot OPEN unit %d", unit);
     }
     direct = (access && alen > 0 && fio_str_is(access, alen, "DIRECT"));
     unf = (form && fmlen > 0) ? fio_str_is(form, fmlen, "UNFORMATTED") : direct;
@@ -3746,22 +3875,16 @@ int f77_open(int unit, const char *name, int nlen,
     if ((access && alen > 0 && !direct && !fio_str_is(access, alen, "SEQUENTIAL")) ||
         (form && fmlen > 0 && !unf && !fio_str_is(form, fmlen, "FORMATTED"))) {
         int isacc = access && alen > 0 && !direct && !fio_str_is(access, alen, "SEQUENTIAL");
-        if (recoverable) return 2;
-        fprintf(stderr, "f77: OPEN %s='%.*s' is not supported\n", isacc ? "ACCESS" : "FORM",
+        fio_die(2, "OPEN %s='%.*s' is not supported", isacc ? "ACCESS" : "FORM",
                 isacc ? alen : fmlen, isacc ? access : form);
-        exit(2);
     }
     scratch = (status && slen > 0 && fio_str_is(status, slen, "SCRATCH"));
     if (direct && recl <= 0) {
-        if (recoverable) return 2;
-        fprintf(stderr, "f77: OPEN ACCESS='DIRECT' needs RECL=\n");
-        exit(2);
+        fio_die(2, "OPEN ACCESS='DIRECT' needs RECL=");
     }
     if (nlen > 0 && name) {
         if (nlen >= FIO_MAXNAME) {
-            if (recoverable) return 2;
-            fprintf(stderr, "f77: bad FILE= name in OPEN\n");
-            exit(2);
+            fio_die(2, "bad FILE= name in OPEN");
         }
         memcpy(nm, name, nlen);
         nm[nlen] = 0;
@@ -3770,116 +3893,114 @@ int f77_open(int unit, const char *name, int nlen,
         snprintf(nm, sizeof nm, "fort.%d", unit);
     }
 
+    /* every specifier is looked at before any file is */
+    bz = blank && blen > 0 && fio_str_is(blank, blen, "ZERO");
+    if (blank && blen > 0 && !bz && !fio_str_is(blank, blen, "NULL")) fio_die(2, "OPEN BLANK= is NULL or ZERO");
+    if (o_act && fio_o_actlen > 0) {
+        if (fio_str_is(o_act, fio_o_actlen, "READ")) act = 1;
+        else if (fio_str_is(o_act, fio_o_actlen, "WRITE")) act = 2;
+        else if (!fio_str_is(o_act, fio_o_actlen, "READWRITE")) fio_die(2, "OPEN ACTION= is READ, WRITE or READWRITE");
+    }
+    if (o_pos && fio_o_poslen > 0) {
+        if (fio_str_is(o_pos, fio_o_poslen, "APPEND")) posn = 2;
+        else if (fio_str_is(o_pos, fio_o_poslen, "REWIND")) posn = 1;
+        else if (!fio_str_is(o_pos, fio_o_poslen, "ASIS")) fio_die(2, "OPEN POSITION= is ASIS, REWIND or APPEND");
+    }
+    if (o_pad && fio_o_padlen > 0 && !fio_str_is(o_pad, fio_o_padlen, "YES")) fio_die(2, "OPEN PAD='NO' is not supported");
+    if (o_delim && fio_o_delimlen > 0) {
+        if (fio_str_is(o_delim, fio_o_delimlen, "APOSTROPHE")) delim = '\'';
+        else if (fio_str_is(o_delim, fio_o_delimlen, "QUOTE")) delim = '"';
+        else if (!fio_str_is(o_delim, fio_o_delimlen, "NONE")) fio_die(2, "OPEN DELIM= is APOSTROPHE, QUOTE or NONE");
+    }
+    if (scratch && nlen > 0 && name) fio_die(2, "OPEN STATUS='SCRATCH' has no FILE=");
+
     if (fio_ufile[unit]) {
         /* Reconnecting the same file changes its attributes only. */
         if (strcmp(fio_ufname[unit], nm) == 0 && !scratch) {
             fio_udirect[unit] = direct; fio_uunf[unit] = unf; fio_urecl[unit] = recl;
-            fio_ubz[unit] = (blank && blen > 0 && fio_str_is(blank, blen, "ZERO"));
-            return 0;
+            fio_uform[unit] = unf ? 2 : 1;
+            fio_ubz[unit] = bz;
+            if (o_delim) fio_udelim[unit] = delim;
+            return;
         }
-        fclose(fio_ufile[unit]);
-        fio_ufile[unit] = 0;
+        fio_xclose(unit, 0, 0);          /* as if by CLOSE (F77 12.10.1.1) */
     }
-
     if (scratch) {
         f = tmpfile();
-        if (!f) { if (recoverable) return 2; fprintf(stderr, "f77: OPEN cannot create a scratch file\n"); exit(2); }
+        if (!f) { fio_die(2, "OPEN cannot create a scratch file"); }
     } else if (status && slen > 0 && fio_str_is(status, slen, "OLD")) {
         f = fopen(nm, "r+");
         if (!f) f = fopen(nm, "r");
         if (!f) {
-            if (recoverable) return 2;
-            fprintf(stderr, "f77: OPEN STATUS='OLD': no such file '%s'\n", nm);
-            exit(2);
+            fio_die(2, "OPEN STATUS='OLD': no such file '%s'", nm);
         }
     } else if (status && slen > 0 && fio_str_is(status, slen, "NEW")) {
         f = fopen(nm, "r");
         if (f) {
             fclose(f);
-            if (recoverable) return 2;
-            fprintf(stderr, "f77: OPEN STATUS='NEW': '%s' already exists\n", nm);
-            exit(2);
+            fio_die(2, "OPEN STATUS='NEW': '%s' already exists", nm);
         }
         f = fopen(nm, "w+");
         if (!f) {
-            if (recoverable) return 2;
-            fprintf(stderr, "f77: OPEN cannot create '%s'\n", nm);
-            exit(2);
+            fio_die(2, "OPEN cannot create '%s'", nm);
         }
     } else if (status && slen > 0 && fio_str_is(status, slen, "REPLACE")) {
         f = fopen(nm, "w+");                 /* Fortran 90: a new file, an old one deleted first */
         if (!f) {
-            if (recoverable) return 2;
-            fprintf(stderr, "f77: OPEN cannot create '%s'\n", nm);
-            exit(2);
+            fio_die(2, "OPEN cannot create '%s'", nm);
         }
     } else if (!status || slen <= 0 ||
                fio_str_is(status, slen, "UNKNOWN")) {
         f = fopen(nm, "r+");
         if (!f) f = fopen(nm, "w+");
         if (!f) {
-            if (recoverable) return 2;
-            fprintf(stderr, "f77: OPEN cannot open '%s'\n", nm);
-            exit(2);
+            fio_die(2, "OPEN cannot open '%s'", nm);
         }
     } else {
-        if (recoverable) return 2;
-        fprintf(stderr, "f77: OPEN STATUS value is not supported\n");
-        exit(2);
+        fio_die(2, "OPEN STATUS value is not supported");
     }
     fio_ufile[unit] = f;
-    fio_udelim[unit] = 0;
-    fio_uaction[unit] = 0;
-    fio_uposn[unit] = 0;
-    if (fio_o_act && fio_o_actlen > 0)
-        fio_uaction[unit] = fio_str_is(fio_o_act, fio_o_actlen, "READ") ? 1 : fio_str_is(fio_o_act, fio_o_actlen, "WRITE") ? 2 : 0;
-    if (fio_o_pos && fio_o_poslen > 0) {
-        if (fio_str_is(fio_o_pos, fio_o_poslen, "APPEND")) { fseek(f, 0, SEEK_END); fio_uposn[unit] = 2; }
-        else if (fio_str_is(fio_o_pos, fio_o_poslen, "REWIND")) fio_uposn[unit] = 1;
-        else if (!fio_str_is(fio_o_pos, fio_o_poslen, "ASIS")) {
-            fprintf(stderr, "f77: OPEN POSITION= is ASIS, REWIND or APPEND\n"); exit(2);
-        }
-    }
-    if (fio_o_act && fio_o_actlen > 0 && !fio_str_is(fio_o_act, fio_o_actlen, "READ") &&
-        !fio_str_is(fio_o_act, fio_o_actlen, "WRITE") && !fio_str_is(fio_o_act, fio_o_actlen, "READWRITE")) {
-        fprintf(stderr, "f77: OPEN ACTION= is READ, WRITE or READWRITE\n"); exit(2);
-    }
-    if (fio_o_pad && fio_o_padlen > 0 && !fio_str_is(fio_o_pad, fio_o_padlen, "YES")) {
-        fprintf(stderr, "f77: OPEN PAD='NO' is not supported\n"); exit(2);
-    }
-    if (fio_o_delim && fio_o_delimlen > 0) {
-        if (fio_str_is(fio_o_delim, fio_o_delimlen, "APOSTROPHE")) fio_udelim[unit] = '\'';
-        else if (fio_str_is(fio_o_delim, fio_o_delimlen, "QUOTE")) fio_udelim[unit] = '"';
-        else if (!fio_str_is(fio_o_delim, fio_o_delimlen, "NONE")) { fprintf(stderr, "f77: OPEN DELIM= is APOSTROPHE, QUOTE or NONE\n"); exit(2); }
-    }
-    fio_o_pos = fio_o_act = fio_o_pad = fio_o_delim = 0;
+    fio_udelim[unit] = delim;
+    fio_uaction[unit] = act;
+    fio_uposn[unit] = posn;
+    if (posn == 2) fseek(f, 0, SEEK_END);
+    fio_pend[unit] = 0;
+    fio_uaeof[unit] = 0;
+    fio_uwrote[unit] = 0;
+    fio_uform[unit] = unf ? 2 : 1;
+    fio_exit_set();
     strcpy(fio_ufname[unit], scratch ? "" : nm);
     fio_uend[unit] = -1;
     fio_udirect[unit] = direct;
     fio_uunf[unit] = unf;
     fio_urecl[unit] = recl;
-    fio_ubz[unit] = (blank && blen > 0 && fio_str_is(blank, blen, "ZERO"));
-    return 0;
+    fio_ubz[unit] = bz;
+}
+
+int f77_open(int unit, const char *name, int nlen, const char *status, int slen, const char *access, int alen,
+             const char *form, int fmlen, const char *blank, int blen, int recl) {
+    FIO_STMT(fio_xopen(unit, name, nlen, status, slen, access, alen, form, fmlen, blank, blen, recl));
 }
 
 /* CLOSE (u [, STATUS='KEEP'|'DELETE']).  Closing a unit that is not
  * open is permitted and does nothing, as the standard says. */
-void f77_close(int unit, const char *status, int slen) {
+static void fio_xclose(int unit, const char *status, int slen) {
     int del;
     fio_pend[fio_pslot(unit)] = 0;          /* a non-advancing READ's record given up */
     del = (status && slen > 0 && fio_str_is(status, slen, "DELETE"));
     if (status && slen > 0 && !del && !fio_str_is(status, slen, "KEEP")) {
-        fprintf(stderr, "f77: CLOSE STATUS='%.*s' is not supported\n", slen, status);
-        exit(2);
+        fio_die(2, "CLOSE STATUS='%.*s' is not supported", slen, status);
     }
     if (unit < 0 || unit >= FIO_MAXUNIT || !fio_ufile[unit]) return;
+    if (status && slen > 0 && !del && !fio_ufname[unit][0]) fio_die(2, "CLOSE STATUS='KEEP' of a scratch file");
     fio_cut(unit, fio_ufile[unit]);
     fclose(fio_ufile[unit]);
     fio_ufile[unit] = 0;
     fio_uend[unit] = -1;
-    if (del) remove(fio_ufname[unit]);
+    if (del && fio_ufname[unit][0]) remove(fio_ufname[unit]);
     fio_ufname[unit][0] = 0;
 }
+int f77_close(int unit, const char *status, int slen) { FIO_STMT(fio_xclose(unit, status, slen)); }
 
 /* --- INQUIRE ------------------------------------------------------------
  *
@@ -3985,13 +4106,12 @@ void f77_inq(int code, void *p, int len) {
     }
 }
 
-void f77_rewind(int unit) {
+static void fio_xrewind(int unit) {
     FILE *f;
     fio_pend[fio_pslot(unit)] = 0;          /* a non-advancing READ's record given up */
     fio_init_units();
     if (unit <= 0 || unit >= FIO_MAXUNIT || unit == 5 || unit == 6) {
-        fprintf(stderr, "f77: REWIND: unit %d cannot be rewound\n", unit);
-        exit(2);
+        fio_die(2, "REWIND: unit %d cannot be rewound", unit);
     }
     f = fio_resolve(unit, 1);
     fio_cut(unit, f);
@@ -3999,3 +4119,6 @@ void f77_rewind(int unit) {
     fseek(f, 0L, SEEK_SET);
     fio_uaeof[unit] = 0;
 }
+int f77_rewind(int unit) { FIO_STMT(fio_xrewind(unit)); }
+int f77_backspace(int unit) { FIO_STMT(fio_xbackspace(unit)); }
+int f77_endfile(int unit) { FIO_STMT(fio_xendfile(unit)); }

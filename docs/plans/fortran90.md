@@ -324,12 +324,13 @@ the one after):
 
 What is left, each read and judged:
 
-- **Errors inside an I/O statement stop the program.**  ERR=, END= and
-  IOSTAT= are taken where the statement begins (end of file, a unit that
-  cannot be opened); a condition met among the items -- a record too
-  short, a field that is no number, the end of an internal file -- prints
-  its message and stops.  About twenty-five tests.  It is one feature, and
-  the largest thing the corpus asks for that f77 has not got.
+- **Errors inside an I/O statement**: done 2026-12-15, with the manual's
+  chapter 11.  ERR=, END= and IOSTAT= were taken only where the statement
+  began; a condition met among the items (a field that is no number, a
+  record too short, the end of an internal file) printed its message and
+  stopped.  The runtime now keeps the condition, leaves the item it was met
+  in, passes over the rest and gives the status at the statement's end
+  (libf77.c, fio_die).  Eighteen of gfortran's tests came right with it.
 - **Non-advancing output is written as it is made**, so a T back over it
   and a later statement's continuation of it do not meet (two tests).
 - **gfortran's own choices**, which the tests pin: its IOSTAT numbers; the
@@ -342,7 +343,8 @@ What is left, each read and judged:
   assignment to an unallocated ALLOCATABLE, structures in a NAMELIST, and
   gfortran's extension procedures (ABORT, FGETC, SECNDS, LSTAT, ...), which
   are undefined symbols at link.
-- **Limits**: unit numbers above 99; OPEN of unit 5 or 6; PAD='NO';
+- **Limits**: unit numbers above 99; OPEN of unit 5 or 6; PAD='NO'; an
+  array section as an internal file;
   DELIM= in NAMELIST output; a host variable an internal procedure names
   only in an EQUIVALENCE.
 
@@ -394,7 +396,20 @@ an OPTIONAL dummy with no explicit interface; PURE's rules on dummies,
 I/O, STOP and variables not its own; an ELEMENTAL procedure's array dummy.
 Valid programs it found wrong: another ENTRY's name read as a variable
 called the entry; an interface body for a dummy procedure was refused;
-`CALL P(F(A(1:3:2)))` passed P the section and not F's value.  A jump into an IF construct is taken, as gfortran takes
+`CALL P(F(A(1:3:2)))` passed P the section and not F's value.
+Chapter 11: END= in a WRITE; an IOSTAT= or INQUIRE variable of the wrong
+type (the runtime stored through it); a control given twice; REC= with `*`;
+a constant OPEN or CLOSE does not know; a constant as an internal file;
+INQUIRE by unit and file at once.  At run time, an INTEGER read from a word
+that begins with T or F (0 or 1), a LOGICAL read from a number, an INTEGER
+past its range; REC= on a sequential file and formatted I/O on an
+unformatted one.  Valid programs it found wrong: a file overwritten shorter
+kept its old end if its unit was opened again or the program ended with no
+CLOSE; records of more than 1,023 characters were cut, and unformatted ones
+of more than 64 KB refused; an internal file that was an ALLOCATABLE or
+adjustable array; and a CHARACTER*(*) dummy's hidden length copied on entry
+over another dummy's register (every parameter is now emitted at entry,
+f77_params_keep).  A jump into an IF construct is taken, as gfortran takes
 it under -std=legacy: its goto_1.f holds old code to it.
 
 Left, and read:
@@ -478,6 +493,7 @@ what it does:
 - PURE's remaining constraints: SAVE or an initial value for a local, a
   pointer assignment or ALLOCATE that reaches a variable not its own, a
   reference to a procedure of another file that is not PURE;
+- a file open on two units at once;
 - two specifics of a generic that no reference could tell apart, when no
   reference tries; an interface body that differs from the procedure;
 - a FORALL that assigns one element twice, a FORALL stride or a DO step

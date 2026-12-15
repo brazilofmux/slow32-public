@@ -265,6 +265,42 @@ static int f77_ci_sym[F77_MAX_COPYIN];   /* the dummy's symbol */
 static int f77_ci_addr[F77_MAX_COPYIN];  /* its original address value */
 static int f77_ci_n;
 static int f77_unit_nparams;
+/* The unit's incoming parameters, every one emitted before anything else:
+ * the back end moves them all to their registers at the first one, and
+ * takes each to be live from its own position.  A hidden length emitted
+ * when the declarations closed was given the register of a dummy read
+ * for the last time before that, and copied over it on entry (ffuzz seed
+ * 102244 was the same of a spilled one).  How many lengths there will be
+ * the declarations say, so one is kept for each dummy, and what nothing
+ * asked for is dropped (f77_params_done). */
+static int f77_presv0;         /* the first, inst ids in a row */
+static int f77_npresv;
+static int f77_presv_used[2 * 256 + 8];
+static void f77_params_keep(int n) {
+    int i;
+    if (n > 2 * 256 + 8) n = 2 * 256 + 8;
+    f77_npresv = n;
+    for (i = 0; i < n; i++) {
+        int v;
+        v = hi_emit(HI_PARAM, TY_INT, -1, -1, i, NULL);
+        if (i == 0) f77_presv0 = v;
+        f77_presv_used[i] = 0;
+    }
+}
+static int f77_param(int ty, int index) {
+    if (index < f77_npresv && h_kind[f77_presv0 + index] == HI_PARAM) {
+        f77_presv_used[index] = 1;
+        h_ty[f77_presv0 + index] = ty;
+        return f77_presv0 + index;
+    }
+    return hi_emit(HI_PARAM, ty, -1, -1, index, NULL);
+}
+static void f77_params_done(void) {
+    int i;
+    for (i = 0; i < f77_npresv; i++)
+        if (!f77_presv_used[i]) h_kind[f77_presv0 + i] = HI_NOP;
+    f77_npresv = 0;
+}
 static int f77_rd_len;
 static int f77_inline_depth;
 
@@ -1213,7 +1249,7 @@ static int f77_sym_param(char *nm, int index) {
         f77_snar[s] = f77_imp_nar[nm[0] - 'A'];
     }
     { int d; d = 0; while (d < F77_MAX_RANK) { f77_sextsym[s][d] = -1; f77_slov[s][d] = -1; d = d + 1; } }
-    f77_sval[s] = hi_emit(HI_PARAM, HL_ADDR_TY, -1, -1, index, NULL);
+    f77_sval[s] = f77_param(HL_ADDR_TY, index);
     f77_nsym = f77_nsym + 1;
     return s;
 }
@@ -1523,6 +1559,9 @@ static void f77_opnd_check(int *x, int *y, int want);
 static int f77_op_try2(int tok, int *x, int *y, int *res);
 static int f77_op_defined(char *nm, int n, int *x, int *y);
 static void f77_use_chk(int s);
+static int f77_alloc_count(int s);
+static int f77_aa_pack(int s);
+static int f77_nelem_v(int s);
 static int f77_find_func(char *nm);
 static int f77_transfer_expr(int nm_at);
 static int f77_actual_addr(void);
@@ -2901,7 +2940,7 @@ static int f77_char_lenv(int s, int *clen) {
         for (i = 0; i < f77_ci_n && f77_ci_sym[i] != s; i++)
             if (f77_sty[f77_ci_sym[i]] == TY_CHAR) nh = nh + 1;
         if (i < f77_ci_n) {
-            f77_slenv[s] = hi_emit(HI_PARAM, TY_INT, -1, -1, f77_unit_nparams + nh, NULL);
+            f77_slenv[s] = f77_param(TY_INT, f77_unit_nparams + nh);
             return f77_slenv[s];
         }
     }
@@ -7978,25 +8017,64 @@ static int f77_io_int;
 static int f77_io_int_len;
 static int f77_io_int_nrec;
 static int f77_io_unf;         /* unformatted statement in progress */
+/* A whole CHARACTER array as an internal file: its elements in one run,
+ * and how many.  An ALLOCATABLE's count was taken from its declaration,
+ * an adjustable one's was 1 for each extent. */
+static int f77_io_unit_array(int s) {
+    int v; int n; int k; int lo; int hi;
+    if (f77_sassz[s]) { f77_error("an assumed-size array cannot be an internal file"); return f77_iconst(0); }
+    if (f77_salloc[s]) { v = f77_desc_base(s); n = f77_alloc_count(s); }
+    else if (f77_sashape[s]) {
+        n = f77_iconst(1);
+        for (k = 0; k < f77_srank[s]; k++) {
+            f77_dim_bounds(s, k, &lo, &hi);
+            n = hi_emit(HI_MUL, TY_INT, n, hi_emit(HI_ADDI, TY_INT, hi_emit(HI_SUB, TY_INT, hi, lo, 0, NULL), -1, 1, NULL), 0, NULL);
+        }
+        v = f77_aa_pack(s);                 /* and back, after the statement */
+    } else { v = f77_sval[s]; n = f77_nelem_v(s); }
+    f77_io_int = 1;
+    f77_io_int_len = f77_slen[s] >= 0 ? f77_iconst(f77_slen[s]) : f77_slenv[s];
+    f77_io_int_nrec = n;
+    ex_ty = TY_CHAR; ex_hi = -1; ex_log = 0;
+    return v;
+}
+
 static int f77_io_unit_expr(void) {
     int v;
-    int nrec;
-    nrec = 1;
     f77_io_int = 0;
+    if (lx_t == T_SCON) { f77_error("an internal file is a CHARACTER variable"); return f77_iconst(0); }
     if (lx_t == T_NAME) {
-        int us;
-        int after;
+        int us; int at; int k; int depth; int t;
         us = f77_sym(lex_name);
-        after = (int)(lx_rte - lx_stmt);
-        if (f77_sty[us] == TY_CHAR && f77_srank[us] > 0 &&
-            (after >= lx_stmt_len || lx_stmt[after] != '('))
-            nrec = f77_sym_nelem(us);
+        at = (int)(lx_rts - lx_stmt);
+        k = (int)(lx_rte - lx_stmt);
+        if (f77_sparam[us] && f77_sty[us] == TY_CHAR) { f77_error("an internal file is a CHARACTER variable"); return f77_iconst(0); }
+        if (f77_sty[us] == TY_CHAR && f77_srank[us] > 0) {
+            if (k >= lx_stmt_len || lx_stmt[k] != '(') { f77_tok(); return f77_io_unit_array(us); }
+            depth = 0;
+            for (; k < lx_stmt_len; k++) {
+                if (lx_stmt[k] == '(') depth++;
+                else if (lx_stmt[k] == ')') { if (--depth == 0) break; }
+                else if (lx_stmt[k] == ':' && depth == 1) {
+                    f77_error("an array section as an internal file is not supported");
+                    return f77_iconst(0);
+                }
+            }
+        }
+        if (f77_sty[us] == TY_DERIVED && k < lx_stmt_len && (lx_stmt[k] == '%' || lx_stmt[k] == '(')) {
+            f77_tok();
+            if (f77_desig_follows()) {
+                t = f77_dt_desig(us);
+                if (f77_sty[t] == TY_CHAR && f77_srank[t] > 0 && lx_t != T_LP) return f77_io_unit_array(t);
+            }
+            f77_scan_from(at);
+        }
     }
     v = f77_expr();
     if (ex_ty == TY_CHAR) {
         f77_io_int = 1;
         f77_io_int_len = ex_len;
-        f77_io_int_nrec = f77_iconst(nrec);
+        f77_io_int_nrec = f77_iconst(1);
         return v;
     }
     f77_is_integer("a unit");
@@ -11239,7 +11317,7 @@ static void f77_layout_static(void) {
             if (f77_sty[s] != TY_CHAR) continue;
             if (f77_slen[s] < 0 && !f77_slenx[s]) {     /* not a length it declares */
                 if (f77_slenv[s] < 0)
-                    f77_slenv[s] = hi_emit(HI_PARAM, TY_INT, -1, -1, f77_unit_nparams + nh, NULL);
+                    f77_slenv[s] = f77_param(TY_INT, f77_unit_nparams + nh);
                 else if (h_val[f77_slenv[s]] != f77_unit_nparams + nh) {
                     /* read in a declaration (f77_char_lenv), before a
                      * CHARACTER dummy ahead of it was declared one */
@@ -11250,6 +11328,7 @@ static void f77_layout_static(void) {
             nh = nh + 1;
         }
         if (nh > 0) f77_assign_params(f77_unit_nparams + nh);
+        f77_params_done();
     }
 
     /* Fortran 95 5.5.2: no structure of a type with default initialization
@@ -18681,6 +18760,7 @@ static void f77_bind_unit(int u) {
     f77_td_in = 0;
     nparam = 0;
     f77_unit_nparams = 0;
+    f77_npresv = 0;
     f77_ci_n = 0;
     f77_decls_open = 1;
     f77_cm_n = 0;
@@ -18780,6 +18860,12 @@ static void f77_bind_unit(int u) {
         if (ent) { f77_error("ENTRY in an array-valued FUNCTION is not supported"); return; }
         nparam = 1;                              /* the caller's descriptor */
     }
+    {
+        int q; int nd;
+        nd = 0;
+        for (q = 0; q < f77_nfamd; q++) if (f77_famd_unit[q] == u) nd = nd + 1;
+        if (nparam + nd > 0 || f77_uhost[u] >= 0) f77_params_keep(nparam + 2 * nd + 1);
+    }
 
     if (lx_t == T_LP) {
         f77_tok();
@@ -18813,7 +18899,7 @@ static void f77_bind_unit(int u) {
      * (f77_host_extra), and the host variables reached through it */
     if (f77_uhost[u] >= 0 && f77_ukind[f77_uhost[u]] != F77_UNIT_MODULE && f77_uentry_parent[u] < 0) {
         int hm;
-        f77_htab = hi_emit(HI_PARAM, HL_ADDR_TY, -1, -1, nparam, NULL);
+        f77_htab = f77_param(HL_ADDR_TY, nparam);
         nparam = nparam + 1;
         hm = f77_mod_find(f77_host_key(f77_uhost[u]));
         if (hm >= 0) f77_bind_hvars(hm);
@@ -18825,7 +18911,7 @@ static void f77_bind_unit(int u) {
     if (f77_ukind[u] == F77_UNIT_FUNC && f77_urrank[u] > 0) {
         /* an array: a local of the declared shape, the caller's
          * descriptor hidden param 0 (f77_afn_copyout) */
-        f77_result_desc = hi_emit(HI_PARAM, HL_ADDR_TY, -1, -1, 0, NULL);
+        f77_result_desc = f77_param(HL_ADDR_TY, 0);
         f77_hide_assoc(f77_unit_rname(u));
         f77_result_sym = f77_sym(f77_unit_rname(u));
         f77_sty[f77_result_sym] = f77_urty[u];
@@ -18843,7 +18929,7 @@ static void f77_bind_unit(int u) {
         /* a length still to be told (F77_LEN_PEND): the caller's, until
          * the declarations tell it (f77_emit_copyin) */
         f77_slen[f77_result_sym] = f77_urlen[u] < 0 ? -1 : f77_urlen[u];
-        f77_slenv[f77_result_sym] = hi_emit(HI_PARAM, TY_INT, -1, -1, 1, NULL);
+        f77_slenv[f77_result_sym] = f77_param(TY_INT, 1);
     } else if (f77_ukind[u] == F77_UNIT_FUNC && f77_urty[u] == TY_DERIVED) {
         /* a structure: in the caller's temporary, hidden param 0
          * (f77_dt_fcall), its type known once the unit's declarations
@@ -19000,9 +19086,9 @@ static void f77_wr_item(int v, int vty, int vhi) {
 }
 
 /* READ leaf: hand the runtime the item's address to store through.
- * INTEGER and LOGICAL both travel as TY_INT; the runtime tells I and L
- * apart by the format descriptor, not the type. */
-static void f77_rd_item(int addr, int ty) {
+ * INTEGER and LOGICAL both travel as TY_INT, so `log` says which: list-
+ * directed, `forty` was F, and an INTEGER read from it 0. */
+static void f77_rd_item(int addr, int ty, int log) {
     int cb;
     int r;
     if (ty == TY_DERIVED) { f77_io_derived(addr, f77_rd_dt); return; }
@@ -19039,7 +19125,7 @@ static void f77_rd_item(int addr, int ty) {
     else if (ty == TY_FLOAT)
         r = hi_emit(HI_CALL, TY_INT, -1, -1, 1, "f77_rd_r");
     else
-        r = hi_emit(HI_CALL, TY_INT, -1, -1, 1, "f77_rd_i");
+        r = hi_emit(HI_CALL, TY_INT, -1, -1, 1, log ? "f77_rd_l" : "f77_rd_i");
     h_cbase[r] = cb; f77_dtf_after(r);
 }
 
@@ -19048,8 +19134,10 @@ static void f77_rd_item(int addr, int ty) {
  * including the address-taking escape on a split double's hi slot: the
  * runtime stores 8 contiguous bytes through the lo address, so both
  * halves must stay in memory. */
+static int f77_rd_log; static int f77_rd_nar;      /* f77_rd_target: a LOGICAL, a narrow one */
 static int f77_rd_target(int *tyo) {
     int s;
+    f77_rd_log = 0; f77_rd_nar = 0;
     if (lx_t != T_NAME) {
         f77_error("READ list item must be a variable or array element");
         *tyo = TY_INT;
@@ -19067,6 +19155,7 @@ static int f77_rd_target(int *tyo) {
     if (f77_sty[s] == TY_DERIVED && f77_desig_follows()) s = f77_dt_desig(s);
     if (f77_sptr[s] && f77_srank[s] == 0) s = f77_ptr_deref(s);
     *tyo = f77_mty(s);
+    f77_rd_log = f77_slog[s]; f77_rd_nar = f77_snar[s];
     if (f77_sty[s] == TY_DERIVED) {
         /* a structure: its components (f77_rd_item) */
         f77_rd_dt = f77_sdt[s];
@@ -19153,7 +19242,7 @@ static void f77_io_elem(int s, int addr) {
         args[1] = (f77_slen[s] >= 0) ? f77_iconst(f77_slen[s]) : f77_slenv[s];
         f77_call_i(f77_io_rd ? "f77_rd_s" : "f77_wr_a", 2, args);
     } else if (f77_io_rd) {
-        f77_rd_item(addr, f77_mty(s));
+        f77_rd_item(addr, f77_mty(s), f77_slog[s]);
     } else {
         v = f77_load_at(addr, f77_mty(s));
         vhi = ex_hi;
@@ -19451,7 +19540,7 @@ static void f77_wr_one(void) {
         int a;
         if (lx_t == T_NAME && (a = f77_sym_find(lex_name)) >= 0) f77_do_var_chk(a);
         a = f77_rd_target(&vty);
-        f77_rd_item(a, vty);
+        f77_rd_item(a, vty, f77_rd_log);
         return;
     }
     v = f77_expr();
@@ -19605,7 +19694,7 @@ static int f77_fmt_len_arg(int fmt_label) {
 
 /* Emit the f77_wr_begin call: unit number, plus the format string or a
  * null pointer for list-directed (FMT=*) output, plus the format length. */
-static void f77_wr_begin(int unit_val, int fmt_label) {
+static int f77_wr_begin(int unit_val, int fmt_label) {
     int cb;
     int r;
     int fs;
@@ -19633,12 +19722,24 @@ static void f77_wr_begin(int unit_val, int fmt_label) {
     else r = hi_emit(HI_CALL, TY_INT, -1, -1, 3, "f77_wr_begin");
     h_cbase[r] = cb; f77_dtf_after(r);
     f77_io_int = 0;
+    return r;
 }
 
-static void f77_wr_finish(void) {
+static int f77_io_finish(char *fn) {
     int r;
-    r = hi_emit(HI_CALL, TY_INT, -1, -1, 0, "f77_wr_end");
+    r = hi_emit(HI_CALL, TY_INT, -1, -1, 0, fn);
     h_cbase[r] = h_ncarg;
+    return r;
+}
+static void f77_wr_finish(void) { f77_io_finish("f77_wr_end"); }
+static void f77_io_after_read(int r);
+/* The end of a READ or WRITE: an internal file's array copied back if it
+ * had been copied, then the status. */
+static void f77_io_close(char *fn, int mark) {
+    int r;
+    r = f77_io_finish(fn);
+    f77_tfree_to(mark);
+    f77_io_after_read(r);
 }
 
 /* fort370: a format the compiler can see -- a FORMAT statement, or a
@@ -19901,6 +20002,77 @@ static int f77_io_fmt_spec1(void) {
     return -1;
 }
 
+static int f77_int_target(void) {
+    int a; int ty;
+    a = f77_rd_target(&ty);
+    return ty == TY_INT && !f77_rd_log && !f77_rd_nar ? a : -1;
+}
+/* An OPEN or CLOSE specifier's CHARACTER value, its length in ex_len; a
+ * constant is one of those in `ok`, each after a blank -- unless the
+ * statement has an ERR= or IOSTAT= to take it when it runs, which the rest
+ * of the list will say (f77_io_spec_chk). */
+static char f77_io_spec_bad[200];
+static int f77_io_spec_chk(void) {
+    if (!f77_io_spec_bad[0] || f77_io_err_label >= 0 || f77_io_iostat >= 0) return 1;
+    f77_error(f77_io_spec_bad);
+    return 0;
+}
+static int f77_io_char_spec(char *kw, char *ok) {
+    char m[F77_MAX_NAME + 200];
+    int a; int sidx; int slen;
+    sidx = -1; slen = 0;
+    if (lx_t == T_SCON) { sidx = lex_sidx; slen = lex_slen; }
+    a = f77_expr();
+    if (ex_ty != TY_CHAR) { sprintf(m, "%s= needs a CHARACTER value", kw); f77_error(m); return -1; }
+    if (ok && sidx >= 0 && a >= 0 && h_kind[a] == HI_SADDR && h_val[a] == sidx) {
+        char v[24]; int k;
+        while (slen > 0 && lex_strpool[lex_str_off[sidx] + slen - 1] == ' ') slen--;
+        v[0] = 0;
+        if (slen < 20) {
+            v[0] = ' ';
+            for (k = 0; k < slen; k++) v[k + 1] = (char)toupper((unsigned char)lex_strpool[lex_str_off[sidx] + k]);
+            v[slen + 1] = ' '; v[slen + 2] = 0;
+        }
+        if (!v[0] || !strstr(ok, v)) {
+            sprintf(m, "%s= is one of:%s", kw, ok);
+            while (m[strlen(m) - 1] == ' ') m[strlen(m) - 1] = 0;
+            if (!f77_io_spec_bad[0]) strcpy(f77_io_spec_bad, m);
+        }
+    }
+    return a;
+}
+
+/* IOSTAT='s variable, an INTEGER; -1 when it is not one. */
+static int f77_io_iostat_addr(void) {
+    int a;
+    a = f77_int_target();
+    if (a < 0) f77_error("IOSTAT= needs an INTEGER variable");
+    return a;
+}
+/* ERR=, END= or EOR='s statement label, or -1. */
+static int f77_io_label(char *kw) {
+    char m[F77_MAX_NAME + 40];
+    int l;
+    if (lx_t != T_ICON) { sprintf(m, "%s= needs a statement label", kw); f77_error(m); return -1; }
+    l = lex_ival;
+    f77_tok();
+    return l;
+}
+/* A specifier given once in its list (F77 12.8.1): `seen` the names so
+ * far, each after a blank. */
+static int f77_io_once(char *seen, char *kw) {
+    char t[F77_MAX_NAME + 4];
+    sprintf(t, " %s ", kw);
+    if (strstr(seen, t)) {
+        char m[F77_MAX_NAME + 40];
+        sprintf(m, "%s= is given twice", kw);
+        f77_error(m);
+        return 0;
+    }
+    if (strlen(seen) + strlen(t) < 400) strcat(seen, t);
+    return 1;
+}
+
 static int f77_io_control1(int is_read, int *unit_val, int *fmt_label);
 static int f77_io_control(int is_read, int *unit_val, int *fmt_label) {
     int r; int saved;
@@ -19914,6 +20086,8 @@ static int f77_io_control1(int is_read, int *unit_val, int *fmt_label) {
     int pos;
     int have_unit;
     char kw[F77_MAX_NAME];
+    char seen[420];
+    seen[0] = 0;
     pos = 0;
     have_unit = 0;
     *fmt_label = -4;
@@ -19940,6 +20114,7 @@ static int f77_io_control1(int is_read, int *unit_val, int *fmt_label) {
                 f77_tok();
                 f77_tok();
                 iskw = 1;
+                if (!f77_io_once(seen, strcmp(kw, "NML") == 0 ? "FMT" : kw)) return 0;
             }
         }
         if (!iskw) {
@@ -19947,7 +20122,9 @@ static int f77_io_control1(int is_read, int *unit_val, int *fmt_label) {
                 if (lx_t == T_STAR) { *unit_val = f77_iconst(is_read ? 5 : 6); f77_tok(); }
                 else *unit_val = f77_io_unit_expr();
                 have_unit = 1;
+                if (!f77_io_once(seen, "UNIT")) return 0;
             } else if (pos == 1) {
+                if (!f77_io_once(seen, "FMT")) return 0;
                 *fmt_label = f77_io_fmt_spec();
             } else {
                 f77_error("too many positional items in the control list");
@@ -19960,24 +20137,19 @@ static int f77_io_control1(int is_read, int *unit_val, int *fmt_label) {
             have_unit = 1;
             pos = pos < 1 ? 1 : pos;
         } else if (strcmp(kw, "FMT") == 0 || strcmp(kw, "NML") == 0) {
+            if (kw[0] == 'N' && !(lx_t == T_NAME && f77_nml_find(lex_name) >= 0)) { f77_error("NML= names a NAMELIST group"); return 0; }
             *fmt_label = f77_io_fmt_spec();
             if (kw[0] == 'N' && *fmt_label != -5) { f77_error("NML= names a NAMELIST group"); return 0; }
             pos = 2;
-        } else if (strcmp(kw, "END") == 0 || strcmp(kw, "ERR") == 0) {
-            if (lx_t != T_ICON) { f77_error("END=/ERR= needs a statement label"); return 0; }
-            if (kw[1] == 'N') f77_io_end_label = lex_ival; else f77_io_err_label = lex_ival;
-            f77_tok();
+        } else if (strcmp(kw, "END") == 0 && !is_read) {
+            f77_error("END= is a READ's");
+            return 0;
+        } else if (strcmp(kw, "END") == 0) {
+            if ((f77_io_end_label = f77_io_label(kw)) < 0) return 0;
+        } else if (strcmp(kw, "ERR") == 0) {
+            if ((f77_io_err_label = f77_io_label(kw)) < 0) return 0;
         } else if (strcmp(kw, "IOSTAT") == 0) {
-            int ss;
-            if (lx_t != T_NAME) { f77_error("IOSTAT= needs a variable"); return 0; }
-            ss = f77_sym(lex_name);
-            f77_sstored[ss] = 1;
-            f77_tok();
-            if (lx_t == T_LP && f77_srank[ss] > 0) { f77_tok(); f77_io_iostat = f77_subscript_addr(ss); }
-            else {
-                if (f77_shi[ss] >= 0) hi_emit(HI_ADDI, HL_ADDR_TY, f77_shi[ss], -1, 0, NULL);
-                f77_io_iostat = f77_sval[ss];
-            }
+            if ((f77_io_iostat = f77_io_iostat_addr()) < 0) return 0;
         } else if (strcmp(kw, "REC") == 0) {
             f77_io_rec = f77_expr();
             f77_io_rec = f77_cvt(f77_io_rec, &ex_hi, ex_ty, TY_INT);
@@ -19986,18 +20158,9 @@ static int f77_io_control1(int is_read, int *unit_val, int *fmt_label) {
             if (ex_ty != TY_CHAR) { f77_error("ADVANCE= is a CHARACTER value, 'YES' or 'NO'"); return 0; }
             f77_io_adv_len = ex_len;
         } else if (strcmp(kw, "SIZE") == 0) {
-            int ss;
-            if (lx_t != T_NAME) { f77_error("SIZE= needs an INTEGER variable"); return 0; }
-            ss = f77_sym(lex_name);
-            f77_tok();
-            if (f77_sty[ss] != TY_INT || f77_slog[ss] || f77_snar[ss]) { f77_error("SIZE= needs an INTEGER variable"); return 0; }
-            f77_sstored[ss] = 1;
-            if (lx_t == T_LP && f77_srank[ss] > 0) { f77_tok(); f77_io_size = f77_subscript_addr(ss); }
-            else f77_io_size = f77_sval[ss];
+            if ((f77_io_size = f77_int_target()) < 0) { f77_error("SIZE= needs an INTEGER variable"); return 0; }
         } else if (strcmp(kw, "EOR") == 0) {
-            if (lx_t != T_ICON) { f77_error("EOR= needs a statement label"); return 0; }
-            f77_io_eor_label = lex_ival;
-            f77_tok();
+            if ((f77_io_eor_label = f77_io_label(kw)) < 0) return 0;
         } else {
             f77_error("unknown keyword in the control list");
             return 0;
@@ -20016,6 +20179,12 @@ static int f77_io_control1(int is_read, int *unit_val, int *fmt_label) {
         f77_error("a CHARACTER unit is an internal file and needs a format");
         return 0;
     }
+    /* REC= names a record of a file open for direct access, whose
+     * transfers are not list-directed (F77 12.8.1, 12.8.2) */
+    if (f77_io_rec >= 0 && (f77_io_int || *fmt_label == -1 || *fmt_label == -5 || f77_io_end_label >= 0)) {
+        f77_error("REC= is for a direct-access file, without *, a NAMELIST or END=");
+        return 0;
+    }
     /* ADVANCE= (F90 9.4.1.8): an external file's formatted transfer with
      * an explicit format; SIZE= and EOR= a non-advancing READ's */
     if (f77_io_adv >= 0 && (f77_io_int || *fmt_label == -1 || *fmt_label == -4 || *fmt_label == -5)) {
@@ -20031,7 +20200,40 @@ static int f77_io_control1(int is_read, int *unit_val, int *fmt_label) {
 
 /* Common tail of READ/WRITE begin: REC= is announced to the runtime
  * before the statement opens. */
+/* The clauses of the statement being compiled, as the runtime's fio_flags
+ * has them. */
+static int f77_io_clauses(void) {
+    return (f77_io_end_label >= 0 ? 1 : 0) | (f77_io_err_label >= 0 ? 2 : 0) | (f77_io_iostat >= 0 ? 4 : 0) |
+           (f77_io_eor_label >= 0 ? 8 : 0);
+}
+static void f77_io_say(void) {
+    int f;
+    if (!f77_io_clauses()) return;
+    f = f77_iconst(f77_io_clauses());
+    f77_call_i("f77_io_flags", 1, &f);
+}
+
+/* A statement that fails where it begins -- r, its begin call's status --
+ * has no list: the block its end is called in, or -1 where no clause
+ * takes the failure and the program has stopped. */
+static int f77_io_list_blk(int r) {
+    int b_list; int b_end;
+    if (!f77_io_clauses()) return -1;
+    b_list = hir_new_block();
+    b_end = hir_new_block();
+    hi_emit(HI_BRC, TY_VOID, r, b_end, b_list, NULL);
+    f77_cur_blk_live = 0;
+    f77_begin_blk(b_list);
+    return b_end;
+}
+static void f77_io_end_blk(int b_end) {
+    if (b_end < 0) return;
+    f77_goto_blk(b_end);
+    f77_begin_blk(b_end);
+}
+
 static void f77_io_announce(void) {
+    f77_io_say();
     if (f77_io_rec >= 0) f77_call_i("f77_set_rec", 1, &f77_io_rec);
     if (f77_io_adv >= 0) {
         int args[3];
@@ -20040,8 +20242,8 @@ static void f77_io_announce(void) {
     }
 }
 
-/* After f77_rd_begin: branch on its code -- 1 end of file, 2 error --
- * to END=/ERR=, and store IOSTAT (-1 eof, 1 error, 0 ok). */
+/* After the statement's end: branch on its status -- 1 end of file, 2
+ * error -- to END=/ERR=, and store IOSTAT (-1 eof, 1 error, 0 ok). */
 static void f77_io_after_read(int r) {
     if (f77_io_iostat >= 0) {
         int c; int v;
@@ -20088,8 +20290,7 @@ static void f77_nml_io(int unit_val, int reading) {
     args[1] = f77_nml_name(f77_nml_gname[g]);
     args[2] = f77_iconst((int)strlen(f77_nml_gname[g]));
     args[3] = f77_iconst(reading);
-    args[4] = f77_iconst((f77_io_end_label >= 0 ? 1 : 0) |
-                         ((f77_io_err_label >= 0 || f77_io_iostat >= 0) ? 2 : 0));
+    args[4] = f77_iconst(f77_io_clauses() & 7);
     f77_call_i("f77_nml_begin", 5, args);
     for (k = 0; k < f77_nml_gcount[g]; k++) {
         int s, code, ty, d, n;
@@ -20121,7 +20322,7 @@ static void f77_nml_io(int unit_val, int reading) {
         f77_call_i("f77_nml_item", 6, args);
     }
     r = f77_call_i("f77_nml_end", 0, args);
-    if (reading) f77_io_after_read(r);
+    f77_io_after_read(r);
 }
 
 /* NAMELIST /GROUP/ item, item... [/GROUP/ ...]: FORTRAN H's, its items
@@ -20164,11 +20365,11 @@ static void f77_stmt_namelist(int skip) {
 static void f77_stmt_write(int skip) {
     int unit_val;
     int fmt_label;
+    int b_end;
+    int mk;
+    mk = f77_tfree_mark();
     f77_scan_from(skip);
     if (!f77_io_control(0, &unit_val, &fmt_label)) return;
-    /* a WRITE that fails stops the program, so IOSTAT= is 0 (it was left
-     * as it had been) */
-    if (f77_io_iostat >= 0) hi_emit(HI_STORE, TY_INT, f77_io_iostat, f77_iconst(0), 0, NULL);
     f77_io_announce();
     if (fmt_label == -5) {
         if (lx_t != T_EOF) { f77_error("a NAMELIST WRITE has no list"); return; }
@@ -20177,18 +20378,18 @@ static void f77_stmt_write(int skip) {
     }
     if (fmt_label == -4) {
         /* Unformatted: raw bytes, one runtime call per item. */
-        int r;
+        b_end = f77_io_list_blk(f77_call_i("f77_wu_begin", 1, &unit_val));
         f77_io_unf = 1;
-        f77_call_i("f77_wu_begin", 1, &unit_val);
         f77_wr_list();
-        r = hi_emit(HI_CALL, TY_INT, -1, -1, 0, "f77_wu_end");
-        h_cbase[r] = h_ncarg;
         f77_io_unf = 0;
+        f77_io_end_blk(b_end);
+        f77_io_close("f77_wu_end", mk);
         return;
     }
-    f77_wr_begin(unit_val, fmt_label);
+    b_end = f77_io_list_blk(f77_wr_begin(unit_val, fmt_label));
     f77_wr_list();
-    f77_wr_finish();
+    f77_io_end_blk(b_end);
+    f77_io_close("f77_wr_end", mk);
 }
 
 /* PRINT fmt, list  --  always unit 6. */
@@ -20215,9 +20416,7 @@ static void f77_stmt_print(int skip) {
  *
  * The unit may be `*` or 5 (stdin); fmt is a FORMAT label or `*` for
  * list-directed.  END= names the statement to branch to at end of
- * file, checked when the READ begins -- which is what the standard
- * read-until-EOF loop exercises.  ERR= and IOSTAT= are refused
- * honestly, as is unformatted `READ (u)`. */
+ * file. */
 static void f77_stmt_read(int skip) {
     int unit_val;
     int fmt_label;
@@ -20225,13 +20424,19 @@ static void f77_stmt_read(int skip) {
     int r;
     int fs;
     int fa;
+    int b_end;
+    int mk;
 
+    mk = f77_tfree_mark();
     if (skip < lx_stmt_len && lx_stmt[skip] != '(') f77_pure_no("READ from an external file");
     f77_scan_from(skip);
     f77_io_int = 0;
     f77_io_end_label = -1;
     f77_io_err_label = -1;
     f77_io_iostat = -1;
+    f77_io_adv = -1;
+    f77_io_size = -1;
+    f77_io_eor_label = -1;
     f77_io_rec = -1;
 
     if (lx_t == T_LP) {
@@ -20254,19 +20459,14 @@ static void f77_stmt_read(int skip) {
         return;
     }
     if (fmt_label == -4) {
-        int args[2];
-        args[0] = unit_val;
-        args[1] = f77_iconst((f77_io_end_label >= 0 ? 1 : 0) |
-                             ((f77_io_err_label >= 0 || f77_io_iostat >= 0) ? 2 : 0));
-        r = f77_call_i("f77_ru_begin", 2, args);
-        f77_io_after_read(r);
+        b_end = f77_io_list_blk(f77_call_i("f77_ru_begin", 1, &unit_val));
         f77_io_unf = 1;
         f77_io_rd = 1;
         f77_wr_list();
         f77_io_rd = 0;
         f77_io_unf = 0;
-        r = hi_emit(HI_CALL, TY_INT, -1, -1, 0, "f77_ru_end");
-        h_cbase[r] = h_ncarg;
+        f77_io_end_blk(b_end);
+        f77_io_close("f77_ru_end", mk);
         return;
     }
 
@@ -20289,20 +20489,17 @@ static void f77_stmt_read(int skip) {
     }
     f77_carg(fa, 0);
     f77_carg(f77_fmt_len_arg(fmt_label), 0);
-    f77_carg(f77_iconst((f77_io_end_label >= 0 ? 1 : 0) |
-                                 ((f77_io_err_label >= 0 || f77_io_iostat >= 0) ? 2 : 0)), 0);
-    if (f77_io_int) r = hi_emit(HI_CALL, TY_INT, -1, -1, 6, "f77_rd_begin_int");
-    else r = hi_emit(HI_CALL, TY_INT, -1, -1, 4, "f77_rd_begin");
+    if (f77_io_int) r = hi_emit(HI_CALL, TY_INT, -1, -1, 5, "f77_rd_begin_int");
+    else r = hi_emit(HI_CALL, TY_INT, -1, -1, 3, "f77_rd_begin");
     h_cbase[r] = cb; f77_dtf_after(r);
     f77_io_int = 0;
 
-    f77_io_after_read(r);
-
+    b_end = f77_io_list_blk(r);
     f77_io_rd = 1;
     f77_wr_list();
     f77_io_rd = 0;
-    r = hi_emit(HI_CALL, TY_INT, -1, -1, 0, "f77_rd_end");
-    h_cbase[r] = h_ncarg;
+    f77_io_end_blk(b_end);
+    f77_io_close("f77_rd_end", mk);
     if (f77_io_adv >= 0 && (f77_io_eor_label >= 0 || f77_io_iostat >= 0)) {
         /* the end of the record: IOSTAT -2 (libgfortran's), EOR= taken */
         int e;
@@ -20343,6 +20540,12 @@ static int f77_io_unit_after_name(char *nm) {
 /* OPEN (unit, FILE='name' [, STATUS='...']) -- FILE must be a
  * character constant until CHARACTER variables exist.  Everything
  * else in the standard's control list is refused honestly. */
+/* OPEN, CLOSE, REWIND and the like: no END=, and no clause yet. */
+static void f77_io_aux(void) {
+    f77_io_end_label = -1; f77_io_err_label = -1; f77_io_iostat = -1; f77_io_eor_label = -1;
+    f77_io_spec_bad[0] = 0;
+}
+
 static void f77_stmt_open(int skip) {
     int unit_val;
     int have_unit;
@@ -20353,8 +20556,7 @@ static void f77_stmt_open(int skip) {
     int blank_addr; int blank_lenv;
     int f9a[4]; int f9l[4];          /* POSITION ACTION PAD DELIM (Fortran 90) */
     int recl_val;
-    int err_label;
-    int iostat_addr;
+    char seen[420];
     char kw[F77_MAX_NAME];
     int cb;
     int r;
@@ -20370,8 +20572,8 @@ static void f77_stmt_open(int skip) {
     blank_addr = -1; blank_lenv = -1;
     f9a[0] = f9a[1] = f9a[2] = f9a[3] = -1;
     recl_val = -1;
-    err_label = -1;
-    iostat_addr = -1;
+    seen[0] = 0;
+    f77_io_aux();
     if (lx_t != T_LP) { f77_error("OPEN needs a control list"); return; }
     f77_tok();
     for (;;) {
@@ -20380,55 +20582,41 @@ static void f77_stmt_open(int skip) {
             f77_tok();
             if (lx_t == T_ASSIGN) {
                 f77_tok();
+                if (!f77_io_once(seen, kw)) return;
                 if (strcmp(kw, "UNIT") == 0) {
                     unit_val = f77_expr(); f77_is_integer("a unit");
                     unit_val = f77_cvt(unit_val, &ex_hi, ex_ty, TY_INT);
                     have_unit = 1;
                 } else if (strcmp(kw, "FILE") == 0) {
-                    file_addr = f77_expr();
-                    if (ex_ty != TY_CHAR) { f77_error("FILE= needs a CHARACTER value"); return; }
+                    if ((file_addr = f77_io_char_spec(kw, NULL)) < 0) return;
                     file_lenv = ex_len;
                 } else if (strcmp(kw, "STATUS") == 0) {
-                    stat_addr = f77_expr();
-                    if (ex_ty != TY_CHAR) { f77_error("STATUS= needs a CHARACTER value"); return; }
+                    if ((stat_addr = f77_io_char_spec(kw, " OLD NEW SCRATCH REPLACE UNKNOWN ")) < 0) return;
                     stat_lenv = ex_len;
                 } else if (strcmp(kw, "ACCESS") == 0) {
-                    int a;
-                    a = f77_expr();
-                    if (ex_ty != TY_CHAR) { f77_error("ACCESS= needs a CHARACTER value"); return; }
-                    acc_addr = a; acc_lenv = ex_len;
+                    if ((acc_addr = f77_io_char_spec(kw, " SEQUENTIAL DIRECT ")) < 0) return;
+                    acc_lenv = ex_len;
                 } else if (strcmp(kw, "FORM") == 0) {
-                    int a;
-                    a = f77_expr();
-                    if (ex_ty != TY_CHAR) { f77_error("FORM= needs a CHARACTER value"); return; }
-                    form_addr = a; form_lenv = ex_len;
+                    if ((form_addr = f77_io_char_spec(kw, " FORMATTED UNFORMATTED ")) < 0) return;
+                    form_lenv = ex_len;
                 } else if (strcmp(kw, "BLANK") == 0) {
-                    int a;
-                    a = f77_expr();
-                    if (ex_ty != TY_CHAR) { f77_error("BLANK= needs a CHARACTER value"); return; }
-                    blank_addr = a; blank_lenv = ex_len;
+                    if ((blank_addr = f77_io_char_spec(kw, " NULL ZERO ")) < 0) return;
+                    blank_lenv = ex_len;
                 } else if (strcmp(kw, "RECL") == 0) {
                     recl_val = f77_expr();
                     recl_val = f77_cvt(recl_val, &ex_hi, ex_ty, TY_INT);
                 } else if (strcmp(kw, "POSITION") == 0 || strcmp(kw, "ACTION") == 0 || strcmp(kw, "PAD") == 0 ||
                            strcmp(kw, "DELIM") == 0) {
-                    int a; int w;
+                    int w;
                     w = kw[0] == 'P' ? (kw[1] == 'O' ? 0 : 2) : kw[0] == 'A' ? 1 : 3;
-                    a = f77_expr();
-                    if (ex_ty != TY_CHAR) { f77_error("this OPEN specifier needs a CHARACTER value"); return; }
-                    f9a[w] = a; f9l[w] = ex_len;
+                    f9a[w] = f77_io_char_spec(kw, w == 0 ? " ASIS REWIND APPEND " : w == 1 ? " READ WRITE READWRITE " :
+                                              w == 2 ? " YES NO " : " APOSTROPHE QUOTE NONE ");
+                    if (f9a[w] < 0) return;
+                    f9l[w] = ex_len;
                 } else if (strcmp(kw, "ERR") == 0) {
-                    if (lx_t != T_ICON) { f77_error("ERR= needs a statement label"); return; }
-                    err_label = lex_ival;
-                    f77_tok();
+                    if ((f77_io_err_label = f77_io_label(kw)) < 0) return;
                 } else if (strcmp(kw, "IOSTAT") == 0) {
-                    int ss;
-                    if (lx_t != T_NAME) { f77_error("IOSTAT= needs a variable"); return; }
-                    ss = f77_sym(lex_name);
-                    f77_sstored[ss] = 1;
-                    f77_tok();
-                    if (f77_shi[ss] >= 0) hi_emit(HI_ADDI, HL_ADDR_TY, f77_shi[ss], -1, 0, NULL);
-                    iostat_addr = f77_sval[ss];
+                    if ((f77_io_iostat = f77_io_iostat_addr()) < 0) return;
                 } else {
                     f77_error("unknown keyword in OPEN");
                     return;
@@ -20455,6 +20643,7 @@ static void f77_stmt_open(int skip) {
     if (lx_t != T_RP) { f77_error("expected ) after OPEN control list"); return; }
     f77_tok();
     if (!have_unit) { f77_error("OPEN needs a unit"); return; }
+    if (!f77_io_spec_chk()) return;
 
     if (f9a[0] >= 0 || f9a[1] >= 0 || f9a[2] >= 0 || f9a[3] >= 0) {
         int args[8]; int k;
@@ -20465,7 +20654,8 @@ static void f77_stmt_open(int skip) {
         f77_call_i("f77_open_f90", 8, args);
     }
     /* f77_open(unit, file, flen, status, slen, access, alen, form, fmlen,
-     *          blank, blen, recl, recoverable) -> 0 ok, 2 error */
+     *          blank, blen, recl) -> 0 ok, 2 error */
+    f77_io_say();
     cb = h_ncarg;
     f77_carg(unit_val, 0);
     if (file_addr < 0) { file_addr = f77_iconst(0); file_lenv = f77_iconst(0); }
@@ -20485,18 +20675,9 @@ static void f77_stmt_open(int skip) {
     f77_carg(blank_lenv, 0);
     if (recl_val < 0) recl_val = f77_iconst(0);
     f77_carg(recl_val, 0);
-    f77_carg(f77_iconst((err_label >= 0 || iostat_addr >= 0) ? 1 : 0), 0);
-    r = hi_emit(HI_CALL, TY_INT, -1, -1, 13, "f77_open");
+    r = hi_emit(HI_CALL, TY_INT, -1, -1, 12, "f77_open");
     h_cbase[r] = cb; f77_dtf_after(r);
-    if (iostat_addr >= 0) hi_emit(HI_STORE, TY_INT, iostat_addr, r, 0, NULL);
-    if (err_label >= 0) {
-        int b_cont; int c;
-        b_cont = hir_new_block();
-        c = hi_emit(HI_SNE, TY_INT, r, f77_iconst(0), 0, NULL);
-        hi_emit(HI_BRC, TY_VOID, c, f77_label_blk(err_label), b_cont, NULL);
-        f77_cur_blk_live = 0;
-        f77_begin_blk(b_cont);
-    }
+    f77_io_after_read(r);
 }
 
 /* INQUIRE (UNIT=u | FILE=f, specifier=var, ...).  The runtime looks the
@@ -20513,6 +20694,8 @@ static void f77_stmt_inquire(int skip) {
     int r;
     int i;
     int args[4];
+    char seen[420];
+    seen[0] = 0;
 
     f77_scan_from(skip);
     unit_val = -1;
@@ -20550,6 +20733,7 @@ static void f77_stmt_inquire(int skip) {
         }
         f77_tok();
         code = 0;
+        if (!f77_io_once(seen, kw)) return;
         if (strcmp(kw, "UNIT") == 0) {
             unit_val = f77_expr(); f77_is_integer("a unit");
             unit_val = f77_cvt(unit_val, &ex_hi, ex_ty, TY_INT);
@@ -20558,12 +20742,9 @@ static void f77_stmt_inquire(int skip) {
             if (ex_ty != TY_CHAR) { f77_error("FILE= needs a CHARACTER value"); return; }
             file_lenv = ex_len;
         } else if (strcmp(kw, "ERR") == 0) {
-            if (lx_t != T_ICON) { f77_error("ERR= needs a statement label"); return; }
-            err_label = lex_ival;
-            f77_tok();
+            if ((err_label = f77_io_label(kw)) < 0) return;
         } else if (strcmp(kw, "IOSTAT") == 0) {
-            int ty;
-            iostat_addr = f77_rd_target(&ty);
+            if ((iostat_addr = f77_io_iostat_addr()) < 0) return;
         }
         else if (strcmp(kw, "EXIST") == 0) code = 1;
         else if (strcmp(kw, "OPENED") == 0) code = 2;
@@ -20589,39 +20770,34 @@ static void f77_stmt_inquire(int skip) {
         else if (strcmp(kw, "IOLENGTH") == 0) {
             /* INQUIRE (IOLENGTH=n) list (F90 9.6.3): the bytes an
              * unformatted record of the list's items takes */
-            int ty; int dst; int tot; int nonc;
-            dst = f77_rd_target(&ty);
-            if (ty != TY_INT) { f77_error("IOLENGTH= needs an INTEGER variable"); return; }
+            int dst;
+            if (nspec > 0 || unit_val >= 0 || file_addr >= 0) { f77_error("INQUIRE (IOLENGTH=) has nothing else in its parentheses"); return; }
+            dst = f77_int_target();
+            if (dst < 0) { f77_error("IOLENGTH= needs an INTEGER variable"); return; }
             if (lx_t != T_RP) { f77_error("INQUIRE (IOLENGTH=) has nothing else in its parentheses"); return; }
             f77_tok();
-            tot = 0; nonc = 0;
-            while (lx_t != T_EOF) {
-                int s2;
-                if (lx_t == T_NAME && (s2 = f77_sym_find(lex_name)) >= 0 && f77_srank[s2] > 0 &&
-                    !((int)(lx_rte - lx_stmt) < lx_stmt_len && lx_stmt[lx_rte - lx_stmt] == '(')) {
-                    if (f77_adjustable(s2) || f77_sassz[s2] || f77_salloc[s2] || f77_sashape[s2]) nonc = 1;
-                    else tot = tot + f77_esize(s2) * f77_sym_nelem(s2);
-                    f77_tok();
-                } else {
-                    f77_expr();
-                    if (ex_ty == TY_CHAR) {
-                        if (ex_clen < 0) nonc = 1; else tot = tot + ex_clen;
-                    } else if (ex_ty == TY_DERIVED) tot = tot + f77_dt_size[ex_dt];
-                    else tot = tot + f77_tysize(ex_ty);
-                }
-                if (lx_t != T_COMMA) break;
-                f77_tok();
-            }
-            if (nonc) { f77_error("IOLENGTH of an item of no constant size is not supported"); return; }
-            if (lx_t != T_EOF) { f77_error("unexpected text after the INQUIRE list"); return; }
-            hi_emit(HI_STORE, TY_INT, dst, f77_iconst(tot), 0, NULL);
+            /* the list as a WRITE's, into a record that is only measured */
+            f77_call_i("f77_iolen_begin", 0, NULL);
+            f77_io_unf = 1;
+            f77_wr_list();
+            f77_io_unf = 0;
+            hi_emit(HI_STORE, TY_INT, dst, f77_io_finish("f77_iolen_end"), 0, NULL);
             return;
         }
         else { f77_error("unknown INQUIRE specifier"); return; }
         if (code > 0) {
             int ty;
             if (nspec >= 24) { f77_error("too many INQUIRE specifiers"); return; }
+            int want;
+            /* EXIST= OPENED= NAMED= LOGICAL, NUMBER= RECL= NEXTREC= INTEGER, the others CHARACTER */
+            want = code == 1 || code == 2 || code == 4 ? 1 : code == 3 || code == 12 || code == 13 ? 2 : 3;
             spec_addr[nspec] = f77_rd_target(&ty);
+            if (want == 3 ? ty != TY_CHAR : ty != TY_INT || f77_rd_nar || f77_rd_log != (want == 1)) {
+                char m[F77_MAX_NAME + 60];
+                sprintf(m, "%s= needs %s variable", kw, want == 1 ? "a LOGICAL" : want == 2 ? "an INTEGER" : "a CHARACTER");
+                f77_error(m);
+                return;
+            }
             spec_len[nspec] = (ty == TY_CHAR) ? f77_rd_len : f77_iconst(0);
             spec_code[nspec] = code;
             spec_log[nspec] = (ty != TY_CHAR);
@@ -20632,6 +20808,7 @@ static void f77_stmt_inquire(int skip) {
     }
     if (lx_t != T_RP) { f77_error("expected ) after INQUIRE list"); return; }
     f77_tok();
+    if (unit_val >= 0 && file_addr >= 0) { f77_error("INQUIRE is by UNIT= or by FILE=, not both"); return; }
     if (unit_val < 0 && file_addr < 0) { f77_error("INQUIRE needs UNIT= or FILE="); return; }
     args[0] = (unit_val >= 0) ? unit_val : f77_iconst(-1);
     args[1] = (file_addr >= 0) ? file_addr : f77_iconst(0);
@@ -20659,17 +20836,19 @@ static int f77_rd_target(int *tyo);
 static void f77_stmt_close(int skip) {
     int unit_val;
     int have_unit;
-    int stat_sidx; int stat_slen;
+    int stat_addr; int stat_lenv;
+    char seen[420];
     char kw[F77_MAX_NAME];
     int cb;
     int r;
-    int a;
 
     f77_pure_no("CLOSE");
     f77_scan_from(skip);
     have_unit = 0;
     unit_val = -1;
-    stat_sidx = -1; stat_slen = 0;
+    stat_addr = -1; stat_lenv = -1;
+    seen[0] = 0;
+    f77_io_aux();
     if (lx_t != T_LP) { f77_error("CLOSE needs a control list"); return; }
     f77_tok();
     for (;;) {
@@ -20678,24 +20857,18 @@ static void f77_stmt_close(int skip) {
             f77_tok();
             if (lx_t == T_ASSIGN) {
                 f77_tok();
+                if (!f77_io_once(seen, kw)) return;
                 if (strcmp(kw, "UNIT") == 0) {
                     unit_val = f77_expr(); f77_is_integer("a unit");
                     unit_val = f77_cvt(unit_val, &ex_hi, ex_ty, TY_INT);
                     have_unit = 1;
                 } else if (strcmp(kw, "STATUS") == 0) {
-                    if (lx_t != T_SCON) {
-                        f77_error("STATUS= needs a character constant");
-                        return;
-                    }
-                    stat_sidx = lex_sidx;
-                    stat_slen = lex_slen;
-                    f77_tok();
+                    if ((stat_addr = f77_io_char_spec(kw, " KEEP DELETE ")) < 0) return;
+                    stat_lenv = ex_len;
                 } else if (strcmp(kw, "ERR") == 0) {
-                    f77_tok();                  /* a CLOSE that fails stops the program */
+                    if ((f77_io_err_label = f77_io_label(kw)) < 0) return;
                 } else if (strcmp(kw, "IOSTAT") == 0) {
-                    int ty; int ia;
-                    ia = f77_rd_target(&ty);
-                    hi_emit(HI_STORE, TY_INT, ia, f77_iconst(0), 0, NULL);
+                    if ((f77_io_iostat = f77_io_iostat_addr()) < 0) return;
                 } else {
                     f77_error("unknown keyword in CLOSE (UNIT= STATUS= ERR= IOSTAT= are taken)");
                     return;
@@ -20722,15 +20895,17 @@ static void f77_stmt_close(int skip) {
     if (lx_t != T_RP) { f77_error("expected ) after CLOSE control list"); return; }
     f77_tok();
     if (!have_unit) { f77_error("CLOSE needs a unit"); return; }
+    if (!f77_io_spec_chk()) return;
 
+    f77_io_say();
+    if (stat_addr < 0) { stat_addr = f77_iconst(0); stat_lenv = f77_iconst(0); }
     cb = h_ncarg;
     f77_carg(unit_val, 0);
-    if (stat_sidx >= 0) a = hi_emit(HI_SADDR, HL_ADDR_TY, -1, -1, stat_sidx, NULL);
-    else a = f77_iconst(0);
-    f77_carg(a, 0);
-    f77_carg(f77_iconst(stat_slen), 0);
+    f77_carg(stat_addr, 0);
+    f77_carg(stat_lenv, 0);
     r = hi_emit(HI_CALL, TY_INT, -1, -1, 3, "f77_close");
     h_cbase[r] = cb; f77_dtf_after(r);
+    f77_io_after_read(r);
 }
 
 /* REWIND, BACKSPACE, ENDFILE (F77 12.10.4): u, or (u) with UNIT= ERR=
@@ -20741,6 +20916,9 @@ static int f77_rd_target(int *tyo);
 static void f77_stmt_position(int skip, char *what, char *fn) {
     int unit_val;
     char m[F77_MAX_NAME + 64];
+    char seen[420];
+    seen[0] = 0;
+    f77_io_aux();
     f77_pure_no(what);
     f77_scan_from(skip);
     if (lx_t == T_LP) {
@@ -20753,14 +20931,13 @@ static void f77_stmt_position(int skip, char *what, char *fn) {
                 strcpy(kw, lex_name);
                 f77_tok();
                 f77_tok();
+                if (!f77_io_once(seen, kw)) return;
                 if (strcmp(kw, "UNIT") == 0) {
                     unit_val = f77_expr(); f77_is_integer("a unit"); unit_val = f77_cvt(unit_val, &ex_hi, ex_ty, TY_INT);
                 } else if (strcmp(kw, "ERR") == 0) {
-                    f77_tok();
+                    if ((f77_io_err_label = f77_io_label(kw)) < 0) return;
                 } else if (strcmp(kw, "IOSTAT") == 0) {
-                    int ty; int a;
-                    a = f77_rd_target(&ty);
-                    hi_emit(HI_STORE, TY_INT, a, f77_iconst(0), 0, NULL);
+                    if ((f77_io_iostat = f77_io_iostat_addr()) < 0) return;
                 } else { sprintf(m, "unknown keyword in %s", what); f77_error(m); return; }
             } else {
                 unit_val = f77_expr(); f77_is_integer("a unit"); unit_val = f77_cvt(unit_val, &ex_hi, ex_ty, TY_INT);
@@ -20775,7 +20952,8 @@ static void f77_stmt_position(int skip, char *what, char *fn) {
         unit_val = f77_expr(); f77_is_integer("a unit");
         unit_val = f77_cvt(unit_val, &ex_hi, ex_ty, TY_INT);
     }
-    f77_call_i(fn, 1, &unit_val);
+    f77_io_say();
+    f77_io_after_read(f77_call_i(fn, 1, &unit_val));
 }
 
 /* Is this statement part of the declaration part (so the scalar dummy

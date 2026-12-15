@@ -563,6 +563,16 @@ if [ -x "$F77" ]; then
     printf 'module m\ninterface g\nmodule procedure a, b\nend interface\ncontains\nsubroutine a(x)\ninteger :: x\nend subroutine a\nsubroutine b(y)\ninteger :: y\nend subroutine b\nend module m\nuse m\ncall g(1)\nend\n' > "$W/genamb.f90"
     printf 'module a\ninteger :: k = 1\ncontains\nsubroutine s\nend subroutine s\nend module a\nmodule b\ninteger :: k = 2\ncontains\nsubroutine s\nend subroutine s\nend module b\nprogram p\nuse a\nuse b\nprint *, k\nend program p\n' > "$W/useamb.f90"
     printf 'module a\ninteger :: k = 1\ncontains\nsubroutine s\nend subroutine s\nend module a\nmodule b\ninteger :: k = 2\ncontains\nsubroutine s\nend subroutine s\nend module b\nprogram p\nuse a\nuse b\ncall s\nend program p\n' > "$W/useambc.f90"
+    printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\nwrite (6, *, end=9) 1\n9 continue\nend\n" > "$W/ioendw.f90"
+    printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\nread (5, *, iostat=r) i\n9 continue\nend\n" > "$W/iostatr.f90"
+    printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\nread (5, *, err=9, err=9) i\n9 continue\nend\n" > "$W/iotwice.f90"
+    printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\nwrite (6, *, rec=1) 1\n9 continue\nend\n" > "$W/iorecst.f90"
+    printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\nopen (10, access='weird')\n9 continue\nend\n" > "$W/ioaccv.f90"
+    printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\nclose (10, status='old')\n9 continue\nend\n" > "$W/ioclsv.f90"
+    printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\ninquire (10, exist=i)\n9 continue\nend\n" > "$W/ioinqt.f90"
+    printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\ninquire (10, file='a', number=i)\n9 continue\nend\n" > "$W/ioinqb.f90"
+    printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\nwrite ('abc', *) 1\n9 continue\nend\n" > "$W/iointc.f90"
+    printf "integer :: i\nreal :: r\ncharacter(len=9) :: c\nwrite (*, nml=foo)\n9 continue\nend\n" > "$W/ionmlf.f90"
     printf 'subroutine s(x)\nreal, optional :: x\nend subroutine s\ncall s(1.0)\nend\n' > "$W/optext.f90"
     printf 'elemental function f(a)\nreal, intent(in) :: a(:)\nf = 1.0\nend function f\nend\n' > "$W/elemarr.f90"
     printf 'module m\ntype t\nprivate\nreal :: x\nend type t\nend module m\nuse m\ntype(t) :: v\nv%%x = 1.0\nend\n' > "$W/privcomp.f90"
@@ -923,7 +933,7 @@ if [ -x "$F77" ]; then
              "fmtiwm:line 2: FORMAT: Iw.m needs m no more than w" \
              "prcomma:line 1: a comma after the format, before the list" \
              "rdcomma:line 2: a comma after the format, before the list" \
-             "intnofmt:line 1: a CHARACTER unit is an internal file and needs a format" \
+             "intnofmt:line 1: an internal file is a CHARACTER variable" \
              "intunf:line 2: a CHARACTER unit is an internal file and needs a format" \
              "sub0:line 3: substring outside its string" \
              "sublen:line 2: substring outside its string" \
@@ -949,6 +959,16 @@ if [ -x "$F77" ]; then
              "genamb:line 14: two procedures of the generic G take these arguments" \
              "useamb:line 16: K is ambiguous: two modules used here have one" \
              "useambc:line 16: S is ambiguous: two modules used here have one" \
+             "ioendw:line 4: END= is a READ's" \
+             "iostatr:line 4: IOSTAT= needs an INTEGER variable" \
+             "iotwice:line 4: ERR= is given twice" \
+             "iorecst:line 4: REC= is for a direct-access file, without *, a NAMELIST or END=" \
+             "ioaccv:line 4: ACCESS= is one of: SEQUENTIAL DIRECT" \
+             "ioclsv:line 4: STATUS= is one of: KEEP DELETE" \
+             "ioinqt:line 4: EXIST= needs a LOGICAL variable" \
+             "ioinqb:line 4: INQUIRE is by UNIT= or by FILE=, not both" \
+             "iointc:line 4: an internal file is a CHARACTER variable" \
+             "ionmlf:line 4: NML= names a NAMELIST group" \
              "optext:line 4: S has an OPTIONAL dummy argument: it needs an explicit interface" \
              "elemarr:A, a dummy argument of an ELEMENTAL procedure, must be a scalar and no POINTER" \
              "privcomp:line 9: the components of T are PRIVATE to the module M" \
