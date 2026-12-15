@@ -707,8 +707,8 @@ f77	char_length_5.f90
 f77	char_length_6.f90
 f77	char_length_7.f90
 f77	char_length_8.f90
-f77	char_pack_1.f90
-f77	char_pack_2.f90
+pass	char_pack_1.f90
+pass	char_pack_2.f90
 pass	char_pointer_assign.f90
 f77	char_pointer_assign_3.f90
 skip-flag	char_pointer_assign_4.f90
@@ -717,7 +717,7 @@ pass	char_pointer_comp_assign.f90
 f77	char_pointer_dependency.f90
 pass	char_pointer_dummy.f90
 f77	char_pointer_func.f90
-f77	char_reshape_1.f90
+pass	char_reshape_1.f90
 f77	char_result_1.f90
 f77	char_result_12.f90
 f77	char_result_13.f90
@@ -732,11 +732,11 @@ f77	char_result_6.f90
 f77	char_result_7.f90
 f77	char_result_8.f90
 f77	char_result_mod_19.f90
-f77	char_spread_1.f90
-f77	char_transpose_1.f90
+pass	char_spread_1.f90
+pass	char_transpose_1.f90
 pass	char_type_len.f90
-f77	char_unpack_1.f90
-f77	char_unpack_2.f90
+pass	char_unpack_1.f90
+pass	char_unpack_2.f90
 pass	character_array_constructor_1.f90
 pass	character_comparison_1.f90
 pass	character_comparison_2.f90
@@ -2958,7 +2958,7 @@ pass	subnormal_1.f90
 f77	subref_array_pointer_1.f90
 f77	subref_array_pointer_2.f90
 f77	subref_array_pointer_4.f90
-f77	substr_2.f
+pass	substr_2.f
 f77	substr_3.f
 pass	substr_4.f
 pass	substr_5.f90

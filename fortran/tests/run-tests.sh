@@ -541,7 +541,6 @@ if [ -x "$F77" ]; then
     printf '      CHARACTER*8 B\n      WRITE (B) 3.5\n      END\n' > "$W/intunf.f"
     printf "      CHARACTER*6 G\n      G = 'KLMNOP'\n      WRITE (6, *) G(0:4)\n      END\n" > "$W/sub0.f"
     printf "      CHARACTER*6 G\n      G(2:7) = 'R'\n      END\n" > "$W/sublen.f"
-    printf "      CHARACTER*6 G\n      G = 'KLMNOP'\n      WRITE (6, *) G(4:3)\n      END\n" > "$W/subrev.f"
     printf "      INTEGER K\n      DATA K /Z'12G4'/\n      END\n" > "$W/bozdig.f"
     printf "      INTEGER K\n      DATA K /-O'17'/\n      END\n" > "$W/bozneg.f"
     printf "      COMPLEX C\n      DATA C /Z'3F800000'/\n      END\n" > "$W/bozcx.f"
@@ -900,7 +899,6 @@ if [ -x "$F77" ]; then
              "intunf:line 2: a CHARACTER unit is an internal file and needs a format" \
              "sub0:line 3: substring outside its string" \
              "sublen:line 2: substring outside its string" \
-             "subrev:line 3: substring outside its string" \
              "bozdig:line 2: bad hexadecimal constant" \
              "bozneg:line 2: a sign cannot precede a binary, octal or hexadecimal constant" \
              "bozcx:a hexadecimal or octal constant cannot initialize a COMPLEX item" \

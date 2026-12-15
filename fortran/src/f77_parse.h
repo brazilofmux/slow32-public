@@ -2732,14 +2732,17 @@ static int f77_substr_off(int lenv, int clen) {
     }
     if (lx_t != T_RP) { f77_error("expected ) after substring"); return -1; }
     f77_tok();
-    /* (e1:e2) needs 1 <= e1 <= e2 <= the length (F77 5.7.1); bounds
-     * that are constants are checked here, the rest are not checked. */
-    if ((k1 && (c1 < 1 || (clen >= 0 && c1 > clen)))
-        || (k2 && (c2 < 1 || (clen >= 0 && c2 > clen)))
-        || (k1 && k2 && c1 > c2)) {
+    /* (e1:e2) needs 1 <= e1 <= e2 <= the length (F77 5.7.1), or
+     * e1 > e2, a substring of no characters wherever it is (F90 6.1.1:
+     * WORD(3:2)); bounds that are constants are checked here, the rest
+     * are not checked. */
+    if (!(k1 && k2 && c1 > c2) &&
+        ((k1 && (c1 < 1 || (clen >= 0 && c1 > clen)))
+         || (k2 && (c2 < 1 || (clen >= 0 && c2 > clen))))) {
         f77_error("substring outside its string");
         c1 = 1; c2 = 1;
     }
+    if (k1 && k2 && c1 > c2) { c1 = 1; c2 = 0; }
     if (e1 < 0) e1 = f77_iconst(1);
     if (e2 < 0) e2 = lenv;
     {
@@ -2747,6 +2750,8 @@ static int f77_substr_off(int lenv, int clen) {
         off = hi_emit(HI_ADDI, TY_INT, e1, -1, -1, NULL);
         t = hi_emit(HI_SUB, TY_INT, e2, e1, 0, NULL);
         ex_len = hi_emit(HI_ADDI, TY_INT, t, -1, 1, NULL);
+        /* and no fewer than none: a run-time e1 past e2 */
+        ex_len = f77_select(hi_emit(HI_SLT, TY_INT, ex_len, f77_iconst(0), 0, NULL), f77_iconst(0), ex_len);
         ex_clen = (c1 >= 0 && c2 >= 0) ? c2 - c1 + 1 : -1;
         if (ex_clen >= 0) ex_len = f77_iconst(ex_clen);
         ex_ty = TY_CHAR;
@@ -3122,6 +3127,8 @@ static int f77_primary1(int *intr) {
         ex_clen = lex_slen;
         ex_len = f77_iconst(lex_slen);
         f77_tok();
+        /* 'ABCDE'(2:3): a constant's substring (F90 R609) */
+        if (lx_t == T_LP && f77_paren_has_colon()) v = f77_substring(v, ex_len, ex_clen);
         return v;
     }
     if (lx_t == T_LP && lx_rp < lx_rpe && *lx_rp == '/') {
