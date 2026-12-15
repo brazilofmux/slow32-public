@@ -547,6 +547,8 @@ if [ -x "$F77" ]; then
     printf 'do i = 1, 2\n  if (i == 1) i = 5\nend do\nend\n' > "$W/dovar1.f90"
     printf 'do i = 1, 2\n  read (*, *) i\nend do\nend\n' > "$W/dovar2.f90"
     printf 'do i = 1, 2\n  do i = 1, 3\n  end do\nend do\nend\n' > "$W/dovar3.f90"
+    printf 'integer :: a(3), i\nforall (i = 1:3) a(i) = f(i)\ncontains\ninteger function f(k)\ninteger :: k\nf = k\nend function f\nend\n' > "$W/purefa.f90"
+    printf 'program p\ncontains\npure integer function f(k)\ninteger, intent(in) :: k\nf = g(k)\nend function f\ninteger function g(k)\ninteger :: k\ng = k\nend function g\nend program p\n' > "$W/pureimp.f90"
     printf "      INTEGER K\n      DATA K /Z'12G4'/\n      END\n" > "$W/bozdig.f"
     printf "      INTEGER K\n      DATA K /-O'17'/\n      END\n" > "$W/bozneg.f"
     printf "      COMPLEX C\n      DATA C /Z'3F800000'/\n      END\n" > "$W/bozcx.f"
@@ -911,6 +913,8 @@ if [ -x "$F77" ]; then
              "dovar1:line 2: I cannot be changed inside the DO loop it controls" \
              "dovar2:line 2: I cannot be changed inside the DO loop it controls" \
              "dovar3:line 2: I cannot be changed inside the DO loop it controls" \
+             "purefa:line 2: F is not PURE: a FORALL refers only to PURE procedures" \
+             "pureimp:line 5: G is not PURE: a PURE procedure refers only to PURE procedures" \
              "bozdig:line 2: bad hexadecimal constant" \
              "bozneg:line 2: a sign cannot precede a binary, octal or hexadecimal constant" \
              "bozcx:a hexadecimal or octal constant cannot initialize a COMPLEX item" \

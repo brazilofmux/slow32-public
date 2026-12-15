@@ -1438,6 +1438,22 @@ static int f77_is_cname(char *nm) {
  * loop off the control stack. */
 static int f77_ctl_base;
 
+/* A reference to unit u, named nm, from inside a FORALL or a PURE
+ * procedure: u must be PURE (F95 7.5.4.1, 12.6), as an ELEMENTAL one
+ * is.  A spliced unit's references were judged where it was compiled. */
+static void f77_pure_ref(int u, char *nm) {
+    int k; int in_fa;
+    char m[F77_MAX_NAME + 64];
+    if (u < 0 || f77_upure[u] || f77_inline_depth != 0) return;
+    in_fa = 0;
+    for (k = f77_ctl_base; k < ctl_n; k++) if (ctl_kind[k] == F77_CTL_FORALL) in_fa = 1;
+    if (in_fa) sprintf(m, "%s is not PURE: a FORALL refers only to PURE procedures", nm);
+    else if (f77_cur_unit >= 0 && f77_upure[f77_cur_unit])
+        sprintf(m, "%s is not PURE: a PURE procedure refers only to PURE procedures", nm);
+    else return;
+    f77_error(m);
+}
+
 static void f77_ctl_reset(void) { ctl_n = 0; f77_ctl_base = 0; f77_ncname = 0; f77_where_tmp = -1; f77_where_sp = 0; }
 
 /* --- expression lowering -------------------------------------------- */
@@ -4097,6 +4113,7 @@ static int f77_primary1(int *intr) {
                 /* looked up, not made: a symbol made here moved the frame */
                 s = f77_sym_at(nm, f77_scope_base);
                 if (s < 0 || !f77_sexternal[s]) f77_host_stf_check(nm);
+                f77_pure_ref(u, nm);
                 /* an internal or module procedure has an explicit
                  * interface (Fortran 90): its definition types the
                  * reference, and the caller declares nothing */
@@ -7505,6 +7522,7 @@ static void f77_stmt_elsewhere(void) {
 
 static void f77_stmt_assign1(void);
 static void f77_do_var_chk(int s);
+static int f77_av_hoist(int from, int *to, int acon);
 /* An assignment.  A vector subscript on its left that is an expression
  * is evaluated first (f77_vecsub_hoist), its temporary freed after. */
 static void f77_stmt_assign(void) {
@@ -7515,6 +7533,14 @@ static void f77_stmt_assign(void) {
         int nerr0;
         nerr0 = f77_nerr;
         f77_vecsub_hoist(0, &eq);
+        /* V((/ 6, 1 /)) = ...: a constructor as a vector subscript, from
+         * the target's first '(' */
+        if (f77_nerr == nerr0) {
+            int p;
+            p = 0;
+            while (p < eq && lx_stmt[p] != '(') p = p + 1;
+            if (p < eq) f77_av_hoist(p + 1, &eq, 1);
+        }
         if (f77_nerr > nerr0) { lx_t = T_EOF; return; }
     }
     f77_stmt_assign1();
@@ -15586,10 +15612,20 @@ static int f77_hoist(int from, int *to) {
     if (f77_nerr > nerr0) return n;
     n = n + f77_vecsub_hoist(from, to);
     if (f77_nerr > nerr0) return n;
+    return n + f77_av_hoist(from, to, 0);
+}
+
+/* The array-valued references and constructors of the text [from, *to),
+ * leftmost innermost first, each evaluated into a hidden array whose
+ * name replaces it; with acon, the constructors only.  The number made. */
+static int f77_av_hoist(int from, int *to, int acon) {
+    int n; int nerr0;
+    n = 0;
+    nerr0 = f77_nerr;
     for (;;) {
         int av; int b; int close; int s; int len0;
         av = f77_av_find(from, *to, &b, &close);
-        if (av == AV_NONE) break;
+        if (av == AV_NONE || (acon && av != AV_ACON)) break;
         len0 = lx_stmt_len;
         s = f77_av_eval(av, b, close);
         if (s < 0 || f77_nerr > nerr0) break;
@@ -16390,6 +16426,7 @@ static void f77_stmt_call1(int skip) {
             f77_error(m);
             return;
         }
+        f77_pure_ref(u, nm);
         if (u >= 0 && f77_can_inline(u)) {
             f77_inline_unit_body(u, addrs, nargs);
             return;

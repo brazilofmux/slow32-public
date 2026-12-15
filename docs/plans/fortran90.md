@@ -380,7 +380,8 @@ for a numeric DATA item and the reverse, an item given two initial values
 Found writing chapter 7: a DO variable changed in its loop (by assignment,
 READ or another DO), a labelled DO ending on a GO TO, STOP, RETURN, an
 arithmetic IF or a construct's statement (gfortran only warns of the
-arithmetic IF).  A jump into an IF construct is taken, as gfortran takes
+arithmetic IF).  Chapter 8: a function that is not PURE referred to in a FORALL or
+from a PURE procedure (f77 had kept PURE and never read it).  A jump into an IF construct is taken, as gfortran takes
 it under -std=legacy: its goto_1.f holds old code to it.
 
 Left, and read:

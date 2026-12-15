@@ -1332,7 +1332,7 @@ f77	eoshift_5.f90
 f77	eoshift_6.f90
 skip-flag	eoshift_bounds_1.f90
 skip-conditional	eoshift_large_1.f90
-f77	equiv_6.f90
+pass	equiv_6.f90
 f77	equiv_7.f90
 f77	equiv_9.f90
 pass	equiv_constraint_4.f90
