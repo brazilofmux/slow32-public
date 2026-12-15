@@ -576,8 +576,19 @@ static void ra_extend(int inst, int use_pos) {
  */
 
 static int *ra_blk_last; /* last position in each block */
-static int *ra_bvis;     /* visited flags for BFS */
+static int *ra_bvis;     /* visited in this walk: == ra_bvis_tick */
+static int ra_bvis_tick;
+static int *ra_bdone;    /* the value whose walk last went on from here */
 static int *ra_bwl;      /* BFS worklist */
+
+/* A value used in many blocks walked back to its definition from every
+ * one, and each walk began by clearing a flag in every block: a value
+ * of a run of 40,000 IF statements in one pli procedure, used in each,
+ * made 40,000 walks of a chain 40,000 blocks long.  Now a walk stamps
+ * its blocks instead of clearing them, and does not go on past a block
+ * an earlier walk of the same value went on from: every block behind
+ * that one is already extended for it, and extending is a maximum, so
+ * the intervals come out the same. */
 
 static void ra_backprop(int val, int use_blk) {
     int def_blk;
@@ -591,11 +602,12 @@ static void ra_backprop(int val, int use_blk) {
     if (def_blk < 0 || use_blk < 0) return;
     if (def_blk == use_blk) return;
 
-    /* Clear visited */
-    b = 0;
-    while (b < bb_nblk) {
-        ra_bvis[b] = 0;
-        b = b + 1;
+    /* A new stamp: every block unvisited */
+    ra_bvis_tick = ra_bvis_tick + 1;
+    if (ra_bvis_tick <= 0) {
+        b = 0;
+        while (b < hir_blk_cap) { ra_bvis[b] = 0; b = b + 1; }
+        ra_bvis_tick = 1;
     }
 
     /* Start BFS from use_blk.  The value was already extended to its
@@ -605,7 +617,7 @@ static void ra_backprop(int val, int use_blk) {
      * iteration, uncoalesceable).  When use_blk is re-reached below
      * as a predecessor on a cycle, the value genuinely lives through
      * all of it, and the unconditional extend in the walk covers it. */
-    ra_bvis[use_blk] = 1;
+    ra_bvis[use_blk] = ra_bvis_tick;
     ra_bwl[0] = use_blk;
     wh = 0;
     wt = 1;
@@ -613,6 +625,7 @@ static void ra_backprop(int val, int use_blk) {
     while (wh < wt) {
         b = ra_bwl[wh];
         wh = wh + 1;
+        ra_bdone[b] = val;
 
         /* Walk predecessors of b.  Every predecessor on a def->use
          * path carries the value across its whole extent, so the
@@ -623,9 +636,9 @@ static void ra_backprop(int val, int use_blk) {
             p = ssa_pred[ssa_pbase[b] + j];
             if (p >= 0 && p < bb_nblk) {
                 ra_extend(val, ra_blk_last[p]);
-                if (!ra_bvis[p]) {
-                    ra_bvis[p] = 1;
-                    if (p != def_blk && wt < hir_blk_cap) {
+                if (ra_bvis[p] != ra_bvis_tick) {
+                    ra_bvis[p] = ra_bvis_tick;
+                    if (p != def_blk && ra_bdone[p] != val && wt < hir_blk_cap) {
                         /* Continue BFS past intermediate blocks, stop at def */
                         ra_bwl[wt] = p;
                         wt = wt + 1;
@@ -735,6 +748,7 @@ static void ra_compute_ends(void) {
     /* Compute last position in each block (for cross-block extension) */
     b = 0;
     while (b < bb_nblk) {
+        ra_bdone[b] = -1;
         ra_blk_last[b] = -1;
         b = b + 1;
     }
@@ -4607,6 +4621,7 @@ static void ra_tables(void) {
     hir_blk_table((char **)&ra_dom_wl, (int)sizeof(int));
     hir_blk_table((char **)&ra_blk_last, (int)sizeof(int));
     hir_blk_table((char **)&ra_bvis, (int)sizeof(int));
+    hir_blk_table((char **)&ra_bdone, (int)sizeof(int));
     hir_blk_table((char **)&ra_bwl, (int)sizeof(int));
     hir_blk_table((char **)&lv_bstart, (int)sizeof(int));
     hir_blk_table((char **)&lv_bend, (int)sizeof(int));

@@ -963,18 +963,31 @@ static int ho_dominates(int a, int b) {
     }
     return 0;
 }
-#define HO_CSE_SLOTS  2048
-#define HO_CSE_MASK   2047
-
-static int ho_cse_head[HO_CSE_SLOTS];   /* slot -> first inst index, -1 if empty */
-static int *ho_cse_next;    /* inst -> next in chain, -1 if end */
+/* Two tables, one for each way an earlier expression can match: by
+ * its operands themselves in a dominating block, and by operands that
+ * are the same constant in the same block.  There was one table of
+ * 2,048 slots keyed the second way, and every block's `A(1)` -- the
+ * same constant in each -- went into one chain that no block's but its
+ * own could match: a run of 20,000 IF statements in one pli procedure
+ * walked 600 million entries, none of them a match (5.9 s to compile).
+ * The match CSE takes is the newest in either table, as it was the
+ * first of the one chain, newest first. */
+static int *ho_cse_head;    /* by operands: slot -> newest inst, -1 if empty */
+static int *ho_cse_bhead;   /* by constant and block */
+static int ho_cse_nslot;    /* a power of two, both tables */
+static int *ho_cse_next;    /* inst -> next in its operands chain, -1 if end */
+static int *ho_cse_bnext;   /* inst -> next in its block chain */
 static int ho_stat_cse;
 
-static int ho_cse_hash(int kind, int s1, int s2, int val) {
-    int h;
-    h = kind * 73 + (s1 + 1) * 131 + (s2 + 1) * 257 + val * 37;
-    if (h < 0) h = 0 - h;
-    return h & HO_CSE_MASK;
+static int ho_cse_hash(int kind, int s1, int s2, int val, int blk) {
+    unsigned h;
+    h = (unsigned)kind * 73u + (unsigned)(s1 + 1) * 131u +
+        (unsigned)(s2 + 1) * 257u + (unsigned)val * 37u +
+        (unsigned)(blk + 1) * 40503u;
+    h = h ^ (h >> 16);
+    h = h * 0x45d9f3bu;
+    h = h ^ (h >> 16);
+    return (int)(h & (unsigned)(ho_cse_nslot - 1));
 }
 
 /* Operands as CSE sees them: every literal lowers to its own ICONST,
@@ -1018,13 +1031,27 @@ static int ho_cse(void) {
     int s2;
     int v;
     int slot;
+    int bslot;
     int j;
     int found;
     int changed;
 
-    /* Initialize hash table */
+    /* Initialize the tables: a slot for every two instructions */
+    if (ho_cse_nslot < 2 * h_ninst || ho_cse_nslot == 0) {
+        i = 2048;
+        while (i < 2 * h_ninst && i < 0x20000000) i = i * 2;
+        free(ho_cse_head);
+        free(ho_cse_bhead);
+        ho_cse_head = malloc(sizeof(int) * (size_t)i);
+        ho_cse_bhead = malloc(sizeof(int) * (size_t)i);
+        if (!ho_cse_head || !ho_cse_bhead) {
+            fdputs("out of memory for the CSE tables\n", 2);
+            exit(1);
+        }
+        ho_cse_nslot = i;
+    }
     i = 0;
-    while (i < HO_CSE_SLOTS) { ho_cse_head[i] = -1; i = i + 1; }
+    while (i < ho_cse_nslot) { ho_cse_head[i] = -1; ho_cse_bhead[i] = -1; i = i + 1; }
 
     changed = 0;
     i = 0;
@@ -1035,22 +1062,33 @@ static int ho_cse(void) {
         s1 = h_src1[i];
         s2 = h_src2[i];
         v = h_val[i];
-        slot = ho_cse_hash(k, ho_cse_key(s1), ho_cse_key(s2), v);
+        slot = ho_cse_hash(k, s1, s2, v, -1);
+        bslot = ho_cse_hash(k, ho_cse_key(s1), ho_cse_key(s2), v, h_blk[i]);
 
-        /* Search chain for match */
+        /* the same operands, in a block that dominates this one */
         found = -1;
         j = ho_cse_head[slot];
         while (j >= 0) {
             if (h_kind[j] == k && h_val[j] == v &&
-                ((h_src1[j] == s1 && h_src2[j] == s2 &&
-                  ho_dominates(h_blk[j], h_blk[i])) ||
-                 (h_blk[j] == h_blk[i] &&
-                  ho_cse_same(h_src1[j], s1) &&
-                  ho_cse_same(h_src2[j], s2)))) {
+                h_src1[j] == s1 && h_src2[j] == s2 &&
+                ho_dominates(h_blk[j], h_blk[i])) {
                 found = j;
                 j = -1;  /* break */
             } else {
                 j = ho_cse_next[j];
+            }
+        }
+        /* or the same constants in this block, if newer */
+        j = ho_cse_bhead[bslot];
+        while (j > found) {
+            if (h_kind[j] == k && h_val[j] == v &&
+                h_blk[j] == h_blk[i] &&
+                ho_cse_same(h_src1[j], s1) &&
+                ho_cse_same(h_src2[j], s2)) {
+                found = j;
+                j = -1;  /* break */
+            } else {
+                j = ho_cse_bnext[j];
             }
         }
 
@@ -1063,9 +1101,11 @@ static int ho_cse(void) {
             changed = 1;
             ho_stat_cse = ho_stat_cse + 1;
         } else {
-            /* Insert into hash table */
+            /* Insert into both tables */
             ho_cse_next[i] = ho_cse_head[slot];
             ho_cse_head[slot] = i;
+            ho_cse_bnext[i] = ho_cse_bhead[bslot];
+            ho_cse_bhead[bslot] = i;
         }
 
         i = i + 1;
@@ -2364,6 +2404,7 @@ static void ho_tables(void) {
     hir_inst_table((char **)&ho_use, (int)sizeof(int));
     hir_inst_table((char **)&ho_phi_vouched, (int)sizeof(char));
     hir_inst_table((char **)&ho_cse_next, (int)sizeof(int));
+    hir_inst_table((char **)&ho_cse_bnext, (int)sizeof(int));
     /* DIVERGENCE (cobol): ho_mem_avail's tables, a row of HA_W a block */
     hir_blk_table((char **)&ha_base, (int)sizeof(int) * HA_W);
     hir_blk_table((char **)&ha_off, (int)sizeof(int) * HA_W);

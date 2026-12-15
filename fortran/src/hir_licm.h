@@ -100,6 +100,17 @@ static int licm_dominates(int a, int b) {
     return 0;
 }
 
+/* Is b -> s a back edge: does s dominate b?  A block that dominates
+ * another comes before it in reverse postorder, so an edge forward in
+ * that order is not one, and is not walked: a run of 20,000 IF
+ * statements in one pli procedure is a dominator chain 20,000 deep,
+ * and walking it for every edge was a second of the compile. */
+static int licm_back_edge(int b, int s) {
+    if (s < 0 || s >= bb_nblk) return 0;
+    if (ssa_rpo[s] >= 0 && ssa_rpo[b] >= 0 && ssa_rpo[s] > ssa_rpo[b]) return 0;
+    return licm_dominates(s, b);
+}
+
 /* Is instruction defined inside the loop body? */
 static int licm_in_loop(int inst) {
     if (inst < 0) return 0;
@@ -1783,7 +1794,7 @@ static void hir_licm(void) {
         si = 0;
         while (si < ssa_nsucc[b]) {
             s = ssa_succ[ssa_soff[b] + si];
-            if (s >= 0 && s < bb_nblk && licm_dominates(s, b)) {
+            if (licm_back_edge(b, s)) {
                 /* Back-edge: b -> s, s is loop header */
                 body_count = licm_find_body(s, b);
                 {
@@ -1822,7 +1833,7 @@ static void hir_licm(void) {
             si = 0;
             while (si < ssa_nsucc[b]) {
                 s = ssa_succ[ssa_soff[b] + si];
-                if (s >= 0 && s < bb_nblk && licm_dominates(s, b)) {
+                if (licm_back_edge(b, s)) {
                     licm_fp64_consts(s, b);
                     licm_gaddr_bases(s, b);
                 }
