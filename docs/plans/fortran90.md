@@ -384,7 +384,17 @@ arithmetic IF).  Chapter 8: a function that is not PURE referred to in a FORALL 
 from a PURE procedure (f77 had kept PURE and never read it).  Chapter 9:
 a PRIVATE component reached outside its module, a structure of a type
 without SEQUENCE in COMMON or EQUIVALENCE, and DEALLOCATE of a pointer
-to something ALLOCATE did not make (it was free()d; gfortran aborts).  A jump into an IF construct is taken, as gfortran takes
+to something ALLOCATE did not make (it was free()d; gfortran aborts).
+Chapter 10: a store into an INTENT(IN) dummy; a reference through an
+explicit interface whose actuals are of the wrong number, type, or rank
+(an array for a scalar, a scalar for an array), or give a value where the
+dummy is INTENT(OUT) or (INOUT); a generic reference two specifics match;
+a name two modules give to different things (the last USE's was taken);
+an OPTIONAL dummy with no explicit interface; PURE's rules on dummies,
+I/O, STOP and variables not its own; an ELEMENTAL procedure's array dummy.
+Valid programs it found wrong: another ENTRY's name read as a variable
+called the entry; an interface body for a dummy procedure was refused;
+`CALL P(F(A(1:3:2)))` passed P the section and not F's value.  A jump into an IF construct is taken, as gfortran takes
 it under -std=legacy: its goto_1.f holds old code to it.
 
 Left, and read:
@@ -392,8 +402,9 @@ Left, and read:
   FORMAT with no opening parenthesis, a constant named in two PARAMETERs:
   not checked yet;
 - an actual argument of another type, rank or count than a unit of the
-  same file declares (about fifty): f77 does not check a call against its
-  callee, as no Fortran 77 compiler had to;
+  same file declares (about fifty), where the interface is implicit: f77
+  does not check such a call against its callee, as no Fortran 77
+  compiler had to;
 - an INTEGER constant expression that overflows;
 - a second PROGRAM statement in a main program (forty-two): taken, on
   purpose -- forty FCVS files as distributed open with the card twice.
@@ -456,6 +467,7 @@ ones a program is likeliest to meet:
   pointer assignment that does; an index a statement function of the
   unit names;
 - a POINTER as a DO variable;
+- NULL() as an actual argument; an array-valued dummy FUNCTION;
 - kinds: INTEGER and LOGICAL are kind 4 (and the extensions INTEGER*2
   and LOGICAL*1, which have no kind number), REAL 4 and 8, COMPLEX 4
   and 8.
@@ -463,9 +475,11 @@ ones a program is likeliest to meet:
 Not diagnosed -- a program that breaks these rules compiles, and does
 what it does:
 
-- PURE's constraints but one -- that what a FORALL or a PURE procedure
-  refers to is PURE, checked for the procedures of the file; a store into
-  an INTENT(IN) dummy;
+- PURE's remaining constraints: SAVE or an initial value for a local, a
+  pointer assignment or ALLOCATE that reaches a variable not its own, a
+  reference to a procedure of another file that is not PURE;
+- two specifics of a generic that no reference could tell apart, when no
+  reference tries; an interface body that differs from the procedure;
 - a FORALL that assigns one element twice, a FORALL stride or a DO step
   that is zero only at run time, a LOGICAL constant as the bound of an
   implied DO among constants;

@@ -1775,7 +1775,7 @@ f77	intent_out_22.f90
 pass	intent_out_5.f90
 f77	intent_out_6.f90
 f77	interface_12.f90
-f77	interface_19.f90
+pass	interface_19.f90
 pass	interface_4.f90
 f77	interface_49.f90
 f77	interface_55.f90
@@ -2420,7 +2420,7 @@ pass	pr20480.f90
 pass	pr20755.f
 pass	pr20950.f
 skip-flag	pr20954.f
-ld	pr21177.f90
+f77	pr21177.f90
 pass	pr21730.f
 pass	pr22491.f
 pass	pr25603.f

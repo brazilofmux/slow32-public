@@ -145,6 +145,8 @@ static int  f77_sparr_at[F77_MAX_SYM];
 static int  f77_sparr_cnt[F77_MAX_SYM];  /* a structure PARAMETER's: how many component values */
 static int  f77_scalc[F77_MAX_SYM];      /* an ALLOCATABLE component's temporary (f77_sptr too: its descriptor) */
 static int  f77_sintout[F77_MAX_SYM];    /* a dummy said INTENT(OUT) */
+static int  f77_suse[F77_MAX_SYM];       /* 1 + the entity a USE gave it; -1 two USEs, two entities */
+static int  f77_sintent[F77_MAX_SYM];    /* ... its INTENT: 1 IN, 2 OUT, 3 INOUT, 0 none said */
 static int  f77_sdeclared[F77_MAX_SYM];  /* a type statement of this unit has named it */
 static int  f77_sassoc[F77_MAX_SYM];     /* a module's entity here by host association (1) or USE (2) */
 /* Host association of variables (Fortran 90).  A host of internal
@@ -384,6 +386,8 @@ static int  f77_dt_nc[F77_MAX_DT];
 static int  f77_dt_seq[F77_MAX_DT];                 /* 1: SEQUENCE; 2: its components PRIVATE */
 static int  f77_dt_unit[F77_MAX_DT];                /* the unit that defined it, -1 if read */
 static int f77_seq_ok(int s, char *what);
+static int f77_is_intent_in(int s);
+static int f77_cur_dummy(char *nm);
 /* Default initialization (Fortran 95 4.4.1): the bytes a structure of the
  * type starts with -- its components' = value and => NULL(), zero where
  * none says -- or NULL for a type without; and the name of the static
@@ -886,11 +890,11 @@ static int f77_sym(char *nm) {
     f77_slenx[f77_nsym] = 0;
     f77_slink[f77_nsym] = NULL;
     f77_sme[f77_nsym] = -1;
-    f77_sassoc[f77_nsym] = 0;
+    f77_sassoc[f77_nsym] = 0; f77_suse[f77_nsym] = 0;
     f77_sopt[f77_nsym] = 0;
     f77_sptr[f77_nsym] = 0;
     f77_starg[f77_nsym] = 0;
-    f77_scalc[f77_nsym] = 0; f77_sintout[f77_nsym] = 0; f77_sdeclared[f77_nsym] = 0; f77_sparr[f77_nsym] = 0;
+    f77_scalc[f77_nsym] = 0; f77_sintout[f77_nsym] = 0; f77_sintent[f77_nsym] = 0; f77_sdeclared[f77_nsym] = 0; f77_sparr[f77_nsym] = 0;
     f77_shost[f77_nsym] = 0;
     f77_sdt[f77_nsym] = -1;
     f77_salloc[f77_nsym] = 0;
@@ -952,11 +956,11 @@ static int f77_sym_temp(int ty) {
     f77_slenx[s] = 0;
     f77_slink[s] = NULL;
     f77_sme[s] = -1;
-    f77_sassoc[s] = 0;
+    f77_sassoc[s] = 0; f77_suse[s] = 0;
     f77_sopt[s] = 0;
     f77_sptr[s] = 0;
     f77_starg[s] = 0;
-    f77_scalc[s] = 0; f77_sintout[s] = 0; f77_sdeclared[s] = 0; f77_sparr[s] = 0;
+    f77_scalc[s] = 0; f77_sintout[s] = 0; f77_sintent[s] = 0; f77_sdeclared[s] = 0; f77_sparr[s] = 0;
     f77_shost[s] = 0;
     f77_sdt[s] = -1;
     f77_salloc[s] = 0;
@@ -1059,6 +1063,8 @@ static int    f77_me_elem[F77_MAX_MODENT];       /* an ELEMENTAL procedure (Fort
 static int    f77_me_argdt[F77_MAX_MODENT][16];  /* a dummy's derived type, or -1 */
 #define F77_ARG_OPT 65536                        /* f77_me_argty: an OPTIONAL dummy */
 #define F77_ARG_PTR 131072                       /* ... a POINTER one */
+#define F77_ARG_IN  262144                       /* ... INTENT(IN) */
+#define F77_ARG_OUT 524288                       /* ... INTENT(OUT) or (INOUT) */
 #define F77_ARG_LOG 32                           /* ... a LOGICAL one: TY_INT too, and another type */
 #define F77_ARG_TY  (15 + F77_ARG_LOG)           /* ... its type */
 /* A type as generics tell types apart (F90 14.1.2.3): LOGICAL is not
@@ -1067,7 +1073,8 @@ static int f77_gty(int ty, int lg) { return ty == TY_INT && lg ? ty + F77_ARG_LO
 static int f77_sym_gty(int s) { return f77_gty(f77_sty[s], f77_slog[s]); }
 static int f77_sym_argty(int s) {
     return f77_sym_gty(s) + (f77_srank[s] > 0 ? 16 : 0) + (f77_sashape[s] ? 256 * f77_srank[s] : 0)
-           + 4096 * f77_srank[s] + (f77_sopt[s] ? F77_ARG_OPT : 0) + (f77_sptr[s] ? F77_ARG_PTR : 0);
+           + 4096 * f77_srank[s] + (f77_sopt[s] ? F77_ARG_OPT : 0) + (f77_sptr[s] ? F77_ARG_PTR : 0)
+           + (f77_sintent[s] == 1 ? F77_ARG_IN : f77_sintent[s] ? F77_ARG_OUT : 0);
 }
 /* PUBLIC and PRIVATE (Fortran 90 5.2.3): the module being compiled says
  * them in its specification part (f77_vis_*); its snapshot keeps them per
@@ -1138,7 +1145,12 @@ static int  f77_famd_opt[F77_MAX_FAMD];    /* OPTIONAL (the scan) */
 static int  f77_famd_char[F77_MAX_FAMD];   /* CHARACTER: a hidden length travels for it (the scan) */
 static int  f77_famd_ptr[F77_MAX_FAMD];    /* POINTER: its slot is passed (the scan) */
 static char *f77_famd_tytext[F77_MAX_FAMD]; /* its type statement's type, as text (the scan), or NULL */
+static int  f77_famd_int[F77_MAX_FAMD];    /* its INTENT: 1 IN, 2 OUT, 3 INOUT (the scan) */
 static int  f77_famd_rank[F77_MAX_FAMD];   /* its rank, any shape (the scan) */
+static int  f77_act_def;    /* an actual: 0 a value, else F77_DEF_* (a variable), -1 not known */
+#define F77_DEF_VAR  1                     /* a variable */
+#define F77_DEF_ELEM 2                     /* ... an array's element: it stands for those after it */
+#define F77_DEF_IN   4                     /* ... an INTENT(IN) dummy */
 static int  f77_act_pslot;                 /* an actual that is a POINTER: its slot, or -1 */
 static int  f77_nfamd;
 static int  f77_hdr_clen;              /* length seen by f77_function_kw_end; -2 = at f77_hdr_clen_off */
@@ -1182,11 +1194,11 @@ static int f77_sym_param(char *nm, int index) {
     f77_slenx[s] = 0;
     f77_slink[s] = NULL;
     f77_sme[s] = -1;
-    f77_sassoc[s] = 0;
+    f77_sassoc[s] = 0; f77_suse[s] = 0;
     f77_sopt[s] = 0;
     f77_sptr[s] = 0;
     f77_starg[s] = 0;
-    f77_scalc[s] = 0; f77_sintout[s] = 0; f77_sdeclared[s] = 0; f77_sparr[s] = 0;
+    f77_scalc[s] = 0; f77_sintout[s] = 0; f77_sintent[s] = 0; f77_sdeclared[s] = 0; f77_sparr[s] = 0;
     f77_shost[s] = 0;
     f77_sdt[s] = -1;
     f77_salloc[s] = 0;
@@ -1455,6 +1467,41 @@ static void f77_pure_ref(int u, char *nm) {
     f77_error(m);
 }
 
+/* A statement a PURE procedure may not hold (F95 12.6): external I/O,
+ * STOP, PAUSE. */
+static void f77_pure_no(char *what) {
+    char m[80];
+    if (f77_inline_depth != 0 || f77_cur_unit < 0 || !f77_upure[f77_cur_unit]) return;
+    sprintf(m, "%s is not allowed in a PURE procedure", what);
+    f77_error(m);
+}
+
+/* A PURE procedure's dummies, its declarations read: a FUNCTION's are
+ * INTENT(IN), a SUBROUTINE's say an INTENT, POINTERs and procedures
+ * apart (F95 12.6). */
+static void f77_pure_dummies(void) {
+    int s; int fn;
+    char m[F77_MAX_NAME + 80];
+    if (f77_inline_depth != 0 || f77_cur_unit < 0 || !f77_upure[f77_cur_unit]) return;
+    fn = f77_ukind[f77_cur_unit] == F77_UNIT_FUNC;
+    for (s = f77_scope_base; s < f77_nsym; s++) {
+        if (!f77_sarg[s] || s == f77_result_sym || f77_sptr[s] || f77_sexternal[s] || f77_sme[s] >= 0 ||
+            f77_shidden[s] || !f77_cur_dummy(f77_sname[s])) {
+            if (!(f77_uelem[f77_cur_unit] && f77_sarg[s] && f77_sptr[s] && f77_cur_dummy(f77_sname[s]))) continue;
+        }
+        if (f77_uelem[f77_cur_unit] && (f77_srank[s] > 0 || f77_sptr[s])) {
+            sprintf(m, "%s, a dummy argument of an ELEMENTAL procedure, must be a scalar and no POINTER", f77_sname[s]);
+            f77_error(m);
+            return;
+        }
+        if (fn ? f77_sintent[s] == 1 : f77_sintent[s] != 0) continue;
+        sprintf(m, fn ? "%s, a dummy argument of a PURE FUNCTION, must be INTENT(IN)"
+                      : "%s, a dummy argument of a PURE SUBROUTINE, needs an INTENT", f77_sname[s]);
+        f77_error(m);
+        return;
+    }
+}
+
 static void f77_ctl_reset(void) { ctl_n = 0; f77_ctl_base = 0; f77_ncname = 0; f77_where_tmp = -1; f77_where_sp = 0; }
 
 /* --- expression lowering -------------------------------------------- */
@@ -1475,6 +1522,7 @@ static int f77_op_try1(int tok, int *x, int *res);
 static void f77_opnd_check(int *x, int *y, int want);
 static int f77_op_try2(int tok, int *x, int *y, int *res);
 static int f77_op_defined(char *nm, int n, int *x, int *y);
+static void f77_use_chk(int s);
 static int f77_find_func(char *nm);
 static int f77_transfer_expr(int nm_at);
 static int f77_actual_addr(void);
@@ -1493,7 +1541,7 @@ static int f77_me_find(int m, char *nm);
 static int f77_generic_all_afn(int g);
 static int f77_cur_dummy(char *nm);
 static int f77_actuals_order(int u, int e, char *nm, int *addrs, int *lens, int *tys, int *aas,
-                             char kws[][F77_MAX_NAME], int *pn, int *pss);
+                             char kws[][F77_MAX_NAME], int *pn, int *pss, int *dts, int *defs, int el);
 static int f77_tfree_mark(void);
 static int f77_implied_do(void (*items)(int, int));
 static int f77_is_inquiry(char *nm);
@@ -3258,6 +3306,7 @@ static int f77_primary1(int *intr) {
             f77_tok();
             return f77_dt_construct(dtc);
         }
+        f77_use_chk(f77_sym_find(nm));
         u = f77_find_func(nm);
         if (u < 0 && (strcmp(nm, "SELECTED_REAL_KIND") == 0 || strcmp(nm, "SELECTED_INT_KIND") == 0) &&
             lx_rp < lx_rpe && *lx_rp == '(' && f77_find_unit(nm) < 0) {
@@ -3274,6 +3323,12 @@ static int f77_primary1(int *intr) {
          * -- its host FUNCTION's result among them -- is no reference to
          * a procedure of the name (it had been called, with no actuals) */
         if (u >= 0 && f77_assoc_var(nm)) u = -1;
+        /* Another ENTRY's name without a '(' is the result variable the
+         * family shares (F77 15.7.3): it had called the entry, with no
+         * actuals, and its dummy was whatever the register held. */
+        if (u >= 0 && u != f77_cur_unit && f77_inline_depth == 0 && !(lx_rp < lx_rpe && *lx_rp == '(') &&
+            (f77_uentry_parent[u] >= 0 ? f77_uentry_parent[u] : u) ==
+            (f77_uentry_parent[f77_cur_unit] >= 0 ? f77_uentry_parent[f77_cur_unit] : f77_cur_unit)) u = -1;
         {
             /* an interface body of the name describes it (an external of
              * this file too): the call goes by it */
@@ -4058,6 +4113,8 @@ static int f77_primary1(int *intr) {
             int lens[F77_MAX_ACTUALS];
             int aas[F77_MAX_ACTUALS];
             int tys[F77_MAX_ACTUALS];
+            int dts[F77_MAX_ACTUALS];
+            int defs[F77_MAX_ACTUALS];
             char kws[F77_MAX_ACTUALS][F77_MAX_NAME];
             int pss[F77_MAX_ACTUALS];
             int aamk;
@@ -4081,6 +4138,7 @@ static int f77_primary1(int *intr) {
                         if (nargs < F77_MAX_ACTUALS) {
                             f77_kw_take(kws[nargs]);
                             addrs[nargs] = f77_actual(el); lens[nargs] = f77_act_len; aas[nargs] = f77_act_aa; pss[nargs] = f77_act_pslot; tys[nargs] = f77_act_ty;
+                            dts[nargs] = f77_act_dt; defs[nargs] = f77_act_def;
                         }
                         else f77_actual(el);
                         nargs = nargs + 1;
@@ -4091,7 +4149,7 @@ static int f77_primary1(int *intr) {
                 if (lx_t != T_RP) f77_error("expected ) after arguments");
                 else f77_tok();
             }
-            if (!f77_actuals_order(u, -1, nm, addrs, lens, tys, aas, kws, &nargs, pss)) { f77_tfree_to(mk); ex_ty = TY_INT; return f77_iconst(0); }
+            if (!f77_actuals_order(u, -1, nm, addrs, lens, tys, aas, kws, &nargs, pss, dts, defs, el)) { f77_tfree_to(mk); ex_ty = TY_INT; return f77_iconst(0); }
             f77_actuals_final(addrs, aas, nargs, u, -1, pss);
             {
                 int hx;
@@ -4273,6 +4331,7 @@ static int f77_primary1(int *intr) {
             int mk;
             int tys[F77_MAX_ACTUALS];
             int dts[F77_MAX_ACTUALS];
+            int defs[F77_MAX_ACTUALS];
             int aas[F77_MAX_ACTUALS];
             char kws[F77_MAX_ACTUALS][F77_MAX_NAME];
             int pss[F77_MAX_ACTUALS];
@@ -4295,7 +4354,7 @@ static int f77_primary1(int *intr) {
                     if (nargs < F77_MAX_ACTUALS) {
                         f77_kw_take(kws[nargs]);
                         addrs[nargs] = f77_actual(el); lens[nargs] = f77_act_len; tys[nargs] = f77_act_ty; aas[nargs] = f77_act_aa; pss[nargs] = f77_act_pslot;
-                        dts[nargs] = f77_act_dt;
+                        dts[nargs] = f77_act_dt; defs[nargs] = f77_act_def;
                     }
                     else f77_actual(el);
                     nargs = nargs + 1;
@@ -4321,11 +4380,15 @@ static int f77_primary1(int *intr) {
                 if (e >= 0) { rty = f77_me_ty[e]; rlog = f77_me_log[e]; cname = f77_me_str[e]; }
                 me = e;
             } else if (f77_slink[s]) cname = f77_slink[s];
-            if (!f77_actuals_order(-1, fptr >= 0 ? -1 : me, nm, addrs, lens, tys, aas, kws, &nargs, pss)) {
+            if (!f77_actuals_order(-1, me, nm, addrs, lens, tys, aas, kws, &nargs, pss, dts, defs, el)) {
                 f77_tfree_to(mk); ex_ty = rty; ex_hi = -1; return f77_iconst(0);
             }
-            f77_actuals_final(addrs, aas, nargs, -1, fptr >= 0 ? -1 : me, pss);
+            f77_actuals_final(addrs, aas, nargs, -1, me, pss);
             f77_naa = aamk;
+            if (me >= 0 && f77_me_rrank[me] > 0 && fptr >= 0) {
+                f77_error("an array-valued dummy FUNCTION is not supported");
+                f77_tfree_to(mk); ex_ty = rty; ex_hi = -1; return f77_iconst(0);
+            }
             if (me >= 0 && f77_me_rrank[me] > 0) {
                 if (f77_sme[s] >= 0 && f77_me_kind[f77_sme[s]] == F77_ME_GENERIC && f77_afn_desc < 0) {
                     f77_error("an array-valued FUNCTION through a generic of scalar and array-valued ones is not supported yet");
@@ -4664,7 +4727,8 @@ static int f77_me_pending(int m, char *nm) {
         if (ty < 0) ty = 15;                         /* untellable: matches nothing */
         rk = f77_famd_as[q] > 0 ? f77_famd_as[q] : f77_famd_rank[q];
         f77_me_argty[e][n] = ty + (rk > 0 ? 16 : 0) + (f77_famd_as[q] > 0 ? 256 * rk : 0) + 4096 * rk
-                             + (f77_famd_opt[q] ? F77_ARG_OPT : 0) + (f77_famd_ptr[q] ? F77_ARG_PTR : 0);
+                             + (f77_famd_opt[q] ? F77_ARG_OPT : 0) + (f77_famd_ptr[q] ? F77_ARG_PTR : 0)
+                             + (f77_famd_int[q] == 1 ? F77_ARG_IN : f77_famd_int[q] ? F77_ARG_OUT : 0);
         f77_me_argdt[e][n] = dt;
         {
             /* its name, for keywords */
@@ -9353,6 +9417,7 @@ static void f77_stmt_decl(int ty, int skip) {
     int a_intr;
     int a_alloc;
     int a_out;                    /* INTENT(OUT) */
+    int a_int = 0;                /* ... as f77_sintent has it */
     int a_vis;              /* PUBLIC 1, PRIVATE 2 */
     int a_opt;
     int a_ptr;
@@ -9442,8 +9507,6 @@ static void f77_stmt_decl(int ty, int skip) {
                 if (end < 0) { f77_error("expected ) after DIMENSION bounds"); return; }
                 f77_scan_from(end);
             } else if (strcmp(at, "INTENT") == 0) {
-                /* recorded nowhere yet: checking it is the caller's
-                 * business, and F90 does not require a processor to */
                 if (lx_t != T_LP) { f77_error("INTENT needs (IN), (OUT) or (INOUT)"); return; }
                 f77_tok();
                 if (lx_t != T_NAME || (strcmp(lex_name, "IN") != 0 && strcmp(lex_name, "OUT") != 0 &&
@@ -9452,6 +9515,7 @@ static void f77_stmt_decl(int ty, int skip) {
                     return;
                 }
                 a_out = strcmp(lex_name, "OUT") == 0;
+                a_int = a_out ? 2 : strcmp(lex_name, "IN") == 0 ? 1 : 3;
                 f77_tok();
                 if (lx_t != T_RP) { f77_error("expected ) after INTENT"); return; }
                 f77_tok();
@@ -9534,6 +9598,7 @@ static void f77_stmt_decl(int ty, int skip) {
             if (a_ptr && !f77_ptr_note(s)) return;
             if (a_tgt) f77_starg[s] = 1;
             if (a_out) f77_sintout[s] = 1;
+            if (a_int) f77_sintent[s] = a_int;
             if (a_alloc) {
                 if (!f77_salloc[s]) { f77_error("an ALLOCATABLE array needs its rank, as (:) or (:,:)"); return; }
                 if (f77_sarg[s]) { f77_error("an ALLOCATABLE dummy argument is not supported"); return; }
@@ -11568,9 +11633,39 @@ static int f77_do_operand(int vty, int ac, int *v, int *hi, int *nonint) {
 /* A DO variable is not changed inside its loop (F77 11.10.5, F90
  * 8.1.4.4.2): by an assignment, a READ, or another DO or implied DO.
  * (Through an argument or COMMON it is not seen.) */
+static int f77_dt_anyptr(int dt) {
+    int c;
+    for (c = f77_dt_c0[dt]; c < f77_dt_c0[dt] + f77_dt_nc[dt]; c++)
+        if (f77_dc_ptr[c] == 1 || (f77_dc_dt[c] >= 0 && f77_dc_dt[c] != dt && f77_dt_anyptr(f77_dc_dt[c]))) return 1;
+    return 0;
+}
+
+/* Is s a dummy its unit may not define: INTENT(IN) (F90 5.1.2.3), and no
+ * POINTER, nor a structure through whose POINTER component a target may
+ * be defined? */
+static int f77_is_intent_in(int s) {
+    return f77_sarg[s] && f77_sintent[s] == 1 && !f77_sptr[s] &&
+           !(f77_sty[s] == TY_DERIVED && f77_sdt[s] >= 0 && f77_dt_anyptr(f77_sdt[s]));
+}
+
+/* A variable about to be defined: an INTENT(IN) dummy is not, nor, in a
+ * PURE procedure, one in COMMON or of a host or module (F95 12.6); nor a
+ * DO variable in its loop. */
 static void f77_do_var_chk(int s) {
     int k;
-    char m[96];
+    char m[F77_MAX_NAME + 96];
+    f77_use_chk(s);
+    if (f77_inline_depth == 0 && f77_is_intent_in(s)) {
+        sprintf(m, "%s is INTENT(IN): its procedure cannot change it", f77_sname[s]);
+        f77_error(m);
+        return;
+    }
+    if (f77_inline_depth == 0 && f77_cur_unit >= 0 && f77_upure[f77_cur_unit] && !f77_sarg[s] && s != f77_result_sym &&
+        (f77_scom[s] || f77_sassoc[s] || f77_shost[s])) {
+        sprintf(m, "a PURE procedure cannot change %s, which is not its own", f77_sname[s]);
+        f77_error(m);
+        return;
+    }
     for (k = f77_ctl_base; k < ctl_n; k++)
         if (ctl_kind[k] == F77_CTL_DO && ctl_var[k] == s) {
             sprintf(m, "%s cannot be changed inside the DO loop it controls", f77_sname[s]);
@@ -13750,13 +13845,88 @@ static int f77_generic_pick_kw(int g, int *tys, char kws[][F77_MAX_NAME], int n)
     return -1;
 }
 
+/* Dummy q of the scan as f77_me_argty holds one, *dt its derived type;
+ * a type its text does not settle is -1 in the low bits (15). */
+static int f77_famd_argty(int q, int *dt) {
+    int ty; int rk; char *t; char *p;
+    *dt = -1;
+    ty = -1;
+    t = f77_famd_tytext[q];
+    if (t) {
+        /* REAL(WP): a name of the callee's scope, not this one's */
+        p = strchr(t, '(');
+        if (strncmp(t, "TYPE(", 5) != 0 && strncmp(t, "CHARACTER", 9) != 0 && p &&
+            !(lx_isdigit(p[1]) || (strncmp(p + 1, "KIND=", 5) == 0 && lx_isdigit(p[6])))) ty = -1;
+        else ty = f77_gty(f77_tytext_ty(t, dt), strncmp(t, "LOGICAL", 7) == 0);
+    }
+    if (ty < 0) ty = 15;
+    rk = f77_famd_as[q] > 0 ? f77_famd_as[q] : f77_famd_rank[q];
+    return ty + (f77_famd_as[q] > 0 ? 256 * rk : 0) + 4096 * rk + (f77_famd_ptr[q] ? F77_ARG_PTR : 0)
+           + (f77_famd_int[q] == 1 ? F77_ARG_IN : f77_famd_int[q] ? F77_ARG_OUT : 0);
+}
+
+/* The actuals of a reference whose interface is explicit against its
+ * dummies (F90 12.4.1): dummy j has actual slot[j], or none.  Types,
+ * ranks, and that what an INTENT(OUT) or (INOUT) one defines is a
+ * variable that may be.  What is not known of either side is let by. */
+static int f77_actuals_match(int u, int e, char *nm, char names[][F77_MAX_NAME], int nd, int *slot,
+                             int *tys, int *dts, int *defs, int *aas, int el) {
+    int j; int q; int i; int want; int wdt; int ty; int rk; int ark; int elem;
+    char m[F77_MAX_NAME * 2 + 120];
+    elem = el || (u >= 0 ? f77_uelem[u] : f77_me_elem[e]);
+    q = -1;
+    for (j = 0; j < nd; j++) {
+        if (u >= 0) {
+            for (q = q + 1; q < f77_nfamd && f77_famd_unit[q] != u; q++) ;
+            if (q >= f77_nfamd) return 1;
+            want = f77_famd_argty(q, &wdt);
+        } else { want = f77_me_argty[e][j]; wdt = f77_me_argdt[e][j]; }
+        i = slot[j];
+        if (i < 0 || tys[i] < 0) continue;              /* absent, or a procedure */
+        ty = want & F77_ARG_TY;
+        if ((ty & 15) != 15 && ty != (tys[i] & F77_ARG_TY)) {
+            sprintf(m, "the argument %s of %s is %s, not %s", names[j], nm,
+                    f77_tyname(ty & 15, (ty & F77_ARG_LOG) != 0), f77_tyname(tys[i] & 15, (tys[i] & F77_ARG_LOG) != 0));
+            f77_error(m);
+            return 0;
+        }
+        if (ty == TY_DERIVED && wdt >= 0 && dts[i] >= 0 && wdt != dts[i] &&
+            !((f77_dt_seq[wdt] & 1) && (f77_dt_seq[dts[i]] & 1) && strcmp(f77_dt_name[wdt], f77_dt_name[dts[i]]) == 0)) {
+            sprintf(m, "the argument %s of %s is of the type %s, not %s", names[j], nm, f77_dt_name[wdt], f77_dt_name[dts[i]]);
+            f77_error(m);
+            return 0;
+        }
+        rk = (want >> 12) & 15;
+        ark = (tys[i] >> 12) & 15;
+        if (!elem && rk == 0 && ark > 0) {
+            sprintf(m, "the argument %s of %s is a scalar, not an array", names[j], nm);
+            f77_error(m);
+            return 0;
+        }
+        /* a CHARACTER scalar stands for an array's characters */
+        if (rk > 0 && !((want >> 8) & 15) && !(want & F77_ARG_PTR) && ark == 0 && ty != TY_CHAR &&
+            defs[i] >= 0 && !(defs[i] & F77_DEF_ELEM)) {
+            sprintf(m, "the argument %s of %s is an array, not a scalar", names[j], nm);
+            f77_error(m);
+            return 0;
+        }
+        if ((want & F77_ARG_OUT) && !(want & F77_ARG_PTR) && (defs[i] == 0 || (defs[i] > 0 && (defs[i] & F77_DEF_IN)))) {
+            sprintf(m, defs[i] ? "the argument %s of %s may be changed there: its actual cannot be INTENT(IN)"
+                               : "the argument %s of %s may be changed there: its actual must be a variable", names[j], nm);
+            f77_error(m);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* Keyword actuals and absent OPTIONAL dummies (Fortran 90 12.4.1): the
  * actuals of a call to unit u or module procedure e put in their dummies'
  * order -- positional ones first, then by keyword -- and each absent
  * OPTIONAL dummy given a null address (and a CHARACTER one a length of
  * 0 among the hidden ones), marked absent (aas -2).  0 on error, said. */
 static int f77_actuals_order(int u, int e, char *nm, int *addrs, int *lens, int *tys, int *aas,
-                             char kws[][F77_MAX_NAME], int *pn, int *pss) {
+                             char kws[][F77_MAX_NAME], int *pn, int *pss, int *dts, int *defs, int el) {
     static char names[F77_MAX_ACTUALS][F77_MAX_NAME];
     int opt[F77_MAX_ACTUALS]; int isch[F77_MAX_ACTUALS]; int slot[F77_MAX_ACTUALS];
     int na[F77_MAX_ACTUALS]; int nl[F77_MAX_ACTUALS]; int nt[F77_MAX_ACTUALS]; int nz[F77_MAX_ACTUALS]; int np[F77_MAX_ACTUALS];
@@ -13777,11 +13947,24 @@ static int f77_actuals_order(int u, int e, char *nm, int *addrs, int *lens, int 
             f77_error(m);
             return 0;
         }
+        for (j = 0; j < nd; j++) if (opt[j]) {
+            /* F90 12.3.1.1: without one an absent actual is not told */
+            sprintf(m, "%s has an OPTIONAL dummy argument: it needs an explicit interface", nm);
+            f77_error(m);
+            return 0;
+        }
         return 1;
     }
     anyopt = 0;
     for (j = 0; j < nd; j++) if (opt[j]) anyopt = 1;
-    if (!anykw && (n == nd || !anyopt)) return 1;       /* in order, all there (or F77's own business) */
+    for (j = 0; j < nd; j++) slot[j] = j;
+    if (e >= 0) {
+        /* more than its signature holds, or an alternate return among
+         * them: not told apart, as before */
+        if (f77_me_nargs[e] > 16) return 1;
+        for (j = 0; j < nd; j++) if (f77_me_argty[e][j] == -1) return 1;
+    }
+    if (!anykw && n == nd) return f77_actuals_match(u, e, nm, names, nd, slot, tys, dts, defs, aas, el);
     if (n > nd) { sprintf(m, "%s takes %d arguments, not %d", nm, nd, n); f77_error(m); return 0; }
     for (j = 0; j < nd; j++) slot[j] = -1;
     for (i = 0; i < n; i++) {
@@ -13807,6 +13990,7 @@ static int f77_actuals_order(int u, int e, char *nm, int *addrs, int *lens, int 
         nz[j] = -2;
         np[j] = -1;
     }
+    if (!f77_actuals_match(u, e, nm, names, nd, slot, tys, dts, defs, aas, el)) return 0;
     for (j = 0; j < nd; j++) { addrs[j] = na[j]; lens[j] = nl[j]; tys[j] = nt[j]; aas[j] = nz[j]; pss[j] = np[j]; }
     *pn = nd;
     return 1;
@@ -15688,6 +15872,10 @@ static int f77_actual_value(void) {
     /* TRIM(S) and (S) are S's own characters, where they are */
     alias = lx_t == T_LP || (lx_t == T_NAME && strcmp(lex_name, "TRIM") == 0);
     v = f77_expr();
+    /* a reference in it had actuals of its own: CALL P(F(A(1:3:2)))
+     * passed P the section */
+    f77_act_aa = -1;
+    f77_act_pslot = -1;
     vty = ex_ty;
     vhi = ex_hi;
     f77_act_ty = f77_gty(vty, ex_log);
@@ -15714,7 +15902,7 @@ static int f77_actual_value(void) {
     return tmp;
 }
 
-static int f77_actual_addr(void) {
+static int f77_actual_addr1(int *def) {
     int s;
     int named;
     int v;
@@ -15783,6 +15971,9 @@ static int f77_actual_addr(void) {
          * path: without it the leading NAME would be taken as the whole
          * actual, N's address passed, and `-K+1` left unconsumed. */
         s = f77_sym(lex_name);
+        f77_use_chk(s);
+        *def = f77_shidden[s] ? -1 : f77_sparam[s] || f77_sparr[s] ? 0
+             : F77_DEF_VAR + (f77_is_intent_in(s) && f77_inline_depth == 0 ? F77_DEF_IN : 0);
         /* A PARAMETER is a named constant, not a variable.  Passing
          * its leftover alloca would hand the callee garbage; fall
          * through and evaluate into a temp, like N+0 already does. */
@@ -15795,6 +15986,9 @@ static int f77_actual_addr(void) {
             named = 1;
             if (f77_sptr[s] && f77_srank[s] == 0 && f77_sty[s] == TY_DERIVED && f77_desig_follows()) s = f77_ptr_deref(s);
             if (f77_sty[s] == TY_DERIVED && f77_desig_follows()) s = f77_dt_desig(s);
+            f77_act_aa = -1;
+            f77_act_pslot = -1;
+            f77_act_len = -1;
             if (f77_sptr[s]) {
                 if (lx_t == T_COMMA || lx_t == T_RP) { f77_act_pslot = f77_ptr_slot(s); f77_sstored[s] = 1; }
                 if (f77_srank[s] == 0) s = f77_ptr_deref(s);
@@ -15827,6 +16021,9 @@ static int f77_actual_addr(void) {
             f77_char_whole_ok = 0;
             f77_act_len = ex_len;
             f77_act_ty = TY_CHAR;
+            f77_act_dt = -1;
+            f77_act_aa = -1;
+            if (lx_t != T_COMMA && lx_t != T_RP) f77_act_pslot = -1;
             if (f77_srank[s] == 0) f77_sstored[s] = 1;
             return v;
         }
@@ -15840,11 +16037,18 @@ static int f77_actual_addr(void) {
                 f77_act_dt = f77_sty[s] == TY_DERIVED ? f77_sdt[s] : -1;
                 return v;
             }
+            if (f77_sarg[s] && f77_sexternal[s]) { *def = -1; return f77_sval[s]; }   /* a dummy procedure, passed on */
             f77_act_dt = f77_sty[s] == TY_DERIVED ? f77_sdt[s] : -1;
             if (lx_t == T_LP && f77_srank[s] > 0) {
                 f77_tok();
-                f77_act_ty = f77_sym_gty(s);
-                return f77_subscript_addr(s);
+                if (*def > 0) *def |= F77_DEF_ELEM;
+                v = f77_subscript_addr(s);
+                f77_act_ty = f77_sym_gty(s);          /* after its subscripts' own actuals */
+                f77_act_dt = f77_sty[s] == TY_DERIVED ? f77_sdt[s] : -1;
+                f77_act_len = -1;
+                f77_act_aa = -1;
+                f77_act_pslot = -1;
+                return v;
             }
             f77_act_ty = f77_sym_gty(s) + (f77_srank[s] > 0 ? 16 : 0) + 4096 * f77_srank[s];
             if (f77_srank[s] > 0) f77_act_aa = f77_aa_new(s);
@@ -15867,7 +16071,16 @@ static int f77_actual_addr(void) {
         }
     }
 
+    *def = 0;
     return f77_actual_value();
+}
+
+static int f77_actual_addr(void) {
+    int def; int v;
+    def = -1;
+    v = f77_actual_addr1(&def);
+    f77_act_def = def;                  /* after any actuals of its own */
+    return v;
 }
 
 /* Is a CALL of nm the intrinsic MVBITS's?  Not when a unit of the file,
@@ -15918,9 +16131,12 @@ static int f77_actual(int el) {
     s = f77_aex_first(from, to, &at);
     if (s < 0) return f77_actual_addr();
     f77_act_ty = -1; f77_act_dt = -1; f77_act_aa = -1; f77_act_pslot = -1;
-    if (at != from || !f77_text_is_operand(s, from, to)) return f77_actual_value();
+    if (at != from || !f77_text_is_operand(s, from, to)) { v = f77_actual_value(); f77_act_def = 0; return v; }
     f77_tok();
     v = f77_aex_elem_addr(s, lx_t != T_LP);
+    f77_act_def = -1;
+    f77_act_aa = -1;
+    f77_act_pslot = -1;
     f77_act_ty = f77_sym_gty(s);
     f77_act_dt = f77_sty[s] == TY_DERIVED ? f77_sdt[s] : -1;
     f77_act_len = f77_sty[s] == TY_CHAR ? f77_char_lenv(s, &clen) : -1;
@@ -16024,11 +16240,11 @@ static int f77_bind_actual(char *nm, int addr) {
     f77_slenx[s] = 0;
     f77_slink[s] = NULL;
     f77_sme[s] = -1;
-    f77_sassoc[s] = 0;
+    f77_sassoc[s] = 0; f77_suse[s] = 0;
     f77_sopt[s] = 0;
     f77_sptr[s] = 0;
     f77_starg[s] = 0;
-    f77_scalc[s] = 0; f77_sintout[s] = 0; f77_sdeclared[s] = 0; f77_sparr[s] = 0;
+    f77_scalc[s] = 0; f77_sintout[s] = 0; f77_sintent[s] = 0; f77_sdeclared[s] = 0; f77_sparr[s] = 0;
     f77_shost[s] = 0;
     f77_sdt[s] = -1;
     f77_salloc[s] = 0;
@@ -16301,6 +16517,7 @@ static void f77_stmt_call1(int skip) {
     int lens[F77_MAX_ACTUALS];
     int tys[F77_MAX_ACTUALS];
     int dts[F77_MAX_ACTUALS];
+    int defs[F77_MAX_ACTUALS];
     char kws[F77_MAX_ACTUALS][F77_MAX_NAME];
             int pss[F77_MAX_ACTUALS];
     int aas[F77_MAX_ACTUALS];
@@ -16345,7 +16562,7 @@ static void f77_stmt_call1(int skip) {
                 if (nargs < F77_MAX_ACTUALS) {
                     f77_kw_take(kws[nargs]);
                     addrs[nargs] = f77_actual(el); lens[nargs] = f77_act_len; tys[nargs] = f77_act_ty; aas[nargs] = f77_act_aa; pss[nargs] = f77_act_pslot;
-                    dts[nargs] = f77_act_dt;
+                    dts[nargs] = f77_act_dt; defs[nargs] = f77_act_def;
                 }
                 else f77_actual(el);
                 nargs = nargs + 1;
@@ -16370,8 +16587,11 @@ static void f77_stmt_call1(int skip) {
                 fe = f77_sme[ds];
                 if (f77_me_kind[fe] == F77_ME_GENERIC) { f77_gp_dts = dts; fe = f77_generic_pick_kw(fe, tys, kws, nargs > 64 ? 64 : nargs); f77_gp_dts = NULL; }
             }
+        } else if (f77_sme[ds] >= 0) {
+            fe = f77_sme[ds];                     /* a dummy procedure's interface body */
+            if (f77_me_pkind[fe] != F77_UNIT_SUBR) { f77_error("a FUNCTION called as a SUBROUTINE"); return; }
         }
-        if (!f77_actuals_order(fu, fe, nm, addrs, lens, tys, aas, kws, &nargs, pss)) return;
+        if (!f77_actuals_order(fu, fe, nm, addrs, lens, tys, aas, kws, &nargs, pss, dts, defs, el)) return;
         f77_actuals_final(addrs, aas, nargs, fu, fe, pss);
         {
             int hx;
@@ -16384,6 +16604,7 @@ static void f77_stmt_call1(int skip) {
     {
         int ds;
         ds = f77_sym_find(nm);
+        f77_use_chk(ds);
         if (ds >= 0 && f77_sarg[ds] && f77_srank[ds] == 0) fptr = f77_sval[ds];   /* dummy procedure */
         /* MIL-STD-1753's MVBITS(M, I, LEN, N, J), in line unless a unit
          * of the file or EXTERNAL makes it the program's: LEN bits of M
@@ -16704,6 +16925,7 @@ static int f77_host_extra(int v) {
 
 static void f77_emit_copyin(void) {
     int i;
+    f77_pure_dummies();
     /* REAL(WP) FUNCTION F: the kind the scan could not tell.  Each
      * procedure this unit contains learns its result's from the names
      * here, before anything in the unit or beside it refers to one; this
@@ -17246,10 +17468,39 @@ static int f77_internal_named(char *nm) {
     return 0;
 }
 
+/* Are entities a and b one, reached by two modules? */
+static int f77_me_same(int a, int b) {
+    if (a == b) return 1;
+    if (f77_me_kind[a] != f77_me_kind[b] || f77_me_ty[a] != f77_me_ty[b]) return 0;
+    if (f77_me_kind[a] == F77_ME_PARAM) {
+        if (f77_me_ty[a] == TY_CHAR)
+            return f77_me_ival[a] == f77_me_ival[b] && memcmp(f77_me_str[a], f77_me_str[b], f77_me_ival[a]) == 0;
+        return f77_me_ival[a] == f77_me_ival[b] && memcmp(&f77_me_d[a], &f77_me_d[b], sizeof f77_me_d[a]) == 0 &&
+               memcmp(&f77_me_d2[a], &f77_me_d2[b], sizeof f77_me_d2[a]) == 0;
+    }
+    return strcmp(f77_me_str[a], f77_me_str[b]) == 0 &&
+           (f77_me_kind[a] != F77_ME_VAR || f77_me_off[a] == f77_me_off[b]);
+}
+
+/* A reference to s: a name two modules give to two things may not be
+ * referred to (F90 11.3.2).  The last USE's had been taken. */
+static void f77_use_chk(int s) {
+    char m[F77_MAX_NAME + 60];
+    if (s < 0 || f77_suse[s] >= 0 || f77_inline_depth != 0) return;
+    sprintf(m, "%s is ambiguous: two modules used here have one", f77_sname[s]);
+    f77_error(m);
+}
+
 /* Entity e of a module under the name `local` in the current unit. */
 static void f77_me_bind(int e, char *local) {
     int s;
     if (f77_internal_named(local)) return;
+    if (f77_me_assoc == 2 && !f77_me_iface[e] &&
+        (f77_me_kind[e] == F77_ME_PARAM || f77_me_kind[e] == F77_ME_PROC || f77_me_kind[e] == F77_ME_VAR)) {
+        s = f77_sym(local);
+        if (f77_suse[s] > 0 && !f77_me_same(f77_suse[s] - 1, e)) f77_suse[s] = -1;
+        else if (f77_suse[s] == 0) f77_suse[s] = e + 1;
+    }
     if (f77_me_kind[e] == F77_ME_PARAM) {
         s = f77_sym(local);
         f77_sassoc[s] = f77_me_assoc;
@@ -18157,7 +18408,23 @@ static void f77_ib_end(void) {
     memcpy(f77_imp_log, f77_ib_ilog, sizeof f77_ib_ilog); memcpy(f77_imp_nar, f77_ib_inar, sizeof f77_ib_inar);
     f77_imp_none = f77_ib_inone; f77_imp_said = f77_ib_isaid; f77_imp_set = f77_ib_iset;
     f77_ib_in = 0;
-    if (f77_sym_find(f77_ib_name) >= 0) {
+    k = f77_sym_find(f77_ib_name);
+    if (k >= 0 && f77_sarg[k] && f77_iface_open < 0 && f77_srank[k] == 0 && f77_sme[k] < 0 && !f77_styped[k]) {
+        /* a dummy procedure's: it stays the dummy, the address called
+         * through, and its type and dummies are the body's */
+        f77_sme[k] = e;
+        f77_sexternal[k] = 1;
+        f77_styped[k] = 1;
+        if (f77_ib_kind == F77_UNIT_FUNC) {
+            f77_sty[k] = f77_me_ty[e];
+            f77_slog[k] = f77_me_log[e];
+            f77_snar[k] = 0;
+            if (f77_me_ty[e] == TY_CHAR) f77_slen[k] = f77_me_ival[e];
+            if (f77_me_ty[e] == TY_DERIVED) f77_sdt[k] = f77_me_ival[e];
+        }
+        return;
+    }
+    if (k >= 0) {
         char m[F77_MAX_NAME + 60];
         sprintf(m, "%s has an interface body: it is not declared again", f77_ib_name);
         f77_error(m);
@@ -18319,6 +18586,8 @@ static int f77_iface_stmt(void) {
 static int f77_generic_pick(int g, int *tys, int n) {
     char *p;
     int m;
+    int hit;
+    hit = -1;
     m = f77_me_home[g];
     p = f77_me_str[g];
     while (*p) {
@@ -18335,10 +18604,21 @@ static int f77_generic_pick(int g, int *tys, int n) {
             }
             if (a == n || a == 16) {
                 for (a = n; a < f77_me_nargs[e] && a < 16; a++) if (!(f77_me_argty[e][a] & F77_ARG_OPT)) break;
-                if (a >= f77_me_nargs[e] || a == 16) return e;
+                if (a >= f77_me_nargs[e] || a == 16) {
+                    /* a second one that does too (F90 14.1.2.3); one
+                     * procedure reached by two USEs is one */
+                    if (hit >= 0 && strcmp(f77_me_str[hit], f77_me_str[e]) != 0) {
+                        char msg[160];
+                        sprintf(msg, "two procedures of the generic %s take these arguments", f77_me_name[g]);
+                        f77_error(msg);
+                        return hit;
+                    }
+                    hit = e;
+                }
             }
         }
     }
+    if (hit >= 0) return hit;
     {
         char msg[160];
         sprintf(msg, "no procedure of the generic %s takes these arguments", f77_me_name[g]);
@@ -19728,6 +20008,7 @@ static int f77_io_control1(int is_read, int *unit_val, int *fmt_label) {
     if (lx_t != T_RP) { f77_error("expected ) after the control list"); return 0; }
     f77_tok();
     if (!have_unit) { f77_error("the control list needs a unit"); return 0; }
+    if (!f77_io_int) f77_pure_no(is_read ? "READ from an external file" : "WRITE to an external file");
     /* A CHARACTER unit is an internal file, and an internal file is
      * read and written only with a format (F77 12.2.5): READ('(I5)') N
      * is a format written where the unit goes. */
@@ -19913,6 +20194,7 @@ static void f77_stmt_write(int skip) {
 /* PRINT fmt, list  --  always unit 6. */
 static void f77_stmt_print(int skip) {
     int fmt_label;
+    f77_pure_no("PRINT");
     f77_scan_from(skip);
     fmt_label = f77_io_fmt_spec();
     /* blanks do not count: PRINT * 1234 is PRINT*1234, no list -- a
@@ -19944,6 +20226,7 @@ static void f77_stmt_read(int skip) {
     int fs;
     int fa;
 
+    if (skip < lx_stmt_len && lx_stmt[skip] != '(') f77_pure_no("READ from an external file");
     f77_scan_from(skip);
     f77_io_int = 0;
     f77_io_end_label = -1;
@@ -20076,6 +20359,7 @@ static void f77_stmt_open(int skip) {
     int cb;
     int r;
 
+    f77_pure_no("OPEN");
     f77_scan_from(skip);
     have_unit = 0;
     unit_val = -1;
@@ -20381,6 +20665,7 @@ static void f77_stmt_close(int skip) {
     int r;
     int a;
 
+    f77_pure_no("CLOSE");
     f77_scan_from(skip);
     have_unit = 0;
     unit_val = -1;
@@ -20456,6 +20741,7 @@ static int f77_rd_target(int *tyo);
 static void f77_stmt_position(int skip, char *what, char *fn) {
     int unit_val;
     char m[F77_MAX_NAME + 64];
+    f77_pure_no(what);
     f77_scan_from(skip);
     if (lx_t == T_LP) {
         unit_val = -1;
@@ -20578,11 +20864,11 @@ static int f77_dt_temp_comp(int c, int addr) {
     f77_sval[t] = addr;
     f77_shi[t] = -1; f77_scom[t] = 0; f77_ssaved[t] = 0; f77_sgidx[t] = -1; f77_sgoff[t] = 0;
     f77_sparam[t] = 0; f77_styped[t] = 1; f77_sstored[t] = 1;   /* never read-only: other names reach it */
-    f77_sexternal[t] = 0; f77_sauto[t] = 0; f77_slenx[t] = 0; f77_slink[t] = NULL; f77_sme[t] = -1; f77_sassoc[t] = 0;
+    f77_sexternal[t] = 0; f77_sauto[t] = 0; f77_slenx[t] = 0; f77_slink[t] = NULL; f77_sme[t] = -1; f77_sassoc[t] = 0; f77_suse[t] = 0;
     f77_sopt[t] = 0; f77_shost[t] = 0; f77_salloc[t] = 0; f77_sashape[t] = 0; f77_shidden[t] = 0;
     f77_sassz[t] = 0; f77_sintrinsic[t] = 0; f77_spstr[t] = -1;
     f77_sptr[t] = f77_dc_ptr[c] != 0; f77_starg[t] = 0;
-    f77_scalc[t] = f77_dc_ptr[c] == 2; f77_sintout[t] = 0; f77_sdeclared[t] = 0; f77_sparr[t] = 0;
+    f77_scalc[t] = f77_dc_ptr[c] == 2; f77_sintout[t] = 0; f77_sintent[t] = 0; f77_sdeclared[t] = 0; f77_sparr[t] = 0;
     if (f77_dc_ptr[c] && f77_dc_rank[c] > 0) f77_sashape[t] = 1;     /* a pointer array: its descriptor */
     /* a slot or descriptor of its own address, even at offset 0: the
      * guard (f77_desc_guard) reads every use of it, and the structure's
@@ -20609,7 +20895,7 @@ static int f77_alias_at(int s, int addr) {
     f77_sval[t] = addr;
     f77_shi[t] = -1; f77_scom[t] = 0; f77_ssaved[t] = 0; f77_sgidx[t] = -1; f77_sgoff[t] = 0;
     f77_sparam[t] = 0; f77_styped[t] = 1; f77_sstored[t] = 1;
-    f77_sexternal[t] = 0; f77_sauto[t] = 0; f77_slenx[t] = 0; f77_slink[t] = NULL; f77_sme[t] = -1; f77_sassoc[t] = 0;
+    f77_sexternal[t] = 0; f77_sauto[t] = 0; f77_slenx[t] = 0; f77_slink[t] = NULL; f77_sme[t] = -1; f77_sassoc[t] = 0; f77_suse[t] = 0;
     f77_sopt[t] = 0; f77_shost[t] = 0; f77_salloc[t] = 0; f77_sashape[t] = 0; f77_shidden[t] = 0;
     f77_sassz[t] = 0; f77_sintrinsic[t] = 0; f77_spstr[t] = -1; f77_sptr[t] = 0; f77_starg[t] = 0;
     return t;
@@ -22215,7 +22501,8 @@ static void f77_statement(void) {
     if ((n = f77_starts("ALLOCATE")) != 0) { f77_stmt_allocate(n, 1); goto done; }
     if ((n = f77_starts("DEALLOCATE")) != 0) { f77_stmt_allocate(n, 0); goto done; }
     if (f77_starts("CYCLE")) { f77_stmt_exit_cycle(1); goto done; }
-    if ((n = f77_starts("INQUIRE")) != 0) { f77_stmt_inquire(n); goto done; }
+    if ((n = f77_starts("INQUIRE")) != 0) {
+        f77_pure_no("INQUIRE"); f77_stmt_inquire(n); goto done; }
     if ((n = f77_starts("REWIND")) != 0) { f77_stmt_position(n, "REWIND", "f77_rewind"); goto done; }
     if ((n = f77_starts("BACKSPACE")) != 0) { f77_stmt_position(n, "BACKSPACE", "f77_backspace"); goto done; }
     if ((n = f77_starts("EQUIVALENCE")) != 0) { f77_stmt_equivalence(n); goto done; }
@@ -22258,6 +22545,7 @@ static void f77_statement(void) {
     if ((n = f77_starts("NAMELIST")) != 0) { f77_stmt_namelist(n); goto done; }
     if ((n = f77_starts("ASSIGN")) != 0) { f77_stmt_assign_label(n); goto done; }
     if ((n = f77_starts("PAUSE")) != 0) {
+        f77_pure_no("PAUSE");
         int args[2];
         f77_deleted("PAUSE");
         f77_scan_from(n);
@@ -22379,7 +22667,7 @@ static void f77_statement(void) {
     }
     if (cls == S_KEYWORD && (n = f77_starts("INTENT(")) != 0) {
         /* INTENT (IN | OUT | INOUT) [::] dummies */
-        int out;
+        int out; int in;
         f77_scan_from(n - 1);
         f77_tok();
         if (lx_t != T_NAME || (strcmp(lex_name, "IN") != 0 && strcmp(lex_name, "OUT") != 0 && strcmp(lex_name, "INOUT") != 0)) {
@@ -22387,6 +22675,7 @@ static void f77_statement(void) {
             goto done;
         }
         out = strcmp(lex_name, "OUT") == 0;
+        in = strcmp(lex_name, "IN") == 0;
         f77_tok();
         if (lx_t != T_RP) { f77_error("expected ) after INTENT"); goto done; }
         f77_tok();
@@ -22396,6 +22685,7 @@ static void f77_statement(void) {
             ts = f77_sym(lex_name);
             if (f77_inline_depth == 0 && (!f77_sarg[ts] || ts == f77_result_sym)) { f77_error("INTENT is a dummy argument's"); goto done; }
             if (out) f77_sintout[ts] = 1;
+            f77_sintent[ts] = in ? 1 : out ? 2 : 3;
             f77_tok();
             if (lx_t != T_COMMA) break;
             f77_tok();
@@ -22627,6 +22917,7 @@ static void f77_statement(void) {
     }
 
     if ((n = f77_starts("STOP")) != 0) {
+        f77_pure_no("STOP");
         int v;
         int cb;
         int r;

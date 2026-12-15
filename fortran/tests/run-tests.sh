@@ -549,6 +549,22 @@ if [ -x "$F77" ]; then
     printf 'do i = 1, 2\n  do i = 1, 3\n  end do\nend do\nend\n' > "$W/dovar3.f90"
     printf 'integer :: a(3), i\nforall (i = 1:3) a(i) = f(i)\ncontains\ninteger function f(k)\ninteger :: k\nf = k\nend function f\nend\n' > "$W/purefa.f90"
     printf 'program p\ncontains\npure integer function f(k)\ninteger, intent(in) :: k\nf = g(k)\nend function f\ninteger function g(k)\ninteger :: k\ng = k\nend function g\nend program p\n' > "$W/pureimp.f90"
+    printf 'program p\ninteger :: k\ncall s(k)\ncontains\nsubroutine s(a)\ninteger, intent(in) :: a\na = 2\nend subroutine s\nend program p\n' > "$W/intin.f90"
+    printf 'program p\ncall s(1)\ncontains\nsubroutine s(a, b)\ninteger :: a, b\nend subroutine s\nend program p\n' > "$W/argn.f90"
+    printf 'program p\ncall s(1, 2)\ncontains\nsubroutine s(a)\ninteger :: a\nend subroutine s\nend program p\n' > "$W/argn2.f90"
+    printf 'program p\ncall s(1.0)\ncontains\nsubroutine s(a)\ninteger :: a\nend subroutine s\nend program p\n' > "$W/argty.f90"
+    printf 'program p\ncall s((/ 1, 2 /))\ncontains\nsubroutine s(a)\ninteger, intent(in) :: a\nend subroutine s\nend program p\n' > "$W/argarr.f90"
+    printf 'program p\ncall s(1)\ncontains\nsubroutine s(a)\ninteger, intent(in) :: a(2)\nend subroutine s\nend program p\n' > "$W/argsca.f90"
+    printf 'program p\ncall s(5)\ncontains\nsubroutine s(a)\ninteger, intent(out) :: a\na = 1\nend subroutine s\nend program p\n' > "$W/argout.f90"
+    printf 'subroutine q(b)\ninteger, intent(in) :: b\ncall s(b)\ncontains\nsubroutine s(a)\ninteger, intent(inout) :: a\na = 1\nend subroutine s\nend subroutine q\nend\n' > "$W/arginout.f90"
+    printf 'pure integer function f(n)\ninteger, intent(in) :: n\nprint *, n\nf = n\nend function f\nend\n' > "$W/pureio.f90"
+    printf 'pure integer function f(n)\ninteger :: n\nf = n\nend function f\nend\n' > "$W/puredum.f90"
+    printf 'pure subroutine s(n)\ninteger, intent(in) :: n\ncommon /c/ k\nk = n\nend subroutine s\nend\n' > "$W/purecom.f90"
+    printf 'module m\ninterface g\nmodule procedure a, b\nend interface\ncontains\nsubroutine a(x)\ninteger :: x\nend subroutine a\nsubroutine b(y)\ninteger :: y\nend subroutine b\nend module m\nuse m\ncall g(1)\nend\n' > "$W/genamb.f90"
+    printf 'module a\ninteger :: k = 1\ncontains\nsubroutine s\nend subroutine s\nend module a\nmodule b\ninteger :: k = 2\ncontains\nsubroutine s\nend subroutine s\nend module b\nprogram p\nuse a\nuse b\nprint *, k\nend program p\n' > "$W/useamb.f90"
+    printf 'module a\ninteger :: k = 1\ncontains\nsubroutine s\nend subroutine s\nend module a\nmodule b\ninteger :: k = 2\ncontains\nsubroutine s\nend subroutine s\nend module b\nprogram p\nuse a\nuse b\ncall s\nend program p\n' > "$W/useambc.f90"
+    printf 'subroutine s(x)\nreal, optional :: x\nend subroutine s\ncall s(1.0)\nend\n' > "$W/optext.f90"
+    printf 'elemental function f(a)\nreal, intent(in) :: a(:)\nf = 1.0\nend function f\nend\n' > "$W/elemarr.f90"
     printf 'module m\ntype t\nprivate\nreal :: x\nend type t\nend module m\nuse m\ntype(t) :: v\nv%%x = 1.0\nend\n' > "$W/privcomp.f90"
     printf 'module m\ntype t\nprivate\nreal :: x\nend type t\nend module m\nuse m\ntype(t) :: v\nv = t(1.0)\nend\n' > "$W/privcon.f90"
     printf 'type t\ninteger :: i\nend type t\ntype(t) :: v\ncommon /b/ v\nend\n' > "$W/seqcom.f90"
@@ -919,6 +935,22 @@ if [ -x "$F77" ]; then
              "dovar3:line 2: I cannot be changed inside the DO loop it controls" \
              "purefa:line 2: F is not PURE: a FORALL refers only to PURE procedures" \
              "pureimp:line 5: G is not PURE: a PURE procedure refers only to PURE procedures" \
+             "intin:line 7: A is INTENT(IN): its procedure cannot change it" \
+             "argn:line 2: no actual argument for B, which is not OPTIONAL, of S" \
+             "argn2:line 2: S takes 1 arguments, not 2" \
+             "argty:line 2: the argument A of S is INTEGER, not REAL" \
+             "argarr:line 2: the argument A of S is a scalar, not an array" \
+             "argsca:line 2: the argument A of S is an array, not a scalar" \
+             "argout:line 2: the argument A of S may be changed there: its actual must be a variable" \
+             "arginout:line 3: the argument A of S may be changed there: its actual cannot be INTENT(IN)" \
+             "pureio:line 3: PRINT is not allowed in a PURE procedure" \
+             "puredum:N, a dummy argument of a PURE FUNCTION, must be INTENT(IN)" \
+             "purecom:line 4: a PURE procedure cannot change K, which is not its own" \
+             "genamb:line 14: two procedures of the generic G take these arguments" \
+             "useamb:line 16: K is ambiguous: two modules used here have one" \
+             "useambc:line 16: S is ambiguous: two modules used here have one" \
+             "optext:line 4: S has an OPTIONAL dummy argument: it needs an explicit interface" \
+             "elemarr:A, a dummy argument of an ELEMENTAL procedure, must be a scalar and no POINTER" \
              "privcomp:line 9: the components of T are PRIVATE to the module M" \
              "privcon:line 9: the components of T are PRIVATE to the module M" \
              "seqcom:line 5: V is of the type T, which needs SEQUENCE to be in COMMON" \

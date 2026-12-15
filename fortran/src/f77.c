@@ -266,6 +266,7 @@ static void f77_collect_dummies(int skip, int unit) {
             f77_famd_char[f77_nfamd] = 0;
             f77_famd_tytext[f77_nfamd] = NULL;
             f77_famd_rank[f77_nfamd] = 0;
+            f77_famd_int[f77_nfamd] = 0;
             f77_nfamd = f77_nfamd + 1;
         }
         f77_tok();
@@ -444,6 +445,24 @@ static int f77_skip_parens(int i) {
 }
 static void f77_scan_shapes(int u) {
     int i; int skip; int dattr; int dc; int alloc; int opt; int isch; int ptr; int tend;
+    if (f77_starts("INTENT(")) {
+        /* INTENT(IN) [::] names */
+        int v;
+        v = f77_starts("INTENT(IN)") ? 1 : f77_starts("INTENT(OUT)") ? 2 : 3;
+        i = f77_skip_parens(6);
+        if (i + 1 < lx_stmt_len && lx_stmt[i] == ':' && lx_stmt[i + 1] == ':') i = i + 2;
+        while (i < lx_stmt_len) {
+            char nm[F77_MAX_NAME];
+            int n; int q;
+            n = 0;
+            while (i < lx_stmt_len && lx_stmt[i] != ',') { if (n < F77_MAX_NAME - 1) nm[n++] = lx_stmt[i]; i++; }
+            nm[n] = 0;
+            for (q = 0; q < f77_nfamd; q++)
+                if (f77_famd_unit[q] == u && strcmp(f77_famd_name[q], nm) == 0) f77_famd_int[q] = v;
+            i++;
+        }
+        return;
+    }
     if (f77_starts("OPTIONAL") || f77_starts("POINTER")) {
         /* OPTIONAL [::] names: the dummies a caller may leave out;
          * POINTER [::] names: those whose slots it passes */
@@ -534,6 +553,9 @@ static void f77_scan_shapes(int u) {
             if (opt) { f77_famd_opt[q] = 1; f77_unosplice[u] = 1; }
             if (ptr) { f77_famd_ptr[q] = 1; f77_unosplice[u] = 1; }
             if (isch) f77_famd_char[q] = 1;
+            if (f77_has_attr("INTENT(IN)")) f77_famd_int[q] = 1;
+            else if (f77_has_attr("INTENT(OUT)")) f77_famd_int[q] = 2;
+            else if (f77_has_attr("INTENT(INOUT)")) f77_famd_int[q] = 3;
             if (rs > 0) f77_famd_rank[q] = rs;
             if (tend > 0 && !f77_famd_tytext[q]) {
                 f77_famd_tytext[q] = (char *)malloc((size_t)tend + 1);
