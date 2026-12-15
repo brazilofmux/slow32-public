@@ -526,13 +526,27 @@ static int f77_aty(int ty) { return ty == TY_CPLX ? TY_FLOAT : ty == TY_DCPLX ? 
 
 /* A length after a type, *n (an extension, as fort370 reads it): REAL*8
  * is DOUBLE PRECISION and REAL*4 takes it back, COMPLEX*16 is DOUBLE
- * COMPLEX and COMPLEX*8 takes it back; any other is the type itself
- * (INTEGER*2 and LOGICAL*1 get a fullword still).  `say` is unused since
- * COMPLEX*16 stopped being refused. */
-static int f77_lenty(int ty, int n, int say) {
-    (void)say;
-    if ((ty == TY_FLOAT || ty == TY_DOUBLE) && (n == 4 || n == 8)) return n == 8 ? TY_DOUBLE : TY_FLOAT;
-    if ((ty == TY_CPLX || ty == TY_DCPLX) && (n == 8 || n == 16)) return n == 16 ? TY_DCPLX : TY_CPLX;
+ * COMPLEX and COMPLEX*8 takes it back, INTEGER*2 and LOGICAL*1 are
+ * narrow (f77_lennar) and INTEGER*4 and LOGICAL*4 the types themselves.
+ * Any other length is refused when `say`: INTEGER*8 and REAL*16 were
+ * taken without a word as INTEGER and REAL. */
+static int f77_lenty(int ty, int n, int lg, int say) {
+    int ok;
+    if (ty == TY_INT) ok = n == 4 || n == (lg ? 1 : 2);
+    else if (ty == TY_FLOAT || ty == TY_DOUBLE) ok = n == 4 || n == 8;
+    else if (ty == TY_CPLX || ty == TY_DCPLX) ok = n == 8 || n == 16;
+    else ok = 1;
+    if (!ok) {
+        if (say) {
+            char m[80];
+            sprintf(m, "%s*%d is not supported",
+                    ty == TY_INT ? (lg ? "LOGICAL" : "INTEGER") : ty == TY_FLOAT || ty == TY_DOUBLE ? "REAL" : "COMPLEX", n);
+            f77_error(m);
+        }
+        return ty;
+    }
+    if (ty == TY_FLOAT || ty == TY_DOUBLE) return n == 8 ? TY_DOUBLE : TY_FLOAT;
+    if (ty == TY_CPLX || ty == TY_DCPLX) return n == 16 ? TY_DCPLX : TY_CPLX;
     return ty;
 }
 static int f77_ispair(int ty) { return ty == TY_DOUBLE || ty == TY_CPLX; }
@@ -9118,7 +9132,7 @@ static void f77_stmt_decl(int ty, int skip) {
             f77_tok();
             clen = f77_char_len();
         } else if (f77_star_len(&n)) {
-            ty = f77_lenty(ty, n, 1);
+            ty = f77_lenty(ty, n, f77_decl_log, 1);
             tnar = f77_lennar(ty, n, f77_decl_log);
         }
         if (lx_t == T_COMMA && !has_dc) f77_tok();       /* CHARACTER*10, A, B */
@@ -9242,7 +9256,7 @@ static void f77_stmt_decl(int ty, int skip) {
                 f77_tok();
                 f77_slen[s] = f77_char_len();
             } else if (f77_star_len(&n)) {
-                f77_sty[s] = f77_lenty(f77_sty[s], n, 1);
+                f77_sty[s] = f77_lenty(f77_sty[s], n, f77_slog[s], 1);
                 f77_snar[s] = f77_lennar(f77_sty[s], n, f77_slog[s]);
             }
             if (lx_t == T_LP) f77_parse_dims(s);
@@ -9588,7 +9602,7 @@ static void f77_stmt_implicit(int skip) {
         if (lx_t == T_STAR) {
             int n;
             if (ty == TY_CHAR) { f77_tok(); clen = f77_char_len(); }
-            else if (f77_star_len(&n)) { ty = f77_lenty(ty, n, 1); nar = f77_lennar(ty, n, lg); }
+            else if (f77_star_len(&n)) { ty = f77_lenty(ty, n, lg, 1); nar = f77_lennar(ty, n, lg); }
         }
         if (clen < 0) { f77_error("IMPLICIT CHARACTER*(*) is not allowed"); return; }
         if (lx_t != T_LP) { f77_error("IMPLICIT needs (letter-ranges)"); return; }
@@ -10143,6 +10157,7 @@ static int f77_bitconst(const char *d, int n, int base) {
         else if (c >= 'a' && c <= 'f') x = c - 'a' + 10;
         else return 0;
         if (x >= base) return 0;
+        if (v > (~0ULL - (unsigned long long)x) / (unsigned long long)base) return 0;   /* past 64 bits */
         v = v * (unsigned long long)base + (unsigned long long)x;
     }
     f77_cx_ty = TY_HEXC;
@@ -10189,10 +10204,11 @@ static void f77_data_const(void) {
         char nm[F77_MAX_NAME];
         strcpy(nm, lex_name);
         f77_tok();
-        if (nm[1] == 0 && (nm[0] == 'Z' || nm[0] == 'O') && lx_t == T_SCON) {
-            if (neg) { f77_error("a sign cannot precede a hexadecimal or octal constant"); neg = 0; }
-            if (!f77_bitconst(lex_strpool + lex_str_off[lex_sidx], lex_slen, nm[0] == 'Z' ? 16 : 8))
-                f77_error(nm[0] == 'Z' ? "bad hexadecimal constant" : "bad octal constant");
+        if (nm[1] == 0 && (nm[0] == 'Z' || nm[0] == 'O' || nm[0] == 'B') && lx_t == T_SCON) {
+            /* Z'..' and O'..' (MIL-STD-1753), B'..' (F90 5.2.9) */
+            if (neg) { f77_error("a sign cannot precede a binary, octal or hexadecimal constant"); neg = 0; }
+            if (!f77_bitconst(lex_strpool + lex_str_off[lex_sidx], lex_slen, nm[0] == 'Z' ? 16 : nm[0] == 'O' ? 8 : 2))
+                f77_error(nm[0] == 'Z' ? "bad hexadecimal constant" : nm[0] == 'O' ? "bad octal constant" : "bad binary constant");
             f77_tok();
             return;
         }
@@ -12363,7 +12379,7 @@ static int f77_function_kw_end(int *ty_out) {
         ln = 0;
         off = off + 1;
         while (off < lx_stmt_len && lx_isdigit(lx_stmt[off])) { ln = ln * 10 + (lx_stmt[off] - '0'); off = off + 1; }
-        ty = f77_lenty(ty, ln, 0);
+        ty = f77_lenty(ty, ln, f77_hdr_log, 0);
         f77_hdr_len = ln;
     }
     fn = f77_kw_at(off, "FUNCTION");
@@ -12393,7 +12409,7 @@ static int f77_function_kw_end(int *ty_out) {
         while (k < lx_stmt_len && lx_isdigit(lx_stmt[k])) { ln = ln * 10 + (lx_stmt[k] - '0'); k = k + 1; }
         if (k >= lx_stmt_len || lx_stmt[k] != '(' || f77_match_paren(k) != lx_stmt_len) return -1;
         if (ty == TY_CHAR) f77_hdr_clen = ln;
-        else if (f77_hdr_len == 0) { ty = f77_lenty(ty, ln, 0); f77_hdr_len = ln; }
+        else if (f77_hdr_len == 0) { ty = f77_lenty(ty, ln, f77_hdr_log, 0); f77_hdr_len = ln; }
         *ty_out = ty;
         return fn;
     }
@@ -22017,6 +22033,15 @@ static void f77_statement(void) {
         int r;
         f77_scan_from(n);
         v = (lx_t == T_ICON) ? f77_iconst(lex_ival) : f77_iconst(0);
+        /* STOP 'text': the text on standard error, as PAUSE writes its
+         * own (F77 11.12: it is to be accessible); it was dropped.
+         * STOP n says its n in the exit status. */
+        if (lx_t == T_SCON && f77_cur_blk_live) {
+            int args[2];
+            args[0] = hi_emit(HI_SADDR, HL_ADDR_TY, -1, -1, lex_sidx, NULL);
+            args[1] = f77_iconst(lex_slen);
+            f77_call_i("f77_stop", 2, args);
+        }
         if (lx_t == T_ICON || lx_t == T_SCON) f77_tok();   /* STOP n, STOP 'text' */
         if (f77_cur_blk_live) {
             /* Process exit, not a function return -- STOP in a

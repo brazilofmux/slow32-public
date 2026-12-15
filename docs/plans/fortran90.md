@@ -460,7 +460,8 @@ anything computed from one -- S + S, ABS(S), (/ S, S /) -- is an INTEGER.
 gfortran keeps kind 2 where every operand has it.
 
 Processor-dependent and left different from gfortran: the layout of
-NAMELIST output, the unit STOP's message goes to.
+NAMELIST output.  (`STOP 'text'` wrote nothing until 2026-12-14; it now
+writes `STOP text` to standard error, as gfortran does.)
 
 Where gfortran departs from the standard and f77 does not, the tests pin
 f77's output (`<name>.expected`) instead of asking the oracle:

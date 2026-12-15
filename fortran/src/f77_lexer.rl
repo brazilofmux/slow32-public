@@ -83,7 +83,11 @@ static char *lx_rte;
 static void f77_name_tok(char *ts, char *te) {
     int n;
     n = (int)(te - ts);
-    if (n > F77_MAX_NAME - 1) n = F77_MAX_NAME - 1;
+    /* Cut to 63, two long names that differ past there were one name */
+    if (n > F77_MAX_NAME - 1) {
+        f77_error("a name longer than 63 characters is not supported");
+        n = F77_MAX_NAME - 1;
+    }
     memcpy(lex_name, ts, n);
     lex_name[n] = 0;
     lex_namelen = n;

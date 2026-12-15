@@ -598,6 +598,17 @@ if [ -x "$F77" ]; then
     printf "      X = 1.0\n      EXTERNAL F\n      END\n" > "$W/lateext.f"
     printf "      X = 1.0\n      INTRINSIC SIN\n      END\n" > "$W/lateintr.f"
     printf "      N = 0\n      GO TO 10\n      DO 20 I = 1, 3\n   10 N = N + 1\n   20 CONTINUE\n      END\n" > "$W/dojumpin.f"
+    # lengths with no type behind them were the default type, without a word
+    printf "      INTEGER*8 N\n      N = 1\n      END\n" > "$W/len8.f"
+    printf "      REAL X*16\n      X = 1\n      END\n" > "$W/len16.f"
+    printf "      LOGICAL*2 L\n      END\n" > "$W/lenlog2.f"
+    printf "      IMPLICIT INTEGER*8 (A-Z)\n      END\n" > "$W/lenimp.f"
+    printf "      INTEGER*8 FUNCTION F(I)\n      F = I\n      END\n" > "$W/lenfn8.f"
+    printf "      FUNCTION F*8(I)\n      F = I\n      END\n" > "$W/lenfnbare.f"
+    # past 63 characters two names were one
+    printf "integer :: n%s\nend\n" "$(printf 'x%.0s' $(seq 63))" > "$W/longname.f90"
+    printf "      DATA M /B'102'/\n      END\n" > "$W/badbin.f"
+    printf "      DATA M /Z'11112222333344445'/\n      END\n" > "$W/hex65.f"
     printf "      I = 1\n      J = 2\n      K = 3\n" > "$W/incok.inc"
     for c in "noend:line 3: PROGRAM statement inside a subprogram: the END before it is missing" \
              "twomain:line 3: more than one main program" \
@@ -851,7 +862,7 @@ if [ -x "$F77" ]; then
              "sublen:line 2: substring outside its string" \
              "subrev:line 3: substring outside its string" \
              "bozdig:line 2: bad hexadecimal constant" \
-             "bozneg:line 2: a sign cannot precede a hexadecimal or octal constant" \
+             "bozneg:line 2: a sign cannot precede a binary, octal or hexadecimal constant" \
              "bozcx:a hexadecimal or octal constant cannot initialize a COMPLEX item" \
              "bitty:line 1: IAND needs INTEGER arguments" \
              "bitnarg:line 1: wrong number of arguments to a bit intrinsic" \
@@ -927,6 +938,15 @@ if [ -x "$F77" ]; then
              "lateext:line 2: EXTERNAL after the first executable statement" \
              "lateintr:line 2: INTRINSIC after the first executable statement" \
              "dojumpin:line 4: a jump from before a DO loop into its range" \
+             "len8:line 1: INTEGER*8 is not supported" \
+             "len16:line 1: REAL*16 is not supported" \
+             "lenlog2:line 1: LOGICAL*2 is not supported" \
+             "lenimp:line 1: INTEGER*8 is not supported" \
+             "lenfn8:line 1: INTEGER*8 is not supported" \
+             "lenfnbare:line 1: a length after the name of a FUNCTION with no type is not supported" \
+             "longname:line 1: a name longer than 63 characters is not supported" \
+             "badbin:line 1: bad binary constant" \
+             "hex65:line 1: bad hexadecimal constant" \
              "incafter:f77: line 3: statement label 99 is referred to but never defined"; do
         b="${c%%:*}"; msg="${c#*:}"
         f="$W/$b.f"; for e in F f90; do [ -f "$W/$b.$e" ] && f="$W/$b.$e"; done

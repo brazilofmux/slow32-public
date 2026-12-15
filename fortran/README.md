@@ -23,7 +23,7 @@ spellings (`'name'`, `(name)`, bare), nested eight deep, the text a
 file beside the source or in the current directory, as written or in
 lower case, with or without `.f`, `.for` or `.inc`; the bit functions
 IAND, IOR, IEOR, NOT, ISHFT, ISHFTC, IBITS, BTEST, IBSET, IBCLR and
-MVBITS, in line; and `Z'..'`/`O'..'` constants in DATA for INTEGER,
+MVBITS, in line; and `Z'..'`/`O'..'` constants (and Fortran 90's `B'..'`) in DATA for INTEGER,
 LOGICAL, REAL and DOUBLE PRECISION items.  fort370's IBM extensions
 (DEFINE FILE, `u'r`, FIND, PUNCH, unquoted `Z1F`) are not taken.
 

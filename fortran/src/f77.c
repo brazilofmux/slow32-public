@@ -922,7 +922,9 @@ static void f77_scan_units(void) {
             if (rty >= 0) {
                 /* the header is classified many times; its length is
                  * reported once, here */
-                if (f77_hdr_len > 0) (void)f77_lenty(rty, f77_hdr_len, 1);
+                if (f77_hdr_len > 0 && f77_starts("FUNCTION"))
+                    f77_error("a length after the name of a FUNCTION with no type is not supported");
+                else if (f77_hdr_len > 0) (void)f77_lenty(rty, f77_hdr_len, f77_hdr_log, 1);
                 f77_ukind[f77_nunit] = F77_UNIT_FUNC;
                 /* Bare FUNCTION uses the I-N rule; a later type
                  * statement of the function name overrides it. */
@@ -1031,7 +1033,7 @@ static void f77_scan_units(void) {
                 if (lx_t == T_STAR) {
                     int n;
                     if (ty == TY_CHAR) { f77_tok(); clen = f77_scan_clen(0, f77_nunit - 1, clnm); }
-                    else if (f77_star_len(&n)) { ty = f77_lenty(ty, n, 0); tnar = f77_lennar(ty, n, lg); }
+                    else if (f77_star_len(&n)) { ty = f77_lenty(ty, n, lg, 0); tnar = f77_lennar(ty, n, lg); }
                     if (lx_t == T_COMMA) f77_tok();
                 } else if (lx_t == T_LP && ty == TY_CHAR) {
                     /* CHARACTER(LEN=n), CHARACTER(n) (Fortran 90) */
@@ -1061,9 +1063,9 @@ static void f77_scan_units(void) {
                         int n;
                         int got;
                         got = f77_star_len(&n);
-                        if (got && !is_fn) { f77_dn_xlog = lg; f77_dn_note(f77_nunit - 1, dnm, f77_lenty(ty, n, 0)); }
+                        if (got && !is_fn) { f77_dn_xlog = lg; f77_dn_note(f77_nunit - 1, dnm, f77_lenty(ty, n, lg, 0)); }
                         else if (got && is_fn) {
-                            f77_urty[f77_nunit - 1] = f77_lenty(ty, n, 0);
+                            f77_urty[f77_nunit - 1] = f77_lenty(ty, n, lg, 0);
                             f77_urlog[f77_nunit - 1] = lg;
                             f77_urnar[f77_nunit - 1] = f77_lennar(ty, n, lg);
                         }

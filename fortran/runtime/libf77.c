@@ -2341,6 +2341,13 @@ void f77_endfile(int unit) {
     }
 }
 
+/* STOP 'text': the text on standard error, as gfortran writes it; the
+ * compiled code then exits with status 0. */
+void f77_stop(const char *s, int len) {
+    fflush(stdout);
+    fprintf(stderr, "STOP %.*s\n", len, s);
+}
+
 /* PAUSE [n | 'text']: report and continue (there is no operator). */
 void f77_pause(const char *s, int len) {
     fflush(stdout);
