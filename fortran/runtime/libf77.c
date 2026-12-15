@@ -1694,6 +1694,43 @@ double f77_zabs(const double *a) { return hypot(a[0], a[1]); }
  * are, as gfortran leaves them.  It was each object's own verdict, so a
  * later success wiped an earlier failure: DEALLOCATE (B4, B5, STAT=I)
  * with B4 not allocated gave 0. */
+/* The blocks ALLOCATE made (and the copies of ALLOCATABLE components,
+ * which DEALLOCATE may free as well): DEALLOCATE frees only these.  A
+ * POINTER associated with anything else -- a TARGET, a section -- cannot
+ * be deallocated (F90 6.3.3.2), and free() of it would wreck the heap.
+ * An open-addressed set of addresses, its removed slots marked. */
+static void **al_set;
+static int al_cap, al_used;          /* slots, and those not empty */
+#define AL_GONE ((void *)1)
+
+static unsigned al_hash(void *p) { return ((unsigned)(long)p >> 3) * 2654435761u; }
+
+static void al_add(void *p) {
+    unsigned i;
+    if ((al_used + 1) * 2 > al_cap) {
+        void **old = al_set;
+        int n = al_cap, k;
+        al_cap = al_cap ? al_cap * 2 : 64;
+        al_set = calloc((size_t)al_cap, sizeof *al_set);
+        if (!al_set) { fprintf(stderr, "f77: ALLOCATE: out of memory\n"); exit(2); }
+        al_used = 0;
+        for (k = 0; k < n; k++) if (old[k] && old[k] != AL_GONE) al_add(old[k]);
+        free(old);
+    }
+    for (i = al_hash(p) & (unsigned)(al_cap - 1); al_set[i] && al_set[i] != AL_GONE; i = (i + 1) & (unsigned)(al_cap - 1)) ;
+    if (!al_set[i]) al_used++;
+    al_set[i] = p;
+}
+
+/* Take p out of the set: whether it was there. */
+static int al_del(void *p) {
+    unsigned i;
+    if (!al_cap) return 0;
+    for (i = al_hash(p) & (unsigned)(al_cap - 1); al_set[i]; i = (i + 1) & (unsigned)(al_cap - 1))
+        if (al_set[i] == p) { al_set[i] = AL_GONE; return 1; }
+    return 0;
+}
+
 void *f77_allocate(void *cur, int bytes, int *stat) {
     void *p;
     if (stat && *stat) return cur;
@@ -1708,6 +1745,7 @@ void *f77_allocate(void *cur, int bytes, int *stat) {
         fprintf(stderr, "f77: ALLOCATE: out of memory (%d bytes)\n", bytes);
         exit(2);
     }
+    al_add(p);
     return p;
 }
 
@@ -1716,6 +1754,11 @@ void *f77_deallocate(void *cur, int *stat) {
     if (!cur) {
         if (stat) { *stat = 1; return 0; }
         fprintf(stderr, "f77: DEALLOCATE of an array not allocated\n");
+        exit(2);
+    }
+    if (!al_del(cur)) {
+        if (stat) { *stat = 2; return cur; }
+        fprintf(stderr, "f77: DEALLOCATE of a POINTER whose target ALLOCATE did not make\n");
         exit(2);
     }
     free(cur);
@@ -1732,7 +1775,7 @@ void f77_need_allocated(void *cur, const char *name, int n) {
 
 /* A subprogram's allocated, unSAVEd ALLOCATABLE arrays at its RETURN
  * (Fortran 95's rule; F90 left them undefined). */
-void f77_dealloc_auto(void *cur) { if (cur) free(cur); }
+void f77_dealloc_auto(void *cur) { if (cur) { al_del(cur); free(cur); } }
 
 /* Structures as they start (Fortran 95's default initialization, and
  * ALLOCATABLE components unallocated): count of them, size bytes each,
@@ -1758,7 +1801,7 @@ void f77_dta_free(char *p, int count, int stride) {
     int i;
     for (i = 0; i < count; i++) {
         void **s = (void **)(p + i * stride);
-        if (*s) { free(*s); *s = 0; }
+        if (*s) { al_del(*s); free(*s); *s = 0; }
     }
 }
 void f77_dta_dup(int *d, int rank, int esize) {
@@ -1767,6 +1810,7 @@ void f77_dta_dup(int *d, int rank, int esize) {
     for (k = 0; k < rank; k++) n *= d[1 + 2 * k] > 0 ? d[1 + 2 * k] : 0;
     q = (char *)malloc(n * esize > 0 ? (size_t)n * esize : 1);
     if (!q) { fprintf(stderr, "f77: out of memory copying an ALLOCATABLE component\n"); exit(2); }
+    al_add(q);
     {
         /* its elements in array element order, by its strides */
         int idx[7] = {0, 0, 0, 0, 0, 0, 0};

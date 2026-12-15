@@ -381,7 +381,10 @@ Found writing chapter 7: a DO variable changed in its loop (by assignment,
 READ or another DO), a labelled DO ending on a GO TO, STOP, RETURN, an
 arithmetic IF or a construct's statement (gfortran only warns of the
 arithmetic IF).  Chapter 8: a function that is not PURE referred to in a FORALL or
-from a PURE procedure (f77 had kept PURE and never read it).  A jump into an IF construct is taken, as gfortran takes
+from a PURE procedure (f77 had kept PURE and never read it).  Chapter 9:
+a PRIVATE component reached outside its module, a structure of a type
+without SEQUENCE in COMMON or EQUIVALENCE, and DEALLOCATE of a pointer
+to something ALLOCATE did not make (it was free()d; gfortran aborts).  A jump into an IF construct is taken, as gfortran takes
 it under -std=legacy: its goto_1.f holds old code to it.
 
 Left, and read:
@@ -460,13 +463,15 @@ ones a program is likeliest to meet:
 Not diagnosed -- a program that breaks these rules compiles, and does
 what it does:
 
-- PURE's constraints, and that a procedure a FORALL references is PURE;
-  a store into an INTENT(IN) dummy;
+- PURE's constraints but one -- that what a FORALL or a PURE procedure
+  refers to is PURE, checked for the procedures of the file; a store into
+  an INTENT(IN) dummy;
 - a FORALL that assigns one element twice, a FORALL stride or a DO step
   that is zero only at run time, a LOGICAL constant as the bound of an
   implied DO among constants;
-- a GO TO into the body of a DO, an IF, a WHERE or a FORALL; a DO
-  variable redefined while its loop is active.
+- a GO TO into the body of a DO from after it, or into an IF, a WHERE or
+  a FORALL; a DO variable redefined through an argument or COMMON while
+  its loop is active.
 
 INTEGER*2 and LOGICAL*1 are storage widths, not kinds: a variable, an
 array element or a FUNCTION's result of the type is written at its width

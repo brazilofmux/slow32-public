@@ -549,6 +549,10 @@ if [ -x "$F77" ]; then
     printf 'do i = 1, 2\n  do i = 1, 3\n  end do\nend do\nend\n' > "$W/dovar3.f90"
     printf 'integer :: a(3), i\nforall (i = 1:3) a(i) = f(i)\ncontains\ninteger function f(k)\ninteger :: k\nf = k\nend function f\nend\n' > "$W/purefa.f90"
     printf 'program p\ncontains\npure integer function f(k)\ninteger, intent(in) :: k\nf = g(k)\nend function f\ninteger function g(k)\ninteger :: k\ng = k\nend function g\nend program p\n' > "$W/pureimp.f90"
+    printf 'module m\ntype t\nprivate\nreal :: x\nend type t\nend module m\nuse m\ntype(t) :: v\nv%%x = 1.0\nend\n' > "$W/privcomp.f90"
+    printf 'module m\ntype t\nprivate\nreal :: x\nend type t\nend module m\nuse m\ntype(t) :: v\nv = t(1.0)\nend\n' > "$W/privcon.f90"
+    printf 'type t\ninteger :: i\nend type t\ntype(t) :: v\ncommon /b/ v\nend\n' > "$W/seqcom.f90"
+    printf 'type t\ninteger :: i\nend type t\ntype(t) :: v\ninteger :: k\nequivalence (v, k)\nend\n' > "$W/seqeqv.f90"
     printf "      INTEGER K\n      DATA K /Z'12G4'/\n      END\n" > "$W/bozdig.f"
     printf "      INTEGER K\n      DATA K /-O'17'/\n      END\n" > "$W/bozneg.f"
     printf "      COMPLEX C\n      DATA C /Z'3F800000'/\n      END\n" > "$W/bozcx.f"
@@ -915,6 +919,10 @@ if [ -x "$F77" ]; then
              "dovar3:line 2: I cannot be changed inside the DO loop it controls" \
              "purefa:line 2: F is not PURE: a FORALL refers only to PURE procedures" \
              "pureimp:line 5: G is not PURE: a PURE procedure refers only to PURE procedures" \
+             "privcomp:line 9: the components of T are PRIVATE to the module M" \
+             "privcon:line 9: the components of T are PRIVATE to the module M" \
+             "seqcom:line 5: V is of the type T, which needs SEQUENCE to be in COMMON" \
+             "seqeqv:line 6: V is of the type T, which needs SEQUENCE to be in EQUIVALENCE" \
              "bozdig:line 2: bad hexadecimal constant" \
              "bozneg:line 2: a sign cannot precede a binary, octal or hexadecimal constant" \
              "bozcx:a hexadecimal or octal constant cannot initialize a COMPLEX item" \

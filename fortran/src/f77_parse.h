@@ -381,8 +381,9 @@ static int  f77_dt_size[F77_MAX_DT];
 static int  f77_dt_align[F77_MAX_DT];
 static int  f77_dt_c0[F77_MAX_DT];
 static int  f77_dt_nc[F77_MAX_DT];
-static int  f77_dt_seq[F77_MAX_DT];
+static int  f77_dt_seq[F77_MAX_DT];                 /* 1: SEQUENCE; 2: its components PRIVATE */
 static int  f77_dt_unit[F77_MAX_DT];                /* the unit that defined it, -1 if read */
+static int f77_seq_ok(int s, char *what);
 /* Default initialization (Fortran 95 4.4.1): the bytes a structure of the
  * type starts with -- its components' = value and => NULL(), zero where
  * none says -- or NULL for a type without; and the name of the static
@@ -9750,6 +9751,7 @@ static void f77_stmt_common(int skip) {
         if (f77_sparam[s]) { f77_error("a PARAMETER cannot be in COMMON"); return; }
         if (f77_scom[s]) { f77_error("variable appears in COMMON twice"); return; }
         if (s == f77_result_sym && f77_inline_depth == 0) { f77_error("a FUNCTION's result cannot be in COMMON"); return; }
+        if (!f77_seq_ok(s, "COMMON")) return;
         f77_tok();
         if (lx_t == T_LP) {             /* dimensions declared here */
             f77_parse_dims(s);
@@ -10868,6 +10870,7 @@ static void f77_stmt_equivalence(int skip) {
             ob = f77_eq_offset(sb);
             if (f77_sarg[sa] || f77_sarg[sb]) { f77_error("a dummy argument cannot be in EQUIVALENCE"); return; }
             if (f77_sparam[sa] || f77_sparam[sb]) { f77_error("a PARAMETER cannot be in EQUIVALENCE"); return; }
+            if (!f77_seq_ok(sa, "EQUIVALENCE") || !f77_seq_ok(sb, "EQUIVALENCE")) return;
             if (f77_eq_n >= F77_MAX_EQ) { f77_error("too many EQUIVALENCE pairs"); return; }
             f77_eq_sa[f77_eq_n] = sa; f77_eq_oa[f77_eq_n] = oa;
             f77_eq_sb[f77_eq_n] = sb; f77_eq_ob[f77_eq_n] = ob;
@@ -20612,10 +20615,35 @@ static int f77_alias_at(int s, int addr) {
     return t;
 }
 
+/* Are type dt's components out of reach here: PRIVATE in its definition
+ * (F90 4.4.1), and this unit outside the module that defines it?  Said. */
+static int f77_dt_hidden(int dt) {
+    int u;
+    char m[F77_MAX_NAME * 2 + 64];
+    if (!(f77_dt_seq[dt] & 2) || !f77_dt_mod[dt][0] || f77_inline_depth != 0) return 0;
+    for (u = f77_cur_unit; u >= 0; u = f77_uhost[u])
+        if (f77_ukind[u] == F77_UNIT_MODULE && strcmp(f77_uname[u], f77_dt_mod[dt]) == 0) return 0;
+    sprintf(m, "the components of %s are PRIVATE to the module %s", f77_dt_name[dt], f77_dt_mod[dt]);
+    f77_error(m);
+    return 1;
+}
+
+/* A structure in COMMON or EQUIVALENCE is of a SEQUENCE type (F90
+ * 5.5.1, 5.5.2): its components' order is then its storage's.  Said;
+ * 0 if not.  A type declared after the statement is not seen. */
+static int f77_seq_ok(int s, char *what) {
+    char m[F77_MAX_NAME * 2 + 64];
+    if (f77_sty[s] != TY_DERIVED || f77_sdt[s] < 0 || (f77_dt_seq[f77_sdt[s]] & 1) || f77_inline_depth != 0) return 1;
+    sprintf(m, "%s is of the type %s, which needs SEQUENCE to be in %s", f77_sname[s], f77_dt_name[f77_sdt[s]], what);
+    f77_error(m);
+    return 0;
+}
+
 /* Component nm of type dt: its index, or -1 (said). */
 static int f77_dt_comp(int dt, char *nm) {
     int c;
     if (dt < 0) return -1;              /* a type an earlier error left unknown */
+    if (f77_dt_hidden(dt)) return -1;
     for (c = f77_dt_c0[dt]; c < f77_dt_c0[dt] + f77_dt_nc[dt]; c++)
         if (strcmp(f77_dc_name[c], nm) == 0) return c;
     {
@@ -20817,6 +20845,11 @@ static int f77_dt_construct(int dt) {
     f77_tok();
     if (!f77_intr_args(&A)) return f77_iconst(0);
     tmp = f77_char_temp(f77_dt_size[dt]);
+    if (f77_dt_hidden(dt)) {           /* F90 4.4.4: none outside the module */
+        f77_scan_from(A.end);
+        ex_ty = TY_DERIVED; ex_dt = dt; ex_hi = -1;
+        return f77_dcx_mark(hi_emit(HI_ADDI, HL_ADDR_TY, tmp, -1, 0, NULL));
+    }
     if (f77_dt_nalloc(dt) != 0) {
         char m[F77_MAX_NAME + 80];
         sprintf(m, "a structure constructor of %s, a type with ALLOCATABLE components, is not supported", f77_dt_name[dt]);
@@ -21082,8 +21115,8 @@ static void f77_td_end(void) {
  * 0 for a component's declaration (the ordinary code's). */
 static int f77_td_stmt(int cls) {
     if (f77_starts("ENDTYPE") && (lx_stmt_len == 7 || f77_name_tail(7))) { f77_td_end(); lx_t = T_EOF; return 1; }
-    if (lx_stmt_len == 8 && f77_starts("SEQUENCE")) { f77_td_seq = 1; return 1; }
-    if (lx_stmt_len == 7 && f77_starts("PRIVATE")) return 1;     /* the components' (no effect here) */
+    if (lx_stmt_len == 8 && f77_starts("SEQUENCE")) { f77_td_seq |= 1; return 1; }
+    if (lx_stmt_len == 7 && f77_starts("PRIVATE")) { f77_td_seq |= 2; return 1; }   /* the components' */
     if (cls == S_KEYWORD && (f77_starts("INTEGER") || f77_starts("REAL") || f77_starts("DOUBLEPRECISION") ||
                              f77_starts("DOUBLECOMPLEX") || f77_starts("COMPLEX") || f77_starts("LOGICAL") ||
                              f77_starts("CHARACTER") || f77_starts("TYPE("))) {
