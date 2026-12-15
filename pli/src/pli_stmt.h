@@ -8264,12 +8264,29 @@ static void lower_entry_stub(Node *fn, Ast *sig, Ast *proc) {
     cur_live = 0;
 }
 
-/* the C entry: start the run time, the MAIN procedure, finish */
+/* the C entry, main(argc, argv): start the run time, the MAIN
+ * procedure, finish.  A MAIN procedure's one parameter, CHARACTER(n)
+ * VARYING or CHARACTER(*) VARYING (pli.c has checked), is IBM's PARM:
+ * here the arguments, joined by blanks, at most n of them (libpli's
+ * pli_main_parm); a (*) one is given its length as its maximum. */
 static void lower_main_stub(Node *fn) {
-    fn->nparams = 0;
-    assign_params(0);
+    int av[3];
+    int out[2];
+    int no;
+    fn->nparams = 2;
+    assign_params(2);
+    av[0] = hi_emit(HI_PARAM, TY_INT, -1, -1, 0, NULL);
+    av[1] = hi_emit(HI_PARAM, TY_INT, -1, -1, 1, NULL);
     call0("pli_start");
-    call0(pl_main->blk->link);
+    no = 0;
+    if (pl_main->args) {
+        Sym *s;
+        s = param_sym(pl_main->blk, 0);
+        av[2] = iconst(s->ty.len);
+        out[no++] = call_n("pli_main_parm", 3, av);
+        if (len_dyn(s)) out[no++] = call0("pli_main_parm_len");
+    }
+    call_n(pl_main->blk->link, no, out);
     call0("pli_finish");
     /* the exit status: the return code PLIRETC set, 0 if none */
     hi_emit(HI_RET, TY_INT, call0("pli_retv"), -1, 0, NULL);

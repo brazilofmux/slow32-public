@@ -76,7 +76,12 @@ for dn in "${names[@]}"; do
     # NAME.in, if there is one, is SYSIN; the program runs in the
     # scratch directory, where the datasets it makes are left
     inp=/dev/null; [ -f "$HERE/$d/$n.in" ] && inp="$HERE/$d/$n.in"
-    (cd "$W" && "$EMU" "$W/$n.s32x" < "$inp" > "$W/$n.out" 2>&1)
+    # NAME.args, if there is one, is its arguments, one to a line
+    args=()
+    if [ -f "$HERE/$d/$n.args" ]; then
+        while IFS= read -r a; do args+=("$a"); done < "$HERE/$d/$n.args"
+    fi
+    (cd "$W" && "$EMU" "$W/$n.s32x" ${args[@]+"${args[@]}"} < "$inp" > "$W/$n.out" 2>&1)
     rc=$?
     # NAME.rc, if there is one, is the exit status the program must end with
     if [ -f "$HERE/$d/$n.rc" ] && [ "$rc" != "$(cat "$HERE/$d/$n.rc")" ]; then
