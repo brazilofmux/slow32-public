@@ -166,21 +166,36 @@ static int   ps_girel_add[PS_MAX_INIT_RELOCS];
 static char *ps_girel_name[PS_MAX_INIT_RELOCS];
 
 /* String pool: Fortran character constants (Hollerith and '...' alike)
- * land here and are emitted as .L.str labels by gen_data(). */
-#define LEX_STRPOOL_MAX 262144
-#define LEX_MAX_STRINGS 8192
-static char lex_strpool[LEX_STRPOOL_MAX];
-static int  lex_str_off[LEX_MAX_STRINGS];
-static int  lex_str_len[LEX_MAX_STRINGS];
-static int  lex_str_count;
-static int  lex_strpool_len;
-static char lex_str_used[LEX_MAX_STRINGS];   /* set by the backend as it refers to one; only those are emitted */
-static int  lex_str_width[LEX_MAX_STRINGS];  /* C's wide literals: 0, all narrow */
+ * land here and are emitted as .L.str labels by gen_data().  The
+ * tables grow (tables.h, TAB_LEX_STR and TAB_LEX_POOL), as stage08's
+ * lexer grows its own: they were 8192 strings and 256 KB of pool,
+ * unchecked, and the 8193rd constant wrote past them (20,000 PUT LIST
+ * statements in pli did it, a decimal constant interning one).  Every
+ * reader indexes them afresh, lex_strpool + lex_str_off[i]. */
+static char *lex_strpool;
+static int   lex_strpool_cap;
+static int   lex_strpool_len;
+static int  *lex_str_off;
+static int  *lex_str_len;
+static int   lex_str_count;
+static int   lex_str_count_cap;
+static char *lex_str_used;    /* set by the backend as it refers to one; only those are emitted */
+static int  *lex_str_width;   /* C's wide literals: 0, all narrow */
 
 /* Intern a string constant; returns its pool index. */
 static int bc_intern_str(char *s, int len) {
     int idx;
     int i;
+    if (lex_str_count + 1 > lex_str_count_cap) {
+        if (lex_str_count_cap == 0) {
+            tab_add((char **)&lex_str_off, (int)sizeof(int), TAB_LEX_STR, 0);
+            tab_add((char **)&lex_str_len, (int)sizeof(int), TAB_LEX_STR, 0);
+            tab_add(&lex_str_used, 1, TAB_LEX_STR, 0);
+            tab_add((char **)&lex_str_width, (int)sizeof(int), TAB_LEX_STR, 0);
+        }
+        tab_grow(TAB_LEX_STR, &lex_str_count_cap, 1024, lex_str_count + 1);
+    }
+    tab_room1(&lex_strpool, 1, TAB_LEX_POOL, &lex_strpool_cap, 65536, lex_strpool_len + len + 1);
     idx = lex_str_count;
     lex_str_off[idx] = lex_strpool_len;
     lex_str_len[idx] = len;
