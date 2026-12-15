@@ -59,15 +59,14 @@ PLI370's own measurement, compiled, assembled and linked by compile.sh
 |---|---:|---:|---:|
 | scalar assignments, a new variable each | 0.0 | 0.0 | 0.1 |
 | array assignments, constant subscripts | 0.0 | 0.1 | 0.1 |
-| labelled statements | 0.0 | 0.1 | 0.3 |
-| `IF` statements | 0.1 | 1.4 | 5.6 |
-| `PUT SKIP LIST` statements | 0.5 | 8.6 | does not link |
-| FIXED DECIMAL assignments, `P = Q * 1.5 + P` | 0.3 | 6.1 | does not link |
+| labelled statements | 0.0 | 0.0 | 0.1 |
+| `IF` statements | 0.1 | 0.2 | 0.5 |
+| `PUT SKIP LIST` statements | 0.2 | 1.2 | does not link |
+| FIXED DECIMAL assignments, `P = Q * 1.5 + P` | 0.1 | 1.2 | does not link |
 
-Time grows as the square of the calls in one run of straight-line
-code: the register allocator, splitting each value's life around each
-call, looks at every instruction after it.  A PUT statement and a
-decimal assignment are calls of the run time.
+Time grows about as the size of the procedure.  A PUT statement and a
+decimal assignment are calls of the run time, and their code is larger
+than the others'.
 
 Reach is the machine's: a call, JAL, reaches 1 MB either way, and the
 linker puts the veneers that reach further between compilations, not
