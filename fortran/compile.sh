@@ -26,7 +26,7 @@ srcs=(); out=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; out="$2"; shift ;;
-        *.f|*.for|*.f77|*.F|*.f90|*.F90|*.f95|*.F95) srcs+=("$1") ;;
+        *.f|*.for|*.f77|*.F|*.FOR|*.f90|*.F90|*.f95|*.F95) srcs+=("$1") ;;
         *) echo "compile.sh: what is $1?" >&2; exit 2 ;;
     esac
     shift

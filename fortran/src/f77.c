@@ -284,6 +284,39 @@ static void f77_collect_dummies(int skip, int unit) {
  * arrays, a TYPE(T) statement likewise, and looked for dimensions only
  * after the entity's name -- INTEGER, DIMENSION(N) :: A went by, was
  * spliced, and A was one element on its caller's stack. */
+/* Might this declaration make a local array static by its size
+ * (f77_layout_static: more than 64 KB, in a subprogram)?  Then the unit
+ * is not spliced into its callers, whose frame the array would take.
+ * Any group of literal bounds in a type or DIMENSION statement whose
+ * extents multiply past 4,096 elements (16 bytes the largest element
+ * that is not CHARACTER, which is never spliced) answers yes; a dummy's
+ * explicit shape answers yes too, which costs only the inline. */
+static int f77_scan_big_array(void) {
+    int i; int j; long long ext; long long lo; long long v; long long prod; int neg; int ok;
+    if (!(f77_starts("DIMENSION") || f77_starts("INTEGER") || f77_starts("REAL") ||
+          f77_starts("DOUBLE") || f77_starts("COMPLEX") || f77_starts("LOGICAL") ||
+          f77_starts("TYPE("))) return 0;
+    for (i = 0; i < lx_stmt_len; i++) {
+        if (lx_stmt[i] != '(') continue;
+        prod = 1; ok = 1; lo = 1; j = i + 1;
+        while (ok) {
+            neg = 0; v = 0;
+            if (j < lx_stmt_len && (lx_stmt[j] == '-' || lx_stmt[j] == '+')) { neg = lx_stmt[j] == '-'; j++; }
+            if (j >= lx_stmt_len || !lx_isdigit(lx_stmt[j])) { ok = 0; break; }
+            while (j < lx_stmt_len && lx_isdigit(lx_stmt[j])) { if (v < 1000000000LL) v = v * 10 + (lx_stmt[j] - '0'); j++; }
+            if (neg) v = -v;
+            if (j < lx_stmt_len && lx_stmt[j] == ':') { lo = v; j++; continue; }
+            ext = v - lo + 1;
+            if (ext > 0) prod = prod * ext;
+            if (prod > 4096) return 1;
+            lo = 1;
+            if (j < lx_stmt_len && lx_stmt[j] == ',') { j++; continue; }
+            break;
+        }
+    }
+    return 0;
+}
+
 static int f77_scan_may_auto(int u) {
     int i;
     int skip;
@@ -822,6 +855,7 @@ static void f77_scan_units(void) {
                  f77_starts("COMPLEX")) && f77_toplevel('/', 0) >= 0)
                 f77_unosplice[f77_nunit - 1] = 1;
             if (f77_scan_decl_static()) f77_unosplice[f77_nunit - 1] = 1;
+            if (f77_scan_big_array()) f77_unosplice[f77_nunit - 1] = 1;
         }
         if (started && f77_nunit > 0 && f77_starts("ENTRY") &&
             f77_ukind[f77_nunit - 1] != F77_UNIT_PROGRAM && f77_nent < F77_MAX_ENTRY) {

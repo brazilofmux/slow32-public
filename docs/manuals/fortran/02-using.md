@@ -253,7 +253,10 @@ began on.
 **Memory.**  A program has 16 MB of heap for `ALLOCATE` and for the
 temporaries of array expressions, and 1 MB of stack, on which each
 call's local variables are, and its automatic arrays.  The main
-program's arrays, and what is in `COMMON`, saved, or initialized, are
-static, and as large as the program declares them.  An `ALLOCATE` the
-heap cannot satisfy fails, with `STAT=` or with the message `f77:
-ALLOCATE: out of memory`.
+program's arrays are static, and so is what is in `COMMON`, saved or
+initialized, and a subprogram's local array of more than 64 KB, as
+gfortran makes it; each is as large as the program declares it.  A
+large array stays on the stack in a `RECURSIVE` procedure, where each
+call must have its own, and when it is automatic or of a type with
+default initialization, which each call makes anew.  An `ALLOCATE` the heap cannot satisfy fails,
+with `STAT=` or with the message `f77: ALLOCATE: out of memory`.
