@@ -13,7 +13,7 @@ unnumbered in the book; its title says which it is.  docs/manuals/common holds w
 PDF's LaTeX additions (header.tex) and the HTML's style (manual.css).
 
 An example is a fenced code block whose first class names its
-language, `asm` (SLOW-32 assembly), `c`, `cobol` or `pli`; what it must do
+language, `asm` (SLOW-32 assembly), `c`, `cobol`, `pli` or `fortran`; what it must do
 is in its other classes and attributes:
 
     ```{.asm .assemble}     assembles, no message (.compile is the same,
@@ -40,6 +40,13 @@ is in its other classes and attributes:
                             its lines (PUT LIST leaves one); .body
                             makes the text the statements of a main
                             procedure, EX
+    ```{.fortran .run}      the same, compiled by f77 and linked by
+                            fortran/compile.sh: fixed form, or free
+                            form with .free, preprocessed (ex.F,
+                            ex.F90) with .pre; opts may name a further
+                            .f or .f90 {.file} (a module) to compile
+                            before it; .body makes the text the
+                            statements of a main program, EX
     ```{.pli .warn expect="not declared"}
                             compiles, with a message holding that text
     ```{.asm}               a fragment: shown, not assembled
@@ -79,7 +86,9 @@ COBC = os.path.join(ROOT, 'cobol', 'out', 's32-cobc')
 COBOL_SH = os.path.join(ROOT, 'cobol', 'compile.sh')
 PLI = os.path.join(ROOT, 'pli', 'out', 'pli')
 PLI_SH = os.path.join(ROOT, 'pli', 'compile.sh')
-LANGS = ('asm', 'c', 'cobol', 'pli')
+F77 = os.path.join(ROOT, 'fortran', 'out', 'f77')
+F77_SH = os.path.join(ROOT, 'fortran', 'compile.sh')
+LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran')
 CLANG = os.environ.get('CLANG', os.path.expanduser('~/llvm-project/build/bin/clang'))
 ENGINES = {
     'slow32': os.path.join(ROOT, 'tools', 'emulator', 'slow32'),
@@ -156,6 +165,8 @@ def tool(argv, **kw):
 
 BODY = '       IDENTIFICATION DIVISION.\n       PROGRAM-ID. EX.\n'
 PLI_BODY = 'EX: PROCEDURE OPTIONS(MAIN);\n%sEND EX;\n'
+F77_BODY = '      PROGRAM EX\n%s      END\n'
+F90_BODY = 'program ex\n%send program ex\n'
 
 
 def source(d, lang, cls, body):
@@ -168,6 +179,11 @@ def source(d, lang, cls, body):
         src = os.path.join(d, 'ex.pli')
         if 'body' in cls:
             body = PLI_BODY % body
+    elif lang == 'fortran':
+        ext = '.f90' if 'free' in cls else '.f'
+        src = os.path.join(d, 'ex' + (ext.upper() if 'pre' in cls else ext))
+        if 'body' in cls:
+            body = (F90_BODY if 'free' in cls else F77_BODY) % body
     else:
         src = os.path.join(d, 'ex.c' if lang == 'c' else 'ex.s')
     open(src, 'w', encoding='utf-8').write(body)
@@ -181,6 +197,8 @@ def translate(d, lang, cls, attrs, body):
         r = tool([COBC] + attrs.get('opts', '').split() + ['-o', os.path.join(d, 'ex.s'), src])
     elif lang == 'pli':
         r = tool([PLI] + attrs.get('opts', '').split() + [src, os.path.join(d, 'ex.s')], cwd=d)
+    elif lang == 'fortran':
+        r = tool([F77, src, os.path.join(d, 'ex.s')], cwd=d)
     elif lang == 'c':
         r = tool([CLANG, '--target=slow32-unknown-none', '-O2', '-c', src,
                   '-o', os.path.join(d, 'ex.o')], env=dict(os.environ, SLOW32_HOME=ROOT))
@@ -192,16 +210,20 @@ def translate(d, lang, cls, attrs, body):
 def build_exe(d, lang, cls, attrs, body):
     """The example as d/ex.s32x: (ok, the messages)."""
     exe = os.path.join(d, 'ex.s32x')
-    if lang in ('cobol', 'pli'):
+    if lang in ('cobol', 'pli', 'fortran'):
         src = source(d, lang, cls, body)
         # in the example's directory, so opts may name a C source or a
         # second program given as a {.file} block; those follow the
         # example, which compile.sh takes as the first
         opts = attrs.get('opts', '').split()
-        files = [o for o in opts if o.endswith(('.cbl', '.pli', '.c', '.s32o'))]
+        files = [o for o in opts if o.endswith(('.cbl', '.pli', '.c', '.s32o', '.f', '.f90'))]
         flags = [o for o in opts if o not in files]
-        sh = COBOL_SH if lang == 'cobol' else PLI_SH
-        r = tool(['bash', sh] + flags + [src] + files + ['-o', exe], cwd=d)
+        sh = COBOL_SH if lang == 'cobol' else PLI_SH if lang == 'pli' else F77_SH
+        if lang == 'fortran':
+            # a module compiles before the program that uses it
+            r = tool(['bash', sh] + files + [src, '-o', exe], cwd=d)
+        else:
+            r = tool(['bash', sh] + flags + [src] + files + ['-o', exe], cwd=d)
         return r.returncode == 0, r.stdout.replace(exe, '').strip() + r.stderr
     if lang == 'c':
         src = os.path.join(d, 'ex.c')
@@ -324,9 +346,11 @@ def check(name, engines):
 def judge(exe, attrs, inp, out, engines, lang=None):
     want_rc = int(attrs.get('status', '0'))
     def norm(text):
-        # PUT LIST ends every item with a blank (G 8.8.2.4), so a PL/I
-        # line ends in one the book cannot show: compared without them
-        if lang != 'pli':
+        # PUT LIST ends every item with a blank (G 8.8.2.4), and
+        # Fortran's list-directed output pads its items as gfortran
+        # does, so a line ends in blanks the book cannot show:
+        # compared without them
+        if lang not in ('pli', 'fortran'):
             return text
         return '\n'.join(l.rstrip(' ') for l in text.split('\n'))
     rc, so, se = run_on('slow32', exe, inp, attrs.get('args'), attrs.get('env'))

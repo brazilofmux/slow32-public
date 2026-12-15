@@ -1,0 +1,39 @@
+# The SLOW-32 Fortran reference: the language fortran/'s f77 compiles
+# and what its programs do.  Its title block and its chapters, in order
+# (scripts/manual.py reads this; `python3 -I scripts/manual.py build
+# fortran` makes the book).
+#
+# The outline follows FORT370's manual (~/fort370/docs/manual: the
+# same Fortran 77 front end's ancestor, for MVS) where the two meet,
+# and adds what Fortran 90 and 95 bring.  The chapters, in order:
+#   01-introduction.md   f77, the standards and their supplements;
+#                        what it takes beyond them and what it does
+#                        not take; what SLOW-32 changes
+#   02-using.md          compiling and running: s32f77, compile.sh,
+#                        modules, preprocessing, messages, exit status
+#   03-source.md         fixed and free form, names, labels, program
+#                        units, the order of statements, INCLUDE
+#   04-data.md           the types, kinds and constants
+#   05-specification.md  type declarations, attributes, IMPLICIT,
+#                        COMMON, EQUIVALENCE, PARAMETER, DATA, SAVE
+#   06-expressions.md    operators, conversion, assignment
+#   07-control.md        IF, CASE, DO, GO TO, STOP
+#   08-arrays.md         arrays, sections, constructors, ALLOCATE,
+#                        WHERE, FORALL
+#   09-types.md          derived types and pointers
+#   10-procedures.md     subprograms, arguments, interfaces, generics,
+#                        modules, internal procedures
+#   11-io.md             units, files, READ and WRITE, OPEN, CLOSE,
+#                        INQUIRE, NAMELIST
+#   12-format.md         FORMAT and list-directed editing
+#   13-intrinsics.md     the intrinsic procedures
+#   14-runtime.md        libf77, errors, the exit status, memory
+#   A-limits.md          limits
+#   B-implementation.md  what the standards leave to the processor
+title: "SLOW-32 Fortran Language Reference"
+subtitle: "Fortran 77, 90 and 95, compiled by f77"
+status: "Draft"
+chapters:
+  - 00-preface.md
+  - 01-introduction.md
+  - 02-using.md
