@@ -83,6 +83,8 @@ static char *lx_rte;
 static void f77_name_tok(char *ts, char *te) {
     int n;
     n = (int)(te - ts);
+    /* NAME_'ABC': a named constant's kind before a character constant */
+    if (n > 1 && ts[n - 1] == '_' && *te == '\'') f77_error("a kind before a character constant is not supported");
     /* Cut to 63, two long names that differ past there were one name */
     if (n > F77_MAX_NAME - 1) {
         f77_error("a name longer than 63 characters is not supported");
@@ -115,9 +117,11 @@ static void f77_string_tok(char *ts, char *te) {
 
 /* The digits' value.  One too large for an INTEGER sets lex_ibig for the
  * parser to refuse where it is a constant (it wrapped: I = 9999999999
- * was 1410065407); 2147483648 itself passes, for the -2147483648 it is
- * written in. */
+ * was 1410065407); 2147483648 itself passes after a minus, for the
+ * -2147483648 it is written in (and X - 2147483648 wraps to what it
+ * means).  Anywhere else it was -2147483648 without a word. */
 static int lex_ibig;
+static int lx_prev_t;                   /* the token before this one */
 static int f77_digits_val(char *s, char *e) {
     unsigned int v;
     int big;
@@ -127,6 +131,7 @@ static int f77_digits_val(char *s, char *e) {
         v = v * 10u + (unsigned int)(*s - '0');
         s = s + 1;
     }
+    if (v == 2147483648u && lx_prev_t != T_MINUS) big = 1;
     lex_ibig = big;
     return (int)v;
 }
@@ -141,6 +146,32 @@ static int f77_is_dotop(char *s, char *e) {
     if (n == 1) return 0;
     if (s + n >= e || s[n] != '.') return 0;
     return 1;
+}
+
+/* A kind after a logical constant (Fortran 90 4.3.2.2): .TRUE._4,
+ * .FALSE._LK.  Kept in lex_kind as a number's is; the characters it
+ * takes past the constant. */
+static int f77_lit_kind(char *te, char *pe) {
+    char *q;
+    int k;
+    lex_kind[0] = 0;
+    if (!(te + 1 < pe && *te == '_' && (lx_isalpha(te[1]) || lx_isdigit(te[1])))) return 0;
+    q = te + 1;
+    k = 0;
+    while (q < pe && (lx_isalpha(*q) || lx_isdigit(*q) || *q == '_')) {
+        if (k < F77_MAX_NAME - 1) lex_kind[k++] = *q;
+        q = q + 1;
+    }
+    lex_kind[k] = 0;
+    return (int)(q - te);
+}
+
+/* A REAL or DOUBLE PRECISION constant's value is finite: the decimal is
+ * not past the type's largest value. */
+static double lex_fdval;                /* a REAL constant's value as a float, rounded once */
+static void f77_real_fits(void) {
+    if (lex_dval - lex_dval != 0.0)
+        f77_error(lx_t == T_DCON ? "a constant too large for DOUBLE PRECISION" : "a constant too large for REAL");
 }
 
 /* Scan a numeric literal.  Returns the number of characters actually
@@ -158,6 +189,9 @@ static int f77_number(char *ts, char *te, char *pe) {
     /* A kind suffix (Fortran 90): 1.0_WP, 0._SP, 7_4.  Kept in lex_kind,
      * and the token's length takes it in. */
     lex_kind[0] = 0;
+    /* A kind before a character constant, 1_'ABC' (Fortran 90 4.3.2.1):
+     * refused by name; it was "unexpected text after the statement". */
+    if (te + 1 < pe && *te == '_' && te[1] == '\'') f77_error("a kind before a character constant is not supported");
     if (te + 1 < pe && *te == '_' && (lx_isalpha(te[1]) || lx_isdigit(te[1]))) {
         char *q;
         int k;
@@ -188,8 +222,18 @@ static int f77_number(char *ts, char *te, char *pe) {
         lex_ival = f77_digits_val(ts, te);
         lx_t = T_ICON;
     } else {
+        /* A REAL constant is the float nearest the decimal, rounded once:
+         * through the double nearest it, 1.00000005960464477550 was
+         * 3F800000 and not 3F800001.  A kind after it says which
+         * (f77_kind_lit); without one, here.  Past the type's range is
+         * an error: it was an infinity without a word. */
         lex_dval = strtod(buf, NULL);
+        lex_fdval = isdbl ? lex_dval : (double)strtof(buf, NULL);
         lx_t = isdbl ? T_DCON : T_RCON;
+        if (!lex_kind[0]) {
+            if (!isdbl) lex_dval = lex_fdval;
+            f77_real_fits();
+        }
     }
     if (lex_kind[0]) return (int)(te - ts) + 1 + (int)strlen(lex_kind);
     return (int)(te - ts);
@@ -217,8 +261,8 @@ static int f77_number(char *ts, char *te, char *pe) {
         '.NOT.'   => { lx_t = T_NOT;   fbreak; };
         '.EQV.'   => { lx_t = T_EQV;   fbreak; };
         '.NEQV.'  => { lx_t = T_NEQV;  fbreak; };
-        '.TRUE.'  => { lx_t = T_TRUE;  fbreak; };
-        '.FALSE.' => { lx_t = T_FALSE; fbreak; };
+        '.TRUE.'  => { lx_t = T_TRUE;  p = p + f77_lit_kind(te, pe); fbreak; };
+        '.FALSE.' => { lx_t = T_FALSE; p = p + f77_lit_kind(te, pe); fbreak; };
         # a defined operator (Fortran 90): the intrinsic ones above win
         # by their order, a number's '.' by being longer
         '.' [A-Za-z]+ '.' => { f77_name_tok(ts + 1, te - 1); lx_t = T_DOTOP; fbreak; };
@@ -311,6 +355,7 @@ static void f77_tok(void) {
     ts = lx_rts;
     te = lx_rte;
 
+    lx_prev_t = lx_t;
     lx_t = T_EOF;
     if (p >= pe) return;
 
@@ -321,5 +366,6 @@ static void f77_tok(void) {
     lx_ract = act;
     lx_rts = ts;
     lx_rte = te;
-    if ((lx_t == T_ICON || lx_t == T_RCON || lx_t == T_DCON) && lex_kind[0] && lx_kind_hook) lx_kind_hook();
+    if ((lx_t == T_ICON || lx_t == T_RCON || lx_t == T_DCON || lx_t == T_TRUE || lx_t == T_FALSE) &&
+        lex_kind[0] && lx_kind_hook) lx_kind_hook();
 }

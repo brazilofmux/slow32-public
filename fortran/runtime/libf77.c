@@ -2455,6 +2455,14 @@ static int fio_in_logical(int w) {
  * has its rightmost `d` mantissa digits taken as fractional; the kP
  * scale factor divides by 10^k, but only when the field itself has no
  * exponent. */
+/* A REAL item's text is read to the float nearest it, rounded once: read
+ * to a double and narrowed, 1.00000005960464477550 was 3F800000, not
+ * 3F800001.  fio_rd_single says the item is REAL or COMPLEX. */
+static int fio_rd_single;
+static double fio_strtor(const char *s, char **e) {
+    return fio_rd_single ? (double)strtof(s, e) : strtod(s, e);
+}
+
 static double fio_in_real(int w, int d) {
     char raw[FIO_MAXLINE];
     char mant[FIO_MAXLINE];     /* mantissa digits only, no sign, no point */
@@ -2533,7 +2541,7 @@ static double fio_in_real(int w, int d) {
         for (; i < n; i++) num[k++] = mant[i];
     }
     snprintf(num + k, sizeof num - k, "E%d", expv);
-    return strtod(num, 0);
+    return fio_strtor(num, 0);
 }
 
 /* --- list-directed input --------------------------------------------- */
@@ -2635,12 +2643,12 @@ static double fio_list_real(void) {
     {
         char *end;
         double v;
-        v = strtod(num, &end);
+        v = fio_strtor(num, &end);
         if (end != num && (*end == '+' || *end == '-') && fio_isdigit(end[1])) {
             /* 1.5+3: an exponent with no letter (13.5.9.2.1) */
             memmove(end + 1, end, strlen(end) + 1);
             *end = 'E';
-            v = strtod(num, &end);
+            v = fio_strtor(num, &end);
         }
         if (end == num || *end) fio_bad_num(fio_ltok);
         return v;
@@ -2813,7 +2821,13 @@ void f77_rd_d(double *p) {
     fio_consumed();
 }
 
+static void fio_rd_r(float *p);
 void f77_rd_r(float *p) {
+    fio_rd_single = 1;
+    fio_rd_r(p);
+    fio_rd_single = 0;
+}
+static void fio_rd_r(float *p) {
     int d;
     if (fio_listed) {
         int t;
@@ -2922,7 +2936,13 @@ static void fio_list_cplx_in1(double *re, double *im) {
     *im = 0.0;
 }
 
+static void fio_rd_c(float *p);
 void f77_rd_c(float *p) {
+    fio_rd_single = 1;
+    fio_rd_c(p);
+    fio_rd_single = 0;
+}
+static void fio_rd_c(float *p) {
     if (fio_listed) {
         int t;
         double re, im;

@@ -605,6 +605,14 @@ if [ -x "$F77" ]; then
     printf "      IMPLICIT INTEGER*8 (A-Z)\n      END\n" > "$W/lenimp.f"
     printf "      INTEGER*8 FUNCTION F(I)\n      F = I\n      END\n" > "$W/lenfn8.f"
     printf "      FUNCTION F*8(I)\n      F = I\n      END\n" > "$W/lenfnbare.f"
+    # constants past their type's range were an infinity or wrapped
+    printf "      X = 3.4E39\n      END\n" > "$W/rbig.f"
+    printf "      DOUBLE PRECISION D\n      D = 1.0D309\n      END\n" > "$W/dbig.f"
+    printf "x = 3.4e39_4\nend\n" > "$W/rbigk.f90"
+    printf "      I = 2147483648\n      END\n" > "$W/ibig31.f"
+    # a logical constant's kind other than 4; a character constant's kind
+    printf "print *, .true._8\nend\n" > "$W/lkind8.f90"
+    printf "print *, 1_'ab'\nend\n" > "$W/ckind.f90"
     # a quote past column 72 left the constant open, taken to the margin
     printf "      PRINT *, 'ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJ12345678\n      END\n" > "$W/openstr.f"
     printf "      PRINT *, 'NEVER CLOSED\n      END\n" > "$W/openstr2.f"
@@ -945,6 +953,12 @@ if [ -x "$F77" ]; then
              "lateext:line 2: EXTERNAL after the first executable statement" \
              "lateintr:line 2: INTRINSIC after the first executable statement" \
              "dojumpin:line 4: a jump from before a DO loop into its range" \
+             "rbig:line 1: a constant too large for REAL" \
+             "dbig:line 2: a constant too large for DOUBLE PRECISION" \
+             "rbigk:line 1: a constant too large for REAL" \
+             "ibig31:line 1: an INTEGER constant too large for an INTEGER" \
+             "lkind8:line 1: LOGICAL kind 8 is not supported" \
+             "ckind:line 1: a kind before a character constant is not supported" \
              "openstr:line 1: a character constant runs off the line" \
              "openstr2:line 1: a character constant runs off the line" \
              "nestint:line 6: an internal procedure cannot contain internal procedures" \

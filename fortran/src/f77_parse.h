@@ -8212,6 +8212,11 @@ static void f77_kind_lit(void) {
         }
         k = f77_spival[s];
     }
+    if (lx_t == T_TRUE || lx_t == T_FALSE) {
+        /* LOGICAL has kind 4 alone (LOGICAL*1 is a width, no kind) */
+        if (k != 4) { sprintf(m, "LOGICAL kind %d is not supported", k); f77_error(m); }
+        return;
+    }
     if (lx_t == T_DCON) { f77_error("a constant has a D exponent and a kind both"); return; }
     if (f77_kind_ty(lx_t == T_ICON ? TY_INT : TY_FLOAT, k) < 0) {
         sprintf(m, "%s kind %d is not supported", lx_t == T_ICON ? "INTEGER" : "REAL", k);
@@ -8219,6 +8224,8 @@ static void f77_kind_lit(void) {
         return;
     }
     if (lx_t == T_RCON && k == 8) lx_t = T_DCON;
+    else if (lx_t == T_RCON) lex_dval = lex_fdval;    /* rounded once, to a float */
+    if (lx_t != T_ICON) f77_real_fits();
 }
 
 /* An intrinsic in a constant expression (Fortran 90 initialization
@@ -11058,18 +11065,19 @@ static void f77_layout_static(void) {
                 f77_ssaved[s] = 1;
         }
     }
-    /* And a subprogram's local array of more than 64 KB is static, as
-     * gfortran makes it (-fmax-stack-var-size): on the 1 MB stack a
-     * subroutine's REAL A(2000000) faulted on its first store, where
-     * gfortran's build of the same program ran.  F77 17.3 leaves an
-     * unsaved local undefined at RETURN, so one copy is all a call can
-     * tell.  Not in a RECURSIVE unit, where each call's must be its own,
-     * nor an automatic array or one whose structures are initialized at
-     * every call; a unit with such an array is never spliced into a
-     * caller (f77_scan_big_array), so the copy is this unit's. */
-    else if (f77_ukind[f77_cur_unit] != F77_UNIT_MODULE && !f77_urecur[f77_cur_unit] && f77_inline_depth == 0) {
+    /* And any other local of more than 64 KB is static, as gfortran
+     * makes it (-fmax-stack-var-size): on the 1 MB stack a subroutine's
+     * REAL A(2000000) faulted on its first store, and so did a main
+     * program's CHARACTER*(2**24) scalar, where gfortran's builds ran.
+     * F77 17.3 leaves an unsaved local undefined at RETURN, so one copy
+     * is all a call can tell.  Not in a RECURSIVE unit, where each call's
+     * must be its own, nor an automatic object or one whose structures
+     * are initialized at every call; a unit with such an array is never
+     * spliced into a caller (f77_scan_big_array; a CHARACTER statement
+     * stops the splice already), so the copy is this unit's. */
+    if (f77_ukind[f77_cur_unit] != F77_UNIT_MODULE && !f77_urecur[f77_cur_unit] && f77_inline_depth == 0) {
         for (s = f77_scope_base; s < f77_nsym; s++) {
-            if (f77_srank[s] == 0 || f77_sarg[s] || f77_scom[s] || f77_salloc[s] || f77_sptr[s]) continue;
+            if (f77_sarg[s] || f77_scom[s] || f77_salloc[s] || f77_sptr[s]) continue;
             if (f77_sauto[s] || f77_adjustable(s) || s == f77_result_sym || f77_dfl_has(s)) continue;
             if (f77_sparam[s] || f77_sme[s] >= 0 || f77_sassoc[s]) continue;
             if (f77_storage_bytes(s) > 65536) f77_ssaved[s] = 1;

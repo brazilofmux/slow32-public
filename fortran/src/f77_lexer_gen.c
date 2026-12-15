@@ -85,6 +85,8 @@ static char *lx_rte;
 static void f77_name_tok(char *ts, char *te) {
     int n;
     n = (int)(te - ts);
+    /* NAME_'ABC': a named constant's kind before a character constant */
+    if (n > 1 && ts[n - 1] == '_' && *te == '\'') f77_error("a kind before a character constant is not supported");
     /* Cut to 63, two long names that differ past there were one name */
     if (n > F77_MAX_NAME - 1) {
         f77_error("a name longer than 63 characters is not supported");
@@ -117,9 +119,11 @@ static void f77_string_tok(char *ts, char *te) {
 
 /* The digits' value.  One too large for an INTEGER sets lex_ibig for the
  * parser to refuse where it is a constant (it wrapped: I = 9999999999
- * was 1410065407); 2147483648 itself passes, for the -2147483648 it is
- * written in. */
+ * was 1410065407); 2147483648 itself passes after a minus, for the
+ * -2147483648 it is written in (and X - 2147483648 wraps to what it
+ * means).  Anywhere else it was -2147483648 without a word. */
 static int lex_ibig;
+static int lx_prev_t;                   /* the token before this one */
 static int f77_digits_val(char *s, char *e) {
     unsigned int v;
     int big;
@@ -129,6 +133,7 @@ static int f77_digits_val(char *s, char *e) {
         v = v * 10u + (unsigned int)(*s - '0');
         s = s + 1;
     }
+    if (v == 2147483648u && lx_prev_t != T_MINUS) big = 1;
     lex_ibig = big;
     return (int)v;
 }
@@ -143,6 +148,32 @@ static int f77_is_dotop(char *s, char *e) {
     if (n == 1) return 0;
     if (s + n >= e || s[n] != '.') return 0;
     return 1;
+}
+
+/* A kind after a logical constant (Fortran 90 4.3.2.2): .TRUE._4,
+ * .FALSE._LK.  Kept in lex_kind as a number's is; the characters it
+ * takes past the constant. */
+static int f77_lit_kind(char *te, char *pe) {
+    char *q;
+    int k;
+    lex_kind[0] = 0;
+    if (!(te + 1 < pe && *te == '_' && (lx_isalpha(te[1]) || lx_isdigit(te[1])))) return 0;
+    q = te + 1;
+    k = 0;
+    while (q < pe && (lx_isalpha(*q) || lx_isdigit(*q) || *q == '_')) {
+        if (k < F77_MAX_NAME - 1) lex_kind[k++] = *q;
+        q = q + 1;
+    }
+    lex_kind[k] = 0;
+    return (int)(q - te);
+}
+
+/* A REAL or DOUBLE PRECISION constant's value is finite: the decimal is
+ * not past the type's largest value. */
+static double lex_fdval;                /* a REAL constant's value as a float, rounded once */
+static void f77_real_fits(void) {
+    if (lex_dval - lex_dval != 0.0)
+        f77_error(lx_t == T_DCON ? "a constant too large for DOUBLE PRECISION" : "a constant too large for REAL");
 }
 
 /* Scan a numeric literal.  Returns the number of characters actually
@@ -160,6 +191,9 @@ static int f77_number(char *ts, char *te, char *pe) {
     /* A kind suffix (Fortran 90): 1.0_WP, 0._SP, 7_4.  Kept in lex_kind,
      * and the token's length takes it in. */
     lex_kind[0] = 0;
+    /* A kind before a character constant, 1_'ABC' (Fortran 90 4.3.2.1):
+     * refused by name; it was "unexpected text after the statement". */
+    if (te + 1 < pe && *te == '_' && te[1] == '\'') f77_error("a kind before a character constant is not supported");
     if (te + 1 < pe && *te == '_' && (lx_isalpha(te[1]) || lx_isdigit(te[1]))) {
         char *q;
         int k;
@@ -190,19 +224,29 @@ static int f77_number(char *ts, char *te, char *pe) {
         lex_ival = f77_digits_val(ts, te);
         lx_t = T_ICON;
     } else {
+        /* A REAL constant is the float nearest the decimal, rounded once:
+         * through the double nearest it, 1.00000005960464477550 was
+         * 3F800000 and not 3F800001.  A kind after it says which
+         * (f77_kind_lit); without one, here.  Past the type's range is
+         * an error: it was an infinity without a word. */
         lex_dval = strtod(buf, NULL);
+        lex_fdval = isdbl ? lex_dval : (double)strtof(buf, NULL);
         lx_t = isdbl ? T_DCON : T_RCON;
+        if (!lex_kind[0]) {
+            if (!isdbl) lex_dval = lex_fdval;
+            f77_real_fits();
+        }
     }
     if (lex_kind[0]) return (int)(te - ts) + 1 + (int)strlen(lex_kind);
     return (int)(te - ts);
 }
 
 
-#line 276 "f77_lexer.rl"
+#line 320 "f77_lexer.rl"
 
 
 
-#line 206 "f77_lexer_gen.c"
+#line 250 "f77_lexer_gen.c"
 static const int f77_lexer_start = 39;
 static const int f77_lexer_first_final = 39;
 static const int f77_lexer_error = 0;
@@ -210,7 +254,7 @@ static const int f77_lexer_error = 0;
 static const int f77_lexer_en_main = 39;
 
 
-#line 279 "f77_lexer.rl"
+#line 323 "f77_lexer.rl"
 
 /* Point the scanner at the statement the card reader just assembled. */
 static void f77_lex_stmt_init(void) {
@@ -221,7 +265,7 @@ static void f77_lex_stmt_init(void) {
     lx_rp = lx_stmt;
     lx_rpe = lx_stmt + lx_stmt_len;
     
-#line 225 "f77_lexer_gen.c"
+#line 269 "f77_lexer_gen.c"
 	{
 	cs = f77_lexer_start;
 	ts = 0;
@@ -229,7 +273,7 @@ static void f77_lex_stmt_init(void) {
 	act = 0;
 	}
 
-#line 289 "f77_lexer.rl"
+#line 333 "f77_lexer.rl"
     lx_rcs = cs;
     lx_ract = act;
     lx_rts = ts;
@@ -255,11 +299,12 @@ static void f77_tok(void) {
     ts = lx_rts;
     te = lx_rte;
 
+    lx_prev_t = lx_t;
     lx_t = T_EOF;
     if (p >= pe) return;
 
     
-#line 263 "f77_lexer_gen.c"
+#line 308 "f77_lexer_gen.c"
 	{
 	if ( p == pe )
 		goto _test_eof;
@@ -278,192 +323,192 @@ tr0:
 	}
 	goto st39;
 tr14:
-#line 231 "f77_lexer.rl"
+#line 275 "f77_lexer.rl"
 	{{p = ((te))-1;}{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr17:
-#line 224 "f77_lexer.rl"
+#line 268 "f77_lexer.rl"
 	{te = p+1;{ f77_name_tok(ts + 1, te - 1); lx_t = T_DOTOP; {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr20:
-#line 215 "f77_lexer.rl"
+#line 259 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_AND;   {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr22:
-#line 209 "f77_lexer.rl"
+#line 253 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_EQ;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr24:
-#line 218 "f77_lexer.rl"
+#line 262 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_EQV;   {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr29:
-#line 221 "f77_lexer.rl"
-	{te = p+1;{ lx_t = T_FALSE; {p++; cs = 39; goto _out;} }}
+#line 265 "f77_lexer.rl"
+	{te = p+1;{ lx_t = T_FALSE; p = p + f77_lit_kind(te, pe); {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr32:
-#line 214 "f77_lexer.rl"
+#line 258 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_GE;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr33:
-#line 213 "f77_lexer.rl"
+#line 257 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_GT;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr36:
-#line 212 "f77_lexer.rl"
+#line 256 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_LE;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr37:
-#line 211 "f77_lexer.rl"
+#line 255 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_LT;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr40:
-#line 210 "f77_lexer.rl"
+#line 254 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_NE;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr43:
-#line 219 "f77_lexer.rl"
+#line 263 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_NEQV;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr45:
-#line 217 "f77_lexer.rl"
+#line 261 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_NOT;   {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr47:
-#line 216 "f77_lexer.rl"
+#line 260 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_OR;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr51:
-#line 220 "f77_lexer.rl"
-	{te = p+1;{ lx_t = T_TRUE;  {p++; cs = 39; goto _out;} }}
+#line 264 "f77_lexer.rl"
+	{te = p+1;{ lx_t = T_TRUE;  p = p + f77_lit_kind(te, pe); {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr52:
-#line 227 "f77_lexer.rl"
+#line 271 "f77_lexer.rl"
 	{{p = ((te))-1;}{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr55:
-#line 239 "f77_lexer.rl"
+#line 283 "f77_lexer.rl"
 	{{p = ((te))-1;}{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr60:
-#line 269 "f77_lexer.rl"
+#line 313 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_PCT;    {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr61:
-#line 253 "f77_lexer.rl"
+#line 297 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_LP;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr62:
-#line 254 "f77_lexer.rl"
+#line 298 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_RP;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr64:
-#line 264 "f77_lexer.rl"
+#line 308 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_PLUS;   {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr65:
-#line 255 "f77_lexer.rl"
+#line 299 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_COMMA;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr66:
-#line 265 "f77_lexer.rl"
+#line 309 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_MINUS;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr70:
-#line 268 "f77_lexer.rl"
+#line 312 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_COLON;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr74:
-#line 273 "f77_lexer.rl"
+#line 317 "f77_lexer.rl"
 	{te = p;p--;{ /* skip */ }}
 	goto st39;
 tr75:
-#line 248 "f77_lexer.rl"
+#line 292 "f77_lexer.rl"
 	{te = p;p--;{ f77_name_tok(ts, te); {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr76:
-#line 245 "f77_lexer.rl"
+#line 289 "f77_lexer.rl"
 	{te = p;p--;{ f77_string_tok(ts, te); {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr77:
-#line 266 "f77_lexer.rl"
+#line 310 "f77_lexer.rl"
 	{te = p;p--;{ lx_t = T_STAR;   {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr78:
-#line 251 "f77_lexer.rl"
+#line 295 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_POWER;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr79:
-#line 231 "f77_lexer.rl"
+#line 275 "f77_lexer.rl"
 	{te = p;p--;{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr81:
-#line 267 "f77_lexer.rl"
+#line 311 "f77_lexer.rl"
 	{te = p;p--;{ lx_t = T_SLASH;  {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr82:
-#line 252 "f77_lexer.rl"
+#line 296 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_CONCAT; {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr83:
-#line 259 "f77_lexer.rl"
+#line 303 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_NE;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr84:
-#line 239 "f77_lexer.rl"
+#line 283 "f77_lexer.rl"
 	{te = p;p--;{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr87:
-#line 227 "f77_lexer.rl"
+#line 271 "f77_lexer.rl"
 	{te = p;p--;{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr89:
-#line 235 "f77_lexer.rl"
+#line 279 "f77_lexer.rl"
 	{te = p;p--;{
             p = ts + f77_number(ts, te, pe) - 1;
             {p++; cs = 39; goto _out;}
         }}
 	goto st39;
 tr90:
-#line 260 "f77_lexer.rl"
+#line 304 "f77_lexer.rl"
 	{te = p;p--;{ lx_t = T_LT;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr91:
-#line 261 "f77_lexer.rl"
+#line 305 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_LE;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr92:
-#line 256 "f77_lexer.rl"
+#line 300 "f77_lexer.rl"
 	{te = p;p--;{ lx_t = T_ASSIGN; {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr93:
-#line 258 "f77_lexer.rl"
+#line 302 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_EQ;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr94:
-#line 262 "f77_lexer.rl"
+#line 306 "f77_lexer.rl"
 	{te = p;p--;{ lx_t = T_GT;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 tr95:
-#line 263 "f77_lexer.rl"
+#line 307 "f77_lexer.rl"
 	{te = p+1;{ lx_t = T_GE;     {p++; cs = 39; goto _out;} }}
 	goto st39;
 st39:
@@ -476,7 +521,7 @@ st39:
 case 39:
 #line 1 "NONE"
 	{ts = p;}
-#line 480 "f77_lexer_gen.c"
+#line 525 "f77_lexer_gen.c"
 	switch( (*p) ) {
 		case 9: goto st40;
 		case 32: goto st40;
@@ -545,14 +590,14 @@ case 1:
 tr2:
 #line 1 "NONE"
 	{te = p+1;}
-#line 245 "f77_lexer.rl"
+#line 289 "f77_lexer.rl"
 	{act = 19;}
 	goto st42;
 st42:
 	if ( ++p == pe )
 		goto _test_eof42;
 case 42:
-#line 556 "f77_lexer_gen.c"
+#line 601 "f77_lexer_gen.c"
 	if ( (*p) == 39 )
 		goto st1;
 	goto tr76;
@@ -594,7 +639,7 @@ st44:
 	if ( ++p == pe )
 		goto _test_eof44;
 case 44:
-#line 598 "f77_lexer_gen.c"
+#line 643 "f77_lexer_gen.c"
 	if ( (*p) < 68 ) {
 		if ( 48 <= (*p) && (*p) <= 57 )
 			goto tr3;
@@ -1045,7 +1090,7 @@ st47:
 	if ( ++p == pe )
 		goto _test_eof47;
 case 47:
-#line 1049 "f77_lexer_gen.c"
+#line 1094 "f77_lexer_gen.c"
 	if ( (*p) == 46 )
 		goto tr85;
 	if ( (*p) < 68 ) {
@@ -1065,7 +1110,7 @@ st48:
 	if ( ++p == pe )
 		goto _test_eof48;
 case 48:
-#line 1069 "f77_lexer_gen.c"
+#line 1114 "f77_lexer_gen.c"
 	if ( (*p) < 68 ) {
 		if ( 48 <= (*p) && (*p) <= 57 )
 			goto tr85;
@@ -1232,12 +1277,13 @@ case 53:
 	_out: {}
 	}
 
-#line 318 "f77_lexer.rl"
+#line 363 "f77_lexer.rl"
 
     lx_rp = p;
     lx_rcs = cs;
     lx_ract = act;
     lx_rts = ts;
     lx_rte = te;
-    if ((lx_t == T_ICON || lx_t == T_RCON || lx_t == T_DCON) && lex_kind[0] && lx_kind_hook) lx_kind_hook();
+    if ((lx_t == T_ICON || lx_t == T_RCON || lx_t == T_DCON || lx_t == T_TRUE || lx_t == T_FALSE) &&
+        lex_kind[0] && lx_kind_hook) lx_kind_hook();
 }

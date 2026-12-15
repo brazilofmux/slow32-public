@@ -1,6 +1,6 @@
-! A subprogram's local array of more than 64 KB is static, as gfortran
-! makes it; on the 1 MB stack each of these faulted.  A RECURSIVE unit's
-! arrays stay each call's own.
+! A local of more than 64 KB is static, as gfortran makes it; on the
+! 1 MB stack each of these faulted, the CHARACTER scalars too.  A
+! RECURSIVE unit's arrays stay each call's own.
 module work
 contains
   real function wsum(n)
@@ -37,7 +37,15 @@ recursive subroutine deep(level, mine)
   mine = mine + c(20000)
 end subroutine deep
 
+subroutine text
+  character(len=2000000) :: t
+  t = 'begin'
+  t(2000000:) = 'z'
+  print *, len_trim(t), t(1:5), t(2000000:)
+end subroutine text
+
 subroutine outer
+  call text
   call tiny(150000)
   call tiny(7)
 end subroutine outer
@@ -45,7 +53,10 @@ end subroutine outer
 program bigloc
   use work
   integer :: t
+  character(len=16777216) :: whole
+  whole = 'main'
   call outer
+  print *, len(whole), whole(1:4)
   call twod(9)
   t = 0
   call deep(1, t)
