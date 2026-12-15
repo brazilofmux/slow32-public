@@ -605,6 +605,13 @@ if [ -x "$F77" ]; then
     printf "      IMPLICIT INTEGER*8 (A-Z)\n      END\n" > "$W/lenimp.f"
     printf "      INTEGER*8 FUNCTION F(I)\n      F = I\n      END\n" > "$W/lenfn8.f"
     printf "      FUNCTION F*8(I)\n      F = I\n      END\n" > "$W/lenfnbare.f"
+    # a quote past column 72 left the constant open, taken to the margin
+    printf "      PRINT *, 'ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJ12345678\n      END\n" > "$W/openstr.f"
+    printf "      PRINT *, 'NEVER CLOSED\n      END\n" > "$W/openstr2.f"
+    # an internal procedure inside another compiled
+    printf "program h\ncall a\ncontains\nsubroutine a\ncall b\ncontains\nsubroutine b\nend subroutine b\nend subroutine a\nend program h\n" > "$W/nestint.f90"
+    # past 8,192 characters a statement was refused once a character
+    printf "x = 1%s\nend\n" "$(printf ' + 1%.0s' $(seq 4200))" > "$W/toolong.f90"
     # past 63 characters two names were one
     printf "integer :: n%s\nend\n" "$(printf 'x%.0s' $(seq 63))" > "$W/longname.f90"
     printf "      DATA M /B'102'/\n      END\n" > "$W/badbin.f"
@@ -938,6 +945,10 @@ if [ -x "$F77" ]; then
              "lateext:line 2: EXTERNAL after the first executable statement" \
              "lateintr:line 2: INTRINSIC after the first executable statement" \
              "dojumpin:line 4: a jump from before a DO loop into its range" \
+             "openstr:line 1: a character constant runs off the line" \
+             "openstr2:line 1: a character constant runs off the line" \
+             "nestint:line 6: an internal procedure cannot contain internal procedures" \
+             "toolong:line 1: statement too long" \
              "len8:line 1: INTEGER*8 is not supported" \
              "len16:line 1: REAL*16 is not supported" \
              "lenlog2:line 1: LOGICAL*2 is not supported" \

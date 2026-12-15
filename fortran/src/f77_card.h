@@ -540,9 +540,10 @@ static int lx_line_body(int p, int *cont, int *label) {
 }
 
 /* Append one character to the statement buffer. */
+static void lx_card_error(char *msg);
 static void lx_put(int c) {
     if (lx_stmt_len >= F77_MAX_STMT - 1) {
-        f77_error("statement too long");
+        lx_card_error("statement too long");    /* once, not once a character past it */
         return;
     }
     lx_brk[lx_stmt_len] = lx_after_blank ? 1 : 0;
@@ -920,6 +921,8 @@ static int f77_next_stmt(void) {
     int inq;
     int hcount;
     int first;
+    int col0;
+    int semi;
 
     if (lx_free) return lx_next_stmt_free();
     lx_stmt_len = 0;
@@ -937,7 +940,30 @@ static int f77_next_stmt(void) {
         if (lx_pos >= lx_len) break;
 
         p = lx_pos;
-        body = lx_line_body(p, &cont, &label);
+        col0 = 7;
+        if (first && p > 0 && lx_src[p - 1] != '\n') {
+            /* After a ';' (F90 3.3.2.4): the next statement begins on the
+             * same line, lx_pos in the middle of it, as the free-form
+             * reader leaves it.  Its column, for the margin at 72, from
+             * the line's body. */
+            int ls;
+            ls = p;
+            while (ls > 0 && lx_src[ls - 1] != '\n') ls = ls - 1;
+            col0 = 7 + (p - lx_line_body(ls, &cont, &label));
+            while (p < lx_len && col0 <= 72 && (lx_src[p] == ' ' || lx_src[p] == '\t' || lx_src[p] == ';')) {
+                p = p + 1;
+                col0 = col0 + 1;
+            }
+            if (p >= lx_len || lx_src[p] == '\n' || lx_src[p] == '\r' || lx_src[p] == '!' || col0 > 72) {
+                lx_pos = lx_next_line(p);         /* nothing after the ';' but blanks */
+                continue;
+            }
+            body = p;
+            cont = 0;
+            label = -1;
+        } else {
+            body = lx_line_body(p, &cont, &label);
+        }
 
         if (!first && !cont) break;      /* a new statement begins here */
         if (first && cont) {
@@ -950,8 +976,9 @@ static int f77_next_stmt(void) {
         }
 
         /* Copy columns 7-72, squeezing blanks outside character context. */
-        col = 7;
+        col = col0;
         p = body;
+        semi = 0;
         while (p < lx_len && lx_src[p] != '\n' && col <= 72) {
             c = lx_src[p];
             if (c == '\r') { p = p + 1; continue; }
@@ -1003,6 +1030,7 @@ static int f77_next_stmt(void) {
                 continue;
             }
             if (c == '!') break;                  /* trailing comment */
+            if (c == ';') { semi = 1; break; }    /* another statement follows on the line */
             if (c == '\'') { inq = '\''; lx_put(c); p = p + 1; col = col + 1; continue; }
             if (c == '"') { inq = '"'; lx_put('\''); p = p + 1; col = col + 1; continue; }
             if (lx_upper(c) == 'H') {
@@ -1072,6 +1100,11 @@ static int f77_next_stmt(void) {
          * reads as the deck does.  (Found by fort370.) */
         if (inq) while (col <= 72) { lx_put(' '); col = col + 1; }
 
+        if (semi) {
+            lx_pos = p + 1;
+            if (lx_stmt_len == 0 && lx_stmt_label < 0) continue;   /* an empty statement before it */
+            break;
+        }
         lx_pos = lx_next_line(lx_pos);
         first = 0;
 
@@ -1094,6 +1127,9 @@ static int f77_next_stmt(void) {
     lx_strip_cname();
     lx_strip_prefix();
     lx_stmt[lx_stmt_len] = 0;
+    /* A constant still open where the statement ends: its quote was past
+     * column 72, or never written.  It was taken as far as the margin. */
+    if (inq) lx_card_error("a character constant runs off the line");
     return lx_stmt_len > 0 || lx_stmt_label >= 0;
 }
 

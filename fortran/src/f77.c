@@ -744,7 +744,15 @@ static void f77_scan_units(void) {
         }
         if (f77_is_contains()) {
             if (!started || ended) { f77_error("CONTAINS outside a program unit"); return; }
-            if (hn >= 3) { f77_error("procedures nested too deep"); return; }
+            /* A module's procedures may contain internal procedures, and
+             * those none; a main program's or an external procedure's
+             * internal procedures none either, in Fortran 90 and every
+             * standard since.  One inside another compiled, where gfortran
+             * refuses it. */
+            if (hn >= 2 || (hn == 1 && f77_ukind[hstack[0]] != F77_UNIT_MODULE)) {
+                f77_error("an internal procedure cannot contain internal procedures");
+                return;
+            }
             if (f77_ukind[f77_nunit - 1] == F77_UNIT_BDATA) { f77_error("CONTAINS in BLOCK DATA"); return; }
             hstack[hn++] = f77_nunit - 1;
             f77_unosplice[f77_nunit - 1] = 1;
