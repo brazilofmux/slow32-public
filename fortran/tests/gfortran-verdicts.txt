@@ -57,7 +57,7 @@ f77	achar_1.f90
 pass	achar_2.f90
 skip-flag	achar_4.f90
 skip-flag	achar_6.F90
-f77	actual_array_constructor_1.f90
+pass	actual_array_constructor_1.f90
 pass	actual_array_constructor_2.f90
 pass	actual_array_constructor_3.f90
 f77	actual_array_offset_1.f90
@@ -392,8 +392,8 @@ f77	assumed_type_2a.f90
 f77	assumed_type_9.f90
 f77	atan2_1.f90
 pass	auto_array_1.f90
-f77	auto_char_dummy_array_1.f90
-f77	auto_char_dummy_array_3.f90
+pass	auto_char_dummy_array_1.f90
+pass	auto_char_dummy_array_3.f90
 f77	auto_char_len_3.f90
 f77	auto_char_pointer_array_result_1.f90
 skip-flag	auto_in_equiv_1.f90
@@ -677,7 +677,7 @@ f77	char4_decl-2.f90
 f77	char4_decl.f90
 f77	char4_iunit_1.f03
 f77	char4_iunit_2.f03
-f77	char_allocation_1.f90
+pass	char_allocation_1.f90
 pass	char_array_constructor.f90
 pass	char_array_structure_constructor.f90
 pass	char_assign_1.f90
@@ -737,7 +737,7 @@ f77	char_transpose_1.f90
 pass	char_type_len.f90
 f77	char_unpack_1.f90
 f77	char_unpack_2.f90
-f77	character_array_constructor_1.f90
+pass	character_array_constructor_1.f90
 pass	character_comparison_1.f90
 pass	character_comparison_2.f90
 pass	character_comparison_3.f90
@@ -2443,7 +2443,7 @@ f77	pr44735.f90
 f77	pr45308.f03
 pass	pr45578.f90
 pass	pr46297.f
-f77	pr46588.f90
+pass	pr46588.f90
 pass	pr46665.f90
 f77	pr46804.f90
 pass	pr46945.f90
@@ -2769,7 +2769,7 @@ f77	reduce_4.f90
 pass	reduction.f90
 f77	repack_arrays_1.f90
 pass	repeat_1.f90
-f77	repeat_2.f90
+pass	repeat_2.f90
 f77	repeat_3.f90
 f77	repeat_6.f90
 pass	reshape-alloc.f90
@@ -2927,7 +2927,7 @@ skip-flag	string_assign_2.f90
 f77	string_compare_1.f90
 f77	string_compare_2.f90
 f77	string_compare_3.f90
-f77	string_ctor_1.f90
+pass	string_ctor_1.f90
 f77	string_length_1.f90
 pass	string_length_2.f90
 skip-flag	string_length_3.f90
@@ -2990,7 +2990,7 @@ pass	tiny_2.f90
 f77	tl_editing.f90
 f77	transfer_array_intrinsic_1.f90
 f77	transfer_array_intrinsic_2.f90
-f77	transfer_array_intrinsic_3.f90
+pass	transfer_array_intrinsic_3.f90
 f77	transfer_array_intrinsic_4.f90
 f77	transfer_assumed_size_1.f90
 f77	transfer_char_kind4.f90
@@ -3017,7 +3017,7 @@ pass	transpose_conjg_1.f90
 pass	transpose_intrinsic_func_call_1.f90
 f77	transpose_optimization_2.f90
 skip-conditional	transpose_reshape_r10.f90
-f77	trim_1.f90
+pass	trim_1.f90
 pass	trim_optimize_1.f90
 pass	trim_optimize_2.f90
 f77	trim_optimize_3.f90

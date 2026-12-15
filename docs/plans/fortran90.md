@@ -428,7 +428,9 @@ ones a program is likeliest to meet:
 - ENTRY in an array-valued function; a generic of scalar and
   array-valued functions where an array is wanted; array-valued
   functions of assumed CHARACTER length, INTEGER*2 or LOGICAL*1; a
-  module function of assumed CHARACTER length;
+  module function of assumed CHARACTER length; a function whose result's
+  length is not a constant, CHARACTER(LEN=N) :: F with N a dummy (a
+  local or a dummy of such a length is taken, since 2026-12-15);
 - TRANSFER to a structure; an intrinsic's first argument by keyword;
 - in constant expressions: a component of a structure PARAMETER,
   RESHAPE's PAD and ORDER, CHARACTER and COMPLEX comparisons;

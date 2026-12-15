@@ -435,7 +435,6 @@ if [ -x "$F77" ]; then
     printf "print '(B)', 5\nend\n" > "$W/fmtbw.f90"
     printf 'real, target :: a(5)\nreal, pointer :: p(:)\ninteger :: iv(2)\np => a(iv)\nend\n' > "$W/vecptr.f90"
     printf 'integer :: a(5), iv(2), jv(2)\nprint *, a(iv(jv))\nend\n' > "$W/vecvec.f90"
-    printf 'integer :: v(2)\nv = transfer(1.0d0, v)\nprint *, transfer(1.0d0, (/ 0 /))\nend\n' > "$W/trarr.f90"
     printf 'integer :: k\ncall random_number(k)\nend\n' > "$W/rndint.f90"
     printf 'print *, modulo(7, 2.0)\nend\n' > "$W/modmix.f90"
     printf 'integer :: v(2)\ncall date_and_time(values=v, zone=v)\nend\n' > "$W/dtkw.f90"
@@ -605,6 +604,12 @@ if [ -x "$F77" ]; then
     printf "      IMPLICIT INTEGER*8 (A-Z)\n      END\n" > "$W/lenimp.f"
     printf "      INTEGER*8 FUNCTION F(I)\n      F = I\n      END\n" > "$W/lenfn8.f"
     printf "      FUNCTION F*8(I)\n      F = I\n      END\n" > "$W/lenfnbare.f"
+    # a CHARACTER length that is not a constant: where it may not be
+    printf "program q\ninteger :: n = 3\ncharacter(len=n) :: a\nend\n" > "$W/autoprog.f90"
+    printf "subroutine q(n)\ninteger :: n\ncharacter(len=n), save :: a\nend\n" > "$W/autosave.f90"
+    printf "subroutine q(n)\ninteger :: n\ncharacter(len=n), allocatable :: a(:)\nend\n" > "$W/autoalloc.f90"
+    printf "function f(n)\ninteger :: n\ncharacter(len=n) :: f\nf = 'a'\nend\n" > "$W/autores.f90"
+    printf "subroutine q(n)\ninteger :: n\ncharacter(len=n) :: a\ncommon /c/ a\nend\n" > "$W/autocom.f90"
     # constants past their type's range were an infinity or wrapped
     printf "      X = 3.4E39\n      END\n" > "$W/rbig.f"
     printf "      DOUBLE PRECISION D\n      D = 1.0D309\n      END\n" > "$W/dbig.f"
@@ -663,7 +668,6 @@ if [ -x "$F77" ]; then
              "fmtbw:line 1: FORMAT: B needs a width, Bw or Bw.m" \
              "vecptr:line 4: a section with a vector subscript is not supported here" \
              "vecvec:line 2: a vector subscript with a vector subscript of its own is not supported" \
-             "trarr:line 3: TRANSFER with an array result is supported only as an actual argument" \
              "rndint:line 2: RANDOM_NUMBER's HARVEST is REAL or DOUBLE PRECISION" \
              "modmix:line 1: MODULO's arguments are both INTEGER or both REAL of one kind" \
              "dtkw:line 2: DATE_AND_TIME's ZONE is a CHARACTER scalar" \
@@ -953,6 +957,11 @@ if [ -x "$F77" ]; then
              "lateext:line 2: EXTERNAL after the first executable statement" \
              "lateintr:line 2: INTRINSIC after the first executable statement" \
              "dojumpin:line 4: a jump from before a DO loop into its range" \
+             "autoprog:line 3: a CHARACTER length that is not a constant is only for a subprogram's dummies and variables" \
+             "autosave:line 4: an automatic object cannot be in COMMON, SAVEd, initialized, or in an EQUIVALENCE" \
+             "autoalloc:line 4: an ALLOCATABLE or POINTER CHARACTER's length must be a constant" \
+             "autores:line 3: a function result whose length is not a constant is not supported" \
+             "autocom:line 5: a CHARACTER whose length is not a constant cannot be in COMMON" \
              "rbig:line 1: a constant too large for REAL" \
              "dbig:line 2: a constant too large for DOUBLE PRECISION" \
              "rbigk:line 1: a constant too large for REAL" \

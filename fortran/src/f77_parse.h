@@ -208,6 +208,7 @@ static int  f77_sgoff[F77_MAX_SYM];    /* byte offset inside that object */
  * buffer and length as two hidden leading arguments. */
 static int  f77_slen[F77_MAX_SYM];     /* length in bytes, -1 = assumed (*) */
 static int  f77_slenv[F77_MAX_SYM];    /* HIR value of the length when -1 */
+static unsigned char f77_slenx[F77_MAX_SYM];  /* ... a length it declares (F77_LEN_RT), not a hidden one */
 static int  f77_spstr[F77_MAX_SYM];    /* CHARACTER PARAMETER: string index */
 static int  f77_sexternal[F77_MAX_SYM]; /* named in EXTERNAL */
 static char *f77_slink[F77_MAX_SYM];     /* a USEd module procedure's link name, or NULL */
@@ -866,6 +867,7 @@ static int f77_sym(char *nm) {
     f77_spstr[f77_nsym] = -1;
     f77_sexternal[f77_nsym] = 0;
     f77_sauto[f77_nsym] = 0;
+    f77_slenx[f77_nsym] = 0;
     f77_slink[f77_nsym] = NULL;
     f77_sme[f77_nsym] = -1;
     f77_sassoc[f77_nsym] = 0;
@@ -931,6 +933,7 @@ static int f77_sym_temp(int ty) {
     f77_spstr[s] = -1;
     f77_sexternal[s] = 0;
     f77_sauto[s] = 0;
+    f77_slenx[s] = 0;
     f77_slink[s] = NULL;
     f77_sme[s] = -1;
     f77_sassoc[s] = 0;
@@ -1144,6 +1147,7 @@ static int f77_sym_param(char *nm, int index) {
     f77_spstr[s] = -1;
     f77_sexternal[s] = 0;
     f77_sauto[s] = 0;
+    f77_slenx[s] = 0;
     f77_slink[s] = NULL;
     f77_sme[s] = -1;
     f77_sassoc[s] = 0;
@@ -2787,6 +2791,19 @@ static int f77_char_lenv(int s, int *clen) {
     *clen = f77_slen[s];
     if (*clen >= 0) return f77_iconst(*clen);
     if (f77_slenv[s] >= 0) return f77_slenv[s];
+    if (f77_sarg[s] && f77_decls_open && f77_inline_depth == 0) {
+        /* an assumed-length dummy's LEN in a declaration, CHARACTER(LEN=
+         * LEN(T)) :: C: its hidden length now, by the CHARACTER dummies
+         * declared ahead of it (checked when the declarations close) */
+        int i; int nh;
+        nh = 0;
+        for (i = 0; i < f77_ci_n && f77_ci_sym[i] != s; i++)
+            if (f77_sty[f77_ci_sym[i]] == TY_CHAR) nh = nh + 1;
+        if (i < f77_ci_n) {
+            f77_slenv[s] = hi_emit(HI_PARAM, TY_INT, -1, -1, f77_unit_nparams + nh, NULL);
+            return f77_slenv[s];
+        }
+    }
     f77_error("CHARACTER length is not known here");
     *clen = 1;
     return f77_iconst(1);
@@ -7054,13 +7071,15 @@ badarg:
 }
 
 /* SIZE, LBOUND, UBOUND (lx_t just past the '('): ([ARRAY=]a [, [DIM=]d]),
- * a an array or a section.  A section's lower bounds are 1 and its upper
+ * a an array, a section or another array expression.  A section's lower bounds are 1 and its upper
  * bounds its extents; an array's are its declared ones, but 1 and 0 for a
  * dimension of no elements (F90 13.13.52).  SIZE without DIM is the
  * product of the extents; LBOUND and UBOUND without it give an array,
  * refused.  d is any INTEGER: a select among the dimensions when it is
  * not a constant. */
 static int f77_arr_inquiry1(int in);
+static int f77_text_is_operand(int sy, int from, int to);
+static int f77_text_is_char_operand(int sy, int from, int to);
 static int f77_arr_inquiry(int in) {
     int mk; int r; int a0; int end;
     mk = f77_tfree_mark();
@@ -7079,7 +7098,7 @@ static int f77_arr_inquiry1(int in) {
     int sy; int at;
     int lo[F77_MAX_RANK]; int hi[F77_MAX_RANK]; int ext[F77_MAX_RANK]; int v[F77_MAX_RANK];
     int idx[F77_MAX_RANK]; int trip[F77_MAX_RANK]; int st[F77_MAX_RANK];
-    int k; int nt; int r; int section;
+    int k; int nt; int r; int section; int aexpr;
     char *fname;
     static char m[160];
     fname = in == IN_SIZE ? "SIZE" : in == IN_LBOUND ? "LBOUND" : "UBOUND";
@@ -7093,11 +7112,24 @@ static int f77_arr_inquiry1(int in) {
     }
     if (arr < 0) goto badarg;
     sy = f77_aex_first(A.from[arr], A.to[arr], &at);
-    if (sy < 0 || at != A.from[arr]) { sprintf(m, "%s needs an array", fname); f77_error(m); return f77_iconst(0); }
-    f77_scan_from(at);
-    f77_tok();
-    section = lx_t == T_LP;
-    if (section) {
+    if (sy < 0) { sprintf(m, "%s needs an array", fname); f77_error(m); return f77_iconst(0); }
+    aexpr = at != A.from[arr] || !(f77_sty[sy] == TY_CHAR ? f77_text_is_char_operand(sy, A.from[arr], A.to[arr])
+                                                          : f77_text_is_operand(sy, A.from[arr], A.to[arr]));
+    if (aexpr) {
+        /* an array expression, SIZE(A + 1): its shape, as a section's
+         * (lower bounds 1), and nothing of it evaluated */
+        nt = f77_aex_shape(sy, at, ext);
+        if (nt <= 0) return f77_iconst(0);
+        section = 1;
+        f77_scan_from(A.to[arr]);
+    } else {
+        f77_scan_from(at);
+        f77_tok();
+        section = lx_t == T_LP;
+    }
+    if (aexpr) {
+        /* its extents, above */
+    } else if (section) {
         f77_tok();
         if (f77_section_subs(sy, idx, trip, lo, hi, st) < 0) return f77_iconst(0);
         nt = 0;
@@ -8892,6 +8924,7 @@ static void f77_parse_assumed(int s) {
     f77_sashape[s] = 1;
 }
 
+static int f77_len_auto(int s);
 static void f77_parse_dims(int s) {
     int rank;
     int lo;
@@ -8938,7 +8971,7 @@ static void f77_parse_dims(int s) {
     if (rank > F77_MAX_RANK) { f77_error("too many dimensions"); rank = F77_MAX_RANK; }
     f77_srank[s] = rank;
     f77_sassz[s] = f77_bound_star;
-    f77_sauto[s] = !f77_sarg[s] && !f77_salloc[s] && f77_adjustable(s);
+    f77_sauto[s] = !f77_sarg[s] && !f77_salloc[s] && (f77_adjustable(s) || f77_len_auto(s));
     /* A splice has no place to allocate one, and the scan keeps a unit
      * that has one from being spliced (f77_scan_may_auto).  Where the
      * scan misses, say so: the array had room for one element a
@@ -8948,6 +8981,30 @@ static void f77_parse_dims(int s) {
      * memcheck: the free of a stack address, in a program whose answers
      * were right). */
     if (f77_sauto[s] && f77_inline_depth > 0) f77_error("an automatic array in a spliced unit (an f77 defect)");
+}
+
+#define F77_LEN_RT (-4)
+static int f77_clen_rtv;
+/* A declared length: a constant, -1 for (*), or F77_LEN_RT -- a dummy's
+ * length as it declares it (its hidden length is passed and not read),
+ * or an automatic object's, allocated at entry by that length. */
+static int f77_len_auto(int s) {
+    return f77_slenx[s] && !f77_sarg[s];
+}
+static void f77_set_clen(int s, int clen) {
+    if (clen != F77_LEN_RT) { f77_slen[s] = clen; return; }
+    if (s == f77_result_sym || (f77_ukind[f77_cur_unit] == F77_UNIT_FUNC && strcmp(f77_sname[s], f77_unit_rname(f77_cur_unit)) == 0)) {
+        f77_error("a function result whose length is not a constant is not supported");
+        return;
+    }
+    if (f77_ukind[f77_cur_unit] == F77_UNIT_PROGRAM || f77_ukind[f77_cur_unit] == F77_UNIT_MODULE || f77_ukind[f77_cur_unit] == F77_UNIT_BDATA) {
+        f77_error("a CHARACTER length that is not a constant is only for a subprogram's dummies and variables");
+        return;
+    }
+    f77_slen[s] = -1;
+    f77_slenv[s] = f77_clen_rtv;
+    f77_slenx[s] = 1;
+    if (!f77_sarg[s]) f77_sauto[s] = 1;
 }
 
 /* A CHARACTER length after the `*`: n, (cexpr), or (*) for an
@@ -8969,6 +9026,50 @@ static int f77_star_len(int *n) {
     *n = v;
     f77_scan_from(off + k);
     return 1;
+}
+
+/* A CHARACTER length that is a specification expression (F90 7.1.6.2)
+ * and not a constant -- CHARACTER(LEN=N) with N a dummy or in COMMON --
+ * is F77_LEN_RT, its value (never below 0) in f77_clen_rtv: a dummy's
+ * declared length, or an automatic object's (f77_set_clen).  A name
+ * that is a variable or an array says so; one before a '(' that is not
+ * a symbol is an intrinsic, which a constant expression may hold. */
+static int f77_len_runtime(void) {
+    int i; int depth;
+    if (f77_scan_mode || f77_td_in) return 0;
+    i = (int)(lx_rts - lx_stmt);
+    depth = 0;
+    while (i < lx_stmt_len) {
+        int c;
+        c = lx_stmt[i];
+        if (c == '\'' || c == '"') return 0;
+        if (c == '(') depth = depth + 1;
+        else if (c == ')') { if (depth == 0) break; depth = depth - 1; }
+        else if (c == ',' && depth == 0) break;
+        if (lx_isalpha(c)) {
+            char nm[F77_MAX_NAME];
+            int j; int sf;
+            j = i;
+            while (j < lx_stmt_len && (lx_isalpha(lx_stmt[j]) || lx_isdigit(lx_stmt[j]) || lx_stmt[j] == '_')) j = j + 1;
+            if (j - i < F77_MAX_NAME) {
+                memcpy(nm, lx_stmt + i, j - i);
+                nm[j - i] = 0;
+                sf = f77_csym_find(nm);
+                if (sf >= 0 ? !f77_sparam[sf] : (j >= lx_stmt_len || lx_stmt[j] != '(')) return 1;
+            }
+            i = j;
+            continue;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+static int f77_len_rt_parse(void) {
+    int v;
+    v = f77_expr();
+    v = f77_cvt(v, &ex_hi, ex_ty, TY_INT);
+    f77_clen_rtv = f77_select(hi_emit(HI_SLT, TY_INT, v, f77_iconst(0), 0, NULL), f77_iconst(0), v);
+    return F77_LEN_RT;
 }
 
 static int f77_char_len(void) {
@@ -8994,6 +9095,12 @@ static int f77_char_len(void) {
         if (lx_t != T_RP) { f77_error("expected ) after CHARACTER*(*"); return 1; }
         f77_tok();
         return -1;
+    }
+    if (f77_len_runtime()) {
+        n = f77_len_rt_parse();
+        if (lx_t != T_RP) { f77_error("expected ) after CHARACTER length"); return 1; }
+        f77_tok();
+        return n;
     }
     f77_clen_a = (int)(lx_rts - lx_stmt);
     f77_cexpr();
@@ -9032,6 +9139,7 @@ static int f77_char_sel(void) {
         } else {
             if (got_len) { f77_error("a CHARACTER's length is given once"); return 1; }
             if (lx_t == T_STAR) { f77_tok(); len = -1; }
+            else if (f77_len_runtime()) len = f77_len_rt_parse();
             else {
                 f77_clen_a = (int)(lx_rts - lx_stmt);
                 f77_cexpr();
@@ -9251,7 +9359,7 @@ static void f77_stmt_decl(int ty, int skip) {
             f77_styped[s] = 1;
             f77_slog[s] = f77_decl_log;
             f77_snar[s] = tnar;
-            if (ty == TY_CHAR) f77_slen[s] = clen;
+            if (ty == TY_CHAR) f77_set_clen(s, clen);
         }
         f77_tok();
         /* name*len(dims) and name(dims)*len are both F77. */
@@ -9261,7 +9369,7 @@ static void f77_stmt_decl(int ty, int skip) {
             int n;
             if (f77_sty[s] == TY_CHAR) {
                 f77_tok();
-                f77_slen[s] = f77_char_len();
+                f77_set_clen(s, f77_char_len());
             } else if (f77_star_len(&n)) {
                 f77_sty[s] = f77_lenty(f77_sty[s], n, f77_slog[s], 1);
                 f77_snar[s] = f77_lennar(f77_sty[s], n, f77_slog[s]);
@@ -10863,7 +10971,7 @@ static void f77_layout_static(void) {
     }
 
     for (s = f77_scope_base; s < f77_nsym; s++) {
-        if (f77_sty[s] == TY_CHAR && f77_slen[s] < 0 && !f77_sarg[s] && !f77_sparam[s]) {
+        if (f77_sty[s] == TY_CHAR && f77_slen[s] < 0 && !f77_sarg[s] && !f77_sparam[s] && !f77_sauto[s]) {
             static char msg[F77_MAX_NAME + 48];
             strcpy(msg, f77_sname[s]);
             strcat(msg, ": CHARACTER*(*) is only for dummy arguments and PARAMETERs");
@@ -10880,8 +10988,16 @@ static void f77_layout_static(void) {
         for (i = 0; i < f77_ci_n; i++) {
             s = f77_ci_sym[i];
             if (f77_sty[s] != TY_CHAR) continue;
-            if (f77_slen[s] < 0)
-                f77_slenv[s] = hi_emit(HI_PARAM, TY_INT, -1, -1, f77_unit_nparams + nh, NULL);
+            if (f77_slen[s] < 0 && !f77_slenx[s]) {     /* not a length it declares */
+                if (f77_slenv[s] < 0)
+                    f77_slenv[s] = hi_emit(HI_PARAM, TY_INT, -1, -1, f77_unit_nparams + nh, NULL);
+                else if (h_val[f77_slenv[s]] != f77_unit_nparams + nh) {
+                    /* read in a declaration (f77_char_lenv), before a
+                     * CHARACTER dummy ahead of it was declared one */
+                    f77_error("LEN of an assumed-length dummy in a declaration before the CHARACTER dummies ahead of it is not supported");
+                    return;
+                }
+            }
             nh = nh + 1;
         }
         if (nh > 0) f77_assign_params(f77_unit_nparams + nh);
@@ -10958,7 +11074,7 @@ static void f77_layout_static(void) {
         f77_sgidx[s] = f77_cblk_gidx[blk];
         f77_sgoff[s] = boff[blk];
         if (f77_sty[s] == TY_CHAR && f77_slen[s] < 0) {
-            f77_error("an assumed-length CHARACTER cannot be in COMMON");
+            f77_error(f77_slenx[s] ? "a CHARACTER whose length is not a constant cannot be in COMMON" : "an assumed-length CHARACTER cannot be in COMMON");
             return;
         }
         sz = f77_storage_bytes(s);
@@ -11132,12 +11248,17 @@ static void f77_layout_static(void) {
         int n;
         int args[3];
         if (!f77_sauto[s]) continue;
-        if (f77_sarg[s] || f77_salloc[s]) { f77_sauto[s] = 0; continue; }
-        if (f77_scom[s] || f77_ssaved[s] || f77_sgidx[s] >= 0) {
-            f77_error("an automatic array cannot be in COMMON, SAVEd, or in an EQUIVALENCE");
+        if (f77_sty[s] == TY_CHAR && f77_slen[s] < 0 && (f77_salloc[s] || f77_sptr[s])) {
+            f77_error("an ALLOCATABLE or POINTER CHARACTER's length must be a constant");
             return;
         }
-        n = hi_emit(HI_MUL, TY_INT, f77_iconst(f77_esize(s)), f77_nelem_v(s), 0, NULL);
+        if (f77_sarg[s] || f77_salloc[s]) { f77_sauto[s] = 0; continue; }
+        if (f77_scom[s] || f77_ssaved[s] || f77_sgidx[s] >= 0) {
+            f77_error("an automatic object cannot be in COMMON, SAVEd, initialized, or in an EQUIVALENCE");
+            return;
+        }
+        n = hi_emit(HI_MUL, TY_INT, f77_sty[s] == TY_CHAR && f77_slen[s] < 0 ? f77_slenv[s] : f77_iconst(f77_esize(s)),
+                    f77_nelem_v(s), 0, NULL);
         args[0] = f77_iconst(0); args[1] = n; args[2] = f77_iconst(0);
         f77_sval[s] = f77_call_i("f77_allocate", 3, args);
     }
@@ -12791,6 +12912,9 @@ static void f77_copy_bytes(int dst, int src, int esz) {
 static int f77_tr_arr;     /* the last TRANSFER's result an array (MOLD one, or SIZE=) */
 static int f77_tr_mty;     /* ... its MOLD's type, and size in bytes */
 static int f77_tr_msz;
+static int f77_tr_n;       /* ... the number of its elements (HIR), an array's */
+static int f77_tr_mlog;    /* ... MOLD LOGICAL, and its f77_snar */
+static int f77_tr_mnar;
 static int f77_transfer_actual(void) {
     int srcb;          /* SOURCE's bytes */
     int resb;          /* the result's */
@@ -12803,7 +12927,7 @@ static int f77_transfer_actual(void) {
     mchar = 0;
     f77_tok();                                   /* TRANSFER */
     f77_tok();                                   /* ( */
-    f77_tr_arr = 0; f77_tr_mty = -1;
+    f77_tr_arr = 0; f77_tr_mty = -1; f77_tr_n = -1; f77_tr_mlog = 0; f77_tr_mnar = 0;
     /* SOURCE: copied below, once the temporary exists; parsed first, so
      * its value or its section's bounds are evaluated here. */
     {
@@ -12817,13 +12941,33 @@ static int f77_transfer_actual(void) {
         int k;
         int sval;        /* a scalar SOURCE's address, or -1 */
         int after;
+        int srcend;
         s = -1;
         sval = -1;
         rank = 0;
         esz = 0;
         nt = 0;
         after = (int)(lx_rte - lx_stmt);
+        {
+            /* where SOURCE ends: an array, an element or a section only
+             * if its name and subscripts are the whole of it --
+             * TRANSFER(R(1) * 2, ...) is an expression */
+            int i; int d;
+            d = 0;
+            for (i = (int)(lx_rts - lx_stmt); i < lx_stmt_len; i++) {
+                if (lx_stmt[i] == '\'' || lx_stmt[i] == '"') {
+                    int q; q = lx_stmt[i];
+                    for (i = i + 1; i < lx_stmt_len && lx_stmt[i] != q; i++) ;
+                    continue;
+                }
+                if (lx_stmt[i] == '(') d++;
+                else if (lx_stmt[i] == ')') { if (d == 0) break; d--; }
+                else if (lx_stmt[i] == ',' && d == 0) break;
+            }
+            srcend = i;
+        }
         if (lx_t == T_NAME && (s = f77_sym_find(lex_name)) >= 0 && f77_srank[s] > 0 && !f77_sparam[s] &&
+            f77_text_is_operand(s, (int)(lx_rts - lx_stmt), srcend) &&
             (after >= lx_stmt_len || lx_stmt[after] != '(' || f77_sty[s] != TY_CHAR)) {
             f77_tok();
             rank = f77_srank[s];
@@ -12905,6 +13049,7 @@ static int f77_transfer_actual(void) {
                 mchar = 1;
             } else msz = f77_tysize(ty0);
             f77_tr_mty = ty0;
+            f77_tr_mlog = ex_log;
             marr = 1;
         } else {
             int ms;
@@ -12912,13 +13057,17 @@ static int f77_transfer_actual(void) {
             if (ms >= 0 && f77_srank[ms] > 0 && (after >= lx_stmt_len || lx_stmt[after] != '(')) {
                 f77_tok();
                 if (f77_sty[ms] == TY_CHAR && f77_slen[ms] < 0) { f77_error("TRANSFER's CHARACTER MOLD needs a length known here"); return f77_iconst(0); }
+                if (f77_sty[ms] == TY_DERIVED) { f77_error("TRANSFER to a structure is not supported"); return f77_iconst(0); }
                 mchar = f77_sty[ms] == TY_CHAR;
                 msz = f77_esize(ms);
                 f77_tr_mty = f77_sty[ms];
+                f77_tr_mlog = f77_slog[ms];
+                f77_tr_mnar = f77_snar[ms];
                 marr = 1;
             } else {
                 f77_expr();
                 f77_tr_mty = ex_ty;
+                f77_tr_mlog = ex_log;
                 if (ex_ty == TY_DERIVED) { f77_error("TRANSFER to a structure is not supported"); return f77_iconst(0); }
                 if (ex_ty == TY_CHAR) {
                     if (ex_clen < 0) { f77_error("TRANSFER's CHARACTER MOLD needs a length known here"); return f77_iconst(0); }
@@ -12933,6 +13082,7 @@ static int f77_transfer_actual(void) {
             if (lx_t == T_NAME && strcmp(lex_name, "SIZE") == 0 && lx_rp < lx_rpe && *lx_rp == '=') { f77_tok(); f77_tok(); }
             v = f77_expr();
             v = f77_cvt(v, &ex_hi, ex_ty, TY_INT);
+            f77_tr_n = v;
             resb = hi_emit(HI_MUL, TY_INT, v, f77_iconst(msz), 0, NULL);
             f77_tr_arr = 1;
         } else if (marr) {
@@ -12940,6 +13090,7 @@ static int f77_transfer_actual(void) {
             f77_tr_arr = 1;
             resb = hi_emit(HI_ADDI, TY_INT, srcb, -1, msz - 1, NULL);
             resb = hi_emit(HI_DIV, TY_INT, resb, f77_iconst(msz), 0, NULL);
+            f77_tr_n = resb;
             resb = hi_emit(HI_MUL, TY_INT, resb, f77_iconst(msz), 0, NULL);
         } else {
             resb = f77_iconst(msz);
@@ -13520,6 +13671,7 @@ static void f77_actuals_final(int *addrs, int *aas, int nargs, int u, int e, int
 #define AV_EOSHIFT  12
 #define AV_REDDIM   13   /* a reduction with DIM of rank 2 or more; MAXLOC, MINLOC without DIM */
 #define AV_UFUNC    14   /* a reference to an array-valued FUNCTION */
+#define AV_TRANSFER 15   /* TRANSFER whose MOLD is an array or with SIZE */
 
 static int f77_hid_count;
 
@@ -14213,6 +14365,21 @@ static int f77_av_kind(int b, int open) {
     if (strcmp(nm, "UNPACK") == 0) return AV_UNPACK;
     if (strcmp(nm, "CSHIFT") == 0) return AV_CSHIFT;
     if (strcmp(nm, "EOSHIFT") == 0) return AV_EOSHIFT;
+    if (strcmp(nm, "TRANSFER") == 0) {
+        /* an array when there is a SIZE, or the MOLD is an array: a
+         * constructor, or an array's name alone */
+        F77Args a;
+        int k; int mf; int mt;
+        if (!f77_args_at(open, &a)) return AV_NONE;
+        mf = -1; mt = -1;
+        for (k = 0; k < a.n; k++) {
+            if (strcmp(a.kw[k], "SIZE") == 0 || (a.kw[k][0] == 0 && k == 2)) return AV_TRANSFER;
+            if (strcmp(a.kw[k], "MOLD") == 0 || (a.kw[k][0] == 0 && k == 1)) { mf = a.from[k]; mt = a.to[k]; }
+        }
+        if (mf < 0) return AV_NONE;
+        if (mt - mf >= 2 && lx_stmt[mf] == '(' && lx_stmt[mf + 1] == '/') return AV_TRANSFER;
+        return f77_text_rank(mf, mt) > 0 ? AV_TRANSFER : AV_NONE;
+    }
     if (f77_red_in(nm) != IN_NONE) {
         F77Args a;
         int in; int arr; int dim; int mask;
@@ -14857,11 +15024,50 @@ static int f77_av_spread(F77Args *A) {
 
 /* Evaluate the array-valued reference of kind av whose text is [b, close):
  * its hidden array, or -1. */
+static int f77_text_replace(int b, int e, int s);
 static int f77_av_eval(int av, int b, int close) {
     F77Args A;
     int open; int k; int s; int r;
     int ext[F77_MAX_RANK];
     if (av == AV_ACON) return f77_av_acon(b, close);
+    if (av == AV_TRANSFER) {
+        /* SOURCE's bytes in a heap temporary, freed with the statement's
+         * (f77_transfer_actual), seen as an array of MOLD's type */
+        int tmp; int nerr0; int n;
+        nerr0 = f77_nerr;
+        open = b;
+        while (lx_stmt[open] != '(') open = open + 1;
+        if (!f77_args_at(open, &A)) return -1;
+        for (k = A.n - 1; k >= 0; k--) {
+            /* a SOURCE that is an array expression other than an array or
+             * a section, TRANSFER(R * 2, ...), and a MOLD that is one other
+             * than an array's name, TRANSFER(X, A(1:2)): each evaluated to
+             * a hidden array (the last first, so the first's text stays
+             * where it was) */
+            int sy; int at; int h; int src;
+            src = (A.kw[k][0] == 0 && k == 0) || strcmp(A.kw[k], "SOURCE") == 0;
+            if (!src && !((A.kw[k][0] == 0 && k == 1) || strcmp(A.kw[k], "MOLD") == 0)) continue;
+            sy = f77_aex_first(A.from[k], A.to[k], &at);
+            if (sy < 0) continue;
+            if (src && at == A.from[k] && (f77_sty[sy] == TY_CHAR ? f77_text_is_char_operand(sy, A.from[k], A.to[k])
+                                                                    : f77_text_is_operand(sy, A.from[k], A.to[k])))
+                continue;
+            if (!src && at == A.from[k] && A.to[k] - A.from[k] == (int)strlen(f77_sname[sy])) continue;
+            h = f77_av_operand(A.from[k], A.to[k]);
+            if (h < 0) return -1;
+            f77_text_replace(A.from[k], A.to[k], h);
+        }
+        f77_scan_from(b);
+        tmp = f77_transfer_actual();
+        if (f77_nerr > nerr0) return -1;
+        if (!f77_tr_arr || f77_tr_n < 0) { f77_error("a TRANSFER the compiler could not place (an f77 defect)"); return -1; }
+        if (f77_tr_mty == TY_DERIVED) { f77_error("TRANSFER to a structure is not supported"); return -1; }
+        n = f77_select(hi_emit(HI_SLT, TY_INT, f77_tr_n, f77_iconst(0), 0, NULL), f77_iconst(0), f77_tr_n);
+        k = f77_hidden_array(f77_tr_mty, f77_tr_mlog, f77_tr_mnar, 1, f77_run_desc(tmp, 1, &n, 1));
+        if (f77_tr_mty == TY_CHAR) f77_slen[k] = f77_tr_msz;
+        f77_hid_note_ext(k, 1, &n);
+        return k;
+    }
     if (av == AV_UFUNC) {
         /* the call, its descriptor in the frame (room for any rank), the
          * result freed with the statement's temporaries */
@@ -15577,6 +15783,7 @@ static int f77_bind_actual(char *nm, int addr) {
     f77_spstr[s] = -1;
     f77_sexternal[s] = 0;
     f77_sauto[s] = 0;
+    f77_slenx[s] = 0;
     f77_slink[s] = NULL;
     f77_sme[s] = -1;
     f77_sassoc[s] = 0;
@@ -20129,7 +20336,7 @@ static int f77_dt_temp_comp(int c, int addr) {
     f77_sval[t] = addr;
     f77_shi[t] = -1; f77_scom[t] = 0; f77_ssaved[t] = 0; f77_sgidx[t] = -1; f77_sgoff[t] = 0;
     f77_sparam[t] = 0; f77_styped[t] = 1; f77_sstored[t] = 1;   /* never read-only: other names reach it */
-    f77_sexternal[t] = 0; f77_sauto[t] = 0; f77_slink[t] = NULL; f77_sme[t] = -1; f77_sassoc[t] = 0;
+    f77_sexternal[t] = 0; f77_sauto[t] = 0; f77_slenx[t] = 0; f77_slink[t] = NULL; f77_sme[t] = -1; f77_sassoc[t] = 0;
     f77_sopt[t] = 0; f77_shost[t] = 0; f77_salloc[t] = 0; f77_sashape[t] = 0; f77_shidden[t] = 0;
     f77_sassz[t] = 0; f77_sintrinsic[t] = 0; f77_spstr[t] = -1;
     f77_sptr[t] = f77_dc_ptr[c] != 0; f77_starg[t] = 0;
@@ -20160,7 +20367,7 @@ static int f77_alias_at(int s, int addr) {
     f77_sval[t] = addr;
     f77_shi[t] = -1; f77_scom[t] = 0; f77_ssaved[t] = 0; f77_sgidx[t] = -1; f77_sgoff[t] = 0;
     f77_sparam[t] = 0; f77_styped[t] = 1; f77_sstored[t] = 1;
-    f77_sexternal[t] = 0; f77_sauto[t] = 0; f77_slink[t] = NULL; f77_sme[t] = -1; f77_sassoc[t] = 0;
+    f77_sexternal[t] = 0; f77_sauto[t] = 0; f77_slenx[t] = 0; f77_slink[t] = NULL; f77_sme[t] = -1; f77_sassoc[t] = 0;
     f77_sopt[t] = 0; f77_shost[t] = 0; f77_salloc[t] = 0; f77_sashape[t] = 0; f77_shidden[t] = 0;
     f77_sassz[t] = 0; f77_sintrinsic[t] = 0; f77_spstr[t] = -1; f77_sptr[t] = 0; f77_starg[t] = 0;
     return t;
