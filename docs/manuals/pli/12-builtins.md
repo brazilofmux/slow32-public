@@ -164,6 +164,42 @@ form, ERF and ERFC take real values only.
 | ALLOCATION(x), ALLOCN | the number of generations of a CONTROLLED variable |
 | CURRENTSIZE(x) | the bytes x occupies |
 
+## Enquiries
+
+The standard asks some questions in brackets of their own, `(:` and
+`:)`, around a description or a name (G 9.2.10):
+
+| Enquiry | Gives |
+|---|---|
+| MAXVAL(:d:) | the largest finite value of the float description d |
+| MINVAL(:d:) | the smallest positive normal value of d |
+| EPSILON(:d:) | the distance from 1 to the next larger value of d |
+| RADIX(:d:) | the base of d's numbers: 2 |
+| NULL(:d:) | the null value of a POINTER, OFFSET, ENTRY, LABEL or FILE |
+| DECLARESIZE(:x:) | the bytes ALLOCATE would take now for the BASED variable x |
+
+The first four describe a FLOAT, and their value has its type.  FLOAT
+BINARY(21) and FLOAT DECIMAL(6) and below are IEEE single precision,
+the rest IEEE double:
+
+```{.pli .run}
+ENQ: PROCEDURE OPTIONS(MAIN);
+   DCL A(N) FIXED BINARY(31) BASED, N FIXED BINARY(31) INIT(10);
+   PUT LIST(MAXVAL(:FLOAT BINARY(21):), EPSILON(:FLOAT BINARY(21):));
+   PUT SKIP LIST(MAXVAL(:FLOAT DECIMAL(16):));
+   PUT SKIP LIST(DECLARESIZE(:A:));
+   N = 3;
+   PUT SKIP LIST(DECLARESIZE(:A:));
+END ENQ;
+```
+
+```{.output}
+ 3.402823E+38            1.192093E-07
+ 1.797693134862316E+308
+            40
+            12
+```
+
 ## Conditions
 
 ONCODE, ONSOURCE, ONFILE, ONKEY and DATAFIELD, for ON-units, are in

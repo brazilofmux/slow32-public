@@ -55,3 +55,4 @@ chapters:
   - 13-preprocessor.md
   - 14-runtime.md
   - A-limits.md
+  - B-implementation.md
