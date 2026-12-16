@@ -58,7 +58,7 @@ looked for beside the one that includes it, and then beside the
 program, in any case of letters; `.pas` is added to a name that has no
 extension.  It can include others in turn.
 
-```{.file name=limits.inc}
+```{.file name="limits.inc"}
 const
    most = 3;
 ```
@@ -69,13 +69,13 @@ program including;
 var
    i: integer;
 begin
-   for i := 1 to most do write(i, ' ');
+   for i := 1 to most do write(i:2);
    writeln
 end.
 ```
 
 ```{.output}
-1 2 3
+ 1 2 3
 ```
 
 A comment has to end in the file that it began in.  Turbo Pascal 5.5

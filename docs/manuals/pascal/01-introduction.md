@@ -435,8 +435,8 @@ which is faster and may differ in the last bit.
 
 Of ISO 7185, nothing: all of it is here.
 
-Of Turbo Pascal, besides the PC's parts: `{$I file}`, which includes a
-file, and two units whose implementations use each other.
+Of Turbo Pascal, besides the PC's parts: two units whose implementations
+use each other.
 
 Of later languages, nothing is taken.  Delphi's classes, exceptions
 and long strings are not here, nor is Extended Pascal, ISO 10206.
