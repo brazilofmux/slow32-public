@@ -99,8 +99,9 @@ library beneath it:
 ```
 f77 temps.f temps.s
 slow32asm temps.s temps.s32o
-s32-ld -o temps.s32x --mmio 64K --heap-size 16M crt0.s32o \
-    temps.s32o libf77.s32o libm.s32a libc_mmio.s32a libs32.s32a
+s32-ld -o temps.s32x --mmio 64K --heap-size 16M \
+    --stack-size 16M crt0.s32o temps.s32o libf77.s32o \
+    libm.s32a libc_mmio.s32a libs32.s32a
 ```
 
 f77 takes a source and the name of its output, and no options: what
@@ -108,7 +109,8 @@ other compilers ask for with options, f77 takes from the source.  The
 form is the extension's (below); the language is all of it at once;
 and optimization is always on.  The linker's `--mmio 64K` gives the
 program the window through which it reaches the host's files, and
-`--heap-size 16M` gives `ALLOCATE` sixteen megabytes (section 2.6).
+`--heap-size` and `--stack-size` set how much of each there is
+(section 2.6).
 
 The external name of a subprogram is its name in upper case,
 `SUBROUTINE solve` being `SOLVE`, and of a module procedure the
@@ -250,13 +252,10 @@ and substring bounds are not checked: an element outside an array is
 storage that is not the array's, as it was on the machines Fortran
 began on.
 
-**Memory.**  A program has 16 MB of heap for `ALLOCATE` and for the
-temporaries of array expressions, and 1 MB of stack, on which each
-call's local variables are, and its automatic arrays.  The main
-program's arrays are static, and so is what is in `COMMON`, saved or
-initialized, and a subprogram's local array of more than 64 KB, as
-gfortran makes it; each is as large as the program declares it.  A
-large array stays on the stack in a `RECURSIVE` procedure, where each
-call must have its own, and when it is automatic or of a type with
-default initialization, which each call makes anew.  An `ALLOCATE` the heap cannot satisfy fails,
-with `STAT=` or with the message `f77: ALLOCATE: out of memory`.
+**Memory.**  A program has 16 MB of heap, for `ALLOCATE`, automatic
+arrays and the temporaries of array expressions, and 16 MB of stack,
+for the local variables of each call.  Large arrays of constant size
+are static, as large as the program declares them, and so is what is in
+`COMMON`, in a module, saved or initialized.  An `ALLOCATE` the heap
+cannot satisfy fails, with `STAT=` or with the message
+`f77: ALLOCATE: out of memory`.  Section 14.4 has the rest.

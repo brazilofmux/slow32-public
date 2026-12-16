@@ -159,7 +159,7 @@ end program maths
 
 `SQRT` is exactly rounded.  The last digit of the others may differ
 from another compiler's, and between the engines that run the program
-(chapter 14 says more).
+(section 14.7 says more).
 
 ## Characters
 
