@@ -36,18 +36,36 @@ P7RT="${P7RT:-$P/out/p7rt.s32o}"     # p7's run-time
 TP=0
 ONLY=0
 ULIB="${P7ULIB:-0}"
+ME="${P7_DRIVER:-compile.sh}"         # what messages call this: s32p7 in the image
+usage() {
+    echo "usage: $ME [--tp] prog.pas [prog.s32x [segment.pas ...]]" >&2
+    echo "       $ME [--tp] -c prog.pas [prog.s32o]" >&2
+    exit 2
+}
 while :; do
     case "${1:-}" in
         --tp) TP=1; shift ;;
         -c) ONLY=1; shift ;;
         --ulib) ULIB=1; shift ;;
+        -*) echo "$ME: unknown option: $1" >&2; usage ;;
         *) break ;;
     esac
 done
-SRC="${1:?usage: compile.sh [--tp] [-c] prog.pas [prog.s32x [unit.pas ...]]}"
+[ $# -gt 0 ] || usage
+SRC="$1"
 if [ $ONLY = 1 ]; then OUTX="${2:-${SRC%.*}.s32o}"
 else OUTX="${2:-${SRC%.*}.s32x}"; fi
 shift; [ $# -gt 0 ] && shift
+if [ $ONLY = 1 ] && [ $# -gt 0 ]; then usage; fi
+for f in "$SRC" "$@"; do
+    [ -f "$f" ] || { echo "$ME: no such file: $f" >&2; exit 2; }
+done
+# the second name is the output's: a segment put there by mistake is not
+# to be written over
+case "$OUTX" in
+    -* | *.[pP][aA][sS])
+        echo "$ME: the output would be $OUTX" >&2; usage ;;
+esac
 P7="${P7:-}"
 if [ -z "$P7" ]; then
     bash "$P/build.sh"
@@ -64,7 +82,7 @@ p7() {
         *) "$P7" "$1" "$2" ${lib[@]+"${lib[@]}"} || true ;;
     esac
     if [ "$(tail -1 "$2" 2>/dev/null)" != "# p7: 0 errors" ]; then
-        [ -n "${what:-}" ] && echo "compile.sh: in $what"
+        [ -n "${what:-}" ] && echo "$ME: in $what"
         exit 1
     fi
     "$S32_AS" "$2" "${2%.s}.s32o" >/dev/null
@@ -120,7 +138,7 @@ visit() {
     local u="$1" v
     [ -f "$WORK/u/$u.done" ] && return
     if [ -f "$WORK/u/$u.busy" ]; then
-        echo "compile.sh: units use each other: $u" >&2; exit 1
+        echo "$ME: units use each other: $u" >&2; exit 1
     fi
     : > "$WORK/u/$u.busy"
     findunit "$u" > "$WORK/u/$u.file"
@@ -193,7 +211,7 @@ if [ ${#ORDER[@]} -gt 0 ]; then
     stream "$SRC" "$WORK/turbo.pas" "${ORDER[@]}"
     SRC="$WORK/turbo.pas"
 elif [ $TP = 1 ]; then
-    { printf '{$MODE TURBO}'; cat "$SRC"; } > "$WORK/turbo.pas"
+    { printf '{$MODE TURBO}'; dostext "$SRC"; } > "$WORK/turbo.pas"
     SRC="$WORK/turbo.pas"
 fi
 p7 "$SRC" "$WORK/prog.s"
@@ -205,6 +223,7 @@ objs=()
 i=0
 for u in "$@"; do
     i=$((i + 1))
+    what="segment $u"
     p7 "$u" "$WORK/unit$i.s"
     objs+=("$WORK/unit$i.s32o")
 done

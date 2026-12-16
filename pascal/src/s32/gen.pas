@@ -2258,7 +2258,7 @@ begin
    else if op = sminus then z := x - y
    else if op = sstar then z := x * y
    else begin
-      if y = 0 then error(45);
+      if y = 0 then overflow;
       z := x / y
    end;
    gcrealop := encreal(abs(z), z < 0)

@@ -1657,16 +1657,16 @@ begin
    if op = splus then begin
       if ((b > 0) and (a > maxint - b)) or
          ((b < 0) and (a < -maxint - b)) then
-         error(45);
+         overflow;
       r := a + b
    end else if op = sminus then begin
       if ((b < 0) and (a > maxint + b)) or
          ((b > 0) and (a < -maxint + b)) then
-         error(45);
+         overflow;
       r := a - b
    end else if op = sstar then begin
       if (a <> 0) and (b <> 0) then
-         if abs(b) > maxint div abs(a) then error(45);
+         if abs(b) > maxint div abs(a) then overflow;
       r := a * b
    end else if op = sdiv then begin
       if b = 0 then error(44);
@@ -2640,7 +2640,7 @@ begin
       if turbo then w := unitype(x);
       if x.mode = mconst then begin
          if x.val <> 0 then
-            if abs(x.val) > maxint div abs(x.val) then error(45);
+            if abs(x.val) > maxint div abs(x.val) then overflow;
          x.val := x.val * x.val;
          { TP 5.5 squares even a constant in its work type }
          if w <> tint then begin
@@ -2685,10 +2685,10 @@ begin
       x.typ := host(x.typ);
       if x.mode = mconst then begin
          if code = 6 then begin
-            if x.val = maxint then error(45);
+            if x.val = maxint then overflow;
             x.val := x.val + 1
          end else begin
-            if x.val = -maxint then error(45);
+            if x.val = -maxint then overflow;
             x.val := x.val - 1
          end;
          if x.typ <> tint then begin

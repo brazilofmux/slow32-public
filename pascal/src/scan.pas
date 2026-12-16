@@ -150,6 +150,10 @@ var
    k: integer;
 begin
    errors := errors + 1;
+   { an operand of the wrong type is found after the symbol that follows
+     it has been read, which may be on a later line }
+   if n in [29, 30, 31, 35, 43, 44, 53, 75, 76, 83, 87, 88, 100, 116]
+   then symline := prevline;
    write(output, 'p7: line ', symline:1, ': ');
    message(n);
    if (n = 11) or (n = 113) or (n = 123) or (n = 125) then begin
@@ -159,6 +163,14 @@ begin
    end;
    writeln(output);
    goto 99
+end;
+
+{ a constant expression's result does not fit: told as error tells one
+  of the wrong type }
+procedure overflow;
+begin
+   symline := prevline;
+   error(45)
 end;
 
 { the PC's form w, refused by name }

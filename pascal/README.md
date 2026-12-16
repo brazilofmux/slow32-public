@@ -22,6 +22,7 @@ comes next is in `docs/plans/pascal.md`.
     ./compile.sh prog.pas prog.s32x
     tools/dbt/slow32-dbt prog.s32x
     tests/run-tests.sh            # every test; --update re-takes FPC's answers
+    tests/run-driver.sh           # what compile.sh says to a bad command line
     tests/run-pat.sh              # the PAT against P5's own output (needs ~/refs)
     tests/run-prt.sh              # P5's 427 rejection tests, held to prt-verdicts.txt
     tests/run-p5.sh               # Pascal-P5 built by p7 runs the PAT (needs ~/refs)
