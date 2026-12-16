@@ -283,7 +283,9 @@ int main(int argc, char *argv[]) {
         a++;
     }
     if (a < argc) {
-        /* Run file */
+        /* Run file (COMMAND$ is what follows its name) */
+        extern int command_base;
+        command_base = a;
         run_file(argv[a]);
     } else {
         /* Interactive/pipe mode */

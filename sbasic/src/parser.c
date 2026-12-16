@@ -46,7 +46,8 @@ static void canon_tok(parser_t *p, token_t *t) {
     size_t n = strlen(t->text);
     int letter;
     static const char sfx[] = { [VAL_INTEGER] = '%', [VAL_LONG] = '&', [VAL_DOUBLE] = '#', [VAL_STRING] = '$' };
-    if (t->suffix || !n || n > 60 || builtin_exists(t->text) || is_record_name(p, t->text) ||
+    if (t->suffix || !n || n > 60 || is_record_name(p, t->text) ||
+        (lexer_check(&p->lex, TOK_LPAREN) ? builtin_exists(t->text) : builtin_bare(t->text)) ||
         strcmp(t->text, "ERR") == 0 || strcmp(t->text, "ERL") == 0 ||
         strcmp(t->text, "LBOUND") == 0 || strcmp(t->text, "UBOUND") == 0)  /* (eval's own, no builtin's) */
         return;
@@ -597,12 +598,24 @@ static stmt_t *parse_block(parser_t *p, int flags) {
 
 /* PRINT's items: expressions, each followed by ; or , or nothing.  An
  * item may be empty (PRINT ,"A" and PRINT "A",,B), and two side by side
- * have a ; between them (PRINT "A" B), as in GW-BASIC and QuickBASIC. */
-static int parse_print_items(parser_t *p, stmt_t *s, int (*add)(stmt_t *, expr_t *, char)) {
-    while (!at_stmt_end(p)) {
+ * have a ; between them (PRINT "A" B), as in GW-BASIC and QuickBASIC.
+ * USING and its format may come once, before any of them: *using_expr and
+ * *using_at, the items before it.  After it each item has an expression:
+ * QBasic refuses PRINT USING f$; 1;;2. */
+static int parse_print_items(parser_t *p, stmt_t *s, expr_t **using_expr, int *using_at,
+                             int (*add)(stmt_t *, expr_t *, char)) {
+    int n = 0;
+    for (;;) {
         expr_t *e = NULL;
         char sep;
-        if (!lexer_check(&p->lex, TOK_SEMICOLON) && !lexer_check(&p->lex, TOK_COMMA)) {
+        if (!*using_expr && lexer_match(&p->lex, TOK_USING)) {
+            *using_at = n;
+            *using_expr = parse_expr(p);
+            if (!*using_expr || p->error != ERR_NONE) return 0;
+            if (!lexer_match(&p->lex, TOK_SEMICOLON)) { parser_error(p, ERR_SYNTAX); return 0; }
+        }
+        if (at_stmt_end(p)) return 1;
+        if (*using_expr || (!lexer_check(&p->lex, TOK_SEMICOLON) && !lexer_check(&p->lex, TOK_COMMA))) {
             e = parse_expr(p);
             if (!e || p->error != ERR_NONE) {
                 expr_free(e);
@@ -622,9 +635,9 @@ static int parse_print_items(parser_t *p, stmt_t *s, int (*add)(stmt_t *, expr_t
             parser_error(p, ERR_OUT_OF_MEMORY);
             return 0;
         }
-        if (sep == '\0' || at_stmt_end(p)) break;
+        n++;
+        if (sep == '\0') return 1;
     }
-    return 1;
 }
 
 static stmt_t *parse_print(parser_t *p) {
@@ -634,31 +647,10 @@ static stmt_t *parse_print(parser_t *p) {
     if (lexer_check(&p->lex, TOK_HASH))
         return parse_print_file(p);
     stmt_t *s = stmt_print(line);
-    if (at_stmt_end(p)) return s;
-    /* PRINT USING "format"; expr; expr; ...
-       PRINT USING expr$; expr; expr; ... */
-    if (lexer_check(&p->lex, TOK_USING)) {
-        lexer_skip(&p->lex);
-        if (lexer_check(&p->lex, TOK_STRING_LIT)) {
-            /* Literal format string */
-            token_t fmt = lexer_next(&p->lex);
-            s->print.using_fmt = strdup(fmt.text);
-            if (!s->print.using_fmt) {
-                parser_error(p, ERR_OUT_OF_MEMORY); stmt_free(s); return NULL;
-            }
-        } else {
-            /* Expression format string (variable, function call, etc.) */
-            expr_t *fe = parse_expr(p);
-            if (!fe || p->error != ERR_NONE) {
-                expr_free(fe); stmt_free(s); return NULL;
-            }
-            s->print.using_expr = fe;
-        }
-        if (!lexer_match(&p->lex, TOK_SEMICOLON)) {
-            parser_error(p, ERR_SYNTAX); stmt_free(s); return NULL;
-        }
+    if (!parse_print_items(p, s, &s->print.using_expr, &s->print.using_at, stmt_print_add)) {
+        stmt_free(s);
+        return NULL;
     }
-    if (!parse_print_items(p, s, stmt_print_add)) { stmt_free(s); return NULL; }
     return s;
 }
 
@@ -1883,24 +1875,8 @@ static stmt_t *parse_print_file(parser_t *p) {
     if (!handle) return NULL;
     lexer_match(&p->lex, TOK_COMMA); /* consume separator after #n */
     stmt_t *s = stmt_print_file(handle, line);
-    /* PRINT #n, USING "fmt"; expr; ... */
-    if (lexer_check(&p->lex, TOK_USING)) {
-        lexer_skip(&p->lex);
-        if (lexer_check(&p->lex, TOK_STRING_LIT)) {
-            token_t fmt = lexer_next(&p->lex);
-            s->print_file.using_fmt = strdup(fmt.text);
-        } else {
-            expr_t *fe = parse_expr(p);
-            if (!fe || p->error != ERR_NONE) {
-                expr_free(fe); stmt_free(s); return NULL;
-            }
-            s->print_file.using_expr = fe;
-        }
-        if (!lexer_match(&p->lex, TOK_SEMICOLON)) {
-            parser_error(p, ERR_SYNTAX); stmt_free(s); return NULL;
-        }
-    }
-    if (!parse_print_items(p, s, stmt_print_file_add)) { stmt_free(s); return NULL; }
+    if (!parse_print_items(p, s, &s->print_file.using_expr, &s->print_file.using_at,
+                           stmt_print_file_add)) { stmt_free(s); return NULL; }
     return s;
 }
 
@@ -1934,7 +1910,6 @@ static stmt_t *parse_write_stmt(parser_t *p) {
     if (!s) { parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
     s->print.items = NULL;
     s->print.nitems = 0;
-    s->print.using_fmt = NULL;
     s->print.using_expr = NULL;
     while (!at_stmt_end(p)) {
         expr_t *e = parse_expr(p);
@@ -3328,6 +3303,10 @@ static stmt_t *parse_stmt_in(parser_t *p) {
              * (STOP's "Break" is the QuickBASIC editor's) */
             if (strcmp(var.text, "STOP") == 0 || strcmp(var.text, "SYSTEM") == 0)
                 return stmt_end(var.line);
+            /* TRON, TROFF: the QuickBASIC editor shows the statements
+             * run; a program run from a file prints nothing (TRACE ON does) */
+            if ((strcmp(var.text, "TRON") == 0 || strcmp(var.text, "TROFF") == 0) && at_stmt_end(p))
+                return stmt_alloc(STMT_REM, var.line);
             /* OPTION BASE */
             if (strcmp(var.text, "OPTION") == 0)
                 return parse_option(p, var.line);
@@ -3347,10 +3326,132 @@ static stmt_t *parse_stmt_in(parser_t *p) {
     }
 }
 
+/* --- SLOW BASIC's names in a QuickBASIC program --- */
+
+static int name_char(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.';
+}
+
+static const char *skip_blanks(const char *s) {
+    while (*s == ' ' || *s == '\t') s++;
+    return s;
+}
+
+/* past the string at s: its closing quote, or the end of the line */
+static const char *past_string(const char *s) {
+    s++;
+    while (*s && *s != '"' && *s != '\n') s++;
+    return *s == '"' ? s + 1 : s;
+}
+
+/* past the ) of the ( at s; NULL when the line ends first */
+static const char *past_parens(const char *s) {
+    int depth = 0;
+    for (; *s && *s != '\n'; s++) {
+        if (*s == '"') { s = past_string(s); if (s[-1] != '"') return NULL; s--; }
+        else if (*s == '(') depth++;
+        else if (*s == ')' && --depth == 0) return s + 1;
+    }
+    return NULL;
+}
+
+static int word_in(const char *w, const char *const *list) {
+    for (; *list; list++)
+        if (strcmp(w, *list) == 0) return 1;
+    return 0;
+}
+
+/* what a word tells own_names */
+enum { W_NONE, W_DECLARES, W_STARTS, W_PROC, W_REM, W_DATA, W_SPLIT, W_EXT };
+static int own_word(const char *w) {
+    static const char *const declares[] = { "DIM", "REDIM", "SHARED", "STATIC", "COMMON", "ERASE",
+                                            "READ", "INPUT", "SWAP", "LSET", "RSET", NULL };
+    static const char *const starts[] = { "THEN", "ELSE", "LET", NULL };
+    static const char *const procs[] = { "SUB", "FUNCTION", NULL };
+    if (strcmp(w, "REM") == 0) return W_REM;
+    if (strcmp(w, "DATA") == 0) return W_DATA;
+    if (strcmp(w, "SPLIT") == 0) return W_SPLIT;
+    return word_in(w, declares) ? W_DECLARES : word_in(w, starts) ? W_STARTS :
+           word_in(w, procs) ? W_PROC : builtin_extension(w) ? W_EXT : W_NONE;
+}
+
+/* Read the program's text for the extension functions' names (MAX,
+ * ROUND, TRIM$) it uses as its own: an array's element stored into (max(i)
+ * = 1, READ max(i)), an array declared or passed whole (max()), a SUB's or
+ * FUNCTION's name.  Those are no builtins in it (builtin_own).  *split: it
+ * has a SUB SPLIT.  Every program is read so each time it is loaded, and
+ * nearly none has such a name: the first pass looks for one, at a few
+ * instructions a character. */
+static void own_names(const char *text, int *split) {
+    int depth = 0, start = 1, targets = 0, proc = 0, any = 0;
+    const char *s;
+    char w[68];
+    static unsigned char first[256];        /* the letters such a name begins with */
+    *split = 0;
+    builtin_own_none();
+    if (!first['S']) builtin_extension_letters(first);
+    first['S'] = first['s'] = 1;
+    for (s = text; *s && !any; ) {
+        if (first[(unsigned char)*s]) {
+            int n = 0;
+            for (; name_char(s[n]) && n < 12; n++)
+                w[n] = s[n] >= 'a' && s[n] <= 'z' ? (char)(s[n] - 32) : s[n];
+            if (n > 2 && n < 12) {
+                w[n] = '\0';
+                any = strcmp(w, "SPLIT") == 0 || builtin_extension(w);
+                if (s[n] == '$') { w[n] = '$'; w[n + 1] = '\0'; any |= builtin_extension(w); }
+            }
+        }
+        while (name_char(*s)) s++;
+        while (*s && !name_char(*s)) s++;
+    }
+    if (!any) return;
+    for (s = text; *s; ) {
+        if (*s == '\n' || *s == ':') { start = 1; depth = targets = proc = 0; s++; continue; }
+        if (*s == '"') { s = past_string(s); start = 0; continue; }
+        if (*s == '\'') { while (*s && *s != '\n') s++; continue; }
+        if (*s == ' ' || *s == '\t' || *s == '\r') { s++; continue; }
+        if (!name_char(*s)) {
+            if (*s == '(') depth++;
+            if (*s == ')') depth--;
+            start = 0;
+            s++;
+            continue;
+        }
+        int n = 0, k, digits = *s >= '0' && *s <= '9';
+        for (; name_char(*s); s++)
+            if (n < 64) w[n++] = *s >= 'a' && *s <= 'z' ? (char)(*s - 32) : *s;
+        if (digits) continue;                       /* (a line's number: a statement may follow) */
+        if (*s == '$') w[n++] = *s;
+        w[n] = '\0';
+        if (*s == '$' || *s == '%' || *s == '&' || *s == '!' || *s == '#') s++;
+        k = own_word(w);
+        if (k == W_REM || (start && k == W_DATA)) {
+            while (*s && *s != '\n' && (k == W_REM || *s != ':')) s++;
+            continue;
+        }
+        if (proc) {
+            builtin_own(w);
+            if (k == W_SPLIT) *split = 1;
+            proc = 0;
+        } else if (k == W_DECLARES) targets = 1;
+        else if (k == W_PROC) proc = 1;
+        else if (k == W_EXT) {
+            const char *a = skip_blanks(s), *b;
+            if (*a == '(' && (b = past_parens(a)) != NULL &&
+                ((targets && depth == 0) || *skip_blanks(a + 1) == ')' ||
+                 (start && *skip_blanks(b) == '=')))
+                builtin_own(w);
+        }
+        start = k == W_STARTS;
+    }
+}
+
 /* --- Public API --- */
 
 void parser_init(parser_t *p, const char *src, int start_line) {
     lexer_init(&p->lex, src, start_line);
+    own_names(src, &p->lex.own_split);
     p->error = ERR_NONE;
     p->error_line = 0;
     p->error_detail[0] = '\0';
@@ -3386,7 +3487,7 @@ static void statics_add(statics_t *st, const char *name, int array) {
     const stmt_t *def = st->def;
     char bare[64], a[68];
     if (!array) {
-        if (builtin_exists(name) || strncmp(name, "FN", 2) == 0 || is_proc_name(st->prog, name) ||
+        if (builtin_bare(name) || strncmp(name, "FN", 2) == 0 || is_proc_name(st->prog, name) ||
             strcmp(name, "ERR") == 0 || strcmp(name, "ERL") == 0) return;
         if (ast_name_bare(def->proc_def.name, bare) && strcmp(bare, name) == 0) return;
     }

@@ -179,15 +179,12 @@ error_t eval_sleep(const value_t *v);
 error_t eval_width(int w);
 error_t eval_mid_set(const sb_string_t *old, int start, int slen, int maxlen,
                      const value_t *rep, value_t *out);
-typedef struct {
-    char fmt_str[1024];
-    const char *fmt;
-    int nitems, arg_idx, args_this_pass;
-    const unsigned char *has_expr;
-} using_t;
-void using_begin(using_t *u, const char *fmt, int nitems, const unsigned char *has_expr);
-int using_next(using_t *u);
-void using_put(using_t *u, const value_t *v);
+/* PRINT USING (using.c): begin with the format, put each value, end.
+ * The line's end is the caller's, and so are TAB() and SPC() items. */
+typedef struct { sb_string_t *fmt; int pos, fields; } using_t;
+error_t using_begin(using_t *u, const value_t *fmt);
+error_t using_put(using_t *u, const value_t *v);
+void using_end(using_t *u);
 typedef struct { int *col; FILE *fp; } print_redirect_t;
 error_t eval_print_file_begin(int handle, print_redirect_t *saved);
 void eval_print_file_end(const print_redirect_t *saved);
@@ -263,8 +260,9 @@ error_t print_value(const value_t *v, int tab_spc, int width);
 void print_int(int n, int width);
 void print_string(const sb_string_t *s, int width);
 void print_comma(int width);
-void print_tab_spc(int is_spc, int n);
+error_t print_tab_spc(int is_spc, int n);
 void print_text(const char *s);
+void print_bytes(const char *s, int len);
 extern int console_width;
 
 /* Current print position (column 0-based, row 1-based) */

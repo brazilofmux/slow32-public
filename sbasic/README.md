@@ -6,7 +6,7 @@ typed variables (`%` 16-bit INTEGER, `&` LONG, `!` or none SINGLE, `#`
 DOUBLE, `$` STRING), TYPE records, ON ERROR, file I/O, and the GW-BASIC
 graphics statements drawn on the tube.  **[LANGUAGE.md](LANGUAGE.md)
 is the dialect, rule by rule**, with QBasic 1.1 as its authority.  It is
-an interpreter of about 12,800 lines of C in `src/`: each program unit
+an interpreter of about 21,200 lines of C in `src/`: each program unit
 is lowered to flat code (`src/lower.c`) and run; built with clang for
 SLOW-32 and linked against the MMIO libc, so it runs on any of the
 emulators.  The design and the stage-by-stage record are in
@@ -80,8 +80,8 @@ EMU=$PWD/../tools/dbt/slow32-dbt ./tests/run-tests.sh  # another engine
 
 Each `tests/*.bas` is piped in followed by `RUN` and its output
 compared with `tests/<name>.expected` (`--update` rewrites them from the
-current output, for a change that has been checked).  45/45 on
-2026-11-01.
+current output, for a change that has been checked; a new test starts from
+an empty one).
 
 ```bash
 python3 tests/nbs.py -j 8                    # the NBS suite vs QBasic 1.1
@@ -97,17 +97,10 @@ no expected output.
 
 ## What it does not do
 
-- `SOUND`, `PLAY`, `CHAIN`, `KEY`, `FIELD`, `WAIT`, `OUT`, `PCOPY`,
-  `COMMON`, `ENVIRON` and `VIEW PRINT` parse and do nothing, as do
-  `ON TIMER` and `ON KEY`.  `DECLARE` is parsed and ignored.
-- `SHELL` prints `SHELL not supported:` and the command.
-- `PEEK`/`POKE` address a private 64 KB array, not machine memory.
-  `STICK`, `STRIG` and `INP` return 0.
-- `CIRCLE` has no arcs or aspect ratio; `LINE`'s style argument is
-  ignored.  `DRAW` is not implemented.
-- Fixed limits: 2,048 program lines of 255 characters, 64 arrays of up
-  to 8 dimensions, 128 SUB/FUNCTIONs, 32 TYPEs, 16 open files,
-  4,096-character strings; recursion about 330 FUNCTION calls deep.
+- `SHELL` prints `SHELL not supported:` and the command; `CALL ABSOLUTE`
+  is refused when it is reached; `SOUND` and `PLAY` are silent.
+- Fixed limits: arrays of up to 8 dimensions, 128 SUB/FUNCTIONs, 32
+  TYPEs, 16 open files, 32,767-character strings.
 - The differences from QBasic that are known are listed in
   [LANGUAGE.md](LANGUAGE.md#differences-from-qbasic).
 

@@ -248,10 +248,10 @@ def one(name, exe):
         return name, 'QB-' + qb, 0
     # a program left waiting for more keys than its .in has: QBasic sits at
     # the prompt (its cursor, an arrow, ends the transcript) and sbasic
-    # stops with "Input past end"; compare what came before
+    # stops with "Input past end of file"; compare what came before
     if qb and qb[-1].endswith('\u2192'):
         qb = qb[:-1] + [qb[-1][:-1].rstrip()]
-    if sb and sb[-1] == 'Error: Input past end':
+    if sb and sb[-1] == 'Error: Input past end of file':
         sb = sb[:-1]
     if sb == qb:
         return name, 'SAME', 0

@@ -19,8 +19,8 @@ static inline double val_rint(double x) {
     return x;
 }
 
-/* Maximum string length */
-#define MAX_STRING_LEN 4096
+/* Maximum string length (QuickBASIC's) */
+#define MAX_STRING_LEN 32767
 
 /* Value types */
 typedef enum {
@@ -36,6 +36,9 @@ typedef enum {
 } val_type_t;
 
 #define VAL_IS_FLOAT(t) ((t) == VAL_SINGLE || (t) == VAL_DOUBLE)
+/* an operand that makes a floating result a DOUBLE: a LONG's 32 bits do
+ * not fit a SINGLE (QuickBASIC: 100000 / 3 is 33333.33333333334) */
+#define VAL_IS_WIDE(t)  ((t) == VAL_DOUBLE || (t) == VAL_LONG)
 #define VAL_IS_INT(t)   ((t) == VAL_INTEGER || (t) == VAL_LONG)
 #define INT16_OK(x)     ((x) >= -32768 && (x) <= 32767)
 
@@ -93,6 +96,7 @@ value_t val_integer(int v);             /* an INTEGER, or a LONG past 16 bits */
 value_t val_long(int v);
 value_t val_double(double v);
 value_t val_single(double v);           /* not rounded: an intermediate */
+int val_digits(double d, int prec, char *digits);     /* (digits: prec + 2 at least) */
 double single_round(double v);          /* to the nearest single */
 value_t val_string(const char *s, int len);
 value_t val_string_cstr(const char *s);
@@ -142,7 +146,7 @@ static inline error_t val_int_of(double d, int *out) {
     return ERR_NONE;
 }
 error_t val_to_double(const value_t *v, double *out);
-error_t val_to_string(const value_t *v, char *buf, int bufsize);
+error_t val_to_count(const value_t *v, int *out);    /* an INTEGER: past 16 bits, Overflow */
 
 /* Get the C string pointer from a string value (or "" for non-string) */
 const char *val_cstr(const value_t *v);

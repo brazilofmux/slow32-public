@@ -674,7 +674,7 @@ static int expr_const_type(const expr_t *e) {
         if (e->binary.op != OP_ADD && e->binary.op != OP_SUB && e->binary.op != OP_MUL &&
             e->binary.op != OP_DIV) return ST_DYN;
         /* (a DOUBLE; a SINGLE's value would be unrounded) */
-        return a == VAL_DOUBLE || b == VAL_DOUBLE ? VAL_DOUBLE : ST_DYN;
+        return VAL_IS_WIDE(a) || VAL_IS_WIDE(b) ? VAL_DOUBLE : ST_DYN;
     default:
         return ST_DYN;
     }
@@ -1014,7 +1014,7 @@ static int is(const char *a, const char *b) { return strcmp(a, b) == 0; }
 /* the type of a builtin's result where builtin.c fixes it (a $ name's
  * a string; INT, FIX and ABS their argument's; val_integer of a value
  * that cannot pass 16 bits an INTEGER; a double a SINGLE unless a DOUBLE
- * went in, as builtin_call makes it...); ST_DYN where it does not */
+ * or a LONG went in, as builtin_call makes it...); ST_DYN where it does not */
 static int builtin_type(const char *name, int n, const bv_t *a) {
     size_t l = strlen(name);
     if (l && name[l - 1] == '$') return VAL_STRING;
@@ -1027,8 +1027,8 @@ static int builtin_type(const char *name, int n, const bv_t *a) {
     if (is(name, "CDBL")) return VAL_DOUBLE;
     if (is(name, "SQR") || is(name, "SIN") || is(name, "COS") || is(name, "TAN") ||
         is(name, "ATN") || is(name, "EXP") || is(name, "LOG"))
-        /* (builtin_call: a double result a SINGLE unless a DOUBLE went in) */
-        return n == 1 && st_num(a[0].st) ? (a[0].st == VAL_DOUBLE ? VAL_DOUBLE : VAL_SINGLE) : ST_DYN;
+        /* (builtin_call: a double result a SINGLE unless a DOUBLE or a LONG went in) */
+        return n == 1 && st_num(a[0].st) ? (VAL_IS_WIDE(a[0].st) ? VAL_DOUBLE : VAL_SINGLE) : ST_DYN;
     return ST_DYN;
 }
 
@@ -1451,10 +1451,10 @@ static bv_t int_arith(int op, bv_t a, bv_t b) {
 }
 
 /* + - * / where a float is among them (or /): the double the
- * interpreter computes (val_float: a DOUBLE if one is, else a SINGLE,
+ * interpreter computes (val_float: a DOUBLE if one is or a LONG, else a SINGLE,
  * unrounded) */
 static bv_t flt_arith(int op, bv_t a, bv_t b) {
-    int st = (a.st == VAL_DOUBLE || b.st == VAL_DOUBLE) ? VAL_DOUBLE : VAL_SINGLE;
+    int st = VAL_IS_WIDE(a.st) || VAL_IS_WIDE(b.st) ? VAL_DOUBLE : VAL_SINGLE;
     int alo, ahi, blo, bhi;
     bv_t r;
     if (a.k && b.k && !(op == OP_DIV && b.kv == 0))
@@ -1492,7 +1492,7 @@ static bv_t binary(int op, bv_t a, bv_t b) {
         }
     }
     if (st_num(a.st) && st_num(b.st)) {
-        int fst = (a.st == VAL_DOUBLE || b.st == VAL_DOUBLE) ? VAL_DOUBLE : VAL_SINGLE;
+        int fst = VAL_IS_WIDE(a.st) || VAL_IS_WIDE(b.st) ? VAL_DOUBLE : VAL_SINGLE;
         if (op == OP_ADD || op == OP_SUB || op == OP_MUL || op == OP_DIV)
             return flt_arith(op, a, b);
         if (op == OP_POW) return typed(bin_call("bcrt_bin", op, a, b), fst);
@@ -2105,77 +2105,55 @@ static void call_void(const char *name) {
     call_end(h_ncarg, 0, name, NULL);
 }
 
-/* PRINT USING, as exec_print_using_items drives it: the format, then
- * the items the format asks for, each evaluated when its field is
- * reached (and again at the next field if this one cannot take it) */
-/* a PRINT's (or PRINT #'s) items, its USING format if any */
-typedef struct { print_item_t *items; int n; char *using_fmt; expr_t *using_expr; int line; } prints_t;
+/* a PRINT's (or PRINT #'s) items, its USING format if any and the first
+ * item after that */
+typedef struct { print_item_t *items; int n; expr_t *using_expr; int using_at; } prints_t;
 
-static void bc_print_using(const prints_t *s) {
-    int n = s->n, cb, top, tab, done, k, *blk;
-    char has[257];
-    bv_t f;
-    if (n > 256) { bc_not_yet(s->line, "a PRINT USING of more than 256"); return; }
-    if (s->using_fmt) {
-        cb = h_ncarg;
-        carg(saddr(s->using_fmt, (int)strlen(s->using_fmt)), 0);
-        carg(iconst((int)strlen(s->using_fmt)), 0);
-        f = mk(call_end(cb, 2, "bcrt_str_lit", NULL), -1, -1, VAL_STRING);
-    } else
-        f = expr(s->using_expr);
-    for (int i = 0; i < n; i++) has[i] = s->items[i].expr ? '1' : '0';
-    has[n] = '\0';
-    f = dynv(f);
+/* a TAB() or SPC() item, if e is one */
+static int bc_tab_spc(expr_t *e) {
+    bv_t a;
+    int cb;
+    if (e->type != EXPR_CALL || e->call.nargs != 1 || !is_builtin_call(e->call.name) ||
+        (strcmp(e->call.name, "TAB") != 0 && strcmp(e->call.name, "SPC") != 0))
+        return 0;
+    a = dynv(expr(e->call.args[0]));
     cb = h_ncarg;
+    carg(saddr(e->call.name, 3), 0);
+    carg_bv(a);
+    call_end(cb, 4, "bcrt_print_tab", NULL);
+    return 1;
+}
+
+/* PRINT USING, as exec_print_using_items does it: the format, then the
+ * items, each put in its field as it is evaluated */
+static void bc_print_using(const prints_t *s) {
+    bv_t f = dynv(expr(s->using_expr));
+    int cb = h_ncarg;
     carg_bv(f);
-    carg(iconst(n), 0);
-    carg(saddr(has, n > 0 ? n : 1), 0);
-    call_end(cb, 5, "bcrt_using_begin", NULL);
-    blk = malloc((size_t)(n ? n : 1) * sizeof(int));
-    if (!blk) { fprintf(stderr, "s32-bc: out of memory\n"); exit(1); }
-    top = new_blk();
-    tab = new_blk();
-    done = new_blk();
-    goto_blk(top);
-    begin_blk(top);
-    k = call_end(h_ncarg, 0, "bcrt_using_next", NULL);
-    hi_emit(HI_BRC, TY_VOID, bin(HI_SLTU, k, iconst(n)), tab, done, NULL);
-    bc_live = 0;
-    for (int i = 0; i < n; i++) {
+    call_end(cb, 3, "bcrt_using_begin", NULL);
+    for (int i = s->using_at; i < s->n; i++) {
         bv_t v;
-        blk[i] = new_blk();
-        begin_blk(blk[i]);
-        if (s->items[i].expr) {
-            v = dynv(expr(s->items[i].expr));
-            cb = h_ncarg;
-            carg_bv(v);
-            call_end(cb, 3, "bcrt_using_put", NULL);
-        }
-        goto_blk(top);
+        if (bc_tab_spc(s->items[i].expr)) continue;
+        v = dynv(expr(s->items[i].expr));
+        cb = h_ncarg;
+        carg_bv(v);
+        call_end(cb, 3, "bcrt_using_put", NULL);
     }
-    begin_blk(tab);
-    if (n > 0) hi_emit_jmptab(k, done, blk, n);
-    else hi_emit(HI_BR, TY_VOID, -1, -1, done, NULL);
-    bc_live = 0;
-    begin_blk(done);
-    free(blk);
+    cb = h_ncarg;
+    carg(iconst(s->n - s->using_at), 0);
+    call_end(cb, 1, "bcrt_using_end", NULL);
+    if (s->n > s->using_at && !s->items[s->n - 1].sep) call_void("bcrt_print_nl");
 }
 
 static void bc_print_items(const prints_t *s) {
-    int nl = 1;
-    if (s->using_fmt || s->using_expr) { bc_print_using(s); return; }
-    for (int i = 0; i < s->n; i++) {
+    int nl = 1, n = s->using_expr ? s->using_at : s->n;
+    for (int i = 0; i < n; i++) {
         print_item_t *it = &s->items[i];
         if (it->expr) {
             expr_t *e = it->expr;
             int cb;
-            if (e->type == EXPR_CALL && e->call.nargs == 1 && is_builtin_call(e->call.name) &&
-                (strcmp(e->call.name, "TAB") == 0 || strcmp(e->call.name, "SPC") == 0)) {
-                bv_t a = dynv(expr(e->call.args[0]));
-                cb = h_ncarg;
-                carg(saddr(e->call.name, 3), 0);
-                carg_bv(a);
-                call_end(cb, 4, "bcrt_print_tab", NULL);
+            if (bc_tab_spc(e)) {
+                /* (written) */
             } else if (static_str(e)) {
                 int own, p = str_operand(e, 1, &own);
                 cb = h_ncarg;
@@ -2201,11 +2179,14 @@ static void bc_print_items(const prints_t *s) {
         else if (it->sep == ',') { call_void("bcrt_print_comma"); nl = 0; }
         else nl = 1;
     }
-    if (nl) call_void("bcrt_print_nl");
+    if (s->using_expr) {
+        /* (a format and nothing for it, after items, is nothing) */
+        if (s->n > s->using_at || s->using_at == 0) bc_print_using(s);
+    } else if (nl) call_void("bcrt_print_nl");
 }
 
 static void bc_print(stmt_t *s) {
-    prints_t p = { s->print.items, s->print.nitems, s->print.using_fmt, s->print.using_expr, s->line };
+    prints_t p = { s->print.items, s->print.nitems, s->print.using_expr, s->print.using_at };
     bc_print_items(&p);
 }
 
@@ -2236,8 +2217,8 @@ static void bc_open(stmt_t *s) {
 
 /* PRINT #h, items: the items as PRINT's, to the file (exec_print_file) */
 static void bc_print_file(stmt_t *s) {
-    prints_t p = { s->print_file.items, s->print_file.nitems, s->print_file.using_fmt,
-                   s->print_file.using_expr, s->line };
+    prints_t p = { s->print_file.items, s->print_file.nitems,
+                   s->print_file.using_expr, s->print_file.using_at };
     int h = handle_of(s->print_file.handle_num), cb = h_ncarg;
     carg(h, 0);
     call_end(cb, 1, "bcrt_pfile_begin", NULL);
@@ -4055,7 +4036,7 @@ static void bc_stmt(stmt_t *s) {
         bc_open(s);
         break;
     case STMT_LPRINT: {         /* PRINT's lowering, to the printer */
-        prints_t p = { s->print.items, s->print.nitems, s->print.using_fmt, s->print.using_expr, s->line };
+        prints_t p = { s->print.items, s->print.nitems, s->print.using_expr, s->print.using_at };
         call_void("bcrt_lprint_begin");
         bc_print_items(&p);
         call_void("bcrt_pfile_end");
@@ -4331,6 +4312,7 @@ static void bc_stmt(stmt_t *s) {
         break;
     }
     case STMT_BEEP:
+        call_void("music_beep");
         break;
     case STMT_CLEAR:            /* every variable as it started, every array gone */
         if (bc_proc) { bc_not_yet(s->line, "CLEAR in a SUB or FUNCTION"); break; }
@@ -4462,7 +4444,7 @@ static unsigned char bc_letter_used[26];
 static void dt_use(const char *name) {
     size_t n = strlen(name);
     int c = name[0] & ~0x20;
-    if (!n || strchr("$%&#", name[n - 1]) || builtin_exists(name)) return;
+    if (!n || strchr("$%&#", name[n - 1]) || builtin_bare(name)) return;
     if (c >= 'A' && c <= 'Z') bc_letter_used[c - 'A'] = 1;
 }
 
@@ -5061,6 +5043,11 @@ static void hl_func(Node *fn) {
         }
     forslots_zero();
     call_void("bcrt_start");
+    for (int i = 0; builtin_owned_name(i); i++) {   /* (MAX the program's array: the run time makes it) */
+        int cb = h_ncarg;
+        carg(saddr(builtin_owned_name(i), (int)strlen(builtin_owned_name(i))), 0);
+        call_end(cb, 1, "builtin_own", NULL);
+    }
     for (int i = 0; i < 26; i++)        /* (implicit arrays are made with them) */
         if (bc_deftype[i] != VAL_SINGLE) {
             int cb = h_ncarg;

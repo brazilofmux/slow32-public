@@ -517,6 +517,8 @@ static int predict_name(const char *name) {
 }
 
 static int nat_is_float(int t) { return t == N_SINGLE || t == N_DOUBLE; }
+/* what makes a floating result a DOUBLE (value.h's VAL_IS_WIDE) */
+static int nat_is_wide(int t) { return t == N_LONG || t == N_DOUBLE; }
 
 /* The numeric builtins written natively, as builtin.c computes them: a
  * name(x) the program does not make an array or a procedure is the
@@ -538,7 +540,7 @@ static int nat_builtin(const expr_t *e) {
 static int nat_type(const expr_t *e);
 
 /* its result's type, from its argument's (builtin_call's retag: a double
- * from a function is a single unless the argument was a double) */
+ * from a function is a single unless the argument was a double or a LONG) */
 static int nat_builtin_type(const expr_t *e) {
     const char *n = e->call.name;
     int a = nat_type(e->call.args[0]);
@@ -549,13 +551,13 @@ static int nat_builtin_type(const expr_t *e) {
     if (!strcmp(n, "CSNG")) return N_SINGLE;
     if (!strcmp(n, "CDBL")) return N_DOUBLE;
     if (!strcmp(n, "RND")) return N_SINGLE;     /* fn_rnd's single, whatever n is */
-    return a == N_DOUBLE ? N_DOUBLE : N_SINGLE;
+    return nat_is_wide(a) ? N_DOUBLE : N_SINGLE;
 }
 
 /* The builtins called natively through builtin_call itself (the tree
  * walk and the lookups skipped, the arguments evaluated in order as the
  * interpreter evaluates them): string functions, and LEN, ASC, INSTR,
- * whose values are INTEGERs (a string is at most 4,096 characters) */
+ * whose values are INTEGERs (a string is at most 32,767 characters) */
 static const struct { const char *name; int type; } rt_builtins[] = {
     { "MID$", N_STRING }, { "LEFT$", N_STRING }, { "RIGHT$", N_STRING },
     { "CHR$", N_STRING }, { "STR$", N_STRING }, { "UCASE$", N_STRING },
@@ -687,10 +689,10 @@ static int nat_type_(const expr_t *e) {
             switch (e->binary.op) {
                 case OP_ADD: case OP_SUB: case OP_MUL:
                     if (nat_is_float(l) || nat_is_float(r))
-                        return (l == N_DOUBLE || r == N_DOUBLE) ? N_DOUBLE : N_SINGLE;
+                        return nat_is_wide(l) || nat_is_wide(r) ? N_DOUBLE : N_SINGLE;
                     return (l == N_LONG || r == N_LONG) ? N_LONG : N_INT;
                 case OP_DIV: case OP_POW:
-                    return (l == N_DOUBLE || r == N_DOUBLE) ? N_DOUBLE : N_SINGLE;
+                    return nat_is_wide(l) || nat_is_wide(r) ? N_DOUBLE : N_SINGLE;
                 case OP_IDIV: case OP_MOD:
                 case OP_AND: case OP_OR: case OP_XOR: case OP_IMP: case OP_EQV:
                     /* on floats the result's type depends on the value */
@@ -1696,7 +1698,7 @@ static int emit_stmt(FILE *out, const code_t *c, const op_t *op, int k) {
         }
 
         case STMT_PRINT: {
-            if (s->print.using_fmt || s->print.using_expr) return 0;
+            if (s->print.using_expr) return 0;
             int nl = 1;
             emit_preamble(out, op, k);
             /* native: every item's value has a native version; each item
@@ -1733,7 +1735,7 @@ static int emit_stmt(FILE *out, const code_t *c, const op_t *op, int k) {
                             fprintf(out, "      err = val_int_of(%s, &tn); " CHECK "\n", x);
                         else
                             fprintf(out, "      tn = (int)%s;\n", x);
-                        fprintf(out, "      print_tab_spc(%d, tn); }\n", it->expr->call.name[0] == 'S');
+                        fprintf(out, "      err = print_tab_spc(%d, tn); " CHECK " }\n", it->expr->call.name[0] == 'S');
                     } else if (it->expr) {
                         char x[32];
                         int t = nat_emit(out, it->expr, x);

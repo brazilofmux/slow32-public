@@ -649,34 +649,35 @@ void bcrt_view_print(int has, int top, int bottom) {
 /* CLEAR's arrays (compiled code clears its own variables) */
 void bcrt_clear(void) { array_clear(); eval_event_reset(); }
 
-/* PRINT USING: the format's value and which items have one ("1"/"0"
- * each); then using_next (the item to evaluate, -1 when done) and
- * using_put, as exec_print_using_items drives them.  A stack: an item's
- * evaluation may PRINT USING too (a FUNCTION). */
+/* PRINT USING (sbasic's using.c): the format, each item's value, the
+ * end (n: how many items there were).  A stack: an item's evaluation may
+ * PRINT USING too (a FUNCTION). */
 static using_t bcrt_using[16];
-static unsigned char bcrt_using_has[16][256];
 
-void bcrt_using_begin(int lo, int hi, int t, int n, const char *has) {
+void bcrt_using_begin(int lo, int hi, int t) {
     value_t f = take(lo, hi, t);
-    using_t *u;
-    if (bcrt_nusing == 16 || n > 256) bcrt_fail(ERR_STACK_OVERFLOW);
-    u = &bcrt_using[bcrt_nusing];
-    for (int i = 0; i < n; i++) bcrt_using_has[bcrt_nusing][i] = has[i] == '1';
-    using_begin(u, f.type == VAL_STRING && f.sval ? f.sval->data : "", n, bcrt_using_has[bcrt_nusing]);
-    bcrt_nusing++;
+    error_t e;
+    if (bcrt_nusing == 16) bcrt_fail(ERR_STACK_OVERFLOW);
+    e = using_begin(&bcrt_using[bcrt_nusing], &f);
     val_clear(&f);
+    if (e != ERR_NONE) bcrt_fail(e);
+    bcrt_nusing++;
 }
 
-int bcrt_using_next(void) {
-    int k = using_next(&bcrt_using[bcrt_nusing - 1]);
-    if (k < 0) bcrt_nusing--;
-    return k;
+void bcrt_using_end(int n) {
+    error_t e = n == 0 ? using_put(&bcrt_using[bcrt_nusing - 1], NULL) : ERR_NONE;
+    using_end(&bcrt_using[--bcrt_nusing]);
+    if (e != ERR_NONE) bcrt_fail(e);
 }
 
 void bcrt_using_put(int lo, int hi, int t) {
     value_t x = take(lo, hi, t);
-    using_put(&bcrt_using[bcrt_nusing - 1], &x);
+    error_t e = using_put(&bcrt_using[bcrt_nusing - 1], &x);
     val_clear(&x);
+    if (e != ERR_NONE) {
+        bcrt_using_end(1);
+        bcrt_fail(e);
+    }
 }
 
 /* MID$(v$, start[, n]) = r$ (exec_mid_assign): whether start is in v$
@@ -1168,12 +1169,11 @@ void bcrt_print_nl(void) { print_text("\n"); }
 /* TAB(n) or SPC(n) as a PRINT item: the builtin's value, printed as one
  * (print_value's tab_spc) */
 void bcrt_print_tab(const char *name, int lo, int hi, int t) {
-    value_t arg = take(lo, hi, t), out;
-    error_t e = builtin_call(name, &arg, 1, &out);
+    value_t arg = take(lo, hi, t);
+    int n;
+    error_t e = val_to_integer(&arg, &n);
     val_clear(&arg);
-    if (e != ERR_NONE) bcrt_fail(e);
-    e = print_value(&out, 1, bcrt_width_now());
-    val_clear(&out);
+    if (e == ERR_NONE) e = print_tab_spc(name[0] == 'S', n);
     if (e != ERR_NONE) bcrt_fail(e);
 }
 

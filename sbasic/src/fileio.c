@@ -99,6 +99,12 @@ int fileio_eof(int handle) {
     return feof(fp) ? -1 : 0;
 }
 
+/* open for reading (EOF of one that is not is Bad file mode) */
+int fileio_readable(int handle) {
+    file_mode_t m = handles[handle].mode;
+    return m == FMODE_INPUT || m == FMODE_BINARY || m == FMODE_RANDOM;
+}
+
 int fileio_freefile(void) {
     for (int i = 1; i <= MAX_FILE_HANDLES; i++) {
         if (!handles[i].in_use)

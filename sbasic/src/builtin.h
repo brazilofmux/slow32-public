@@ -14,6 +14,16 @@ int builtin_exists(const char *name);
  * name is no builtin */
 int builtin_arity(const char *name, int *min, int *max);
 
+/* SLOW BASIC's own functions (MAX, TRIM$) and the names a program takes
+ * for itself (builtin_names.c) */
+int builtin_extension(const char *name);
+int builtin_bare(const char *name);
+void builtin_extension_letters(unsigned char t[256]);
+void builtin_own_none(void);
+void builtin_own(const char *name);
+int builtin_index(const char *name);
+const char *builtin_owned_name(int i);
+
 /* CHR$, LEFT$, RIGHT$ and MID$ of their arguments converted (MID$
  * without a count: has_count 0) -- the compiler calls them directly */
 error_t sb_chr(int code, value_t *out);

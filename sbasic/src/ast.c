@@ -511,7 +511,6 @@ void stmt_free(stmt_t *s) {
                 for (int i = 0; i < s->print.nitems; i++)
                     expr_free(s->print.items[i].expr);
                 free(s->print.items);
-                free(s->print.using_fmt);
                 expr_free(s->print.using_expr);
                 break;
             case STMT_INPUT:
@@ -644,7 +643,6 @@ void stmt_free(stmt_t *s) {
                 for (int i = 0; i < s->print_file.nitems; i++)
                     expr_free(s->print_file.items[i].expr);
                 free(s->print_file.items);
-                free(s->print_file.using_fmt);
                 expr_free(s->print_file.using_expr);
                 break;
             case STMT_INPUT_FILE:
@@ -947,7 +945,6 @@ stmt_t *stmt_print_file(expr_t *handle, int line) {
     s->print_file.handle_num = handle;
     s->print_file.items = NULL;
     s->print_file.nitems = 0;
-    s->print_file.using_fmt = NULL;
     s->print_file.using_expr = NULL;
     return s;
 }

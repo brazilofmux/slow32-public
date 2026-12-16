@@ -58,7 +58,7 @@ DIM fx AS STRING * 2, ar$(2)
 fx = "CD": ar$(1) = "CD": q$ = "X" + VARPTR$(t$) + "D"
 PLAY "X" + VARPTR$(fx): PLAY "X" + VARPTR$(ar$(1)): PLAY "X" + VARPTR$(q$): PRINT e: e = 0
 PRINT LEN(VARPTR$(tp%)); ASC(VARPTR$(tp%)); ASC(VARPTR$(lg&)); ASC(VARPTR$(sg!)); ASC(VARPTR$(db#)); ASC(VARPTR$(t$)); ASC(VARPTR$(fx)); ASC(VARPTR$(ar$(0)))
-' SOUND does not wait, and has its ranges
+' SOUND has its ranges (what it waits for: sbasic's soundwait)
 quiet
 PLAY "T120 L1 CD": s! = TIMER: SOUND 440, 1: PRINT took!(s!): quiet
 SOUND 37, 1: SOUND 32767, 1: SOUND 440, 0: SOUND 440, 65535: PRINT e

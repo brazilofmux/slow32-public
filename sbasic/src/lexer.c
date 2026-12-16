@@ -143,6 +143,22 @@ static unsigned kw_bucket(const char *s) {
     return h & (KW_HASH - 1);
 }
 
+/* TRACE and SPLIT are SLOW BASIC's, and a QuickBASIC program's names:
+ * statements only where one begins, TRACE before ON or OFF and SPLIT
+ * before its string */
+static int own_statement(const lexer_t *lex, token_type_t kw) {
+    const char *s = lex->src + lex->pos;
+    int first = lex->at_line_start || lex->prev == TOK_COLON || lex->prev == TOK_EOL ||
+                lex->prev == TOK_THEN || lex->prev == TOK_ELSE ||
+                (lex->prev == TOK_INTEGER_LIT && lex->prev_first);
+    if (!first) return 0;
+    while (*s == ' ' || *s == '\t') s++;
+    if (kw == TOK_SPLIT) return !lex->own_split && (lx_isalpha(*s) || *s == '"');
+    if (lx_toupper(s[0]) != 'O') return 0;
+    return (lx_toupper(s[1]) == 'N' && !lx_isalnum(s[2])) ||
+           (lx_toupper(s[1]) == 'F' && lx_toupper(s[2]) == 'F' && !lx_isalnum(s[3]));
+}
+
 static token_type_t lookup_keyword(const char *upper) {
     if (!kw_hash[kw_bucket(keywords[0].name)]) {
         for (int i = 0; keywords[i].name; i++) {
@@ -543,6 +559,7 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
         /* Check for keyword (only if no suffix) */
         if (!tok->suffix) {
             token_type_t kw = lookup_keyword(upper);
+            if ((kw == TOK_TRACE || kw == TOK_SPLIT) && !own_statement(lex, kw)) kw = TOK_IDENT;
             if (kw != TOK_IDENT) {
                 tok->type = kw;
                 /* REM: skip rest of line */

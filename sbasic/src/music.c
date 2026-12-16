@@ -18,7 +18,7 @@
 typedef struct { int tempo, length, octave, background; } mstate_t;
 static const mstate_t start_state = { 120, 4, 4, 0 };
 static mstate_t st = { 120, 4, 4, 0 };
-static double q_start[QUEUE], q_end, last_start;
+static double q_start[QUEUE], q_end, last_start, last_sound;
 static int q_n;
 
 static double now_s(void) {
@@ -30,7 +30,7 @@ static double now_s(void) {
 void music_reset(void) {
     st = start_state;
     q_n = 0;
-    q_end = last_start = 0;
+    q_end = last_start = last_sound = 0;
 }
 
 int music_count(void) {
@@ -185,6 +185,29 @@ static void wait_until(double t) {
     }
 }
 
+/* a note at the end of the queue; its start */
+static double note_queue(double seconds) {
+    double now, at;
+    while (music_count() >= BLOCK_AT) usleep(5000);
+    now = now_s();
+    at = q_end < now ? now : q_end;
+    if (q_n < QUEUE) q_start[q_n++] = at;
+    q_end = at + seconds;
+    return at;
+}
+
+void music_sound(double seconds) {
+    if (seconds == 0) {
+        q_n = 0;
+        q_end = last_sound = 0;
+        return;
+    }
+    wait_until(last_sound);
+    last_sound = note_queue(seconds);
+}
+
+void music_beep(void) { wait_until(q_end); }
+
 error_t music_play(const char *s, int len) {
     parse_t p;
     error_t e;
@@ -193,15 +216,7 @@ error_t music_play(const char *s, int len) {
     e = parse(&p, s, len, 0);
     if (e != ERR_NONE) { free(p.dur); return e; }
     st = p.s;
-    for (int i = 0; i < p.n; i++) {
-        double now;
-        while (music_count() >= BLOCK_AT) usleep(5000);
-        now = now_s();
-        if (q_end < now) q_end = now;
-        last_start = q_end;
-        if (q_n < QUEUE) q_start[q_n++] = q_end;
-        q_end += p.dur[i];
-    }
+    for (int i = 0; i < p.n; i++) last_start = note_queue(p.dur[i]);
     free(p.dur);
     if (!st.background) wait_until(last_start);
     return ERR_NONE;

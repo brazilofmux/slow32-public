@@ -43,6 +43,7 @@ int fileio_is_open(int handle, file_mode_t required_mode);
 
 /* EOF(n) */
 int fileio_eof(int handle);
+int fileio_readable(int handle);    /* (an open one) */
 
 /* FREEFILE - next available handle */
 int fileio_freefile(void);

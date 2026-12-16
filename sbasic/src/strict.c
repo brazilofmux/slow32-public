@@ -112,24 +112,12 @@ static void add_for(unit_t *u, int from, int to) {
 
 static int is_fn_name(const char *n) { return n[0] == 'F' && n[1] == 'N' && n[2]; }
 
-/* the interpreter's own functions, no QuickBASIC's: a program may name a
- * variable MAX, as QuickBASIC lets it */
-static int extension_name(const char *n) {
-    static const char *const ext[] = {
-        "ATN2", "ASIN", "ACOS", "SINH", "COSH", "TANH", "ASINH", "ACOSH", "ATANH", "LOG10",
-        "LOG2", "ROUND", "MIN", "MAX", "FLOOR", "CEIL", "INSTRREV", "TRIM$", "BIN$",
-        "REPLACE$", "REVERSE$", "DIR$", "CURDIR$", "FILEEXISTS", NULL };
-    for (int i = 0; ext[i]; i++)
-        if (strcmp(ext[i], n) == 0) return 1;
-    return 0;
-}
-
 static void scan_expr(expr_t *e, void *vc) {
     check_t *c = vc;
     if (e->type == EXPR_VARIABLE) {
         int mn, mx;
         if (strcmp(e->var.name, "ERL") == 0) c->info[STRICT_ERL]++;
-        if (builtin_arity(e->var.name, &mn, &mx) && mn > 0 && !extension_name(e->var.name)) {   /* TAN for TAN(X): QB "Expected: (" */
+        if (builtin_arity(e->var.name, &mn, &mx) && mn > 0 && !builtin_extension(e->var.name)) {   /* TAN for TAN(X): QB "Expected: (" */
             char d[128];
             snprintf(d, sizeof d, "%s without its arguments", e->var.name);
             finding(c, e->line, "builtin-args", d);
@@ -821,7 +809,8 @@ static int is_ref_arg(const expr_t *e) {
     if (e->type == EXPR_VARIABLE) name = e->var.name;
     else if (e->type == EXPR_CALL && e->call.nargs > 0) name = e->call.name;
     else return 0;
-    if (ty_proc(name) || strncmp(name, "FN", 2) == 0 || builtin_exists(name)) return 0;
+    if (ty_proc(name) || strncmp(name, "FN", 2) == 0 ||
+        (e->type == EXPR_VARIABLE ? builtin_bare(name) : builtin_exists(name))) return 0;
     if (e->type == EXPR_VARIABLE && (strcmp(name, "ERR") == 0 || strcmp(name, "ERL") == 0)) return 0;
     for (int i = 0; i < nkn; i++)
         if (strcmp(kn[i].name, name) == 0 && kn[i].type == -2) return 0;

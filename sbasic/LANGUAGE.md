@@ -64,7 +64,7 @@ back -- because every unit is run as flat code with explicit jumps
 | `&` | LONG | 32 bits | `LONG` | `DEFLNG` |
 | `!` or none | SINGLE | IEEE single | `SINGLE` | `DEFSNG` |
 | `#` | DOUBLE | IEEE double | `DOUBLE` | `DEFDBL` |
-| `$` | STRING | up to 4,096 | `STRING [* n]` | `DEFSTR` |
+| `$` | STRING | up to 32,767 | `STRING [* n]` | `DEFSTR` |
 
 Names without a suffix are SINGLE unless a `DEF`*type* says otherwise.
 `A` and `A!` are one variable.  TYPE records hold fields of these
@@ -79,7 +79,8 @@ types.
   even, and truncate.  `^` is always a float (`2 ^ 15` is 32768).  `0 ^`
   a negative power, and a negative number `^` a fractional one, are
   `Illegal function call`.
-- A float result is a SINGLE unless a DOUBLE is among the operands.  It
+- A float result is a SINGLE unless a DOUBLE or a LONG is among the
+  operands (`100000 / 3` is 33333.33333333334, `SQR(2&)` a DOUBLE).  It
   is computed in double precision and rounded to a single only when it
   is stored -- into a variable, an array element, a field, a `FOR`
   variable, by `READ` or `INPUT` -- or printed.  So `16777216! + 1 -
@@ -112,7 +113,8 @@ a space after; up to 7 significant digits for an INTEGER, LONG or
 SINGLE and 16 for a DOUBLE; fixed point while the digits fit, else
 `1.234568E+07` or `1.234567890123457D+16`; no `0` before the point
 (`.5`); never `-0`.  `STR$` is the same without the trailing space.
-`WRITE` writes numbers without either space.
+`WRITE` writes numbers without either space.  `PRINT` takes `USING` and
+its format at its start or after other items, once.
 
 The screen is 80 columns (`WIDTH` changes it):
 
@@ -189,7 +191,11 @@ Beyond QBasic, kept on purpose:
 - Functions: `ATN2`, `ASIN`, `ACOS`, `SINH`, `COSH`, `TANH`, `ASINH`,
   `ACOSH`, `ATANH`, `LOG10`, `LOG2`, `ROUND`, `MIN`, `MAX`, `FLOOR`,
   `CEIL`, `INSTRREV`, `TRIM$`, `REPLACE$`, `REVERSE$`, `BIN$`, `JOIN$`,
-  `FILEEXISTS`, `DIR$`, `CURDIR$`.  (In QBasic these names are arrays.)
+  `FILEEXISTS`, `DIR$`, `CURDIR$`.  In QBasic these names are free, and a
+  program that takes one has it: a variable `MAX` is always one, and a
+  program that stores into `MAX(i)`, declares or passes the array, or
+  has a `SUB` or `FUNCTION` of the name, has no function `MAX`.
+  `TRACE` and `SPLIT` are names except where their statements stand.
 - Statements: `SPLIT s$, delim$, array$()`, `TRACE ON/OFF` (statement
   line numbers), `OPTION EXPLICIT`, `$INCLUDE`.
 - `&` between expressions concatenates them as strings.
@@ -207,18 +213,17 @@ Known, and kept until there is a reason:
   not: a `DIM` after the array was used, a `DEF FN` or label defined
   twice, an exponent too long to read, some syntax QBasic refuses.
   Where both refuse a program they do so in their own words.
-- **`PRINT USING`** places a `+` sign and reuses its format for several
-  values differently.
-- **`STRING * n`** is accepted and the length ignored: a fixed-length
-  string is not padded or cut.
-- `SOUND`, `PLAY`, `CHAIN`, `KEY`, `FIELD`, `WAIT`, `OUT`, `PCOPY`,
-  `COMMON`, `ENVIRON`, `VIEW PRINT`, `ON TIMER` and `ON KEY` parse and
-  do nothing; `SHELL` is not supported; `PEEK`/`POKE` address a private
-  64 KB array.
+- **`PRINT USING`** in exponent form: QBasic prints a few values with a
+  garbled exponent, which is not copied.  An exact tie in a DOUBLE's 16th
+  digit may round the other way.
+- **`DEF FN` of several lines** (`END DEF`) is not supported.
+- `CALL ABSOLUTE` is `Advanced feature unavailable`; `SHELL` prints that
+  it is not supported.  `SOUND` and `PLAY` are silent, and take the time
+  QBasic's take.  `STOP` ends the program.
 
 ## How it is checked
 
-- `tests/run-tests.sh` -- the 45 unit programs (`--update` rewrites the
+- `tests/run-tests.sh` -- the unit programs (`--update` rewrites the
   expected outputs after a checked change).
 - `tests/nbs.py` -- programs run on SLOW BASIC and on QBasic 1.1, output
   compared byte for byte (QBasic's cached in `~/.cache/sbasic-oracle`).

@@ -846,7 +846,7 @@ static error_t arg_by_ref(env_t *env, expr_t *e, val_type_t pt, arg_ref_t *r, va
             /* not a variable yet: a builtin's name, an FN or ERR/ERL is
              * a value; anything else becomes the variable */
             if (strcmp(name, "ERR") == 0 || strcmp(name, "ERL") == 0 ||
-                strncmp(name, "FN", 2) == 0 || builtin_exists(name) || eval_is_function0(name))
+                strncmp(name, "FN", 2) == 0 || builtin_bare(name) || eval_is_function0(name))
                 return ERR_NONE;
             slot = env_get(env, name);
             if (!slot) return ERR_OUT_OF_MEMORY;
@@ -949,7 +949,7 @@ value_t *eval_arg_ref(env_t *env, const char *name) {
     slot = eval_var_slot(env, name);
     if (slot) return slot;
     if (strcmp(name, "ERR") == 0 || strcmp(name, "ERL") == 0 ||
-        strncmp(name, "FN", 2) == 0 || builtin_exists(name))
+        strncmp(name, "FN", 2) == 0 || builtin_bare(name))
         return NULL;
     return env_get(env, name);
 }
@@ -1318,18 +1318,16 @@ static error_t eval_expr_impl(env_t *env, expr_t *e, value_t *out) {
                 else
                     return ERR_ILLEGAL_FUNCTION_CALL;
                 /* Default delimiter is empty string */
-                char delim[256] = "";
+                value_t dv = val_string_cstr("");
                 if (e->call.nargs == 2) {
-                    value_t dv;
+                    val_clear(&dv);
                     EVAL_CHECK(eval_expr(env, e->call.args[1], &dv));
                     if (dv.type != VAL_STRING) { val_clear(&dv); return ERR_TYPE_MISMATCH; }
-                    strncpy(delim, dv.sval->data, 255);
-                    delim[255] = '\0';
-                    val_clear(&dv);
                 }
+                const char *delim = dv.sval->data;
                 sb_array_t *a = array_find(arrname);
-                if (!a) return ERR_UNDEFINED_VAR;
-                int dlen = (int)strlen(delim);
+                if (!a) { val_clear(&dv); return ERR_UNDEFINED_VAR; }
+                int dlen = dv.sval->len;
                 /* Calculate total length */
                 int total_len = 0;
                 for (int i = 0; i < a->total; i++) {
@@ -1337,9 +1335,9 @@ static error_t eval_expr_impl(env_t *env, expr_t *e, value_t *out) {
                     if (a->data[i].type == VAL_STRING && a->data[i].sval)
                         total_len += a->data[i].sval->len;
                 }
-                if (total_len > MAX_STRING_LEN) total_len = MAX_STRING_LEN;
+                if (total_len > MAX_STRING_LEN) { val_clear(&dv); return ERR_ILLEGAL_FUNCTION_CALL; }
                 char *buf = malloc(total_len + 1);
-                if (!buf) return ERR_OUT_OF_MEMORY;
+                if (!buf) { val_clear(&dv); return ERR_OUT_OF_MEMORY; }
                 int pos = 0;
                 for (int i = 0; i < a->total; i++) {
                     if (i > 0 && dlen > 0 && pos + dlen <= total_len) {
@@ -1356,6 +1354,7 @@ static error_t eval_expr_impl(env_t *env, expr_t *e, value_t *out) {
                 buf[pos] = '\0';
                 *out = val_string(buf, pos);
                 free(buf);
+                val_clear(&dv);
                 return ERR_NONE;
             }
 
@@ -1639,369 +1638,6 @@ static void col_printf(const char *fmt, ...) {
     col_puts(buf);
 }
 
-static double fmt_fabs(double x) { return x < 0.0 ? -x : x; }
-
-/* Format double into buf with exactly 'dec' decimal places, right-justified
-   in 'width' characters. Returns strlen of result.
-   Uses snprintf internally — handles any magnitude correctly. */
-static int fmt_fixed(char *buf, int bufsz, double val, int width, int dec) {
-    char tmp[512];
-    char fmtstr[16];
-    /* Build "%.Xf" format string (avoids %*.*f varargs issues on SLOW-32) */
-    if (dec < 0) dec = 0;
-    if (dec > 20) dec = 20;
-    snprintf(fmtstr, sizeof(fmtstr), "%%.%df", dec);
-    int len = snprintf(tmp, sizeof(tmp), fmtstr, val);
-    if (len < 0) len = 0;
-    if (len >= (int)sizeof(tmp)) len = (int)sizeof(tmp) - 1;
-    /* Right-justify in width */
-    int padding = width - len;
-    if (padding < 0) padding = 0;
-    int pos = 0;
-    for (int i = 0; i < padding && pos < bufsz - 1; i++) buf[pos++] = ' ';
-    for (int i = 0; i < len && pos < bufsz - 1; i++) buf[pos++] = tmp[i];
-    buf[pos] = '\0';
-    return pos;
-}
-
-/* Insert commas every 3 digits in the integer part of a formatted number.
-   Works in-place on buf (must have room for expansion).
-   Commas consume leading padding spaces so total width stays constant. */
-static void insert_commas(char *buf, int bufsz) {
-    /* Find the integer digit region: skip leading spaces/stars/signs,
-       stop at '.' or end of string */
-    int len = (int)strlen(buf);
-    int first_digit = -1, last_digit = -1;
-    int dot_pos = -1;
-    for (int i = 0; i < len; i++) {
-        if (buf[i] == '.') { dot_pos = i; break; }
-        if (buf[i] >= '0' && buf[i] <= '9') {
-            if (first_digit < 0) first_digit = i;
-            last_digit = i;
-        }
-    }
-    if (dot_pos < 0) {
-        /* No dot — digits go to end (before any trailing sign) */
-        for (int i = len - 1; i >= 0; i--) {
-            if (buf[i] >= '0' && buf[i] <= '9') { last_digit = i; break; }
-        }
-        for (int i = 0; i < len; i++) {
-            if (buf[i] >= '0' && buf[i] <= '9') {
-                if (first_digit < 0) first_digit = i;
-                break;
-            }
-        }
-    }
-    if (first_digit < 0 || last_digit < 0) return;
-    int ndigits = last_digit - first_digit + 1;
-    int ncommas = (ndigits - 1) / 3;
-    if (ncommas <= 0) return;
-
-    /* Count available leading padding (spaces or stars before first digit) */
-    int avail_pad = 0;
-    for (int i = 0; i < first_digit; i++) {
-        if (buf[i] == ' ' || buf[i] == '*') avail_pad++;
-    }
-    /* We can only insert as many commas as we have padding to consume */
-    if (ncommas > avail_pad) ncommas = avail_pad;
-    if (ncommas <= 0) return;
-
-    /* Build new string: remove ncommas leading pad chars, insert commas */
-    char tmp[512];
-    int out = 0;
-    /* Copy leading padding minus ncommas */
-    int skip = ncommas;
-    for (int i = 0; i < first_digit && out < bufsz - 1; i++) {
-        if (skip > 0 && (buf[i] == ' ' || buf[i] == '*')) { skip--; continue; }
-        tmp[out++] = buf[i];
-    }
-    /* Copy digits with commas */
-    int digits_from_right = last_digit - first_digit + 1;
-    for (int i = first_digit; i <= last_digit && out < bufsz - 1; i++) {
-        tmp[out++] = buf[i];
-        int remain = last_digit - i;
-        if (remain > 0 && remain % 3 == 0 && out < bufsz - 1)
-            tmp[out++] = ',';
-    }
-    /* Copy rest (decimal part, trailing sign, etc.) */
-    for (int i = last_digit + 1; i < len && out < bufsz - 1; i++)
-        tmp[out++] = buf[i];
-    tmp[out] = '\0';
-    /* Copy back */
-    for (int i = 0; i <= out; i++) buf[i] = tmp[i];
-}
-
-static int format_using_num(const char *fmt, double val) {
-    const char *start = fmt;
-    int has_lead_plus = 0, has_trail_plus = 0;
-    int has_trail_minus = 0;
-    int has_dollar = 0, has_stars = 0;
-    int has_dot = 0, has_exp = 0, has_commas = 0;
-    int width = 0, decimals = 0;
-
-    /* --- Parse phase --- */
-    const char *p = fmt;
-    if (*p == '+') { has_lead_plus = 1; p++; width++; }
-    /* **$ must be checked before ** or $$ */
-    if (p[0] == '*' && p[1] == '*' && p[2] == '$') {
-        has_stars = 1; has_dollar = 1; p += 3; width += 3;
-    } else if (p[0] == '$' && p[1] == '$') {
-        has_dollar = 1; p += 2; width += 2;
-    } else if (p[0] == '*' && p[1] == '*') {
-        has_stars = 1; p += 2; width += 2;
-    }
-    while (*p == '#' || *p == ',') {
-        if (*p == ',') has_commas = 1;
-        width++; p++;
-    }
-    if (*p == '.') {
-        has_dot = 1; p++; width++;
-        while (*p == '#') { decimals++; width++; p++; }
-    }
-    /* Trailing sign: - or + after digit section */
-    if (*p == '-') { has_trail_minus = 1; p++; width++; }
-    else if (*p == '+' && !has_lead_plus) { has_trail_plus = 1; p++; width++; }
-    if (p[0] == '^' && p[1] == '^' && p[2] == '^' && p[3] == '^') {
-        has_exp = 1; p += 4; width += 4;
-    }
-
-    if (width == 0) return 0;
-
-    int is_neg = (val < 0.0);
-    int any_sign = has_lead_plus || has_trail_plus || has_trail_minus;
-    double abs_val = fmt_fabs(val);
-
-    char buf[512];
-    if (has_exp) {
-        /* Scientific notation */
-        double av = abs_val;
-        int exp_val = 0;
-        if (av != 0.0) {
-            while (av >= 10.0) { av /= 10.0; exp_val++; }
-            while (av < 1.0)  { av *= 10.0; exp_val--; }
-        }
-        int mw = width - 4; /* subtract ^^^^ */
-        if (has_trail_minus || has_trail_plus) mw--;
-        if (any_sign) {
-            /* Format absolute value, prepend sign */
-            char tmp[512];
-            fmt_fixed(tmp, sizeof(tmp), av, mw - 1, decimals);
-            /* Replace first leading space with sign char */
-            char sc = is_neg ? '-' : '+';
-            int tlen = (int)strlen(tmp);
-            int i = 0;
-            while (i < tlen && tmp[i] == ' ') i++;
-            if (i > 0 && has_lead_plus) { tmp[i - 1] = sc; }
-            else if (has_lead_plus) {
-                /* No padding — prepend */
-                buf[0] = sc;
-                for (int j = 0; j <= tlen; j++) buf[j + 1] = tmp[j];
-                col_puts(buf);
-                goto exp_part;
-            }
-            col_puts(tmp);
-        } else {
-            if (is_neg) av = -av;
-            fmt_fixed(buf, sizeof(buf), av, mw, decimals);
-            col_puts(buf);
-        }
-exp_part:
-        col_printf("E%c%02d", exp_val >= 0 ? '+' : '-',
-               exp_val >= 0 ? exp_val : -exp_val);
-        if (has_trail_minus) { col_puts(is_neg ? "-" : " "); }
-        else if (has_trail_plus) { col_puts(is_neg ? "-" : "+"); }
-    } else {
-        /* Fixed-point format */
-        int fw = width;
-        if (has_trail_minus || has_trail_plus) fw--;
-        /* When sign option active, format absolute value */
-        double fval = any_sign ? abs_val : val;
-        /* For leading +, reserve one position for the sign character */
-        if (has_lead_plus) fw--;
-        fmt_fixed(buf, sizeof(buf), fval, fw, decimals);
-        int blen = (int)strlen(buf);
-
-        /* Overflow check: if formatted number (trimmed) exceeds field width */
-        {
-            int trimlen = blen;
-            int j = 0;
-            while (j < blen && buf[j] == ' ') j++;
-            trimlen = blen - j;
-            if (trimlen > fw) {
-                /* Overflow: emit % then the raw number */
-                col_puts("%");
-                col_puts(buf + j);
-                if (has_trail_minus) col_puts(is_neg ? "-" : " ");
-                else if (has_trail_plus) col_puts(is_neg ? "-" : "+");
-                return (int)(p - start);
-            }
-        }
-
-        /* Insert commas if format contained them */
-        if (has_commas) {
-            insert_commas(buf, sizeof(buf));
-            blen = (int)strlen(buf);
-        }
-
-        /* Star fill */
-        if (has_stars) {
-            for (int i = 0; i < blen; i++) {
-                if (buf[i] == ' ') buf[i] = '*';
-                else break;
-            }
-        }
-        /* Dollar sign: place $ just before first digit */
-        if (has_dollar && blen > 0) {
-            int i = 0;
-            while (i < blen && (buf[i] == ' ' || buf[i] == '*')) i++;
-            if (i > 0) buf[i - 1] = '$';
-        }
-        /* Leading + sign: replace leading padding with sign */
-        if (has_lead_plus) {
-            char sc = is_neg ? '-' : '+';
-            /* Shift buf right by 1, prepend sign */
-            char tmp[512];
-            tmp[0] = sc;
-            for (int i = 0; i <= blen && i < (int)sizeof(tmp) - 2; i++)
-                tmp[i + 1] = buf[i];
-            col_puts(tmp);
-        } else {
-            col_puts(buf);
-        }
-        /* Trailing sign */
-        if (has_trail_minus) { col_puts(is_neg ? "-" : " "); }
-        else if (has_trail_plus) { col_puts(is_neg ? "-" : "+"); }
-    }
-    return (int)(p - start);
-}
-
-static int format_using_str(const char *fmt, const char *str, int slen) {
-    if (*fmt == '!') {
-        /* First character only */
-        char one[2] = { slen > 0 ? str[0] : ' ', '\0' };
-        col_putn(one, 1);
-        return 1;
-    }
-    if (*fmt == '&') {
-        /* Entire string */
-        col_putn(str, slen);
-        return 1;
-    }
-    if (*fmt == '\\') {
-        /* Fixed width: count chars between backslashes */
-        const char *p = fmt + 1;
-        int width = 2; /* the two backslashes count as positions */
-        while (*p && *p != '\\') { width++; p++; }
-        if (*p == '\\') p++;
-        /* Print string padded to width */
-        int printed = 0;
-        for (int i = 0; i < width && i < slen; i++) {
-            char one[2] = { str[i], '\0' };
-            col_putn(one, 1);
-            printed++;
-        }
-        for (int i = printed; i < width; i++) col_puts(" ");
-        return (int)(p - fmt);
-    }
-    return 0;
-}
-
-/* Execute PRINT USING — separated to reduce register pressure in exec_print */
-/* PRINT USING, item by item (for compiled code too): using_next says
- * which item the format wants evaluated next (-1: done, the line ended),
- * having written the format's text up to its field; using_put formats
- * the value there -- or, if the field cannot take it, writes the field's
- * character and leaves the item to the next field, where it is
- * evaluated again.  The format is used again while items remain. */
-void using_begin(using_t *u, const char *fmt, int nitems, const unsigned char *has_expr) {
-    snprintf(u->fmt_str, sizeof u->fmt_str, "%s", fmt);
-    u->fmt = u->fmt_str;
-    u->nitems = nitems;
-    u->has_expr = has_expr;
-    u->arg_idx = 0;
-    u->args_this_pass = 0;
-}
-
-int using_next(using_t *u) {
-    for (;;) {
-        while (*u->fmt) {
-            char c = *u->fmt;
-            if (c == '#' || c == '+' || c == '$' || c == '*' || c == '!' || c == '&' || c == '\\') {
-                if (u->arg_idx < u->nitems && u->has_expr[u->arg_idx]) return u->arg_idx;
-                col_printf("%c", *u->fmt++);
-            } else if (c == '_') {
-                /* Literal next character */
-                u->fmt++;
-                if (*u->fmt) col_printf("%c", *u->fmt++);
-            } else {
-                col_printf("%c", *u->fmt++);
-            }
-        }
-        /* If all args consumed, or no args consumed this pass, stop */
-        if (u->arg_idx >= u->nitems || u->args_this_pass == 0) {
-            col_puts("\n");
-            return -1;
-        }
-        /* More args remain — print newline and restart format */
-        col_puts("\n");
-        u->fmt = u->fmt_str;
-        u->args_this_pass = 0;
-    }
-}
-
-void using_put(using_t *u, const value_t *v) {
-    char c = *u->fmt;
-    int consumed;
-    if (c == '#' || c == '+' || c == '$' || c == '*') {
-        double d = 0.0;
-        val_to_double(v, &d);
-        consumed = format_using_num(u->fmt, d);
-    } else {
-        const char *str = (v->type == VAL_STRING) ? v->sval->data : "";
-        int slen = (v->type == VAL_STRING) ? v->sval->len : 0;
-        consumed = format_using_str(u->fmt, str, slen);
-    }
-    if (consumed > 0) {
-        u->fmt += consumed;
-        u->arg_idx++;
-        u->args_this_pass++;
-    } else
-        col_printf("%c", *u->fmt++);
-}
-
-static error_t exec_print_using_items(env_t *env, print_item_t *items, int nitems, const char *fmt_str) {
-    using_t u;
-    unsigned char has[256];
-    int k;
-    if (nitems > 256) return ERR_SYNTAX;
-    for (int i = 0; i < nitems; i++) has[i] = items[i].expr != NULL;
-    using_begin(&u, fmt_str, nitems, has);
-    while ((k = using_next(&u)) >= 0) {
-        value_t v;
-        EVAL_CHECK(eval_expr(env, items[k].expr, &v));
-        using_put(&u, &v);
-        val_clear(&v);
-    }
-    return ERR_NONE;
-}
-
-static error_t exec_print_using(env_t *env, stmt_t *s, const char *fmt_str) {
-    return exec_print_using_items(env, s->print.items, s->print.nitems, fmt_str);
-}
-
-/* Evaluate a USING expression and dispatch to exec_print_using */
-static error_t exec_print_using_expr(env_t *env, stmt_t *s) {
-    char fmt_buf[1024];
-    value_t fv;
-    EVAL_CHECK(eval_expr(env, s->print.using_expr, &fv));
-    if (fv.type == VAL_STRING && fv.sval)
-        snprintf(fmt_buf, sizeof(fmt_buf), "%s", fv.sval->data);
-    else
-        fmt_buf[0] = '\0';
-    val_clear(&fv);
-    return exec_print_using(env, s, fmt_buf);
-}
-
 /* PRINT's comma (GW-BASIC, QuickBASIC): on to the next 14-column zone.
  * On the screen or the printer the zone has to fit in the line, so past
  * the last one (column 56 of 80) it is a new line; a file has no width
@@ -2096,22 +1732,70 @@ error_t print_value(const value_t *v, int tab_spc, int width) {
 
 /* A PRINT item TAB(n) or SPC(n), its argument converted: the spaces
  * written as print_value writes the string fn_tab or fn_spc makes */
-void print_tab_spc(int is_spc, int n) {
+error_t print_tab_spc(int is_spc, int n) {
     char buf[MAX_STRING_LEN + 2];
-    int nl = 0, spaces = is_spc ? sb_spc_spaces(n) : sb_tab_spaces(n, &nl);
+    int nl = 0, spaces;
+    if (!INT16_OK(n)) return ERR_OVERFLOW;
+    spaces = is_spc ? sb_spc_spaces(n) : sb_tab_spaces(n, &nl);
     if (nl) buf[0] = '\n';
     memset(buf + nl, ' ', spaces);
     buf[spaces + nl] = '\0';
     col_puts(buf);
+    return ERR_NONE;
 }
 
 void print_text(const char *s) {
     col_puts(s);
 }
 
-static error_t print_items(env_t *env, print_item_t *items, int nitems, int width) {
-    int needs_newline = 1;
-    for (int i = 0; i < nitems; i++) {
+/* len bytes of s (which need not end there), CHR$(0) among them */
+void print_bytes(const char *s, int len) {
+    char buf[257];
+    while (len > 0) {
+        int n = len > 256 ? 256 : len;
+        memcpy(buf, s, (size_t)n);
+        buf[n] = '\0';
+        col_putn(buf, n);
+        s += n;
+        len -= n;
+    }
+}
+
+/* PRINT USING's items (using.c), each evaluated as it is reached */
+static error_t exec_print_using_items(env_t *env, print_item_t *items, int nitems, expr_t *fmt) {
+    using_t u;
+    value_t v;
+    error_t err;
+    EVAL_CHECK(eval_expr(env, fmt, &v));
+    err = using_begin(&u, &v);
+    val_clear(&v);
+    EVAL_CHECK(err);
+    if (nitems == 0) err = using_put(&u, NULL);
+    for (int i = 0; i < nitems && err == ERR_NONE; i++) {
+        expr_t *e = items[i].expr;
+        if (is_tab_spc(e) && e->call.nargs == 1) {
+            int n;
+            err = eval_expr(env, e->call.args[0], &v);
+            if (err != ERR_NONE) break;
+            err = val_to_integer(&v, &n);
+            if (err == ERR_NONE) err = print_tab_spc(e->call.name[0] == 'S', n);
+        } else {
+            err = eval_expr(env, e, &v);
+            if (err != ERR_NONE) break;
+            err = using_put(&u, &v);
+        }
+        val_clear(&v);
+    }
+    using_end(&u);
+    if (err == ERR_NONE && !items[nitems - 1].sep) col_puts("\n");
+    return err;
+}
+
+/* a PRINT's items; from the using_at'th on by its USING format, if any */
+static error_t print_items(env_t *env, print_item_t *items, int nitems,
+                           expr_t *using_expr, int using_at, int width) {
+    int needs_newline = 1, n = using_expr ? using_at : nitems;
+    for (int i = 0; i < n; i++) {
         print_item_t *item = &items[i];
         if (item->expr) {
             value_t v;
@@ -2129,20 +1813,19 @@ static error_t print_items(env_t *env, print_item_t *items, int nitems, int widt
             needs_newline = 1;
         }
     }
+    if (using_expr && n > 0 && n == nitems)     /* (a format and nothing for it, after items) */
+        return ERR_NONE;
+    if (using_expr)
+        return exec_print_using_items(env, items + n, nitems - n, using_expr);
     if (needs_newline)
         col_puts("\n");
     return ERR_NONE;
 }
 
 static error_t exec_print(env_t *env, stmt_t *s) {
-    /* PRINT USING */
-    if (s->print.using_fmt)
-        return exec_print_using(env, s, s->print.using_fmt);
-    if (s->print.using_expr)
-        return exec_print_using_expr(env, s);
-
     extern int console_width;
-    return print_items(env, s->print.items, s->print.nitems, console_width);
+    return print_items(env, s->print.items, s->print.nitems,
+                       s->print.using_expr, s->print.using_at, console_width);
 }
 
 /* LPRINT — like PRINT but output to stderr */
@@ -2164,27 +1847,8 @@ static error_t exec_lprint(env_t *env, stmt_t *s) {
     eval_lprint_begin(&saved);
     saved_fp = saved.fp;
     saved_col = saved.col;
-    if (s->print.using_fmt || s->print.using_expr) {
-        const char *fmt;
-        char fmt_buf[1024];
-        err = ERR_NONE;
-        if (s->print.using_fmt) {
-            fmt = s->print.using_fmt;
-        } else {
-            value_t fv;
-            err = eval_expr(env, s->print.using_expr, &fv);
-            if (fv.type == VAL_STRING && fv.sval && err == ERR_NONE)
-                snprintf(fmt_buf, sizeof(fmt_buf), "%s", fv.sval->data);
-            else
-                fmt_buf[0] = '\0';
-            if (err == ERR_NONE) val_clear(&fv);
-            fmt = fmt_buf;
-        }
-        if (err == ERR_NONE)
-            err = exec_print_using_items(env, s->print.items, s->print.nitems, fmt);
-    } else {
-        err = print_items(env, s->print.items, s->print.nitems, 80);
-    }
+    err = print_items(env, s->print.items, s->print.nitems,
+                      s->print.using_expr, s->print.using_at, 80);
     col_output_fp = saved_fp;
     active_print_col = saved_col;
     return err;
@@ -2256,7 +1920,7 @@ static int input_field(const char **pp, val_type_t t, value_t *out) {
  * code's (s32-bc). */
 error_t eval_input_line(const char *prompt, int no_question, int same_line,
                         int n, const val_type_t *types, value_t *vals) {
-    char line[1024];
+    static char line[MAX_STRING_LEN + 1];   /* (nothing runs between its reading and its use) */
     while (1) {
         const char *p;
         int i, ok = 1;
@@ -3027,7 +2691,9 @@ error_t eval_sound(const value_t *freq, const value_t *dur) {
     if (f > 32767) return ERR_OVERFLOW;
     if (f < 37) return ERR_ILLEGAL_FUNCTION_CALL;
     EVAL_CHECK(val_to_double(dur, &d));
-    return d < 0 || d > 65535 ? ERR_ILLEGAL_FUNCTION_CALL : ERR_NONE;
+    if (d < 0 || d > 65535) return ERR_ILLEGAL_FUNCTION_CALL;
+    music_sound(d / 18.2);
+    return ERR_NONE;
 }
 
 error_t eval_addr_result(const char *fn, int seg, int off, value_t *out) {
@@ -3694,26 +3360,8 @@ static error_t exec_print_file(env_t *env, stmt_t *s) {
     EVAL_CHECK(eval_print_file_begin(handle, &saved));
     FILE *saved_fp = saved.fp;
     int *saved_col = saved.col;
-    if (s->print_file.using_fmt || s->print_file.using_expr) {
-        const char *fmt;
-        char fmt_buf[1024];
-        if (s->print_file.using_fmt) {
-            fmt = s->print_file.using_fmt;
-        } else {
-            value_t fv;
-            err = eval_expr(env, s->print_file.using_expr, &fv);
-            if (err != ERR_NONE) { col_output_fp = saved_fp; active_print_col = saved_col; return err; }
-            if (fv.type == VAL_STRING && fv.sval)
-                snprintf(fmt_buf, sizeof(fmt_buf), "%s", fv.sval->data);
-            else
-                fmt_buf[0] = '\0';
-            val_clear(&fv);
-            fmt = fmt_buf;
-        }
-        err = exec_print_using_items(env, s->print_file.items, s->print_file.nitems, fmt);
-    } else {
-        err = print_items(env, s->print_file.items, s->print_file.nitems, 0);
-    }
+    err = print_items(env, s->print_file.items, s->print_file.nitems,
+                      s->print_file.using_expr, s->print_file.using_at, 0);
     col_output_fp = saved_fp;
     active_print_col = saved_col;
     return err;
@@ -3799,7 +3447,7 @@ static int getc_nonul(FILE *fp) {
  * of type t -- for compiled code too */
 error_t eval_input_field(FILE *fp, val_type_t t, value_t *out) {
     /* Read value from file: skip whitespace, read until comma or newline */
-    char buf[1024];
+    static char buf[MAX_STRING_LEN + 1];
     int pos = 0;
     int ch;
     /* Skip leading whitespace */
@@ -3813,13 +3461,13 @@ error_t eval_input_field(FILE *fp, val_type_t t, value_t *out) {
     }
 
     if (quoted) {
-        while ((ch = getc_nonul(fp)) != -1 && ch != '"' && pos < 1023)
+        while ((ch = getc_nonul(fp)) != -1 && ch != '"' && pos < MAX_STRING_LEN)
             buf[pos++] = (char)ch;
         if (ch == '"') { /* skip closing quote */
             ch = getc_nonul(fp); /* eat comma or newline after quote */
         }
     } else {
-        while ((ch = getc_nonul(fp)) != -1 && ch != ',' && ch != '\n' && ch != '\r' && pos < 1023)
+        while ((ch = getc_nonul(fp)) != -1 && ch != ',' && ch != '\n' && ch != '\r' && pos < MAX_STRING_LEN)
             buf[pos++] = (char)ch;
     }
     buf[pos] = '\0';
@@ -3857,10 +3505,10 @@ static error_t exec_line_input(env_t *env, stmt_t *s) {
 
 /* LINE INPUT #'s line -- for compiled code too */
 error_t eval_line_input_file(FILE *fp, value_t *out) {
-    char buf[1024];
+    static char buf[MAX_STRING_LEN + 1];
     int pos = 0;
     int ch;
-    while ((ch = getc_nonul(fp)) != -1 && ch != '\n' && pos < 1023)
+    while ((ch = getc_nonul(fp)) != -1 && ch != '\n' && pos < MAX_STRING_LEN)
         buf[pos++] = (char)ch;
     buf[pos] = '\0';
     if (pos == 0 && ch == -1) return ERR_INPUT_PAST_END;
@@ -3893,11 +3541,11 @@ error_t eval_line_input(const char *prompt, value_t *out) {
     if (prompt)
         col_puts(prompt);
 
-    char line[1024];
+    static char line[MAX_STRING_LEN + 1];
     int pos = 0;
     int ch;
     while ((ch = getchar()) != EOF && ch != '\n') {
-        if (pos < 1023)
+        if (pos < MAX_STRING_LEN)
             line[pos++] = (char)ch;
     }
     line[pos] = '\0';
@@ -5143,6 +4791,7 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
         }
 
         case STMT_BEEP:
+            music_beep();
             return ERR_NONE;
 
         case STMT_OPTION_EXPLICIT:

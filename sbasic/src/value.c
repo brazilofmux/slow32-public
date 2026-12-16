@@ -223,24 +223,9 @@ error_t val_to_double(const value_t *v, double *out) {
     return ERR_NONE;
 }
 
-error_t val_to_string(const value_t *v, char *buf, int bufsize) {
-    switch (v->type) {
-        case VAL_STRING:
-            if (v->sval->len >= bufsize) return ERR_STRING_TOO_LONG;
-            memcpy(buf, v->sval->data, v->sval->len + 1);
-            break;
-        case VAL_INTEGER:
-        case VAL_LONG:
-            snprintf(buf, bufsize, "%d", v->ival);
-            break;
-        case VAL_DOUBLE:
-        case VAL_SINGLE:
-            val_format_number(v, buf, bufsize);
-            break;
-        case VAL_RECORD:
-            return ERR_TYPE_MISMATCH;
-    }
-    return ERR_NONE;
+error_t val_to_count(const value_t *v, int *out) {
+    EVAL_CHECK(val_to_integer(v, out));
+    return INT16_OK(*out) ? ERR_NONE : ERR_OVERFLOW;
 }
 
 error_t val_coerce(value_t *v, val_type_t t) {
@@ -279,6 +264,26 @@ error_t val_check_range(const value_t *v) {
     return ERR_NONE;
 }
 
+/* d's first prec (16, or fewer) significant digits and its power of ten:
+ * d = 0.DIGITS * 10^e, d > 0.  Fewer, as for a SINGLE's seven, are the 16
+ * rounded with a half up, as QBasic's are; its sixteenth digit of a
+ * DOUBLE exactly between two goes either way, and here to the even. */
+int val_digits(double d, int prec, char *digits) {
+    char tmp[40];
+    int i, n, e;
+    snprintf(tmp, sizeof tmp, "%.15e", d);
+    for (i = n = 0; tmp[i] != 'e'; i++)
+        if (tmp[i] >= '0' && tmp[i] <= '9' && n <= prec) digits[n++] = tmp[i];
+    e = atoi(tmp + i + 1) + 1;
+    if (n > prec && digits[n = prec] >= '5') {
+        while (n > 0 && digits[n - 1] == '9') digits[--n] = '0';
+        if (n > 0) digits[n - 1]++;
+        else { digits[0] = '1'; e++; }
+    }
+    digits[prec] = '\0';
+    return e;
+}
+
 /* n's decimal digits, a '-' first when negative (snprintf "%d") */
 static void format_int(long long n, char *buf, int bufsize) {
     char tmp[24];
@@ -302,7 +307,7 @@ void val_format_number(const value_t *v, char *buf, int bufsize) {
         format_int(v->ival, buf, bufsize);
         return;
     }
-    d = v->dval;
+    d = v->type == VAL_SINGLE ? single_round(v->dval) : v->dval;    /* (a SINGLE expression is one now) */
     prec = v->type == VAL_DOUBLE ? 16 : 7;
     if (d == 0.0 || d != d) {           /* zero (never -0) */
         format_int(0, buf, bufsize);
@@ -319,12 +324,8 @@ void val_format_number(const value_t *v, char *buf, int bufsize) {
     if (d < 0) { out[o++] = '-'; d = -d; }
     /* the significant digits, rounded to prec: d = 0.DIGITS x 10^e */
     {
-        char tmp[48];
-        snprintf(tmp, sizeof(tmp), "%.*e", prec - 1, d);
-        n = 0;
-        for (i = 0; tmp[i] && tmp[i] != 'e'; i++)
-            if (tmp[i] >= '0' && tmp[i] <= '9') digits[n++] = tmp[i];
-        e = atoi(tmp + i + 1) + 1;
+        e = val_digits(d, prec, digits);
+        n = prec;
         while (n > 1 && digits[n - 1] == '0') n--;
         digits[n] = '\0';
     }
@@ -392,10 +393,10 @@ static const value_t *int_kind(const value_t *v, int i) {
     return INT16_OK(i) ? &as_int : &as_long;
 }
 
-/* a floating result, typed as the wider of the operands (a single unless
- * a double is among them: integer / integer is a single) */
+/* a floating result: a double if a double or a LONG is among the
+ * operands, else a single (INTEGER / INTEGER is one) */
 static value_t val_float(const value_t *a, const value_t *b, double d) {
-    if (a->type == VAL_DOUBLE || (b && b->type == VAL_DOUBLE))
+    if (VAL_IS_WIDE(a->type) || (b && VAL_IS_WIDE(b->type)))
         return val_double(d);
     return val_single(d);
 }
@@ -406,7 +407,7 @@ error_t val_add(const value_t *a, const value_t *b, value_t *result) {
     /* String concatenation */
     if (a->type == VAL_STRING && b->type == VAL_STRING) {
         int len = a->sval->len + b->sval->len;
-        if (len > MAX_STRING_LEN) return ERR_STRING_TOO_LONG;
+        if (len > MAX_STRING_LEN) return ERR_ILLEGAL_FUNCTION_CALL;     /* (QBasic's) */
         sb_string_t *s = string_alloc(NULL, len);
         if (!s) return ERR_OUT_OF_MEMORY;
         memcpy(s->data, a->sval->data, a->sval->len);

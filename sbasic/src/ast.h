@@ -234,8 +234,8 @@ typedef struct stmt {
         struct {
             print_item_t *items;
             int nitems;
-            char *using_fmt;    /* PRINT USING format string literal (NULL = normal) */
-            struct expr *using_expr; /* PRINT USING <expr>; ... (NULL = literal or normal) */
+            struct expr *using_expr; /* USING's format (NULL: none) ... */
+            int using_at;           /* ... and the first item after it */
         } print;
 
         /* STMT_INPUT */
@@ -460,8 +460,8 @@ typedef struct stmt {
             struct expr *handle_num;
             print_item_t *items;
             int nitems;
-            char *using_fmt;         /* PRINT #n, USING "fmt"; ... */
-            struct expr *using_expr; /* PRINT #n, USING expr; ... */
+            struct expr *using_expr; /* as PRINT's */
+            int using_at;
         } print_file;
 
         /* STMT_INPUT_FILE / STMT_LINE_INPUT */

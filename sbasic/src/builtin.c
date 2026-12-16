@@ -356,33 +356,70 @@ static error_t fn_str(value_t *args, int nargs, value_t *out) {
     return ERR_NONE;
 }
 
+/* VAL(s$): the number s$ begins with, a DOUBLE (QBasic 1.1's grammar,
+ * each rule probed).  Blanks are passed over wherever they are, but not
+ * in &H, &O and & (octal) numbers, whose 16-bit values are INTEGERs' (&HFFFF
+ * is -1) and whose digits past 32 bits are lost.  An exponent's letter
+ * with no digits after it makes the whole thing 0, and an & after a sign
+ * is Type mismatch.  &B, SLOW BASIC's own. */
 static error_t fn_val(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     if (args[0].type != VAL_STRING) return ERR_TYPE_MISMATCH;
     const char *s = args[0].sval->data;
-    /* Skip leading whitespace */
-    while (*s == ' ' || *s == '\t') s++;
-    /* Check for &H (hex), &O (octal), &B (binary) prefixes */
-    if (s[0] == '&' && s[1]) {
-        char prefix = toupper((unsigned char)s[1]);
-        if (prefix == 'H') {
-            *out = val_integer((int)strtol(s + 2, NULL, 16));
-            return ERR_NONE;
-        } else if (prefix == 'O') {
-            *out = val_integer((int)strtol(s + 2, NULL, 8));
-            return ERR_NONE;
-        } else if (prefix == 'B') {
-            *out = val_integer((int)strtol(s + 2, NULL, 2));
-            return ERR_NONE;
+#define VAL_BLANKS() while (*s == ' ' || *s == '\t' || *s == '\n') s++
+    VAL_BLANKS();
+    if (*s == '&') {
+        int shift = 3;
+        unsigned v = 0;
+        switch (toupper((unsigned char)*++s)) {
+            case 'H': shift = 4; s++; break;
+            case 'O': s++; break;
+            case 'B': shift = 1; s++; break;
         }
+        for (;; s++) {
+            int c = toupper((unsigned char)*s);
+            int d = c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : 99;
+            if (d >= 1 << shift) break;
+            v = v << shift | (unsigned)d;
+        }
+        *out = val_double(v <= 0xFFFF ? (double)(short)v : (double)(int)v);
+        return ERR_NONE;
     }
-    char *endp;
-    long lv = strtol(s, &endp, 10);
-    if (*endp == '\0' || *endp == ' ') {
-        *out = val_integer((int)lv);
-    } else {
-        *out = val_double(atof(s));
+    /* the number without its blanks, as strtod reads it (any length of
+     * digits: a string is 32,767 characters at most) */
+    char small[64], *buf = small;
+    int n = 0, digits = 0;
+    if (args[0].sval->len >= (int)sizeof small - 2 && !(buf = malloc(args[0].sval->len + 2)))
+        return ERR_OUT_OF_MEMORY;
+    double d = 0.0;
+    if (*s == '+' || *s == '-') {
+        buf[n++] = *s++;
+        VAL_BLANKS();
+        if (*s == '&') { if (buf != small) free(buf); return ERR_TYPE_MISMATCH; }
     }
+    for (; *s >= '0' && *s <= '9'; digits++) { buf[n++] = *s++; VAL_BLANKS(); }
+    if (*s == '.') {
+        buf[n++] = *s++;
+        VAL_BLANKS();
+        for (; *s >= '0' && *s <= '9'; digits++) { buf[n++] = *s++; VAL_BLANKS(); }
+    }
+    if (digits) {
+        int c = toupper((unsigned char)*s);
+        if (c == 'E' || c == 'D') {
+            buf[n++] = 'e';
+            s++;
+            VAL_BLANKS();
+            if (*s == '+' || *s == '-') { buf[n++] = *s++; VAL_BLANKS(); }
+            if (!(*s >= '0' && *s <= '9')) digits = 0;
+            while (*s >= '0' && *s <= '9') { buf[n++] = *s++; VAL_BLANKS(); }
+        }
+        buf[n] = '\0';
+        if (digits) d = strtod(buf, NULL);
+    }
+#undef VAL_BLANKS
+    if (buf != small) free(buf);
+    if (d - d != 0.0) return ERR_OVERFLOW;
+    *out = val_double(d);
     return ERR_NONE;
 }
 
@@ -590,9 +627,8 @@ static error_t fn_trim(value_t *args, int nargs, value_t *out) {
 static error_t fn_space(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     int n;
-    EVAL_CHECK(val_to_integer(&args[0], &n));
+    EVAL_CHECK(val_to_count(&args[0], &n));
     if (n < 0) return ERR_ILLEGAL_FUNCTION_CALL;
-    if (n > MAX_STRING_LEN) n = MAX_STRING_LEN;
     char *buf = malloc(n + 1);
     if (!buf) return ERR_OUT_OF_MEMORY;
     memset(buf, ' ', n);
@@ -606,18 +642,16 @@ static error_t fn_space(value_t *args, int nargs, value_t *out) {
 static error_t fn_string(value_t *args, int nargs, value_t *out) {
     if (nargs != 2) return ERR_ILLEGAL_FUNCTION_CALL;
     int n;
-    EVAL_CHECK(val_to_integer(&args[0], &n));
+    EVAL_CHECK(val_to_count(&args[0], &n));
     if (n < 0) return ERR_ILLEGAL_FUNCTION_CALL;
-    if (n > MAX_STRING_LEN) n = MAX_STRING_LEN;
     char ch;
     if (args[1].type == VAL_STRING) {
         if (args[1].sval->len == 0) return ERR_ILLEGAL_FUNCTION_CALL;
         ch = args[1].sval->data[0];
     } else {
         int code;
-        EVAL_CHECK(val_to_integer(&args[1], &code));
-        if (code < 0 || code > 255) return ERR_ILLEGAL_FUNCTION_CALL;
-        ch = (char)code;
+        EVAL_CHECK(val_to_count(&args[1], &code));
+        ch = (char)code;                /* (its low byte, as QBasic) */
     }
     char *buf = malloc(n + 1);
     if (!buf) return ERR_OUT_OF_MEMORY;
@@ -702,7 +736,7 @@ static error_t fn_cvl(value_t *args, int nargs, value_t *out) {
     if (!args[0].sval || args[0].sval->len < 4) return ERR_ILLEGAL_FUNCTION_CALL;
     const unsigned char *p = (const unsigned char *)args[0].sval->data;
     int v = (int)(p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24));
-    *out = val_integer(v);
+    *out = val_long(v);
     return ERR_NONE;
 }
 
@@ -763,9 +797,9 @@ static error_t fn_seek(value_t *args, int nargs, value_t *out) {
     int handle;
     EVAL_CHECK(val_to_integer(&args[0], &handle));
     FILE *fp = fileio_get(handle);
-    if (!fp) { *out = val_integer(0); return ERR_NONE; }
+    if (!fp) return ERR_BAD_FILE_NUMBER;
     long pos = ftell(fp);
-    *out = val_integer(pos < 0 ? 1 : (int)(pos + 1));
+    *out = val_long(pos < 0 ? 1 : (int)(pos + 1));
     return ERR_NONE;
 }
 
@@ -808,7 +842,7 @@ static error_t fn_lpos(value_t *args, int nargs, value_t *out) {
 static error_t fn_fre(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     (void)args; /* argument ignored per QBasic convention */
-    *out = val_integer(65536);
+    *out = val_long(65536);
     return ERR_NONE;
 }
 
@@ -892,24 +926,25 @@ static error_t fn_replace(value_t *args, int nargs, value_t *out) {
         *out = val_copy(&args[0]);
         return ERR_NONE;
     }
-    /* Build result */
-    char buf[MAX_STRING_LEN + 1];
+    int hits = 0;
+    for (int i = 0; i <= slen - flen; )
+        if (memcmp(src + i, find, flen) == 0) { hits++; i += flen; }
+        else i++;
+    long long len = slen + (long long)hits * (rlen - flen);
+    if (len > MAX_STRING_LEN) return ERR_ILLEGAL_FUNCTION_CALL;
+    sb_string_t *r = string_alloc(NULL, (int)len);
+    if (!r) return ERR_OUT_OF_MEMORY;
     int pos = 0, i = 0;
-    while (i <= slen - flen && pos < MAX_STRING_LEN) {
-        if (memcmp(src + i, find, flen) == 0) {
-            int copy = rlen;
-            if (pos + copy > MAX_STRING_LEN) copy = MAX_STRING_LEN - pos;
-            memcpy(buf + pos, rep, copy);
-            pos += copy;
+    while (i < slen)
+        if (i <= slen - flen && memcmp(src + i, find, flen) == 0) {
+            memcpy(r->data + pos, rep, rlen);
+            pos += rlen;
             i += flen;
-        } else {
-            buf[pos++] = src[i++];
-        }
-    }
-    /* Copy remainder */
-    while (i < slen && pos < MAX_STRING_LEN) buf[pos++] = src[i++];
-    buf[pos] = '\0';
-    *out = val_string(buf, pos);
+        } else
+            r->data[pos++] = src[i++];
+    r->data[pos] = '\0';
+    out->type = VAL_STRING;
+    out->sval = r;
     return ERR_NONE;
 }
 
@@ -971,21 +1006,21 @@ int sb_tab_spaces(int n, int *nl) {
     int spaces = n - *active_print_col;
     *nl = 0;
     if (spaces < 0) { *nl = 1; spaces = n; }
-    if (spaces > MAX_STRING_LEN - 1) spaces = MAX_STRING_LEN - 1;
     return spaces;
 }
 
-/* SPC(n)'s spaces */
+/* SPC(n)'s spaces: on the screen, past the width wraps (QBasic) */
 int sb_spc_spaces(int n) {
+    extern int print_col;
     if (n < 0) n = 0;
-    if (n > MAX_STRING_LEN) n = MAX_STRING_LEN;
+    if (active_print_col == &print_col && console_width > 0) n %= console_width;
     return n;
 }
 
 static error_t fn_tab(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     int n, nl;
-    EVAL_CHECK(val_to_integer(&args[0], &n));
+    EVAL_CHECK(val_to_count(&args[0], &n));
     int spaces = sb_tab_spaces(n, &nl);
     char *buf = malloc(spaces + 2);
     if (!buf) return ERR_OUT_OF_MEMORY;
@@ -1003,9 +1038,9 @@ static error_t fn_loc(value_t *args, int nargs, value_t *out) {
     int handle;
     EVAL_CHECK(val_to_integer(&args[0], &handle));
     FILE *fp = fileio_get(handle);
-    if (!fp) { *out = val_integer(0); return ERR_NONE; }
+    if (!fp) return ERR_BAD_FILE_NUMBER;
     long pos = ftell(fp);
-    *out = val_integer(pos < 0 ? 0 : (int)pos);
+    *out = val_long(pos < 0 ? 0 : (int)pos);
     return ERR_NONE;
 }
 
@@ -1015,12 +1050,12 @@ static error_t fn_lof(value_t *args, int nargs, value_t *out) {
     int handle;
     EVAL_CHECK(val_to_integer(&args[0], &handle));
     FILE *fp = fileio_get(handle);
-    if (!fp) { *out = val_integer(0); return ERR_NONE; }
+    if (!fp) return ERR_BAD_FILE_NUMBER;
     long saved = ftell(fp);
     fseek(fp, 0, SEEK_END);
     long size = ftell(fp);
     fseek(fp, saved, SEEK_SET);
-    *out = val_integer(size < 0 ? 0 : (int)size);
+    *out = val_long(size < 0 ? 0 : (int)size);
     return ERR_NONE;
 }
 
@@ -1044,9 +1079,8 @@ static error_t fn_pos(value_t *args, int nargs, value_t *out) {
 static error_t fn_input_str(value_t *args, int nargs, value_t *out) {
     if (nargs < 1 || nargs > 2) return ERR_ILLEGAL_FUNCTION_CALL;
     int n;
-    EVAL_CHECK(val_to_integer(&args[0], &n));
+    EVAL_CHECK(val_to_count(&args[0], &n));
     if (n < 0) return ERR_ILLEGAL_FUNCTION_CALL;
-    if (n > MAX_STRING_LEN) n = MAX_STRING_LEN;
     char *buf = malloc(n + 1);
     if (!buf) return ERR_OUT_OF_MEMORY;
     int count = 0;
@@ -1078,6 +1112,8 @@ static error_t fn_eof(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     int handle;
     EVAL_CHECK(val_to_integer(&args[0], &handle));
+    if (!fileio_get(handle)) return ERR_BAD_FILE_NUMBER;
+    if (!fileio_readable(handle)) return ERR_BAD_FILE_MODE;
     *out = val_integer(fileio_eof(handle));
     return ERR_NONE;
 }
@@ -1093,7 +1129,7 @@ static error_t fn_freefile(value_t *args, int nargs, value_t *out) {
 static error_t fn_spc(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     int n;
-    EVAL_CHECK(val_to_integer(&args[0], &n));
+    EVAL_CHECK(val_to_count(&args[0], &n));
     n = sb_spc_spaces(n);
     char *buf = malloc(n + 1);
     if (!buf) return ERR_OUT_OF_MEMORY;
@@ -1121,14 +1157,17 @@ static error_t fn_environ(value_t *args, int nargs, value_t *out) {
 }
 
 /* COMMAND$([n]) - get command-line arguments */
+int command_base;       /* the argument that is the program's name (the interpreter's: the .bas) */
 static error_t fn_command(value_t *args, int nargs, value_t *out) {
     if (nargs > 1) return ERR_ILLEGAL_FUNCTION_CALL;
     int argc = 0;
     char **argv = NULL;
-    if (__slow32_fetch_args(&argc, &argv) != 0 || argc == 0) {
+    if (__slow32_fetch_args(&argc, &argv) != 0 || argc <= command_base) {
         *out = val_string_cstr("");
         return ERR_NONE;
     }
+    argc -= command_base;
+    argv += command_base;
     if (nargs == 1) {
         /* COMMAND$(n) - return nth argument (1-based, 0 = program name) */
         int n;
@@ -1411,49 +1450,20 @@ static const builtin_entry_t builtins[] = {
     { NULL, NULL, 0, 0 }
 };
 
-/* The builtin of a name, or -1: an open hash of the table's indices
- * (+1; 0 is empty), made on first use, so a name that is not a builtin
- * -- every array and variable the evaluator asks about -- costs a hash
- * and seldom a comparison */
-#define BUILTIN_HASH 1024
-static unsigned short builtin_hash[BUILTIN_HASH];
-static int builtin_hashed;
+/* builtin_index, builtin_exists and builtin_arity: builtin_names.c, from the same list */
 
-static unsigned builtin_bucket(const char *s) {
-    unsigned h = 5381;
-    while (*s) h = h * 33 + (unsigned char)*s++;
-    return h & (BUILTIN_HASH - 1);
-}
-
-static int builtin_index(const char *name) {
-    if (!builtin_hashed) {
-        for (int i = 0; builtins[i].name; i++) {
-            unsigned b = builtin_bucket(builtins[i].name);
-            while (builtin_hash[b]) b = (b + 1) & (BUILTIN_HASH - 1);
-            builtin_hash[b] = (unsigned short)(i + 1);
-        }
-        builtin_hashed = 1;
-    }
-    for (unsigned b = builtin_bucket(name); builtin_hash[b]; b = (b + 1) & (BUILTIN_HASH - 1))
-        if (strcmp(builtins[builtin_hash[b] - 1].name, name) == 0)
-            return builtin_hash[b] - 1;
-    return -1;
-}
-
-/* builtin_exists and builtin_arity: builtin_names.c, from the same list */
-
-/* A numeric function's result is a double when an argument is one, a
- * single otherwise (SQR(2) prints 1.414214); CDBL and VAL say double */
+/* A numeric function's result is a double when an argument is one or a LONG, a
+ * single otherwise (SQR(2) prints 1.414214); CDBL, VAL and CVD say double */
 error_t builtin_call(const char *name, value_t *args, int nargs, value_t *out) {
     int i = builtin_index(name);
     if (i >= 0) {
         {
             error_t err = builtins[i].fn(args, nargs, out);
             if (err == ERR_NONE && out->type == VAL_DOUBLE &&
-                strcmp(name, "CDBL") != 0 && strcmp(name, "VAL") != 0) {
+                strcmp(name, "CDBL") != 0 && strcmp(name, "VAL") != 0 && strcmp(name, "CVD") != 0) {
                 int dbl = 0;
                 for (int j = 0; j < nargs; j++)
-                    if (args[j].type == VAL_DOUBLE) dbl = 1;
+                    if (VAL_IS_WIDE(args[j].type)) dbl = 1;
                 if (!dbl) out->type = VAL_SINGLE;
             }
             return err;

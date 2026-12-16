@@ -19,7 +19,7 @@ static const char *error_messages[ERR_COUNT] = {
     "Expected END IF",
     "Unexpected token",
     "Unterminated string",
-    "Input past end",
+    "Input past end of file",
     "Break",
     "Exit",
     "EXIT FOR",
@@ -43,8 +43,8 @@ static const char *error_messages[ERR_COUNT] = {
     "Out of DATA",
     "File not found",
     "File already open",
-    "File not open",
-    "Bad file number",
+    "Bad file name or number",
+    "Bad file name or number",
     "Undefined TYPE",
     "Duplicate field name",
     "Undefined field",
@@ -107,6 +107,23 @@ const char *error_message(error_t err) {
     return "Unknown error";
 }
 
+/* QBasic's messages for the numbers no error_t has: ERROR n's */
+static const struct { int code; const char *text; } other_messages[] = {
+    { 12, "Illegal in direct mode" }, { 14, "Out of string space" },
+    { 16, "String formula too complex" }, { 17, "Cannot continue" },
+    { 19, "No RESUME" }, { 24, "Device timeout" }, { 25, "Device fault" },
+    { 27, "Out of paper" }, { 38, "Array not defined" },
+    { 39, "CASE ELSE expected" }, { 40, "Variable required" },
+    { 50, "FIELD overflow" }, { 56, "FIELD statement active" },
+    { 57, "Device I/O error" }, { 58, "File already exists" },
+    { 59, "Bad record length" }, { 61, "Disk full" },
+    { 63, "Bad record number" }, { 64, "Bad file name" },
+    { 67, "Too many files" }, { 68, "Device unavailable" },
+    { 69, "Communication-buffer overflow" }, { 70, "Permission denied" },
+    { 71, "Disk not ready" }, { 72, "Disk-media error" },
+    { 74, "Rename across disks" }, { 75, "Path/File access error" },
+};
+
 /* ERROR n's number, or the error a handler had when ON ERROR GOTO 0
  * stopped it: ERR_ON_ERROR_GOTO prints as QBasic prints that number --
  * its error's message, or "Unprintable error" */
@@ -120,6 +137,8 @@ void error_print(error_t err, int line) {
     m = error_message(err);
     if (err == ERR_ON_ERROR_GOTO) {
         m = "Unprintable error";
+        for (size_t i = 0; i < sizeof other_messages / sizeof *other_messages; i++)
+            if (other_messages[i].code == error_raised_code) m = other_messages[i].text;
         /* (5 is every unnumbered error's too: Illegal function call's own) */
         if (error_raised_code == 5) m = error_message(ERR_ILLEGAL_FUNCTION_CALL);
         else for (int e = ERR_NONE + 1; e < ERR_COUNT; e++)
