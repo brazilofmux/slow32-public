@@ -1,0 +1,39 @@
+# The SLOW-32 Pascal reference: the languages pascal/'s p7 compiles and
+# what their programs do.  Its title block and its chapters, in order
+# (scripts/manual.py reads this; `python3 -I scripts/manual.py build
+# pascal` makes the book).
+#
+# The outline follows PASC370's manual (~/pasc370/docs/manual: the same
+# front end, for MVS) where the two compilers meet, and gives Turbo
+# Pascal more room, which on SLOW-32 has its units, its screen and its
+# assembler.  ISO 7185 is chapters 3 to 9; chapters 11 to 14 are Turbo
+# Pascal, told by how it differs.  The chapters, in order:
+#   01-introduction.md   p7 and its languages; what the standard leaves
+#                        to it; the errors it catches and does not; what
+#                        SLOW-32 changes; how p7 is tested
+#   02-using.md          compiling and running: s32p7, compile.sh,
+#                        files on the command line, messages, exit status
+#   03-source.md         characters, names, numbers, strings, comments
+#   04-data.md           the types: ordinal, real, arrays, records, sets,
+#                        files, pointers; how they are stored
+#   05-declarations.md   labels, constants, types, variables, scope
+#   06-expressions.md    operators, precedence, the required functions
+#   07-statements.md     assignment to with and goto
+#   08-routines.md       procedures, functions, parameters, conformant
+#                        arrays, forward
+#   09-files.md          files, text files, read and write
+#   10-extensions.md     {$E+}: otherwise, external, segments, named
+#                        files, halt
+#   11-turbo.md          Turbo Pascal: switches, integers, strings, typed
+#                        constants, casts, routines
+#   12-units-objects.md  units, objects, procedural types
+#   13-turbo-files.md    Turbo's files and IOResult
+#   14-library.md        Crt, Dos, Strings, Objects, Printer; asm blocks
+#   15-runtime.md        run-time errors, storage, finding an error
+#   A-limits.md          limits
+title: "SLOW-32 Pascal Language Reference"
+subtitle: "ISO 7185 Pascal and Turbo Pascal, compiled by p7"
+status: "Draft"
+chapters:
+  - 00-preface.md
+  - 01-introduction.md

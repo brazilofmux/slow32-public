@@ -13,8 +13,8 @@ unnumbered in the book; its title says which it is.  docs/manuals/common holds w
 PDF's LaTeX additions (header.tex) and the HTML's style (manual.css).
 
 An example is a fenced code block whose first class names its
-language, `asm` (SLOW-32 assembly), `c`, `cobol`, `pli` or `fortran`; what it must do
-is in its other classes and attributes:
+language, `asm` (SLOW-32 assembly), `c`, `cobol`, `pli`, `fortran` or `pascal`;
+what it must do is in its other classes and attributes:
 
     ```{.asm .assemble}     assembles, no message (.compile is the same,
                             for any language: translates, no message)
@@ -47,6 +47,13 @@ is in its other classes and attributes:
                             .f or .f90 {.file} (a module) to compile
                             before it; .body makes the text the
                             statements of a main program, EX
+    ```{.pascal .run}       the same, compiled by p7 and linked by
+                            pascal/compile.sh: ISO 7185, or Turbo
+                            Pascal with .turbo, whose units are
+                            {.file} blocks named NAME.pas (or p7's
+                            own); opts may name a {.file} segment
+                            to link with it; .body makes the text
+                            the statements of a program, EX
     ```{.pli .warn expect="not declared"}
                             compiles, with a message holding that text
     ```{.asm}               a fragment: shown, not assembled
@@ -88,7 +95,9 @@ PLI = os.path.join(ROOT, 'pli', 'out', 'pli')
 PLI_SH = os.path.join(ROOT, 'pli', 'compile.sh')
 F77 = os.path.join(ROOT, 'fortran', 'out', 'f77')
 F77_SH = os.path.join(ROOT, 'fortran', 'compile.sh')
-LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran')
+P7 = os.path.join(ROOT, 'pascal', 'out', 'p7')
+P7_SH = os.path.join(ROOT, 'pascal', 'compile.sh')
+LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran', 'pascal')
 CLANG = os.environ.get('CLANG', os.path.expanduser('~/llvm-project/build/bin/clang'))
 ENGINES = {
     'slow32': os.path.join(ROOT, 'tools', 'emulator', 'slow32'),
@@ -167,6 +176,7 @@ BODY = '       IDENTIFICATION DIVISION.\n       PROGRAM-ID. EX.\n'
 PLI_BODY = 'EX: PROCEDURE OPTIONS(MAIN);\n%sEND EX;\n'
 F77_BODY = '      PROGRAM EX\n%s      END\n'
 F90_BODY = 'program ex\n%send program ex\n'
+PAS_BODY = 'program ex(input, output);\nbegin\n%send.\n'
 
 
 def source(d, lang, cls, body):
@@ -184,15 +194,30 @@ def source(d, lang, cls, body):
         src = os.path.join(d, 'ex' + (ext.upper() if 'pre' in cls else ext))
         if 'body' in cls:
             body = (F90_BODY if 'free' in cls else F77_BODY) % body
+    elif lang == 'pascal':
+        src = os.path.join(d, 'ex.pas')
+        if 'body' in cls:
+            body = PAS_BODY % body
     else:
         src = os.path.join(d, 'ex.c' if lang == 'c' else 'ex.s')
     open(src, 'w', encoding='utf-8').write(body)
     return src
 
 
+def pascal(d, cls, args):
+    """pascal/compile.sh, with the compiler named: unnamed, the script
+    would build it."""
+    return tool(['bash', P7_SH] + (['--tp'] if 'turbo' in cls else []) + args,
+                cwd=d, env=dict(os.environ, P7=os.environ.get('P7', P7)))
+
+
 def translate(d, lang, cls, attrs, body):
     """Compile (or assemble) only: (return code, the messages)."""
     src = source(d, lang, cls, body)
+    if lang == 'pascal':
+        # through the script, which finds a Turbo program's units
+        r = pascal(d, cls, ['-c', src, os.path.join(d, 'ex.s32o')])
+        return r.returncode, r.stdout + r.stderr
     if lang == 'cobol':
         r = tool([COBC] + attrs.get('opts', '').split() + ['-o', os.path.join(d, 'ex.s'), src])
     elif lang == 'pli':
@@ -210,6 +235,9 @@ def translate(d, lang, cls, attrs, body):
 def build_exe(d, lang, cls, attrs, body):
     """The example as d/ex.s32x: (ok, the messages)."""
     exe = os.path.join(d, 'ex.s32x')
+    if lang == 'pascal':
+        r = pascal(d, cls, [source(d, lang, cls, body), exe] + attrs.get('opts', '').split())
+        return r.returncode == 0, r.stdout + r.stderr
     if lang in ('cobol', 'pli', 'fortran'):
         src = source(d, lang, cls, body)
         # in the example's directory, so opts may name a C source or a
