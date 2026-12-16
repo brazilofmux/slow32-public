@@ -16,7 +16,7 @@ export S32_LD=/opt/slow32/bin/s32-ld
 export S32_RT=/opt/slow32/lib
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then
     echo "usage: s32bc prog.bas [out.s32x]" >&2
-    exit 1
+    exit 2
 fi
 b=$(basename "$1")
 exec bash $X/compile-bc.sh "$1" "${2:-./${b%.*}.s32x}"

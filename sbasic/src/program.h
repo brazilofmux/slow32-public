@@ -9,7 +9,11 @@ void program_clear(void);
 void program_add_line(const char *line);
 /* the line, or the lines of the file a $INCLUDE on it names */
 void program_add_line_with_includes(const char *line, int depth);
-/* a file's lines, after program_clear; -1 when it cannot be read */
+/* what is wrong with the program as loaded, "" nothing: a $INCLUDE file
+ * that is not there, files that include each other, no memory */
+extern char program_error[320];
+/* a file's lines, after program_clear; -1 when it cannot be read or
+ * program_error says something */
 int program_load_file(const char *filename);
 int program_line_count(void);
 const char *program_line(int i);

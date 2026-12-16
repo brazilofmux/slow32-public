@@ -47,14 +47,15 @@ CFLAGS="-target $TARGET -S -emit-llvm -nostdinc -fno-builtin $INCS"
 OPT="${OPT:--O2}"
 
 if [ $# -lt 1 ]; then
-    echo "Usage: $0 input.bas [output.s32x]"
-    exit 1
+    echo "usage: compile-bas.sh prog.bas [prog.s32x]" >&2
+    exit 2
 fi
 BAS="$1"
-[ -f "$BAS" ] || { echo "not found: $BAS"; exit 1; }
+[ -f "$BAS" ] || { echo "compile-bas.sh: no file $BAS" >&2; exit 2; }
 BASE="$(basename "$BAS")"
 BASE="${BASE%.*}"
 OUTX="${2:-$WORK/$BASE.s32x}"
+case "$OUTX" in *.[bB][aA][sS]) echo "compile-bas.sh: $OUTX is a source, not an output" >&2; exit 2 ;; esac
 mkdir -p "$WORK"
 
 # src.c -> obj.s32o with the chosen compiler

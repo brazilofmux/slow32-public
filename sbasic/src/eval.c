@@ -329,8 +329,7 @@ static value_t fixed_value(int n) {
     value_t v;
     v.type = VAL_STRING;
     v.sval = string_alloc(NULL, n > 0 ? n : 0);
-    if (v.sval) memset(v.sval->data, 0, n > 0 ? n : 0);
-    else v.sval = string_empty();
+    memset(v.sval->data, 0, n > 0 ? n : 0);
     return v;
 }
 
@@ -339,7 +338,7 @@ static value_t fixed_value(int n) {
 static error_t fix_string(value_t *v, int n) {
     if (n <= 0 || v->type != VAL_STRING || v->sval->len == n) return ERR_NONE;
     sb_string_t *s = string_alloc(NULL, n);
-    if (!s) return ERR_OUT_OF_MEMORY;
+    if (string_oom) return string_check();
     int keep = v->sval->len < n ? v->sval->len : n;
     memcpy(s->data, v->sval->data, keep);
     memset(s->data + keep, ' ', n - keep);
@@ -402,12 +401,12 @@ error_t eval_array_records(const char *name, int ti, int n, const val_type_t *ty
     for (int i = 0; i < arr->total; i++) {
         if (arr->data[i].type == VAL_RECORD) continue;
         sb_record_t *rec = record_make(ti, n, types, lens);
-        if (!rec) return ERR_OUT_OF_MEMORY;
         val_clear(&arr->data[i]);
         arr->data[i].type = VAL_RECORD;
         arr->data[i].rval = rec;
     }
-    return ERR_NONE;
+    if (string_oom) array_remove(name);
+    return STRING_CHECK();
 }
 
 static error_t field_slot(env_t *env, const char *var, const char *field,
@@ -424,7 +423,8 @@ error_t eval_array_fixed(const char *name, int n) {
         val_clear(&arr->data[i]);
         arr->data[i] = fixed_value(n);
     }
-    return ERR_NONE;
+    if (string_oom) array_remove(name);
+    return STRING_CHECK();
 }
 
 /* for compiled code (s32-bc): the same records and fixed-length strings */
@@ -1916,6 +1916,15 @@ static int input_field(const char **pp, val_type_t t, value_t *out) {
  * taken before anything is stored; a field that is not of its variable's
  * type, or too few or too many of them, is "Redo from start" and the
  * prompt again. */
+/* a line of input as it is read, before it is a string (nothing runs
+ * between its reading and its use): made when first used, not static, or
+ * every program would clear it as it starts */
+static char *line_room(void) {
+    static char *room;
+    if (!room && !(room = malloc(MAX_STRING_LEN + 1))) memory_gone();
+    return room;
+}
+
 /* INPUT's line: the prompt (NULL: none), "? " unless no_question, a
  * line read, its n fields parsed as types[] says (VAL_STRING, or a
  * number), and "Redo from start" until they fit -- the values into
@@ -1923,13 +1932,13 @@ static int input_field(const char **pp, val_type_t t, value_t *out) {
  * code's (s32-bc). */
 error_t eval_input_line(const char *prompt, int no_question, int same_line,
                         int n, const val_type_t *types, value_t *vals) {
-    static char line[MAX_STRING_LEN + 1];   /* (nothing runs between its reading and its use) */
+    char *line = line_room();
     while (1) {
         const char *p;
         int i, ok = 1;
         if (prompt) col_puts(prompt);
         if (!prompt || !no_question) col_puts("? ");
-        if (read_input_line(line, sizeof(line)) < 0) {
+        if (read_input_line(line, MAX_STRING_LEN + 1) < 0) {
             col_puts("\n");
             return ERR_INPUT_PAST_END;
         }
@@ -3452,7 +3461,7 @@ static int getc_nonul(FILE *fp) {
  * of type t -- for compiled code too */
 error_t eval_input_field(FILE *fp, val_type_t t, value_t *out) {
     /* Read value from file: skip whitespace, read until comma or newline */
-    static char buf[MAX_STRING_LEN + 1];
+    char *buf = line_room();
     int pos = 0;
     int ch;
     /* Skip leading whitespace */
@@ -3477,7 +3486,7 @@ error_t eval_input_field(FILE *fp, val_type_t t, value_t *out) {
     }
     buf[pos] = '\0';
     *out = t == VAL_STRING ? val_string_cstr(buf) : val_double(atof(buf));
-    return ERR_NONE;
+    return STRING_CHECK();
 }
 
 static error_t exec_line_input(env_t *env, stmt_t *s) {
@@ -3510,7 +3519,7 @@ static error_t exec_line_input(env_t *env, stmt_t *s) {
 
 /* LINE INPUT #'s line -- for compiled code too */
 error_t eval_line_input_file(FILE *fp, value_t *out) {
-    static char buf[MAX_STRING_LEN + 1];
+    char *buf = line_room();
     int pos = 0;
     int ch;
     while ((ch = getc_nonul(fp)) != -1 && ch != '\n' && pos < MAX_STRING_LEN)
@@ -3518,7 +3527,7 @@ error_t eval_line_input_file(FILE *fp, value_t *out) {
     buf[pos] = '\0';
     if (pos == 0 && ch == -1) return ERR_INPUT_PAST_END;
     *out = val_string_cstr(buf);
-    return ERR_NONE;
+    return STRING_CHECK();
 }
 
 /* LINE INPUT (console) — read full line without comma/quote parsing */
@@ -3546,7 +3555,7 @@ error_t eval_line_input(const char *prompt, value_t *out) {
     if (prompt)
         col_puts(prompt);
 
-    static char line[MAX_STRING_LEN + 1];
+    char *line = line_room();
     int pos = 0;
     int ch;
     while ((ch = getchar()) != EOF && ch != '\n') {
@@ -3559,7 +3568,7 @@ error_t eval_line_input(const char *prompt, value_t *out) {
     if (ch == EOF && pos == 0)
         return ERR_INPUT_PAST_END;
     *out = val_string_cstr(line);
-    return ERR_NONE;
+    return STRING_CHECK();
 }
 
 /* WRITE (console) — comma-delimited, quoted string output */
@@ -4085,7 +4094,7 @@ error_t eval_get_value(FILE *fp, val_type_t vt, int len, value_t *out) {
         return ERR_TYPE_MISMATCH;
     }
     *out = result;
-    return ERR_NONE;
+    return STRING_CHECK();
 }
 
 static error_t exec_put(env_t *env, stmt_t *s) {
@@ -4200,7 +4209,7 @@ error_t eval_lrset(int curlen, const value_t *nv, int left, value_t *out) {
     else memcpy(buf + curlen - copylen, src, copylen);
     *out = val_string(buf, curlen);
     free(buf);
-    return ERR_NONE;
+    return STRING_CHECK();
 }
 
 /* GET's and PUT's file: open, and BINARY or RANDOM -- for compiled code too */
@@ -4353,7 +4362,7 @@ error_t eval_mid_set(const sb_string_t *old, int start, int slen, int maxlen,
     buf[slen] = '\0';
     *out = val_string(buf, slen);
     free(buf);
-    return ERR_NONE;
+    return STRING_CHECK();
 }
 
 /* --- Statement dispatch --- */
@@ -5137,6 +5146,7 @@ static inline __attribute__((always_inline)) error_t act_step_in(act_t *a, int *
         }
         case OP_FOR: {
             for_slot_t f;
+            if (trace_enabled) eval_trace(op->s);
             EVAL_CHECK(for_start(env, op->s, &f, &yes));
             EVAL_CHECK(act_for_enter(a, op->s, yes, f.limit, f.step, pc + 1, NULL));
             if (!yes) {
@@ -5196,6 +5206,7 @@ static inline __attribute__((always_inline)) error_t act_step_in(act_t *a, int *
         default:
             cur_basic_line = op->basic_line;
             err = eval_stmt(env, op->s);
+            if (string_oom) { string_oom = 0; if (err == ERR_NONE) err = ERR_OUT_OF_MEMORY; }
             if (err == ERR_NONE) *ppc = pc + 1;
             return err;
     }
@@ -5557,6 +5568,7 @@ error_t eval_chain_run(void) {
 /* A program's state as it starts: the interpreter's, and compiled
  * code's (s32-bc's runtime calls it) */
 void eval_reset(void) {
+    string_reserve();
     option_base = 0;
     if (restart_kind != START_CHAIN) {
         builtin_rnd_reset();

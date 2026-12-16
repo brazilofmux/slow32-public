@@ -334,12 +334,14 @@ void bcrt_vunref(int lo, int t) { if (t == VAL_STRING) bcrt_unref(lo); }
 /* a string variable's first value */
 int bcrt_str_empty(void) {
     value_t v = val_default(VAL_STRING);
+    if (string_oom) bcrt_fail(string_check());
     return (int)(intptr_t)v.sval;
 }
 
 /* a string literal's value */
 int bcrt_str_lit(const char *s, int len) {
     value_t v = val_string(s, len);
+    if (string_oom) bcrt_fail(string_check());
     return (int)(intptr_t)v.sval;
 }
 
@@ -398,6 +400,7 @@ int bcrt_cat(int a, int b) {
 }
 
 static int str_result(error_t e, const value_t *r) {
+    if (e == ERR_NONE) e = STRING_CHECK();
     if (e != ERR_NONE) bcrt_fail(e);
     return (int)(intptr_t)r->sval;
 }
@@ -450,6 +453,7 @@ int bcrt_lit(int id, const char *s, int len) {
     }
     if (!bcrt_lits[id]) {
         value_t v = val_string(s, len);
+        if (string_oom) bcrt_fail(string_check());
         bcrt_lits[id] = v.sval;
     }
     return (int)(intptr_t)bcrt_lits[id];

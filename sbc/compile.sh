@@ -22,8 +22,11 @@ case "${1:-}" in
     --qb) MODE=qb; shift ;;
     --any) MODE=any; shift ;;
 esac
-SRC="${1:?usage: compile.sh [--qb | --any] prog.bas [prog.s32x]}"
+[ $# -ge 1 ] && [ $# -le 2 ] || { echo "usage: compile.sh [--qb | --any] prog.bas [prog.s32x]" >&2; exit 2; }
+SRC="$1"
 OUT="${2:-${SRC%.*}.s32x}"
+[ -f "$SRC" ] || { echo "compile.sh: no file $SRC" >&2; exit 2; }
+case "$OUT" in *.[bB][aA][sS]) echo "compile.sh: $OUT is a source, not an output" >&2; exit 2 ;; esac
 
 if [ "$MODE" != any ]; then
     ERR="$(mktemp "${TMPDIR:-/tmp}/compile.XXXXXX")"

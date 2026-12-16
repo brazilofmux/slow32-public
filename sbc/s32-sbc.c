@@ -892,7 +892,7 @@ static int nat_emit(FILE *out, const expr_t *e, char *name) {
             case EXPR_LITERAL: {
                 /* made once, kept for good */
                 const sb_string_t *ls = e->literal.sval;
-                fprintf(out, "    static sb_string_t *lit%d;\n    if (!lit%d) lit%d = string_alloc(", id, id, id);
+                fprintf(out, "    static sb_string_t *lit%d;\n    if (!lit%d) lit%d = string_keep(", id, id, id);
                 emit_cstring(out, ls->data, ls->len);
                 fprintf(out, ", %d);\n", ls->len);
                 fprintf(out, "    value_t %s; %s.type = VAL_STRING; %s.sval = lit%d; string_ref(lit%d);\n",
@@ -1552,9 +1552,17 @@ static void emit_native_names(FILE *out, int j, const stmt_t *def) {
 
 /* --- Statements --- */
 
+static void emit_trace(FILE *out, int k) {
+    fprintf(out, "    if (trace_enabled) eval_trace(c->ops[%d].s);\n", k);
+}
+
+static void emit_at(FILE *out, const op_t *op, int k) {
+    fprintf(out, "    pc = %d; cur_basic_line = %d;\n", k, op->basic_line);
+}
+
 static void emit_preamble(FILE *out, const op_t *op, int k) {
-    fprintf(out, "    pc = %d; cur_basic_line = %d; if (trace_enabled) eval_trace(c->ops[%d].s);\n",
-            k, op->basic_line, k);
+    emit_at(out, op, k);
+    emit_trace(out, k);
 }
 
 static void emit_generic_assign(FILE *out, const stmt_t *s, int k) {
@@ -1808,8 +1816,10 @@ static int emit_stmt(FILE *out, const code_t *c, const op_t *op, int k) {
             /* a plain RETURN to its GOSUB's next op; anything else (a
              * label, no GOSUB open) the executor's, which follows */
             if (s->goto_stmt.label[0]) return 0;
-            emit_preamble(out, op, k);
-            fprintf(out, "    if (act_return(&a, &pc)) goto dispatch;\n");
+            emit_at(out, op, k);        /* (the executor traces what it runs) */
+            fprintf(out, "    if (act_return(&a, &pc)) {\n");
+            emit_trace(out, k);
+            fprintf(out, "    goto dispatch; }\n");
             return 0;
         default:
             return 0;
@@ -1835,9 +1845,10 @@ static void emit_native_for(FILE *out, const code_t *c, const op_t *op, int k) {
     for (int i = 0; i < 3; i++)
         if (ex[i]) nat_uses(ex[i], &u);
     if (u.nv > 64 || u.na > 16) return;
-    emit_preamble(out, op, k);
+    emit_at(out, op, k);
     nat_guard(out, &u);
     fprintf(out, ") {\n");
+    emit_trace(out, k);
     fprintf(out, "    unsigned sg = env_generation, sa = array_generation; (void)sg; (void)sa;\n");
     cur_uses = &u;
     char x[3][32], slot[32];
@@ -2060,7 +2071,8 @@ int main(int argc, char **argv) {
     if (!in || !outpath) usage();
 
     if (program_load_file(in) < 0) {
-        fprintf(stderr, "s32-sbc: cannot read %s\n", in);
+        if (program_error[0]) fprintf(stderr, "s32-sbc: %s\n", program_error);
+        else fprintf(stderr, "s32-sbc: cannot read %s\n", in);
         return 1;
     }
     char *text = program_get_text();

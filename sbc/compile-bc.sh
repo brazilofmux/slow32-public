@@ -17,9 +17,12 @@ ASM="${S32_AS:-$ROOT/tools/assembler/slow32asm}"
 LD="${S32_LD:-$ROOT/tools/linker/s32-ld}"
 RT="${S32_RT:-$ROOT/runtime}"
 SB="$ROOT/sbasic/src"
-SRC="${1:?usage: compile-bc.sh prog.bas [prog.s32x]}"
+[ $# -ge 1 ] || { echo "usage: compile-bc.sh prog.bas [prog.s32x]" >&2; exit 2; }
+SRC="$1"
 BASE="$(basename "${SRC%.*}")"
 OUTX="${2:-${SRC%.*}.s32x}"
+[ -f "$SRC" ] || { echo "compile-bc.sh: no file $SRC" >&2; exit 2; }
+case "$OUTX" in *.[bB][aA][sS]) echo "compile-bc.sh: $OUTX is a source, not an output" >&2; exit 2 ;; esac
 BC="${S32_BC:-}"
 if [ -z "$BC" ]; then
     bash "$SBC_DIR/build-bc.sh" >/dev/null

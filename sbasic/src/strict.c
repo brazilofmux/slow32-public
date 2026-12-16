@@ -373,7 +373,7 @@ static void walk_list(check_t *c, stmt_t *s) {
                     snprintf(d, sizeof d, "NEXT %s where FOR %s (line %d) is the one open",
                              v, c->st[c->nst - 1].var, c->st[c->nst - 1].line);
                 else
-                    snprintf(d, sizeof d, "NEXT %s closes no FOR of its own block", v ? v : "");
+                    snprintf(d, sizeof d, "NEXT%s%s closes no FOR of its own block", v ? " " : "", v ? v : "");
                 finding(c, s->line, "next-without-for", d);
                 break;
             }

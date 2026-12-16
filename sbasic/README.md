@@ -50,7 +50,8 @@ be loaded, and 0 otherwise: `END`, `SYSTEM`, the end of the text.  (On
 standard input it is the last `RUN`'s.)  Compiled programs exit the same
 way.
 `$INCLUDE: 'file.bas'` (also in a `'` or `REM` comment, QBasic style)
-splices in another file, nested up to 16 deep.
+splices in another file, nested up to 16 deep; one that is not there is
+an error.
 
 The emulator prints its own status lines (`Starting execution`, `HALT`,
 instruction counts) around the program's output; the test script

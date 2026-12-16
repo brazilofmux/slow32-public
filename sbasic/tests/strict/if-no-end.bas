@@ -1,0 +1,4 @@
+REM a block IF without END IF
+PRINT 1
+IF 1 THEN
+PRINT 2

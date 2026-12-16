@@ -314,6 +314,19 @@ sb_array_t *array_find(const char *name) {
     return NULL;
 }
 
+/* the elements of an array of these sizes; more than there is memory for
+ * (or than an int counts) is Out of memory */
+static error_t array_total(const int *sizes, int ndims, int *total) {
+    long long n = 1;
+    for (int i = 0; i < ndims; i++) {
+        if (sizes[i] <= 0) return ERR_ILLEGAL_FUNCTION_CALL;
+        n *= sizes[i];
+        if (n > 0x7FFFFFFF / (int)sizeof(value_t)) return ERR_OUT_OF_MEMORY;
+    }
+    *total = (int)n;
+    return ERR_NONE;
+}
+
 error_t array_dim(const char *name, val_type_t type,
                   int *sizes, int ndims, const int *lbounds) {
     char kb[ARRAY_KEY_MAX];
@@ -345,11 +358,9 @@ error_t array_dim(const char *name, val_type_t type,
         slot = array_count++;
     }
 
-    int total = 1;
-    for (int i = 0; i < ndims; i++) {
-        if (sizes[i] <= 0) return ERR_ILLEGAL_FUNCTION_CALL;
-        total *= sizes[i];
-    }
+    int total;
+    error_t err = array_total(sizes, ndims, &total);
+    if (err != ERR_NONE) return err;
 
     sb_array_t *arr = arrays[slot];
     memset(arr, 0, sizeof(sb_array_t));
@@ -362,7 +373,7 @@ error_t array_dim(const char *name, val_type_t type,
     }
     arr->total = total;
     arr->data = calloc(total, sizeof(value_t));
-    if (!arr->data) return ERR_OUT_OF_MEMORY;
+    if (!arr->data) { arr->total = 0; return ERR_OUT_OF_MEMORY; }
     arr->active = 1;
     {                                   /* (the scope it is of: "id:NAME") */
         char *end;
@@ -374,6 +385,7 @@ error_t array_dim(const char *name, val_type_t type,
 
     for (int i = 0; i < total; i++)
         arr->data[i] = val_default(type);
+    if (string_oom) { array_remove(name); return string_check(); }
 
     return ERR_NONE;
 }
@@ -434,11 +446,9 @@ error_t array_redim(const char *name, val_type_t type,
         return array_dim(name, type, sizes, ndims, lbounds);
     array_generation++; array_dim_generation++;
 
-    int new_total = 1;
-    for (int i = 0; i < ndims; i++) {
-        if (sizes[i] <= 0) return ERR_ILLEGAL_FUNCTION_CALL;
-        new_total *= sizes[i];
-    }
+    int new_total;
+    error_t err = array_total(sizes, ndims, &new_total);
+    if (err != ERR_NONE) return err;
 
     if (preserve) {
         /* Dimension count must match for PRESERVE to be meaningful */
@@ -495,7 +505,11 @@ error_t array_redim(const char *name, val_type_t type,
             val_clear(&arr->data[i]);
         free(arr->data);
         arr->data = calloc(new_total, sizeof(value_t));
-        if (!arr->data) return ERR_OUT_OF_MEMORY;
+        if (!arr->data) {               /* (the old one is gone: no array now) */
+            arr->total = 0;
+            array_remove(name);
+            return ERR_OUT_OF_MEMORY;
+        }
         for (int i = 0; i < new_total; i++)
             arr->data[i] = val_default(type);
     }
@@ -508,6 +522,7 @@ error_t array_redim(const char *name, val_type_t type,
     }
     arr->total = new_total;
     arr->fixed = arr->wiped = 0;
+    if (string_oom) { array_remove(name); return string_check(); }
 
     return ERR_NONE;
 }

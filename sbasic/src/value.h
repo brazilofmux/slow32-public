@@ -71,8 +71,19 @@ struct sb_record {
     value_t fields[32];
 };
 
-/* String allocation / refcounting */
+/* String allocation / refcounting.  string_alloc never returns NULL: with no
+ * memory left the string is one scratch string of any contents, and
+ * string_oom is set until STRING_CHECK() makes ERR_OUT_OF_MEMORY of it --
+ * what makes a string for the program returns that, and every statement ends
+ * with it, so no scratch string is kept.  record_alloc does the same. */
 sb_string_t *string_alloc(const char *s, int len);
+void string_reserve(void);     /* the scratch string, before a program runs */
+extern int string_oom;
+error_t string_check(void);
+#define STRING_CHECK() (string_oom ? string_check() : ERR_NONE)
+/* a string kept for good (a literal's): no memory for it ends the program */
+sb_string_t *string_keep(const char *s, int len);
+void memory_gone(void);         /* "Out of memory", and the program ends */
 sb_string_t *string_alloc_cstr(const char *s);
 void string_ref(sb_string_t *s);
 void string_unref(sb_string_t *s);

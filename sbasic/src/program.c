@@ -11,7 +11,10 @@ static char **program_lines = NULL;
 static int program_count = 0;
 static int program_capacity = 0;
 
+char program_error[320];
+
 void program_clear(void) {
+    program_error[0] = '\0';
     for (int i = 0; i < program_count; i++)
         free(program_lines[i]);
     program_count = 0;
@@ -21,12 +24,12 @@ void program_add_line(const char *line) {
     if (program_count >= program_capacity) {
         int newcap = program_capacity ? program_capacity * 2 : 64;
         char **newlines = realloc(program_lines, newcap * sizeof(char *));
-        if (!newlines) { printf("Out of memory\n"); return; }
+        if (!newlines) { strcpy(program_error, "Out of memory"); return; }
         program_lines = newlines;
         program_capacity = newcap;
     }
     program_lines[program_count] = strdup(line);
-    if (!program_lines[program_count]) { printf("Out of memory\n"); return; }
+    if (!program_lines[program_count]) { strcpy(program_error, "Out of memory"); return; }
     program_count++;
 }
 
@@ -118,16 +121,16 @@ void program_add_line_with_includes(const char *line, int depth) {
 
 static void include_file(const char *filename, int depth) {
     if (depth >= MAX_INCLUDE_DEPTH) {
-        printf("$INCLUDE nested too deep: %s\n", filename);
+        snprintf(program_error, sizeof program_error, "$INCLUDE nested too deep: %s", filename);
         return;
     }
     FILE *f = fopen(filename, "r");
     if (!f) {
-        printf("$INCLUDE file not found: %s\n", filename);
+        snprintf(program_error, sizeof program_error, "$INCLUDE file not found: %s", filename);
         return;
     }
     char *line;
-    while ((line = read_file_line(f)) != NULL) {
+    while (!program_error[0] && (line = read_file_line(f)) != NULL) {
         program_add_line_with_includes(line, depth + 1);
         free(line);
     }
@@ -160,12 +163,12 @@ int program_load_file(const char *filename) {
     char *line;
     if (!f) return -1;
     program_clear();
-    while ((line = read_file_line(f)) != NULL) {
+    while (!program_error[0] && (line = read_file_line(f)) != NULL) {
         program_add_line_with_includes(line, 0);
         free(line);
     }
     fclose(f);
-    return program_count;
+    return program_error[0] ? -1 : program_count;
 }
 
 int program_line_count(void) { return program_count; }

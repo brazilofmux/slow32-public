@@ -1,0 +1,4 @@
+REM SUB without END SUB
+PRINT 1
+SUB X
+PRINT 2

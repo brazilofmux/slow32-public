@@ -31,7 +31,9 @@ static var_entry_t *entry_alloc(void) {
         nfree_entries--;
         return e;
     }
-    return malloc(sizeof(var_entry_t));
+    e = malloc(sizeof(var_entry_t));
+    if (!e) memory_gone();
+    return e;
 }
 
 static void entry_free(var_entry_t *e) {
@@ -47,7 +49,7 @@ env_t *env_create_sized(env_t *parent, unsigned nbuckets) {
         env = small_envs[--nsmall_envs];        /* its buckets were emptied */
     } else {
         env = calloc(1, sizeof(env_t) + nbuckets * sizeof(var_entry_t *));
-        if (!env) return NULL;
+        if (!env) memory_gone();
     }
     env->parent = parent;
     env->nbuckets = nbuckets;

@@ -325,7 +325,7 @@ error_t sb_chr(int code, value_t *out) {
     if (code < 0 || code > 255) return ERR_ILLEGAL_FUNCTION_CALL;
     out->type = VAL_STRING;
     out->sval = string_char(code);
-    return ERR_NONE;
+    return STRING_CHECK();
 }
 
 static error_t fn_chr(value_t *args, int nargs, value_t *out) {
@@ -340,7 +340,7 @@ static error_t fn_asc(value_t *args, int nargs, value_t *out) {
     if (args[0].type != VAL_STRING) return ERR_TYPE_MISMATCH;
     if (args[0].sval->len == 0) return ERR_ILLEGAL_FUNCTION_CALL;
     *out = val_integer((unsigned char)args[0].sval->data[0]);
-    return ERR_NONE;
+    return STRING_CHECK();
 }
 
 static error_t fn_str(value_t *args, int nargs, value_t *out) {
@@ -430,7 +430,7 @@ error_t sb_left(sb_string_t *s, int n, value_t *out) {
     if (n > s->len) n = s->len;
     out->type = VAL_STRING;
     out->sval = string_sub(s, 0, n);
-    return ERR_NONE;
+    return STRING_CHECK();
 }
 
 error_t sb_right(sb_string_t *s, int n, value_t *out) {
@@ -438,7 +438,7 @@ error_t sb_right(sb_string_t *s, int n, value_t *out) {
     if (n > s->len) n = s->len;
     out->type = VAL_STRING;
     out->sval = string_sub(s, s->len - n, n);
-    return ERR_NONE;
+    return STRING_CHECK();
 }
 
 error_t sb_mid(sb_string_t *s, int start, int count, int has_count, value_t *out) {
@@ -454,7 +454,7 @@ error_t sb_mid(sb_string_t *s, int start, int count, int has_count, value_t *out
     }
     if (count > len - start) count = len - start;
     out->sval = string_sub(s, start, count);
-    return ERR_NONE;
+    return STRING_CHECK();
 }
 
 static error_t fn_left(value_t *args, int nargs, value_t *out) {
@@ -1459,6 +1459,7 @@ error_t builtin_call(const char *name, value_t *args, int nargs, value_t *out) {
     if (i >= 0) {
         {
             error_t err = builtins[i].fn(args, nargs, out);
+            if (string_oom) return string_check();
             if (err == ERR_NONE && out->type == VAL_DOUBLE &&
                 strcmp(name, "CDBL") != 0 && strcmp(name, "VAL") != 0 && strcmp(name, "CVD") != 0) {
                 int dbl = 0;

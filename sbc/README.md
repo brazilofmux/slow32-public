@@ -13,6 +13,7 @@ history: [docs/plans/basic-compiler.md](../docs/plans/basic-compiler.md).
 | sources | `bc/bc.c`, `bc/bc_rt.c`, `build-bc.sh`, `compile-bc.sh` | `s32-sbc.c`, `runtime/`, `build.sh`, `compile-bas.sh`, `build-lib.sh` |
 | shipped | `slow32:basic` (`s32bc`; assembly straight out, no C compiler) | `slow32:basic` (`s32sbc`, stage08 cc on the emulator, no LLVM) |
 | gate (both also `tests/compare-speed.py --check`) | `tests/run-oracle.py --bc`, `tests/fuzz.py --bc [--loops]`, `tests/qb-corpus.py` (QBasic's programs), `sbasic/tests/strict-qb.py` (the checker against QBasic) | `tests/run-oracle.py`, `tests/run-stage08.sh`, `tests/fuzz.py` |
+| commands | `tests/run-commands.sh`: what `sbasic` and the compile scripts say and exit with | the same |
 
 Both print what the interpreter prints, byte for byte: that is each
 one's gate.  The interpreter runs every program either compiler takes.

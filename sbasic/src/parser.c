@@ -582,7 +582,7 @@ static stmt_t *parse_block(parser_t *p, int flags) {
             break;
         }
         if ((flags & BLK_END_IF) && check_end_keyword(p, TOK_SELECT)) {
-            /* Don't consume — let the caller handle it */
+            p->unended = 1;             /* (a SELECT's end, its CASE's IF still open) */
             break;
         }
         if ((flags & BLK_ELSE) && (tt == TOK_ELSE || tt == TOK_ELSEIF)) break;
@@ -605,6 +605,16 @@ static stmt_t *parse_block(parser_t *p, int flags) {
     }
     p->blocks--;
     return head;
+}
+
+/* the block just parsed came to the end of the program instead of to its
+ * own: what is wrong, at the line it starts on.  1 when there is an error */
+static int block_unended(parser_t *p, int line, const char *what) {
+    if (p->error == ERR_NONE && p->unended) {
+        parser_error_detail(p, ERR_SYNTAX, what);
+        p->error_line = line;
+    }
+    return p->error != ERR_NONE;
 }
 
 /* --- Statement parsing --- */
@@ -981,7 +991,7 @@ static stmt_t *parse_if_branch(parser_t *p) {
     return head;
 }
 
-static stmt_t *parse_block_else(parser_t *p);
+static stmt_t *parse_block_else(parser_t *p, int line);
 static stmt_t *parse_elseif(parser_t *p);
 
 static stmt_t *parse_if(parser_t *p) {
@@ -1007,15 +1017,22 @@ static stmt_t *parse_if(parser_t *p) {
 
     /* Block form */
     stmt_t *then_body = parse_block(p, BLK_END_IF | BLK_ELSE);
-    return stmt_if(cond, then_body, parse_block_else(p), line);
+    stmt_t *else_body = block_unended(p, line, "IF without END IF") ? NULL : parse_block_else(p, line);
+    if (p->error != ERR_NONE) {
+        expr_free(cond); stmt_free(then_body); stmt_free(else_body); return NULL;
+    }
+    return stmt_if(cond, then_body, else_body, line);
 }
 
 /* a block IF's ELSEIF ... or ELSE ...: its else branch (NULL at END IF) */
-static stmt_t *parse_block_else(parser_t *p) {
+static stmt_t *parse_block_else(parser_t *p, int line) {
     if (lexer_check(&p->lex, TOK_ELSEIF))
         return parse_elseif(p);         /* a nested IF in the else branch */
-    if (lexer_match(&p->lex, TOK_ELSE))
-        return parse_block(p, BLK_END_IF);
+    if (lexer_match(&p->lex, TOK_ELSE)) {
+        stmt_t *body = parse_block(p, BLK_END_IF);
+        block_unended(p, line, "IF without END IF");
+        return body;
+    }
     return NULL;
 }
 
@@ -1034,9 +1051,9 @@ static stmt_t *parse_elseif(parser_t *p) {
         for (tail = head; tail && tail->next; tail = tail->next) ;
     }
     stmt_t *rest = parse_block(p, BLK_END_IF | BLK_ELSE);
-    if (p->error != ERR_NONE) { expr_free(cond); stmt_free(head); return NULL; }
     if (tail) tail->next = rest; else head = rest;
-    return stmt_if(cond, head, parse_block_else(p), line);
+    if (block_unended(p, line, "IF without END IF")) { expr_free(cond); stmt_free(head); return NULL; }
+    return stmt_if(cond, head, parse_block_else(p, line), line);
 }
 
 static stmt_t *parse_for(parser_t *p) {
@@ -1090,7 +1107,7 @@ static stmt_t *parse_while(parser_t *p) {
     if (!cond) return NULL;
     stmt_t *body = parse_block(p, BLK_WEND);
     if (!lexer_check(&p->lex, TOK_WEND)) {
-        parser_error(p, ERR_WHILE_WITHOUT_WEND);
+        if (p->error == ERR_NONE) { parser_error(p, ERR_WHILE_WITHOUT_WEND); p->error_line = line; }
         expr_free(cond); stmt_free(body); return NULL;
     }
     lexer_skip(&p->lex);
@@ -1119,7 +1136,7 @@ static stmt_t *parse_do(parser_t *p) {
     stmt_t *body = parse_block(p, BLK_LOOP);
 
     if (!lexer_check(&p->lex, TOK_LOOP)) {
-        parser_error(p, ERR_DO_WITHOUT_LOOP);
+        if (p->error == ERR_NONE) { parser_error(p, ERR_DO_WITHOUT_LOOP); p->error_line = line; }
         expr_free(pre_cond); stmt_free(body); return NULL;
     }
     lexer_skip(&p->lex); /* consume LOOP */
@@ -1159,7 +1176,11 @@ static stmt_t *parse_select(parser_t *p) {
 
     while (1) {
         skip_eol(p);
-        if (lexer_check(&p->lex, TOK_EOF)) break;
+        if (lexer_check(&p->lex, TOK_EOF)) {
+            p->unended = 1;
+            block_unended(p, line, "SELECT without END SELECT");
+            expr_free(test); case_clause_free(clauses); return NULL;
+        }
         if (check_end_keyword(p, TOK_SELECT)) {
             consume_end_keyword(p, TOK_SELECT);
             break;
@@ -1479,6 +1500,7 @@ static stmt_t *parse_sub(parser_t *p) {
     s->proc_def.is_static = lexer_match(&p->lex, TOK_STATIC);
 
     stmt_t *body = parse_block(p, BLK_END_SUB);
+    block_unended(p, line, "SUB without END SUB");
     p->nplain = plain_mark;             /* (its CONSTs and AS names its own) */
     p->nconsts = const_mark;
     stmt_proc_set_body(s, body);
@@ -1505,6 +1527,7 @@ static stmt_t *parse_function(parser_t *p) {
     s->proc_def.is_static = lexer_match(&p->lex, TOK_STATIC);
 
     stmt_t *body = parse_block(p, BLK_END_FUNC);
+    block_unended(p, line, "FUNCTION without END FUNCTION");
     p->nplain = plain_mark;             /* (its CONSTs and AS names its own) */
     p->nconsts = const_mark;
     stmt_proc_set_body(s, body);
@@ -1582,10 +1605,7 @@ static stmt_t *parse_def_fn(parser_t *p, int line) {
     p->in_def_fn = 1;
     stmt_proc_set_body(s, parse_block(p, BLK_END_DEF));
     p->in_def_fn = 0;
-    if (p->error == ERR_NONE && p->unended) {
-        parser_error_detail(p, ERR_SYNTAX, "DEF without END DEF");
-        p->error_line = line;
-    }
+    block_unended(p, line, "DEF without END DEF");
     p->nconsts = const_mark;            /* (its CONSTs and its parameters' AS its own) */
     if (p->error != ERR_NONE) goto fail;
     {                                   /* (what it DIMs AS is the main program's: those names stay) */
@@ -2253,7 +2273,11 @@ static stmt_t *parse_type_def(parser_t *p) {
 
     while (1) {
         skip_eol(p);
-        if (lexer_check(&p->lex, TOK_EOF)) break;
+        if (lexer_check(&p->lex, TOK_EOF)) {
+            p->unended = 1;
+            block_unended(p, line, "TYPE without END TYPE");
+            stmt_free(s); return NULL;
+        }
         if (check_end_keyword(p, TOK_TYPE)) {
             consume_end_keyword(p, TOK_TYPE);
             break;
@@ -3374,15 +3398,18 @@ static stmt_t *parse_stmt_in(parser_t *p) {
                 parser_error_detail(p, ERR_SYNTAX, "END DEF without DEF");
                 return NULL;
             }
-            if (check_end_keyword(p, TOK_SUB) ||
-                check_end_keyword(p, TOK_FUNCTION) ||
-                check_end_keyword(p, TOK_IF) ||
-                check_end_keyword(p, TOK_SELECT)) {
-                /* These should be caught by parse_block. If we get here,
-                   it's a mismatched block terminator. */
-                parser_error(p, ERR_SYNTAX);
-                return NULL;
-            }
+            /* (the block's own parser takes its END: one that comes here
+             * ends nothing) */
+            static const struct { token_type_t kw; const char *what; } ends[] = {
+                { TOK_SUB, "END SUB without SUB" }, { TOK_FUNCTION, "END FUNCTION without FUNCTION" },
+                { TOK_IF, "END IF without IF" }, { TOK_SELECT, "END SELECT without SELECT" },
+                { TOK_TYPE, "END TYPE without TYPE" },
+            };
+            for (int i = 0; i < (int)(sizeof ends / sizeof ends[0]); i++)
+                if (check_end_keyword(p, ends[i].kw)) {
+                    parser_error_detail(p, ERR_SYNTAX, ends[i].what);
+                    return NULL;
+                }
             lexer_skip(&p->lex);
             return stmt_end(tok->line);
         }

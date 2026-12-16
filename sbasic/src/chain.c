@@ -14,7 +14,11 @@ stmt_t *chain_parse(const char *path) {
     stmt_t *program;
     char *text;
     if (program_load_file(path) < 0 || !(text = program_get_text())) {
-        error_print(ERR_FILE_NOT_FOUND, 0);
+        if (program_error[0]) {
+            printf("%s\n", program_error);
+            program_failed = 1;
+        } else
+            error_print(ERR_FILE_NOT_FOUND, 0);
         return NULL;
     }
     parser_init(&parser, text, 1);

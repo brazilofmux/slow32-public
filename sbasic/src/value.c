@@ -6,10 +6,39 @@
 
 /* --- String refcounting --- */
 
+int string_oom;
+#define SCRATCH_REFS (1 << 30)          /* (never freed) */
+
+void memory_gone(void) {
+    error_print(ERR_OUT_OF_MEMORY, 0);
+    fflush(stdout);
+    exit(1);
+}
+
+error_t string_check(void) {
+    if (!string_oom) return ERR_NONE;
+    string_oom = 0;
+    return ERR_OUT_OF_MEMORY;
+}
+
+/* (made as a program starts, not static: that would be cleared each time) */
+static sb_string_t *scratch;
+
+void string_reserve(void) {
+    if (!scratch) scratch = malloc(sizeof(sb_string_t) + MAX_STRING_LEN);
+}
+
+static sb_string_t *scratch_string(int len) {
+    if (!scratch || len > MAX_STRING_LEN) memory_gone();
+    string_oom = 1;
+    scratch->refcount = SCRATCH_REFS;
+    return scratch;
+}
+
 sb_string_t *string_alloc(const char *s, int len) {
     sb_string_t *str = malloc(sizeof(sb_string_t) + len);
-    if (!str) return NULL;
-    str->refcount = 1;
+    if (!str) str = scratch_string(len);
+    else str->refcount = 1;
     str->len = len;
     if (s)
         memcpy(str->data, s, len);
@@ -19,6 +48,12 @@ sb_string_t *string_alloc(const char *s, int len) {
 
 sb_string_t *string_alloc_cstr(const char *s) {
     return string_alloc(s, s ? (int)strlen(s) : 0);
+}
+
+sb_string_t *string_keep(const char *s, int len) {
+    sb_string_t *str = string_alloc(s, len);
+    if (string_oom) memory_gone();
+    return str;
 }
 
 void string_ref(sb_string_t *s) {
@@ -39,14 +74,20 @@ sb_string_t *string_char(int c) {
     sb_string_t **p = &char_strings[c & 255];
     if (!*p) {
         char ch = (char)c;
-        *p = string_alloc(&ch, 1);
+        sb_string_t *s = string_alloc(&ch, 1);
+        if (s->refcount != 1) return s;         /* (no memory) */
+        *p = s;
     }
     (*p)->refcount++;
     return *p;
 }
 
 sb_string_t *string_empty(void) {
-    if (!empty_string) empty_string = string_alloc("", 0);
+    if (!empty_string) {
+        sb_string_t *s = string_alloc("", 0);
+        if (s->refcount != 1) return s;
+        empty_string = s;
+    }
     empty_string->refcount++;
     return empty_string;
 }
@@ -61,9 +102,10 @@ sb_string_t *string_sub(sb_string_t *s, int start, int n) {
 /* --- Record refcounting --- */
 
 sb_record_t *record_alloc(int type_idx, int nfields) {
+    static sb_record_t scratch;
     sb_record_t *r = malloc(sizeof(sb_record_t));
-    if (!r) return NULL;
-    r->refcount = 1;
+    if (!r) { r = &scratch; string_oom = 1; r->refcount = SCRATCH_REFS; }
+    else r->refcount = 1;
     r->type_idx = type_idx;
     r->nfields = nfields;
     for (int i = 0; i < nfields; i++) {
@@ -409,7 +451,7 @@ error_t val_add(const value_t *a, const value_t *b, value_t *result) {
         int len = a->sval->len + b->sval->len;
         if (len > MAX_STRING_LEN) return ERR_ILLEGAL_FUNCTION_CALL;     /* (QBasic's) */
         sb_string_t *s = string_alloc(NULL, len);
-        if (!s) return ERR_OUT_OF_MEMORY;
+        if (string_oom) return string_check();
         memcpy(s->data, a->sval->data, a->sval->len);
         memcpy(s->data + a->sval->len, b->sval->data, b->sval->len);
         s->data[len] = '\0';

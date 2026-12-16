@@ -408,17 +408,15 @@ def check(name, engines):
 
 def basic_others(d, cls, attrs, inp, out):
     """The same program by s32-sbc (unless that is what was judged) and
-    under the interpreter, whose first line says what it loaded."""
+    under the interpreter."""
     if 'any' not in cls:
         why = judge(os.path.join(d, 'ex2.s32x'), attrs, inp, out, False)
         if why:
             return 'by s32-sbc: ' + why
     ip = os.path.join(d, 'sbasic.s32x')
     shutil.copy(SBASIC, ip)
-    body = open(os.path.join(d, 'ex.bas'), encoding='utf-8').read()
     a = dict(attrs, args=('ex.bas ' + attrs.get('args', '')).strip())
-    n = len(body.splitlines())
-    why = judge(ip, a, inp, f'Loaded {n} lines from ex.bas\n' + out, False)
+    why = judge(ip, a, inp, out, False)
     return 'under the interpreter: ' + why if why else None
 
 

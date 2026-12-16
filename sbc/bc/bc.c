@@ -5113,7 +5113,8 @@ int main(int argc, char **argv) {
         return 2;
     }
     if (program_load_file(argv[1]) < 0) {
-        fprintf(stderr, "s32-bc: cannot read %s\n", argv[1]);
+        if (program_error[0]) fprintf(stderr, "s32-bc: %s\n", program_error);
+        else fprintf(stderr, "s32-bc: cannot read %s\n", argv[1]);
         return 1;
     }
     text = program_get_text();

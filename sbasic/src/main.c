@@ -33,6 +33,11 @@ static void strict_report(void *ctx, int line, const char *code, const char *det
  * status: the last RUN's) */
 static void cmd_run(void) {
     program_failed = 0;
+    if (program_error[0]) {
+        printf("%s\n", program_error);
+        program_failed = 1;
+        return;
+    }
     if (program_line_count() == 0) {
         printf("No program\n");
         return;
@@ -106,13 +111,16 @@ static void cmd_new(void) {
     }
 }
 
-static int cmd_load(const char *filename) {
-    if (program_load_file(filename) < 0) {
-        printf("File not found: %s\n", filename);
-        return 0;
-    }
-    printf("Loaded %d lines from %s\n", program_line_count(), filename);
-    return 1;
+static int load_file(const char *filename) {
+    if (program_load_file(filename) >= 0) return 1;
+    if (program_error[0]) printf("%s\n", program_error);
+    else printf("File not found: %s\n", filename);
+    return 0;
+}
+
+static void cmd_load(const char *filename) {
+    if (load_file(filename))
+        printf("Loaded %d lines from %s\n", program_line_count(), filename);
 }
 
 static void cmd_save(const char *filename) {
@@ -271,7 +279,7 @@ static int load_and_run_stdin(void) {
 }
 
 static void run_file(const char *filename) {
-    if (cmd_load(filename)) cmd_run();
+    if (load_file(filename)) cmd_run();
     else program_failed = 1;
 }
 
@@ -284,7 +292,10 @@ int main(int argc, char *argv[]) {
     while (a < argc && argv[a][0] == '-' && argv[a][1]) {
         if (strcmp(argv[a], "-check") == 0) strict_mode = 1;
         else if (strcmp(argv[a], "-strict") == 0) strict_mode = 2;
-        else break;
+        else {
+            printf("sbasic: no option %s\nusage: sbasic [-check | -strict] [prog.bas [argument ...]]\n", argv[a]);
+            return 1;
+        }
         a++;
     }
     if (a < argc) {
