@@ -1940,6 +1940,25 @@ begin
    k := k + words
 end;
 
+{ the stack pointer is below the run-time's limit: stack overflow, not
+  a fault (ISO always; Turbo under $S+) }
+procedure gstackcheck;
+var
+   k: integer;
+begin
+   k := gnewlabel;
+   wop('lui     ');
+   writeln(obj, ' r1, %hi(p7_stacklim)');
+   wop('ldw     ');
+   writeln(obj, ' r1, r1+%lo(p7_stacklim)');
+   pc := pc + 8;
+   emitb('bgeu    ', 29, 1, k);
+   { the run-time needs some stack to say so }
+   emiti('addi    ', 29, 1, 0);
+   grterror(25);
+   glabel(k)
+end;
+
 procedure gprocentry(s, lab, nw, lowest: integer);
 var
    k, f: integer;
@@ -1965,19 +1984,7 @@ begin
    emitst('stw     ', 29, -8, 30);
    emiti('addi    ', 30, 29, 0);
    addimm(29, 29, -f);
-   if turbo and stackchk then begin
-      { Turbo's $S+: a frame below the run-time's limit is run-time
-        error 202, not a fault }
-      k := gnewlabel;
-      wop('lui     ');
-      writeln(obj, ' r1, %hi(p7_stacklim)');
-      wop('ldw     ');
-      writeln(obj, ' r1, r1+%lo(p7_stacklim)');
-      pc := pc + 8;
-      emitb('bgeu    ', 29, 1, k);
-      grterror(25);
-      glabel(k)
-   end;
+   if stackchk then gstackcheck;
    emitst('stw     ', 30, offsl, 2);
    for k := 0 to nw - 1 do
       if k < nargreg then
@@ -2864,6 +2871,7 @@ begin
    emiti('srli    ', 1, 1, 3);
    emiti('slli    ', 1, 1, 3);
    emitr('sub     ', 29, 29, 1);
+   if stackchk then gstackcheck;
    emitr('add     ', 3, 29, 0);
    memop(true, 'ldw     ', 4, 30, slot);
    emitr('add     ', 5, n.r, 0);

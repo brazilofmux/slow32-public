@@ -34,8 +34,22 @@ end.
 1023
 ```
 
-Each call has variables of its own, on the stack.  The stack is 64 MB;
-passing it is an error p7 does not catch in ISO Pascal (section 1.4).
+Each call has variables of its own, on the stack.  The stack is 64 MB,
+and a call that would pass its end is an error, and caught:
+
+```{.pascal .run status="2" stderr="line 2: stack overflow"}
+program endless(output);
+procedure down(n: integer);
+begin
+   down(n + 1)
+end;
+begin
+   down(1)
+end.
+```
+
+```{.output}
+```
 
 ## Functions {#functions-decl}
 
@@ -324,8 +338,7 @@ end.
 0
 ```
 
-**The stack** is checked: error 202 ends a program that recurses without
-end, unless `{$S-}` is given.
+**The stack** is checked, with error 202, unless `{$S-}` is given.
 
 `far` and `near` after a heading are taken and mean nothing.
 `interrupt` and `inline` routines are the PC's, and refused.  Chapter

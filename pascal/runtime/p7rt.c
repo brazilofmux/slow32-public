@@ -177,14 +177,14 @@ static p7file *p7_in, *p7_out;
 static p7file *open_files[256];
 static int nopen;
 
-/* Turbo's $S+: the lowest a frame may reach, 60 MB below main's
-   (compile.sh links a 64 MB stack) */
+/* the lowest a frame may reach, 60 MB below main's (compile.sh links a
+   64 MB stack); Turbo's $S- leaves the check out */
 char *p7_stacklim;
 
 void p7_init(int argc, char **argv, p7file *in, p7file *out)
 {
     char here;
-    p7_stacklim = &here - (60L << 20);
+    p7_stacklim = (char *)(((unsigned long)&here & ~7UL) - (60UL << 20));
     p7_argc = argc;
     p7_argv = argv;
     p7_in = in;

@@ -216,7 +216,7 @@ standard error, and exit status 2:
 - `ln` of a number that is not positive, `sqrt` of a negative one;
 - a `case` whose selector matches no constant;
 - `nil` dereferenced or disposed of;
-- no storage left for `new`;
+- no storage left for `new`, and no stack left for a call;
 - reading past the end of a file, reading a file not open for reading,
   writing one not open for writing, `reset` of a file that was never
   written and is not there, `put` with nothing in the buffer, and
@@ -253,9 +253,7 @@ These p7 does not detect:
 - `f^` changed, or the file moved, while a `var` parameter or a `with`
   refers to the buffer;
 - an error in the right operand of an `and` or `or` that was not
-  evaluated;
-- recursion without end.  The stack is 64 MB, and the engine stops a
-  program that passes it with a memory fault, not with p7's message.
+  evaluated.
 
 ```{.pascal .compile}
 program unseen(output);

@@ -276,9 +276,8 @@ after it.  The program's own variables are in
 neither, and may be larger; one array has at most 16 MB.
 
 When the heap is used up, `new` ends the program: `out of memory` in
-ISO Pascal, error 203 in Turbo Pascal.  When the stack is, a Turbo
-program ends with error 202, and an ISO program with the engine's
-memory fault (section 1.4).
+ISO Pascal, error 203 in Turbo Pascal.  When the stack
+is, the next call does: `stack overflow`, or error 202.
 
 **Standard input** is read as the program asks for it, so a program can
 prompt and then read (section 1.2, E.7).  An unfinished line of
