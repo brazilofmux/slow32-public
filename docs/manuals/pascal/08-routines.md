@@ -342,4 +342,4 @@ end.
 
 `far` and `near` after a heading are taken and mean nothing.
 `interrupt` and `inline` routines are the PC's, and refused.  Chapter
-11 has `assembler`, and chapter 12 methods.
+14 has `assembler`, and chapter 12 methods.
