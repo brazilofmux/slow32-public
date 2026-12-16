@@ -1,0 +1,32 @@
+# The SLOW-32 BASIC reference: the language of sbasic/ (the interpreter)
+# and sbc/ (the two compilers).  Its title block and its chapters, in
+# order (scripts/manual.py reads this; `python3 -I scripts/manual.py
+# build basic` makes the book).
+#
+# One language and three programs that run it, all held to QBasic 1.1.
+# The chapters, in order:
+#   01-introduction.md   the language and its authority; the three
+#                        programs; where it differs from QBasic; what
+#                        SLOW-32 changes; how it is tested
+#   02-using.md          running and compiling: sbasic, s32basic, s32bc,
+#                        s32sbc; messages, checks, exit status
+#   03-source.md         lines, labels, names, literals, comments
+#   04-data.md           the types, variables, DEFtype, CONST, scope
+#   05-expressions.md    operators, precedence, conversion, overflow
+#   06-control.md        IF to GOTO, loops, SELECT CASE
+#   07-procedures.md     SUB, FUNCTION, DEF FN, SHARED, STATIC
+#   08-arrays-types.md   arrays, TYPE records, fixed-length strings
+#   09-functions.md      the functions: numbers, strings, time
+#   10-screen.md         PRINT, PRINT USING, INPUT, the text screen
+#   11-files.md          files: sequential, random, binary; directories
+#   12-graphics.md       graphics, SOUND and PLAY
+#   13-errors-events.md  ON ERROR and RESUME, the event traps
+#   14-machine.md        memory, ports, CHAIN, RUN, the command line
+#   15-extensions.md     what QBasic does not have
+#   A-limits.md          the limits; the error numbers
+title: "SLOW-32 BASIC Language Reference"
+subtitle: "The language of QBasic, interpreted and compiled"
+status: "Draft"
+chapters:
+  - 00-preface.md
+  - 01-introduction.md

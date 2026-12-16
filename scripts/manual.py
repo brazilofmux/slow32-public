@@ -13,7 +13,8 @@ unnumbered in the book; its title says which it is.  docs/manuals/common holds w
 PDF's LaTeX additions (header.tex) and the HTML's style (manual.css).
 
 An example is a fenced code block whose first class names its
-language, `asm` (SLOW-32 assembly), `c`, `cobol`, `pli`, `fortran` or `pascal`;
+language, `asm` (SLOW-32 assembly), `c`, `cobol`, `pli`, `fortran`, `pascal` or
+`basic`;
 what it must do is in its other classes and attributes:
 
     ```{.asm .assemble}     assembles, no message (.compile is the same,
@@ -54,6 +55,14 @@ what it must do is in its other classes and attributes:
                             own); opts may name a {.file} segment
                             to link with it; .body makes the text
                             the statements of a program, EX
+    ```{.basic .run}        the same three times over, and each must write
+                            the output shown: compiled by s32-bc (the
+                            QuickBASIC compiler), compiled by s32-sbc
+                            (the SLOW BASIC compiler), and run by the
+                            interpreter.  .any: a program QuickBASIC does
+                            not load, which s32-bc must refuse and the
+                            other two run.  .refuse is s32-bc's refusal,
+                            or with .any the SLOW BASIC compiler's
     ```{.pli .warn expect="not declared"}
                             compiles, with a message holding that text
     ```{.asm}               a fragment: shown, not assembled
@@ -97,7 +106,9 @@ F77 = os.path.join(ROOT, 'fortran', 'out', 'f77')
 F77_SH = os.path.join(ROOT, 'fortran', 'compile.sh')
 P7 = os.path.join(ROOT, 'pascal', 'out', 'p7')
 P7_SH = os.path.join(ROOT, 'pascal', 'compile.sh')
-LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran', 'pascal')
+SBC = os.path.join(ROOT, 'sbc')
+SBASIC = os.path.join(ROOT, 'sbasic', 'sbasic.s32x')
+LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran', 'pascal', 'basic')
 CLANG = os.environ.get('CLANG', os.path.expanduser('~/llvm-project/build/bin/clang'))
 ENGINES = {
     'slow32': os.path.join(ROOT, 'tools', 'emulator', 'slow32'),
@@ -199,7 +210,7 @@ def source(d, lang, cls, body):
         if 'body' in cls:
             body = PAS_BODY % body
     else:
-        src = os.path.join(d, 'ex.c' if lang == 'c' else 'ex.s')
+        src = os.path.join(d, 'ex.c' if lang == 'c' else 'ex.bas' if lang == 'basic' else 'ex.s')
     open(src, 'w', encoding='utf-8').write(body)
     return src
 
@@ -211,9 +222,21 @@ def pascal(d, cls, args):
                 cwd=d, env=dict(os.environ, P7=os.environ.get('P7', P7)))
 
 
+def basic(d, src, exe, compiler):
+    """compile-bc.sh or compile-bas.sh, with the compiler named: unnamed,
+    the script would build it."""
+    os.makedirs(os.path.join(d, 'sbc-work'), exist_ok=True)
+    return tool(['bash', os.path.join(SBC, compiler), os.path.basename(src), exe], cwd=d,
+                env=dict(os.environ, SBC_WORK=os.path.join(d, 'sbc-work'),
+                         S32_BC=os.path.join(SBC, 's32-bc'), S32_SBC=os.path.join(SBC, 's32-sbc')))
+
+
 def translate(d, lang, cls, attrs, body):
     """Compile (or assemble) only: (return code, the messages)."""
     src = source(d, lang, cls, body)
+    if lang == 'basic':
+        r = basic(d, src, os.path.join(d, 'ex.s32x'), 'compile-bas.sh' if 'any' in cls else 'compile-bc.sh')
+        return r.returncode, r.stderr
     if lang == 'pascal':
         # through the script, which finds a Turbo program's units
         r = pascal(d, cls, ['-c', src, os.path.join(d, 'ex.s32o')])
@@ -235,6 +258,16 @@ def translate(d, lang, cls, attrs, body):
 def build_exe(d, lang, cls, attrs, body):
     """The example as d/ex.s32x: (ok, the messages)."""
     exe = os.path.join(d, 'ex.s32x')
+    if lang == 'basic':
+        src = source(d, lang, cls, body)
+        r = basic(d, src, exe, 'compile-bc.sh')
+        if 'any' in cls:
+            if r.returncode == 0:
+                return False, 's32-bc takes it: not an .any example'
+        elif r.returncode:
+            return False, r.stderr
+        r = basic(d, src, os.path.join(d, 'ex2.s32x') if 'any' not in cls else exe, 'compile-bas.sh')
+        return r.returncode == 0, r.stderr
     if lang == 'pascal':
         r = pascal(d, cls, [source(d, lang, cls, body), exe] + attrs.get('opts', '').split())
         return r.returncode == 0, r.stdout + r.stderr
@@ -364,11 +397,29 @@ def check(name, engines):
                             why = f'does not build: {msg.strip()[:300]}'
                         else:
                             why = judge(os.path.join(d, 'ex.s32x'), attrs, inp, out, engines, lang)
+                            if not why and lang == 'basic':
+                                why = basic_others(d, cls, attrs, inp, out)
             if why:
                 bad += 1
                 print(f'FAIL {where}: {why}')
     print(f'manual {name}: {n} examples, {bad} failures')
     return bad == 0
+
+
+def basic_others(d, cls, attrs, inp, out):
+    """The same program by s32-sbc (unless that is what was judged) and
+    under the interpreter, whose first line says what it loaded."""
+    if 'any' not in cls:
+        why = judge(os.path.join(d, 'ex2.s32x'), attrs, inp, out, False)
+        if why:
+            return 'by s32-sbc: ' + why
+    ip = os.path.join(d, 'sbasic.s32x')
+    shutil.copy(SBASIC, ip)
+    body = open(os.path.join(d, 'ex.bas'), encoding='utf-8').read()
+    a = dict(attrs, args=('ex.bas ' + attrs.get('args', '')).strip())
+    n = len(body.splitlines())
+    why = judge(ip, a, inp, f'Loaded {n} lines from ex.bas\n' + out, False)
+    return 'under the interpreter: ' + why if why else None
 
 
 def judge(exe, attrs, inp, out, engines, lang=None):
