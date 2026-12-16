@@ -3584,6 +3584,7 @@ begin
             y.typ := vt;
             gstore(x, y)
          end else begin
+            if syms[flds[v].meth].val <> 2 then error(65);
             gload(x);
             gprocsave(x, ts);
             methodcall(ts, t, v, false, false, b);
