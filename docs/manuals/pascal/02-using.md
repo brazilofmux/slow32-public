@@ -27,13 +27,15 @@ s32p7 --tp breakout.pas
 The whole of the command is
 
 ```
-s32p7 [--tp] prog.pas [prog.s32x [segment.pas ...]]
+s32p7 [--tp] [--heap-size SIZE] prog.pas \
+    [prog.s32x [segment.pas ...]]
 s32p7 [--tp] -c prog.pas [prog.s32o]
 ```
 
 The options come first.  `-c` compiles to an object and does not link
-it.  The executable's name must be given when there are segments
-(section 2.3), and the command refuses to write its output over a file
+it.  `--heap-size` sets how much storage the program has for `new`
+(section 2.6).  The executable's name must be given when there are
+segments (section 2.3), and the command refuses to write its output over a file
 whose name ends in `.pas`.
 
 In a tree of the project, `pascal/compile.sh` is the same command, and
@@ -230,7 +232,7 @@ semicolon left out at the end of a line is reported at the line after
 it.
 
 A comment `{$L+}` makes p7 list the source, with line numbers, from
-the next line on, and `{$L-}` stops it.  An error then stands under
+its own line on, and `{$L-}` stops it.  An error then stands under
 its line.  p7 gives no warnings.
 
 A command that cannot be carried out, for an unknown option or a file
@@ -268,8 +270,9 @@ error's number, and its message is on standard output, where Turbo
 Pascal put it.  Chapter 15 lists the errors of both.
 
 **Memory.**  A program has 16 MB of heap, for `new`, and 64 MB of
-stack, for the variables and parameters of each call.  The command has
-no option to change either.  The program's own variables are in
+stack, for the variables and parameters of each call.  `--heap-size
+64M` gives it another amount of heap: a number, with `K`, `M` or `G`
+after it.  The program's own variables are in
 neither, and may be larger; one array has at most 16 MB.
 
 When the heap is used up, `new` ends the program: `out of memory` in
