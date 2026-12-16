@@ -3,7 +3,7 @@
 # it, and it links with the interpreter's runtime (sbasic's objects but
 # main.s32o, and runtime/sbcrt.c).
 #
-#   compile-bas.sh input.bas [output.s32x]
+#   compile-bas.sh [--heap-size SIZE] input.bas [output.s32x]
 #
 #   SBC_CC        clang (default) or stage08: the compiler for the
 #                 program's C (stage08 = selfhost/stage08/cc.s32x on the
@@ -46,8 +46,14 @@ for d in "${_si[@]}"; do INCS="$INCS -I$d"; done
 CFLAGS="-target $TARGET -S -emit-llvm -nostdinc -fno-builtin $INCS"
 OPT="${OPT:--O2}"
 
+HEAP=16M
+if [ "${1:-}" = --heap-size ]; then
+    HEAP="${2:-}"
+    [[ "$HEAP" =~ ^[0-9]+[KMG]?$ ]] || { echo "compile-bas.sh: --heap-size takes a size, 512K, 64M or 1G" >&2; exit 2; }
+    shift 2
+fi
 if [ $# -lt 1 ]; then
-    echo "usage: compile-bas.sh prog.bas [prog.s32x]" >&2
+    echo "usage: compile-bas.sh [--heap-size SIZE] prog.bas [prog.s32x]" >&2
     exit 2
 fi
 BAS="$1"
@@ -96,6 +102,6 @@ fi
 "$SBC" "$BAS" -o "$WORK/$BASE.c"
 cc_one "$WORK/$BASE.c" "$WORK/$BASE.s32o"
 
-"$LD" --mmio 64K --stack-size 1M --heap-size 16M -o "$OUTX" \
+"$LD" --mmio 64K --stack-size 1M --heap-size "$HEAP" -o "$OUTX" \
     "$RT/crt0.s32o" "$WORK/$BASE.s32o" "${RUNTIME[@]}" \
     "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"

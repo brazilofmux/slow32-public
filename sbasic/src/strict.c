@@ -1,6 +1,7 @@
 /* The compilable dialect's checker: see strict.h. */
 #include "strict.h"
 #include "builtin.h"
+#include "parser.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,8 @@ typedef struct {
     refs_t fndefs, fnuses;      /* DEF FN, program-wide */
     refs_t dimshared;           /* arrays the main program DIMs SHARED */
     refs_t modconsts;           /* the main program's CONSTs, every unit's */
+    refs_t words;               /* reserved words used as names, each told once */
+    refs_t alllabels;           /* every unit's labels */
     refs_t modjumps;            /* RESTORE's and ON ERROR GOTO's labels, anywhere: the main program's */
     refs_t staticdims;          /* arrays the main program's DIMs of constant bounds made, so far */
     unit_t *u;                  /* the unit being walked */
@@ -98,6 +101,18 @@ static void finding(check_t *c, int line, const char *code, const char *detail) 
     if (c->report) c->report(c->rctx, line, code, detail);
 }
 
+static int builtin_word(const char *name);
+
+/* name, a variable's, an array's or a procedure's: no word QBasic keeps
+ * (QB: "Expected: statement" or the like) */
+static void word_check(check_t *c, const char *name, int line) {
+    char d[128];
+    if (!word_reserved(name) || find(&c->words, name)) return;
+    push(&c->words, name, 0, line, 0);
+    snprintf(d, sizeof d, "%s is a word of the language, not a name", name);
+    finding(c, line, "name", d);
+}
+
 static void add_for(unit_t *u, int from, int to) {
     if (u->nfors == u->capfors) {
         u->capfors = u->capfors ? u->capfors * 2 : 16;
@@ -134,6 +149,8 @@ static void scan_expr(expr_t *e, void *vc) {
             snprintf(d, sizeof d, "%s without its arguments", e->var.name);
             finding(c, e->line, "builtin-args", d);
         }
+        if (!builtin_word(e->var.name))
+            word_check(c, e->var.name, e->line);
         if (is_fn_name(e->var.name)) fn_use(c, e->var.name, e->line, 0);
         else if (!find(&c->u->vars, e->var.name)) push(&c->u->vars, e->var.name, c->seq, e->line, 0);
     } else if (e->type == EXPR_FIELD_ACCESS) {
@@ -159,6 +176,7 @@ static void scan_expr(expr_t *e, void *vc) {
             if (a && a->type == EXPR_CALL && a->call.nargs == 0)
                 push(&c->u->bounds, a->call.name, c->seq, e->line, 0);
         } else if (e->call.nargs > 0 && !find_proc_ref(&c->procs, e->call.name)) {
+            if (!builtin_word(e->call.name)) word_check(c, e->call.name, e->line);
             push(&c->u->uses, e->call.name, c->seq, e->line, 0);
             c->u->uses.v[c->u->uses.n - 1].n = e->call.nargs;
         }
@@ -183,6 +201,7 @@ static void walk_unit(check_t *c, stmt_t *body, stmt_t *proc);
  * without NEXT".  Jumps into and out of a FOR are allowed. */
 /* name used as a variable here (an assignment's, FOR's, INPUT's target) */
 static void var_use(check_t *c, const char *name, int line) {
+    word_check(c, name, line);
     if (!find(&c->u->vars, name)) push(&c->u->vars, name, c->seq, line, 0);
 }
 
@@ -191,6 +210,7 @@ static void var_use(check_t *c, const char *name, int line) {
 static void as_dim(check_t *c, const char *name, int line) {
     char d[128];
     ref_t *r;
+    word_check(c, name, line);
     if ((r = find(&c->u->asdims, name))) {
         snprintf(d, sizeof d, "DIM %s AS again (first at line %d)", name, r->line);
         finding(c, line, "dim-twice", d);
@@ -306,6 +326,7 @@ static void walk_list(check_t *c, stmt_t *s) {
                 snprintf(d, sizeof d, "CONST %s's value %s", s->const_stmt.name, why);
                 finding(c, s->line, "const-value", d);
             }
+            word_check(c, s->const_stmt.name, s->line);
             push(&c->u->consts, s->const_stmt.name, seq, s->line, 0);
             break;
         }
@@ -343,8 +364,16 @@ static void walk_list(check_t *c, stmt_t *s) {
             if (find(&c->u->labels, s->label.name)) {
                 snprintf(d, sizeof d, "label %s defined twice", s->label.name);
                 finding(c, s->line, "label-twice", d);
-            } else
+            } else {
+                ref_t *other = find(&c->alllabels, s->label.name);  /* (a label is the module's, QB) */
+                if (other) {
+                    snprintf(d, sizeof d, "label %s defined twice (line %d, in another procedure)",
+                             s->label.name, other->line);
+                    finding(c, s->line, "label-twice", d);
+                } else
+                    push(&c->alllabels, s->label.name, seq, s->line, 0);
                 push(&c->u->labels, s->label.name, seq, s->line, 0);
+            }
             break;
         case STMT_FOR:
             const_target(c, s->for_stmt.var_name, s->line);
@@ -426,6 +455,7 @@ static void walk_list(check_t *c, stmt_t *s) {
             c->info[STRICT_CLEAR]++;
             break;
         case STMT_DIM:
+            word_check(c, s->dim_stmt.name, s->line);
             if (s->dim_stmt.as_missing) {   /* QB: "AS clause required", "Duplicate definition" */
                 snprintf(d, sizeof d, "%s, typed AS in COMMON, DIMmed %s", s->dim_stmt.name,
                          s->dim_stmt.as_missing == 1 ? "without AS" : "AS another type");
@@ -470,6 +500,7 @@ static void walk_list(check_t *c, stmt_t *s) {
             }
             break;
         case STMT_ARRAY_ASSIGN:
+            word_check(c, s->array_assign.name, s->line);
             push(&c->u->uses, s->array_assign.name, seq, s->line, 0);
             c->u->uses.v[c->u->uses.n - 1].n = s->array_assign.nindices;
             break;
@@ -576,6 +607,7 @@ static void own_params(check_t *c, const stmt_t *proc) {
         const char *name = proc->proc_def.params[i];
         unsigned arr = proc->proc_def.param_arrays;
         int twice = 0;
+        word_check(c, name, proc->line);
         for (int k = 0; k < i; k++)
             if ((arr >> k & 1) == (arr >> i & 1) && strcmp(proc->proc_def.params[k], name) == 0) twice = 1;
         snprintf(a, sizeof a, arr >> i & 1 ? "%s()" : "%s", name);
@@ -797,6 +829,13 @@ static const struct { const char *name; char res; const char *args; } qb_sigs[] 
     {"DATE$", 'S', ""}, {"TIME$", 'S', ""}, {"COMMAND$", 'S', ""}, {"TAB", 0, "N"}, {"SPC", 0, "N"},
     {"LBOUND", 'N', "*"}, {"LBOUND", 'N', "*N"}, {"UBOUND", 'N', "*"}, {"UBOUND", 'N', "*N"},
 };
+
+/* a reserved word that stands for a value */
+static int builtin_word(const char *name) {
+    for (size_t i = 0; i < sizeof qb_sigs / sizeof *qb_sigs; i++)
+        if (strcmp(qb_sigs[i].name, name) == 0) return 1;
+    return strcmp(name, "ERR") == 0 || strcmp(name, "ERL") == 0;
+}
 
 /* a SUB or FUNCTION by its name, or a FUNCTION f% by f (QuickBASIC) */
 static stmt_t *ty_proc(const char *name) {
@@ -1245,6 +1284,8 @@ int strict_check(stmt_t *program, strict_report_fn report, void *rctx, int info[
     memset(&c, 0, sizeof c);
     c.report = report;
     c.rctx = rctx;
+    for (int i = 0; i < parser_nnotes; i++)
+        finding(&c, parser_notes[i].line, parser_notes[i].code, parser_notes[i].detail);
     for (stmt_t *s = program; s; s = s->next)
         if ((s->type == STMT_SUB_DEF || s->type == STMT_FUNC_DEF) && !s->proc_def.is_def_fn) {
             if (is_fn_name(s->proc_def.name)) {     /* (QB: Cannot start with 'FN') */
@@ -1259,6 +1300,7 @@ int strict_check(stmt_t *program, strict_report_fn report, void *rctx, int info[
                     finding(&c, s->line, "proc-twice", d);
                     break;
                 }
+            word_check(&c, s->proc_def.name, s->line);
             push(&c.procs, s->proc_def.name, s->type == STMT_FUNC_DEF, s->line, s->proc_def.nparams);
         }
     for (stmt_t *s = program; s; s = s->next) {
@@ -1323,6 +1365,6 @@ int strict_check(stmt_t *program, strict_report_fn report, void *rctx, int info[
         }
     }
     if (info) memcpy(info, c.info, sizeof c.info);
-    free(c.procs.v); free(c.fndefs.v); free(c.fnuses.v); free(c.dimshared.v); free(c.modconsts.v); free(c.modjumps.v); free(c.staticdims.v); free(c.st);
+    free(c.procs.v); free(c.fndefs.v); free(c.fnuses.v); free(c.dimshared.v); free(c.modconsts.v); free(c.modjumps.v); free(c.words.v); free(c.alllabels.v); free(c.staticdims.v); free(c.st);
     return c.findings;
 }

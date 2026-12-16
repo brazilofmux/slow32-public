@@ -5293,7 +5293,7 @@ static error_t event_poll(void) {
 
 error_t act_event_poll(void) { return event_poll(); }
 
-int act_transfer(act_t *a, error_t err, int *ppc, error_t *result) {
+static int transfer(act_t *a, error_t err, int *ppc, error_t *result) {
     int pc = *ppc;
     op_t *op = &a->c->ops[pc];
     if (err == ERR_GOTO) {
@@ -5393,6 +5393,13 @@ int act_transfer(act_t *a, error_t err, int *ppc, error_t *result) {
 
     *result = err;
     return 0;
+}
+
+int act_transfer(act_t *a, error_t err, int *ppc, error_t *result) {
+    int line = a->c->ops[*ppc].line, go = transfer(a, err, ppc, result);
+    if (go) error_at = 0;               /* (trapped, if it was one) */
+    else if (!error_at && error_is_real(*result)) error_at = line;
+    return go;
 }
 
 /* Run a unit's code: each op by act_step, the transfers of control --
@@ -5568,6 +5575,7 @@ error_t eval_chain_run(void) {
 /* A program's state as it starts: the interpreter's, and compiled
  * code's (s32-bc's runtime calls it) */
 void eval_reset(void) {
+    error_at = 0;
     string_reserve();
     option_base = 0;
     if (restart_kind != START_CHAIN) {

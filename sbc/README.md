@@ -25,6 +25,7 @@ In the slow32:basic image the same three are `s32basic`, `s32bc` and
 ./compile.sh prog.bas [prog.s32x]        # s32-bc if it takes the program, else s32-sbc (it says which, and why)
 ./compile.sh --qb prog.bas               # s32-bc only: a refusal is an error
 ./compile.sh --any prog.bas              # s32-sbc only
+./compile.sh --heap-size 64M prog.bas    # memory for strings and arrays, 16M unless given (every compile command here takes it)
 ```
 
 The self-hosted kit (`~/s32x`, `slow32:kit`) carries both, built by stage08

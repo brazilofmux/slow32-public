@@ -1,0 +1,3 @@
+IF 1 THEN REM a
+PRINT 2
+END IF

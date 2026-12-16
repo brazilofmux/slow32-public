@@ -243,7 +243,7 @@ def one(name, exe):
             # (its "Expected: ..." and syntax messages), sbasic when it
             # parses it ("Error in line N: ...") -- in their own words
             if (msg.startswith('Expected') or msg == 'Syntax error') and \
-                    re.match(r'Error in line \d+: ', sb[-1]):
+                    re.match(r'Error in line \d+: Syntax error', sb[-1]):
                 return name, 'BOTH-REJECT(' + msg + ')', 0
         return name, 'QB-' + qb, 0
     # a program left waiting for more keys than its .in has: QBasic sits at
@@ -251,7 +251,7 @@ def one(name, exe):
     # stops with "Input past end of file"; compare what came before
     if qb and qb[-1].endswith('\u2192'):
         qb = qb[:-1] + [qb[-1][:-1].rstrip()]
-    if sb and sb[-1] == 'Error: Input past end of file':
+    if sb and re.fullmatch(r'Error( in line \d+)?: Input past end of file', sb[-1]):
         sb = sb[:-1]
     if sb == qb:
         return name, 'SAME', 0

@@ -128,9 +128,7 @@ interpreter, which finds an error when it comes to it, may run the
 program up to that point or past it.
 
 There is one exception on purpose: a function made by `DEF FN` may be
-used here before the line that defines it, in all three.  `s32bc` also
-lets pass a few things QBasic would stop at, such as a variable named
-`BASE`.
+used here before the line that defines it, in all three.
 
 ## Errors
 
@@ -172,7 +170,7 @@ NEXT
 ```{.output}
  81 
  100 
-Error: Subscript out of range
+Error in line 3: Subscript out of range
 ```
 
 Subscripts, integer overflow and division by zero are always checked,

@@ -82,6 +82,13 @@ void error_print(error_t err, int line);
  * said): its exit status, 0 or 1 */
 extern int program_failed;
 
+/* the line of the statement an error started in, for its message; 0 when
+ * there is none (the first to set it is the innermost: a SUB's, not its
+ * CALL's), and an error trapped is none */
+extern int error_at;
+/* an error, not a transfer of control (EXIT FOR, GOTO, the program's end) */
+int error_is_real(error_t err);
+
 /* Macro to check eval result and propagate errors */
 #define EVAL_CHECK(expr) do { \
     error_t _err = (expr); \

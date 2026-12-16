@@ -88,12 +88,14 @@ static const char *parse_include(const char *line) {
     return (len > 0) ? fname_buf : NULL;
 }
 
-/* a line of any length, its end (\n, \r\n) dropped; NULL at the end */
+/* a line of any length, its end (\n, \r\n) dropped; NULL at the end,
+ * which a Ctrl-Z is, as DOS has it */
 static char *read_file_line(FILE *f) {
     int cap = 256, len = 0, ch;
     char *buf = malloc(cap);
     if (!buf) return NULL;
     while ((ch = fgetc(f)) != EOF && ch != '\n') {
+        if (ch == 0x1A) { ungetc(ch, f); ch = EOF; break; }
         if (len + 1 >= cap) {
             char *nb = realloc(buf, cap * 2);
             if (!nb) break;

@@ -43,7 +43,7 @@ int sbcrt_main(const char *source, int nops, main_fn_t main_fn) {
     eval_chain_parser = chain_parse;
     err = eval_program_with(env, program, checked_main);
     if (err != ERR_NONE && err != ERR_EXIT)
-        error_print(err, 0);
+        error_print(err, error_at);
     stmt_free(program);
     env_destroy(env);
     return program_failed;

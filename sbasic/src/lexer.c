@@ -1,4 +1,6 @@
 #include "lexer.h"
+#include "error.h"
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
 #include <stdlib.h>
@@ -132,6 +134,54 @@ static const keyword_t keywords[] = {
     { NULL, 0 }
 };
 
+/* The words QBasic keeps (each tried there as a name), in two kinds: one
+ * kept alone or with %, &, ! or #, and one kept with $ */
+static const char *const kept[] = {
+    "ABS", "ACCESS", "ALIAS", "AND", "ANY", "APPEND", "AS", "ASC", "ATN", "BASE", "BEEP",
+    "BINARY", "BLOAD", "BSAVE", "BYVAL", "CALL", "CALLS", "CASE", "CDBL", "CDECL", "CHAIN",
+    "CHDIR", "CINT", "CIRCLE", "CLEAR", "CLNG", "CLOSE", "CLS", "COLOR", "COM", "COMMON",
+    "CONST", "COS", "CSNG", "CSRLIN", "CVD", "CVDMBF", "CVI", "CVL", "CVS", "CVSMBF", "DECLARE",
+    "DEF", "DEFDBL", "DEFINT", "DEFLNG", "DEFSNG", "DEFSTR", "DIM", "DO", "DOUBLE", "DRAW",
+    "ELSE", "ELSEIF", "END", "ENDIF", "ENVIRON", "EOF", "EQV", "ERASE", "ERDEV", "ERL", "ERR",
+    "ERROR", "EXIT", "EXP", "FIELD", "FILEATTR", "FILES", "FIX", "FN", "FOR", "FRE", "FREEFILE",
+    "FUNCTION", "GET", "GOSUB", "GOTO", "IF", "IMP", "INP", "INPUT", "INSTR", "INT", "INTEGER",
+    "IOCTL", "IS", "KEY", "KILL", "LBOUND", "LEN", "LET", "LINE", "LIST", "LOC", "LOCAL",
+    "LOCATE", "LOCK", "LOF", "LOG", "LONG", "LOOP", "LPOS", "LPRINT", "LSET", "MKDIR", "MOD",
+    "NAME", "NEXT", "NOT", "OFF", "ON", "OPEN", "OPTION", "OR", "OUT", "OUTPUT", "PAINT",
+    "PALETTE", "PCOPY", "PEEK", "PEN", "PLAY", "PMAP", "POINT", "POKE", "POS", "PRESET",
+    "PRINT", "PSET", "PUT", "RANDOM", "RANDOMIZE", "READ", "REDIM", "REM", "RESET", "RESTORE",
+    "RESUME", "RETURN", "RMDIR", "RND", "RSET", "RUN", "SADD", "SCREEN", "SEEK", "SEG",
+    "SELECT", "SETMEM", "SGN", "SHARED", "SHELL", "SIGNAL", "SIN", "SINGLE", "SLEEP", "SOUND",
+    "SPC", "SQR", "STATIC", "STEP", "STICK", "STOP", "STRIG", "STRING", "SUB", "SWAP", "SYSTEM",
+    "TAB", "TAN", "THEN", "TIMER", "TO", "TROFF", "TRON", "TYPE", "UBOUND", "UEVENT", "UNLOCK",
+    "UNTIL", "USING", "VAL", "VARPTR", "VARSEG", "VIEW", "WAIT", "WEND", "WHILE", "WIDTH",
+    "WINDOW", "WRITE", "XOR",
+};
+static const char *const kept_string[] = {
+    "CHR", "COMMAND", "ENVIRON", "ERDEV", "FN", "HEX", "INKEY", "INPUT", "IOCTL", "LCASE",
+    "LEFT", "LTRIM", "MID", "MKD", "MKDMBF", "MKI", "MKL", "MKS", "MKSMBF", "OCT", "RIGHT",
+    "RTRIM", "SPACE", "STR", "STRING", "UCASE", "VARPTR",
+};
+
+static int word_in(const char *w, size_t len, const char *const *t, int n) {
+    int lo = 0, hi = n - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2, c = strncmp(w, t[mid], len);
+        if (c == 0 && t[mid][len]) c = -1;
+        if (c == 0) return 1;
+        if (c < 0) hi = mid - 1; else lo = mid + 1;
+    }
+    return 0;
+}
+
+int word_reserved(const char *name) {
+    size_t n = strlen(name);
+    char c = n ? name[n - 1] : 0;
+    if (c == '$') return word_in(name, n - 1, kept_string, sizeof kept_string / sizeof *kept_string);
+    if (c == '%' || c == '&' || c == '!' || c == '#') n--;
+    return word_in(name, n, kept, sizeof kept / sizeof *kept);
+}
+
 /* The keywords by a hash of their names, made on first use: an open
  * table of indices into keywords[] (+1; 0 is empty) */
 #define KW_HASH 512
@@ -215,6 +265,40 @@ void lexer_init(lexer_t *lex, const char *src, int start_line) {
     lex->prev = (token_type_t)-1;     /* (none yet) */
     lex->prev_first = 0;
     lex->dynamic = 0;
+    lex->err = 0;
+    lex->nnotes = lex->capnotes = 0;
+    lex->notes = NULL;
+}
+
+/* what is no token: the first is the error the program is refused with */
+static void bad(lexer_t *lex, error_t err, const char *detail) {
+    if (lex->err) return;
+    lex->err = err;
+    lex->err_line = lex->line;
+    snprintf(lex->err_detail, sizeof lex->err_detail, "%s", detail);
+}
+
+static void note(lexer_t *lex, const char *code, const char *fmt, const char *what) {
+    lex_note_t *n;
+    if (lex->nnotes == lex->capnotes) {
+        int cap = lex->capnotes ? lex->capnotes * 2 : 8;
+        n = realloc(lex->notes, (size_t)cap * sizeof *n);
+        if (!n) return;
+        lex->notes = n;
+        lex->capnotes = cap;
+    }
+    n = &lex->notes[lex->nnotes++];
+    n->line = lex->line;
+    n->code = code;
+    snprintf(n->detail, sizeof n->detail, fmt, what);
+}
+
+/* a statement may begin here: where its line does, after a colon, or
+ * after the line's number, THEN or ELSE */
+static int statement_start(const lexer_t *lex, int first) {
+    return first || (int)lex->prev == -1 || lex->prev == TOK_COLON || lex->prev == TOK_EOL ||
+           lex->prev == TOK_THEN || lex->prev == TOK_ELSE || lex->prev == TOK_DATA ||
+           (lex->prev_first && (lex->prev == TOK_INTEGER_LIT || lex->prev == TOK_DOUBLE_LIT));
 }
 
 /* a comment beginning $DYNAMIC or $STATIC, spaces before the $ and
@@ -282,12 +366,23 @@ static int number_bad(const char *text, char sfx) {
     return 0;
 }
 
+static int first_token;        /* (the token being read begins its line) */
+
 /* the next token, marked when it begins a line */
 static void scan_token(lexer_t *lex, token_t *tok) {
-    int first = lex->at_line_start;
+    int first = first_token = lex->at_line_start;
     scan_token_raw(lex, tok);
     tok->first = (char)first;
     lex->at_line_start = tok->type == TOK_EOL;
+}
+
+/* past a _ that ends a line early: the rest of it is a comment (QBasic,
+ * probed), and the next line goes on */
+static void continuation(lexer_t *lex) {
+    while (peek_char(lex) && peek_char(lex) != '\n' && peek_char(lex) != '\r') next_char(lex);
+    if (peek_char(lex) == '\r') next_char(lex);
+    if (peek_char(lex) == '\n') next_char(lex);
+    lex->line++;
 }
 
 static void scan_token_raw(lexer_t *lex, token_t *tok) {
@@ -339,7 +434,8 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
     if (c == '"') {
         next_char(lex); /* consume opening quote */
         int len = 0;
-        while (peek_char(lex) && peek_char(lex) != '"' && peek_char(lex) != '\n') {
+        while (peek_char(lex) && peek_char(lex) != '"' && peek_char(lex) != '\n' && peek_char(lex) != '\r') {
+            if (len == 255) bad(lex, ERR_SYNTAX, "a string longer than 255 characters");
             if (len < 255)
                 tok->text[len++] = next_char(lex);
             else
@@ -352,14 +448,23 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
         return;
     }
 
-    /* Hex/Octal/Binary literal: &HFF, &O77, &B1010 */
+    /* Hex/Octal/Binary literal: &HFF, &O77, &77, &B1010 (this last SLOW
+     * BASIC's, and not right after a value: A$ &B$) */
     if (c == '&') {
         next_char(lex); /* consume '&' */
         char prefix = lx_toupper(peek_char(lex));
         int base = 0;
+        int value = !first_token && (lex->prev == TOK_IDENT || lex->prev == TOK_STRING_LIT ||
+                                     lex->prev == TOK_RPAREN);
         if (prefix == 'H') { base = 16; next_char(lex); }
         else if (prefix == 'O') { base = 8; next_char(lex); }
-        else if (prefix == 'B') { base = 2; next_char(lex); }
+        else if (prefix >= '0' && prefix <= '7') base = 8;
+        else if (prefix == 'B' && !value &&
+                 (lex->src[lex->pos + 1] == '0' || lex->src[lex->pos + 1] == '1')) {
+            base = 2;
+            next_char(lex);
+            note(lex, "not-qb", "&B%s: QuickBASIC has no binary numbers", "...");
+        }
 
         if (base > 0) {
             int len = 0;
@@ -377,10 +482,12 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
             /* &H, &O, &B: up to &HFFFF an INTEGER, its 16 bits signed
              * (&HFFFF is -1), beyond that a LONG's 32 (QBasic) */
             {
-                unsigned long u = (len > 0) ? strtoul(tok->text, NULL, base) : 0;
+                unsigned long long u = strtoull(tok->text, NULL, base);
                 char sfx = 0;
                 if (peek_char(lex) == '%' || peek_char(lex) == '&')
                     sfx = next_char(lex);
+                /* (no digits, more than 32 bits, or 16 with a %: QBasic) */
+                if (len == 0 || u > 0xFFFFFFFFu || (sfx == '%' && u > 0xFFFF)) bad(lex, ERR_OVERFLOW, "");
                 tok->type = TOK_INTEGER_LIT;
                 if (u <= 0xFFFF && sfx != '&') {
                     tok->ival = (int)(short)(unsigned short)u;
@@ -393,6 +500,7 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
             return;
         }
         /* Bare '&' → string concatenation operator */
+        note(lex, "not-qb", "%s between strings: QuickBASIC has +", "&");
         tok->type = TOK_AMPERSAND;
         return;
     }
@@ -415,13 +523,13 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
                 else next_char(lex);
             }
         }
-        /* Exponent: E or D (GW-BASIC's double), then [+-] and digits; an
-         * E that is not followed by them is not part of the number */
+        /* Exponent: E or D (GW-BASIC's double), then [+-] and digits, none
+         * after a sign being 0 (QBasic); an E with neither is not part of
+         * the number */
         if (peek_char(lex) == 'e' || peek_char(lex) == 'E' ||
             peek_char(lex) == 'd' || peek_char(lex) == 'D') {
             const char *q = lex->src + lex->pos + 1;
-            if (*q == '+' || *q == '-') q++;
-            if (lx_isdigit((unsigned char)*q)) {
+            if (*q == '+' || *q == '-' || lx_isdigit((unsigned char)*q)) {
                 is_double = 1;
                 dexp = (peek_char(lex) == 'd' || peek_char(lex) == 'D');
                 next_char(lex);
@@ -434,6 +542,7 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
                     if (len < 255) tok->text[len++] = next_char(lex);
                     else next_char(lex);
                 }
+                if (!lx_isdigit(tok->text[len - 1]) && len < 255) tok->text[len++] = '0';
             }
         }
         tok->text[len] = '\0';
@@ -451,6 +560,8 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
                 sfx = next_char(lex);
             for (int i = 0; i < len && tok->text[i] != 'E'; i++)
                 if (tok->text[i] != '.') sig++;
+            if (is_double && (sfx == '%' || sfx == '&'))
+                bad(lex, ERR_SYNTAX, "a point or an exponent in a whole number");
             if (sfx == '%' || sfx == '&') { is_double = 0; tok->suffix = sfx; }
             tok->bad = number_bad(tok->text, sfx);
             if (sfx == '#' || sfx == '!') is_double = 1;
@@ -485,41 +596,44 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
         return;
     }
 
-    /* Line continuation: _ followed by optional spaces and newline */
-    if (c == '_') {
-        int save_pos = lex->pos;
-        next_char(lex); /* consume _ */
-        /* Check if only whitespace until newline */
-        while (peek_char(lex) == ' ' || peek_char(lex) == '\t')
-            next_char(lex);
-        if (peek_char(lex) == '\n' || peek_char(lex) == '\r') {
-            /* Line continuation — skip the newline and continue scanning */
-            if (peek_char(lex) == '\r') next_char(lex);
-            if (peek_char(lex) == '\n') next_char(lex);
-            lex->line++;
-            scan_token_raw(lex, tok); return; /* recurse to get next real token */
-        }
-        /* Not a continuation — restore and fall through to identifier */
-        lex->pos = save_pos;
+    /* Line continuation: a _ that begins no name */
+    if (c == '_' && !lx_isalnum(lex->src[lex->pos + 1]) && lex->src[lex->pos + 1] != '_') {
+        continuation(lex);
+        scan_token_raw(lex, tok);
+        return;
     }
 
     /* Identifier or keyword */
     if (lx_isalpha(c) || c == '_') {
-        int len = 0;
+        int len = 0, under = 0;
         char upper[256];
         /* (a dot inside a name is part of it: QuickBASIC's TWO.PI#, a
          * record's field the parser's to tell) */
         while (lx_isalnum(peek_char(lex)) || peek_char(lex) == '_' ||
-               (peek_char(lex) == '.' && (lx_isalnum(lex->src[lex->pos + 1]) || lex->src[lex->pos + 1] == '_'))) {
+               peek_char(lex) == '.') {
             char ch = next_char(lex);
+            if (ch == '_') under = 1;
             if (len < 255) {
                 tok->text[len] = ch;
                 upper[len] = lx_toupper(ch);
                 len++;
             }
         }
+        /* a _ last, and nothing but a comment after it: the line goes on */
+        if (under && len > 1 && len < 255 && tok->text[len - 1] == '_') {
+            const char *q = lex->src + lex->pos;
+            while (*q == ' ' || *q == '\t') q++;
+            if (*q == '\n' || *q == '\r' || *q == '\'') {
+                len--;
+                lex->pos--;             /* (the _ is the next token, a continuation) */
+                under = memchr(tok->text, '_', (size_t)len) != NULL;
+            }
+        }
         tok->text[len] = '\0';
         upper[len] = '\0';
+        if (len > 63) bad(lex, ERR_SYNTAX, "a name longer than 63 characters");
+        else if (len > 40) note(lex, "name", "%s is longer than 40 characters", upper);
+        if (under) note(lex, "name", "%.60s: no _ in QuickBASIC's names", upper);
 
         /* Check for type suffix */
         if (peek_char(lex) == '$' || peek_char(lex) == '%' ||
@@ -580,10 +694,13 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
                 tok->type = kw;
                 /* REM: skip rest of line */
                 if (kw == TOK_REM) {
+                    if (!statement_start(lex, first_token))
+                        note(lex, "end-of-statement", "%s right after another statement, no colon between", "REM");
                     metacommand(lex, 0);
                     while (peek_char(lex) && peek_char(lex) != '\n' && peek_char(lex) != '\r')
                         next_char(lex);
                     tok->type = TOK_EOL;
+                    tok->suffix = 'R';      /* (IF c THEN REM is a whole IF, IF c THEN ' is not) */
                 }
                 return;
             }
@@ -610,8 +727,8 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
         case '/': tok->type = TOK_SLASH; break;
         case '\\': tok->type = TOK_BACKSLASH; break;
         case '^': tok->type = TOK_CARET; break;
-        case '(': tok->type = TOK_LPAREN; break;
-        case ')': tok->type = TOK_RPAREN; break;
+        case '(': case '[': tok->type = TOK_LPAREN; break;      /* ([ and ] are ( and ) to QBasic) */
+        case ')': case ']': tok->type = TOK_RPAREN; break;
         case ',': tok->type = TOK_COMMA; break;
         case ';': tok->type = TOK_SEMICOLON; break;
         case ':': tok->type = TOK_COLON; break;
@@ -631,9 +748,14 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
             else tok->type = TOK_GT;
             break;
         default:
-            /* Unknown character — treat as EOL to skip */
-            tok->type = TOK_EOL;
+        {
+            char why[40];
+            snprintf(why, sizeof why, c > ' ' && c < 127 ? "Unexpected %c" : "Unexpected character %d",
+                     (unsigned char)c);
+            bad(lex, ERR_SYNTAX, why);
+            tok->type = TOK_BAD;
             break;
+        }
     }
     return;
 }
@@ -649,6 +771,7 @@ int lexer_data_item(lexer_t *lex, char *buf, int size, int *quoted) {
         while ((c = peek_char(lex)) && c != '"' && c != '\n' && c != '\r') {
             next_char(lex);
             if (n < size - 1) buf[n++] = c;
+            else bad(lex, ERR_SYNTAX, "a string longer than 255 characters");
         }
         if (peek_char(lex) == '"') next_char(lex);
         while (peek_char(lex) == ' ' || peek_char(lex) == '\t')
@@ -657,6 +780,7 @@ int lexer_data_item(lexer_t *lex, char *buf, int size, int *quoted) {
         while ((c = peek_char(lex)) && c != ',' && c != ':' && c != '\n' && c != '\r') {
             next_char(lex);
             if (n < size - 1) buf[n++] = c;
+            else bad(lex, ERR_SYNTAX, "a string longer than 255 characters");
         }
         while (n > 0 && (buf[n - 1] == ' ' || buf[n - 1] == '\t'))
             n--;

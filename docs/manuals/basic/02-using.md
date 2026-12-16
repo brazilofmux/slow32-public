@@ -176,7 +176,7 @@ PRINT "never"
 
 ```{.output}
 started
-Error: Label not defined
+Error in line 2: Label not defined
 ```
 
 **`s32bc`** examines the program as QBasic does when it loads one, and
@@ -263,9 +263,28 @@ standard input ends, `INPUT` is the error "Input past end of file".
 directory.
 
 **Errors.**  The message of an error that stops a program is on standard
-output, after what the program wrote.  It does not say the line; a
-program of numbered lines can write `ERL` in a handler (chapter 13), and
-`TRACE ON` shows the way to it.
+output, after what the program wrote, with the line of the statement it
+happened in.  That is the statement in a `SUB` or `FUNCTION`, not the
+one that called it:
+
+```{.basic .run status="1"}
+PRINT "half of it:"
+share 10, 0
+END
+
+SUB share (n, people)
+    PRINT n / people
+END SUB
+```
+
+```{.output}
+half of it:
+Error in line 6: Division by zero
+```
+
+The line is counted from 1 in the file, as the interpreter counts it
+above.  A handler has the number the program itself gives the line, in
+`ERL` (chapter 13), and `TRACE ON` shows the way to it.
 
 **The exit status** is 0 when a program ends, by `END`, `SYSTEM`, `STOP`
 or the end of its text, and 1 when an error stops it or the interpreter
@@ -294,6 +313,16 @@ A program has 16 MB for its strings and arrays.  An element of an array
 takes 16 bytes of it, whatever its type, and a string besides these its
 characters and a few bytes more.  An array of numbers can have
 about a million elements.
+
+The compilers' option `--heap-size SIZE`, before the program's name,
+gives a program another size: `512K`, `64M`, `1G`.
+
+```
+s32basic --heap-size 64M survey.bas
+```
+
+It is the executable that has the size, so it needs no option to run.
+The interpreter's own 16 MB cannot be changed.
 
 What does not fit is error 7, "Out of memory", which a program can
 handle like any other.  The string is then as it was, and the array is

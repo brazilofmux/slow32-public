@@ -117,7 +117,7 @@ static void bcrt_fail(error_t e) {
     if (e == ERR_STACK_OVERFLOW && bcrt_ptop) trap_handler = -1;
     if (bcrt_running && trap_handler >= 0 && !trap_active && eval_trappable(e))
         bcrt_trap(error_qb_code(e));
-    error_print(e, 0);
+    error_print(e, error_at);
     fflush(stdout);
     exit(program_failed);
 }
@@ -1145,6 +1145,12 @@ int bcrt_d2i(double d) {
 /* an error compiled code finds itself (Overflow, Division by zero) */
 void bcrt_err(int e) {
     bcrt_fail((error_t)e);
+}
+
+/* an error compiled code found itself: its number, and its line above it */
+void bcrt_err_at(int at) {
+    error_at = at >> 8;
+    bcrt_fail((error_t)(at & 255));
 }
 
 int bcrt_true(int lo, int hi, int t) {

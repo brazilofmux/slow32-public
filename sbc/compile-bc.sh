@@ -1,5 +1,5 @@
 #!/bin/bash
-# compile-bc.sh prog.bas [prog.s32x] -- a BASIC program through s32-bc:
+# compile-bc.sh [--heap-size SIZE] prog.bas [prog.s32x] -- a BASIC program through s32-bc:
 # its assembly, assembled, linked with bc_rt and the interpreter's own
 # objects (sbasic/build.sh makes them; nothing of the interpreter's main),
 # whose code computes and prints every value the way it does.
@@ -17,7 +17,13 @@ ASM="${S32_AS:-$ROOT/tools/assembler/slow32asm}"
 LD="${S32_LD:-$ROOT/tools/linker/s32-ld}"
 RT="${S32_RT:-$ROOT/runtime}"
 SB="$ROOT/sbasic/src"
-[ $# -ge 1 ] || { echo "usage: compile-bc.sh prog.bas [prog.s32x]" >&2; exit 2; }
+HEAP=16M
+if [ "${1:-}" = --heap-size ]; then
+    HEAP="${2:-}"
+    [[ "$HEAP" =~ ^[0-9]+[KMG]?$ ]] || { echo "compile-bc.sh: --heap-size takes a size, 512K, 64M or 1G" >&2; exit 2; }
+    shift 2
+fi
+[ $# -ge 1 ] || { echo "usage: compile-bc.sh [--heap-size SIZE] prog.bas [prog.s32x]" >&2; exit 2; }
 SRC="$1"
 BASE="$(basename "${SRC%.*}")"
 OUTX="${2:-${SRC%.*}.s32x}"
@@ -41,6 +47,6 @@ else
         [ "$(basename "$o")" = main.s32o ] || OBJS+=("$o")
     done
 fi
-"$LD" --mmio 64K --stack-size 1M --heap-size 16M -o "$OUTX" \
+"$LD" --mmio 64K --stack-size 1M --heap-size "$HEAP" -o "$OUTX" \
     "$RT/crt0.s32o" "$WORK/$BASE.s32o" "$BCRT" "${OBJS[@]}" \
     "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"

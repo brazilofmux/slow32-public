@@ -1,0 +1,7 @@
+s
+END
+a: PRINT 1
+SUB s
+GOTO a
+a: PRINT 2
+END SUB

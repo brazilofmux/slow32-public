@@ -1,7 +1,7 @@
 #!/bin/bash
 # s32bc -- compile QuickBASIC (.bas: what QBasic 1.1 loads) to a SLOW-32
 # executable inside slow32:basic, with s32-bc, the QuickBASIC compiler.
-#   s32bc prog.bas [out.s32x]
+#   s32bc [--heap-size SIZE] prog.bas [out.s32x]
 # s32-bc checks the program as QBasic would load it (a refusal says the
 # line and why), writes SLOW-32 assembly, and it links with bc_rt and the
 # interpreter's runtime (libsbasic.s32a), so it prints what the
@@ -14,9 +14,11 @@ export SBASIC_LIB=$X/libsbasic.s32a
 export S32_AS=/opt/slow32/bin/slow32asm
 export S32_LD=/opt/slow32/bin/s32-ld
 export S32_RT=/opt/slow32/lib
+opt=()
+if [ "${1:-}" = --heap-size ]; then opt=(--heap-size "${2:-}"); shift; [ $# -eq 0 ] || shift; fi
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then
-    echo "usage: s32bc prog.bas [out.s32x]" >&2
+    echo "usage: s32bc [--heap-size SIZE] prog.bas [out.s32x]" >&2
     exit 2
 fi
 b=$(basename "$1")
-exec bash $X/compile-bc.sh "$1" "${2:-./${b%.*}.s32x}"
+exec bash $X/compile-bc.sh "${opt[@]}" "$1" "${2:-./${b%.*}.s32x}"

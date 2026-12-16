@@ -28,6 +28,17 @@ Line numbers are optional and are labels; so are `name:` labels.
 take either.  `IF c THEN 60` and `ELSE 60` are jumps.  A single-line
 `IF` takes the rest of the line, colons and all.  `GO TO` and `GO SUB`
 may be spaced.  `STOP` and `SYSTEM` end a program run from a file.
+A line may have a number and then a `name:`.
+
+A `_` that begins no name continues its line, and the rest of that line
+is a comment.  `IF c THEN REM ...` is a whole single-line `IF`; `IF c
+THEN ' ...` begins a block.  `[` and `]` are `(` and `)`.  A character
+that is no token, a string literal longer than 255 characters and a name
+longer than 63 are refused when the program loads.  A `_` inside a name
+is an extension; names longer than 40 characters, or that are reserved
+words (`word_reserved`, src/lexer.c, each tried on QBasic), are what
+QBasic refuses: the interpreter and s32-sbc take them where they can,
+s32-bc does not.
 
 Block statements (`IF ... END IF`, `DO ... LOOP`, `WHILE ... WEND`,
 `SELECT CASE`, `SUB`, `FUNCTION`) nest as in QuickBASIC.  A `GOTO` may
@@ -99,12 +110,12 @@ Precedence, tightest first: `^` (left to right), negation, `*` `/`,
 ### Literals
 
 An integer literal is an INTEGER up to 32767, a LONG beyond (or with
-`&`).  `&H`, `&O` and `&B` literals up to `&HFFFF` are 16-bit INTEGERs
+`&`).  `&H`, `&O` (or `&` and octal digits) and `&B` literals up to `&HFFFF` are 16-bit INTEGERs
 (`&HFFFF` is -1), longer ones LONGs.  A literal with a point or an
 exponent is a SINGLE unless it has `#`, a `D` exponent, or more than 7
 mantissa digits counting leading zeros (`0.0000001` and `3.14159265`
 are DOUBLEs, `1234567.` a SINGLE).  A literal out of its type's range is
-an `Overflow` when the program loads.
+an `Overflow` when the program loads, `&H` without digits too.
 
 ## Output
 
@@ -166,6 +177,9 @@ found, ...) and the messages are its wording.  `ERL` is the last line
 number before the statement that failed, 0 in a program without line
 numbers.  `ON ERROR GOTO` traps in the main program; an error in a
 procedure comes out of its `CALL`.
+
+An error that stops the program is told with the line of the statement
+it happened in, the innermost (`error_at`, src/error.h), by all three.
 
 ## SUB and FUNCTION parameters
 

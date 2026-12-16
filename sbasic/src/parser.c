@@ -12,8 +12,22 @@ static stmt_t *parse_stmt(parser_t *p);
 static stmt_t *parse_print_file(parser_t *p);
 static stmt_t *parse_input_file(parser_t *p);
 
+lex_note_t *parser_notes;
+int parser_nnotes;
+
+/* what the lexer could not read, as the parser's error: the cause of
+ * whatever else is wrong there */
+static int lexer_error(parser_t *p) {
+    if (p->error == ERR_NONE && p->lex.err) {
+        p->error = (error_t)p->lex.err;
+        p->error_line = p->lex.err_line;
+        strcpy(p->error_detail, p->lex.err_detail);
+    }
+    return p->error != ERR_NONE;
+}
+
 static void parser_error(parser_t *p, error_t err) {
-    if (p->error == ERR_NONE) {
+    if (!lexer_error(p)) {
         p->error = err;
         p->error_line = lexer_peek(&p->lex)->line;
         p->error_detail[0] = '\0';
@@ -109,7 +123,7 @@ static void int_label(char *buf, int n) {
 }
 
 static void parser_error_detail(parser_t *p, error_t err, const char *detail) {
-    if (p->error == ERR_NONE) {
+    if (!lexer_error(p)) {
         p->error = err;
         p->error_line = lexer_peek(&p->lex)->line;
         strncpy(p->error_detail, detail, 127);
@@ -1005,7 +1019,8 @@ static stmt_t *parse_if(parser_t *p) {
     }
 
     /* Single-line form: not followed by EOL */
-    if (!lexer_check(&p->lex, TOK_EOL) && !lexer_check(&p->lex, TOK_EOF)) {
+    if ((!lexer_check(&p->lex, TOK_EOL) || lexer_peek(&p->lex)->suffix == 'R') &&
+        !lexer_check(&p->lex, TOK_EOF)) {
         stmt_t *then_body = parse_if_branch(p);
         stmt_t *else_body = NULL;
         if (lexer_check(&p->lex, TOK_ELSE)) {
@@ -1139,6 +1154,7 @@ static stmt_t *parse_do(parser_t *p) {
         if (p->error == ERR_NONE) { parser_error(p, ERR_DO_WITHOUT_LOOP); p->error_line = line; }
         expr_free(pre_cond); stmt_free(body); return NULL;
     }
+    int loop_line = lexer_peek(&p->lex)->line;
     lexer_skip(&p->lex); /* consume LOOP */
 
     expr_t *post_cond = NULL;
@@ -1160,7 +1176,9 @@ static stmt_t *parse_do(parser_t *p) {
         }
     }
 
-    return stmt_do_loop(pre_cond, pre_until, post_cond, post_until, body, line);
+    stmt_t *s = stmt_do_loop(pre_cond, pre_until, post_cond, post_until, body, line);
+    if (s) s->do_loop.loop_line = loop_line;
+    return s;
 }
 
 static stmt_t *parse_select(parser_t *p) {
@@ -1175,7 +1193,7 @@ static stmt_t *parse_select(parser_t *p) {
     case_clause_t **tail = &clauses;
 
     while (1) {
-        skip_eol(p);
+        do skip_eol(p); while (lexer_match(&p->lex, TOK_COLON));
         if (lexer_check(&p->lex, TOK_EOF)) {
             p->unended = 1;
             block_unended(p, line, "SELECT without END SELECT");
@@ -2773,6 +2791,10 @@ static stmt_t *parse_stmt_in(parser_t *p) {
         return ls;
     }
     /* Line number at start of statement → label only (body parsed by caller) */
+    if (tok->type == TOK_INTEGER_LIT && !tok->first) {
+        parser_error_detail(p, ERR_UNEXPECTED_TOKEN, "Unexpected integer");
+        return NULL;
+    }
     if (tok->type == TOK_INTEGER_LIT) {
         char label_name[64];
         int_label(label_name, tok->ival);
@@ -3420,6 +3442,8 @@ static stmt_t *parse_stmt_in(parser_t *p) {
             return stmt_alloc(STMT_REM, tok->line);
 
         case TOK_IDENT: {
+            int numbered = p->lex.prev_first &&
+                           (p->lex.prev == TOK_INTEGER_LIT || p->lex.prev == TOK_DOUBLE_LIT);
             token_t var = lexer_next(&p->lex);
             /* WINDOW [[SCREEN] (x1, y1)-(x2, y2)] (not a keyword: before name(...)) */
             if (strcmp(var.text, "WINDOW") == 0 && (at_stmt_end(p) || lexer_check(&p->lex, TOK_SCREEN) ||
@@ -3429,9 +3453,12 @@ static stmt_t *parse_stmt_in(parser_t *p) {
             if (lexer_check(&p->lex, TOK_EQ) || lexer_check(&p->lex, TOK_DOT) ||
                 lexer_check(&p->lex, TOK_LPAREN))
                 return parse_assignment(p, &var);
-            /* Label: ident: at the start of a line (elsewhere a SUB
-             * called with no arguments, the : between statements) */
-            if (var.first && lexer_check(&p->lex, TOK_COLON)) {
+            /* Label: ident: at the start of a line or after its number
+             * (elsewhere a SUB called with no arguments, the : between
+             * statements), and no word of the language: STOP: */
+            if ((var.first || numbered) && lexer_check(&p->lex, TOK_COLON) && !word_reserved(var.text)) {
+                if (var.suffix && var.suffix != '!')
+                    parser_error_detail(p, ERR_UNEXPECTED_TOKEN, "a type character on a label");
                 lexer_skip(&p->lex);
                 return stmt_label(var.text, var.line);
             }
@@ -3443,6 +3470,8 @@ static stmt_t *parse_stmt_in(parser_t *p) {
              * run; a program run from a file prints nothing (TRACE ON does) */
             if ((strcmp(var.text, "TRON") == 0 || strcmp(var.text, "TROFF") == 0) && at_stmt_end(p))
                 return stmt_alloc(STMT_REM, var.line);
+            if (strcmp(var.text, "RESET") == 0 && at_stmt_end(p))      /* (CLOSE, every file) */
+                return stmt_close(NULL, var.line);
             /* OPTION BASE */
             if (strcmp(var.text, "OPTION") == 0)
                 return parse_option(p, var.line);
@@ -3856,8 +3885,13 @@ stmt_t *parser_parse(parser_t *p) {
         }
         stmt_append(&head, &tail, s);
     }
+    if (lexer_error(p)) { stmt_free(head); return NULL; }
     static_procs(&head);
     if (p->wide_calls) wide_check(p, head);
+    free(parser_notes);
+    parser_notes = p->lex.notes;
+    parser_nnotes = p->lex.nnotes;
+    p->lex.notes = NULL;
     return head;
 }
 
@@ -3872,6 +3906,7 @@ stmt_t *parser_parse_line(parser_t *p) {
         if (s) stmt_append(&head, &tail, s);
         if (!lexer_match(&p->lex, TOK_COLON)) break;
     }
+    if (lexer_error(p)) { stmt_free(head); return NULL; }
     return head;
 }
 

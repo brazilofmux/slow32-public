@@ -79,7 +79,7 @@ for f in "${files[@]}"; do
         # the interpreter refuses it too: a parse error, or the same error
         # before running a line (FOR without NEXT is found by lowering)
         if [ $irc -ne 124 ] && { head -c 13 "$W/i.out" | grep -q '^Error in line' ||
-             [ "$(tr -d '\n' < "$W/i.out")" = "Error: ${msg##*: }" ]; }; then
+             [ "$(tr -d '\n' < "$W/i.out" | sed 's/^Error in line [0-9]*:/Error:/')" = "Error: ${msg##*: }" ]; }; then
             reject=$((reject + 1))
         else
             echo "$name NOCOMPILE $msg"

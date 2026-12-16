@@ -89,9 +89,37 @@ static void carg(int v, int tag) {
     h_ncarg = h_ncarg + 1;
 }
 
+/* The line of the statement being lowered, for an error's message, and
+ * the one the current block has stored in error_at (the interpreter's),
+ * 0 unknown: stored before a call that may fail, once a line and block. */
+static int bc_at, bc_at_set;
+
+/* the run time's calls that cannot fail and leave error_at alone */
+static int cannot_fail(const char *name) {
+    static const char *const names[] = {
+        "bcrt_ref", "bcrt_unref", "bcrt_vref", "bcrt_vunref", "bcrt_record_unref", "bcrt_type",
+        "bcrt_type_ran", "bcrt_true", "bcrt_strlen", "bcrt_scmp", "bcrt_print_int", "bcrt_print_str",
+        "bcrt_print_comma", "bcrt_print_nl", "bcrt_cursor_row", "bcrt_cursor_col", "bcrt_leave",
+        "bcrt_start", "bcrt_end", "bcrt_err_at",
+    };
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++)
+        if (strcmp(names[i], name) == 0) return 1;
+    return 0;
+}
+
+static void store_at(void) {
+    if (bc_at == bc_at_set) return;
+    hi_emit(HI_STORE, TY_INT, hi_emit(HI_GADDR, TY_INT, -1, -1, 0, "error_at"),
+            hi_emit(HI_ICONST, TY_INT, -1, -1, bc_at, NULL), 0, NULL);
+    bc_at_set = bc_at;
+}
+
 /* a call; its result's hi word in *hi when it is a double (hi != NULL) */
 static int call_end(int cb, int nwords, const char *name, int *hi) {
-    int r = hi_emit(HI_CALL, TY_INT, -1, -1, nwords, (char *)name);
+    int r, proc = strncmp(name, "bcp_", 4) == 0;
+    if (proc || (strncmp(name, "bcrt_", 5) == 0 && !cannot_fail(name))) store_at();
+    if (proc || strcmp(name, "bcrt_event_poll") == 0) bc_at_set = 0;    /* (it has its own) */
+    r = hi_emit(HI_CALL, TY_INT, -1, -1, nwords, (char *)name);
     h_cbase[r] = cb;
     if (hi) *hi = hi_emit(HI_CALLHI, TY_INT, r, -1, 0, NULL);
     return r;
@@ -101,6 +129,7 @@ static int new_blk(void) { return hir_new_block(); }
 
 static void begin_blk(int b) {
     hl_switch_block(b);
+    bc_at_set = 0;
     bc_live = 1;
 }
 
@@ -410,13 +439,20 @@ static bv_t typed(bv_t r, int st) {
 
 /* --- run-time errors: one block each, the program's end -------------- */
 
-#define BC_FAILS 32             /* (the kinds of run-time error one function can check for) */
-static int bc_fail_err[BC_FAILS], bc_fail_blk[BC_FAILS], bc_nfail;
+/* (one of each error and line: the number, its line above it, is the
+ * call's argument, so a check that passes costs nothing for the line) */
+static int *bc_fail_err, *bc_fail_blk, bc_nfail, bc_capfail;
 
 static int fail_blk(int err) {
-    for (int i = 0; i < bc_nfail; i++)
+    err |= bc_at << 8;
+    for (int i = bc_nfail - 1; i >= 0 && i >= bc_nfail - 32; i--)
         if (bc_fail_err[i] == err) return bc_fail_blk[i];
-    if (bc_nfail == BC_FAILS) { fprintf(stderr, "s32-bc: internal: too many kinds of error\n"); exit(1); }
+    if (bc_nfail == bc_capfail) {
+        bc_capfail = bc_capfail ? bc_capfail * 2 : 64;
+        bc_fail_err = realloc(bc_fail_err, (size_t)bc_capfail * sizeof(int));
+        bc_fail_blk = realloc(bc_fail_blk, (size_t)bc_capfail * sizeof(int));
+        if (!bc_fail_err || !bc_fail_blk) { fprintf(stderr, "s32-bc: out of memory\n"); exit(1); }
+    }
     bc_fail_err[bc_nfail] = err;
     bc_fail_blk[bc_nfail] = new_blk();
     return bc_fail_blk[bc_nfail++];
@@ -431,15 +467,19 @@ static void guard(int ok, int err) {
 }
 
 static void fail_blocks(void) {
+    int out = bc_nfail ? new_blk() : 0;
     for (int i = 0; i < bc_nfail; i++) {
         int cb;
         begin_blk(bc_fail_blk[i]);
         cb = h_ncarg;
         carg(iconst(bc_fail_err[i]), 0);
-        call_end(cb, 1, "bcrt_err", NULL);
-        hi_emit(HI_RET, TY_INT, iconst(0), -1, 0, NULL);
-        bc_live = 0;
+        call_end(cb, 1, "bcrt_err_at", NULL);
+        goto_blk(out);
     }
+    if (!bc_nfail) return;
+    begin_blk(out);             /* (not reached: the call does not return) */
+    hi_emit(HI_RET, TY_INT, iconst(0), -1, 0, NULL);
+    bc_live = 0;
 }
 
 static int bin(int op, int a, int b) { return hi_emit(op, TY_INT, a, b, 0, NULL); }
@@ -2037,6 +2077,7 @@ static void on_branch(stmt_t *s, int is_gosub) {
 static void ret_dispatch(void) {
     int k, ok, bt, bd;
     if (bc_ret_blk < 0) return;
+    bc_at = 0;                  /* (each RETURN stored its line) */
     begin_blk(bc_ret_blk);
     k = call_end(h_ncarg, 0, "bcrt_return", NULL);
     bt = new_blk();
@@ -3012,7 +3053,9 @@ static void hoist_dims(stmt_t *s) {
                     if (!bc_statics) { fprintf(stderr, "s32-bc: out of memory\n"); exit(1); }
                 }
                 bc_statics[bc_nstatics++] = s;
+                bc_at = s->line;
                 bc_dim(s, 1, bc_base);
+                bc_at = 0;
             }
         }
         switch (s->type) {
@@ -3699,6 +3742,7 @@ static void bc_swap(stmt_t *s) {
 
 static void bc_stmt(stmt_t *s) {
     if (!bc_live && s->type != STMT_LABEL) dead_blk();
+    bc_at = s->line;
     switch (s->type) {          /* (lower.c's OP_STMT: every other statement is one op) */
     case STMT_LABEL: case STMT_REM: case STMT_SUB_DEF: case STMT_FUNC_DEF: case STMT_IF:
     case STMT_FOR: case STMT_NEXT: case STMT_WHILE: case STMT_DO_LOOP: case STMT_SELECT:
@@ -3859,6 +3903,7 @@ static void bc_stmt(stmt_t *s) {
             break;
         }
         if (bc_ret_blk < 0) bc_ret_blk = new_blk();
+        store_at();
         goto_blk(bc_ret_blk);
         break;
     case STMT_DRAW: {           /* DRAW s$ (eval_draw) */
@@ -4009,6 +4054,7 @@ static void bc_stmt(stmt_t *s) {
         loop_push(EXIT_DO, bx);
         bc_stmts(s->do_loop.body);
         bc_nloops--;
+        bc_at = s->do_loop.loop_line;
         if (s->do_loop.post_cond) {
             op_block();
             c = cond(s->do_loop.post_cond);
@@ -4654,6 +4700,7 @@ static void func_begin(void) {
     bc_nrets = 0;
     bc_ret_blk = -1;
     bc_nfail = 0;
+    bc_at = 0;
     bc_nloops = 0;
     bc_nforslots = 0;
     bc_nscope = bc_scope0 = 0;

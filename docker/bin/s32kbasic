@@ -4,7 +4,7 @@
 # all SLOW-32 programs on the emulator, and no LLVM and no host compiler
 # anywhere.  (s32basic in slow32:basic is the same two compilers as host
 # programs.)
-#   s32kbasic [--qb | --any] prog.bas [out.s32x]
+#   s32kbasic [--qb | --any] [--heap-size SIZE] prog.bas [out.s32x]
 #   s32-bc, the QuickBASIC compiler, is tried first: a program QBasic would
 #   load goes straight to assembly.  A program it refuses goes to s32-sbc,
 #   the SLOW BASIC compiler, which takes anything the interpreter runs, by
@@ -17,12 +17,18 @@ EMU="${EMU:-slow32-dbt}"
 SH=$KIT/selfhost
 B=$KIT/basic
 mode=auto
-case "${1:-}" in
-    --qb) mode=qb; shift ;;
-    --any) mode=any; shift ;;
-esac
+heap=16M
+while :; do
+    case "${1:-}" in
+        --qb) mode=qb; shift ;;
+        --any) mode=any; shift ;;
+        --heap-size) heap="${2:-}"; shift; [ $# -eq 0 ] || shift ;;
+        *) break ;;
+    esac
+done
+[[ "$heap" =~ ^[0-9]+[KMG]?$ ]] || { echo "s32kbasic: --heap-size takes a size, 512K, 64M or 1G" >&2; exit 2; }
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then
-    echo "usage: s32kbasic [--qb | --any] prog.bas [out.s32x]" >&2
+    echo "usage: s32kbasic [--qb | --any] [--heap-size SIZE] prog.bas [out.s32x]" >&2
     exit 2
 fi
 src=$1
@@ -34,7 +40,7 @@ trap 'rm -rf "${W:?}"' EXIT
 # the tools narrate on stdout and stderr: kept for a failure
 as_ld() {  # as_ld the-program's-other-objects...
     "$EMU" "$KIT/s32-as.s32x" "$W/$b.s" "$W/$b.s32o" >"$W/log" 2>&1 || { cat "$W/log" >&2; exit 1; }
-    "$EMU" "$KIT/s32-ld.s32x" -o "$out" --mmio 64K --stack-size 1M --heap-size 16M \
+    "$EMU" "$KIT/s32-ld.s32x" -o "$out" --mmio 64K --stack-size 1M --heap-size "$heap" \
         "$SH/crt0.s32o" "$W/$b.s32o" "$@" "$B/libsbasic.s32a" "$SH/libm.s32a" "$SH/libc.s32a" >"$W/log" 2>&1 ||
         { cat "$W/log" >&2; exit 1; }
 }

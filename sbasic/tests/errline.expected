@@ -1,0 +1,10 @@
+trapped 11 
+on
+try 0 
+try 1 
+past the end:
+ 1 
+ 2 
+ 3 
+ 4 
+Error in line 28: Subscript out of range

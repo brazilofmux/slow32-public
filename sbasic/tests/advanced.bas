@@ -4,30 +4,30 @@ REM ON GOTO
 x% = 2
 ON x% GOTO lab1, lab2, lab3
 PRINT "Fell through"
-GOTO done_ongoto
+GOTO doneongoto
 lab1:
 PRINT "Branch 1"
-GOTO done_ongoto
+GOTO doneongoto
 lab2:
 PRINT "Branch 2"
-GOTO done_ongoto
+GOTO doneongoto
 lab3:
 PRINT "Branch 3"
-GOTO done_ongoto
-done_ongoto:
+GOTO doneongoto
+doneongoto:
 
 REM ON GOSUB
 x% = 1
 ON x% GOSUB sub1, sub2
 PRINT "After ON GOSUB"
-GOTO done_ongosub
+GOTO doneongosub
 sub1:
 PRINT "Subroutine 1"
 RETURN
 sub2:
 PRINT "Subroutine 2"
 RETURN
-done_ongosub:
+doneongosub:
 
 REM ON GOTO with out-of-range (should just continue)
 x% = 5

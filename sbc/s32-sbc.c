@@ -1439,7 +1439,7 @@ static void emit_native_proc(FILE *out, int j, const stmt_t *def, const code_t *
         const op_t *op = &c->ops[k];
         const stmt_t *s = op->s;
         char x[32], y[32], z[32];
-        fprintf(b, "NL%d:;\n", k);
+        fprintf(b, "NL%d:;\n    at = %d;\n", k, c->ops[k].line);
         switch (op->kind) {
             case OP_JUMP:
                 fprintf(b, "    "); nat_goto(b, c, op->target); fprintf(b, "\n");
@@ -1516,7 +1516,7 @@ static void emit_native_proc(FILE *out, int j, const stmt_t *def, const code_t *
         }
     }
     fclose(b);
-    fprintf(out, "static error_t NF%d(value_t **p, value_t *ret) {\n    error_t err = eval_enter();\n", j);
+    fprintf(out, "static error_t NF%d(value_t **p, value_t *ret) {\n    error_t err = eval_enter();\n    int at = 0;\n", j);
     fprintf(out, "    if (err != ERR_NONE) return err;\n");
     for (int i = 0; i < nlnames && i < 256; i++) {
         int t = predict_name(lnames[i]);
@@ -1530,7 +1530,7 @@ static void emit_native_proc(FILE *out, int j, const stmt_t *def, const code_t *
     free(body);
     fprintf(out, "done:\n");
     if (def->type == STMT_FUNC_DEF) fprintf(out, "    *ret = L0;\n");
-    fprintf(out, "    eval_leave();\n    return ERR_NONE;\nfail:\n    eval_leave();\n    return err;\n}\n\n");
+    fprintf(out, "    eval_leave();\n    return ERR_NONE;\nfail:\n    if (!error_at) error_at = at;\n    eval_leave();\n    return err;\n}\n\n");
     nat_local = 0;
 }
 

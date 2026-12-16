@@ -75,6 +75,7 @@ typedef enum {
 
     /* Control */
     TOK_EOL,            /* end of line */
+    TOK_BAD,        /* what is no token: lexer_t's err says why */
     TOK_EOF,            /* end of input */
 } token_type_t;
 
@@ -94,6 +95,12 @@ typedef struct {
 } token_t;
 
 typedef struct {
+    int line;
+    const char *code;   /* strict.h's finding */
+    char detail[80];
+} lex_note_t;
+
+typedef struct {
     const char *src;    /* source text */
     int pos;            /* current position */
     int line;           /* current line number */
@@ -104,7 +111,16 @@ typedef struct {
     int prev_first;
     int own_split;      /* the program has a SUB SPLIT: the word is its */
     int dynamic;        /* '$DYNAMIC seen, and no '$STATIC since */
+    int err;            /* the first thing in the text that is no token, an error_t */
+    int err_line;
+    char err_detail[64];
+    int nnotes;         /* what QBasic refuses and these tokens do not show (strict.c) */
+    int capnotes;
+    lex_note_t *notes;
 } lexer_t;
+
+/* is name, its type character last if it has one, a word QBasic keeps */
+int word_reserved(const char *name);
 
 /* Initialize lexer with source text */
 void lexer_init(lexer_t *lex, const char *src, int start_line);

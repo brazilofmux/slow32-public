@@ -47,7 +47,7 @@ void eval_chain_go(void) {
     error_t err;
     eval_chain_parser = chain_parse;
     err = eval_chain_run();
-    if (err != ERR_NONE && err != ERR_EXIT) error_print(err, 0);
+    if (err != ERR_NONE && err != ERR_EXIT) error_print(err, error_at);
     fflush(stdout);
     exit(program_failed);
 }

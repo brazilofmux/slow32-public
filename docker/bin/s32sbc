@@ -1,7 +1,7 @@
 #!/bin/bash
 # s32sbc -- compile SLOW BASIC (.bas) to a SLOW-32 executable inside
 # slow32:basic.
-#   s32sbc prog.bas [out.s32x]
+#   s32sbc [--heap-size SIZE] prog.bas [out.s32x]
 # s32-sbc turns the program into C, stage08 cc (cc.s32x, on the emulator)
 # compiles that C, and it links with the interpreter's runtime, built ahead
 # of time (libsbasic.s32a).  Then `s32run out.s32x`, or slow32-fast.
@@ -17,8 +17,10 @@ export S32_AS=/opt/slow32/bin/slow32asm
 export S32_LD=/opt/slow32/bin/s32-ld
 export S32_RT=/opt/slow32/lib
 export S32_RT_INCLUDE=/opt/slow32/include
+opt=()
+if [ "${1:-}" = --heap-size ]; then opt=(--heap-size "${2:-}"); shift; [ $# -eq 0 ] || shift; fi
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then
-    echo "usage: s32sbc prog.bas [out.s32x]" >&2
+    echo "usage: s32sbc [--heap-size SIZE] prog.bas [out.s32x]" >&2
     exit 2
 fi
 bas=$1
@@ -27,4 +29,4 @@ out=${2:-./${b%.*}.s32x}
 SBC_WORK=$(mktemp -d "${TMPDIR:-/tmp}/s32sbc.XXXXXX") || exit 1
 export SBC_WORK
 trap 'rm -rf "${SBC_WORK:?}"' EXIT
-bash $X/compile-bas.sh "$bas" "$out"
+bash $X/compile-bas.sh "${opt[@]}" "$bas" "$out"

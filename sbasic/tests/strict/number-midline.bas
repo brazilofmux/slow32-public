@@ -1,0 +1,1 @@
+PRINT 1: 10 PRINT 2

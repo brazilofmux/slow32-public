@@ -210,7 +210,7 @@ static void lower_stmt(lower_t *L, stmt_t *s) {
             lower_list(L, s->do_loop.body);
             if (s->do_loop.post_cond) {
                 /* back to the top while it holds */
-                int b = emit(L, OP_JFALSE, s, s->line);
+                int b = emit(L, OP_JFALSE, s, s->do_loop.loop_line);
                 c->ops[b].cond = s->do_loop.post_cond;
                 c->ops[b].invert = !s->do_loop.post_until;
                 c->ops[b].target = top;

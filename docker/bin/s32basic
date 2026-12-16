@@ -3,7 +3,7 @@
 # slow32:basic, by whichever compiler takes it: s32-bc (the QuickBASIC
 # compiler, tried first) or else s32-sbc (the SLOW BASIC compiler, which
 # takes anything the interpreter runs); it says which, and why.
-#   s32basic [--qb | --any] prog.bas [out.s32x]
+#   s32basic [--qb | --any] [--heap-size SIZE] prog.bas [out.s32x]
 #   --qb   s32-bc only (s32bc);  --any  s32-sbc only (s32sbc)
 X=/opt/slow32/basic
 export S32_BC=/opt/slow32/bin/s32-bc
@@ -19,9 +19,15 @@ export S32_LD=/opt/slow32/bin/s32-ld
 export S32_RT=/opt/slow32/lib
 export S32_RT_INCLUDE=/opt/slow32/include
 opt=()
-case "${1:-}" in --qb|--any) opt=("$1"); shift ;; esac
+while :; do
+    case "${1:-}" in
+        --qb|--any) opt+=("$1"); shift ;;
+        --heap-size) opt+=("$1" "${2:-}"); shift; [ $# -eq 0 ] || shift ;;
+        *) break ;;
+    esac
+done
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then
-    echo "usage: s32basic [--qb | --any] prog.bas [out.s32x]" >&2
+    echo "usage: s32basic [--qb | --any] [--heap-size SIZE] prog.bas [out.s32x]" >&2
     exit 2
 fi
 b=$(basename "$1")

@@ -49,4 +49,8 @@ stmt_t *parser_parse_line(parser_t *p);
 /* Check if the most recent parse had an error */
 int parser_had_error(parser_t *p);
 
+/* the lexer's notes of the program last read, for strict_check */
+extern lex_note_t *parser_notes;
+extern int parser_nnotes;
+
 #endif

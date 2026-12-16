@@ -41,23 +41,23 @@ READ x, y, z
 PRINT x; " "; y; " "; z
 
 REM RESTORE to named labels
-start_data:
+startdata:
 DATA 1, 2, 3
-more_data:
+moredata:
 DATA 4, 5, 6
 
-RESTORE start_data
+RESTORE startdata
 READ a, b, c
 PRINT a; " "; b; " "; c
 
-RESTORE more_data
+RESTORE moredata
 READ a, b, c
 PRINT a; " "; b; " "; c
 
 REM READ into loop (via temp variable)
-loop_data:
+loopdata:
 DATA 5, 10, 15, 20, 25
-RESTORE loop_data
+RESTORE loopdata
 DIM vals(4)
 FOR i% = 0 TO 4
   READ tmp

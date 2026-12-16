@@ -92,7 +92,7 @@ static void cmd_run(void) {
     eval_chain_parser = chain_parse;
     error_t err = eval_program(global_env, program);
     if (err != ERR_NONE && err != ERR_EXIT)
-        error_print(err, 0);
+        error_print(err, error_at);
 
     stmt_free(program);
     free(text);
@@ -272,8 +272,7 @@ static int load_and_run_stdin(void) {
         }
 
         /* Otherwise add as program line (processing $INCLUDE directives) */
-        if (*trimmed != '\0')
-            program_add_line_with_includes(trimmed, 0);
+        program_add_line_with_includes(trimmed, 0);     /* (a blank one counts, as in a file) */
     }
     return 0;
 }

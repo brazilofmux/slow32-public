@@ -129,13 +129,16 @@ static const struct { int code; const char *text; } other_messages[] = {
  * its error's message, or "Unprintable error" */
 int error_raised_code;
 
-int program_failed;
+int program_failed, error_at;
+
+int error_is_real(error_t err) {
+    return err != ERR_NONE && err != ERR_EXIT && err != ERR_RESUME_LABEL &&
+           !(err >= ERR_EXIT_FOR && err <= ERR_RETURN);
+}
 
 void error_print(error_t err, int line) {
     const char *m;
-    if (err == ERR_NONE || err == ERR_EXIT ||
-        (err >= ERR_EXIT_FOR && err <= ERR_RETURN))
-        return;
+    if (!error_is_real(err)) return;
     program_failed = 1;
     m = error_message(err);
     if (err == ERR_ON_ERROR_GOTO) {

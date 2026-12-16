@@ -302,6 +302,7 @@ typedef struct stmt {
             int pre_until;       /* 1=UNTIL (inverted), 0=WHILE */
             int post_until;
             struct stmt *body;
+            int loop_line;      /* its LOOP's */
         } do_loop;
 
         /* STMT_SELECT */

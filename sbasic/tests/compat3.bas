@@ -4,11 +4,11 @@
 ON ERROR GOTO handler
 ERROR 5
 PRINT "Should not reach"
-GOTO skip_handler
+GOTO skiphandler
 handler:
     PRINT "Error:"; ERR
-    RESUME skip_handler
-skip_handler:
+    RESUME skiphandler
+skiphandler:
 ON ERROR GOTO 0
 PRINT "After resume-label"
 
