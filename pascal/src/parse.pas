@@ -610,7 +610,7 @@ begin
             if (v < lo) or (v > hi) then error(53);
             for k := first to casetop do
                if (casev[k] = v) and not turbo then error(92);
-            if casetop = casemax then error(57);
+            if casetop = casemax then error(133);
             casetop := casetop + 1;
             casev[casetop] := v;
             done := sy <> scomma;
@@ -2157,8 +2157,8 @@ end;
 
 procedure call;
 var
-   save, mark, n, p, t, v, at: integer;
-   a, rt, vt, st: item;
+   save, mark, n, p, t, v, at, inmem: integer;
+   a, rt, vt, st, mem: item;
    done, str, via, isself: boolean;
 begin
    { a call through a procedural variable: its code address is in a
@@ -2177,6 +2177,7 @@ begin
    if str then gstrresult(rt);
    gspill(save, mark);
    n := 0;
+   inmem := 0;
    if isself then begin
       gselfarg(st);
       n := 1
@@ -2275,7 +2276,11 @@ begin
          end;
          n := n + 1;
          done := sy <> scomma;
-         if not done then getsym
+         if not done then begin
+            getsym;
+            { many arguments: the first of them wait in storage }
+            if gtight then gargstore(mem, inmem, syms[s].nw)
+         end
       until done;
       if sy <> srparen then error(56);
       getsym
@@ -2283,6 +2288,7 @@ begin
    if n <> syms[s].npar then error(35);
    { a string function's result: the temporary's address, last }
    if str then gstrarg(rt);
+   if inmem > 0 then gargstored(mem, inmem);
    if via then
       gcallind(vt, save, mark)
    else if syms[s].isformal then
@@ -3197,7 +3203,12 @@ procedure expression;
 var
    op: symbol;
    y: item;
+   save, at: integer;
+   tight: boolean;
 begin
+   { few registers left: those in use wait on the stack meanwhile }
+   tight := gtight;
+   if tight then gspill(save, at);
    simpleexpr(x);
    if sy in [seql, sneq, slss, sleq, sgtr, sgeq, sin] then begin
       op := sy;
@@ -3205,7 +3216,8 @@ begin
       leftop(op, x);
       simpleexpr(y);
       binary(op, x, y)
-   end
+   end;
+   if tight then gunspill(x, save, at)
 end;
 
 { a boolean expression, loaded, with its set temporaries released }
@@ -4548,7 +4560,7 @@ begin
                end else begin
                   for i := first to casetop do
                      if casev[i] = v then error(57);
-                  if casetop = casemax then error(57);
+                  if casetop = casemax then error(133);
                   casetop := casetop + 1;
                   casev[casetop] := v;
                   gcasetest(x.r, v, lhit)

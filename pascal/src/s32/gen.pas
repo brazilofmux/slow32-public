@@ -1814,17 +1814,112 @@ begin
    end
 end;
 
+{ more than half of the expression registers are in use }
+function gtight: boolean;
+begin
+   gtight := rh > 8
+end;
+
+{ what gspill pushed, at depth mark, back into its registers, and the
+  value or address x holds above them }
+procedure gunspill(var x: item; save, mark: integer);
+var
+   i, p, pads: integer;
+   pair, one: boolean;
+begin
+   pair := false;
+   one := (x.mode = mreg) or (x.mode = mind);
+   if one then one := x.r >= rfirst;
+   if one and (x.mode = mreg) and (x.typ > 0) then pair := isreal(x);
+   if one then emitr('add     ', 3, x.r, 0);
+   if pair then emitr('add     ', 4, x.r + 1, 0);
+   pads := save div 64;
+   save := save mod 64;
+   for i := 0 to save - 1 do begin
+      memop(true, 'ldw     ', rfirst + i, 29, depth - mark + 4 * i);
+      ispad[i] := odd(pads);
+      pads := pads div 2
+   end;
+   rh := save;
+   if one then begin
+      if pair then p := getpair else p := getreg;
+      emitr('add     ', p, 3, 0);
+      if pair then emitr('add     ', p + 1, 4, 0);
+      x.r := p
+   end
+end;
+
+{ the argument words in registers stored in the temporary t, made for
+  nw words the first time, after the n there.  An even number goes, so
+  that a double's pair still starts at an even register }
+procedure gargstore(var t: item; var n: integer; nw: integer);
+var
+   i, k: integer;
+begin
+   if n = 0 then gtempn(t, 4 * nw);
+   k := rh div 2 * 2;
+   for i := 0 to k - 1 do
+      memop(false, 'stw     ', rfirst + i, 29,
+            depth - t.adr + 4 * (n + i));
+   n := n + k;
+   if rh > k then begin
+      emitr('add     ', rfirst, rfirst + k, 0);
+      ispad[0] := false
+   end;
+   rh := rh - k
+end;
+
+{ the next call's first n argument words are in t }
+procedure gargstored(var t: item; n: integer);
+begin
+   argmem := n;
+   argadr := t.adr
+end;
+
+{ the arguments of a call when the first of them are in storage }
+procedure gargsmem;
+var
+   i, n, more: integer;
+begin
+   n := argmem + rh;
+   more := 0;
+   if n > nargreg then more := 4 * (n - nargreg);
+   { r1 and r2 may hold the code's address and the static link }
+   loadimm(10, depth - argadr);
+   emitr('add     ', 10, 10, 29);
+   if more > 0 then begin
+      loadimm(3, -more);
+      emitr('add     ', 29, 29, 3)
+   end;
+   for i := nargreg to n - 1 do
+      if i < argmem then begin
+         emitld('ldw     ', 3, 10, 4 * i);
+         emitst('stw     ', 29, 4 * (i - nargreg), 3)
+      end else
+         emitst('stw     ', 29, 4 * (i - nargreg),
+                rfirst + i - argmem);
+   { r10, the address, last }
+   for i := 0 to nargreg - 1 do
+      if i < argmem then emitld('ldw     ', 3 + i, 10, 4 * i)
+      else if i < n then
+         emitr('add     ', 3 + i, rfirst + i - argmem, 0);
+   argmem := 0
+end;
+
 { move the argument words, r11 up, into place for a call }
 procedure gargs;
 var
    i: integer;
 begin
+   if argmem > 0 then gargsmem
+   else begin
    for i := 0 to rh - 1 do
       if i < nargreg then emitr('add     ', 3 + i, rfirst + i, 0);
    if rh > nargreg then begin
       addimm(29, 29, -4 * (rh - nargreg));
       for i := nargreg to rh - 1 do
          emitst('stw     ', 29, 4 * (i - nargreg), rfirst + i)
+   end
    end
 end;
 
@@ -1834,9 +1929,16 @@ procedure gaftercall(n, save, mark: integer);
 var
    i, pads: integer;
 begin
-   if n > nargreg then addimm(29, 29, 4 * (n - nargreg));
+   { not addimm for a large step: its scratch, r1, has the result }
+   i := depth - mark;
+   depth := mark;
+   if n > nargreg then i := i + 4 * (n - nargreg);
+   if fits12(i) then addimm(29, 29, i)
+   else begin
+      loadimm(3, i);
+      emitr('add     ', 29, 29, 3)
+   end;
    rh := 0;
-   grelease(mark);
    pads := save div 64;
    save := save mod 64;
    if save > 0 then begin
@@ -1877,7 +1979,7 @@ procedure gcall(s, body, save, mark: integer);
 var
    n: integer;
 begin
-   n := rh;
+   n := rh + argmem;
    gstatlink(body);
    gargs;
    wop('jal     ');
@@ -2186,6 +2288,7 @@ begin
    labcnt := 0;
    pc := 0;
    depth := 0;
+   argmem := 0;
    curdyn := 0;
    stdlab[1] := 0;
    stdlab[2] := 0;
@@ -3526,7 +3629,7 @@ procedure gcallformal(l, adr, save, mark: integer);
 var
    n: integer;
 begin
-   n := rh;
+   n := rh + argmem;
    gslot(l, adr);
    emitld('ldw     ', 1, 2, 0);
    emitld('ldw     ', 2, 2, 4);
@@ -3570,8 +3673,8 @@ procedure gcallind(var t: item; save, mark: integer);
 var
    n: integer;
 begin
-   n := rh;
-   emitld('ldw     ', 1, 29, depth - t.adr);
+   n := rh + argmem;
+   memop(true, 'ldw     ', 1, 29, depth - t.adr);
    emitr('add     ', 2, 30, 0);
    gargs;
    emiti('jalr    ', 31, 1, 0);

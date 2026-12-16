@@ -9,6 +9,9 @@
    depth: integer;     { bytes pushed on the stack since the statement
                          began: spills, arguments past the eighth, set
                          temporaries }
+   argmem: integer;    { argument words of the call about to be made
+                         that wait in storage, the first ones, or 0 }
+   argadr: integer;    { and the depth of their temporary }
    curframe: integer;  { the frame size of the block whose body is being
                          compiled: a label resets the stack pointer from
                          it }

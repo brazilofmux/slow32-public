@@ -53,8 +53,8 @@ begin
    47: write(output, 'forward procedure has no body');
    48: write(output, 'blocks nested too deeply');
    49: write(output, 'too many types');
-   50: write(output, 'too many parameters');
-   51: write(output, 'too many characters in identifiers');
+   50: write(output, 'too many parameters or units');
+   51: write(output, 'too many characters in names and constants');
    52: write(output, 'control variable must be local to the block');
    53: write(output, 'value out of range');
    54: write(output, 'cannot be assigned to');
@@ -148,7 +148,8 @@ begin
   129: write(output, 'too many include files');
   130: write(output, 'a constructor cannot be virtual');
   131: write(output, 'not for a text file');
-  132: write(output, 'Turbo''s files have no buffer, get or put')
+  132: write(output, 'Turbo''s files have no buffer, get or put');
+   133: write(output, 'too many case constants')
    end
 end;
 
