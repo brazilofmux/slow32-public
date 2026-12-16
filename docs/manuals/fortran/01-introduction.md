@@ -310,6 +310,6 @@ So where a standard leaves something to the processor, the layout of
 list-directed output above all, f77 does what gfortran does, so that
 the bytes agree.  Where gfortran departs from a standard, f77 does not
 follow it, and its tests hold f77 to the standard instead.  The places
-are few, all of them in `FORALL` and pointer assignment where gfortran
+are few, most of them in `FORALL` and pointer assignment where gfortran
 stores into an array that the same statement still reads; appendix B
 lists them.
