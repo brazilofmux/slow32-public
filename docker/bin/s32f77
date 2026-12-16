@@ -1,7 +1,7 @@
 #!/bin/bash
 # s32f77 -- Fortran (77, 90, 95; fixed or free form by the file's extension)
 # to a SLOW-32 executable inside slow32:fortran.
-#   s32f77 prog.f [more.f90 ...] [-o prog.s32x]
+#   s32f77 [--heap-size SIZE] prog.f [more.f90 ...] [-o prog.s32x]
 # Sources compile in the order given, so a module comes before what uses it;
 # its .mod is written in the current directory.  Runs the tree's
 # fortran/compile.sh against the /opt/slow32 install.  Then

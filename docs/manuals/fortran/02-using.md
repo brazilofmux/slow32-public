@@ -18,6 +18,9 @@ s32run temps.s32x
 here, unless `-o` names it, and prints its name.  `s32run` runs it on
 the fastest engine at hand, the translating one (`slow32-dbt`).
 
+`--heap-size SIZE` gives the program more room for `ALLOCATE`, or less:
+`s32f77 --heap-size 64M temps.f`.  It has 16 MB otherwise (section 2.6).
+
 In a tree of the project, `fortran/compile.sh` is the same command,
 and the engines are run by name:
 
@@ -252,7 +255,8 @@ and substring bounds are not checked: an element outside an array is
 storage that is not the array's, as it was on the machines Fortran
 began on.
 
-**Memory.**  A program has 16 MB of heap, for `ALLOCATE`, automatic
+**Memory.**  A program has 16 MB of heap, or what `--heap-size` gave
+it, for `ALLOCATE`, automatic
 arrays and the temporaries of array expressions, and 16 MB of stack,
 for the local variables of each call.  Large arrays of constant size
 are static, as large as the program declares them, and so is what is in

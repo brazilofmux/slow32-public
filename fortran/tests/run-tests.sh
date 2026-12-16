@@ -1268,6 +1268,19 @@ else
     printf "  %-24s%s\n" "math-libcalls:" "$leaked"
 fi
 
+# --heap-size: 40 MB of ALLOCATE needs more than the 16 MB a program has
+printf 'real, allocatable :: a(:)\nallocate (a(10000000), stat=i)\nprint *, i\nend\n' > "$W/heapsz.f90"
+for hs in "16M 5014" "64M 0"; do
+    set -- $hs
+    if (cd "$W" && S32_F77="$F77" S32_LIBF77="$LIBF77" S32_AS="$AS" S32_LD="$LD" S32_RT="$RT" \
+            "$FDIR/compile.sh" --heap-size "$1" heapsz.f90 -o heapsz.s32x) >"$W/heapsz.log" 2>&1 \
+       && "$EMU" "$W/heapsz.s32x" 2>/dev/null </dev/null | grep -q "^ *$2\$"; then
+        report "heap-size:$1" 0
+    else
+        report "heap-size:$1" 1
+    fi
+done
+
 echo
 echo "$PASS passed, $FAIL failed"
 [ -z "$SKIPPED" ] || echo "fortran: SKIPPED:$SKIPPED -- no host compiler / oracle for them here; this is not a full run"

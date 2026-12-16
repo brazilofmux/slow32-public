@@ -139,14 +139,13 @@ the large ones are there too.
 
 **The heap** holds what `ALLOCATE` makes, automatic arrays, the results
 of array-valued functions, the temporaries of array expressions, and
-strings whose length is not known in advance.  It is 16 MB.  All but the
-first are freed as soon as they are done with, and an `ALLOCATABLE`
+strings whose length is not known in advance.  It is 16 MB
+unless `--heap-size` says otherwise.  All but the first are freed as soon as they are done with, and an `ALLOCATABLE`
 array of a subprogram when it returns, unless it is saved.
 
-A program that needs more of the heap can be linked by hand, with
-`--heap-size` larger (section 2.3).  Often it is easier to give a large
-array a constant size in the main program or a module, where it is
-static.
+A program that needs more of the heap is compiled with `--heap-size`
+(section 2.1).  A large array of constant size in the main program or a
+module needs none: it is static.
 
 When the heap has no room, `ALLOCATE` sets `STAT=` and the program can
 do something else:
