@@ -143,8 +143,31 @@ begin
   124: write(output, 'Fail outside a constructor');
   125: write(output, 'units use each other');
   126: write(output, 'program parameter not declared as a variable');
-  127: write(output, 'heading does not match the one before')
+  127: write(output, 'heading does not match the one before');
+  128: write(output, 'include file not found');
+  129: write(output, 'too many include files')
    end
+end;
+
+{ an error is told at the symbol before }
+procedure atprev;
+begin
+   symline := prevline;
+   symfile := prevfile
+end;
+
+{ where an error is: its line, and the included file it is a line of }
+procedure writeline;
+var
+   k: integer;
+begin
+   write(output, 'p7: line ', symline:1);
+   if symfile > 0 then begin
+      write(output, ' of ');
+      for k := 1 to inclen[symfile] do
+         write(output, incpool[incat[symfile] + k])
+   end;
+   write(output, ': ')
 end;
 
 procedure error(n: integer);
@@ -155,10 +178,10 @@ begin
    { an operand of the wrong type is found after the symbol that follows
      it has been read, which may be on a later line }
    if n in [29, 30, 31, 35, 43, 44, 53, 75, 76, 83, 87, 88, 100, 116]
-   then symline := prevline;
-   write(output, 'p7: line ', symline:1, ': ');
+   then atprev;
+   writeline;
    message(n);
-   if n in [11, 113, 123, 125, 126] then begin
+   if n in [11, 113, 123, 125, 126, 128] then begin
       { which identifier }
       write(output, ': ');
       for k := 1 to idlen do write(output, idbuf[k])
@@ -171,7 +194,7 @@ end;
   of the wrong type }
 procedure overflow;
 begin
-   symline := prevline;
+   atprev;
    error(45)
 end;
 
@@ -246,6 +269,7 @@ procedure starttext(which: integer);
 begin
    curin := which;
    lineno := 1;
+   curfile := 0;
    atend := false;
    needline := true;
    srclen := 0;
@@ -362,6 +386,67 @@ begin
       nextch
    end;
    if n = 0 then error(109)
+end;
+
+{ a file's name in a comment's options, up to a blank or the closer,
+  into idbuf: the symbol before is done with }
+procedure incname;
+var
+   done: boolean;
+begin
+   while (ch = ' ') and not atend do nextch;
+   idlen := 0;
+   repeat
+      done := atend or (ch = ' ') or (ch = '}') or (ch = '*');
+      if not done then begin
+         if idlen < maxidlen then begin
+            idlen := idlen + 1;
+            idbuf[idlen] := ch
+         end;
+         nextch
+      end
+   until done
+end;
+
+{ the driver's marks about the text of a file it has put in the place of
+  its $I: $INCTEXT name, the text from the next line on; and $INCEND n
+  name, back on line n of the file that included it (no name: the text
+  itself) }
+procedure incmark(start: boolean);
+var
+   i, k, n: integer;
+   same: boolean;
+begin
+   n := 0;
+   if not start then begin
+      while ch = ' ' do nextch;
+      while isdigit[ch] do begin
+         n := n * 10 + ord(ch) - ord('0');
+         nextch
+      end
+   end;
+   incname;
+   curfile := 0;
+   if idlen > 0 then begin
+      for i := 1 to inctop do
+         if inclen[i] = idlen then begin
+            same := true;
+            for k := 1 to idlen do
+               if incpool[incat[i] + k] <> idbuf[k] then same := false;
+            if same then curfile := i
+         end;
+      if curfile = 0 then begin
+         if (inctop = incmax) or (incpooltop + idlen > incpoolmax) then
+            error(129);
+         inctop := inctop + 1;
+         incat[inctop] := incpooltop;
+         inclen[inctop] := idlen;
+         for k := 1 to idlen do incpool[incpooltop + k] := idbuf[k];
+         incpooltop := incpooltop + idlen;
+         curfile := inctop
+      end
+   end;
+   lineno := n
 end;
 
 { a name written in p7, 16 characters, as a $DEFINE's }
@@ -503,7 +588,9 @@ begin
             usedtext := w = 'unittext';
             lineno := 0;
             while (ch <> '}') and not atend do nextch
-         end else if w = 'unitlib ' then
+         end else if (w = 'inctext ') or (w = 'incend  ') then
+            incmark(w = 'inctext ')
+         else if w = 'unitlib ' then
             { the units a Turbo text uses found by name, in ulib }
             unitlib := true
          else if w = 'mode    ' then begin
@@ -530,8 +617,11 @@ begin
                { an object file of the PC's machine code to link }
                pcerror('{$L}       ')
             else if (n = 1) and (w[1] = 'i') then
-               { a file to include: not yet }
-               error(110)
+               { a file to include, which the driver did not find }
+               begin
+                  incname;
+                  error(128)
+               end
             else
                error(109)
       end
@@ -575,7 +665,9 @@ begin
             if ch = '$' then begin
                nextch;
                optword(w, n);
-               if (w = 'ifdef   ') or (w = 'ifndef  ') or
+               if (w = 'inctext ') or (w = 'incend  ') then
+                  incmark(w = 'inctext ')
+               else if (w = 'ifdef   ') or (w = 'ifndef  ') or
                   (w = 'ifopt   ') then
                   depth := depth + 1
                else if w = 'endif   ' then begin
@@ -777,6 +869,7 @@ var
    done, isreal, eneg: boolean;
 begin
    prevline := symline;
+   prevfile := symfile;
    { after an identifier, ) or ], ^ dereferences }
    caretok := not (sy in [sident, srparen, srbrack, sarrow]);
    caretlone := false;
@@ -788,6 +881,7 @@ begin
          { blanks }
          while (ch = ' ') and not atend do nextch;
          symline := lineno;
+         symfile := curfile;
          done := true;
          if atend then
             sy := seof
@@ -1328,6 +1422,11 @@ begin
    instring := false;
    symline := 1;
    prevline := 1;
+   curfile := 0;
+   symfile := 0;
+   prevfile := 0;
+   inctop := 0;
+   incpooltop := 0;
    atend := false;
    needline := true;
    srclen := 0;

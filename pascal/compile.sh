@@ -16,6 +16,9 @@
 # over the rest.  Each unit is compiled to an object of its own the same
 # way, with the texts of the units it needs ahead of it, and linked in.
 #
+# The files a Turbo text includes ({$I name}) this script puts in their
+# places, marked so that p7 tells an error at the file's own line.
+#
 # --heap-size: the storage for new, 16M unless given (s32-ld's sizes).
 #
 # -c: compile only, to an object (prog.s32o by default), not linked: a
@@ -135,6 +138,7 @@ findunit() {
     # PC's own, Graph and Overlay among them, by name)
     echo ""
 }
+SRCDIR="$(cd "$(dirname "$SRC")" && pwd)"
 # the units, dependencies first: ORDER; each one's file and the units it
 # needs, kept in $WORK/u (bash 3 has no associative arrays)
 ORDER=()
@@ -152,24 +156,120 @@ visit() {
         : > "$WORK/u/$u.done"           # not found: p7 judges
         return
     fi
-    for v in $(usesof "$(cat "$WORK/u/$u.file")"); do
+    expand "$(cat "$WORK/u/$u.file")" > "$WORK/u/$u.src"
+    for v in $(usesof "$WORK/u/$u.src"); do
         visit "$v"
         { echo "$v"; cat "$WORK/u/$v.deps"; } >> "$WORK/u/$u.deps"
     done
     : > "$WORK/u/$u.done"
     ORDER+=("$u")
 }
-# a DOS text up to its ^Z, as TP reads one (and FPC's text input would
-# take the ^Z for the end of p7's whole stream)
-dostext() {
-    awk 'BEGIN { RS = "\032" } NR == 1 { printf "%s", $0 }' "$1"
+# a Turbo text with the files it includes ({$I name}) in their places,
+# each between {$INCTEXT name} and {$INCEND line name}, by which p7 knows
+# whose lines they are.  A name is looked for beside the file that
+# includes it and beside the program, any case, .pas if it has no
+# extension.  One not found is left for p7 to refuse: it may be in a
+# branch {$IFDEF} passes over.  A text is read up to its ^Z, as TP reads
+# one (and FPC's text input would take the ^Z for the end of p7's whole
+# stream).
+expand() {
+    LC_ALL=C awk -v file="$1" -v srcdir="$SRCDIR" -v me="$ME" '
+    function die(m) { print me ": " m > "/dev/stderr"; exit 1 }
+    function text(f,   s, rs) {
+        rs = RS; RS = "\032"; s = ""
+        getline s < f
+        close(f); RS = rs
+        return s
+    }
+    function look(d, n,   p, c, f) {
+        if (match(n, /.*\//)) {
+            p = substr(n, 1, RLENGTH); n = substr(n, RLENGTH + 1)
+            d = substr(p, 1, 1) == "/" ? p : d "/" p
+        }
+        gsub(q, q "\\" q q, d)
+        c = "find " q d q " -maxdepth 1 -type f -iname " q n q " 2>/dev/null | head -1"
+        f = ""; c | getline f; close(c)
+        return f
+    }
+    function dirof(f) { return match(f, /.*\//) ? substr(f, 1, RLENGTH) "." : "." }
+    # text f, included as name by line up of the file upname
+    function put(f, name, depth,   t, L, n, i, s, a, c, m, inc, g, rest, e) {
+        if (depth > 15) die("include files nested too deeply: " name)
+        t = text(f)
+        if (t !~ /\$[iI][ \t]/) { state = open_at_end(t); printf "%s", t; return t ~ /\n$/ }
+        n = split(t, L, "\n"); state = 0
+        for (i = 1; i <= n; i++) {
+            s = L[i]
+            while (s != "") {
+                if (state == 1) {
+                    if (!(a = index(s, "}"))) { printf "%s", s; break }
+                    printf "%s", substr(s, 1, a); s = substr(s, a + 1); state = 0; continue
+                }
+                if (state == 2) {
+                    if (!(a = index(s, "*)"))) { printf "%s", s; break }
+                    printf "%s", substr(s, 1, a + 1); s = substr(s, a + 2); state = 0; continue
+                }
+                if (!match(s, /[{\047]|\(\*/)) { printf "%s", s; break }
+                printf "%s", substr(s, 1, RSTART - 1); s = substr(s, RSTART)
+                c = substr(s, 1, 1)
+                if (c == "\047") {
+                    a = index(substr(s, 2), "\047")
+                    if (!a) { printf "%s", s; break }
+                    printf "%s", substr(s, 1, a + 1); s = substr(s, a + 2); continue
+                }
+                m = c == "{" ? 1 : 2
+                rest = substr(s, m + 1)
+                if (match(rest, /^\$[iI][ \t]+/)) {
+                    rest = substr(rest, RLENGTH + 1)
+                    e = index(rest, m == 1 ? "}" : "*)")
+                    inc = e ? substr(rest, 1, e - 1) : ""
+                    sub(/[ \t\r].*/, "", inc)
+                    g = inc; gsub(/\\/, "/", g); sub(/^[A-Za-z]:/, "", g)
+                    f2[depth] = ""
+                    if (g != "" && g !~ /[\047*?\[\]]/) {
+                        if (g !~ /\.[^\/]*$/) g = g ".pas"
+                        f2[depth] = look(dirof(f), g)
+                        if (f2[depth] == "") f2[depth] = look(srcdir, g)
+                    }
+                    if (f2[depth] != "") {
+                        printf "{$INCTEXT %s}\n", inc
+                        if (!put(f2[depth], inc, depth + 1)) printf "\n"
+                        if (state) die(inc ": a comment is not closed at the end of the file")
+                        printf "{$INCEND %d %s}", i, name
+                        s = substr(rest, e + m); continue
+                    }
+                }
+                printf "%s", substr(s, 1, m); s = substr(s, m + 1); state = m
+            }
+            if (i < n) printf "\n"
+        }
+        return t ~ /\n$/
+    }
+    # whether t ends in a comment
+    function open_at_end(t,   c, a, b) {
+        while (match(t, /[{\047]|\(\*/)) {
+            c = substr(t, RSTART, 1); t = substr(t, RSTART + (c == "(" ? 2 : 1))
+            if (c == "\047") {          # a string ends with its line
+                a = index(t, "\047"); b = index(t, "\n")
+                if (b && (!a || b < a)) a = b
+                if (!a) return 0
+                t = substr(t, a + 1)
+            } else {
+                a = index(t, c == "{" ? "}" : "*)")
+                if (!a) return 1
+                t = substr(t, a + (c == "{" ? 1 : 2))
+            }
+        }
+        return 0
+    }
+    BEGIN { q = "\047"; put(file, "", 0) }'
 }
 # p7's one text: the units named (in ORDER's order), then the main text
 stream() {
     local main="$1" out="$2" u; shift 2
     if [ "$ULIB" = 1 ]; then
         # the units found by name, in the library
-        { printf '{$MODE TURBO}{$UNITLIB}{$MAINTEXT}\n'; dostext "$main"; } > "$out"
+        { printf '{$MODE TURBO}{$UNITLIB}{$MAINTEXT}\n'; cat "$main"; } > "$out"
         return
     fi
     {
@@ -177,13 +277,12 @@ stream() {
         for u in "${ORDER[@]}"; do
             case " $* " in *" $u "*) ;; *) continue ;; esac
             printf '{$UNITTEXT %s}\n' "$u"
-            dostext "$(cat "$WORK/u/$u.file")"; echo
+            cat "$WORK/u/$u.src"; echo
         done
         printf '{$MAINTEXT}\n'
-        dostext "$main"
+        cat "$main"
     } > "$out"
 }
-SRCDIR="$(cd "$(dirname "$SRC")" && pwd)"
 UOBJS=()
 if [ "$ULIB" = 1 ]; then
     # the library: every .pas in the unit directories, the first of a
@@ -197,16 +296,18 @@ if [ "$ULIB" = 1 ]; then
             n="$(basename "$f" | sed 's/\.[pP][aA][sS]$//' | tr A-Z a-z)"
             grep -qx "$n" "$WORK/ulib.names" && continue
             echo "$n" >> "$WORK/ulib.names"
-            { printf '\034%s\n' "$n"; dostext "$f"; echo; } >> "$WORK/ulib.txt"
+            { printf '\034%s\n' "$n"; expand "$f"; echo; } >> "$WORK/ulib.txt"
         done
     done
 fi
 if [ $TP = 1 ]; then
+    expand "$SRC" > "$WORK/main.src"
+    SRC="$WORK/main.src"
     for u in $(usesof "$SRC"); do visit "$u"; done
 fi
 if [ ${#ORDER[@]} -gt 0 ]; then
     for u in "${ORDER[@]}"; do
-        stream "$(cat "$WORK/u/$u.file")" "$WORK/u_$u.pas" \
+        stream "$WORK/u/$u.src" "$WORK/u_$u.pas" \
             $(sort -u "$WORK/u/$u.deps")
         what="unit $u ($(cat "$WORK/u/$u.file"))"
         p7 "$WORK/u_$u.pas" "$WORK/u_$u.s"
@@ -216,7 +317,7 @@ if [ ${#ORDER[@]} -gt 0 ]; then
     stream "$SRC" "$WORK/turbo.pas" "${ORDER[@]}"
     SRC="$WORK/turbo.pas"
 elif [ $TP = 1 ]; then
-    { printf '{$MODE TURBO}'; dostext "$SRC"; } > "$WORK/turbo.pas"
+    { printf '{$MODE TURBO}'; cat "$SRC"; } > "$WORK/turbo.pas"
     SRC="$WORK/turbo.pas"
 fi
 p7 "$SRC" "$WORK/prog.s"

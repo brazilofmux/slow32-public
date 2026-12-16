@@ -30,6 +30,11 @@ var
    sy: symbol;               { the current symbol }
    instring: boolean;        { the scanner is inside a string }
    symline: integer;         { the line it started on }
+   { the files included: the one being read, and those symline and
+     prevline are lines of (0 none), and their names }
+   curfile, symfile, prevfile, inctop, incpooltop: integer;
+   incat, inclen: array [1..incmax] of integer;
+   incpool: packed array [1..incpoolmax] of char;
    prevline: integer;        { the line the symbol before it started
                                on }
    ival: integer;            { snumber: its value }

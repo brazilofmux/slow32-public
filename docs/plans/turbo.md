@@ -370,9 +370,12 @@ FPC's known differences written down.
     initialisation included.  Three refusals: a unit not found, a
     missing `implementation`, and an interface routine with no body.
   - **Not yet:** a unit's implementation `uses` of a unit that uses it
-    (TP allows that circle); `{$I file}` (the same mechanism would carry
-    it); every unit's interface is visible to a program, not only the
+    (TP allows that circle); every unit's interface is visible to a program, not only the
     ones its `uses` names.
+
+    `{$I file}` came 2026-12-15: `compile.sh` puts the file's text in
+    its place between `{$INCTEXT name}` and `{$INCEND line name}`, by
+    which p7 tells an error at the file's own line.
 
   **T4b done (2026-11-30): ParamCount, ParamStr, Crt and Dos.**
   - **System.**  `ParamCount` and `ParamStr`.  `RandSeed` is the

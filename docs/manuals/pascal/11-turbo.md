@@ -32,8 +32,7 @@ The other letters of Turbo and Borland Pascal are taken and do nothing,
 and so are the sizes in `{$M ...}`; the heap's size is given to the
 command (section 2.6).
 
-`{$I file}`, which includes a source, is not supported.  `{$L file}`,
-which links the PC's machine code, is refused.
+`{$L file}`, which links the PC's machine code, is refused.
 
 ```{.pascal .turbo .run status="215"}
 program adding;
@@ -51,6 +50,39 @@ end.
 -5536
 Runtime error 215 at line 8.
 ```
+
+## Including a file {#include}
+
+`{$I name}` is replaced by the text of the file *name*.  The file is
+looked for beside the one that includes it, and then beside the
+program, in any case of letters; `.pas` is added to a name that has no
+extension.  It can include others in turn.
+
+```{.file name=limits.inc}
+const
+   most = 3;
+```
+
+```{.pascal .turbo .run}
+program including;
+{$I limits.inc}
+var
+   i: integer;
+begin
+   for i := 1 to most do write(i, ' ');
+   writeln
+end.
+```
+
+```{.output}
+1 2 3
+```
+
+A comment has to end in the file that it began in.  Turbo Pascal 5.5
+takes no include between `begin` and `end`; p7 does.
+
+The compiler names the file when it finds an error in it, as in `line 3
+of limits.inc`.  A run-time error gives the line only.
 
 ## Conditional compilation {#conditional}
 

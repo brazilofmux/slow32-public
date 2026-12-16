@@ -1,0 +1,5 @@
+base init
+70 it's b 3 {$I tpinca.inc}
+in p
+Runtime error 201 at 0000:00DC.
+exit 201

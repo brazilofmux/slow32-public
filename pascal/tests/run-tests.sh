@@ -135,6 +135,10 @@ for src in "$T"/*/*.pas; do
                 U="$(basename "$uf" .pas | tr a-z A-Z)"
                 cp "$uf" "$o/$U.PAS"
             done
+            # what it includes, an 8.3 name in small letters
+            for uf in "$d"/*.inc; do
+                [ -f "$uf" ] && cp "$uf" "$o/$(basename "$uf" | tr a-z A-Z)"
+            done
             if (cd "$o" && "$DM" -V TPC.EXE /M "$N.PAS" > tpc.txt 2>&1); then
                 if [ $screen = 1 ]; then
                     (cd "$o" && "$DM" -V -D screen.txt "$N.EXE") < "$inp" \

@@ -2281,7 +2281,7 @@ begin
    else if op = sstar then z := x * y
    else begin
       if y = 0 then begin
-         symline := prevline;
+         atprev;
          error(44)
       end;
       z := x / y
