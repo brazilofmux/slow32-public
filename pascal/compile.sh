@@ -1,5 +1,6 @@
 #!/bin/bash
-# compile.sh [--tp] prog.pas [prog.s32x [unit.pas ...]] -- a Pascal program
+# compile.sh [--tp] [--heap-size SIZE] prog.pas [prog.s32x [unit.pas ...]]
+# -- a Pascal program
 # through p7, assembled and linked with p7's run-time and the C library,
 # and with any segments named after it (units compiled the same way).
 # P7= names the compiler: by default out/p7, the host build; a .s32x
@@ -14,6 +15,8 @@
 # program after {$MAINTEXT}.  p7 reads each unit's interface and passes
 # over the rest.  Each unit is compiled to an object of its own the same
 # way, with the texts of the units it needs ahead of it, and linked in.
+#
+# --heap-size: the storage for new, 16M unless given (s32-ld's sizes).
 #
 # -c: compile only, to an object (prog.s32o by default), not linked: a
 # Turbo unit compiled on its own.
@@ -34,11 +37,12 @@ S32_RT="${S32_RT:-$ROOT/runtime}"
 DBT="${DBT:-$ROOT/tools/dbt/slow32-dbt}"
 P7RT="${P7RT:-$P/out/p7rt.s32o}"     # p7's run-time
 TP=0
+HEAP=16M
 ONLY=0
 ULIB="${P7ULIB:-0}"
 ME="${P7_DRIVER:-compile.sh}"         # what messages call this: s32p7 in the image
 usage() {
-    echo "usage: $ME [--tp] prog.pas [prog.s32x [segment.pas ...]]" >&2
+    echo "usage: $ME [--tp] [--heap-size SIZE] prog.pas [prog.s32x [segment.pas ...]]" >&2
     echo "       $ME [--tp] -c prog.pas [prog.s32o]" >&2
     exit 2
 }
@@ -46,6 +50,7 @@ while :; do
     case "${1:-}" in
         --tp) TP=1; shift ;;
         -c) ONLY=1; shift ;;
+        --heap-size) [ $# -ge 2 ] || usage; HEAP="$2"; shift 2 ;;
         --ulib) ULIB=1; shift ;;
         -*) echo "$ME: unknown option: $1" >&2; usage ;;
         *) break ;;
@@ -227,7 +232,7 @@ for u in "$@"; do
     p7 "$u" "$WORK/unit$i.s"
     objs+=("$WORK/unit$i.s32o")
 done
-"$S32_LD" --mmio 64K --stack-size 64M --heap-size 16M -o "$OUTX" \
+"$S32_LD" --mmio 64K --stack-size 64M --heap-size "$HEAP" -o "$OUTX" \
     "$S32_RT/crt0.s32o" "$WORK/prog.s32o" ${objs[@]+"${objs[@]}"} \
     ${UOBJS[@]+"${UOBJS[@]}"} \
     "$P7RT" "$S32_RT/libm.s32a" "$S32_RT/libc_mmio.s32a" "$S32_RT/libs32.s32a"

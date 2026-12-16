@@ -26,6 +26,8 @@ t 2 "no such file: none.pas" none.pas
 t 2 "no such file: none.pas" a.pas a.s32x none.pas
 t 2 "the output would be b.pas" a.pas b.pas
 t 2 "usage:" -c a.pas a.s32o b.pas
+t 2 "usage:" --heap-size
+t 0 "" --heap-size 1M a.pas
 t 1 "line 1: identifier not declared: x" bad.pas
 t 1 "in segment seg.pas" a.pas a.s32x seg.pas
 t 0 "" a.pas
