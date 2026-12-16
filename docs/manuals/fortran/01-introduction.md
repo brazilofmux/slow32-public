@@ -22,7 +22,7 @@ The measures of it are these:
   five million tests, and prints in all 90 suites what the same suites
   print when gfortran builds LAPACK.
 - gfortran's own test programs, 3,222 of them: most are past Fortran
-  95, and f77 refuses them by name.  Of the some 760 it takes, 701
+  95, and f77 refuses them by name.  Of the some 760 it takes, 702
   print what they print when gfortran compiles them, and each of the
   others is recorded with the reason it differs.  Most differences are
   gfortran's own choices that its tests pin (its `IOSTAT=` numbers,

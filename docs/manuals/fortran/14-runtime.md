@@ -77,7 +77,7 @@ Every message is for one of three kinds of error.
 | `READ: text is too large for an INTEGER` | past 2147483647 |
 | `READ: I editing is not for a REAL item` | and its like: a descriptor of another type |
 | `FORMAT: ...` | a format made at run time is wrong; the format follows |
-| `unit n is not open for READ` | or `WRITE`; *n* is not from 0 to 99, for one |
+| `unit n is not open for READ` | or `WRITE`; *n* is not from 0 to 999, for one |
 | `OPEN ...`, `CLOSE ...` | the file is not there, or cannot be made, or a specifier's value is wrong |
 | `WRITE past the end of an internal file` | more records than the array has elements |
 | `record longer than RECL` | or than the internal file |
@@ -230,7 +230,7 @@ of addresses.  For most purposes a `PRINT` is quicker.
 ## What comes from the host
 
 - **Files**, by the names `OPEN` gives, or `fort.N`.  A program can have
-  units 0 to 99.
+  units 0 to 999, and 125 files open at once.
 - **Standard input, output and error**, as units 5, 6 and 0.
 - **The clock.**  `DATE_AND_TIME` gives the time in UTC, with `+0000` as
   its zone.  `SYSTEM_CLOCK` and `RANDOM_SEED` use the same clock, and
