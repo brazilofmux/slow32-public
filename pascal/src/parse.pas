@@ -1470,9 +1470,10 @@ begin
       end else begin
          getsym;
          t := typs[x.typ].base;
-         if isfile(x.typ) then
+         if isfile(x.typ) then begin
+            if turbo then error(132);
             gfilebuf(x)
-         else begin
+         end else begin
             if typs[x.typ].form <> fpointer then error(68);
             gderefptr(x)
          end;
@@ -2552,6 +2553,7 @@ begin
       { filepos, filesize }
       expect(slparen, 16);
       filearg(f);
+      if istext(f.typ) then error(131);
       expect(srparen, 17);
       if code = 32 then gfilefn('p7_fpos ', f, x, false)
       else gfilefn('p7_fsize', f, x, false);
@@ -2634,7 +2636,8 @@ begin
       end;
       mkconst(x, tint, typs[w].size);
       expect(srparen, 17)
-   end else if (code = 16) or (code = 17) then begin   { eof, eoln }
+   end else if code in [16, 17, 50, 51] then begin
+      { eof, eoln; Turbo's SeekEof, SeekEoln }
       if sy = slparen then begin
          getsym;
          variable(f);
@@ -2642,11 +2645,14 @@ begin
          expect(srparen, 17)
       end else
          designator(inputsym, f);
-      if code = 16 then gfilepred('p7_eof  ', f, x)
-      else begin
+      if code <> 16 then
          if not istext(f.typ) then error(83);
-         gfilepred('p7_eoln ', f, x)
-      end;
+      if code = 17 then gfilepred('p7_eoln ', f, x)
+      else if code = 50 then gfilepred('p7_seof ', f, x)
+      else if code = 51 then gfilepred('p7_seln ', f, x)
+      else if turbo and istext(f.typ) then
+         gfilepred('p7_teof ', f, x)
+      else gfilepred('p7_eof  ', f, x);
       x.typ := tbool;
       iocheck
    end else begin
@@ -3712,6 +3718,10 @@ begin
       { Turbo's file procedures }
       expect(slparen, 16);
       filearg(f);
+      if (code = 25) or (code = 28) then begin
+         if not istext(f.typ) then error(83)
+      end else if code >= 29 then
+         if istext(f.typ) then error(131);
       if (code = 23) or (code = 27) then begin    { assign, rename }
          expect(scomma, 56);
          expression(s);
@@ -3910,6 +3920,7 @@ begin
       end;
       expect(srparen, 17)
    end else begin                      { reset rewrite get put }
+      if turbo and (code >= 9) then error(132);
       expect(slparen, 16);
       filearg(f);
       if extend and ((code = 7) or (code = 8)) and (sy = scomma)
@@ -6292,6 +6303,10 @@ begin
    syms[s].val := 38;
    s := stdid('ioresult ', cstdfunc);
    syms[s].val := 31;
+   s := stdid('seekeof  ', cstdfunc);
+   syms[s].val := 50;
+   s := stdid('seekeoln ', cstdfunc);
+   syms[s].val := 51;
    s := stdid('filepos  ', cstdfunc);
    syms[s].val := 32;
    s := stdid('filesize ', cstdfunc);

@@ -146,7 +146,9 @@ begin
   127: write(output, 'heading does not match the one before');
   128: write(output, 'include file not found');
   129: write(output, 'too many include files');
-  130: write(output, 'a constructor cannot be virtual')
+  130: write(output, 'a constructor cannot be virtual');
+  131: write(output, 'not for a text file');
+  132: write(output, 'Turbo''s files have no buffer, get or put')
    end
 end;
 

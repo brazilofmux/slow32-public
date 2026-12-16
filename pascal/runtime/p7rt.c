@@ -103,9 +103,11 @@ typedef struct p7file {
     int text;
     int size;       /* bytes in an element */
     int arg;        /* the program argument naming it, or 0; -k: fnames[k-1] */
-    int eoln;       /* text, filled: f^ is the space standing for a line end */
+    int eoln;       /* text, filled: f^ is the space standing for a line
+                       end (Turbo: 2 one that is a CR alone) */
     int last;       /* text: the last character read was a line end (or none was);
-                       writing: f^ has been given a value since the last put */
+                       writing: f^ has been given a value since the last put;
+                       Turbo, mode 3: 2 opened to read only (FileMode 0) */
     unsigned char buf[4];
 } p7file;
 
@@ -825,7 +827,7 @@ static int wfile(p7file *f, int line)
         return 1;
     if (f->mode == 2 || turbo && f->mode == 3)
         return 0;
-    return ioerr(13, f->mode == 0 ? 103 : 105, line);
+    return ioerr(13, 105, line);
 }
 
 /* ------------------------------------------------------- Turbo's Crt */
@@ -1784,6 +1786,38 @@ static int doserrno(const char *name)
 
 /* writing: 0 reset, 1 rewrite, 2 append (Turbo's).  A Turbo typed or
    untyped file is opened for both reading and writing, mode 3. */
+/* append's file: at its end, or at a ^Z in its last 128 bytes, which is
+   cut off with what follows, as TP has it */
+static FILE *openappend(const char *name)
+{
+    unsigned char b[128];
+    long end, at;
+    int n, k;
+    FILE *fp = fopen(name, "r+b");
+    if (!fp)
+        return 0;
+    fseek(fp, 0, SEEK_END);
+    end = ftell(fp);
+    at = end > 128 ? end - 128 : 0;
+    fseek(fp, at, SEEK_SET);
+    n = (int)fread(b, 1, 128, fp);
+    for (k = 0; k < n && b[k] != 26; k++)
+        ;
+    at = k < n ? at + k : end;
+    fseek(fp, at, SEEK_SET);
+    if (at < end) {
+        fflush(fp);
+        ftruncate(fileno(fp), (int)at);
+    }
+    return fp;
+}
+
+static int isdir(const char *name)
+{
+    struct stat st;
+    return stat(name, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
 static void openf(p7file *f, int size, int text, int writing)
 {
     const char *name = 0;
@@ -1819,11 +1853,15 @@ static void openf(p7file *f, int size, int text, int writing)
     } else if (name) {
         if (f->fp && f->fp != stdin && f->fp != stdout)
             fclose(f->fp);
-        if (both)          /* FileMode 0: reset opens to read only */
+        if (isdir(name))
+            f->fp = 0;
+        else if (writing == 2)
+            f->fp = openappend(name);
+        else if (both)     /* FileMode 0: reset opens to read only */
             f->fp = fopen(name, writing ? "w+b" :
                           p7_filemode == 0 ? "rb" : "r+b");
         else
-            f->fp = fopen(name, writing == 2 ? "ab" : writing ? "wb" : "rb");
+            f->fp = fopen(name, writing ? "wb" : "rb");
     } else if (!f->fp) {
         if (!writing)
             p7_err(24, 0);
@@ -1848,7 +1886,7 @@ static void openf(p7file *f, int size, int text, int writing)
     f->text = text;
     f->size = size;
     f->eoln = 0;
-    f->last = !writing;
+    f->last = both && !writing && p7_filemode == 0 ? 2 : !writing;
     tpopened(f, writing);
 }
 
@@ -2463,23 +2501,30 @@ void p7_erase(p7file *f)
     if (!n)
         ioerr(0, 102, 0);
     else if (remove(n) != 0)
-        ioerr(0, 2, 0);
+        ioerr(0, doserrno(n), 0);
 }
 
 void p7_ren(p7file *f, const tstr *s)
 {
     char to[256];
+    struct stat st;
     const char *n = fname(f);
     if (PENDING)
         return;
     memcpy(to, s + 1, s[0]);
     to[s[0]] = 0;
+    dosslash(to);
     if (!n) {
         ioerr(0, 102, 0);
         return;
     }
+    /* DOS does not rename onto a file that is there */
+    if (stat(n, &st) == 0 && stat(to, &st) == 0) {
+        ioerr(0, 5, 0);
+        return;
+    }
     if (rename(n, to) != 0) {
-        ioerr(0, 2, 0);
+        ioerr(0, doserrno(n), 0);
         return;
     }
     p7_asgn(f, s);
@@ -2487,7 +2532,11 @@ void p7_ren(p7file *f, const tstr *s)
 
 void p7_flush(p7file *f)
 {
-    if (!wfile(f, 0))
+    if (PENDING)
+        return;
+    if (f->mode == 0)
+        ioerr(0, 103, 0);
+    else if (f->mode != 1)          /* one being read: nothing to do */
         fflush(f->fp);
 }
 
@@ -2500,6 +2549,12 @@ static int rafile(p7file *f)
     if (f->mode != 3)
         return ioerr(0, 103, 0);
     return 0;
+}
+
+/* 1, and the error, if f was opened to read only */
+static int readonly(p7file *f)
+{
+    return f->last == 2 && ioerr(0, 5, 0);
 }
 
 static long fsize(p7file *f)
@@ -2526,7 +2581,7 @@ void p7_seek(p7file *f, int n)
     if (rafile(f))
         return;
     if (n < 0)          /* past the end is no error, as in TP 5.5 */
-        ioerr(0, 100, 0);
+        ioerr(0, 1, 0);
     else
         fseek(f->fp, (long)n * f->size, SEEK_SET);
 }
@@ -2536,7 +2591,7 @@ void p7_seek(p7file *f, int n)
 void p7_trnc(p7file *f)
 {
     long here;
-    if (rafile(f))
+    if (rafile(f) || readonly(f))
         return;
     if (f->fp == stdin || f->fp == stdout)
         return;
@@ -2558,7 +2613,7 @@ void p7_trd(p7file *f, void *v)
 
 void p7_twr(p7file *f, const void *v)
 {
-    if (rafile(f))
+    if (rafile(f) || readonly(f))
         return;
     fseek(f->fp, 0, SEEK_CUR);
     if (fwrite(v, 1, (size_t)f->size, f->fp) != (size_t)f->size)
@@ -2586,7 +2641,7 @@ void p7_blkrd(p7file *f, void *v, int n, int *got)
 void p7_blkwr(p7file *f, const void *v, int n, int *got)
 {
     size_t k;
-    if (rafile(f)) {
+    if (rafile(f) || readonly(f)) {
         if (got)
             *got = 0;
         return;
@@ -2607,7 +2662,7 @@ static int fill(p7file *f)
         return 1;
     tpfollow(f);
     if (f->mode != 1)
-        return ioerr(14, f->mode == 0 ? 103 : 104, 0);
+        return ioerr(14, 104, 0);
     if (f->state != 0)
         return 0;
     if (!f->text) {
@@ -2618,14 +2673,24 @@ static int fill(p7file *f)
         return 0;
     }
     c = tpdrv(f) ? drvget(f) : getc(f->fp);
+    f->eoln = 1;
     if (turbo && c == '\r') {
         /* TP's line end is a CR, an LF after it passed over (and this
            host's, an LF alone) */
         c = tpdrv(f) ? drvget(f) : getc(f->fp);
-        if (c != '\n' && c != EOF)
-            tpdrv(f) ? (void)tpsetw(f, TP_BPOS, tpw(f, TP_BPOS) - 1)
-                      : (void)ungetc(c, f->fp);
+        if (c != '\n') {
+            f->eoln = 2;
+            if (c != EOF)
+                tpdrv(f) ? (void)tpsetw(f, TP_BPOS, tpw(f, TP_BPOS) - 1)
+                          : (void)ungetc(c, f->fp);
+        }
         c = '\n';
+    }
+    if (turbo && (c == EOF || c == 26)) {
+        /* a Turbo text ends at a ^Z, or with its last character, line
+           end or not */
+        f->state = 2;
+        return 0;
     }
     if (c == EOF) {
         if (!f->last) {             /* the last line had no line end */
@@ -2638,7 +2703,8 @@ static int fill(p7file *f)
         return 0;
     }
     f->last = c == '\n';
-    f->eoln = f->last;
+    if (!f->last)
+        f->eoln = 0;
     f->buf[0] = (unsigned char)(f->last ? ' ' : c);
     f->state = 1;
     return 0;
@@ -2659,9 +2725,38 @@ int p7_eof(p7file *f)
         return rafile(f) ? 1 : ftell(f->fp) >= fsize(f);
     if (f->mode == 2)
         return 1;
+    if (turbo && !PENDING && f->mode == 0)
+        return ioerr(0, 103, 0);
     if (fill(f))
         return 1;
     return f->state == 2;
+}
+
+/* Turbo's eof of a text file: one that is not being read is error 104 */
+int p7_teof(p7file *f)
+{
+    if (PENDING)
+        return 1;
+    tpfollow(f);
+    if (f->mode == 3)
+        return p7_eof(f);
+    return fill(f) || f->state == 2;
+}
+
+/* Turbo's SeekEoln and SeekEof: eoln and eof past blanks and tabs, and
+   for SeekEof past line ends */
+int p7_seln(p7file *f)
+{
+    while (!fill(f) && f->state == 1 && !f->eoln && f->buf[0] <= ' ')
+        f->state = 0;
+    return f->state != 1 || f->eoln;
+}
+
+int p7_seof(p7file *f)
+{
+    while (!fill(f) && f->state == 1 && f->buf[0] <= ' ')
+        f->state = 0;
+    return f->state != 1;
 }
 
 /* Turbo's read of a string: the characters up to the line end (not taken),
@@ -2701,7 +2796,7 @@ int p7_eoln(p7file *f)
             return 1;       /* Turbo: true at the end of the file */
         p7_err(15, 0);
     }
-    return f->eoln;
+    return f->eoln != 0;
 }
 
 void p7_get(p7file *f)
@@ -2738,6 +2833,17 @@ int p7_rdc(p7file *f)
             return 26;      /* Turbo: ^Z at the end of the file */
         p7_err(15, 0);
     }
+    if (turbo && f->eoln) {
+        /* Turbo: a line end is a CR, then (unless it was one alone) an
+           LF, whatever the host has */
+        if (f->eoln == 2)
+            f->state = 0;
+        else {
+            f->eoln = 0;
+            f->buf[0] = '\n';
+        }
+        return '\r';
+    }
     c = f->buf[0];
     f->state = 0;
     return c;
@@ -2765,7 +2871,8 @@ static int skipblanks(p7file *f)
 {
     if (fill(f))
         return 1;
-    while (f->state == 1 && f->buf[0] == ' ') {
+    while (f->state == 1 && (f->buf[0] == ' ' ||
+                             turbo && f->buf[0] < ' ')) {
         f->state = 0;
         if (fill(f))
             return 1;
@@ -2787,10 +2894,37 @@ static int peekc(p7file *f)
     return f->state == 1 && !f->eoln ? f->buf[0] : -1;
 }
 
+/* Turbo's number: the characters up to a blank, a control character or
+   the end, taken whole and given to val; 0, or 1 when there is none */
+static int tptoken(p7file *f, tstr *t)
+{
+    int n = 0;
+    if (skipblanks(f))
+        return 1;
+    while (f->state == 1 && !f->eoln && f->buf[0] > ' ') {
+        if (n < 255)
+            t[++n] = f->buf[0];
+        f->state = 0;
+        if (fill(f))
+            return 1;
+    }
+    t[0] = (tstr)n;
+    return 0;
+}
+
 int p7_rdi(p7file *f)
 {
     int neg = 0, c, any = 0;
     long long v = 0;
+    if (turbo) {
+        tstr t[256];
+        if (tptoken(f, t))
+            return 0;
+        neg = p7_vali(t, &c);
+        if (c)
+            ioerr(17, 106, 0);
+        return neg;
+    }
     if (skipblanks(f))
         return 0;
     c = peekc(f);
@@ -2809,7 +2943,7 @@ int p7_rdi(p7file *f)
         f->state = 0;
         c = peekc(f);
     }
-    if (!any || turbo && c != -1 && c != ' ') {
+    if (!any) {
         ioerr(17, 106, 0);
         return 0;
     }
@@ -2820,6 +2954,16 @@ double p7_rdr(p7file *f)
 {
     char buf[400];
     int n = 0, c, digits = 0;
+    if (turbo) {
+        tstr t[256];
+        double r;
+        if (tptoken(f, t))
+            return 0;
+        r = p7_valr(t, &c);
+        if (c)
+            ioerr(17, 106, 0);
+        return r;
+    }
     if (skipblanks(f))
         return 0;
     c = peekc(f);
