@@ -119,7 +119,7 @@ static void bcrt_fail(error_t e) {
         bcrt_trap(error_qb_code(e));
     error_print(e, 0);
     fflush(stdout);
-    exit(0);
+    exit(program_failed);
 }
 
 /* the program's statements, body(0) from the start and body(1) at
@@ -311,7 +311,7 @@ void bcrt_start(void) {
 
 void bcrt_end(void) {
     fflush(stdout);
-    exit(0);
+    exit(program_failed);
 }
 
 /* the type of the last result, for a type that depends on the value */

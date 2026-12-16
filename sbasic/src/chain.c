@@ -20,6 +20,7 @@ stmt_t *chain_parse(const char *path) {
     parser_init(&parser, text, 1);
     program = parser_parse(&parser);
     if (parser_had_error(&parser)) {
+        program_failed = 1;
         if (parser.error_detail[0])
             printf("Error in line %d: %s (%s)\n", parser.error_line,
                    error_message(parser.error), parser.error_detail);
@@ -44,5 +45,5 @@ void eval_chain_go(void) {
     err = eval_chain_run();
     if (err != ERR_NONE && err != ERR_EXIT) error_print(err, 0);
     fflush(stdout);
-    exit(0);
+    exit(program_failed);
 }

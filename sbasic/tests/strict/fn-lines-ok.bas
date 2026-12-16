@@ -1,0 +1,7 @@
+REM a DEF FN of several lines
+DEF FNA (X, S AS STRING)
+FNA = 1
+IF X > 1 THEN EXIT DEF
+FNA = LEN(S)
+END DEF
+PRINT FNA(1, "abc")

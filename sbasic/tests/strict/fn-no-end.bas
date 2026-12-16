@@ -1,0 +1,4 @@
+REM DEF without END DEF
+DEF FNA (X)
+FNA = X
+PRINT FNA(1)

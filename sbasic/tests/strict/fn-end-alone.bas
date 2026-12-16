@@ -1,0 +1,3 @@
+REM END DEF without DEF
+PRINT 1
+END DEF

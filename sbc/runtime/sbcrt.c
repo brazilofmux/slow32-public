@@ -30,6 +30,7 @@ int sbcrt_main(const char *source, int nops, main_fn_t main_fn) {
     parser_init(&parser, source, 1);
     program = parser_parse(&parser);
     if (parser_had_error(&parser)) {
+        program_failed = 1;
         if (parser.error_detail[0])
             printf("Error in line %d: %s (%s)\n", parser.error_line,
                    error_message(parser.error), parser.error_detail);
@@ -37,7 +38,7 @@ int sbcrt_main(const char *source, int nops, main_fn_t main_fn) {
             error_print(parser.error, parser.error_line);
         stmt_free(program);
         env_destroy(env);
-        return 0;
+        return program_failed;
     }
     eval_chain_parser = chain_parse;
     err = eval_program_with(env, program, checked_main);
@@ -45,5 +46,5 @@ int sbcrt_main(const char *source, int nops, main_fn_t main_fn) {
         error_print(err, 0);
     stmt_free(program);
     env_destroy(env);
-    return 0;
+    return program_failed;
 }

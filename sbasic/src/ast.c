@@ -96,7 +96,7 @@ expr_t *expr_call(const char *name, int line) {
 }
 
 void expr_call_add_arg(expr_t *call, expr_t *arg) {
-    if (call->call.nargs < 8)
+    if (call->call.nargs < 16)
         call->call.args[call->call.nargs++] = arg;
 }
 
@@ -1190,7 +1190,7 @@ int stmt_next_add_var(stmt_t *s, const char *name) {
 
 int stmt_def_fn_add_param(stmt_t *s, const char *name, val_type_t type) {
     int n = s->def_fn.nparams;
-    char *slot = name_slot(&s->def_fn.params, 8, n);
+    char *slot = name_slot(&s->def_fn.params, 16, n);
     if (!slot) return 0;
     ast_name_copy(slot, name);
     s->def_fn.param_types[n] = type;

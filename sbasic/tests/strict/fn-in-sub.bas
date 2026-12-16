@@ -1,0 +1,7 @@
+REM a DEF FN in a SUB
+S
+END
+SUB S
+DEF FNA (X) = X
+PRINT FNA(1)
+END SUB

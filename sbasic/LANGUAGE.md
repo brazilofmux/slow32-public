@@ -177,12 +177,26 @@ other expression is passed by value, converted to the parameter's type.
 A variable whose type is not the parameter's is `Parameter type
 mismatch`.  (An element passed by reference is copied in and back out
 when the call returns, rather than aliased: the same unless the
-procedure also reaches the element another way.)  `DEF FN` parameters
-are by value.
+procedure also reaches the element another way.)  A procedure takes up
+to 16 parameters (QBasic's most is 60).  A `CONST` in a procedure is its
+own, also where the main program has one of the same name.
+
+## DEF FN
+
+`DEF FNname(params) = expression`, or the lines from `DEF
+FNname(params)` to `END DEF`, with `FNname = value` among them and `EXIT
+DEF` to leave (`EXIT FUNCTION` and `EXIT SUB` leave it too, in QBasic as
+here).  Parameters are the function's own and by value, typed by their
+names or by `AS`.  Every other name in it is the main program's, also
+when a `SUB` or `FUNCTION` calls it, or another `DEF FN` with a parameter
+of that name -- all but what it declares `STATIC` and its `CONST`s.  Its
+`DIM`s and `DATA` are the main program's as well; its labels are its own.
+With no value given, it is 0 or an empty string.
 
 `DEF FN` functions are global; `FNM` with no parentheses calls a
 `DEF FNM` with no parameters, and an `FN` name with no `DEF FN` is
-`Function not defined`.
+`Function not defined`.  `FN M` is `FNM`.  One may be used before the line
+that defines it; in its own body it may not (QBasic, s32-bc).
 
 ## Extensions
 
@@ -216,7 +230,6 @@ Known, and kept until there is a reason:
 - **`PRINT USING`** in exponent form: QBasic prints a few values with a
   garbled exponent, which is not copied.  An exact tie in a DOUBLE's 16th
   digit may round the other way.
-- **`DEF FN` of several lines** (`END DEF`) is not supported.
 - `CALL ABSOLUTE` is `Advanced feature unavailable`; `SHELL` prints that
   it is not supported.  `SOUND` and `PLAY` are silent, and take the time
   QBasic's take.  `STOP` ends the program.

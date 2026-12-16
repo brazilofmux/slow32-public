@@ -52,6 +52,7 @@ typedef struct {
     struct open_for *st;        /* the FORs open in the text, the innermost last */
     int depth;                  /* statement lists open inside the unit's own */
     int nst, capst;
+    int fn_swap;                /* SWAP's variables are being walked */
 } check_t;
 
 static const char *info_names[STRICT_NINFO] = {
@@ -112,6 +113,17 @@ static void add_for(unit_t *u, int from, int to) {
 
 static int is_fn_name(const char *n) { return n[0] == 'F' && n[1] == 'N' && n[2]; }
 
+/* a DEF FN read: its use, for strict_check -- in its own body QuickBASIC
+ * has not defined it yet */
+static void fn_use(check_t *c, const char *name, int line, int nargs) {
+    char d[128];
+    push(&c->fnuses, name, c->seq, line, nargs);
+    if (!c->proc || !c->proc->proc_def.is_def_fn || strcmp(c->proc->proc_def.name, name) != 0) return;
+    if (c->fn_swap) { c->fnuses.n--; return; }  /* (SWAP FNA, x: its value set) */
+    snprintf(d, sizeof d, "%s used in its own definition", name);
+    finding(c, line, "fn-recursive", d);
+}
+
 static void scan_expr(expr_t *e, void *vc) {
     check_t *c = vc;
     if (e->type == EXPR_VARIABLE) {
@@ -122,7 +134,7 @@ static void scan_expr(expr_t *e, void *vc) {
             snprintf(d, sizeof d, "%s without its arguments", e->var.name);
             finding(c, e->line, "builtin-args", d);
         }
-        if (is_fn_name(e->var.name)) push(&c->fnuses, e->var.name, c->seq, e->line, 0);
+        if (is_fn_name(e->var.name)) fn_use(c, e->var.name, e->line, 0);
         else if (!find(&c->u->vars, e->var.name)) push(&c->u->vars, e->var.name, c->seq, e->line, 0);
     } else if (e->type == EXPR_FIELD_ACCESS) {
         /* (an element's: the element, an EXPR_CALL, is walked as an array's use) */
@@ -130,7 +142,7 @@ static void scan_expr(expr_t *e, void *vc) {
             push(&c->u->vars, e->field.var_name, c->seq, e->line, 0);
     } else if (e->type == EXPR_CALL) {
         int mn, mx;
-        if (is_fn_name(e->call.name)) push(&c->fnuses, e->call.name, c->seq, e->line, e->call.nargs);
+        if (is_fn_name(e->call.name)) fn_use(c, e->call.name, e->line, e->call.nargs);
         else if (builtin_arity(e->call.name, &mn, &mx)) {
             if (e->call.nargs < mn || (mx >= 0 && e->call.nargs > mx)) {
                 char d[128];
@@ -242,12 +254,30 @@ static const char *const_value(check_t *c, const expr_t *e) {
     }
 }
 
+/* a DEF FN's definition, of one line or several */
+static void def_fn(check_t *c, const char *name, int seq, int line, int nparams) {
+    char d[128];
+    if (c->proc) {                      /* QB: "Illegal in procedure or DEF FN" */
+        snprintf(d, sizeof d, "DEF %s in a SUB or FUNCTION", name);
+        finding(c, line, "not-in-proc", d);
+    } else if (c->nst > 0 || c->depth > 0) {    /* QB: "DEF FN not allowed in control statements" */
+        snprintf(d, sizeof d, "DEF %s inside a %s", name, c->nst > 0 ? "FOR" : "block");
+        finding(c, line, "fn-in-block", d);
+    }
+    if (find(&c->fndefs, name)) {
+        snprintf(d, sizeof d, "DEF %s again", name);
+        finding(c, line, "fn-twice", d);
+    } else
+        push(&c->fndefs, name, seq, line, nparams);
+}
+
 static void walk_list(check_t *c, stmt_t *s) {
     int base = c->nst;
     char d[128];
     c->depth++;
     for (; s; s = s->next) {
         int seq = ++c->seq;
+        c->fn_swap = s->type == STMT_SWAP;
         stmt_exprs(s, scan_top, c);
         switch (s->type) {
         case STMT_OPTION_EXPLICIT: case STMT_SPLIT: case STMT_TRACE:
@@ -281,6 +311,11 @@ static void walk_list(check_t *c, stmt_t *s) {
         }
         case STMT_ASSIGN:
             const_target(c, s->assign.name, s->line);
+            if (is_fn_name(s->assign.name) &&   /* (QB: Duplicate definition) */
+                !(c->proc && strcmp(c->proc->proc_def.name, s->assign.name) == 0)) {
+                snprintf(d, sizeof d, "%s given a value outside its DEF FN", s->assign.name);
+                finding(c, s->line, "fn-assign", d);
+            }
             var_use(c, s->assign.name, s->line);
             break;
         case STMT_INPUT:
@@ -452,18 +487,11 @@ static void walk_list(check_t *c, stmt_t *s) {
             }
             break;
         case STMT_DEF_FN:
-            if (c->nst > 0 || c->depth > 0) {   /* QB: "DEF FN not allowed in control statements" */
-                snprintf(d, sizeof d, "DEF %s inside a %s", s->def_fn.name, c->nst > 0 ? "FOR" : "block");
-                finding(c, s->line, "fn-in-block", d);
-            }
-            if (find(&c->fndefs, s->def_fn.name)) {
-                snprintf(d, sizeof d, "DEF %s again", s->def_fn.name);
-                finding(c, s->line, "fn-twice", d);
-            } else
-                push(&c->fndefs, s->def_fn.name, seq, s->line, s->def_fn.nparams);
+            def_fn(c, s->def_fn.name, seq, s->line, s->def_fn.nparams);
             break;
         case STMT_SUB_DEF:
         case STMT_FUNC_DEF:
+            if (s->proc_def.is_def_fn) def_fn(c, s->proc_def.name, seq, s->line, s->proc_def.nparams);
             walk_unit(c, s->proc_def.body, s);
             break;
         case STMT_CALL: {               /* CALL name, or name args alone */
@@ -540,6 +568,27 @@ static int array_shared(check_t *c, stmt_t *proc, const char *name) {
     return 0;
 }
 
+/* a parameter's name given once, and no STATIC or SHARED (QB: "Duplicate
+ * definition") */
+static void own_params(check_t *c, const stmt_t *proc) {
+    char d[128], a[68];
+    for (int i = 0; i < proc->proc_def.nparams; i++) {
+        const char *name = proc->proc_def.params[i];
+        unsigned arr = proc->proc_def.param_arrays;
+        int twice = 0;
+        for (int k = 0; k < i; k++)
+            if ((arr >> k & 1) == (arr >> i & 1) && strcmp(proc->proc_def.params[k], name) == 0) twice = 1;
+        snprintf(a, sizeof a, arr >> i & 1 ? "%s()" : "%s", name);
+        for (const stmt_t *s = proc->proc_def.body; s; s = s->next)
+            if (s->type == STMT_STATIC || s->type == STMT_SHARED)
+                for (int k = 0; k < s->shared.nvars; k++)
+                    if (strcmp(s->shared.varnames[k], a) == 0) twice = 1;
+        if (!twice) continue;
+        snprintf(d, sizeof d, "parameter %s of %s defined twice", name, proc->proc_def.name);
+        finding(c, proc->line, "param-twice", d);
+    }
+}
+
 /* the main program, or a SUB's or FUNCTION's body: its own labels and arrays */
 static void walk_unit(check_t *c, stmt_t *body, stmt_t *proc) {
     unit_t u, *outer = c->u;
@@ -549,6 +598,7 @@ static void walk_unit(check_t *c, stmt_t *body, stmt_t *proc) {
     memset(&u, 0, sizeof u);
     c->u = &u;
     c->proc = proc;
+    if (proc) own_params(c, proc);
     c->depth = -1;                      /* the unit's own list is depth 0 */
     walk_list(c, body);
     c->depth = depth;
@@ -1054,9 +1104,13 @@ static void ty_stmt(check_t *c, stmt_t *s) {
                 if (!(s->call_stmt.args[i]->type == EXPR_CALL && s->call_stmt.args[i]->call.nargs == 0))
                     ty_expr(c, s->call_stmt.args[i]);
         return;
-    case STMT_DEF_FN:
+    case STMT_DEF_FN: {
+        int keep = nkn;                 /* (its parameters' types, over the program's names) */
+        for (int i = 0; i < s->def_fn.nparams; i++) kn_add_t(s->def_fn.params[i], s->def_fn.param_types[i]);
         ty_want(c, s->def_fn.body, name_k(s->def_fn.name), "a DEF FN's value of the other type than its name");
+        nkn = keep;
         return;
+    }
     case STMT_SUB_DEF: case STMT_FUNC_DEF: {
         /* its own names, over the main program's */
         int keep = nkn;
@@ -1192,7 +1246,11 @@ int strict_check(stmt_t *program, strict_report_fn report, void *rctx, int info[
     c.report = report;
     c.rctx = rctx;
     for (stmt_t *s = program; s; s = s->next)
-        if (s->type == STMT_SUB_DEF || s->type == STMT_FUNC_DEF) {
+        if ((s->type == STMT_SUB_DEF || s->type == STMT_FUNC_DEF) && !s->proc_def.is_def_fn) {
+            if (is_fn_name(s->proc_def.name)) {     /* (QB: Cannot start with 'FN') */
+                snprintf(d, sizeof d, "%s, a name that starts with FN", s->proc_def.name);
+                finding(&c, s->line, "fn-name", d);
+            }
             /* one name, whatever its suffix (QB: "duplicate procedure
              * definition"); seq says which kind: 1 a FUNCTION */
             for (int i = 0; i < c.procs.n; i++)
@@ -1233,7 +1291,10 @@ int strict_check(stmt_t *program, strict_report_fn report, void *rctx, int info[
                 break;
             case STMT_REM: case STMT_LABEL: case STMT_DATA: case STMT_DEFTYPE: case STMT_CONST:
             case STMT_OPTION_BASE: case STMT_TYPE_DEF: case STMT_DIM_SCALAR: case STMT_DIM_AS_TYPE:
-            case STMT_SUB_DEF: case STMT_FUNC_DEF: case STMT_SHARED: case STMT_NOOP: case STMT_END:
+            case STMT_SUB_DEF: case STMT_SHARED: case STMT_NOOP: case STMT_END:
+                break;
+            case STMT_FUNC_DEF:
+                if (s->proc_def.is_def_fn) ran = 1;
                 break;
             default:
                 ran = 1;

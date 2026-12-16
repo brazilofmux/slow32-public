@@ -53,6 +53,8 @@ void env_bind(env_t *env, const char *name, const value_t *val);
 void env_set(env_t *env, const char *name, const value_t *val);
 
 /* Set variable in global (root) scope */
+/* the scope env is in: itself, or the one a DEF FN's parameters are in */
+env_t *env_root(env_t *env);
 void env_set_global(env_t *env, const char *name, const value_t *val);
 
 /* Check if variable exists in this scope (not parent) */

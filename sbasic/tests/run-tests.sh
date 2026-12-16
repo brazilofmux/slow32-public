@@ -59,8 +59,17 @@ for testfile in "$BASDIR"/tests/*.bas; do
     TOTAL=$((TOTAL + 1))
 
     # Run test: merge stdout+stderr, filter emulator lines
-    raw_output=$( (cat "$testfile"; echo "RUN") | (cd "$BASDIR" && "$EMU" "$SBASIC") 2>&1 )
+    raw_output=$( (cat "$testfile"; echo "RUN") | (cd "$BASDIR" && "$EMU" "$SBASIC") 2>&1 ) && status=0 || status=$?
     actual=$( printf '%s\n' "$raw_output" | filter_output )
+
+    # its exit status: 1 when an error stopped it -- its last line says so
+    want=0
+    if printf '%s\n' "$actual" | tail -1 | grep -Eq "^Error(:| in line )"; then want=1; fi
+    if [ "$status" != "$want" ]; then
+        echo "  FAIL: $name (exit status $status, not $want)"
+        FAIL=$((FAIL + 1))
+        continue
+    fi
 
     if [ "$STRICT_FAULTS" = "1" ] && printf '%s\n' "$raw_output" | has_fault_signature; then
         echo "  FAIL: $name (fault signature)"

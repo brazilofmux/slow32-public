@@ -158,9 +158,10 @@ error 53
 done
 ```
 
-Without a handler the program ends with QBasic's message:
+Without a handler the program ends with QBasic's message, and with the
+exit status 1 (chapter 2):
 
-```{.basic .run}
+```{.basic .run status="1"}
 DIM a(10)
 FOR i = 9 TO 12
     a(i) = i * i
@@ -187,9 +188,7 @@ expression is computed in 64 bits.  The last digit printed can differ,
 of a SINGLE seldom and of a DOUBLE more often, and an intermediate
 result past 1.8D+308 is an Overflow here where QBasic may go on.
 
-**A function of several lines cannot be made with `DEF FN`.**  `DEF
-FNa(x) = ...` is here, but not `DEF FNa(x)` ended by `END DEF`.  A
-`FUNCTION` does the same.
+**A procedure has at most 16 parameters.**  In QBasic it may have 60.
 
 **Machine code does not run.**  `CALL ABSOLUTE` is the error "Advanced
 feature unavailable".  `PEEK`, `POKE`, `INP`, `OUT`, `BLOAD` and

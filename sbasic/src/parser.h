@@ -30,6 +30,10 @@ typedef struct {
     int nplain, capplain;
     char (*consts)[64];         /* the CONSTs so far */
     int nconsts, capconsts;
+    int blocks;                 /* blocks open: 0 at the main program's own level */
+    int in_def_fn;              /* in DEF FNname ... END DEF */
+    int wide_calls;             /* a name(...) of more than 8 has been read */
+    int unended;                /* the last block read ended with the program */
 } parser_t;
 
 /* Initialize parser */

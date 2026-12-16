@@ -78,6 +78,10 @@ extern int error_raised_code;
 /* Print an error with line number context */
 void error_print(error_t err, int line);
 
+/* an error stopped the program (error_print said it, or a syntax error was
+ * said): its exit status, 0 or 1 */
+extern int program_failed;
+
 /* Macro to check eval result and propagate errors */
 #define EVAL_CHECK(expr) do { \
     error_t _err = (expr); \

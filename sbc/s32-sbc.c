@@ -218,7 +218,7 @@ static int deffn_index(const expr_t *e) {
         int ft = predict_name(d->def_fn.name);
         if (ft == N_NONE || ft == N_STRING) return -1;
         for (int k = 0; k < d->def_fn.nparams; k++) {
-            int pt = predict_name(d->def_fn.params[k]);
+            int pt = n_of_val(d->def_fn.param_types[k]);
             if (pt == N_NONE || pt == N_STRING || is_const_name(d->def_fn.params[k]) ||
                 strncmp(d->def_fn.params[k], "FN", 2) == 0)
                 return -1;
@@ -230,7 +230,8 @@ static int deffn_index(const expr_t *e) {
 
 /* name a parameter of a DEF FN being inlined: its context and index */
 static int fn_param(const char *name, int *ctx, int *idx) {
-    for (int k = nfnctx - 1; k >= 0; k--)
+    int k = nfnctx - 1;         /* (the innermost's only: not those of a DEF FN that uses it) */
+    if (k >= 0)
         for (int i = 0; i < fnctx[k].def->def_fn.nparams; i++)
             if (strcmp(fnctx[k].def->def_fn.params[i], name) == 0) {
                 *ctx = k; *idx = i;
@@ -601,7 +602,7 @@ static int nat_strfn(const expr_t *e) {
  * declaration's (AS, or its name's), anything else its name's */
 static int var_ntype(const char *name) {
     int fc, fi;
-    if (fn_param(name, &fc, &fi)) return predict_name(name);
+    if (fn_param(name, &fc, &fi)) return n_of_val(fnctx[fc].def->def_fn.param_types[fi]);
     if (nat_local)
         for (int i = 0; i < ldef->proc_def.nparams; i++)
             if (strcmp(ldef->proc_def.params[i], name) == 0)
@@ -929,13 +930,13 @@ static int nat_emit(FILE *out, const expr_t *e, char *name) {
             if (deffn_index(e) >= 0) {
                 /* a DEF FN inlined, as call_def_fn runs it: each argument
                  * evaluated and stored into its parameter (a C local, of
-                 * its name's type) in turn, the body evaluated with the
+                 * its type) in turn, the body evaluated with the
                  * parameters in scope, the value made the function's type
                  * as val_coerce makes it */
                 int fx = deffn_index(e);
                 const stmt_t *d = deffns[fx].def;
                 for (int i = 0; i < e->call.nargs; i++) {
-                    int pt = predict_name(d->def_fn.params[i]);
+                    int pt = n_of_val(d->def_fn.param_types[i]);
                     int at = nat_emit(out, e->call.args[i], a);
                     char slot[40];
                     sprintf(slot, "(&fp%d_%d)", id, i);

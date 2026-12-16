@@ -177,11 +177,13 @@ void env_set(env_t *env, const char *name, const value_t *val) {
     }
 }
 
+env_t *env_root(env_t *env) {
+    while (env->parent) env = env->parent;
+    return env;
+}
+
 void env_set_global(env_t *env, const char *name, const value_t *val) {
-    /* Walk to root */
-    while (env->parent)
-        env = env->parent;
-    env_set(env, name, val);
+    env_set(env_root(env), name, val);
 }
 
 int env_has_local(env_t *env, const char *name) {
@@ -202,8 +204,12 @@ void env_set_const(env_t *env, const char *name, const value_t *val) {
     if (!e)
         e = create_entry(env, name);
     if (e) {
-        if (e->link) val_assign(e->link, val);
-        else val_assign(&e->value, val);
+        if (e->link) {                  /* (a procedure's, of a name the main program shares: its own) */
+            e->link = NULL;
+            e->fixlen = 0;
+            env_generation++;
+        }
+        val_assign(&e->value, val);
         e->is_const = 1;
     }
 }

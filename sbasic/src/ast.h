@@ -68,7 +68,7 @@ typedef struct expr {
         /* EXPR_CALL */
         struct {
             char name[64];
-            struct expr *args[8];
+            struct expr *args[16];
             int nargs;
         } call;
 
@@ -329,6 +329,7 @@ typedef struct stmt {
             unsigned param_arrays;  /* bit i: parameter i is an array, name() */
             char (*param_recs)[64]; /* x AS a TYPE: parameter i's TYPE (16, made at the first); else "" */
             int is_static;          /* SUB/FUNCTION ... STATIC: its variables kept */
+            int is_def_fn;          /* a FUNCTION the parser made of DEF FNname ... END DEF */
             val_type_t return_type; /* FUNC_DEF only */
             struct stmt *body;
         } proc_def;
@@ -624,8 +625,8 @@ typedef struct stmt {
         /* STMT_DEF_FN: DEF FNname(params) = expr */
         struct {
             char name[64];
-            char (*params)[64];     /* 8, made at the first */
-            val_type_t param_types[8];
+            char (*params)[64];     /* 16, made at the first */
+            val_type_t param_types[16];
             int nparams;
             struct expr *body;
         } def_fn;

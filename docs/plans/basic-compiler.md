@@ -102,6 +102,13 @@ the oracle.
   call before the DEF is the interpreter's error.  The fuzzer defines
   four (shadowing globals, nested, one reading a string).  Salvo 7.9M ->
   4.6M; the 97 games compiled 204M.
+- **DEF FN of several lines (2026-12-16):** the parser makes `DEF
+  FNname ... END DEF` a FUNCTION (`proc_def.is_def_fn`) with a SHARED list
+  of every name in it that is not its own, its DIMs and DATA moved before
+  it to the main program, and a DEF FN's arguments marked by value; the
+  rest of all three programs treats it as any FUNCTION.  A one-line DEF FN
+  that a procedure uses is made one too (`def_fn_spread`): its names are
+  the main program's there, as in QBasic, not the caller's.
 - **RND (2026-11-02):** RND(n) is native, through `sb_rnd_of` (the
   generator's one entry, fn_rnd's too); 66 of the 97 games use it.  The
   97 games compiled 196M.
@@ -219,7 +226,9 @@ QB loads" asks a good deal.  The checker's findings now:
 (subscripts other than the DIM's or the first use's), `dim-bound` (a
 constant bound below OPTION BASE), `option-base` (twice, or after an
 array), `fn-twice`, `fn-undefined`, `fn-args`, `fn-in-block` (a DEF FN
-inside a block or a FOR), `builtin-args` (a builtin's argument count:
+inside a block or a FOR), `fn-recursive`, `fn-assign` and `fn-name` (a
+DEF FN in its own body, its name given a value elsewhere, another
+procedure named FN...), `param-twice`, `builtin-args` (a builtin's argument count:
 `SIN(1,1)`, `INT()`, a bare `TAN`; the counts are the ones each builtin
 checks when it runs, now a column of builtin.c's table), `sub-undefined`
 and `sub-args` (QB's "Subprogram not defined", which is what

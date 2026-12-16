@@ -536,6 +536,22 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
             }
         }
 
+        /* FN A, spaced, is FNA (QuickBASIC) */
+        if (len == 2 && !tok->suffix && strcmp(upper, "FN") == 0 && peek_char(lex) == ' ') {
+            int at = lex->pos, n = 0;
+            char w[256];
+            while (lex->src[at] == ' ') at++;
+            while (lx_isalnum(lex->src[at + n]) && n < 250) { w[n] = lx_toupper(lex->src[at + n]); n++; }
+            w[n] = '\0';
+            if (lx_isalpha(w[0]) && lookup_keyword(w) == TOK_IDENT) {
+                lex->pos = at;
+                scan_token_raw(lex, tok);
+                memmove(tok->text + 2, tok->text, strlen(tok->text) + 1);
+                memcpy(tok->text, "FN", 2);
+                return;
+            }
+        }
+
         /* GO TO and GO SUB, spaced (ECMA-55 allows it, GW-BASIC too) */
         if (!tok->suffix && strcmp(upper, "GO") == 0) {
             int save_pos = lex->pos, n = 0;

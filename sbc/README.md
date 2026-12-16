@@ -56,7 +56,8 @@ Variables, labels and control flow are native.  In a program that
 traps errors the main program's statements are a function entered
 again at an op (bcm_body), and so is each procedure's body (bcb_NAME,
 its variables in an area its wrapper keeps), so RESUME returns into a
-SUB as QuickBASIC's does.  The design and its steps:
+SUB as QuickBASIC's does.  A program an error stops exits with status 1,
+as the interpreter does.  The design and its steps:
 [docs/plans/basic-compiler.md](../docs/plans/basic-compiler.md) ("s32-bc").
 
 ## s32-sbc — the SLOW BASIC compiler
@@ -76,8 +77,8 @@ python3 tests/run-oracle.py -j 8          # the gate
 ```
 
 `tests/run-oracle.py` is the gate: every program of the corpus run by
-the interpreter and compiled must print the same bytes, with the same
-keys on stdin.  The corpus is sbasic's tests and the NBS, games and
+the interpreter and compiled must print the same bytes and exit with the
+same status, with the same keys on stdin.  The corpus is sbasic's tests and the NBS, games and
 feature collections in `~/refs/basic/nbs-ecma55-test` (outside the
 tree).  2026-11-01, milestone 1 (expressions, assignments, PRINT, IF
 conditions, GOTO and GOSUB compiled; the rest the executor's): 391

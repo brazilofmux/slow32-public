@@ -23,14 +23,16 @@ static env_t *global_env = NULL;
 
 /* -check / -strict (strict.h): 0 neither, 1 report and stop, 2 run only if clean */
 static int strict_mode;
-static int strict_failed;
 
 static void strict_report(void *ctx, int line, const char *code, const char *detail) {
     (void)ctx;
     printf("line %d: %s: %s\n", line, code, detail);
 }
 
+/* RUN: program_failed says afterwards whether an error stopped it (the exit
+ * status: the last RUN's) */
 static void cmd_run(void) {
+    program_failed = 0;
     if (program_line_count() == 0) {
         printf("No program\n");
         return;
@@ -39,6 +41,7 @@ static void cmd_run(void) {
     char *text = program_get_text();
     if (!text) {
         printf("Out of memory\n");
+        program_failed = 1;
         return;
     }
 
@@ -52,6 +55,7 @@ static void cmd_run(void) {
     stmt_t *program = parser_parse(&parser);
 
     if (parser_had_error(&parser)) {
+        program_failed = 1;
         if (parser.error_detail[0])
             printf("Error in line %d: %s (%s)\n",
                    parser.error_line, error_message(parser.error), parser.error_detail);
@@ -71,7 +75,7 @@ static void cmd_run(void) {
                 if (info[i]) printf(" %s=%d", strict_info_name(i), info[i]);
             printf("\n");
         }
-        if (n > 0) strict_failed = 1;
+        if (n > 0) program_failed = 1;
         if (strict_mode == 1 || n > 0) {
             stmt_free(program);
             free(text);
@@ -102,12 +106,13 @@ static void cmd_new(void) {
     }
 }
 
-static void cmd_load(const char *filename) {
+static int cmd_load(const char *filename) {
     if (program_load_file(filename) < 0) {
         printf("File not found: %s\n", filename);
-        return;
+        return 0;
     }
     printf("Loaded %d lines from %s\n", program_line_count(), filename);
+    return 1;
 }
 
 static void cmd_save(const char *filename) {
@@ -266,8 +271,8 @@ static int load_and_run_stdin(void) {
 }
 
 static void run_file(const char *filename) {
-    cmd_load(filename);
-    cmd_run();
+    if (cmd_load(filename)) cmd_run();
+    else program_failed = 1;
 }
 
 /* --- Main --- */
@@ -293,5 +298,5 @@ int main(int argc, char *argv[]) {
     }
 
     env_destroy(global_env);
-    return strict_failed;
+    return program_failed;
 }

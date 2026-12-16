@@ -528,15 +528,17 @@ static error_t array_elem_read(env_t *env, expr_t *e, sb_array_t *arr, value_t *
 
 /* DEF FN: its body evaluated with its parameters bound in a scope of
  * their own (typed by their names), the result made the type of the
- * function's name */
+ * function's name.  Its other names are the main program's -- not the
+ * parameters of a DEF FN whose expression this call is in (one that a
+ * procedure uses is a FUNCTION by now: the parser's def_fn_spread) */
 static error_t call_def_fn(env_t *env, stmt_t *def, expr_t **args, int nargs, value_t *out) {
     error_t err = ERR_NONE;
     if (nargs != def->def_fn.nparams)
         return ERR_ARG_COUNT;
-    env_t *fn_env = env_create_sized(env, 8);
+    env_t *fn_env = env_create_sized(env_root(env), 8);
     if (!fn_env) return ERR_OUT_OF_MEMORY;
     for (int i = 0; i < nargs && err == ERR_NONE; i++) {
-        value_t av, d = val_default(resolve_var_type(def->def_fn.params[i]));
+        value_t av, d = val_default(def->def_fn.param_types[i]);
         err = eval_expr(env, args[i], &av);
         if (err != ERR_NONE) break;
         env_set(fn_env, def->def_fn.params[i], &d);
@@ -1374,6 +1376,7 @@ static error_t eval_expr_impl(env_t *env, expr_t *e, value_t *out) {
             /* 5. Built-in functions */
             value_t args[8];
             int nargs = e->call.nargs;
+            if (nargs > 8) return ERR_ARG_COUNT;
             for (int i = 0; i < nargs; i++) {
                 error_t err = eval_expr(env, e->call.args[i], &args[i]);
                 if (err != ERR_NONE) {
@@ -2278,6 +2281,7 @@ static error_t exec_gfx_getput(env_t *env, stmt_t *s) {
     double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
     int idx[MAX_ARRAY_DIMS];
     expr_t *t = s->gfx.target;
+    if (t->call.nargs > MAX_ARRAY_DIMS) return ERR_WRONG_DIMS;
     EVAL_CHECK(gfx_eval_num(env, s->gfx.x1, &x1));
     EVAL_CHECK(gfx_eval_num(env, s->gfx.y1, &y1));
     if (s->gfx.x2) EVAL_CHECK(gfx_eval_num(env, s->gfx.x2, &x2));
@@ -2637,6 +2641,7 @@ static error_t resolve_lvalue(env_t *env, expr_t *e, value_t **out) {
     case EXPR_CALL: {
         /* Array element access */
         int indices[MAX_ARRAY_DIMS];
+        if (e->call.nargs > MAX_ARRAY_DIMS) return ERR_WRONG_DIMS;
         for (int i = 0; i < e->call.nargs; i++) {
             value_t iv;
             error_t err = eval_expr(env, e->call.args[i], &iv);

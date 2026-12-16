@@ -1,0 +1,6 @@
+REM a DEF FN in another
+DEF FNA (X)
+DEF FNB (Y) = Y
+FNA = X
+END DEF
+PRINT FNA(1)

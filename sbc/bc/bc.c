@@ -515,10 +515,10 @@ static var_t *bc_proc_result;   /* the FUNCTION being lowered's own variable */
 /* a DEF FN's parameters, while its body is lowered: they shadow the
  * program's variables of their names (call_def_fn's scope of its own) */
 static var_t *bc_scope[64];
-static int bc_nscope;
+static int bc_nscope, bc_scope0;        /* (from bc_scope0: the DEF FN's own, not those of one that calls it) */
 
 static var_t *var_find(const char *name) {
-    for (int i = bc_nscope - 1; i >= 0; i--)
+    for (int i = bc_nscope - 1; i >= bc_scope0; i--)
         if (strcmp(bc_scope[i]->name, name) == 0) return bc_scope[i];
     for (int i = 0; i < bc_nvars; i++)
         if (strcmp(bc_vars[i]->name, name) == 0) return bc_vars[i];
@@ -1577,16 +1577,16 @@ static stmt_t *def_fn_find(const char *name) {
 }
 
 /* FNname(args), as call_def_fn: each argument evaluated in the caller's
- * scope and stored into its parameter (typed by its name), the body
+ * scope and stored into its parameter (typed by its name or its AS), the body
  * evaluated with the parameters in a scope of their own, the result made
  * the type of the function's name.  The body is lowered here, at the
  * call: every DEF FN is defined before the program runs (a use before
  * the DEF is fine -- the user's ruling, QB refusing it). */
 static bv_t def_fn_call(expr_t *e, const char *name, int nargs, expr_t **args) {
     stmt_t *d = def_fn_find(name);
-    var_t *params[8];
+    var_t *params[16];
     bv_t r;
-    int saved;
+    int saved, saved0;
     if (!d) { bc_not_yet(e->line, "a DEF FN that is not defined"); return zero(); }
     for (int i = 0; i < bc_nfn_open; i++)
         if (strcmp(bc_fn_open[i], name) == 0) {
@@ -1598,15 +1598,18 @@ static bv_t def_fn_call(expr_t *e, const char *name, int nargs, expr_t **args) {
         return zero();
     }
     for (int i = 0; i < nargs; i++) {
-        params[i] = var_param(d->def_fn.params[i], name_type(d->def_fn.params[i]));
+        params[i] = var_param(d->def_fn.params[i], d->def_fn.param_types[i]);
         var_store(params[i], expr(args[i]));
     }
     saved = bc_nscope;
+    saved0 = bc_scope0;
+    bc_scope0 = bc_nscope;
     for (int i = 0; i < nargs; i++) bc_scope[bc_nscope++] = params[i];
     bc_fn_open[bc_nfn_open++] = name;
     r = expr(d->def_fn.body);
     bc_nfn_open--;
     bc_nscope = saved;
+    bc_scope0 = saved0;
     return coerce(r, name_type(name + 2));   /* (FNname: name's letter, as call_def_fn) */
 }
 
@@ -4579,10 +4582,10 @@ static void prescan(stmt_t *s) {
              * no block, before any use (as exec_const makes it when it
              * runs) */
             var_t *v;
-            int t = const_type(s);
+            int t = const_type(s), ck;
             if (bc_prescan_depth > 1) { bc_not_yet(s->line, "a CONST inside a block"); break; }
             if (t == ST_DYN) { bc_not_yet(s->line, "this CONST's value"); break; }
-            if (bc_proc && const_find(s->const_stmt.name) < 0) const_add(s->const_stmt.name, t, 0);
+            if (bc_proc && ((ck = const_find(s->const_stmt.name)) < 0 || bc_consts[ck].module)) const_add(s->const_stmt.name, t, 0);
             if (var_find(s->const_stmt.name)) { bc_not_yet(s->line, "a CONST after its name's use"); break; }
             v = var_push();
             var_init(v, s->const_stmt.name, t, global_of(s->const_stmt.name, t));
@@ -4653,7 +4656,7 @@ static void func_begin(void) {
     bc_nfail = 0;
     bc_nloops = 0;
     bc_nforslots = 0;
-    bc_nscope = 0;
+    bc_nscope = bc_scope0 = 0;
     bc_nfn_open = 0;
     bc_proc = NULL;
     bc_proc_result = NULL;
@@ -4678,6 +4681,13 @@ static void func_params(int n) {
         if (hl_param_map[i] < 0) { hl_param_stkord[i] = ord; ord += 4; }
         else hl_param_stkord[i] = -1;
     }
+}
+
+/* name is a CONST of procedure def's own: not the main program's of that name */
+static int own_const(const stmt_t *def, const char *name) {
+    for (const stmt_t *s = def->proc_def.body; s; s = s->next)
+        if (s->type == STMT_CONST && strcmp(s->const_stmt.name, name) == 0) return 1;
+    return 0;
 }
 
 /* body: in a program that traps errors, the procedure's body bcb_NAME
@@ -4745,7 +4755,7 @@ static void proc_func(proc_t *p, Node *fn, int body) {
             }
     bc_nconsts = bc_nmodconsts;
     for (int i = 0; i < bc_nmodconsts; i++)   /* the main program's CONSTs: everywhere */
-        if (!var_find(bc_consts[i].name)) {
+        if (!var_find(bc_consts[i].name) && !own_const(def, bc_consts[i].name)) {
             char sym[96];
             var_t *v = var_push();
             global_sym(sym, sizeof sym, NULL, bc_consts[i].name);
@@ -4756,7 +4766,7 @@ static void proc_func(proc_t *p, Node *fn, int body) {
         stmt_t *d = bc_dimshared[i];
         const char *name = d->type == STMT_DIM_SCALAR ? d->dim_scalar.name :
                            d->type == STMT_DIM_AS_TYPE ? d->dim_as_type.name : NULL;
-        if (name && !var_find(name)) {
+        if (name && !var_find(name) && !own_const(def, name)) {
             char sym[96];
             var_t *v = var_push();
             global_sym(sym, sizeof sym, NULL, name);
@@ -4841,12 +4851,14 @@ static void proc_func(proc_t *p, Node *fn, int body) {
  * an area of its frame, which bcrt_proc_run gives its body, bcb_NAME */
 static void proc_wrapper(proc_t *p, Node *fn) {
     stmt_t *def = p->def;
-    int n = def->proc_def.nparams + (def->type == STMT_FUNC_DEF), area, cb;
+    int n = def->proc_def.nparams + (def->type == STMT_FUNC_DEF), area, cb, pin[17];
     func_begin();
     func_params(n);
+    /* (all of them before anything else: one passed on the stack is loaded
+     * as the function starts, into a register another may be in till then) */
+    for (int i = 0; i < n; i++) pin[i] = hi_emit(HI_PARAM, TY_INT, -1, -1, i, NULL);
     area = alloca_of(TY_INT, p->area);
-    for (int i = 0; i < n; i++)
-        st(area, 4 + 4 * i, hi_emit(HI_PARAM, TY_INT, -1, -1, i, NULL));
+    for (int i = 0; i < n; i++) st(area, 4 + 4 * i, pin[i]);
     cb = h_ncarg;
     carg(hi_emit(HI_FADDR, TY_INT, -1, -1, 0, p->bsym), 0);
     carg(area, 0);

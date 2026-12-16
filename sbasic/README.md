@@ -44,6 +44,11 @@ until one of the commands `RUN`, `LIST`, `NEW`, `LOAD file`,
 `SAVE file`, `DELETE n[-m]` or `BYE` arrives.  There is no prompt and
 no immediate mode: a line is never executed on its own, only by `RUN`.
 Lines after `RUN` are what the program's `INPUT` reads.
+
+The exit status is 1 when an error stopped the program, or it could not
+be loaded, and 0 otherwise: `END`, `SYSTEM`, the end of the text.  (On
+standard input it is the last `RUN`'s.)  Compiled programs exit the same
+way.
 `$INCLUDE: 'file.bas'` (also in a `'` or `REM` comment, QBasic style)
 splices in another file, nested up to 16 deep.
 
@@ -99,8 +104,8 @@ no expected output.
 
 - `SHELL` prints `SHELL not supported:` and the command; `CALL ABSOLUTE`
   is refused when it is reached; `SOUND` and `PLAY` are silent.
-- Fixed limits: arrays of up to 8 dimensions, 128 SUB/FUNCTIONs, 32
-  TYPEs, 16 open files, 32,767-character strings.
+- Fixed limits: arrays of up to 8 dimensions, 16 parameters of a
+  SUB or FUNCTION, 128 SUB/FUNCTIONs, 32 TYPEs, 16 open files, 32,767-character strings.
 - The differences from QBasic that are known are listed in
   [LANGUAGE.md](LANGUAGE.md#differences-from-qbasic).
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The interpreter is the oracle: every program is run by sbasic.s32x and
 compiled by s32-sbc, with the same keys on stdin, and the two must print
-the same bytes.
+the same bytes and exit with the same status.
 
     sbc/tests/run-oracle.py [-j N] [-v] [--bc] [DIR_OR_FILE ...]
 
@@ -59,7 +59,7 @@ def run(argv, keys, cwd):
         r = subprocess.run(argv, input=keys, capture_output=True, timeout=TLIMIT, cwd=cwd)
     except subprocess.TimeoutExpired:
         return None
-    return r.stdout
+    return r.stdout + b'\n[exit status %d]' % r.returncode
 
 
 def one(path):
@@ -91,7 +91,7 @@ def one(path):
         # the interpreter refuses it too: a parse error, or the same error
         # before running a line (FOR without NEXT is found by lowering)
         if interp is not None and (interp.startswith(b'Error in line') or
-                                   interp.strip() == ('Error: ' + msg.split(': ')[-1]).encode()):
+                                   interp.split(b'\n[exit')[0].strip() == ('Error: ' + msg.split(': ')[-1]).encode()):
             return name, 'AGREE-REJECT', msg
         return name, 'NOCOMPILE', msg
     comp = run([EMU, '-q', exe], keys, cwd)
