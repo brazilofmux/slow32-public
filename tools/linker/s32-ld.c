@@ -3101,12 +3101,22 @@ static uint32_t parse_size(const char *str) {
     char *end;
     unsigned long val = strtoul(str, &end, 0);
     
+    const char *unit = end;
     if (*end == 'K' || *end == 'k') {
         val *= 1024;
+        end++;
     } else if (*end == 'M' || *end == 'm') {
         val *= 1024 * 1024;
+        end++;
     } else if (*end == 'G' || *end == 'g') {
         val *= 1024UL * 1024 * 1024;
+        end++;
+    }
+    if (end > unit && (*end == 'B' || *end == 'b')) end++;   // 64MB is 64M
+    if (*str < '0' || *str > '9' || *end) {
+        // (it was taken for 0, or for what came before the mistake)
+        fprintf(stderr, "Error: '%s' is not a size: a number, with K, M or G after it or nothing\n", str);
+        exit(1);
     }
     if (val > 0xFFFFFFFFUL) val = 0xFFFFFFFFUL;   // --mem-size refuses it
     
