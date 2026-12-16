@@ -1,0 +1,2 @@
+REDIM a(3)
+REDIM PRESERVE a(4)

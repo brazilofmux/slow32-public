@@ -215,6 +215,36 @@ dimensions.  A `DIM` with constant bounds makes its array before the
 program runs (QuickBASIC's static arrays), so a reference may come
 before it; `OPTION BASE` counts in the order of the text.
 
+`DIM` is a declaration throughout: a variable `AS` a type, a record and a
+`STRING * n` are there before their `DIM` is reached, or if it never is.
+`ERASE` zeroes a static array and takes a dynamic one away.  A subscript,
+a dimension of `LBOUND` or `UBOUND`, or a number of subscripts the array
+does not have is error 9; a `REDIM` of a parameter's array that a `DIM`
+of constant bounds made is error 10.
+
+`CLEAR` makes every variable, `STATIC` ones too, what it was at the start
+(records and `STRING * n`s included), takes the dynamic arrays away,
+closes the files, sets `READ` back to the first `DATA` and forgets the
+error handler, the event traps and the pending `GOSUB`s.  A `CONST`
+keeps its value.  In a procedure it is error 5.
+
+Not QBasic's: arrays have at most 8 dimensions (QBasic's most is 60),
+bounds and subscripts may be past 32767, as may an array's size past
+64K, so error 9 comes where QBasic says Overflow; and `REDIM PRESERVE`
+keeps what both arrays have (s32-bc refuses it, as QBasic does).
+
+## Records
+
+`TYPE` is known from the start of the program, wherever it stands, and a
+field may be `AS` another `TYPE`: `D.S.A.X`.  Whole records are assigned,
+`SWAP`ped, passed, `GET` and `PUT` where both are of one `TYPE`; a
+record in a record is one too.  `LSET` copies the bytes of a record into
+one of another `TYPE`, as many as the shorter has, and `LSET` and `RSET`
+take an element or a field.  Colons may separate the fields.
+
+`SHARED R AS T` in a procedure must name a record the main program has
+(QBasic also makes one there that only the procedures share).
+
 ## Errors
 
 `ERR` is QuickBASIC's error number (11 Division by zero, 53 File not

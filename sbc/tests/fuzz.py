@@ -113,10 +113,11 @@ def A_EXPR(r):
 def program(seed):
     r = random.Random(seed)
     lines = ['ON ERROR GOTO 900', 'TYPE RT\nFA AS INTEGER\nFC AS SINGLE\nFD AS DOUBLE\nEND TYPE',
-             'DIM SHARED G1, G2%, RV AS RT', 'DIM P%(10), Q&(10), R!(3, 4), S#(10), W$(5)',
+             'TYPE RN\nNA AS RT\nNK AS LONG\nNB AS RT\nEND TYPE',
+             'DIM SHARED G1, G2%, RV AS RT', 'DIM RW AS RN, RA(3) AS RN', 'DIM P%(10), Q&(10), R!(3, 4), S#(10), W$(5)',
              'S$ = "abc": U$ = "Hello": W$(1) = "x": I% = 2', 'CONST KC% = 4']
     if QB_CLEAN:                # (bounds not constant: QBasic refuses a REDIM otherwise)
-        lines[3] = 'Z1% = 10: Z2% = 3: Z3% = 4: DIM P%(Z1%), Q&(Z1%), R!(Z2%, Z3%), S#(Z1%), W$(5)'
+        lines[next(i for i, l in enumerate(lines) if l.startswith('DIM P%'))] = 'Z1% = 10: Z2% = 3: Z3% = 4: DIM P%(Z1%), Q&(Z1%), R!(Z2%, Z3%), S#(Z1%), W$(5)'
     for v in VARS:
         lines.append('%s = %s' % (v, r.choice(EDGE)))
     defn = r.randint(0, 6)
@@ -152,6 +153,13 @@ def program(seed):
         if r.random() < 0.08:
             a = r.choice(['A%', 'B%', 'P%(2)', 'RV.FA', '(A%)', 'KC%'] + (['(' + A_EXPR(r) + ')'] if QB_CLEAN else ['C&', A_EXPR(r)]))
             lines.append('CALL S2(%s, %s): PRINT "S2"; A%%; B%%; P%%(2); KC%%; RV.FA; RV.FC; G1; G2%%' % (a, r.choice(['A%', 'B%', '3', 'KC%'])))
+        if r.random() < 0.1:
+            # records in records: copied whole, a field stored, read back
+            rec = ['RV', 'RW.NA', 'RW.NB', 'RA(1).NA', 'RA(2).NB', 'RA(I% AND 3).NA']
+            to = r.choice(rec)
+            lines.append(r.choice(['%s = %s' % (to, r.choice(rec)), 'SWAP RW, RA(1)', 'RA(2) = RW', 'SWAP %s, %s' % (to, r.choice(rec)),
+                                   '%s.%s = %s' % (to, r.choice(['FA', 'FC', 'FD']), expr(r, 2)), 'RW.NK = %s' % expr(r, 2)]))
+            lines.append('PRINT "R"; %s.FA; %s.FC; %s.FD; RW.NK; RA(2).NB.FA' % (to, to, to))
         if r.random() < 0.06:
             lines.append('CALL S3(%s)' % r.choice(['A%', 'B%', '3', 'P%(1)']))
         if r.random() < 0.06:

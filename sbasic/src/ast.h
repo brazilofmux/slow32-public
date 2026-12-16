@@ -76,8 +76,9 @@ typedef struct expr {
         struct {
             char var_name[64];
             char field_name[64];
-            struct expr *elem;  /* var_name(subscripts).field: the element, an
-                                   EXPR_CALL; NULL for a record variable */
+            struct expr *elem;  /* what the field is of: var_name(subscripts), an
+                                   EXPR_CALL, or a field that is itself a record,
+                                   an EXPR_FIELD_ACCESS; NULL: var_name itself */
         } field;
     };
 } expr_t;
@@ -524,6 +525,7 @@ typedef struct stmt {
                 char name[64];
                 val_type_t type;
                 int fixlen;     /* STRING * n: n; else 0 */
+                char rec[64];   /* AS a TYPE (type VAL_RECORD): its name */
             } *fields;          /* nfields of them, allocated: a TYPE's
                                    fields would make every stmt_t 2K */
             int nfields;
@@ -652,6 +654,7 @@ typedef struct stmt {
         struct {
             char varname[64];
             struct expr *value;
+            struct expr *target;  /* an element or a field; NULL: the variable */
         } lrset;
 
         /* STMT_WIDTH */
@@ -793,6 +796,12 @@ stmt_t *stmt_seek(expr_t *handle, expr_t *position, int line);
 
 /* Stage 6 constructors */
 expr_t *expr_field_access(const char *var, const char *field, int line);
+/* the element a field is of, however deep, or NULL: of a record variable */
+static inline expr_t *expr_field_root(const expr_t *e) {
+    expr_t *r = e->field.elem;
+    while (r && r->type == EXPR_FIELD_ACCESS) r = r->field.elem;
+    return r;
+}
 stmt_t *stmt_type_def(const char *name, int line);
 void stmt_type_def_add_field(stmt_t *s, const char *name, val_type_t type);
 stmt_t *stmt_dim_as_type(const char *name, const char *type_name, int line);

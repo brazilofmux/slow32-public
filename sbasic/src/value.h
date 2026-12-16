@@ -68,7 +68,7 @@ struct sb_record {
     int refcount;
     int type_idx;    /* index into type_defs[] */
     int nfields;
-    value_t fields[32];
+    value_t fields[];
 };
 
 /* String allocation / refcounting.  string_alloc never returns NULL: with no

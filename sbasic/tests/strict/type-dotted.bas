@@ -1,0 +1,3 @@
+TYPE a.b
+x AS INTEGER
+END TYPE

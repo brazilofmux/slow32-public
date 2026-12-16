@@ -35,6 +35,8 @@ error_t pc_addr_elem(sb_array_t *arr, int k, int byte, int *seg, int *off);
 error_t pc_addr_chars(int kind, void *p, int *seg, int *off);
 /* the bytes before field f of record r */
 int pc_field_at(const sb_record_t *r, int f);
+int pc_record_peek(value_t *v, int k);
+void pc_record_poke(value_t *v, int k, int x);
 /* the storage from lo up to hi is gone (an array, a scope); pc_windows is
  * how many are out, so nothing is looked for when there are none */
 extern int pc_windows;

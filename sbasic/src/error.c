@@ -73,6 +73,7 @@ int error_qb_code(error_t err) {
     case ERR_OVERFLOW:               return 6;
     case ERR_OUT_OF_MEMORY:          return 7;
     case ERR_UNDEFINED_LABEL:        return 8;
+    case ERR_WRONG_DIMS:
     case ERR_SUBSCRIPT_OUT_OF_RANGE: return 9;
     case ERR_DUPLICATE_DIM:          return 10;
     case ERR_DIVISION_BY_ZERO:       return 11;

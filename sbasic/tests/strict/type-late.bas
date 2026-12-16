@@ -1,0 +1,4 @@
+DIM r AS q
+TYPE q
+x AS INTEGER
+END TYPE

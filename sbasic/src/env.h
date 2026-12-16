@@ -40,6 +40,7 @@ env_t *env_create(env_t *parent);
 env_t *env_create_sized(env_t *parent, unsigned nbuckets);
 void env_destroy(env_t *env);
 void env_clear(env_t *env);
+void env_zero(env_t *env);      /* CLEAR: the variables as they started, CONSTs kept */
 
 /* Get variable value. Auto-creates with default if not found in any scope.
    Returns pointer to stored value (valid until next env operation). */

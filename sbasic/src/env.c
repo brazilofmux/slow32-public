@@ -83,6 +83,17 @@ void env_clear(env_t *env) {
     clear_entries(env);
 }
 
+/* CLEAR: every variable as it started, 0 or "" -- where it is (a
+ * procedure's link to it stands), its type, record or length its own;
+ * a CONST as it is */
+void env_zero(env_t *env) {
+    if (!env) return;
+    env_generation++;
+    for (unsigned i = 0; i < env->nbuckets; i++)
+        for (var_entry_t *e = env->table[i]; e; e = e->next)
+            if (!e->is_const && !e->link) val_wipe(&e->value, e->value.type, e->fixlen);
+}
+
 static void clear_entries(env_t *env) {
     for (unsigned i = 0; i < env->nbuckets; i++) {
         var_entry_t *e = env->table[i];

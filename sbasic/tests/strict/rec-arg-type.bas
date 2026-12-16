@@ -1,0 +1,12 @@
+TYPE pr
+x AS INTEGER
+y AS SINGLE
+END TYPE
+TYPE sg
+a AS pr
+n AS STRING * 4
+END TYPE
+DIM r AS pr, s AS sg
+CALL t(s)
+SUB t (p AS pr)
+END SUB

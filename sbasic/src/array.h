@@ -38,6 +38,7 @@ enum { ARRAY_MODULE, ARRAY_LOCAL, ARRAY_STATIC };
 typedef int (*array_mode_fn)(const char *name, void *ctx);
 error_t array_scope_push(int proc, array_mode_fn mode, void *ctx);
 /* name (or a key) is a procedure's STATIC array */
+int array_is_param(const char *name);       /* an array parameter, in the procedure running */
 int array_is_static(const char *name);
 /* array name's key where it is now, made to name it from anywhere (a
  * main program's ":NAME"): what an array passed as an argument is */
@@ -98,5 +99,7 @@ void array_erase(const char *name);
 /* Redimension (preserve=1 keeps data) */
 error_t array_redim(const char *name, val_type_t type,
                     int *sizes, int ndims, const int *lbounds, int preserve);
+
+void val_wipe(value_t *v, val_type_t type, int fixlen);     /* as DIM made it */
 
 #endif

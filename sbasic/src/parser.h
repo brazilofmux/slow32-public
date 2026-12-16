@@ -17,6 +17,7 @@ typedef struct {
     unsigned char as;           /* typed by AS, or a CONST: no other suffix may follow the name */
     unsigned char constant;     /* a CONST's: a value, where a variable would go by reference */
     unsigned char alone;        /* the name without a suffix is this */
+    unsigned char rec;          /* a record, or an array of them: no suffix may follow the name */
 } decl_t;
 
 typedef struct { char name[64]; int known; value_t v; } const_t;

@@ -1,0 +1,3 @@
+TYPE q
+int AS INTEGER
+END TYPE

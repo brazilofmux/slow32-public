@@ -103,10 +103,15 @@ sb_string_t *string_sub(sb_string_t *s, int start, int n) {
 /* --- Record refcounting --- */
 
 sb_record_t *record_alloc(int type_idx, int nfields) {
-    static sb_record_t scratch;
-    sb_record_t *r = malloc(sizeof(sb_record_t));
-    if (!r) { r = &scratch; string_oom = 1; r->refcount = SCRATCH_REFS; }
-    else r->refcount = 1;
+    sb_record_t *r = malloc(sizeof *r + (size_t)nfields * sizeof(value_t));
+    if (!r) {                           /* (the scratch record: of no fields) */
+        static sb_record_t scratch;
+        r = &scratch;
+        string_oom = 1;
+        r->refcount = SCRATCH_REFS;
+        nfields = 0;
+    } else
+        r->refcount = 1;
     r->type_idx = type_idx;
     r->nfields = nfields;
     for (int i = 0; i < nfields; i++) {

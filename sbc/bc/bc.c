@@ -98,7 +98,7 @@ static int bc_at, bc_at_set;
 static int cannot_fail(const char *name) {
     static const char *const names[] = {
         "bcrt_ref", "bcrt_unref", "bcrt_vref", "bcrt_vunref", "bcrt_record_unref", "bcrt_record_ref", "bcrt_type",
-        "bcrt_type_ran", "bcrt_true", "bcrt_strlen", "bcrt_scmp", "bcrt_print_int", "bcrt_print_str",
+        "bcrt_true", "bcrt_strlen", "bcrt_scmp", "bcrt_print_int", "bcrt_print_str",
         "bcrt_print_comma", "bcrt_print_nl", "bcrt_cursor_row", "bcrt_cursor_col", "bcrt_leave",
         "bcrt_start", "bcrt_end", "bcrt_err_at",
     };
@@ -670,6 +670,23 @@ static int field_find(int t, const char *name) {
 
 static int field_type(int t, int f) { return bc_types[t]->type_def.fields[f].type; }
 
+/* a field that is itself a record: its TYPE, else -1 */
+static int field_rtype(int t, int f) {
+    return field_type(t, f) == VAL_RECORD ? type_find(bc_types[t]->type_def.fields[f].rec) : -1;
+}
+
+/* the bytes of TYPE t's first n fields */
+static int type_bytes(int t, int n) {
+    int bytes = 0;
+    for (int i = 0; i < n; i++) {
+        int ft = field_type(t, i);
+        if (ft == VAL_RECORD) bytes += type_bytes(field_rtype(t, i), bc_types[field_rtype(t, i)]->type_def.nfields);
+        else bytes += ft == VAL_STRING ? bc_types[t]->type_def.fields[i].fixlen :
+                      ft == VAL_INTEGER ? 2 : ft == VAL_DOUBLE ? 8 : 4;
+    }
+    return bytes;
+}
+
 /* --- CONST ------------------------------------------------------------- */
 
 /* the CONSTs met so far in the text, with their types (const_type) */
@@ -816,14 +833,15 @@ static int main_fixlen(const char *name) {
     return 0;
 }
 
-/* TYPE t's fields for the run time: a letter each ('A' + its type), a
- * STRING * n's followed by n -- in buf (at least 32 * 6 + 1) */
-static const char *type_sig(int t, char *buf) {
-    char *q = buf;
-    for (int i = 0; i < bc_types[t]->type_def.nfields && i < 32; i++) {
-        *q++ = (char)('A' + bc_types[t]->type_def.fields[i].type);
-        if (bc_types[t]->type_def.fields[i].fixlen)
-            q += sprintf(q, "%d", bc_types[t]->type_def.fields[i].fixlen);
+/* TYPE t's fields for the run time: a letter each ('A' + its type), and a
+ * number after a STRING * n's (n) and a record's (its TYPE) */
+static char *type_sig(int t) {
+    char *buf = malloc((size_t)bc_types[t]->type_def.nfields * 12 + 1), *q = buf;
+    if (!buf) { fprintf(stderr, "s32-bc: out of memory\n"); exit(1); }
+    for (int i = 0; i < bc_types[t]->type_def.nfields; i++) {
+        int n = field_type(t, i) == VAL_RECORD ? field_rtype(t, i) : bc_types[t]->type_def.fields[i].fixlen;
+        *q++ = (char)('A' + field_type(t, i));
+        if (n || field_type(t, i) == VAL_RECORD) q += sprintf(q, "%d", n);
     }
     *q = '\0';
     return buf;
@@ -1042,6 +1060,21 @@ static void var_zero(var_t *v) {
     } else
         hi_emit(HI_STORE, TY_INT, VA(v), iconst(0), 0, NULL);
 }
+
+/* ... and as it is again at a CLEAR, what it held released */
+static void var_clear(var_t *v) {
+    if (v->type == VAL_STRING || v->type == VAL_RECORD) {
+        int cb = h_ncarg;
+        carg(hi_emit(HI_LOAD, TY_INT, VA(v), -1, 0, NULL), 0);
+        call_end(cb, 1, v->type == VAL_STRING ? "bcrt_unref" : "bcrt_record_unref", NULL);
+    }
+    var_zero(v);
+}
+
+/* a DIM is a declaration: its record or its CHR$(0)s there before it is
+ * reached, or if it never is (QBasic).  The main program's at its start
+ * and at a CLEAR; in a procedure, those in its blocks as it starts */
+static void declare_vars(stmt_t *s, int in_proc, int depth);
 
 /* --- expressions -------------------------------------------------- */
 
@@ -1703,17 +1736,42 @@ static int field_addr(int line, const char *var, const char *field, expr_t *elem
     return field_at(line, var, field, elem, ty, flen, NULL);
 }
 
-/* the record var names, or var(subscripts) (elem) an element of an array
- * of records -- Undefined variable for a record whose DIM has not run,
- * Type mismatch for an element not yet one (the interpreter's
- * field_slot); *t its TYPE (-1: refused) */
+/* the TYPE of the record e names -- a variable, an element, a field --
+ * or -1 (nothing emitted) */
+static int rec_type(const expr_t *e);
+static int owner_type(const char *var, const expr_t *elem) {     /* (what a field is of) */
+    var_t *v;
+    if (elem) return rec_type(elem);
+    v = var_find(var);
+    return v && v->type == VAL_RECORD ? v->rtype : -1;
+}
+static int rec_type(const expr_t *e) {
+    if (e->type == EXPR_VARIABLE) return owner_type(e->var.name, NULL);
+    if (e->type == EXPR_CALL && !e->paren) return arr_rtype(e->call.name);
+    if (e->type == EXPR_FIELD_ACCESS) {
+        int t = owner_type(e->field.var_name, e->field.elem);
+        int f = t >= 0 ? field_find(t, e->field.field_name) : -1;
+        return f >= 0 ? field_rtype(t, f) : -1;
+    }
+    return -1;
+}
+
+/* the record var names, or that elem is: an element var(subscripts) of an
+ * array of records, or a field that is a record -- Undefined variable for
+ * a record whose DIM has not run, Type mismatch for an element not yet
+ * one (the interpreter's field_slot); *t its TYPE (-1: refused) */
 static int record_of(int line, const char *var, expr_t *elem, int *t) {
     int rec;
     if (elem) {
         bv_t a[8];
-        int ea;
-        *t = arr_rtype(var);
-        if (*t < 0) { bc_not_yet(line, "a field of no array of records"); return iconst(0); }
+        int ea, ty;
+        *t = rec_type(elem);
+        if (*t < 0) {
+            bc_not_yet(line, elem->type == EXPR_CALL ? "a field of no array of records" : "a field of what is no record");
+            return iconst(0);
+        }
+        if (elem->type == EXPR_FIELD_ACCESS)
+            return ld(field_addr(line, var, elem->field.field_name, elem->field.elem, &ty, NULL), 4);
         sub_args(line, elem->call.nargs, elem->call.args, a);
         ea = array_elem(line, var, elem->call.nargs, a);
         guard(bin(HI_SEQ, ld(ea, 0), iconst(VAL_RECORD)), ERR_TYPE_MISMATCH);
@@ -1731,36 +1789,26 @@ static int record_of(int line, const char *var, expr_t *elem, int *t) {
     return rec;
 }
 
+/* the record e names (rec_type(e) >= 0) */
+static int record_at(expr_t *e, int line) {
+    int t;
+    return e->type == EXPR_VARIABLE ? record_of(line, e->var.name, NULL, &t) :
+           record_of(line, e->type == EXPR_CALL ? e->call.name : e->field.var_name, e, &t);
+}
+
 /* the bytes of the record e names (its element's subscripts looked at),
  * or -1: e is no record */
 static int record_len(expr_t *e, int line) {
-    int t = -1, n = 0;
-    if (e->type == EXPR_VARIABLE) {
-        var_t *v = var_find(e->var.name);
-        if (!v || v->type != VAL_RECORD) return -1;
-        record_of(line, e->var.name, NULL, &t);
-    } else if (e->type == EXPR_CALL && arr_rtype(e->call.name) >= 0 && !e->paren) {
-        record_of(line, e->call.name, e, &t);
-    }
+    int t = rec_type(e);
     if (t < 0) return -1;
-    for (int i = 0; i < bc_types[t]->type_def.nfields; i++) {
-        int ft = field_type(t, i);
-        n += ft == VAL_STRING ? bc_types[t]->type_def.fields[i].fixlen :
-             ft == VAL_INTEGER ? 2 : ft == VAL_DOUBLE ? 8 : 4;
-    }
-    return n;
+    record_at(e, line);
+    return type_bytes(t, bc_types[t]->type_def.nfields);
 }
 
-/* a record as a whole value (b = a, b = c(i), c(i) = a): the record it
+/* a record as a whole value (b = a, b = c(i), b = a.f): the record it
  * names, or -1 (refused) */
 static int record_value(expr_t *e, int line) {
-    int t;
-    if (e->type == EXPR_VARIABLE) {
-        var_t *v = var_find(e->var.name);
-        if (v && v->type == VAL_RECORD) return record_of(line, e->var.name, NULL, &t);
-    }
-    if (e->type == EXPR_CALL && arr_rtype(e->call.name) >= 0 && !e->paren)
-        return record_of(line, e->call.name, e, &t);
+    if (rec_type(e) >= 0) return record_at(e, line);
     bc_not_yet(line, "a record from this");
     return -1;
 }
@@ -1775,6 +1823,7 @@ static void record_copy(int dst, int src) {
 
 static bv_t field_read(expr_t *e) {
     int ty, ea = field_addr(e->line, e->field.var_name, e->field.field_name, e->field.elem, &ty, NULL);
+    if (ty == VAL_RECORD) { bc_not_yet(e->line, "a record as a value"); return zero(); }
     if (ty == VAL_STRING) {
         int cb = h_ncarg;
         carg(ld(ea, 4), 0);
@@ -1806,7 +1855,18 @@ static void field_store(int ea, int ty, int flen, bv_t x) {
  * the field (QBasic's order: exec_field_assign) */
 static void field_assign(stmt_t *s) {
     int ty, ea, flen;
-    bv_t x = expr(s->field_assign.value);
+    bv_t x;
+    int t = owner_type(s->field_assign.var_name, s->field_assign.elem);
+    int f = t >= 0 ? field_find(t, s->field_assign.field_name) : -1;
+    if (f >= 0 && field_type(t, f) == VAL_RECORD) {     /* a record's copy */
+        int src = record_value(s->field_assign.value, s->line);
+        if (src < 0) return;
+        ea = field_addr(s->line, s->field_assign.var_name, s->field_assign.field_name,
+                        s->field_assign.elem, &ty, &flen);
+        record_copy(ld(ea, 4), src);
+        return;
+    }
+    x = expr(s->field_assign.value);
     ea = field_addr(s->line, s->field_assign.var_name, s->field_assign.field_name,
                     s->field_assign.elem, &ty, &flen);
     field_store(ea, ty, flen, x);
@@ -2322,8 +2382,7 @@ static void bc_write_file(stmt_t *s) {
  * the interpreter's target_type: its array's, its TYPE's for the field */
 static int target_type(const char *name, const expr_t *t) {
     if (t && t->type == EXPR_FIELD_ACCESS) {
-        var_t *v = t->field.elem ? NULL : var_find(t->field.var_name);
-        int r = t->field.elem ? arr_rtype(t->field.var_name) : v && v->type == VAL_RECORD ? v->rtype : -1;
+        int r = owner_type(t->field.var_name, t->field.elem);
         int f = r >= 0 ? field_find(r, t->field.field_name) : -1;
         return f >= 0 ? field_type(r, f) : VAL_STRING;
     }
@@ -2350,6 +2409,7 @@ static void bc_input_file(stmt_t *s) {
 /* (SWAP's, GET #'s and PUT #'s) */
 typedef struct { var_t *v; int ea, ty, flen; } lval_t;   /* (flen: a STRING * n's n) */
 static int lval_of(expr_t *e, int line, lval_t *lv);
+static bv_t lval_load(const lval_t *lv);
 static void field_store(int ea, int ty, int flen, bv_t x);
 
 static void bc_get_put(stmt_t *s) {
@@ -2373,8 +2433,8 @@ static void bc_get_put(stmt_t *s) {
         var_t *v = var_get(name, 0, s->line);
         if (v->type == VAL_RECORD) rec = record_of(s->line, name, NULL, &rt);
         else { lv.v = v; lv.ea = -1; lv.ty = v->type; lv.flen = v->fixlen; }
-    } else if (t->type == EXPR_CALL && arr_rtype(t->call.name) >= 0) {
-        rec = record_of(s->line, t->call.name, t, &rt);
+    } else if (rec_type(t) >= 0) {
+        rec = record_at(t, s->line);
     } else if (!lval_of(t, s->line, &lv)) {
         bc_not_yet(s->line, "this GET # or PUT #");
         return;
@@ -2424,31 +2484,53 @@ static void bc_seek(stmt_t *s) {
     call_end(cb, 3, "bcrt_file_pos", NULL);
 }
 
-/* LSET v$ = e and RSET: v$ a string, else Type mismatch; an empty one
- * stays (e not evaluated); else e padded or cut to its length */
+/* LSET v$ = e and RSET: v$ a string -- a variable, an element, a field --
+ * else Type mismatch; an empty one stays (e not evaluated); else e padded
+ * or cut to its length.  LSET r = q, records: q's bytes */
 static void bc_lrset(stmt_t *s) {
-    var_t *v = var_get(s->lrset.varname, 0, s->line);
-    int body = new_blk(), done = new_blk(), cb, old, nw;
+    expr_t *t = s->lrset.target, var = { 0 };
+    int body, done, cb, old, nw;
+    lval_t lv;
     bv_t x;
-    if (v->type != VAL_STRING) {
+    if (!t) {
+        var.type = EXPR_VARIABLE;
+        var.line = s->line;
+        snprintf(var.var.name, sizeof var.var.name, "%s", s->lrset.varname);
+        t = &var;
+    }
+    if (rec_type(t) >= 0 && s->type == STMT_LSET) {
+        int src = record_value(s->lrset.value, s->line), dst;
+        if (src < 0) return;
+        dst = record_at(t, s->line);
+        cb = h_ncarg;
+        carg(dst, 0); carg(src, 0);
+        call_end(cb, 2, "bcrt_record_lset", NULL);
+        return;
+    }
+    if (!lval_of(t, s->line, &lv)) { bc_not_yet(s->line, "this LSET or RSET"); return; }
+    if (lv.ty != VAL_STRING) {
         cb = h_ncarg;
         carg(iconst(ERR_TYPE_MISMATCH), 0);
         call_end(cb, 1, "bcrt_err", NULL);
         return;
     }
+    body = new_blk();
+    done = new_blk();
     cb = h_ncarg;
-    carg(hi_emit(HI_LOAD, TY_INT, VA(v), -1, 0, NULL), 0);
+    carg(lval_load(&lv).lo, 0);
     hi_emit(HI_BRC, TY_VOID, call_end(cb, 1, "bcrt_strlen", NULL), body, done, NULL);
     bc_live = 0;
     begin_blk(body);
     x = dynv(expr(s->lrset.value));
-    old = hi_emit(HI_LOAD, TY_INT, VA(v), -1, 0, NULL);
+    if (s->lrset.target && !pure_expr(s->lrset.value)) lval_of(t, s->line, &lv);     /* (it may have moved) */
+    old = lval_load(&lv).lo;
     cb = h_ncarg;
     carg(old, 0);
     carg_bv(x);
     carg(iconst(s->type == STMT_LSET), 0);
     nw = call_end(cb, 5, "bcrt_lrset", NULL);
-    hi_emit(HI_STORE, TY_INT, VA(v), nw, 0, NULL);
+    if (lv.ea >= 0) st(lv.ea, 4, nw);
+    else hi_emit(HI_STORE, TY_INT, VA(lv.v), nw, 0, NULL);
     cb = h_ncarg;
     carg(old, 0);
     call_end(cb, 1, "bcrt_unref", NULL);
@@ -3021,6 +3103,26 @@ static int array_settled(const char *name, int n) {
     return 0;
 }
 
+/* the array s DIMs: its elements records, or STRING * n's, if they are */
+static void dim_elems(stmt_t *s) {
+    int cb;
+    if (s->dim_stmt.rec_type[0]) {      /* its elements records (eval_array_records) */
+        int t = type_find(s->dim_stmt.rec_type);
+        if (t < 0) return;              /* (refused: deftypes) */
+        cb = h_ncarg;
+        carg(saddr(s->dim_stmt.name, (int)strlen(s->dim_stmt.name)), 0);
+        carg(iconst(arr_mode(s->dim_stmt.name)), 0);
+        carg(iconst(t), 0);
+        call_end(cb, 3, "bcrt_dim_records", NULL);
+    } else if (s->dim_stmt.fixlen) {    /* its elements STRING * n's */
+        cb = h_ncarg;
+        carg(saddr(s->dim_stmt.name, (int)strlen(s->dim_stmt.name)), 0);
+        carg(iconst(arr_mode(s->dim_stmt.name)), 0);
+        carg(iconst(s->dim_stmt.fixlen), 0);
+        call_end(cb, 3, "bcrt_dim_fixed", NULL);
+    }
+}
+
 /* DIM / REDIM, as exec_dim: each dimension's lower bound (lo TO, else the
  * OPTION BASE: base's, made before the run, or the one in force) then
  * its upper, made integers, its range checked before the next is
@@ -3067,26 +3169,7 @@ static void bc_dim(stmt_t *s, int is_static, int base) {
         carg(saddr(s->dim_stmt.name, (int)strlen(s->dim_stmt.name)), 0);
         call_end(cb, 1, "bcrt_array_static", NULL);
     }
-    if (base >= 0) return;      /* (made before the run: its records or strings when its DIM runs) */
-    if (s->dim_stmt.rec_type[0]) {      /* its elements records (eval_array_records) */
-        int t = type_find(s->dim_stmt.rec_type);
-        char types[32 * 6 + 1];
-        if (t < 0) return;              /* (refused: deftypes) */
-        type_sig(t, types);
-        cb = h_ncarg;
-        carg(saddr(s->dim_stmt.name, (int)strlen(s->dim_stmt.name)), 0);
-        carg(iconst(arr_mode(s->dim_stmt.name)), 0);
-        carg(iconst(t), 0);
-        carg(saddr(types, (int)strlen(types) ? (int)strlen(types) : 1), 0);
-        carg(iconst(bc_types[t]->type_def.nfields < 32 ? bc_types[t]->type_def.nfields : 32), 0);
-        call_end(cb, 5, "bcrt_dim_records", NULL);
-    } else if (s->dim_stmt.fixlen) {    /* its elements STRING * n's */
-        cb = h_ncarg;
-        carg(saddr(s->dim_stmt.name, (int)strlen(s->dim_stmt.name)), 0);
-        carg(iconst(arr_mode(s->dim_stmt.name)), 0);
-        carg(iconst(s->dim_stmt.fixlen), 0);
-        call_end(cb, 3, "bcrt_dim_fixed", NULL);
-    }
+    if (base < 0) dim_elems(s);
 }
 
 static int bc_base;             /* the OPTION BASE of the text, as it is read */
@@ -3095,6 +3178,62 @@ static int static_names_has(const char *name) {
     for (int i = 0; i < bc_nstatics; i++)
         if (strcmp(bc_statics[i]->dim_stmt.name, name) == 0) return 1;
     return 0;
+}
+
+static void bc_declare(stmt_t *s) {
+    if (s->type == STMT_DIM_AS_TYPE) {    /* a new record, its fields 0 or empty, if it has none */
+        var_t *v = var_find(s->dim_as_type.name);
+        int t = type_find(s->dim_as_type.type_name), cb, rec, old;
+        if (!v || t < 0) return;        /* (prescan refused it) */
+        {                       /* (a declaration: the record made once, exec_dim_as_type) */
+            int make = new_blk(), done = new_blk();
+            old = hi_emit(HI_LOAD, TY_INT, VA(v), -1, 0, NULL);
+            hi_emit(HI_BRC, TY_VOID, old, done, make, NULL);
+            bc_live = 0;
+            begin_blk(make);
+            cb = h_ncarg;
+            carg(iconst(t), 0);
+            rec = call_end(cb, 1, "bcrt_record_new", NULL);
+            hi_emit(HI_STORE, TY_INT, VA(v), rec, 0, NULL);
+            goto_blk(done);
+            begin_blk(done);
+        }
+    } else {                    /* (prescan typed the variable) a STRING * n made n CHR$(0)s,
+                                 * if it is not n characters yet */
+        var_t *v = var_find(s->dim_scalar.name);
+        if (v && s->dim_scalar.fixlen && v->type == VAL_STRING) {
+            int cb = h_ncarg;
+            carg(hi_emit(HI_LOAD, TY_INT, VA(v), -1, 0, NULL), 0);
+            carg(iconst(s->dim_scalar.fixlen), 0);
+            hi_emit(HI_STORE, TY_INT, VA(v), call_end(cb, 2, "bcrt_fixinit", NULL), 0, NULL);
+        }
+    }
+}
+
+static void declare_vars(stmt_t *s, int in_proc, int depth) {
+    for (; s; s = s->next) {
+        bc_at = s->line;
+        if (!in_proc && s->type == STMT_DIM && (s->dim_stmt.rec_type[0] || s->dim_stmt.fixlen)) {
+            for (int i = 0; i < bc_nstatics; i++)
+                if (bc_statics[i] == s) dim_elems(s);
+        } else if ((!in_proc || depth) && (s->type == STMT_DIM_AS_TYPE ||
+                                           (s->type == STMT_DIM_SCALAR && s->dim_scalar.fixlen)))
+            bc_declare(s);
+        switch (s->type) {
+        case STMT_FOR: declare_vars(s->for_stmt.body, in_proc, 1); break;
+        case STMT_IF:
+            declare_vars(s->if_stmt.then_body, in_proc, 1);
+            declare_vars(s->if_stmt.else_body, in_proc, 1);
+            break;
+        case STMT_WHILE: declare_vars(s->while_stmt.body, in_proc, 1); break;
+        case STMT_DO_LOOP: declare_vars(s->do_loop.body, in_proc, 1); break;
+        case STMT_SELECT:
+            for (case_clause_t *c = s->select_stmt.clauses; c; c = c->next) declare_vars(c->body, in_proc, 1);
+            break;
+        default: break;
+        }
+    }
+    bc_at = 0;
 }
 
 static void hoist_dims(stmt_t *s) {
@@ -3379,7 +3518,7 @@ static void proc_call(int line, proc_t *p, int nargs, expr_t **args, bv_t *res) 
                 call_end(c2, 1, "bcrt_err", NULL);
                 ty = pt;        /* (not run) */
             }
-            if (!e->field.elem && ty != VAL_STRING && ty != VAL_SINGLE) {   /* the field itself */
+            if (ty == VAL_RECORD || (!expr_field_root(e) && ty != VAL_STRING && ty != VAL_SINGLE)) {   /* the field itself */
                 ptr[i] = hi_emit(HI_ADDI, TY_INT, back[i], -1, 4, NULL);
                 kind[i] = 4;
             } else {            /* copied in, and back: an element's; a SINGLE, a double in the record */
@@ -3765,28 +3904,29 @@ static bv_t addr_of(expr_t *e) {
     const char *arr = NULL;
     var_t *v = NULL;
     if (a->type == EXPR_FIELD_ACCESS && which != 2) {
-        int t;
-        if (a->field.elem) {
-            expr_t *el = a->field.elem;
+        expr_t *el = expr_field_root(a);
+        if (el) {
             bv_t ix[8];
             arr = el->call.name;
-            t = arr_rtype(arr);
-            if (t < 0) { bc_not_yet(e->line, "a field of no array of records"); return zero(); }
+            if (rec_type(el) < 0) { bc_not_yet(e->line, "a field of no array of records"); return zero(); }
             sub_args(e->line, el->call.nargs, el->call.args, ix);
             ea = array_elem(e->line, arr, el->call.nargs, ix);
         } else {
             v = var_find(a->field.var_name);
             if (!v || v->type != VAL_RECORD) { bc_not_yet(e->line, "a field of no record DIMmed before it"); return zero(); }
-            t = v->rtype;
         }
-        f = field_find(t, a->field.field_name);
-        if (f < 0) {
-            cb = h_ncarg;
-            carg(iconst(ERR_UNDEFINED_FIELD), 0);
-            call_end(cb, 1, "bcrt_err", NULL);
-            return zero();
+        f = 0;                  /* (where it begins in the record) */
+        for (expr_t *x = a; x && x->type == EXPR_FIELD_ACCESS; x = x->field.elem) {
+            int t = owner_type(x->field.var_name, x->field.elem), i = t >= 0 ? field_find(t, x->field.field_name) : -1;
+            if (i < 0) {
+                cb = h_ncarg;
+                carg(iconst(ERR_UNDEFINED_FIELD), 0);
+                call_end(cb, 1, "bcrt_err", NULL);
+                return zero();
+            }
+            if (x == a) ty = field_type(t, i);
+            f += type_bytes(t, i);
         }
-        ty = field_type(t, f);
     } else if (a->type == EXPR_VARIABLE) {
         v = var_get(a->var.name, a->var.var_type, e->line);
         ty = v->type;
@@ -3856,7 +3996,10 @@ static void bc_swap(stmt_t *s) {
         bc_not_yet(s->line, "this SWAP");
         return;
     }
-    if (a.ty != b.ty) { bc_not_yet(s->line, "a SWAP of two types"); return; }
+    if (a.ty != b.ty || rec_type(s->swap_stmt.lhs) != rec_type(s->swap_stmt.rhs)) {
+        bc_not_yet(s->line, "a SWAP of two types");
+        return;
+    }
     x = lval_load(&a);
     y = lval_load(&b);
     lval_store(&a, y);
@@ -4102,6 +4245,7 @@ static void bc_stmt(stmt_t *s) {
             if (src < 0) break;
             el.type = EXPR_CALL;
             el.line = s->line;
+            snprintf(el.call.name, sizeof el.call.name, "%s", s->array_assign.name);
             el.call.nargs = s->array_assign.nindices > 8 ? 8 : s->array_assign.nindices;
             for (int i = 0; i < el.call.nargs; i++) el.call.args[i] = s->array_assign.indices[i];
             record_copy(record_of(s->line, s->array_assign.name, &el, &t), src);
@@ -4486,18 +4630,25 @@ static void bc_stmt(stmt_t *s) {
     case STMT_BEEP:
         call_void("music_beep");
         break;
-    case STMT_CLEAR:            /* every variable as it started, every array gone */
-        if (bc_proc) { bc_not_yet(s->line, "CLEAR in a SUB or FUNCTION"); break; }
-        for (int i = 0; i < bc_nvars; i++) {
-            if (bc_vars[i]->type == VAL_STRING || bc_vars[i]->type == VAL_RECORD) {
-                int cb = h_ncarg;
-                carg(hi_emit(HI_LOAD, TY_INT, VA(bc_vars[i]), -1, 0, NULL), 0);
-                call_end(cb, 1, bc_vars[i]->type == VAL_STRING ? "bcrt_unref" : "bcrt_record_unref", NULL);
-            }
-            var_zero(bc_vars[i]);
+    case STMT_CLEAR: {          /* every variable but a CONST as it started, every array gone */
+        int cb = h_ncarg;
+        if (bc_proc) {
+            carg(iconst(ERR_ILLEGAL_FUNCTION_CALL), 0);
+            call_end(cb, 1, "bcrt_err", NULL);
+            break;
         }
+        for (int i = 0; i < bc_nvars; i++)
+            if (const_find(bc_vars[i]->name) < 0) var_clear(bc_vars[i]);
+        for (int i = 0; i < bc_nglobals; i++)   /* (procedures': STATICs, SHARED ones main has not) */
+            if (!bc_globals[i].zeroed) {
+                var_t g;
+                var_init(&g, bc_globals[i].name, bc_globals[i].type, bc_globals[i].sym);
+                var_clear(&g);
+            }
         call_void("bcrt_clear");
+        declare_vars(bc_program, 0, 0);
         break;
+    }
     case STMT_MID_ASSIGN:
         bc_mid_assign(s);
         break;
@@ -4507,49 +4658,15 @@ static void bc_stmt(stmt_t *s) {
         if (v) var_store(v, x);
         break;
     }
-    case STMT_TYPE_DEF: {       /* (the TYPE known from here on: a DIM AS before is Undefined TYPE) */
-        int cb = h_ncarg;
-        carg(iconst(type_find(s->type_def.name)), 0);
-        call_end(cb, 1, "bcrt_type_ran", NULL);
+    case STMT_TYPE_DEF:         /* (known from the start: types_start) */
         break;
-    }
-    case STMT_DIM_AS_TYPE: {    /* a new record, its fields 0 or empty, if it has none */
-        var_t *v = var_find(s->dim_as_type.name);
-        int t = type_find(s->dim_as_type.type_name), cb, rec, old;
-        char types[32 * 6 + 1];
-        if (!v || t < 0) break;         /* (prescan refused it) */
-        type_sig(t, types);
-        {                       /* (a declaration: the record made once, exec_dim_as_type) */
-            int make = new_blk(), done = new_blk();
-            old = hi_emit(HI_LOAD, TY_INT, VA(v), -1, 0, NULL);
-            hi_emit(HI_BRC, TY_VOID, old, done, make, NULL);
-            bc_live = 0;
-            begin_blk(make);
-            cb = h_ncarg;
-            carg(iconst(t), 0);
-            carg(saddr(types, (int)strlen(types) ? (int)strlen(types) : 1), 0);
-            carg(iconst(bc_types[t]->type_def.nfields < 32 ? bc_types[t]->type_def.nfields : 32), 0);
-            rec = call_end(cb, 3, "bcrt_record_new", NULL);
-            hi_emit(HI_STORE, TY_INT, VA(v), rec, 0, NULL);
-            goto_blk(done);
-            begin_blk(done);
-        }
+    case STMT_DIM_AS_TYPE:      /* (the main program's made as it starts: declare_vars) */
+    case STMT_DIM_SCALAR:
+        if (bc_proc) bc_declare(s);
         break;
-    }
     case STMT_FIELD_ASSIGN:
         field_assign(s);
         break;
-    case STMT_DIM_SCALAR: {     /* a declaration (prescan typed the variable) -- a STRING * n
-                                 * made n CHR$(0)s, if it is not n characters yet */
-        var_t *v = var_find(s->dim_scalar.name);
-        if (v && s->dim_scalar.fixlen && v->type == VAL_STRING) {
-            int cb = h_ncarg;
-            carg(hi_emit(HI_LOAD, TY_INT, VA(v), -1, 0, NULL), 0);
-            carg(iconst(s->dim_scalar.fixlen), 0);
-            hi_emit(HI_STORE, TY_INT, VA(v), call_end(cb, 2, "bcrt_fixinit", NULL), 0, NULL);
-        }
-        break;
-    }
     case STMT_SUB_DEF:          /* (each a function of its own: hl_func) */
     case STMT_FUNC_DEF:
     case STMT_SHARED:           /* (proc_begin) */
@@ -4778,9 +4895,6 @@ static void prescan(stmt_t *s) {
                 v->fixlen = s->dim_scalar.fixlen;
                 break;
             }
-            if (bc_prescan_depth > 1 && (s->dim_scalar.fixlen || decl_type(s) != name_type(s->dim_scalar.name))) {
-                bc_not_yet(s->line, "a DIM AS inside a block"); break;
-            }
             if (var_find(s->dim_scalar.name)) { bc_not_yet(s->line, "a DIM AS after its variable's use"); break; }
             v = var_push();
             var_init(v, s->dim_scalar.name, decl_type(s), global_of(s->dim_scalar.name, decl_type(s)));
@@ -4798,7 +4912,7 @@ static void prescan(stmt_t *s) {
             break;
         case STMT_MID_ASSIGN: var_get(s->mid_assign.var_name, 0, s->line); break;
         case STMT_GET: case STMT_PUT: var_get(s->get_put_stmt.varname, 0, s->line); break;
-        case STMT_LSET: case STMT_RSET: var_get(s->lrset.varname, 0, s->line); break;
+        case STMT_LSET: case STMT_RSET: if (!s->lrset.target) var_get(s->lrset.varname, 0, s->line); break;
         case STMT_INPUT_FILE: case STMT_LINE_INPUT:
             for (int i = 0; i < s->input_file.nvars; i++)
                 if (!s->input_file.targets[i]) var_get(s->input_file.varnames[i], 0, s->line);
@@ -5003,6 +5117,7 @@ static void proc_func(proc_t *p, Node *fn, int body) {
                 call_end(cb, 2, "bcrt_alias", NULL);
             }
     }
+    declare_vars(def->proc_def.body, 1, 0);
     bc_proc_exit = new_blk();
     bc_lowering = 1;
     bc_stmts(def->proc_def.body);
@@ -5103,6 +5218,20 @@ static void find_trap(stmt_t *s) {
         case STMT_SUB_DEF: case STMT_FUNC_DEF: find_trap(s->proc_def.body); break;
         default: break;
         }
+    }
+}
+
+/* the TYPEs told to the run time, before anything runs */
+static void types_start(void) {
+    for (int t = 0; t < bc_ntypes; t++) {
+        char *sig = type_sig(t);
+        int cb = h_ncarg;
+        bc_at = bc_types[t]->line;
+        carg(iconst(t), 0);
+        carg(saddr(sig, (int)strlen(sig) ? (int)strlen(sig) : 1), 0);
+        carg(iconst(bc_types[t]->type_def.nfields), 0);
+        call_end(cb, 3, "bcrt_type_ran", NULL);
+        free(sig);
     }
 }
 
@@ -5273,11 +5402,13 @@ static void hl_func(Node *fn) {
             carg(iconst(bc_deftype[i]), 0);
             call_end(cb, 2, "bcrt_deftype", NULL);
         }
+    types_start();
     /* the static arrays, then the OPTION BASE the text ends with in
      * force until an OPTION BASE runs (the interpreter's scan leaves it) */
     bc_nstatics = 0;
     bc_base = 0;
     hoist_dims(bc_program);
+    declare_vars(bc_program, 0, 0);
     bc_ndlabels = 0;
     bc_ndata = 0;
     pool_data(bc_program);

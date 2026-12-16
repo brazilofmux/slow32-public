@@ -1,0 +1,3 @@
+TYPE int
+x AS INTEGER
+END TYPE

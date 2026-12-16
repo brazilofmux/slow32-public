@@ -595,7 +595,18 @@ static void walk_list(check_t *c, stmt_t *s) {
                          s->dim_stmt.as_missing == 1 ? "without AS" : "AS another type");
                 finding(c, s->line, s->dim_stmt.as_missing == 1 ? "as-required" : "common-type", d);
             }
-            if (s->dim_stmt.is_redim) push(&c->u->redims, s->dim_stmt.name, seq, s->line, 0);
+            if (s->dim_stmt.is_redim) {
+                for (int i = 0; s->dim_stmt.as && i < c->u->redims.n; i++) {
+                    ref_t *r = &c->u->redims.v[i];
+                    if (!r->kind || strcmp(r->name, s->dim_stmt.name) == 0 || !same_but_suffix(r->name, s->dim_stmt.name))
+                        continue;
+                    snprintf(d, sizeof d, "REDIM %s AS another type than at line %d", s->dim_stmt.name, r->line);
+                    finding(c, s->line, "dim-twice", d);
+                    break;
+                }
+                push(&c->u->redims, s->dim_stmt.name, seq, s->line, s->dim_stmt.as);
+                c->u->redims.v[c->u->redims.n - 1].n = s->dim_stmt.ndims;
+            }
             if (!s->dim_stmt.is_redim) {
                 ref_t *prev = find(&c->u->dims, s->dim_stmt.name), *sprev;
                 /* (QB refuses a static array DIMmed again in the main program
@@ -830,6 +841,11 @@ static void walk_unit(check_t *c, stmt_t *body, stmt_t *proc) {
     }
     for (int k = 0; k < u.bounds.n; k++) {
         ref_t *b = &u.bounds.v[k];
+        if (!proc && !find(&u.dims, b->name) && !find(&u.redims, b->name) && !find(&u.uses, b->name) &&
+            !find(&u.erased, b->name) && !find(&c->dimshared, b->name)) {
+            snprintf(d, sizeof d, "%s is no array", b->name);
+            finding(c, b->line, "array-undefined", d);
+        }
         if (!proc || proc->proc_def.is_static || find(&u.dims, b->name) || find(&u.redims, b->name) ||
             find(&u.erased, b->name) || array_shared(c, proc, b->name)) continue;
         snprintf(d, sizeof d, "%s is no array of this procedure (DIM it, or SHARED %s())", b->name, b->name);
@@ -897,12 +913,21 @@ static void walk_unit(check_t *c, stmt_t *body, stmt_t *proc) {
         int want = -1, at = 0;
         for (int i = 0; i < u.dims.n && want < 0; i++)
             if (strcmp(u.dims.v[i].name, use->name) == 0) { want = u.dims.v[i].n; at = u.dims.v[i].line; }
+        for (int i = 0; i < u.redims.n && want < 0; i++)
+            if (strcmp(u.redims.v[i].name, use->name) == 0) { want = u.redims.v[i].n; at = u.redims.v[i].line; }
         for (int i = 0; i < k && want < 0; i++)
             if (strcmp(u.uses.v[i].name, use->name) == 0) { want = u.uses.v[i].n; at = u.uses.v[i].line; }
         if (want >= 0 && use->n != want) {
             snprintf(d, sizeof d, "%s with %d subscripts, %d at line %d", use->name, use->n, want, at);
             finding(c, use->line, "dims-mismatch", d);
         }
+    }
+    for (int k = 0; k < u.redims.n; k++) {      /* (REDIM as the DIM before it, or the first REDIM) */
+        ref_t *r = &u.redims.v[k], *was = find(&u.dims, r->name);
+        if (!was || was->seq > r->seq) was = find(&u.redims, r->name);
+        if (was->n == r->n) continue;
+        snprintf(d, sizeof d, "REDIM %s with %d dimensions, %d at line %d", r->name, r->n, was->n, was->line);
+        finding(c, r->line, "dims-mismatch", d);
     }
     /* OPTION BASE: once, and before any array is DIMmed or used (QB:
      * "Array already dimensioned"; NBS P080-P082) */
@@ -934,15 +959,16 @@ static void walk_unit(check_t *c, stmt_t *body, stmt_t *proc) {
  * assignment, condition, argument and statement operand is a number or
  * a string, and a string where a number goes (or the reverse) is "Type
  * mismatch" before anything runs (probed, 2026-11-04).  Each expression
- * here is K_NUM, K_STR, or K_ANY where it cannot be told (a record, a
+ * here is K_NUM, K_STR, K_REC (a record), or K_ANY where it cannot be told (a
  * builtin of another dialect): only a definite mismatch is a finding. */
 
-enum { K_ANY = 0, K_NUM, K_STR };
+enum { K_ANY = 0, K_NUM, K_STR, K_REC };
 
 /* names declared without a suffix (DIM x AS, CONST, parameters): the
  * main program's first (nmod of them; shared: every procedure's -- DIM
  * SHARED, COMMON SHARED, CONST), then the procedure's being checked */
-typedef struct { char name[64]; int k, shared, type; } kname_t;   /* (type: a val_type_t, -1 not known) */
+typedef struct { char name[64]; int k, shared, type; const char *rec; } kname_t;  /* (type: a val_type_t, -1 not
+                                           known; rec: a record's TYPE's name, else NULL) */
 static kname_t *kn;
 static int nkn, capkn, nmod;
 static int k_of(val_type_t t);
@@ -957,6 +983,7 @@ static void kn_add(const char *name, int k) {
     snprintf(kn[nkn].name, sizeof kn[nkn].name, "%s", name);
     kn[nkn].shared = ty_shared_decl;
     kn[nkn].type = -1;
+    kn[nkn].rec = NULL;
     kn[nkn++].k = k;
 }
 
@@ -964,6 +991,13 @@ static void kn_add(const char *name, int k) {
 static void kn_add_t(const char *name, val_type_t t) {
     kn_add(name, k_of(t));
     kn[nkn - 1].type = (int)t;
+}
+
+/* a record's, or an array's of them, of the TYPE called rec */
+static void kn_add_rec(const char *name, const char *rec) {
+    kn_add(name, K_REC);
+    kn[nkn - 1].type = VAL_RECORD;
+    kn[nkn - 1].rec = rec;
 }
 
 /* a SHARED list in body names name (name or name()): the procedure's
@@ -983,7 +1017,17 @@ static int ty_proc_shares(const char *name) {
     return ty_cur && (ty_shares_in(ty_cur->proc_def.body, name) || ty_shares_in(ty_program, name));
 }
 
-static int k_of(val_type_t t) { return t == VAL_STRING ? K_STR : t == VAL_RECORD ? K_ANY : K_NUM; }
+static int k_of(val_type_t t) { return t == VAL_STRING ? K_STR : t == VAL_RECORD ? K_REC : K_NUM; }
+
+/* a name's declaration with no suffix, as it is seen here, or NULL */
+static const kname_t *kn_find(const char *name) {
+    for (int i = nkn - 1; i >= nmod; i--)           /* the procedure's own */
+        if (strcmp(kn[i].name, name) == 0) return &kn[i];
+    for (int i = nmod - 1; i >= 0; i--)             /* the main program's, where seen */
+        if (strcmp(kn[i].name, name) == 0 && (!ty_cur || kn[i].shared || ty_proc_shares(name)))
+            return &kn[i];
+    return NULL;
+}
 
 /* a name's kind: its suffix's, or as it was declared, else a SINGLE's
  * (the parser writes every other DEFtype into the name) */
@@ -991,12 +1035,8 @@ static int name_k(const char *name) {
     size_t n = strlen(name);
     if (n && name[n - 1] == '$') return K_STR;
     if (n && strchr("%&!#", name[n - 1])) return K_NUM;
-    for (int i = nkn - 1; i >= nmod; i--)           /* the procedure's own */
-        if (strcmp(kn[i].name, name) == 0) return kn[i].k;
-    for (int i = nmod - 1; i >= 0; i--)             /* the main program's, where seen */
-        if (strcmp(kn[i].name, name) == 0 && (!ty_cur || kn[i].shared || ty_proc_shares(name)))
-            return kn[i].k;
-    return K_NUM;
+    const kname_t *d = kn_find(name);
+    return d ? d->k : K_NUM;
 }
 
 /* QBasic's builtins, each its result and its arguments' kinds for a
@@ -1055,13 +1095,33 @@ static void ty_mismatch(check_t *c, int line, const char *what) {
 }
 
 static int ty_expr(check_t *c, expr_t *e);
+static int rec_differs(const expr_t *e, const char *rec);
+static int name_k(const char *name);
+static const struct type_field *field_of(const char *var, const expr_t *elem, const char *field, const char **in);
+static int field_k(check_t *c, int line, const char *var, const expr_t *elem, const char *field);
 
 /* e where a number (want K_NUM) or a string goes */
 static void ty_want(check_t *c, expr_t *e, int want, const char *what) {
     int k;
     if (!e) return;
     k = ty_expr(c, e);
-    if (k != K_ANY && want != K_ANY && k != want) ty_mismatch(c, e->line, what);
+    if (k != K_ANY && want != K_ANY && k != want)
+        ty_mismatch(c, e->line, k == K_REC ? "a record where a number or a string goes" :
+                                want == K_REC ? "a number or a string where a record goes" : what);
+}
+
+/* e stored in (or read into) what is of kind k, a record of TYPE rec */
+static void ty_store(check_t *c, expr_t *e, int k, const char *rec, const char *what) {
+    if (!e) return;
+    ty_want(c, e, k, what);
+    if (k == K_REC && rec_differs(e, rec)) ty_mismatch(c, e->line, "a record of another TYPE");
+}
+
+/* names and targets read into: no record (QB: "Type mismatch") */
+static void ty_reads(check_t *c, int line, char (*names)[64], expr_t **targets, int n) {
+    for (int i = 0; i < n; i++)
+        if ((targets[i] ? ty_expr(c, targets[i]) : name_k(names[i])) == K_REC)
+            ty_mismatch(c, line, "a record read whole");
 }
 
 /* name's exact type: by its suffix, as it was declared, else a SINGLE; -1
@@ -1076,12 +1136,8 @@ static int exact_t(const char *name) {
         case '#': return VAL_DOUBLE;
         default: break;
     }
-    for (int i = nkn - 1; i >= nmod; i--)
-        if (strcmp(kn[i].name, name) == 0) return kn[i].type;
-    for (int i = nmod - 1; i >= 0; i--)
-        if (strcmp(kn[i].name, name) == 0 && (!ty_cur || kn[i].shared || ty_proc_shares(name)))
-            return kn[i].type;
-    return VAL_SINGLE;
+    const kname_t *d = kn_find(name);
+    return d ? d->type : VAL_SINGLE;
 }
 
 /* an argument that names storage: a variable, or an array's element (not
@@ -1099,18 +1155,62 @@ static int is_ref_arg(const expr_t *e) {
     return 1;
 }
 
-/* a TYPE has a field of this name, a number of another type than t, and
- * none has it of type t */
-static int field_other(const char *field, int t) {
-    int other = 0;
-    for (stmt_t *s = ty_program; s; s = s->next)
-        if (s->type == STMT_TYPE_DEF)
-            for (int i = 0; i < s->type_def.nfields; i++)
-                if (strcmp(s->type_def.fields[i].name, field) == 0) {
-                    if ((int)s->type_def.fields[i].type == t) return 0;
-                    other = 1;
-                }
-    return other;
+/* the TYPE called name, or NULL */
+static const stmt_t *type_called(const char *name) {
+    for (const stmt_t *s = ty_program; s; s = s->next)
+        if (s->type == STMT_TYPE_DEF && strcmp(s->type_def.name, name) == 0) return s;
+    return NULL;
+}
+
+/* the TYPE's name of the record e is, or NULL: no record, or not known */
+static const struct type_field *field_of(const char *var, const expr_t *elem, const char *field, const char **in);
+static const char *rec_of(const expr_t *e) {
+    const kname_t *d;
+    if (e->type == EXPR_FIELD_ACCESS) {
+        const struct type_field *f = field_of(e->field.var_name, e->field.elem, e->field.field_name, NULL);
+        return f && f->type == VAL_RECORD ? f->rec : NULL;
+    }
+    if (e->type != EXPR_VARIABLE && !(e->type == EXPR_CALL && e->call.nargs > 0)) return NULL;
+    d = kn_find(e->type == EXPR_VARIABLE ? e->var.name : e->call.name);
+    return d ? d->rec : NULL;
+}
+
+/* the field of that name of var, or of elem; NULL if it cannot be told,
+ * *in then the TYPE that has none such (NULL: not known) */
+static const struct type_field *field_of(const char *var, const expr_t *elem, const char *field, const char **in) {
+    const char *rec;
+    const stmt_t *t;
+    if (in) *in = NULL;
+    if (elem) rec = rec_of(elem);
+    else {
+        const kname_t *d = kn_find(var);
+        rec = d ? d->rec : NULL;
+    }
+    if (!rec || !(t = type_called(rec))) return NULL;
+    for (int i = 0; i < t->type_def.nfields; i++)
+        if (strcmp(t->type_def.fields[i].name, field) == 0) return &t->type_def.fields[i];
+    if (in) *in = rec;
+    return NULL;
+}
+
+/* a field's kind; one its TYPE has not is a finding (QB: "Element not
+ * defined") */
+static int field_k(check_t *c, int line, const char *var, const expr_t *elem, const char *field) {
+    const char *in;
+    const struct type_field *f = field_of(var, elem, field, &in);
+    if (f) return k_of(f->type);
+    if (in) {
+        char d[200];
+        snprintf(d, sizeof d, "TYPE %s has no field %s", in, field);
+        finding(c, line, "field-undefined", d);
+    }
+    return K_ANY;
+}
+
+/* a record where one of the TYPE called rec goes (QB: "Type mismatch") */
+static int rec_differs(const expr_t *e, const char *rec) {
+    const char *r = rec_of(e);
+    return r && rec && strcmp(r, rec) != 0;
 }
 
 /* array name's DIMs, those of the unit being checked: each a STRING * n's */
@@ -1124,13 +1224,16 @@ static void arr_dim(stmt_t *s, void *ctx) {
 }
 
 /* argument e for an array parameter of type t (QB: "Parameter type mismatch") */
-static void ty_array_arg(check_t *c, expr_t *e, val_type_t t) {
+static void ty_array_arg(check_t *c, expr_t *e, val_type_t t, const char *rec) {
     int has;
     const char *why = NULL;
     if (e->type != EXPR_CALL || e->call.nargs != 0 || e->paren)
         why = "no array, a(), for an array parameter";
     else if ((has = exact_t(e->call.name)) >= 0 && has != (int)t)
         why = "an array of another type than its parameter";
+    else if (t == VAL_RECORD && kn_find(e->call.name) && kn_find(e->call.name)->rec &&
+             strcmp(kn_find(e->call.name)->rec, rec) != 0)
+        why = "an array of another TYPE than its parameter";
     else if (t == VAL_STRING) {
         arr_dim_t a = { e->call.name, 0, 0 };
         stmts_walk(ty_cur ? ty_cur->proc_def.body : ty_program, arr_dim, &a);
@@ -1143,11 +1246,17 @@ static void ty_array_arg(check_t *c, expr_t *e, val_type_t t) {
 static void ty_args(check_t *c, int line, stmt_t *def, expr_t **args, int nargs) {
     for (int i = 0; i < nargs; i++) {
         int want;
-        if (def && i < def->proc_def.nparams && i < 16 && (def->proc_def.param_arrays >> i & 1) &&
-            !(def->proc_def.param_recs && def->proc_def.param_recs[i][0]))
-            ty_array_arg(c, args[i], def->proc_def.param_types[i]);
-        if (!def || i >= def->proc_def.nparams || i >= 16 || (def->proc_def.param_arrays >> i & 1) ||
-            (def->proc_def.param_recs && def->proc_def.param_recs[i][0])) {
+        const char *rec = def && i < def->proc_def.nparams && i < 16 && def->proc_def.param_recs &&
+                          def->proc_def.param_recs[i][0] ? def->proc_def.param_recs[i] : NULL;
+        if (def && i < def->proc_def.nparams && i < 16 && (def->proc_def.param_arrays >> i & 1))
+            ty_array_arg(c, args[i], rec ? VAL_RECORD : def->proc_def.param_types[i], rec);
+        else if (rec) {                 /* a record, by reference: of that TYPE */
+            int k = ty_expr(c, args[i]);
+            if (args[i]->paren || (k != K_ANY && k != K_REC) || rec_differs(args[i], rec))
+                finding(c, args[i]->line, "param-mismatch", "no record of its parameter's TYPE");
+            continue;
+        }
+        if (!def || i >= def->proc_def.nparams || i >= 16 || (def->proc_def.param_arrays >> i & 1)) {
             if (!(args[i]->type == EXPR_CALL && args[i]->call.nargs == 0)) ty_expr(c, args[i]);
             continue;
         }
@@ -1159,8 +1268,9 @@ static void ty_args(check_t *c, int line, stmt_t *def, expr_t **args, int nargs)
             if (t >= 0 && t != (int)def->proc_def.param_types[i])
                 finding(c, args[i]->line, "param-mismatch", "a variable of another type than its parameter, by reference");
         }
-        if (!args[i]->paren && args[i]->type == EXPR_FIELD_ACCESS &&
-            field_other(args[i]->field.field_name, (int)def->proc_def.param_types[i]))
+        const struct type_field *fd = !args[i]->paren && args[i]->type == EXPR_FIELD_ACCESS
+            ? field_of(args[i]->field.var_name, args[i]->field.elem, args[i]->field.field_name, NULL) : NULL;
+        if (fd && fd->type != def->proc_def.param_types[i])
             finding(c, args[i]->line, "param-mismatch", "a field of another type than its parameter, by reference");
         ty_want(c, args[i], want, "an argument of the other type than its parameter");
     }
@@ -1221,6 +1331,8 @@ static int ty_call(check_t *c, expr_t *e) {
         for (int i = 0; i < e->call.nargs; i++) {
             char a = qb_sigs[j].args[i];
             expr_t *x = e->call.args[i];
+            if (i == 0 && x->type == EXPR_CALL && (strcmp(name, "LBOUND") == 0 || strcmp(name, "UBOUND") == 0))
+                finding(c, x->line, "expected-expression", "LBOUND or UBOUND of a(), not of a");
             if (a == '*' && (strcmp(name, "LBOUND") == 0 || strcmp(name, "UBOUND") == 0 ||
                              strcmp(name, "VARPTR") == 0 || strcmp(name, "VARSEG") == 0 ||
                              strcmp(name, "VARPTR$") == 0)) continue;
@@ -1259,20 +1371,26 @@ static int ty_expr(check_t *c, expr_t *e) {
     case EXPR_VARIABLE:
         return name_k(e->var.name);
     case EXPR_FIELD_ACCESS:
-        if (e->field.elem) ty_expr(c, e->field.elem);
-        return K_ANY;
+        if (e->field.elem) {
+            a = ty_expr(c, e->field.elem);
+            if (a != K_ANY && a != K_REC) ty_mismatch(c, e->line, "a field of what is no record");
+        }
+        return field_k(c, e->line, e->field.var_name, e->field.elem, e->field.field_name);
     case EXPR_UNARY:
         a = ty_expr(c, e->unary.operand);
-        if (a == K_STR) ty_mismatch(c, e->line, e->unary.op == OP_NOT ? "NOT of a string" : "- of a string");
+        if (a == K_REC) ty_mismatch(c, e->line, "a record in an expression");
+        else if (a == K_STR) ty_mismatch(c, e->line, e->unary.op == OP_NOT ? "NOT of a string" : "- of a string");
         return K_NUM;
     case EXPR_COMPARE:
         a = ty_expr(c, e->compare.left);
         b = ty_expr(c, e->compare.right);
-        if (a != K_ANY && b != K_ANY && a != b) ty_mismatch(c, e->line, "a string compared with a number");
+        if (a == K_REC || b == K_REC) ty_mismatch(c, e->line, "a record compared");
+        else if (a != K_ANY && b != K_ANY && a != b) ty_mismatch(c, e->line, "a string compared with a number");
         return K_NUM;
     case EXPR_BINARY:
         a = ty_expr(c, e->binary.left);
         b = ty_expr(c, e->binary.right);
+        if (a == K_REC || b == K_REC) { ty_mismatch(c, e->line, "a record in an expression"); return K_ANY; }
         if (e->binary.op == OP_ADD) {
             if (a != K_ANY && b != K_ANY && a != b) { ty_mismatch(c, e->line, "+ of a string and a number"); return K_ANY; }
             return a != K_ANY ? a : b;
@@ -1281,6 +1399,9 @@ static int ty_expr(check_t *c, expr_t *e) {
         if (a == K_STR || b == K_STR) { ty_mismatch(c, e->line, "a string in arithmetic"); return K_NUM; }
         return K_NUM;
     case EXPR_CALL:
+        if (e->call.nargs == 0 && !e->paren && !ty_proc(e->call.name) && !builtin_exists(e->call.name) &&
+            !is_fn_name(e->call.name))
+            finding(c, e->line, "expected-expression", "a whole array, a(), in an expression");
         return ty_call(c, e);
     default:
         return K_ANY;
@@ -1288,6 +1409,10 @@ static int ty_expr(check_t *c, expr_t *e) {
 }
 
 static void ty_top(expr_t *e, void *vc) { ty_expr((check_t *)vc, e); }
+/* (GET and PUT take an array whole) */
+static void ty_top_gfx(expr_t *e, void *vc) {
+    if (e->type != EXPR_CALL || e->call.nargs) ty_expr((check_t *)vc, e);
+}
 
 static void ty_list(check_t *c, stmt_t *s);
 static void ty_declare_proc(stmt_t *s);
@@ -1300,14 +1425,41 @@ static void ty_stmt(check_t *c, stmt_t *s) {
         finding(c, s->line, "end-of-statement", "a statement right after another, no colon between");
     switch (s->type) {
     case STMT_ASSIGN:
-        k = ty_expr(c, s->assign.value);
-        if (k != K_ANY && k != name_k(s->assign.name))
-            ty_mismatch(c, s->line, "a value of the other type than its variable");
+        ty_store(c, s->assign.value, name_k(s->assign.name), kn_find(s->assign.name) ? kn_find(s->assign.name)->rec : NULL,
+                 "a value of the other type than its variable");
+        return;
+    case STMT_FIELD_ASSIGN: {
+        const struct type_field *f;
+        if (s->field_assign.elem) {
+            k = ty_expr(c, s->field_assign.elem);
+            if (k != K_ANY && k != K_REC) ty_mismatch(c, s->line, "a field of what is no record");
+        }
+        k = field_k(c, s->line, s->field_assign.var_name, s->field_assign.elem, s->field_assign.field_name);
+        f = field_of(s->field_assign.var_name, s->field_assign.elem, s->field_assign.field_name, NULL);
+        ty_store(c, s->field_assign.value, k, f ? f->rec : NULL, "a value of the other type than its field");
+        return;
+    }
+    case STMT_INPUT: case STMT_LINE_INPUT_CONSOLE:
+        ty_reads(c, s->line, s->input.varnames, s->input.targets, s->input.nvars);
+        return;
+    case STMT_READ:
+        ty_reads(c, s->line, s->read_stmt.varnames, s->read_stmt.targets, s->read_stmt.nvars);
+        return;
+    case STMT_INPUT_FILE: case STMT_LINE_INPUT:
+        ty_want(c, s->input_file.handle_num, K_NUM, "a string as a file's number");
+        ty_reads(c, s->line, s->input_file.varnames, s->input_file.targets, s->input_file.nvars);
+        return;
+    case STMT_LSET: case STMT_RSET:
+        k = s->lrset.target ? ty_expr(c, s->lrset.target) : name_k(s->lrset.varname);
+        if (k == K_NUM || (k == K_REC && s->type == STMT_RSET)) ty_mismatch(c, s->line, "LSET or RSET of what is no string");
+        ty_want(c, s->lrset.value, k, "LSET or RSET of a string and a number");
         return;
     case STMT_ARRAY_ASSIGN:
         for (int i = 0; i < s->array_assign.nindices; i++)
             ty_want(c, s->array_assign.indices[i], K_NUM, "a string as a subscript");
-        ty_want(c, s->array_assign.value, name_k(s->array_assign.name), "a value of the other type than its array");
+        ty_store(c, s->array_assign.value, name_k(s->array_assign.name),
+                 kn_find(s->array_assign.name) ? kn_find(s->array_assign.name)->rec : NULL,
+                 "a value of the other type than its array");
         return;
     case STMT_IF:
         ty_want(c, s->if_stmt.condition, K_NUM, "a string as a condition");
@@ -1334,7 +1486,8 @@ static void ty_stmt(check_t *c, stmt_t *s) {
         ty_want(c, s->on_branch.index, K_NUM, "a string as ON's index");
         return;
     case STMT_PRINT: case STMT_LPRINT:
-        for (int i = 0; i < s->print.nitems; i++) ty_expr(c, s->print.items[i].expr);
+        for (int i = 0; i < s->print.nitems; i++)
+            if (s->print.items[i].expr && ty_expr(c, s->print.items[i].expr) == K_REC) ty_mismatch(c, s->line, "a record printed whole");
         ty_want(c, s->print.using_expr, K_STR, "a number as PRINT USING's format");
         return;
     case STMT_LOCATE:
@@ -1348,7 +1501,10 @@ static void ty_stmt(check_t *c, stmt_t *s) {
         return;
     case STMT_SWAP: {
         int a = ty_expr(c, s->swap_stmt.lhs), b = ty_expr(c, s->swap_stmt.rhs);
-        if (a != K_ANY && b != K_ANY && a != b) ty_mismatch(c, s->line, "SWAP of a string and a number");
+        if (a != K_ANY && b != K_ANY && a != b)
+            ty_mismatch(c, s->line, a == K_REC || b == K_REC ? "SWAP of a record and what is none" : "SWAP of a string and a number");
+        else if (a == K_REC && rec_differs(s->swap_stmt.lhs, rec_of(s->swap_stmt.rhs)))
+            ty_mismatch(c, s->line, "SWAP of records of two TYPEs");
         return;
     }
     case STMT_RUN:
@@ -1416,7 +1572,7 @@ static void ty_stmt(check_t *c, stmt_t *s) {
             snprintf(d, sizeof d, "DIM %s in a procedure, a shared array already made", s->dim_stmt.name);
             finding(c, s->line, "dim-twice", d);
         }
-        stmt_exprs(s, ty_top, c);
+        stmt_exprs(s, s->type == STMT_GFX_GET || s->type == STMT_GFX_PUT ? ty_top_gfx : ty_top, c);
         return;
     case STMT_SELECT:
         k = ty_expr(c, s->select_stmt.test_expr);
@@ -1429,7 +1585,7 @@ static void ty_stmt(check_t *c, stmt_t *s) {
         }
         return;
     default:
-        stmt_exprs(s, ty_top, c);
+        stmt_exprs(s, s->type == STMT_GFX_GET || s->type == STMT_GFX_PUT ? ty_top_gfx : ty_top, c);
         return;
     }
 }
@@ -1462,11 +1618,12 @@ static void ty_declare(stmt_t *s) {
             break;
         case STMT_DIM_AS_TYPE:
             ty_shared_decl = !ty_cur && s->dim_as_type.shared;
-            kn_add(s->dim_as_type.name, K_ANY);
+            kn_add_rec(s->dim_as_type.name, s->dim_as_type.type_name);
             break;
         case STMT_DIM:
             ty_shared_decl = !ty_cur && s->dim_stmt.shared;
-            if (s->dim_stmt.typed) kn_add_t(s->dim_stmt.name, s->dim_stmt.elem_type);
+            if (s->dim_stmt.rec_type[0]) kn_add_rec(s->dim_stmt.name, s->dim_stmt.rec_type);
+            else if (s->dim_stmt.typed) kn_add_t(s->dim_stmt.name, s->dim_stmt.elem_type);
             break;
         case STMT_CONST:
             ty_shared_decl = !ty_cur;
@@ -1501,7 +1658,8 @@ static void ty_declare(stmt_t *s) {
 static void ty_declare_proc(stmt_t *s) {
     for (int i = 0; i < s->proc_def.nparams; i++) {
         ty_shared_decl = 0;
-        if (i < 16 && s->proc_def.param_recs && s->proc_def.param_recs[i][0]) kn_add(s->proc_def.params[i], K_ANY);
+        if (i < 16 && s->proc_def.param_recs && s->proc_def.param_recs[i][0])
+            kn_add_rec(s->proc_def.params[i], s->proc_def.param_recs[i]);
         else kn_add_t(s->proc_def.params[i], s->proc_def.param_types[i]);
     }
     ty_declare(s->proc_def.body);
@@ -1555,6 +1713,61 @@ static void declare_check(check_t *c, stmt_t *dc, stmt_t *def) {
         finding(c, dc->line, "declare", d);
         return;
     }
+}
+
+/* TYPEs, and the names declared AS one, in the text's order: each TYPE
+ * once, and before it is used (QB: "Type not defined") */
+typedef struct { check_t *c; refs_t types; } types_t;
+static void type_used(types_t *t, const char *name, int line, const char *by) {
+    char d[200];
+    if (!name[0] || find(&t->types, name)) return;
+    snprintf(d, sizeof d, "%s AS %s, no TYPE before it", by, name);
+    finding(t->c, line, "type-undefined", d);
+}
+static void type_word(check_t *c, const char *name, int line) {
+    char d[128];
+    if (!word_reserved(name) && (!builtin_exists(name) || builtin_extension(name)) && !is_fn_name(name)) return;
+    snprintf(d, sizeof d, "%s is a word of the language, or a function's name", name);
+    finding(c, line, "name", d);
+}
+static void types_stmt(stmt_t *s, void *ctx) {
+    types_t *t = ctx;
+    char d[160];
+    switch (s->type) {
+    case STMT_TYPE_DEF:
+        for (int i = 0; i < s->type_def.nfields; i++)
+            if (s->type_def.fields[i].type == VAL_RECORD)
+                type_used(t, s->type_def.fields[i].rec, s->line, s->type_def.fields[i].name);
+        type_word(t->c, s->type_def.name, s->line);
+        for (int i = 0; i < s->type_def.nfields; i++)
+            type_word(t->c, s->type_def.fields[i].name, s->line);
+        if (!s->type_def.nfields) {
+            snprintf(d, sizeof d, "TYPE %s of no fields", s->type_def.name);
+            finding(t->c, s->line, "field-undefined", d);
+        }
+        if (find(&t->types, s->type_def.name)) {
+            snprintf(d, sizeof d, "TYPE %s again", s->type_def.name);
+            finding(t->c, s->line, "dim-twice", d);
+        }
+        push(&t->types, s->type_def.name, 0, s->line, 0);
+        break;
+    case STMT_DIM_AS_TYPE: type_used(t, s->dim_as_type.type_name, s->line, s->dim_as_type.name); break;
+    case STMT_DIM: type_used(t, s->dim_stmt.rec_type, s->line, s->dim_stmt.name); break;
+    case STMT_SUB_DEF: case STMT_FUNC_DEF:
+        for (int i = 0; i < s->proc_def.nparams && i < 16; i++)
+            if (s->proc_def.param_recs) type_used(t, s->proc_def.param_recs[i], s->line, s->proc_def.params[i]);
+        stmts_walk(s->proc_def.body, types_stmt, ctx);
+        break;
+    default: break;
+    }
+}
+
+static void types_check(check_t *c, stmt_t *program) {
+    types_t t;
+    memset(&t, 0, sizeof t);
+    t.c = c;
+    stmts_walk(program, types_stmt, &t);
+    free(t.types.v);
 }
 
 static void declares(check_t *c, stmt_t *program) {
@@ -1670,6 +1883,7 @@ int strict_check(stmt_t *program, strict_report_fn report, void *rctx, int info[
         }
     }
     ty_program = program;
+    types_check(&c, program);
     declares(&c, program);
     stmts_walk(program, mod_array, &c);
     walk_unit(&c, program, NULL);

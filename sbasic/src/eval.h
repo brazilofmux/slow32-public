@@ -127,6 +127,7 @@ error_t eval_key_define(int n, const value_t *s);
 void eval_key_list(void);
 int eval_event_next(int *target);
 void eval_event_done(int trap);
+void eval_clear(void);
 void eval_event_reset(void);
 void eval_event_look(void);
 /* the keys a key trap's look at the keyboard took and passed over, for
@@ -144,14 +145,17 @@ error_t eval_bload(const value_t *file, const value_t *offset);
  * reads it (implicit arrays made), OPTION BASE */
 error_t eval_dim(const char *name, val_type_t type, int ndims, const int *lowers,
                  const int *uppers, int is_redim, int preserve);
-/* array name's elements made records of type ti (n fields of the types given) */
+/* what a record of a TYPE holds: each field's type, a STRING * n's n
+ * (len), and a record's own shape */
+typedef struct { val_type_t type; int len; const struct rec_shape *shape; } rec_field_t;
+typedef struct rec_shape { int type_idx, n; rec_field_t fields[]; } rec_shape_t;
+/* array name's elements made records of shape sh */
 /* after a call given variable name by reference: a STRING * n cut or padded again */
-error_t eval_array_records(const char *name, int ti, int n, const val_type_t *types,
-                           const int *lens);
+error_t eval_array_records(const char *name, const rec_shape_t *sh);
 /* array name's elements made STRING * n's */
 error_t eval_array_fixed(const char *name, int n);
-/* a record of TYPE ti, n fields of the types given (lens: a STRING * n's n) */
-sb_record_t *eval_record_make(int ti, int n, const val_type_t *types, const int *lens);
+/* a new record of shape sh, its fields 0 or empty */
+sb_record_t *eval_record_make(const rec_shape_t *sh);
 /* record dst (a VAL_RECORD) given src's fields: of the same TYPE, else Type mismatch */
 error_t eval_record_copy(value_t *dst, const value_t *src);
 /* string v made a STRING * n's: cut, or padded with spaces */
@@ -199,6 +203,7 @@ error_t eval_put_value(FILE *fp, const value_t *v);
 error_t eval_get_record(FILE *fp, sb_record_t *r);
 error_t eval_put_record(FILE *fp, const sb_record_t *r);
 error_t eval_lrset(int curlen, const value_t *nv, int left, value_t *out);
+error_t eval_record_lset(sb_record_t *d, const sb_record_t *r);
 typedef struct {
     int type;
     double x1, y1, x2, y2;      /* as evaluated: the world's under a WINDOW */

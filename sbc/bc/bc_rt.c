@@ -682,7 +682,12 @@ void bcrt_view_print(int has, int top, int bottom) {
 }
 
 /* CLEAR's arrays (compiled code clears its own variables) */
-void bcrt_clear(void) { array_clear(); eval_event_reset(); }
+void bcrt_clear(void) {
+    eval_clear();
+    trap_handler = -1;
+    trap_active = 0;
+    bcrt_ngosub = bcrt_ngbase ? bcrt_gbase[bcrt_ngbase - 1] : 0;
+}
 
 /* PRINT USING (sbasic's using.c): the format, each item's value, the
  * end (n: how many items there were).  A stack: an item's evaluation may
@@ -895,7 +900,7 @@ void bcrt_poke(int offset, int v) {
 }
 
 /* VARPTR (which 0), VARSEG (1), SADD (2): the variable by its slot, of
- * BASIC type ty (f: a field of the record, else -1) */
+ * BASIC type ty (f: where a field of the record begins, else -1) */
 static int addr_result(int which, int seg, int off) {
     return which == 1 ? seg : (short)off;
 }
@@ -908,7 +913,7 @@ int bcrt_addr_var(int which, int ty, void *slot, int fixlen, int f) {
     if (kind == PC_RECORD) {
         sb_record_t *r = *(sb_record_t **)slot;
         if (!r) bcrt_fail(ERR_UNDEFINED_VAR);
-        if (f >= 0) byte = pc_field_at(r, f);
+        if (f >= 0) byte = f;
     }
     e = which == 2 ? pc_addr_chars(kind, slot, &seg, &off) : pc_addr_var(kind, slot, fixlen, byte, &seg, &off);
     if (e != ERR_NONE) bcrt_fail(e);
@@ -924,7 +929,7 @@ int bcrt_addr_elem(int which, const char *name, int mode, value_t *ea, int f) {
     if (!arr) bcrt_fail(ERR_SUBSCRIPT_OUT_OF_RANGE);
     if (f >= 0) {
         if (ea->type != VAL_RECORD) bcrt_fail(ERR_TYPE_MISMATCH);
-        byte = pc_field_at(ea->rval, f);
+        byte = f;
     }
     e = which == 2 ? pc_addr_chars(PC_VALUE, ea, &seg, &off)
                    : pc_addr_elem(arr, (int)(ea - arr->data), byte, &seg, &off);
@@ -1062,44 +1067,63 @@ void bcrt_paint(int flags, int xl, int xh, int yl, int yh, int plo, int phi, int
 /* --- records (TYPE): the interpreter's sb_record_t ----------------------- */
 
 _Static_assert(offsetof(sb_record_t, fields) == 12, "bc.c: a record's fields 12 in");
-static unsigned char bcrt_types_ran[256];
 
-/* TYPE t has run: DIM AS t may make one */
-void bcrt_type_ran(int t) { if (t >= 0 && t < 256) bcrt_types_ran[t] = 1; }
+/* the TYPEs that have run, as bc.c numbers them */
+static rec_shape_t **shapes;
+static int nshapes;
 
-/* TYPE t's n fields read from bc.c's type_sig: a letter each ('A' +
- * val_type_t), a STRING * n's followed by n -- t one that has run */
-static void sig_fields(int t, const char *sig, int n, val_type_t *types, int *lens) {
-    if (t < 0 || t >= 256 || !bcrt_types_ran[t]) bcrt_fail(ERR_UNDEFINED_TYPE);
-    for (int i = 0; i < n && i < 32; i++) {
-        types[i] = (val_type_t)(*sig++ - 'A');
-        lens[i] = 0;
-        while (*sig >= '0' && *sig <= '9') lens[i] = lens[i] * 10 + (*sig++ - '0');
-    }
+static const rec_shape_t *shape_of(int t) {
+    if (t < 0 || t >= nshapes || !shapes[t]) bcrt_fail(ERR_UNDEFINED_TYPE);
+    return shapes[t];
 }
 
-/* DIM v AS t: a record of n fields, each 0 or empty, a STRING * n n
- * CHR$(0)s (exec_dim_as_type) */
-int bcrt_record_new(int t, const char *sig, int n) {
-    val_type_t types[32];
-    int lens[32];
-    sb_record_t *r;
-    if (n > 32) n = 32;
-    sig_fields(t, sig, n, types, lens);
-    r = eval_record_make(t, n, types, lens);
-    if (!r) bcrt_fail(ERR_OUT_OF_MEMORY);
+/* TYPE t has run: DIM AS t may make one.  Its n fields are bc.c's
+ * type_sig: a letter each ('A' + val_type_t), then a STRING * n's n, or
+ * a record's TYPE, one that has run */
+void bcrt_type_ran(int t, const char *sig, int n) {
+    rec_shape_t *sh;
+    if (t < nshapes && shapes[t]) return;
+    if (t >= nshapes) {
+        rec_shape_t **g = realloc(shapes, (size_t)(t + 1) * sizeof *g);
+        if (!g) bcrt_fail(ERR_OUT_OF_MEMORY);
+        shapes = g;
+        while (nshapes <= t) shapes[nshapes++] = NULL;
+    }
+    sh = malloc(sizeof *sh + (size_t)n * sizeof *sh->fields);
+    if (!sh) bcrt_fail(ERR_OUT_OF_MEMORY);
+    sh->type_idx = t;
+    sh->n = n;
+    for (int i = 0; i < n; i++) {
+        rec_field_t *f = &sh->fields[i];
+        f->type = (val_type_t)(*sig++ - 'A');
+        f->len = 0;
+        while (*sig >= '0' && *sig <= '9') f->len = f->len * 10 + (*sig++ - '0');
+        f->shape = f->type == VAL_RECORD ? shape_of(f->len) : NULL;
+    }
+    shapes[t] = sh;
+}
+
+/* DIM v AS t: a record, its fields 0 or empty, a STRING * n n CHR$(0)s
+ * (exec_dim_as_type) */
+int bcrt_record_new(int t) {
+    sb_record_t *r = eval_record_make(shape_of(t));
+    error_t e = STRING_CHECK();
+    if (e != ERR_NONE) bcrt_fail(e);
     return (int)(intptr_t)r;
 }
 
 /* DIM a(...) AS t: its elements records (eval_array_records) */
-void bcrt_dim_records(const char *name, int mode, int t, const char *sig, int n) {
-    val_type_t types[32];
-    int lens[32];
+void bcrt_dim_records(const char *name, int mode, int t) {
     char kb[ARRAY_KEY_MAX];
+    error_t e = eval_array_records(akey(name, mode, kb), shape_of(t));
+    if (e != ERR_NONE) bcrt_fail(e);
+}
+
+/* LSET dst = src, two records (eval_record_lset) */
+void bcrt_record_lset(int dst, int src) {
     error_t e;
-    if (n > 32) n = 32;
-    sig_fields(t, sig, n, types, lens);
-    e = eval_array_records(akey(name, mode, kb), t, n, types, lens);
+    if (!dst || !src) bcrt_fail(ERR_TYPE_MISMATCH);
+    e = eval_record_lset((sb_record_t *)(intptr_t)dst, (const sb_record_t *)(intptr_t)src);
     if (e != ERR_NONE) bcrt_fail(e);
 }
 
@@ -1389,7 +1413,7 @@ void bcrt_dim(const char *name, int type, int n, int in_place, int redim, int pr
     int lo[3] = { l0, l1, l2 }, up[3] = { u0, u1, u2 };
     char kb[ARRAY_KEY_MAX];
     error_t e;
-    name = akey(name, mode, kb);
+    if (!array_is_param(name)) name = akey(name, mode, kb);     /* (a REDIM's: by its name, array_redim) */
     if (in_place && array_standing(name)) return;
     e = eval_dim(name, (val_type_t)type, n, lo, up, redim, preserve);
     if (e != ERR_NONE) bcrt_fail(e);
@@ -1401,7 +1425,7 @@ void bcrt_dim_n(const char *name, int type, int n, int in_place, int redim, int 
                 const int *b, int mode) {
     char kb[ARRAY_KEY_MAX];
     error_t e;
-    name = akey(name, mode, kb);
+    if (!array_is_param(name)) name = akey(name, mode, kb);     /* (a REDIM's: by its name, array_redim) */
     if (in_place && array_standing(name)) return;
     e = eval_dim(name, (val_type_t)type, n, b, b + n, redim, preserve);
     if (e != ERR_NONE) bcrt_fail(e);

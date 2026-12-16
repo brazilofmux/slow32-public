@@ -381,6 +381,10 @@ static void value_poke(value_t *v, val_type_t t, int fixlen, int k, int x, int k
     elem_from_bytes(v, t, b);
 }
 
+/* byte k of record v, and x put there */
+int pc_record_peek(value_t *v, int k) { return value_peek(v, VAL_RECORD, 0, k, PC_VALUE, v); }
+void pc_record_poke(value_t *v, int k, int x) { value_poke(v, VAL_RECORD, 0, k, x, PC_VALUE, v); }
+
 /* a compiled variable as a value, and back */
 static void slot_read(int kind, void *p, value_t *v) {
     switch (kind) {

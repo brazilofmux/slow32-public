@@ -61,7 +61,7 @@ static decl_t *decl_add(parser_t *p, const char *key, const char *name, int type
     ast_name_copy(d->name, name);
     d->type = (signed char)type;
     d->array = (unsigned char)array;
-    d->shared = d->as = d->constant = 0;
+    d->shared = d->as = d->constant = d->rec = 0;
     d->alone = 1;
     return d;
 }
@@ -79,7 +79,7 @@ static const decl_t *decl_find(const parser_t *p, const token_t *t, int array, i
         int kind = d->array == 2 || d->array == array;
         if (d->key[0] != key[0] || strcmp(d->key, key) != 0 || (i < p->scope && !d->shared)) continue;
         if (!t->suffix ? kind && d->alone : kind && d->type == type) return d;
-        if (t->suffix && d->as && d->type >= 0 && d->type != type) *other = 1;
+        if (t->suffix && d->as && (d->rec || (d->type >= 0 && d->type != type))) *other = 1;
     }
     return NULL;
 }
@@ -100,9 +100,10 @@ static const decl_t *decl_main(const parser_t *p, const token_t *t, int array) {
 static decl_t *decl_as(parser_t *p, token_t *t, int type, int array) {
     char key[64], name[68];
     decl_t *d;
+    int rec = type == VAL_RECORD;
     bare_name(t->text, key);
     snprintf(name, sizeof name, "%.62s", key);
-    if (type == VAL_RECORD) type = -1;
+    if (rec) type = -1;
     if (type_suffix(type)) snprintf(name, sizeof name, "%.62s%c", key, type_suffix(type));
     if (type < 0 || builtin_bare(key) || builtin_exists(key) || word_reserved(key) ||
         builtin_bare(name) || builtin_exists(name) || word_reserved(name)) {
@@ -111,6 +112,7 @@ static decl_t *decl_as(parser_t *p, token_t *t, int type, int array) {
     }
     if (!(d = decl_add(p, key, name, type, array))) return NULL;
     d->as = 1;
+    d->rec = (unsigned char)rec;
     ast_name_copy(t->text, name);
     t->suffix = 0;
     return d;
@@ -298,6 +300,7 @@ static int is_record_name(parser_t *p, const char *name) {
 static void field_check(parser_t *p, const char *name, int suffix) {
     int seen = 0;
     if (!suffix) return;
+    if (strrchr(name, '.')) name = strrchr(name, '.') + 1;
     for (int i = 0; i < p->nfields; i++)
         if (strcmp(p->fields[i].name, name) == 0) {
             if (p->fields[i].type == type_from_suffix((char)suffix)) return;
@@ -308,16 +311,15 @@ static void field_check(parser_t *p, const char *name, int suffix) {
 
 /* rec.field, read as one name: a record's field when rec is one (then
  * rec and field set), else 0 -- the name is a name */
-static int record_split(parser_t *p, const char *name, char *rec, char *field) {
-    const char *dot = strchr(name, '.');
+static int record_split(parser_t *p, const token_t *tok, char *rec, char *field) {
+    const char *name = tok->text, *dot = strchr(name, '.');
     if (!dot || dot == name || (size_t)(dot - name) > 63) return 0;
     memcpy(rec, name, (size_t)(dot - name));
     rec[dot - name] = '\0';
     for (int i = 0; i < p->nrecords; i++)
         if (strcmp(p->records[i], rec) == 0) {
-            size_t n = strlen(dot);
             bare_name(dot + 1, field);      /* (r.x% is r.x, whose TYPE types it) */
-            field_check(p, field, strchr("%&#$", dot[n - 1]) ? dot[n - 1] : 0);
+            field_check(p, field, tok->suffix);
             return 1;
         }
     return 0;
@@ -343,6 +345,35 @@ static token_t field_token(parser_t *p) {
     field_check(p, bare, t.suffix);
     strcpy(t.text, bare);
     return t;
+}
+
+/* var's field at path (A, or A.B: the field B of var's field A, a record
+ * itself), elem the element var(subscripts) it is of, or NULL */
+static expr_t *field_path(const char *var, expr_t *elem, const char *path, int line) {
+    for (;;) {
+        const char *dot = strchr(path, '.');
+        char name[64];
+        expr_t *e;
+        size_t n = dot ? (size_t)(dot - path) : strlen(path);
+        if (n > 63) n = 63;
+        memcpy(name, path, n);
+        name[n] = '\0';
+        e = expr_field_access(var, name, line);
+        if (!e) { expr_free(elem); return NULL; }
+        e->field.elem = elem;
+        if (!dot) return e;
+        elem = e;
+        path = dot + 1;
+    }
+}
+
+/* target = value, target a field (taken) */
+static stmt_t *field_assignment(expr_t *target, expr_t *value, int line) {
+    stmt_t *s = target ? stmt_field_assign(target->field.var_name, target->field.field_name, value, line) : NULL;
+    if (s) { s->field_assign.elem = target->field.elem; target->field.elem = NULL; }
+    else expr_free(value);
+    expr_free(target);
+    return s;
 }
 
 static void parser_error_detail(parser_t *p, error_t err, const char *detail) {
@@ -416,7 +447,7 @@ static expr_t *parse_primary(parser_t *p) {
         {
             char rec[64], field[64];
             p->was_const = 0;
-            if (!record_split(p, t.text, rec, field)) canon_tok(p, &t);
+            if (!record_split(p, &t, rec, field)) canon_tok(p, &t);
         }
         if (lexer_check(&p->lex, TOK_LPAREN)) {
             lexer_skip(&p->lex);
@@ -447,17 +478,16 @@ static expr_t *parse_primary(parser_t *p) {
                     expr_free(call); parser_error(p, ERR_SYNTAX); return NULL;
                 }
                 token_t field = field_token(p);
-                expr_t *fe = expr_field_access(t.text, field.text, t.line);
-                if (!fe) { expr_free(call); parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
-                fe->field.elem = call;
+                expr_t *fe = field_path(t.text, call, field.text, t.line);
+                if (!fe) parser_error(p, ERR_OUT_OF_MEMORY);
                 return fe;
             }
             return call;
         }
         {                               /* rec.field, read as one name */
             char rec[64], field[64];
-            if (record_split(p, t.text, rec, field))
-                return expr_field_access(rec, field, t.line);
+            if (record_split(p, &t, rec, field))
+                return field_path(rec, NULL, field, t.line);
         }
         /* Check for field access: ident.field */
         if (lexer_check(&p->lex, TOK_DOT)) {
@@ -466,7 +496,7 @@ static expr_t *parse_primary(parser_t *p) {
                 parser_error(p, ERR_SYNTAX); return NULL;
             }
             token_t field = field_token(p);
-            return expr_field_access(t.text, field.text, t.line);
+            return field_path(t.text, NULL, field.text, t.line);
         }
         {
             expr_t *e = expr_variable(t.text, var_type_from_name(t.text), t.line);
@@ -1375,7 +1405,7 @@ static stmt_t *parse_for(parser_t *p) {
     token_t var = lexer_next(&p->lex);
     canon_tok(p, &var);
     val_type_t vt = var_type_from_name(var.text);
-    if (record_split(p, var.text, rec, field))
+    if (record_split(p, &var, rec, field))
         lexer_note(&p->lex, "expected-equals", "FOR %s: a record's field is no loop's variable", var.text);
     if (!expect(p, TOK_EQ)) return NULL;
     expr_t *start = parse_expr(p);
@@ -2315,6 +2345,7 @@ static stmt_t *parse_dim_or_redim(parser_t *p, int is_redim) {
     if (is_redim && lexer_check(&p->lex, TOK_IDENT)) {
         /* Check for PRESERVE (not a keyword, context-sensitive) */
         if (strcmp(lexer_peek(&p->lex)->text, "PRESERVE") == 0) {
+            lexer_note(&p->lex, "not-qbasic", "REDIM %s, not QBasic's", "PRESERVE");
             lexer_skip(&p->lex);
             preserve = 1;
         }
@@ -2886,9 +2917,11 @@ static stmt_t *parse_type_def(parser_t *p) {
     }
     token_t name = lexer_next(&p->lex);
     stmt_t *s = stmt_type_def(name.text, line);
+    if (strchr(name.text, '.') || name.suffix)
+        lexer_note(&p->lex, "name", "TYPE %s, a name with a period or a type suffix", name.text);
 
     while (1) {
-        skip_eol(p);
+        while (lexer_check(&p->lex, TOK_EOL) || lexer_check(&p->lex, TOK_COLON)) lexer_skip(&p->lex);
         if (lexer_check(&p->lex, TOK_EOF)) {
             p->unended = 1;
             block_unended(p, line, "TYPE without END TYPE");
@@ -2911,9 +2944,7 @@ static stmt_t *parse_type_def(parser_t *p) {
         }
         token_t tname = lexer_next(&p->lex);
         val_type_t ft;
-        if (!as_type(tname.text, &ft)) {
-            parser_error(p, ERR_SYNTAX); stmt_free(s); return NULL;
-        }
+        if (!as_type(tname.text, &ft)) ft = VAL_RECORD;     /* (another TYPE's: a record in the record) */
         int fixlen = ft == VAL_STRING ? parse_fixlen(p) : 0;
         if (fixlen < 0) { stmt_free(s); return NULL; }
         int had = s->type_def.nfields;
@@ -2923,6 +2954,10 @@ static stmt_t *parse_type_def(parser_t *p) {
             field_t *f = realloc(p->fields, (size_t)(p->nfields + 1) * sizeof *f);
             bare_name(fname.text, bare);
             ast_name_copy(fname.text, bare);
+            if (strchr(bare, '.')) lexer_note(&p->lex, "name", "the field %s with a period in its name", bare);
+            for (int i = 0; i < s->type_def.nfields; i++)
+                if (strcmp(s->type_def.fields[i].name, bare) == 0)
+                    lexer_note(&p->lex, "dim-twice", "the field %s twice in its TYPE", bare);
             if (f) {
                 p->fields = f;
                 ast_name_copy(f[p->nfields].name, bare);
@@ -2932,6 +2967,8 @@ static stmt_t *parse_type_def(parser_t *p) {
         stmt_type_def_add_field(s, fname.text, ft);
         if (s->type_def.nfields > had)
             s->type_def.fields[had].fixlen = fixlen;
+        if (s->type_def.nfields > had && ft == VAL_RECORD)
+            ast_name_copy(s->type_def.fields[had].rec, tname.text);
     }
     return s;
 }
@@ -3264,10 +3301,7 @@ static stmt_t *parse_paren_dispatch(parser_t *p, const char *name, const char *a
         token_t field = field_token(p);
         expr_t *val = NULL;
         if (!expect(p, TOK_EQ) || !(val = parse_expr(p))) { expr_free(elem); return NULL; }
-        stmt_t *fs = stmt_field_assign(aname, field.text, val, line);
-        if (fs) fs->field_assign.elem = elem;
-        else expr_free(elem);
-        return fs;
+        return field_assignment(field_path(aname, elem, field.text, line), val, line);
     }
 
     /* MID$ l-value assignment: MID$(var$, start [, length]) = expr */
@@ -3337,11 +3371,11 @@ static stmt_t *parse_paren_dispatch(parser_t *p, const char *name, const char *a
  * NULL, with no error set, when none of the three follows. */
 static stmt_t *parse_assignment(parser_t *p, token_t *var) {
     char rec[64], field[64];
-    if (lexer_check(&p->lex, TOK_EQ) && record_split(p, var->text, rec, field)) {
+    if (lexer_check(&p->lex, TOK_EQ) && record_split(p, var, rec, field)) {
         lexer_skip(&p->lex);
         expr_t *val = parse_expr(p);
         if (!val) return NULL;
-        return stmt_field_assign(rec, field, val, var->line);
+        return field_assignment(field_path(rec, NULL, field, var->line), val, var->line);
     }
     if (lexer_check(&p->lex, TOK_EQ)) {
         token_t c = *var;
@@ -3357,7 +3391,7 @@ static stmt_t *parse_assignment(parser_t *p, token_t *var) {
         if (!expect(p, TOK_EQ)) return NULL;
         expr_t *val = parse_expr(p);
         if (!val) return NULL;
-        return stmt_field_assign(var->text, field.text, val, var->line);
+        return field_assignment(field_path(var->text, NULL, field.text, var->line), val, var->line);
     }
     if (lexer_check(&p->lex, TOK_LPAREN))
     {
@@ -3708,19 +3742,20 @@ static stmt_t *parse_stmt_in(parser_t *p) {
             if (!lexer_check(&p->lex, TOK_IDENT)) {
                 parser_error(p, ERR_SYNTAX); return NULL;
             }
-            token_t var = lexer_next(&p->lex);
-            {
-                char rec[64], field[64];
-                if (!record_split(p, var.text, rec, field)) canon_tok(p, &var);
+            /* a variable, an array's element, or a field */
+            expr_t *t = parse_primary(p), *val;
+            if (!t) return NULL;
+            if (t->type != EXPR_VARIABLE && t->type != EXPR_CALL && t->type != EXPR_FIELD_ACCESS) {
+                parser_error(p, ERR_SYNTAX); expr_free(t); return NULL;
             }
-            if (!expect(p, TOK_EQ)) return NULL;
-            expr_t *val = parse_expr(p);
-            if (!val) return NULL;
+            if (!expect(p, TOK_EQ) || !(val = parse_expr(p))) { expr_free(t); return NULL; }
             stmt_t *s = stmt_alloc(stype, line);
-            if (!s) { expr_free(val); parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
-            strncpy(s->lrset.varname, var.text, 63);
-            s->lrset.varname[63] = '\0';
+            if (!s) { expr_free(t); expr_free(val); parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
+            ast_name_copy(s->lrset.varname, t->type == EXPR_VARIABLE ? t->var.name :
+                                            t->type == EXPR_CALL ? t->call.name : t->field.var_name);
             s->lrset.value = val;
+            if (t->type == EXPR_VARIABLE) expr_free(t);
+            else s->lrset.target = t;
             return s;
         }
 
@@ -4349,7 +4384,7 @@ static void statics_walk(statics_t *st, stmt_t *s) {
             case STMT_SPLIT: statics_add(st, s->split.array_name, 1); break;
             case STMT_FIELD_ASSIGN: if (!s->field_assign.elem) statics_add(st, s->field_assign.var_name, 0); break;
             case STMT_MID_ASSIGN: if (!s->mid_assign.target) statics_add(st, s->mid_assign.var_name, 0); break;
-            case STMT_LSET: case STMT_RSET: statics_add(st, s->lrset.varname, 0); break;
+            case STMT_LSET: case STMT_RSET: if (!s->lrset.target) statics_add(st, s->lrset.varname, 0); break;
             case STMT_GET: case STMT_PUT:
                 if (!s->get_put_stmt.target) statics_add(st, s->get_put_stmt.varname, 0);
                 break;

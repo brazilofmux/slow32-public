@@ -1,0 +1,3 @@
+TYPE q
+a.b AS INTEGER
+END TYPE

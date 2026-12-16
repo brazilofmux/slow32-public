@@ -1,0 +1,2 @@
+REDIM a(3)
+REDIM a(2, 2)

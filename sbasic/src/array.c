@@ -61,23 +61,27 @@ static void record_wipe(sb_record_t *r) {
     }
 }
 
+/* a variable or an element as DIM made it: type's 0 or "", a STRING *
+ * fixlen's CHR$(0)s, a record's fields each so */
+void val_wipe(value_t *v, val_type_t type, int fixlen) {
+    if (v->type == VAL_RECORD) { record_wipe(v->rval); return; }
+    val_clear(v);
+    if (fixlen && type == VAL_STRING) {
+        sb_string_t *z = string_alloc(NULL, fixlen);
+        if (z) {
+            memset(z->data, 0, fixlen);
+            v->type = VAL_STRING;
+            v->sval = z;
+            return;
+        }
+    }
+    *v = val_default(type);
+}
+
 /* what ERASE and CLEAR do to a static array: each element as DIM made it */
 static void array_wipe(sb_array_t *arr) {
-    for (int i = 0; i < arr->total; i++) {
-        value_t *v = &arr->data[i];
-        if (v->type == VAL_RECORD) { record_wipe(v->rval); continue; }
-        val_clear(v);
-        if (arr->fixlen && arr->elem_type == VAL_STRING) {
-            sb_string_t *z = string_alloc(NULL, arr->fixlen);
-            if (z) {
-                memset(z->data, 0, arr->fixlen);
-                v->type = VAL_STRING;
-                v->sval = z;
-                continue;
-            }
-        }
-        *v = val_default(arr->elem_type);
-    }
+    for (int i = 0; i < arr->total; i++)
+        val_wipe(&arr->data[i], arr->elem_type, arr->fixlen);
     arr->wiped = 1;
 }
 
@@ -134,6 +138,8 @@ static const char *array_key(const char *name, char *buf, size_t cap) {
     t = &scopes[nscopes - 1];
     return array_key_mode(name, t->mode ? t->mode(name, t->ctx) : ARRAY_MODULE, buf, cap);
 }
+
+int array_is_param(const char *name) { return array_alias(name) != NULL; }
 
 int array_is_static(const char *name) {
     if (strchr(name, ':')) return name[0] == 's';
@@ -444,6 +450,13 @@ error_t array_redim(const char *name, val_type_t type,
     sb_array_t *arr = array_find(name);
     if (!arr)
         return array_dim(name, type, sizes, ndims, lbounds);
+    /* A parameter's array (QBasic): not one a DIM of constant bounds made,
+     * and of as many dimensions.  (Where the text shows either, QBasic
+     * loads no such program; this interpreter makes the array.) */
+    if (array_is_param(name)) {
+        if (arr->fixed) return ERR_DUPLICATE_DIM;
+        if (ndims != arr->ndims) return ERR_WRONG_DIMS;
+    }
     array_generation++; array_dim_generation++;
 
     int new_total;
@@ -451,9 +464,7 @@ error_t array_redim(const char *name, val_type_t type,
     if (err != ERR_NONE) return err;
 
     if (preserve) {
-        /* Dimension count must match for PRESERVE to be meaningful */
-        if (ndims != arr->ndims)
-            return ERR_ILLEGAL_FUNCTION_CALL;
+        if (ndims != arr->ndims) return ERR_WRONG_DIMS;
 
         value_t *new_data = calloc(new_total, sizeof(value_t));
         if (!new_data) return ERR_OUT_OF_MEMORY;

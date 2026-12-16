@@ -759,6 +759,7 @@ void stmt_free(stmt_t *s) {
             case STMT_LSET:
             case STMT_RSET:
                 expr_free(s->lrset.value);
+                expr_free(s->lrset.target);
                 break;
             case STMT_WIDTH:
             case STMT_VIEW_PRINT:
@@ -1081,13 +1082,13 @@ stmt_t *stmt_type_def(const char *name, int line) {
 void stmt_type_def_add_field(stmt_t *s, const char *name, val_type_t type) {
     int n = s->type_def.nfields;
     struct type_field *f;
-    if (n >= 32) return;
     f = realloc(s->type_def.fields, (n + 1) * sizeof(*f));
     if (!f) return;
     s->type_def.fields = f;
     ast_name_copy(f[n].name, name);
     f[n].type = type;
     f[n].fixlen = 0;
+    f[n].rec[0] = '\0';
     s->type_def.nfields = n + 1;
 }
 
@@ -1349,7 +1350,7 @@ void stmt_exprs(stmt_t *s, void (*fn)(expr_t *, void *), void *ctx) {
     case STMT_RUN: X(s->run_stmt.file); break;
     case STMT_POKE: X(s->poke_stmt.addr); X(s->poke_stmt.value); break;
     case STMT_LSET:
-    case STMT_RSET: X(s->lrset.value); break;
+    case STMT_RSET: X(s->lrset.target); X(s->lrset.value); break;
     case STMT_WIDTH:
     case STMT_VIEW_PRINT: X(s->width_stmt.columns); X(s->width_stmt.rows); break;
     case STMT_PSET:

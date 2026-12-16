@@ -34,6 +34,7 @@ typedef struct {
     int prepared;
     const char **shared_names, **static_names;
     int nshared, nstatic;
+    int block_dims;     /* a DIM in one of its blocks: its variables made as a call starts */
     const compiled_proc_t *compiled;
 } proc_entry_t;
 
@@ -72,18 +73,13 @@ static int data_pool_count = 0;
 static int data_read_ptr = 0;
 
 /* TYPE record definitions */
-#define MAX_TYPE_DEFS 32
-
 typedef struct {
-    char name[64];
-    char field_names[32][64];
-    val_type_t field_types[32];
-    int field_len[32];          /* a STRING * n field's n; else 0 */
-    int nfields;
+    stmt_t *def;                /* its names */
+    rec_shape_t *shape;         /* what a record of it holds */
 } type_def_t;
 
-static type_def_t type_defs[MAX_TYPE_DEFS];
-static int type_def_count = 0;
+static type_def_t *type_defs;
+static int type_def_count = 0, type_def_cap = 0;
 
 /* ON ERROR state */
 static act_t *main_act;               /* the main program's activation, while it runs */
@@ -193,20 +189,13 @@ static val_type_t dim_type(const stmt_t *s) {
  * statement runs (DEFSTR S: READ S reads a string, as QuickBASIC does);
  * a field its TYPE's for it (found with no subscript evaluated: they are
  * when it is stored) */
-static int find_field_index(type_def_t *td, const char *name);
+static int field_owner(env_t *env, const expr_t *e);
+static int find_field_index(const type_def_t *td, const char *name);
 static val_type_t target_type(env_t *env, const char *name, const expr_t *target) {
     if (target && target->type == EXPR_FIELD_ACCESS) {
-        const value_t *r = NULL;
-        if (target->field.elem) {
-            sb_array_t *arr = array_find(target->field.var_name);
-            if (arr && arr->total > 0) r = &arr->data[0];
-        } else
-            r = env_lookup(env, target->field.var_name);
-        if (r && r->type == VAL_RECORD) {
-            type_def_t *td = &type_defs[r->rval->type_idx];
-            int fi = find_field_index(td, target->field.field_name);
-            if (fi >= 0) return td->field_types[fi];
-        }
+        int ti = field_owner(env, target);
+        int fi = ti >= 0 ? find_field_index(&type_defs[ti], target->field.field_name) : -1;
+        if (fi >= 0) return type_defs[ti].shape->fields[fi].type;
         return VAL_STRING;              /* (the store says what is wrong) */
     }
     sb_array_t *arr = target ? array_find(name) : NULL;
@@ -230,19 +219,35 @@ static val_type_t resolve_var_type(const char *name) {
 /* Find a TYPE definition by name */
 static int find_type_def(const char *name) {
     for (int i = 0; i < type_def_count; i++) {
-        if (strcmp(type_defs[i].name, name) == 0)
+        if (strcmp(type_defs[i].def->type_def.name, name) == 0)
             return i;
     }
     return -1;
 }
 
 /* Find field index in a type def */
-static int find_field_index(type_def_t *td, const char *field) {
-    for (int i = 0; i < td->nfields; i++) {
-        if (strcmp(td->field_names[i], field) == 0)
+static int find_field_index(const type_def_t *td, const char *field) {
+    for (int i = 0; i < td->shape->n; i++)
+        if (strcmp(td->def->type_def.fields[i].name, field) == 0)
             return i;
-    }
     return -1;
+}
+
+/* the TYPE of the record that field e is of (no subscript evaluated), or -1 */
+static int field_owner(env_t *env, const expr_t *e) {
+    const expr_t *of = e->field.elem;
+    const value_t *r = NULL;
+    if (of && of->type == EXPR_FIELD_ACCESS) {
+        int ti = field_owner(env, of);
+        int fi = ti >= 0 ? find_field_index(&type_defs[ti], of->field.field_name) : -1;
+        return fi >= 0 && type_defs[ti].shape->fields[fi].shape ? type_defs[ti].shape->fields[fi].shape->type_idx : -1;
+    }
+    if (of) {
+        sb_array_t *arr = array_find(e->field.var_name);
+        if (arr && arr->total > 0) r = &arr->data[0];
+    } else
+        r = env_lookup(env, e->field.var_name);
+    return r && r->type == VAL_RECORD ? r->rval->type_idx : -1;
 }
 
 /* --- Lookup helpers --- */
@@ -360,14 +365,18 @@ static error_t store_fixed(value_t *slot, const value_t *v, int n) {
     return err;
 }
 
-/* a record of type ti, its n fields of the types given, each 0 or empty
- * (lens, if not NULL: a STRING * n field's n) */
-static sb_record_t *record_make(int ti, int n, const val_type_t *types, const int *lens) {
-    sb_record_t *rec = record_alloc(ti, n);
-    if (!rec) return NULL;
-    for (int i = 0; i < n; i++) {
-        val_clear(&rec->fields[i]);
-        rec->fields[i] = lens && lens[i] ? fixed_value(lens[i]) : val_default(types[i]);
+/* a new record of the shape given, each field 0 or empty -- a record in
+ * it made too */
+sb_record_t *eval_record_make(const rec_shape_t *sh) {
+    sb_record_t *rec = record_alloc(sh->type_idx, sh->n);
+    for (int i = 0; i < rec->nfields; i++) {
+        const rec_field_t *f = &sh->fields[i];
+        if (f->type == VAL_RECORD) {
+            sb_record_t *in = eval_record_make(f->shape);
+            rec->fields[i].type = VAL_RECORD;
+            rec->fields[i].rval = in;
+        } else
+            rec->fields[i] = f->type == VAL_STRING && f->len ? fixed_value(f->len) : val_default(f->type);
     }
     return rec;
 }
@@ -385,22 +394,22 @@ static error_t record_store(value_t *slot, const value_t *v) {
     if (d->type_idx != r->type_idx || d->nfields != r->nfields)
         return ERR_TYPE_MISMATCH;
     for (int i = 0; i < r->nfields; i++)
-        val_assign(&d->fields[i], &r->fields[i]);
+        if (r->fields[i].type == VAL_RECORD) EVAL_CHECK(record_store(&d->fields[i], &r->fields[i]));
+        else val_assign(&d->fields[i], &r->fields[i]);
     return ERR_NONE;
 }
 
-/* the elements of array name not yet records made records of type ti
+/* the elements of array name not yet records made records of shape sh
  * (a DIM AS a TYPE: each time it runs, so a static array, made before
  * the run, gets its records when its DIM is met, and REDIM PRESERVE's
  * new elements theirs) -- for compiled code too, whose TYPEs are its own */
-error_t eval_array_records(const char *name, int ti, int n, const val_type_t *types,
-                           const int *lens) {
+error_t eval_array_records(const char *name, const rec_shape_t *sh) {
     sb_array_t *arr = array_find(name);
     if (!arr) return ERR_INTERNAL;
     arr->elem_type = VAL_RECORD;
     for (int i = 0; i < arr->total; i++) {
         if (arr->data[i].type == VAL_RECORD) continue;
-        sb_record_t *rec = record_make(ti, n, types, lens);
+        sb_record_t *rec = eval_record_make(sh);
         val_clear(&arr->data[i]);
         arr->data[i].type = VAL_RECORD;
         arr->data[i].rval = rec;
@@ -428,9 +437,6 @@ error_t eval_array_fixed(const char *name, int n) {
 }
 
 /* for compiled code (s32-bc): the same records and fixed-length strings */
-sb_record_t *eval_record_make(int ti, int n, const val_type_t *types, const int *lens) {
-    return record_make(ti, n, types, lens);
-}
 error_t eval_record_copy(value_t *dst, const value_t *src) { return record_store(dst, src); }
 error_t eval_fix_string(value_t *v, int n) { return fix_string(v, n); }
 value_t eval_fixed_value(int n) { return fixed_value(n); }
@@ -644,6 +650,29 @@ static int static_astype(const stmt_t *def, const char *name) {
     return -1;
 }
 
+/* a DIM is a declaration: its variable is there, its type, record or
+ * length its own, before the DIM is reached (QBasic), or if it never is */
+typedef struct { env_t *env; error_t err; int in_proc; } declare_t;
+
+static void declare_stmt(stmt_t *s, void *ctx) {
+    declare_t *d = ctx;
+    if (d->err != ERR_NONE) return;
+    if (s->type == STMT_DIM_AS_TYPE || (s->type == STMT_DIM_SCALAR && s->dim_scalar.typed) ||
+        (s->type == STMT_DIM && !d->in_proc && s->dim_stmt.is_static &&
+         (s->dim_stmt.rec_type[0] || s->dim_stmt.fixlen)))
+        if ((d->err = eval_stmt(d->env, s)) != ERR_NONE && !error_at) error_at = s->line;
+}
+
+static error_t declare_vars(env_t *env, stmt_t *list, int in_proc) {
+    declare_t d = { env, ERR_NONE, in_proc };
+    stmts_walk(list, declare_stmt, &d);
+    return d.err;
+}
+
+static void block_dim(stmt_t *s, void *ctx) {
+    if (s->type == STMT_DIM_AS_TYPE || s->type == STMT_DIM_SCALAR) ++*(int *)ctx;
+}
+
 /* the first call's work for every call: lower the body, collect its
  * SHARED and STATIC names, find its C */
 static error_t proc_prepare(proc_entry_t *proc) {
@@ -667,6 +696,13 @@ static error_t proc_prepare(proc_entry_t *proc) {
                     names[n++] = s->shared.varnames[i];
         if (pass) { proc->static_names = names; proc->nstatic = n; }
         else { proc->shared_names = names; proc->nshared = n; }
+    }
+    {
+        int n = 0;
+        stmts_walk(def->proc_def.body, block_dim, &n);
+        for (stmt_t *s = def->proc_def.body; s; s = s->next)
+            if (s->type == STMT_DIM_AS_TYPE || s->type == STMT_DIM_SCALAR) n--;
+        proc->block_dims = n;
     }
     proc->compiled = find_compiled(def->proc_def.name);
     if (proc->compiled && proc->compiled->nops != proc->code->nops)
@@ -819,7 +855,9 @@ static error_t call_proc_values(proc_entry_t *proc, value_t *arg_vals, arg_ref_t
     for (int i = 0; refs && i < nargs && err == ERR_NONE; i++)   /* array parameters: the callers' */
         if (refs[i].is_array) err = array_scope_alias(def->proc_def.params[i], refs[i].akey);
     if (err != ERR_NONE) { refs_clear(refs, nargs); array_scope_pop(); env_destroy(local); return err; }
-    if (proc->compiled)
+    if (proc->block_dims) err = declare_vars(local, def->proc_def.body, 1);
+    if (err != ERR_NONE) ;
+    else if (proc->compiled)
         err = proc->compiled->fn(local, proc->code);
     else
         err = run_code(local, proc->code, 0);
@@ -895,7 +933,7 @@ static error_t arg_by_ref(env_t *env, expr_t *e, val_type_t pt, arg_ref_t *r, va
         EVAL_CHECK(field_slot(env, e->field.var_name, e->field.field_name, e->field.elem, &f, &ft, &r->fixlen, &rec));
         if (ft != pt) return ERR_PARAM_MISMATCH;
         r->hold = val_copy(rec);
-        if (!e->field.elem && !r->fixlen) { r->ref = f; return ERR_NONE; }
+        if (!expr_field_root(e) && !r->fixlen) { r->ref = f; return ERR_NONE; }
         r->back = f;
         *v = val_copy(f);
         return ERR_NONE;
@@ -2731,6 +2769,22 @@ error_t eval_addr_result(const char *fn, int seg, int off, value_t *out) {
     return ERR_NONE;
 }
 
+/* field e (a.b.c), root the value of what it starts from (a): the
+ * field's value, and where it begins in the bytes of the root */
+static error_t field_in(const expr_t *e, value_t *root, value_t **out, int *byte) {
+    const expr_t *of = e->field.elem;
+    value_t *v = root;
+    int fi;
+    *byte = 0;
+    if (of && of->type == EXPR_FIELD_ACCESS) EVAL_CHECK(field_in(of, root, &v, byte));
+    if (!v || v->type != VAL_RECORD) return of ? ERR_TYPE_MISMATCH : ERR_UNDEFINED_VAR;
+    fi = find_field_index(&type_defs[v->rval->type_idx], e->field.field_name);
+    if (fi < 0) return ERR_UNDEFINED_FIELD;
+    *byte += pc_field_at(v->rval, fi);
+    *out = &v->rval->fields[fi];
+    return ERR_NONE;
+}
+
 static error_t eval_addr(env_t *env, expr_t *e, value_t *out) {
     expr_t *a = e->call.args[0];
     const char *fn = e->call.name;
@@ -2738,13 +2792,11 @@ static error_t eval_addr(env_t *env, expr_t *e, value_t *out) {
     value_t *v;
     const char *arr_name = NULL;
     if (a->type == EXPR_FIELD_ACCESS && !sadd) {
-        expr_t *el = a->field.elem;
+        expr_t *el = expr_field_root(a);
+        value_t *f;
         if (el) { EVAL_CHECK(resolve_lvalue(env, el, &v)); arr_name = el->call.name; }
         else v = env_get(env, a->field.var_name);
-        if (!v || v->type != VAL_RECORD) return el ? ERR_TYPE_MISMATCH : ERR_UNDEFINED_VAR;
-        int fi = find_field_index(&type_defs[v->rval->type_idx], a->field.field_name);
-        if (fi < 0) return ERR_UNDEFINED_FIELD;
-        byte = pc_field_at(v->rval, fi);
+        EVAL_CHECK(field_in(a, v, &f, &byte));
     } else if (a->type == EXPR_VARIABLE || (a->type == EXPR_CALL && !find_proc(a->call.name))) {
         EVAL_CHECK(resolve_lvalue(env, a, &v));
         if (a->type == EXPR_CALL) arr_name = a->call.name;
@@ -2767,21 +2819,21 @@ static error_t eval_addr(env_t *env, expr_t *e, value_t *out) {
     return eval_addr_result(fn, seg, off, out);
 }
 
-/* var.field, or var(subscripts).field (elem, the element): the field's
- * storage, and its type */
+/* var.field, or the field of elem (an element, or a field that is a
+ * record): the field's storage, and its type */
 static error_t field_slot(env_t *env, const char *var, const char *field,
                           expr_t *elem, value_t **out, val_type_t *ftype, int *flen, value_t **recp) {
     value_t *v;
     if (elem) EVAL_CHECK(resolve_lvalue(env, elem, &v));
     else v = env_get(env, var);
     if (!v || v->type != VAL_RECORD) return elem ? ERR_TYPE_MISMATCH : ERR_UNDEFINED_VAR;
-    type_def_t *td = &type_defs[v->rval->type_idx];
+    const type_def_t *td = &type_defs[v->rval->type_idx];
     int fi = find_field_index(td, field);
     if (fi < 0) return ERR_UNDEFINED_FIELD;
     *out = &v->rval->fields[fi];
     if (recp) *recp = v;
-    if (ftype) *ftype = td->field_types[fi];
-    if (flen) *flen = td->field_len[fi];
+    if (ftype) *ftype = td->shape->fields[fi].type;
+    if (flen) *flen = td->shape->fields[fi].type == VAL_STRING ? td->shape->fields[fi].len : 0;
     return ERR_NONE;
 }
 
@@ -2809,7 +2861,7 @@ static int lvalue_fixlen(env_t *env, expr_t *e) {
 static int lvalue_is_const(env_t *env, expr_t *e) {
     if (e->type == EXPR_VARIABLE)
         return env_is_const(env, e->var.name);
-    if (e->type == EXPR_FIELD_ACCESS && !e->field.elem)
+    if (e->type == EXPR_FIELD_ACCESS && !expr_field_root(e))
         return env_is_const(env, e->field.var_name);
     return 0;
 }
@@ -3124,8 +3176,7 @@ static error_t exec_dim(env_t *env, stmt_t *s) {
     if (s->dim_stmt.rec_type[0]) {
         int ti = find_type_def(s->dim_stmt.rec_type);
         if (ti < 0) return ERR_UNDEFINED_TYPE;
-        return eval_array_records(s->dim_stmt.name, ti, type_defs[ti].nfields,
-                                  type_defs[ti].field_types, type_defs[ti].field_len);
+        return eval_array_records(s->dim_stmt.name, type_defs[ti].shape);
     }
     if (s->dim_stmt.fixlen)
         return eval_array_fixed(s->dim_stmt.name, s->dim_stmt.fixlen);
@@ -3165,9 +3216,9 @@ error_t eval_randomize(int has_seed, double seed) {
 /* LBOUND(name, dim) or UBOUND (upper) -- for compiled code too */
 error_t eval_bound(const char *name, int dim, int upper, value_t *out) {
     sb_array_t *a = array_find(name);
-    if (!a) return array_gone(name) ? ERR_SUBSCRIPT_OUT_OF_RANGE : ERR_UNDEFINED_VAR;
+    if (!a) return ERR_SUBSCRIPT_OUT_OF_RANGE;      /* (none yet, or ERASEd) */
     if (dim < 1 || dim > a->ndims)
-        return ERR_ILLEGAL_FUNCTION_CALL;
+        return ERR_SUBSCRIPT_OUT_OF_RANGE;
     *out = val_integer(upper ? a->lbound[dim - 1] + a->dims[dim - 1] - 1 : a->lbound[dim - 1]);
     return ERR_NONE;
 }
@@ -3717,6 +3768,15 @@ static void ev_recount(void) {
     ev_ready = 1;
 }
 
+/* CLEAR, but for the variables, the handler and the GOSUBs, which are
+ * compiled code's own (s32-bc): the arrays, the files, DATA, the traps */
+void eval_clear(void) {
+    array_clear();
+    fileio_close_all();
+    data_read_ptr = 0;
+    eval_event_reset();
+}
+
 void eval_event_reset(void) {
     if (!ev_used) return;
     for (int i = 0; i < EV_TRAPS; i++) {
@@ -4169,6 +4229,7 @@ static error_t exec_put(env_t *env, stmt_t *s) {
 error_t eval_get_record(FILE *fp, sb_record_t *r) {
     for (int i = 0; i < r->nfields; i++) {
         value_t *fv = &r->fields[i], f;
+        if (fv->type == VAL_RECORD) { EVAL_CHECK(eval_get_record(fp, fv->rval)); continue; }
         int n = fv->type == VAL_STRING ? fv->sval->len : 0;
         EVAL_CHECK(eval_get_value(fp, fv->type, n, &f));
         error_t err = store_fixed(fv, &f, n);
@@ -4180,7 +4241,8 @@ error_t eval_get_record(FILE *fp, sb_record_t *r) {
 
 error_t eval_put_record(FILE *fp, const sb_record_t *r) {
     for (int i = 0; i < r->nfields; i++)
-        EVAL_CHECK(eval_put_value(fp, &r->fields[i]));
+        EVAL_CHECK(r->fields[i].type == VAL_RECORD ? eval_put_record(fp, r->fields[i].rval)
+                                                   : eval_put_value(fp, &r->fields[i]));
     return ERR_NONE;
 }
 
@@ -4245,6 +4307,24 @@ error_t eval_lrset(int curlen, const value_t *nv, int left, value_t *out) {
     return STRING_CHECK();
 }
 
+/* LSET d = r, two records: r's bytes, as many as d has, into d */
+error_t eval_record_lset(sb_record_t *d, const sb_record_t *r) {
+    value_t dv, rv;
+    int nd = pc_field_at(d, d->nfields), nr = pc_field_at(r, r->nfields);
+    unsigned char *b;
+    if (d == r) return ERR_NONE;
+    dv.type = rv.type = VAL_RECORD;
+    dv.rval = d;
+    rv.rval = (sb_record_t *)r;
+    if (nr < nd) nd = nr;
+    b = malloc((size_t)(nd ? nd : 1));
+    if (!b) return ERR_OUT_OF_MEMORY;
+    for (int i = 0; i < nd; i++) b[i] = (unsigned char)pc_record_peek(&rv, i);
+    for (int i = 0; i < nd; i++) pc_record_poke(&dv, i, b[i]);
+    free(b);
+    return STRING_CHECK();
+}
+
 /* GET's and PUT's file: open, and BINARY or RANDOM -- for compiled code too */
 error_t eval_getput_file(int handle, FILE **fp) {
     *fp = fileio_get(handle);
@@ -4270,18 +4350,38 @@ error_t eval_file_pos(int handle, FILE *fp, int pos) {
 
 /* --- Stage 6 statement handlers --- */
 
+static void type_defs_clear(void) {
+    for (int i = 0; i < type_def_count; i++) free(type_defs[i].shape);
+    type_def_count = 0;
+}
+
 static error_t exec_type_def(stmt_t *s) {
-    if (type_def_count >= MAX_TYPE_DEFS)
-        return ERR_OUT_OF_MEMORY;
-    int idx = type_def_count++;
-    strncpy(type_defs[idx].name, s->type_def.name, 63);
-    type_defs[idx].nfields = s->type_def.nfields;
-    for (int i = 0; i < s->type_def.nfields; i++) {
-        strncpy(type_defs[idx].field_names[i],
-                s->type_def.fields[i].name, 63);
-        type_defs[idx].field_types[i] = s->type_def.fields[i].type;
-        type_defs[idx].field_len[i] = s->type_def.fields[i].fixlen;
+    int n = s->type_def.nfields;
+    rec_shape_t *sh;
+    if (type_def_count == type_def_cap) {
+        int cap = type_def_cap ? type_def_cap * 2 : 16;
+        type_def_t *d = realloc(type_defs, (size_t)cap * sizeof *d);
+        if (!d) return ERR_OUT_OF_MEMORY;
+        type_defs = d;
+        type_def_cap = cap;
     }
+    sh = malloc(sizeof *sh + (size_t)n * sizeof *sh->fields);
+    if (!sh) return ERR_OUT_OF_MEMORY;
+    sh->type_idx = type_def_count;
+    sh->n = n;
+    for (int i = 0; i < n; i++) {
+        const struct type_field *d = &s->type_def.fields[i];
+        sh->fields[i].type = d->type;
+        sh->fields[i].len = d->fixlen;
+        sh->fields[i].shape = NULL;
+        if (d->type == VAL_RECORD) {
+            int ti = find_type_def(d->rec);     /* (a TYPE before this one) */
+            if (ti < 0) { free(sh); return ERR_UNDEFINED_TYPE; }
+            sh->fields[i].shape = type_defs[ti].shape;
+        }
+    }
+    type_defs[type_def_count].def = s;
+    type_defs[type_def_count++].shape = sh;
     return ERR_NONE;
 }
 
@@ -4292,9 +4392,8 @@ static error_t exec_dim_as_type(env_t *env, stmt_t *s) {
      * keeps its fields) */
     value_t *have = env_lookup(env, s->dim_as_type.name);
     if (have && have->type == VAL_RECORD) return ERR_NONE;
-    type_def_t *td = &type_defs[ti];
-    sb_record_t *rec = record_make(ti, td->nfields, td->field_types, td->field_len);
-    if (!rec) return ERR_OUT_OF_MEMORY;
+    sb_record_t *rec = eval_record_make(type_defs[ti].shape);
+    EVAL_CHECK(STRING_CHECK());
     value_t val;
     val.type = VAL_RECORD;
     val.rval = rec;
@@ -4314,6 +4413,11 @@ static error_t exec_field_assign(env_t *env, stmt_t *s) {
     EVAL_CHECK(eval_expr(env, s->field_assign.value, &v));
     error_t err = field_slot(env, s->field_assign.var_name, s->field_assign.field_name,
                              s->field_assign.elem, &f, &ft, &fl, NULL);
+    if (err == ERR_NONE && ft == VAL_RECORD) {
+        err = record_store(f, &v);
+        val_clear(&v);
+        return err;
+    }
     if (err == ERR_NONE) err = val_coerce(&v, ft);
     if (err == ERR_NONE) err = fix_string(&v, fl);
     if (err == ERR_NONE) val_assign(f, &v);
@@ -4540,6 +4644,9 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             if (e1 != ERR_NONE) return e1;
             error_t e2 = resolve_lvalue(env, s->swap_stmt.rhs, &v2);
             if (e2 != ERR_NONE) return e2;
+            if ((v1->type == VAL_RECORD || v2->type == VAL_RECORD) &&
+                (v1->type != v2->type || v1->rval->type_idx != v2->rval->type_idx))
+                return ERR_TYPE_MISMATCH;
             value_t tmp = *v1;
             *v1 = *v2;
             *v2 = tmp;
@@ -4679,19 +4786,30 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
 
         case STMT_LSET:
         case STMT_RSET: {
-            /* LSET/RSET var$ = expr$: pad/truncate to var's current length */
-            value_t *cur = env_get(env, s->lrset.varname);
+            /* LSET/RSET a string: cut or padded to its length; LSET of a
+             * record by another, of any TYPE: its bytes */
+            value_t *cur, nv, result;
+            error_t err;
+            if (s->lrset.target) EVAL_CHECK(resolve_lvalue(env, s->lrset.target, &cur));
+            else cur = env_get(env, s->lrset.varname);
+            if (cur && cur->type == VAL_RECORD && s->type == STMT_LSET) {
+                EVAL_CHECK(eval_expr(env, s->lrset.value, &nv));
+                err = nv.type == VAL_RECORD ? eval_record_lset(cur->rval, nv.rval) : ERR_TYPE_MISMATCH;
+                val_clear(&nv);
+                return err;
+            }
             if (!cur || cur->type != VAL_STRING) return ERR_TYPE_MISMATCH;
             int curlen = cur->sval ? cur->sval->len : 0;
             if (curlen == 0) return ERR_NONE; /* zero-length: nothing to do */
-            value_t nv, result;
             EVAL_CHECK(eval_expr(env, s->lrset.value, &nv));
-            error_t err = eval_lrset(curlen, &nv, s->type == STMT_LSET, &result);
+            err = eval_lrset(curlen, &nv, s->type == STMT_LSET, &result);
             val_clear(&nv);
             if (err != ERR_NONE) return err;
-            env_set(env, s->lrset.varname, &result);
+            if (s->lrset.target) err = resolve_lvalue(env, s->lrset.target, &cur);  /* (a FUNCTION may have moved it) */
+            else cur = env_get(env, s->lrset.varname);
+            if (err == ERR_NONE) val_assign(cur, &result);
             val_clear(&result);
-            return ERR_NONE;
+            return err;
         }
 
         case STMT_WIDTH: {
@@ -4719,9 +4837,13 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             return exec_gfx_getput(env, s);
 
         case STMT_CLEAR:
-            env_clear(env);
-            array_clear();
-            eval_event_reset();
+            if (env != program_global_env) return ERR_ILLEGAL_FUNCTION_CALL;    /* (in a procedure) */
+            env_zero(env);
+            for (int i = 0; i < proc_count; i++) env_zero(proc_table[i].static_env);
+            eval_clear();
+            gosub_top = main_act ? main_act->gosub_base : 0;
+            on_error_label_idx = -1;
+            on_error_active = 0;
             return ERR_NONE;
 
         case STMT_KILL:         return exec_kill(env, s);
@@ -4730,7 +4852,7 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
         case STMT_PUT:          return exec_put(env, s);
         case STMT_SEEK:         return exec_seek(env, s);
 
-        case STMT_TYPE_DEF:     return exec_type_def(s);
+        case STMT_TYPE_DEF:     return ERR_NONE;        /* (known from the start: scan_one_stmt) */
         case STMT_DIM_AS_TYPE:  return exec_dim_as_type(env, s);
         case STMT_FIELD_ASSIGN: return exec_field_assign(env, s);
         case STMT_MID_ASSIGN:   return exec_mid_assign(env, s);
@@ -4986,6 +5108,10 @@ static error_t scan_one_stmt(stmt_t *s) {
         option_base = s->option_base.base;
     if (s->type == STMT_DEFTYPE)        /* (in the text's order, as QuickBASIC reads them, for static DIMs) */
         exec_deftype(s);
+    if (s->type == STMT_TYPE_DEF) {     /* (a declaration, known before the program runs) */
+        error_t err = exec_type_def(s);
+        if (err != ERR_NONE) { error_at = s->line; return err; }
+    }
     if (s->type == STMT_DIM) {
         if (s->dim_stmt.shared) dim_shared_add(s->dim_stmt.name, 1);
         scan_static_dim(s);
@@ -5643,7 +5769,7 @@ void eval_reset(void) {
     }
     if (restart_kind == START_FRESH) sb_term_init();
     deftype_init();
-    type_def_count = 0;
+    type_defs_clear();
     if (restart_kind == START_FRESH) {
         print_col = 0;
         print_row = 1;
@@ -5698,6 +5824,8 @@ again:                                  /* (RUN: all of it again, the variables 
         if (result != ERR_NONE) goto cleanup;
     }
     restart_kind = START_FRESH;
+    result = declare_vars(env, program, 0);
+    if (result != ERR_NONE) goto cleanup;
 
     main_code = lower_stmts(program, &result);
     if (main_code) {
