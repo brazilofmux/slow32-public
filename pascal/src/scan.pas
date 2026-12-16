@@ -145,7 +145,8 @@ begin
   126: write(output, 'program parameter not declared as a variable');
   127: write(output, 'heading does not match the one before');
   128: write(output, 'include file not found');
-  129: write(output, 'too many include files')
+  129: write(output, 'too many include files');
+  130: write(output, 'a constructor cannot be virtual')
    end
 end;
 
@@ -177,7 +178,8 @@ begin
    errors := errors + 1;
    { an operand of the wrong type is found after the symbol that follows
      it has been read, which may be on a later line }
-   if n in [29, 30, 31, 35, 43, 44, 53, 75, 76, 83, 87, 88, 100, 116]
+   if n in [29, 30, 31, 35, 43, 44, 53, 75, 76, 83, 87, 88, 100, 116,
+            118, 127]
    then atprev;
    writeline;
    message(n);
@@ -1170,15 +1172,38 @@ begin
    samename := same
 end;
 
-{ the innermost declaration of the identifier in idbuf, or 0 }
+{ the innermost declaration of the identifier in idbuf, or 0.  With
+  Turbo's units: the text's own names, then those of the units it uses
+  (not of the units they use), then their interfaces, the last used
+  first, and the standard names }
 function lookup: integer;
 var
-   i, found: integer;
+   i, k, found: integer;
 begin
    found := 0;
    i := symtop;
-   while (i > 0) and (found = 0) do
+   while (i > unitend) and (found = 0) do
       if samename(i) then found := i else i := i - 1;
+   if (found = 0) and (unitend > 0) then begin
+      for k := 1 to vistop do
+         if samename(ufirst[vis[k]] - 1) then
+            found := ufirst[vis[k]] - 1;
+      k := vistop;
+      while (k > 0) and (found = 0) do begin
+         i := ulast[vis[k]];
+         while (i >= ufirst[vis[k]]) and (found = 0) do
+            if samename(i) then found := i else i := i - 1;
+         k := k - 1
+      end;
+      i := stdtop;
+      while (i > 0) and (found = 0) do
+         if samename(i) then found := i else i := i - 1;
+      { a unit used at second hand is known by its name, as in TP: its
+        exports are unit.name }
+      for k := 1 to unittop do
+         if (found = 0) and (ufirst[k] > 0) then
+            if samename(ufirst[k] - 1) then found := ufirst[k] - 1
+   end;
    lookup := found
 end;
 
@@ -1350,6 +1375,8 @@ begin
    caretch := ' ';
    looptop := 0;
    unittop := 0;
+   vistop := 0;
+   unitend := 0;
    { TP 5.5's own symbols: VER55, and MSDOS, which selects the code
      written for TP under DOS (what p7's Turbo mode is); not CPU86 or
      CPU87, the PC's.  And the machine's, CPUSLOW32 or CPU370, for a

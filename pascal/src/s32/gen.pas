@@ -3748,6 +3748,33 @@ begin
    freereg(r)
 end;
 
+{ with $R+, a virtual call's check that a constructor has set the link
+  at off in the instance whose address temporary ts holds }
+procedure gvirtcheck(var ts: item; off: integer);
+begin
+   if rangecheck then begin
+      emitld('ldw     ', 3, 29, depth - ts.adr);
+      memop(true, 'ldw     ', 3, 3, off);
+      loadimm(4, prevline);
+      gcallrt('p7_vchk ')
+   end
+end;
+
+{ the link at adr in this routine's frame set to object type t's table }
+procedure gvmtlocal(adr, t: integer);
+begin
+   wop('lui     ');
+   write(obj, ' r3, %hi(');
+   wvmt(t);
+   writeln(obj, ')');
+   wop('addi    ');
+   write(obj, ' r3, r3, %lo(');
+   wvmt(t);
+   writeln(obj, ')');
+   pc := pc + 8;
+   memop(false, 'stw     ', 3, 30, adr)
+end;
+
 { x := TypeOf: t's table's address (byvar false), or the link at off in
   instance x }
 procedure gtypeof(var x: item; t, off: integer; byvar: boolean);

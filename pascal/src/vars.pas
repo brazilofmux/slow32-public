@@ -186,6 +186,11 @@ var
    uname, ulen, ufirst, ulast, uinit, uexports:
       array [1..unitmax] of integer;
    unittop: integer;
+   { the units the text being read names in its uses clauses, in order:
+     its own names begin after unitend, where the last unit read
+     ended }
+   vis: array [1..unitmax] of integer;
+   vistop, unitend: integer;
    curunit: integer;         { the unit being compiled, or 0 }
    textunit: integer;        { the unit whose text is being read (a
                                used one), or 0 }

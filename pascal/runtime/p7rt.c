@@ -318,6 +318,17 @@ static void tpfail(int code, int line)
     exit(p7_exitcode);
 }
 
+/* a virtual call with $R+: the object's link names a table (its
+   instances' size, and the size negated) only if a constructor has set
+   it */
+void p7_vchk(const int *link, int line)
+{
+    int here;
+    if (!link || (unsigned)link % 4 || link >= &here ||
+        link[0] == 0 || link[0] + link[1] != 0)
+        tpfail(210, line);
+}
+
 /* Turbo Pascal 5.5's generator, held to its own sequences: RandSeed :=
    RandSeed * 134775813 + 1; random(n) is the high 16 bits mod n, random
    the seed over 2^32 */

@@ -714,6 +714,8 @@ end;
 
 { ------------------------------------------------- Turbo's objects }
 
+function congruent(a, na, b, nb: integer): boolean; forward;
+
 { the next entry of object type t's list (after last): name in idbuf }
 procedure objentry(t: integer; var last: integer);
 begin
@@ -770,6 +772,7 @@ begin
    expect(ssemicolon, 12);
    v := isdirective('virtual  ');
    if v then begin
+      if kind = sctor then error(130);
       getsym;
       expect(ssemicolon, 12)
    end;
@@ -788,7 +791,18 @@ begin
    if f <> 0 then begin
       { an inherited one: overridden }
       if flds[f].meth = 0 then error(69);
-      if (flds[f].virt > 0) and not v then error(118);
+      if flds[f].virt > 0 then begin
+         if not v then error(118);
+         { a virtual method's heading is the inherited one's, but for
+           Self and the parameters' names }
+         k := flds[f].meth;
+         if (syms[k].cls <> syms[s].cls) or
+            (syms[k].val <> syms[s].val) or
+            (syms[k].typ <> syms[s].typ) then error(127);
+         if not congruent(syms[k].par + 1, syms[k].npar - 1,
+                          syms[s].par + 1, syms[s].npar - 1) then
+            error(127)
+      end;
       flds[f].meth := s;
       flds[f].owner := t;
       flds[f].typ := syms[s].typ
@@ -888,7 +902,7 @@ begin
          flds[f].hidden := priv and ininterface and not ownunit;
          off := off + room(typs[ty].size)
       end;
-      expect(ssemicolon, 12)
+      if sy <> send then expect(ssemicolon, 12)
    end else if sy in [sprocedure, sfunction, sctor, sdtor] then begin
       f := fldtop;
       methodhead(t, off, last);
@@ -1950,7 +1964,7 @@ end;
 
 { parameter lists a (na of them) and b (nb) are congruent (ISO
   6.6.3.6) }
-function congruent(a, na, b, nb: integer): boolean;
+function congruent;
 var
    i: integer;
    c: boolean;
@@ -2285,6 +2299,7 @@ begin
    if setvmt and (syms[s].val = 1) and (typs[t].vmtoff >= 0) then
       gsetvmt(ts, typs[t].vmtoff, t);
    if (flds[f].virt > 0) and not static then begin
+      gvirtcheck(ts, typs[t].vmtoff);
       gvirt(ts, vt, typs[t].vmtoff, flds[f].virt);
       viatemp := vt;
       callvia := true
@@ -2423,7 +2438,8 @@ begin
       x.typ := withtyp[k];
       selfaddr(x, ts)
    end;
-   methodcall(ts, withtyp[k], f, false, false, x)
+   { a constructor sets the link, but not on a method's own Self }
+   methodcall(ts, withtyp[k], f, false, withself[k] = 0, x)
 end;
 
 procedure stdfunc(code: integer; var x: item);
@@ -3417,9 +3433,9 @@ end;
 
 procedure stdproc(code: integer);
 var
-   x, y, f, b, s, ts: item;
-   t, v, l: integer;
-   paren, more, text, objnew: boolean;
+   x, y, f, b, s, ts, ps: item;
+   t, v, l, vt: integer;
+   paren, more, text, objnew, far: boolean;
 begin
    if (code = 1) or (code = 2) or (code = 5) or (code = 6) then begin
       if code <= 2 then designator(outputsym, f)
@@ -3543,22 +3559,30 @@ begin
          getsym;
          if code = 3 then begin
             if syms[flds[v].meth].val <> 1 then error(65);
+            { p is given the object once it is built: the constructor
+              and its arguments see p as it was }
+            far := not (x.mode in [mglob, mlocal]);
+            vt := x.typ;
+            if far then begin
+               gaddr(x);
+               gprocsave(x, ps)
+            end;
             gnewptr(y, typs[t].size, hasfile(t));
-            y.typ := x.typ;
+            y.typ := vt;
             gprocsave(y, ts);
-            gtempload(ts, y);
-            y.typ := x.typ;
-            gstore(x, y);
             methodcall(ts, t, v, false, true, b);
             methcalled := false;
-            { Fail: disposed of, and p nil (p a plain variable; through
-              a pointer or an index its address is gone by now) }
-            gnewfail(b, ts, l);
-            if x.mode in [mglob, mlocal] then begin
-               mkconst(y, tnil, 0);
-               gstore(x, y)
+            gnewfail(b, ts, l);      { Fail: disposed of, nil }
+            glabel(l);
+            if far then begin
+               gtempload(ps, x);
+               x.mode := mind;
+               x.adr := 0;
+               x.typ := vt
             end;
-            glabel(l)
+            gtempload(ts, y);
+            y.typ := vt;
+            gstore(x, y)
          end else begin
             gload(x);
             gprocsave(x, ts);
@@ -5226,7 +5250,9 @@ procedure procdecl(isfunc: boolean);
 var
    s, i, f: integer;
    body, isasm: boolean;
+   kind: symbol;
 begin
+   kind := sy;
    getsym;
    needident;
    s := lookup;
@@ -5246,6 +5272,9 @@ begin
             s := flds[f].meth;
             if not syms[s].fwd or ((syms[s].cls = cfunc) <> isfunc) then
                error(10);
+            { a constructor's or a destructor's body says so }
+            if syms[s].val <> ord(kind = sctor) + 2 * ord(kind = sdtor)
+            then error(127);
             body := true
          end;
    if not body and (s >= scopesym[scopetop]) then
@@ -5425,9 +5454,14 @@ begin
                  be }
                gstrcopyin(pars[syms[fsym].par + i].slot,
                           syms[k].adr, typs[t].hi)
-            else if not syms[k].isvarpar and not isscalar(t) then
+            else if not syms[k].isvarpar and not isscalar(t) then begin
                gcopyin(pars[syms[fsym].par + i].slot, syms[k].adr,
-                       typs[t].size)
+                       typs[t].size);
+               { of a descendant, the copy is a t }
+               if typs[t].isobj then
+                  if typs[t].vmtoff >= 0 then
+                     gvmtlocal(syms[k].adr + typs[t].vmtoff, t)
+            end
       end;
       for i := 0 to syms[fsym].npar - 1 do begin
          k := pars[syms[fsym].par + i].sym;
@@ -5525,6 +5559,7 @@ begin
          (idbuf[3] = nm[3]) then crtused := true;
    unittop := unittop + 1;
    u := unittop;
+   ufirst[u] := 0;
    uname[u] := parpooltop + 1;
    ulen[u] := idlen;
    for k := 1 to idlen do parpool[parpooltop + k] := idbuf[k];
@@ -5548,7 +5583,7 @@ end;
 { uses a, b, ...: each a unit whose text came before }
 procedure usesclause;
 var
-   u, k: integer;
+   u, k, i: integer;
    found, same, done: boolean;
 begin
    getsym;
@@ -5561,9 +5596,18 @@ begin
             for k := 1 to idlen do
                if parpool[uname[u] + k - 1] <> idbuf[k] then
                   same := false;
-            if same then found := true
+            if same then begin
+               found := true;
+               i := u
+            end
          end;
-      if not found then begin
+      if found then begin
+         for k := 1 to vistop do
+            if vis[k] = i then error(10);
+         if i = curunit then error(10);
+         vistop := vistop + 1;
+         vis[vistop] := i
+      end else begin
          { Turbo's units for the PC itself: BGI graphics, overlays }
          if (idlen = 5) or (idlen = 6) or (idlen = 7) then
             if isdirective('graph    ') or isdirective('graph3   ') or
@@ -5766,6 +5810,8 @@ var
 begin
    u := unithead(false);
    if sy <> simpl then error(115);
+   unitend := symtop;
+   vistop := 0;
    skipunit;
    getsym
 end;
@@ -6299,6 +6345,7 @@ begin { compiler }
    begun := true;
    if turbo then turbouniverse;
    stdtop := symtop;
+   unitend := stdtop;
    { $UNITLIB: the units it uses found by name, read first }
    if turbo and unitlib then unitlibrary;
    { the texts of the units this one uses, the driver's, first }

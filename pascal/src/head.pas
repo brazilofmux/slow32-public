@@ -67,4 +67,4 @@ const
    unitmax = 32;       { Turbo units, one compilation's }
    loopmax = 64;       { nested loops: BP 7's break and continue }
    nkw = 35;           { reserved words }
-   nerr = 129;          { error messages }
+   nerr = 130;          { error messages }
