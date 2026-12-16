@@ -41,7 +41,7 @@ static void f77_carg(int v, int tag) {
 
 /* --- symbols -------------------------------------------------------- */
 
-#define F77_MAX_SYM 1024
+#define F77_MAX_SYM 8192
 #define F77_MAX_RANK 7                 /* the F77 limit */
 static char f77_sname[F77_MAX_SYM][F77_MAX_NAME];
 static int  f77_sty[F77_MAX_SYM];      /* TY_INT / TY_FLOAT / TY_DOUBLE */
@@ -75,8 +75,8 @@ static int  f77_nsym;
 /* fort370: NAMELIST groups of the unit (fort370 issue 4): a group's
  * name and its items' symbols, f77_nml_isym[first..first+count).  Reset
  * with the symbols at each unit (f77.c). */
-#define F77_MAX_NML 64
-#define F77_MAX_NMLITEM 512
+#define F77_MAX_NML 512
+#define F77_MAX_NMLITEM 8192
 static char f77_nml_gname[F77_MAX_NML][32];
 static int  f77_nml_gfirst[F77_MAX_NML];
 static int  f77_nml_gcount[F77_MAX_NML];
@@ -157,7 +157,7 @@ static int  f77_sassoc[F77_MAX_SYM];     /* a module's entity here by host assoc
  * through a table in its frame (f77_shost 2), whose address its internal
  * procedures take as a hidden last argument and pass on to each other
  * (f77_htab). */
-#define F77_MAX_HC 2048
+#define F77_MAX_HC 16384
 static char f77_hc_name[F77_MAX_HC][F77_MAX_NAME];
 static int  f77_hc_n;
 static int  f77_hc_host = -1;
@@ -170,7 +170,7 @@ static int  f77_hc_has(char *nm) {
     return 0;
 }
 static int  f77_sstored[F77_MAX_SYM];
-#define F77_MAX_LDRO 4096
+#define F77_MAX_LDRO 16384
 static int  f77_ldro_inst[F77_MAX_LDRO];
 static int  f77_ldro_sym[F77_MAX_LDRO];
 static int  f77_ldro_n;
@@ -260,7 +260,7 @@ static int *f77_gp_dts;                /* the actuals' derived types, for f77_ge
 /* The unit's dummies in order (also the copy-in list), the count of
  * its incoming words, and the length of the last CHARACTER READ
  * target; declared here because the static layout reads them. */
-#define F77_MAX_COPYIN 32
+#define F77_MAX_COPYIN 256      /* F77_MAX_ACTUALS: every dummy */
 static int f77_ci_sym[F77_MAX_COPYIN];   /* the dummy's symbol */
 static int f77_ci_addr[F77_MAX_COPYIN];  /* its original address value */
 static int f77_ci_n;
@@ -411,8 +411,8 @@ static int f77_lennar(int ty, int n, int lg) {
 /* Derived types (Fortran 90 4.4): each a layout the front end computes,
  * its components offsets in it.  f77_dt_*: per type; f77_dc_*: per
  * component, a type's f77_dt_nc of them from f77_dt_c0. */
-#define F77_MAX_DT  256
-#define F77_MAX_DTC 4096
+#define F77_MAX_DT  2048
+#define F77_MAX_DTC 16384
 static char f77_dt_name[F77_MAX_DT][F77_MAX_NAME];
 static char f77_dt_mod[F77_MAX_DT][F77_MAX_NAME];   /* its module, for its identity across files; "" a unit's */
 static int  f77_dt_size[F77_MAX_DT];
@@ -480,8 +480,8 @@ static void f77_dt_assign(int addr, int v, int dt);
 /* Results of derived FUNCTIONs with ALLOCATABLE components, made and not
  * yet consumed: a call that takes one as an actual frees its components
  * after it returns (f77_dtf_after); an assignment takes them over. */
-static int f77_dtf_v[64]; static int f77_dtf_dt[64]; static int f77_dtf_n;
-static int f77_dtp_v[64]; static int f77_dtp_dt[64]; static int f77_dtp_n;   /* consumed: freed at the statement's end */
+static int f77_dtf_v[1024]; static int f77_dtf_dt[1024]; static int f77_dtf_n;
+static int f77_dtp_v[1024]; static int f77_dtp_dt[1024]; static int f77_dtp_n;   /* consumed: freed at the statement's end */
 static void f77_dtf_after(int r);
 static void f77_dtf_flush(void);
 /* The ALLOCATABLE components of a structure of type dt at byte off0,
@@ -602,7 +602,7 @@ static int f77_ispair(int ty) { return ty == TY_DOUBLE || ty == TY_CPLX; }
  * hangs the group on the COMMON block one of its members belongs to or
  * gives it a static object of its own -- storage association means
  * static storage, the same trade SAVE makes. */
-#define F77_MAX_EQ 256
+#define F77_MAX_EQ 8192
 static int f77_eq_sa[F77_MAX_EQ];
 static int f77_eq_oa[F77_MAX_EQ];
 static int f77_eq_sb[F77_MAX_EQ];
@@ -666,8 +666,8 @@ static int f77_frame;   /* bytes of locals allocated so far */
  * with the scanner pointed at the saved text -- the same checkpoint and
  * restore the inliner uses, minus the scope push, because every other
  * name in the expression must still resolve to the unit's variables. */
-#define F77_MAX_STF      64
-#define F77_MAX_STF_ARGS 16
+#define F77_MAX_STF      1024
+#define F77_MAX_STF_ARGS 64
 #define F77_STF_POOL     16384
 static int  f77_stf_sym[F77_MAX_STF];
 static int  f77_stf_nargs[F77_MAX_STF];
@@ -681,7 +681,7 @@ static int  f77_stf_n;
 static char f77_stf_pool[F77_STF_POOL];
 static unsigned char f77_stf_pbrk[F77_STF_POOL];
 static int  f77_stf_pool_n;
-#define F77_MAX_STFB 64
+#define F77_MAX_STFB 256
 static char f77_stfb_name[F77_MAX_STFB][F77_MAX_NAME];
 static int  f77_stfb_sym[F77_MAX_STFB];
 static int  f77_stfb_n;
@@ -695,18 +695,29 @@ static int  f77_stfb_n;
  * back, and the dead-ADDI marker that was meant to say "address taken"
  * is removed by DCE before the next promotion pass runs -- READ into a
  * split double returned the value from before the READ. */
-#define F77_MAX_ESC 8192
+#define F77_MAX_ESC 65536
 static int  f77_cur_unit;              /* defined with the FORMAT tables */
+/* A table is full, said once for each: an entry dropped in silence was
+ * wrong code, or an error about something else. */
+static void f77_full(char *what) {
+    static char said[16][64];
+    static int n;
+    int i;
+    for (i = 0; i < n; i++) if (strcmp(said[i], what) == 0) return;
+    if (n < 16 && strlen(what) < 64) strcpy(said[n++], what);
+    f77_error(what);
+}
 static char f77_esc_name[F77_MAX_ESC][F77_MAX_NAME];
 static int  f77_esc_unit[F77_MAX_ESC];
 static int  f77_nesc;
 
 static void f77_esc_add(int unit, char *nm, int len) {
     int i;
-    if (len <= 0 || len >= F77_MAX_NAME || f77_nesc >= F77_MAX_ESC) return;
-    for (i = 0; i < f77_nesc; i++)
-        if (f77_esc_unit[i] == unit && strncmp(f77_esc_name[i], nm, len) == 0 &&
+    if (len <= 0 || len >= F77_MAX_NAME) return;
+    for (i = f77_nesc - 1; i >= 0 && f77_esc_unit[i] == unit; i--)      /* a unit's are together */
+        if (strncmp(f77_esc_name[i], nm, len) == 0 &&
             f77_esc_name[i][len] == 0) return;
+    if (f77_nesc >= F77_MAX_ESC) { f77_full("too many names in argument lists in one file"); return; }
     memcpy(f77_esc_name[f77_nesc], nm, len);
     f77_esc_name[f77_nesc][len] = 0;
     f77_esc_unit[f77_nesc] = unit;
@@ -830,7 +841,7 @@ static void f77_esc_scan(int unit) {
 
 /* ASSIGN labels, collected per unit in phase 1 so an assigned GOTO
  * without a label list knows its candidates. */
-#define F77_MAX_ASG 256
+#define F77_MAX_ASG 8192
 static int f77_asg_lab[F77_MAX_ASG];
 static int f77_asg_unit[F77_MAX_ASG];
 static int f77_nasg;
@@ -1021,7 +1032,7 @@ static int f77_sym_temp(int ty) {
 #define F77_UNIT_FUNC    2
 #define F77_UNIT_BDATA   3     /* BLOCK DATA: declarations only */
 #define F77_UNIT_MODULE  4     /* MODULE (Fortran 90): its specification part, an empty function */
-#define F77_MAX_UNIT     256
+#define F77_MAX_UNIT     4096
 #define F77_MAX_LINK     (3 * F77_MAX_NAME)
 
 static char f77_uname[F77_MAX_UNIT][F77_MAX_NAME];
@@ -1053,8 +1064,11 @@ static void f77_host_stf_check(char *nm) {
 static char f77_ulink[F77_MAX_UNIT][F77_MAX_LINK];
 
 /* modules (Fortran 90): see f77_mod_snapshot */
-#define F77_MAX_MOD    64
-#define F77_MAX_MODENT 4096
+#define F77_MAX_MOD    1024
+#define F77_MAX_MODENT 16384
+#define F77_MAX_SIG    256   /* the dummies a signature holds: F77_MAX_ACTUALS.  (It was 16, and a module
+                                * procedure's 17th dummy was passed as if it were not assumed-shape, nor a
+                                * POINTER: wrong code, no message.) */
 #define F77_ME_PARAM   1
 #define F77_ME_PROC    2
 #define F77_ME_GENERIC 3
@@ -1077,7 +1091,7 @@ static double f77_me_d2[F77_MAX_MODENT];
 static char  *f77_me_str[F77_MAX_MODENT];        /* CHARACTER value; link name; a generic's specifics */
 static int    f77_me_pkind[F77_MAX_MODENT];      /* F77_UNIT_SUBR or F77_UNIT_FUNC */
 static int    f77_me_nargs[F77_MAX_MODENT];
-static int    f77_me_argty[F77_MAX_MODENT][16];  /* a dummy's type (f77_gty), +16 for an array, +256*rank
+static int    f77_me_argty[F77_MAX_MODENT][F77_MAX_SIG];  /* a dummy's type (f77_gty), +16 for an array, +256*rank
                                                    * assumed-shape, +4096*rank any array (the rank generics
                                                    * are resolved by) */
 static int    f77_me_rrank[F77_MAX_MODENT];      /* an array-valued FUNCTION: its result's rank; a variable's */
@@ -1096,7 +1110,7 @@ static int    f77_me_private[F77_MAX_MODENT];    /* PRIVATE: its module's own, n
 static char  *f77_me_dnames[F77_MAX_MODENT];     /* a procedure's dummies' names, space-separated */
 static int    f77_me_iface[F77_MAX_MODENT];      /* a procedure an interface body describes */
 static int    f77_me_elem[F77_MAX_MODENT];       /* an ELEMENTAL procedure (Fortran 95) */
-static int    f77_me_argdt[F77_MAX_MODENT][16];  /* a dummy's derived type, or -1 */
+static int    f77_me_argdt[F77_MAX_MODENT][F77_MAX_SIG];  /* a dummy's derived type, or -1 */
 #define F77_ARG_OPT 65536                        /* f77_me_argty: an OPTIONAL dummy */
 #define F77_ARG_PTR 131072                       /* ... a POINTER one */
 #define F77_ARG_IN  262144                       /* ... INTENT(IN) */
@@ -1115,16 +1129,18 @@ static int f77_sym_argty(int s) {
 /* PUBLIC and PRIVATE (Fortran 90 5.2.3): the module being compiled says
  * them in its specification part (f77_vis_*); its snapshot keeps them per
  * module (f77_mvis_*) for its procedures, entered after it. */
-#define F77_MAX_VIS 2048
+#define F77_MAX_VIS 8192
 static char   f77_vis_name[F77_MAX_VIS][F77_MAX_NAME];
 static int    f77_vis_priv[F77_MAX_VIS];
 static int    f77_vis_mod[F77_MAX_VIS];          /* -1 while its module is being compiled */
 static int    f77_nvis;
 static int    f77_vis_default;                   /* the module being compiled: PRIVATE alone said */
-static int    f77_mvis_default[64];
+static int    f77_mvis_default[F77_MAX_MOD];
 /* the generics a unit's INTERFACE blocks name, until its snapshot */
-static char   f77_gi_name[32][F77_MAX_NAME];
-static char   f77_gi_spec[32][512];
+#define F77_MAX_GI     512     /* generic interfaces in a module */
+#define F77_MAX_GISPEC 8192    /* ... the names of one's procedures */
+static char   f77_gi_name[F77_MAX_GI][F77_MAX_NAME];
+static char   f77_gi_spec[F77_MAX_GI][F77_MAX_GISPEC];
 static int    f77_gi_n;
 /* per unit: its implicit typing at the end, for the units it hosts */
 static int    f77_uimp_map[F77_MAX_UNIT][26];
@@ -1173,7 +1189,7 @@ static int f77_text_unit(void) {
  * -- by-reference symbols whose address is a frame slot -- so the
  * text compiles (to code that is never reached with them undefined)
  * instead of taking F(X) for a call to an external function F. */
-#define F77_MAX_FAMD 512
+#define F77_MAX_FAMD 16384
 static char f77_famd_name[F77_MAX_FAMD][F77_MAX_NAME];
 static int  f77_famd_unit[F77_MAX_FAMD];
 static int  f77_famd_as[F77_MAX_FAMD];     /* its rank, when an assumed-shape array (the scan) */
@@ -1364,7 +1380,7 @@ static void f77_realloc_sym(int s) {
 
 /* --- statement labels ----------------------------------------------- */
 
-#define F77_MAX_LABEL 512
+#define F77_MAX_LABEL 8192
 static int f77_lnum[F77_MAX_LABEL];
 static int f77_lblk[F77_MAX_LABEL];
 static signed char f77_ldef[F77_MAX_LABEL];   /* a statement carries it */
@@ -1415,7 +1431,7 @@ static void f77_label_check(void) {
  * emitted.  The format text is interned verbatim (parens included) and
  * handed to the runtime, which interprets it -- see runtime/libf77.c
  * for why this cannot be expanded inline. */
-#define F77_MAX_FORMAT 256
+#define F77_MAX_FORMAT 8192
 static int f77_flabel[F77_MAX_FORMAT];
 static int f77_funit[F77_MAX_FORMAT];   /* owning program unit */
 static int f77_fstr[F77_MAX_FORMAT];    /* string-pool index */
@@ -1440,7 +1456,7 @@ static int f77_find_format(int label) {
 #define F77_CTL_WHERE 3   /* a WHERE construct: its mask is f77_where_* */
 #define F77_CTL_SELECT 4  /* SELECT CASE: f77_stmt_select */
 #define F77_CTL_FORALL 5  /* FORALL, statement or construct: f77_fa_* */
-#define F77_MAX_CTL 64
+#define F77_MAX_CTL 512
 
 static int ctl_kind[F77_MAX_CTL];
 static int ctl_label[F77_MAX_CTL];   /* DO: terminal statement label */
@@ -1471,7 +1487,7 @@ static int ctl_n;
  * refuses both).  Not kept for a spliced callee's text, which was
  * checked when its own unit was compiled, and whose names are not the
  * caller's. */
-#define F77_MAX_CNAME 256
+#define F77_MAX_CNAME 8192
 static char f77_cnames[F77_MAX_CNAME][64];
 static int f77_ncname;
 static int f77_is_cname(char *nm) {
@@ -3059,7 +3075,7 @@ static int f77_dt_fcall(char *name, int fptr, int *addrs, int *lens, int nargs, 
     ex_ty = TY_DERIVED; ex_dt = dt; ex_hi = -1; ex_log = 0;
     f77_dt_fresh = f77_dcx_mark(hi_emit(HI_ADDI, HL_ADDR_TY, out, -1, 0, NULL));
     if (f77_dt_nalloc(dt) > 0) {
-        if (f77_dtf_n >= 64) { memmove(f77_dtf_v, f77_dtf_v + 1, 63 * sizeof(int)); memmove(f77_dtf_dt, f77_dtf_dt + 1, 63 * sizeof(int)); f77_dtf_n = 63; }
+        if (f77_dtf_n >= 1024) { f77_error("too many function results with ALLOCATABLE components in one statement"); f77_dtf_n = 0; }
         f77_dtf_v[f77_dtf_n] = f77_dt_fresh; f77_dtf_dt[f77_dtf_n] = dt; f77_dtf_n = f77_dtf_n + 1;
     }
     return f77_dt_fresh;
@@ -4441,7 +4457,7 @@ static int f77_primary1(int *intr) {
             if (f77_sme[s] >= 0) {
                 int e;
                 e = f77_sme[s];
-                if (f77_me_kind[e] == F77_ME_GENERIC) { f77_gp_dts = dts; e = f77_generic_pick_kw(e, tys, kws, nargs > 64 ? 64 : nargs); f77_gp_dts = NULL; }
+                if (f77_me_kind[e] == F77_ME_GENERIC) { f77_gp_dts = dts; e = f77_generic_pick_kw(e, tys, kws, nargs); f77_gp_dts = NULL; }
                 if (e >= 0 && f77_me_pkind[e] != F77_UNIT_FUNC) { f77_error("a SUBROUTINE referenced as a FUNCTION"); e = -1; }
                 if (e >= 0) { rty = f77_me_ty[e]; rlog = f77_me_log[e]; cname = f77_me_str[e]; }
                 me = e;
@@ -4786,7 +4802,7 @@ static int f77_me_pending(int m, char *nm) {
     for (q = 0; q < f77_nfamd; q++) {
         int ty; int dt; int rk;
         if (f77_famd_unit[q] != v) continue;
-        if (n >= 16) break;
+        if (n >= F77_MAX_SIG) break;
         dt = -1;
         if (f77_famd_tytext[q]) ty = f77_gty(f77_tytext_ty(f77_famd_tytext[q], &dt), strncmp(f77_famd_tytext[q], "LOGICAL", 7) == 0);
         else ty = f77_gty(f77_uimp_map[f77_uhost[v]][f77_famd_name[q][0] - 'A'], f77_uimp_log[f77_uhost[v]][f77_famd_name[q][0] - 'A']);
@@ -6824,7 +6840,7 @@ static int f77_args_at(int open, F77Args *a) {
         if ((c == ',' && depth == 0) || (c == ')' && depth == 0)) {
             int j;
             int k;
-            if (a->n >= F77_MAX_IARGS) { f77_error("more arguments than f77 takes in one reference (F77_MAX_ACTUALS)"); return 0; }
+            if (a->n >= F77_MAX_IARGS) { f77_error("more than 256 arguments in one reference"); return 0; }
             k = a->n;
             a->kw[k][0] = 0;
             /* KEYWORD=, not == */
@@ -9946,8 +9962,8 @@ static void f77_stmt_decl(int ty, int skip) {
  * makes.  SAVE rides the same mechanism: a saved local becomes its own
  * one-symbol .bss object. */
 
-#define F77_MAX_CBLK 64
-#define F77_MAX_CMEM 256
+#define F77_MAX_CBLK 2048
+#define F77_MAX_CMEM 8192
 #define F77_GPOOL_MAX 16384
 
 /* Defined (tentatively) again further down, next to their own logic;
@@ -10375,7 +10391,7 @@ static void f77_stmt_parameter(int skip) {
  * each nlist/clist pair immediately (F77 requires the shape to be
  * declared before the DATA statement, so element counts are known):
  * one (symbol, element, value) triple per initialized element. */
-#define F77_MAX_DINIT 8192
+#define F77_MAX_DINIT 1048576
 static int    f77_di_sym[F77_MAX_DINIT];
 static int    f77_di_elem[F77_MAX_DINIT];
 static int    f77_di_ty[F77_MAX_DINIT];
@@ -10870,7 +10886,7 @@ static void f77_data_const(void) {
     if (neg) { f77_cx_i = 0 - f77_cx_i; f77_cx_d = 0.0 - f77_cx_d; }
 }
 
-#define F77_MAX_DTGT 1024
+#define F77_MAX_DTGT 1048576
 static int f77_dt_sym[F77_MAX_DTGT];
 static int f77_dt_start[F77_MAX_DTGT];   /* element index, or byte offset for a substring */
 static int f77_dt_count[F77_MAX_DTGT];   /* elements, or 1 */
@@ -11115,7 +11131,7 @@ static int f77_decl_init(int s) {
 
 
 /* DATA statements f77_data_ahead took, by line */
-#define F77_MAX_LATE_DATA 256
+#define F77_MAX_LATE_DATA 8192
 static int f77_ldata_line[F77_MAX_LATE_DATA];
 static int f77_ldata_n;
 static void f77_stmt_data(int skip) {
@@ -12227,7 +12243,7 @@ static int f77_unless_stat(int statp, int n) {
  * taken (STAT= may come last); a lower bound left out is 1.  ALLOCATE
  * writes the new bounds only where the storage was taken: one already
  * allocated, or out of memory, under STAT= keeps its old descriptor. */
-#define F77_MAX_ALLOBJ 32
+#define F77_MAX_ALLOBJ 512
 /* A pointer object at the scanner -- a POINTER variable, or a designator
  * whose last component is a POINTER (N%NEXT) -- the scanner past it: a
  * symbol whose slot (its value) is the pointer's, or -1 (said). */
@@ -12483,7 +12499,8 @@ static void f77_dtf_after(int r) {
                 f77_dtf_n = f77_dtf_n - 1;
                 /* freed at the end of the statement: here it would come
                  * between a call and its result's second word */
-                if (f77_dtp_n < 64) { f77_dtp_v[f77_dtp_n] = b; f77_dtp_dt[f77_dtp_n] = dt; f77_dtp_n = f77_dtp_n + 1; }
+                if (f77_dtp_n >= 1024) f77_error("too many function results with ALLOCATABLE components in one statement");
+                else { f77_dtp_v[f77_dtp_n] = b; f77_dtp_dt[f77_dtp_n] = dt; f77_dtp_n = f77_dtp_n + 1; }
                 break;
             }
     }
@@ -12655,7 +12672,7 @@ static void f77_desc_guard(void) {
  * is, gets what no test took.  One pass: each CASE's test is emitted
  * where the CASE is, the chain of tests ending at END SELECT.  No value
  * may be in two CASEs (checked here, as gfortran checks it). */
-#define F77_MAX_CS 1024
+#define F77_MAX_CS 8192
 static int f77_cs_haslo[F77_MAX_CS]; static int f77_cs_hashi[F77_MAX_CS];
 static int f77_cs_lo[F77_MAX_CS];    static int f77_cs_hi[F77_MAX_CS];    /* values; CHARACTER: string indexes */
 static int f77_ncs;
@@ -14079,7 +14096,7 @@ static int f77_callee_dummies(int u, int e, char names[][F77_MAX_NAME], int *opt
     if (e >= 0 && f77_me_kind[e] == F77_ME_PROC) {
         char *p;
         p = f77_me_dnames[e];
-        for (n = 0; n < f77_me_nargs[e] && n < 16; n++) {
+        for (n = 0; n < f77_me_nargs[e] && n < F77_MAX_SIG; n++) {
             int k;
             k = 0;
             while (p && *p == ' ') p++;
@@ -14128,12 +14145,12 @@ static int f77_generic_pick_kw(int g, int *tys, char kws[][F77_MAX_NAME], int n)
     while (*p) {
         char nm[F77_MAX_NAME];
         static char names[F77_MAX_ACTUALS][F77_MAX_NAME];
-        int opt[F77_MAX_ACTUALS]; int isch[F77_MAX_ACTUALS]; int got[16];
+        int opt[F77_MAX_ACTUALS]; int isch[F77_MAX_ACTUALS]; int got[F77_MAX_SIG];
         int k; int e; int nd; int ok;
         e = f77_gen_item(&p, m, nm);
         if (e < 0 || f77_me_kind[e] != F77_ME_PROC) continue;
         nd = f77_callee_dummies(-1, e, names, opt, isch);
-        if (nd < n || nd > 16) continue;
+        if (nd < n || nd > F77_MAX_SIG) continue;
         for (k = 0; k < nd; k++) got[k] = 0;
         ok = 1;
         for (i = 0; i < n && ok; i++) {
@@ -14245,7 +14262,7 @@ static int f77_actuals_order(int u, int e, char *nm, int *addrs, int *lens, int 
     int n; int nd; int i; int j; int anykw; int anyopt;
     char m[F77_MAX_NAME * 2 + 80];
     if (*pn > F77_MAX_ACTUALS) {
-        sprintf(m, "%s: more arguments than f77 takes in one reference (F77_MAX_ACTUALS)", nm);
+        sprintf(m, "%s: more than 256 arguments in one reference", nm);
         f77_error(m);
         return 0;
     }
@@ -14273,7 +14290,7 @@ static int f77_actuals_order(int u, int e, char *nm, int *addrs, int *lens, int 
     if (e >= 0) {
         /* more than its signature holds, or an alternate return among
          * them: not told apart, as before */
-        if (f77_me_nargs[e] > 16) return 1;
+        if (f77_me_nargs[e] > F77_MAX_SIG) return 1;
         for (j = 0; j < nd; j++) if (f77_me_argty[e][j] == -1) return 1;
     }
     if (!anykw && n == nd) return f77_actuals_match(u, e, nm, names, nd, slot, tys, dts, defs, aas, el);
@@ -14317,7 +14334,7 @@ static int f77_dummy_is_ptr(int u, int e, int i) {
             if (f77_famd_unit[q] == u) { if (n == i) return f77_famd_ptr[q]; n = n + 1; }
         return 0;
     }
-    if (e >= 0 && f77_me_kind[e] == F77_ME_PROC && i < 16) return (f77_me_argty[e][i] & F77_ARG_PTR) != 0;
+    if (e >= 0 && f77_me_kind[e] == F77_ME_PROC && i < F77_MAX_SIG) return (f77_me_argty[e][i] & F77_ARG_PTR) != 0;
     return 0;
 }
 static void f77_actuals_final(int *addrs, int *aas, int nargs, int u, int e, int *pss) {
@@ -14333,7 +14350,7 @@ static void f77_actuals_final(int *addrs, int *aas, int nargs, int u, int e, int
             continue;
         }
         if (u >= 0) r = f77_unit_dummy_as(u, i);
-        else if (e >= 0 && i < 16) r = (f77_me_argty[e][i] >> 8) & 15;
+        else if (e >= 0 && i < F77_MAX_SIG) r = (f77_me_argty[e][i] >> 8) & 15;
         if (r > 0 && u >= 0 && f77_uhost[u] < 0) {
             sprintf(m, "%s has an assumed-shape dummy argument: it needs an explicit interface", f77_uname[u]);
             f77_error(m);
@@ -16860,7 +16877,7 @@ static void f77_stmt_call1(int skip) {
     int aamk;
     int fe;
     char *cname;
-    int alts[16];
+    int alts[F77_MAX_ACTUALS];
     int nalt;
     int cb;
     int nargs;
@@ -16887,7 +16904,8 @@ static void f77_stmt_call1(int skip) {
                     /* *label: an alternate return */
                     f77_tok();
                     if (lx_t != T_ICON) { f77_error("* needs a statement label"); return; }
-                    if (nalt < 16) { alts[nalt] = lex_ival; nalt = nalt + 1; }
+                    if (nalt >= F77_MAX_ACTUALS) { f77_error("more than 256 alternate returns in one CALL"); return; }
+                    alts[nalt] = lex_ival; nalt = nalt + 1;
                     f77_tok();
                     if (lx_t != T_COMMA) break;
                     f77_tok();
@@ -16921,7 +16939,7 @@ static void f77_stmt_call1(int skip) {
             if (fu >= 0 && ds >= 0 && f77_sme[ds] >= 0 && f77_me_iface[f77_sme[ds]]) fu = -1;   /* by its interface body */
             if (fu < 0 && ds >= 0 && f77_sme[ds] >= 0) {
                 fe = f77_sme[ds];
-                if (f77_me_kind[fe] == F77_ME_GENERIC) { f77_gp_dts = dts; fe = f77_generic_pick_kw(fe, tys, kws, nargs > 64 ? 64 : nargs); f77_gp_dts = NULL; }
+                if (f77_me_kind[fe] == F77_ME_GENERIC) { f77_gp_dts = dts; fe = f77_generic_pick_kw(fe, tys, kws, nargs); f77_gp_dts = NULL; }
             }
         } else if (f77_sme[ds] >= 0) {
             fe = f77_sme[ds];                     /* a dummy procedure's interface body */
@@ -17511,7 +17529,7 @@ static int f77_me_new(int m, char *nm, int kind) {
     f77_me_ty[e] = TY_INT; f77_me_log[e] = 0; f77_me_nar[e] = 0; f77_me_ival[e] = 0;
     f77_me_d[e] = 0.0; f77_me_d2[e] = 0.0; f77_me_str[e] = NULL;
     f77_me_pkind[e] = 0; f77_me_nargs[e] = 0; f77_me_rrank[e] = 0; f77_me_private[e] = 0; f77_me_dnames[e] = NULL; f77_me_iface[e] = 0; f77_me_elem[e] = 0; f77_me_vdt[e] = -1; f77_me_pa[e] = -1; f77_me_pan[e] = -1;
-    { int q; for (q = 0; q < 16; q++) f77_me_argdt[e][q] = -1; }
+    { int q; for (q = 0; q < F77_MAX_SIG; q++) f77_me_argdt[e][q] = -1; }
     return e;
 }
 
@@ -17545,7 +17563,7 @@ static int f77_mod_private(int m, char *nm) {
     int k;
     for (k = 0; k < f77_nvis; k++)
         if (f77_vis_mod[k] == m && strcmp(f77_vis_name[k], nm) == 0) return f77_vis_priv[k];
-    return m < 64 ? f77_mvis_default[m] : 0;
+    return f77_mvis_default[m];
 }
 
 /* An entity's name as its source spells it: OPERATOR(op) and
@@ -17720,7 +17738,7 @@ static void f77_mod_snapshot(int u) {
     f77_gi_n = 0;
     /* PUBLIC and PRIVATE: kept for the module's procedures, entered after
      * it; its entities so far marked */
-    if (m < 64) f77_mvis_default[m] = f77_vis_default;
+    f77_mvis_default[m] = f77_vis_default;
     for (g = 0; g < f77_nvis; g++) if (f77_vis_mod[g] < 0) f77_vis_mod[g] = m;
     f77_vis_default = 0;
     {
@@ -17771,8 +17789,8 @@ static void f77_mod_proc(int u) {
                 if (lx_t == T_NAME) {
                     s = f77_sym_find(lex_name);
                     if (s >= 0) t = f77_sym_argty(s);
-                    if (s >= 0 && n < 16 && f77_sty[s] == TY_DERIVED) f77_me_argdt[e][n] = f77_sdt[s];
-                    if (n < 16) {
+                    if (s >= 0 && n < F77_MAX_SIG && f77_sty[s] == TY_DERIVED) f77_me_argdt[e][n] = f77_sdt[s];
+                    if (n < F77_MAX_SIG) {
                         char *o;
                         int l;
                         o = f77_me_dnames[e];
@@ -17782,7 +17800,7 @@ static void f77_mod_proc(int u) {
                         strcpy(f77_me_dnames[e] + l, lex_name);
                     }
                 }
-                if (n < 16) f77_me_argty[e][n] = t;
+                if (n < F77_MAX_SIG) f77_me_argty[e][n] = t;
                 n = n + 1;
                 f77_tok();
                 if (lx_t != T_COMMA) break;
@@ -18239,7 +18257,7 @@ static int f77_mod_read(char *nm) {
             f77_me_nargs[e] = na;
             q = p + 2;
             for (a = 0; a < 10; a++) { while (*q && *q != ' ') q++; while (*q == ' ') q++; }
-            for (a = 0; a < na && a < 16; a++) {
+            for (a = 0; a < na && a < F77_MAX_SIG; a++) {
                 f77_me_argty[e][a] = (int)strtol(q, &q, 10);
             }
             while (*q == ' ') q++;
@@ -18301,7 +18319,7 @@ static int f77_mod_read(char *nm) {
             char *qq;
             pe = f77_me_find(m, name);
             qq = p + 2 + strlen(name);
-            for (q = 0; pe >= 0 && q < f77_me_nargs[pe] && q < 16; q++) {
+            for (q = 0; pe >= 0 && q < f77_me_nargs[pe] && q < F77_MAX_SIG; q++) {
                 char tn[F77_MAX_NAME]; char tm[F77_MAX_NAME]; int used;
                 used = 0;
                 if (sscanf(qq, " %63s %63s%n", tn, tm, &used) != 2) break;
@@ -18449,17 +18467,17 @@ static void f77_mod_write(void) {
                 int a;
                 fprintf(f, "R %s %s %d %d %d %d %d %d %d %d", f77_me_name[e], f77_me_str[e], f77_me_pkind[e], f77_me_ty[e],
                         f77_me_log[e], f77_me_nar[e], f77_me_rrank[e], f77_me_ival[e], f77_me_elem[e], f77_me_nargs[e]);
-                for (a = 0; a < f77_me_nargs[e] && a < 16; a++) fprintf(f, " %d", f77_me_argty[e][a]);
+                for (a = 0; a < f77_me_nargs[e] && a < F77_MAX_SIG; a++) fprintf(f, " %d", f77_me_argty[e][a]);
                 if (f77_me_dnames[e]) fprintf(f, " = %s", f77_me_dnames[e]);
                 fputc('\n', f);
                 {
                     /* its dummies' derived types, by name and module */
                     int q; int any;
                     any = 0;
-                    for (q = 0; q < f77_me_nargs[e] && q < 16; q++) if (f77_me_argdt[e][q] >= 0) any = 1;
+                    for (q = 0; q < f77_me_nargs[e] && q < F77_MAX_SIG; q++) if (f77_me_argdt[e][q] >= 0) any = 1;
                     if (any) {
                         fprintf(f, "A %s", f77_me_name[e]);
-                        for (q = 0; q < f77_me_nargs[e] && q < 16; q++) {
+                        for (q = 0; q < f77_me_nargs[e] && q < F77_MAX_SIG; q++) {
                             int d;
                             d = f77_me_argdt[e][q];
                             if (d < 0) fprintf(f, " - -");
@@ -18517,8 +18535,8 @@ static void f77_stmt_use(int skip) {
     int m;
     int only;
     int e;
-    char loc[64][F77_MAX_NAME];
-    char rem[64][F77_MAX_NAME];
+    static char loc[1024][F77_MAX_NAME];
+    static char rem[1024][F77_MAX_NAME];
     int nr;
     int k;
     if (!f77_decls_open) { f77_error("USE after the first executable statement"); return; }
@@ -18549,7 +18567,7 @@ static void f77_stmt_use(int skip) {
             f77_tok();                           /* : */
         }
         while (lx_t == T_NAME) {
-            if (nr >= 64) { f77_error("too many names in a USE"); return; }
+            if (nr >= 1024) { f77_error("too many names in a USE"); return; }
             if (f77_op_spec(loc[nr])) {
                 /* OPERATOR(op) or ASSIGNMENT(=): never renamed in
                  * Fortran 90 */
@@ -18618,7 +18636,7 @@ static char f77_ib_kname[F77_MAX_NAME];       /* its header's kind, when that is
 static char f77_ib_name[F77_MAX_NAME];
 static char f77_ib_rname[F77_MAX_NAME];
 static char f77_ib_tname[F77_MAX_NAME];
-static char f77_ib_dn[16][F77_MAX_NAME];
+static char f77_ib_dn[F77_MAX_SIG][F77_MAX_NAME];
 static int f77_ib_nd;
 static int f77_ib_imap[26]; static int f77_ib_ilen[26]; static int f77_ib_ilog[26]; static int f77_ib_inar[26];
 static int f77_ib_inone; static int f77_ib_isaid; static int f77_ib_iset;
@@ -18670,7 +18688,7 @@ static void f77_ib_begin(void) {
         f77_tok();
         while (lx_t == T_NAME) {
             int d;
-            if (f77_ib_nd >= 16) { f77_error("too many dummy arguments in an interface body"); return; }
+            if (f77_ib_nd >= F77_MAX_SIG) { f77_error("too many dummy arguments in an interface body"); return; }
             strcpy(f77_ib_dn[f77_ib_nd++], lex_name);
             d = f77_sym(lex_name);
             f77_sarg[d] = 1;
@@ -18770,7 +18788,7 @@ static void f77_ib_end(void) {
     if (f77_iface_open >= 0) {
         char *sp;
         sp = f77_gi_spec[f77_iface_open];
-        if (strlen(sp) + strlen(f77_ib_name) + 2 >= 512) { f77_error("too many procedures in a generic"); return; }
+        if (strlen(sp) + strlen(f77_ib_name) + 2 >= F77_MAX_GISPEC) { f77_error("too many procedures in a generic"); return; }
         if (sp[0]) strcat(sp, " ");
         strcat(sp, f77_ib_name);
     }
@@ -18815,7 +18833,7 @@ static void f77_stmt_interface(void) {
     if (!f77_op_spec(nm)) { strcpy(nm, lex_name); f77_tok(); }
     /* a second block of one generic extends it (F90 14.1.2.3) */
     for (g = 0; g < f77_gi_n; g++) if (strcmp(f77_gi_name[g], nm) == 0) { f77_iface_open = g; return; }
-    if (f77_gi_n >= 32) { f77_error("too many generic interfaces"); return; }
+    if (f77_gi_n >= F77_MAX_GI) { f77_error("too many generic interfaces"); return; }
     strcpy(f77_gi_name[f77_gi_n], nm);
     f77_gi_spec[f77_gi_n][0] = 0;
     f77_iface_open = f77_gi_n;
@@ -18902,7 +18920,7 @@ static int f77_iface_stmt(void) {
         while (lx_t == T_NAME) {
             char *sp;
             sp = f77_gi_spec[f77_iface_open];
-            if (strlen(sp) + strlen(lex_name) + 2 >= 512) { f77_error("too many procedures in a generic"); return 1; }
+            if (strlen(sp) + strlen(lex_name) + 2 >= F77_MAX_GISPEC) { f77_error("too many procedures in a generic"); return 1; }
             if (sp[0]) strcat(sp, " ");
             strcat(sp, lex_name);
             f77_tok();
@@ -18934,13 +18952,13 @@ static int f77_generic_pick(int g, int *tys, int n) {
             int a;
             /* by type and rank (F90 14.1.2.3; kinds are types here); the
              * dummies past the actuals OPTIONAL */
-            for (a = 0; a < n && a < 16; a++) {
+            for (a = 0; a < n && a < F77_MAX_SIG; a++) {
                 if ((f77_me_argty[e][a] & 255) != (tys[a] & 255) || ((f77_me_argty[e][a] >> 12) & 15) != ((tys[a] >> 12) & 15)) break;
                 if ((tys[a] & 15) == TY_DERIVED && f77_gp_dts && f77_gp_dts[a] != f77_me_argdt[e][a]) break;     /* and the derived type */
             }
             if (a == n || a == 16) {
-                for (a = n; a < f77_me_nargs[e] && a < 16; a++) if (!(f77_me_argty[e][a] & F77_ARG_OPT)) break;
-                if (a >= f77_me_nargs[e] || a == 16) {
+                for (a = n; a < f77_me_nargs[e] && a < F77_MAX_SIG; a++) if (!(f77_me_argty[e][a] & F77_ARG_OPT)) break;
+                if (a >= f77_me_nargs[e] || a == F77_MAX_SIG) {
                     /* a second one that does too (F90 14.1.2.3); one
                      * procedure reached by two USEs is one */
                     if (hit >= 0 && strcmp(f77_me_str[hit], f77_me_str[e]) != 0) {
@@ -19138,7 +19156,8 @@ static void f77_bind_unit(int u) {
                 if (lx_t != T_NAME) { f77_error("bad dummy argument"); break; }
                 f77_hide_assoc(lex_name);
                 s = f77_sym_param(lex_name, nparam);
-                if (f77_ci_n < F77_MAX_COPYIN) {
+                if (f77_ci_n >= F77_MAX_COPYIN) f77_full("more than 256 dummy arguments");
+                else {
                     f77_ci_sym[f77_ci_n] = s;
                     f77_ci_addr[f77_ci_n] = f77_sval[s];
                     f77_ci_n = f77_ci_n + 1;
@@ -19150,7 +19169,10 @@ static void f77_bind_unit(int u) {
             }
         }
         if (lx_t == T_RP) f77_tok();
+        else f77_error("expected ) after the dummy arguments");
     }
+    if (f77_ukind[u] == F77_UNIT_SUBR && f77_uentry_parent[u] < 0 && lx_t != T_EOF)
+        f77_error("unexpected text after the statement");
 
     /* an internal procedure: its host's table, the hidden last argument
      * (f77_host_extra), and the host variables reached through it */
@@ -23384,7 +23406,7 @@ static void f77_statement(void) {
              * unsigned compare covers both ends (e-1 underflows), and
              * the dispatch itself is a jump table, the machinery
              * switch statements already proved. */
-            int targets[64];
+            static int targets[F77_MAX_LABEL];
             int nt;
             int v;
             int b_tab;
@@ -23393,7 +23415,7 @@ static void f77_statement(void) {
             f77_tok();
             for (;;) {
                 if (lx_t != T_ICON) { f77_error("computed GOTO needs statement labels"); goto done; }
-                if (nt >= 64) { f77_error("too many labels in computed GOTO"); goto done; }
+                if (nt >= F77_MAX_LABEL) { f77_error("too many labels in computed GOTO"); goto done; }
                 targets[nt] = f77_label_blk(lex_ival);
                 nt = nt + 1;
                 f77_tok();
@@ -23423,7 +23445,7 @@ static void f77_statement(void) {
              * unit ASSIGNs when there is no list; the last candidate
              * is taken unconditionally (the standard leaves a value
              * outside the list undefined). */
-            int labs[64];
+            static int labs[F77_MAX_LABEL];
             int nl;
             int i;
             int v;
@@ -23439,7 +23461,8 @@ static void f77_statement(void) {
                 f77_tok();
                 for (;;) {
                     if (lx_t != T_ICON) { f77_error("assigned GOTO needs statement labels"); goto done; }
-                    if (nl < 64) { labs[nl] = lex_ival; nl = nl + 1; }
+                    if (nl >= F77_MAX_LABEL) { f77_error("too many labels in an assigned GOTO"); goto done; }
+                    labs[nl] = lex_ival; nl = nl + 1;
                     f77_tok();
                     if (lx_t != T_COMMA) break;
                     f77_tok();
@@ -23450,7 +23473,7 @@ static void f77_statement(void) {
                 for (i = 0; i < f77_nasg; i++) {
                     if (f77_asg_unit[i] != f77_text_unit()) continue;
                     if (f77_find_format(f77_asg_lab[i]) >= 0) continue;
-                    if (nl < 64) { labs[nl] = f77_asg_lab[i]; nl = nl + 1; }
+                    if (nl < F77_MAX_LABEL) { labs[nl] = f77_asg_lab[i]; nl = nl + 1; }
                 }
             }
             if (nl == 0) { f77_error("assigned GOTO has no candidate labels"); goto done; }

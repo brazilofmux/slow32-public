@@ -147,7 +147,7 @@ static void  hl_inl_prepare(Node *prog) { (void)prog; }
 /* --- 4. global data tables walked by gen_data() --------------------- */
 
 #define P_MAX_GLOBALS 8192
-#define PS_MAX_INIT_POOL 262144
+#define PS_MAX_INIT_POOL 16777216
 #define PS_MAX_INIT_RELOCS 8192
 
 static char *ps_gname[P_MAX_GLOBALS];

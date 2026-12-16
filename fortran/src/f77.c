@@ -116,7 +116,7 @@ static Node f77_program;
  * begins.  A file may hold a PROGRAM plus any number of SUBROUTINEs and
  * FUNCTIONs, and the backend drives them one at a time, so their
  * boundaries have to be known before any of them is compiled. */
-#define F77_MAX_ENTRY 64
+#define F77_MAX_ENTRY 1024
 static int  f77_ent_pos[F77_MAX_ENTRY];
 static int  f77_ent_line[F77_MAX_ENTRY];
 static int  f77_ent_parent[F77_MAX_ENTRY];
@@ -258,7 +258,8 @@ static void f77_collect_dummies(int skip, int unit) {
     if (lx_t != T_LP) return;
     f77_tok();
     while (lx_t == T_NAME || lx_t == T_STAR) {
-        if (lx_t == T_NAME && f77_nfamd < F77_MAX_FAMD) {
+        if (lx_t == T_NAME && f77_nfamd >= F77_MAX_FAMD) f77_full("too many dummy arguments in one file");
+        else if (lx_t == T_NAME) {
             strcpy(f77_famd_name[f77_nfamd], lex_name);
             f77_famd_unit[f77_nfamd] = unit;
             f77_famd_as[f77_nfamd] = 0;
@@ -639,7 +640,8 @@ static int f77_kw_operand(char *nm) {
 }
 
 static void f77_hc_add(char *nm) {
-    if (f77_hc_has(nm) || f77_hc_n >= F77_MAX_HC) return;
+    if (f77_hc_has(nm)) return;
+    if (f77_hc_n >= F77_MAX_HC) { f77_full("too many names in a unit's internal procedures"); return; }
     strcpy(f77_hc_name[f77_hc_n], nm);
     f77_hc_n = f77_hc_n + 1;
 }
@@ -766,6 +768,19 @@ static void f77_scan_units(void) {
             if (f77_nunit > 0) f77_unosplice[f77_nunit - 1] = 1;     /* its bodies are its own scope's */
         }
         if (f77_is_contains()) {
+            if ((!started || (ended && hn == 0)) && mains == 0) {
+                /* a main program with no PROGRAM statement and none of its own */
+                if (f77_nunit >= F77_MAX_UNIT) { f77_error("too many program units"); return; }
+                f77_upos[f77_nunit] = pos;
+                f77_uline[f77_nunit] = line;
+                f77_ukind[f77_nunit] = F77_UNIT_PROGRAM;
+                f77_urty[f77_nunit] = TY_INT;
+                strcpy(f77_uname[f77_nunit], "main");
+                f77_nunit = f77_nunit + 1;
+                mains = mains + 1;
+                started = 1;
+                ended = 0;
+            }
             if (!started || ended) { f77_error("CONTAINS outside a program unit"); return; }
             /* A module's procedures may contain internal procedures, and
              * those none; a main program's or an external procedure's
@@ -843,8 +858,8 @@ static void f77_scan_units(void) {
         }
         /* Collect FORMAT statements: a WRITE may name a label defined
          * later in the unit, so they must all be known up front. */
-        if (f77_starts("FORMAT") && lx_stmt_label >= 0 &&
-            f77_nformat < F77_MAX_FORMAT) {
+        if (f77_starts("FORMAT") && lx_stmt_label >= 0 && f77_nformat >= F77_MAX_FORMAT) f77_full("too many FORMAT statements in one file");
+        else if (f77_starts("FORMAT") && lx_stmt_label >= 0) {
             f77_flabel[f77_nformat] = lx_stmt_label;
             f77_funit[f77_nformat] = started ? f77_nunit - 1 : 0;
             f77_fstr[f77_nformat] =
@@ -852,9 +867,10 @@ static void f77_scan_units(void) {
             f77_nformat = f77_nformat + 1;
         }
         f77_esc_scan(started ? f77_nunit - 1 : 0);
-        if (f77_starts("ASSIGN") && f77_nasg < F77_MAX_ASG) {
+        if (f77_starts("ASSIGN")) {
             f77_scan_from(6);
-            if (lx_t == T_ICON) {
+            if (lx_t == T_ICON && f77_nasg >= F77_MAX_ASG) f77_full("too many ASSIGN statements in one file");
+            else if (lx_t == T_ICON) {
                 f77_asg_lab[f77_nasg] = lex_ival;
                 f77_asg_unit[f77_nasg] = started ? f77_nunit - 1 : 0;
                 f77_nasg = f77_nasg + 1;
@@ -889,9 +905,10 @@ static void f77_scan_units(void) {
             if (f77_scan_big_array()) f77_unosplice[f77_nunit - 1] = 1;
         }
         if (started && f77_nunit > 0 && f77_starts("ENTRY") &&
-            f77_ukind[f77_nunit - 1] != F77_UNIT_PROGRAM && f77_nent < F77_MAX_ENTRY) {
+            f77_ukind[f77_nunit - 1] != F77_UNIT_PROGRAM) {
             f77_scan_from(5);
-            if (lx_t == T_NAME) {
+            if (lx_t == T_NAME && f77_nent >= F77_MAX_ENTRY) f77_full("too many ENTRY statements in one file");
+            else if (lx_t == T_NAME) {
                 strcpy(f77_ent_name[f77_nent], lex_name);
                 f77_ent_pos[f77_nent] = pos;
                 f77_ent_line[f77_nent] = line;

@@ -452,7 +452,7 @@ f77	binding_label_tests_12.f03
 f77	binding_label_tests_14.f03
 f77	binding_label_tests_16.f03
 f77	binding_label_tests_23.f90
-pass	binding_label_tests_32.f90
+f77	binding_label_tests_32.f90
 f77	binding_label_tests_33.f90
 f77	bit_comparison_1.F90
 skip-conditional	bit_comparison_2.F90
@@ -1916,7 +1916,7 @@ pass	matmul_18.f90
 pass	matmul_19.f90
 pass	matmul_2.f90
 f77	matmul_20.f90
-f77	matmul_21.f90
+pass	matmul_21.f90
 pass	matmul_3.f90
 pass	matmul_4.f90
 exit-differs	matmul_5.f90
@@ -2100,7 +2100,7 @@ f77	namelist_47.f90
 skip-flag	namelist_48.f90
 skip-flag	namelist_49.f90
 pass	namelist_50.f90
-exit-differs	namelist_51.f90
+pass	namelist_51.f90
 f77	namelist_52.f90
 f77	namelist_53.f90
 f77	namelist_54.f90
@@ -2196,7 +2196,7 @@ pass	open-options-blanks.f
 f77	open_access_append_1.f90
 pass	open_access_append_2.f90
 f77	open_errors.f90
-pass	open_errors_2.f90
+exit-differs	open_errors_2.f90
 pass	open_errors_3.f90
 f77	open_negative_unit_1.f90
 ld	open_new.f90
@@ -2814,7 +2814,7 @@ f77	scalar_mask_2.f90
 pass	scalarize_parameter_array_1.f90
 f77	scale_1.f90
 pass	scan_1.f90
-exit-differs	scratch_1.f90
+pass	scratch_1.f90
 ld	secnds-1.f
 ld	secnds.f
 pass	select_1.f90

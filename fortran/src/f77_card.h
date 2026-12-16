@@ -89,11 +89,11 @@ static int lx_upper(int c) {
  * being read from.  Messages name an included text's own lines
  * (lx_where): lx_seg says where in the source each piece begins. */
 #define LX_INC_DEPTH 8
-#define LX_MAX_SEG   512
+#define LX_MAX_SEG   8192
 static int   lx_seg_x[LX_MAX_SEG];     /* the source's line where a piece begins */
 static int   lx_seg_o[LX_MAX_SEG];     /* its first line in its file */
 static int   lx_seg_f[LX_MAX_SEG];     /* its file: an index into lx_seg_nm, -1 the source */
-static char  lx_seg_nm[64][64];
+static char  lx_seg_nm[1024][64];
 static int   lx_seg_nnm;
 static int   lx_nseg;
 static char  lx_inc_nm[LX_INC_DEPTH][64];   /* the texts being read */
@@ -104,7 +104,7 @@ static const char *lx_inname;
 static int lx_seg_file(char *nm) {
     int j;
     for (j = 0; j < lx_seg_nnm; j++) if (strcmp(lx_seg_nm[j], nm) == 0) return j;
-    if (lx_seg_nnm >= 64) return 63;
+    if (lx_seg_nnm >= 1024) return 1023;
     strcpy(lx_seg_nm[j], nm);
     lx_seg_nnm = lx_seg_nnm + 1;
     return j;

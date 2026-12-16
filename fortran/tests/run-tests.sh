@@ -605,6 +605,8 @@ if [ -x "$F77" ]; then
     printf "      K = 1\n" > "$W/noendfile.f"
     printf "      SUBROUTINE S\n      K = 1\n      SUBROUTINE T\n      END\n" > "$W/noend2.f"
     printf "      PROGRAM\n      END\n" > "$W/progform.f"
+    printf "      SUBROUTINE S X)\n      END\n" > "$W/subform.f"
+    printf "      SUBROUTINE S(X) BIND(C)\n      END\n" > "$W/subjunk.f"
     printf "      PROGRAM P, Q\n      END\n" > "$W/progjunk.f"
     printf "      INTEGER\n      END\n" > "$W/declnone.f"
     printf "      INTEGER I1, I2,\n      END\n" > "$W/declcomma.f"
@@ -1013,6 +1015,8 @@ if [ -x "$F77" ]; then
              "typetwice:line 2: K already has a type" \
              "typetwice2:line 2: F already has a type" \
              "noendfile:the file ends before its last unit's END" \
+             "subform:line 1: unexpected text after the statement" \
+             "subjunk:line 1: unexpected text after the statement" \
              "noend2:a program unit begins before the END of the one before it" \
              "progform:line 1: PROGRAM needs a name" \
              "progjunk:line 1: unexpected text after the PROGRAM statement's name" \

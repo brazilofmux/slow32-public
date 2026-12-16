@@ -343,7 +343,7 @@ What is left, each read and judged:
   assignment to an unallocated ALLOCATABLE, structures in a NAMELIST, and
   gfortran's extension procedures (ABORT, FGETC, SECNDS, LSTAT, ...), which
   are undefined symbols at link.
-- **Limits**: unit numbers above 99; OPEN of unit 5 or 6; PAD='NO'; an
+- **Limits**: unit numbers above 999 (99 until 2026-12-15); OPEN of unit 5 or 6; PAD='NO'; an
   array section as an internal file;
   DELIM= in NAMELIST output; a host variable an internal procedure names
   only in an EQUIVALENCE.

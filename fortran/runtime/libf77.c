@@ -30,7 +30,7 @@
 
 #define FIO_MAXFMT   16384       /* a statement of 39 continuation lines is past 5,000 */
 #define FIO_MAXLINE  1024        /* a numeric field's text; records grow (fio_room) */
-#define FIO_NUMTOK   256         /* a list-directed number's text */
+#define FIO_NUMTOK   1024        /* a list-directed number's text */
 #define FIO_MAXGROUP 64
 
 /* What an absent OPTIONAL argument reads as, where f77 must evaluate one
@@ -82,10 +82,15 @@ static int   fio_ltokcap = 128;
 /* Open units.  0/5/6 are preconnected (stderr/stdin/stdout, matching
  * gfortran) and may not be OPENed; everything else goes through the
  * table.  The name is kept for CLOSE (STATUS='DELETE'). */
-#define FIO_MAXUNIT 100                  /* units 0-99 */
-#define FIO_MAXNAME 256
+#define FIO_MAXUNIT 1000                 /* units 0-999 */
+#define FIO_MAXNAME 1024
 static FILE *fio_ufile[FIO_MAXUNIT];
-static char  fio_ufname[FIO_MAXUNIT][FIO_MAXNAME];
+static char *fio_unamep[FIO_MAXUNIT];    /* the file's name, allocated; 0 none */
+static const char *fio_uname(int unit) { return fio_unamep[unit] ? fio_unamep[unit] : ""; }
+static void fio_set_uname(int unit, const char *nm) {
+    free(fio_unamep[unit]);
+    fio_unamep[unit] = nm[0] ? strdup(nm) : 0;
+}
 static int fio_udelim[FIO_MAXUNIT];      /* OPEN's DELIM=: 0 none, else the quote */
 static int fio_uaction[FIO_MAXUNIT];     /* ... ACTION=: 0 READWRITE, 1 READ, 2 WRITE */
 static int fio_uposn[FIO_MAXUNIT];       /* ... POSITION=: 0 ASIS, 1 REWIND, 2 APPEND */
@@ -210,7 +215,7 @@ static FILE *fio_resolve(int unit, int writing) {
         if (!f) f = fopen(nm, "w+");
         if (f) {
             fio_ufile[unit] = f;
-            strcpy(fio_ufname[unit], nm);
+            fio_set_uname(unit, nm);
             fio_exit_set();
             fio_uend[unit] = -1;
             fio_uform[unit] = 0; fio_uaction[unit] = 0; fio_uposn[unit] = 0; fio_udelim[unit] = 0;
@@ -3339,9 +3344,9 @@ static int   nml_unit, nml_reading, nml_flags, nml_status;
 static char  nml_grp[32];
 static int   nml_ndim, nml_lo[NML_MAXDIM], nml_ext[NML_MAXDIM];
 /* writing */
-static char  nml_line[FIO_MAXLINE];
+static char  *nml_line, *nml_pend;       /* grown to what a value needs (nml_room) */
+static int   nml_linecap, nml_pendcap;
 static int   nml_len, nml_width;
-static char  nml_pend[FIO_MAXLINE];
 static int   nml_npend;
 /* reading: the group's text, and the assignments parsed from it */
 static char *nml_text;
@@ -3362,6 +3367,14 @@ static int fio_nml_width(int unit) {
     return 133;
 }
 
+static void nml_room(char **b, int *cap, int n) {
+    if (n <= *cap) return;
+    n += FIO_MAXLINE;
+    *b = (char *)realloc(*b, (size_t)n);
+    if (!*b) fio_die(2, "out of memory for a NAMELIST record");
+    *cap = n;
+}
+
 static void nml_record(const char *s, int n) {
     if (nml_status) return;
     f77_io_flags(nml_flags);
@@ -3379,7 +3392,7 @@ static void nml_flush(void) {
 /* One unit of output: a NAME= or a value with its comma. */
 static void nml_put(const char *s, int n) {
     if (nml_len > 1 && nml_len + n > nml_width) nml_flush();
-    if (nml_len + n > FIO_MAXLINE) n = FIO_MAXLINE - nml_len;
+    nml_room(&nml_line, &nml_linecap, nml_len + n);
     memcpy(nml_line + nml_len, s, (size_t)n);
     nml_len += n;
 }
@@ -3394,7 +3407,7 @@ static void nml_put_pending(int comma) {
 
 static void nml_value(const char *s, int n) {
     nml_put_pending(1);
-    if (n > FIO_MAXLINE - 2) n = FIO_MAXLINE - 2;
+    nml_room(&nml_pend, &nml_pendcap, n + 1);             /* and its comma */
     memcpy(nml_pend, s, (size_t)n);
     nml_npend = n;
 }
@@ -3695,6 +3708,7 @@ void f77_nml_begin(int unit, const char *grp, int glen, int reading, int flags) 
         nml_width = fio_nml_width(unit);
         if (nml_width < 20) nml_width = 20;
         if (nml_width > FIO_MAXLINE) nml_width = FIO_MAXLINE;
+        nml_room(&nml_line, &nml_linecap, FIO_MAXLINE);
         nml_line[0] = ' ';
         nml_len = 1;
         nml_npend = -1;
@@ -3804,15 +3818,17 @@ void f77_nml_item(const char *name, int nlen, int code, void *addr, int elen, in
                 nml_value(lv ? "T" : "F", 1);
             }
             else {
-                char out[FIO_MAXLINE];
+                char *out = (char *)malloc((size_t)elen * 2 + 2);   /* every one a quote */
                 int n = 0, i;
+                if (!out) fio_die(2, "out of memory for a NAMELIST value");
                 out[n++] = '\'';
-                for (i = 0; i < elen && n < FIO_MAXLINE - 3; i++) {
+                for (i = 0; i < elen; i++) {
                     out[n++] = p[i];
                     if (p[i] == '\'') out[n++] = '\'';
                 }
                 out[n++] = '\'';
                 nml_value(out, n);
+                free(out);
             }
         }
         nml_ndim = 0;
@@ -4016,12 +4032,12 @@ static void fio_xopen(int unit, const char *name, int nlen,
         fio_die(2, "OPEN ACCESS='DIRECT' needs RECL=");
     }
     if (nlen > 0 && name) {
+        while (nlen > 0 && name[nlen - 1] == ' ') nlen--;         /* Fortran pads: before the length is judged */
         if (nlen >= FIO_MAXNAME) {
-            fio_die(2, "bad FILE= name in OPEN");
+            fio_die(2, "FILE= names more than %d characters in OPEN", FIO_MAXNAME - 1);
         }
         memcpy(nm, name, nlen);
         nm[nlen] = 0;
-        while (nlen > 0 && nm[nlen - 1] == ' ') nm[--nlen] = 0;   /* Fortran pads */
     } else {
         snprintf(nm, sizeof nm, "fort.%d", unit);
     }
@@ -4049,7 +4065,7 @@ static void fio_xopen(int unit, const char *name, int nlen,
 
     if (fio_ufile[unit]) {
         /* Reconnecting the same file changes its attributes only. */
-        if (strcmp(fio_ufname[unit], nm) == 0 && !scratch) {
+        if (strcmp(fio_uname(unit), nm) == 0 && !scratch) {
             fio_udirect[unit] = direct; fio_uunf[unit] = unf; fio_urecl[unit] = recl;
             fio_uform[unit] = unf ? 2 : 1;
             fio_ubz[unit] = bz;
@@ -4102,7 +4118,7 @@ static void fio_xopen(int unit, const char *name, int nlen,
     fio_uwrote[unit] = 0;
     fio_uform[unit] = unf ? 2 : 1;
     fio_exit_set();
-    strcpy(fio_ufname[unit], scratch ? "" : nm);
+    fio_set_uname(unit, scratch ? "" : nm);
     fio_uend[unit] = -1;
     fio_udirect[unit] = direct;
     fio_uunf[unit] = unf;
@@ -4125,13 +4141,13 @@ static void fio_xclose(int unit, const char *status, int slen) {
         fio_die(2, "CLOSE STATUS='%.*s' is not supported", slen, status);
     }
     if (unit < 0 || unit >= FIO_MAXUNIT || !fio_ufile[unit]) return;
-    if (status && slen > 0 && !del && !fio_ufname[unit][0]) fio_die(2, "CLOSE STATUS='KEEP' of a scratch file");
+    if (status && slen > 0 && !del && !fio_unamep[unit]) fio_die(2, "CLOSE STATUS='KEEP' of a scratch file");
     fio_cut(unit, fio_ufile[unit]);
     fclose(fio_ufile[unit]);
     fio_ufile[unit] = 0;
     fio_uend[unit] = -1;
-    if (del && fio_ufname[unit][0]) remove(fio_ufname[unit]);
-    fio_ufname[unit][0] = 0;
+    if (del && fio_unamep[unit]) remove(fio_uname(unit));
+    fio_set_uname(unit, "");
 }
 int f77_close(int unit, const char *status, int slen) { FIO_STMT(fio_xclose(unit, status, slen)); }
 
@@ -4170,7 +4186,7 @@ int f77_inquire(int unit, const char *file, int flen) {
         f = fopen(nm, "r");
         if (f) { inq_exist = 1; fclose(f); }
         for (i = 1; i < FIO_MAXUNIT; i++) {
-            if (fio_ufile[i] && strcmp(fio_ufname[i], nm) == 0) { inq_opened = 1; inq_unit = i; break; }
+            if (fio_ufile[i] && strcmp(fio_uname(i), nm) == 0) { inq_opened = 1; inq_unit = i; break; }
         }
         if (inq_opened) { unit = inq_unit; }
         else return 0;
@@ -4186,7 +4202,7 @@ int f77_inquire(int unit, const char *file, int flen) {
         }
         if (!fio_ufile[unit]) { inq_opened = 0; return 0; }
         inq_opened = 1;
-        strcpy(inq_name, fio_ufname[unit]);
+        strcpy(inq_name, fio_uname(unit));
         inq_named = inq_name[0] != 0;
     }
     inq_direct = fio_udirect[unit];
