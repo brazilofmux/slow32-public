@@ -4946,6 +4946,7 @@ begin
    else n := enter(cvar);
    syms[n].typ := pars[p].typ;
    syms[n].isvarpar := pars[p].isvar or typs[pars[p].typ].cf;
+   syms[n].isconstpar := pars[p].isconst;
    syms[n].isparam := true;
    syms[n].adr := pars[p].slot;
    pars[p].sym := n;
@@ -5177,6 +5178,46 @@ begin
       end
 end;
 
+{ Turbo: the heading of routine s, written again in full at its body,
+  must be the one before: the same names, kinds and types.  It is read
+  in a scope of its own and dropped }
+procedure samehead(s: integer; isfunc: boolean);
+var
+   par, npar, nw, typ, top, pooltp, i, k, a, b: integer;
+   same: boolean;
+begin
+   par := syms[s].par;
+   npar := syms[s].npar;
+   nw := syms[s].nw;
+   typ := syms[s].typ;
+   top := partop;
+   pooltp := parpooltop;
+   openscope;
+   selftyp := syms[s].objt;
+   formals(s, isfunc);
+   closescope;
+   same := congruent(par, npar, syms[s].par, syms[s].npar);
+   if isfunc and (syms[s].typ <> typ) then same := false;
+   for i := 0 to npar - 1 do
+      if same then begin
+         a := par + i;
+         b := syms[s].par + i;
+         if pars[a].len <> pars[b].len then same := false
+         else
+            for k := 0 to pars[a].len - 1 do
+               if parpool[pars[a].name + k] <>
+                  parpool[pars[b].name + k] then same := false;
+         if pars[a].isconst <> pars[b].isconst then same := false
+      end;
+   if not same then error(127);
+   syms[s].par := par;
+   syms[s].npar := npar;
+   syms[s].nw := nw;
+   syms[s].typ := typ;
+   partop := top;
+   parpooltop := pooltp
+end;
+
 procedure procdecl(isfunc: boolean);
 var
    s, i, f: integer;
@@ -5214,16 +5255,7 @@ begin
    getsym;
    openscope;
    level := level + 1;
-   if body and turbo then begin
-      { Turbo: a routine's heading may be written again in full }
-      i := 0;
-      while (sy <> ssemicolon) or (i > 0) do begin
-         if sy = slparen then i := i + 1;
-         if sy = srparen then i := i - 1;
-         if sy = seof then error(1);
-         getsym
-      end
-   end;
+   if body and turbo and (sy <> ssemicolon) then samehead(s, isfunc);
    if body then begin
       if (sy = slparen) or (sy = scolon) then error(55);
       for i := 0 to syms[s].npar - 1 do reenter(syms[s].par + i);

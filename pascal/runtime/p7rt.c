@@ -707,7 +707,7 @@ void p7_fname(p7file *f, const char *s, int n)
     memcpy(fnames[k], s, (size_t)n);
     fnames[k][n] = 0;
     fnowner[k] = f;
-   f->arg = -(k + 1);
+    f->arg = -(k + 1);
 }
 
 static void forget(p7file *f)

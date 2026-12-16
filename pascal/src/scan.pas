@@ -142,7 +142,8 @@ begin
   123: write(output, 'the PC''s, not supported here');
   124: write(output, 'Fail outside a constructor');
   125: write(output, 'units use each other');
-  126: write(output, 'program parameter not declared as a variable')
+  126: write(output, 'program parameter not declared as a variable');
+  127: write(output, 'heading does not match the one before')
    end
 end;
 
