@@ -1562,6 +1562,7 @@ static void f77_use_chk(int s);
 static int f77_alloc_count(int s);
 static int f77_aa_pack(int s);
 static int f77_nelem_v(int s);
+static int f77_mul_size(int a, int b);
 static int f77_find_func(char *nm);
 static int f77_transfer_expr(int nm_at);
 static int f77_actual_addr(void);
@@ -6226,6 +6227,19 @@ static void f77_opnd_take(int addr, int *x) {
     ex_hi = -1;
     x[0] = f77_load_at(addr, x[1]);
     x[2] = ex_hi;
+}
+
+/* a*b, for the size of storage asked for: the largest INTEGER when the
+ * product is larger, so that there is none of it to be had.  (A(N,N) with
+ * N = 65536 took 0 bytes, and ALLOCATE succeeded.) */
+static int f77_mul_size(int a, int b) {
+    int args[2]; int ca; int cb;
+    ca = -1; cb = -1;
+    if (f77_hconst(a, &ca) && ca == 1) return b;
+    if (f77_hconst(b, &cb) && cb == 1) return a;
+    if (ca >= 0 && cb >= 0) return f77_iconst(cb == 0 || ca <= 2147483647 / cb ? ca * cb : 2147483647);
+    args[0] = a; args[1] = b;
+    return f77_call_i("f77_mul_size", 2, args);
 }
 
 /* n bytes of the heap for a statement's own use, and given back. */
@@ -11459,7 +11473,7 @@ static int f77_nelem_v(int s) {
         int e;
         e = f77_sextv[s][k] >= 0 ? f77_sextv[s][k] : f77_iconst(f77_sext[s][k]);
         e = f77_select(hi_emit(HI_SGT, TY_INT, e, f77_iconst(0), 0, NULL), e, f77_iconst(0));
-        n = hi_emit(HI_MUL, TY_INT, n, e, 0, NULL);
+        n = f77_mul_size(n, e);
     }
     return n;
 }
@@ -11794,8 +11808,7 @@ static void f77_layout_static(void) {
             f77_error("an automatic object cannot be in COMMON, SAVEd, initialized, or in an EQUIVALENCE");
             return;
         }
-        n = hi_emit(HI_MUL, TY_INT, f77_sty[s] == TY_CHAR && f77_slen[s] < 0 ? f77_slenv[s] : f77_iconst(f77_esize(s)),
-                    f77_nelem_v(s), 0, NULL);
+        n = f77_mul_size(f77_nelem_v(s), f77_sty[s] == TY_CHAR && f77_slen[s] < 0 ? f77_slenv[s] : f77_iconst(f77_esize(s)));
         args[0] = f77_iconst(0); args[1] = n; args[2] = f77_iconst(0);
         f77_sval[s] = f77_call_i("f77_allocate", 3, args);
     }
@@ -12379,12 +12392,12 @@ static void f77_stmt_allocate(int skip, int alloc) {
                 n = f77_iconst(1);
                 for (k = 0; k < f77_srank[s]; k++) {
                     st[k] = n;
-                    n = hi_emit(HI_MUL, TY_INT, n, ext[i][k], 0, NULL);
+                    n = f77_mul_size(n, ext[i][k]);
                 }
                 /* an ALLOCATABLE component already allocated is refused
                  * (or, under STAT=, left as it was) */
                 args[0] = f77_scalc[s] ? cur : f77_iconst(0);
-                args[1] = hi_emit(HI_MUL, TY_INT, n, f77_iconst(f77_esize(s)), 0, NULL);
+                args[1] = f77_mul_size(n, f77_iconst(f77_esize(s)));
                 args[2] = statp >= 0 ? statp : f77_iconst(0);
                 r = f77_call_i("f77_allocate", 3, args);
                 if (f77_scalc[s]) n = hi_emit(HI_MUL, TY_INT, n, hi_emit(HI_SNE, TY_INT, r, cur, 0, NULL), 0, NULL);
@@ -12423,8 +12436,8 @@ static void f77_stmt_allocate(int skip, int alloc) {
             int n;
             int changed;
             n = ext[i][0];
-            for (k = 1; k < f77_srank[s]; k++) n = hi_emit(HI_MUL, TY_INT, n, ext[i][k], 0, NULL);
-            args[1] = hi_emit(HI_MUL, TY_INT, n, f77_iconst(f77_esize(s)), 0, NULL);
+            for (k = 1; k < f77_srank[s]; k++) n = f77_mul_size(n, ext[i][k]);
+            args[1] = f77_mul_size(n, f77_iconst(f77_esize(s)));
             args[2] = statp >= 0 ? statp : f77_iconst(0);
             r = f77_call_i("f77_allocate", 3, args);
             changed = hi_emit(HI_SNE, TY_INT, r, cur, 0, NULL);
@@ -14456,9 +14469,9 @@ static int f77_run_desc(int base, int r, int *ext, int step) {
 static int f77_temp_array(int ty, int log, int nar, int esz, int r, int *ext) {
     int n; int k; int base; int args[3];
     n = f77_iconst(1);
-    for (k = 0; k < r; k++) n = hi_emit(HI_MUL, TY_INT, n, ext[k], 0, NULL);
+    for (k = 0; k < r; k++) n = f77_mul_size(n, ext[k]);
     args[0] = f77_iconst(0);
-    args[1] = hi_emit(HI_MUL, TY_INT, n, f77_iconst(esz), 0, NULL);
+    args[1] = f77_mul_size(n, f77_iconst(esz));
     args[2] = f77_iconst(0);
     base = f77_call_i("f77_allocate", 3, args);
     f77_tfree_push(base);
@@ -14483,9 +14496,9 @@ static void f77_char_like(int dst, int src) {
 static int f77_temp_like(int src, int r, int *ext) {
     int n; int k; int base; int args[3]; int h;
     n = f77_iconst(1);
-    for (k = 0; k < r; k++) n = hi_emit(HI_MUL, TY_INT, n, ext[k], 0, NULL);
+    for (k = 0; k < r; k++) n = f77_mul_size(n, ext[k]);
     args[0] = f77_iconst(0);
-    args[1] = hi_emit(HI_MUL, TY_INT, n, f77_esize_v(src), 0, NULL);
+    args[1] = f77_mul_size(n, f77_esize_v(src));
     args[2] = f77_iconst(0);
     base = f77_call_i("f77_allocate", 3, args);
     f77_tfree_push(base);
@@ -14534,9 +14547,9 @@ static void f77_copy_elem(int r, int dst, int h, int src) {
 static int f77_temp_char(int len, int clen, int r, int *ext) {
     int n; int k; int base; int args[3]; int h;
     n = f77_iconst(1);
-    for (k = 0; k < r; k++) n = hi_emit(HI_MUL, TY_INT, n, ext[k], 0, NULL);
+    for (k = 0; k < r; k++) n = f77_mul_size(n, ext[k]);
     args[0] = f77_iconst(0);
-    args[1] = hi_emit(HI_MUL, TY_INT, n, len, 0, NULL);
+    args[1] = f77_mul_size(n, len);
     args[2] = f77_iconst(0);
     base = f77_call_i("f77_allocate", 3, args);
     f77_tfree_push(base);

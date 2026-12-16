@@ -148,6 +148,20 @@ void f77_io_flags(int f) { fio_flags_next = f; }
         fio_in_guard = 0; \
     } while (0)
 
+/* The program stops: the output so far, the message, exit status 2. */
+static void f77_vdie(const char *fmt, va_list ap) {
+    fflush(stdout);
+    fprintf(stderr, "f77: ");
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+    exit(2);
+}
+static void f77_die(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    f77_vdie(fmt, ap);
+}
+
 static int fio_catch(int st) { return fio_flags & (st == 1 ? 5 : 6); }
 static void fio_die(int st, const char *fmt, ...) {
     if (fio_catch(st)) {
@@ -156,14 +170,9 @@ static void fio_die(int st, const char *fmt, ...) {
     }
     {
         va_list ap;
-        fflush(stdout);
         va_start(ap, fmt);
-        fprintf(stderr, "f77: ");
-        vfprintf(stderr, fmt, ap);
-        fputc('\n', stderr);
-        va_end(ap);
+        f77_vdie(fmt, ap);
     }
-    exit(2);
 }
 
 /* A buffer of at least n bytes: the first one is static, for the many
@@ -1128,8 +1137,7 @@ static int fio_rd_single;
 static void fio_enter(void) {
     if (fio_busy) {
         fflush(stdout);
-        fprintf(stderr, "f77: an I/O statement in a function referenced in another's I/O list\n");
-        exit(2);
+        f77_die("an I/O statement in a function referenced in another's I/O list");
     }
     fio_busy = 1;
     fio_init_units();
@@ -1874,7 +1882,7 @@ static void al_add(void *p) {
         int n = al_cap, k;
         al_cap = al_cap ? al_cap * 2 : 64;
         al_set = calloc((size_t)al_cap, sizeof *al_set);
-        if (!al_set) { fprintf(stderr, "f77: ALLOCATE: out of memory\n"); exit(2); }
+        if (!al_set) { f77_die("ALLOCATE: out of memory"); }
         al_used = 0;
         for (k = 0; k < n; k++) if (old[k] && old[k] != AL_GONE) al_add(old[k]);
         free(old);
@@ -1893,19 +1901,24 @@ static int al_del(void *p) {
     return 0;
 }
 
+/* a*b, or the largest int when that is more (f77_mul_size, compiler). */
+int f77_mul_size(int a, int b) {
+    long long n = (long long)a * b;
+    return n > 2147483647 ? 2147483647 : (int)n;
+}
+
 void *f77_allocate(void *cur, int bytes, int *stat) {
     void *p;
     if (stat && *stat) return cur;
     if (cur) {
         if (stat) { *stat = 5014; return cur; }
-        fprintf(stderr, "f77: ALLOCATE of an array already allocated\n");
-        exit(2);
+        f77_die("ALLOCATE of an array already allocated");
     }
     p = malloc(bytes > 0 ? (size_t)bytes : 1);
     if (!p) {
         if (stat) { *stat = 5014; return 0; }
-        fprintf(stderr, "f77: ALLOCATE: out of memory (%d bytes)\n", bytes);
-        exit(2);
+        if (bytes == 2147483647) f77_die("ALLOCATE: out of memory (2 GB or more)");
+        f77_die("ALLOCATE: out of memory (%d bytes)", bytes);
     }
     al_add(p);
     return p;
@@ -1915,13 +1928,11 @@ void *f77_deallocate(void *cur, int *stat) {
     if (stat && *stat) return cur;
     if (!cur) {
         if (stat) { *stat = 1; return 0; }
-        fprintf(stderr, "f77: DEALLOCATE of an array not allocated\n");
-        exit(2);
+        f77_die("DEALLOCATE of an array not allocated");
     }
     if (!al_del(cur)) {
         if (stat) { *stat = 2; return cur; }
-        fprintf(stderr, "f77: DEALLOCATE of a POINTER whose target ALLOCATE did not make\n");
-        exit(2);
+        f77_die("DEALLOCATE of a POINTER whose target ALLOCATE did not make");
     }
     free(cur);
     return 0;
@@ -1931,8 +1942,7 @@ void *f77_deallocate(void *cur, int *stat) {
  * allocated (f77_need_allocated in the compiler has the rest). */
 void f77_need_allocated(void *cur, const char *name, int n) {
     if (cur) return;
-    fprintf(stderr, "f77: %.*s is not allocated: Fortran 95 does not allocate an array by assigning to it (Fortran 2003 does)\n", n, name);
-    exit(2);
+    f77_die("%.*s is not allocated: Fortran 95 does not allocate an array by assigning to it (Fortran 2003 does)", n, name);
 }
 
 /* A subprogram's allocated, unSAVEd ALLOCATABLE arrays at its RETURN
@@ -1971,7 +1981,7 @@ void f77_dta_dup(int *d, int rank, int esize) {
     if (!d[0]) return;
     for (k = 0; k < rank; k++) n *= d[1 + 2 * k] > 0 ? d[1 + 2 * k] : 0;
     q = (char *)malloc(n * esize > 0 ? (size_t)n * esize : 1);
-    if (!q) { fprintf(stderr, "f77: out of memory copying an ALLOCATABLE component\n"); exit(2); }
+    if (!q) { f77_die("out of memory copying an ALLOCATABLE component"); }
     al_add(q);
     {
         /* its elements in array element order, by its strides */
@@ -2037,8 +2047,7 @@ void *f77_as_pack(const int *d, int rank, int esz) {
     for (k = 0; k < rank; k++) n *= d[1 + 2 * k];
     run = malloc(n * esz > 0 ? (size_t)(n * esz) : 1);
     if (!run) {
-        fprintf(stderr, "f77: out of memory for an array argument (%d bytes)\n", n * esz);
-        exit(2);
+        f77_die("out of memory for an array argument (%d bytes)", n * esz);
     }
     f77_as_walk(d, rank, esz, run, 1);
     return run;
@@ -2052,7 +2061,7 @@ void *f77_as_pack(const int *d, int rank, int esz) {
  * frees the rest. */
 typedef struct { char *p; int n; int cap; int esz; } f77_vec;
 
-static void f77_vec_oom(void) { fprintf(stderr, "f77: out of memory for an array constructor\n"); exit(2); }
+static void f77_vec_oom(void) { f77_die("out of memory for an array constructor"); }
 
 void *f77_vec_new(void) {
     f77_vec *v = malloc(sizeof *v);
@@ -2119,7 +2128,7 @@ double f77_scale(double x, int i, int isd) {
     return isd ? ldexp(x, i) : (double)ldexpf((float)x, i);
 }
 double f77_nearest(double x, double s, int isd) {
-    if (s == 0.0) { fprintf(stderr, "f77: NEAREST with S = 0\n"); exit(2); }
+    if (s == 0.0) { f77_die("NEAREST with S = 0"); }
     if (isd) return nextafter(x, s > 0.0 ? HUGE_VAL : -HUGE_VAL);
     return (double)nextafterf((float)x, s > 0.0 ? HUGE_VALF : -HUGE_VALF);
 }
@@ -2138,7 +2147,7 @@ double f77_rrspacing(double x, int isd) {
 /* MODULO (13.13.68): A - FLOOR(A/P)*P, the sign of P's */
 int f77_modulo_i(int a, int p) {
     int r;
-    if (p == 0) { fprintf(stderr, "f77: MODULO with P = 0\n"); exit(2); }
+    if (p == 0) { f77_die("MODULO with P = 0"); }
     r = a % p;
     if (r != 0 && ((r < 0) != (p < 0))) r += p;
     return r;
@@ -2228,14 +2237,14 @@ static double f77_rng_d(void) {
 /* ... their array arguments by descriptor (base, extent, stride) */
 void f77_random_seed_d(int *size, int *pd, int *gd) {
     int k; int put[4]; int get[4];
-    if ((pd && pd[1] < 4) || (gd && gd[1] < 4)) { fprintf(stderr, "f77: RANDOM_SEED's PUT and GET have 4 elements at least\n"); exit(2); }
+    if ((pd && pd[1] < 4) || (gd && gd[1] < 4)) { f77_die("RANDOM_SEED's PUT and GET have 4 elements at least"); }
     if (pd) for (k = 0; k < 4; k++) put[k] = ((int *)pd[0])[k * pd[2]];
     f77_random_seed(size, pd ? put : 0, gd ? get : 0);
     if (gd) for (k = 0; k < 4; k++) ((int *)gd[0])[k * gd[2]] = get[k];
 }
 void f77_date_and_time_d(char *d, int dl, char *t, int tl, char *z, int zl, int *vd) {
     int v[8]; int k;
-    if (vd && vd[1] < 8) { fprintf(stderr, "f77: DATE_AND_TIME's VALUES has 8 elements at least\n"); exit(2); }
+    if (vd && vd[1] < 8) { f77_die("DATE_AND_TIME's VALUES has 8 elements at least"); }
     f77_date_and_time(d, dl, t, tl, z, zl, vd ? v : 0);
     if (vd) for (k = 0; k < 8; k++) ((int *)vd[0])[k * vd[2]] = v[k];
 }
@@ -2398,58 +2407,70 @@ int f77_strcmp(const char *a, int la, const char *b, int lb) {
     return 0;
 }
 
-/* a // b when a length is not known at compile time: the result goes
- * into a scratch ring and is consumed by the statement that built it
- * (an assignment, comparison or argument), so a 64 KB ring outlives
- * every live result in practice; a chain longer than that wraps. */
-#define FIO_CATRING 65536
-static char fio_catring[FIO_CATRING];
-static int  fio_catpos;
+/* CHARACTER values whose length is known only at run time -- a // b,
+ * REPEAT, ADJUSTL and ADJUSTR, the copy CALL P(TRIM(S)) passes.  Each
+ * has a block of its own, known by the frame and the place in the code
+ * it was asked for from.  A statement evaluates each such place once, so
+ * a place that asks again is done with its last block; and a frame below
+ * the one asking has returned, and its blocks go.  The list is in order
+ * of frames, the deepest first.
+ *
+ * (They were in a ring of 64 KB.  A function that made many of them
+ * while an earlier one of the statement waited -- TRIM(A)//F(N) -- wrote
+ * over it, and so did two of more than half the ring's size: wrong
+ * characters and no message.) */
+typedef struct fio_blk { struct fio_blk *next; char *frame; void *site; int cap; } fio_blk;
+static fio_blk *fio_blks;
+int f77_mul_size(int a, int b);
+#define FIO_HERE (char *)__builtin_frame_address(0), __builtin_return_address(0)
+static char *f77_block(int n, char *frame, void *site) {
+    fio_blk *b;
+    fio_blk **at;
+    if (n < 0) n = 0;
+    while ((b = fio_blks) != 0 && b->frame < frame) { fio_blks = b->next; free(b); }
+    for (at = &fio_blks; (b = *at) != 0 && b->frame == frame; at = &b->next)
+        if (b->site == site) {
+            *at = b->next;
+            if (b->cap < n) { free(b); b = 0; }
+            break;
+        }
+    if (!b || b->frame != frame || b->site != site) {
+        int cap = n < 48 ? 48 : n;
+        b = malloc(sizeof *b + (size_t)cap);
+        if (!b) f77_die("out of memory for a CHARACTER value of %d bytes", n);
+        b->frame = frame; b->site = site; b->cap = cap;
+    }
+    b->next = fio_blks;
+    fio_blks = b;
+    return (char *)(b + 1);
+}
 char *f77_cat(const char *a, int la, const char *b, int lb) {
     char *r;
-    int n = (la > 0 ? la : 0) + (lb > 0 ? lb : 0);
-    if (n > FIO_CATRING) {
-        fprintf(stderr, "f77: concatenation result of %d bytes is too long\n", n);
-        exit(2);
-    }
-    if (fio_catpos + n > FIO_CATRING) fio_catpos = 0;
-    r = fio_catring + fio_catpos;
-    fio_catpos += (n + 3) & ~3;
-    if (la > 0) memmove(r, a, (size_t)la);
-    if (lb > 0) memmove(r + (la > 0 ? la : 0), b, (size_t)lb);
+    if (la < 0) la = 0;
+    if (lb < 0) lb = 0;
+    r = f77_block(la + lb, FIO_HERE);
+    memcpy(r, a, (size_t)la);
+    memcpy(r + la, b, (size_t)lb);
     return r;
 }
 
-/* A result of n bytes in the scratch ring (as f77_cat's). */
-static char *f77_ring(int n) {
-    char *r;
-    if (n > FIO_CATRING) {
-        fprintf(stderr, "f77: a CHARACTER result of %d bytes is too long\n", n);
-        exit(2);
-    }
-    if (fio_catpos + n > FIO_CATRING) fio_catpos = 0;
-    r = fio_catring + fio_catpos;
-    fio_catpos += (n + 3) & ~3;
-    return r;
-}
-
-/* REPEAT (Fortran 90): n copies of s, in the ring. */
+/* REPEAT (Fortran 90): n copies of s. */
 char *f77_repeat(const char *s, int ls, int n) {
     char *r;
     int i;
-    if (n < 0) { fprintf(stderr, "f77: REPEAT with NCOPIES %d, less than 0\n", n); exit(2); }
+    if (n < 0) { f77_die("REPEAT with NCOPIES %d, less than 0", n); }
     if (ls < 0) ls = 0;
-    r = f77_ring(ls * n);
-    for (i = 0; i < n; i++) memmove(r + i * ls, s, (size_t)ls);
+    r = f77_block(f77_mul_size(ls, n), FIO_HERE);
+    for (i = 0; i < n && ls > 0; i++) memmove(r + i * ls, s, (size_t)ls);
     return r;
 }
 
 /* ADJUSTL and ADJUSTR (Fortran 90): s with its leading (trailing)
- * blanks moved to the other end, in the ring. */
+ * blanks moved to the other end. */
 char *f77_adjust(const char *s, int n, int right) {
     char *r;
     int a; int b;
-    r = f77_ring(n);
+    r = f77_block(n, FIO_HERE);
     a = 0;
     b = n;
     if (right) { while (b > 0 && s[b - 1] == ' ') b--; memset(r, ' ', (size_t)(n - b)); memmove(r + n - b, s, (size_t)b); }
@@ -3429,7 +3450,7 @@ static void nml_text_add(const char *s, int n) {
         char *t;
         while (cap < nml_tlen + n + 2) cap *= 2;
         t = (char *)realloc(nml_text, (size_t)cap);
-        if (!t) { fprintf(stderr, "f77: out of storage for a NAMELIST\n"); exit(2); }
+        if (!t) { f77_die("out of storage for a NAMELIST"); }
         nml_text = t;
         nml_tcap = cap;
     }
@@ -3451,7 +3472,7 @@ static void nml_need_val(void) {
     if (nml_nval < nml_cval) return;
     nml_cval = nml_cval ? nml_cval * 2 : 64;
     t = (struct nml_val *)realloc(nml_val, sizeof *nml_val * (size_t)nml_cval);
-    if (!t) { fprintf(stderr, "f77: out of storage for a NAMELIST\n"); exit(2); }
+    if (!t) { f77_die("out of storage for a NAMELIST"); }
     nml_val = t;
 }
 
@@ -3460,7 +3481,7 @@ static void nml_need_asg(void) {
     if (nml_nasg < nml_casg) return;
     nml_casg = nml_casg ? nml_casg * 2 : 16;
     t = (struct nml_asg *)realloc(nml_asg, sizeof *nml_asg * (size_t)nml_casg);
-    if (!t) { fprintf(stderr, "f77: out of storage for a NAMELIST\n"); exit(2); }
+    if (!t) { f77_die("out of storage for a NAMELIST"); }
     nml_asg = t;
 }
 
@@ -3614,7 +3635,7 @@ static int nml_read_group(void) {
         n = fio_rlen + 1;                            /* the whole record, a blank after it */
         free(rec);
         rec = (char *)malloc((size_t)n + 4);
-        if (!rec) { fprintf(stderr, "f77: out of storage for a NAMELIST\n"); exit(2); }
+        if (!rec) { f77_die("out of storage for a NAMELIST"); }
         f77_rd_s(rec, n);
         r = f77_rd_end();
         if (r) { free(rec); return r; }
@@ -3846,8 +3867,7 @@ int f77_nml_end(void) {
             }
     }
     if (nml_status == 2 && !(nml_flags & 6)) {
-        fprintf(stderr, "f77: NAMELIST &%s on unit %d: %s\n", nml_grp, nml_unit, nml_err);
-        exit(2);
+        f77_die("NAMELIST &%s on unit %d: %s", nml_grp, nml_unit, nml_err);
     }
     return nml_status;
 }

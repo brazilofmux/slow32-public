@@ -1195,6 +1195,30 @@ f77_zabs:                               # @f77_zabs
 .Lfunc_end16:
 	.size	f77_zabs, .Lfunc_end16-f77_zabs
                                         # -- End function
+	.globl	f77_mul_size                    # -- Begin function f77_mul_size
+	.p2align	2
+	.type	f77_mul_size,@function
+f77_mul_size:                           # @f77_mul_size
+# %bb.0:
+	mul r1, r4, r3
+	mulh r3, r4, r3
+	addi r4, r0, 0
+	slt r5, r3, r4
+	lui r6, 524288
+	addi r6, r6, -1
+	sltu r7, r1, r6
+	xor r7, r7, r5
+	seq r3, r3, r4
+	and r3, r7, r3
+	xor r3, r5, r3
+	sub r3, r0, r3
+	xor r1, r1, r6
+	and r1, r1, r3
+	xor r1, r1, r6
+	jalr r0, r31, 0
+.Lfunc_end17:
+	.size	f77_mul_size, .Lfunc_end17-f77_mul_size
+                                        # -- End function
 	.globl	f77_allocate                    # -- Begin function f77_allocate
 	.p2align	2
 	.type	f77_allocate,@function
@@ -1204,20 +1228,20 @@ f77_allocate:                           # @f77_allocate
 	stw sp+0, lr
 	stw sp+8, r11
 	stw sp+4, r12
-	beq r5, r0, .LBB17_2
-.LBB17_1:
+	beq r5, r0, .LBB18_2
+.LBB18_1:
 	ldw r1, r5+0
-	bne r1, r0, .LBB17_9
-.LBB17_2:
-	beq r3, r0, .LBB17_5
-.LBB17_3:
-	beq r5, r0, .LBB17_10
-.LBB17_4:
+	bne r1, r0, .LBB18_9
+.LBB18_2:
+	beq r3, r0, .LBB18_5
+.LBB18_3:
+	beq r5, r0, .LBB18_10
+.LBB18_4:
 	lui r1, 1
 	addi r1, r1, 918
 	stw r5+0, r1
-	jal r0, .LBB17_9
-.LBB17_5:
+	jal r0, .LBB18_9
+.LBB18_5:
 	add r12, r5, r0
 	addi r1, r0, 1
 	sgt r1, r4, r1
@@ -1227,45 +1251,85 @@ f77_allocate:                           # @f77_allocate
 	and r1, r3, r1
 	xori r3, r1, 1
 	jal r31, malloc
-	beq r1, r0, .LBB17_7
-.LBB17_6:
+	beq r1, r0, .LBB18_7
+.LBB18_6:
 	add r3, r1, r0
 	add r11, r1, r0
 	jal r31, al_add
 	add r3, r11, r0
-	jal r0, .LBB17_9
-.LBB17_7:
-	beq r12, r0, .LBB17_12
-.LBB17_8:
+	jal r0, .LBB18_9
+.LBB18_7:
+	beq r12, r0, .LBB18_11
+.LBB18_8:
 	lui r1, 1
 	addi r1, r1, 918
 	stw r12+0, r1
 	add r3, r0, r0
-.LBB17_9:
+.LBB18_9:
 	add r1, r3, r0
 	ldw r12, sp+4
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
 	jalr r0, r31, 0
-.LBB17_10:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str)
-	addi r4, r4, %lo(.L.str)
-.LBB17_11:
+.LBB18_10:
+	lui r3, %hi(.L.str)
+	addi r3, r3, %lo(.L.str)
+	jal r31, f77_die
+.LBB18_11:
+	lui r1, 524288
+	addi r1, r1, -1
+	bne r11, r1, .LBB18_13
+.LBB18_12:
+	lui r3, %hi(.L.str.1)
+	addi r3, r3, %lo(.L.str.1)
+	jal r31, f77_die
+.LBB18_13:
+	lui r3, %hi(.L.str.2)
+	addi r3, r3, %lo(.L.str.2)
+	add r4, r11, r0
+	jal r31, f77_die
+.Lfunc_end18:
+	.size	f77_allocate, .Lfunc_end18-f77_allocate
+                                        # -- End function
+	.p2align	2                               # -- Begin function f77_die
+	.type	f77_die,@function
+f77_die:                                # @f77_die
+# %bb.0:
+	addi sp, sp, -48
+	stw sp+0, lr
+	stw sp+16, r11
+	stw sp+12, r12
+	stw sp+8, r13
+	add r11, r3, r0
+	stw sp+44, r10
+	stw sp+40, r9
+	stw sp+36, r8
+	stw sp+32, r7
+	stw sp+28, r6
+	stw sp+24, r5
+	stw sp+20, r4
+	addi r12, sp, 20
+	stw sp+4, r12
+	lui r1, %hi(stdout)
+	ldw r3, r1+%lo(stdout)
+	jal r31, fflush
+	lui r13, %hi(stderr)
+	ldw r3, r13+%lo(stderr)
+	lui r4, %hi(.L.str.50)
+	addi r4, r4, %lo(.L.str.50)
 	jal r31, fprintf
+	ldw r3, r13+%lo(stderr)
+	add r4, r11, r0
+	add r5, r12, r0
+	jal r31, vfprintf
+	ldw r4, r13+%lo(stderr)
+	addi r3, r0, 10
+	jal r31, fputc
 	addi r3, r0, 2
 	jal r31, exit
-.LBB17_12:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.1)
-	addi r4, r4, %lo(.L.str.1)
-	add r5, r11, r0
-	jal r0, .LBB17_11
-.Lfunc_end17:
-	.size	f77_allocate, .Lfunc_end17-f77_allocate
+.Lfunc_end19:
+	.size	f77_die, .Lfunc_end19-f77_die
                                         # -- End function
 	.p2align	2                               # -- Begin function al_add
 	.type	al_add,@function
@@ -1289,8 +1353,8 @@ al_add:                                 # @al_add
 	lui r14, %hi(al_cap)
 	ldw r16, r14+%lo(al_cap)
 	lui r15, %hi(al_set)
-	ble r1, r16, .LBB18_8
-.LBB18_1:
+	ble r1, r16, .LBB20_8
+.LBB20_1:
 	ldw r12, r15+%lo(al_set)
 	addi r1, r0, 0
 	seq r1, r16, r1
@@ -1303,29 +1367,29 @@ al_add:                                 # @al_add
 	addi r4, r0, 4
 	jal r31, calloc
 	stw r15+%lo(al_set), r1
-	beq r1, r0, .LBB18_13
-.LBB18_2:
+	beq r1, r0, .LBB20_13
+.LBB20_2:
 	stw r13+%lo(al_used), r0
 	addi r1, r0, 1
-	blt r16, r1, .LBB18_7
-.LBB18_3:
+	blt r16, r1, .LBB20_7
+.LBB20_3:
 	addi r17, r0, 2
 	add r18, r12, r0
-	jal r0, .LBB18_5
-.LBB18_4:
+	jal r0, .LBB20_5
+.LBB20_4:
 	addi r16, r16, -1
 	addi r18, r18, 4
-	beq r16, r0, .LBB18_7
-.LBB18_5:
+	beq r16, r0, .LBB20_7
+.LBB20_5:
 	ldw r3, r18+0
-	bltu r3, r17, .LBB18_4
-.LBB18_6:
+	bltu r3, r17, .LBB20_4
+.LBB20_6:
 	jal r31, al_add
-	jal r0, .LBB18_4
-.LBB18_7:
+	jal r0, .LBB20_4
+.LBB20_7:
 	add r3, r12, r0
 	jal r31, free
-.LBB18_8:
+.LBB20_8:
 	srli r1, r11, 3
 	lui r3, 648056
 	addi r3, r3, -1615
@@ -1334,20 +1398,20 @@ al_add:                                 # @al_add
 	addi r3, r1, -1
 	ldw r4, r15+%lo(al_set)
 	addi r5, r0, 1
-.LBB18_9:
+.LBB20_9:
 	and r6, r6, r3
 	slli r1, r6, 2
 	add r1, r4, r1
 	ldw r7, r1+0
 	addi r6, r6, 1
-	bgtu r7, r5, .LBB18_9
-.LBB18_10:
-	bne r7, r0, .LBB18_12
-.LBB18_11:
+	bgtu r7, r5, .LBB20_9
+.LBB20_10:
+	bne r7, r0, .LBB20_12
+.LBB20_11:
 	ldw r3, r13+%lo(al_used)
 	addi r3, r3, 1
 	stw r13+%lo(al_used), r3
-.LBB18_12:
+.LBB20_12:
 	stw r1+0, r11
 	ldw r18, sp+4
 	ldw r17, sp+8
@@ -1360,16 +1424,12 @@ al_add:                                 # @al_add
 	ldw lr, sp+0
 	addi sp, sp, 36
 	jalr r0, r31, 0
-.LBB18_13:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.50)
-	addi r4, r4, %lo(.L.str.50)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end18:
-	.size	al_add, .Lfunc_end18-al_add
+.LBB20_13:
+	lui r3, %hi(.L.str.51)
+	addi r3, r3, %lo(.L.str.51)
+	jal r31, f77_die
+.Lfunc_end20:
+	.size	al_add, .Lfunc_end20-al_add
                                         # -- End function
 	.globl	f77_deallocate                  # -- Begin function f77_deallocate
 	.p2align	2
@@ -1378,17 +1438,17 @@ f77_deallocate:                         # @f77_deallocate
 # %bb.0:
 	addi sp, sp, -4
 	stw sp+0, lr
-	beq r4, r0, .LBB19_2
-.LBB19_1:
+	beq r4, r0, .LBB21_2
+.LBB21_1:
 	ldw r1, r4+0
-	bne r1, r0, .LBB19_14
-.LBB19_2:
-	beq r3, r0, .LBB19_11
-.LBB19_3:
+	bne r1, r0, .LBB21_14
+.LBB21_2:
+	beq r3, r0, .LBB21_11
+.LBB21_3:
 	lui r1, %hi(al_cap)
 	ldw r1, r1+%lo(al_cap)
-	beq r1, r0, .LBB19_9
-.LBB19_4:
+	beq r1, r0, .LBB21_9
+.LBB21_4:
 	srli r5, r3, 3
 	lui r6, 648056
 	addi r6, r6, -1615
@@ -1400,92 +1460,83 @@ f77_deallocate:                         # @f77_deallocate
 	slli r7, r6, 2
 	add r7, r5, r7
 	ldw r8, r7+0
-	beq r8, r0, .LBB19_9
-.LBB19_5:
-	beq r8, r3, .LBB19_8
-.LBB19_6:
+	beq r8, r0, .LBB21_9
+.LBB21_5:
+	beq r8, r3, .LBB21_8
+.LBB21_6:
 	addi r6, r6, 1
 	and r6, r6, r1
 	slli r7, r6, 2
 	add r7, r5, r7
 	ldw r8, r7+0
-	beq r8, r0, .LBB19_9
-.LBB19_7:
-	bne r8, r3, .LBB19_6
-.LBB19_8:
+	beq r8, r0, .LBB21_9
+.LBB21_7:
+	bne r8, r3, .LBB21_6
+.LBB21_8:
 	addi r1, r0, 1
 	stw r7+0, r1
 	jal r31, free
-	jal r0, .LBB19_13
-.LBB19_9:
-	beq r4, r0, .LBB19_15
-.LBB19_10:
+	jal r0, .LBB21_13
+.LBB21_9:
+	beq r4, r0, .LBB21_15
+.LBB21_10:
 	addi r1, r0, 2
 	stw r4+0, r1
-	jal r0, .LBB19_14
-.LBB19_11:
-	beq r4, r0, .LBB19_16
-.LBB19_12:
+	jal r0, .LBB21_14
+.LBB21_11:
+	beq r4, r0, .LBB21_16
+.LBB21_12:
 	addi r1, r0, 1
 	stw r4+0, r1
-.LBB19_13:
+.LBB21_13:
 	add r3, r0, r0
-.LBB19_14:
+.LBB21_14:
 	add r1, r3, r0
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.LBB19_15:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.3)
-	addi r4, r4, %lo(.L.str.3)
-	jal r0, .LBB19_17
-.LBB19_16:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.2)
-	addi r4, r4, %lo(.L.str.2)
-.LBB19_17:
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end19:
-	.size	f77_deallocate, .Lfunc_end19-f77_deallocate
+.LBB21_15:
+	lui r3, %hi(.L.str.4)
+	addi r3, r3, %lo(.L.str.4)
+	jal r31, f77_die
+.LBB21_16:
+	lui r3, %hi(.L.str.3)
+	addi r3, r3, %lo(.L.str.3)
+	jal r31, f77_die
+.Lfunc_end21:
+	.size	f77_deallocate, .Lfunc_end21-f77_deallocate
                                         # -- End function
 	.globl	f77_need_allocated              # -- Begin function f77_need_allocated
 	.p2align	2
 	.type	f77_need_allocated,@function
 f77_need_allocated:                     # @f77_need_allocated
 # %bb.0:
-	beq r3, r0, .LBB20_2
-.LBB20_1:
+	beq r3, r0, .LBB22_2
+.LBB22_1:
 	jalr r0, r31, 0
-.LBB20_2:
+.LBB22_2:
 	addi sp, sp, -4
 	stw sp+0, lr
-	add r6, r4, r0
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.4)
-	addi r4, r4, %lo(.L.str.4)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end20:
-	.size	f77_need_allocated, .Lfunc_end20-f77_need_allocated
+	lui r3, %hi(.L.str.5)
+	addi r3, r3, %lo(.L.str.5)
+	add r1, r4, r0
+	add r4, r5, r0
+	add r5, r1, r0
+	jal r31, f77_die
+.Lfunc_end22:
+	.size	f77_need_allocated, .Lfunc_end22-f77_need_allocated
                                         # -- End function
 	.globl	f77_dealloc_auto                # -- Begin function f77_dealloc_auto
 	.p2align	2
 	.type	f77_dealloc_auto,@function
 f77_dealloc_auto:                       # @f77_dealloc_auto
 # %bb.0:
-	beq r3, r0, .LBB21_8
-.LBB21_1:
+	beq r3, r0, .LBB23_8
+.LBB23_1:
 	lui r1, %hi(al_cap)
 	ldw r1, r1+%lo(al_cap)
-	beq r1, r0, .LBB21_7
-.LBB21_2:
+	beq r1, r0, .LBB23_7
+.LBB23_2:
 	srli r4, r3, 3
 	lui r5, 648056
 	addi r5, r5, -1615
@@ -1497,35 +1548,35 @@ f77_dealloc_auto:                       # @f77_dealloc_auto
 	slli r6, r5, 2
 	add r6, r4, r6
 	ldw r7, r6+0
-	beq r7, r0, .LBB21_7
-.LBB21_3:
-	beq r7, r3, .LBB21_6
-.LBB21_4:
+	beq r7, r0, .LBB23_7
+.LBB23_3:
+	beq r7, r3, .LBB23_6
+.LBB23_4:
 	addi r5, r5, 1
 	and r5, r5, r1
 	slli r6, r5, 2
 	add r6, r4, r6
 	ldw r7, r6+0
-	beq r7, r0, .LBB21_7
-.LBB21_5:
-	bne r7, r3, .LBB21_4
-.LBB21_6:
+	beq r7, r0, .LBB23_7
+.LBB23_5:
+	bne r7, r3, .LBB23_4
+.LBB23_6:
 	addi r1, r0, 1
 	stw r6+0, r1
-.LBB21_7:
+.LBB23_7:
 	jal r0, free
-.LBB21_8:
+.LBB23_8:
 	jalr r0, r31, 0
-.Lfunc_end21:
-	.size	f77_dealloc_auto, .Lfunc_end21-f77_dealloc_auto
+.Lfunc_end23:
+	.size	f77_dealloc_auto, .Lfunc_end23-f77_dealloc_auto
                                         # -- End function
 	.globl	f77_dfl_fill                    # -- Begin function f77_dfl_fill
 	.p2align	2
 	.type	f77_dfl_fill,@function
 f77_dfl_fill:                           # @f77_dfl_fill
 # %bb.0:
-	beq r3, r0, .LBB22_8
-.LBB22_1:
+	beq r3, r0, .LBB24_8
+.LBB24_1:
 	addi sp, sp, -20
 	stw sp+0, lr
 	stw sp+16, r11
@@ -1534,39 +1585,39 @@ f77_dfl_fill:                           # @f77_dfl_fill
 	stw sp+4, r14
 	add r11, r6, r0
 	addi r1, r0, 1
-	blt r6, r1, .LBB22_7
-.LBB22_2:
+	blt r6, r1, .LBB24_7
+.LBB24_2:
 	add r12, r5, r0
 	add r13, r4, r0
 	add r14, r3, r0
-	jal r0, .LBB22_5
-.LBB22_3:
+	jal r0, .LBB24_5
+.LBB24_3:
 	add r4, r0, r0
 	add r5, r12, r0
 	jal r31, memset
-.LBB22_4:
+.LBB24_4:
 	addi r11, r11, -1
 	add r14, r14, r12
-	beq r11, r0, .LBB22_7
-.LBB22_5:
+	beq r11, r0, .LBB24_7
+.LBB24_5:
 	add r3, r14, r0
-	beq r13, r0, .LBB22_3
-.LBB22_6:
+	beq r13, r0, .LBB24_3
+.LBB24_6:
 	add r4, r13, r0
 	add r5, r12, r0
 	jal r31, memcpy
-	jal r0, .LBB22_4
-.LBB22_7:
+	jal r0, .LBB24_4
+.LBB24_7:
 	ldw r14, sp+4
 	ldw r13, sp+8
 	ldw r12, sp+12
 	ldw r11, sp+16
 	ldw lr, sp+0
 	addi sp, sp, 20
-.LBB22_8:
+.LBB24_8:
 	jalr r0, r31, 0
-.Lfunc_end22:
-	.size	f77_dfl_fill, .Lfunc_end22-f77_dfl_fill
+.Lfunc_end24:
+	.size	f77_dfl_fill, .Lfunc_end24-f77_dfl_fill
                                         # -- End function
 	.globl	f77_dta_free                    # -- Begin function f77_dta_free
 	.p2align	2
@@ -1585,8 +1636,8 @@ f77_dta_free:                           # @f77_dta_free
 	stw sp+8, r18
 	stw sp+4, r19
 	addi r14, r0, 1
-	blt r4, r14, .LBB23_11
-.LBB23_1:
+	blt r4, r14, .LBB25_11
+.LBB25_1:
 	add r11, r5, r0
 	add r12, r4, r0
 	add r13, r3, r0
@@ -1595,25 +1646,25 @@ f77_dta_free:                           # @f77_dta_free
 	addi r16, r1, -1615
 	lui r17, %hi(al_set)
 	add r18, r0, r0
-	jal r0, .LBB23_5
-.LBB23_2:
+	jal r0, .LBB25_5
+.LBB25_2:
 	stw r6+0, r14
-.LBB23_3:
+.LBB25_3:
 	ldw r3, r19+0
 	jal r31, free
 	stw r19+0, r0
-.LBB23_4:
+.LBB25_4:
 	addi r18, r18, 1
-	beq r18, r12, .LBB23_11
-.LBB23_5:
+	beq r18, r12, .LBB25_11
+.LBB25_5:
 	mul r1, r18, r11
 	add r19, r13, r1
 	ldw r1, r19+0
-	beq r1, r0, .LBB23_4
-.LBB23_6:
+	beq r1, r0, .LBB25_4
+.LBB25_6:
 	ldw r3, r15+%lo(al_cap)
-	beq r3, r0, .LBB23_3
-.LBB23_7:
+	beq r3, r0, .LBB25_3
+.LBB25_7:
 	srli r4, r1, 3
 	mul r5, r4, r16
 	addi r3, r3, -1
@@ -1622,20 +1673,20 @@ f77_dta_free:                           # @f77_dta_free
 	slli r6, r5, 2
 	add r6, r4, r6
 	ldw r7, r6+0
-	beq r7, r0, .LBB23_3
-.LBB23_8:
-	beq r7, r1, .LBB23_2
-.LBB23_9:
+	beq r7, r0, .LBB25_3
+.LBB25_8:
+	beq r7, r1, .LBB25_2
+.LBB25_9:
 	addi r5, r5, 1
 	and r5, r5, r3
 	slli r6, r5, 2
 	add r6, r4, r6
 	ldw r7, r6+0
-	beq r7, r0, .LBB23_3
-.LBB23_10:
-	bne r7, r1, .LBB23_9
-	jal r0, .LBB23_2
-.LBB23_11:
+	beq r7, r0, .LBB25_3
+.LBB25_10:
+	bne r7, r1, .LBB25_9
+	jal r0, .LBB25_2
+.LBB25_11:
 	ldw r19, sp+4
 	ldw r18, sp+8
 	ldw r17, sp+12
@@ -1648,8 +1699,8 @@ f77_dta_free:                           # @f77_dta_free
 	ldw lr, sp+0
 	addi sp, sp, 40
 	jalr r0, r31, 0
-.Lfunc_end23:
-	.size	f77_dta_free, .Lfunc_end23-f77_dta_free
+.Lfunc_end25:
+	.size	f77_dta_free, .Lfunc_end25-f77_dta_free
                                         # -- End function
 	.globl	f77_dta_dup                     # -- Begin function f77_dta_dup
 	.p2align	2
@@ -1669,20 +1720,20 @@ f77_dta_dup:                            # @f77_dta_dup
 	stw sp+36, r19
 	stw sp+32, r20
 	ldw r1, r3+0
-	beq r1, r0, .LBB24_20
-.LBB24_1:
+	beq r1, r0, .LBB26_20
+.LBB26_1:
 	add r13, r5, r0
 	add r11, r4, r0
 	add r12, r3, r0
 	addi r1, r0, 1
 	add r15, r1, r0
-	blt r4, r1, .LBB24_4
-.LBB24_2:
+	blt r4, r1, .LBB26_4
+.LBB26_2:
 	addi r3, r12, 4
 	addi r15, r0, 1
 	addi r4, r0, 0
 	add r5, r11, r0
-.LBB24_3:
+.LBB26_3:
 	ldw r6, r3+0
 	sgt r7, r6, r4
 	mul r6, r6, r15
@@ -1690,8 +1741,8 @@ f77_dta_dup:                            # @f77_dta_dup
 	and r15, r6, r7
 	addi r5, r5, -1
 	addi r3, r3, 8
-	bne r5, r0, .LBB24_3
-.LBB24_4:
+	bne r5, r0, .LBB26_3
+.LBB26_4:
 	mul r3, r15, r13
 	xori r4, r3, 1
 	sgt r1, r3, r1
@@ -1699,8 +1750,8 @@ f77_dta_dup:                            # @f77_dta_dup
 	and r1, r4, r1
 	xori r3, r1, 1
 	jal r31, malloc
-	beq r1, r0, .LBB24_21
-.LBB24_5:
+	beq r1, r0, .LBB26_21
+.LBB26_5:
 	add r14, r1, r0
 	add r3, r1, r0
 	jal r31, al_add
@@ -1709,24 +1760,24 @@ f77_dta_dup:                            # @f77_dta_dup
 	add r4, r0, r0
 	jal r31, memset
 	addi r16, r0, 1
-	blt r15, r16, .LBB24_17
-.LBB24_6:
+	blt r15, r16, .LBB26_17
+.LBB26_6:
 	addi r17, r12, 8
 	addi r18, r12, 4
 	addi r19, r0, 1
 	add r20, r0, r0
-	jal r0, .LBB24_8
-.LBB24_7:
+	jal r0, .LBB26_8
+.LBB26_7:
 	addi r20, r20, 1
-	beq r20, r15, .LBB24_17
-.LBB24_8:
-	blt r11, r19, .LBB24_12
-.LBB24_9:
+	beq r20, r15, .LBB26_17
+.LBB26_8:
+	blt r11, r19, .LBB26_12
+.LBB26_9:
 	addi r1, sp, 4
 	add r3, r17, r0
 	add r5, r11, r0
 	add r4, r0, r0
-.LBB24_10:
+.LBB26_10:
 	ldw r6, r1+0
 	ldw r7, r3+0
 	mul r6, r7, r6
@@ -1734,50 +1785,50 @@ f77_dta_dup:                            # @f77_dta_dup
 	addi r5, r5, -1
 	addi r3, r3, 8
 	addi r1, r1, 4
-	bne r5, r0, .LBB24_10
-.LBB24_11:
+	bne r5, r0, .LBB26_10
+.LBB26_11:
 	mul r1, r4, r13
-	jal r0, .LBB24_13
-.LBB24_12:
+	jal r0, .LBB26_13
+.LBB26_12:
 	add r1, r0, r0
-.LBB24_13:
+.LBB26_13:
 	mul r3, r20, r13
 	add r3, r14, r3
 	ldw r4, r12+0
 	add r4, r4, r1
 	add r5, r13, r0
 	jal r31, memcpy
-	blt r11, r19, .LBB24_7
-.LBB24_14:
+	blt r11, r19, .LBB26_7
+.LBB26_14:
 	addi r1, sp, 4
 	add r3, r18, r0
 	add r4, r11, r0
-.LBB24_15:
+.LBB26_15:
 	ldw r5, r1+0
 	addi r5, r5, 1
 	stw r1+0, r5
 	ldw r6, r3+0
-	blt r5, r6, .LBB24_7
-.LBB24_16:
+	blt r5, r6, .LBB26_7
+.LBB26_16:
 	stw r1+0, r0
 	addi r4, r4, -1
 	addi r3, r3, 8
 	addi r1, r1, 4
-	bne r4, r0, .LBB24_15
-	jal r0, .LBB24_7
-.LBB24_17:
+	bne r4, r0, .LBB26_15
+	jal r0, .LBB26_7
+.LBB26_17:
 	stw r12+0, r14
-	blt r11, r16, .LBB24_20
-.LBB24_18:
+	blt r11, r16, .LBB26_20
+.LBB26_18:
 	addi r1, r12, 4
-.LBB24_19:
+.LBB26_19:
 	stw r1+4, r16
 	ldw r3, r1+0
 	mul r16, r3, r16
 	addi r11, r11, -1
 	addi r1, r1, 8
-	bne r11, r0, .LBB24_19
-.LBB24_20:
+	bne r11, r0, .LBB26_19
+.LBB26_20:
 	ldw r20, sp+32
 	ldw r19, sp+36
 	ldw r18, sp+40
@@ -1791,16 +1842,12 @@ f77_dta_dup:                            # @f77_dta_dup
 	ldw lr, sp+0
 	addi sp, sp, 72
 	jalr r0, r31, 0
-.LBB24_21:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.5)
-	addi r4, r4, %lo(.L.str.5)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end24:
-	.size	f77_dta_dup, .Lfunc_end24-f77_dta_dup
+.LBB26_21:
+	lui r3, %hi(.L.str.6)
+	addi r3, r3, %lo(.L.str.6)
+	jal r31, f77_die
+.Lfunc_end26:
+	.size	f77_dta_dup, .Lfunc_end26-f77_dta_dup
                                         # -- End function
 	.globl	f77_as_pack                     # -- Begin function f77_as_pack
 	.p2align	2
@@ -1813,64 +1860,64 @@ f77_as_pack:                            # @f77_as_pack
 	stw sp+12, r12
 	stw sp+8, r13
 	stw sp+4, r14
-	beq r3, r0, .LBB25_11
-.LBB25_1:
+	beq r3, r0, .LBB27_11
+.LBB27_1:
 	addi r1, r0, 1
-	blt r4, r1, .LBB25_10
-.LBB25_2:
+	blt r4, r1, .LBB27_10
+.LBB27_2:
 	addi r6, r3, 4
 	addi r7, r0, 2
 	add r8, r4, r0
-	jal r0, .LBB25_4
-.LBB25_3:
+	jal r0, .LBB27_4
+.LBB27_3:
 	mul r1, r9, r1
 	addi r8, r8, -1
 	addi r6, r6, 8
-	beq r8, r0, .LBB25_10
-.LBB25_4:
+	beq r8, r0, .LBB27_10
+.LBB27_4:
 	ldw r9, r6+0
-	blt r9, r7, .LBB25_3
-.LBB25_5:
+	blt r9, r7, .LBB27_3
+.LBB27_5:
 	ldw r10, r6+4
-	beq r10, r1, .LBB25_3
-.LBB25_6:
+	beq r10, r1, .LBB27_3
+.LBB27_6:
 	add r11, r3, r0
 	addi r3, r3, 4
 	addi r1, r0, 1
 	add r12, r4, r0
-.LBB25_7:
+.LBB27_7:
 	ldw r6, r3+0
 	mul r1, r6, r1
 	addi r4, r4, -1
 	addi r3, r3, 8
-	bne r4, r0, .LBB25_7
-.LBB25_8:
-	add r14, r5, r0
-	mul r13, r1, r5
-	xori r1, r13, 1
+	bne r4, r0, .LBB27_7
+.LBB27_8:
+	add r13, r5, r0
+	mul r14, r1, r5
+	xori r1, r14, 1
 	addi r3, r0, 1
-	sgt r3, r13, r3
+	sgt r3, r14, r3
 	sub r3, r0, r3
 	and r1, r1, r3
 	xori r3, r1, 1
 	jal r31, malloc
-	beq r1, r0, .LBB25_13
-.LBB25_9:
+	beq r1, r0, .LBB27_13
+.LBB27_9:
 	addi r7, r0, 1
 	add r3, r11, r0
 	add r4, r12, r0
-	add r5, r14, r0
+	add r5, r13, r0
 	add r6, r1, r0
 	add r11, r1, r0
 	jal r31, f77_as_walk
 	add r1, r11, r0
-	jal r0, .LBB25_12
-.LBB25_10:
+	jal r0, .LBB27_12
+.LBB27_10:
 	ldw r1, r3+0
-	jal r0, .LBB25_12
-.LBB25_11:
+	jal r0, .LBB27_12
+.LBB27_11:
 	add r1, r0, r0
-.LBB25_12:
+.LBB27_12:
 	ldw r14, sp+4
 	ldw r13, sp+8
 	ldw r12, sp+12
@@ -1878,17 +1925,13 @@ f77_as_pack:                            # @f77_as_pack
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jalr r0, r31, 0
-.LBB25_13:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.6)
-	addi r4, r4, %lo(.L.str.6)
-	add r5, r13, r0
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end25:
-	.size	f77_as_pack, .Lfunc_end25-f77_as_pack
+.LBB27_13:
+	lui r3, %hi(.L.str.7)
+	addi r3, r3, %lo(.L.str.7)
+	add r4, r14, r0
+	jal r31, f77_die
+.Lfunc_end27:
+	.size	f77_as_pack, .Lfunc_end27-f77_as_pack
                                         # -- End function
 	.p2align	2                               # -- Begin function f77_as_walk
 	.type	f77_as_walk,@function
@@ -1913,39 +1956,39 @@ f77_as_walk:                            # @f77_as_walk
 	addi r1, r0, 1
 	addi r4, sp, 4
 	add r15, r1, r0
-	blt r14, r1, .LBB26_3
-.LBB26_1:
+	blt r14, r1, .LBB28_3
+.LBB28_1:
 	addi r5, r3, 4
 	addi r15, r0, 1
 	add r6, r14, r0
-.LBB26_2:
+.LBB28_2:
 	stw r4+0, r0
 	ldw r7, r5+0
 	mul r15, r7, r15
 	addi r6, r6, -1
 	addi r5, r5, 8
 	addi r4, r4, 4
-	bne r6, r0, .LBB26_2
-.LBB26_3:
-	blt r15, r1, .LBB26_18
-.LBB26_4:
+	bne r6, r0, .LBB28_2
+.LBB28_3:
+	blt r15, r1, .LBB28_18
+.LBB28_4:
 	ldw r16, r3+0
 	addi r17, r3, 4
 	addi r18, r3, 8
 	addi r19, r0, 1
 	add r20, r0, r0
-	jal r0, .LBB26_6
-.LBB26_5:
+	jal r0, .LBB28_6
+.LBB28_5:
 	addi r20, r20, 1
-	beq r20, r15, .LBB26_18
-.LBB26_6:
+	beq r20, r15, .LBB28_18
+.LBB28_6:
 	addi r1, sp, 4
-	blt r14, r19, .LBB26_10
-.LBB26_7:
+	blt r14, r19, .LBB28_10
+.LBB28_7:
 	add r3, r18, r0
 	add r5, r14, r0
 	add r4, r0, r0
-.LBB26_8:
+.LBB28_8:
 	ldw r6, r1+0
 	ldw r7, r3+0
 	mul r6, r7, r6
@@ -1953,45 +1996,45 @@ f77_as_walk:                            # @f77_as_walk
 	addi r5, r5, -1
 	addi r3, r3, 8
 	addi r1, r1, 4
-	bne r5, r0, .LBB26_8
-.LBB26_9:
+	bne r5, r0, .LBB28_8
+.LBB28_9:
 	mul r1, r4, r13
-	jal r0, .LBB26_11
-.LBB26_10:
+	jal r0, .LBB28_11
+.LBB28_10:
 	add r1, r0, r0
-.LBB26_11:
+.LBB28_11:
 	add r4, r16, r1
 	mul r1, r20, r13
-	beq r11, r0, .LBB26_13
-.LBB26_12:
+	beq r11, r0, .LBB28_13
+.LBB28_12:
 	add r3, r12, r1
-	jal r0, .LBB26_14
-.LBB26_13:
+	jal r0, .LBB28_14
+.LBB28_13:
 	add r1, r12, r1
 	add r3, r4, r0
 	add r4, r1, r0
-.LBB26_14:
+.LBB28_14:
 	add r5, r13, r0
 	jal r31, memcpy
-	blt r14, r19, .LBB26_5
-.LBB26_15:
+	blt r14, r19, .LBB28_5
+.LBB28_15:
 	addi r1, sp, 4
 	add r3, r17, r0
 	add r4, r14, r0
-.LBB26_16:
+.LBB28_16:
 	ldw r5, r1+0
 	addi r5, r5, 1
 	stw r1+0, r5
 	ldw r6, r3+0
-	blt r5, r6, .LBB26_5
-.LBB26_17:
+	blt r5, r6, .LBB28_5
+.LBB28_17:
 	stw r1+0, r0
 	addi r4, r4, -1
 	addi r3, r3, 8
 	addi r1, r1, 4
-	bne r4, r0, .LBB26_16
-	jal r0, .LBB26_5
-.LBB26_18:
+	bne r4, r0, .LBB28_16
+	jal r0, .LBB28_5
+.LBB28_18:
 	ldw r20, sp+36
 	ldw r19, sp+40
 	ldw r18, sp+44
@@ -2005,8 +2048,8 @@ f77_as_walk:                            # @f77_as_walk
 	ldw lr, sp+0
 	addi sp, sp, 76
 	jalr r0, r31, 0
-.Lfunc_end26:
-	.size	f77_as_walk, .Lfunc_end26-f77_as_walk
+.Lfunc_end28:
+	.size	f77_as_walk, .Lfunc_end28-f77_as_walk
                                         # -- End function
 	.globl	f77_vec_new                     # -- Begin function f77_vec_new
 	.p2align	2
@@ -2020,14 +2063,14 @@ f77_vec_new:                            # @f77_vec_new
 	addi r11, r0, 16
 	add r3, r11, r0
 	jal r31, malloc
-	beq r1, r0, .LBB27_3
-.LBB27_1:
+	beq r1, r0, .LBB29_3
+.LBB29_1:
 	add r12, r1, r0
 	addi r3, r0, 256
 	jal r31, malloc
 	stw r12+0, r1
-	beq r1, r0, .LBB27_3
-.LBB27_2:
+	beq r1, r0, .LBB29_3
+.LBB29_2:
 	stw r12+4, r0
 	stw r12+8, r11
 	stw r12+12, r11
@@ -2037,16 +2080,12 @@ f77_vec_new:                            # @f77_vec_new
 	ldw lr, sp+0
 	addi sp, sp, 12
 	jalr r0, r31, 0
-.LBB27_3:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.51)
-	addi r4, r4, %lo(.L.str.51)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end27:
-	.size	f77_vec_new, .Lfunc_end27-f77_vec_new
+.LBB29_3:
+	lui r3, %hi(.L.str.52)
+	addi r3, r3, %lo(.L.str.52)
+	jal r31, f77_die
+.Lfunc_end29:
+	.size	f77_vec_new, .Lfunc_end29-f77_vec_new
                                         # -- End function
 	.globl	f77_vec_pushn                   # -- Begin function f77_vec_pushn
 	.p2align	2
@@ -2060,11 +2099,11 @@ f77_vec_pushn:                          # @f77_vec_pushn
 	stw sp+4, r13
 	add r11, r3, r0
 	ldw r1, r3+4
-	bne r1, r0, .LBB28_4
-.LBB28_1:
+	bne r1, r0, .LBB30_4
+.LBB30_1:
 	ldw r1, r11+12
-	beq r5, r1, .LBB28_4
-.LBB28_2:
+	beq r5, r1, .LBB30_4
+.LBB30_2:
 	add r12, r4, r0
 	ldw r3, r11+0
 	ldw r1, r11+8
@@ -2077,16 +2116,16 @@ f77_vec_pushn:                          # @f77_vec_pushn
 	xori r4, r4, 1
 	mul r4, r1, r4
 	jal r31, realloc
-	beq r1, r0, .LBB28_8
-.LBB28_3:
+	beq r1, r0, .LBB30_8
+.LBB30_3:
 	stw r11+0, r1
 	stw r11+12, r13
 	add r4, r12, r0
-.LBB28_4:
+.LBB30_4:
 	ldw r3, r11+4
 	ldw r1, r11+8
-	bne r3, r1, .LBB28_7
-.LBB28_5:
+	bne r3, r1, .LBB30_7
+.LBB30_5:
 	add r12, r4, r0
 	ldw r3, r11+0
 	ldw r4, r11+12
@@ -2099,14 +2138,14 @@ f77_vec_pushn:                          # @f77_vec_pushn
 	mul r1, r1, r4
 	slli r4, r1, 1
 	jal r31, realloc
-	beq r1, r0, .LBB28_8
-.LBB28_6:
+	beq r1, r0, .LBB30_8
+.LBB30_6:
 	stw r11+0, r1
 	ldw r1, r11+8
 	slli r1, r1, 1
 	stw r11+8, r1
 	add r4, r12, r0
-.LBB28_7:
+.LBB30_7:
 	ldw r1, r11+0
 	ldw r3, r11+4
 	ldw r5, r11+12
@@ -2122,16 +2161,12 @@ f77_vec_pushn:                          # @f77_vec_pushn
 	ldw lr, sp+0
 	addi sp, sp, 16
 	jalr r0, r31, 0
-.LBB28_8:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.51)
-	addi r4, r4, %lo(.L.str.51)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end28:
-	.size	f77_vec_pushn, .Lfunc_end28-f77_vec_pushn
+.LBB30_8:
+	lui r3, %hi(.L.str.52)
+	addi r3, r3, %lo(.L.str.52)
+	jal r31, f77_die
+.Lfunc_end30:
+	.size	f77_vec_pushn, .Lfunc_end30-f77_vec_pushn
                                         # -- End function
 	.globl	f77_vec_push                    # -- Begin function f77_vec_push
 	.p2align	2
@@ -2140,8 +2175,8 @@ f77_vec_push:                           # @f77_vec_push
 # %bb.0:
 	addi r5, r0, 16
 	jal r0, f77_vec_pushn
-.Lfunc_end29:
-	.size	f77_vec_push, .Lfunc_end29-f77_vec_push
+.Lfunc_end31:
+	.size	f77_vec_push, .Lfunc_end31-f77_vec_push
                                         # -- End function
 	.globl	f77_vec_count                   # -- Begin function f77_vec_count
 	.p2align	2
@@ -2150,8 +2185,8 @@ f77_vec_count:                          # @f77_vec_count
 # %bb.0:
 	ldw r1, r3+4
 	jalr r0, r31, 0
-.Lfunc_end30:
-	.size	f77_vec_count, .Lfunc_end30-f77_vec_count
+.Lfunc_end32:
+	.size	f77_vec_count, .Lfunc_end32-f77_vec_count
                                         # -- End function
 	.globl	f77_vec_take                    # -- Begin function f77_vec_take
 	.p2align	2
@@ -2168,19 +2203,19 @@ f77_vec_take:                           # @f77_vec_take
 	ldw lr, sp+0
 	addi sp, sp, 8
 	jalr r0, r31, 0
-.Lfunc_end31:
-	.size	f77_vec_take, .Lfunc_end31-f77_vec_take
+.Lfunc_end33:
+	.size	f77_vec_take, .Lfunc_end33-f77_vec_take
                                         # -- End function
 	.globl	f77_as_unpack                   # -- Begin function f77_as_unpack
 	.p2align	2
 	.type	f77_as_unpack,@function
 f77_as_unpack:                          # @f77_as_unpack
 # %bb.0:
-	beq r3, r0, .LBB32_3
-.LBB32_1:
+	beq r3, r0, .LBB34_3
+.LBB34_1:
 	ldw r1, r3+0
-	beq r6, r1, .LBB32_3
-.LBB32_2:
+	beq r6, r1, .LBB34_3
+.LBB34_2:
 	addi sp, sp, -8
 	stw sp+0, lr
 	stw sp+4, r11
@@ -2192,17 +2227,17 @@ f77_as_unpack:                          # @f77_as_unpack
 	ldw lr, sp+0
 	addi sp, sp, 8
 	jal r0, free
-.LBB32_3:
+.LBB34_3:
 	jalr r0, r31, 0
-.Lfunc_end32:
-	.size	f77_as_unpack, .Lfunc_end32-f77_as_unpack
+.Lfunc_end34:
+	.size	f77_as_unpack, .Lfunc_end34-f77_as_unpack
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_cpu_time_r
-	.type	.LCPI33_0,@object
-.LCPI33_0:
+	.type	.LCPI35_0,@object
+.LCPI35_0:
 	.quad	0x412e848000000000              # double 1.0E+6
-	.size	.LCPI33_0, 8
+	.size	.LCPI35_0, 8
 	.text
 	.globl	f77_cpu_time_r
 	.p2align	2
@@ -2215,8 +2250,8 @@ f77_cpu_time_r:                         # @f77_cpu_time_r
 	add r11, r3, r0
 	jal r31, clock
 	fcvt.d.wu r4, r1
-	lui r1, %hi(.LCPI33_0)
-	addi r1, r1, %lo(.LCPI33_0)
+	lui r1, %hi(.LCPI35_0)
+	addi r1, r1, %lo(.LCPI35_0)
 	ldw r7, r1+4
 	ldw r6, r1+0
 	fdiv.d r4, r4, r6
@@ -2226,15 +2261,15 @@ f77_cpu_time_r:                         # @f77_cpu_time_r
 	ldw lr, sp+0
 	addi sp, sp, 8
 	jalr r0, r31, 0
-.Lfunc_end33:
-	.size	f77_cpu_time_r, .Lfunc_end33-f77_cpu_time_r
+.Lfunc_end35:
+	.size	f77_cpu_time_r, .Lfunc_end35-f77_cpu_time_r
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_cpu_time_d
-	.type	.LCPI34_0,@object
-.LCPI34_0:
+	.type	.LCPI36_0,@object
+.LCPI36_0:
 	.quad	0x412e848000000000              # double 1.0E+6
-	.size	.LCPI34_0, 8
+	.size	.LCPI36_0, 8
 	.text
 	.globl	f77_cpu_time_d
 	.p2align	2
@@ -2247,8 +2282,8 @@ f77_cpu_time_d:                         # @f77_cpu_time_d
 	add r11, r3, r0
 	jal r31, clock
 	fcvt.d.wu r4, r1
-	lui r1, %hi(.LCPI34_0)
-	addi r1, r1, %lo(.LCPI34_0)
+	lui r1, %hi(.LCPI36_0)
+	addi r1, r1, %lo(.LCPI36_0)
 	ldw r7, r1+4
 	ldw r6, r1+0
 	fdiv.d r4, r4, r6
@@ -2258,15 +2293,15 @@ f77_cpu_time_d:                         # @f77_cpu_time_d
 	ldw lr, sp+0
 	addi sp, sp, 8
 	jalr r0, r31, 0
-.Lfunc_end34:
-	.size	f77_cpu_time_d, .Lfunc_end34-f77_cpu_time_d
+.Lfunc_end36:
+	.size	f77_cpu_time_d, .Lfunc_end36-f77_cpu_time_d
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_fraction
-	.type	.LCPI35_0,@object
-.LCPI35_0:
+	.type	.LCPI37_0,@object
+.LCPI37_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI35_0, 8
+	.size	.LCPI37_0, 8
 	.text
 	.globl	f77_fraction
 	.p2align	2
@@ -2275,13 +2310,13 @@ f77_fraction:                           # @f77_fraction
 # %bb.0:
 	add r7, r4, r0
 	add r6, r3, r0
-	lui r1, %hi(.LCPI35_0)
-	addi r1, r1, %lo(.LCPI35_0)
+	lui r1, %hi(.LCPI37_0)
+	addi r1, r1, %lo(.LCPI37_0)
 	ldw r5, r1+4
 	ldw r4, r1+0
 	feq.d r1, r6, r4
-	bne r1, r0, .LBB35_2
-.LBB35_1:
+	bne r1, r0, .LBB37_2
+.LBB37_1:
 	addi sp, sp, -8
 	stw sp+0, lr
 	addi r5, sp, 4
@@ -2292,19 +2327,19 @@ f77_fraction:                           # @f77_fraction
 	add r7, r2, r0
 	ldw lr, sp+0
 	addi sp, sp, 8
-.LBB35_2:
+.LBB37_2:
 	add r1, r6, r0
 	add r2, r7, r0
 	jalr r0, r31, 0
-.Lfunc_end35:
-	.size	f77_fraction, .Lfunc_end35-f77_fraction
+.Lfunc_end37:
+	.size	f77_fraction, .Lfunc_end37-f77_fraction
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_set_exponent
-	.type	.LCPI36_0,@object
-.LCPI36_0:
+	.type	.LCPI38_0,@object
+.LCPI38_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI36_0, 8
+	.size	.LCPI38_0, 8
 	.text
 	.globl	f77_set_exponent
 	.p2align	2
@@ -2313,13 +2348,13 @@ f77_set_exponent:                       # @f77_set_exponent
 # %bb.0:
 	add r7, r4, r0
 	add r6, r3, r0
-	lui r1, %hi(.LCPI36_0)
-	addi r1, r1, %lo(.LCPI36_0)
+	lui r1, %hi(.LCPI38_0)
+	addi r1, r1, %lo(.LCPI38_0)
 	ldw r9, r1+4
 	ldw r8, r1+0
 	feq.d r1, r6, r8
-	bne r1, r0, .LBB36_2
-.LBB36_1:
+	bne r1, r0, .LBB38_2
+.LBB38_1:
 	addi sp, sp, -12
 	stw sp+0, lr
 	stw sp+8, r11
@@ -2338,12 +2373,12 @@ f77_set_exponent:                       # @f77_set_exponent
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
-.LBB36_2:
+.LBB38_2:
 	add r1, r6, r0
 	add r2, r7, r0
 	jalr r0, r31, 0
-.Lfunc_end36:
-	.size	f77_set_exponent, .Lfunc_end36-f77_set_exponent
+.Lfunc_end38:
+	.size	f77_set_exponent, .Lfunc_end38-f77_set_exponent
                                         # -- End function
 	.globl	f77_scale                       # -- Begin function f77_scale
 	.p2align	2
@@ -2352,12 +2387,12 @@ f77_scale:                              # @f77_scale
 # %bb.0:
 	add r9, r4, r0
 	add r8, r3, r0
-	beq r6, r0, .LBB37_2
-.LBB37_1:
+	beq r6, r0, .LBB39_2
+.LBB39_1:
 	add r3, r8, r0
 	add r4, r9, r0
 	jal r0, ldexp
-.LBB37_2:
+.LBB39_2:
 	addi sp, sp, -4
 	stw sp+0, lr
 	fcvt.s.d r3, r8
@@ -2369,27 +2404,27 @@ f77_scale:                              # @f77_scale
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end37:
-	.size	f77_scale, .Lfunc_end37-f77_scale
+.Lfunc_end39:
+	.size	f77_scale, .Lfunc_end39-f77_scale
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_nearest
-	.type	.LCPI38_0,@object
-.LCPI38_0:
+	.type	.LCPI40_0,@object
+.LCPI40_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI38_0, 8
-	.type	.LCPI38_2,@object
-.LCPI38_2:
+	.size	.LCPI40_0, 8
+	.type	.LCPI40_2,@object
+.LCPI40_2:
 	.word	0xff800000                      # float -Inf
 	.word	0x7f800000                      # float +Inf
-	.size	.LCPI38_2, 8
+	.size	.LCPI40_2, 8
 	.section	.rodata.cst16,"aM",@progbits,16
 	.p2align	2, 0x0
-	.type	.LCPI38_1,@object
-.LCPI38_1:
+	.type	.LCPI40_1,@object
+.LCPI40_1:
 	.quad	0xfff0000000000000              # double -Inf
 	.quad	0x7ff0000000000000              # double +Inf
-	.size	.LCPI38_1, 16
+	.size	.LCPI40_1, 16
 	.text
 	.globl	f77_nearest
 	.p2align	2
@@ -2402,22 +2437,22 @@ f77_nearest:                            # @f77_nearest
 	add r11, r6, r0
 	add r10, r5, r0
 	add r9, r4, r0
-	lui r1, %hi(.LCPI38_0)
-	addi r1, r1, %lo(.LCPI38_0)
+	lui r1, %hi(.LCPI40_0)
+	addi r1, r1, %lo(.LCPI40_0)
 	ldw r5, r1+4
 	ldw r4, r1+0
 	feq.d r1, r10, r4
 	xori r1, r1, 1
-	beq r1, r0, .LBB38_4
-.LBB38_1:
+	beq r1, r0, .LBB40_4
+.LBB40_1:
 	add r8, r3, r0
-	beq r7, r0, .LBB38_3
-.LBB38_2:
+	beq r7, r0, .LBB40_3
+.LBB40_2:
 	flt.d r1, r4, r10
 	sub r1, r0, r1
 	andi r1, r1, 8
-	lui r3, %hi(.LCPI38_1)
-	addi r3, r3, %lo(.LCPI38_1)
+	lui r3, %hi(.LCPI40_1)
+	addi r3, r3, %lo(.LCPI40_1)
 	add r1, r3, r1
 	ldw r6, r1+4
 	ldw r5, r1+0
@@ -2427,13 +2462,13 @@ f77_nearest:                            # @f77_nearest
 	ldw lr, sp+0
 	addi sp, sp, 8
 	jal r0, nextafter
-.LBB38_3:
+.LBB40_3:
 	fcvt.s.d r3, r8
 	flt.d r1, r4, r10
 	sub r1, r0, r1
 	andi r1, r1, 4
-	lui r4, %hi(.LCPI38_2)
-	addi r4, r4, %lo(.LCPI38_2)
+	lui r4, %hi(.LCPI40_2)
+	addi r4, r4, %lo(.LCPI40_2)
 	add r1, r4, r1
 	ldw r4, r1+0
 	jal r31, nextafterf
@@ -2444,34 +2479,30 @@ f77_nearest:                            # @f77_nearest
 	ldw lr, sp+0
 	addi sp, sp, 8
 	jalr r0, r31, 0
-.LBB38_4:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.7)
-	addi r4, r4, %lo(.L.str.7)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end38:
-	.size	f77_nearest, .Lfunc_end38-f77_nearest
+.LBB40_4:
+	lui r3, %hi(.L.str.8)
+	addi r3, r3, %lo(.L.str.8)
+	jal r31, f77_die
+.Lfunc_end40:
+	.size	f77_nearest, .Lfunc_end40-f77_nearest
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_spacing
-	.type	.LCPI39_0,@object
-.LCPI39_0:
+	.type	.LCPI41_0,@object
+.LCPI41_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI39_0, 8
-	.type	.LCPI39_1,@object
-.LCPI39_1:
+	.size	.LCPI41_0, 8
+	.type	.LCPI41_1,@object
+.LCPI41_1:
 	.quad	0x3ff0000000000000              # double 1
-	.size	.LCPI39_1, 8
+	.size	.LCPI41_1, 8
 	.section	.rodata.cst16,"aM",@progbits,16
 	.p2align	2, 0x0
-	.type	.LCPI39_2,@object
-.LCPI39_2:
+	.type	.LCPI41_2,@object
+.LCPI41_2:
 	.quad	0x0010000000000000              # double 2.2250738585072014E-308
 	.quad	0x3810000000000000              # double 1.1754943508222875E-38
-	.size	.LCPI39_2, 16
+	.size	.LCPI41_2, 16
 	.text
 	.globl	f77_spacing
 	.p2align	2
@@ -2480,25 +2511,25 @@ f77_spacing:                            # @f77_spacing
 # %bb.0:
 	add r7, r4, r0
 	add r6, r3, r0
-	lui r1, %hi(.LCPI39_0)
-	addi r1, r1, %lo(.LCPI39_0)
+	lui r1, %hi(.LCPI41_0)
+	addi r1, r1, %lo(.LCPI41_0)
 	ldw r9, r1+4
 	ldw r8, r1+0
 	feq.d r1, r6, r8
 	xori r1, r1, 1
-	bne r1, r0, .LBB39_2
-.LBB39_1:
+	bne r1, r0, .LBB41_2
+.LBB41_1:
 	addi r1, r0, 0
 	seq r1, r5, r1
 	sub r1, r0, r1
 	andi r1, r1, 8
-	lui r3, %hi(.LCPI39_2)
-	addi r3, r3, %lo(.LCPI39_2)
+	lui r3, %hi(.LCPI41_2)
+	addi r3, r3, %lo(.LCPI41_2)
 	add r1, r3, r1
 	ldw r5, r1+4
 	ldw r4, r1+0
-	jal r0, .LBB39_6
-.LBB39_2:
+	jal r0, .LBB41_6
+.LBB41_2:
 	addi sp, sp, -16
 	stw sp+0, lr
 	stw sp+12, r11
@@ -2517,41 +2548,41 @@ f77_spacing:                            # @f77_spacing
 	add r5, r1, r12
 	andi r1, r11, 896
 	addi r1, r1, -1022
-	bge r5, r1, .LBB39_4
-.LBB39_3:
+	bge r5, r1, .LBB41_4
+.LBB41_3:
 	andi r1, r11, 8
-	lui r3, %hi(.LCPI39_2)
-	addi r3, r3, %lo(.LCPI39_2)
+	lui r3, %hi(.LCPI41_2)
+	addi r3, r3, %lo(.LCPI41_2)
 	add r1, r3, r1
 	ldw r5, r1+4
 	ldw r4, r1+0
-	jal r0, .LBB39_5
-.LBB39_4:
-	lui r1, %hi(.LCPI39_1)
-	addi r1, r1, %lo(.LCPI39_1)
+	jal r0, .LBB41_5
+.LBB41_4:
+	lui r1, %hi(.LCPI41_1)
+	addi r1, r1, %lo(.LCPI41_1)
 	ldw r4, r1+4
 	ldw r3, r1+0
 	jal r31, ldexp
 	add r4, r1, r0
 	add r5, r2, r0
-.LBB39_5:
+.LBB41_5:
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
-.LBB39_6:
+.LBB41_6:
 	add r1, r4, r0
 	add r2, r5, r0
 	jalr r0, r31, 0
-.Lfunc_end39:
-	.size	f77_spacing, .Lfunc_end39-f77_spacing
+.Lfunc_end41:
+	.size	f77_spacing, .Lfunc_end41-f77_spacing
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_rrspacing
-	.type	.LCPI40_0,@object
-.LCPI40_0:
+	.type	.LCPI42_0,@object
+.LCPI42_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI40_0, 8
+	.size	.LCPI42_0, 8
 	.text
 	.globl	f77_rrspacing
 	.p2align	2
@@ -2564,13 +2595,13 @@ f77_rrspacing:                          # @f77_rrspacing
 	add r11, r5, r0
 	add r7, r4, r0
 	add r6, r3, r0
-	lui r1, %hi(.LCPI40_0)
-	addi r1, r1, %lo(.LCPI40_0)
+	lui r1, %hi(.LCPI42_0)
+	addi r1, r1, %lo(.LCPI42_0)
 	ldw r5, r1+4
 	ldw r4, r1+0
 	feq.d r1, r6, r4
-	bne r1, r0, .LBB40_2
-.LBB40_1:
+	bne r1, r0, .LBB42_2
+.LBB42_1:
 	addi r5, sp, 4
 	add r3, r6, r0
 	add r4, r7, r0
@@ -2588,23 +2619,23 @@ f77_rrspacing:                          # @f77_rrspacing
 	jal r31, ldexp
 	add r4, r1, r0
 	add r5, r2, r0
-.LBB40_2:
+.LBB42_2:
 	add r1, r4, r0
 	add r2, r5, r0
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
 	jalr r0, r31, 0
-.Lfunc_end40:
-	.size	f77_rrspacing, .Lfunc_end40-f77_rrspacing
+.Lfunc_end42:
+	.size	f77_rrspacing, .Lfunc_end42-f77_rrspacing
                                         # -- End function
 	.globl	f77_modulo_i                    # -- Begin function f77_modulo_i
 	.p2align	2
 	.type	f77_modulo_i,@function
 f77_modulo_i:                           # @f77_modulo_i
 # %bb.0:
-	beq r4, r0, .LBB41_2
-.LBB41_1:
+	beq r4, r0, .LBB43_2
+.LBB43_1:
 	rem r1, r3, r4
 	addi r3, r0, 0
 	seq r3, r1, r3
@@ -2616,35 +2647,31 @@ f77_modulo_i:                           # @f77_modulo_i
 	and r3, r1, r3
 	xor r1, r1, r3
 	jalr r0, r31, 0
-.LBB41_2:
+.LBB43_2:
 	addi sp, sp, -4
 	stw sp+0, lr
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.8)
-	addi r4, r4, %lo(.L.str.8)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end41:
-	.size	f77_modulo_i, .Lfunc_end41-f77_modulo_i
+	lui r3, %hi(.L.str.9)
+	addi r3, r3, %lo(.L.str.9)
+	jal r31, f77_die
+.Lfunc_end43:
+	.size	f77_modulo_i, .Lfunc_end43-f77_modulo_i
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_modulo_d
-	.type	.LCPI42_0,@object
-.LCPI42_0:
+	.type	.LCPI44_0,@object
+.LCPI44_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI42_0, 8
-	.type	.LCPI42_2,@object
-.LCPI42_2:
+	.size	.LCPI44_0, 8
+	.type	.LCPI44_2,@object
+.LCPI44_2:
 	.quad	0xb690000000000000              # double -7.0064923216240854E-46
-	.size	.LCPI42_2, 8
+	.size	.LCPI44_2, 8
 	.section	.rodata.cst4,"aM",@progbits,4
 	.p2align	2, 0x0
-	.type	.LCPI42_1,@object
-.LCPI42_1:
+	.type	.LCPI44_1,@object
+.LCPI44_1:
 	.word	0x00000000                      # float 0
-	.size	.LCPI42_1, 4
+	.size	.LCPI44_1, 4
 	.text
 	.globl	f77_modulo_d
 	.p2align	2
@@ -2660,8 +2687,8 @@ f77_modulo_d:                           # @f77_modulo_d
 	add r12, r5, r0
 	add r5, r4, r0
 	add r4, r3, r0
-	beq r7, r0, .LBB42_3
-.LBB42_1:
+	beq r7, r0, .LBB44_3
+.LBB44_1:
 	add r3, r4, r0
 	add r4, r5, r0
 	add r5, r12, r0
@@ -2669,33 +2696,33 @@ f77_modulo_d:                           # @f77_modulo_d
 	jal r31, fmod
 	add r4, r1, r0
 	add r5, r2, r0
-	lui r1, %hi(.LCPI42_0)
-	addi r1, r1, %lo(.LCPI42_0)
+	lui r1, %hi(.LCPI44_0)
+	addi r1, r1, %lo(.LCPI44_0)
 	ldw r7, r1+4
 	ldw r6, r1+0
 	feq.d r1, r4, r6
 	xori r1, r1, 1
-	bne r1, r0, .LBB42_6
-.LBB42_2:
+	bne r1, r0, .LBB44_6
+.LBB44_2:
 	add r3, r6, r0
 	add r4, r7, r0
-	jal r0, .LBB42_5
-.LBB42_3:
+	jal r0, .LBB44_5
+.LBB44_3:
 	fcvt.s.d r3, r4
 	fcvt.s.d r11, r12
 	add r4, r11, r0
 	jal r31, fmodf
-	lui r3, %hi(.LCPI42_1)
-	ldw r3, r3+%lo(.LCPI42_1)
+	lui r3, %hi(.LCPI44_1)
+	ldw r3, r3+%lo(.LCPI44_1)
 	feq.s r4, r1, r3
 	xori r4, r4, 1
-	bne r4, r0, .LBB42_7
-.LBB42_4:
-	lui r1, %hi(.LCPI42_0)
-	addi r1, r1, %lo(.LCPI42_0)
+	bne r4, r0, .LBB44_7
+.LBB44_4:
+	lui r1, %hi(.LCPI44_0)
+	addi r1, r1, %lo(.LCPI44_0)
 	ldw r4, r1+4
 	ldw r3, r1+0
-.LBB42_5:
+.LBB44_5:
 	add r5, r12, r0
 	add r6, r13, r0
 	ldw r13, sp+4
@@ -2704,7 +2731,7 @@ f77_modulo_d:                           # @f77_modulo_d
 	ldw lr, sp+0
 	addi sp, sp, 16
 	jal r0, copysign
-.LBB42_6:
+.LBB44_6:
 	flt.d r1, r4, r6
 	flt.d r3, r12, r6
 	xori r3, r3, 1
@@ -2717,11 +2744,11 @@ f77_modulo_d:                           # @f77_modulo_d
 	xor r3, r4, r8
 	and r1, r3, r1
 	xor r6, r8, r1
-	jal r0, .LBB42_8
-.LBB42_7:
+	jal r0, .LBB44_8
+.LBB44_7:
 	flt.s r3, r1, r3
-	lui r4, %hi(.LCPI42_2)
-	addi r4, r4, %lo(.LCPI42_2)
+	lui r4, %hi(.LCPI44_2)
+	addi r4, r4, %lo(.LCPI44_2)
 	ldw r7, r4+4
 	ldw r6, r4+0
 	flt.d r4, r12, r6
@@ -2733,7 +2760,7 @@ f77_modulo_d:                           # @f77_modulo_d
 	and r1, r1, r3
 	xor r1, r4, r1
 	fcvt.d.s r6, r1
-.LBB42_8:
+.LBB44_8:
 	add r1, r6, r0
 	add r2, r7, r0
 	ldw r13, sp+4
@@ -2742,8 +2769,8 @@ f77_modulo_d:                           # @f77_modulo_d
 	ldw lr, sp+0
 	addi sp, sp, 16
 	jalr r0, r31, 0
-.Lfunc_end42:
-	.size	f77_modulo_d, .Lfunc_end42-f77_modulo_d
+.Lfunc_end44:
+	.size	f77_modulo_d, .Lfunc_end44-f77_modulo_d
                                         # -- End function
 	.globl	f77_date_and_time               # -- Begin function f77_date_and_time
 	.p2align	2
@@ -2777,42 +2804,42 @@ f77_date_and_time:                      # @f77_date_and_time
 	addi r3, sp, 20
 	jal r31, gmtime
 	add r14, r1, r0
-	beq r18, r0, .LBB43_6
-.LBB43_1:
+	beq r18, r0, .LBB45_6
+.LBB45_1:
 	ldw r1, r14+20
 	addi r6, r1, 1900
 	ldw r1, r14+16
 	addi r7, r1, 1
 	ldw r8, r14+12
-	lui r5, %hi(.L.str.9)
-	addi r5, r5, %lo(.L.str.9)
+	lui r5, %hi(.L.str.10)
+	addi r5, r5, %lo(.L.str.10)
 	addi r3, sp, 4
 	addi r4, r0, 16
 	jal r31, snprintf
 	addi r1, r0, 1
-	blt r17, r1, .LBB43_6
-.LBB43_2:
+	blt r17, r1, .LBB45_6
+.LBB45_2:
 	addi r1, r0, 32
 	addi r3, r0, 7
 	add r4, r0, r0
-	jal r0, .LBB43_4
-.LBB43_3:
+	jal r0, .LBB45_4
+.LBB45_3:
 	add r6, r18, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r17, r4, .LBB43_6
-.LBB43_4:
+	beq r17, r4, .LBB45_6
+.LBB45_4:
 	add r5, r1, r0
-	bgtu r4, r3, .LBB43_3
-.LBB43_5:
+	bgtu r4, r3, .LBB45_3
+.LBB45_5:
 	addi r5, sp, 4
 	add r5, r5, r4
 	ldbu r5, r5+0
-	jal r0, .LBB43_3
-.LBB43_6:
+	jal r0, .LBB45_3
+.LBB45_6:
 	lui r17, 67109
-	beq r16, r0, .LBB43_12
-.LBB43_7:
+	beq r16, r0, .LBB45_12
+.LBB45_7:
 	ldw r6, r14+8
 	ldw r7, r14+4
 	ldw r8, r14+0
@@ -2822,58 +2849,58 @@ f77_date_and_time:                      # @f77_date_and_time
 	srli r3, r1, 31
 	srai r1, r1, 6
 	add r9, r1, r3
-	lui r5, %hi(.L.str.10)
-	addi r5, r5, %lo(.L.str.10)
+	lui r5, %hi(.L.str.11)
+	addi r5, r5, %lo(.L.str.11)
 	addi r3, sp, 4
 	addi r4, r0, 16
 	jal r31, snprintf
 	addi r1, r0, 1
-	blt r15, r1, .LBB43_12
-.LBB43_8:
+	blt r15, r1, .LBB45_12
+.LBB45_8:
 	addi r1, r0, 32
 	addi r3, r0, 9
 	add r4, r0, r0
-	jal r0, .LBB43_10
-.LBB43_9:
+	jal r0, .LBB45_10
+.LBB45_9:
 	add r6, r16, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r15, r4, .LBB43_12
-.LBB43_10:
+	beq r15, r4, .LBB45_12
+.LBB45_10:
 	add r5, r1, r0
-	bgtu r4, r3, .LBB43_9
-.LBB43_11:
+	bgtu r4, r3, .LBB45_9
+.LBB45_11:
 	addi r5, sp, 4
 	add r5, r5, r4
 	ldbu r5, r5+0
-	jal r0, .LBB43_9
-.LBB43_12:
-	beq r13, r0, .LBB43_18
-.LBB43_13:
+	jal r0, .LBB45_9
+.LBB45_12:
+	beq r13, r0, .LBB45_18
+.LBB45_13:
 	addi r1, r0, 1
-	blt r12, r1, .LBB43_18
-.LBB43_14:
+	blt r12, r1, .LBB45_18
+.LBB45_14:
 	addi r1, r0, 32
 	addi r3, r0, 4
-	lui r4, %hi(.L.str.11)
-	addi r4, r4, %lo(.L.str.11)
+	lui r4, %hi(.L.str.12)
+	addi r4, r4, %lo(.L.str.12)
 	add r5, r0, r0
-	jal r0, .LBB43_16
-.LBB43_15:
+	jal r0, .LBB45_16
+.LBB45_15:
 	add r7, r13, r5
 	stb r7+0, r6
 	addi r5, r5, 1
-	beq r12, r5, .LBB43_18
-.LBB43_16:
+	beq r12, r5, .LBB45_18
+.LBB45_16:
 	add r6, r1, r0
-	bgtu r5, r3, .LBB43_15
-.LBB43_17:
+	bgtu r5, r3, .LBB45_15
+.LBB45_17:
 	add r6, r5, r4
 	ldbu r6, r6+0
-	jal r0, .LBB43_15
-.LBB43_18:
-	beq r11, r0, .LBB43_20
-.LBB43_19:
+	jal r0, .LBB45_15
+.LBB45_18:
+	beq r11, r0, .LBB45_20
+.LBB45_19:
 	ldw r1, r14+20
 	addi r1, r1, 1900
 	stw r11+0, r1
@@ -2896,7 +2923,7 @@ f77_date_and_time:                      # @f77_date_and_time
 	srai r1, r1, 6
 	add r1, r1, r3
 	stw r11+28, r1
-.LBB43_20:
+.LBB45_20:
 	ldw r18, sp+40
 	ldw r17, sp+44
 	ldw r16, sp+48
@@ -2908,8 +2935,8 @@ f77_date_and_time:                      # @f77_date_and_time
 	ldw lr, sp+0
 	addi sp, sp, 72
 	jalr r0, r31, 0
-.Lfunc_end43:
-	.size	f77_date_and_time, .Lfunc_end43-f77_date_and_time
+.Lfunc_end45:
+	.size	f77_date_and_time, .Lfunc_end45-f77_date_and_time
                                         # -- End function
 	.globl	f77_system_clock                # -- Begin function f77_system_clock
 	.p2align	2
@@ -2929,8 +2956,8 @@ f77_system_clock:                       # @f77_system_clock
 	add r4, r0, r0
 	jal r31, gettimeofday
 	lui r14, 524288
-	beq r13, r0, .LBB44_2
-.LBB44_1:
+	beq r13, r0, .LBB46_2
+.LBB46_1:
 	ldw r1, sp+4
 	ldw r3, sp+8
 	addi r4, r0, 1000
@@ -2954,17 +2981,17 @@ f77_system_clock:                       # @f77_system_clock
 	add r6, r0, r0
 	jal r31, __moddi3
 	stw r13+0, r1
-.LBB44_2:
-	beq r12, r0, .LBB44_4
-.LBB44_3:
+.LBB46_2:
+	beq r12, r0, .LBB46_4
+.LBB46_3:
 	addi r1, r0, 1000
 	stw r12+0, r1
-.LBB44_4:
-	beq r11, r0, .LBB44_6
-.LBB44_5:
+.LBB46_4:
+	beq r11, r0, .LBB46_6
+.LBB46_5:
 	addi r1, r14, -1
 	stw r11+0, r1
-.LBB44_6:
+.LBB46_6:
 	ldw r14, sp+16
 	ldw r13, sp+20
 	ldw r12, sp+24
@@ -2972,19 +2999,19 @@ f77_system_clock:                       # @f77_system_clock
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end44:
-	.size	f77_system_clock, .Lfunc_end44-f77_system_clock
+.Lfunc_end46:
+	.size	f77_system_clock, .Lfunc_end46-f77_system_clock
                                         # -- End function
 	.globl	f77_random_seed                 # -- Begin function f77_random_seed
 	.p2align	2
 	.type	f77_random_seed,@function
 f77_random_seed:                        # @f77_random_seed
 # %bb.0:
-	beq r3, r0, .LBB45_2
-.LBB45_1:
+	beq r3, r0, .LBB47_2
+.LBB47_1:
 	addi r1, r0, 4
 	stw r3+0, r1
-.LBB45_2:
+.LBB47_2:
 	addi sp, sp, -32
 	stw sp+0, lr
 	stw sp+28, r11
@@ -2994,31 +3021,31 @@ f77_random_seed:                        # @f77_random_seed
 	lui r11, %hi(f77_rng)
 	addi r11, r11, %lo(f77_rng)
 	addi r1, r0, 16
-	beq r5, r0, .LBB45_5
-.LBB45_3:
+	beq r5, r0, .LBB47_5
+.LBB47_3:
 	add r6, r0, r0
-.LBB45_4:
+.LBB47_4:
 	add r7, r6, r11
 	ldw r7, r7+0
 	add r8, r5, r6
 	stw r8+0, r7
 	addi r6, r6, 4
-	bne r6, r1, .LBB45_4
-.LBB45_5:
+	bne r6, r1, .LBB47_4
+.LBB47_5:
 	lui r12, %hi(f77_rng+4)
 	lui r13, %hi(f77_rng+8)
 	lui r14, %hi(f77_rng+12)
-	beq r4, r0, .LBB45_10
-.LBB45_6:
+	beq r4, r0, .LBB47_10
+.LBB47_6:
 	add r6, r0, r0
-.LBB45_7:
+.LBB47_7:
 	add r7, r4, r6
 	ldw r7, r7+0
 	add r8, r6, r11
 	stw r8+0, r7
 	addi r6, r6, 4
-	bne r6, r1, .LBB45_7
-.LBB45_8:
+	bne r6, r1, .LBB47_7
+.LBB47_8:
 	ldw r1, r11+0
 	ldw r6, r12+%lo(f77_rng+4)
 	or  r1, r6, r1
@@ -3026,17 +3053,17 @@ f77_random_seed:                        # @f77_random_seed
 	or  r1, r1, r6
 	ldw r6, r14+%lo(f77_rng+12)
 	or  r1, r1, r6
-	bne r1, r0, .LBB45_10
-.LBB45_9:
+	bne r1, r0, .LBB47_10
+.LBB47_9:
 	addi r1, r0, 1
 	stw r11+0, r1
-.LBB45_10:
-	bne r3, r0, .LBB45_15
-.LBB45_11:
-	bne r4, r0, .LBB45_15
-.LBB45_12:
-	bne r5, r0, .LBB45_15
-.LBB45_13:
+.LBB47_10:
+	bne r3, r0, .LBB47_15
+.LBB47_11:
+	bne r4, r0, .LBB47_15
+.LBB47_12:
+	bne r5, r0, .LBB47_15
+.LBB47_13:
 	addi r3, sp, 4
 	add r4, r0, r0
 	jal r31, gettimeofday
@@ -3053,11 +3080,11 @@ f77_random_seed:                        # @f77_random_seed
 	or  r4, r4, r5
 	or  r1, r4, r1
 	or  r1, r1, r3
-	bne r1, r0, .LBB45_15
-.LBB45_14:
+	bne r1, r0, .LBB47_15
+.LBB47_14:
 	addi r1, r0, 1
 	stw r11+0, r1
-.LBB45_15:
+.LBB47_15:
 	ldw r14, sp+16
 	ldw r13, sp+20
 	ldw r12, sp+24
@@ -3065,8 +3092,8 @@ f77_random_seed:                        # @f77_random_seed
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end45:
-	.size	f77_random_seed, .Lfunc_end45-f77_random_seed
+.Lfunc_end47:
+	.size	f77_random_seed, .Lfunc_end47-f77_random_seed
                                         # -- End function
 	.globl	f77_random_seed_d               # -- Begin function f77_random_seed_d
 	.p2align	2
@@ -3077,37 +3104,37 @@ f77_random_seed_d:                      # @f77_random_seed_d
 	stw sp+0, lr
 	stw sp+36, r11
 	add r11, r5, r0
-	beq r4, r0, .LBB46_2
-.LBB46_1:
+	beq r4, r0, .LBB48_2
+.LBB48_1:
 	ldw r1, r4+4
 	addi r5, r0, 4
-	blt r1, r5, .LBB46_12
-.LBB46_2:
-	beq r11, r0, .LBB46_4
-.LBB46_3:
+	blt r1, r5, .LBB48_12
+.LBB48_2:
+	beq r11, r0, .LBB48_4
+.LBB48_3:
 	ldw r1, r11+4
 	addi r5, r0, 3
-	ble r1, r5, .LBB46_12
-.LBB46_4:
-	beq r4, r0, .LBB46_7
-.LBB46_5:
+	ble r1, r5, .LBB48_12
+.LBB48_4:
+	beq r4, r0, .LBB48_7
+.LBB48_5:
 	ldw r1, r4+0
 	ldw r4, r4+8
 	slli r5, r4, 2
 	addi r6, r0, 16
 	add r7, r0, r0
-.LBB46_6:
+.LBB48_6:
 	ldw r8, r1+0
 	addi r4, sp, 20
 	add r9, r4, r7
 	stw r9+0, r8
 	addi r7, r7, 4
 	add r1, r1, r5
-	bne r7, r6, .LBB46_6
-	jal r0, .LBB46_8
-.LBB46_7:
+	bne r7, r6, .LBB48_6
+	jal r0, .LBB48_8
+.LBB48_7:
 	add r4, r0, r0
-.LBB46_8:
+.LBB48_8:
 	addi r1, r0, 0
 	seq r1, r11, r1
 	sub r1, r0, r1
@@ -3115,12 +3142,12 @@ f77_random_seed_d:                      # @f77_random_seed_d
 	and r1, r5, r1
 	xor r5, r5, r1
 	jal r31, f77_random_seed
-	beq r11, r0, .LBB46_11
-.LBB46_9:
+	beq r11, r0, .LBB48_11
+.LBB48_9:
 	addi r1, sp, 4
 	addi r3, r0, 4
 	add r4, r0, r0
-.LBB46_10:
+.LBB48_10:
 	ldw r5, r1+0
 	ldw r6, r11+0
 	ldw r7, r11+8
@@ -3130,22 +3157,18 @@ f77_random_seed_d:                      # @f77_random_seed_d
 	stw r6+0, r5
 	addi r4, r4, 1
 	addi r1, r1, 4
-	bne r4, r3, .LBB46_10
-.LBB46_11:
+	bne r4, r3, .LBB48_10
+.LBB48_11:
 	ldw r11, sp+36
 	ldw lr, sp+0
 	addi sp, sp, 40
 	jalr r0, r31, 0
-.LBB46_12:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.12)
-	addi r4, r4, %lo(.L.str.12)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end46:
-	.size	f77_random_seed_d, .Lfunc_end46-f77_random_seed_d
+.LBB48_12:
+	lui r3, %hi(.L.str.13)
+	addi r3, r3, %lo(.L.str.13)
+	jal r31, f77_die
+.Lfunc_end48:
+	.size	f77_random_seed_d, .Lfunc_end48-f77_random_seed_d
                                         # -- End function
 	.globl	f77_date_and_time_d             # -- Begin function f77_date_and_time_d
 	.p2align	2
@@ -3156,19 +3179,19 @@ f77_date_and_time_d:                    # @f77_date_and_time_d
 	stw sp+0, lr
 	stw sp+40, r11
 	stw sp+36, r12
-	beq r9, r0, .LBB47_5
-.LBB47_1:
+	beq r9, r0, .LBB49_5
+.LBB49_1:
 	add r11, r9, r0
 	ldw r1, r9+4
 	addi r9, r0, 7
-	ble r1, r9, .LBB47_6
-.LBB47_2:
+	ble r1, r9, .LBB49_6
+.LBB49_2:
 	addi r12, sp, 4
 	add r9, r12, r0
 	jal r31, f77_date_and_time
 	addi r1, r0, 8
 	add r3, r0, r0
-.LBB47_3:
+.LBB49_3:
 	ldw r4, r12+0
 	ldw r5, r11+0
 	ldw r6, r11+8
@@ -3178,37 +3201,33 @@ f77_date_and_time_d:                    # @f77_date_and_time_d
 	stw r5+0, r4
 	addi r3, r3, 1
 	addi r12, r12, 4
-	bne r3, r1, .LBB47_3
-.LBB47_4:
+	bne r3, r1, .LBB49_3
+.LBB49_4:
 	ldw r12, sp+36
 	ldw r11, sp+40
 	ldw lr, sp+0
 	addi sp, sp, 44
 	jalr r0, r31, 0
-.LBB47_5:
+.LBB49_5:
 	add r9, r0, r0
 	ldw r12, sp+36
 	ldw r11, sp+40
 	ldw lr, sp+0
 	addi sp, sp, 44
 	jal r0, f77_date_and_time
-.LBB47_6:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.13)
-	addi r4, r4, %lo(.L.str.13)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end47:
-	.size	f77_date_and_time_d, .Lfunc_end47-f77_date_and_time_d
+.LBB49_6:
+	lui r3, %hi(.L.str.14)
+	addi r3, r3, %lo(.L.str.14)
+	jal r31, f77_die
+.Lfunc_end49:
+	.size	f77_date_and_time_d, .Lfunc_end49-f77_date_and_time_d
                                         # -- End function
 	.section	.rodata.cst4,"aM",@progbits,4
 	.p2align	2, 0x0                          # -- Begin function f77_random_r
-	.type	.LCPI48_0,@object
-.LCPI48_0:
+	.type	.LCPI50_0,@object
+.LCPI50_0:
 	.word	0x33800000                      # float 5.96046448E-8
-	.size	.LCPI48_0, 4
+	.size	.LCPI50_0, 4
 	.text
 	.globl	f77_random_r
 	.p2align	2
@@ -3248,27 +3267,27 @@ f77_random_r:                           # @f77_random_r
 	stw lr+%lo(f77_rng+12), r1
 	srli r1, r6, 8
 	fcvt.s.wu r1, r1
-	lui r4, %hi(.LCPI48_0)
-	ldw r4, r4+%lo(.LCPI48_0)
+	lui r4, %hi(.LCPI50_0)
+	ldw r4, r4+%lo(.LCPI50_0)
 	fmul.s r1, r1, r4
 	stw r3+0, r1
 	ldw r11, sp+4
 	ldw lr, sp+0
 	addi sp, sp, 8
 	jalr r0, r31, 0
-.Lfunc_end48:
-	.size	f77_random_r, .Lfunc_end48-f77_random_r
+.Lfunc_end50:
+	.size	f77_random_r, .Lfunc_end50-f77_random_r
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_random_d
-	.type	.LCPI49_0,@object
-.LCPI49_0:
+	.type	.LCPI51_0,@object
+.LCPI51_0:
 	.quad	0x4190000000000000              # double 67108864
-	.size	.LCPI49_0, 8
-	.type	.LCPI49_1,@object
-.LCPI49_1:
+	.size	.LCPI51_0, 8
+	.type	.LCPI51_1,@object
+.LCPI51_1:
 	.quad	0x3ca0000000000000              # double 1.1102230246251565E-16
-	.size	.LCPI49_1, 8
+	.size	.LCPI51_1, 8
 	.text
 	.globl	f77_random_d
 	.p2align	2
@@ -3327,15 +3346,15 @@ f77_random_d:                           # @f77_random_d
 	stw lr+%lo(f77_rng+12), r1
 	srli r1, r11, 6
 	fcvt.d.wu r4, r6
-	lui r6, %hi(.LCPI49_0)
-	addi r6, r6, %lo(.LCPI49_0)
+	lui r6, %hi(.LCPI51_0)
+	addi r6, r6, %lo(.LCPI51_0)
 	ldw r9, r6+4
 	ldw r8, r6+0
 	fmul.d r4, r4, r8
 	fcvt.d.wu r6, r1
 	fadd.d r4, r4, r6
-	lui r1, %hi(.LCPI49_1)
-	addi r1, r1, %lo(.LCPI49_1)
+	lui r1, %hi(.LCPI51_1)
+	addi r1, r1, %lo(.LCPI51_1)
 	ldw r7, r1+4
 	ldw r6, r1+0
 	fmul.d r4, r4, r6
@@ -3347,25 +3366,25 @@ f77_random_d:                           # @f77_random_d
 	ldw lr, sp+0
 	addi sp, sp, 16
 	jalr r0, r31, 0
-.Lfunc_end49:
-	.size	f77_random_d, .Lfunc_end49-f77_random_d
+.Lfunc_end51:
+	.size	f77_random_d, .Lfunc_end51-f77_random_d
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_random_desc
-	.type	.LCPI50_0,@object
-.LCPI50_0:
+	.type	.LCPI52_0,@object
+.LCPI52_0:
 	.quad	0x4190000000000000              # double 67108864
-	.size	.LCPI50_0, 8
-	.type	.LCPI50_1,@object
-.LCPI50_1:
+	.size	.LCPI52_0, 8
+	.type	.LCPI52_1,@object
+.LCPI52_1:
 	.quad	0x3ca0000000000000              # double 1.1102230246251565E-16
-	.size	.LCPI50_1, 8
+	.size	.LCPI52_1, 8
 	.section	.rodata.cst4,"aM",@progbits,4
 	.p2align	2, 0x0
-	.type	.LCPI50_2,@object
-.LCPI50_2:
+	.type	.LCPI52_2,@object
+.LCPI52_2:
 	.word	0x33800000                      # float 5.96046448E-8
-	.size	.LCPI50_2, 4
+	.size	.LCPI52_2, 4
 	.text
 	.globl	f77_random_desc
 	.p2align	2
@@ -3396,13 +3415,13 @@ f77_random_desc:                        # @f77_random_desc
 	jal r31, memset
 	addi r3, r0, 1
 	add r1, r3, r0
-	blt r12, r3, .LBB50_3
-.LBB50_1:
+	blt r12, r3, .LBB52_3
+.LBB52_1:
 	addi r4, r13, 4
 	addi r1, r0, 1
 	addi r5, r0, 0
 	add r6, r12, r0
-.LBB50_2:
+.LBB52_2:
 	ldw r7, r4+0
 	sgt r8, r7, r5
 	mul r1, r7, r1
@@ -3410,10 +3429,10 @@ f77_random_desc:                        # @f77_random_desc
 	and r1, r1, r7
 	addi r6, r6, -1
 	addi r4, r4, 8
-	bne r6, r0, .LBB50_2
-.LBB50_3:
-	blt r1, r3, .LBB50_17
-.LBB50_4:
+	bne r6, r0, .LBB52_2
+.LBB52_3:
+	blt r1, r3, .LBB52_17
+.LBB52_4:
 	addi r4, r13, 4
 	lui r3, %hi(f77_rng+4)
 	ldw r6, r3+%lo(f77_rng+4)
@@ -3426,18 +3445,18 @@ f77_random_desc:                        # @f77_random_desc
 	addi r10, r13, 8
 	addi r14, r0, 1
 	add r16, r0, r0
-	jal r0, .LBB50_6
-.LBB50_5:
+	jal r0, .LBB52_6
+.LBB52_5:
 	addi r16, r16, 1
-	beq r16, r1, .LBB50_16
-.LBB50_6:
-	blt r12, r14, .LBB50_9
-.LBB50_7:
+	beq r16, r1, .LBB52_16
+.LBB52_6:
+	blt r12, r14, .LBB52_9
+.LBB52_7:
 	addi r18, sp, 4
 	add r19, r10, r0
 	add r20, r12, r0
 	add r17, r0, r0
-.LBB50_8:
+.LBB52_8:
 	ldw r21, r18+0
 	ldw r22, r19+0
 	mul r21, r22, r21
@@ -3445,11 +3464,11 @@ f77_random_desc:                        # @f77_random_desc
 	addi r20, r20, -1
 	addi r19, r19, 8
 	addi r18, r18, 4
-	bne r20, r0, .LBB50_8
-	jal r0, .LBB50_10
-.LBB50_9:
+	bne r20, r0, .LBB52_8
+	jal r0, .LBB52_10
+.LBB52_9:
 	add r17, r0, r0
-.LBB50_10:
+.LBB52_10:
 	slli r18, r6, 2
 	add r18, r18, r6
 	slli r19, r6, 9
@@ -3466,8 +3485,8 @@ f77_random_desc:                        # @f77_random_desc
 	srli r19, r15, 21
 	slli r15, r15, 11
 	or  r15, r15, r19
-	beq r11, r0, .LBB50_12
-.LBB50_11:
+	beq r11, r0, .LBB52_12
+.LBB52_11:
 	srli r18, r18, 5
 	slli r19, r6, 2
 	add r19, r19, r6
@@ -3487,15 +3506,15 @@ f77_random_desc:                        # @f77_random_desc
 	or  r15, r15, r20
 	srli r19, r19, 6
 	fcvt.d.wu r20, r18
-	lui r18, %hi(.LCPI50_0)
-	addi r18, r18, %lo(.LCPI50_0)
+	lui r18, %hi(.LCPI52_0)
+	addi r18, r18, %lo(.LCPI52_0)
 	ldw r23, r18+4
 	ldw r22, r18+0
 	fmul.d r20, r20, r22
 	fcvt.d.wu r18, r19
 	fadd.d r18, r20, r18
-	lui r20, %hi(.LCPI50_1)
-	addi r20, r20, %lo(.LCPI50_1)
+	lui r20, %hi(.LCPI52_1)
+	addi r20, r20, %lo(.LCPI52_1)
 	ldw r23, r20+4
 	ldw r22, r20+0
 	fmul.d r18, r18, r22
@@ -3504,42 +3523,42 @@ f77_random_desc:                        # @f77_random_desc
 	add r17, r20, r17
 	stw r17+4, r19
 	stw r17+0, r18
-	bge r12, r14, .LBB50_13
-	jal r0, .LBB50_5
-.LBB50_12:
+	bge r12, r14, .LBB52_13
+	jal r0, .LBB52_5
+.LBB52_12:
 	srli r18, r18, 8
 	fcvt.s.wu r18, r18
-	lui r19, %hi(.LCPI50_2)
-	ldw r19, r19+%lo(.LCPI50_2)
+	lui r19, %hi(.LCPI52_2)
+	ldw r19, r19+%lo(.LCPI52_2)
 	fmul.s r18, r18, r19
 	ldw r19, r13+0
 	slli r17, r17, 2
 	add r17, r19, r17
 	stw r17+0, r18
-	blt r12, r14, .LBB50_5
-.LBB50_13:
+	blt r12, r14, .LBB52_5
+.LBB52_13:
 	addi r17, sp, 4
 	add r18, r4, r0
 	add r19, r12, r0
-.LBB50_14:
+.LBB52_14:
 	ldw r20, r17+0
 	addi r20, r20, 1
 	stw r17+0, r20
 	ldw r21, r18+0
-	blt r20, r21, .LBB50_5
-.LBB50_15:
+	blt r20, r21, .LBB52_5
+.LBB52_15:
 	stw r17+0, r0
 	addi r19, r19, -1
 	addi r18, r18, 8
 	addi r17, r17, 4
-	bne r19, r0, .LBB50_14
-	jal r0, .LBB50_5
-.LBB50_16:
+	bne r19, r0, .LBB52_14
+	jal r0, .LBB52_5
+.LBB52_16:
 	stw r3+%lo(f77_rng+4), r6
 	stw r5+%lo(f77_rng), r8
 	stw r7+%lo(f77_rng+8), lr
 	stw r9+%lo(f77_rng+12), r15
-.LBB50_17:
+.LBB52_17:
 	ldw r23, sp+32
 	ldw r22, sp+36
 	ldw r21, sp+40
@@ -3556,8 +3575,8 @@ f77_random_desc:                        # @f77_random_desc
 	ldw lr, sp+0
 	addi sp, sp, 84
 	jalr r0, r31, 0
-.Lfunc_end50:
-	.size	f77_random_desc, .Lfunc_end50-f77_random_desc
+.Lfunc_end52:
+	.size	f77_random_desc, .Lfunc_end52-f77_random_desc
                                         # -- End function
 	.globl	f77_len_trim                    # -- Begin function f77_len_trim
 	.p2align	2
@@ -3567,33 +3586,33 @@ f77_len_trim:                           # @f77_len_trim
 	srai r1, r4, 31
 	and r1, r4, r1
 	addi r5, r0, 1
-	blt r4, r5, .LBB51_5
-.LBB51_1:
+	blt r4, r5, .LBB53_5
+.LBB53_1:
 	addi r3, r3, -1
 	addi r5, r0, 32
 	addi r6, r0, 2
-.LBB51_2:
+.LBB53_2:
 	add r7, r4, r0
 	add r4, r3, r4
 	ldbu r4, r4+0
-	bne r4, r5, .LBB51_4
-.LBB51_3:
+	bne r4, r5, .LBB53_4
+.LBB53_3:
 	addi r4, r7, -1
-	bge r7, r6, .LBB51_2
-	jal r0, .LBB51_5
-.LBB51_4:
+	bge r7, r6, .LBB53_2
+	jal r0, .LBB53_5
+.LBB53_4:
 	add r1, r7, r0
-.LBB51_5:
+.LBB53_5:
 	jalr r0, r31, 0
-.Lfunc_end51:
-	.size	f77_len_trim, .Lfunc_end51-f77_len_trim
+.Lfunc_end53:
+	.size	f77_len_trim, .Lfunc_end53-f77_len_trim
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_exponent
-	.type	.LCPI52_0,@object
-.LCPI52_0:
+	.type	.LCPI54_0,@object
+.LCPI54_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI52_0, 8
+	.size	.LCPI54_0, 8
 	.text
 	.globl	f77_exponent
 	.p2align	2
@@ -3602,14 +3621,14 @@ f77_exponent:                           # @f77_exponent
 # %bb.0:
 	add r7, r4, r0
 	add r6, r3, r0
-	lui r1, %hi(.LCPI52_0)
-	addi r1, r1, %lo(.LCPI52_0)
+	lui r1, %hi(.LCPI54_0)
+	addi r1, r1, %lo(.LCPI54_0)
 	ldw r5, r1+4
 	ldw r4, r1+0
 	feq.d r3, r6, r4
 	add r1, r0, r0
-	bne r3, r0, .LBB52_2
-.LBB52_1:
+	bne r3, r0, .LBB54_2
+.LBB54_1:
 	addi sp, sp, -8
 	stw sp+0, lr
 	addi r5, sp, 4
@@ -3619,21 +3638,21 @@ f77_exponent:                           # @f77_exponent
 	ldw r1, sp+4
 	ldw lr, sp+0
 	addi sp, sp, 8
-.LBB52_2:
+.LBB54_2:
 	jalr r0, r31, 0
-.Lfunc_end52:
-	.size	f77_exponent, .Lfunc_end52-f77_exponent
+.Lfunc_end54:
+	.size	f77_exponent, .Lfunc_end54-f77_exponent
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_zsqrt
-	.type	.LCPI53_0,@object
-.LCPI53_0:
+	.type	.LCPI55_0,@object
+.LCPI55_0:
 	.quad	0x3fe0000000000000              # double 0.5
-	.size	.LCPI53_0, 8
-	.type	.LCPI53_1,@object
-.LCPI53_1:
+	.size	.LCPI55_0, 8
+	.type	.LCPI55_1,@object
+.LCPI55_1:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI53_1, 8
+	.size	.LCPI55_1, 8
 	.text
 	.globl	f77_zsqrt
 	.p2align	2
@@ -3669,8 +3688,8 @@ f77_zsqrt:                              # @f77_zsqrt
 	add r4, r1, r0
 	add r5, r2, r0
 	fadd.d r4, r14, r4
-	lui r1, %hi(.LCPI53_0)
-	addi r1, r1, %lo(.LCPI53_0)
+	lui r1, %hi(.LCPI55_0)
+	addi r1, r1, %lo(.LCPI55_0)
 	ldw r7, r1+4
 	ldw r6, r1+0
 	fmul.d r4, r4, r6
@@ -3679,19 +3698,19 @@ f77_zsqrt:                              # @f77_zsqrt
 	jal r31, sqrt
 	add r14, r1, r0
 	add r15, r2, r0
-	lui r1, %hi(.LCPI53_1)
-	addi r1, r1, %lo(.LCPI53_1)
+	lui r1, %hi(.LCPI55_1)
+	addi r1, r1, %lo(.LCPI55_1)
 	ldw r17, r1+4
 	ldw r16, r1+0
 	fle.d r1, r16, r18
 	xori r1, r1, 1
-	beq r1, r0, .LBB53_4
-.LBB53_1:
+	beq r1, r0, .LBB55_4
+.LBB55_1:
 	feq.d r1, r14, r16
 	add r4, r16, r0
 	add r5, r17, r0
-	bne r1, r0, .LBB53_3
-.LBB53_2:
+	bne r1, r0, .LBB55_3
+.LBB55_2:
 	add r3, r12, r0
 	add r4, r13, r0
 	jal r31, fabs
@@ -3699,7 +3718,7 @@ f77_zsqrt:                              # @f77_zsqrt
 	add r5, r2, r0
 	fadd.d r6, r14, r14
 	fdiv.d r4, r4, r6
-.LBB53_3:
+.LBB55_3:
 	stw r11+4, r5
 	stw r11+0, r4
 	flt.d r1, r12, r16
@@ -3711,16 +3730,16 @@ f77_zsqrt:                              # @f77_zsqrt
 	xor r3, r4, r14
 	and r1, r3, r1
 	xor r16, r14, r1
-	jal r0, .LBB53_6
-.LBB53_4:
+	jal r0, .LBB55_6
+.LBB55_4:
 	stw r11+4, r15
 	stw r11+0, r14
 	feq.d r1, r14, r16
-	bne r1, r0, .LBB53_6
-.LBB53_5:
+	bne r1, r0, .LBB55_6
+.LBB55_5:
 	fadd.d r4, r14, r14
 	fdiv.d r16, r12, r4
-.LBB53_6:
+.LBB55_6:
 	stw r11+12, r17
 	stw r11+8, r16
 	ldw r19, sp+4
@@ -3735,8 +3754,8 @@ f77_zsqrt:                              # @f77_zsqrt
 	ldw lr, sp+0
 	addi sp, sp, 40
 	jalr r0, r31, 0
-.Lfunc_end53:
-	.size	f77_zsqrt, .Lfunc_end53-f77_zsqrt
+.Lfunc_end55:
+	.size	f77_zsqrt, .Lfunc_end55-f77_zsqrt
                                         # -- End function
 	.globl	f77_zexp                        # -- Begin function f77_zexp
 	.p2align	2
@@ -3783,8 +3802,8 @@ f77_zexp:                               # @f77_zexp
 	ldw lr, sp+0
 	addi sp, sp, 24
 	jalr r0, r31, 0
-.Lfunc_end54:
-	.size	f77_zexp, .Lfunc_end54-f77_zexp
+.Lfunc_end56:
+	.size	f77_zexp, .Lfunc_end56-f77_zexp
                                         # -- End function
 	.globl	f77_zlog                        # -- Begin function f77_zlog
 	.p2align	2
@@ -3828,8 +3847,8 @@ f77_zlog:                               # @f77_zlog
 	ldw lr, sp+0
 	addi sp, sp, 24
 	jalr r0, r31, 0
-.Lfunc_end55:
-	.size	f77_zlog, .Lfunc_end55-f77_zlog
+.Lfunc_end57:
+	.size	f77_zlog, .Lfunc_end57-f77_zlog
                                         # -- End function
 	.globl	f77_zsin                        # -- Begin function f77_zsin
 	.p2align	2
@@ -3886,8 +3905,8 @@ f77_zsin:                               # @f77_zsin
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end56:
-	.size	f77_zsin, .Lfunc_end56-f77_zsin
+.Lfunc_end58:
+	.size	f77_zsin, .Lfunc_end58-f77_zsin
                                         # -- End function
 	.globl	f77_zcos                        # -- Begin function f77_zcos
 	.p2align	2
@@ -3945,8 +3964,8 @@ f77_zcos:                               # @f77_zcos
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end57:
-	.size	f77_zcos, .Lfunc_end57-f77_zcos
+.Lfunc_end59:
+	.size	f77_zcos, .Lfunc_end59-f77_zcos
                                         # -- End function
 	.globl	f77i_iabs                       # -- Begin function f77i_iabs
 	.p2align	2
@@ -3958,15 +3977,15 @@ f77i_iabs:                              # @f77i_iabs
 	xor r1, r1, r3
 	sub r1, r1, r3
 	jalr r0, r31, 0
-.Lfunc_end58:
-	.size	f77i_iabs, .Lfunc_end58-f77i_iabs
+.Lfunc_end60:
+	.size	f77i_iabs, .Lfunc_end60-f77i_iabs
                                         # -- End function
 	.section	.rodata.cst4,"aM",@progbits,4
 	.p2align	2, 0x0                          # -- Begin function f77i_abs
-	.type	.LCPI59_0,@object
-.LCPI59_0:
+	.type	.LCPI61_0,@object
+.LCPI61_0:
 	.word	0x00000000                      # float 0
-	.size	.LCPI59_0, 4
+	.size	.LCPI61_0, 4
 	.text
 	.globl	f77i_abs
 	.p2align	2
@@ -3974,23 +3993,23 @@ f77i_iabs:                              # @f77i_iabs
 f77i_abs:                               # @f77i_abs
 # %bb.0:
 	ldw r1, r3+0
-	lui r3, %hi(.LCPI59_0)
-	ldw r3, r3+%lo(.LCPI59_0)
+	lui r3, %hi(.LCPI61_0)
+	ldw r3, r3+%lo(.LCPI61_0)
 	flt.s r3, r1, r3
 	sub r3, r0, r3
 	lui r4, 524288
 	and r3, r3, r4
 	xor r1, r1, r3
 	jalr r0, r31, 0
-.Lfunc_end59:
-	.size	f77i_abs, .Lfunc_end59-f77i_abs
+.Lfunc_end61:
+	.size	f77i_abs, .Lfunc_end61-f77i_abs
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77i_dabs
-	.type	.LCPI60_0,@object
-.LCPI60_0:
+	.type	.LCPI62_0,@object
+.LCPI62_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI60_0, 8
+	.size	.LCPI62_0, 8
 	.text
 	.globl	f77i_dabs
 	.p2align	2
@@ -3999,8 +4018,8 @@ f77i_dabs:                              # @f77i_dabs
 # %bb.0:
 	ldw r5, r3+4
 	ldw r4, r3+0
-	lui r1, %hi(.LCPI60_0)
-	addi r1, r1, %lo(.LCPI60_0)
+	lui r1, %hi(.LCPI62_0)
+	addi r1, r1, %lo(.LCPI62_0)
 	ldw r7, r1+4
 	ldw r6, r1+0
 	flt.d r1, r4, r6
@@ -4013,8 +4032,8 @@ f77i_dabs:                              # @f77i_dabs
 	and r1, r3, r1
 	xor r1, r4, r1
 	jalr r0, r31, 0
-.Lfunc_end60:
-	.size	f77i_dabs, .Lfunc_end60-f77i_dabs
+.Lfunc_end62:
+	.size	f77i_dabs, .Lfunc_end62-f77i_dabs
                                         # -- End function
 	.globl	f77i_sqrt                       # -- Begin function f77i_sqrt
 	.p2align	2
@@ -4034,8 +4053,8 @@ f77i_sqrt:                              # @f77i_sqrt
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end61:
-	.size	f77i_sqrt, .Lfunc_end61-f77i_sqrt
+.Lfunc_end63:
+	.size	f77i_sqrt, .Lfunc_end63-f77i_sqrt
                                         # -- End function
 	.globl	f77i_dsqrt                      # -- Begin function f77i_dsqrt
 	.p2align	2
@@ -4045,8 +4064,8 @@ f77i_dsqrt:                             # @f77i_dsqrt
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, sqrt
-.Lfunc_end62:
-	.size	f77i_dsqrt, .Lfunc_end62-f77i_dsqrt
+.Lfunc_end64:
+	.size	f77i_dsqrt, .Lfunc_end64-f77i_dsqrt
                                         # -- End function
 	.globl	f77i_exp                        # -- Begin function f77i_exp
 	.p2align	2
@@ -4066,8 +4085,8 @@ f77i_exp:                               # @f77i_exp
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end63:
-	.size	f77i_exp, .Lfunc_end63-f77i_exp
+.Lfunc_end65:
+	.size	f77i_exp, .Lfunc_end65-f77i_exp
                                         # -- End function
 	.globl	f77i_dexp                       # -- Begin function f77i_dexp
 	.p2align	2
@@ -4077,8 +4096,8 @@ f77i_dexp:                              # @f77i_dexp
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, exp
-.Lfunc_end64:
-	.size	f77i_dexp, .Lfunc_end64-f77i_dexp
+.Lfunc_end66:
+	.size	f77i_dexp, .Lfunc_end66-f77i_dexp
                                         # -- End function
 	.globl	f77i_alog                       # -- Begin function f77i_alog
 	.p2align	2
@@ -4098,8 +4117,8 @@ f77i_alog:                              # @f77i_alog
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end65:
-	.size	f77i_alog, .Lfunc_end65-f77i_alog
+.Lfunc_end67:
+	.size	f77i_alog, .Lfunc_end67-f77i_alog
                                         # -- End function
 	.globl	f77i_dlog                       # -- Begin function f77i_dlog
 	.p2align	2
@@ -4109,8 +4128,8 @@ f77i_dlog:                              # @f77i_dlog
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, log
-.Lfunc_end66:
-	.size	f77i_dlog, .Lfunc_end66-f77i_dlog
+.Lfunc_end68:
+	.size	f77i_dlog, .Lfunc_end68-f77i_dlog
                                         # -- End function
 	.globl	f77i_alog10                     # -- Begin function f77i_alog10
 	.p2align	2
@@ -4130,8 +4149,8 @@ f77i_alog10:                            # @f77i_alog10
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end67:
-	.size	f77i_alog10, .Lfunc_end67-f77i_alog10
+.Lfunc_end69:
+	.size	f77i_alog10, .Lfunc_end69-f77i_alog10
                                         # -- End function
 	.globl	f77i_dlog10                     # -- Begin function f77i_dlog10
 	.p2align	2
@@ -4141,8 +4160,8 @@ f77i_dlog10:                            # @f77i_dlog10
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, log10
-.Lfunc_end68:
-	.size	f77i_dlog10, .Lfunc_end68-f77i_dlog10
+.Lfunc_end70:
+	.size	f77i_dlog10, .Lfunc_end70-f77i_dlog10
                                         # -- End function
 	.globl	f77i_sin                        # -- Begin function f77i_sin
 	.p2align	2
@@ -4162,8 +4181,8 @@ f77i_sin:                               # @f77i_sin
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end69:
-	.size	f77i_sin, .Lfunc_end69-f77i_sin
+.Lfunc_end71:
+	.size	f77i_sin, .Lfunc_end71-f77i_sin
                                         # -- End function
 	.globl	f77i_dsin                       # -- Begin function f77i_dsin
 	.p2align	2
@@ -4173,8 +4192,8 @@ f77i_dsin:                              # @f77i_dsin
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, sin
-.Lfunc_end70:
-	.size	f77i_dsin, .Lfunc_end70-f77i_dsin
+.Lfunc_end72:
+	.size	f77i_dsin, .Lfunc_end72-f77i_dsin
                                         # -- End function
 	.globl	f77i_cos                        # -- Begin function f77i_cos
 	.p2align	2
@@ -4194,8 +4213,8 @@ f77i_cos:                               # @f77i_cos
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end71:
-	.size	f77i_cos, .Lfunc_end71-f77i_cos
+.Lfunc_end73:
+	.size	f77i_cos, .Lfunc_end73-f77i_cos
                                         # -- End function
 	.globl	f77i_dcos                       # -- Begin function f77i_dcos
 	.p2align	2
@@ -4205,8 +4224,8 @@ f77i_dcos:                              # @f77i_dcos
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, cos
-.Lfunc_end72:
-	.size	f77i_dcos, .Lfunc_end72-f77i_dcos
+.Lfunc_end74:
+	.size	f77i_dcos, .Lfunc_end74-f77i_dcos
                                         # -- End function
 	.globl	f77i_tan                        # -- Begin function f77i_tan
 	.p2align	2
@@ -4226,8 +4245,8 @@ f77i_tan:                               # @f77i_tan
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end73:
-	.size	f77i_tan, .Lfunc_end73-f77i_tan
+.Lfunc_end75:
+	.size	f77i_tan, .Lfunc_end75-f77i_tan
                                         # -- End function
 	.globl	f77i_dtan                       # -- Begin function f77i_dtan
 	.p2align	2
@@ -4237,8 +4256,8 @@ f77i_dtan:                              # @f77i_dtan
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, tan
-.Lfunc_end74:
-	.size	f77i_dtan, .Lfunc_end74-f77i_dtan
+.Lfunc_end76:
+	.size	f77i_dtan, .Lfunc_end76-f77i_dtan
                                         # -- End function
 	.globl	f77i_asin                       # -- Begin function f77i_asin
 	.p2align	2
@@ -4258,8 +4277,8 @@ f77i_asin:                              # @f77i_asin
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end75:
-	.size	f77i_asin, .Lfunc_end75-f77i_asin
+.Lfunc_end77:
+	.size	f77i_asin, .Lfunc_end77-f77i_asin
                                         # -- End function
 	.globl	f77i_dasin                      # -- Begin function f77i_dasin
 	.p2align	2
@@ -4269,8 +4288,8 @@ f77i_dasin:                             # @f77i_dasin
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, asin
-.Lfunc_end76:
-	.size	f77i_dasin, .Lfunc_end76-f77i_dasin
+.Lfunc_end78:
+	.size	f77i_dasin, .Lfunc_end78-f77i_dasin
                                         # -- End function
 	.globl	f77i_acos                       # -- Begin function f77i_acos
 	.p2align	2
@@ -4290,8 +4309,8 @@ f77i_acos:                              # @f77i_acos
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end77:
-	.size	f77i_acos, .Lfunc_end77-f77i_acos
+.Lfunc_end79:
+	.size	f77i_acos, .Lfunc_end79-f77i_acos
                                         # -- End function
 	.globl	f77i_dacos                      # -- Begin function f77i_dacos
 	.p2align	2
@@ -4301,8 +4320,8 @@ f77i_dacos:                             # @f77i_dacos
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, acos
-.Lfunc_end78:
-	.size	f77i_dacos, .Lfunc_end78-f77i_dacos
+.Lfunc_end80:
+	.size	f77i_dacos, .Lfunc_end80-f77i_dacos
                                         # -- End function
 	.globl	f77i_atan                       # -- Begin function f77i_atan
 	.p2align	2
@@ -4322,8 +4341,8 @@ f77i_atan:                              # @f77i_atan
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end79:
-	.size	f77i_atan, .Lfunc_end79-f77i_atan
+.Lfunc_end81:
+	.size	f77i_atan, .Lfunc_end81-f77i_atan
                                         # -- End function
 	.globl	f77i_datan                      # -- Begin function f77i_datan
 	.p2align	2
@@ -4333,8 +4352,8 @@ f77i_datan:                             # @f77i_datan
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, atan
-.Lfunc_end80:
-	.size	f77i_datan, .Lfunc_end80-f77i_datan
+.Lfunc_end82:
+	.size	f77i_datan, .Lfunc_end82-f77i_datan
                                         # -- End function
 	.globl	f77i_atan2                      # -- Begin function f77i_atan2
 	.p2align	2
@@ -4358,8 +4377,8 @@ f77i_atan2:                             # @f77i_atan2
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end81:
-	.size	f77i_atan2, .Lfunc_end81-f77i_atan2
+.Lfunc_end83:
+	.size	f77i_atan2, .Lfunc_end83-f77i_atan2
                                         # -- End function
 	.globl	f77i_datan2                     # -- Begin function f77i_datan2
 	.p2align	2
@@ -4372,8 +4391,8 @@ f77i_datan2:                            # @f77i_datan2
 	ldw r5, r4+0
 	add r4, r1, r0
 	jal r0, atan2
-.Lfunc_end82:
-	.size	f77i_datan2, .Lfunc_end82-f77i_datan2
+.Lfunc_end84:
+	.size	f77i_datan2, .Lfunc_end84-f77i_datan2
                                         # -- End function
 	.globl	f77i_sinh                       # -- Begin function f77i_sinh
 	.p2align	2
@@ -4393,8 +4412,8 @@ f77i_sinh:                              # @f77i_sinh
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end83:
-	.size	f77i_sinh, .Lfunc_end83-f77i_sinh
+.Lfunc_end85:
+	.size	f77i_sinh, .Lfunc_end85-f77i_sinh
                                         # -- End function
 	.globl	f77i_dsinh                      # -- Begin function f77i_dsinh
 	.p2align	2
@@ -4404,8 +4423,8 @@ f77i_dsinh:                             # @f77i_dsinh
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, sinh
-.Lfunc_end84:
-	.size	f77i_dsinh, .Lfunc_end84-f77i_dsinh
+.Lfunc_end86:
+	.size	f77i_dsinh, .Lfunc_end86-f77i_dsinh
                                         # -- End function
 	.globl	f77i_cosh                       # -- Begin function f77i_cosh
 	.p2align	2
@@ -4425,8 +4444,8 @@ f77i_cosh:                              # @f77i_cosh
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end85:
-	.size	f77i_cosh, .Lfunc_end85-f77i_cosh
+.Lfunc_end87:
+	.size	f77i_cosh, .Lfunc_end87-f77i_cosh
                                         # -- End function
 	.globl	f77i_dcosh                      # -- Begin function f77i_dcosh
 	.p2align	2
@@ -4436,8 +4455,8 @@ f77i_dcosh:                             # @f77i_dcosh
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, cosh
-.Lfunc_end86:
-	.size	f77i_dcosh, .Lfunc_end86-f77i_dcosh
+.Lfunc_end88:
+	.size	f77i_dcosh, .Lfunc_end88-f77i_dcosh
                                         # -- End function
 	.globl	f77i_tanh                       # -- Begin function f77i_tanh
 	.p2align	2
@@ -4457,8 +4476,8 @@ f77i_tanh:                              # @f77i_tanh
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end87:
-	.size	f77i_tanh, .Lfunc_end87-f77i_tanh
+.Lfunc_end89:
+	.size	f77i_tanh, .Lfunc_end89-f77i_tanh
                                         # -- End function
 	.globl	f77i_dtanh                      # -- Begin function f77i_dtanh
 	.p2align	2
@@ -4468,8 +4487,8 @@ f77i_dtanh:                             # @f77i_dtanh
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, tanh
-.Lfunc_end88:
-	.size	f77i_dtanh, .Lfunc_end88-f77i_dtanh
+.Lfunc_end90:
+	.size	f77i_dtanh, .Lfunc_end90-f77i_dtanh
                                         # -- End function
 	.globl	f77i_aint                       # -- Begin function f77i_aint
 	.p2align	2
@@ -4489,8 +4508,8 @@ f77i_aint:                              # @f77i_aint
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end89:
-	.size	f77i_aint, .Lfunc_end89-f77i_aint
+.Lfunc_end91:
+	.size	f77i_aint, .Lfunc_end91-f77i_aint
                                         # -- End function
 	.globl	f77i_dint                       # -- Begin function f77i_dint
 	.p2align	2
@@ -4500,8 +4519,8 @@ f77i_dint:                              # @f77i_dint
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, trunc
-.Lfunc_end90:
-	.size	f77i_dint, .Lfunc_end90-f77i_dint
+.Lfunc_end92:
+	.size	f77i_dint, .Lfunc_end92-f77i_dint
                                         # -- End function
 	.globl	f77i_anint                      # -- Begin function f77i_anint
 	.p2align	2
@@ -4521,8 +4540,8 @@ f77i_anint:                             # @f77i_anint
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end91:
-	.size	f77i_anint, .Lfunc_end91-f77i_anint
+.Lfunc_end93:
+	.size	f77i_anint, .Lfunc_end93-f77i_anint
                                         # -- End function
 	.globl	f77i_dnint                      # -- Begin function f77i_dnint
 	.p2align	2
@@ -4532,8 +4551,8 @@ f77i_dnint:                             # @f77i_dnint
 	ldw r4, r3+4
 	ldw r3, r3+0
 	jal r0, round
-.Lfunc_end92:
-	.size	f77i_dnint, .Lfunc_end92-f77i_dnint
+.Lfunc_end94:
+	.size	f77i_dnint, .Lfunc_end94-f77i_dnint
                                         # -- End function
 	.globl	f77i_nint                       # -- Begin function f77i_nint
 	.p2align	2
@@ -4553,8 +4572,8 @@ f77i_nint:                              # @f77i_nint
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end93:
-	.size	f77i_nint, .Lfunc_end93-f77i_nint
+.Lfunc_end95:
+	.size	f77i_nint, .Lfunc_end95-f77i_nint
                                         # -- End function
 	.globl	f77i_idnint                     # -- Begin function f77i_idnint
 	.p2align	2
@@ -4572,8 +4591,8 @@ f77i_idnint:                            # @f77i_idnint
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end94:
-	.size	f77i_idnint, .Lfunc_end94-f77i_idnint
+.Lfunc_end96:
+	.size	f77i_idnint, .Lfunc_end96-f77i_idnint
                                         # -- End function
 	.globl	f77i_mod                        # -- Begin function f77i_mod
 	.p2align	2
@@ -4584,8 +4603,8 @@ f77i_mod:                               # @f77i_mod
 	ldw r3, r4+0
 	rem r1, r1, r3
 	jalr r0, r31, 0
-.Lfunc_end95:
-	.size	f77i_mod, .Lfunc_end95-f77i_mod
+.Lfunc_end97:
+	.size	f77i_mod, .Lfunc_end97-f77i_mod
                                         # -- End function
 	.globl	f77i_amod                       # -- Begin function f77i_amod
 	.p2align	2
@@ -4609,8 +4628,8 @@ f77i_amod:                              # @f77i_amod
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end96:
-	.size	f77i_amod, .Lfunc_end96-f77i_amod
+.Lfunc_end98:
+	.size	f77i_amod, .Lfunc_end98-f77i_amod
                                         # -- End function
 	.globl	f77i_dmod                       # -- Begin function f77i_dmod
 	.p2align	2
@@ -4623,8 +4642,8 @@ f77i_dmod:                              # @f77i_dmod
 	ldw r5, r4+0
 	add r4, r1, r0
 	jal r0, fmod
-.Lfunc_end97:
-	.size	f77i_dmod, .Lfunc_end97-f77i_dmod
+.Lfunc_end99:
+	.size	f77i_dmod, .Lfunc_end99-f77i_dmod
                                         # -- End function
 	.globl	f77i_isign                      # -- Begin function f77i_isign
 	.p2align	2
@@ -4644,15 +4663,15 @@ f77i_isign:                             # @f77i_isign
 	and r3, r4, r3
 	xor r1, r1, r3
 	jalr r0, r31, 0
-.Lfunc_end98:
-	.size	f77i_isign, .Lfunc_end98-f77i_isign
+.Lfunc_end100:
+	.size	f77i_isign, .Lfunc_end100-f77i_isign
                                         # -- End function
 	.section	.rodata.cst4,"aM",@progbits,4
 	.p2align	2, 0x0                          # -- Begin function f77i_sign
-	.type	.LCPI99_0,@object
-.LCPI99_0:
+	.type	.LCPI101_0,@object
+.LCPI101_0:
 	.word	0x00000000                      # float 0
-	.size	.LCPI99_0, 4
+	.size	.LCPI101_0, 4
 	.text
 	.globl	f77i_sign
 	.p2align	2
@@ -4660,8 +4679,8 @@ f77i_isign:                             # @f77i_isign
 f77i_sign:                              # @f77i_sign
 # %bb.0:
 	ldw r1, r3+0
-	lui r3, %hi(.LCPI99_0)
-	ldw r3, r3+%lo(.LCPI99_0)
+	lui r3, %hi(.LCPI101_0)
+	ldw r3, r3+%lo(.LCPI101_0)
 	flt.s r5, r1, r3
 	sub r5, r0, r5
 	lui r6, 524288
@@ -4673,15 +4692,15 @@ f77i_sign:                              # @f77i_sign
 	and r3, r3, r6
 	xor r1, r1, r3
 	jalr r0, r31, 0
-.Lfunc_end99:
-	.size	f77i_sign, .Lfunc_end99-f77i_sign
+.Lfunc_end101:
+	.size	f77i_sign, .Lfunc_end101-f77i_sign
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77i_dsign
-	.type	.LCPI100_0,@object
-.LCPI100_0:
+	.type	.LCPI102_0,@object
+.LCPI102_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI100_0, 8
+	.size	.LCPI102_0, 8
 	.text
 	.globl	f77i_dsign
 	.p2align	2
@@ -4694,8 +4713,8 @@ f77i_dsign:                             # @f77i_dsign
 	stw sp+0, r13
 	ldw r11, r3+4
 	ldw r10, r3+0
-	lui r1, %hi(.LCPI100_0)
-	addi r1, r1, %lo(.LCPI100_0)
+	lui r1, %hi(.LCPI102_0)
+	addi r1, r1, %lo(.LCPI102_0)
 	ldw r7, r1+4
 	ldw r6, r1+0
 	flt.d r1, r10, r6
@@ -4723,8 +4742,8 @@ f77i_dsign:                             # @f77i_dsign
 	ldw r11, sp+8
 	addi sp, sp, 12
 	jalr r0, r31, 0
-.Lfunc_end100:
-	.size	f77i_dsign, .Lfunc_end100-f77i_dsign
+.Lfunc_end102:
+	.size	f77i_dsign, .Lfunc_end102-f77i_dsign
                                         # -- End function
 	.globl	f77i_idim                       # -- Begin function f77i_idim
 	.p2align	2
@@ -4738,8 +4757,8 @@ f77i_idim:                              # @f77i_idim
 	sub r3, r0, r4
 	and r1, r1, r3
 	jalr r0, r31, 0
-.Lfunc_end101:
-	.size	f77i_idim, .Lfunc_end101-f77i_idim
+.Lfunc_end103:
+	.size	f77i_idim, .Lfunc_end103-f77i_idim
                                         # -- End function
 	.globl	f77i_dim                        # -- Begin function f77i_dim
 	.p2align	2
@@ -4753,15 +4772,15 @@ f77i_dim:                               # @f77i_dim
 	sub r3, r0, r4
 	and r1, r1, r3
 	jalr r0, r31, 0
-.Lfunc_end102:
-	.size	f77i_dim, .Lfunc_end102-f77i_dim
+.Lfunc_end104:
+	.size	f77i_dim, .Lfunc_end104-f77i_dim
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77i_ddim
-	.type	.LCPI103_0,@object
-.LCPI103_0:
+	.type	.LCPI105_0,@object
+.LCPI105_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI103_0, 8
+	.size	.LCPI105_0, 8
 	.text
 	.globl	f77i_ddim
 	.p2align	2
@@ -4774,8 +4793,8 @@ f77i_ddim:                              # @f77i_ddim
 	ldw r8, r4+0
 	flt.d r1, r8, r6
 	fsub.d r4, r6, r8
-	lui r3, %hi(.LCPI103_0)
-	addi r3, r3, %lo(.LCPI103_0)
+	lui r3, %hi(.LCPI105_0)
+	addi r3, r3, %lo(.LCPI105_0)
 	ldw r6, r3+4
 	ldw r3, r3+0
 	xor r7, r5, r6
@@ -4786,8 +4805,8 @@ f77i_ddim:                              # @f77i_ddim
 	and r1, r4, r1
 	xor r1, r3, r1
 	jalr r0, r31, 0
-.Lfunc_end103:
-	.size	f77i_ddim, .Lfunc_end103-f77i_ddim
+.Lfunc_end105:
+	.size	f77i_ddim, .Lfunc_end105-f77i_ddim
                                         # -- End function
 	.globl	f77i_dprod                      # -- Begin function f77i_dprod
 	.p2align	2
@@ -4802,8 +4821,8 @@ f77i_dprod:                             # @f77i_dprod
 	add r1, r4, r0
 	add r2, r5, r0
 	jalr r0, r31, 0
-.Lfunc_end104:
-	.size	f77i_dprod, .Lfunc_end104-f77i_dprod
+.Lfunc_end106:
+	.size	f77i_dprod, .Lfunc_end106-f77i_dprod
                                         # -- End function
 	.globl	f77i_len                        # -- Begin function f77i_len
 	.p2align	2
@@ -4812,8 +4831,8 @@ f77i_len:                               # @f77i_len
 # %bb.0:
 	add r1, r4, r0
 	jalr r0, r31, 0
-.Lfunc_end105:
-	.size	f77i_len, .Lfunc_end105-f77i_len
+.Lfunc_end107:
+	.size	f77i_len, .Lfunc_end107-f77i_len
                                         # -- End function
 	.globl	f77i_index                      # -- Begin function f77i_index
 	.p2align	2
@@ -4828,34 +4847,34 @@ f77i_index:                             # @f77i_index
 	stw sp+8, r14
 	stw sp+4, r15
 	add r11, r5, r0
-	beq r6, r0, .LBB106_6
-.LBB106_1:
+	beq r6, r0, .LBB108_6
+.LBB108_1:
 	add r12, r6, r0
-	bgt r6, r11, .LBB106_5
-.LBB106_2:
+	bgt r6, r11, .LBB108_5
+.LBB108_2:
 	add r13, r4, r0
 	add r14, r3, r0
 	add r15, r0, r0
-.LBB106_3:
+.LBB108_3:
 	add r3, r14, r15
 	add r4, r13, r0
 	add r5, r12, r0
 	jal r31, memcmp
-	beq r1, r0, .LBB106_7
-.LBB106_4:
+	beq r1, r0, .LBB108_7
+.LBB108_4:
 	addi r15, r15, 1
 	add r1, r12, r15
-	ble r1, r11, .LBB106_3
-.LBB106_5:
+	ble r1, r11, .LBB108_3
+.LBB108_5:
 	add r1, r0, r0
-	jal r0, .LBB106_8
-.LBB106_6:
+	jal r0, .LBB108_8
+.LBB108_6:
 	addi r1, r0, 0
 	sgt r1, r11, r1
-	jal r0, .LBB106_8
-.LBB106_7:
+	jal r0, .LBB108_8
+.LBB108_7:
 	addi r1, r15, 1
-.LBB106_8:
+.LBB108_8:
 	ldw r15, sp+4
 	ldw r14, sp+8
 	ldw r13, sp+12
@@ -4864,8 +4883,8 @@ f77i_index:                             # @f77i_index
 	ldw lr, sp+0
 	addi sp, sp, 24
 	jalr r0, r31, 0
-.Lfunc_end106:
-	.size	f77i_index, .Lfunc_end106-f77i_index
+.Lfunc_end108:
+	.size	f77i_index, .Lfunc_end108-f77i_index
                                         # -- End function
 	.globl	f77_index                       # -- Begin function f77_index
 	.p2align	2
@@ -4880,34 +4899,34 @@ f77_index:                              # @f77_index
 	stw sp+8, r14
 	stw sp+4, r15
 	add r11, r4, r0
-	beq r6, r0, .LBB107_6
-.LBB107_1:
+	beq r6, r0, .LBB109_6
+.LBB109_1:
 	add r12, r6, r0
-	bgt r6, r11, .LBB107_5
-.LBB107_2:
+	bgt r6, r11, .LBB109_5
+.LBB109_2:
 	add r13, r5, r0
 	add r14, r3, r0
 	add r15, r0, r0
-.LBB107_3:
+.LBB109_3:
 	add r3, r14, r15
 	add r4, r13, r0
 	add r5, r12, r0
 	jal r31, memcmp
-	beq r1, r0, .LBB107_7
-.LBB107_4:
+	beq r1, r0, .LBB109_7
+.LBB109_4:
 	addi r15, r15, 1
 	add r1, r12, r15
-	ble r1, r11, .LBB107_3
-.LBB107_5:
+	ble r1, r11, .LBB109_3
+.LBB109_5:
 	add r1, r0, r0
-	jal r0, .LBB107_8
-.LBB107_6:
+	jal r0, .LBB109_8
+.LBB109_6:
 	addi r1, r0, 0
 	sgt r1, r11, r1
-	jal r0, .LBB107_8
-.LBB107_7:
+	jal r0, .LBB109_8
+.LBB109_7:
 	addi r1, r15, 1
-.LBB107_8:
+.LBB109_8:
 	ldw r15, sp+4
 	ldw r14, sp+8
 	ldw r13, sp+12
@@ -4916,8 +4935,8 @@ f77_index:                              # @f77_index
 	ldw lr, sp+0
 	addi sp, sp, 24
 	jalr r0, r31, 0
-.Lfunc_end107:
-	.size	f77_index, .Lfunc_end107-f77_index
+.Lfunc_end109:
+	.size	f77_index, .Lfunc_end109-f77_index
                                         # -- End function
 	.globl	f77i_aimag                      # -- Begin function f77i_aimag
 	.p2align	2
@@ -4926,8 +4945,8 @@ f77i_aimag:                             # @f77i_aimag
 # %bb.0:
 	ldw r1, r3+4
 	jalr r0, r31, 0
-.Lfunc_end108:
-	.size	f77i_aimag, .Lfunc_end108-f77i_aimag
+.Lfunc_end110:
+	.size	f77i_aimag, .Lfunc_end110-f77i_aimag
                                         # -- End function
 	.globl	f77i_cabs                       # -- Begin function f77i_cabs
 	.p2align	2
@@ -4952,25 +4971,25 @@ f77i_cabs:                              # @f77i_cabs
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.Lfunc_end109:
-	.size	f77i_cabs, .Lfunc_end109-f77i_cabs
+.Lfunc_end111:
+	.size	f77i_cabs, .Lfunc_end111-f77i_cabs
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77i_csqrt
-	.type	.LCPI110_0,@object
-.LCPI110_0:
+	.type	.LCPI112_0,@object
+.LCPI112_0:
 	.quad	0x3fe0000000000000              # double 0.5
-	.size	.LCPI110_0, 8
-	.type	.LCPI110_2,@object
-.LCPI110_2:
+	.size	.LCPI112_0, 8
+	.type	.LCPI112_2,@object
+.LCPI112_2:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI110_2, 8
+	.size	.LCPI112_2, 8
 	.section	.rodata.cst4,"aM",@progbits,4
 	.p2align	2, 0x0
-	.type	.LCPI110_1,@object
-.LCPI110_1:
+	.type	.LCPI112_1,@object
+.LCPI112_1:
 	.word	0x00000000                      # float 0
-	.size	.LCPI110_1, 4
+	.size	.LCPI112_1, 4
 	.text
 	.globl	f77i_csqrt
 	.p2align	2
@@ -5005,8 +5024,8 @@ f77i_csqrt:                             # @f77i_csqrt
 	add r4, r1, r0
 	add r5, r2, r0
 	fadd.d r4, r18, r4
-	lui r1, %hi(.LCPI110_0)
-	addi r1, r1, %lo(.LCPI110_0)
+	lui r1, %hi(.LCPI112_0)
+	addi r1, r1, %lo(.LCPI112_0)
 	ldw r7, r1+4
 	ldw r6, r1+0
 	fmul.d r4, r4, r6
@@ -5015,21 +5034,21 @@ f77i_csqrt:                             # @f77i_csqrt
 	jal r31, sqrt
 	add r14, r1, r0
 	add r15, r2, r0
-	lui r1, %hi(.LCPI110_1)
-	ldw r3, r1+%lo(.LCPI110_1)
+	lui r1, %hi(.LCPI112_1)
+	ldw r3, r1+%lo(.LCPI112_1)
 	fle.s r4, r3, r16
 	xori r4, r4, 1
-	beq r4, r0, .LBB110_4
-.LBB110_1:
-	ldw r16, r1+%lo(.LCPI110_1)
-	lui r1, %hi(.LCPI110_2)
-	addi r1, r1, %lo(.LCPI110_2)
+	beq r4, r0, .LBB112_4
+.LBB112_1:
+	ldw r16, r1+%lo(.LCPI112_1)
+	lui r1, %hi(.LCPI112_2)
+	addi r1, r1, %lo(.LCPI112_2)
 	ldw r5, r1+4
 	ldw r4, r1+0
 	feq.d r3, r14, r4
 	add r1, r16, r0
-	bne r3, r0, .LBB110_3
-.LBB110_2:
+	bne r3, r0, .LBB112_3
+.LBB112_2:
 	add r3, r12, r0
 	add r4, r13, r0
 	jal r31, fabs
@@ -5038,7 +5057,7 @@ f77i_csqrt:                             # @f77i_csqrt
 	fadd.d r6, r14, r14
 	fdiv.d r4, r4, r6
 	fcvt.s.d r1, r4
-.LBB110_3:
+.LBB112_3:
 	flt.s r3, r11, r16
 	fneg.d r4, r14
 	xor r6, r5, r15
@@ -5049,20 +5068,20 @@ f77i_csqrt:                             # @f77i_csqrt
 	and r3, r4, r3
 	xor r6, r14, r3
 	fcvt.s.d r3, r6
-	jal r0, .LBB110_6
-.LBB110_4:
+	jal r0, .LBB112_6
+.LBB112_4:
 	fcvt.s.d r1, r14
-	lui r4, %hi(.LCPI110_2)
-	addi r4, r4, %lo(.LCPI110_2)
+	lui r4, %hi(.LCPI112_2)
+	addi r4, r4, %lo(.LCPI112_2)
 	ldw r7, r4+4
 	ldw r6, r4+0
 	feq.d r4, r14, r6
-	bne r4, r0, .LBB110_6
-.LBB110_5:
+	bne r4, r0, .LBB112_6
+.LBB112_5:
 	fadd.d r4, r14, r14
 	fdiv.d r4, r12, r4
 	fcvt.s.d r3, r4
-.LBB110_6:
+.LBB112_6:
 	add r2, r3, r0
 	ldw r19, sp+4
 	ldw r18, sp+8
@@ -5075,8 +5094,8 @@ f77i_csqrt:                             # @f77i_csqrt
 	ldw lr, sp+0
 	addi sp, sp, 36
 	jalr r0, r31, 0
-.Lfunc_end110:
-	.size	f77i_csqrt, .Lfunc_end110-f77i_csqrt
+.Lfunc_end112:
+	.size	f77i_csqrt, .Lfunc_end112-f77i_csqrt
                                         # -- End function
 	.globl	f77i_cexp                       # -- Begin function f77i_cexp
 	.p2align	2
@@ -5122,8 +5141,8 @@ f77i_cexp:                              # @f77i_cexp
 	ldw lr, sp+0
 	addi sp, sp, 24
 	jalr r0, r31, 0
-.Lfunc_end111:
-	.size	f77i_cexp, .Lfunc_end111-f77i_cexp
+.Lfunc_end113:
+	.size	f77i_cexp, .Lfunc_end113-f77i_cexp
                                         # -- End function
 	.globl	f77i_clog                       # -- Begin function f77i_clog
 	.p2align	2
@@ -5170,8 +5189,8 @@ f77i_clog:                              # @f77i_clog
 	ldw lr, sp+0
 	addi sp, sp, 24
 	jalr r0, r31, 0
-.Lfunc_end112:
-	.size	f77i_clog, .Lfunc_end112-f77i_clog
+.Lfunc_end114:
+	.size	f77i_clog, .Lfunc_end114-f77i_clog
                                         # -- End function
 	.globl	f77i_csin                       # -- Begin function f77i_csin
 	.p2align	2
@@ -5226,8 +5245,8 @@ f77i_csin:                              # @f77i_csin
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end113:
-	.size	f77i_csin, .Lfunc_end113-f77i_csin
+.Lfunc_end115:
+	.size	f77i_csin, .Lfunc_end115-f77i_csin
                                         # -- End function
 	.globl	f77i_ccos                       # -- Begin function f77i_ccos
 	.p2align	2
@@ -5283,8 +5302,8 @@ f77i_ccos:                              # @f77i_ccos
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end114:
-	.size	f77i_ccos, .Lfunc_end114-f77i_ccos
+.Lfunc_end116:
+	.size	f77i_ccos, .Lfunc_end116-f77i_ccos
                                         # -- End function
 	.globl	f77i_conjg                      # -- Begin function f77i_conjg
 	.p2align	2
@@ -5296,8 +5315,8 @@ f77i_conjg:                             # @f77i_conjg
 	lui r4, 524288
 	xor r2, r3, r4
 	jalr r0, r31, 0
-.Lfunc_end115:
-	.size	f77i_conjg, .Lfunc_end115-f77i_conjg
+.Lfunc_end117:
+	.size	f77i_conjg, .Lfunc_end117-f77i_conjg
                                         # -- End function
 	.globl	f77_strcpy                      # -- Begin function f77_strcpy
 	.p2align	2
@@ -5319,24 +5338,24 @@ f77_strcpy:                             # @f77_strcpy
 	and r1, r1, r3
 	xor r14, r4, r1
 	addi r1, r0, 1
-	blt r14, r1, .LBB116_2
-.LBB116_1:
+	blt r14, r1, .LBB118_2
+.LBB118_1:
 	add r3, r12, r0
 	add r4, r5, r0
 	add r5, r14, r0
 	jal r31, memmove
-.LBB116_2:
-	bge r13, r11, .LBB116_5
-.LBB116_3:
+.LBB118_2:
+	bge r13, r11, .LBB118_5
+.LBB118_3:
 	add r1, r12, r14
 	sub r3, r11, r14
 	addi r4, r0, 32
-.LBB116_4:
+.LBB118_4:
 	stb r1+0, r4
 	addi r1, r1, 1
 	addi r3, r3, -1
-	bne r3, r0, .LBB116_4
-.LBB116_5:
+	bne r3, r0, .LBB118_4
+.LBB118_5:
 	ldw r14, sp+4
 	ldw r13, sp+8
 	ldw r12, sp+12
@@ -5344,8 +5363,8 @@ f77_strcpy:                             # @f77_strcpy
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jalr r0, r31, 0
-.Lfunc_end116:
-	.size	f77_strcpy, .Lfunc_end116-f77_strcpy
+.Lfunc_end118:
+	.size	f77_strcpy, .Lfunc_end118-f77_strcpy
                                         # -- End function
 	.globl	f77_strcmp                      # -- Begin function f77_strcmp
 	.p2align	2
@@ -5362,24 +5381,24 @@ f77_strcmp:                             # @f77_strcmp
 	and r1, r1, r7
 	xor r7, r6, r1
 	addi r1, r0, 1
-	blt r7, r1, .LBB117_8
-.LBB117_1:
+	blt r7, r1, .LBB119_8
+.LBB119_1:
 	addi r8, r0, 32
 	add r9, r0, r0
                                         # implicit-def: $r1
-.LBB117_2:
+.LBB119_2:
 	add r10, r8, r0
-	bge r9, r4, .LBB117_4
-.LBB117_3:
+	bge r9, r4, .LBB119_4
+.LBB119_3:
 	add r10, r3, r9
 	ldbu r10, r10+0
-.LBB117_4:
+.LBB119_4:
 	add lr, r8, r0
-	bge r9, r6, .LBB117_6
-.LBB117_5:
+	bge r9, r6, .LBB119_6
+.LBB119_5:
 	add lr, r5, r9
 	ldbu lr, lr+0
-.LBB117_6:
+.LBB119_6:
 	seq r11, r10, lr
 	sltu r12, r10, lr
 	sub r12, r0, r12
@@ -5388,104 +5407,73 @@ f77_strcmp:                             # @f77_strcmp
 	sub r11, r0, r11
 	and r1, r1, r11
 	xor r1, r12, r1
-	bne r10, lr, .LBB117_9
-.LBB117_7:
+	bne r10, lr, .LBB119_9
+.LBB119_7:
 	addi r9, r9, 1
-	bne r7, r9, .LBB117_2
-.LBB117_8:
+	bne r7, r9, .LBB119_2
+.LBB119_8:
 	add r1, r0, r0
-.LBB117_9:
+.LBB119_9:
 	ldw r12, sp+4
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
 	jalr r0, r31, 0
-.Lfunc_end117:
-	.size	f77_strcmp, .Lfunc_end117-f77_strcmp
+.Lfunc_end119:
+	.size	f77_strcmp, .Lfunc_end119-f77_strcmp
                                         # -- End function
 	.globl	f77_cat                         # -- Begin function f77_cat
 	.p2align	2
 	.type	f77_cat,@function
 f77_cat:                                # @f77_cat
 # %bb.0:
-	addi sp, sp, -24
+	addi sp, sp, -28
 	stw sp+0, lr
-	stw sp+20, r11
-	stw sp+16, r12
-	stw sp+12, r13
-	stw sp+8, r14
-	stw sp+4, r15
-	add r11, r6, r0
-	add r12, r5, r0
-	add r1, r4, r0
-	add r4, r3, r0
-	addi r3, r0, 0
-	sgt r5, r1, r3
-	sub r5, r0, r5
-	and r14, r1, r5
-	sgt r3, r6, r3
+	stw sp+4, fp
+	addi fp, sp, 28
+	stw fp+-4, r11
+	stw fp+-8, r12
+	stw fp+-12, r13
+	stw fp+-16, r14
+	stw fp+-20, r15
+	add r11, r5, r0
+	add r12, r3, r0
+	addi r1, r0, 0
+	sgt r3, r4, r1
 	sub r3, r0, r3
-	and r3, r6, r3
-	add r5, r3, r14
-	lui r3, 16
-	addi r6, r3, 1
-	bgeu r5, r6, .LBB118_8
-.LBB118_1:
-	lui r3, %hi(fio_catpos)
-	ldw r7, r3+%lo(fio_catpos)
-	add r7, r7, r5
-	blt r7, r6, .LBB118_3
-.LBB118_2:
-	stw r3+%lo(fio_catpos), r0
-.LBB118_3:
-	ldw r6, r3+%lo(fio_catpos)
-	lui r7, %hi(fio_catring)
-	addi r7, r7, %lo(fio_catring)
-	add r13, r6, r7
-	addi r5, r5, 3
-	lui r7, 64
-	addi r7, r7, -4
-	and r5, r5, r7
-	add r5, r6, r5
-	stw r3+%lo(fio_catpos), r5
-	addi r15, r0, 1
-	blt r1, r15, .LBB118_5
-.LBB118_4:
-	add r3, r13, r0
-	add r5, r1, r0
-	jal r31, memmove
-.LBB118_5:
-	blt r11, r15, .LBB118_7
-.LBB118_6:
-	add r3, r13, r14
+	and r13, r4, r3
+	sgt r1, r6, r1
+	sub r1, r0, r1
+	and r14, r6, r1
+	add r3, r14, r13
+	add r4, fp, r0
+	add r5, lr, r0
+	jal r31, f77_block
+	add r15, r1, r0
+	add r3, r1, r0
 	add r4, r12, r0
-	add r5, r11, r0
-	jal r31, memmove
-.LBB118_7:
-	add r1, r13, r0
-	ldw r15, sp+4
-	ldw r14, sp+8
-	ldw r13, sp+12
-	ldw r12, sp+16
-	ldw r11, sp+20
+	add r5, r13, r0
+	jal r31, memcpy
+	add r3, r15, r13
+	add r4, r11, r0
+	add r5, r14, r0
+	jal r31, memcpy
+	add r1, r15, r0
+	ldw r15, fp+-20
+	ldw r14, fp+-16
+	ldw r13, fp+-12
+	ldw r12, fp+-8
+	ldw r11, fp+-4
 	ldw lr, sp+0
-	addi sp, sp, 24
+	ldw fp, sp+4
+	addi sp, sp, 28
 	jalr r0, r31, 0
-.LBB118_8:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.14)
-	addi r4, r4, %lo(.L.str.14)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end118:
-	.size	f77_cat, .Lfunc_end118-f77_cat
+.Lfunc_end120:
+	.size	f77_cat, .Lfunc_end120-f77_cat
                                         # -- End function
-	.globl	f77_repeat                      # -- Begin function f77_repeat
-	.p2align	2
-	.type	f77_repeat,@function
-f77_repeat:                             # @f77_repeat
+	.p2align	2                               # -- Begin function f77_block
+	.type	f77_block,@function
+f77_block:                              # @f77_block
 # %bb.0:
 	addi sp, sp, -24
 	stw sp+0, lr
@@ -5495,49 +5483,75 @@ f77_repeat:                             # @f77_repeat
 	stw sp+8, r14
 	stw sp+4, r15
 	add r11, r5, r0
-	addi r1, r0, -1
-	ble r5, r1, .LBB119_8
-.LBB119_1:
-	add r12, r3, r0
+	add r12, r4, r0
+	add r13, r3, r0
 	addi r1, r0, 0
-	sgt r1, r4, r1
-	sub r1, r0, r1
-	and r13, r4, r1
-	mul r5, r13, r11
-	lui r1, 16
-	addi r3, r1, 1
-	bge r5, r3, .LBB119_9
-.LBB119_2:
-	lui r1, %hi(fio_catpos)
-	ldw r4, r1+%lo(fio_catpos)
-	add r4, r4, r5
-	blt r4, r3, .LBB119_4
-.LBB119_3:
-	stw r1+%lo(fio_catpos), r0
-.LBB119_4:
-	ldw r3, r1+%lo(fio_catpos)
-	lui r4, %hi(fio_catring)
-	addi r4, r4, %lo(fio_catring)
-	add r14, r3, r4
-	addi r4, r5, 3
-	lui r5, 524288
-	addi r5, r5, -4
-	and r4, r4, r5
-	add r3, r3, r4
-	stw r1+%lo(fio_catpos), r3
-	beq r11, r0, .LBB119_7
-.LBB119_5:
-	add r15, r14, r0
-.LBB119_6:
-	add r3, r15, r0
-	add r4, r12, r0
-	add r5, r13, r0
-	jal r31, memmove
-	addi r11, r11, -1
-	add r15, r15, r13
-	bne r11, r0, .LBB119_6
-.LBB119_7:
+	sgt r1, r3, r1
+	sub r15, r0, r1
+	lui r14, %hi(fio_blks)
+	addi r14, r14, %lo(fio_blks)
+	ldw r3, r14+0
+	beq r3, r0, .LBB121_3
+.LBB121_1:
+	ldw r1, r3+4
+	bgeu r1, r12, .LBB121_3
+.LBB121_2:
+	ldw r1, r3+0
+	stw r14+0, r1
+	jal r31, free
+	ldw r3, r14+0
+	bne r3, r0, .LBB121_1
+.LBB121_3:
+	and r15, r13, r15
+.LBB121_4:
 	add r1, r14, r0
+	ldw r14, r14+0
+	beq r14, r0, .LBB121_9
+.LBB121_5:
+	ldw r3, r14+4
+	bne r3, r12, .LBB121_10
+.LBB121_6:
+	ldw r3, r14+8
+	bne r3, r11, .LBB121_4
+.LBB121_7:
+	ldw r3, r14+0
+	stw r1+0, r3
+	ldw r1, r14+12
+	bge r1, r15, .LBB121_10
+.LBB121_8:
+	add r3, r14, r0
+	jal r31, free
+.LBB121_9:
+	add r14, r0, r0
+.LBB121_10:
+	beq r14, r0, .LBB121_13
+.LBB121_11:
+	ldw r1, r14+4
+	bne r1, r12, .LBB121_13
+.LBB121_12:
+	ldw r1, r14+8
+	beq r1, r11, .LBB121_15
+.LBB121_13:
+	addi r1, r0, 48
+	sgt r1, r13, r1
+	sub r1, r0, r1
+	xori r3, r13, 48
+	and r1, r3, r1
+	xori r13, r1, 48
+	addi r3, r13, 16
+	jal r31, malloc
+	beq r1, r0, .LBB121_16
+.LBB121_14:
+	add r14, r1, r0
+	stw r1+4, r12
+	stw r1+8, r11
+	stw r1+12, r13
+.LBB121_15:
+	lui r1, %hi(fio_blks)
+	ldw r3, r1+%lo(fio_blks)
+	stw r14+0, r3
+	stw r1+%lo(fio_blks), r14
+	addi r1, r14, 16
 	ldw r15, sp+4
 	ldw r14, sp+8
 	ldw r13, sp+12
@@ -5546,135 +5560,182 @@ f77_repeat:                             # @f77_repeat
 	ldw lr, sp+0
 	addi sp, sp, 24
 	jalr r0, r31, 0
-.LBB119_8:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.15)
-	addi r4, r4, %lo(.L.str.15)
-	add r5, r11, r0
-	jal r0, .LBB119_10
-.LBB119_9:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.52)
-	addi r4, r4, %lo(.L.str.52)
-.LBB119_10:
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end119:
-	.size	f77_repeat, .Lfunc_end119-f77_repeat
+.LBB121_16:
+	lui r3, %hi(.L.str.53)
+	addi r3, r3, %lo(.L.str.53)
+	add r4, r15, r0
+	jal r31, f77_die
+.Lfunc_end121:
+	.size	f77_block, .Lfunc_end121-f77_block
+                                        # -- End function
+	.globl	f77_repeat                      # -- Begin function f77_repeat
+	.p2align	2
+	.type	f77_repeat,@function
+f77_repeat:                             # @f77_repeat
+# %bb.0:
+	addi sp, sp, -32
+	stw sp+0, lr
+	stw sp+4, fp
+	addi fp, sp, 32
+	stw fp+-4, r11
+	stw fp+-8, r12
+	stw fp+-12, r13
+	stw fp+-16, r14
+	stw fp+-20, r15
+	stw fp+-24, r16
+	add r11, r5, r0
+	addi r1, r0, -1
+	ble r5, r1, .LBB122_6
+.LBB122_1:
+	add r14, r4, r0
+	add r12, r3, r0
+	addi r1, r0, 0
+	sgt r3, r4, r1
+	sub r3, r0, r3
+	and r13, r4, r3
+	mul r3, r11, r13
+	mulhu r4, r11, r13
+	slt r5, r4, r1
+	lui r6, 524288
+	addi r6, r6, -1
+	sltu r7, r3, r6
+	xor r7, r7, r5
+	seq r1, r4, r1
+	and r1, r7, r1
+	xor r1, r5, r1
+	sub r1, r0, r1
+	xor r3, r3, r6
+	and r1, r3, r1
+	xor r3, r1, r6
+	add r4, fp, r0
+	add r5, lr, r0
+	jal r31, f77_block
+	add r15, r1, r0
+	addi r1, r0, 1
+	blt r14, r1, .LBB122_5
+.LBB122_2:
+	beq r11, r0, .LBB122_5
+.LBB122_3:
+	add r14, r15, r0
+	add r16, r0, r0
+.LBB122_4:
+	add r3, r14, r0
+	add r4, r12, r0
+	add r5, r13, r0
+	jal r31, memmove
+	addi r16, r16, 1
+	add r14, r14, r13
+	blt r16, r11, .LBB122_4
+.LBB122_5:
+	add r1, r15, r0
+	ldw r16, fp+-24
+	ldw r15, fp+-20
+	ldw r14, fp+-16
+	ldw r13, fp+-12
+	ldw r12, fp+-8
+	ldw r11, fp+-4
+	ldw lr, sp+0
+	ldw fp, sp+4
+	addi sp, sp, 32
+	jalr r0, r31, 0
+.LBB122_6:
+	lui r3, %hi(.L.str.15)
+	addi r3, r3, %lo(.L.str.15)
+	add r4, r11, r0
+	jal r31, f77_die
+.Lfunc_end122:
+	.size	f77_repeat, .Lfunc_end122-f77_repeat
                                         # -- End function
 	.globl	f77_adjust                      # -- Begin function f77_adjust
 	.p2align	2
 	.type	f77_adjust,@function
 f77_adjust:                             # @f77_adjust
 # %bb.0:
-	addi sp, sp, -20
+	addi sp, sp, -24
 	stw sp+0, lr
-	stw sp+16, r11
-	stw sp+12, r12
-	stw sp+8, r13
-	stw sp+4, r14
-	add r11, r4, r0
+	stw sp+4, fp
+	addi fp, sp, 24
+	stw fp+-4, r11
+	stw fp+-8, r12
+	stw fp+-12, r13
+	stw fp+-16, r14
+	add r14, r5, r0
+	add r12, r4, r0
 	add r13, r3, r0
-	lui r1, 16
-	addi r3, r1, 1
-	bge r4, r3, .LBB120_18
-.LBB120_1:
-	lui r1, %hi(fio_catpos)
-	ldw r4, r1+%lo(fio_catpos)
-	add r4, r4, r11
-	blt r4, r3, .LBB120_3
-.LBB120_2:
-	stw r1+%lo(fio_catpos), r0
-.LBB120_3:
-	ldw r3, r1+%lo(fio_catpos)
-	lui r4, %hi(fio_catring)
-	addi r4, r4, %lo(fio_catring)
-	add r12, r3, r4
-	addi r4, r11, 3
-	addi r6, r0, -4
-	and r4, r4, r6
-	add r3, r3, r4
-	stw r1+%lo(fio_catpos), r3
+	add r3, r4, r0
+	add r4, fp, r0
+	add r5, lr, r0
+	jal r31, f77_block
+	add r11, r1, r0
 	addi r1, r0, 1
-	beq r5, r0, .LBB120_10
-.LBB120_4:
-	add r14, r11, r0
-	blt r11, r1, .LBB120_9
-.LBB120_5:
+	beq r14, r0, .LBB123_7
+.LBB123_1:
+	add r14, r12, r0
+	blt r12, r1, .LBB123_6
+.LBB123_2:
 	addi r3, r0, 32
 	addi r4, r13, -1
-	add r5, r11, r0
-.LBB120_6:
+	add r5, r12, r0
+.LBB123_3:
 	add r14, r5, r0
 	add r5, r4, r5
 	ldbu r5, r5+0
-	bne r5, r3, .LBB120_9
-.LBB120_7:
+	bne r5, r3, .LBB123_6
+.LBB123_4:
 	addi r5, r14, -1
-	bgt r14, r1, .LBB120_6
-.LBB120_8:
+	bgt r14, r1, .LBB123_3
+.LBB123_5:
 	add r14, r0, r0
-.LBB120_9:
-	sub r5, r11, r14
+.LBB123_6:
+	sub r5, r12, r14
 	addi r4, r0, 32
-	add r3, r12, r0
+	add r3, r11, r0
 	jal r31, memset
-	add r1, r12, r11
+	add r1, r11, r12
 	sub r3, r1, r14
 	add r4, r13, r0
 	add r5, r14, r0
 	jal r31, memmove
-	jal r0, .LBB120_17
-.LBB120_10:
-	blt r11, r1, .LBB120_15
-.LBB120_11:
+	jal r0, .LBB123_14
+.LBB123_7:
+	blt r12, r1, .LBB123_12
+.LBB123_8:
 	addi r1, r0, 32
 	add r14, r0, r0
-.LBB120_12:
+.LBB123_9:
 	add r3, r13, r14
 	ldbu r3, r3+0
-	bne r3, r1, .LBB120_16
-.LBB120_13:
+	bne r3, r1, .LBB123_13
+.LBB123_10:
 	addi r14, r14, 1
-	bne r11, r14, .LBB120_12
-.LBB120_14:
-	add r14, r11, r0
-	jal r0, .LBB120_16
-.LBB120_15:
+	bne r12, r14, .LBB123_9
+.LBB123_11:
+	add r14, r12, r0
+	jal r0, .LBB123_13
+.LBB123_12:
 	add r14, r0, r0
-.LBB120_16:
+.LBB123_13:
 	add r4, r13, r14
-	sub r5, r11, r14
-	add r3, r12, r0
+	sub r5, r12, r14
+	add r3, r11, r0
 	jal r31, memmove
-	add r1, r12, r11
+	add r1, r11, r12
 	sub r3, r1, r14
 	addi r4, r0, 32
 	add r5, r14, r0
 	jal r31, memset
-.LBB120_17:
-	add r1, r12, r0
-	ldw r14, sp+4
-	ldw r13, sp+8
-	ldw r12, sp+12
-	ldw r11, sp+16
+.LBB123_14:
+	add r1, r11, r0
+	ldw r14, fp+-16
+	ldw r13, fp+-12
+	ldw r12, fp+-8
+	ldw r11, fp+-4
 	ldw lr, sp+0
-	addi sp, sp, 20
+	ldw fp, sp+4
+	addi sp, sp, 24
 	jalr r0, r31, 0
-.LBB120_18:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.52)
-	addi r4, r4, %lo(.L.str.52)
-	add r5, r11, r0
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end120:
-	.size	f77_adjust, .Lfunc_end120-f77_adjust
+.Lfunc_end123:
+	.size	f77_adjust, .Lfunc_end123-f77_adjust
                                         # -- End function
 	.globl	f77_scanset                     # -- Begin function f77_scanset
 	.p2align	2
@@ -5696,8 +5757,8 @@ f77_scanset:                            # @f77_scanset
 	stw sp+8, r21
 	stw sp+4, r22
 	addi r16, r0, 1
-	blt r4, r16, .LBB121_7
-.LBB121_1:
+	blt r4, r16, .LBB124_7
+.LBB124_1:
 	add r11, r8, r0
 	add r12, r6, r0
 	add r13, r5, r0
@@ -5709,36 +5770,36 @@ f77_scanset:                            # @f77_scanset
 	addi r20, r0, -1
 	add r21, r0, r0
                                         # implicit-def: $r15
-.LBB121_2:
+.LBB124_2:
 	xor r1, r21, r17
 	and r1, r1, r19
 	xor r22, r17, r1
-	blt r12, r16, .LBB121_4
-.LBB121_3:
+	blt r12, r16, .LBB124_4
+.LBB124_3:
 	add r1, r14, r22
 	ldb r4, r1+0
 	add r3, r13, r0
 	add r5, r12, r0
 	jal r31, memchr
 	sne r1, r1, r18
-	jal r0, .LBB121_5
-.LBB121_4:
+	jal r0, .LBB124_5
+.LBB124_4:
 	add r1, r0, r0
-.LBB121_5:
+.LBB124_5:
 	seq r3, r1, r11
 	addi r4, r22, 1
 	xor r5, r15, r4
 	sub r3, r0, r3
 	and r3, r5, r3
 	xor r15, r4, r3
-	bne r1, r11, .LBB121_8
-.LBB121_6:
+	bne r1, r11, .LBB124_8
+.LBB124_6:
 	addi r21, r21, 1
 	addi r17, r17, -1
-	bne r17, r20, .LBB121_2
-.LBB121_7:
+	bne r17, r20, .LBB124_2
+.LBB124_7:
 	add r15, r0, r0
-.LBB121_8:
+.LBB124_8:
 	add r1, r15, r0
 	ldw r22, sp+4
 	ldw r21, sp+8
@@ -5755,16 +5816,16 @@ f77_scanset:                            # @f77_scanset
 	ldw lr, sp+0
 	addi sp, sp, 52
 	jalr r0, r31, 0
-.Lfunc_end121:
-	.size	f77_scanset, .Lfunc_end121-f77_scanset
+.Lfunc_end124:
+	.size	f77_scanset, .Lfunc_end124-f77_scanset
                                         # -- End function
 	.globl	f77_index_back                  # -- Begin function f77_index_back
 	.p2align	2
 	.type	f77_index_back,@function
 f77_index_back:                         # @f77_index_back
 # %bb.0:
-	ble r6, r0, .LBB122_6
-.LBB122_1:
+	ble r6, r0, .LBB125_6
+.LBB125_1:
 	addi sp, sp, -20
 	stw sp+0, lr
 	stw sp+16, r11
@@ -5773,43 +5834,43 @@ f77_index_back:                         # @f77_index_back
 	stw sp+4, r14
 	add r11, r6, r0
 	sub r1, r4, r6
-	blt r1, r0, .LBB122_5
-.LBB122_2:
+	blt r1, r0, .LBB125_5
+.LBB125_2:
 	add r12, r5, r0
 	add r13, r3, r0
-.LBB122_3:
+.LBB125_3:
 	add r14, r1, r0
 	add r3, r13, r1
 	add r4, r12, r0
 	add r5, r11, r0
 	jal r31, memcmp
-	beq r1, r0, .LBB122_7
-.LBB122_4:
+	beq r1, r0, .LBB125_7
+.LBB125_4:
 	addi r1, r14, -1
-	bgt r14, r0, .LBB122_3
-.LBB122_5:
+	bgt r14, r0, .LBB125_3
+.LBB125_5:
 	add r1, r0, r0
-	jal r0, .LBB122_8
-.LBB122_6:
+	jal r0, .LBB125_8
+.LBB125_6:
 	addi r1, r0, 0
 	sgt r1, r4, r1
 	sub r1, r0, r1
 	and r1, r4, r1
 	addi r1, r1, 1
-	jal r0, .LBB122_9
-.LBB122_7:
+	jal r0, .LBB125_9
+.LBB125_7:
 	addi r1, r14, 1
-.LBB122_8:
+.LBB125_8:
 	ldw r14, sp+4
 	ldw r13, sp+8
 	ldw r12, sp+12
 	ldw r11, sp+16
 	ldw lr, sp+0
 	addi sp, sp, 20
-.LBB122_9:
+.LBB125_9:
 	jalr r0, r31, 0
-.Lfunc_end122:
-	.size	f77_index_back, .Lfunc_end122-f77_index_back
+.Lfunc_end125:
+	.size	f77_index_back, .Lfunc_end125-f77_index_back
                                         # -- End function
 	.globl	f77_stop                        # -- Begin function f77_stop
 	.p2align	2
@@ -5836,8 +5897,8 @@ f77_stop:                               # @f77_stop
 	ldw lr, sp+0
 	addi sp, sp, 12
 	jal r0, fprintf
-.Lfunc_end123:
-	.size	f77_stop, .Lfunc_end123-f77_stop
+.Lfunc_end126:
+	.size	f77_stop, .Lfunc_end126-f77_stop
                                         # -- End function
 	.globl	f77_pause                       # -- Begin function f77_pause
 	.p2align	2
@@ -5864,8 +5925,8 @@ f77_pause:                              # @f77_pause
 	ldw lr, sp+0
 	addi sp, sp, 12
 	jal r0, fprintf
-.Lfunc_end124:
-	.size	f77_pause, .Lfunc_end124-f77_pause
+.Lfunc_end127:
+	.size	f77_pause, .Lfunc_end127-f77_pause
                                         # -- End function
 	.globl	f77_wr_begin                    # -- Begin function f77_wr_begin
 	.p2align	2
@@ -5882,27 +5943,27 @@ f77_wr_begin:                           # @f77_wr_begin
 	lui r6, %hi(fio_busy)
 	ldbu r7, r6+%lo(fio_busy)
 	addi r1, r0, 1
-	beq r7, r1, .LBB125_13
-.LBB125_1:
+	beq r7, r1, .LBB128_13
+.LBB128_1:
 	stb r6+%lo(fio_busy), r1
 	lui r6, %hi(fio_uend_init)
 	ldbu r7, r6+%lo(fio_uend_init)
-	bne r7, r0, .LBB125_5
-.LBB125_2:
+	bne r7, r0, .LBB128_5
+.LBB128_2:
 	addi r10, r0, -400
 	lui r7, %hi(fio_uend+400)
 	addi r7, r7, %lo(fio_uend+400)
 	addi r8, r0, -1
 	add r9, r0, r0
-.LBB125_3:
+.LBB128_3:
 	add lr, r10, r7
 	stw lr+0, r8
 	addi lr, r10, 4
 	add r10, lr, r0
-	bne lr, r9, .LBB125_3
-.LBB125_4:
+	bne lr, r9, .LBB128_3
+.LBB128_4:
 	stb r6+%lo(fio_uend_init), r1
-.LBB125_5:
+.LBB128_5:
 	lui r6, %hi(fio_flags_next)
 	ldw r7, r6+%lo(fio_flags_next)
 	lui r8, %hi(fio_flags)
@@ -5912,8 +5973,8 @@ f77_wr_begin:                           # @f77_wr_begin
 	stw r14+%lo(fio_stat), r0
 	lui r15, %hi(fio_in_guard)
 	stb r15+%lo(fio_in_guard), r0
-	beq r7, r0, .LBB125_10
-.LBB125_6:
+	beq r7, r0, .LBB128_10
+.LBB128_6:
 	add r13, r3, r0
 	add r12, r4, r0
 	add r11, r5, r0
@@ -5921,28 +5982,28 @@ f77_wr_begin:                           # @f77_wr_begin
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB125_9
-.LBB125_7:
+	bne r1, r0, .LBB128_9
+.LBB128_7:
 	lui r1, %hi(fio_noadv)
 	ldw r1, r1+%lo(fio_noadv)
 	addi r3, r0, -1
-	ble r1, r3, .LBB125_14
-.LBB125_8:
+	ble r1, r3, .LBB128_14
+.LBB128_8:
 	add r3, r13, r0
 	add r4, r12, r0
 	add r5, r11, r0
 	jal r31, fio_xwr_begin
-.LBB125_9:
+.LBB128_9:
 	stb r15+%lo(fio_in_guard), r0
-	jal r0, .LBB125_12
-.LBB125_10:
+	jal r0, .LBB128_12
+.LBB128_10:
 	lui r1, %hi(fio_noadv)
 	ldw r1, r1+%lo(fio_noadv)
 	addi r6, r0, -1
-	ble r1, r6, .LBB125_14
-.LBB125_11:
+	ble r1, r6, .LBB128_14
+.LBB128_11:
 	jal r31, fio_xwr_begin
-.LBB125_12:
+.LBB128_12:
 	ldw r1, r14+%lo(fio_stat)
 	ldw r15, sp+4
 	ldw r14, sp+8
@@ -5952,24 +6013,20 @@ f77_wr_begin:                           # @f77_wr_begin
 	ldw lr, sp+0
 	addi sp, sp, 24
 	jalr r0, r31, 0
-.LBB125_13:
+.LBB128_13:
 	lui r1, %hi(stdout)
 	ldw r3, r1+%lo(stdout)
 	jal r31, fflush
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.53)
-	addi r4, r4, %lo(.L.str.53)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.LBB125_14:
-	lui r4, %hi(.L.str.54)
-	addi r4, r4, %lo(.L.str.54)
+	lui r3, %hi(.L.str.54)
+	addi r3, r3, %lo(.L.str.54)
+	jal r31, f77_die
+.LBB128_14:
+	lui r4, %hi(.L.str.55)
+	addi r4, r4, %lo(.L.str.55)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end125:
-	.size	f77_wr_begin, .Lfunc_end125-f77_wr_begin
+.Lfunc_end128:
+	.size	f77_wr_begin, .Lfunc_end128-f77_wr_begin
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xwr_begin
 	.type	fio_xwr_begin,@function
@@ -5988,21 +6045,21 @@ fio_xwr_begin:                          # @fio_xwr_begin
 	add r13, r3, r0
 	lui r1, %hi(fio_uend_init)
 	ldbu r3, r1+%lo(fio_uend_init)
-	bne r3, r0, .LBB126_4
-.LBB126_1:
+	bne r3, r0, .LBB129_4
+.LBB129_1:
 	addi r3, r0, -400
 	lui r4, %hi(fio_uend+400)
 	addi r4, r4, %lo(fio_uend+400)
 	addi r5, r0, -1
-.LBB126_2:
+.LBB129_2:
 	add r6, r3, r4
 	stw r6+0, r5
 	addi r3, r3, 4
-	bne r3, r0, .LBB126_2
-.LBB126_3:
+	bne r3, r0, .LBB129_2
+.LBB129_3:
 	addi r3, r0, 1
 	stb r1+%lo(fio_uend_init), r3
-.LBB126_4:
+.LBB129_4:
 	lui r1, %hi(fio_ibuf)
 	stw r1+%lo(fio_ibuf), r0
 	addi r14, r0, 1
@@ -6013,22 +6070,22 @@ fio_xwr_begin:                          # @fio_xwr_begin
 	stw r3+%lo(fio_out), r1
 	addi r15, r13, -1
 	addi r16, r0, 98
-	bgtu r15, r16, .LBB126_8
-.LBB126_5:
+	bgtu r15, r16, .LBB129_8
+.LBB129_5:
 	slli r3, r13, 2
 	lui r4, %hi(fio_ufile)
 	addi r4, r4, %lo(fio_ufile)
 	add r4, r3, r4
 	ldw r4, r4+0
-	beq r4, r0, .LBB126_7
-.LBB126_6:
+	beq r4, r0, .LBB129_7
+.LBB129_6:
 	lui r4, %hi(fio_uform)
 	addi r4, r4, %lo(fio_uform)
 	add r4, r3, r4
 	ldw r4, r4+0
 	addi r5, r0, 2
-	beq r4, r5, .LBB126_32
-.LBB126_7:
+	beq r4, r5, .LBB129_32
+.LBB129_7:
 	lui r4, %hi(fio_unit)
 	stw r4+%lo(fio_unit), r13
 	lui r4, %hi(fio_uunf)
@@ -6039,42 +6096,42 @@ fio_xwr_begin:                          # @fio_xwr_begin
 	addi r4, r4, %lo(fio_uaeof)
 	add r3, r3, r4
 	stw r3+0, r0
-	jal r0, .LBB126_9
-.LBB126_8:
+	jal r0, .LBB129_9
+.LBB129_8:
 	lui r3, %hi(fio_unit)
 	stw r3+%lo(fio_unit), r13
-.LBB126_9:
+.LBB129_9:
 	addi r3, r13, -100
 	addi r4, r0, -99
-	bltu r3, r4, .LBB126_12
-.LBB126_10:
+	bltu r3, r4, .LBB129_12
+.LBB129_10:
 	slli r5, r13, 2
 	lui r6, %hi(fio_ufile)
 	addi r6, r6, %lo(fio_ufile)
 	add r6, r5, r6
 	ldw r6, r6+0
-	beq r6, r0, .LBB126_12
-.LBB126_11:
+	beq r6, r0, .LBB129_12
+.LBB129_11:
 	lui r6, %hi(fio_uaction)
 	addi r6, r6, %lo(fio_uaction)
 	add r5, r5, r6
 	ldw r5, r5+0
-	beq r5, r14, .LBB126_33
-.LBB126_12:
+	beq r5, r14, .LBB129_33
+.LBB129_12:
 	lui r6, %hi(fio_rec_next)
 	ldw r5, r6+%lo(fio_rec_next)
 	stw r6+%lo(fio_rec_next), r0
-	bltu r3, r4, .LBB126_16
-.LBB126_13:
+	bltu r3, r4, .LBB129_16
+.LBB129_13:
 	slli r3, r13, 2
 	lui r4, %hi(fio_udirect)
 	addi r4, r4, %lo(fio_udirect)
 	add r4, r3, r4
 	ldw r4, r4+0
-	beq r4, r0, .LBB126_16
-.LBB126_14:
-	ble r5, r0, .LBB126_35
-.LBB126_15:
+	beq r4, r0, .LBB129_16
+.LBB129_14:
+	ble r5, r0, .LBB129_35
+.LBB129_15:
 	addi r4, r5, -1
 	lui r5, %hi(fio_urecl)
 	addi r5, r5, %lo(fio_urecl)
@@ -6084,30 +6141,30 @@ fio_xwr_begin:                          # @fio_xwr_begin
 	add r3, r1, r0
 	add r5, r0, r0
 	jal r31, fseek
-	jal r0, .LBB126_17
-.LBB126_16:
-	bne r5, r0, .LBB126_31
-.LBB126_17:
-	bgtu r15, r16, .LBB126_21
-.LBB126_18:
+	jal r0, .LBB129_17
+.LBB129_16:
+	bne r5, r0, .LBB129_31
+.LBB129_17:
+	bgtu r15, r16, .LBB129_21
+.LBB129_18:
 	slli r1, r13, 2
 	lui r3, %hi(fio_ufile)
 	addi r3, r3, %lo(fio_ufile)
 	add r3, r1, r3
 	ldw r3, r3+0
-	beq r3, r0, .LBB126_21
-.LBB126_19:
+	beq r3, r0, .LBB129_21
+.LBB129_19:
 	lui r3, %hi(fio_udirect)
 	addi r3, r3, %lo(fio_udirect)
 	add r3, r1, r3
 	ldw r3, r3+0
-	bne r3, r0, .LBB126_21
-.LBB126_20:
+	bne r3, r0, .LBB129_21
+.LBB129_20:
 	lui r3, %hi(fio_uwrote)
 	addi r3, r3, %lo(fio_uwrote)
 	add r1, r1, r3
 	stw r1+0, r14
-.LBB126_21:
+.LBB129_21:
 	lui r1, %hi(fio_reading)
 	stb r1+%lo(fio_reading), r0
 	lui r1, %hi(fio_len)
@@ -6129,14 +6186,14 @@ fio_xwr_begin:                          # @fio_xwr_begin
 	lui r1, %hi(fio_prev_char)
 	stb r1+%lo(fio_prev_char), r0
 	lui r1, %hi(fio_listed)
-	beq r12, r0, .LBB126_28
-.LBB126_22:
+	beq r12, r0, .LBB129_28
+.LBB129_22:
 	stw r1+%lo(fio_listed), r0
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, fio_fmt_use
-	blt r1, r0, .LBB126_30
-.LBB126_23:
+	blt r1, r0, .LBB129_30
+.LBB129_23:
 	lui r1, %hi(fio_pos)
 	stw r1+%lo(fio_pos), r0
 	lui r3, %hi(fio_revert)
@@ -6148,22 +6205,22 @@ fio_xwr_begin:                          # @fio_xwr_begin
 	ldw r4, r3+%lo(fio_fmt)
 	addi r5, r0, 32
 	add r3, r0, r0
-.LBB126_24:
+.LBB129_24:
 	add r6, r4, r3
 	ldbu r6, r6+0
-	bne r6, r5, .LBB126_26
-.LBB126_25:
+	bne r6, r5, .LBB129_26
+.LBB129_25:
 	addi r3, r3, 1
 	stw r1+%lo(fio_pos), r3
-	jal r0, .LBB126_24
-.LBB126_26:
+	jal r0, .LBB129_24
+.LBB129_26:
 	addi r1, r0, 40
-	bne r6, r1, .LBB126_30
-.LBB126_27:
+	bne r6, r1, .LBB129_30
+.LBB129_27:
 	addi r3, r3, 1
 	add r1, r3, r0
-	jal r0, .LBB126_29
-.LBB126_28:
+	jal r0, .LBB129_29
+.LBB129_28:
 	stw r1+%lo(fio_listed), r14
 	lui r1, %hi(.L.str.68)
 	addi r1, r1, %lo(.L.str.68)
@@ -6171,12 +6228,12 @@ fio_xwr_begin:                          # @fio_xwr_begin
 	stw r3+%lo(fio_fmt), r1
 	addi r1, r0, -1
 	add r3, r0, r0
-.LBB126_29:
+.LBB129_29:
 	lui r4, %hi(fio_pos)
 	stw r4+%lo(fio_pos), r3
 	lui r3, %hi(fio_revert)
 	stw r3+%lo(fio_revert), r1
-.LBB126_30:
+.LBB129_30:
 	ldw r16, sp+4
 	ldw r15, sp+8
 	ldw r14, sp+12
@@ -6186,38 +6243,38 @@ fio_xwr_begin:                          # @fio_xwr_begin
 	ldw lr, sp+0
 	addi sp, sp, 28
 	jalr r0, r31, 0
-.LBB126_31:
+.LBB129_31:
 	lui r4, %hi(.L.str.66)
 	addi r4, r4, %lo(.L.str.66)
 	addi r3, r0, 2
 	add r5, r13, r0
 	jal r31, fio_die
-.LBB126_32:
+.LBB129_32:
 	lui r4, %hi(.L.str.60)
 	addi r4, r4, %lo(.L.str.60)
 	lui r5, %hi(.L.str.62)
 	addi r5, r5, %lo(.L.str.62)
 	lui r7, %hi(.L.str.37)
 	addi r7, r7, %lo(.L.str.37)
-	jal r0, .LBB126_34
-.LBB126_33:
+	jal r0, .LBB129_34
+.LBB129_33:
 	lui r4, %hi(.L.str.63)
 	addi r4, r4, %lo(.L.str.63)
 	lui r5, %hi(.L.str.64)
 	addi r5, r5, %lo(.L.str.64)
 	lui r7, %hi(.L.str.41)
 	addi r7, r7, %lo(.L.str.41)
-.LBB126_34:
+.LBB129_34:
 	addi r3, r0, 2
 	add r6, r13, r0
 	jal r31, fio_die
-.LBB126_35:
+.LBB129_35:
 	lui r4, %hi(.L.str.67)
 	addi r4, r4, %lo(.L.str.67)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end126:
-	.size	fio_xwr_begin, .Lfunc_end126-fio_xwr_begin
+.Lfunc_end129:
+	.size	fio_xwr_begin, .Lfunc_end129-fio_xwr_begin
                                         # -- End function
 	.globl	f77_wr_begin_int                # -- Begin function f77_wr_begin_int
 	.p2align	2
@@ -6236,27 +6293,27 @@ f77_wr_begin_int:                       # @f77_wr_begin_int
 	lui r8, %hi(fio_busy)
 	ldbu r9, r8+%lo(fio_busy)
 	addi r1, r0, 1
-	beq r9, r1, .LBB127_13
-.LBB127_1:
+	beq r9, r1, .LBB130_13
+.LBB130_1:
 	stb r8+%lo(fio_busy), r1
 	lui r8, %hi(fio_uend_init)
 	ldbu r9, r8+%lo(fio_uend_init)
-	bne r9, r0, .LBB127_5
-.LBB127_2:
+	bne r9, r0, .LBB130_5
+.LBB130_2:
 	addi r11, r0, -400
 	lui r9, %hi(fio_uend+400)
 	addi r9, r9, %lo(fio_uend+400)
 	addi r10, r0, -1
 	add lr, r0, r0
-.LBB127_3:
+.LBB130_3:
 	add r12, r11, r9
 	stw r12+0, r10
 	addi r12, r11, 4
 	add r11, r12, r0
-	bne r12, lr, .LBB127_3
-.LBB127_4:
+	bne r12, lr, .LBB130_3
+.LBB130_4:
 	stb r8+%lo(fio_uend_init), r1
-.LBB127_5:
+.LBB130_5:
 	lui r8, %hi(fio_flags_next)
 	ldw r9, r8+%lo(fio_flags_next)
 	lui r10, %hi(fio_flags)
@@ -6266,8 +6323,8 @@ f77_wr_begin_int:                       # @f77_wr_begin_int
 	stw r16+%lo(fio_stat), r0
 	lui r17, %hi(fio_in_guard)
 	stb r17+%lo(fio_in_guard), r0
-	beq r9, r0, .LBB127_10
-.LBB127_6:
+	beq r9, r0, .LBB130_10
+.LBB130_6:
 	add r15, r3, r0
 	add r14, r4, r0
 	add r13, r5, r0
@@ -6277,30 +6334,30 @@ f77_wr_begin_int:                       # @f77_wr_begin_int
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB127_9
-.LBB127_7:
+	bne r1, r0, .LBB130_9
+.LBB130_7:
 	lui r1, %hi(fio_noadv)
 	ldw r1, r1+%lo(fio_noadv)
 	addi r3, r0, -1
-	ble r1, r3, .LBB127_14
-.LBB127_8:
+	ble r1, r3, .LBB130_14
+.LBB130_8:
 	add r3, r15, r0
 	add r4, r14, r0
 	add r5, r13, r0
 	add r6, r12, r0
 	add r7, r11, r0
 	jal r31, fio_xwr_begin_int
-.LBB127_9:
+.LBB130_9:
 	stb r17+%lo(fio_in_guard), r0
-	jal r0, .LBB127_12
-.LBB127_10:
+	jal r0, .LBB130_12
+.LBB130_10:
 	lui r1, %hi(fio_noadv)
 	ldw r1, r1+%lo(fio_noadv)
 	addi r8, r0, -1
-	ble r1, r8, .LBB127_14
-.LBB127_11:
+	ble r1, r8, .LBB130_14
+.LBB130_11:
 	jal r31, fio_xwr_begin_int
-.LBB127_12:
+.LBB130_12:
 	ldw r1, r16+%lo(fio_stat)
 	ldw r17, sp+4
 	ldw r16, sp+8
@@ -6312,24 +6369,20 @@ f77_wr_begin_int:                       # @f77_wr_begin_int
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.LBB127_13:
+.LBB130_13:
 	lui r1, %hi(stdout)
 	ldw r3, r1+%lo(stdout)
 	jal r31, fflush
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.53)
-	addi r4, r4, %lo(.L.str.53)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.LBB127_14:
-	lui r4, %hi(.L.str.54)
-	addi r4, r4, %lo(.L.str.54)
+	lui r3, %hi(.L.str.54)
+	addi r3, r3, %lo(.L.str.54)
+	jal r31, f77_die
+.LBB130_14:
+	lui r4, %hi(.L.str.55)
+	addi r4, r4, %lo(.L.str.55)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end127:
-	.size	f77_wr_begin_int, .Lfunc_end127-f77_wr_begin_int
+.Lfunc_end130:
+	.size	f77_wr_begin_int, .Lfunc_end130-f77_wr_begin_int
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xwr_begin_int
 	.type	fio_xwr_begin_int,@function
@@ -6340,21 +6393,21 @@ fio_xwr_begin_int:                      # @fio_xwr_begin_int
 	stw sp+4, r11
 	lui r1, %hi(fio_uend_init)
 	ldbu r8, r1+%lo(fio_uend_init)
-	bne r8, r0, .LBB128_4
-.LBB128_1:
+	bne r8, r0, .LBB131_4
+.LBB131_1:
 	addi r8, r0, -400
 	lui r9, %hi(fio_uend+400)
 	addi r9, r9, %lo(fio_uend+400)
 	addi r10, r0, -1
-.LBB128_2:
+.LBB131_2:
 	add lr, r8, r9
 	stw lr+0, r10
 	addi r8, r8, 4
-	bne r8, r0, .LBB128_2
-.LBB128_3:
+	bne r8, r0, .LBB131_2
+.LBB131_3:
 	addi r8, r0, 1
 	stb r1+%lo(fio_uend_init), r8
-.LBB128_4:
+.LBB131_4:
 	lui r1, %hi(stdout)
 	ldw r1, r1+%lo(stdout)
 	lui r8, %hi(fio_out)
@@ -6391,15 +6444,15 @@ fio_xwr_begin_int:                      # @fio_xwr_begin_int
 	stb r3+%lo(fio_first_item), r1
 	lui r3, %hi(fio_prev_char)
 	stb r3+%lo(fio_prev_char), r0
-	beq r6, r0, .LBB128_11
-.LBB128_5:
+	beq r6, r0, .LBB131_11
+.LBB131_5:
 	lui r1, %hi(fio_listed)
 	stw r1+%lo(fio_listed), r0
 	add r3, r6, r0
 	add r4, r7, r0
 	jal r31, fio_fmt_use
-	blt r1, r0, .LBB128_13
-.LBB128_6:
+	blt r1, r0, .LBB131_13
+.LBB131_6:
 	lui r1, %hi(fio_pos)
 	stw r1+%lo(fio_pos), r0
 	lui r3, %hi(fio_revert)
@@ -6410,22 +6463,22 @@ fio_xwr_begin_int:                      # @fio_xwr_begin_int
 	ldw r4, r3+%lo(fio_fmt)
 	addi r5, r0, 32
 	add r3, r0, r0
-.LBB128_7:
+.LBB131_7:
 	add r6, r4, r3
 	ldbu r6, r6+0
-	bne r6, r5, .LBB128_9
-.LBB128_8:
+	bne r6, r5, .LBB131_9
+.LBB131_8:
 	addi r3, r3, 1
 	stw r1+%lo(fio_pos), r3
-	jal r0, .LBB128_7
-.LBB128_9:
+	jal r0, .LBB131_7
+.LBB131_9:
 	addi r1, r0, 40
-	bne r6, r1, .LBB128_13
-.LBB128_10:
+	bne r6, r1, .LBB131_13
+.LBB131_10:
 	addi r1, r3, 1
 	add r11, r1, r0
-	jal r0, .LBB128_12
-.LBB128_11:
+	jal r0, .LBB131_12
+.LBB131_11:
 	lui r3, %hi(fio_listed)
 	stw r3+%lo(fio_listed), r1
 	lui r1, %hi(.L.str.68)
@@ -6433,18 +6486,18 @@ fio_xwr_begin_int:                      # @fio_xwr_begin_int
 	lui r3, %hi(fio_fmt)
 	stw r3+%lo(fio_fmt), r1
 	add r1, r0, r0
-.LBB128_12:
+.LBB131_12:
 	lui r3, %hi(fio_pos)
 	stw r3+%lo(fio_pos), r1
 	lui r1, %hi(fio_revert)
 	stw r1+%lo(fio_revert), r11
-.LBB128_13:
+.LBB131_13:
 	ldw r11, sp+4
 	ldw lr, sp+0
 	addi sp, sp, 8
 	jalr r0, r31, 0
-.Lfunc_end128:
-	.size	fio_xwr_begin_int, .Lfunc_end128-fio_xwr_begin_int
+.Lfunc_end131:
+	.size	fio_xwr_begin_int, .Lfunc_end131-fio_xwr_begin_int
                                         # -- End function
 	.globl	f77_wu_begin                    # -- Begin function f77_wu_begin
 	.p2align	2
@@ -6459,27 +6512,27 @@ f77_wu_begin:                           # @f77_wu_begin
 	lui r4, %hi(fio_busy)
 	ldbu r5, r4+%lo(fio_busy)
 	addi r1, r0, 1
-	beq r5, r1, .LBB129_13
-.LBB129_1:
+	beq r5, r1, .LBB132_13
+.LBB132_1:
 	stb r4+%lo(fio_busy), r1
 	lui r4, %hi(fio_uend_init)
 	ldbu r5, r4+%lo(fio_uend_init)
-	bne r5, r0, .LBB129_5
-.LBB129_2:
+	bne r5, r0, .LBB132_5
+.LBB132_2:
 	addi r8, r0, -400
 	lui r5, %hi(fio_uend+400)
 	addi r5, r5, %lo(fio_uend+400)
 	addi r6, r0, -1
 	add r7, r0, r0
-.LBB129_3:
+.LBB132_3:
 	add r9, r8, r5
 	stw r9+0, r6
 	addi r9, r8, 4
 	add r8, r9, r0
-	bne r9, r7, .LBB129_3
-.LBB129_4:
+	bne r9, r7, .LBB132_3
+.LBB132_4:
 	stb r4+%lo(fio_uend_init), r1
-.LBB129_5:
+.LBB132_5:
 	lui r4, %hi(fio_flags_next)
 	ldw r5, r4+%lo(fio_flags_next)
 	lui r6, %hi(fio_flags)
@@ -6489,33 +6542,33 @@ f77_wu_begin:                           # @f77_wu_begin
 	stw r12+%lo(fio_stat), r0
 	lui r13, %hi(fio_in_guard)
 	stb r13+%lo(fio_in_guard), r0
-	beq r5, r0, .LBB129_10
-.LBB129_6:
+	beq r5, r0, .LBB132_10
+.LBB132_6:
 	add r11, r3, r0
 	stb r13+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB129_9
-.LBB129_7:
+	bne r1, r0, .LBB132_9
+.LBB132_7:
 	lui r1, %hi(fio_noadv)
 	ldw r1, r1+%lo(fio_noadv)
 	addi r3, r0, -1
-	ble r1, r3, .LBB129_14
-.LBB129_8:
+	ble r1, r3, .LBB132_14
+.LBB132_8:
 	add r3, r11, r0
 	jal r31, fio_xwu_begin
-.LBB129_9:
+.LBB132_9:
 	stb r13+%lo(fio_in_guard), r0
-	jal r0, .LBB129_12
-.LBB129_10:
+	jal r0, .LBB132_12
+.LBB132_10:
 	lui r1, %hi(fio_noadv)
 	ldw r1, r1+%lo(fio_noadv)
 	addi r4, r0, -1
-	ble r1, r4, .LBB129_14
-.LBB129_11:
+	ble r1, r4, .LBB132_14
+.LBB132_11:
 	jal r31, fio_xwu_begin
-.LBB129_12:
+.LBB132_12:
 	ldw r1, r12+%lo(fio_stat)
 	ldw r13, sp+4
 	ldw r12, sp+8
@@ -6523,24 +6576,20 @@ f77_wu_begin:                           # @f77_wu_begin
 	ldw lr, sp+0
 	addi sp, sp, 16
 	jalr r0, r31, 0
-.LBB129_13:
+.LBB132_13:
 	lui r1, %hi(stdout)
 	ldw r3, r1+%lo(stdout)
 	jal r31, fflush
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.53)
-	addi r4, r4, %lo(.L.str.53)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.LBB129_14:
-	lui r4, %hi(.L.str.54)
-	addi r4, r4, %lo(.L.str.54)
+	lui r3, %hi(.L.str.54)
+	addi r3, r3, %lo(.L.str.54)
+	jal r31, f77_die
+.LBB132_14:
+	lui r4, %hi(.L.str.55)
+	addi r4, r4, %lo(.L.str.55)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end129:
-	.size	f77_wu_begin, .Lfunc_end129-f77_wu_begin
+.Lfunc_end132:
+	.size	f77_wu_begin, .Lfunc_end132-f77_wu_begin
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xwu_begin
 	.type	fio_xwu_begin,@function
@@ -6555,21 +6604,21 @@ fio_xwu_begin:                          # @fio_xwu_begin
 	add r11, r3, r0
 	lui r1, %hi(fio_uend_init)
 	ldbu r3, r1+%lo(fio_uend_init)
-	bne r3, r0, .LBB130_4
-.LBB130_1:
+	bne r3, r0, .LBB133_4
+.LBB133_1:
 	addi r3, r0, -400
 	lui r4, %hi(fio_uend+400)
 	addi r4, r4, %lo(fio_uend+400)
 	addi r5, r0, -1
-.LBB130_2:
+.LBB133_2:
 	add r6, r3, r4
 	stw r6+0, r5
 	addi r3, r3, 4
-	bne r3, r0, .LBB130_2
-.LBB130_3:
+	bne r3, r0, .LBB133_2
+.LBB133_3:
 	addi r3, r0, 1
 	stb r1+%lo(fio_uend_init), r3
-.LBB130_4:
+.LBB133_4:
 	addi r12, r0, 1
 	add r3, r11, r0
 	add r4, r12, r0
@@ -6578,21 +6627,21 @@ fio_xwu_begin:                          # @fio_xwu_begin
 	stw r3+%lo(fio_out), r1
 	addi r13, r11, -1
 	addi r14, r0, 98
-	bgtu r13, r14, .LBB130_8
-.LBB130_5:
+	bgtu r13, r14, .LBB133_8
+.LBB133_5:
 	slli r3, r11, 2
 	lui r4, %hi(fio_ufile)
 	addi r4, r4, %lo(fio_ufile)
 	add r4, r3, r4
 	ldw r4, r4+0
-	beq r4, r0, .LBB130_7
-.LBB130_6:
+	beq r4, r0, .LBB133_7
+.LBB133_6:
 	lui r4, %hi(fio_uform)
 	addi r4, r4, %lo(fio_uform)
 	add r4, r3, r4
 	ldw r4, r4+0
-	beq r4, r12, .LBB130_23
-.LBB130_7:
+	beq r4, r12, .LBB133_23
+.LBB133_7:
 	lui r4, %hi(fio_unit)
 	stw r4+%lo(fio_unit), r11
 	lui r4, %hi(fio_uunf)
@@ -6603,42 +6652,42 @@ fio_xwu_begin:                          # @fio_xwu_begin
 	addi r4, r4, %lo(fio_uaeof)
 	add r3, r3, r4
 	stw r3+0, r0
-	jal r0, .LBB130_9
-.LBB130_8:
+	jal r0, .LBB133_9
+.LBB133_8:
 	lui r3, %hi(fio_unit)
 	stw r3+%lo(fio_unit), r11
-.LBB130_9:
+.LBB133_9:
 	addi r3, r11, -100
 	addi r4, r0, -99
-	bltu r3, r4, .LBB130_12
-.LBB130_10:
+	bltu r3, r4, .LBB133_12
+.LBB133_10:
 	slli r5, r11, 2
 	lui r6, %hi(fio_ufile)
 	addi r6, r6, %lo(fio_ufile)
 	add r6, r5, r6
 	ldw r6, r6+0
-	beq r6, r0, .LBB130_12
-.LBB130_11:
+	beq r6, r0, .LBB133_12
+.LBB133_11:
 	lui r6, %hi(fio_uaction)
 	addi r6, r6, %lo(fio_uaction)
 	add r5, r5, r6
 	ldw r5, r5+0
-	beq r5, r12, .LBB130_24
-.LBB130_12:
+	beq r5, r12, .LBB133_24
+.LBB133_12:
 	lui r6, %hi(fio_rec_next)
 	ldw r5, r6+%lo(fio_rec_next)
 	stw r6+%lo(fio_rec_next), r0
-	bltu r3, r4, .LBB130_16
-.LBB130_13:
+	bltu r3, r4, .LBB133_16
+.LBB133_13:
 	slli r3, r11, 2
 	lui r4, %hi(fio_udirect)
 	addi r4, r4, %lo(fio_udirect)
 	add r4, r3, r4
 	ldw r4, r4+0
-	beq r4, r0, .LBB130_16
-.LBB130_14:
-	ble r5, r0, .LBB130_26
-.LBB130_15:
+	beq r4, r0, .LBB133_16
+.LBB133_14:
+	ble r5, r0, .LBB133_26
+.LBB133_15:
 	addi r4, r5, -1
 	lui r5, %hi(fio_urecl)
 	addi r5, r5, %lo(fio_urecl)
@@ -6648,30 +6697,30 @@ fio_xwu_begin:                          # @fio_xwu_begin
 	add r3, r1, r0
 	add r5, r0, r0
 	jal r31, fseek
-	jal r0, .LBB130_17
-.LBB130_16:
-	bne r5, r0, .LBB130_22
-.LBB130_17:
-	bgtu r13, r14, .LBB130_21
-.LBB130_18:
+	jal r0, .LBB133_17
+.LBB133_16:
+	bne r5, r0, .LBB133_22
+.LBB133_17:
+	bgtu r13, r14, .LBB133_21
+.LBB133_18:
 	slli r1, r11, 2
 	lui r3, %hi(fio_ufile)
 	addi r3, r3, %lo(fio_ufile)
 	add r3, r1, r3
 	ldw r3, r3+0
-	beq r3, r0, .LBB130_21
-.LBB130_19:
+	beq r3, r0, .LBB133_21
+.LBB133_19:
 	lui r3, %hi(fio_udirect)
 	addi r3, r3, %lo(fio_udirect)
 	add r3, r1, r3
 	ldw r3, r3+0
-	bne r3, r0, .LBB130_21
-.LBB130_20:
+	bne r3, r0, .LBB133_21
+.LBB133_20:
 	lui r3, %hi(fio_uwrote)
 	addi r3, r3, %lo(fio_uwrote)
 	add r1, r1, r3
 	stw r1+0, r12
-.LBB130_21:
+.LBB133_21:
 	lui r1, %hi(fio_ulen)
 	stw r1+%lo(fio_ulen), r0
 	ldw r14, sp+4
@@ -6681,38 +6730,38 @@ fio_xwu_begin:                          # @fio_xwu_begin
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jalr r0, r31, 0
-.LBB130_22:
+.LBB133_22:
 	lui r4, %hi(.L.str.66)
 	addi r4, r4, %lo(.L.str.66)
 	addi r3, r0, 2
 	add r5, r11, r0
 	jal r31, fio_die
-.LBB130_23:
+.LBB133_23:
 	lui r4, %hi(.L.str.60)
 	addi r4, r4, %lo(.L.str.60)
 	lui r5, %hi(.L.str.61)
 	addi r5, r5, %lo(.L.str.61)
 	lui r7, %hi(.L.str.38)
 	addi r7, r7, %lo(.L.str.38)
-	jal r0, .LBB130_25
-.LBB130_24:
+	jal r0, .LBB133_25
+.LBB133_24:
 	lui r4, %hi(.L.str.63)
 	addi r4, r4, %lo(.L.str.63)
 	lui r5, %hi(.L.str.64)
 	addi r5, r5, %lo(.L.str.64)
 	lui r7, %hi(.L.str.41)
 	addi r7, r7, %lo(.L.str.41)
-.LBB130_25:
+.LBB133_25:
 	addi r3, r0, 2
 	add r6, r11, r0
 	jal r31, fio_die
-.LBB130_26:
+.LBB133_26:
 	lui r4, %hi(.L.str.67)
 	addi r4, r4, %lo(.L.str.67)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end130:
-	.size	fio_xwu_begin, .Lfunc_end130-fio_xwu_begin
+.Lfunc_end133:
+	.size	fio_xwu_begin, .Lfunc_end133-fio_xwu_begin
                                         # -- End function
 	.globl	f77_rd_begin                    # -- Begin function f77_rd_begin
 	.p2align	2
@@ -6729,27 +6778,27 @@ f77_rd_begin:                           # @f77_rd_begin
 	lui r6, %hi(fio_busy)
 	ldbu r7, r6+%lo(fio_busy)
 	addi r1, r0, 1
-	beq r7, r1, .LBB131_13
-.LBB131_1:
+	beq r7, r1, .LBB134_13
+.LBB134_1:
 	stb r6+%lo(fio_busy), r1
 	lui r6, %hi(fio_uend_init)
 	ldbu r7, r6+%lo(fio_uend_init)
-	bne r7, r0, .LBB131_5
-.LBB131_2:
+	bne r7, r0, .LBB134_5
+.LBB134_2:
 	addi r10, r0, -400
 	lui r7, %hi(fio_uend+400)
 	addi r7, r7, %lo(fio_uend+400)
 	addi r8, r0, -1
 	add r9, r0, r0
-.LBB131_3:
+.LBB134_3:
 	add lr, r10, r7
 	stw lr+0, r8
 	addi lr, r10, 4
 	add r10, lr, r0
-	bne lr, r9, .LBB131_3
-.LBB131_4:
+	bne lr, r9, .LBB134_3
+.LBB134_4:
 	stb r6+%lo(fio_uend_init), r1
-.LBB131_5:
+.LBB134_5:
 	lui r6, %hi(fio_flags_next)
 	ldw r7, r6+%lo(fio_flags_next)
 	lui r8, %hi(fio_flags)
@@ -6759,8 +6808,8 @@ f77_rd_begin:                           # @f77_rd_begin
 	stw r14+%lo(fio_stat), r0
 	lui r15, %hi(fio_in_guard)
 	stb r15+%lo(fio_in_guard), r0
-	beq r7, r0, .LBB131_10
-.LBB131_6:
+	beq r7, r0, .LBB134_10
+.LBB134_6:
 	add r13, r3, r0
 	add r12, r4, r0
 	add r11, r5, r0
@@ -6768,28 +6817,28 @@ f77_rd_begin:                           # @f77_rd_begin
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB131_9
-.LBB131_7:
+	bne r1, r0, .LBB134_9
+.LBB134_7:
 	lui r1, %hi(fio_noadv)
 	ldw r1, r1+%lo(fio_noadv)
 	addi r3, r0, -1
-	ble r1, r3, .LBB131_14
-.LBB131_8:
+	ble r1, r3, .LBB134_14
+.LBB134_8:
 	add r3, r13, r0
 	add r4, r12, r0
 	add r5, r11, r0
 	jal r31, fio_xrd_begin
-.LBB131_9:
+.LBB134_9:
 	stb r15+%lo(fio_in_guard), r0
-	jal r0, .LBB131_12
-.LBB131_10:
+	jal r0, .LBB134_12
+.LBB134_10:
 	lui r1, %hi(fio_noadv)
 	ldw r1, r1+%lo(fio_noadv)
 	addi r6, r0, -1
-	ble r1, r6, .LBB131_14
-.LBB131_11:
+	ble r1, r6, .LBB134_14
+.LBB134_11:
 	jal r31, fio_xrd_begin
-.LBB131_12:
+.LBB134_12:
 	ldw r1, r14+%lo(fio_stat)
 	ldw r15, sp+4
 	ldw r14, sp+8
@@ -6799,24 +6848,20 @@ f77_rd_begin:                           # @f77_rd_begin
 	ldw lr, sp+0
 	addi sp, sp, 24
 	jalr r0, r31, 0
-.LBB131_13:
+.LBB134_13:
 	lui r1, %hi(stdout)
 	ldw r3, r1+%lo(stdout)
 	jal r31, fflush
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.53)
-	addi r4, r4, %lo(.L.str.53)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.LBB131_14:
-	lui r4, %hi(.L.str.54)
-	addi r4, r4, %lo(.L.str.54)
+	lui r3, %hi(.L.str.54)
+	addi r3, r3, %lo(.L.str.54)
+	jal r31, f77_die
+.LBB134_14:
+	lui r4, %hi(.L.str.55)
+	addi r4, r4, %lo(.L.str.55)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end131:
-	.size	f77_rd_begin, .Lfunc_end131-f77_rd_begin
+.Lfunc_end134:
+	.size	f77_rd_begin, .Lfunc_end134-f77_rd_begin
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xrd_begin
 	.type	fio_xrd_begin,@function
@@ -6833,21 +6878,21 @@ fio_xrd_begin:                          # @fio_xrd_begin
 	add r13, r3, r0
 	lui r1, %hi(fio_uend_init)
 	ldbu r3, r1+%lo(fio_uend_init)
-	bne r3, r0, .LBB132_4
-.LBB132_1:
+	bne r3, r0, .LBB135_4
+.LBB135_1:
 	addi r3, r0, -400
 	lui r4, %hi(fio_uend+400)
 	addi r4, r4, %lo(fio_uend+400)
 	addi r5, r0, -1
-.LBB132_2:
+.LBB135_2:
 	add r6, r3, r4
 	stw r6+0, r5
 	addi r3, r3, 4
-	bne r3, r0, .LBB132_2
-.LBB132_3:
+	bne r3, r0, .LBB135_2
+.LBB135_3:
 	addi r3, r0, 1
 	stb r1+%lo(fio_uend_init), r3
-.LBB132_4:
+.LBB135_4:
 	lui r1, %hi(fio_ibuf)
 	stw r1+%lo(fio_ibuf), r0
 	add r3, r13, r0
@@ -6857,44 +6902,44 @@ fio_xrd_begin:                          # @fio_xrd_begin
 	stw r3+%lo(fio_in), r1
 	addi r3, r13, -1
 	addi r4, r0, 98
-	bgtu r3, r4, .LBB132_7
-.LBB132_5:
+	bgtu r3, r4, .LBB135_7
+.LBB135_5:
 	slli r5, r13, 2
 	lui r6, %hi(fio_ufile)
 	addi r6, r6, %lo(fio_ufile)
 	add r6, r5, r6
 	ldw r6, r6+0
-	beq r6, r0, .LBB132_7
-.LBB132_6:
+	beq r6, r0, .LBB135_7
+.LBB135_6:
 	lui r6, %hi(fio_uform)
 	addi r6, r6, %lo(fio_uform)
 	add r5, r5, r6
 	ldw r5, r5+0
 	addi r6, r0, 2
-	beq r5, r6, .LBB132_24
-.LBB132_7:
+	beq r5, r6, .LBB135_24
+.LBB135_7:
 	lui r5, %hi(fio_unit)
 	stw r5+%lo(fio_unit), r13
 	addi r5, r13, -100
 	addi r6, r0, -99
-	bltu r5, r6, .LBB132_10
-.LBB132_8:
+	bltu r5, r6, .LBB135_10
+.LBB135_8:
 	slli r7, r13, 2
 	lui r8, %hi(fio_ufile)
 	addi r8, r8, %lo(fio_ufile)
 	add r8, r7, r8
 	ldw r8, r8+0
-	beq r8, r0, .LBB132_10
-.LBB132_9:
+	beq r8, r0, .LBB135_10
+.LBB135_9:
 	lui r8, %hi(fio_uaction)
 	addi r8, r8, %lo(fio_uaction)
 	add r7, r7, r8
 	ldw r7, r7+0
 	addi r8, r0, 2
-	beq r7, r8, .LBB132_25
-.LBB132_10:
-	bgtu r3, r4, .LBB132_15
-.LBB132_11:
+	beq r7, r8, .LBB135_25
+.LBB135_10:
+	bgtu r3, r4, .LBB135_15
+.LBB135_11:
 	slli r14, r13, 2
 	lui r3, %hi(fio_uunf)
 	addi r3, r3, %lo(fio_uunf)
@@ -6907,16 +6952,16 @@ fio_xrd_begin:                          # @fio_xrd_begin
 	lui r4, %hi(fio_rec_next)
 	ldw r3, r4+%lo(fio_rec_next)
 	stw r4+%lo(fio_rec_next), r0
-	bltu r5, r6, .LBB132_19
-.LBB132_12:
+	bltu r5, r6, .LBB135_19
+.LBB135_12:
 	lui r4, %hi(fio_udirect)
 	addi r4, r4, %lo(fio_udirect)
 	add r4, r14, r4
 	ldw r4, r4+0
-	beq r4, r0, .LBB132_19
-.LBB132_13:
-	ble r3, r0, .LBB132_27
-.LBB132_14:
+	beq r4, r0, .LBB135_19
+.LBB135_13:
+	ble r3, r0, .LBB135_27
+.LBB135_14:
 	addi r3, r3, -1
 	lui r4, %hi(fio_urecl)
 	addi r4, r4, %lo(fio_urecl)
@@ -6926,22 +6971,22 @@ fio_xrd_begin:                          # @fio_xrd_begin
 	add r3, r1, r0
 	add r5, r0, r0
 	jal r31, fseek
-	jal r0, .LBB132_20
-.LBB132_15:
+	jal r0, .LBB135_20
+.LBB135_15:
 	lui r4, %hi(fio_rec_next)
 	ldw r3, r4+%lo(fio_rec_next)
 	stw r4+%lo(fio_rec_next), r0
-	bltu r5, r6, .LBB132_21
-.LBB132_16:
+	bltu r5, r6, .LBB135_21
+.LBB135_16:
 	slli r4, r13, 2
 	lui r5, %hi(fio_udirect)
 	addi r5, r5, %lo(fio_udirect)
 	add r5, r4, r5
 	ldw r5, r5+0
-	beq r5, r0, .LBB132_21
-.LBB132_17:
-	ble r3, r0, .LBB132_27
-.LBB132_18:
+	beq r5, r0, .LBB135_21
+.LBB135_17:
+	ble r3, r0, .LBB135_27
+.LBB135_18:
 	addi r3, r3, -1
 	lui r5, %hi(fio_urecl)
 	addi r5, r5, %lo(fio_urecl)
@@ -6952,19 +6997,19 @@ fio_xrd_begin:                          # @fio_xrd_begin
 	add r5, r0, r0
 	jal r31, fseek
 	add r1, r0, r0
-	jal r0, .LBB132_22
-.LBB132_19:
-	bne r3, r0, .LBB132_23
-.LBB132_20:
+	jal r0, .LBB135_22
+.LBB135_19:
+	bne r3, r0, .LBB135_23
+.LBB135_20:
 	lui r1, %hi(fio_ubz)
 	addi r1, r1, %lo(fio_ubz)
 	add r1, r14, r1
 	ldw r1, r1+0
-	jal r0, .LBB132_22
-.LBB132_21:
+	jal r0, .LBB135_22
+.LBB135_21:
 	add r1, r0, r0
-	bne r3, r0, .LBB132_23
-.LBB132_22:
+	bne r3, r0, .LBB135_23
+.LBB135_22:
 	lui r3, %hi(fio_bz)
 	stw r3+%lo(fio_bz), r1
 	add r3, r12, r0
@@ -6976,38 +7021,38 @@ fio_xrd_begin:                          # @fio_xrd_begin
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jal r0, fio_rd_setup
-.LBB132_23:
+.LBB135_23:
 	lui r4, %hi(.L.str.66)
 	addi r4, r4, %lo(.L.str.66)
 	addi r3, r0, 2
 	add r5, r13, r0
 	jal r31, fio_die
-.LBB132_24:
+.LBB135_24:
 	lui r4, %hi(.L.str.60)
 	addi r4, r4, %lo(.L.str.60)
 	lui r5, %hi(.L.str.62)
 	addi r5, r5, %lo(.L.str.62)
 	lui r7, %hi(.L.str.37)
 	addi r7, r7, %lo(.L.str.37)
-	jal r0, .LBB132_26
-.LBB132_25:
+	jal r0, .LBB135_26
+.LBB135_25:
 	lui r4, %hi(.L.str.63)
 	addi r4, r4, %lo(.L.str.63)
 	lui r5, %hi(.L.str.65)
 	addi r5, r5, %lo(.L.str.65)
 	lui r7, %hi(.L.str.42)
 	addi r7, r7, %lo(.L.str.42)
-.LBB132_26:
+.LBB135_26:
 	addi r3, r0, 2
 	add r6, r13, r0
 	jal r31, fio_die
-.LBB132_27:
+.LBB135_27:
 	lui r4, %hi(.L.str.67)
 	addi r4, r4, %lo(.L.str.67)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end132:
-	.size	fio_xrd_begin, .Lfunc_end132-fio_xrd_begin
+.Lfunc_end135:
+	.size	fio_xrd_begin, .Lfunc_end135-fio_xrd_begin
                                         # -- End function
 	.globl	f77_rd_begin_int                # -- Begin function f77_rd_begin_int
 	.p2align	2
@@ -7029,8 +7074,8 @@ f77_rd_begin_int:                       # @f77_rd_begin_int
 	lui r1, %hi(fio_busy)
 	ldbu r3, r1+%lo(fio_busy)
 	addi r17, r0, 1
-	beq r3, r17, .LBB133_21
-.LBB133_1:
+	beq r3, r17, .LBB136_21
+.LBB136_1:
 	add r11, r7, r0
 	add r12, r6, r0
 	add r13, r5, r0
@@ -7038,22 +7083,22 @@ f77_rd_begin_int:                       # @f77_rd_begin_int
 	stb r1+%lo(fio_busy), r17
 	lui r18, %hi(fio_uend_init)
 	ldbu r1, r18+%lo(fio_uend_init)
-	bne r1, r0, .LBB133_5
-.LBB133_2:
+	bne r1, r0, .LBB136_5
+.LBB136_2:
 	addi r5, r0, -400
 	lui r1, %hi(fio_uend+400)
 	addi r1, r1, %lo(fio_uend+400)
 	addi r3, r0, -1
 	add r4, r0, r0
-.LBB133_3:
+.LBB136_3:
 	add r6, r5, r1
 	stw r6+0, r3
 	addi r6, r5, 4
 	add r5, r6, r0
-	bne r6, r4, .LBB133_3
-.LBB133_4:
+	bne r6, r4, .LBB136_3
+.LBB136_4:
 	stb r18+%lo(fio_uend_init), r17
-.LBB133_5:
+.LBB136_5:
 	lui r1, %hi(fio_flags_next)
 	ldw r3, r1+%lo(fio_flags_next)
 	lui r4, %hi(fio_flags)
@@ -7063,35 +7108,35 @@ f77_rd_begin_int:                       # @f77_rd_begin_int
 	stw r16+%lo(fio_stat), r0
 	lui r19, %hi(fio_in_guard)
 	stb r19+%lo(fio_in_guard), r0
-	beq r3, r0, .LBB133_14
-.LBB133_6:
+	beq r3, r0, .LBB136_14
+.LBB136_6:
 	stb r19+%lo(fio_in_guard), r17
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB133_13
-.LBB133_7:
+	bne r1, r0, .LBB136_13
+.LBB136_7:
 	lui r1, %hi(fio_noadv)
 	ldw r3, r1+%lo(fio_noadv)
 	addi r1, r0, -1
-	ble r3, r1, .LBB133_22
-.LBB133_8:
+	ble r3, r1, .LBB136_22
+.LBB136_8:
 	ldbu r3, r18+%lo(fio_uend_init)
-	bne r3, r0, .LBB133_12
-.LBB133_9:
+	bne r3, r0, .LBB136_12
+.LBB136_9:
 	addi r5, r0, -400
 	lui r3, %hi(fio_uend+400)
 	addi r3, r3, %lo(fio_uend+400)
 	add r4, r0, r0
-.LBB133_10:
+.LBB136_10:
 	add r6, r5, r3
 	stw r6+0, r1
 	addi r6, r5, 4
 	add r5, r6, r0
-	bne r6, r4, .LBB133_10
-.LBB133_11:
+	bne r6, r4, .LBB136_10
+.LBB136_11:
 	stb r18+%lo(fio_uend_init), r17
-.LBB133_12:
+.LBB136_12:
 	lui r3, %hi(stdin)
 	ldw r3, r3+%lo(stdin)
 	lui r4, %hi(fio_in)
@@ -7109,31 +7154,31 @@ f77_rd_begin_int:                       # @f77_rd_begin_int
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, fio_rd_setup
-.LBB133_13:
+.LBB136_13:
 	stb r19+%lo(fio_in_guard), r0
-	jal r0, .LBB133_20
-.LBB133_14:
+	jal r0, .LBB136_20
+.LBB136_14:
 	lui r1, %hi(fio_noadv)
 	ldw r3, r1+%lo(fio_noadv)
 	addi r1, r0, -1
-	ble r3, r1, .LBB133_22
-.LBB133_15:
+	ble r3, r1, .LBB136_22
+.LBB136_15:
 	ldbu r3, r18+%lo(fio_uend_init)
-	bne r3, r0, .LBB133_19
-.LBB133_16:
+	bne r3, r0, .LBB136_19
+.LBB136_16:
 	addi r5, r0, -400
 	lui r3, %hi(fio_uend+400)
 	addi r3, r3, %lo(fio_uend+400)
 	add r4, r0, r0
-.LBB133_17:
+.LBB136_17:
 	add r6, r5, r3
 	stw r6+0, r1
 	addi r6, r5, 4
 	add r5, r6, r0
-	bne r6, r4, .LBB133_17
-.LBB133_18:
+	bne r6, r4, .LBB136_17
+.LBB136_18:
 	stb r18+%lo(fio_uend_init), r17
-.LBB133_19:
+.LBB136_19:
 	lui r3, %hi(stdin)
 	ldw r3, r3+%lo(stdin)
 	lui r4, %hi(fio_in)
@@ -7151,7 +7196,7 @@ f77_rd_begin_int:                       # @f77_rd_begin_int
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, fio_rd_setup
-.LBB133_20:
+.LBB136_20:
 	ldw r1, r16+%lo(fio_stat)
 	ldw r19, sp+4
 	ldw r18, sp+8
@@ -7165,24 +7210,20 @@ f77_rd_begin_int:                       # @f77_rd_begin_int
 	ldw lr, sp+0
 	addi sp, sp, 40
 	jalr r0, r31, 0
-.LBB133_21:
+.LBB136_21:
 	lui r1, %hi(stdout)
 	ldw r3, r1+%lo(stdout)
 	jal r31, fflush
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.53)
-	addi r4, r4, %lo(.L.str.53)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.LBB133_22:
-	lui r4, %hi(.L.str.54)
-	addi r4, r4, %lo(.L.str.54)
+	lui r3, %hi(.L.str.54)
+	addi r3, r3, %lo(.L.str.54)
+	jal r31, f77_die
+.LBB136_22:
+	lui r4, %hi(.L.str.55)
+	addi r4, r4, %lo(.L.str.55)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end133:
-	.size	f77_rd_begin_int, .Lfunc_end133-f77_rd_begin_int
+.Lfunc_end136:
+	.size	f77_rd_begin_int, .Lfunc_end136-f77_rd_begin_int
                                         # -- End function
 	.globl	f77_ru_begin                    # -- Begin function f77_ru_begin
 	.p2align	2
@@ -7197,27 +7238,27 @@ f77_ru_begin:                           # @f77_ru_begin
 	lui r4, %hi(fio_busy)
 	ldbu r5, r4+%lo(fio_busy)
 	addi r1, r0, 1
-	beq r5, r1, .LBB134_11
-.LBB134_1:
+	beq r5, r1, .LBB137_11
+.LBB137_1:
 	stb r4+%lo(fio_busy), r1
 	lui r4, %hi(fio_uend_init)
 	ldbu r5, r4+%lo(fio_uend_init)
-	bne r5, r0, .LBB134_5
-.LBB134_2:
+	bne r5, r0, .LBB137_5
+.LBB137_2:
 	addi r8, r0, -400
 	lui r5, %hi(fio_uend+400)
 	addi r5, r5, %lo(fio_uend+400)
 	addi r6, r0, -1
 	add r7, r0, r0
-.LBB134_3:
+.LBB137_3:
 	add r9, r8, r5
 	stw r9+0, r6
 	addi r9, r8, 4
 	add r8, r9, r0
-	bne r9, r7, .LBB134_3
-.LBB134_4:
+	bne r9, r7, .LBB137_3
+.LBB137_4:
 	stb r4+%lo(fio_uend_init), r1
-.LBB134_5:
+.LBB137_5:
 	lui r4, %hi(fio_flags_next)
 	ldw r5, r4+%lo(fio_flags_next)
 	lui r6, %hi(fio_flags)
@@ -7227,23 +7268,23 @@ f77_ru_begin:                           # @f77_ru_begin
 	stw r12+%lo(fio_stat), r0
 	lui r13, %hi(fio_in_guard)
 	stb r13+%lo(fio_in_guard), r0
-	beq r5, r0, .LBB134_9
-.LBB134_6:
+	beq r5, r0, .LBB137_9
+.LBB137_6:
 	add r11, r3, r0
 	stb r13+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB134_8
-.LBB134_7:
+	bne r1, r0, .LBB137_8
+.LBB137_7:
 	add r3, r11, r0
 	jal r31, fio_ru_begin
-.LBB134_8:
+.LBB137_8:
 	stb r13+%lo(fio_in_guard), r0
-	jal r0, .LBB134_10
-.LBB134_9:
+	jal r0, .LBB137_10
+.LBB137_9:
 	jal r31, fio_ru_begin
-.LBB134_10:
+.LBB137_10:
 	ldw r1, r12+%lo(fio_stat)
 	ldw r13, sp+4
 	ldw r12, sp+8
@@ -7251,19 +7292,15 @@ f77_ru_begin:                           # @f77_ru_begin
 	ldw lr, sp+0
 	addi sp, sp, 16
 	jalr r0, r31, 0
-.LBB134_11:
+.LBB137_11:
 	lui r1, %hi(stdout)
 	ldw r3, r1+%lo(stdout)
 	jal r31, fflush
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.53)
-	addi r4, r4, %lo(.L.str.53)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end134:
-	.size	f77_ru_begin, .Lfunc_end134-f77_ru_begin
+	lui r3, %hi(.L.str.54)
+	addi r3, r3, %lo(.L.str.54)
+	jal r31, f77_die
+.Lfunc_end137:
+	.size	f77_ru_begin, .Lfunc_end137-f77_ru_begin
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_ru_begin
 	.type	fio_ru_begin,@function
@@ -7280,21 +7317,21 @@ fio_ru_begin:                           # @fio_ru_begin
 	add r12, r3, r0
 	lui r1, %hi(fio_uend_init)
 	ldbu r3, r1+%lo(fio_uend_init)
-	bne r3, r0, .LBB135_4
-.LBB135_1:
+	bne r3, r0, .LBB138_4
+.LBB138_1:
 	addi r3, r0, -400
 	lui r4, %hi(fio_uend+400)
 	addi r4, r4, %lo(fio_uend+400)
 	addi r5, r0, -1
-.LBB135_2:
+.LBB138_2:
 	add r6, r3, r4
 	stw r6+0, r5
 	addi r3, r3, 4
-	bne r3, r0, .LBB135_2
-.LBB135_3:
+	bne r3, r0, .LBB138_2
+.LBB138_3:
 	addi r3, r0, 1
 	stb r1+%lo(fio_uend_init), r3
-.LBB135_4:
+.LBB138_4:
 	add r3, r12, r0
 	add r4, r0, r0
 	jal r31, fio_resolve
@@ -7302,42 +7339,42 @@ fio_ru_begin:                           # @fio_ru_begin
 	addi r13, r12, -1
 	addi r15, r0, 98
 	slli r14, r12, 2
-	bgtu r13, r15, .LBB135_7
-.LBB135_5:
+	bgtu r13, r15, .LBB138_7
+.LBB138_5:
 	lui r1, %hi(fio_ufile)
 	addi r1, r1, %lo(fio_ufile)
 	add r1, r14, r1
 	ldw r1, r1+0
-	beq r1, r0, .LBB135_7
-.LBB135_6:
+	beq r1, r0, .LBB138_7
+.LBB138_6:
 	lui r1, %hi(fio_uform)
 	addi r1, r1, %lo(fio_uform)
 	add r1, r14, r1
 	ldw r1, r1+0
 	addi r3, r0, 1
-	beq r1, r3, .LBB135_48
-.LBB135_7:
+	beq r1, r3, .LBB138_48
+.LBB138_7:
 	addi r1, r12, -100
 	addi r3, r0, -99
-	bltu r1, r3, .LBB135_10
-.LBB135_8:
+	bltu r1, r3, .LBB138_10
+.LBB138_8:
 	lui r4, %hi(fio_ufile)
 	addi r4, r4, %lo(fio_ufile)
 	add r4, r14, r4
 	ldw r4, r4+0
-	beq r4, r0, .LBB135_10
-.LBB135_9:
+	beq r4, r0, .LBB138_10
+.LBB138_9:
 	lui r4, %hi(fio_uaction)
 	addi r4, r4, %lo(fio_uaction)
 	add r4, r14, r4
 	ldw r4, r4+0
 	addi r5, r0, 2
-	beq r4, r5, .LBB135_49
-.LBB135_10:
+	beq r4, r5, .LBB138_49
+.LBB138_10:
 	lui r5, %hi(fio_in)
 	lui r4, %hi(fio_unit)
-	bgtu r13, r15, .LBB135_12
-.LBB135_11:
+	bgtu r13, r15, .LBB138_12
+.LBB138_11:
 	lui r6, %hi(fio_uwrote)
 	addi r6, r6, %lo(fio_uwrote)
 	add r6, r14, r6
@@ -7349,24 +7386,24 @@ fio_ru_begin:                           # @fio_ru_begin
 	add r4, r14, r4
 	addi r5, r0, 1
 	stw r4+0, r5
-	jal r0, .LBB135_13
-.LBB135_12:
+	jal r0, .LBB138_13
+.LBB138_12:
 	stw r5+%lo(fio_in), r11
 	stw r4+%lo(fio_unit), r12
-.LBB135_13:
+.LBB138_13:
 	lui r5, %hi(fio_rec_next)
 	ldw r4, r5+%lo(fio_rec_next)
 	stw r5+%lo(fio_rec_next), r0
-	bltu r1, r3, .LBB135_17
-.LBB135_14:
+	bltu r1, r3, .LBB138_17
+.LBB138_14:
 	lui r1, %hi(fio_udirect)
 	addi r1, r1, %lo(fio_udirect)
 	add r1, r14, r1
 	ldw r1, r1+0
-	beq r1, r0, .LBB135_17
-.LBB135_15:
-	ble r4, r0, .LBB135_51
-.LBB135_16:
+	beq r1, r0, .LBB138_17
+.LBB138_15:
+	ble r4, r0, .LBB138_51
+.LBB138_16:
 	addi r1, r4, -1
 	lui r3, %hi(fio_urecl)
 	addi r3, r3, %lo(fio_urecl)
@@ -7376,43 +7413,43 @@ fio_ru_begin:                           # @fio_ru_begin
 	add r3, r11, r0
 	add r5, r0, r0
 	jal r31, fseek
-	jal r0, .LBB135_18
-.LBB135_17:
-	bne r4, r0, .LBB135_42
-.LBB135_18:
+	jal r0, .LBB138_18
+.LBB138_17:
+	bne r4, r0, .LBB138_42
+.LBB138_18:
 	lui r1, %hi(fio_upos)
 	stw r1+%lo(fio_upos), r0
-	bgtu r13, r15, .LBB135_29
-.LBB135_19:
+	bgtu r13, r15, .LBB138_29
+.LBB138_19:
 	lui r1, %hi(fio_udirect)
 	addi r1, r1, %lo(fio_udirect)
 	add r1, r14, r1
 	ldw r1, r1+0
-	beq r1, r0, .LBB135_29
-.LBB135_20:
+	beq r1, r0, .LBB138_29
+.LBB138_20:
 	lui r1, %hi(fio_urecl)
 	addi r1, r1, %lo(fio_urecl)
 	add r15, r14, r1
 	ldw r13, r15+0
 	lui r16, %hi(fio_ureccap)
 	ldw r12, r16+%lo(fio_ureccap)
-	ble r13, r12, .LBB135_27
-.LBB135_21:
+	ble r13, r12, .LBB138_27
+.LBB138_21:
 	lui r1, 262144
 	addi r1, r1, -1
-.LBB135_22:
+.LBB138_22:
 	sgt r3, r12, r1
 	slli r4, r12, 1
 	xor r5, r13, r4
 	sub r3, r0, r3
 	and r3, r5, r3
 	xor r12, r4, r3
-	blt r12, r13, .LBB135_22
-.LBB135_23:
+	blt r12, r13, .LBB138_22
+.LBB138_23:
 	add r3, r12, r0
 	jal r31, malloc
-	beq r1, r0, .LBB135_52
-.LBB135_24:
+	beq r1, r0, .LBB138_52
+.LBB138_24:
 	add r14, r1, r0
 	lui r13, %hi(fio_urec)
 	ldw r4, r13+%lo(fio_urec)
@@ -7422,13 +7459,13 @@ fio_ru_begin:                           # @fio_ru_begin
 	ldw r3, r13+%lo(fio_urec)
 	lui r1, %hi(fio_urec0)
 	addi r1, r1, %lo(fio_urec0)
-	beq r3, r1, .LBB135_26
-.LBB135_25:
+	beq r3, r1, .LBB138_26
+.LBB138_25:
 	jal r31, free
-.LBB135_26:
+.LBB138_26:
 	stw r13+%lo(fio_urec), r14
 	stw r16+%lo(fio_ureccap), r12
-.LBB135_27:
+.LBB138_27:
 	lui r1, %hi(fio_urec)
 	ldw r3, r1+%lo(fio_urec)
 	ldw r5, r15+0
@@ -7437,24 +7474,24 @@ fio_ru_begin:                           # @fio_ru_begin
 	jal r31, fread
 	lui r3, %hi(fio_ulen)
 	stw r3+%lo(fio_ulen), r1
-	bne r1, r0, .LBB135_41
-.LBB135_28:
+	bne r1, r0, .LBB138_41
+.LBB138_28:
 	lui r4, %hi(.L.str.91)
 	addi r4, r4, %lo(.L.str.91)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB135_29:
+.LBB138_29:
 	lui r1, %hi(fio_uend)
 	addi r1, r1, %lo(fio_uend)
 	add r12, r14, r1
 	ldw r1, r12+0
-	blt r1, r0, .LBB135_31
-.LBB135_30:
+	blt r1, r0, .LBB138_31
+.LBB138_30:
 	add r3, r11, r0
 	jal r31, ftell
 	ldw r3, r12+0
-	bge r1, r3, .LBB135_45
-.LBB135_31:
+	bge r1, r3, .LBB138_45
+.LBB138_31:
 	addi r3, sp, 4
 	addi r12, r0, 1
 	addi r13, r0, 4
@@ -7462,15 +7499,15 @@ fio_ru_begin:                           # @fio_ru_begin
 	add r5, r13, r0
 	add r6, r11, r0
 	jal r31, fread
-	bne r1, r13, .LBB135_43
-.LBB135_32:
+	bne r1, r13, .LBB138_43
+.LBB138_32:
 	addi r3, sp, 4
 	addi r1, r3, 3
 	ldbu r1, r1+0
 	slli r1, r1, 24
 	addi r4, r0, -1
-	ble r1, r4, .LBB135_44
-.LBB135_33:
+	ble r1, r4, .LBB138_44
+.LBB138_33:
 	ldhu r4, sp+4
 	addi r3, r3, 2
 	ldbu r3, r3+0
@@ -7480,23 +7517,23 @@ fio_ru_begin:                           # @fio_ru_begin
 	lui r15, %hi(fio_ureccap)
 	ldw r13, r15+%lo(fio_ureccap)
 	lui r16, %hi(fio_urec)
-	ble r12, r13, .LBB135_40
-.LBB135_34:
+	ble r12, r13, .LBB138_40
+.LBB138_34:
 	lui r1, 262144
 	addi r1, r1, -1
-.LBB135_35:
+.LBB138_35:
 	sgt r3, r13, r1
 	slli r4, r13, 1
 	xor r5, r12, r4
 	sub r3, r0, r3
 	and r3, r5, r3
 	xor r13, r4, r3
-	blt r13, r12, .LBB135_35
-.LBB135_36:
+	blt r13, r12, .LBB138_35
+.LBB138_36:
 	add r3, r13, r0
 	jal r31, malloc
-	beq r1, r0, .LBB135_46
-.LBB135_37:
+	beq r1, r0, .LBB138_46
+.LBB138_37:
 	add r14, r1, r0
 	ldw r4, r16+%lo(fio_urec)
 	ldw r5, r15+%lo(fio_ureccap)
@@ -7505,13 +7542,13 @@ fio_ru_begin:                           # @fio_ru_begin
 	ldw r3, r16+%lo(fio_urec)
 	lui r1, %hi(fio_urec0)
 	addi r1, r1, %lo(fio_urec0)
-	beq r3, r1, .LBB135_39
-.LBB135_38:
+	beq r3, r1, .LBB138_39
+.LBB138_38:
 	jal r31, free
-.LBB135_39:
+.LBB138_39:
 	stw r16+%lo(fio_urec), r14
 	stw r15+%lo(fio_ureccap), r13
-.LBB135_40:
+.LBB138_40:
 	ldw r3, r16+%lo(fio_urec)
 	addi r13, r0, 1
 	add r4, r13, r0
@@ -7525,7 +7562,7 @@ fio_ru_begin:                           # @fio_ru_begin
 	add r4, r13, r0
 	add r6, r11, r0
 	jal r31, fread
-.LBB135_41:
+.LBB138_41:
 	ldw r16, sp+8
 	ldw r15, sp+12
 	ldw r14, sp+16
@@ -7535,11 +7572,11 @@ fio_ru_begin:                           # @fio_ru_begin
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.LBB135_42:
+.LBB138_42:
 	lui r4, %hi(.L.str.66)
 	addi r4, r4, %lo(.L.str.66)
-	jal r0, .LBB135_47
-.LBB135_43:
+	jal r0, .LBB138_47
+.LBB138_43:
 	lui r1, %hi(fio_uaeof)
 	addi r1, r1, %lo(fio_uaeof)
 	add r1, r14, r1
@@ -7548,12 +7585,12 @@ fio_ru_begin:                           # @fio_ru_begin
 	addi r4, r4, %lo(.L.str.89)
 	add r3, r12, r0
 	jal r31, fio_die
-.LBB135_44:
+.LBB138_44:
 	lui r4, %hi(.L.str.92)
 	addi r4, r4, %lo(.L.str.92)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB135_45:
+.LBB138_45:
 	lui r1, %hi(fio_uaeof)
 	addi r1, r1, %lo(fio_uaeof)
 	add r1, r14, r1
@@ -7562,45 +7599,45 @@ fio_ru_begin:                           # @fio_ru_begin
 	lui r4, %hi(.L.str.89)
 	addi r4, r4, %lo(.L.str.89)
 	jal r31, fio_die
-.LBB135_46:
+.LBB138_46:
 	lui r4, %hi(.L.str.90)
 	addi r4, r4, %lo(.L.str.90)
-.LBB135_47:
+.LBB138_47:
 	addi r3, r0, 2
 	add r5, r12, r0
 	jal r31, fio_die
-.LBB135_48:
+.LBB138_48:
 	lui r4, %hi(.L.str.60)
 	addi r4, r4, %lo(.L.str.60)
 	lui r5, %hi(.L.str.61)
 	addi r5, r5, %lo(.L.str.61)
 	lui r7, %hi(.L.str.38)
 	addi r7, r7, %lo(.L.str.38)
-	jal r0, .LBB135_50
-.LBB135_49:
+	jal r0, .LBB138_50
+.LBB138_49:
 	lui r4, %hi(.L.str.63)
 	addi r4, r4, %lo(.L.str.63)
 	lui r5, %hi(.L.str.65)
 	addi r5, r5, %lo(.L.str.65)
 	lui r7, %hi(.L.str.42)
 	addi r7, r7, %lo(.L.str.42)
-.LBB135_50:
+.LBB138_50:
 	addi r3, r0, 2
 	add r6, r12, r0
 	jal r31, fio_die
-.LBB135_51:
+.LBB138_51:
 	lui r4, %hi(.L.str.67)
 	addi r4, r4, %lo(.L.str.67)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB135_52:
+.LBB138_52:
 	lui r4, %hi(.L.str.90)
 	addi r4, r4, %lo(.L.str.90)
 	addi r3, r0, 2
 	add r5, r13, r0
 	jal r31, fio_die
-.Lfunc_end135:
-	.size	fio_ru_begin, .Lfunc_end135-fio_ru_begin
+.Lfunc_end138:
+	.size	fio_ru_begin, .Lfunc_end138-fio_ru_begin
                                         # -- End function
 	.globl	f77_wr_i                        # -- Begin function f77_wr_i
 	.p2align	2
@@ -7609,45 +7646,45 @@ f77_wr_i:                               # @f77_wr_i
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB136_8
-.LBB136_1:
+	bne r1, r0, .LBB139_8
+.LBB139_1:
 	addi sp, sp, -12
 	stw sp+0, lr
 	stw sp+8, r11
 	stw sp+4, r12
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB136_6
-.LBB136_2:
+	beq r1, r0, .LBB139_6
+.LBB139_2:
 	lui r12, %hi(fio_in_guard)
 	ldbu r1, r12+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB136_6
-.LBB136_3:
+	bne r1, r0, .LBB139_6
+.LBB139_3:
 	add r11, r3, r0
 	addi r1, r0, 1
 	stb r12+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB136_5
-.LBB136_4:
+	bne r1, r0, .LBB139_5
+.LBB139_4:
 	add r3, r11, r0
 	jal r31, fio_xwr_i
-.LBB136_5:
+.LBB139_5:
 	stb r12+%lo(fio_in_guard), r0
-	jal r0, .LBB136_7
-.LBB136_6:
+	jal r0, .LBB139_7
+.LBB139_6:
 	jal r31, fio_xwr_i
-.LBB136_7:
+.LBB139_7:
 	ldw r12, sp+4
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
-.LBB136_8:
+.LBB139_8:
 	jalr r0, r31, 0
-.Lfunc_end136:
-	.size	f77_wr_i, .Lfunc_end136-f77_wr_i
+.Lfunc_end139:
+	.size	f77_wr_i, .Lfunc_end139-f77_wr_i
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xwr_i
 	.type	fio_xwr_i,@function
@@ -7664,8 +7701,8 @@ fio_xwr_i:                              # @fio_xwr_i
 	stw sp+1064, r3
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB137_5
-.LBB137_1:
+	beq r1, r0, .LBB140_5
+.LBB140_1:
 	lui r5, %hi(.L.str.99)
 	addi r5, r5, %lo(.L.str.99)
 	addi r3, sp, 40
@@ -7674,51 +7711,51 @@ fio_xwr_i:                              # @fio_xwr_i
 	add r7, r11, r0
 	jal r31, snprintf
 	ldbu r1, sp+40
-	beq r1, r0, .LBB137_4
-.LBB137_2:
+	beq r1, r0, .LBB140_4
+.LBB140_2:
 	addi r3, sp, 40
 	addi r11, r3, 1
-.LBB137_3:
+.LBB140_3:
 	slli r1, r1, 24
 	srai r3, r1, 24
 	jal r31, fio_putc
 	ldbu r1, r11+0
 	addi r11, r11, 1
-	bne r1, r0, .LBB137_3
-.LBB137_4:
+	bne r1, r0, .LBB140_3
+.LBB140_4:
 	lui r1, %hi(fio_first_item)
 	stb r1+%lo(fio_first_item), r0
 	lui r1, %hi(fio_prev_char)
 	stb r1+%lo(fio_prev_char), r0
-	jal r0, .LBB137_42
-.LBB137_5:
+	jal r0, .LBB140_42
+.LBB140_5:
 	lui r1, %hi(fio_eor)
 	ldbu r3, r1+%lo(fio_eor)
 	add r1, r0, r0
-	bne r3, r0, .LBB137_9
-.LBB137_6:
+	bne r3, r0, .LBB140_9
+.LBB140_6:
 	lui r3, %hi(fio_desc)
 	ldw r1, r3+%lo(fio_desc)
-	beq r1, r0, .LBB137_8
-.LBB137_7:
+	beq r1, r0, .LBB140_8
+.LBB140_7:
 	lui r4, %hi(fio_rep)
 	ldw r4, r4+%lo(fio_rep)
-	bgt r4, r0, .LBB137_9
-.LBB137_8:
+	bgt r4, r0, .LBB140_9
+.LBB140_8:
 	stw r3+%lo(fio_desc), r0
 	jal r31, fio_next_desc
-.LBB137_9:
+.LBB140_9:
 	addi r3, r1, -65
 	addi r4, r0, 25
-	bgtu r3, r4, .LBB137_23
-.LBB137_10:
+	bgtu r3, r4, .LBB140_23
+.LBB140_10:
 	slli r3, r3, 2
-	lui r4, %hi(.LJTI137_0)
-	addi r4, r4, %lo(.LJTI137_0)
+	lui r4, %hi(.LJTI140_0)
+	addi r4, r4, %lo(.LJTI140_0)
 	add r3, r4, r3
 	ldw r3, r3+0
 	jalr r0, r3, 0
-.LBB137_11:
+.LBB140_11:
 	addi r3, r0, 79
 	seq r3, r1, r3
 	addi r4, r0, 66
@@ -7739,18 +7776,18 @@ fio_xwr_i:                              # @fio_xwr_i
 	addi r1, r0, 31
 	add r5, r12, r0
 	add r4, r0, r0
-.LBB137_12:
+.LBB140_12:
 	sgtu r6, r5, r1
 	sub r6, r0, r6
 	srl r7, r11, r5
 	and r6, r7, r6
 	xor r6, r7, r6
-	beq r6, r0, .LBB137_14
-.LBB137_13:
+	beq r6, r0, .LBB140_14
+.LBB140_13:
 	addi r4, r4, 1
 	add r5, r5, r12
-	bne r3, r4, .LBB137_12
-.LBB137_14:
+	bne r3, r4, .LBB140_12
+.LBB140_14:
 	addi r3, r4, 1
 	xor r4, r3, r13
 	sgt r3, r3, r13
@@ -7774,18 +7811,18 @@ fio_xwr_i:                              # @fio_xwr_i
 	lui r9, %hi(.L.str.109)
 	addi r9, r9, %lo(.L.str.109)
 	add r10, r0, r0
-	jal r0, .LBB137_16
-.LBB137_15:
+	jal r0, .LBB140_16
+.LBB140_15:
 	addi r14, sp, 40
 	add r14, r14, r6
 	stb r14+0, lr
 	addi r6, r6, -1
 	add r10, r10, r12
-	beq r6, r3, .LBB137_18
-.LBB137_16:
+	beq r6, r3, .LBB140_18
+.LBB140_16:
 	add lr, r7, r0
-	bgtu r10, r8, .LBB137_15
-.LBB137_17:
+	bgtu r10, r8, .LBB140_15
+.LBB140_17:
 	sgtu lr, r10, r1
 	sub lr, r0, lr
 	srl r14, r11, r10
@@ -7794,12 +7831,12 @@ fio_xwr_i:                              # @fio_xwr_i
 	and lr, lr, r5
 	add lr, lr, r9
 	ldbu lr, lr+0
-	jal r0, .LBB137_15
-.LBB137_18:
+	jal r0, .LBB140_15
+.LBB140_18:
 	stb r4+0, r0
 	or  r1, r11, r13
-	bne r1, r0, .LBB137_22
-.LBB137_19:
+	bne r1, r0, .LBB140_22
+.LBB140_19:
 	lui r1, %hi(fio_fmt)
 	ldw r1, r1+%lo(fio_fmt)
 	lui r3, %hi(fio_pos)
@@ -7807,22 +7844,22 @@ fio_xwr_i:                              # @fio_xwr_i
 	add r1, r1, r3
 	ldbu r3, r1+-1
 	addi r4, r0, 48
-	bne r3, r4, .LBB137_22
-.LBB137_20:
+	bne r3, r4, .LBB140_22
+.LBB140_20:
 	ldbu r1, r1+-2
 	addi r3, r0, 46
-	bne r1, r3, .LBB137_22
-.LBB137_21:
+	bne r1, r3, .LBB140_22
+.LBB140_21:
 	stb sp+40, r0
-.LBB137_22:
+.LBB140_22:
 	lui r1, %hi(fio_w)
 	ldw r4, r1+%lo(fio_w)
 	addi r3, sp, 40
 	jal r31, fio_field
-	jal r0, .LBB137_38
-.LBB137_23:
-	beq r1, r0, .LBB137_42
-.LBB137_24:
+	jal r0, .LBB140_38
+.LBB140_23:
+	beq r1, r0, .LBB140_42
+.LBB140_24:
 	stb sp+40, r1
 	addi r6, sp, 40
 	addi r3, r6, 1
@@ -7830,8 +7867,8 @@ fio_xwr_i:                              # @fio_xwr_i
 	lui r3, %hi(fio_reading)
 	ldbu r3, r3+%lo(fio_reading)
 	addi r4, r0, 256
-	blt r1, r4, .LBB137_26
-.LBB137_25:
+	blt r1, r4, .LBB140_26
+.LBB140_25:
 	addi r4, r0, 339
 	seq r1, r1, r4
 	slli r1, r1, 2
@@ -7839,7 +7876,7 @@ fio_xwr_i:                              # @fio_xwr_i
 	addi r4, r4, %lo(fio_no_match.esn)
 	add r1, r1, r4
 	ldw r6, r1+0
-.LBB137_26:
+.LBB140_26:
 	lui r1, %hi(.L.str.42)
 	addi r1, r1, %lo(.L.str.42)
 	lui r4, %hi(.L.str.41)
@@ -7855,71 +7892,71 @@ fio_xwr_i:                              # @fio_xwr_i
 	addi r7, r7, %lo(.L.str.93)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB137_27:
+.LBB140_27:
 	lui r1, %hi(fio_w)
 	ldw r11, r1+%lo(fio_w)
 	addi r1, r11, -1
 	addi r3, r0, 3
-	bltu r1, r3, .LBB137_32
-.LBB137_28:
+	bltu r1, r3, .LBB140_32
+.LBB140_28:
 	addi r12, r0, 4
 	addi r1, r0, 5
-	blt r11, r1, .LBB137_31
-.LBB137_29:
+	blt r11, r1, .LBB140_31
+.LBB140_29:
 	addi r13, r11, -3
 	addi r11, r0, 32
 	addi r14, r0, 1
-.LBB137_30:
+.LBB140_30:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r13, r13, -1
-	bgt r13, r14, .LBB137_30
-.LBB137_31:
+	bgt r13, r14, .LBB140_30
+.LBB140_31:
 	add r11, r12, r0
-.LBB137_32:
+.LBB140_32:
 	addi r12, sp, 1064
-.LBB137_33:
+.LBB140_33:
 	ldb r3, r12+0
 	jal r31, fio_putc
 	addi r11, r11, -1
 	addi r12, r12, 1
-	bne r11, r0, .LBB137_33
-	jal r0, .LBB137_38
-.LBB137_34:
+	bne r11, r0, .LBB140_33
+	jal r0, .LBB140_38
+.LBB140_34:
 	lui r1, %hi(fio_w)
 	ldw r1, r1+%lo(fio_w)
 	addi r13, r0, 2
-	blt r1, r13, .LBB137_37
-.LBB137_35:
+	blt r1, r13, .LBB140_37
+.LBB140_35:
 	addi r14, r1, 1
 	addi r12, r0, 32
-.LBB137_36:
+.LBB140_36:
 	add r3, r12, r0
 	jal r31, fio_putc
 	addi r14, r14, -1
-	bgt r14, r13, .LBB137_36
-.LBB137_37:
+	bgt r14, r13, .LBB140_36
+.LBB140_37:
 	addi r1, r0, 0
 	seq r1, r11, r1
 	sub r1, r0, r1
 	andi r1, r1, 18
 	xori r3, r1, 84
 	jal r31, fio_putc
-.LBB137_38:
+.LBB140_38:
 	lui r1, %hi(fio_rep)
 	ldw r3, r1+%lo(fio_rep)
 	addi r4, r0, 1
-	blt r3, r4, .LBB137_40
-.LBB137_39:
+	blt r3, r4, .LBB140_40
+.LBB140_39:
 	addi r3, r3, -1
 	stw r1+%lo(fio_rep), r3
-.LBB137_40:
+.LBB140_40:
 	ldw r1, r1+%lo(fio_rep)
-	bne r1, r0, .LBB137_42
-.LBB137_41:
+	bne r1, r0, .LBB140_42
+.LBB140_41:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-.LBB137_42:
+.LBB140_42:
 	ldw r15, sp+1068
 	ldw r14, sp+1072
 	ldw r13, sp+1076
@@ -7928,15 +7965,15 @@ fio_xwr_i:                              # @fio_xwr_i
 	ldw lr, sp+0
 	addi sp, sp, 1088
 	jalr r0, r31, 0
-.LBB137_43:
+.LBB140_43:
 	lui r3, %hi(fio_d)
 	stw r3+%lo(fio_d), r0
-.LBB137_44:
+.LBB140_44:
 	lui r15, %hi(fio_d)
 	ldw r3, r15+%lo(fio_d)
 	addi r14, r0, 1
-	blt r3, r14, .LBB137_47
-.LBB137_45:
+	blt r3, r14, .LBB140_47
+.LBB140_45:
 	srai r1, r11, 31
 	xor r3, r11, r1
 	sub r6, r3, r1
@@ -7973,18 +8010,18 @@ fio_xwr_i:                              # @fio_xwr_i
 	add r9, r12, r0
 	jal r31, snprintf
 	ldw r1, r15+%lo(fio_d)
-	blt r13, r1, .LBB137_54
-.LBB137_46:
+	blt r13, r1, .LBB140_54
+.LBB140_46:
 	lui r5, %hi(.L.str.97)
 	addi r5, r5, %lo(.L.str.97)
 	addi r3, sp, 40
 	addi r4, r0, 1024
 	addi r7, sp, 8
-	jal r0, .LBB137_53
-.LBB137_47:
+	jal r0, .LBB140_53
+.LBB140_47:
 	addi r3, r0, 73
-	bne r1, r3, .LBB137_52
-.LBB137_48:
+	bne r1, r3, .LBB140_52
+.LBB140_48:
 	lui r1, %hi(fio_fmt)
 	ldw r1, r1+%lo(fio_fmt)
 	lui r3, %hi(fio_pos)
@@ -7992,39 +8029,39 @@ fio_xwr_i:                              # @fio_xwr_i
 	add r1, r1, r3
 	ldbu r3, r1+-1
 	addi r4, r0, 48
-	bne r3, r4, .LBB137_52
-.LBB137_49:
-	bne r11, r0, .LBB137_52
-.LBB137_50:
+	bne r3, r4, .LBB140_52
+.LBB140_49:
+	bne r11, r0, .LBB140_52
+.LBB140_50:
 	ldbu r1, r1+-2
 	andi r1, r1, 255
 	addi r3, r0, 46
-	bne r1, r3, .LBB137_52
-.LBB137_51:
+	bne r1, r3, .LBB140_52
+.LBB140_51:
 	stb sp+40, r0
-	jal r0, .LBB137_54
-.LBB137_52:
+	jal r0, .LBB140_54
+.LBB140_52:
 	lui r5, %hi(.L.str.98)
 	addi r5, r5, %lo(.L.str.98)
 	addi r3, sp, 40
 	addi r4, r0, 1024
-.LBB137_53:
+.LBB140_53:
 	add r6, r11, r0
 	jal r31, snprintf
-.LBB137_54:
+.LBB140_54:
 	lui r1, %hi(fio_sp)
 	ldbu r1, r1+%lo(fio_sp)
-	bne r1, r14, .LBB137_59
-.LBB137_55:
+	bne r1, r14, .LBB140_59
+.LBB140_55:
 	ldbu r1, sp+40
-	beq r1, r0, .LBB137_59
-.LBB137_56:
+	beq r1, r0, .LBB140_59
+.LBB140_56:
 	addi r13, r0, 43
-	beq r1, r13, .LBB137_59
-.LBB137_57:
+	beq r1, r13, .LBB140_59
+.LBB140_57:
 	addi r3, r0, 45
-	beq r1, r3, .LBB137_59
-.LBB137_58:
+	beq r1, r3, .LBB140_59
+.LBB140_58:
 	addi r11, sp, 40
 	addi r12, r11, 1
 	add r3, r11, r0
@@ -8034,48 +8071,48 @@ fio_xwr_i:                              # @fio_xwr_i
 	add r4, r11, r0
 	jal r31, memmove
 	stb sp+40, r13
-.LBB137_59:
+.LBB140_59:
 	lui r1, %hi(fio_w)
 	ldw r4, r1+%lo(fio_w)
 	addi r3, sp, 40
 	jal r31, fio_field
 	lui r1, %hi(fio_rep)
 	ldw r3, r1+%lo(fio_rep)
-	bge r3, r14, .LBB137_39
-	jal r0, .LBB137_40
-.Lfunc_end137:
-	.size	fio_xwr_i, .Lfunc_end137-fio_xwr_i
+	bge r3, r14, .LBB140_39
+	jal r0, .LBB140_40
+.Lfunc_end140:
+	.size	fio_xwr_i, .Lfunc_end140-fio_xwr_i
 	.section	.rodata,"a",@progbits
 	.p2align	2, 0x0
-	.type	.LJTI137_0,@object
-.LJTI137_0:
-	.word	.LBB137_27
-	.word	.LBB137_11
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_43
-	.word	.LBB137_24
-	.word	.LBB137_44
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_34
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_11
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_24
-	.word	.LBB137_11
-	.size	.LJTI137_0, 104
+	.type	.LJTI140_0,@object
+.LJTI140_0:
+	.word	.LBB140_27
+	.word	.LBB140_11
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_43
+	.word	.LBB140_24
+	.word	.LBB140_44
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_34
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_11
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_24
+	.word	.LBB140_11
+	.size	.LJTI140_0, 104
                                         # -- End function
 	.text
 	.globl	f77_wr_in                       # -- Begin function f77_wr_in
@@ -8085,8 +8122,8 @@ f77_wr_in:                              # @f77_wr_in
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB138_8
-.LBB138_1:
+	bne r1, r0, .LBB141_8
+.LBB141_1:
 	addi sp, sp, -16
 	stw sp+0, lr
 	stw sp+12, r11
@@ -8094,13 +8131,13 @@ f77_wr_in:                              # @f77_wr_in
 	stw sp+4, r13
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB138_6
-.LBB138_2:
+	beq r1, r0, .LBB141_6
+.LBB141_2:
 	lui r13, %hi(fio_in_guard)
 	ldbu r1, r13+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB138_6
-.LBB138_3:
+	bne r1, r0, .LBB141_6
+.LBB141_3:
 	add r12, r3, r0
 	add r11, r4, r0
 	addi r1, r0, 1
@@ -8108,26 +8145,26 @@ f77_wr_in:                              # @f77_wr_in
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB138_5
-.LBB138_4:
+	bne r1, r0, .LBB141_5
+.LBB141_4:
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, fio_xwr_in
-.LBB138_5:
+.LBB141_5:
 	stb r13+%lo(fio_in_guard), r0
-	jal r0, .LBB138_7
-.LBB138_6:
+	jal r0, .LBB141_7
+.LBB141_6:
 	jal r31, fio_xwr_in
-.LBB138_7:
+.LBB141_7:
 	ldw r13, sp+4
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
-.LBB138_8:
+.LBB141_8:
 	jalr r0, r31, 0
-.Lfunc_end138:
-	.size	f77_wr_in, .Lfunc_end138-f77_wr_in
+.Lfunc_end141:
+	.size	f77_wr_in, .Lfunc_end141-f77_wr_in
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xwr_in
 	.type	fio_xwr_in,@function
@@ -8143,10 +8180,10 @@ fio_xwr_in:                             # @fio_xwr_in
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
 	addi r13, r0, 2
-	bne r4, r13, .LBB139_7
-.LBB139_1:
-	beq r1, r0, .LBB139_7
-.LBB139_2:
+	bne r4, r13, .LBB142_7
+.LBB142_1:
+	beq r1, r0, .LBB142_7
+.LBB142_2:
 	lui r5, %hi(.L.str.99)
 	addi r5, r5, %lo(.L.str.99)
 	addi r3, sp, 4
@@ -8155,23 +8192,23 @@ fio_xwr_in:                             # @fio_xwr_in
 	add r7, r11, r0
 	jal r31, snprintf
 	ldbu r1, sp+4
-	beq r1, r0, .LBB139_5
-.LBB139_3:
+	beq r1, r0, .LBB142_5
+.LBB142_3:
 	addi r3, sp, 4
 	addi r11, r3, 1
-.LBB139_4:
+.LBB142_4:
 	slli r1, r1, 24
 	srai r3, r1, 24
 	jal r31, fio_putc
 	ldbu r1, r11+0
 	addi r11, r11, 1
-	bne r1, r0, .LBB139_4
-.LBB139_5:
+	bne r1, r0, .LBB142_4
+.LBB142_5:
 	lui r1, %hi(fio_first_item)
 	stb r1+%lo(fio_first_item), r0
 	lui r1, %hi(fio_prev_char)
 	stb r1+%lo(fio_prev_char), r0
-.LBB139_6:
+.LBB142_6:
 	ldw r14, sp+36
 	ldw r13, sp+40
 	ldw r12, sp+44
@@ -8179,63 +8216,63 @@ fio_xwr_in:                             # @fio_xwr_in
 	ldw lr, sp+0
 	addi sp, sp, 52
 	jalr r0, r31, 0
-.LBB139_7:
-	bne r1, r0, .LBB139_21
-.LBB139_8:
+.LBB142_7:
+	bne r1, r0, .LBB142_21
+.LBB142_8:
 	lui r1, %hi(fio_eor)
 	ldbu r3, r1+%lo(fio_eor)
 	add r1, r0, r0
-	bne r3, r0, .LBB139_11
-.LBB139_9:
+	bne r3, r0, .LBB142_11
+.LBB142_9:
 	lui r3, %hi(fio_desc)
 	ldw r1, r3+%lo(fio_desc)
-	beq r1, r0, .LBB139_20
-.LBB139_10:
+	beq r1, r0, .LBB142_20
+.LBB142_10:
 	lui r5, %hi(fio_rep)
 	ldw r5, r5+%lo(fio_rep)
-	ble r5, r0, .LBB139_20
-.LBB139_11:
+	ble r5, r0, .LBB142_20
+.LBB142_11:
 	addi r3, r0, 65
-	bne r1, r3, .LBB139_21
-.LBB139_12:
+	bne r1, r3, .LBB142_21
+.LBB142_12:
 	sth sp+4, r11
 	lui r1, %hi(fio_w)
 	ldw r1, r1+%lo(fio_w)
-	bne r4, r13, .LBB139_22
-.LBB139_13:
+	bne r4, r13, .LBB142_22
+.LBB142_13:
 	addi r11, r0, 1
-	beq r1, r11, .LBB139_18
-.LBB139_14:
+	beq r1, r11, .LBB142_18
+.LBB142_14:
 	addi r3, r0, 3
-	blt r1, r3, .LBB139_17
-.LBB139_15:
+	blt r1, r3, .LBB142_17
+.LBB142_15:
 	addi r12, r1, -1
 	addi r11, r0, 32
 	addi r14, r0, 1
-.LBB139_16:
+.LBB142_16:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r12, r12, -1
-	bgt r12, r14, .LBB139_16
-.LBB139_17:
+	bgt r12, r14, .LBB142_16
+.LBB142_17:
 	add r11, r13, r0
-.LBB139_18:
+.LBB142_18:
 	addi r12, sp, 4
-.LBB139_19:
+.LBB142_19:
 	ldb r3, r12+0
 	jal r31, fio_putc
 	addi r11, r11, -1
 	addi r12, r12, 1
-	bne r11, r0, .LBB139_19
-	jal r0, .LBB139_26
-.LBB139_20:
+	bne r11, r0, .LBB142_19
+	jal r0, .LBB142_26
+.LBB142_20:
 	stw r3+%lo(fio_desc), r0
 	add r12, r4, r0
 	jal r31, fio_next_desc
 	add r4, r12, r0
 	addi r3, r0, 65
-	beq r1, r3, .LBB139_12
-.LBB139_21:
+	beq r1, r3, .LBB142_12
+.LBB142_21:
 	add r3, r11, r0
 	ldw r14, sp+36
 	ldw r13, sp+40
@@ -8244,37 +8281,37 @@ fio_xwr_in:                             # @fio_xwr_in
 	ldw lr, sp+0
 	addi sp, sp, 52
 	jal r0, fio_xwr_i
-.LBB139_22:
-	blt r1, r13, .LBB139_25
-.LBB139_23:
+.LBB142_22:
+	blt r1, r13, .LBB142_25
+.LBB142_23:
 	addi r14, r1, 1
 	addi r12, r0, 32
-.LBB139_24:
+.LBB142_24:
 	add r3, r12, r0
 	jal r31, fio_putc
 	addi r14, r14, -1
-	bgt r14, r13, .LBB139_24
-.LBB139_25:
+	bgt r14, r13, .LBB142_24
+.LBB142_25:
 	slli r1, r11, 24
 	srai r3, r1, 24
 	jal r31, fio_putc
-.LBB139_26:
+.LBB142_26:
 	lui r1, %hi(fio_rep)
 	ldw r3, r1+%lo(fio_rep)
 	addi r4, r0, 1
-	blt r3, r4, .LBB139_28
-.LBB139_27:
+	blt r3, r4, .LBB142_28
+.LBB142_27:
 	addi r3, r3, -1
 	stw r1+%lo(fio_rep), r3
-.LBB139_28:
+.LBB142_28:
 	ldw r1, r1+%lo(fio_rep)
-	bne r1, r0, .LBB139_6
-.LBB139_29:
+	bne r1, r0, .LBB142_6
+.LBB142_29:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-	jal r0, .LBB139_6
-.Lfunc_end139:
-	.size	fio_xwr_in, .Lfunc_end139-fio_xwr_in
+	jal r0, .LBB142_6
+.Lfunc_end142:
+	.size	fio_xwr_in, .Lfunc_end142-fio_xwr_in
                                         # -- End function
 	.globl	f77_wr_d                        # -- Begin function f77_wr_d
 	.p2align	2
@@ -8283,8 +8320,8 @@ f77_wr_d:                               # @f77_wr_d
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB140_8
-.LBB140_1:
+	bne r1, r0, .LBB143_8
+.LBB143_1:
 	addi sp, sp, -16
 	stw sp+0, lr
 	stw sp+12, r11
@@ -8292,13 +8329,13 @@ f77_wr_d:                               # @f77_wr_d
 	stw sp+4, r13
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB140_6
-.LBB140_2:
+	beq r1, r0, .LBB143_6
+.LBB143_2:
 	lui r11, %hi(fio_in_guard)
 	ldbu r1, r11+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB140_6
-.LBB140_3:
+	bne r1, r0, .LBB143_6
+.LBB143_3:
 	add r13, r3, r0
 	add r12, r4, r0
 	addi r1, r0, 1
@@ -8306,33 +8343,33 @@ f77_wr_d:                               # @f77_wr_d
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB140_5
-.LBB140_4:
+	bne r1, r0, .LBB143_5
+.LBB143_4:
 	add r3, r13, r0
 	add r4, r12, r0
 	jal r31, fio_xwr_d
-.LBB140_5:
+.LBB143_5:
 	stb r11+%lo(fio_in_guard), r0
-	jal r0, .LBB140_7
-.LBB140_6:
+	jal r0, .LBB143_7
+.LBB143_6:
 	jal r31, fio_xwr_d
-.LBB140_7:
+.LBB143_7:
 	ldw r13, sp+4
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
-.LBB140_8:
+.LBB143_8:
 	jalr r0, r31, 0
-.Lfunc_end140:
-	.size	f77_wr_d, .Lfunc_end140-f77_wr_d
+.Lfunc_end143:
+	.size	f77_wr_d, .Lfunc_end143-f77_wr_d
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function fio_xwr_d
-	.type	.LCPI141_0,@object
-.LCPI141_0:
+	.type	.LCPI144_0,@object
+.LCPI144_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI141_0, 8
+	.size	.LCPI144_0, 8
 	.text
 	.p2align	2
 	.type	fio_xwr_d,@function
@@ -8351,8 +8388,8 @@ fio_xwr_d:                              # @fio_xwr_d
 	stw sp+1052, r3
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB141_5
-.LBB141_1:
+	beq r1, r0, .LBB144_5
+.LBB144_1:
 	add r12, r4, r0
 	add r13, r3, r0
 	addi r3, r0, 32
@@ -8368,130 +8405,130 @@ fio_xwr_d:                              # @fio_xwr_d
 	add r12, r1, r0
 	add r3, r14, r0
 	jal r31, strlen
-	beq r12, r0, .LBB141_21
-.LBB141_2:
+	beq r12, r0, .LBB144_21
+.LBB144_2:
 	addi r13, r0, 21
-	blt r1, r13, .LBB141_24
-.LBB141_3:
+	blt r1, r13, .LBB144_24
+.LBB144_3:
 	addi r12, r0, 42
-.LBB141_4:
+.LBB144_4:
 	add r3, r12, r0
 	jal r31, fio_putc
 	addi r13, r13, -1
-	bgtu r13, r11, .LBB141_4
-	jal r0, .LBB141_30
-.LBB141_5:
+	bgtu r13, r11, .LBB144_4
+	jal r0, .LBB144_30
+.LBB144_5:
 	lui r1, %hi(fio_eor)
 	ldbu r1, r1+%lo(fio_eor)
 	add r11, r0, r0
-	bne r1, r0, .LBB141_8
-.LBB141_6:
+	bne r1, r0, .LBB144_8
+.LBB144_6:
 	lui r1, %hi(fio_desc)
 	ldw r11, r1+%lo(fio_desc)
-	beq r11, r0, .LBB141_40
-.LBB141_7:
+	beq r11, r0, .LBB144_40
+.LBB144_7:
 	lui r3, %hi(fio_rep)
 	ldw r3, r3+%lo(fio_rep)
-	ble r3, r0, .LBB141_40
-.LBB141_8:
+	ble r3, r0, .LBB144_40
+.LBB144_8:
 	addi r1, r0, 64
-	ble r11, r1, .LBB141_41
-.LBB141_9:
+	ble r11, r1, .LBB144_41
+.LBB144_9:
 	addi r1, r0, 65
-	bne r11, r1, .LBB141_42
-.LBB141_10:
+	bne r11, r1, .LBB144_42
+.LBB144_10:
 	lui r1, %hi(fio_w)
 	ldw r11, r1+%lo(fio_w)
 	addi r1, r11, -1
 	addi r3, r0, 7
-	bltu r1, r3, .LBB141_15
-.LBB141_11:
+	bltu r1, r3, .LBB144_15
+.LBB144_11:
 	addi r12, r0, 8
 	addi r1, r0, 9
-	blt r11, r1, .LBB141_14
-.LBB141_12:
+	blt r11, r1, .LBB144_14
+.LBB144_12:
 	addi r13, r11, -7
 	addi r11, r0, 32
 	addi r14, r0, 1
-.LBB141_13:
+.LBB144_13:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r13, r13, -1
-	bgt r13, r14, .LBB141_13
-.LBB141_14:
+	bgt r13, r14, .LBB144_13
+.LBB144_14:
 	add r11, r12, r0
-.LBB141_15:
+.LBB144_15:
 	addi r12, sp, 1052
-.LBB141_16:
+.LBB144_16:
 	ldb r3, r12+0
 	jal r31, fio_putc
 	addi r11, r11, -1
 	addi r12, r12, 1
-	bne r11, r0, .LBB141_16
-.LBB141_17:
+	bne r11, r0, .LBB144_16
+.LBB144_17:
 	lui r1, %hi(fio_rep)
 	ldw r3, r1+%lo(fio_rep)
 	addi r4, r0, 1
-	blt r3, r4, .LBB141_19
-.LBB141_18:
+	blt r3, r4, .LBB144_19
+.LBB144_18:
 	addi r3, r3, -1
 	stw r1+%lo(fio_rep), r3
-.LBB141_19:
+.LBB144_19:
 	ldw r1, r1+%lo(fio_rep)
-	bne r1, r0, .LBB141_33
-.LBB141_20:
+	bne r1, r0, .LBB144_33
+.LBB144_20:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-	jal r0, .LBB141_33
-.LBB141_21:
+	jal r0, .LBB144_33
+.LBB144_21:
 	addi r13, r0, 26
-	blt r1, r13, .LBB141_34
-.LBB141_22:
+	blt r1, r13, .LBB144_34
+.LBB144_22:
 	addi r12, r0, 42
-.LBB141_23:
+.LBB144_23:
 	add r3, r12, r0
 	jal r31, fio_putc
 	addi r13, r13, -1
-	bgtu r13, r11, .LBB141_23
-	jal r0, .LBB141_32
-.LBB141_24:
+	bgtu r13, r11, .LBB144_23
+	jal r0, .LBB144_32
+.LBB144_24:
 	addi r3, r0, 20
-	beq r1, r3, .LBB141_27
-.LBB141_25:
+	beq r1, r3, .LBB144_27
+.LBB144_25:
 	sub r13, r13, r1
 	addi r12, r0, 32
-.LBB141_26:
+.LBB144_26:
 	add r3, r12, r0
 	jal r31, fio_putc
 	addi r13, r13, -1
-	bgt r13, r11, .LBB141_26
-.LBB141_27:
+	bgt r13, r11, .LBB144_26
+.LBB144_27:
 	ldbu r1, sp+28
-	beq r1, r0, .LBB141_30
-.LBB141_28:
+	beq r1, r0, .LBB144_30
+.LBB144_28:
 	addi r3, sp, 28
 	addi r12, r3, 1
-.LBB141_29:
+.LBB144_29:
 	slli r1, r1, 24
 	srai r3, r1, 24
 	jal r31, fio_putc
 	ldbu r1, r12+0
 	addi r12, r12, 1
-	bne r1, r0, .LBB141_29
-.LBB141_30:
+	bne r1, r0, .LBB144_29
+.LBB144_30:
 	addi r13, r0, 6
 	addi r12, r0, 32
-.LBB141_31:
+.LBB144_31:
 	add r3, r12, r0
 	jal r31, fio_putc
 	addi r13, r13, -1
-	bgtu r13, r11, .LBB141_31
-.LBB141_32:
+	bgtu r13, r11, .LBB144_31
+.LBB144_32:
 	lui r1, %hi(fio_first_item)
 	stb r1+%lo(fio_first_item), r0
 	lui r1, %hi(fio_prev_char)
 	stb r1+%lo(fio_prev_char), r0
-.LBB141_33:
+.LBB144_33:
 	ldw r17, sp+1060
 	ldw r16, sp+1064
 	ldw r15, sp+1068
@@ -8502,62 +8539,62 @@ fio_xwr_d:                              # @fio_xwr_d
 	ldw lr, sp+0
 	addi sp, sp, 1088
 	jalr r0, r31, 0
-.LBB141_34:
+.LBB144_34:
 	addi r3, r0, 25
-	beq r1, r3, .LBB141_37
-.LBB141_35:
+	beq r1, r3, .LBB144_37
+.LBB144_35:
 	sub r13, r13, r1
 	addi r12, r0, 32
-.LBB141_36:
+.LBB144_36:
 	add r3, r12, r0
 	jal r31, fio_putc
 	addi r13, r13, -1
-	bgt r13, r11, .LBB141_36
-.LBB141_37:
+	bgt r13, r11, .LBB144_36
+.LBB144_37:
 	ldbu r1, sp+28
-	beq r1, r0, .LBB141_32
-.LBB141_38:
+	beq r1, r0, .LBB144_32
+.LBB144_38:
 	addi r3, sp, 28
 	addi r11, r3, 1
-.LBB141_39:
+.LBB144_39:
 	slli r1, r1, 24
 	srai r3, r1, 24
 	jal r31, fio_putc
 	ldbu r1, r11+0
 	addi r11, r11, 1
-	bne r1, r0, .LBB141_39
-	jal r0, .LBB141_32
-.LBB141_40:
+	bne r1, r0, .LBB144_39
+	jal r0, .LBB144_32
+.LBB144_40:
 	stw r1+%lo(fio_desc), r0
 	jal r31, fio_next_desc
 	add r11, r1, r0
 	addi r1, r0, 64
-	bgt r11, r1, .LBB141_9
-.LBB141_41:
-	beq r11, r0, .LBB141_33
-	jal r0, .LBB141_44
-.LBB141_42:
+	bgt r11, r1, .LBB144_9
+.LBB144_41:
+	beq r11, r0, .LBB144_33
+	jal r0, .LBB144_44
+.LBB144_42:
 	addi r1, r0, 73
-	beq r11, r1, .LBB141_111
-.LBB141_43:
+	beq r11, r1, .LBB144_111
+.LBB144_43:
 	addi r1, r0, 76
-	beq r11, r1, .LBB141_111
-.LBB141_44:
+	beq r11, r1, .LBB144_111
+.LBB144_44:
 	addi r1, r11, -66
 	addi r3, r0, 24
-	bgtu r1, r3, .LBB141_57
-.LBB141_45:
+	bgtu r1, r3, .LBB144_57
+.LBB144_45:
 	addi r12, r0, 1
 	sll r1, r12, r1
 	lui r3, 4098
 	addi r3, r3, 1
 	and r1, r1, r3
-	beq r1, r0, .LBB141_57
-.LBB141_46:
+	beq r1, r0, .LBB144_57
+.LBB144_46:
 	lui r1, %hi(fio_single)
 	ldbu r1, r1+%lo(fio_single)
-	bne r1, r12, .LBB141_48
-.LBB141_47:
+	bne r1, r12, .LBB144_48
+.LBB144_47:
 	ldw r5, sp+1056
 	ldw r4, sp+1052
 	fcvt.s.d r1, r4
@@ -8569,13 +8606,13 @@ fio_xwr_d:                              # @fio_xwr_d
 	ldw r1, sp+8
 	stw sp+16, r0
 	stw sp+12, r1
-	jal r0, .LBB141_49
-.LBB141_48:
+	jal r0, .LBB144_49
+.LBB144_48:
 	addi r3, sp, 12
 	addi r4, sp, 1052
 	addi r5, r0, 8
 	jal r31, memcpy
-.LBB141_49:
+.LBB144_49:
 	addi r1, r0, 79
 	seq r1, r11, r1
 	addi r3, r0, 66
@@ -8599,7 +8636,7 @@ fio_xwr_d:                              # @fio_xwr_d
 	addi r3, r0, 31
 	add r6, r11, r0
 	add r5, r0, r0
-.LBB141_50:
+.LBB144_50:
 	srl r7, r14, r6
 	xori r8, r6, 31
 	sll r8, r1, r8
@@ -8615,12 +8652,12 @@ fio_xwr_d:                              # @fio_xwr_d
 	and r9, r8, r9
 	xor r8, r8, r9
 	or  r7, r7, r8
-	beq r7, r0, .LBB141_52
-.LBB141_51:
+	beq r7, r0, .LBB144_52
+.LBB144_51:
 	addi r5, r5, 1
 	add r6, r6, r11
-	bne r4, r5, .LBB141_50
-.LBB141_52:
+	bne r4, r5, .LBB144_50
+.LBB144_52:
 	addi r4, r5, 1
 	xor r5, r4, r15
 	sgt r4, r4, r15
@@ -8644,18 +8681,18 @@ fio_xwr_d:                              # @fio_xwr_d
 	lui r10, %hi(.L.str.109)
 	addi r10, r10, %lo(.L.str.109)
 	add lr, r0, r0
-	jal r0, .LBB141_54
-.LBB141_53:
+	jal r0, .LBB144_54
+.LBB144_53:
 	addi r16, sp, 28
 	add r16, r16, r7
 	stb r16+0, r15
 	addi r7, r7, -1
 	add lr, lr, r11
-	beq r7, r4, .LBB141_56
-.LBB141_54:
+	beq r7, r4, .LBB144_56
+.LBB144_54:
 	add r15, r8, r0
-	bgtu lr, r9, .LBB141_53
-.LBB141_55:
+	bgtu lr, r9, .LBB144_53
+.LBB144_55:
 	srl r15, r14, lr
 	xori r16, lr, 31
 	sll r16, r1, r16
@@ -8670,8 +8707,8 @@ fio_xwr_d:                              # @fio_xwr_d
 	and r15, r15, r6
 	add r15, r15, r10
 	ldbu r15, r15+0
-	jal r0, .LBB141_53
-.LBB141_56:
+	jal r0, .LBB144_53
+.LBB144_56:
 	stb r5+0, r0
 	lui r1, %hi(fio_w)
 	ldw r4, r1+%lo(fio_w)
@@ -8679,44 +8716,44 @@ fio_xwr_d:                              # @fio_xwr_d
 	jal r31, fio_field
 	lui r1, %hi(fio_rep)
 	ldw r3, r1+%lo(fio_rep)
-	bge r3, r12, .LBB141_18
-	jal r0, .LBB141_19
-.LBB141_57:
+	bge r3, r12, .LBB144_18
+	jal r0, .LBB144_19
+.LBB144_57:
 	ldw r7, sp+1056
 	ldw r6, sp+1052
 	feq.d r1, r6, r6
 	and r3, r1, r1
 	xori r4, r3, 1
-	lui r1, %hi(.LCPI141_0)
-	addi r1, r1, %lo(.LCPI141_0)
-	bne r4, r0, .LBB141_62
-.LBB141_58:
+	lui r1, %hi(.LCPI144_0)
+	addi r1, r1, %lo(.LCPI144_0)
+	bne r4, r0, .LBB144_62
+.LBB144_58:
 	fsub.d r4, r6, r6
 	ldw r17, r1+4
 	ldw r16, r1+0
 	feq.d r4, r4, r16
-	beq r4, r0, .LBB141_62
-.LBB141_59:
+	beq r4, r0, .LBB144_62
+.LBB144_59:
 	addi r1, r0, 70
-	bne r11, r1, .LBB141_65
-.LBB141_60:
+	bne r11, r1, .LBB144_65
+.LBB144_60:
 	lui r1, %hi(fio_scale)
 	ldw r4, r1+%lo(fio_scale)
 	lui r12, %hi(fio_d)
 	ldw r1, r12+%lo(fio_d)
-	beq r4, r0, .LBB141_75
-.LBB141_61:
+	beq r4, r0, .LBB144_75
+.LBB144_61:
 	addi r3, sp, 28
 	add r5, r6, r0
 	add r6, r7, r0
 	add r7, r1, r0
 	jal r31, fio_fscaled
-	jal r0, .LBB141_77
-.LBB141_62:
+	jal r0, .LBB144_77
+.LBB144_62:
 	lui r4, %hi(fio_w)
 	ldw r11, r4+%lo(fio_w)
-	beq r3, r0, .LBB141_114
-.LBB141_63:
+	beq r3, r0, .LBB144_114
+.LBB144_63:
 	ldw r5, r1+4
 	ldw r4, r1+0
 	flt.d r3, r6, r4
@@ -8742,25 +8779,25 @@ fio_xwr_d:                              # @fio_xwr_d
 	sub r3, r0, r3
 	and r3, r5, r3
 	xor r4, r4, r3
-	beq r1, r0, .LBB141_115
-.LBB141_64:
+	beq r1, r0, .LBB144_115
+.LBB144_64:
 	stb sp+28, r1
 	addi r1, sp, 28
 	addi r3, r1, 1
-	jal r0, .LBB141_116
-.LBB141_65:
+	jal r0, .LBB144_116
+.LBB144_65:
 	lui r13, %hi(fio_w)
 	addi r1, r0, 71
-	bne r11, r1, .LBB141_72
-.LBB141_66:
+	bne r11, r1, .LBB144_72
+.LBB144_66:
 	ldw r3, r13+%lo(fio_w)
-	bne r3, r0, .LBB141_72
-.LBB141_67:
+	bne r3, r0, .LBB144_72
+.LBB144_67:
 	lui r3, %hi(fio_dgiven)
 	ldbu r3, r3+%lo(fio_dgiven)
 	andi r3, r3, 1
-	bne r3, r0, .LBB141_72
-.LBB141_68:
+	bne r3, r0, .LBB144_72
+.LBB144_68:
 	lui r11, %hi(fio_single)
 	ldbu r1, r11+%lo(fio_single)
 	addi r3, r0, -1
@@ -8772,20 +8809,20 @@ fio_xwr_d:                              # @fio_xwr_d
 	add r6, r7, r0
 	add r7, r1, r0
 	jal r31, fio_list_real_text
-	bne r1, r0, .LBB141_79
-.LBB141_69:
+	bne r1, r0, .LBB144_79
+.LBB144_69:
 	ldw r9, sp+1056
 	ldw r8, sp+1052
 	feq.d r1, r8, r8
 	and r1, r1, r1
 	xori r1, r1, 1
-	bne r1, r0, .LBB141_79
-.LBB141_70:
+	bne r1, r0, .LBB144_79
+.LBB144_70:
 	fsub.d r4, r8, r8
 	feq.d r1, r4, r16
 	xori r1, r1, 1
-	bne r1, r0, .LBB141_79
-.LBB141_71:
+	bne r1, r0, .LBB144_79
+.LBB144_71:
 	lui r12, %hi(fio_scale)
 	ldw r13, r12+%lo(fio_scale)
 	lui r14, %hi(fio_e)
@@ -8805,15 +8842,15 @@ fio_xwr_d:                              # @fio_xwr_d
 	jal r31, fio_efmt
 	stw r12+%lo(fio_scale), r13
 	stw r14+%lo(fio_e), r15
-	jal r0, .LBB141_79
-.LBB141_72:
-	beq r11, r1, .LBB141_85
-.LBB141_73:
+	jal r0, .LBB144_79
+.LBB144_72:
+	beq r11, r1, .LBB144_85
+.LBB144_73:
 	addi r1, r0, -2
 	and r1, r11, r1
 	addi r3, r0, 68
-	bne r1, r3, .LBB141_88
-.LBB141_74:
+	bne r1, r3, .LBB144_88
+.LBB144_74:
 	lui r1, %hi(fio_d)
 	ldw r4, r1+%lo(fio_d)
 	addi r12, sp, 28
@@ -8833,8 +8870,8 @@ fio_xwr_d:                              # @fio_xwr_d
 	and r1, r1, r3
 	xor r4, r1, r4
 	add r3, r12, r0
-	jal r0, .LBB141_78
-.LBB141_75:
+	jal r0, .LBB144_78
+.LBB144_75:
 	lui r5, %hi(.L.str.114)
 	addi r5, r5, %lo(.L.str.114)
 	addi r11, sp, 12
@@ -8849,27 +8886,27 @@ fio_xwr_d:                              # @fio_xwr_d
 	add r5, r11, r0
 	jal r31, snprintf
 	ldw r1, r12+%lo(fio_d)
-	bne r1, r0, .LBB141_77
-.LBB141_76:
+	bne r1, r0, .LBB144_77
+.LBB144_76:
 	lui r4, %hi(.L.str.115)
 	addi r4, r4, %lo(.L.str.115)
 	addi r3, sp, 28
 	jal r31, strcat
-.LBB141_77:
+.LBB144_77:
 	addi r11, sp, 28
 	add r3, r11, r0
 	jal r31, fio_plus
 	lui r1, %hi(fio_w)
 	ldw r4, r1+%lo(fio_w)
 	add r3, r11, r0
-.LBB141_78:
+.LBB144_78:
 	jal r31, fio_drop_zero
-.LBB141_79:
+.LBB144_79:
 	lui r1, %hi(fio_eover)
 	ldbu r3, r1+%lo(fio_eover)
 	addi r13, r0, 1
-	bne r3, r13, .LBB141_84
-.LBB141_80:
+	bne r3, r13, .LBB144_84
+.LBB144_80:
 	stb r1+%lo(fio_eover), r0
 	lui r4, %hi(.L.str.118)
 	addi r4, r4, %lo(.L.str.118)
@@ -8880,16 +8917,16 @@ fio_xwr_d:                              # @fio_xwr_d
 	jal r31, strlen
 	lui r14, %hi(fio_w)
 	ldw r3, r14+%lo(fio_w)
-	bgt r1, r3, .LBB141_84
-.LBB141_81:
+	bgt r1, r3, .LBB144_84
+.LBB144_81:
 	addi r15, r0, 1022
 	lui r11, %hi(.L.str.119)
 	addi r11, r11, %lo(.L.str.119)
-.LBB141_82:
+.LBB144_82:
 	addi r3, sp, 28
 	jal r31, strlen
-	bgtu r1, r15, .LBB141_84
-.LBB141_83:
+	bgtu r1, r15, .LBB144_84
+.LBB144_83:
 	addi r12, sp, 28
 	add r3, r12, r0
 	add r4, r11, r0
@@ -8897,17 +8934,17 @@ fio_xwr_d:                              # @fio_xwr_d
 	add r3, r12, r0
 	jal r31, strlen
 	ldw r3, r14+%lo(fio_w)
-	ble r1, r3, .LBB141_82
-.LBB141_84:
+	ble r1, r3, .LBB144_82
+.LBB144_84:
 	lui r1, %hi(fio_w)
 	ldw r4, r1+%lo(fio_w)
 	addi r3, sp, 28
 	jal r31, fio_field
 	lui r1, %hi(fio_rep)
 	ldw r3, r1+%lo(fio_rep)
-	bge r3, r13, .LBB141_18
-	jal r0, .LBB141_19
-.LBB141_85:
+	bge r3, r13, .LBB144_18
+	jal r0, .LBB144_19
+.LBB144_85:
 	lui r15, %hi(fio_d)
 	ldw r3, r15+%lo(fio_d)
 	addi r14, r0, 1
@@ -8917,20 +8954,20 @@ fio_xwr_d:                              # @fio_xwr_d
 	and r1, r4, r1
 	xori r12, r1, 1
 	addi r1, r0, -1
-	beq r3, r0, .LBB141_93
-.LBB141_86:
+	beq r3, r0, .LBB144_93
+.LBB144_86:
 	feq.d r3, r6, r16
-	beq r3, r0, .LBB141_91
-.LBB141_87:
+	beq r3, r0, .LBB144_91
+.LBB144_87:
 	add r14, r0, r0
-	jal r0, .LBB141_93
-.LBB141_88:
+	jal r0, .LBB144_93
+.LBB144_88:
 	addi r1, r0, 339
-	beq r11, r1, .LBB141_90
-.LBB141_89:
+	beq r11, r1, .LBB144_90
+.LBB144_89:
 	addi r1, r0, 334
-	bne r11, r1, .LBB141_110
-.LBB141_90:
+	bne r11, r1, .LBB144_110
+.LBB144_90:
 	addi r1, r0, 334
 	seq r1, r11, r1
 	lui r3, %hi(fio_d)
@@ -8943,8 +8980,8 @@ fio_xwr_d:                              # @fio_xwr_d
 	jal r31, fio_esn
 	add r3, r11, r0
 	jal r31, fio_plus
-	jal r0, .LBB141_79
-.LBB141_91:
+	jal r0, .LBB144_79
+.LBB144_91:
 	flt.d r3, r6, r16
 	fneg.d r4, r6
 	xor r8, r5, r7
@@ -8957,8 +8994,8 @@ fio_xwr_d:                              # @fio_xwr_d
 	fsub.d r4, r8, r8
 	feq.d r3, r4, r16
 	xori r3, r3, 1
-	bne r3, r0, .LBB141_93
-.LBB141_92:
+	bne r3, r0, .LBB144_93
+.LBB144_92:
 	addi r6, r12, -1
 	lui r5, %hi(.L.str.116)
 	addi r5, r5, %lo(.L.str.116)
@@ -8980,9 +9017,9 @@ fio_xwr_d:                              # @fio_xwr_d
 	xor r1, r1, r3
 	sub r3, r0, r14
 	or  r1, r3, r1
-.LBB141_93:
-	beq r14, r0, .LBB141_95
-.LBB141_94:
+.LBB144_93:
+	beq r14, r0, .LBB144_95
+.LBB144_94:
 	ldw r6, sp+1056
 	ldw r5, sp+1052
 	ldw r4, r15+%lo(fio_d)
@@ -9002,8 +9039,8 @@ fio_xwr_d:                              # @fio_xwr_d
 	xor r4, r1, r4
 	add r3, r11, r0
 	jal r31, fio_drop_zero
-	jal r0, .LBB141_108
-.LBB141_95:
+	jal r0, .LBB144_108
+.LBB144_95:
 	lui r3, %hi(fio_e)
 	ldw r3, r3+%lo(fio_e)
 	addi r15, r0, 0
@@ -9034,13 +9071,13 @@ fio_xwr_d:                              # @fio_xwr_d
 	addi r4, r0, 1024
 	add r5, r12, r0
 	jal r31, snprintf
-	bgt r17, r0, .LBB141_97
-.LBB141_96:
+	bgt r17, r0, .LBB144_97
+.LBB144_96:
 	lui r4, %hi(.L.str.115)
 	addi r4, r4, %lo(.L.str.115)
 	addi r3, sp, 28
 	jal r31, strcat
-.LBB141_97:
+.LBB144_97:
 	addi r12, sp, 28
 	add r3, r12, r0
 	jal r31, fio_plus
@@ -9055,25 +9092,25 @@ fio_xwr_d:                              # @fio_xwr_d
 	jal r31, fio_drop_zero
 	ldw r1, r13+%lo(fio_w)
 	addi r12, r0, 1
-	blt r1, r12, .LBB141_102
-.LBB141_98:
+	blt r1, r12, .LBB144_102
+.LBB144_98:
 	addi r3, sp, 28
 	jal r31, strlen
-	ble r1, r11, .LBB141_102
-.LBB141_99:
+	ble r1, r11, .LBB144_102
+.LBB144_99:
 	ldw r1, r13+%lo(fio_w)
-	blt r1, r12, .LBB141_105
-.LBB141_100:
+	blt r1, r12, .LBB144_105
+.LBB144_100:
 	addi r11, r0, 42
 	add r15, r0, r0
-.LBB141_101:
+.LBB144_101:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r15, r15, 1
 	ldw r1, r13+%lo(fio_w)
-	blt r15, r1, .LBB141_101
-	jal r0, .LBB141_105
-.LBB141_102:
+	blt r15, r1, .LBB144_101
+	jal r0, .LBB144_105
+.LBB144_102:
 	addi r3, sp, 28
 	add r4, r11, r0
 	jal r31, fio_field
@@ -9081,41 +9118,41 @@ fio_xwr_d:                              # @fio_xwr_d
 	sgt r1, r1, r15
 	sub r1, r0, r1
 	and r1, r16, r1
-	blt r1, r12, .LBB141_105
-.LBB141_103:
+	blt r1, r12, .LBB144_105
+.LBB144_103:
 	addi r13, r1, 1
 	addi r11, r0, 32
-.LBB141_104:
+.LBB144_104:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r13, r13, -1
-	bgt r13, r12, .LBB141_104
-.LBB141_105:
+	bgt r13, r12, .LBB144_104
+.LBB144_105:
 	lui r1, %hi(fio_rep)
 	ldw r3, r1+%lo(fio_rep)
-	blt r3, r12, .LBB141_107
-.LBB141_106:
+	blt r3, r12, .LBB144_107
+.LBB144_106:
 	addi r3, r3, -1
 	stw r1+%lo(fio_rep), r3
-.LBB141_107:
+.LBB144_107:
 	ldw r1, r1+%lo(fio_rep)
-	beq r1, r0, .LBB141_109
-.LBB141_108:
-	beq r14, r0, .LBB141_33
-	jal r0, .LBB141_79
-.LBB141_109:
+	beq r1, r0, .LBB144_109
+.LBB144_108:
+	beq r14, r0, .LBB144_33
+	jal r0, .LBB144_79
+.LBB144_109:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-	beq r14, r0, .LBB141_33
-	jal r0, .LBB141_79
-.LBB141_110:
+	beq r14, r0, .LBB144_33
+	jal r0, .LBB144_79
+.LBB144_110:
 	lui r5, %hi(.L.str.117)
 	addi r5, r5, %lo(.L.str.117)
 	addi r3, sp, 28
 	addi r4, r0, 1024
 	jal r31, snprintf
-	jal r0, .LBB141_79
-.LBB141_111:
+	jal r0, .LBB144_79
+.LBB144_111:
 	stb sp+28, r11
 	addi r6, sp, 28
 	addi r1, r6, 1
@@ -9123,8 +9160,8 @@ fio_xwr_d:                              # @fio_xwr_d
 	lui r1, %hi(fio_reading)
 	ldbu r1, r1+%lo(fio_reading)
 	addi r3, r0, 256
-	blt r11, r3, .LBB141_113
-.LBB141_112:
+	blt r11, r3, .LBB144_113
+.LBB144_112:
 	addi r3, r0, 339
 	seq r3, r11, r3
 	slli r3, r3, 2
@@ -9132,7 +9169,7 @@ fio_xwr_d:                              # @fio_xwr_d
 	addi r4, r4, %lo(fio_no_match.esn)
 	add r3, r3, r4
 	ldw r6, r3+0
-.LBB141_113:
+.LBB144_113:
 	lui r3, %hi(.L.str.42)
 	addi r3, r3, %lo(.L.str.42)
 	lui r4, %hi(.L.str.41)
@@ -9148,19 +9185,19 @@ fio_xwr_d:                              # @fio_xwr_d
 	addi r7, r7, %lo(.L.str.110)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB141_114:
+.LBB144_114:
 	lui r4, %hi(.L.str.111)
 	addi r4, r4, %lo(.L.str.111)
-.LBB141_115:
+.LBB144_115:
 	addi r3, sp, 28
-.LBB141_116:
+.LBB144_116:
 	jal r31, strcpy
 	addi r3, sp, 28
 	add r4, r11, r0
 	jal r31, fio_field
-	jal r0, .LBB141_17
-.Lfunc_end141:
-	.size	fio_xwr_d, .Lfunc_end141-fio_xwr_d
+	jal r0, .LBB144_17
+.Lfunc_end144:
+	.size	fio_xwr_d, .Lfunc_end144-fio_xwr_d
                                         # -- End function
 	.globl	f77_wr_r                        # -- Begin function f77_wr_r
 	.p2align	2
@@ -9169,45 +9206,45 @@ f77_wr_r:                               # @f77_wr_r
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB142_8
-.LBB142_1:
+	bne r1, r0, .LBB145_8
+.LBB145_1:
 	addi sp, sp, -12
 	stw sp+0, lr
 	stw sp+8, r11
 	stw sp+4, r12
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB142_6
-.LBB142_2:
+	beq r1, r0, .LBB145_6
+.LBB145_2:
 	lui r12, %hi(fio_in_guard)
 	ldbu r1, r12+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB142_6
-.LBB142_3:
+	bne r1, r0, .LBB145_6
+.LBB145_3:
 	add r11, r3, r0
 	addi r1, r0, 1
 	stb r12+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB142_5
-.LBB142_4:
+	bne r1, r0, .LBB145_5
+.LBB145_4:
 	add r3, r11, r0
 	jal r31, fio_xwr_r
-.LBB142_5:
+.LBB145_5:
 	stb r12+%lo(fio_in_guard), r0
-	jal r0, .LBB142_7
-.LBB142_6:
+	jal r0, .LBB145_7
+.LBB145_6:
 	jal r31, fio_xwr_r
-.LBB142_7:
+.LBB145_7:
 	ldw r12, sp+4
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
-.LBB142_8:
+.LBB145_8:
 	jalr r0, r31, 0
-.Lfunc_end142:
-	.size	f77_wr_r, .Lfunc_end142-f77_wr_r
+.Lfunc_end145:
+	.size	f77_wr_r, .Lfunc_end145-f77_wr_r
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xwr_r
 	.type	fio_xwr_r,@function
@@ -9222,8 +9259,8 @@ fio_xwr_r:                              # @fio_xwr_r
 	stw sp+4, r3
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB143_5
-.LBB143_1:
+	beq r1, r0, .LBB146_5
+.LBB146_1:
 	fcvt.d.s r12, r3
 	addi r3, r0, 32
 	jal r31, fio_putc
@@ -9237,165 +9274,165 @@ fio_xwr_r:                              # @fio_xwr_r
 	add r12, r1, r0
 	add r3, r11, r0
 	jal r31, strlen
-	beq r12, r0, .LBB143_20
-.LBB143_2:
+	beq r12, r0, .LBB146_20
+.LBB146_2:
 	addi r12, r0, 13
-	blt r1, r12, .LBB143_23
-.LBB143_3:
+	blt r1, r12, .LBB146_23
+.LBB146_3:
 	addi r11, r0, 42
 	addi r13, r0, 1
-.LBB143_4:
+.LBB146_4:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r12, r12, -1
-	bgtu r12, r13, .LBB143_4
-	jal r0, .LBB143_29
-.LBB143_5:
+	bgtu r12, r13, .LBB146_4
+	jal r0, .LBB146_29
+.LBB146_5:
 	lui r1, %hi(fio_eor)
 	ldbu r4, r1+%lo(fio_eor)
 	add r1, r0, r0
-	bne r4, r0, .LBB143_8
-.LBB143_6:
+	bne r4, r0, .LBB146_8
+.LBB146_6:
 	lui r4, %hi(fio_desc)
 	ldw r1, r4+%lo(fio_desc)
-	beq r1, r0, .LBB143_38
-.LBB143_7:
+	beq r1, r0, .LBB146_38
+.LBB146_7:
 	lui r5, %hi(fio_rep)
 	ldw r5, r5+%lo(fio_rep)
-	ble r5, r0, .LBB143_38
-.LBB143_8:
+	ble r5, r0, .LBB146_38
+.LBB146_8:
 	addi r4, r0, 65
-	bne r1, r4, .LBB143_39
-.LBB143_9:
+	bne r1, r4, .LBB146_39
+.LBB146_9:
 	lui r1, %hi(fio_w)
 	ldw r11, r1+%lo(fio_w)
 	addi r1, r11, -1
 	addi r3, r0, 3
-	bltu r1, r3, .LBB143_14
-.LBB143_10:
+	bltu r1, r3, .LBB146_14
+.LBB146_10:
 	addi r12, r0, 4
 	addi r1, r0, 5
-	blt r11, r1, .LBB143_13
-.LBB143_11:
+	blt r11, r1, .LBB146_13
+.LBB146_11:
 	addi r13, r11, -3
 	addi r11, r0, 32
 	addi r14, r0, 1
-.LBB143_12:
+.LBB146_12:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r13, r13, -1
-	bgt r13, r14, .LBB143_12
-.LBB143_13:
+	bgt r13, r14, .LBB146_12
+.LBB146_13:
 	add r11, r12, r0
-.LBB143_14:
+.LBB146_14:
 	addi r12, sp, 4
-.LBB143_15:
+.LBB146_15:
 	ldb r3, r12+0
 	jal r31, fio_putc
 	addi r11, r11, -1
 	addi r12, r12, 1
-	bne r11, r0, .LBB143_15
-.LBB143_16:
+	bne r11, r0, .LBB146_15
+.LBB146_16:
 	lui r1, %hi(fio_rep)
 	ldw r3, r1+%lo(fio_rep)
 	addi r4, r0, 1
-	blt r3, r4, .LBB143_18
-.LBB143_17:
+	blt r3, r4, .LBB146_18
+.LBB146_17:
 	addi r3, r3, -1
 	stw r1+%lo(fio_rep), r3
-.LBB143_18:
+.LBB146_18:
 	ldw r1, r1+%lo(fio_rep)
-	bne r1, r0, .LBB143_40
-.LBB143_19:
+	bne r1, r0, .LBB146_40
+.LBB146_19:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-	jal r0, .LBB143_40
-.LBB143_20:
+	jal r0, .LBB146_40
+.LBB146_20:
 	addi r12, r0, 17
-	blt r1, r12, .LBB143_32
-.LBB143_21:
+	blt r1, r12, .LBB146_32
+.LBB146_21:
 	addi r11, r0, 42
 	addi r13, r0, 1
-.LBB143_22:
+.LBB146_22:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r12, r12, -1
-	bgtu r12, r13, .LBB143_22
-	jal r0, .LBB143_31
-.LBB143_23:
+	bgtu r12, r13, .LBB146_22
+	jal r0, .LBB146_31
+.LBB146_23:
 	addi r3, r0, 12
-	beq r1, r3, .LBB143_26
-.LBB143_24:
+	beq r1, r3, .LBB146_26
+.LBB146_24:
 	sub r12, r12, r1
 	addi r11, r0, 32
 	addi r13, r0, 1
-.LBB143_25:
+.LBB146_25:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r12, r12, -1
-	bgt r12, r13, .LBB143_25
-.LBB143_26:
+	bgt r12, r13, .LBB146_25
+.LBB146_26:
 	ldbu r1, sp+8
-	beq r1, r0, .LBB143_29
-.LBB143_27:
+	beq r1, r0, .LBB146_29
+.LBB146_27:
 	addi r3, sp, 8
 	addi r11, r3, 1
-.LBB143_28:
+.LBB146_28:
 	slli r1, r1, 24
 	srai r3, r1, 24
 	jal r31, fio_putc
 	ldbu r1, r11+0
 	addi r11, r11, 1
-	bne r1, r0, .LBB143_28
-.LBB143_29:
+	bne r1, r0, .LBB146_28
+.LBB146_29:
 	addi r12, r0, 5
 	addi r11, r0, 32
 	addi r13, r0, 1
-.LBB143_30:
+.LBB146_30:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r12, r12, -1
-	bgtu r12, r13, .LBB143_30
-.LBB143_31:
+	bgtu r12, r13, .LBB146_30
+.LBB146_31:
 	lui r1, %hi(fio_first_item)
 	stb r1+%lo(fio_first_item), r0
 	lui r1, %hi(fio_prev_char)
 	stb r1+%lo(fio_prev_char), r0
-	jal r0, .LBB143_40
-.LBB143_32:
+	jal r0, .LBB146_40
+.LBB146_32:
 	addi r3, r0, 16
-	beq r1, r3, .LBB143_35
-.LBB143_33:
+	beq r1, r3, .LBB146_35
+.LBB146_33:
 	sub r12, r12, r1
 	addi r11, r0, 32
 	addi r13, r0, 1
-.LBB143_34:
+.LBB146_34:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r12, r12, -1
-	bgt r12, r13, .LBB143_34
-.LBB143_35:
+	bgt r12, r13, .LBB146_34
+.LBB146_35:
 	ldbu r1, sp+8
-	beq r1, r0, .LBB143_31
-.LBB143_36:
+	beq r1, r0, .LBB146_31
+.LBB146_36:
 	addi r3, sp, 8
 	addi r11, r3, 1
-.LBB143_37:
+.LBB146_37:
 	slli r1, r1, 24
 	srai r3, r1, 24
 	jal r31, fio_putc
 	ldbu r1, r11+0
 	addi r11, r11, 1
-	bne r1, r0, .LBB143_37
-	jal r0, .LBB143_31
-.LBB143_38:
+	bne r1, r0, .LBB146_37
+	jal r0, .LBB146_31
+.LBB146_38:
 	stw r4+%lo(fio_desc), r0
 	add r11, r3, r0
 	jal r31, fio_next_desc
 	add r3, r11, r0
 	addi r4, r0, 65
-	beq r1, r4, .LBB143_9
-.LBB143_39:
+	beq r1, r4, .LBB146_9
+.LBB146_39:
 	lui r11, %hi(fio_single)
 	addi r1, r0, 1
 	stb r11+%lo(fio_single), r1
@@ -9404,7 +9441,7 @@ fio_xwr_r:                              # @fio_xwr_r
 	add r4, r5, r0
 	jal r31, fio_xwr_d
 	stb r11+%lo(fio_single), r0
-.LBB143_40:
+.LBB146_40:
 	ldw r14, sp+72
 	ldw r13, sp+76
 	ldw r12, sp+80
@@ -9412,8 +9449,8 @@ fio_xwr_r:                              # @fio_xwr_r
 	ldw lr, sp+0
 	addi sp, sp, 88
 	jalr r0, r31, 0
-.Lfunc_end143:
-	.size	fio_xwr_r, .Lfunc_end143-fio_xwr_r
+.Lfunc_end146:
+	.size	fio_xwr_r, .Lfunc_end146-fio_xwr_r
                                         # -- End function
 	.globl	f77_wr_c                        # -- Begin function f77_wr_c
 	.p2align	2
@@ -9422,8 +9459,8 @@ f77_wr_c:                               # @f77_wr_c
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB144_12
-.LBB144_1:
+	bne r1, r0, .LBB147_12
+.LBB147_1:
 	addi sp, sp, -16
 	stw sp+0, lr
 	stw sp+12, r11
@@ -9431,13 +9468,13 @@ f77_wr_c:                               # @f77_wr_c
 	stw sp+4, r13
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB144_6
-.LBB144_2:
+	beq r1, r0, .LBB147_6
+.LBB147_2:
 	lui r11, %hi(fio_in_guard)
 	ldbu r1, r11+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB144_6
-.LBB144_3:
+	bne r1, r0, .LBB147_6
+.LBB147_3:
 	add r13, r3, r0
 	add r12, r4, r0
 	addi r1, r0, 1
@@ -9445,13 +9482,13 @@ f77_wr_c:                               # @f77_wr_c
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB144_10
-.LBB144_4:
+	bne r1, r0, .LBB147_10
+.LBB147_4:
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
 	fcvt.d.s r4, r13
-	beq r1, r0, .LBB144_9
-.LBB144_5:
+	beq r1, r0, .LBB147_9
+.LBB147_5:
 	fcvt.d.s r6, r12
 	add r3, r4, r0
 	add r4, r5, r0
@@ -9459,13 +9496,13 @@ f77_wr_c:                               # @f77_wr_c
 	add r6, r7, r0
 	add r7, r0, r0
 	jal r31, fio_list_cplx
-	jal r0, .LBB144_10
-.LBB144_6:
+	jal r0, .LBB147_10
+.LBB147_6:
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
 	fcvt.d.s r6, r3
-	beq r1, r0, .LBB144_8
-.LBB144_7:
+	beq r1, r0, .LBB147_8
+.LBB147_7:
 	fcvt.d.s r8, r4
 	add r3, r6, r0
 	add r4, r7, r0
@@ -9473,8 +9510,8 @@ f77_wr_c:                               # @f77_wr_c
 	add r6, r9, r0
 	add r7, r0, r0
 	jal r31, fio_list_cplx
-	jal r0, .LBB144_11
-.LBB144_8:
+	jal r0, .LBB147_11
+.LBB147_8:
 	add r3, r6, r0
 	add r11, r4, r0
 	add r4, r7, r0
@@ -9483,8 +9520,8 @@ f77_wr_c:                               # @f77_wr_c
 	add r3, r4, r0
 	add r4, r5, r0
 	jal r31, fio_xwr_d
-	jal r0, .LBB144_11
-.LBB144_9:
+	jal r0, .LBB147_11
+.LBB147_9:
 	add r3, r4, r0
 	add r4, r5, r0
 	jal r31, fio_xwr_d
@@ -9492,18 +9529,18 @@ f77_wr_c:                               # @f77_wr_c
 	add r3, r4, r0
 	add r4, r5, r0
 	jal r31, fio_xwr_d
-.LBB144_10:
+.LBB147_10:
 	stb r11+%lo(fio_in_guard), r0
-.LBB144_11:
+.LBB147_11:
 	ldw r13, sp+4
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
-.LBB144_12:
+.LBB147_12:
 	jalr r0, r31, 0
-.Lfunc_end144:
-	.size	f77_wr_c, .Lfunc_end144-f77_wr_c
+.Lfunc_end147:
+	.size	f77_wr_c, .Lfunc_end147-f77_wr_c
                                         # -- End function
 	.globl	f77_wr_z                        # -- Begin function f77_wr_z
 	.p2align	2
@@ -9512,8 +9549,8 @@ f77_wr_z:                               # @f77_wr_z
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB145_12
-.LBB145_1:
+	bne r1, r0, .LBB148_12
+.LBB148_1:
 	addi sp, sp, -16
 	stw sp+0, lr
 	stw sp+12, r11
@@ -9521,21 +9558,21 @@ f77_wr_z:                               # @f77_wr_z
 	stw sp+4, r13
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB145_6
-.LBB145_2:
+	beq r1, r0, .LBB148_6
+.LBB148_2:
 	lui r11, %hi(fio_in_guard)
 	ldbu r1, r11+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB145_6
-.LBB145_3:
+	bne r1, r0, .LBB148_6
+.LBB148_3:
 	add r12, r3, r0
 	addi r1, r0, 1
 	stb r11+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB145_10
-.LBB145_4:
+	bne r1, r0, .LBB148_10
+.LBB148_4:
 	add r1, r12, r0
 	ldw r4, r12+4
 	ldw r3, r12+0
@@ -9543,52 +9580,52 @@ f77_wr_z:                               # @f77_wr_z
 	ldw r13, r1+8
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB145_9
-.LBB145_5:
+	beq r1, r0, .LBB148_9
+.LBB148_5:
 	add r5, r13, r0
 	add r6, r12, r0
 	addi r7, r0, 1
 	jal r31, fio_list_cplx
-	jal r0, .LBB145_10
-.LBB145_6:
+	jal r0, .LBB148_10
+.LBB148_6:
 	ldw r4, r3+4
 	ldw r1, r3+0
 	ldw r11, r3+12
 	ldw r12, r3+8
 	lui r3, %hi(fio_listed)
 	ldw r3, r3+%lo(fio_listed)
-	beq r3, r0, .LBB145_8
-.LBB145_7:
+	beq r3, r0, .LBB148_8
+.LBB148_7:
 	add r3, r1, r0
 	add r5, r12, r0
 	add r6, r11, r0
 	addi r7, r0, 1
 	jal r31, fio_list_cplx
-	jal r0, .LBB145_11
-.LBB145_8:
+	jal r0, .LBB148_11
+.LBB148_8:
 	add r3, r1, r0
 	jal r31, fio_xwr_d
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, fio_xwr_d
-	jal r0, .LBB145_11
-.LBB145_9:
+	jal r0, .LBB148_11
+.LBB148_9:
 	jal r31, fio_xwr_d
 	add r3, r13, r0
 	add r4, r12, r0
 	jal r31, fio_xwr_d
-.LBB145_10:
+.LBB148_10:
 	stb r11+%lo(fio_in_guard), r0
-.LBB145_11:
+.LBB148_11:
 	ldw r13, sp+4
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
-.LBB145_12:
+.LBB148_12:
 	jalr r0, r31, 0
-.Lfunc_end145:
-	.size	f77_wr_z, .Lfunc_end145-f77_wr_z
+.Lfunc_end148:
+	.size	f77_wr_z, .Lfunc_end148-f77_wr_z
                                         # -- End function
 	.globl	f77_wr_a                        # -- Begin function f77_wr_a
 	.p2align	2
@@ -9597,8 +9634,8 @@ f77_wr_a:                               # @f77_wr_a
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB146_8
-.LBB146_1:
+	bne r1, r0, .LBB149_8
+.LBB149_1:
 	addi sp, sp, -16
 	stw sp+0, lr
 	stw sp+12, r11
@@ -9606,13 +9643,13 @@ f77_wr_a:                               # @f77_wr_a
 	stw sp+4, r13
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB146_6
-.LBB146_2:
+	beq r1, r0, .LBB149_6
+.LBB149_2:
 	lui r13, %hi(fio_in_guard)
 	ldbu r1, r13+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB146_6
-.LBB146_3:
+	bne r1, r0, .LBB149_6
+.LBB149_3:
 	add r12, r3, r0
 	add r11, r4, r0
 	addi r1, r0, 1
@@ -9620,26 +9657,26 @@ f77_wr_a:                               # @f77_wr_a
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB146_5
-.LBB146_4:
+	bne r1, r0, .LBB149_5
+.LBB149_4:
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, fio_xwr_a
-.LBB146_5:
+.LBB149_5:
 	stb r13+%lo(fio_in_guard), r0
-	jal r0, .LBB146_7
-.LBB146_6:
+	jal r0, .LBB149_7
+.LBB149_6:
 	jal r31, fio_xwr_a
-.LBB146_7:
+.LBB149_7:
 	ldw r13, sp+4
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
-.LBB146_8:
+.LBB149_8:
 	jalr r0, r31, 0
-.Lfunc_end146:
-	.size	f77_wr_a, .Lfunc_end146-f77_wr_a
+.Lfunc_end149:
+	.size	f77_wr_a, .Lfunc_end149-f77_wr_a
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xwr_a
 	.type	fio_xwr_a,@function
@@ -9657,147 +9694,147 @@ fio_xwr_a:                              # @fio_xwr_a
 	add r11, r3, r0
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB147_4
-.LBB147_1:
+	beq r1, r0, .LBB150_4
+.LBB150_1:
 	lui r1, %hi(fio_unit)
 	ldw r1, r1+%lo(fio_unit)
 	addi r3, r1, -100
 	addi r4, r0, -99
-	bltu r3, r4, .LBB147_24
-.LBB147_2:
+	bltu r3, r4, .LBB150_24
+.LBB150_2:
 	lui r3, %hi(fio_ibuf)
 	ldw r3, r3+%lo(fio_ibuf)
 	add r13, r0, r0
-	bne r3, r0, .LBB147_25
-.LBB147_3:
+	bne r3, r0, .LBB150_25
+.LBB150_3:
 	slli r1, r1, 2
 	lui r3, %hi(fio_udelim)
 	addi r3, r3, %lo(fio_udelim)
 	add r1, r1, r3
 	ldw r13, r1+0
-	jal r0, .LBB147_25
-.LBB147_4:
+	jal r0, .LBB150_25
+.LBB150_4:
 	lui r1, %hi(fio_eor)
 	ldbu r3, r1+%lo(fio_eor)
 	lui r14, %hi(fio_rep)
 	add r1, r0, r0
-	bne r3, r0, .LBB147_8
-.LBB147_5:
+	bne r3, r0, .LBB150_8
+.LBB150_5:
 	lui r3, %hi(fio_desc)
 	ldw r1, r3+%lo(fio_desc)
-	beq r1, r0, .LBB147_7
-.LBB147_6:
+	beq r1, r0, .LBB150_7
+.LBB150_6:
 	ldw r4, r14+%lo(fio_rep)
-	bgt r4, r0, .LBB147_8
-.LBB147_7:
+	bgt r4, r0, .LBB150_8
+.LBB150_7:
 	stw r3+%lo(fio_desc), r0
 	jal r31, fio_next_desc
-.LBB147_8:
-	beq r1, r0, .LBB147_37
-.LBB147_9:
+.LBB150_8:
+	beq r1, r0, .LBB150_37
+.LBB150_9:
 	addi r3, r0, 65
-	beq r1, r3, .LBB147_11
-.LBB147_10:
+	beq r1, r3, .LBB150_11
+.LBB150_10:
 	addi r3, r0, 71
-	bne r1, r3, .LBB147_38
-.LBB147_11:
+	bne r1, r3, .LBB150_38
+.LBB150_11:
 	lui r1, %hi(fio_w)
 	ldw r13, r1+%lo(fio_w)
 	addi r15, r0, 1
-	blt r13, r15, .LBB147_13
-.LBB147_12:
-	blt r13, r12, .LBB147_18
-.LBB147_13:
-	ble r13, r12, .LBB147_17
-.LBB147_14:
+	blt r13, r15, .LBB150_13
+.LBB150_12:
+	blt r13, r12, .LBB150_18
+.LBB150_13:
+	ble r13, r12, .LBB150_17
+.LBB150_14:
 	sub r1, r13, r12
-	blt r1, r15, .LBB147_17
-.LBB147_15:
+	blt r1, r15, .LBB150_17
+.LBB150_15:
 	addi r16, r1, 1
 	addi r13, r0, 32
-.LBB147_16:
+.LBB150_16:
 	add r3, r13, r0
 	jal r31, fio_putc
 	addi r16, r16, -1
-	bgt r16, r15, .LBB147_16
-.LBB147_17:
+	bgt r16, r15, .LBB150_16
+.LBB150_17:
 	add r13, r12, r0
-.LBB147_18:
-	blt r13, r15, .LBB147_20
-.LBB147_19:
+.LBB150_18:
+	blt r13, r15, .LBB150_20
+.LBB150_19:
 	ldb r3, r11+0
 	jal r31, fio_putc
 	addi r13, r13, -1
 	addi r11, r11, 1
-	bne r13, r0, .LBB147_19
-.LBB147_20:
+	bne r13, r0, .LBB150_19
+.LBB150_20:
 	ldw r1, r14+%lo(fio_rep)
-	blt r1, r15, .LBB147_22
-.LBB147_21:
+	blt r1, r15, .LBB150_22
+.LBB150_21:
 	addi r1, r1, -1
 	stw r14+%lo(fio_rep), r1
-.LBB147_22:
+.LBB150_22:
 	ldw r1, r14+%lo(fio_rep)
-	bne r1, r0, .LBB147_37
-.LBB147_23:
+	bne r1, r0, .LBB150_37
+.LBB150_23:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-	jal r0, .LBB147_37
-.LBB147_24:
+	jal r0, .LBB150_37
+.LBB150_24:
 	add r13, r0, r0
-.LBB147_25:
+.LBB150_25:
 	lui r14, %hi(fio_first_item)
 	lui r15, %hi(fio_prev_char)
-	beq r13, r0, .LBB147_31
-.LBB147_26:
+	beq r13, r0, .LBB150_31
+.LBB150_26:
 	addi r3, r0, 32
 	jal r31, fio_putc
 	add r3, r13, r0
 	jal r31, fio_putc
 	addi r1, r0, 1
-	bge r12, r1, .LBB147_29
-.LBB147_27:
+	bge r12, r1, .LBB150_29
+.LBB150_27:
 	add r3, r13, r0
 	jal r31, fio_putc
-	jal r0, .LBB147_36
-.LBB147_28:
+	jal r0, .LBB150_36
+.LBB150_28:
 	ldb r3, r11+0
 	jal r31, fio_putc
 	addi r12, r12, -1
 	addi r11, r11, 1
-	beq r12, r0, .LBB147_27
-.LBB147_29:
+	beq r12, r0, .LBB150_27
+.LBB150_29:
 	ldb r1, r11+0
-	bne r13, r1, .LBB147_28
-.LBB147_30:
+	bne r13, r1, .LBB150_28
+.LBB150_30:
 	add r3, r13, r0
 	jal r31, fio_putc
-	jal r0, .LBB147_28
-.LBB147_31:
+	jal r0, .LBB150_28
+.LBB150_31:
 	ldbu r1, r14+%lo(fio_first_item)
-	bne r1, r0, .LBB147_33
-.LBB147_32:
+	bne r1, r0, .LBB150_33
+.LBB150_32:
 	ldbu r1, r15+%lo(fio_prev_char)
 	andi r1, r1, 1
-	bne r1, r0, .LBB147_34
-.LBB147_33:
+	bne r1, r0, .LBB150_34
+.LBB150_33:
 	addi r3, r0, 32
 	jal r31, fio_putc
-.LBB147_34:
+.LBB150_34:
 	addi r1, r0, 1
-	blt r12, r1, .LBB147_36
-.LBB147_35:
+	blt r12, r1, .LBB150_36
+.LBB150_35:
 	ldb r3, r11+0
 	jal r31, fio_putc
 	addi r12, r12, -1
 	addi r11, r11, 1
-	bne r12, r0, .LBB147_35
-.LBB147_36:
+	bne r12, r0, .LBB150_35
+.LBB150_36:
 	addi r1, r0, 0
 	seq r1, r13, r1
 	stb r14+%lo(fio_first_item), r0
 	stb r15+%lo(fio_prev_char), r1
-.LBB147_37:
+.LBB150_37:
 	ldw r16, sp+8
 	ldw r15, sp+12
 	ldw r14, sp+16
@@ -9807,7 +9844,7 @@ fio_xwr_a:                              # @fio_xwr_a
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.LBB147_38:
+.LBB150_38:
 	stb sp+4, r1
 	addi r6, sp, 4
 	addi r3, r6, 1
@@ -9815,8 +9852,8 @@ fio_xwr_a:                              # @fio_xwr_a
 	lui r3, %hi(fio_reading)
 	ldbu r3, r3+%lo(fio_reading)
 	addi r4, r0, 256
-	blt r1, r4, .LBB147_40
-.LBB147_39:
+	blt r1, r4, .LBB150_40
+.LBB150_39:
 	addi r4, r0, 339
 	seq r1, r1, r4
 	slli r1, r1, 2
@@ -9824,7 +9861,7 @@ fio_xwr_a:                              # @fio_xwr_a
 	addi r4, r4, %lo(fio_no_match.esn)
 	add r1, r1, r4
 	ldw r6, r1+0
-.LBB147_40:
+.LBB150_40:
 	lui r1, %hi(.L.str.42)
 	addi r1, r1, %lo(.L.str.42)
 	lui r4, %hi(.L.str.41)
@@ -9840,8 +9877,8 @@ fio_xwr_a:                              # @fio_xwr_a
 	addi r7, r7, %lo(.L.str.129)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end147:
-	.size	fio_xwr_a, .Lfunc_end147-fio_xwr_a
+.Lfunc_end150:
+	.size	fio_xwr_a, .Lfunc_end150-fio_xwr_a
                                         # -- End function
 	.globl	f77_wr_l                        # -- Begin function f77_wr_l
 	.p2align	2
@@ -9850,45 +9887,45 @@ f77_wr_l:                               # @f77_wr_l
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB148_8
-.LBB148_1:
+	bne r1, r0, .LBB151_8
+.LBB151_1:
 	addi sp, sp, -12
 	stw sp+0, lr
 	stw sp+8, r11
 	stw sp+4, r12
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB148_6
-.LBB148_2:
+	beq r1, r0, .LBB151_6
+.LBB151_2:
 	lui r12, %hi(fio_in_guard)
 	ldbu r1, r12+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB148_6
-.LBB148_3:
+	bne r1, r0, .LBB151_6
+.LBB151_3:
 	add r11, r3, r0
 	addi r1, r0, 1
 	stb r12+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB148_5
-.LBB148_4:
+	bne r1, r0, .LBB151_5
+.LBB151_4:
 	add r3, r11, r0
 	jal r31, fio_xwr_l
-.LBB148_5:
+.LBB151_5:
 	stb r12+%lo(fio_in_guard), r0
-	jal r0, .LBB148_7
-.LBB148_6:
+	jal r0, .LBB151_7
+.LBB151_6:
 	jal r31, fio_xwr_l
-.LBB148_7:
+.LBB151_7:
 	ldw r12, sp+4
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
-.LBB148_8:
+.LBB151_8:
 	jalr r0, r31, 0
-.Lfunc_end148:
-	.size	f77_wr_l, .Lfunc_end148-f77_wr_l
+.Lfunc_end151:
+	.size	f77_wr_l, .Lfunc_end151-f77_wr_l
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xwr_l
 	.type	fio_xwr_l,@function
@@ -9904,8 +9941,8 @@ fio_xwr_l:                              # @fio_xwr_l
 	stw sp+4, r3
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB149_2
-.LBB149_1:
+	beq r1, r0, .LBB152_2
+.LBB152_1:
 	addi r3, r0, 32
 	jal r31, fio_putc
 	addi r1, r0, 0
@@ -9918,104 +9955,104 @@ fio_xwr_l:                              # @fio_xwr_l
 	stb r1+%lo(fio_first_item), r0
 	lui r1, %hi(fio_prev_char)
 	stb r1+%lo(fio_prev_char), r0
-	jal r0, .LBB149_26
-.LBB149_2:
+	jal r0, .LBB152_26
+.LBB152_2:
 	lui r1, %hi(fio_eor)
 	ldbu r3, r1+%lo(fio_eor)
 	add r1, r0, r0
-	bne r3, r0, .LBB149_5
-.LBB149_3:
+	bne r3, r0, .LBB152_5
+.LBB152_3:
 	lui r3, %hi(fio_desc)
 	ldw r1, r3+%lo(fio_desc)
-	beq r1, r0, .LBB149_15
-.LBB149_4:
+	beq r1, r0, .LBB152_15
+.LBB152_4:
 	lui r4, %hi(fio_rep)
 	ldw r4, r4+%lo(fio_rep)
-	ble r4, r0, .LBB149_15
-.LBB149_5:
+	ble r4, r0, .LBB152_15
+.LBB152_5:
 	addi r3, r0, 70
-	bgt r1, r3, .LBB149_16
-.LBB149_6:
-	beq r1, r0, .LBB149_26
-.LBB149_7:
+	bgt r1, r3, .LBB152_16
+.LBB152_6:
+	beq r1, r0, .LBB152_26
+.LBB152_7:
 	addi r3, r0, 65
-	bne r1, r3, .LBB149_27
-.LBB149_8:
+	bne r1, r3, .LBB152_27
+.LBB152_8:
 	lui r1, %hi(fio_w)
 	ldw r11, r1+%lo(fio_w)
 	addi r1, r11, -1
 	addi r3, r0, 3
-	bltu r1, r3, .LBB149_13
-.LBB149_9:
+	bltu r1, r3, .LBB152_13
+.LBB152_9:
 	addi r12, r0, 4
 	addi r1, r0, 5
-	blt r11, r1, .LBB149_12
-.LBB149_10:
+	blt r11, r1, .LBB152_12
+.LBB152_10:
 	addi r13, r11, -3
 	addi r11, r0, 32
 	addi r14, r0, 1
-.LBB149_11:
+.LBB152_11:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r13, r13, -1
-	bgt r13, r14, .LBB149_11
-.LBB149_12:
+	bgt r13, r14, .LBB152_11
+.LBB152_12:
 	add r11, r12, r0
-.LBB149_13:
+.LBB152_13:
 	addi r12, sp, 4
-.LBB149_14:
+.LBB152_14:
 	ldb r3, r12+0
 	jal r31, fio_putc
 	addi r11, r11, -1
 	addi r12, r12, 1
-	bne r11, r0, .LBB149_14
-	jal r0, .LBB149_22
-.LBB149_15:
+	bne r11, r0, .LBB152_14
+	jal r0, .LBB152_22
+.LBB152_15:
 	stw r3+%lo(fio_desc), r0
 	jal r31, fio_next_desc
 	addi r3, r0, 70
-	ble r1, r3, .LBB149_6
-.LBB149_16:
+	ble r1, r3, .LBB152_6
+.LBB152_16:
 	addi r3, r0, 71
-	beq r1, r3, .LBB149_18
-.LBB149_17:
+	beq r1, r3, .LBB152_18
+.LBB152_17:
 	addi r3, r0, 76
-	bne r1, r3, .LBB149_27
-.LBB149_18:
+	bne r1, r3, .LBB152_27
+.LBB152_18:
 	lui r1, %hi(fio_w)
 	ldw r1, r1+%lo(fio_w)
 	addi r13, r0, 2
-	blt r1, r13, .LBB149_21
-.LBB149_19:
+	blt r1, r13, .LBB152_21
+.LBB152_19:
 	addi r14, r1, 1
 	addi r12, r0, 32
-.LBB149_20:
+.LBB152_20:
 	add r3, r12, r0
 	jal r31, fio_putc
 	addi r14, r14, -1
-	bgt r14, r13, .LBB149_20
-.LBB149_21:
+	bgt r14, r13, .LBB152_20
+.LBB152_21:
 	addi r1, r0, 0
 	seq r1, r11, r1
 	sub r1, r0, r1
 	andi r1, r1, 18
 	xori r3, r1, 84
 	jal r31, fio_putc
-.LBB149_22:
+.LBB152_22:
 	lui r1, %hi(fio_rep)
 	ldw r3, r1+%lo(fio_rep)
 	addi r4, r0, 1
-	blt r3, r4, .LBB149_24
-.LBB149_23:
+	blt r3, r4, .LBB152_24
+.LBB152_23:
 	addi r3, r3, -1
 	stw r1+%lo(fio_rep), r3
-.LBB149_24:
+.LBB152_24:
 	ldw r1, r1+%lo(fio_rep)
-	bne r1, r0, .LBB149_26
-.LBB149_25:
+	bne r1, r0, .LBB152_26
+.LBB152_25:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-.LBB149_26:
+.LBB152_26:
 	ldw r14, sp+12
 	ldw r13, sp+16
 	ldw r12, sp+20
@@ -10023,7 +10060,7 @@ fio_xwr_l:                              # @fio_xwr_l
 	ldw lr, sp+0
 	addi sp, sp, 28
 	jalr r0, r31, 0
-.LBB149_27:
+.LBB152_27:
 	stb sp+8, r1
 	addi r6, sp, 8
 	addi r3, r6, 1
@@ -10031,8 +10068,8 @@ fio_xwr_l:                              # @fio_xwr_l
 	lui r3, %hi(fio_reading)
 	ldbu r3, r3+%lo(fio_reading)
 	addi r4, r0, 256
-	blt r1, r4, .LBB149_29
-.LBB149_28:
+	blt r1, r4, .LBB152_29
+.LBB152_28:
 	addi r4, r0, 339
 	seq r1, r1, r4
 	slli r1, r1, 2
@@ -10040,7 +10077,7 @@ fio_xwr_l:                              # @fio_xwr_l
 	addi r4, r4, %lo(fio_no_match.esn)
 	add r1, r1, r4
 	ldw r6, r1+0
-.LBB149_29:
+.LBB152_29:
 	lui r1, %hi(.L.str.42)
 	addi r1, r1, %lo(.L.str.42)
 	lui r4, %hi(.L.str.41)
@@ -10056,8 +10093,8 @@ fio_xwr_l:                              # @fio_xwr_l
 	addi r7, r7, %lo(.L.str.130)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end149:
-	.size	fio_xwr_l, .Lfunc_end149-fio_xwr_l
+.Lfunc_end152:
+	.size	fio_xwr_l, .Lfunc_end152-fio_xwr_l
                                         # -- End function
 	.globl	f77_wu                          # -- Begin function f77_wu
 	.p2align	2
@@ -10066,8 +10103,8 @@ f77_wu:                                 # @f77_wu
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB150_8
-.LBB150_1:
+	bne r1, r0, .LBB153_8
+.LBB153_1:
 	addi sp, sp, -16
 	stw sp+0, lr
 	stw sp+12, r11
@@ -10075,13 +10112,13 @@ f77_wu:                                 # @f77_wu
 	stw sp+4, r13
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB150_6
-.LBB150_2:
+	beq r1, r0, .LBB153_6
+.LBB153_2:
 	lui r13, %hi(fio_in_guard)
 	ldbu r1, r13+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB150_6
-.LBB150_3:
+	bne r1, r0, .LBB153_6
+.LBB153_3:
 	add r12, r3, r0
 	add r11, r4, r0
 	addi r1, r0, 1
@@ -10089,26 +10126,26 @@ f77_wu:                                 # @f77_wu
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB150_5
-.LBB150_4:
+	bne r1, r0, .LBB153_5
+.LBB153_4:
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, fio_xwu
-.LBB150_5:
+.LBB153_5:
 	stb r13+%lo(fio_in_guard), r0
-	jal r0, .LBB150_7
-.LBB150_6:
+	jal r0, .LBB153_7
+.LBB153_6:
 	jal r31, fio_xwu
-.LBB150_7:
+.LBB153_7:
 	ldw r13, sp+4
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
-.LBB150_8:
+.LBB153_8:
 	jalr r0, r31, 0
-.Lfunc_end150:
-	.size	f77_wu, .Lfunc_end150-f77_wu
+.Lfunc_end153:
+	.size	f77_wu, .Lfunc_end153-f77_wu
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xwu
 	.type	fio_xwu,@function
@@ -10125,8 +10162,8 @@ fio_xwu:                                # @fio_xwu
 	stw sp+8, r17
 	stw sp+4, r18
 	addi r1, r0, 1
-	blt r4, r1, .LBB151_9
-.LBB151_1:
+	blt r4, r1, .LBB154_9
+.LBB154_1:
 	add r11, r4, r0
 	add r12, r3, r0
 	lui r16, %hi(fio_ulen)
@@ -10135,23 +10172,23 @@ fio_xwu:                                # @fio_xwu
 	lui r17, %hi(fio_ureccap)
 	ldw r13, r17+%lo(fio_ureccap)
 	lui r18, %hi(fio_urec)
-	ble r14, r13, .LBB151_8
-.LBB151_2:
+	ble r14, r13, .LBB154_8
+.LBB154_2:
 	lui r1, 262144
 	addi r1, r1, -1
-.LBB151_3:
+.LBB154_3:
 	sgt r3, r13, r1
 	slli r4, r13, 1
 	xor r5, r14, r4
 	sub r3, r0, r3
 	and r3, r5, r3
 	xor r13, r4, r3
-	blt r13, r14, .LBB151_3
-.LBB151_4:
+	blt r13, r14, .LBB154_3
+.LBB154_4:
 	add r3, r13, r0
 	jal r31, malloc
-	beq r1, r0, .LBB151_10
-.LBB151_5:
+	beq r1, r0, .LBB154_10
+.LBB154_5:
 	add r15, r1, r0
 	ldw r4, r18+%lo(fio_urec)
 	ldw r5, r17+%lo(fio_ureccap)
@@ -10160,13 +10197,13 @@ fio_xwu:                                # @fio_xwu
 	ldw r3, r18+%lo(fio_urec)
 	lui r1, %hi(fio_urec0)
 	addi r1, r1, %lo(fio_urec0)
-	beq r3, r1, .LBB151_7
-.LBB151_6:
+	beq r3, r1, .LBB154_7
+.LBB154_6:
 	jal r31, free
-.LBB151_7:
+.LBB154_7:
 	stw r18+%lo(fio_urec), r15
 	stw r17+%lo(fio_ureccap), r13
-.LBB151_8:
+.LBB154_8:
 	ldw r1, r18+%lo(fio_urec)
 	ldw r3, r16+%lo(fio_ulen)
 	add r3, r1, r3
@@ -10176,7 +10213,7 @@ fio_xwu:                                # @fio_xwu
 	ldw r1, r16+%lo(fio_ulen)
 	add r1, r1, r11
 	stw r16+%lo(fio_ulen), r1
-.LBB151_9:
+.LBB154_9:
 	ldw r18, sp+4
 	ldw r17, sp+8
 	ldw r16, sp+12
@@ -10188,14 +10225,14 @@ fio_xwu:                                # @fio_xwu
 	ldw lr, sp+0
 	addi sp, sp, 36
 	jalr r0, r31, 0
-.LBB151_10:
+.LBB154_10:
 	lui r4, %hi(.L.str.90)
 	addi r4, r4, %lo(.L.str.90)
 	addi r3, r0, 2
 	add r5, r14, r0
 	jal r31, fio_die
-.Lfunc_end151:
-	.size	fio_xwu, .Lfunc_end151-fio_xwu
+.Lfunc_end154:
+	.size	fio_xwu, .Lfunc_end154-fio_xwu
                                         # -- End function
 	.globl	f77_ru                          # -- Begin function f77_ru
 	.p2align	2
@@ -10210,35 +10247,35 @@ f77_ru:                                 # @f77_ru
 	stw sp+4, r14
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB152_11
-.LBB152_1:
+	bne r1, r0, .LBB155_11
+.LBB155_1:
 	add r11, r4, r0
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB152_8
-.LBB152_2:
+	beq r1, r0, .LBB155_8
+.LBB155_2:
 	lui r13, %hi(fio_in_guard)
 	ldbu r1, r13+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB152_8
-.LBB152_3:
+	bne r1, r0, .LBB155_8
+.LBB155_3:
 	add r12, r3, r0
 	addi r14, r0, 1
 	stb r13+%lo(fio_in_guard), r14
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	blt r11, r14, .LBB152_7
-.LBB152_4:
-	bne r1, r0, .LBB152_7
-.LBB152_5:
+	blt r11, r14, .LBB155_7
+.LBB155_4:
+	bne r1, r0, .LBB155_7
+.LBB155_5:
 	lui r14, %hi(fio_upos)
 	ldw r1, r14+%lo(fio_upos)
 	add r3, r1, r11
 	lui r4, %hi(fio_ulen)
 	ldw r4, r4+%lo(fio_ulen)
-	bgt r3, r4, .LBB152_12
-.LBB152_6:
+	bgt r3, r4, .LBB155_12
+.LBB155_6:
 	lui r3, %hi(fio_urec)
 	ldw r3, r3+%lo(fio_urec)
 	add r4, r3, r1
@@ -10248,20 +10285,20 @@ f77_ru:                                 # @f77_ru
 	ldw r1, r14+%lo(fio_upos)
 	add r1, r1, r11
 	stw r14+%lo(fio_upos), r1
-.LBB152_7:
+.LBB155_7:
 	stb r13+%lo(fio_in_guard), r0
-	jal r0, .LBB152_11
-.LBB152_8:
+	jal r0, .LBB155_11
+.LBB155_8:
 	addi r1, r0, 1
-	blt r11, r1, .LBB152_11
-.LBB152_9:
+	blt r11, r1, .LBB155_11
+.LBB155_9:
 	lui r12, %hi(fio_upos)
 	ldw r1, r12+%lo(fio_upos)
 	add r4, r1, r11
 	lui r5, %hi(fio_ulen)
 	ldw r5, r5+%lo(fio_ulen)
-	bgt r4, r5, .LBB152_12
-.LBB152_10:
+	bgt r4, r5, .LBB155_12
+.LBB155_10:
 	lui r4, %hi(fio_urec)
 	ldw r4, r4+%lo(fio_urec)
 	add r4, r4, r1
@@ -10270,7 +10307,7 @@ f77_ru:                                 # @f77_ru
 	ldw r1, r12+%lo(fio_upos)
 	add r1, r1, r11
 	stw r12+%lo(fio_upos), r1
-.LBB152_11:
+.LBB155_11:
 	ldw r14, sp+4
 	ldw r13, sp+8
 	ldw r12, sp+12
@@ -10278,13 +10315,13 @@ f77_ru:                                 # @f77_ru
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jalr r0, r31, 0
-.LBB152_12:
+.LBB155_12:
 	lui r4, %hi(.L.str.131)
 	addi r4, r4, %lo(.L.str.131)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end152:
-	.size	f77_ru, .Lfunc_end152-f77_ru
+.Lfunc_end155:
+	.size	f77_ru, .Lfunc_end155-f77_ru
                                         # -- End function
 	.globl	f77_rd_i                        # -- Begin function f77_rd_i
 	.p2align	2
@@ -10293,45 +10330,45 @@ f77_rd_i:                               # @f77_rd_i
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB153_8
-.LBB153_1:
+	bne r1, r0, .LBB156_8
+.LBB156_1:
 	addi sp, sp, -12
 	stw sp+0, lr
 	stw sp+8, r11
 	stw sp+4, r12
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB153_6
-.LBB153_2:
+	beq r1, r0, .LBB156_6
+.LBB156_2:
 	lui r12, %hi(fio_in_guard)
 	ldbu r1, r12+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB153_6
-.LBB153_3:
+	bne r1, r0, .LBB156_6
+.LBB156_3:
 	add r11, r3, r0
 	addi r1, r0, 1
 	stb r12+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB153_5
-.LBB153_4:
+	bne r1, r0, .LBB156_5
+.LBB156_4:
 	add r3, r11, r0
 	jal r31, fio_xrd_i
-.LBB153_5:
+.LBB156_5:
 	stb r12+%lo(fio_in_guard), r0
-	jal r0, .LBB153_7
-.LBB153_6:
+	jal r0, .LBB156_7
+.LBB156_6:
 	jal r31, fio_xrd_i
-.LBB153_7:
+.LBB156_7:
 	ldw r12, sp+4
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
-.LBB153_8:
+.LBB156_8:
 	jalr r0, r31, 0
-.Lfunc_end153:
-	.size	f77_rd_i, .Lfunc_end153-f77_rd_i
+.Lfunc_end156:
+	.size	f77_rd_i, .Lfunc_end156-f77_rd_i
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xrd_i
 	.type	fio_xrd_i,@function
@@ -10345,48 +10382,48 @@ fio_xrd_i:                              # @fio_xrd_i
 	add r11, r3, r0
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB154_5
-.LBB154_1:
+	beq r1, r0, .LBB157_5
+.LBB157_1:
 	lui r12, %hi(fio_ldone)
 	ldbu r1, r12+%lo(fio_ldone)
-	bne r1, r0, .LBB154_36
-.LBB154_2:
+	bne r1, r0, .LBB157_36
+.LBB157_2:
 	jal r31, fio_list_tok
-	beq r1, r0, .LBB154_12
-.LBB154_3:
+	beq r1, r0, .LBB157_12
+.LBB157_3:
 	addi r3, r0, 1
-	bne r1, r3, .LBB154_36
-.LBB154_4:
+	bne r1, r3, .LBB157_36
+.LBB157_4:
 	stb r12+%lo(fio_ldone), r3
-	jal r0, .LBB154_36
-.LBB154_5:
+	jal r0, .LBB157_36
+.LBB157_5:
 	lui r1, %hi(fio_eor)
 	ldbu r3, r1+%lo(fio_eor)
 	lui r13, %hi(fio_rep)
 	add r1, r0, r0
-	bne r3, r0, .LBB154_9
-.LBB154_6:
+	bne r3, r0, .LBB157_9
+.LBB157_6:
 	lui r3, %hi(fio_desc)
 	ldw r1, r3+%lo(fio_desc)
-	beq r1, r0, .LBB154_8
-.LBB154_7:
+	beq r1, r0, .LBB157_8
+.LBB157_7:
 	ldw r4, r13+%lo(fio_rep)
-	bgt r4, r0, .LBB154_9
-.LBB154_8:
+	bgt r4, r0, .LBB157_9
+.LBB157_8:
 	stw r3+%lo(fio_desc), r0
 	jal r31, fio_next_desc
-.LBB154_9:
+.LBB157_9:
 	addi r3, r1, -65
 	addi r4, r0, 25
-	bgtu r3, r4, .LBB154_22
-.LBB154_10:
+	bgtu r3, r4, .LBB157_22
+.LBB157_10:
 	slli r3, r3, 2
-	lui r4, %hi(.LJTI154_0)
-	addi r4, r4, %lo(.LJTI154_0)
+	lui r4, %hi(.LJTI157_0)
+	addi r4, r4, %lo(.LJTI157_0)
 	add r3, r4, r3
 	ldw r3, r3+0
 	jalr r0, r3, 0
-.LBB154_11:
+.LBB157_11:
 	addi r3, r0, 79
 	seq r4, r1, r3
 	addi r3, r0, 66
@@ -10402,8 +10439,8 @@ fio_xrd_i:                              # @fio_xrd_i
 	xor r4, r4, r1
 	addi r5, r0, 4
 	jal r31, fio_in_base
-	jal r0, .LBB154_32
-.LBB154_12:
+	jal r0, .LBB157_32
+.LBB157_12:
 	lui r13, %hi(errno)
 	stw r13+%lo(errno), r0
 	lui r12, %hi(fio_ltok)
@@ -10414,29 +10451,29 @@ fio_xrd_i:                              # @fio_xrd_i
 	lui r3, %hi(fio_l_quoted)
 	ldbu r3, r3+%lo(fio_l_quoted)
 	addi r4, r0, 1
-	beq r3, r4, .LBB154_37
-.LBB154_13:
+	beq r3, r4, .LBB157_37
+.LBB157_13:
 	ldw r3, r13+%lo(errno)
 	addi r4, r0, 34
-	beq r3, r4, .LBB154_39
-.LBB154_14:
+	beq r3, r4, .LBB157_39
+.LBB157_14:
 	ldw r3, sp+12
 	ldw r5, r12+%lo(fio_ltok)
-	beq r3, r5, .LBB154_38
-.LBB154_15:
+	beq r3, r5, .LBB157_38
+.LBB157_15:
 	ldbu r3, r3+0
-	bne r3, r0, .LBB154_38
-.LBB154_16:
+	bne r3, r0, .LBB157_38
+.LBB157_16:
 	stw r11+0, r1
-	jal r0, .LBB154_36
-.LBB154_17:
+	jal r0, .LBB157_36
+.LBB157_17:
 	lui r1, %hi(fio_w)
 	ldw r4, r1+%lo(fio_w)
 	addi r3, sp, 12
 	jal r31, fio_field_in
 	ldbu r1, sp+12
-	beq r1, r0, .LBB154_31
-.LBB154_18:
+	beq r1, r0, .LBB157_31
+.LBB157_18:
 	lui r12, %hi(errno)
 	stw r12+%lo(errno), r0
 	addi r3, sp, 12
@@ -10445,26 +10482,26 @@ fio_xrd_i:                              # @fio_xrd_i
 	jal r31, strtol
 	ldw r3, r12+%lo(errno)
 	addi r4, r0, 34
-	beq r3, r4, .LBB154_40
-.LBB154_19:
+	beq r3, r4, .LBB157_40
+.LBB157_19:
 	ldw r3, sp+8
 	addi r4, sp, 12
-	beq r3, r4, .LBB154_21
-.LBB154_20:
+	beq r3, r4, .LBB157_21
+.LBB157_20:
 	ldbu r3, r3+0
-	beq r3, r0, .LBB154_32
-.LBB154_21:
+	beq r3, r0, .LBB157_32
+.LBB157_21:
 	lui r4, %hi(.L.str.134)
 	addi r4, r4, %lo(.L.str.134)
-	jal r0, .LBB154_41
-.LBB154_22:
-	beq r1, r0, .LBB154_36
-.LBB154_23:
+	jal r0, .LBB157_41
+.LBB157_22:
+	beq r1, r0, .LBB157_36
+.LBB157_23:
 	lui r3, %hi(.L.str.93)
 	addi r3, r3, %lo(.L.str.93)
 	add r4, r1, r0
 	jal r31, fio_no_match
-.LBB154_24:
+.LBB157_24:
 	lui r1, %hi(fio_w)
 	ldw r4, r1+%lo(fio_w)
 	addi r12, sp, 12
@@ -10476,19 +10513,19 @@ fio_xrd_i:                              # @fio_xrd_i
 	or  r1, r12, r1
 	ldbu r3, r1+0
 	addi r1, r0, 83
-	ble r3, r1, .LBB154_29
-.LBB154_25:
+	ble r3, r1, .LBB157_29
+.LBB157_25:
 	addi r1, r0, 1
 	addi r4, r0, 84
-	beq r3, r4, .LBB154_32
-.LBB154_26:
+	beq r3, r4, .LBB157_32
+.LBB157_26:
 	addi r4, r0, 116
-	beq r3, r4, .LBB154_32
-.LBB154_27:
+	beq r3, r4, .LBB157_32
+.LBB157_27:
 	addi r1, r0, 102
-	beq r3, r1, .LBB154_31
-	jal r0, .LBB154_42
-.LBB154_28:
+	beq r3, r1, .LBB157_31
+	jal r0, .LBB157_42
+.LBB157_28:
 	addi r4, r0, 4
 	add r3, r11, r0
 	ldw r13, sp+1036
@@ -10497,91 +10534,91 @@ fio_xrd_i:                              # @fio_xrd_i
 	ldw lr, sp+0
 	addi sp, sp, 1048
 	jal r0, fio_xrd_s
-.LBB154_29:
-	beq r3, r0, .LBB154_31
-.LBB154_30:
+.LBB157_29:
+	beq r3, r0, .LBB157_31
+.LBB157_30:
 	addi r1, r0, 70
-	bne r3, r1, .LBB154_42
-.LBB154_31:
+	bne r3, r1, .LBB157_42
+.LBB157_31:
 	add r1, r0, r0
-.LBB154_32:
+.LBB157_32:
 	stw r11+0, r1
 	ldw r1, r13+%lo(fio_rep)
 	addi r3, r0, 1
-	blt r1, r3, .LBB154_34
-.LBB154_33:
+	blt r1, r3, .LBB157_34
+.LBB157_33:
 	addi r1, r1, -1
 	stw r13+%lo(fio_rep), r1
-.LBB154_34:
+.LBB157_34:
 	ldw r1, r13+%lo(fio_rep)
-	bne r1, r0, .LBB154_36
-.LBB154_35:
+	bne r1, r0, .LBB157_36
+.LBB157_35:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-.LBB154_36:
+.LBB157_36:
 	ldw r13, sp+1036
 	ldw r12, sp+1040
 	ldw r11, sp+1044
 	ldw lr, sp+0
 	addi sp, sp, 1048
 	jalr r0, r31, 0
-.LBB154_37:
+.LBB157_37:
 	ldw r5, r12+%lo(fio_ltok)
-.LBB154_38:
+.LBB157_38:
 	lui r4, %hi(.L.str.134)
 	addi r4, r4, %lo(.L.str.134)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB154_39:
+.LBB157_39:
 	ldw r5, r12+%lo(fio_ltok)
 	lui r4, %hi(.L.str.132)
 	addi r4, r4, %lo(.L.str.132)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB154_40:
+.LBB157_40:
 	lui r4, %hi(.L.str.132)
 	addi r4, r4, %lo(.L.str.132)
-.LBB154_41:
+.LBB157_41:
 	addi r3, r0, 2
 	addi r5, sp, 12
 	jal r31, fio_die
-.LBB154_42:
+.LBB157_42:
 	lui r4, %hi(.L.str.135)
 	addi r4, r4, %lo(.L.str.135)
-	jal r0, .LBB154_41
-.Lfunc_end154:
-	.size	fio_xrd_i, .Lfunc_end154-fio_xrd_i
+	jal r0, .LBB157_41
+.Lfunc_end157:
+	.size	fio_xrd_i, .Lfunc_end157-fio_xrd_i
 	.section	.rodata,"a",@progbits
 	.p2align	2, 0x0
-	.type	.LJTI154_0,@object
-.LJTI154_0:
-	.word	.LBB154_28
-	.word	.LBB154_11
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_17
-	.word	.LBB154_23
-	.word	.LBB154_17
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_24
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_11
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_23
-	.word	.LBB154_11
-	.size	.LJTI154_0, 104
+	.type	.LJTI157_0,@object
+.LJTI157_0:
+	.word	.LBB157_28
+	.word	.LBB157_11
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_17
+	.word	.LBB157_23
+	.word	.LBB157_17
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_24
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_11
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_23
+	.word	.LBB157_11
+	.size	.LJTI157_0, 104
                                         # -- End function
 	.text
 	.globl	f77_rd_l                        # -- Begin function f77_rd_l
@@ -10591,45 +10628,45 @@ f77_rd_l:                               # @f77_rd_l
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB155_8
-.LBB155_1:
+	bne r1, r0, .LBB158_8
+.LBB158_1:
 	addi sp, sp, -12
 	stw sp+0, lr
 	stw sp+8, r11
 	stw sp+4, r12
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB155_6
-.LBB155_2:
+	beq r1, r0, .LBB158_6
+.LBB158_2:
 	lui r12, %hi(fio_in_guard)
 	ldbu r1, r12+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB155_6
-.LBB155_3:
+	bne r1, r0, .LBB158_6
+.LBB158_3:
 	add r11, r3, r0
 	addi r1, r0, 1
 	stb r12+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB155_5
-.LBB155_4:
+	bne r1, r0, .LBB158_5
+.LBB158_4:
 	add r3, r11, r0
 	jal r31, fio_xrd_l
-.LBB155_5:
+.LBB158_5:
 	stb r12+%lo(fio_in_guard), r0
-	jal r0, .LBB155_7
-.LBB155_6:
+	jal r0, .LBB158_7
+.LBB158_6:
 	jal r31, fio_xrd_l
-.LBB155_7:
+.LBB158_7:
 	ldw r12, sp+4
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
-.LBB155_8:
+.LBB158_8:
 	jalr r0, r31, 0
-.Lfunc_end155:
-	.size	f77_rd_l, .Lfunc_end155-f77_rd_l
+.Lfunc_end158:
+	.size	f77_rd_l, .Lfunc_end158-f77_rd_l
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xrd_l
 	.type	fio_xrd_l,@function
@@ -10643,42 +10680,42 @@ fio_xrd_l:                              # @fio_xrd_l
 	add r11, r3, r0
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB156_5
-.LBB156_1:
+	beq r1, r0, .LBB159_5
+.LBB159_1:
 	lui r12, %hi(fio_ldone)
 	ldbu r1, r12+%lo(fio_ldone)
-	bne r1, r0, .LBB156_31
-.LBB156_2:
+	bne r1, r0, .LBB159_31
+.LBB159_2:
 	jal r31, fio_list_tok
-	beq r1, r0, .LBB156_12
-.LBB156_3:
+	beq r1, r0, .LBB159_12
+.LBB159_3:
 	addi r3, r0, 1
-	bne r1, r3, .LBB156_31
-.LBB156_4:
+	bne r1, r3, .LBB159_31
+.LBB159_4:
 	stb r12+%lo(fio_ldone), r3
-	jal r0, .LBB156_31
-.LBB156_5:
+	jal r0, .LBB159_31
+.LBB159_5:
 	lui r1, %hi(fio_eor)
 	ldbu r3, r1+%lo(fio_eor)
 	add r1, r0, r0
-	bne r3, r0, .LBB156_8
-.LBB156_6:
+	bne r3, r0, .LBB159_8
+.LBB159_6:
 	lui r3, %hi(fio_desc)
 	ldw r1, r3+%lo(fio_desc)
-	beq r1, r0, .LBB156_16
-.LBB156_7:
+	beq r1, r0, .LBB159_16
+.LBB159_7:
 	lui r4, %hi(fio_rep)
 	ldw r4, r4+%lo(fio_rep)
-	ble r4, r0, .LBB156_16
-.LBB156_8:
+	ble r4, r0, .LBB159_16
+.LBB159_8:
 	addi r13, r0, 70
-	bgt r1, r13, .LBB156_17
-.LBB156_9:
-	beq r1, r0, .LBB156_31
-.LBB156_10:
+	bgt r1, r13, .LBB159_17
+.LBB159_9:
+	beq r1, r0, .LBB159_31
+.LBB159_10:
 	addi r3, r0, 65
-	bne r1, r3, .LBB156_33
-.LBB156_11:
+	bne r1, r3, .LBB159_33
+.LBB159_11:
 	addi r4, r0, 4
 	add r3, r11, r0
 	ldw r13, sp+1032
@@ -10687,14 +10724,14 @@ fio_xrd_l:                              # @fio_xrd_l
 	ldw lr, sp+0
 	addi sp, sp, 1044
 	jal r0, fio_xrd_s
-.LBB156_12:
+.LBB159_12:
 	lui r1, %hi(fio_l_quoted)
 	ldbu r3, r1+%lo(fio_l_quoted)
 	lui r1, %hi(fio_ltok)
 	ldw r5, r1+%lo(fio_ltok)
 	addi r1, r0, 1
-	beq r3, r1, .LBB156_32
-.LBB156_13:
+	beq r3, r1, .LBB159_32
+.LBB159_13:
 	ldbu r3, r5+0
 	addi r4, r0, 46
 	seq r3, r3, r4
@@ -10707,29 +10744,29 @@ fio_xrd_l:                              # @fio_xrd_l
 	or  r3, r3, r4
 	andi r3, r3, 255
 	addi r4, r0, 23
-	bgtu r3, r4, .LBB156_32
-.LBB156_14:
+	bgtu r3, r4, .LBB159_32
+.LBB159_14:
 	slli r3, r3, 2
-	lui r4, %hi(.LJTI156_0)
-	addi r4, r4, %lo(.LJTI156_0)
+	lui r4, %hi(.LJTI159_0)
+	addi r4, r4, %lo(.LJTI159_0)
 	add r3, r4, r3
 	ldw r3, r3+0
 	jalr r0, r3, 0
-.LBB156_15:
+.LBB159_15:
 	stw r11+0, r0
-	jal r0, .LBB156_31
-.LBB156_16:
+	jal r0, .LBB159_31
+.LBB159_16:
 	stw r3+%lo(fio_desc), r0
 	jal r31, fio_next_desc
 	addi r13, r0, 70
-	ble r1, r13, .LBB156_9
-.LBB156_17:
+	ble r1, r13, .LBB159_9
+.LBB159_17:
 	addi r3, r0, 71
-	beq r1, r3, .LBB156_19
-.LBB156_18:
+	beq r1, r3, .LBB159_19
+.LBB159_18:
 	addi r3, r0, 76
-	bne r1, r3, .LBB156_33
-.LBB156_19:
+	bne r1, r3, .LBB159_33
+.LBB159_19:
 	lui r1, %hi(fio_w)
 	ldw r4, r1+%lo(fio_w)
 	addi r12, sp, 8
@@ -10742,55 +10779,55 @@ fio_xrd_l:                              # @fio_xrd_l
 	ldbu r3, r1+0
 	addi r1, r0, 1
 	addi r4, r0, 83
-	ble r3, r4, .LBB156_23
-.LBB156_20:
+	ble r3, r4, .LBB159_23
+.LBB159_20:
 	addi r5, r0, 84
 	add r4, r1, r0
-	beq r3, r5, .LBB156_26
-.LBB156_21:
+	beq r3, r5, .LBB159_26
+.LBB159_21:
 	addi r5, r0, 116
 	add r4, r1, r0
-	beq r3, r5, .LBB156_26
-.LBB156_22:
+	beq r3, r5, .LBB159_26
+.LBB159_22:
 	addi r4, r0, 102
-	beq r3, r4, .LBB156_25
-	jal r0, .LBB156_36
-.LBB156_23:
-	beq r3, r0, .LBB156_25
-.LBB156_24:
-	bne r3, r13, .LBB156_36
-.LBB156_25:
+	beq r3, r4, .LBB159_25
+	jal r0, .LBB159_36
+.LBB159_23:
+	beq r3, r0, .LBB159_25
+.LBB159_24:
+	bne r3, r13, .LBB159_36
+.LBB159_25:
 	add r4, r0, r0
-.LBB156_26:
+.LBB159_26:
 	stw r11+0, r4
 	lui r3, %hi(fio_rep)
 	ldw r4, r3+%lo(fio_rep)
-	blt r4, r1, .LBB156_28
-.LBB156_27:
+	blt r4, r1, .LBB159_28
+.LBB159_27:
 	addi r1, r4, -1
 	stw r3+%lo(fio_rep), r1
-.LBB156_28:
+.LBB159_28:
 	ldw r1, r3+%lo(fio_rep)
-	bne r1, r0, .LBB156_31
-.LBB156_29:
+	bne r1, r0, .LBB159_31
+.LBB159_29:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-	jal r0, .LBB156_31
-.LBB156_30:
+	jal r0, .LBB159_31
+.LBB159_30:
 	stw r11+0, r1
-.LBB156_31:
+.LBB159_31:
 	ldw r13, sp+1032
 	ldw r12, sp+1036
 	ldw r11, sp+1040
 	ldw lr, sp+0
 	addi sp, sp, 1044
 	jalr r0, r31, 0
-.LBB156_32:
+.LBB159_32:
 	lui r4, %hi(.L.str.138)
 	addi r4, r4, %lo(.L.str.138)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB156_33:
+.LBB159_33:
 	stb sp+8, r1
 	addi r6, sp, 8
 	addi r3, r6, 1
@@ -10798,8 +10835,8 @@ fio_xrd_l:                              # @fio_xrd_l
 	lui r3, %hi(fio_reading)
 	ldbu r3, r3+%lo(fio_reading)
 	addi r4, r0, 256
-	blt r1, r4, .LBB156_35
-.LBB156_34:
+	blt r1, r4, .LBB159_35
+.LBB159_34:
 	addi r4, r0, 339
 	seq r1, r1, r4
 	slli r1, r1, 2
@@ -10807,7 +10844,7 @@ fio_xrd_l:                              # @fio_xrd_l
 	addi r4, r4, %lo(fio_no_match.esn)
 	add r1, r1, r4
 	ldw r6, r1+0
-.LBB156_35:
+.LBB159_35:
 	lui r1, %hi(.L.str.42)
 	addi r1, r1, %lo(.L.str.42)
 	lui r4, %hi(.L.str.41)
@@ -10823,43 +10860,43 @@ fio_xrd_l:                              # @fio_xrd_l
 	addi r7, r7, %lo(.L.str.130)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB156_36:
+.LBB159_36:
 	lui r4, %hi(.L.str.135)
 	addi r4, r4, %lo(.L.str.135)
 	addi r3, r0, 2
 	addi r5, sp, 8
 	jal r31, fio_die
-.Lfunc_end156:
-	.size	fio_xrd_l, .Lfunc_end156-fio_xrd_l
+.Lfunc_end159:
+	.size	fio_xrd_l, .Lfunc_end159-fio_xrd_l
 	.section	.rodata,"a",@progbits
 	.p2align	2, 0x0
-	.type	.LJTI156_0,@object
-.LJTI156_0:
-	.word	.LBB156_15
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_30
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_15
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_32
-	.word	.LBB156_30
-	.size	.LJTI156_0, 96
+	.type	.LJTI159_0,@object
+.LJTI159_0:
+	.word	.LBB159_15
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_30
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_15
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_32
+	.word	.LBB159_30
+	.size	.LJTI159_0, 96
                                         # -- End function
 	.text
 	.globl	f77_rd_in                       # -- Begin function f77_rd_in
@@ -10869,8 +10906,8 @@ f77_rd_in:                              # @f77_rd_in
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB157_8
-.LBB157_1:
+	bne r1, r0, .LBB160_8
+.LBB160_1:
 	addi sp, sp, -16
 	stw sp+0, lr
 	stw sp+12, r11
@@ -10878,13 +10915,13 @@ f77_rd_in:                              # @f77_rd_in
 	stw sp+4, r13
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB157_6
-.LBB157_2:
+	beq r1, r0, .LBB160_6
+.LBB160_2:
 	lui r13, %hi(fio_in_guard)
 	ldbu r1, r13+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB157_6
-.LBB157_3:
+	bne r1, r0, .LBB160_6
+.LBB160_3:
 	add r12, r3, r0
 	add r11, r4, r0
 	addi r1, r0, 1
@@ -10892,26 +10929,26 @@ f77_rd_in:                              # @f77_rd_in
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB157_5
-.LBB157_4:
+	bne r1, r0, .LBB160_5
+.LBB160_4:
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, fio_xrd_in
-.LBB157_5:
+.LBB160_5:
 	stb r13+%lo(fio_in_guard), r0
-	jal r0, .LBB157_7
-.LBB157_6:
+	jal r0, .LBB160_7
+.LBB160_6:
 	jal r31, fio_xrd_in
-.LBB157_7:
+.LBB160_7:
 	ldw r13, sp+4
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
-.LBB157_8:
+.LBB160_8:
 	jalr r0, r31, 0
-.Lfunc_end157:
-	.size	f77_rd_in, .Lfunc_end157-f77_rd_in
+.Lfunc_end160:
+	.size	f77_rd_in, .Lfunc_end160-f77_rd_in
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xrd_in
 	.type	fio_xrd_in,@function
@@ -10926,24 +10963,24 @@ fio_xrd_in:                             # @fio_xrd_in
 	add r11, r3, r0
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	bne r1, r0, .LBB158_7
-.LBB158_1:
+	bne r1, r0, .LBB161_7
+.LBB161_1:
 	lui r1, %hi(fio_eor)
 	ldbu r3, r1+%lo(fio_eor)
 	add r1, r0, r0
-	bne r3, r0, .LBB158_4
-.LBB158_2:
+	bne r3, r0, .LBB161_4
+.LBB161_2:
 	lui r3, %hi(fio_desc)
 	ldw r1, r3+%lo(fio_desc)
-	beq r1, r0, .LBB158_6
-.LBB158_3:
+	beq r1, r0, .LBB161_6
+.LBB161_3:
 	lui r4, %hi(fio_rep)
 	ldw r4, r4+%lo(fio_rep)
-	ble r4, r0, .LBB158_6
-.LBB158_4:
+	ble r4, r0, .LBB161_6
+.LBB161_4:
 	addi r3, r0, 65
-	bne r1, r3, .LBB158_7
-.LBB158_5:
+	bne r1, r3, .LBB161_7
+.LBB161_5:
 	add r3, r11, r0
 	add r4, r12, r0
 	ldw r13, sp+8
@@ -10952,46 +10989,46 @@ fio_xrd_in:                             # @fio_xrd_in
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jal r0, fio_xrd_s
-.LBB158_6:
+.LBB161_6:
 	stw r3+%lo(fio_desc), r0
 	jal r31, fio_next_desc
 	addi r3, r0, 65
-	beq r1, r3, .LBB158_5
-.LBB158_7:
+	beq r1, r3, .LBB161_5
+.LBB161_7:
 	addi r13, r0, 2
-	bne r12, r13, .LBB158_9
-.LBB158_8:
+	bne r12, r13, .LBB161_9
+.LBB161_8:
 	ldh r1, r11+0
-	jal r0, .LBB158_10
-.LBB158_9:
+	jal r0, .LBB161_10
+.LBB161_9:
 	ldbu r1, r11+0
-.LBB158_10:
+.LBB161_10:
 	stw sp+4, r1
 	addi r3, sp, 4
 	addi r1, r0, 1
-	bne r12, r1, .LBB158_13
-.LBB158_11:
+	bne r12, r1, .LBB161_13
+.LBB161_11:
 	jal r31, fio_xrd_l
 	ldw r1, sp+4
-	beq r12, r13, .LBB158_14
-.LBB158_12:
+	beq r12, r13, .LBB161_14
+.LBB161_12:
 	stb r11+0, r1
-	jal r0, .LBB158_15
-.LBB158_13:
+	jal r0, .LBB161_15
+.LBB161_13:
 	jal r31, fio_xrd_i
 	ldw r1, sp+4
-	bne r12, r13, .LBB158_12
-.LBB158_14:
+	bne r12, r13, .LBB161_12
+.LBB161_14:
 	sth r11+0, r1
-.LBB158_15:
+.LBB161_15:
 	ldw r13, sp+8
 	ldw r12, sp+12
 	ldw r11, sp+16
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jalr r0, r31, 0
-.Lfunc_end158:
-	.size	fio_xrd_in, .Lfunc_end158-fio_xrd_in
+.Lfunc_end161:
+	.size	fio_xrd_in, .Lfunc_end161-fio_xrd_in
                                         # -- End function
 	.globl	f77_rd_d                        # -- Begin function f77_rd_d
 	.p2align	2
@@ -11000,45 +11037,45 @@ f77_rd_d:                               # @f77_rd_d
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB159_8
-.LBB159_1:
+	bne r1, r0, .LBB162_8
+.LBB162_1:
 	addi sp, sp, -12
 	stw sp+0, lr
 	stw sp+8, r11
 	stw sp+4, r12
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB159_6
-.LBB159_2:
+	beq r1, r0, .LBB162_6
+.LBB162_2:
 	lui r12, %hi(fio_in_guard)
 	ldbu r1, r12+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB159_6
-.LBB159_3:
+	bne r1, r0, .LBB162_6
+.LBB162_3:
 	add r11, r3, r0
 	addi r1, r0, 1
 	stb r12+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB159_5
-.LBB159_4:
+	bne r1, r0, .LBB162_5
+.LBB162_4:
 	add r3, r11, r0
 	jal r31, fio_xrd_d
-.LBB159_5:
+.LBB162_5:
 	stb r12+%lo(fio_in_guard), r0
-	jal r0, .LBB159_7
-.LBB159_6:
+	jal r0, .LBB162_7
+.LBB162_6:
 	jal r31, fio_xrd_d
-.LBB159_7:
+.LBB162_7:
 	ldw r12, sp+4
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
-.LBB159_8:
+.LBB162_8:
 	jalr r0, r31, 0
-.Lfunc_end159:
-	.size	f77_rd_d, .Lfunc_end159-f77_rd_d
+.Lfunc_end162:
+	.size	f77_rd_d, .Lfunc_end162-f77_rd_d
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xrd_d
 	.type	fio_xrd_d,@function
@@ -11052,49 +11089,49 @@ fio_xrd_d:                              # @fio_xrd_d
 	add r11, r3, r0
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB160_5
-.LBB160_1:
+	beq r1, r0, .LBB163_5
+.LBB163_1:
 	lui r12, %hi(fio_ldone)
 	ldbu r1, r12+%lo(fio_ldone)
-	bne r1, r0, .LBB160_22
-.LBB160_2:
+	bne r1, r0, .LBB163_22
+.LBB163_2:
 	jal r31, fio_list_tok
 	addi r3, r0, 2
-	beq r1, r3, .LBB160_22
-.LBB160_3:
+	beq r1, r3, .LBB163_22
+.LBB163_3:
 	addi r3, r0, 1
-	bne r1, r3, .LBB160_12
-.LBB160_4:
+	bne r1, r3, .LBB163_12
+.LBB163_4:
 	stb r12+%lo(fio_ldone), r3
-	jal r0, .LBB160_22
-.LBB160_5:
+	jal r0, .LBB163_22
+.LBB163_5:
 	lui r1, %hi(fio_eor)
 	ldbu r3, r1+%lo(fio_eor)
 	lui r13, %hi(fio_rep)
 	add r1, r0, r0
-	bne r3, r0, .LBB160_9
-.LBB160_6:
+	bne r3, r0, .LBB163_9
+.LBB163_6:
 	lui r3, %hi(fio_desc)
 	ldw r1, r3+%lo(fio_desc)
-	beq r1, r0, .LBB160_8
-.LBB160_7:
+	beq r1, r0, .LBB163_8
+.LBB163_7:
 	ldw r4, r13+%lo(fio_rep)
-	bgt r4, r0, .LBB160_9
-.LBB160_8:
+	bgt r4, r0, .LBB163_9
+.LBB163_8:
 	stw r3+%lo(fio_desc), r0
 	jal r31, fio_next_desc
-.LBB160_9:
+.LBB163_9:
 	addi r3, r1, -65
 	addi r4, r0, 25
-	bgtu r3, r4, .LBB160_16
-.LBB160_10:
+	bgtu r3, r4, .LBB163_16
+.LBB163_10:
 	addi r4, r0, 1
 	sll r4, r4, r3
 	lui r5, 8196
 	addi r5, r5, 2
 	and r5, r4, r5
-	beq r5, r0, .LBB160_13
-.LBB160_11:
+	beq r5, r0, .LBB163_13
+.LBB163_11:
 	addi r3, r0, 79
 	seq r4, r1, r3
 	addi r3, r0, 66
@@ -11117,15 +11154,15 @@ fio_xrd_d:                              # @fio_xrd_d
 	add r3, r11, r0
 	add r5, r12, r0
 	jal r31, memcpy
-	jal r0, .LBB160_18
-.LBB160_12:
+	jal r0, .LBB163_18
+.LBB163_12:
 	jal r31, fio_list_real
 	stw r11+4, r2
 	stw r11+0, r1
-	jal r0, .LBB160_22
-.LBB160_13:
-	bne r3, r0, .LBB160_15
-.LBB160_14:
+	jal r0, .LBB163_22
+.LBB163_13:
+	bne r3, r0, .LBB163_15
+.LBB163_14:
 	addi r4, r0, 8
 	add r3, r11, r0
 	ldw r13, sp+16
@@ -11134,12 +11171,12 @@ fio_xrd_d:                              # @fio_xrd_d
 	ldw lr, sp+0
 	addi sp, sp, 28
 	jal r0, fio_xrd_s
-.LBB160_15:
+.LBB163_15:
 	andi r3, r4, 2304
-	bne r3, r0, .LBB160_23
-.LBB160_16:
-	beq r1, r0, .LBB160_22
-.LBB160_17:
+	bne r3, r0, .LBB163_23
+.LBB163_16:
+	beq r1, r0, .LBB163_22
+.LBB163_17:
 	lui r1, %hi(fio_w)
 	ldw r3, r1+%lo(fio_w)
 	lui r1, %hi(fio_d)
@@ -11147,27 +11184,27 @@ fio_xrd_d:                              # @fio_xrd_d
 	jal r31, fio_in_real
 	stw r11+4, r2
 	stw r11+0, r1
-.LBB160_18:
+.LBB163_18:
 	ldw r1, r13+%lo(fio_rep)
 	addi r3, r0, 1
-	blt r1, r3, .LBB160_20
-.LBB160_19:
+	blt r1, r3, .LBB163_20
+.LBB163_19:
 	addi r1, r1, -1
 	stw r13+%lo(fio_rep), r1
-.LBB160_20:
+.LBB163_20:
 	ldw r1, r13+%lo(fio_rep)
-	bne r1, r0, .LBB160_22
-.LBB160_21:
+	bne r1, r0, .LBB163_22
+.LBB163_21:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-.LBB160_22:
+.LBB163_22:
 	ldw r13, sp+16
 	ldw r12, sp+20
 	ldw r11, sp+24
 	ldw lr, sp+0
 	addi sp, sp, 28
 	jalr r0, r31, 0
-.LBB160_23:
+.LBB163_23:
 	stb sp+12, r1
 	addi r6, sp, 12
 	addi r3, r6, 1
@@ -11175,8 +11212,8 @@ fio_xrd_d:                              # @fio_xrd_d
 	lui r3, %hi(fio_reading)
 	ldbu r3, r3+%lo(fio_reading)
 	addi r4, r0, 256
-	blt r1, r4, .LBB160_25
-.LBB160_24:
+	blt r1, r4, .LBB163_25
+.LBB163_24:
 	addi r4, r0, 339
 	seq r1, r1, r4
 	slli r1, r1, 2
@@ -11184,7 +11221,7 @@ fio_xrd_d:                              # @fio_xrd_d
 	addi r4, r4, %lo(fio_no_match.esn)
 	add r1, r1, r4
 	ldw r6, r1+0
-.LBB160_25:
+.LBB163_25:
 	lui r1, %hi(.L.str.42)
 	addi r1, r1, %lo(.L.str.42)
 	lui r4, %hi(.L.str.41)
@@ -11200,8 +11237,8 @@ fio_xrd_d:                              # @fio_xrd_d
 	addi r7, r7, %lo(.L.str.110)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end160:
-	.size	fio_xrd_d, .Lfunc_end160-fio_xrd_d
+.Lfunc_end163:
+	.size	fio_xrd_d, .Lfunc_end163-fio_xrd_d
                                         # -- End function
 	.globl	f77_rd_r                        # -- Begin function f77_rd_r
 	.p2align	2
@@ -11210,45 +11247,45 @@ f77_rd_r:                               # @f77_rd_r
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB161_8
-.LBB161_1:
+	bne r1, r0, .LBB164_8
+.LBB164_1:
 	addi sp, sp, -12
 	stw sp+0, lr
 	stw sp+8, r11
 	stw sp+4, r12
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB161_6
-.LBB161_2:
+	beq r1, r0, .LBB164_6
+.LBB164_2:
 	lui r12, %hi(fio_in_guard)
 	ldbu r1, r12+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB161_6
-.LBB161_3:
+	bne r1, r0, .LBB164_6
+.LBB164_3:
 	add r11, r3, r0
 	addi r1, r0, 1
 	stb r12+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB161_5
-.LBB161_4:
+	bne r1, r0, .LBB164_5
+.LBB164_4:
 	add r3, r11, r0
 	jal r31, fio_xrd_r
-.LBB161_5:
+.LBB164_5:
 	stb r12+%lo(fio_in_guard), r0
-	jal r0, .LBB161_7
-.LBB161_6:
+	jal r0, .LBB164_7
+.LBB164_6:
 	jal r31, fio_xrd_r
-.LBB161_7:
+.LBB164_7:
 	ldw r12, sp+4
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
-.LBB161_8:
+.LBB164_8:
 	jalr r0, r31, 0
-.Lfunc_end161:
-	.size	f77_rd_r, .Lfunc_end161-f77_rd_r
+.Lfunc_end164:
+	.size	f77_rd_r, .Lfunc_end164-f77_rd_r
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xrd_r
 	.type	fio_xrd_r,@function
@@ -11267,47 +11304,47 @@ fio_xrd_r:                              # @fio_xrd_r
 	stb r13+%lo(fio_rd_single), r14
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB162_5
-.LBB162_1:
+	beq r1, r0, .LBB165_5
+.LBB165_1:
 	lui r12, %hi(fio_ldone)
 	ldbu r1, r12+%lo(fio_ldone)
-	bne r1, r0, .LBB162_20
-.LBB162_2:
+	bne r1, r0, .LBB165_20
+.LBB165_2:
 	jal r31, fio_list_tok
 	addi r3, r0, 2
-	beq r1, r3, .LBB162_20
-.LBB162_3:
-	bne r1, r14, .LBB162_15
-.LBB162_4:
+	beq r1, r3, .LBB165_20
+.LBB165_3:
+	bne r1, r14, .LBB165_15
+.LBB165_4:
 	stb r12+%lo(fio_ldone), r14
-	jal r0, .LBB162_20
-.LBB162_5:
+	jal r0, .LBB165_20
+.LBB165_5:
 	lui r1, %hi(fio_eor)
 	ldbu r3, r1+%lo(fio_eor)
 	lui r15, %hi(fio_rep)
 	add r1, r0, r0
-	bne r3, r0, .LBB162_9
-.LBB162_6:
+	bne r3, r0, .LBB165_9
+.LBB165_6:
 	lui r3, %hi(fio_desc)
 	ldw r1, r3+%lo(fio_desc)
-	beq r1, r0, .LBB162_8
-.LBB162_7:
+	beq r1, r0, .LBB165_8
+.LBB165_7:
 	ldw r4, r15+%lo(fio_rep)
-	bgt r4, r0, .LBB162_9
-.LBB162_8:
+	bgt r4, r0, .LBB165_9
+.LBB165_8:
 	stw r3+%lo(fio_desc), r0
 	jal r31, fio_next_desc
-.LBB162_9:
+.LBB165_9:
 	addi r3, r1, -65
 	addi r4, r0, 25
-	bgtu r3, r4, .LBB162_19
-.LBB162_10:
+	bgtu r3, r4, .LBB165_19
+.LBB165_10:
 	sll r4, r14, r3
 	lui r5, 8196
 	addi r5, r5, 2
 	and r5, r4, r5
-	beq r5, r0, .LBB162_16
-.LBB162_11:
+	beq r5, r0, .LBB165_16
+.LBB165_11:
 	addi r3, r0, 79
 	seq r4, r1, r3
 	addi r3, r0, 66
@@ -11330,37 +11367,37 @@ fio_xrd_r:                              # @fio_xrd_r
 	add r5, r12, r0
 	jal r31, memcpy
 	ldw r1, r15+%lo(fio_rep)
-	blt r1, r14, .LBB162_13
-.LBB162_12:
+	blt r1, r14, .LBB165_13
+.LBB165_12:
 	addi r1, r1, -1
 	stw r15+%lo(fio_rep), r1
-.LBB162_13:
+.LBB165_13:
 	ldw r1, r15+%lo(fio_rep)
-	bne r1, r0, .LBB162_20
-.LBB162_14:
+	bne r1, r0, .LBB165_20
+.LBB165_14:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-	jal r0, .LBB162_20
-.LBB162_15:
+	jal r0, .LBB165_20
+.LBB165_15:
 	jal r31, fio_list_real
 	add r4, r1, r0
 	add r5, r2, r0
 	fcvt.s.d r1, r4
 	stw r11+0, r1
-	jal r0, .LBB162_20
-.LBB162_16:
-	bne r3, r0, .LBB162_18
-.LBB162_17:
+	jal r0, .LBB165_20
+.LBB165_16:
+	bne r3, r0, .LBB165_18
+.LBB165_17:
 	addi r4, r0, 4
 	add r3, r11, r0
 	jal r31, fio_xrd_s
-	jal r0, .LBB162_20
-.LBB162_18:
+	jal r0, .LBB165_20
+.LBB165_18:
 	andi r3, r4, 2304
-	bne r3, r0, .LBB162_22
-.LBB162_19:
-	bne r1, r0, .LBB162_21
-.LBB162_20:
+	bne r3, r0, .LBB165_22
+.LBB165_19:
+	bne r1, r0, .LBB165_21
+.LBB165_20:
 	stb r13+%lo(fio_rd_single), r0
 	ldw r15, sp+12
 	ldw r14, sp+16
@@ -11370,7 +11407,7 @@ fio_xrd_r:                              # @fio_xrd_r
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.LBB162_21:
+.LBB165_21:
 	lui r1, %hi(fio_w)
 	ldw r3, r1+%lo(fio_w)
 	lui r1, %hi(fio_d)
@@ -11381,9 +11418,9 @@ fio_xrd_r:                              # @fio_xrd_r
 	fcvt.s.d r1, r4
 	stw r11+0, r1
 	ldw r1, r15+%lo(fio_rep)
-	bge r1, r14, .LBB162_12
-	jal r0, .LBB162_13
-.LBB162_22:
+	bge r1, r14, .LBB165_12
+	jal r0, .LBB165_13
+.LBB165_22:
 	stb sp+8, r1
 	addi r6, sp, 8
 	addi r3, r6, 1
@@ -11391,8 +11428,8 @@ fio_xrd_r:                              # @fio_xrd_r
 	lui r3, %hi(fio_reading)
 	ldbu r3, r3+%lo(fio_reading)
 	addi r4, r0, 256
-	blt r1, r4, .LBB162_24
-.LBB162_23:
+	blt r1, r4, .LBB165_24
+.LBB165_23:
 	addi r4, r0, 339
 	seq r1, r1, r4
 	slli r1, r1, 2
@@ -11400,7 +11437,7 @@ fio_xrd_r:                              # @fio_xrd_r
 	addi r4, r4, %lo(fio_no_match.esn)
 	add r1, r1, r4
 	ldw r6, r1+0
-.LBB162_24:
+.LBB165_24:
 	lui r1, %hi(.L.str.42)
 	addi r1, r1, %lo(.L.str.42)
 	lui r4, %hi(.L.str.41)
@@ -11416,8 +11453,8 @@ fio_xrd_r:                              # @fio_xrd_r
 	addi r7, r7, %lo(.L.str.110)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end162:
-	.size	fio_xrd_r, .Lfunc_end162-fio_xrd_r
+.Lfunc_end165:
+	.size	fio_xrd_r, .Lfunc_end165-fio_xrd_r
                                         # -- End function
 	.globl	f77_rd_s                        # -- Begin function f77_rd_s
 	.p2align	2
@@ -11426,8 +11463,8 @@ f77_rd_s:                               # @f77_rd_s
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB163_8
-.LBB163_1:
+	bne r1, r0, .LBB166_8
+.LBB166_1:
 	addi sp, sp, -16
 	stw sp+0, lr
 	stw sp+12, r11
@@ -11435,13 +11472,13 @@ f77_rd_s:                               # @f77_rd_s
 	stw sp+4, r13
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB163_6
-.LBB163_2:
+	beq r1, r0, .LBB166_6
+.LBB166_2:
 	lui r13, %hi(fio_in_guard)
 	ldbu r1, r13+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB163_6
-.LBB163_3:
+	bne r1, r0, .LBB166_6
+.LBB166_3:
 	add r12, r3, r0
 	add r11, r4, r0
 	addi r1, r0, 1
@@ -11449,26 +11486,26 @@ f77_rd_s:                               # @f77_rd_s
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB163_5
-.LBB163_4:
+	bne r1, r0, .LBB166_5
+.LBB166_4:
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, fio_xrd_s
-.LBB163_5:
+.LBB166_5:
 	stb r13+%lo(fio_in_guard), r0
-	jal r0, .LBB163_7
-.LBB163_6:
+	jal r0, .LBB166_7
+.LBB166_6:
 	jal r31, fio_xrd_s
-.LBB163_7:
+.LBB166_7:
 	ldw r13, sp+4
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
-.LBB163_8:
+.LBB166_8:
 	jalr r0, r31, 0
-.Lfunc_end163:
-	.size	f77_rd_s, .Lfunc_end163-f77_rd_s
+.Lfunc_end166:
+	.size	f77_rd_s, .Lfunc_end166-f77_rd_s
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xrd_s
 	.type	fio_xrd_s,@function
@@ -11484,46 +11521,46 @@ fio_xrd_s:                              # @fio_xrd_s
 	add r11, r3, r0
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB164_5
-.LBB164_1:
+	beq r1, r0, .LBB167_5
+.LBB167_1:
 	lui r13, %hi(fio_ldone)
 	ldbu r1, r13+%lo(fio_ldone)
-	bne r1, r0, .LBB164_37
-.LBB164_2:
+	bne r1, r0, .LBB167_37
+.LBB167_2:
 	jal r31, fio_list_tok
 	addi r3, r0, 2
-	beq r1, r3, .LBB164_37
-.LBB164_3:
+	beq r1, r3, .LBB167_37
+.LBB167_3:
 	addi r14, r0, 1
-	bne r1, r14, .LBB164_32
-.LBB164_4:
+	bne r1, r14, .LBB167_32
+.LBB167_4:
 	stb r13+%lo(fio_ldone), r14
-	jal r0, .LBB164_37
-.LBB164_5:
+	jal r0, .LBB167_37
+.LBB167_5:
 	lui r14, %hi(fio_eor)
 	ldbu r3, r14+%lo(fio_eor)
 	lui r13, %hi(fio_rep)
 	add r1, r0, r0
-	bne r3, r0, .LBB164_9
-.LBB164_6:
+	bne r3, r0, .LBB167_9
+.LBB167_6:
 	lui r3, %hi(fio_desc)
 	ldw r1, r3+%lo(fio_desc)
-	beq r1, r0, .LBB164_8
-.LBB164_7:
+	beq r1, r0, .LBB167_8
+.LBB167_7:
 	ldw r4, r13+%lo(fio_rep)
-	bgt r4, r0, .LBB164_9
-.LBB164_8:
+	bgt r4, r0, .LBB167_9
+.LBB167_8:
 	stw r3+%lo(fio_desc), r0
 	jal r31, fio_next_desc
-.LBB164_9:
-	beq r1, r0, .LBB164_37
-.LBB164_10:
+.LBB167_9:
+	beq r1, r0, .LBB167_37
+.LBB167_10:
 	addi r3, r0, 65
-	beq r1, r3, .LBB164_12
-.LBB164_11:
+	beq r1, r3, .LBB167_12
+.LBB167_11:
 	addi r3, r0, 71
-	bne r1, r3, .LBB164_38
-.LBB164_12:
+	bne r1, r3, .LBB167_38
+.LBB167_12:
 	lui r1, %hi(fio_w)
 	ldw r1, r1+%lo(fio_w)
 	addi r4, r0, 0
@@ -11534,10 +11571,10 @@ fio_xrd_s:                              # @fio_xrd_s
 	xor r1, r12, r1
 	lui r3, %hi(fio_rpos)
 	addi r5, r0, 1
-	bge r1, r12, .LBB164_19
-.LBB164_13:
-	blt r12, r5, .LBB164_24
-.LBB164_14:
+	bge r1, r12, .LBB167_19
+.LBB167_13:
+	blt r12, r5, .LBB167_24
+.LBB167_14:
 	ldw r5, r3+%lo(fio_rpos)
 	lui r6, %hi(fio_rlen)
 	ldw r6, r6+%lo(fio_rlen)
@@ -11546,26 +11583,26 @@ fio_xrd_s:                              # @fio_xrd_s
 	add r7, r7, r5
 	addi r8, r0, 32
 	add r9, r0, r0
-	jal r0, .LBB164_16
-.LBB164_15:
+	jal r0, .LBB167_16
+.LBB167_15:
 	add lr, r11, r9
 	stb lr+0, r10
 	addi r9, r9, 1
-	beq r12, r9, .LBB164_24
-.LBB164_16:
+	beq r12, r9, .LBB167_24
+.LBB167_16:
 	add r10, r8, r0
-	bge r9, r1, .LBB164_15
-.LBB164_17:
+	bge r9, r1, .LBB167_15
+.LBB167_17:
 	add lr, r5, r9
 	add r10, r8, r0
-	bge lr, r6, .LBB164_15
-.LBB164_18:
+	bge lr, r6, .LBB167_15
+.LBB167_18:
 	add r10, r7, r9
 	ldbu r10, r10+0
-	jal r0, .LBB164_15
-.LBB164_19:
-	blt r12, r5, .LBB164_24
-.LBB164_20:
+	jal r0, .LBB167_15
+.LBB167_19:
+	blt r12, r5, .LBB167_24
+.LBB167_20:
 	ldw r6, r3+%lo(fio_rpos)
 	lui r5, %hi(fio_rlen)
 	ldw r5, r5+%lo(fio_rlen)
@@ -11575,32 +11612,32 @@ fio_xrd_s:                              # @fio_xrd_s
 	add r6, r1, r6
 	add r7, r7, r6
 	addi r8, r0, 32
-	jal r0, .LBB164_22
-.LBB164_21:
+	jal r0, .LBB167_22
+.LBB167_21:
 	stb r11+0, r10
 	addi r10, r9, 1
 	sltu lr, r10, r9
 	addi r11, r11, 1
 	add r9, r10, r0
-	bne lr, r0, .LBB164_24
-.LBB164_22:
+	bne lr, r0, .LBB167_24
+.LBB167_22:
 	add lr, r6, r9
 	add r10, r8, r0
-	bge lr, r5, .LBB164_21
-.LBB164_23:
+	bge lr, r5, .LBB167_21
+.LBB167_23:
 	add r10, r7, r9
 	ldbu r10, r10+0
-	jal r0, .LBB164_21
-.LBB164_24:
+	jal r0, .LBB167_21
+.LBB167_24:
 	lui r5, %hi(fio_noadv)
 	ldw r5, r5+%lo(fio_noadv)
-	beq r5, r0, .LBB164_28
-.LBB164_25:
+	beq r5, r0, .LBB167_28
+.LBB167_25:
 	lui r5, %hi(fio_reading)
 	ldbu r5, r5+%lo(fio_reading)
 	andi r5, r5, 1
-	beq r5, r0, .LBB164_28
-.LBB164_26:
+	beq r5, r0, .LBB167_28
+.LBB167_26:
 	lui r5, %hi(fio_rlen)
 	ldw r5, r5+%lo(fio_rlen)
 	ldw r6, r3+%lo(fio_rpos)
@@ -11617,50 +11654,50 @@ fio_xrd_s:                              # @fio_xrd_s
 	ldw r7, r6+%lo(fio_size)
 	add r5, r5, r7
 	stw r6+%lo(fio_size), r5
-	ble r1, r4, .LBB164_28
-.LBB164_27:
+	ble r1, r4, .LBB167_28
+.LBB167_27:
 	addi r4, r0, 1
 	stb r14+%lo(fio_eor), r4
-.LBB164_28:
+.LBB167_28:
 	ldw r4, r3+%lo(fio_rpos)
 	add r1, r4, r1
 	stw r3+%lo(fio_rpos), r1
 	ldw r1, r13+%lo(fio_rep)
 	addi r3, r0, 1
-	blt r1, r3, .LBB164_30
-.LBB164_29:
+	blt r1, r3, .LBB167_30
+.LBB167_29:
 	addi r1, r1, -1
 	stw r13+%lo(fio_rep), r1
-.LBB164_30:
+.LBB167_30:
 	ldw r1, r13+%lo(fio_rep)
-	bne r1, r0, .LBB164_37
-.LBB164_31:
+	bne r1, r0, .LBB167_37
+.LBB167_31:
 	lui r1, %hi(fio_desc)
 	stw r1+%lo(fio_desc), r0
-	jal r0, .LBB164_37
-.LBB164_32:
+	jal r0, .LBB167_37
+.LBB167_32:
 	lui r13, %hi(fio_ltok)
 	ldw r3, r13+%lo(fio_ltok)
 	jal r31, strlen
-	blt r12, r14, .LBB164_37
-.LBB164_33:
+	blt r12, r14, .LBB167_37
+.LBB167_33:
 	ldw r3, r13+%lo(fio_ltok)
 	addi r4, r0, 32
 	add r5, r0, r0
-	jal r0, .LBB164_35
-.LBB164_34:
+	jal r0, .LBB167_35
+.LBB167_34:
 	add r7, r11, r5
 	stb r7+0, r6
 	addi r5, r5, 1
-	beq r12, r5, .LBB164_37
-.LBB164_35:
+	beq r12, r5, .LBB167_37
+.LBB167_35:
 	add r6, r4, r0
-	bge r5, r1, .LBB164_34
-.LBB164_36:
+	bge r5, r1, .LBB167_34
+.LBB167_36:
 	add r6, r3, r5
 	ldbu r6, r6+0
-	jal r0, .LBB164_34
-.LBB164_37:
+	jal r0, .LBB167_34
+.LBB167_37:
 	ldw r14, sp+8
 	ldw r13, sp+12
 	ldw r12, sp+16
@@ -11668,7 +11705,7 @@ fio_xrd_s:                              # @fio_xrd_s
 	ldw lr, sp+0
 	addi sp, sp, 24
 	jalr r0, r31, 0
-.LBB164_38:
+.LBB167_38:
 	stb sp+4, r1
 	addi r6, sp, 4
 	addi r3, r6, 1
@@ -11676,8 +11713,8 @@ fio_xrd_s:                              # @fio_xrd_s
 	lui r3, %hi(fio_reading)
 	ldbu r3, r3+%lo(fio_reading)
 	addi r4, r0, 256
-	blt r1, r4, .LBB164_40
-.LBB164_39:
+	blt r1, r4, .LBB167_40
+.LBB167_39:
 	addi r4, r0, 339
 	seq r1, r1, r4
 	slli r1, r1, 2
@@ -11685,7 +11722,7 @@ fio_xrd_s:                              # @fio_xrd_s
 	addi r4, r4, %lo(fio_no_match.esn)
 	add r1, r1, r4
 	ldw r6, r1+0
-.LBB164_40:
+.LBB167_40:
 	lui r1, %hi(.L.str.42)
 	addi r1, r1, %lo(.L.str.42)
 	lui r4, %hi(.L.str.41)
@@ -11701,8 +11738,8 @@ fio_xrd_s:                              # @fio_xrd_s
 	addi r7, r7, %lo(.L.str.129)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end164:
-	.size	fio_xrd_s, .Lfunc_end164-fio_xrd_s
+.Lfunc_end167:
+	.size	fio_xrd_s, .Lfunc_end167-fio_xrd_s
                                         # -- End function
 	.globl	f77_rd_c                        # -- Begin function f77_rd_c
 	.p2align	2
@@ -11711,8 +11748,8 @@ f77_rd_c:                               # @f77_rd_c
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB165_20
-.LBB165_1:
+	bne r1, r0, .LBB168_20
+.LBB168_1:
 	addi sp, sp, -40
 	stw sp+0, lr
 	stw sp+36, r11
@@ -11722,75 +11759,75 @@ f77_rd_c:                               # @f77_rd_c
 	stw sp+20, r15
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB165_9
-.LBB165_2:
+	beq r1, r0, .LBB168_9
+.LBB168_2:
 	lui r12, %hi(fio_in_guard)
 	addi r12, r12, %lo(fio_in_guard)
 	ldbu r1, r12+0
 	andi r1, r1, 1
-	bne r1, r0, .LBB165_9
-.LBB165_3:
+	bne r1, r0, .LBB168_9
+.LBB168_3:
 	add r11, r3, r0
 	addi r14, r0, 1
 	stb r12+0, r14
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB165_19
-.LBB165_4:
+	bne r1, r0, .LBB168_19
+.LBB168_4:
 	lui r13, %hi(fio_rd_single)
 	stb r13+%lo(fio_rd_single), r14
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB165_15
-.LBB165_5:
+	beq r1, r0, .LBB168_15
+.LBB168_5:
 	lui r15, %hi(fio_ldone)
 	ldbu r1, r15+%lo(fio_ldone)
-	bne r1, r0, .LBB165_18
-.LBB165_6:
+	bne r1, r0, .LBB168_18
+.LBB168_6:
 	jal r31, fio_list_tok
 	addi r3, r0, 2
-	beq r1, r3, .LBB165_18
-.LBB165_7:
-	bne r1, r14, .LBB165_17
-.LBB165_8:
+	beq r1, r3, .LBB168_18
+.LBB168_7:
+	bne r1, r14, .LBB168_17
+.LBB168_8:
 	stb r15+%lo(fio_ldone), r14
-	jal r0, .LBB165_18
-.LBB165_9:
+	jal r0, .LBB168_18
+.LBB168_9:
 	lui r12, %hi(fio_rd_single)
 	addi r12, r12, %lo(fio_rd_single)
 	addi r11, r0, 1
 	stb r12+0, r11
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB165_14
-.LBB165_10:
+	beq r1, r0, .LBB168_14
+.LBB168_10:
 	lui r13, %hi(fio_ldone)
 	ldbu r1, r13+%lo(fio_ldone)
-	bne r1, r0, .LBB165_19
-.LBB165_11:
+	bne r1, r0, .LBB168_19
+.LBB168_11:
 	add r14, r3, r0
 	jal r31, fio_list_tok
 	addi r3, r0, 2
-	beq r1, r3, .LBB165_19
-.LBB165_12:
-	bne r1, r11, .LBB165_16
-.LBB165_13:
+	beq r1, r3, .LBB168_19
+.LBB168_12:
+	bne r1, r11, .LBB168_16
+.LBB168_13:
 	stb r13+%lo(fio_ldone), r11
-	jal r0, .LBB165_19
-.LBB165_14:
+	jal r0, .LBB168_19
+.LBB168_14:
 	add r11, r3, r0
 	jal r31, fio_xrd_r
 	addi r3, r11, 4
 	jal r31, fio_xrd_r
-	jal r0, .LBB165_19
-.LBB165_15:
+	jal r0, .LBB168_19
+.LBB168_15:
 	add r3, r11, r0
 	jal r31, fio_xrd_r
 	addi r3, r11, 4
 	jal r31, fio_xrd_r
-	jal r0, .LBB165_18
-.LBB165_16:
+	jal r0, .LBB168_18
+.LBB168_16:
 	addi r3, sp, 12
 	addi r4, sp, 4
 	jal r31, fio_list_cplx_in
@@ -11806,8 +11843,8 @@ f77_rd_c:                               # @f77_rd_c
 	add r5, r1, r0
 	fcvt.s.d r1, r4
 	stw r14+4, r1
-	jal r0, .LBB165_19
-.LBB165_17:
+	jal r0, .LBB168_19
+.LBB168_17:
 	addi r3, sp, 12
 	addi r4, sp, 4
 	jal r31, fio_list_cplx_in
@@ -11823,9 +11860,9 @@ f77_rd_c:                               # @f77_rd_c
 	add r5, r1, r0
 	fcvt.s.d r1, r4
 	stw r11+4, r1
-.LBB165_18:
+.LBB168_18:
 	stb r13+%lo(fio_rd_single), r0
-.LBB165_19:
+.LBB168_19:
 	stb r12+0, r0
 	ldw r15, sp+20
 	ldw r14, sp+24
@@ -11834,10 +11871,10 @@ f77_rd_c:                               # @f77_rd_c
 	ldw r11, sp+36
 	ldw lr, sp+0
 	addi sp, sp, 40
-.LBB165_20:
+.LBB168_20:
 	jalr r0, r31, 0
-.Lfunc_end165:
-	.size	f77_rd_c, .Lfunc_end165-f77_rd_c
+.Lfunc_end168:
+	.size	f77_rd_c, .Lfunc_end168-f77_rd_c
                                         # -- End function
 	.globl	f77_rd_z                        # -- Begin function f77_rd_z
 	.p2align	2
@@ -11846,8 +11883,8 @@ f77_rd_z:                               # @f77_rd_z
 # %bb.0:
 	lui r1, %hi(fio_stat)
 	ldw r1, r1+%lo(fio_stat)
-	bne r1, r0, .LBB166_19
-.LBB166_1:
+	bne r1, r0, .LBB169_19
+.LBB169_1:
 	addi sp, sp, -36
 	stw sp+0, lr
 	stw sp+32, r11
@@ -11856,73 +11893,73 @@ f77_rd_z:                               # @f77_rd_z
 	stw sp+20, r14
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
-	beq r1, r0, .LBB166_5
-.LBB166_2:
+	beq r1, r0, .LBB169_5
+.LBB169_2:
 	lui r12, %hi(fio_in_guard)
 	ldbu r1, r12+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB166_5
-.LBB166_3:
+	bne r1, r0, .LBB169_5
+.LBB169_3:
 	add r11, r3, r0
 	addi r13, r0, 1
 	stb r12+%lo(fio_in_guard), r13
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	beq r1, r0, .LBB166_11
-.LBB166_4:
+	beq r1, r0, .LBB169_11
+.LBB169_4:
 	stb r12+%lo(fio_in_guard), r0
-	jal r0, .LBB166_18
-.LBB166_5:
+	jal r0, .LBB169_18
+.LBB169_5:
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB166_10
-.LBB166_6:
+	beq r1, r0, .LBB169_10
+.LBB169_6:
 	lui r11, %hi(fio_ldone)
 	ldbu r1, r11+%lo(fio_ldone)
-	bne r1, r0, .LBB166_18
-.LBB166_7:
+	bne r1, r0, .LBB169_18
+.LBB169_7:
 	add r12, r3, r0
 	jal r31, fio_list_tok
 	addi r3, r0, 2
-	beq r1, r3, .LBB166_18
-.LBB166_8:
+	beq r1, r3, .LBB169_18
+.LBB169_8:
 	add r3, r1, r0
 	addi r1, r0, 1
-	bne r3, r1, .LBB166_17
-.LBB166_9:
+	bne r3, r1, .LBB169_17
+.LBB169_9:
 	stb r11+%lo(fio_ldone), r1
-	jal r0, .LBB166_18
-.LBB166_10:
+	jal r0, .LBB169_18
+.LBB169_10:
 	add r11, r3, r0
 	jal r31, fio_xrd_d
 	addi r3, r11, 8
 	jal r31, fio_xrd_d
-	jal r0, .LBB166_18
-.LBB166_11:
+	jal r0, .LBB169_18
+.LBB169_11:
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	beq r1, r0, .LBB166_16
-.LBB166_12:
+	beq r1, r0, .LBB169_16
+.LBB169_12:
 	lui r14, %hi(fio_ldone)
 	ldbu r1, r14+%lo(fio_ldone)
-	bne r1, r0, .LBB166_4
-.LBB166_13:
+	bne r1, r0, .LBB169_4
+.LBB169_13:
 	jal r31, fio_list_tok
 	addi r3, r0, 2
-	beq r1, r3, .LBB166_4
-.LBB166_14:
-	bne r1, r13, .LBB166_20
-.LBB166_15:
+	beq r1, r3, .LBB169_4
+.LBB169_14:
+	bne r1, r13, .LBB169_20
+.LBB169_15:
 	stb r14+%lo(fio_ldone), r13
-	jal r0, .LBB166_4
-.LBB166_16:
+	jal r0, .LBB169_4
+.LBB169_16:
 	add r3, r11, r0
 	jal r31, fio_xrd_d
 	addi r3, r11, 8
 	jal r31, fio_xrd_d
-	jal r0, .LBB166_4
-.LBB166_17:
+	jal r0, .LBB169_4
+.LBB169_17:
 	addi r3, sp, 12
 	addi r4, sp, 4
 	jal r31, fio_list_cplx_in
@@ -11934,16 +11971,16 @@ f77_rd_z:                               # @f77_rd_z
 	ldw r3, sp+4
 	stw r12+12, r1
 	stw r12+8, r3
-.LBB166_18:
+.LBB169_18:
 	ldw r14, sp+20
 	ldw r13, sp+24
 	ldw r12, sp+28
 	ldw r11, sp+32
 	ldw lr, sp+0
 	addi sp, sp, 36
-.LBB166_19:
+.LBB169_19:
 	jalr r0, r31, 0
-.LBB166_20:
+.LBB169_20:
 	addi r3, sp, 12
 	addi r4, sp, 4
 	jal r31, fio_list_cplx_in
@@ -11955,9 +11992,9 @@ f77_rd_z:                               # @f77_rd_z
 	ldw r3, sp+4
 	stw r11+12, r1
 	stw r11+8, r3
-	jal r0, .LBB166_4
-.Lfunc_end166:
-	.size	f77_rd_z, .Lfunc_end166-f77_rd_z
+	jal r0, .LBB169_4
+.Lfunc_end169:
+	.size	f77_rd_z, .Lfunc_end169-f77_rd_z
                                         # -- End function
 	.globl	f77_wr_end                      # -- Begin function f77_wr_end
 	.p2align	2
@@ -11981,42 +12018,42 @@ f77_wr_end:                             # @f77_wr_end
 	lui r14, %hi(fio_ibuf)
 	lui r12, %hi(fio_open_rec)
 	lui r13, %hi(fio_draining)
-	bne r1, r0, .LBB167_15
-.LBB167_1:
+	bne r1, r0, .LBB170_15
+.LBB170_1:
 	ldw r1, r16+%lo(fio_flags)
-	beq r1, r0, .LBB167_10
-.LBB167_2:
+	beq r1, r0, .LBB170_10
+.LBB170_2:
 	lui r17, %hi(fio_in_guard)
 	ldbu r1, r17+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB167_10
-.LBB167_3:
+	bne r1, r0, .LBB170_10
+.LBB170_3:
 	addi r18, r0, 1
 	stb r17+%lo(fio_in_guard), r18
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB167_9
-.LBB167_4:
+	bne r1, r0, .LBB170_9
+.LBB170_4:
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	bne r1, r0, .LBB167_8
-.LBB167_5:
+	bne r1, r0, .LBB170_8
+.LBB170_5:
 	lui r1, %hi(fio_desc)
 	ldw r4, r1+%lo(fio_desc)
 	lui r3, %hi(fio_rep)
-	beq r4, r0, .LBB167_7
-.LBB167_6:
+	beq r4, r0, .LBB170_7
+.LBB170_6:
 	ldw r4, r3+%lo(fio_rep)
-	bgt r4, r0, .LBB167_8
-.LBB167_7:
+	bgt r4, r0, .LBB170_8
+.LBB170_7:
 	stb r13+%lo(fio_draining), r18
 	add r18, r0, r0
 	stw r1+%lo(fio_desc), r0
 	stw r3+%lo(fio_rep), r0
 	jal r31, fio_next_desc
 	stb r13+%lo(fio_draining), r18
-.LBB167_8:
+.LBB170_8:
 	ldw r1, r11+%lo(fio_noadv)
 	addi r3, r0, 0
 	sne r1, r1, r3
@@ -12029,22 +12066,22 @@ f77_wr_end:                             # @f77_wr_end
 	jal r31, fio_flush_line
 	stw r12+%lo(fio_open_rec), r18
 	stw r14+%lo(fio_ibuf), r18
-.LBB167_9:
+.LBB170_9:
 	stb r17+%lo(fio_in_guard), r0
-	jal r0, .LBB167_15
-.LBB167_10:
+	jal r0, .LBB170_15
+.LBB170_10:
 	lui r1, %hi(fio_listed)
 	ldw r1, r1+%lo(fio_listed)
-	bne r1, r0, .LBB167_14
-.LBB167_11:
+	bne r1, r0, .LBB170_14
+.LBB170_11:
 	lui r1, %hi(fio_desc)
 	ldw r4, r1+%lo(fio_desc)
 	lui r3, %hi(fio_rep)
-	beq r4, r0, .LBB167_13
-.LBB167_12:
+	beq r4, r0, .LBB170_13
+.LBB170_12:
 	ldw r4, r3+%lo(fio_rep)
-	bgt r4, r0, .LBB167_14
-.LBB167_13:
+	bgt r4, r0, .LBB170_14
+.LBB170_13:
 	addi r4, r0, 1
 	stb r13+%lo(fio_draining), r4
 	add r17, r0, r0
@@ -12052,7 +12089,7 @@ f77_wr_end:                             # @f77_wr_end
 	stw r3+%lo(fio_rep), r0
 	jal r31, fio_next_desc
 	stb r13+%lo(fio_draining), r17
-.LBB167_14:
+.LBB170_14:
 	ldw r1, r11+%lo(fio_noadv)
 	addi r3, r0, 0
 	sne r1, r1, r3
@@ -12065,7 +12102,7 @@ f77_wr_end:                             # @f77_wr_end
 	jal r31, fio_flush_line
 	stw r12+%lo(fio_open_rec), r17
 	stw r14+%lo(fio_ibuf), r17
-.LBB167_15:
+.LBB170_15:
 	ldw r1, r15+%lo(fio_stat)
 	stw r15+%lo(fio_stat), r0
 	stw r16+%lo(fio_flags), r0
@@ -12083,13 +12120,13 @@ f77_wr_end:                             # @f77_wr_end
 	stw r4+%lo(fio_rec_next), r0
 	lui r4, %hi(fio_rd_single)
 	stb r4+%lo(fio_rd_single), r0
-	beq r1, r0, .LBB167_17
-.LBB167_16:
+	beq r1, r0, .LBB170_17
+.LBB170_16:
 	lui r3, %hi(fio_col)
 	stw r3+%lo(fio_col), r0
 	lui r3, %hi(fio_len)
 	stw r3+%lo(fio_len), r0
-.LBB167_17:
+.LBB170_17:
 	ldw r18, sp+4
 	ldw r17, sp+8
 	ldw r16, sp+12
@@ -12101,8 +12138,8 @@ f77_wr_end:                             # @f77_wr_end
 	ldw lr, sp+0
 	addi sp, sp, 36
 	jalr r0, r31, 0
-.Lfunc_end167:
-	.size	f77_wr_end, .Lfunc_end167-f77_wr_end
+.Lfunc_end170:
+	.size	f77_wr_end, .Lfunc_end170-f77_wr_end
                                         # -- End function
 	.globl	f77_wu_end                      # -- Begin function f77_wu_end
 	.p2align	2
@@ -12117,30 +12154,30 @@ f77_wu_end:                             # @f77_wu_end
 	lui r11, %hi(fio_stat)
 	ldw r1, r11+%lo(fio_stat)
 	lui r12, %hi(fio_flags)
-	bne r1, r0, .LBB168_7
-.LBB168_1:
+	bne r1, r0, .LBB171_7
+.LBB171_1:
 	ldw r1, r12+%lo(fio_flags)
-	beq r1, r0, .LBB168_6
-.LBB168_2:
+	beq r1, r0, .LBB171_6
+.LBB171_2:
 	lui r13, %hi(fio_in_guard)
 	ldbu r1, r13+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB168_6
-.LBB168_3:
+	bne r1, r0, .LBB171_6
+.LBB171_3:
 	addi r1, r0, 1
 	stb r13+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB168_5
-.LBB168_4:
+	bne r1, r0, .LBB171_5
+.LBB171_4:
 	jal r31, fio_xwu_end
-.LBB168_5:
+.LBB171_5:
 	stb r13+%lo(fio_in_guard), r0
-	jal r0, .LBB168_7
-.LBB168_6:
+	jal r0, .LBB171_7
+.LBB171_6:
 	jal r31, fio_xwu_end
-.LBB168_7:
+.LBB171_7:
 	ldw r1, r11+%lo(fio_stat)
 	stw r11+%lo(fio_stat), r0
 	stw r12+%lo(fio_flags), r0
@@ -12162,21 +12199,21 @@ f77_wu_end:                             # @f77_wu_end
 	stw r4+%lo(fio_rec_next), r0
 	lui r4, %hi(fio_rd_single)
 	stb r4+%lo(fio_rd_single), r0
-	beq r1, r0, .LBB168_9
-.LBB168_8:
+	beq r1, r0, .LBB171_9
+.LBB171_8:
 	lui r3, %hi(fio_col)
 	stw r3+%lo(fio_col), r0
 	lui r3, %hi(fio_len)
 	stw r3+%lo(fio_len), r0
-.LBB168_9:
+.LBB171_9:
 	ldw r13, sp+4
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
 	jalr r0, r31, 0
-.Lfunc_end168:
-	.size	f77_wu_end, .Lfunc_end168-f77_wu_end
+.Lfunc_end171:
+	.size	f77_wu_end, .Lfunc_end171-f77_wu_end
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xwu_end
 	.type	fio_xwu_end,@function
@@ -12205,23 +12242,23 @@ fio_xwu_end:                            # @fio_xwu_end
 	ldw r1, r16+%lo(fio_unit)
 	addi r3, r1, -1
 	addi r17, r0, 98
-	bgtu r3, r17, .LBB169_5
-.LBB169_1:
+	bgtu r3, r17, .LBB172_5
+.LBB172_1:
 	slli r1, r1, 2
 	lui r3, %hi(fio_udirect)
 	addi r3, r3, %lo(fio_udirect)
 	add r3, r1, r3
 	ldw r3, r3+0
-	beq r3, r0, .LBB169_5
-.LBB169_2:
+	beq r3, r0, .LBB172_5
+.LBB172_2:
 	lui r3, %hi(fio_urecl)
 	addi r3, r3, %lo(fio_urecl)
 	add r1, r1, r3
 	ldw r12, r1+0
 	lui r13, %hi(fio_ulen)
 	ldw r1, r13+%lo(fio_ulen)
-	bgt r1, r12, .LBB169_8
-.LBB169_3:
+	bgt r1, r12, .LBB172_8
+.LBB172_3:
 	lui r1, %hi(fio_urec)
 	ldw r3, r1+%lo(fio_urec)
 	ldw r5, r13+%lo(fio_ulen)
@@ -12229,17 +12266,17 @@ fio_xwu_end:                            # @fio_xwu_end
 	add r6, r11, r0
 	jal r31, fwrite
 	ldw r1, r13+%lo(fio_ulen)
-	bge r1, r12, .LBB169_7
-.LBB169_4:
+	bge r1, r12, .LBB172_7
+.LBB172_4:
 	add r3, r0, r0
 	add r4, r11, r0
 	jal r31, fputc
 	ldw r1, r13+%lo(fio_ulen)
 	addi r1, r1, 1
 	stw r13+%lo(fio_ulen), r1
-	blt r1, r12, .LBB169_4
-	jal r0, .LBB169_7
-.LBB169_5:
+	blt r1, r12, .LBB172_4
+	jal r0, .LBB172_7
+.LBB172_5:
 	lui r1, %hi(fio_ulen)
 	ldw r12, r1+%lo(fio_ulen)
 	stw sp+4, r12
@@ -12264,8 +12301,8 @@ fio_xwu_end:                            # @fio_xwu_end
 	jal r31, fwrite
 	ldw r1, r16+%lo(fio_unit)
 	addi r1, r1, -1
-	bgtu r1, r17, .LBB169_7
-.LBB169_6:
+	bgtu r1, r17, .LBB172_7
+.LBB172_6:
 	add r3, r11, r0
 	jal r31, ftell
 	ldw r3, r16+%lo(fio_unit)
@@ -12274,7 +12311,7 @@ fio_xwu_end:                            # @fio_xwu_end
 	addi r4, r4, %lo(fio_uend)
 	add r3, r3, r4
 	stw r3+0, r1
-.LBB169_7:
+.LBB172_7:
 	ldw r17, sp+8
 	ldw r16, sp+12
 	ldw r15, sp+16
@@ -12285,13 +12322,13 @@ fio_xwu_end:                            # @fio_xwu_end
 	ldw lr, sp+0
 	addi sp, sp, 36
 	jalr r0, r31, 0
-.LBB169_8:
+.LBB172_8:
 	lui r4, %hi(.L.str.143)
 	addi r4, r4, %lo(.L.str.143)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end169:
-	.size	fio_xwu_end, .Lfunc_end169-fio_xwu_end
+.Lfunc_end172:
+	.size	fio_xwu_end, .Lfunc_end172-fio_xwu_end
                                         # -- End function
 	.globl	f77_rd_end                      # -- Begin function f77_rd_end
 	.p2align	2
@@ -12306,30 +12343,30 @@ f77_rd_end:                             # @f77_rd_end
 	lui r11, %hi(fio_stat)
 	ldw r1, r11+%lo(fio_stat)
 	lui r12, %hi(fio_flags)
-	bne r1, r0, .LBB170_7
-.LBB170_1:
+	bne r1, r0, .LBB173_7
+.LBB173_1:
 	ldw r1, r12+%lo(fio_flags)
-	beq r1, r0, .LBB170_6
-.LBB170_2:
+	beq r1, r0, .LBB173_6
+.LBB173_2:
 	lui r13, %hi(fio_in_guard)
 	ldbu r1, r13+%lo(fio_in_guard)
 	andi r1, r1, 1
-	bne r1, r0, .LBB170_6
-.LBB170_3:
+	bne r1, r0, .LBB173_6
+.LBB173_3:
 	addi r1, r0, 1
 	stb r13+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB170_5
-.LBB170_4:
+	bne r1, r0, .LBB173_5
+.LBB173_4:
 	jal r31, fio_xrd_end
-.LBB170_5:
+.LBB173_5:
 	stb r13+%lo(fio_in_guard), r0
-	jal r0, .LBB170_7
-.LBB170_6:
+	jal r0, .LBB173_7
+.LBB173_6:
 	jal r31, fio_xrd_end
-.LBB170_7:
+.LBB173_7:
 	ldw r1, r11+%lo(fio_stat)
 	stw r11+%lo(fio_stat), r0
 	stw r12+%lo(fio_flags), r0
@@ -12351,21 +12388,21 @@ f77_rd_end:                             # @f77_rd_end
 	stw r4+%lo(fio_rec_next), r0
 	lui r4, %hi(fio_rd_single)
 	stb r4+%lo(fio_rd_single), r0
-	beq r1, r0, .LBB170_9
-.LBB170_8:
+	beq r1, r0, .LBB173_9
+.LBB173_8:
 	lui r3, %hi(fio_col)
 	stw r3+%lo(fio_col), r0
 	lui r3, %hi(fio_len)
 	stw r3+%lo(fio_len), r0
-.LBB170_9:
+.LBB173_9:
 	ldw r13, sp+4
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
 	jalr r0, r31, 0
-.Lfunc_end170:
-	.size	f77_rd_end, .Lfunc_end170-f77_rd_end
+.Lfunc_end173:
+	.size	f77_rd_end, .Lfunc_end173-f77_rd_end
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xrd_end
 	.type	fio_xrd_end,@function
@@ -12379,12 +12416,12 @@ fio_xrd_end:                            # @fio_xrd_end
 	stw sp+4, r14
 	lui r1, %hi(fio_noadv)
 	ldw r1, r1+%lo(fio_noadv)
-	beq r1, r0, .LBB171_7
-.LBB171_1:
+	beq r1, r0, .LBB174_7
+.LBB174_1:
 	lui r11, %hi(fio_eor)
 	ldbu r1, r11+%lo(fio_eor)
-	bne r1, r0, .LBB171_3
-.LBB171_2:
+	bne r1, r0, .LBB174_3
+.LBB174_2:
 	lui r1, %hi(fio_unit)
 	ldw r1, r1+%lo(fio_unit)
 	addi r3, r1, -1
@@ -12424,24 +12461,24 @@ fio_xrd_end:                            # @fio_xrd_end
 	add r1, r12, r1
 	addi r3, r0, 1
 	stw r1+0, r3
-.LBB171_3:
+.LBB174_3:
 	lui r1, %hi(fio_sizep)
 	ldw r1, r1+%lo(fio_sizep)
-	beq r1, r0, .LBB171_5
-.LBB171_4:
+	beq r1, r0, .LBB174_5
+.LBB174_4:
 	lui r3, %hi(fio_size)
 	ldw r3, r3+%lo(fio_size)
 	stw r1+0, r3
-.LBB171_5:
+.LBB174_5:
 	ldbu r1, r11+%lo(fio_eor)
 	addi r3, r0, 1
-	bne r1, r3, .LBB171_7
-.LBB171_6:
+	bne r1, r3, .LBB174_7
+.LBB174_6:
 	lui r1, %hi(fio_flags)
 	ldbu r3, r1+%lo(fio_flags)
 	andi r3, r3, 12
-	beq r3, r0, .LBB171_8
-.LBB171_7:
+	beq r3, r0, .LBB174_8
+.LBB174_7:
 	ldw r14, sp+4
 	ldw r13, sp+8
 	ldw r12, sp+12
@@ -12449,14 +12486,14 @@ fio_xrd_end:                            # @fio_xrd_end
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jalr r0, r31, 0
-.LBB171_8:
+.LBB174_8:
 	stw r1+%lo(fio_flags), r0
 	lui r4, %hi(.L.str.144)
 	addi r4, r4, %lo(.L.str.144)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end171:
-	.size	fio_xrd_end, .Lfunc_end171-fio_xrd_end
+.Lfunc_end174:
+	.size	fio_xrd_end, .Lfunc_end174-fio_xrd_end
                                         # -- End function
 	.globl	f77_ru_end                      # -- Begin function f77_ru_end
 	.p2align	2
@@ -12486,16 +12523,16 @@ f77_ru_end:                             # @f77_ru_end
 	stw r3+%lo(fio_rec_next), r0
 	lui r3, %hi(fio_rd_single)
 	stb r3+%lo(fio_rd_single), r0
-	beq r1, r0, .LBB172_2
-.LBB172_1:
+	beq r1, r0, .LBB175_2
+.LBB175_1:
 	lui r3, %hi(fio_col)
 	stw r3+%lo(fio_col), r0
 	lui r3, %hi(fio_len)
 	stw r3+%lo(fio_len), r0
-.LBB172_2:
+.LBB175_2:
 	jalr r0, r31, 0
-.Lfunc_end172:
-	.size	f77_ru_end, .Lfunc_end172-f77_ru_end
+.Lfunc_end175:
+	.size	f77_ru_end, .Lfunc_end175-f77_ru_end
                                         # -- End function
 	.globl	f77_iolen_begin                 # -- Begin function f77_iolen_begin
 	.p2align	2
@@ -12505,25 +12542,25 @@ f77_iolen_begin:                        # @f77_iolen_begin
 	lui r3, %hi(fio_busy)
 	ldbu r4, r3+%lo(fio_busy)
 	addi r1, r0, 1
-	beq r4, r1, .LBB173_6
-.LBB173_1:
+	beq r4, r1, .LBB176_6
+.LBB176_1:
 	stb r3+%lo(fio_busy), r1
 	lui r3, %hi(fio_uend_init)
 	ldbu r4, r3+%lo(fio_uend_init)
-	bne r4, r0, .LBB173_5
-.LBB173_2:
+	bne r4, r0, .LBB176_5
+.LBB176_2:
 	addi r4, r0, -400
 	lui r5, %hi(fio_uend+400)
 	addi r5, r5, %lo(fio_uend+400)
 	addi r6, r0, -1
-.LBB173_3:
+.LBB176_3:
 	add r7, r4, r5
 	stw r7+0, r6
 	addi r4, r4, 4
-	bne r4, r0, .LBB173_3
-.LBB173_4:
+	bne r4, r0, .LBB176_3
+.LBB176_4:
 	stb r3+%lo(fio_uend_init), r1
-.LBB173_5:
+.LBB176_5:
 	lui r1, %hi(fio_flags_next)
 	ldw r3, r1+%lo(fio_flags_next)
 	lui r4, %hi(fio_flags)
@@ -12536,21 +12573,17 @@ f77_iolen_begin:                        # @f77_iolen_begin
 	lui r1, %hi(fio_ulen)
 	stw r1+%lo(fio_ulen), r0
 	jalr r0, r31, 0
-.LBB173_6:
+.LBB176_6:
 	addi sp, sp, -4
 	stw sp+0, lr
 	lui r1, %hi(stdout)
 	ldw r3, r1+%lo(stdout)
 	jal r31, fflush
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.53)
-	addi r4, r4, %lo(.L.str.53)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end173:
-	.size	f77_iolen_begin, .Lfunc_end173-f77_iolen_begin
+	lui r3, %hi(.L.str.54)
+	addi r3, r3, %lo(.L.str.54)
+	jal r31, f77_die
+.Lfunc_end176:
+	.size	f77_iolen_begin, .Lfunc_end176-f77_iolen_begin
                                         # -- End function
 	.globl	f77_iolen_end                   # -- Begin function f77_iolen_end
 	.p2align	2
@@ -12582,54 +12615,54 @@ f77_iolen_end:                          # @f77_iolen_end
 	stw r3+%lo(fio_rec_next), r0
 	lui r3, %hi(fio_rd_single)
 	stb r3+%lo(fio_rd_single), r0
-	beq r4, r0, .LBB174_2
-.LBB174_1:
+	beq r4, r0, .LBB177_2
+.LBB177_1:
 	lui r3, %hi(fio_col)
 	stw r3+%lo(fio_col), r0
 	lui r3, %hi(fio_len)
 	stw r3+%lo(fio_len), r0
-.LBB174_2:
+.LBB177_2:
 	jalr r0, r31, 0
-.Lfunc_end174:
-	.size	f77_iolen_end, .Lfunc_end174-f77_iolen_end
+.Lfunc_end177:
+	.size	f77_iolen_end, .Lfunc_end177-f77_iolen_end
                                         # -- End function
 	.globl	f77_nml_begin                   # -- Begin function f77_nml_begin
 	.p2align	2
 	.type	f77_nml_begin,@function
 f77_nml_begin:                          # @f77_nml_begin
 # %bb.0:
-	addi sp, sp, -152
+	addi sp, sp, -168
 	stw sp+0, lr
 	stw sp+4, fp
-	stw sp+148, r11
-	stw sp+144, r12
-	stw sp+140, r13
-	stw sp+136, r14
-	stw sp+132, r15
-	stw sp+128, r16
-	stw sp+124, r17
-	stw sp+120, r18
-	stw sp+116, r19
-	stw sp+112, r20
-	stw sp+108, r21
-	stw sp+104, r22
-	stw sp+100, r23
-	stw sp+96, r24
-	stw sp+92, r25
-	stw sp+88, r26
-	stw sp+84, r27
-	stw sp+80, r28
-	add r11, r6, r0
-	lui r25, %hi(nml_unit)
-	stw r25+%lo(nml_unit), r3
+	stw sp+164, r11
+	stw sp+160, r12
+	stw sp+156, r13
+	stw sp+152, r14
+	stw sp+148, r15
+	stw sp+144, r16
+	stw sp+140, r17
+	stw sp+136, r18
+	stw sp+132, r19
+	stw sp+128, r20
+	stw sp+124, r21
+	stw sp+120, r22
+	stw sp+116, r23
+	stw sp+112, r24
+	stw sp+108, r25
+	stw sp+104, r26
+	stw sp+100, r27
+	stw sp+96, r28
+	add r14, r6, r0
+	lui r27, %hi(nml_unit)
+	stw r27+%lo(nml_unit), r3
 	lui r1, %hi(nml_reading)
 	stw r1+%lo(nml_reading), r6
-	lui r26, %hi(nml_flags)
-	stw r26+%lo(nml_flags), r7
-	lui r27, %hi(fio_flags_next)
-	stw r27+%lo(fio_flags_next), r0
+	lui r28, %hi(nml_flags)
+	stw r28+%lo(nml_flags), r7
+	lui fp, %hi(fio_flags_next)
+	stw fp+%lo(fio_flags_next), r0
 	lui r1, %hi(nml_status)
-	stw sp+16, r1
+	stw sp+20, r1
 	stw r1+%lo(nml_status), r0
 	lui r1, %hi(nml_ndim)
 	stw r1+%lo(nml_ndim), r0
@@ -12641,342 +12674,493 @@ f77_nml_begin:                          # @f77_nml_begin
 	xori r3, r5, 31
 	and r1, r3, r1
 	xori r12, r1, 31
-	addi r24, r0, 1
-	lui r14, %hi(nml_grp)
-	addi r14, r14, %lo(nml_grp)
-	blt r5, r24, .LBB175_3
-.LBB175_1:
+	addi r19, r0, 1
+	lui r11, %hi(nml_grp)
+	addi r11, r11, %lo(nml_grp)
+	blt r5, r19, .LBB178_3
+.LBB178_1:
 	add r13, r4, r0
 	add r15, r0, r0
-.LBB175_2:
+.LBB178_2:
 	add r1, r13, r15
 	ldbu r3, r1+0
 	jal r31, toupper
-	add r3, r15, r14
+	add r3, r15, r11
 	stb r3+0, r1
 	addi r15, r15, 1
-	bne r12, r15, .LBB175_2
-.LBB175_3:
-	add r1, r12, r14
+	bne r12, r15, .LBB178_2
+.LBB178_3:
+	add r1, r12, r11
 	stb r1+0, r0
-	beq r11, r0, .LBB175_63
-.LBB175_4:
+	beq r14, r0, .LBB178_84
+.LBB178_4:
 	lui r1, %hi(nml_nasg)
 	stw sp+12, r1
 	stw r1+%lo(nml_nasg), r0
 	lui r1, %hi(nml_nval)
-	stw sp+20, r1
+	stw sp+16, r1
 	stw r1+%lo(nml_nval), r0
-	lui r11, %hi(nml_grp)
-	addi r11, r11, %lo(nml_grp)
-	add r3, r11, r0
+	lui r3, %hi(nml_grp)
+	addi r3, r3, %lo(nml_grp)
+	stw sp+36, r3
 	jal r31, strlen
-	add r12, r1, r0
-	lui r21, %hi(nml_tlen)
-	stw r21+%lo(nml_tlen), r0
-	lui r3, %hi(.L.str.68)
-	addi r3, r3, %lo(.L.str.68)
-	add r4, r0, r0
-	jal r31, nml_text_add
-	ldw r1, r26+%lo(nml_flags)
-	stw r27+%lo(fio_flags_next), r1
-	ldw r3, r25+%lo(nml_unit)
+	stw sp+40, r1
+	lui r22, %hi(nml_tlen)
+	stw r22+%lo(nml_tlen), r0
+	lui r21, %hi(nml_tcap)
+	ldw r1, r21+%lo(nml_tcap)
+	addi r26, r0, 0
+	lui r3, 1
+	stw sp+44, r3
+	lui r24, %hi(nml_text)
+	bgt r1, r19, .LBB178_9
+.LBB178_5:
+	seq r3, r1, r26
+	slli r1, r1, 1
+	ldw r4, sp+44
+	xor r4, r1, r4
+	sub r3, r0, r3
+	and r3, r4, r3
+	xor r3, r1, r3
+	addi r1, r0, 2
+.LBB178_6:
+	add r13, r3, r0
+	slli r3, r3, 1
+	blt r13, r1, .LBB178_6
+.LBB178_7:
+	ldw r3, r24+%lo(nml_text)
+	add r4, r13, r0
+	jal r31, realloc
+	beq r1, r0, .LBB178_238
+.LBB178_8:
+	stw r24+%lo(nml_text), r1
+	stw r21+%lo(nml_tcap), r13
+.LBB178_9:
+	ldw r1, r24+%lo(nml_text)
+	ldw r3, r22+%lo(nml_tlen)
+	add r3, r1, r3
+	lui r4, %hi(.L.str.68)
+	addi r4, r4, %lo(.L.str.68)
+	add r5, r0, r0
+	jal r31, memcpy
+	ldw r1, r22+%lo(nml_tlen)
+	ldw r3, r24+%lo(nml_text)
+	add r1, r3, r1
+	stb r1+0, r0
+	ldw r1, r28+%lo(nml_flags)
+	stw fp+%lo(fio_flags_next), r1
+	ldw r3, r27+%lo(nml_unit)
 	lui r4, %hi(.L.str.145)
 	addi r4, r4, %lo(.L.str.145)
 	addi r5, r0, 3
 	stw sp+24, r5
 	jal r31, f77_rd_begin
-	lui fp, %hi(fio_rlen)
-	ldw r15, fp+%lo(fio_rlen)
+	lui r13, %hi(fio_rlen)
+	ldw r11, r13+%lo(fio_rlen)
 	add r3, r0, r0
 	jal r31, free
-	addi r3, r15, 5
+	addi r3, r11, 5
 	jal r31, malloc
-	beq r1, r0, .LBB175_216
-.LBB175_5:
+	beq r1, r0, .LBB178_238
+.LBB178_10:
 	add r14, r1, r0
-	addi r1, r12, 1
+	ldw r1, sp+40
+	addi r1, r1, 1
 	stw sp+8, r1
-	addi r22, r0, 32
-	addi r23, r0, 2
-	addi r1, r0, 0
-	stw sp+32, r1
+	addi r25, r0, 32
+	addi r12, r0, 2
 	addi r1, r0, 38
 	stw sp+28, r1
-	add r13, r0, r0
-	add r28, r0, r0
+	stw sp+48, r0
+	add r20, r0, r0
                                         # implicit-def: $r18
-	jal r0, .LBB175_7
-.LBB175_6:
-	ldw r1, r26+%lo(nml_flags)
-	stw r27+%lo(fio_flags_next), r1
-	ldw r3, r25+%lo(nml_unit)
+	stw sp+32, r26
+	jal r0, .LBB178_12
+.LBB178_11:
+	ldw r1, r28+%lo(nml_flags)
+	stw fp+%lo(fio_flags_next), r1
+	ldw r3, r27+%lo(nml_unit)
 	lui r4, %hi(.L.str.145)
 	addi r4, r4, %lo(.L.str.145)
 	addi r5, r0, 3
 	jal r31, f77_rd_begin
-	ldw r15, fp+%lo(fio_rlen)
+	ldw r11, r13+%lo(fio_rlen)
 	add r3, r14, r0
 	jal r31, free
-	addi r3, r15, 5
+	addi r3, r11, 5
 	jal r31, malloc
 	add r14, r1, r0
-	beq r1, r0, .LBB175_216
-.LBB175_7:
-	addi r19, r15, 1
+	beq r1, r0, .LBB178_238
+.LBB178_12:
+	addi r23, r11, 1
 	add r3, r14, r0
-	add r4, r19, r0
+	add r4, r23, r0
 	jal r31, f77_rd_s
 	jal r31, f77_rd_end
-	beq r1, r0, .LBB175_9
-.LBB175_8:
+	beq r1, r0, .LBB178_14
+.LBB178_13:
 	add r16, r1, r0
 	add r3, r14, r0
 	jal r31, free
 	addi r1, r0, 1
 	add r18, r16, r0
-	jal r0, .LBB175_54
-.LBB175_9:
-	blt r15, r24, .LBB175_14
-.LBB175_10:
-	add r1, r14, r15
+	jal r0, .LBB178_75
+.LBB178_14:
+	blt r11, r19, .LBB178_19
+.LBB178_15:
+	add r1, r14, r11
 	ldbu r1, r1+0
-	bne r1, r22, .LBB175_13
-.LBB175_11:
-	addi r1, r15, -1
-	addi r3, r15, 1
-	add r15, r1, r0
-	bgt r3, r23, .LBB175_10
-.LBB175_12:
-	add r19, r24, r0
-	jal r0, .LBB175_14
-.LBB175_13:
-	addi r19, r15, 1
-.LBB175_14:
-	ldw r1, sp+32
-	seq r15, r13, r1
-	beq r28, r0, .LBB175_16
-.LBB175_15:
-	add r28, r24, r0
-	jal r0, .LBB175_34
-.LBB175_16:
+	bne r1, r25, .LBB178_18
+.LBB178_16:
+	addi r1, r11, -1
+	addi r3, r11, 1
+	add r11, r1, r0
+	bgt r3, r12, .LBB178_15
+.LBB178_17:
+	add r23, r19, r0
+	jal r0, .LBB178_19
+.LBB178_18:
+	addi r23, r11, 1
+.LBB178_19:
+	ldw r1, sp+48
+	seq r15, r1, r26
+	beq r20, r0, .LBB178_21
+.LBB178_20:
+	add r20, r19, r0
+	jal r0, .LBB178_39
+.LBB178_21:
 	ldbu r1, r14+0
 	ori  r1, r1, 2
 	ldw r3, sp+28
-	bne r1, r3, .LBB175_18
-.LBB175_17:
-	add r13, r24, r0
+	bne r1, r3, .LBB178_23
+.LBB178_22:
+	stw sp+48, r19
 	add r15, r0, r0
-.LBB175_18:
-	bge r15, r19, .LBB175_31
-.LBB175_19:
-	add r16, r14, r15
-	ldbu r1, r16+0
-	bne r1, r22, .LBB175_22
-.LBB175_20:
+.LBB178_23:
+	bge r15, r23, .LBB178_36
+.LBB178_24:
+	add r11, r14, r15
+	ldbu r1, r11+0
+	bne r1, r25, .LBB178_27
+.LBB178_25:
 	addi r15, r15, 1
-	bne r19, r15, .LBB175_19
-.LBB175_21:
-	add r28, r0, r0
-	add r15, r19, r0
-	jal r0, .LBB175_32
-.LBB175_22:
+	bne r23, r15, .LBB178_24
+.LBB178_26:
+	add r20, r0, r0
+	add r15, r23, r0
+	jal r0, .LBB178_37
+.LBB178_27:
 	addi r3, r0, 36
-	beq r1, r3, .LBB175_24
-.LBB175_23:
+	beq r1, r3, .LBB178_29
+.LBB178_28:
 	ldw r3, sp+28
-	bne r1, r3, .LBB175_31
-.LBB175_24:
-	addi r28, r0, 1
-	blt r12, r28, .LBB175_29
-.LBB175_25:
-	add r17, r0, r0
-.LBB175_26:
-	add r1, r15, r17
+	bne r1, r3, .LBB178_36
+.LBB178_29:
+	addi r20, r0, 1
+	ldw r1, sp+40
+	blt r1, r20, .LBB178_34
+.LBB178_30:
+	add r16, r0, r0
+.LBB178_31:
+	add r1, r15, r16
 	addi r1, r1, 1
-	bge r1, r19, .LBB175_31
-.LBB175_27:
-	add r1, r16, r17
+	bge r1, r23, .LBB178_36
+.LBB178_32:
+	add r1, r11, r16
 	ldbu r3, r1+1
 	jal r31, toupper
-	add r3, r17, r11
+	ldw r3, sp+36
+	add r3, r16, r3
 	ldb r3, r3+0
-	bne r1, r3, .LBB175_31
-.LBB175_28:
-	addi r17, r17, 1
-	bne r12, r17, .LBB175_26
-.LBB175_29:
+	bne r1, r3, .LBB178_36
+.LBB178_33:
+	addi r16, r16, 1
+	ldw r1, sp+40
+	bne r1, r16, .LBB178_31
+.LBB178_34:
 	ldw r1, sp+8
-	add r17, r1, r15
-	bge r17, r19, .LBB175_60
-.LBB175_30:
+	add r11, r1, r15
+	bge r11, r23, .LBB178_81
+.LBB178_35:
 	add r1, r14, r1
 	add r1, r1, r15
 	ldbu r16, r1+0
 	add r3, r16, r0
 	jal r31, isalnum
-	beq r1, r0, .LBB175_56
-.LBB175_31:
-	add r28, r0, r0
-.LBB175_32:
+	beq r1, r0, .LBB178_77
+.LBB178_36:
+	add r20, r0, r0
+.LBB178_37:
 	add r3, r0, r0
 	ldw r1, sp+24
-.LBB175_33:
-	beq r3, r0, .LBB175_54
-.LBB175_34:
+.LBB178_38:
+	beq r3, r0, .LBB178_75
+.LBB178_39:
 	add r16, r14, r15
-	bge r15, r19, .LBB175_53
-.LBB175_35:
-	add r17, r0, r0
+	bge r15, r23, .LBB178_64
+.LBB178_40:
 	add r1, r0, r0
-	jal r0, .LBB175_37
-.LBB175_36:
-	addi r17, r17, 1
-	add r4, r15, r17
+	add r11, r15, r0
+	jal r0, .LBB178_42
+.LBB178_41:
+	addi r11, r11, 1
 	add r1, r3, r0
-	bge r4, r19, .LBB175_53
-.LBB175_37:
-	add r20, r16, r17
-	ldb r3, r20+0
-	beq r1, r0, .LBB175_39
-.LBB175_38:
+	bge r11, r23, .LBB178_64
+.LBB178_42:
+	add r17, r14, r11
+	ldb r3, r17+0
+	beq r1, r0, .LBB178_44
+.LBB178_43:
 	seq r3, r1, r3
 	sub r3, r0, r3
 	and r3, r1, r3
 	xor r3, r1, r3
 	addi r1, r0, 13
-	jal r0, .LBB175_50
-.LBB175_39:
+	bne r1, r0, .LBB178_61
+	jal r0, .LBB178_41
+.LBB178_44:
 	andi r1, r3, 255
 	addi r4, r1, -33
 	addi r1, r0, 14
-	bgtu r4, r1, .LBB175_42
-.LBB175_40:
+	bgtu r4, r1, .LBB178_47
+.LBB178_45:
 	addi r1, r0, 13
 	slli r4, r4, 2
-	lui r5, %hi(.LJTI175_0)
-	addi r5, r5, %lo(.LJTI175_0)
+	lui r5, %hi(.LJTI178_0)
+	addi r5, r5, %lo(.LJTI178_0)
 	add r4, r5, r4
 	ldw r4, r4+0
 	jalr r0, r4, 0
-.LBB175_41:
-	add r19, r15, r17
+.LBB178_46:
 	addi r1, r0, 11
-	jal r0, .LBB175_49
-.LBB175_42:
+	add r23, r11, r0
+	jal r0, .LBB178_59
+.LBB178_47:
 	addi r1, r0, -3
 	and r1, r3, r1
 	addi r3, r0, 36
-	bne r1, r3, .LBB175_48
-.LBB175_43:
-	add r1, r15, r17
-	addi r1, r1, 3
-	bge r1, r19, .LBB175_48
-.LBB175_44:
-	ldbu r3, r20+1
+	bne r1, r3, .LBB178_58
+.LBB178_48:
+	addi r26, r11, 3
+	bge r26, r23, .LBB178_62
+.LBB178_49:
+	ldbu r3, r17+1
 	jal r31, toupper
 	addi r3, r0, 69
-	bne r1, r3, .LBB175_48
-.LBB175_45:
-	ldbu r3, r20+2
+	bne r1, r3, .LBB178_62
+.LBB178_50:
+	ldbu r3, r17+2
 	jal r31, toupper
 	addi r3, r0, 78
-	bne r1, r3, .LBB175_48
-.LBB175_46:
-	ldbu r3, r20+3
+	bne r1, r3, .LBB178_62
+.LBB178_51:
+	add r1, r14, r26
+	ldbu r3, r1+0
 	jal r31, toupper
 	addi r3, r0, 68
-	bne r1, r3, .LBB175_48
-.LBB175_47:
-	add r3, r16, r0
-	add r4, r17, r0
-	jal r31, nml_text_add
+	ldw r26, sp+32
+	bne r1, r3, .LBB178_58
+.LBB178_52:
+	sub r17, r11, r15
+	ldw r1, r22+%lo(nml_tlen)
+	add r1, r17, r1
+	addi r1, r1, 2
+	ldw r3, r21+%lo(nml_tcap)
+	ble r1, r3, .LBB178_57
+.LBB178_53:
+	seq r4, r3, r26
+	slli r3, r3, 1
+	ldw r5, sp+44
+	xor r5, r3, r5
+	sub r4, r0, r4
+	and r4, r5, r4
+	xor r3, r3, r4
+.LBB178_54:
+	add r18, r3, r0
+	slli r3, r3, 1
+	blt r18, r1, .LBB178_54
+.LBB178_55:
+	ldw r3, r24+%lo(nml_text)
+	add r4, r18, r0
+	jal r31, realloc
+	beq r1, r0, .LBB178_238
+.LBB178_56:
+	stw r24+%lo(nml_text), r1
+	stw r21+%lo(nml_tcap), r18
+.LBB178_57:
+	ldw r1, r24+%lo(nml_text)
+	ldw r3, r22+%lo(nml_tlen)
+	add r3, r1, r3
+	add r4, r16, r0
+	add r5, r17, r0
+	jal r31, memcpy
+	ldw r1, r22+%lo(nml_tlen)
+	add r1, r1, r17
+	stw r22+%lo(nml_tlen), r1
+	ldw r3, r24+%lo(nml_text)
+	add r1, r3, r1
+	stb r1+0, r0
 	add r3, r14, r0
 	jal r31, free
 	addi r1, r0, 1
 	add r18, r0, r0
-	jal r0, .LBB175_49
-.LBB175_48:
+	jal r0, .LBB178_59
+.LBB178_58:
 	add r1, r0, r0
-.LBB175_49:
+.LBB178_59:
 	add r3, r0, r0
-.LBB175_50:
-	beq r1, r0, .LBB175_36
-.LBB175_51:
+.LBB178_60:
+	beq r1, r0, .LBB178_41
+.LBB178_61:
 	addi r4, r0, 13
-	beq r1, r4, .LBB175_36
-.LBB175_52:
-	addi r3, r0, 11
-	bne r1, r3, .LBB175_54
-.LBB175_53:
-	sub r4, r19, r15
-	add r3, r16, r0
-	jal r31, nml_text_add
-	lui r3, %hi(.L.str.147)
-	addi r3, r3, %lo(.L.str.147)
-	addi r4, r0, 1
-	jal r31, nml_text_add
+	beq r1, r4, .LBB178_41
+	jal r0, .LBB178_63
+.LBB178_62:
 	add r1, r0, r0
-.LBB175_54:
+	add r3, r0, r0
+	ldw r26, sp+32
+	bne r1, r0, .LBB178_61
+	jal r0, .LBB178_41
+.LBB178_63:
+	addi r3, r0, 11
+	bne r1, r3, .LBB178_75
+.LBB178_64:
+	sub r15, r23, r15
+	ldw r1, r22+%lo(nml_tlen)
+	add r1, r15, r1
+	addi r1, r1, 2
+	ldw r3, r21+%lo(nml_tcap)
+	ble r1, r3, .LBB178_69
+.LBB178_65:
+	seq r4, r3, r26
+	slli r3, r3, 1
+	ldw r5, sp+44
+	xor r5, r3, r5
+	sub r4, r0, r4
+	and r4, r5, r4
+	xor r3, r3, r4
+.LBB178_66:
+	add r17, r3, r0
+	slli r3, r3, 1
+	blt r17, r1, .LBB178_66
+.LBB178_67:
+	ldw r3, r24+%lo(nml_text)
+	add r4, r17, r0
+	jal r31, realloc
+	beq r1, r0, .LBB178_238
+.LBB178_68:
+	stw r24+%lo(nml_text), r1
+	stw r21+%lo(nml_tcap), r17
+.LBB178_69:
+	ldw r1, r24+%lo(nml_text)
+	ldw r3, r22+%lo(nml_tlen)
+	add r3, r1, r3
+	add r4, r16, r0
+	add r5, r15, r0
+	jal r31, memcpy
+	ldw r1, r22+%lo(nml_tlen)
+	add r1, r1, r15
+	stw r22+%lo(nml_tlen), r1
+	ldw r3, r24+%lo(nml_text)
+	add r4, r3, r1
+	stb r4+0, r0
+	addi r1, r1, 3
+	ldw r4, r21+%lo(nml_tcap)
+	ble r1, r4, .LBB178_74
+.LBB178_70:
+	seq r5, r4, r26
+	slli r4, r4, 1
+	ldw r6, sp+44
+	xor r6, r4, r6
+	sub r5, r0, r5
+	and r5, r6, r5
+	xor r4, r4, r5
+.LBB178_71:
+	add r15, r4, r0
+	slli r4, r4, 1
+	blt r15, r1, .LBB178_71
+.LBB178_72:
+	add r4, r15, r0
+	jal r31, realloc
+	beq r1, r0, .LBB178_238
+.LBB178_73:
+	stw r24+%lo(nml_text), r1
+	stw r21+%lo(nml_tcap), r15
+.LBB178_74:
+	ldw r1, r24+%lo(nml_text)
+	ldw r3, r22+%lo(nml_tlen)
+	add r3, r1, r3
+	lui r4, %hi(.L.str.147)
+	addi r4, r4, %lo(.L.str.147)
+	addi r5, r0, 1
+	jal r31, memcpy
+	ldw r1, r22+%lo(nml_tlen)
+	addi r1, r1, 1
+	stw r22+%lo(nml_tlen), r1
+	ldw r3, r24+%lo(nml_text)
+	add r1, r3, r1
+	stb r1+0, r0
+	add r1, r0, r0
+.LBB178_75:
 	addi r3, r0, 3
-	beq r1, r3, .LBB175_6
-.LBB175_55:
-	beq r1, r0, .LBB175_6
-	jal r0, .LBB175_61
-.LBB175_56:
+	beq r1, r3, .LBB178_11
+.LBB178_76:
+	beq r1, r0, .LBB178_11
+	jal r0, .LBB178_82
+.LBB178_77:
 	addi r1, r16, -35
 	addi r3, r0, 2
-	bltu r1, r3, .LBB175_31
-.LBB175_57:
+	bltu r1, r3, .LBB178_36
+.LBB178_78:
 	addi r1, r0, 64
-	beq r16, r1, .LBB175_31
-.LBB175_58:
+	beq r16, r1, .LBB178_36
+.LBB178_79:
 	addi r4, r0, 95
-	add r28, r0, r0
+	add r20, r0, r0
 	add r3, r0, r0
 	ldw r1, sp+24
-	beq r16, r4, .LBB175_33
-.LBB175_59:
-	addi r28, r0, 1
-.LBB175_60:
-	add r15, r17, r0
-	add r3, r28, r0
+	beq r16, r4, .LBB178_38
+.LBB178_80:
+	addi r20, r0, 1
+.LBB178_81:
+	add r15, r11, r0
+	add r3, r20, r0
 	add r1, r0, r0
-	jal r0, .LBB175_33
-.LBB175_61:
-	beq r18, r0, .LBB175_67
-.LBB175_62:
-	ldw r1, sp+16
+	jal r0, .LBB178_38
+.LBB178_82:
+	beq r18, r0, .LBB178_88
+.LBB178_83:
+	ldw r1, sp+20
 	stw r1+%lo(nml_status), r18
-	jal r0, .LBB175_66
-.LBB175_63:
+	jal r0, .LBB178_87
+.LBB178_84:
 	lui r1, 2
 	addi r1, r1, 1568
-	sth sp+36, r1
-	addi r1, sp, 36
+	sth sp+52, r1
+	addi r1, sp, 52
 	addi r3, r1, 2
 	lui r4, %hi(nml_grp)
 	addi r4, r4, %lo(nml_grp)
 	add r5, r12, r0
 	jal r31, memcpy
-	ldw r13, sp+16
+	ldw r13, sp+20
 	ldw r1, r13+%lo(nml_status)
-	bne r1, r0, .LBB175_65
-.LBB175_64:
+	bne r1, r0, .LBB178_86
+.LBB178_85:
 	addi r11, r12, 2
-	ldw r1, r26+%lo(nml_flags)
-	stw r27+%lo(fio_flags_next), r1
-	ldw r3, r25+%lo(nml_unit)
+	ldw r1, r28+%lo(nml_flags)
+	stw fp+%lo(fio_flags_next), r1
+	ldw r3, r27+%lo(nml_unit)
 	lui r4, %hi(.L.str.145)
 	addi r4, r4, %lo(.L.str.145)
 	addi r5, r0, 3
 	jal r31, f77_wr_begin
-	addi r3, sp, 36
+	addi r3, sp, 52
 	add r4, r11, r0
 	jal r31, f77_wr_a
 	jal r31, f77_wr_end
 	stw r13+%lo(nml_status), r1
-.LBB175_65:
+.LBB178_86:
 	lui r1, %hi(nml_width)
 	addi r3, r0, 1
 	stb r1+%lo(nml_width), r3
@@ -12988,100 +13172,98 @@ f77_nml_begin:                          # @f77_nml_begin
 	lui r1, %hi(nml_npend)
 	addi r3, r0, -1
 	stw r1+%lo(nml_npend), r3
-.LBB175_66:
-	ldw r28, sp+80
-	ldw r27, sp+84
-	ldw r26, sp+88
-	ldw r25, sp+92
-	ldw r24, sp+96
-	ldw r23, sp+100
-	ldw r22, sp+104
-	ldw r21, sp+108
-	ldw r20, sp+112
-	ldw r19, sp+116
-	ldw r18, sp+120
-	ldw r17, sp+124
-	ldw r16, sp+128
-	ldw r15, sp+132
-	ldw r14, sp+136
-	ldw r13, sp+140
-	ldw r12, sp+144
-	ldw r11, sp+148
+.LBB178_87:
+	ldw r28, sp+96
+	ldw r27, sp+100
+	ldw r26, sp+104
+	ldw r25, sp+108
+	ldw r24, sp+112
+	ldw r23, sp+116
+	ldw r22, sp+120
+	ldw r21, sp+124
+	ldw r20, sp+128
+	ldw r19, sp+132
+	ldw r18, sp+136
+	ldw r17, sp+140
+	ldw r16, sp+144
+	ldw r15, sp+148
+	ldw r14, sp+152
+	ldw r13, sp+156
+	ldw r12, sp+160
+	ldw r11, sp+164
 	ldw lr, sp+0
 	ldw fp, sp+4
-	addi sp, sp, 152
+	addi sp, sp, 168
 	jalr r0, r31, 0
-.LBB175_67:
+.LBB178_88:
 	ldw r1, sp+12
 	stw r1+%lo(nml_nasg), r0
-	ldw r1, sp+20
+	ldw r1, sp+16
 	stw r1+%lo(nml_nval), r0
-	ldw r1, r21+%lo(nml_tlen)
+	ldw r1, r22+%lo(nml_tlen)
 	addi r15, r0, 1
-	ldw r24, sp+16
-	blt r1, r15, .LBB175_66
-.LBB175_68:
-	ldw r1, r24+%lo(nml_status)
-	bne r1, r0, .LBB175_66
-.LBB175_69:
-	lui r16, %hi(nml_text)
-	addi r17, r0, 44
-	lui r25, %hi(nml_cval)
-	lui r26, %hi(nml_val)
+	ldw r14, sp+20
+	blt r1, r15, .LBB178_87
+.LBB178_89:
+	ldw r1, r14+%lo(nml_status)
+	bne r1, r0, .LBB178_87
+.LBB178_90:
+	addi r16, r0, 44
+	lui r17, %hi(nml_cval)
+	lui r18, %hi(nml_val)
 	addi r27, r0, 12
 	lui r1, %hi(nml_err)
 	addi r1, r1, %lo(nml_err)
-	stw sp+24, r1
+	stw sp+48, r1
 	lui r1, %hi(.L.str.150)
 	addi r1, r1, %lo(.L.str.150)
-	stw sp+8, r1
+	stw sp+44, r1
 	addi r13, r0, 95
-	lui r1, %hi(nml_err+95)
-	stw sp+28, r1
-	add r12, r15, r0
+	lui r28, %hi(nml_err+95)
+	add r20, r15, r0
 	add fp, r0, r0
-	add r28, r0, r0
-.LBB175_70:
-	ldw r1, r16+%lo(nml_text)
-	add r1, r1, r28
+	add r11, r0, r0
+.LBB178_91:
+	ldw r1, r24+%lo(nml_text)
+	add r1, r1, r11
 	ldbu r3, r1+0
-	beq r3, r17, .LBB175_73
-.LBB175_71:
-	bne r3, r22, .LBB175_80
-.LBB175_72:
-	addi r11, r28, 1
-	jal r0, .LBB175_203
-.LBB175_73:
-	beq r12, r0, .LBB175_79
-.LBB175_74:
-	beq fp, r0, .LBB175_79
-.LBB175_75:
-	ldw r1, sp+20
+	beq r3, r16, .LBB178_94
+.LBB178_92:
+	bne r3, r25, .LBB178_101
+.LBB178_93:
+	addi r19, r11, 1
+	add r26, r12, r0
+	jal r0, .LBB178_227
+.LBB178_94:
+	beq r20, r0, .LBB178_100
+.LBB178_95:
+	beq fp, r0, .LBB178_100
+.LBB178_96:
+	ldw r1, sp+16
 	ldw r3, r1+%lo(nml_nval)
-	ldw r1, r25+%lo(nml_cval)
-	blt r3, r1, .LBB175_78
-.LBB175_76:
-	ldw r3, sp+32
-	seq r3, r1, r3
+	ldw r1, r17+%lo(nml_cval)
+	blt r3, r1, .LBB178_99
+.LBB178_97:
+	seq r3, r1, r26
 	slli r1, r1, 1
 	sub r3, r0, r3
 	xori r4, r1, 64
 	and r3, r4, r3
 	xor r1, r1, r3
-	stw r25+%lo(nml_cval), r1
-	ldw r3, r26+%lo(nml_val)
+	stw r17+%lo(nml_cval), r1
+	ldw r3, r18+%lo(nml_val)
 	mul r4, r1, r27
 	jal r31, realloc
-	beq r1, r0, .LBB175_216
-.LBB175_77:
-	stw r26+%lo(nml_val), r1
-.LBB175_78:
-	ldw r1, r26+%lo(nml_val)
-	ldw r5, sp+20
+	beq r1, r0, .LBB178_238
+.LBB178_98:
+	stw r18+%lo(nml_val), r1
+.LBB178_99:
+	ldw r1, r18+%lo(nml_val)
+	ldw r5, sp+16
 	ldw r3, r5+%lo(nml_nval)
 	mul r4, r3, r27
 	add r1, r1, r4
-	stw r1+0, r28
+	stw r1+0, r11
 	stw r1+4, r0
 	stw r1+8, r15
 	addi r1, r3, 1
@@ -13089,136 +13271,142 @@ f77_nml_begin:                          # @f77_nml_begin
 	ldw r1, fp+68
 	addi r1, r1, 1
 	stw fp+68, r1
-.LBB175_79:
-	addi r11, r28, 1
-	jal r0, .LBB175_202
-.LBB175_80:
+.LBB178_100:
+	addi r19, r11, 1
+	add r20, r15, r0
+	add r26, r12, r0
+	jal r0, .LBB178_227
+.LBB178_101:
 	jal r31, isalpha
-                                        # implicit-def: $r11
+                                        # implicit-def: $r19
 	add r5, r15, r0
-	beq r1, r0, .LBB175_101
-.LBB175_81:
-	ldw r1, r21+%lo(nml_tlen)
-	add r18, r28, r0
-	bge r28, r1, .LBB175_88
-.LBB175_82:
-	add r18, r28, r0
-	jal r0, .LBB175_84
-.LBB175_83:
-	addi r18, r18, 1
-	ldw r1, r21+%lo(nml_tlen)
-	bge r18, r1, .LBB175_88
-.LBB175_84:
-	ldw r1, r16+%lo(nml_text)
-	add r1, r1, r18
+	beq r1, r0, .LBB178_123
+.LBB178_102:
+	ldw r1, r22+%lo(nml_tlen)
+	add r21, r11, r0
+	bge r11, r1, .LBB178_109
+.LBB178_103:
+	add r21, r11, r0
+	jal r0, .LBB178_105
+.LBB178_104:
+	addi r21, r21, 1
+	ldw r1, r22+%lo(nml_tlen)
+	bge r21, r1, .LBB178_109
+.LBB178_105:
+	ldw r1, r24+%lo(nml_text)
+	add r1, r1, r21
 	ldbu r14, r1+0
 	add r3, r14, r0
 	jal r31, isalnum
-	bne r1, r0, .LBB175_83
-.LBB175_85:
+	bne r1, r0, .LBB178_104
+.LBB178_106:
 	addi r1, r14, -35
 	addi r3, r0, 2
-	bltu r1, r3, .LBB175_83
-.LBB175_86:
-	beq r14, r13, .LBB175_83
-.LBB175_87:
+	bltu r1, r3, .LBB178_104
+.LBB178_107:
+	beq r14, r13, .LBB178_104
+.LBB178_108:
 	addi r1, r0, 64
-	beq r14, r1, .LBB175_83
-.LBB175_88:
-	ldw r1, r21+%lo(nml_tlen)
-	bge r18, r1, .LBB175_98
-.LBB175_89:
-	ldw r3, r16+%lo(nml_text)
-.LBB175_90:
-	add r4, r3, r18
+	beq r14, r1, .LBB178_104
+.LBB178_109:
+	ldw r1, r22+%lo(nml_tlen)
+	bge r21, r1, .LBB178_114
+.LBB178_110:
+	ldw r3, r24+%lo(nml_text)
+	ldw r14, sp+20
+.LBB178_111:
+	add r4, r3, r21
 	ldbu r4, r4+0
-	bne r4, r22, .LBB175_93
-.LBB175_91:
-	addi r18, r18, 1
-	bne r1, r18, .LBB175_90
-.LBB175_92:
+	bne r4, r25, .LBB178_115
+.LBB178_112:
+	addi r21, r21, 1
+	bne r1, r21, .LBB178_111
+.LBB178_113:
 	add r4, r1, r0
-	jal r0, .LBB175_99
-.LBB175_93:
+	jal r0, .LBB178_121
+.LBB178_114:
+	add r4, r21, r0
+	ldw r14, sp+20
+	jal r0, .LBB178_121
+.LBB178_115:
 	addi r5, r0, 40
-	bne r4, r5, .LBB175_98
-.LBB175_94:
-                                        # implicit-def: $r11
+	bne r4, r5, .LBB178_120
+.LBB178_116:
+                                        # implicit-def: $r19
 	add r5, r15, r0
-	bge r18, r1, .LBB175_101
-.LBB175_95:
-	add r5, r3, r18
+	bge r21, r1, .LBB178_123
+.LBB178_117:
+	add r5, r3, r21
 	ldbu r6, r5+0
-	addi r4, r18, 1
+	addi r4, r21, 1
 	addi r7, r0, 41
-	beq r6, r7, .LBB175_211
-.LBB175_96:
-	add r18, r4, r0
-	blt r4, r1, .LBB175_95
-.LBB175_97:
-                                        # implicit-def: $r11
+	beq r6, r7, .LBB178_233
+.LBB178_118:
+	add r21, r4, r0
+	blt r4, r1, .LBB178_117
+.LBB178_119:
+                                        # implicit-def: $r19
 	add r5, r15, r0
-	jal r0, .LBB175_101
-.LBB175_98:
-	add r4, r18, r0
-.LBB175_99:
-                                        # implicit-def: $r11
+	jal r0, .LBB178_123
+.LBB178_120:
+	add r4, r21, r0
+.LBB178_121:
+                                        # implicit-def: $r19
 	add r5, r15, r0
-	bge r4, r1, .LBB175_101
-.LBB175_100:
-	ldw r1, r16+%lo(nml_text)
+	bge r4, r1, .LBB178_123
+.LBB178_122:
+	ldw r1, r24+%lo(nml_text)
 	add r1, r1, r4
 	ldbu r1, r1+0
 	addi r3, r0, 61
 	sne r5, r1, r3
-	addi r11, r4, 1
-.LBB175_101:
-	beq r5, r0, .LBB175_111
-.LBB175_102:
-	beq fp, r0, .LBB175_157
-.LBB175_103:
-	ldw r1, r21+%lo(nml_tlen)
-	add r11, r28, r0
-	bge r28, r1, .LBB175_106
-.LBB175_104:
-	ldw r1, r16+%lo(nml_text)
-	add r1, r1, r11
+	addi r19, r4, 1
+.LBB178_123:
+	beq r5, r0, .LBB178_133
+.LBB178_124:
+	beq fp, r0, .LBB178_180
+.LBB178_125:
+	ldw r1, r22+%lo(nml_tlen)
+	add r19, r11, r0
+	bge r11, r1, .LBB178_128
+.LBB178_126:
+	ldw r1, r24+%lo(nml_text)
+	add r1, r1, r19
 	ldbu r3, r1+0
 	jal r31, isdigit
-	beq r1, r0, .LBB175_106
-.LBB175_105:
-	addi r11, r11, 1
-	ldw r1, r21+%lo(nml_tlen)
-	blt r11, r1, .LBB175_104
-.LBB175_106:
-	ble r11, r28, .LBB175_125
-.LBB175_107:
-	ldw r1, r21+%lo(nml_tlen)
-	bge r11, r1, .LBB175_125
-.LBB175_108:
-	ldw r1, r16+%lo(nml_text)
-	add r3, r1, r11
+	beq r1, r0, .LBB178_128
+.LBB178_127:
+	addi r19, r19, 1
+	ldw r1, r22+%lo(nml_tlen)
+	blt r19, r1, .LBB178_126
+.LBB178_128:
+	ble r19, r11, .LBB178_147
+.LBB178_129:
+	ldw r1, r22+%lo(nml_tlen)
+	bge r19, r1, .LBB178_147
+.LBB178_130:
+	ldw r1, r24+%lo(nml_text)
+	add r3, r1, r19
 	ldbu r3, r3+0
 	addi r4, r0, 42
-	bne r3, r4, .LBB175_125
-.LBB175_109:
-	add r3, r1, r28
+	bne r3, r4, .LBB178_147
+.LBB178_131:
+	add r3, r1, r11
 	jal r31, atoi
-	ble r1, r0, .LBB175_208
-.LBB175_110:
+	ble r1, r0, .LBB178_230
+.LBB178_132:
 	add r14, r1, r0
-	addi r28, r11, 1
-	jal r0, .LBB175_126
-.LBB175_111:
+	addi r11, r19, 1
+	jal r0, .LBB178_148
+.LBB178_133:
 	ldw r1, sp+12
 	ldw r4, r1+%lo(nml_nasg)
 	lui r1, %hi(nml_casg)
 	ldw r3, r1+%lo(nml_casg)
 	lui r14, %hi(nml_asg)
-	blt r4, r3, .LBB175_114
-.LBB175_112:
-	ldw r4, sp+32
-	seq r4, r3, r4
+	blt r4, r3, .LBB178_136
+.LBB178_134:
+	seq r4, r3, r26
 	slli r3, r3, 1
 	sub r4, r0, r4
 	xori r5, r3, 16
@@ -13229,10 +13417,10 @@ f77_nml_begin:                          # @f77_nml_begin
 	addi r1, r0, 76
 	mul r4, r4, r1
 	jal r31, realloc
-	beq r1, r0, .LBB175_216
-.LBB175_113:
+	beq r1, r0, .LBB178_238
+.LBB178_135:
 	stw r14+%lo(nml_asg), r1
-.LBB175_114:
+.LBB178_136:
 	ldw r1, r14+%lo(nml_asg)
 	ldw r5, sp+12
 	ldw r3, r5+%lo(nml_nasg)
@@ -13241,189 +13429,192 @@ f77_nml_begin:                          # @f77_nml_begin
 	addi r4, r0, 76
 	mul r3, r3, r4
 	add fp, r1, r3
-	ldw r1, r21+%lo(nml_tlen)
-	bge r28, r1, .LBB175_124
-.LBB175_115:
-	add r19, r0, r0
-.LBB175_116:
-	ldw r1, r16+%lo(nml_text)
-	add r1, r1, r28
-	add r1, r1, r19
+	ldw r1, r22+%lo(nml_tlen)
+	bge r11, r1, .LBB178_146
+.LBB178_137:
+	add r23, r0, r0
+.LBB178_138:
+	ldw r1, r24+%lo(nml_text)
+	add r1, r1, r11
+	add r1, r1, r23
 	ldbu r14, r1+0
 	add r3, r14, r0
 	jal r31, isalnum
 	addi r3, r0, 1
-	beq r1, r0, .LBB175_120
-.LBB175_117:
-	beq r3, r0, .LBB175_160
-.LBB175_118:
+	beq r1, r0, .LBB178_142
+.LBB178_139:
+	beq r3, r0, .LBB178_183
+.LBB178_140:
 	addi r1, r0, 30
-	bgtu r19, r1, .LBB175_160
-.LBB175_119:
-	ldw r1, r16+%lo(nml_text)
-	add r1, r1, r28
-	add r1, r1, r19
+	bgtu r23, r1, .LBB178_183
+.LBB178_141:
+	ldw r1, r24+%lo(nml_text)
+	add r1, r1, r11
+	add r1, r1, r23
 	ldbu r3, r1+0
 	jal r31, toupper
-	addi r3, r19, 1
-	add r4, fp, r19
+	addi r3, r23, 1
+	add r4, fp, r23
 	stb r4+0, r1
-	ldw r1, r21+%lo(nml_tlen)
-	add r18, r28, r3
-	add r19, r3, r0
-	blt r18, r1, .LBB175_116
-	jal r0, .LBB175_161
-.LBB175_120:
+	ldw r1, r22+%lo(nml_tlen)
+	add r21, r11, r3
+	add r23, r3, r0
+	blt r21, r1, .LBB178_138
+	jal r0, .LBB178_184
+.LBB178_142:
 	addi r1, r14, -35
 	addi r4, r0, 2
-	bltu r1, r4, .LBB175_117
-.LBB175_121:
+	bltu r1, r4, .LBB178_139
+.LBB178_143:
 	addi r1, r0, 64
-	beq r14, r1, .LBB175_117
-.LBB175_122:
-	beq r14, r13, .LBB175_117
-.LBB175_123:
+	beq r14, r1, .LBB178_139
+.LBB178_144:
+	beq r14, r13, .LBB178_139
+.LBB178_145:
 	add r3, r0, r0
-	jal r0, .LBB175_117
-.LBB175_124:
-	add r18, r28, r0
-	add r19, r0, r0
-	jal r0, .LBB175_162
-.LBB175_125:
+	jal r0, .LBB178_139
+.LBB178_146:
+	add r21, r11, r0
+	add r23, r0, r0
+	jal r0, .LBB178_185
+.LBB178_147:
 	add r14, r15, r0
-.LBB175_126:
-	add r12, r0, r0
+.LBB178_148:
+	add r20, r0, r0
 	add r1, r0, r0
-	add r11, r28, r0
-	jal r0, .LBB175_131
-.LBB175_127:
+	add r19, r11, r0
+	jal r0, .LBB178_153
+.LBB178_149:
 	add r1, r0, r0
-.LBB175_128:
-	add r4, r11, r0
-.LBB175_129:
-	addi r11, r4, 1
+.LBB178_150:
+	add r4, r19, r0
+.LBB178_151:
+	addi r19, r4, 1
 	add r3, r0, r0
-.LBB175_130:
-	bne r3, r0, .LBB175_153
-.LBB175_131:
-	ldw r3, r21+%lo(nml_tlen)
-	bge r11, r3, .LBB175_153
-.LBB175_132:
-	ldw r6, r16+%lo(nml_text)
-	add r4, r6, r11
+.LBB178_152:
+	bne r3, r0, .LBB178_176
+.LBB178_153:
+	ldw r3, r22+%lo(nml_tlen)
+	bge r19, r3, .LBB178_176
+.LBB178_154:
+	ldw r6, r24+%lo(nml_text)
+	add r4, r6, r19
 	ldb r5, r4+0
-	beq r1, r0, .LBB175_136
-.LBB175_133:
-	bne r1, r5, .LBB175_128
-.LBB175_134:
-	addi r4, r11, 1
-	bge r4, r3, .LBB175_127
-.LBB175_135:
+	beq r1, r0, .LBB178_158
+.LBB178_155:
+	bne r1, r5, .LBB178_150
+.LBB178_156:
+	addi r4, r19, 1
+	bge r4, r3, .LBB178_149
+.LBB178_157:
 	add r3, r6, r4
 	ldb r3, r3+0
-	bne r1, r3, .LBB175_127
-	jal r0, .LBB175_129
-.LBB175_136:
-	andi r18, r5, 255
-	addi r1, r18, -32
+	bne r1, r3, .LBB178_149
+	jal r0, .LBB178_151
+.LBB178_158:
+	andi r21, r5, 255
+	addi r1, r21, -32
 	addi r6, r0, 9
-	bgtu r1, r6, .LBB175_146
-.LBB175_137:
+	bgtu r1, r6, .LBB178_168
+.LBB178_159:
 	slli r1, r1, 2
-	lui r6, %hi(.LJTI175_1)
-	addi r6, r6, %lo(.LJTI175_1)
+	lui r6, %hi(.LJTI178_1)
+	addi r6, r6, %lo(.LJTI178_1)
 	add r1, r6, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB175_138:
-	addi r11, r11, 1
+.LBB178_160:
+	addi r19, r19, 1
 	add r3, r0, r0
 	add r1, r5, r0
-	jal r0, .LBB175_130
-.LBB175_139:
+	ldw r26, sp+32
+	jal r0, .LBB178_152
+.LBB178_161:
 	addi r1, r0, 2
-	blt r11, r1, .LBB175_146
-.LBB175_140:
-	addi r19, r11, 1
-	bge r19, r3, .LBB175_146
-.LBB175_141:
+	blt r19, r1, .LBB178_168
+.LBB178_162:
+	addi r23, r19, 1
+	bge r23, r3, .LBB178_168
+.LBB178_163:
 	ldbu r3, r4+-1
 	jal r31, toupper
 	addi r1, r1, -70
 	addi r3, r0, -2
-	bltu r1, r3, .LBB175_146
-.LBB175_142:
-	ldw r1, r16+%lo(nml_text)
-	addi r20, r11, -2
-	add r1, r1, r20
+	bltu r1, r3, .LBB178_168
+.LBB178_164:
+	ldw r1, r24+%lo(nml_text)
+	addi r26, r19, -2
+	add r1, r1, r26
 	ldbu r3, r1+0
 	jal r31, isdigit
-	bne r1, r0, .LBB175_144
-.LBB175_143:
-	ldw r1, r16+%lo(nml_text)
-	add r1, r1, r20
+	bne r1, r0, .LBB178_166
+.LBB178_165:
+	ldw r1, r24+%lo(nml_text)
+	add r1, r1, r26
 	ldbu r1, r1+0
 	addi r3, r0, 46
-	bne r1, r3, .LBB175_146
-.LBB175_144:
-	ldw r1, r16+%lo(nml_text)
-	add r1, r1, r19
+	bne r1, r3, .LBB178_168
+.LBB178_166:
+	ldw r1, r24+%lo(nml_text)
+	add r1, r1, r23
 	ldbu r3, r1+0
 	jal r31, isdigit
-	beq r1, r0, .LBB175_146
-.LBB175_145:
-	ldw r1, r16+%lo(nml_text)
-	add r1, r1, r11
+	beq r1, r0, .LBB178_168
+.LBB178_167:
+	ldw r1, r24+%lo(nml_text)
+	add r1, r1, r19
 	addi r3, r0, 43
 	stb r1+0, r3
-	jal r0, .LBB175_151
-.LBB175_146:
-	bgt r12, r0, .LBB175_151
-.LBB175_147:
+	jal r0, .LBB178_173
+.LBB178_168:
+	bgt r20, r0, .LBB178_173
+.LBB178_169:
 	addi r3, r0, 1
-	beq r18, r22, .LBB175_152
-.LBB175_148:
-	beq r18, r17, .LBB175_152
-	jal r0, .LBB175_151
-.LBB175_149:
-	addi r12, r12, 1
-	jal r0, .LBB175_151
-.LBB175_150:
-	addi r12, r12, -1
-.LBB175_151:
-	addi r11, r11, 1
+	ldw r26, sp+32
+	beq r21, r25, .LBB178_175
+.LBB178_170:
+	beq r21, r16, .LBB178_175
+	jal r0, .LBB178_174
+.LBB178_171:
+	addi r20, r20, 1
+	jal r0, .LBB178_173
+.LBB178_172:
+	addi r20, r20, -1
+.LBB178_173:
+	ldw r26, sp+32
+.LBB178_174:
+	addi r19, r19, 1
 	add r3, r0, r0
-.LBB175_152:
+.LBB178_175:
 	add r1, r0, r0
-	jal r0, .LBB175_130
-.LBB175_153:
-	ldw r1, sp+20
+	jal r0, .LBB178_152
+.LBB178_176:
+	ldw r1, sp+16
 	ldw r3, r1+%lo(nml_nval)
-	ldw r1, r25+%lo(nml_cval)
-	blt r3, r1, .LBB175_156
-.LBB175_154:
-	ldw r3, sp+32
-	seq r3, r1, r3
+	ldw r1, r17+%lo(nml_cval)
+	blt r3, r1, .LBB178_179
+.LBB178_177:
+	seq r3, r1, r26
 	slli r1, r1, 1
 	sub r3, r0, r3
 	xori r4, r1, 64
 	and r3, r4, r3
 	xor r1, r1, r3
-	stw r25+%lo(nml_cval), r1
-	ldw r3, r26+%lo(nml_val)
+	stw r17+%lo(nml_cval), r1
+	ldw r3, r18+%lo(nml_val)
 	mul r4, r1, r27
 	jal r31, realloc
-	beq r1, r0, .LBB175_216
-.LBB175_155:
-	stw r26+%lo(nml_val), r1
-.LBB175_156:
-	ldw r1, r26+%lo(nml_val)
-	ldw r5, sp+20
+	beq r1, r0, .LBB178_238
+.LBB178_178:
+	stw r18+%lo(nml_val), r1
+.LBB178_179:
+	ldw r1, r18+%lo(nml_val)
+	ldw r5, sp+16
 	ldw r3, r5+%lo(nml_nval)
 	mul r4, r3, r27
 	add r1, r1, r4
-	stw r1+0, r28
-	sub r4, r11, r28
+	stw r1+0, r11
+	sub r4, r19, r11
 	stw r1+4, r4
 	stw r1+8, r14
 	addi r1, r3, 1
@@ -13431,294 +13622,292 @@ f77_nml_begin:                          # @f77_nml_begin
 	ldw r1, fp+68
 	addi r1, r1, 1
 	stw fp+68, r1
-	add r12, r0, r0
 	add r20, r0, r0
-	jal r0, .LBB175_204
-.LBB175_157:
-	ldw r1, r24+%lo(nml_status)
-	bne r1, r0, .LBB175_159
-.LBB175_158:
-	stw r24+%lo(nml_status), r23
-	ldw r3, sp+24
-	ldw r4, sp+8
+	add r26, r0, r0
+	jal r0, .LBB178_226
+.LBB178_180:
+	ldw r1, r14+%lo(nml_status)
+	bne r1, r0, .LBB178_182
+.LBB178_181:
+	stw r14+%lo(nml_status), r12
+	ldw r3, sp+48
+	ldw r4, sp+44
 	add r5, r13, r0
 	jal r31, strncpy
-	ldw r1, sp+28
-	stb r1+%lo(nml_err+95), r0
-.LBB175_159:
-	add r11, r28, r0
+	stb r28+%lo(nml_err+95), r0
+.LBB178_182:
+	add r19, r11, r0
 	add fp, r0, r0
-	add r20, r15, r0
-	jal r0, .LBB175_204
-.LBB175_160:
-	add r18, r28, r19
-	jal r0, .LBB175_162
-.LBB175_161:
-	add r19, r3, r0
-.LBB175_162:
-	add r1, fp, r19
+	add r26, r15, r0
+	jal r0, .LBB178_227
+.LBB178_183:
+	add r21, r11, r23
+	jal r0, .LBB178_185
+.LBB178_184:
+	add r23, r3, r0
+.LBB178_185:
+	add r1, fp, r23
 	stb r1+0, r0
-	jal r0, .LBB175_164
-.LBB175_163:
-	addi r18, r18, 1
-.LBB175_164:
-	ldw r1, r21+%lo(nml_tlen)
-	bge r18, r1, .LBB175_169
-.LBB175_165:
-	ldw r1, r16+%lo(nml_text)
-	add r1, r1, r18
+	jal r0, .LBB178_187
+.LBB178_186:
+	addi r21, r21, 1
+.LBB178_187:
+	ldw r1, r22+%lo(nml_tlen)
+	bge r21, r1, .LBB178_192
+.LBB178_188:
+	ldw r1, r24+%lo(nml_text)
+	add r1, r1, r21
 	ldbu r14, r1+0
 	add r3, r14, r0
 	jal r31, isalnum
-	bne r1, r0, .LBB175_163
-.LBB175_166:
+	bne r1, r0, .LBB178_186
+.LBB178_189:
 	addi r1, r14, -35
 	addi r3, r0, 2
-	bltu r1, r3, .LBB175_163
-.LBB175_167:
-	beq r14, r13, .LBB175_163
-.LBB175_168:
+	bltu r1, r3, .LBB178_186
+.LBB178_190:
+	beq r14, r13, .LBB178_186
+.LBB178_191:
 	addi r1, r0, 64
-	beq r14, r1, .LBB175_163
-.LBB175_169:
-	ldw r1, r21+%lo(nml_tlen)
-	bge r18, r1, .LBB175_174
-.LBB175_170:
-	ldw r3, r16+%lo(nml_text)
-.LBB175_171:
-	add r4, r3, r18
+	beq r14, r1, .LBB178_186
+.LBB178_192:
+	ldw r1, r22+%lo(nml_tlen)
+	bge r21, r1, .LBB178_197
+.LBB178_193:
+	ldw r3, r24+%lo(nml_text)
+.LBB178_194:
+	add r4, r3, r21
 	ldbu r4, r4+0
-	bne r4, r22, .LBB175_174
-.LBB175_172:
-	addi r18, r18, 1
-	bne r1, r18, .LBB175_171
-.LBB175_173:
-	add r18, r1, r0
-.LBB175_174:
+	bne r4, r25, .LBB178_197
+.LBB178_195:
+	addi r21, r21, 1
+	bne r1, r21, .LBB178_194
+.LBB178_196:
+	add r21, r1, r0
+.LBB178_197:
 	stw fp+32, r0
-	ldw r1, r16+%lo(nml_text)
-	add r1, r1, r18
+	ldw r1, r24+%lo(nml_text)
+	add r1, r1, r21
 	ldbu r1, r1+0
 	addi r3, r0, 40
-	bne r1, r3, .LBB175_201
-.LBB175_175:
-	addi r18, r18, 1
+	bne r1, r3, .LBB178_224
+.LBB178_198:
+	addi r21, r21, 1
 	addi r14, fp, 36
-	jal r0, .LBB175_178
-.LBB175_176:
-	ldw r1, r16+%lo(nml_text)
-	add r1, r1, r18
+	jal r0, .LBB178_201
+.LBB178_199:
+	ldw r1, r24+%lo(nml_text)
+	add r1, r1, r21
 	ldbu r1, r1+0
-	seq r1, r1, r17
-	ori  r20, r1, 10
-	add r18, r18, r1
-.LBB175_177:
+	seq r1, r1, r16
+	ori  r26, r1, 10
+	add r21, r21, r1
+.LBB178_200:
 	addi r1, r0, 11
-	bne r20, r1, .LBB175_200
-.LBB175_178:
-	ldw r1, r16+%lo(nml_text)
-.LBB175_179:
-	add r3, r1, r18
+	bne r26, r1, .LBB178_223
+.LBB178_201:
+	ldw r1, r24+%lo(nml_text)
+.LBB178_202:
+	add r3, r1, r21
 	ldbu r4, r3+0
-	bne r4, r22, .LBB175_181
-.LBB175_180:
-	addi r18, r18, 1
-	jal r0, .LBB175_179
-.LBB175_181:
-	addi r19, r0, 58
-	bne r4, r19, .LBB175_183
-.LBB175_182:
-	stw sp+36, r3
+	bne r4, r25, .LBB178_204
+.LBB178_203:
+	addi r21, r21, 1
+	jal r0, .LBB178_202
+.LBB178_204:
+	addi r23, r0, 58
+	bne r4, r23, .LBB178_206
+.LBB178_205:
+	stw sp+52, r3
 	lui r1, 524288
-	jal r0, .LBB175_184
-.LBB175_183:
-	addi r4, sp, 36
+	jal r0, .LBB178_207
+.LBB178_206:
+	addi r4, sp, 52
 	addi r5, r0, 10
 	jal r31, strtol
-	ldw r3, sp+36
-	ldw r4, r16+%lo(nml_text)
-	add r4, r4, r18
-	beq r4, r3, .LBB175_195
-.LBB175_184:
+	ldw r3, sp+52
+	ldw r4, r24+%lo(nml_text)
+	add r4, r4, r21
+	beq r4, r3, .LBB178_218
+.LBB178_207:
 	ldw r3, fp+32
 	addi r4, r0, 6
-	bgt r3, r4, .LBB175_186
-.LBB175_185:
+	bgt r3, r4, .LBB178_209
+.LBB178_208:
 	addi r4, r3, 1
 	stw fp+32, r4
 	slli r3, r3, 2
 	add r3, r14, r3
 	stw r3+0, r1
-.LBB175_186:
-	ldw r3, sp+36
-	ldw r1, r16+%lo(nml_text)
-	sub r18, r3, r1
-.LBB175_187:
-	add r3, r1, r18
+.LBB178_209:
+	ldw r3, sp+52
+	ldw r1, r24+%lo(nml_text)
+	sub r21, r3, r1
+.LBB178_210:
+	add r3, r1, r21
 	ldbu r3, r3+0
-	bne r3, r22, .LBB175_189
-.LBB175_188:
-	addi r18, r18, 1
-	jal r0, .LBB175_187
-.LBB175_189:
-	beq r3, r19, .LBB175_191
-	jal r0, .LBB175_176
-.LBB175_190:
+	bne r3, r25, .LBB178_212
+.LBB178_211:
+	addi r21, r21, 1
+	jal r0, .LBB178_210
+.LBB178_212:
+	beq r3, r23, .LBB178_214
+	jal r0, .LBB178_199
+.LBB178_213:
 	addi r3, r3, 1
-	addi r4, sp, 76
+	addi r4, sp, 92
 	addi r5, r0, 10
 	jal r31, strtol
-	addi r20, r0, 1
-	bne r1, r20, .LBB175_198
-.LBB175_191:
-	addi r18, r18, 1
-	ldw r1, r21+%lo(nml_tlen)
-	bge r18, r1, .LBB175_176
-.LBB175_192:
-	ldw r1, r16+%lo(nml_text)
-	add r3, r1, r18
+	addi r26, r0, 1
+	bne r1, r26, .LBB178_221
+.LBB178_214:
+	addi r21, r21, 1
+	ldw r1, r22+%lo(nml_tlen)
+	bge r21, r1, .LBB178_199
+.LBB178_215:
+	ldw r1, r24+%lo(nml_text)
+	add r3, r1, r21
 	ldbu r1, r3+0
-	beq r1, r19, .LBB175_190
-.LBB175_193:
+	beq r1, r23, .LBB178_213
+.LBB178_216:
 	addi r3, r0, 41
-	beq r1, r3, .LBB175_176
-.LBB175_194:
-	bne r1, r17, .LBB175_191
-	jal r0, .LBB175_176
-.LBB175_195:
-	ldw r1, r24+%lo(nml_status)
-	addi r20, r0, 1
-	bne r1, r0, .LBB175_177
-.LBB175_196:
+	beq r1, r3, .LBB178_199
+.LBB178_217:
+	bne r1, r16, .LBB178_214
+	jal r0, .LBB178_199
+.LBB178_218:
+	ldw r3, sp+20
+	ldw r1, r3+%lo(nml_status)
+	addi r26, r0, 1
+	bne r1, r0, .LBB178_200
+.LBB178_219:
 	addi r1, r0, 2
-	stw r24+%lo(nml_status), r1
+	stw r3+%lo(nml_status), r1
 	lui r3, %hi(nml_err)
 	addi r3, r3, %lo(nml_err)
 	lui r4, %hi(.L.str.148)
 	addi r4, r4, %lo(.L.str.148)
-.LBB175_197:
+.LBB178_220:
 	addi r5, r0, 95
 	jal r31, strncpy
-	ldw r1, sp+28
-	stb r1+%lo(nml_err+95), r0
-	jal r0, .LBB175_177
-.LBB175_198:
-	ldw r1, r24+%lo(nml_status)
-	bne r1, r0, .LBB175_177
-.LBB175_199:
+	stb r28+%lo(nml_err+95), r0
+	jal r0, .LBB178_200
+.LBB178_221:
+	ldw r1, sp+20
+	ldw r1, r1+%lo(nml_status)
+	bne r1, r0, .LBB178_200
+.LBB178_222:
 	addi r1, r0, 2
-	stw r24+%lo(nml_status), r1
+	ldw r3, sp+20
+	stw r3+%lo(nml_status), r1
 	lui r3, %hi(nml_err)
 	addi r3, r3, %lo(nml_err)
 	lui r4, %hi(.L.str.149)
 	addi r4, r4, %lo(.L.str.149)
-	jal r0, .LBB175_197
-.LBB175_200:
+	jal r0, .LBB178_220
+.LBB178_223:
 	addi r1, r0, 10
-	bne r20, r1, .LBB175_207
-.LBB175_201:
-	ldw r1, sp+20
+	bne r26, r1, .LBB178_225
+.LBB178_224:
+	ldw r1, sp+16
 	ldw r1, r1+%lo(nml_nval)
 	stw fp+64, r1
 	stw fp+68, r0
 	stw fp+72, r0
-.LBB175_202:
-	add r12, r15, r0
-.LBB175_203:
-	add r20, r23, r0
-.LBB175_204:
-	ori  r1, r20, 2
-	bne r1, r23, .LBB175_66
-.LBB175_205:
-	ldw r1, r21+%lo(nml_tlen)
-	bge r11, r1, .LBB175_66
-.LBB175_206:
-	ldw r1, r24+%lo(nml_status)
-	add r28, r11, r0
-	beq r1, r0, .LBB175_70
-	jal r0, .LBB175_66
-.LBB175_207:
-	add r11, r28, r0
-	jal r0, .LBB175_204
-.LBB175_208:
-	ldw r1, r24+%lo(nml_status)
-	bne r1, r0, .LBB175_210
-.LBB175_209:
+	add r20, r15, r0
+	add r26, r12, r0
+	jal r0, .LBB178_226
+.LBB178_225:
+	add r19, r11, r0
+.LBB178_226:
+	ldw r14, sp+20
+.LBB178_227:
+	ori  r1, r26, 2
+	ldw r26, sp+32
+	bne r1, r12, .LBB178_87
+.LBB178_228:
+	ldw r1, r22+%lo(nml_tlen)
+	bge r19, r1, .LBB178_87
+.LBB178_229:
+	ldw r1, r14+%lo(nml_status)
+	add r11, r19, r0
+	beq r1, r0, .LBB178_91
+	jal r0, .LBB178_87
+.LBB178_230:
+	ldw r14, sp+20
+	ldw r1, r14+%lo(nml_status)
+	bne r1, r0, .LBB178_232
+.LBB178_231:
 	addi r1, r0, 2
-	stw r24+%lo(nml_status), r1
+	stw r14+%lo(nml_status), r1
 	lui r3, %hi(nml_err)
 	addi r3, r3, %lo(nml_err)
 	lui r4, %hi(.L.str.151)
 	addi r4, r4, %lo(.L.str.151)
 	addi r5, r0, 95
 	jal r31, strncpy
-	ldw r1, sp+28
-	stb r1+%lo(nml_err+95), r0
-.LBB175_210:
-	add r11, r28, r0
-	add r20, r15, r0
-	jal r0, .LBB175_204
-.LBB175_211:
-	bge r4, r1, .LBB175_99
-.LBB175_212:
+	stb r28+%lo(nml_err+95), r0
+.LBB178_232:
+	add r19, r11, r0
+	add r26, r15, r0
+	jal r0, .LBB178_227
+.LBB178_233:
+	bge r4, r1, .LBB178_121
+.LBB178_234:
 	add r3, r0, r0
-.LBB175_213:
+.LBB178_235:
 	add r4, r5, r3
 	ldbu r4, r4+1
-	bne r4, r22, .LBB175_215
-.LBB175_214:
+	bne r4, r25, .LBB178_237
+.LBB178_236:
 	addi r3, r3, 1
-	add r4, r18, r3
+	add r4, r21, r3
 	addi r4, r4, 1
-	blt r4, r1, .LBB175_213
-	jal r0, .LBB175_99
-.LBB175_215:
-	add r3, r18, r3
+	blt r4, r1, .LBB178_235
+	jal r0, .LBB178_121
+.LBB178_237:
+	add r3, r21, r3
 	addi r4, r3, 1
-	jal r0, .LBB175_99
-.LBB175_216:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.146)
-	addi r4, r4, %lo(.L.str.146)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end175:
-	.size	f77_nml_begin, .Lfunc_end175-f77_nml_begin
+	jal r0, .LBB178_121
+.LBB178_238:
+	lui r3, %hi(.L.str.146)
+	addi r3, r3, %lo(.L.str.146)
+	jal r31, f77_die
+.Lfunc_end178:
+	.size	f77_nml_begin, .Lfunc_end178-f77_nml_begin
 	.section	.rodata,"a",@progbits
 	.p2align	2, 0x0
-	.type	.LJTI175_0,@object
-.LJTI175_0:
-	.word	.LBB175_41
-	.word	.LBB175_50
-	.word	.LBB175_42
-	.word	.LBB175_42
-	.word	.LBB175_42
-	.word	.LBB175_42
-	.word	.LBB175_50
-	.word	.LBB175_42
-	.word	.LBB175_42
-	.word	.LBB175_42
-	.word	.LBB175_42
-	.word	.LBB175_42
-	.word	.LBB175_42
-	.word	.LBB175_42
-	.word	.LBB175_47
-	.size	.LJTI175_0, 60
-	.type	.LJTI175_1,@object
-.LJTI175_1:
-	.word	.LBB175_139
-	.word	.LBB175_146
-	.word	.LBB175_138
-	.word	.LBB175_146
-	.word	.LBB175_146
-	.word	.LBB175_146
-	.word	.LBB175_146
-	.word	.LBB175_138
-	.word	.LBB175_149
-	.word	.LBB175_150
-	.size	.LJTI175_1, 40
+	.type	.LJTI178_0,@object
+.LJTI178_0:
+	.word	.LBB178_46
+	.word	.LBB178_60
+	.word	.LBB178_47
+	.word	.LBB178_47
+	.word	.LBB178_47
+	.word	.LBB178_47
+	.word	.LBB178_60
+	.word	.LBB178_47
+	.word	.LBB178_47
+	.word	.LBB178_47
+	.word	.LBB178_47
+	.word	.LBB178_47
+	.word	.LBB178_47
+	.word	.LBB178_47
+	.word	.LBB178_52
+	.size	.LJTI178_0, 60
+	.type	.LJTI178_1,@object
+.LJTI178_1:
+	.word	.LBB178_161
+	.word	.LBB178_168
+	.word	.LBB178_160
+	.word	.LBB178_168
+	.word	.LBB178_168
+	.word	.LBB178_168
+	.word	.LBB178_168
+	.word	.LBB178_160
+	.word	.LBB178_171
+	.word	.LBB178_172
+	.size	.LJTI178_1, 40
                                         # -- End function
 	.text
 	.globl	f77_nml_dim                     # -- Begin function f77_nml_dim
@@ -13729,8 +13918,8 @@ f77_nml_dim:                            # @f77_nml_dim
 	lui r1, %hi(nml_ndim)
 	ldw r5, r1+%lo(nml_ndim)
 	addi r6, r0, 6
-	bgt r5, r6, .LBB176_2
-.LBB176_1:
+	bgt r5, r6, .LBB179_2
+.LBB179_1:
 	slli r6, r5, 2
 	lui r7, %hi(nml_lo)
 	addi r7, r7, %lo(nml_lo)
@@ -13742,17 +13931,17 @@ f77_nml_dim:                            # @f77_nml_dim
 	stw r3+0, r4
 	addi r3, r5, 1
 	stw r1+%lo(nml_ndim), r3
-.LBB176_2:
+.LBB179_2:
 	jalr r0, r31, 0
-.Lfunc_end176:
-	.size	f77_nml_dim, .Lfunc_end176-f77_nml_dim
+.Lfunc_end179:
+	.size	f77_nml_dim, .Lfunc_end179-f77_nml_dim
                                         # -- End function
 	.section	.rodata.cst4,"aM",@progbits,4
 	.p2align	2, 0x0                          # -- Begin function f77_nml_item
-	.type	.LCPI177_0,@object
-.LCPI177_0:
+	.type	.LCPI180_0,@object
+.LCPI180_0:
 	.word	0x00000000                      # float 0
-	.size	.LCPI177_0, 4
+	.size	.LCPI180_0, 4
 	.text
 	.globl	f77_nml_item
 	.p2align	2
@@ -13793,68 +13982,68 @@ f77_nml_item:                           # @f77_nml_item
 	xori r16, r1, 31
 	addi r17, r0, 1
 	addi r11, sp, 216
-	blt r4, r17, .LBB177_3
-.LBB177_1:
+	blt r4, r17, .LBB180_3
+.LBB180_1:
 	add r13, r16, r0
-.LBB177_2:
+.LBB180_2:
 	ldbu r3, r15+0
 	jal r31, toupper
 	stb r11+0, r1
 	addi r13, r13, -1
 	addi r11, r11, 1
 	addi r15, r15, 1
-	bne r13, r0, .LBB177_2
-.LBB177_3:
+	bne r13, r0, .LBB180_2
+.LBB180_3:
 	addi r1, sp, 216
 	add r1, r1, r16
 	stb r1+0, r0
 	addi r21, r0, 6
-	beq r14, r21, .LBB177_6
-.LBB177_4:
+	beq r14, r21, .LBB180_6
+.LBB180_4:
 	addi r1, r0, 2
-	beq r14, r1, .LBB177_7
-.LBB177_5:
-	bne r14, r17, .LBB177_8
-.LBB177_6:
+	beq r14, r1, .LBB180_7
+.LBB180_5:
+	bne r14, r17, .LBB180_8
+.LBB180_6:
 	addi r1, r0, 0
 	sgt r1, r12, r1
 	sub r1, r0, r1
 	xori r3, r12, 4
 	and r1, r3, r1
 	xori r26, r1, 4
-	jal r0, .LBB177_11
-.LBB177_7:
+	jal r0, .LBB180_11
+.LBB180_7:
 	addi r26, r0, 4
-	jal r0, .LBB177_11
-.LBB177_8:
+	jal r0, .LBB180_11
+.LBB180_8:
 	addi r3, r14, -3
-	bgeu r3, r1, .LBB177_10
-.LBB177_9:
+	bgeu r3, r1, .LBB180_10
+.LBB180_9:
 	addi r26, r0, 8
-	jal r0, .LBB177_11
-.LBB177_10:
+	jal r0, .LBB180_11
+.LBB180_10:
 	addi r1, r0, 5
 	seq r1, r14, r1
 	sub r1, r0, r1
 	xori r3, r12, 16
 	and r1, r3, r1
 	xor r26, r12, r1
-.LBB177_11:
+.LBB180_11:
 	lui r1, %hi(nml_reading)
 	ldw r1, r1+%lo(nml_reading)
 	stw sp+72, r20
-	beq r1, r0, .LBB177_14
-.LBB177_12:
+	beq r1, r0, .LBB180_14
+.LBB180_12:
 	stw sp+36, r17
 	lui r25, %hi(nml_status)
 	ldw r1, r25+%lo(nml_status)
 	lui r3, %hi(nml_ndim)
 	stw sp+40, r3
-	beq r1, r0, .LBB177_71
-.LBB177_13:
+	beq r1, r0, .LBB180_71
+.LBB180_13:
 	ldw r1, sp+40
-	jal r0, .LBB177_70
-.LBB177_14:
+	jal r0, .LBB180_70
+.LBB180_14:
 	addi r15, sp, 112
 	addi r4, sp, 216
 	add r3, r15, r0
@@ -13867,8 +14056,8 @@ f77_nml_item:                           # @f77_nml_item
 	ldw r1, r22+%lo(nml_npend)
 	lui r15, %hi(nml_pend)
 	addi r15, r15, %lo(nml_pend)
-	blt r1, r0, .LBB177_16
-.LBB177_15:
+	blt r1, r0, .LBB180_16
+.LBB180_15:
 	addi r4, r1, 1
 	stw r22+%lo(nml_npend), r4
 	add r1, r1, r15
@@ -13878,13 +14067,13 @@ f77_nml_item:                           # @f77_nml_item
 	jal r31, nml_put
 	addi r1, r0, -1
 	stw r22+%lo(nml_npend), r1
-.LBB177_16:
+.LBB180_16:
 	addi r4, r16, 1
 	addi r3, sp, 112
 	jal r31, nml_put
 	addi r16, r0, 1
-	blt r20, r16, .LBB177_69
-.LBB177_17:
+	blt r20, r16, .LBB180_69
+.LBB180_17:
 	addi r1, sp, 152
 	addi r1, r1, 1
 	stw sp+44, r1
@@ -13903,8 +14092,8 @@ f77_nml_item:                           # @f77_nml_item
 	stw sp+76, r1
 	addi r11, r0, -1
 	addi r27, r0, 2
-	lui r1, %hi(.LCPI177_0)
-	ldw r1, r1+%lo(.LCPI177_0)
+	lui r1, %hi(.LCPI180_0)
+	ldw r1, r1+%lo(.LCPI180_0)
 	stw sp+60, r1
 	addi r1, r0, 32
 	stw sp+40, r1
@@ -13929,8 +14118,8 @@ f77_nml_item:                           # @f77_nml_item
 	stw sp+16, fp
 	stw sp+64, r11
 	stw sp+56, r17
-	jal r0, .LBB177_22
-.LBB177_18:
+	jal r0, .LBB180_22
+.LBB180_18:
 	addi r1, r0, 1021
 	slt r1, r11, r1
 	sub r1, r0, r1
@@ -13941,40 +14130,40 @@ f77_nml_item:                           # @f77_nml_item
 	lui r3, %hi(nml_pend)
 	addi r3, r3, %lo(nml_pend)
 	addi r4, sp, 248
-.LBB177_19:
+.LBB180_19:
 	add r5, r17, r0
 	jal r31, memcpy
 	stw r22+%lo(nml_npend), r17
 	ldw r11, sp+64
-.LBB177_20:
+.LBB180_20:
 	ldw r17, sp+56
-.LBB177_21:
+.LBB180_21:
 	addi r18, r18, 1
 	add r13, r13, r26
-	beq r18, r20, .LBB177_69
-.LBB177_22:
+	beq r18, r20, .LBB180_69
+.LBB180_22:
 	mul r1, r18, r26
 	add r1, r23, r1
-	beq r14, r19, .LBB177_30
-.LBB177_23:
-	beq r14, r27, .LBB177_28
-.LBB177_24:
-	bne r14, r16, .LBB177_33
-.LBB177_25:
-	beq r12, r27, .LBB177_47
-.LBB177_26:
-	bne r12, r16, .LBB177_48
-.LBB177_27:
+	beq r14, r19, .LBB180_30
+.LBB180_23:
+	beq r14, r27, .LBB180_28
+.LBB180_24:
+	bne r14, r16, .LBB180_33
+.LBB180_25:
+	beq r12, r27, .LBB180_47
+.LBB180_26:
+	bne r12, r16, .LBB180_48
+.LBB180_27:
 	ldbu r28, r1+0
-	jal r0, .LBB177_49
-.LBB177_28:
+	jal r0, .LBB180_49
+.LBB180_28:
 	ldw r28, r1+0
 	ldw r1, sp+60
 	feq.s r1, r28, r1
 	addi r3, sp, 152
 	xori r1, r1, 1
-	bne r1, r0, .LBB177_43
-.LBB177_29:
+	bne r1, r0, .LBB180_43
+.LBB180_29:
 	ldw r4, sp+40
 	add r5, r17, r0
 	jal r31, memset
@@ -13982,16 +14171,16 @@ f77_nml_item:                           # @f77_nml_item
 	ldw r4, sp+36
 	add r5, r19, r0
 	jal r31, memcpy
-	jal r0, .LBB177_44
-.LBB177_30:
+	jal r0, .LBB180_44
+.LBB180_30:
 	ldw r6, r1+4
 	ldw r5, r1+0
 	addi r3, sp, 152
 	add r4, r16, r0
 	jal r31, nml_real
 	ldw r1, r22+%lo(nml_npend)
-	blt r1, r0, .LBB177_32
-.LBB177_31:
+	blt r1, r0, .LBB180_32
+.LBB180_31:
 	addi r4, r1, 1
 	stw r22+%lo(nml_npend), r4
 	add r1, r1, r15
@@ -14000,39 +14189,39 @@ f77_nml_item:                           # @f77_nml_item
 	add r3, r15, r0
 	jal r31, nml_put
 	stw r22+%lo(nml_npend), r11
-.LBB177_32:
+.LBB180_32:
 	addi r4, sp, 152
 	add r3, r15, r0
 	add r5, fp, r0
 	jal r31, memcpy
 	stw r22+%lo(nml_npend), fp
-	jal r0, .LBB177_21
-.LBB177_33:
+	jal r0, .LBB180_21
+.LBB180_33:
 	ldw r3, sp+48
-	bne r24, r3, .LBB177_37
-.LBB177_34:
-	bne r14, r25, .LBB177_52
-.LBB177_35:
+	bne r24, r3, .LBB180_37
+.LBB180_34:
+	bne r14, r25, .LBB180_52
+.LBB180_35:
 	ldw r7, r1+4
 	ldw r6, r1+0
 	add r11, r21, r0
-	beq r14, r25, .LBB177_53
-.LBB177_36:
+	beq r14, r25, .LBB180_53
+.LBB180_36:
 	ldw r1, r1+4
 	fcvt.d.s r20, r1
-	jal r0, .LBB177_54
-.LBB177_37:
-	bne r14, r21, .LBB177_59
-.LBB177_38:
-	beq r12, r27, .LBB177_67
-.LBB177_39:
+	jal r0, .LBB180_54
+.LBB180_37:
+	bne r14, r21, .LBB180_59
+.LBB180_38:
+	beq r12, r27, .LBB180_67
+.LBB180_39:
 	addi r3, r0, 1
-	bne r12, r3, .LBB177_68
-.LBB177_40:
+	bne r12, r3, .LBB180_68
+.LBB180_40:
 	ldbu r11, r1+0
 	ldw r1, r22+%lo(nml_npend)
-	blt r1, r0, .LBB177_42
-.LBB177_41:
+	blt r1, r0, .LBB180_42
+.LBB180_41:
 	addi r4, r1, 1
 	stw r22+%lo(nml_npend), r4
 	add r1, r1, r15
@@ -14042,7 +14231,7 @@ f77_nml_item:                           # @f77_nml_item
 	jal r31, nml_put
 	ldw r1, sp+64
 	stw r22+%lo(nml_npend), r1
-.LBB177_42:
+.LBB180_42:
 	addi r1, r0, 0
 	seq r1, r11, r1
 	lui r3, %hi(.L.str.19)
@@ -14056,8 +14245,8 @@ f77_nml_item:                           # @f77_nml_item
 	lui r3, %hi(nml_pend)
 	addi r3, r3, %lo(nml_pend)
 	addi r17, r0, 1
-	jal r0, .LBB177_19
-.LBB177_43:
+	jal r0, .LBB180_19
+.LBB180_43:
 	add r4, r17, r0
 	add r5, r16, r0
 	ldw r6, sp+12
@@ -14066,11 +14255,11 @@ f77_nml_item:                           # @f77_nml_item
 	add r3, r28, r0
 	jal r31, f77_wr_r
 	jal r31, f77_wr_end
-.LBB177_44:
+.LBB180_44:
 	stb sp+167, r0
 	ldw r1, r22+%lo(nml_npend)
-	blt r1, r0, .LBB177_46
-.LBB177_45:
+	blt r1, r0, .LBB180_46
+.LBB180_45:
 	addi r4, r1, 1
 	stw r22+%lo(nml_npend), r4
 	add r1, r1, r15
@@ -14079,19 +14268,19 @@ f77_nml_item:                           # @f77_nml_item
 	add r3, r15, r0
 	jal r31, nml_put
 	stw r22+%lo(nml_npend), r11
-.LBB177_46:
+.LBB180_46:
 	addi r4, sp, 152
 	add r3, r15, r0
 	add r5, r17, r0
 	jal r31, memcpy
 	stw r22+%lo(nml_npend), r17
-	jal r0, .LBB177_21
-.LBB177_47:
+	jal r0, .LBB180_21
+.LBB180_47:
 	ldh r28, r1+0
-	jal r0, .LBB177_49
-.LBB177_48:
+	jal r0, .LBB180_49
+.LBB180_48:
 	ldw r28, r1+0
-.LBB177_49:
+.LBB180_49:
 	addi r3, sp, 152
 	ldw r4, sp+68
 	add r5, r16, r0
@@ -14103,8 +14292,8 @@ f77_nml_item:                           # @f77_nml_item
 	jal r31, f77_wr_end
 	stb sp+163, r0
 	ldw r1, r22+%lo(nml_npend)
-	blt r1, r0, .LBB177_51
-.LBB177_50:
+	blt r1, r0, .LBB180_51
+.LBB180_50:
 	addi r4, r1, 1
 	stw r22+%lo(nml_npend), r4
 	add r1, r1, r15
@@ -14113,23 +14302,23 @@ f77_nml_item:                           # @f77_nml_item
 	add r3, r15, r0
 	jal r31, nml_put
 	stw r22+%lo(nml_npend), r11
-.LBB177_51:
+.LBB180_51:
 	addi r4, sp, 152
 	add r3, r15, r0
 	ldw r28, sp+68
 	add r5, r28, r0
 	jal r31, memcpy
 	stw r22+%lo(nml_npend), r28
-	jal r0, .LBB177_21
-.LBB177_52:
+	jal r0, .LBB180_21
+.LBB180_52:
 	ldw r3, r1+0
 	fcvt.d.s r6, r3
 	add r11, r21, r0
-	bne r14, r25, .LBB177_36
-.LBB177_53:
+	bne r14, r25, .LBB180_36
+.LBB180_53:
 	ldw r21, r1+12
 	ldw r20, r1+8
-.LBB177_54:
+.LBB180_54:
 	addi r1, r0, 40
 	stb sp+248, r1
 	addi r28, sp, 80
@@ -14164,8 +14353,8 @@ f77_nml_item:                           # @f77_nml_item
 	stb r1+0, r3
 	ldw r20, sp+20
 	sub fp, r20, r28
-	blt fp, r25, .LBB177_56
-.LBB177_55:
+	blt fp, r25, .LBB180_56
+.LBB180_55:
 	addi r17, sp, 248
 	add r3, r17, fp
 	add r4, r17, r0
@@ -14176,7 +14365,7 @@ f77_nml_item:                           # @f77_nml_item
 	add r5, fp, r0
 	jal r31, memset
 	add r28, r20, r0
-.LBB177_56:
+.LBB180_56:
 	ldw r20, sp+72
 	add r21, r11, r0
 	ldw r24, sp+24
@@ -14184,8 +14373,8 @@ f77_nml_item:                           # @f77_nml_item
 	ldw r1, r22+%lo(nml_npend)
 	ldw r25, sp+32
 	ldw r11, sp+64
-	blt r1, r0, .LBB177_58
-.LBB177_57:
+	blt r1, r0, .LBB180_58
+.LBB180_57:
 	addi r4, r1, 1
 	stw r22+%lo(nml_npend), r4
 	add r1, r1, r15
@@ -14194,7 +14383,7 @@ f77_nml_item:                           # @f77_nml_item
 	add r3, r15, r0
 	jal r31, nml_put
 	stw r22+%lo(nml_npend), r11
-.LBB177_58:
+.LBB180_58:
 	addi r1, r0, 1022
 	slt r1, r28, r1
 	sub r1, r0, r1
@@ -14207,45 +14396,45 @@ f77_nml_item:                           # @f77_nml_item
 	add r5, r17, r0
 	jal r31, memcpy
 	stw r22+%lo(nml_npend), r17
-	jal r0, .LBB177_20
-.LBB177_59:
+	jal r0, .LBB180_20
+.LBB180_59:
 	addi r1, r0, 39
 	stb sp+248, r1
 	add r11, r16, r0
-	blt r12, r16, .LBB177_65
-.LBB177_60:
+	blt r12, r16, .LBB180_65
+.LBB180_60:
 	addi r11, r0, 1
 	add r3, r0, r0
-	jal r0, .LBB177_63
-.LBB177_61:
+	jal r0, .LBB180_63
+.LBB180_61:
 	add r11, r4, r0
 	addi r3, r3, 1
-	bge r3, r12, .LBB177_65
-.LBB177_62:
+	bge r3, r12, .LBB180_65
+.LBB180_62:
 	addi r4, r0, 1021
-	bge r11, r4, .LBB177_65
-.LBB177_63:
+	bge r11, r4, .LBB180_65
+.LBB180_63:
 	add r4, r13, r3
 	ldbu r5, r4+0
 	addi r4, r11, 1
 	addi r6, sp, 248
 	add r6, r6, r11
 	stb r6+0, r5
-	bne r5, r1, .LBB177_61
-.LBB177_64:
+	bne r5, r1, .LBB180_61
+.LBB180_64:
 	addi r11, r11, 2
 	addi r5, sp, 248
 	add r4, r5, r4
 	stb r4+0, r1
 	addi r3, r3, 1
-	blt r3, r12, .LBB177_62
-.LBB177_65:
+	blt r3, r12, .LBB180_62
+.LBB180_65:
 	addi r3, sp, 248
 	add r3, r3, r11
 	stb r3+0, r1
 	ldw r1, r22+%lo(nml_npend)
-	blt r1, r0, .LBB177_18
-.LBB177_66:
+	blt r1, r0, .LBB180_18
+.LBB180_66:
 	addi r4, r1, 1
 	stw r22+%lo(nml_npend), r4
 	add r1, r1, r15
@@ -14255,20 +14444,20 @@ f77_nml_item:                           # @f77_nml_item
 	jal r31, nml_put
 	ldw r1, sp+64
 	stw r22+%lo(nml_npend), r1
-	jal r0, .LBB177_18
-.LBB177_67:
+	jal r0, .LBB180_18
+.LBB180_67:
 	ldh r11, r1+0
 	ldw r1, r22+%lo(nml_npend)
-	bge r1, r0, .LBB177_41
-	jal r0, .LBB177_42
-.LBB177_68:
+	bge r1, r0, .LBB180_41
+	jal r0, .LBB180_42
+.LBB180_68:
 	ldw r11, r1+0
 	ldw r1, r22+%lo(nml_npend)
-	bge r1, r0, .LBB177_41
-	jal r0, .LBB177_42
-.LBB177_69:
+	bge r1, r0, .LBB180_41
+	jal r0, .LBB180_42
+.LBB180_69:
 	lui r1, %hi(nml_ndim)
-.LBB177_70:
+.LBB180_70:
 	stw r1+%lo(nml_ndim), r0
 	ldw r28, sp+1272
 	ldw r27, sp+1276
@@ -14292,16 +14481,16 @@ f77_nml_item:                           # @f77_nml_item
 	ldw fp, sp+4
 	addi sp, sp, 1344
 	jalr r0, r31, 0
-.LBB177_71:
+.LBB180_71:
 	lui r1, %hi(nml_nasg)
 	stw sp+56, r1
 	ldw r1, r1+%lo(nml_nasg)
 	ldw r3, sp+36
-	blt r1, r3, .LBB177_13
-.LBB177_72:
+	blt r1, r3, .LBB180_13
+.LBB180_72:
 	ldw r1, r25+%lo(nml_status)
-	bne r1, r0, .LBB177_13
-.LBB177_73:
+	bne r1, r0, .LBB180_13
+.LBB180_73:
 	addi r1, r0, 36
 	stw sp+64, r1
 	lui r1, %hi(nml_asg)
@@ -14327,7 +14516,7 @@ f77_nml_item:                           # @f77_nml_item
 	addi r1, r1, %lo(nml_ext)
 	stw sp+32, r1
 	add r4, r0, r0
-.LBB177_74:
+.LBB180_74:
 	ldw r1, sp+52
 	ldw r13, r1+%lo(nml_asg)
 	ldw r1, sp+48
@@ -14338,36 +14527,36 @@ f77_nml_item:                           # @f77_nml_item
 	add r3, fp, r0
 	jal r31, strcmp
 	ldw r11, sp+44
-	beq r1, r0, .LBB177_78
-.LBB177_75:
+	beq r1, r0, .LBB180_78
+.LBB180_75:
 	addi r1, r0, 11
 	ldw r4, sp+60
-	beq r11, r1, .LBB177_13
-.LBB177_76:
+	beq r11, r1, .LBB180_13
+.LBB180_76:
 	addi r4, r4, 1
 	ldw r1, sp+56
 	ldw r1, r1+%lo(nml_nasg)
-	bge r4, r1, .LBB177_13
-.LBB177_77:
+	bge r4, r1, .LBB180_13
+.LBB180_77:
 	ldw r1, r25+%lo(nml_status)
 	ldw r3, sp+64
 	addi r3, r3, 76
 	stw sp+64, r3
-	beq r1, r0, .LBB177_74
-	jal r0, .LBB177_13
-.LBB177_78:
+	beq r1, r0, .LBB180_74
+	jal r0, .LBB180_13
+.LBB180_78:
 	ldw r15, sp+36
 	stw fp+72, r15
 	ldw r1, fp+32
-	blt r1, r15, .LBB177_91
-.LBB177_79:
+	blt r1, r15, .LBB180_91
+.LBB180_79:
 	ldw r3, sp+40
 	ldw r3, r3+%lo(nml_ndim)
-	bne r1, r3, .LBB177_92
-.LBB177_80:
+	bne r1, r3, .LBB180_92
+.LBB180_80:
 	ldw r1, fp+32
-	blt r1, r15, .LBB177_95
-.LBB177_81:
+	blt r1, r15, .LBB180_95
+.LBB180_81:
 	ldw r1, sp+64
 	add r11, r13, r1
 	add r13, r0, r0
@@ -14378,46 +14567,46 @@ f77_nml_item:                           # @f77_nml_item
 	ldw r18, sp+24
 	ldw r24, sp+20
 	ldw r27, sp+16
-	jal r0, .LBB177_84
-.LBB177_82:
+	jal r0, .LBB180_84
+.LBB180_82:
 	mul r1, r1, r17
 	add r28, r1, r28
 	mul r17, r3, r17
 	add r1, r15, r0
-	beq r1, r0, .LBB177_96
-.LBB177_83:
+	beq r1, r0, .LBB180_96
+.LBB180_83:
 	addi r16, r16, 1
 	ldw r1, fp+32
 	addi r13, r13, 4
-	bge r16, r1, .LBB177_96
-.LBB177_84:
+	bge r16, r1, .LBB180_96
+.LBB180_84:
 	add r1, r11, r13
 	ldw r1, r1+0
-	bne r1, r19, .LBB177_86
-.LBB177_85:
+	bne r1, r19, .LBB180_86
+.LBB180_85:
 	add r1, r0, r0
-	bge r1, r0, .LBB177_87
-	jal r0, .LBB177_88
-.LBB177_86:
+	bge r1, r0, .LBB180_87
+	jal r0, .LBB180_88
+.LBB180_86:
 	lui r3, %hi(nml_lo)
 	addi r3, r3, %lo(nml_lo)
 	add r3, r13, r3
 	ldw r3, r3+0
 	sub r1, r1, r3
-	blt r1, r0, .LBB177_88
-.LBB177_87:
+	blt r1, r0, .LBB180_88
+.LBB180_87:
 	ldw r3, sp+32
 	add r3, r13, r3
 	ldw r3, r3+0
-	blt r1, r3, .LBB177_82
-.LBB177_88:
+	blt r1, r3, .LBB180_82
+.LBB180_88:
 	ldw r1, r25+%lo(nml_status)
-	beq r1, r0, .LBB177_90
-.LBB177_89:
+	beq r1, r0, .LBB180_90
+.LBB180_89:
 	add r1, r0, r0
-	bne r1, r0, .LBB177_83
-	jal r0, .LBB177_96
-.LBB177_90:
+	bne r1, r0, .LBB180_83
+	jal r0, .LBB180_96
+.LBB180_90:
 	stw r25+%lo(nml_status), r22
 	add r3, r18, r0
 	add r4, r24, r0
@@ -14426,16 +14615,16 @@ f77_nml_item:                           # @f77_nml_item
 	ldw r1, sp+76
 	stb r1+%lo(nml_err+95), r0
 	add r1, r0, r0
-	bne r1, r0, .LBB177_83
-	jal r0, .LBB177_96
-.LBB177_91:
+	bne r1, r0, .LBB180_83
+	jal r0, .LBB180_96
+.LBB180_91:
 	add r28, r0, r0
-	jal r0, .LBB177_97
-.LBB177_92:
+	jal r0, .LBB180_97
+.LBB180_92:
 	ldw r1, r25+%lo(nml_status)
 	addi r11, r0, 11
-	bne r1, r0, .LBB177_94
-.LBB177_93:
+	bne r1, r0, .LBB180_94
+.LBB180_93:
 	stw r25+%lo(nml_status), r22
 	lui r3, %hi(nml_err)
 	addi r3, r3, %lo(nml_err)
@@ -14445,42 +14634,42 @@ f77_nml_item:                           # @f77_nml_item
 	jal r31, strncpy
 	ldw r1, sp+76
 	stb r1+%lo(nml_err+95), r0
-.LBB177_94:
+.LBB180_94:
 	add r1, r0, r0
 	add r28, r0, r0
-	beq r1, r0, .LBB177_75
-	jal r0, .LBB177_97
-.LBB177_95:
+	beq r1, r0, .LBB180_75
+	jal r0, .LBB180_97
+.LBB180_95:
 	add r28, r0, r0
-.LBB177_96:
+.LBB180_96:
 	ldw r1, r25+%lo(nml_status)
 	addi r3, r0, 0
 	seq r1, r1, r3
 	addi r3, r1, -1
 	andi r11, r3, 11
-	beq r1, r0, .LBB177_75
-.LBB177_97:
+	beq r1, r0, .LBB180_75
+.LBB180_97:
 	ldw r1, fp+68
 	addi r27, r0, 1
-	blt r1, r27, .LBB177_155
-.LBB177_98:
+	blt r1, r27, .LBB180_155
+.LBB180_98:
 	ldw r1, r25+%lo(nml_status)
 	add r11, r0, r0
-	bne r1, r0, .LBB177_75
-.LBB177_99:
+	bne r1, r0, .LBB180_75
+.LBB180_99:
 	ldw r13, fp+64
 	stw sp+68, fp
-.LBB177_100:
+.LBB180_100:
 	lui r16, %hi(nml_val)
 	ldw r1, r16+%lo(nml_val)
 	addi r3, r0, 12
 	mul r24, r13, r3
 	add r3, r1, r24
 	ldw r1, r3+8
-	blt r1, r27, .LBB177_153
-.LBB177_101:
-	bge r28, r20, .LBB177_149
-.LBB177_102:
+	blt r1, r27, .LBB180_153
+.LBB180_101:
+	bge r28, r20, .LBB180_149
+.LBB180_102:
 	xor r1, r28, r20
 	sgt r4, r28, r20
 	sub r4, r0, r4
@@ -14490,10 +14679,10 @@ f77_nml_item:                           # @f77_nml_item
 	mul r1, r26, r28
 	add fp, r23, r1
 	add r17, r0, r0
-.LBB177_103:
+.LBB180_103:
 	ldw r1, r3+4
-	blt r1, r27, .LBB177_147
-.LBB177_104:
+	blt r1, r27, .LBB180_147
+.LBB180_104:
 	mul r4, r28, r26
 	add r19, r23, r4
 	lui r4, %hi(nml_text)
@@ -14501,31 +14690,31 @@ f77_nml_item:                           # @f77_nml_item
 	ldw r3, r3+0
 	add r4, r4, r3
 	addi r20, r0, 7
-	beq r14, r20, .LBB177_115
-.LBB177_105:
-	bne r14, r21, .LBB177_127
-.LBB177_106:
+	beq r14, r20, .LBB180_115
+.LBB180_105:
+	bne r14, r21, .LBB180_127
+.LBB180_106:
 	ldbu r3, r4+0
 	addi r5, r0, 46
 	seq r3, r3, r5
-	ble r1, r3, .LBB177_109
-.LBB177_107:
+	ble r1, r3, .LBB180_109
+.LBB180_107:
 	add r20, r4, r3
 	ldbu r3, r20+0
 	jal r31, toupper
 	addi r4, r0, 84
 	add r3, r27, r0
-	beq r1, r4, .LBB177_112
-.LBB177_108:
+	beq r1, r4, .LBB180_112
+.LBB180_108:
 	ldbu r3, r20+0
 	jal r31, toupper
 	addi r3, r0, 70
-	beq r1, r3, .LBB177_111
-.LBB177_109:
+	beq r1, r3, .LBB180_111
+.LBB180_109:
 	ldw r1, r25+%lo(nml_status)
 	add r3, r0, r0
-	bne r1, r0, .LBB177_112
-.LBB177_110:
+	bne r1, r0, .LBB180_112
+.LBB180_110:
 	stw r25+%lo(nml_status), r22
 	lui r3, %hi(nml_err)
 	addi r3, r3, %lo(nml_err)
@@ -14535,63 +14724,63 @@ f77_nml_item:                           # @f77_nml_item
 	jal r31, strncpy
 	ldw r1, sp+76
 	stb r1+%lo(nml_err+95), r0
-.LBB177_111:
+.LBB180_111:
 	add r3, r0, r0
-.LBB177_112:
-	beq r12, r22, .LBB177_132
-.LBB177_113:
-	bne r12, r27, .LBB177_133
-.LBB177_114:
+.LBB180_112:
+	beq r12, r22, .LBB180_132
+.LBB180_113:
+	bne r12, r27, .LBB180_133
+.LBB180_114:
 	stb r19+0, r3
-	jal r0, .LBB177_147
-.LBB177_115:
+	jal r0, .LBB180_147
+.LBB180_115:
 	ldbu r3, r4+0
 	addi r5, r0, 34
-	beq r3, r5, .LBB177_117
-.LBB177_116:
+	beq r3, r5, .LBB180_117
+.LBB180_116:
 	addi r5, r0, 39
-	bne r3, r5, .LBB177_134
-.LBB177_117:
+	bne r3, r5, .LBB180_134
+.LBB180_117:
 	add r5, r0, r0
 	addi r6, r0, 1
-	bne r1, r6, .LBB177_122
-.LBB177_118:
-	ble r12, r5, .LBB177_147
-.LBB177_119:
+	bne r1, r6, .LBB180_122
+.LBB180_118:
+	ble r12, r5, .LBB180_147
+.LBB180_119:
 	add r1, fp, r5
 	sub r3, r12, r5
-.LBB177_120:
+.LBB180_120:
 	addi r4, r0, 32
 	stb r1+0, r4
 	addi r1, r1, 1
 	addi r3, r3, -1
-	bne r3, r0, .LBB177_120
-	jal r0, .LBB177_147
-.LBB177_121:
+	bne r3, r0, .LBB180_120
+	jal r0, .LBB180_147
+.LBB180_121:
 	addi r6, r6, 1
-	bge r6, r1, .LBB177_118
-.LBB177_122:
+	bge r6, r1, .LBB180_118
+.LBB180_122:
 	add r7, r4, r6
 	ldbu r7, r7+0
-	bne r7, r3, .LBB177_125
-.LBB177_123:
+	bne r7, r3, .LBB180_125
+.LBB180_123:
 	addi r6, r6, 1
-	bge r6, r1, .LBB177_118
-.LBB177_124:
+	bge r6, r1, .LBB180_118
+.LBB180_124:
 	add r7, r4, r6
 	ldbu r7, r7+0
-	bne r7, r3, .LBB177_118
-.LBB177_125:
-	bge r5, r12, .LBB177_121
-.LBB177_126:
+	bne r7, r3, .LBB180_118
+.LBB180_125:
+	bge r5, r12, .LBB180_121
+.LBB180_126:
 	add r7, r4, r6
 	ldbu r7, r7+0
 	addi r8, r5, 1
 	add r5, r19, r5
 	stb r5+0, r7
 	add r5, r8, r0
-	jal r0, .LBB177_121
-.LBB177_127:
+	jal r0, .LBB180_121
+.LBB180_127:
 	add r18, r22, r0
 	add r15, r23, r0
 	add r23, r21, r0
@@ -14618,112 +14807,112 @@ f77_nml_item:                           # @f77_nml_item
 	jal r31, f77_rd_begin_int
 	addi r1, r14, -1
 	addi r3, r0, 3
-	bgtu r1, r3, .LBB177_141
-.LBB177_128:
+	bgtu r1, r3, .LBB180_141
+.LBB180_128:
 	slli r1, r1, 2
-	lui r3, %hi(.LJTI177_0)
-	addi r3, r3, %lo(.LJTI177_0)
+	lui r3, %hi(.LJTI180_0)
+	addi r3, r3, %lo(.LJTI180_0)
 	add r1, r3, r1
 	ldw r1, r1+0
 	add r22, r18, r0
 	jalr r0, r1, 0
-.LBB177_129:
+.LBB180_129:
 	stw sp+152, r0
 	addi r3, sp, 152
 	jal r31, f77_rd_i
 	ldw r1, sp+152
 	add r21, r23, r0
-	beq r12, r22, .LBB177_142
-.LBB177_130:
+	beq r12, r22, .LBB180_142
+.LBB180_130:
 	add r23, r15, r0
-	bne r12, r20, .LBB177_143
-.LBB177_131:
+	bne r12, r20, .LBB180_143
+.LBB180_131:
 	stb r19+0, r1
 	jal r31, f77_rd_end
-	bne r1, r0, .LBB177_144
-	jal r0, .LBB177_147
-.LBB177_132:
+	bne r1, r0, .LBB180_144
+	jal r0, .LBB180_147
+.LBB180_132:
 	sth r19+0, r3
-	jal r0, .LBB177_147
-.LBB177_133:
+	jal r0, .LBB180_147
+.LBB180_133:
 	stw r19+0, r3
-	jal r0, .LBB177_147
-.LBB177_134:
+	jal r0, .LBB180_147
+.LBB180_134:
 	ldw r1, r25+%lo(nml_status)
-	bne r1, r0, .LBB177_147
-.LBB177_135:
+	bne r1, r0, .LBB180_147
+.LBB180_135:
 	stw r25+%lo(nml_status), r22
 	lui r3, %hi(nml_err)
 	addi r3, r3, %lo(nml_err)
 	lui r4, %hi(.L.str.156)
 	addi r4, r4, %lo(.L.str.156)
-	jal r0, .LBB177_146
-.LBB177_136:
+	jal r0, .LBB180_146
+.LBB180_136:
 	add r3, r19, r0
 	jal r31, f77_rd_d
-	jal r0, .LBB177_139
-.LBB177_137:
+	jal r0, .LBB180_139
+.LBB180_137:
 	add r3, r19, r0
 	jal r31, f77_rd_c
-	jal r0, .LBB177_139
-.LBB177_138:
+	jal r0, .LBB180_139
+.LBB180_138:
 	add r3, r19, r0
 	jal r31, f77_rd_r
-.LBB177_139:
+.LBB180_139:
 	add r21, r23, r0
-.LBB177_140:
+.LBB180_140:
 	add r23, r15, r0
 	jal r31, f77_rd_end
-	bne r1, r0, .LBB177_144
-	jal r0, .LBB177_147
-.LBB177_141:
+	bne r1, r0, .LBB180_144
+	jal r0, .LBB180_147
+.LBB180_141:
 	add r3, r19, r0
 	jal r31, f77_rd_z
 	add r21, r23, r0
 	add r23, r15, r0
 	add r22, r18, r0
 	jal r31, f77_rd_end
-	bne r1, r0, .LBB177_144
-	jal r0, .LBB177_147
-.LBB177_142:
+	bne r1, r0, .LBB180_144
+	jal r0, .LBB180_147
+.LBB180_142:
 	sth r19+0, r1
-	jal r0, .LBB177_140
-.LBB177_143:
+	jal r0, .LBB180_140
+.LBB180_143:
 	stw r19+0, r1
 	jal r31, f77_rd_end
-	beq r1, r0, .LBB177_147
-.LBB177_144:
+	beq r1, r0, .LBB180_147
+.LBB180_144:
 	ldw r1, r25+%lo(nml_status)
-	bne r1, r0, .LBB177_147
-.LBB177_145:
+	bne r1, r0, .LBB180_147
+.LBB180_145:
 	stw r25+%lo(nml_status), r22
 	lui r3, %hi(nml_err)
 	addi r3, r3, %lo(nml_err)
 	lui r4, %hi(.L.str.157)
 	addi r4, r4, %lo(.L.str.157)
-.LBB177_146:
+.LBB180_146:
 	addi r5, r0, 95
 	jal r31, strncpy
 	ldw r1, sp+76
 	stb r1+%lo(nml_err+95), r0
-.LBB177_147:
+.LBB180_147:
 	addi r28, r28, 1
 	addi r17, r17, 1
 	ldw r1, r16+%lo(nml_val)
 	add r3, r1, r24
 	ldw r1, r3+8
-	bge r17, r1, .LBB177_152
-.LBB177_148:
+	bge r17, r1, .LBB180_152
+.LBB180_148:
 	add fp, fp, r26
-	bne r17, r11, .LBB177_103
-.LBB177_149:
+	bne r17, r11, .LBB180_103
+.LBB180_149:
 	ldw r1, r25+%lo(nml_status)
 	ldw fp, sp+68
-	beq r1, r0, .LBB177_151
-.LBB177_150:
+	beq r1, r0, .LBB180_151
+.LBB180_150:
 	ldw r20, sp+72
-	jal r0, .LBB177_153
-.LBB177_151:
+	jal r0, .LBB180_153
+.LBB180_151:
 	stw r25+%lo(nml_status), r22
 	lui r3, %hi(nml_err)
 	addi r3, r3, %lo(nml_err)
@@ -14734,35 +14923,35 @@ f77_nml_item:                           # @f77_nml_item
 	ldw r1, sp+76
 	stb r1+%lo(nml_err+95), r0
 	ldw r20, sp+72
-	jal r0, .LBB177_153
-.LBB177_152:
+	jal r0, .LBB180_153
+.LBB180_152:
 	ldw r20, sp+72
 	ldw fp, sp+68
-.LBB177_153:
+.LBB180_153:
 	addi r13, r13, 1
 	ldw r1, fp+64
 	ldw r3, fp+68
 	add r1, r3, r1
-	bge r13, r1, .LBB177_155
-.LBB177_154:
+	bge r13, r1, .LBB180_155
+.LBB180_154:
 	ldw r1, r25+%lo(nml_status)
 	add r11, r0, r0
-	beq r1, r0, .LBB177_100
-	jal r0, .LBB177_75
-.LBB177_155:
+	beq r1, r0, .LBB180_100
+	jal r0, .LBB180_75
+.LBB180_155:
 	add r11, r0, r0
-	jal r0, .LBB177_75
-.Lfunc_end177:
-	.size	f77_nml_item, .Lfunc_end177-f77_nml_item
+	jal r0, .LBB180_75
+.Lfunc_end180:
+	.size	f77_nml_item, .Lfunc_end180-f77_nml_item
 	.section	.rodata,"a",@progbits
 	.p2align	2, 0x0
-	.type	.LJTI177_0,@object
-.LJTI177_0:
-	.word	.LBB177_129
-	.word	.LBB177_138
-	.word	.LBB177_136
-	.word	.LBB177_137
-	.size	.LJTI177_0, 16
+	.type	.LJTI180_0,@object
+.LJTI180_0:
+	.word	.LBB180_129
+	.word	.LBB180_138
+	.word	.LBB180_136
+	.word	.LBB180_137
+	.size	.LJTI180_0, 16
                                         # -- End function
 	.text
 	.p2align	2                               # -- Begin function nml_put
@@ -14783,19 +14972,19 @@ nml_put:                                # @nml_put
 	addi r1, r0, 2
 	lui r14, %hi(nml_line)
 	addi r14, r14, %lo(nml_line)
-	blt r12, r1, .LBB178_5
-.LBB178_1:
+	blt r12, r1, .LBB181_5
+.LBB181_1:
 	add r1, r12, r4
 	lui r3, %hi(nml_width)
 	ldbu r3, r3+%lo(nml_width)
 	sub r3, r0, r3
 	andi r3, r3, 133
-	ble r1, r3, .LBB178_5
-.LBB178_2:
+	ble r1, r3, .LBB181_5
+.LBB181_2:
 	lui r15, %hi(nml_status)
 	ldw r1, r15+%lo(nml_status)
-	bne r1, r0, .LBB178_4
-.LBB178_3:
+	bne r1, r0, .LBB181_4
+.LBB181_3:
 	lui r1, %hi(nml_flags)
 	ldw r1, r1+%lo(nml_flags)
 	lui r3, %hi(fio_flags_next)
@@ -14815,12 +15004,12 @@ nml_put:                                # @nml_put
 	jal r31, f77_wr_end
 	add r4, r16, r0
 	stw r15+%lo(nml_status), r1
-.LBB178_4:
+.LBB181_4:
 	addi r1, r0, 32
 	stb r14+0, r1
 	addi r1, r0, 1
 	stw r13+%lo(nml_len), r1
-.LBB178_5:
+.LBB181_5:
 	ldw r1, r13+%lo(nml_len)
 	add r3, r1, r4
 	addi r5, r0, 1024
@@ -14846,15 +15035,15 @@ nml_put:                                # @nml_put
 	ldw lr, sp+0
 	addi sp, sp, 28
 	jalr r0, r31, 0
-.Lfunc_end178:
-	.size	nml_put, .Lfunc_end178-nml_put
+.Lfunc_end181:
+	.size	nml_put, .Lfunc_end181-nml_put
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function nml_real
-	.type	.LCPI179_0,@object
-.LCPI179_0:
+	.type	.LCPI182_0,@object
+.LCPI182_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI179_0, 8
+	.size	.LCPI182_0, 8
 	.text
 	.p2align	2
 	.type	nml_real,@function
@@ -14875,14 +15064,14 @@ nml_real:                               # @nml_real
 	sub r1, r0, r1
 	andi r1, r1, 24
 	xori r12, r1, 23
-	lui r1, %hi(.LCPI179_0)
-	addi r1, r1, %lo(.LCPI179_0)
+	lui r1, %hi(.LCPI182_0)
+	addi r1, r1, %lo(.LCPI182_0)
 	ldw r7, r1+4
 	ldw r6, r1+0
 	feq.d r1, r14, r6
 	xori r1, r1, 1
-	bne r1, r0, .LBB179_4
-.LBB179_1:
+	bne r1, r0, .LBB182_4
+.LBB182_1:
 	addi r4, r0, 32
 	add r3, r11, r0
 	add r5, r12, r0
@@ -14892,10 +15081,10 @@ nml_real:                               # @nml_real
 	addi r4, r4, %lo(.L.str.152)
 	addi r5, r0, 3
 	jal r31, memcpy
-.LBB179_2:
+.LBB182_2:
 	add r1, r11, r12
 	stb r1+0, r0
-.LBB179_3:
+.LBB182_3:
 	ldw r15, sp+4
 	ldw r14, sp+8
 	ldw r13, sp+12
@@ -14904,9 +15093,9 @@ nml_real:                               # @nml_real
 	ldw lr, sp+0
 	addi sp, sp, 24
 	jalr r0, r31, 0
-.LBB179_4:
-	beq r4, r0, .LBB179_9
-.LBB179_5:
+.LBB182_4:
+	beq r4, r0, .LBB182_9
+.LBB182_5:
 	lui r6, %hi(.L.str.153)
 	addi r6, r6, %lo(.L.str.153)
 	addi r5, r0, 1
@@ -14922,18 +15111,18 @@ nml_real:                               # @nml_real
 	stb r1+0, r0
 	addi r1, r0, 69
 	addi r3, r0, 68
-	jal r0, .LBB179_7
-.LBB179_6:
+	jal r0, .LBB182_7
+.LBB182_6:
 	addi r12, r12, -1
 	addi r11, r11, 1
-	beq r12, r0, .LBB179_3
-.LBB179_7:
+	beq r12, r0, .LBB182_3
+.LBB182_7:
 	ldbu r4, r11+0
-	bne r4, r1, .LBB179_6
-.LBB179_8:
+	bne r4, r1, .LBB182_6
+.LBB182_8:
 	stb r11+0, r3
-	jal r0, .LBB179_6
-.LBB179_9:
+	jal r0, .LBB182_6
+.LBB182_9:
 	fcvt.s.d r13, r14
 	lui r6, %hi(.L.str.154)
 	addi r6, r6, %lo(.L.str.154)
@@ -14945,9 +15134,9 @@ nml_real:                               # @nml_real
 	add r3, r13, r0
 	jal r31, f77_wr_r
 	jal r31, f77_wr_end
-	jal r0, .LBB179_2
-.Lfunc_end179:
-	.size	nml_real, .Lfunc_end179-nml_real
+	jal r0, .LBB182_2
+.Lfunc_end182:
+	.size	nml_real, .Lfunc_end182-nml_real
                                         # -- End function
 	.p2align	2                               # -- Begin function nml_trim_cat
 	.type	nml_trim_cat,@function
@@ -14971,31 +15160,31 @@ nml_trim_cat:                           # @nml_trim_cat
 	addi r1, r0, 1
 	addi r17, r0, 32
 	add r16, r0, r0
-	blt r13, r1, .LBB180_4
-.LBB180_1:
+	blt r13, r1, .LBB183_4
+.LBB183_1:
 	add r1, r14, r16
 	ldbu r1, r1+0
-	bne r1, r17, .LBB180_4
-.LBB180_2:
+	bne r1, r17, .LBB183_4
+.LBB183_2:
 	addi r16, r16, 1
-	bne r13, r16, .LBB180_1
-.LBB180_3:
+	bne r13, r16, .LBB183_1
+.LBB183_3:
 	add r16, r13, r0
-.LBB180_4:
+.LBB183_4:
 	sub r1, r13, r16
 	addi r3, r0, 3
 	add r15, r14, r16
-	blt r1, r3, .LBB180_6
-.LBB180_5:
+	blt r1, r3, .LBB183_6
+.LBB183_5:
 	lui r4, %hi(.L.str.152)
 	addi r4, r4, %lo(.L.str.152)
 	addi r5, r0, 3
 	add r3, r15, r0
 	jal r31, memcmp
-	beq r1, r0, .LBB180_11
-.LBB180_6:
-	ble r13, r16, .LBB180_12
-.LBB180_7:
+	beq r1, r0, .LBB183_11
+.LBB183_6:
+	ble r13, r16, .LBB183_12
+.LBB183_7:
 	addi r1, r13, -1
 	xor r3, r16, r1
 	slt r4, r16, r1
@@ -15003,20 +15192,20 @@ nml_trim_cat:                           # @nml_trim_cat
 	and r3, r3, r4
 	xor r1, r1, r3
 	addi r3, r14, -1
-.LBB180_8:
+.LBB183_8:
 	add r4, r3, r13
 	ldbu r4, r4+0
-	bne r4, r17, .LBB180_12
-.LBB180_9:
+	bne r4, r17, .LBB183_12
+.LBB183_9:
 	addi r13, r13, -1
-	bgt r13, r16, .LBB180_8
-.LBB180_10:
+	bgt r13, r16, .LBB183_8
+.LBB183_10:
 	add r13, r1, r0
-	jal r0, .LBB180_12
-.LBB180_11:
+	jal r0, .LBB183_12
+.LBB183_11:
 	addi r1, r16, 3
-	bne r1, r13, .LBB180_13
-.LBB180_12:
+	bne r1, r13, .LBB183_13
+.LBB183_12:
 	add r3, r12, r11
 	sub r12, r13, r16
 	add r4, r15, r0
@@ -15033,13 +15222,13 @@ nml_trim_cat:                           # @nml_trim_cat
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.LBB180_13:
+.LBB183_13:
 	add r1, r14, r1
 	ldbu r1, r1+0
-	bne r1, r17, .LBB180_6
-	jal r0, .LBB180_12
-.Lfunc_end180:
-	.size	nml_trim_cat, .Lfunc_end180-nml_trim_cat
+	bne r1, r17, .LBB183_6
+	jal r0, .LBB183_12
+.Lfunc_end183:
+	.size	nml_trim_cat, .Lfunc_end183-nml_trim_cat
                                         # -- End function
 	.globl	f77_nml_end                     # -- Begin function f77_nml_end
 	.p2align	2
@@ -15054,52 +15243,48 @@ f77_nml_end:                            # @f77_nml_end
 	lui r1, %hi(nml_reading)
 	ldw r1, r1+%lo(nml_reading)
 	lui r12, %hi(nml_status)
-	beq r1, r0, .LBB181_5
-.LBB181_1:
+	beq r1, r0, .LBB184_5
+.LBB184_1:
 	ldw r1, r12+%lo(nml_status)
-	beq r1, r0, .LBB181_13
-.LBB181_2:
+	beq r1, r0, .LBB184_13
+.LBB184_2:
 	ldw r1, r12+%lo(nml_status)
 	addi r3, r0, 2
-	bne r1, r3, .LBB181_12
-.LBB181_3:
+	bne r1, r3, .LBB184_12
+.LBB184_3:
 	lui r1, %hi(nml_flags)
 	ldbu r1, r1+%lo(nml_flags)
 	andi r1, r1, 6
-	bne r1, r0, .LBB181_12
-.LBB181_4:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
+	bne r1, r0, .LBB184_12
+.LBB184_4:
 	lui r1, %hi(nml_unit)
-	ldw r6, r1+%lo(nml_unit)
-	lui r4, %hi(.L.str.26)
-	addi r4, r4, %lo(.L.str.26)
-	lui r5, %hi(nml_grp)
-	addi r5, r5, %lo(nml_grp)
-	lui r7, %hi(nml_err)
-	addi r7, r7, %lo(nml_err)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.LBB181_5:
+	ldw r5, r1+%lo(nml_unit)
+	lui r3, %hi(.L.str.26)
+	addi r3, r3, %lo(.L.str.26)
+	lui r4, %hi(nml_grp)
+	addi r4, r4, %lo(nml_grp)
+	lui r6, %hi(nml_err)
+	addi r6, r6, %lo(nml_err)
+	jal r31, f77_die
+.LBB184_5:
 	lui r11, %hi(nml_npend)
 	ldw r4, r11+%lo(nml_npend)
-	blt r4, r0, .LBB181_7
-.LBB181_6:
+	blt r4, r0, .LBB184_7
+.LBB184_6:
 	lui r3, %hi(nml_pend)
 	addi r3, r3, %lo(nml_pend)
 	jal r31, nml_put
 	addi r1, r0, -1
 	stw r11+%lo(nml_npend), r1
-.LBB181_7:
+.LBB184_7:
 	lui r13, %hi(nml_len)
 	ldw r11, r13+%lo(nml_len)
 	addi r1, r0, 2
-	blt r11, r1, .LBB181_10
-.LBB181_8:
+	blt r11, r1, .LBB184_10
+.LBB184_8:
 	ldw r1, r12+%lo(nml_status)
-	bne r1, r0, .LBB181_10
-.LBB181_9:
+	bne r1, r0, .LBB184_10
+.LBB184_9:
 	lui r1, %hi(nml_flags)
 	ldw r1, r1+%lo(nml_flags)
 	lui r3, %hi(fio_flags_next)
@@ -15116,15 +15301,15 @@ f77_nml_end:                            # @f77_nml_end
 	jal r31, f77_wr_a
 	jal r31, f77_wr_end
 	stw r12+%lo(nml_status), r1
-.LBB181_10:
+.LBB184_10:
 	lui r1, %hi(nml_line)
 	addi r3, r0, 32
 	stb r1+%lo(nml_line), r3
 	addi r1, r0, 1
 	stw r13+%lo(nml_len), r1
 	ldw r1, r12+%lo(nml_status)
-	bne r1, r0, .LBB181_12
-.LBB181_11:
+	bne r1, r0, .LBB184_12
+.LBB184_11:
 	lui r1, %hi(nml_flags)
 	ldw r1, r1+%lo(nml_flags)
 	lui r3, %hi(fio_flags_next)
@@ -15141,7 +15326,7 @@ f77_nml_end:                            # @f77_nml_end
 	jal r31, f77_wr_a
 	jal r31, f77_wr_end
 	stw r12+%lo(nml_status), r1
-.LBB181_12:
+.LBB184_12:
 	ldw r1, r12+%lo(nml_status)
 	ldw r13, sp+100
 	ldw r12, sp+104
@@ -15149,30 +15334,30 @@ f77_nml_end:                            # @f77_nml_end
 	ldw lr, sp+0
 	addi sp, sp, 112
 	jalr r0, r31, 0
-.LBB181_13:
+.LBB184_13:
 	lui r1, %hi(nml_nasg)
 	ldw r1, r1+%lo(nml_nasg)
 	addi r3, r0, 1
-	blt r1, r3, .LBB181_2
-.LBB181_14:
+	blt r1, r3, .LBB184_2
+.LBB184_14:
 	lui r3, %hi(nml_asg)
 	ldw r5, r3+%lo(nml_asg)
-.LBB181_15:
+.LBB184_15:
 	ldw r3, r5+72
-	beq r3, r0, .LBB181_17
-.LBB181_16:
+	beq r3, r0, .LBB184_17
+.LBB184_16:
 	addi r5, r5, 76
 	addi r1, r1, -1
-	bne r1, r0, .LBB181_15
-	jal r0, .LBB181_2
-.LBB181_17:
+	bne r1, r0, .LBB184_15
+	jal r0, .LBB184_2
+.LBB184_17:
 	lui r4, %hi(.L.str.25)
 	addi r4, r4, %lo(.L.str.25)
 	addi r3, sp, 4
 	jal r31, sprintf
 	ldw r1, r12+%lo(nml_status)
-	bne r1, r0, .LBB181_2
-.LBB181_18:
+	bne r1, r0, .LBB184_2
+.LBB184_18:
 	addi r1, r0, 2
 	stw r12+%lo(nml_status), r1
 	lui r3, %hi(nml_err)
@@ -15182,9 +15367,9 @@ f77_nml_end:                            # @f77_nml_end
 	jal r31, strncpy
 	lui r1, %hi(nml_err+95)
 	stb r1+%lo(nml_err+95), r0
-	jal r0, .LBB181_2
-.Lfunc_end181:
-	.size	f77_nml_end, .Lfunc_end181-f77_nml_end
+	jal r0, .LBB184_2
+.Lfunc_end184:
+	.size	f77_nml_end, .Lfunc_end184-f77_nml_end
                                         # -- End function
 	.globl	f77_ipow                        # -- Begin function f77_ipow
 	.p2align	2
@@ -15192,12 +15377,12 @@ f77_nml_end:                            # @f77_nml_end
 f77_ipow:                               # @f77_ipow
 # %bb.0:
 	addi r1, r0, 1
-	blt r4, r0, .LBB182_4
-.LBB182_1:
-	beq r4, r0, .LBB182_9
-.LBB182_2:
+	blt r4, r0, .LBB185_4
+.LBB185_1:
+	beq r4, r0, .LBB185_9
+.LBB185_2:
 	addi r5, r0, 0
-.LBB182_3:
+.LBB185_3:
 	andi r6, r4, 1
 	seq r6, r6, r5
 	sub r6, r0, r6
@@ -15211,48 +15396,48 @@ f77_ipow:                               # @f77_ipow
 	and r6, r7, r6
 	xor r6, r3, r6
 	mul r3, r6, r3
-	bne r4, r0, .LBB182_3
-	jal r0, .LBB182_9
-.LBB182_4:
-	beq r3, r1, .LBB182_7
-.LBB182_5:
+	bne r4, r0, .LBB185_3
+	jal r0, .LBB185_9
+.LBB185_4:
+	beq r3, r1, .LBB185_7
+.LBB185_5:
 	addi r1, r0, -1
-	bne r3, r1, .LBB182_8
-.LBB182_6:
+	bne r3, r1, .LBB185_8
+.LBB185_6:
 	andi r1, r4, 1
 	addi r3, r0, 0
 	seq r1, r1, r3
 	addi r1, r1, -1
 	ori  r1, r1, 1
-	jal r0, .LBB182_9
-.LBB182_7:
+	jal r0, .LBB185_9
+.LBB185_7:
 	add r1, r3, r0
-	jal r0, .LBB182_9
-.LBB182_8:
+	jal r0, .LBB185_9
+.LBB185_8:
 	add r1, r0, r0
-.LBB182_9:
+.LBB185_9:
 	jalr r0, r31, 0
-.Lfunc_end182:
-	.size	f77_ipow, .Lfunc_end182-f77_ipow
+.Lfunc_end185:
+	.size	f77_ipow, .Lfunc_end185-f77_ipow
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function f77_dpow_i
-	.type	.LCPI183_0,@object
-.LCPI183_0:
+	.type	.LCPI186_0,@object
+.LCPI186_0:
 	.quad	0x3ff0000000000000              # double 1
-	.size	.LCPI183_0, 8
-	.type	.LCPI183_1,@object
-.LCPI183_1:
+	.size	.LCPI186_0, 8
+	.type	.LCPI186_1,@object
+.LCPI186_1:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI183_1, 8
-	.type	.LCPI183_2,@object
-.LCPI183_2:
+	.size	.LCPI186_1, 8
+	.type	.LCPI186_2,@object
+.LCPI186_2:
 	.quad	0x43abc16d674ec800              # double 1.0E+18
-	.size	.LCPI183_2, 8
-	.type	.LCPI183_3,@object
-.LCPI183_3:
+	.size	.LCPI186_2, 8
+	.type	.LCPI186_3,@object
+.LCPI186_3:
 	.quad	0x7fefdcf158adbb99              # double 1.79E+308
-	.size	.LCPI183_3, 8
+	.size	.LCPI186_3, 8
 	.text
 	.globl	f77_dpow_i
 	.p2align	2
@@ -15278,13 +15463,13 @@ f77_dpow_i:                             # @f77_dpow_i
 	stw sp+4, r25
 	add r7, r4, r0
 	add r6, r3, r0
-	blt r5, r0, .LBB183_3
-.LBB183_1:
+	blt r5, r0, .LBB186_3
+.LBB186_1:
 	andi r3, r5, 1
 	addi r1, r0, 0
 	seq r3, r3, r1
-	lui r4, %hi(.LCPI183_0)
-	addi r4, r4, %lo(.LCPI183_0)
+	lui r4, %hi(.LCPI186_0)
+	addi r4, r4, %lo(.LCPI186_0)
 	ldw r8, r4+4
 	ldw r4, r4+0
 	xor r8, r8, r7
@@ -15295,8 +15480,8 @@ f77_dpow_i:                             # @f77_dpow_i
 	and r3, r4, r3
 	xor r8, r6, r3
 	srli r3, r5, 1
-	beq r3, r0, .LBB183_16
-.LBB183_2:
+	beq r3, r0, .LBB186_16
+.LBB186_2:
 	fmul.d r6, r6, r6
 	andi r4, r3, 1
 	seq r4, r4, r1
@@ -15309,24 +15494,24 @@ f77_dpow_i:                             # @f77_dpow_i
 	and r4, r5, r4
 	xor r8, r10, r4
 	srli r3, r3, 1
-	bne r3, r0, .LBB183_2
-	jal r0, .LBB183_16
-.LBB183_3:
+	bne r3, r0, .LBB186_2
+	jal r0, .LBB186_16
+.LBB186_3:
 	sub r1, r0, r5
-	lui r3, %hi(.LCPI183_0)
-	addi r3, r3, %lo(.LCPI183_0)
+	lui r3, %hi(.LCPI186_0)
+	addi r3, r3, %lo(.LCPI186_0)
 	ldw r5, r3+4
 	ldw r4, r3+0
-	lui r3, %hi(.LCPI183_1)
-	addi r3, r3, %lo(.LCPI183_1)
+	lui r3, %hi(.LCPI186_1)
+	addi r3, r3, %lo(.LCPI186_1)
 	ldw r9, r3+4
 	ldw r8, r3+0
-	lui r3, %hi(.LCPI183_3)
-	addi r3, r3, %lo(.LCPI183_3)
+	lui r3, %hi(.LCPI186_3)
+	addi r3, r3, %lo(.LCPI186_3)
 	ldw r11, r3+4
 	ldw r10, r3+0
-	lui r3, %hi(.LCPI183_2)
-	addi r3, r3, %lo(.LCPI183_2)
+	lui r3, %hi(.LCPI186_2)
+	addi r3, r3, %lo(.LCPI186_2)
 	ldw r15, r3+4
 	ldw r14, r3+0
 	add r16, r6, r0
@@ -15334,14 +15519,14 @@ f77_dpow_i:                             # @f77_dpow_i
 	add r3, r1, r0
 	add r12, r4, r0
 	add r13, r5, r0
-	jal r0, .LBB183_5
-.LBB183_4:
+	jal r0, .LBB186_5
+.LBB186_4:
 	fmul.d r16, r16, r16
-.LBB183_5:
+.LBB186_5:
 	andi lr, r3, 1
 	fneg.d r18, r16
-	beq lr, r0, .LBB183_10
-.LBB183_6:
+	beq lr, r0, .LBB186_10
+.LBB186_6:
 	flt.d lr, r12, r8
 	fneg.d r22, r12
 	xor r20, r23, r13
@@ -15361,23 +15546,23 @@ f77_dpow_i:                             # @f77_dpow_i
 	xor r22, r16, lr
 	fdiv.d r24, r10, r20
 	fle.d lr, r22, r24
-	bne lr, r0, .LBB183_9
-.LBB183_7:
+	bne lr, r0, .LBB186_9
+.LBB186_7:
 	fle.d lr, r20, r4
-	bne lr, r0, .LBB183_9
-.LBB183_8:
+	bne lr, r0, .LBB186_9
+.LBB186_8:
 	fle.d lr, r20, r14
 	xori lr, lr, 1
 	fle.d r20, r22, r14
 	xori r20, r20, 1
 	or  lr, r20, lr
-	bne lr, r0, .LBB183_13
-.LBB183_9:
+	bne lr, r0, .LBB186_13
+.LBB186_9:
 	fmul.d r12, r16, r12
-.LBB183_10:
+.LBB186_10:
 	srli r3, r3, 1
-	beq r3, r0, .LBB183_15
-.LBB183_11:
+	beq r3, r0, .LBB186_15
+.LBB186_11:
 	flt.d lr, r16, r8
 	xor r20, r19, r17
 	sub lr, r0, lr
@@ -15387,13 +15572,13 @@ f77_dpow_i:                             # @f77_dpow_i
 	and lr, r18, lr
 	xor r20, r16, lr
 	fle.d lr, r20, r14
-	bne lr, r0, .LBB183_4
-.LBB183_12:
+	bne lr, r0, .LBB186_4
+.LBB186_12:
 	fdiv.d r18, r10, r20
 	fle.d lr, r20, r18
 	xori lr, lr, 1
-	beq lr, r0, .LBB183_4
-.LBB183_13:
+	beq lr, r0, .LBB186_4
+.LBB186_13:
 	fdiv.d r6, r4, r6
 	andi r8, r1, 1
 	addi r3, r0, 0
@@ -15406,8 +15591,8 @@ f77_dpow_i:                             # @f77_dpow_i
 	and r4, r4, r10
 	xor r8, r6, r4
 	srli r1, r1, 1
-	beq r1, r0, .LBB183_16
-.LBB183_14:
+	beq r1, r0, .LBB186_16
+.LBB186_14:
 	fmul.d r6, r6, r6
 	andi r4, r1, 1
 	seq r4, r4, r3
@@ -15420,11 +15605,11 @@ f77_dpow_i:                             # @f77_dpow_i
 	and r4, r5, r4
 	xor r8, r10, r4
 	srli r1, r1, 1
-	bne r1, r0, .LBB183_14
-	jal r0, .LBB183_16
-.LBB183_15:
+	bne r1, r0, .LBB186_14
+	jal r0, .LBB186_16
+.LBB186_15:
 	fdiv.d r8, r4, r12
-.LBB183_16:
+.LBB186_16:
 	add r1, r8, r0
 	add r2, r9, r0
 	ldw r25, sp+4
@@ -15445,33 +15630,33 @@ f77_dpow_i:                             # @f77_dpow_i
 	ldw lr, sp+0
 	addi sp, sp, 64
 	jalr r0, r31, 0
-.Lfunc_end183:
-	.size	f77_dpow_i, .Lfunc_end183-f77_dpow_i
+.Lfunc_end186:
+	.size	f77_dpow_i, .Lfunc_end186-f77_dpow_i
                                         # -- End function
 	.section	.rodata.cst4,"aM",@progbits,4
 	.p2align	2, 0x0                          # -- Begin function f77_rpow_i
-	.type	.LCPI184_0,@object
-.LCPI184_0:
+	.type	.LCPI187_0,@object
+.LCPI187_0:
 	.word	0x3f800000                      # float 1
-	.size	.LCPI184_0, 4
-	.type	.LCPI184_1,@object
-.LCPI184_1:
+	.size	.LCPI187_0, 4
+	.type	.LCPI187_1,@object
+.LCPI187_1:
 	.word	0x00000000                      # float 0
-	.size	.LCPI184_1, 4
+	.size	.LCPI187_1, 4
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0
-	.type	.LCPI184_2,@object
-.LCPI184_2:
+	.type	.LCPI187_2,@object
+.LCPI187_2:
 	.quad	0x43abc16d674ec800              # double 1.0E+18
-	.size	.LCPI184_2, 8
-	.type	.LCPI184_3,@object
-.LCPI184_3:
+	.size	.LCPI187_2, 8
+	.type	.LCPI187_3,@object
+.LCPI187_3:
 	.quad	0x47eff933c78cdfad              # double 3.4E+38
-	.size	.LCPI184_3, 8
-	.type	.LCPI184_4,@object
-.LCPI184_4:
+	.size	.LCPI187_3, 8
+	.type	.LCPI187_4,@object
+.LCPI187_4:
 	.quad	0x3ff0000000000000              # double 1
-	.size	.LCPI184_4, 8
+	.size	.LCPI187_4, 8
 	.text
 	.globl	f77_rpow_i
 	.p2align	2
@@ -15492,8 +15677,8 @@ f77_rpow_i:                             # @f77_rpow_i
 	stw sp+12, r20
 	stw sp+8, r21
 	stw sp+4, r22
-	blt r4, r0, .LBB184_3
-.LBB184_1:
+	blt r4, r0, .LBB187_3
+.LBB187_1:
 	andi r1, r4, 1
 	addi r5, r0, 0
 	seq r1, r1, r5
@@ -15503,8 +15688,8 @@ f77_rpow_i:                             # @f77_rpow_i
 	and r1, r6, r1
 	xor r1, r3, r1
 	srli r4, r4, 1
-	beq r4, r0, .LBB184_17
-.LBB184_2:
+	beq r4, r0, .LBB187_17
+.LBB187_2:
 	fmul.s r3, r3, r3
 	andi r6, r4, 1
 	seq r6, r6, r5
@@ -15514,33 +15699,33 @@ f77_rpow_i:                             # @f77_rpow_i
 	and r1, r1, r6
 	xor r1, r7, r1
 	srli r4, r4, 1
-	bne r4, r0, .LBB184_2
-	jal r0, .LBB184_17
-.LBB184_3:
+	bne r4, r0, .LBB187_2
+	jal r0, .LBB187_17
+.LBB187_3:
 	sub r4, r0, r4
-	lui r1, %hi(.LCPI184_0)
-	ldw r5, r1+%lo(.LCPI184_0)
-	lui r6, %hi(.LCPI184_1)
-	ldw r6, r6+%lo(.LCPI184_1)
-	lui r7, %hi(.LCPI184_3)
-	addi r7, r7, %lo(.LCPI184_3)
+	lui r1, %hi(.LCPI187_0)
+	ldw r5, r1+%lo(.LCPI187_0)
+	lui r6, %hi(.LCPI187_1)
+	ldw r6, r6+%lo(.LCPI187_1)
+	lui r7, %hi(.LCPI187_3)
+	addi r7, r7, %lo(.LCPI187_3)
 	ldw r9, r7+4
 	ldw r8, r7+0
-	lui r7, %hi(.LCPI184_2)
-	addi r7, r7, %lo(.LCPI184_2)
+	lui r7, %hi(.LCPI187_2)
+	addi r7, r7, %lo(.LCPI187_2)
 	ldw r11, r7+4
 	ldw r10, r7+0
 	add r7, r3, r0
 	add lr, r4, r0
-	jal r0, .LBB184_5
-.LBB184_4:
+	jal r0, .LBB187_5
+.LBB187_4:
 	fmul.s r7, r7, r7
-.LBB184_5:
+.LBB187_5:
 	andi r15, lr, 1
 	fcvt.d.s r12, r7
 	flt.s r14, r7, r6
-	beq r15, r0, .LBB184_10
-.LBB184_6:
+	beq r15, r0, .LBB187_10
+.LBB187_6:
 	fcvt.d.s r18, r5
 	flt.s r15, r5, r6
 	fneg.d r20, r18
@@ -15561,27 +15746,27 @@ f77_rpow_i:                             # @f77_rpow_i
 	xor r18, r12, r15
 	fdiv.d r20, r8, r16
 	fle.d r15, r18, r20
-	bne r15, r0, .LBB184_9
-.LBB184_7:
-	lui r15, %hi(.LCPI184_4)
-	addi r15, r15, %lo(.LCPI184_4)
+	bne r15, r0, .LBB187_9
+.LBB187_7:
+	lui r15, %hi(.LCPI187_4)
+	addi r15, r15, %lo(.LCPI187_4)
 	ldw r21, r15+4
 	ldw r20, r15+0
 	fle.d r15, r16, r20
-	bne r15, r0, .LBB184_9
-.LBB184_8:
+	bne r15, r0, .LBB187_9
+.LBB187_8:
 	fle.d r15, r16, r10
 	xori r15, r15, 1
 	fle.d r16, r18, r10
 	xori r16, r16, 1
 	or  r15, r16, r15
-	bne r15, r0, .LBB184_13
-.LBB184_9:
+	bne r15, r0, .LBB187_13
+.LBB187_9:
 	fmul.s r5, r7, r5
-.LBB184_10:
+.LBB187_10:
 	srli lr, lr, 1
-	beq lr, r0, .LBB184_16
-.LBB184_11:
+	beq lr, r0, .LBB187_16
+.LBB187_11:
 	fneg.d r16, r12
 	xor r15, r17, r13
 	sub r18, r0, r14
@@ -15591,14 +15776,14 @@ f77_rpow_i:                             # @f77_rpow_i
 	and r16, r16, r18
 	xor r14, r12, r16
 	fle.d r12, r14, r10
-	bne r12, r0, .LBB184_4
-.LBB184_12:
+	bne r12, r0, .LBB187_4
+.LBB187_12:
 	fdiv.d r12, r8, r14
 	fle.d r12, r14, r12
 	xori r12, r12, 1
-	beq r12, r0, .LBB184_4
-.LBB184_13:
-	ldw r1, r1+%lo(.LCPI184_0)
+	beq r12, r0, .LBB187_4
+.LBB187_13:
+	ldw r1, r1+%lo(.LCPI187_0)
 	fdiv.s r3, r1, r3
 	andi r1, r4, 1
 	addi r5, r0, 0
@@ -15608,10 +15793,10 @@ f77_rpow_i:                             # @f77_rpow_i
 	sub r1, r0, r1
 	and r1, r6, r1
 	xor r1, r3, r1
-.LBB184_14:
+.LBB187_14:
 	srli r4, r4, 1
-	beq r4, r0, .LBB184_17
-.LBB184_15:
+	beq r4, r0, .LBB187_17
+.LBB187_15:
 	fmul.s r3, r3, r3
 	andi r6, r4, 1
 	seq r6, r6, r5
@@ -15620,11 +15805,11 @@ f77_rpow_i:                             # @f77_rpow_i
 	sub r6, r0, r6
 	and r1, r1, r6
 	xor r1, r7, r1
-	jal r0, .LBB184_14
-.LBB184_16:
-	ldw r1, r1+%lo(.LCPI184_0)
+	jal r0, .LBB187_14
+.LBB187_16:
+	ldw r1, r1+%lo(.LCPI187_0)
 	fdiv.s r1, r1, r5
-.LBB184_17:
+.LBB187_17:
 	ldw r22, sp+4
 	ldw r21, sp+8
 	ldw r20, sp+12
@@ -15640,8 +15825,8 @@ f77_rpow_i:                             # @f77_rpow_i
 	ldw lr, sp+0
 	addi sp, sp, 52
 	jalr r0, r31, 0
-.Lfunc_end184:
-	.size	f77_rpow_i, .Lfunc_end184-f77_rpow_i
+.Lfunc_end187:
+	.size	f77_rpow_i, .Lfunc_end187-f77_rpow_i
                                         # -- End function
 	.globl	f77_open_f90                    # -- Begin function f77_open_f90
 	.p2align	2
@@ -15665,8 +15850,8 @@ f77_open_f90:                           # @f77_open_f90
 	lui r1, %hi(fio_o_delimlen)
 	stw r1+%lo(fio_o_delimlen), r10
 	jalr r0, r31, 0
-.Lfunc_end185:
-	.size	f77_open_f90, .Lfunc_end185-f77_open_f90
+.Lfunc_end188:
+	.size	f77_open_f90, .Lfunc_end188-f77_open_f90
                                         # -- End function
 	.globl	f77_open                        # -- Begin function f77_open
 	.p2align	2
@@ -15698,23 +15883,23 @@ f77_open:                               # @f77_open
 	lui r19, %hi(fio_in_guard)
 	lui r1, %hi(fio_uend_init)
 	ldbu lr, r1+%lo(fio_uend_init)
-	bne lr, r0, .LBB186_4
-.LBB186_1:
+	bne lr, r0, .LBB189_4
+.LBB189_1:
 	addi r13, r0, -400
 	lui lr, %hi(fio_uend+400)
 	addi lr, lr, %lo(fio_uend+400)
 	addi r11, r0, -1
 	add r12, r0, r0
-.LBB186_2:
+.LBB189_2:
 	add r14, r13, lr
 	stw r14+0, r11
 	addi r14, r13, 4
 	add r13, r14, r0
-	bne r14, r12, .LBB186_2
-.LBB186_3:
+	bne r14, r12, .LBB189_2
+.LBB189_3:
 	addi lr, r0, 1
 	stb r1+%lo(fio_uend_init), lr
-.LBB186_4:
+.LBB189_4:
 	ldw r25, sp+88
 	ldw r26, sp+84
 	ldw r27, sp+80
@@ -15728,8 +15913,8 @@ f77_open:                               # @f77_open
 	stw r1+%lo(fio_flags_next), r0
 	stw r21+%lo(fio_stat), r0
 	stb r19+%lo(fio_in_guard), r0
-	beq lr, r0, .LBB186_8
-.LBB186_5:
+	beq lr, r0, .LBB189_8
+.LBB189_5:
 	add r18, r3, r0
 	add r17, r4, r0
 	add r16, r5, r0
@@ -15743,8 +15928,8 @@ f77_open:                               # @f77_open
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB186_7
-.LBB186_6:
+	bne r1, r0, .LBB189_7
+.LBB189_6:
 	addi sp, sp, -16
 	add r1, sp, r0
 	stw r1+0, r28
@@ -15761,10 +15946,10 @@ f77_open:                               # @f77_open
 	add r10, r11, r0
 	jal r31, fio_xopen
 	addi sp, sp, 16
-.LBB186_7:
+.LBB189_7:
 	stb r19+%lo(fio_in_guard), r0
-	jal r0, .LBB186_9
-.LBB186_8:
+	jal r0, .LBB189_9
+.LBB189_8:
 	addi sp, sp, -16
 	add r1, sp, r0
 	stw r1+0, r28
@@ -15773,7 +15958,7 @@ f77_open:                               # @f77_open
 	stw r1+12, r25
 	jal r31, fio_xopen
 	addi sp, sp, 16
-.LBB186_9:
+.LBB189_9:
 	ldw r1, r21+%lo(fio_stat)
 	stw r20+%lo(fio_flags), r22
 	stw r21+%lo(fio_stat), r23
@@ -15800,8 +15985,8 @@ f77_open:                               # @f77_open
 	ldw lr, sp+0
 	addi sp, sp, 76
 	jalr r0, r31, 0
-.Lfunc_end186:
-	.size	f77_open, .Lfunc_end186-f77_open
+.Lfunc_end189:
+	.size	f77_open, .Lfunc_end189-f77_open
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xopen
 	.type	fio_xopen,@function
@@ -15845,32 +16030,32 @@ fio_xopen:                              # @fio_xopen
 	stw r1+%lo(fio_o_pos), r0
 	addi r1, r13, -100
 	addi r3, r0, -99
-	bgeu r1, r3, .LBB187_1
-	jal r0, .LBB187_305
-.LBB187_1:
+	bgeu r1, r3, .LBB190_1
+	jal r0, .LBB190_305
+.LBB190_1:
 	addi r1, r13, -5
 	addi r4, r0, 1
-	bgtu r1, r4, .LBB187_2
-	jal r0, .LBB187_305
-.LBB187_2:
+	bgtu r1, r4, .LBB190_2
+	jal r0, .LBB190_305
+.LBB190_2:
 	add r11, r7, r0
 	add r12, r6, r0
 	ldw r1, sp+336
-	beq r8, r0, .LBB187_10
-.LBB187_3:
+	beq r8, r0, .LBB190_10
+.LBB190_3:
 	addi r5, r0, 1
 	add r3, r4, r0
 	add r17, r0, r0
-	blt r9, r5, .LBB187_17
-.LBB187_4:
+	blt r9, r5, .LBB190_17
+.LBB190_4:
 	addi r3, r0, 6
 	lui r6, %hi(.L.str.32)
 	addi r6, r6, %lo(.L.str.32)
 	addi r7, r0, 26
 	add lr, r0, r0
-.LBB187_5:
-	beq lr, r3, .LBB187_11
-.LBB187_6:
+.LBB190_5:
+	beq lr, r3, .LBB190_11
+.LBB190_6:
 	add r16, lr, r6
 	ldb r16, r16+0
 	add r17, r8, lr
@@ -15883,67 +16068,67 @@ fio_xopen:                              # @fio_xopen
 	sub r18, r0, r18
 	and r18, r19, r18
 	xor r17, r17, r18
-	bne r17, r16, .LBB187_9
-.LBB187_7:
+	bne r17, r16, .LBB190_9
+.LBB190_7:
 	addi lr, lr, 1
-	bne r9, lr, .LBB187_5
-.LBB187_8:
+	bne r9, lr, .LBB190_5
+.LBB190_8:
 	add r6, r9, r0
-	beq r6, r3, .LBB187_12
-.LBB187_9:
+	beq r6, r3, .LBB190_12
+.LBB190_9:
 	add r3, r0, r0
 	add r17, r0, r0
-	jal r0, .LBB187_17
-.LBB187_10:
+	jal r0, .LBB190_17
+.LBB190_10:
 	add r3, r4, r0
 	add r17, r0, r0
-	jal r0, .LBB187_17
-.LBB187_11:
+	jal r0, .LBB190_17
+.LBB190_11:
 	add r6, r3, r0
-	bne r6, r3, .LBB187_9
-.LBB187_12:
+	bne r6, r3, .LBB190_9
+.LBB190_12:
 	addi r6, r0, 7
 	add r3, r5, r0
 	add r17, r5, r0
-	blt r9, r6, .LBB187_17
-.LBB187_13:
+	blt r9, r6, .LBB190_17
+.LBB190_13:
 	addi lr, r9, -7
 	addi r5, r8, 6
 	addi r6, r0, 32
 	addi r7, r0, 1
-.LBB187_14:
+.LBB190_14:
 	ldbu r16, r5+0
 	seq r3, r16, r6
 	addi r17, lr, -1
 	sltu lr, r17, lr
-	bne lr, r7, .LBB187_16
-.LBB187_15:
+	bne lr, r7, .LBB190_16
+.LBB190_15:
 	addi r5, r5, 1
 	add lr, r17, r0
 	add r17, r3, r0
-	beq r16, r6, .LBB187_14
-	jal r0, .LBB187_17
-.LBB187_16:
+	beq r16, r6, .LBB190_14
+	jal r0, .LBB190_17
+.LBB190_16:
 	add r17, r3, r0
-.LBB187_17:
+.LBB190_17:
 	addi r18, r0, 0
 	seq r5, r10, r18
 	slt r4, r1, r4
 	or  r4, r5, r4
 	add r19, r17, r0
-	beq r4, r0, .LBB187_19
-.LBB187_18:
-	bne r3, r0, .LBB187_42
-	jal r0, .LBB187_30
-.LBB187_19:
+	beq r4, r0, .LBB190_19
+.LBB190_18:
+	bne r3, r0, .LBB190_42
+	jal r0, .LBB190_30
+.LBB190_19:
 	addi r5, r0, 11
 	lui r6, %hi(.L.str.37)
 	addi r6, r6, %lo(.L.str.37)
 	addi r7, r0, 26
 	add lr, r0, r0
-.LBB187_20:
-	beq lr, r5, .LBB187_24
-.LBB187_21:
+.LBB190_20:
+	beq lr, r5, .LBB190_24
+.LBB190_21:
 	add r16, lr, r6
 	ldb r16, r16+0
 	add r19, r10, lr
@@ -15956,48 +16141,48 @@ fio_xopen:                              # @fio_xopen
 	sub r20, r0, r20
 	and r20, r22, r20
 	xor r19, r19, r20
-	bne r19, r16, .LBB187_29
-.LBB187_22:
+	bne r19, r16, .LBB190_29
+.LBB190_22:
 	addi lr, lr, 1
-	bne r1, lr, .LBB187_20
-.LBB187_23:
+	bne r1, lr, .LBB190_20
+.LBB190_23:
 	add r6, r1, r0
-	beq r6, r5, .LBB187_25
-	jal r0, .LBB187_29
-.LBB187_24:
+	beq r6, r5, .LBB190_25
+	jal r0, .LBB190_29
+.LBB190_24:
 	add r6, r5, r0
-	bne r6, r5, .LBB187_29
-.LBB187_25:
+	bne r6, r5, .LBB190_29
+.LBB190_25:
 	addi r19, r0, 1
 	addi r5, r0, 12
-	blt r1, r5, .LBB187_18
-.LBB187_26:
+	blt r1, r5, .LBB190_18
+.LBB190_26:
 	addi r5, r10, 11
 	addi r6, r1, -11
 	addi r7, r0, 32
-.LBB187_27:
+.LBB190_27:
 	ldbu lr, r5+0
-	bne lr, r7, .LBB187_29
-.LBB187_28:
+	bne lr, r7, .LBB190_29
+.LBB190_28:
 	addi r5, r5, 1
 	addi r6, r6, -1
-	bne r6, r0, .LBB187_27
-	jal r0, .LBB187_18
-.LBB187_29:
+	bne r6, r0, .LBB190_27
+	jal r0, .LBB190_18
+.LBB190_29:
 	add r19, r0, r0
-	bne r3, r0, .LBB187_42
-.LBB187_30:
+	bne r3, r0, .LBB190_42
+.LBB190_30:
 	addi r5, r0, 1
-	blt r9, r5, .LBB187_284
-.LBB187_31:
+	blt r9, r5, .LBB190_284
+.LBB190_31:
 	addi r5, r0, 10
 	lui r6, %hi(.L.str.33)
 	addi r6, r6, %lo(.L.str.33)
 	addi r7, r0, 26
 	add lr, r0, r0
-.LBB187_32:
-	beq lr, r5, .LBB187_36
-.LBB187_33:
+.LBB190_32:
+	beq lr, r5, .LBB190_36
+.LBB190_33:
 	add r16, lr, r6
 	ldb r16, r16+0
 	add r20, r8, lr
@@ -16010,43 +16195,43 @@ fio_xopen:                              # @fio_xopen
 	sub r22, r0, r22
 	and r22, r24, r22
 	xor r20, r20, r22
-	bne r20, r16, .LBB187_284
-.LBB187_34:
+	bne r20, r16, .LBB190_284
+.LBB190_34:
 	addi lr, lr, 1
-	bne r9, lr, .LBB187_32
-.LBB187_35:
+	bne r9, lr, .LBB190_32
+.LBB190_35:
 	add r6, r9, r0
-	jal r0, .LBB187_37
-.LBB187_36:
+	jal r0, .LBB190_37
+.LBB190_36:
 	add r6, r5, r0
-.LBB187_37:
-	bne r6, r5, .LBB187_284
-.LBB187_38:
+.LBB190_37:
+	bne r6, r5, .LBB190_284
+.LBB190_38:
 	addi r5, r0, 11
-	blt r9, r5, .LBB187_42
-.LBB187_39:
+	blt r9, r5, .LBB190_42
+.LBB190_39:
 	addi r5, r8, 10
 	addi r6, r9, -10
 	addi r7, r0, 32
-.LBB187_40:
+.LBB190_40:
 	ldbu lr, r5+0
-	bne lr, r7, .LBB187_284
-.LBB187_41:
+	bne lr, r7, .LBB190_284
+.LBB190_41:
 	addi r5, r5, 1
 	addi r6, r6, -1
-	bne r6, r0, .LBB187_40
-.LBB187_42:
+	bne r6, r0, .LBB190_40
+.LBB190_42:
 	or  r4, r4, r19
-	bne r4, r0, .LBB187_54
-.LBB187_43:
+	bne r4, r0, .LBB190_54
+.LBB190_43:
 	addi r4, r0, 9
 	lui r5, %hi(.L.str.38)
 	addi r5, r5, %lo(.L.str.38)
 	addi r6, r0, 26
 	add r7, r0, r0
-.LBB187_44:
-	beq r7, r4, .LBB187_48
-.LBB187_45:
+.LBB190_44:
+	beq r7, r4, .LBB190_48
+.LBB190_45:
 	add lr, r7, r5
 	ldb lr, lr+0
 	add r16, r10, r7
@@ -16059,47 +16244,47 @@ fio_xopen:                              # @fio_xopen
 	sub r20, r0, r20
 	and r20, r22, r20
 	xor r16, r16, r20
-	bne r16, lr, .LBB187_284
-.LBB187_46:
+	bne r16, lr, .LBB190_284
+.LBB190_46:
 	addi r7, r7, 1
-	bne r1, r7, .LBB187_44
-.LBB187_47:
+	bne r1, r7, .LBB190_44
+.LBB190_47:
 	add r5, r1, r0
-	jal r0, .LBB187_49
-.LBB187_48:
+	jal r0, .LBB190_49
+.LBB190_48:
 	add r5, r4, r0
-.LBB187_49:
-	bne r5, r4, .LBB187_284
-.LBB187_50:
+.LBB190_49:
+	bne r5, r4, .LBB190_284
+.LBB190_50:
 	addi r4, r0, 10
-	blt r1, r4, .LBB187_54
-.LBB187_51:
+	blt r1, r4, .LBB190_54
+.LBB190_51:
 	addi r4, r10, 9
 	addi r5, r1, -9
 	addi r6, r0, 32
-.LBB187_52:
+.LBB190_52:
 	ldbu r7, r4+0
-	bne r7, r6, .LBB187_284
-.LBB187_53:
+	bne r7, r6, .LBB190_284
+.LBB190_53:
 	addi r4, r4, 1
 	addi r5, r5, -1
-	bne r5, r0, .LBB187_52
-.LBB187_54:
+	bne r5, r0, .LBB190_52
+.LBB190_54:
 	ldw r20, sp+348
 	sne r1, r12, r18
 	sgt r3, r11, r18
 	and r24, r1, r3
 	addi r27, r0, 1
-	bne r24, r27, .LBB187_60
-.LBB187_55:
+	bne r24, r27, .LBB190_60
+.LBB190_55:
 	addi r1, r0, 7
 	lui r3, %hi(.L.str.162)
 	addi r3, r3, %lo(.L.str.162)
 	addi r4, r0, 26
 	add r5, r0, r0
-.LBB187_56:
-	beq r5, r1, .LBB187_81
-.LBB187_57:
+.LBB190_56:
+	beq r5, r1, .LBB190_81
+.LBB190_57:
 	add r6, r5, r3
 	ldb r6, r6+0
 	add r7, r12, r5
@@ -16112,29 +16297,29 @@ fio_xopen:                              # @fio_xopen
 	sub r8, r0, r8
 	and r8, r9, r8
 	xor r7, r7, r8
-	bne r7, r6, .LBB187_60
-.LBB187_58:
+	bne r7, r6, .LBB190_60
+.LBB190_58:
 	addi r5, r5, 1
-	bne r11, r5, .LBB187_56
-.LBB187_59:
+	bne r11, r5, .LBB190_56
+.LBB190_59:
 	add r3, r11, r0
-	beq r3, r1, .LBB187_82
-.LBB187_60:
+	beq r3, r1, .LBB190_82
+.LBB190_60:
 	add r22, r0, r0
-.LBB187_61:
+.LBB190_61:
 	sgt r1, r20, r18
 	xori r3, r17, 1
 	or  r1, r1, r3
-	beq r1, r0, .LBB187_306
-.LBB187_62:
-	beq r14, r0, .LBB187_69
-.LBB187_63:
+	beq r1, r0, .LBB190_306
+.LBB190_62:
+	beq r14, r0, .LBB190_69
+.LBB190_63:
 	addi r28, r0, 1
-	blt r15, r28, .LBB187_69
-.LBB187_64:
+	blt r15, r28, .LBB190_69
+.LBB190_64:
 	addi r1, r0, 256
-	bge r15, r1, .LBB187_308
-.LBB187_65:
+	bge r15, r1, .LBB190_308
+.LBB190_65:
 	addi r16, sp, 8
 	add r3, r16, r0
 	add r4, r14, r0
@@ -16144,19 +16329,19 @@ fio_xopen:                              # @fio_xopen
 	stb r1+0, r0
 	addi r1, r16, -1
 	addi r3, r0, 32
-.LBB187_66:
+.LBB190_66:
 	add r5, r1, r15
 	ldbu r6, r5+0
-	bne r6, r3, .LBB187_70
-.LBB187_67:
+	bne r6, r3, .LBB190_70
+.LBB190_67:
 	add r4, r15, r0
 	addi r15, r15, -1
 	stb r5+0, r0
-	bgt r4, r28, .LBB187_66
-.LBB187_68:
+	bgt r4, r28, .LBB190_66
+.LBB190_68:
 	add r1, r0, r0
-	jal r0, .LBB187_71
-.LBB187_69:
+	jal r0, .LBB190_71
+.LBB190_69:
 	sgt r15, r15, r18
 	lui r5, %hi(.L.str.56)
 	addi r5, r5, %lo(.L.str.56)
@@ -16165,26 +16350,26 @@ fio_xopen:                              # @fio_xopen
 	add r6, r13, r0
 	jal r31, snprintf
 	and r1, r15, r22
-	jal r0, .LBB187_71
-.LBB187_70:
+	jal r0, .LBB190_71
+.LBB190_70:
 	add r1, r22, r0
-.LBB187_71:
+.LBB190_71:
 	ldw r3, sp+344
 	ldw r4, sp+340
-	beq r4, r0, .LBB187_79
-.LBB187_72:
+	beq r4, r0, .LBB190_79
+.LBB190_72:
 	addi r5, r0, 1
 	add r15, r0, r0
-	blt r3, r5, .LBB187_80
-.LBB187_73:
+	blt r3, r5, .LBB190_80
+.LBB190_73:
 	addi r6, r0, 4
 	lui r7, %hi(.L.str.39)
 	addi r7, r7, %lo(.L.str.39)
 	addi r8, r0, 26
 	add r9, r0, r0
-.LBB187_74:
-	beq r9, r6, .LBB187_86
-.LBB187_75:
+.LBB190_74:
+	beq r9, r6, .LBB190_86
+.LBB190_75:
 	add r10, r9, r7
 	ldb r10, r10+0
 	add lr, r4, r9
@@ -16197,80 +16382,80 @@ fio_xopen:                              # @fio_xopen
 	sub r15, r0, r15
 	and r15, r16, r15
 	xor lr, lr, r15
-	bne lr, r10, .LBB187_78
-.LBB187_76:
+	bne lr, r10, .LBB190_78
+.LBB190_76:
 	addi r9, r9, 1
-	bne r3, r9, .LBB187_74
-.LBB187_77:
+	bne r3, r9, .LBB190_74
+.LBB190_77:
 	add r7, r3, r0
-	beq r7, r6, .LBB187_87
-.LBB187_78:
+	beq r7, r6, .LBB190_87
+.LBB190_78:
 	add r27, r0, r0
-	jal r0, .LBB187_91
-.LBB187_79:
+	jal r0, .LBB190_91
+.LBB190_79:
 	add r15, r0, r0
-.LBB187_80:
-	beq r27, r0, .LBB187_92
-	jal r0, .LBB187_104
-.LBB187_81:
+.LBB190_80:
+	beq r27, r0, .LBB190_92
+	jal r0, .LBB190_104
+.LBB190_81:
 	add r3, r1, r0
-	bne r3, r1, .LBB187_60
-.LBB187_82:
+	bne r3, r1, .LBB190_60
+.LBB190_82:
 	addi r1, r0, 8
-	blt r11, r1, .LBB187_236
-.LBB187_83:
+	blt r11, r1, .LBB190_236
+.LBB190_83:
 	addi r5, r11, -8
 	addi r1, r12, 7
 	addi r3, r0, 32
 	addi r4, r0, 1
-.LBB187_84:
+.LBB190_84:
 	ldbu r6, r1+0
 	seq r22, r6, r3
 	addi r7, r5, -1
 	sltu r5, r7, r5
-	bne r5, r4, .LBB187_61
-.LBB187_85:
+	bne r5, r4, .LBB190_61
+.LBB190_85:
 	addi r1, r1, 1
 	add r5, r7, r0
-	beq r6, r3, .LBB187_84
-	jal r0, .LBB187_61
-.LBB187_86:
+	beq r6, r3, .LBB190_84
+	jal r0, .LBB190_61
+.LBB190_86:
 	add r7, r6, r0
-	bne r7, r6, .LBB187_78
-.LBB187_87:
+	bne r7, r6, .LBB190_78
+.LBB190_87:
 	addi r6, r0, 5
 	add r27, r5, r0
-	blt r3, r6, .LBB187_91
-.LBB187_88:
+	blt r3, r6, .LBB190_91
+.LBB190_88:
 	addi r8, r3, -5
 	addi r5, r4, 4
 	addi r6, r0, 32
 	addi r7, r0, 1
-.LBB187_89:
+.LBB190_89:
 	ldbu r9, r5+0
 	seq r27, r9, r6
 	addi r10, r8, -1
 	sltu r8, r10, r8
-	bne r8, r7, .LBB187_91
-.LBB187_90:
+	bne r8, r7, .LBB190_91
+.LBB190_90:
 	addi r5, r5, 1
 	add r8, r10, r0
-	beq r9, r6, .LBB187_89
-.LBB187_91:
+	beq r9, r6, .LBB190_89
+.LBB190_91:
 	add r15, r27, r0
-	bne r27, r0, .LBB187_104
-.LBB187_92:
+	bne r27, r0, .LBB190_104
+.LBB190_92:
 	addi r5, r0, 1
-	blt r3, r5, .LBB187_286
-.LBB187_93:
+	blt r3, r5, .LBB190_286
+.LBB190_93:
 	addi r5, r0, 4
 	lui r6, %hi(.L.str.40)
 	addi r6, r6, %lo(.L.str.40)
 	addi r7, r0, 26
 	add r8, r0, r0
-.LBB187_94:
-	beq r8, r5, .LBB187_98
-.LBB187_95:
+.LBB190_94:
+	beq r8, r5, .LBB190_98
+.LBB190_95:
 	add r9, r8, r6
 	ldb r9, r9+0
 	add r10, r4, r8
@@ -16283,48 +16468,48 @@ fio_xopen:                              # @fio_xopen
 	sub lr, r0, lr
 	and lr, r16, lr
 	xor r10, r10, lr
-	bne r10, r9, .LBB187_286
-.LBB187_96:
+	bne r10, r9, .LBB190_286
+.LBB190_96:
 	addi r8, r8, 1
-	bne r3, r8, .LBB187_94
-.LBB187_97:
+	bne r3, r8, .LBB190_94
+.LBB190_97:
 	add r6, r3, r0
-	jal r0, .LBB187_99
-.LBB187_98:
+	jal r0, .LBB190_99
+.LBB190_98:
 	add r6, r5, r0
-.LBB187_99:
-	bne r6, r5, .LBB187_286
-.LBB187_100:
+.LBB190_99:
+	bne r6, r5, .LBB190_286
+.LBB190_100:
 	addi r5, r0, 5
-	blt r3, r5, .LBB187_104
-.LBB187_101:
+	blt r3, r5, .LBB190_104
+.LBB190_101:
 	addi r4, r4, 4
 	addi r3, r3, -4
 	addi r5, r0, 32
-.LBB187_102:
+.LBB190_102:
 	ldbu r6, r4+0
-	bne r6, r5, .LBB187_286
-.LBB187_103:
+	bne r6, r5, .LBB190_286
+.LBB190_103:
 	addi r4, r4, 1
 	addi r3, r3, -1
-	bne r3, r0, .LBB187_102
-.LBB187_104:
-	beq r26, r0, .LBB187_138
-.LBB187_105:
+	bne r3, r0, .LBB190_102
+.LBB190_104:
+	beq r26, r0, .LBB190_138
+.LBB190_105:
 	lui r3, %hi(fio_o_actlen)
 	ldw r3, r3+%lo(fio_o_actlen)
 	addi r5, r0, 1
 	add r16, r0, r0
-	blt r3, r5, .LBB187_139
-.LBB187_106:
+	blt r3, r5, .LBB190_139
+.LBB190_106:
 	addi r6, r0, 4
 	lui r7, %hi(.L.str.41)
 	addi r7, r7, %lo(.L.str.41)
 	addi r4, r0, 26
 	add r8, r0, r0
-.LBB187_107:
-	beq r8, r6, .LBB187_111
-.LBB187_108:
+.LBB190_107:
+	beq r8, r6, .LBB190_111
+.LBB190_108:
 	add r9, r8, r7
 	ldb r9, r9+0
 	add r10, r26, r8
@@ -16337,43 +16522,43 @@ fio_xopen:                              # @fio_xopen
 	sub lr, r0, lr
 	and lr, r16, lr
 	xor r10, r10, lr
-	bne r10, r9, .LBB187_117
-.LBB187_109:
+	bne r10, r9, .LBB190_117
+.LBB190_109:
 	addi r8, r8, 1
-	bne r3, r8, .LBB187_107
-.LBB187_110:
+	bne r3, r8, .LBB190_107
+.LBB190_110:
 	add r7, r3, r0
-	beq r7, r6, .LBB187_112
-	jal r0, .LBB187_117
-.LBB187_111:
+	beq r7, r6, .LBB190_112
+	jal r0, .LBB190_117
+.LBB190_111:
 	add r7, r6, r0
-	bne r7, r6, .LBB187_117
-.LBB187_112:
+	bne r7, r6, .LBB190_117
+.LBB190_112:
 	addi r6, r0, 5
-	blt r3, r6, .LBB187_116
-.LBB187_113:
+	blt r3, r6, .LBB190_116
+.LBB190_113:
 	addi r6, r26, 4
 	addi r7, r3, -4
 	addi r8, r0, 32
-.LBB187_114:
+.LBB190_114:
 	ldbu r9, r6+0
-	bne r9, r8, .LBB187_117
-.LBB187_115:
+	bne r9, r8, .LBB190_117
+.LBB190_115:
 	addi r6, r6, 1
 	addi r7, r7, -1
-	bne r7, r0, .LBB187_114
-.LBB187_116:
+	bne r7, r0, .LBB190_114
+.LBB190_116:
 	add r16, r5, r0
-	bne r25, r0, .LBB187_140
-	jal r0, .LBB187_173
-.LBB187_117:
+	bne r25, r0, .LBB190_140
+	jal r0, .LBB190_173
+.LBB190_117:
 	addi r5, r0, 5
 	lui r6, %hi(.L.str.42)
 	addi r6, r6, %lo(.L.str.42)
 	add r7, r0, r0
-.LBB187_118:
-	beq r7, r5, .LBB187_122
-.LBB187_119:
+.LBB190_118:
+	beq r7, r5, .LBB190_122
+.LBB190_119:
 	add r8, r7, r6
 	ldb r8, r8+0
 	add r9, r26, r7
@@ -16386,41 +16571,41 @@ fio_xopen:                              # @fio_xopen
 	sub r10, r0, r10
 	and r10, lr, r10
 	xor r9, r9, r10
-	bne r9, r8, .LBB187_127
-.LBB187_120:
+	bne r9, r8, .LBB190_127
+.LBB190_120:
 	addi r7, r7, 1
-	bne r3, r7, .LBB187_118
-.LBB187_121:
+	bne r3, r7, .LBB190_118
+.LBB190_121:
 	add r6, r3, r0
-	beq r6, r5, .LBB187_123
-	jal r0, .LBB187_127
-.LBB187_122:
+	beq r6, r5, .LBB190_123
+	jal r0, .LBB190_127
+.LBB190_122:
 	add r6, r5, r0
-	bne r6, r5, .LBB187_127
-.LBB187_123:
+	bne r6, r5, .LBB190_127
+.LBB190_123:
 	addi r16, r0, 2
 	addi r5, r0, 6
-	blt r3, r5, .LBB187_139
-.LBB187_124:
+	blt r3, r5, .LBB190_139
+.LBB190_124:
 	addi r5, r26, 5
 	addi r6, r3, -5
 	addi r7, r0, 32
-.LBB187_125:
+.LBB190_125:
 	ldbu r8, r5+0
-	bne r8, r7, .LBB187_127
-.LBB187_126:
+	bne r8, r7, .LBB190_127
+.LBB190_126:
 	addi r5, r5, 1
 	addi r6, r6, -1
-	bne r6, r0, .LBB187_125
-	jal r0, .LBB187_139
-.LBB187_127:
+	bne r6, r0, .LBB190_125
+	jal r0, .LBB190_139
+.LBB190_127:
 	addi r5, r0, 9
 	lui r6, %hi(.L.str.43)
 	addi r6, r6, %lo(.L.str.43)
 	add r7, r0, r0
-.LBB187_128:
-	beq r7, r5, .LBB187_132
-.LBB187_129:
+.LBB190_128:
+	beq r7, r5, .LBB190_132
+.LBB190_129:
 	add r8, r7, r6
 	ldb r8, r8+0
 	add r9, r26, r7
@@ -16433,51 +16618,51 @@ fio_xopen:                              # @fio_xopen
 	sub r10, r0, r10
 	and r10, lr, r10
 	xor r9, r9, r10
-	bne r9, r8, .LBB187_294
-.LBB187_130:
+	bne r9, r8, .LBB190_294
+.LBB190_130:
 	addi r7, r7, 1
-	bne r3, r7, .LBB187_128
-.LBB187_131:
+	bne r3, r7, .LBB190_128
+.LBB190_131:
 	add r4, r3, r0
-	jal r0, .LBB187_133
-.LBB187_132:
+	jal r0, .LBB190_133
+.LBB190_132:
 	add r4, r5, r0
-.LBB187_133:
-	bne r4, r5, .LBB187_294
-.LBB187_134:
+.LBB190_133:
+	bne r4, r5, .LBB190_294
+.LBB190_134:
 	addi r4, r0, 10
-	blt r3, r4, .LBB187_138
-.LBB187_135:
+	blt r3, r4, .LBB190_138
+.LBB190_135:
 	addi r4, r26, 9
 	addi r3, r3, -9
 	addi r5, r0, 32
-.LBB187_136:
+.LBB190_136:
 	ldbu r6, r4+0
-	bne r6, r5, .LBB187_294
-.LBB187_137:
+	bne r6, r5, .LBB190_294
+.LBB190_137:
 	addi r4, r4, 1
 	addi r3, r3, -1
-	bne r3, r0, .LBB187_136
-.LBB187_138:
+	bne r3, r0, .LBB190_136
+.LBB190_138:
 	add r16, r0, r0
-.LBB187_139:
-	beq r25, r0, .LBB187_173
-.LBB187_140:
+.LBB190_139:
+	beq r25, r0, .LBB190_173
+.LBB190_140:
 	lui r3, %hi(fio_o_poslen)
 	ldw r3, r3+%lo(fio_o_poslen)
 	addi r5, r0, 1
 	add r26, r0, r0
 	add r27, r0, r0
-	blt r3, r5, .LBB187_174
-.LBB187_141:
+	blt r3, r5, .LBB190_174
+.LBB190_141:
 	addi r6, r0, 6
 	lui r7, %hi(.L.str.44)
 	addi r7, r7, %lo(.L.str.44)
 	addi r4, r0, 26
 	add r8, r0, r0
-.LBB187_142:
-	beq r8, r6, .LBB187_146
-.LBB187_143:
+.LBB190_142:
+	beq r8, r6, .LBB190_146
+.LBB190_143:
 	add r9, r8, r7
 	ldb r9, r9+0
 	add r10, r25, r8
@@ -16490,42 +16675,42 @@ fio_xopen:                              # @fio_xopen
 	sub lr, r0, lr
 	and lr, r26, lr
 	xor r10, r10, lr
-	bne r10, r9, .LBB187_151
-.LBB187_144:
+	bne r10, r9, .LBB190_151
+.LBB190_144:
 	addi r8, r8, 1
-	bne r3, r8, .LBB187_142
-.LBB187_145:
+	bne r3, r8, .LBB190_142
+.LBB190_145:
 	add r7, r3, r0
-	beq r7, r6, .LBB187_147
-	jal r0, .LBB187_151
-.LBB187_146:
+	beq r7, r6, .LBB190_147
+	jal r0, .LBB190_151
+.LBB190_146:
 	add r7, r6, r0
-	bne r7, r6, .LBB187_151
-.LBB187_147:
+	bne r7, r6, .LBB190_151
+.LBB190_147:
 	addi r27, r0, 2
 	addi r26, r0, 1
 	addi r6, r0, 7
-	blt r3, r6, .LBB187_174
-.LBB187_148:
+	blt r3, r6, .LBB190_174
+.LBB190_148:
 	addi r6, r25, 6
 	addi r7, r3, -6
 	addi r8, r0, 32
-.LBB187_149:
+.LBB190_149:
 	ldbu r9, r6+0
-	bne r9, r8, .LBB187_151
-.LBB187_150:
+	bne r9, r8, .LBB190_151
+.LBB190_150:
 	addi r6, r6, 1
 	addi r7, r7, -1
-	bne r7, r0, .LBB187_149
-	jal r0, .LBB187_174
-.LBB187_151:
+	bne r7, r0, .LBB190_149
+	jal r0, .LBB190_174
+.LBB190_151:
 	addi r6, r0, 6
 	lui r7, %hi(.L.str.45)
 	addi r7, r7, %lo(.L.str.45)
 	add r8, r0, r0
-.LBB187_152:
-	beq r8, r6, .LBB187_156
-.LBB187_153:
+.LBB190_152:
+	beq r8, r6, .LBB190_156
+.LBB190_153:
 	add r9, r8, r7
 	ldb r9, r9+0
 	add r10, r25, r8
@@ -16538,43 +16723,43 @@ fio_xopen:                              # @fio_xopen
 	sub lr, r0, lr
 	and lr, r26, lr
 	xor r10, r10, lr
-	bne r10, r9, .LBB187_162
-.LBB187_154:
+	bne r10, r9, .LBB190_162
+.LBB190_154:
 	addi r8, r8, 1
-	bne r3, r8, .LBB187_152
-.LBB187_155:
+	bne r3, r8, .LBB190_152
+.LBB190_155:
 	add r7, r3, r0
-	beq r7, r6, .LBB187_157
-	jal r0, .LBB187_162
-.LBB187_156:
+	beq r7, r6, .LBB190_157
+	jal r0, .LBB190_162
+.LBB190_156:
 	add r7, r6, r0
-	bne r7, r6, .LBB187_162
-.LBB187_157:
+	bne r7, r6, .LBB190_162
+.LBB190_157:
 	addi r6, r0, 7
-	blt r3, r6, .LBB187_161
-.LBB187_158:
+	blt r3, r6, .LBB190_161
+.LBB190_158:
 	addi r6, r25, 6
 	addi r7, r3, -6
 	addi r8, r0, 32
-.LBB187_159:
+.LBB190_159:
 	ldbu r9, r6+0
-	bne r9, r8, .LBB187_162
-.LBB187_160:
+	bne r9, r8, .LBB190_162
+.LBB190_160:
 	addi r6, r6, 1
 	addi r7, r7, -1
-	bne r7, r0, .LBB187_159
-.LBB187_161:
+	bne r7, r0, .LBB190_159
+.LBB190_161:
 	add r26, r0, r0
 	add r27, r5, r0
-	jal r0, .LBB187_174
-.LBB187_162:
+	jal r0, .LBB190_174
+.LBB190_162:
 	addi r5, r0, 4
 	lui r6, %hi(.L.str.46)
 	addi r6, r6, %lo(.L.str.46)
 	add r7, r0, r0
-.LBB187_163:
-	beq r7, r5, .LBB187_167
-.LBB187_164:
+.LBB190_163:
+	beq r7, r5, .LBB190_167
+.LBB190_164:
 	add r8, r7, r6
 	ldb r8, r8+0
 	add r9, r25, r7
@@ -16587,50 +16772,50 @@ fio_xopen:                              # @fio_xopen
 	sub r10, r0, r10
 	and r10, lr, r10
 	xor r9, r9, r10
-	bne r9, r8, .LBB187_295
-.LBB187_165:
+	bne r9, r8, .LBB190_295
+.LBB190_165:
 	addi r7, r7, 1
-	bne r3, r7, .LBB187_163
-.LBB187_166:
+	bne r3, r7, .LBB190_163
+.LBB190_166:
 	add r4, r3, r0
-	jal r0, .LBB187_168
-.LBB187_167:
+	jal r0, .LBB190_168
+.LBB190_167:
 	add r4, r5, r0
-.LBB187_168:
-	bne r4, r5, .LBB187_295
-.LBB187_169:
+.LBB190_168:
+	bne r4, r5, .LBB190_295
+.LBB190_169:
 	addi r4, r0, 5
-	blt r3, r4, .LBB187_173
-.LBB187_170:
+	blt r3, r4, .LBB190_173
+.LBB190_170:
 	addi r4, r25, 4
 	addi r3, r3, -4
 	addi r5, r0, 32
-.LBB187_171:
+.LBB190_171:
 	ldbu r6, r4+0
-	bne r6, r5, .LBB187_295
-.LBB187_172:
+	bne r6, r5, .LBB190_295
+.LBB190_172:
 	addi r4, r4, 1
 	addi r3, r3, -1
-	bne r3, r0, .LBB187_171
-.LBB187_173:
+	bne r3, r0, .LBB190_171
+.LBB190_173:
 	add r26, r0, r0
 	add r27, r0, r0
-.LBB187_174:
-	beq r23, r0, .LBB187_187
-.LBB187_175:
+.LBB190_174:
+	beq r23, r0, .LBB190_187
+.LBB190_175:
 	lui r3, %hi(fio_o_padlen)
 	ldw r3, r3+%lo(fio_o_padlen)
 	addi r4, r0, 1
-	blt r3, r4, .LBB187_187
-.LBB187_176:
+	blt r3, r4, .LBB190_187
+.LBB190_176:
 	addi r4, r0, 3
 	lui r5, %hi(.L.str.36)
 	addi r5, r5, %lo(.L.str.36)
 	addi r6, r0, 26
 	add r7, r0, r0
-.LBB187_177:
-	beq r7, r4, .LBB187_181
-.LBB187_178:
+.LBB190_177:
+	beq r7, r4, .LBB190_181
+.LBB190_178:
 	add r8, r7, r5
 	ldb r8, r8+0
 	add r9, r23, r7
@@ -16643,48 +16828,48 @@ fio_xopen:                              # @fio_xopen
 	sub r10, r0, r10
 	and r10, lr, r10
 	xor r9, r9, r10
-	bne r9, r8, .LBB187_293
-.LBB187_179:
+	bne r9, r8, .LBB190_293
+.LBB190_179:
 	addi r7, r7, 1
-	bne r3, r7, .LBB187_177
-.LBB187_180:
+	bne r3, r7, .LBB190_177
+.LBB190_180:
 	add r5, r3, r0
-	jal r0, .LBB187_182
-.LBB187_181:
+	jal r0, .LBB190_182
+.LBB190_181:
 	add r5, r4, r0
-.LBB187_182:
-	bne r5, r4, .LBB187_293
-.LBB187_183:
+.LBB190_182:
+	bne r5, r4, .LBB190_293
+.LBB190_183:
 	addi r4, r0, 4
-	blt r3, r4, .LBB187_187
-.LBB187_184:
+	blt r3, r4, .LBB190_187
+.LBB190_184:
 	addi r4, r23, 3
 	addi r3, r3, -3
 	addi r5, r0, 32
-.LBB187_185:
+.LBB190_185:
 	ldbu r6, r4+0
-	bne r6, r5, .LBB187_293
-.LBB187_186:
+	bne r6, r5, .LBB190_293
+.LBB190_186:
 	addi r4, r4, 1
 	addi r3, r3, -1
-	bne r3, r0, .LBB187_185
-.LBB187_187:
-	beq r21, r0, .LBB187_220
-.LBB187_188:
+	bne r3, r0, .LBB190_185
+.LBB190_187:
+	beq r21, r0, .LBB190_220
+.LBB190_188:
 	lui r3, %hi(fio_o_delimlen)
 	ldw r3, r3+%lo(fio_o_delimlen)
 	addi r4, r0, 1
 	add r23, r0, r0
-	blt r3, r4, .LBB187_221
-.LBB187_189:
+	blt r3, r4, .LBB190_221
+.LBB190_189:
 	addi r5, r0, 10
 	lui r6, %hi(.L.str.47)
 	addi r6, r6, %lo(.L.str.47)
 	addi r4, r0, 26
 	add r7, r0, r0
-.LBB187_190:
-	beq r7, r5, .LBB187_194
-.LBB187_191:
+.LBB190_190:
+	beq r7, r5, .LBB190_194
+.LBB190_191:
 	add r8, r7, r6
 	ldb r8, r8+0
 	add r9, r21, r7
@@ -16697,41 +16882,41 @@ fio_xopen:                              # @fio_xopen
 	sub r10, r0, r10
 	and r10, lr, r10
 	xor r9, r9, r10
-	bne r9, r8, .LBB187_199
-.LBB187_192:
+	bne r9, r8, .LBB190_199
+.LBB190_192:
 	addi r7, r7, 1
-	bne r3, r7, .LBB187_190
-.LBB187_193:
+	bne r3, r7, .LBB190_190
+.LBB190_193:
 	add r6, r3, r0
-	beq r6, r5, .LBB187_195
-	jal r0, .LBB187_199
-.LBB187_194:
+	beq r6, r5, .LBB190_195
+	jal r0, .LBB190_199
+.LBB190_194:
 	add r6, r5, r0
-	bne r6, r5, .LBB187_199
-.LBB187_195:
+	bne r6, r5, .LBB190_199
+.LBB190_195:
 	addi r23, r0, 39
 	addi r5, r0, 11
-	blt r3, r5, .LBB187_221
-.LBB187_196:
+	blt r3, r5, .LBB190_221
+.LBB190_196:
 	addi r5, r21, 10
 	addi r6, r3, -10
 	addi r7, r0, 32
-.LBB187_197:
+.LBB190_197:
 	ldbu r8, r5+0
-	bne r8, r7, .LBB187_199
-.LBB187_198:
+	bne r8, r7, .LBB190_199
+.LBB190_198:
 	addi r5, r5, 1
 	addi r6, r6, -1
-	bne r6, r0, .LBB187_197
-	jal r0, .LBB187_221
-.LBB187_199:
+	bne r6, r0, .LBB190_197
+	jal r0, .LBB190_221
+.LBB190_199:
 	addi r5, r0, 5
 	lui r6, %hi(.L.str.48)
 	addi r6, r6, %lo(.L.str.48)
 	add r7, r0, r0
-.LBB187_200:
-	beq r7, r5, .LBB187_204
-.LBB187_201:
+.LBB190_200:
+	beq r7, r5, .LBB190_204
+.LBB190_201:
 	add r8, r7, r6
 	ldb r8, r8+0
 	add r9, r21, r7
@@ -16744,41 +16929,41 @@ fio_xopen:                              # @fio_xopen
 	sub r10, r0, r10
 	and r10, lr, r10
 	xor r9, r9, r10
-	bne r9, r8, .LBB187_209
-.LBB187_202:
+	bne r9, r8, .LBB190_209
+.LBB190_202:
 	addi r7, r7, 1
-	bne r3, r7, .LBB187_200
-.LBB187_203:
+	bne r3, r7, .LBB190_200
+.LBB190_203:
 	add r6, r3, r0
-	beq r6, r5, .LBB187_205
-	jal r0, .LBB187_209
-.LBB187_204:
+	beq r6, r5, .LBB190_205
+	jal r0, .LBB190_209
+.LBB190_204:
 	add r6, r5, r0
-	bne r6, r5, .LBB187_209
-.LBB187_205:
+	bne r6, r5, .LBB190_209
+.LBB190_205:
 	addi r23, r0, 34
 	addi r5, r0, 6
-	blt r3, r5, .LBB187_221
-.LBB187_206:
+	blt r3, r5, .LBB190_221
+.LBB190_206:
 	addi r5, r21, 5
 	addi r6, r3, -5
 	addi r7, r0, 32
-.LBB187_207:
+.LBB190_207:
 	ldbu r8, r5+0
-	bne r8, r7, .LBB187_209
-.LBB187_208:
+	bne r8, r7, .LBB190_209
+.LBB190_208:
 	addi r5, r5, 1
 	addi r6, r6, -1
-	bne r6, r0, .LBB187_207
-	jal r0, .LBB187_221
-.LBB187_209:
+	bne r6, r0, .LBB190_207
+	jal r0, .LBB190_221
+.LBB190_209:
 	addi r5, r0, 4
 	lui r6, %hi(.L.str.49)
 	addi r6, r6, %lo(.L.str.49)
 	add r7, r0, r0
-.LBB187_210:
-	beq r7, r5, .LBB187_214
-.LBB187_211:
+.LBB190_210:
+	beq r7, r5, .LBB190_214
+.LBB190_211:
 	add r8, r7, r6
 	ldb r8, r8+0
 	add r9, r21, r7
@@ -16791,39 +16976,39 @@ fio_xopen:                              # @fio_xopen
 	sub r10, r0, r10
 	and r10, lr, r10
 	xor r9, r9, r10
-	bne r9, r8, .LBB187_296
-.LBB187_212:
+	bne r9, r8, .LBB190_296
+.LBB190_212:
 	addi r7, r7, 1
-	bne r3, r7, .LBB187_210
-.LBB187_213:
+	bne r3, r7, .LBB190_210
+.LBB190_213:
 	add r4, r3, r0
-	jal r0, .LBB187_215
-.LBB187_214:
+	jal r0, .LBB190_215
+.LBB190_214:
 	add r4, r5, r0
-.LBB187_215:
-	bne r4, r5, .LBB187_296
-.LBB187_216:
+.LBB190_215:
+	bne r4, r5, .LBB190_296
+.LBB190_216:
 	addi r4, r0, 5
-	blt r3, r4, .LBB187_220
-.LBB187_217:
+	blt r3, r4, .LBB190_220
+.LBB190_217:
 	addi r4, r21, 4
 	addi r3, r3, -4
 	addi r5, r0, 32
-.LBB187_218:
+.LBB190_218:
 	ldbu r6, r4+0
-	bne r6, r5, .LBB187_296
-.LBB187_219:
+	bne r6, r5, .LBB190_296
+.LBB190_219:
 	addi r4, r4, 1
 	addi r3, r3, -1
-	bne r3, r0, .LBB187_218
-.LBB187_220:
+	bne r3, r0, .LBB190_218
+.LBB190_220:
 	add r23, r0, r0
-.LBB187_221:
+.LBB190_221:
 	seq r3, r14, r18
 	xori r1, r1, 1
 	or  r1, r3, r1
-	beq r1, r0, .LBB187_307
-.LBB187_222:
+	beq r1, r0, .LBB190_307
+.LBB190_222:
 	slli r14, r13, 2
 	lui r1, %hi(fio_ufile)
 	addi r1, r1, %lo(fio_ufile)
@@ -16832,40 +17017,40 @@ fio_xopen:                              # @fio_xopen
 	slli r25, r13, 8
 	lui r28, %hi(fio_ufname)
 	addi r28, r28, %lo(fio_ufname)
-	beq r1, r0, .LBB187_225
-.LBB187_223:
+	beq r1, r0, .LBB190_225
+.LBB190_223:
 	add r3, r25, r28
 	addi r4, sp, 8
 	jal r31, strcmp
 	sne r1, r1, r18
 	or  r1, r22, r1
-	beq r1, r0, .LBB187_234
-.LBB187_224:
+	beq r1, r0, .LBB190_234
+.LBB190_224:
 	add r3, r13, r0
 	add r4, r0, r0
 	add r5, r0, r0
 	jal r31, fio_xclose
-.LBB187_225:
-	beq r22, r0, .LBB187_228
-.LBB187_226:
+.LBB190_225:
+	beq r22, r0, .LBB190_228
+.LBB190_226:
 	jal r31, tmpfile
-	bne r1, r0, .LBB187_277
-.LBB187_227:
+	bne r1, r0, .LBB190_277
+.LBB190_227:
 	lui r4, %hi(.L.str.171)
 	addi r4, r4, %lo(.L.str.171)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB187_228:
-	beq r24, r0, .LBB187_261
-.LBB187_229:
+.LBB190_228:
+	beq r24, r0, .LBB190_261
+.LBB190_229:
 	addi r3, r0, 3
 	lui r4, %hi(.L.str.172)
 	addi r4, r4, %lo(.L.str.172)
 	addi r1, r0, 26
 	add r5, r0, r0
-.LBB187_230:
-	beq r5, r3, .LBB187_237
-.LBB187_231:
+.LBB190_230:
+	beq r5, r3, .LBB190_237
+.LBB190_231:
 	add r6, r5, r4
 	ldb r6, r6+0
 	add r7, r12, r5
@@ -16878,15 +17063,15 @@ fio_xopen:                              # @fio_xopen
 	sub r8, r0, r8
 	and r8, r9, r8
 	xor r7, r7, r8
-	bne r7, r6, .LBB187_246
-.LBB187_232:
+	bne r7, r6, .LBB190_246
+.LBB190_232:
 	addi r5, r5, 1
-	bne r11, r5, .LBB187_230
-.LBB187_233:
+	bne r11, r5, .LBB190_230
+.LBB190_233:
 	add r4, r11, r0
-	beq r4, r3, .LBB187_238
-	jal r0, .LBB187_246
-.LBB187_234:
+	beq r4, r3, .LBB190_238
+	jal r0, .LBB190_246
+.LBB190_234:
 	lui r1, %hi(fio_udirect)
 	addi r1, r1, %lo(fio_udirect)
 	add r1, r14, r1
@@ -16911,57 +17096,57 @@ fio_xopen:                              # @fio_xopen
 	addi r1, r1, %lo(fio_ubz)
 	add r1, r14, r1
 	stw r1+0, r15
-	beq r21, r0, .LBB187_283
-.LBB187_235:
+	beq r21, r0, .LBB190_283
+.LBB190_235:
 	lui r1, %hi(fio_udelim)
 	addi r1, r1, %lo(fio_udelim)
 	add r15, r23, r0
-	jal r0, .LBB187_282
-.LBB187_236:
+	jal r0, .LBB190_282
+.LBB190_236:
 	addi r22, r0, 1
-	jal r0, .LBB187_61
-.LBB187_237:
+	jal r0, .LBB190_61
+.LBB190_237:
 	add r4, r3, r0
-	bne r4, r3, .LBB187_246
-.LBB187_238:
+	bne r4, r3, .LBB190_246
+.LBB190_238:
 	addi r3, r0, 4
-	blt r11, r3, .LBB187_242
-.LBB187_239:
+	blt r11, r3, .LBB190_242
+.LBB190_239:
 	addi r3, r12, 3
 	addi r4, r11, -3
 	addi r5, r0, 32
-.LBB187_240:
+.LBB190_240:
 	ldbu r6, r3+0
-	bne r6, r5, .LBB187_246
-.LBB187_241:
+	bne r6, r5, .LBB190_246
+.LBB190_241:
 	addi r3, r3, 1
 	addi r4, r4, -1
-	bne r4, r0, .LBB187_240
-.LBB187_242:
+	bne r4, r0, .LBB190_240
+.LBB190_242:
 	lui r4, %hi(.L.str.57)
 	addi r4, r4, %lo(.L.str.57)
 	addi r3, sp, 8
 	jal r31, fopen
-	bne r1, r0, .LBB187_244
-.LBB187_243:
+	bne r1, r0, .LBB190_244
+.LBB190_243:
 	lui r4, %hi(.L.str.27)
 	addi r4, r4, %lo(.L.str.27)
 	addi r3, sp, 8
 	jal r31, fopen
-.LBB187_244:
-	bne r1, r0, .LBB187_277
-.LBB187_245:
+.LBB190_244:
+	bne r1, r0, .LBB190_277
+.LBB190_245:
 	lui r4, %hi(.L.str.173)
 	addi r4, r4, %lo(.L.str.173)
-	jal r0, .LBB187_310
-.LBB187_246:
+	jal r0, .LBB190_310
+.LBB190_246:
 	addi r3, r0, 3
 	lui r4, %hi(.L.str.174)
 	addi r4, r4, %lo(.L.str.174)
 	add r5, r0, r0
-.LBB187_247:
-	beq r5, r3, .LBB187_251
-.LBB187_248:
+.LBB190_247:
+	beq r5, r3, .LBB190_251
+.LBB190_248:
 	add r6, r5, r4
 	ldb r6, r6+0
 	add r7, r12, r5
@@ -16974,74 +17159,74 @@ fio_xopen:                              # @fio_xopen
 	sub r8, r0, r8
 	and r8, r9, r8
 	xor r7, r7, r8
-	bne r7, r6, .LBB187_258
-.LBB187_249:
+	bne r7, r6, .LBB190_258
+.LBB190_249:
 	addi r5, r5, 1
-	bne r11, r5, .LBB187_247
-.LBB187_250:
+	bne r11, r5, .LBB190_247
+.LBB190_250:
 	add r1, r11, r0
-	beq r1, r3, .LBB187_252
-	jal r0, .LBB187_258
-.LBB187_251:
+	beq r1, r3, .LBB190_252
+	jal r0, .LBB190_258
+.LBB190_251:
 	add r1, r3, r0
-	bne r1, r3, .LBB187_258
-.LBB187_252:
+	bne r1, r3, .LBB190_258
+.LBB190_252:
 	addi r1, r0, 4
-	blt r11, r1, .LBB187_256
-.LBB187_253:
+	blt r11, r1, .LBB190_256
+.LBB190_253:
 	addi r1, r12, 3
 	addi r3, r11, -3
 	addi r4, r0, 32
-.LBB187_254:
+.LBB190_254:
 	ldbu r5, r1+0
-	bne r5, r4, .LBB187_258
-.LBB187_255:
+	bne r5, r4, .LBB190_258
+.LBB190_255:
 	addi r1, r1, 1
 	addi r3, r3, -1
-	bne r3, r0, .LBB187_254
-.LBB187_256:
+	bne r3, r0, .LBB190_254
+.LBB190_256:
 	lui r4, %hi(.L.str.27)
 	addi r4, r4, %lo(.L.str.27)
 	addi r3, sp, 8
 	jal r31, fopen
-	beq r1, r0, .LBB187_259
-.LBB187_257:
+	beq r1, r0, .LBB190_259
+.LBB190_257:
 	add r3, r1, r0
 	jal r31, fclose
 	lui r4, %hi(.L.str.175)
 	addi r4, r4, %lo(.L.str.175)
-	jal r0, .LBB187_310
-.LBB187_258:
+	jal r0, .LBB190_310
+.LBB190_258:
 	lui r5, %hi(.L.str.177)
 	addi r5, r5, %lo(.L.str.177)
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, fio_str_is
-	beq r1, r0, .LBB187_261
-.LBB187_259:
+	beq r1, r0, .LBB190_261
+.LBB190_259:
 	lui r4, %hi(.L.str.58)
 	addi r4, r4, %lo(.L.str.58)
 	addi r3, sp, 8
 	jal r31, fopen
-	bne r1, r0, .LBB187_277
-.LBB187_260:
+	bne r1, r0, .LBB190_277
+.LBB190_260:
 	lui r4, %hi(.L.str.176)
 	addi r4, r4, %lo(.L.str.176)
-	jal r0, .LBB187_310
-.LBB187_261:
-	beq r12, r0, .LBB187_274
-.LBB187_262:
+	jal r0, .LBB190_310
+.LBB190_261:
+	beq r12, r0, .LBB190_274
+.LBB190_262:
 	addi r1, r0, 1
-	blt r11, r1, .LBB187_274
-.LBB187_263:
+	blt r11, r1, .LBB190_274
+.LBB190_263:
 	addi r1, r0, 7
 	lui r3, %hi(.L.str.34)
 	addi r3, r3, %lo(.L.str.34)
 	addi r4, r0, 26
 	add r5, r0, r0
-.LBB187_264:
-	beq r5, r1, .LBB187_268
-.LBB187_265:
+.LBB190_264:
+	beq r5, r1, .LBB190_268
+.LBB190_265:
 	add r6, r5, r3
 	ldb r6, r6+0
 	add r7, r12, r5
@@ -17054,45 +17239,45 @@ fio_xopen:                              # @fio_xopen
 	sub r8, r0, r8
 	and r8, r9, r8
 	xor r7, r7, r8
-	bne r7, r6, .LBB187_297
-.LBB187_266:
+	bne r7, r6, .LBB190_297
+.LBB190_266:
 	addi r5, r5, 1
-	bne r11, r5, .LBB187_264
-.LBB187_267:
+	bne r11, r5, .LBB190_264
+.LBB190_267:
 	add r3, r11, r0
-	jal r0, .LBB187_269
-.LBB187_268:
+	jal r0, .LBB190_269
+.LBB190_268:
 	add r3, r1, r0
-.LBB187_269:
-	bne r3, r1, .LBB187_297
-.LBB187_270:
+.LBB190_269:
+	bne r3, r1, .LBB190_297
+.LBB190_270:
 	addi r1, r0, 8
-	blt r11, r1, .LBB187_274
-.LBB187_271:
+	blt r11, r1, .LBB190_274
+.LBB190_271:
 	addi r1, r12, 7
 	addi r3, r11, -7
 	addi r4, r0, 32
-.LBB187_272:
+.LBB190_272:
 	ldbu r5, r1+0
-	bne r5, r4, .LBB187_297
-.LBB187_273:
+	bne r5, r4, .LBB190_297
+.LBB190_273:
 	addi r1, r1, 1
 	addi r3, r3, -1
-	bne r3, r0, .LBB187_272
-.LBB187_274:
+	bne r3, r0, .LBB190_272
+.LBB190_274:
 	lui r4, %hi(.L.str.57)
 	addi r4, r4, %lo(.L.str.57)
 	addi r3, sp, 8
 	jal r31, fopen
-	bne r1, r0, .LBB187_276
-.LBB187_275:
+	bne r1, r0, .LBB190_276
+.LBB190_275:
 	lui r4, %hi(.L.str.58)
 	addi r4, r4, %lo(.L.str.58)
 	addi r3, sp, 8
 	jal r31, fopen
-.LBB187_276:
-	beq r1, r0, .LBB187_309
-.LBB187_277:
+.LBB190_276:
+	beq r1, r0, .LBB190_309
+.LBB190_277:
 	stw fp+0, r1
 	lui r3, %hi(fio_udelim)
 	addi r3, r3, %lo(fio_udelim)
@@ -17106,13 +17291,13 @@ fio_xopen:                              # @fio_xopen
 	addi r3, r3, %lo(fio_uposn)
 	add r3, r14, r3
 	stw r3+0, r27
-	beq r26, r0, .LBB187_279
-.LBB187_278:
+	beq r26, r0, .LBB190_279
+.LBB190_278:
 	addi r5, r0, 2
 	add r3, r1, r0
 	add r4, r0, r0
 	jal r31, fseek
-.LBB187_279:
+.LBB190_279:
 	lui r1, %hi(fio_pend)
 	addi r1, r1, %lo(fio_pend)
 	add r1, r14, r1
@@ -17135,14 +17320,14 @@ fio_xopen:                              # @fio_xopen
 	stw r3+0, r1
 	lui r1, %hi(fio_exit_set.done)
 	ldbu r3, r1+%lo(fio_exit_set.done)
-	bne r3, r0, .LBB187_281
-.LBB187_280:
+	bne r3, r0, .LBB190_281
+.LBB190_280:
 	addi r3, r0, 1
 	stb r1+%lo(fio_exit_set.done), r3
 	lui r3, %hi(fio_at_exit)
 	addi r3, r3, %lo(fio_at_exit)
 	jal r31, atexit
-.LBB187_281:
+.LBB190_281:
 	add r3, r25, r28
 	lui r1, %hi(.L.str.68)
 	addi r1, r1, %lo(.L.str.68)
@@ -17171,10 +17356,10 @@ fio_xopen:                              # @fio_xopen
 	stw r1+0, r20
 	lui r1, %hi(fio_ubz)
 	addi r1, r1, %lo(fio_ubz)
-.LBB187_282:
+.LBB190_282:
 	add r1, r1, r14
 	stw r1+0, r15
-.LBB187_283:
+.LBB190_283:
 	ldw r28, sp+264
 	ldw r27, sp+268
 	ldw r26, sp+272
@@ -17197,28 +17382,28 @@ fio_xopen:                              # @fio_xopen
 	ldw fp, sp+4
 	addi sp, sp, 336
 	jalr r0, r31, 0
-.LBB187_284:
-	beq r3, r0, .LBB187_287
-.LBB187_285:
+.LBB190_284:
+	beq r3, r0, .LBB190_287
+.LBB190_285:
 	add r3, r0, r0
-	jal r0, .LBB187_304
-.LBB187_286:
+	jal r0, .LBB190_304
+.LBB190_286:
 	lui r4, %hi(.L.str.165)
 	addi r4, r4, %lo(.L.str.165)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB187_287:
+.LBB190_287:
 	addi r3, r0, 1
-	blt r9, r3, .LBB187_304
-.LBB187_288:
+	blt r9, r3, .LBB190_304
+.LBB190_288:
 	addi r4, r0, 10
 	lui r5, %hi(.L.str.33)
 	addi r5, r5, %lo(.L.str.33)
 	addi r6, r0, 26
 	add r7, r0, r0
-.LBB187_289:
-	beq r7, r4, .LBB187_298
-.LBB187_290:
+.LBB190_289:
+	beq r7, r4, .LBB190_298
+.LBB190_290:
 	add lr, r7, r5
 	ldb lr, lr+0
 	add r11, r8, r7
@@ -17231,59 +17416,59 @@ fio_xopen:                              # @fio_xopen
 	sub r12, r0, r12
 	and r12, r13, r12
 	xor r11, r11, r12
-	bne r11, lr, .LBB187_304
-.LBB187_291:
+	bne r11, lr, .LBB190_304
+.LBB190_291:
 	addi r7, r7, 1
-	bne r9, r7, .LBB187_289
-.LBB187_292:
+	bne r9, r7, .LBB190_289
+.LBB190_292:
 	add r5, r9, r0
-	jal r0, .LBB187_299
-.LBB187_293:
+	jal r0, .LBB190_299
+.LBB190_293:
 	lui r4, %hi(.L.str.168)
 	addi r4, r4, %lo(.L.str.168)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB187_294:
+.LBB190_294:
 	lui r4, %hi(.L.str.166)
 	addi r4, r4, %lo(.L.str.166)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB187_295:
+.LBB190_295:
 	lui r4, %hi(.L.str.167)
 	addi r4, r4, %lo(.L.str.167)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB187_296:
+.LBB190_296:
 	lui r4, %hi(.L.str.169)
 	addi r4, r4, %lo(.L.str.169)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB187_297:
+.LBB190_297:
 	lui r4, %hi(.L.str.179)
 	addi r4, r4, %lo(.L.str.179)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB187_298:
+.LBB190_298:
 	add r5, r4, r0
-.LBB187_299:
-	bne r5, r4, .LBB187_304
-.LBB187_300:
+.LBB190_299:
+	bne r5, r4, .LBB190_304
+.LBB190_300:
 	addi r3, r0, 11
-	blt r9, r3, .LBB187_285
-.LBB187_301:
+	blt r9, r3, .LBB190_285
+.LBB190_301:
 	addi r7, r9, -11
 	addi r4, r8, 10
 	addi r5, r0, 32
-.LBB187_302:
+.LBB190_302:
 	add r6, r7, r0
 	ldbu r7, r4+0
 	sne r3, r7, r5
-	bne r7, r5, .LBB187_304
-.LBB187_303:
+	bne r7, r5, .LBB190_304
+.LBB190_303:
 	addi r7, r6, -1
 	addi r4, r4, 1
-	bne r6, r0, .LBB187_302
-.LBB187_304:
+	bne r6, r0, .LBB190_302
+.LBB190_304:
 	lui r4, %hi(.L.str.161)
 	addi r4, r4, %lo(.L.str.161)
 	lui r5, %hi(.L.str.160)
@@ -17302,36 +17487,36 @@ fio_xopen:                              # @fio_xopen
 	addi r4, r4, %lo(.L.str.159)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB187_305:
+.LBB190_305:
 	lui r4, %hi(.L.str.158)
 	addi r4, r4, %lo(.L.str.158)
 	addi r3, r0, 2
 	add r5, r13, r0
 	jal r31, fio_die
-.LBB187_306:
+.LBB190_306:
 	lui r4, %hi(.L.str.163)
 	addi r4, r4, %lo(.L.str.163)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB187_307:
+.LBB190_307:
 	lui r4, %hi(.L.str.170)
 	addi r4, r4, %lo(.L.str.170)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB187_308:
+.LBB190_308:
 	lui r4, %hi(.L.str.164)
 	addi r4, r4, %lo(.L.str.164)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB187_309:
+.LBB190_309:
 	lui r4, %hi(.L.str.178)
 	addi r4, r4, %lo(.L.str.178)
-.LBB187_310:
+.LBB190_310:
 	addi r3, r0, 2
 	addi r5, sp, 8
 	jal r31, fio_die
-.Lfunc_end187:
-	.size	fio_xopen, .Lfunc_end187-fio_xopen
+.Lfunc_end190:
+	.size	fio_xopen, .Lfunc_end190-fio_xopen
                                         # -- End function
 	.globl	f77_close                       # -- Begin function f77_close
 	.p2align	2
@@ -17354,23 +17539,23 @@ f77_close:                              # @f77_close
 	lui r14, %hi(fio_in_guard)
 	lui r1, %hi(fio_uend_init)
 	ldbu r6, r1+%lo(fio_uend_init)
-	bne r6, r0, .LBB188_4
-.LBB188_1:
+	bne r6, r0, .LBB191_4
+.LBB191_1:
 	addi r9, r0, -400
 	lui r6, %hi(fio_uend+400)
 	addi r6, r6, %lo(fio_uend+400)
 	addi r7, r0, -1
 	add r8, r0, r0
-.LBB188_2:
+.LBB191_2:
 	add r10, r9, r6
 	stw r10+0, r7
 	addi r10, r9, 4
 	add r9, r10, r0
-	bne r10, r8, .LBB188_2
-.LBB188_3:
+	bne r10, r8, .LBB191_2
+.LBB191_3:
 	addi r6, r0, 1
 	stb r1+%lo(fio_uend_init), r6
-.LBB188_4:
+.LBB191_4:
 	ldw r17, r15+%lo(fio_flags)
 	ldw r18, r16+%lo(fio_stat)
 	ldbu r19, r14+%lo(fio_in_guard)
@@ -17380,8 +17565,8 @@ f77_close:                              # @f77_close
 	stw r1+%lo(fio_flags_next), r0
 	stw r16+%lo(fio_stat), r0
 	stb r14+%lo(fio_in_guard), r0
-	beq r6, r0, .LBB188_8
-.LBB188_5:
+	beq r6, r0, .LBB191_8
+.LBB191_5:
 	add r13, r3, r0
 	add r12, r4, r0
 	add r11, r5, r0
@@ -17390,18 +17575,18 @@ f77_close:                              # @f77_close
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB188_7
-.LBB188_6:
+	bne r1, r0, .LBB191_7
+.LBB191_6:
 	add r3, r13, r0
 	add r4, r12, r0
 	add r5, r11, r0
 	jal r31, fio_xclose
-.LBB188_7:
+.LBB191_7:
 	stb r14+%lo(fio_in_guard), r0
-	jal r0, .LBB188_9
-.LBB188_8:
+	jal r0, .LBB191_9
+.LBB191_8:
 	jal r31, fio_xclose
-.LBB188_9:
+.LBB191_9:
 	ldw r1, r16+%lo(fio_stat)
 	stw r15+%lo(fio_flags), r17
 	stw r16+%lo(fio_stat), r18
@@ -17419,8 +17604,8 @@ f77_close:                              # @f77_close
 	ldw lr, sp+0
 	addi sp, sp, 40
 	jalr r0, r31, 0
-.Lfunc_end188:
-	.size	f77_close, .Lfunc_end188-f77_close
+.Lfunc_end191:
+	.size	f77_close, .Lfunc_end191-f77_close
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xclose
 	.type	fio_xclose,@function
@@ -17448,19 +17633,19 @@ fio_xclose:                             # @fio_xclose
 	stw r4+0, r0
 	add r13, r0, r0
 	addi r4, r0, 1
-	beq r6, r0, .LBB189_13
-.LBB189_1:
+	beq r6, r0, .LBB192_13
+.LBB192_1:
 	addi r7, r0, 1
-	blt r5, r7, .LBB189_13
-.LBB189_2:
+	blt r5, r7, .LBB192_13
+.LBB192_2:
 	addi r4, r0, 6
 	lui r8, %hi(.L.str.180)
 	addi r8, r8, %lo(.L.str.180)
 	addi r9, r0, 26
 	add r10, r0, r0
-.LBB189_3:
-	beq r10, r4, .LBB189_8
-.LBB189_4:
+.LBB192_3:
+	beq r10, r4, .LBB192_8
+.LBB192_4:
 	add lr, r10, r8
 	ldb lr, lr+0
 	add r11, r6, r10
@@ -17473,56 +17658,56 @@ fio_xclose:                             # @fio_xclose
 	sub r12, r0, r12
 	and r12, r13, r12
 	xor r11, r11, r12
-	bne r11, lr, .LBB189_7
-.LBB189_5:
+	bne r11, lr, .LBB192_7
+.LBB192_5:
 	addi r10, r10, 1
-	bne r5, r10, .LBB189_3
-.LBB189_6:
+	bne r5, r10, .LBB192_3
+.LBB192_6:
 	add r8, r5, r0
-	beq r8, r4, .LBB189_9
-.LBB189_7:
+	beq r8, r4, .LBB192_9
+.LBB192_7:
 	add r4, r0, r0
 	add r13, r0, r0
-	beq r4, r0, .LBB189_14
-	jal r0, .LBB189_26
-.LBB189_8:
+	beq r4, r0, .LBB192_14
+	jal r0, .LBB192_26
+.LBB192_8:
 	add r8, r4, r0
-	bne r8, r4, .LBB189_7
-.LBB189_9:
+	bne r8, r4, .LBB192_7
+.LBB192_9:
 	addi r8, r0, 7
 	add r4, r7, r0
 	add r13, r7, r0
-	blt r5, r8, .LBB189_13
-.LBB189_10:
+	blt r5, r8, .LBB192_13
+.LBB192_10:
 	addi r10, r5, -7
 	addi r7, r6, 6
 	addi r8, r0, 32
 	addi r9, r0, 1
-.LBB189_11:
+.LBB192_11:
 	ldbu lr, r7+0
 	seq r4, lr, r8
 	addi r11, r10, -1
 	sltu r10, r11, r10
-	bne r10, r9, .LBB189_38
-.LBB189_12:
+	bne r10, r9, .LBB192_38
+.LBB192_12:
 	addi r7, r7, 1
 	add r10, r11, r0
 	add r13, r4, r0
-	beq lr, r8, .LBB189_11
-.LBB189_13:
-	bne r4, r0, .LBB189_26
-.LBB189_14:
+	beq lr, r8, .LBB192_11
+.LBB192_13:
+	bne r4, r0, .LBB192_26
+.LBB192_14:
 	addi r7, r0, 1
-	blt r5, r7, .LBB189_39
-.LBB189_15:
+	blt r5, r7, .LBB192_39
+.LBB192_15:
 	addi r7, r0, 4
 	lui r8, %hi(.L.str.181)
 	addi r8, r8, %lo(.L.str.181)
 	addi r9, r0, 26
 	add r10, r0, r0
-.LBB189_16:
-	beq r10, r7, .LBB189_20
-.LBB189_17:
+.LBB192_16:
+	beq r10, r7, .LBB192_20
+.LBB192_17:
 	add lr, r10, r8
 	ldb lr, lr+0
 	add r11, r6, r10
@@ -17535,58 +17720,58 @@ fio_xclose:                             # @fio_xclose
 	sub r12, r0, r12
 	and r12, r14, r12
 	xor r11, r11, r12
-	bne r11, lr, .LBB189_39
-.LBB189_18:
+	bne r11, lr, .LBB192_39
+.LBB192_18:
 	addi r10, r10, 1
-	bne r5, r10, .LBB189_16
-.LBB189_19:
+	bne r5, r10, .LBB192_16
+.LBB192_19:
 	add r8, r5, r0
-	jal r0, .LBB189_21
-.LBB189_20:
+	jal r0, .LBB192_21
+.LBB192_20:
 	add r8, r7, r0
-.LBB189_21:
-	bne r8, r7, .LBB189_39
-.LBB189_22:
+.LBB192_21:
+	bne r8, r7, .LBB192_39
+.LBB192_22:
 	addi r7, r0, 5
-	blt r5, r7, .LBB189_26
-.LBB189_23:
+	blt r5, r7, .LBB192_26
+.LBB192_23:
 	addi r7, r6, 4
 	addi r8, r5, -4
 	addi r9, r0, 32
-.LBB189_24:
+.LBB192_24:
 	ldbu r10, r7+0
-	bne r10, r9, .LBB189_39
-.LBB189_25:
+	bne r10, r9, .LBB192_39
+.LBB192_25:
 	addi r7, r7, 1
 	addi r8, r8, -1
-	bne r8, r0, .LBB189_24
-.LBB189_26:
-	bgtu r3, r1, .LBB189_37
-.LBB189_27:
+	bne r8, r0, .LBB192_24
+.LBB192_26:
+	bgtu r3, r1, .LBB192_37
+.LBB192_27:
 	slli r16, r3, 2
 	lui r1, %hi(fio_ufile)
 	addi r1, r1, %lo(fio_ufile)
 	add r17, r16, r1
 	ldw r1, r17+0
-	beq r1, r0, .LBB189_37
-.LBB189_28:
+	beq r1, r0, .LBB192_37
+.LBB192_28:
 	slli r14, r3, 8
 	lui r15, %hi(fio_ufname)
 	addi r15, r15, %lo(fio_ufname)
-	bne r4, r0, .LBB189_30
-.LBB189_29:
+	bne r4, r0, .LBB192_30
+.LBB192_29:
 	add r1, r14, r15
 	ldbu r1, r1+0
-	beq r1, r0, .LBB189_40
-.LBB189_30:
-	beq r3, r0, .LBB189_33
-.LBB189_31:
+	beq r1, r0, .LBB192_40
+.LBB192_30:
+	beq r3, r0, .LBB192_33
+.LBB192_31:
 	lui r1, %hi(fio_uwrote)
 	addi r1, r1, %lo(fio_uwrote)
 	add r1, r16, r1
 	ldw r3, r1+0
-	beq r3, r0, .LBB189_33
-.LBB189_32:
+	beq r3, r0, .LBB192_33
+.LBB192_32:
 	ldw r11, r17+0
 	stw r1+0, r0
 	add r3, r11, r0
@@ -17599,7 +17784,7 @@ fio_xclose:                             # @fio_xclose
 	add r3, r12, r0
 	add r4, r1, r0
 	jal r31, ftruncate
-.LBB189_33:
+.LBB192_33:
 	ldw r3, r17+0
 	jal r31, fclose
 	stw r17+0, r0
@@ -17608,17 +17793,17 @@ fio_xclose:                             # @fio_xclose
 	add r1, r16, r1
 	addi r3, r0, -1
 	stw r1+0, r3
-	beq r13, r0, .LBB189_36
-.LBB189_34:
+	beq r13, r0, .LBB192_36
+.LBB192_34:
 	add r3, r14, r15
 	ldbu r1, r3+0
-	beq r1, r0, .LBB189_36
-.LBB189_35:
+	beq r1, r0, .LBB192_36
+.LBB192_35:
 	jal r31, remove
-.LBB189_36:
+.LBB192_36:
 	add r1, r14, r15
 	stb r1+0, r0
-.LBB189_37:
+.LBB192_37:
 	ldw r17, sp+4
 	ldw r16, sp+8
 	ldw r15, sp+12
@@ -17629,22 +17814,22 @@ fio_xclose:                             # @fio_xclose
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.LBB189_38:
+.LBB192_38:
 	add r13, r4, r0
-	beq r4, r0, .LBB189_14
-	jal r0, .LBB189_26
-.LBB189_39:
+	beq r4, r0, .LBB192_14
+	jal r0, .LBB192_26
+.LBB192_39:
 	lui r4, %hi(.L.str.182)
 	addi r4, r4, %lo(.L.str.182)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB189_40:
+.LBB192_40:
 	lui r4, %hi(.L.str.183)
 	addi r4, r4, %lo(.L.str.183)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end189:
-	.size	fio_xclose, .Lfunc_end189-fio_xclose
+.Lfunc_end192:
+	.size	fio_xclose, .Lfunc_end192-fio_xclose
                                         # -- End function
 	.globl	f77_inquire                     # -- Begin function f77_inquire
 	.p2align	2
@@ -17672,21 +17857,21 @@ f77_inquire:                            # @f77_inquire
 	add r11, r3, r0
 	lui r1, %hi(fio_uend_init)
 	ldbu r3, r1+%lo(fio_uend_init)
-	bne r3, r0, .LBB190_4
-.LBB190_1:
+	bne r3, r0, .LBB193_4
+.LBB193_1:
 	addi r3, r0, -400
 	lui r6, %hi(fio_uend+400)
 	addi r6, r6, %lo(fio_uend+400)
 	addi r7, r0, -1
-.LBB190_2:
+.LBB193_2:
 	add r8, r3, r6
 	stw r8+0, r7
 	addi r3, r3, 4
-	bne r3, r0, .LBB190_2
-.LBB190_3:
+	bne r3, r0, .LBB193_2
+.LBB193_3:
 	addi r3, r0, 1
 	stb r1+%lo(fio_uend_init), r3
-.LBB190_4:
+.LBB193_4:
 	lui r23, %hi(inq_unit)
 	addi r1, r0, -1
 	stw r23+%lo(inq_unit), r1
@@ -17715,11 +17900,11 @@ f77_inquire:                            # @f77_inquire
 	stw r17+%lo(inq_posn), r0
 	lui r16, %hi(inq_delim)
 	stw r16+%lo(inq_delim), r0
-	beq r4, r0, .LBB190_21
-.LBB190_5:
+	beq r4, r0, .LBB193_21
+.LBB193_5:
 	addi r25, r0, 1
-	blt r5, r25, .LBB190_21
-.LBB190_6:
+	blt r5, r25, .LBB193_21
+.LBB193_6:
 	addi r1, r0, 255
 	slt r1, r5, r1
 	sub r1, r0, r1
@@ -17734,18 +17919,18 @@ f77_inquire:                            # @f77_inquire
 	stb r1+0, r0
 	addi r3, r12, -1
 	addi r1, r0, 32
-.LBB190_7:
+.LBB193_7:
 	addi r4, sp, 4
 	add r4, r4, r3
 	ldbu r5, r4+0
-	bne r5, r1, .LBB190_9
-.LBB190_8:
+	bne r5, r1, .LBB193_9
+.LBB193_8:
 	stb r4+0, r0
 	addi r4, r3, -1
 	addi r5, r3, 1
 	add r3, r4, r0
-	bgt r5, r25, .LBB190_7
-.LBB190_9:
+	bgt r5, r25, .LBB193_7
+.LBB193_9:
 	lui r3, %hi(inq_name)
 	addi r3, r3, %lo(inq_name)
 	addi r12, sp, 4
@@ -17756,45 +17941,45 @@ f77_inquire:                            # @f77_inquire
 	addi r4, r4, %lo(.L.str.27)
 	add r3, r12, r0
 	jal r31, fopen
-	beq r1, r0, .LBB190_11
-.LBB190_10:
+	beq r1, r0, .LBB193_11
+.LBB193_10:
 	stb r26+%lo(inq_exist), r25
 	add r3, r1, r0
 	jal r31, fclose
-.LBB190_11:
+.LBB193_11:
 	lui r12, %hi(fio_ufname+256)
 	addi r12, r12, %lo(fio_ufname+256)
 	lui r13, %hi(fio_ufile+4)
 	addi r13, r13, %lo(fio_ufile+4)
 	addi r24, r0, 100
-	jal r0, .LBB190_13
-.LBB190_12:
+	jal r0, .LBB193_13
+.LBB193_12:
 	addi r25, r25, 1
 	addi r12, r12, 256
 	addi r13, r13, 4
-	beq r25, r24, .LBB190_16
-.LBB190_13:
+	beq r25, r24, .LBB193_16
+.LBB193_13:
 	ldw r1, r13+0
-	beq r1, r0, .LBB190_12
-.LBB190_14:
+	beq r1, r0, .LBB193_12
+.LBB193_14:
 	addi r4, sp, 4
 	add r3, r12, r0
 	jal r31, strcmp
-	bne r1, r0, .LBB190_12
-.LBB190_15:
+	bne r1, r0, .LBB193_12
+.LBB193_15:
 	addi r1, r0, 1
 	stb r22+%lo(inq_opened), r1
 	stw r23+%lo(inq_unit), r25
-.LBB190_16:
+.LBB193_16:
 	ldbu r1, r22+%lo(inq_opened)
-	beq r1, r0, .LBB190_26
-.LBB190_17:
+	beq r1, r0, .LBB193_26
+.LBB193_17:
 	ldw r3, r23+%lo(inq_unit)
 	xor r3, r3, r11
 	sub r1, r0, r1
 	and r1, r3, r1
 	xor r11, r11, r1
-.LBB190_18:
+.LBB193_18:
 	slli r1, r11, 2
 	lui r3, %hi(fio_udirect)
 	addi r3, r3, %lo(fio_udirect)
@@ -17831,11 +18016,11 @@ f77_inquire:                            # @f77_inquire
 	add r5, r1, r5
 	ldw r5, r5+0
 	stw r16+%lo(inq_delim), r5
-	beq r4, r0, .LBB190_26
-.LBB190_19:
+	beq r4, r0, .LBB193_26
+.LBB193_19:
 	addi r4, r0, 1
-	blt r3, r4, .LBB190_26
-.LBB190_20:
+	blt r3, r4, .LBB193_26
+.LBB193_20:
 	lui r3, %hi(fio_ufile)
 	addi r3, r3, %lo(fio_ufile)
 	add r11, r1, r3
@@ -17847,24 +18032,24 @@ f77_inquire:                            # @f77_inquire
 	div r1, r1, r3
 	addi r1, r1, 1
 	stw r14+%lo(inq_nextrec), r1
-	jal r0, .LBB190_26
-.LBB190_21:
+	jal r0, .LBB193_26
+.LBB193_21:
 	addi r1, r0, 100
-	bltu r11, r1, .LBB190_23
-.LBB190_22:
+	bltu r11, r1, .LBB193_23
+.LBB193_22:
 	stb r26+%lo(inq_exist), r0
-	jal r0, .LBB190_26
-.LBB190_23:
+	jal r0, .LBB193_26
+.LBB193_23:
 	addi r1, r0, 1
 	stb r26+%lo(inq_exist), r1
 	stw r23+%lo(inq_unit), r11
 	addi r3, r0, 6
-	bgtu r11, r3, .LBB190_27
-.LBB190_24:
+	bgtu r11, r3, .LBB193_27
+.LBB193_24:
 	sll r4, r1, r11
 	andi r4, r4, 97
-	beq r4, r0, .LBB190_27
-.LBB190_25:
+	beq r4, r0, .LBB193_27
+.LBB193_25:
 	seq r3, r11, r3
 	addi r4, r0, 5
 	seq r4, r11, r4
@@ -17887,7 +18072,7 @@ f77_inquire:                            # @f77_inquire
 	addi r3, r3, %lo(inq_name)
 	jal r31, strcpy
 	stw r24+%lo(inq_named), r0
-.LBB190_26:
+.LBB193_26:
 	add r1, r0, r0
 	ldw r26, sp+260
 	ldw r25, sp+264
@@ -17908,14 +18093,14 @@ f77_inquire:                            # @f77_inquire
 	ldw lr, sp+0
 	addi sp, sp, 324
 	jalr r0, r31, 0
-.LBB190_27:
+.LBB193_27:
 	slli r3, r11, 2
 	lui r4, %hi(fio_ufile)
 	addi r4, r4, %lo(fio_ufile)
 	add r3, r3, r4
 	ldw r3, r3+0
-	beq r3, r0, .LBB190_29
-.LBB190_28:
+	beq r3, r0, .LBB193_29
+.LBB193_28:
 	stb r22+%lo(inq_opened), r1
 	slli r1, r11, 8
 	lui r3, %hi(fio_ufname)
@@ -17927,12 +18112,12 @@ f77_inquire:                            # @f77_inquire
 	addi r3, r0, 0
 	sne r1, r1, r3
 	stw r24+%lo(inq_named), r1
-	jal r0, .LBB190_18
-.LBB190_29:
+	jal r0, .LBB193_18
+.LBB193_29:
 	stb r22+%lo(inq_opened), r0
-	jal r0, .LBB190_26
-.Lfunc_end190:
-	.size	f77_inquire, .Lfunc_end190-f77_inquire
+	jal r0, .LBB193_26
+.Lfunc_end193:
+	.size	f77_inquire, .Lfunc_end193-f77_inquire
                                         # -- End function
 	.globl	f77_inq                         # -- Begin function f77_inq
 	.p2align	2
@@ -17941,8 +18126,8 @@ f77_inq:                                # @f77_inq
 # %bb.0:
 	addi r1, r3, -1
 	addi r3, r0, 20
-	bgtu r1, r3, .LBB191_43
-.LBB191_1:
+	bgtu r1, r3, .LBB194_43
+.LBB194_1:
 	addi sp, sp, -20
 	stw sp+0, lr
 	stw sp+16, r11
@@ -17952,16 +18137,16 @@ f77_inq:                                # @f77_inq
 	add r12, r5, r0
 	add r11, r4, r0
 	slli r1, r1, 2
-	lui r3, %hi(.LJTI191_0)
-	addi r3, r3, %lo(.LJTI191_0)
+	lui r3, %hi(.LJTI194_0)
+	addi r3, r3, %lo(.LJTI194_0)
 	add r1, r3, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB191_2:
+.LBB194_2:
 	lui r1, %hi(inq_exist)
 	ldbu r1, r1+%lo(inq_exist)
-	jal r0, .LBB191_41
-.LBB191_3:
+	jal r0, .LBB194_41
+.LBB194_3:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_action)
@@ -17985,94 +18170,94 @@ f77_inq:                                # @f77_inq
 	add r3, r13, r0
 	jal r31, strlen
 	addi r3, r0, 1
-	blt r12, r3, .LBB191_42
-.LBB191_4:
+	blt r12, r3, .LBB194_42
+.LBB194_4:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_6
-.LBB191_5:
+	jal r0, .LBB194_6
+.LBB194_5:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_6:
+	beq r12, r4, .LBB194_42
+.LBB194_6:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_5
-.LBB191_7:
+	bge r4, r1, .LBB194_5
+.LBB194_7:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_5
-.LBB191_8:
+	jal r0, .LBB194_5
+.LBB194_8:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	addi r14, r0, 1
-	bne r1, r14, .LBB191_88
-.LBB191_9:
+	bne r1, r14, .LBB194_88
+.LBB194_9:
 	lui r1, %hi(inq_action)
 	ldw r1, r1+%lo(inq_action)
-	bne r1, r14, .LBB191_89
-.LBB191_10:
+	bne r1, r14, .LBB194_89
+.LBB194_10:
 	lui r13, %hi(.L.str.41)
 	addi r13, r13, %lo(.L.str.41)
-	jal r0, .LBB191_90
-.LBB191_11:
+	jal r0, .LBB194_90
+.LBB194_11:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	addi r3, r0, 1
-	bne r1, r3, .LBB191_42
-.LBB191_12:
+	bne r1, r3, .LBB194_42
+.LBB194_12:
 	lui r1, %hi(inq_direct)
 	ldw r1, r1+%lo(inq_direct)
-	beq r1, r0, .LBB191_42
-.LBB191_13:
+	beq r1, r0, .LBB194_42
+.LBB194_13:
 	lui r1, %hi(inq_recl)
 	ldw r1, r1+%lo(inq_recl)
-	jal r0, .LBB191_41
-.LBB191_14:
+	jal r0, .LBB194_41
+.LBB194_14:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	addi r14, r0, 1
-	bne r1, r14, .LBB191_42
-.LBB191_15:
+	bne r1, r14, .LBB194_42
+.LBB194_15:
 	lui r1, %hi(inq_named)
 	ldw r1, r1+%lo(inq_named)
-	beq r1, r0, .LBB191_42
-.LBB191_16:
+	beq r1, r0, .LBB194_42
+.LBB194_16:
 	lui r13, %hi(inq_name)
 	addi r13, r13, %lo(inq_name)
 	add r3, r13, r0
 	jal r31, strlen
-	blt r12, r14, .LBB191_42
-.LBB191_17:
+	blt r12, r14, .LBB194_42
+.LBB194_17:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_19
-.LBB191_18:
+	jal r0, .LBB194_19
+.LBB194_18:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_19:
+	beq r12, r4, .LBB194_42
+.LBB194_19:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_18
-.LBB191_20:
+	bge r4, r1, .LBB194_18
+.LBB194_20:
 	add r5, r4, r13
 	ldbu r5, r5+0
-	jal r0, .LBB191_18
-.LBB191_21:
+	jal r0, .LBB194_18
+.LBB194_21:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	addi r3, r0, 1
-	bne r1, r3, .LBB191_42
-.LBB191_22:
+	bne r1, r3, .LBB194_42
+.LBB194_22:
 	lui r1, %hi(inq_direct)
 	ldw r1, r1+%lo(inq_direct)
-	beq r1, r0, .LBB191_42
-.LBB191_23:
+	beq r1, r0, .LBB194_42
+.LBB194_23:
 	lui r1, %hi(inq_nextrec)
 	ldw r1, r1+%lo(inq_nextrec)
-	jal r0, .LBB191_41
-.LBB191_24:
+	jal r0, .LBB194_41
+.LBB194_24:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_unf)
@@ -18096,24 +18281,24 @@ f77_inq:                                # @f77_inq
 	add r3, r13, r0
 	jal r31, strlen
 	addi r3, r0, 1
-	blt r12, r3, .LBB191_42
-.LBB191_25:
+	blt r12, r3, .LBB194_42
+.LBB194_25:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_27
-.LBB191_26:
+	jal r0, .LBB194_27
+.LBB194_26:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_27:
+	beq r12, r4, .LBB194_42
+.LBB194_27:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_26
-.LBB191_28:
+	bge r4, r1, .LBB194_26
+.LBB194_28:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_26
-.LBB191_29:
+	jal r0, .LBB194_26
+.LBB194_29:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_unit)
@@ -18124,36 +18309,36 @@ f77_inq:                                # @f77_inq
 	sub r1, r0, r1
 	and r1, r3, r1
 	xor r1, r4, r1
-	jal r0, .LBB191_41
-.LBB191_30:
+	jal r0, .LBB194_41
+.LBB194_30:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r13, %hi(.L.str.31)
 	addi r13, r13, %lo(.L.str.31)
 	addi r14, r0, 1
-	bne r1, r14, .LBB191_96
-.LBB191_31:
+	bne r1, r14, .LBB194_96
+.LBB194_31:
 	lui r1, %hi(inq_direct)
 	ldw r1, r1+%lo(inq_direct)
-	bne r1, r0, .LBB191_96
-.LBB191_32:
+	bne r1, r0, .LBB194_96
+.LBB194_32:
 	lui r1, %hi(inq_posn)
 	ldw r1, r1+%lo(inq_posn)
 	addi r3, r0, 2
-	bne r1, r3, .LBB191_95
-.LBB191_33:
+	bne r1, r3, .LBB194_95
+.LBB194_33:
 	lui r13, %hi(.L.str.44)
 	addi r13, r13, %lo(.L.str.44)
-	jal r0, .LBB191_96
-.LBB191_34:
+	jal r0, .LBB194_96
+.LBB194_34:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_named)
 	ldw r3, r3+%lo(inq_named)
 	sub r1, r0, r1
 	and r1, r3, r1
-	jal r0, .LBB191_41
-.LBB191_35:
+	jal r0, .LBB194_41
+.LBB194_35:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_direct)
@@ -18177,38 +18362,38 @@ f77_inq:                                # @f77_inq
 	add r3, r13, r0
 	jal r31, strlen
 	addi r3, r0, 1
-	blt r12, r3, .LBB191_42
-.LBB191_36:
+	blt r12, r3, .LBB194_42
+.LBB194_36:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_38
-.LBB191_37:
+	jal r0, .LBB194_38
+.LBB194_37:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_38:
+	beq r12, r4, .LBB194_42
+.LBB194_38:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_37
-.LBB191_39:
+	bge r4, r1, .LBB194_37
+.LBB194_39:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_37
-.LBB191_40:
+	jal r0, .LBB194_37
+.LBB194_40:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
-.LBB191_41:
+.LBB194_41:
 	stw r11+0, r1
-.LBB191_42:
+.LBB194_42:
 	ldw r14, sp+4
 	ldw r13, sp+8
 	ldw r12, sp+12
 	ldw r11, sp+16
 	ldw lr, sp+0
 	addi sp, sp, 20
-.LBB191_43:
+.LBB194_43:
 	jalr r0, r31, 0
-.LBB191_44:
+.LBB194_44:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_action)
@@ -18231,24 +18416,24 @@ f77_inq:                                # @f77_inq
 	xor r13, r4, r1
 	add r3, r13, r0
 	jal r31, strlen
-	blt r12, r14, .LBB191_42
-.LBB191_45:
+	blt r12, r14, .LBB194_42
+.LBB194_45:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_47
-.LBB191_46:
+	jal r0, .LBB194_47
+.LBB194_46:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_47:
+	beq r12, r4, .LBB194_42
+.LBB194_47:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_46
-.LBB191_48:
+	bge r4, r1, .LBB194_46
+.LBB194_48:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_46
-.LBB191_49:
+	jal r0, .LBB194_46
+.LBB194_49:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_unf)
@@ -18268,24 +18453,24 @@ f77_inq:                                # @f77_inq
 	add r3, r13, r0
 	jal r31, strlen
 	addi r3, r0, 1
-	blt r12, r3, .LBB191_42
-.LBB191_50:
+	blt r12, r3, .LBB194_42
+.LBB194_50:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_52
-.LBB191_51:
+	jal r0, .LBB194_52
+.LBB194_51:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_52:
+	beq r12, r4, .LBB194_42
+.LBB194_52:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_51
-.LBB191_53:
+	bge r4, r1, .LBB194_51
+.LBB194_53:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_51
-.LBB191_54:
+	jal r0, .LBB194_51
+.LBB194_54:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_direct)
@@ -18309,24 +18494,24 @@ f77_inq:                                # @f77_inq
 	add r3, r13, r0
 	jal r31, strlen
 	addi r3, r0, 1
-	blt r12, r3, .LBB191_42
-.LBB191_55:
+	blt r12, r3, .LBB194_42
+.LBB194_55:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_57
-.LBB191_56:
+	jal r0, .LBB194_57
+.LBB194_56:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_57:
+	beq r12, r4, .LBB194_42
+.LBB194_57:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_56
-.LBB191_58:
+	bge r4, r1, .LBB194_56
+.LBB194_58:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_56
-.LBB191_59:
+	jal r0, .LBB194_56
+.LBB194_59:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_unf)
@@ -18355,24 +18540,24 @@ f77_inq:                                # @f77_inq
 	add r3, r13, r0
 	jal r31, strlen
 	addi r3, r0, 1
-	blt r12, r3, .LBB191_42
-.LBB191_60:
+	blt r12, r3, .LBB194_42
+.LBB194_60:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_62
-.LBB191_61:
+	jal r0, .LBB194_62
+.LBB194_61:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_62:
+	beq r12, r4, .LBB194_42
+.LBB194_62:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_61
-.LBB191_63:
+	bge r4, r1, .LBB194_61
+.LBB194_63:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_61
-.LBB191_64:
+	jal r0, .LBB194_61
+.LBB194_64:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_direct)
@@ -18396,24 +18581,24 @@ f77_inq:                                # @f77_inq
 	add r3, r13, r0
 	jal r31, strlen
 	addi r3, r0, 1
-	blt r12, r3, .LBB191_42
-.LBB191_65:
+	blt r12, r3, .LBB194_42
+.LBB194_65:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_67
-.LBB191_66:
+	jal r0, .LBB194_67
+.LBB194_66:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_67:
+	beq r12, r4, .LBB194_42
+.LBB194_67:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_66
-.LBB191_68:
+	bge r4, r1, .LBB194_66
+.LBB194_68:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_66
-.LBB191_69:
+	jal r0, .LBB194_66
+.LBB194_69:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_action)
@@ -18437,24 +18622,24 @@ f77_inq:                                # @f77_inq
 	add r3, r13, r0
 	jal r31, strlen
 	addi r3, r0, 1
-	blt r12, r3, .LBB191_42
-.LBB191_70:
+	blt r12, r3, .LBB194_42
+.LBB194_70:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_72
-.LBB191_71:
+	jal r0, .LBB194_72
+.LBB194_71:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_72:
+	beq r12, r4, .LBB194_42
+.LBB194_72:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_71
-.LBB191_73:
+	bge r4, r1, .LBB194_71
+.LBB194_73:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_71
-.LBB191_74:
+	jal r0, .LBB194_71
+.LBB194_74:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_unf)
@@ -18478,24 +18663,24 @@ f77_inq:                                # @f77_inq
 	add r3, r13, r0
 	jal r31, strlen
 	addi r3, r0, 1
-	blt r12, r3, .LBB191_42
-.LBB191_75:
+	blt r12, r3, .LBB194_42
+.LBB194_75:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_77
-.LBB191_76:
+	jal r0, .LBB194_77
+.LBB194_76:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_77:
+	beq r12, r4, .LBB194_42
+.LBB194_77:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_76
-.LBB191_78:
+	bge r4, r1, .LBB194_76
+.LBB194_78:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_76
-.LBB191_79:
+	jal r0, .LBB194_76
+.LBB194_79:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r3, %hi(inq_unf)
@@ -18519,48 +18704,48 @@ f77_inq:                                # @f77_inq
 	add r3, r13, r0
 	jal r31, strlen
 	addi r3, r0, 1
-	blt r12, r3, .LBB191_42
-.LBB191_80:
+	blt r12, r3, .LBB194_42
+.LBB194_80:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_82
-.LBB191_81:
+	jal r0, .LBB194_82
+.LBB194_81:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_82:
+	beq r12, r4, .LBB194_42
+.LBB194_82:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_81
-.LBB191_83:
+	bge r4, r1, .LBB194_81
+.LBB194_83:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_81
-.LBB191_84:
+	jal r0, .LBB194_81
+.LBB194_84:
 	lui r1, %hi(inq_opened)
 	ldbu r1, r1+%lo(inq_opened)
 	lui r13, %hi(.L.str.31)
 	addi r13, r13, %lo(.L.str.31)
 	addi r14, r0, 1
-	bne r1, r14, .LBB191_102
-.LBB191_85:
+	bne r1, r14, .LBB194_102
+.LBB194_85:
 	lui r1, %hi(inq_unf)
 	ldw r1, r1+%lo(inq_unf)
-	bne r1, r0, .LBB191_102
-.LBB191_86:
+	bne r1, r0, .LBB194_102
+.LBB194_86:
 	lui r1, %hi(inq_delim)
 	ldw r1, r1+%lo(inq_delim)
 	addi r3, r0, 39
-	bne r1, r3, .LBB191_101
-.LBB191_87:
+	bne r1, r3, .LBB194_101
+.LBB194_87:
 	lui r13, %hi(.L.str.47)
 	addi r13, r13, %lo(.L.str.47)
-	jal r0, .LBB191_102
-.LBB191_88:
+	jal r0, .LBB194_102
+.LBB194_88:
 	lui r13, %hi(.L.str.31)
 	addi r13, r13, %lo(.L.str.31)
-	jal r0, .LBB191_90
-.LBB191_89:
+	jal r0, .LBB194_90
+.LBB194_89:
 	addi r3, r0, 2
 	seq r1, r1, r3
 	lui r3, %hi(.L.str.43)
@@ -18571,27 +18756,27 @@ f77_inq:                                # @f77_inq
 	sub r1, r0, r1
 	and r1, r4, r1
 	xor r13, r3, r1
-.LBB191_90:
+.LBB194_90:
 	add r3, r13, r0
 	jal r31, strlen
-	blt r12, r14, .LBB191_42
-.LBB191_91:
+	blt r12, r14, .LBB194_42
+.LBB194_91:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_93
-.LBB191_92:
+	jal r0, .LBB194_93
+.LBB194_92:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_93:
+	beq r12, r4, .LBB194_42
+.LBB194_93:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_92
-.LBB191_94:
+	bge r4, r1, .LBB194_92
+.LBB194_94:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_92
-.LBB191_95:
+	jal r0, .LBB194_92
+.LBB194_95:
 	seq r1, r1, r14
 	lui r3, %hi(.L.str.46)
 	addi r3, r3, %lo(.L.str.46)
@@ -18601,27 +18786,27 @@ f77_inq:                                # @f77_inq
 	sub r1, r0, r1
 	and r1, r4, r1
 	xor r13, r3, r1
-.LBB191_96:
+.LBB194_96:
 	add r3, r13, r0
 	jal r31, strlen
-	blt r12, r14, .LBB191_42
-.LBB191_97:
+	blt r12, r14, .LBB194_42
+.LBB194_97:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_99
-.LBB191_98:
+	jal r0, .LBB194_99
+.LBB194_98:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_99:
+	beq r12, r4, .LBB194_42
+.LBB194_99:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_98
-.LBB191_100:
+	bge r4, r1, .LBB194_98
+.LBB194_100:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_98
-.LBB191_101:
+	jal r0, .LBB194_98
+.LBB194_101:
 	addi r3, r0, 34
 	seq r1, r1, r3
 	lui r3, %hi(.L.str.49)
@@ -18632,54 +18817,54 @@ f77_inq:                                # @f77_inq
 	sub r1, r0, r1
 	and r1, r4, r1
 	xor r13, r3, r1
-.LBB191_102:
+.LBB194_102:
 	add r3, r13, r0
 	jal r31, strlen
-	blt r12, r14, .LBB191_42
-.LBB191_103:
+	blt r12, r14, .LBB194_42
+.LBB194_103:
 	addi r3, r0, 32
 	add r4, r0, r0
-	jal r0, .LBB191_105
-.LBB191_104:
+	jal r0, .LBB194_105
+.LBB194_104:
 	add r6, r11, r4
 	stb r6+0, r5
 	addi r4, r4, 1
-	beq r12, r4, .LBB191_42
-.LBB191_105:
+	beq r12, r4, .LBB194_42
+.LBB194_105:
 	add r5, r3, r0
-	bge r4, r1, .LBB191_104
-.LBB191_106:
+	bge r4, r1, .LBB194_104
+.LBB194_106:
 	add r5, r13, r4
 	ldbu r5, r5+0
-	jal r0, .LBB191_104
-.Lfunc_end191:
-	.size	f77_inq, .Lfunc_end191-f77_inq
+	jal r0, .LBB194_104
+.Lfunc_end194:
+	.size	f77_inq, .Lfunc_end194-f77_inq
 	.section	.rodata,"a",@progbits
 	.p2align	2, 0x0
-	.type	.LJTI191_0,@object
-.LJTI191_0:
-	.word	.LBB191_2
-	.word	.LBB191_40
-	.word	.LBB191_29
-	.word	.LBB191_34
-	.word	.LBB191_14
-	.word	.LBB191_54
-	.word	.LBB191_64
-	.word	.LBB191_35
-	.word	.LBB191_79
-	.word	.LBB191_24
-	.word	.LBB191_74
-	.word	.LBB191_11
-	.word	.LBB191_21
-	.word	.LBB191_59
-	.word	.LBB191_8
-	.word	.LBB191_30
-	.word	.LBB191_3
-	.word	.LBB191_44
-	.word	.LBB191_69
-	.word	.LBB191_84
-	.word	.LBB191_49
-	.size	.LJTI191_0, 84
+	.type	.LJTI194_0,@object
+.LJTI194_0:
+	.word	.LBB194_2
+	.word	.LBB194_40
+	.word	.LBB194_29
+	.word	.LBB194_34
+	.word	.LBB194_14
+	.word	.LBB194_54
+	.word	.LBB194_64
+	.word	.LBB194_35
+	.word	.LBB194_79
+	.word	.LBB194_24
+	.word	.LBB194_74
+	.word	.LBB194_11
+	.word	.LBB194_21
+	.word	.LBB194_59
+	.word	.LBB194_8
+	.word	.LBB194_30
+	.word	.LBB194_3
+	.word	.LBB194_44
+	.word	.LBB194_69
+	.word	.LBB194_84
+	.word	.LBB194_49
+	.size	.LJTI194_0, 84
                                         # -- End function
 	.text
 	.globl	f77_rewind                      # -- Begin function f77_rewind
@@ -18701,23 +18886,23 @@ f77_rewind:                             # @f77_rewind
 	lui r12, %hi(fio_in_guard)
 	lui r1, %hi(fio_uend_init)
 	ldbu r4, r1+%lo(fio_uend_init)
-	bne r4, r0, .LBB192_4
-.LBB192_1:
+	bne r4, r0, .LBB195_4
+.LBB195_1:
 	addi r7, r0, -400
 	lui r4, %hi(fio_uend+400)
 	addi r4, r4, %lo(fio_uend+400)
 	addi r5, r0, -1
 	add r6, r0, r0
-.LBB192_2:
+.LBB195_2:
 	add r8, r7, r4
 	stw r8+0, r5
 	addi r8, r7, 4
 	add r7, r8, r0
-	bne r8, r6, .LBB192_2
-.LBB192_3:
+	bne r8, r6, .LBB195_2
+.LBB195_3:
 	addi r4, r0, 1
 	stb r1+%lo(fio_uend_init), r4
-.LBB192_4:
+.LBB195_4:
 	ldw r15, r13+%lo(fio_flags)
 	ldw r16, r14+%lo(fio_stat)
 	ldbu r17, r12+%lo(fio_in_guard)
@@ -18727,24 +18912,24 @@ f77_rewind:                             # @f77_rewind
 	stw r1+%lo(fio_flags_next), r0
 	stw r14+%lo(fio_stat), r0
 	stb r12+%lo(fio_in_guard), r0
-	beq r4, r0, .LBB192_8
-.LBB192_5:
+	beq r4, r0, .LBB195_8
+.LBB195_5:
 	add r11, r3, r0
 	addi r1, r0, 1
 	stb r12+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB192_7
-.LBB192_6:
+	bne r1, r0, .LBB195_7
+.LBB195_6:
 	add r3, r11, r0
 	jal r31, fio_xrewind
-.LBB192_7:
+.LBB195_7:
 	stb r12+%lo(fio_in_guard), r0
-	jal r0, .LBB192_9
-.LBB192_8:
+	jal r0, .LBB195_9
+.LBB195_8:
 	jal r31, fio_xrewind
-.LBB192_9:
+.LBB195_9:
 	ldw r1, r14+%lo(fio_stat)
 	stw r13+%lo(fio_flags), r15
 	stw r14+%lo(fio_stat), r16
@@ -18760,8 +18945,8 @@ f77_rewind:                             # @f77_rewind
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end192:
-	.size	f77_rewind, .Lfunc_end192-f77_rewind
+.Lfunc_end195:
+	.size	f77_rewind, .Lfunc_end195-f77_rewind
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xrewind
 	.type	fio_xrewind,@function
@@ -18785,29 +18970,29 @@ fio_xrewind:                            # @fio_xrewind
 	stw r1+0, r0
 	lui r1, %hi(fio_uend_init)
 	ldbu r3, r1+%lo(fio_uend_init)
-	bne r3, r0, .LBB193_4
-.LBB193_1:
+	bne r3, r0, .LBB196_4
+.LBB196_1:
 	addi r3, r0, -400
 	lui r4, %hi(fio_uend+400)
 	addi r4, r4, %lo(fio_uend+400)
 	addi r5, r0, -1
-.LBB193_2:
+.LBB196_2:
 	add r6, r3, r4
 	stw r6+0, r5
 	addi r3, r3, 4
-	bne r3, r0, .LBB193_2
-.LBB193_3:
+	bne r3, r0, .LBB196_2
+.LBB196_3:
 	addi r3, r0, 1
 	stb r1+%lo(fio_uend_init), r3
-.LBB193_4:
+.LBB196_4:
 	addi r1, r11, -100
 	addi r3, r0, -99
-	bltu r1, r3, .LBB193_9
-.LBB193_5:
+	bltu r1, r3, .LBB196_9
+.LBB196_5:
 	addi r1, r11, -5
 	addi r3, r0, 1
-	bleu r1, r3, .LBB193_9
-.LBB193_6:
+	bleu r1, r3, .LBB196_9
+.LBB196_6:
 	addi r4, r0, 1
 	add r3, r11, r0
 	jal r31, fio_resolve
@@ -18817,8 +19002,8 @@ fio_xrewind:                            # @fio_xrewind
 	addi r1, r1, %lo(fio_uwrote)
 	add r1, r13, r1
 	ldw r3, r1+0
-	beq r3, r0, .LBB193_8
-.LBB193_7:
+	beq r3, r0, .LBB196_8
+.LBB196_7:
 	stw r1+0, r0
 	add r3, r12, r0
 	jal r31, fflush
@@ -18830,7 +19015,7 @@ fio_xrewind:                            # @fio_xrewind
 	add r3, r11, r0
 	add r4, r1, r0
 	jal r31, ftruncate
-.LBB193_8:
+.LBB196_8:
 	add r3, r12, r0
 	jal r31, fflush
 	add r3, r12, r0
@@ -18847,14 +19032,14 @@ fio_xrewind:                            # @fio_xrewind
 	ldw lr, sp+0
 	addi sp, sp, 16
 	jalr r0, r31, 0
-.LBB193_9:
+.LBB196_9:
 	lui r4, %hi(.L.str.184)
 	addi r4, r4, %lo(.L.str.184)
 	addi r3, r0, 2
 	add r5, r11, r0
 	jal r31, fio_die
-.Lfunc_end193:
-	.size	fio_xrewind, .Lfunc_end193-fio_xrewind
+.Lfunc_end196:
+	.size	fio_xrewind, .Lfunc_end196-fio_xrewind
                                         # -- End function
 	.globl	f77_backspace                   # -- Begin function f77_backspace
 	.p2align	2
@@ -18875,23 +19060,23 @@ f77_backspace:                          # @f77_backspace
 	lui r12, %hi(fio_in_guard)
 	lui r1, %hi(fio_uend_init)
 	ldbu r4, r1+%lo(fio_uend_init)
-	bne r4, r0, .LBB194_4
-.LBB194_1:
+	bne r4, r0, .LBB197_4
+.LBB197_1:
 	addi r7, r0, -400
 	lui r4, %hi(fio_uend+400)
 	addi r4, r4, %lo(fio_uend+400)
 	addi r5, r0, -1
 	add r6, r0, r0
-.LBB194_2:
+.LBB197_2:
 	add r8, r7, r4
 	stw r8+0, r5
 	addi r8, r7, 4
 	add r7, r8, r0
-	bne r8, r6, .LBB194_2
-.LBB194_3:
+	bne r8, r6, .LBB197_2
+.LBB197_3:
 	addi r4, r0, 1
 	stb r1+%lo(fio_uend_init), r4
-.LBB194_4:
+.LBB197_4:
 	ldw r15, r13+%lo(fio_flags)
 	ldw r16, r14+%lo(fio_stat)
 	ldbu r17, r12+%lo(fio_in_guard)
@@ -18901,24 +19086,24 @@ f77_backspace:                          # @f77_backspace
 	stw r1+%lo(fio_flags_next), r0
 	stw r14+%lo(fio_stat), r0
 	stb r12+%lo(fio_in_guard), r0
-	beq r4, r0, .LBB194_8
-.LBB194_5:
+	beq r4, r0, .LBB197_8
+.LBB197_5:
 	add r11, r3, r0
 	addi r1, r0, 1
 	stb r12+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB194_7
-.LBB194_6:
+	bne r1, r0, .LBB197_7
+.LBB197_6:
 	add r3, r11, r0
 	jal r31, fio_xbackspace
-.LBB194_7:
+.LBB197_7:
 	stb r12+%lo(fio_in_guard), r0
-	jal r0, .LBB194_9
-.LBB194_8:
+	jal r0, .LBB197_9
+.LBB197_8:
 	jal r31, fio_xbackspace
-.LBB194_9:
+.LBB197_9:
 	ldw r1, r14+%lo(fio_stat)
 	stw r13+%lo(fio_flags), r15
 	stw r14+%lo(fio_stat), r16
@@ -18934,8 +19119,8 @@ f77_backspace:                          # @f77_backspace
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end194:
-	.size	f77_backspace, .Lfunc_end194-f77_backspace
+.Lfunc_end197:
+	.size	f77_backspace, .Lfunc_end197-f77_backspace
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xbackspace
 	.type	fio_xbackspace,@function
@@ -18960,29 +19145,29 @@ fio_xbackspace:                         # @fio_xbackspace
 	stw r1+0, r0
 	lui r1, %hi(fio_uend_init)
 	ldbu r4, r1+%lo(fio_uend_init)
-	bne r4, r0, .LBB195_4
-.LBB195_1:
+	bne r4, r0, .LBB198_4
+.LBB198_1:
 	addi r4, r0, -400
 	lui r5, %hi(fio_uend+400)
 	addi r5, r5, %lo(fio_uend+400)
 	addi r6, r0, -1
-.LBB195_2:
+.LBB198_2:
 	add r7, r4, r5
 	stw r7+0, r6
 	addi r4, r4, 4
-	bne r4, r0, .LBB195_2
-.LBB195_3:
+	bne r4, r0, .LBB198_2
+.LBB198_3:
 	addi r4, r0, 1
 	stb r1+%lo(fio_uend_init), r4
-.LBB195_4:
+.LBB198_4:
 	addi r1, r3, -100
 	addi r4, r0, -99
-	bltu r1, r4, .LBB195_10
-.LBB195_5:
+	bltu r1, r4, .LBB198_10
+.LBB198_5:
 	addi r1, r3, -5
 	addi r4, r0, 2
-	bltu r1, r4, .LBB195_10
-.LBB195_6:
+	bltu r1, r4, .LBB198_10
+.LBB198_6:
 	addi r12, r0, 1
 	add r13, r3, r0
 	add r4, r12, r0
@@ -18993,8 +19178,8 @@ fio_xbackspace:                         # @fio_xbackspace
 	addi r1, r1, %lo(fio_uwrote)
 	add r1, r14, r1
 	ldw r3, r1+0
-	beq r3, r0, .LBB195_8
-.LBB195_7:
+	beq r3, r0, .LBB198_8
+.LBB198_7:
 	stw r1+0, r0
 	add r3, r11, r0
 	jal r31, fflush
@@ -19006,7 +19191,7 @@ fio_xbackspace:                         # @fio_xbackspace
 	add r3, r13, r0
 	add r4, r1, r0
 	jal r31, ftruncate
-.LBB195_8:
+.LBB198_8:
 	add r3, r11, r0
 	jal r31, fflush
 	add r3, r11, r0
@@ -19015,10 +19200,10 @@ fio_xbackspace:                         # @fio_xbackspace
 	addi r3, r3, %lo(fio_uaeof)
 	add r3, r14, r3
 	ldw r4, r3+0
-	beq r4, r0, .LBB195_11
-.LBB195_9:
+	beq r4, r0, .LBB198_11
+.LBB198_9:
 	stw r3+0, r0
-.LBB195_10:
+.LBB198_10:
 	ldw r15, sp+8
 	ldw r14, sp+12
 	ldw r13, sp+16
@@ -19027,15 +19212,15 @@ fio_xbackspace:                         # @fio_xbackspace
 	ldw lr, sp+0
 	addi sp, sp, 28
 	jalr r0, r31, 0
-.LBB195_11:
-	blt r1, r12, .LBB195_10
-.LBB195_12:
+.LBB198_11:
+	blt r1, r12, .LBB198_10
+.LBB198_12:
 	lui r3, %hi(fio_uunf)
 	addi r3, r3, %lo(fio_uunf)
 	add r3, r14, r3
 	ldw r3, r3+0
-	beq r3, r0, .LBB195_16
-.LBB195_13:
+	beq r3, r0, .LBB198_16
+.LBB198_13:
 	add r13, r1, r0
 	addi r4, r1, -4
 	add r3, r11, r0
@@ -19048,22 +19233,22 @@ fio_xbackspace:                         # @fio_xbackspace
 	add r6, r11, r0
 	jal r31, fread
 	add r4, r0, r0
-	bne r1, r12, .LBB195_15
-.LBB195_14:
+	bne r1, r12, .LBB198_15
+.LBB198_14:
 	ldw r1, sp+4
 	sub r1, r13, r1
 	addi r4, r1, -8
-.LBB195_15:
+.LBB198_15:
 	add r3, r11, r0
 	add r5, r0, r0
 	jal r31, fseek
-	jal r0, .LBB195_10
-.LBB195_16:
+	jal r0, .LBB198_10
+.LBB198_16:
 	addi r13, r1, -1
 	addi r15, r0, 10
-.LBB195_17:
-	blt r13, r12, .LBB195_19
-.LBB195_18:
+.LBB198_17:
+	blt r13, r12, .LBB198_19
+.LBB198_18:
 	addi r14, r13, -1
 	add r3, r11, r0
 	add r4, r14, r0
@@ -19076,11 +19261,11 @@ fio_xbackspace:                         # @fio_xbackspace
 	sub r3, r0, r3
 	and r3, r4, r3
 	xor r13, r14, r3
-	bne r1, r15, .LBB195_17
-	jal r0, .LBB195_20
-.LBB195_19:
+	bne r1, r15, .LBB198_17
+	jal r0, .LBB198_20
+.LBB198_19:
 	add r13, r0, r0
-.LBB195_20:
+.LBB198_20:
 	add r3, r11, r0
 	add r4, r13, r0
 	add r5, r0, r0
@@ -19092,8 +19277,8 @@ fio_xbackspace:                         # @fio_xbackspace
 	ldw lr, sp+0
 	addi sp, sp, 28
 	jal r0, fseek
-.Lfunc_end195:
-	.size	fio_xbackspace, .Lfunc_end195-fio_xbackspace
+.Lfunc_end198:
+	.size	fio_xbackspace, .Lfunc_end198-fio_xbackspace
                                         # -- End function
 	.globl	f77_endfile                     # -- Begin function f77_endfile
 	.p2align	2
@@ -19114,23 +19299,23 @@ f77_endfile:                            # @f77_endfile
 	lui r12, %hi(fio_in_guard)
 	lui r1, %hi(fio_uend_init)
 	ldbu r4, r1+%lo(fio_uend_init)
-	bne r4, r0, .LBB196_4
-.LBB196_1:
+	bne r4, r0, .LBB199_4
+.LBB199_1:
 	addi r7, r0, -400
 	lui r4, %hi(fio_uend+400)
 	addi r4, r4, %lo(fio_uend+400)
 	addi r5, r0, -1
 	add r6, r0, r0
-.LBB196_2:
+.LBB199_2:
 	add r8, r7, r4
 	stw r8+0, r5
 	addi r8, r7, 4
 	add r7, r8, r0
-	bne r8, r6, .LBB196_2
-.LBB196_3:
+	bne r8, r6, .LBB199_2
+.LBB199_3:
 	addi r4, r0, 1
 	stb r1+%lo(fio_uend_init), r4
-.LBB196_4:
+.LBB199_4:
 	ldw r15, r13+%lo(fio_flags)
 	ldw r16, r14+%lo(fio_stat)
 	ldbu r17, r12+%lo(fio_in_guard)
@@ -19140,24 +19325,24 @@ f77_endfile:                            # @f77_endfile
 	stw r1+%lo(fio_flags_next), r0
 	stw r14+%lo(fio_stat), r0
 	stb r12+%lo(fio_in_guard), r0
-	beq r4, r0, .LBB196_8
-.LBB196_5:
+	beq r4, r0, .LBB199_8
+.LBB199_5:
 	add r11, r3, r0
 	addi r1, r0, 1
 	stb r12+%lo(fio_in_guard), r1
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	jal r31, setjmp
-	bne r1, r0, .LBB196_7
-.LBB196_6:
+	bne r1, r0, .LBB199_7
+.LBB199_6:
 	add r3, r11, r0
 	jal r31, fio_xendfile
-.LBB196_7:
+.LBB199_7:
 	stb r12+%lo(fio_in_guard), r0
-	jal r0, .LBB196_9
-.LBB196_8:
+	jal r0, .LBB199_9
+.LBB199_8:
 	jal r31, fio_xendfile
-.LBB196_9:
+.LBB199_9:
 	ldw r1, r14+%lo(fio_stat)
 	stw r13+%lo(fio_flags), r15
 	stw r14+%lo(fio_stat), r16
@@ -19173,8 +19358,8 @@ f77_endfile:                            # @f77_endfile
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.Lfunc_end196:
-	.size	f77_endfile, .Lfunc_end196-f77_endfile
+.Lfunc_end199:
+	.size	f77_endfile, .Lfunc_end199-f77_endfile
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_xendfile
 	.type	fio_xendfile,@function
@@ -19189,21 +19374,21 @@ fio_xendfile:                           # @fio_xendfile
 	add r13, r3, r0
 	lui r1, %hi(fio_uend_init)
 	ldbu r3, r1+%lo(fio_uend_init)
-	bne r3, r0, .LBB197_4
-.LBB197_1:
+	bne r3, r0, .LBB200_4
+.LBB200_1:
 	addi r3, r0, -400
 	lui r4, %hi(fio_uend+400)
 	addi r4, r4, %lo(fio_uend+400)
 	addi r5, r0, -1
-.LBB197_2:
+.LBB200_2:
 	add r6, r3, r4
 	stw r6+0, r5
 	addi r3, r3, 4
-	bne r3, r0, .LBB197_2
-.LBB197_3:
+	bne r3, r0, .LBB200_2
+.LBB200_3:
 	addi r3, r0, 1
 	stb r1+%lo(fio_uend_init), r3
-.LBB197_4:
+.LBB200_4:
 	addi r12, r0, 1
 	add r3, r13, r0
 	add r4, r12, r0
@@ -19211,44 +19396,44 @@ fio_xendfile:                           # @fio_xendfile
 	add r11, r1, r0
 	lui r1, %hi(stdout)
 	ldw r1, r1+%lo(stdout)
-	beq r11, r1, .LBB197_14
-.LBB197_5:
+	beq r11, r1, .LBB200_14
+.LBB200_5:
 	lui r1, %hi(stderr)
 	ldw r1, r1+%lo(stderr)
-	beq r11, r1, .LBB197_14
-.LBB197_6:
+	beq r11, r1, .LBB200_14
+.LBB200_6:
 	addi r1, r13, -1
 	addi r3, r0, 98
-	bgtu r1, r3, .LBB197_15
-.LBB197_7:
+	bgtu r1, r3, .LBB200_15
+.LBB200_7:
 	slli r14, r13, 2
 	lui r1, %hi(fio_ufile)
 	addi r1, r1, %lo(fio_ufile)
 	add r1, r14, r1
 	ldw r1, r1+0
-	beq r1, r0, .LBB197_10
-.LBB197_8:
+	beq r1, r0, .LBB200_10
+.LBB200_8:
 	lui r1, %hi(fio_udirect)
 	addi r1, r1, %lo(fio_udirect)
 	add r1, r14, r1
 	ldw r1, r1+0
-	bne r1, r0, .LBB197_10
-.LBB197_9:
+	bne r1, r0, .LBB200_10
+.LBB200_9:
 	lui r1, %hi(fio_uwrote)
 	addi r1, r1, %lo(fio_uwrote)
 	add r1, r14, r1
 	stw r1+0, r12
-.LBB197_10:
+.LBB200_10:
 	addi r1, r13, -100
 	addi r3, r0, -99
-	bltu r1, r3, .LBB197_13
-.LBB197_11:
+	bltu r1, r3, .LBB200_13
+.LBB200_11:
 	lui r1, %hi(fio_uwrote)
 	addi r1, r1, %lo(fio_uwrote)
 	add r1, r14, r1
 	ldw r3, r1+0
-	beq r3, r0, .LBB197_13
-.LBB197_12:
+	beq r3, r0, .LBB200_13
+.LBB200_12:
 	stw r1+0, r0
 	add r3, r11, r0
 	jal r31, fflush
@@ -19260,7 +19445,7 @@ fio_xendfile:                           # @fio_xendfile
 	add r3, r13, r0
 	add r4, r1, r0
 	jal r31, ftruncate
-.LBB197_13:
+.LBB200_13:
 	add r3, r11, r0
 	jal r31, fflush
 	add r3, r11, r0
@@ -19273,7 +19458,7 @@ fio_xendfile:                           # @fio_xendfile
 	addi r1, r1, %lo(fio_uaeof)
 	add r1, r14, r1
 	stw r1+0, r12
-.LBB197_14:
+.LBB200_14:
 	ldw r14, sp+4
 	ldw r13, sp+8
 	ldw r12, sp+12
@@ -19281,18 +19466,18 @@ fio_xendfile:                           # @fio_xendfile
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jalr r0, r31, 0
-.LBB197_15:
+.LBB200_15:
 	addi r1, r13, -100
 	addi r3, r0, -99
-	bltu r1, r3, .LBB197_18
-.LBB197_16:
+	bltu r1, r3, .LBB200_18
+.LBB200_16:
 	slli r1, r13, 2
 	lui r3, %hi(fio_uwrote)
 	addi r3, r3, %lo(fio_uwrote)
 	add r1, r1, r3
 	ldw r3, r1+0
-	beq r3, r0, .LBB197_18
-.LBB197_17:
+	beq r3, r0, .LBB200_18
+.LBB200_17:
 	stw r1+0, r0
 	add r3, r11, r0
 	jal r31, fflush
@@ -19304,7 +19489,7 @@ fio_xendfile:                           # @fio_xendfile
 	add r3, r12, r0
 	add r4, r1, r0
 	jal r31, ftruncate
-.LBB197_18:
+.LBB200_18:
 	add r3, r11, r0
 	ldw r14, sp+4
 	ldw r13, sp+8
@@ -19313,24 +19498,25 @@ fio_xendfile:                           # @fio_xendfile
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jal r0, fflush
-.Lfunc_end197:
-	.size	fio_xendfile, .Lfunc_end197-fio_xendfile
+.Lfunc_end200:
+	.size	fio_xendfile, .Lfunc_end200-fio_xendfile
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_die
 	.type	fio_die,@function
 fio_die:                                # @fio_die
 # %bb.0:
-	addi sp, sp, -40
+	addi sp, sp, -44
 	stw sp+0, lr
-	stw sp+12, r11
-	stw sp+8, r12
+	stw sp+16, r11
+	stw sp+12, r12
+	stw sp+8, r13
 	add r11, r4, r0
-	stw sp+36, r10
-	stw sp+32, r9
-	stw sp+28, r8
-	stw sp+24, r7
-	stw sp+20, r6
-	stw sp+16, r5
+	stw sp+40, r10
+	stw sp+36, r9
+	stw sp+32, r8
+	stw sp+28, r7
+	stw sp+24, r6
+	stw sp+20, r5
 	lui r1, %hi(fio_flags)
 	ldw r1, r1+%lo(fio_flags)
 	addi r4, r0, 1
@@ -19339,36 +19525,36 @@ fio_die:                                # @fio_die
 	andi r4, r4, 3
 	xori r4, r4, 6
 	and r1, r1, r4
-	beq r1, r0, .LBB198_2
-.LBB198_1:
+	beq r1, r0, .LBB201_2
+.LBB201_1:
 	lui r1, %hi(fio_stat)
 	stw r1+%lo(fio_stat), r3
 	lui r3, %hi(fio_jb)
 	addi r3, r3, %lo(fio_jb)
 	addi r4, r0, 1
 	jal r31, longjmp
-.LBB198_2:
+.LBB201_2:
+	addi r12, sp, 20
+	stw sp+4, r12
 	lui r1, %hi(stdout)
 	ldw r3, r1+%lo(stdout)
 	jal r31, fflush
-	addi r1, sp, 16
-	stw sp+4, r1
-	lui r12, %hi(stderr)
-	ldw r3, r12+%lo(stderr)
-	lui r4, %hi(.L.str.55)
-	addi r4, r4, %lo(.L.str.55)
+	lui r13, %hi(stderr)
+	ldw r3, r13+%lo(stderr)
+	lui r4, %hi(.L.str.50)
+	addi r4, r4, %lo(.L.str.50)
 	jal r31, fprintf
-	ldw r3, r12+%lo(stderr)
-	ldw r5, sp+4
+	ldw r3, r13+%lo(stderr)
 	add r4, r11, r0
+	add r5, r12, r0
 	jal r31, vfprintf
-	ldw r4, r12+%lo(stderr)
+	ldw r4, r13+%lo(stderr)
 	addi r3, r0, 10
 	jal r31, fputc
 	addi r3, r0, 2
 	jal r31, exit
-.Lfunc_end198:
-	.size	fio_die, .Lfunc_end198-fio_die
+.Lfunc_end201:
+	.size	fio_die, .Lfunc_end201-fio_die
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_resolve
 	.type	fio_resolve,@function
@@ -19381,43 +19567,43 @@ fio_resolve:                            # @fio_resolve
 	stw sp+260, r13
 	add r11, r3, r0
 	addi r1, r0, 99
-	bgtu r3, r1, .LBB199_2
-.LBB199_1:
+	bgtu r3, r1, .LBB202_2
+.LBB202_1:
 	slli r1, r11, 2
 	lui r3, %hi(fio_ufile)
 	addi r3, r3, %lo(fio_ufile)
 	add r1, r1, r3
 	ldw r1, r1+0
-	bne r1, r0, .LBB199_18
-.LBB199_2:
-	beq r4, r0, .LBB199_7
-.LBB199_3:
-	beq r11, r0, .LBB199_17
-.LBB199_4:
+	bne r1, r0, .LBB202_18
+.LBB202_2:
+	beq r4, r0, .LBB202_7
+.LBB202_3:
+	beq r11, r0, .LBB202_17
+.LBB202_4:
 	addi r1, r0, 5
-	beq r11, r1, .LBB199_6
-.LBB199_5:
+	beq r11, r1, .LBB202_6
+.LBB202_5:
 	addi r1, r0, 6
-	bne r11, r1, .LBB199_10
-.LBB199_6:
+	bne r11, r1, .LBB202_10
+.LBB202_6:
 	lui r1, %hi(stdout)
 	ldw r1, r1+%lo(stdout)
-	jal r0, .LBB199_18
-.LBB199_7:
+	jal r0, .LBB202_18
+.LBB202_7:
 	addi r1, r0, 5
-	beq r11, r1, .LBB199_9
-.LBB199_8:
-	bne r11, r0, .LBB199_10
-.LBB199_9:
+	beq r11, r1, .LBB202_9
+.LBB202_8:
+	bne r11, r0, .LBB202_10
+.LBB202_9:
 	lui r1, %hi(stdin)
 	ldw r1, r1+%lo(stdin)
-	jal r0, .LBB199_18
-.LBB199_10:
+	jal r0, .LBB202_18
+.LBB202_10:
 	add r13, r4, r0
 	addi r1, r11, -1
 	addi r3, r0, 98
-	bgtu r1, r3, .LBB199_19
-.LBB199_11:
+	bgtu r1, r3, .LBB202_19
+.LBB202_11:
 	lui r5, %hi(.L.str.56)
 	addi r5, r5, %lo(.L.str.56)
 	addi r12, sp, 4
@@ -19429,15 +19615,15 @@ fio_resolve:                            # @fio_resolve
 	addi r4, r4, %lo(.L.str.57)
 	add r3, r12, r0
 	jal r31, fopen
-	bne r1, r0, .LBB199_13
-.LBB199_12:
+	bne r1, r0, .LBB202_13
+.LBB202_12:
 	lui r4, %hi(.L.str.58)
 	addi r4, r4, %lo(.L.str.58)
 	addi r3, sp, 4
 	jal r31, fopen
-.LBB199_13:
-	beq r1, r0, .LBB199_19
-.LBB199_14:
+.LBB202_13:
+	beq r1, r0, .LBB202_19
+.LBB202_14:
 	slli r12, r11, 2
 	lui r3, %hi(fio_ufile)
 	addi r3, r3, %lo(fio_ufile)
@@ -19452,14 +19638,14 @@ fio_resolve:                            # @fio_resolve
 	jal r31, strcpy
 	lui r1, %hi(fio_exit_set.done)
 	ldbu r3, r1+%lo(fio_exit_set.done)
-	bne r3, r0, .LBB199_16
-.LBB199_15:
+	bne r3, r0, .LBB202_16
+.LBB202_15:
 	addi r3, r0, 1
 	stb r1+%lo(fio_exit_set.done), r3
 	lui r3, %hi(fio_at_exit)
 	addi r3, r3, %lo(fio_at_exit)
 	jal r31, atexit
-.LBB199_16:
+.LBB202_16:
 	lui r1, %hi(fio_uend)
 	addi r1, r1, %lo(fio_uend)
 	add r1, r12, r1
@@ -19498,18 +19684,18 @@ fio_resolve:                            # @fio_resolve
 	add r1, r12, r1
 	stw r1+0, r0
 	add r1, r13, r0
-	jal r0, .LBB199_18
-.LBB199_17:
+	jal r0, .LBB202_18
+.LBB202_17:
 	lui r1, %hi(stderr)
 	ldw r1, r1+%lo(stderr)
-.LBB199_18:
+.LBB202_18:
 	ldw r13, sp+260
 	ldw r12, sp+264
 	ldw r11, sp+268
 	ldw lr, sp+0
 	addi sp, sp, 272
 	jalr r0, r31, 0
-.LBB199_19:
+.LBB202_19:
 	addi r1, r0, 0
 	seq r1, r13, r1
 	lui r3, %hi(.L.str.42)
@@ -19525,8 +19711,8 @@ fio_resolve:                            # @fio_resolve
 	addi r3, r0, 2
 	add r5, r11, r0
 	jal r31, fio_die
-.Lfunc_end199:
-	.size	fio_resolve, .Lfunc_end199-fio_resolve
+.Lfunc_end202:
+	.size	fio_resolve, .Lfunc_end202-fio_resolve
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_at_exit
 	.type	fio_at_exit,@function
@@ -19546,19 +19732,19 @@ fio_at_exit:                            # @fio_at_exit
 	addi r15, r0, 400
 	lui r16, %hi(fio_uwrote)
 	addi r16, r16, %lo(fio_uwrote)
-	jal r0, .LBB200_2
-.LBB200_1:
+	jal r0, .LBB203_2
+.LBB203_1:
 	addi r13, r13, 4
-	beq r13, r15, .LBB200_5
-.LBB200_2:
+	beq r13, r15, .LBB203_5
+.LBB203_2:
 	add r1, r13, r14
 	ldw r11, r1+0
-	beq r11, r0, .LBB200_1
-.LBB200_3:
+	beq r11, r0, .LBB203_1
+.LBB203_3:
 	add r1, r13, r16
 	ldw r3, r1+0
-	beq r3, r0, .LBB200_1
-.LBB200_4:
+	beq r3, r0, .LBB203_1
+.LBB203_4:
 	stw r1+0, r0
 	add r3, r11, r0
 	jal r31, fflush
@@ -19570,8 +19756,8 @@ fio_at_exit:                            # @fio_at_exit
 	add r3, r12, r0
 	add r4, r1, r0
 	jal r31, ftruncate
-	jal r0, .LBB200_1
-.LBB200_5:
+	jal r0, .LBB203_1
+.LBB203_5:
 	ldw r16, sp+4
 	ldw r15, sp+8
 	ldw r14, sp+12
@@ -19581,8 +19767,8 @@ fio_at_exit:                            # @fio_at_exit
 	ldw lr, sp+0
 	addi sp, sp, 28
 	jalr r0, r31, 0
-.Lfunc_end200:
-	.size	fio_at_exit, .Lfunc_end200-fio_at_exit
+.Lfunc_end203:
+	.size	fio_at_exit, .Lfunc_end203-fio_at_exit
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_fmt_use
 	.type	fio_fmt_use,@function
@@ -19611,8 +19797,8 @@ fio_fmt_use:                            # @fio_fmt_use
 	stw sp+40, r28
 	lui r15, %hi(fio_fbuf)
 	addi r15, r15, %lo(fio_fbuf)
-	beq r3, r15, .LBB201_200
-.LBB201_1:
+	beq r3, r15, .LBB204_200
+.LBB204_1:
 	add r12, r4, r0
 	add r11, r3, r0
 	lui r10, %hi(fio_ftext)
@@ -19620,29 +19806,29 @@ fio_fmt_use:                            # @fio_fmt_use
 	stw r10+%lo(fio_ftext), r5
 	addi r19, r0, 32
 	add r3, r0, r0
-	jal r0, .LBB201_3
-.LBB201_2:
+	jal r0, .LBB204_3
+.LBB204_2:
 	ldbu r4, r1+0
 	addi r3, r20, 1
-	bne r4, r19, .LBB201_5
-.LBB201_3:
+	bne r4, r19, .LBB204_5
+.LBB204_3:
 	add r20, r3, r0
 	add r1, r11, r3
-	blt r12, r0, .LBB201_2
-.LBB201_4:
-	bltu r20, r12, .LBB201_2
-.LBB201_5:
+	blt r12, r0, .LBB204_2
+.LBB204_4:
+	bltu r20, r12, .LBB204_2
+.LBB204_5:
 	lui r13, %hi(.L.str.69)
 	addi r13, r13, %lo(.L.str.69)
 	lui r14, %hi(fio_fmt_why)
-	blt r12, r0, .LBB201_7
-.LBB201_6:
-	bgeu r20, r12, .LBB201_203
-.LBB201_7:
+	blt r12, r0, .LBB204_7
+.LBB204_6:
+	bgeu r20, r12, .LBB204_203
+.LBB204_7:
 	ldbu r1, r1+0
 	addi r9, r0, 40
-	bne r1, r9, .LBB201_203
-.LBB201_8:
+	bne r1, r9, .LBB204_203
+.LBB204_8:
 	stw sp+24, r5
 	lui r21, 4
 	addi fp, r21, -2
@@ -19651,8 +19837,8 @@ fio_fmt_use:                            # @fio_fmt_use
 	addi r1, r0, 1
 	stw sp+28, r1
 	slli r1, r1, 2
-	lui r18, %hi(.LJTI201_1)
-	addi r18, r18, %lo(.LJTI201_1)
+	lui r18, %hi(.LJTI204_1)
+	addi r18, r18, %lo(.LJTI204_1)
 	add r24, r18, r1
 	addi r27, r0, 39
 	addi lr, r0, 246
@@ -19670,94 +19856,94 @@ fio_fmt_use:                            # @fio_fmt_use
 	stw sp+12, r19
 	lui r17, %hi(fio_fbuf+1)
 	addi r17, r17, %lo(fio_fbuf+1)
-.LBB201_9:
-	blt r12, r0, .LBB201_13
-.LBB201_10:
+.LBB204_9:
+	blt r12, r0, .LBB204_13
+.LBB204_10:
 	add r16, r0, r0
-	bltu r20, r12, .LBB201_13
-.LBB201_11:
-	blt r22, fp, .LBB201_14
-.LBB201_12:
+	bltu r20, r12, .LBB204_13
+.LBB204_11:
+	blt r22, fp, .LBB204_14
+.LBB204_12:
 	stw r14+%lo(fio_fmt_why), r23
 	ldw r1, r24+0
 	jalr r0, r1, 0
-.LBB201_13:
+.LBB204_13:
 	add r1, r11, r20
 	ldbu r16, r1+0
-	bge r22, fp, .LBB201_12
-.LBB201_14:
+	bge r22, fp, .LBB204_12
+.LBB204_14:
 	andi r28, r16, 255
-	bgtu r28, r27, .LBB201_38
-.LBB201_15:
+	bgtu r28, r27, .LBB204_38
+.LBB204_15:
 	slli r1, r28, 2
-	lui r3, %hi(.LJTI201_0)
-	addi r3, r3, %lo(.LJTI201_0)
+	lui r3, %hi(.LJTI204_0)
+	addi r3, r3, %lo(.LJTI204_0)
 	add r1, r3, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB201_16:
+.LBB204_16:
 	add r1, r22, r0
 	add r5, r27, r0
-	jal r0, .LBB201_18
-.LBB201_17:
+	jal r0, .LBB204_18
+.LBB204_17:
 	ldbu r5, r4+0
 	add r1, r22, r0
-.LBB201_18:
+.LBB204_18:
 	add r3, r20, r0
-.LBB201_19:
+.LBB204_19:
 	add r4, r1, r15
 	stb r4+0, r5
 	addi r20, r3, 1
-	blt r12, r0, .LBB201_21
-.LBB201_20:
+	blt r12, r0, .LBB204_21
+.LBB204_20:
 	add r4, r0, r0
-	bgeu r20, r12, .LBB201_22
-.LBB201_21:
+	bgeu r20, r12, .LBB204_22
+.LBB204_21:
 	add r4, r11, r20
 	ldbu r4, r4+0
-.LBB201_22:
+.LBB204_22:
 	addi r22, r1, 1
 	andi r4, r4, 255
-	beq r4, r0, .LBB201_35
-.LBB201_23:
+	beq r4, r0, .LBB204_35
+.LBB204_23:
 	addi r5, r21, -4
-	bge r1, r5, .LBB201_35
-.LBB201_24:
-	bne r4, r28, .LBB201_29
-.LBB201_25:
+	bge r1, r5, .LBB204_35
+.LBB204_24:
+	bne r4, r28, .LBB204_29
+.LBB204_25:
 	addi r20, r3, 2
-	blt r12, r0, .LBB201_27
-.LBB201_26:
+	blt r12, r0, .LBB204_27
+.LBB204_26:
 	add r3, r0, r0
-	bgeu r20, r12, .LBB201_28
-.LBB201_27:
+	bgeu r20, r12, .LBB204_28
+.LBB204_27:
 	add r3, r11, r20
 	ldbu r3, r3+0
-.LBB201_28:
+.LBB204_28:
 	andi r3, r3, 255
-	bne r3, r28, .LBB201_46
-.LBB201_29:
+	bne r3, r28, .LBB204_46
+.LBB204_29:
 	add r4, r11, r20
-	blt r12, r0, .LBB201_31
-.LBB201_30:
-	bgeu r20, r12, .LBB201_33
-.LBB201_31:
+	blt r12, r0, .LBB204_31
+.LBB204_30:
+	bgeu r20, r12, .LBB204_33
+.LBB204_31:
 	ldbu r5, r4+0
 	addi r3, r0, 39
-	bne r5, r3, .LBB201_33
-.LBB201_32:
+	bne r5, r3, .LBB204_33
+.LBB204_32:
 	addi r22, r1, 2
 	add r1, r1, r17
 	stb r1+0, r3
-.LBB201_33:
-	blt r12, r0, .LBB201_17
-.LBB201_34:
+.LBB204_33:
+	blt r12, r0, .LBB204_17
+.LBB204_34:
 	add r1, r22, r0
 	add r5, r0, r0
 	add r3, r20, r0
-	bgeu r20, r12, .LBB201_19
-	jal r0, .LBB201_17
-.LBB201_35:
+	bgeu r20, r12, .LBB204_19
+	jal r0, .LBB204_17
+.LBB204_35:
 	lui r1, %hi(.L.str.72)
 	addi r1, r1, %lo(.L.str.72)
 	stw r14+%lo(fio_fmt_why), r1
@@ -19766,14 +19952,14 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r1, r18, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB201_36:
+.LBB204_36:
 	addi r20, r20, 1
 	addi r1, r0, 5
 	slli r1, r1, 2
 	add r1, r18, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB201_37:
+.LBB204_37:
 	lui r1, %hi(.L.str.71)
 	addi r1, r1, %lo(.L.str.71)
 	stw r14+%lo(fio_fmt_why), r1
@@ -19782,17 +19968,17 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r1, r18, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB201_38:
+.LBB204_38:
 	addi r1, r16, -58
 	andi r1, r1, 255
-	bltu r1, lr, .LBB201_49
-.LBB201_39:
-	beq r22, r0, .LBB201_47
-.LBB201_40:
+	bltu r1, lr, .LBB204_49
+.LBB204_39:
+	beq r22, r0, .LBB204_47
+.LBB204_40:
 	ldw r3, r10+%lo(fio_ftext)
 	add r1, r0, r0
-	beq r22, r3, .LBB201_48
-.LBB201_41:
+	beq r22, r3, .LBB204_48
+.LBB204_41:
 	stw sp+36, r26
 	add r19, r24, r0
 	add r26, r23, r0
@@ -19809,8 +19995,8 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r8, r1, r0
 	addi r3, r0, 2
 	ldw r1, sp+28
-	blt r22, r3, .LBB201_43
-.LBB201_42:
+	blt r22, r3, .LBB204_43
+.LBB204_42:
 	lui r1, %hi(fio_fbuf-2)
 	addi r1, r1, %lo(fio_fbuf-2)
 	add r1, r22, r1
@@ -19820,7 +20006,7 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r8, r13, r0
 	addi r3, r0, 66
 	sne r1, r1, r3
-.LBB201_43:
+.LBB204_43:
 	addi r3, r8, -65
 	addi r4, r0, 25
 	add r9, r18, r0
@@ -19834,18 +20020,18 @@ fio_fmt_use:                            # @fio_fmt_use
 	ldw r13, sp+20
 	ldw r25, sp+16
 	ldw r26, sp+36
-	bgtu r3, r4, .LBB201_88
-.LBB201_44:
+	bgtu r3, r4, .LBB204_88
+.LBB204_44:
 	addi r5, r0, 1
 	sll r6, r5, r3
 	lui r7, 165
 	addi r7, r7, -1669
 	and r6, r6, r7
-	beq r6, r0, .LBB201_87
-.LBB201_45:
+	beq r6, r0, .LBB204_87
+.LBB204_45:
 	add r1, r5, r0
-	jal r0, .LBB201_48
-.LBB201_46:
+	jal r0, .LBB204_48
+.LBB204_46:
 	addi r22, r1, 2
 	add r1, r1, r17
 	addi r3, r0, 39
@@ -19856,53 +20042,53 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r1, r18, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB201_47:
+.LBB204_47:
 	add r1, r0, r0
-.LBB201_48:
-	beq r1, r0, .LBB201_57
-.LBB201_49:
+.LBB204_48:
+	beq r1, r0, .LBB204_57
+.LBB204_49:
 	addi r1, r22, 1
 	add r3, r22, r15
 	stb r3+0, r16
 	addi r20, r20, 1
-	bne r28, r9, .LBB201_53
-.LBB201_50:
+	bne r28, r9, .LBB204_53
+.LBB204_50:
 	addi r3, r26, 1
-	blt r26, r13, .LBB201_52
-.LBB201_51:
+	blt r26, r13, .LBB204_52
+.LBB204_51:
 	ldw r4, sp+8
 	stw r14+%lo(fio_fmt_why), r4
 	ldw r4, r24+0
 	add r22, r1, r0
 	add r26, r3, r0
 	jalr r0, r4, 0
-.LBB201_52:
+.LBB204_52:
 	add r26, r3, r0
-.LBB201_53:
-	bne r28, r25, .LBB201_55
-.LBB201_54:
+.LBB204_53:
+	bne r28, r25, .LBB204_55
+.LBB204_54:
 	addi r26, r26, -1
 	ldw r3, sp+32
 	seq r3, r26, r3
 	sub r3, r0, r3
 	andi r5, r3, 4
 	add r22, r1, r0
-	jal r0, .LBB201_56
-.LBB201_55:
+	jal r0, .LBB204_56
+.LBB204_55:
 	add r22, r1, r0
 	add r5, r0, r0
-.LBB201_56:
+.LBB204_56:
 	slli r1, r5, 2
 	add r1, r18, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB201_57:
+.LBB204_57:
 	add r1, r20, r0
 	add r4, r0, r0
-	jal r0, .LBB201_61
-.LBB201_58:
+	jal r0, .LBB204_61
+.LBB204_58:
 	ldbu r6, r3+0
-.LBB201_59:
+.LBB204_59:
 	addi r3, r0, 10
 	mul r3, r4, r3
 	add r3, r3, r5
@@ -19911,72 +20097,72 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r5, r22, r15
 	stb r5+0, r6
 	add r22, r3, r0
-.LBB201_60:
+.LBB204_60:
 	addi r1, r1, 1
-.LBB201_61:
+.LBB204_61:
 	add r3, r11, r1
-	blt r12, r0, .LBB201_63
-.LBB201_62:
-	bgeu r1, r12, .LBB201_64
-.LBB201_63:
+	blt r12, r0, .LBB204_63
+.LBB204_62:
+	bgeu r1, r12, .LBB204_64
+.LBB204_63:
 	ldbu r5, r3+0
 	addi r5, r5, -58
 	andi r5, r5, 255
 	addi r6, r0, 245
-	bgtu r5, r6, .LBB201_67
-.LBB201_64:
-	blt r12, r0, .LBB201_66
-.LBB201_65:
-	bgeu r1, r12, .LBB201_76
-.LBB201_66:
+	bgtu r5, r6, .LBB204_67
+.LBB204_64:
+	blt r12, r0, .LBB204_66
+.LBB204_65:
+	bgeu r1, r12, .LBB204_76
+.LBB204_66:
 	ldbu r5, r3+0
-	bne r5, r19, .LBB201_76
-.LBB201_67:
-	blt r12, r0, .LBB201_69
-.LBB201_68:
-	bgeu r1, r12, .LBB201_70
-.LBB201_69:
+	bne r5, r19, .LBB204_76
+.LBB204_67:
+	blt r12, r0, .LBB204_69
+.LBB204_68:
+	bgeu r1, r12, .LBB204_70
+.LBB204_69:
 	ldbu r5, r3+0
-	beq r5, r19, .LBB201_60
-.LBB201_70:
-	bge r22, fp, .LBB201_86
-.LBB201_71:
-	blt r12, r0, .LBB201_73
-.LBB201_72:
+	beq r5, r19, .LBB204_60
+.LBB204_70:
+	bge r22, fp, .LBB204_86
+.LBB204_71:
+	blt r12, r0, .LBB204_73
+.LBB204_72:
 	add r5, r0, r0
-	bgeu r1, r12, .LBB201_74
-.LBB201_73:
+	bgeu r1, r12, .LBB204_74
+.LBB204_73:
 	ldbu r5, r3+0
-.LBB201_74:
-	blt r12, r0, .LBB201_58
-.LBB201_75:
+.LBB204_74:
+	blt r12, r0, .LBB204_58
+.LBB204_75:
 	add r6, r0, r0
-	bgeu r1, r12, .LBB201_59
-	jal r0, .LBB201_58
-.LBB201_76:
-	blt r12, r0, .LBB201_78
-.LBB201_77:
-	bgeu r1, r12, .LBB201_79
-.LBB201_78:
+	bgeu r1, r12, .LBB204_59
+	jal r0, .LBB204_58
+.LBB204_76:
+	blt r12, r0, .LBB204_78
+.LBB204_77:
+	bgeu r1, r12, .LBB204_79
+.LBB204_78:
 	ldbu r5, r3+0
 	addi r6, r0, 72
-	beq r5, r6, .LBB201_82
-.LBB201_79:
+	beq r5, r6, .LBB204_82
+.LBB204_79:
 	addi r5, r0, 5
-	blt r12, r0, .LBB201_81
-.LBB201_80:
-	bgeu r1, r12, .LBB201_85
-.LBB201_81:
+	blt r12, r0, .LBB204_81
+.LBB204_80:
+	bgeu r1, r12, .LBB204_85
+.LBB204_81:
 	ldbu r6, r3+0
 	addi r7, r0, 104
-	bne r6, r7, .LBB201_85
-.LBB201_82:
-	beq r4, r0, .LBB201_89
-.LBB201_83:
+	bne r6, r7, .LBB204_85
+.LBB204_82:
+	beq r4, r0, .LBB204_89
+.LBB204_83:
 	add r5, r4, r22
 	addi r6, r21, -2
-	blt r5, r6, .LBB201_90
-.LBB201_84:
+	blt r5, r6, .LBB204_90
+.LBB204_84:
 	lui r3, %hi(.L.str.73)
 	addi r3, r3, %lo(.L.str.73)
 	stw r14+%lo(fio_fmt_why), r3
@@ -19986,10 +20172,10 @@ fio_fmt_use:                            # @fio_fmt_use
 	ldw r3, r3+0
 	add r20, r1, r0
 	jalr r0, r3, 0
-.LBB201_85:
+.LBB204_85:
 	add r20, r1, r0
-	jal r0, .LBB201_56
-.LBB201_86:
+	jal r0, .LBB204_56
+.LBB204_86:
 	lui r3, %hi(.L.str.73)
 	addi r3, r3, %lo(.L.str.73)
 	stw r14+%lo(fio_fmt_why), r3
@@ -20000,13 +20186,13 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r20, r1, r0
 	add r22, fp, r0
 	jalr r0, r3, 0
-.LBB201_87:
-	beq r3, r4, .LBB201_48
-.LBB201_88:
+.LBB204_87:
+	beq r3, r4, .LBB204_48
+.LBB204_88:
 	addi r1, r0, 46
 	seq r1, r8, r1
-	jal r0, .LBB201_48
-.LBB201_89:
+	jal r0, .LBB204_48
+.LBB204_89:
 	lui r3, %hi(.L.str.74)
 	addi r3, r3, %lo(.L.str.74)
 	stw r14+%lo(fio_fmt_why), r3
@@ -20016,49 +20202,49 @@ fio_fmt_use:                            # @fio_fmt_use
 	ldw r3, r3+0
 	add r20, r1, r0
 	jalr r0, r3, 0
-.LBB201_90:
-	blt r12, r0, .LBB201_92
-.LBB201_91:
+.LBB204_90:
+	blt r12, r0, .LBB204_92
+.LBB204_91:
 	add r5, r0, r0
-	bgeu r1, r12, .LBB201_93
-.LBB201_92:
+	bgeu r1, r12, .LBB204_93
+.LBB204_92:
 	ldbu r5, r3+0
-.LBB201_93:
+.LBB204_93:
 	add r6, r22, r15
 	stb r6+0, r5
 	addi r22, r22, 1
 	addi r5, r0, 1
-	blt r4, r5, .LBB201_103
-.LBB201_94:
+	blt r4, r5, .LBB204_103
+.LBB204_94:
 	addi r6, r4, 1
 	add r4, r0, r0
-	jal r0, .LBB201_97
-.LBB201_95:
+	jal r0, .LBB204_97
+.LBB204_95:
 	ldbu r8, r7+1
-.LBB201_96:
+.LBB204_96:
 	add r7, r22, r4
 	add r7, r7, r15
 	stb r7+0, r8
 	addi r6, r6, -1
 	addi r4, r4, 1
-	ble r6, r5, .LBB201_104
-.LBB201_97:
+	ble r6, r5, .LBB204_104
+.LBB204_97:
 	add r7, r1, r4
 	addi r20, r7, 1
-	blt r12, r0, .LBB201_99
-.LBB201_98:
-	bgeu r20, r12, .LBB201_102
-.LBB201_99:
+	blt r12, r0, .LBB204_99
+.LBB204_98:
+	bgeu r20, r12, .LBB204_102
+.LBB204_99:
 	add r7, r3, r4
 	ldbu r8, r7+1
-	beq r8, r0, .LBB201_102
-.LBB201_100:
-	blt r12, r0, .LBB201_95
-.LBB201_101:
+	beq r8, r0, .LBB204_102
+.LBB204_100:
+	blt r12, r0, .LBB204_95
+.LBB204_101:
 	add r8, r0, r0
-	bgeu r20, r12, .LBB201_96
-	jal r0, .LBB201_95
-.LBB201_102:
+	bgeu r20, r12, .LBB204_96
+	jal r0, .LBB204_95
+.LBB204_102:
 	lui r1, %hi(.L.str.75)
 	addi r1, r1, %lo(.L.str.75)
 	stw r14+%lo(fio_fmt_why), r1
@@ -20068,21 +20254,21 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r1, r18, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB201_103:
+.LBB204_103:
 	addi r20, r1, 1
-	jal r0, .LBB201_105
-.LBB201_104:
+	jal r0, .LBB204_105
+.LBB204_104:
 	add r1, r1, r4
 	addi r20, r1, 1
 	add r22, r22, r4
-.LBB201_105:
+.LBB204_105:
 	stw r10+%lo(fio_ftext), r22
 	addi r1, r0, 5
 	slli r1, r1, 2
 	add r1, r18, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB201_106:
+.LBB204_106:
 	add r1, r22, r15
 	stb r1+0, r0
 	addi r13, r0, 1
@@ -20099,8 +20285,8 @@ fio_fmt_use:                            # @fio_fmt_use
 	stw sp+12, r1
 	addi r25, r0, 80
 	addi r26, r0, 50
-	lui r27, %hi(.LJTI201_4)
-	addi r27, r27, %lo(.LJTI201_4)
+	lui r27, %hi(.LJTI204_4)
+	addi r27, r27, %lo(.LJTI204_4)
 	addi r1, r0, -4
 	stw sp+20, r1
 	addi fp, r0, 68
@@ -20110,55 +20296,55 @@ fio_fmt_use:                            # @fio_fmt_use
 	stw sp+32, r1
 	addi r1, r0, 78
 	stw sp+28, r1
-	jal r0, .LBB201_108
-.LBB201_107:
+	jal r0, .LBB204_108
+.LBB204_107:
 	addi r13, r28, 2
-.LBB201_108:
+.LBB204_108:
 	ldw r24, sp+24
-	jal r0, .LBB201_110
-.LBB201_109:
+	jal r0, .LBB204_110
+.LBB204_109:
 	addi r13, r13, 1
-.LBB201_110:
+.LBB204_110:
 	add r1, r13, r15
 	ldbu r1, r1+0
-	bgtu r1, r18, .LBB201_122
-.LBB201_111:
+	bgtu r1, r18, .LBB204_122
+.LBB204_111:
 	slli r3, r1, 2
-	lui r4, %hi(.LJTI201_2)
-	addi r4, r4, %lo(.LJTI201_2)
+	lui r4, %hi(.LJTI204_2)
+	addi r4, r4, %lo(.LJTI204_2)
 	add r3, r4, r3
 	ldw r3, r3+0
 	jalr r0, r3, 0
-.LBB201_112:
+.LBB204_112:
 	addi r28, r13, 1
 	add r1, r13, r17
 	ldb r1, r1+0
 	addi r3, r1, -58
-	bgeu r3, r19, .LBB201_118
-.LBB201_113:
+	bgeu r3, r19, .LBB204_118
+.LBB204_113:
 	addi r16, r0, -1
-	jal r0, .LBB201_120
-.LBB201_114:
+	jal r0, .LBB204_120
+.LBB204_114:
 	addi r13, r13, 1
-.LBB201_115:
+.LBB204_115:
 	add r1, r13, r0
 	add r3, r13, r15
 	ldbu r4, r3+0
 	addi r13, r13, 1
 	addi r3, r0, 39
-	bne r4, r3, .LBB201_115
-.LBB201_116:
+	bne r4, r3, .LBB204_115
+.LBB204_116:
 	add r4, r13, r15
 	ldbu r4, r4+0
-	bne r4, r3, .LBB201_110
-.LBB201_117:
+	bne r4, r3, .LBB204_110
+.LBB204_117:
 	addi r13, r1, 2
-	jal r0, .LBB201_115
-.LBB201_118:
+	jal r0, .LBB204_115
+.LBB204_118:
 	add r16, r0, r0
 	addi r1, r1, -48
-	bgtu r1, r20, .LBB201_120
-.LBB201_119:
+	bgtu r1, r20, .LBB204_120
+.LBB204_119:
 	add r3, r28, r0
 	mul r4, r16, r21
 	add r16, r4, r1
@@ -20166,37 +20352,37 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r1, r3, r17
 	ldb r1, r1+0
 	addi r1, r1, -48
-	bltu r1, r21, .LBB201_119
-.LBB201_120:
+	bltu r1, r21, .LBB204_119
+.LBB204_120:
 	lui r13, %hi(.L.str.77)
 	addi r13, r13, %lo(.L.str.77)
-	blt r16, r0, .LBB201_203
-.LBB201_121:
+	blt r16, r0, .LBB204_203
+.LBB204_121:
 	add r1, r28, r15
 	ldbu r3, r1+0
 	jal r31, toupper
-	beq r1, r25, .LBB201_128
-	jal r0, .LBB201_203
-.LBB201_122:
+	beq r1, r25, .LBB204_128
+	jal r0, .LBB204_203
+.LBB204_122:
 	slli r1, r1, 24
 	srai r1, r1, 24
 	addi r3, r1, -58
-	bgeu r3, r19, .LBB201_124
-.LBB201_123:
+	bgeu r3, r19, .LBB204_124
+.LBB204_123:
 	add r28, r13, r0
 	add r16, r24, r0
-	jal r0, .LBB201_128
-.LBB201_124:
+	jal r0, .LBB204_128
+.LBB204_124:
 	addi r1, r1, -48
-	bleu r1, r20, .LBB201_126
-.LBB201_125:
+	bleu r1, r20, .LBB204_126
+.LBB204_125:
 	add r28, r13, r0
 	add r16, r0, r0
-	jal r0, .LBB201_128
-.LBB201_126:
+	jal r0, .LBB204_128
+.LBB204_126:
 	add r16, r0, r0
 	add r28, r13, r0
-.LBB201_127:
+.LBB204_127:
 	add r3, r28, r0
 	mul r4, r16, r21
 	add r16, r4, r1
@@ -20204,152 +20390,152 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r1, r3, r17
 	ldb r1, r1+0
 	addi r1, r1, -48
-	bltu r1, r21, .LBB201_127
-.LBB201_128:
+	bltu r1, r21, .LBB204_127
+.LBB204_128:
 	add r13, r28, r15
 	ldbu r3, r13+0
 	jal r31, toupper
-	bne r1, r23, .LBB201_131
-.LBB201_129:
-	blt r16, r0, .LBB201_202
-.LBB201_130:
+	bne r1, r23, .LBB204_131
+.LBB204_129:
+	blt r16, r0, .LBB204_202
+.LBB204_130:
 	add r1, r28, r16
 	addi r13, r1, 1
-	jal r0, .LBB201_110
-.LBB201_131:
-	bne r16, r0, .LBB201_133
-.LBB201_132:
-	bne r1, r25, .LBB201_201
-.LBB201_133:
-	blt r16, r0, .LBB201_137
-.LBB201_134:
+	jal r0, .LBB204_110
+.LBB204_131:
+	bne r16, r0, .LBB204_133
+.LBB204_132:
+	bne r1, r25, .LBB204_201
+.LBB204_133:
+	blt r16, r0, .LBB204_137
+.LBB204_134:
 	addi r3, r1, -40
-	bgtu r3, r26, .LBB201_157
-.LBB201_135:
+	bgtu r3, r26, .LBB204_157
+.LBB204_135:
 	slli r3, r3, 2
 	add r3, r27, r3
 	ldw r3, r3+0
 	jalr r0, r3, 0
-.LBB201_136:
+.LBB204_136:
 	addi r13, r28, 1
-	jal r0, .LBB201_110
-.LBB201_137:
+	jal r0, .LBB204_110
+.LBB204_137:
 	addi r3, r1, -65
 	addi r4, r0, 25
-	bgtu r3, r4, .LBB201_157
-.LBB201_138:
+	bgtu r3, r4, .LBB204_157
+.LBB204_138:
 	slli r3, r3, 2
-	lui r4, %hi(.LJTI201_3)
-	addi r4, r4, %lo(.LJTI201_3)
+	lui r4, %hi(.LJTI204_3)
+	addi r4, r4, %lo(.LJTI204_3)
 	add r3, r4, r3
 	ldw r3, r3+0
 	jalr r0, r3, 0
-.LBB201_139:
+.LBB204_139:
 	addi r13, r28, 1
 	add r3, r28, r17
 	ldb r3, r3+0
 	addi r3, r3, -58
-	bltu r3, r19, .LBB201_141
-.LBB201_140:
+	bltu r3, r19, .LBB204_141
+.LBB204_140:
 	add r3, r13, r0
 	addi r13, r13, 1
 	add r3, r3, r17
 	ldb r3, r3+0
 	addi r3, r3, -58
 	addi r4, r0, -11
-	bgtu r3, r4, .LBB201_140
-.LBB201_141:
+	bgtu r3, r4, .LBB204_140
+.LBB204_141:
 	addi r3, r0, 65
-	beq r1, r3, .LBB201_110
-.LBB201_142:
+	beq r1, r3, .LBB204_110
+.LBB204_142:
 	add r1, r13, r15
 	ldbu r1, r1+0
 	addi r3, r0, 46
-	bne r1, r3, .LBB201_110
-.LBB201_143:
+	bne r1, r3, .LBB204_110
+.LBB204_143:
 	addi r1, r13, 1
 	add r3, r13, r17
 	ldb r3, r3+0
 	addi r3, r3, -58
 	add r13, r1, r0
-	bltu r3, r19, .LBB201_110
-.LBB201_144:
+	bltu r3, r19, .LBB204_110
+.LBB204_144:
 	add r13, r1, r0
-.LBB201_145:
+.LBB204_145:
 	add r1, r13, r0
 	addi r13, r13, 1
 	add r1, r1, r17
 	ldb r1, r1+0
 	addi r1, r1, -58
-	bgeu r1, r19, .LBB201_145
-	jal r0, .LBB201_110
-.LBB201_146:
+	bgeu r1, r19, .LBB204_145
+	jal r0, .LBB204_110
+.LBB204_146:
 	addi r13, r28, 1
-	jal r0, .LBB201_110
-.LBB201_147:
+	jal r0, .LBB204_110
+.LBB204_147:
 	add r1, r28, r17
 	ldbu r3, r1+0
 	jal r31, toupper
 	ldw r3, sp+32
-	beq r1, r3, .LBB201_149
-.LBB201_148:
+	beq r1, r3, .LBB204_149
+.LBB204_148:
 	addi r13, r28, 1
-	bne r1, r25, .LBB201_110
-.LBB201_149:
+	bne r1, r25, .LBB204_110
+.LBB204_149:
 	addi r13, r28, 2
-	jal r0, .LBB201_110
-.LBB201_150:
+	jal r0, .LBB204_110
+.LBB204_150:
 	add r1, r28, r17
 	ldbu r3, r1+0
 	jal r31, toupper
 	addi r3, r0, 82
-	beq r1, r3, .LBB201_152
-.LBB201_151:
+	beq r1, r3, .LBB204_152
+.LBB204_151:
 	addi r3, r0, 76
-	bne r1, r3, .LBB201_168
-.LBB201_152:
+	bne r1, r3, .LBB204_168
+.LBB204_152:
 	addi r13, r28, 2
-	jal r0, .LBB201_169
-.LBB201_153:
+	jal r0, .LBB204_169
+.LBB204_153:
 	add r24, r1, r0
 	add r22, r28, r17
 	ldbu r3, r22+0
 	jal r31, toupper
 	ldw r3, sp+28
-	beq r1, r3, .LBB201_107
-.LBB201_154:
+	beq r1, r3, .LBB204_107
+.LBB204_154:
 	ldbu r3, r22+0
 	jal r31, toupper
 	addi r3, r0, 90
-	beq r1, r3, .LBB201_107
-.LBB201_155:
+	beq r1, r3, .LBB204_107
+.LBB204_155:
 	add r1, r24, r0
 	addi r3, r24, -65
 	addi r4, r0, 25
 	ldw r24, sp+24
-	bgtu r3, r4, .LBB201_157
-.LBB201_156:
+	bgtu r3, r4, .LBB204_157
+.LBB204_156:
 	addi r4, r0, 1
 	sll r3, r4, r3
 	lui r4, 8196
 	addi r4, r4, 3
 	and r3, r3, r4
-	bne r3, r0, .LBB201_139
-.LBB201_157:
+	bne r3, r0, .LBB204_139
+.LBB204_157:
 	ldw r3, sp+20
 	and r3, r1, r3
-	beq r3, fp, .LBB201_160
-.LBB201_158:
+	beq r3, fp, .LBB204_160
+.LBB204_158:
 	addi r3, r0, 76
-	beq r1, r3, .LBB201_160
-.LBB201_159:
+	beq r1, r3, .LBB204_160
+.LBB204_159:
 	addi r3, r0, 73
-	bne r1, r3, .LBB201_220
-.LBB201_160:
+	bne r1, r3, .LBB204_220
+.LBB204_160:
 	addi r16, r28, 1
 	ldw r3, sp+36
-	bne r1, r3, .LBB201_164
-.LBB201_161:
+	bne r1, r3, .LBB204_164
+.LBB204_161:
 	add r22, r16, r15
 	ldbu r3, r22+0
 	add r13, r1, r0
@@ -20357,46 +20543,46 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r3, r1, r0
 	add r1, r13, r0
 	ldw r4, sp+32
-	beq r3, r4, .LBB201_163
-.LBB201_162:
+	beq r3, r4, .LBB204_163
+.LBB204_162:
 	ldbu r3, r22+0
 	jal r31, toupper
 	add r3, r1, r0
 	add r1, r13, r0
 	ldw r4, sp+28
-	bne r3, r4, .LBB201_164
-.LBB201_163:
+	bne r3, r4, .LBB204_164
+.LBB204_163:
 	addi r16, r28, 2
-.LBB201_164:
+.LBB204_164:
 	add r3, r16, r15
 	ldb r3, r3+0
 	addi r5, r3, -58
 	addi r4, r0, -1
-	bgeu r5, r19, .LBB201_166
-.LBB201_165:
+	bgeu r5, r19, .LBB204_166
+.LBB204_165:
 	add r3, r4, r0
-	jal r0, .LBB201_176
-.LBB201_166:
+	jal r0, .LBB204_176
+.LBB204_166:
 	addi r5, r3, -48
-	bleu r5, r20, .LBB201_174
-.LBB201_167:
+	bleu r5, r20, .LBB204_174
+.LBB204_167:
 	add r3, r0, r0
-	jal r0, .LBB201_176
-.LBB201_168:
+	jal r0, .LBB204_176
+.LBB204_168:
 	addi r13, r28, 1
-.LBB201_169:
+.LBB204_169:
 	add r1, r13, r15
 	ldb r1, r1+0
 	addi r3, r1, -58
-	bgeu r3, r19, .LBB201_171
-.LBB201_170:
+	bgeu r3, r19, .LBB204_171
+.LBB204_170:
 	addi r1, r0, 1
-	beq r1, r0, .LBB201_110
-	jal r0, .LBB201_217
-.LBB201_171:
+	beq r1, r0, .LBB204_110
+	jal r0, .LBB204_217
+.LBB204_171:
 	addi r3, r1, -48
 	add r1, r0, r0
-.LBB201_172:
+.LBB204_172:
 	add r4, r13, r0
 	mul r1, r1, r21
 	add r1, r1, r3
@@ -20404,15 +20590,15 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r3, r4, r17
 	ldb r3, r3+0
 	addi r3, r3, -48
-	bltu r3, r21, .LBB201_172
-.LBB201_173:
+	bltu r3, r21, .LBB204_172
+.LBB204_173:
 	addi r3, r0, 1
 	slt r1, r1, r3
-	beq r1, r0, .LBB201_110
-	jal r0, .LBB201_217
-.LBB201_174:
+	beq r1, r0, .LBB204_110
+	jal r0, .LBB204_217
+.LBB204_174:
 	add r3, r0, r0
-.LBB201_175:
+.LBB204_175:
 	add r6, r16, r0
 	mul r3, r3, r21
 	add r3, r3, r5
@@ -20420,35 +20606,35 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r5, r6, r17
 	ldb r5, r5+0
 	addi r5, r5, -48
-	bltu r5, r21, .LBB201_175
-.LBB201_176:
-	ble r3, r4, .LBB201_215
-.LBB201_177:
+	bltu r5, r21, .LBB204_175
+.LBB204_176:
+	ble r3, r4, .LBB204_215
+.LBB204_177:
 	add r4, r16, r15
 	ldbu r4, r4+0
 	addi r5, r0, 46
-	bne r4, r5, .LBB201_180
-.LBB201_178:
+	bne r4, r5, .LBB204_180
+.LBB204_178:
 	addi r13, r16, 1
 	add r4, r16, r17
 	ldb r4, r4+0
 	addi r5, r4, -58
-	bgeu r5, r19, .LBB201_181
-.LBB201_179:
+	bgeu r5, r19, .LBB204_181
+.LBB204_179:
 	addi r4, r0, -1
-	jal r0, .LBB201_185
-.LBB201_180:
+	jal r0, .LBB204_185
+.LBB204_180:
 	add r13, r16, r0
-	jal r0, .LBB201_189
-.LBB201_181:
+	jal r0, .LBB204_189
+.LBB204_181:
 	addi r5, r4, -48
-	bleu r5, r20, .LBB201_183
-.LBB201_182:
+	bleu r5, r20, .LBB204_183
+.LBB204_182:
 	add r4, r0, r0
-	jal r0, .LBB201_185
-.LBB201_183:
+	jal r0, .LBB204_185
+.LBB204_183:
 	add r4, r0, r0
-.LBB201_184:
+.LBB204_184:
 	add r6, r13, r0
 	mul r4, r4, r21
 	add r4, r4, r5
@@ -20456,50 +20642,50 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r5, r6, r17
 	ldb r5, r5+0
 	addi r5, r5, -48
-	bltu r5, r21, .LBB201_184
-.LBB201_185:
-	blt r4, r0, .LBB201_219
-.LBB201_186:
+	bltu r5, r21, .LBB204_184
+.LBB204_185:
+	blt r4, r0, .LBB204_219
+.LBB204_186:
 	addi r5, r0, 73
-	bne r1, r5, .LBB201_189
-.LBB201_187:
-	beq r3, r0, .LBB201_189
-.LBB201_188:
-	bgt r4, r3, .LBB201_218
-.LBB201_189:
+	bne r1, r5, .LBB204_189
+.LBB204_187:
+	beq r3, r0, .LBB204_189
+.LBB204_188:
+	bgt r4, r3, .LBB204_218
+.LBB204_189:
 	addi r3, r0, 71
-	beq r1, r3, .LBB201_191
-.LBB201_190:
+	beq r1, r3, .LBB204_191
+.LBB204_190:
 	andi r1, r1, 78
-	bne r1, fp, .LBB201_110
-.LBB201_191:
+	bne r1, fp, .LBB204_110
+.LBB204_191:
 	add r1, r13, r15
 	ldbu r3, r1+0
 	jal r31, toupper
 	ldw r3, sp+36
-	bne r1, r3, .LBB201_110
-.LBB201_192:
+	bne r1, r3, .LBB204_110
+.LBB204_192:
 	addi r1, r13, 1
 	add r3, r13, r17
 	ldb r3, r3+0
 	addi r4, r3, -58
-	bgeu r4, r19, .LBB201_194
-.LBB201_193:
+	bgeu r4, r19, .LBB204_194
+.LBB204_193:
 	addi r3, r0, 1
 	add r13, r1, r0
-	beq r3, r0, .LBB201_110
-	jal r0, .LBB201_199
-.LBB201_194:
+	beq r3, r0, .LBB204_110
+	jal r0, .LBB204_199
+.LBB204_194:
 	addi r3, r3, -48
-	bleu r3, r20, .LBB201_196
-.LBB201_195:
+	bleu r3, r20, .LBB204_196
+.LBB204_195:
 	add r13, r1, r0
 	add r3, r0, r0
-	beq r3, r0, .LBB201_110
-	jal r0, .LBB201_199
-.LBB201_196:
+	beq r3, r0, .LBB204_110
+	jal r0, .LBB204_199
+.LBB204_196:
 	add r4, r0, r0
-.LBB201_197:
+.LBB204_197:
 	add r5, r1, r0
 	mul r1, r4, r21
 	add r4, r1, r3
@@ -20507,16 +20693,16 @@ fio_fmt_use:                            # @fio_fmt_use
 	add r3, r5, r17
 	ldb r3, r3+0
 	addi r3, r3, -48
-	bltu r3, r21, .LBB201_197
-.LBB201_198:
+	bltu r3, r21, .LBB204_197
+.LBB204_198:
 	srli r3, r4, 31
 	add r13, r1, r0
-	beq r3, r0, .LBB201_110
-.LBB201_199:
+	beq r3, r0, .LBB204_110
+.LBB204_199:
 	lui r13, %hi(.L.str.84)
 	addi r13, r13, %lo(.L.str.84)
-	jal r0, .LBB201_203
-.LBB201_200:
+	jal r0, .LBB204_203
+.LBB204_200:
 	lui r1, %hi(fio_fmt)
 	stw r1+%lo(fio_fmt), r15
 	add r1, r0, r0
@@ -20542,300 +20728,300 @@ fio_fmt_use:                            # @fio_fmt_use
 	ldw fp, sp+4
 	addi sp, sp, 112
 	jalr r0, r31, 0
-.LBB201_201:
+.LBB204_201:
 	ldw r13, sp+12
-	jal r0, .LBB201_203
-.LBB201_202:
+	jal r0, .LBB204_203
+.LBB204_202:
 	ldw r13, sp+16
-.LBB201_203:
+.LBB204_203:
 	stw r14+%lo(fio_fmt_why), r13
-.LBB201_204:
+.LBB204_204:
 	addi r1, r0, 79
 	addi r3, r0, 40
 	addi r4, r0, 41
 	add r6, r0, r0
 	add r5, r0, r0
-	jal r0, .LBB201_206
-.LBB201_205:
+	jal r0, .LBB204_206
+.LBB204_205:
 	addi r6, r6, 1
-.LBB201_206:
-	blt r12, r0, .LBB201_208
-.LBB201_207:
+.LBB204_206:
+	blt r12, r0, .LBB204_208
+.LBB204_207:
 	add r7, r0, r0
-	bgeu r6, r12, .LBB201_209
-.LBB201_208:
+	bgeu r6, r12, .LBB204_209
+.LBB204_208:
 	add r7, r11, r6
 	ldbu r7, r7+0
-.LBB201_209:
+.LBB204_209:
 	andi r7, r7, 255
-	beq r7, r0, .LBB201_214
-.LBB201_210:
-	bgtu r6, r1, .LBB201_214
-.LBB201_211:
+	beq r7, r0, .LBB204_214
+.LBB204_210:
+	bgtu r6, r1, .LBB204_214
+.LBB204_211:
 	seq r8, r7, r3
 	add r5, r5, r8
-	bne r7, r4, .LBB201_205
-.LBB201_212:
+	bne r7, r4, .LBB204_205
+.LBB204_212:
 	addi r5, r5, -1
-	bne r5, r0, .LBB201_205
-.LBB201_213:
+	bne r5, r0, .LBB204_205
+.LBB204_213:
 	addi r6, r6, 1
-.LBB201_214:
+.LBB204_214:
 	ldw r5, r14+%lo(fio_fmt_why)
 	lui r4, %hi(.L.str.88)
 	addi r4, r4, %lo(.L.str.88)
 	addi r3, r0, 2
 	add r7, r11, r0
 	jal r31, fio_die
-.LBB201_215:
+.LBB204_215:
 	lui r13, %hi(fio_fmt_check.why)
 	addi r13, r13, %lo(fio_fmt_check.why)
 	lui r4, %hi(.L.str.81)
 	addi r4, r4, %lo(.L.str.81)
 	add r3, r13, r0
 	add r5, r1, r0
-.LBB201_216:
+.LBB204_216:
 	jal r31, sprintf
-	jal r0, .LBB201_203
-.LBB201_217:
+	jal r0, .LBB204_203
+.LBB204_217:
 	lui r13, %hi(.L.str.80)
 	addi r13, r13, %lo(.L.str.80)
-	jal r0, .LBB201_203
-.LBB201_218:
+	jal r0, .LBB204_203
+.LBB204_218:
 	lui r13, %hi(.L.str.83)
 	addi r13, r13, %lo(.L.str.83)
-	jal r0, .LBB201_203
-.LBB201_219:
+	jal r0, .LBB204_203
+.LBB204_219:
 	lui r13, %hi(.L.str.82)
 	addi r13, r13, %lo(.L.str.82)
-	jal r0, .LBB201_203
-.LBB201_220:
-	blt r16, r0, .LBB201_223
-.LBB201_221:
+	jal r0, .LBB204_203
+.LBB204_220:
+	blt r16, r0, .LBB204_223
+.LBB204_221:
 	addi r1, r1, -41
 	addi r3, r0, 17
-	bgtu r1, r3, .LBB201_224
-.LBB201_222:
+	bgtu r1, r3, .LBB204_224
+.LBB204_222:
 	slli r1, r1, 2
 	lui r3, %hi(.Lswitch.table.fio_fmt_use)
 	addi r3, r3, %lo(.Lswitch.table.fio_fmt_use)
 	add r1, r1, r3
 	ldw r13, r1+0
-	jal r0, .LBB201_203
-.LBB201_223:
+	jal r0, .LBB204_203
+.LBB204_223:
 	ldb r5, r13+0
 	lui r13, %hi(fio_fmt_check.why)
 	addi r13, r13, %lo(fio_fmt_check.why)
 	lui r4, %hi(.L.str.87)
 	addi r4, r4, %lo(.L.str.87)
 	add r3, r13, r0
-	jal r0, .LBB201_216
-.LBB201_224:
+	jal r0, .LBB204_216
+.LBB204_224:
 	lui r13, %hi(.L.str.86)
 	addi r13, r13, %lo(.L.str.86)
-	jal r0, .LBB201_203
-.LBB201_225:
-.Lfunc_end201:
-	.size	fio_fmt_use, .Lfunc_end201-fio_fmt_use
+	jal r0, .LBB204_203
+.LBB204_225:
+.Lfunc_end204:
+	.size	fio_fmt_use, .Lfunc_end204-fio_fmt_use
 	.section	.rodata,"a",@progbits
 	.p2align	2, 0x0
-	.type	.LJTI201_0,@object
-.LJTI201_0:
-	.word	.LBB201_37
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_36
-	.word	.LBB201_38
-	.word	.LBB201_16
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_38
-	.word	.LBB201_16
-	.size	.LJTI201_0, 160
-	.type	.LJTI201_1,@object
-.LJTI201_1:
-	.word	.LBB201_9
-	.word	.LBB201_204
-	.word	.LBB201_225
-	.word	.LBB201_225
-	.word	.LBB201_106
-	.word	.LBB201_9
-	.size	.LJTI201_1, 24
-	.type	.LJTI201_2,@object
-.LJTI201_2:
-	.word	.LBB201_200
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_114
-	.word	.LBB201_109
-	.word	.LBB201_109
-	.word	.LBB201_122
-	.word	.LBB201_112
-	.word	.LBB201_109
-	.word	.LBB201_112
-	.word	.LBB201_122
-	.word	.LBB201_109
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_122
-	.word	.LBB201_109
-	.size	.LJTI201_2, 236
-	.type	.LJTI201_3,@object
-.LJTI201_3:
-	.word	.LBB201_139
-	.word	.LBB201_153
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_139
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_147
-	.word	.LBB201_150
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_146
-	.word	.LBB201_157
-	.word	.LBB201_139
-	.size	.LJTI201_3, 104
-	.type	.LJTI201_4,@object
-.LJTI201_4:
-	.word	.LBB201_136
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_136
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_139
-	.word	.LBB201_153
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_139
-	.word	.LBB201_146
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_147
-	.word	.LBB201_150
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_157
-	.word	.LBB201_146
-	.word	.LBB201_157
-	.word	.LBB201_139
-	.size	.LJTI201_4, 204
+	.type	.LJTI204_0,@object
+.LJTI204_0:
+	.word	.LBB204_37
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_36
+	.word	.LBB204_38
+	.word	.LBB204_16
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_38
+	.word	.LBB204_16
+	.size	.LJTI204_0, 160
+	.type	.LJTI204_1,@object
+.LJTI204_1:
+	.word	.LBB204_9
+	.word	.LBB204_204
+	.word	.LBB204_225
+	.word	.LBB204_225
+	.word	.LBB204_106
+	.word	.LBB204_9
+	.size	.LJTI204_1, 24
+	.type	.LJTI204_2,@object
+.LJTI204_2:
+	.word	.LBB204_200
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_114
+	.word	.LBB204_109
+	.word	.LBB204_109
+	.word	.LBB204_122
+	.word	.LBB204_112
+	.word	.LBB204_109
+	.word	.LBB204_112
+	.word	.LBB204_122
+	.word	.LBB204_109
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_122
+	.word	.LBB204_109
+	.size	.LJTI204_2, 236
+	.type	.LJTI204_3,@object
+.LJTI204_3:
+	.word	.LBB204_139
+	.word	.LBB204_153
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_139
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_147
+	.word	.LBB204_150
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_146
+	.word	.LBB204_157
+	.word	.LBB204_139
+	.size	.LJTI204_3, 104
+	.type	.LJTI204_4,@object
+.LJTI204_4:
+	.word	.LBB204_136
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_136
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_139
+	.word	.LBB204_153
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_139
+	.word	.LBB204_146
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_147
+	.word	.LBB204_150
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_157
+	.word	.LBB204_146
+	.word	.LBB204_157
+	.word	.LBB204_139
+	.size	.LJTI204_4, 204
                                         # -- End function
 	.text
 	.p2align	2                               # -- Begin function fio_rd_setup
@@ -20854,11 +21040,11 @@ fio_rd_setup:                           # @fio_rd_setup
 	stw sp+4, r18
 	lui r11, %hi(fio_unit)
 	ldw r1, r11+%lo(fio_unit)
-	bgt r1, r0, .LBB202_2
-.LBB202_1:
+	bgt r1, r0, .LBB205_2
+.LBB205_1:
 	lui r1, %hi(fio_bz)
 	stw r1+%lo(fio_bz), r0
-.LBB202_2:
+.LBB205_2:
 	lui r1, %hi(fio_l_nulls)
 	stw r1+%lo(fio_l_nulls), r0
 	lui r1, %hi(fio_l_after)
@@ -20897,45 +21083,45 @@ fio_rd_setup:                           # @fio_rd_setup
 	stw r13+%lo(fio_revert), r1
 	lui r1, %hi(fio_since_data)
 	stb r1+%lo(fio_since_data), r0
-	beq r3, r0, .LBB202_4
-.LBB202_3:
+	beq r3, r0, .LBB205_4
+.LBB205_3:
 	jal r31, fio_fmt_use
-	blt r1, r0, .LBB202_22
-.LBB202_4:
+	blt r1, r0, .LBB205_22
+.LBB205_4:
 	ldw r1, r15+%lo(fio_listed)
-	bne r1, r0, .LBB202_10
-.LBB202_5:
+	bne r1, r0, .LBB205_10
+.LBB205_5:
 	ldw r3, r14+%lo(fio_fmt)
 	ldw r1, r12+%lo(fio_pos)
 	addi r4, r0, 32
-.LBB202_6:
+.LBB205_6:
 	add r5, r3, r1
 	ldbu r5, r5+0
-	bne r5, r4, .LBB202_8
-.LBB202_7:
+	bne r5, r4, .LBB205_8
+.LBB205_7:
 	addi r1, r1, 1
 	stw r12+%lo(fio_pos), r1
-	jal r0, .LBB202_6
-.LBB202_8:
+	jal r0, .LBB205_6
+.LBB205_8:
 	addi r3, r0, 40
-	bne r5, r3, .LBB202_10
-.LBB202_9:
+	bne r5, r3, .LBB205_10
+.LBB205_9:
 	addi r1, r1, 1
 	stw r12+%lo(fio_pos), r1
 	stw r13+%lo(fio_revert), r1
-.LBB202_10:
+.LBB205_10:
 	lui r1, %hi(fio_ibuf)
 	ldw r1, r1+%lo(fio_ibuf)
-	beq r1, r0, .LBB202_13
-.LBB202_11:
+	beq r1, r0, .LBB205_13
+.LBB205_11:
 	jal r31, fio_getrec
-	beq r1, r0, .LBB202_22
-.LBB202_12:
+	beq r1, r0, .LBB205_22
+.LBB205_12:
 	lui r4, %hi(.L.str.89)
 	addi r4, r4, %lo(.L.str.89)
 	addi r3, r0, 1
 	jal r31, fio_die
-.LBB202_13:
+.LBB205_13:
 	ldw r1, r11+%lo(fio_unit)
 	addi r3, r1, -1
 	addi r4, r0, 99
@@ -20947,8 +21133,8 @@ fio_rd_setup:                           # @fio_rd_setup
 	addi r1, r1, %lo(fio_pend)
 	add r14, r15, r1
 	ldw r1, r14+0
-	beq r1, r0, .LBB202_11
-.LBB202_14:
+	beq r1, r0, .LBB205_11
+.LBB205_14:
 	lui r1, %hi(fio_plen)
 	addi r1, r1, %lo(fio_plen)
 	add r16, r15, r1
@@ -20956,24 +21142,24 @@ fio_rd_setup:                           # @fio_rd_setup
 	lui r17, %hi(fio_reccap)
 	ldw r11, r17+%lo(fio_reccap)
 	lui r18, %hi(fio_rec)
-	blt r1, r11, .LBB202_21
-.LBB202_15:
+	blt r1, r11, .LBB205_21
+.LBB205_15:
 	addi r12, r1, 1
 	lui r3, 262144
 	addi r3, r3, -1
-.LBB202_16:
+.LBB205_16:
 	sgt r4, r11, r3
 	slli r5, r11, 1
 	xor r6, r12, r5
 	sub r4, r0, r4
 	and r4, r6, r4
 	xor r11, r5, r4
-	ble r11, r1, .LBB202_16
-.LBB202_17:
+	ble r11, r1, .LBB205_16
+.LBB205_17:
 	add r3, r11, r0
 	jal r31, malloc
-	beq r1, r0, .LBB202_23
-.LBB202_18:
+	beq r1, r0, .LBB205_23
+.LBB205_18:
 	add r13, r1, r0
 	ldw r4, r18+%lo(fio_rec)
 	ldw r5, r17+%lo(fio_reccap)
@@ -20982,13 +21168,13 @@ fio_rd_setup:                           # @fio_rd_setup
 	ldw r3, r18+%lo(fio_rec)
 	lui r1, %hi(fio_rec0)
 	addi r1, r1, %lo(fio_rec0)
-	beq r3, r1, .LBB202_20
-.LBB202_19:
+	beq r3, r1, .LBB205_20
+.LBB205_19:
 	jal r31, free
-.LBB202_20:
+.LBB205_20:
 	stw r18+%lo(fio_rec), r13
 	stw r17+%lo(fio_reccap), r11
-.LBB202_21:
+.LBB205_21:
 	ldw r3, r18+%lo(fio_rec)
 	lui r1, %hi(fio_psave)
 	addi r1, r1, %lo(fio_psave)
@@ -21006,7 +21192,7 @@ fio_rd_setup:                           # @fio_rd_setup
 	lui r3, %hi(fio_rpos)
 	stw r3+%lo(fio_rpos), r1
 	stw r14+0, r0
-.LBB202_22:
+.LBB205_22:
 	ldw r18, sp+4
 	ldw r17, sp+8
 	ldw r16, sp+12
@@ -21018,14 +21204,14 @@ fio_rd_setup:                           # @fio_rd_setup
 	ldw lr, sp+0
 	addi sp, sp, 36
 	jalr r0, r31, 0
-.LBB202_23:
+.LBB205_23:
 	lui r4, %hi(.L.str.90)
 	addi r4, r4, %lo(.L.str.90)
 	addi r3, r0, 2
 	add r5, r12, r0
 	jal r31, fio_die
-.Lfunc_end202:
-	.size	fio_rd_setup, .Lfunc_end202-fio_rd_setup
+.Lfunc_end205:
+	.size	fio_rd_setup, .Lfunc_end205-fio_rd_setup
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_getrec
 	.type	fio_getrec,@function
@@ -21049,37 +21235,37 @@ fio_getrec:                             # @fio_getrec
 	stw sp+4, r24
 	lui r15, %hi(fio_ibuf)
 	ldw r1, r15+%lo(fio_ibuf)
-	beq r1, r0, .LBB203_10
-.LBB203_1:
+	beq r1, r0, .LBB206_10
+.LBB206_1:
 	lui r14, %hi(fio_irec)
 	ldw r1, r14+%lo(fio_irec)
 	lui r3, %hi(fio_inrec)
 	ldw r3, r3+%lo(fio_inrec)
-	bge r1, r3, .LBB203_49
-.LBB203_2:
+	bge r1, r3, .LBB206_49
+.LBB206_2:
 	lui r16, %hi(fio_ilen)
 	ldw r1, r16+%lo(fio_ilen)
 	lui r17, %hi(fio_reccap)
 	ldw r11, r17+%lo(fio_reccap)
 	lui r18, %hi(fio_rec)
-	blt r1, r11, .LBB203_9
-.LBB203_3:
+	blt r1, r11, .LBB206_9
+.LBB206_3:
 	addi r12, r1, 1
 	lui r3, 262144
 	addi r3, r3, -1
-.LBB203_4:
+.LBB206_4:
 	sgt r4, r11, r3
 	slli r5, r11, 1
 	xor r6, r12, r5
 	sub r4, r0, r4
 	and r4, r6, r4
 	xor r11, r5, r4
-	ble r11, r1, .LBB203_4
-.LBB203_5:
+	ble r11, r1, .LBB206_4
+.LBB206_5:
 	add r3, r11, r0
 	jal r31, malloc
-	beq r1, r0, .LBB203_53
-.LBB203_6:
+	beq r1, r0, .LBB206_53
+.LBB206_6:
 	add r13, r1, r0
 	ldw r4, r18+%lo(fio_rec)
 	ldw r5, r17+%lo(fio_reccap)
@@ -21088,13 +21274,13 @@ fio_getrec:                             # @fio_getrec
 	ldw r3, r18+%lo(fio_rec)
 	lui r1, %hi(fio_rec0)
 	addi r1, r1, %lo(fio_rec0)
-	beq r3, r1, .LBB203_8
-.LBB203_7:
+	beq r3, r1, .LBB206_8
+.LBB206_7:
 	jal r31, free
-.LBB203_8:
+.LBB206_8:
 	stw r18+%lo(fio_rec), r13
 	stw r17+%lo(fio_reccap), r11
-.LBB203_9:
+.LBB206_9:
 	ldw r3, r18+%lo(fio_rec)
 	ldw r1, r15+%lo(fio_ibuf)
 	ldw r4, r14+%lo(fio_irec)
@@ -21110,67 +21296,67 @@ fio_getrec:                             # @fio_getrec
 	ldw r1, r14+%lo(fio_irec)
 	addi r1, r1, 1
 	stw r14+%lo(fio_irec), r1
-	jal r0, .LBB203_48
-.LBB203_10:
+	jal r0, .LBB206_48
+.LBB206_10:
 	lui r15, %hi(fio_unit)
 	ldw r1, r15+%lo(fio_unit)
 	addi r3, r1, -1
 	addi r16, r0, 98
 	lui r17, %hi(fio_in)
-	bgtu r3, r16, .LBB203_14
-.LBB203_11:
+	bgtu r3, r16, .LBB206_14
+.LBB206_11:
 	slli r1, r1, 2
 	lui r11, %hi(fio_uend)
 	addi r11, r11, %lo(fio_uend)
 	add r1, r1, r11
 	ldw r1, r1+0
-	blt r1, r0, .LBB203_14
-.LBB203_12:
+	blt r1, r0, .LBB206_14
+.LBB206_12:
 	ldw r3, r17+%lo(fio_in)
-	beq r3, r0, .LBB203_14
-.LBB203_13:
+	beq r3, r0, .LBB206_14
+.LBB206_13:
 	jal r31, ftell
 	ldw r3, r15+%lo(fio_unit)
 	slli r3, r3, 2
 	add r4, r3, r11
 	ldw r4, r4+0
-	bge r1, r4, .LBB203_51
-.LBB203_14:
+	bge r1, r4, .LBB206_51
+.LBB206_14:
 	ldw r1, r15+%lo(fio_unit)
 	addi r3, r1, -1
-	bgtu r3, r16, .LBB203_25
-.LBB203_15:
+	bgtu r3, r16, .LBB206_25
+.LBB206_15:
 	slli r1, r1, 2
 	lui r3, %hi(fio_udirect)
 	addi r3, r3, %lo(fio_udirect)
 	add r3, r1, r3
 	ldw r3, r3+0
-	beq r3, r0, .LBB203_25
-.LBB203_16:
+	beq r3, r0, .LBB206_25
+.LBB206_16:
 	lui r3, %hi(fio_urecl)
 	addi r3, r3, %lo(fio_urecl)
 	add r1, r1, r3
 	ldw r11, r1+0
 	lui r15, %hi(fio_reccap)
 	ldw r12, r15+%lo(fio_reccap)
-	blt r11, r12, .LBB203_23
-.LBB203_17:
+	blt r11, r12, .LBB206_23
+.LBB206_17:
 	addi r13, r11, 1
 	lui r1, 262144
 	addi r1, r1, -1
-.LBB203_18:
+.LBB206_18:
 	sgt r3, r12, r1
 	slli r4, r12, 1
 	xor r5, r13, r4
 	sub r3, r0, r3
 	and r3, r5, r3
 	xor r12, r4, r3
-	ble r12, r11, .LBB203_18
-.LBB203_19:
+	ble r12, r11, .LBB206_18
+.LBB206_19:
 	add r3, r12, r0
 	jal r31, malloc
-	beq r1, r0, .LBB203_52
-.LBB203_20:
+	beq r1, r0, .LBB206_52
+.LBB206_20:
 	add r14, r1, r0
 	lui r13, %hi(fio_rec)
 	ldw r4, r13+%lo(fio_rec)
@@ -21180,13 +21366,13 @@ fio_getrec:                             # @fio_getrec
 	ldw r3, r13+%lo(fio_rec)
 	lui r1, %hi(fio_rec0)
 	addi r1, r1, %lo(fio_rec0)
-	beq r3, r1, .LBB203_22
-.LBB203_21:
+	beq r3, r1, .LBB206_22
+.LBB206_21:
 	jal r31, free
-.LBB203_22:
+.LBB206_22:
 	stw r13+%lo(fio_rec), r14
 	stw r15+%lo(fio_reccap), r12
-.LBB203_23:
+.LBB206_23:
 	lui r1, %hi(fio_rec)
 	ldw r3, r1+%lo(fio_rec)
 	ldw r6, r17+%lo(fio_in)
@@ -21196,12 +21382,12 @@ fio_getrec:                             # @fio_getrec
 	jal r31, fread
 	add r3, r1, r0
 	add r1, r12, r0
-	beq r3, r0, .LBB203_50
-.LBB203_24:
+	beq r3, r0, .LBB206_50
+.LBB206_24:
 	lui r1, %hi(fio_rlen)
 	stw r1+%lo(fio_rlen), r3
-	jal r0, .LBB203_47
-.LBB203_25:
+	jal r0, .LBB206_47
+.LBB206_25:
 	ldw r1, r17+%lo(fio_in)
 	addi r3, r0, 0
 	seq r3, r1, r3
@@ -21220,109 +21406,109 @@ fio_getrec:                             # @fio_getrec
 	lui r22, %hi(fio_rec0)
 	addi r22, r22, %lo(fio_rec0)
 	add r3, r0, r0
-	jal r0, .LBB203_28
-.LBB203_26:
+	jal r0, .LBB206_28
+.LBB206_26:
 	stw r18+%lo(fio_rec), r14
 	stw r20+%lo(fio_reccap), r12
 	add r1, r24, r0
-.LBB203_27:
+.LBB206_27:
 	ldw r4, r18+%lo(fio_rec)
 	addi r3, r23, 1
 	add r4, r4, r23
 	stb r4+0, r1
-	beq r1, r17, .LBB203_37
-.LBB203_28:
+	beq r1, r17, .LBB206_37
+.LBB206_28:
 	add r23, r3, r0
 	add r3, r11, r0
 	jal r31, getc
-	beq r1, r19, .LBB203_36
-.LBB203_29:
+	beq r1, r19, .LBB206_36
+.LBB206_29:
 	ldw r12, r20+%lo(fio_reccap)
 	addi r3, r12, -1
-	blt r23, r3, .LBB203_27
-.LBB203_30:
+	blt r23, r3, .LBB206_27
+.LBB206_30:
 	addi r13, r23, 2
-	ble r13, r12, .LBB203_27
-.LBB203_31:
+	ble r13, r12, .LBB206_27
+.LBB206_31:
 	add r24, r1, r0
-.LBB203_32:
+.LBB206_32:
 	sgt r1, r12, r21
 	slli r3, r12, 1
 	xor r4, r13, r3
 	sub r1, r0, r1
 	and r1, r4, r1
 	xor r12, r3, r1
-	blt r12, r13, .LBB203_32
-.LBB203_33:
+	blt r12, r13, .LBB206_32
+.LBB206_33:
 	add r3, r12, r0
 	jal r31, malloc
-	beq r1, r0, .LBB203_52
-.LBB203_34:
+	beq r1, r0, .LBB206_52
+.LBB206_34:
 	add r14, r1, r0
 	ldw r4, r18+%lo(fio_rec)
 	ldw r5, r20+%lo(fio_reccap)
 	add r3, r1, r0
 	jal r31, memcpy
 	ldw r3, r18+%lo(fio_rec)
-	beq r3, r22, .LBB203_26
-.LBB203_35:
+	beq r3, r22, .LBB206_26
+.LBB206_35:
 	jal r31, free
-	jal r0, .LBB203_26
-.LBB203_36:
+	jal r0, .LBB206_26
+.LBB206_36:
 	add r3, r23, r0
-.LBB203_37:
-	beq r3, r0, .LBB203_39
-.LBB203_38:
+.LBB206_37:
+	beq r3, r0, .LBB206_39
+.LBB206_38:
 	ldw r1, r18+%lo(fio_rec)
 	add r1, r1, r3
 	stb r1+0, r0
 	lui r1, %hi(fio_rlen)
 	stw r1+%lo(fio_rlen), r3
-	jal r0, .LBB203_41
-.LBB203_39:
+	jal r0, .LBB206_41
+.LBB206_39:
 	ldw r1, r15+%lo(fio_unit)
 	addi r4, r1, -1
-	bgtu r4, r16, .LBB203_41
-.LBB203_40:
+	bgtu r4, r16, .LBB206_41
+.LBB206_40:
 	slli r1, r1, 2
 	lui r4, %hi(fio_uaeof)
 	addi r4, r4, %lo(fio_uaeof)
 	add r1, r1, r4
 	addi r4, r0, 1
 	stw r1+0, r4
-.LBB203_41:
-	beq r3, r0, .LBB203_49
-.LBB203_42:
+.LBB206_41:
+	beq r3, r0, .LBB206_49
+.LBB206_42:
 	lui r1, %hi(fio_rlen)
 	ldw r5, r1+%lo(fio_rlen)
 	addi r3, r0, 1
-	blt r5, r3, .LBB203_47
-.LBB203_43:
+	blt r5, r3, .LBB206_47
+.LBB206_43:
 	ldw r4, r18+%lo(fio_rec)
 	addi r6, r5, -1
 	addi r5, r0, 13
-	jal r0, .LBB203_45
-.LBB203_44:
+	jal r0, .LBB206_45
+.LBB206_44:
 	stw r1+%lo(fio_rlen), r6
 	addi r7, r6, -1
 	addi r8, r6, 1
 	add r6, r7, r0
-	ble r8, r3, .LBB203_47
-.LBB203_45:
+	ble r8, r3, .LBB206_47
+.LBB206_45:
 	add r7, r4, r6
 	ldbu r7, r7+0
-	beq r7, r5, .LBB203_44
-.LBB203_46:
-	beq r7, r17, .LBB203_44
-.LBB203_47:
+	beq r7, r5, .LBB206_44
+.LBB206_46:
+	beq r7, r17, .LBB206_44
+.LBB206_47:
 	lui r1, %hi(fio_rpos)
 	stw r1+%lo(fio_rpos), r0
-.LBB203_48:
+.LBB206_48:
 	add r1, r0, r0
-	jal r0, .LBB203_50
-.LBB203_49:
+	jal r0, .LBB206_50
+.LBB206_49:
 	addi r1, r0, 1
-.LBB203_50:
+.LBB206_50:
 	ldw r24, sp+4
 	ldw r23, sp+8
 	ldw r22, sp+12
@@ -21340,27 +21526,27 @@ fio_getrec:                             # @fio_getrec
 	ldw lr, sp+0
 	addi sp, sp, 60
 	jalr r0, r31, 0
-.LBB203_51:
+.LBB206_51:
 	lui r1, %hi(fio_uaeof)
 	addi r1, r1, %lo(fio_uaeof)
 	add r3, r3, r1
 	addi r1, r0, 1
 	stw r3+0, r1
-	jal r0, .LBB203_50
-.LBB203_52:
+	jal r0, .LBB206_50
+.LBB206_52:
 	lui r4, %hi(.L.str.90)
 	addi r4, r4, %lo(.L.str.90)
 	addi r3, r0, 2
 	add r5, r13, r0
 	jal r31, fio_die
-.LBB203_53:
+.LBB206_53:
 	lui r4, %hi(.L.str.90)
 	addi r4, r4, %lo(.L.str.90)
 	addi r3, r0, 2
 	add r5, r12, r0
 	jal r31, fio_die
-.Lfunc_end203:
-	.size	fio_getrec, .Lfunc_end203-fio_getrec
+.Lfunc_end206:
+	.size	fio_getrec, .Lfunc_end206-fio_getrec
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_no_match
 	.type	fio_no_match,@function
@@ -21376,8 +21562,8 @@ fio_no_match:                           # @fio_no_match
 	lui r1, %hi(fio_reading)
 	ldbu r1, r1+%lo(fio_reading)
 	addi r3, r0, 256
-	blt r4, r3, .LBB204_2
-.LBB204_1:
+	blt r4, r3, .LBB207_2
+.LBB207_1:
 	addi r3, r0, 339
 	seq r3, r4, r3
 	slli r3, r3, 2
@@ -21385,7 +21571,7 @@ fio_no_match:                           # @fio_no_match
 	addi r4, r4, %lo(fio_no_match.esn)
 	add r3, r3, r4
 	ldw r6, r3+0
-.LBB204_2:
+.LBB207_2:
 	lui r3, %hi(.L.str.42)
 	addi r3, r3, %lo(.L.str.42)
 	lui r4, %hi(.L.str.41)
@@ -21399,8 +21585,8 @@ fio_no_match:                           # @fio_no_match
 	addi r4, r4, %lo(.L.str.108)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end204:
-	.size	fio_no_match, .Lfunc_end204-fio_no_match
+.Lfunc_end207:
+	.size	fio_no_match, .Lfunc_end207-fio_no_match
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_putc
 	.type	fio_putc,@function
@@ -21421,27 +21607,27 @@ fio_putc:                               # @fio_putc
 	ldw r11, r16+%lo(fio_linecap)
 	addi r4, r11, -1
 	lui r15, %hi(fio_line)
-	blt r1, r4, .LBB205_8
-.LBB205_1:
+	blt r1, r4, .LBB208_8
+.LBB208_1:
 	addi r12, r1, 2
-	ble r12, r11, .LBB205_8
-.LBB205_2:
+	ble r12, r11, .LBB208_8
+.LBB208_2:
 	add r17, r3, r0
 	lui r1, 262144
 	addi r1, r1, -1
-.LBB205_3:
+.LBB208_3:
 	sgt r3, r11, r1
 	slli r4, r11, 1
 	xor r5, r12, r4
 	sub r3, r0, r3
 	and r3, r5, r3
 	xor r11, r4, r3
-	blt r11, r12, .LBB205_3
-.LBB205_4:
+	blt r11, r12, .LBB208_3
+.LBB208_4:
 	add r3, r11, r0
 	jal r31, malloc
-	beq r1, r0, .LBB205_15
-.LBB205_5:
+	beq r1, r0, .LBB208_15
+.LBB208_5:
 	add r13, r1, r0
 	ldw r4, r15+%lo(fio_line)
 	ldw r5, r16+%lo(fio_linecap)
@@ -21450,40 +21636,40 @@ fio_putc:                               # @fio_putc
 	ldw r3, r15+%lo(fio_line)
 	lui r1, %hi(fio_line0)
 	addi r1, r1, %lo(fio_line0)
-	beq r3, r1, .LBB205_7
-.LBB205_6:
+	beq r3, r1, .LBB208_7
+.LBB208_6:
 	jal r31, free
-.LBB205_7:
+.LBB208_7:
 	stw r15+%lo(fio_line), r13
 	stw r16+%lo(fio_linecap), r11
 	add r3, r17, r0
-.LBB205_8:
+.LBB208_8:
 	ldw r4, r14+%lo(fio_col)
 	lui r1, %hi(fio_len)
 	ldw r5, r1+%lo(fio_len)
-	bge r5, r4, .LBB205_12
-.LBB205_9:
+	bge r5, r4, .LBB208_12
+.LBB208_9:
 	ldw r6, r15+%lo(fio_line)
 	addi r7, r0, 32
-.LBB205_10:
+.LBB208_10:
 	addi r8, r5, 1
 	add r5, r6, r5
 	stb r5+0, r7
 	add r5, r8, r0
-	bne r4, r8, .LBB205_10
-.LBB205_11:
+	bne r4, r8, .LBB208_10
+.LBB208_11:
 	stw r1+%lo(fio_len), r4
 	add r5, r4, r0
-.LBB205_12:
+.LBB208_12:
 	ldw r6, r15+%lo(fio_line)
 	add r6, r6, r4
 	stb r6+0, r3
 	addi r3, r4, 1
 	stw r14+%lo(fio_col), r3
-	blt r4, r5, .LBB205_14
-.LBB205_13:
+	blt r4, r5, .LBB208_14
+.LBB208_13:
 	stw r1+%lo(fio_len), r3
-.LBB205_14:
+.LBB208_14:
 	ldw r17, sp+4
 	ldw r16, sp+8
 	ldw r15, sp+12
@@ -21494,14 +21680,14 @@ fio_putc:                               # @fio_putc
 	ldw lr, sp+0
 	addi sp, sp, 32
 	jalr r0, r31, 0
-.LBB205_15:
+.LBB208_15:
 	lui r4, %hi(.L.str.90)
 	addi r4, r4, %lo(.L.str.90)
 	addi r3, r0, 2
 	add r5, r12, r0
 	jal r31, fio_die
-.Lfunc_end205:
-	.size	fio_putc, .Lfunc_end205-fio_putc
+.Lfunc_end208:
+	.size	fio_putc, .Lfunc_end208-fio_putc
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_field
 	.type	fio_field,@function
@@ -21516,57 +21702,57 @@ fio_field:                              # @fio_field
 	add r12, r4, r0
 	add r11, r3, r0
 	jal r31, strlen
-	ble r12, r0, .LBB206_4
-.LBB206_1:
-	bge r12, r1, .LBB206_7
-.LBB206_2:
+	ble r12, r0, .LBB209_4
+.LBB209_1:
+	bge r12, r1, .LBB209_7
+.LBB209_2:
 	addi r12, r12, 1
 	addi r11, r0, 42
 	addi r13, r0, 1
-.LBB206_3:
+.LBB209_3:
 	add r3, r11, r0
 	jal r31, fio_putc
 	addi r12, r12, -1
-	bgt r12, r13, .LBB206_3
-	jal r0, .LBB206_13
-.LBB206_4:
+	bgt r12, r13, .LBB209_3
+	jal r0, .LBB209_13
+.LBB209_4:
 	ldbu r1, r11+0
-	beq r1, r0, .LBB206_13
-.LBB206_5:
+	beq r1, r0, .LBB209_13
+.LBB209_5:
 	addi r11, r11, 1
-.LBB206_6:
+.LBB209_6:
 	slli r1, r1, 24
 	srai r3, r1, 24
 	jal r31, fio_putc
 	ldbu r1, r11+0
 	addi r11, r11, 1
-	bne r1, r0, .LBB206_6
-	jal r0, .LBB206_13
-.LBB206_7:
+	bne r1, r0, .LBB209_6
+	jal r0, .LBB209_13
+.LBB209_7:
 	sub r1, r12, r1
 	addi r13, r0, 1
-	blt r1, r13, .LBB206_10
-.LBB206_8:
+	blt r1, r13, .LBB209_10
+.LBB209_8:
 	addi r14, r1, 1
 	addi r12, r0, 32
-.LBB206_9:
+.LBB209_9:
 	add r3, r12, r0
 	jal r31, fio_putc
 	addi r14, r14, -1
-	bgt r14, r13, .LBB206_9
-.LBB206_10:
+	bgt r14, r13, .LBB209_9
+.LBB209_10:
 	ldbu r1, r11+0
-	beq r1, r0, .LBB206_13
-.LBB206_11:
+	beq r1, r0, .LBB209_13
+.LBB209_11:
 	addi r11, r11, 1
-.LBB206_12:
+.LBB209_12:
 	slli r1, r1, 24
 	srai r3, r1, 24
 	jal r31, fio_putc
 	ldbu r1, r11+0
 	addi r11, r11, 1
-	bne r1, r0, .LBB206_12
-.LBB206_13:
+	bne r1, r0, .LBB209_12
+.LBB209_13:
 	ldw r14, sp+4
 	ldw r13, sp+8
 	ldw r12, sp+12
@@ -21574,8 +21760,8 @@ fio_field:                              # @fio_field
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jalr r0, r31, 0
-.Lfunc_end206:
-	.size	fio_field, .Lfunc_end206-fio_field
+.Lfunc_end209:
+	.size	fio_field, .Lfunc_end209-fio_field
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_plus
 	.type	fio_plus,@function
@@ -21584,22 +21770,22 @@ fio_plus:                               # @fio_plus
 	lui r1, %hi(fio_sp)
 	ldbu r1, r1+%lo(fio_sp)
 	addi r4, r0, 1
-	bne r1, r4, .LBB207_6
-.LBB207_1:
+	bne r1, r4, .LBB210_6
+.LBB210_1:
 	ldbu r1, r3+0
-	beq r1, r0, .LBB207_6
-.LBB207_2:
+	beq r1, r0, .LBB210_6
+.LBB210_2:
 	addi sp, sp, -16
 	stw sp+0, lr
 	stw sp+12, r11
 	stw sp+8, r12
 	stw sp+4, r13
 	addi r13, r0, 43
-	beq r1, r13, .LBB207_5
-.LBB207_3:
+	beq r1, r13, .LBB210_5
+.LBB210_3:
 	addi r4, r0, 45
-	beq r1, r4, .LBB207_5
-.LBB207_4:
+	beq r1, r4, .LBB210_5
+.LBB210_4:
 	addi r11, r3, 1
 	add r12, r3, r0
 	jal r31, strlen
@@ -21608,16 +21794,16 @@ fio_plus:                               # @fio_plus
 	add r4, r12, r0
 	jal r31, memmove
 	stb r12+0, r13
-.LBB207_5:
+.LBB210_5:
 	ldw r13, sp+4
 	ldw r12, sp+8
 	ldw r11, sp+12
 	ldw lr, sp+0
 	addi sp, sp, 16
-.LBB207_6:
+.LBB210_6:
 	jalr r0, r31, 0
-.Lfunc_end207:
-	.size	fio_plus, .Lfunc_end207-fio_plus
+.Lfunc_end210:
+	.size	fio_plus, .Lfunc_end210-fio_plus
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_next_desc
 	.type	fio_next_desc,@function
@@ -21660,8 +21846,8 @@ fio_next_desc:                          # @fio_next_desc
 	addi r12, r0, 83
 	addi r25, r0, 35
 	lui r26, %hi(fio_sp)
-	lui r1, %hi(.LJTI208_4)
-	addi r1, r1, %lo(.LJTI208_4)
+	lui r1, %hi(.LJTI211_4)
+	addi r1, r1, %lo(.LJTI211_4)
 	stw sp+32, r1
 	addi r28, r0, 58
 	addi r1, r0, 66
@@ -21675,89 +21861,89 @@ fio_next_desc:                          # @fio_next_desc
 	addi r1, r0, 8
 	stw sp+24, r1
 	add r17, r11, r0
-	jal r0, .LBB208_5
-.LBB208_1:
+	jal r0, .LBB211_5
+.LBB211_1:
 	addi r1, r1, 1
-.LBB208_2:
+.LBB211_2:
 	stw r15+%lo(fio_pos), r1
-.LBB208_3:
-	bgtu r17, r19, .LBB208_100
-.LBB208_4:
+.LBB211_3:
+	bgtu r17, r19, .LBB211_100
+.LBB211_4:
 	addi r17, r17, 1
-.LBB208_5:
+.LBB211_5:
 	ldw lr, r16+%lo(fio_fmt)
 	ldw r1, r15+%lo(fio_pos)
 	add r6, lr, r1
 	ldb r5, r6+0
 	andi r4, r5, 255
-	beq r4, r18, .LBB208_1
-.LBB208_6:
-	beq r4, r20, .LBB208_1
-.LBB208_7:
-	bne r4, r0, .LBB208_16
-.LBB208_8:
+	beq r4, r18, .LBB211_1
+.LBB211_6:
+	beq r4, r20, .LBB211_1
+.LBB211_7:
+	bne r4, r0, .LBB211_16
+.LBB211_8:
 	ldw r1, r21+%lo(fio_gdepth)
-	blt r1, r11, .LBB208_10
-.LBB208_9:
+	blt r1, r11, .LBB211_10
+.LBB211_9:
 	stw r21+%lo(fio_gdepth), r0
-.LBB208_10:
+.LBB211_10:
 	ldbu r1, r22+%lo(fio_draining)
-	bne r1, r0, .LBB208_100
-.LBB208_11:
+	bne r1, r0, .LBB211_100
+.LBB211_11:
 	ldw r4, r23+%lo(fio_revert)
 	add r1, r0, r0
-	blt r4, r0, .LBB208_101
-.LBB208_12:
+	blt r4, r0, .LBB211_101
+.LBB211_12:
 	ldbu r1, r13+%lo(fio_since_data)
-	beq r1, r0, .LBB208_125
-.LBB208_13:
+	beq r1, r0, .LBB211_125
+.LBB211_13:
 	stb r13+%lo(fio_since_data), r0
 	stw r15+%lo(fio_pos), r4
 	add r1, lr, r4
 	ldbu r1, r1+0
-	beq r1, r0, .LBB208_100
-.LBB208_14:
+	beq r1, r0, .LBB211_100
+.LBB211_14:
 	ldbu r1, r14+%lo(fio_reading)
-	bne r1, r11, .LBB208_80
-.LBB208_15:
+	bne r1, r11, .LBB211_80
+.LBB211_15:
 	jal r31, fio_getrec
-	beq r1, r0, .LBB208_3
-	jal r0, .LBB208_126
-.LBB208_16:
+	beq r1, r0, .LBB211_3
+	jal r0, .LBB211_126
+.LBB211_16:
 	and r7, r5, r24
-	bne r7, r12, .LBB208_20
-.LBB208_17:
+	bne r7, r12, .LBB211_20
+.LBB211_17:
 	addi r4, r1, 1
 	stw r15+%lo(fio_pos), r4
 	add r3, lr, r4
 	ldbu r3, r3+0
 	addi r3, r3, -80
-	bgtu r3, r25, .LBB208_41
-.LBB208_18:
+	bgtu r3, r25, .LBB211_41
+.LBB211_18:
 	slli r3, r3, 2
 	ldw r4, sp+32
 	add r3, r4, r3
 	ldw r3, r3+0
 	jalr r0, r3, 0
-.LBB208_19:
+.LBB211_19:
 	stb r26+%lo(fio_sp), r11
-	jal r0, .LBB208_28
-.LBB208_20:
-	bne r5, r28, .LBB208_23
-.LBB208_21:
+	jal r0, .LBB211_28
+.LBB211_20:
+	bne r5, r28, .LBB211_23
+.LBB211_21:
 	addi r1, r1, 1
 	stw r15+%lo(fio_pos), r1
 	ldbu r1, r22+%lo(fio_draining)
-	bne r1, r0, .LBB208_100
-.LBB208_22:
+	bne r1, r0, .LBB211_100
+.LBB211_22:
 	add r1, r0, r0
-	bleu r17, r19, .LBB208_4
-	jal r0, .LBB208_101
-.LBB208_23:
+	bleu r17, r19, .LBB211_4
+	jal r0, .LBB211_101
+.LBB211_23:
 	andi r7, r5, 223
 	ldw r8, sp+28
-	bne r7, r8, .LBB208_29
-.LBB208_24:
+	bne r7, r8, .LBB211_29
+.LBB211_24:
 	ldbu r7, r6+1
 	addi r8, r7, -78
 	andi r9, r8, 252
@@ -21766,94 +21952,94 @@ fio_next_desc:                          # @fio_next_desc
 	or  r8, r8, r9
 	andi r8, r8, 255
 	ldw r9, sp+20
-	bgtu r8, r9, .LBB208_29
-.LBB208_25:
+	bgtu r8, r9, .LBB211_29
+.LBB211_25:
 	sll r8, r11, r8
 	andi r8, r8, 2313
-	beq r8, r0, .LBB208_29
-.LBB208_26:
+	beq r8, r0, .LBB211_29
+.LBB211_26:
 	andi r3, r7, 223
 	ldw r4, sp+16
 	seq r3, r3, r4
 	ldw r4, sp+12
 	stw r4+%lo(fio_bz), r3
-	jal r0, .LBB208_28
-.LBB208_27:
+	jal r0, .LBB211_28
+.LBB211_27:
 	stb r26+%lo(fio_sp), r0
-.LBB208_28:
+.LBB211_28:
 	addi r1, r1, 2
-	jal r0, .LBB208_2
-.LBB208_29:
+	jal r0, .LBB211_2
+.LBB211_29:
 	addi r4, r4, -39
 	ldw r7, sp+24
-	bgtu r4, r7, .LBB208_44
-.LBB208_30:
+	bgtu r4, r7, .LBB211_44
+.LBB211_30:
 	slli r4, r4, 2
-	lui r7, %hi(.LJTI208_0)
-	addi r7, r7, %lo(.LJTI208_0)
+	lui r7, %hi(.LJTI211_0)
+	addi r7, r7, %lo(.LJTI211_0)
 	add r4, r7, r4
 	ldw r7, r4+0
 	add r4, r11, r0
 	jalr r0, r7, 0
-.LBB208_31:
+.LBB211_31:
 	ldbu r1, r14+%lo(fio_reading)
 	addi fp, r0, 1
-	beq r1, fp, .LBB208_127
-.LBB208_32:
+	beq r1, fp, .LBB211_127
+.LBB211_32:
 	ldw r1, r15+%lo(fio_pos)
 	addi r1, r1, 1
-	jal r0, .LBB208_35
-.LBB208_33:
+	jal r0, .LBB211_35
+.LBB211_33:
 	jal r31, fio_putc
-.LBB208_34:
+.LBB211_34:
 	ldw r1, r15+%lo(fio_pos)
 	add r1, r1, r27
-.LBB208_35:
+.LBB211_35:
 	stw r15+%lo(fio_pos), r1
 	ldw r5, r16+%lo(fio_fmt)
 	add r3, r5, r1
 	ldbu r4, r3+0
-	beq r4, r0, .LBB208_3
-.LBB208_36:
+	beq r4, r0, .LBB211_3
+.LBB211_36:
 	andi r6, r4, 255
 	addi r3, r0, 39
-	bne r6, r3, .LBB208_39
-.LBB208_37:
+	bne r6, r3, .LBB211_39
+.LBB211_37:
 	addi r1, r1, 1
 	add r4, r5, r1
 	ldbu r4, r4+0
-	bne r4, r3, .LBB208_2
-.LBB208_38:
+	bne r4, r3, .LBB211_2
+.LBB211_38:
 	ldbu r1, r14+%lo(fio_reading)
 	addi r27, r0, 2
-	beq r1, r0, .LBB208_33
-	jal r0, .LBB208_34
-.LBB208_39:
+	beq r1, r0, .LBB211_33
+	jal r0, .LBB211_34
+.LBB211_39:
 	ldbu r1, r14+%lo(fio_reading)
 	add r27, fp, r0
-	bne r1, r0, .LBB208_34
-.LBB208_40:
+	bne r1, r0, .LBB211_34
+.LBB211_40:
 	slli r1, r4, 24
 	srai r3, r1, 24
 	add r27, fp, r0
-	jal r0, .LBB208_33
-.LBB208_41:
+	jal r0, .LBB211_33
+.LBB211_41:
 	stb r26+%lo(fio_sp), r0
-	jal r0, .LBB208_3
-.LBB208_42:
+	jal r0, .LBB211_3
+.LBB211_42:
 	ldb r4, r6+1
 	addi r4, r4, -58
 	addi r5, r0, -10
-	bgeu r4, r5, .LBB208_49
-.LBB208_43:
+	bgeu r4, r5, .LBB211_49
+.LBB211_43:
 	addi r5, r0, 45
-.LBB208_44:
+.LBB211_44:
 	add r4, r11, r0
-	jal r0, .LBB208_50
-.LBB208_45:
+	jal r0, .LBB211_50
+.LBB211_45:
 	ldw r4, r21+%lo(fio_gdepth)
-	beq r4, r0, .LBB208_75
-.LBB208_46:
+	beq r4, r0, .LBB211_75
+.LBB211_46:
 	addi r1, r1, 1
 	stw r15+%lo(fio_pos), r1
 	addi r1, r4, -1
@@ -21866,44 +22052,44 @@ fio_next_desc:                          # @fio_next_desc
 	addi r6, r5, -1
 	stw r3+0, r6
 	addi r3, r0, 2
-	blt r5, r3, .LBB208_3
-.LBB208_47:
+	blt r5, r3, .LBB211_3
+.LBB211_47:
 	lui r3, %hi(fio_gstart)
 	addi r3, r3, %lo(fio_gstart)
 	add r1, r1, r3
 	ldw r1, r1+0
 	stw r15+%lo(fio_pos), r1
 	stw r21+%lo(fio_gdepth), r4
-	jal r0, .LBB208_3
-.LBB208_48:
+	jal r0, .LBB211_3
+.LBB211_48:
 	addi r1, r1, 1
 	stw r15+%lo(fio_pos), r1
-	jal r0, .LBB208_79
-.LBB208_49:
+	jal r0, .LBB211_79
+.LBB211_49:
 	addi r4, r1, 1
 	stw r15+%lo(fio_pos), r4
 	add r4, lr, r4
 	ldb r5, r4+0
 	add r4, r0, r0
-.LBB208_50:
+.LBB211_50:
 	addi r5, r5, -58
 	addi r27, r0, -10
 	add fp, r11, r0
-	bltu r5, r27, .LBB208_56
-.LBB208_51:
+	bltu r5, r27, .LBB211_56
+.LBB211_51:
 	ldw r5, r15+%lo(fio_pos)
 	add r6, lr, r5
 	ldb r6, r6+0
 	addi r6, r6, -48
 	addi r7, r0, 9
-	bleu r6, r7, .LBB208_53
-.LBB208_52:
+	bleu r6, r7, .LBB211_53
+.LBB211_52:
 	add fp, r0, r0
-	jal r0, .LBB208_56
-.LBB208_53:
+	jal r0, .LBB211_56
+.LBB211_53:
 	addi r7, lr, 1
 	add fp, r0, r0
-.LBB208_54:
+.LBB211_54:
 	addi r9, r0, 10
 	mul r10, fp, r9
 	addi r8, r5, 1
@@ -21912,25 +22098,25 @@ fio_next_desc:                          # @fio_next_desc
 	ldb r5, r5+0
 	addi r6, r5, -48
 	add r5, r8, r0
-	bltu r6, r9, .LBB208_54
-.LBB208_55:
+	bltu r6, r9, .LBB211_54
+.LBB211_55:
 	stw r15+%lo(fio_pos), r8
-.LBB208_56:
+.LBB211_56:
 	ldw r5, r15+%lo(fio_pos)
 	add r6, lr, r5
 	ldbu r3, r6+0
 	addi r6, r0, 47
-	beq r3, r6, .LBB208_61
-.LBB208_57:
+	beq r3, r6, .LBB211_61
+.LBB211_57:
 	addi r6, r0, 40
-	bne r3, r6, .LBB208_67
-.LBB208_58:
+	bne r3, r6, .LBB211_67
+.LBB211_58:
 	addi r4, r5, 1
 	stw r15+%lo(fio_pos), r4
 	ldw r3, r21+%lo(fio_gdepth)
 	addi r5, r0, 63
-	bgt r3, r5, .LBB208_3
-.LBB208_59:
+	bgt r3, r5, .LBB211_3
+.LBB211_59:
 	slli r5, r3, 2
 	lui r6, %hi(fio_gstart)
 	addi r6, r6, %lo(fio_gstart)
@@ -21942,91 +22128,91 @@ fio_next_desc:                          # @fio_next_desc
 	stw r4+0, fp
 	addi r4, r3, 1
 	stw r21+%lo(fio_gdepth), r4
-	bne r3, r0, .LBB208_3
-.LBB208_60:
+	bne r3, r0, .LBB211_3
+.LBB211_60:
 	stw r23+%lo(fio_revert), r1
-	jal r0, .LBB208_3
-.LBB208_61:
+	jal r0, .LBB211_3
+.LBB211_61:
 	addi r1, r5, 1
 	stw r15+%lo(fio_pos), r1
 	addi r27, r0, 1
-	blt fp, r27, .LBB208_3
-.LBB208_62:
+	blt fp, r27, .LBB211_3
+.LBB211_62:
 	addi fp, fp, 1
-	jal r0, .LBB208_65
-.LBB208_63:
+	jal r0, .LBB211_65
+.LBB211_63:
 	jal r31, fio_flush_line
-.LBB208_64:
+.LBB211_64:
 	addi fp, fp, -1
-	ble fp, r27, .LBB208_3
-.LBB208_65:
+	ble fp, r27, .LBB211_3
+.LBB211_65:
 	ldbu r1, r14+%lo(fio_reading)
-	bne r1, r27, .LBB208_63
-.LBB208_66:
+	bne r1, r27, .LBB211_63
+.LBB211_66:
 	jal r31, fio_getrec
-	beq r1, r0, .LBB208_64
-	jal r0, .LBB208_126
-.LBB208_67:
+	beq r1, r0, .LBB211_64
+	jal r0, .LBB211_126
+.LBB211_67:
 	andi r7, r3, 223
 	addi r1, r7, -72
 	addi r6, r0, 16
-	bgtu r1, r6, .LBB208_92
-.LBB208_68:
+	bgtu r1, r6, .LBB211_92
+.LBB211_68:
 	slli r1, r1, 2
-	lui r6, %hi(.LJTI208_1)
-	addi r6, r6, %lo(.LJTI208_1)
+	lui r6, %hi(.LJTI211_1)
+	addi r6, r6, %lo(.LJTI211_1)
 	add r1, r6, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB208_69:
+.LBB211_69:
 	addi r1, r5, 1
 	stw r15+%lo(fio_pos), r1
 	addi r27, r0, 1
-	blt fp, r27, .LBB208_3
-.LBB208_70:
+	blt fp, r27, .LBB211_3
+.LBB211_70:
 	addi fp, fp, 1
-	jal r0, .LBB208_72
-.LBB208_71:
+	jal r0, .LBB211_72
+.LBB211_71:
 	ldw r1, r15+%lo(fio_pos)
 	addi r1, r1, 1
 	stw r15+%lo(fio_pos), r1
 	addi fp, fp, -1
-	ble fp, r27, .LBB208_3
-.LBB208_72:
+	ble fp, r27, .LBB211_3
+.LBB211_72:
 	ldw r3, r16+%lo(fio_fmt)
 	add r1, r3, r1
 	ldb r3, r1+0
-	beq r3, r0, .LBB208_3
-.LBB208_73:
+	beq r3, r0, .LBB211_3
+.LBB211_73:
 	ldbu r1, r14+%lo(fio_reading)
-	bne r1, r0, .LBB208_71
-.LBB208_74:
+	bne r1, r0, .LBB211_71
+.LBB211_74:
 	jal r31, fio_putc
-	jal r0, .LBB208_71
-.LBB208_75:
+	jal r0, .LBB211_71
+.LBB211_75:
 	ldbu r1, r22+%lo(fio_draining)
-	bne r1, r0, .LBB208_100
-.LBB208_76:
+	bne r1, r0, .LBB211_100
+.LBB211_76:
 	ldw r4, r23+%lo(fio_revert)
 	add r1, r0, r0
-	blt r4, r0, .LBB208_101
-.LBB208_77:
+	blt r4, r0, .LBB211_101
+.LBB211_77:
 	ldbu r1, r13+%lo(fio_since_data)
-	beq r1, r0, .LBB208_125
-.LBB208_78:
+	beq r1, r0, .LBB211_125
+.LBB211_78:
 	stb r13+%lo(fio_since_data), r0
 	stw r15+%lo(fio_pos), r4
 	add r1, lr, r4
 	ldbu r1, r1+0
-	beq r1, r0, .LBB208_100
-.LBB208_79:
+	beq r1, r0, .LBB211_100
+.LBB211_79:
 	ldbu r1, r14+%lo(fio_reading)
 	addi r3, r0, 1
-	beq r1, r3, .LBB208_15
-.LBB208_80:
+	beq r1, r3, .LBB211_15
+.LBB211_80:
 	jal r31, fio_flush_line
-	jal r0, .LBB208_3
-.LBB208_81:
+	jal r0, .LBB211_3
+.LBB211_81:
 	addi r1, r5, 1
 	stw r15+%lo(fio_pos), r1
 	add r1, lr, r1
@@ -22035,42 +22221,42 @@ fio_next_desc:                          # @fio_next_desc
 	addi fp, r0, 1
 	addi r4, r1, -76
 	addi r1, r0, 38
-	bgtu r4, r1, .LBB208_99
-.LBB208_82:
+	bgtu r4, r1, .LBB211_99
+.LBB211_82:
 	addi r1, r0, -1
 	slli r4, r4, 2
-	lui r6, %hi(.LJTI208_2)
-	addi r6, r6, %lo(.LJTI208_2)
+	lui r6, %hi(.LJTI211_2)
+	addi r6, r6, %lo(.LJTI211_2)
 	add r4, r6, r4
 	ldw r4, r4+0
 	add r6, fp, r0
 	jalr r0, r4, 0
-.LBB208_83:
+.LBB211_83:
 	addi r1, r0, 1
-.LBB208_84:
+.LBB211_84:
 	addi r4, r5, 2
 	stw r15+%lo(fio_pos), r4
 	add r6, r0, r0
 	add r7, r1, r0
-.LBB208_85:
+.LBB211_85:
 	ldw r1, r15+%lo(fio_pos)
 	add r1, lr, r1
 	ldb r1, r1+0
 	addi r3, r1, -58
 	add r1, fp, r0
-	bltu r3, r27, .LBB208_87
-.LBB208_86:
+	bltu r3, r27, .LBB211_87
+.LBB211_86:
 	stw sp+8, r6
 	add r27, r7, r0
 	jal r31, fio_number
 	add r7, r27, r0
 	ldw r6, sp+8
-.LBB208_87:
+.LBB211_87:
 	ldbu r4, r14+%lo(fio_reading)
 	mul r3, r1, r7
 	addi r1, r1, -1
-	bne r4, fp, .LBB208_96
-.LBB208_88:
+	bne r4, fp, .LBB211_96
+.LBB211_88:
 	lui r4, %hi(fio_rpos)
 	ldw r5, r4+%lo(fio_rpos)
 	add r3, r5, r3
@@ -22083,8 +22269,8 @@ fio_next_desc:                          # @fio_next_desc
 	sub r3, r0, r3
 	and r1, r1, r3
 	stw r4+%lo(fio_rpos), r1
-	jal r0, .LBB208_3
-.LBB208_89:
+	jal r0, .LBB211_3
+.LBB211_89:
 	addi r1, r5, 1
 	stw r15+%lo(fio_pos), r1
 	sub r1, r0, fp
@@ -22094,38 +22280,38 @@ fio_next_desc:                          # @fio_next_desc
 	xor r1, r1, r3
 	lui r3, %hi(fio_scale)
 	stw r3+%lo(fio_scale), r1
-	jal r0, .LBB208_3
-.LBB208_90:
+	jal r0, .LBB211_3
+.LBB211_90:
 	addi r1, r5, 1
 	stw r15+%lo(fio_pos), r1
 	ldbu r3, r14+%lo(fio_reading)
 	addi r1, r0, 1
-	bne r3, r1, .LBB208_97
-.LBB208_91:
+	bne r3, r1, .LBB211_97
+.LBB211_91:
 	lui r1, %hi(fio_rpos)
 	ldw r3, r1+%lo(fio_rpos)
 	add r3, r3, fp
 	stw r1+%lo(fio_rpos), r3
-	jal r0, .LBB208_3
-.LBB208_92:
+	jal r0, .LBB211_3
+.LBB211_92:
 	andi r1, r3, 222
 	addi r4, r0, 68
-	beq r1, r4, .LBB208_102
-.LBB208_93:
+	beq r1, r4, .LBB211_102
+.LBB211_93:
 	addi r1, r3, -65
 	addi r4, r0, 57
-	bgtu r1, r4, .LBB208_95
-.LBB208_94:
+	bgtu r1, r4, .LBB211_95
+.LBB211_94:
 	slli r1, r1, 2
-	lui r4, %hi(.LJTI208_3)
-	addi r4, r4, %lo(.LJTI208_3)
+	lui r4, %hi(.LJTI211_3)
+	addi r4, r4, %lo(.LJTI211_3)
 	add r1, r4, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB208_95:
+.LBB211_95:
 	addi r1, r5, 1
-	jal r0, .LBB208_2
-.LBB208_96:
+	jal r0, .LBB211_2
+.LBB211_96:
 	lui r4, %hi(fio_col)
 	ldw r5, r4+%lo(fio_col)
 	add r3, r5, r3
@@ -22138,21 +22324,21 @@ fio_next_desc:                          # @fio_next_desc
 	sub r3, r0, r3
 	and r1, r1, r3
 	stw r4+%lo(fio_col), r1
-	jal r0, .LBB208_3
-.LBB208_97:
-	blt fp, r1, .LBB208_3
-.LBB208_98:
+	jal r0, .LBB211_3
+.LBB211_97:
+	blt fp, r1, .LBB211_3
+.LBB211_98:
 	lui r1, %hi(fio_col)
 	ldw r3, r1+%lo(fio_col)
 	add r3, r3, fp
 	stw r1+%lo(fio_col), r3
-	jal r0, .LBB208_3
-.LBB208_99:
+	jal r0, .LBB211_3
+.LBB211_99:
 	add r6, fp, r0
-	jal r0, .LBB208_85
-.LBB208_100:
+	jal r0, .LBB211_85
+.LBB211_100:
 	add r1, r0, r0
-.LBB208_101:
+.LBB211_101:
 	ldw r28, sp+36
 	ldw r27, sp+40
 	ldw r26, sp+44
@@ -22175,27 +22361,27 @@ fio_next_desc:                          # @fio_next_desc
 	ldw fp, sp+4
 	addi sp, sp, 108
 	jalr r0, r31, 0
-.LBB208_102:
+.LBB211_102:
 	addi r1, r5, 1
 	stw r15+%lo(fio_pos), r1
 	addi r4, r0, 69
 	add r19, r3, r0
 	add r20, r7, r0
-	bne r7, r4, .LBB208_106
-.LBB208_103:
+	bne r7, r4, .LBB211_106
+.LBB211_103:
 	add r1, lr, r1
 	ldbu r3, r1+0
 	jal r31, toupper
-	beq r1, r12, .LBB208_105
-.LBB208_104:
+	beq r1, r12, .LBB211_105
+.LBB211_104:
 	ldw r1, r16+%lo(fio_fmt)
 	ldw r3, r15+%lo(fio_pos)
 	add r1, r1, r3
 	ldbu r3, r1+0
 	jal r31, toupper
 	addi r3, r0, 78
-	bne r1, r3, .LBB208_107
-.LBB208_105:
+	bne r1, r3, .LBB211_107
+.LBB211_105:
 	ldw r1, r16+%lo(fio_fmt)
 	ldw r3, r15+%lo(fio_pos)
 	add r1, r1, r3
@@ -22205,30 +22391,30 @@ fio_next_desc:                          # @fio_next_desc
 	ldw r1, r15+%lo(fio_pos)
 	addi r1, r1, 1
 	stw r15+%lo(fio_pos), r1
-	jal r0, .LBB208_108
-.LBB208_106:
+	jal r0, .LBB211_108
+.LBB211_106:
 	add r12, r0, r0
-	jal r0, .LBB208_109
-.LBB208_107:
+	jal r0, .LBB211_109
+.LBB211_107:
 	add r12, r0, r0
-.LBB208_108:
+.LBB211_108:
 	add r3, r19, r0
 	add r7, r20, r0
-.LBB208_109:
+.LBB211_109:
 	ldw r1, r16+%lo(fio_fmt)
 	ldw r4, r15+%lo(fio_pos)
 	add r1, r1, r4
 	ldb r1, r1+0
 	addi r1, r1, -58
-	bgeu r1, r27, .LBB208_111
-.LBB208_110:
+	bgeu r1, r27, .LBB211_111
+.LBB211_110:
 	add r1, r0, r0
-	jal r0, .LBB208_112
-.LBB208_111:
+	jal r0, .LBB211_112
+.LBB211_111:
 	jal r31, fio_number
 	add r7, r20, r0
 	add r3, r19, r0
-.LBB208_112:
+.LBB211_112:
 	lui r11, %hi(fio_w)
 	stw r11+%lo(fio_w), r1
 	lui r17, %hi(fio_d)
@@ -22240,8 +22426,8 @@ fio_next_desc:                          # @fio_next_desc
 	add r4, r4, r1
 	ldbu r5, r4+0
 	addi r4, r0, 46
-	bne r5, r4, .LBB208_114
-.LBB208_113:
+	bne r5, r4, .LBB211_114
+.LBB211_113:
 	addi r1, r1, 1
 	stw r15+%lo(fio_pos), r1
 	jal r31, fio_number
@@ -22250,7 +22436,7 @@ fio_next_desc:                          # @fio_next_desc
 	stw r17+%lo(fio_d), r1
 	addi r1, r0, 1
 	stb r18+%lo(fio_dgiven), r1
-.LBB208_114:
+.LBB211_114:
 	lui r17, %hi(fio_e)
 	stw r17+%lo(fio_e), r0
 	ldw r6, r16+%lo(fio_fmt)
@@ -22259,246 +22445,246 @@ fio_next_desc:                          # @fio_next_desc
 	ldbu r4, r4+0
 	ori  r4, r4, 32
 	addi r5, r0, 101
-	bne r4, r5, .LBB208_118
-.LBB208_115:
+	bne r4, r5, .LBB211_118
+.LBB211_115:
 	addi r4, r1, 1
 	stw r15+%lo(fio_pos), r4
 	add r4, r6, r4
 	ldb r4, r4+0
 	addi r4, r4, -58
-	bgeu r4, r27, .LBB208_117
-.LBB208_116:
+	bgeu r4, r27, .LBB211_117
+.LBB211_116:
 	stw r15+%lo(fio_pos), r1
-	jal r0, .LBB208_118
-.LBB208_117:
+	jal r0, .LBB211_118
+.LBB211_117:
 	jal r31, fio_number
 	add r7, r20, r0
 	add r3, r19, r0
 	stw r17+%lo(fio_e), r1
-.LBB208_118:
+.LBB211_118:
 	addi r1, r0, 65
-	beq r7, r1, .LBB208_121
-.LBB208_119:
+	beq r7, r1, .LBB211_121
+.LBB211_119:
 	ldbu r1, r14+%lo(fio_reading)
 	andi r1, r1, 1
-	beq r1, r0, .LBB208_121
-.LBB208_120:
+	beq r1, r0, .LBB211_121
+.LBB211_120:
 	ldw r1, r11+%lo(fio_w)
-	beq r1, r0, .LBB208_128
-.LBB208_121:
+	beq r1, r0, .LBB211_128
+.LBB211_121:
 	lui r1, %hi(fio_rep)
 	stw r1+%lo(fio_rep), fp
-	beq r12, r0, .LBB208_123
-.LBB208_122:
+	beq r12, r0, .LBB211_123
+.LBB211_122:
 	addi r1, r12, 256
-	jal r0, .LBB208_124
-.LBB208_123:
+	jal r0, .LBB211_124
+.LBB211_123:
 	jal r31, toupper
-.LBB208_124:
+.LBB211_124:
 	lui r3, %hi(fio_desc)
 	stw r3+%lo(fio_desc), r1
 	addi r3, r0, 1
 	stb r13+%lo(fio_since_data), r3
-	jal r0, .LBB208_101
-.LBB208_125:
+	jal r0, .LBB211_101
+.LBB211_125:
 	jal r31, fio_flush_line
 	lui r4, %hi(.L.str.102)
 	addi r4, r4, %lo(.L.str.102)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB208_126:
+.LBB211_126:
 	lui r4, %hi(.L.str.89)
 	addi r4, r4, %lo(.L.str.89)
 	addi r3, r0, 1
 	jal r31, fio_die
-.LBB208_127:
+.LBB211_127:
 	lui r4, %hi(.L.str.100)
 	addi r4, r4, %lo(.L.str.100)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB208_128:
+.LBB211_128:
 	lui r4, %hi(.L.str.101)
 	addi r4, r4, %lo(.L.str.101)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end208:
-	.size	fio_next_desc, .Lfunc_end208-fio_next_desc
+.Lfunc_end211:
+	.size	fio_next_desc, .Lfunc_end211-fio_next_desc
 	.section	.rodata,"a",@progbits
 	.p2align	2, 0x0
-	.type	.LJTI208_0,@object
-.LJTI208_0:
-	.word	.LBB208_31
-	.word	.LBB208_50
-	.word	.LBB208_45
-	.word	.LBB208_50
-	.word	.LBB208_50
-	.word	.LBB208_50
-	.word	.LBB208_42
-	.word	.LBB208_50
-	.word	.LBB208_48
-	.size	.LJTI208_0, 36
-	.type	.LJTI208_1,@object
-.LJTI208_1:
-	.word	.LBB208_69
-	.word	.LBB208_92
-	.word	.LBB208_92
-	.word	.LBB208_92
-	.word	.LBB208_92
-	.word	.LBB208_92
-	.word	.LBB208_92
-	.word	.LBB208_92
-	.word	.LBB208_89
-	.word	.LBB208_92
-	.word	.LBB208_92
-	.word	.LBB208_92
-	.word	.LBB208_81
-	.word	.LBB208_92
-	.word	.LBB208_92
-	.word	.LBB208_92
-	.word	.LBB208_90
-	.size	.LJTI208_1, 68
-	.type	.LJTI208_2,@object
-.LJTI208_2:
-	.word	.LBB208_84
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_83
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_84
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_85
-	.word	.LBB208_83
-	.size	.LJTI208_2, 156
-	.type	.LJTI208_3,@object
-.LJTI208_3:
-	.word	.LBB208_102
-	.word	.LBB208_102
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_102
-	.word	.LBB208_102
-	.word	.LBB208_95
-	.word	.LBB208_102
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_102
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_102
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_102
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_102
-	.word	.LBB208_102
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_102
-	.word	.LBB208_102
-	.word	.LBB208_95
-	.word	.LBB208_102
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_102
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_102
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_95
-	.word	.LBB208_102
-	.size	.LJTI208_3, 232
-	.type	.LJTI208_4,@object
-.LJTI208_4:
-	.word	.LBB208_19
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_27
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_19
-	.word	.LBB208_41
-	.word	.LBB208_41
-	.word	.LBB208_27
-	.size	.LJTI208_4, 144
+	.type	.LJTI211_0,@object
+.LJTI211_0:
+	.word	.LBB211_31
+	.word	.LBB211_50
+	.word	.LBB211_45
+	.word	.LBB211_50
+	.word	.LBB211_50
+	.word	.LBB211_50
+	.word	.LBB211_42
+	.word	.LBB211_50
+	.word	.LBB211_48
+	.size	.LJTI211_0, 36
+	.type	.LJTI211_1,@object
+.LJTI211_1:
+	.word	.LBB211_69
+	.word	.LBB211_92
+	.word	.LBB211_92
+	.word	.LBB211_92
+	.word	.LBB211_92
+	.word	.LBB211_92
+	.word	.LBB211_92
+	.word	.LBB211_92
+	.word	.LBB211_89
+	.word	.LBB211_92
+	.word	.LBB211_92
+	.word	.LBB211_92
+	.word	.LBB211_81
+	.word	.LBB211_92
+	.word	.LBB211_92
+	.word	.LBB211_92
+	.word	.LBB211_90
+	.size	.LJTI211_1, 68
+	.type	.LJTI211_2,@object
+.LJTI211_2:
+	.word	.LBB211_84
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_83
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_84
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_85
+	.word	.LBB211_83
+	.size	.LJTI211_2, 156
+	.type	.LJTI211_3,@object
+.LJTI211_3:
+	.word	.LBB211_102
+	.word	.LBB211_102
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_102
+	.word	.LBB211_102
+	.word	.LBB211_95
+	.word	.LBB211_102
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_102
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_102
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_102
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_102
+	.word	.LBB211_102
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_102
+	.word	.LBB211_102
+	.word	.LBB211_95
+	.word	.LBB211_102
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_102
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_102
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_95
+	.word	.LBB211_102
+	.size	.LJTI211_3, 232
+	.type	.LJTI211_4,@object
+.LJTI211_4:
+	.word	.LBB211_19
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_27
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_19
+	.word	.LBB211_41
+	.word	.LBB211_41
+	.word	.LBB211_27
+	.size	.LJTI211_4, 144
                                         # -- End function
 	.text
 	.p2align	2                               # -- Begin function fio_flush_line
@@ -22525,19 +22711,19 @@ fio_flush_line:                         # @fio_flush_line
 	stw r6+%lo(fio_col), r0
 	lui r12, %hi(fio_ibuf)
 	ldw r6, r12+%lo(fio_ibuf)
-	beq r6, r0, .LBB209_9
-.LBB209_1:
+	beq r6, r0, .LBB212_9
+.LBB212_1:
 	lui r11, %hi(fio_irec)
 	ldw r3, r11+%lo(fio_irec)
 	lui r4, %hi(fio_inrec)
 	ldw r4, r4+%lo(fio_inrec)
-	bge r3, r4, .LBB209_21
-.LBB209_2:
+	bge r3, r4, .LBB212_21
+.LBB212_2:
 	ldw r5, r13+%lo(fio_len)
 	lui r14, %hi(fio_ilen)
 	ldw r6, r14+%lo(fio_ilen)
-	bgt r5, r6, .LBB209_22
-.LBB209_3:
+	bgt r5, r6, .LBB212_22
+.LBB212_3:
 	ldw r3, r12+%lo(fio_ibuf)
 	ldw r4, r11+%lo(fio_irec)
 	ldw r5, r14+%lo(fio_ilen)
@@ -22548,8 +22734,8 @@ fio_flush_line:                         # @fio_flush_line
 	jal r31, memcpy
 	ldw r3, r13+%lo(fio_len)
 	ldw r1, r14+%lo(fio_ilen)
-	ble r1, r3, .LBB209_6
-.LBB209_4:
+	ble r1, r3, .LBB212_6
+.LBB212_4:
 	ldw r4, r12+%lo(fio_ibuf)
 	ldw r5, r11+%lo(fio_irec)
 	mul r5, r5, r1
@@ -22557,18 +22743,18 @@ fio_flush_line:                         # @fio_flush_line
 	add r3, r3, r5
 	add r3, r4, r3
 	addi r4, r0, 32
-.LBB209_5:
+.LBB212_5:
 	stb r3+0, r4
 	addi r1, r1, -1
 	addi r3, r3, 1
-	bne r1, r0, .LBB209_5
-.LBB209_6:
+	bne r1, r0, .LBB212_5
+.LBB212_6:
 	ldw r1, r11+%lo(fio_irec)
 	addi r1, r1, 1
 	stw r11+%lo(fio_irec), r1
-.LBB209_7:
+.LBB212_7:
 	stw r13+%lo(fio_len), r0
-.LBB209_8:
+.LBB212_8:
 	ldw r14, sp+4
 	ldw r13, sp+8
 	ldw r12, sp+12
@@ -22576,7 +22762,7 @@ fio_flush_line:                         # @fio_flush_line
 	ldw lr, sp+0
 	addi sp, sp, 20
 	jalr r0, r31, 0
-.LBB209_9:
+.LBB212_9:
 	addi r6, r0, 0
 	seq r6, r3, r6
 	xor r4, r4, r3
@@ -22587,63 +22773,63 @@ fio_flush_line:                         # @fio_flush_line
 	ldw r3, r12+%lo(fio_unit)
 	addi r4, r3, -1
 	addi r14, r0, 98
-	bgtu r4, r14, .LBB209_15
-.LBB209_10:
+	bgtu r4, r14, .LBB212_15
+.LBB212_10:
 	slli r3, r3, 2
 	lui r4, %hi(fio_udirect)
 	addi r4, r4, %lo(fio_udirect)
 	add r4, r3, r4
 	ldw r4, r4+0
-	beq r4, r0, .LBB209_15
-.LBB209_11:
+	beq r4, r0, .LBB212_15
+.LBB212_11:
 	lui r4, %hi(fio_urecl)
 	addi r4, r4, %lo(fio_urecl)
 	add r3, r3, r4
 	ldw r12, r3+0
-	bgt r5, r12, .LBB209_23
-.LBB209_12:
+	bgt r5, r12, .LBB212_23
+.LBB212_12:
 	ldw r3, r1+%lo(fio_line)
 	ldw r5, r13+%lo(fio_len)
 	addi r4, r0, 1
 	add r6, r11, r0
 	jal r31, fwrite
 	ldw r1, r13+%lo(fio_len)
-	ble r12, r1, .LBB209_7
-.LBB209_13:
+	ble r12, r1, .LBB212_7
+.LBB212_13:
 	sub r14, r12, r1
 	addi r12, r0, 32
-.LBB209_14:
+.LBB212_14:
 	add r3, r12, r0
 	add r4, r11, r0
 	jal r31, fputc
 	addi r14, r14, -1
-	bne r14, r0, .LBB209_14
-	jal r0, .LBB209_7
-.LBB209_15:
+	bne r14, r0, .LBB212_14
+	jal r0, .LBB212_7
+.LBB212_15:
 	ldw r3, r1+%lo(fio_line)
 	addi r4, r0, 1
 	add r6, r11, r0
 	jal r31, fwrite
 	lui r1, %hi(fio_open_rec)
 	ldw r3, r1+%lo(fio_open_rec)
-	beq r3, r0, .LBB209_17
-.LBB209_16:
+	beq r3, r0, .LBB212_17
+.LBB212_16:
 	stw r1+%lo(fio_open_rec), r0
-	jal r0, .LBB209_18
-.LBB209_17:
+	jal r0, .LBB212_18
+.LBB212_17:
 	addi r3, r0, 10
 	add r4, r11, r0
 	jal r31, fputc
-.LBB209_18:
+.LBB212_18:
 	stw r13+%lo(fio_len), r0
 	ldw r1, r12+%lo(fio_unit)
 	addi r3, r1, -1
-	bgtu r3, r14, .LBB209_8
-.LBB209_19:
+	bgtu r3, r14, .LBB212_8
+.LBB212_19:
 	addi r1, r1, -7
 	addi r3, r0, -3
-	bgtu r1, r3, .LBB209_8
-.LBB209_20:
+	bgtu r1, r3, .LBB212_8
+.LBB212_20:
 	add r3, r11, r0
 	jal r31, ftell
 	ldw r3, r12+%lo(fio_unit)
@@ -22652,25 +22838,25 @@ fio_flush_line:                         # @fio_flush_line
 	addi r4, r4, %lo(fio_uend)
 	add r3, r3, r4
 	stw r3+0, r1
-	jal r0, .LBB209_8
-.LBB209_21:
+	jal r0, .LBB212_8
+.LBB212_21:
 	lui r4, %hi(.L.str.103)
 	addi r4, r4, %lo(.L.str.103)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB209_22:
+.LBB212_22:
 	lui r4, %hi(.L.str.104)
 	addi r4, r4, %lo(.L.str.104)
 	addi r3, r0, 2
 	jal r31, fio_die
-.LBB209_23:
+.LBB212_23:
 	lui r4, %hi(.L.str.105)
 	addi r4, r4, %lo(.L.str.105)
 	addi r3, r0, 2
 	add r6, r12, r0
 	jal r31, fio_die
-.Lfunc_end209:
-	.size	fio_flush_line, .Lfunc_end209-fio_flush_line
+.Lfunc_end212:
+	.size	fio_flush_line, .Lfunc_end212-fio_flush_line
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_number
 	.type	fio_number,@function
@@ -22684,15 +22870,15 @@ fio_number:                             # @fio_number
 	ldb r5, r5+0
 	addi r5, r5, -48
 	addi r6, r0, 9
-	bleu r5, r6, .LBB210_2
-.LBB210_1:
+	bleu r5, r6, .LBB213_2
+.LBB213_1:
 	add r1, r0, r0
-	jal r0, .LBB210_5
-.LBB210_2:
+	jal r0, .LBB213_5
+.LBB213_2:
 	addi r6, r1, 1
 	addi r7, r0, 10
 	add r1, r0, r0
-.LBB210_3:
+.LBB213_3:
 	mul r1, r1, r7
 	addi r8, r4, 1
 	add r1, r5, r1
@@ -22700,32 +22886,32 @@ fio_number:                             # @fio_number
 	ldb r4, r4+0
 	addi r5, r4, -48
 	add r4, r8, r0
-	bltu r5, r7, .LBB210_3
-.LBB210_4:
+	bltu r5, r7, .LBB213_3
+.LBB213_4:
 	stw r3+%lo(fio_pos), r8
-.LBB210_5:
+.LBB213_5:
 	jalr r0, r31, 0
-.Lfunc_end210:
-	.size	fio_number, .Lfunc_end210-fio_number
+.Lfunc_end213:
+	.size	fio_number, .Lfunc_end213-fio_number
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function fio_fscaled
-	.type	.LCPI211_0,@object
-.LCPI211_0:
+	.type	.LCPI214_0,@object
+.LCPI214_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI211_0, 8
-	.type	.LCPI211_1,@object
-.LCPI211_1:
+	.size	.LCPI214_0, 8
+	.type	.LCPI214_1,@object
+.LCPI214_1:
 	.quad	0x4014000000000000              # double 5
-	.size	.LCPI211_1, 8
-	.type	.LCPI211_2,@object
-.LCPI211_2:
+	.size	.LCPI214_1, 8
+	.type	.LCPI214_2,@object
+.LCPI214_2:
 	.quad	0x4024000000000000              # double 10
-	.size	.LCPI211_2, 8
-	.type	.LCPI211_3,@object
-.LCPI211_3:
+	.size	.LCPI214_2, 8
+	.type	.LCPI214_3,@object
+.LCPI214_3:
 	.quad	0x3ff0000000000000              # double 1
-	.size	.LCPI211_3, 8
+	.size	.LCPI214_3, 8
 	.text
 	.p2align	2
 	.type	fio_fscaled,@function
@@ -22753,10 +22939,10 @@ fio_fscaled:                            # @fio_fscaled
 	add r3, r5, r0
 	add r4, r19, r0
 	jal r31, fabs
-	lui r20, %hi(.LCPI211_0)
-	addi r20, r20, %lo(.LCPI211_0)
-	blt r14, r0, .LBB211_5
-.LBB211_1:
+	lui r20, %hi(.LCPI214_0)
+	addi r20, r20, %lo(.LCPI214_0)
+	blt r14, r0, .LBB214_5
+.LBB214_1:
 	lui r5, %hi(.L.str.120)
 	addi r5, r5, %lo(.L.str.120)
 	addi r3, sp, 8
@@ -22767,19 +22953,19 @@ fio_fscaled:                            # @fio_fscaled
 	jal r31, snprintf
 	addi r3, r0, -11
 	add r1, r0, r0
-.LBB211_2:
+.LBB214_2:
 	addi r4, sp, 8
 	add r4, r4, r1
 	ldb r4, r4+0
 	addi r5, r4, -58
 	addi r1, r1, 1
-	bgtu r5, r3, .LBB211_2
-.LBB211_3:
+	bgtu r5, r3, .LBB214_2
+.LBB214_3:
 	addi r16, r1, -1
 	addi r3, sp, 8
 	addi r5, r0, 46
-	bne r4, r5, .LBB211_10
-.LBB211_4:
+	bne r4, r5, .LBB214_10
+.LBB214_4:
 	add r14, r16, r3
 	add r15, r3, r1
 	add r3, r15, r0
@@ -22788,8 +22974,8 @@ fio_fscaled:                            # @fio_fscaled
 	add r3, r14, r0
 	add r4, r15, r0
 	jal r31, memmove
-	jal r0, .LBB211_10
-.LBB211_5:
+	jal r0, .LBB214_10
+.LBB214_5:
 	lui r5, %hi(.L.str.121)
 	addi r5, r5, %lo(.L.str.121)
 	addi r3, sp, 8
@@ -22800,8 +22986,8 @@ fio_fscaled:                            # @fio_fscaled
 	ldw r5, r20+4
 	ldw r4, r20+0
 	feq.d r1, r18, r4
-	bne r1, r0, .LBB211_7
-.LBB211_6:
+	bne r1, r0, .LBB214_7
+.LBB214_6:
 	addi r3, sp, 8
 	addi r4, r0, 101
 	jal r31, strchr
@@ -22809,44 +22995,44 @@ fio_fscaled:                            # @fio_fscaled
 	jal r31, atoi
 	add r16, r1, r14
 	addi r3, r0, -2
-	bgt r16, r3, .LBB211_39
-.LBB211_7:
+	bgt r16, r3, .LBB214_39
+.LBB214_7:
 	lui r4, %hi(.L.str.122)
 	addi r4, r4, %lo(.L.str.122)
-.LBB211_8:
+.LBB214_8:
 	addi r3, sp, 8
 	jal r31, strcpy
-.LBB211_9:
+.LBB214_9:
 	addi r3, sp, 8
 	jal r31, strlen
 	sub r16, r1, r14
-.LBB211_10:
+.LBB214_10:
 	addi r3, sp, 8
 	jal r31, strlen
 	add r3, r16, r13
 	ldw r5, r20+4
 	ldw r4, r20+0
 	flt.d r6, r18, r4
-	bne r6, r0, .LBB211_13
-.LBB211_11:
+	bne r6, r0, .LBB214_13
+.LBB214_11:
 	feq.d r6, r18, r4
 	xori r6, r6, 1
-	bne r6, r0, .LBB211_38
-.LBB211_12:
-	lui r6, %hi(.LCPI211_3)
-	addi r6, r6, %lo(.LCPI211_3)
+	bne r6, r0, .LBB214_38
+.LBB214_12:
+	lui r6, %hi(.LCPI214_3)
+	addi r6, r6, %lo(.LCPI214_3)
 	ldw r9, r6+4
 	ldw r8, r6+0
 	fdiv.d r6, r8, r18
 	flt.d r4, r6, r4
 	xori r5, r4, 1
 	add r4, r0, r0
-	bne r5, r0, .LBB211_14
-.LBB211_13:
+	bne r5, r0, .LBB214_14
+.LBB214_13:
 	addi r4, r0, 45
 	stb r11+0, r4
 	addi r4, r0, 1
-.LBB211_14:
+.LBB214_14:
 	addi r5, r3, -1
 	xor r6, r5, r1
 	slt r5, r5, r1
@@ -22854,89 +23040,89 @@ fio_fscaled:                            # @fio_fscaled
 	and r5, r6, r5
 	xor r7, r1, r5
 	addi r5, r0, 1
-	blt r7, r5, .LBB211_21
-.LBB211_15:
+	blt r7, r5, .LBB214_21
+.LBB214_15:
 	addi r8, r0, 48
 	add r6, r0, r0
-.LBB211_16:
+.LBB214_16:
 	addi r9, sp, 8
 	add r9, r9, r6
 	ldbu r9, r9+0
-	bne r9, r8, .LBB211_19
-.LBB211_17:
+	bne r9, r8, .LBB214_19
+.LBB214_17:
 	addi r6, r6, 1
-	bne r7, r6, .LBB211_16
-.LBB211_18:
+	bne r7, r6, .LBB214_16
+.LBB214_18:
 	add r6, r7, r0
-.LBB211_19:
-	ble r3, r0, .LBB211_22
-.LBB211_20:
+.LBB214_19:
+	ble r3, r0, .LBB214_22
+.LBB214_20:
 	add r7, r11, r4
-	blt r6, r3, .LBB211_23
-	jal r0, .LBB211_29
-.LBB211_21:
+	blt r6, r3, .LBB214_23
+	jal r0, .LBB214_29
+.LBB214_21:
 	add r6, r0, r0
-	bgt r3, r0, .LBB211_20
-.LBB211_22:
+	bgt r3, r0, .LBB214_20
+.LBB214_22:
 	add r7, r11, r4
 	addi r4, r4, 1
 	addi r8, r0, 48
 	stb r7+0, r8
 	add r7, r11, r4
-	bge r6, r3, .LBB211_29
-.LBB211_23:
+	bge r6, r3, .LBB214_29
+.LBB214_23:
 	addi r8, r0, 1021
 	addi r9, r0, 48
-	jal r0, .LBB211_26
-.LBB211_24:
+	jal r0, .LBB214_26
+.LBB214_24:
 	addi r4, r4, 1
 	stb r7+0, r10
-.LBB211_25:
+.LBB214_25:
 	addi r6, r6, 1
 	add r7, r11, r4
-	beq r3, r6, .LBB211_29
-.LBB211_26:
-	bgtu r4, r8, .LBB211_25
-.LBB211_27:
+	beq r3, r6, .LBB214_29
+.LBB214_26:
+	bgtu r4, r8, .LBB214_25
+.LBB214_27:
 	add r10, r9, r0
-	bge r6, r1, .LBB211_24
-.LBB211_28:
+	bge r6, r1, .LBB214_24
+.LBB214_28:
 	addi r10, sp, 8
 	add r10, r10, r6
 	ldbu r10, r10+0
-	jal r0, .LBB211_24
-.LBB211_29:
+	jal r0, .LBB214_24
+.LBB214_29:
 	addi r4, r4, 1
 	addi r6, r0, 46
 	stb r7+0, r6
 	add r6, r11, r4
-	blt r12, r5, .LBB211_37
-.LBB211_30:
+	blt r12, r5, .LBB214_37
+.LBB214_30:
 	addi r5, r0, 48
 	add r7, r3, r12
 	addi r8, r0, 1022
-	jal r0, .LBB211_33
-.LBB211_31:
+	jal r0, .LBB214_33
+.LBB214_31:
 	addi r4, r4, 1
 	stb r6+0, r9
-.LBB211_32:
+.LBB214_32:
 	addi r3, r3, 1
 	add r6, r11, r4
-	bge r3, r7, .LBB211_37
-.LBB211_33:
-	bgt r4, r8, .LBB211_32
-.LBB211_34:
+	bge r3, r7, .LBB214_37
+.LBB214_33:
+	bgt r4, r8, .LBB214_32
+.LBB214_34:
 	add r9, r5, r0
-	blt r3, r0, .LBB211_31
-.LBB211_35:
+	blt r3, r0, .LBB214_31
+.LBB214_35:
 	add r9, r5, r0
-	bge r3, r1, .LBB211_31
-.LBB211_36:
+	bge r3, r1, .LBB214_31
+.LBB214_36:
 	addi r9, sp, 8
 	add r9, r9, r3
 	ldbu r9, r9+0
-	jal r0, .LBB211_31
-.LBB211_37:
+	jal r0, .LBB214_31
+.LBB214_37:
 	stb r6+0, r0
 	ldw r21, sp+1032
 	ldw r20, sp+1036
@@ -22952,13 +23138,13 @@ fio_fscaled:                            # @fio_fscaled
 	ldw lr, sp+0
 	addi sp, sp, 1076
 	jalr r0, r31, 0
-.LBB211_38:
+.LBB214_38:
 	add r4, r0, r0
-	jal r0, .LBB211_14
-.LBB211_39:
+	jal r0, .LBB214_14
+.LBB214_39:
 	addi r3, r0, -1
-	beq r16, r3, .LBB211_44
-.LBB211_40:
+	beq r16, r3, .LBB214_44
+.LBB214_40:
 	add r21, r1, r0
 	add r3, r18, r0
 	add r4, r19, r0
@@ -22982,8 +23168,8 @@ fio_fscaled:                            # @fio_fscaled
 	stb r17+0, r0
 	ldbu r1, sp+9
 	addi r3, r0, 46
-	bne r1, r3, .LBB211_42
-.LBB211_41:
+	bne r1, r3, .LBB214_42
+.LBB214_41:
 	addi r15, r15, 1
 	addi r1, sp, 8
 	addi r17, r1, 2
@@ -22993,31 +23179,31 @@ fio_fscaled:                            # @fio_fscaled
 	add r3, r15, r0
 	add r4, r17, r0
 	jal r31, memmove
-.LBB211_42:
-	ble r16, r21, .LBB211_9
-.LBB211_43:
+.LBB214_42:
+	ble r16, r21, .LBB214_9
+.LBB214_43:
 	lui r4, %hi(.L.str.122)
 	addi r4, r4, %lo(.L.str.122)
 	addi r3, sp, 8
 	jal r31, strcat
-	jal r0, .LBB211_9
-.LBB211_44:
-	lui r3, %hi(.LCPI211_1)
-	addi r3, r3, %lo(.LCPI211_1)
+	jal r0, .LBB214_9
+.LBB214_44:
+	lui r3, %hi(.LCPI214_1)
+	addi r3, r3, %lo(.LCPI214_1)
 	ldw r17, r3+4
 	ldw r16, r3+0
 	addi r3, r0, 1
-	blt r1, r3, .LBB211_47
-.LBB211_45:
-	lui r3, %hi(.LCPI211_2)
-	addi r3, r3, %lo(.LCPI211_2)
+	blt r1, r3, .LBB214_47
+.LBB214_45:
+	lui r3, %hi(.LCPI214_2)
+	addi r3, r3, %lo(.LCPI214_2)
 	ldw r5, r3+4
 	ldw r4, r3+0
-.LBB211_46:
+.LBB214_46:
 	fmul.d r16, r16, r4
 	addi r1, r1, -1
-	bne r1, r0, .LBB211_46
-.LBB211_47:
+	bne r1, r0, .LBB214_46
+.LBB214_47:
 	add r3, r18, r0
 	add r4, r19, r0
 	jal r31, fabs
@@ -23032,9 +23218,9 @@ fio_fscaled:                            # @fio_fscaled
 	sub r1, r0, r1
 	and r1, r4, r1
 	xor r4, r3, r1
-	jal r0, .LBB211_8
-.Lfunc_end211:
-	.size	fio_fscaled, .Lfunc_end211-fio_fscaled
+	jal r0, .LBB214_8
+.Lfunc_end214:
+	.size	fio_fscaled, .Lfunc_end214-fio_fscaled
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_drop_zero
 	.type	fio_drop_zero,@function
@@ -23047,89 +23233,89 @@ fio_drop_zero:                          # @fio_drop_zero
 	add r12, r4, r0
 	add r11, r3, r0
 	jal r31, strlen
-	blt r12, r0, .LBB212_4
-.LBB212_1:
-	beq r12, r0, .LBB212_3
-.LBB212_2:
+	blt r12, r0, .LBB215_4
+.LBB215_1:
+	beq r12, r0, .LBB215_3
+.LBB215_2:
 	addi r3, r12, 1
-	bne r1, r3, .LBB212_4
-.LBB212_3:
+	bne r1, r3, .LBB215_4
+.LBB215_3:
 	addi r5, r1, -1
 	add r3, r11, r5
 	ldb r3, r3+0
 	addi r3, r3, -58
 	addi r4, r0, -10
-	bgeu r3, r4, .LBB212_5
-.LBB212_4:
+	bgeu r3, r4, .LBB215_5
+.LBB215_4:
 	ldw r12, sp+4
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
 	jalr r0, r31, 0
-.LBB212_5:
+.LBB215_5:
 	ldbu r3, r11+0
 	addi r4, r0, 43
-	beq r3, r4, .LBB212_10
-.LBB212_6:
+	beq r3, r4, .LBB215_10
+.LBB215_6:
 	addi r4, r0, 45
-	beq r3, r4, .LBB212_10
-.LBB212_7:
+	beq r3, r4, .LBB215_10
+.LBB215_7:
 	addi r4, r0, 48
-	bne r3, r4, .LBB212_4
-.LBB212_8:
+	bne r3, r4, .LBB215_4
+.LBB215_8:
 	ldbu r3, r11+1
 	addi r4, r0, 46
-	bne r3, r4, .LBB212_4
-.LBB212_9:
+	bne r3, r4, .LBB215_4
+.LBB215_9:
 	addi r4, r11, 1
 	add r3, r11, r0
 	add r5, r1, r0
-	jal r0, .LBB212_13
-.LBB212_10:
+	jal r0, .LBB215_13
+.LBB215_10:
 	ldbu r1, r11+1
 	addi r3, r0, 48
-	bne r1, r3, .LBB212_4
-.LBB212_11:
+	bne r1, r3, .LBB215_4
+.LBB215_11:
 	ldbu r1, r11+2
 	addi r3, r0, 46
-	bne r1, r3, .LBB212_4
-.LBB212_12:
+	bne r1, r3, .LBB215_4
+.LBB215_12:
 	addi r3, r11, 1
 	addi r4, r11, 2
-.LBB212_13:
+.LBB215_13:
 	ldw r12, sp+4
 	ldw r11, sp+8
 	ldw lr, sp+0
 	addi sp, sp, 12
 	jal r0, memmove
-.Lfunc_end212:
-	.size	fio_drop_zero, .Lfunc_end212-fio_drop_zero
+.Lfunc_end215:
+	.size	fio_drop_zero, .Lfunc_end215-fio_drop_zero
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function fio_list_real_text
-	.type	.LCPI213_0,@object
-.LCPI213_0:
+	.type	.LCPI216_0,@object
+.LCPI216_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI213_0, 8
-	.type	.LCPI213_2,@object
-.LCPI213_2:
+	.size	.LCPI216_0, 8
+	.type	.LCPI216_2,@object
+.LCPI216_2:
 	.quad	0x3fb999999999999a              # double 0.10000000000000001
-	.size	.LCPI213_2, 8
-	.type	.LCPI213_3,@object
-.LCPI213_3:
+	.size	.LCPI216_2, 8
+	.type	.LCPI216_3,@object
+.LCPI216_3:
 	.quad	0x3ff0000000000000              # double 1
-	.size	.LCPI213_3, 8
-	.type	.LCPI213_4,@object
-.LCPI213_4:
+	.size	.LCPI216_3, 8
+	.type	.LCPI216_4,@object
+.LCPI216_4:
 	.quad	0x4024000000000000              # double 10
-	.size	.LCPI213_4, 8
+	.size	.LCPI216_4, 8
 	.section	.rodata.cst16,"aM",@progbits,16
 	.p2align	2, 0x0
-	.type	.LCPI213_1,@object
-.LCPI213_1:
+	.type	.LCPI216_1,@object
+.LCPI216_1:
 	.quad	0x41cdcd6500000000              # double 1.0E+9
 	.quad	0x4376345785d8a000              # double 1.0E+17
-	.size	.LCPI213_1, 16
+	.size	.LCPI216_1, 16
 	.text
 	.p2align	2
 	.type	fio_list_real_text,@function
@@ -23151,8 +23337,8 @@ fio_list_real_text:                     # @fio_list_real_text
 	add r15, r6, r0
 	add r14, r5, r0
 	add r11, r3, r0
-	lui r1, %hi(.LCPI213_0)
-	addi r1, r1, %lo(.LCPI213_0)
+	lui r1, %hi(.LCPI216_0)
+	addi r1, r1, %lo(.LCPI216_0)
 	ldw r17, r1+4
 	ldw r16, r1+0
 	flt.d r1, r14, r16
@@ -23160,13 +23346,13 @@ fio_list_real_text:                     # @fio_list_real_text
 	feq.d r3, r14, r14
 	and r3, r3, r3
 	xori r3, r3, 1
-	bne r3, r0, .LBB213_14
-.LBB213_1:
+	bne r3, r0, .LBB216_14
+.LBB216_1:
 	add r12, r4, r0
 	fsub.d r4, r14, r14
 	feq.d r4, r4, r16
-	beq r4, r0, .LBB213_14
-.LBB213_2:
+	beq r4, r0, .LBB216_14
+.LBB216_2:
 	fneg.d r8, r14
 	xor r3, r9, r15
 	and r3, r3, r1
@@ -23180,49 +23366,49 @@ fio_list_real_text:                     # @fio_list_real_text
 	andi r3, r1, 24
 	xori r18, r3, 9
 	feq.d r3, r14, r16
-	bne r3, r0, .LBB213_5
-.LBB213_3:
-	lui r3, %hi(.LCPI213_2)
-	addi r3, r3, %lo(.LCPI213_2)
+	bne r3, r0, .LBB216_5
+.LBB216_3:
+	lui r3, %hi(.LCPI216_2)
+	addi r3, r3, %lo(.LCPI216_2)
 	ldw r9, r3+4
 	ldw r8, r3+0
 	fle.d r3, r8, r4
 	xori r3, r3, 1
-	bne r3, r0, .LBB213_17
-.LBB213_4:
+	bne r3, r0, .LBB216_17
+.LBB216_4:
 	andi r1, r1, 8
-	lui r3, %hi(.LCPI213_1)
-	addi r3, r3, %lo(.LCPI213_1)
+	lui r3, %hi(.LCPI216_1)
+	addi r3, r3, %lo(.LCPI216_1)
 	add r1, r3, r1
 	ldw r9, r1+4
 	ldw r8, r1+0
 	flt.d r1, r4, r8
 	xori r1, r1, 1
-	bne r1, r0, .LBB213_17
-.LBB213_5:
+	bne r1, r0, .LBB216_17
+.LBB216_5:
 	addi r19, r0, 1
-	lui r1, %hi(.LCPI213_3)
-	addi r1, r1, %lo(.LCPI213_3)
+	lui r1, %hi(.LCPI216_3)
+	addi r1, r1, %lo(.LCPI216_3)
 	ldw r7, r1+4
 	ldw r6, r1+0
 	fle.d r1, r6, r4
 	xori r3, r1, 1
 	add r1, r19, r0
-	bne r3, r0, .LBB213_8
-.LBB213_6:
-	lui r1, %hi(.LCPI213_4)
-	addi r1, r1, %lo(.LCPI213_4)
+	bne r3, r0, .LBB216_8
+.LBB216_6:
+	lui r1, %hi(.LCPI216_4)
+	addi r1, r1, %lo(.LCPI216_4)
 	ldw r9, r1+4
 	ldw r8, r1+0
 	add r20, r4, r0
 	add r21, r5, r0
 	add r1, r0, r0
-.LBB213_7:
+.LBB216_7:
 	fdiv.d r20, r20, r8
 	addi r1, r1, 1
 	fle.d r3, r6, r20
-	bne r3, r0, .LBB213_7
-.LBB213_8:
+	bne r3, r0, .LBB216_7
+.LBB216_8:
 	flt.d r3, r4, r6
 	feq.d r4, r14, r16
 	xori r4, r4, 1
@@ -23243,38 +23429,38 @@ fio_list_real_text:                     # @fio_list_real_text
 	add r6, r14, r0
 	add r7, r15, r0
 	jal r31, snprintf
-	bne r20, r19, .LBB213_11
-.LBB213_9:
+	bne r20, r19, .LBB216_11
+.LBB216_9:
 	flt.d r13, r14, r16
 	add r3, r11, r0
 	jal r31, strlen
 	add r3, r13, r18
 	addi r3, r3, 2
-	bleu r1, r3, .LBB213_11
-.LBB213_10:
+	bleu r1, r3, .LBB216_11
+.LBB216_10:
 	add r1, r11, r3
 	stb r1+0, r0
-.LBB213_11:
+.LBB216_11:
 	addi r4, r0, 46
 	add r3, r11, r0
 	jal r31, strchr
 	add r3, r1, r0
 	addi r1, r0, 1
-	bne r3, r0, .LBB213_16
-.LBB213_12:
+	bne r3, r0, .LBB216_16
+.LBB216_12:
 	add r13, r1, r0
 	add r3, r11, r0
 	jal r31, strlen
 	addi r1, r1, 1
-	bgeu r1, r12, .LBB213_21
-.LBB213_13:
+	bgeu r1, r12, .LBB216_21
+.LBB216_13:
 	lui r4, %hi(.L.str.115)
 	addi r4, r4, %lo(.L.str.115)
 	add r3, r11, r0
 	jal r31, strcat
 	add r1, r13, r0
-	jal r0, .LBB213_16
-.LBB213_14:
+	jal r0, .LBB216_16
+.LBB216_14:
 	lui r4, %hi(.L.str.112)
 	addi r4, r4, %lo(.L.str.112)
 	lui r5, %hi(.L.str.125)
@@ -23290,9 +23476,9 @@ fio_list_real_text:                     # @fio_list_real_text
 	xor r4, r1, r3
 	add r3, r11, r0
 	jal r31, strcpy
-.LBB213_15:
+.LBB216_15:
 	add r1, r0, r0
-.LBB213_16:
+.LBB216_16:
 	ldw r21, sp+20
 	ldw r20, sp+24
 	ldw r19, sp+28
@@ -23307,7 +23493,7 @@ fio_list_real_text:                     # @fio_list_real_text
 	ldw lr, sp+0
 	addi sp, sp, 64
 	jalr r0, r31, 0
-.LBB213_17:
+.LBB216_17:
 	addi r6, r18, -1
 	lui r5, %hi(.L.str.126)
 	addi r5, r5, %lo(.L.str.126)
@@ -23325,18 +23511,18 @@ fio_list_real_text:                     # @fio_list_real_text
 	addi r4, r0, 69
 	add r3, r11, r0
 	jal r31, strchr
-	beq r16, r0, .LBB213_15
-.LBB213_18:
+	beq r16, r0, .LBB216_15
+.LBB216_18:
 	add r3, r1, r0
 	add r1, r0, r0
-	beq r3, r0, .LBB213_16
-.LBB213_19:
+	beq r3, r0, .LBB216_16
+.LBB216_19:
 	addi r11, r3, 2
 	add r3, r11, r0
 	jal r31, strlen
 	addi r3, r0, 2
-	bgt r1, r3, .LBB213_15
-.LBB213_20:
+	bgt r1, r3, .LBB216_15
+.LBB216_20:
 	addi r3, r0, 3
 	sub r12, r3, r1
 	add r3, r11, r12
@@ -23347,19 +23533,19 @@ fio_list_real_text:                     # @fio_list_real_text
 	add r3, r11, r0
 	add r5, r12, r0
 	jal r31, memset
-	jal r0, .LBB213_15
-.LBB213_21:
+	jal r0, .LBB216_15
+.LBB216_21:
 	add r1, r13, r0
-	jal r0, .LBB213_16
-.Lfunc_end213:
-	.size	fio_list_real_text, .Lfunc_end213-fio_list_real_text
+	jal r0, .LBB216_16
+.Lfunc_end216:
+	.size	fio_list_real_text, .Lfunc_end216-fio_list_real_text
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function fio_efmt
-	.type	.LCPI214_0,@object
-.LCPI214_0:
+	.type	.LCPI217_0,@object
+.LCPI217_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI214_0, 8
+	.size	.LCPI217_0, 8
 	.text
 	.p2align	2
 	.type	fio_efmt,@function
@@ -23386,10 +23572,10 @@ fio_efmt:                               # @fio_efmt
 	add r14, r3, r0
 	lui r1, %hi(fio_scale)
 	ldw r1, r1+%lo(fio_scale)
-	bgt r4, r0, .LBB214_2
-.LBB214_1:
-	ble r1, r0, .LBB214_53
-.LBB214_2:
+	bgt r4, r0, .LBB217_2
+.LBB217_1:
+	ble r1, r0, .LBB217_53
+.LBB217_2:
 	addi r18, r0, 0
 	sgt r3, r4, r18
 	sub r3, r0, r3
@@ -23441,105 +23627,105 @@ fio_efmt:                               # @fio_efmt
 	addi r16, r0, 46
 	addi r5, r0, 1023
 	add r15, r0, r0
-	jal r0, .LBB214_4
-.LBB214_3:
+	jal r0, .LBB217_4
+.LBB217_3:
 	addi r3, r3, 1
-.LBB214_4:
+.LBB217_4:
 	ldbu r6, r3+-1
-	beq r6, r0, .LBB214_22
-.LBB214_5:
-	beq r6, r1, .LBB214_10
-.LBB214_6:
-	beq r6, r4, .LBB214_10
-.LBB214_7:
-	beq r6, r16, .LBB214_3
-.LBB214_8:
-	bgt r15, r5, .LBB214_3
-.LBB214_9:
+	beq r6, r0, .LBB217_22
+.LBB217_5:
+	beq r6, r1, .LBB217_10
+.LBB217_6:
+	beq r6, r4, .LBB217_10
+.LBB217_7:
+	beq r6, r16, .LBB217_3
+.LBB217_8:
+	bgt r15, r5, .LBB217_3
+.LBB217_9:
 	addi r7, sp, 24
 	add r7, r7, r15
 	stb r7+0, r6
 	addi r15, r15, 1
-	jal r0, .LBB214_3
-.LBB214_10:
+	jal r0, .LBB217_3
+.LBB217_10:
 	addi r5, r0, 10
 	add r4, r0, r0
 	jal r31, strtol
 	addi r1, r1, 1
 	add r4, r14, r0
-	bne r21, r20, .LBB214_12
-.LBB214_11:
+	bne r21, r20, .LBB217_12
+.LBB217_11:
 	addi r4, r14, 1
 	stb r14+0, r20
-.LBB214_12:
-	blt r19, r17, .LBB214_17
-.LBB214_13:
-	blt r15, r17, .LBB214_23
-.LBB214_14:
+.LBB217_12:
+	blt r19, r17, .LBB217_17
+.LBB217_13:
+	blt r15, r17, .LBB217_23
+.LBB217_14:
 	xor r3, r19, r15
 	slt r5, r19, r15
 	sub r5, r0, r5
 	and r3, r3, r5
 	xor r3, r15, r3
 	add r5, r0, r0
-.LBB214_15:
+.LBB217_15:
 	add r6, r4, r5
 	addi r7, sp, 24
 	add r7, r7, r5
 	ldbu r7, r7+0
 	stb r6+0, r7
 	addi r5, r5, 1
-	bne r3, r5, .LBB214_15
-.LBB214_16:
+	bne r3, r5, .LBB217_15
+.LBB217_16:
 	add r4, r4, r5
-	jal r0, .LBB214_24
-.LBB214_17:
+	jal r0, .LBB217_24
+.LBB217_17:
 	addi r6, r0, 48
 	stb r4+0, r6
 	addi r7, r4, 2
 	stb r4+1, r16
 	addi r5, r0, 1015
-	beq r19, r0, .LBB214_29
-.LBB214_18:
+	beq r19, r0, .LBB217_29
+.LBB217_18:
 	sub r3, r7, r14
-	bgt r3, r5, .LBB214_29
-.LBB214_19:
+	bgt r3, r5, .LBB217_29
+.LBB217_19:
 	sub r3, r4, r14
 	addi r10, r3, 3
 	addi r4, r0, -2
 	addi r8, r0, 1016
 	add r9, r19, r0
-.LBB214_20:
+.LBB217_20:
 	addi r3, r7, 1
 	stb r7+0, r6
-	bgt r9, r4, .LBB214_30
-.LBB214_21:
+	bgt r9, r4, .LBB217_30
+.LBB217_21:
 	add lr, r10, r0
 	addi r9, r9, 1
 	addi r10, r10, 1
 	add r7, r3, r0
-	blt lr, r8, .LBB214_20
-	jal r0, .LBB214_30
-.LBB214_22:
+	blt lr, r8, .LBB217_20
+	jal r0, .LBB217_30
+.LBB217_22:
 	add r1, r17, r0
 	add r4, r14, r0
-	beq r21, r20, .LBB214_11
-	jal r0, .LBB214_12
-.LBB214_23:
+	beq r21, r20, .LBB217_11
+	jal r0, .LBB217_12
+.LBB217_23:
 	add r5, r0, r0
-.LBB214_24:
+.LBB217_24:
 	stb r4+0, r16
 	addi r3, r4, 1
-	bge r5, r15, .LBB214_36
-.LBB214_25:
+	bge r5, r15, .LBB217_36
+.LBB217_25:
 	sub r6, r3, r14
 	addi r7, r0, 1015
-	bgt r6, r7, .LBB214_36
-.LBB214_26:
+	bgt r6, r7, .LBB217_36
+.LBB217_26:
 	sub r4, r4, r14
 	addi r6, r4, 2
 	addi r4, r0, 1016
-.LBB214_27:
+.LBB217_27:
 	add r7, r6, r0
 	addi r6, sp, 24
 	add r6, r6, r5
@@ -23547,39 +23733,39 @@ fio_efmt:                               # @fio_efmt
 	stb r3+0, r6
 	addi r5, r5, 1
 	addi r3, r3, 1
-	bge r5, r15, .LBB214_36
-.LBB214_28:
+	bge r5, r15, .LBB217_36
+.LBB217_28:
 	addi r6, r7, 1
-	blt r7, r4, .LBB214_27
-	jal r0, .LBB214_36
-.LBB214_29:
+	blt r7, r4, .LBB217_27
+	jal r0, .LBB217_36
+.LBB217_29:
 	add r3, r7, r0
-.LBB214_30:
-	blt r15, r17, .LBB214_36
-.LBB214_31:
+.LBB217_30:
+	blt r15, r17, .LBB217_36
+.LBB217_31:
 	sub r4, r3, r14
-	bgt r4, r5, .LBB214_36
-.LBB214_32:
+	bgt r4, r5, .LBB217_36
+.LBB217_32:
 	addi r4, r4, 1
 	addi r5, r0, 1016
 	add r6, r0, r0
-.LBB214_33:
+.LBB217_33:
 	add r7, r3, r6
 	addi r8, sp, 24
 	add r8, r8, r6
 	ldbu r8, r8+0
 	stb r7+0, r8
 	addi r7, r6, 1
-	bge r7, r15, .LBB214_35
-.LBB214_34:
+	bge r7, r15, .LBB217_35
+.LBB217_34:
 	add r8, r4, r6
 	add r6, r7, r0
-	blt r8, r5, .LBB214_33
-.LBB214_35:
+	blt r8, r5, .LBB217_33
+.LBB217_35:
 	add r3, r3, r7
-.LBB214_36:
-	lui r4, %hi(.LCPI214_0)
-	addi r4, r4, %lo(.LCPI214_0)
+.LBB217_36:
+	lui r4, %hi(.LCPI217_0)
+	addi r4, r4, %lo(.LCPI217_0)
 	ldw r7, r4+4
 	ldw r6, r4+0
 	feq.d r4, r12, r6
@@ -23594,18 +23780,18 @@ fio_efmt:                               # @fio_efmt
 	ldw r1, r1+%lo(fio_e)
 	addi r4, r0, 100
 	sltu r6, r5, r4
-	bne r1, r0, .LBB214_39
-.LBB214_37:
+	bne r1, r0, .LBB217_39
+.LBB217_37:
 	addi r4, r5, -100
 	addi r8, r0, 900
-	bgeu r4, r8, .LBB214_39
-.LBB214_38:
+	bgeu r4, r8, .LBB217_39
+.LBB217_38:
 	add r4, r3, r0
-	jal r0, .LBB214_40
-.LBB214_39:
+	jal r0, .LBB217_40
+.LBB217_39:
 	addi r4, r3, 1
 	stb r3+0, r11
-.LBB214_40:
+.LBB217_40:
 	xori r6, r6, 3
 	slt r3, r7, r18
 	sub r3, r0, r3
@@ -23617,7 +23803,7 @@ fio_efmt:                               # @fio_efmt
 	addi r8, r0, 10
 	addi r9, r0, 14
 	add r3, r0, r0
-.LBB214_41:
+.LBB217_41:
 	add r10, r3, r0
 	mulhu r3, r5, r7
 	srli lr, r3, 3
@@ -23629,11 +23815,11 @@ fio_efmt:                               # @fio_efmt
 	addi r12, r13, 25
 	add r12, r12, r10
 	stb r12+0, r11
-	bltu r5, r8, .LBB214_43
-.LBB214_42:
+	bltu r5, r8, .LBB217_43
+.LBB217_42:
 	add r5, lr, r0
-	bltu r10, r9, .LBB214_41
-.LBB214_43:
+	bltu r10, r9, .LBB217_41
+.LBB217_43:
 	sgt r5, r1, r18
 	addi r7, r0, 15
 	slt r7, r1, r7
@@ -23647,39 +23833,39 @@ fio_efmt:                               # @fio_efmt
 	xor r5, r6, r5
 	addi r7, sp, 2047
 	addi r6, r7, 25
-	bge r3, r5, .LBB214_47
-.LBB214_44:
+	bge r3, r5, .LBB217_47
+.LBB217_44:
 	add r6, r6, r3
 	addi r7, r0, 48
 	add r8, r5, r0
-.LBB214_45:
+.LBB217_45:
 	stb r6+0, r7
 	addi r6, r6, 1
 	addi r8, r8, -1
-	bne r3, r8, .LBB214_45
-.LBB214_46:
+	bne r3, r8, .LBB217_45
+.LBB217_46:
 	add r3, r5, r0
-.LBB214_47:
-	blt r1, r17, .LBB214_50
-.LBB214_48:
-	ble r3, r1, .LBB214_50
-.LBB214_49:
+.LBB217_47:
+	blt r1, r17, .LBB217_50
+.LBB217_48:
+	ble r3, r1, .LBB217_50
+.LBB217_49:
 	lui r1, %hi(fio_eover)
 	stb r1+%lo(fio_eover), r17
-.LBB214_50:
+.LBB217_50:
 	addi r1, r4, 1
 	addi r5, sp, 2047
 	addi r4, r5, 25
 	addi r4, r4, -1
-.LBB214_51:
+.LBB217_51:
 	add r5, r3, r0
 	addi r3, r3, -1
 	add r6, r4, r5
 	ldbu r6, r6+0
 	stb r1+0, r6
 	addi r1, r1, 1
-	bgt r5, r17, .LBB214_51
-.LBB214_52:
+	bgt r5, r17, .LBB217_51
+.LBB217_52:
 	stb r1+0, r0
 	addi r1, sp, 2047
 	ldw r21, r1+41
@@ -23697,21 +23883,21 @@ fio_efmt:                               # @fio_efmt
 	addi sp, sp, 2047
 	addi sp, sp, 85
 	jalr r0, r31, 0
-.LBB214_53:
+.LBB217_53:
 	jal r31, fio_flush_line
 	lui r4, %hi(.L.str.127)
 	addi r4, r4, %lo(.L.str.127)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end214:
-	.size	fio_efmt, .Lfunc_end214-fio_efmt
+.Lfunc_end217:
+	.size	fio_efmt, .Lfunc_end217-fio_efmt
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function fio_esn
-	.type	.LCPI215_0,@object
-.LCPI215_0:
+	.type	.LCPI218_0,@object
+.LCPI218_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI215_0, 8
+	.size	.LCPI218_0, 8
 	.text
 	.p2align	2
 	.type	fio_esn,@function
@@ -23763,28 +23949,28 @@ fio_esn:                                # @fio_esn
 	add r4, r11, r0
 	jal r31, strchr
 	add r16, r0, r0
-	lui r3, %hi(.LCPI215_0)
-	addi r3, r3, %lo(.LCPI215_0)
+	lui r3, %hi(.LCPI218_0)
+	addi r3, r3, %lo(.LCPI218_0)
 	ldw r27, r3+4
 	ldw r26, r3+0
 	feq.d r3, r14, r26
-	bne r3, r0, .LBB215_3
-.LBB215_1:
-	beq r1, r0, .LBB215_3
-.LBB215_2:
+	bne r3, r0, .LBB218_3
+.LBB218_1:
+	beq r1, r0, .LBB218_3
+.LBB218_2:
 	addi r3, r1, 1
 	addi r5, r0, 10
 	add r4, r0, r0
 	jal r31, strtol
 	add r16, r1, r0
-.LBB215_3:
+.LBB218_3:
 	xori r24, r17, 500
 	lui r20, 699051
-	beq r13, r0, .LBB215_6
-.LBB215_4:
+	beq r13, r0, .LBB218_6
+.LBB218_4:
 	addi r1, r0, -2
-	blt r16, r0, .LBB215_7
-.LBB215_5:
+	blt r16, r0, .LBB218_7
+.LBB218_5:
 	addi r3, r20, -1365
 	mulhu r3, r16, r3
 	and r1, r3, r1
@@ -23792,11 +23978,11 @@ fio_esn:                                # @fio_esn
 	add r1, r1, r3
 	sub r1, r16, r1
 	sub r1, r1, r16
-	jal r0, .LBB215_8
-.LBB215_6:
+	jal r0, .LBB218_8
+.LBB218_6:
 	addi r21, r0, 1
-	jal r0, .LBB215_9
-.LBB215_7:
+	jal r0, .LBB218_9
+.LBB218_7:
 	addi r3, r0, 2
 	sub r3, r3, r16
 	addi r4, r20, -1365
@@ -23804,10 +23990,10 @@ fio_esn:                                # @fio_esn
 	and r1, r3, r1
 	srli r3, r3, 1
 	add r1, r1, r3
-.LBB215_8:
+.LBB218_8:
 	add r1, r16, r1
 	addi r21, r1, 1
-.LBB215_9:
+.LBB218_9:
 	add r1, r24, r21
 	addi r6, r1, -1
 	lui r5, %hi(.L.str.126)
@@ -23831,43 +24017,43 @@ fio_esn:                                # @fio_esn
 	addi r18, r0, 46
 	addi r1, r0, 1022
 	add r17, r0, r0
-	jal r0, .LBB215_11
-.LBB215_10:
+	jal r0, .LBB218_11
+.LBB218_10:
 	addi r3, r3, 1
-.LBB215_11:
+.LBB218_11:
 	ldbu r4, r3+-1
-	beq r4, r0, .LBB215_17
-.LBB215_12:
-	beq r4, r11, .LBB215_16
-.LBB215_13:
-	beq r4, r18, .LBB215_10
-.LBB215_14:
-	bgt r17, r1, .LBB215_10
-.LBB215_15:
+	beq r4, r0, .LBB218_17
+.LBB218_12:
+	beq r4, r11, .LBB218_16
+.LBB218_13:
+	beq r4, r18, .LBB218_10
+.LBB218_14:
+	bgt r17, r1, .LBB218_10
+.LBB218_15:
 	addi r5, r17, 1
 	addi r6, sp, 8
 	add r6, r6, r17
 	stb r6+0, r4
 	add r17, r5, r0
-	jal r0, .LBB215_10
-.LBB215_16:
+	jal r0, .LBB218_10
+.LBB218_16:
 	addi r5, r0, 10
 	add r4, r0, r0
 	jal r31, strtol
-	jal r0, .LBB215_18
-.LBB215_17:
+	jal r0, .LBB218_18
+.LBB218_17:
 	add r1, r0, r0
-.LBB215_18:
+.LBB218_18:
 	feq.d r3, r14, r26
 	sub r3, r0, r3
 	and r3, r1, r3
 	xor r1, r1, r3
-	beq r13, r0, .LBB215_29
-.LBB215_19:
-	beq r1, r16, .LBB215_27
-.LBB215_20:
-	blt r1, r0, .LBB215_22
-.LBB215_21:
+	beq r13, r0, .LBB218_29
+.LBB218_19:
+	beq r1, r16, .LBB218_27
+.LBB218_20:
+	blt r1, r0, .LBB218_22
+.LBB218_21:
 	addi r3, r20, -1365
 	mulhu r3, r1, r3
 	addi r4, r0, -2
@@ -23876,8 +24062,8 @@ fio_esn:                                # @fio_esn
 	add r3, r4, r3
 	sub r3, r1, r3
 	sub r3, r3, r1
-	jal r0, .LBB215_23
-.LBB215_22:
+	jal r0, .LBB218_23
+.LBB218_22:
 	addi r3, r0, 2
 	sub r3, r3, r1
 	addi r4, r20, -1365
@@ -23886,7 +24072,7 @@ fio_esn:                                # @fio_esn
 	and r4, r3, r4
 	srli r3, r3, 1
 	add r3, r4, r3
-.LBB215_23:
+.LBB218_23:
 	add r3, r1, r3
 	addi r21, r3, 1
 	add r3, r21, r24
@@ -23896,38 +24082,38 @@ fio_esn:                                # @fio_esn
 	sub r5, r0, r5
 	and r4, r4, r5
 	xori r4, r4, 1023
-	bge r17, r4, .LBB215_26
-.LBB215_24:
+	bge r17, r4, .LBB218_26
+.LBB218_24:
 	addi r5, r0, 48
-.LBB215_25:
+.LBB218_25:
 	add r6, r17, r0
 	addi r17, r17, 1
 	addi r7, sp, 8
 	add r6, r7, r6
 	stb r6+0, r5
-	bne r4, r17, .LBB215_25
-.LBB215_26:
+	bne r4, r17, .LBB218_25
+.LBB218_26:
 	xor r4, r17, r3
 	slt r5, r17, r3
 	sub r5, r0, r5
 	and r4, r4, r5
 	xor r17, r3, r4
-.LBB215_27:
-	blt r1, r0, .LBB215_57
-.LBB215_28:
+.LBB218_27:
+	blt r1, r0, .LBB218_57
+.LBB218_28:
 	addi r3, r20, -1365
 	mulhu r1, r1, r3
 	addi r3, r0, -2
 	and r3, r1, r3
 	srli r1, r1, 1
 	add r1, r3, r1
-.LBB215_29:
+.LBB218_29:
 	add r5, r12, r0
-	bne r23, r22, .LBB215_31
-.LBB215_30:
+	bne r23, r22, .LBB218_31
+.LBB218_30:
 	addi r5, r12, 1
 	stb r12+0, r22
-.LBB215_31:
+.LBB218_31:
 	xor r3, r21, r17
 	slt r4, r21, r17
 	sub r4, r0, r4
@@ -23935,30 +24121,30 @@ fio_esn:                                # @fio_esn
 	xor r6, r17, r3
 	add r4, r0, r0
 	addi r3, r0, 1
-	blt r6, r3, .LBB215_34
-.LBB215_32:
+	blt r6, r3, .LBB218_34
+.LBB218_32:
 	add r7, r5, r4
 	addi r8, sp, 8
 	add r8, r8, r4
 	ldbu r8, r8+0
 	stb r7+0, r8
 	addi r4, r4, 1
-	bne r6, r4, .LBB215_32
-.LBB215_33:
+	bne r6, r4, .LBB218_32
+.LBB218_33:
 	add r5, r5, r4
-.LBB215_34:
+.LBB218_34:
 	stb r5+0, r18
 	addi r6, r5, 1
-	bge r4, r17, .LBB215_40
-.LBB215_35:
+	bge r4, r17, .LBB218_40
+.LBB218_35:
 	sub r7, r6, r12
 	addi r8, r0, 1015
-	bgt r7, r8, .LBB215_40
-.LBB215_36:
+	bgt r7, r8, .LBB218_40
+.LBB218_36:
 	sub r5, r5, r12
 	addi r7, r5, 2
 	addi r5, r0, 1016
-.LBB215_37:
+.LBB218_37:
 	add r8, r7, r0
 	addi r7, sp, 8
 	add r7, r7, r4
@@ -23966,13 +24152,13 @@ fio_esn:                                # @fio_esn
 	stb r6+0, r7
 	addi r4, r4, 1
 	addi r6, r6, 1
-	bge r4, r17, .LBB215_39
-.LBB215_38:
+	bge r4, r17, .LBB218_39
+.LBB218_38:
 	addi r7, r8, 1
-	blt r8, r5, .LBB215_37
-.LBB215_39:
+	blt r8, r5, .LBB218_37
+.LBB218_39:
 	addi r5, r6, -1
-.LBB215_40:
+.LBB218_40:
 	srai r4, r1, 31
 	xor r7, r1, r4
 	sub r7, r7, r4
@@ -23980,18 +24166,18 @@ fio_esn:                                # @fio_esn
 	ldw r4, r4+%lo(fio_e)
 	addi r8, r0, 100
 	sltu r8, r7, r8
-	bne r4, r0, .LBB215_43
-.LBB215_41:
+	bne r4, r0, .LBB218_43
+.LBB218_41:
 	addi r9, r7, -100
 	addi r10, r0, 900
-	bgeu r9, r10, .LBB215_43
-.LBB215_42:
+	bgeu r9, r10, .LBB218_43
+.LBB218_42:
 	add r5, r6, r0
-	jal r0, .LBB215_44
-.LBB215_43:
+	jal r0, .LBB218_44
+.LBB218_43:
 	addi r5, r5, 2
 	stb r6+0, r11
-.LBB215_44:
+.LBB218_44:
 	xori r6, r8, 3
 	slt r1, r1, r19
 	sub r1, r0, r1
@@ -24003,7 +24189,7 @@ fio_esn:                                # @fio_esn
 	addi r9, r0, 10
 	addi r10, r0, 14
 	add r1, r0, r0
-.LBB215_45:
+.LBB218_45:
 	add lr, r1, r0
 	mulhu r1, r7, r8
 	srli r11, r1, 3
@@ -24015,11 +24201,11 @@ fio_esn:                                # @fio_esn
 	addi r13, r14, 25
 	add r13, r13, lr
 	stb r13+0, r12
-	bltu r7, r9, .LBB215_47
-.LBB215_46:
+	bltu r7, r9, .LBB218_47
+.LBB218_46:
 	add r7, r11, r0
-	bltu lr, r10, .LBB215_45
-.LBB215_47:
+	bltu lr, r10, .LBB218_45
+.LBB218_47:
 	sgt r7, r4, r19
 	addi r8, r0, 15
 	slt r8, r4, r8
@@ -24033,39 +24219,39 @@ fio_esn:                                # @fio_esn
 	xor r6, r6, r7
 	addi r8, sp, 2047
 	addi r7, r8, 25
-	bge r1, r6, .LBB215_51
-.LBB215_48:
+	bge r1, r6, .LBB218_51
+.LBB218_48:
 	add r7, r7, r1
 	addi r8, r0, 48
 	add r9, r6, r0
-.LBB215_49:
+.LBB218_49:
 	stb r7+0, r8
 	addi r7, r7, 1
 	addi r9, r9, -1
-	bne r1, r9, .LBB215_49
-.LBB215_50:
+	bne r1, r9, .LBB218_49
+.LBB218_50:
 	add r1, r6, r0
-.LBB215_51:
-	blt r4, r3, .LBB215_54
-.LBB215_52:
-	ble r1, r4, .LBB215_54
-.LBB215_53:
+.LBB218_51:
+	blt r4, r3, .LBB218_54
+.LBB218_52:
+	ble r1, r4, .LBB218_54
+.LBB218_53:
 	lui r4, %hi(fio_eover)
 	stb r4+%lo(fio_eover), r3
-.LBB215_54:
+.LBB218_54:
 	addi r4, r5, 1
 	addi r6, sp, 2047
 	addi r5, r6, 25
 	addi r5, r5, -1
-.LBB215_55:
+.LBB218_55:
 	add r6, r1, r0
 	addi r1, r1, -1
 	add r7, r5, r6
 	ldbu r7, r7+0
 	stb r4+0, r7
 	addi r4, r4, 1
-	bgt r6, r3, .LBB215_55
-.LBB215_56:
+	bgt r6, r3, .LBB218_55
+.LBB218_56:
 	stb r4+0, r0
 	addi r1, sp, 2047
 	ldw r27, r1+41
@@ -24088,7 +24274,7 @@ fio_esn:                                # @fio_esn
 	addi sp, sp, 2047
 	addi sp, sp, 105
 	jalr r0, r31, 0
-.LBB215_57:
+.LBB218_57:
 	addi r3, r0, 2
 	sub r1, r3, r1
 	addi r3, r20, -1365
@@ -24100,10 +24286,10 @@ fio_esn:                                # @fio_esn
 	sub r3, r1, r3
 	sub r1, r3, r1
 	add r5, r12, r0
-	beq r23, r22, .LBB215_30
-	jal r0, .LBB215_31
-.Lfunc_end215:
-	.size	fio_esn, .Lfunc_end215-fio_esn
+	beq r23, r22, .LBB218_30
+	jal r0, .LBB218_31
+.Lfunc_end218:
+	.size	fio_esn, .Lfunc_end218-fio_esn
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_list_cplx
 	.type	fio_list_cplx,@function
@@ -24138,18 +24324,18 @@ fio_list_cplx:                          # @fio_list_cplx
 	add r7, r11, r0
 	jal r31, fio_list_real_text
 	ldbu r1, sp+4
-	beq r1, r0, .LBB216_3
-.LBB216_1:
+	beq r1, r0, .LBB219_3
+.LBB219_1:
 	addi r3, sp, 4
 	addi r14, r3, 1
-.LBB216_2:
+.LBB219_2:
 	slli r1, r1, 24
 	srai r3, r1, 24
 	jal r31, fio_putc
 	ldbu r1, r14+0
 	addi r14, r14, 1
-	bne r1, r0, .LBB216_2
-.LBB216_3:
+	bne r1, r0, .LBB219_2
+.LBB219_3:
 	addi r3, r0, 44
 	jal r31, fio_putc
 	addi r3, sp, 4
@@ -24159,18 +24345,18 @@ fio_list_cplx:                          # @fio_list_cplx
 	add r7, r11, r0
 	jal r31, fio_list_real_text
 	ldbu r1, sp+4
-	beq r1, r0, .LBB216_6
-.LBB216_4:
+	beq r1, r0, .LBB219_6
+.LBB219_4:
 	addi r3, sp, 4
 	addi r12, r3, 1
-.LBB216_5:
+.LBB219_5:
 	slli r1, r1, 24
 	srai r3, r1, 24
 	jal r31, fio_putc
 	ldbu r1, r12+0
 	addi r12, r12, 1
-	bne r1, r0, .LBB216_5
-.LBB216_6:
+	bne r1, r0, .LBB219_5
+.LBB219_6:
 	addi r3, r0, 41
 	jal r31, fio_putc
 	ldw r1, r16+%lo(fio_len)
@@ -24182,30 +24368,30 @@ fio_list_cplx:                          # @fio_list_cplx
 	xori r3, r3, 53
 	sub r11, r3, r12
 	addi r3, r0, 1
-	blt r11, r3, .LBB216_15
-.LBB216_7:
+	blt r11, r3, .LBB219_15
+.LBB219_7:
 	add r1, r11, r1
 	lui r19, %hi(fio_linecap)
 	ldw r13, r19+%lo(fio_linecap)
 	lui r18, %hi(fio_line)
-	blt r1, r13, .LBB216_14
-.LBB216_8:
+	blt r1, r13, .LBB219_14
+.LBB219_8:
 	addi r14, r1, 1
 	lui r3, 262144
 	addi r3, r3, -1
-.LBB216_9:
+.LBB219_9:
 	sgt r4, r13, r3
 	slli r5, r13, 1
 	xor r6, r14, r5
 	sub r4, r0, r4
 	and r4, r6, r4
 	xor r13, r5, r4
-	ble r13, r1, .LBB216_9
-.LBB216_10:
+	ble r13, r1, .LBB219_9
+.LBB219_10:
 	add r3, r13, r0
 	jal r31, malloc
-	beq r1, r0, .LBB216_16
-.LBB216_11:
+	beq r1, r0, .LBB219_16
+.LBB219_11:
 	add r15, r1, r0
 	ldw r4, r18+%lo(fio_line)
 	ldw r5, r19+%lo(fio_linecap)
@@ -24214,13 +24400,13 @@ fio_list_cplx:                          # @fio_list_cplx
 	ldw r3, r18+%lo(fio_line)
 	lui r1, %hi(fio_line0)
 	addi r1, r1, %lo(fio_line0)
-	beq r3, r1, .LBB216_13
-.LBB216_12:
+	beq r3, r1, .LBB219_13
+.LBB219_12:
 	jal r31, free
-.LBB216_13:
+.LBB219_13:
 	stw r18+%lo(fio_line), r15
 	stw r19+%lo(fio_linecap), r13
-.LBB216_14:
+.LBB219_14:
 	ldw r1, r18+%lo(fio_line)
 	add r4, r1, r17
 	add r3, r4, r11
@@ -24234,7 +24420,7 @@ fio_list_cplx:                          # @fio_list_cplx
 	ldw r1, r16+%lo(fio_len)
 	add r1, r1, r11
 	stw r16+%lo(fio_len), r1
-.LBB216_15:
+.LBB219_15:
 	ldw r1, r16+%lo(fio_len)
 	lui r3, %hi(fio_col)
 	stw r3+%lo(fio_col), r1
@@ -24254,14 +24440,14 @@ fio_list_cplx:                          # @fio_list_cplx
 	ldw lr, sp+0
 	addi sp, sp, 104
 	jalr r0, r31, 0
-.LBB216_16:
+.LBB219_16:
 	lui r4, %hi(.L.str.90)
 	addi r4, r4, %lo(.L.str.90)
 	addi r3, r0, 2
 	add r5, r14, r0
 	jal r31, fio_die
-.Lfunc_end216:
-	.size	fio_list_cplx, .Lfunc_end216-fio_list_cplx
+.Lfunc_end219:
+	.size	fio_list_cplx, .Lfunc_end219-fio_list_cplx
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_in_base
 	.type	fio_in_base,@function
@@ -24285,8 +24471,8 @@ fio_in_base:                            # @fio_in_base
 	addi r3, sp, 8
 	jal r31, fio_field_in
 	ldbu r1, sp+8
-	beq r1, r0, .LBB217_7
-.LBB217_1:
+	beq r1, r0, .LBB220_7
+.LBB220_1:
 	addi r3, r0, 8
 	seq r3, r12, r3
 	sub r13, r0, r3
@@ -24298,16 +24484,16 @@ fio_in_base:                            # @fio_in_base
 	addi r18, r0, 6
 	add r12, r0, r0
 	add r19, r0, r0
-	jal r0, .LBB217_3
-.LBB217_2:
+	jal r0, .LBB220_3
+.LBB220_2:
 	ldbu r1, r15+0
 	addi r15, r15, 1
-	beq r1, r0, .LBB217_8
-.LBB217_3:
+	beq r1, r0, .LBB220_8
+.LBB220_3:
 	andi r3, r1, 255
 	jal r31, toupper
-	beq r1, r16, .LBB217_2
-.LBB217_4:
+	beq r1, r16, .LBB220_2
+.LBB220_4:
 	addi r3, r1, -48
 	sltu r4, r3, r17
 	addi r5, r1, -65
@@ -24321,8 +24507,8 @@ fio_in_base:                            # @fio_in_base
 	sub r4, r0, r4
 	and r3, r3, r4
 	xor r20, r1, r3
-	bge r20, r11, .LBB217_10
-.LBB217_5:
+	bge r20, r11, .LBB220_10
+.LBB220_5:
 	sub r3, r14, r20
 	sltu r1, r14, r20
 	sub r4, r13, r1
@@ -24335,8 +24521,8 @@ fio_in_base:                            # @fio_in_base
 	seq r4, r19, r2
 	and r1, r1, r4
 	xor r1, r3, r1
-	beq r1, r0, .LBB217_9
-.LBB217_6:
+	beq r1, r0, .LBB220_9
+.LBB220_6:
 	mulhu r1, r12, r11
 	mul r3, r19, r11
 	mul r4, r12, r11
@@ -24344,11 +24530,11 @@ fio_in_base:                            # @fio_in_base
 	sltu r4, r12, r4
 	add r1, r1, r3
 	add r19, r1, r4
-	jal r0, .LBB217_2
-.LBB217_7:
+	jal r0, .LBB220_2
+.LBB220_7:
 	add r12, r0, r0
 	add r19, r0, r0
-.LBB217_8:
+.LBB220_8:
 	add r1, r12, r0
 	add r2, r19, r0
 	ldw r20, sp+1032
@@ -24364,20 +24550,20 @@ fio_in_base:                            # @fio_in_base
 	ldw lr, sp+0
 	addi sp, sp, 1072
 	jalr r0, r31, 0
-.LBB217_9:
+.LBB220_9:
 	lui r4, %hi(.L.str.137)
 	addi r4, r4, %lo(.L.str.137)
 	addi r3, r0, 2
 	addi r5, sp, 8
 	jal r31, fio_die
-.LBB217_10:
+.LBB220_10:
 	ldb r5, r15+-1
 	lui r4, %hi(.L.str.136)
 	addi r4, r4, %lo(.L.str.136)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end217:
-	.size	fio_in_base, .Lfunc_end217-fio_in_base
+.Lfunc_end220:
+	.size	fio_in_base, .Lfunc_end220-fio_in_base
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_list_tok
 	.type	fio_list_tok,@function
@@ -24406,25 +24592,25 @@ fio_list_tok:                           # @fio_list_tok
 	lui r19, %hi(fio_l_nulls)
 	ldw r1, r19+%lo(fio_l_nulls)
 	addi r12, r0, 1
-	blt r1, r12, .LBB218_2
-.LBB218_1:
+	blt r1, r12, .LBB221_2
+.LBB221_1:
 	addi r1, r1, -1
 	stw r19+%lo(fio_l_nulls), r1
 	addi r11, r0, 2
-	jal r0, .LBB218_5
-.LBB218_2:
+	jal r0, .LBB221_5
+.LBB221_2:
 	lui r20, %hi(fio_l_pending)
 	ldw r1, r20+%lo(fio_l_pending)
-	blt r1, r12, .LBB218_6
-.LBB218_3:
+	blt r1, r12, .LBB221_6
+.LBB221_3:
 	addi r1, r1, -1
 	stw r20+%lo(fio_l_pending), r1
 	lui r1, %hi(fio_l_rep)
 	addi r3, r0, 1
 	stb r1+%lo(fio_l_rep), r3
-.LBB218_4:
+.LBB221_4:
 	add r11, r0, r0
-.LBB218_5:
+.LBB221_5:
 	add r1, r11, r0
 	ldw r28, sp+4
 	ldw r27, sp+8
@@ -24447,67 +24633,67 @@ fio_list_tok:                           # @fio_list_tok
 	ldw lr, sp+0
 	addi sp, sp, 76
 	jalr r0, r31, 0
-.LBB218_6:
+.LBB221_6:
 	lui r1, %hi(fio_l_rep)
 	stb r1+%lo(fio_l_rep), r0
 	lui r16, %hi(fio_rpos)
 	lui r17, %hi(fio_rlen)
 	lui r18, %hi(fio_rec)
 	addi r21, r0, 38
-	lui r13, %hi(.LJTI218_0)
-	addi r13, r13, %lo(.LJTI218_0)
+	lui r13, %hi(.LJTI221_0)
+	addi r13, r13, %lo(.LJTI221_0)
 	lui r15, %hi(fio_l_after)
 	addi r11, r0, 2
-	jal r0, .LBB218_8
-.LBB218_7:
+	jal r0, .LBB221_8
+.LBB221_7:
 	jal r31, fio_getrec
-	bne r1, r0, .LBB218_70
-.LBB218_8:
+	bne r1, r0, .LBB221_70
+.LBB221_8:
 	ldw r6, r16+%lo(fio_rpos)
 	ldw r5, r17+%lo(fio_rlen)
-	bge r6, r5, .LBB218_7
-.LBB218_9:
+	bge r6, r5, .LBB221_7
+.LBB221_9:
 	ldw r4, r18+%lo(fio_rec)
 	add r1, r4, r6
 	ldbu r3, r1+0
 	addi r1, r3, -9
-	bgtu r1, r21, .LBB218_14
-.LBB218_10:
+	bgtu r1, r21, .LBB221_14
+.LBB221_10:
 	slli r1, r1, 2
 	add r1, r13, r1
 	ldw r1, r1+0
 	jalr r0, r1, 0
-.LBB218_11:
+.LBB221_11:
 	addi r1, r6, 1
 	stw r16+%lo(fio_rpos), r1
-	jal r0, .LBB218_8
-.LBB218_12:
+	jal r0, .LBB221_8
+.LBB221_12:
 	addi r1, r6, 1
 	stw r16+%lo(fio_rpos), r1
 	ldbu r1, r15+%lo(fio_l_after)
-	bne r1, r12, .LBB218_5
-.LBB218_13:
+	bne r1, r12, .LBB221_5
+.LBB221_13:
 	stb r15+%lo(fio_l_after), r0
-	jal r0, .LBB218_8
-.LBB218_14:
+	jal r0, .LBB221_8
+.LBB221_14:
 	lui r1, %hi(fio_l_quoted)
 	stb r1+%lo(fio_l_quoted), r0
 	add r8, r6, r0
 	add r7, r0, r0
-	bge r6, r5, .LBB218_19
-.LBB218_15:
+	bge r6, r5, .LBB221_19
+.LBB221_15:
 	addi r9, r0, 9
 	lui r7, 24414
 	addi r10, r7, 256
 	addi lr, r0, 10
 	add r7, r0, r0
 	add r8, r6, r0
-.LBB218_16:
+.LBB221_16:
 	add r12, r4, r8
 	ldb r12, r12+0
 	addi r12, r12, -48
-	bgtu r12, r9, .LBB218_19
-.LBB218_17:
+	bgtu r12, r9, .LBB221_19
+.LBB221_17:
 	slt r13, r7, r10
 	mul r14, r7, lr
 	add r12, r12, r14
@@ -24516,44 +24702,44 @@ fio_list_tok:                           # @fio_list_tok
 	and r12, r12, r13
 	xor r7, r7, r12
 	addi r8, r8, 1
-	bne r5, r8, .LBB218_16
-.LBB218_18:
+	bne r5, r8, .LBB221_16
+.LBB221_18:
 	add r8, r5, r0
-.LBB218_19:
-	ble r8, r6, .LBB218_26
-.LBB218_20:
+.LBB221_19:
+	ble r8, r6, .LBB221_26
+.LBB221_20:
 	addi r6, r8, 1
-	bge r6, r5, .LBB218_26
-.LBB218_21:
+	bge r6, r5, .LBB221_26
+.LBB221_21:
 	add r5, r4, r8
 	ldbu r5, r5+0
 	addi r8, r0, 42
-	bne r5, r8, .LBB218_26
-.LBB218_22:
+	bne r5, r8, .LBB221_26
+.LBB221_22:
 	add r4, r4, r6
 	ldbu r4, r4+0
 	addi r5, r0, 39
-	beq r4, r5, .LBB218_24
-.LBB218_23:
+	beq r4, r5, .LBB221_24
+.LBB221_23:
 	addi r5, r0, 34
-	bne r4, r5, .LBB218_26
-.LBB218_24:
-	beq r7, r0, .LBB218_73
-.LBB218_25:
+	bne r4, r5, .LBB221_26
+.LBB221_24:
+	beq r7, r0, .LBB221_73
+.LBB221_25:
 	addi r3, r7, -1
 	stw r20+%lo(fio_l_pending), r3
 	stw r16+%lo(fio_rpos), r6
 	ldw r3, r18+%lo(fio_rec)
 	add r3, r3, r6
 	ldbu r3, r3+0
-.LBB218_26:
+.LBB221_26:
 	andi r14, r3, 255
 	addi r3, r0, 34
-	beq r14, r3, .LBB218_28
-.LBB218_27:
+	beq r14, r3, .LBB221_28
+.LBB221_27:
 	addi r3, r0, 39
-	bne r14, r3, .LBB218_46
-.LBB218_28:
+	bne r14, r3, .LBB221_46
+.LBB221_28:
 	addi r19, r0, 1
 	stb r1+%lo(fio_l_quoted), r19
 	ldw r1, r16+%lo(fio_rpos)
@@ -24566,101 +24752,101 @@ fio_list_tok:                           # @fio_list_tok
 	lui r23, %hi(fio_ltok0)
 	addi r23, r23, %lo(fio_ltok0)
 	add r1, r0, r0
-	jal r0, .LBB218_31
-.LBB218_29:
+	jal r0, .LBB221_31
+.LBB221_29:
 	stw r20+%lo(fio_ltok), r13
 	stw r21+%lo(fio_ltokcap), r11
-.LBB218_30:
+.LBB221_30:
 	ldw r3, r20+%lo(fio_ltok)
 	addi r1, r24, 1
 	add r3, r3, r24
 	stb r3+0, r25
-.LBB218_31:
+.LBB221_31:
 	add r24, r1, r0
-.LBB218_32:
+.LBB221_32:
 	ldw r1, r16+%lo(fio_rpos)
 	ldw r3, r17+%lo(fio_rlen)
-	blt r1, r3, .LBB218_34
-.LBB218_33:
+	blt r1, r3, .LBB221_34
+.LBB221_33:
 	jal r31, fio_getrec
-	beq r1, r0, .LBB218_32
-	jal r0, .LBB218_70
-.LBB218_34:
+	beq r1, r0, .LBB221_32
+	jal r0, .LBB221_70
+.LBB221_34:
 	ldw r4, r18+%lo(fio_rec)
 	addi r5, r1, 1
 	stw r16+%lo(fio_rpos), r5
 	add r6, r4, r1
 	ldbu r25, r6+0
-	bne r25, r14, .LBB218_38
-.LBB218_35:
-	bge r5, r3, .LBB218_45
-.LBB218_36:
+	bne r25, r14, .LBB221_38
+.LBB221_35:
+	bge r5, r3, .LBB221_45
+.LBB221_36:
 	add r3, r4, r5
 	ldbu r3, r3+0
-	bne r3, r14, .LBB218_45
-.LBB218_37:
+	bne r3, r14, .LBB221_45
+.LBB221_37:
 	addi r1, r1, 2
 	stw r16+%lo(fio_rpos), r1
-.LBB218_38:
+.LBB221_38:
 	ldw r11, r21+%lo(fio_ltokcap)
 	addi r1, r11, -1
-	blt r24, r1, .LBB218_30
-.LBB218_39:
+	blt r24, r1, .LBB221_30
+.LBB221_39:
 	addi r12, r24, 2
-	ble r12, r11, .LBB218_30
-.LBB218_40:
+	ble r12, r11, .LBB221_30
+.LBB221_40:
 	sgt r1, r11, r22
 	slli r3, r11, 1
 	xor r4, r12, r3
 	sub r1, r0, r1
 	and r1, r4, r1
 	xor r11, r3, r1
-	blt r11, r12, .LBB218_40
-.LBB218_41:
+	blt r11, r12, .LBB221_40
+.LBB221_41:
 	add r3, r11, r0
 	jal r31, malloc
-	beq r1, r0, .LBB218_71
-.LBB218_42:
+	beq r1, r0, .LBB221_71
+.LBB221_42:
 	add r13, r1, r0
 	ldw r4, r20+%lo(fio_ltok)
 	ldw r5, r21+%lo(fio_ltokcap)
 	add r3, r1, r0
 	jal r31, memcpy
 	ldw r3, r20+%lo(fio_ltok)
-	beq r3, r23, .LBB218_29
-.LBB218_43:
+	beq r3, r23, .LBB221_29
+.LBB221_43:
 	jal r31, free
-	jal r0, .LBB218_29
-.LBB218_44:
+	jal r0, .LBB221_29
+.LBB221_44:
 	addi r1, r6, 1
 	stw r16+%lo(fio_rpos), r1
 	add r11, r12, r0
-	jal r0, .LBB218_5
-.LBB218_45:
+	jal r0, .LBB221_5
+.LBB221_45:
 	ldw r1, r20+%lo(fio_ltok)
 	add r1, r1, r24
 	stb r1+0, r0
 	stb r15+%lo(fio_l_after), r19
-	jal r0, .LBB218_4
-.LBB218_46:
+	jal r0, .LBB221_4
+.LBB221_46:
 	ldw r1, r16+%lo(fio_rpos)
 	ldw r3, r17+%lo(fio_rlen)
 	lui r22, %hi(fio_ltok)
-	bge r1, r3, .LBB218_58
-.LBB218_47:
+	bge r1, r3, .LBB221_58
+.LBB221_47:
 	lui r23, %hi(fio_ltokcap)
 	lui r3, 262144
 	addi r24, r3, -1
 	lui r25, %hi(fio_ltok0)
 	addi r25, r25, %lo(fio_ltok0)
-	lui r26, %hi(.LJTI218_1)
-	addi r26, r26, %lo(.LJTI218_1)
+	lui r26, %hi(.LJTI221_1)
+	addi r26, r26, %lo(.LJTI221_1)
 	add r4, r0, r0
-	jal r0, .LBB218_50
-.LBB218_48:
+	jal r0, .LBB221_50
+.LBB221_48:
 	stw r22+%lo(fio_ltok), r14
 	stw r23+%lo(fio_ltokcap), r12
-.LBB218_49:
+.LBB221_49:
 	ldw r1, r22+%lo(fio_ltok)
 	addi r4, r27, 1
 	add r1, r1, r27
@@ -24669,53 +24855,53 @@ fio_list_tok:                           # @fio_list_tok
 	addi r1, r1, 1
 	stw r16+%lo(fio_rpos), r1
 	ldw r3, r17+%lo(fio_rlen)
-	bge r1, r3, .LBB218_59
-.LBB218_50:
+	bge r1, r3, .LBB221_59
+.LBB221_50:
 	add r27, r4, r0
 	ldw r3, r18+%lo(fio_rec)
 	add r1, r3, r1
 	ldbu r28, r1+0
 	addi r1, r28, -9
-	bgtu r1, r21, .LBB218_52
-.LBB218_51:
+	bgtu r1, r21, .LBB221_52
+.LBB221_51:
 	slli r1, r1, 2
 	add r1, r26, r1
 	ldw r1, r1+0
 	add r4, r27, r0
 	jalr r0, r1, 0
-.LBB218_52:
+.LBB221_52:
 	ldw r12, r23+%lo(fio_ltokcap)
 	addi r1, r12, -1
-	blt r27, r1, .LBB218_49
-.LBB218_53:
+	blt r27, r1, .LBB221_49
+.LBB221_53:
 	addi r13, r27, 2
-	ble r13, r12, .LBB218_49
-.LBB218_54:
+	ble r13, r12, .LBB221_49
+.LBB221_54:
 	sgt r1, r12, r24
 	slli r3, r12, 1
 	xor r4, r13, r3
 	sub r1, r0, r1
 	and r1, r4, r1
 	xor r12, r3, r1
-	blt r12, r13, .LBB218_54
-.LBB218_55:
+	blt r12, r13, .LBB221_54
+.LBB221_55:
 	add r3, r12, r0
 	jal r31, malloc
-	beq r1, r0, .LBB218_72
-.LBB218_56:
+	beq r1, r0, .LBB221_72
+.LBB221_56:
 	add r14, r1, r0
 	ldw r4, r22+%lo(fio_ltok)
 	ldw r5, r23+%lo(fio_ltokcap)
 	add r3, r1, r0
 	jal r31, memcpy
 	ldw r3, r22+%lo(fio_ltok)
-	beq r3, r25, .LBB218_48
-.LBB218_57:
+	beq r3, r25, .LBB221_48
+.LBB221_57:
 	jal r31, free
-	jal r0, .LBB218_48
-.LBB218_58:
+	jal r0, .LBB221_48
+.LBB221_58:
 	add r4, r0, r0
-.LBB218_59:
+.LBB221_59:
 	ldw r3, r22+%lo(fio_ltok)
 	add r1, r3, r4
 	stb r1+0, r0
@@ -24723,157 +24909,157 @@ fio_list_tok:                           # @fio_list_tok
 	stb r15+%lo(fio_l_after), r1
 	addi r4, r0, -11
 	add r13, r0, r0
-.LBB218_60:
+.LBB221_60:
 	add r5, r3, r13
 	ldb r5, r5+0
 	addi r6, r5, -58
 	addi r13, r13, 1
-	bgtu r6, r4, .LBB218_60
-.LBB218_61:
-	beq r13, r1, .LBB218_4
-.LBB218_62:
+	bgtu r6, r4, .LBB221_60
+.LBB221_61:
+	beq r13, r1, .LBB221_4
+.LBB221_62:
 	addi r1, r0, 42
-	bne r5, r1, .LBB218_4
-.LBB218_63:
+	bne r5, r1, .LBB221_4
+.LBB221_63:
 	addi r5, r0, 10
 	add r4, r0, r0
 	jal r31, strtol
-	beq r1, r0, .LBB218_73
-.LBB218_64:
+	beq r1, r0, .LBB221_73
+.LBB221_64:
 	ldw r12, r22+%lo(fio_ltok)
 	add r13, r12, r13
 	ldbu r14, r13+0
-	beq r14, r0, .LBB218_68
-.LBB218_65:
+	beq r14, r0, .LBB221_68
+.LBB221_65:
 	addi r3, r0, 2
-	blt r1, r3, .LBB218_67
-.LBB218_66:
+	blt r1, r3, .LBB221_67
+.LBB221_66:
 	addi r1, r1, -1
 	stw r20+%lo(fio_l_pending), r1
-.LBB218_67:
+.LBB221_67:
 	add r3, r13, r0
 	jal r31, strlen
 	addi r5, r1, 1
 	add r3, r12, r0
 	add r4, r13, r0
 	jal r31, memmove
-	jal r0, .LBB218_69
-.LBB218_68:
+	jal r0, .LBB221_69
+.LBB221_68:
 	addi r1, r1, -1
 	stw r19+%lo(fio_l_nulls), r1
-.LBB218_69:
-	bne r14, r0, .LBB218_4
-	jal r0, .LBB218_5
-.LBB218_70:
+.LBB221_69:
+	bne r14, r0, .LBB221_4
+	jal r0, .LBB221_5
+.LBB221_70:
 	lui r4, %hi(.L.str.89)
 	addi r4, r4, %lo(.L.str.89)
 	addi r3, r0, 1
 	jal r31, fio_die
-.LBB218_71:
+.LBB221_71:
 	lui r4, %hi(.L.str.90)
 	addi r4, r4, %lo(.L.str.90)
 	addi r3, r0, 2
 	add r5, r12, r0
 	jal r31, fio_die
-.LBB218_72:
+.LBB221_72:
 	lui r4, %hi(.L.str.90)
 	addi r4, r4, %lo(.L.str.90)
 	addi r3, r0, 2
 	add r5, r13, r0
 	jal r31, fio_die
-.LBB218_73:
+.LBB221_73:
 	lui r4, %hi(.L.str.133)
 	addi r4, r4, %lo(.L.str.133)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end218:
-	.size	fio_list_tok, .Lfunc_end218-fio_list_tok
+.Lfunc_end221:
+	.size	fio_list_tok, .Lfunc_end221-fio_list_tok
 	.section	.rodata,"a",@progbits
 	.p2align	2, 0x0
-	.type	.LJTI218_0,@object
-.LJTI218_0:
-	.word	.LBB218_11
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_11
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_12
-	.word	.LBB218_14
-	.word	.LBB218_14
-	.word	.LBB218_44
-	.size	.LJTI218_0, 156
-	.type	.LJTI218_1,@object
-.LJTI218_1:
-	.word	.LBB218_59
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_59
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_59
-	.word	.LBB218_52
-	.word	.LBB218_52
-	.word	.LBB218_59
-	.size	.LJTI218_1, 156
+	.type	.LJTI221_0,@object
+.LJTI221_0:
+	.word	.LBB221_11
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_11
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_12
+	.word	.LBB221_14
+	.word	.LBB221_14
+	.word	.LBB221_44
+	.size	.LJTI221_0, 156
+	.type	.LJTI221_1,@object
+.LJTI221_1:
+	.word	.LBB221_59
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_59
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_59
+	.word	.LBB221_52
+	.word	.LBB221_52
+	.word	.LBB221_59
+	.size	.LJTI221_1, 156
                                         # -- End function
 	.text
 	.p2align	2                               # -- Begin function fio_field_in
@@ -24895,8 +25081,8 @@ fio_field_in:                           # @fio_field_in
 	addi r5, r0, 1
 	lui r1, %hi(fio_rpos)
 	lui r6, %hi(fio_rlen)
-	blt r4, r5, .LBB219_14
-.LBB219_1:
+	blt r4, r5, .LBB222_14
+.LBB222_1:
 	ldw r7, r1+%lo(fio_rpos)
 	ldw r8, r6+%lo(fio_rlen)
 	lui r9, %hi(fio_bz)
@@ -24913,58 +25099,58 @@ fio_field_in:                           # @fio_field_in
 	add r18, r0, r0
 	add r9, r0, r0
 	add r17, r0, r0
-	jal r0, .LBB219_5
-.LBB219_2:
+	jal r0, .LBB222_5
+.LBB222_2:
 	addi r18, r9, 1
 	add r9, r3, r9
 	stb r9+0, r19
 	add r9, r18, r0
-.LBB219_3:
+.LBB222_3:
 	add r18, r5, r0
-.LBB219_4:
+.LBB222_4:
 	addi r17, r17, 1
-	beq r4, r17, .LBB219_16
-.LBB219_5:
+	beq r4, r17, .LBB222_16
+.LBB222_5:
 	add r20, r7, r17
 	add r19, r11, r0
-	bge r20, r8, .LBB219_7
-.LBB219_6:
+	bge r20, r8, .LBB222_7
+.LBB222_6:
 	add r19, lr, r17
 	ldb r19, r19+0
-.LBB219_7:
-	beq r19, r12, .LBB219_11
-.LBB219_8:
-	beq r19, r11, .LBB219_11
-.LBB219_9:
-	beq r19, r15, .LBB219_15
-.LBB219_10:
-	ble r9, r16, .LBB219_2
-	jal r0, .LBB219_3
-.LBB219_11:
-	beq r10, r0, .LBB219_4
-.LBB219_12:
-	beq r18, r0, .LBB219_4
-.LBB219_13:
+.LBB222_7:
+	beq r19, r12, .LBB222_11
+.LBB222_8:
+	beq r19, r11, .LBB222_11
+.LBB222_9:
+	beq r19, r15, .LBB222_15
+.LBB222_10:
+	ble r9, r16, .LBB222_2
+	jal r0, .LBB222_3
+.LBB222_11:
+	beq r10, r0, .LBB222_4
+.LBB222_12:
+	beq r18, r0, .LBB222_4
+.LBB222_13:
 	add r19, r13, r0
-	blt r9, r14, .LBB219_2
-	jal r0, .LBB219_4
-.LBB219_14:
+	blt r9, r14, .LBB222_2
+	jal r0, .LBB222_4
+.LBB222_14:
 	add r9, r0, r0
-	jal r0, .LBB219_16
-.LBB219_15:
+	jal r0, .LBB222_16
+.LBB222_15:
 	addi r4, r17, 1
-.LBB219_16:
+.LBB222_16:
 	add r3, r3, r9
 	stb r3+0, r0
 	lui r3, %hi(fio_noadv)
 	ldw r3, r3+%lo(fio_noadv)
-	beq r3, r0, .LBB219_20
-.LBB219_17:
+	beq r3, r0, .LBB222_20
+.LBB222_17:
 	lui r3, %hi(fio_reading)
 	ldbu r3, r3+%lo(fio_reading)
 	andi r3, r3, 1
-	beq r3, r0, .LBB219_20
-.LBB219_18:
+	beq r3, r0, .LBB222_20
+.LBB222_18:
 	ldw r3, r6+%lo(fio_rlen)
 	ldw r6, r1+%lo(fio_rpos)
 	sub r3, r3, r6
@@ -24981,11 +25167,11 @@ fio_field_in:                           # @fio_field_in
 	ldw r8, r7+%lo(fio_size)
 	add r6, r6, r8
 	stw r7+%lo(fio_size), r6
-	ble r4, r3, .LBB219_20
-.LBB219_19:
+	ble r4, r3, .LBB222_20
+.LBB222_19:
 	lui r3, %hi(fio_eor)
 	stb r3+%lo(fio_eor), r5
-.LBB219_20:
+.LBB222_20:
 	ldw r3, r1+%lo(fio_rpos)
 	add r3, r3, r4
 	stw r1+%lo(fio_rpos), r3
@@ -25002,8 +25188,8 @@ fio_field_in:                           # @fio_field_in
 	ldw lr, sp+0
 	addi sp, sp, 44
 	jalr r0, r31, 0
-.Lfunc_end219:
-	.size	fio_field_in, .Lfunc_end219-fio_field_in
+.Lfunc_end222:
+	.size	fio_field_in, .Lfunc_end222-fio_field_in
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_list_real
 	.type	fio_list_real,@function
@@ -25019,30 +25205,30 @@ fio_list_real:                          # @fio_list_real
 	lui r1, %hi(fio_l_quoted)
 	ldbu r1, r1+%lo(fio_l_quoted)
 	lui r13, %hi(fio_ltok)
-	bne r1, r0, .LBB220_21
-.LBB220_1:
+	bne r1, r0, .LBB223_21
+.LBB223_1:
 	ldw r3, r13+%lo(fio_ltok)
 	jal r31, strlen
 	addi r3, r0, 255
-	bgtu r1, r3, .LBB220_21
-.LBB220_2:
+	bgtu r1, r3, .LBB223_21
+.LBB223_2:
 	ldw r1, r13+%lo(fio_ltok)
 	addi r3, r0, 9
 	addi r4, r0, 32
 	addi r5, r0, 68
 	addi r6, r0, 81
 	add r7, r0, r0
-	jal r0, .LBB220_4
-.LBB220_3:
+	jal r0, .LBB223_4
+.LBB223_3:
 	addi r1, r1, 1
-.LBB220_4:
+.LBB223_4:
 	ldbu r8, r1+0
-	beq r8, r3, .LBB220_3
-.LBB220_5:
-	beq r8, r4, .LBB220_3
-.LBB220_6:
-	beq r8, r0, .LBB220_8
-.LBB220_7:
+	beq r8, r3, .LBB223_3
+.LBB223_5:
+	beq r8, r4, .LBB223_3
+.LBB223_6:
+	beq r8, r0, .LBB223_8
+.LBB223_7:
 	andi r9, r8, 223
 	seq r10, r9, r5
 	seq r9, r9, r6
@@ -25059,8 +25245,8 @@ fio_list_real:                          # @fio_list_real
 	add r7, r10, r7
 	stb r7+0, r8
 	add r7, r9, r0
-	jal r0, .LBB220_3
-.LBB220_8:
+	jal r0, .LBB223_3
+.LBB223_8:
 	addi r1, sp, 11
 	add r1, r1, r7
 	stb r1+0, r0
@@ -25069,32 +25255,32 @@ fio_list_real:                          # @fio_list_real
 	addi r3, sp, 11
 	addi r4, sp, 4
 	addi r15, r0, 1
-	bne r1, r15, .LBB220_10
-.LBB220_9:
+	bne r1, r15, .LBB223_10
+.LBB223_9:
 	jal r31, strtof
 	fcvt.d.s r4, r1
-	jal r0, .LBB220_11
-.LBB220_10:
+	jal r0, .LBB223_11
+.LBB223_10:
 	jal r31, strtod
 	add r4, r1, r0
 	add r5, r2, r0
-.LBB220_11:
+.LBB223_11:
 	ldw r11, sp+4
 	addi r1, sp, 11
-	beq r11, r1, .LBB220_18
-.LBB220_12:
+	beq r11, r1, .LBB223_18
+.LBB223_12:
 	ldbu r1, r11+0
 	addi r3, r0, 45
-	beq r1, r3, .LBB220_14
-.LBB220_13:
+	beq r1, r3, .LBB223_14
+.LBB223_13:
 	addi r3, r0, 43
-	bne r1, r3, .LBB220_18
-.LBB220_14:
+	bne r1, r3, .LBB223_18
+.LBB223_14:
 	ldb r1, r11+1
 	addi r1, r1, -58
 	addi r3, r0, -10
-	bltu r1, r3, .LBB220_18
-.LBB220_15:
+	bltu r1, r3, .LBB223_18
+.LBB223_15:
 	addi r12, r11, 1
 	add r3, r11, r0
 	jal r31, strlen
@@ -25106,27 +25292,27 @@ fio_list_real:                          # @fio_list_real
 	addi r3, r0, 69
 	stb r1+0, r3
 	ldbu r1, r14+%lo(fio_rd_single)
-	bne r1, r15, .LBB220_17
-.LBB220_16:
+	bne r1, r15, .LBB223_17
+.LBB223_16:
 	addi r3, sp, 11
 	addi r4, sp, 4
 	jal r31, strtof
 	fcvt.d.s r4, r1
-	jal r0, .LBB220_18
-.LBB220_17:
+	jal r0, .LBB223_18
+.LBB223_17:
 	addi r3, sp, 11
 	addi r4, sp, 4
 	jal r31, strtod
 	add r4, r1, r0
 	add r5, r2, r0
-.LBB220_18:
+.LBB223_18:
 	ldw r1, sp+4
 	addi r3, sp, 11
-	beq r1, r3, .LBB220_21
-.LBB220_19:
+	beq r1, r3, .LBB223_21
+.LBB223_19:
 	ldbu r1, r1+0
-	bne r1, r0, .LBB220_21
-.LBB220_20:
+	bne r1, r0, .LBB223_21
+.LBB223_20:
 	add r1, r4, r0
 	add r2, r5, r0
 	ldw r15, sp+268
@@ -25137,29 +25323,29 @@ fio_list_real:                          # @fio_list_real
 	ldw lr, sp+0
 	addi sp, sp, 288
 	jalr r0, r31, 0
-.LBB220_21:
+.LBB223_21:
 	ldw r5, r13+%lo(fio_ltok)
 	lui r4, %hi(.L.str.134)
 	addi r4, r4, %lo(.L.str.134)
 	addi r3, r0, 2
 	jal r31, fio_die
-.Lfunc_end220:
-	.size	fio_list_real, .Lfunc_end220-fio_list_real
+.Lfunc_end223:
+	.size	fio_list_real, .Lfunc_end223-fio_list_real
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function fio_in_real
-	.type	.LCPI221_0,@object
-.LCPI221_0:
+	.type	.LCPI224_0,@object
+.LCPI224_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI221_0, 8
-	.type	.LCPI221_1,@object
-.LCPI221_1:
+	.size	.LCPI224_0, 8
+	.type	.LCPI224_1,@object
+.LCPI224_1:
 	.quad	0x7ff0000000000000              # double +Inf
-	.size	.LCPI221_1, 8
-	.type	.LCPI221_2,@object
-.LCPI221_2:
+	.size	.LCPI224_1, 8
+	.type	.LCPI224_2,@object
+.LCPI224_2:
 	.quad	0xfff0000000000000              # double -Inf
-	.size	.LCPI221_2, 8
+	.size	.LCPI224_2, 8
 	.text
 	.p2align	2
 	.type	fio_in_real,@function
@@ -25187,35 +25373,35 @@ fio_in_real:                            # @fio_in_real
 	addi r1, sp, 2047
 	ldbu r3, r1+25
 	addi r12, sp, 8
-	lui r1, %hi(.LCPI221_0)
-	addi r1, r1, %lo(.LCPI221_0)
+	lui r1, %hi(.LCPI224_0)
+	addi r1, r1, %lo(.LCPI224_0)
 	ldw r15, r1+4
 	ldw r14, r1+0
-	beq r3, r0, .LBB221_8
-.LBB221_1:
+	beq r3, r0, .LBB224_8
+.LBB224_1:
 	addi r4, sp, 2047
 	addi r1, r4, 25
 	addi r13, r0, 45
-	beq r3, r13, .LBB221_9
-.LBB221_2:
-	lui r4, %hi(.LCPI221_1)
-	addi r4, r4, %lo(.LCPI221_1)
+	beq r3, r13, .LBB224_9
+.LBB224_2:
+	lui r4, %hi(.LCPI224_1)
+	addi r4, r4, %lo(.LCPI224_1)
 	ldw r17, r4+4
 	ldw r16, r4+0
 	addi r4, r0, 43
-	bne r3, r4, .LBB221_4
-.LBB221_3:
+	bne r3, r4, .LBB224_4
+.LBB224_3:
 	addi r3, sp, 2047
 	addi r1, r3, 25
 	addi r1, r1, 1
-.LBB221_4:
+.LBB224_4:
 	ldbu r3, r1+0
-	beq r3, r0, .LBB221_10
-.LBB221_5:
+	beq r3, r0, .LBB224_10
+.LBB224_5:
 	addi r18, r1, 1
 	addi r19, r0, 14
 	add r1, r0, r0
-.LBB221_6:
+.LBB224_6:
 	add r20, r1, r0
 	andi r3, r3, 255
 	jal r31, toupper
@@ -25225,176 +25411,176 @@ fio_in_real:                            # @fio_in_real
 	addi r1, r20, 1
 	add r3, r18, r20
 	ldbu r3, r3+0
-	beq r3, r0, .LBB221_11
-.LBB221_7:
-	bltu r20, r19, .LBB221_6
-	jal r0, .LBB221_11
-.LBB221_8:
+	beq r3, r0, .LBB224_11
+.LBB224_7:
+	bltu r20, r19, .LBB224_6
+	jal r0, .LBB224_11
+.LBB224_8:
 	add r16, r14, r0
 	add r17, r15, r0
-	jal r0, .LBB221_74
-.LBB221_9:
+	jal r0, .LBB224_74
+.LBB224_9:
 	addi r3, sp, 2047
 	addi r1, r3, 25
 	addi r1, r1, 1
-	lui r3, %hi(.LCPI221_2)
-	addi r3, r3, %lo(.LCPI221_2)
+	lui r3, %hi(.LCPI224_2)
+	addi r3, r3, %lo(.LCPI224_2)
 	ldw r17, r3+4
 	ldw r16, r3+0
 	ldbu r3, r1+0
-	bne r3, r0, .LBB221_5
-.LBB221_10:
+	bne r3, r0, .LBB224_5
+.LBB224_10:
 	add r1, r0, r0
-.LBB221_11:
+.LBB224_11:
 	addi r3, sp, 1048
 	add r1, r3, r1
 	stb r1+0, r0
 	lui r4, %hi(.L.str.140)
 	addi r4, r4, %lo(.L.str.140)
 	jal r31, strcmp
-	beq r1, r0, .LBB221_18
-.LBB221_12:
+	beq r1, r0, .LBB224_18
+.LBB224_12:
 	lui r4, %hi(.L.str.141)
 	addi r4, r4, %lo(.L.str.141)
 	addi r3, sp, 1048
 	jal r31, strcmp
-	beq r1, r0, .LBB221_18
-.LBB221_13:
+	beq r1, r0, .LBB224_18
+.LBB224_13:
 	lui r4, %hi(.L.str.142)
 	addi r4, r4, %lo(.L.str.142)
 	addi r3, sp, 1048
 	addi r5, r0, 3
 	jal r31, strncmp
 	addi r3, r0, 1
-	beq r1, r0, .LBB221_15
-.LBB221_14:
+	beq r1, r0, .LBB224_15
+.LBB224_14:
                                         # implicit-def: $r16_r17
-	jal r0, .LBB221_19
-.LBB221_15:
+	jal r0, .LBB224_19
+.LBB224_15:
 	ldbu r1, sp+1051
 	addi r4, r0, 40
-	beq r1, r4, .LBB221_17
-.LBB221_16:
+	beq r1, r4, .LBB224_17
+.LBB224_16:
                                         # implicit-def: $r16_r17
-	bne r1, r0, .LBB221_19
-.LBB221_17:
+	bne r1, r0, .LBB224_19
+.LBB224_17:
 	lui r3, %hi(.L.str.68)
 	addi r3, r3, %lo(.L.str.68)
 	jal r31, nan
 	add r16, r1, r0
 	add r17, r2, r0
-.LBB221_18:
+.LBB224_18:
 	add r3, r0, r0
-.LBB221_19:
-	beq r3, r0, .LBB221_74
-.LBB221_20:
+.LBB224_19:
+	beq r3, r0, .LBB224_74
+.LBB224_20:
 	addi r3, sp, 2047
 	ldbu r1, r3+25
 	addi r4, r0, 1
 	addi r6, r0, 43
-	beq r1, r6, .LBB221_23
-.LBB221_21:
-	bne r1, r13, .LBB221_24
-.LBB221_22:
+	beq r1, r6, .LBB224_23
+.LBB224_21:
+	bne r1, r13, .LBB224_24
+.LBB224_22:
 	addi r5, r0, 1
 	add r3, r0, r0
-	jal r0, .LBB221_26
-.LBB221_23:
+	jal r0, .LBB224_26
+.LBB224_23:
 	add r5, r4, r0
-	jal r0, .LBB221_25
-.LBB221_24:
+	jal r0, .LBB224_25
+.LBB224_24:
 	add r5, r0, r0
-.LBB221_25:
+.LBB224_25:
 	add r3, r4, r0
-.LBB221_26:
+.LBB224_26:
 	addi r7, sp, 2047
 	addi r1, r7, 25
 	or  r1, r1, r5
 	ldbu r21, r1+0
-	beq r21, r0, .LBB221_45
-.LBB221_27:
+	beq r21, r0, .LBB224_45
+.LBB224_27:
 	addi r7, r0, 1
 	addi r9, r0, 46
 	addi r10, r0, -10
 	addi lr, r0, 70
-	lui r16, %hi(.LJTI221_0)
-	addi r16, r16, %lo(.LJTI221_0)
+	lui r16, %hi(.LJTI224_0)
+	addi r16, r16, %lo(.LJTI224_0)
 	addi r17, r0, -1
 	add r4, r7, r0
 	add r8, r0, r0
 	add r19, r0, r0
 	add r1, r0, r0
-.LBB221_28:
+.LBB224_28:
 	andi r18, r21, 255
-	bne r18, r9, .LBB221_30
-.LBB221_29:
+	bne r18, r9, .LBB224_30
+.LBB224_29:
 	add r20, r7, r0
 	add r18, r7, r0
-	beq r19, r0, .LBB221_42
-	jal r0, .LBB221_75
-.LBB221_30:
+	beq r19, r0, .LBB224_42
+	jal r0, .LBB224_75
+.LBB224_30:
 	slli r20, r21, 24
 	srai r20, r20, 24
 	addi r20, r20, -58
-	bgeu r20, r10, .LBB221_37
-.LBB221_31:
+	bgeu r20, r10, .LBB224_37
+.LBB224_31:
 	addi r18, r18, -43
-	bgtu r18, lr, .LBB221_75
-.LBB221_32:
+	bgtu r18, lr, .LBB224_75
+.LBB224_32:
 	slli r18, r18, 2
 	add r18, r16, r18
 	ldw r21, r18+0
 	add r20, r19, r0
 	add r18, r0, r0
 	jalr r0, r21, 0
-.LBB221_33:
+.LBB224_33:
 	addi r18, r5, 1
 	addi r21, sp, 2047
 	addi r20, r21, 25
 	add r20, r20, r18
 	ldbu r20, r20+0
-	beq r20, r6, .LBB221_40
-.LBB221_34:
-	bne r20, r13, .LBB221_41
-.LBB221_35:
+	beq r20, r6, .LBB224_40
+.LBB224_34:
+	bne r20, r13, .LBB224_41
+.LBB224_35:
 	add r5, r18, r0
-.LBB221_36:
+.LBB224_36:
 	add r20, r19, r0
 	add r18, r0, r0
 	add r4, r17, r0
-	jal r0, .LBB221_42
-.LBB221_37:
+	jal r0, .LBB224_42
+.LBB224_37:
 	addi r18, r0, 1022
-	bgt r1, r18, .LBB221_39
-.LBB221_38:
+	bgt r1, r18, .LBB224_39
+.LBB224_38:
 	addi r18, r1, 1
 	addi r20, sp, 1048
 	add r1, r20, r1
 	stb r1+0, r21
 	add r1, r18, r0
-.LBB221_39:
+.LBB224_39:
 	addi r18, r0, 0
 	sne r18, r19, r18
 	add r8, r8, r18
 	add r20, r19, r0
 	add r18, r7, r0
-	jal r0, .LBB221_42
-.LBB221_40:
+	jal r0, .LBB224_42
+.LBB224_40:
 	add r5, r18, r0
-.LBB221_41:
+.LBB224_41:
 	add r20, r19, r0
 	add r18, r0, r0
-.LBB221_42:
+.LBB224_42:
 	addi r5, r5, 1
 	addi r21, sp, 2047
 	addi r19, r21, 25
 	add r19, r19, r5
 	ldbu r21, r19+0
-	beq r21, r0, .LBB221_44
-.LBB221_43:
+	beq r21, r0, .LBB224_44
+.LBB224_43:
 	add r19, r20, r0
-	bne r18, r0, .LBB221_28
-.LBB221_44:
+	bne r18, r0, .LBB224_28
+.LBB224_44:
 	addi r7, r0, 0
 	seq r6, r21, r7
 	seq r7, r20, r7
@@ -25402,55 +25588,55 @@ fio_in_real:                            # @fio_in_real
 	sub r7, r0, r7
 	and r7, r9, r7
 	xor r11, r8, r7
-	beq r18, r0, .LBB221_46
-	jal r0, .LBB221_52
-.LBB221_45:
+	beq r18, r0, .LBB224_46
+	jal r0, .LBB224_52
+.LBB224_45:
 	add r1, r0, r0
 	add r6, r4, r0
 	add r18, r4, r0
-	bne r18, r0, .LBB221_52
-.LBB221_46:
+	bne r18, r0, .LBB224_52
+.LBB224_46:
 	addi r7, r0, 0
 	sgt r7, r1, r7
 	and r6, r7, r6
-	bne r6, r0, .LBB221_75
-.LBB221_47:
+	bne r6, r0, .LBB224_75
+.LBB224_47:
 	addi r7, sp, 2047
 	addi r6, r7, 25
 	add r6, r6, r5
 	ldbu r6, r6+0
-	beq r6, r0, .LBB221_52
-.LBB221_48:
+	beq r6, r0, .LBB224_52
+.LBB224_48:
 	addi r8, sp, 2047
 	addi r7, r8, 25
 	add r5, r5, r7
 	addi r5, r5, 1
 	addi r7, r0, 10
 	add r8, r0, r0
-.LBB221_49:
+.LBB224_49:
 	slli r6, r6, 24
 	srai r6, r6, 24
 	addi r6, r6, -48
-	bgeu r6, r7, .LBB221_75
-.LBB221_50:
+	bgeu r6, r7, .LBB224_75
+.LBB224_50:
 	mul r8, r8, r7
 	add r8, r6, r8
 	ldbu r6, r5+0
 	addi r5, r5, 1
-	bne r6, r0, .LBB221_49
-.LBB221_51:
+	bne r6, r0, .LBB224_49
+.LBB224_51:
 	mul r6, r8, r4
-	jal r0, .LBB221_53
-.LBB221_52:
+	jal r0, .LBB224_53
+.LBB224_52:
 	add r6, r0, r0
-.LBB221_53:
+.LBB224_53:
 	addi r4, sp, 1048
 	add r4, r4, r1
 	stb r4+0, r0
 	add r16, r14, r0
 	add r17, r15, r0
-	beq r1, r0, .LBB221_74
-.LBB221_54:
+	beq r1, r0, .LBB224_74
+.LBB224_54:
 	sub r5, r1, r11
 	lui r4, %hi(fio_scale)
 	ldw r4, r4+%lo(fio_scale)
@@ -25458,18 +25644,18 @@ fio_in_real:                            # @fio_in_real
 	and r8, r4, r7
 	addi r7, sp, 8
 	add r4, r0, r0
-	bne r3, r0, .LBB221_56
-.LBB221_55:
+	bne r3, r0, .LBB224_56
+.LBB224_55:
 	addi r7, r12, 1
 	stb sp+8, r13
 	addi r4, r0, 1
-.LBB221_56:
+.LBB224_56:
 	sub r6, r6, r8
 	addi r12, r0, 1
-	blt r5, r12, .LBB221_61
-.LBB221_57:
-	blt r1, r12, .LBB221_67
-.LBB221_58:
+	blt r5, r12, .LBB224_61
+.LBB224_57:
+	blt r1, r12, .LBB224_67
+.LBB224_58:
 	xor r3, r5, r1
 	slt r5, r5, r1
 	sub r5, r0, r5
@@ -25478,18 +25664,18 @@ fio_in_real:                            # @fio_in_real
 	addi r3, sp, 8
 	or  r7, r3, r4
 	add r3, r0, r0
-.LBB221_59:
+.LBB224_59:
 	addi r8, sp, 1048
 	add r8, r8, r3
 	ldbu r8, r8+0
 	add r9, r7, r3
 	stb r9+0, r8
 	addi r3, r3, 1
-	bne r5, r3, .LBB221_59
-.LBB221_60:
+	bne r5, r3, .LBB224_59
+.LBB224_60:
 	add r4, r4, r3
-	jal r0, .LBB221_68
-.LBB221_61:
+	jal r0, .LBB224_68
+.LBB224_61:
 	addi r3, sp, 8
 	or  r8, r3, r4
 	addi r3, r0, 48
@@ -25498,22 +25684,22 @@ fio_in_real:                            # @fio_in_real
 	addi r8, r0, 46
 	stb r7+1, r8
 	addi r7, r0, -1
-	bgt r5, r7, .LBB221_64
-.LBB221_62:
+	bgt r5, r7, .LBB224_64
+.LBB224_62:
 	sub r5, r11, r1
-.LBB221_63:
+.LBB224_63:
 	add r7, r4, r0
 	addi r4, r4, 1
 	addi r8, sp, 8
 	add r7, r8, r7
 	stb r7+0, r3
 	addi r5, r5, -1
-	bne r5, r0, .LBB221_63
-.LBB221_64:
-	blt r1, r12, .LBB221_71
-.LBB221_65:
+	bne r5, r0, .LBB224_63
+.LBB224_64:
+	blt r1, r12, .LBB224_71
+.LBB224_65:
 	addi r3, sp, 1048
-.LBB221_66:
+.LBB224_66:
 	add r5, r4, r0
 	ldbu r7, r3+0
 	addi r4, r4, 1
@@ -25522,22 +25708,22 @@ fio_in_real:                            # @fio_in_real
 	stb r5+0, r7
 	addi r1, r1, -1
 	addi r3, r3, 1
-	bne r1, r0, .LBB221_66
-	jal r0, .LBB221_71
-.LBB221_67:
+	bne r1, r0, .LBB224_66
+	jal r0, .LBB224_71
+.LBB224_67:
 	add r3, r0, r0
-.LBB221_68:
+.LBB224_68:
 	addi r5, sp, 8
 	add r5, r5, r4
 	addi r7, r0, 46
 	stb r5+0, r7
 	addi r4, r4, 1
-	ble r1, r3, .LBB221_71
-.LBB221_69:
+	ble r1, r3, .LBB224_71
+.LBB224_69:
 	sub r1, r1, r3
 	addi r5, sp, 1048
 	add r3, r5, r3
-.LBB221_70:
+.LBB224_70:
 	ldbu r5, r3+0
 	addi r7, sp, 8
 	add r7, r7, r4
@@ -25545,8 +25731,8 @@ fio_in_real:                            # @fio_in_real
 	addi r4, r4, 1
 	addi r1, r1, -1
 	addi r3, r3, 1
-	bne r1, r0, .LBB221_70
-.LBB221_71:
+	bne r1, r0, .LBB224_70
+.LBB224_71:
 	addi r1, sp, 8
 	add r3, r1, r4
 	addi r1, r0, 1040
@@ -25556,20 +25742,20 @@ fio_in_real:                            # @fio_in_real
 	jal r31, snprintf
 	lui r1, %hi(fio_rd_single)
 	ldbu r1, r1+%lo(fio_rd_single)
-	bne r1, r12, .LBB221_73
-.LBB221_72:
+	bne r1, r12, .LBB224_73
+.LBB224_72:
 	addi r3, sp, 8
 	add r4, r0, r0
 	jal r31, strtof
 	fcvt.d.s r16, r1
-	jal r0, .LBB221_74
-.LBB221_73:
+	jal r0, .LBB224_74
+.LBB224_73:
 	addi r3, sp, 8
 	add r4, r0, r0
 	jal r31, strtod
 	add r16, r1, r0
 	add r17, r2, r0
-.LBB221_74:
+.LBB224_74:
 	add r1, r16, r0
 	add r2, r17, r0
 	addi r3, sp, 2047
@@ -25588,98 +25774,98 @@ fio_in_real:                            # @fio_in_real
 	addi sp, sp, 2047
 	addi sp, sp, 1093
 	jalr r0, r31, 0
-.LBB221_75:
+.LBB224_75:
 	lui r4, %hi(.L.str.134)
 	addi r4, r4, %lo(.L.str.134)
 	addi r3, r0, 2
 	addi r1, sp, 2047
 	addi r5, r1, 25
 	jal r31, fio_die
-.Lfunc_end221:
-	.size	fio_in_real, .Lfunc_end221-fio_in_real
+.Lfunc_end224:
+	.size	fio_in_real, .Lfunc_end224-fio_in_real
 	.section	.rodata,"a",@progbits
 	.p2align	2, 0x0
-	.type	.LJTI221_0,@object
-.LJTI221_0:
-	.word	.LBB221_42
-	.word	.LBB221_75
-	.word	.LBB221_36
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_33
-	.word	.LBB221_33
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_33
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_33
-	.word	.LBB221_33
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_75
-	.word	.LBB221_33
-	.size	.LJTI221_0, 284
+	.type	.LJTI224_0,@object
+.LJTI224_0:
+	.word	.LBB224_42
+	.word	.LBB224_75
+	.word	.LBB224_36
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_33
+	.word	.LBB224_33
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_33
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_33
+	.word	.LBB224_33
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_75
+	.word	.LBB224_33
+	.size	.LJTI224_0, 284
                                         # -- End function
 	.section	.rodata.cst8,"aM",@progbits,8
 	.p2align	2, 0x0                          # -- Begin function fio_list_cplx_in
-	.type	.LCPI222_0,@object
-.LCPI222_0:
+	.type	.LCPI225_0,@object
+.LCPI225_0:
 	.quad	0x0000000000000000              # double 0
-	.size	.LCPI222_0, 8
+	.size	.LCPI225_0, 8
 	.text
 	.p2align	2
 	.type	fio_list_cplx_in,@function
@@ -25709,71 +25895,71 @@ fio_list_cplx_in:                       # @fio_list_cplx_in
 	lui r16, %hi(fio_l_re)
 	lui r13, %hi(fio_l_im+4)
 	lui r14, %hi(fio_l_im)
-	bne r1, r0, .LBB222_21
-.LBB222_1:
+	bne r1, r0, .LBB225_21
+.LBB225_1:
 	lui r17, %hi(fio_ltok)
 	ldw r1, r17+%lo(fio_ltok)
 	ldbu r3, r1+0
 	addi r4, r0, 40
-	bne r3, r4, .LBB222_7
-.LBB222_2:
+	bne r3, r4, .LBB225_7
+.LBB225_2:
 	ldbu r4, r1+1
-	beq r4, r0, .LBB222_8
-.LBB222_3:
+	beq r4, r0, .LBB225_8
+.LBB225_3:
 	addi r1, r1, 2
 	addi r3, r0, 254
 	add r18, r0, r0
-	jal r0, .LBB222_5
-.LBB222_4:
+	jal r0, .LBB225_5
+.LBB225_4:
 	ldbu r4, r1+0
 	addi r1, r1, 1
-	beq r4, r0, .LBB222_9
-.LBB222_5:
-	bgt r18, r3, .LBB222_4
-.LBB222_6:
+	beq r4, r0, .LBB225_9
+.LBB225_5:
+	bgt r18, r3, .LBB225_4
+.LBB225_6:
 	addi r5, r18, 1
 	addi r6, sp, 4
 	add r6, r6, r18
 	stb r6+0, r4
 	add r18, r5, r0
-	jal r0, .LBB222_4
-.LBB222_7:
+	jal r0, .LBB225_4
+.LBB225_7:
 	jal r31, fio_list_real
 	stw r16+%lo(fio_l_re), r1
 	stw r15+%lo(fio_l_re+4), r2
 	stw r13+%lo(fio_l_im+4), r0
 	stw r14+%lo(fio_l_im), r0
-	jal r0, .LBB222_21
-.LBB222_8:
+	jal r0, .LBB225_21
+.LBB225_8:
 	add r18, r0, r0
-.LBB222_9:
+.LBB225_9:
 	lui r19, %hi(fio_rpos)
 	lui r20, %hi(fio_rlen)
 	lui r21, %hi(fio_rec)
 	addi r22, r0, 254
 	addi r23, r0, 41
-.LBB222_10:
+.LBB225_10:
 	addi r1, sp, 4
 	add r24, r1, r18
-	jal r0, .LBB222_12
-.LBB222_11:
+	jal r0, .LBB225_12
+.LBB225_11:
 	jal r31, fio_getrec
-	bne r1, r0, .LBB222_22
-.LBB222_12:
-	beq r18, r0, .LBB222_14
-.LBB222_13:
+	bne r1, r0, .LBB225_22
+.LBB225_12:
+	beq r18, r0, .LBB225_14
+.LBB225_13:
 	ldbu r1, r24+-1
-	beq r1, r23, .LBB222_17
-.LBB222_14:
+	beq r1, r23, .LBB225_17
+.LBB225_14:
 	ldw r1, r19+%lo(fio_rpos)
 	ldw r3, r20+%lo(fio_rlen)
-	bge r1, r3, .LBB222_11
-.LBB222_15:
+	bge r1, r3, .LBB225_11
+.LBB225_15:
 	ldw r3, r21+%lo(fio_rec)
 	addi r4, r1, 1
 	stw r19+%lo(fio_rpos), r4
-	bgt r18, r22, .LBB222_12
-.LBB222_16:
+	bgt r18, r22, .LBB225_12
+.LBB225_16:
 	add r1, r3, r1
 	ldbu r1, r1+0
 	addi r3, r18, 1
@@ -25781,14 +25967,14 @@ fio_list_cplx_in:                       # @fio_list_cplx_in
 	add r4, r4, r18
 	stb r4+0, r1
 	add r18, r3, r0
-	jal r0, .LBB222_10
-.LBB222_17:
+	jal r0, .LBB225_10
+.LBB225_17:
 	stb r24+-1, r0
 	addi r3, sp, 4
 	addi r4, r0, 44
 	jal r31, strchr
-	beq r1, r0, .LBB222_19
-.LBB222_18:
+	beq r1, r0, .LBB225_19
+.LBB225_18:
 	stb r1+0, r0
 	ldw r3, r17+%lo(fio_ltok)
 	addi r4, sp, 4
@@ -25803,25 +25989,25 @@ fio_list_cplx_in:                       # @fio_list_cplx_in
 	jal r31, fio_list_real
 	add r4, r1, r0
 	add r5, r2, r0
-	jal r0, .LBB222_20
-.LBB222_19:
+	jal r0, .LBB225_20
+.LBB225_19:
 	ldw r3, r17+%lo(fio_ltok)
 	addi r4, sp, 4
 	jal r31, strcpy
 	jal r31, fio_list_real
 	stw r16+%lo(fio_l_re), r1
 	stw r15+%lo(fio_l_re+4), r2
-	lui r1, %hi(.LCPI222_0)
-	addi r1, r1, %lo(.LCPI222_0)
+	lui r1, %hi(.LCPI225_0)
+	addi r1, r1, %lo(.LCPI225_0)
 	ldw r5, r1+4
 	ldw r4, r1+0
-.LBB222_20:
+.LBB225_20:
 	stw r14+%lo(fio_l_im), r4
 	stw r13+%lo(fio_l_im+4), r5
 	lui r1, %hi(fio_l_after)
 	addi r3, r0, 1
 	stb r1+%lo(fio_l_after), r3
-.LBB222_21:
+.LBB225_21:
 	ldw r1, r15+%lo(fio_l_re+4)
 	ldw r3, r16+%lo(fio_l_re)
 	stw r12+4, r1
@@ -25847,89 +26033,13 @@ fio_list_cplx_in:                       # @fio_list_cplx_in
 	ldw lr, sp+0
 	addi sp, sp, 316
 	jalr r0, r31, 0
-.LBB222_22:
+.LBB225_22:
 	lui r4, %hi(.L.str.89)
 	addi r4, r4, %lo(.L.str.89)
 	addi r3, r0, 1
 	jal r31, fio_die
-.Lfunc_end222:
-	.size	fio_list_cplx_in, .Lfunc_end222-fio_list_cplx_in
-                                        # -- End function
-	.p2align	2                               # -- Begin function nml_text_add
-	.type	nml_text_add,@function
-nml_text_add:                           # @nml_text_add
-# %bb.0:
-	addi sp, sp, -28
-	stw sp+0, lr
-	stw sp+24, r11
-	stw sp+20, r12
-	stw sp+16, r13
-	stw sp+12, r14
-	stw sp+8, r15
-	stw sp+4, r16
-	add r11, r4, r0
-	add r12, r3, r0
-	lui r14, %hi(nml_tlen)
-	ldw r1, r14+%lo(nml_tlen)
-	add r1, r4, r1
-	addi r1, r1, 2
-	lui r16, %hi(nml_tcap)
-	ldw r3, r16+%lo(nml_tcap)
-	lui r15, %hi(nml_text)
-	ble r1, r3, .LBB223_5
-.LBB223_1:
-	addi r4, r0, 0
-	seq r4, r3, r4
-	slli r3, r3, 1
-	lui r5, 1
-	xor r5, r3, r5
-	sub r4, r0, r4
-	and r4, r5, r4
-	xor r3, r3, r4
-.LBB223_2:
-	add r13, r3, r0
-	slli r3, r3, 1
-	blt r13, r1, .LBB223_2
-.LBB223_3:
-	ldw r3, r15+%lo(nml_text)
-	add r4, r13, r0
-	jal r31, realloc
-	beq r1, r0, .LBB223_6
-.LBB223_4:
-	stw r15+%lo(nml_text), r1
-	stw r16+%lo(nml_tcap), r13
-.LBB223_5:
-	ldw r1, r15+%lo(nml_text)
-	ldw r3, r14+%lo(nml_tlen)
-	add r3, r1, r3
-	add r4, r12, r0
-	add r5, r11, r0
-	jal r31, memcpy
-	ldw r1, r14+%lo(nml_tlen)
-	add r1, r1, r11
-	stw r14+%lo(nml_tlen), r1
-	ldw r3, r15+%lo(nml_text)
-	add r1, r3, r1
-	stb r1+0, r0
-	ldw r16, sp+4
-	ldw r15, sp+8
-	ldw r14, sp+12
-	ldw r13, sp+16
-	ldw r12, sp+20
-	ldw r11, sp+24
-	ldw lr, sp+0
-	addi sp, sp, 28
-	jalr r0, r31, 0
-.LBB223_6:
-	lui r1, %hi(stderr)
-	ldw r3, r1+%lo(stderr)
-	lui r4, %hi(.L.str.146)
-	addi r4, r4, %lo(.L.str.146)
-	jal r31, fprintf
-	addi r3, r0, 2
-	jal r31, exit
-.Lfunc_end223:
-	.size	nml_text_add, .Lfunc_end223-nml_text_add
+.Lfunc_end225:
+	.size	fio_list_cplx_in, .Lfunc_end225-fio_list_cplx_in
                                         # -- End function
 	.p2align	2                               # -- Begin function fio_str_is
 	.type	fio_str_is,@function
@@ -25938,15 +26048,15 @@ fio_str_is:                             # @fio_str_is
 	addi sp, sp, -4
 	stw sp+0, lr
 	addi r1, r0, 1
-	blt r4, r1, .LBB224_6
-.LBB224_1:
+	blt r4, r1, .LBB226_6
+.LBB226_1:
 	addi r7, r0, 26
 	add r6, r0, r0
-.LBB224_2:
+.LBB226_2:
 	add r8, r5, r6
 	ldb r8, r8+0
-	beq r8, r0, .LBB224_7
-.LBB224_3:
+	beq r8, r0, .LBB226_7
+.LBB226_3:
 	add r9, r3, r6
 	ldb r9, r9+0
 	addi r10, r9, -97
@@ -25957,41 +26067,41 @@ fio_str_is:                             # @fio_str_is
 	sub r10, r0, r10
 	and r10, lr, r10
 	xor r9, r9, r10
-	bne r9, r8, .LBB224_8
-.LBB224_4:
+	bne r9, r8, .LBB226_8
+.LBB226_4:
 	addi r6, r6, 1
-	bne r4, r6, .LBB224_2
-.LBB224_5:
+	bne r4, r6, .LBB226_2
+.LBB226_5:
 	add r6, r4, r0
-	jal r0, .LBB224_7
-.LBB224_6:
+	jal r0, .LBB226_7
+.LBB226_6:
 	add r6, r0, r0
-.LBB224_7:
+.LBB226_7:
 	add r5, r5, r6
 	ldbu r5, r5+0
-	beq r5, r0, .LBB224_10
-.LBB224_8:
+	beq r5, r0, .LBB226_10
+.LBB226_8:
 	add r1, r0, r0
-.LBB224_9:
+.LBB226_9:
 	ldw lr, sp+0
 	addi sp, sp, 4
 	jalr r0, r31, 0
-.LBB224_10:
-	ble r4, r6, .LBB224_9
-.LBB224_11:
+.LBB226_10:
+	ble r4, r6, .LBB226_9
+.LBB226_11:
 	add r3, r3, r6
 	sub r4, r4, r6
 	addi r5, r0, 32
-.LBB224_12:
+.LBB226_12:
 	ldbu r6, r3+0
-	bne r6, r5, .LBB224_8
-.LBB224_13:
+	bne r6, r5, .LBB226_8
+.LBB226_13:
 	addi r3, r3, 1
 	addi r4, r4, -1
-	bne r4, r0, .LBB224_12
-	jal r0, .LBB224_9
-.Lfunc_end224:
-	.size	fio_str_is, .Lfunc_end224-fio_str_is
+	bne r4, r0, .LBB226_12
+	jal r0, .LBB226_9
+.Lfunc_end226:
+	.size	fio_str_is, .Lfunc_end226-fio_str_is
                                         # -- End function
 	.type	f77_absent,@object              # @f77_absent
 	.section	.rodata,"a",@progbits
@@ -26022,63 +26132,68 @@ f77_absent:
 	.type	.L.str,@object                  # @.str
 	.section	.rodata.str1.1,"aMS",@progbits,1
 .L.str:
-	.asciz	"f77: ALLOCATE of an array already allocated\n"
-	.size	.L.str, 45
+	.asciz	"ALLOCATE of an array already allocated"
+	.size	.L.str, 39
 
 	.type	.L.str.1,@object                # @.str.1
 .L.str.1:
-	.asciz	"f77: ALLOCATE: out of memory (%d bytes)\n"
-	.size	.L.str.1, 41
+	.asciz	"ALLOCATE: out of memory (2 GB or more)"
+	.size	.L.str.1, 39
 
 	.type	.L.str.2,@object                # @.str.2
 .L.str.2:
-	.asciz	"f77: DEALLOCATE of an array not allocated\n"
-	.size	.L.str.2, 43
+	.asciz	"ALLOCATE: out of memory (%d bytes)"
+	.size	.L.str.2, 35
 
 	.type	.L.str.3,@object                # @.str.3
 .L.str.3:
-	.asciz	"f77: DEALLOCATE of a POINTER whose target ALLOCATE did not make\n"
-	.size	.L.str.3, 65
+	.asciz	"DEALLOCATE of an array not allocated"
+	.size	.L.str.3, 37
 
 	.type	.L.str.4,@object                # @.str.4
 .L.str.4:
-	.asciz	"f77: %.*s is not allocated: Fortran 95 does not allocate an array by assigning to it (Fortran 2003 does)\n"
-	.size	.L.str.4, 106
+	.asciz	"DEALLOCATE of a POINTER whose target ALLOCATE did not make"
+	.size	.L.str.4, 59
 
 	.type	.L.str.5,@object                # @.str.5
 .L.str.5:
-	.asciz	"f77: out of memory copying an ALLOCATABLE component\n"
-	.size	.L.str.5, 53
+	.asciz	"%.*s is not allocated: Fortran 95 does not allocate an array by assigning to it (Fortran 2003 does)"
+	.size	.L.str.5, 100
 
 	.type	.L.str.6,@object                # @.str.6
 .L.str.6:
-	.asciz	"f77: out of memory for an array argument (%d bytes)\n"
-	.size	.L.str.6, 53
+	.asciz	"out of memory copying an ALLOCATABLE component"
+	.size	.L.str.6, 47
 
 	.type	.L.str.7,@object                # @.str.7
 .L.str.7:
-	.asciz	"f77: NEAREST with S = 0\n"
-	.size	.L.str.7, 25
+	.asciz	"out of memory for an array argument (%d bytes)"
+	.size	.L.str.7, 47
 
 	.type	.L.str.8,@object                # @.str.8
 .L.str.8:
-	.asciz	"f77: MODULO with P = 0\n"
-	.size	.L.str.8, 24
+	.asciz	"NEAREST with S = 0"
+	.size	.L.str.8, 19
 
 	.type	.L.str.9,@object                # @.str.9
 .L.str.9:
-	.asciz	"%04d%02d%02d"
-	.size	.L.str.9, 13
+	.asciz	"MODULO with P = 0"
+	.size	.L.str.9, 18
 
 	.type	.L.str.10,@object               # @.str.10
 .L.str.10:
-	.asciz	"%02d%02d%02d.%03d"
-	.size	.L.str.10, 18
+	.asciz	"%04d%02d%02d"
+	.size	.L.str.10, 13
 
 	.type	.L.str.11,@object               # @.str.11
 .L.str.11:
+	.asciz	"%02d%02d%02d.%03d"
+	.size	.L.str.11, 18
+
+	.type	.L.str.12,@object               # @.str.12
+.L.str.12:
 	.asciz	"+0000"
-	.size	.L.str.11, 6
+	.size	.L.str.12, 6
 
 	.type	f77_rng,@object                 # @f77_rng
 	.data
@@ -26090,32 +26205,21 @@ f77_rng:
 	.word	2242054355                      # 0x85a308d3
 	.size	f77_rng, 16
 
-	.type	.L.str.12,@object               # @.str.12
-	.section	.rodata.str1.1,"aMS",@progbits,1
-.L.str.12:
-	.asciz	"f77: RANDOM_SEED's PUT and GET have 4 elements at least\n"
-	.size	.L.str.12, 57
-
 	.type	.L.str.13,@object               # @.str.13
+	.section	.rodata.str1.1,"aMS",@progbits,1
 .L.str.13:
-	.asciz	"f77: DATE_AND_TIME's VALUES has 8 elements at least\n"
-	.size	.L.str.13, 53
+	.asciz	"RANDOM_SEED's PUT and GET have 4 elements at least"
+	.size	.L.str.13, 51
 
 	.type	.L.str.14,@object               # @.str.14
 .L.str.14:
-	.asciz	"f77: concatenation result of %d bytes is too long\n"
-	.size	.L.str.14, 51
+	.asciz	"DATE_AND_TIME's VALUES has 8 elements at least"
+	.size	.L.str.14, 47
 
-	.type	fio_catpos,@object              # @fio_catpos
-	.local	fio_catpos
-	.comm	fio_catpos,4,4
-	.type	fio_catring,@object             # @fio_catring
-	.local	fio_catring
-	.comm	fio_catring,65536,1
 	.type	.L.str.15,@object               # @.str.15
 .L.str.15:
-	.asciz	"f77: REPEAT with NCOPIES %d, less than 0\n"
-	.size	.L.str.15, 42
+	.asciz	"REPEAT with NCOPIES %d, less than 0"
+	.size	.L.str.15, 36
 
 	.type	.L.str.16,@object               # @.str.16
 .L.str.16:
@@ -26235,8 +26339,8 @@ f77_rng:
 
 	.type	.L.str.26,@object               # @.str.26
 .L.str.26:
-	.asciz	"f77: NAMELIST &%s on unit %d: %s\n"
-	.size	.L.str.26, 34
+	.asciz	"NAMELIST &%s on unit %d: %s"
+	.size	.L.str.26, 28
 
 	.type	fio_o_pos,@object               # @fio_o_pos
 	.local	fio_o_pos
@@ -26443,6 +26547,11 @@ f77_rng:
 	.asciz	"NONE"
 	.size	.L.str.49, 5
 
+	.type	.L.str.50,@object               # @.str.50
+.L.str.50:
+	.asciz	"f77: "
+	.size	.L.str.50, 6
+
 	.type	al_used,@object                 # @al_used
 	.local	al_used
 	.comm	al_used,4,4
@@ -26452,38 +26561,36 @@ f77_rng:
 	.type	al_set,@object                  # @al_set
 	.local	al_set
 	.comm	al_set,4,4
-	.type	.L.str.50,@object               # @.str.50
-.L.str.50:
-	.asciz	"f77: ALLOCATE: out of memory\n"
-	.size	.L.str.50, 30
-
 	.type	.L.str.51,@object               # @.str.51
 .L.str.51:
-	.asciz	"f77: out of memory for an array constructor\n"
-	.size	.L.str.51, 45
+	.asciz	"ALLOCATE: out of memory"
+	.size	.L.str.51, 24
 
 	.type	.L.str.52,@object               # @.str.52
 .L.str.52:
-	.asciz	"f77: a CHARACTER result of %d bytes is too long\n"
-	.size	.L.str.52, 49
+	.asciz	"out of memory for an array constructor"
+	.size	.L.str.52, 39
+
+	.type	fio_blks,@object                # @fio_blks
+	.local	fio_blks
+	.comm	fio_blks,4,4
+	.type	.L.str.53,@object               # @.str.53
+.L.str.53:
+	.asciz	"out of memory for a CHARACTER value of %d bytes"
+	.size	.L.str.53, 48
 
 	.type	fio_busy,@object                # @fio_busy
 	.local	fio_busy
 	.comm	fio_busy,1,4
-	.type	.L.str.53,@object               # @.str.53
-.L.str.53:
-	.asciz	"f77: an I/O statement in a function referenced in another's I/O list\n"
-	.size	.L.str.53, 70
-
 	.type	.L.str.54,@object               # @.str.54
 .L.str.54:
-	.asciz	"ADVANCE= is 'YES' or 'NO'"
-	.size	.L.str.54, 26
+	.asciz	"an I/O statement in a function referenced in another's I/O list"
+	.size	.L.str.54, 64
 
 	.type	.L.str.55,@object               # @.str.55
 .L.str.55:
-	.asciz	"f77: "
-	.size	.L.str.55, 6
+	.asciz	"ADVANCE= is 'YES' or 'NO'"
+	.size	.L.str.55, 26
 
 	.type	fio_ibuf,@object                # @fio_ibuf
 	.local	fio_ibuf
@@ -27195,8 +27302,8 @@ fio_ltokcap:
 	.comm	nml_tlen,4,4
 	.type	.L.str.146,@object              # @.str.146
 .L.str.146:
-	.asciz	"f77: out of storage for a NAMELIST\n"
-	.size	.L.str.146, 36
+	.asciz	"out of storage for a NAMELIST"
+	.size	.L.str.146, 30
 
 	.type	.L.str.147,@object              # @.str.147
 .L.str.147:
