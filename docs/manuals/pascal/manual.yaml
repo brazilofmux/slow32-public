@@ -37,3 +37,4 @@ status: "Draft"
 chapters:
   - 00-preface.md
   - 01-introduction.md
+  - 02-using.md
