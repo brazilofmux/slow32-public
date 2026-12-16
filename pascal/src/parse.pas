@@ -1897,6 +1897,18 @@ begin
    end
 end;
 
+{ Turbo: an integer x, not a constant, as a set's element: its low byte,
+  with $R+ an error if there is more }
+procedure setelem(var x: item);
+begin
+   if turbo then
+      if (host(x.typ) = tint) and (x.mode <> mconst) then begin
+         gload(x);
+         gcheck(x, 0, 255);
+         gnorm(x, tbyte)
+      end
+end;
+
 { ready x to be an operator's left operand }
 procedure leftop(op: symbol; var x: item);
 begin
@@ -1910,13 +1922,18 @@ begin
    then
       { a Turbo string operand made one now, while it is on top }
       tostr(x)
-   else if op = sin then gload(x)
+   else if op = sin then begin
+      gload(x);
+      setelem(x)
+   end
    else if isscalar(x.typ) and (x.mode <> mconst) then gload(x)
 end;
 
 { a value parameter or assignment's source y, checked against type t and
   loaded; a subrange is checked against its bounds }
 procedure loadas(t: integer; var y: item);
+var
+   lo, hi: integer;
 begin
    if (t <> treal) and (y.typ = treal) then error(29);
    if (t = treal) and (y.typ <> treal) then begin
@@ -1933,18 +1950,31 @@ begin
             (typs[y.typ].hi > typs[t].hi) then
             gcheck(y, typs[t].lo, typs[t].hi)
       end
+   end else if turbo and (y.mode = mreg) and
+               (typs[t].form in [fbool, fenum]) then begin
+      { Turbo: succ and the casts leave it to the assignment }
+      bounds(t, lo, hi);
+      gcheck(y, lo, hi)
    end
 end;
 
 { a set value y going into a variable of set type t: no element may lie
-  outside t's base type }
+  outside t's base type.  Turbo's variable has the bytes its base type
+  needs, and what is in the others is dropped }
 procedure setcheck(t: integer; var y: item);
 var
    lo, hi: integer;
 begin
    bounds(typs[t].base, lo, hi);
    if (lo > 0) or (hi < setmax) then
-      if y.typ <> tempty then gsetcheck(y, lo, hi)
+      if turbo then begin
+         lo := lo div 8 * 8;
+         hi := hi div 8 * 8 + 7;
+         if (lo > 0) or (hi < setmax) then
+            if (y.typ <> tempty) and
+               ((y.typ <> t) or (y.mode = mtemp)) then
+               gsetmask(y, lo, hi)
+      end else if y.typ <> tempty then gsetcheck(y, lo, hi)
 end;
 
 { types a and b are the same, or are equivalent conformant array
@@ -2445,7 +2475,7 @@ end;
 
 procedure stdfunc(code: integer; var x: item);
 var
-   f, n: item;
+   f, n, e: item;
    lo, hi, s, w: integer;
    nm: packed array [1..21] of char;
 begin
@@ -2768,8 +2798,7 @@ begin
          end else if (x.val < 0) or (x.val > 255) then error(53)
       end else begin
          gload(x);
-         gcheck(x, 0, 255);
-         if turbo then gnorm(x, tbyte)
+         if turbo then gnorm(x, tbyte) else gcheck(x, 0, 255)
       end;
       x.typ := tchar
    end else if (code = 6) or (code = 7) then begin  { succ, pred }
@@ -2799,7 +2828,13 @@ begin
             hi := 0
          end else
             bounds(x.typ, lo, hi);
-         if code = 6 then gaddconst(x, 1, x.typ = tint, lo, hi)
+         if turbo and (x.typ <> tint) then begin
+            { no check: an assignment makes it.  A character is a byte }
+            mkconst(e, tint, 13 - 2 * code);
+            gop(splus, x, e);
+            if x.typ = tchar then gnorm(x, tbyte)
+         end else if code = 6 then
+            gaddconst(x, 1, x.typ = tint, lo, hi)
          else gaddconst(x, -1, x.typ = tint, lo, hi);
          if w <> 0 then begin
             gnorm(x, w);
@@ -2830,6 +2865,7 @@ begin
          if eltyp = 0 then eltyp := host(e.typ)
          else if host(e.typ) <> eltyp then error(29);
          if e.mode <> mconst then gload(e);
+         setelem(e);
          if sy = sdotdot then begin
             getsym;
             expression(e2);
@@ -2843,6 +2879,7 @@ begin
                end
             end else begin
                gload(e2);
+               setelem(e2);
                gload(e);
                if not made then begin
                   gsettemp(bits, anybits, t);
@@ -3640,7 +3677,16 @@ begin
          if y.mode <> mconst then gload(y)
       end else
          mkconst(y, tint, 1);
-      gincr(x, y, code = 14);
+      v := 1;
+      t := 0;
+      if isordinal(x.typ) then
+         if typs[x.typ].form in [fbool, fenum] then
+            bounds(x.typ, v, t)
+         else if (typs[x.typ].form = fsubr) and
+                 (stdint(typs[x.typ].lo, typs[x.typ].hi) <> x.typ) then
+            bounds(x.typ, v, t);
+      { with $R+ a subrange's or enumeration's new value is checked }
+      gincrc(x, y, code = 14, v, t);
       expect(srparen, 17)
    end else if (code = 19) or (code = 20) then begin  { insert, delete }
       expect(slparen, 16);
@@ -3876,6 +3922,7 @@ begin
       expression(y);
       if not compatible(y.typ, typs[x.typ].base) then error(29);
       gload(y);
+      setelem(y);
       if code = 41 then gsetelem('p7_sadd ', x, y)
       else gsetelem('p7_sdel ', x, y);
       expect(srparen, 17)

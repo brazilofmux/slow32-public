@@ -1128,11 +1128,13 @@ end;
 
 { inc(x, n) (up) or dec(x, n): x is the variable's address in x.r
   (mode mind, adr 0), n a constant or a register above it; the store
-  wraps the result to x's width }
-procedure gincr(var x, n: item; up: boolean);
+  wraps the result to x's width.  With $R+ the result is checked to be
+  in lo..hi, unless hi is less than lo }
+procedure gincrc(var x, n: item; up: boolean; lo, hi: integer);
 var
    t: integer;
    ld, st: opname;
+   y: item;
 begin
    ldst(x, ld, st);
    t := getreg;
@@ -1142,6 +1144,12 @@ begin
    end else begin
       if up then emitr('add     ', t, t, n.r)
       else emitr('sub     ', t, t, n.r)
+   end;
+   if lo <= hi then begin
+      y := x;
+      y.mode := mreg;
+      y.r := t;
+      gcheck(y, lo, hi)
    end;
    memop(false, st, t, x.r, 0);
    freereg(t);
@@ -1990,7 +1998,13 @@ begin
    emitst('stw     ', 29, -8, 30);
    emiti('addi    ', 30, 29, 0);
    addimm(29, 29, -f);
-   if stackchk then gstackcheck;
+   if stackchk then
+      { more than the whole stack: the subtraction may have passed 0,
+        where the comparison would not see it }
+      if f > 60000000 then begin
+         emiti('addi    ', 29, 30, -16);
+         grterror(25)
+      end else gstackcheck;
    emitst('stw     ', 30, offsl, 2);
    for k := 0 to nw - 1 do
       if k < nargreg then
@@ -3976,6 +3990,24 @@ begin
       loadimm(6, prevline);
       gcallrt('p7_schk ')
    end
+end;
+
+{ Turbo: the set y (addressable) with no element outside lo..hi, a
+  temporary if it was not one }
+procedure gsetmask(var y: item; lo, hi: integer);
+var
+   t: item;
+begin
+   if y.mode <> mtemp then begin
+      gtemp(t);
+      t.typ := y.typ;
+      gcopy(t, y, 32);
+      y := t
+   end;
+   gaddrto(3, y);
+   loadimm(4, lo);
+   loadimm(5, hi);
+   gcallrt('p7_smsk ')
 end;
 
 { a with statement's record x (made selectable): an address in a

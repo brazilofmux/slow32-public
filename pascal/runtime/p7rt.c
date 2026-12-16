@@ -1489,6 +1489,7 @@ void *p7_newz(int n)
 
 static void unheap(hblock *h)
 {
+    h->seq = 0;                     /* p7_disp: disposed of */
     closerange((char *)(h + 1), (char *)(h + 1) + h->n);
     if (h->prev)
         h->prev->next = h->next;
@@ -1503,9 +1504,12 @@ void p7_disp(void *p, int line)
 {
     if (!p)
         p7_err(7, line);
-    if (turbo)
-        unheap((hblock *)p - 1);
-    else
+    if (turbo) {
+        hblock *h = (hblock *)p - 1;
+        if (!h->seq)                /* a second time: error 204 */
+            p7_err(7, line);
+        unheap(h);
+    } else
         free(p);
 }
 
@@ -1564,6 +1568,14 @@ int p7_scmp(const unsigned char *a, const unsigned char *b, int n)
         if (a[i] != b[i])
             return a[i] < b[i] ? -1 : 1;
     return 0;
+}
+
+/* Turbo: the elements outside lo..hi dropped; they are bytes' first and
+   last */
+void p7_smsk(unsigned char *s, int lo, int hi)
+{
+    memset(s, 0, (size_t)lo / 8);
+    memset(s + hi / 8 + 1, 0, (size_t)(31 - hi / 8));
 }
 
 void p7_sadd(unsigned *s, int v, int line)
