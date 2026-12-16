@@ -482,10 +482,12 @@ ones a program is likeliest to meet:
   module function of assumed CHARACTER length; a function whose result's
   length is not a constant, CHARACTER(LEN=N) :: F with N a dummy (a
   local or a dummy of such a length is taken, since 2026-12-15);
-- TRANSFER to a structure; an intrinsic's first argument by keyword;
+- TRANSFER to a structure; DIM= that is not a constant, outside SIZE,
+  LBOUND and UBOUND;
 - in constant expressions: a component of a structure PARAMETER,
-  RESHAPE's PAD and ORDER, CHARACTER and COMPLEX comparisons, the
-  intrinsics Fortran 2003 added there (ATAN, EXP, ...);
+  RESHAPE's PAD and ORDER, COMPLEX comparisons, TRANSFER and SHAPE, an
+  elemental intrinsic of an array, the intrinsics Fortran 2003 added
+  there (ATAN, EXP, ...);
 - a host's statement function in an internal procedure (it had compiled
   to a call of an external of its name, which the linker could not find);
 - in FORALL: a WHERE in its body; an assignment that reads what it

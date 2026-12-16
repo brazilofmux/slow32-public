@@ -341,7 +341,17 @@ if [ -x "$F77" ]; then
     printf 'i = 1\nend program p\n' > "$W/endnoname.f90"
     printf 'block data\ncommon /c/ i\nend block data q\n' > "$W/endbdname.f90"
     printf 'module m\ncontains\nsubroutine s\nend subroutine s\nend module n\n' > "$W/endmodname.f90"
-    printf 'y = 2.0\nprint *, sqrt(x=y)\nend\n' > "$W/kwfirst.f90"
+    printf 'y = 2.0\nprint *, mod(p=y)\nend\n' > "$W/kwfirst.f90"
+    printf 'print *, mod(a=5, a=3)\nend\n' > "$W/inkwtwo.f90"
+    printf "print *, index(string='abc', 'b')\nend\n" > "$W/inkwpos.f90"
+    printf 'real a(2,3), b(2,3), c(2,3)\na = 1\nb = 1\nc = matmul(a, b)\nend\n' > "$W/mmconf.f90"
+    printf 'print *, sqrt(4)\nend\n' > "$W/intsqrt.f90"
+    printf 'complex z\nz = 1\nprint *, tan(z)\nend\n' > "$W/cxtan.f90"
+    printf 'print *, max(1, 2.0)\nend\n' > "$W/mixmax.f90"
+    printf 'print *, max(1)\nend\n' > "$W/onemax.f90"
+    printf "print *, ichar('ab')\nend\n" > "$W/ichar2.f90"
+    printf 'integer, parameter :: n = ibits(5, 30, 10)\nend\n' > "$W/cxrange.f90"
+    printf 'real, parameter :: x = sign(5.0, -1.0)\nend\n' > "$W/cxreal.f90"
     printf 'print *, f(3)\ncontains\nfunction f(n)\ncharacter(len=n) :: f\nf = "abc"\nend function\nend\n' > "$W/reslenref.f90"
     printf 'module k\ninteger, parameter :: n = 6\nend module\nmodule m\ninteger, parameter :: n = 4\ncontains\ncharacter(len=n) function f(i)\nuse k\nf = "abcdefgh"\nend function\nend module\n' > "$W/reslenhost.f90"
     printf 'module k\ninteger, parameter :: wp = 8\nend module\nmodule m\ninteger, parameter :: wp = 4\ncontains\nreal(wp) function f(i)\nuse k\nf = i\nend function\nend module\n' > "$W/reskindhost.f90"
@@ -428,7 +438,7 @@ if [ -x "$F77" ]; then
     printf 'integer, pointer :: n = 5\nend\n' > "$W/ptrinit.f90"
     printf 'subroutine s(x)\ninteger, pointer :: x => null()\nend\n' > "$W/nulldum.f90"
     printf 'function pf(k)\ntype t\nsequence\ninteger :: n\nend type\ntype(t), pointer :: pf\nallocate(pf)\nend\n' > "$W/ptrfn.f90"
-    printf "logical, parameter :: l = 'a' < 'b'\nend\n" > "$W/cxchar.f90"
+    printf "logical, parameter :: l = 'a' < 1\nend\n" > "$W/cxchar.f90"
     printf 'type(nope) :: r\nend\n' > "$W/dtnone.f90"
     printf "character(len=4) :: c\nwrite (c, '(A)', advance='no') 'x'\nend\n" > "$W/advint.f90"
     printf "integer :: k\nread (*, '(I3)', size=k) k\nend\n" > "$W/advsize.f90"
@@ -723,7 +733,7 @@ if [ -x "$F77" ]; then
              "ptrinit:line 1: a POINTER's initial value is => NULL()" \
              "nulldum:line 2: a dummy argument cannot be given an initial value" \
              "ptrfn:line 7: an ALLOCATABLE or POINTER FUNCTION result is not supported" \
-             "cxchar:line 1: a CHARACTER or COMPLEX comparison in a constant expression is not supported" \
+             "cxchar:line 1: a COMPLEX value, or a CHARACTER and a number, compared in a constant expression" \
              "dtnone:line 1: no derived type NOPE here" \
              "advint:line 2: ADVANCE= is for an external file and an explicit format" \
              "advsize:line 2: SIZE= and EOR= are a READ's with ADVANCE=" \
@@ -836,7 +846,17 @@ if [ -x "$F77" ]; then
              "endnoname:line 2: the name on this END is not its unit's, which has none" \
              "endbdname:line 3: the name on this END is not its unit's, which has none" \
              "endmodname:line 5: the name on this END is not its unit's (M)" \
-             "kwfirst:line 2: SQRT's first argument by keyword (X=) is not supported" \
+             "kwfirst:line 2: MOD's first argument by keyword (P=) is not supported" \
+             "inkwtwo:line 1: an argument is given twice" \
+             "inkwpos:line 1: an argument by position after one by keyword" \
+             "mmconf:line 4: MATMUL's arrays do not conform: the last extent of the first is the first of the second" \
+             "intsqrt:line 1: SQRT needs a REAL argument, not an INTEGER" \
+             "cxtan:line 3: TAN takes no COMPLEX argument" \
+             "mixmax:line 1: MAX's arguments are not of one type" \
+             "onemax:line 1: MAX needs at least two arguments" \
+             "ichar2:line 1: ICHAR and IACHAR take one character" \
+             "cxrange:line 1: an argument of IBITS is out of its range" \
+             "cxreal:line 1: SIGN of a REAL in a constant expression is not supported (Fortran 2003)" \
              "reslenref:line 1: the result length of F is not known where it is referenced" \
              "reslenhost:line 9: the length of this FUNCTION's result is one in its host and another here" \
              "reskindhost:line 9: the kind of this FUNCTION's result is one in its host and another here" \

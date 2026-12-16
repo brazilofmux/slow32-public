@@ -1573,6 +1573,7 @@ static int f77_act_aa;         /* the last f77_actual_addr's entry, or -1 */
 static void f77_actuals_final(int *addrs, int *aas, int nargs, int u, int e, int *pss);
 static void f77_kw_take(char *kw);
 static void f77_kw_skip(char *kw);
+static int f77_text_is_mask(int from, int to);
 static int f77_hconst(int v, int *out);
 static int f77_generic_pick_kw(int g, int *tys, char kws[][F77_MAX_NAME], int n);
 static int f77_callee_dummies(int u, int e, char names[][F77_MAX_NAME], int *opt, int *isch);
@@ -3204,8 +3205,18 @@ static int f77_in_arg_ok(char *nm, int in) {
                in == IN_AMAX0 || in == IN_AMIN0 || (in >= IN_SIN && in <= IN_TANH) || in == IN_AINT ||
                in == IN_ANINT || in == IN_NINT || in == IN_DIM || in == IN_DPROD || in == IN_CMPLX ||
                in == IN_DCMPLX || in == IN_CEILING || in == IN_FLOOR || in == IN_MODULO) {
-        if (ex_ty != TY_CHAR && !log) return 1;
-        sprintf(m, "%s needs numeric arguments, not %s", nm, log ? "LOGICAL" : "CHARACTER");
+        if (ex_ty != TY_CHAR && !log) {
+            int math; int cplx;
+            /* SQRT(4) is no reference (F90 13.13.104: X of type REAL or
+             * COMPLEX), and TAN(Z) was the tangent of Z's real part */
+            math = in == IN_SQRT || (in >= IN_SIN && in <= IN_TANH) || in == IN_AINT || in == IN_ANINT || in == IN_NINT ||
+                   in == IN_CEILING || in == IN_FLOOR;
+            cplx = in == IN_ABS || in == IN_SQRT || in == IN_EXP || in == IN_LOG || in == IN_SIN || in == IN_COS ||
+                   in == IN_INT || in == IN_REAL || in == IN_DBLE || in == IN_CMPLX || in == IN_DCMPLX;
+            if (math && ex_ty == TY_INT) sprintf(m, "%s needs a REAL argument, not an INTEGER", nm);
+            else if (!cplx && (ex_ty == TY_CPLX || ex_ty == TY_DCPLX)) sprintf(m, "%s takes no COMPLEX argument", nm);
+            else return 1;
+        } else sprintf(m, "%s needs numeric arguments, not %s", nm, log ? "LOGICAL" : "CHARACTER");
     } else return 1;
     if (!f77_nerr) f77_error(m);
     return 0;
@@ -3584,6 +3595,7 @@ static int f77_primary1(int *intr) {
                     n = n + 1;
                 }
                 if (lx_t == T_RP) f77_tok(); else f77_error("expected )");
+                if (in == IN_ISHFTC && n == 2) { v[2] = f77_iconst(32); n = 3; }     /* SIZE: BIT_SIZE(I) */
                 want = in == IN_NOT ? 1 : (in == IN_ISHFTC || in == IN_IBITS) ? 3 : 2;
                 if (n != want) { f77_error("wrong number of arguments to a bit intrinsic"); return f77_iconst(0); }
                 ex_ty = TY_INT; ex_hi = -1; ex_log = 0;
@@ -3794,6 +3806,7 @@ static int f77_primary1(int *intr) {
                     return alen;
                 }
                 if (in == IN_ICHAR) {
+                    if (ex_clen > 1) { f77_error("ICHAR and IACHAR take one character"); return f77_iconst(0); }
                     if (lx_t == T_RP) f77_tok(); else f77_error("expected )");
                     ex_ty = TY_INT; ex_hi = -1;
                     return hi_emit(HI_LOAD, TY_CHAR | TY_UNSIGNED, a, -1, 0, NULL);
@@ -4051,6 +4064,12 @@ static int f77_primary1(int *intr) {
             }
 
             /* Binary and n-ary forms: MAX/MIN fold pairwise. */
+            if (lx_t != T_COMMA) {
+                char m[F77_MAX_NAME + 40];
+                sprintf(m, "%s needs at least two arguments", nm);
+                f77_error(m);
+                return f77_iconst(0);
+            }
             for (;;) {
                 int here;
                 if (lx_t != T_COMMA) break;
@@ -4059,6 +4078,13 @@ static int f77_primary1(int *intr) {
                 b = f77_expr(); bty = ex_ty; bhi = ex_hi;
                 f77_absent_done();
                 if (!f77_in_arg_ok(nm, in)) return f77_iconst(0);
+                if ((aty == TY_INT) != (bty == TY_INT)) {
+                    /* (a REAL beside a DOUBLE PRECISION is taken, as gfortran takes it) */
+                    char m[F77_MAX_NAME + 60];
+                    sprintf(m, "%s's arguments are not of one type", nm);
+                    f77_error(m);
+                    return f77_iconst(0);
+                }
                 rty = f77_balance(&a, &ahi, aty, &b, &bhi, bty);
                 if (in == IN_MAX || in == IN_MAX1 || in == IN_AMAX0 ||
                     in == IN_MIN || in == IN_MIN1 || in == IN_AMIN0) {
@@ -6789,7 +6815,7 @@ static int f77_args_at(int open, F77Args *a) {
             a->kw[k][0] = 0;
             /* KEYWORD=, not == */
             j = b;
-            while (j < i && (lx_isalpha(lx_stmt[j]) || lx_stmt[j] == '_')) j = j + 1;
+            while (j < i && (lx_isalpha(lx_stmt[j]) || (j > b && lx_isdigit(lx_stmt[j])))) j = j + 1;      /* MAX's A1= */
             if (j > b && j < i && lx_stmt[j] == '=' && lx_stmt[j + 1] != '=' && j - b < 16) {
                 memcpy(a->kw[k], lx_stmt + b, (size_t)(j - b));
                 a->kw[k][j - b] = 0;
@@ -7155,7 +7181,7 @@ static int f77_reduce1(int in) {
             if (mask >= 0) goto badarg;
             mask = k;
         } else if (kw[0] == 0 && k == 1) {
-            if (!islog && f77_aex_first(A.from[k], A.to[k], &at) >= 0) mask = k;
+            if (!islog && f77_text_is_mask(A.from[k], A.to[k])) mask = k;
             else dim = k;
         } else if (kw[0] == 0 && k == 2 && !islog) {
             if (mask >= 0) goto badarg;
@@ -8502,14 +8528,153 @@ static void f77_kind_lit(void) {
  * lx_t is the name, '(' next.  0 when the name is none of these (or is an
  * array of the unit): the caller goes on as before. */
 static int f77_cintrinsic(void);
+/* The elemental intrinsics of INTEGER and CHARACTER arguments, and TRIM
+ * and REPEAT, which Fortran 90 allows in a constant expression (7.1.6.1):
+ * 0 when nm is none of them, the value in f77_cx_* when it is. */
+static char *f77_cstr(int sidx) { return lex_strpool + lex_str_off[sidx]; }
+/* Two CHARACTER constants compared, the shorter as if blanks followed. */
+static int f77_cstrcmp(int xa, int la, int xb, int lb) {
+    int i; int ca; int cb;
+    for (i = 0; i < la || i < lb; i++) {
+        ca = i < la ? (f77_cstr(xa)[i] & 255) : ' ';
+        cb = i < lb ? (f77_cstr(xb)[i] & 255) : ' ';
+        if (ca != cb) return ca < cb ? -1 : 1;
+    }
+    return 0;
+}
+static int f77_cintr_f90(char *nm, int n, int *ty, int *iv, double *dv, int *sx) {
+    static const struct { const char *nm; int lo; int hi; const char *sig; } tab[] = {
+        { "MODULO", 2, 2, "ii" }, { "SIGN", 2, 2, "ii" }, { "DIM", 2, 2, "ii" }, { "IAND", 2, 2, "ii" },
+        { "IOR", 2, 2, "ii" }, { "IEOR", 2, 2, "ii" }, { "NOT", 1, 1, "i" }, { "ISHFT", 2, 2, "ii" },
+        { "ISHFTC", 2, 3, "iii" }, { "IBITS", 3, 3, "iii" }, { "IBSET", 2, 2, "ii" }, { "IBCLR", 2, 2, "ii" },
+        { "BTEST", 2, 2, "ii" }, { "ICHAR", 1, 1, "c" }, { "IACHAR", 1, 1, "c" }, { "CHAR", 1, 2, "ii" },
+        { "ACHAR", 1, 1, "i" }, { "LGE", 2, 2, "cc" }, { "LGT", 2, 2, "cc" }, { "LLE", 2, 2, "cc" },
+        { "LLT", 2, 2, "cc" }, { "INDEX", 2, 3, "cci" }, { "SCAN", 2, 3, "cci" }, { "VERIFY", 2, 3, "cci" },
+        { "LEN_TRIM", 1, 1, "c" }, { "ADJUSTL", 1, 1, "c" }, { "ADJUSTR", 1, 1, "c" }, { "TRIM", 1, 1, "c" },
+        { "REPEAT", 2, 2, "ci" }, { 0, 0, 0, 0 } };
+    char m[F77_MAX_NAME + 80];
+    int w; int k; int a; int b; int r; unsigned int u; unsigned int v;
+    static char buf[F77_MAX_STMT];
+    for (w = 0; tab[w].nm; w++) if (strcmp(nm, tab[w].nm) == 0) break;
+    if (!tab[w].nm) return 0;
+    f77_cx_ty = TY_INT; f77_cx_i = 1; f77_cx_d = 1.0;
+    if (n < tab[w].lo || n > tab[w].hi) { sprintf(m, "wrong number of arguments to %s", nm); f77_error(m); return 1; }
+    for (k = 0; k < n; k++) {
+        if (ty[k] == (tab[w].sig[k] == 'c' ? TY_CHAR : TY_INT)) continue;
+        if (ty[k] == TY_FLOAT || ty[k] == TY_DOUBLE) sprintf(m, "%s of a REAL in a constant expression is not supported (Fortran 2003)", nm);
+        else sprintf(m, "%s needs %s here", nm, tab[w].sig[k] == 'c' ? "a CHARACTER argument" : "an INTEGER argument");
+        f77_error(m);
+        return 1;
+    }
+    a = iv[0]; b = n > 1 ? iv[1] : 0; r = 0;
+    u = (unsigned int)a; v = (unsigned int)b;
+    if (strcmp(nm, "MODULO") == 0) {
+        if (b == 0) { f77_error("MODULO by zero in a constant expression"); return 1; }
+        r = b == -1 ? 0 : a % b;
+        if (r != 0 && (r < 0) != (b < 0)) r = r + b;
+    } else if (strcmp(nm, "SIGN") == 0) r = (int)((a < 0) != (b < 0) ? 0u - u : u);
+    else if (strcmp(nm, "DIM") == 0) r = a > b ? (int)(u - v) : 0;
+    else if (strcmp(nm, "IAND") == 0) r = a & b;
+    else if (strcmp(nm, "IOR") == 0) r = a | b;
+    else if (strcmp(nm, "IEOR") == 0) r = a ^ b;
+    else if (strcmp(nm, "NOT") == 0) r = ~a;
+    else if (strcmp(nm, "ISHFT") == 0) {
+        if (b < -32 || b > 32) goto range;
+        r = b == 32 || b == -32 ? 0 : b >= 0 ? (int)(u << b) : (int)(u >> -b);
+    } else if (strcmp(nm, "ISHFTC") == 0) {
+        int sz; unsigned int mk; unsigned int x;
+        sz = n > 2 ? iv[2] : 32;
+        if (sz < 1 || sz > 32 || b < -sz || b > sz) goto range;
+        mk = sz == 32 ? 0xFFFFFFFFu : (1u << sz) - 1;
+        if (b < 0) b = b + sz;
+        if (b == sz) b = 0;
+        x = u & mk;
+        if (b) x = ((x << b) | (x >> (sz - b))) & mk;
+        r = (int)((u & ~mk) | x);
+    } else if (strcmp(nm, "IBITS") == 0) {
+        if (b < 0 || iv[2] < 0 || b > 32 || iv[2] > 32 || b + iv[2] > 32) goto range;
+        r = iv[2] == 0 ? 0 : (int)((u >> b) & (iv[2] == 32 ? 0xFFFFFFFFu : (1u << iv[2]) - 1));
+    } else if (strcmp(nm, "IBSET") == 0 || strcmp(nm, "IBCLR") == 0 || strcmp(nm, "BTEST") == 0) {
+        if (b < 0 || b > 31) goto range;
+        r = nm[0] == 'B' ? (int)((u >> b) & 1) : nm[2] == 'S' ? (int)(u | (1u << b)) : (int)(u & ~(1u << b));
+    } else if (strcmp(nm, "ICHAR") == 0 || strcmp(nm, "IACHAR") == 0) {
+        if (a != 1) { f77_error("ICHAR and IACHAR take one character"); return 1; }
+        r = f77_cstr(sx[0])[0] & 255;
+    } else if (strcmp(nm, "CHAR") == 0 || strcmp(nm, "ACHAR") == 0) {
+        if (a < 0 || a > 255) goto range;
+        if (n > 1 && b != 1) { f77_error("CHAR's KIND is 1 here"); return 1; }
+        buf[0] = (char)a;
+        f77_cx_ty = TY_CHAR; f77_cx_sidx = f77_intern_str(buf, 1); f77_cx_i = 1; f77_cx_d = 0.0;
+        return 1;
+    } else if (nm[0] == 'L' && nm[1] != 'E') {
+        k = f77_cstrcmp(sx[0], a, sx[1], b);
+        r = strcmp(nm, "LGE") == 0 ? k >= 0 : strcmp(nm, "LGT") == 0 ? k > 0 : strcmp(nm, "LLE") == 0 ? k <= 0 : k < 0;
+    } else if (strcmp(nm, "INDEX") == 0) {
+        int back;
+        back = n > 2 && iv[2];
+        for (k = 0; k + b <= a; k++)
+            if (memcmp(f77_cstr(sx[0]) + k, f77_cstr(sx[1]), (size_t)b) == 0) { r = k + 1; if (!back) break; }
+    } else if (strcmp(nm, "SCAN") == 0 || strcmp(nm, "VERIFY") == 0) {
+        int back; int j;
+        back = n > 2 && iv[2];
+        for (k = 0; k < a; k++) {
+            for (j = 0; j < b; j++) if (f77_cstr(sx[0])[k] == f77_cstr(sx[1])[j]) break;
+            if ((j < b) == (nm[0] == 'S')) { r = k + 1; if (!back) break; }
+        }
+    } else {
+        /* LEN_TRIM TRIM ADJUSTL ADJUSTR REPEAT */
+        int lt; int ld;
+        lt = a;
+        while (lt > 0 && f77_cstr(sx[0])[lt - 1] == ' ') lt = lt - 1;
+        ld = 0;
+        while (ld < lt && f77_cstr(sx[0])[ld] == ' ') ld = ld + 1;
+        if (strcmp(nm, "LEN_TRIM") == 0) r = lt;
+        else {
+            if (strcmp(nm, "REPEAT") == 0) {
+                if (b < 0) { f77_error("REPEAT's NCOPIES is less than 0"); return 1; }
+                if (a > 0 && b > (int)sizeof buf / a) { f77_error("REPEAT in a constant expression makes too long a constant"); return 1; }
+                for (k = 0; k < b; k++) memcpy(buf + k * a, f77_cstr(sx[0]), (size_t)a);
+                r = a * b;
+            } else if (strcmp(nm, "TRIM") == 0) { memcpy(buf, f77_cstr(sx[0]), (size_t)lt); r = lt; }
+            else {
+                memset(buf, ' ', (size_t)a);
+                if (nm[6] == 'L') memcpy(buf, f77_cstr(sx[0]) + ld, (size_t)(a - ld));
+                else memcpy(buf + a - lt, f77_cstr(sx[0]), (size_t)lt);
+                r = a;
+            }
+            f77_cx_ty = TY_CHAR; f77_cx_sidx = f77_intern_str(buf, r); f77_cx_i = r; f77_cx_d = 0.0;
+            return 1;
+        }
+    }
+    (void)dv;
+    f77_cx_i = r; f77_cx_d = (double)r;
+    return 1;
+range:
+    sprintf(m, "an argument of %s is out of its range", nm);
+    f77_error(m);
+    return 1;
+}
 /* An INTEGER intrinsic of constants, as an executable reference sees it. */
 static int f77_cintrinsic_int(void) { f77_cintrinsic(); return f77_cx_i; }
-static int f77_cintrinsic(void) {
-    static const char *names[] = { "HUGE", "TINY", "EPSILON", "DCMPLX", "CMPLX", "DBLE", "REAL",
+/* The names it takes. */
+static const char *f77_cintr_names[] = { "HUGE", "TINY", "EPSILON", "DCMPLX", "CMPLX", "DBLE", "REAL",
                                    "INT", "NINT", "ABS", "MAX", "MIN", "MOD", "KIND", "RADIX", "DIGITS",
                                    "MINEXPONENT", "MAXEXPONENT", "PRECISION", "RANGE", "SELECTED_REAL_KIND",
-                                   "SELECTED_INT_KIND", "SQRT", "CEILING", "FLOOR", "LEN", 0 };
+                                   "SELECTED_INT_KIND", "SQRT", "CEILING", "FLOOR", "LEN", "BIT_SIZE",
+                                   "MODULO", "SIGN", "DIM", "IAND", "IOR", "IEOR", "NOT", "ISHFT", "ISHFTC",
+                                   "IBITS", "IBSET", "IBCLR", "BTEST", "ICHAR", "IACHAR", "CHAR", "ACHAR",
+                                   "LGE", "LGT", "LLE", "LLT", "INDEX", "SCAN", "VERIFY", "LEN_TRIM", "ADJUSTL",
+                                   "ADJUSTR", "TRIM", "REPEAT", 0 };
+static int f77_word_at(int i, char *nm);
+static int f77_spec_runtime(void);
+static int f77_is_cintrinsic(char *nm) {
+    int k;
+    for (k = 0; f77_cintr_names[k]; k++) if (strcmp(nm, f77_cintr_names[k]) == 0) return 1;
+    return 0;
+}
+static int f77_cintrinsic(void) {
     char nm[F77_MAX_NAME];
+    int sx[8];
     int ty[8]; int iv[8]; double dv[8]; double d2[8];
     char kw[8][8];
     int n;
@@ -8566,8 +8731,7 @@ static int f77_cintrinsic(void) {
         f77_cx_d = (double)f77_cx_i;
         return 1;
     }
-    for (k = 0; names[k]; k++) if (strcmp(lex_name, names[k]) == 0) break;
-    if (!names[k]) return 0;
+    if (!f77_is_cintrinsic(lex_name)) return 0;
     s = f77_csym_find(lex_name);
     if (s >= 0 && (f77_srank[s] > 0 || f77_sparam[s])) return 0;
     strcpy(nm, lex_name);
@@ -8584,7 +8748,7 @@ static int f77_cintrinsic(void) {
         }
         f77_cexpr();
         if (n < 8) {
-            ty[n] = f77_cx_ty; iv[n] = f77_cx_i; dv[n] = f77_cx_d;
+            ty[n] = f77_cx_ty; iv[n] = f77_cx_i; dv[n] = f77_cx_d; sx[n] = f77_cx_sidx;
             d2[n] = f77_iscx(f77_cx_ty) ? f77_cx_d2 : 0.0;
             if (ty[n] == TY_INT) dv[n] = (double)iv[n];
         }
@@ -8634,6 +8798,7 @@ static int f77_cintrinsic(void) {
         f77_cx_ty = TY_INT; f77_cx_i = iv[0]; f77_cx_d = (double)iv[0];
         return 1;
     }
+    if (f77_cintr_f90(nm, n, ty, iv, dv, sx)) return 1;
     if (strcmp(nm, "SQRT") == 0) {
         /* correctly rounded by IEEE 754 on every host, so the host's
          * sqrt folds it as the target computes it; a REAL in double then
@@ -8658,9 +8823,11 @@ static int f77_cintrinsic(void) {
     }
     if (strcmp(nm, "DCMPLX") == 0 || strcmp(nm, "CMPLX") == 0) {
         f77_cx_ty = nm[0] == 'D' ? TY_DCPLX : TY_CPLX;
-        if (nm[0] == 'C' && n == 3) {               /* CMPLX(X, Y, KIND) */
-            f77_cx_ty = f77_kind_ty(TY_CPLX, iv[2]);
-            if (ty[2] != TY_INT || f77_cx_ty < 0) { f77_error("CMPLX's KIND is 4 or 8"); return 1; }
+        if (nm[0] == 'C' && (n == 3 || (n == 2 && strcmp(kw[1], "KIND") == 0))) {
+            /* CMPLX(X, Y, KIND), and CMPLX(X, KIND=8), whose 8 was Y */
+            f77_cx_ty = f77_kind_ty(TY_CPLX, iv[n - 1]);
+            if (ty[n - 1] != TY_INT || f77_cx_ty < 0) { f77_error("CMPLX's KIND is 4 or 8"); return 1; }
+            n = n - 1;
         }
         f77_cx_d = dv[0];
         f77_cx_d2 = n > 1 ? dv[1] : d2[0];
@@ -8680,7 +8847,8 @@ static int f77_cintrinsic(void) {
         if (rty == TY_INT) {
             double t;
             t = dv[0];
-            if (nm[0] == 'N') t = t < 0 ? t - 0.5 : t + 0.5;
+            if (nm[0] == 'N') t = round(t);      /* (t + 0.5 took 0.49999999999999994D0 to 1) */
+            if (t > 2147483647.0 || t < -2147483648.0) { f77_error("INT or NINT out of INTEGER range"); return 1; }
             f77_cx_i = (int)t;
             f77_cx_d = (double)f77_cx_i;
             return 1;
@@ -8709,6 +8877,9 @@ static int f77_cintrinsic(void) {
     rty = ty[0];
     for (k = 1; k < n; k++) rty = f77_cx_promote(rty, ty[k]);
     if (f77_iscx(rty)) { f77_error("MAX, MIN and MOD do not take COMPLEX"); return 1; }
+    for (k = 1; k < n; k++)
+        if ((ty[k] == TY_INT) != (ty[0] == TY_INT)) { f77_error("the arguments of MAX, MIN or MOD are not of one type"); return 1; }
+    if (n < 2) { f77_error("MAX, MIN and MOD need at least two arguments"); return 1; }
     f77_cx_ty = rty;
     if (strcmp(nm, "MOD") == 0) {
         if (n != 2) { f77_error("MOD takes two arguments"); return 1; }
@@ -8859,6 +9030,26 @@ static void f77_cprimary(void) {
                 f77_cx_sidx = f77_intern_str("", 0); f77_cx_i = 0;
             }
             f77_tok();
+            if (lx_t == T_LP) {
+                /* a substring of a constant, C(2:3) */
+                int sx; int len; int lo; int hi;
+                sx = f77_cx_sidx; len = f77_cx_i;
+                lo = 1; hi = len;
+                f77_tok();
+                if (lx_t != T_COLON) { f77_cexpr(); lo = f77_cx_i; if (f77_cx_ty != TY_INT) f77_error("a substring's bounds are INTEGER"); }
+                if (lx_t != T_COLON) { f77_error("expected : in a constant's substring"); return; }
+                f77_tok();
+                if (lx_t != T_RP) { f77_cexpr(); hi = f77_cx_i; if (f77_cx_ty != TY_INT) f77_error("a substring's bounds are INTEGER"); }
+                if (lx_t != T_RP) f77_error("expected ) after a constant's substring"); else f77_tok();
+                if (hi < lo) { lo = 1; hi = 0; }
+                else if (lo < 1 || hi > len) { f77_error("a constant's substring is outside it"); lo = 1; hi = 0; }
+                {
+                    char buf[F77_MAX_STMT];          /* (the pool may move as it grows) */
+                    memcpy(buf, f77_cstr(sx) + lo - 1, (size_t)(hi - lo + 1));
+                    f77_cx_sidx = f77_intern_str(buf, hi - lo + 1);
+                }
+                f77_cx_ty = TY_CHAR; f77_cx_i = hi - lo + 1; f77_cx_d = 0.0;
+            }
             return;
         }
         if (!f77_sparam[s]) {
@@ -9055,14 +9246,19 @@ static void f77_cconcat(void) {
     }
 }
 static void f77_crel(void) {
-    int op; int ty; int iv; double dv; int r;
+    int op; int ty; int iv; double dv; int r; int sx;
     f77_cconcat();
     if (!(lx_t == T_EQ || lx_t == T_NE || lx_t == T_LT || lx_t == T_LE || lx_t == T_GT || lx_t == T_GE)) return;
-    op = lx_t; ty = f77_cx_ty; iv = f77_cx_i; dv = f77_cx_d;
+    op = lx_t; ty = f77_cx_ty; iv = f77_cx_i; dv = f77_cx_d; sx = f77_cx_sidx;
     f77_tok();
     f77_cconcat();
+    if (ty == TY_CHAR && f77_cx_ty == TY_CHAR) {
+        r = f77_cstrcmp(sx, iv, f77_cx_sidx, f77_cx_i);
+        f77_cx_truth(op == T_EQ ? r == 0 : op == T_NE ? r != 0 : op == T_LT ? r < 0 : op == T_LE ? r <= 0 : op == T_GT ? r > 0 : r >= 0);
+        return;
+    }
     if (ty == TY_CHAR || f77_cx_ty == TY_CHAR || f77_iscx(ty) || f77_iscx(f77_cx_ty)) {
-        f77_error("a CHARACTER or COMPLEX comparison in a constant expression is not supported");
+        f77_error("a COMPLEX value, or a CHARACTER and a number, compared in a constant expression");
         f77_cx_truth(0);
         return;
     }
@@ -9098,6 +9294,62 @@ static void f77_cexpr(void) {
     }
 }
 
+/* Is the specification expression at lx_t -- a dimension bound or a
+ * CHARACTER length, to a comma, colon or ) -- one whose value is known
+ * only at run time?  It is when it names a variable or a function of the
+ * program's.  An intrinsic the constant evaluator takes is no reason by
+ * itself (A(MAX(N,5)) has a constant shape when N is a constant), nor is
+ * an array or a CHARACTER variable whose shape or length is constant and
+ * is all that is asked of it: B(SIZE(A)), CHARACTER(LEN=LEN(S)). */
+static int f77_spec_runtime(void) {
+    int i; int depth;
+    i = (int)(lx_rts - lx_stmt);
+    depth = 0;
+    while (i < lx_stmt_len) {
+        char nm[F77_MAX_NAME];
+        int c; int j; int s;
+        c = lx_stmt[i];
+        if (c == '\'') { i = i + 1; while (i < lx_stmt_len && lx_stmt[i] != '\'') i = i + 1; i = i + 1; continue; }
+        if (c == '(') depth = depth + 1;
+        else if (c == ')') { if (depth == 0) break; depth = depth - 1; }
+        else if ((c == ',' || c == ':') && depth == 0) break;
+        if (!lx_isalpha(c)) { i = i + 1; continue; }
+        j = f77_word_at(i, nm);
+        s = f77_csym_find(nm);
+        if (s >= 0) { if (!f77_sparam[s]) return 1; i = j; continue; }
+        if (depth > 0 && j < lx_stmt_len && lx_stmt[j] == '=') { i = j + 1; continue; }        /* KIND= */
+        if (j >= lx_stmt_len || lx_stmt[j] != '(') return 1;
+        if (strcmp(nm, "SIZE") == 0 || strcmp(nm, "LBOUND") == 0 || strcmp(nm, "UBOUND") == 0 || strcmp(nm, "LEN") == 0) {
+            int k;
+            k = j + 1;
+            if (strncmp(lx_stmt + k, "ARRAY=", 6) == 0) k = k + 6;
+            if (k < lx_stmt_len && lx_isalpha(lx_stmt[k])) {
+                int e; int a;
+                e = f77_word_at(k, nm);
+                a = e < lx_stmt_len && (lx_stmt[e] == ')' || lx_stmt[e] == ',') ? f77_csym_find(nm) : -1;
+                if (a >= 0 && !f77_sparam[a]) {
+                    if (lx_stmt[i] == 'L' && lx_stmt[i + 1] == 'E') {
+                        if (f77_sty[a] != TY_CHAR || f77_slen[a] <= 0 || f77_slenv[a] >= 0) return 1;
+                    } else if (f77_srank[a] == 0 || f77_adjustable(a) || f77_sassz[a] || f77_salloc[a] || f77_sashape[a] || f77_sptr[a]) return 1;
+                    depth = depth + 1;
+                    i = e;
+                    continue;
+                }
+            }
+        } else if (!f77_is_cintrinsic(nm)) return 1;
+        i = j;
+    }
+    return 0;
+}
+/* The name at lx_stmt[i]: in nm (cut to fit); where it ends. */
+static int f77_word_at(int i, char *nm) {
+    int n;
+    n = 0;
+    while (i < lx_stmt_len && (lx_isalpha(lx_stmt[i]) || lx_isdigit(lx_stmt[i]))) { if (n < F77_MAX_NAME - 1) nm[n++] = lx_stmt[i]; i = i + 1; }
+    nm[n] = 0;
+    return i;
+}
+
 /* One dimension bound: `*` (assumed size), a non-PARAMETER name (an
  * adjustable dimension), or a constant expression -- which is where a
  * PARAMETER bound like A(N) or A(2*N+1) resolves. */
@@ -9108,37 +9360,10 @@ static void f77_cexpr(void) {
  * dominates every subscript -- and returned through *val. */
 static int f77_bound_star;      /* set by f77_bound on a `*` */
 static int f77_bound(int *val) {
-    int i;
-    int depth;
     int runtime;
     *val = -1;
     if (lx_t == T_STAR) { f77_tok(); f77_bound_star = 1; return 1; }   /* assumed size */
-    runtime = 0;
-    i = (int)(lx_rts - lx_stmt);
-    depth = 0;
-    while (i < lx_stmt_len) {
-        int c;
-        c = lx_stmt[i];
-        if (c == '(') depth = depth + 1;
-        else if (c == ')') { if (depth == 0) break; depth = depth - 1; }
-        else if ((c == ',' || c == ':') && depth == 0) break;
-        if (lx_isalpha(c)) {
-            char nm[F77_MAX_NAME];
-            int j;
-            int sf;
-            j = i;
-            while (j < lx_stmt_len && (lx_isalpha(lx_stmt[j]) || lx_isdigit(lx_stmt[j]))) j = j + 1;
-            if (j - i < F77_MAX_NAME) {
-                memcpy(nm, lx_stmt + i, j - i);
-                nm[j - i] = 0;
-                sf = f77_csym_find(nm);
-                if (sf < 0 || !f77_sparam[sf]) runtime = 1;
-            }
-            i = j;
-            continue;
-        }
-        i = i + 1;
-    }
+    runtime = f77_spec_runtime();
     if (f77_td_in) runtime = 0;          /* a component's bounds are constant expressions */
     if (runtime) {
         int v;
@@ -9320,34 +9545,8 @@ static int f77_star_len(int *n) {
  * that is a variable or an array says so; one before a '(' that is not
  * a symbol is an intrinsic, which a constant expression may hold. */
 static int f77_len_runtime(void) {
-    int i; int depth;
     if (f77_scan_mode || f77_td_in) return 0;
-    i = (int)(lx_rts - lx_stmt);
-    depth = 0;
-    while (i < lx_stmt_len) {
-        int c;
-        c = lx_stmt[i];
-        if (c == '\'' || c == '"') return 0;
-        if (c == '(') depth = depth + 1;
-        else if (c == ')') { if (depth == 0) break; depth = depth - 1; }
-        else if (c == ',' && depth == 0) break;
-        if (lx_isalpha(c)) {
-            char nm[F77_MAX_NAME];
-            int j; int sf;
-            j = i;
-            while (j < lx_stmt_len && (lx_isalpha(lx_stmt[j]) || lx_isdigit(lx_stmt[j]) || lx_stmt[j] == '_')) j = j + 1;
-            if (j - i < F77_MAX_NAME) {
-                memcpy(nm, lx_stmt + i, j - i);
-                nm[j - i] = 0;
-                sf = f77_csym_find(nm);
-                if (sf >= 0 ? !f77_sparam[sf] : (j >= lx_stmt_len || lx_stmt[j] != '(')) return 1;
-            }
-            i = j;
-            continue;
-        }
-        i = i + 1;
-    }
-    return 0;
+    return f77_spec_runtime();
 }
 static int f77_len_rt_parse(void) {
     int v;
@@ -12498,7 +12697,28 @@ static int f77_cs_strcmp(int a, int b) {
 /* One case value, a constant of the selector's kind: its value, or for
  * a CHARACTER one its string's index.  -1 (and said) when it is not. */
 static int f77_cs_const(int kind, int *val) {
-    int v;
+    int v; int i; int d;
+    /* CASE (ICHAR('a')), CASE (MAX(N, 8)): an intrinsic of constants is
+     * the constant evaluator's */
+    d = 0;
+    for (i = (int)(lx_rts - lx_stmt); i < lx_stmt_len; i++) {
+        char nm[F77_MAX_NAME];
+        int c;
+        c = lx_stmt[i];
+        if (c == '\'') { i = i + 1; while (i < lx_stmt_len && lx_stmt[i] != '\'') i = i + 1; continue; }
+        if (c == '(') d = d + 1;
+        else if (c == ')') { if (d == 0) break; d = d - 1; }
+        else if ((c == ',' || c == ':') && d == 0) break;
+        if (!lx_isalpha(c)) continue;
+        i = f77_word_at(i, nm);
+        if (i < lx_stmt_len && lx_stmt[i] == '(' && f77_is_cintrinsic(nm) && f77_csym_find(nm) < 0 && !f77_spec_runtime()) {
+            f77_cexpr();
+            if (f77_cx_ty != (kind == 2 ? TY_CHAR : TY_INT)) { f77_error("a CASE value has the type of SELECT CASE's expression"); return -1; }
+            *val = kind == 2 ? f77_cx_sidx : kind == 1 ? f77_cx_i != 0 : f77_cx_i;
+            return 0;
+        }
+        i = i - 1;
+    }
     v = f77_expr();
     if (kind == 2) {
         if (ex_ty != TY_CHAR) { f77_error("a CASE value has the type of SELECT CASE's expression"); return -1; }
@@ -14653,11 +14873,28 @@ static int f77_red_in(char *nm) {
     return IN_NONE;
 }
 
+/* Is a reduction's second argument, the text [from, to), its MASK and
+ * not its DIM?  An array is, and so is a scalar that is LOGICAL: one with
+ * a relational or logical operator or constant in it, or a LOGICAL name. */
+static int f77_text_is_mask(int from, int to) {
+    char nm[F77_MAX_NAME];
+    int i; int at; int s;
+    if (f77_aex_first(from, to, &at) >= 0) return 1;
+    for (i = from; i < to; i++) {
+        if (lx_stmt[i] == '<' || lx_stmt[i] == '>' || lx_stmt[i] == '=') return 1;
+        if (lx_stmt[i] == '.' && i + 1 < to && lx_isalpha(lx_stmt[i + 1])) return 1;
+    }
+    for (i = from; i < to && (lx_isalpha(lx_stmt[i]) || lx_isdigit(lx_stmt[i])) && i - from < F77_MAX_NAME - 1; i++) nm[i - from] = lx_stmt[i];
+    nm[i - from] = 0;
+    s = i > from ? f77_sym_find(nm) : -1;
+    return s >= 0 && f77_slog[s];
+}
+
 /* A reduction's ARRAY (MASK for COUNT ANY ALL), DIM and MASK arguments,
  * as f77_reduce takes them; -1 when not given.  0 when the arguments are
  * not ones it takes. */
 static int f77_red_roles(int in, F77Args *A, int *arr, int *dim, int *mask) {
-    int k; int islog; int at;
+    int k; int islog;
     islog = in == IN_COUNT || in == IN_ANY || in == IN_ALL;
     *arr = -1; *dim = -1; *mask = -1;
     for (k = 0; k < A->n; k++) {
@@ -14667,7 +14904,7 @@ static int f77_red_roles(int in, F77Args *A, int *arr, int *dim, int *mask) {
         else if (strcmp(kw, "DIM") == 0) { if (*dim >= 0) return 0; *dim = k; }
         else if (!islog && strcmp(kw, "MASK") == 0) { if (*mask >= 0) return 0; *mask = k; }
         else if (kw[0] == 0 && k == 1) {
-            if (!islog && f77_aex_first(A->from[k], A->to[k], &at) >= 0) *mask = k;
+            if (!islog && f77_text_is_mask(A->from[k], A->to[k])) *mask = k;
             else *dim = k;
         } else if (kw[0] == 0 && k == 2 && !islog) { if (*mask >= 0) return 0; *mask = k; }
         else return 0;
@@ -14709,7 +14946,9 @@ static int f77_av_reddim(int in, F77Args *A) {
     int ext[F77_MAX_RANK]; int cur[F77_MAX_RANK]; int full[F77_MAX_RANK];
     F77Loop lp[F77_MAX_RANK];
     F77Loop ld;
+    int mval;                           /* a scalar MASK's value: m < 0 */
     char *fname;
+    mval = -1;
     fname = in == IN_SUM ? "SUM" : in == IN_PRODUCT ? "PRODUCT" : in == IN_MAXVAL ? "MAXVAL" :
             in == IN_MINVAL ? "MINVAL" : in == IN_MAXLOC ? "MAXLOC" : in == IN_MINLOC ? "MINLOC" :
             in == IN_COUNT ? "COUNT" : in == IN_ANY ? "ANY" : "ALL";
@@ -14719,9 +14958,7 @@ static int f77_av_reddim(int in, F77Args *A) {
     rank = f77_srank[a];
     m = -1;
     if (mask >= 0) {
-        int mval;
         if (!f77_av_mask(A->from[mask], A->to[mask], &m, &mval)) return -1;
-        if (m < 0) { f77_error("MASK= here is a LOGICAL array"); return -1; }
     }
     if (dim < 0) {
         /* MAXLOC or MINLOC of the whole array: the location's subscripts */
@@ -14736,10 +14973,10 @@ static int f77_av_reddim(int in, F77Args *A) {
             p0 = hi_emit(HI_LOAD, TY_INT, la.idx, -1, 0, NULL);
             b_next = hir_new_block();
             p = f77_red_count(&R);
-            if (m >= 0) {
+            if (mask >= 0) {
                 int b_do;
                 b_do = hir_new_block();
-                hi_emit(HI_BRC, TY_VOID, f77_av_mask_at(m, -1, p0), b_do, b_next, NULL);
+                hi_emit(HI_BRC, TY_VOID, f77_av_mask_at(m, mval, p0), b_do, b_next, NULL);
                 f77_cur_blk_live = 0;
                 f77_begin_blk(b_do);
             }
@@ -14798,10 +15035,10 @@ static int f77_av_reddim(int in, F77Args *A) {
             }
             b_next = hir_new_block();
             p = f77_red_count(&R);
-            if (m >= 0) {
+            if (mask >= 0) {
                 int b_do;
                 b_do = hir_new_block();
-                hi_emit(HI_BRC, TY_VOID, hi_emit(HI_LOAD, TY_INT, f77_elem_addr(m, full, rank), -1, 0, NULL), b_do, b_next, NULL);
+                hi_emit(HI_BRC, TY_VOID, m < 0 ? mval : hi_emit(HI_LOAD, TY_INT, f77_elem_addr(m, full, rank), -1, 0, NULL), b_do, b_next, NULL);
                 f77_cur_blk_live = 0;
                 f77_begin_blk(b_do);
             }
@@ -15232,6 +15469,13 @@ static int f77_av_matmul(int sa, int sb) {
     n = ra == 2 ? f77_hid_ext(sa, 0) : f77_iconst(1);
     m = ra == 2 ? f77_hid_ext(sa, 1) : f77_hid_ext(sa, 0);
     p = rb == 2 ? f77_hid_ext(sb, 1) : f77_iconst(1);
+    {
+        int cm; int cb;
+        if (f77_hconst(m, &cm) && f77_hconst(f77_hid_ext(sb, 0), &cb) && cm != cb) {
+            f77_error("MATMUL's arrays do not conform: the last extent of the first is the first of the second");
+            return -1;
+        }
+    }
     if (ra == 2 && rb == 2) { ext[0] = n; ext[1] = p; r = 2; }
     else if (ra == 1) { ext[0] = p; r = 1; }
     else { ext[0] = n; r = 1; }
@@ -22364,6 +22608,116 @@ static void f77_data_ahead(void) {
     f77_lx_restore(&sv);
 }
 
+/* Keyword arguments of the intrinsics (Fortran 90): the text of each
+ * reference that has one is put into the order of the dummies before the
+ * statement is parsed -- INDEX(SUBSTRING='b',STRING=C) is INDEX(C,'b') --
+ * and whatever parses it, scalar, array or constant, sees arguments by
+ * position.  After an argument left out the rest keep their keywords,
+ * which the parsers of KIND=, BACK= and DIM= know.  The array functions
+ * not here (SUM, RESHAPE, ...) take theirs through f77_args_at. */
+static const char *f77_kwt[][6] = {
+    { " ABS IABS DABS CABS CDABS ZABS AINT DINT ANINT DNINT NINT IDNINT INT IFIX IDINT REAL FLOAT SNGL DBLE CEILING FLOOR ", "A", "KIND" },
+    { " ACOS DACOS ASIN DASIN ATAN DATAN COS DCOS CCOS COSH DCOSH EXP DEXP CEXP LOG ALOG DLOG CLOG LOG10 ALOG10 DLOG10 "
+      "SIN DSIN CSIN SINH DSINH SQRT DSQRT CSQRT TAN DTAN TANH DTANH EXPONENT FRACTION SPACING RRSPACING "
+      "DIGITS EPSILON HUGE KIND MAXEXPONENT MINEXPONENT PRECISION RADIX RANGE TINY ", "X" },
+    { " ATAN2 DATAN2 ", "Y", "X" }, { " CMPLX ", "X", "Y", "KIND" }, { " DIM IDIM DDIM DPROD ", "X", "Y" },
+    { " MOD AMOD DMOD MODULO ", "A", "P" }, { " SIGN ISIGN DSIGN ", "A", "B" }, { " AIMAG CONJG ", "Z" },
+    { " SCALE SET_EXPONENT ", "X", "I" }, { " NEAREST ", "X", "S" },
+    { " CHAR ACHAR ", "I", "KIND" }, { " ICHAR IACHAR ", "C" },
+    { " ADJUSTL ADJUSTR LEN LEN_TRIM TRIM ", "STRING" }, { " INDEX ", "STRING", "SUBSTRING", "BACK" },
+    { " SCAN VERIFY ", "STRING", "SET", "BACK" }, { " REPEAT ", "STRING", "NCOPIES" },
+    { " LGE LGT LLE LLT ", "STRING_A", "STRING_B" },
+    { " BTEST IBSET IBCLR ", "I", "POS" }, { " IBITS ", "I", "POS", "LEN" }, { " IAND IOR IEOR ", "I", "J" },
+    { " NOT BIT_SIZE ", "I" }, { " ISHFT ", "I", "SHIFT" }, { " ISHFTC ", "I", "SHIFT", "SIZE" },
+    { " LOGICAL ", "L", "KIND" }, { " ALLOCATED ", "ARRAY" }, { " ASSOCIATED ", "POINTER", "TARGET" },
+    { " PRESENT ", "A" }, { " TRANSFER ", "SOURCE", "MOLD", "SIZE" },
+    { " MVBITS ", "FROM", "FROMPOS", "LEN", "TO", "TOPOS" }, { 0 }
+};
+static void f77_kw_order(int b, int open) {
+    static char t[F77_MAX_STMT];
+    static unsigned char tb[F77_MAX_STMT];
+    char nm[F77_MAX_NAME]; char key[F77_MAX_NAME + 3];
+    F77Args A;
+    int slot[F77_MAX_IARGS]; int k; int j; int w; int s; int n; int any; int gap; int ismax;
+    n = open - b;
+    if (n <= 0 || n >= F77_MAX_NAME) return;
+    memcpy(nm, lx_stmt + b, (size_t)n);
+    nm[n] = 0;
+    if (strcmp(nm, "CALLMVBITS") == 0) strcpy(nm, "MVBITS");
+    ismax = strcmp(nm, "MAX") == 0 || strcmp(nm, "MIN") == 0;
+    sprintf(key, " %s ", nm);
+    for (w = 0; f77_kwt[w][0]; w++) if (strstr(f77_kwt[w][0], key)) break;
+    if (!ismax && !f77_kwt[w][0]) return;
+    s = f77_sym_find(nm);
+    if (s >= 0 && (f77_sarg[s] || f77_sexternal[s] || f77_srank[s] > 0 || f77_sme[s] >= 0 || f77_slink[s])) return;
+    if (f77_find_unit(nm) >= 0 || f77_stf_find(nm) >= 0) return;
+    if (f77_match_paren(open) > lx_stmt_len || !f77_args_at(open, &A)) return;
+    any = 0;
+    for (k = 0; k < A.n; k++) if (A.kw[k][0]) any = 1;
+    if (!any) return;
+    for (k = 0; k < F77_MAX_IARGS; k++) slot[k] = -1;
+    for (k = 0; k < A.n; k++) {
+        j = k;
+        if (A.kw[k][0]) {
+            if (ismax) {
+                char q[16];
+                for (j = 0; j < A.n; j++) { sprintf(q, "A%d", j + 1); if (strcmp(q, A.kw[k]) == 0) break; }
+                if (j == A.n) return;
+            } else {
+                for (j = 0; j < 5 && f77_kwt[w][j + 1]; j++) if (strcmp(f77_kwt[w][j + 1], A.kw[k]) == 0) break;
+                if (j == 5 || !f77_kwt[w][j + 1]) return;
+            }
+        } else if (k > 0 && A.kw[k - 1][0]) {
+            f77_error("an argument by position after one by keyword");
+            return;
+        }
+        if (slot[j] >= 0) { f77_error("an argument is given twice"); return; }
+        slot[j] = k;
+    }
+    if (slot[0] < 0) return;                    /* REAL(KIND=8) :: X, and what its parser will refuse */
+    n = 0;
+    gap = 0;
+    for (j = 0; j < F77_MAX_IARGS; j++) {
+        int from; int len;
+        if (slot[j] < 0) { gap = 1; continue; }
+        k = slot[j];
+        if (n > 0) { t[n] = ','; tb[n] = 0; n++; }
+        from = A.from[k];
+        if (gap && A.kw[k][0]) from = from - (int)strlen(A.kw[k]) - 1;
+        len = A.to[k] - from;
+        memcpy(t + n, lx_stmt + from, (size_t)len);
+        memcpy(tb + n, lx_brk + from, (size_t)len);
+        n = n + len;
+    }
+    k = A.end - 1 - (open + 1);                   /* what was between the parentheses: never shorter */
+    memcpy(lx_stmt + open + 1, t, (size_t)n);
+    memcpy(lx_brk + open + 1, tb, (size_t)n);
+    if (n < k) { lx_stmt_cut(open + 1 + n, k - n); lx_stmt[lx_stmt_len] = 0; }
+}
+static void f77_kw_intrinsics(void) {
+    int i; int depth; int eq;
+    /* most statements have no = inside a parenthesis */
+    depth = 0; eq = 0;
+    for (i = 0; i < lx_stmt_len && !eq; i++) {
+        int c;
+        c = lx_stmt[i];
+        if (c == '\'') { i = i + 1; while (i < lx_stmt_len && lx_stmt[i] != '\'') i = i + 1; }
+        else if (c == '(') depth = depth + 1;
+        else if (c == ')') depth = depth - 1;
+        else if (c == '=' && depth > 0) eq = 1;
+    }
+    if (!eq || f77_starts("FORMAT(")) return;
+    for (i = 0; i < lx_stmt_len; i++) {
+        int b;
+        if (lx_stmt[i] == '\'') { i = i + 1; while (i < lx_stmt_len && lx_stmt[i] != '\'') i = i + 1; continue; }
+        if (!lx_isalpha(lx_stmt[i])) continue;
+        b = i;
+        while (i < lx_stmt_len && (lx_isalpha(lx_stmt[i]) || lx_isdigit(lx_stmt[i]))) i = i + 1;
+        if (i < lx_stmt_len && lx_stmt[i] == '(' && (b == 0 || lx_stmt[b - 1] != '%')) f77_kw_order(b, i);
+        i = i - 1;
+    }
+}
+
 static void f77_statement(void) {
     int cls;
     int n;
@@ -22382,6 +22736,7 @@ static void f77_statement(void) {
     lx_t = T_EOF;
     nerr0 = f77_nerr;
     f77_vec_n = 0;                     /* a statement's vector subscripts (f77_sec_at) */
+    f77_kw_intrinsics();
     cls = f77_classify();
     /* a labelled DO's end, judged before a logical IF's statement is
      * classified in its turn */

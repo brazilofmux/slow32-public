@@ -223,7 +223,7 @@ pass	array_constructor_16.f90
 f77	array_constructor_17.f90
 f77	array_constructor_19.f90
 skip-conditional	array_constructor_23.f
-f77	array_constructor_24.f
+pass	array_constructor_24.f
 f77	array_constructor_32.f90
 pass	array_constructor_36.f90
 pass	array_constructor_39.f90
@@ -963,7 +963,7 @@ f77	complex_intrinsic_3.f90
 f77	complex_intrinsic_5.f90
 pass	complex_read.f90
 pass	complex_write.f90
-f77	constant_substring.f
+pass	constant_substring.f
 f77	constructor_2.f90
 f77	constructor_3.f90
 f77	constructor_6.f90
@@ -1377,7 +1377,7 @@ f77	f_c_string1.f90
 f77	f_c_string2.f90
 ld	fgetc_1.f90
 ld	fgetc_2.f90
-f77	filename_null.f90
+pass	filename_null.f90
 f77	finalize_12.f90
 f77	finalize_13.f90
 f77	finalize_15.f90
@@ -1845,8 +1845,8 @@ ld	is_contiguous_3.f90
 f77	is_contiguous_4.f90
 f77	is_iostat_end_eor_1.f90
 f77	ishft_1.f90
-f77	ishft_2.f90
-f77	ishft_4.f90
+pass	ishft_2.f90
+pass	ishft_4.f90
 f77	ishftc_optional_size_1.f90
 f77	isnan_1.f90
 skip-flag	isnan_2.f90
@@ -1878,7 +1878,7 @@ pass	list_read_10.f90
 skip-flag	list_read_11.f90
 f77	list_read_12.f90
 pass	list_read_13.f
-f77	list_read_14.f90
+pass	list_read_14.f90
 pass	list_read_2.f90
 pass	list_read_3.f90
 pass	list_read_4.f90
@@ -1942,8 +1942,8 @@ skip-flag	matmul_bounds_8.f90
 skip-flag	matmul_bounds_9.f90
 f77	matmul_const.f90
 pass	maxloc_1.f90
-f77	maxloc_2.f90
-f77	maxloc_3.f90
+pass	maxloc_2.f90
+pass	maxloc_3.f90
 f77	maxloc_4.f90
 f77	maxloc_5.f90
 f77	maxloc_6.f90
@@ -1985,8 +1985,8 @@ pass	min_max_optional_1.f90
 pass	min_max_optional_5.f90
 f77	min_max_type.f90
 pass	min_max_type_2.f90
-f77	minloc_1.f90
-f77	minloc_2.f90
+pass	minloc_1.f90
+pass	minloc_2.f90
 pass	minloc_3.f90
 f77	minloc_4.f90
 f77	minloc_5.f90
@@ -2359,7 +2359,7 @@ pass	pr107068.f90
 f77	pr107872.f90
 f77	pr107900.f90
 f77	pr108010.f90
-f77	pr108131.f90
+pass	pr108131.f90
 f77	pr108961.f90
 f77	pr109345.f90
 f77	pr109358.f90
@@ -2430,7 +2430,7 @@ f77	pr32627.f03
 pass	pr32635.f
 skip-flag	pr33794.f90
 pass	pr35662.f90
-f77	pr35944-1.f90
+pass	pr35944-1.f90
 skip-conditional	pr35944-2.f90
 f77	pr35983.f90
 pass	pr37243.f
@@ -2771,7 +2771,7 @@ f77	repack_arrays_1.f90
 pass	repeat_1.f90
 pass	repeat_2.f90
 f77	repeat_3.f90
-f77	repeat_6.f90
+pass	repeat_6.f90
 pass	reshape-alloc.f90
 pass	reshape-complex.f90
 pass	reshape.f90
@@ -2809,7 +2809,7 @@ skip-flag	save_1.f90
 skip-flag	save_2.f90
 skip-flag	save_5.f90
 skip-conditional	save_6.f90
-f77	scalar_mask_1.f90
+pass	scalar_mask_1.f90
 f77	scalar_mask_2.f90
 pass	scalarize_parameter_array_1.f90
 f77	scale_1.f90
