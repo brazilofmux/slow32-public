@@ -269,7 +269,6 @@ begin
    while ((holdn > 0) or not ineof and not ineoln) and
          (srclen < linemax) do begin
       inread(c);
-      if ord(c) < ord(' ') then c := ' ';    { tabs and the like }
       srclen := srclen + 1;
       srcline[srclen] := c
    end;
@@ -302,7 +301,8 @@ begin
       until done;
       if srcpos <= srclen then begin
          ch := srcline[srcpos];
-         if turbo and (ord(ch) = 0) then ch := ' ';   { TP: a blank }
+         { a tab and the like are blanks, but in a string themselves }
+         if (ord(ch) < ord(' ')) and not instring then ch := ' ';
          srcpos := srcpos + 1
       end else begin
          { the line end.  A line is counted only if more follows:
@@ -850,8 +850,7 @@ begin
                i := i + 1;
                nextch
             end;
-            if i = 0 then error(3);
-            if idchar(ch) then error(93);
+            if i = 0 then error(80);
             ival := join16(hi, lo);
             sy := snumber
          end else if isdigit[ch] then begin
@@ -875,7 +874,9 @@ begin
                   pending := true;
                   pendsy := srbrack
                end else begin
-                  if not isdigit[ch] then error(80);
+                  { Turbo takes 1.e3, though not 1. }
+                  if not isdigit[ch] then
+                     if not turbo or (lower[ch] <> 'e') then error(80);
                   isreal := true;
                   while isdigit[ch] do begin
                      if realnd = maxidlen then error(3);
@@ -902,7 +903,10 @@ begin
                if eneg then e10 := e10 - ex else e10 := e10 + ex
             end;
             if not pending then
-               if idchar(ch) and not isdigit[ch] then error(93);
+               { ISO 6.1.10: a separator between a number and a word;
+                 Turbo needs none }
+               if idchar(ch) and not isdigit[ch] and not turbo then
+                  error(93);
             if isreal then begin
                sy := srealnum;
                realexp := e10
@@ -941,29 +945,33 @@ begin
                            d := d * 16 + ord(ch) - ord('0')
                         else
                            d := d * 16 + ord(lower[ch]) - ord('a') + 10;
-                        if d > 255 then error(3);
+                        if d > 9999999 then error(3);
                         i := i + 1;
                         nextch
                      end
                   end else
                      while isdigit[ch] do begin
                         d := d * 10 + ord(ch) - ord('0');
-                        if d > 255 then error(3);
+                        if d > 9999999 then error(3);
                         i := i + 1;
                         nextch
                      end;
-                  if i = 0 then error(3);
+                  if i = 0 then error(80);
+                  d := d mod 256;      { TP takes the low byte }
                   if strlen = strmax then error(8);
                   strlen := strlen + 1;
                   strbuf[strlen] := gcharof(d)
                end else begin
                   startline := lineno;
+                  instring := true;
                   nextch;
                   repeat
                      if atend or (lineno <> startline) then error(4);
                      if ch = '''' then begin
+                        instring := false;
                         nextch;
                         if ch = '''' then begin
+                           instring := true;
                            if strlen = strmax then error(8);
                            strlen := strlen + 1;
                            strbuf[strlen] := '''';
@@ -972,9 +980,12 @@ begin
                         end else
                            done := true
                      end else begin
-                        if strlen = strmax then error(8);
-                        strlen := strlen + 1;
-                        strbuf[strlen] := ch;
+                        { TP passes over a zero }
+                        if not turbo or (ord(ch) <> 0) then begin
+                           if strlen = strmax then error(8);
+                           strlen := strlen + 1;
+                           strbuf[strlen] := ch
+                        end;
                         nextch;
                         done := false
                      end
@@ -1312,6 +1323,7 @@ begin
    setkw(34, 'while    ', swhile);
    setkw(35, 'with     ', swith);
    lineno := 1;
+   instring := false;
    symline := 1;
    prevline := 1;
    atend := false;

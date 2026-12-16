@@ -28,6 +28,7 @@ var
                                with $L+) }
    lineno: integer;          { the line ch is on }
    sy: symbol;               { the current symbol }
+   instring: boolean;        { the scanner is inside a string }
    symline: integer;         { the line it started on }
    prevline: integer;        { the line the symbol before it started
                                on }
