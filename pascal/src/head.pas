@@ -57,6 +57,7 @@ const
    withmax = 32;       { nested with statements }
    setmax = 255;       { the largest set element }
    realmax = 4000;     { real constants }
+   pcmax = 2000;       { PChar strings in one typed constant }
    incmax = 200;       { files included by one text }
    incpoolmax = 8000;  { the characters of their names }
    ppmax = 32;         { program parameters }

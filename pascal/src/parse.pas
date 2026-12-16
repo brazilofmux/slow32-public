@@ -4751,6 +4751,18 @@ begin
          gdataaddr(0, v, 0);
          getsym
       end
+   end else if ischarptr(t) and ((sy = sstring) or
+                                 (sy = sident) and strstart) then begin
+      { BP 7: a PChar's string, which comes after the constant }
+      cstrexpr(vt, v);
+      if pctop = pcmax then error(51);
+      pctop := pctop + 1;
+      pclab[pctop] := gnewlabel;
+      pcat[pctop] := v;
+      if istp(vt) then pclen[pctop] := 0
+      else if host(vt) = tchar then pclen[pctop] := -1
+      else pclen[pctop] := typs[vt].hi;
+      gdataaddr(pclab[pctop], 0, 0)
    end else if (typs[t].form = fpointer) and turbo and (sy = sat) then
    begin
       { Turbo: @v, a global variable's address, or a routine's }
@@ -4836,7 +4848,7 @@ end;
 
 procedure constpart;
 var
-   s, t, v: integer;
+   s, t, v, i, k: integer;
 begin
    getsym;
    repeat
@@ -4864,8 +4876,17 @@ begin
                syms[s].adr := -s
             end
          end;
+         pctop := 0;
          tcvalue(t);
          gdataend;
+         for k := 1 to pctop do begin
+            gdatabegat(pclab[k]);
+            if pclen[k] < 0 then gdatum(1, pcat[k]);
+            for i := 0 to pclen[k] - 1 do
+               gdatum(1, gchar(parpool[pcat[k] + i]));
+            gdatum(1, 0);
+            gdataend
+         end;
          gquietdata(false)
       end else begin
          expect(seql, 18);

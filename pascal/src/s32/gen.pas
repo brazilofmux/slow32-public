@@ -893,18 +893,24 @@ end;
 
 { ------------------------------------------ Turbo's typed constants }
 
-{ a typed constant's data begins: its label }
-function gdatabegin: integer;
-var
-   n: integer;
+{ a typed constant's data begins, at label n }
+procedure gdatabegat(n: integer);
 begin
-   n := gnewlabel;
    if not quietdata then begin
       writeln(obj, '        .data');
       writeln(obj, '        .p2align 2');
       wglob(n);
       writeln(obj, ':')
-   end;
+   end
+end;
+
+{ the same, at a new label: that label }
+function gdatabegin: integer;
+var
+   n: integer;
+begin
+   n := gnewlabel;
+   gdatabegat(n);
    gdatabegin := n
 end;
 

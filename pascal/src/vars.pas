@@ -30,6 +30,11 @@ var
    sy: symbol;               { the current symbol }
    instring: boolean;        { the scanner is inside a string }
    symline: integer;         { the line it started on }
+   { a typed constant's PChars: each one's string is data of its own,
+     after the constant's: its label, and its characters in parpool (or
+     its one character, the length -1) }
+   pclab, pcat, pclen: array [1..pcmax] of integer;
+   pctop: integer;
    { the files included: the one being read, and those symline and
      prevline are lines of (0 none), and their names }
    curfile, symfile, prevfile, inctop, incpooltop: integer;

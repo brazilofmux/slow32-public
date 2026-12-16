@@ -1,5 +1,5 @@
 program tpcrtwin;
-{ hand-checked: InsLine inside a window scrolls that window's rows }
+{ InsLine inside a window scrolls that window's rows }
 uses crt;
 begin
    clrscr;

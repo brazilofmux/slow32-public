@@ -853,13 +853,26 @@ static void crtmove(void)
     printf("\033[%d;%dH", crow, ccol);
 }
 
-static void crtsgr(void)
+/* the screen's characters and attributes as the program left them, row
+   r and column c (from 1) at [r - 1][c - 1]: a window narrower than the
+   screen, whose part of a line no terminal scrolls, is drawn again from
+   it */
+static unsigned char scrch[25][80], scrat[25][80];
+
+static void crtattrib(int a)
 {
     static const char ansi[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };  /* DOS's order */
-    int a = *crtattr;
-    printf("\033[0;%s%d;%d%sm", (a & 8) ? "1;" : "", 30 + ansi[a & 7],
-           40 + ansi[(a >> 4) & 7], (a & 128) ? ";5" : "");
+    if (a != lastattr)
+        printf("\033[0;%s%d;%d%sm", (a & 8) ? "1;" : "", 30 + ansi[a & 7],
+               40 + ansi[(a >> 4) & 7], (a & 128) ? ";5" : "");
     lastattr = a;
+}
+
+/* the terminal is given TextAttr if it has another */
+static void crtsgr(void)
+{
+    if (crtattr)
+        crtattrib(*crtattr);
 }
 
 /* the window full width, so that the terminal can scroll it */
@@ -868,36 +881,85 @@ static int fullwidth(void)
     return wx1 == 1 && wx2 == 80;
 }
 
-static void crtline(void)
+/* cells x1..x2 of row r blank */
+static void scrblank(int r, int x1, int x2)
+{
+    memset(&scrch[r - 1][x1 - 1], ' ', (size_t)(x2 - x1 + 1));
+    memset(&scrat[r - 1][x1 - 1], crtattr ? *crtattr : 7,
+           (size_t)(x2 - x1 + 1));
+}
+
+/* in the window, the rows from top down to its last go up one (or, down,
+   down one), and a blank one comes in */
+static void scrshift(int top, int down)
+{
+    size_t w = (size_t)(wx2 - wx1 + 1);
+    int r, n = wy2 - top;
+    for (r = 0; r < n; r++) {
+        int to = down ? wy2 - r : top + r;
+        int from = down ? to - 1 : to + 1;
+        memcpy(&scrch[to - 1][wx1 - 1], &scrch[from - 1][wx1 - 1], w);
+        memcpy(&scrat[to - 1][wx1 - 1], &scrat[from - 1][wx1 - 1], w);
+    }
+    scrblank(down ? top : wy2, wx1, wx2);
+}
+
+/* the window's rows from top on, drawn again */
+static void scrdraw(int top)
+{
+    int r, x;
+    for (r = top; r <= wy2; r++) {
+        printf("\033[%d;%dH", r, wx1);
+        for (x = wx1; x <= wx2; x++) {
+            crtattrib(scrat[r - 1][x - 1]);
+            putchar(scrch[r - 1][x - 1]);
+        }
+    }
+    crtsgr();
+}
+
+/* the cursor to the window's left edge */
+static void crtleft(void)
 {
     ccol = wx1;
+    if (wx1 == 1)
+        putchar('\r');
+    else
+        crtmove();
+}
+
+/* the cursor down a line, the window scrolled if it is on the last */
+static void crtdown(void)
+{
     if (crow < wy2) {
         crow++;
-        if (fullwidth())
-            fputs("\r\n", stdout);
-        else {
-            ccol = wx1;
-            crtmove();
-        }
-    } else if (fullwidth()) {
-        if (wy1 != 1 || wy2 != 25)
-            printf("\033[%d;%dr\033[%d;1H\n\033[r", wy1, wy2, wy2);
+        if (ccol == 1)
+            putchar('\n');
         else
-            fputs("\r\n", stdout);
-        crtmove();
+            crtmove();
+        return;
     }
+    crtsgr();                   /* the colour of the line that comes in */
+    scrshift(wy1, 0);
+    if (!fullwidth())
+        scrdraw(wy1);
+    else if (wy1 != 1 || wy2 != 25)
+        printf("\033[%d;%dr\033[%d;1H\n\033[r", wy1, wy2, wy2);
+    else {
+        putchar('\n');
+        if (ccol == 1)
+            return;
+    }
+    crtmove();
 }
 
 static void crtout(int c)
 {
-    if (crtattr && *crtattr != lastattr && c >= ' ')
-        crtsgr();
     if (c == '\n')
-        crtline();
-    else if (c == '\r') {
-        ccol = wx1;
-        crtmove();
-    } else if (c == '\b') {
+        crtdown();
+    else if (c == '\r')
+        crtleft();
+    else if (c == '\b') {
         if (ccol > wx1) {
             ccol--;
             crtmove();
@@ -905,12 +967,47 @@ static void crtout(int c)
     } else if (c == 7)
         putchar(c);
     else {
+        /* the PC has a picture for each other control character: here a
+           blank, that the columns be right */
+        if (c < ' ' || c == 127)
+            c = ' ';
+        crtsgr();
         putchar(c);
+        scrch[crow - 1][ccol - 1] = (unsigned char)c;
+        scrat[crow - 1][ccol - 1] = crtattr ? *crtattr : 7;
         if (++ccol > wx2) {
-            crtline();
-            ccol = wx1;
+            crtleft();
+            crtdown();
         }
     }
+}
+
+/* a character typed at the terminal, which has shown it itself */
+static void crtecho(int c)
+{
+    if (c == '\n') {
+        ccol = 1;
+        if (crow < 25)
+            crow++;
+        else {
+            memmove(scrch[0], scrch[1], 24 * 80);
+            memmove(scrat[0], scrat[1], 24 * 80);
+            scrblank(25, 1, 80);
+        }
+        if (crow > wy2 || wx1 > 1) {    /* back into the window */
+            if (crow > wy2)
+                crow = wy2;
+            ccol = wx1;
+            crtmove();
+        }
+    } else if (c >= ' ') {
+        scrch[crow - 1][ccol - 1] = (unsigned char)c;
+        scrat[crow - 1][ccol - 1] = crtattr ? *crtattr : 7;
+        if (ccol < 80)
+            ccol++;
+    }
+    wrow = crow;
+    wcol = ccol;
 }
 
 static void drvput(p7file *f, int c);
@@ -959,6 +1056,8 @@ void p7e_crtinit(unsigned char *attr)
     crt = 1;
     crtattr = attr;
     lastattr = *attr;
+    memset(scrch, ' ', sizeof scrch);
+    memset(scrat, *attr, sizeof scrat);
     atexit(crtdone);
 }
 
@@ -984,8 +1083,8 @@ int p7e_crtwhy(void)
 void p7e_crtclreol(void)
 {
     int k;
-    if (*crtattr != lastattr)
-        crtsgr();
+    crtsgr();
+    scrblank(crow, ccol, wx2);
     if (wx2 == 80)
         fputs("\033[K", stdout);
     else {
@@ -998,9 +1097,10 @@ void p7e_crtclreol(void)
 void p7e_crtclrscr(void)
 {
     int r;
-    if (*crtattr != lastattr)
-        crtsgr();
-    if (wx1 == 1 && wy1 == 1 && wx2 == 80 && wy2 == 25)
+    crtsgr();
+    for (r = wy1; r <= wy2; r++)
+        scrblank(r, wx1, wx2);
+    if (fullwidth() && wy1 == 1 && wy2 == 25)
         fputs("\033[2J", stdout);
     else
         for (r = wy1; r <= wy2; r++) {
@@ -1028,13 +1128,17 @@ void p7e_crtwindow(int x1, int y1, int x2, int y2)
 /* insert or delete a row inside the window, then restore the region */
 static void crtrow(int insert)
 {
-    if (crtattr && *crtattr != lastattr)
-        crtsgr();
-    if (wy1 != 1 || wy2 != 25)
-        printf("\033[%d;%dr", wy1, wy2);
-    printf("\033[%d;%dH\033[%c", crow, wx1, insert ? 'L' : 'M');
-    if (wy1 != 1 || wy2 != 25)
-        fputs("\033[r", stdout);
+    crtsgr();
+    scrshift(crow, insert);
+    if (!fullwidth())
+        scrdraw(crow);
+    else {
+        if (wy1 != 1 || wy2 != 25)
+            printf("\033[%d;%dr", wy1, wy2);
+        printf("\033[%d;%dH\033[%c", crow, wx1, insert ? 'L' : 'M');
+        if (wy1 != 1 || wy2 != 25)
+            fputs("\033[r", stdout);
+    }
     crtmove();
 }
 
@@ -1262,8 +1366,11 @@ void p7_wln(p7file *f)
     if (tpdrv(f)) {                 /* a driver sees TP's CR LF */
         drvput(f, 13);
         drvput(f, 10);
-    } else
+    } else {
+        if (crt && f->fp == stdout)
+            crtout('\r');           /* a line feed alone keeps the column */
         oputc('\n', f);
+    }
 }
 
 void p7_page(p7file *f)
@@ -2673,6 +2780,8 @@ static int fill(p7file *f)
         return 0;
     }
     c = tpdrv(f) ? drvget(f) : getc(f->fp);
+    if (crt && f->fp == stdin && isatty(0))
+        crtecho(c);
     f->eoln = 1;
     if (turbo && c == '\r') {
         /* TP's line end is a CR, an LF after it passed over (and this

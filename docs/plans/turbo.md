@@ -413,8 +413,9 @@ FPC's known differences written down.
       screen (xterm's deferred wrap, scroll regions) to compare.
       `tpcrt` matches TP's screen.  `tpkeys` is hand-checked, as keys
       reach TP through an echoing console.
-    - `Window` narrower than the screen does not scroll (ANSI cannot
-      scroll part of a line).
+    - A `Window` narrower than the screen is drawn again when it scrolls
+      (ANSI cannot scroll part of a line), from the copy of the screen
+      that `p7rt.c` keeps (2026-12-15).
   - **Dos** (`pascal/units/dos.pas`): `GetDate`, `GetTime`,
     `SetDate`/`SetTime` (refused: `DosError` 5), `DosVersion` (5.0),
     `EnvCount`, `EnvStr`, `GetEnv`, `FSplit` (separating at `\`, `/`

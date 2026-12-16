@@ -59,6 +59,10 @@ procedure fsplit(path: pathstr; var dir: dirstr; var name: namestr;
                  var ext: extstr);
 procedure packtime(var t: datetime; var p: longint);
 procedure unpacktime(p: longint; var t: datetime);
+procedure getcbreak(var break: boolean);
+procedure setcbreak(break: boolean);
+procedure getverify(var verify: boolean);
+procedure setverify(verify: boolean);
 procedure findfirst(path: pathstr; attr: word; var s: searchrec);
 procedure findnext(var s: searchrec);
 procedure getfattr(var f; var attr: word);
@@ -70,6 +74,7 @@ function fexpand(path: pathstr): pathstr;
 function diskfree(drive: byte): longint;
 function disksize(drive: byte): longint;
 implementation
+var cbreak, verifying: boolean;
 procedure dosgetdate(var y, m, d, w: word); external;
 procedure dosgettime(var h, m, s, c: word); external;
 function dosenvcount: integer; external;
@@ -191,12 +196,32 @@ begin
 end;
 { no drives here: -1, Turbo's answer for an invalid one }
 function diskfree(drive: byte): longint;
+{ the current drive and C: are the host's disk; how much is free is
+  not known, and is said to be as much as a longint can }
 begin
-   diskfree := -1
+   if (drive = 0) or (drive = 3) then diskfree := maxlongint
+   else diskfree := -1
 end;
 function disksize(drive: byte): longint;
 begin
-   disksize := -1
+   disksize := diskfree(drive)
+end;
+{ DOS's two switches: kept, and nothing more }
+procedure getcbreak(var break: boolean);
+begin
+   break := cbreak
+end;
+procedure setcbreak(break: boolean);
+begin
+   cbreak := break
+end;
+procedure getverify(var verify: boolean);
+begin
+   verify := verifying
+end;
+procedure setverify(verify: boolean);
+begin
+   verifying := verify
 end;
 procedure packtime(var t: datetime; var p: longint);
 var dt, tm: longint;
@@ -217,5 +242,7 @@ begin
    t.sec := (p and 31) * 2
 end;
 begin
+   cbreak := false;
+   verifying := false;
    doserror := 0
 end.

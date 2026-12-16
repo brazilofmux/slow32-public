@@ -132,8 +132,9 @@ p7's commonest refusals on the in-scope parts, with their causes:
       size 0, hidden meaning a dot file.
     - `GetFAttr`/`SetFAttr` (read-only only), `GetFTime`, `FSearch`,
       `FExpand`.
-    - `SetFTime`, `DiskSize` and `DiskFree` answer as TP does when it
-      cannot (DosError 5, -1).
+    - `SetFTime` answers as TP does when it cannot (DosError 5);
+      `DiskSize` and `DiskFree` say `maxlongint` for the current drive
+      and C:, as -1 made programs think the disk was full (2026-12-15).
     - `tpdossrch` is hand-checked: TP under dos-monster upper-cases
       names and lists no `.`.
   - Printer: `Lst` writes to a file named `PRN`.
