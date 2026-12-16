@@ -111,7 +111,8 @@ E.10 to E.12 (ISO 6.9.3.1) Default field widths
 
 E.13, E.14 (ISO 6.9.3.4.1) A real's exponent
 :   After a lower-case `e`, a sign and two digits, or three where two
-    do not do.
+    do not do.  The third takes one of the fraction's places, so the
+    field keeps its width.
 
 E.15 (ISO 6.9.3.5) The Boolean values
 :   `True` and `False`.
@@ -144,7 +145,7 @@ end.
 ```{.output}
 [         12]
 [ 1.500000000000000e+00]
-[-2.500000000000000e+100]
+[-2.50000000000000e+100]
 [ True][False]
  2147483647
 ```
@@ -417,7 +418,7 @@ end.
 ```
 
 ```{.output}
- 1.000000000000000e+200
+ 1.00000000000000e+200
 ```
 
 A result too small is zero, and no error.
