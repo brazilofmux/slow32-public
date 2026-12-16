@@ -4639,9 +4639,10 @@ begin
       if istp(vt) then n := 0
       else if host(vt) = tchar then n := 1
       else n := typs[vt].hi;
-      if n > typs[t].hi then error(53);
+      { one too long is cut, as in an assignment }
+      if n > typs[t].hi then n := typs[t].hi;
       gdatum(1, n);
-      if n = 1 then gdatum(1, v)
+      if (n = 1) and (host(vt) = tchar) then gdatum(1, v)
       else
          for i := 1 to n do gdatum(1, gchar(parpool[v + i - 1]));
       gdataspace(typs[t].hi - n)
