@@ -117,7 +117,7 @@ file are ignored, and an ISO program has no way to see them.
 
 A Turbo program takes the files of its heading as Turbo Pascal did,
 which is not at all: it names files with `assign`, and reads its
-arguments with `ParamCount` and `ParamStr` (chapter 13).
+arguments with `ParamCount` and `ParamStr` (chapter 11).
 
 ```{.pascal .turbo .run args="alpha beta"}
 program args;

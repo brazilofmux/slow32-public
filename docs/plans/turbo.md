@@ -315,6 +315,9 @@ FPC's known differences written down.
     - A text line ends at CR, an LF after it passed over (and at an LF
       alone, which is how p7 writes them).
     - A number followed by other characters is error 106.
+    - Since 2026-12-15: a line end is read as CR and LF, a ^Z or the last
+      character ends a text, a number is the token `val` takes, and
+      `SeekEof` and `SeekEoln` are there.
   - **The bytes agree.**  Records are laid out as TP lays them out, so
     the files TP 5.5 and p7 write are byte for byte the same.  The
     tests print a record file's bytes, and they match TP's, down to a
