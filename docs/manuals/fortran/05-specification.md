@@ -263,22 +263,28 @@ type statement before it or its first letter gives (F77 8.6, F90
 
 The value is a constant expression, converted to the name's type.  It
 may use constants, named constants already given, the arithmetic,
-logical and concatenation operators, comparisons of numbers, an array
-constructor for a named constant array, and these intrinsic functions:
+logical, relational and concatenation operators, a substring of a
+constant, an array constructor for a named constant array, and these
+intrinsic functions (chapter 13):
 
-- `ABS`, `MOD`, `MAX`, `MIN`, `INT`, `NINT`, `REAL`, `DBLE`, `CMPLX`,
-  `DCMPLX`, `CEILING`, `FLOOR` and `SQRT`;
+- of numbers: `ABS`, `MOD`, `MAX`, `MIN`, `INT`, `NINT`, `REAL`,
+  `DBLE`, `CMPLX`, `DCMPLX`, `CEILING`, `FLOOR` and `SQRT`, and of
+  integers `MODULO`, `SIGN`, `DIM` and the bit functions;
+- of characters: `ICHAR`, `IACHAR`, `CHAR`, `ACHAR`, `INDEX`, `SCAN`,
+  `VERIFY`, `LEN_TRIM`, `TRIM`, `ADJUSTL`, `ADJUSTR`, `REPEAT`, `LGE`,
+  `LGT`, `LLE` and `LLT`;
 - `KIND`, `SELECTED_INT_KIND`, `SELECTED_REAL_KIND`, `HUGE`, `TINY`,
-  `EPSILON`, `DIGITS`, `PRECISION`, `RANGE`, `RADIX`, `MINEXPONENT`
-  and `MAXEXPONENT`;
+  `EPSILON`, `DIGITS`, `PRECISION`, `RANGE`, `RADIX`, `MINEXPONENT`,
+  `MAXEXPONENT` and `BIT_SIZE`;
 - `LEN`, of a constant or of a variable of constant length, and
   `SIZE`, `LBOUND` and `UBOUND` of an array of constant shape;
 - `RESHAPE`, for an array's value.
 
 An exponent in a constant expression is an integer, as FORTRAN 77 and
-Fortran 95 have it.  Another function is refused by name: Fortran 2003
-allowed the rest of the intrinsic functions here, and f77 does not
-take them.
+Fortran 95 have it.  Another function is refused by name: most are
+ones Fortran 2003 allowed here, such as `EXP`, and `TRANSFER` and
+`SHAPE` are not supported.  The same functions may be in an array's
+bounds, a `CHARACTER` length and a `CASE` value.
 
 ```{.fortran .run}
       PROGRAM CONSTS
