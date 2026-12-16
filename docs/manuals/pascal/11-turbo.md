@@ -28,6 +28,36 @@ on or off from there on.  Several go together with commas:
 | `Q` | off | checks integer arithmetic (Borland Pascal 7's) |
 | `N` | off | writes reals as Turbo does for the 8087 |
 
+With `{$R+}` an index is checked, and what is assigned to a variable or
+passed as a parameter, and `inc` and `dec` of a subrange or an
+enumeration.  `chr`, `succ` and `pred` are not checked, nor is `inc` of
+a whole type: they go round, as the rest of Turbo's arithmetic does.
+
+An element put in a set is an integer's low byte, or with `{$R+}` an
+error if there is more.  A set variable has the bytes that its base type
+needs, and no check is made there: a `set of 1..5` can hold 0 to 7, and
+an element beyond is dropped.
+
+```{.pascal .turbo .run}
+program round;
+var
+   c: char;
+   s: set of 1..5;
+   i: integer;
+begin
+   c := #255;
+   writeln(ord(succ(c)));
+   i := 7;
+   s := [i, i + 13];
+   writeln(7 in s, ' ', 20 in s)
+end.
+```
+
+```{.output}
+0
+TRUE FALSE
+```
+
 The other letters of Turbo and Borland Pascal are taken and do nothing,
 and so are the sizes in `{$M ...}`; the heap's size is given to the
 command (section 2.6).
@@ -271,7 +301,7 @@ digits than they did.
 | `getmem(p, n)` | *p* points to *n* new bytes |
 | `freemem(p, n)` | gives them back |
 | `mark(p)`, `release(p)` | gives back all storage got after the `mark` |
-| `memavail`, `maxavail` | the bytes that are free |
+| `memavail`, `maxavail` | the bytes that are free: always 655360 |
 | `fillchar(v, n, x)` | *n* bytes from *v* on become *x* |
 | `move(v, w, n)` | *n* bytes from *v* on are copied to *w* on |
 
