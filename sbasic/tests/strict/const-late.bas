@@ -1,0 +1,2 @@
+PRINT a
+CONST a = 5

@@ -31,6 +31,8 @@ typedef struct {
     refs_t vars;                /* names used as variables (and records) */
     refs_t asdims;              /* DIM x AS type's names */
     refs_t erased;              /* arrays ERASEd, which may be DIMmed again */
+    refs_t astyped, untyped;    /* names DIMmed with AS and without, variables or arrays */
+    refs_t erases;              /* ERASE's names */
     refs_t options;             /* OPTION BASE statements */
     int base;                   /* the OPTION BASE in force */
     range_t *fors; int nfors, capfors;
@@ -205,12 +207,55 @@ static void var_use(check_t *c, const char *name, int line) {
     if (!find(&c->u->vars, name)) push(&c->u->vars, name, c->seq, line, 0);
 }
 
+/* a and b one name but for a type suffix */
+static int same_but_suffix(const char *a, const char *b) {
+    size_t la = strlen(a), lb = strlen(b);
+    if (la && strchr("$%&#!", a[la - 1])) la--;
+    if (lb && strchr("$%&#!", b[lb - 1])) lb--;
+    return la == lb && strncmp(a, b, la) == 0;
+}
+
+/* the first in r of name with another suffix, or NULL */
+static ref_t *other_suffix(refs_t *r, const char *name) {
+    for (int i = 0; i < r->n; i++)
+        if (same_but_suffix(r->v[i].name, name) && strcmp(r->v[i].name, name) != 0) return &r->v[i];
+    return NULL;
+}
+
+/* name typed by AS (or a CONST), and used or declared before with another
+ * suffix (QB: "Duplicate definition") */
+static void as_alone(check_t *c, const char *name, int line) {
+    char d[160];
+    ref_t *r;
+    if (!(r = other_suffix(&c->u->vars, name)) && !(r = other_suffix(&c->u->asdims, name)) &&
+        !(r = other_suffix(&c->u->dims, name))) return;
+    snprintf(d, sizeof d, "%s, and %s at line %d: the name of one typed AS is that one's only", name, r->name, r->line);
+    finding(c, line, "type-suffix", d);
+}
+
+/* a name DIMmed, a variable or an array, with AS or without: the other
+ * kind of that name must say AS too, or not (QB: "AS clause required") */
+static void dim_as(check_t *c, const char *name, int as, int line) {
+    char d[160];
+    refs_t *other = as ? &c->u->untyped : &c->u->astyped;
+    for (int i = 0; i < other->n; i++)
+        if (same_but_suffix(other->v[i].name, name)) {
+            snprintf(d, sizeof d, "DIM %s %s AS, and at line %d %s", name, as ? "with" : "without",
+                     other->v[i].line, as ? "without" : "with");
+            finding(c, line, "as-required", d);
+            break;
+        }
+    push(as ? &c->u->astyped : &c->u->untyped, name, c->seq, line, 0);
+}
+
 /* DIM x AS type: a declaration, before x is used, once (QB: "Duplicate
  * definition" either way) */
-static void as_dim(check_t *c, const char *name, int line) {
+static void as_dim(check_t *c, const char *name, int as, int line) {
     char d[128];
     ref_t *r;
     word_check(c, name, line);
+    if (as) as_alone(c, name, line);
+    dim_as(c, name, as, line);
     if ((r = find(&c->u->asdims, name))) {
         snprintf(d, sizeof d, "DIM %s AS again (first at line %d)", name, r->line);
         finding(c, line, "dim-twice", d);
@@ -327,6 +372,12 @@ static void walk_list(check_t *c, stmt_t *s) {
                 finding(c, s->line, "const-value", d);
             }
             word_check(c, s->const_stmt.name, s->line);
+            for (int i = 0; i < c->u->consts.n; i++)
+                if (same_but_suffix(c->u->consts.v[i].name, s->const_stmt.name)) {
+                    snprintf(d, sizeof d, "CONST %s again (first at line %d)", s->const_stmt.name, c->u->consts.v[i].line);
+                    finding(c, s->line, "const-twice", d);
+                    break;
+                }
             push(&c->u->consts, s->const_stmt.name, seq, s->line, 0);
             break;
         }
@@ -355,10 +406,10 @@ static void walk_list(check_t *c, stmt_t *s) {
             if (!s->field_assign.elem) var_use(c, s->field_assign.var_name, s->line);
             break;
         case STMT_DIM_SCALAR:
-            as_dim(c, s->dim_scalar.name, s->line);
+            as_dim(c, s->dim_scalar.name, s->dim_scalar.as, s->line);
             break;
         case STMT_DIM_AS_TYPE:
-            as_dim(c, s->dim_as_type.name, s->line);
+            as_dim(c, s->dim_as_type.name, 1, s->line);
             break;
         case STMT_LABEL:
             if (find(&c->u->labels, s->label.name)) {
@@ -456,6 +507,8 @@ static void walk_list(check_t *c, stmt_t *s) {
             break;
         case STMT_DIM:
             word_check(c, s->dim_stmt.name, s->line);
+            if (s->dim_stmt.as) as_alone(c, s->dim_stmt.name, s->line);
+            if (!s->dim_stmt.is_redim) dim_as(c, s->dim_stmt.name, s->dim_stmt.as, s->line);
             if (s->dim_stmt.as_missing) {   /* QB: "AS clause required", "Duplicate definition" */
                 snprintf(d, sizeof d, "%s, typed AS in COMMON, DIMmed %s", s->dim_stmt.name,
                          s->dim_stmt.as_missing == 1 ? "without AS" : "AS another type");
@@ -511,6 +564,7 @@ static void walk_list(check_t *c, stmt_t *s) {
         case STMT_ERASE:                /* an erased array may be DIMmed again */
             for (int i = 0; i < s->erase_stmt.nnames; i++) {
                 ref_t *dm = find(&c->u->dims, s->erase_stmt.names[i]);
+                push(&c->u->erases, s->erase_stmt.names[i], seq, s->line, 0);
                 if (dm) {
                     dm->name[0] = '\0';
                     push(&c->u->erased, s->erase_stmt.names[i], seq, s->line, 0);
@@ -579,7 +633,7 @@ static void walk_list(check_t *c, stmt_t *s) {
 static void free_unit(unit_t *u) {
     free(u->labels.v); free(u->jumps.v); free(u->dims.v); free(u->uses.v); free(u->erased.v);
     free(u->bounds.v); free(u->redims.v); free(u->consts.v); free(u->vars.v); free(u->asdims.v);
-    free(u->options.v); free(u->sdims.v); free(u->fors);
+    free(u->options.v); free(u->sdims.v); free(u->erases.v); free(u->astyped.v); free(u->untyped.v); free(u->fors);
 }
 
 /* in proc (NULL: the main program), name is an array of the main
@@ -678,6 +732,22 @@ static void walk_unit(check_t *c, stmt_t *body, stmt_t *proc) {
         snprintf(d, sizeof d, "%s is no array of this procedure (DIM it, or SHARED %s())", b->name, b->name);
         finding(c, b->line, "array-undefined", d);
     }
+    for (int k = 0; k < u.erases.n; k++) {      /* (the same, for ERASE, anywhere) */
+        ref_t *e = &u.erases.v[k];
+        if (find(&u.dims, e->name) || find(&u.redims, e->name) || find(&u.erased, e->name) ||
+            find(&u.uses, e->name) || find(&u.bounds, e->name) || find(&c->dimshared, e->name) ||
+            array_shared(c, proc, e->name)) continue;
+        snprintf(d, sizeof d, "ERASE of %s, no array", e->name);
+        finding(c, e->line, "array-undefined", d);
+    }
+    /* a CONST's name is none before it (QB: "Duplicate definition") */
+    for (int k = 0; k < u.consts.n; k++)
+        for (int i = 0; i < u.vars.n; i++)
+            if (u.vars.v[i].line < u.consts.v[k].line && same_but_suffix(u.vars.v[i].name, u.consts.v[k].name)) {
+                snprintf(d, sizeof d, "%s used at line %d before its CONST", u.consts.v[k].name, u.vars.v[i].line);
+                finding(c, u.consts.v[k].line, "const-after-use", d);
+                break;
+            }
     for (int i = 0; i < u.dims.n; i++) {
         ref_t *dm = &u.dims.v[i];
         if (dm->kind || !dm->name[0]) continue;
@@ -724,14 +794,6 @@ static void walk_unit(check_t *c, stmt_t *body, stmt_t *proc) {
     free_unit(&u);
     c->u = outer;
     c->proc = outer_proc;
-}
-
-/* a and b one name but for a type suffix */
-static int same_but_suffix(const char *a, const char *b) {
-    size_t la = strlen(a), lb = strlen(b);
-    if (la && strchr("$%&#!", a[la - 1])) la--;
-    if (lb && strchr("$%&#!", b[lb - 1])) lb--;
-    return la == lb && strncmp(a, b, la) == 0;
 }
 
 /* --- types: QBasic's load-time Type mismatch ------------------------

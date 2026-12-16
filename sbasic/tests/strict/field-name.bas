@@ -1,0 +1,3 @@
+TYPE q
+x% AS INTEGER
+END TYPE

@@ -1,0 +1,3 @@
+DIM a%(3)
+DIM a AS INTEGER
+a = 1

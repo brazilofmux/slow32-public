@@ -1,0 +1,7 @@
+DIM a AS INTEGER, b(2) AS LONG
+a = 1
+t
+SUB t
+SHARED a AS INTEGER, b() AS LONG
+PRINT a; b(1)
+END SUB

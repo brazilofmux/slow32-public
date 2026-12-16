@@ -5,6 +5,24 @@
 #include "lexer.h"
 #include "error.h"
 
+/* a declared name: x of DIM x AS LONG, of CONST x, a parameter, a
+ * FUNCTION's.  Written alone it is name; with a type's suffix too, when
+ * that is the declaration's type (x& is x there) */
+typedef struct {
+    char key[64];               /* its name, no suffix */
+    char name[64];              /* the name it has in the tree: with its type's suffix */
+    signed char type;           /* a val_type_t; -1: a record, or a type not known */
+    unsigned char array;        /* 0 a variable, 1 an array, 2 either (a FUNCTION's) */
+    unsigned char shared;       /* the main program's, seen in every procedure */
+    unsigned char as;           /* typed by AS, or a CONST: no other suffix may follow the name */
+    unsigned char constant;     /* a CONST's: a value, where a variable would go by reference */
+    unsigned char alone;        /* the name without a suffix is this */
+} decl_t;
+
+typedef struct { char name[64]; int known; value_t v; } const_t;
+
+typedef struct { char name[64]; val_type_t type; } field_t;
+
 typedef struct {
     lexer_t lex;
     error_t error;
@@ -26,9 +44,15 @@ typedef struct {
     val_type_t deftype[26];
     char (*common_arrays)[64];  /* arrays named in a COMMON so far: a DIM after that is dynamic */
     int ncommon_arrays;
-    char (*plain)[64];          /* CONSTs' and AS-declared names */
-    int nplain, capplain;
-    char (*consts)[64];         /* the CONSTs so far */
+    decl_t *decls;              /* the names declared with a type of their own */
+    int ndecls, capdecls;
+    int scope;                  /* the procedure's first in decls, -1 in the main program */
+    int scope_consts;           /* and in consts; 0 there */
+    int was_const;              /* the name last made its tree's is a CONST's */
+    int array_word;             /* the name next is an array's, though no ( follows it */
+    field_t *fields;            /* every TYPE's fields so far */
+    int nfields;
+    const_t *consts;            /* the CONSTs so far */
     int nconsts, capconsts;
     int blocks;                 /* blocks open: 0 at the main program's own level */
     int in_def_fn;              /* in DEF FNname ... END DEF */

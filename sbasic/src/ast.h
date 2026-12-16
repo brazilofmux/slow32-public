@@ -385,6 +385,7 @@ typedef struct stmt {
             int fixlen;          /* AS STRING * n: n; else 0 */
             int as_missing;      /* COMMON SHARED a() AS type, then this DIM: 1 without AS ("AS
                                   * clause required"), 2 another type ("Duplicate definition") */
+            int as;              /* AS gave elem_type */
         } dim_stmt;
 
         /* STMT_ARRAY_ASSIGN */
@@ -609,6 +610,7 @@ typedef struct stmt {
             int typed;           /* AS or a suffix gave scalar_type; else DEFtype's */
             int shared;          /* DIM SHARED */
             int fixlen;          /* AS STRING * n: n; else 0 */
+            int as;              /* AS gave it */
         } dim_scalar;
 
         /* STMT_TRACE */

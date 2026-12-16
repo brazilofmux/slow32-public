@@ -1695,7 +1695,11 @@ static int emit_stmt(FILE *out, const code_t *c, const op_t *op, int k) {
                     sprintf(flat, "fa%d", k);
                     nat_index(out, j, cix, cixt, n, flat);
                     sprintf(slot, "(&AR[%d]->data[%s])", j, flat);
+                    if (st == N_STRING)         /* (an array of STRING * n) */
+                        fprintf(out, "    if (AR[%d]->fixlen) { err = eval_store_fixed(%s, &%s, AR[%d]->fixlen); VAL_CLEAR(&%s); " CHECK " } else {\n",
+                                j, slot, x, j, x);
                     nat_store(out, slot, st, x, t);
+                    if (st == N_STRING) fprintf(out, "    }\n");
                     fprintf(out, "    goto L%d_done;\n    }\n", k);
                     emit_generic_array_assign(out, s, k);
                     fprintf(out, "L%d_done:;\n", k);

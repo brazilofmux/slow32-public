@@ -1,0 +1,6 @@
+a = 1
+t
+SUB t
+SHARED a AS INTEGER
+PRINT a
+END SUB

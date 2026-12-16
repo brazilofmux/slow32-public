@@ -1,0 +1,4 @@
+t
+SUB t
+DIM SHARED a
+END SUB

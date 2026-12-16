@@ -1,0 +1,5 @@
+TYPE q
+x AS INTEGER
+END TYPE
+DIM r AS q
+r.x& = 5

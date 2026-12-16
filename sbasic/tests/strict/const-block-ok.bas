@@ -1,0 +1,4 @@
+IF 0 THEN
+CONST a = 5
+END IF
+PRINT a

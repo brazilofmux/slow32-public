@@ -122,6 +122,10 @@ typedef struct {
 /* is name, its type character last if it has one, a word QBasic keeps */
 int word_reserved(const char *name);
 
+/* what QBasic refuses here and we take, for strict_check */
+void lexer_note(lexer_t *lex, const char *code, const char *fmt, const char *what);
+void lexer_back(lexer_t *lex, const lexer_t *at);
+
 /* Initialize lexer with source text */
 void lexer_init(lexer_t *lex, const char *src, int start_line);
 

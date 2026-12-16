@@ -3457,36 +3457,51 @@ static int getc_nonul(FILE *fp) {
     return c;
 }
 
+/* the end of a field: the blanks at c and after, then the comma or the
+ * line's end there, if one is */
+static void input_field_end(FILE *fp, int c) {
+    while (c == ' ') c = getc_nonul(fp);
+    if (c == '\r') {
+        c = fgetc(fp);
+        if (c != '\n' && c != EOF) ungetc(c, fp);
+    } else if (c != ',' && c != '\n' && c != EOF) ungetc(c, fp);
+}
+
 /* INPUT #'s next field, a string or (otherwise) a number, for a target
- * of type t -- for compiled code too */
+ * of type t -- for compiled code too.  As QBasic reads one: blanks, then
+ * a number to the next blank, comma or line's end, as VAL has it; or a
+ * string, in quotes to the next quote (over lines too), else to the
+ * comma or the line's end, less the blanks before that.  An empty line
+ * is an empty field */
 error_t eval_input_field(FILE *fp, val_type_t t, value_t *out) {
-    /* Read value from file: skip whitespace, read until comma or newline */
     char *buf = line_room();
-    int pos = 0;
-    int ch;
-    /* Skip leading whitespace */
-    while ((ch = getc_nonul(fp)) != -1 && (ch == ' ' || ch == '\t'));
-    if (ch == -1) return ERR_INPUT_PAST_END;
-
-    int quoted = 0;
-    if (ch == '"') { quoted = 1; }
-    else if (ch != ',' && ch != '\n' && ch != '\r') {
-        buf[pos++] = (char)ch;
+    int pos = 0, ch;
+    while ((ch = getc_nonul(fp)) == ' ') ;
+    if (ch == EOF) return ERR_INPUT_PAST_END;
+    if (t == VAL_STRING && ch == '"') {
+        while ((ch = getc_nonul(fp)) != EOF && ch != '"' && pos < MAX_STRING_LEN)
+            buf[pos++] = (char)ch;
+        if (ch == '"') input_field_end(fp, getc_nonul(fp));
+        *out = val_string(buf, pos);
+        return STRING_CHECK();
     }
-
-    if (quoted) {
-        while ((ch = getc_nonul(fp)) != -1 && ch != '"' && pos < MAX_STRING_LEN)
-            buf[pos++] = (char)ch;
-        if (ch == '"') { /* skip closing quote */
-            ch = getc_nonul(fp); /* eat comma or newline after quote */
-        }
-    } else {
-        while ((ch = getc_nonul(fp)) != -1 && ch != ',' && ch != '\n' && ch != '\r' && pos < MAX_STRING_LEN)
-            buf[pos++] = (char)ch;
+    for (; ch != EOF && ch != ',' && ch != '\n' && ch != '\r' && (t == VAL_STRING || ch != ' ') &&
+           pos < MAX_STRING_LEN; ch = getc_nonul(fp))
+        buf[pos++] = (char)ch;
+    input_field_end(fp, ch);
+    if (t == VAL_STRING) {
+        while (pos > 0 && buf[pos - 1] == ' ') pos--;
+        *out = val_string(buf, pos);
+        return STRING_CHECK();
     }
     buf[pos] = '\0';
-    *out = t == VAL_STRING ? val_string_cstr(buf) : val_double(atof(buf));
-    return STRING_CHECK();
+    {
+        value_t s = val_string_cstr(buf);
+        error_t err = STRING_CHECK();
+        if (err == ERR_NONE) err = builtin_call("VAL", &s, 1, out);
+        val_clear(&s);
+        return err;
+    }
 }
 
 static error_t exec_line_input(env_t *env, stmt_t *s) {
@@ -4370,7 +4385,7 @@ error_t eval_mid_set(const sb_string_t *old, int start, int slen, int maxlen,
 /* TRACE ON's [line] before a statement */
 void eval_trace(const stmt_t *s) {
     if (trace_enabled && s->type != STMT_REM && s->type != STMT_LABEL
-        && s->type != STMT_DATA && s->type != STMT_TRACE)
+        && s->type != STMT_DATA && s->type != STMT_TRACE && s->type != STMT_CONST)
         col_printf("[%d] ", s->line);
 }
 

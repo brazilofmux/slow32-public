@@ -1,0 +1,6 @@
+DIM SHARED a AS INTEGER
+a = 1
+t 2
+SUB t (a%)
+PRINT a%; a
+END SUB

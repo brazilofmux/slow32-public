@@ -1,0 +1,7 @@
+DIM a AS INTEGER
+a = 1
+t
+SUB t
+SHARED a
+PRINT a
+END SUB

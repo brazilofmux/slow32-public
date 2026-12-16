@@ -1,0 +1,6 @@
+CONST a = 5
+t
+SUB t
+SHARED a
+PRINT a
+END SUB

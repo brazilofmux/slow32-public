@@ -78,8 +78,16 @@ back -- because every unit is run as flat code with explicit jumps
 | `$` | STRING | up to 32,767 | `STRING [* n]` | `DEFSTR` |
 
 Names without a suffix are SINGLE unless a `DEF`*type* says otherwise.
-`A` and `A!` are one variable.  TYPE records hold fields of these
-types.
+`A` and `A!` are one variable, and so are `A` and `A%` where `A` was
+declared `AS INTEGER` (a `DIM`, a parameter, a `SHARED` or `STATIC`) or
+is a `CONST` of an INTEGER; another suffix on such a name is a name of
+its own here and a load error in QBasic.  `DEFINT Z-A` is `DEFINT A-Z`.
+TYPE records hold fields of these types, and `R.X%` is `R.X`.
+
+A `CONST`'s value is worked out as the program loads, when it is made of
+literals, CONSTs and operators: it is so wherever the `CONST` stands,
+run or not, and a value there is not (`1 / 0`, a `CONST A%` of 40000) is
+a load error.  A SINGLE one is rounded to a single.
 
 ### Arithmetic
 

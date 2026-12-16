@@ -1,0 +1,6 @@
+CONST a = 5
+t
+SUB t
+DIM a
+PRINT a
+END SUB

@@ -278,7 +278,7 @@ static void bad(lexer_t *lex, error_t err, const char *detail) {
     snprintf(lex->err_detail, sizeof lex->err_detail, "%s", detail);
 }
 
-static void note(lexer_t *lex, const char *code, const char *fmt, const char *what) {
+void lexer_note(lexer_t *lex, const char *code, const char *fmt, const char *what) {
     lex_note_t *n;
     if (lex->nnotes == lex->capnotes) {
         int cap = lex->capnotes ? lex->capnotes * 2 : 8;
@@ -291,6 +291,15 @@ static void note(lexer_t *lex, const char *code, const char *fmt, const char *wh
     n->line = lex->line;
     n->code = code;
     snprintf(n->detail, sizeof n->detail, fmt, what);
+}
+
+/* back to where the text was at, the notes since forgotten */
+void lexer_back(lexer_t *lex, const lexer_t *at) {
+    lex_note_t *notes = lex->notes;
+    int cap = lex->capnotes;
+    *lex = *at;
+    lex->notes = notes;
+    lex->capnotes = cap;
 }
 
 /* a statement may begin here: where its line does, after a colon, or
@@ -463,7 +472,7 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
                  (lex->src[lex->pos + 1] == '0' || lex->src[lex->pos + 1] == '1')) {
             base = 2;
             next_char(lex);
-            note(lex, "not-qb", "&B%s: QuickBASIC has no binary numbers", "...");
+            lexer_note(lex, "not-qb", "&B%s: QuickBASIC has no binary numbers", "...");
         }
 
         if (base > 0) {
@@ -500,7 +509,7 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
             return;
         }
         /* Bare '&' → string concatenation operator */
-        note(lex, "not-qb", "%s between strings: QuickBASIC has +", "&");
+        lexer_note(lex, "not-qb", "%s between strings: QuickBASIC has +", "&");
         tok->type = TOK_AMPERSAND;
         return;
     }
@@ -632,8 +641,8 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
         tok->text[len] = '\0';
         upper[len] = '\0';
         if (len > 63) bad(lex, ERR_SYNTAX, "a name longer than 63 characters");
-        else if (len > 40) note(lex, "name", "%s is longer than 40 characters", upper);
-        if (under) note(lex, "name", "%.60s: no _ in QuickBASIC's names", upper);
+        else if (len > 40) lexer_note(lex, "name", "%s is longer than 40 characters", upper);
+        if (under) lexer_note(lex, "name", "%.60s: no _ in QuickBASIC's names", upper);
 
         /* Check for type suffix */
         if (peek_char(lex) == '$' || peek_char(lex) == '%' ||
@@ -695,7 +704,7 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
                 /* REM: skip rest of line */
                 if (kw == TOK_REM) {
                     if (!statement_start(lex, first_token))
-                        note(lex, "end-of-statement", "%s right after another statement, no colon between", "REM");
+                        lexer_note(lex, "end-of-statement", "%s right after another statement, no colon between", "REM");
                     metacommand(lex, 0);
                     while (peek_char(lex) && peek_char(lex) != '\n' && peek_char(lex) != '\r')
                         next_char(lex);

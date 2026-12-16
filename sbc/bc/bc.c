@@ -3268,7 +3268,7 @@ static void proc_call(int line, proc_t *p, int nargs, expr_t **args, bv_t *res) 
             kind[i] = 3;
             continue;
         }
-        if (!e->paren && is_plain_var(e) && const_find(e->var.name) < 0) {     /* (a CONST: a value) */
+        if (!e->paren && is_plain_var(e)) {     /* (a CONST: in parentheses, from the parser) */
             var_t *v = var_get(e->var.name, e->var.var_type, line);
             if (v->type != pt) {
                 int c2 = h_ncarg;
@@ -4641,7 +4641,9 @@ static void prescan(stmt_t *s) {
             /* DIM x AS type types x from the first, as the interpreter's
              * does when it runs first: in no block, before any use */
             var_t *v;
-            if (bc_prescan_depth > 1) { bc_not_yet(s->line, "a DIM AS inside a block"); break; }
+            if (bc_prescan_depth > 1 && (s->dim_scalar.fixlen || decl_type(s) != name_type(s->dim_scalar.name))) {
+                bc_not_yet(s->line, "a DIM AS inside a block"); break;
+            }
             if (var_find(s->dim_scalar.name)) { bc_not_yet(s->line, "a DIM AS after its variable's use"); break; }
             v = var_push();
             var_init(v, s->dim_scalar.name, decl_type(s), global_of(s->dim_scalar.name, decl_type(s)));

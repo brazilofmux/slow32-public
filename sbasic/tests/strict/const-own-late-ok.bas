@@ -1,0 +1,7 @@
+CONST a = 5
+t
+SUB t
+PRINT a
+CONST a = 6
+PRINT a
+END SUB
