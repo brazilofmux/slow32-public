@@ -1285,6 +1285,38 @@ for hs in "16M 5014" "64M 0"; do
     fi
 done
 
+# A file that can only be read: OPEN without ACTION= takes it for READ, and a
+# WRITE to it is an error.  (It was lost, with IOSTAT= 0.)  Root can write
+# any file, so there is nothing to see there.
+if [ "$(id -u)" -ne 0 ]; then
+    echo ab > "$W/rofile.txt"; chmod 444 "$W/rofile.txt"
+    cat > "$W/rofile.f90" <<'EOF'
+character(10) :: a, b
+do i = 1, 2
+  if (i == 1) open (10, file='rofile.txt')
+  if (i == 2) open (10, file='rofile.txt', status='old')
+  inquire (10, action=a)
+  read (10, '(a)') b
+  rewind 10
+  write (10, *, iostat=j) 5
+  print *, trim(a), ' ', trim(b), j
+  close (10)
+end do
+open (10, file='rofile.txt', action='readwrite', iostat=j)
+print *, j
+end
+EOF
+    printf ' READ ab           1\n READ ab           1\n           1\n' > "$W/rofile.want"
+    if (cd "$W" && S32_F77="$F77" S32_LIBF77="$LIBF77" S32_AS="$AS" S32_LD="$LD" S32_RT="$RT" \
+            "$FDIR/compile.sh" rofile.f90 -o rofile.s32x && "$EMU" rofile.s32x 2>/dev/null </dev/null > rofile.raw) >"$W/rofile.log" 2>&1 \
+       && grep -E "^ (READ ab)? +1\$" "$W/rofile.raw" > "$W/rofile.out" \
+       && cmp -s "$W/rofile.out" "$W/rofile.want" && [ "$(cat "$W/rofile.txt")" = ab ]; then
+        report "readonly-file" 0
+    else
+        report "readonly-file" 1
+    fi
+fi
+
 echo
 echo "$PASS passed, $FAIL failed"
 [ -z "$SKIPPED" ] || echo "fortran: SKIPPED:$SKIPPED -- no host compiler / oracle for them here; this is not a full run"

@@ -196,6 +196,17 @@ static void fio_room(char **buf, int *cap, char *first, int n) {
 }
 
 static void fio_exit_set(void);
+/* A file that is there but may only be read: opened so, and *ro set for
+ * the unit's ACTION -- a WRITE to one was lost, and IOSTAT= said 0. */
+static FILE *fio_open_old(const char *nm, int *ro) {
+    FILE *f = fopen(nm, "r+");
+    *ro = 0;
+    if (f) return f;
+    f = fopen(nm, "r");
+    if (f) *ro = 1;
+    return f;
+}
+
 static FILE *fio_resolve(int unit, int writing) {
     if (unit >= 0 && unit < FIO_MAXUNIT && fio_ufile[unit]) return fio_ufile[unit];
     if (writing) {
@@ -210,15 +221,16 @@ static FILE *fio_resolve(int unit, int writing) {
          * created on first use (gfortran's convention). */
         char nm[FIO_MAXNAME];
         FILE *f;
+        int ro;
         snprintf(nm, sizeof nm, "fort.%d", unit);
-        f = fopen(nm, "r+");
+        f = fio_open_old(nm, &ro);
         if (!f) f = fopen(nm, "w+");
         if (f) {
             fio_ufile[unit] = f;
             fio_set_uname(unit, nm);
             fio_exit_set();
             fio_uend[unit] = -1;
-            fio_uform[unit] = 0; fio_uaction[unit] = 0; fio_uposn[unit] = 0; fio_udelim[unit] = 0;
+            fio_uform[unit] = 0; fio_uaction[unit] = ro; fio_uposn[unit] = 0; fio_udelim[unit] = 0;
             fio_udirect[unit] = 0; fio_uunf[unit] = 0; fio_urecl[unit] = 0; fio_ubz[unit] = 0;
             return f;
         }
@@ -4010,7 +4022,7 @@ static void fio_xopen(int unit, const char *name, int nlen,
     int direct;
     int unf;
     int scratch, bz;
-    int act = 0, posn = 0, delim = 0;
+    int act = 0, posn = 0, delim = 0, ro = 0;
     const char *o_pos = fio_o_pos, *o_act = fio_o_act, *o_pad = fio_o_pad, *o_delim = fio_o_delim;
 
     fio_o_pos = fio_o_act = fio_o_pad = fio_o_delim = 0;     /* this OPEN's, whatever comes of it */
@@ -4078,8 +4090,7 @@ static void fio_xopen(int unit, const char *name, int nlen,
         f = tmpfile();
         if (!f) { fio_die(2, "OPEN cannot create a scratch file"); }
     } else if (status && slen > 0 && fio_str_is(status, slen, "OLD")) {
-        f = fopen(nm, "r+");
-        if (!f) f = fopen(nm, "r");
+        f = fio_open_old(nm, &ro);
         if (!f) {
             fio_die(2, "OPEN STATUS='OLD': no such file '%s'", nm);
         }
@@ -4100,13 +4111,17 @@ static void fio_xopen(int unit, const char *name, int nlen,
         }
     } else if (!status || slen <= 0 ||
                fio_str_is(status, slen, "UNKNOWN")) {
-        f = fopen(nm, "r+");
+        f = fio_open_old(nm, &ro);
         if (!f) f = fopen(nm, "w+");
         if (!f) {
             fio_die(2, "OPEN cannot open '%s'", nm);
         }
     } else {
         fio_die(2, "OPEN STATUS value is not supported");
+    }
+    if (ro && act != 1) {
+        if (o_act && fio_o_actlen > 0) { fclose(f); fio_die(2, "OPEN ACTION='%s': '%s' can only be read", act == 2 ? "WRITE" : "READWRITE", nm); }
+        act = 1;
     }
     fio_ufile[unit] = f;
     fio_udelim[unit] = delim;
@@ -4198,6 +4213,7 @@ int f77_inquire(int unit, const char *file, int flen) {
             inq_opened = 1;
             strcpy(inq_name, unit == 5 ? "stdin" : unit == 6 ? "stdout" : "stderr");
             inq_named = 0;
+            inq_action = unit == 5 ? 1 : 2;
             return 0;
         }
         if (!fio_ufile[unit]) { inq_opened = 0; return 0; }
@@ -4212,6 +4228,14 @@ int f77_inquire(int unit, const char *file, int flen) {
     inq_action = fio_uaction[unit];
     inq_posn = fio_uposn[unit];
     inq_delim = fio_udelim[unit];
+    if (inq_posn) {
+        /* where OPEN left it is the answer only while it is there (F90
+         * 9.6.1.16): not REWIND past the first record, nor APPEND before the end */
+        FILE *f = fio_ufile[unit];
+        long at = ftell(f), end = at;
+        if (inq_posn == 2) { fseek(f, 0, SEEK_END); end = ftell(f); fseek(f, at, SEEK_SET); }
+        if (fio_pend[unit] || (inq_posn == 1 ? at != 0 : at != end)) inq_posn = 0;
+    }
     if (inq_direct && inq_recl > 0) {
         fflush(fio_ufile[unit]);
         inq_nextrec = ftell(fio_ufile[unit]) / inq_recl + 1;
@@ -4240,7 +4264,9 @@ void f77_inq(int code, void *p, int len) {
     case 9: inq_put_s(cp, len, !inq_opened ? "UNDEFINED" : inq_unf ? "UNFORMATTED" : "FORMATTED"); break;
     case 10: inq_put_s(cp, len, !inq_opened ? "UNKNOWN" : inq_unf ? "NO" : "YES"); break;
     case 11: inq_put_s(cp, len, !inq_opened ? "UNKNOWN" : inq_unf ? "YES" : "NO"); break;
-    case 12: if (inq_opened && inq_direct) *ip = inq_recl; break;
+    case 12:                /* a sequential file's: the longest record it may have (F90 9.6.1.15) */
+        if (inq_opened) *ip = inq_recl > 0 ? inq_recl : 2147483647;
+        break;
     case 13: if (inq_opened && inq_direct) *ip = (int)inq_nextrec; break;
     case 14: inq_put_s(cp, len, (!inq_opened || inq_unf) ? "UNDEFINED" : inq_bz ? "ZERO" : "NULL"); break;
     /* Fortran 90's */
