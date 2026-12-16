@@ -1660,7 +1660,13 @@ void p7_wrr(double x, int w, int d, p7file *f)
 
 int p7_round(double x)
 {
-    double r = x < 0 ? -floor(-x + 0.5) : floor(x + 0.5);
+    double a = fabs(x), r = floor(a);
+    /* not floor(a + 0.5): the sum is rounded itself, to 1 for the number
+       just below a half */
+    if (a - r >= 0.5)
+        r = r + 1;
+    if (x < 0)
+        r = -r;
     /* NaN fails both comparisons.  -2147483648 is a representable int */
     if (!(r >= -2147483648.0 && r <= 2147483647.0))
         p7_err(12, 0);

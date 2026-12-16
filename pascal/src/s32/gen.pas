@@ -2285,13 +2285,20 @@ end;
 { Turbo's constant trunc (rnd false) or round of real constant i }
 function gcrealtoint(i: integer; rnd: boolean): integer;
 var
-   x: real;
+   x, half: real;
+   r: integer;
 begin
    x := decreal(i);
+   half := 0.5;
+   if not rnd then half := 1;
+   { what is past the half decides: x + 0.5 is rounded itself }
+   if (x >= 2147483647.0 + half) or (x <= -2147483648.0 - half) then
+      overflow;
+   r := trunc(x);
    if rnd then
-      if x < 0 then x := x - 0.5 else x := x + 0.5;
-   if (x >= 2147483648.0) or (x <= -2147483649.0) then overflow;
-   gcrealtoint := trunc(x)
+      if x - r >= half then r := r + 1
+      else if r - x >= half then r := r - 1;
+   gcrealtoint := r
 end;
 
 { real constant i without its sign }
