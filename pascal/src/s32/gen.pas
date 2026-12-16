@@ -2863,13 +2863,13 @@ begin
    x.pk := false
 end;
 
-{ new(x), n bytes }
-procedure gnew(var x: item; n: integer);
+{ new(x), n bytes; files: there are files among them }
+procedure gnew(var x: item; n: integer; files: boolean);
 var
    y: item;
 begin
    loadimm(3, n);
-   gcallrt('p7_new  ');
+   if files then gcallrt('p7_newz ') else gcallrt('p7_new  ');
    y.mode := mreg;
    y.typ := x.typ;
    y.r := getreg;
@@ -2878,12 +2878,16 @@ begin
    gstore(x, y)
 end;
 
-procedure gdispose(var x: item);
+procedure gdispose(var x: item; n: integer; files: boolean);
 begin
    gload(x);
    emitr('add     ', 3, x.r, 0);
    loadimm(4, prevline);
-   gcallrt('p7_disp ');
+   if files then begin
+      loadimm(5, n);
+      gcallrt('p7_dspf ')
+   end else
+      gcallrt('p7_disp ');
    freereg(x.r)
 end;
 
@@ -3365,11 +3369,12 @@ begin
    for i := 1 to n do freereg(rfirst + rh - 1)
 end;
 
-{ the file variable at frame offset adr: o (p7_finit or p7_fclose) }
-procedure glocalfile(o: opname; adr: integer);
+{ the variable of n bytes at frame offset adr, a file or with files in
+  it: o (p7_finit or p7_fcls) }
+procedure glocalfile(o: opname; adr, n: integer);
 begin
-   if turbo then adr := adr + tprec;
    addimm(3, 30, adr);
+   loadimm(4, n);
    gcallrt(o)
 end;
 
@@ -3403,6 +3408,17 @@ procedure gnonlocal(lab, tlev, low, dyn: integer);
 var
    k: integer;
 begin
+   { the files of the routines left are closed while the stack still
+     holds them: r3, the stack pointer there will be }
+   emitld('ldw     ', 1, 30, offsl);
+   for k := 1 to level - tlev - 1 do emitld('ldw     ', 1, 1, offsl);
+   if tlev = 0 then
+      emiti('addi    ', 3, 1, -80)
+   else if dyn <> 0 then
+      memop(true, 'ldw     ', 3, 1, dyn)
+   else
+      addimm(3, 1, -((-low + 7) div 8 * 8));
+   gcallrt('p7_fgoto');
    emitld('ldw     ', 1, 30, offsl);
    for k := 1 to level - tlev - 1 do emitld('ldw     ', 1, 1, offsl);
    emitr('add     ', 30, 1, 0);
@@ -3738,10 +3754,10 @@ begin
 end;
 
 { x := a new block of n bytes, its address in a register }
-procedure gnewptr(var x: item; n: integer);
+procedure gnewptr(var x: item; n: integer; files: boolean);
 begin
    loadimm(3, n);
-   gcallrt('p7_new  ');
+   if files then gcallrt('p7_newz ') else gcallrt('p7_new  ');
    x.r := getreg;
    emitr('add     ', x.r, 1, 0);
    x.mode := mreg;

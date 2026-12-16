@@ -51,7 +51,12 @@
  *   p7_reset(f, n, text), p7_rwrt(f, n, text)   n: the element's bytes
  *   p7_get(f), p7_put(f), p7_eof(f), p7_eoln(f)
  *   p7_fbuf(f)               the address of f^, its element there
- *   p7_finit(f), p7_fcls(f)   a local file variable made and gone
+ *   p7_finit(v, n), p7_fcls(v, n)   a local variable of n bytes, a file or
+ *                            with files in it, made and gone
+ *   p7_fgoto(sp)             a goto out of a routine: the files in the frames
+ *                            below sp, its target's stack, gone
+ *   p7_newz(n)               p7_new for a type with files in it
+ *   p7_dspf(p, line, n)      dispose(p) of one, n bytes
  *
  *   p7_new(n)                new: n bytes, their address in r1
  *   p7_disp(p, line)         dispose(p)
@@ -672,14 +677,18 @@ void p7_fbind(p7file *f, int k)
 
 /* names given by p7_fname, each a slot until its file is gone */
 static char *fnames[256];
+static p7file *fnowner[256];    /* whose name it is */
 
 static void unname(p7file *f)
 {
-    if (f->arg < 0) {
-        free(fnames[-f->arg - 1]);
-        fnames[-f->arg - 1] = 0;
-        f->arg = 0;
+    int k = -f->arg - 1;
+    /* a Turbo file in storage never set (GetMem's) can hold anything */
+    if (k >= 0 && k < 256 && fnames[k] && fnowner[k] == f) {
+        free(fnames[k]);
+        fnames[k] = 0;
     }
+    if (f->arg < 0)
+        f->arg = 0;
 }
 
 void p7_fname(p7file *f, const char *s, int n)
@@ -697,7 +706,8 @@ void p7_fname(p7file *f, const char *s, int n)
         p7_err(9, 0);
     memcpy(fnames[k], s, (size_t)n);
     fnames[k][n] = 0;
-    f->arg = -(k + 1);
+    fnowner[k] = f;
+   f->arg = -(k + 1);
 }
 
 static void forget(p7file *f)
@@ -710,7 +720,7 @@ static void forget(p7file *f)
         }
 }
 
-void p7_fcls(p7file *f)
+static void closefile(p7file *f)
 {
     if (tpdrv(f) && f->mode != 0)
         drvclose(f);
@@ -721,9 +731,36 @@ void p7_fcls(p7file *f)
     memset(f, 0, sizeof *f);
 }
 
-void p7_finit(p7file *f)
+/* the storage from lo up to hi is about to be something else: the files
+   in it closed, and their names given back */
+static void closerange(const char *lo, const char *hi)
 {
-    memset(f, 0, sizeof *f);
+    int i;
+    for (i = 0; i < nopen;)
+        if ((const char *)open_files[i] >= lo && (const char *)open_files[i] < hi)
+            closefile(open_files[i]);       /* the last one is at i now */
+        else
+            i++;
+    for (i = 0; i < 256; i++)
+        if (fnames[i] && (const char *)fnowner[i] >= lo &&
+            (const char *)fnowner[i] < hi)
+            unname(fnowner[i]);
+}
+
+void p7_fcls(char *v, int n)
+{
+    closerange(v, v + n);
+}
+
+void p7_finit(char *v, int n)
+{
+    memset(v, 0, (size_t)n);
+}
+
+void p7_fgoto(char *sp)
+{
+    char here;
+    closerange(&here, sp);
 }
 
 void p7_done(void)
@@ -731,7 +768,7 @@ void p7_done(void)
     if (turbo)
         exitprocs();
     while (nopen > 0)
-        p7_fcls(open_files[0]);
+        closefile(open_files[0]);
     fflush(stdout);
 }
 
@@ -1284,7 +1321,7 @@ void p7_err(int code, int line)
 typedef struct hblock {
     struct hblock *prev, *next;
     unsigned seq;
-    unsigned pad;
+    int n;                  /* the block's bytes */
 } hblock;
 static hblock *heaplast;
 static unsigned heapseq;
@@ -1309,7 +1346,7 @@ void *p7_new(int n)
         h->prev = heaplast;
         h->next = 0;
         h->seq = ++heapseq;
-        h->pad = 0;
+        h->n = n;
         if (heaplast)
             heaplast->next = h;
         heaplast = h;
@@ -1321,8 +1358,17 @@ void *p7_new(int n)
     return p;
 }
 
+void *p7_newz(int n)
+{
+    void *p = p7_new(n);
+    if (p)
+        memset(p, 0, (size_t)n);
+    return p;
+}
+
 static void unheap(hblock *h)
 {
+    closerange((char *)(h + 1), (char *)(h + 1) + h->n);
     if (h->prev)
         h->prev->next = h->next;
     if (h->next)
@@ -1340,6 +1386,13 @@ void p7_disp(void *p, int line)
         unheap((hblock *)p - 1);
     else
         free(p);
+}
+
+void p7_dspf(void *p, int line, int n)
+{
+    if (p && !turbo)
+        closerange(p, (char *)p + n);
+    p7_disp(p, line);
 }
 
 /* GetMem(p, n), FreeMem(p, n), Mark(p), Release(p): p a pointer
@@ -1782,6 +1835,7 @@ void p7_asgn(p7file *f, const tstr *s)
                 }
             }
         }
+        fnowner[k] = f;
         f->arg = -(k + 1);
     }
     if (turbo)

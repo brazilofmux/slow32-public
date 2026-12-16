@@ -65,7 +65,7 @@ begin
    59: write(output, 'label must be in this block');
    60: write(output, 'statement expected');
    61: write(output, 'ordinal type expected');
-   62: write(output, 'index type too large');
+   62: write(output, 'index or base type too large');
    63: write(output, 'set elements must lie in 0..255');
    64: write(output, 'lower bound greater than upper bound');
    65: write(output, 'no such field');

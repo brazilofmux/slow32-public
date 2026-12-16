@@ -607,7 +607,7 @@ begin
             if not compatible(vt, tagt) then error(29);
             if (v < lo) or (v > hi) then error(53);
             for k := first to casetop do
-               if casev[k] = v then error(92);
+               if (casev[k] = v) and not turbo then error(92);
             if casetop = casemax then error(57);
             casetop := casetop + 1;
             casev[casetop] := v;
@@ -1356,7 +1356,8 @@ begin
             x.adr := x.adr + flds[f].off
          end else
             gwithfield(withs[k], x, flds[f].off);
-         x.novar := typs[withtyp[k]].packd or flds[f].istag;
+         x.novar := (typs[withtyp[k]].packd or flds[f].istag) and
+                    not turbo;
          x.typ := flds[f].typ;
          x.pk := false;
          getsym
@@ -1422,7 +1423,7 @@ begin
             else
                gindex(x, i, typs[t].lo, typs[t].hi,
                       room(typs[typs[t].base].size), false);
-            if typs[t].packd then x.novar := true;
+            x.novar := typs[t].packd and not turbo;
             x.typ := typs[t].base
             end;
             done := sy <> scomma;
@@ -1442,7 +1443,10 @@ begin
          end else begin
             gselectable(x);
             x.adr := x.adr + flds[f].off;
-            if typs[x.typ].packd or flds[f].istag then x.novar := true;
+            { of the structure it is a part of, not of those around
+              that (ISO 6.6.3.3) }
+            x.novar := (typs[x.typ].packd or flds[f].istag) and
+                       not turbo;
             x.typ := flds[f].typ;
             x.pk := false;
             getsym
@@ -2327,7 +2331,7 @@ begin
    if typs[pt].form <> fpointer then error(68);
    t := typs[pt].base;
    getsym;
-   gnewptr(y, typs[t].size);
+   gnewptr(y, typs[t].size, hasfile(t));
    y.typ := pt;
    gprocsave(y, ts);
    if sy = scomma then begin
@@ -2691,7 +2695,7 @@ begin
             if x.val = -maxint then overflow;
             x.val := x.val - 1
          end;
-         if x.typ <> tint then begin
+         if (x.typ <> tint) and not turbo then begin
             bounds(x.typ, lo, hi);
             if (x.val < lo) or (x.val > hi) then error(53)
          end
@@ -3442,7 +3446,7 @@ begin
          getsym;
          if code = 3 then begin
             if syms[flds[v].meth].val <> 1 then error(65);
-            gnewptr(y, typs[t].size);
+            gnewptr(y, typs[t].size, hasfile(t));
             y.typ := x.typ;
             gprocsave(y, ts);
             gtempload(ts, y);
@@ -3470,8 +3474,15 @@ begin
          getsym;
          constant(t, v)
       end;
-      if code = 3 then gnew(x, typs[typs[x.typ].base].size)
-      else gdispose(x)
+      { 0 for nil, and for Turbo's pointer }
+      t := typs[x.typ].base;
+      v := 0;
+      objnew := false;
+      if t <> 0 then begin
+         v := typs[t].size;
+         objnew := hasfile(t)
+      end;
+      if code = 3 then gnew(x, v, objnew) else gdispose(x, v, objnew)
       end;
       expect(srparen, 17)
    end else if code = 11 then begin    { page }
@@ -5285,8 +5296,9 @@ begin
       for i := scopesym[scopetop] to symtop do
          if (syms[i].cls = cvar) and not syms[i].alias and
             not syms[i].isparam then
-            if isfile(syms[i].typ) then
-               glocalfile('p7_finit', syms[i].adr)
+            if hasfile(syms[i].typ) then
+               glocalfile('p7_finit', syms[i].adr,
+                          typs[syms[i].typ].size)
    end;
    if turbo then exitlab[level] := gnewlabel;
    if turbo and (fsym <> 0) then
@@ -5325,8 +5337,9 @@ begin
       for i := scopesym[scopetop] to symtop do
          if (syms[i].cls = cvar) and not syms[i].alias and
             not syms[i].isparam then
-            if isfile(syms[i].typ) then
-               glocalfile('p7_fcls ', syms[i].adr);
+            if hasfile(syms[i].typ) then
+               glocalfile('p7_fcls ', syms[i].adr,
+                          typs[syms[i].typ].size);
    if fsym = 0 then gmainexit
    else if isasm then
       gprocexit(false, false)     { r1 as the asm left it }
