@@ -32,7 +32,7 @@ void eval_compiled_proc(const char *name, main_fn_t fn, int nops);
 
 /* --- The executor, op by op, for compiled programs --- */
 
-/* a running loop: its FOR, limit, step, and the op its body starts at */
+/* a loop that has run: its FOR, limit, step, and the op its body starts at */
 typedef struct {
     stmt_t *s;
     double limit, step;
@@ -41,7 +41,8 @@ typedef struct {
     unsigned gen;
 } for_slot_t;
 
-/* an activation of a unit: its FOR stack and GOSUB base */
+/* an activation of a unit: its loops -- a frame for each FOR, or in loose
+ * code (lower.h) a stack of nfors -- and GOSUB base */
 typedef struct {
     env_t *env;
     code_t *c;
@@ -66,10 +67,11 @@ error_t act_step(act_t *a, int *pc);
  * ERROR traps) sets *pc and is 1; anything else ends the unit with
  * *result, 0 */
 int act_transfer(act_t *a, error_t err, int *pc, error_t *result);
-/* a FOR reached, its counter set (var: its value, or NULL): its own
- * running loop dropped, a frame pushed when runs */
-error_t act_for_enter(act_t *a, stmt_t *s, int runs, double limit, double step,
-                      int body_pc, value_t *var);
+/* the FOR at op k reached, its counter set (var: its value, or NULL):
+ * its frame made */
+error_t act_for_enter(act_t *a, int k, int runs, double limit, double step, value_t *var);
+/* v, a CASE's value, made what a test of that type is compared with */
+error_t eval_case_value(val_type_t test, value_t *v);
 /* a RETURN without a label: 1 and *pc its target, or 0 (no GOSUB open:
  * the executor's) */
 int act_return(act_t *a, int *pc);

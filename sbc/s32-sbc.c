@@ -1386,6 +1386,7 @@ static int native_eligible(const stmt_t *def, const code_t *c) {
             return 0;
     if (def->type == STMT_FUNC_DEF && (predict_name(def->proc_def.name) == N_NONE ||
                                        predict_name(def->proc_def.name) == N_STRING)) return 0;
+    if (c->loose) return 0;             /* (each NEXT here is compiled as its FOR's) */
     nat_local = 1;
     ldef = def;
     for (int k = 0; k < c->nops && ok; k++) {
@@ -1419,6 +1420,14 @@ static int native_eligible(const stmt_t *def, const code_t *c) {
     }
     nat_local = 0;
     return ok;
+}
+
+/* x, of type t, as a FOR counter of type vt holds it (for_number), into
+ * the C double out names */
+static void nat_for_number(FILE *b, const char *to, int vt, const char *x, int t) {
+    fprintf(b, "    { value_t fv, *fp = &fv;\n");
+    nat_store(b, "fp", vt, x, t);
+    fprintf(b, "    %s = fv.%s; }\n", to, nat_is_float(vt) ? "dval" : "ival");
 }
 
 static void nat_goto(FILE *out, const code_t *c, int t) {
@@ -1474,17 +1483,15 @@ static void emit_native_proc(FILE *out, int j, const stmt_t *def, const code_t *
                 int t2 = N_INT;
                 if (s->for_stmt.step) t2 = nat_emit(b, s->for_stmt.step, z);
                 else strcpy(z, "1");
-                (void)t1; (void)t2;
-                fprintf(b, "    FL%d = (double)%s; FS%d = (double)%s;\n", k, y, k, z);
-                fprintf(b, "    { double st%d = (double)%s;\n", k, x);
-                char sv[32];
-                sprintf(sv, "st%d", k);
-                nat_store(b, vp, vt, sv, N_DOUBLE);
-                fprintf(b, "    double cnt = (double)%s->%s;\n", vp, nat_is_float(vt) ? "dval" : "ival");
-                fprintf(b, "    if (!(FS%d >= 0 ? cnt <= FL%d : cnt >= FL%d)) ", k, k, k);
+                fprintf(b, "    { double cnt, lim, stp;\n");
+                nat_for_number(b, "cnt", vt, x, t0);
+                nat_for_number(b, "lim", vt, y, t1);
+                nat_for_number(b, "stp", vt, z, t2);
+                fprintf(b, nat_is_float(vt) ? "    %s->dval = cnt;" : "    %s->ival = (int)cnt;", vp);
+                fprintf(b, " FL%d = lim; FS%d = stp;\n", k, k);
+                fprintf(b, "    if (!(stp >= 0 ? cnt <= lim : cnt >= lim)) ");
                 nat_goto(b, c, op->target);
                 fprintf(b, " }\n");
-                (void)t0;
                 break;
             }
             case OP_NEXT: {
@@ -1493,20 +1500,19 @@ static void emit_native_proc(FILE *out, int j, const stmt_t *def, const code_t *
                 const stmt_t *fs = c->ops[f].s;
                 const char *vp = var_ptr(fs->for_stmt.var_name);
                 int vt = var_ntype(fs->for_stmt.var_name);
-                fprintf(b, "    { double v;\n");
-                if (vt == N_INT || vt == N_LONG) {
+                if (nat_is_float(vt)) {
+                    fprintf(b, "    { int go; %s->dval = for_step(%s->dval, FS%d, FL%d, %d, &go); if (go) ",
+                            vp, vp, f, f, vt == N_SINGLE);
+                } else {
+                    fprintf(b, "    { double v;\n");
                     fprintf(b, "    v = (double)%s->ival + FS%d;\n", vp, f);
                     fprintf(b, "    if (v == (double)(int)v && v <= 2147483647.0 && v >= -2147483648.0%s) %s->ival = (int)v;\n",
                             vt == N_INT ? " && v >= -32768.0 && v <= 32767.0" : "", vp);
                     fprintf(b, "    else {\n");
                     nat_store(b, vp, vt, "v", N_DOUBLE);
                     fprintf(b, "    v = (double)%s->ival; }\n", vp);
-                } else if (vt == N_SINGLE) {
-                    fprintf(b, "    v = (double)(float)(%s->dval + FS%d); %s->dval = v;\n", vp, f, vp);
-                } else {
-                    fprintf(b, "    v = %s->dval + FS%d; %s->dval = v;\n", vp, f, vp);
+                    fprintf(b, "    if (FS%d >= 0 ? v <= FL%d : v >= FL%d) ", f, f, f);
                 }
-                fprintf(b, "    if (FS%d >= 0 ? v <= FL%d : v >= FL%d) ", f, f, f);
                 nat_goto(b, c, f + 1);
                 fprintf(b, " }\n");
                 break;
@@ -1524,7 +1530,9 @@ static void emit_native_proc(FILE *out, int j, const stmt_t *def, const code_t *
                 nat_is_float(t) ? "dval" : "ival");
     }
     for (int k = 0; k < c->nops; k++)
-        if (c->ops[k].kind == OP_FOR) fprintf(out, "    double FL%d = 0, FS%d = 0;\n", k, k);
+        if (c->ops[k].kind == OP_FOR)           /* (as for_next_unset has them) */
+            fprintf(out, "    double FL%d = 0, FS%d = %d;\n", k, k,
+                    !c->ops[k].s->for_stmt.step && var_ntype(c->ops[k].s->for_stmt.var_name) == N_INT);
     fprintf(out, "    (void)p; (void)ret;\n");
     fwrite(body, 1, blen, out);
     free(body);
@@ -1831,9 +1839,8 @@ static int emit_stmt(FILE *out, const code_t *c, const op_t *op, int k) {
 }
 
 /* A FOR whose counter and bounds have native types: what for_start
- * does -- start, limit and step evaluated in turn, the start stored in
- * the counter as for_set stores it, the counter read back -- natively,
- * and act_for_enter's frame; the executor's when the guard fails (the
+ * does -- start, limit and step evaluated in turn, each made the
+ * counter's type, the counter set -- natively, and act_for_enter's frame; the executor's when the guard fails (the
  * generic op follows) */
 static void emit_native_for(FILE *out, const code_t *c, const op_t *op, int k) {
     const stmt_t *s = op->s;
@@ -1855,21 +1862,18 @@ static void emit_native_for(FILE *out, const code_t *c, const op_t *op, int k) {
     emit_trace(out, k);
     fprintf(out, "    unsigned sg = env_generation, sa = array_generation; (void)sg; (void)sa;\n");
     cur_uses = &u;
-    char x[3][32], slot[32];
+    char x[3][32];
+    int t[3] = { N_INT, N_INT, N_INT };
+    strcpy(x[2], "1");
     for (int i = 0; i < 3; i++)
-        if (ex[i]) {
-            nat_emit(out, ex[i], x[i]);
-            fprintf(out, "    double fd%d_%d = (double)%s;\n", k, i, x[i]);
-            sprintf(x[i], "fd%d_%d", k, i);
-        }
-    if (!ex[2]) strcpy(x[2], "1.0");
-    sprintf(slot, "V[%d]", u.v[0]);
-    nat_store(out, slot, st, x[0], N_DOUBLE);
-    fprintf(out, st == N_INT || st == N_LONG ? "    { double fc = (double)V[%d]->ival;\n"
-                                             : "    { double fc = V[%d]->dval;\n", u.v[0]);
-    fprintf(out, "      int runs = %s >= 0 ? fc <= %s : fc >= %s;\n", x[2], x[1], x[1]);
-    fprintf(out, "      err = act_for_enter(&a, c->ops[%d].s, runs, %s, %s, %d, V[%d]); " CHECK "\n",
-            k, x[1], x[2], k + 1, u.v[0]);
+        if (ex[i]) t[i] = nat_emit(out, ex[i], x[i]);
+    fprintf(out, "    { double fc, fl, fs;\n");
+    nat_for_number(out, "fc", st, x[0], t[0]);
+    nat_for_number(out, "fl", st, x[1], t[1]);
+    nat_for_number(out, "fs", st, x[2], t[2]);
+    fprintf(out, nat_is_float(st) ? "    V[%d]->dval = fc;\n" : "    V[%d]->ival = (int)fc;\n", u.v[0]);
+    fprintf(out, "      int runs = fs >= 0 ? fc <= fl : fc >= fl;\n");
+    fprintf(out, "      err = act_for_enter(&a, %d, runs, fl, fs, V[%d]); " CHECK "\n", k, u.v[0]);
     fprintf(out, "      if (!runs) ");
     emit_goto(out, c, op->target);
     fprintf(out, " else ");
@@ -1945,25 +1949,25 @@ static void emit_unit(FILE *out, const code_t *c, const char *fname, int is_main
         if (op->kind == OP_FOR)
             emit_native_for(b, c, op, k);
         if (op->kind == OP_NEXT) {
-            /* the loop on top is this NEXT's own FOR, its variable's
-             * value cached: stepped here as for_next steps it, by the
+            /* this NEXT's own FOR has run (in loose code: is on top), its
+             * variable's value cached: stepped here as for_next steps it, by the
              * variable's type; anything else is the executor's */
-            fprintf(b, "    { for_slot_t *fr = a.nfors ? &a.fors[a.nfors - 1] : NULL;\n"
-                       "      if (fr && fr->s == c->ops[%d].s && fr->var && fr->gen == env_generation) {\n"
-                       "        value_t *cv = fr->var; double v; int go = 0;\n"
+            if (c->loose) fprintf(b, "    { for_slot_t *fr = a.nfors ? &a.fors[a.nfors - 1] : NULL;\n");
+            else fprintf(b, "    { for_slot_t *fr = a.fors ? &a.fors[%d] : NULL;\n", c->ops[op->slot].slot);
+            fprintf(b, "      if (fr && fr->s == c->ops[%d].s && fr->var && fr->gen == env_generation) {\n"
+                       "        value_t *cv = fr->var; int go = 0, on = 0;\n"
                        "        if (cv->type == VAL_INTEGER || cv->type == VAL_LONG) {\n"
-                       "          v = (double)cv->ival + fr->step;\n"
+                       "          double v = (double)cv->ival + fr->step;\n"
                        "          if (v == (double)(int)v && v <= 2147483647.0 && v >= -2147483648.0 &&\n"
-                       "              (cv->type == VAL_LONG || (v >= -32768.0 && v <= 32767.0))) { cv->ival = (int)v; go = 1; }\n"
-                       "        } else if (cv->type == VAL_SINGLE) {\n"
-                       "          v = (double)(float)(cv->dval + fr->step); cv->dval = v; go = 1;\n"
-                       "        } else if (cv->type == VAL_DOUBLE) {\n"
-                       "          v = cv->dval + fr->step; cv->dval = v; go = 1;\n"
+                       "              (cv->type == VAL_LONG || (v >= -32768.0 && v <= 32767.0))) {\n"
+                       "            cv->ival = (int)v; go = 1; on = fr->step >= 0 ? v <= fr->limit : v >= fr->limit; }\n"
+                       "        } else if (cv->type == VAL_SINGLE || cv->type == VAL_DOUBLE) {\n"
+                       "          cv->dval = for_step(cv->dval, fr->step, fr->limit, cv->type == VAL_SINGLE, &on); go = 1;\n"
                        "        }\n"
                        "        if (go) {\n"
-                       "          if (fr->step >= 0 ? v <= fr->limit : v >= fr->limit) ", k);
+                       "          if (on) ", k);
             emit_goto(b, c, op->slot + 1);
-            fprintf(b, "\n          a.nfors--; ");
+            fprintf(b, "\n          %s", c->loose ? "a.nfors--; " : "");
             emit_goto(b, c, k + 1);
             fprintf(b, "\n        } } }\n");
         }

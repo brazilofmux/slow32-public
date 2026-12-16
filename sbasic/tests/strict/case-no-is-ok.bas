@@ -1,0 +1,3 @@
+SELECT CASE 5
+CASE < 3, =< 5, "a" = "b" TO 9: PRINT 1
+END SELECT

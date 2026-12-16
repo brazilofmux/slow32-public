@@ -16,7 +16,9 @@ typedef struct {
     int depth;
     int basic_line;     /* the last line number passed */
     int fors[MAX_LOOP_DEPTH];   /* the FORs open in the text (op indices) */
+    int in[MAX_LOOP_DEPTH];     /* the block each is in */
     int nfors;
+    int block, nblocks;         /* the statement list being lowered */
 } lower_t;
 
 static int emit(lower_t *L, op_kind_t kind, stmt_t *s, int line) {
@@ -123,6 +125,25 @@ static void lower_exit(lower_t *L, stmt_t *s) {
 
 static void lower_list(lower_t *L, stmt_t *s);
 
+/* whether the FOR at op f is one the NEXT's k-th variable ends */
+static int for_is(const lower_t *L, int f, const stmt_t *s, int k) {
+    return s->next_stmt.nvars == 0 ||
+           strcmp(L->c->ops[f].s->for_stmt.var_name, s->next_stmt.vars[k]) == 0;
+}
+
+static int for_open(const lower_t *L, const stmt_t *s, int k) {
+    for (int i = 0; i < L->nfors; i++)
+        if (for_is(L, L->fors[i], s, k)) return 1;
+    return 0;
+}
+
+/* the last such FOR in the text so far, -1 if there is none */
+static int for_closed(const lower_t *L, const stmt_t *s, int k) {
+    int f = L->c->nops - 1;
+    while (f >= 0 && (L->c->ops[f].kind != OP_FOR || !for_is(L, f, s, k))) f--;
+    return f;
+}
+
 static void lower_stmt(lower_t *L, stmt_t *s) {
     code_t *c = L->c;
     int j, n, top;
@@ -163,27 +184,36 @@ static void lower_stmt(lower_t *L, stmt_t *s) {
             j = emit(L, OP_FOR, s, s->line);
             c->ops[j].slot = c->nfor++;
             if (L->nfors >= MAX_LOOP_DEPTH) { L->err = ERR_STACK_OVERFLOW; return; }
+            L->in[L->nfors] = L->block;
             L->fors[L->nfors++] = j;
             return;
         case STMT_NEXT:
             /* NEXT J, I is NEXT J then NEXT I; each takes the innermost
              * open FOR of its variable (closing any inside it), or the
-             * innermost of all when it names none */
+             * innermost of all when it names none; with none open, the
+             * last FOR of that variable an earlier NEXT closed (GW-BASIC:
+             * IF c THEN NEXT I, and NEXT I again below) */
             for (int k = 0; k < (s->next_stmt.nvars ? s->next_stmt.nvars : 1); k++) {
                 int f = -1;
-                while (L->nfors > 0) {
+                if (!for_open(L, s, k)) {
+                    f = for_closed(L, s, k);
+                    c->loose = 1;
+                }
+                while (f < 0 && L->nfors > 0) {
                     int cand = L->fors[--L->nfors];
                     if (s->next_stmt.nvars == 0 ||
                         strcmp(c->ops[cand].s->for_stmt.var_name, s->next_stmt.vars[k]) == 0) {
                         f = cand;
+                        if (L->in[L->nfors] != L->block) c->loose = 1;
                         break;
                     }
+                    c->loose = 1;
                 }
                 if (f < 0) { L->err = ERR_NEXT_WITHOUT_FOR; return; }
                 n = emit(L, OP_NEXT, c->ops[f].s, s->line);
                 c->ops[n].invert = s->next_stmt.nvars == 0;
                 c->ops[n].slot = f;
-                c->ops[f].target = n + 1;
+                if (c->ops[f].target < 0) c->ops[f].target = n + 1;
             }
             return;
         case STMT_WHILE:
@@ -247,8 +277,11 @@ static void lower_stmt(lower_t *L, stmt_t *s) {
 }
 
 static void lower_list(lower_t *L, stmt_t *s) {
+    int outer = L->block;
+    L->block = ++L->nblocks;
     for (; s && L->err == ERR_NONE; s = s->next)
         lower_stmt(L, s);
+    L->block = outer;
 }
 
 /* A FOR the text left open (its loop closed by another FOR's NEXT, as in
@@ -288,6 +321,7 @@ static code_t *lower(stmt_t *s, int just_one, error_t *err) {
                            L.c->ops[f].s->for_stmt.var_name) == 0;
         if (!found) L.err = ERR_FOR_WITHOUT_NEXT;
     }
+    if (L.nfors) L.c->loose = 1;
     match_exits(L.c);
     *err = L.err;
     if (L.err != ERR_NONE) { code_free(L.c); return NULL; }

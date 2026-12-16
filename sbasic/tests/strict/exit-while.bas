@@ -1,0 +1,3 @@
+WHILE i < 3
+EXIT WHILE
+WEND

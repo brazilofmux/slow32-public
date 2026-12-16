@@ -48,24 +48,47 @@ back -- because every unit is run as flat code with explicit jumps
 
 ### FOR and NEXT
 
-`FOR` and `NEXT` are statements, matched as they run, not a block:
-
-- `NEXT` steps the most recent running loop of its variable (or the
-  most recent loop if it names none), dropping loops left above it by a
-  `GOTO`.  `NEXT J, I` is `NEXT J` then `NEXT I`.  So a `NEXT` may stand
-  inside an `IF` (`IF c THEN PRINT x;: NEXT Z`), and two `FOR`s may share
-  one `NEXT`.
-- A `FOR` replaces a running loop only if it is its own (the loop
-  entered again by `GOTO`); an inner `FOR` of the same variable leaves
-  the outer loop running.
-- The limit and step are evaluated once; the variable is the counter,
-  so the body may change it.
+- The start, the limit and the step are evaluated once, in that order,
+  and each is made the counter's type before the counter is set: `FOR I%
+  = 1 TO 3.5` goes to 4, and a limit of 40000 there is an `Overflow`.
+- The variable is the counter, so the body may change it.  `NEXT` adds
+  the step and looks at the sum before a SINGLE counter rounds it: `FOR X
+  = 0 TO 1 STEP .2` runs five times, the sixth sum being a little over 1.
+  (QBasic's sum has 80 bits, and a DOUBLE loop can differ in its last
+  turn where the limit itself was computed.)
+- A `NEXT` that is the only one of its `FOR`, in the `FOR`'s own block,
+  belongs to it however it is reached, and a loop left by `GOTO` or
+  `RETURN` is forgotten.  QBasic loads only such programs.
+- In a program unit with any other `NEXT` the loops are matched as they
+  run, as in GW-BASIC: `NEXT` steps the most recent running loop of its
+  variable (or the most recent of all if it names none), dropping loops
+  left above it.  So a `NEXT` may stand inside an `IF` (`IF c THEN PRINT
+  x;: NEXT Z`), and two `FOR`s may share one.  A `FOR` there replaces a
+  running loop only if it is its own; an inner `FOR` of the same variable
+  leaves the outer loop running.
+- `NEXT J, I` is `NEXT J` then `NEXT I`.
 - A loop that runs no times skips past its `NEXT` in the text.  A `FOR`
   with no `NEXT` of its variable anywhere after it is `FOR without
   NEXT` when the program loads; a `NEXT` with no `FOR` before it,
   `NEXT without FOR`.
-- A `NEXT` reached with no loop running (a `GOTO` into the body) steps
-  by 0 towards a limit of 0, as QBasic's never-initialized loop does.
+- A `NEXT` whose `FOR` never ran (a `GOTO` into the body) steps by 0
+  towards a limit of 0, or by 1 for an INTEGER counter whose `FOR` writes
+  no `STEP`, as QBasic's does.
+
+### SELECT CASE
+
+With an INTEGER or LONG test each `CASE` value is made that type before
+it is compared: 3.4 matches 3, and 40000 is an `Overflow` for an INTEGER.
+A `CASE ELSE` ends the search wherever it stands.  `IS` may be left out
+(`CASE > 4`).
+
+### IF
+
+A line's `THEN` and `ELSE` may have nothing after them, and `ENDIF` is
+`END IF`.  The compiler wants a block `IF`, its `ELSEIF`, `ELSE` and `END
+IF` at the start of their lines, after labels and colons, as QBasic does.
+`EXIT WHILE` and a `DO` with a condition at both ends are extensions.
+`ON n GOTO` takes 0 to 255; the rest is an `Illegal function call`.
 
 ## Types
 

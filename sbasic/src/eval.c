@@ -2801,15 +2801,22 @@ static error_t exec_assign(env_t *env, stmt_t *s) {
     return err;
 }
 
-/* FOR, as GW-BASIC and QuickBASIC run it: the limit and the step are
- * evaluated once, into a frame on the activation's FOR stack; the control
+/* FOR, as QuickBASIC runs it: the start, the limit and the step are
+ * evaluated once, in that order, and each made the control variable's
+ * type (FOR I% = 1 TO 3.5 goes to 4) before the variable is set; the
  * variable is the counter, so the body may change it, and NEXT adds the
- * step to whatever it holds.  NEXT steps the topmost frame of its
- * variable (the top frame if it names none), dropping those above it --
- * loops left by GOTO -- so two FORs may share a NEXT (checkers).  A FOR
- * replaces only a frame of its own, with those above it (a loop entered
- * again by GOTO): an inner FOR of the same variable leaves the outer
- * loop running, as in QBasic (NBS P054). */
+ * step to whatever it holds.
+ *
+ * A NEXT that is the only one of its FOR, in FOR's own block, is that
+ * FOR's however it is reached: each FOR has one frame in its activation,
+ * made when it runs and kept (a RETURN or GOTO out of the loop leaves
+ * nothing behind that another NEXT could find).  QBasic loads only such
+ * programs.  The others (code_t's loose) are line-numbered BASIC's, and
+ * match as GW-BASIC does: the frames are a stack, and NEXT steps the
+ * topmost of its variable (the top one if it names none), dropping those
+ * above it, so two FORs may share a NEXT (checkers).  A FOR there
+ * replaces only a frame of its own, with those above it: an inner FOR of
+ * the same variable leaves the outer loop running (NBS P054). */
 /* for_slot_t: eval.h */
 
 static int for_in_range(double v, const for_slot_t *f) {
@@ -2819,6 +2826,14 @@ static int for_in_range(double v, const for_slot_t *f) {
 static error_t for_set(env_t *env, stmt_t *s, double v) {
     value_t nv = val_double(v);
     return store_into(env_get(env, s->for_stmt.var_name), &nv);
+}
+
+/* v as a counter of that type holds it */
+static error_t for_number(const value_t *v, val_type_t type, double *out) {
+    value_t x = val_default(type);
+    EVAL_CHECK(store_into(&x, v));
+    *out = VAL_IS_INT(type) ? (double)x.ival : x.dval;
+    return ERR_NONE;
 }
 
 static error_t for_start(env_t *env, stmt_t *s, for_slot_t *f, int *runs) {
@@ -2839,17 +2854,16 @@ static error_t for_start(env_t *env, stmt_t *s, for_slot_t *f, int *runs) {
         step_val = val_integer(1);
     }
     double counter;
-    value_t *cv;
-    error_t cerr = val_to_double(&start_val, &counter);
-    if (cerr == ERR_NONE) cerr = val_to_double(&end_val, &f->limit);
-    if (cerr == ERR_NONE) cerr = val_to_double(&step_val, &f->step);
+    value_t *cv = env_get(env, s->for_stmt.var_name);
+    val_type_t type = cv ? cv->type : s->for_stmt.var_type;
+    error_t cerr = for_number(&start_val, type, &counter);
+    if (cerr == ERR_NONE) cerr = for_number(&end_val, type, &f->limit);
+    if (cerr == ERR_NONE) cerr = for_number(&step_val, type, &f->step);
     val_clear(&start_val);
     val_clear(&end_val);
     val_clear(&step_val);
     if (cerr != ERR_NONE) return cerr;
     EVAL_CHECK(for_set(env, s, counter));
-    cv = env_get(env, s->for_stmt.var_name);
-    if (cv) val_to_double(cv, &counter);
     *runs = for_in_range(counter, f);
     return ERR_NONE;
 }
@@ -2878,12 +2892,9 @@ static error_t for_next(env_t *env, stmt_t *s, for_slot_t *f, int *again) {
         } else {
             cv->ival = (int)v;
         }
-    } else if (cv && cv->type == VAL_DOUBLE) {
-        v = cv->dval + f->step;
-        cv->dval = v;
-    } else if (cv && cv->type == VAL_SINGLE) {
-        v = single_round(cv->dval + f->step);
-        cv->dval = v;
+    } else if (cv && VAL_IS_FLOAT(cv->type)) {
+        cv->dval = for_step(cv->dval, f->step, f->limit, cv->type == VAL_SINGLE, again);
+        return ERR_NONE;
     } else {
         if (cv) EVAL_CHECK(val_to_double(cv, &v));
         v += f->step;
@@ -2895,76 +2906,66 @@ static error_t for_next(env_t *env, stmt_t *s, for_slot_t *f, int *again) {
     return ERR_NONE;
 }
 
-/* SELECT CASE: *which is the index of the clause that matches, in
- * order, CASE ELSE's when none does, the number of clauses when there is
- * no CASE ELSE either */
+/* v, a CASE's value, compared with the SELECT's test.  An INTEGER or LONG
+ * test has the value made its type first, rounded or an Overflow: with I%
+ * 3, CASE 3.4 matches and CASE 40000 cannot be (QBasic).  v is cleared */
+static error_t case_compare(const value_t *test, value_t *v, int *cmp) {
+    error_t err = eval_case_value(test->type, v);
+    if (err == ERR_NONE) err = val_compare(test, v, cmp);
+    val_clear(v);
+    return err;
+}
+
+error_t eval_case_value(val_type_t test, value_t *v) {
+    value_t x;
+    if (!VAL_IS_INT(test) || v->type == test) return ERR_NONE;
+    x = val_default(test);
+    EVAL_CHECK(store_into(&x, v));
+    *v = x;
+    return ERR_NONE;
+}
+
+static error_t case_match(env_t *env, const case_match_t *m, const value_t *test, int *found) {
+    value_t v, hi;
+    int cmp;
+    error_t err;
+    EVAL_CHECK(eval_expr(env, m->expr1, &v));
+    if (m->match_type == 1) {               /* a TO b: both worked out, then compared */
+        int cmp_hi;
+        if ((err = eval_expr(env, m->expr2, &hi)) != ERR_NONE) { val_clear(&v); return err; }
+        if ((err = case_compare(test, &v, &cmp)) != ERR_NONE) { val_clear(&hi); return err; }
+        EVAL_CHECK(case_compare(test, &hi, &cmp_hi));
+        *found = cmp >= 0 && cmp_hi <= 0;
+        return ERR_NONE;
+    }
+    EVAL_CHECK(case_compare(test, &v, &cmp));
+    switch (m->match_type == 2 ? m->is_op : CMP_EQ) {
+        case CMP_EQ: *found = cmp == 0; break;
+        case CMP_NE: *found = cmp != 0; break;
+        case CMP_LT: *found = cmp < 0; break;
+        case CMP_GT: *found = cmp > 0; break;
+        case CMP_LE: *found = cmp <= 0; break;
+        case CMP_GE: *found = cmp >= 0; break;
+    }
+    return ERR_NONE;
+}
+
+/* SELECT CASE: *which is the index of the first clause that matches --
+ * a CASE ELSE does, wherever it stands -- or the number of clauses */
 static error_t select_match(env_t *env, stmt_t *s, int *which) {
     value_t test;
+    error_t err = ERR_NONE;
+    int k = 0, found = 0;
     EVAL_CHECK(eval_expr(env, s->select_stmt.test_expr, &test));
-
-    int k = 0, else_k = -1;
-    *which = -1;
-
     for (case_clause_t *c = s->select_stmt.clauses; c; c = c->next, k++) {
-        if (c->is_else) {
-            else_k = k;
-            continue;
-        }
-
-        int found = 0;
-        for (int i = 0; i < c->nmatches && !found; i++) {
-            case_match_t *m = &c->matches[i];
-            if (m->match_type == 0) {
-                value_t v;
-                error_t err = eval_expr(env, m->expr1, &v);
-                if (err != ERR_NONE) { val_clear(&test); return err; }
-                int cmp;
-                err = val_compare(&test, &v, &cmp);
-                val_clear(&v);
-                if (err != ERR_NONE) { val_clear(&test); return err; }
-                if (cmp == 0) found = 1;
-            } else if (m->match_type == 1) {
-                value_t lo, hi;
-                error_t err = eval_expr(env, m->expr1, &lo);
-                if (err != ERR_NONE) { val_clear(&test); return err; }
-                err = eval_expr(env, m->expr2, &hi);
-                if (err != ERR_NONE) { val_clear(&lo); val_clear(&test); return err; }
-                int cmp_lo, cmp_hi;
-                err = val_compare(&test, &lo, &cmp_lo);
-                if (err == ERR_NONE)
-                    err = val_compare(&test, &hi, &cmp_hi);
-                val_clear(&lo);
-                val_clear(&hi);
-                if (err != ERR_NONE) { val_clear(&test); return err; }
-                if (cmp_lo >= 0 && cmp_hi <= 0) found = 1;
-            } else if (m->match_type == 2) {
-                value_t v;
-                error_t err = eval_expr(env, m->expr1, &v);
-                if (err != ERR_NONE) { val_clear(&test); return err; }
-                int cmp;
-                err = val_compare(&test, &v, &cmp);
-                val_clear(&v);
-                if (err != ERR_NONE) { val_clear(&test); return err; }
-                switch (m->is_op) {
-                    case CMP_EQ: found = (cmp == 0); break;
-                    case CMP_NE: found = (cmp != 0); break;
-                    case CMP_LT: found = (cmp < 0); break;
-                    case CMP_GT: found = (cmp > 0); break;
-                    case CMP_LE: found = (cmp <= 0); break;
-                    case CMP_GE: found = (cmp >= 0); break;
-                }
-            }
-        }
-
-        if (found) {
-            *which = k;
-            break;
-        }
+        found = c->is_else;
+        for (int i = 0; i < c->nmatches && !found && err == ERR_NONE; i++)
+            err = case_match(env, &c->matches[i], &test, &found);
+        if (found || err != ERR_NONE) break;
     }
-
     val_clear(&test);
-    if (*which < 0) *which = else_k >= 0 ? else_k : k;
-    return ERR_NONE;
+    *which = k;
+    return err;
 }
 
 static error_t exec_const(env_t *env, stmt_t *s) {
@@ -4775,6 +4776,7 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             error_t cerr = val_to_integer(&v, &idx);
             val_clear(&v);
             if (cerr != ERR_NONE) return cerr;
+            if (idx < 0 || idx > 255) return ERR_ILLEGAL_FUNCTION_CALL;
             if (idx < 1 || idx > s->on_branch.nlabels)
                 return ERR_NONE; /* out of range: just continue */
             int target = find_label(s->on_branch.labels[idx - 1]);
@@ -4790,6 +4792,7 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             error_t cerr = val_to_integer(&v, &idx);
             val_clear(&v);
             if (cerr != ERR_NONE) return cerr;
+            if (idx < 0 || idx > 255) return ERR_ILLEGAL_FUNCTION_CALL;
             if (idx < 1 || idx > s->on_branch.nlabels)
                 return ERR_NONE; /* out of range: just continue */
             int target = find_label(s->on_branch.labels[idx - 1]);
@@ -5089,29 +5092,46 @@ int act_return(act_t *a, int *pc) {
     return 1;
 }
 
-/* A FOR reached, its counter set: its own loop's frame, if it is
- * running (entered again by GOTO), and every loop above that, dropped;
- * a new frame on top when the loop runs */
-error_t act_for_enter(act_t *a, stmt_t *s, int runs, double limit, double step,
-                      int body_pc, value_t *var) {
-    for (int k = a->nfors - 1; k >= 0; k--)
-        if (a->fors[k].s == s) { a->nfors = k; break; }
-    if (!runs) return ERR_NONE;
-    if (a->nfors == a->cap_fors) {
-        int cap = a->cap_fors ? a->cap_fors * 2 : 8;
-        for_slot_t *t = realloc(a->fors, cap * sizeof(*t));
-        if (!t) return ERR_OUT_OF_MEMORY;
-        a->fors = t;
-        a->cap_fors = cap;
+/* The FOR at op k reached, its counter set (var: its value, or NULL):
+ * its frame made -- in loose code, when the loop runs, on top of the
+ * stack, its own running loop and every one above that dropped */
+error_t act_for_enter(act_t *a, int k, int runs, double limit, double step, value_t *var) {
+    stmt_t *s = a->c->ops[k].s;
+    for_slot_t *f;
+    if (a->c->loose) {
+        for (int i = a->nfors - 1; i >= 0; i--)
+            if (a->fors[i].s == s) { a->nfors = i; break; }
+        if (!runs) return ERR_NONE;
+        if (a->nfors == a->cap_fors) {
+            int cap = a->cap_fors ? a->cap_fors * 2 : 8;
+            for_slot_t *t = realloc(a->fors, cap * sizeof(*t));
+            if (!t) return ERR_OUT_OF_MEMORY;
+            a->fors = t;
+            a->cap_fors = cap;
+        }
+        f = &a->fors[a->nfors++];
+    } else {
+        if (!a->fors && !(a->fors = calloc((size_t)a->c->nfor, sizeof(*f))))
+            return ERR_OUT_OF_MEMORY;
+        f = &a->fors[a->c->ops[k].slot];
     }
-    for_slot_t *f = &a->fors[a->nfors++];
     f->s = s;
     f->limit = limit;
     f->step = step;
-    f->body_pc = body_pc;
+    f->body_pc = k + 1;
     f->var = var;               /* the counter's value, as of now */
     f->gen = env_generation;
     return ERR_NONE;
+}
+
+/* a NEXT whose FOR has not run (a GOTO into its body, a FOR that failed
+ * and was resumed past): QBasic's has the limit as never set, 0, and the
+ * step too, a literal as well, but for an INTEGER loop that writes none,
+ * whose step is the 1 in its NEXT (tests/native/intoloop.bas) */
+static error_t for_next_unset(env_t *env, const op_t *op, int *yes) {
+    const value_t *v = env_get(env, op->s->for_stmt.var_name);
+    for_slot_t z = { op->s, 0.0, !op->s->for_stmt.step && v && v->type == VAL_INTEGER, op->slot + 1, NULL, 0 };
+    return for_next(env, op->s, &z, yes);
 }
 
 static error_t event_poll(void);
@@ -5142,7 +5162,7 @@ static inline __attribute__((always_inline)) error_t act_step_in(act_t *a, int *
             for_slot_t f;
             if (trace_enabled) eval_trace(op->s);
             EVAL_CHECK(for_start(env, op->s, &f, &yes));
-            EVAL_CHECK(act_for_enter(a, op->s, yes, f.limit, f.step, pc + 1, NULL));
+            EVAL_CHECK(act_for_enter(a, pc, yes, f.limit, f.step, NULL));
             if (!yes) {
                 if (op->target < 0) return ERR_FOR_WITHOUT_NEXT;
                 *ppc = op->target;
@@ -5153,21 +5173,20 @@ static inline __attribute__((always_inline)) error_t act_step_in(act_t *a, int *
         }
         case OP_NEXT: {
             int k = a->nfors - 1;
+            if (!a->c->loose) {
+                for_slot_t *f = a->fors ? &a->fors[a->c->ops[op->slot].slot] : NULL;
+                EVAL_CHECK(f && f->s ? for_next(env, op->s, f, &yes) : for_next_unset(env, op, &yes));
+                *ppc = yes ? op->slot + 1 : pc + 1;
+                return ERR_NONE;
+            }
             if (!op->invert)
                 while (k >= 0 && a->fors[k].s != op->s &&
                        strcmp(a->fors[k].s->for_stmt.var_name,
                               op->s->for_stmt.var_name) != 0)
                     k--;
             if (k < 0) {
-                /* no loop running (a GOTO into its body, a FOR that
-                 * failed and was resumed past): QBasic's NEXT then has
-                 * its FOR's limit as never set, 0, and its step 1 if the
-                 * FOR writes none, else as never set too, 0 -- a literal
-                 * as well (checked both ways, tests/native/intoloop.bas) */
-                double zstep = op->s->for_stmt.step ? 0.0 : 1.0;
-                for_slot_t z = { op->s, 0.0, zstep, op->slot + 1, NULL, 0 };
-                EVAL_CHECK(for_next(env, op->s, &z, &yes));
-                *ppc = yes ? z.body_pc : pc + 1;
+                EVAL_CHECK(for_next_unset(env, op, &yes));
+                *ppc = yes ? op->slot + 1 : pc + 1;
                 return ERR_NONE;
             }
             a->nfors = k + 1;
@@ -5187,7 +5206,7 @@ static inline __attribute__((always_inline)) error_t act_step_in(act_t *a, int *
             return ERR_NONE;
         }
         case OP_EXITFOR:
-            /* its own loop's frame, if that is the one on top (a FOR
+            /* (loose) its own loop's frame, if that is the one on top (a FOR
              * that failed has none, and an enclosing loop's stays) */
             if (a->nfors > 0 && a->fors[a->nfors - 1].s == a->c->ops[op->slot].s)
                 a->nfors--;

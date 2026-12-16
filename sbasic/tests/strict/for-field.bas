@@ -1,0 +1,5 @@
+TYPE t
+x AS INTEGER
+END TYPE
+DIM r AS t
+FOR r.x = 1 TO 3: PRINT r.x: NEXT

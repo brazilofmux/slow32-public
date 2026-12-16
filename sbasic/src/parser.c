@@ -686,8 +686,44 @@ static int at_stmt_end(parser_t *p) {
            t == TOK_ELSE;
 }
 
+/* the word the parser is at, len characters, has only labels and colons
+ * before it on its line (a block IF's lines must, in QuickBASIC) */
+static int leads_line(parser_t *p, int len) {
+    const char *src = p->lex.src;
+    int q = lexer_peek(&p->lex)->type == TOK_EOF ? 0 : p->lex.pos - len, i = q;
+    while (i > 0 && src[i - 1] != '\n') i--;
+    for (;;) {
+        int w;
+        while (i < q && (src[i] == ' ' || src[i] == '\t' || src[i] == ':')) i++;
+        if (i >= q) return 1;
+        for (w = i; w < q && (isalnum((unsigned char)src[w]) || src[w] == '.' || src[w] == '_'); w++) ;
+        if (w == i) return 0;
+        if (!isdigit((unsigned char)src[i])) {
+            while (w < q && src[w] == ' ') w++;
+            if (w >= q || src[w] != ':' || strncasecmp(src + i, "ELSE:", 5) == 0 || strncasecmp(src + i, "ELSE ", 5) == 0)
+                return 0;
+        }
+        i = w;
+    }
+}
+
+static void must_lead(parser_t *p, int leads, int line, const char *what) {
+    int at = p->lex.line;
+    if (leads) return;
+    p->lex.line = line;
+    lexer_note(&p->lex, "not-first", "%s must begin its line", what);
+    p->lex.line = at;
+}
+
+/* at ENDIF, which QuickBASIC reads as END IF where a block IF is open */
+static int at_endif(parser_t *p) {
+    token_t *t = lexer_peek(&p->lex);
+    return t->type == TOK_IDENT && !t->suffix && strcmp(t->text, "ENDIF") == 0;
+}
+
 /* Check if current token is END followed by a specific keyword */
 static int check_end_keyword(parser_t *p, token_type_t kw) {
+    if (kw == TOK_IF && at_endif(p)) return 1;
     if (!lexer_check(&p->lex, TOK_END)) return 0;
     int save_pos = p->lex.pos;
     int save_line = p->lex.line;
@@ -711,6 +747,11 @@ static int check_end_keyword(parser_t *p, token_type_t kw) {
 
 /* Consume END <keyword> */
 static void consume_end_keyword(parser_t *p, token_type_t kw) {
+    if (kw == TOK_IF) {
+        int one = at_endif(p);
+        must_lead(p, leads_line(p, one ? 5 : 3), p->lex.line, "END IF");
+        if (one) { lexer_skip(&p->lex); return; }
+    }
     lexer_skip(&p->lex); /* END */
     lexer_skip(&p->lex); /* keyword */
 }
@@ -1148,12 +1189,18 @@ static stmt_t *parse_assign(parser_t *p, const char *name) {
 /* A single-line IF's THEN or ELSE: the statements to the end of the
  * line (or to the ELSE), separated by colons.  A line number there is a
  * GOTO, not a label as it is at the start of a line. */
+static int at_line_end(parser_t *p) {
+    return lexer_check(&p->lex, TOK_EOL) || lexer_check(&p->lex, TOK_EOF);
+}
+
 static stmt_t *parse_if_branch(parser_t *p) {
     stmt_t *head = NULL, *tail = NULL;
-    while (lexer_match(&p->lex, TOK_COLON)) {}   /* (IF c THEN : ...: an empty statement first) */
     while (1) {
-        token_t *tok = lexer_peek(&p->lex);
+        token_t *tok;
         stmt_t *s;
+        while (lexer_match(&p->lex, TOK_COLON)) {}      /* (empty statements: IF c THEN : : ...) */
+        if (at_line_end(p) || lexer_check(&p->lex, TOK_ELSE)) break;    /* (THEN ELSE ...: none) */
+        tok = lexer_peek(&p->lex);
         if (tok->type == TOK_INTEGER_LIT) {
             char target[64];
             int line = tok->line;
@@ -1169,10 +1216,6 @@ static stmt_t *parse_if_branch(parser_t *p) {
             stmt_append(&head, &tail, s);
         }
         if (!lexer_check(&p->lex, TOK_COLON)) break;
-        lexer_skip(&p->lex);
-        if (lexer_check(&p->lex, TOK_EOL) || lexer_check(&p->lex, TOK_EOF) ||
-            lexer_check(&p->lex, TOK_ELSE))
-            break;
     }
     return head;
 }
@@ -1181,7 +1224,7 @@ static stmt_t *parse_block_else(parser_t *p, int line);
 static stmt_t *parse_elseif(parser_t *p);
 
 static stmt_t *parse_if(parser_t *p) {
-    int line = lexer_peek(&p->lex)->line;
+    int line = lexer_peek(&p->lex)->line, leads = leads_line(p, 2);
     lexer_skip(&p->lex);
     expr_t *cond = parse_expr(p);
     if (!cond) return NULL;
@@ -1203,6 +1246,7 @@ static stmt_t *parse_if(parser_t *p) {
     }
 
     /* Block form */
+    must_lead(p, leads, line, "a block IF");
     stmt_t *then_body = parse_block(p, BLK_END_IF | BLK_ELSE);
     stmt_t *else_body = block_unended(p, line, "IF without END IF") ? NULL : parse_block_else(p, line);
     if (p->error != ERR_NONE) {
@@ -1213,6 +1257,8 @@ static stmt_t *parse_if(parser_t *p) {
 
 /* a block IF's ELSEIF ... or ELSE ...: its else branch (NULL at END IF) */
 static stmt_t *parse_block_else(parser_t *p, int line) {
+    if (lexer_check(&p->lex, TOK_ELSEIF)) must_lead(p, leads_line(p, 6), p->lex.line, "ELSEIF");
+    else if (lexer_check(&p->lex, TOK_ELSE)) must_lead(p, leads_line(p, 4), p->lex.line, "a block IF's ELSE");
     if (lexer_check(&p->lex, TOK_ELSEIF))
         return parse_elseif(p);         /* a nested IF in the else branch */
     if (lexer_match(&p->lex, TOK_ELSE)) {
@@ -1244,6 +1290,7 @@ static stmt_t *parse_elseif(parser_t *p) {
 }
 
 static stmt_t *parse_for(parser_t *p) {
+    char rec[64], field[64];
     int line = lexer_peek(&p->lex)->line;
     lexer_skip(&p->lex);
     if (!lexer_check(&p->lex, TOK_IDENT)) {
@@ -1252,6 +1299,8 @@ static stmt_t *parse_for(parser_t *p) {
     token_t var = lexer_next(&p->lex);
     canon_tok(p, &var);
     val_type_t vt = var_type_from_name(var.text);
+    if (record_split(p, var.text, rec, field))
+        lexer_note(&p->lex, "expected-equals", "FOR %s: a record's field is no loop's variable", var.text);
     if (!expect(p, TOK_EQ)) return NULL;
     expr_t *start = parse_expr(p);
     if (!start) return NULL;
@@ -1348,6 +1397,8 @@ static stmt_t *parse_do(parser_t *p) {
         }
     }
 
+    if (pre_cond && post_cond)
+        lexer_note(&p->lex, "not-qb", "%s a condition at both ends", "DO ... LOOP with");
     stmt_t *s = stmt_do_loop(pre_cond, pre_until, post_cond, post_until, body, line);
     if (s) s->do_loop.loop_line = loop_line;
     return s;
@@ -1395,11 +1446,11 @@ static stmt_t *parse_select(parser_t *p) {
 
         /* Parse match conditions (comma-separated) */
         while (1) {
-            if (lexer_check(&p->lex, TOK_IS)) {
-                /* CASE IS <op> expr */
-                lexer_skip(&p->lex);
-                cmpop_t op;
-                if (!take_compare(p, &op)) {
+            cmpop_t op;
+            int is = lexer_match(&p->lex, TOK_IS), compares = take_compare(p, &op);
+            if (is || compares) {
+                /* CASE IS <op> expr; QBasic puts in an IS left out */
+                if (!compares) {
                     parser_error(p, ERR_SYNTAX);
                     case_clause_free(cc); expr_free(test);
                     case_clause_free(clauses); return NULL;
@@ -1458,7 +1509,11 @@ static stmt_t *parse_exit(parser_t *p) {
 
     exit_type_t what;
     if (lexer_check(&p->lex, TOK_FOR))           { what = EXIT_FOR; lexer_skip(&p->lex); }
-    else if (lexer_check(&p->lex, TOK_WHILE))    { what = EXIT_WHILE; lexer_skip(&p->lex); }
+    else if (lexer_check(&p->lex, TOK_WHILE))    {
+        what = EXIT_WHILE;
+        lexer_skip(&p->lex);
+        lexer_note(&p->lex, "not-qb", "%s is no QuickBASIC statement", "EXIT WHILE");
+    }
     else if (lexer_check(&p->lex, TOK_DO))       { what = EXIT_DO; lexer_skip(&p->lex); }
     else if (lexer_check(&p->lex, TOK_SUB))      { what = EXIT_SUB; lexer_skip(&p->lex); }
     else if (lexer_check(&p->lex, TOK_FUNCTION)) { what = EXIT_FUNCTION; lexer_skip(&p->lex); }

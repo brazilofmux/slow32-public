@@ -165,6 +165,19 @@ double single_round(double v) {
     return (double)(float)v;
 }
 
+/* QBasic adds in the 8087's 80 bits and looks at that sum, not at what the
+ * counter keeps of it: FOR X = 0 TO 1 STEP .2 ends at .8, the steps' excess
+ * (.2 is a little more than a fifth) having taken the last sum past the
+ * limit that its SINGLE is.  Two SINGLEs' sum is exact here too; two
+ * DOUBLEs' is not, and where it comes to the limit itself (v = x + step),
+ * what rounding lost of it (e, by the two-sum) says which side it was, if
+ * 80 bits would have kept that much.  Whether the loop goes on */
+int for_step_at(double x, double step, double v) {
+    double b = v - x, e = (x - (v - b)) + (step - b);
+    if (fabs(e) <= fabs(v) * 2.7105054312137611e-20) return 1;      /* 2^-65 */
+    return step >= 0 ? e < 0 : e > 0;
+}
+
 value_t val_string(const char *s, int len) {
     value_t r;
     r.type = VAL_STRING;

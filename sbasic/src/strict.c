@@ -930,7 +930,7 @@ static void ty_want(check_t *c, expr_t *e, int want, const char *what) {
     int k;
     if (!e) return;
     k = ty_expr(c, e);
-    if (k != K_ANY && k != want) ty_mismatch(c, e->line, what);
+    if (k != K_ANY && want != K_ANY && k != want) ty_mismatch(c, e->line, what);
 }
 
 /* name's exact type: by its suffix, as it was declared, else a SINGLE; -1
@@ -1242,8 +1242,14 @@ static void ty_stmt(check_t *c, stmt_t *s) {
         stmt_exprs(s, ty_top, c);
         return;
     case STMT_SELECT:
-        ty_expr(c, s->select_stmt.test_expr);
-        for (case_clause_t *cl = s->select_stmt.clauses; cl; cl = cl->next) ty_list(c, cl->body);
+        k = ty_expr(c, s->select_stmt.test_expr);
+        for (case_clause_t *cl = s->select_stmt.clauses; cl; cl = cl->next) {
+            for (int i = 0; i < cl->nmatches; i++) {
+                ty_want(c, cl->matches[i].expr1, k, "a CASE of the other type than its SELECT");
+                ty_want(c, cl->matches[i].expr2, k, "a CASE of the other type than its SELECT");
+            }
+            ty_list(c, cl->body);
+        }
         return;
     default:
         stmt_exprs(s, ty_top, c);

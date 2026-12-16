@@ -1,5 +1,6 @@
 ' a jump into a FOR's body, a limit that is a constant: the FOR never ran,
-' so its NEXT has the limit 0, and the step 1 if none is written, else 0 --
+' so its NEXT has the limit 0, and the step 1 if none is written (these are
+' INTEGER loops), else 0 --
 ' the compiler may not fold either into a NEXT reached this way.  And the
 ' same after a FOR whose start overflowed, resumed past
 DEFINT A-Z

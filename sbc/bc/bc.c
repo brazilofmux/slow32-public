@@ -2068,7 +2068,7 @@ static void on_branch(stmt_t *s, int is_gosub) {
     if (!targets) { fprintf(stderr, "s32-bc: out of memory\n"); exit(1); }
     cb = h_ncarg;
     carg_bv(x);
-    i = call_end(cb, 3, "bcrt_int", NULL);
+    i = call_end(cb, 3, "bcrt_on", NULL);
     k = hi_emit(HI_ADDI, TY_INT, i, -1, -1, NULL);
     ok = hi_emit(HI_SLTU, TY_INT, k, iconst(n), 0, NULL);
     hi_emit(HI_BRC, TY_VOID, ok, tab, cont, NULL);
@@ -2469,9 +2469,9 @@ static for_t *bc_fors;
 static int bc_nfors, bc_capfors;
 
 /* Each FOR's limit and step have two words of their own, 0 from the
- * start: a NEXT whose FOR has not run (a GOTO into its body) finds the
- * limit 0, as QBasic's does, and the step as written when it is a
- * literal (compiled into the NEXT), else 0 (eval.c OP_NEXT, NBS P055) */
+ * start: a NEXT whose FOR has not run (a GOTO into its body) finds both
+ * 0, as QBasic's does, but the step 1 of an INTEGER loop that writes
+ * none, compiled into the NEXT (eval.c for_next_unset, NBS P055) */
 typedef struct { stmt_t *s; int w[4]; } forslots_t;
 static forslots_t *bc_forslots;
 static int bc_nforslots, bc_capforslots;
@@ -2618,9 +2618,9 @@ static bv_t slot_load(const slot_t *s) {
               s->ahi < 0 ? -1 : hi_emit(HI_LOAD, TY_INT, s->ahi, -1, 0, NULL), -1, s->st);
 }
 
-/* whether the loop runs with its variable as it is (for_in_range) */
-static int for_runs(for_t *f) {
-    bv_t x = var_load(f->v), lim = slot_load(&f->lim), stp;
+/* whether the loop runs with its variable x (for_in_range) */
+static int for_runs(for_t *f, bv_t x) {
+    bv_t lim = slot_load(&f->lim), stp;
     int up, le, ge;
     if (f->stp.k) return compare01(f->stp.kv >= 0 ? CMP_LE : CMP_GE, x, lim);
     stp = slot_load(&f->stp);
@@ -2771,6 +2771,38 @@ static int loop_mirrors(stmt_t *s) {
     return base;
 }
 
+/* x as a FOR's variable of type ty holds it, a constant still one */
+static bv_t for_number(bv_t x, int ty) {
+    if (x.k && st_num(x.st) && st_int(ty)) {
+        double r = val_rint(x.kv);
+        if (ty == VAL_INTEGER ? r >= -32768 && r <= 32767 : r >= -2147483648.0 && r <= 2147483647.0)
+            return kint((long long)r, ty);
+    }
+    return store_coerce(x, ty);
+}
+
+static int has_label(const stmt_t *s) {
+    for (; s; s = s->next)
+        switch (s->type) {
+        case STMT_LABEL: return 1;
+        case STMT_IF: if (has_label(s->if_stmt.then_body) || has_label(s->if_stmt.else_body)) return 1; break;
+        case STMT_WHILE: if (has_label(s->while_stmt.body)) return 1; break;
+        case STMT_DO_LOOP: if (has_label(s->do_loop.body)) return 1; break;
+        case STMT_SELECT:
+            for (case_clause_t *c = s->select_stmt.clauses; c; c = c->next)
+                if (has_label(c->body)) return 1;
+            break;
+        default: break;
+        }
+    return 0;
+}
+
+/* FOR s's NEXT may run with the FOR not run: a label after it to go to, or
+ * a handler to come back from the FOR's own error */
+static int for_entered(stmt_t *s) {
+    return bc_trap || has_label(s->next);
+}
+
 static void bc_for(stmt_t *s) {
     for_t *f;
     region_t r;
@@ -2787,11 +2819,12 @@ static void bc_for(stmt_t *s) {
     start = expr(s->for_stmt.start);
     lim = expr(s->for_stmt.end);
     stp = s->for_stmt.step ? expr(s->for_stmt.step) : kint(1, VAL_INTEGER);
-    /* (all three numbers, then the variable set, then the limit and step
-     * kept: a start that overflows leaves them as they were -- QBasic's
-     * NEXT, resumed past it, has the limit 0) */
-    if (!st_num(lim.st)) lim = coerce(lim, VAL_DOUBLE);
-    if (!st_num(stp.st)) stp = coerce(stp, VAL_DOUBLE);
+    /* (all three made the variable's type, then the variable set and the
+     * limit and step kept: one that overflows leaves them as they were --
+     * QBasic's NEXT, resumed past it, has the limit 0) */
+    start = for_number(start, v->type);
+    lim = for_number(lim, v->type);
+    stp = for_number(stp, v->type);
     var_store(v, start);
     f = &bc_fors[bc_nfors++];
     f->v = v;
@@ -2803,7 +2836,7 @@ static void bc_for(stmt_t *s) {
     if (!bc_trap) region_for(s, &r);
     f->lim = slot_of(lim, forslots_of(s), r.ok && lim.k);
     f->stp = slot_of(stp, forslots_of(s) + 2,
-                     !s->for_stmt.step || (r.ok && stp.k));
+                     stp.k && (r.ok || (!s->for_stmt.step && (v->type == VAL_INTEGER || !for_entered(s)))));
     f->mbase = bc_nmirrors;
     f->no_overflow = 0;
     {
@@ -2819,7 +2852,7 @@ static void bc_for(stmt_t *s) {
             }
         }
     }
-    runs = for_runs(f);
+    runs = for_runs(f, var_load(f->v));
     f->body = new_blk();
     f->exit = new_blk();
     hi_emit(HI_BRC, TY_VOID, runs, f->body, f->exit, NULL);
@@ -2830,14 +2863,14 @@ static void bc_for(stmt_t *s) {
 /* NEXT [v, ...]: each closes the innermost open FOR (the checker made
  * sure it is the one named), steps its variable where it lives
  * (for_next: an integer's sum stored if it is one in range, else
- * stored as an assignment stores it; a SINGLE's rounded, a DOUBLE's as
- * it is), and loops while it is in range */
+ * stored as an assignment stores it; a float's as for_step has it), and
+ * loops while it is in range */
 static void bc_next(stmt_t *s) {
     int k = s->next_stmt.nvars ? s->next_stmt.nvars : 1;
     for (int i = 0; i < k; i++) {
         for_t *f;
         bv_t cur, stp, nv;
-        int runs;
+        int runs = -1;
         if (bc_nfors == 0) { bc_error(s->line, "NEXT without FOR"); return; }
         op_here();
         f = &bc_fors[--bc_nfors];
@@ -2854,19 +2887,28 @@ static void bc_next(stmt_t *s) {
             } else
                 nv = flt_arith(OP_ADD, cur, stp);
             var_store(f->v, nv);
+        } else if (f->v->type == VAL_DOUBLE) {
+            bv_t lim = slot_load(&f->lim);
+            int xlo, xhi, slo, shi, llo, lhi, cb;
+            dwords(cur, &xlo, &xhi);
+            dwords(stp, &slo, &shi);
+            dwords(lim, &llo, &lhi);
+            cb = h_ncarg;
+            carg(xlo, 0); carg(xhi, 0); carg(slo, 0); carg(shi, 0); carg(llo, 0); carg(lhi, 0);
+            nv = mk(0, 0, -1, VAL_DOUBLE);
+            nv.lo = call_end(cb, 6, "bcrt_for_step", &nv.hi);
+            runs = call_end(h_ncarg, 0, "bcrt_for_runs", NULL);
+            hi_emit(HI_STORE, TY_INT, VA(f->v), nv.lo, 0, NULL);
+            hi_emit(HI_STORE, TY_INT, VH(f->v), nv.hi, 0, NULL);
         } else {
-            int w;
+            int w;                          /* (the sum looked at, not its SINGLE: for_step) */
             nv = flt_arith(OP_ADD, cur, stp);
-            if (f->v->type == VAL_DOUBLE) {
-                hi_emit(HI_STORE, TY_INT, VA(f->v), nv.lo, 0, NULL);
-                hi_emit(HI_STORE, TY_INT, VH(f->v), nv.hi, 0, NULL);
-            } else {
-                w = call_d1("__fp64_cvt_DtoF", nv.lo, nv.hi, NULL);
-                h_ty[w] = TY_FLOAT;
-                hi_emit(HI_STORE, TY_FLOAT, VA(f->v), w, 0, NULL);
-            }
+            runs = for_runs(f, nv);
+            w = call_d1("__fp64_cvt_DtoF", nv.lo, nv.hi, NULL);
+            h_ty[w] = TY_FLOAT;
+            hi_emit(HI_STORE, TY_FLOAT, VA(f->v), w, 0, NULL);
         }
-        runs = for_runs(f);
+        if (runs < 0) runs = for_runs(f, var_load(f->v));
         hi_emit(HI_BRC, TY_VOID, runs, f->body, f->exit, NULL);
         bc_live = 0;
         begin_blk(f->exit);
@@ -3573,10 +3615,22 @@ static void unhold(const held_t *h) {
     call_end(cb, h->st == ST_DYN ? 2 : 1, h->st == ST_DYN ? "bcrt_vunref" : "bcrt_unref", NULL);
 }
 
+/* a CASE's value as the test is compared with it (eval_case_value) */
+static bv_t case_value(const held_t *t, bv_t v) {
+    int cb, w;
+    if (st_int(t->st)) return v.k && st_num(v.st) ? for_number(v, t->st) : coerce(v, t->st);
+    if (t->st != ST_DYN) return v;
+    v = dynv(v);
+    cb = h_ncarg;
+    carg_bv(v);
+    w = hi_emit(HI_LOAD, TY_INT, t->a[2], -1, 0, NULL);
+    carg(w, 0);
+    return bv_call("bcrt_case", cb, 4);
+}
+
 /* SELECT CASE, as select_match: the test evaluated once; the clauses in
  * order, each's matches in order until one holds (a range's bounds
- * both evaluated, then both compared); CASE ELSE (the last one) when
- * none does */
+ * both evaluated, then both compared); a CASE ELSE ends the search */
 static void bc_select(stmt_t *s) {
     held_t t;
     int n = 0, k, else_k = -1, end, none, *hit;
@@ -3590,16 +3644,17 @@ static void bc_select(stmt_t *s) {
     if (!hit) { fprintf(stderr, "s32-bc: out of memory\n"); exit(1); }
     for (k = 0, c = s->select_stmt.clauses; c; c = c->next, k++) {
         hit[k] = new_blk();
+        if (else_k >= 0) continue;      /* (none is looked at after a CASE ELSE) */
         if (c->is_else) { else_k = k; continue; }
         for (int i = 0; i < c->nmatches; i++) {
             case_match_t *m = &c->matches[i];
             int yes, next = new_blk();
             if (m->match_type == 1) {
                 bv_t lo = expr(m->expr1), hi = expr(m->expr2);
-                int a = compare01(CMP_GE, held(&t), lo);
-                yes = bin(HI_AND, a, compare01(CMP_LE, held(&t), hi));
+                int a = compare01(CMP_GE, held(&t), case_value(&t, lo));
+                yes = bin(HI_AND, a, compare01(CMP_LE, held(&t), case_value(&t, hi)));
             } else {
-                bv_t v = expr(m->expr1);
+                bv_t v = case_value(&t, expr(m->expr1));
                 yes = compare01(m->match_type == 2 ? (int)m->is_op : CMP_EQ, held(&t), v);
             }
             hi_emit(HI_BRC, TY_VOID, yes, hit[k], next, NULL);

@@ -381,6 +381,24 @@ int bcrt_convi(int lo, int hi, int t, int to) {
     return slot.ival;
 }
 
+/* a NEXT of a DOUBLE: the sum, then whether the loop goes on */
+static int for_again;
+pair_t bcrt_for_step(int xlo, int xhi, int slo, int shi, int llo, int lhi) {
+    value_t x = take(xlo, xhi, VAL_DOUBLE), s = take(slo, shi, VAL_DOUBLE), l = take(llo, lhi, VAL_DOUBLE);
+    x.dval = for_step(x.dval, s.dval, l.dval, 0, &for_again);
+    return give(&x);
+}
+
+int bcrt_for_runs(void) { return for_again; }
+
+/* a CASE's value, for a test of type test */
+pair_t bcrt_case(int lo, int hi, int t, int test) {
+    value_t v = take(lo, hi, t);
+    error_t e = eval_case_value((val_type_t)test, &v);
+    if (e != ERR_NONE) bcrt_fail(e);
+    return give(&v);
+}
+
 /* --- strings, their types known: pointers in, nothing taken (compiled
  * code lets go of what it owns), a new reference out --------------- */
 
@@ -1478,4 +1496,11 @@ int bcrt_int(int lo, int hi, int t) {
     val_clear(&x);
     if (e != ERR_NONE) bcrt_fail(e);
     return i;
+}
+
+/* ON n GOTO's n: 0 to 255 */
+int bcrt_on(int lo, int hi, int t) {
+    int n = bcrt_int(lo, hi, t);
+    if (n < 0 || n > 255) bcrt_fail(ERR_ILLEGAL_FUNCTION_CALL);
+    return n;
 }

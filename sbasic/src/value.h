@@ -109,6 +109,16 @@ value_t val_double(double v);
 value_t val_single(double v);           /* not rounded: an intermediate */
 int val_digits(double d, int prec, char *digits);     /* (digits: prec + 2 at least) */
 double single_round(double v);          /* to the nearest single */
+/* what NEXT makes of a SINGLE (or DOUBLE) counter x: x + step, and in
+ * *again whether the loop goes on */
+int for_step_at(double x, double step, double v);
+static inline double for_step(double x, double step, double limit, int single, int *again) {
+    double v = x + step;
+    *again = step >= 0 ? v <= limit : v >= limit;
+    if (single) return (double)(float)v;
+    if (v == limit) *again = for_step_at(x, step, v);
+    return v;
+}
 value_t val_string(const char *s, int len);
 value_t val_string_cstr(const char *s);
 value_t val_default(val_type_t type);

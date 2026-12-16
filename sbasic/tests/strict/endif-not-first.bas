@@ -1,0 +1,2 @@
+IF 1 THEN
+PRINT 1: END IF

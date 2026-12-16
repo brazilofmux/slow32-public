@@ -1,0 +1,5 @@
+IF 1 THEN
+PRINT 1
+ENDIF
+endif = 3
+PRINT endif

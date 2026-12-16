@@ -14,6 +14,9 @@ and only counted (LANGUAGE.md, "Arithmetic"):
               of -2147483648
 
     exprqb.py [-n PROGRAMS] [-s FIRST-SEED]      exit 1 if any other differs
+    exprqb.py --loops ...   FOR loops of random bounds and steps instead, how
+                            many turns each takes and where its counter ends
+                            (a DOUBLE loop's last turn is among the digits)
 
 Its first runs (2026-12-16) found NOT refused as an operand, \\ and MOD
 of a float typed by its value, powers past the range taken for
@@ -54,6 +57,19 @@ def program(seed):
         lines.append('PRINT %d; %s' % (i, expr(r, r.choice([1, 1, 2, 2, 3]))))
     return '\n'.join(lines + ['END', 'h: PRINT "E"; ERR', 'RESUME NEXT']) + '\n'
 
+def loops(seed):
+    r = random.Random(seed)
+    lines = ['ON ERROR GOTO h']
+    for i in range(EACH):
+        step = r.choice('.1 .2 .3 .7 1.1 .01 1 2 .25 1.5 2.5 .1# .3# 1/3 -.1 -1 -.7 1/7'.split())
+        first = r.choice('0 1 .5 -1 2.5 .1 1/3 100 1000 .3#'.split())
+        last = '%s + %d * %s' % (first, r.choice([1, 2, 3, 5, 7, 10, 13, 30]), step)
+        if r.random() < .4: last = r.choice('1 2 10 -3 1.5 .9# 101 0'.split())
+        t = r.choice('%&!!!#')
+        lines.append('c = 0: FOR x%s = %s TO %s STEP %s: c = c + 1: IF c > 60 THEN EXIT FOR' % (t, first, last, step))
+        lines.append('NEXT: PRINT %d; c; x%s' % (i, t))
+    return '\n'.join(lines + ['END', 'h: PRINT "E"; ERR', 'RESUME NEXT']) + '\n'
+
 def answers(out):
     """the number each PRINT made, or 'E n'"""
     if isinstance(out, str): return None
@@ -72,6 +88,7 @@ def number(s):
     except ValueError: return None
 
 def kind(ours, qb, text):
+    if text.startswith('NEXT'): return 'digits' if text.endswith('#') else None
     a, b = number(ours or ''), number(qb or '')
     if a is not None and b is not None:
         if any(c in text for c in '=<>') and '^' in text: return 'digits'   # (compared)
@@ -80,8 +97,8 @@ def kind(ours, qb, text):
     if '#INF' in (qb or '') or qb == 'E 6' or ours in ('E 6', 'E 11'): return 'range'
     return None
 
-def one(seed):
-    src = program(seed)
+def one(seed, make=program):
+    src = make(seed)
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, 'p.bas')
         open(path, 'w').write(src)
@@ -92,11 +109,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('-n', type=int, default=300)
     ap.add_argument('-s', type=int, default=0)
+    ap.add_argument('--loops', action='store_true')
     a = ap.parse_args()
     if not nbs.qbasic_exe(): sys.exit(2)
     count = {'same': 0, 'digits': 0, 'order': 0, 'range': 0, 'DIFFER': 0}
     with cf.ThreadPoolExecutor(8) as ex:
-        for seed, src, ours, qb in ex.map(one, range(a.s, a.s + a.n)):
+        for seed, src, ours, qb in ex.map(lambda s: one(s, loops if a.loops else program), range(a.s, a.s + a.n)):
             if ours is None or qb is None:
                 print('seed %d: no answer (%s)' % (seed, 'ours' if ours is None else 'QBasic'))
                 count['DIFFER'] += 1
