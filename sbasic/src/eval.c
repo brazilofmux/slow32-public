@@ -410,7 +410,7 @@ error_t eval_array_records(const char *name, int ti, int n, const val_type_t *ty
 }
 
 static error_t field_slot(env_t *env, const char *var, const char *field,
-                          expr_t *elem, value_t **out, val_type_t *ftype, int *flen);
+                          expr_t *elem, value_t **out, val_type_t *ftype, int *flen, value_t **recp);
 
 /* array name a STRING * n's: each element not yet n characters (one new
  * to the DIM, or REDIM PRESERVE) made n CHR$(0)s -- for compiled code too */
@@ -675,15 +675,18 @@ static error_t proc_prepare(proc_entry_t *proc) {
     return ERR_NONE;
 }
 
-/* An argument passed by reference, as QBasic passes a variable or an
- * array element: a variable's value is linked to the parameter; an
- * element is copied in and back out when the call returns (the array may
- * be REDIMmed meanwhile: copied back only where it still is) */
+/* An argument passed by reference, as QBasic passes it: a variable's
+ * value, or a record variable's numeric field, is linked to the
+ * parameter; an array's element, an element's field and a STRING * n are
+ * copied in, and back when the call returns, the last argument first (an
+ * array may be REDIMmed meanwhile: copied back only where it still is) */
 typedef struct {
-    value_t *ref;               /* a variable's value */
+    value_t *ref;               /* a variable's value, or a field's */
+    value_t *back;              /* where a field's or a STRING * n's value goes back */
+    value_t hold;               /* a field's record, held for the call */
     const char *arr;            /* an element's array, by name ... */
     int nidx, idx[MAX_ARRAY_DIMS];
-    int fixlen;                 /* a STRING * n variable's n: cut to it after */
+    int fixlen;                 /* back's n, a STRING * n */
     int is_array;               /* a whole array, name(), for an array parameter: */
     char akey[ARRAY_KEY_MAX];   /* its key (array_ref_key) */
 } arg_ref_t;
@@ -702,22 +705,36 @@ static val_type_t param_type(const stmt_t *def, int i) {
     return t;
 }
 
+static void refs_clear(arg_ref_t *refs, int n) {
+    for (int i = 0; refs && i < n; i++) val_clear(&refs[i].hold);
+}
+
+/* STATIC name's DIM, or its AS: the statement, NULL if it has none */
+typedef struct { const char *name; stmt_t *dim; } static_dim_t;
+
+static void static_dim_is(stmt_t *s, void *ctx) {
+    static_dim_t *d = ctx;
+    if (s->type == STMT_DIM_SCALAR && !d->dim && strcmp(s->dim_scalar.name, d->name) == 0) d->dim = s;
+}
+
 /* A call, its arguments evaluated (and taken: they are cleared); refs,
  * if not NULL, says which are passed by reference (a by-value one is
  * converted to its parameter's type) */
-static error_t call_proc_values(proc_entry_t *proc, value_t *arg_vals, const arg_ref_t *refs,
+static error_t call_proc_values(proc_entry_t *proc, value_t *arg_vals, arg_ref_t *refs,
                                 int nargs, value_t *out) {
     stmt_t *def = proc->def;
     int is_function = (def->type == STMT_FUNC_DEF);
     error_t err = proc_prepare(proc);
     if (err != ERR_NONE) {
         for (int i = 0; i < nargs; i++) val_clear(&arg_vals[i]);
+        refs_clear(refs, nargs);
         return err;
     }
 
     env_t *local = env_create_sized(NULL, 16);
     if (!local) {
         for (int i = 0; i < nargs; i++) val_clear(&arg_vals[i]);
+        refs_clear(refs, nargs);
         return ERR_OUT_OF_MEMORY;
     }
 
@@ -725,14 +742,15 @@ static error_t call_proc_values(proc_entry_t *proc, value_t *arg_vals, const arg
         const char *pname = def->proc_def.params[i];
         if (refs && refs[i].is_array) continue;     /* (an array: aliased below) */
         if (refs && refs[i].ref) {
-            env_link(local, pname, refs[i].ref, 0);   /* (a fixed string grows in here: cut when the call returns) */
+            env_link(local, pname, refs[i].ref, 0);
             continue;
         }
-        if (!(refs && refs[i].arr)) {
+        if (!(refs && (refs[i].arr || refs[i].back))) {
             /* by value: the parameter's type */
             err = val_coerce(&arg_vals[i], param_type(def, i));
             if (err != ERR_NONE) {
                 for (int j = i; j < nargs; j++) val_clear(&arg_vals[j]);
+                refs_clear(refs, nargs);
                 env_destroy(local);
                 return err;
             }
@@ -781,7 +799,15 @@ static error_t call_proc_values(proc_entry_t *proc, value_t *arg_vals, const arg
             var_entry_t *se = env_entry(proc->static_env, proc->static_names[i]);
             if (se && fresh) {          /* STATIC x AS type: made that type */
                 int t = static_astype(def, proc->static_names[i]);
+                static_dim_t sd = { proc->static_names[i], NULL };
+                stmts_walk(def->proc_def.body, static_dim_is, &sd);
+                if (sd.dim && sd.dim->dim_scalar.typed) t = sd.dim->dim_scalar.scalar_type;
                 if (t >= 0) { val_clear(&se->value); se->value = val_default((val_type_t)t); }
+                if (sd.dim && sd.dim->dim_scalar.fixlen) {
+                    val_clear(&se->value);
+                    se->value = fixed_value(sd.dim->dim_scalar.fixlen);
+                    se->fixlen = sd.dim->dim_scalar.fixlen;
+                }
             }
             if (se) env_link(local, proc->static_names[i], se->link ? se->link : &se->value, se->fixlen);
         }
@@ -789,10 +815,10 @@ static error_t call_proc_values(proc_entry_t *proc, value_t *arg_vals, const arg
 
     /* its arrays its own, but those it SHAREs or STATICs, or DIM SHARED */
     err = array_scope_push((int)(proc - proc_table), proc_array_mode, proc);
-    if (err != ERR_NONE) { env_destroy(local); return err; }
+    if (err != ERR_NONE) { refs_clear(refs, nargs); env_destroy(local); return err; }
     for (int i = 0; refs && i < nargs && err == ERR_NONE; i++)   /* array parameters: the callers' */
         if (refs[i].is_array) err = array_scope_alias(def->proc_def.params[i], refs[i].akey);
-    if (err != ERR_NONE) { array_scope_pop(); env_destroy(local); return err; }
+    if (err != ERR_NONE) { refs_clear(refs, nargs); array_scope_pop(); env_destroy(local); return err; }
     if (proc->compiled)
         err = proc->compiled->fn(local, proc->code);
     else
@@ -812,11 +838,12 @@ static error_t call_proc_values(proc_entry_t *proc, value_t *arg_vals, const arg
         }
     }
 
-    /* elements passed by reference: their values back (and a fixed-length
-     * string variable's cut or padded to its length, as QBasic does) */
-    for (int i = 0; refs && i < nargs; i++) {
-        if (refs[i].ref && refs[i].fixlen) {
-            error_t e2 = fix_string(refs[i].ref, refs[i].fixlen);
+    /* what was copied in: the values back, the last argument's first (and
+     * a fixed-length string's cut or padded to its length) */
+    for (int i = nargs; refs && --i >= 0; ) {
+        if (refs[i].back) {
+            value_t *bv = env_lookup(local, def->proc_def.params[i]);
+            error_t e2 = bv ? store_fixed(refs[i].back, bv, refs[i].fixlen) : ERR_NONE;
             if (err == ERR_NONE) err = e2;
         }
         if (!refs[i].arr) continue;
@@ -829,12 +856,13 @@ static error_t call_proc_values(proc_entry_t *proc, value_t *arg_vals, const arg
         }
     }
 
+    refs_clear(refs, nargs);
     env_destroy(local);
     return err;
 }
 
 /* How argument e is passed to a parameter of type pt: by reference (a
- * variable, an array element, not in parentheses -- *r filled, an
+ * variable, an array element, a record's field, not in parentheses -- *r filled, an
  * element's value in *v) or by value (*r empty, nothing evaluated) */
 static error_t arg_by_ref(env_t *env, expr_t *e, val_type_t pt, arg_ref_t *r, value_t *v) {
     memset(r, 0, sizeof(*r));
@@ -854,8 +882,22 @@ static error_t arg_by_ref(env_t *env, expr_t *e, val_type_t pt, arg_ref_t *r, va
             if (!slot) return ERR_OUT_OF_MEMORY;
         }
         if (slot->type != pt) return ERR_PARAM_MISMATCH;
-        r->ref = slot;
-        if (pt == VAL_STRING) r->fixlen = env_fixlen(env, name);
+        if (pt == VAL_STRING && (r->fixlen = env_fixlen(env, name))) {
+            r->back = slot;
+            *v = val_copy(slot);
+        } else
+            r->ref = slot;
+        return ERR_NONE;
+    }
+    if (e->type == EXPR_FIELD_ACCESS) {
+        value_t *f, *rec;
+        val_type_t ft;
+        EVAL_CHECK(field_slot(env, e->field.var_name, e->field.field_name, e->field.elem, &f, &ft, &r->fixlen, &rec));
+        if (ft != pt) return ERR_PARAM_MISMATCH;
+        r->hold = val_copy(rec);
+        if (!e->field.elem && !r->fixlen) { r->ref = f; return ERR_NONE; }
+        r->back = f;
+        *v = val_copy(f);
         return ERR_NONE;
     }
     if (e->type == EXPR_CALL) {
@@ -919,15 +961,17 @@ static error_t call_proc(env_t *caller_env, proc_entry_t *proc,
             err = eval_array_arg(arg_exprs[i], param_type(def, i), &refs[i]);
             if (err != ERR_NONE) {
                 for (int j = 0; j <= i; j++) val_clear(&arg_vals[j]);
+                refs_clear(refs, i + 1);
                 return err;
             }
             continue;
         }
         err = arg_by_ref(caller_env, arg_exprs[i], param_type(def, i), &refs[i], &arg_vals[i]);
-        if (err == ERR_NONE && !refs[i].ref && !refs[i].arr)
+        if (err == ERR_NONE && !refs[i].ref && !refs[i].arr && !refs[i].back)
             err = eval_expr(caller_env, arg_exprs[i], &arg_vals[i]);
         if (err != ERR_NONE) {
             for (int j = 0; j <= i; j++) val_clear(&arg_vals[j]);
+            refs_clear(refs, i + 1);
             return err;
         }
     }
@@ -936,22 +980,13 @@ static error_t call_proc(env_t *caller_env, proc_entry_t *proc,
 
 /* A variable argument of compiled code: its value if it is passed by
  * reference (as arg_by_ref decides), NULL if by value */
-/* after a call that was passed variable name by reference: a STRING * n
- * made n characters again (call_proc_values' own, for compiled calls) */
-error_t eval_refix(env_t *env, const char *name) {
-    var_entry_t *e;
-    int n = env_fixlen(env, name);
-    if (!n || !(e = env_entry(env, name))) return ERR_NONE;
-    return fix_string(e->link ? e->link : &e->value, n);
-}
-
 value_t *eval_arg_ref(env_t *env, const char *name) {
     value_t *slot;
     if (env_is_const(env, name)) return NULL;   /* (as arg_by_ref) */
     slot = eval_var_slot(env, name);
     if (slot) return slot;
     if (strcmp(name, "ERR") == 0 || strcmp(name, "ERL") == 0 ||
-        strncmp(name, "FN", 2) == 0 || builtin_bare(name))
+        strncmp(name, "FN", 2) == 0 || builtin_bare(name) || eval_is_function0(name))
         return NULL;
     return env_get(env, name);
 }
@@ -967,7 +1002,8 @@ error_t eval_arg_check(const char *name, void **cache, int i, const value_t *ref
             return proc ? ERR_INTERNAL : ERR_UNDEFINED_PROC;
         *cache = proc;
     }
-    if (i < proc->def->proc_def.nparams && ref->type != param_type(proc->def, i))
+    if (i < proc->def->proc_def.nparams &&
+        ((i < 16 && (proc->def->proc_def.param_arrays >> i & 1)) || ref->type != param_type(proc->def, i)))
         return ERR_PARAM_MISMATCH;
     return ERR_NONE;
 }
@@ -997,6 +1033,10 @@ error_t eval_call_proc(const char *name, void **cache, value_t *args, value_t **
     arg_ref_t refs[nargs ? nargs : 1];
     for (int i = 0; i < nargs; i++) {
         memset(&refs[i], 0, sizeof(refs[i]));
+        if (proc->def->proc_def.param_arrays >> i & 1) {    /* (name() is the interpreter's: this is none) */
+            for (int j = 0; j < nargs; j++) val_clear(&args[j]);
+            return ERR_PARAM_MISMATCH;
+        }
         if (vrefs && vrefs[i]) {
             if (vrefs[i]->type != param_type(proc->def, i)) {
                 for (int j = 0; j < nargs; j++) val_clear(&args[j]);
@@ -1111,15 +1151,12 @@ static inline __attribute__((always_inline)) error_t eval_unary_in(unaryop_t op,
  * variable-length kind that exists (not a fixed-length string, an array's
  * element, or anything not a variable) */
 static int lazy_string_var(env_t *env, const char *name) {
-    var_entry_t *v = env_entry(env, name);
-    const value_t *x;
-    if (!v) {                           /* (none yet: its name says what it will be) */
+    const value_t *x = env_lookup(env, name);
+    if (!x) {                           /* (none yet, and none made: its name says what it will be) */
         size_t n = strlen(name);
-        return n && name[n - 1] == '$';
+        return n && name[n - 1] == '$' && !eval_is_function0(name);
     }
-    if (v->fixlen) return 0;
-    x = v->link ? v->link : &v->value;
-    return x->type == VAL_STRING;
+    return x->type == VAL_STRING && !env_fixlen(env, name);
 }
 
 static inline __attribute__((always_inline)) error_t eval_binary_in(binop_t op, value_t *left, value_t *right, value_t *out) {
@@ -1381,7 +1418,7 @@ static error_t eval_expr_impl(env_t *env, expr_t *e, value_t *out) {
         case EXPR_FIELD_ACCESS: {
             value_t *f;
             EVAL_CHECK(field_slot(env, e->field.var_name, e->field.field_name,
-                                  e->field.elem, &f, NULL, NULL));
+                                  e->field.elem, &f, NULL, NULL, NULL));
             *out = val_copy(f);
             return ERR_NONE;
         }
@@ -2646,7 +2683,7 @@ static error_t resolve_lvalue(env_t *env, expr_t *e, value_t **out) {
     }
     case EXPR_FIELD_ACCESS:
         return field_slot(env, e->field.var_name, e->field.field_name,
-                          e->field.elem, out, NULL, NULL);
+                          e->field.elem, out, NULL, NULL, NULL);
     default:
         return ERR_TYPE_MISMATCH;
     }
@@ -2733,7 +2770,7 @@ static error_t eval_addr(env_t *env, expr_t *e, value_t *out) {
 /* var.field, or var(subscripts).field (elem, the element): the field's
  * storage, and its type */
 static error_t field_slot(env_t *env, const char *var, const char *field,
-                          expr_t *elem, value_t **out, val_type_t *ftype, int *flen) {
+                          expr_t *elem, value_t **out, val_type_t *ftype, int *flen, value_t **recp) {
     value_t *v;
     if (elem) EVAL_CHECK(resolve_lvalue(env, elem, &v));
     else v = env_get(env, var);
@@ -2742,6 +2779,7 @@ static error_t field_slot(env_t *env, const char *var, const char *field,
     int fi = find_field_index(td, field);
     if (fi < 0) return ERR_UNDEFINED_FIELD;
     *out = &v->rval->fields[fi];
+    if (recp) *recp = v;
     if (ftype) *ftype = td->field_types[fi];
     if (flen) *flen = td->field_len[fi];
     return ERR_NONE;
@@ -2760,7 +2798,7 @@ static int lvalue_fixlen(env_t *env, expr_t *e) {
         value_t *f;
         int n = 0;
         if (field_slot(env, e->field.var_name, e->field.field_name, e->field.elem,
-                       &f, NULL, &n) != ERR_NONE)
+                       &f, NULL, &n, NULL) != ERR_NONE)
             return 0;
         return n;
     }
@@ -4275,7 +4313,7 @@ static error_t exec_field_assign(env_t *env, stmt_t *s) {
     value_t v;
     EVAL_CHECK(eval_expr(env, s->field_assign.value, &v));
     error_t err = field_slot(env, s->field_assign.var_name, s->field_assign.field_name,
-                             s->field_assign.elem, &f, &ft, &fl);
+                             s->field_assign.elem, &f, &ft, &fl, NULL);
     if (err == ERR_NONE) err = val_coerce(&v, ft);
     if (err == ERR_NONE) err = fix_string(&v, fl);
     if (err == ERR_NONE) val_assign(f, &v);

@@ -564,6 +564,19 @@ void bcrt_elem_back(const char *name, int n, int i0, int i1, int i2, int lo, int
     if (e != ERR_NONE) bcrt_fail(e);
 }
 
+/* a record's field, or a STRING * n variable's string, passed by
+ * reference and copied in: its value back (n: its length, 0 for a number) */
+void bcrt_field_back(int ea, int lo, int hi, int t, int n) {
+    value_t x = take(lo, hi, t);
+    error_t e = eval_store_fixed((value_t *)(intptr_t)ea, &x, n);
+    val_clear(&x);
+    if (e != ERR_NONE) bcrt_fail(e);
+}
+int bcrt_record_ref(int p) {
+    record_ref((sb_record_t *)(intptr_t)p);
+    return p;
+}
+
 /* (an element of more than three dimensions: its subscripts in ix) */
 void bcrt_elem_back_n(const char *name, int n, int *ix, int lo, int hi, int t, int mode) {
     value_t x = take(lo, hi, t), *slot;

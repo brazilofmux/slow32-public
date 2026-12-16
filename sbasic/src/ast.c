@@ -571,12 +571,12 @@ void stmt_free(stmt_t *s) {
             case STMT_END:
             case STMT_REM:
             case STMT_EXIT:
-            case STMT_DECLARE:
                 break;
             case STMT_SHARED:
             case STMT_STATIC:
                 free(s->shared.varnames);
                 break;
+            case STMT_DECLARE:
             case STMT_SUB_DEF:
             case STMT_FUNC_DEF:
                 stmt_free(s->proc_def.body);
@@ -1207,6 +1207,23 @@ void stmt_append(stmt_t **head, stmt_t **tail, stmt_t *s) {
     /* Follow chain to find real tail (e.g., label + body) */
     while (s->next) s = s->next;
     *tail = s;
+}
+
+/* each statement of a list, those in its blocks too (no procedure's) */
+void stmts_walk(stmt_t *s, void (*fn)(stmt_t *, void *), void *ctx) {
+    for (; s; s = s->next) {
+        fn(s, ctx);
+        switch (s->type) {
+            case STMT_IF: stmts_walk(s->if_stmt.then_body, fn, ctx); stmts_walk(s->if_stmt.else_body, fn, ctx); break;
+            case STMT_FOR: stmts_walk(s->for_stmt.body, fn, ctx); break;
+            case STMT_WHILE: stmts_walk(s->while_stmt.body, fn, ctx); break;
+            case STMT_DO_LOOP: stmts_walk(s->do_loop.body, fn, ctx); break;
+            case STMT_SELECT:
+                for (case_clause_t *c = s->select_stmt.clauses; c; c = c->next) stmts_walk(c->body, fn, ctx);
+                break;
+            default: break;
+        }
+    }
 }
 
 /* --- Walking expressions (strict.c and friends) --- */

@@ -94,10 +94,12 @@ def expr(r, depth):
         return r.choice(['ABS', 'INT', 'FIX', 'SGN', 'SQR', 'SIN', 'COS', 'TAN', 'ATN', 'EXP',
                          'LOG', 'CINT', 'CLNG', 'CSNG', 'CDBL', 'RND', 'RND']) + '(' + expr(r, depth - 1) + ')'
     if k < 0.22:
-        name, nargs = r.choice([('F1%', 2), ('F2#', 1), ('F3!', 1), ('F4!', 1)])
+        name, nargs = r.choice([('F1%', 2), ('F2#', 1), ('F3!', 1), ('F4!', 1), ('F5!', 1), ('F6#', 1), ('F7', 0)])
+        if nargs == 0:
+            return name
         if name == 'F4!' and r.random() < 0.6:
             # by reference: a SINGLE variable or element, or a copy
-            return 'F4!(' + r.choice(['E!', 'F!', 'X', 'Y', '(E!)', 'R!(1, 2)'] + ([] if QB_CLEAN else ['A%'])) + ')'
+            return 'F4!(' + r.choice(['E!', 'F!', 'X', 'Y', '(E!)', 'R!(1, 2)', 'RV.FC'] + ([] if QB_CLEAN else ['A%'])) + ')'
         if QB_CLEAN:            # (by value: QBasic refuses another type by reference)
             return name + '(' + ', '.join('(' + expr(r, depth - 1) + ')' for _ in range(nargs)) + ')'
         return name + '(' + ', '.join(expr(r, depth - 1) for _ in range(nargs)) + ')'
@@ -110,10 +112,11 @@ def A_EXPR(r):
 
 def program(seed):
     r = random.Random(seed)
-    lines = ['ON ERROR GOTO 900', 'DIM P%(10), Q&(10), R!(3, 4), S#(10), W$(5)',
+    lines = ['ON ERROR GOTO 900', 'TYPE RT\nFA AS INTEGER\nFC AS SINGLE\nFD AS DOUBLE\nEND TYPE',
+             'DIM SHARED G1, G2%, RV AS RT', 'DIM P%(10), Q&(10), R!(3, 4), S#(10), W$(5)',
              'S$ = "abc": U$ = "Hello": W$(1) = "x": I% = 2', 'CONST KC% = 4']
     if QB_CLEAN:                # (bounds not constant: QBasic refuses a REDIM otherwise)
-        lines[1] = 'Z1% = 10: Z2% = 3: Z3% = 4: DIM P%(Z1%), Q&(Z1%), R!(Z2%, Z3%), S#(Z1%), W$(5)'
+        lines[3] = 'Z1% = 10: Z2% = 3: Z3% = 4: DIM P%(Z1%), Q&(Z1%), R!(Z2%, Z3%), S#(Z1%), W$(5)'
     for v in VARS:
         lines.append('%s = %s' % (v, r.choice(EDGE)))
     defn = r.randint(0, 6)
@@ -147,8 +150,8 @@ def program(seed):
         if r.random() < 0.08:
             lines.append(('CALL S1((%s)): PRINT "S"; Y' if QB_CLEAN else 'CALL S1(%s): PRINT "S"; Y') % expr(r, 2))
         if r.random() < 0.08:
-            a = r.choice(['A%', 'B%', 'P%(2)', '(A%)', 'KC%'] + (['(' + A_EXPR(r) + ')'] if QB_CLEAN else ['C&', A_EXPR(r)]))
-            lines.append('CALL S2(%s, %s): PRINT "S2"; A%%; B%%; P%%(2); KC%%' % (a, r.choice(['A%', 'B%', '3', 'KC%'])))
+            a = r.choice(['A%', 'B%', 'P%(2)', 'RV.FA', '(A%)', 'KC%'] + (['(' + A_EXPR(r) + ')'] if QB_CLEAN else ['C&', A_EXPR(r)]))
+            lines.append('CALL S2(%s, %s): PRINT "S2"; A%%; B%%; P%%(2); KC%%; RV.FA; RV.FC; G1; G2%%' % (a, r.choice(['A%', 'B%', '3', 'KC%'])))
         if r.random() < 0.06:
             lines.append('CALL S3(%s)' % r.choice(['A%', 'B%', '3', 'P%(1)']))
         if r.random() < 0.06:
@@ -187,12 +190,16 @@ def program(seed):
               'END FUNCTION',
               'SUB S1(a!)', 'SHARED Y', 'Y = Y + a!', 'END SUB',
               'FUNCTION F4!(z!)', 'z! = z! + 1', 'F4! = z! * 2', 'END FUNCTION',
+              # (what is not their own: a CONST, what is SHARED, a FUNCTION of no parameters)
+              'FUNCTION F5!(q!)', 'F5! = q! * KC% + G1', 'G1 = G1 + 1', 'END FUNCTION',
+              'FUNCTION F6#(q%)', 'FOR G2% = 1 TO 3', 'F6# = q% / G2% + F7', 'NEXT', 'END FUNCTION',
+              'FUNCTION F7', 'F7 = 2.5 + KC%', 'END FUNCTION',
               'SUB S2(a%, b%)', 'a% = a% + b%', 'END SUB',
               # (arrays of the activation, side by side: their cells apart)
               'SUB S3(a%)', 'DIM L1%(3), L2!(3)', 'DIM L3#(1 TO 2)',
               'L1%(1) = a%: L2!(1) = a% + .5: L3#(2) = a% + .25', 'L1%(2) = L1%(1) + 1',
               'PRINT "L"; L1%(1); L1%(2); L2!(1); L2!(2); L3#(2)', 'END SUB']
-    if QB_CLEAN and seed % 2 == 0:      # (half with no handler: what s32-bc does differently then)
+    if seed % 2 == 0:      # (half with no handler: what the compilers do differently then)
         lines = [l for l in lines if l != 'ON ERROR GOTO 900' and not l.startswith('900 ')]
     return '\n'.join(lines) + '\n'
 

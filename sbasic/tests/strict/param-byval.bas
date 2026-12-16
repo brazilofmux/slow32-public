@@ -1,0 +1,3 @@
+REM BYVAL in a SUB
+SUB s (BYVAL a)
+END SUB

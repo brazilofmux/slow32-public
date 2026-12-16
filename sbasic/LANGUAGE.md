@@ -228,17 +228,35 @@ it happened in, the innermost (`error_at`, src/error.h), by all three.
 
 ## SUB and FUNCTION parameters
 
-As in QBasic: a variable or an array element passed as an argument is
-passed **by reference** -- the procedure's parameter is that variable,
-and assigning it changes the caller's (`CALL S(A, A)` makes both
-parameters `A`).  An argument in parentheses, `CALL S((A))`, or any
-other expression is passed by value, converted to the parameter's type.
-A variable whose type is not the parameter's is `Parameter type
-mismatch`.  (An element passed by reference is copied in and back out
-when the call returns, rather than aliased: the same unless the
-procedure also reaches the element another way.)  A procedure takes up
-to 16 parameters (QBasic's most is 60).  A `CONST` in a procedure is its
-own, also where the main program has one of the same name.
+As in QBasic: a variable, an array element or a record's field passed as
+an argument is passed **by reference** -- the procedure's parameter is
+that variable, and assigning it changes the caller's.  An argument in
+parentheses, `CALL S((A))`, or any other expression is passed by value,
+converted to the parameter's type.  A variable, element or field whose
+type is not the parameter's is `Parameter type mismatch`.  An element, an
+element's field and a `STRING * n` are copied in, and back out when the
+call returns, the first argument last, as QBasic does it; the same as
+aliasing unless the procedure also reaches the thing another way.
+(s32-bc copies a record's `SINGLE` field so too, which QBasic does not.)
+
+A call without `CALL` may begin with a parenthesis: `S (A), B`.  An array
+parameter may have a number in its parentheses.  `END SUB` and `END
+FUNCTION` end either kind, and `EXIT SUB`, `EXIT FUNCTION` and `EXIT DEF`
+leave whichever they are in.  A procedure takes up to 16 parameters
+(QBasic's most is 60).  A `CONST` in a procedure is its own, also where
+the main program has one of the same name.
+
+A FUNCTION's name is the FUNCTION everywhere: in an expression in its own
+body it is a call of itself, with no arguments too.  Its type is its
+suffix's, or the DEFtype's where it is defined, and its name without the
+suffix is it.  A parameter or a `STATIC` hides a FUNCTION declared or
+defined before it.
+
+`DATA` in a procedure is the program's, in the text's order, and
+`RESTORE` anywhere names a label of any part of the program, the main
+program's first.  `SHARED` and `STATIC` in a block of a procedure hold
+for all of it.  `STATIC` takes `AS` any type, a record and `STRING * n`
+too; in a `SUB ... STATIC` an array may be made by use.
 
 ## DEF FN
 
@@ -289,6 +307,8 @@ Known, and kept until there is a reason:
 - **`PRINT USING`** in exponent form: QBasic prints a few values with a
   garbled exponent, which is not copied.  An exact tie in a DOUBLE's 16th
   digit may round the other way.
+- A `FUNCTION` with a parameter of its own name is refused; QBasic takes
+  one with the same suffix.
 - `CALL ABSOLUTE` is `Advanced feature unavailable`; `SHELL` prints that
   it is not supported.  `SOUND` and `PLAY` are silent, and take the time
   QBasic's take.  `STOP` ends the program.

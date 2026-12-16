@@ -1,0 +1,5 @@
+REM a DECLARE under the DEFtype its definition has
+DEFINT A-Z
+DECLARE FUNCTION f (a)
+FUNCTION f% (a AS INTEGER)
+END FUNCTION

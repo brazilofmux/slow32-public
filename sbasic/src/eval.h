@@ -146,7 +146,6 @@ error_t eval_dim(const char *name, val_type_t type, int ndims, const int *lowers
                  const int *uppers, int is_redim, int preserve);
 /* array name's elements made records of type ti (n fields of the types given) */
 /* after a call given variable name by reference: a STRING * n cut or padded again */
-error_t eval_refix(env_t *env, const char *name);
 error_t eval_array_records(const char *name, int ti, int n, const val_type_t *types,
                            const int *lens);
 /* array name's elements made STRING * n's */

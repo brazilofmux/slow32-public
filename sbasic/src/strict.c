@@ -34,6 +34,9 @@ typedef struct {
     refs_t astyped, untyped;    /* names DIMmed with AS and without, variables or arrays */
     refs_t erases;              /* ERASE's names */
     refs_t options;             /* OPTION BASE statements */
+    refs_t lists;               /* names SHARED and STATIC list ("A()" an array's) */
+    refs_t wholes;              /* arrays passed whole, a(), to an array parameter */
+    refs_t clashes;             /* names told to be a procedure's, each once */
     int base;                   /* the OPTION BASE in force */
     range_t *fors; int nfors, capfors;
 } unit_t;
@@ -45,6 +48,8 @@ typedef struct {
     int findings;
     int info[STRICT_NINFO];
     refs_t procs;               /* SUB and FUNCTION names */
+    refs_t undefs;              /* those only DECLAREd */
+    refs_t modarrays;           /* the main program's arrays, all of them */
     refs_t fndefs, fnuses;      /* DEF FN, program-wide */
     refs_t dimshared;           /* arrays the main program DIMs SHARED */
     refs_t modconsts;           /* the main program's CONSTs, every unit's */
@@ -126,6 +131,64 @@ static void add_for(unit_t *u, int from, int to) {
     u->nfors++;
 }
 
+static int same_but_suffix(const char *a, const char *b);
+
+/* name used as a variable or an array: no procedure's, whatever the
+ * suffix (QB: "Duplicate definition"), but a FUNCTION's read -- or, in
+ * its own body, set (decl: declared here, which no such name may be; a
+ * parameter or a STATIC that hides one has a name of its own by now) */
+enum { NAME_READ, NAME_SET, NAME_DECL };
+
+static stmt_t *ty_program, *ty_cur;     /* (ty_cur: the SUB or FUNCTION, NULL in the main program) */
+
+static void clash(check_t *c, const char *name, int how, int line) {
+    char d[160], bare[64];
+    for (int k = 0; k < 2; k++) {
+        refs_t *r = k ? &c->undefs : &c->procs;
+        for (int i = 0; i < r->n; i++) {
+            ref_t *p = &r->v[i];
+            int own;
+            if (!same_but_suffix(p->name, name)) continue;
+            own = c->proc && !k && strcmp(c->proc->proc_def.name, p->name) == 0;
+            if (p->seq && (how == NAME_READ || (how == NAME_SET && own)) &&
+                (strcmp(p->name, name) == 0 || (ast_name_bare(p->name, bare) && strcmp(bare, name) == 0))) {
+                if (!k) return;
+                snprintf(d, sizeof d, "FUNCTION %s is declared and not defined", p->name);
+                if (!find(&c->u->clashes, name)) finding(c, line, "sub-undefined", d);
+            } else {
+                snprintf(d, sizeof d, "%s is the name of the %s %s at line %d", name,
+                         p->seq ? "FUNCTION" : "SUB", p->name, p->line);
+                if (!find(&c->u->clashes, name)) finding(c, line, "proc-name", d);
+            }
+            if (!find(&c->u->clashes, name)) push(&c->u->clashes, name, c->seq, line, 0);
+            return;
+        }
+    }
+}
+
+
+/* a FUNCTION called with as many arguments as it has (QB: "Argument-count
+ * mismatch") */
+static void func_args(check_t *c, const char *name, int n, int line) {
+    char d[160];
+    ref_t *p = find_proc_ref(&c->procs, name);
+    if (!p || !p->seq || p->kind == n) return;
+    snprintf(d, sizeof d, "%s with %d arguments, defined with %d", name, n, p->kind);
+    finding(c, line, "func-args", d);
+}
+
+/* the arrays a call's arguments pass whole */
+static void wholes(check_t *c, const char *proc, expr_t **args, int n) {
+    ref_t *p = find_proc_ref(&c->procs, proc);
+    stmt_t *def = NULL;
+    for (stmt_t *s = ty_program; p && s; s = s->next)
+        if ((s->type == STMT_SUB_DEF || s->type == STMT_FUNC_DEF) && strcmp(s->proc_def.name, p->name) == 0) def = s;
+    for (int i = 0; def && i < n && i < def->proc_def.nparams; i++)
+        if ((def->proc_def.param_arrays >> i & 1) && args[i]->type == EXPR_CALL && args[i]->call.nargs == 0 &&
+            !args[i]->paren)
+            push(&c->u->wholes, args[i]->call.name, c->seq, args[i]->line, 0);
+}
+
 /* --- expressions: array uses, FN uses, ERL --- */
 
 static int is_fn_name(const char *n) { return n[0] == 'F' && n[1] == 'N' && n[2]; }
@@ -153,6 +216,8 @@ static void scan_expr(expr_t *e, void *vc) {
         }
         if (!builtin_word(e->var.name))
             word_check(c, e->var.name, e->line);
+        clash(c, e->var.name, c->fn_swap ? NAME_SET : NAME_READ, e->line);
+        if (!c->fn_swap) func_args(c, e->var.name, 0, e->line);
         if (is_fn_name(e->var.name)) fn_use(c, e->var.name, e->line, 0);
         else if (!find(&c->u->vars, e->var.name)) push(&c->u->vars, e->var.name, c->seq, e->line, 0);
     } else if (e->type == EXPR_FIELD_ACCESS) {
@@ -161,6 +226,11 @@ static void scan_expr(expr_t *e, void *vc) {
             push(&c->u->vars, e->field.var_name, c->seq, e->line, 0);
     } else if (e->type == EXPR_CALL) {
         int mn, mx;
+        if (e->call.nargs > 0 || e->paren) {
+            clash(c, e->call.name, NAME_READ, e->line);
+            func_args(c, e->call.name, e->call.nargs, e->line);
+            wholes(c, e->call.name, e->call.args, e->call.nargs);
+        }
         if (is_fn_name(e->call.name)) fn_use(c, e->call.name, e->line, e->call.nargs);
         else if (builtin_arity(e->call.name, &mn, &mx)) {
             if (e->call.nargs < mn || (mx >= 0 && e->call.nargs > mx)) {
@@ -204,6 +274,7 @@ static void walk_unit(check_t *c, stmt_t *body, stmt_t *proc);
 /* name used as a variable here (an assignment's, FOR's, INPUT's target) */
 static void var_use(check_t *c, const char *name, int line) {
     word_check(c, name, line);
+    clash(c, name, NAME_SET, line);
     if (!find(&c->u->vars, name)) push(&c->u->vars, name, c->seq, line, 0);
 }
 
@@ -254,9 +325,17 @@ static void as_dim(check_t *c, const char *name, int as, int line) {
     char d[128];
     ref_t *r;
     word_check(c, name, line);
+    clash(c, name, NAME_DECL, line);
     if (as) as_alone(c, name, line);
     dim_as(c, name, as, line);
-    if ((r = find(&c->u->asdims, name))) {
+    r = NULL;
+    for (int i = 0; c->proc && i < c->u->lists.n; i++)
+        if (same_but_suffix(c->u->lists.v[i].name, name) &&
+            (as || strcmp(c->u->lists.v[i].name, name) == 0)) r = &c->u->lists.v[i];
+    if (r && r->kind && r->line != line && r->line != c->proc->line) {
+        snprintf(d, sizeof d, "DIM %s, STATIC at line %d", name, r->line);
+        finding(c, line, "dim-twice", d);
+    } else if ((r = find(&c->u->asdims, name))) {
         snprintf(d, sizeof d, "DIM %s AS again (first at line %d)", name, r->line);
         finding(c, line, "dim-twice", d);
     } else if ((r = find(&c->u->vars, name))) {
@@ -372,6 +451,7 @@ static void walk_list(check_t *c, stmt_t *s) {
                 finding(c, s->line, "const-value", d);
             }
             word_check(c, s->const_stmt.name, s->line);
+            clash(c, s->const_stmt.name, NAME_DECL, s->line);
             for (int i = 0; i < c->u->consts.n; i++)
                 if (same_but_suffix(c->u->consts.v[i].name, s->const_stmt.name)) {
                     snprintf(d, sizeof d, "CONST %s again (first at line %d)", s->const_stmt.name, c->u->consts.v[i].line);
@@ -507,6 +587,7 @@ static void walk_list(check_t *c, stmt_t *s) {
             break;
         case STMT_DIM:
             word_check(c, s->dim_stmt.name, s->line);
+            clash(c, s->dim_stmt.name, NAME_DECL, s->line);
             if (s->dim_stmt.as) as_alone(c, s->dim_stmt.name, s->line);
             if (!s->dim_stmt.is_redim) dim_as(c, s->dim_stmt.name, s->dim_stmt.as, s->line);
             if (s->dim_stmt.as_missing) {   /* QB: "AS clause required", "Duplicate definition" */
@@ -554,8 +635,27 @@ static void walk_list(check_t *c, stmt_t *s) {
             break;
         case STMT_ARRAY_ASSIGN:
             word_check(c, s->array_assign.name, s->line);
+            clash(c, s->array_assign.name, NAME_DECL, s->line);
             push(&c->u->uses, s->array_assign.name, seq, s->line, 0);
             c->u->uses.v[c->u->uses.n - 1].n = s->array_assign.nindices;
+            break;
+        case STMT_SHARED:
+        case STMT_STATIC:
+            if (!c->proc || c->proc->proc_def.is_def_fn) break;
+            for (int i = 0; i < s->shared.nvars; i++) {
+                const char *name = s->shared.varnames[i];
+                char nm[68];
+                ref_t *l = find(&c->u->lists, name);
+                if (!l) l = find(&c->u->asdims, name);
+                if (l) {                /* (QB: "Duplicate definition") */
+                    snprintf(d, sizeof d, "%s declared again, SHARED or STATIC", name);
+                    finding(c, s->line, "dim-twice", d);
+                    continue;
+                }
+                snprintf(nm, sizeof nm, "%.*s", (int)strcspn(name, "("), name);
+                clash(c, nm, NAME_DECL, s->line);
+                push(&c->u->lists, name, seq, s->line, s->type == STMT_STATIC);
+            }
             break;
         case STMT_OPTION_BASE:
             push(&c->u->options, "OPTION BASE", seq, s->line, 0);
@@ -580,6 +680,7 @@ static void walk_list(check_t *c, stmt_t *s) {
             walk_unit(c, s->proc_def.body, s);
             break;
         case STMT_CALL: {               /* CALL name, or name args alone */
+            wholes(c, s->call_stmt.name, s->call_stmt.args, s->call_stmt.nargs);
             ref_t *p = find_proc_ref(&c->procs, s->call_stmt.name);
             if (!p && ast_machine_sub(s->call_stmt.name)) {     /* (QB's own: BSAVE, BLOAD, CALL ABSOLUTE) */
                 int n = s->call_stmt.nargs;
@@ -634,6 +735,7 @@ static void free_unit(unit_t *u) {
     free(u->labels.v); free(u->jumps.v); free(u->dims.v); free(u->uses.v); free(u->erased.v);
     free(u->bounds.v); free(u->redims.v); free(u->consts.v); free(u->vars.v); free(u->asdims.v);
     free(u->options.v); free(u->sdims.v); free(u->erases.v); free(u->astyped.v); free(u->untyped.v); free(u->fors);
+    free(u->lists.v); free(u->wholes.v); free(u->clashes.v);
 }
 
 /* in proc (NULL: the main program), name is an array of the main
@@ -662,6 +764,7 @@ static void own_params(check_t *c, const stmt_t *proc) {
         unsigned arr = proc->proc_def.param_arrays;
         int twice = 0;
         word_check(c, name, proc->line);
+        clash(c, name, NAME_DECL, proc->line);
         for (int k = 0; k < i; k++)
             if ((arr >> k & 1) == (arr >> i & 1) && strcmp(proc->proc_def.params[k], name) == 0) twice = 1;
         snprintf(a, sizeof a, arr >> i & 1 ? "%s()" : "%s", name);
@@ -717,7 +820,7 @@ static void walk_unit(check_t *c, stmt_t *body, stmt_t *proc) {
      * DIM (none are made by use there, nor for LBOUND and UBOUND) */
     for (int k = 0; k < u.uses.n; k++) {
         ref_t *use = &u.uses.v[k];
-        if (!proc || find(&u.dims, use->name) || find(&u.redims, use->name) ||
+        if (!proc || proc->proc_def.is_static || find(&u.dims, use->name) || find(&u.redims, use->name) ||
             find(&u.erased, use->name) || array_shared(c, proc, use->name)) continue;
         int again = 0;
         for (int i = 0; i < k; i++) if (strcmp(u.uses.v[i].name, use->name) == 0) again = 1;
@@ -727,10 +830,39 @@ static void walk_unit(check_t *c, stmt_t *body, stmt_t *proc) {
     }
     for (int k = 0; k < u.bounds.n; k++) {
         ref_t *b = &u.bounds.v[k];
-        if (!proc || find(&u.dims, b->name) || find(&u.redims, b->name) ||
+        if (!proc || proc->proc_def.is_static || find(&u.dims, b->name) || find(&u.redims, b->name) ||
             find(&u.erased, b->name) || array_shared(c, proc, b->name)) continue;
         snprintf(d, sizeof d, "%s is no array of this procedure (DIM it, or SHARED %s())", b->name, b->name);
         finding(c, b->line, "array-undefined", d);
+    }
+    for (int k = 0; k < u.wholes.n; k++) {      /* (the same, for a() as an argument, anywhere: made before it) */
+        ref_t *w = &u.wholes.v[k], *r;
+        int had = find(&u.erased, w->name) || (proc ? array_shared(c, proc, w->name)
+                                                    : (find(&c->dimshared, w->name) != NULL));
+        for (int i = 0; i < 3 && !had; i++) {
+            refs_t *l = i == 0 ? &u.dims : i == 1 ? &u.redims : &u.uses;
+            if ((r = find(l, w->name)) && r->seq <= w->seq) had = 1;
+        }
+        if (had) continue;
+        snprintf(d, sizeof d, "%s() passed, an array not made before it", w->name);
+        finding(c, w->line, "array-undefined", d);
+    }
+    if (proc && !proc->proc_def.is_def_fn) {
+        for (int k = 0; k < u.lists.n; k++) {
+            ref_t *l = &u.lists.v[k], *v;
+            size_t n = strlen(l->name);
+            if (n > 2 && l->name[n - 1] == ')') {
+                /* SHARED a(): an array of the main program's (QB: "Array not defined") */
+                char nm[68];
+                snprintf(nm, sizeof nm, "%.*s", (int)(n - 2), l->name);
+                if (l->kind || find(&c->modarrays, nm)) continue;
+                snprintf(d, sizeof d, "SHARED %s, no array of the main program", l->name);
+                finding(c, l->line, "array-undefined", d);
+            } else if ((v = find(&u.vars, l->name)) && v->line < l->line && v->line >= proc->line) {
+                snprintf(d, sizeof d, "%s used at line %d before it is SHARED or STATIC", l->name, v->line);
+                finding(c, l->line, "dim-after-use", d);
+            }
+        }
     }
     for (int k = 0; k < u.erases.n; k++) {      /* (the same, for ERASE, anywhere) */
         ref_t *e = &u.erases.v[k];
@@ -814,7 +946,6 @@ typedef struct { char name[64]; int k, shared, type; } kname_t;   /* (type: a va
 static kname_t *kn;
 static int nkn, capkn, nmod;
 static int k_of(val_type_t t);
-static stmt_t *ty_program, *ty_cur;     /* (ty_cur: the SUB or FUNCTION, NULL in the main program) */
 static int ty_shared_decl;              /* declarations being noted are the module's shared ones */
 
 static void kn_add(const char *name, int k) {
@@ -968,10 +1099,53 @@ static int is_ref_arg(const expr_t *e) {
     return 1;
 }
 
-/* f's arguments against its parameters (an array parameter: passed over) */
+/* a TYPE has a field of this name, a number of another type than t, and
+ * none has it of type t */
+static int field_other(const char *field, int t) {
+    int other = 0;
+    for (stmt_t *s = ty_program; s; s = s->next)
+        if (s->type == STMT_TYPE_DEF)
+            for (int i = 0; i < s->type_def.nfields; i++)
+                if (strcmp(s->type_def.fields[i].name, field) == 0) {
+                    if ((int)s->type_def.fields[i].type == t) return 0;
+                    other = 1;
+                }
+    return other;
+}
+
+/* array name's DIMs, those of the unit being checked: each a STRING * n's */
+typedef struct { const char *name; int fixed, other; } arr_dim_t;
+static void arr_dim(stmt_t *s, void *ctx) {
+    arr_dim_t *a = ctx;
+    if (s->type == STMT_DIM && strcmp(s->dim_stmt.name, a->name) == 0) {
+        if (s->dim_stmt.fixlen) a->fixed = 1;
+        else a->other = 1;
+    }
+}
+
+/* argument e for an array parameter of type t (QB: "Parameter type mismatch") */
+static void ty_array_arg(check_t *c, expr_t *e, val_type_t t) {
+    int has;
+    const char *why = NULL;
+    if (e->type != EXPR_CALL || e->call.nargs != 0 || e->paren)
+        why = "no array, a(), for an array parameter";
+    else if ((has = exact_t(e->call.name)) >= 0 && has != (int)t)
+        why = "an array of another type than its parameter";
+    else if (t == VAL_STRING) {
+        arr_dim_t a = { e->call.name, 0, 0 };
+        stmts_walk(ty_cur ? ty_cur->proc_def.body : ty_program, arr_dim, &a);
+        if (a.fixed && !a.other) why = "an array of STRING * n for a parameter AS STRING";
+    }
+    if (why) finding(c, e->line, "param-mismatch", why);
+}
+
+/* f's arguments against its parameters */
 static void ty_args(check_t *c, int line, stmt_t *def, expr_t **args, int nargs) {
     for (int i = 0; i < nargs; i++) {
         int want;
+        if (def && i < def->proc_def.nparams && i < 16 && (def->proc_def.param_arrays >> i & 1) &&
+            !(def->proc_def.param_recs && def->proc_def.param_recs[i][0]))
+            ty_array_arg(c, args[i], def->proc_def.param_types[i]);
         if (!def || i >= def->proc_def.nparams || i >= 16 || (def->proc_def.param_arrays >> i & 1) ||
             (def->proc_def.param_recs && def->proc_def.param_recs[i][0])) {
             if (!(args[i]->type == EXPR_CALL && args[i]->call.nargs == 0)) ty_expr(c, args[i]);
@@ -985,6 +1159,9 @@ static void ty_args(check_t *c, int line, stmt_t *def, expr_t **args, int nargs)
             if (t >= 0 && t != (int)def->proc_def.param_types[i])
                 finding(c, args[i]->line, "param-mismatch", "a variable of another type than its parameter, by reference");
         }
+        if (!args[i]->paren && args[i]->type == EXPR_FIELD_ACCESS &&
+            field_other(args[i]->field.field_name, (int)def->proc_def.param_types[i]))
+            finding(c, args[i]->line, "param-mismatch", "a field of another type than its parameter, by reference");
         ty_want(c, args[i], want, "an argument of the other type than its parameter");
     }
     (void)line;
@@ -1346,6 +1523,86 @@ static void ty_check(check_t *c, stmt_t *program) {
     c->u = NULL;
 }
 
+/* --- DECLARE, held to its SUB or FUNCTION (QB: "Argument-count
+ * mismatch", "Parameter type mismatch", "Duplicate definition") --- */
+
+static void declare_check(check_t *c, stmt_t *dc, stmt_t *def) {
+    char d[160];
+    const char *name = dc->proc_def.name;
+    if ((dc->proc_def.declares == 2) != (def->type == STMT_FUNC_DEF) ||
+        (def->type == STMT_FUNC_DEF && strcmp(name, def->proc_def.name) != 0)) {
+        snprintf(d, sizeof d, "DECLARE %s %s, and at line %d %s %s", dc->proc_def.declares == 2 ? "FUNCTION" : "SUB",
+                 name, def->line, def->type == STMT_FUNC_DEF ? "FUNCTION" : "SUB", def->proc_def.name);
+        finding(c, dc->line, "declare", d);
+        return;
+    }
+    if (dc->proc_def.no_list || dc->proc_def.nparams != def->proc_def.nparams) {
+        if (dc->proc_def.no_list) snprintf(d, sizeof d, "DECLARE of %s without its list, ()", name);
+        else snprintf(d, sizeof d, "DECLARE of %s with %d parameters, defined with %d", name,
+                      dc->proc_def.nparams, def->proc_def.nparams);
+        finding(c, dc->line, "declare", d);
+        return;
+    }
+    for (int i = 0; i < def->proc_def.nparams && i < 16; i++) {
+        int a = dc->proc_def.param_arrays >> i & 1, b = def->proc_def.param_arrays >> i & 1;
+        const char *ra = dc->proc_def.param_recs ? dc->proc_def.param_recs[i] : "";
+        const char *rb = def->proc_def.param_recs ? def->proc_def.param_recs[i] : "";
+        if (dc->proc_def.any >> i & 1) {
+            if (a || !b) continue;
+        } else if (a == b && strcmp(ra, rb) == 0 &&
+                   (ra[0] || dc->proc_def.param_types[i] == def->proc_def.param_types[i])) continue;
+        snprintf(d, sizeof d, "DECLARE of %s with parameter %d another type than it has", name, i + 1);
+        finding(c, dc->line, "declare", d);
+        return;
+    }
+}
+
+static void declares(check_t *c, stmt_t *program) {
+    refs_t types;
+    char d[160];
+    memset(&types, 0, sizeof types);
+    for (stmt_t *s = program; s; s = s->next) {
+        stmt_t *def = NULL;
+        if (s->type == STMT_TYPE_DEF) push(&types, s->type_def.name, 0, s->line, 0);
+        if (s->type != STMT_DECLARE) continue;
+        for (int i = 0; i < s->proc_def.nparams && i < 16; i++)
+            if (s->proc_def.param_recs && s->proc_def.param_recs[i][0] && !find(&types, s->proc_def.param_recs[i])) {
+                snprintf(d, sizeof d, "DECLARE of %s names TYPE %s, not defined before it", s->proc_def.name,
+                         s->proc_def.param_recs[i]);     /* (QB: "Type not defined") */
+                finding(c, s->line, "type-undefined", d);
+            }
+        for (stmt_t *p = program; p && !def; p = p->next)
+            if ((p->type == STMT_SUB_DEF || p->type == STMT_FUNC_DEF) && !p->proc_def.is_def_fn &&
+                same_but_suffix(p->proc_def.name, s->proc_def.name)) def = p;
+        if (def) declare_check(c, s, def);
+        else if (find_proc_ref(&c->undefs, s->proc_def.name)) {
+            if (find_proc_ref(&c->undefs, s->proc_def.name)->seq != (s->proc_def.declares == 2)) {
+                snprintf(d, sizeof d, "DECLARE of %s, a SUB and a FUNCTION", s->proc_def.name);
+                finding(c, s->line, "declare", d);
+            }
+        } else
+            push(&c->undefs, s->proc_def.name, s->proc_def.declares == 2, s->line, s->proc_def.nparams);
+    }
+    free(types.v);
+}
+
+/* the main program's arrays, wherever in it they are made */
+static void mod_array_expr(expr_t *e, void *vc) {
+    check_t *c = vc;
+    if (e->type == EXPR_CALL && e->call.nargs > 0 && !find(&c->modarrays, e->call.name))
+        push(&c->modarrays, e->call.name, 0, e->line, 0);
+}
+static void mod_array_top(expr_t *e, void *vc) { expr_walk(e, mod_array_expr, vc); }
+static void mod_array(stmt_t *s, void *vc) {
+    check_t *c = vc;
+    if (s->type == STMT_DIM) push(&c->modarrays, s->dim_stmt.name, 0, s->line, 0);
+    if (s->type == STMT_ARRAY_ASSIGN) push(&c->modarrays, s->array_assign.name, 0, s->line, 0);
+    if (s->type == STMT_COMMON)
+        for (int i = 0; i < s->common.n; i++)
+            if (s->common.is_array[i]) push(&c->modarrays, s->common.names[i], 0, s->line, 0);
+    stmt_exprs(s, mod_array_top, c);
+}
+
 int strict_check(stmt_t *program, strict_report_fn report, void *rctx, int info[STRICT_NINFO]) {
     check_t c;
     char d[128];
@@ -1412,6 +1669,9 @@ int strict_check(stmt_t *program, strict_report_fn report, void *rctx, int info[
             }
         }
     }
+    ty_program = program;
+    declares(&c, program);
+    stmts_walk(program, mod_array, &c);
     walk_unit(&c, program, NULL);
     ty_check(&c, program);
     for (int i = 0; i < c.fnuses.n; i++) {
@@ -1433,6 +1693,6 @@ int strict_check(stmt_t *program, strict_report_fn report, void *rctx, int info[
         }
     }
     if (info) memcpy(info, c.info, sizeof c.info);
-    free(c.procs.v); free(c.fndefs.v); free(c.fnuses.v); free(c.dimshared.v); free(c.modconsts.v); free(c.modjumps.v); free(c.words.v); free(c.alllabels.v); free(c.staticdims.v); free(c.st);
+    free(c.procs.v); free(c.undefs.v); free(c.modarrays.v); free(c.fndefs.v); free(c.fnuses.v); free(c.dimshared.v); free(c.modconsts.v); free(c.modjumps.v); free(c.words.v); free(c.alllabels.v); free(c.staticdims.v); free(c.st);
     return c.findings;
 }

@@ -101,8 +101,8 @@ static struct { const char *name; int nparams, is_function; } procs[1024];
 static int nprocs_known;
 static const char *consts[256]; /* the names CONST defines anywhere: never */
 static int nconsts;             /* stored natively (a store is the error) */
-static const char *fixeds[256]; /* the STRING * n variables (made n characters */
-static int nfixeds;             /* again after a call passed them by reference) */
+static const char *fixeds[256]; /* the STRING * n variables (passed by the */
+static int nfixeds;             /* interpreter) */
 static int nat_local;           /* writing a native procedure (see below) */
 static const stmt_t *ldef;      /* that procedure */
 static int native_ok_proc[1024];        /* procs[j] has a native version */
@@ -185,6 +185,11 @@ static void scan_program(const stmt_t *s, int top) {
 static int is_function_call(const expr_t *e);
 static int nat_builtin(const expr_t *e);
 static int args_compilable(expr_t *const *args, int n) {
+    for (int i = 0; i < n; i++)     /* (a field's or a STRING * n's reference: the interpreter's) */
+        if (args[i]->type == EXPR_FIELD_ACCESS && !args[i]->paren) return 0;
+        else if (args[i]->type == EXPR_VARIABLE && !args[i]->paren)
+            for (int j = 0; j < nfixeds; j++)
+                if (strcasecmp(fixeds[j], args[i]->var.name) == 0) return 0;
     for (int i = 0; i < n; i++)
         if (args[i]->type == EXPR_CALL && !args[i]->paren && !is_function_call(args[i]) &&
             !nat_builtin(args[i]))
@@ -325,22 +330,6 @@ static void emit_cstring(FILE *out, const char *p, int n) {
 
 #define CHECK "if (err != ERR_NONE) goto fail;"
 
-/* after a call: each STRING * n variable passed by reference cut or
- * padded again (eval_refix) */
-static void emit_refix(FILE *out, expr_t *const *args, int n) {
-    for (int i = 0; i < n; i++) {
-        if (args[i]->type != EXPR_VARIABLE || args[i]->paren) continue;
-        for (int j = 0; j < nfixeds; j++)
-            if (strcasecmp(fixeds[j], args[i]->var.name) == 0) {
-                fprintf(out, "    err = eval_refix(env, ");
-                emit_cstring(out, args[i]->var.name, (int)strlen(args[i]->var.name));
-                fprintf(out, "); " CHECK "\n");
-                break;
-            }
-    }
-}
-
-
 static int emit_expr(FILE *out, const expr_t *e, const char *path);
 
 /* name(args): an array read when eval_call_array says it is one */
@@ -448,7 +437,6 @@ static int emit_expr(FILE *out, const expr_t *e, const char *path) {
                 fprintf(out, "      err = eval_call_proc(");
                 emit_cstring(out, e->call.name, (int)strlen(e->call.name));
                 fprintf(out, ", &P[%d], av, R%d, %d, &T[%d]); " CHECK " }\n", proc_index(e->call.name), rid, n, t);
-                emit_refix(out, e->call.args, n);
                 return t;
             }
             if (e->call.nargs >= 1 && e->call.nargs <= 8)
@@ -492,6 +480,16 @@ static int emit_args(FILE *out, expr_t *const *args, int n, const char *base, in
  * variable it names cached, of the type its name predicts -- and its
  * generic version otherwise.  Types: */
 
+/* name is a FUNCTION of no parameters, which the name alone calls */
+static int is_function0(const char *name) {
+    char bare[64];
+    for (const stmt_t *s = cur_program; s; s = s->next)
+        if (s->type == STMT_FUNC_DEF && !s->proc_def.nparams &&
+            (strcmp(s->proc_def.name, name) == 0 ||
+             (ast_name_bare(s->proc_def.name, bare) && strcmp(bare, name) == 0))) return 1;
+    return 0;
+}
+
 /* s$ + e, s$ a string variable of the variable-length kind and e more
  * than a constant or a variable: QBasic reads s$ as it concatenates,
  * after e (a FUNCTION in e that changes s$ is seen) -- the interpreter's
@@ -500,7 +498,7 @@ static int lazy_concat(const expr_t *e) {
     const expr_t *l = e->binary.left, *r = e->binary.right;
     if (e->binary.op != OP_ADD || l->type != EXPR_VARIABLE || r->type == EXPR_LITERAL) return 0;
     if (r->type == EXPR_VARIABLE && proc_index(r->var.name) < 0) return 0;
-    if (predict_name(l->var.name) != N_STRING) return 0;
+    if (predict_name(l->var.name) != N_STRING || is_function0(l->var.name)) return 0;
     for (int j = 0; j < nfixeds; j++)
         if (strcasecmp(fixeds[j], l->var.name) == 0) return 0;
     return 1;
@@ -1336,7 +1334,7 @@ static int names_used(const stmt_t *s, const char *name) {
         stmt_exprs((stmt_t *)s, seen_top, &n);
         switch (s->type) {
             case STMT_IF: if (names_used(s->if_stmt.then_body, name) || names_used(s->if_stmt.else_body, name)) return 1; break;
-            case STMT_FOR: if (names_used(s->for_stmt.body, name)) return 1; break;
+            case STMT_FOR: if (strcmp(s->for_stmt.var_name, name) == 0 || names_used(s->for_stmt.body, name)) return 1; break;
             case STMT_WHILE: if (names_used(s->while_stmt.body, name)) return 1; break;
             case STMT_DO_LOOP: if (names_used(s->do_loop.body, name)) return 1; break;
             case STMT_SELECT:
@@ -1374,11 +1372,41 @@ static int sets_handler(const stmt_t *s) {
     return 0;
 }
 
+/* name, one every procedure sees (a CONST, what is SHARED, a FUNCTION of
+ * no parameters), is used in procedure def and no parameter of its own */
+static int outer_used(const stmt_t *def, const char *name) {
+    for (int i = 0; i < def->proc_def.nparams; i++)
+        if (strcmp(def->proc_def.params[i], name) == 0) return 0;
+    return names_used(def->proc_def.body, name);
+}
+
+/* def names something that is not its own: its C locals are */
+static int names_outer(const stmt_t *def) {
+    char bare[64];
+    for (const stmt_t *s = cur_program; s; s = s->next)
+        switch (s->type) {
+        case STMT_CONST: if (outer_used(def, s->const_stmt.name)) return 1; break;
+        case STMT_DIM_SCALAR: if (s->dim_scalar.shared && outer_used(def, s->dim_scalar.name)) return 1; break;
+        case STMT_SHARED:
+            for (int i = 0; i < s->shared.nvars; i++)
+                if (outer_used(def, s->shared.varnames[i])) return 1;
+            break;
+        case STMT_FUNC_DEF:
+            if (s == def || s->proc_def.nparams) break;
+            if (outer_used(def, s->proc_def.name) ||
+                (ast_name_bare(s->proc_def.name, bare) && outer_used(def, bare))) return 1;
+            break;
+        default: break;
+        }
+    return 0;
+}
+
 static int native_eligible(const stmt_t *def, const code_t *c) {
     int ok = 1;
     char bare[64];
     /* (FUNCTION f% whose body names f: f% too, which its C locals are not) */
     if (ast_name_bare(def->proc_def.name, bare) && names_used(def->proc_def.body, bare)) return 0;
+    if (names_outer(def)) return 0;
     for (int i = 0; i < def->proc_def.nparams; i++)
         if (n_of_val(def->proc_def.param_types[i]) == N_NONE ||
             predict_name(def->proc_def.params[i]) == N_NONE ||
@@ -1809,7 +1837,6 @@ static int emit_stmt(FILE *out, const code_t *c, const op_t *op, int k) {
             fprintf(out, "      err = eval_call_proc(");
             emit_cstring(out, s->call_stmt.name, (int)strlen(s->call_stmt.name));
             fprintf(out, ", &P[%d], av, R%d, %d, NULL); " CHECK " }\n", j, rid, n);
-            emit_refix(out, s->call_stmt.args, n);
             return 1;
         }
         case STMT_GOTO:

@@ -46,6 +46,9 @@ typedef struct {
     int ncommon_arrays;
     decl_t *decls;              /* the names declared with a type of their own */
     int ndecls, capdecls;
+    char (*funcs)[64];          /* the FUNCTIONs declared or defined so far, with no suffix */
+    int nfuncs;
+    const char *func_now;       /* the one being read, or NULL */
     int scope;                  /* the procedure's first in decls, -1 in the main program */
     int scope_consts;           /* and in consts; 0 there */
     int was_const;              /* the name last made its tree's is a CONST's */
@@ -56,6 +59,7 @@ typedef struct {
     int nconsts, capconsts;
     int blocks;                 /* blocks open: 0 at the main program's own level */
     int in_def_fn;              /* in DEF FNname ... END DEF */
+    int in_proc;                /* in a SUB (1) or a FUNCTION (2) */
     int wide_calls;             /* a name(...) of more than 8 has been read */
     int unended;                /* the last block read ended with the program */
 } parser_t;

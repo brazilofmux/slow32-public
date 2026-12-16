@@ -285,7 +285,7 @@ error_t val_to_count(const value_t *v, int *out) {
 }
 
 error_t val_coerce(value_t *v, val_type_t t) {
-    if (v->type == t && t != VAL_SINGLE) return ERR_NONE;
+    if (v->type == t && t != VAL_SINGLE && t != VAL_DOUBLE) return ERR_NONE;
     if (t == VAL_STRING || v->type == VAL_STRING)
         return (t == VAL_STRING && v->type == VAL_STRING) ? ERR_NONE : ERR_TYPE_MISMATCH;
     if (t == VAL_RECORD || v->type == VAL_RECORD)

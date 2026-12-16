@@ -321,7 +321,7 @@ typedef struct stmt {
             char name[64];
         } label;
 
-        /* STMT_SUB_DEF / STMT_FUNC_DEF */
+        /* STMT_SUB_DEF / STMT_FUNC_DEF / STMT_DECLARE */
         struct {
             char name[64];
             char (*params)[64];     /* 16, made at the first */
@@ -331,6 +331,9 @@ typedef struct stmt {
             char (*param_recs)[64]; /* x AS a TYPE: parameter i's TYPE (16, made at the first); else "" */
             int is_static;          /* SUB/FUNCTION ... STATIC: its variables kept */
             int is_def_fn;          /* a FUNCTION the parser made of DEF FNname ... END DEF */
+            unsigned char declares; /* (STMT_DECLARE) 1 a SUB, 2 a FUNCTION */
+            unsigned char no_list;  /* ... with no parentheses */
+            unsigned any;           /* ... bit i: parameter i is AS ANY */
             val_type_t return_type; /* FUNC_DEF only */
             struct stmt *body;
         } proc_def;
@@ -823,5 +826,7 @@ enum { EV_OFF, EV_ON, EV_STOP };   /* (OFF is 0: what a trap is until told) */
 
 /* Append statement to end of chain */
 void stmt_append(stmt_t **head, stmt_t **tail, stmt_t *s);
+/* fn of each statement of a list, those in its blocks too (no procedure's) */
+void stmts_walk(stmt_t *s, void (*fn)(stmt_t *, void *), void *ctx);
 
 #endif

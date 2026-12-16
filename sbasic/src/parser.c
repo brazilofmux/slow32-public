@@ -134,6 +134,12 @@ static void canon_name(parser_t *p, token_t *t, int array) {
             p->was_const = d->constant;
             return;
         }
+        if (t->suffix == '!') {         /* (the tree's f! is F, which is FUNCTION f% too) */
+            char key[64];
+            bare_name(t->text, key);
+            for (int i = 0; i < p->ndecls; i++)
+                if (p->decls[i].array == 2 && strcmp(p->decls[i].key, key) == 0) other = 1;
+        }
         if (other) lexer_note(&p->lex, "type-suffix", "%s, whose declaration gives it another type", t->text);
     }
     if (t->suffix || n > 60 ||
@@ -192,10 +198,82 @@ static void decl_own(parser_t *p, token_t *t, int array) {
 static void func_note(parser_t *p, const token_t *t) {
     char bare[64];
     decl_t *d;
-    if (!t->suffix || t->suffix == '!' || !ast_name_bare(t->text, bare)) return;
+    if (!t->suffix) return;
+    bare_name(t->text, bare);
     for (int i = 0; i < p->ndecls; i++)
         if (p->decls[i].array == 2 && strcmp(p->decls[i].key, bare) == 0) return;
-    if ((d = decl_add(p, bare, bare, -1, 2))) d->shared = 1;
+    if ((d = decl_add(p, bare, bare, t->suffix == '!' ? VAL_SINGLE : -1, 2))) d->shared = 1;
+}
+
+static int is_func(const parser_t *p, const char *key) {
+    for (int i = 0; i < p->nfuncs; i++)
+        if (strcmp(p->funcs[i], key) == 0) return 1;
+    return 0;
+}
+
+static void funcs_add(parser_t *p, const token_t *t) {
+    char key[64];
+    bare_name(t->text, key);
+    if (is_func(p, key)) return;
+    void *q = realloc(p->funcs, (size_t)(p->nfuncs + 1) * sizeof *p->funcs);
+    if (!q) return;
+    p->funcs = q;
+    ast_name_copy(p->funcs[p->nfuncs++], key);
+}
+
+/* t, a parameter or a STATIC just declared (the last in decls): where it
+ * hides a FUNCTION declared before it (QBasic lets it), under a name no
+ * program can write */
+static void hide_func(parser_t *p, token_t *t) {
+    decl_t *d = p->ndecls ? &p->decls[p->ndecls - 1] : NULL;
+    if (!d || d->array || d->type < 0 || strlen(d->key) > 60 || !is_func(p, d->key) ||
+        (p->func_now && strcmp(p->func_now, d->key) == 0)) return;
+    own_spelling(d->name, d->key, d->type);
+    if (d->key[0] >= 'A' && d->key[0] <= 'Z' && p->deftype[d->key[0] - 'A'] == (val_type_t)d->type)
+        d->alone = 1;                   /* (g for a parameter g!) */
+    ast_name_copy(t->text, d->name);
+}
+
+/* a FUNCTION's name where it is declared or defined: its own suffix, else
+ * the DEFtype's in force, whatever a DECLARE before it says */
+static void func_name(parser_t *p, token_t *t) {
+    size_t n = strlen(t->text);
+    char c;
+    funcs_add(p, t);
+    if (!t->suffix && n && n <= 60 && t->text[0] >= 'A' && t->text[0] <= 'Z') {
+        if ((c = type_suffix(p->deftype[t->text[0] - 'A']))) {
+            t->text[n] = c;
+            t->text[n + 1] = '\0';
+        }
+        t->suffix = c ? c : '!';
+    }
+    func_note(p, t);
+}
+
+/* every FUNCTION of the program's with a suffix, before it is reached:
+ * its name alone is it from the text's start */
+static void funcs_note(parser_t *p) {
+    const char *s = p->lex.src + p->lex.pos;
+    while (*s) {
+        token_t t;
+        size_t n = 0;
+        while (*s == ' ' || *s == '\t' || isdigit((unsigned char)*s)) s++;
+        if (strncasecmp(s, "FUNCTION", 8) == 0 && (s[8] == ' ' || s[8] == '\t')) {
+            for (s += 8; *s == ' ' || *s == '\t'; s++) ;
+            memset(&t, 0, sizeof t);
+            while (n < 40 && (isalnum((unsigned char)s[n]) || s[n] == '.')) {
+                t.text[n] = (char)toupper((unsigned char)s[n]);
+                n++;
+            }
+            if (n && s[n] && strchr("%&!#$", s[n])) {
+                t.suffix = s[n];
+                if (s[n] != '!') t.text[n] = s[n];
+                func_note(p, &t);
+            }
+        }
+        while (*s && *s != '\n') s++;
+        if (*s) s++;
+    }
 }
 
 /* the name after x AS, with the suffix QBasic lets no such name have */
@@ -796,12 +874,10 @@ static stmt_t *parse_block(parser_t *p, int flags) {
             consume_end_keyword(p, TOK_IF);
             break;
         }
-        if ((flags & BLK_END_SUB) && check_end_keyword(p, TOK_SUB)) {
+        /* (either ends either, as in QuickBASIC) */
+        if ((flags & (BLK_END_SUB | BLK_END_FUNC)) &&
+            (check_end_keyword(p, TOK_SUB) || check_end_keyword(p, TOK_FUNCTION))) {
             consume_end_keyword(p, TOK_SUB);
-            break;
-        }
-        if ((flags & BLK_END_FUNC) && check_end_keyword(p, TOK_FUNCTION)) {
-            consume_end_keyword(p, TOK_FUNCTION);
             break;
         }
         if ((flags & BLK_END_DEF) && check_end_keyword(p, TOK_DEF)) {
@@ -1518,7 +1594,7 @@ static stmt_t *parse_exit(parser_t *p) {
     else if (lexer_check(&p->lex, TOK_SUB))      { what = EXIT_SUB; lexer_skip(&p->lex); }
     else if (lexer_check(&p->lex, TOK_FUNCTION)) { what = EXIT_FUNCTION; lexer_skip(&p->lex); }
     else if (lexer_check(&p->lex, TOK_DEF)) {
-        if (!p->in_def_fn) { parser_error_detail(p, ERR_SYNTAX, "EXIT DEF outside a DEF FN"); return NULL; }
+        if (!p->in_def_fn && !p->in_proc) { parser_error_detail(p, ERR_SYNTAX, "EXIT DEF outside a DEF FN"); return NULL; }
         what = EXIT_FUNCTION;
         lexer_skip(&p->lex);
     }
@@ -1526,7 +1602,10 @@ static stmt_t *parse_exit(parser_t *p) {
         parser_error(p, ERR_SYNTAX);
         return NULL;
     }
-    if (p->in_def_fn && what == EXIT_SUB) what = EXIT_FUNCTION;     /* (QBasic: any of the three leaves it) */
+    if (what == EXIT_SUB || what == EXIT_FUNCTION) {    /* (QBasic: any of the three leaves what it is in) */
+        if (p->in_def_fn || p->in_proc == 2) what = EXIT_FUNCTION;
+        else if (p->in_proc == 1) what = EXIT_SUB;
+    }
     return stmt_exit(what, line);
 }
 
@@ -1725,6 +1804,7 @@ static stmt_t *parse_shared(parser_t *p) {
 
 static int as_type(const char *name, val_type_t *t);
 static int parse_fixlen(parser_t *p);
+static int same_bare(const char *a, const char *b);
 
 /* COMMON SHARED's a() [AS type], into s (a SHARED list): its type kept
  * for its DIM (p->commons) when AS gives one */
@@ -1772,6 +1852,7 @@ static int room_for(parser_t *p, int n) {
 /* a SHARED or STATIC list's name: NAME, or an array's NAME(), either
  * with AS a type */
 static int list_name(parser_t *p, stmt_t *s, int shared) {
+    stmt_t *dim = NULL;
     void (*add)(stmt_t *, const char *) = shared ? stmt_shared_add : stmt_static_add;
     token_t t = lexer_next(&p->lex);
     int arr = lexer_match(&p->lex, TOK_LPAREN);
@@ -1782,14 +1863,27 @@ static int list_name(parser_t *p, stmt_t *s, int shared) {
         token_t tn = lexer_next(&p->lex);
         val_type_t ty = VAL_RECORD;
         if (tn.type != TOK_IDENT) { parser_error(p, ERR_SYNTAX); return 0; }
-        if (!as_type(tn.text, &ty) && !shared) {
-            parser_error_detail(p, ERR_SYNTAX, "STATIC x AS a TYPE");
-            return 0;
-        }
+        int rec = !as_type(tn.text, &ty), fixlen = ty == VAL_STRING ? parse_fixlen(p) : 0;
+        if (fixlen < 0) return 0;
         as_suffix_note(p, &t);
         if (shared && (!d || d->type != (ty == VAL_RECORD ? -1 : (int)ty)))     /* (QB: "AS clause required on first declaration") */
             lexer_note(&p->lex, "as-required", "SHARED %s AS a type the main program does not give it", t.text);
         decl_as(p, &t, ty, arr);
+        if (!shared && !rec) hide_func(p, &t);
+        if (!shared && !arr && rec) {   /* STATIC r AS a TYPE: r STATIC, then its DIM */
+            dim = stmt_dim_as_type(t.text, tn.text, s->line);
+            record_note(p, t.text);
+        } else if (!shared && !arr && fixlen && (dim = stmt_alloc(STMT_DIM_SCALAR, s->line))) {
+            ast_name_copy(dim->dim_scalar.name, t.text);
+            dim->dim_scalar.scalar_type = ty;
+            dim->dim_scalar.typed = dim->dim_scalar.as = 1;
+            dim->dim_scalar.fixlen = fixlen;
+        }
+        if (dim) {
+            stmt_t *e = s;
+            while (e->next) e = e->next;
+            e->next = dim;
+        }
         if (ty != VAL_RECORD && s->shared.nvars < 16) s->shared.astype[s->shared.nvars] = (unsigned char)(ty + 1);
     } else if (d && !d->shared) {       /* (the main program's, whose AS QBasic wants here too) */
         decl_t *own;
@@ -1803,7 +1897,10 @@ static int list_name(parser_t *p, stmt_t *s, int shared) {
         if (shared && !arr && const_find(p, t.text))    /* (QB: "Duplicate definition") */
             lexer_note(&p->lex, "dim-twice", "SHARED %s, a CONST", t.text);
     }
-    else decl_own(p, &t, arr);
+    else {
+        decl_own(p, &t, arr);
+        if (!shared) hide_func(p, &t);
+    }
     if (arr) {
         char a[68];
         snprintf(a, sizeof a, "%s()", t.text);
@@ -1833,13 +1930,16 @@ static int parse_params(parser_t *p, stmt_t *s) {
         do {
             if (lexer_check(&p->lex, TOK_IDENT) &&
                 (strcmp(lexer_peek(&p->lex)->text, "BYVAL") == 0 ||
-                 strcmp(lexer_peek(&p->lex)->text, "BYREF") == 0))
+                 strcmp(lexer_peek(&p->lex)->text, "BYREF") == 0)) {
+                lexer_note(&p->lex, "not-qb", "%s in a list of parameters", lexer_peek(&p->lex)->text);
                 lexer_skip(&p->lex);
+            }
             token_t param = lexer_next(&p->lex);
             int arr = 0;
             /* name(): an array, the caller's */
             if (lexer_match(&p->lex, TOK_LPAREN)) {
-                lexer_match(&p->lex, TOK_RPAREN);
+                lexer_match(&p->lex, TOK_INTEGER_LIT);      /* (how many dimensions: QBasic does not look) */
+                if (!expect(p, TOK_RPAREN)) return 0;
                 if (s->proc_def.nparams < 16) s->proc_def.param_arrays |= 1u << s->proc_def.nparams;
                 arr = 1;
             }
@@ -1856,10 +1956,11 @@ static int parse_params(parser_t *p, stmt_t *s) {
                     if (k < 16 && (s->proc_def.param_recs ||
                                    (s->proc_def.param_recs = calloc(16, sizeof *s->proc_def.param_recs))))
                         ast_name_copy(s->proc_def.param_recs[k], tn.text);
-                } else decl_as(p, &param, ptype, arr);
+                } else { decl_as(p, &param, ptype, arr); hide_func(p, &param); }
             } else {
                 decl_own(p, &param, arr);
                 ptype = var_type_from_name(param.text);
+                hide_func(p, &param);
             }
             if (!room_for(p, s->proc_def.nparams)) return 0;
             stmt_proc_add_param(s, param.text, ptype);
@@ -1875,15 +1976,24 @@ static int no_end_def(parser_t *p) {
     return 1;
 }
 
+/* what SUB, FUNCTION and the module's own statements are refused: a place
+ * in a procedure (QB: "Illegal in procedure or DEF FN") */
+static void module_only(parser_t *p, const char *what) {
+    if (p->in_proc || p->in_def_fn) lexer_note(&p->lex, "not-in-proc", "%s in a procedure", what);
+}
+
 /* Parse SUB name(params) ... END SUB */
 static stmt_t *parse_sub(parser_t *p) {
-    int line = lexer_peek(&p->lex)->line;
+    int line = lexer_peek(&p->lex)->line, outer = p->in_proc;
     if (no_end_def(p)) return NULL;
+    module_only(p, "SUB");
+    must_lead(p, leads_line(p, 3), line, "SUB");
     lexer_skip(&p->lex); /* consume SUB */
     if (!lexer_check(&p->lex, TOK_IDENT)) {
         parser_error(p, ERR_SYNTAX); return NULL;
     }
     token_t name = lexer_next(&p->lex);
+    if (name.suffix) lexer_note(&p->lex, "name", "SUB %s: a SUB's name has no suffix", name.text);
     stmt_t *s = stmt_proc_def(STMT_SUB_DEF, name.text, line);
     int decl_mark = p->ndecls;
     int const_mark = p->nconsts;
@@ -1893,7 +2003,9 @@ static stmt_t *parse_sub(parser_t *p) {
     if (!parse_params(p, s)) { stmt_free(s); return NULL; }
     s->proc_def.is_static = lexer_match(&p->lex, TOK_STATIC);
 
+    p->in_proc = 1;
     stmt_t *body = parse_block(p, BLK_END_SUB);
+    p->in_proc = outer;
     block_unended(p, line, "SUB without END SUB");
     p->ndecls = decl_mark;              /* (its CONSTs and AS names its own) */
     p->scope = -1;
@@ -1905,26 +2017,39 @@ static stmt_t *parse_sub(parser_t *p) {
 
 /* Parse FUNCTION name(params) ... END FUNCTION */
 static stmt_t *parse_function(parser_t *p) {
-    int line = lexer_peek(&p->lex)->line;
+    int line = lexer_peek(&p->lex)->line, outer = p->in_proc;
     if (no_end_def(p)) return NULL;
+    module_only(p, "FUNCTION");
+    must_lead(p, leads_line(p, 8), line, "FUNCTION");
     lexer_skip(&p->lex); /* consume FUNCTION */
     if (!lexer_check(&p->lex, TOK_IDENT)) {
         parser_error(p, ERR_SYNTAX); return NULL;
     }
     token_t name = lexer_next(&p->lex);
-    func_note(p, &name);
-    canon_tok(p, &name);
+    func_name(p, &name);
     stmt_t *s = stmt_proc_def(STMT_FUNC_DEF, name.text, line);
     int decl_mark = p->ndecls;
     int const_mark = p->nconsts;
+    char func_now[64];
+    bare_name(name.text, func_now);
+    p->func_now = func_now;
     s->proc_def.return_type = var_type_from_name(name.text);
     p->scope = decl_mark;
     p->scope_consts = const_mark;
 
     if (!parse_params(p, s)) { stmt_free(s); return NULL; }
+    for (int i = 0; i < s->proc_def.nparams; i++)
+        if (same_bare(s->proc_def.params[i], s->proc_def.name)) {
+            parser_error_detail(p, ERR_SYNTAX, "a parameter with its FUNCTION's name");
+            stmt_free(s);
+            return NULL;
+        }
     s->proc_def.is_static = lexer_match(&p->lex, TOK_STATIC);
 
+    p->in_proc = 2;
     stmt_t *body = parse_block(p, BLK_END_FUNC);
+    p->in_proc = outer;
+    p->func_now = NULL;
     block_unended(p, line, "FUNCTION without END FUNCTION");
     p->ndecls = decl_mark;              /* (its CONSTs and AS names its own) */
     p->scope = -1;
@@ -2046,34 +2171,77 @@ static stmt_t *parse_call(parser_t *p) {
                 if (!room_for(p, s->call_stmt.nargs)) { expr_free(arg); stmt_free(s); return NULL; }
                 stmt_call_add_arg(s, arg);
             }
-        }
+        } else
+            lexer_note(&p->lex, "empty-parens", "CALL %s() with nothing in the parentheses", name.text);
         expect(p, TOK_RPAREN);
     }
     return s;
 }
 
-/* Parse DECLARE SUB/FUNCTION (forward declaration — parsed but ignored) */
+/* DECLARE SUB | FUNCTION name [([BYVAL | SEG] name[()] [AS type | ANY], ...)]:
+ * nothing to run; kept for the checker, which holds it to the definition */
 static stmt_t *parse_declare(parser_t *p) {
-    int line = lexer_peek(&p->lex)->line;
+    int line = lexer_peek(&p->lex)->line, fn;
+    stmt_t *s;
+    token_t t;
+    module_only(p, "DECLARE");
     lexer_skip(&p->lex); /* consume DECLARE */
-    /* Skip SUB/FUNCTION name(params) */
-    int fn = lexer_check(&p->lex, TOK_FUNCTION);
-    if (lexer_check(&p->lex, TOK_SUB) || fn)
-        lexer_skip(&p->lex);
-    if (lexer_check(&p->lex, TOK_IDENT)) {
-        token_t t = lexer_next(&p->lex);
-        if (fn) func_note(p, &t);
+    fn = lexer_check(&p->lex, TOK_FUNCTION);
+    if (!fn && !lexer_check(&p->lex, TOK_SUB)) {
+        parser_error_detail(p, ERR_SYNTAX, "Expected SUB or FUNCTION after DECLARE");
+        return NULL;
     }
-    if (lexer_match(&p->lex, TOK_LPAREN)) {
-        /* Skip parameter list */
-        int depth = 1;
-        while (depth > 0 && !lexer_check(&p->lex, TOK_EOF)) {
-            if (lexer_check(&p->lex, TOK_LPAREN)) depth++;
-            if (lexer_check(&p->lex, TOK_RPAREN)) depth--;
-            lexer_skip(&p->lex);
+    lexer_skip(&p->lex);
+    if (!lexer_check(&p->lex, TOK_IDENT)) { parser_error(p, ERR_SYNTAX); return NULL; }
+    t = lexer_next(&p->lex);
+    if (fn) func_name(p, &t);
+    else if (t.suffix) lexer_note(&p->lex, "name", "SUB %s: a SUB's name has no suffix", t.text);
+    if (!(s = stmt_proc_def(STMT_DECLARE, t.text, line))) { parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
+    s->proc_def.declares = (unsigned char)(fn ? 2 : 1);
+    s->proc_def.no_list = !lexer_match(&p->lex, TOK_LPAREN);
+    if (s->proc_def.no_list || lexer_match(&p->lex, TOK_RPAREN)) return s;
+    do {
+        int k = s->proc_def.nparams;
+        val_type_t type;
+        token_t tn;
+        if (lexer_check(&p->lex, TOK_IDENT)) {
+            const char *w = lexer_peek(&p->lex)->text;
+            if (strcmp(w, "BYVAL") == 0 || strcmp(w, "BYREF") == 0) lexer_note(&p->lex, "not-qb", "%s in a DECLARE", w);
+            if (strcmp(w, "BYVAL") == 0 || strcmp(w, "BYREF") == 0 || strcmp(w, "SEG") == 0) lexer_skip(&p->lex);
         }
-    }
-    return stmt_alloc(STMT_DECLARE, line);
+        if (!lexer_check(&p->lex, TOK_IDENT) && !lexer_check(&p->lex, TOK_NAME)) goto syntax;
+        if (!room_for(p, k)) { stmt_free(s); return NULL; }
+        t = lexer_next(&p->lex);
+        if (lexer_match(&p->lex, TOK_LPAREN)) {
+            lexer_match(&p->lex, TOK_INTEGER_LIT);
+            if (!lexer_match(&p->lex, TOK_RPAREN)) goto syntax;
+            s->proc_def.param_arrays |= 1u << k;
+        }
+        type = t.suffix ? type_from_suffix(t.suffix)
+             : t.text[0] >= 'A' && t.text[0] <= 'Z' ? p->deftype[t.text[0] - 'A'] : VAL_SINGLE;
+        if (lexer_match(&p->lex, TOK_AS)) {
+            as_suffix_note(p, &t);
+            if (!lexer_check(&p->lex, TOK_IDENT)) goto syntax;
+            tn = lexer_next(&p->lex);
+            if (strcmp(tn.text, "ANY") == 0) s->proc_def.any |= 1u << k;
+            else if (!as_type(tn.text, &type)) {
+                type = VAL_RECORD;
+                if (!s->proc_def.param_recs) s->proc_def.param_recs = calloc(16, sizeof *s->proc_def.param_recs);
+                if (s->proc_def.param_recs) ast_name_copy(s->proc_def.param_recs[k], tn.text);
+            } else if (type == VAL_STRING && lexer_check(&p->lex, TOK_STAR)) {
+                lexer_note(&p->lex, "not-qb", "a parameter AS STRING * %s", "n");
+                if (parse_fixlen(p) < 0) { stmt_free(s); return NULL; }
+            }
+        }
+        stmt_proc_add_param(s, t.text, type);
+    } while (lexer_match(&p->lex, TOK_COMMA));
+    if (expect(p, TOK_RPAREN)) return s;
+    stmt_free(s);
+    return NULL;
+syntax:
+    parser_error(p, ERR_SYNTAX);
+    stmt_free(s);
+    return NULL;
 }
 
 /* Parse implicit call: ident arg1, arg2, ... */
@@ -2711,6 +2879,7 @@ static stmt_t *parse_seek(parser_t *p) {
 /* TYPE name ... END TYPE */
 static stmt_t *parse_type_def(parser_t *p) {
     int line = lexer_peek(&p->lex)->line;
+    module_only(p, "TYPE");
     lexer_skip(&p->lex); /* consume TYPE */
     if (!lexer_check(&p->lex, TOK_IDENT)) {
         parser_error(p, ERR_SYNTAX); return NULL;
@@ -2771,8 +2940,10 @@ static stmt_t *parse_type_def(parser_t *p) {
 /* COMMON's names, in order, what CHAIN passes on: read ahead, nothing taken
  * (the statement's declarations are parsed after) */
 static stmt_t *parse_common_list(parser_t *p, int line) {
-    lexer_t at = p->lex;
+    lexer_t at;
     stmt_t *s = stmt_alloc(STMT_COMMON, line);
+    module_only(p, "COMMON");
+    at = p->lex;
     int cap = 8;
     if (!s) { parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
     s->common.names = malloc((size_t)cap * sizeof *s->common.names);
@@ -3143,12 +3314,20 @@ static stmt_t *parse_paren_dispatch(parser_t *p, const char *name, const char *a
     }
 
     /* Otherwise it's a call with parens: name (x), no CALL -- x in
-     * parentheses, QBasic's way of passing it by value (a() stays an array) */
+     * parentheses, QBasic's way of passing it by value (a() stays an array);
+     * more may follow, name (x), (y).  name(x, y) is ours alone */
     stmt_t *s = stmt_call(name, line);
     if (nargs == 1 && !(args[0]->type == EXPR_CALL && args[0]->call.nargs == 0))
         args[0]->paren = 1;
+    if (nargs > 1) lexer_note(&p->lex, "expected-equals", "%s(...) with several arguments and no CALL", name);
     for (int i = 0; i < nargs; i++)
         stmt_call_add_arg(s, args[i]);
+    while (nargs == 1 && lexer_match(&p->lex, TOK_COMMA)) {
+        expr_t *arg = parse_expr(p);
+        if (!arg) { stmt_free(s); return NULL; }
+        if (!room_for(p, s->call_stmt.nargs)) { expr_free(arg); stmt_free(s); return NULL; }
+        stmt_call_add_arg(s, arg);
+    }
     return s;
 }
 
@@ -3906,8 +4085,10 @@ static stmt_t *parse_stmt_in(parser_t *p) {
             if (strcmp(var.text, "RESET") == 0 && at_stmt_end(p))      /* (CLOSE, every file) */
                 return stmt_close(NULL, var.line);
             /* OPTION BASE */
-            if (strcmp(var.text, "OPTION") == 0)
+            if (strcmp(var.text, "OPTION") == 0) {
+                module_only(p, "OPTION BASE");
                 return parse_option(p, var.line);
+            }
             /* Implicit call: ident [args] */
             return parse_implicit_call(p, var.text, var.line);
         }
@@ -4059,6 +4240,9 @@ void parser_init(parser_t *p, const char *src, int start_line) {
     p->ncommon_arrays = 0;
     for (int i = 0; i < 26; i++) p->deftype[i] = VAL_SINGLE;
     p->decls = NULL;
+    p->funcs = NULL;
+    p->nfuncs = 0;
+    p->func_now = NULL;
     p->fields = NULL;
     p->nfields = 0;
     p->ndecls = p->capdecls = 0;
@@ -4068,7 +4252,7 @@ void parser_init(parser_t *p, const char *src, int start_line) {
     p->array_word = 0;
     p->consts = NULL;
     p->nconsts = p->capconsts = 0;
-    p->blocks = p->in_def_fn = p->unended = p->wide_calls = 0;
+    p->blocks = p->in_def_fn = p->in_proc = p->unended = p->wide_calls = 0;
 }
 
 /* --- SUB ... STATIC: every variable of its own kept, as a STATIC list
@@ -4108,6 +4292,9 @@ static void statics_add(statics_t *st, const char *name, int array) {
             (s->type == STMT_DIM_SCALAR && s->dim_scalar.shared && strcmp(s->dim_scalar.name, a) == 0) ||
             (s->type == STMT_DIM_AS_TYPE && s->dim_as_type.shared && strcmp(s->dim_as_type.name, a) == 0))
             return;
+        else if (s->type == STMT_SHARED)                /* (COMMON SHARED's) */
+            for (int i = 0; i < s->shared.nvars; i++)
+                if (strcmp(s->shared.varnames[i], a) == 0) return;
     for (stmt_t *l = st->list; l; l = l->next)
         for (int i = 0; i < l->shared.nvars; i++)
             if (strcmp(l->shared.varnames[i], a) == 0) return;
@@ -4123,8 +4310,8 @@ static void statics_add(statics_t *st, const char *name, int array) {
 static void statics_expr(expr_t *e, void *ctx) {
     if (e->type == EXPR_VARIABLE) statics_add(ctx, e->var.name, 0);
     if (e->type == EXPR_FIELD_ACCESS && !e->field.elem) statics_add(ctx, e->field.var_name, 0);
-    if (e->type == EXPR_CALL && ((statics_t *)ctx)->def->proc_def.is_def_fn) {
-        const char *name = e->call.name;        /* (an array used: a SUB's must be DIMmed) */
+    if (e->type == EXPR_CALL && (e->call.nargs || ((statics_t *)ctx)->def->proc_def.is_def_fn)) {
+        const char *name = e->call.name;        /* (an array used: DIMmed or not) */
         if (strcmp(name, "LBOUND") == 0 || strcmp(name, "UBOUND") == 0 || strcmp(name, "JOIN$") == 0) {
             if (e->call.nargs > 0 && e->call.args[0]->type == EXPR_VARIABLE)
                 statics_add(ctx, e->call.args[0]->var.name, 1);
@@ -4155,12 +4342,11 @@ static void statics_walk(statics_t *st, stmt_t *s) {
                 break;
             case STMT_DIM_SCALAR: statics_add(st, s->dim_scalar.name, 0); break;
             case STMT_DIM: if (!s->dim_stmt.shared) statics_add(st, s->dim_stmt.name, 1); break;
-            case STMT_ARRAY_ASSIGN: if (st->def->proc_def.is_def_fn) statics_add(st, s->array_assign.name, 1); break;
+            case STMT_ARRAY_ASSIGN: statics_add(st, s->array_assign.name, 1); break;
             case STMT_ERASE:
-                if (st->def->proc_def.is_def_fn)
-                    for (int i = 0; i < s->erase_stmt.nnames; i++) statics_add(st, s->erase_stmt.names[i], 1);
+                for (int i = 0; i < s->erase_stmt.nnames; i++) statics_add(st, s->erase_stmt.names[i], 1);
                 break;
-            case STMT_SPLIT: if (st->def->proc_def.is_def_fn) statics_add(st, s->split.array_name, 1); break;
+            case STMT_SPLIT: statics_add(st, s->split.array_name, 1); break;
             case STMT_FIELD_ASSIGN: if (!s->field_assign.elem) statics_add(st, s->field_assign.var_name, 0); break;
             case STMT_MID_ASSIGN: if (!s->mid_assign.target) statics_add(st, s->mid_assign.var_name, 0); break;
             case STMT_LSET: case STMT_RSET: statics_add(st, s->lrset.varname, 0); break;
@@ -4259,7 +4445,7 @@ static int def_fn_spread(stmt_t **prog) {
 }
 
 /* what a DEF FN says that the main program takes as its own, said there,
- * before it: its DATA, and its DIMs -- all but a DIM with bounds to work
+ * before it: its DIMs -- all but a DIM with bounds to work
  * out, which runs where it stands (QBasic: again is Duplicate definition) */
 static void def_fn_hoist(stmt_t **prog) {
     for (stmt_t **at = prog; *at; at = &(*at)->next) {
@@ -4268,7 +4454,7 @@ static void def_fn_hoist(stmt_t **prog) {
         for (stmt_t **b = &def->proc_def.body; *b; ) {
             stmt_t *s = *b;
             char a[68];
-            int out = s->type == STMT_DATA;
+            int out = 0;
             if (s->type == STMT_DIM && !s->dim_stmt.is_redim && s->dim_stmt.const_bounds) {
                 snprintf(a, sizeof a, "%s()", s->dim_stmt.name);
                 out = !is_own_name(def, a);
@@ -4289,8 +4475,166 @@ static void def_fn_hoist(stmt_t **prog) {
     }
 }
 
+/* Take the statements of *at that want() says, its blocks' too, to *tail */
+static void take_stmts(stmt_t **at, stmt_t ***tail, int (*want)(stmt_t *, void *), void *ctx) {
+    while (*at) {
+        stmt_t *s = *at;
+        switch (s->type) {
+        case STMT_IF:
+            take_stmts(&s->if_stmt.then_body, tail, want, ctx);
+            take_stmts(&s->if_stmt.else_body, tail, want, ctx);
+            break;
+        case STMT_FOR: take_stmts(&s->for_stmt.body, tail, want, ctx); break;
+        case STMT_WHILE: take_stmts(&s->while_stmt.body, tail, want, ctx); break;
+        case STMT_DO_LOOP: take_stmts(&s->do_loop.body, tail, want, ctx); break;
+        case STMT_SELECT:
+            for (case_clause_t *c = s->select_stmt.clauses; c; c = c->next) take_stmts(&c->body, tail, want, ctx);
+            break;
+        default: break;
+        }
+        if (want(s, ctx)) {
+            if (s->type == STMT_LABEL) {        /* (its DATA's label stays a label here too) */
+                char name[64];
+                snprintf(name, sizeof name, "%.62s@", s->label.name);
+                stmt_t *l = stmt_label(name, s->line);
+                if (l) { **tail = l; *tail = &l->next; }
+            } else {
+                *at = s->next;
+                s->next = NULL;
+                **tail = s;
+                *tail = &s->next;
+                continue;
+            }
+        }
+        at = &s->next;
+    }
+}
+
+/* --- a procedure's DATA is the program's, in the text's order (QBasic):
+ * said before the procedure, in the main program; and a label of a
+ * procedure's that a RESTORE names -- one anywhere, no label of the main
+ * program's -- there too, as NAME@, which the RESTORE then names --- */
+
+typedef struct { const char *name; int found; } label_is_t;
+
+static void label_is(stmt_t *s, void *ctx) {
+    label_is_t *l = ctx;
+    if (s->type == STMT_LABEL && strcmp(s->label.name, l->name) == 0) l->found = 1;
+}
+
+static void restore_name(stmt_t *s, void *ctx) {
+    label_is_t l = { s->restore_stmt.label, 0 };
+    stmt_t *prog = ctx;
+    if (s->type != STMT_RESTORE || !l.name[0]) return;
+    stmts_walk(prog, label_is, &l);
+    if (l.found) return;
+    for (stmt_t *d = prog; d && !l.found; d = d->next)
+        if (d->type == STMT_SUB_DEF || d->type == STMT_FUNC_DEF) stmts_walk(d->proc_def.body, label_is, &l);
+    if (l.found) {
+        size_t n = strlen(s->restore_stmt.label);
+        if (n > 62) n = 62;
+        s->restore_stmt.label[n] = '@';
+        s->restore_stmt.label[n + 1] = '\0';
+    }
+}
+
+static void restores_label(stmt_t *s, void *ctx) {
+    label_is_t *l = ctx;
+    size_t n = strlen(l->name);
+    if (s->type == STMT_RESTORE && strncmp(s->restore_stmt.label, l->name, n) == 0 &&
+        strcmp(s->restore_stmt.label + n, "@") == 0) l->found = 1;
+}
+
+static int data_wanted(stmt_t *s, void *ctx) {
+    if (s->type == STMT_LABEL) {
+        label_is_t l = { s->label.name, 0 };
+        stmts_walk(ctx, restores_label, &l);
+        for (stmt_t *d = ctx; d && !l.found; d = d->next)
+            if (d->type == STMT_SUB_DEF || d->type == STMT_FUNC_DEF) stmts_walk(d->proc_def.body, restores_label, &l);
+        return l.found;
+    }
+    return s->type == STMT_DATA;
+}
+
+static void is_data(stmt_t *s, void *ctx) { if (s->type == STMT_DATA) *(int *)ctx = 1; }
+
+static void data_hoist(stmt_t **prog) {
+    int any = 0;
+    for (stmt_t *s = *prog; s && !any; s = s->next)
+        if (s->type == STMT_SUB_DEF || s->type == STMT_FUNC_DEF) stmts_walk(s->proc_def.body, is_data, &any);
+    if (!any) return;
+    stmts_walk(*prog, restore_name, *prog);
+    for (stmt_t *s = *prog; s; s = s->next)
+        if (s->type == STMT_SUB_DEF || s->type == STMT_FUNC_DEF) stmts_walk(s->proc_def.body, restore_name, *prog);
+    for (stmt_t **at = prog; *at; at = &(*at)->next) {
+        stmt_t *def = *at, *head = NULL, **tail = &head;
+        if (def->type != STMT_SUB_DEF && def->type != STMT_FUNC_DEF) continue;
+        take_stmts(&def->proc_def.body, &tail, data_wanted, *prog);
+        if (!head) continue;
+        *tail = def;
+        *at = head;
+        at = tail;
+    }
+}
+
+/* SHARED and STATIC in a block of a procedure's are its own all the same
+ * (QBasic): said before the block */
+static int is_list(stmt_t *s, void *ctx) {
+    (void)ctx;
+    return s->type == STMT_SHARED || s->type == STMT_STATIC;
+}
+
+static void list_hoist(stmt_t *prog) {
+    for (stmt_t *d = prog; d; d = d->next) {
+        if (d->type != STMT_SUB_DEF && d->type != STMT_FUNC_DEF) continue;
+        for (stmt_t **at = &d->proc_def.body; *at; at = &(*at)->next) {
+            stmt_t *s = *at, *rest = s->next, *head = NULL, **tail = &head;
+            if (is_list(s, NULL)) continue;
+            s->next = NULL;
+            take_stmts(&s, &tail, is_list, NULL);
+            s->next = rest;
+            if (!head) continue;
+            *tail = s;
+            *at = head;
+            at = tail;
+        }
+    }
+}
+
+/* --- a FUNCTION's name in an expression of its own is the FUNCTION
+ * (QBasic): called again, with no arguments, not its value so far --- */
+
+static void self_expr(expr_t *e, void *ctx) {
+    const stmt_t *def = ctx;
+    char bare[64];
+    if (e->type != EXPR_VARIABLE) return;
+    if (strcmp(e->var.name, def->proc_def.name) != 0 &&
+        !(ast_name_bare(def->proc_def.name, bare) && strcmp(bare, e->var.name) == 0)) return;
+    e->type = EXPR_CALL;                        /* (as expr_call makes one) */
+    e->paren = 1;                               /* (no () written: the checker's) */
+    memset(&e->call, 0, sizeof e->call);
+    ast_name_copy(e->call.name, def->proc_def.name);
+}
+static void self_top(expr_t *e, void *ctx) { expr_walk(e, self_expr, ctx); }
+
+static void self_stmt(stmt_t *s, void *ctx) {
+    if (s->type == STMT_SWAP) {                 /* (its value set: SWAP f, x) */
+        if (s->swap_stmt.lhs->type != EXPR_VARIABLE) self_top(s->swap_stmt.lhs, ctx);
+        if (s->swap_stmt.rhs->type != EXPR_VARIABLE) self_top(s->swap_stmt.rhs, ctx);
+    } else
+        stmt_exprs(s, self_top, ctx);
+}
+
+static void self_calls(stmt_t *prog) {
+    for (stmt_t *s = prog; s; s = s->next)
+        if (s->type == STMT_FUNC_DEF && !s->proc_def.is_def_fn) stmts_walk(s->proc_def.body, self_stmt, s);
+}
+
 static void static_procs(stmt_t **progp) {
     while (def_fn_spread(progp)) ;
+    data_hoist(progp);
+    list_hoist(*progp);
+    self_calls(*progp);
     def_fn_hoist(progp);
     stmt_t *prog = *progp;
     for (stmt_t *s = prog; s; s = s->next) {
@@ -4347,6 +4691,7 @@ static void const_hoist(stmt_t **prog) {
 stmt_t *parser_parse(parser_t *p) {
     stmt_t *head = NULL;
     stmt_t *tail = NULL;
+    funcs_note(p);
     while (!lexer_check(&p->lex, TOK_EOF)) {
         skip_eol(p);
         if (lexer_check(&p->lex, TOK_EOF)) break;

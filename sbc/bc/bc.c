@@ -97,7 +97,7 @@ static int bc_at, bc_at_set;
 /* the run time's calls that cannot fail and leave error_at alone */
 static int cannot_fail(const char *name) {
     static const char *const names[] = {
-        "bcrt_ref", "bcrt_unref", "bcrt_vref", "bcrt_vunref", "bcrt_record_unref", "bcrt_type",
+        "bcrt_ref", "bcrt_unref", "bcrt_vref", "bcrt_vunref", "bcrt_record_unref", "bcrt_record_ref", "bcrt_type",
         "bcrt_type_ran", "bcrt_true", "bcrt_strlen", "bcrt_scmp", "bcrt_print_int", "bcrt_print_str",
         "bcrt_print_comma", "bcrt_print_nl", "bcrt_cursor_row", "bcrt_cursor_col", "bcrt_leave",
         "bcrt_start", "bcrt_end", "bcrt_err_at",
@@ -1678,12 +1678,13 @@ static bv_t def_fn_call(expr_t *e, const char *name, int nargs, expr_t **args) {
 #define BC_RECORD_FIELDS 12     /* refcount, type_idx, nfields: then the fields */
 static int record_of(int line, const char *var, expr_t *elem, int *t);
 
-static int field_addr(int line, const char *var, const char *field, expr_t *elem,
-                      int *ty, int *flen) {
+static int field_at(int line, const char *var, const char *field, expr_t *elem,
+                    int *ty, int *flen, int *recp) {
     int f, rec, t, cb;
     *ty = VAL_INTEGER;
     if (flen) *flen = 0;
     rec = record_of(line, var, elem, &t);
+    if (recp) *recp = rec;
     if (t < 0) return iconst(0);
     f = field_find(t, field);
     if (f < 0) {
@@ -1695,6 +1696,11 @@ static int field_addr(int line, const char *var, const char *field, expr_t *elem
     *ty = field_type(t, f);
     if (flen) *flen = bc_types[t]->type_def.fields[f].fixlen;
     return hi_emit(HI_ADDI, TY_INT, rec, -1, BC_RECORD_FIELDS + f * BC_ELEM, NULL);
+}
+
+static int field_addr(int line, const char *var, const char *field, expr_t *elem,
+                      int *ty, int *flen) {
+    return field_at(line, var, field, elem, ty, flen, NULL);
 }
 
 /* the record var names, or var(subscripts) (elem) an element of an array
@@ -1874,7 +1880,7 @@ static int compare_expr(expr_t *e) {
 static int lazy_concat(const expr_t *e) {
     const expr_t *l = e->binary.left, *r = e->binary.right;
     var_t *v;
-    if (e->binary.op != OP_ADD || l->type != EXPR_VARIABLE || r->type == EXPR_LITERAL) return 0;
+    if (e->binary.op != OP_ADD || l->type != EXPR_VARIABLE || calls_function0(l->var.name) || r->type == EXPR_LITERAL) return 0;
     if (r->type == EXPR_VARIABLE && !is_function(r->var.name)) return 0;
     if (name_type(l->var.name) != VAL_STRING) return 0;
     v = var_find(l->var.name);
@@ -3298,9 +3304,29 @@ static int is_array_ref(const expr_t *e) {
  * still has it); anything else evaluated, then all of those made their
  * parameters' types.  A FUNCTION's value comes back in a slot of the
  * caller's; *res gets it (a string's reference passing). */
+static void ref_into(var_t *v, int p) {     /* v a new temp: string p's value, a reference more */
+    int cb = h_ncarg;
+    carg(p, 0);
+    hi_emit(HI_STORE, TY_INT, VA(v), call_end(cb, 1, "bcrt_ref", NULL), 0, NULL);
+}
+
+/* v a new temp: the value, of type ty, of the element or field at ea */
+static void elem_into(var_t *v, int ea, int ty) {
+    if (ty == VAL_STRING)
+        ref_into(v, ld(ea, 4));
+    else if (ty == VAL_SINGLE) {                /* (its double is a float exactly) */
+        int lo = ld(ea, 4), hi = ld(ea, 8), w = call_d1("__fp64_cvt_DtoF", lo, hi, NULL);
+        h_ty[w] = TY_FLOAT;
+        hi_emit(HI_STORE, TY_FLOAT, VA(v), w, 0, NULL);
+    } else {
+        hi_emit(HI_STORE, TY_INT, VA(v), ld(ea, 4), 0, NULL);
+        if (ty == VAL_DOUBLE) hi_emit(HI_STORE, TY_INT, VH(v), ld(ea, 8), 0, NULL);
+    }
+}
+
 static void proc_call(int line, proc_t *p, int nargs, expr_t **args, bv_t *res) {
     stmt_t *def = p->def;
-    int ptr[16], kind[16], ix[16][8], nix[16], cb, fn = def->type == STMT_FUNC_DEF;
+    int ptr[16], kind[16], ix[16][8], nix[16], back[16], rec[16], flen[16], cb, fn = def->type == STMT_FUNC_DEF;
     var_t *tmp[16], *rv = NULL;
     bv_t val[16];
     if (nargs != def->proc_def.nparams || nargs > 16) {
@@ -3338,6 +3364,33 @@ static void proc_call(int line, proc_t *p, int nargs, expr_t **args, bv_t *res) 
             }
             ptr[i] = VA(v);
             kind[i] = 1;
+            if (v->fixlen && v->type == VAL_STRING) {       /* STRING * n: copied in, and back */
+                tmp[i] = temp_var(VAL_STRING);
+                ref_into(tmp[i], hi_emit(HI_LOAD, TY_INT, VA(v), -1, 0, NULL));
+                ptr[i] = VA(tmp[i]);
+                kind[i] = 6;
+            }
+        } else if (!e->paren && e->type == EXPR_FIELD_ACCESS) {
+            int ty;
+            back[i] = field_at(line, e->field.var_name, e->field.field_name, e->field.elem, &ty, &flen[i], &rec[i]);
+            if (ty != pt) {
+                int c2 = h_ncarg;
+                carg(iconst(ERR_PARAM_MISMATCH), 0);
+                call_end(c2, 1, "bcrt_err", NULL);
+                ty = pt;        /* (not run) */
+            }
+            if (!e->field.elem && ty != VAL_STRING && ty != VAL_SINGLE) {   /* the field itself */
+                ptr[i] = hi_emit(HI_ADDI, TY_INT, back[i], -1, 4, NULL);
+                kind[i] = 4;
+            } else {            /* copied in, and back: an element's; a SINGLE, a double in the record */
+                int c2 = h_ncarg;
+                carg(rec[i], 0);
+                rec[i] = call_end(c2, 1, "bcrt_record_ref", NULL);
+                tmp[i] = temp_var(ty);
+                elem_into(tmp[i], back[i], ty);
+                ptr[i] = VA(tmp[i]);
+                kind[i] = 5;
+            }
         } else if (!e->paren && is_array_ref(e) && e->call.nargs > 0) {
             bv_t a[8];
             int ea, ty = arr_type(e->call.name);
@@ -3350,23 +3403,7 @@ static void proc_call(int line, proc_t *p, int nargs, expr_t **args, bv_t *res) 
                 call_end(c2, 1, "bcrt_err", NULL);
             }
             tmp[i] = temp_var(ty);
-            {                   /* the element's value (val_copy) */
-                bv_t x;
-                if (ty == VAL_STRING) {
-                    int c2 = h_ncarg;
-                    carg(ld(ea, 4), 0);
-                    x = mk(call_end(c2, 1, "bcrt_ref", NULL), -1, -1, VAL_STRING);
-                } else
-                    x = mk(ld(ea, 4), st_flt(ty) ? ld(ea, 8) : -1, -1, ty);
-                if (ty == VAL_SINGLE) {         /* (its double is a float exactly) */
-                    int w = call_d1("__fp64_cvt_DtoF", x.lo, x.hi, NULL);
-                    h_ty[w] = TY_FLOAT;
-                    hi_emit(HI_STORE, TY_FLOAT, VA(tmp[i]), w, 0, NULL);
-                } else {
-                    hi_emit(HI_STORE, TY_INT, VA(tmp[i]), x.lo, 0, NULL);
-                    if (ty == VAL_DOUBLE) hi_emit(HI_STORE, TY_INT, VH(tmp[i]), x.hi, 0, NULL);
-                }
-            }
+            elem_into(tmp[i], ea, ty);
             ptr[i] = VA(tmp[i]);
             /* (a record: the element's own, which the callee changes in
              * place -- nothing to put back) */
@@ -3397,14 +3434,37 @@ static void proc_call(int line, proc_t *p, int nargs, expr_t **args, bv_t *res) 
         if (rv->type == VAL_STRING) *res = mk(hi_emit(HI_LOAD, TY_INT, VA(rv), -1, 0, NULL), -1, -1, VAL_STRING);
         else *res = var_load(rv);
     }
-    for (int i = 0; i < nargs; i++) {       /* elements back, as they are now */
+    for (int i = nargs - 1; i >= 0; i--) {  /* what was copied in back, the last first */
         bv_t x;
         int c2;
-        if (kind[i] != 2) continue;
+        if (kind[i] != 2 && kind[i] != 5 && kind[i] != 6) continue;
+        if (kind[i] == 6) {     /* a STRING * n variable: cut or padded */
+            var_t *v = var_get(args[i]->var.name, args[i]->var.var_type, line);
+            int old = hi_emit(HI_LOAD, TY_INT, VA(v), -1, 0, NULL);
+            c2 = h_ncarg;
+            carg(hi_emit(HI_LOAD, TY_INT, VA(tmp[i]), -1, 0, NULL), 0);
+            carg(iconst(v->fixlen), 0);
+            hi_emit(HI_STORE, TY_INT, VA(v), call_end(c2, 2, "bcrt_fix", NULL), 0, NULL);
+            c2 = h_ncarg;
+            carg(old, 0);
+            call_end(c2, 1, "bcrt_unref", NULL);
+            continue;
+        }
         x = tmp[i]->type == VAL_STRING
             ? mk(hi_emit(HI_LOAD, TY_INT, VA(tmp[i]), -1, 0, NULL), -1, -1, VAL_STRING)
             : var_load(tmp[i]);
         x = dynv(x);
+        if (kind[i] == 5) {     /* a field */
+            c2 = h_ncarg;
+            carg(back[i], 0);
+            carg_bv(x);
+            carg(iconst(flen[i]), 0);
+            call_end(c2, 5, "bcrt_field_back", NULL);
+            c2 = h_ncarg;
+            carg(rec[i], 0);
+            call_end(c2, 1, "bcrt_record_unref", NULL);
+            continue;
+        }
         if (nix[i] > 3) {           /* (its subscripts in a block) */
             int blk = alloca_of(TY_INT, 4 * nix[i]);
             for (int j = 0; j < nix[i]; j++) st(blk, 4 * j, ix[i][j]);
@@ -3424,17 +3484,6 @@ static void proc_call(int line, proc_t *p, int nargs, expr_t **args, bv_t *res) 
         carg_bv(x);
         carg(iconst(arr_mode(args[i]->call.name)), 0);
         call_end(c2, 9, "bcrt_elem_back", NULL);
-    }
-    for (int i = 0; i < nargs; i++) {       /* a STRING * n variable passed: cut or padded now */
-        var_t *v;
-        int c2;
-        if (kind[i] != 1) continue;
-        v = var_get(args[i]->var.name, args[i]->var.var_type, line);
-        if (!v->fixlen || v->type != VAL_STRING) continue;
-        c2 = h_ncarg;
-        carg(hi_emit(HI_LOAD, TY_INT, VA(v), -1, 0, NULL), 0);
-        carg(iconst(v->fixlen), 0);
-        hi_emit(HI_STORE, TY_INT, VA(v), call_end(c2, 2, "bcrt_fix", NULL), 0, NULL);
     }
     for (int i = 0; i < nargs; i++)         /* the values passed: let go */
         if (kind[i] == 0 && tmp[i]->type == VAL_STRING) {
@@ -4675,6 +4724,16 @@ static void find_fns(stmt_t *s) {
 /* how deep in blocks prescan is */
 static int bc_prescan_depth;
 
+/* name is the procedure's STATIC list's: typed by its DIM as it was made */
+static int static_name(const char *name) {
+    if (!bc_proc) return 0;
+    for (stmt_t *s = bc_proc->def->proc_def.body; s; s = s->next)
+        if (s->type == STMT_STATIC)
+            for (int i = 0; i < s->shared.nvars; i++)
+                if (strcmp(s->shared.varnames[i], name) == 0) return 1;
+    return 0;
+}
+
 static void prescan(stmt_t *s) {
     bc_prescan_depth++;
     for (; s; s = s->next) {
@@ -4715,6 +4774,10 @@ static void prescan(stmt_t *s) {
             /* DIM x AS type types x from the first, as the interpreter's
              * does when it runs first: in no block, before any use */
             var_t *v;
+            if (static_name(s->dim_scalar.name) && (v = var_find(s->dim_scalar.name)) && v->type == decl_type(s)) {
+                v->fixlen = s->dim_scalar.fixlen;
+                break;
+            }
             if (bc_prescan_depth > 1 && (s->dim_scalar.fixlen || decl_type(s) != name_type(s->dim_scalar.name))) {
                 bc_not_yet(s->line, "a DIM AS inside a block"); break;
             }
@@ -4806,6 +4869,26 @@ static void func_params(int n) {
     }
 }
 
+/* the type of name in STATIC list s of procedure def, its i'th: its AS,
+ * its DIM's, else its name's; *rt a record's TYPE */
+typedef struct { const char *name; stmt_t *dim; } dim_of_t;
+static void dim_of(stmt_t *s, void *ctx) {
+    dim_of_t *d = ctx;
+    if (!d->dim && ((s->type == STMT_DIM_SCALAR && strcmp(s->dim_scalar.name, d->name) == 0) ||
+                    (s->type == STMT_DIM_AS_TYPE && strcmp(s->dim_as_type.name, d->name) == 0))) d->dim = s;
+}
+static int static_type(const stmt_t *def, const stmt_t *s, int i, int *rt) {
+    dim_of_t d = { s->shared.varnames[i], NULL };
+    stmts_walk(def->proc_def.body, dim_of, &d);
+    *rt = -1;
+    if (d.dim && d.dim->type == STMT_DIM_AS_TYPE) {
+        *rt = type_find(d.dim->dim_as_type.type_name);
+        return VAL_RECORD;
+    }
+    if (d.dim) return decl_type(d.dim);
+    return i < 16 && s->shared.astype[i] ? s->shared.astype[i] - 1 : name_type(d.name);
+}
+
 /* name is a CONST of procedure def's own: not the main program's of that name */
 static int own_const(const stmt_t *def, const char *name) {
     for (const stmt_t *s = def->proc_def.body; s; s = s->next)
@@ -4866,15 +4949,13 @@ static void proc_func(proc_t *p, Node *fn, int body) {
                 const char *name = s->shared.varnames[i];
                 char sym[96];
                 var_t *v;
-                int t;
+                int t, rt = -1;
                 if (is_array_entry(name) || var_find(name)) continue;
                 global_sym(sym, sizeof sym, s->type == STMT_STATIC ? p : NULL, name);
-                /* (STATIC x AS type: that type; else as the main program types it) */
-                t = s->type == STMT_STATIC && i < 16 && s->shared.astype[i] ? s->shared.astype[i] - 1
-                                                                            : main_type(name);
+                t = s->type == STMT_STATIC ? static_type(def, s, i, &rt) : main_type(name);
                 v = var_push();
                 var_init(v, name, t, global_add(name, sym, t));
-                v->rtype = main_rtype(name);
+                v->rtype = s->type == STMT_STATIC ? rt : main_rtype(name);
             }
     bc_nconsts = bc_nmodconsts;
     for (int i = 0; i < bc_nmodconsts; i++)   /* the main program's CONSTs: everywhere */
@@ -5065,9 +5146,11 @@ static void program_prepare(void) {
                 for (int i = 0; i < s->shared.nvars; i++) {
                     const char *name = s->shared.varnames[i];
                     char sym[96];
+                    int rt;
                     if (is_array_entry(name)) continue;     /* (array.c's) */
                     global_sym(sym, sizeof sym, s->type == STMT_STATIC ? &bc_procs[k] : NULL, name);
-                    global_add(name, sym, s->type == STMT_STATIC ? name_type(name) : main_type(name));
+                    global_add(name, sym, s->type == STMT_STATIC ? static_type(bc_procs[k].def, s, i, &rt)
+                                                                 : main_type(name));
                 }
     bc_nconsts = 0;             /* the main program's CONSTs: globals every procedure sees */
     for (stmt_t *s = bc_program; s; s = s->next)
