@@ -1294,13 +1294,14 @@ void p7_err(int code, int line)
         "reset of a file never written",
         "stack overflow",
         "real overflow",
+        "real too large",
     };
     /* Turbo Pascal's numbers for the same errors (0: none of its own),
        held to TP 5.5 where it has them */
     static const short tpcode[] = {
         0, 0, 200, 200, 201, 201, 204, 204, 201, 203, 207, 207, 207,
         105, 104, 100, 2, 106, 106, 215, 207, 0, 0, 0, 2, 202,
-        205,
+        205, 106,
     };
     if (line == 0)
         line = p7_line;
@@ -1611,6 +1612,61 @@ static int tpreal(double x, int w, int d, char *buf)
     return n;
 }
 
+/* |x| lies exactly half way between two numbers of d places after the
+   point (d may be negative: 10, 100, ... apart).  A double with k bits
+   after the point has k digits there, the last a 5, so for d >= 0 it is
+   one with d + 1 of them. */
+static int halfway(double x, int d)
+{
+    double p = 1;
+    x = fabs(x);
+    if (d >= 0) {
+        double y;
+        if (d > 1074)
+            return 0;
+        y = ldexp(x, d + 1);
+        return y < 9007199254740992.0 && floor(y) == y && fmod(y, 2) == 1;
+    }
+    if (d < -22)        /* 5 to the 23rd has more bits than a double */
+        return 0;
+    while (d++ < 0)
+        p *= 10;
+    return fmod(x, p) == p / 2;
+}
+
+/* x as printf's %.*e or %.*f has it, but a half rounded away from zero
+   (ISO 6.9.3.4: half a unit is added and the rest cut off), and a minus
+   only before a digit that is not 0 */
+static int isoreal(double x, int expo, int d, char *buf, int size)
+{
+    const char *form = expo ? "%.*e" : "%.*f";
+    char t[640];
+    int n, i, k, place = d;
+    n = snprintf(buf, size, form, d, x);
+    /* one place more: the exponent before the rounding, and all of a
+       number that is half way */
+    k = snprintf(t, sizeof t, form, d + 1, x);
+    i = n;
+    if (expo) {
+        i = (int)(strchr(buf, 'e') - buf);
+        k = (int)(strchr(t, 'e') - t);
+        place = d - atoi(t + k + 1);
+    }
+    /* printf rounds a half to an even digit; if that was down, the digit
+       is the one cut off at, and one more never carries */
+    if (halfway(x, place) && buf[i - 1] == t[k - 2])
+        buf[i - 1]++;
+    if (buf[0] == '-') {
+        for (i = 1; buf[i] == '0' || buf[i] == '.'; i++)
+            ;
+        if (buf[i] == 0 || buf[i] == 'e') {
+            memmove(buf, buf + 1, n);
+            n--;
+        }
+    }
+    return n;
+}
+
 void p7_wrr(double x, int w, int d, p7file *f)
 {
     /* a double's integer part is about 309 digits, plus a fraction */
@@ -1638,17 +1694,22 @@ void p7_wrr(double x, int w, int d, p7file *f)
             digits = 1;
         if (digits > 300)
             digits = 300;
-        n = snprintf(buf + 1, sizeof buf - 1, "%.*e", digits, x);
-        if (buf[1] == '-') {
-            n = snprintf(buf, sizeof buf, "%.*e", digits, x);
-        } else {
+        n = isoreal(x, 1, digits, buf + 1, sizeof buf - 1);
+        /* a third digit of the exponent takes one of the fraction's */
+        if (digits > 1 && buf[1 + n - 4] != 'e') {
+            digits--;
+            n = isoreal(x, 1, digits, buf + 1, sizeof buf - 1);
+        }
+        if (buf[1] == '-')
+            memmove(buf, buf + 1, n + 1);
+        else {
             buf[0] = ' ';
             n++;
         }
     } else {
         if (d > 300)
             d = 300;
-        n = snprintf(buf, sizeof buf, "%.*f", d, x);
+        n = isoreal(x, 0, d, buf, sizeof buf);
     }
     if (n < 0 || n >= (int)sizeof buf)
         n = (int)sizeof buf - 1;
@@ -2784,7 +2845,7 @@ double p7_rdr(p7file *f)
     {
         double r = strtod(buf, 0);
         if (errno == ERANGE && isinf(r)) {
-            ioerr(17, 106, 0);
+            ioerr(27, 106, 0);
             return 0;
         }
         return r;
