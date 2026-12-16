@@ -74,6 +74,8 @@ var
    { program parameters other than input and output: name, and the label
      of the file variable they name }
    ppname, pplen, pplab: array [1..ppmax] of integer;
+   ppdecl: array [1..ppmax] of boolean;   { a variable now }
+   stdtop: integer;          { the last standard identifier }
    pptop: integer;
    reals: array [1..realmax] of realrec;
    realtop: integer;

@@ -213,7 +213,9 @@ begin
          if sy <> speriod then error(13);
          getsym;
          needident;
-         s := lookup
+         { the standard one, whatever the program has of the name }
+         for i := 1 to stdtop do
+            if samename(i) then s := i
       end;
    if s = 0 then error(11);
    if syms[s].cls = cpc then error(123);
@@ -1650,6 +1652,58 @@ begin
    bitfold := join16(ah, al)
 end;
 
+{ the one integer below -maxint }
+function leastint(v: integer): boolean;
+begin
+   if v < 0 then leastint := v + maxint < 0 else leastint := false
+end;
+
+{ the product of two halves (0..65535) as two halves }
+procedure mul16(a, b: integer; var h, l: integer);
+var
+   t0, t1: integer;
+begin
+   t0 := a mod 256 * b;
+   t1 := a div 256 * b;
+   l := t0 mod 65536 + t1 mod 256 * 256;
+   h := t0 div 65536 + t1 div 256 + l div 65536;
+   l := l mod 65536
+end;
+
+{ Turbo's constant a + b, a - b and a * b: 32 bits, wrapping, done in
+  halves so that nothing overflows here }
+function wrapfold(op: symbol; a, b: integer): integer;
+var
+   ah, al, bh, bl, h, l, h2, l2: integer;
+begin
+   split16(a, ah, al);
+   split16(b, bh, bl);
+   if op = sstar then begin
+      mul16(al, bl, h, l);
+      mul16(ah, bl, h2, l2);
+      h := h + l2;
+      mul16(al, bh, h2, l2);
+      h := h + l2
+   end else if op = splus then begin
+      l := al + bl;
+      h := ah + bh + l div 65536
+   end else begin
+      l := al + 65536 - bl;
+      h := ah + 65535 - bh + l div 65536
+   end;
+   wrapfold := join16(h mod 65536, l mod 65536)
+end;
+
+{ the constant -v }
+function negconst(v: integer): integer;
+begin
+   if not leastint(v) then negconst := -v
+   else begin
+      if not turbo then overflow;
+      negconst := v
+   end
+end;
+
 { x := x op y, folded when both are constants }
 procedure fold(op: symbol; var x: item; var y: item);
 var
@@ -1658,28 +1712,35 @@ begin
    a := x.val;
    b := y.val;
    r := 0;
-   if op = splus then begin
-      if ((b > 0) and (a > maxint - b)) or
-         ((b < 0) and (a < -maxint - b)) then
-         overflow;
+   if turbo and (op in [splus, sminus, sstar]) then
+      r := wrapfold(op, a, b)
+   else if op = splus then begin
+      if b > 0 then begin
+         if a > maxint - b then overflow
+      end else if b < 0 then
+         if a < -maxint - b - 1 then overflow;
       r := a + b
    end else if op = sminus then begin
-      if ((b < 0) and (a > maxint + b)) or
-         ((b > 0) and (a < -maxint + b)) then
-         overflow;
+      if b < 0 then begin
+         if a > maxint + b then overflow
+      end else if b > 0 then
+         if a < -maxint + b - 1 then overflow;
       r := a - b
    end else if op = sstar then begin
-      if (a <> 0) and (b <> 0) then
+      if leastint(a) and (b <> 0) and (b <> 1) or
+         leastint(b) and (a <> 0) and (a <> 1) then overflow;
+      if (a <> 0) and (b <> 0) and not leastint(a) and
+         not leastint(b) then
          if abs(b) > maxint div abs(a) then overflow;
       r := a * b
    end else if op = sdiv then begin
       if b = 0 then error(44);
-      r := a div b
+      if b = -1 then r := negconst(a) else r := a div b
    end else if op = smod then begin
       { ISO: the divisor positive, the result not negative; Turbo:
         the remainder, the dividend's sign }
       if (b <= 0) and not turbo or (b = 0) then error(44);
-      r := a - (a div b) * b;
+      if b <> -1 then r := a - (a div b) * b;
       if (r < 0) and not turbo then r := r + b
    end else if (op in [sand, sor, sxor, sshl, sshr]) and
                (host(x.typ) = tint) then
@@ -2610,7 +2671,10 @@ begin
       end else
          gbyteop(code, x);
       if code = 20 then x.typ := tword else x.typ := tbyte
-   end else if (code <= 2) and (x.typ = treal) then
+   end else if turbo and (code = 1) and (x.typ = treal) and
+               (x.mode = mconst) then
+      x.val := gcrealabs(x.val)
+   else if (code <= 2) and (x.typ = treal) then
       grealfn(code, x)
    else if code >= 8 then begin    { trunc .. arctan: of a real }
       if (x.typ <> treal) and (host(x.typ) <> tint) then error(29);
@@ -2619,7 +2683,9 @@ begin
          else gtoreal(x);
          x.typ := treal
       end;
-      if code = 8 then gtrunc(x)
+      if turbo and (code <= 9) and (x.mode = mconst) then
+         mkconst(x, tint, gcrealtoint(x.val, code = 9))
+      else if code = 8 then gtrunc(x)
       else if code = 9 then grealcall('p7_round', x, false)
       else if code = 10 then grealcall('sin     ', x, true)
       else if code = 11 then grealcall('cos     ', x, true)
@@ -2632,7 +2698,9 @@ begin
       if host(x.typ) <> tint then error(30);
       w := tint;
       if turbo then w := unitype(x);
-      if x.mode = mconst then x.val := abs(x.val)
+      if x.mode = mconst then begin
+         if x.val < 0 then x.val := negconst(x.val)
+      end
       else begin
          gabs(x);
          gnorm(x, w)
@@ -2643,9 +2711,13 @@ begin
       w := tint;
       if turbo then w := unitype(x);
       if x.mode = mconst then begin
-         if x.val <> 0 then
-            if abs(x.val) > maxint div abs(x.val) then overflow;
-         x.val := x.val * x.val;
+         if turbo then x.val := wrapfold(sstar, x.val, x.val)
+         else begin
+            if leastint(x.val) then overflow;
+            if x.val <> 0 then
+               if abs(x.val) > maxint div abs(x.val) then overflow;
+            x.val := x.val * x.val
+         end;
          { TP 5.5 squares even a constant in its work type }
          if w <> tint then begin
             split16(x.val, hi, lo);
@@ -2692,7 +2764,7 @@ begin
             if x.val = maxint then overflow;
             x.val := x.val + 1
          end else begin
-            if x.val = -maxint then overflow;
+            if leastint(x.val) then overflow;
             x.val := x.val - 1
          end;
          if (x.typ <> tint) and not turbo then begin
@@ -2843,7 +2915,7 @@ begin
    end else begin
       if host(x.typ) <> tint then error(30);
       if neg then
-         if x.mode = mconst then x.val := -x.val
+         if x.mode = mconst then x.val := negconst(x.val)
          else if turbo then begin
             { Turbo: a word negated is a longint; the rest, an
               integer at least }
@@ -4810,15 +4882,17 @@ begin
             syms[s].adr := gunitvar(s, galign(typs[t].size), ownunit)
          end else if level = 0 then begin
             syms[s].adr := gglobal(galign(typs[t].size));
-            if isfile(t) then
-               for k := 1 to pptop do
+            for k := 1 to pptop do
                   if pplen[k] = syms[s].len then begin
                      same := true;
                      for i := 0 to pplen[k] - 1 do
                         if parpool[ppname[k] + i] <>
                            pool[syms[s].name + i] then
                            same := false;
-                     if same then pplab[k] := syms[s].adr
+                     if same then begin
+                        ppdecl[k] := true;
+                        if isfile(t) then pplab[k] := syms[s].adr
+                     end
                   end
          end else begin
             nextadr := nextadr - galign(typs[t].size);
@@ -5262,6 +5336,14 @@ begin
    end;
    declarations(nextadr, dyn);
    if fsym = 0 then begin
+      { ISO 6.10: each program parameter is a variable of the program }
+      for i := 1 to pptop do
+         if not ppdecl[i] then begin
+            idlen := pplen[i];
+            for k := 1 to idlen do
+               idbuf[k] := parpool[ppname[i] + k - 1];
+            error(126)
+         end;
       gmainentry(syms[inputsym].adr, syms[outputsym].adr);
       { Turbo's units are initialised first, in the order they came }
       for i := 1 to unittop do gunitinit(uinit[i]);
@@ -5688,6 +5770,7 @@ begin
             pptop := pptop + 1;
             pplen[pptop] := idlen;
             ppname[pptop] := keepname;
+            ppdecl[pptop] := false;
             pplab[pptop] := 0
          end;
          getsym;
@@ -6150,6 +6233,7 @@ begin { compiler }
    getsym;
    begun := true;
    if turbo then turbouniverse;
+   stdtop := symtop;
    { $UNITLIB: the units it uses found by name, read first }
    if turbo and unitlib then unitlibrary;
    { the texts of the units this one uses, the driver's, first }

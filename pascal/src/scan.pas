@@ -141,7 +141,8 @@ begin
   122: write(output, 'a const parameter is not assigned');
   123: write(output, 'the PC''s, not supported here');
   124: write(output, 'Fail outside a constructor');
-  125: write(output, 'units use each other')
+  125: write(output, 'units use each other');
+  126: write(output, 'program parameter not declared as a variable')
    end
 end;
 
@@ -156,7 +157,7 @@ begin
    then symline := prevline;
    write(output, 'p7: line ', symline:1, ': ');
    message(n);
-   if (n = 11) or (n = 113) or (n = 123) or (n = 125) then begin
+   if n in [11, 113, 123, 125, 126] then begin
       { which identifier }
       write(output, ': ');
       for k := 1 to idlen do write(output, idbuf[k])

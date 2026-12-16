@@ -2225,11 +2225,15 @@ end;
 { real constant i's value, on the host }
 function decreal(i: integer): real;
 var
-   f, v: real;
+   f, v, p16: real;
    e, k: integer;
 begin
-   f := ((reals[i].c3 mod 16) * 65536.0 + reals[i].c2) * 4294967296.0 +
-        reals[i].c1 * 65536.0 + reals[i].c0;
+   { the power of two in a variable: FPC works an integer and a real
+     constant in single precision }
+   p16 := 65536;
+   f := (reals[i].c3 mod 16) * p16 + reals[i].c2;
+   f := f * p16 + reals[i].c1;
+   f := f * p16 + reals[i].c0;
    e := (reals[i].c3 mod 32768) div 16;
    if e = 0 then begin
       v := f;
@@ -2249,19 +2253,55 @@ end;
   worked on the host, whose doubles are the machine's }
 function gcrealop(op: symbol; a, b: integer): integer;
 var
-   x, y, z: real;
+   x, y, z, big: real;
 begin
    x := decreal(a);
    y := decreal(b);
    z := 0;
+   { what would not fit is refused, and not worked here: the machine
+     p7 runs on may stop at it }
+   big := 1.79769313486231e308;
+   if (op = splus) or (op = sminus) then begin
+      if abs(x) > big - abs(y) then
+         if ((x < 0) = (y < 0)) = (op = splus) then overflow
+   end else if op = sstar then begin
+      if abs(x) > 1 then
+         if abs(y) > big / abs(x) then overflow
+   end else if abs(y) < 1 then
+      if abs(x) > big * abs(y) then overflow;
    if op = splus then z := x + y
    else if op = sminus then z := x - y
    else if op = sstar then z := x * y
    else begin
-      if y = 0 then overflow;
+      if y = 0 then begin
+         symline := prevline;
+         error(44)
+      end;
       z := x / y
    end;
    gcrealop := encreal(abs(z), z < 0)
+end;
+
+{ Turbo's constant trunc (rnd false) or round of real constant i }
+function gcrealtoint(i: integer; rnd: boolean): integer;
+var
+   x: real;
+begin
+   x := decreal(i);
+   if rnd then
+      if x < 0 then x := x - 0.5 else x := x + 0.5;
+   if (x >= 2147483648.0) or (x <= -2147483649.0) then overflow;
+   gcrealtoint := trunc(x)
+end;
+
+{ real constant i without its sign }
+function gcrealabs(i: integer): integer;
+begin
+   if reals[i].c3 >= 32768 then
+      gcrealabs := newreal(reals[i].c0, reals[i].c1, reals[i].c2,
+                           reals[i].c3 - 32768)
+   else
+      gcrealabs := i
 end;
 
 { the real literal realdig[1..realnd] times ten to e10, negated if neg:
