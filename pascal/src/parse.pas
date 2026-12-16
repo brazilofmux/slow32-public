@@ -4269,7 +4269,10 @@ begin
          { E+: halt, unless the program has a halt of its own }
          getsym;
          haltargs
-      end else begin
+      end else if extend and isdirective('otherwise') and (lookup = 0)
+      then
+         { E+: the empty statement of the case constant before }
+      else begin
          s := declared;
          getsym;
          if syms[s].cls = cvar then begin
