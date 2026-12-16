@@ -3173,6 +3173,31 @@ begin
    grelease(m)
 end;
 
+{ a bound of a for statement whose variable has type t: Turbo's is
+  assigned to it, so range-checked or cut to its width; ISO checks it
+  only if the loop runs (gforbegin) }
+procedure forbound(t: integer; var x: item);
+var
+   m: integer;
+begin
+   if turbo then begin
+      m := gtempmark;
+      expression(x);
+      if not isordinal(x.typ) then error(43);
+      if not compatible(x.typ, t) then error(29);
+      loadas(t, x);
+      if (typs[t].form = fsubr) and (x.mode <> mconst) then
+         if (typs[x.typ].form <> fsubr) or
+            (typs[x.typ].lo < typs[t].lo) or
+            (typs[x.typ].hi > typs[t].hi) then gnorm(x, t);
+      gload(x);
+      grelease(m)
+   end else begin
+      ordinal(x);
+      if not compatible(x.typ, t) then error(29)
+   end
+end;
+
 { --------------------------------------------------------- statements }
 
 { x := y }
@@ -4191,7 +4216,7 @@ end;
 procedure statement;
 var
    s, l, ltop, lend, lhit, lnext, labpc, first, t, v, w, i, mark, nwith,
-   regs: integer;
+   regs, caseline: integer;
    x, y, a, b: item;
    up, done, more, pseudo, other, found: boolean;
 begin
@@ -4380,17 +4405,15 @@ begin
       designator(s, x);
       threaten;
       expect(sbecomes, 15);
-      ordinal(a);
-      if not compatible(a.typ, x.typ) then error(29);
+      forbound(x.typ, a);
       up := sy = sto;
       if not up and (sy <> sdownto) then error(21);
       getsym;
-      ordinal(b);
-      if not compatible(b.typ, x.typ) then error(29);
+      forbound(x.typ, b);
       expect(sdo, 20);
       lend := gnewlabel;
       ltop := gnewlabel;
-      if typs[x.typ].form = fsubr then
+      if (typs[x.typ].form = fsubr) and not turbo then
          gforbegin(x, a, b, up, lend, true, typs[x.typ].lo,
                    typs[x.typ].hi)
       else
@@ -4410,6 +4433,7 @@ begin
    end else if sy = scase then begin
       getsym;
       ordinal(x);
+      caseline := prevline;
       expect(sof, 22);
       lend := gnewlabel;
       first := casetop + 1;
@@ -4472,8 +4496,13 @@ begin
             statement
          end;
          closeseq
-      end else if not turbo then
-         gcaseerror;              { Turbo: no match does nothing }
+      end else if not turbo then begin { Turbo: it does nothing }
+         { the error is the selector's, not the last constant's }
+         l := prevline;
+         prevline := caseline;
+         gcaseerror;
+         prevline := l
+      end;
       glabel(lend);
       expect(send, 23);
       freereg(x.r);

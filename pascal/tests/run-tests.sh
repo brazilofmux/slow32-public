@@ -9,6 +9,7 @@
 # leaves it alone -- writing p7's output only if there is none, and saying
 # so.  So does a test whose source says "hand-checked": one FPC builds but
 # gets wrong.  A test that must not compile has a NAME.err holding the message.
+# A NAME.rte holds the run-time error's line on standard error.
 # A NAME.seg is a segment (an E+ extension) linked with NAME.pas.
 #
 # tests/tp and tests/tperr are Turbo Pascal (docs/plans/turbo.md): p7 is
@@ -100,7 +101,7 @@ for src in "$T"/*/*.pas; do
     fi
     inp=/dev/null; [ -f "$d/$n.inp" ] && inp="$d/$n.inp"
     # in $WORK, where a file a test names (reset(f, name)) is made
-    (cd "$WORK" && "$ENGINE" "$WORK/$n.s32x") < "$inp" > "$WORK/$n.out" 2>/dev/null
+    (cd "$WORK" && "$ENGINE" "$WORK/$n.s32x") < "$inp" > "$WORK/$n.out" 2> "$WORK/$n.rtm"
     st=$?
     screen=0
     if [ $tp = 1 ] && grep -qiE '^[[:space:]]*uses[^;]*crt' "$src"; then
@@ -174,7 +175,11 @@ for src in "$T"/*/*.pas; do
         sed -E "$rterr" "$WORK/$n.out" > "$WORK/$n.outn"
         mv "$WORK/$n.outn" "$WORK/$n.out"
     fi
-    if [ -f "$exp" ] && cmp -s "$WORK/$n.out" "$exp"; then
+    # NAME.rte: the run-time error's line and message
+    if [ -f "$d/$n.rte" ] && ! cmp -s "$WORK/$n.rtm" "$d/$n.rte"; then
+        echo "FAIL $n"; diff "$WORK/$n.rtm" "$d/$n.rte"
+        fail=$((fail + 1))
+    elif [ -f "$exp" ] && cmp -s "$WORK/$n.out" "$exp"; then
         pass=$((pass + 1))
     else
         echo "FAIL $n"; diff "$WORK/$n.out" "$exp" 2>&1 | head -20
