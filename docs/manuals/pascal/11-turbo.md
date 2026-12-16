@@ -77,7 +77,7 @@ end.
 on SLOW-32
 ```
 
-## Strings {#strings}
+## Strings {#tp-strings}
 
 A `string[n]` variable holds from 0 to *n* characters, and a `string`
 up to 255.  `s[1]` is the first character, and `s[0]` is the length, as
