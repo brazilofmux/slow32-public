@@ -1102,14 +1102,7 @@ static inline __attribute__((always_inline)) error_t eval_unary_in(unaryop_t op,
     if (op == OP_NEG) {
         err = val_neg(operand, out);
     } else {
-        /* NOT, AND, ...: on the operands as integers, rounded half to
-         * even (3.1 AND -1.5 is 3 AND -2) */
-        int iv;
-        err = val_to_integer(operand, &iv);
-        if (err == ERR_NONE) {
-            *out = val_integer(~iv);
-            if (operand->type == VAL_LONG) out->type = VAL_LONG;
-        }
+        err = val_not(operand, out);
     }
     return err;
 }
@@ -1168,23 +1161,9 @@ static inline __attribute__((always_inline)) error_t eval_binary_in(binop_t op, 
         case OP_IDIV: err = val_idiv(left, right, out); break;
         case OP_MOD:  err = val_mod(left, right, out); break;
         case OP_POW:  err = val_pow(left, right, out); break;
-        case OP_AND: case OP_OR: case OP_XOR: case OP_IMP: case OP_EQV: {
-            int il, ir;
-            err = val_to_integer(left, &il);
-            if (err == ERR_NONE) err = val_to_integer(right, &ir);
-            if (err == ERR_NONE) {
-                if (op == OP_AND) *out = val_integer(il & ir);
-                else if (op == OP_OR) *out = val_integer(il | ir);
-                else if (op == OP_XOR) *out = val_integer(il ^ ir);
-                else if (op == OP_IMP) *out = val_integer(~il | ir);
-                else *out = val_integer(~(il ^ ir));
-                /* a LONG operand (or one past 16 bits) makes a LONG */
-                if (left->type == VAL_LONG || right->type == VAL_LONG ||
-                    !INT16_OK(il) || !INT16_OK(ir))
-                    out->type = VAL_LONG;
-            }
+        case OP_AND: case OP_OR: case OP_XOR: case OP_IMP: case OP_EQV:
+            err = val_logic(op, left, right, out);
             break;
-        }
         default:      err = ERR_INTERNAL; break;
     }
     return err;

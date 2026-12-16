@@ -696,7 +696,7 @@ static int nat_type_(const expr_t *e) {
                     return nat_is_wide(l) || nat_is_wide(r) ? N_DOUBLE : N_SINGLE;
                 case OP_IDIV: case OP_MOD:
                 case OP_AND: case OP_OR: case OP_XOR: case OP_IMP: case OP_EQV:
-                    /* on floats the result's type depends on the value */
+                    /* (a LONG of floats, with their conversion: generic) */
                     if (nat_is_float(l) || nat_is_float(r)) return N_NONE;
                     return (l == N_LONG || r == N_LONG) ? N_LONG : N_INT;
                 default:
@@ -1187,23 +1187,23 @@ static int nat_emit(FILE *out, const expr_t *e, char *name) {
                     return t;
                 }
                 case OP_DIV:
-                    fprintf(out, "    if ((double)%s == 0.0) { err = ERR_DIVISION_BY_ZERO; goto fail; }\n", b);
+                    fprintf(out, "    if ((double)%s == 0.0) { err = (double)%s == 0.0 ? ERR_OVERFLOW : ERR_DIVISION_BY_ZERO; goto fail; }\n", b, a);
                     fprintf(out, "    double %s = (double)%s / (double)%s;\n", name, a, b);
                     return t;
                 case OP_POW:
-                    fprintf(out, "    if (((double)%s == 0.0 && (double)%s < 0.0) || ((double)%s < 0.0 && (double)%s != floor((double)%s))) { err = ERR_ILLEGAL_FUNCTION_CALL; goto fail; }\n",
-                            a, b, a, b, b);
-                    fprintf(out, "    double %s = pow((double)%s, (double)%s);\n", name, a, b);
+                    fprintf(out, "    double %s; if ((err = num_pow((double)%s, (double)%s, &%s)) != ERR_NONE) goto fail;\n",
+                            name, a, b, name);
                     return t;
                 case OP_IDIV: case OP_MOD:
                     fprintf(out, "    if (%s == 0) { err = ERR_DIVISION_BY_ZERO; goto fail; }\n", b);
                     /* 32-bit division (the operands are 32-bit integers);
-                     * -1 apart, for INT_MIN \ -1 */
+                     * -1 apart: int_divide in value.c */
+                    if (t == N_INT)
+                        fprintf(out, "    if (%s == -1 && %s == -32768) { err = ERR_DIVISION_BY_ZERO; goto fail; }\n", b, a);
                     if (e->binary.op == OP_IDIV)
-                        fprintf(out, "    long long %s = %s == -1 ? -%s : (long long)((int)%s / (int)%s);\n", name, b, a, a, b);
+                        fprintf(out, "    long long %s = %s == -1 ? (long long)(int)-%s : (long long)((int)%s / (int)%s);\n", name, b, a, a, b);
                     else
                         fprintf(out, "    long long %s = %s == -1 ? 0 : (long long)((int)%s %% (int)%s);\n", name, b, a, b);
-                    nat_range(out, name, t);
                     return t;
                 case OP_AND: fprintf(out, "    long long %s = (int)%s & (int)%s;\n", name, a, b); return t;
                 case OP_OR:  fprintf(out, "    long long %s = (int)%s | (int)%s;\n", name, a, b); return t;

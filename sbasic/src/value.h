@@ -171,6 +171,10 @@ error_t val_idiv(const value_t *a, const value_t *b, value_t *result);
 error_t val_mod(const value_t *a, const value_t *b, value_t *result);
 error_t val_pow(const value_t *a, const value_t *b, value_t *result);
 error_t val_neg(const value_t *a, value_t *result);
+error_t val_not(const value_t *a, value_t *result);
+/* AND OR XOR IMP EQV (op a binop_t) */
+error_t val_logic(int op, const value_t *a, const value_t *b, value_t *result);
+error_t num_pow(double x, double y, double *r);
 
 /* Comparison: sets *out to -1, 0, or 1 */
 error_t val_compare(const value_t *a, const value_t *b, int *out);

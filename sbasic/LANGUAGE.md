@@ -94,10 +94,17 @@ a load error.  A SINGLE one is rounded to a single.
 - Integer arithmetic keeps the wider type of its operands (LONG if
   either is) and is an `Overflow` past that type's range: `32767 + 1`
   and `200 * 200` are Overflows, `32767& + 1` is 32768.
-- `/` is always a float; `\` and `MOD` work on integers, rounded half to
-  even, and truncate.  `^` is always a float (`2 ^ 15` is 32768).  `0 ^`
-  a negative power, and a negative number `^` a fractional one, are
-  `Illegal function call`.
+- `/` is always a float.  `\` and `MOD` work on integers, rounded half
+  to even, and truncate; their result is an INTEGER if both operands
+  are, else a LONG, a float counting as one (`7.7 \ 1 * 20000` is
+  160000).  `x / 0` is `Division by zero` and `0 / 0` an `Overflow`;
+  `-32768 \ -1`, of two INTEGERs, is QBasic's `Division by zero`.
+- `^` is always a float (`2 ^ 15` is 32768).  `0 ^` a negative power, and
+  a negative number `^` a fractional one, are `Illegal function call`.
+  A power of 2^32768 or more is an `Overflow` at once; any other value
+  past a DOUBLE's range is one where it is stored or printed.  (QBasic
+  computes in the 8087's 80 bits: `1D200 * 1D200 / 1D200` is 1D200
+  there, an `Overflow` here, and a last digit can differ.)
 - A float result is a SINGLE unless a DOUBLE or a LONG is among the
   operands (`100000 / 3` is 33333.33333333334, `SQR(2&)` a DOUBLE).  It
   is computed in double precision and rounded to a single only when it
@@ -108,12 +115,19 @@ a load error.  A SINGLE one is rounded to a single.
   fine; `PRINT 1E+38 * 10` is not).
 - Conversion to an integer rounds half to even (`CINT(2.5)` is 2,
   `X% = 32767.5` is an Overflow).  The logical operators work on such
-  integers: `3.1 AND -1.5` is `3 AND -2`, 2.
+  integers, and their result has the type `\`'s would: `3.1 AND -1.5`
+  is `3 AND -2`, 2, a LONG.
+- QBasic calls a LONG product of exactly -2147483648 an `Overflow`; here
+  it is that value.
 - Comparisons give -1 or 0 and chain left to right.
 
 Precedence, tightest first: `^` (left to right), negation, `*` `/`,
 `\`, `MOD`, `+` `-`, the comparisons, `NOT`, `AND`, `OR`, `XOR`, `EQV`,
-`IMP`.  So `-2^2` is -4, `2^3^2` is 64, `NOT 1=2` is -1.
+`IMP`.  So `-2^2` is -4, `2^3^2` is 64, `NOT 1=2` is -1.  A `-` or a
+`NOT` may also begin an operator's right operand, and takes there all
+that binds tighter than itself: `2 ^ -2 ^ 3` is `2 ^ -(2 ^ 3)`, and
+`2 * NOT 3 + 1` is `2 * NOT (3 + 1)`.  A comparison of two characters
+may have them in either order and apart: `=<`, `> =`, `><`.
 
 ### Literals
 
@@ -260,6 +274,7 @@ Known, and kept until there is a reason:
 
 - `tests/run-tests.sh` -- the unit programs (`--update` rewrites the
   expected outputs after a checked change).
+- `tests/exprqb.py` -- random expressions held to QBasic 1.1.
 - `tests/nbs.py` -- programs run on SLOW BASIC and on QBasic 1.1, output
   compared byte for byte (QBasic's cached in `~/.cache/sbasic-oracle`).
   On 2026-11-01:

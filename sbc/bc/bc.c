@@ -687,6 +687,12 @@ static int const_find(const char *name) {
  * the text fixes it (literals, CONSTs, + - * / NOT, comparisons); else
  * ST_DYN.  A SINGLE only from a literal: the interpreter's CONST keeps
  * its value as it is, a SINGLE's unrounded */
+/* \ MOD AND OR XOR EQV IMP: integers out, whatever goes in */
+static int int_op(int op) {
+    return op == OP_IDIV || op == OP_MOD || op == OP_AND || op == OP_OR || op == OP_XOR ||
+           op == OP_IMP || op == OP_EQV;
+}
+
 static int expr_const_type(const expr_t *e) {
     int a, b, k;
     switch (e->type) {
@@ -698,7 +704,7 @@ static int expr_const_type(const expr_t *e) {
     case EXPR_UNARY:
         a = expr_const_type(e->unary.operand);
         if (e->unary.op == OP_NEG) return st_num(a) ? a : ST_DYN;
-        return st_int(a) ? a : ST_DYN;
+        return st_int(a) ? a : st_num(a) ? VAL_LONG : ST_DYN;
     case EXPR_COMPARE:
         a = expr_const_type(e->compare.left);
         b = expr_const_type(e->compare.right);
@@ -711,6 +717,7 @@ static int expr_const_type(const expr_t *e) {
             return a == b && (e->binary.op == OP_ADD || e->binary.op == OP_STRCAT) ? VAL_STRING : ST_DYN;
         if (st_int(a) && st_int(b) && e->binary.op != OP_DIV && e->binary.op != OP_POW)
             return a == VAL_LONG || b == VAL_LONG ? VAL_LONG : VAL_INTEGER;
+        if (st_num(a) && st_num(b) && int_op(e->binary.op)) return VAL_LONG;
         if (e->binary.op != OP_ADD && e->binary.op != OP_SUB && e->binary.op != OP_MUL &&
             e->binary.op != OP_DIV) return ST_DYN;
         /* (a DOUBLE; a SINGLE's value would be unrounded) */
@@ -1502,9 +1509,18 @@ static bv_t flt_arith(int op, bv_t a, bv_t b) {
                     op == OP_MUL ? a.kv * b.kv : a.kv / b.kv, st);
     dwords(a, &alo, &ahi);
     dwords(b, &blo, &bhi);
-    if (op == OP_DIV && !(b.k && b.kv != 0))
-        guard(bin(HI_SNE, bin(HI_OR, blo, bin(HI_SLL, bhi, iconst(1))), iconst(0)),
-              ERR_DIVISION_BY_ZERO);
+    if (op == OP_DIV && !(b.k && b.kv != 0)) {
+        /* (0 / 0 is an Overflow) */
+        int nz = bin(HI_OR, blo, bin(HI_SLL, bhi, iconst(1)));
+        int cont = new_blk(), zero = new_blk();
+        hi_emit(HI_BRC, TY_VOID, bin(HI_SNE, nz, iconst(0)), cont, zero, NULL);
+        bc_live = 0;
+        begin_blk(zero);
+        hi_emit(HI_BRC, TY_VOID, bin(HI_SNE, bin(HI_OR, alo, bin(HI_SLL, ahi, iconst(1))), iconst(0)),
+                fail_blk(ERR_DIVISION_BY_ZERO), fail_blk(ERR_OVERFLOW), NULL);
+        bc_live = 0;
+        begin_blk(cont);
+    }
     r = mk(0, 0, -1, st);
     r.lo = call_d2(op == OP_ADD ? "__fp64_add" : op == OP_SUB ? "__fp64_sub" :
                    op == OP_MUL ? "__fp64_mul" : "__fp64_div", alo, ahi, blo, bhi, &r.hi);
@@ -1536,6 +1552,7 @@ static bv_t binary(int op, bv_t a, bv_t b) {
         if (op == OP_ADD || op == OP_SUB || op == OP_MUL || op == OP_DIV)
             return flt_arith(op, a, b);
         if (op == OP_POW) return typed(bin_call("bcrt_bin", op, a, b), fst);
+        if (int_op(op)) return typed(bin_call("bcrt_bin", op, a, b), VAL_LONG);
     }
     if (op == OP_STRCAT || (op == OP_ADD && a.st == VAL_STRING && b.st == VAL_STRING))
         return typed(bin_call("bcrt_bin", op, a, b), VAL_STRING);
@@ -1594,12 +1611,14 @@ static bv_t unary(int op, bv_t a) {
     if (op == OP_NOT && st_int(a.st))
         return mk(hi_emit(HI_BNOT, TY_INT, a.lo, -1, 0, NULL), -1, -1, a.st);
     {
-        int cb;
+        int cb, flt = st_flt(a.st);
+        bv_t r;
         a = dynv(a);
         cb = h_ncarg;
         carg(iconst(op), 0);
         carg_bv(a);
-        return bv_call("bcrt_un", cb, 4);
+        r = bv_call("bcrt_un", cb, 4);
+        return flt ? typed(r, VAL_LONG) : r;    /* (NOT: - of a float is above) */
     }
 }
 

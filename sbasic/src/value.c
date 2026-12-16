@@ -1,4 +1,5 @@
 #include "value.h"
+#include "ast.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -427,14 +428,6 @@ static error_t int_result(const value_t *a, const value_t *b, long long r, value
     return ERR_NONE;
 }
 
-/* the integer an operand of \ or MOD (or a logical operator) becomes:
- * its own type, or for a float an INTEGER when it fits, else a LONG */
-static const value_t *int_kind(const value_t *v, int i) {
-    static const value_t as_int = { VAL_INTEGER, { 0 } }, as_long = { VAL_LONG, { 0 } };
-    if (VAL_IS_INT(v->type)) return v;
-    return INT16_OK(i) ? &as_int : &as_long;
-}
-
 /* a floating result: a double if a double or a LONG is among the
  * operands, else a single (INTEGER / INTEGER is one) */
 static value_t val_float(const value_t *a, const value_t *b, double d) {
@@ -501,51 +494,89 @@ error_t val_div(const value_t *a, const value_t *b, value_t *result) {
         a->type == VAL_RECORD || b->type == VAL_RECORD)
         return ERR_TYPE_MISMATCH;
     double db = val_as_double(b);
-    if (db == 0.0) return ERR_DIVISION_BY_ZERO;
+    /* (0 / 0 is an Overflow, QBasic's way) */
+    if (db == 0.0) return val_as_double(a) == 0.0 ? ERR_OVERFLOW : ERR_DIVISION_BY_ZERO;
     *result = val_float(a, b, val_as_double(a) / db);
     return ERR_NONE;
 }
 
-error_t val_idiv(const value_t *a, const value_t *b, value_t *result) {
-    if (a->type == VAL_STRING || b->type == VAL_STRING ||
-        a->type == VAL_RECORD || b->type == VAL_RECORD)
-        return ERR_TYPE_MISMATCH;
-    error_t err;
+/* the operands of \ MOD AND OR XOR EQV IMP: numbers, as integers rounded
+ * half to even (3.1 AND -1.5 is 3 AND -2).  The result is an INTEGER if
+ * both are, else a LONG: a float is taken as a LONG whatever its value
+ * (QBasic: 7.7 \ 1 * 20000 is 160000) */
+static error_t int_operands(const value_t *a, const value_t *b, int *ia, int *ib, val_type_t *type) {
+    error_t err = val_to_integer(a, ia);
+    if (err == ERR_NONE) err = val_to_integer(b, ib);
+    *type = a->type == VAL_INTEGER && b->type == VAL_INTEGER ? VAL_INTEGER : VAL_LONG;
+    return err;
+}
+
+/* \ and MOD.  The quotient that does not fit is QBasic's processor's:
+ * -32768 \ -1 traps as a division by zero does (and its MOD), and the
+ * LONG one wraps to itself */
+static error_t int_divide(const value_t *a, const value_t *b, int mod, value_t *result) {
     int ia, ib;
-    if ((err = val_to_integer(a, &ia)) != ERR_NONE) return err;
-    if ((err = val_to_integer(b, &ib)) != ERR_NONE) return err;
-    if (ib == 0) return ERR_DIVISION_BY_ZERO;
-    /* 32-bit division but where it overflows (INT_MIN \ -1) */
-    return int_result(int_kind(a, ia), int_kind(b, ib),
-                      ib == -1 ? -(long long)ia : (long long)(ia / ib), result);
+    val_type_t type;
+    error_t err = int_operands(a, b, &ia, &ib, &type);
+    if (err != ERR_NONE) return err;
+    if (ib == 0 || (ib == -1 && type == VAL_INTEGER && ia == -32768)) return ERR_DIVISION_BY_ZERO;
+    result->type = type;
+    if (ib == -1) result->ival = mod ? 0 : (int)(0u - (unsigned)ia);
+    else result->ival = mod ? ia % ib : ia / ib;
+    return ERR_NONE;
+}
+
+error_t val_idiv(const value_t *a, const value_t *b, value_t *result) {
+    return int_divide(a, b, 0, result);
 }
 
 error_t val_mod(const value_t *a, const value_t *b, value_t *result) {
-    if (a->type == VAL_STRING || b->type == VAL_STRING ||
-        a->type == VAL_RECORD || b->type == VAL_RECORD)
-        return ERR_TYPE_MISMATCH;
-    error_t err;
-    int ia, ib;
-    if ((err = val_to_integer(a, &ia)) != ERR_NONE) return err;
-    if ((err = val_to_integer(b, &ib)) != ERR_NONE) return err;
-    if (ib == 0) return ERR_DIVISION_BY_ZERO;
-    return int_result(int_kind(a, ia), int_kind(b, ib),
-                      ib == -1 ? 0 : (long long)(ia % ib), result);
+    return int_divide(a, b, 1, result);
+}
+
+error_t val_logic(int op, const value_t *a, const value_t *b, value_t *result) {
+    int x, y;
+    val_type_t type;
+    error_t err = int_operands(a, b, &x, &y, &type);
+    if (err != ERR_NONE) return err;
+    result->type = type;
+    result->ival = op == OP_AND ? (x & y) : op == OP_OR ? (x | y) : op == OP_XOR ? (x ^ y) :
+                   op == OP_IMP ? (~x | y) : ~(x ^ y);
+    return ERR_NONE;
+}
+
+error_t val_not(const value_t *a, value_t *result) {
+    int x;
+    error_t err = val_to_integer(a, &x);
+    if (err != ERR_NONE) return err;
+    result->type = a->type == VAL_INTEGER ? VAL_INTEGER : VAL_LONG;
+    result->ival = ~x;
+    return ERR_NONE;
+}
+
+/* x ^ y, QBasic's way.  0 to a negative power, and a negative number to
+ * one that is no integer or past 2^63, are Illegal function calls.  A
+ * power that rounds to 2^32768 or more is an Overflow at once (the scaling by a
+ * 16-bit exponent it ends with); one between that and a DOUBLE's range,
+ * only where its value is kept */
+error_t num_pow(double x, double y, double *r) {
+    if ((x == 0.0 && y < 0.0) || (x < 0.0 && (y != floor(y) || fabs(y) >= 9223372036854775808.0)))
+        return ERR_ILLEGAL_FUNCTION_CALL;
+    *r = pow(x, y);
+    if (fabs(*r) > 1.7976931348623157e308 && y * log2(fabs(x)) >= 32767.5)
+        return ERR_OVERFLOW;
+    return ERR_NONE;
 }
 
 error_t val_pow(const value_t *a, const value_t *b, value_t *result) {
+    double r;
+    error_t err;
     if (a->type == VAL_STRING || b->type == VAL_STRING ||
         a->type == VAL_RECORD || b->type == VAL_RECORD)
         return ERR_TYPE_MISMATCH;
-    {
-        /* 0 to a negative power, and a negative number to a fractional
-         * one, are Illegal function calls (QBasic) */
-        double x = val_as_double(a), y = val_as_double(b);
-        if ((x == 0.0 && y < 0.0) || (x < 0.0 && y != floor(y)))
-            return ERR_ILLEGAL_FUNCTION_CALL;
-    }
+    if ((err = num_pow(val_as_double(a), val_as_double(b), &r)) != ERR_NONE) return err;
     /* ^ is always a float (QBasic: 2 ^ 15 is 32768, no Overflow) */
-    *result = val_float(a, b, pow(val_as_double(a), val_as_double(b)));
+    *result = val_float(a, b, r);
     return ERR_NONE;
 }
 

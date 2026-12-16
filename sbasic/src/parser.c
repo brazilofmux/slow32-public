@@ -458,11 +458,19 @@ static expr_t *parse_primary(parser_t *p) {
  * 64); negation (-2^2 is -4, 2^-1 is .5); * and /; \; MOD; + and -;
  * the comparisons (left to right); NOT; AND; OR; XOR; EQV; IMP. */
 
-/* ^'s right operand: a primary, or a signed one */
+static expr_t *parse_not(parser_t *p);
+static expr_t *parse_unary(parser_t *p);
+
+/* ^'s right operand: a primary, or a signed one.  A minus there negates
+ * all the powers after it, as anywhere else: 2 ^ -2 ^ 3 is 2 ^ -(2 ^ 3)
+ * (QBasic; a plus does not, and 2 ^ +2 ^ 3 is 64).  (A NOT may begin any
+ * operator's: it takes all that binds tighter than itself, as always, so
+ * 2 * NOT 3 + 1 is 2 * (NOT 4)) */
 static expr_t *parse_pow_operand(parser_t *p) {
+    if (lexer_check(&p->lex, TOK_NOT)) return parse_not(p);
     if (lexer_check(&p->lex, TOK_MINUS)) {
         token_t t = lexer_next(&p->lex);
-        expr_t *operand = parse_pow_operand(p);
+        expr_t *operand = parse_unary(p);
         if (!operand) return NULL;
         return expr_unary(OP_NEG, operand, t.line);
     }
@@ -485,6 +493,7 @@ static expr_t *parse_power(parser_t *p) {
 }
 
 static expr_t *parse_unary(parser_t *p) {
+    if (lexer_check(&p->lex, TOK_NOT)) return parse_not(p);
     if (lexer_check(&p->lex, TOK_MINUS)) {
         token_t t = lexer_next(&p->lex);
         expr_t *operand = parse_unary(p);
@@ -557,20 +566,31 @@ static expr_t *parse_add(parser_t *p) {
     return left;
 }
 
+/* a comparison's operator, if one is next: two characters in either
+ * order, blanks between them or none (=< is <=, > < is <>) */
+static int take_compare(parser_t *p, cmpop_t *op) {
+    enum { LT = 1, EQ = 2, GT = 4 };
+    static const cmpop_t ops[] = { CMP_EQ, CMP_LT, CMP_EQ, CMP_LE, CMP_GT, CMP_NE, CMP_GE };
+    int is = 0;
+    for (;;) {
+        token_type_t t = lexer_peek(&p->lex)->type;
+        int c = t == TOK_LT ? LT : t == TOK_EQ ? EQ : t == TOK_GT ? GT :
+                t == TOK_LE ? LT | EQ : t == TOK_GE ? GT | EQ : t == TOK_NE ? LT | GT : 0;
+        if (!c || (is & c) || (is | c) == (LT | EQ | GT)) break;
+        is |= c;
+        lexer_skip(&p->lex);
+    }
+    if (is) *op = ops[is];
+    return is;
+}
+
 static expr_t *parse_comparison(parser_t *p) {
     expr_t *left = parse_add(p);
+    cmpop_t op;
     if (!left) return NULL;
     while (1) {
-        cmpop_t op;
-        if (lexer_check(&p->lex, TOK_EQ))       op = CMP_EQ;
-        else if (lexer_check(&p->lex, TOK_NE))  op = CMP_NE;
-        else if (lexer_check(&p->lex, TOK_LT))  op = CMP_LT;
-        else if (lexer_check(&p->lex, TOK_GT))  op = CMP_GT;
-        else if (lexer_check(&p->lex, TOK_LE))  op = CMP_LE;
-        else if (lexer_check(&p->lex, TOK_GE))  op = CMP_GE;
-        else break;
         int line = lexer_peek(&p->lex)->line;
-        lexer_skip(&p->lex);
+        if (!take_compare(p, &op)) break;
         expr_t *right = parse_add(p);
         if (!right) { expr_free(left); return NULL; }
         left = expr_compare(op, left, right, line);
@@ -1379,13 +1399,7 @@ static stmt_t *parse_select(parser_t *p) {
                 /* CASE IS <op> expr */
                 lexer_skip(&p->lex);
                 cmpop_t op;
-                if (lexer_check(&p->lex, TOK_LT))      { op = CMP_LT; lexer_skip(&p->lex); }
-                else if (lexer_check(&p->lex, TOK_GT))  { op = CMP_GT; lexer_skip(&p->lex); }
-                else if (lexer_check(&p->lex, TOK_LE))  { op = CMP_LE; lexer_skip(&p->lex); }
-                else if (lexer_check(&p->lex, TOK_GE))  { op = CMP_GE; lexer_skip(&p->lex); }
-                else if (lexer_check(&p->lex, TOK_EQ))  { op = CMP_EQ; lexer_skip(&p->lex); }
-                else if (lexer_check(&p->lex, TOK_NE))  { op = CMP_NE; lexer_skip(&p->lex); }
-                else {
+                if (!take_compare(p, &op)) {
                     parser_error(p, ERR_SYNTAX);
                     case_clause_free(cc); expr_free(test);
                     case_clause_free(clauses); return NULL;
@@ -1487,10 +1501,7 @@ static int const_fold(parser_t *p, const expr_t *e, value_t *v) {
         if ((r = const_fold(p, e->unary.operand, &a)) <= 0) return r;
         if (a.type == VAL_STRING) { val_clear(&a); return 0; }
         if (e->unary.op == OP_NEG) err = val_neg(&a, v);
-        else if ((err = val_to_integer(&a, &x)) == ERR_NONE) {
-            *v = val_integer(~x);
-            if (a.type == VAL_LONG) v->type = VAL_LONG;
-        }
+        else err = val_not(&a, v);
         break;
     case EXPR_COMPARE: case EXPR_BINARY: {
         int cmp = e->type == EXPR_COMPARE;
@@ -1525,10 +1536,7 @@ static int const_fold(parser_t *p, const expr_t *e, value_t *v) {
         case OP_MOD:  err = val_mod(&a, &b, v); break;
         case OP_POW:  err = val_pow(&a, &b, v); break;
         case OP_AND: case OP_OR: case OP_XOR: case OP_IMP: case OP_EQV:
-            if ((err = val_to_integer(&a, &x)) != ERR_NONE || (err = val_to_integer(&b, &y)) != ERR_NONE) break;
-            *v = val_integer(e->binary.op == OP_AND ? (x & y) : e->binary.op == OP_OR ? (x | y) :
-                             e->binary.op == OP_XOR ? (x ^ y) : e->binary.op == OP_IMP ? (~x | y) : ~(x ^ y));
-            if (a.type == VAL_LONG || b.type == VAL_LONG || !INT16_OK(x) || !INT16_OK(y)) v->type = VAL_LONG;
+            err = val_logic(e->binary.op, &a, &b, v);
             break;
         default:      return 0;
         }
