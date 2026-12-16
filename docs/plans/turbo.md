@@ -297,8 +297,8 @@ FPC's known differences written down.
     and `filesize` in records, and writes into the middle.  Untyped
     `file` has a record size given to `reset`/`rewrite` (128 if none)
     and `blockread`/`blockwrite`, with or without a result count.
-    `truncate` is refused at run time (error 5): this host's stdio has
-    no way to shorten a file.
+    `truncate` cuts the file at its position (since S5 of `swag.md`;
+    it had always given error 5).
   - **Errors, TP's way.**  An I/O error does not stop the program; it
     sets a pending result, and later I/O does nothing until `IOResult`
     is asked, the screen's included.  So TP prints `100` and not

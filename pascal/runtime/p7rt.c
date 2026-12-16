@@ -1233,7 +1233,7 @@ void p7_err(int code, int line)
         "error",
         "no case constant matches the selector",
         "mod by a divisor that is not positive",
-        "div by zero",
+        "division by zero",
         "index out of range",
         "value out of range",
         "nil pointer dereferenced",
@@ -1256,12 +1256,14 @@ void p7_err(int code, int line)
         "fraction digits less than 1",
         "reset of a file never written",
         "stack overflow",
+        "real overflow",
     };
     /* Turbo Pascal's numbers for the same errors (0: none of its own),
        held to TP 5.5 where it has them */
     static const short tpcode[] = {
         0, 0, 200, 200, 201, 201, 204, 204, 201, 203, 207, 207, 207,
         105, 104, 100, 2, 106, 106, 215, 207, 0, 0, 0, 2, 202,
+        205,
     };
     if (line == 0)
         line = p7_line;
