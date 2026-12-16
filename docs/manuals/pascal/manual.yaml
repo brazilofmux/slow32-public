@@ -30,7 +30,7 @@
 #   13-turbo-files.md    Turbo's files and IOResult
 #   14-library.md        Crt, Dos, Strings, Objects, Printer; asm blocks
 #   15-runtime.md        run-time errors, storage, finding an error
-#   A-limits.md          limits
+#   A-limits.md          the compiler's limits and the run time's
 title: "SLOW-32 Pascal Language Reference"
 subtitle: "ISO 7185 Pascal and Turbo Pascal, compiled by p7"
 status: "Draft"
@@ -51,3 +51,4 @@ chapters:
   - 13-turbo-files.md
   - 14-library.md
   - 15-runtime.md
+  - A-limits.md
