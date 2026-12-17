@@ -907,11 +907,23 @@ static error_t fn_lpos(value_t *args, int nargs, value_t *out) {
     return ERR_NONE;
 }
 
-/* FRE(x) - return free memory (QBasic compat, returns constant) */
+/* FRE: free memory, as a PC has it with a small program loaded (there is
+ * more here): -1 the far heap's, -2 the stack's, anything else the strings',
+ * which fits an INTEGER as it does there */
 static error_t fn_fre(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
-    (void)args; /* argument ignored per QBasic convention */
-    *out = val_long(65536);
+    int n = 0;
+    if (args[0].type != VAL_STRING) EVAL_CHECK(val_to_integer(&args[0], &n));
+    *out = val_long(n == -1 ? pc_setmem(0) : n == -2 ? 1024 : 32000);
+    return ERR_NONE;
+}
+
+/* SETMEM(n): the far heap's size, n bytes changed (machine.c) */
+static error_t fn_setmem(value_t *args, int nargs, value_t *out) {
+    int n;
+    if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
+    EVAL_CHECK(val_to_integer(&args[0], &n));
+    *out = val_long(pc_setmem(n));
     return ERR_NONE;
 }
 

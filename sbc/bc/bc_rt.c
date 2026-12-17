@@ -919,6 +919,18 @@ void bcrt_dir(int kind, int lo, int hi, int t) {
     if (e != ERR_NONE) bcrt_fail(e);
 }
 
+void bcrt_shell(int has, int lo, int hi, int t) {
+    value_t c = take(lo, hi, t);
+    error_t e = eval_shell(has ? &c : NULL);
+    val_clear(&c);
+    if (e != ERR_NONE) bcrt_fail(e);
+}
+
+void bcrt_clear_stack(int n) {
+    error_t e = eval_clear_stack(n);
+    if (e != ERR_NONE) bcrt_fail(e);
+}
+
 void bcrt_poke(int offset, int v) {
     error_t e = eval_poke(offset, v);
     if (e != ERR_NONE) bcrt_fail(e);
@@ -999,8 +1011,8 @@ void bcrt_wait(int port, int a, int b) {
 }
 
 void bcrt_def_seg(int seg) {
-    extern int def_seg;
-    def_seg = seg;
+    error_t e = pc_def_seg(seg);
+    if (e != ERR_NONE) bcrt_fail(e);
 }
 
 /* --- graphics: the interpreter's (eval_gfx, eval_screen) --------------- */
@@ -1338,7 +1350,7 @@ void bcrt_chain_check(int lo, int hi, int t) {
     if (e != ERR_NONE) bcrt_fail(e);
 }
 
-void bcrt_carry_var(int ty, void *slot) {
+void bcrt_carry_var(int ty, void *slot, int fixlen) {
     value_t v;
     memset(&v, 0, sizeof v);
     v.type = (val_type_t)ty;
@@ -1354,7 +1366,7 @@ void bcrt_carry_var(int ty, void *slot) {
     default: v.rval = *(sb_record_t **)slot; break;
     }
     if (ty == VAL_RECORD && !v.rval) return;
-    eval_carry_value(&v);
+    eval_carry_value(&v, fixlen);
 }
 
 void bcrt_carry_array(const char *name, int ty) { eval_carry_array(name, (val_type_t)ty); }

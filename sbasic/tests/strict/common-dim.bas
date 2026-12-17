@@ -1,0 +1,5 @@
+REM QB: Duplicate definition
+DIM a AS INTEGER
+COMMON a
+PRINT 1
+SYSTEM

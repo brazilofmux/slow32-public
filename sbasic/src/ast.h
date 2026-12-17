@@ -224,6 +224,10 @@ typedef struct case_clause {
     struct case_clause *next;
 } case_clause_t;
 
+/* a COMMON item's AS: an array's type (-1: its name's), its TYPE or its
+ * STRING's length; declared, a variable that a DIM after the COMMON makes */
+typedef struct { int type, fixlen, declared; char rec[64]; } common_as_t;
+
 /* Statement node */
 typedef struct stmt {
     stmt_type_t type;
@@ -568,7 +572,8 @@ typedef struct stmt {
         struct {
             char (*names)[64];
             unsigned char *is_array;
-            int n;
+            common_as_t *as;
+            int n, named;       /* (named: COMMON /name/, which CHAIN passes over) */
         } common;
 
         /* STMT_EVENT_ON, STMT_EVENT_SET, STMT_KEY_SET */

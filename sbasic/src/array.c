@@ -277,6 +277,12 @@ int array_gone(const char *name) {
     return 0;
 }
 
+void array_none_yet(const char *name) {
+    int one = 1, zero = 0;
+    if (array_find(name) || array_gone(name)) return;
+    if (array_dim(name, VAL_INTEGER, &one, 1, &zero) == ERR_NONE) array_erase(name);
+}
+
 void array_remove(const char *name) {
     sb_array_t *arr = array_find(name);
     array_generation++; array_dim_generation++;

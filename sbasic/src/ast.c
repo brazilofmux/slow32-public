@@ -542,6 +542,7 @@ void stmt_free(stmt_t *s) {
             case STMT_CLS:
                 expr_free(s->cls_stmt.mode);
                 break;
+            case STMT_CLEAR:
             case STMT_OUT:
             case STMT_WAIT:
                 expr_free(s->port_stmt.port);
@@ -703,6 +704,7 @@ void stmt_free(stmt_t *s) {
             case STMT_COMMON:
                 free(s->common.names);
                 free(s->common.is_array);
+                free(s->common.as);
                 break;
             case STMT_CHAIN: case STMT_PLAY:
                 expr_free(s->shell_stmt.command);
@@ -788,7 +790,6 @@ void stmt_free(stmt_t *s) {
                 expr_free(s->width_stmt.rows);
                 break;
             case STMT_NOOP:
-            case STMT_CLEAR:
                 break;
             case STMT_PSET:
             case STMT_LINE_G:
@@ -1344,6 +1345,7 @@ void stmt_exprs(stmt_t *s, void (*fn)(expr_t *, void *), void *ctx) {
     case STMT_KILL: X(s->kill_stmt.filename); break;
     case STMT_NAME: X(s->name_stmt.oldname); X(s->name_stmt.newname); break;
     case STMT_CLS: X(s->cls_stmt.mode); break;
+    case STMT_CLEAR:
     case STMT_OUT:
     case STMT_WAIT: X(s->port_stmt.port); X(s->port_stmt.a); X(s->port_stmt.b); break;
     case STMT_GET:

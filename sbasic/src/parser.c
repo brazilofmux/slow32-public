@@ -1817,7 +1817,7 @@ static int same_bare(const char *a, const char *b);
 
 /* COMMON SHARED's a() [AS type], into s (a SHARED list): its type kept
  * for its DIM (p->commons) when AS gives one */
-static int common_array(parser_t *p, stmt_t *s, int shared) {
+static int common_array(parser_t *p, stmt_t *s, int shared, common_as_t *as) {
     token_t t = lexer_next(&p->lex);
     char a[68];
     int depth = 0;
@@ -1838,6 +1838,11 @@ static int common_array(parser_t *p, stmt_t *s, int shared) {
         else if (ty == VAL_STRING && (fixlen = parse_fixlen(p)) < 0) return 0;
         decl_t *d = decl_as(p, &t, ty, 1);
         if (d) d->shared = (unsigned char)shared;
+        if (as) {
+            as->type = ty;
+            as->fixlen = fixlen;
+            ast_name_copy(as->rec, ty == VAL_RECORD ? tn.text : "");
+        }
         if (p->ncommons < 64) {
             ast_name_copy(p->commons[p->ncommons].name, t.text);
             p->commons[p->ncommons].type = ty;
@@ -3042,6 +3047,13 @@ static stmt_t *parse_common_list(parser_t *p, int line) {
         if (!lexer_match(&p->lex, TOK_COMMA)) break;
     }
     lexer_back(&p->lex, &at);
+    s->common.as = calloc((size_t)(s->common.n ? s->common.n : 1), sizeof *s->common.as);
+    if (!s->common.names || !s->common.is_array || !s->common.as) {
+        stmt_free(s);
+        parser_error(p, ERR_OUT_OF_MEMORY);
+        return NULL;
+    }
+    for (int i = 0; i < s->common.n; i++) s->common.as[i].type = -1;
     return s;
 }
 
@@ -3761,8 +3773,8 @@ static stmt_t *parse_stmt_in(parser_t *p) {
         case TOK_SHELL: {
             int line = tok->line;
             lexer_skip(&p->lex);
-            expr_t *cmd = parse_expr(p);
-            if (!cmd) return NULL;
+            expr_t *cmd = NULL;
+            if (!at_stmt_end(p) && !(cmd = parse_expr(p))) return NULL;
             stmt_t *s = stmt_alloc(STMT_SHELL, line);
             if (!s) { expr_free(cmd); parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
             s->shell_stmt.command = cmd;
@@ -3995,16 +4007,21 @@ static stmt_t *parse_stmt_in(parser_t *p) {
             stmt_t *head = NULL, *tail = NULL, *arrays = NULL, *list;
             lexer_skip(&p->lex);
             shared = lexer_match(&p->lex, TOK_SHARED);
+            int named = lexer_match(&p->lex, TOK_SLASH);
+            if (named && (!expect(p, TOK_IDENT) || !expect(p, TOK_SLASH))) return NULL;
             if (!(list = parse_common_list(p, line))) return NULL;
+            list->common.named = named;
             stmt_append(&head, &tail, list);
-            while (!at_stmt_end(p)) {
-                if (lexer_check(&p->lex, TOK_COMMA)) { lexer_skip(&p->lex); continue; }
+            int items = 0;
+            do {
                 if (lexer_check(&p->lex, TOK_IDENT)) {
                     lexer_t at = p->lex;
                     int array, as;
                     lexer_skip(&p->lex);
                     array = lexer_check(&p->lex, TOK_LPAREN);
                     as = lexer_check(&p->lex, TOK_AS);
+                    if (!array && items < list->common.n) list->common.as[items].declared = shared || as;
+                    items++;
                     if (!shared && !array && !as) continue;     /* (a name, its type its own) */
                     lexer_back(&p->lex, &at);
                     if (!array) {
@@ -4022,11 +4039,18 @@ static stmt_t *parse_stmt_in(parser_t *p) {
                         parser_error(p, ERR_OUT_OF_MEMORY);
                         return NULL;
                     }
-                    if (!common_array(p, arrays, shared)) { stmt_free(head); stmt_free(arrays); return NULL; }
+                    if (!common_array(p, arrays, shared, items <= list->common.n ? &list->common.as[items - 1] : NULL)) {
+                        stmt_free(head);
+                        stmt_free(arrays);
+                        return NULL;
+                    }
                     continue;
                 }
-                break;
-            }
+                parser_error_detail(p, ERR_SYNTAX, "Expected variable");
+                stmt_free(head);
+                stmt_free(arrays);
+                return NULL;
+            } while (lexer_match(&p->lex, TOK_COMMA));
             common_names(p, list);
             if (arrays) stmt_append(&head, &tail, arrays);
             return head ? head : stmt_alloc(STMT_NOOP, line);
@@ -4036,14 +4060,16 @@ static stmt_t *parse_stmt_in(parser_t *p) {
             /* CLEAR [, himem [, stack]] — reset all variables */
             int line = tok->line;
             lexer_skip(&p->lex);
-            /* Skip optional arguments (not meaningful for us) */
-            while (!at_stmt_end(p)) {
-                if (lexer_check(&p->lex, TOK_COMMA)) { lexer_skip(&p->lex); continue; }
-                expr_t *e = parse_expr(p);
-                if (e) expr_free(e);
-                else break;
+            stmt_t *s = stmt_alloc(STMT_CLEAR, line);
+            if (!s) { parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
+            expr_t **arg[3] = { &s->port_stmt.port, &s->port_stmt.a, &s->port_stmt.b };
+            for (int i = 0; i < 3; i++) {
+                if (i == 0 && at_stmt_end(p)) break;
+                if (i < 2 && lexer_match(&p->lex, TOK_COMMA)) continue;
+                if (!(*arg[i] = parse_expr(p))) { stmt_free(s); return NULL; }
+                if (i == 2 || !lexer_match(&p->lex, TOK_COMMA)) break;
             }
-            return stmt_alloc(STMT_CLEAR, line);
+            return s;
         }
 
         case TOK_ENVIRON: {

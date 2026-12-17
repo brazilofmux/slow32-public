@@ -485,6 +485,19 @@ static void walk_list(check_t *c, stmt_t *s) {
         case STMT_FIELD_ASSIGN:
             if (!s->field_assign.elem) var_use(c, s->field_assign.var_name, s->line);
             break;
+        case STMT_COMMON:       /* a declaration of each, once (those AS a type: their DIMs, next) */
+            for (int i = 0; i < s->common.n; i++) {
+                const char *name = s->common.names[i];
+                ref_t *r;
+                if (s->common.is_array[i] || s->common.as[i].declared) continue;
+                word_check(c, name, s->line);
+                if ((r = find(&c->u->asdims, name)) || (r = find(&c->u->consts, name))) {
+                    snprintf(d, sizeof d, "COMMON %s, declared at line %d", name, r->line);
+                    finding(c, s->line, "dim-twice", d);
+                }
+                push(&c->u->asdims, name, seq, s->line, 0);
+            }
+            break;
         case STMT_DIM_SCALAR:
             as_dim(c, s->dim_scalar.name, s->dim_scalar.as, s->line);
             break;
@@ -1051,7 +1064,7 @@ static const struct { const char *name; char res; const char *args; } qb_sigs[] 
     {"PEEK", 'N', "N"}, {"INP", 'N', "N"}, {"POS", 'N', "N"}, {"LOF", 'N', "N"}, {"LOC", 'N', "N"},
     {"SEEK", 'N', "N"}, {"FILEATTR", 'N', "NN"},
     {"EOF", 'N', "N"}, {"STICK", 'N', "N"}, {"STRIG", 'N', "N"}, {"PEN", 'N', "N"}, {"PLAY", 'N', "N"},
-    {"FRE", 'N', "*"}, {"SCREEN", 'N', "NN"}, {"SCREEN", 'N', "NNN"}, {"POINT", 'N', "N"},
+    {"FRE", 'N', "*"}, {"SETMEM", 'N', "N"}, {"SCREEN", 'N', "NN"}, {"SCREEN", 'N', "NNN"}, {"POINT", 'N', "N"},
     {"POINT", 'N', "NN"}, {"PMAP", 'N', "NN"}, {"TIMER", 'N', ""}, {"CSRLIN", 'N', ""},
     {"FREEFILE", 'N', ""}, {"SADD", 'N', "S"}, {"VARPTR", 'N', "*"}, {"VARSEG", 'N', "*"}, {"VARPTR$", 'S', "*"},
     {"LEN", 'N', "L"}, {"VAL", 'N', "S"}, {"ASC", 'N', "S"}, {"INSTR", 'N', "SS"}, {"INSTR", 'N', "NSS"},
@@ -1099,6 +1112,7 @@ static void ty_mismatch(check_t *c, int line, const char *what) {
 }
 
 static int ty_expr(check_t *c, expr_t *e);
+static int ty_fixed(const char *name);
 static int rec_differs(const expr_t *e, const char *rec);
 static int name_k(const char *name);
 static const struct type_field *field_of(const char *var, const expr_t *elem, const char *field, const char **in);
@@ -1304,6 +1318,9 @@ static void ty_addr(check_t *c, expr_t *e) {
         finding(c, e->line, "type-mismatch", "VARPTR$ of a numeric array's element");
     if (e->call.name[0] == 'S' && a->type == EXPR_FIELD_ACCESS)
         finding(c, e->line, "type-mismatch", "SADD of a field: a fixed-length string");
+    if (e->call.name[0] == 'S' && (a->type == EXPR_VARIABLE || a->type == EXPR_CALL) &&
+        ty_fixed(a->type == EXPR_CALL ? a->call.name : a->var.name))
+        finding(c, e->line, "type-mismatch", "SADD of a fixed-length string");
 }
 
 static int ty_call(check_t *c, expr_t *e) {
@@ -1605,6 +1622,14 @@ static void ty_stmt(check_t *c, stmt_t *s) {
     case STMT_SOUND:
         ty_want(c, s->event.n, K_NUM, "SOUND of a string");
         ty_want(c, s->event.value, K_NUM, "SOUND of a string");
+        return;
+    case STMT_SHELL:
+        ty_want(c, s->shell_stmt.command, K_STR, "SHELL of a number");
+        return;
+    case STMT_CLEAR:
+        ty_want(c, s->port_stmt.port, K_NUM, "CLEAR's size a string");
+        ty_want(c, s->port_stmt.a, K_NUM, "CLEAR's size a string");
+        ty_want(c, s->port_stmt.b, K_NUM, "CLEAR's size a string");
         return;
     case STMT_CHAIN:
         ty_want(c, s->shell_stmt.command, K_STR, "CHAIN's file a number");

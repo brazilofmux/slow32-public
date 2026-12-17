@@ -8,6 +8,8 @@
 extern int def_seg;             /* DEF SEG's segment */
 /* DEF SEG alone: the segment of the program's variables */
 void pc_def_seg_home(void);
+error_t pc_def_seg(int seg);             /* DEF SEG = seg */
+int pc_setmem(int change);              /* SETMEM: the far heap's new size */
 
 /* PEEK and POKE at DEF SEG's segment, offset (-32768..65535) */
 error_t pc_peek(int offset, int *out);

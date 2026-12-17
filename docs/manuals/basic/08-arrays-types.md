@@ -432,8 +432,8 @@ DATA 1, 2
 ```
 
 In a procedure `CLEAR` is error 5, `Illegal function call`.  The numbers
-that may follow it, for the size of the stack, are taken and change
-nothing.
+that may follow it, for the size of the stack, change nothing (section
+\ref{fre}).
 
 ## Errors {#array-errors}
 

@@ -1,5 +1,5 @@
-FRE(0) = 65536 
-FRE(str) = 65536 
+FRE(0) = 32000 
+FRE(str) = 32000 
 LPRINT output
 ERR before = 0 
 ERL before = 0 

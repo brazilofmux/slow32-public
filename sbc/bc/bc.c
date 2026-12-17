@@ -833,6 +833,13 @@ static int main_fixlen(const char *name) {
     return 0;
 }
 
+/* a main program's variable a DIM makes a record */
+static int main_record(const char *name) {
+    for (stmt_t *s = bc_program; s; s = s->next)
+        if (s->type == STMT_DIM_AS_TYPE && strcmp(s->dim_as_type.name, name) == 0) return 1;
+    return 0;
+}
+
 /* TYPE t's fields for the run time: a letter each ('A' + its type), and a
  * number after a STRING * n's (n) and a record's (its TYPE) */
 static char *type_sig(int t) {
@@ -4124,15 +4131,29 @@ static void bc_stmt(stmt_t *s) {
         call_end(cb, 6, "bcrt_sound", NULL);
         break;
     }
-    case STMT_COMMON:
-        break;                  /* (CHAIN reads it) */
+    case STMT_COMMON:           /* (CHAIN reads it; an array of it no DIM has made is none yet) */
+        for (int i = 0; i < s->common.n; i++) {
+            int cb = h_ncarg;
+            if (!s->common.is_array[i]) continue;
+            carg(saddr(s->common.names[i], (int)strlen(s->common.names[i])), 0);
+            call_end(cb, 1, "array_none_yet", NULL);
+        }
+        break;
+    case STMT_SHELL: {
+        bv_t c = dynv(s->shell_stmt.command ? expr(s->shell_stmt.command) : kint(0, VAL_INTEGER));
+        int cb = h_ncarg;
+        carg(iconst(s->shell_stmt.command != NULL), 0);
+        carg_bv(c);
+        call_end(cb, 4, "bcrt_shell", NULL);
+        break;
+    }
     case STMT_CHAIN: {          /* the file checked, COMMON's values carried, then the rest is the interpreter's */
         bv_t f = dynv(expr(s->shell_stmt.command));
         int cb = h_ncarg;
         carg_bv(f);
         call_end(cb, 3, "bcrt_chain_check", NULL);
         for (stmt_t *d = bc_program; d; d = d->next) {
-            if (d->type != STMT_COMMON) continue;
+            if (d->type != STMT_COMMON || d->common.named) continue;
             for (int i = 0; i < d->common.n; i++) {
                 const char *name = d->common.names[i];
                 cb = h_ncarg;
@@ -4143,12 +4164,12 @@ static void bc_stmt(stmt_t *s) {
                 } else {
                     int ty = name_type(name);
                     char sym[96];
-                    var_t *v = bc_proc ? NULL : var_find(name);
-                    if (v && v->type == VAL_RECORD) ty = VAL_RECORD;
+                    if (main_record(name)) ty = VAL_RECORD;
                     mangle(sym, sizeof sym, "bcg_", name);      /* (the main program's: bc_trap has them all global) */
                     carg(iconst(ty), 0);
                     carg(hi_emit(HI_GADDR, TY_INT, -1, -1, 0, (char *)global_add(name, sym, ty)), 0);
-                    call_end(cb, 2, "bcrt_carry_var", NULL);
+                    carg(iconst(main_fixlen(name)), 0);
+                    call_end(cb, 3, "bcrt_carry_var", NULL);
                 }
             }
         }
@@ -4719,7 +4740,16 @@ static void bc_stmt(stmt_t *s) {
         call_void("music_beep");
         break;
     case STMT_CLEAR: {          /* every variable but a CONST as it started, every array gone */
-        int cb = h_ncarg;
+        int cb;
+        if (s->port_stmt.port) coerce(expr(s->port_stmt.port), VAL_LONG);
+        if (s->port_stmt.a) coerce(expr(s->port_stmt.a), VAL_LONG);
+        if (s->port_stmt.b) {
+            int n = coerce(expr(s->port_stmt.b), VAL_LONG).lo;
+            cb = h_ncarg;
+            carg(n, 0);
+            call_end(cb, 1, "bcrt_clear_stack", NULL);
+        }
+        cb = h_ncarg;
         if (bc_proc) {
             carg(iconst(ERR_ILLEGAL_FUNCTION_CALL), 0);
             call_end(cb, 1, "bcrt_err", NULL);

@@ -2902,8 +2902,24 @@ error_t eval_screen_at(int row, int col, int attr, value_t *out) {
 int eval_text_byte(int k, int v) {
     extern int console_width;
     int cols = console_width > 0 && console_width <= SCR_COLS ? console_width : 80;
-    int cell = k / 2, row = cell / cols, col = cell % cols;
-    if (row >= scr_rows) return 0;
+    int size = (2 * cols * scr_rows | 0xFF) + 1;        /* (a page's: 4096, 2048 of 40 columns) */
+    int page = k / size, cell = k % size / 2, row = cell / cols, col = cell % cols;
+    if (row >= scr_rows || page >= SCR_PAGES) return 0;
+    if (page != scr_apage) {            /* (a page not printed to: its copy) */
+        scr_page_t *pg = v < 0 ? scr_page[page] : scr_page_at(page);
+        int p;
+        if (!pg) return v >= 0 ? 0 : k & 1 ? 7 : ' ';
+        p = pg->map[row];
+        if (v < 0) return col < pg->len[p] ? (k & 1 ? pg->at : pg->ch)[p][col] : k & 1 ? pg->blank[p] : ' ';
+        while (pg->len[p] <= col) {
+            pg->ch[p][pg->len[p]] = ' ';
+            pg->at[p][pg->len[p]++] = pg->blank[p];
+        }
+        (k & 1 ? pg->at : pg->ch)[p][col] = (unsigned char)v;
+        if (page == scr_vpage && !sb_gfx_on)
+            sb_term_putat(row + 1, col + 1, pg->ch[p][col], pg->at[p][col], print_row, print_col + 1);
+        return v;
+    }
     if (v < 0) return k & 1 ? scr_read_at(row, col) : scr_read_ch(row, col);
     {
         int p = scr_map[row];
@@ -2945,7 +2961,7 @@ error_t eval_view_print(int has, int top, int bottom) {
 
 /* WIDTH's rows: what a VGA's text has -- 25, 43
  * or 50, and at 480 lines (SCREEN 11, 12) 30 or 60 too (QBasic, probed).
- * Another number than it had: the screen cleared, the viewport all of it
+ * Another number than it had: the screen cleared, page 0, the viewport all of it
  * but the last row */
 static error_t width_rows(int rows) {
     int m = sb_gfx_mode();
@@ -2953,6 +2969,7 @@ static error_t width_rows(int rows) {
         !((rows == 30 || rows == 60) && (m == 11 || m == 12)))
         return ERR_ILLEGAL_FUNCTION_CALL;
     if (rows == scr_rows) return ERR_NONE;
+    if (!m) scr_pages_off();            /* (page 0 again, written and shown) */
     scr_rows = rows;
     view_top = 1;
     view_bottom = rows > 1 ? rows - 1 : 1;
@@ -4034,6 +4051,22 @@ error_t eval_dir(int kind, const value_t *path) {
            kind == STMT_MKDIR ? fileio_mkdir(path->sval) : fileio_rmdir(path->sval);
 }
 
+/* CLEAR's stack, 16 bits of it: compiled code's too */
+error_t eval_clear_stack(int n) { return n >= -65536 && n <= 65535 ? ERR_NONE : ERR_OVERFLOW; }
+
+/* SHELL [command]: there is no other system to ask, and it says so -- for
+ * compiled code too */
+error_t eval_shell(const value_t *cmd) {
+    if (cmd && cmd->type != VAL_STRING) return ERR_TYPE_MISMATCH;
+    col_puts("SHELL not supported");
+    if (cmd && cmd->sval->len) {
+        col_puts(": ");
+        col_puts(cmd->sval->data);
+    }
+    col_puts("\n");
+    return ERR_NONE;
+}
+
 error_t eval_bsave(const value_t *file, const value_t *offset, const value_t *length) {
     int off, len;
     if (file->type != VAL_STRING) return ERR_TYPE_MISMATCH;
@@ -5097,7 +5130,10 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             chain_is_run = 1;
             return ERR_CHAIN;
         }
-        case STMT_COMMON:       return ERR_NONE;
+        case STMT_COMMON:               /* (an array of it no DIM has made is none yet) */
+            for (int i = 0; i < s->common.n; i++)
+                if (s->common.is_array[i]) array_none_yet(s->common.names[i]);
+            return ERR_NONE;
         case STMT_PLAY: {
             value_t v;
             error_t err;
@@ -5237,13 +5273,12 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
 
         case STMT_SHELL: {
             value_t cmd;
+            error_t err;
+            if (!s->shell_stmt.command) return eval_shell(NULL);
             EVAL_CHECK(eval_expr(env, s->shell_stmt.command, &cmd));
-            if (cmd.type != VAL_STRING) { val_clear(&cmd); return ERR_TYPE_MISMATCH; }
-            col_puts("SHELL not supported: ");
-            col_puts(cmd.sval ? cmd.sval->data : "");
-            col_puts("\n");
+            err = eval_shell(&cmd);
             val_clear(&cmd);
-            return ERR_NONE;
+            return err;
         }
 
         case STMT_CHDIR:
@@ -5257,7 +5292,6 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
         }
 
         case STMT_POKE: {
-            extern int def_seg;
             value_t av, vv;
             EVAL_CHECK(eval_expr(env, s->poke_stmt.addr, &av));
             error_t err = eval_expr(env, s->poke_stmt.value, &vv);
@@ -5271,19 +5305,10 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
         }
 
         case STMT_DEF_SEG: {
-            extern int def_seg;
-            if (s->shell_stmt.command) {
-                value_t v;
-                EVAL_CHECK(eval_expr(env, s->shell_stmt.command, &v));
-                int seg;
-                error_t err = val_to_integer(&v, &seg);
-                val_clear(&v);
-                if (err != ERR_NONE) return err;
-                def_seg = seg;
-            } else {
-                pc_def_seg_home();
-            }
-            return ERR_NONE;
+            int seg;
+            if (!s->shell_stmt.command) { pc_def_seg_home(); return ERR_NONE; }
+            EVAL_CHECK(eval_int_of(env, s->shell_stmt.command, &seg));
+            return pc_def_seg(seg);
         }
 
         case STMT_OUT:
@@ -5372,7 +5397,14 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
         case STMT_GFX_PUT:
             return exec_gfx_getput(env, s);
 
-        case STMT_CLEAR:
+        case STMT_CLEAR: {
+            int n;                      /* (sizes for DOS's memory: only looked at) */
+            if (s->port_stmt.port) EVAL_CHECK(eval_int_of(env, s->port_stmt.port, &n));
+            if (s->port_stmt.a) EVAL_CHECK(eval_int_of(env, s->port_stmt.a, &n));
+            if (s->port_stmt.b) {
+                EVAL_CHECK(eval_int_of(env, s->port_stmt.b, &n));
+                EVAL_CHECK(eval_clear_stack(n));
+            }
             if (env != program_global_env) return ERR_ILLEGAL_FUNCTION_CALL;    /* (in a procedure) */
             env_zero(env);
             for (int i = 0; i < proc_count; i++) env_zero(proc_table[i].static_env);
@@ -5381,6 +5413,7 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             on_error_label_idx = -1;
             on_error_active = 0;
             return ERR_NONE;
+        }
 
         case STMT_KILL:         return exec_kill(env, s);
         case STMT_NAME:         return exec_name(env, s);
@@ -6165,12 +6198,14 @@ error_t eval_program(env_t *env, stmt_t *program) {
  * program going on.  Open files, memory, the screen and RND's sequence stay;
  * everything else goes but what COMMON passes on, by position: names may
  * differ, the types may not (Type mismatch), either list may be the longer.
+ * A record's type is its size alone: its bytes go over, whatever the fields.
+ * A named block, COMMON /name/, is for programs linked together: not passed.
  * An array goes with its bounds; a DIM of constant bounds of it in the next
  * program is only a declaration if it was made so here too. */
 /* RUN, alone or with a file or a line, is a restart too (probed): the screen
  * and memory stay; files close; the variables, DEF SEG, WIDTH, traps and
  * RND's sequence start again, and COMMON passes nothing. */
-typedef struct { int is_array, present; val_type_t type; value_t v; sb_array_t a; } carried_t;
+typedef struct { int is_array, present; val_type_t type; int fixlen; value_t v; sb_array_t a; } carried_t;
 static carried_t *carried;
 static int ncarried, capcarried;
 enum { START_FRESH, START_RUN, START_CHAIN };
@@ -6189,18 +6224,27 @@ static int file_there(const char *p) {
 
 error_t eval_chain_check(const value_t *file) {
     size_t n;
+    char *path, *last;
+    int found = 0;
     if (file->type != VAL_STRING) return ERR_TYPE_MISMATCH;
     n = (size_t)file->sval->len;
     if (n == 0 || n > sizeof chain_path - 5) return ERR_FILE_NOT_FOUND;
-    memcpy(chain_path, file->sval->data, n);
-    chain_path[n] = '\0';
-    if (!strchr(chain_path, '.')) strcpy(chain_path + n, ".BAS");
-    if (!file_there(chain_path)) {      /* (DOS's names, any case: ours often lower) */
-        for (char *c = chain_path; *c; c++) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c + 32);
-        if (!file_there(chain_path)) return ERR_FILE_NOT_FOUND;
+    path = fileio_path(file->sval->data, (int)n);
+    if (!path) return ERR_OUT_OF_MEMORY;
+    /* as it is written, its extension in either case; then DOS's names,
+     * any case: the file's lower, or all of the path */
+    for (int how = 0; how < 4 && !found; how++) {
+        strcpy(chain_path, path);
+        last = strrchr(chain_path, '/');
+        last = last ? last + 1 : chain_path;
+        if (!strchr(last, '.')) strcat(last, how == 1 ? ".bas" : ".BAS");
+        if (how >= 2)
+            for (char *c = how == 2 ? last : chain_path; *c; c++) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c + 32);
+        found = file_there(chain_path);
     }
+    free(path);
     ncarried = 0;
-    return ERR_NONE;
+    return found ? ERR_NONE : ERR_FILE_NOT_FOUND;
 }
 
 static carried_t *carry_slot(void) {
@@ -6212,8 +6256,9 @@ static carried_t *carry_slot(void) {
     return &carried[ncarried++];
 }
 
-void eval_carry_value(const value_t *v) {
+void eval_carry_value(const value_t *v, int fixlen) {
     carried_t *c = carry_slot();
+    c->fixlen = fixlen;
     c->type = v->type;
     c->present = 1;
     c->v = val_copy(v);
@@ -6224,23 +6269,61 @@ void eval_carry_array(const char *name, val_type_t type) {
     c->is_array = 1;
     c->type = type;
     c->present = array_steal(name, &c->a);
+    if (c->present) c->type = c->a.elem_type;
 }
 
 /* the COMMONs of this program at its top, in the text's order, carried */
 static void carry_take(env_t *env, stmt_t *program) {
     for (stmt_t *s = program; s; s = s->next) {
-        if (s->type != STMT_COMMON) continue;
+        if (s->type != STMT_COMMON || s->common.named) continue;
         for (int i = 0; i < s->common.n; i++) {
             const char *name = s->common.names[i];
-            if (s->common.is_array[i]) {
-                sb_array_t *a = array_find(name);
-                eval_carry_array(name, a ? a->elem_type : VAL_SINGLE);
-            } else {
+            if (s->common.is_array[i])
+                eval_carry_array(name, VAL_SINGLE);
+            else {
                 value_t *v = env_get(env, name);
-                if (v) eval_carry_value(v);
+                if (v) eval_carry_value(v, env_fixlen(env, name));
             }
         }
     }
+}
+
+static int record_size(const value_t *v) { return pc_field_at(v->rval, v->rval->nfields); }
+
+/* a carried record's bytes into the record at to, as long (a TYPE's size
+ * is what QBasic compares) */
+static error_t carry_record(value_t *to, value_t *from) {
+    if (to->type != VAL_RECORD || record_size(to) != record_size(from)) return ERR_TYPE_MISMATCH;
+    return eval_record_lset(to->rval, from->rval);
+}
+
+/* the array c the next program's name(): of the type its COMMON or DIM
+ * gives it, its records made this program's TYPE */
+static error_t carry_array(const char *name, const common_as_t *as, carried_t *c) {
+    sb_array_t *here = array_find(name);
+    val_type_t t = here ? here->elem_type : as->type >= 0 ? (val_type_t)as->type : resolve_var_type(name);
+    int fixlen = here ? here->fixlen : as->fixlen, ti = -1;
+    if (t != c->a.elem_type || fixlen != c->a.fixlen) return ERR_TYPE_MISMATCH;
+    if (t == VAL_RECORD) {
+        if (here) ti = here->total ? here->data[0].rval->type_idx : -1;
+        else ti = find_type_def(as->rec);
+        if (ti < 0) return ERR_UNDEFINED_TYPE;
+    }
+    if (here && !c->a.fixed) return ERR_DUPLICATE_DIM;
+    if (ti >= 0) {
+        for (int i = 0; i < c->a.total; i++) {
+            value_t v;
+            error_t err;
+            v.type = VAL_RECORD;
+            v.rval = eval_record_make(type_defs[ti].shape);
+            err = STRING_CHECK();
+            if (err == ERR_NONE) err = carry_record(&v, &c->a.data[i]);
+            if (err != ERR_NONE) { val_clear(&v); return err; }
+            val_clear(&c->a.data[i]);
+            c->a.data[i] = v;
+        }
+    }
+    return array_give(name, &c->a);
 }
 
 /* and the next program's COMMONs given them, before it runs */
@@ -6248,21 +6331,18 @@ static error_t carry_give(env_t *env, stmt_t *program) {
     int k = 0;
     error_t err = ERR_NONE;
     for (stmt_t *s = program; s && err == ERR_NONE; s = s->next) {
-        if (s->type != STMT_COMMON) continue;
+        if (s->type != STMT_COMMON || s->common.named) continue;
         for (int i = 0; i < s->common.n && k < ncarried && err == ERR_NONE; i++, k++) {
             carried_t *c = &carried[k];
             const char *name = s->common.names[i];
             if (c->is_array != s->common.is_array[i]) { err = ERR_TYPE_MISMATCH; break; }
             if (c->is_array) {
-                sb_array_t *here = array_find(name);
-                if (!c->present) continue;
-                if (here && here->elem_type != c->a.elem_type) { err = ERR_TYPE_MISMATCH; break; }
-                if (here && !c->a.fixed) { err = ERR_DUPLICATE_DIM; break; }
-                err = array_give(name, &c->a);
+                if (c->present) err = carry_array(name, &s->common.as[i], c);
             } else {
                 value_t *v = env_get(env, name);
                 if (!v) { err = ERR_OUT_OF_MEMORY; break; }
-                if (v->type != c->type) { err = ERR_TYPE_MISMATCH; break; }
+                if (v->type != c->type || env_fixlen(env, name) != c->fixlen) { err = ERR_TYPE_MISMATCH; break; }
+                if (v->type == VAL_RECORD) { err = carry_record(v, &c->v); continue; }
                 val_clear(v);
                 *v = c->v;
                 c->present = 0;
@@ -6320,6 +6400,9 @@ void eval_reset(void) {
         pc_def_seg_home();
         console_width = 80;
         lprint_width = 80;
+        view_top = 1;                   /* (VIEW PRINT's rows; the cursor stays where it is) */
+        view_bottom = scr_rows - 1;
+        scr_region(0);
     }
     if (restart_kind == START_FRESH) sb_term_init();
     deftype_init();
@@ -6372,13 +6455,9 @@ again:                                  /* (RUN: all of it again, the variables 
     deftype_init();             /* (the scan's DEFtypes were for its static DIMs: the run makes its own) */
     if (result != ERR_NONE)
         goto cleanup;
-    if (restart_kind == START_CHAIN) {
-        restart_kind = START_FRESH;
-        result = carry_give(env, program);
-        if (result != ERR_NONE) goto cleanup;
-    }
-    restart_kind = START_FRESH;
     result = declare_vars(env, program, 0);
+    if (result == ERR_NONE && restart_kind == START_CHAIN) result = carry_give(env, program);
+    restart_kind = START_FRESH;
     if (result != ERR_NONE) goto cleanup;
 
     main_code = lower_stmts(program, &result);

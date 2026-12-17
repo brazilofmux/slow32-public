@@ -69,6 +69,8 @@ void array_clear(void);
 void array_mark_fixed(const char *name);
 /* an ERASE took name away and nothing has made it since */
 int array_gone(const char *name);
+/* a COMMON array no DIM has made yet: as if erased */
+void array_none_yet(const char *name);
 /* name, gone with nothing left behind (SPLIT makes it again, whatever it was) */
 void array_remove(const char *name);
 /* name is there, and a static DIM of it only declares it */

@@ -396,6 +396,28 @@ With no value given, it is 0 or an empty string.
 `Function not defined`.  `FN M` is `FNM`.  One may be used before the line
 that defines it; in its own body it may not (QBasic, s32-bc).
 
+## Memory, ports, CHAIN and RUN
+
+An address is a segment, `DEF SEG`'s, and an offset; each, and a port, is
+from -65536 to 65535, 16 bits of it, and error 6 past that.  `POKE` and `OUT`
+take an `INTEGER` and put its low byte.  What is there (src/machine.c): the
+640K of a PC, which keep what is put in them; the program's own variables,
+where `VARSEG` and `VARPTR` say; some of the BIOS's data; the text screen's
+pages at B800, 4096 bytes each (2048 in 40 columns), and `SCREEN 13`'s
+pixels at A000; the VGA's color and status ports.  Anything else reads 0, a
+port 255.  `FRE` and `SETMEM` give a PC's numbers, and `CLEAR`'s sizes are
+only checked.
+
+`CHAIN` gives the next program `COMMON`'s variables by position.  Their types
+are compared: a `STRING * n`'s n too, and a record's size, whatever its
+fields, its bytes going over.  The first list may be the longer or the
+second.  `COMMON /name/` is for programs linked together, and `CHAIN` does not
+pass it.  An array that only `COMMON` names is error 9 until a `DIM`.  The
+file is looked for as it is written, `.BAS` added to a name with no
+extension, then in small letters.  Open files, memory, the screen and `RND`'s
+sequence stay; `RUN` closes the files and starts `RND`, `DEF SEG`, `WIDTH`
+and `VIEW PRINT` again too.
+
 ## Extensions
 
 Beyond QBasic, kept on purpose:

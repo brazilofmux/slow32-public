@@ -40,6 +40,7 @@
 #include "graphics.h"
 #include "eval.h"
 #include "builtin.h"
+#include "fileio.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,6 +55,8 @@
 #define FAR_FIRST 0x500L        /* arrays: down from the variables, past the BIOS's */
 static unsigned char *conv;     /* (made at the first POKE: a PEEK before it reads 0) */
 int def_seg = HOME_SEG;         /* DEF SEG's segment */
+#define FAR_HEAP 160000L
+static long far_heap = FAR_HEAP;        /* (SETMEM) */
 
 void pc_def_seg_home(void) { def_seg = HOME_SEG; }
 
@@ -66,8 +69,21 @@ static long linear(int off) {
     return ((((long)def_seg & 0xFFFF) << 4) + ((long)off & 0xFFFF)) & 0xFFFFF;
 }
 
-static error_t check_offset(int off) {
-    return off >= -32768 && off <= 65535 ? ERR_NONE : ERR_OVERFLOW;
+/* QBasic's range for a segment, an offset and a port (probed): 16 bits of
+ * what is from -65536 to 65535; past it, Overflow */
+static error_t check_address(int a) {
+    return a >= -65536 && a <= 65535 ? ERR_NONE : ERR_OVERFLOW;
+}
+
+/* a value put in a byte, or a mask: an INTEGER, its low byte what goes */
+static error_t check_byte(int v) {
+    return v >= -32768 && v <= 32767 ? ERR_NONE : ERR_OVERFLOW;
+}
+
+error_t pc_def_seg(int seg) {
+    EVAL_CHECK(check_address(seg));
+    def_seg = seg;
+    return ERR_NONE;
 }
 
 /* the clock's ticks since midnight, 18.2 a second, as the BIOS counts */
@@ -91,10 +107,15 @@ static int video_mode(void) {
 
 static int bios_byte(int k) {
     switch (k) {
-        case 0x17: return bios_kept[0x17];          /* the shift flags: none held */
+        case 0x10: return 0x20;                     /* a color adapter, 80 columns */
+        case 0x13: return 640 & 0xFF;               /* kilobytes of memory */
+        case 0x14: return 640 >> 8;
         case 0x49: return video_mode();
         case 0x4A: return eval_text_cols() & 0xFF;
         case 0x4B: return eval_text_cols() >> 8;
+        case 0x63: return 0xD4;                     /* the CRT controller's port, 3D4 */
+        case 0x64: return 0x03;
+        case 0x85: return 16 * 25 / eval_text_rows();   /* a character's height */
         case 0x84: return eval_text_rows() - 1;
         case 0x6C: case 0x6D: case 0x6E: case 0x6F:
             return (int)(bios_ticks() >> (8 * (k - 0x6C)) & 0xFF);
@@ -109,12 +130,13 @@ static int linear_peek(long a) {
     if (a < CONVENTIONAL) return conv ? conv[a] : 0;
     if (a >= 0xA0000 && a < 0xB0000) { v = sb_gfx_fb_get((int)(a - 0xA0000)); return v < 0 ? 0 : v; }
     if (a >= 0xB8000 && a < 0xC0000) return eval_text_byte((int)(a - 0xB8000), -1);
+    if (a == 0xFFFFE) return 0xFC;              /* (the BIOS's word for an AT) */
     return 0;
 }
 
 error_t pc_peek(int off, int *out) {
     long a;
-    EVAL_CHECK(check_offset(off));
+    EVAL_CHECK(check_address(off));
     *out = linear_peek(linear(off));
     return ERR_NONE;
 }
@@ -133,7 +155,8 @@ static error_t linear_poke(long a, int v) {
 
 error_t pc_poke(int off, int v) {
     long a;
-    EVAL_CHECK(check_offset(off));
+    EVAL_CHECK(check_address(off));
+    EVAL_CHECK(check_byte(v));
     a = linear(off);
     return linear_poke(a, v & 0xFF);
 }
@@ -161,18 +184,8 @@ static int status_3da(void) {
     return (in_retrace ? 8 : 0) | (in_retrace ? 1 : toggle);
 }
 
-/* QBasic's ranges (probed): a port from -65536 to 65535, a value or a
- * mask an INTEGER (its low byte is what goes out); past them, Overflow */
-static error_t check_port(int port) {
-    return port >= -65536 && port <= 65535 ? ERR_NONE : ERR_OVERFLOW;
-}
-
-static error_t check_byte(int v) {
-    return v >= -32768 && v <= 32767 ? ERR_NONE : ERR_OVERFLOW;
-}
-
 error_t pc_inp(int port, int *out) {
-    EVAL_CHECK(check_port(port));
+    EVAL_CHECK(check_address(port));
     port &= 0xFFFF;
     switch (port) {
         case 0x3C9:
@@ -186,7 +199,7 @@ error_t pc_inp(int port, int *out) {
 }
 
 error_t pc_out(int port, int v) {
-    EVAL_CHECK(check_port(port));
+    EVAL_CHECK(check_address(port));
     EVAL_CHECK(check_byte(v));
     v &= 0xFF;
     switch (port & 0xFFFF) {
@@ -210,7 +223,7 @@ error_t pc_out(int port, int v) {
  * other port's value never changes here, so it is looked at once */
 error_t pc_wait(int port, int and_mask, int xor_mask) {
     int v;
-    EVAL_CHECK(check_port(port));
+    EVAL_CHECK(check_address(port));
     EVAL_CHECK(check_byte(and_mask));
     EVAL_CHECK(check_byte(xor_mask));
     and_mask &= 0xFF;
@@ -235,7 +248,18 @@ void pc_reset(void) {
     if (conv) memset(conv, 0, CONVENTIONAL);
     dac_windex = dac_rindex = dac_wcomp = dac_rcomp = 0;
     def_seg = HOME_SEG;
+    far_heap = FAR_HEAP;
     pc_forget(NULL, NULL);
+}
+
+/* SETMEM(n): the far heap's bytes made n more or fewer, 16 at a time and
+ * never more than there were, and how many they then are; FRE(-1) tells
+ * them too.  Nothing here is kept in it: the numbers are a PC's. */
+int pc_setmem(int change) {
+    long n = far_heap + (change < 0 ? -(((long)-(change + 1) + 16) & ~15L) : (change + 15L) & ~15L);
+    if (change > FAR_HEAP || n > FAR_HEAP) n = FAR_HEAP;
+    if (change < -FAR_HEAP || n < 0) n = 0;
+    return (int)(far_heap = n);
 }
 
 /* --- the program's own storage --------------------------------------- */
@@ -653,14 +677,22 @@ int pc_var_number(int code, int off, long *out) {
  * bits); BLOAD with no offset goes back where BSAVE took it from, DEF SEG
  * as it was.  What is not such a file is Bad file mode -- and so is one
  * shorter than it says, its bytes loaded first (QBasic, probed). */
+/* file, as OPEN takes a name (DOS's separators) */
+static FILE *open_path(const char *file, const char *mode) {
+    char *p = fileio_path(file, (int)strlen(file));
+    FILE *fp = p ? fopen(p, mode) : NULL;
+    free(p);
+    return fp;
+}
+
 error_t pc_bsave(const char *file, int offset, int length) {
     unsigned char h[7];
     long a;
     FILE *fp;
-    EVAL_CHECK(check_offset(offset));
-    EVAL_CHECK(check_offset(length));
+    EVAL_CHECK(check_address(offset));
+    EVAL_CHECK(check_address(length));
     if (!*file) return ERR_BAD_FILE_NUMBER;
-    if (!(fp = fopen(file, "wb"))) return ERR_PATH_NOT_FOUND;
+    if (!(fp = open_path(file, "wb"))) return ERR_PATH_NOT_FOUND;
     length &= 0xFFFF;
     h[0] = 0xFD;
     h[1] = (unsigned char)def_seg; h[2] = (unsigned char)(def_seg >> 8);
@@ -679,9 +711,9 @@ error_t pc_bload(const char *file, int has_offset, int offset) {
     int c;
     FILE *fp;
     error_t e = ERR_NONE;
-    if (has_offset) EVAL_CHECK(check_offset(offset));
+    if (has_offset) EVAL_CHECK(check_address(offset));
     if (!*file) return ERR_BAD_FILE_NUMBER;
-    if (!(fp = fopen(file, "rb"))) return ERR_FILE_NOT_FOUND;
+    if (!(fp = open_path(file, "rb"))) return ERR_FILE_NOT_FOUND;
     if (fread(h, 1, 7, fp) != 7 || h[0] != 0xFD) { fclose(fp); return ERR_BAD_FILE_MODE; }
     n = h[5] | (long)h[6] << 8;
     a = has_offset ? linear(offset)

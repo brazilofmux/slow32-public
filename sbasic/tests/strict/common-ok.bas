@@ -1,0 +1,5 @@
+COMMON /blk/ a, b()
+COMMON SHARED c, d AS INTEGER
+COMMON e
+PRINT a; c; d; e
+SYSTEM

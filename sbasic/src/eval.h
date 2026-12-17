@@ -105,7 +105,7 @@ void elem_from_bytes(value_t *v, val_type_t t, const unsigned char *b);
  * value or array; then the next program runs as this one's successor
  * (eval_program_with goes on to it, or for compiled code eval_chain_run). */
 error_t eval_chain_check(const value_t *file);
-void eval_carry_value(const value_t *v);
+void eval_carry_value(const value_t *v, int fixlen);
 void eval_carry_array(const char *name, val_type_t type);
 /* the parser, kept out of programs that never CHAIN: what the chained
  * program's text comes through (chain.c) */
@@ -140,6 +140,8 @@ error_t eval_addr_result(const char *fn, int seg, int off, value_t *out);
 /* BSAVE file$, offset, length and BLOAD file$[, offset]'s values made
  * what they are; args as written (a string, then numbers) -- compiled
  * code's too */
+error_t eval_shell(const value_t *cmd);
+error_t eval_clear_stack(int n);
 error_t eval_bsave(const value_t *file, const value_t *offset, const value_t *length);
 error_t eval_bload(const value_t *file, const value_t *offset);
 /* for compiled code (s32-bc): DIM/REDIM, an array read as an expression
