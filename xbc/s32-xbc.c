@@ -3174,6 +3174,7 @@ int main(int argc, char **argv) {
     fprintf(out, "int main(int argc, char **argv) {\n");
     fprintf(out, "    (void)argc; (void)argv;\n");
     fprintf(out, "    clip_init();\n");
+    fprintf(out, "    clip_set_main_args(argc - 1);\n");
     {
         char label[64];
         int k;

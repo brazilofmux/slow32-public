@@ -463,7 +463,8 @@ def basic_others(d, cls, attrs, inp, out):
 
 def xbase_text(raw, interp):
     """What an xBase program wrote, as the book shows it: the
-    interpreter's banner, its prompts for DO and QUIT, the blank line
+    interpreter's banner, its prompts for DO and QUIT (and bare prompts
+    before QUIT's), the blank line
     the first ? starts with and trailing newlines taken off."""
     t = raw.replace('\r\n', '\n')
     t = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', t)
@@ -471,8 +472,8 @@ def xbase_text(raw, interp):
         t = t.split('\n', 3)[3] if t.count('\n') >= 3 else ''
         if t.startswith('. . '):
             t = t[4:]
-        if t.endswith('. '):
-            t = t[:-2]
+        while t.endswith('. '):   # QUIT's prompt, and one an answer's newline left
+            t = t[:-2].rstrip('\n')
     t = t.rstrip('\n')
     return t[1:] if t.startswith('\n') else t
 

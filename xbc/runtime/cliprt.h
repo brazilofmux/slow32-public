@@ -11,6 +11,7 @@
 #include "codepage.h"   /* cp_literal: literals past ASCII (s32-xbc) */
 
 void clip_init(void);
+void clip_set_main_args(int n);   /* PCOUNT() of the main program: argc - 1 */
 void clip_fini(void);
 void clip_let(const char *name, const char *expr);
 int  clip_truth(const char *expr);

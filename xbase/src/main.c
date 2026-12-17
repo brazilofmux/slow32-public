@@ -9,6 +9,8 @@
 
 static dbf_t current_db;
 
+int clip_errorlevel(void);   /* clipfn.c: ERRORLEVEL()'s, the exit status */
+
 int main(void) {
     char line[256];
 
@@ -42,5 +44,5 @@ int main(void) {
     cmd_close_all();
     screen_shutdown();
 
-    return 0;
+    return clip_errorlevel();   /* ERRORLEVEL(n), as a compiled program exits */
 }

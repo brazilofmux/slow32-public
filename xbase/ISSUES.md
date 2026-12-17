@@ -1105,7 +1105,9 @@ interpreter or a compiled program wrote was one dBASE III would not
 open, while the NDX fuzz, which has dBASE write its own tables, stayed
 green.  The year is written as dBASE writes it; LUPDATE() already read
 a year below 80 as 20xx.  The ledger's eight tables differ from before
-in that byte alone.  Test: test_dbf_lupdate.
+in that byte alone.  Test: test_dbf_lupdate.  Compiled programs write two digits
+too (the user's ruling, 2026-12-17), though Harbour, and probably
+Clipper, write year - 1900: two digits is the value every reader takes.
 
 ### Talk: our own messages under Clipper's display, four of them under dBASE's — RESOLVED 2026-12-17
 
@@ -1149,3 +1151,13 @@ test_dbcreate_case.
 ! <command> is RUN's other spelling in dBASE III and in Clipper's
 std.ch.  It runs nothing on SLOW-32, as RUN does.  Tests: test_bang_run,
 xbc/tests/talk.prg.
+
+### PCOUNT() of a compiled main program was 0; the interpreter's exit status was always 0 — RESOLVED 2026-12-17
+
+A compiled program run with words after its name gave them to its main
+program's PARAMETERS, and PCOUNT() said 0: the count came from a
+procedure's frame, and the main program has none.  It is the number of
+words now.  The interpreter ended with status 0 whatever ERRORLEVEL(n)
+had set; it ends with ERRORLEVEL()'s, as a compiled program does.
+Tests: xbc/tests/mainargs.prg (run with arguments by run-tests.sh), and
+test_exit_status in tests/run-tests.sh.

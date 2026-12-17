@@ -98,8 +98,11 @@ static const char *clip_procname(int level, int *line) {
     }
 }
 
+static int clip_main_nargs;   /* the command line's words, the main program's parameters */
+void clip_set_main_args(int n) { clip_main_nargs = n; }
+
 static int clip_pcount(void) {
-    return clip_scope_top ? clip_scope_top->nargs : 0;
+    return clip_scope_top ? clip_scope_top->nargs : clip_main_nargs;
 }
 
 static void name_upper(char *dst, const char *src, int n) {

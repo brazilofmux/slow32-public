@@ -201,6 +201,16 @@ else
 fi
 rm -rf "$d3dir"
 
+# The interpreter's exit status is ERRORLEVEL()'s (it was always 0)
+TOTAL=$((TOTAL + 1))
+rc=0
+printf 'x = ERRORLEVEL(5)\nQUIT\n' | "$EMU" $EMU_ARGS "$DBASE" >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 5 ]; then
+    echo "  PASS: test_exit_status"; PASS=$((PASS + 1))
+else
+    echo "  FAIL: test_exit_status (status $rc)"; FAIL=$((FAIL + 1))
+fi
+
 # Final cleanup
 rm -f "$BASDIR"/tests/*.DBF "$BASDIR"/tests/*.DBT "$BASDIR"/tests/*.FRM "$BASDIR"/tests/*.LBL "$BASDIR"/tests/*.NDX \
     "$BASDIR"/tests/testfile.txt "$BASDIR"/tests/PRN.TXT "$BASDIR"/tests/ALT*.TXT "$BASDIR"/tests/RESULT*.TXT

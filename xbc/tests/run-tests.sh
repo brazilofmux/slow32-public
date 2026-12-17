@@ -73,6 +73,19 @@ else
     echo "  FAIL errquit (does not compile)"; fail=1
 fi
 
+# The main program's arguments: PCOUNT() counts them, and ERRORLEVEL(4)
+# is the exit status
+echo "=== mainargs ==="
+rm -f "$CLIP_DIR/out/mainargs.s32x"
+if bash "$CLIP_DIR/compile-prg.sh" "$CLIP_DIR/tests/mainargs.prg" "$CLIP_DIR/out/mainargs.s32x" >/dev/null; then
+    rc=0
+    got=$(cd "$CLIP_DIR/out" && "$EMU" -q "$CLIP_DIR/out/mainargs.s32x" one two </dev/null 2>&1) || rc=$?
+    want=$(printf '\n         2 one two NIL')
+    if [ "$got" = "$want" ] && [ "$rc" -eq 4 ]; then echo "  OK  mainargs"; else echo "  FAIL mainargs (status $rc: $got)"; fail=1; fi
+else
+    echo "  FAIL mainargs (does not compile)"; fail=1
+fi
+
 echo "=== host emission (LOCAL vs PRIVATE) ==="
 bash "$CLIP_DIR/tests/run-host-local.sh" || fail=1
 
