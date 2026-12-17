@@ -113,6 +113,8 @@ no expected output.
 
 - [PLAN.md](PLAN.md) -- design, stages 1-7, statement lists.
 - [demos/bounce.bas](demos/bounce.bas) -- the graphics demo.
+- [demos/chart.bas](demos/chart.bas) -- a bar chart, its labels drawn with
+  `PRINT`; any key ends it.
 - [docs/plans/1987-desk.md](../docs/plans/1987-desk.md) -- why the
   graphics statements exist.
 - [pitstop/llvm_ast_stmt_free_o1_miscompile.md](../pitstop/llvm_ast_stmt_free_o1_miscompile.md)

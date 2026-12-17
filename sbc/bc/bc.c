@@ -4653,18 +4653,13 @@ static void bc_stmt(stmt_t *s) {
     }
     case STMT_WIDTH: {
         /* (WIDTH , rows: the columns left out, and kept) */
-        int w = s->width_stmt.columns ? coerce(expr(s->width_stmt.columns), VAL_LONG).lo : -1, cb;
-        int r = s->width_stmt.rows ? handle_of(s->width_stmt.rows) : -1;
-        if (s->width_stmt.columns) {
-            cb = h_ncarg;
-            carg(w, 0);
-            call_end(cb, 1, "bcrt_width", NULL);
-        }
-        if (s->width_stmt.rows) {       /* (its rows: the text screen's, eval_width_rows) */
-            cb = h_ncarg;
-            carg(r, 0);
-            call_end(cb, 1, "bcrt_width_rows", NULL);
-        }
+        int w = s->width_stmt.columns ? coerce(expr(s->width_stmt.columns), VAL_LONG).lo : iconst(0);
+        int r = s->width_stmt.rows ? handle_of(s->width_stmt.rows) : iconst(0), cb = h_ncarg;
+        carg(iconst(s->width_stmt.columns != NULL), 0);
+        carg(w, 0);
+        carg(iconst(s->width_stmt.rows != NULL), 0);
+        carg(r, 0);
+        call_end(cb, 4, "bcrt_width", NULL);
         break;
     }
     case STMT_VIEW_PRINT: {     /* VIEW PRINT [top TO bottom] (eval_view_print) */

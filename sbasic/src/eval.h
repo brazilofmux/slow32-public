@@ -182,7 +182,7 @@ void eval_color(int fg, int bg, int has_fg, int has_bg);
 error_t eval_line_input(const char *prompt, int same_line, value_t *out);
 void eval_write_value(const value_t *v);
 error_t eval_sleep(const value_t *v);
-error_t eval_width(int w);
+error_t eval_width(int has_w, int w, int has_rows, int rows);
 error_t eval_mid_set(const sb_string_t *old, int start, int slen, int maxlen,
                      const value_t *rep, value_t *out);
 /* PRINT USING (using.c): begin with the format, put each value, end.
@@ -238,7 +238,6 @@ error_t eval_line_style(const value_t *v);
 error_t eval_cls_mode(int mode);
 error_t eval_screen_at(int row, int col, int attr, value_t *out);
 error_t eval_view_print(int has, int top, int bottom);
-error_t eval_width_rows(int rows);
 int eval_text_byte(int k, int v);
 int eval_text_cols(void);
 int eval_text_rows(void);

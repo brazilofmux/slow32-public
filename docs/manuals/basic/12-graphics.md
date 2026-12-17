@@ -18,9 +18,9 @@ drew with `POINT`, as this chapter's examples do.  Where there is no tube,
 as on QEMU or with the emulator's `--deny tube`, `SCREEN` says once that
 graphics are unavailable, and the drawing statements do nothing.
 
-**Text is not part of the picture.**  In QBasic, `PRINT` in a graphics mode
-draws its characters in the picture.  Here they go to standard output, as
-in text mode.
+Text that is printed is drawn in the picture (section \ref{graphics-text}), and
+also goes to standard output, as in text mode.  So `INPUT`, whose answer is
+typed at the terminal, shows its question in both places.
 
 ## The modes: SCREEN {#screen-modes}
 
@@ -113,6 +113,50 @@ hues, from blue by way of red and green, at three brightnesses.
 
 Only the low byte of a color counts, and one past the mode's last is the
 last.
+
+## Text in the picture {#graphics-text}
+
+`PRINT`, `WRITE` and what `INPUT` echoes draw characters, 8 pixels wide, at
+the cursor, which `LOCATE` moves as in text mode (section \ref{screen-modes}
+has the rows and columns).  The characters are in the foreground color,
+each on a block of color 0 that covers what was there.
+
+| mode | height in pixels |
+|---|---|
+| 1, 2, 7, 8, 13 | 8 |
+| 9 | 14, or 8 after `WIDTH 80, 43` |
+| 11, 12 | 16, or 8 after `WIDTH 80, 60` |
+
+A new line at the bottom of the text scrolls the rows of `VIEW PRINT`, and
+the picture in them.  A semicolon at the end of the last `PRINT` avoids it.
+Text is not bound by `VIEW` and `WINDOW`, and does not move the last point.
+
+```{.basic .run}
+SCREEN 12
+COLOR 14
+LOCATE 3, 5: PRINT "Sales"
+LINE (28, 30)-(76, 49), 4, B            ' a box round it
+a$ = CHR$(SCREEN(3, 5)): a = POINT(33, 34): b = POINT(28, 40)
+SCREEN 0
+PRINT a$; a; b
+```
+
+```{.output}
+Sales
+S 14  4 
+```
+
+The first line of the output is the text itself, on its way to standard
+output.
+
+`SCREEN(row, column)` finds which character the pixels of a place are, a
+space if they are none.  It sees the shape alone, so a solid block reads
+as 219; and `SCREEN(row, column, 1)` is 0.
+
+`WIDTH` changes the mode when the mode does not have the size it asks for.
+`WIDTH 80` in modes 1 and 7 goes to 2 and 8, and `WIDTH 40` in 2 to 1 and in 8
+and 9 to 7.  A number of rows that only text has goes back to text, such as
+`WIDTH , 43` in any mode but 9.
 
 ## LINE {#line}
 
@@ -539,8 +583,7 @@ still playing
 
 ## Differences from QBasic {#graphics-differences}
 
-- Text printed in a graphics mode goes to standard output and is not drawn
-  in the picture.  `POINT` does not see it, and `GET` does not copy it.
+- Text printed in a graphics mode also goes to standard output.
 - `SCREEN 10`, the monochrome mode, is refused.  QBasic takes it on a VGA.
 - `BEEP`, `SOUND` and `PLAY` are silent.
 - While a `WINDOW` is in force, `POINT(2)` and `POINT(3)` follow the pen of

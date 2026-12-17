@@ -54,6 +54,16 @@ int sb_gfx_tile_row(void);
 void sb_gfx_line_style(int mask);
 void sb_gfx_cls(int whole);             /* VIEW's viewport, or all of it */
 void sb_gfx_clear_rows(int y1, int y2);
+
+/* text in the picture, where the screen has rows rows of it: n characters
+ * from a row and a column, both from 0, in the foreground on 0; rows top to
+ * bottom (from 0) moved up one, the last blank; the character a cell's
+ * pixels are (blank for none).  Each does nothing in text */
+extern int sb_gfx_on;                   /* the mode open, 0 for none */
+void sb_gfx_text(int row, int col, const char *s, int n, int rows);
+void sb_gfx_text_scroll(int top, int bottom, int rows);
+void sb_gfx_text_clear(int top, int bottom, int rows);
+int sb_gfx_text_at(int row, int col, int rows);
 int sb_gfx_viewed(void);                /* a VIEW is in force */
 
 /* SCREEN's pages: how many mode has (0: no such mode), the one drawn on,

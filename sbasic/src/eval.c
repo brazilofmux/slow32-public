@@ -1551,6 +1551,7 @@ static void scr_newline(void) {
         for (int r = view_top; r < view_bottom; r++) scr_map[r - 1] = scr_map[r];
         scr_map[view_bottom - 1] = first;
     }
+    if (sb_gfx_on) sb_gfx_text_scroll(view_top - 1, view_bottom - 1, scr_rows);
     scr_clear_rows(view_bottom, view_bottom);
     print_row = view_bottom;
 }
@@ -1618,6 +1619,7 @@ static __attribute__((noinline)) void screen_putc(char c) {
         if (screen_tty < 0) screen_tty = isatty(1);
         /* (a terminal would obey it, not show it; ESC goes through) */
         SCR_OUT((unsigned char)c < 32 && c != 27 && screen_tty ? ' ' : c);
+        if (sb_gfx_on) sb_gfx_text(print_row - 1, print_col, &c, 1, scr_rows);
         scr_put_at((unsigned char)c, (unsigned char)sb_term_attr());
         print_col++;
     }
@@ -1639,7 +1641,7 @@ static __attribute__((noinline)) void screen_wrap(void) {
  * and no further than the viewport's corners (QBasic, probed) */
 static void screen_move(int c) {
     int cols = eval_text_cols(), in;
-    if (c == 12) { eval_cls_mode(-1); return; }
+    if (c == 12) { eval_cls_mode(sb_gfx_on ? 2 : -1); return; }     /* (in graphics the text's rows) */
     if (print_col >= cols) screen_wrap();
     in = print_row >= view_top && print_row <= view_bottom;
     switch (c) {
@@ -1687,6 +1689,7 @@ static void screen_puts(const char *s) {
             int n = (int)(e - s);
             if (console_width > 0 && n > console_width - print_col) n = console_width - print_col;
             if (!scr_hidden) fwrite(s, 1, (size_t)n, stdout);
+            if (sb_gfx_on) sb_gfx_text(print_row - 1, print_col, s, n, scr_rows);
             scr_put_run(s, n);
             s += n;
         }
@@ -2206,14 +2209,14 @@ error_t eval_cls_mode(int m) {
         /* (a VIEW's viewport alone, the cursor left; else all of it, and 2
          * the text's rows) */
         if (m == 2) {
-            int h = sb_gfx_height() / scr_rows;
-            sb_gfx_clear_rows((view_top - 1) * h, view_bottom * h - 1);
+            sb_gfx_text_clear(view_top - 1, view_bottom - 1, scr_rows);
             scr_clear_rows(view_top, view_bottom);
         } else {
             int whole = m == 0 || !sb_gfx_viewed();
             sb_gfx_cls(whole);
             if (!whole) return ERR_NONE;
             scr_clear_rows(1, scr_rows);
+            key_line_draw();
         }
         print_col = 0;
         print_row = view_top;
@@ -2888,7 +2891,9 @@ error_t eval_screen_at(int row, int col, int attr, value_t *out) {
     int cols = console_width > 0 ? console_width : 80;
     if (row < 1 || row > scr_rows || col < 1 || col > cols || col > SCR_COLS)
         return ERR_ILLEGAL_FUNCTION_CALL;
-    *out = val_integer(attr ? scr_read_at(row - 1, col - 1) : scr_read_ch(row - 1, col - 1));
+    if (sb_gfx_on)                      /* (what the picture shows there; no attribute) */
+        *out = val_integer(attr ? 0 : sb_gfx_text_at(row - 1, col - 1, scr_rows));
+    else *out = val_integer(attr ? scr_read_at(row - 1, col - 1) : scr_read_ch(row - 1, col - 1));
     return ERR_NONE;
 }
 
@@ -2939,11 +2944,11 @@ error_t eval_view_print(int has, int top, int bottom) {
     return ERR_NONE;
 }
 
-/* WIDTH's rows -- for compiled code too: what a VGA's text has -- 25, 43
+/* WIDTH's rows: what a VGA's text has -- 25, 43
  * or 50, and at 480 lines (SCREEN 11, 12) 30 or 60 too (QBasic, probed).
  * Another number than it had: the screen cleared, the viewport all of it
  * but the last row */
-error_t eval_width_rows(int rows) {
+static error_t width_rows(int rows) {
     int m = sb_gfx_mode();
     if (rows != 25 && rows != 43 && rows != 50 &&
         !((rows == 30 || rows == 60) && (m == 11 || m == 12)))
@@ -4190,7 +4195,7 @@ error_t eval_key_define(int n, const value_t *s) {
 static void key_line_draw(void) {
     int cols = eval_text_cols(), n = cols / 8 < 10 ? cols / 8 : 10, col = 0, p;
     unsigned char at[80], ch[80], a = (unsigned char)sb_term_attr();
-    if (!key_line_on || sb_gfx_mode()) return;
+    if (!key_line_on) return;
     memset(ch, ' ', sizeof ch);
     memset(at, a, sizeof at);
     for (int k = 1; k <= n; k++) {
@@ -4207,7 +4212,10 @@ static void key_line_draw(void) {
     memcpy(scr_ch[p], ch, (size_t)col);
     memcpy(scr_at[p], at, (size_t)col);
     scr_len[p] = (short)col;
-    if (!scr_hidden) {
+    if (sb_gfx_on) {                    /* (in the picture, plain) */
+        sb_gfx_text_clear(scr_rows - 1, scr_rows - 1, scr_rows);
+        sb_gfx_text(scr_rows - 1, 0, (const char *)ch, col, scr_rows);
+    } else if (!scr_hidden) {
         sb_term_row(scr_rows, ch, at, col);
         sb_term_locate(eval_cursor_row(), eval_cursor_col());
     }
@@ -4215,7 +4223,10 @@ static void key_line_draw(void) {
 
 static void key_line_set(int on) {
     if (key_line_on && !on) {
-        scr_erase(scr_rows, scr_rows);
+        if (sb_gfx_on) {
+            sb_gfx_text_clear(scr_rows - 1, scr_rows - 1, scr_rows);
+            scr_clear_rows(scr_rows, scr_rows);
+        } else scr_erase(scr_rows, scr_rows);
         scr_locate_term(eval_cursor_row(), eval_cursor_col());
     }
     if (key_line_on == on) return;
@@ -4427,7 +4438,7 @@ error_t eval_sleep(const value_t *v) {
  * makes SCREEN 1 into 2, 7 into 8, and 13 into text (SCREEN 0, 80 columns);
  * 40 makes 2 into 1, and 8 or 9 into 7; 40 in SCREEN 11 or 12 is refused; a
  * mode already that wide is left alone */
-error_t eval_width(int w) {
+static error_t width_cols(int w) {
     extern int console_width;
     int m = sb_gfx_mode(), to = -1;
     if (!INT16_OK(w)) return ERR_OVERFLOW;
@@ -4449,6 +4460,22 @@ error_t eval_width(int w) {
         color_back(a);
     }
     return ERR_NONE;
+}
+
+/* WIDTH w, rows, either left out (its has 0) -- for compiled code too.  In
+ * graphics a text's number of rows that the mode has not -- 43 or 50, but
+ * 9's 43, or at 480 lines 25 -- is a return to text (QBasic, probed) */
+error_t eval_width(int has_w, int w, int has_rows, int rows) {
+    extern int console_width;
+    int m = sb_gfx_mode();
+    if (m && has_rows && (rows == 43 || rows == 50 || (rows == 25 && m > 9 && m < 13)) &&
+        !(m == 9 && rows == 43 && !(has_w && w == 40)) && (!has_w || w == 40 || w == 80)) {
+        EVAL_CHECK(eval_screen(0));
+        if (has_w) console_width = w;
+        return width_rows(rows);
+    }
+    if (has_w) EVAL_CHECK(width_cols(w));
+    return has_rows ? width_rows(rows) : ERR_NONE;
 }
 
 /* The statements kept as calls of what they set (ast_setting), an argument
@@ -4528,7 +4555,7 @@ error_t eval_setting(const char *what, value_t *v, int nv) {
         while (d < 6 && strcasecmp(v[0].sval->data, devs[d]) != 0) d++;
         if (d == 6) return ERR_ILLEGAL_FUNCTION_CALL;
         if (n[1] < 1 || n[1] > 255) return ERR_ILLEGAL_FUNCTION_CALL;
-        if (d == 0) return n[1] == 40 || n[1] == 80 ? eval_width(n[1]) : ERR_NONE;
+        if (d == 0) return n[1] == 40 || n[1] == 80 ? eval_width(1, n[1], 0, 0) : ERR_NONE;
         if (d > 3) return ERR_NONE;
         n[0] = n[1];
     }
@@ -5309,11 +5336,10 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
         case STMT_FIELD: return exec_field(env, s);
 
         case STMT_WIDTH: {
-            int w, rows;
+            int w = 0, rows = 0;
             if (s->width_stmt.columns) EVAL_CHECK(eval_int_of(env, s->width_stmt.columns, &w));
             if (s->width_stmt.rows) EVAL_CHECK(eval_int_of(env, s->width_stmt.rows, &rows));
-            if (s->width_stmt.columns) EVAL_CHECK(eval_width(w));
-            return s->width_stmt.rows ? eval_width_rows(rows) : ERR_NONE;
+            return eval_width(s->width_stmt.columns != NULL, w, s->width_stmt.rows != NULL, rows);
         }
 
         case STMT_NOOP:

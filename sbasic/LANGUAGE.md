@@ -421,6 +421,9 @@ Less obvious rules, each as QBasic 1.1 was seen to have it:
 - `DRAW` and `PLAY` take blanks anywhere, inside a number too, and one `;`
   after a number or where one could be.  `DRAW` has drawn what precedes an
   error.
+- Text is drawn in the picture in the foreground on 0, 8, 14 or 16 pixels
+  high; `SCREEN(row, col)` reads it back from the pixels.  `WIDTH`'s rows
+  that the mode has not (43 or 50 but in 9, 25 in 11 and 12) end it.
 - `PALETTE USING` checks every value before it uses any.
 
 ## Differences from QBasic
@@ -439,8 +442,8 @@ Known, and kept until there is a reason:
   digit may round the other way.
 - A `FUNCTION` with a parameter of its own name is refused; QBasic takes
   one with the same suffix.
-- Text printed in a graphics mode goes to the terminal and is not drawn in
-  the picture.  Modes 3, 4 and 10 are refused, as on a machine without
+- Text printed in a graphics mode is drawn in the picture and goes to
+  standard output too.  Modes 3, 4 and 10 are refused, as on a machine without
   their adapters (QBasic takes 10 on a VGA).  Under `WINDOW`, `POINT(2)`
   and `POINT(3)` follow `DRAW`; QBasic's are stale.
 - `CALL ABSOLUTE` is `Advanced feature unavailable`; `SHELL` prints that

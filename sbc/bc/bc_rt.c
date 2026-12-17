@@ -666,13 +666,8 @@ void bcrt_sleep(int lo, int hi, int t, int has) {
     if (e != ERR_NONE) bcrt_fail(e);
 }
 
-void bcrt_width(int w) {
-    error_t e = eval_width(w);
-    if (e != ERR_NONE) bcrt_fail(e);
-}
-
-void bcrt_width_rows(int r) {
-    error_t e = eval_width_rows(r);
+void bcrt_width(int has_w, int w, int has_rows, int rows) {
+    error_t e = eval_width(has_w, w, has_rows, rows);
     if (e != ERR_NONE) bcrt_fail(e);
 }
 

@@ -1,5 +1,6 @@
 REM GW-BASIC graphics statements over the tube fb (self-verifying
-REM via POINT; runs headless -- no viewer needed, tube grants OPEN)
+REM via POINT; runs headless -- no viewer needed, tube grants OPEN).
+REM What is printed is in the picture too: over the box's (25, 26)
 SCREEN 1
 PSET (10, 10), 4
 PRINT POINT(10, 10); POINT(11, 10)

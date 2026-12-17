@@ -1,5 +1,6 @@
 #include "graphics.h"
 #include "machine.h"
+#include "font.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +14,7 @@
 static int tube_state = 0;      /* 0=untried, 1=granted, -1=denied */
 static int warned = 0;
 
-static int scr_mode = 0;        /* 0 = no graphics screen */
+int sb_gfx_on = 0;              /* the mode open; 0 = no graphics screen */
 static int scr_w, scr_h, scr_colors;
 static uint8_t *pixels = NULL;   /* the page drawn on */
 static uint32_t palette[256];
@@ -136,13 +137,13 @@ int sb_gfx_dac_get(int k, int c) {
 
 void sb_gfx_dac_set(int k, int r6, int g6, int b6) {
     dac[k & 255] = rgb6(r6 & 63, g6 & 63, b6 & 63);
-    if (!scr_mode) return;
+    if (!sb_gfx_on) return;
     palette_sync();
     show();
 }
 
 static void show(void) {
-    if (scr_mode)
+    if (sb_gfx_on)
         tube_flip(generation++);
 }
 
@@ -214,10 +215,10 @@ int sb_gfx_screen(int mode) {
     int w, h, colors;
 
     if (mode == 0) {
-        if (scr_mode) {
+        if (sb_gfx_on) {
             tube_close();
             pages_free();
-            scr_mode = 0;
+            sb_gfx_on = 0;
         }
         return 0;
     }
@@ -243,10 +244,10 @@ int sb_gfx_screen(int mode) {
         return -1;
     }
 
-    if (scr_mode) {
+    if (sb_gfx_on) {
         tube_close();
         pages_free();
-        scr_mode = 0;
+        sb_gfx_on = 0;
     }
 
     front = pixels = calloc(1, (size_t)w * (size_t)h);
@@ -263,7 +264,7 @@ int sb_gfx_screen(int mode) {
         degrade();
         return -1;
     }
-    scr_mode = mode;
+    sb_gfx_on = mode;
     fg_reset();
     view_reset();
     win_on = 0;
@@ -274,7 +275,7 @@ int sb_gfx_screen(int mode) {
     return 0;
 }
 
-int sb_gfx_active(void)   { return scr_mode != 0; }
+int sb_gfx_active(void)   { return sb_gfx_on != 0; }
 int sb_gfx_degraded(void) { return tube_state == -1; }
 int sb_gfx_width(void)    { return scr_w; }
 int sb_gfx_height(void)   { return scr_h; }
@@ -374,7 +375,7 @@ int sb_gfx_viewed(void) { return view_on; }
 
 int sb_gfx_view(int on, int scr, int x1, int y1, int x2, int y2, int fill, int border) {
     int t;
-    if (!scr_mode) return 0;
+    if (!sb_gfx_on) return 0;
     if (!on) {
         view_reset();
     } else {
@@ -403,7 +404,7 @@ int sb_gfx_view(int on, int scr, int x1, int y1, int x2, int y2, int fill, int b
 int sb_gfx_window(int on, int scr, double x1, double y1, double x2, double y2) {
     int ax, ay;
     double t;
-    if (!scr_mode) return 0;
+    if (!sb_gfx_on) return 0;
     if (on && (x1 == x2 || y1 == y2)) return -1;
     if (sb_gfx_map(last_lx, last_ly, &ax, &ay) < 0) { ax = vx1; ay = vy1; }
     win_on = on;
@@ -436,7 +437,7 @@ static void plot(int x, int y, int c) {
 }
 
 void sb_gfx_pset(int x, int y, int color) {
-    if (!scr_mode)
+    if (!sb_gfx_on)
         return;
     plot(x, y, clamp_color(color));
     flip();
@@ -535,7 +536,7 @@ static void draw_line(int x0, int y0, int x1, int y1, int c) {
 
 void sb_gfx_line(int x0, int y0, int x1, int y1, int color, int box) {
     int c, y;
-    if (!scr_mode)
+    if (!sb_gfx_on)
         return;
     c = clamp_color(color);
     line_at = 0;
@@ -615,7 +616,7 @@ void sb_gfx_circle(int cx, int cy, int r, int color, double aspect,
                    int arc, double s, double e, int sline, int eline) {
     int c, x, y, err, sx = 0, sy = 0, ex = 0, ey = 0;
     double fx = aspect > 1 ? 1 / aspect : 1, fy = aspect > 1 ? 1 : aspect;
-    if (!scr_mode)
+    if (!sb_gfx_on)
         return;
     c = clamp_color(color);
     if (arc) {
@@ -649,7 +650,7 @@ double sb_gfx_aspect(void) {
     /* (a SINGLE of seven decimal digits, as if QBasic's were written out:
      * .8333333, a hair under 5/6, and .4166667, a hair over 5/12 -- which
      * decides ties) */
-    if (!scr_mode) return 1.0;
+    if (!sb_gfx_on) return 1.0;
     return (float)(floor(4.0 / 3.0 * scr_h / scr_w * 1e7 + 0.5) / 1e7);
 }
 
@@ -666,7 +667,7 @@ typedef struct { int x, y; } seed_t;
  * in it: a byte a pixel (13), the bits of 1 or 2 per pixel, or the planes'
  * bytes in turn; what the string does not reach is 0 */
 int sb_gfx_tile_row(void) {
-    switch (scr_mode) {
+    switch (sb_gfx_on) {
         case 7: case 8: case 9: case 12: return 4;
         case 10: return 2;
         default: return 1;
@@ -676,8 +677,8 @@ int sb_gfx_tile_row(void) {
 static int tile_color(int x, int y, const unsigned char *t, int len) {
     int row = sb_gfx_tile_row(), rows = (len + row - 1) / row;
     int at = (y % rows) * row, c = 0;
-    if (scr_mode == 13) return t[at];
-    if (scr_mode == 1) return t[at] >> (6 - 2 * (x % 4)) & 3;
+    if (sb_gfx_on == 13) return t[at];
+    if (sb_gfx_on == 1) return t[at] >> (6 - 2 * (x % 4)) & 3;
     for (int p = 0; p < row; p++)
         if (at + p < len && (t[at + p] >> (7 - x % 8) & 1)) c |= 1 << p;
     return c;
@@ -758,7 +759,7 @@ static void paint_fill(int x, int y, int solid, const unsigned char *t, int len,
 }
 
 void sb_gfx_paint(int x, int y, int paint, int border) {
-    if (!scr_mode)
+    if (!sb_gfx_on)
         return;
     paint = clamp_color(paint);
     paint_fill(x, y, paint, NULL, 0, border < 0 ? paint : mode_color(border), NULL, 0);
@@ -766,14 +767,14 @@ void sb_gfx_paint(int x, int y, int paint, int border) {
 
 void sb_gfx_paint_tile(int x, int y, const unsigned char *tile, int len, int border,
                        const unsigned char *bg, int bglen) {
-    if (!scr_mode)
+    if (!sb_gfx_on)
         return;
     paint_fill(x, y, 0, tile, len, border < 0 ? clamp_color(-1) : mode_color(border), bg, bglen);
 }
 
 /* the viewport cleared, or the whole screen; the last point back to the middle */
 void sb_gfx_cls(int whole) {
-    if (!scr_mode)
+    if (!sb_gfx_on)
         return;
     if (whole) memset(pixels, 0, (size_t)scr_w * scr_h);
     else
@@ -784,9 +785,69 @@ void sb_gfx_cls(int whole) {
 
 /* rows y1 to y2 cleared, whatever the viewport (CLS 2, the text's rows) */
 void sb_gfx_clear_rows(int y1, int y2) {
-    if (!scr_mode || y1 < 0 || y2 >= scr_h || y1 > y2) return;
+    if (!sb_gfx_on || y1 < 0 || y2 >= scr_h || y1 > y2) return;
     memset(pixels + y1 * scr_w, 0, (size_t)scr_w * (y2 - y1 + 1));
     flip();
+}
+
+/* --- text in the picture ---------------------------------------------- */
+
+/* a character's rows: the tallest font that rows rows of text leave room for */
+static int cell_h(int rows) {
+    int h = scr_h / rows;
+    return h >= 16 ? 16 : h >= 14 ? 14 : 8;
+}
+
+static const unsigned char *font_of(int h) { return h == 16 ? font_16 : h == 14 ? font_14 : font_8; }
+
+void sb_gfx_text(int row, int col, const char *s, int n, int rows) {
+    int h, x = col * 8;
+    const unsigned char *font;
+    if (!sb_gfx_on) return;
+    h = cell_h(rows);
+    font = font_of(h);
+    if (row < 0 || col < 0 || (row + 1) * h > scr_h) return;
+    for (; n > 0 && x + 8 <= scr_w; n--, x += 8) {
+        const unsigned char *g = font + (unsigned char)*s++ * h;
+        uint8_t *p = pixels + row * h * scr_w + x;
+        for (int y = 0; y < h; y++, p += scr_w)
+            for (int b = 0; b < 8; b++) p[b] = g[y] & 0x80 >> b ? (uint8_t)fg : 0;
+    }
+    flip();
+}
+
+void sb_gfx_text_clear(int top, int bottom, int rows) {
+    int h = sb_gfx_on ? cell_h(rows) : 0;
+    sb_gfx_clear_rows(top * h, (bottom + 1) * h - 1);
+}
+
+void sb_gfx_text_scroll(int top, int bottom, int rows) {
+    int h;
+    if (!sb_gfx_on) return;
+    h = cell_h(rows);
+    if (top < 0 || top > bottom || (bottom + 1) * h > scr_h) return;
+    memmove(pixels + top * h * scr_w, pixels + (top + 1) * h * scr_w, (size_t)(bottom - top) * h * scr_w);
+    memset(pixels + bottom * h * scr_w, 0, (size_t)h * scr_w);
+    flip();
+}
+
+/* (as the BIOS finds it: a pixel of any color a dot of the character) */
+int sb_gfx_text_at(int row, int col, int rows) {
+    unsigned char cell[16];
+    int h;
+    const unsigned char *font;
+    if (!sb_gfx_on) return ' ';
+    h = cell_h(rows);
+    font = font_of(h);
+    if (row < 0 || col < 0 || (row + 1) * h > scr_h || (col + 1) * 8 > scr_w) return ' ';
+    for (int y = 0; y < h; y++) {
+        const uint8_t *p = pixels + (row * h + y) * scr_w + col * 8;
+        cell[y] = 0;
+        for (int b = 0; b < 8; b++) if (p[b]) cell[y] |= (unsigned char)(0x80 >> b);
+    }
+    for (int c = 1; c < 256; c++)
+        if (memcmp(font + c * h, cell, (size_t)h) == 0) return c == 255 ? ' ' : c;
+    return ' ';
 }
 
 /* PALETTE attr, value (attr < 0: PALETTE alone, the default back), as
@@ -798,18 +859,18 @@ void sb_gfx_clear_rows(int y1, int y2) {
 static int palette_ok(int attr, int value) {
     if (attr >= scr_colors) return 0;
     if (value == -1) return 1;
-    if (scr_mode <= 9) return value >= 0 && value <= (scr_mode == 9 ? 63 : 15);
+    if (sb_gfx_on <= 9) return value >= 0 && value <= (sb_gfx_on == 9 ? 63 : 15);
     return value >= 0 && !(value & 0xC0C0C0) && value <= 0x3F3F3F;
 }
 
 static void palette_put(int attr, int value) {
     if (value == -1) return;
-    if (scr_mode <= 9) attr_map[attr] = scr_mode == 9 ? (uint8_t)value : map16[value];
+    if (sb_gfx_on <= 9) attr_map[attr] = sb_gfx_on == 9 ? (uint8_t)value : map16[value];
     else dac[scr_colors == 256 ? attr : attr_map[attr]] = rgb6(value & 63, value >> 8 & 63, value >> 16 & 63);
 }
 
 int sb_gfx_palette(int attr, int value) {
-    if (!scr_mode)
+    if (!sb_gfx_on)
         return 0;
     if (attr < 0) {
         build_default_palette();
@@ -826,7 +887,7 @@ int sb_gfx_colors(void) { return scr_colors; }
 
 /* PALETTE USING: a value for each of sb_gfx_colors attributes, all or none */
 int sb_gfx_palette_using(const int *v) {
-    if (!scr_mode) return 0;
+    if (!sb_gfx_on) return 0;
     for (int i = 0; i < scr_colors; i++) if (!palette_ok(i, v[i])) return -1;
     for (int i = 0; i < scr_colors; i++) palette_put(i, v[i]);
     palette_sync();
@@ -837,7 +898,7 @@ int sb_gfx_palette_using(const int *v) {
 /* SCREEN 1's COLOR: a background, 0 to 15, and (pal 0 or 1; -1 neither) the
  * other three: green, red and yellow, or cyan, magenta and white */
 void sb_gfx_cga_colors(int bg, int pal) {
-    if (scr_mode != 1) return;
+    if (sb_gfx_on != 1) return;
     if (bg >= 0) attr_map[0] = map16[bg & 15];
     for (int i = 1; pal >= 0 && i < 4; i++) attr_map[i] = map16[8 + 2 * i + (pal & 1)];
     palette_sync();
@@ -996,7 +1057,7 @@ static int draw_run(const char *s, int len, double *px, double *py, int depth) {
 int sb_gfx_draw(const char *s, int len) {
     double px, py;
     int r;
-    if (!scr_mode) return 0;
+    if (!sb_gfx_on) return 0;
     px = to_view(0, last_lx);
     py = to_view(1, last_ly);
     r = draw_run(s, len, &px, &py, 0);
@@ -1010,7 +1071,7 @@ int sb_gfx_draw(const char *s, int len) {
 
 /* the mode's layout: bits a pixel has in a plane, and planes */
 static void image_layout(int *bits, int *planes) {
-    switch (scr_mode) {
+    switch (sb_gfx_on) {
         case 13: *bits = 8; *planes = 1; break;
         case 1:  *bits = 2; *planes = 1; break;
         case 2: case 11: *bits = 1; *planes = 1; break;
@@ -1022,7 +1083,7 @@ static int image_row(int w, int bits) { return (w * bits + 7) / 8; }
 
 int sb_gfx_image_size(int w, int h) {
     int bits, planes;
-    if (!scr_mode) return 0;
+    if (!sb_gfx_on) return 0;
     image_layout(&bits, &planes);
     return 4 + image_row(w, bits) * planes * h;
 }
@@ -1053,7 +1114,7 @@ void sb_gfx_get(int x1, int y1, int x2, int y2, unsigned char *buf) {
 
 int sb_gfx_put(int x, int y, const unsigned char *buf, int len, int action) {
     int bits, planes, w, h, row, mask, all;
-    if (!scr_mode || len < 4) return -1;
+    if (!sb_gfx_on || len < 4) return -1;
     image_layout(&bits, &planes);
     w = (short)(buf[0] | buf[1] << 8) / bits;
     h = (short)(buf[2] | buf[3] << 8);
@@ -1084,23 +1145,23 @@ int sb_gfx_put(int x, int y, const unsigned char *buf, int len, int action) {
     return 0;
 }
 
-int sb_gfx_mode(void) { return scr_mode; }
+int sb_gfx_mode(void) { return sb_gfx_on; }
 
 void sb_gfx_set_fg(int color) { fg = mode_color(color); }
 
 int sb_gfx_fb_get(int off) {
-    if (scr_mode != 13 || off < 0 || off >= scr_w * scr_h) return -1;
+    if (sb_gfx_on != 13 || off < 0 || off >= scr_w * scr_h) return -1;
     return pixels[off];
 }
 
 void sb_gfx_fb_set(int off, int v) {
-    if (scr_mode != 13 || off < 0 || off >= scr_w * scr_h) return;
+    if (sb_gfx_on != 13 || off < 0 || off >= scr_w * scr_h) return;
     pixels[off] = (uint8_t)v;
     flip();
 }
 
 int sb_gfx_point(int x, int y) {
-    if (!scr_mode || x < vx1 || x > vx2 || y < vy1 || y > vy2)
+    if (!sb_gfx_on || x < vx1 || x > vx2 || y < vy1 || y > vy2)
         return -1;
     return pixels[y * scr_w + x];
 }
@@ -1111,7 +1172,7 @@ static uint8_t evq[64][4];
 static int evq_n = 0, evq_i = 0;
 
 int sb_gfx_inkey(char out[3]) {
-    if (!scr_mode || tube_state != 1)
+    if (!sb_gfx_on || tube_state != 1)
         return 0;
     for (;;) {
         if (evq_i >= evq_n) {
