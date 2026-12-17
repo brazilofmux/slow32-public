@@ -46,7 +46,7 @@ static int bcrt_last;           /* the type of the last result */
  * stack: an item's evaluation may PRINT # too); PRINT's width is then 0
  * (print_items: no wrapping in a file) */
 static print_redirect_t bcrt_redirect[16];
-static int bcrt_redirect_w[16];         /* its width: a file's 0, the printer's 80 */
+static int bcrt_redirect_w[16];         /* its width: a file's 0, the printer's WIDTH */
 static int bcrt_nredirect;
 
 static int bcrt_width_now(void) { return bcrt_nredirect ? bcrt_redirect_w[bcrt_nredirect - 1] : console_width; }
@@ -642,9 +642,9 @@ void bcrt_color_bg(int c) {
 void bcrt_color(int fg, int bg, int has_fg, int has_bg) { eval_color(fg, bg, has_fg, has_bg); }
 
 /* LINE INPUT's line, a string of the caller's */
-int bcrt_line_input(const char *prompt) {
+int bcrt_line_input(const char *prompt, int same_line) {
     value_t v;
-    error_t e = eval_line_input(prompt, &v);
+    error_t e = eval_line_input(prompt, same_line, &v);
     if (e != ERR_NONE) bcrt_fail(e);
     return (int)(intptr_t)v.sval;
 }
@@ -781,7 +781,7 @@ void bcrt_pfile_begin(int handle) {
 void bcrt_lprint_begin(void) {
     if (bcrt_nredirect == 16) bcrt_fail(ERR_STACK_OVERFLOW);
     eval_lprint_begin(&bcrt_redirect[bcrt_nredirect]);
-    bcrt_redirect_w[bcrt_nredirect++] = 80;
+    bcrt_redirect_w[bcrt_nredirect++] = lprint_width;
 }
 
 void bcrt_pfile_end(void) { eval_print_file_end(&bcrt_redirect[--bcrt_nredirect]); }
@@ -937,10 +937,14 @@ int bcrt_addr_elem(int which, const char *name, int mode, value_t *ea, int f) {
     return addr_result(which, seg, off);
 }
 
-void bcrt_setting(const char *what, int lo, int hi, int t) {
-    value_t v = take(lo, hi, t);
-    error_t e = builtin_set(what, &v);
-    val_clear(&v);
+/* a setting's arguments, then the setting (eval_setting) */
+static value_t bcrt_set_v[5];
+static int bcrt_set_n;
+void bcrt_setting_arg(int lo, int hi, int t) { bcrt_set_v[bcrt_set_n++] = take(lo, hi, t); }
+
+void bcrt_setting(const char *what) {
+    error_t e = eval_setting(what, bcrt_set_v, bcrt_set_n);
+    while (bcrt_set_n > 0) val_clear(&bcrt_set_v[--bcrt_set_n]);
     if (e != ERR_NONE) bcrt_fail(e);
 }
 

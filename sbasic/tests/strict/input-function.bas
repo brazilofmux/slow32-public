@@ -1,0 +1,1 @@
+INPUT LEFT$(a$, 1)

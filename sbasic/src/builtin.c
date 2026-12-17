@@ -887,8 +887,10 @@ static error_t fn_sadd(value_t *args, int nargs, value_t *out) {
 /* LPOS(n) - the printer's column, 1-based */
 static error_t fn_lpos(value_t *args, int nargs, value_t *out) {
     extern int lprint_col;
+    int n;
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
-    (void)args;
+    EVAL_CHECK(val_to_count(&args[0], &n));
+    if (n < 0 || n > 3) return ERR_ILLEGAL_FUNCTION_CALL;
     *out = val_integer(lprint_col + 1);
     return ERR_NONE;
 }
@@ -1238,10 +1240,20 @@ static error_t fn_input_str(value_t *args, int nargs, value_t *out) {
             buf[count++] = (char)ch;
         }
     } else {
+        /* a terminal's keys as they are struck, not shown; else a line's */
+        int keys = isatty(0) && sb_term_init() == 0;
+        fflush(stdout);
         while (count < n) {
-            int ch = getchar();
-            if (ch == EOF) break;
-            buf[count++] = (char)ch;
+            char k[3];
+            int got = 1, ch;
+            if (keys) {
+                if (!eval_key_unread(k, &got)) got = sb_term_wait() ? eval_read_key(k) : 0;
+                if (!got) break;
+                for (int i = 0; i < got && count < n; i++) buf[count++] = k[i];
+                continue;
+            }
+            if ((ch = getchar()) == EOF) break;
+            buf[count++] = ch == '\n' ? '\r' : (char)ch;     /* (the Enter key) */
         }
     }
     buf[count] = '\0';
@@ -1364,10 +1376,9 @@ static error_t fn_inkey(value_t *args, int nargs, value_t *out) {
             return ERR_NONE;
         }
     }
-    if (sb_term_inkey(ch)) {
-        *out = val_string(ch, 1);
-    } else {
-        *out = val_string_cstr("");
+    {
+        int n = eval_read_key(ch);
+        *out = val_string(ch, n);
     }
     return ERR_NONE;
 }

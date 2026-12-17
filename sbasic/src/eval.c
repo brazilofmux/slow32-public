@@ -1504,7 +1504,7 @@ static void scr_clear_rows(int top, int bottom) {
     for (int r = top; r <= bottom && r <= SCR_ROWS; r++) {
         int p = scr_map[r - 1];
         scr_len[p] = 0;
-        scr_blank[p] = a & 0x70 ? a : 7;
+        scr_blank[p] = a;
     }
 }
 
@@ -1545,6 +1545,7 @@ static void scr_newline(void) {
         print_row++;
         return;
     }
+    if (print_row < view_top) { print_row++; return; }  /* (above it: another page's cursor) */
     if (view_top >= 1 && view_bottom <= SCR_ROWS && view_top < view_bottom) {
         unsigned char first = scr_map[view_top - 1];
         for (int r = view_top; r < view_bottom; r++) scr_map[r - 1] = scr_map[r];
@@ -1572,6 +1573,7 @@ static void update_col(int *col, const char *s) {
  * writes to col_output_fp and keeps *active_print_col, which TAB reads. */
 static FILE *col_output_fp = NULL;
 int lprint_col = 0;
+int lprint_width = 80;          /* WIDTH LPRINT */
 
 /* The screen, as QBasic's behaves (checked): a character past the last
  * column goes to the next line first (the 80th leaves the wrap pending,
@@ -1579,27 +1581,40 @@ int lprint_col = 0;
  * goes to the next stop of 8; BEL beeps, so it reaches a terminal and
  * nothing else; other control characters take no column. */
 static int screen_tty = -1;
+static int scr_hidden;          /* the page printed to is not the one shown: the model only */
+static int key_line_on;         /* KEY ON: the last row has the keys' texts */
+static void screen_wrap(void);
+static void screen_move(int c);
+
+/* the colors made plain, white on black, and put back as they were */
+static void color_back(int a) {
+    if (a != 7) sb_term_color((a & 15) | (a >> 3 & 16), a >> 4 & 7, 1, 1);
+}
+
+static void color_plain(void) { if (sb_term_attr() != 7) sb_term_color(7, 0, 1, 1); }
+
+#define SCR_OUT(c) do { if (!scr_hidden) putchar(c); } while (0)
+
+static void scr_locate_term(int row, int col) { if (!scr_hidden) sb_term_locate(row, col); }
 
 static __attribute__((noinline)) void screen_putc(char c) {
     extern int console_width;
     if (c == '\n' || c == '\r') {
-        putchar('\n');
+        SCR_OUT('\n');
         print_col = 0;
         scr_newline();
     } else if (c == '\a') {
         if (screen_tty < 0) screen_tty = isatty(1);
-        if (screen_tty) putchar(c);
+        if (screen_tty) SCR_OUT(c);
     } else if (c == '\t') {
         do screen_putc(' '); while (print_col % 8);
-    } else if ((unsigned char)c < 32) {
-        putchar(c);
+    } else if (c == 11 || c == 12 || (c >= 28 && c <= 31)) {
+        screen_move(c);
     } else {
-        if (console_width > 0 && print_col >= console_width) {
-            putchar('\n');
-            print_col = 0;
-            scr_newline();
-        }
-        putchar(c);
+        if (console_width > 0 && print_col >= console_width) screen_wrap();
+        if (screen_tty < 0) screen_tty = isatty(1);
+        /* (a terminal would obey it, not show it; ESC goes through) */
+        SCR_OUT((unsigned char)c < 32 && c != 27 && screen_tty ? ' ' : c);
         scr_put_at((unsigned char)c, (unsigned char)sb_term_attr());
         print_col++;
     }
@@ -1611,9 +1626,33 @@ static int on_screen(void) {
 
 /* a line filled: the next one (out of the way of what prints) */
 static __attribute__((noinline)) void screen_wrap(void) {
-    putchar('\n');
+    SCR_OUT('\n');
     print_col = 0;
     scr_newline();
+}
+
+/* CHR$(11) and (12): home, and CLS; (28) to (31): the cursor right, left,
+ * up, down, in the viewport -- past a line's end the next or the last one,
+ * and no further than the viewport's corners (QBasic, probed) */
+static void screen_move(int c) {
+    int cols = eval_text_cols(), in;
+    if (c == 12) { eval_cls_mode(-1); return; }
+    if (print_col >= cols) screen_wrap();
+    in = print_row >= view_top && print_row <= view_bottom;
+    switch (c) {
+    case 11: print_row = view_top; print_col = 0; break;
+    case 28:
+        if (print_col + 1 < cols) print_col++;
+        else if (in && print_row < view_bottom) { print_row++; print_col = 0; }
+        break;
+    case 29:
+        if (print_col > 0) print_col--;
+        else if (in && print_row > view_top) { print_row--; print_col = cols - 1; }
+        break;
+    case 30: if (in && print_row > view_top) print_row--; break;
+    default: if (in && print_row < view_bottom) print_row++; break;
+    }
+    scr_locate_term(print_row, print_col + 1);
 }
 
 /* n characters at the cursor, kept: the row found once, not per cell */
@@ -1644,7 +1683,7 @@ static void screen_puts(const char *s) {
             if (console_width > 0 && print_col >= console_width) screen_wrap();
             int n = (int)(e - s);
             if (console_width > 0 && n > console_width - print_col) n = console_width - print_col;
-            fwrite(s, 1, (size_t)n, stdout);
+            if (!scr_hidden) fwrite(s, 1, (size_t)n, stdout);
             scr_put_run(s, n);
             s += n;
         }
@@ -1905,7 +1944,7 @@ static error_t exec_lprint(env_t *env, stmt_t *s) {
     saved_fp = saved.fp;
     saved_col = saved.col;
     err = print_items(env, s->print.items, s->print.nitems,
-                      s->print.using_expr, s->print.using_at, 80);
+                      s->print.using_expr, s->print.using_at, lprint_width);
     col_output_fp = saved_fp;
     active_print_col = saved_col;
     return err;
@@ -1913,9 +1952,12 @@ static error_t exec_lprint(env_t *env, stmt_t *s) {
 
 /* A line from the keyboard.  When stdin is not a terminal the line is
  * echoed, so that a run's output reads as QBasic's screen does with the
- * same keys typed.  -1 at the end of input with nothing read. */
-static int read_input_line(char *line, int size) {
-    int pos = 0, ch;
+ * same keys typed; a terminal echoes it itself, and the screen kept here is
+ * told.  Then the Enter, unless the cursor stays (INPUT ;).  -1 at the end
+ * of input with nothing read. */
+static int read_input_line(char *line, int size, int same_line) {
+    int pos = 0, ch, tty = isatty(0), hid = scr_hidden;
+    sb_term_lines();
     fflush(stdout);
     while ((ch = getchar()) != EOF && ch != '\n') {
         if (ch == '\r') continue;
@@ -1925,14 +1967,97 @@ static int read_input_line(char *line, int size) {
     line[pos] = '\0';
     if (ch == EOF && pos == 0)
         return -1;
-    if (!isatty(0))
-        col_puts(line);
+    if (tty) scr_hidden = 1;
+    col_puts(line);
+    if (!same_line) col_puts("\n");
+    scr_hidden = hid;
+    if (tty && same_line && !hid) sb_term_stay(eval_cursor_col());
     return pos;
+}
+
+/* A number typed for INPUT, by QBasic's rules (probed): blanks nowhere
+ * count; a sign, digits, a point, an E or D and its digits, any of them
+ * left out (and no digits, in the number or after the E, is 0), then
+ * perhaps the type's character; or & and H or O (or neither, for base 8)
+ * and digits.  0 when it is none, 2 when it is past what t holds, 3 when its
+ * own % or & is of a type that does not hold it. */
+static int input_number(const char *s, int len, val_type_t t, double *out) {
+    char b[256] = "", *q = b, *e;
+    int n = 0, neg = 0, digits = 0, whole = 1;
+    double v = 0.0;
+    for (int i = 0; i < len; i++)
+        if ((s[i] != ' ' && s[i] != '\t') || b[0] == '&') {     /* (after the &, they do) */
+            if (n == (int)sizeof b - 1) return 0;
+            b[n++] = s[i];
+        }
+    b[n] = '\0';
+    if (*q == '&') {
+        int shift = 3, d;
+        unsigned u = 0;
+        q++;
+        if (*q == 'H' || *q == 'h') { shift = 4; q++; }
+        else if (*q == 'O' || *q == 'o') q++;
+        for (;; q++) {
+            if (*q >= '0' && *q <= '9') d = *q - '0';
+            else if (isxdigit((unsigned char)*q)) d = (*q | 32) - 'a' + 10;
+            else break;
+            if (d >> shift) return 0;
+            if (u >> (32 - shift)) return 2;
+            u = u << shift | (unsigned)d;
+        }
+        if (*q == '%' && u > 0xFFFF) return 3;
+        v = u <= 0xFFFF && *q != '&' ? (double)(short)u : (double)(int)u;
+        if (*q == '&' && u >> 31) return 3;
+        if (*q && strchr("%&!#", *q)) q++;
+        while (*q == ' ') q++;
+    } else {
+        if (*q == '+' || *q == '-') neg = *q++ == '-';
+        e = q;
+        while (isdigit((unsigned char)*q)) { q++; digits = 1; }
+        if (*q == '.') for (whole = 0, q++; isdigit((unsigned char)*q); q++) digits = 1;
+        if (*q == 'E' || *q == 'e' || *q == 'D' || *q == 'd') {
+            int ed = 0, any = 0;
+            *q++ = 'E';
+            whole = 0;
+            if (*q == '+' || *q == '-') q++;
+            while (isdigit((unsigned char)*q)) { if (ed || *q != '0') ed++; q++; any = 1; }
+            if (!any) digits = 0;
+            if (ed > 4 && digits) return *q == '%' || *q == '&' ? 3 : 2;
+        }
+        if (digits) {
+            char keep = *q;
+            *q = '\0';
+            v = strtod(e, NULL);
+            *q = keep;
+            if (v - v != 0.0) return *q == '%' || *q == '&' ? 3 : 2;
+            if (neg) v = -v;
+        }
+        switch (*q) {
+        case '%': if (!whole || v < -32768 || v > 32767) return 3; q++; break;
+        case '&': if (!whole || v < -2147483648.0 || v > 2147483647.0) return 3; q++; break;
+        case '!': case '#': q++; break;
+        case '.': if (!digits && !whole) q++; break;      /* (".." is 0) */
+        default: break;
+        }
+    }
+    {   /* past its variable's range before anything after it is looked at */
+        value_t x = val_double(v);
+        int i;
+        float f = (float)v;
+        if (t == VAL_SINGLE && f - f != 0.0f) return 2;
+        if ((t == VAL_INTEGER || t == VAL_LONG) &&
+            (val_to_integer(&x, &i) != ERR_NONE || (t == VAL_INTEGER && !INT16_OK(i)))) return 2;
+    }
+    if (*q) return 0;
+    *out = v;
+    return 1;
 }
 
 /* One field of an INPUT line for a variable of type t: a quoted string or
  * text to the next comma for a string, a number (or nothing, 0) for a
- * number.  0 when the field does not fit -- "Redo from start". */
+ * number.  0 when the field does not fit -- "Redo from start" -- and 2
+ * or 3 when it is a number too large, for t or for its own suffix, which is
+ * said first (Overflow, Type mismatch). */
 static int input_field(const char **pp, val_type_t t, value_t *out) {
     const char *p = *pp, *start;
     int len;
@@ -1953,12 +2078,9 @@ static int input_field(const char **pp, val_type_t t, value_t *out) {
         if (t == VAL_STRING) {
             *out = val_string(start, len);
         } else {
-            char buf[256];
             double d;
-            if (len >= (int)sizeof(buf)) return 0;
-            memcpy(buf, start, len);
-            buf[len] = '\0';
-            if (!data_number(buf, &d)) return 0;
+            int ok = input_number(start, len, t, &d);
+            if (ok != 1) return ok;
             *out = val_double(d);
         }
     }
@@ -1989,31 +2111,27 @@ error_t eval_input_line(const char *prompt, int no_question, int same_line,
     char *line = line_room();
     while (1) {
         const char *p;
-        int i, ok = 1;
+        int i, ok = 1, got = 1;
         if (prompt) col_puts(prompt);
         if (!prompt || !no_question) col_puts("? ");
-        if (read_input_line(line, MAX_STRING_LEN + 1) < 0) {
+        if (read_input_line(line, MAX_STRING_LEN + 1, same_line) < 0) {
             col_puts("\n");
             return ERR_INPUT_PAST_END;
         }
-        /* the Enter: on a terminal it moved the cursor itself */
-        if (isatty(0))
-            print_col = 0;
-        else if (!same_line)
-            col_puts("\n");
         p = line;
         for (i = 0; i < n && ok; i++) {
             if (i > 0) {
                 if (*p != ',') { ok = 0; break; }
                 p++;
             }
-            if (!input_field(&p, types[i], &vals[i])) { ok = 0; break; }
+            if ((got = input_field(&p, types[i], &vals[i])) != 1) { ok = 0; break; }
         }
         while (ok && *p == ' ') p++;
         if (ok && *p) ok = 0;            /* more fields than variables */
         if (!ok) {
             for (int j = 0; j < i; j++) val_clear(&vals[j]);
-            col_puts("\nRedo from start\n");
+            col_puts(got == 2 ? "\nOverflow\n" : got == 3 ? "\nType mismatch\n" : "\n");
+            col_puts("Redo from start\n");
             continue;
         }
         return ERR_NONE;
@@ -2033,7 +2151,7 @@ static error_t exec_input(env_t *env, stmt_t *s) {
         types[i] = target_type(env, s->input.varnames[i], s->input.targets[i]);
         if (s->input.targets[i] == NULL) {
             value_t *cur = env_get(env, s->input.varnames[i]);
-            if (cur) types[i] = cur->type == VAL_STRING ? VAL_STRING : VAL_DOUBLE;
+            if (cur) types[i] = cur->type;
         }
     }
     EVAL_CHECK(eval_input_line(s->input.prompt, s->input.no_question, s->input.same_line,
@@ -2057,8 +2175,19 @@ static error_t exec_cls(env_t *env, stmt_t *s) {
     return eval_cls_mode(m);
 }
 
-/* CLS [mode] (-1: none): 0 and 1 (and none) a graphics screen's
- * viewport, 2 the text's -- QBasic, under VIEW -- for compiled code too */
+static void key_line_draw(void);
+
+/* rows of the text screen cleared, here and on the terminal */
+static void scr_erase(int top, int bottom) {
+    scr_clear_rows(top, bottom);
+    if (!scr_hidden) sb_term_clear_rows(top, bottom);
+}
+
+/* CLS [mode] -- for compiled code too.  In graphics 0 and 1 (and none, -1)
+ * clear the screen's viewport, 2 the text's.  In text (QBasic, probed): none
+ * clears the text viewport and the last row, 0 the whole screen, 2 the
+ * viewport only, and 1, the graphics viewport's, nothing; the cursor goes to
+ * the viewport's start. */
 error_t eval_cls_mode(int m) {
     if (m < -1 || m > 2) return ERR_ILLEGAL_FUNCTION_CALL;
     if (sb_gfx_active()) {
@@ -2067,26 +2196,139 @@ error_t eval_cls_mode(int m) {
         print_row = view_top;
         return ERR_NONE;
     }
-    if (m == 2) {                       /* the text viewport only */
-        scr_clear_rows(view_top, view_bottom);
-        print_col = 0;
-        print_row = view_top;
-        return ERR_NONE;
+    if (m == 1) return ERR_NONE;
+    if (m == 2 || (m < 0 && (view_top > 1 || view_bottom < scr_rows - 1))) {
+        scr_erase(view_top, view_bottom);
+        if (m < 0 && view_bottom < scr_rows) scr_erase(scr_rows, scr_rows);
+    } else {
+        if (!scr_hidden) sb_term_cls();
+        scr_clear_rows(1, scr_rows);
     }
-    eval_cls();
+    print_col = 0;
+    print_row = view_top;
+    if (m != 2) key_line_draw();
+    if (print_row > 1 || m == 2) scr_locate_term(print_row, 1);
     return ERR_NONE;
 }
 
 /* CLS -- for compiled code too */
-void eval_cls(void) {
-    if (sb_gfx_active()) {
-        sb_gfx_cls();
-        return;
+void eval_cls(void) { eval_cls_mode(-1); }
+
+/* --- the text screen's pages (SCREEN , , apage, vpage; PCOPY) ---------
+ * One is printed to, and is the arrays above; one is shown.  The others are
+ * copies, made as they are first left. */
+#define SCR_PAGES 8
+typedef struct {
+    unsigned char ch[SCR_ROWS][SCR_COLS], at[SCR_ROWS][SCR_COLS], map[SCR_ROWS], blank[SCR_ROWS];
+    short len[SCR_ROWS];
+    int row, col;
+} scr_page_t;
+static scr_page_t *scr_page[SCR_PAGES];
+static int scr_apage, scr_vpage;
+static int scr_burst = 1;       /* SCREEN's color burst: no picture here, but a change of mode */
+
+static void scr_keep(scr_page_t *p) {
+    memcpy(p->ch, scr_ch, sizeof scr_ch);
+    memcpy(p->at, scr_at, sizeof scr_at);
+    memcpy(p->map, scr_map, sizeof scr_map);
+    memcpy(p->blank, scr_blank, sizeof scr_blank);
+    memcpy(p->len, scr_len, sizeof scr_len);
+    p->row = print_row;
+    p->col = print_col;
+}
+
+static void scr_take(const scr_page_t *p) {
+    memcpy(scr_ch, p->ch, sizeof scr_ch);
+    memcpy(scr_at, p->at, sizeof scr_at);
+    memcpy(scr_map, p->map, sizeof scr_map);
+    memcpy(scr_blank, p->blank, sizeof scr_blank);
+    memcpy(scr_len, p->len, sizeof scr_len);
+}
+
+static scr_page_t *scr_page_at(int n) {
+    if (!scr_page[n]) {
+        scr_page_t *p = scr_page[n] = calloc(1, sizeof *p);
+        if (!p) return NULL;
+        for (int r = 0; r < SCR_ROWS; r++) { p->map[r] = (unsigned char)r; p->blank[r] = 7; }
+        p->row = 1;
     }
+    return scr_page[n];
+}
+
+/* the terminal, made to show the arrays' page */
+static void scr_show(void) {
     sb_term_cls();
-    scr_clear_rows(1, scr_rows);
-    print_col = 0;
-    print_row = 1;
+    for (int r = 0; r < scr_rows; r++) {
+        int p = scr_map[r], n = scr_len[p];
+        while (n > 0 && scr_ch[p][n - 1] == ' ' && !(scr_at[p][n - 1] & 0x70)) n--;
+        if (n > 0) sb_term_row(r + 1, scr_ch[p], scr_at[p], n);
+    }
+    sb_term_locate(eval_cursor_row(), eval_cursor_col());
+}
+
+static void scr_pages_off(void) {
+    for (int i = 0; i < SCR_PAGES; i++) { free(scr_page[i]); scr_page[i] = NULL; }
+    scr_apage = scr_vpage = scr_hidden = 0;
+}
+
+static error_t scr_set_pages(int a, int v) {
+    int shown = scr_vpage;
+    scr_page_t *p;
+    if (a < 0 || a >= SCR_PAGES || v < 0 || v >= SCR_PAGES) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (a != scr_apage || v != shown) color_plain();
+    if (a != scr_apage) {
+        if (!(p = scr_page_at(scr_apage)) || !scr_page_at(a)) return ERR_OUT_OF_MEMORY;
+        scr_keep(p);
+        p = scr_page[a];
+        scr_take(p);
+        print_row = p->row;
+        print_col = p->col;
+        scr_apage = a;
+    }
+    scr_vpage = v;
+    if (v != shown) {
+        if (v != a) {                   /* (shown from its copy) */
+            scr_page_t *now = scr_page_at(a);
+            if (!now || !(p = scr_page_at(v))) return ERR_OUT_OF_MEMORY;
+            scr_keep(now);
+            scr_take(p);
+            scr_show();
+            scr_take(now);
+        } else
+            scr_show();
+    } else if (v == a && scr_hidden)
+        sb_term_locate(eval_cursor_row(), eval_cursor_col());
+    scr_hidden = a != v;
+    return ERR_NONE;
+}
+
+/* PCOPY from, to: the characters, each page's cursor its own */
+static error_t scr_pcopy(int from, int to) {
+    scr_page_t *f, *t;
+    int row, col;
+    if (from < 0 || from >= SCR_PAGES || to < 0 || to >= SCR_PAGES) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (from == to || sb_gfx_mode()) return ERR_NONE;
+    if (!(f = scr_page_at(from)) || !(t = scr_page_at(to))) return ERR_OUT_OF_MEMORY;
+    if (from == scr_apage) scr_keep(f);
+    if (to == scr_apage) {
+        scr_take(f);
+        if (!scr_hidden) scr_show();
+        return ERR_NONE;
+    }
+    row = t->row;
+    col = t->col;
+    *t = *f;
+    t->row = row;
+    t->col = col;
+    if (to == scr_vpage) {              /* (and shown again, the one printed to kept) */
+        scr_page_t *now = scr_page_at(scr_apage);
+        if (!now) return ERR_OUT_OF_MEMORY;
+        scr_keep(now);
+        scr_take(t);
+        scr_show();
+        scr_take(now);
+    }
+    return ERR_NONE;
 }
 
 /* --- Graphics statements --- */
@@ -2374,21 +2616,25 @@ static int mode_cols(int mode) { return mode == 1 || mode == 7 || mode == 13 ? 4
 
 static void screen_text(int mode, int prev) {
     extern int console_width;
+    color_plain();              /* (every SCREEN that changes something, QBasic) */
     if (mode || prev) {
         console_width = mode_cols(mode ? mode : prev);
         scr_rows = mode == 11 || mode == 12 ? 30 : 25;
     }
     view_top = 1;
     view_bottom = scr_rows - 1;
+    scr_pages_off();
     if (!mode) sb_term_cls();
     scr_clear_rows(1, scr_rows);
     print_col = 0;
     print_row = 1;
+    key_line_draw();
 }
 
 error_t eval_screen(int mode) {
     int prev = sb_gfx_mode(), r;
-    if (mode != 0 && mode == prev) return ERR_NONE;     /* (the mode it is in: nothing is cleared, QBasic) */
+    if (!INT16_OK(mode)) return ERR_OVERFLOW;
+    if (mode == prev) return ERR_NONE;  /* (the mode it is in: nothing is cleared, QBasic) */
     r = sb_gfx_screen(mode);
     if (r == -2)
         return ERR_ILLEGAL_FUNCTION_CALL;
@@ -2531,14 +2777,12 @@ static error_t exec_locate(env_t *env, stmt_t *s) {
             return err;
         }
     }
-    int row, col, rest;
+    int row, col;
     error_t err = val_to_integer(&rv, &row);
     if (err == ERR_NONE) err = val_to_integer(&cv, &col);
     val_clear(&rv);
     val_clear(&cv);
     if (err != ERR_NONE) return err;
-    for (int i = 0; i < 3; i++)         /* (the cursor's shape: evaluated, no more) */
-        if (s->locate_stmt.rest[i]) EVAL_CHECK(eval_int_of(env, s->locate_stmt.rest[i], &rest));
     return eval_locate(row, col);
 }
 
@@ -2584,7 +2828,8 @@ int eval_text_byte(int k, int v) {
         scr_extend(p, col);
         if (k & 1) scr_at[p][col] = (unsigned char)v;
         else scr_ch[p][col] = (unsigned char)v;
-        sb_term_putat(row + 1, col + 1, scr_ch[p][col], scr_at[p][col], print_row, print_col + 1);
+        if (!scr_hidden)
+            sb_term_putat(row + 1, col + 1, scr_ch[p][col], scr_at[p][col], print_row, print_col + 1);
     }
     return v;
 }
@@ -2596,21 +2841,30 @@ int eval_text_cols(void) {
 
 int eval_text_rows(void) { return scr_rows; }
 
+/* the rows a terminal scrolls: the viewport's, where that is not all of it */
+static void scr_region(int partial) {
+    if (screen_tty < 0) screen_tty = isatty(1);
+    if (!screen_tty || scr_hidden || sb_gfx_mode()) return;
+    sb_term_scroll(partial || key_line_on ? view_top : 0, view_bottom, eval_cursor_row(), eval_cursor_col());
+}
+
 /* VIEW PRINT [top TO bottom] (none: all the rows) -- for compiled code too */
 error_t eval_view_print(int has, int top, int bottom) {
     if (!has) { top = 1; bottom = scr_rows; }
+    if (!INT16_OK(top) || !INT16_OK(bottom)) return ERR_OVERFLOW;
     if (top < 1 || bottom > scr_rows || top > bottom) return ERR_ILLEGAL_FUNCTION_CALL;
     view_top = top;
     view_bottom = bottom;
-    print_row = top;                    /* (the model's cursor: a terminal has no viewport to move in) */
+    print_row = top;
     print_col = 0;
+    scr_region(has);
     return ERR_NONE;
 }
 
-/* WIDTH's rows (25, 43, 50 ...): the screen cleared, the viewport all of
- * it but the last row -- for compiled code too */
-/* WIDTH's rows: what a VGA's text has -- 25, 43 or 50, and at 480
- * lines (SCREEN 11, 12) 30 or 60 too (QBasic, probed) */
+/* WIDTH's rows -- for compiled code too: what a VGA's text has -- 25, 43
+ * or 50, and at 480 lines (SCREEN 11, 12) 30 or 60 too (QBasic, probed).
+ * Another number than it had: the screen cleared, the viewport all of it
+ * but the last row */
 error_t eval_width_rows(int rows) {
     int m = sb_gfx_mode();
     if (rows != 25 && rows != 43 && rows != 50 &&
@@ -2620,16 +2874,21 @@ error_t eval_width_rows(int rows) {
     scr_rows = rows;
     view_top = 1;
     view_bottom = rows > 1 ? rows - 1 : 1;
+    int a = sb_term_attr();
+    color_plain();
     eval_cls();
+    color_back(a);
     return ERR_NONE;
 }
 
 /* LOCATE row, col, made integers -- for compiled code too: a row in the
  * text viewport, or the last (QBasic) */
 error_t eval_locate(int row, int col) {
+    if (!INT16_OK(row) || !INT16_OK(col)) return ERR_OVERFLOW;
     if (row < 1 || col < 1 || col > eval_text_cols()) return ERR_ILLEGAL_FUNCTION_CALL;
-    if ((row < view_top || row > view_bottom) && row != scr_rows) return ERR_ILLEGAL_FUNCTION_CALL;
-    sb_term_locate(row, col);
+    if ((row < view_top || row > view_bottom) && (row != scr_rows || key_line_on))
+        return ERR_ILLEGAL_FUNCTION_CALL;
+    scr_locate_term(row, col);
     print_col = col - 1;
     print_row = row;
     return ERR_NONE;
@@ -2671,13 +2930,15 @@ error_t eval_color_begin(void) {
 
 error_t eval_color_fg(int c) {
     int m = sb_gfx_mode();
-    if (c < 0 || c > (m == 13 ? 255 : 15)) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (!INT16_OK(c)) return ERR_OVERFLOW;
+    if (c < 0 || c > (m == 13 ? 255 : m ? 15 : 31)) return ERR_ILLEGAL_FUNCTION_CALL;
     if (m && m != 1) sb_gfx_set_fg(c);
     return ERR_NONE;
 }
 
 error_t eval_color_bg(int c) {
     int m = sb_gfx_mode();
+    if (!INT16_OK(c)) return ERR_OVERFLOW;
     if (m == 12 || m == 13 || c < 0 || c > 15) return ERR_ILLEGAL_FUNCTION_CALL;
     return ERR_NONE;
 }
@@ -3081,10 +3342,13 @@ static error_t exec_call_stmt(env_t *env, stmt_t *s) {
     proc_entry_t *proc = find_proc(s->call_stmt.name);
     if (!proc) {
         if (ast_setting(s->call_stmt.name)) {
-            value_t v;
-            EVAL_CHECK(eval_expr(env, s->call_stmt.args[0], &v));
-            error_t err = builtin_set(s->call_stmt.name, &v);
-            val_clear(&v);
+            value_t v[5];
+            int n = 0;
+            error_t err = ERR_NONE;
+            while (n < s->call_stmt.nargs && n < 5 &&
+                   (err = eval_expr(env, s->call_stmt.args[n], &v[n])) == ERR_NONE) n++;
+            if (err == ERR_NONE) err = eval_setting(s->call_stmt.name, v, n);
+            while (n > 0) val_clear(&v[--n]);
             return err;
         }
         int save = strcmp(s->call_stmt.name, "BSAVE") == 0;
@@ -3208,12 +3472,10 @@ error_t eval_randomize(int has_seed, double seed) {
     if (!has_seed) {
         char line[128];
         col_puts("Random-number seed (-32768 to 32767)? ");
-        if (read_input_line(line, sizeof(line)) < 0) {
+        if (read_input_line(line, sizeof(line), 0) < 0) {
             col_puts("\n");
             return ERR_INPUT_PAST_END;
         }
-        if (isatty(0)) print_col = 0;
-        else col_puts("\n");
         seed = atof(line);
     }
     builtin_randomize(seed);
@@ -3624,7 +3886,7 @@ error_t eval_line_input_file(FILE *fp, value_t *out) {
 /* LINE INPUT (console) — read full line without comma/quote parsing */
 static error_t exec_line_input_console(env_t *env, stmt_t *s) {
     value_t val;
-    EVAL_CHECK(eval_line_input(s->input.prompt, &val));
+    EVAL_CHECK(eval_line_input(s->input.prompt, s->input.same_line, &val));
     if (s->input.nvars > 0) {
         if (env_is_const(env, s->input.varnames[0])) {
             val_clear(&val);
@@ -3642,22 +3904,10 @@ static error_t exec_line_input_console(env_t *env, stmt_t *s) {
 }
 
 /* LINE INPUT's line (its prompt first, if any) -- for compiled code too */
-error_t eval_line_input(const char *prompt, value_t *out) {
-    if (prompt)
-        col_puts(prompt);
-
+error_t eval_line_input(const char *prompt, int same_line, value_t *out) {
     char *line = line_room();
-    int pos = 0;
-    int ch;
-    while ((ch = getchar()) != EOF && ch != '\n') {
-        if (pos < MAX_STRING_LEN)
-            line[pos++] = (char)ch;
-    }
-    line[pos] = '\0';
-    print_col = 0;
-
-    if (ch == EOF && pos == 0)
-        return ERR_INPUT_PAST_END;
+    if (prompt) col_puts(prompt);
+    if (read_input_line(line, MAX_STRING_LEN + 1, same_line) < 0) return ERR_INPUT_PAST_END;
     *out = val_string_cstr(line);
     return STRING_CHECK();
 }
@@ -3874,16 +4124,59 @@ error_t eval_key_define(int n, const value_t *s) {
         memcpy(ev_key_text[n], s->sval->data, (size_t)len);
         ev_key_text[n][len] = '\0';
     }
+    if (n <= 10) key_line_draw();
     return ERR_NONE;
+}
+
+
+
+/* the last row with the keys' texts, six characters each (KEY ON) */
+static void key_line_draw(void) {
+    int cols = eval_text_cols(), n = cols / 8 < 10 ? cols / 8 : 10, col = 0, p;
+    unsigned char at[80], ch[80], a = (unsigned char)sb_term_attr();
+    if (!key_line_on || sb_gfx_mode()) return;
+    memset(ch, ' ', sizeof ch);
+    memset(at, a, sizeof at);
+    for (int k = 1; k <= n; k++) {
+        const char *s = ev_key_text[k];
+        col = (k - 1) * 8;
+        if (k == 10) ch[col++] = '1';
+        ch[col++] = (unsigned char)('0' + k % 10);
+        if (s[0]) memset(at + col, a & 0x70 ? 7 : 0x70, 6);     /* (a text set off from its number) */
+        for (int i = 0; i < 6 && s[i]; i++) ch[col++] = s[i] == '\r' ? 27 : (unsigned char)s[i];
+    }
+    col = n * 8;
+    p = scr_map[scr_rows - 1];
+    scr_clear_rows(scr_rows, scr_rows);
+    memcpy(scr_ch[p], ch, (size_t)col);
+    memcpy(scr_at[p], at, (size_t)col);
+    scr_len[p] = (short)col;
+    if (!scr_hidden) {
+        sb_term_row(scr_rows, ch, at, col);
+        sb_term_locate(eval_cursor_row(), eval_cursor_col());
+    }
+}
+
+static void key_line_set(int on) {
+    if (key_line_on && !on) {
+        scr_erase(scr_rows, scr_rows);
+        scr_locate_term(eval_cursor_row(), eval_cursor_col());
+    }
+    if (key_line_on == on) return;
+    key_line_on = on;
+    scr_region(view_top > 1 || view_bottom < scr_rows - 1);
+    key_line_draw();
 }
 
 /* KEY LIST: F1 to F12 and what each says */
 void eval_key_list(void) {
+    char line[24];
     for (int f = 1; f <= 12; f++) {
-        const char *text = ev_key_text[f <= 10 ? f : f + 19];
-        printf("F%-2d %s\n", f, text);
+        int n = snprintf(line, sizeof line, "F%-2d %s", f, ev_key_text[f <= 10 ? f : f + 19]);
+        for (int i = 0; i < n; i++) if ((unsigned char)line[i] < 32) line[i] = ' ';
+        col_puts(line);
+        col_puts("\n");
     }
-    fflush(stdout);
 }
 
 /* a key's scan code on the PC's keyboard, and whether it was shifted */
@@ -3919,12 +4212,14 @@ static int ev_key_trap_of(const char *ch, int n) {
 /* one key, as INKEY$ has it in graphics: a terminal's escape sequence for
  * an arrow or a function key made CHR$(0) and its scan code; what it does
  * not know stays bytes */
-static int ev_read_key(char *ch) {
+int eval_read_key(char *ch) {
     static const unsigned char tens[] = { 59, 60, 61, 62, 63, 0, 64, 65, 66, 67, 0, 68, 133, 134 };
     char c[3];
     int v = 0;
     if (sb_gfx_active()) return sb_gfx_inkey(ch);
     if (!sb_term_inkey(ch)) return 0;
+    if (ch[0] == '\n') ch[0] = '\r';      /* (a PC's Enter, and its Backspace) */
+    else if (ch[0] == 127) ch[0] = '\b';
     if (ch[0] != 27 || !sb_term_inkey(c)) return 1;
     if (c[0] != '[' && c[0] != 'O') {
         ev_unread[ev_nunread].b[0] = c[0];
@@ -3961,7 +4256,7 @@ static int ev_read_key(char *ch) {
  * other is kept for INKEY$ */
 static void ev_keyboard(void) {
     char ch[3];
-    int n = ev_nunread < 15 ? ev_read_key(ch) : 0;
+    int n = ev_nunread < 15 ? eval_read_key(ch) : 0;
     while (n > 0 && ev_nunread < 15) {
         int k = ev_key_trap_of(ch, n);
         if (k && ev_traps[EV_KEY_TRAP(k)].state != EV_OFF) {
@@ -3971,7 +4266,7 @@ static void ev_keyboard(void) {
             memcpy(ev_unread[ev_nunread].b, ch, 2);
             ev_unread[ev_nunread++].n = n;
         }
-        n = ev_nunread < 15 ? ev_read_key(ch) : 0;
+        n = ev_nunread < 15 ? eval_read_key(ch) : 0;
     }
 }
 
@@ -4071,15 +4366,16 @@ error_t eval_sleep(const value_t *v) {
     return ERR_NONE;
 }
 
-/* WIDTH w, made an integer -- for compiled code too */
-/* WIDTH's columns (20 to 255 kept, for the dialects that set a line's
- * length so).  In a graphics mode QBasic changes to the mode of that
- * width (probed): 80 makes SCREEN 1 into 2, 7 into 8, and 13 into text
- * (SCREEN 0, 80 columns); 40 makes 2 into 1, and 8 or 9 into 7; 40 in
- * SCREEN 11 or 12 is refused; a mode already that wide is left alone */
+/* WIDTH w, made an integer -- for compiled code too: 40 or 80 (QBasic).
+ * In a graphics mode QBasic changes to the mode of that width (probed): 80
+ * makes SCREEN 1 into 2, 7 into 8, and 13 into text (SCREEN 0, 80 columns);
+ * 40 makes 2 into 1, and 8 or 9 into 7; 40 in SCREEN 11 or 12 is refused; a
+ * mode already that wide is left alone */
 error_t eval_width(int w) {
     extern int console_width;
     int m = sb_gfx_mode(), to = -1;
+    if (!INT16_OK(w)) return ERR_OVERFLOW;
+    if (w != 40 && w != 80) return ERR_ILLEGAL_FUNCTION_CALL;
     if (w == 80) to = m == 1 ? 2 : m == 7 ? 8 : m == 13 ? 0 : -1;
     if (w == 40) {
         if (m == 11 || m == 12) return ERR_ILLEGAL_FUNCTION_CALL;
@@ -4090,8 +4386,82 @@ error_t eval_width(int w) {
         if (!to) console_width = 80;
         return ERR_NONE;
     }
-    if (m && (w == 40 || w == 80)) return ERR_NONE;
-    if (w >= 20 && w <= 255) console_width = w;
+    if (!m && w != console_width) {     /* (another text mode: cleared, the viewport gone) */
+        int a = sb_term_attr();
+        console_width = w;
+        screen_text(0, 0);              /* (in the plain colors; then the program's again) */
+        color_back(a);
+    }
+    return ERR_NONE;
+}
+
+/* The statements kept as calls of what they set (ast_setting), an argument
+ * left out an empty string -- for compiled code too */
+static error_t set_int(const value_t *v, int none, int *out) {
+    *out = none;
+    if (v->type == VAL_STRING && v->sval->len == 0) return ERR_NONE;
+    return val_to_count(v, out);
+}
+
+error_t eval_setting(const char *what, value_t *v, int nv) {
+    int n[5] = { 0, 0, 0, 0, 0 }, dev = strcmp(what, "WIDTH DEVICE") == 0;
+    if (ast_setting(what) == 1 && strcmp(what, "WIDTH LPRINT") != 0 && strcmp(what, "KEY LINE") != 0)
+        return builtin_set(what, &v[0]);
+    if (dev && v[0].type != VAL_STRING) return ERR_TYPE_MISMATCH;
+    for (int i = dev; i < nv && i < 5; i++) EVAL_CHECK(set_int(&v[i], -1, &n[i]));
+    if (strcmp(what, "SCREEN PAGES") == 0)
+        for (int i = 1; i < 4; i++)
+            if (v[i].type != VAL_STRING && (n[i] < 0 || n[i] > 255)) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (strcmp(what, "KEY LINE") == 0) {
+        key_line_set(n[0] != 0);
+        return ERR_NONE;
+    }
+    if (strcmp(what, "PCOPY") == 0) return scr_pcopy(n[0], n[1]);
+    if (strcmp(what, "LOCATE CURSOR") == 0) {   /* row, column, shown, first line, last line */
+        if ((v[2].type != VAL_STRING && (n[2] < 0 || n[2] > 1)) ||
+            (v[3].type != VAL_STRING && (n[3] < 0 || n[3] > 31)) ||
+            (v[4].type != VAL_STRING && (n[4] < 0 || n[4] > 31 || v[3].type == VAL_STRING)))
+            return ERR_ILLEGAL_FUNCTION_CALL;
+        if (v[0].type == VAL_STRING && v[1].type == VAL_STRING) return ERR_NONE;
+        return eval_locate(v[0].type == VAL_STRING ? eval_cursor_row() : n[0],
+                           v[1].type == VAL_STRING ? eval_cursor_col() : n[1]);
+    }
+    if (strcmp(what, "COLOR BORDER") == 0) {
+        int fg = v[0].type != VAL_STRING, bg = v[1].type != VAL_STRING;
+        if (!fg && !bg && v[2].type == VAL_STRING) return ERR_ILLEGAL_FUNCTION_CALL;
+        EVAL_CHECK(eval_color_begin());
+        if (fg) EVAL_CHECK(eval_color_fg(n[0]));
+        if (bg) EVAL_CHECK(eval_color_bg(n[1]));
+        if (v[2].type != VAL_STRING && (n[2] < 0 || n[2] > 15)) return ERR_ILLEGAL_FUNCTION_CALL;
+        if (fg || bg) eval_color(n[0], n[1], fg, bg);
+        return ERR_NONE;
+    }
+    if (strcmp(what, "SCREEN PAGES") == 0) {    /* mode, burst, the page printed to, the one shown */
+        if (v[0].type != VAL_STRING) {
+            if (!sb_gfx_mode() && !n[0] && (n[2] > 7 || n[3] > 7)) return ERR_ILLEGAL_FUNCTION_CALL;
+            EVAL_CHECK(eval_screen(n[0]));
+        }
+        if (v[1].type != VAL_STRING && !sb_gfx_mode() && (n[1] != 0) != scr_burst) {
+            scr_burst = !scr_burst;             /* (the other text mode of BIOS's two: cleared) */
+            screen_text(0, 0);
+        }
+        if (sb_gfx_mode() || (v[2].type == VAL_STRING && v[3].type == VAL_STRING)) return ERR_NONE;
+        if (v[2].type == VAL_STRING) n[2] = scr_apage;
+        if (v[3].type == VAL_STRING) n[3] = n[2];
+        return scr_set_pages(n[2], n[3]);
+    }
+    if (dev) {
+        static const char *const devs[] = { "SCRN:", "LPT1:", "LPT2:", "LPT3:", "COM1:", "COM2:" };
+        int d = 0;
+        while (d < 6 && strcasecmp(v[0].sval->data, devs[d]) != 0) d++;
+        if (d == 6) return ERR_ILLEGAL_FUNCTION_CALL;
+        if (n[1] < 1 || n[1] > 255) return ERR_ILLEGAL_FUNCTION_CALL;
+        if (d == 0) return n[1] == 40 || n[1] == 80 ? eval_width(n[1]) : ERR_NONE;
+        if (d > 3) return ERR_NONE;
+        n[0] = n[1];
+    }
+    if (n[0] < 1 || n[0] > 255) return ERR_ILLEGAL_FUNCTION_CALL;
+    lprint_width = n[0];
     return ERR_NONE;
 }
 
@@ -5775,6 +6145,7 @@ void eval_reset(void) {
         extern int console_width;
         pc_def_seg_home();
         console_width = 80;
+        lprint_width = 80;
     }
     if (restart_kind == START_FRESH) sb_term_init();
     deftype_init();

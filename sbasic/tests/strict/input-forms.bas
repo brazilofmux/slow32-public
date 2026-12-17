@@ -1,0 +1,17 @@
+' INPUT and LINE INPUT as QBasic loads them
+INPUT ; "a"; b$
+INPUT ; c
+LINE INPUT ; "a"; b$
+LINE INPUT ; b$
+INPUT "a", b$, d(3)
+WRITE 1; 2, 3
+WRITE
+LOCATE , , , 5
+LOCATE , , 1
+COLOR , , 3
+COLOR
+SCREEN
+SCREEN , , 1
+WIDTH LPRINT 70
+WIDTH "LPT1:", 70
+WIDTH , 25

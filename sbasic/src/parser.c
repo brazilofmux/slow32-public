@@ -1045,8 +1045,10 @@ static stmt_t *parse_input(parser_t *p) {
         if (!prompt) {
             parser_error(p, ERR_OUT_OF_MEMORY); return NULL;
         }
-        if (!lexer_match(&p->lex, TOK_SEMICOLON) && lexer_match(&p->lex, TOK_COMMA))
+        if (!lexer_match(&p->lex, TOK_SEMICOLON)) {
+            if (!expect(p, TOK_COMMA)) { free(prompt); return NULL; }
             no_question = 1;
+        }
     }
     stmt_t *s = stmt_input(prompt, line);
     free(prompt);
@@ -1070,68 +1072,34 @@ static stmt_t *parse_cls(parser_t *p) {
     return s;
 }
 
+static stmt_t *parse_setting(parser_t *p, const char *what, int line);
+static stmt_t *setting_of(parser_t *p, const char *what, expr_t **e, int n, int line);
+static int expr_is_text(const expr_t *e);
+static int parse_optional(parser_t *p, expr_t **e, int max);
+
 /* LOCATE [row] [, [col] [, cursor [, start [, stop]]]]: a row or a
  * column left out keeps the cursor's (QuickBASIC); the cursor's shape
  * evaluated, no more */
 static stmt_t *parse_locate(parser_t *p) {
-    int line = lexer_peek(&p->lex)->line;
-    expr_t *e[5] = { NULL, NULL, NULL, NULL, NULL };
+    int line = lexer_peek(&p->lex)->line, n;
+    expr_t *e[5];
+    stmt_t *s;
     lexer_skip(&p->lex); /* consume LOCATE */
-    for (int i = 0; i < 5; i++) {
-        if (!at_stmt_end(p) && !lexer_check(&p->lex, TOK_COMMA)) {
-            e[i] = parse_expr(p);
-            if (!e[i]) {
-                for (int j = 0; j < i; j++) expr_free(e[j]);
-                return NULL;
-            }
-        }
-        if (!lexer_match(&p->lex, TOK_COMMA)) break;
-    }
-    if (!at_stmt_end(p)) {
-        parser_error(p, ERR_SYNTAX);
-        for (int j = 0; j < 5; j++) expr_free(e[j]);
-        return NULL;
-    }
-    stmt_t *st = stmt_locate(e[0], e[1], line);
-    if (!st) { for (int j = 0; j < 5; j++) expr_free(e[j]); return NULL; }
-    for (int i = 0; i < 3; i++) st->locate_stmt.rest[i] = e[2 + i];
-    return st;
+    if ((n = parse_optional(p, e, 5)) < 0) return NULL;
+    if (n > 2) return setting_of(p, "LOCATE CURSOR", e, 5, line);   /* (the cursor's look) */
+    if (!(s = stmt_locate(e[0], e[1], line))) { expr_free(e[0]); expr_free(e[1]); }
+    return s;
 }
 
 static stmt_t *parse_color(parser_t *p) {
-    int line = lexer_peek(&p->lex)->line;
-    int has_fg = 0;
-    int has_bg = 0;
-    expr_t *fg = NULL;
-    expr_t *bg = NULL;
-
+    int line = lexer_peek(&p->lex)->line, n;
+    expr_t *e[3];
+    stmt_t *s;
     lexer_skip(&p->lex); /* consume COLOR */
-
-    if (at_stmt_end(p))
-        return stmt_color(NULL, NULL, 0, 0, line);
-
-    if (!lexer_check(&p->lex, TOK_COMMA)) {
-        fg = parse_expr(p);
-        if (!fg) return NULL;
-        has_fg = 1;
-    }
-    if (lexer_match(&p->lex, TOK_COMMA)) {
-        if (!at_stmt_end(p)) {
-            bg = parse_expr(p);
-            if (!bg) {
-                expr_free(fg);
-                return NULL;
-            }
-            has_bg = 1;
-        }
-    }
-    if (!at_stmt_end(p)) {
-        parser_error(p, ERR_SYNTAX);
-        expr_free(fg);
-        expr_free(bg);
-        return NULL;
-    }
-    return stmt_color(fg, bg, has_fg, has_bg, line);
+    if ((n = parse_optional(p, e, 3)) < 0) return NULL;
+    if (n == 0 || n > 2) return setting_of(p, "COLOR BORDER", e, 3, line);  /* (COLOR alone: an error, run) */
+    if (!(s = stmt_color(e[0], e[1], e[0] != NULL, e[1] != NULL, line))) { expr_free(e[0]); expr_free(e[1]); }
+    return s;
 }
 
 /* --- Graphics statements (tube fb) --- */
@@ -2693,12 +2661,12 @@ static stmt_t *parse_write_stmt(parser_t *p) {
                 expr_free(e); stmt_free(s); return NULL;
             }
             char sep = ',';
-            if (lexer_check(&p->lex, TOK_COMMA)) lexer_skip(&p->lex);
-            else sep = '\0';
+            if (!lexer_match(&p->lex, TOK_COMMA) && !lexer_match(&p->lex, TOK_SEMICOLON)) sep = '\0';
             if (stmt_write_file_add(s, e, sep) < 0) {
                 parser_error(p, ERR_OUT_OF_MEMORY); stmt_free(s); return NULL;
             }
-            if (sep == '\0' || at_stmt_end(p)) break;
+            if (sep == '\0') break;
+            if (at_stmt_end(p)) { parser_error(p, ERR_SYNTAX); stmt_free(s); return NULL; }
         }
         return s;
     }
@@ -2714,12 +2682,12 @@ static stmt_t *parse_write_stmt(parser_t *p) {
             expr_free(e); stmt_free(s); return NULL;
         }
         char sep = ',';
-        if (lexer_check(&p->lex, TOK_COMMA)) lexer_skip(&p->lex);
-        else sep = '\0';
+        if (!lexer_match(&p->lex, TOK_COMMA) && !lexer_match(&p->lex, TOK_SEMICOLON)) sep = '\0';
         if (stmt_print_add(s, e, sep) < 0) {
             parser_error(p, ERR_OUT_OF_MEMORY); stmt_free(s); return NULL;
         }
-        if (sep == '\0' || at_stmt_end(p)) break;
+        if (sep == '\0') break;
+        if (at_stmt_end(p)) { parser_error(p, ERR_SYNTAX); stmt_free(s); return NULL; }
     }
     return s;
 }
@@ -2760,18 +2728,19 @@ static stmt_t *parse_line_input(parser_t *p) {
         if (!parse_target(p, s, stmt_input_file_add_target)) { stmt_free(s); return NULL; }
         return s;
     }
-    /* Console variant: LINE INPUT [prompt;] var$ */
+    /* Console variant: LINE INPUT [;] [prompt;] var$ */
     char *prompt = NULL;
+    int same_line = lexer_match(&p->lex, TOK_SEMICOLON);
     if (lexer_check(&p->lex, TOK_STRING_LIT)) {
         token_t t = lexer_next(&p->lex);
         prompt = strdup(t.text);
         if (!prompt) { parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
-        if (!lexer_match(&p->lex, TOK_SEMICOLON))
-            lexer_match(&p->lex, TOK_COMMA);
+        if (!lexer_match(&p->lex, TOK_SEMICOLON) && !expect(p, TOK_COMMA)) { free(prompt); return NULL; }
     }
     stmt_t *s = stmt_alloc(STMT_LINE_INPUT_CONSOLE, line);
     if (!s) { free(prompt); parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
     s->input.prompt = prompt;
+    s->input.same_line = same_line;
     if (!parse_target(p, s, stmt_input_add_target)) { stmt_free(s); return NULL; }
     return s;
 }
@@ -3369,6 +3338,48 @@ static stmt_t *parse_paren_dispatch(parser_t *p, const char *name, const char *a
  * = expr, .field = expr, or (subscripts) = expr -- the last parsed by
  * parse_paren_dispatch, so name(args) with no = comes back as a call.
  * NULL, with no error set, when none of the three follows. */
+/* a setting's call of n arguments, an empty string for one left out */
+static stmt_t *setting_of(parser_t *p, const char *what, expr_t **e, int n, int line) {
+    stmt_t *s = stmt_call(what, line);
+    int ok = s != NULL;
+    for (int i = 0; i < n; i++) {
+        if (ok && !e[i] && !(e[i] = expr_literal(val_string_cstr(""), line))) ok = 0;
+        if (ok) stmt_call_add_arg(s, e[i]);
+        else expr_free(e[i]);
+    }
+    if (!ok) { stmt_free(s); parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
+    return s;
+}
+
+/* a string, by how it is written */
+static int expr_is_text(const expr_t *e) {
+    if (e->type == EXPR_LITERAL) return e->literal.type == VAL_STRING;
+    if (e->type == EXPR_VARIABLE) return e->var.var_type == VAL_STRING;
+    if (e->type == EXPR_CALL) return e->call.name[strlen(e->call.name) - 1] == '$';
+    if (e->type == EXPR_BINARY) return expr_is_text(e->binary.left);
+    return 0;
+}
+
+/* up to max arguments, any but the last left out: how many places, or -1 */
+static int parse_optional(parser_t *p, expr_t **e, int max) {
+    int n = 0;
+    for (int i = 0; i < max; i++) e[i] = NULL;
+    if (at_stmt_end(p)) return 0;
+    for (;;) {
+        if (n == max) parser_error(p, ERR_SYNTAX);
+        else if (!lexer_check(&p->lex, TOK_COMMA)) e[n] = parse_expr(p);
+        if (p->error == ERR_NONE && n < max) {
+            n++;
+            if (lexer_match(&p->lex, TOK_COMMA)) continue;
+            if (!e[n - 1] || !at_stmt_end(p)) parser_error(p, ERR_SYNTAX);
+        }
+        break;
+    }
+    if (p->error == ERR_NONE) return n;
+    for (int i = 0; i < max; i++) { expr_free(e[i]); e[i] = NULL; }
+    return -1;
+}
+
 /* DATE$ = e, TIME$ = e, ENVIRON e: a call of what sets it */
 static stmt_t *parse_setting(parser_t *p, const char *what, int line) {
     expr_t *e = parse_expr(p);
@@ -3716,21 +3727,15 @@ static stmt_t *parse_stmt_in(parser_t *p) {
         case TOK_SCREEN: {
             int line = tok->line;
             lexer_skip(&p->lex);
-            /* SCREEN [mode][, ...]: the mode left out keeps the one in force */
-            expr_t *mode = NULL;
-            if (!lexer_check(&p->lex, TOK_COMMA) && !(mode = parse_expr(p))) return NULL;
-            /* burst/apage/vpage arguments: parse and ignore */
-            while (lexer_match(&p->lex, TOK_COMMA)) {
-                if (at_stmt_end(p) || lexer_check(&p->lex, TOK_COMMA)) continue;
-                expr_t *e = parse_expr(p);
-                if (!e) { expr_free(mode); return NULL; }
-                expr_free(e);
-            }
+            /* SCREEN [mode][, [burst][, [the page printed to][, the one shown]]] */
+            expr_t *e[4];
+            int n = parse_optional(p, e, 4);
+            if (n < 0) return NULL;
+            if (n == 0) e[0] = expr_literal(val_integer(-1), line);     /* (an error, run) */
+            if (n > 1) return setting_of(p, "SCREEN PAGES", e, 4, line);
             stmt_t *s = stmt_alloc(STMT_SCREEN, line);
-            if (!s) { expr_free(mode); parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
-            /* (every argument left out: QBasic's "Expected: expression"; one
-             * here keeps the mode) */
-            s->shell_stmt.command = mode;
+            if (!s) { expr_free(e[0]); parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
+            s->shell_stmt.command = e[0];
             return s;
         }
 
@@ -3776,11 +3781,17 @@ static stmt_t *parse_stmt_in(parser_t *p) {
         case TOK_WIDTH: {
             int line = tok->line;
             lexer_skip(&p->lex);
-            /* WIDTH cols[, rows], or WIDTH , rows: the columns kept */
+            /* WIDTH cols[, rows], or WIDTH , rows: the columns kept; WIDTH
+             * LPRINT n; WIDTH device$, n */
             expr_t *cols = NULL, *rows = NULL;
+            if (lexer_match(&p->lex, TOK_LPRINT)) return parse_setting(p, "WIDTH LPRINT", line);
             if (!lexer_check(&p->lex, TOK_COMMA) && !(cols = parse_expr(p))) return NULL;
             if (lexer_match(&p->lex, TOK_COMMA) && !(rows = parse_expr(p))) { expr_free(cols); return NULL; }
             if (!cols && !rows) { parser_error(p, ERR_SYNTAX); return NULL; }
+            if (cols && rows && expr_is_text(cols)) {
+                expr_t *e[2] = { cols, rows };
+                return setting_of(p, "WIDTH DEVICE", e, 2, line);
+            }
             stmt_t *s = stmt_alloc(STMT_WIDTH, line);
             if (!s) { expr_free(cols); expr_free(rows); parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
             s->width_stmt.columns = cols;
@@ -3834,26 +3845,28 @@ static stmt_t *parse_stmt_in(parser_t *p) {
         }
 
         case TOK_PCOPY: {
-            /* Two numeric arguments, no-op */
             int line = tok->line;
+            expr_t *e[2];
             lexer_skip(&p->lex);
-            expr_t *e = parse_expr(p);
-            if (e) expr_free(e);
-            if (lexer_match(&p->lex, TOK_COMMA)) {
-                e = parse_expr(p);
-                if (e) expr_free(e);
-            }
-            return stmt_alloc(STMT_NOOP, line);
+            if (!(e[0] = parse_expr(p))) return NULL;
+            if (!expect(p, TOK_COMMA) || !(e[1] = parse_expr(p))) { expr_free(e[0]); return NULL; }
+            return setting_of(p, "PCOPY", e, 2, line);
         }
 
         case TOK_KEY: {
             /* KEY(n) ON|OFF|STOP; KEY LIST; KEY n, s$; KEY ON and KEY OFF,
-             * the soft keys' line, are not shown here */
+             * the last row with the keys' texts */
             int line = tok->line;
             stmt_t *ev = parse_event_set(p);
             if (ev) return ev;
             lexer_skip(&p->lex);
-            if (event_action(p) >= 0) return stmt_alloc(STMT_NOOP, line);
+            {
+                int a = event_action(p);
+                if (a >= 0) {
+                    expr_t *e = expr_literal(val_integer(a == EV_ON), line);
+                    return setting_of(p, "KEY LINE", &e, 1, line);
+                }
+            }
             if (lexer_check(&p->lex, TOK_LIST) ||
                 (lexer_check(&p->lex, TOK_IDENT) && strcmp(lexer_peek(&p->lex)->text, "LIST") == 0)) {
                 lexer_skip(&p->lex);

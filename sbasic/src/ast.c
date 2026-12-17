@@ -3,7 +3,13 @@
 #include <string.h>
 
 int ast_setting(const char *name) {
-    return strcmp(name, "DATE$") == 0 || strcmp(name, "TIME$") == 0 || strcmp(name, "ENVIRON") == 0;
+    static const struct { const char *name; int n; } set[] = {
+        {"DATE$", 1}, {"TIME$", 1}, {"ENVIRON", 1}, {"WIDTH LPRINT", 1}, {"WIDTH DEVICE", 2}, {"KEY LINE", 1},
+        {"PCOPY", 2}, {"LOCATE CURSOR", 5}, {"COLOR BORDER", 3}, {"SCREEN PAGES", 4},
+    };
+    for (int i = 0; i < (int)(sizeof set / sizeof set[0]); i++)
+        if (strcmp(name, set[i].name) == 0) return set[i].n;
+    return 0;
 }
 
 /* Safe copy into 64-byte AST name field (always null-terminates; the
@@ -535,7 +541,6 @@ void stmt_free(stmt_t *s) {
             case STMT_LOCATE:
                 expr_free(s->locate_stmt.row);
                 expr_free(s->locate_stmt.col);
-                for (int i = 0; i < 3; i++) expr_free(s->locate_stmt.rest[i]);
                 break;
             case STMT_COLOR:
                 expr_free(s->color_stmt.fg);
@@ -1281,7 +1286,6 @@ void stmt_exprs(stmt_t *s, void (*fn)(expr_t *, void *), void *ctx) {
         break;
     case STMT_LOCATE:
         X(s->locate_stmt.row); X(s->locate_stmt.col);
-        for (int i = 0; i < 3; i++) X(s->locate_stmt.rest[i]);
         break;
     case STMT_COLOR: X(s->color_stmt.fg); X(s->color_stmt.bg); break;
     case STMT_ASSIGN: X(s->assign.value); break;

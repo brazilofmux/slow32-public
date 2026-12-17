@@ -3371,7 +3371,7 @@ static void bc_input(stmt_t *s) {
         int t = target_type(s->input.varnames[i], s->input.targets[i]);
         if (!s->input.targets[i])       /* a variable: a string's, or a number (exec_input) */
             t = var_get(s->input.varnames[i], s->input.vartypes[i], s->line)->type == VAL_STRING
-                ? VAL_STRING : VAL_DOUBLE;
+                ? VAL_STRING : var_get(s->input.varnames[i], s->input.vartypes[i], s->line)->type;
         types[i] = (char)('A' + t);
     }
     types[n] = '\0';
@@ -3637,11 +3637,17 @@ static void bc_call(stmt_t *s) {
     bv_t r;
     if (!p) {
         if (ast_setting(s->call_stmt.name)) {
-            bv_t v = dynv(expr(s->call_stmt.args[0]));
-            int cb = h_ncarg;
+            bv_t v[5];
+            int cb, n = s->call_stmt.nargs;
+            for (int i = 0; i < n && i < 5; i++) v[i] = dynv(expr(s->call_stmt.args[i]));
+            for (int i = 0; i < n && i < 5; i++) {
+                cb = h_ncarg;
+                carg_bv(v[i]);
+                call_end(cb, 3, "bcrt_setting_arg", NULL);
+            }
+            cb = h_ncarg;
             carg(saddr(s->call_stmt.name, (int)strlen(s->call_stmt.name)), 0);
-            carg_bv(v);
-            call_end(cb, 4, "bcrt_setting", NULL);
+            call_end(cb, 1, "bcrt_setting", NULL);
             return;
         }
         int save = strcmp(s->call_stmt.name, "BSAVE") == 0, n = s->call_stmt.nargs;
@@ -4537,14 +4543,12 @@ static void bc_stmt(stmt_t *s) {
         break;
     }
     case STMT_LOCATE: {         /* row and column (left out: the cursor's), then made
-                                 * integers; the cursor's shape evaluated (exec_locate) */
+                                 * integers (exec_locate) */
         bv_t r = s->locate_stmt.row ? expr(s->locate_stmt.row)
                                     : mk(call_end(h_ncarg, 0, "bcrt_cursor_row", NULL), -1, -1, VAL_LONG);
         bv_t c = s->locate_stmt.col ? expr(s->locate_stmt.col)
                                     : mk(call_end(h_ncarg, 0, "bcrt_cursor_col", NULL), -1, -1, VAL_LONG);
         int ri = coerce(r, VAL_LONG).lo, ci = coerce(c, VAL_LONG).lo, cb;
-        for (int i = 0; i < 3; i++)
-            if (s->locate_stmt.rest[i]) handle_of(s->locate_stmt.rest[i]);
         cb = h_ncarg;
         carg(ri, 0); carg(ci, 0);
         call_end(cb, 2, "bcrt_locate", NULL);
@@ -4577,7 +4581,8 @@ static void bc_stmt(stmt_t *s) {
         }
         cb = h_ncarg;
         carg(s->input.prompt ? saddr(s->input.prompt, (int)strlen(s->input.prompt)) : iconst(0), 0);
-        p = call_end(cb, 1, "bcrt_line_input", NULL);
+        carg(iconst(s->input.same_line), 0);
+        p = call_end(cb, 2, "bcrt_line_input", NULL);
         if (t) store_target(s->line, s->input.varnames[0], 0, t, mk(p, -1, -1, VAL_STRING));
         else if (v) var_store(v, mk(p, -1, -1, VAL_STRING));
         else { cb = h_ncarg; carg(p, 0); call_end(cb, 1, "bcrt_unref", NULL); }

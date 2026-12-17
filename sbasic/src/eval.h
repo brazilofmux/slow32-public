@@ -178,7 +178,7 @@ error_t eval_locate(int row, int col);
 int eval_cursor_row(void);
 int eval_cursor_col(void);
 void eval_color(int fg, int bg, int has_fg, int has_bg);
-error_t eval_line_input(const char *prompt, value_t *out);
+error_t eval_line_input(const char *prompt, int same_line, value_t *out);
 void eval_write_value(const value_t *v);
 error_t eval_sleep(const value_t *v);
 error_t eval_width(int w);
@@ -277,5 +277,12 @@ extern int print_row;
 
 /* Points to the active column counter (stdout or file) for TAB() */
 extern int *active_print_col;
+
+/* WIDTH LPRINT, PCOPY, KEY ON and the rest of ast_setting's */
+error_t eval_setting(const char *what, value_t *v, int n);
+extern int lprint_width;
+
+/* a key waiting, as INKEY$ has it: its bytes, or 0 */
+int eval_read_key(char *ch);
 
 #endif

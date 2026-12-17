@@ -1120,10 +1120,13 @@ static void ty_store(check_t *c, expr_t *e, int k, const char *rec, const char *
 }
 
 /* names and targets read into: no record (QB: "Type mismatch") */
+static void type_word(check_t *c, const char *name, int line);
 static void ty_reads(check_t *c, int line, char (*names)[64], expr_t **targets, int n) {
     for (int i = 0; i < n; i++)
         if ((targets[i] ? ty_expr(c, targets[i]) : name_k(names[i])) == K_REC)
             ty_mismatch(c, line, "a record read whole");
+        else if (targets[i] && targets[i]->type == EXPR_CALL)
+            type_word(c, targets[i]->call.name, line);
 }
 
 /* name's exact type: by its suffix, as it was declared, else a SINGLE; -1
@@ -1499,7 +1502,6 @@ static void ty_stmt(check_t *c, stmt_t *s) {
     case STMT_LOCATE:
         ty_want(c, s->locate_stmt.row, K_NUM, "a string in LOCATE");
         ty_want(c, s->locate_stmt.col, K_NUM, "a string in LOCATE");
-        for (int i = 0; i < 3; i++) ty_want(c, s->locate_stmt.rest[i], K_NUM, "a string in LOCATE");
         return;
     case STMT_COLOR:
         ty_want(c, s->color_stmt.fg, K_NUM, "a string in COLOR");
@@ -1537,7 +1539,13 @@ static void ty_stmt(check_t *c, stmt_t *s) {
         if ((d = ty_proc(s->call_stmt.name)) && d->type == STMT_SUB_DEF)
             ty_args(c, s->line, d, s->call_stmt.args, s->call_stmt.nargs);
         else if (ast_setting(s->call_stmt.name))
-            ty_want(c, s->call_stmt.args[0], K_STR, "DATE$, TIME$ or ENVIRON set to a number");
+            for (int i = 0; i < s->call_stmt.nargs; i++) {
+                const expr_t *e = s->call_stmt.args[i];
+                int str = strchr(s->call_stmt.name, '$') || strcmp(s->call_stmt.name, "ENVIRON") == 0 ||
+                          (i == 0 && strcmp(s->call_stmt.name, "WIDTH DEVICE") == 0);
+                if (!str && e->type == EXPR_LITERAL && e->literal.type == VAL_STRING && !e->literal.sval->len) continue;
+                ty_want(c, s->call_stmt.args[i], str ? K_STR : K_NUM, "a statement's string a number, or its number a string");
+            }
         else if (!d && (strcmp(s->call_stmt.name, "BSAVE") == 0 || strcmp(s->call_stmt.name, "BLOAD") == 0))
             for (int i = 0; i < s->call_stmt.nargs; i++)        /* a file's name, then numbers */
                 ty_want(c, s->call_stmt.args[i], i ? K_NUM : K_STR, "BSAVE or BLOAD's file a number, or its address a string");

@@ -59,7 +59,12 @@ for testfile in "$BASDIR"/tests/*.bas; do
     TOTAL=$((TOTAL + 1))
 
     # Run test: merge stdout+stderr, filter emulator lines
-    raw_output=$( (cat "$testfile"; echo "RUN") | (cd "$BASDIR" && "$EMU" "$SBASIC") 2>&1 ) && status=0 || status=$?
+    # (one with a .in is run by name, the .in its keyboard)
+    if [ -f "${testfile%.bas}.in" ]; then
+        raw_output=$( (cd "$BASDIR" && "$EMU" "$SBASIC" "$testfile") < "${testfile%.bas}.in" 2>&1 ) && status=0 || status=$?
+    else
+        raw_output=$( (cat "$testfile"; echo "RUN") | (cd "$BASDIR" && "$EMU" "$SBASIC") 2>&1 ) && status=0 || status=$?
+    fi
     actual=$( printf '%s\n' "$raw_output" | filter_output )
 
     # its exit status: 1 when an error stopped it -- its last line says so

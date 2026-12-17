@@ -172,7 +172,7 @@ SINGLE and 16 for a DOUBLE; fixed point while the digits fit, else
 `WRITE` writes numbers without either space.  `PRINT` takes `USING` and
 its format at its start or after other items, once.
 
-The screen is 80 columns (`WIDTH` changes it):
+The screen is 80 columns (or 40, by `WIDTH`):
 
 - `,` moves to the next 14-column zone; past the last zone that fits,
   to a new line.  In a file the zones go on without wrapping.
@@ -184,8 +184,33 @@ The screen is 80 columns (`WIDTH` changes it):
   ends no line.
 - `CHR$(13)` and `CHR$(10)` start a new line, `CHR$(9)` goes to the next
   stop of 8, `CHR$(7)` beeps (it reaches a terminal and nothing else).
+- `CHR$(11)` is home, `CHR$(12)` a `CLS`, and `CHR$(28)` to `CHR$(31)`
+  move the cursor right, left, up and down inside the viewport.  The
+  other control characters take a column, and `SCREEN(r, c)` gives them
+  back; a terminal shows a space for one.
 
-`LPRINT` writes to standard error, with its own column (`LPOS`).
+`LPRINT` writes to standard error, with its own column (`LPOS`) and its
+own width (`WIDTH LPRINT n`).
+
+## The text screen
+
+25 rows (43 or 50 by `WIDTH , rows`), kept in memory, so that `SCREEN`,
+`CSRLIN` and `POS` work whatever the output is.  A terminal is driven to
+match.  As QBasic, held to it by tests/textctl.bas and textpages.bas:
+
+- `CLS` clears the `VIEW PRINT` rows and the last row, `CLS 0` all, `CLS 1`
+  nothing (in text), `CLS 2` the `VIEW PRINT` rows.
+- `WIDTH` to another size clears in plain colors, ends `VIEW PRINT` and
+  keeps the program's colors; to the same size it does nothing.  Columns
+  are 40 or 80, else error 5.
+- `SCREEN 0` in text does nothing.  A change of the burst argument (0 or
+  not) clears every page; a change of page, or of mode, makes the colors
+  7 and 0.
+- `SCREEN , , a, v` and `PCOPY`: 8 pages, each with its text and cursor.
+- `KEY ON` draws the keys' texts in the last row, which `LOCATE` then
+  does not reach; `KEY OFF` clears it.
+- `LOCATE`'s cursor arguments and `COLOR`'s border are checked and have no
+  effect; a foreground of 16 to 31 is steady, and reads back as blinking.
 
 ## Input
 
@@ -193,9 +218,16 @@ The screen is 80 columns (`WIDTH` changes it):
 a `,` does not; `INPUT;` keeps the cursor on the line.  Fields are
 separated by commas; a string may be quoted.  A field that is not a
 number where one is wanted, or too few or too many fields, is `Redo from
-start` and the prompt again.  When standard input is not a terminal the
-line read is echoed, so a run with its keys piped in reads like the
-screen.
+start` and the prompt again; a number too large for its variable says
+`Overflow` first, and one too large for its own `%` or `&` `Type
+mismatch`.  In a number blanks do not count, `&H` and `&O` are taken, and
+no digits at all are 0.  `LINE INPUT ;` keeps the cursor on the line too.
+When standard input is not a terminal the line read is echoed, so a run
+with its keys piped in reads like the screen.
+
+`INPUT$(n)` and `INKEY$` give Enter as `CHR$(13)`.  At a terminal keys are
+read as they are struck, not shown, from the first one asked for until
+the next `INPUT`; `^C` still stops the program.
 
 `DATA` items are raw text: unquoted strings, empty items and `+` signs
 are fine, and `READ` decides by its variable's type.  A quoted item

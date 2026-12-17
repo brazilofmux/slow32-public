@@ -1,0 +1,1 @@
+LINE INPUT "a" b$

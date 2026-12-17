@@ -255,7 +255,6 @@ typedef struct stmt {
         struct {
             expr_t *row;            /* NULL: the cursor's row stays */
             expr_t *col;            /* NULL: its column stays */
-            expr_t *rest[3];        /* cursor, start, stop: evaluated, no more */
         } locate_stmt;
 
         /* STMT_COLOR */
@@ -824,7 +823,9 @@ int ast_name_bare(const char *name, char *bare);
 /* QuickBASIC's statements of the machine's memory and code, which a
  * program calls as it calls a SUB (BSAVE, BLOAD, CALL ABSOLUTE): known,
  * and "Advanced feature unavailable" here */
-int ast_setting(const char *name);      /* DATE$ =, TIME$ =, ENVIRON: a STMT_CALL of one value (builtin_set) */
+/* DATE$ =, WIDTH LPRINT and other statements kept as a STMT_CALL of what they
+ * set (eval_setting): how many arguments, or 0 */
+int ast_setting(const char *name);
 int ast_machine_sub(const char *name);
 int stmt_next_add_var(stmt_t *s, const char *name);
 int stmt_def_fn_add_param(stmt_t *s, const char *name, val_type_t type);
