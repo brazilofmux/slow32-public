@@ -56,10 +56,11 @@ static int safety_yes(const char *question);
 
 /* SET TALK as dBASE III talks (the interpreter): a line through the
  * console stream -- the screen, the alternate file, the printer -- a
- * newline first, as ? writes it; a compiled program keeps the older
- * messages.  The words and widths are dBASE III PLUS's own. */
+ * newline first, as ? writes it.  The words and widths are dBASE III
+ * PLUS's own.  With Clipper's display (a compiled program) nothing talks:
+ * Clipper has no SET TALK (its guide's answer is a directive that makes
+ * the command nothing), and the messages it had here were our own. */
 static int talk_dbase(void) { return set_opts.talk && val_dbase_widths(); }
-static int talk_other(void) { return set_opts.talk && !val_dbase_widths(); }
 static void talk_line(const char *fmt, ...) {
     char buf[512];
     va_list ap;
@@ -1043,7 +1044,6 @@ static void cmd_use(dbf_t *db, const char *arg) {
             wa->locate_cond[0] = '\0';
             wa->locate_last_rec = 0;
             clear_filter(wa);
-            if (talk_other()) printf("Database closed.\n");
         }
         return;
     }
@@ -1168,9 +1168,6 @@ static void cmd_use(dbf_t *db, const char *arg) {
      * record past the end, EOF() and BOF() both true */
     cmd_go(db, "TOP");
 
-    if (talk_other())   /* dBASE says nothing */
-        printf("Database %s opened with %d record(s).\n",
-               db->filename, (int)db->record_count);
 }
 
 /* ---- APPEND BLANK ---- */
@@ -1190,8 +1187,6 @@ static void cmd_append_blank(dbf_t *db) {
 
     expr_ctx.eof_flag = 0;
     expr_ctx.bof_flag = 0;
-    if (talk_other())   /* dBASE says nothing */
-        printf("Record %d added.\n", (int)db->record_count);
 }
 
 /* ---- GO / GOTO ---- */
@@ -1830,7 +1825,6 @@ static int locate_cb(dbf_t *db, uint32_t recno, void *userdata) {
     cur_wa()->locate_last_rec = recno;
     expr_ctx.found = 1;
     if (talk_dbase()) talk_line("Record =%8d", (int)recno);
-    else if (set_opts.talk) printf("Record = %d\n", (int)recno);
     return REC_STOP; /* Stop after first match */
 }
 
@@ -1865,7 +1859,6 @@ static void cmd_locate(dbf_t *db, lexer_t *l) {
         dbf_move_eof(db);
         cur_wa()->locate_last_rec = 0;
         if (talk_dbase()) talk_line("End of LOCATE scope");
-        else if (set_opts.talk) printf("End of LOCATE scope\n");
     }
 }
 
@@ -1914,7 +1907,6 @@ static void cmd_continue(dbf_t *db) {
     expr_ctx.found = 0;
     expr_ctx.eof_flag = 1;
     if (talk_dbase()) talk_line("End of LOCATE scope");
-    else if (set_opts.talk) printf("End of LOCATE scope\n");
 }
 
 /* ---- COUNT [scope] [FOR cond] ---- */
@@ -1939,8 +1931,6 @@ static void cmd_count(dbf_t *db, lexer_t *l) {
     count = process_records(db, &c, PROC_USE_FILTER | PROC_SKIP_DELETED_SET, count_cb, NULL);
     if (count < 0) return;
     if (talk_dbase()) talk_records(count, "");
-    else if (set_opts.talk)
-        printf("%d record(s)\n", count);
     if (c.to_var[0]) {
         value_t v = val_num((double)count);
         memvar_set(&memvar_store, c.to_var, &v);
@@ -2075,7 +2065,6 @@ static void cmd_aggregate(dbf_t *db, lexer_t *l, int average) {
     count = process_records(db, &c, PROC_USE_FILTER | PROC_SKIP_DELETED_SET, agg_cb, &actx);
     if (count < 0) return;
     if (talk_dbase()) talk_records(count, average ? "averaged" : "summed");
-    else if (set_opts.talk) printf("%d record(s) %s\n", count, average ? "averaged" : "summed");
     if (talk_dbase() && count > 0) {
         /* the table dBASE III shows: each column as wide as the expression
          * (a total three wider), or as its text; a blank between columns */
@@ -2103,11 +2092,6 @@ static void cmd_aggregate(dbf_t *db, lexer_t *l, int average) {
         else
             v = val_num_dec(actx.total[i] / count,
                             val_dbase_widths() ? actx.ndec[i] : set_opts.decimals, 0);
-        if (talk_other() && count > 0) {
-            char buf[64];
-            val_to_string(&v, buf, sizeof(buf));
-            printf("%9s: %s\n", average ? "AVERAGE" : "SUM", buf);
-        }
         if (i < nvars) memvar_set(&memvar_store, vars[i], &v);
     }
 }
@@ -3515,7 +3499,6 @@ static void cmd_delete(dbf_t *db, lexer_t *l) {
         db->record_dirty = 1;
         dbf_flush_record(db);
         if (talk_dbase()) talk_records(1, "deleted");
-        else if (set_opts.talk) printf("1 record deleted.\n");
         return;
     }
 
@@ -3528,9 +3511,6 @@ static void cmd_delete(dbf_t *db, lexer_t *l) {
     if (talk_dbase()) {
         if (count == 0) talk_line("No records deleted");
         else talk_records(count, "deleted");
-    } else if (set_opts.talk) {
-        if (count == 1) printf("1 record deleted.\n");
-        else printf("%d record(s) deleted.\n", count);
     }
 }
 
@@ -3562,7 +3542,7 @@ static void cmd_recall(dbf_t *db, lexer_t *l) {
             if (talk_dbase()) {
                 if (was) talk_records(1, "recalled");
                 else talk_line("No records recalled");
-            } else if (set_opts.talk) printf("1 record recalled.\n");
+            }
         }
         return;
     }
@@ -3577,9 +3557,6 @@ static void cmd_recall(dbf_t *db, lexer_t *l) {
     if (talk_dbase()) {
         if (count == 0) talk_line("No records recalled");
         else talk_records(count, "recalled");
-    } else if (set_opts.talk) {
-        if (count == 1) printf("1 record recalled.\n");
-        else printf("%d record(s) recalled.\n", count);
     }
 }
 
@@ -3625,7 +3602,6 @@ static void cmd_pack(dbf_t *db) {
         indexes_rebuild_all(db);
 
     if (talk_dbase()) talk_records((long)dst, "copied");   /* dBASE's PACK words */
-    else if (set_opts.talk) printf("%d record(s) remaining.\n", (int)dst);
 }
 
 /* ---- ZAP ---- */
@@ -3661,7 +3637,27 @@ static void cmd_zap(dbf_t *db) {
         db->next_memo_block = 1;
     }
 
-    if (talk_other()) printf("Zap complete.\n");
+}
+
+/* ACCEPT, INPUT and WAIT start a new line and show their prompt there, an
+ * expression of any type shown as ? shows it (dBASE III and Clipper
+ * alike), or dflt when there is none; *pp is left at TO.  0: the prompt
+ * failed, and has been reported. */
+static int console_prompt(const char **pp, const char *dflt) {
+    const char *p = skip_ws(*pp);
+    value_t v;
+    if (*p && !(str_imatch(p, "TO") && !is_ident_char(p[2]))) {
+        if (ast_eval_adv(&expr_ctx, &p, &v) != 0) {
+            report_expr_error();
+            return 0;
+        }
+        cmd_qout(&v, 1, 1);
+    } else {
+        cmd_output("\n");
+        if (dflt) cmd_output(dflt);
+    }
+    *pp = skip_ws(p);
+    return 1;
 }
 
 /* ---- ACCEPT ---- */
@@ -3672,16 +3668,7 @@ static void cmd_accept(const char *arg) {
     int i;
     value_t val;
 
-    if (*p == '"' || *p == '\'') {
-        char quote = *p++;
-        while (*p && *p != quote) {
-            putchar(*p);
-            p++;
-        }
-        if (*p == quote) p++;
-    }
-
-    p = skip_ws(p);
+    if (!console_prompt(&p, NULL)) return;
     if (!str_imatch(p, "TO")) {
         printf("Syntax: ACCEPT [\"prompt\"] TO <variable>\n");
         return;
@@ -3719,16 +3706,7 @@ static void cmd_input(const char *arg) {
     int i;
     value_t val;
 
-    if (*p == '"' || *p == '\'') {
-        char quote = *p++;
-        while (*p && *p != quote) {
-            putchar(*p);
-            p++;
-        }
-        if (*p == quote) p++;
-    }
-
-    p = skip_ws(p);
+    if (!console_prompt(&p, NULL)) return;
     if (!str_imatch(p, "TO")) {
         printf("Syntax: INPUT [\"prompt\"] TO <variable>\n");
         return;
@@ -3759,7 +3737,7 @@ static void cmd_input(const char *arg) {
         report_expr_error();
         val = val_num(0);
     }
-
+    val = val_as_variable(&val);        /* (held as an assignment holds it) */
     memvar_set(&memvar_store, name, &val);
 }
 
@@ -3770,17 +3748,7 @@ static void cmd_wait(const char *arg) {
     int has_to = 0;
     int c;
 
-    if (*p == '"' || *p == '\'') {
-        char quote = *p++;
-        while (*p && *p != quote) {
-            putchar(*p);
-            p++;
-        }
-        if (*p == quote) p++;
-        p = skip_ws(p);
-    } else if (*p == '\0' || str_imatch(p, "TO")) {
-        printf("Press any key to continue...");
-    }
+    if (!console_prompt(&p, "Press any key to continue...")) return;
 
     fflush(stdout);
 
@@ -3819,7 +3787,6 @@ static void cmd_wait(const char *arg) {
         val = val_str(ch);
         memvar_set(&memvar_store, name, &val);
     }
-    printf("\n");
 }
 
 /* ---- ? / ?? (print expressions) ---- */
@@ -3955,7 +3922,6 @@ static void copy_to_sdf(dbf_t *db, const char *filename,
 
     fclose(fp);
     if (talk_dbase()) talk_records(count, "copied");
-    else if (set_opts.talk) printf("%d record(s) copied.\n", count);
 }
 
 /* ---- COPY TO DELIMITED helper ---- */
@@ -4046,7 +4012,6 @@ static void copy_to_delimited(dbf_t *db, const char *filename,
 
     fclose(fp);
     if (talk_dbase()) talk_records(count, "copied");
-    else if (set_opts.talk) printf("%d record(s) copied.\n", count);
 }
 
 /* ---- COPY TO [FIELDS ...] [scope] [DELIMITED] [FOR cond] ---- */
@@ -4256,7 +4221,6 @@ static void cmd_copy_to(dbf_t *db, const char *arg) {
 
     dbf_close(&dest);
     if (talk_dbase()) talk_records(count, "copied");
-    else if (set_opts.talk) printf("%d record(s) copied.\n", count);
 }
 
 /* ---- COPY STRUCTURE TO ---- */
@@ -4298,7 +4262,6 @@ static void cmd_copy_structure(dbf_t *db, const char *arg) {
         }
     }
 
-    if (talk_other()) printf("Structure copied to %s.\n", filename);
 }
 
 /* ---- COPY STRUCTURE EXTENDED TO ---- */
@@ -4475,7 +4438,6 @@ static void cmd_append_from_delimited(dbf_t *db, const char *filename,
         dbf_write_header_counts(db);
         db->header_dirty = 0;
         if (talk_dbase()) talk_records(ctx.count, "added");
-        else if (set_opts.talk) printf("%d record(s) appended.\n", ctx.count);
         return;
     }
 
@@ -4488,7 +4450,6 @@ static void cmd_append_from_delimited(dbf_t *db, const char *filename,
         dbf_write_header_counts(db);
         db->header_dirty = 0;
         if (talk_dbase()) talk_records(ctx.count, "added");
-        else if (set_opts.talk) printf("%d record(s) appended.\n", ctx.count);
         return;
     }
 
@@ -4519,7 +4480,6 @@ static void cmd_append_from_delimited(dbf_t *db, const char *filename,
         printf("CSV parse error at line %d.\n", parser.line_number);
 
     if (talk_dbase()) talk_records(ctx.count, "added");
-    else if (set_opts.talk) printf("%d record(s) appended.\n", ctx.count);
 }
 
 /* ---- Parse filename without forcing .DBF extension ---- */
@@ -4678,7 +4638,7 @@ static void cmd_append_from(dbf_t *db, const char *arg) {
                 }
 
                 fclose(fp);
-                if (set_opts.talk) printf("%d record(s) added.\n", lcount);
+                if (talk_dbase()) talk_records(lcount, "added");
             }
             return;
         }
@@ -4760,7 +4720,6 @@ static void cmd_append_from(dbf_t *db, const char *arg) {
     indexes_flush_all();
     dbf_close(&source);
     if (talk_dbase()) talk_records(count, "added");
-    else if (set_opts.talk) printf("%d record(s) appended.\n", count);
 }
 
 /* ---- SORT TO file ON field [/A][/D][/C] [scope] [FOR cond] ---- */
@@ -5142,7 +5101,6 @@ static void cmd_sort(dbf_t *db, const char *arg) {
     dbf_close(&dest);
     free(sort_entries);
     if (talk_dbase()) talk_progress(count, "Sorted", "sorted");
-    else if (set_opts.talk) printf("%d record(s) sorted.\n", count);
 }
 
 /* ---- ERASE <file> ---- */
@@ -5163,8 +5121,6 @@ static void cmd_erase(const char *arg) {
         file_not_found(filename);
     } else if (talk_dbase()) {
         talk_line("File has been deleted.");
-    } else if (set_opts.talk) {
-        printf("File erased.\n");   /* SET TALK's, like the other reports (Clipper's ERASE says nothing) */
     }
 }
 
@@ -5215,9 +5171,6 @@ static void cmd_rename(const char *arg) {
             fclose(fout);
             remove(oldname);
         }
-        if (talk_other()) printf("File renamed.\n");   /* SET TALK's, as ERASE's (Clipper says nothing) */
-    } else if (talk_other()) {   /* dBASE says nothing */
-        printf("File renamed.\n");
     }
 }
 
@@ -5271,7 +5224,6 @@ static void cmd_copy_file(const char *arg) {
         fclose(fout);
         if (talk_dbase())   /* dBASE counts the 512-byte blocks it copied */
             talk_line("%7ld bytes copied", (bytes + 511) / 512 * 512);
-        else if (set_opts.talk) printf("File copied.\n");   /* SET TALK's, as ERASE's (Clipper says nothing) */
     }
 }
 
@@ -5418,7 +5370,6 @@ static void cmd_index_on(dbf_t *db, lexer_t *l) {
     }
 
     if (talk_dbase()) talk_progress(cur_wa()->indexes[0].nentries, "indexed", "indexed");
-    else if (set_opts.talk) printf("%d record(s) indexed.\n", cur_wa()->indexes[0].nentries);
 }
 
 /* ---- SET INDEX TO [file1 [, file2 ...]] ---- */
@@ -5435,7 +5386,6 @@ static void cmd_set_index(dbf_t *db, const char *arg) {
 
     if (*p == '\0') {
         /* SET INDEX TO with no args = close all */
-        if (talk_other()) printf("Index closed.\n");
         return;
     }
 
@@ -5460,8 +5410,6 @@ static void cmd_set_index(dbf_t *db, const char *arg) {
                 cur_wa()->indexes[slot].codepage = cur_wa()->db.codepage;   /* its keys are the table's bytes */
                 index_compile_key_ast(&cur_wa()->indexes[slot], &memvar_store);
                 cur_wa()->num_indexes++;
-                if (talk_other()) printf("Index %s opened (%d entries).\n", filename,
-                       cur_wa()->indexes[slot].nentries);
             } else {
                 prog_error_fmt(ERR_CANNOT_OPEN, "Cannot open index: %s", filename);
             }
@@ -5544,7 +5492,6 @@ static void seek_value(dbf_t *db, index_t *idx, const value_t *val) {
     } else {
         cmd_seek_missed(db, idx);
         if (talk_dbase()) talk_line("No find.");
-        else if (set_opts.talk && !set_opts.softseek) printf("Not found.\n");
     }
     } /* match_len scope */
 }
@@ -5596,7 +5543,6 @@ static void cmd_find(dbf_t *db, const char *arg) {
     } else {
         cmd_seek_missed(db, idx);
         if (talk_dbase()) talk_line("No find.");
-        else if (set_opts.talk) printf("Not found.\n");
     }
     } /* match_len scope */
 }
@@ -5665,7 +5611,6 @@ static void cmd_reindex(dbf_t *db) {
         }
     }
 
-    if (talk_other()) printf("%d record(s) reindexed.\n", total);
 }
 
 /* ---- Close all work areas ---- */
@@ -6154,7 +6099,7 @@ int cmd_get_console(void) {
 }
 
 int cmd_get_talk(void) {
-    return set_opts.talk;
+    return talk_dbase();
 }
 
 int cmd_get_confirm(void) {
@@ -6925,7 +6870,6 @@ static void h_set(dbf_t *db, lexer_t *l) {
             char arg[256]; lex_get_remaining(l, arg, sizeof(arg));
             if (arg[0] == '\0') {
                 clear_filter(cur_wa());
-                if (talk_other()) printf("Filter removed.\n");
             } else {
                 const char *ast_err;
                 clear_filter(cur_wa());
@@ -6933,7 +6877,6 @@ static void h_set(dbf_t *db, lexer_t *l) {
                 if (!strchr(cur_wa()->filter_cond, '&'))
                     cur_wa()->filter_ast = ast_compile(cur_wa()->filter_cond, &memvar_store, &ast_err);
                 trim_right(arg);
-                if (talk_other()) printf("Filter: %s\n", arg);
             }
         }
     } else if (cmd_kw(l, "ORDER")) {
@@ -6956,10 +6899,8 @@ static void h_set(dbf_t *db, lexer_t *l) {
             }
             if (n >= 0 && n <= cur_wa()->num_indexes) {
                 cur_wa()->order = n;
-                if (set_opts.talk) {
-                    if (n == 0) printf("Natural record order.\n");
-                    else printf("Order set to %d (%s).\n", n, cur_wa()->indexes[n - 1].filename);
-                }
+                if (talk_dbase() && n > 0)   /* dBASE's; nothing for 0 */
+                    talk_line("Master index: %s", cur_wa()->indexes[n - 1].filename);
             }
         }
     } else if (cmd_kw(l, "KEY")) {
@@ -7531,9 +7472,6 @@ static void cmd_total(dbf_t *db, const char *arg) {
     if (count >= 0 && talk_dbase()) {
         talk_line("%7d Record(s) totalled", count);   /* dBASE's words, both */
         talk_line("%7d Records generated", t->generated);
-    } else if (count >= 0 && set_opts.talk) {
-        printf("%d record(s) totalled\n", count);
-        printf("%d record(s) generated\n", t->generated);
     }
 }
 
@@ -7724,8 +7662,7 @@ static void cmd_join(dbf_t *db, const char *arg) {
     if (j.for_ast) ast_free(j.for_ast);
     if (o_saved >= 1 && o_saved <= j.other->record_count)
         dbf_read_record(j.other, o_saved);
-    if (count >= 0 && set_opts.talk)
-        printf("%d record(s) joined\n", j.generated);
+    if (count >= 0 && talk_dbase()) talk_records(j.generated, "joined");
 }
 
 /* UPDATE ON <key field> FROM <alias> REPLACE <field> WITH <expr> [, ...]
@@ -7810,7 +7747,7 @@ static void cmd_update(dbf_t *db, const char *arg) {
         }
         if (s_saved >= 1 && s_saved <= src->record_count) dbf_read_record(src, s_saved);
         if (t_saved >= 1 && t_saved <= db->record_count) dbf_read_record(db, t_saved);
-        if (set_opts.talk) printf("%d record(s) updated\n", updated);
+        if (talk_dbase()) talk_records(updated, "updated");
     }
     goto done;
 
@@ -8451,6 +8388,11 @@ int cmd_execute(dbf_t *db, char *line) {
     if (*p == '\0') return 0;
     if (*p == '*') return 0;
     if (p[0] == '&' && p[1] == '&') return 0;
+    if (*p == '!') {   /* ! <command>: RUN's other spelling (dBASE III, Clipper's std.ch) */
+        fflush(stdout);
+        (void)system(skip_ws(p + 1));
+        return 0;
+    }
     if (*p == '&') {
         /* A statement that begins with a macro (&el[M->page] = 1, &cmd):
          * the text the macro stands for is the statement */

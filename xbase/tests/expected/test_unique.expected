@@ -44,7 +44,8 @@ Record#  NAME
 --- Multi-index rejection ---
 . 
    00% indexed  100% indexed           3 Records indexed
-. Order set to 1 (UAGE.NDX).
+. 
+Master index: UAGE.NDX
 . 
 Record#  NAME                 AGE
       1  Alice                 25
@@ -57,7 +58,8 @@ Alice                 25
       1 record replaced
 . 
 Alice                 25
-. Order set to 1 (UAGE.NDX).
+. 
+Master index: UAGE.NDX
 . 
 Record#  NAME                 AGE
       1  Alice                 25

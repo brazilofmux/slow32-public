@@ -1095,3 +1095,57 @@ parentheses around the whole picture, the field two wider: -0.5 with
 " 0.50".  What Clipper does is not known here (the guide says only that
 negative numbers are put in parentheses).  Interpreted, dBASE's is the
 answer; compiled, it wants a ruling.
+
+### dBASE III PLUS would not open a table written since 2001 — RESOLVED 2026-12-17
+
+The header's year of last update was year - 1900, 126 for 2026; dBASE
+III PLUS 1.1 refuses a table whose year byte is past 100 ("Not a dBASE
+database") and itself writes the last two digits, 26.  Every table the
+interpreter or a compiled program wrote was one dBASE III would not
+open, while the NDX fuzz, which has dBASE write its own tables, stayed
+green.  The year is written as dBASE writes it; LUPDATE() already read
+a year below 80 as 20xx.  The ledger's eight tables differ from before
+in that byte alone.  Test: test_dbf_lupdate.
+
+### Talk: our own messages under Clipper's display, four of them under dBASE's — RESOLVED 2026-12-17
+
+With SET TALK ON, a compiled program (and the interpreter under
+XBASE_WIDTHS=clipper) printed messages neither dBASE III nor Clipper
+prints: "Database PEOPLE.DBF opened with 0 record(s).", "Record 1
+added.", "1 record(s) copied." and the rest.  Clipper has no SET TALK
+(its guide gives a directive that makes the command nothing); a
+compiled program now accepts it and says nothing.  Under the
+interpreter, APPEND FROM a delimited file, SET ORDER, JOIN and UPDATE
+had our words too; they have dBASE III PLUS's ("      3 records
+joined", "Master index: PN.NDX", nothing for SET ORDER TO 0).  Tests:
+xbc/tests/talk.prg, test_multi_index, test_unique,
+test_total_join_update, test_tier2_compat.
+
+### ACCEPT, INPUT and WAIT went on from the current line, and took only a literal prompt — RESOLVED 2026-12-17
+
+dBASE III and Clipper both start a new line, then show the prompt, an
+expression of any type (ACCEPT p TO x, ACCEPT "X" + "Y" TO x).  The
+prompt was shown only when it was a quoted literal, without the new
+line, and WAIT wrote a newline after the key.  INPUT's number is held
+as an assignment holds it (ten wide under dBASE's display; it was the
+width typed).  Tests: test_accept_newline, test_accept_input.
+
+### A number from LOCAL :=, STATIC := or an array literal showed at its literal's width — RESOLVED 2026-12-17
+
+Under dBASE's display, x = 4 is ten wide and LOCAL x := 4 was one: the
+declaration's initializer, a STATIC's and the elements of {1, 2.5, -3}
+were stored as the expression made them.  They are held as an
+assignment holds them.  Test: test_init_width.
+
+### DBCREATE kept the case of its file name — RESOLVED 2026-12-17
+
+DBCREATE("people", ...) wrote people.DBF, where CREATE and USE name the
+file PEOPLE.DBF; on a case-sensitive file system the USE that followed
+found nothing.  The base name is upper-cased as CREATE's.  Test:
+test_dbcreate_case.
+
+### ! was an unrecognized command — RESOLVED 2026-12-17
+
+! <command> is RUN's other spelling in dBASE III and in Clipper's
+std.ch.  It runs nothing on SLOW-32, as RUN does.  Tests: test_bang_run,
+xbc/tests/talk.prg.

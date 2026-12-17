@@ -51,8 +51,10 @@ Record#  ITEM        QTY  PRICE
       3  Widget        8   5.00
       4  Gadget        3  12.50
       5  Bolt          7   0.25
-. . . . . 4 record(s) joined
-. 2 record(s) joined
+. . . . . 
+      4 records joined
+. 
+      2 records joined
 . . . 
 Record#  ITEM        QTY  PRICE ONHAND
       1  Widget       10   5.00    100
@@ -63,13 +65,15 @@ Record#  ITEM        QTY  PRICE ONHAND
 Record#  ITEM       ONHAND  QTY
       1  Widget        100   10
       2  Widget        100    8
-. . . . . 4 record(s) updated
+. . . . . 
+      4 records updated
 . 
 Record#  ITEM       ONHAND
       1  Widget         82
       2  Gadget         32
       3  Sprocket        9
-. 4 record(s) updated
+. 
+      4 records updated
 . 
 Record#  ITEM       ONHAND
       1  Widget         84

@@ -32,7 +32,8 @@ Charlie  30
 Record No.      4
 . 
 David  28
-. Order set to 2 (AGES.NDX).
+. 
+Master index: AGES.NDX
 . 
 Order 2 (AGE):
 . . 
@@ -49,8 +50,7 @@ Charlie  30
 Record No.      3
 . 
 Bob  35
-. Natural record order.
-. 
+. . 
 Natural order:
 . . 
 Charlie  30
@@ -66,10 +66,12 @@ Bob  35
 Record No.      4
 . 
 David  28
-. Order set to 1 (NAMES.NDX).
+. 
+Master index: NAMES.NDX
 . . 
 .T. Charlie  30
-. Order set to 2 (AGES.NDX).
+. 
+Master index: AGES.NDX
 . . 
 .T. David  28
 . . 

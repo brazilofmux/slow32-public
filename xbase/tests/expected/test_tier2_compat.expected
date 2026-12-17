@@ -92,7 +92,8 @@ Database SDFTEST.DBF created with 2 field(s).
 . . . Enter field definitions (blank name to finish):
 Field name: Type (C/N/D/L/M): Width (1-254): Field name: Type (C/N/D/L/M): Width (1-19): Decimals: Field name: 
 Database SDFTEST2.DBF created with 2 field(s).
-. . 2 record(s) added.
+. . 
+      2 records added
 . 
 Record#  NAME                 AGE
       1  Alice                 25

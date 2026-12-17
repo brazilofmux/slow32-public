@@ -3475,6 +3475,7 @@ static void prog_declare(lexer_t *l, int kind) {
                         prog_error(expr_error_code(cmd_get_expr_ctx()->error), cmd_get_expr_ctx()->error);
                     return;
                 }
+                if (!statics[si].init) statics[si].val = val_as_variable(&statics[si].val);
                 ast_free(n);
                 lexer_init_ext(l, pp, store);
             }
@@ -3533,6 +3534,7 @@ static void prog_declare(lexer_t *l, int kind) {
                 return;
             }
             ast_free(n);
+            v = val_as_variable(&v);            /* (as an assignment stores it) */
             if (kind == 'L' && local_ok) memvar_set_local(store, name, &v);
             else memvar_set(store, name, &v);
             lexer_init_ext(l, pp, store);

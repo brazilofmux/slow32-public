@@ -95,11 +95,15 @@ static uint32_t read_le32(const unsigned char *p) {
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-/* Today as the header's last-update date: year - 1900, month, day */
+/* Today as the header's last-update date: the year's last two digits,
+ * month, day.  dBASE III PLUS writes the year so, and refuses a table whose
+ * year is past 100 ("Not a dBASE database"); year - 1900 made every table
+ * written since 2001 one it would not open.  dbf_last_update reads a year
+ * below 80 as 20xx. */
 static void dbf_today(unsigned char *ymd) {
     time_t now = time(NULL);
     struct tm *t = localtime(&now);
-    ymd[0] = (unsigned char)(t ? t->tm_year : 126);
+    ymd[0] = (unsigned char)(t ? t->tm_year % 100 : 26);
     ymd[1] = (unsigned char)(t ? t->tm_mon + 1 : 1);
     ymd[2] = (unsigned char)(t ? t->tm_mday : 1);
 }

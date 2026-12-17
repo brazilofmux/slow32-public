@@ -38,5 +38,15 @@ after DELETE: 80.01.02
 . . . 
 after writing: .T.
 . . 
+--- the year as dBASE III PLUS writes it, two digits (it refuses one past 100) ---
+. 
+         1
+. 
+         1
+. 
+year byte: .T.
+. 
+.T.
+. 
 File has been deleted.
 . 

@@ -1,0 +1,7 @@
+SET TALK OFF
+DO ACCEPTNL
+Ada
+bb
+q
+7
+QUIT

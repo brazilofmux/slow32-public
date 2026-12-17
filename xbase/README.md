@@ -37,17 +37,19 @@ Field name: NAME / C / 12, AGE / N / 3 / 0, then a blank name
 . USE PEOPLE
 . APPEND BLANK
 . REPLACE NAME WITH "Ada", AGE WITH 36
+      1 record replaced
 . APPEND BLANK
 . REPLACE NAME WITH "Grace", AGE WITH 45
+      1 record replaced
 . LIST
-Record# NAME         AGE
-      1 Ada           36
-      2 Grace         45
+Record#  NAME         AGE
+      1  Ada           36
+      2  Grace         45
 . INDEX ON NAME TO PNAME
-2 record(s) indexed.
+   00% indexed  100% indexed           2 Records indexed
 . SEEK "Grace"
 . ? FOUND(), RECNO(), TRIM(NAME)
-.T. 2 Grace
+.T.          2 Grace
 . QUIT
 ```
 

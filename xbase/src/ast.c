@@ -1739,6 +1739,7 @@ int ast_eval(ast_node_t *node, expr_ctx_t *ctx, value_t *result) {
         }
         for (i = 0; i < node->list.n; i++) {
             if (ast_eval(node->list.elems[i], ctx, &vals[i]) != 0) { if (vals) gc_pop_roots(); free(vals); return -1; }
+            vals[i] = val_as_variable(&vals[i]);   /* (an element is held as a variable holds it) */
         }
         rc = ast_make_array(ctx, vals, node->list.n, result);
         if (vals) gc_pop_roots();

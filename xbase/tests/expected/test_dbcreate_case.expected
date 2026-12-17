@@ -1,0 +1,10 @@
+SLOW-32 xBase
+xBase interpreter 1.0
+
+. . 
+--- DBCREATE names its table as CREATE does, the base name upper case ---
+. . . 
+         1 DBCRCASE.DBF
+. . 
+         1 DBCRC2.TAB
+. . . 

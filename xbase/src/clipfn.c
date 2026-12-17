@@ -173,7 +173,14 @@ static int fn_dbcreate(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resul
         n++;
     }
     snprintf(name, sizeof(name), "%s", val_text(&args[0]));
-    if (!strchr(name, '.')) strcat(name, ".DBF");
+    {   /* named as CREATE names it, the base name upper-cased: USE
+         * looks for PEOPLE.DBF, and a case-sensitive file system had
+         * people.DBF */
+        char *base = strrchr(name, '/');
+        str_upper(base ? base + 1 : name);
+        trim_right(name);
+        if (!strchr(base ? base + 1 : name, '.')) strcat(name, ".DBF");
+    }
     if (cmd_create_table(name, fields, n) != 0)
         return nil_result(result);   /* the create error raised, or defaulted */
     for (i = 0; i < n; i++) {

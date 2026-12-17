@@ -38,5 +38,10 @@ USE
 USE LUPT
 ? "after writing:", LUPDATE() = DATE()
 USE
+? "--- the year as dBASE III PLUS writes it, two digits (it refuses one past 100) ---"
+h = FOPEN("LUPT.DBF", 0)
+x = FSEEK(h, 1, 0)
+? "year byte:", ASC(FREADSTR(h, 1)) = VAL(RIGHT(STR(YEAR(DATE()), 4), 2))
+x = FCLOSE(h)
 ERASE LUPT.DBF
 QUIT

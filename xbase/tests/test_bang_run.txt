@@ -1,0 +1,6 @@
+SET TALK OFF
+? "before"
+! echo
+RUN echo
+? "after"
+QUIT

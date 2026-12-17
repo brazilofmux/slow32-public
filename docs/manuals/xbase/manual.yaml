@@ -1,0 +1,40 @@
+# The SLOW-32 xBase reference: the language of xbase/ (the interpreter)
+# and xbc/ (the compiler).  Its title block and its chapters, in order
+# (scripts/manual.py reads this; `python3 -I scripts/manual.py build
+# xbase` makes the book).
+#
+# One language in two dialects: the interpreter is held to dBASE III PLUS
+# 1.1, the compiler to CA-Clipper 5.2.  The chapters, in order:
+#   01-introduction.md   the language, its two programs and dialects;
+#                        what SLOW-32 changes; how it is tested
+#   02-using.md          the dot prompt, programs, s32xbc, messages,
+#                        exit status
+#   03-source.md         lines, commands, abbreviations, comments,
+#                        continuation, names, literals
+#   04-data.md           the types, memory variables, PUBLIC, PRIVATE,
+#                        LOCAL, STATIC, arrays, macros
+#   05-expressions.md    operators, precedence, dates, comparison,
+#                        how numbers are shown
+#   06-control.md        IF, DO CASE, DO WHILE, FOR, SCAN, sequences
+#   07-procedures.md     programs, procedures, functions, parameters,
+#                        code blocks, the preprocessor
+#   08-tables.md         .DBF tables, fields, records, work areas,
+#                        memo fields
+#   09-records.md        moving, finding, scopes, FOR and WHILE, LIST,
+#                        counting and summing
+#   10-indexes.md        INDEX, .NDX files, SEEK, SORT
+#   11-files.md          between tables and text: COPY, APPEND FROM,
+#                        TOTAL, JOIN, UPDATE; files of bytes
+#   12-functions.md      the functions
+#   13-screen.md         ? and @, GET and READ, BROWSE, menus, keys
+#   14-reports.md        REPORT FORM, LABEL FORM, the printer, TEXT
+#   15-errors.md         errors: the dialects' handlers, ON ERROR,
+#                        BEGIN SEQUENCE, ERRORBLOCK
+#   16-settings.md       the SET commands
+#   A-limits.md          the limits
+title: "SLOW-32 xBase Language Reference"
+subtitle: "The language of dBASE III PLUS and CA-Clipper, interpreted and compiled"
+status: "Draft"
+chapters:
+  - 00-preface.md
+  - 01-introduction.md

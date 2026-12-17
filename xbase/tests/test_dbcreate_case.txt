@@ -1,0 +1,10 @@
+SET TALK OFF
+? "--- DBCREATE names its table as CREATE does, the base name upper case ---"
+x = DBCREATE("dbcrcase", {{"NAME", "C", 4, 0}})
+DECLARE a[1]
+? ADIR("DBCRCASE.*", a), a[1]
+x = DBCREATE("dbcrc2.tab", {{"NAME", "C", 4, 0}})
+? ADIR("DBCRC2.*", a), a[1]
+ERASE DBCRCASE.DBF
+ERASE DBCRC2.TAB
+QUIT

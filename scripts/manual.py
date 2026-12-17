@@ -14,7 +14,7 @@ PDF's LaTeX additions (header.tex) and the HTML's style (manual.css).
 
 An example is a fenced code block whose first class names its
 language, `asm` (SLOW-32 assembly), `c`, `cobol`, `pli`, `fortran`, `pascal` or
-`basic`;
+`basic` or `xbase`;
 what it must do is in its other classes and attributes:
 
     ```{.asm .assemble}     assembles, no message (.compile is the same,
@@ -63,6 +63,19 @@ what it must do is in its other classes and attributes:
                             not load, which s32-bc must refuse and the
                             other two run.  .refuse is s32-bc's refusal,
                             or with .any the SLOW BASIC compiler's
+    ```{.xbase .run}        twice: compiled by s32-xbc (the Clipper
+                            dialect) and run by the interpreter (the
+                            dBASE III PLUS dialect; SET TALK OFF, DO
+                            ex, QUIT), and each must write the output
+                            shown.  Where the two dialects differ, a
+                            ```{.output .interp}``` block and a
+                            ```{.output .compiled}``` block say each
+                            one's.  .compiled: a program only the
+                            compiler takes; .interp: one only the
+                            interpreter runs.  An {.input} block is
+                            the keyboard (the interpreter reads it
+                            after DO ex).  The blank line a first ?
+                            writes is not shown
     ```{.pli .warn expect="not declared"}
                             compiles, with a message holding that text
     ```{.asm}               a fragment: shown, not assembled
@@ -108,7 +121,9 @@ P7 = os.path.join(ROOT, 'pascal', 'out', 'p7')
 P7_SH = os.path.join(ROOT, 'pascal', 'compile.sh')
 SBC = os.path.join(ROOT, 'sbc')
 SBASIC = os.path.join(ROOT, 'sbasic', 'sbasic.s32x')
-LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran', 'pascal', 'basic')
+XBASE = os.path.join(ROOT, 'xbase', 'xbase.s32x')
+XBC_SH = os.path.join(ROOT, 'xbc', 'compile-prg.sh')
+LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran', 'pascal', 'basic', 'xbase')
 CLANG = os.environ.get('CLANG', os.path.expanduser('~/llvm-project/build/bin/clang'))
 ENGINES = {
     'slow32': os.path.join(ROOT, 'tools', 'emulator', 'slow32'),
@@ -148,6 +163,7 @@ CODE = re.compile(r'^```[^\n]*\n(.*?)^```[ \t]*$', re.M | re.S)
 ATTR = re.compile(r'(\.[\w-]+)|(#[\w-]+)|([\w-]+)="([^"]*)"')
 INPUT = re.compile(r'\s*```\{\.input\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
 OUTPUT = re.compile(r'\s*```\{\.output\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
+OUTPUT_AS = re.compile(r'\s*```\{\.output \.(interp|compiled)\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
 
 
 def long_lines(text):
@@ -176,6 +192,13 @@ def examples(text):
             om = OUTPUT.match(text, im.end() if im else m.end())
             inp = im.group(1) if im else ''
             out = om.group(1) if om else None
+            if classes[0] == 'xbase' and out is None:
+                # one dialect's output, then the other's
+                out, at = {}, im.end() if im else m.end()
+                while (om := OUTPUT_AS.match(text, at)):
+                    out[om.group(1)] = om.group(2)
+                    at = om.end()
+                out = out or None
         yield line, classes[0], classes[1:], attrs, m.group(2), inp, out
 
 
@@ -210,7 +233,7 @@ def source(d, lang, cls, body):
         if 'body' in cls:
             body = PAS_BODY % body
     else:
-        src = os.path.join(d, 'ex.c' if lang == 'c' else 'ex.bas' if lang == 'basic' else 'ex.s')
+        src = os.path.join(d, {'c': 'ex.c', 'basic': 'ex.bas', 'xbase': 'ex.prg'}.get(lang, 'ex.s'))
     open(src, 'w', encoding='utf-8').write(body)
     return src
 
@@ -231,9 +254,18 @@ def basic(d, src, exe, compiler):
                          S32_BC=os.path.join(SBC, 's32-bc'), S32_SBC=os.path.join(SBC, 's32-sbc')))
 
 
+def xbc(d, src, exe):
+    """xbc/compile-prg.sh, its work in d."""
+    return tool(['bash', XBC_SH, os.path.basename(src), exe], cwd=d,
+                env=dict(os.environ, XBC_WORK=os.path.join(d, 'xbc-work')))
+
+
 def translate(d, lang, cls, attrs, body):
     """Compile (or assemble) only: (return code, the messages)."""
     src = source(d, lang, cls, body)
+    if lang == 'xbase':
+        r = xbc(d, src, os.path.join(d, 'ex.s32x'))
+        return r.returncode, r.stdout + r.stderr
     if lang == 'basic':
         r = basic(d, src, os.path.join(d, 'ex.s32x'), 'compile-bas.sh' if 'any' in cls else 'compile-bc.sh')
         return r.returncode, r.stderr
@@ -268,6 +300,12 @@ def build_exe(d, lang, cls, attrs, body):
             return False, r.stderr
         r = basic(d, src, os.path.join(d, 'ex2.s32x') if 'any' not in cls else exe, 'compile-bas.sh')
         return r.returncode == 0, r.stderr
+    if lang == 'xbase':
+        src = source(d, lang, cls, body)
+        if 'interp' in cls:
+            return True, ''
+        r = xbc(d, src, exe)
+        return r.returncode == 0, r.stdout + r.stderr
     if lang == 'pascal':
         r = pascal(d, cls, [source(d, lang, cls, body), exe] + attrs.get('opts', '').split())
         return r.returncode == 0, r.stdout + r.stderr
@@ -396,6 +434,8 @@ def check(name, engines):
                         ok, msg = build_exe(d, lang, cls, attrs, body)
                         if not ok:
                             why = f'does not build: {msg.strip()[:300]}'
+                        elif lang == 'xbase':
+                            why = xbase_judge(d, cls, attrs, inp, out, engines)
                         else:
                             why = judge(os.path.join(d, 'ex.s32x'), attrs, inp, out, engines, lang)
                             if not why and lang == 'basic':
@@ -419,6 +459,58 @@ def basic_others(d, cls, attrs, inp, out):
     a = dict(attrs, args=('ex.bas ' + attrs.get('args', '')).strip())
     why = judge(ip, a, inp, out, False)
     return 'under the interpreter: ' + why if why else None
+
+
+def xbase_text(raw, interp):
+    """What an xBase program wrote, as the book shows it: the
+    interpreter's banner, its prompts for DO and QUIT, the blank line
+    the first ? starts with and trailing newlines taken off."""
+    t = raw.replace('\r\n', '\n')
+    t = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', t)
+    if interp:
+        t = t.split('\n', 3)[3] if t.count('\n') >= 3 else ''
+        if t.startswith('. . '):
+            t = t[4:]
+        if t.endswith('. '):
+            t = t[:-2]
+    t = t.rstrip('\n')
+    return t[1:] if t.startswith('\n') else t
+
+
+def xbase_judge(d, cls, attrs, inp, out, engines):
+    """The example compiled (d/ex.s32x) and under the interpreter, each
+    held to its output: out is one text for both or {dialect: text}."""
+    want_rc = int(attrs.get('status', '0'))
+    ways = ['compiled', 'interp']
+    if 'compiled' in cls:
+        ways = ['compiled']
+    elif 'interp' in cls:
+        ways = ['interp']
+    shutil.copy(XBASE, os.path.join(d, 'xbase.s32x'))
+    for way in ways:
+        want = out if isinstance(out, str) else out.get(way)
+        if want is None:
+            return f'no {{.output .{way}}} block'
+        want = want.rstrip('\n')
+        got = None
+        for e in (('slow32', 'slow32-fast', 'slow32-dbt') if engines else ('slow32',)):
+            if way == 'compiled':
+                argv, stdin = [ENGINES[e], '-q', '--deny', 'term', 'ex.s32x'], inp
+            else:
+                argv = [ENGINES[e], '-q', '--deny', 'term', 'xbase.s32x']
+                stdin = 'SET TALK OFF\nDO ex\n' + inp + 'QUIT\n'
+            r = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=60, cwd=d)
+            so = '\n'.join(program_output(xbase_text(r.stdout, way == 'interp')))
+            if got is None:
+                got = (r.returncode, so, r.stderr)
+                if so != want:
+                    return f'{way}: output differs:\n' + ''.join(f'   got | {l}\n' for l in so.split('\n')) + \
+                           ''.join(f'  want | {l}\n' for l in want.split('\n'))
+                if way == 'compiled' and r.returncode != want_rc:
+                    return f'compiled: exit status {r.returncode}, not {want_rc} ({r.stderr.strip()[:200]})'
+            elif (r.returncode, so) != got[:2]:
+                return f'{way}: {e} differs from the reference: status {r.returncode}, output {so[:200]!r}'
+    return None
 
 
 def judge(exe, attrs, inp, out, engines, lang=None):
@@ -474,6 +566,8 @@ def assemble(name):
         text = re.sub(r'^```\{\.input\}', '\n*Input:*\n\n```{.input}', text, flags=re.M)
         text = re.sub(r'^```\{\.output\}[ \t]*\n```[ \t]*$', '*It writes nothing to standard output.*', text, flags=re.M)
         text = re.sub(r'^```\{\.output\}', '\n*Output:*\n\n```{.output}', text, flags=re.M)
+        text = re.sub(r'^```\{\.output \.interp\}', '\n*Output, interpreted:*\n\n```{.output}', text, flags=re.M)
+        text = re.sub(r'^```\{\.output \.compiled\}', '\n*Output, compiled:*\n\n```{.output}', text, flags=re.M)
         text = re.sub(r'^```\{\.file name="([^"]*)"\}', '\n*The file `\\1`:*\n\n```{.file}', text, flags=re.M)
         if ch in meta['appendices']:
             text = unnumbered(text)
