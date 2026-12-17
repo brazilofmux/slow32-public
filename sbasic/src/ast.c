@@ -276,6 +276,15 @@ stmt_t *stmt_assign(const char *name, val_type_t type, expr_t *value, int line) 
     return s;
 }
 
+/* the line number a label is, for ERL: 1 to 65529 (QBasic's; a higher one
+ * is a label only), else -1 */
+int label_line(const char *name) {
+    long n = 0;
+    const char *q = name;
+    for (; *q >= '0' && *q <= '9' && n < 100000; q++) n = n * 10 + (*q - '0');
+    return *q == '\0' && q != name && n <= 65529 ? (int)n : -1;
+}
+
 stmt_t *stmt_if(expr_t *cond, stmt_t *then_body, stmt_t *else_body, int line) {
     stmt_t *s = stmt_alloc(STMT_IF, line);
     if (!s) return NULL;

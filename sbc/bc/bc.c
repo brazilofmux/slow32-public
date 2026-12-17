@@ -2677,6 +2677,16 @@ static int op_block(void) {
     return b;
 }
 
+/* at and next, blocks, as two ops that run in no order of the text's: the
+ * statement going is the first from here on, so that RESUME goes to at and
+ * RESUME NEXT to next */
+static void op_pair(int at, int next) {
+    if (!bc_body && !bc_pbody) return;
+    op_add(at);
+    op_add(next);
+    st(bc_body ? hi_emit(HI_GADDR, TY_INT, -1, -1, 0, "bcrt_op") : bc_area_param, 0, iconst(bc_nops - 2));
+}
+
 static void op_here(void) { if (bc_body || bc_pbody) op_block(); }
 
 /* an op that is a jump, to blk */
@@ -3866,21 +3876,40 @@ static bv_t case_value(const held_t *t, bv_t v) {
 /* SELECT CASE, as select_match: the test evaluated once; the clauses in
  * order, each's matches in order until one holds (a range's bounds
  * both evaluated, then both compared); a CASE ELSE ends the search */
+/* a CASE's value whose comparison cannot fail: an INTEGER or a string,
+ * the test's type known (CASE 40000 of an INTEGER is an Overflow) */
+static int case_safe(const expr_t *e) {
+    return e->type == EXPR_LITERAL && (e->literal.type == VAL_INTEGER || e->literal.type == VAL_STRING);
+}
+static int matches_safe(const held_t *t, const case_clause_t *c) {
+    if (t->st == ST_DYN) return 0;
+    for (int i = 0; i < c->nmatches; i++)
+        if (!case_safe(c->matches[i].expr1) ||
+            (c->matches[i].match_type == 1 && !case_safe(c->matches[i].expr2))) return 0;
+    return 1;
+}
+
 static void bc_select(stmt_t *s) {
     held_t t;
-    int n = 0, k, else_k = -1, end, none, *hit;
-    op_here();
-    t = hold(expr(s->select_stmt.test_expr));
+    int n = 0, k, else_k = -1, end, none, *hit, *body, at = -1;
     end = new_blk();
+    if (bc_body || bc_pbody) {
+        at = op_block();
+        op_add(end);                    /* (RESUME NEXT from the value's error: past END SELECT) */
+    }
+    t = hold(expr(s->select_stmt.test_expr));
     none = new_blk();
     case_clause_t *c;
     for (c = s->select_stmt.clauses; c; c = c->next) n++;
     hit = malloc((size_t)(n ? n : 1) * sizeof(int));
-    if (!hit) { fprintf(stderr, "s32-bc: out of memory\n"); exit(1); }
+    body = malloc((size_t)(n ? n : 1) * sizeof(int));
+    if (!hit || !body) { fprintf(stderr, "s32-bc: out of memory\n"); exit(1); }
     for (k = 0, c = s->select_stmt.clauses; c; c = c->next, k++) {
         hit[k] = new_blk();
+        body[k] = new_blk();
         if (else_k >= 0) continue;      /* (none is looked at after a CASE ELSE) */
         if (c->is_else) { else_k = k; continue; }
+        if (!matches_safe(&t, c)) op_pair(at, body[k]);    /* (RESUME NEXT from its test's: its body) */
         for (int i = 0; i < c->nmatches; i++) {
             case_match_t *m = &c->matches[i];
             int yes, next = new_blk();
@@ -3901,6 +3930,8 @@ static void bc_select(stmt_t *s) {
     for (k = 0, c = s->select_stmt.clauses; c; c = c->next, k++) {
         begin_blk(hit[k]);
         unhold(&t);
+        goto_blk(body[k]);
+        begin_blk(body[k]);
         bc_stmts(c->body);
         op_jump(end);
     }
@@ -3909,6 +3940,7 @@ static void bc_select(stmt_t *s) {
     goto_blk(end);
     begin_blk(end);
     free(hit);
+    free(body);
 }
 
 /* SWAP a, b: two variables or elements of one type, their values
@@ -4070,12 +4102,11 @@ static void bc_stmt(stmt_t *s) {
         break;
     case STMT_LABEL: {
         int b = label_blk(s->label.name);
-        const char *q = s->label.name;
+        int num = label_line(s->label.name);
         goto_blk(b);
         begin_blk(b);
         if (bc_body) oplabel_add(s->label.name);
-        while (*q >= '0' && *q <= '9') q++;     /* (a line number: ERL's, as lower.c's) */
-        if (*q == '\0' && q != s->label.name) bc_basic_line = atoi(s->label.name);
+        if (num >= 0) bc_basic_line = num;      /* (a line number: ERL's, as lower.c's) */
         break;
     }
     case STMT_PLAY: {
@@ -4162,7 +4193,6 @@ static void bc_stmt(stmt_t *s) {
         break;
     }
     case STMT_RESUME:
-        if (bc_proc) { bc_not_yet(s->line, "RESUME in a SUB or FUNCTION"); break; }
         if (s->resume_stmt.resume_next == 2) {
             int cb = h_ncarg;
             carg(label_op(s->resume_stmt.label), 0);
@@ -4247,14 +4277,28 @@ static void bc_stmt(stmt_t *s) {
         goto_blk(new_blk());    /* (never taken: bcrt_end does not return) */
         break;
     case STMT_IF: {
-        int c, bt, be, bj;
+        int c, bt, be, bj, past = -1;
+        stmt_t *then = s->if_stmt.then_body;
         op_here();
+        if (s->if_stmt.then_line && (bc_body || bc_pbody)) {
+            past = new_blk();           /* (RESUME NEXT passes over THEN 100's jump, the IF's own) */
+            op_add(past);
+        }
         c = cond(s->if_stmt.condition);
         bt = new_blk(), be = new_blk(), bj = new_blk();
         hi_emit(HI_BRC, TY_VOID, c, bt, be, NULL);
         bc_live = 0;
         begin_blk(bt);
-        bc_stmts(s->if_stmt.then_body);
+        if (past >= 0) {
+            stmt_t *rest = then->next;
+            then->next = NULL;
+            bc_stmts(then);
+            then->next = rest;
+            goto_blk(past);
+            begin_blk(past);
+            then = rest;
+        }
+        bc_stmts(then);
         if (s->if_stmt.else_body) op_jump(bj);
         else goto_blk(bj);
         begin_blk(be);

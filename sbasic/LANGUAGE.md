@@ -329,8 +329,20 @@ and `CVDMBF` are for numbers in Microsoft's binary form.
 `ERR` is QuickBASIC's error number (11 Division by zero, 53 File not
 found, ...) and the messages are its wording.  `ERL` is the last line
 number before the statement that failed, 0 in a program without line
-numbers.  `ON ERROR GOTO` traps in the main program; an error in a
-procedure comes out of its `CALL`.
+numbers, or none to 65529.  `ON ERROR GOTO`'s handler is in the main
+program, and serves the procedures too: `RESUME` and `RESUME NEXT` go back
+into the procedure, `RESUME label` out of it.  `RESUME` in a procedure is
+refused, and with no error it is error 20.  `RESUME 0` is `RESUME`.
+
+`RESUME NEXT` goes past `END SELECT` from an error in `SELECT CASE`'s value,
+to a `CASE`'s own body from one in its test, and past the jump of `IF c
+THEN 100` from one in `c`.  `ERROR n` takes 1 to 255.  A value that `READ`
+could not use is still the next one.  (QBasic, all of it, probed; after an
+error in a `CASE` test its `RESUME` has lost the `SELECT`'s value, ours does
+the whole `SELECT CASE` again.)
+
+A trap's handler runs with its trap stopped, and its `RETURN` turns the trap
+on again, unless the handler said `OFF`.
 
 An error that stops the program is told with the line of the statement
 it happened in, the innermost (`error_at`, src/error.h), by all three.

@@ -278,6 +278,7 @@ typedef struct stmt {
             expr_t *condition;
             struct stmt *then_body;
             struct stmt *else_body;
+            int then_line;      /* THEN 100, or GOTO 100: the jump is the IF's own */
         } if_stmt;
 
         /* STMT_FOR */
@@ -706,6 +707,7 @@ stmt_t *stmt_cls(int line);
 stmt_t *stmt_locate(expr_t *row, expr_t *col, int line);
 stmt_t *stmt_color(expr_t *fg, expr_t *bg, int has_fg, int has_bg, int line);
 stmt_t *stmt_assign(const char *name, val_type_t type, expr_t *value, int line);
+int label_line(const char *name);
 stmt_t *stmt_if(expr_t *cond, stmt_t *then_body, stmt_t *else_body, int line);
 stmt_t *stmt_for(const char *var, val_type_t type,
                  expr_t *start, expr_t *end, expr_t *step,

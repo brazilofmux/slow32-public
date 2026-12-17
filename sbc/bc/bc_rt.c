@@ -99,7 +99,12 @@ static int bcrt_start_op = -1;  /* RUN line's: the op the next run starts at */
 static int event_returned, event_running = -1;  /* (event_run's) */
 static int bcrt_nusing;
 static void bcrt_trap_proc(int code);
+static int read_op = -1;        /* the op that read DATA last */
+static int cur_op(void) { return bcrt_ptop ? bcrt_ptop->area[0] : bcrt_op; }
+
 static void bcrt_trap(int code) {
+    if (read_op >= 0 && read_op == cur_op()) eval_read_back();  /* (READ's error: the value is still the next) */
+    read_op = -1;
     if (bcrt_ptop) bcrt_trap_proc(code);
     while (bcrt_nredirect > 0) eval_print_file_back(&bcrt_redirect[--bcrt_nredirect]);
     bcrt_nusing = 0;
@@ -218,6 +223,8 @@ static void bcrt_trap_proc(int code) {
 /* ERROR n: n is ERR, the handler's if there is one (else "ON ERROR GOTO",
  * as the interpreter reports it) */
 void bcrt_error_raise(int n) {
+    if (!INT16_OK(n)) bcrt_fail(ERR_OVERFLOW);
+    if (n < 1 || n > 255) bcrt_fail(ERR_ILLEGAL_FUNCTION_CALL);
     if (bcrt_running && trap_handler >= 0 && !trap_active)
         bcrt_trap(n);
     trap_code = n;
@@ -1546,6 +1553,7 @@ void bcrt_data(int lo, int hi, int t, int quoted) {
 
 pair_t bcrt_read(int t) {
     value_t v;
+    read_op = cur_op();
     error_t e = eval_read_value((val_type_t)t, &v);
     if (e != ERR_NONE) bcrt_fail(e);
     return give(&v);

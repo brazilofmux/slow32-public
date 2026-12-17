@@ -149,11 +149,9 @@ static void lower_stmt(lower_t *L, stmt_t *s) {
     int j, n, top;
     switch (s->type) {
         case STMT_LABEL: {
-            const char *q = s->label.name;
-            add_label(L, q);
-            while (*q >= '0' && *q <= '9') q++;
-            if (*q == '\0' && q != s->label.name)
-                L->basic_line = atoi(s->label.name);
+            int num = label_line(s->label.name);
+            add_label(L, s->label.name);
+            if (num >= 0) L->basic_line = num;
             return;
         }
         case STMT_REM:

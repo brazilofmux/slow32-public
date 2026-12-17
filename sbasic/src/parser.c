@@ -1310,6 +1310,7 @@ static stmt_t *parse_if(parser_t *p) {
     expr_t *cond = parse_expr(p);
     if (!cond) return NULL;
     /* IF c THEN ..., or IF c GOTO n (GW-BASIC, QuickBASIC) */
+    int then_line = lexer_check(&p->lex, TOK_GOTO);
     if (!lexer_check(&p->lex, TOK_GOTO) && !expect(p, TOK_THEN)) {
         expr_free(cond); return NULL;
     }
@@ -1317,13 +1318,16 @@ static stmt_t *parse_if(parser_t *p) {
     /* Single-line form: not followed by EOL */
     if ((!lexer_check(&p->lex, TOK_EOL) || lexer_peek(&p->lex)->suffix == 'R') &&
         !lexer_check(&p->lex, TOK_EOF)) {
+        if (lexer_check(&p->lex, TOK_INTEGER_LIT)) then_line = 1;
         stmt_t *then_body = parse_if_branch(p);
         stmt_t *else_body = NULL;
         if (lexer_check(&p->lex, TOK_ELSE)) {
             lexer_skip(&p->lex);
             else_body = parse_if_branch(p);
         }
-        return stmt_if(cond, then_body, else_body, line);
+        stmt_t *s = stmt_if(cond, then_body, else_body, line);
+        if (s) s->if_stmt.then_line = then_line && then_body;
+        return s;
     }
 
     /* Block form */
@@ -3228,6 +3232,10 @@ static stmt_t *parse_on(parser_t *p) {
 static stmt_t *parse_resume(parser_t *p) {
     int line = lexer_peek(&p->lex)->line;
     lexer_skip(&p->lex); /* consume RESUME */
+    if (p->in_proc || p->in_def_fn) {
+        parser_error_detail(p, ERR_SYNTAX, "RESUME in a SUB, FUNCTION or DEF FN");
+        return NULL;
+    }
     if (lexer_check(&p->lex, TOK_NEXT)) {
         lexer_skip(&p->lex);
         return stmt_resume(1, NULL, line);
@@ -3236,6 +3244,7 @@ static stmt_t *parse_resume(parser_t *p) {
     if (lexer_check(&p->lex, TOK_INTEGER_LIT)) {
         token_t num = lexer_next(&p->lex);
         char label[64];
+        if (num.ival == 0) return stmt_resume(0, NULL, line);   /* (RESUME 0 is RESUME) */
         int_label(label, num.ival);
         return stmt_resume(2, label, line);
     }
@@ -3454,6 +3463,11 @@ static stmt_t *parse_setting(parser_t *p, const char *what, int line) {
 
 static stmt_t *parse_assignment(parser_t *p, token_t *var) {
     char rec[64], field[64];
+    if (strcmp(var->text, "ERR") == 0 || strcmp(var->text, "ERL") == 0 || strncmp(var->text, "ERDEV", 5) == 0)
+        if (word_reserved(var->text)) {
+            parser_error_detail(p, ERR_SYNTAX, "ERR, ERL and ERDEV cannot be given a value");
+            return NULL;
+        }
     if (lexer_check(&p->lex, TOK_EQ) && record_split(p, var, rec, field)) {
         lexer_skip(&p->lex);
         expr_t *val = parse_expr(p);

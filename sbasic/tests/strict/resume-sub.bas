@@ -1,0 +1,7 @@
+REM QB: Illegal in procedure or DEF FN
+DECLARE SUB s ()
+s
+SYSTEM
+SUB s
+RESUME NEXT
+END SUB

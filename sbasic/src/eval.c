@@ -135,7 +135,6 @@ static int is_trappable_error(error_t err) {
     case ERR_GOTO:
     case ERR_GOSUB:
     case ERR_RETURN:
-    case ERR_RESUME_WITHOUT_ERROR:
     case ERR_ON_ERROR_GOTO:
         return 0;
     default:
@@ -3390,13 +3389,17 @@ static error_t case_match(env_t *env, const case_match_t *m, const value_t *test
 
 /* SELECT CASE: *which is the index of the first clause that matches --
  * a CASE ELSE does, wherever it stands -- or the number of clauses */
+static int select_next;         /* where RESUME NEXT goes from an error in it: clause n's
+                                 * body from n's test, past the last from the value's (QBasic) */
 static error_t select_match(env_t *env, stmt_t *s, int *which) {
     value_t test;
     error_t err = ERR_NONE;
     int k = 0, found = 0;
+    select_next = -1;
     EVAL_CHECK(eval_expr(env, s->select_stmt.test_expr, &test));
     for (case_clause_t *c = s->select_stmt.clauses; c; c = c->next, k++) {
         found = c->is_else;
+        select_next = k;
         for (int i = 0; i < c->nmatches && !found && err == ERR_NONE; i++)
             err = case_match(env, &c->matches[i], &test, &found);
         if (found || err != ERR_NONE) break;
@@ -3680,7 +3683,14 @@ static int data_number(const char *t, double *out) {
 /* the next DATA item, read into a variable of type t: a DATA item is
  * text, and read into a number it has to be one, and not a quoted string.
  * The interpreter's READ, and compiled code's (s32-bc). */
+static int data_read_from;      /* where the last value was read from */
+
+/* The value read was no use -- not a number, too large, no such element:
+ * it is still the next one (QBasic) */
+void eval_read_back(void) { data_read_ptr = data_read_from; }
+
 error_t eval_read_value(val_type_t t, value_t *out) {
+    data_read_from = data_read_ptr;
     if (data_read_ptr >= data_pool_count)
         return ERR_OUT_OF_DATA;
     int quoted = data_quoted[data_read_ptr];
@@ -3704,12 +3714,13 @@ static error_t exec_read(env_t *env, stmt_t *s) {
         if (env_is_const(env, s->read_stmt.varnames[i]))
             return ERR_CONST_REASSIGN;
         value_t v;
-        EVAL_CHECK(eval_read_value(target_type(env, s->read_stmt.varnames[i],
-                                               s->read_stmt.targets[i]), &v));
-
-        error_t err = store_target(env, s->read_stmt.targets[i], s->read_stmt.varnames[i], &v);
-        val_clear(&v);
-        if (err != ERR_NONE) return err;
+        error_t err = eval_read_value(target_type(env, s->read_stmt.varnames[i],
+                                                  s->read_stmt.targets[i]), &v);
+        if (err == ERR_NONE) {
+            err = store_target(env, s->read_stmt.targets[i], s->read_stmt.varnames[i], &v);
+            val_clear(&v);
+        }
+        if (err != ERR_NONE) { eval_read_back(); return err; }
     }
     return ERR_NONE;
 }
@@ -4173,7 +4184,7 @@ error_t eval_event_set(int kind, int n, int action) {
  * the key a trap is on, shift flags then scan code; 11 to 14 are the arrows' */
 error_t eval_key_define(int n, const value_t *s) {
     if (s->type != VAL_STRING) return ERR_TYPE_MISMATCH;
-    if (n >= 15 && n <= 25) {
+    if (n >= 15 && n <= 26) {           /* (26 is none's, but QBasic takes it) */
         if (s->sval->len != 2) return ERR_ILLEGAL_FUNCTION_CALL;
         ev_key_code[n][0] = (unsigned char)s->sval->data[0];
         ev_key_code[n][1] = (unsigned char)s->sval->data[1];
@@ -4396,7 +4407,10 @@ int eval_event_next(int *target) {
     return -1;
 }
 
+/* The RETURN of a trap's handler: the trap is on again, as it was, also if
+ * the handler stopped it; only OFF is kept (QBasic) */
 void eval_event_done(int trap) {
+    if (ev_traps[trap].state == EV_STOP) ev_traps[trap].state = EV_ON;
     ev_traps[trap].busy = 0;
     ev_ready = 1;
     ev_tick = 0;
@@ -5441,6 +5455,8 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             error_t cerr = val_to_integer(&v, &code);
             val_clear(&v);
             if (cerr != ERR_NONE) return cerr;
+            if (!INT16_OK(code)) return ERR_OVERFLOW;
+            if (code < 1 || code > 255) return ERR_ILLEGAL_FUNCTION_CALL;
             on_error_err_code = code;
             error_raised_code = code;
             on_error_err_line = cur_basic_line;
@@ -5822,10 +5838,10 @@ static error_t for_next_unset(env_t *env, const op_t *op, int *yes) {
 
 static error_t event_poll(void);
 
-static inline __attribute__((always_inline)) error_t act_step_in(act_t *a, int *ppc) {
+static inline __attribute__((always_inline)) error_t act_step_in(act_t *a, int *ppc, int poll) {
     env_t *env = a->env;
     int pc = *ppc;
-    if (eval_events_armed) {
+    if (poll && eval_events_armed) {
         error_t ev = event_poll();
         if (ev != ERR_NONE) return ev;
     }
@@ -5912,7 +5928,7 @@ static inline __attribute__((always_inline)) error_t act_step_in(act_t *a, int *
 }
 
 error_t act_step(act_t *a, int *ppc) {
-    return act_step_in(a, ppc);
+    return act_step_in(a, ppc, 0);      /* (a compiled program has looked for traps) */
 }
 
 error_t act_gosub(act_t *a, int return_pc) {
@@ -5933,7 +5949,7 @@ static error_t run_handler(int *how) {
     int pc = on_error_label_idx;
     error_t result = ERR_NONE;
     while (pc < m->c->nops) {
-        error_t err = act_step_in(m, &pc);
+        error_t err = act_step_in(m, &pc, 1);
         if (err == ERR_NONE) continue;
         if (err == ERR_RESUME_WITHOUT_ERROR && on_error_active) {
             on_error_active = 0;
@@ -5962,7 +5978,7 @@ static error_t run_event(int trap, int target) {
     for (;;) {
         error_t err;
         if (pc >= m->c->nops) { result = ERR_EXIT; break; }
-        err = act_step_in(m, &pc);
+        err = act_step_in(m, &pc, 1);
         if (err == ERR_NONE) continue;
         if (err == ERR_RETURN && gosub_top <= m->gosub_base) {
             if (!return_label[0]) break;
@@ -5991,6 +6007,20 @@ static error_t event_poll(void) {
 }
 
 error_t act_event_poll(void) { return event_poll(); }
+
+/* where RESUME NEXT goes from an error in op pc: the next statement.  The
+ * jump of IF c THEN 100 is the IF's own, and is passed over; SELECT CASE's
+ * is select_next's. */
+static int resume_next_of(const code_t *c, int pc) {
+    const op_t *op = &c->ops[pc];
+    if (op->kind == OP_JFALSE && op->s && op->s->type == STMT_IF && op->s->if_stmt.then_line) return pc + 2;
+    if (op->kind == OP_SELECT) {
+        int n = 0;
+        for (const case_clause_t *cl = op->s->select_stmt.clauses; cl; cl = cl->next) n++;
+        return op->targets[select_next < 0 ? n : select_next];
+    }
+    return pc + 1;
+}
 
 static int transfer(act_t *a, error_t err, int *ppc, error_t *result) {
     int pc = *ppc;
@@ -6029,6 +6059,7 @@ static int transfer(act_t *a, error_t err, int *ppc, error_t *result) {
     if (!a->is_main && main_act && on_error_label_idx >= 0 && !on_error_active &&
         (err == ERR_ON_ERROR_GOTO || is_trappable_error(err))) {
         int how = 0;
+        int next = resume_next_of(a->c, pc);
         error_t r;
         if (err != ERR_ON_ERROR_GOTO) {
             on_error_err_code = error_qb_code(err);
@@ -6038,7 +6069,7 @@ static int transfer(act_t *a, error_t err, int *ppc, error_t *result) {
         r = run_handler(&how);
         if (r != ERR_NONE) { *result = r; return 0; }
         if (how == 2) { *result = ERR_RESUME_LABEL; return 0; }   /* (out to the main program) */
-        *ppc = how ? pc + 1 : pc;
+        *ppc = how ? next : pc;
         return 1;
     }
     if (err == ERR_RESUME_LABEL && a->is_main) {    /* RESUME label, from a procedure */
@@ -6072,7 +6103,7 @@ static int transfer(act_t *a, error_t err, int *ppc, error_t *result) {
         !on_error_active) {
         on_error_active = 1;
         on_error_resume_pc = pc;
-        on_error_resume_next_pc = pc + 1;
+        on_error_resume_next_pc = resume_next_of(a->c, pc);
         *ppc = on_error_label_idx;
         return 1;
     }
@@ -6085,7 +6116,7 @@ static int transfer(act_t *a, error_t err, int *ppc, error_t *result) {
         on_error_err_line = op->basic_line;
         on_error_active = 1;
         on_error_resume_pc = pc;
-        on_error_resume_next_pc = pc + 1;
+        on_error_resume_next_pc = resume_next_of(a->c, pc);
         *ppc = on_error_label_idx;
         return 1;
     }
@@ -6116,7 +6147,7 @@ static error_t run_code(env_t *env, code_t *c, int is_main) {
     if (is_main) run_start = 0;
     if (result != ERR_NONE) return result;
     while (pc < c->nops) {
-        error_t err = act_step_in(&a, &pc);
+        error_t err = act_step_in(&a, &pc, 1);
         if (err != ERR_NONE && !act_transfer(&a, err, &pc, &result))
             break;
     }

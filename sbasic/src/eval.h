@@ -255,6 +255,7 @@ void eval_reset(void);   /* a program's state as it starts */
 error_t eval_input_line(const char *prompt, int no_question, int same_line,
                         int n, const val_type_t *types, value_t *vals);
 error_t eval_data_add(const value_t *v, int quoted);
+void eval_read_back(void);
 error_t eval_read_value(val_type_t t, value_t *out);
 void eval_restore(int offset);
 void eval_set_option_base(int base);

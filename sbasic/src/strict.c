@@ -1070,7 +1070,8 @@ static const struct { const char *name; char res; const char *args; } qb_sigs[] 
 static int builtin_word(const char *name) {
     for (size_t i = 0; i < sizeof qb_sigs / sizeof *qb_sigs; i++)
         if (strcmp(qb_sigs[i].name, name) == 0) return 1;
-    return strcmp(name, "ERR") == 0 || strcmp(name, "ERL") == 0;
+    return strcmp(name, "ERR") == 0 || strcmp(name, "ERL") == 0 ||
+           strcmp(name, "ERDEV") == 0 || strcmp(name, "ERDEV$") == 0;
 }
 
 /* a SUB or FUNCTION by its name, or a FUNCTION f% by f (QuickBASIC) */
@@ -1155,7 +1156,7 @@ static int is_ref_arg(const expr_t *e) {
     else return 0;
     if (ty_proc(name) || strncmp(name, "FN", 2) == 0 ||
         (e->type == EXPR_VARIABLE ? builtin_bare(name) : builtin_exists(name))) return 0;
-    if (e->type == EXPR_VARIABLE && (strcmp(name, "ERR") == 0 || strcmp(name, "ERL") == 0)) return 0;
+    if (e->type == EXPR_VARIABLE && builtin_word(name)) return 0;
     for (int i = 0; i < nkn; i++)
         if (strcmp(kn[i].name, name) == 0 && kn[i].type == -2) return 0;
     return 1;
