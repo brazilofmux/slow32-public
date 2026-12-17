@@ -2,6 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+int ast_setting(const char *name) {
+    return strcmp(name, "DATE$") == 0 || strcmp(name, "TIME$") == 0 || strcmp(name, "ENVIRON") == 0;
+}
+
 /* Safe copy into 64-byte AST name field (always null-terminates; the
  * rest of the field left as it is, unlike strncpy) */
 int ast_machine_sub(const char *name) {

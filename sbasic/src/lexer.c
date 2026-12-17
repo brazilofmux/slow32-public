@@ -158,9 +158,9 @@ static const char *const kept[] = {
     "WINDOW", "WRITE", "XOR",
 };
 static const char *const kept_string[] = {
-    "CHR", "COMMAND", "ENVIRON", "ERDEV", "FN", "HEX", "INKEY", "INPUT", "IOCTL", "LCASE",
+    "CHR", "COMMAND", "DATE", "ENVIRON", "ERDEV", "FN", "HEX", "INKEY", "INPUT", "IOCTL", "LCASE",
     "LEFT", "LTRIM", "MID", "MKD", "MKDMBF", "MKI", "MKL", "MKS", "MKSMBF", "OCT", "RIGHT",
-    "RTRIM", "SPACE", "STR", "STRING", "UCASE", "VARPTR",
+    "RTRIM", "SPACE", "STR", "STRING", "TIME", "UCASE", "VARPTR",
 };
 
 static int word_in(const char *w, size_t len, const char *const *t, int n) {

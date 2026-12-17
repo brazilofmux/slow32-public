@@ -3369,6 +3369,16 @@ static stmt_t *parse_paren_dispatch(parser_t *p, const char *name, const char *a
  * = expr, .field = expr, or (subscripts) = expr -- the last parsed by
  * parse_paren_dispatch, so name(args) with no = comes back as a call.
  * NULL, with no error set, when none of the three follows. */
+/* DATE$ = e, TIME$ = e, ENVIRON e: a call of what sets it */
+static stmt_t *parse_setting(parser_t *p, const char *what, int line) {
+    expr_t *e = parse_expr(p);
+    stmt_t *s;
+    if (!e) return NULL;
+    if (!(s = stmt_call(what, line))) { expr_free(e); return NULL; }
+    stmt_call_add_arg(s, e);
+    return s;
+}
+
 static stmt_t *parse_assignment(parser_t *p, token_t *var) {
     char rec[64], field[64];
     if (lexer_check(&p->lex, TOK_EQ) && record_split(p, var, rec, field)) {
@@ -3376,6 +3386,10 @@ static stmt_t *parse_assignment(parser_t *p, token_t *var) {
         expr_t *val = parse_expr(p);
         if (!val) return NULL;
         return field_assignment(field_path(rec, NULL, field, var->line), val, var->line);
+    }
+    if (lexer_check(&p->lex, TOK_EQ) && ast_setting(var->text)) {
+        lexer_skip(&p->lex);
+        return parse_setting(p, var->text, var->line);
     }
     if (lexer_check(&p->lex, TOK_EQ)) {
         token_t c = *var;
@@ -3945,14 +3959,10 @@ static stmt_t *parse_stmt_in(parser_t *p) {
         }
 
         case TOK_ENVIRON: {
-            /* ENVIRON "NAME=VALUE" — no-op, just consume the string expression */
+            /* ENVIRON "NAME=VALUE" */
             int line = tok->line;
             lexer_skip(&p->lex);
-            if (!at_stmt_end(p)) {
-                expr_t *e = parse_expr(p);
-                if (e) expr_free(e);
-            }
-            return stmt_alloc(STMT_NOOP, line);
+            return parse_setting(p, "ENVIRON", line);
         }
 
         case TOK_VIEW: {
@@ -4050,8 +4060,9 @@ static stmt_t *parse_stmt_in(parser_t *p) {
                 parser_error(p, ERR_SYNTAX); return NULL;
             }
             token_t var = lexer_next(&p->lex);
+            if (ast_setting(var.text)) lexer_note(&p->lex, "name", "LET %s =, which is no variable", var.text);
             stmt_t *as = parse_assignment(p, &var);
-            if (as && as->type == STMT_CALL) {   /* LET F(1) with no = */
+            if (as && as->type == STMT_CALL && !ast_setting(as->call_stmt.name)) {   /* LET F(1) with no = */
                 stmt_free(as);
                 as = NULL;
             }

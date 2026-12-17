@@ -492,4 +492,4 @@ grid(3) = 1
   a wrong number of subscripts.  They `REDIM` a static array.  `s32bc`
   refuses these, as QBasic does.
 - `SPLIT` and `JOIN$`, which work on arrays of strings, are not QBasic's.
-  They are in chapter 9.
+  They are in chapter 15.

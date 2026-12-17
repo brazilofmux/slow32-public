@@ -3636,6 +3636,14 @@ static void bc_call(stmt_t *s) {
     proc_t *p = proc_find(s->call_stmt.name);
     bv_t r;
     if (!p) {
+        if (ast_setting(s->call_stmt.name)) {
+            bv_t v = dynv(expr(s->call_stmt.args[0]));
+            int cb = h_ncarg;
+            carg(saddr(s->call_stmt.name, (int)strlen(s->call_stmt.name)), 0);
+            carg_bv(v);
+            call_end(cb, 4, "bcrt_setting", NULL);
+            return;
+        }
         int save = strcmp(s->call_stmt.name, "BSAVE") == 0, n = s->call_stmt.nargs;
         if (save || strcmp(s->call_stmt.name, "BLOAD") == 0) {  /* as exec_call_stmt */
             bv_t a[3];
@@ -3681,7 +3689,7 @@ static void bc_call(stmt_t *s) {
  * v$ from start, v$'s length kept */
 static void bc_mid_assign(stmt_t *s) {
     lval_t lv;
-    int start, in, body, done, n = iconst(-1), cb, old, nw;
+    int start, n = iconst(0), cb, old, nw;
     bv_t r;
     /* the string: a variable's, or an element's or a field's (exec_mid_assign) */
     if (!s->mid_assign.target) {
@@ -3692,8 +3700,6 @@ static void bc_mid_assign(stmt_t *s) {
         bc_not_yet(s->line, "this MID$ =");
         return;
     }
-    body = new_blk();
-    done = new_blk();
     if (lv.ty != VAL_STRING) {
         cb = h_ncarg;
         carg(iconst(ERR_TYPE_MISMATCH), 0);
@@ -3702,31 +3708,26 @@ static void bc_mid_assign(stmt_t *s) {
     }
     start = coerce(expr(s->mid_assign.start), VAL_LONG).lo;
     cb = h_ncarg;
-    carg(lv.ea >= 0 ? ld(lv.ea, 4) : hi_emit(HI_LOAD, TY_INT, VA(lv.v), -1, 0, NULL), 0);
     carg(start, 0);
-    in = call_end(cb, 2, "bcrt_mid_in", NULL);
-    hi_emit(HI_BRC, TY_VOID, in, body, done, NULL);
-    bc_live = 0;
-    begin_blk(body);
+    call_end(cb, 1, "bcrt_mid_int", NULL);
     if (s->mid_assign.length) {
         n = coerce(expr(s->mid_assign.length), VAL_LONG).lo;
         cb = h_ncarg;
         carg(n, 0);
-        call_end(cb, 1, "bcrt_mid_len", NULL);
+        call_end(cb, 1, "bcrt_mid_int", NULL);
     }
     r = dynv(expr(s->mid_assign.value));
     old = lv.ea >= 0 ? ld(lv.ea, 4) : hi_emit(HI_LOAD, TY_INT, VA(lv.v), -1, 0, NULL);
     cb = h_ncarg;
     carg(old, 0); carg(start, 0); carg(n, 0);
+    carg(iconst(s->mid_assign.length != NULL), 0);
     carg_bv(r);
-    nw = call_end(cb, 6, "bcrt_mid_set", NULL);
+    nw = call_end(cb, 7, "bcrt_mid_set", NULL);
     if (lv.ea >= 0) st(lv.ea, 4, nw);
     else hi_emit(HI_STORE, TY_INT, VA(lv.v), nw, 0, NULL);
     cb = h_ncarg;
     carg(old, 0);
     call_end(cb, 1, "bcrt_unref", NULL);
-    goto_blk(done);
-    begin_blk(done);
 }
 
 /* --- EXIT, SELECT CASE, SWAP ----------------------------------------- */

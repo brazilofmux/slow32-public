@@ -322,6 +322,7 @@ static error_t fn_len(value_t *args, int nargs, value_t *out) {
 }
 
 error_t sb_chr(int code, value_t *out) {
+    if (!INT16_OK(code)) return ERR_OVERFLOW;   /* (an INTEGER, as every count and place is) */
     if (code < 0 || code > 255) return ERR_ILLEGAL_FUNCTION_CALL;
     out->type = VAL_STRING;
     out->sval = string_char(code);
@@ -382,7 +383,7 @@ static error_t fn_val(value_t *args, int nargs, value_t *out) {
             if (d >= 1 << shift) break;
             v = v << shift | (unsigned)d;
         }
-        *out = val_double(v <= 0xFFFF ? (double)(short)v : (double)(int)v);
+        *out = val_double(v <= 0xFFFF && *s != '&' ? (double)(short)v : (double)(int)v);
         return ERR_NONE;
     }
     /* the number without its blanks, as strtod reads it (any length of
@@ -426,6 +427,7 @@ static error_t fn_val(value_t *args, int nargs, value_t *out) {
 /* LEFT$, RIGHT$ and MID$ of a string and its integer arguments, for
  * the compiler too (count < 0 with has_count 0: MID$ with two) */
 error_t sb_left(sb_string_t *s, int n, value_t *out) {
+    if (!INT16_OK(n)) return ERR_OVERFLOW;
     if (n < 0) return ERR_ILLEGAL_FUNCTION_CALL;
     if (n > s->len) n = s->len;
     out->type = VAL_STRING;
@@ -434,6 +436,7 @@ error_t sb_left(sb_string_t *s, int n, value_t *out) {
 }
 
 error_t sb_right(sb_string_t *s, int n, value_t *out) {
+    if (!INT16_OK(n)) return ERR_OVERFLOW;
     if (n < 0) return ERR_ILLEGAL_FUNCTION_CALL;
     if (n > s->len) n = s->len;
     out->type = VAL_STRING;
@@ -442,8 +445,9 @@ error_t sb_right(sb_string_t *s, int n, value_t *out) {
 }
 
 error_t sb_mid(sb_string_t *s, int start, int count, int has_count, value_t *out) {
+    if (!INT16_OK(start) || !INT16_OK(count)) return ERR_OVERFLOW;
+    if (start < 1) return ERR_ILLEGAL_FUNCTION_CALL;
     start--;
-    if (start < 0) start = 0;
     int len = s->len;
     if (!has_count) count = len - start;
     else if (count < 0) return ERR_ILLEGAL_FUNCTION_CALL;
@@ -494,7 +498,7 @@ static error_t fn_instr(value_t *args, int nargs, value_t *out) {
         hlen = args[0].sval->len;
         needle = args[1].sval->data;
     } else if (nargs == 3) {
-        EVAL_CHECK(val_to_integer(&args[0], &start));
+        EVAL_CHECK(val_to_count(&args[0], &start));
         if (args[1].type != VAL_STRING || args[2].type != VAL_STRING)
             return ERR_TYPE_MISMATCH;
         haystack = args[1].sval->data;
@@ -665,7 +669,7 @@ static error_t fn_string(value_t *args, int nargs, value_t *out) {
 /* MKI$(n) - pack integer into 2-byte string (little-endian) */
 static error_t fn_mki(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
-    int v; EVAL_CHECK(val_to_integer(&args[0], &v));
+    int v; EVAL_CHECK(val_to_count(&args[0], &v));
     char buf[2];
     buf[0] = (char)(v & 0xFF);
     buf[1] = (char)((v >> 8) & 0xFF);
@@ -701,6 +705,7 @@ static error_t fn_mks(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     double v; EVAL_CHECK(get_num(&args[0], &v));
     float f = (float)v;
+    if (f - f != 0.0f) return ERR_OVERFLOW;
     char buf[4];
     memcpy(buf, &f, 4);
     *out = val_string(buf, 4);
@@ -750,6 +755,56 @@ static error_t fn_cvd(value_t *args, int nargs, value_t *out) {
     *out = val_double(v);
     return ERR_NONE;
 }
+
+/* MKSMBF$ and MKDMBF$, CVSMBF and CVDMBF: Microsoft's own binary
+ * numbers, GW-BASIC's files' -- the exponent in the last byte (0: zero),
+ * 129 for 1; the sign where the first bit, always 1, would be */
+static error_t to_mbf(value_t *args, int nargs, value_t *out, int bytes) {
+    double v;
+    unsigned long long u, m;
+    int e;
+    unsigned char b[8];
+    if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
+    EVAL_CHECK(get_num(&args[0], &v));
+    if (bytes == 4) {
+        float f = (float)v;
+        if (f - f != 0.0f) return ERR_OVERFLOW;
+        v = f;
+    }
+    memcpy(&u, &v, 8);
+    e = (int)(u >> 52 & 0x7FF) - 1023 + 129;
+    if (e > 255) return ERR_OVERFLOW;
+    m = (u & 0xFFFFFFFFFFFFFULL) << 3 | (u >> 63) << 55 | (unsigned long long)(unsigned)(e > 0 ? e : 0) << 56;
+    if (e <= (bytes == 4 ? 2 : 0)) m = 0;
+    for (int i = 0; i < 8; i++) b[i] = (unsigned char)(m >> (8 * i));
+    *out = val_string((const char *)b + 8 - bytes, bytes);
+    return ERR_NONE;
+}
+
+static error_t from_mbf(value_t *args, int nargs, value_t *out, int bytes) {
+    unsigned long long m = 0, u;
+    double v = 0.0;
+    int e;
+    if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (args[0].type != VAL_STRING) return ERR_TYPE_MISMATCH;
+    if (args[0].sval->len < bytes) return ERR_ILLEGAL_FUNCTION_CALL;
+    for (int i = 0; i < bytes; i++)
+        m |= (unsigned long long)(unsigned char)args[0].sval->data[i] << (8 * (8 - bytes + i));
+    e = (int)(m >> 56);
+    if (e > (bytes == 4 ? 2 : 0)) {
+        u = (unsigned long long)(e - 129 + 1023) << 52;
+        u += ((m & 0x7FFFFFFFFFFFFFULL) + 4) >> 3;      /* (55 bits to 52, rounded) */
+        u |= (m >> 55 & 1) << 63;
+        memcpy(&v, &u, 8);
+    }
+    *out = val_double(v);
+    return ERR_NONE;
+}
+
+static error_t fn_mksmbf(value_t *args, int nargs, value_t *out) { return to_mbf(args, nargs, out, 4); }
+static error_t fn_mkdmbf(value_t *args, int nargs, value_t *out) { return to_mbf(args, nargs, out, 8); }
+static error_t fn_cvsmbf(value_t *args, int nargs, value_t *out) { return from_mbf(args, nargs, out, 4); }
+static error_t fn_cvdmbf(value_t *args, int nargs, value_t *out) { return from_mbf(args, nargs, out, 8); }
 
 /* CURDIR$() - return current working directory */
 static error_t fn_curdir(value_t *args, int nargs, value_t *out) {
@@ -948,33 +1003,39 @@ static error_t fn_replace(value_t *args, int nargs, value_t *out) {
     return ERR_NONE;
 }
 
+/* the program's clock: the machine's, or that much from it since a DATE$ =
+ * or TIME$ = */
+static long long clock_shift, clock_read;   /* (clock_read: what it last was, in seconds) */
+
+struct tm *sb_now(double *frac) {
+    struct timespec ts;
+    time_t now;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) { ts.tv_sec = time(NULL); ts.tv_nsec = 0; }
+    if (frac) *frac = (double)ts.tv_nsec / 1e9;
+    clock_read = (long long)ts.tv_sec + clock_shift;
+    now = (time_t)clock_read;
+    return localtime(&now);
+}
+
 /* TIMER - seconds since midnight */
 static error_t fn_timer(value_t *args, int nargs, value_t *out) {
+    (void)args;
     if (nargs != 0) return ERR_ILLEGAL_FUNCTION_CALL;
-    struct timespec ts;
-    double frac = 0.0;
-    time_t now;
-    if (clock_gettime(CLOCK_REALTIME, &ts) == 0) {
-        now = ts.tv_sec;
-        frac = (double)ts.tv_nsec / 1e9;
-    } else {
-        now = time(NULL);
-    }
-    struct tm *tm = localtime(&now);
-    if (!tm) { *out = val_integer(0); return ERR_NONE; }
-    *out = val_double((double)(tm->tm_hour * 3600 + tm->tm_min * 60 +
-                               tm->tm_sec) + frac);
+    struct tm *tm;
+    double frac;
+    if (!(tm = sb_now(&frac))) { *out = val_integer(0); return ERR_NONE; }
+    *out = val_double((double)(tm->tm_hour * 3600 + tm->tm_min * 60 + tm->tm_sec) + frac);
     return ERR_NONE;
 }
 
-/* DATE$ - return current date as "MM/DD/YYYY" */
+/* DATE$ - return current date as "MM-DD-YYYY" */
 static error_t fn_date(value_t *args, int nargs, value_t *out) {
+    (void)args;
     if (nargs != 0) return ERR_ILLEGAL_FUNCTION_CALL;
-    time_t now = time(NULL);
-    struct tm *tm = localtime(&now);
+    struct tm *tm = sb_now(NULL);
     if (!tm) { *out = val_string_cstr(""); return ERR_NONE; }
     char buf[16];
-    snprintf(buf, sizeof(buf), "%02d/%02d/%04d",
+    snprintf(buf, sizeof(buf), "%02d-%02d-%04d",
              tm->tm_mon + 1, tm->tm_mday, tm->tm_year + 1900);
     *out = val_string_cstr(buf);
     return ERR_NONE;
@@ -982,15 +1043,97 @@ static error_t fn_date(value_t *args, int nargs, value_t *out) {
 
 /* TIME$ - return current time as "HH:MM:SS" */
 static error_t fn_time_str(value_t *args, int nargs, value_t *out) {
+    (void)args;
     if (nargs != 0) return ERR_ILLEGAL_FUNCTION_CALL;
-    time_t now = time(NULL);
-    struct tm *tm = localtime(&now);
+    struct tm *tm = sb_now(NULL);
     if (!tm) { *out = val_string_cstr(""); return ERR_NONE; }
     char buf[16];
     snprintf(buf, sizeof(buf), "%02d:%02d:%02d",
              tm->tm_hour, tm->tm_min, tm->tm_sec);
     *out = val_string_cstr(buf);
     return ERR_NONE;
+}
+
+/* up to three numbers with sep1 or sep2 between, and nothing else but
+ * blanks at the end: how many, or 0 */
+static int clock_parts(const char *s, char sep1, char sep2, int *v) {
+    int n = 0;
+    for (;;) {
+        int d = 0, x = 0;
+        while (*s >= '0' && *s <= '9' && d < 5) { x = x * 10 + *s++ - '0'; d++; }
+        if (!d) return 0;
+        v[n++] = x;
+        if (n == 3 || (*s != sep1 && *s != sep2)) break;
+        s++;
+    }
+    while (*s == ' ') s++;
+    return *s ? 0 : n;
+}
+
+/* DATE$ = s, or TIME$ = s: the program's clock, not the machine's */
+static error_t clock_set(const char *s, int date) {
+    struct tm *now = sb_now(NULL), tm;
+    int v[3] = { 0, 0, 0 }, n = date ? clock_parts(s, '-', '/', v) : clock_parts(s, ':', '.', v);
+    time_t t;
+    if (!now) return ERR_ILLEGAL_FUNCTION_CALL;
+    tm = *now;
+    if (date) {
+        static const char days[12] = { 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+        if (n != 3) return ERR_ILLEGAL_FUNCTION_CALL;
+        if (v[2] < 100) v[2] += v[2] < 80 ? 2000 : 1900;
+        if (v[2] < 1980 || v[2] > 2099 || v[0] < 1 || v[0] > 12 || v[1] < 1 || v[1] > days[v[0] - 1] ||
+            (v[0] == 2 && v[1] == 29 && v[2] % 4))
+            return ERR_ILLEGAL_FUNCTION_CALL;
+        tm.tm_year = v[2] - 1900;
+        tm.tm_mon = v[0] - 1;
+        tm.tm_mday = v[1];
+    } else {
+        if (n < 2 || v[0] > 23 || v[1] > 59 || v[2] > 59) return ERR_ILLEGAL_FUNCTION_CALL;
+        tm.tm_hour = v[0];
+        tm.tm_min = v[1];
+        tm.tm_sec = v[2];
+    }
+    tm.tm_isdst = -1;
+    if ((t = mktime(&tm)) == (time_t)-1) return ERR_ILLEGAL_FUNCTION_CALL;
+    clock_shift = 0;
+    sb_now(NULL);
+    clock_shift = (long long)t - clock_read;
+    return ERR_NONE;
+}
+
+/* the environment as a list, which setenv keeps (posix_env.c, in both C
+ * libraries): asked for when a program first wants it */
+extern char **__slow32_get_environ(void);
+extern char ***__env_vector;
+static char **env_list;
+
+static void env_open(void) {
+    if (env_list) return;
+    env_list = __slow32_get_environ();
+    __env_vector = &env_list;
+}
+
+/* ENVIRON "NAME=value" (or "NAME value"): this program's, and what it
+ * runs; no value, or a semicolon, takes the name away */
+static error_t environ_set(const char *s) {
+    size_t n = strcspn(s, "= ");
+    char *name;
+    int bad;
+    if (!n || !s[n]) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (!(name = malloc(n + 1))) return ERR_OUT_OF_MEMORY;
+    env_open();
+    memcpy(name, s, n);
+    name[n] = '\0';
+    s += n + 1;
+    bad = *s && strcmp(s, ";") != 0 ? setenv(name, s, 1) : unsetenv(name);
+    free(name);
+    return bad ? ERR_OUT_OF_MEMORY : ERR_NONE;
+}
+
+error_t builtin_set(const char *what, const value_t *v) {
+    if (v->type != VAL_STRING) return ERR_TYPE_MISMATCH;
+    if (strcmp(what, "ENVIRON") == 0) return environ_set(v->sval->data);
+    return clock_set(v->sval->data, what[0] == 'D');
 }
 
 /* TAB(n): to column n (1-based); a column already passed is on the next
@@ -1146,13 +1289,20 @@ static error_t fn_spc(value_t *args, int nargs, value_t *out) {
 
 /* ENVIRON$(name$) - get environment variable */
 static error_t fn_environ(value_t *args, int nargs, value_t *out) {
+    const char *val = NULL;
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
-    if (args[0].type != VAL_STRING) return ERR_TYPE_MISMATCH;
-    const char *val = getenv(args[0].sval->data);
-    if (val)
-        *out = val_string_cstr(val);
-    else
-        *out = val_string_cstr("");
+    if (args[0].type != VAL_STRING) {   /* the nth, NAME=value */
+        int n, i = 0;
+        EVAL_CHECK(val_to_count(&args[0], &n));
+        if (n < 1 || n > 255) return ERR_ILLEGAL_FUNCTION_CALL;
+        env_open();
+        while (i < n && env_list[i]) i++;
+        if (i == n) val = env_list[n - 1];
+    } else {
+        if (!args[0].sval->len) return ERR_ILLEGAL_FUNCTION_CALL;
+        val = getenv(args[0].sval->data);
+    }
+    *out = val_string_cstr(val ? val : "");
     return ERR_NONE;
 }
 
@@ -1461,7 +1611,8 @@ error_t builtin_call(const char *name, value_t *args, int nargs, value_t *out) {
             error_t err = builtins[i].fn(args, nargs, out);
             if (string_oom) return string_check();
             if (err == ERR_NONE && out->type == VAL_DOUBLE &&
-                strcmp(name, "CDBL") != 0 && strcmp(name, "VAL") != 0 && strcmp(name, "CVD") != 0) {
+                strcmp(name, "CDBL") != 0 && strcmp(name, "VAL") != 0 && strcmp(name, "CVD") != 0 &&
+                strcmp(name, "CVDMBF") != 0) {
                 int dbl = 0;
                 for (int j = 0; j < nargs; j++)
                     if (VAL_IS_WIDE(args[j].type)) dbl = 1;

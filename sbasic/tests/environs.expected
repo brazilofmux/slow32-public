@@ -1,0 +1,11 @@
+one two.
+found SBTEST=one two
+three.
+.
+.
+error 5 
+error 5 
+error 5 
+error 5 
+error 5 
+error 5 

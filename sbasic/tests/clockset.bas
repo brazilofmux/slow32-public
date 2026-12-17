@@ -1,0 +1,18 @@
+' DATE$ and TIME$, read and set (the program's clock, not the machine's)
+ON ERROR GOTO 900
+PRINT MID$(DATE$, 3, 1); MID$(DATE$, 6, 1); LEN(DATE$); LEN(TIME$)
+DATE$ = "2-29-1996": PRINT DATE$
+TIME$ = "7:08": PRINT LEFT$(TIME$, 5); TIMER >= 25680; TIMER < 25740
+DATE$ = "12/31/99": PRINT DATE$; " "; LEFT$(TIME$, 5)
+DATE$ = "1-2-" + "2005": PRINT DATE$
+TIME$ = "23:59:30": PRINT LEFT$(TIME$, 5)
+FOR i = 1 TO 11
+READ d$: DATE$ = d$: PRINT DATE$
+NEXT
+FOR i = 1 TO 6
+READ t$: TIME$ = t$: PRINT LEFT$(TIME$, 5)
+NEXT
+END
+900 PRINT "error"; ERR; : RESUME NEXT
+DATA 2-29-1999, 13-1-1999, 1-32-1999, 1-2, x, "", 1-2-100, 1-2-1979, 1-2-2100, 0-1-1999, " 1-2-1999"
+DATA 12, "24:00:00", "12:60", "12:00:60", x, ""

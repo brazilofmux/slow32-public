@@ -39,6 +39,7 @@
 #include "machine.h"
 #include "graphics.h"
 #include "eval.h"
+#include "builtin.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,15 +72,10 @@ static error_t check_offset(int off) {
 
 /* the clock's ticks since midnight, 18.2 a second, as the BIOS counts */
 static unsigned long bios_ticks(void) {
-    struct timespec ts;
-    time_t now;
-    struct tm *tm;
     double s;
-    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return 0;
-    now = ts.tv_sec;
-    tm = localtime(&now);
+    struct tm *tm = sb_now(&s);
     if (!tm) return 0;
-    s = tm->tm_hour * 3600.0 + tm->tm_min * 60.0 + tm->tm_sec + ts.tv_nsec / 1e9;
+    s += tm->tm_hour * 3600.0 + tm->tm_min * 60.0 + tm->tm_sec;
     return (unsigned long)(s * 1193180.0 / 65536.0);
 }
 

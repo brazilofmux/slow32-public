@@ -245,6 +245,20 @@ take an element or a field.  Colons may separate the fields.
 `SHARED R AS T` in a procedure must name a record the main program has
 (QBasic also makes one there that only the procedures share).
 
+## Functions
+
+A place or a count in a string (`LEFT$`, `RIGHT$`, `MID$`, `INSTR`,
+`SPACE$`, `STRING$`, `CHR$`) is an INTEGER, else Overflow, and a place is
+from 1: `MID$(A$, 0)` is error 5, and so is a `MID$` statement whose
+place is no character of its string.  `VAL("&H8000&")` is 32768, the last
+`&` making it a LONG as in a literal.
+
+`DATE$` is `MM-DD-YYYY`.  `DATE$ =` and `TIME$ =` set the program's
+clock, which `TIMER` reads too, and not the machine's.  `ENVIRON
+"NAME=value"` sets a variable for the rest of the program, and
+`ENVIRON$(n)` is the nth, `NAME=value`.  `MKSMBF$`, `MKDMBF$`, `CVSMBF`
+and `CVDMBF` are for numbers in Microsoft's binary form.
+
 ## Errors
 
 `ERR` is QuickBASIC's error number (11 Division by zero, 53 File not

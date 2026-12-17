@@ -3080,6 +3080,13 @@ static error_t exec_const(env_t *env, stmt_t *s) {
 static error_t exec_call_stmt(env_t *env, stmt_t *s) {
     proc_entry_t *proc = find_proc(s->call_stmt.name);
     if (!proc) {
+        if (ast_setting(s->call_stmt.name)) {
+            value_t v;
+            EVAL_CHECK(eval_expr(env, s->call_stmt.args[0], &v));
+            error_t err = builtin_set(s->call_stmt.name, &v);
+            val_clear(&v);
+            return err;
+        }
         int save = strcmp(s->call_stmt.name, "BSAVE") == 0;
         if (save || strcmp(s->call_stmt.name, "BLOAD") == 0) {
             value_t a[3];
@@ -4450,8 +4457,8 @@ static error_t exec_mid_assign(env_t *env, stmt_t *s) {
     if (err != ERR_NONE) return err;
 
     int slen = sv->sval->len;
+    if (!INT16_OK(start)) return ERR_OVERFLOW;
     start--; /* convert to 0-based */
-    if (start < 0 || start >= slen) return ERR_NONE; /* out of range: no change */
 
     /* Evaluate optional length */
     int maxlen = slen - start;
@@ -4462,14 +4469,16 @@ static error_t exec_mid_assign(env_t *env, stmt_t *s) {
         err = val_to_integer(&len_v, &length);
         val_clear(&len_v);
         if (err != ERR_NONE) return err;
-        if (length < 0) return ERR_ILLEGAL_FUNCTION_CALL;
+        if (!INT16_OK(length)) return ERR_OVERFLOW;
         if (length < maxlen) maxlen = length;
     }
 
     /* Evaluate replacement string */
     value_t rep_v, result;
     EVAL_CHECK(eval_expr(env, s->mid_assign.value, &rep_v));
-    err = eval_mid_set(sv->sval, start, slen, maxlen, &rep_v, &result);
+    /* (the value first, then the place: QBasic's order) */
+    if (start < 0 || start >= slen || maxlen < 0) err = ERR_ILLEGAL_FUNCTION_CALL;
+    else err = eval_mid_set(sv->sval, start, slen, maxlen, &rep_v, &result);
     val_clear(&rep_v);
     if (err != ERR_NONE) return err;
     if (s->mid_assign.target) {

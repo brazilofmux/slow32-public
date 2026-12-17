@@ -1,0 +1,2 @@
+CONST k = 3
+PRINT LEN(k)

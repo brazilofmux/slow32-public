@@ -723,20 +723,20 @@ void bcrt_using_put(int lo, int hi, int t) {
 /* MID$(v$, start[, n]) = r$ (exec_mid_assign): whether start is in v$
  * (else nothing is evaluated, nothing changes); n's check; the new
  * string of v$'s length -- old, the variable's own, not taken */
-int bcrt_mid_in(int old, int start) {
-    sb_string_t *o = (sb_string_t *)(intptr_t)old;
-    return start - 1 >= 0 && start - 1 < o->len;
-}
+/* a MID$'s place or length: an INTEGER */
+void bcrt_mid_int(int n) { if (!INT16_OK(n)) bcrt_fail(ERR_OVERFLOW); }
 
-void bcrt_mid_len(int n) { if (n < 0) bcrt_fail(ERR_ILLEGAL_FUNCTION_CALL); }
-
-int bcrt_mid_set(int old, int start, int n, int lo, int hi, int t) {
+/* (has: a length given) */
+int bcrt_mid_set(int old, int start, int n, int has, int lo, int hi, int t) {
     sb_string_t *o = (sb_string_t *)(intptr_t)old;
     value_t r = take(lo, hi, t), res;
     int maxlen = o->len - (start - 1);
     error_t e;
-    if (n >= 0 && n < maxlen) maxlen = n;
-    e = eval_mid_set(o, start - 1, o->len, maxlen, &r, &res);
+    if (start < 1 || start > o->len || (has && n < 0)) e = ERR_ILLEGAL_FUNCTION_CALL;
+    else {
+        if (has && n < maxlen) maxlen = n;
+        e = eval_mid_set(o, start - 1, o->len, maxlen, &r, &res);
+    }
     val_clear(&r);
     if (e != ERR_NONE) bcrt_fail(e);
     return (int)(intptr_t)res.sval;
@@ -935,6 +935,13 @@ int bcrt_addr_elem(int which, const char *name, int mode, value_t *ea, int f) {
                    : pc_addr_elem(arr, (int)(ea - arr->data), byte, &seg, &off);
     if (e != ERR_NONE) bcrt_fail(e);
     return addr_result(which, seg, off);
+}
+
+void bcrt_setting(const char *what, int lo, int hi, int t) {
+    value_t v = take(lo, hi, t);
+    error_t e = builtin_set(what, &v);
+    val_clear(&v);
+    if (e != ERR_NONE) bcrt_fail(e);
 }
 
 void bcrt_bsave(int flo, int fhi, int ft, int olo, int ohi, int ot, int llo, int lhi, int lt) {

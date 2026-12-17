@@ -42,4 +42,10 @@ double sb_rnd_of(double n, int has_n);
 void builtin_randomize(double seed);
 void builtin_rnd_reset(void);
 
+/* DATE$ = v, TIME$ = v, ENVIRON v */
+error_t builtin_set(const char *what, const value_t *v);
+
+/* the program's date and time (frac: the part of a second) */
+struct tm *sb_now(double *frac);
+
 #endif

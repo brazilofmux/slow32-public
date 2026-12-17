@@ -824,6 +824,7 @@ int ast_name_bare(const char *name, char *bare);
 /* QuickBASIC's statements of the machine's memory and code, which a
  * program calls as it calls a SUB (BSAVE, BLOAD, CALL ABSOLUTE): known,
  * and "Advanced feature unavailable" here */
+int ast_setting(const char *name);      /* DATE$ =, TIME$ =, ENVIRON: a STMT_CALL of one value (builtin_set) */
 int ast_machine_sub(const char *name);
 int stmt_next_add_var(stmt_t *s, const char *name);
 int stmt_def_fn_add_param(stmt_t *s, const char *name, val_type_t type);

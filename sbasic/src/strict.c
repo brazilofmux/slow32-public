@@ -693,6 +693,7 @@ static void walk_list(check_t *c, stmt_t *s) {
         case STMT_CALL: {               /* CALL name, or name args alone */
             wholes(c, s->call_stmt.name, s->call_stmt.args, s->call_stmt.nargs);
             ref_t *p = find_proc_ref(&c->procs, s->call_stmt.name);
+            if (!p && ast_setting(s->call_stmt.name)) break;
             if (!p && ast_machine_sub(s->call_stmt.name)) {     /* (QB's own: BSAVE, BLOAD, CALL ABSOLUTE) */
                 int n = s->call_stmt.nargs;
                 if (strcmp(s->call_stmt.name, "BSAVE") == 0 ? n != 3 :
@@ -1054,6 +1055,7 @@ static const struct { const char *name; char res; const char *args; } qb_sigs[] 
     {"FREEFILE", 'N', ""}, {"SADD", 'N', "S"}, {"VARPTR", 'N', "*"}, {"VARSEG", 'N', "*"}, {"VARPTR$", 'S', "*"},
     {"LEN", 'N', "L"}, {"VAL", 'N', "S"}, {"ASC", 'N', "S"}, {"INSTR", 'N', "SS"}, {"INSTR", 'N', "NSS"},
     {"CVI", 'N', "S"}, {"CVL", 'N', "S"}, {"CVS", 'N', "S"}, {"CVD", 'N', "S"},
+    {"CVSMBF", 'N', "S"}, {"CVDMBF", 'N', "S"}, {"MKSMBF$", 'S', "N"}, {"MKDMBF$", 'S', "N"},
     {"CHR$", 'S', "N"}, {"STR$", 'S', "N"}, {"HEX$", 'S', "N"}, {"OCT$", 'S', "N"}, {"SPACE$", 'S', "N"},
     {"STRING$", 'S', "N*"}, {"LEFT$", 'S', "SN"}, {"RIGHT$", 'S', "SN"}, {"MID$", 'S', "SN"},
     {"MID$", 'S', "SNN"}, {"LCASE$", 'S', "S"}, {"UCASE$", 'S', "S"}, {"LTRIM$", 'S', "S"},
@@ -1338,8 +1340,12 @@ static int ty_call(check_t *c, expr_t *e) {
                              strcmp(name, "VARPTR$") == 0)) continue;
             if (a == 'L') {             /* LEN: a string, or any variable (its size) */
                 int k = ty_expr(c, x);
-                if (k == K_NUM && x->type != EXPR_VARIABLE && x->type != EXPR_CALL &&
-                    x->type != EXPR_FIELD_ACCESS)
+                if (k == K_NUM && (x->paren || (x->type != EXPR_VARIABLE && x->type != EXPR_CALL &&
+                                                x->type != EXPR_FIELD_ACCESS) ||
+                                   (x->type == EXPR_VARIABLE && (ty_proc(x->var.name) || builtin_word(x->var.name) ||
+                                                                 find(&c->modconsts, x->var.name) || (c->u && find(&c->u->consts, x->var.name)))) ||
+                                   (x->type == EXPR_CALL && (ty_proc(x->call.name) || builtin_exists(x->call.name) ||
+                                                             is_fn_name(x->call.name)))))
                     finding(c, x->line, "variable-required", "LEN of a number not a variable");
                 continue;
             }
@@ -1530,6 +1536,8 @@ static void ty_stmt(check_t *c, stmt_t *s) {
     case STMT_CALL:
         if ((d = ty_proc(s->call_stmt.name)) && d->type == STMT_SUB_DEF)
             ty_args(c, s->line, d, s->call_stmt.args, s->call_stmt.nargs);
+        else if (ast_setting(s->call_stmt.name))
+            ty_want(c, s->call_stmt.args[0], K_STR, "DATE$, TIME$ or ENVIRON set to a number");
         else if (!d && (strcmp(s->call_stmt.name, "BSAVE") == 0 || strcmp(s->call_stmt.name, "BLOAD") == 0))
             for (int i = 0; i < s->call_stmt.nargs; i++)        /* a file's name, then numbers */
                 ty_want(c, s->call_stmt.args[i], i ? K_NUM : K_STR, "BSAVE or BLOAD's file a number, or its address a string");
