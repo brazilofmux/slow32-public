@@ -15,25 +15,39 @@ static int warned = 0;
 
 static int scr_mode = 0;        /* 0 = no graphics screen */
 static int scr_w, scr_h, scr_colors;
-static uint8_t *pixels = NULL;
+static uint8_t *pixels = NULL;   /* the page drawn on */
 static uint32_t palette[256];
 static uint32_t generation = 1;
 static int fg = 15;             /* default draw color */
 static void draw_reset(void);
 static void flip(void);
+static void show(void);
 
 /* VIEW: the viewport, absolute and inclusive (the whole screen when
  * none); view_scr, VIEW SCREEN's absolute coordinates (and none's), else
  * VIEW's, relative to the viewport's corner.  WINDOW: the world mapped
  * onto it, y up unless WINDOW SCREEN.  The last point is the world's
  * (QBasic keeps it so: STEP(.5, .5) from 1, 1 is 1.5, 1.5 exactly). */
-static int vx1, vy1, vx2, vy2, view_scr = 1;
+static int vx1, vy1, vx2, vy2, view_scr = 1, view_on;
 static int win_on, win_scr;
 static double wx1, wy1, wx2, wy2;
 static double last_lx, last_ly;
 
+/* The pages (SCREEN , , active, visible): the visible one's pixels are the
+ * tube's buffer, front; another's are its own, made as it is first used. */
+#define GFX_PAGES 8
+static uint8_t *front, *back[GFX_PAGES];
+static int apage, vpage;
+
+static void pages_free(void) {
+    free(front);
+    for (int i = 0; i < GFX_PAGES; i++) { free(back[i]); back[i] = NULL; }
+    front = pixels = NULL;
+    apage = vpage = 0;
+}
+
 static void view_reset(void) {
-    vx1 = 0; vy1 = 0; vx2 = scr_w - 1; vy2 = scr_h - 1; view_scr = 1;
+    vx1 = 0; vy1 = 0; vx2 = scr_w - 1; vy2 = scr_h - 1; view_scr = 1; view_on = 0;
 }
 
 /* The 16 RGBI colors every 80s screen agreed on. */
@@ -65,6 +79,11 @@ static uint32_t ega64(int k) {
     return r << 16 | g << 8 | b;
 }
 
+/* a color of the DAC's six bits a component */
+static uint32_t rgb6(int r, int g, int b) {
+    return (uint32_t)((r << 2 | r >> 4) << 16 | (g << 2 | g >> 4) << 8 | (b << 2 | b >> 4));
+}
+
 /* the 16 colors' EGA registers by default (6 brown, 8 to 15 bright) */
 static const uint8_t map16[16] = { 0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63 };
 
@@ -84,19 +103,27 @@ static void build_default_palette(void) {
     }
     for (i = 0; i < 16; i++)
         dac[i] = rgbi16[i];
-    /* 256-color mode: 16 RGBI, a 16-step gray ramp, a 6x6x6 cube,
-     * and black in the tail. Not the VGA ROM palette; PALETTE can
-     * make it anything. */
-    for (i = 16; i < 32; i++) {
-        uint32_t v = (uint32_t)(i - 16) * 17u;
-        dac[i] = (v << 16) | (v << 8) | v;
-    }
-    for (i = 32; i < 248; i++) {
-        int idx = i - 32;
-        uint32_t r = (uint32_t)(idx / 36) * 51u;
-        uint32_t g = (uint32_t)((idx / 6) % 6) * 51u;
-        uint32_t b = (uint32_t)(idx % 6) * 51u;
-        dac[i] = (r << 16) | (g << 8) | b;
+    /* 256 colors, the VGA BIOS's: the 16, 16 grays, then 24 hues from blue
+     * round by red and green, at three brightnesses of three saturations
+     * each; the last 8 black */
+    static const uint8_t gray[16] = { 0, 5, 8, 11, 14, 17, 20, 24, 28, 32, 36, 40, 45, 50, 56, 63 };
+    static const uint8_t ramp[9][5] = {
+        { 0, 16, 31, 47, 63 }, { 31, 39, 47, 55, 63 }, { 45, 49, 54, 58, 63 },
+        { 0, 7, 14, 21, 28 }, { 14, 17, 21, 24, 28 }, { 20, 22, 24, 26, 28 },
+        { 0, 4, 8, 12, 16 }, { 8, 10, 12, 14, 16 }, { 11, 12, 13, 15, 16 },
+    };
+    for (i = 0; i < 16; i++) dac[16 + i] = rgb6(gray[i], gray[i], gray[i]);
+    for (i = 0; i < 9 * 24; i++) {
+        const uint8_t *v = ramp[i / 24];
+        int hue = i % 24, up = v[hue % 4], down = v[4 - hue % 4], lo = v[0], hi = v[4];
+        switch (hue / 4) {
+            case 0:  dac[32 + i] = rgb6(up, lo, hi); break;
+            case 1:  dac[32 + i] = rgb6(hi, lo, down); break;
+            case 2:  dac[32 + i] = rgb6(hi, up, lo); break;
+            case 3:  dac[32 + i] = rgb6(down, hi, lo); break;
+            case 4:  dac[32 + i] = rgb6(lo, hi, up); break;
+            default: dac[32 + i] = rgb6(lo, down, hi); break;
+        }
     }
     palette_sync();
 }
@@ -108,16 +135,20 @@ int sb_gfx_dac_get(int k, int c) {
 }
 
 void sb_gfx_dac_set(int k, int r6, int g6, int b6) {
-    uint32_t r = (uint32_t)(r6 & 63), g = (uint32_t)(g6 & 63), b = (uint32_t)(b6 & 63);
-    dac[k & 255] = (r << 2 | r >> 4) << 16 | (g << 2 | g >> 4) << 8 | (b << 2 | b >> 4);
+    dac[k & 255] = rgb6(r6 & 63, g6 & 63, b6 & 63);
     if (!scr_mode) return;
     palette_sync();
-    flip();
+    show();
 }
 
-static void flip(void) {
+static void show(void) {
     if (scr_mode)
         tube_flip(generation++);
+}
+
+/* a drawing done: shown, if its page is */
+static void flip(void) {
+    if (pixels == front) show();
 }
 
 static void degrade(void) {
@@ -128,14 +159,64 @@ static void degrade(void) {
     tube_state = -1;
 }
 
+/* (the foreground: the last attribute) */
+static void fg_reset(void) { fg = scr_colors > 16 ? 15 : scr_colors - 1; }
+
+/* the pages a mode has: 256K's worth of the planes', 0 for no such mode */
+int sb_gfx_pages(int mode) {
+    switch (mode) {
+        case 7: return 8;
+        case 8: return 4;
+        case 9: return 2;
+        case 1: case 2: case 11: case 12: case 13: return 1;
+        default: return 0;
+    }
+}
+
+int sb_gfx_apage(void) { return apage; }
+
+static uint8_t *page_at(int n) {
+    if (n == vpage) return front;
+    if (!back[n]) back[n] = calloc(1, (size_t)scr_w * scr_h);
+    return back[n];
+}
+
+/* the page drawn on and the one shown, each less than sb_gfx_pages: a
+ * change takes COLOR's foreground back (QBasic); -1 for no memory */
+int sb_gfx_set_pages(int a, int v) {
+    size_t size = (size_t)scr_w * scr_h;
+    if (a == apage && v == vpage) return 0;
+    if (v != vpage) {
+        uint8_t *next = page_at(v), *was = back[vpage] ? back[vpage] : malloc(size);
+        if (!next || !was) { if (!back[vpage]) free(was); return -1; }
+        back[vpage] = was;
+        memcpy(was, front, size);
+        memcpy(front, next, size);
+        vpage = v;
+        show();
+    }
+    if (!page_at(a)) { pixels = front; apage = vpage; return -1; }
+    apage = a;
+    pixels = page_at(a);
+    fg_reset();
+    return 0;
+}
+
+int sb_gfx_pcopy(int from, int to) {
+    uint8_t *f = page_at(from), *t = page_at(to);
+    if (!f || !t) return -1;
+    if (f != t) memcpy(t, f, (size_t)scr_w * scr_h);
+    if (t == front) show();
+    return 0;
+}
+
 int sb_gfx_screen(int mode) {
     int w, h, colors;
 
     if (mode == 0) {
         if (scr_mode) {
             tube_close();
-            free(pixels);
-            pixels = NULL;
+            pages_free();
             scr_mode = 0;
         }
         return 0;
@@ -164,12 +245,11 @@ int sb_gfx_screen(int mode) {
 
     if (scr_mode) {
         tube_close();
-        free(pixels);
-        pixels = NULL;
+        pages_free();
         scr_mode = 0;
     }
 
-    pixels = calloc(1, (size_t)w * (size_t)h);
+    front = pixels = calloc(1, (size_t)w * (size_t)h);
     if (!pixels) {
         degrade();
         return -1;
@@ -179,13 +259,12 @@ int sb_gfx_screen(int mode) {
     scr_colors = colors;
     build_default_palette();
     if (tube_open_fb((uint32_t)w, (uint32_t)h, pixels, palette) != 0) {
-        free(pixels);
-        pixels = NULL;
+        pages_free();
         degrade();
         return -1;
     }
     scr_mode = mode;
-    fg = colors > 16 ? 15 : colors - 1;  /* (the foreground: the last attribute) */
+    fg_reset();
     view_reset();
     win_on = 0;
     draw_reset();
@@ -200,7 +279,10 @@ int sb_gfx_degraded(void) { return tube_state == -1; }
 int sb_gfx_width(void)    { return scr_w; }
 int sb_gfx_height(void)   { return scr_h; }
 
+/* (with no WINDOW a pixel's, 16 bits and round again) */
 void sb_gfx_set_last(double x, double y) {
+    if (!win_on && x == rint(x) && fabs(x) < 1e9) x = (short)(int)x;
+    if (!win_on && y == rint(y) && fabs(y) < 1e9) y = (short)(int)y;
     last_lx = x;
     last_ly = y;
 }
@@ -218,12 +300,15 @@ static int clamp_color(int color);
 static int org_x(void) { return view_scr ? 0 : vx1; }
 static int org_y(void) { return view_scr ? 0 : vy1; }
 
-/* CINT's rounding, half to even; 0 when it does not fit an int */
-static int cint(double v, int *out) {
-    if (!(v > -2147483648.5 && v < 2147483647.5)) return 0;
-    *out = (int)rint(v);
+/* a coordinate's pixel: a SINGLE rounded half to even to a LONG, whose low 16
+ * bits it is (QBasic's 65545 is 9); 0 when it does not fit a LONG */
+int sb_gfx_cint(double v, int *out) {
+    float f = (float)v;
+    if (!(f >= -2147483648.0f && f < 2147483648.0f)) return 0;
+    *out = (short)(int)rint(f);
     return 1;
 }
+#define cint sb_gfx_cint
 
 /* a world coordinate as the view's (PMAP 0 and 1), unrounded */
 static double to_view(int axis, double v) {
@@ -265,7 +350,11 @@ int sb_gfx_pmap(double v, int n, double *out) {
 }
 
 int sb_gfx_point_n(int n, double *out) {
-    if (n >= 2) { *out = n == 2 ? last_lx : last_ly; return 0; }
+    if (n >= 2) {                       /* (a pixel where there is no WINDOW) */
+        double v = n == 2 ? last_lx : last_ly;
+        *out = win_on ? v : rint(v);
+        return 0;
+    }
     return sb_gfx_pmap(n == 0 ? last_lx : last_ly, n, out);
 }
 
@@ -274,6 +363,14 @@ static void last_at(int ax, int ay) {
     last_lx = to_world(0, ax - org_x());
     last_ly = to_world(1, ay - org_y());
 }
+
+/* the last point, the middle: VIEW's, or (none, and VIEW SCREEN) the screen's */
+static void last_center(void) {
+    if (view_scr) last_at(scr_w / 2, scr_h / 2);
+    else last_at(vx1 + (vx2 - vx1 + 1) / 2, vy1 + (vy2 - vy1 + 1) / 2);
+}
+
+int sb_gfx_viewed(void) { return view_on; }
 
 int sb_gfx_view(int on, int scr, int x1, int y1, int x2, int y2, int fill, int border) {
     int t;
@@ -284,7 +381,7 @@ int sb_gfx_view(int on, int scr, int x1, int y1, int x2, int y2, int fill, int b
         if (x1 > x2) { t = x1; x1 = x2; x2 = t; }
         if (y1 > y2) { t = y1; y1 = y2; y2 = t; }
         if (x1 < 0 || y1 < 0 || x2 >= scr_w || y2 >= scr_h || x1 == x2 || y1 == y2) return -1;
-        vx1 = x1; vy1 = y1; vx2 = x2; vy2 = y2; view_scr = scr;
+        vx1 = x1; vy1 = y1; vx2 = x2; vy2 = y2; view_scr = scr; view_on = 1;
         if (fill >= 0)
             for (int y = y1; y <= y2; y++)
                 memset(pixels + y * scr_w + x1, clamp_color(fill), (size_t)(x2 - x1 + 1));
@@ -298,12 +395,7 @@ int sb_gfx_view(int on, int scr, int x1, int y1, int x2, int y2, int fill, int b
                     if (x >= 0 && x < scr_w) pixels[y * scr_w + x] = (uint8_t)c;
         }
     }
-    {                                   /* the last point the viewport's middle */
-        int cx, cy;
-        cint((vx2 - vx1) / 2.0, &cx);
-        cint((vy2 - vy1) / 2.0, &cy);
-        last_at(vx1 + cx, vy1 + cy);
-    }
+    last_center();
     flip();
     return 0;
 }
@@ -325,7 +417,7 @@ int sb_gfx_window(int on, int scr, double x1, double y1, double x2, double y2) {
 }
 
 /* a color as QBasic draws it: its low byte, the mode's last color if
- * past them (SCREEN 1's 4 to 255 all 3; -1 given is the foreground) */
+ * past them (SCREEN 1's 4 to 255 all 3; -1 here is the foreground's) */
 static int mode_color(int color) {
     color &= 255;
     return color >= scr_colors ? scr_colors - 1 : color;
@@ -526,8 +618,6 @@ void sb_gfx_circle(int cx, int cy, int r, int color, double aspect,
     if (!scr_mode)
         return;
     c = clamp_color(color);
-    if (r < 0)
-        r = -r;
     if (arc) {
         sx = scaled(1, r * cos(s)); sy = scaled(1, r * sin(s));
         ex = scaled(1, r * cos(e)); ey = scaled(1, r * sin(e));
@@ -681,42 +771,77 @@ void sb_gfx_paint_tile(int x, int y, const unsigned char *tile, int len, int bor
     paint_fill(x, y, 0, tile, len, border < 0 ? clamp_color(-1) : mode_color(border), bg, bglen);
 }
 
-void sb_gfx_cls(void) {
+/* the viewport cleared, or the whole screen; the last point back to the middle */
+void sb_gfx_cls(int whole) {
     if (!scr_mode)
         return;
-    for (int y = vy1; y <= vy2; y++)    /* (the viewport: QBasic's CLS, 0 and 1) */
-        memset(pixels + y * scr_w + vx1, 0, (size_t)(vx2 - vx1 + 1));
+    if (whole) memset(pixels, 0, (size_t)scr_w * scr_h);
+    else
+        for (int y = vy1; y <= vy2; y++) memset(pixels + y * scr_w + vx1, 0, (size_t)(vx2 - vx1 + 1));
+    last_center();
+    flip();
+}
+
+/* rows y1 to y2 cleared, whatever the viewport (CLS 2, the text's rows) */
+void sb_gfx_clear_rows(int y1, int y2) {
+    if (!scr_mode || y1 < 0 || y2 >= scr_h || y1 > y2) return;
+    memset(pixels + y1 * scr_w, 0, (size_t)scr_w * (y2 - y1 + 1));
     flip();
 }
 
 /* PALETTE attr, value (attr < 0: PALETTE alone, the default back), as
- * QBasic takes them (probed): an attribute the mode has (in 13 its low
- * byte); a value of -1 leaves it; in the EGA modes the value is a color
- * for the attribute's palette register -- one of the 16 at 200 lines
- * (1, 2, 7, 8), any of the 64 in 9; at VGA
- * (11, 12, 13) it is blue * 65536 + green * 256 + red, six bits each,
+ * QBasic takes them (probed): an attribute the mode has; a value of -1
+ * leaves it; in the EGA modes the value is a color for the attribute's
+ * palette register -- one of the 16 at 200 lines (1, 2, 7, 8), any of the
+ * 64 in 9; at VGA (11, 12, 13) it is blue * 65536 + green * 256 + red, six bits each,
  * the attribute's DAC entry.  -1 when QBasic says Illegal function call. */
+static int palette_ok(int attr, int value) {
+    if (attr >= scr_colors) return 0;
+    if (value == -1) return 1;
+    if (scr_mode <= 9) return value >= 0 && value <= (scr_mode == 9 ? 63 : 15);
+    return value >= 0 && !(value & 0xC0C0C0) && value <= 0x3F3F3F;
+}
+
+static void palette_put(int attr, int value) {
+    if (value == -1) return;
+    if (scr_mode <= 9) attr_map[attr] = scr_mode == 9 ? (uint8_t)value : map16[value];
+    else dac[scr_colors == 256 ? attr : attr_map[attr]] = rgb6(value & 63, value >> 8 & 63, value >> 16 & 63);
+}
+
 int sb_gfx_palette(int attr, int value) {
     if (!scr_mode)
         return 0;
     if (attr < 0) {
         build_default_palette();
-        flip();
-        return 0;
-    }
-    if (scr_colors == 256) attr &= 255;
-    if (attr >= scr_colors) return -1;
-    if (value == -1) return 0;
-    if (scr_mode <= 9) {
-        if (value < 0 || value > (scr_mode == 9 ? 63 : 15)) return -1;
-        attr_map[attr] = scr_mode == 9 ? (uint8_t)value : map16[value];
+    } else {
+        if (!palette_ok(attr, value)) return -1;
+        palette_put(attr, value);
         palette_sync();
-        flip();
-        return 0;
     }
-    if (value < 0 || (value & 0xC0C0C0) || value > 0x3F3F3F) return -1;
-    sb_gfx_dac_set(scr_colors == 256 ? attr : attr_map[attr], value & 63, value >> 8 & 63, value >> 16 & 63);
+    show();
     return 0;
+}
+
+int sb_gfx_colors(void) { return scr_colors; }
+
+/* PALETTE USING: a value for each of sb_gfx_colors attributes, all or none */
+int sb_gfx_palette_using(const int *v) {
+    if (!scr_mode) return 0;
+    for (int i = 0; i < scr_colors; i++) if (!palette_ok(i, v[i])) return -1;
+    for (int i = 0; i < scr_colors; i++) palette_put(i, v[i]);
+    palette_sync();
+    show();
+    return 0;
+}
+
+/* SCREEN 1's COLOR: a background, 0 to 15, and (pal 0 or 1; -1 neither) the
+ * other three: green, red and yellow, or cyan, magenta and white */
+void sb_gfx_cga_colors(int bg, int pal) {
+    if (scr_mode != 1) return;
+    if (bg >= 0) attr_map[0] = map16[bg & 15];
+    for (int i = 1; pal >= 0 && i < 4; i++) attr_map[i] = map16[8 + 2 * i + (pal & 1)];
+    palette_sync();
+    show();
 }
 
 /* --- DRAW ----------------------------------------------------------- */
@@ -729,46 +854,58 @@ static double draw_angle;
 
 static void draw_reset(void) { draw_color = -1; draw_scale = 4; draw_angle = 0; }
 
-/* a number at *q: its digits, a sign first if may_sign; *n it (none: 1,
- * *given 0) */
-static int draw_num(const char **q, const char *end, int may_sign, long *n, int *given) {
-    const char *p = *q;
-    int neg = 0, any = 0;
-    long v = 0;
-    while (p < end && (*p == ' ' || *p == '\t')) p++;
-    if (p < end && *p == '=') {         /* = and a VARPTR$ of a number */
-        if (end - p < 4 || !pc_var_number((unsigned char)p[1], (unsigned char)p[2] | (unsigned char)p[3] << 8, n))
-            return 0;
-        *q = p + 4;
-        *given = 1;
-        return 1;
-    }
-    if (may_sign && p < end && (*p == '+' || *p == '-')) neg = *p++ == '-';
-    while (p < end && *p >= '0' && *p <= '9') { v = v * 10 + (*p++ - '0'); any = 1; if (v > 100000) return 0; }
-    *q = p;
-    *given = any;
-    *n = any ? (neg ? -v : v) : 1;
-    return any || !neg;
+static void draw_blanks(const char **q, const char *end) {
+    while (*q < end && (**q == ' ' || **q == '\t')) (*q)++;
 }
 
-int sb_gfx_draw(const char *s, int len) {
+/* a number at *q (probed): signs, any of them, then digits, blanks anywhere
+ * among them, 16 bits kept; or = and a VARPTR$ of a number.  A ; after it, or
+ * after none, is passed over -- the one place a ; can be.  *given 0 for none
+ * (*n is 1 then); returns 0 for signs and no digits */
+static int draw_num(const char **q, const char *end, int *n, int *given) {
+    const char *p = *q;
+    int neg = 0, sign = 0, any = 0;
+    unsigned v = 0;
+    draw_blanks(&p, end);
+    if (p < end && *p == '=') {
+        long l;
+        if (end - p < 4 || !pc_var_number((unsigned char)p[1], (unsigned char)p[2] | (unsigned char)p[3] << 8, &l))
+            return 0;
+        p += 4;
+        v = (unsigned)l;
+        any = 1;
+    } else
+        for (; p < end; p++) {
+            if (*p == ' ' || *p == '\t') continue;
+            if (!any && (*p == '+' || *p == '-')) { sign = 1; neg ^= *p == '-'; continue; }
+            if (*p < '0' || *p > '9') break;
+            v = v * 10 + (unsigned)(*p - '0');
+            any = 1;
+        }
+    draw_blanks(&p, end);
+    if (p < end && *p == ';') p++;
+    *q = p;
+    *given = any;
+    *n = any ? (short)(neg ? 0u - v : v) : 1;
+    return any || !sign;
+}
+
+/* the string's commands, the pen at px, py (the view's pixels, fractional:
+ * QuickBASIC's turns leave a fraction); what comes before an error is drawn */
+static int draw_run(const char *s, int len, double *px, double *py, int depth) {
     const char *q = s, *end = s + len;
-    double px, py, aspect = sb_gfx_aspect();
+    double aspect = sb_gfx_aspect();
     int ox = org_x(), oy = org_y();
-    if (!scr_mode) return 0;
-    /* (the view's pixels, fractional: QuickBASIC's turns leave a fraction) */
-    px = to_view(0, last_lx);
-    py = to_view(1, last_ly);
+    if (depth > 32) return -1;
     while (q < end) {
-        int c = *q++, nodraw = 0, back = 0, given, ix, iy, jx, jy;
-        long n;
+        int c = *q++, nodraw = 0, around = 0, given, n, ix, iy, jx, jy;
         double dx = 0, dy = 0;
-        if (c == ' ' || c == '\t' || c == ';') continue;
+        if (c == ' ' || c == '\t') continue;
         if (c >= 'a' && c <= 'z') c -= 32;
         while (c == 'B' || c == 'N') {          /* move without drawing; return after */
-            if (c == 'B') nodraw = 1; else back = 1;
-            while (q < end && (*q == ' ' || *q == '\t')) q++;
-            if (q >= end) return -1;
+            if (c == 'B') nodraw = 1; else around = 1;
+            draw_blanks(&q, end);
+            if (q >= end) return 0;
             c = *q++;
             if (c >= 'a' && c <= 'z') c -= 32;
         }
@@ -777,27 +914,24 @@ int sb_gfx_draw(const char *s, int len) {
                 static const char dirs[] = "UDLREFGH";
                 static const int vx[] = { 0, 0, -1, 1, 1, 1, -1, -1 }, vy[] = { -1, 1, 0, 0, -1, 1, 1, -1 };
                 int k = (int)(strchr(dirs, c) - dirs);
-                if (!draw_num(&q, end, 0, &n, &given)) return -1;
+                if (!draw_num(&q, end, &n, &given)) return -1;
                 n = n * draw_scale / 4;            /* (whole pixels: QuickBASIC's S truncates) */
                 dx = vx[k] * (double)n;
                 dy = vy[k] * (double)n;
                 break;
             }
             case 'M': {
-                long y;
-                const char *p0 = q;
-                while (p0 < end && (*p0 == ' ' || *p0 == '\t')) p0++;
-                int rel = p0 < end && (*p0 == '+' || *p0 == '-');
-                if (!draw_num(&q, end, 1, &n, &given) || !given) return -1;
-                while (q < end && (*q == ' ' || *q == '\t')) q++;
-                if (q >= end || *q != ',') return -1;
-                q++;
-                if (!draw_num(&q, end, 1, &y, &given) || !given) return -1;
+                int y, rel;
+                draw_blanks(&q, end);
+                rel = q < end && (*q == '+' || *q == '-');
+                if (!draw_num(&q, end, &n, &given) || !given) return -1;
+                draw_blanks(&q, end);
+                if (q >= end || *q++ != ',') return -1;
+                if (!draw_num(&q, end, &y, &given) || !given) return -1;
                 if (!rel) {                         /* M x,y: the point itself */
-                    double nx = (double)n - ox, ny = (double)y - oy;
                     if (!nodraw)
-                        draw_line((int)rint(px) + ox, (int)rint(py) + oy, (int)n, (int)y, clamp_color(draw_color));
-                    if (!back) { px = nx; py = ny; }
+                        draw_line((int)rint(*px) + ox, (int)rint(*py) + oy, n, y, clamp_color(draw_color));
+                    if (!around) { *px = (double)n - ox; *py = (double)y - oy; }
                     continue;
                 }
                 dx = (double)(n * draw_scale / 4);
@@ -805,37 +939,31 @@ int sb_gfx_draw(const char *s, int len) {
                 break;
             }
             case 'C':
-                if (!draw_num(&q, end, 0, &n, &given) || !given) return -1;
-                draw_color = (int)n;
+                if (!draw_num(&q, end, &n, &given) || !given) return -1;
+                draw_color = n & 255;
                 continue;
             case 'S':
-                if (!draw_num(&q, end, 0, &n, &given) || !given || n > 255) return -1;
-                draw_scale = n ? (int)n : 4;
+                if (!draw_num(&q, end, &n, &given) || !given || n < 1 || n > 255) return -1;
+                draw_scale = n;
                 continue;
             case 'A':
-                if (q < end && (*q == 'T' || *q == 't')) {      /* TA n: degrees, -360..360 */
-                    q++;
-                    if (!draw_num(&q, end, 1, &n, &given) || !given || n < -360 || n > 360) return -1;
-                    draw_angle = (double)n;
-                } else {
-                    if (!draw_num(&q, end, 0, &n, &given) || !given || n > 3) return -1;
-                    draw_angle = 90.0 * (double)n;
-                }
+                if (!draw_num(&q, end, &n, &given) || !given || n < 0 || n > 3) return -1;
+                draw_angle = 90.0 * n;
                 continue;
-            case 'T':                               /* (TA, its T first) */
+            case 'T':                               /* TA n: degrees, -360..360 */
+                draw_blanks(&q, end);
                 if (q >= end || (*q != 'A' && *q != 'a')) return -1;
                 q++;
-                if (!draw_num(&q, end, 1, &n, &given) || !given || n < -360 || n > 360) return -1;
-                draw_angle = (double)n;
+                if (!draw_num(&q, end, &n, &given) || !given || n < -360 || n > 360) return -1;
+                draw_angle = n;
                 continue;
             case 'P': {
-                long b;
-                if (!draw_num(&q, end, 0, &n, &given) || !given) return -1;
-                while (q < end && (*q == ' ' || *q == '\t')) q++;
-                if (q >= end || *q != ',') return -1;
-                q++;
-                if (!draw_num(&q, end, 0, &b, &given) || !given) return -1;
-                sb_gfx_paint((int)rint(px) + ox, (int)rint(py) + oy, (int)n, (int)b);
+                int b;
+                if (!draw_num(&q, end, &n, &given) || !given) return -1;
+                draw_blanks(&q, end);
+                if (q >= end || *q++ != ',') return -1;
+                if (!draw_num(&q, end, &b, &given) || !given) return -1;
+                sb_gfx_paint((int)rint(*px) + ox, (int)rint(*py) + oy, n & 255, b & 255);
                 continue;
             }
             case 'X': {                             /* the string a VARPTR$ names, drawn here */
@@ -845,11 +973,7 @@ int sb_gfx_draw(const char *s, int len) {
                     !pc_string_at((unsigned char)q[1] | (unsigned char)q[2] << 8, &sub, &sublen))
                     return -1;
                 q += 3;
-                last_lx = to_world(0, px);
-                last_ly = to_world(1, py);
-                if (sb_gfx_draw(sub, sublen) < 0) return -1;
-                px = to_view(0, last_lx);
-                py = to_view(1, last_ly);
+                if (draw_run(sub, sublen, px, py, depth + 1) < 0) return -1;
                 continue;
             }
             default:
@@ -861,15 +985,25 @@ int sb_gfx_draw(const char *s, int len) {
             dx = rx;
             dy = -ry * aspect;
         }
-        ix = (int)rint(px); iy = (int)rint(py);
-        jx = (int)rint(px + dx); jy = (int)rint(py + dy);
+        ix = (int)rint(*px); iy = (int)rint(*py);
+        jx = (int)rint(*px + dx); jy = (int)rint(*py + dy);
         if (!nodraw) draw_line(ix + ox, iy + oy, jx + ox, jy + oy, clamp_color(draw_color));
-        if (!back) { px += dx; py += dy; }
+        if (!around) { *px += dx; *py += dy; }
     }
+    return 0;
+}
+
+int sb_gfx_draw(const char *s, int len) {
+    double px, py;
+    int r;
+    if (!scr_mode) return 0;
+    px = to_view(0, last_lx);
+    py = to_view(1, last_ly);
+    r = draw_run(s, len, &px, &py, 0);
     last_lx = to_world(0, px);
     last_ly = to_world(1, py);
     flip();
-    return 0;
+    return r;
 }
 
 /* --- GET and PUT's images ------------------------------------------- */
@@ -925,7 +1059,7 @@ int sb_gfx_put(int x, int y, const unsigned char *buf, int len, int action) {
     h = (short)(buf[2] | buf[3] << 8);
     row = image_row(w, bits);
     if (w <= 0 || h <= 0 || 4 + row * planes * h > len) return -1;
-    if (x < 0 || y < 0 || x + w > scr_w || y + h > scr_h) return -1;
+    if (x < vx1 || y < vy1 || x + w - 1 > vx2 || y + h - 1 > vy2) return -1;    /* (VIEW's, all of it) */
     mask = (1 << bits) - 1;
     all = planes > 1 ? 15 : mask;               /* a pixel's colors */
     for (int yy = 0; yy < h; yy++)

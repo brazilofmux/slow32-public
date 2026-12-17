@@ -339,7 +339,8 @@ def run_on(engine, exe, inp, args, env=None):
     extra = dict(kv.split('=', 1) for kv in (env or '').split())
     r = subprocess.run(argv, input=inp, capture_output=True, text=True, timeout=60,
                        cwd=os.path.dirname(exe), env=dict(os.environ, **extra))
-    return r.returncode, r.stdout, r.stderr
+    # (what moves a terminal's cursor is not text to print in a book)
+    return r.returncode, re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', r.stdout), r.stderr
 
 
 def files_before(text, line):
@@ -446,7 +447,9 @@ def judge(exe, attrs, inp, out, engines, lang=None):
             got = run_on(e, exe, inp, attrs.get('args'), attrs.get('env'))
             if got is None:
                 continue
-            rc2, so2, _ = got
+            rc2, so2, se2 = got
+            if e == 'qemu' and 'No tube: ' in so2 + se2:
+                continue                # (qemu has no tube to draw on)
             if rc2 != rc or program_output(norm(so2)) != program_output(so):
                 return f'{e} differs from the reference: status {rc2}, output {so2[:200]!r}'
     return None

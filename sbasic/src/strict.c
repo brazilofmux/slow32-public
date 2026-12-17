@@ -1557,6 +1557,36 @@ static void ty_stmt(check_t *c, stmt_t *s) {
         ty_want(c, s->color_stmt.fg, K_NUM, "a string in COLOR");
         ty_want(c, s->color_stmt.bg, K_NUM, "a string in COLOR");
         return;
+    case STMT_PSET: case STMT_LINE_G: case STMT_CIRCLE: case STMT_PALETTE: case STMT_VIEW: case STMT_WINDOW:
+    case STMT_PAINT: case STMT_GFX_GET: case STMT_GFX_PUT: {
+        expr_t *op[7] = { s->gfx.x1, s->gfx.y1, s->gfx.x2, s->gfx.y2, s->gfx.aux, s->gfx.end, s->gfx.aspect };
+        for (int i = 0; i < 7; i++) ty_want(c, op[i], K_NUM, "a string in a drawing");
+        if (s->type == STMT_PAINT) {    /* (a tile may be painted, and have a background) */
+            k = s->gfx.color ? ty_expr(c, s->gfx.color) : K_NUM;
+            ty_want(c, s->gfx.start, K_STR, "PAINT's background a number");
+            if (s->gfx.start && k == K_NUM) ty_mismatch(c, s->line, "PAINT's background with no tile");
+        } else {
+            ty_want(c, s->gfx.color, K_NUM, "a string in a drawing");
+            ty_want(c, s->gfx.start, K_NUM, "a string in a drawing");
+        }
+        if (s->gfx.target) {
+            const kname_t *d = kn_find(s->gfx.target->call.name);
+            const char *nm = s->gfx.target->call.name;
+            int last = nm[strlen(nm) - 1], t = d ? d->type : last == '%' ? VAL_INTEGER : last == '&' ? VAL_LONG : VAL_SINGLE;
+            k = name_k(s->gfx.target->call.name);
+            ty_top_gfx(s->gfx.target, c);
+            if (k == K_STR || k == K_REC) ty_mismatch(c, s->line, "an array of what is no number");
+            else if (s->gfx.box == GFX_PALETTE && k != K_ANY && t >= 0 && t != VAL_INTEGER && t != VAL_LONG)
+                ty_mismatch(c, s->line, "PALETTE USING of neither INTEGERs nor LONGs");
+        }
+        return;
+    }
+    case STMT_DRAW:
+        ty_want(c, s->shell_stmt.command, K_STR, "DRAW of a number");
+        return;
+    case STMT_SCREEN:
+        ty_want(c, s->shell_stmt.command, K_NUM, "SCREEN of a string");
+        return;
     case STMT_SWAP: {
         int a = ty_expr(c, s->swap_stmt.lhs), b = ty_expr(c, s->swap_stmt.rhs);
         if (a != K_ANY && b != K_ANY && a != b)

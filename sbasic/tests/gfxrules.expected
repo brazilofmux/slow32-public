@@ -1,0 +1,18 @@
+[5;5H[0m[33;40m[0m[37;40m[0m[33;40m[0m[37;40m[2J[H[1;1H[2J[H[1;1H color last 4 3 n 6 189571
+ E5 circle E5 E6 last 40 40 n 0 0
+ wrap last-32536 5 n 7 164848
+ palette 1 0 0 0 42 0 3 0 0 4 0 0 E5 E5 E5 63 0 0 63 16 0 63 31 0 63 47 0
+ cls 5 last 160 100 n 1919 976843
+ cls 2 last 99 99 n 1300 890304
+ cls 0 last 25 15 n 0 0
+ draw last 42 60 n 28 518135
+ E5 draw ; last 40 35 n 6 344895
+ E5 E5 E5 draw s last 40 36 n 5 546061
+ draw ta last 32 34 n 9 504886
+ E5 put last 45 9 n 28 402391
+ E5 get last 9 9 n 0 0
+ tile last 30 30 n 145 658164
+ E5 E5 color 7 last 160 100 n 0 0
+ E5 screen 9 last 320 175 n 0 0
+ E5 screen 1 last 160 100 n 0 0
+ E5 E5 E5 play last 160 100 n 0 0

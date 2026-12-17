@@ -1,0 +1,2 @@
+PAINT (1, 1), 3, 4, CHR$(0)
+SYSTEM

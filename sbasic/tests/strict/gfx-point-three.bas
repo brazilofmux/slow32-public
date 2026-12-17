@@ -1,0 +1,2 @@
+PRINT POINT(1, 2, 3)
+SYSTEM

@@ -61,28 +61,42 @@ static error_t note_add(parse_t *p, double seconds) {
 
 static int upper(int c) { return c >= 'a' && c <= 'z' ? c - 32 : c; }
 static void blanks(const char **q, const char *end) {
-    while (*q < end && (**q == ' ' || **q == '\t' || **q == ';')) (*q)++;
+    while (*q < end && (**q == ' ' || **q == '\t')) (*q)++;
 }
 
-/* a number written, or = and a VARPTR$ of an INTEGER or a SINGLE; 0 none */
+/* one ;, in the only place it can be: after a number, before its dots, or
+ * where a number could have been */
+static void semicolon(const char **q, const char *end) {
+    blanks(q, end);
+    if (*q < end && **q == ';') (*q)++;
+}
+
+/* a number written (a +, then digits, blanks anywhere), or = and a VARPTR$ of
+ * an INTEGER or a SINGLE; 0 none */
 static int number(const char **q, const char *end, long *n) {
     const char *r = *q;
     long v = 0;
     int any = 0;
-    while (r < end && (*r == ' ' || *r == '\t')) r++;
+    blanks(&r, end);
+    if (r < end && *r == ';') { *q = r + 1; return 0; }
+    if (r < end && *r == '+') r++;
+    blanks(&r, end);
     if (r < end && *r == '=') {
         if (end - r < 4 || !pc_var_number((unsigned char)r[1], (unsigned char)r[2] | (unsigned char)r[3] << 8, n))
             return -1;
         *q = r + 4;
+        semicolon(q, end);
         return 1;
     }
     while (r < end && *r >= '0' && *r <= '9') {
         if (v < 100000) v = v * 10 + (*r - '0');
         r++;
+        blanks(&r, end);
         any = 1;
     }
     if (!any) return 0;
     *q = r;
+    semicolon(q, end);
     *n = v;
     return 1;
 }
@@ -90,10 +104,12 @@ static int number(const char **q, const char *end, long *n) {
 /* the note's dots: each half as long again as the last added */
 static double dotted(const char **q, const char *end, double d) {
     double add = d / 2;
+    blanks(q, end);
     while (*q < end && **q == '.') {
         d += add;
         add /= 2;
         (*q)++;
+        blanks(q, end);
     }
     return d;
 }
@@ -159,6 +175,7 @@ static error_t parse(parse_t *p, const char *s, int len, int depth) {
             double d;
             error_t e;
             n = 0;
+            blanks(&q, end);
             if (q < end && (*q == '+' || *q == '#' || *q == '-')) {
                 int flat = *q++ == '-';
                 /* (no C flat, B sharp, E sharp or F flat: they have no key of their own) */

@@ -1139,7 +1139,7 @@ static stmt_t *parse_view_window(parser_t *p, stmt_type_t type, int line) {
         return NULL;
     }
     if (type == STMT_VIEW && lexer_match(&p->lex, TOK_COMMA)) {
-        if (!lexer_check(&p->lex, TOK_COMMA) && !at_stmt_end(p) && !(s->gfx.color = parse_expr(p))) {
+        if (!lexer_check(&p->lex, TOK_COMMA) && !(s->gfx.color = parse_expr(p))) {
             stmt_free(s); return NULL;
         }
         if (lexer_match(&p->lex, TOK_COMMA) && !(s->gfx.aux = parse_expr(p))) {
@@ -2836,6 +2836,23 @@ static stmt_t *parse_name_stmt(parser_t *p) {
 
 static int parse_gfx_coord(parser_t *p, expr_t **x, expr_t **y, int *step);
 
+/* the array GET, PUT and PALETTE USING name, or its element; 0 for neither */
+static int parse_gfx_array(parser_t *p, stmt_t *s) {
+    expr_t *t;
+    if (!lexer_check(&p->lex, TOK_IDENT)) { parser_error_detail(p, ERR_SYNTAX, "Expected an array"); return 0; }
+    p->array_word = 1;
+    if (!(t = parse_primary(p))) return 0;
+    if (t->type == EXPR_VARIABLE) {     /* the array named alone: its first element */
+        expr_t *c = expr_call(t->var.name, t->line);
+        expr_free(t);
+        if (!(t = c)) { parser_error(p, ERR_OUT_OF_MEMORY); return 0; }
+    }
+    s->gfx.target = t;
+    if (t->type == EXPR_CALL) return 1;
+    parser_error_detail(p, ERR_SYNTAX, "Expected an array");
+    return 0;
+}
+
 /* GET [STEP](x1, y1)-[STEP](x2, y2), array[(subscripts)]
  * PUT [STEP](x, y), array[(subscripts)][, PSET|PRESET|AND|OR|XOR]
  * (GET or PUT consumed): the graphics forms, a screen's rectangle kept
@@ -2848,25 +2865,7 @@ static stmt_t *parse_gfx_get_put(parser_t *p, int is_put, int line) {
         if (!expect(p, TOK_MINUS) ||
             !parse_gfx_coord(p, &s->gfx.x2, &s->gfx.y2, &s->gfx.step2)) { stmt_free(s); return NULL; }
     }
-    if (!expect(p, TOK_COMMA)) { stmt_free(s); return NULL; }
-    if (!lexer_check(&p->lex, TOK_IDENT)) {
-        parser_error_detail(p, ERR_SYNTAX, "Expected an array");
-        stmt_free(s); return NULL;
-    }
-    p->array_word = 1;
-    expr_t *t = parse_primary(p);
-    if (!t) { stmt_free(s); return NULL; }
-    if (t->type == EXPR_VARIABLE) {     /* the array named alone: its first element */
-        expr_t *c = expr_call(t->var.name, t->line);
-        expr_free(t);
-        t = c;
-        if (!t) { parser_error(p, ERR_OUT_OF_MEMORY); stmt_free(s); return NULL; }
-    }
-    s->gfx.target = t;
-    if (t->type != EXPR_CALL) {
-        parser_error_detail(p, ERR_SYNTAX, "Expected an array");
-        stmt_free(s); return NULL;
-    }
+    if (!expect(p, TOK_COMMA) || !parse_gfx_array(p, s)) { stmt_free(s); return NULL; }
     s->gfx.box = GFX_XOR;
     if (is_put && lexer_match(&p->lex, TOK_COMMA)) {
         token_type_t k = lexer_peek(&p->lex)->type;
@@ -3935,9 +3934,17 @@ static stmt_t *parse_stmt_in(parser_t *p) {
         }
 
         case TOK_PALETTE: {
-            /* PALETTE attr, rgb24 — set one entry; PALETTE alone restores */
+            /* PALETTE attr, value; PALETTE alone, the default back; PALETTE
+             * USING a: a value for each attribute, kept as a PUT of its own */
             int line = tok->line;
             lexer_skip(&p->lex);
+            if (lexer_match(&p->lex, TOK_USING)) {
+                stmt_t *u = stmt_alloc(STMT_GFX_PUT, line);
+                if (!u) { parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
+                u->gfx.box = GFX_PALETTE;
+                if (!parse_gfx_array(p, u)) { stmt_free(u); return NULL; }
+                return u;
+            }
             stmt_t *s = stmt_alloc(STMT_PALETTE, line);
             if (!s) { parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
             if (at_stmt_end(p)) return s;   /* x1 == NULL: restore default */

@@ -682,7 +682,7 @@ typedef struct stmt {
 } stmt_t;
 
 /* PUT's actions (gfx.box) */
-enum { GFX_XOR, GFX_PSET, GFX_PRESET, GFX_AND, GFX_OR };
+enum { GFX_XOR, GFX_PSET, GFX_PRESET, GFX_AND, GFX_OR, GFX_PALETTE };   /* (GFX_PALETTE: PALETTE USING a) */
 
 /* Expression constructors */
 expr_t *expr_literal(value_t val, int line);

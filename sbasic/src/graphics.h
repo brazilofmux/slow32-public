@@ -52,7 +52,26 @@ void sb_gfx_paint_tile(int x, int y, const unsigned char *tile, int len, int bor
 int sb_gfx_tile_row(void);
 /* the next LINE's style: the 16 pixels' mask, first pixel the top bit */
 void sb_gfx_line_style(int mask);
-void sb_gfx_cls(void);
+void sb_gfx_cls(int whole);             /* VIEW's viewport, or all of it */
+void sb_gfx_clear_rows(int y1, int y2);
+int sb_gfx_viewed(void);                /* a VIEW is in force */
+
+/* SCREEN's pages: how many mode has (0: no such mode), the one drawn on,
+ * the two set, one copied to another; -1 for no memory */
+int sb_gfx_pages(int mode);
+int sb_gfx_apage(void);
+int sb_gfx_set_pages(int active, int visible);
+int sb_gfx_pcopy(int from, int to);
+
+/* PALETTE USING's values, one for each of the mode's colors (-1: kept); -1
+ * and nothing done if one will not do.  SCREEN 1's COLOR: background and
+ * palette, -1 for one left out */
+int sb_gfx_colors(void);
+int sb_gfx_palette_using(const int *v);
+void sb_gfx_cga_colors(int bg, int pal);
+
+/* a coordinate as a pixel's (a SINGLE rounded, 16 bits kept); 0: Overflow */
+int sb_gfx_cint(double v, int *out);
 
 /* PALETTE attr, rgb24 (0xRRGGBB). attr -1 restores the default
  * palette. The host re-reads the palette every present, so this
@@ -75,7 +94,7 @@ void sb_gfx_get(int x1, int y1, int x2, int y2, unsigned char *buf);
 
 /* buf's image (len bytes there) drawn with its top left at x, y by
  * action (0 XOR, 1 PSET, 2 PRESET, 3 AND, 4 OR); -1 when it is not all
- * on the screen or len is short of it (QuickBASIC: Illegal function
+ * in the viewport or len is short of it (QuickBASIC: Illegal function
  * call), else 0 */
 int sb_gfx_put(int x, int y, const unsigned char *buf, int len, int action);
 

@@ -59,10 +59,9 @@ filters them.
 
 ### Graphics
 
-`SCREEN 1/2/7/8/9/12/13` opens a framebuffer on the tube
-([docs/TUBE.md](../docs/TUBE.md), §4); `PSET`, `PRESET`, `LINE`
-(with `B`/`BF`), `CIRCLE`, `PAINT`, `PALETTE`, `POINT` and `CLS` draw
-on it, and `INKEY$` reads the viewer's keys.  To watch it, run the
+`SCREEN 1/2/7/8/9/11/12/13` opens a framebuffer on the tube
+([docs/TUBE.md](../docs/TUBE.md), §4); the drawing
+statements ([LANGUAGE.md](LANGUAGE.md#graphics)) draw on it, and `INKEY$` reads the viewer's keys.  To watch it, run the
 program and attach a viewer from another terminal in the same
 directory (the emulator writes `tube.port` there):
 

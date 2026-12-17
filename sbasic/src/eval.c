@@ -2195,15 +2195,26 @@ static void scr_erase(int top, int bottom) {
     if (!scr_hidden) sb_term_clear_rows(top, bottom);
 }
 
-/* CLS [mode] -- for compiled code too.  In graphics 0 and 1 (and none, -1)
- * clear the screen's viewport, 2 the text's.  In text (QBasic, probed): none
+/* CLS [mode] -- for compiled code too.  In graphics 1 (and none, -1)
+ * clears VIEW's viewport, 0 the screen, 2 the text's viewport.  In text (QBasic, probed): none
  * clears the text viewport and the last row, 0 the whole screen, 2 the
  * viewport only, and 1, the graphics viewport's, nothing; the cursor goes to
  * the viewport's start. */
 error_t eval_cls_mode(int m) {
     if (m < -1 || m > 2) return ERR_ILLEGAL_FUNCTION_CALL;
     if (sb_gfx_active()) {
-        if (m != 2) sb_gfx_cls();
+        /* (a VIEW's viewport alone, the cursor left; else all of it, and 2
+         * the text's rows) */
+        if (m == 2) {
+            int h = sb_gfx_height() / scr_rows;
+            sb_gfx_clear_rows((view_top - 1) * h, view_bottom * h - 1);
+            scr_clear_rows(view_top, view_bottom);
+        } else {
+            int whole = m == 0 || !sb_gfx_viewed();
+            sb_gfx_cls(whole);
+            if (!whole) return ERR_NONE;
+            scr_clear_rows(1, scr_rows);
+        }
         print_col = 0;
         print_row = view_top;
         return ERR_NONE;
@@ -2314,17 +2325,38 @@ static error_t scr_set_pages(int a, int v) {
     return ERR_NONE;
 }
 
+/* a graphics mode's pages: the pictures, and each page's characters and
+ * cursor with them (what is printed still goes to the terminal) */
+static error_t gfx_set_pages(int a, int v) {
+    scr_page_t *p;
+    if (a == scr_apage && v == scr_vpage) return ERR_NONE;
+    if (a != scr_apage && (!scr_page_at(scr_apage) || !scr_page_at(a))) return ERR_OUT_OF_MEMORY;
+    if (sb_gfx_set_pages(a, v) < 0) return ERR_OUT_OF_MEMORY;
+    color_plain();
+    if (a != scr_apage) {
+        scr_keep(scr_page[scr_apage]);
+        p = scr_page[a];
+        scr_take(p);
+        print_row = p->row;
+        print_col = p->col;
+        scr_apage = a;
+    }
+    scr_vpage = v;
+    return ERR_NONE;
+}
+
 /* PCOPY from, to: the characters, each page's cursor its own */
 static error_t scr_pcopy(int from, int to) {
     scr_page_t *f, *t;
-    int row, col;
-    if (from < 0 || from >= SCR_PAGES || to < 0 || to >= SCR_PAGES) return ERR_ILLEGAL_FUNCTION_CALL;
-    if (from == to || sb_gfx_mode()) return ERR_NONE;
+    int row, col, gfx = sb_gfx_mode(), n = gfx ? sb_gfx_pages(gfx) : SCR_PAGES;
+    if (from < 0 || from >= n || to < 0 || to >= n) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (from == to) return ERR_NONE;
+    if (gfx && sb_gfx_pcopy(from, to) < 0) return ERR_OUT_OF_MEMORY;
     if (!(f = scr_page_at(from)) || !(t = scr_page_at(to))) return ERR_OUT_OF_MEMORY;
     if (from == scr_apage) scr_keep(f);
     if (to == scr_apage) {
         scr_take(f);
-        if (!scr_hidden) scr_show();
+        if (!scr_hidden && !gfx) scr_show();
         return ERR_NONE;
     }
     row = t->row;
@@ -2332,7 +2364,7 @@ static error_t scr_pcopy(int from, int to) {
     *t = *f;
     t->row = row;
     t->col = col;
-    if (to == scr_vpage) {              /* (and shown again, the one printed to kept) */
+    if (to == scr_vpage && !gfx) {      /* (and shown again, the one printed to kept) */
         scr_page_t *now = scr_page_at(scr_apage);
         if (!now) return ERR_OUT_OF_MEMORY;
         scr_keep(now);
@@ -2379,7 +2411,7 @@ error_t eval_line_style(const value_t *v) {
 
 static error_t gfx_point(double x, double y, int step, double *lx, double *ly, int *ax, int *ay);
 
-/* PAINT: a number is the solid fill eval_gfx does; a string a tile of 1 to 64
+/* PAINT: a number is the solid fill eval_gfx does; a string a tile of 1 to 255
  * bytes.  The background is only a tile's, a string of at least a byte, its
  * first row what counts; a tile with three rows of that in a row, round and
  * round, could not end: Illegal function call (probed) */
@@ -2396,7 +2428,7 @@ error_t eval_paint(const gfx_op_t *g, const value_t *paint, const value_t *bg) {
         return sb_gfx_degraded() ? ERR_NONE : ERR_ILLEGAL_FUNCTION_CALL;
     len = paint->sval->len;
     t = (const unsigned char *)paint->sval->data;
-    if (len < 1 || len > 64) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (len < 1 || len > 255) return ERR_ILLEGAL_FUNCTION_CALL;
     row = sb_gfx_tile_row();
     rows = (len + row - 1) / row;
     if (bg) {
@@ -2416,7 +2448,8 @@ error_t eval_paint(const gfx_op_t *g, const value_t *paint, const value_t *bg) {
         }
     }
     EVAL_CHECK(gfx_point(g->x1, g->y1, g->step1, &lx, &ly, &ax, &ay));
-    sb_gfx_paint_tile(ax, ay, t, len, g->has_aux ? g->aux : -1, b, bl);
+    if (g->has_aux && !INT16_OK(g->aux)) return ERR_OVERFLOW;
+    sb_gfx_paint_tile(ax, ay, t, len, g->has_aux && g->aux != -1 ? g->aux & 255 : -1, b, bl);
     sb_gfx_set_last(lx, ly);
     return ERR_NONE;
 }
@@ -2543,13 +2576,28 @@ void elem_from_bytes(value_t *v, val_type_t t, const unsigned char *b) {
 static error_t gfx_coord(double v, double *out);
 static error_t gfx_point(double x, double y, int step, double *lx, double *ly, int *ax, int *ay);
 
+/* PALETTE USING a(start): an INTEGER or a LONG for each of the mode's
+ * colors (text's 16), all checked before any is used; at VGA LONGs only */
+static error_t palette_using(sb_array_t *arr, int start) {
+    int gfx = sb_gfx_mode(), n = gfx ? sb_gfx_colors() : 16, v[256];
+    if (arr->elem_type != VAL_INTEGER && arr->elem_type != VAL_LONG) return ERR_TYPE_MISMATCH;
+    if (!gfx && sb_gfx_degraded()) return ERR_NONE;
+    if (gfx > 9 && arr->elem_type == VAL_INTEGER) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (arr->total - start < n) return ERR_ILLEGAL_FUNCTION_CALL;
+    for (int i = 0; i < n; i++) {
+        v[i] = arr->data[array_row_index(arr, start + i)].ival;
+        if (!gfx && (v[i] < -1 || v[i] > 63)) return ERR_ILLEGAL_FUNCTION_CALL;
+    }
+    return sb_gfx_palette_using(v) < 0 ? ERR_ILLEGAL_FUNCTION_CALL : ERR_NONE;
+}
+
 error_t eval_gfx_getput(const gfx_op_t *g, const char *name, int nidx, const int *idx) {
     int x1, y1, x2, y2, start = 0, avail, sz, n;
     double lx, ly, mx = 0, my = 0;
     sb_array_t *arr;
     unsigned char *buf;
     error_t err = ERR_NONE;
-    if (!sb_gfx_active())
+    if (!sb_gfx_active() && g->box != GFX_PALETTE)
         return sb_gfx_degraded() ? ERR_NONE : ERR_ILLEGAL_FUNCTION_CALL;
     if (nidx) {
         value_t *e;
@@ -2559,6 +2607,7 @@ error_t eval_gfx_getput(const gfx_op_t *g, const char *name, int nidx, const int
     } else if (!(arr = array_find(name)))
         return ERR_ILLEGAL_FUNCTION_CALL;
     if (!(sz = elem_bytes(arr->elem_type))) return ERR_TYPE_MISMATCH;
+    if (g->box == GFX_PALETTE) return palette_using(arr, start);
     avail = (arr->total - start) * sz;
     EVAL_CHECK(gfx_point(g->x1, g->y1, g->step1, &lx, &ly, &x1, &y1));
     if (g->type == STMT_GFX_GET) {
@@ -2566,10 +2615,12 @@ error_t eval_gfx_getput(const gfx_op_t *g, const char *name, int nidx, const int
         EVAL_CHECK(gfx_coord(g->y2, &my));
         if (g->step2) { mx += lx; my += ly; }  /* (relative to the first, as LINE's) */
         if (sb_gfx_map(mx, my, &x2, &y2) < 0) return ERR_OVERFLOW;
+        sb_gfx_set_last(mx, my);
         int left = x1 < x2 ? x1 : x2, right = x1 < x2 ? x2 : x1;
         int top = y1 < y2 ? y1 : y2, bottom = y1 < y2 ? y2 : y1;
         n = sb_gfx_image_size(right - left + 1, bottom - top + 1);
-        if (n > avail) return ERR_ILLEGAL_FUNCTION_CALL;
+        if (n > avail || left < 0 || top < 0)
+            return ERR_ILLEGAL_FUNCTION_CALL;
         int ne = (n + sz - 1) / sz;
         if (!(buf = calloc((size_t)ne, (size_t)sz))) return ERR_OUT_OF_MEMORY;
         /* (the last element's bytes past the image kept as they are) */
@@ -2582,14 +2633,13 @@ error_t eval_gfx_getput(const gfx_op_t *g, const char *name, int nidx, const int
             *slot = nv;
         }
         free(buf);
-        sb_gfx_set_last(mx, my);
         return ERR_NONE;
     }
+    sb_gfx_set_last(lx, ly);
     if (!(buf = malloc((size_t)avail + 1))) return ERR_OUT_OF_MEMORY;
     for (int i = 0; start + i < arr->total; i++)
         elem_to_bytes(&arr->data[array_row_index(arr, start + i)], arr->elem_type, buf + i * sz);
     if (sb_gfx_put(x1, y1, buf, avail, g->box) < 0) err = ERR_ILLEGAL_FUNCTION_CALL;
-    else sb_gfx_set_last(lx, ly);
     free(buf);
     return err;
 }
@@ -2599,8 +2649,8 @@ static error_t exec_gfx_getput(env_t *env, stmt_t *s) {
     int idx[MAX_ARRAY_DIMS];
     expr_t *t = s->gfx.target;
     if (t->call.nargs > MAX_ARRAY_DIMS) return ERR_WRONG_DIMS;
-    EVAL_CHECK(gfx_eval_num(env, s->gfx.x1, &x1));
-    EVAL_CHECK(gfx_eval_num(env, s->gfx.y1, &y1));
+    if (s->gfx.x1) EVAL_CHECK(gfx_eval_num(env, s->gfx.x1, &x1));
+    if (s->gfx.y1) EVAL_CHECK(gfx_eval_num(env, s->gfx.y1, &y1));
     if (s->gfx.x2) EVAL_CHECK(gfx_eval_num(env, s->gfx.x2, &x2));
     if (s->gfx.y2) EVAL_CHECK(gfx_eval_num(env, s->gfx.y2, &y2));
     for (int i = 0; i < t->call.nargs; i++) EVAL_CHECK(gfx_eval_int(env, t->call.args[i], &idx[i]));
@@ -2661,10 +2711,8 @@ error_t eval_screen(int mode) {
  * adds it) */
 static error_t gfx_coord(double v, double *out) {
     int i;
-    value_t t;
     if (sb_gfx_windowed()) { *out = v; return ERR_NONE; }
-    t = val_double(v);
-    EVAL_CHECK(val_to_integer(&t, &i));
+    if (!sb_gfx_cint(v, &i)) return ERR_OVERFLOW;
     *out = i;
     return ERR_NONE;
 }
@@ -2679,7 +2727,17 @@ static error_t gfx_point(double x, double y, int step, double *lx, double *ly, i
         *lx += px;
         *ly += py;
     }
-    return sb_gfx_map(*lx, *ly, ax, ay) < 0 ? ERR_OVERFLOW : ERR_NONE;
+    if (sb_gfx_map(*lx, *ly, ax, ay) == 0) return ERR_NONE;
+    sb_gfx_set_last(*lx, *ly);          /* (set though there is no such pixel) */
+    return ERR_OVERFLOW;
+}
+
+/* a color given: an INTEGER's low byte (none is -1) */
+static error_t gfx_color(int has, int *c) {
+    if (!has) return ERR_NONE;
+    if (!INT16_OK(*c)) return ERR_OVERFLOW;
+    *c &= 255;
+    return ERR_NONE;
 }
 
 error_t eval_gfx(const gfx_op_t *g) {
@@ -2691,6 +2749,7 @@ error_t eval_gfx(const gfx_op_t *g) {
             if (g->has_x1) {
                 value_t t = val_double(g->x1);
                 EVAL_CHECK(val_to_integer(&t, &a));
+                EVAL_CHECK(gfx_color(1, &a));
             }
             return a < 0 || a > 15 || color < -1 || color > 63 ? ERR_ILLEGAL_FUNCTION_CALL : ERR_NONE;
         }
@@ -2699,6 +2758,10 @@ error_t eval_gfx(const gfx_op_t *g) {
         return ERR_ILLEGAL_FUNCTION_CALL;  /* no SCREEN yet */
     }
 
+    if (g->type != STMT_PALETTE) {      /* (-1 is as none, but to PSET and PRESET) */
+        EVAL_CHECK(gfx_color(g->has_color && (color != -1 || g->type == STMT_PSET), &color));
+        EVAL_CHECK(gfx_color(g->has_aux && aux != -1, &aux));
+    }
     switch (g->type) {
         case STMT_VIEW: {
             int v[4] = { 0, 0, 0, 0 };
@@ -2709,7 +2772,7 @@ error_t eval_gfx(const gfx_op_t *g) {
                     EVAL_CHECK(val_to_integer(&t, &v[i]));
                 }
             if (sb_gfx_view(g->has_from, g->box, v[0], v[1], v[2], v[3],
-                            g->has_color ? color : -1, g->has_aux ? aux : -1) < 0)
+                            color, aux) < 0)
                 return ERR_ILLEGAL_FUNCTION_CALL;
             break;
         }
@@ -2744,8 +2807,11 @@ error_t eval_gfx(const gfx_op_t *g) {
             double s = g->has_start ? g->start : 0, e = g->has_end ? g->end : 0;
             value_t t;
             EVAL_CHECK(gfx_point(g->x1, g->y1, g->step1, &lx, &ly, &ax, &ay));
+            sb_gfx_set_last(lx, ly);
             t = val_double(g->x2 * sb_gfx_xscale());   /* (the world's radius: across) */
             EVAL_CHECK(val_to_integer(&t, &r));
+            if (!INT16_OK(r)) return ERR_OVERFLOW;
+            if (r < 0 || (g->has_color && g->color < -1)) return ERR_ILLEGAL_FUNCTION_CALL;
             /* the arc's angles -2pi..2pi (a negative one's end joined to the
              * center); no end: all the way round */
             if (s < -2 * 3.1415926535897932 - 1e-6 || s > 2 * 3.1415926535897932 + 1e-6 ||
@@ -2754,7 +2820,6 @@ error_t eval_gfx(const gfx_op_t *g) {
             if (arc && !g->has_end) e = 2 * 3.1415926535897932;
             sb_gfx_circle(ax, ay, r, color, g->has_aspect ? g->aspect : sb_gfx_aspect(),
                           arc, fabs(s), fabs(e), s < 0, e < 0);
-            sb_gfx_set_last(lx, ly);
             break;
         }
         case STMT_PAINT:
@@ -2767,7 +2832,8 @@ error_t eval_gfx(const gfx_op_t *g) {
                 int attr;
                 value_t t = val_double(g->x1);
                 EVAL_CHECK(val_to_integer(&t, &attr));
-                if (attr < 0 || sb_gfx_palette(attr, color) < 0) return ERR_ILLEGAL_FUNCTION_CALL;
+                EVAL_CHECK(gfx_color(1, &attr));
+                if (sb_gfx_palette(attr, color) < 0) return ERR_ILLEGAL_FUNCTION_CALL;
             } else
                 sb_gfx_palette(-1, 0);
             break;
@@ -2933,8 +2999,8 @@ static error_t exec_color(env_t *env, stmt_t *s) {
 /* COLOR's colors, each 0 to 15, then COLOR -- for compiled code too.  In
  * graphics (probed): SCREEN 2 and 11 have no COLOR at all; 7, 8, 9, 12 and
  * 13 take a foreground, what a drawing with no color of its own draws in (to
- * 255 in 13); 12 and 13 no background, the foreground already in force by
- * then; SCREEN 1's are its background and palette, drawing left in 3. */
+ * 255 in 13); 7, 8 and 9 a background, what attribute 0 shows (9's one
+ * of 64); 12 and 13 no background, the foreground already in force by then; SCREEN 1's are its background and palette, drawing left in 3. */
 error_t eval_color_begin(void) {
     int m = sb_gfx_mode();
     return m == 2 || m == 11 ? ERR_ILLEGAL_FUNCTION_CALL : ERR_NONE;
@@ -2943,20 +3009,24 @@ error_t eval_color_begin(void) {
 error_t eval_color_fg(int c) {
     int m = sb_gfx_mode();
     if (!INT16_OK(c)) return ERR_OVERFLOW;
-    if (c < 0 || c > (m == 13 ? 255 : m ? 15 : 31)) return ERR_ILLEGAL_FUNCTION_CALL;
-    if (m && m != 1) sb_gfx_set_fg(c);
+    if (c < 0 || c > (m == 13 || m == 1 ? 255 : m ? 15 : 31)) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (m == 1) sb_gfx_cga_colors(c, -1);
+    else if (m) sb_gfx_set_fg(c);
     return ERR_NONE;
 }
 
 error_t eval_color_bg(int c) {
     int m = sb_gfx_mode();
     if (!INT16_OK(c)) return ERR_OVERFLOW;
-    if (m == 12 || m == 13 || c < 0 || c > 15) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (m == 12 || m == 13 || c < 0 || c > (m == 1 ? 255 : m == 9 ? 63 : 15)) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (m == 1) sb_gfx_cga_colors(-1, c);
+    else if (m) sb_gfx_palette(0, c);
     return ERR_NONE;
 }
 
 void eval_color(int fg, int bg, int has_fg, int has_bg) {
-    sb_term_color(fg, bg, has_fg, has_bg);
+    int m = sb_gfx_mode();
+    if (m != 1) sb_term_color(fg, bg, has_fg, has_bg && !m);
 }
 
 /* Resolve an lvalue expression to a pointer to its storage.
@@ -3021,7 +3091,7 @@ error_t eval_play(const value_t *s) {
     return music_play(s->sval->data, s->sval->len);
 }
 
-/* SOUND f, d (probed): a frequency 37 to 32767 and an INTEGER's Overflow past
+/* SOUND f, d (probed): a frequency 37 to 32767, or 0 for none, and an INTEGER's Overflow past
  * that, a duration of 0 to 65535 clock ticks; no speaker, and it does not
  * wait, for itself or for music */
 error_t eval_sound(const value_t *freq, const value_t *dur) {
@@ -3030,7 +3100,7 @@ error_t eval_sound(const value_t *freq, const value_t *dur) {
     if (freq->type == VAL_STRING || dur->type == VAL_STRING) return ERR_TYPE_MISMATCH;
     EVAL_CHECK(val_to_integer(freq, &f));
     if (f > 32767) return ERR_OVERFLOW;
-    if (f < 37) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (f < 37 && f != 0) return ERR_ILLEGAL_FUNCTION_CALL;
     EVAL_CHECK(val_to_double(dur, &d));
     if (d < 0 || d > 65535) return ERR_ILLEGAL_FUNCTION_CALL;
     music_sound(d / 18.2);
@@ -4426,15 +4496,18 @@ error_t eval_setting(const char *what, value_t *v, int nv) {
     }
     if (strcmp(what, "COLOR BORDER") == 0) {
         int fg = v[0].type != VAL_STRING, bg = v[1].type != VAL_STRING;
-        if (!fg && !bg && v[2].type == VAL_STRING) return ERR_ILLEGAL_FUNCTION_CALL;
+        int m = sb_gfx_mode();
         EVAL_CHECK(eval_color_begin());
+        if (!fg && !bg && v[2].type == VAL_STRING) return m ? ERR_NONE : ERR_ILLEGAL_FUNCTION_CALL;
         if (fg) EVAL_CHECK(eval_color_fg(n[0]));
         if (bg) EVAL_CHECK(eval_color_bg(n[1]));
-        if (v[2].type != VAL_STRING && (n[2] < 0 || n[2] > 15)) return ERR_ILLEGAL_FUNCTION_CALL;
+        if (v[2].type != VAL_STRING && (m > 1 || n[2] < 0 || n[2] > 15)) return ERR_ILLEGAL_FUNCTION_CALL;
         if (fg || bg) eval_color(n[0], n[1], fg, bg);
         return ERR_NONE;
     }
     if (strcmp(what, "SCREEN PAGES") == 0) {    /* mode, burst, the page printed to, the one shown */
+        int to = v[0].type != VAL_STRING ? n[0] : sb_gfx_mode(), np = sb_gfx_pages(to);
+        if (np && (n[2] >= np || n[3] >= np)) return ERR_ILLEGAL_FUNCTION_CALL;
         if (v[0].type != VAL_STRING) {
             if (!sb_gfx_mode() && !n[0] && (n[2] > 7 || n[3] > 7)) return ERR_ILLEGAL_FUNCTION_CALL;
             EVAL_CHECK(eval_screen(n[0]));
@@ -4443,9 +4516,10 @@ error_t eval_setting(const char *what, value_t *v, int nv) {
             scr_burst = !scr_burst;             /* (the other text mode of BIOS's two: cleared) */
             screen_text(0, 0);
         }
-        if (sb_gfx_mode() || (v[2].type == VAL_STRING && v[3].type == VAL_STRING)) return ERR_NONE;
+        if ((np && !sb_gfx_mode()) || (v[2].type == VAL_STRING && v[3].type == VAL_STRING)) return ERR_NONE;
         if (v[2].type == VAL_STRING) n[2] = scr_apage;
         if (v[3].type == VAL_STRING) n[3] = n[2];
+        if (np) return gfx_set_pages(n[2], n[3]);
         return scr_set_pages(n[2], n[3]);
     }
     if (dev) {

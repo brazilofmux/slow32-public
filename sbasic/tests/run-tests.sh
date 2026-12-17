@@ -116,6 +116,18 @@ for testfile in "$BASDIR"/tests/*.bas; do
     fi
 done
 
+# the graphics statements where there is no tube
+TOTAL=$((TOTAL + 1))
+actual=$("$EMU" --deny tube "$SBASIC" "$BASDIR/tests/notube/notube.bas" 2>&1 </dev/null | filter_output) || true
+if [ "$actual" = "$(cat "$BASDIR/tests/notube/notube.expected")" ]; then
+    echo "  PASS: notube"
+    PASS=$((PASS + 1))
+else
+    echo "  FAIL: notube"
+    echo "$actual" | head -5 | sed 's/^/      /'
+    FAIL=$((FAIL + 1))
+fi
+
 echo ""
 echo "$PASS/$TOTAL passed, $FAIL failed"
 exit $FAIL

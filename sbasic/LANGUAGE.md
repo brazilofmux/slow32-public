@@ -399,8 +399,29 @@ Beyond QBasic, kept on purpose:
 - Statements: `SPLIT s$, delim$, array$()`, `TRACE ON/OFF` (statement
   line numbers), `OPTION EXPLICIT`, `$INCLUDE`.
 - `&` between expressions concatenates them as strings.
-- Graphics on the tube: `SCREEN`, `PSET`, `PRESET`, `LINE`, `CIRCLE`,
-  `PAINT`, `PALETTE`, `POINT` (see README.md).
+
+## Graphics
+
+The graphics statements are QBasic's, drawn on the tube (see README.md):
+`SCREEN` 1, 2, 7, 8, 9, 11, 12 and 13 with their pages, `PSET`, `PRESET`,
+`LINE`, `CIRCLE`, `PAINT`, `DRAW`, `GET`, `PUT`, `COLOR`, `PALETTE`,
+`PALETTE USING`, `VIEW`, `WINDOW`, `PMAP`, `POINT`, `CLS`, `PCOPY`.
+Less obvious rules, each as QBasic 1.1 was seen to have it:
+
+- A color is its low byte, then the mode's last color if past that.  -1 is
+  no color given, except to `PSET` and `PRESET` (255), and any other
+  negative is error 5 in `CIRCLE`.
+- A pixel's coordinate is a SINGLE rounded to a LONG, of which 16 bits are
+  kept; past a LONG is `Overflow`.
+- The last point is set before a statement's errors are found.
+- A page the mode has not is error 5 before anything changes; a change of
+  page takes `COLOR`'s foreground back.
+- `CLS` and `CLS 1` clear `VIEW`'s viewport and leave the text's cursor;
+  with no `VIEW`, and for `CLS 0`, all the screen; `CLS 2` the text's rows.
+- `DRAW` and `PLAY` take blanks anywhere, inside a number too, and one `;`
+  after a number or where one could be.  `DRAW` has drawn what precedes an
+  error.
+- `PALETTE USING` checks every value before it uses any.
 
 ## Differences from QBasic
 
@@ -418,6 +439,10 @@ Known, and kept until there is a reason:
   digit may round the other way.
 - A `FUNCTION` with a parameter of its own name is refused; QBasic takes
   one with the same suffix.
+- Text printed in a graphics mode goes to the terminal and is not drawn in
+  the picture.  Modes 3, 4 and 10 are refused, as on a machine without
+  their adapters (QBasic takes 10 on a VGA).  Under `WINDOW`, `POINT(2)`
+  and `POINT(3)` follow `DRAW`; QBasic's are stale.
 - `CALL ABSOLUTE` is `Advanced feature unavailable`; `SHELL` prints that
   it is not supported.  `SOUND` and `PLAY` are silent, and take the time
   QBasic's take.  `STOP` ends the program.
