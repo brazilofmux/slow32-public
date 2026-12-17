@@ -1,0 +1,21 @@
+' file statements QBasic loads
+IF 1 = 2 THEN
+  OPEN "a" FOR INPUT ACCESS READ LOCK WRITE AS 1 LEN = 5
+  OPEN "a" FOR BINARY ACCESS READ WRITE SHARED AS #1
+  OPEN "a" LOCK READ WRITE AS #1
+  OPEN "I", 1, "a", 5
+  FIELD 1, 2 AS a$, 3 AS b$(1)
+  GET #1
+  GET 1, 5
+  PUT #1, , a$
+  LOCK #1
+  UNLOCK 1, 2 TO 5
+  LOCK #1, TO 5
+  WIDTH #1, 40
+  FILES
+  FILES "*.BAS"
+  PRINT INPUT$(1, #1); FILEATTR(1, 1); LOF(1)
+  CLOSE 1, #2
+  RESET
+END IF
+SYSTEM

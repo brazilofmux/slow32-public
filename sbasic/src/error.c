@@ -61,6 +61,19 @@ static const char *error_messages[ERR_COUNT] = {
     "Path not found",
     "RUN",
     "CHAIN",
+    "RESUME label",
+    "Variable required",
+    "FIELD overflow",
+    "FIELD statement active",
+    "File already exists",
+    "Bad record length",
+    "Disk full",
+    "Bad record number",
+    "Bad file name",
+    "Too many files",
+    "Device unavailable",
+    "Rename across disks",
+    "Path/File access error",
 };
 
 int error_qb_code(error_t err) {
@@ -98,6 +111,18 @@ int error_qb_code(error_t err) {
     case ERR_BAD_FILE_MODE:          return 54;
     case ERR_ADVANCED:               return 73;
     case ERR_PATH_NOT_FOUND:         return 76;
+    case ERR_VARIABLE_REQUIRED:       return 40;
+    case ERR_FIELD_OVERFLOW:          return 50;
+    case ERR_FIELD_ACTIVE:            return 56;
+    case ERR_FILE_EXISTS:             return 58;
+    case ERR_BAD_RECORD_LENGTH:       return 59;
+    case ERR_DISK_FULL:               return 61;
+    case ERR_BAD_RECORD_NUMBER:       return 63;
+    case ERR_BAD_FILE_NAME:           return 64;
+    case ERR_TOO_MANY_FILES:          return 67;
+    case ERR_DEVICE_UNAVAILABLE:      return 68;
+    case ERR_ACROSS_DISKS:            return 74;
+    case ERR_PATH_ACCESS:             return 75;
     default:                         return 5;
     }
 }
@@ -114,15 +139,10 @@ static const struct { int code; const char *text; } other_messages[] = {
     { 16, "String formula too complex" }, { 17, "Cannot continue" },
     { 19, "No RESUME" }, { 24, "Device timeout" }, { 25, "Device fault" },
     { 27, "Out of paper" }, { 38, "Array not defined" },
-    { 39, "CASE ELSE expected" }, { 40, "Variable required" },
-    { 50, "FIELD overflow" }, { 56, "FIELD statement active" },
-    { 57, "Device I/O error" }, { 58, "File already exists" },
-    { 59, "Bad record length" }, { 61, "Disk full" },
-    { 63, "Bad record number" }, { 64, "Bad file name" },
-    { 67, "Too many files" }, { 68, "Device unavailable" },
+    { 39, "CASE ELSE expected" },
+    { 57, "Device I/O error" },
     { 69, "Communication-buffer overflow" }, { 70, "Permission denied" },
     { 71, "Disk not ready" }, { 72, "Disk-media error" },
-    { 74, "Rename across disks" }, { 75, "Path/File access error" },
 };
 
 /* ERROR n's number, or the error a handler had when ON ERROR GOTO 0

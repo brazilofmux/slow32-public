@@ -1,0 +1,2 @@
+OPEN "a" FOR INPUT AS #"1"
+SYSTEM

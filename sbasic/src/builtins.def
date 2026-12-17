@@ -85,6 +85,7 @@ BUILTIN("CVDMBF", fn_cvdmbf, 1, 1)
 /* File I/O */
 BUILTIN("EOF", fn_eof, 1, 1)
 BUILTIN("FREEFILE", fn_freefile, 0, 0)
+BUILTIN("FILEATTR", fn_fileattr, 2, 2)
 BUILTIN("LOC", fn_loc, 1, 1)
 BUILTIN("LOF", fn_lof, 1, 1)
 BUILTIN("CSRLIN", fn_csrlin, 0, 0)

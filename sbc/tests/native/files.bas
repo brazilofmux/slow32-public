@@ -24,7 +24,7 @@ GET #3, 1, I%: GET #3, , L&: GET #3, , S!: GET #3, , D#: GET #3, , T$
 PRINT I%; L&; S!; D#; T$
 SEEK #3, 3: GET #3, , L&: PRINT L&; LOF(3); LOC(3)
 CLOSE #3
-OPEN "bcf3.tmp" FOR RANDOM AS #4 LEN = 8
+OPEN "bcf3.tmp" FOR RANDOM AS #4 LEN = 10
 R$ = SPACE$(8): LSET R$ = "left": PUT #4, 2, R$: RSET R$ = "right": PUT #4, 1, R$
 R$ = SPACE$(8): GET #4, 2, R$: PRINT "["; R$; "]": GET #4, 1, R$: PRINT "["; R$; "]"
 E$ = "": LSET E$ = "nothing": PRINT "["; E$; "]"

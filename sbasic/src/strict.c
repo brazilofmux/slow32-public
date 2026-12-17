@@ -1049,6 +1049,7 @@ static const struct { const char *name; char res; const char *args; } qb_sigs[] 
     {"SIN", 'N', "N"}, {"COS", 'N', "N"}, {"TAN", 'N', "N"}, {"ATN", 'N', "N"},
     {"EXP", 'N', "N"}, {"LOG", 'N', "N"}, {"RND", 'N', ""}, {"RND", 'N', "N"},
     {"PEEK", 'N', "N"}, {"INP", 'N', "N"}, {"POS", 'N', "N"}, {"LOF", 'N', "N"}, {"LOC", 'N', "N"},
+    {"SEEK", 'N', "N"}, {"FILEATTR", 'N', "NN"},
     {"EOF", 'N', "N"}, {"STICK", 'N', "N"}, {"STRIG", 'N', "N"}, {"PEN", 'N', "N"}, {"PLAY", 'N', "N"},
     {"FRE", 'N', "*"}, {"SCREEN", 'N', "NN"}, {"SCREEN", 'N', "NNN"}, {"POINT", 'N', "N"},
     {"POINT", 'N', "NN"}, {"PMAP", 'N', "NN"}, {"TIMER", 'N', ""}, {"CSRLIN", 'N', ""},
@@ -1426,6 +1427,14 @@ static void ty_top_gfx(expr_t *e, void *vc) {
 static void ty_list(check_t *c, stmt_t *s);
 static void ty_declare_proc(stmt_t *s);
 
+/* a name a DIM here made a STRING * n */
+static int ty_fixed(const char *name) {
+    for (stmt_t *s = ty_cur ? ty_cur->proc_def.body : ty_program; s; s = s->next)
+        if ((s->type == STMT_DIM_SCALAR && s->dim_scalar.fixlen && strcmp(s->dim_scalar.name, name) == 0) ||
+            (s->type == STMT_DIM && s->dim_stmt.fixlen && strcmp(s->dim_stmt.name, name) == 0)) return 1;
+    return 0;
+}
+
 static void ty_stmt(check_t *c, stmt_t *s) {
     int k;
     stmt_t *d;
@@ -1457,6 +1466,47 @@ static void ty_stmt(check_t *c, stmt_t *s) {
     case STMT_INPUT_FILE: case STMT_LINE_INPUT:
         ty_want(c, s->input_file.handle_num, K_NUM, "a string as a file's number");
         ty_reads(c, s->line, s->input_file.varnames, s->input_file.targets, s->input_file.nvars);
+        return;
+    case STMT_OPEN:
+        ty_want(c, s->open_stmt.mode_expr, K_STR, "OPEN's mode a number");
+        ty_want(c, s->open_stmt.filename, K_STR, "OPEN of a number");
+        ty_want(c, s->open_stmt.handle_num, K_NUM, "a string as a file's number");
+        ty_want(c, s->open_stmt.reclen, K_NUM, "a string as a record's length");
+        return;
+    case STMT_CLOSE:
+        ty_want(c, s->close_stmt.handle_num, K_NUM, "a string as a file's number");
+        return;
+    case STMT_PRINT_FILE: case STMT_WRITE_FILE:
+        ty_want(c, s->print_file.handle_num, K_NUM, "a string as a file's number");
+        for (int i = 0; i < s->print_file.nitems; i++)
+            if (s->print_file.items[i].expr && ty_expr(c, s->print_file.items[i].expr) == K_REC)
+                ty_mismatch(c, s->line, "a record printed whole");
+        ty_want(c, s->print_file.using_expr, K_STR, "a number as PRINT USING's format");
+        return;
+    case STMT_GET: case STMT_PUT:
+        ty_want(c, s->get_put_stmt.handle_num, K_NUM, "a string as a file's number");
+        ty_want(c, s->get_put_stmt.position, K_NUM, "a string as a record's number");
+        if (s->get_put_stmt.target) ty_expr(c, s->get_put_stmt.target);
+        return;
+    case STMT_SEEK:
+        ty_want(c, s->seek_stmt.seek_handle, K_NUM, "a string as a file's number");
+        ty_want(c, s->seek_stmt.seek_position, K_NUM, "a string as SEEK's place");
+        return;
+    case STMT_KILL:
+        ty_want(c, s->kill_stmt.filename, K_STR, "KILL of a number");
+        return;
+    case STMT_NAME:
+        ty_want(c, s->name_stmt.oldname, K_STR, "NAME of a number");
+        ty_want(c, s->name_stmt.newname, K_STR, "NAME of a number");
+        return;
+    case STMT_CHDIR: case STMT_MKDIR: case STMT_RMDIR:
+        ty_want(c, s->shell_stmt.command, K_STR, "a directory's name a number");
+        return;
+    case STMT_FIELD:
+        ty_want(c, s->lrset.value, K_NUM, "a string as FIELD's width");
+        k = s->lrset.target ? ty_expr(c, s->lrset.target) : name_k(s->lrset.varname);
+        if (k != K_ANY && k != K_STR) ty_mismatch(c, s->line, "FIELD of what is no string");
+        else if (ty_fixed(s->lrset.varname)) finding(c, s->line, "fixed-string", "FIELD of a STRING * n");
         return;
     case STMT_LSET: case STMT_RSET:
         k = s->lrset.target ? ty_expr(c, s->lrset.target) : name_k(s->lrset.varname);
@@ -1541,7 +1591,7 @@ static void ty_stmt(check_t *c, stmt_t *s) {
         else if (ast_setting(s->call_stmt.name))
             for (int i = 0; i < s->call_stmt.nargs; i++) {
                 const expr_t *e = s->call_stmt.args[i];
-                int str = strchr(s->call_stmt.name, '$') || strcmp(s->call_stmt.name, "ENVIRON") == 0 ||
+                int str = strchr(s->call_stmt.name, '$') || strcmp(s->call_stmt.name, "ENVIRON") == 0 || strcmp(s->call_stmt.name, "FILES") == 0 ||
                           (i == 0 && strcmp(s->call_stmt.name, "WIDTH DEVICE") == 0);
                 if (!str && e->type == EXPR_LITERAL && e->literal.type == VAL_STRING && !e->literal.sval->len) continue;
                 ty_want(c, s->call_stmt.args[i], str ? K_STR : K_NUM, "a statement's string a number, or its number a string");

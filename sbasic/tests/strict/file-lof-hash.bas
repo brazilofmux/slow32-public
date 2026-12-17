@@ -1,0 +1,2 @@
+PRINT LOF(#1)
+SYSTEM

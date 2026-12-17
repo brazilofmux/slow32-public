@@ -63,6 +63,18 @@ typedef enum {
     ERR_RUN,                 /* flow control: RUN, the program again */
     ERR_CHAIN,               /* flow control: CHAIN, another program */
     ERR_RESUME_LABEL,        /* flow control: RESUME label from a procedure, out to the main program */
+    ERR_VARIABLE_REQUIRED,   /* the files' */
+    ERR_FIELD_OVERFLOW,
+    ERR_FIELD_ACTIVE,
+    ERR_FILE_EXISTS,
+    ERR_BAD_RECORD_LENGTH,
+    ERR_DISK_FULL,
+    ERR_BAD_RECORD_NUMBER,
+    ERR_BAD_FILE_NAME,
+    ERR_TOO_MANY_FILES,
+    ERR_DEVICE_UNAVAILABLE,
+    ERR_ACROSS_DISKS,
+    ERR_PATH_ACCESS,
     ERR_COUNT
 } error_t;
 

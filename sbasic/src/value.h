@@ -49,6 +49,13 @@ typedef struct sb_string {
     char data[1]; /* flexible array */
 } sb_string_t;
 
+/* A FIELD's string is the bytes of a file's record buffer, and changes
+ * with them: the file holds FIELD_REFS references, the variable one.  It is
+ * never shared -- what reads the variable gets a copy (string_taken). */
+#define FIELD_REFS (1 << 28)
+#define SCRATCH_REFS (1 << 30)          /* (value.c's scratch string) */
+#define string_is_field(s) ((s)->refcount >= FIELD_REFS && (s)->refcount < SCRATCH_REFS)
+
 /* Forward-declare sb_record_t (defined after value_t) */
 typedef struct sb_record sb_record_t;
 
@@ -86,6 +93,8 @@ sb_string_t *string_keep(const char *s, int len);
 void memory_gone(void);         /* "Out of memory", and the program ends */
 sb_string_t *string_alloc_cstr(const char *s);
 void string_ref(sb_string_t *s);
+/* a reference just taken to s, which may be a FIELD's: then a copy's */
+sb_string_t *string_taken(sb_string_t *s);
 void string_unref(sb_string_t *s);
 /* The one-character strings and the empty string are shared, made once
  * and never freed (a string is never changed in place); each returns a
@@ -135,7 +144,7 @@ void val_clear(value_t *v);
  * read */
 static inline value_t val_copy(const value_t *v) {
     value_t r = *v;
-    if (r.type == VAL_STRING) { if (r.sval) r.sval->refcount++; }
+    if (r.type == VAL_STRING) { if (r.sval && ++r.sval->refcount >= FIELD_REFS) r.sval = string_taken(r.sval); }
     else if (r.type == VAL_RECORD) record_ref(r.rval);
     return r;
 }

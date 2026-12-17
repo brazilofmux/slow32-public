@@ -175,7 +175,8 @@ its format at its start or after other items, once.
 The screen is 80 columns (or 40, by `WIDTH`):
 
 - `,` moves to the next 14-column zone; past the last zone that fits,
-  to a new line.  In a file the zones go on without wrapping.
+  to a new line.  In a file the zones go on without wrapping,
+  by a column that is a byte (255, then 0).
 - An item that does not fit in what is left of the line starts the
   next one; a string longer than a line wraps by character.  Filling
   column 80 exactly leaves the wrap pending, so no blank line follows.
@@ -232,6 +233,38 @@ the next `INPUT`; `^C` still stops the program.
 `DATA` items are raw text: unquoted strings, empty items and `+` signs
 are fine, and `READ` decides by its variable's type.  A quoted item
 read into a number is a `Syntax error`.
+
+## Files
+
+`OPEN` in both its forms, with `ACCESS`, `LOCK` and `SHARED`; file
+numbers 1 to 255; sequential, `RANDOM` and `BINARY` files; `FIELD`,
+whose strings are the record buffer's bytes; error numbers.  All of it
+was probed on QBasic, and `src/fileio.c` is the whole of it but the
+values' forms (`eval.c`, `eval_get_value`).
+
+- `EOF` of a `RANDOM` or `BINARY` file is whether the last `GET` (or
+  `INPUT$`) found less than it asked for.  A `GET` past the end gives
+  zeros.
+- A string without a fixed length has its length in 2 bytes before it in
+  a `RANDOM` file, and is as long as the variable's is in a `BINARY` one.
+- `INPUT #` and `LINE INPUT #` end a line at a LF, a CR, or both;
+  Control-Z ends a file open `FOR INPUT`.
+- `PRINT #`, `WRITE #`, `INPUT #` on a `RANDOM` file are its buffer's.
+
+Where it is the host's way and not DOS's:
+
+- Lines are written with a LF alone (in a record buffer, with CR LF), so
+  a LF inside an item ends a line too, and `LOF`, `LOC` and `SEEK` of a
+  text count fewer bytes.
+- Names are the host's: `\` becomes `/`, a drive's letter and the spaces
+  at the end go, case is the host's, and any length will do.
+- `SCRN:`, `CONS:`, `CON`, `KYBD:`, `LPT1:`, `PRN` and `NUL` are devices;
+  `COM1:` is error 68.
+- As many files as the host allows may be open, where DOS allowed 15.
+- `LOCK` and `UNLOCK` are checked and do nothing.
+- `FILES` sorts, and gives no free space.
+- `NAME` to a name in use is error 58, as QBasic's help says; under the
+  DOS of the tests QBasic gave 5.
 
 ## Random numbers
 

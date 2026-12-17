@@ -46,10 +46,9 @@ static int bcrt_last;           /* the type of the last result */
  * stack: an item's evaluation may PRINT # too); PRINT's width is then 0
  * (print_items: no wrapping in a file) */
 static print_redirect_t bcrt_redirect[16];
-static int bcrt_redirect_w[16];         /* its width: a file's 0, the printer's WIDTH */
 static int bcrt_nredirect;
 
-static int bcrt_width_now(void) { return bcrt_nredirect ? bcrt_redirect_w[bcrt_nredirect - 1] : console_width; }
+static int bcrt_width_now(void) { return bcrt_nredirect ? bcrt_redirect[bcrt_nredirect - 1].width : console_width; }
 
 /* --- ON ERROR GOTO: the handler, entered from wherever the error is ---
  *
@@ -102,7 +101,7 @@ static int bcrt_nusing;
 static void bcrt_trap_proc(int code);
 static void bcrt_trap(int code) {
     if (bcrt_ptop) bcrt_trap_proc(code);
-    while (bcrt_nredirect > 0) eval_print_file_end(&bcrt_redirect[--bcrt_nredirect]);
+    while (bcrt_nredirect > 0) eval_print_file_back(&bcrt_redirect[--bcrt_nredirect]);
     bcrt_nusing = 0;
     trap_code = code;
     trap_line = bcrt_line;
@@ -202,7 +201,7 @@ void bcrt_resume_label(int op) {
  * RESUME leaves it (above), and if it reaches the program's end instead,
  * the program ends */
 static void bcrt_trap_proc(int code) {
-    while (bcrt_nredirect > 0) eval_print_file_end(&bcrt_redirect[--bcrt_nredirect]);
+    while (bcrt_nredirect > 0) eval_print_file_back(&bcrt_redirect[--bcrt_nredirect]);
     bcrt_nusing = 0;
     trap_code = code;
     trap_line = bcrt_line;
@@ -319,8 +318,9 @@ int bcrt_type(void) { return bcrt_last; }
 
 /* a string variable's value, as a reference of the caller's own */
 int bcrt_ref(int p) {
-    if (p) string_ref((sb_string_t *)(intptr_t)p);
-    return p;
+    sb_string_t *s = (sb_string_t *)(intptr_t)p;
+    if (s && ++s->refcount >= FIELD_REFS) s = string_taken(s);
+    return (int)(intptr_t)s;
 }
 
 void bcrt_unref(int p) {
@@ -726,6 +726,8 @@ void bcrt_using_put(int lo, int hi, int t) {
 /* a MID$'s place or length: an INTEGER */
 void bcrt_mid_int(int n) { if (!INT16_OK(n)) bcrt_fail(ERR_OVERFLOW); }
 
+static int kept(int old, sb_string_t *now);
+
 /* (has: a length given) */
 int bcrt_mid_set(int old, int start, int n, int has, int lo, int hi, int t) {
     sb_string_t *o = (sb_string_t *)(intptr_t)old;
@@ -739,7 +741,7 @@ int bcrt_mid_set(int old, int start, int n, int has, int lo, int hi, int t) {
     }
     val_clear(&r);
     if (e != ERR_NONE) bcrt_fail(e);
-    return (int)(intptr_t)res.sval;
+    return kept(old, res.sval);
 }
 
 /* --- files: the interpreter's (fileio.c, eval.c) ----------------------- */
@@ -755,14 +757,22 @@ void bcrt_open_name(int lo, int hi, int t) {
     bcrt_open_held = f;
 }
 
-void bcrt_open(int handle, int mode) {
-    error_t e = fileio_open(bcrt_open_held.sval->data, (file_mode_t)mode, handle);
+/* OPEN's mode, when it is a string: for the bcrt_open after */
+static int bcrt_open_how;
+void bcrt_open_mode(int lo, int hi, int t) {
+    value_t m = take(lo, hi, t);
+    error_t e = fileio_mode(&m, &bcrt_open_how);
+    val_clear(&m);
+    if (e != ERR_NONE) bcrt_fail(e);
+}
+
+/* (mode -1: bcrt_open_mode's) */
+void bcrt_open(int handle, int mode, int reclen) {
+    error_t e = fileio_open(bcrt_open_held.sval, mode < 0 ? bcrt_open_how : mode, handle, reclen);
     val_clear(&bcrt_open_held);
     bcrt_open_held = val_default(VAL_INTEGER);
     if (e != ERR_NONE) bcrt_fail(e);
 }
-
-void bcrt_reclen(int handle, int n) { fileio_set_reclen(handle, n); }
 
 void bcrt_close(int handle) {
     error_t e = fileio_close(handle);
@@ -774,88 +784,101 @@ void bcrt_pfile_begin(int handle) {
     if (bcrt_nredirect == 16) bcrt_fail(ERR_STACK_OVERFLOW);
     e = eval_print_file_begin(handle, &bcrt_redirect[bcrt_nredirect]);
     if (e != ERR_NONE) bcrt_fail(e);
-    bcrt_redirect_w[bcrt_nredirect++] = 0;
+    bcrt_nredirect++;
 }
 
 /* LPRINT's output: the printer's (eval_lprint_begin), ended as PRINT #'s */
 void bcrt_lprint_begin(void) {
     if (bcrt_nredirect == 16) bcrt_fail(ERR_STACK_OVERFLOW);
-    eval_lprint_begin(&bcrt_redirect[bcrt_nredirect]);
-    bcrt_redirect_w[bcrt_nredirect++] = lprint_width;
+    eval_lprint_begin(&bcrt_redirect[bcrt_nredirect++]);
 }
 
-void bcrt_pfile_end(void) { eval_print_file_end(&bcrt_redirect[--bcrt_nredirect]); }
-
-/* the open file #handle (INPUT #, LINE INPUT #, WRITE #) */
-int bcrt_file_fp(int handle) {
-    FILE *fp = fileio_get(handle);
-    if (!fp) bcrt_fail(ERR_FILE_NOT_OPEN);
-    return (int)(intptr_t)fp;
-}
-
-void bcrt_write_file_comma(int fp) { fprintf((FILE *)(intptr_t)fp, ","); }
-void bcrt_write_file_end(int fp) { fprintf((FILE *)(intptr_t)fp, "\n"); }
-
-void bcrt_write_file_val(int fp, int lo, int hi, int t) {
-    value_t x = take(lo, hi, t);
-    eval_write_file_value((FILE *)(intptr_t)fp, &x);
-    val_clear(&x);
+/* the end of PRINT #, or (write) of WRITE # */
+void bcrt_pfile_end(int write) {
+    print_redirect_t *r = &bcrt_redirect[--bcrt_nredirect];
+    error_t e = write ? eval_write_file_end(r) : eval_print_file_end(r);
+    if (e != ERR_NONE) bcrt_fail(e);
 }
 
 /* INPUT #'s next field, for a target of type t */
-pair_t bcrt_input_field(int fp, int t) {
+pair_t bcrt_input_field(int handle, int t) {
     value_t v;
-    error_t e = eval_input_field((FILE *)(intptr_t)fp, (val_type_t)t, &v);
+    error_t e = eval_input_field(handle, (val_type_t)t, &v);
     if (e != ERR_NONE) bcrt_fail(e);
     return give(&v);
 }
 
-int bcrt_line_input_file(int fp) {
+int bcrt_line_input_file(int handle) {
     value_t v;
-    error_t e = eval_line_input_file((FILE *)(intptr_t)fp, &v);
+    error_t e = eval_line_input_file(handle, &v);
     if (e != ERR_NONE) bcrt_fail(e);
     return (int)(intptr_t)v.sval;
 }
 
-/* GET and PUT's file (BINARY or RANDOM), and a position (from 1) */
-int bcrt_getput_fp(int handle) {
-    FILE *fp;
-    error_t e = eval_getput_file(handle, &fp);
+/* SEEK #'s file, or (getput) GET's or PUT's: open, and for that */
+void bcrt_file_check(int handle, int getput) {
+    file_handle_t *f;
+    error_t e = getput ? fileio_getput(handle, &f) : fileio_get(handle, &f);
     if (e != ERR_NONE) bcrt_fail(e);
-    return (int)(intptr_t)fp;
 }
 
-void bcrt_file_pos(int handle, int fp, int pos) {
-    error_t e = eval_file_pos(handle, (FILE *)(intptr_t)fp, pos);
+void bcrt_file_seek(int handle, int pos) {
+    error_t e = fileio_seek(handle, pos);
     if (e != ERR_NONE) bcrt_fail(e);
 }
 
 /* GET's value of type t (a string's as long as cur, the variable's own
- * string, not taken) */
-pair_t bcrt_get_val(int fp, int t, int cur) {
+ * string, not taken, or a STRING * n's n) */
+pair_t bcrt_get_val(int handle, int t, int cur, int fixlen) {
     value_t v;
     sb_string_t *c = (sb_string_t *)(intptr_t)cur;
-    error_t e = eval_get_value((FILE *)(intptr_t)fp, (val_type_t)t, c ? c->len : 0, &v);
+    error_t e = eval_get_value(handle, (val_type_t)t, c ? c->len : 0, fixlen, &v);
     if (e != ERR_NONE) bcrt_fail(e);
     return give(&v);
 }
 
-void bcrt_put_val(int fp, int lo, int hi, int t) {
+void bcrt_put_val(int handle, int lo, int hi, int t, int fixlen) {
     value_t x = take(lo, hi, t);
-    error_t e = eval_put_value((FILE *)(intptr_t)fp, &x);
+    error_t e = eval_put_value(handle, &x, fixlen);
     val_clear(&x);
     if (e != ERR_NONE) bcrt_fail(e);
 }
 
-/* GET # and PUT # of a record (eval_get_record, eval_put_record) */
-void bcrt_get_record(int fp, int rec) {
-    error_t e = eval_get_record((FILE *)(intptr_t)fp, (sb_record_t *)(intptr_t)rec);
+/* GET # and PUT # of a record (eval_get_record, eval_put_record), and of a
+ * RANDOM file's record buffer */
+void bcrt_get_record(int handle, int rec) {
+    error_t e = eval_get_record(handle, (sb_record_t *)(intptr_t)rec);
     if (e != ERR_NONE) bcrt_fail(e);
 }
 
-void bcrt_put_record(int fp, int rec) {
-    error_t e = eval_put_record((FILE *)(intptr_t)fp, (sb_record_t *)(intptr_t)rec);
+void bcrt_put_record(int handle, int rec) {
+    error_t e = eval_put_record(handle, (sb_record_t *)(intptr_t)rec);
     if (e != ERR_NONE) bcrt_fail(e);
+}
+
+void bcrt_getput_buffer(int handle, int put) {
+    error_t e = put ? fileio_put_buffer(handle) : fileio_get_buffer(handle);
+    if (e != ERR_NONE) bcrt_fail(e);
+}
+
+/* FIELD's next width AS a variable, old its string (not taken): the string
+ * it has now (its own again, once the statement has failed) */
+int bcrt_field(int width, int old) {
+    sb_string_t *s;
+    error_t e = fileio_field_item(width, &s);
+    if (e != ERR_NONE) bcrt_fail(e);
+    if (!s) { s = (sb_string_t *)(intptr_t)old; string_ref(s); }
+    return (int)(intptr_t)s;
+}
+
+/* a string changed by LSET, RSET or MID$ =: old's place taken by now -- or
+ * old itself, its bytes changed, when it is a FIELD's */
+static int kept(int old, sb_string_t *now) {
+    sb_string_t *o = (sb_string_t *)(intptr_t)old;
+    if (!o || !eval_field_keep(o, now)) return (int)(intptr_t)now;
+    string_unref(now);
+    string_ref(o);
+    return old;
 }
 
 /* LSET (left) / RSET: the variable's string's length (cur, not taken),
@@ -867,12 +890,12 @@ int bcrt_lrset(int cur, int lo, int hi, int t, int left) {
     error_t e = eval_lrset(bcrt_strlen(cur), &nv, left, &r);
     val_clear(&nv);
     if (e != ERR_NONE) bcrt_fail(e);
-    return (int)(intptr_t)r.sval;
+    return kept(cur, r.sval);
 }
 
 void bcrt_kill(int lo, int hi, int t) {
     value_t f = take(lo, hi, t);
-    error_t e = f.type == VAL_STRING ? fileio_kill(f.sval->data) : ERR_TYPE_MISMATCH;
+    error_t e = f.type == VAL_STRING ? fileio_kill(f.sval) : ERR_TYPE_MISMATCH;
     val_clear(&f);
     if (e != ERR_NONE) bcrt_fail(e);
 }
@@ -880,7 +903,7 @@ void bcrt_kill(int lo, int hi, int t) {
 void bcrt_name(int alo, int ahi, int at, int blo, int bhi, int bt) {
     value_t a = take(alo, ahi, at), b = take(blo, bhi, bt);
     error_t e = a.type == VAL_STRING && b.type == VAL_STRING
-                ? fileio_rename(a.sval->data, b.sval->data) : ERR_TYPE_MISMATCH;
+                ? fileio_rename(a.sval, b.sval) : ERR_TYPE_MISMATCH;
     val_clear(&a);
     val_clear(&b);
     if (e != ERR_NONE) bcrt_fail(e);

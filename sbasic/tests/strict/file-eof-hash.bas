@@ -1,0 +1,2 @@
+PRINT EOF(#1)
+SYSTEM

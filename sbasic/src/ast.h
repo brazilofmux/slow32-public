@@ -164,6 +164,7 @@ typedef enum {
     STMT_SCREEN,
     STMT_DEF_SEG,
     STMT_LSET,
+    STMT_FIELD,             /* (lrset: one width AS variable) */
     STMT_RSET,
     STMT_WIDTH,
     STMT_PLAY,          /* PLAY s$ */
@@ -451,9 +452,10 @@ typedef struct stmt {
         /* STMT_OPEN */
         struct {
             struct expr *filename;
-            int mode;            /* FMODE_INPUT, FMODE_OUTPUT, FMODE_APPEND, FMODE_BINARY, FMODE_RANDOM */
+            int mode;               /* FMODE_..., with ACCESS's FACC_... */
+            struct expr *mode_expr; /* OPEN "I", #1, name: the mode, a string (else NULL) */
             struct expr *handle_num;
-            struct expr *reclen; /* record length for RANDOM (NULL for others) */
+            struct expr *reclen; /* LEN's, or NULL */
         } open_stmt;
 
         /* STMT_CLOSE */
@@ -505,7 +507,7 @@ typedef struct stmt {
         struct {
             struct expr *handle_num;
             struct expr *position;     /* NULL = current pos */
-            char varname[64];
+            char varname[64];          /* empty: a RANDOM file's record buffer */
             val_type_t vartype;
             struct expr *target;       /* an element or a field (varname its
                                           array's or record's name); NULL: a variable */

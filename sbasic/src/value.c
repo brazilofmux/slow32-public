@@ -8,7 +8,6 @@
 /* --- String refcounting --- */
 
 int string_oom;
-#define SCRATCH_REFS (1 << 30)          /* (never freed) */
 
 void memory_gone(void) {
     error_print(ERR_OUT_OF_MEMORY, 0);
@@ -61,6 +60,12 @@ void string_ref(sb_string_t *s) {
     if (s) s->refcount++;
 }
 
+sb_string_t *string_taken(sb_string_t *s) {
+    if (!string_is_field(s)) return s;
+    s->refcount--;
+    return string_alloc(s->data, s->len);
+}
+
 void string_unref(sb_string_t *s) {
     if (s) {
         s->refcount--;
@@ -96,7 +101,7 @@ sb_string_t *string_empty(void) {
 sb_string_t *string_sub(sb_string_t *s, int start, int n) {
     if (n == 0) return string_empty();
     if (n == 1) return string_char((unsigned char)s->data[start]);
-    if (start == 0 && n == s->len) { s->refcount++; return s; }
+    if (start == 0 && n == s->len) { s->refcount++; return string_taken(s); }
     return string_alloc(s->data + start, n);
 }
 

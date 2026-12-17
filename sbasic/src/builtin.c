@@ -846,17 +846,29 @@ static error_t fn_stick(value_t *args, int nargs, value_t *out) {
     return ERR_NONE;
 }
 
-/* SEEK(n) - return current file position (1-based) */
-static error_t fn_seek(value_t *args, int nargs, value_t *out) {
+/* EOF, SEEK, LOC and LOF of file n */
+static error_t file_fn(value_t *args, int nargs, error_t (*of)(int, int *), value_t *out) {
+    int handle, r;
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
-    int handle;
     EVAL_CHECK(val_to_integer(&args[0], &handle));
-    FILE *fp = fileio_get(handle);
-    if (!fp) return ERR_BAD_FILE_NUMBER;
-    long pos = ftell(fp);
-    *out = val_long(pos < 0 ? 1 : (int)(pos + 1));
+    EVAL_CHECK(of(handle, &r));
+    *out = of == fileio_eof ? val_integer(r) : val_long(r);
     return ERR_NONE;
 }
+
+/* FILEATTR(n, 1): how file n was opened; (n, 2): its handle */
+static error_t fn_fileattr(value_t *args, int nargs, value_t *out) {
+    int handle, what, r;
+    if (nargs != 2) return ERR_ILLEGAL_FUNCTION_CALL;
+    EVAL_CHECK(val_to_integer(&args[0], &handle));
+    EVAL_CHECK(val_to_count(&args[1], &what));
+    EVAL_CHECK(fileio_attr(handle, what, &r));
+    *out = val_integer(r);
+    return ERR_NONE;
+}
+
+/* SEEK(n) - return current file position (1-based) */
+static error_t fn_seek(value_t *args, int nargs, value_t *out) { return file_fn(args, nargs, fileio_pos, out); }
 
 /* INP(port) - hardware port read (stub, returns 0) */
 static error_t fn_inp(value_t *args, int nargs, value_t *out) {
@@ -907,14 +919,12 @@ static error_t fn_fre(value_t *args, int nargs, value_t *out) {
 static error_t fn_fileexists(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     if (args[0].type != VAL_STRING) return ERR_TYPE_MISMATCH;
-    const char *path = args[0].sval ? args[0].sval->data : "";
+    char *path = fileio_path(args[0].sval->data, args[0].sval->len);
+    if (!path) return ERR_OUT_OF_MEMORY;
     FILE *f = fopen(path, "r");
-    if (f) {
-        fclose(f);
-        *out = val_integer(-1); /* true */
-    } else {
-        *out = val_integer(0);  /* false */
-    }
+    if (f) fclose(f);
+    free(path);
+    *out = val_integer(f ? -1 : 0);
     return ERR_NONE;
 }
 
@@ -1146,6 +1156,7 @@ int sb_tab_spaces(int n, int *nl) {
     extern int print_col;   /* on the screen, past the width wraps */
     if (active_print_col == &print_col && console_width > 0 && n > console_width)
         n = (n - 1) % console_width + 1;
+    if (active_print_wrap && n > active_print_wrap) n = (n - 1) % active_print_wrap + 1;
     if (n < 1) n = 1;
     n--;  /* convert 1-based column to 0-based */
     int spaces = n - *active_print_col;
@@ -1159,6 +1170,7 @@ int sb_spc_spaces(int n) {
     extern int print_col;
     if (n < 0) n = 0;
     if (active_print_col == &print_col && console_width > 0) n %= console_width;
+    if (active_print_wrap) n %= active_print_wrap;
     return n;
 }
 
@@ -1178,31 +1190,10 @@ static error_t fn_tab(value_t *args, int nargs, value_t *out) {
 }
 
 /* LOC(n) - current byte position in file */
-static error_t fn_loc(value_t *args, int nargs, value_t *out) {
-    if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
-    int handle;
-    EVAL_CHECK(val_to_integer(&args[0], &handle));
-    FILE *fp = fileio_get(handle);
-    if (!fp) return ERR_BAD_FILE_NUMBER;
-    long pos = ftell(fp);
-    *out = val_long(pos < 0 ? 0 : (int)pos);
-    return ERR_NONE;
-}
+static error_t fn_loc(value_t *args, int nargs, value_t *out) { return file_fn(args, nargs, fileio_loc, out); }
 
 /* LOF(n) - length of file in bytes */
-static error_t fn_lof(value_t *args, int nargs, value_t *out) {
-    if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
-    int handle;
-    EVAL_CHECK(val_to_integer(&args[0], &handle));
-    FILE *fp = fileio_get(handle);
-    if (!fp) return ERR_BAD_FILE_NUMBER;
-    long saved = ftell(fp);
-    fseek(fp, 0, SEEK_END);
-    long size = ftell(fp);
-    fseek(fp, saved, SEEK_SET);
-    *out = val_long(size < 0 ? 0 : (int)size);
-    return ERR_NONE;
-}
+static error_t fn_lof(value_t *args, int nargs, value_t *out) { return file_fn(args, nargs, fileio_lof, out); }
 
 /* CSRLIN - current cursor row (1-based) */
 static error_t fn_csrlin(value_t *args, int nargs, value_t *out) {
@@ -1230,15 +1221,12 @@ static error_t fn_input_str(value_t *args, int nargs, value_t *out) {
     if (!buf) return ERR_OUT_OF_MEMORY;
     int count = 0;
     if (nargs == 2) {
+        file_handle_t *f;
         int handle;
-        EVAL_CHECK(val_to_integer(&args[1], &handle));
-        FILE *fp = fileio_get(handle);
-        if (!fp) { free(buf); return ERR_BAD_FILE_NUMBER; }
-        while (count < n) {
-            int ch = fgetc(fp);
-            if (ch == EOF) break;
-            buf[count++] = (char)ch;
-        }
+        error_t err = val_to_integer(&args[1], &handle);
+        if (err == ERR_NONE) err = fileio_get(handle, &f);
+        if (err == ERR_NONE) err = fileio_input(f, buf, n, &count);
+        if (err != ERR_NONE) { free(buf); return err; }
     } else {
         /* a terminal's keys as they are struck, not shown; else a line's */
         int keys = isatty(0) && sb_term_init() == 0;
@@ -1263,15 +1251,7 @@ static error_t fn_input_str(value_t *args, int nargs, value_t *out) {
 }
 
 /* EOF(n) - check end of file: returns -1 (true) or 0 (false) */
-static error_t fn_eof(value_t *args, int nargs, value_t *out) {
-    if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
-    int handle;
-    EVAL_CHECK(val_to_integer(&args[0], &handle));
-    if (!fileio_get(handle)) return ERR_BAD_FILE_NUMBER;
-    if (!fileio_readable(handle)) return ERR_BAD_FILE_MODE;
-    *out = val_integer(fileio_eof(handle));
-    return ERR_NONE;
-}
+static error_t fn_eof(value_t *args, int nargs, value_t *out) { return file_fn(args, nargs, fileio_eof, out); }
 
 /* FREEFILE - next available file handle */
 static error_t fn_freefile(value_t *args, int nargs, value_t *out) {
@@ -1445,29 +1425,6 @@ static DIR *dir_handle = NULL;
 static char dir_pattern[256] = "";
 static char dir_path[256] = ".";
 
-/* Simple wildcard match: * matches any chars, ? matches one char */
-static int wildmatch(const char *pattern, const char *str) {
-    while (*pattern) {
-        if (*pattern == '*') {
-            pattern++;
-            if (*pattern == '\0') return 1;
-            while (*str) {
-                if (wildmatch(pattern, str)) return 1;
-                str++;
-            }
-            return 0;
-        } else if (*pattern == '?') {
-            if (*str == '\0') return 0;
-            pattern++; str++;
-        } else {
-            if (toupper((unsigned char)*pattern) != toupper((unsigned char)*str))
-                return 0;
-            pattern++; str++;
-        }
-    }
-    return *str == '\0';
-}
-
 static error_t fn_dir(value_t *args, int nargs, value_t *out) {
     if (nargs > 1) return ERR_ILLEGAL_FUNCTION_CALL;
     if (nargs == 1) {
@@ -1479,7 +1436,7 @@ static error_t fn_dir(value_t *args, int nargs, value_t *out) {
         /* Split into path and pattern at last / */
         const char *last_slash = NULL;
         for (const char *p = spec; *p; p++)
-            if (*p == '/') last_slash = p;
+            if (*p == '/' || *p == '\\') last_slash = p;
 
         if (last_slash) {
             int plen = (int)(last_slash - spec);
@@ -1493,6 +1450,7 @@ static error_t fn_dir(value_t *args, int nargs, value_t *out) {
             strncpy(dir_pattern, spec, sizeof(dir_pattern) - 1);
             dir_pattern[sizeof(dir_pattern) - 1] = '\0';
         }
+        for (char *p = dir_path; *p; p++) if (*p == '\\') *p = '/';
         if (dir_pattern[0] == '\0') strcpy(dir_pattern, "*");
 
         dir_handle = opendir(dir_path);
@@ -1510,7 +1468,7 @@ static error_t fn_dir(value_t *args, int nargs, value_t *out) {
     while ((ent = readdir(dir_handle)) != NULL) {
         if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
             continue;
-        if (wildmatch(dir_pattern, ent->d_name)) {
+        if (fileio_match(dir_pattern, ent->d_name)) {
             *out = val_string_cstr(ent->d_name);
             return ERR_NONE;
         }

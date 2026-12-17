@@ -1,0 +1,15 @@
+[ab            c    d  e]
+[ 1 -2  3.5  4.0 5.0]
+["q,r",7,1.5]
+[x      y  z]
+[abc]
+[def]
+[a        b]
+ 1 -2  3.5  4  1  0 
+ 5 q,r 7  1.5 
+ 8 last
+ab 0 
+<one><two><three>-1 
+[ab  c   d]
+to the screen      2.00
+"w",1

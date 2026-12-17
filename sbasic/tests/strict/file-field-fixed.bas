@@ -1,0 +1,3 @@
+DIM s AS STRING * 4
+FIELD #1, 4 AS s
+SYSTEM

@@ -6,6 +6,7 @@ int ast_setting(const char *name) {
     static const struct { const char *name; int n; } set[] = {
         {"DATE$", 1}, {"TIME$", 1}, {"ENVIRON", 1}, {"WIDTH LPRINT", 1}, {"WIDTH DEVICE", 2}, {"KEY LINE", 1},
         {"PCOPY", 2}, {"LOCATE CURSOR", 5}, {"COLOR BORDER", 3}, {"SCREEN PAGES", 4},
+        {"WIDTH FILE", 2}, {"FIELD FILE", 1}, {"LOCK", 3}, {"FILES", 1},
     };
     for (int i = 0; i < (int)(sizeof set / sizeof set[0]); i++)
         if (strcmp(name, set[i].name) == 0) return set[i].n;
@@ -639,6 +640,7 @@ void stmt_free(stmt_t *s) {
                 if (s->sleep_stmt.duration) expr_free(s->sleep_stmt.duration);
                 break;
             case STMT_OPEN:
+                expr_free(s->open_stmt.mode_expr);
                 expr_free(s->open_stmt.filename);
                 expr_free(s->open_stmt.handle_num);
                 expr_free(s->open_stmt.reclen);
@@ -767,6 +769,7 @@ void stmt_free(stmt_t *s) {
                 break;
             case STMT_LSET:
             case STMT_RSET:
+            case STMT_FIELD:
                 expr_free(s->lrset.value);
                 expr_free(s->lrset.target);
                 break;
@@ -1316,7 +1319,7 @@ void stmt_exprs(stmt_t *s, void (*fn)(expr_t *, void *), void *ctx) {
     case STMT_SWAP: X(s->swap_stmt.lhs); X(s->swap_stmt.rhs); break;
     case STMT_RANDOMIZE: X(s->randomize.seed); break;
     case STMT_SLEEP: X(s->sleep_stmt.duration); break;
-    case STMT_OPEN: X(s->open_stmt.filename); X(s->open_stmt.handle_num); X(s->open_stmt.reclen); break;
+    case STMT_OPEN: X(s->open_stmt.mode_expr); X(s->open_stmt.filename); X(s->open_stmt.handle_num); X(s->open_stmt.reclen); break;
     case STMT_CLOSE: X(s->close_stmt.handle_num); break;
     case STMT_PRINT_FILE:
     case STMT_WRITE_FILE:
@@ -1358,7 +1361,8 @@ void stmt_exprs(stmt_t *s, void (*fn)(expr_t *, void *), void *ctx) {
     case STMT_RUN: X(s->run_stmt.file); break;
     case STMT_POKE: X(s->poke_stmt.addr); X(s->poke_stmt.value); break;
     case STMT_LSET:
-    case STMT_RSET: X(s->lrset.target); X(s->lrset.value); break;
+    case STMT_RSET:
+    case STMT_FIELD: X(s->lrset.target); X(s->lrset.value); break;
     case STMT_WIDTH:
     case STMT_VIEW_PRINT: X(s->width_stmt.columns); X(s->width_stmt.rows); break;
     case STMT_PSET:

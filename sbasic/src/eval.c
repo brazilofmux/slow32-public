@@ -1556,22 +1556,25 @@ static void scr_newline(void) {
 }
 
 /* Update a column counter by scanning a string (same logic as col_puts) */
+static int col_byte;            /* a file's column is a byte: 255, then 0 (QBasic) */
+
 static void update_col(int *col, const char *s) {
     while (*s) {
         if (*s == '\n' || *s == '\r')
             *col = 0;
-        else if (*s == '\t')
-            *col = (*col + 8) & ~7;
-        else
+        else if ((unsigned char)*s >= ' ')      /* (a control character takes none: QBasic) */
             (*col)++;
         s++;
     }
+    if (col_byte) *col &= 255;
 }
 
 /* Where PRINT's output goes: the screen (stdout, print_col), the
  * printer (stderr, lprint_col) or a file (its own column).  col_puts
  * writes to col_output_fp and keeps *active_print_col, which TAB reads. */
 static FILE *col_output_fp = NULL;
+static file_handle_t *col_output_file;  /* (col_byte with it) */
+int active_print_wrap;
 int lprint_col = 0;
 int lprint_width = 80;          /* WIDTH LPRINT */
 
@@ -1621,7 +1624,7 @@ static __attribute__((noinline)) void screen_putc(char c) {
 }
 
 static int on_screen(void) {
-    return active_print_col == &print_col && (!col_output_fp || col_output_fp == stdout);
+    return active_print_col == &print_col && !col_output_file && (!col_output_fp || col_output_fp == stdout);
 }
 
 /* a line filled: the next one (out of the way of what prints) */
@@ -1690,13 +1693,17 @@ static void screen_puts(const char *s) {
     }
 }
 
+static void out_bytes(const char *s, int len) {
+    if (col_output_file) fileio_write(col_output_file, s, len);
+    else fwrite(s, 1, (size_t)len, col_output_fp ? col_output_fp : stdout);
+}
+
 static void col_puts(const char *s) {
-    FILE *fp = col_output_fp ? col_output_fp : stdout;
     if (on_screen()) {
         screen_puts(s);
         return;
     }
-    fputs(s, fp);
+    out_bytes(s, (int)strlen(s));
     update_col(active_print_col, s);
 }
 
@@ -1717,10 +1724,10 @@ static void col_putn(const char *s, int len) {
         }
         return;
     }
-    fwrite(s, 1, (size_t)len, col_output_fp ? col_output_fp : stdout);
+    out_bytes(s, len);
     for (int i = 0; i < len; i++) {
-        char one[2] = { s[i] ? s[i] : ' ', '\0' };
-        update_col(active_print_col, one);
+        char one[2] = { s[i], '\0' };
+        update_col(active_print_col, one);          /* (CHR$(0) takes no column) */
     }
 }
 
@@ -1924,29 +1931,34 @@ static error_t exec_print(env_t *env, stmt_t *s) {
                        s->print.using_expr, s->print.using_at, console_width);
 }
 
+static void redirect_save(print_redirect_t *saved) {
+    saved->col = active_print_col;
+    saved->fp = col_output_fp;
+    saved->file = col_output_file;
+    saved->wrap = active_print_wrap;
+}
+
 /* LPRINT — like PRINT but output to stderr */
 /* LPRINT's output: the printer -- stderr, its own column (80 wide) --
  * until eval_print_file_end puts back what was; for compiled code too */
 void eval_lprint_begin(print_redirect_t *saved) {
-    saved->col = active_print_col;
-    saved->fp = col_output_fp;
+    redirect_save(saved);
     col_output_fp = stderr;
+    col_output_file = NULL;
+    col_byte = 0;
     active_print_col = &lprint_col;
+    active_print_wrap = 0;
+    saved->width = lprint_width;
 }
 
 static error_t exec_lprint(env_t *env, stmt_t *s) {
     /* the printer: stderr, its own column, 80 wide */
     print_redirect_t saved;
-    FILE *saved_fp;
-    int *saved_col;
     error_t err;
     eval_lprint_begin(&saved);
-    saved_fp = saved.fp;
-    saved_col = saved.col;
     err = print_items(env, s->print.items, s->print.nitems,
                       s->print.using_expr, s->print.using_at, lprint_width);
-    col_output_fp = saved_fp;
-    active_print_col = saved_col;
+    eval_print_file_back(&saved);
     return err;
 }
 
@@ -3642,143 +3654,115 @@ static error_t exec_restore(stmt_t *s) {
 
 static error_t exec_open(env_t *env, stmt_t *s) {
     value_t fname;
-    EVAL_CHECK(eval_expr(env, s->open_stmt.filename, &fname));
-    if (fname.type != VAL_STRING) { val_clear(&fname); return ERR_TYPE_MISMATCH; }
-    value_t hv;
-    error_t err = eval_expr(env, s->open_stmt.handle_num, &hv);
-    if (err != ERR_NONE) { val_clear(&fname); return err; }
-    int handle;
-    err = val_to_integer(&hv, &handle);
-    val_clear(&hv);
-    if (err != ERR_NONE) { val_clear(&fname); return err; }
-    err = fileio_open(fname.sval->data, (file_mode_t)s->open_stmt.mode, handle);
-    val_clear(&fname);
-    if (err != ERR_NONE) return err;
-
-    /* Set record length for RANDOM mode */
-    if (s->open_stmt.mode == FMODE_RANDOM) {
-        int reclen = 128; /* QBasic default */
-        if (s->open_stmt.reclen) {
-            value_t rv;
-            err = eval_expr(env, s->open_stmt.reclen, &rv);
-            if (err != ERR_NONE) return err;
-            err = val_to_integer(&rv, &reclen);
-            val_clear(&rv);
-            if (err != ERR_NONE) return err;
-        }
-        fileio_set_reclen(handle, reclen);
+    int handle, reclen = 128, mode = s->open_stmt.mode;
+    error_t err;
+    if (s->open_stmt.mode_expr) {           /* OPEN "I", #1, "name" */
+        EVAL_CHECK(eval_expr(env, s->open_stmt.mode_expr, &fname));
+        err = fileio_mode(&fname, &mode);
+        val_clear(&fname);
+        if (err != ERR_NONE) return err;
     }
-    return ERR_NONE;
-}
-
-static error_t exec_close(env_t *env, stmt_t *s) {
-    if (!s->close_stmt.handle_num)
-        return fileio_close(0);
-    value_t hv;
-    EVAL_CHECK(eval_expr(env, s->close_stmt.handle_num, &hv));
-    int handle;
-    error_t err = val_to_integer(&hv, &handle);
-    val_clear(&hv);
-    if (err != ERR_NONE) return err;
-    return fileio_close(handle);
-}
-
-/* PRINT #handle's output: to the file, with its own column, until
- * eval_print_file_end puts back what was -- for compiled code too */
-error_t eval_print_file_begin(int handle, print_redirect_t *saved) {
-    FILE *fp = fileio_get(handle);
-    if (!fp) return ERR_FILE_NOT_OPEN;
-    int *file_col = fileio_get_col_ptr(handle);
-    saved->col = active_print_col;
-    saved->fp = col_output_fp;
-    if (file_col) active_print_col = file_col;
-    col_output_fp = fp;
-    return ERR_NONE;
-}
-
-void eval_print_file_end(const print_redirect_t *saved) {
-    col_output_fp = saved->fp;
-    active_print_col = saved->col;
-}
-
-static error_t exec_print_file(env_t *env, stmt_t *s) {
-    value_t hv;
-    EVAL_CHECK(eval_expr(env, s->print_file.handle_num, &hv));
-    int handle;
-    error_t err = val_to_integer(&hv, &handle);
-    val_clear(&hv);
-    if (err != ERR_NONE) return err;
-    print_redirect_t saved;
-    EVAL_CHECK(eval_print_file_begin(handle, &saved));
-    FILE *saved_fp = saved.fp;
-    int *saved_col = saved.col;
-    err = print_items(env, s->print_file.items, s->print_file.nitems,
-                      s->print_file.using_expr, s->print_file.using_at, 0);
-    col_output_fp = saved_fp;
-    active_print_col = saved_col;
+    EVAL_CHECK(eval_expr(env, s->open_stmt.filename, &fname));
+    err = fname.type == VAL_STRING ? eval_int_of(env, s->open_stmt.handle_num, &handle) : ERR_TYPE_MISMATCH;
+    if (err == ERR_NONE && s->open_stmt.reclen) err = eval_int_of(env, s->open_stmt.reclen, &reclen);
+    if (err == ERR_NONE) err = fileio_open(fname.sval, mode, handle, reclen);
+    val_clear(&fname);
     return err;
 }
 
-static error_t exec_write_file(env_t *env, stmt_t *s) {
-    value_t hv;
-    EVAL_CHECK(eval_expr(env, s->print_file.handle_num, &hv));
-    int handle;
-    error_t err = val_to_integer(&hv, &handle);
-    val_clear(&hv);
-    if (err != ERR_NONE) return err;
-    FILE *fp = fileio_get(handle);
-    if (!fp) return ERR_FILE_NOT_OPEN;
+static error_t exec_close(env_t *env, stmt_t *s) {
+    int handle = FILE_ALL;
+    if (s->close_stmt.handle_num) EVAL_CHECK(eval_int_of(env, s->close_stmt.handle_num, &handle));
+    return fileio_close(handle);
+}
 
-    for (int i = 0; i < s->print_file.nitems; i++) {
-        if (i > 0) fprintf(fp, ",");
-        print_item_t *item = &s->print_file.items[i];
-        if (item->expr) {
-            value_t v;
-            EVAL_CHECK(eval_expr(env, item->expr, &v));
-            eval_write_file_value(fp, &v);
-            val_clear(&v);
-        }
+/* PRINT #handle's output: to the file, with its own column (or the screen,
+ * or the printer, when that is what is open), until eval_print_file_back
+ * puts back what was -- for compiled code too */
+error_t eval_print_file_begin(int handle, print_redirect_t *saved) {
+    extern int console_width;
+    file_handle_t *f;
+    int dev, w;
+    EVAL_CHECK(fileio_writer(handle, &f));
+    dev = fileio_device(f);
+    w = fileio_width(f);
+    if (dev == FDEV_PRINTER) {
+        eval_lprint_begin(saved);
+        if (w) saved->width = w;
+        return ERR_NONE;
     }
-    fprintf(fp, "\n");
+    redirect_save(saved);
+    col_output_fp = NULL;
+    col_output_file = dev == FDEV_SCREEN ? NULL : f;
+    active_print_col = dev == FDEV_SCREEN ? &print_col : fileio_col(f);
+    col_byte = col_output_file != NULL;
+    active_print_wrap = w ? w : dev == FDEV_SCREEN ? 0 : 255;
+    saved->width = dev == FDEV_SCREEN && !w ? console_width : w;
     return ERR_NONE;
 }
 
-/* a WRITE # item's value, as it writes it -- for compiled code too */
-void eval_write_file_value(FILE *fp, const value_t *v) {
-    switch (v->type) {
-        case VAL_INTEGER:
-        case VAL_LONG: fprintf(fp, "%d", v->ival); break;
-        case VAL_DOUBLE:
-        case VAL_SINGLE: {
-            char buf[64];
-            val_format_number(v, buf, sizeof(buf));
-            fputs(buf, fp);
-            break;
-        }
-        case VAL_STRING:                /* (its bytes, CHR$(0) too) */
-            fputc('"', fp);
-            fwrite(v->sval->data, 1, (size_t)v->sval->len, fp);
-            fputc('"', fp);
-            break;
-        case VAL_RECORD: break;
+void eval_print_file_back(const print_redirect_t *saved) {
+    col_output_fp = saved->fp;
+    col_output_file = saved->file;
+    col_byte = saved->file != NULL;
+    active_print_col = saved->col;
+    active_print_wrap = saved->wrap;
+}
+
+/* the end of a PRINT #, and what went wrong writing it */
+error_t eval_print_file_end(const print_redirect_t *saved) {
+    eval_print_file_back(saved);
+    return fileio_error();
+}
+
+/* the end of a WRITE #: its line's, then as PRINT #'s */
+error_t eval_write_file_end(const print_redirect_t *saved) {
+    if (col_output_file) fileio_write_end(col_output_file);
+    else col_puts("\n");
+    return eval_print_file_end(saved);
+}
+
+static error_t exec_print_file(env_t *env, stmt_t *s) {
+    print_redirect_t saved;
+    int handle;
+    error_t err, end;
+    EVAL_CHECK(eval_int_of(env, s->print_file.handle_num, &handle));
+    EVAL_CHECK(eval_print_file_begin(handle, &saved));
+    err = print_items(env, s->print_file.items, s->print_file.nitems,
+                      s->print_file.using_expr, s->print_file.using_at, saved.width);
+    end = eval_print_file_end(&saved);
+    return err != ERR_NONE ? err : end;
+}
+
+static error_t exec_write_file(env_t *env, stmt_t *s) {
+    print_redirect_t saved;
+    int handle;
+    EVAL_CHECK(eval_int_of(env, s->print_file.handle_num, &handle));
+    EVAL_CHECK(eval_print_file_begin(handle, &saved));
+    for (int i = 0; i < s->print_file.nitems; i++) {
+        print_item_t *item = &s->print_file.items[i];
+        value_t v;
+        error_t err;
+        if (i > 0) col_puts(",");
+        if (!item->expr) continue;
+        err = eval_expr(env, item->expr, &v);
+        if (err != ERR_NONE) { eval_print_file_end(&saved); return err; }
+        eval_write_value(&v);
+        val_clear(&v);
     }
+    return eval_write_file_end(&saved);
 }
 
 static error_t exec_input_file(env_t *env, stmt_t *s) {
-    value_t hv;
-    EVAL_CHECK(eval_expr(env, s->input_file.handle_num, &hv));
     int handle;
-    error_t err = val_to_integer(&hv, &handle);
-    val_clear(&hv);
-    if (err != ERR_NONE) return err;
-    FILE *fp = fileio_get(handle);
-    if (!fp) return ERR_FILE_NOT_OPEN;
+    error_t err;
+    EVAL_CHECK(eval_int_of(env, s->input_file.handle_num, &handle));
 
     for (int i = 0; i < s->input_file.nvars; i++) {
         if (env_is_const(env, s->input_file.varnames[i]))
             return ERR_CONST_REASSIGN;
         value_t val;
-        EVAL_CHECK(eval_input_field(fp, target_type(env, s->input_file.varnames[i], s->input_file.targets[i]),
+        EVAL_CHECK(eval_input_field(handle, target_type(env, s->input_file.varnames[i], s->input_file.targets[i]),
                                     &val));
         err = store_target(env, s->input_file.targets[i], s->input_file.varnames[i], &val);
         val_clear(&val);
@@ -3789,20 +3773,20 @@ static error_t exec_input_file(env_t *env, stmt_t *s) {
 
 /* a file's next character, CHR$(0)s passed over: INPUT # and LINE
  * INPUT # do not keep them (QBasic) */
-static int getc_nonul(FILE *fp) {
+static int getc_nonul(file_handle_t *f) {
     int c;
-    do c = fgetc(fp); while (c == 0);
+    do c = fileio_getc(f); while (c == 0);
     return c;
 }
 
 /* the end of a field: the blanks at c and after, then the comma or the
  * line's end there, if one is */
-static void input_field_end(FILE *fp, int c) {
-    while (c == ' ') c = getc_nonul(fp);
+static void input_field_end(file_handle_t *f, int c) {
+    while (c == ' ') c = getc_nonul(f);
     if (c == '\r') {
-        c = fgetc(fp);
-        if (c != '\n' && c != EOF) ungetc(c, fp);
-    } else if (c != ',' && c != '\n' && c != EOF) ungetc(c, fp);
+        c = fileio_getc(f);
+        if (c != '\n' && c != -1) fileio_ungetc(c, f);
+    } else if (c != ',' && c != '\n' && c != -1) fileio_ungetc(c, f);
 }
 
 /* INPUT #'s next field, a string or (otherwise) a number, for a target
@@ -3811,22 +3795,26 @@ static void input_field_end(FILE *fp, int c) {
  * string, in quotes to the next quote (over lines too), else to the
  * comma or the line's end, less the blanks before that.  An empty line
  * is an empty field */
-error_t eval_input_field(FILE *fp, val_type_t t, value_t *out) {
+error_t eval_input_field(int handle, val_type_t t, value_t *out) {
     char *buf = line_room();
     int pos = 0, ch;
-    while ((ch = getc_nonul(fp)) == ' ') ;
-    if (ch == EOF) return ERR_INPUT_PAST_END;
+    file_handle_t *f;
+    EVAL_CHECK(fileio_reader(handle, &f));
+    while ((ch = getc_nonul(f)) == ' ') ;
+    if (ch == -1) return fileio_end(f);
     if (t == VAL_STRING && ch == '"') {
-        while ((ch = getc_nonul(fp)) != EOF && ch != '"' && pos < MAX_STRING_LEN)
+        while ((ch = getc_nonul(f)) != -1 && ch != '"' && pos < MAX_STRING_LEN)
             buf[pos++] = (char)ch;
-        if (ch == '"') input_field_end(fp, getc_nonul(fp));
+        if (ch == -1 && fileio_reclen(f)) return fileio_end(f);      /* (a record's end ends nothing) */
+        if (ch == '"') input_field_end(f, getc_nonul(f));
         *out = val_string(buf, pos);
         return STRING_CHECK();
     }
-    for (; ch != EOF && ch != ',' && ch != '\n' && ch != '\r' && (t == VAL_STRING || ch != ' ') &&
-           pos < MAX_STRING_LEN; ch = getc_nonul(fp))
+    for (; ch != -1 && ch != ',' && ch != '\n' && ch != '\r' && (t == VAL_STRING || ch != ' ') &&
+           pos < MAX_STRING_LEN; ch = getc_nonul(f))
         buf[pos++] = (char)ch;
-    input_field_end(fp, ch);
+    if (ch == -1 && fileio_reclen(f)) return fileio_end(f);
+    input_field_end(f, ch);
     if (t == VAL_STRING) {
         while (pos > 0 && buf[pos - 1] == ' ') pos--;
         *out = val_string(buf, pos);
@@ -3843,17 +3831,11 @@ error_t eval_input_field(FILE *fp, val_type_t t, value_t *out) {
 }
 
 static error_t exec_line_input(env_t *env, stmt_t *s) {
-    value_t hv;
-    EVAL_CHECK(eval_expr(env, s->input_file.handle_num, &hv));
     int handle;
-    error_t err = val_to_integer(&hv, &handle);
-    val_clear(&hv);
-    if (err != ERR_NONE) return err;
-    FILE *fp = fileio_get(handle);
-    if (!fp) return ERR_FILE_NOT_OPEN;
-
+    error_t err;
     value_t val;
-    EVAL_CHECK(eval_line_input_file(fp, &val));
+    EVAL_CHECK(eval_int_of(env, s->input_file.handle_num, &handle));
+    EVAL_CHECK(eval_line_input_file(handle, &val));
     if (s->input_file.nvars > 0) {
         if (env_is_const(env, s->input_file.varnames[0])) {
             val_clear(&val);
@@ -3870,16 +3852,21 @@ static error_t exec_line_input(env_t *env, stmt_t *s) {
     return ERR_NONE;
 }
 
-/* LINE INPUT #'s line -- for compiled code too */
-error_t eval_line_input_file(FILE *fp, value_t *out) {
+/* LINE INPUT #'s line: to a LF, a CR or the two (the host's lines, and
+ * DOS's) -- for compiled code too */
+error_t eval_line_input_file(int handle, value_t *out) {
     char *buf = line_room();
-    int pos = 0;
-    int ch;
-    while ((ch = getc_nonul(fp)) != -1 && ch != '\n' && pos < MAX_STRING_LEN)
+    int pos = 0, ch;
+    file_handle_t *f;
+    EVAL_CHECK(fileio_reader(handle, &f));
+    while ((ch = getc_nonul(f)) != -1 && ch != '\n' && ch != '\r' && pos < MAX_STRING_LEN)
         buf[pos++] = (char)ch;
-    buf[pos] = '\0';
-    if (pos == 0 && ch == -1) return ERR_INPUT_PAST_END;
-    *out = val_string_cstr(buf);
+    if (ch == -1 && (pos == 0 || fileio_reclen(f))) return fileio_end(f);
+    if (ch == '\r') {
+        ch = fileio_getc(f);
+        if (ch != '\n' && ch != -1) fileio_ungetc(ch, f);
+    } else if (ch != -1 && ch != '\n') fileio_ungetc(ch, f);       /* (a line too long for one string) */
+    *out = val_string(buf, pos);
     return STRING_CHECK();
 }
 
@@ -3957,9 +3944,8 @@ void eval_write_value(const value_t *v) {
 /* CHDIR, MKDIR or RMDIR (kind: the statement's) path -- for compiled code too */
 error_t eval_dir(int kind, const value_t *path) {
     if (path->type != VAL_STRING) return ERR_TYPE_MISMATCH;
-    const char *p = path->sval ? path->sval->data : "";
-    int r = kind == STMT_CHDIR ? chdir(p) : kind == STMT_MKDIR ? mkdir(p, 0777) : rmdir(p);
-    return r != 0 ? ERR_FILE_NOT_FOUND : ERR_NONE;
+    return kind == STMT_CHDIR ? fileio_chdir(path->sval) :
+           kind == STMT_MKDIR ? fileio_mkdir(path->sval) : fileio_rmdir(path->sval);
 }
 
 error_t eval_bsave(const value_t *file, const value_t *offset, const value_t *length) {
@@ -4405,8 +4391,18 @@ static error_t set_int(const value_t *v, int none, int *out) {
 
 error_t eval_setting(const char *what, value_t *v, int nv) {
     int n[5] = { 0, 0, 0, 0, 0 }, dev = strcmp(what, "WIDTH DEVICE") == 0;
-    if (ast_setting(what) == 1 && strcmp(what, "WIDTH LPRINT") != 0 && strcmp(what, "KEY LINE") != 0)
+    if (ast_setting(what) == 1 && (strchr(what, '$') || strcmp(what, "ENVIRON") == 0))
         return builtin_set(what, &v[0]);
+    if (strcmp(what, "FILES") == 0) return v[0].type == VAL_STRING ? eval_files(v[0].sval->data) : ERR_TYPE_MISMATCH;
+    if (strcmp(what, "LOCK") == 0) {            /* a file, and records, LONGs */
+        int given = v[1].type != VAL_STRING || v[2].type != VAL_STRING;
+        EVAL_CHECK(set_int(&v[0], -1, &n[0]));
+        n[1] = 1;
+        if (v[1].type != VAL_STRING) EVAL_CHECK(val_to_integer(&v[1], &n[1]));
+        n[2] = n[1];
+        if (v[2].type != VAL_STRING) EVAL_CHECK(val_to_integer(&v[2], &n[2]));
+        return fileio_lock(n[0], given, n[1], n[2]);
+    }
     if (dev && v[0].type != VAL_STRING) return ERR_TYPE_MISMATCH;
     for (int i = dev; i < nv && i < 5; i++) EVAL_CHECK(set_int(&v[i], -1, &n[i]));
     if (strcmp(what, "SCREEN PAGES") == 0)
@@ -4416,6 +4412,8 @@ error_t eval_setting(const char *what, value_t *v, int nv) {
         key_line_set(n[0] != 0);
         return ERR_NONE;
     }
+    if (strcmp(what, "WIDTH FILE") == 0) return fileio_set_width(n[0], n[1]);
+    if (strcmp(what, "FIELD FILE") == 0) return fileio_field_begin(n[0]);
     if (strcmp(what, "PCOPY") == 0) return scr_pcopy(n[0], n[1]);
     if (strcmp(what, "LOCATE CURSOR") == 0) {   /* row, column, shown, first line, last line */
         if ((v[2].type != VAL_STRING && (n[2] < 0 || n[2] > 1)) ||
@@ -4469,7 +4467,7 @@ static error_t exec_kill(env_t *env, stmt_t *s) {
     value_t fname;
     EVAL_CHECK(eval_expr(env, s->kill_stmt.filename, &fname));
     if (fname.type != VAL_STRING) { val_clear(&fname); return ERR_TYPE_MISMATCH; }
-    error_t err = fileio_kill(fname.sval->data);
+    error_t err = fileio_kill(fname.sval);
     val_clear(&fname);
     return err;
 }
@@ -4482,189 +4480,255 @@ static error_t exec_name(env_t *env, stmt_t *s) {
     if (old_v.type != VAL_STRING || new_v.type != VAL_STRING) {
         val_clear(&old_v); val_clear(&new_v); return ERR_TYPE_MISMATCH;
     }
-    err = fileio_rename(old_v.sval->data, new_v.sval->data);
+    err = fileio_rename(old_v.sval, new_v.sval);
     val_clear(&old_v); val_clear(&new_v);
     return err;
 }
 
 /* --- Binary I/O: GET, PUT, SEEK --- */
 
-static error_t exec_get(env_t *env, stmt_t *s) {
-    value_t hv;
-    EVAL_CHECK(eval_expr(env, s->get_put_stmt.handle_num, &hv));
-    int handle;
-    error_t err = val_to_integer(&hv, &handle);
-    val_clear(&hv);
-    if (err != ERR_NONE) return err;
-
-    FILE *fp;
-    EVAL_CHECK(eval_getput_file(handle, &fp));
-
-    /* Seek to position if given */
+/* GET's or PUT's file and place, then the variable, element or field it
+ * names (*slot, with fixlen a STRING * n's n) -- NULL when it names none */
+static error_t getput_begin(env_t *env, stmt_t *s, int *handle, value_t **slot, int *fixlen) {
+    file_handle_t *f;
+    int pos;
+    EVAL_CHECK(eval_int_of(env, s->get_put_stmt.handle_num, handle));
+    EVAL_CHECK(fileio_getput(*handle, &f));
     if (s->get_put_stmt.position) {
-        value_t pv;
-        EVAL_CHECK(eval_expr(env, s->get_put_stmt.position, &pv));
-        int pos;
-        err = val_to_integer(&pv, &pos);
-        val_clear(&pv);
-        if (err != ERR_NONE) return err;
-        EVAL_CHECK(eval_file_pos(handle, fp, pos));
+        EVAL_CHECK(eval_int_of(env, s->get_put_stmt.position, &pos));
+        EVAL_CHECK(fileio_seek(*handle, pos));
     }
-
-    /* Read as the variable, element or field is typed (a record field
-     * by field, a STRING * n its n bytes) */
-    value_t *sv;
-    int fl;
+    *slot = NULL;
+    *fixlen = 0;
     if (s->get_put_stmt.target) {
-        EVAL_CHECK(resolve_lvalue(env, s->get_put_stmt.target, &sv));
-        fl = lvalue_fixlen(env, s->get_put_stmt.target);
-    } else {
-        sv = env_get(env, s->get_put_stmt.varname);
-        fl = env_fixlen(env, s->get_put_stmt.varname);
+        EVAL_CHECK(resolve_lvalue(env, s->get_put_stmt.target, slot));
+        *fixlen = lvalue_fixlen(env, s->get_put_stmt.target);
+    } else if (s->get_put_stmt.varname[0]) {
+        *slot = env_get(env, s->get_put_stmt.varname);
+        *fixlen = env_fixlen(env, s->get_put_stmt.varname);
+        if (!*slot) return ERR_OUT_OF_MEMORY;
     }
-    if (!sv) return ERR_OUT_OF_MEMORY;
-    if (sv->type == VAL_RECORD)
-        return eval_get_record(fp, sv->rval);
-    value_t result;
-    EVAL_CHECK(eval_get_value(fp, sv->type, sv->type == VAL_STRING ? sv->sval->len : 0, &result));
+    return ERR_NONE;
+}
+
+static error_t exec_get(env_t *env, stmt_t *s) {
+    value_t *sv, result;
+    int handle, fl;
+    error_t err;
+    EVAL_CHECK(getput_begin(env, s, &handle, &sv, &fl));
+    if (!sv) return fileio_get_buffer(handle);
+    if (sv->type == VAL_RECORD) return eval_get_record(handle, sv->rval);
+    EVAL_CHECK(eval_get_value(handle, sv->type, sv->type == VAL_STRING ? sv->sval->len : 0, fl, &result));
     err = store_fixed(sv, &result, fl);
     val_clear(&result);
     return err;
 }
 
-/* GET's value of type vt (a string's len bytes, at least 1) */
-error_t eval_get_value(FILE *fp, val_type_t vt, int len, value_t *out) {
-    value_t result;
-    if (vt == VAL_INTEGER) {
-        short sval = 0;                 /* QB: an INTEGER is 2 bytes */
-        fread(&sval, 2, 1, fp);
-        result = val_integer(sval);
-    } else if (vt == VAL_LONG) {
-        int ival = 0;
-        fread(&ival, 4, 1, fp);
-        result = val_long(ival);
-    } else if (vt == VAL_DOUBLE) {
-        double dval = 0.0;
-        fread(&dval, 8, 1, fp);
-        result = val_double(dval);
-    } else if (vt == VAL_SINGLE) {
-        float fval = 0.0f;
-        fread(&fval, 4, 1, fp);
-        result = val_single(fval);
-    } else if (vt == VAL_STRING) {
-        /* String GET: read LEN(var$) bytes */
-        if (len <= 0) len = 1;
-        char *buf = malloc(len + 1);
-        if (!buf) return ERR_OUT_OF_MEMORY;
-        int got = fread(buf, 1, len, fp);
-        buf[got] = '\0';
-        result = val_string(buf, got);
-        free(buf);
-    } else {
-        return ERR_TYPE_MISMATCH;
-    }
-    *out = result;
-    return STRING_CHECK();
-}
-
 static error_t exec_put(env_t *env, stmt_t *s) {
-    value_t hv;
-    EVAL_CHECK(eval_expr(env, s->get_put_stmt.handle_num, &hv));
-    int handle;
-    error_t err = val_to_integer(&hv, &handle);
-    val_clear(&hv);
-    if (err != ERR_NONE) return err;
-
-    FILE *fp;
-    EVAL_CHECK(eval_getput_file(handle, &fp));
-
-    /* Seek to position if given */
-    if (s->get_put_stmt.position) {
-        value_t pv;
-        EVAL_CHECK(eval_expr(env, s->get_put_stmt.position, &pv));
-        int pos;
-        err = val_to_integer(&pv, &pos);
-        val_clear(&pv);
-        if (err != ERR_NONE) return err;
-        EVAL_CHECK(eval_file_pos(handle, fp, pos));
-    }
-
-    /* Write as the variable, element or field is typed (a record field
-     * by field) */
     value_t *v;
-    if (s->get_put_stmt.target) EVAL_CHECK(resolve_lvalue(env, s->get_put_stmt.target, &v));
-    else v = env_get(env, s->get_put_stmt.varname);
-    if (!v) return ERR_UNDEFINED_VAR;
-    if (v->type == VAL_RECORD)
-        return eval_put_record(fp, v->rval);
-    return eval_put_value(fp, v);
+    int handle, fl;
+    EVAL_CHECK(getput_begin(env, s, &handle, &v, &fl));
+    if (!v) return fileio_put_buffer(handle);
+    return v->type == VAL_RECORD ? eval_put_record(handle, v->rval) : eval_put_value(handle, v, fl);
 }
 
-/* GET # and PUT # of a record: field by field, each as its type reads
- * and writes it, a string (a STRING * n: QuickBASIC's TYPEs have no
- * other) its length's bytes -- for compiled code too */
-error_t eval_get_record(FILE *fp, sb_record_t *r) {
-    for (int i = 0; i < r->nfields; i++) {
-        value_t *fv = &r->fields[i], f;
-        if (fv->type == VAL_RECORD) { EVAL_CHECK(eval_get_record(fp, fv->rval)); continue; }
-        int n = fv->type == VAL_STRING ? fv->sval->len : 0;
-        EVAL_CHECK(eval_get_value(fp, fv->type, n, &f));
-        error_t err = store_fixed(fv, &f, n);
-        val_clear(&f);
-        if (err != ERR_NONE) return err;
+/* FIELD's one item: width AS a variable or an element, its string from here
+ * the file's buffer (the file: STMT_CALL's FIELD FILE, before) */
+static error_t exec_field(env_t *env, stmt_t *s) {
+    value_t *slot;
+    sb_string_t *f;
+    int width;
+    EVAL_CHECK(eval_int_of(env, s->lrset.value, &width));
+    if (s->lrset.target) EVAL_CHECK(resolve_lvalue(env, s->lrset.target, &slot));
+    else slot = env_get(env, s->lrset.varname);
+    if (!slot || slot->type != VAL_STRING) return ERR_TYPE_MISMATCH;
+    if (s->lrset.target ? lvalue_fixlen(env, s->lrset.target) : env_fixlen(env, s->lrset.varname)) return ERR_TYPE_MISMATCH;
+    EVAL_CHECK(fileio_field_item(width, &f));
+    if (!f) return ERR_NONE;
+    string_unref(slot->sval);
+    slot->sval = f;
+    return ERR_NONE;
+}
+
+int eval_field_keep(sb_string_t *s, const sb_string_t *now) {
+    if (!string_is_field(s)) return 0;
+    fileio_field_set(s, now->data);
+    return 1;
+}
+
+/* a value's bytes as GET # and PUT # have them: an INTEGER's 2, a LONG's or
+ * a SINGLE's 4, a DOUBLE's 8, a string's own, a record's fields' in order
+ * (a field's string a STRING * n: QuickBASIC's TYPEs have no other) */
+static int bytes_of(const value_t *v) {
+    int n = 0;
+    switch (v->type) {
+    case VAL_INTEGER: return 2;
+    case VAL_DOUBLE: return 8;
+    case VAL_STRING: return v->sval->len;
+    case VAL_RECORD:
+        for (int i = 0; i < v->rval->nfields; i++) n += bytes_of(&v->rval->fields[i]);
+        return n;
+    default: return 4;
     }
-    return ERR_NONE;
 }
 
-error_t eval_put_record(FILE *fp, const sb_record_t *r) {
-    for (int i = 0; i < r->nfields; i++)
-        EVAL_CHECK(r->fields[i].type == VAL_RECORD ? eval_put_record(fp, r->fields[i].rval)
-                                                   : eval_put_value(fp, &r->fields[i]));
-    return ERR_NONE;
+static unsigned char *bytes_from(const value_t *v, unsigned char *p) {
+    short i2;
+    float f4;
+    const void *from = &v->ival;
+    if (v->type == VAL_RECORD) {
+        for (int i = 0; i < v->rval->nfields; i++) p = bytes_from(&v->rval->fields[i], p);
+        return p;
+    }
+    if (v->type == VAL_INTEGER) { i2 = (short)v->ival; from = &i2; }
+    else if (v->type == VAL_SINGLE) { f4 = (float)v->dval; from = &f4; }
+    else if (v->type == VAL_DOUBLE) from = &v->dval;
+    else if (v->type == VAL_STRING) from = v->sval->data;
+    memcpy(p, from, (size_t)bytes_of(v));
+    return p + bytes_of(v);
 }
 
-/* PUT's value, as its type writes it */
-error_t eval_put_value(FILE *fp, const value_t *v) {
-    if (v->type == VAL_INTEGER) {
-        short sval = (short)v->ival;
-        fwrite(&sval, 2, 1, fp);
-    } else if (v->type == VAL_LONG) {
-        int ival = v->ival;
-        fwrite(&ival, 4, 1, fp);
-    } else if (v->type == VAL_DOUBLE) {
-        double dval = v->dval;
-        fwrite(&dval, 8, 1, fp);
-    } else if (v->type == VAL_SINGLE) {
-        float fval = (float)v->dval;
-        fwrite(&fval, 4, 1, fp);
-    } else if (v->type == VAL_STRING) {
-        int len = v->sval->len;
-        fwrite(v->sval->data, 1, len, fp);
+/* the bytes at p made a value of type t, n of them a string's */
+static value_t bytes_value(val_type_t t, int n, const unsigned char *p) {
+    short i2;
+    int i4;
+    float f4;
+    double f8;
+    switch (t) {
+    case VAL_INTEGER: memcpy(&i2, p, 2); return val_integer(i2);
+    case VAL_LONG: memcpy(&i4, p, 4); return val_long(i4);
+    case VAL_SINGLE: memcpy(&f4, p, 4); return val_single(f4);
+    case VAL_DOUBLE: memcpy(&f8, p, 8); return val_double(f8);
+    default: return val_string((const char *)p, n);
+    }
+}
+
+static const unsigned char *bytes_into(value_t *v, const unsigned char *p) {
+    if (v->type == VAL_RECORD) {
+        for (int i = 0; i < v->rval->nfields; i++) p = bytes_into(&v->rval->fields[i], p);
     } else {
-        return ERR_TYPE_MISMATCH;
+        int n = bytes_of(v);
+        value_t now = bytes_value(v->type, n, p);
+        val_clear(v);
+        *v = now;
+        p += n;
     }
-    fflush(fp);
-    return ERR_NONE;
+    return p;
+}
+
+/* GET's value: a string with no length of its own is as long as the
+ * variable's is now, or in a RANDOM file as the 2 bytes before it say */
+error_t eval_get_value(int handle, val_type_t t, int len, int fixlen, value_t *out) {
+    file_handle_t *f;
+    unsigned char small[8], *b = small;
+    value_t v;
+    int n, got, two = 0;
+    error_t err;
+    EVAL_CHECK(fileio_getput(handle, &f));
+    if (t == VAL_STRING) {
+        n = fixlen ? fixlen : len;
+        if (!fixlen && fileio_reclen(f)) { two = 2; n = fileio_reclen(f); if (n < 2) return ERR_BAD_RECORD_LENGTH; }
+    } else {
+        v.type = t;
+        n = bytes_of(&v);
+    }
+    if (n > 8 && !(b = malloc((size_t)n))) return ERR_OUT_OF_MEMORY;
+    err = fileio_get_bytes(f, b, n, &got);
+    if (two && err == ERR_NONE) {
+        int room = n - 2;
+        n = b[0] | b[1] << 8;
+        fileio_set_eof(f, got < n + 2);
+        if (n > room) err = ERR_BAD_RECORD_LENGTH;
+    }
+    if (err == ERR_NONE) *out = bytes_value(t, n, b + two);
+    if (b != small) free(b);
+    return err != ERR_NONE ? err : STRING_CHECK();
+}
+
+static error_t put_bytes(int handle, const value_t *v, int two) {
+    file_handle_t *f;
+    unsigned char small[8], *b = small;
+    int n = bytes_of(v) + two;
+    error_t err;
+    EVAL_CHECK(fileio_getput(handle, &f));
+    if (n > 8 && !(b = malloc((size_t)n))) return ERR_OUT_OF_MEMORY;
+    if (two) { b[0] = (unsigned char)(n - 2); b[1] = (unsigned char)((n - 2) >> 8); }
+    bytes_from(v, b + two);
+    err = fileio_put_bytes(f, b, n);
+    if (b != small) free(b);
+    return err;
+}
+
+error_t eval_put_value(int handle, const value_t *v, int fixlen) {
+    file_handle_t *f;
+    EVAL_CHECK(fileio_getput(handle, &f));
+    return put_bytes(handle, v, v->type == VAL_STRING && !fixlen && fileio_reclen(f) ? 2 : 0);
+}
+
+error_t eval_get_record(int handle, sb_record_t *r) {
+    file_handle_t *f;
+    value_t v;
+    unsigned char *b;
+    int n;
+    error_t err;
+    v.type = VAL_RECORD;
+    v.rval = r;
+    n = bytes_of(&v);
+    EVAL_CHECK(fileio_getput(handle, &f));
+    if (!(b = malloc((size_t)n + 1))) return ERR_OUT_OF_MEMORY;
+    err = fileio_get_bytes(f, b, n, NULL);
+    if (err == ERR_NONE) bytes_into(&v, b);
+    free(b);
+    return err != ERR_NONE ? err : STRING_CHECK();
+}
+
+error_t eval_put_record(int handle, const sb_record_t *r) {
+    value_t v;
+    v.type = VAL_RECORD;
+    v.rval = (sb_record_t *)r;
+    return put_bytes(handle, &v, 0);
 }
 
 static error_t exec_seek(env_t *env, stmt_t *s) {
-    value_t hv;
-    EVAL_CHECK(eval_expr(env, s->seek_stmt.seek_handle, &hv));
-    int handle;
-    error_t err = val_to_integer(&hv, &handle);
-    val_clear(&hv);
-    if (err != ERR_NONE) return err;
+    file_handle_t *f;
+    int handle, pos;
+    EVAL_CHECK(eval_int_of(env, s->seek_stmt.seek_handle, &handle));
+    EVAL_CHECK(fileio_get(handle, &f));
+    EVAL_CHECK(eval_int_of(env, s->seek_stmt.seek_position, &pos));
+    return fileio_seek(handle, pos);
+}
 
-    FILE *fp = fileio_get(handle);
-    if (!fp) return ERR_FILE_NOT_OPEN;
-
-    value_t pv;
-    EVAL_CHECK(eval_expr(env, s->seek_stmt.seek_position, &pv));
-    int pos;
-    err = val_to_integer(&pv, &pos);
-    val_clear(&pv);
-    if (err != ERR_NONE) return err;
-    return eval_file_pos(handle, fp, pos);
+/* FILES spec: the directory's path, then the names, four to a line of 80:
+ * one DOS could have as NAME.EXT in its columns, a directory marked */
+error_t eval_files(const char *spec) {
+    extern int console_width;
+    char here[512], item[300], **names;
+    int col = 0, per = console_width >= 18 ? console_width / 18 : 1;
+    col_puts(getcwd(here, sizeof here) ? here : ".");
+    col_puts("\n");
+    EVAL_CHECK(fileio_names(spec, &names));
+    for (char **p = names; *p; p++) {
+        size_t len = strlen(*p), base, ext;
+        int dir = (*p)[len - 1] == '/';
+        const char *dot;
+        if (dir) (*p)[--len] = '\0';
+        dot = strrchr(*p, '.');
+        base = dot ? (size_t)(dot - *p) : len;
+        ext = dot ? len - base - 1 : 0;
+        if (base <= 8 && ext <= 3 && base > 0)
+            snprintf(item, sizeof item, "%-8.*s%c%-3s", (int)base, *p, dot ? '.' : ' ', dot ? dot + 1 : "");
+        else snprintf(item, sizeof item, "%-12s", *p);
+        if (dir) strcat(item, "<DIR>");
+        len = strlen(item);
+        if (col && col + (int)(len + 17) / 18 > per) { col_puts("\n"); col = 0; }
+        col_puts(item);
+        col += (int)(len + 18) / 18;
+        if (p[1] && col < per)
+            for (; len % 18 || !len; len++) col_puts(" ");
+    }
+    col_puts("\n");
+    fileio_names_free(names);
+    return ERR_NONE;
 }
 
 /* LSET (left) or RSET: nv, padded or cut to curlen -- for compiled code too */
@@ -4700,29 +4764,6 @@ error_t eval_record_lset(sb_record_t *d, const sb_record_t *r) {
     for (int i = 0; i < nd; i++) pc_record_poke(&dv, i, b[i]);
     free(b);
     return STRING_CHECK();
-}
-
-/* GET's and PUT's file: open, and BINARY or RANDOM -- for compiled code too */
-error_t eval_getput_file(int handle, FILE **fp) {
-    *fp = fileio_get(handle);
-    if (!*fp) return ERR_FILE_NOT_OPEN;
-    file_mode_t mode = fileio_get_mode(handle);
-    if (mode != FMODE_BINARY && mode != FMODE_RANDOM)
-        return ERR_ILLEGAL_FUNCTION_CALL;
-    return ERR_NONE;
-}
-
-/* the file at position pos (from 1): a byte, or a RANDOM file's record */
-error_t eval_file_pos(int handle, FILE *fp, int pos) {
-    if (pos < 1) return ERR_ILLEGAL_FUNCTION_CALL;
-    if (fileio_get_mode(handle) == FMODE_RANDOM) {
-        int reclen = fileio_get_reclen(handle);
-        if (reclen <= 0) reclen = 128;
-        fseek(fp, (long)(pos - 1) * reclen, SEEK_SET);
-    } else {
-        fseek(fp, (long)(pos - 1), SEEK_SET);
-    }
-    return ERR_NONE;
 }
 
 /* --- Stage 6 statement handlers --- */
@@ -4855,8 +4896,8 @@ static error_t exec_mid_assign(env_t *env, stmt_t *s) {
         /* (the element found again only if an array moved meanwhile: a
          * REDIM in a FUNCTION the value called) */
         if (array_generation != gen) err = resolve_lvalue(env, s->mid_assign.target, &sv);
-        if (err == ERR_NONE) val_assign(sv, &result);
-    } else
+        if (err == ERR_NONE && !eval_field_keep(sv->sval, result.sval)) val_assign(sv, &result);
+    } else if (!eval_field_keep(sv->sval, result.sval))
         env_set(env, s->mid_assign.var_name, &result);
     val_clear(&result);
     return err;
@@ -5186,10 +5227,12 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             if (err != ERR_NONE) return err;
             if (s->lrset.target) err = resolve_lvalue(env, s->lrset.target, &cur);  /* (a FUNCTION may have moved it) */
             else cur = env_get(env, s->lrset.varname);
-            if (err == ERR_NONE) val_assign(cur, &result);
+            if (err == ERR_NONE && !eval_field_keep(cur->sval, result.sval)) val_assign(cur, &result);
             val_clear(&result);
             return err;
         }
+
+        case STMT_FIELD: return exec_field(env, s);
 
         case STMT_WIDTH: {
             int w, rows;
@@ -6140,7 +6183,7 @@ void eval_reset(void) {
     }
     array_clear_all();
     data_pool_clear();
-    if (restart_kind != START_CHAIN) fileio_init();
+    if (restart_kind != START_CHAIN) fileio_close_all();
     if (restart_kind == START_RUN) {
         extern int console_width;
         pc_def_seg_home();

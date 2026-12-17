@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include "ast.h"
+#include "fileio.h"
 #include "env.h"
 #include "error.h"
 #include "lower.h"
@@ -190,18 +191,25 @@ typedef struct { sb_string_t *fmt; int pos, fields; } using_t;
 error_t using_begin(using_t *u, const value_t *fmt);
 error_t using_put(using_t *u, const value_t *v);
 void using_end(using_t *u);
-typedef struct { int *col; FILE *fp; } print_redirect_t;
-error_t eval_print_file_begin(int handle, print_redirect_t *saved);
-void eval_print_file_end(const print_redirect_t *saved);
-void eval_write_file_value(FILE *fp, const value_t *v);
-error_t eval_input_field(FILE *fp, val_type_t t, value_t *out);
-error_t eval_line_input_file(FILE *fp, value_t *out);
-error_t eval_getput_file(int handle, FILE **fp);
-error_t eval_file_pos(int handle, FILE *fp, int pos);
-error_t eval_get_value(FILE *fp, val_type_t vt, int len, value_t *out);
-error_t eval_put_value(FILE *fp, const value_t *v);
-error_t eval_get_record(FILE *fp, sb_record_t *r);
-error_t eval_put_record(FILE *fp, const sb_record_t *r);
+typedef struct { int *col; FILE *fp; file_handle_t *file; int wrap, width; } print_redirect_t;
+error_t eval_print_file_begin(int handle, print_redirect_t *saved);    /* (saved->width: the width it has now) */
+void eval_print_file_back(const print_redirect_t *saved);
+error_t eval_print_file_end(const print_redirect_t *saved);
+error_t eval_write_file_end(const print_redirect_t *saved);
+extern int active_print_wrap;       /* TAB and SPC count past it: a file's WIDTH #, or 0 */
+error_t eval_input_field(int handle, val_type_t t, value_t *out);
+error_t eval_line_input_file(int handle, value_t *out);
+/* GET and PUT, the place set (fileio_seek) and the file checked: a value (a
+ * string as long as fixlen, else GET's as len, the variable's own) or a
+ * record, as one item or RANDOM record */
+error_t eval_get_value(int handle, val_type_t t, int len, int fixlen, value_t *out);
+error_t eval_put_value(int handle, const value_t *v, int fixlen);
+error_t eval_get_record(int handle, sb_record_t *r);
+error_t eval_put_record(int handle, const sb_record_t *r);
+error_t eval_files(const char *spec);
+/* LSET, RSET and MID$ = into a FIELD's string: its bytes changed where they
+ * are; 0 when s is no FIELD's */
+int eval_field_keep(sb_string_t *s, const sb_string_t *now);
 error_t eval_lrset(int curlen, const value_t *nv, int left, value_t *out);
 error_t eval_record_lset(sb_record_t *d, const sb_record_t *r);
 typedef struct {

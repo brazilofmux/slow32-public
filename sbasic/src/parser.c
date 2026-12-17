@@ -412,6 +412,12 @@ static val_type_t var_type_from_name(const char *name) {
 
 /* --- Expression parsing (precedence climbing) --- */
 
+/* a # before an argument: QBasic has one before INPUT$'s file alone */
+static void file_hash(parser_t *p, const char *name, int second) {
+    if (lexer_match(&p->lex, TOK_HASH) && !(second && strcmp(name, "INPUT$") == 0))
+        lexer_note(&p->lex, "hash", "a # in %s's arguments", name);
+}
+
 static expr_t *parse_primary(parser_t *p) {
     token_t *tok = lexer_peek(&p->lex);
 
@@ -453,14 +459,14 @@ static expr_t *parse_primary(parser_t *p) {
             lexer_skip(&p->lex);
             expr_t *call = expr_call(t.text, t.line);
             if (!lexer_check(&p->lex, TOK_RPAREN)) {
-                lexer_match(&p->lex, TOK_HASH); /* skip decorative # */
+                file_hash(p, t.text, 0);
                 p->array_word = strcmp(t.text, "LBOUND") == 0 || strcmp(t.text, "UBOUND") == 0 ||
                                 strcmp(t.text, "JOIN$") == 0;
                 expr_t *arg = parse_expr(p);
                 if (!arg) { expr_free(call); return NULL; }
                 expr_call_add_arg(call, arg);
                 while (lexer_match(&p->lex, TOK_COMMA)) {
-                    lexer_match(&p->lex, TOK_HASH); /* skip decorative # */
+                    file_hash(p, t.text, 1);
                     arg = parse_expr(p);
                     if (!arg) { expr_free(call); return NULL; }
                     if (!room_for(p, call->call.nargs)) { expr_free(arg); expr_free(call); return NULL; }
@@ -533,7 +539,7 @@ static expr_t *parse_primary(parser_t *p) {
         token_t t = lexer_next(&p->lex);
         if (lexer_match(&p->lex, TOK_LPAREN)) {
             expr_t *call = expr_call("SEEK", t.line);
-            lexer_match(&p->lex, TOK_HASH); /* skip decorative # */
+            file_hash(p, "SEEK", 0);
             expr_t *arg = parse_expr(p);
             if (!arg) { expr_free(call); return NULL; }
             expr_call_add_arg(call, arg);
@@ -2570,48 +2576,108 @@ static expr_t *parse_file_handle(parser_t *p) {
     return parse_expr(p);
 }
 
-/* OPEN file$ FOR INPUT|OUTPUT|APPEND|BINARY|RANDOM AS #n [LEN = expr] */
+static int at_word(parser_t *p, const char *word) {
+    return lexer_check(&p->lex, TOK_IDENT) && strcmp(lexer_peek(&p->lex)->text, word) == 0;
+}
+
+/* READ, WRITE or READ WRITE: what follows ACCESS and LOCK */
+static int parse_read_write(parser_t *p) {
+    int a = 0;
+    if (lexer_match(&p->lex, TOK_READ)) a |= FACC_READ;
+    if (lexer_match(&p->lex, TOK_WRITE)) a |= FACC_WRITE;
+    if (!a) parser_error_detail(p, ERR_SYNTAX, "Expected READ or WRITE");
+    return a;
+}
+
+/* OPEN file$ [FOR mode] [ACCESS READ|WRITE|READ WRITE]
+ *      [SHARED|LOCK READ|WRITE|READ WRITE] AS [#]n [LEN = n]
+ * OPEN mode$, [#]n, file$[, n] */
 static stmt_t *parse_open(parser_t *p) {
-    int line = lexer_peek(&p->lex)->line;
+    int line = lexer_peek(&p->lex)->line, mode = FMODE_RANDOM;
+    expr_t *filename, *handle = NULL, *reclen = NULL, *how = NULL;
+    stmt_t *s;
     lexer_skip(&p->lex); /* consume OPEN */
-    expr_t *filename = parse_expr(p);
+    filename = parse_expr(p);
     if (!filename) return NULL;
-    if (!lexer_match(&p->lex, TOK_FOR)) {
-        parser_error_detail(p, ERR_SYNTAX, "Expected FOR after filename in OPEN"); expr_free(filename); return NULL;
-    }
-    int mode;
-    if (lexer_check(&p->lex, TOK_INPUT)) {
-        mode = FMODE_INPUT; lexer_skip(&p->lex);
-    } else if (lexer_check(&p->lex, TOK_OUTPUT)) {
-        mode = FMODE_OUTPUT; lexer_skip(&p->lex);
-    } else if (lexer_check(&p->lex, TOK_APPEND)) {
-        mode = FMODE_APPEND; lexer_skip(&p->lex);
-    } else if (lexer_check(&p->lex, TOK_BINARY)) {
-        mode = FMODE_BINARY; lexer_skip(&p->lex);
-    } else if (lexer_check(&p->lex, TOK_RANDOM)) {
-        mode = FMODE_RANDOM; lexer_skip(&p->lex);
+    if (lexer_match(&p->lex, TOK_COMMA)) {
+        how = filename;
+        filename = NULL;
+        if (!(handle = parse_file_handle(p)) || !expect(p, TOK_COMMA) || !(filename = parse_expr(p)) ||
+            (lexer_match(&p->lex, TOK_COMMA) && !(reclen = parse_expr(p)))) goto bad;
     } else {
-        parser_error_detail(p, ERR_SYNTAX, "Expected INPUT, OUTPUT, APPEND, BINARY, or RANDOM"); expr_free(filename); return NULL;
-    }
-    if (!lexer_match(&p->lex, TOK_AS)) {
-        parser_error_detail(p, ERR_SYNTAX, "Expected AS #n in OPEN"); expr_free(filename); return NULL;
-    }
-    expr_t *handle = parse_file_handle(p);
-    if (!handle) { expr_free(filename); return NULL; }
-
-    /* Optional LEN = expr for RANDOM mode */
-    expr_t *reclen = NULL;
-    if (lexer_check(&p->lex, TOK_IDENT) &&
-        strcmp(lexer_peek(&p->lex)->text, "LEN") == 0) {
-        lexer_skip(&p->lex); /* consume LEN */
-        if (!expect(p, TOK_EQ)) {
-            expr_free(filename); expr_free(handle); return NULL;
+        if (lexer_match(&p->lex, TOK_FOR)) {
+            mode = lexer_match(&p->lex, TOK_INPUT) ? FMODE_INPUT : lexer_match(&p->lex, TOK_OUTPUT) ? FMODE_OUTPUT :
+                   lexer_match(&p->lex, TOK_APPEND) ? FMODE_APPEND : lexer_match(&p->lex, TOK_BINARY) ? FMODE_BINARY :
+                   lexer_match(&p->lex, TOK_RANDOM) ? FMODE_RANDOM : FMODE_NONE;
+            if (mode == FMODE_NONE) {
+                parser_error_detail(p, ERR_SYNTAX, "Expected INPUT, OUTPUT, APPEND, BINARY, or RANDOM");
+                goto bad;
+            }
         }
-        reclen = parse_expr(p);
-        if (!reclen) { expr_free(filename); expr_free(handle); return NULL; }
+        if (at_word(p, "ACCESS")) { lexer_skip(&p->lex); mode |= parse_read_write(p); }
+        if (at_word(p, "LOCK")) { lexer_skip(&p->lex); parse_read_write(p); }     /* (one program has the files) */
+        else lexer_match(&p->lex, TOK_SHARED);
+        if (p->error != ERR_NONE) goto bad;
+        if (!lexer_match(&p->lex, TOK_AS)) {
+            parser_error_detail(p, ERR_SYNTAX, "Expected AS #n in OPEN");
+            goto bad;
+        }
+        if (!(handle = parse_file_handle(p))) goto bad;
+        if (at_word(p, "LEN")) {
+            lexer_skip(&p->lex);
+            if (!expect(p, TOK_EQ) || !(reclen = parse_expr(p))) goto bad;
+        }
     }
+    s = stmt_open(filename, mode, handle, reclen, line);
+    if (s) s->open_stmt.mode_expr = how;
+    return s;
+bad:
+    expr_free(how); expr_free(filename); expr_free(handle); expr_free(reclen);
+    return NULL;
+}
 
-    return stmt_open(filename, mode, handle, reclen, line);
+/* FIELD [#]n, width AS v$, ...: the file, then each item, a statement apiece */
+static stmt_t *parse_field(parser_t *p) {
+    int line = lexer_peek(&p->lex)->line;
+    stmt_t *head = NULL, *tail = NULL, *s;
+    expr_t *e;
+    lexer_skip(&p->lex); /* consume FIELD */
+    if (!(e = parse_file_handle(p)) || !(s = setting_of(p, "FIELD FILE", &e, 1, line))) return NULL;
+    stmt_append(&head, &tail, s);
+    do {
+        expr_t *width, *t = NULL;
+        if (!expect(p, TOK_COMMA) || !(width = parse_expr(p))) break;
+        if (!expect(p, TOK_AS) || !(t = parse_primary(p)) || (t->type != EXPR_VARIABLE && t->type != EXPR_CALL)) {
+            if (p->error == ERR_NONE) parser_error_detail(p, ERR_SYNTAX, "Expected a string variable");
+            expr_free(t); expr_free(width);
+            break;
+        }
+        s = stmt_alloc(STMT_FIELD, line);
+        if (!s) { parser_error(p, ERR_OUT_OF_MEMORY); break; }
+        ast_name_copy(s->lrset.varname, t->type == EXPR_VARIABLE ? t->var.name : t->call.name);
+        s->lrset.value = width;
+        if (t->type == EXPR_VARIABLE) expr_free(t);
+        else s->lrset.target = t;
+        stmt_append(&head, &tail, s);
+    } while (lexer_check(&p->lex, TOK_COMMA));
+    if (p->error != ERR_NONE) { stmt_free(head); return NULL; }
+    return head;
+}
+
+/* LOCK and UNLOCK [#]n[, record | [first] TO last] */
+static stmt_t *parse_lock(parser_t *p, int line) {
+    expr_t *e[3] = { parse_file_handle(p), NULL, NULL };
+    if (e[0] && lexer_match(&p->lex, TOK_COMMA)) {
+        if (!lexer_check(&p->lex, TOK_TO)) e[1] = parse_expr(p);
+        if (p->error == ERR_NONE && lexer_match(&p->lex, TOK_TO)) e[2] = parse_expr(p);
+    }
+    if (p->error != ERR_NONE) { expr_free(e[0]); expr_free(e[1]); expr_free(e[2]); return NULL; }
+    return setting_of(p, "LOCK", e, 3, line);
+}
+
+/* what follows a statement's file number: a comma, which QBasic requires */
+static void file_comma(parser_t *p, const char *what) {
+    if (!lexer_match(&p->lex, TOK_COMMA)) lexer_note(&p->lex, "expected-comma", "%s: no comma after its file number", what);
 }
 
 /* CLOSE [#n [, #n ...]] */
@@ -2638,7 +2704,7 @@ static stmt_t *parse_print_file(parser_t *p) {
     /* PRINT already consumed by caller, # already peeked */
     expr_t *handle = parse_file_handle(p);
     if (!handle) return NULL;
-    lexer_match(&p->lex, TOK_COMMA); /* consume separator after #n */
+    file_comma(p, "PRINT #");
     stmt_t *s = stmt_print_file(handle, line);
     if (!parse_print_items(p, s, &s->print_file.using_expr, &s->print_file.using_at,
                            stmt_print_file_add)) { stmt_free(s); return NULL; }
@@ -2653,7 +2719,7 @@ static stmt_t *parse_write_stmt(parser_t *p) {
     if (lexer_check(&p->lex, TOK_HASH)) {
         expr_t *handle = parse_file_handle(p);
         if (!handle) return NULL;
-        lexer_match(&p->lex, TOK_COMMA);
+        file_comma(p, "WRITE #");
         stmt_t *s = stmt_write_file(handle, line);
         while (!at_stmt_end(p)) {
             expr_t *e = parse_expr(p);
@@ -2698,7 +2764,7 @@ static stmt_t *parse_input_file(parser_t *p) {
     /* INPUT already consumed by caller, # already peeked */
     expr_t *handle = parse_file_handle(p);
     if (!handle) return NULL;
-    lexer_match(&p->lex, TOK_COMMA);
+    file_comma(p, "INPUT #");
     stmt_t *s = stmt_input_file(handle, line);
     do {        /* variables, or array elements */
         if (!parse_target(p, s, stmt_input_file_add_target)) { stmt_free(s); return NULL; }
@@ -2723,7 +2789,7 @@ static stmt_t *parse_line_input(parser_t *p) {
     if (lexer_check(&p->lex, TOK_HASH)) {
         expr_t *handle = parse_file_handle(p);
         if (!handle) return NULL;
-        lexer_match(&p->lex, TOK_COMMA);
+        file_comma(p, "LINE INPUT #");
         stmt_t *s = stmt_line_input(handle, line);
         if (!parse_target(p, s, stmt_input_file_add_target)) { stmt_free(s); return NULL; }
         return s;
@@ -2815,7 +2881,7 @@ static stmt_t *parse_gfx_get_put(parser_t *p, int is_put, int line) {
     return s;
 }
 
-/* GET #h, [pos], var / PUT #h, [pos], var -- or the graphics forms */
+/* GET #h[, [pos][, var]] / PUT #h[, [pos][, var]] -- or the graphics forms */
 static stmt_t *parse_get_put(parser_t *p, int is_put) {
     int line = lexer_peek(&p->lex)->line;
     lexer_skip(&p->lex); /* consume GET or PUT */
@@ -2823,19 +2889,15 @@ static stmt_t *parse_get_put(parser_t *p, int is_put) {
         return parse_gfx_get_put(p, is_put, line);
     expr_t *handle = parse_file_handle(p);
     if (!handle) return NULL;
-    if (!lexer_match(&p->lex, TOK_COMMA)) {
-        parser_error(p, ERR_SYNTAX); expr_free(handle); return NULL;
-    }
-    /* Position is optional: GET #1, , var (skip with empty between commas) */
+    /* [, [pos][, var]]: without the variable, a RANDOM file's record buffer */
     expr_t *position = NULL;
-    if (!lexer_check(&p->lex, TOK_COMMA)) {
+    if (lexer_match(&p->lex, TOK_COMMA) && !lexer_check(&p->lex, TOK_COMMA)) {
         position = parse_expr(p);
         if (!position) { expr_free(handle); return NULL; }
     }
-    if (!lexer_match(&p->lex, TOK_COMMA)) {
-        parser_error(p, ERR_SYNTAX);
-        expr_free(handle); expr_free(position); return NULL;
-    }
+    if (!lexer_match(&p->lex, TOK_COMMA))
+        return is_put ? stmt_put(handle, position, "", VAL_INTEGER, line)
+                      : stmt_get(handle, position, "", VAL_INTEGER, line);
     /* a variable, an array's element, or a field */
     if (!lexer_check(&p->lex, TOK_IDENT)) {
         parser_error(p, ERR_SYNTAX);
@@ -3785,6 +3847,11 @@ static stmt_t *parse_stmt_in(parser_t *p) {
              * LPRINT n; WIDTH device$, n */
             expr_t *cols = NULL, *rows = NULL;
             if (lexer_match(&p->lex, TOK_LPRINT)) return parse_setting(p, "WIDTH LPRINT", line);
+            if (lexer_match(&p->lex, TOK_HASH)) {       /* WIDTH #n, w */
+                expr_t *e[2] = { parse_expr(p), NULL };
+                if (!e[0] || !expect(p, TOK_COMMA) || !(e[1] = parse_expr(p))) { expr_free(e[0]); return NULL; }
+                return setting_of(p, "WIDTH FILE", e, 2, line);
+            }
             if (!lexer_check(&p->lex, TOK_COMMA) && !(cols = parse_expr(p))) return NULL;
             if (lexer_match(&p->lex, TOK_COMMA) && !(rows = parse_expr(p))) { expr_free(cols); return NULL; }
             if (!cols && !rows) { parser_error(p, ERR_SYNTAX); return NULL; }
@@ -3799,21 +3866,7 @@ static stmt_t *parse_stmt_in(parser_t *p) {
             return s;
         }
 
-        case TOK_FIELD: {
-            /* FIELD #n, w AS var$, w AS var$, ... — parse and discard (no-op) */
-            int line = tok->line;
-            lexer_skip(&p->lex);
-            lexer_match(&p->lex, TOK_HASH); /* optional # */
-            expr_t *e = parse_expr(p); /* file number */
-            if (e) expr_free(e);
-            while (lexer_match(&p->lex, TOK_COMMA)) {
-                e = parse_expr(p); /* width */
-                if (e) expr_free(e);
-                if (!lexer_match(&p->lex, TOK_AS)) break;
-                if (lexer_check(&p->lex, TOK_IDENT)) lexer_skip(&p->lex); /* var name */
-            }
-            return stmt_alloc(STMT_NOOP, line);
-        }
+        case TOK_FIELD: return parse_field(p);
 
         case TOK_CHAIN: case TOK_PLAY: {
             /* Single string-expr argument, no-op */
@@ -4143,6 +4196,14 @@ static stmt_t *parse_stmt_in(parser_t *p) {
                 return stmt_alloc(STMT_REM, var.line);
             if (strcmp(var.text, "RESET") == 0 && at_stmt_end(p))      /* (CLOSE, every file) */
                 return stmt_close(NULL, var.line);
+            if ((strcmp(var.text, "LOCK") == 0 || strcmp(var.text, "UNLOCK") == 0) && !lexer_check(&p->lex, TOK_EQ) &&
+                !lexer_check(&p->lex, TOK_LPAREN) && !at_stmt_end(p))
+                return parse_lock(p, var.line);
+            if (strcmp(var.text, "FILES") == 0 && !lexer_check(&p->lex, TOK_EQ) && !lexer_check(&p->lex, TOK_LPAREN)) {
+                expr_t *e = NULL;
+                if (!at_stmt_end(p) && !(e = parse_expr(p))) return NULL;
+                return setting_of(p, "FILES", &e, 1, var.line);
+            }
             /* OPTION BASE */
             if (strcmp(var.text, "OPTION") == 0) {
                 module_only(p, "OPTION BASE");
@@ -4408,9 +4469,9 @@ static void statics_walk(statics_t *st, stmt_t *s) {
             case STMT_SPLIT: statics_add(st, s->split.array_name, 1); break;
             case STMT_FIELD_ASSIGN: if (!s->field_assign.elem) statics_add(st, s->field_assign.var_name, 0); break;
             case STMT_MID_ASSIGN: if (!s->mid_assign.target) statics_add(st, s->mid_assign.var_name, 0); break;
-            case STMT_LSET: case STMT_RSET: if (!s->lrset.target) statics_add(st, s->lrset.varname, 0); break;
+            case STMT_LSET: case STMT_RSET: case STMT_FIELD: if (!s->lrset.target) statics_add(st, s->lrset.varname, 0); break;
             case STMT_GET: case STMT_PUT:
-                if (!s->get_put_stmt.target) statics_add(st, s->get_put_stmt.varname, 0);
+                if (!s->get_put_stmt.target && s->get_put_stmt.varname[0]) statics_add(st, s->get_put_stmt.varname, 0);
                 break;
             case STMT_IF: statics_walk(st, s->if_stmt.then_body); statics_walk(st, s->if_stmt.else_body); break;
             case STMT_WHILE: statics_walk(st, s->while_stmt.body); break;

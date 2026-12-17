@@ -2328,20 +2328,29 @@ static int handle_of(expr_t *e) { return coerce(expr(e), VAL_LONG).lo; }
 /* OPEN, as exec_open: the name (a string), the handle, the open, then a
  * RANDOM file's record length (128 unless LEN says) */
 static void bc_open(stmt_t *s) {
-    bv_t f = dynv(expr(s->open_stmt.filename));
-    int h, cb = h_ncarg;
+    int h, n, cb;
+    bv_t f;
+    if (s->open_stmt.mode_expr) {
+        f = dynv(expr(s->open_stmt.mode_expr));
+        cb = h_ncarg;
+        carg_bv(f);
+        call_end(cb, 3, "bcrt_open_mode", NULL);
+    }
+    f = dynv(expr(s->open_stmt.filename));
+    cb = h_ncarg;
     carg_bv(f);
     call_end(cb, 3, "bcrt_open_name", NULL);
     h = handle_of(s->open_stmt.handle_num);
+    n = s->open_stmt.reclen ? handle_of(s->open_stmt.reclen) : iconst(128);
     cb = h_ncarg;
-    carg(h, 0); carg(iconst(s->open_stmt.mode), 0);
-    call_end(cb, 2, "bcrt_open", NULL);
-    if (s->open_stmt.mode == FMODE_RANDOM) {
-        int n = s->open_stmt.reclen ? handle_of(s->open_stmt.reclen) : iconst(128);
-        cb = h_ncarg;
-        carg(h, 0); carg(n, 0);
-        call_end(cb, 2, "bcrt_reclen", NULL);
-    }
+    carg(h, 0); carg(iconst(s->open_stmt.mode_expr ? -1 : s->open_stmt.mode), 0); carg(n, 0);
+    call_end(cb, 3, "bcrt_open", NULL);
+}
+
+static void pfile_end(int write) {
+    int cb = h_ncarg;
+    carg(iconst(write), 0);
+    call_end(cb, 1, "bcrt_pfile_end", NULL);
 }
 
 /* PRINT #h, items: the items as PRINT's, to the file (exec_print_file) */
@@ -2352,30 +2361,23 @@ static void bc_print_file(stmt_t *s) {
     carg(h, 0);
     call_end(cb, 1, "bcrt_pfile_begin", NULL);
     bc_print_items(&p);
-    call_void("bcrt_pfile_end");
-}
-
-static int file_fp(expr_t *handle) {
-    int h = handle_of(handle), cb = h_ncarg;
-    carg(h, 0);
-    return call_end(cb, 1, "bcrt_file_fp", NULL);
+    pfile_end(0);
 }
 
 static void bc_write_file(stmt_t *s) {
-    int fp = file_fp(s->print_file.handle_num), cb;
+    int h = handle_of(s->print_file.handle_num), cb = h_ncarg;
+    carg(h, 0);
+    call_end(cb, 1, "bcrt_pfile_begin", NULL);
     for (int i = 0; i < s->print_file.nitems; i++) {
-        if (i > 0) { cb = h_ncarg; carg(fp, 0); call_end(cb, 1, "bcrt_write_file_comma", NULL); }
+        if (i > 0) call_void("bcrt_write_comma");
         if (s->print_file.items[i].expr) {
             bv_t v = dynv(expr(s->print_file.items[i].expr));
             cb = h_ncarg;
-            carg(fp, 0);
             carg_bv(v);
-            call_end(cb, 4, "bcrt_write_file_val", NULL);
+            call_end(cb, 3, "bcrt_write_val", NULL);
         }
     }
-    cb = h_ncarg;
-    carg(fp, 0);
-    call_end(cb, 1, "bcrt_write_file_end", NULL);
+    pfile_end(1);
 }
 
 /* the type an INPUT or READ target (an element, or a field) reads, as
@@ -2392,12 +2394,12 @@ static int target_type(const char *name, const expr_t *t) {
 /* INPUT #h, v...: each field read for its variable's type, stored as an
  * assignment stores it */
 static void bc_input_file(stmt_t *s) {
-    int fp = file_fp(s->input_file.handle_num);
+    int h = handle_of(s->input_file.handle_num);
     for (int i = 0; i < s->input_file.nvars; i++) {
         expr_t *t = s->input_file.targets[i];
         const char *name = s->input_file.varnames[i];
         int cb = h_ncarg;
-        carg(fp, 0);
+        carg(h, 0);
         carg(iconst(t ? target_type(name, t) : var_get(name, 0, s->line)->type), 0);
         store_target(s->line, name, 0, t, bv_call("bcrt_input_field", cb, 2));
     }
@@ -2415,17 +2417,23 @@ static void field_store(int ea, int ty, int flen, bv_t x);
 static void bc_get_put(stmt_t *s) {
     expr_t *t = s->get_put_stmt.target;
     const char *name = s->get_put_stmt.varname;
-    int h, fp, cb, rec = -1, rt;
+    int h, cb, rec = -1, rt;
     lval_t lv;
     h = handle_of(s->get_put_stmt.handle_num);
     cb = h_ncarg;
-    carg(h, 0);
-    fp = call_end(cb, 1, "bcrt_getput_fp", NULL);
+    carg(h, 0); carg(iconst(1), 0);
+    call_end(cb, 2, "bcrt_file_check", NULL);
     if (s->get_put_stmt.position) {
         int pos = handle_of(s->get_put_stmt.position);
         cb = h_ncarg;
-        carg(h, 0); carg(fp, 0); carg(pos, 0);
-        call_end(cb, 3, "bcrt_file_pos", NULL);
+        carg(h, 0); carg(pos, 0);
+        call_end(cb, 2, "bcrt_file_seek", NULL);
+    }
+    if (!t && !name[0]) {
+        cb = h_ncarg;
+        carg(h, 0); carg(iconst(s->type == STMT_PUT), 0);
+        call_end(cb, 2, "bcrt_getput_buffer", NULL);
+        return;
     }
     /* then what is read or written: a variable as it is typed, an element,
      * a field, or a record field by field (exec_get, exec_put) */
@@ -2441,7 +2449,7 @@ static void bc_get_put(stmt_t *s) {
     }
     if (rec >= 0) {
         cb = h_ncarg;
-        carg(fp, 0); carg(rec, 0);
+        carg(h, 0); carg(rec, 0);
         call_end(cb, 2, s->type == STMT_GET ? "bcrt_get_record" : "bcrt_put_record", NULL);
         return;
     }
@@ -2450,10 +2458,11 @@ static void bc_get_put(stmt_t *s) {
                   lv.ea >= 0 ? ld(lv.ea, 4) : hi_emit(HI_LOAD, TY_INT, VA(lv.v), -1, 0, NULL);
         bv_t x;
         cb = h_ncarg;
-        carg(fp, 0);
+        carg(h, 0);
         carg(iconst(lv.ty), 0);
         carg(cur, 0);
-        x = typed(bv_call("bcrt_get_val", cb, 3), lv.ty);
+        carg(iconst(lv.flen), 0);
+        x = typed(bv_call("bcrt_get_val", cb, 4), lv.ty);
         if (lv.ea >= 0) field_store(lv.ea, lv.ty, lv.flen, x);
         else var_store(lv.v, x);
     } else {
@@ -2467,21 +2476,52 @@ static void bc_get_put(stmt_t *s) {
             x = mk(ld(lv.ea, 4), st_flt(lv.ty) ? ld(lv.ea, 8) : -1, -1, lv.ty);
         x = dynv(x);
         cb = h_ncarg;
-        carg(fp, 0);
+        carg(h, 0);
         carg_bv(x);
-        call_end(cb, 4, "bcrt_put_val", NULL);
+        carg(iconst(lv.flen), 0);
+        call_end(cb, 5, "bcrt_put_val", NULL);
     }
 }
 
 /* SEEK #h, pos (exec_seek): the file open, then the position */
 static void bc_seek(stmt_t *s) {
-    int h = handle_of(s->seek_stmt.seek_handle), fp, pos, cb = h_ncarg;
-    carg(h, 0);
-    fp = call_end(cb, 1, "bcrt_file_fp", NULL);
+    int h = handle_of(s->seek_stmt.seek_handle), pos, cb = h_ncarg;
+    carg(h, 0); carg(iconst(0), 0);
+    call_end(cb, 2, "bcrt_file_check", NULL);
     pos = handle_of(s->seek_stmt.seek_position);
     cb = h_ncarg;
-    carg(h, 0); carg(fp, 0); carg(pos, 0);
-    call_end(cb, 3, "bcrt_file_pos", NULL);
+    carg(h, 0); carg(pos, 0);
+    call_end(cb, 2, "bcrt_file_seek", NULL);
+}
+
+/* FIELD's width AS v$: the width, then v$'s string from here the buffer's
+ * (exec_field) */
+static void bc_field(stmt_t *s) {
+    int width = handle_of(s->lrset.value), old, nw, cb;
+    lval_t lv;
+    if (!s->lrset.target) {
+        lv.v = var_get(s->lrset.varname, 0, s->line);
+        lv.ea = -1;
+        lv.ty = lv.v->type;
+    } else if (!lval_of(s->lrset.target, s->line, &lv)) {
+        bc_not_yet(s->line, "this FIELD");
+        return;
+    }
+    if (lv.ty != VAL_STRING) {
+        cb = h_ncarg;
+        carg(iconst(ERR_TYPE_MISMATCH), 0);
+        call_end(cb, 1, "bcrt_err", NULL);
+        return;
+    }
+    old = lval_load(&lv).lo;
+    cb = h_ncarg;
+    carg(width, 0); carg(old, 0);
+    nw = call_end(cb, 2, "bcrt_field", NULL);
+    if (lv.ea >= 0) st(lv.ea, 4, nw);
+    else hi_emit(HI_STORE, TY_INT, VA(lv.v), nw, 0, NULL);
+    cb = h_ncarg;
+    carg(old, 0);
+    call_end(cb, 1, "bcrt_unref", NULL);
 }
 
 /* LSET v$ = e and RSET: v$ a string -- a variable, an element, a field --
@@ -2541,11 +2581,11 @@ static void bc_lrset(stmt_t *s) {
 static void bc_line_input_file(stmt_t *s) {
     expr_t *t = s->input_file.nvars > 0 ? s->input_file.targets[0] : NULL;
     var_t *v = s->input_file.nvars > 0 && !t ? var_get(s->input_file.varnames[0], 0, s->line) : NULL;
-    int fp, p, cb;
+    int h, p, cb;
     if (v && v->type != VAL_STRING) { bc_not_yet(s->line, "a LINE INPUT # into this"); return; }
-    fp = file_fp(s->input_file.handle_num);
+    h = handle_of(s->input_file.handle_num);
     cb = h_ncarg;
-    carg(fp, 0);
+    carg(h, 0);
     p = call_end(cb, 1, "bcrt_line_input_file", NULL);
     if (t) store_target(s->line, s->input_file.varnames[0], 0, t, mk(p, -1, -1, VAL_STRING));
     else if (v) var_store(v, mk(p, -1, -1, VAL_STRING));
@@ -4362,7 +4402,7 @@ static void bc_stmt(stmt_t *s) {
         prints_t p = { s->print.items, s->print.nitems, s->print.using_expr, s->print.using_at };
         call_void("bcrt_lprint_begin");
         bc_print_items(&p);
-        call_void("bcrt_pfile_end");
+        pfile_end(0);
         break;
     }
     case STMT_CHDIR: case STMT_MKDIR: case STMT_RMDIR: {
@@ -4498,7 +4538,7 @@ static void bc_stmt(stmt_t *s) {
         break;
     }
     case STMT_CLOSE: {
-        int h = s->close_stmt.handle_num ? handle_of(s->close_stmt.handle_num) : iconst(0), cb = h_ncarg;
+        int h = s->close_stmt.handle_num ? handle_of(s->close_stmt.handle_num) : iconst(FILE_ALL), cb = h_ncarg;
         carg(h, 0);
         call_end(cb, 1, "bcrt_close", NULL);
         break;
@@ -4514,6 +4554,9 @@ static void bc_stmt(stmt_t *s) {
         break;
     case STMT_LSET: case STMT_RSET:
         bc_lrset(s);
+        break;
+    case STMT_FIELD:
+        bc_field(s);
         break;
     case STMT_WRITE_FILE:
         bc_write_file(s);
@@ -4917,8 +4960,8 @@ static void prescan(stmt_t *s) {
                 if (!s->read_stmt.targets[i]) var_get(s->read_stmt.varnames[i], 0, s->line);
             break;
         case STMT_MID_ASSIGN: var_get(s->mid_assign.var_name, 0, s->line); break;
-        case STMT_GET: case STMT_PUT: var_get(s->get_put_stmt.varname, 0, s->line); break;
-        case STMT_LSET: case STMT_RSET: if (!s->lrset.target) var_get(s->lrset.varname, 0, s->line); break;
+        case STMT_GET: case STMT_PUT: if (s->get_put_stmt.varname[0]) var_get(s->get_put_stmt.varname, 0, s->line); break;
+        case STMT_LSET: case STMT_RSET: case STMT_FIELD: if (!s->lrset.target) var_get(s->lrset.varname, 0, s->line); break;
         case STMT_INPUT_FILE: case STMT_LINE_INPUT:
             for (int i = 0; i < s->input_file.nvars; i++)
                 if (!s->input_file.targets[i]) var_get(s->input_file.varnames[i], 0, s->line);
