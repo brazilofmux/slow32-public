@@ -1988,8 +1988,11 @@ static void emit_unit(FILE *out, const code_t *c, const char *fname, int is_main
                        "          if (v == (double)(int)v && v <= 2147483647.0 && v >= -2147483648.0 &&\n"
                        "              (cv->type == VAL_LONG || (v >= -32768.0 && v <= 32767.0))) {\n"
                        "            cv->ival = (int)v; go = 1; on = fr->step >= 0 ? v <= fr->limit : v >= fr->limit; }\n"
-                       "        } else if (cv->type == VAL_SINGLE || cv->type == VAL_DOUBLE) {\n"
-                       "          cv->dval = for_step(cv->dval, fr->step, fr->limit, cv->type == VAL_SINGLE, &on); go = 1;\n"
+                       "        } else if (cv->type == VAL_SINGLE) {\n"
+                       "          double v = cv->dval + fr->step;\n"
+                       "          cv->dval = (double)(float)v; go = 1; on = fr->step >= 0 ? v <= fr->limit : v >= fr->limit;\n"
+                       "        } else if (cv->type == VAL_DOUBLE) {\n"
+                       "          cv->dval = for_step(cv->dval, fr->step, fr->limit, 0, &on); go = 1;\n"
                        "        }\n"
                        "        if (go) {\n"
                        "          if (on) ", k);
@@ -2024,10 +2027,25 @@ static void emit_unit(FILE *out, const code_t *c, const char *fname, int is_main
     { const char *e = getenv("S32SBC_CHUNK"); if (e) chunk_bytes = atol(e); }
     int *chunk = malloc((size_t)(c->nops ? c->nops : 1) * sizeof *chunk), nchunks = 0;
     int *cstart = malloc((size_t)(c->nops + 1) * sizeof *cstart);
-    for (int k = 0; k < c->nops; k++) {
-        if (k == 0 || (chunk_bytes > 0 && off[k] - off[cstart[nchunks - 1]] >= chunk_bytes))
-            cstart[nchunks++] = k;
-        chunk[k] = nchunks - 1;
+    /* a cut inside a loop is two calls each time round: depth, how many
+     * jumps back go over each op's start, and the cut the last of the
+     * shallowest in a chunk's second half */
+    int *depth = calloc((size_t)c->nops + 2, sizeof *depth);
+    for (int g = 0; g < ngt; g++)
+        if (gt_to[g] <= gt_from[g]) { depth[gt_to[g] + 1]++; depth[gt_from[g] + 1]--; }
+    for (int k = 1; k <= c->nops; k++) depth[k] += depth[k - 1];
+    if (c->nops) cstart[nchunks++] = 0;
+    for (int at = 0; chunk_bytes > 0 && off[c->nops] - off[at] > chunk_bytes; ) {
+        int cut = 0, k;
+        for (k = at + 1; k < c->nops && (!cut || off[k] - off[at] <= chunk_bytes); k++)
+            if (off[k] - off[at] >= chunk_bytes / 2 && (!cut || depth[k] <= depth[cut])) cut = k;
+        if (!cut) break;
+        cstart[nchunks++] = at = cut;
+    }
+    free(depth);
+    for (int k = 0, j = 0; k < c->nops; k++) {
+        if (j + 1 < nchunks && k == cstart[j + 1]) j++;
+        chunk[k] = j;
     }
     if (nchunks == 0) cstart[nchunks++] = 0;  /* no ops: one empty chunk (an array needs one) */
     cstart[nchunks] = c->nops;

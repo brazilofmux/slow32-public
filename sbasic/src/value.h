@@ -144,8 +144,9 @@ void val_clear(value_t *v);
  * read */
 static inline value_t val_copy(const value_t *v) {
     value_t r = *v;
-    if (r.type == VAL_STRING) { if (r.sval && ++r.sval->refcount >= FIELD_REFS) r.sval = string_taken(r.sval); }
-    else if (r.type == VAL_RECORD) record_ref(r.rval);
+    if (r.type == VAL_STRING) {         /* (a FIELD's buffer's is rare) */
+        if (r.sval && __builtin_expect(++r.sval->refcount >= FIELD_REFS, 0)) r.sval = string_taken(r.sval);
+    } else if (__builtin_expect(r.type == VAL_RECORD, 0)) record_ref(r.rval);
     return r;
 }
 

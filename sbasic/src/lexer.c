@@ -333,8 +333,10 @@ static char next_char(lexer_t *lex) {
 }
 
 static void skip_spaces(lexer_t *lex) {
-    while (lex->src[lex->pos] == ' ' || lex->src[lex->pos] == '\t')
-        lex->pos++;
+    const char *s = lex->src + lex->pos;
+    if (*s != ' ' && *s != '\t') return;
+    do s++; while (*s == ' ' || *s == '\t');
+    lex->pos = (int)(s - lex->src);
 }
 
 /* the next token, into *tok (the lexer's own: no copies) */
@@ -443,13 +445,13 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
     if (c == '"') {
         next_char(lex); /* consume opening quote */
         int len = 0;
-        while (peek_char(lex) && peek_char(lex) != '"' && peek_char(lex) != '\n' && peek_char(lex) != '\r') {
-            if (len == 255) bad(lex, ERR_SYNTAX, "a string longer than 255 characters");
-            if (len < 255)
-                tok->text[len++] = next_char(lex);
-            else
-                next_char(lex);
+        const char *p = lex->src + lex->pos;
+        for (char ch; (ch = *p) && ch != '"' && ch != '\n' && ch != '\r'; p++) {
+            if (len < 255) tok->text[len++] = ch;
+            else if (len == 255) { len++; bad(lex, ERR_SYNTAX, "a string longer than 255 characters"); }
         }
+        if (len > 255) len = 255;
+        lex->pos = (int)(p - lex->src);
         tok->text[len] = '\0';
         if (peek_char(lex) == '"')
             next_char(lex); /* consume closing quote */
@@ -518,10 +520,9 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
     if (lx_isdigit(c) || (c == '.' && lx_isdigit(lex->src[lex->pos + 1]))) {
         int len = 0;
         int is_double = 0, dexp = 0;
-        while (lx_isdigit(peek_char(lex))) {
-            if (len < 255) tok->text[len++] = next_char(lex);
-            else next_char(lex);
-        }
+        const char *p = lex->src + lex->pos;
+        for (; lx_isdigit(*p); p++) if (len < 255) tok->text[len++] = *p;
+        lex->pos = (int)(p - lex->src);
         /* a fraction, possibly empty: "3." is a number */
         if (peek_char(lex) == '.') {
             is_double = 1;
@@ -618,9 +619,8 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
         char upper[256];
         /* (a dot inside a name is part of it: QuickBASIC's TWO.PI#, a
          * record's field the parser's to tell) */
-        while (lx_isalnum(peek_char(lex)) || peek_char(lex) == '_' ||
-               peek_char(lex) == '.') {
-            char ch = next_char(lex);
+        const char *q = lex->src + lex->pos;
+        for (char ch; lx_isalnum(ch = *q) || ch == '_' || ch == '.'; q++) {
             if (ch == '_') under = 1;
             if (len < 255) {
                 tok->text[len] = ch;
@@ -628,6 +628,7 @@ static void scan_token_raw(lexer_t *lex, token_t *tok) {
                 len++;
             }
         }
+        lex->pos = (int)(q - lex->src);
         /* a _ last, and nothing but a comment after it: the line goes on */
         if (under && len > 1 && len < 255 && tok->text[len - 1] == '_') {
             const char *q = lex->src + lex->pos;
@@ -839,10 +840,6 @@ void lexer_skip(lexer_t *lex) {
     lex->has_cur = 0;
     lex->prev = lex->cur.type;
     lex->prev_first = lex->cur.first;
-}
-
-int lexer_check(lexer_t *lex, token_type_t type) {
-    return lexer_peek(lex)->type == type;
 }
 
 int lexer_match(lexer_t *lex, token_type_t type) {

@@ -49,6 +49,7 @@ typedef struct {
     int ndecls, capdecls;
     char (*funcs)[64];          /* the FUNCTIONs declared or defined so far, with no suffix */
     int nfuncs;
+    int has_func;       /* the word FUNCTION is in the text */
     const char *func_now;       /* the one being read, or NULL */
     int scope;                  /* the procedure's first in decls, -1 in the main program */
     int scope_consts;           /* and in consts; 0 there */

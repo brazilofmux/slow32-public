@@ -422,29 +422,30 @@ static expr_t *parse_primary(parser_t *p) {
     token_t *tok = lexer_peek(&p->lex);
 
     if (tok->type == TOK_INTEGER_LIT) {
-        token_t t = lexer_next(&p->lex);
         /* an integer literal: INTEGER to 32767, LONG beyond (or with &);
-         * a % that does not fit is an Overflow */
-        if ((t.suffix == '%' && !INT16_OK(t.ival)) || t.bad) {
+         * a % that does not fit is an Overflow.  (Literals are read where
+         * they lie, which is good until the next token is.) */
+        lexer_skip(&p->lex);
+        if ((tok->suffix == '%' && !INT16_OK(tok->ival)) || tok->bad) {
             parser_error(p, ERR_OVERFLOW);
             return NULL;
         }
-        return expr_literal(t.suffix == '&' ? val_long(t.ival) : val_integer(t.ival), t.line);
+        return expr_literal(tok->suffix == '&' ? val_long(tok->ival) : val_integer(tok->ival), tok->line);
     }
     if (tok->type == TOK_DOUBLE_LIT) {
-        token_t t = lexer_next(&p->lex);
-        value_t lv = t.suffix == '#' ? val_double(t.dval) : val_single(single_round(t.dval));
+        value_t lv = tok->suffix == '#' ? val_double(tok->dval) : val_single(single_round(tok->dval));
+        lexer_skip(&p->lex);
         /* a literal out of its type's range: QBasic's Overflow on loading */
-        if (val_check_range(&lv) != ERR_NONE || t.bad) {
+        if (val_check_range(&lv) != ERR_NONE || tok->bad) {
             parser_error(p, ERR_OVERFLOW);
             return NULL;
         }
-        return expr_literal(lv, t.line);
+        return expr_literal(lv, tok->line);
     }
     if (tok->type == TOK_STRING_LIT) {
-        token_t t = lexer_next(&p->lex);
-        value_t v = val_string_cstr(t.text);
-        expr_t *e = expr_literal(v, t.line);
+        value_t v = val_string_cstr(tok->text);
+        expr_t *e = expr_literal(v, tok->line);
+        lexer_skip(&p->lex);
         val_clear(&v);
         return e;
     }
@@ -4288,30 +4289,36 @@ static int own_word(const char *w) {
  * has a SUB SPLIT.  Every program is read so each time it is loaded, and
  * nearly none has such a name: the first pass looks for one, at a few
  * instructions a character. */
-static void own_names(const char *text, int *split) {
+static void own_names(const char *text, int *split, int *func) {
     int depth = 0, start = 1, targets = 0, proc = 0, any = 0;
     const char *s;
     char w[68];
-    static unsigned char first[256];        /* the letters such a name begins with */
+    static unsigned char first[256];        /* the letters such a name begins with: 2; a name's character: 1 */
     *split = 0;
     builtin_own_none();
-    if (!first['S']) builtin_extension_letters(first);
-    first['S'] = first['s'] = 1;
+    if (!first['S']) {
+        builtin_extension_letters(first);
+        first['S'] = first['s'] = first['F'] = first['f'] = 1;
+        for (int c = 1; c < 256; c++) first[c] = (unsigned char)(first[c] * 2 | (c < 128 && name_char((char)c)));
+    }
+    *func = 0;
     for (s = text; *s && !any; ) {
-        if (first[(unsigned char)*s]) {
+        if (first[(unsigned char)*s] & 2) {
             int n = 0;
             for (; name_char(s[n]) && n < 12; n++)
                 w[n] = s[n] >= 'a' && s[n] <= 'z' ? (char)(s[n] - 32) : s[n];
             if (n > 2 && n < 12) {
                 w[n] = '\0';
+                if (n == 8 && strcmp(w, "FUNCTION") == 0) *func = 1;
                 any = strcmp(w, "SPLIT") == 0 || builtin_extension(w);
                 if (s[n] == '$') { w[n] = '$'; w[n + 1] = '\0'; any |= builtin_extension(w); }
             }
         }
-        while (name_char(*s)) s++;
-        while (*s && !name_char(*s)) s++;
+        while (first[(unsigned char)*s] & 1) s++;
+        while (*s && !(first[(unsigned char)*s] & 1)) s++;
     }
     if (!any) return;
+    *func = 1;                          /* (it may come further on) */
     for (s = text; *s; ) {
         if (*s == '\n' || *s == ':') { start = 1; depth = targets = proc = 0; s++; continue; }
         if (*s == '"') { s = past_string(s); start = 0; continue; }
@@ -4357,7 +4364,7 @@ static void own_names(const char *text, int *split) {
 
 void parser_init(parser_t *p, const char *src, int start_line) {
     lexer_init(&p->lex, src, start_line);
-    own_names(src, &p->lex.own_split);
+    own_names(src, &p->lex.own_split, &p->has_func);
     p->error = ERR_NONE;
     p->error_line = 0;
     p->error_detail[0] = '\0';
@@ -4818,7 +4825,7 @@ static void const_hoist(stmt_t **prog) {
 stmt_t *parser_parse(parser_t *p) {
     stmt_t *head = NULL;
     stmt_t *tail = NULL;
-    funcs_note(p);
+    if (p->has_func) funcs_note(p);
     while (!lexer_check(&p->lex, TOK_EOF)) {
         skip_eol(p);
         if (lexer_check(&p->lex, TOK_EOF)) break;

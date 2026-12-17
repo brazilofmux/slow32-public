@@ -139,7 +139,9 @@ token_t lexer_next(lexer_t *lex);
 void lexer_skip(lexer_t *lex);
 
 /* Check if current token matches type (without consuming) */
-int lexer_check(lexer_t *lex, token_type_t type);
+static inline int lexer_check(lexer_t *lex, token_type_t type) {
+    return (lex->has_cur ? lex->cur.type : lexer_peek(lex)->type) == type;
+}
 
 /* Consume token if it matches type, return 1; else return 0 */
 int lexer_match(lexer_t *lex, token_type_t type);

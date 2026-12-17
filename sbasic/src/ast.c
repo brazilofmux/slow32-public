@@ -9,7 +9,7 @@ int ast_setting(const char *name) {
         {"WIDTH FILE", 2}, {"FIELD FILE", 1}, {"LOCK", 3}, {"FILES", 1},
     };
     for (int i = 0; i < (int)(sizeof set / sizeof set[0]); i++)
-        if (strcmp(name, set[i].name) == 0) return set[i].n;
+        if (name[0] == set[i].name[0] && strcmp(name, set[i].name) == 0) return set[i].n;
     return 0;
 }
 
