@@ -62,6 +62,7 @@ typedef struct {
     int blocks;                 /* blocks open: 0 at the main program's own level */
     int in_def_fn;              /* in DEF FNname ... END DEF */
     int in_proc;                /* in a SUB (1) or a FUNCTION (2) */
+    int expr_depth, expr_length;        /* the expression being read: nested, its operators */
     int in_do, in_while;        /* the DOs and WHILEs open */
     int explicit_names;         /* OPTION EXPLICIT has been read */
     int wide_calls;             /* a name(...) of more than 8 has been read */

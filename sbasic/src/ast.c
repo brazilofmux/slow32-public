@@ -33,20 +33,39 @@ void ast_name_copy(char *dst, const char *src) {
     dst[i] = '\0';
 }
 
-/* Slot n of a list of names that holds cap, the list made at its first
- * name (a statement is allocated, and zeroed, once per statement of the
- * program: its lists are not carried in it); NULL past cap or when out
- * of memory */
+/* n bytes of the program's tree, zeroed; a program that has no room for it
+ * ends with Out of memory */
+static void *node(size_t n) {
+    void *p = calloc(1, n);
+    if (!p) memory_gone();
+    return p;
+}
+
+/* the list p of n things, size bytes each, with room for one more: twice as
+ * much each time it is full (n a power of 2) */
+static void *one_more(void *p, int n, size_t size) {
+    if (n & (n - 1)) return p;
+    return realloc(p, (n ? 2 * (size_t)n : 1) * size);
+}
+
+/* list's n'th name's place: cap of them made at the first, and twice as
+ * many each time they are full */
 static char *name_slot(char (**list)[64], int cap, int n) {
-    if (n >= cap) return NULL;
-    if (!*list && !(*list = calloc((size_t)cap, sizeof **list))) return NULL;
+    while (cap < n) cap *= 2;
+    if (n == 0 || n == cap) {
+        int room = n ? 2 * n : cap;
+        void *v = realloc(*list, (size_t)room * sizeof **list);
+        if (!v) return NULL;
+        *list = v;
+        memset(*list + n, 0, (size_t)(room - n) * sizeof **list);
+    }
     return (*list)[n];
 }
 
 /* --- Expression constructors (unchanged from Stage 1) --- */
 
 expr_t *expr_literal(value_t val, int line) {
-    expr_t *e = calloc(1, sizeof(expr_t));
+    expr_t *e = node(sizeof(expr_t));
     if (!e) return NULL;
     e->type = EXPR_LITERAL;
     e->line = line;
@@ -55,7 +74,7 @@ expr_t *expr_literal(value_t val, int line) {
 }
 
 expr_t *expr_variable(const char *name, val_type_t type, int line) {
-    expr_t *e = calloc(1, sizeof(expr_t));
+    expr_t *e = node(sizeof(expr_t));
     if (!e) return NULL;
     e->type = EXPR_VARIABLE;
     e->line = line;
@@ -65,7 +84,7 @@ expr_t *expr_variable(const char *name, val_type_t type, int line) {
 }
 
 expr_t *expr_unary(unaryop_t op, expr_t *operand, int line) {
-    expr_t *e = calloc(1, sizeof(expr_t));
+    expr_t *e = node(sizeof(expr_t));
     if (!e) return NULL;
     e->type = EXPR_UNARY;
     e->line = line;
@@ -75,7 +94,7 @@ expr_t *expr_unary(unaryop_t op, expr_t *operand, int line) {
 }
 
 expr_t *expr_binary(binop_t op, expr_t *left, expr_t *right, int line) {
-    expr_t *e = calloc(1, sizeof(expr_t));
+    expr_t *e = node(sizeof(expr_t));
     if (!e) return NULL;
     e->type = EXPR_BINARY;
     e->line = line;
@@ -86,7 +105,7 @@ expr_t *expr_binary(binop_t op, expr_t *left, expr_t *right, int line) {
 }
 
 expr_t *expr_compare(cmpop_t op, expr_t *left, expr_t *right, int line) {
-    expr_t *e = calloc(1, sizeof(expr_t));
+    expr_t *e = node(sizeof(expr_t));
     if (!e) return NULL;
     e->type = EXPR_COMPARE;
     e->line = line;
@@ -97,7 +116,7 @@ expr_t *expr_compare(cmpop_t op, expr_t *left, expr_t *right, int line) {
 }
 
 expr_t *expr_call(const char *name, int line) {
-    expr_t *e = calloc(1, sizeof(expr_t));
+    expr_t *e = node(sizeof(expr_t));
     if (!e) return NULL;
     e->type = EXPR_CALL;
     e->line = line;
@@ -147,7 +166,7 @@ void expr_free(expr_t *e) {
 /* --- Statement constructors --- */
 
 stmt_t *stmt_alloc(stmt_type_t type, int line) {
-    stmt_t *s = calloc(1, sizeof(stmt_t));
+    stmt_t *s = node(sizeof(stmt_t));
     if (!s) return NULL;
     s->type = type;
     s->line = line;
@@ -160,7 +179,7 @@ stmt_t *stmt_print(int line) {
 
 int stmt_print_add(stmt_t *s, expr_t *expr, char sep) {
     int n = s->print.nitems;
-    print_item_t *tmp = realloc(s->print.items, (n + 1) * sizeof(print_item_t));
+    print_item_t *tmp = one_more(s->print.items, n, sizeof(print_item_t));
     if (!tmp) return -1;
     s->print.items = tmp;
     s->print.items[n].expr = expr;
@@ -385,7 +404,7 @@ stmt_t *stmt_proc_def(stmt_type_t type, const char *name, int line) {
 
 void stmt_proc_add_param(stmt_t *s, const char *name, val_type_t type) {
     int n = s->proc_def.nparams;
-    char *slot = name_slot(&s->proc_def.params, 16, n);
+    char *slot = n < 16 ? name_slot(&s->proc_def.params, 16, n) : NULL;
     if (!slot) return;
     ast_name_copy(slot, name);
     s->proc_def.param_types[n] = type;
@@ -434,11 +453,14 @@ stmt_t *stmt_shared(int line) {
     return s;
 }
 
-void stmt_shared_add(stmt_t *s, const char *name) {
+void stmt_shared_add(stmt_t *s, const char *name, int astype) {
     int n = s->shared.nvars;
     char *slot = name_slot(&s->shared.varnames, 16, n);
-    if (!slot) return;
+    unsigned char *as = one_more(s->shared.astype, n, 1);
+    if (as) s->shared.astype = as;
+    if (!slot || !as) return;
     ast_name_copy(slot, name);
+    as[n] = (unsigned char)astype;
     s->shared.nvars = n + 1;
 }
 
@@ -446,23 +468,15 @@ stmt_t *stmt_static_decl(int line) {
     return stmt_alloc(STMT_STATIC, line);
 }
 
-void stmt_static_add(stmt_t *s, const char *name) {
-    int n = s->shared.nvars;
-    char *slot = name_slot(&s->shared.varnames, 16, n);
-    if (!slot) return;
-    ast_name_copy(slot, name);
-    s->shared.nvars = n + 1;
-}
-
 /* --- Case clause --- */
 
 case_clause_t *case_clause_alloc(void) {
-    return calloc(1, sizeof(case_clause_t));
+    return node(sizeof(case_clause_t));
 }
 
 int case_clause_add_value(case_clause_t *c, expr_t *val) {
     int n = c->nmatches;
-    case_match_t *tmp = realloc(c->matches, (n + 1) * sizeof(case_match_t));
+    case_match_t *tmp = one_more(c->matches, n, sizeof(case_match_t));
     if (!tmp) return -1;
     c->matches = tmp;
     c->matches[n].match_type = 0;
@@ -474,7 +488,7 @@ int case_clause_add_value(case_clause_t *c, expr_t *val) {
 
 int case_clause_add_range(case_clause_t *c, expr_t *lo, expr_t *hi) {
     int n = c->nmatches;
-    case_match_t *tmp = realloc(c->matches, (n + 1) * sizeof(case_match_t));
+    case_match_t *tmp = one_more(c->matches, n, sizeof(case_match_t));
     if (!tmp) return -1;
     c->matches = tmp;
     c->matches[n].match_type = 1;
@@ -486,7 +500,7 @@ int case_clause_add_range(case_clause_t *c, expr_t *lo, expr_t *hi) {
 
 int case_clause_add_is(case_clause_t *c, cmpop_t op, expr_t *val) {
     int n = c->nmatches;
-    case_match_t *tmp = realloc(c->matches, (n + 1) * sizeof(case_match_t));
+    case_match_t *tmp = one_more(c->matches, n, sizeof(case_match_t));
     if (!tmp) return -1;
     c->matches = tmp;
     c->matches[n].match_type = 2;
@@ -595,6 +609,7 @@ void stmt_free(stmt_t *s) {
             case STMT_SHARED:
             case STMT_STATIC:
                 free(s->shared.varnames);
+                free(s->shared.astype);
                 break;
             case STMT_DECLARE:
             case STMT_SUB_DEF:
@@ -874,10 +889,10 @@ stmt_t *stmt_data(int line) {
 
 int stmt_data_add(stmt_t *s, value_t val, int quoted) {
     int n = s->data_stmt.nvalues;
-    value_t *tmp = realloc(s->data_stmt.values, (n + 1) * sizeof(value_t));
+    value_t *tmp = one_more(s->data_stmt.values, n, sizeof(value_t));
     if (!tmp) return -1;
     s->data_stmt.values = tmp;
-    unsigned char *q = realloc(s->data_stmt.quoted, n + 1);
+    unsigned char *q = one_more(s->data_stmt.quoted, n, 1);
     if (!q) return -1;
     s->data_stmt.quoted = q;
     q[n] = (unsigned char)quoted;
@@ -974,8 +989,7 @@ stmt_t *stmt_print_file(expr_t *handle, int line) {
 
 int stmt_print_file_add(stmt_t *s, expr_t *expr, char sep) {
     int n = s->print_file.nitems;
-    print_item_t *tmp = realloc(s->print_file.items,
-                                 (n + 1) * sizeof(print_item_t));
+    print_item_t *tmp = one_more(s->print_file.items, n, sizeof(print_item_t));
     if (!tmp) return -1;
     s->print_file.items = tmp;
     s->print_file.items[n].expr = expr;
@@ -1083,7 +1097,7 @@ stmt_t *stmt_seek(expr_t *handle, expr_t *position, int line) {
 /* Stage 6 */
 
 expr_t *expr_field_access(const char *var, const char *field, int line) {
-    expr_t *e = calloc(1, sizeof(expr_t));
+    expr_t *e = node(sizeof(expr_t));
     if (!e) return NULL;
     e->type = EXPR_FIELD_ACCESS;
     e->line = line;
@@ -1104,7 +1118,7 @@ stmt_t *stmt_type_def(const char *name, int line) {
 void stmt_type_def_add_field(stmt_t *s, const char *name, val_type_t type) {
     int n = s->type_def.nfields;
     struct type_field *f;
-    f = realloc(s->type_def.fields, (n + 1) * sizeof(*f));
+    f = one_more(s->type_def.fields, n, sizeof(*f));
     if (!f) return;
     s->type_def.fields = f;
     ast_name_copy(f[n].name, name);
@@ -1213,7 +1227,7 @@ int stmt_next_add_var(stmt_t *s, const char *name) {
 
 int stmt_def_fn_add_param(stmt_t *s, const char *name, val_type_t type) {
     int n = s->def_fn.nparams;
-    char *slot = name_slot(&s->def_fn.params, 16, n);
+    char *slot = n < 16 ? name_slot(&s->def_fn.params, 16, n) : NULL;
     if (!slot) return 0;
     ast_name_copy(slot, name);
     s->def_fn.param_types[n] = type;

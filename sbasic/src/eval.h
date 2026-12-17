@@ -57,7 +57,6 @@ typedef struct {
 error_t act_begin(act_t *a, env_t *env, code_t *c, int is_main);
 void act_end(act_t *a);
 error_t eval_enter(void);
-void eval_leave(void);
 int eval_names_plain(const char *const *names, int n);
 /* name is a DEF FN whose DEF has run (s32-sbc's inlined calls) */
 int eval_def_fn_defined(const char *name);

@@ -581,10 +581,27 @@ static expr_t *parse_unary(parser_t *p);
  * (QBasic; a plus does not, and 2 ^ +2 ^ 3 is 64).  (A NOT may begin any
  * operator's: it takes all that binds tighter than itself, as always, so
  * 2 * NOT 3 + 1 is 2 * (NOT 4)) */
+/* An expression: parentheses (or calls) in parentheses, and operators, no
+ * more than reading and walking it has stack for */
+#define EXPR_DEPTH 200
+#define EXPR_LENGTH 1000
+
+static int more_operators(parser_t *p) {
+    if (++p->expr_length < EXPR_LENGTH) return 1;
+    if (p->error == ERR_NONE) parser_error_detail(p, ERR_SYNTAX, "an expression too long");
+    return 0;
+}
+
+static expr_t *binary(parser_t *p, binop_t op, expr_t *l, expr_t *r, int line) {
+    more_operators(p);
+    return expr_binary(op, l, r, line);
+}
+
 static expr_t *parse_pow_operand(parser_t *p) {
     if (lexer_check(&p->lex, TOK_NOT)) return parse_not(p);
     if (lexer_check(&p->lex, TOK_MINUS)) {
         token_t t = lexer_next(&p->lex);
+        if (!more_operators(p)) return NULL;
         expr_t *operand = parse_unary(p);
         if (!operand) return NULL;
         return expr_unary(OP_NEG, operand, t.line);
@@ -602,7 +619,7 @@ static expr_t *parse_power(parser_t *p) {
         lexer_skip(&p->lex);
         expr_t *right = parse_pow_operand(p);
         if (!right) { expr_free(left); return NULL; }
-        left = expr_binary(OP_POW, left, right, line);
+        left = binary(p, OP_POW, left, right, line);
     }
     return left;
 }
@@ -611,6 +628,7 @@ static expr_t *parse_unary(parser_t *p) {
     if (lexer_check(&p->lex, TOK_NOT)) return parse_not(p);
     if (lexer_check(&p->lex, TOK_MINUS)) {
         token_t t = lexer_next(&p->lex);
+        if (!more_operators(p)) return NULL;
         expr_t *operand = parse_unary(p);
         if (!operand) return NULL;
         return expr_unary(OP_NEG, operand, t.line);
@@ -632,7 +650,7 @@ static expr_t *parse_mul(parser_t *p) {
         lexer_skip(&p->lex);
         expr_t *right = parse_unary(p);
         if (!right) { expr_free(left); return NULL; }
-        left = expr_binary(op, left, right, line);
+        left = binary(p, op, left, right, line);
     }
     return left;
 }
@@ -645,7 +663,7 @@ static expr_t *parse_idiv(parser_t *p) {
         lexer_skip(&p->lex);
         expr_t *right = parse_mul(p);
         if (!right) { expr_free(left); return NULL; }
-        left = expr_binary(OP_IDIV, left, right, line);
+        left = binary(p, OP_IDIV, left, right, line);
     }
     return left;
 }
@@ -658,7 +676,7 @@ static expr_t *parse_mod(parser_t *p) {
         lexer_skip(&p->lex);
         expr_t *right = parse_idiv(p);
         if (!right) { expr_free(left); return NULL; }
-        left = expr_binary(OP_MOD, left, right, line);
+        left = binary(p, OP_MOD, left, right, line);
     }
     return left;
 }
@@ -676,7 +694,7 @@ static expr_t *parse_add(parser_t *p) {
         lexer_skip(&p->lex);
         expr_t *right = parse_mod(p);
         if (!right) { expr_free(left); return NULL; }
-        left = expr_binary(op, left, right, line);
+        left = binary(p, op, left, right, line);
     }
     return left;
 }
@@ -716,6 +734,7 @@ static expr_t *parse_comparison(parser_t *p) {
 static expr_t *parse_not(parser_t *p) {
     if (lexer_check(&p->lex, TOK_NOT)) {
         token_t t = lexer_next(&p->lex);
+        if (!more_operators(p)) return NULL;
         expr_t *operand = parse_not(p);
         if (!operand) return NULL;
         return expr_unary(OP_NOT, operand, t.line);
@@ -731,7 +750,7 @@ static expr_t *parse_and(parser_t *p) {
         lexer_skip(&p->lex);
         expr_t *right = parse_not(p);
         if (!right) { expr_free(left); return NULL; }
-        left = expr_binary(OP_AND, left, right, line);
+        left = binary(p, OP_AND, left, right, line);
     }
     return left;
 }
@@ -744,7 +763,7 @@ static expr_t *parse_or(parser_t *p) {
         lexer_skip(&p->lex);
         expr_t *right = parse_and(p);
         if (!right) { expr_free(left); return NULL; }
-        left = expr_binary(OP_OR, left, right, line);
+        left = binary(p, OP_OR, left, right, line);
     }
     return left;
 }
@@ -757,7 +776,7 @@ static expr_t *parse_xor(parser_t *p) {
         lexer_skip(&p->lex);
         expr_t *right = parse_or(p);
         if (!right) { expr_free(left); return NULL; }
-        left = expr_binary(OP_XOR, left, right, line);
+        left = binary(p, OP_XOR, left, right, line);
     }
     return left;
 }
@@ -770,12 +789,12 @@ static expr_t *parse_eqv(parser_t *p) {
         lexer_skip(&p->lex);
         expr_t *right = parse_xor(p);
         if (!right) { expr_free(left); return NULL; }
-        left = expr_binary(OP_EQV, left, right, line);
+        left = binary(p, OP_EQV, left, right, line);
     }
     return left;
 }
 
-static expr_t *parse_expr(parser_t *p) {
+static expr_t *parse_imp(parser_t *p) {
     expr_t *left = parse_eqv(p);
     if (!left) return NULL;
     while (lexer_check(&p->lex, TOK_IMP)) {
@@ -783,9 +802,22 @@ static expr_t *parse_expr(parser_t *p) {
         lexer_skip(&p->lex);
         expr_t *right = parse_eqv(p);
         if (!right) { expr_free(left); return NULL; }
-        left = expr_binary(OP_IMP, left, right, line);
+        left = binary(p, OP_IMP, left, right, line);
     }
     return left;
+}
+
+static expr_t *parse_expr(parser_t *p) {
+    expr_t *e = NULL;
+    if (p->expr_depth == 0) p->expr_length = 0;
+    if (p->expr_depth >= EXPR_DEPTH) {
+        parser_error_detail(p, ERR_SYNTAX, "an expression nested too deep");
+        return NULL;
+    }
+    p->expr_depth++;
+    e = parse_imp(p);
+    p->expr_depth--;
+    return e;
 }
 
 /* --- Helpers --- */
@@ -895,10 +927,16 @@ static void consume_end_keyword(parser_t *p, token_type_t kw) {
 #define BLK_END_TYPE 0x100
 #define BLK_END_DEF  0x200
 
+#define BLOCK_DEPTH 1000        /* (a block in a block: no deeper than the stack holds) */
+
 static stmt_t *parse_block(parser_t *p, int flags) {
     stmt_t *head = NULL;
     stmt_t *tail = NULL;
 
+    if (p->blocks >= BLOCK_DEPTH) {
+        parser_error_detail(p, ERR_SYNTAX, "blocks nested too deep");
+        return NULL;
+    }
     p->blocks++;
     p->unended = 0;
     while (1) {
@@ -1410,7 +1448,7 @@ static stmt_t *parse_next(parser_t *p) {
     if (!s) { parser_error(p, ERR_OUT_OF_MEMORY); return NULL; }
     if (lexer_check(&p->lex, TOK_IDENT)) {
         do {
-            if (!lexer_check(&p->lex, TOK_IDENT) || s->next_stmt.nvars >= 8) {
+            if (!lexer_check(&p->lex, TOK_IDENT)) {
                 parser_error(p, ERR_SYNTAX); stmt_free(s); return NULL;
             }
             token_t v = lexer_next(&p->lex);
@@ -1860,7 +1898,7 @@ static int common_array(parser_t *p, stmt_t *s, int shared, common_as_t *as) {
     } else
         canon_name(p, &t, 1);
     snprintf(a, sizeof a, "%s()", t.text);
-    if (s) stmt_shared_add(s, a);
+    if (s) stmt_shared_add(s, a, 0);
     return 1;
 }
 
@@ -1875,7 +1913,7 @@ static int room_for(parser_t *p, int n) {
  * with AS a type */
 static int list_name(parser_t *p, stmt_t *s, int shared) {
     stmt_t *dim = NULL;
-    void (*add)(stmt_t *, const char *) = shared ? stmt_shared_add : stmt_static_add;
+    int astype = 0;
     token_t t = lexer_next(&p->lex);
     int arr = lexer_match(&p->lex, TOK_LPAREN);
     const decl_t *d = shared ? decl_main(p, &t, arr) : NULL;
@@ -1906,7 +1944,7 @@ static int list_name(parser_t *p, stmt_t *s, int shared) {
             while (e->next) e = e->next;
             e->next = dim;
         }
-        if (ty != VAL_RECORD && s->shared.nvars < 16) s->shared.astype[s->shared.nvars] = (unsigned char)(ty + 1);
+        if (ty != VAL_RECORD) astype = ty + 1;
     } else if (d && !d->shared) {       /* (the main program's, whose AS QBasic wants here too) */
         decl_t *own;
         lexer_note(&p->lex, "as-required", "SHARED %s without the AS the main program has", t.text);
@@ -1926,9 +1964,9 @@ static int list_name(parser_t *p, stmt_t *s, int shared) {
     if (arr) {
         char a[68];
         snprintf(a, sizeof a, "%s()", t.text);
-        add(s, a);
+        stmt_shared_add(s, a, astype);
     } else
-        add(s, t.text);
+        stmt_shared_add(s, t.text, astype);
     return 1;
 }
 
@@ -4434,7 +4472,8 @@ void parser_init(parser_t *p, const char *src, int start_line) {
     p->array_word = 0;
     p->consts = NULL;
     p->nconsts = p->capconsts = 0;
-    p->blocks = p->in_def_fn = p->in_proc = p->unended = p->wide_calls = p->explicit_names = p->in_do = p->in_while = 0;
+    p->blocks = p->in_def_fn = p->in_proc = p->unended = p->wide_calls = p->explicit_names = 0;
+    p->in_do = p->in_while = p->expr_depth = p->expr_length = 0;
 }
 
 /* --- SUB ... STATIC: every variable of its own kept, as a STATIC list
@@ -4493,13 +4532,13 @@ static void statics_add(statics_t *st, const char *name, int array) {
     for (stmt_t *l = st->list; l; l = l->next)
         for (int i = 0; i < l->shared.nvars; i++)
             if (strcmp(l->shared.varnames[i], a) == 0) return;
-    if (!st->list || st->list->shared.nvars == 16) {
+    if (!st->list) {
         stmt_t *l = def->proc_def.is_def_fn ? stmt_shared(def->line) : stmt_static_decl(def->line);
         if (!l) return;
         l->next = st->list;
         st->list = l;
     }
-    stmt_static_add(st->list, a);
+    stmt_shared_add(st->list, a, 0);
 }
 
 static void statics_expr(expr_t *e, void *ctx) {
@@ -5003,7 +5042,7 @@ stmt_t *parser_parse(parser_t *p) {
     stmt_t *head = NULL;
     stmt_t *tail = NULL;
     if (p->has_func) funcs_note(p);
-    while (!lexer_check(&p->lex, TOK_EOF)) {
+    while (!lexer_check(&p->lex, TOK_EOF) && p->error == ERR_NONE) {
         skip_eol(p);
         if (lexer_check(&p->lex, TOK_EOF)) break;
         if (lexer_check(&p->lex, TOK_COLON)) {
@@ -5018,7 +5057,7 @@ stmt_t *parser_parse(parser_t *p) {
         stmt_append(&head, &tail, s);
     }
     if (lexer_error(p)) { stmt_free(head); return NULL; }
-    if (p->explicit_names) explicit_check(p, head);
+    if (p->explicit_names && p->error == ERR_NONE) explicit_check(p, head);
     if (p->error != ERR_NONE) { stmt_free(head); return NULL; }
     const_hoist(&head);
     static_procs(&head);

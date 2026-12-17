@@ -15,7 +15,7 @@ emulators.  The design and the stage-by-stage record are in
 ## Build
 
 ```bash
-./build.sh            # clang -O1 per file, then s32-ld --mmio 64K --stack-size 1M --heap-size 16M
+./build.sh            # clang -O1 per file, then s32-ld --mmio 64K --stack-size 16M --heap-size 16M
 OPT=-O2 ./build.sh    # another optimization level
 ```
 
@@ -105,7 +105,8 @@ no expected output.
 - `SHELL` prints `SHELL not supported:` and the command; `CALL ABSOLUTE`
   is refused when it is reached; `SOUND` and `PLAY` are silent.
 - Fixed limits: arrays of up to 8 dimensions, 16 parameters of a
-  SUB or FUNCTION, 128 SUB/FUNCTIONs, 32 TYPEs, 16 open files, 32,767-character strings.
+  SUB or FUNCTION, 125 open files, 32,767-character strings.  The BASIC
+  manual's appendix A has the rest.
 - The differences from QBasic that are known are listed in
   [LANGUAGE.md](LANGUAGE.md#differences-from-qbasic).
 

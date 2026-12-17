@@ -153,7 +153,7 @@ error_t array_scope_push(int proc, array_mode_fn mode, void *ctx) {
     if (nscopes == cap_scopes) {
         int cap = cap_scopes ? cap_scopes * 2 : 16;
         array_scope_t *t = realloc(scopes, (size_t)cap * sizeof(*t));
-        if (!t) return ERR_OUT_OF_MEMORY;
+        if (!t) return ERR_STACK_OVERFLOW;      /* (calls within calls past memory) */
         scopes = t;
         cap_scopes = cap;
     }

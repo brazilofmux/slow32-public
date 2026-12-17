@@ -1566,7 +1566,7 @@ static void emit_native_proc(FILE *out, int j, const stmt_t *def, const code_t *
     free(body);
     fprintf(out, "done:\n");
     if (def->type == STMT_FUNC_DEF) fprintf(out, "    *ret = L0;\n");
-    fprintf(out, "    eval_leave();\n    return ERR_NONE;\nfail:\n    if (!error_at) error_at = at;\n    eval_leave();\n    return err;\n}\n\n");
+    fprintf(out, "    return ERR_NONE;\nfail:\n    if (!error_at) error_at = at;\n    return err;\n}\n\n");
     nat_local = 0;
 }
 

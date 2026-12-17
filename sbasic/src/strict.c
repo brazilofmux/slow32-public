@@ -1768,7 +1768,7 @@ static void ty_declare(stmt_t *s) {
         }
         case STMT_STATIC: case STMT_SHARED:
             ty_shared_decl = 0;
-            for (int i = 0; i < s->shared.nvars && i < 16; i++)
+            for (int i = 0; i < s->shared.nvars; i++)
                 if (s->shared.astype[i]) kn_add(s->shared.varnames[i], k_of((val_type_t)(s->shared.astype[i] - 1)));
             break;
         case STMT_IF: ty_declare(s->if_stmt.then_body); ty_declare(s->if_stmt.else_body); break;

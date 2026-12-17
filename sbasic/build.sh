@@ -40,7 +40,7 @@ done
 
 # Link with MMIO libc
 echo -n "  Linking... "
-$LD --mmio 64K --stack-size 1M --heap-size 16M -o sbasic.s32x \
+$LD --mmio 64K --stack-size 16M --heap-size 16M -o sbasic.s32x \
     "$RT/crt0.s32o" \
     $OBJECTS \
     "$RT/libm.s32a" "$RT/libc_mmio.s32a" \

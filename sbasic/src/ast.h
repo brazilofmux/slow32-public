@@ -330,7 +330,7 @@ typedef struct stmt {
         /* STMT_SUB_DEF / STMT_FUNC_DEF / STMT_DECLARE */
         struct {
             char name[64];
-            char (*params)[64];     /* 16, made at the first */
+            char (*params)[64];     /* (made and grown by name_slot) */
             val_type_t param_types[16];
             int nparams;
             unsigned param_arrays;  /* bit i: parameter i is an array, name() */
@@ -359,7 +359,7 @@ typedef struct stmt {
         /* STMT_NEXT: NEXT [v [, v ...]] -- matched to its FOR when it
          * runs, as GW-BASIC and QBasic do */
         struct {
-            char (*vars)[64];       /* 8, made at the first */
+            char (*vars)[64];       /* (made and grown by name_slot) */
             int nvars;
         } next_stmt;
 
@@ -372,9 +372,9 @@ typedef struct stmt {
 
         /* STMT_SHARED */
         struct {
-            char (*varnames)[64];   /* 16, made at the first */
+            char (*varnames)[64];   /* (made and grown by name_slot) */
             int nvars;
-            unsigned char astype[16];   /* STATIC x AS type: type + 1; 0: by its name */
+            unsigned char *astype;  /* STATIC x AS type: type + 1; 0: by its name */
         } shared;
 
         /* STMT_DIM / STMT_REDIM */
@@ -413,7 +413,7 @@ typedef struct stmt {
 
         /* STMT_ERASE */
         struct {
-            char (*names)[64];      /* 8, made at the first */
+            char (*names)[64];      /* (made and grown by name_slot) */
             int nnames;
         } erase_stmt;
 
@@ -611,7 +611,7 @@ typedef struct stmt {
         /* STMT_ON_GOTO / STMT_ON_GOSUB */
         struct {
             struct expr *index;
-            char (*labels)[64];     /* 16, made at the first */
+            char (*labels)[64];     /* (made and grown by name_slot) */
             int nlabels;
         } on_branch;
 
@@ -640,7 +640,7 @@ typedef struct stmt {
         /* STMT_DEF_FN: DEF FNname(params) = expr */
         struct {
             char name[64];
-            char (*params)[64];     /* 16, made at the first */
+            char (*params)[64];     /* (made and grown by name_slot) */
             val_type_t param_types[16];
             int nparams;
             struct expr *body;
@@ -738,9 +738,8 @@ stmt_t *stmt_exit(exit_type_t what, int line);
 stmt_t *stmt_next(int line);
 stmt_t *stmt_const(const char *name, val_type_t type, expr_t *value, int line);
 stmt_t *stmt_shared(int line);
-void stmt_shared_add(stmt_t *s, const char *name);
+void stmt_shared_add(stmt_t *s, const char *name, int astype);   /* (type + 1 of STATIC x AS type; 0: by its name) */
 stmt_t *stmt_static_decl(int line);
-void stmt_static_add(stmt_t *s, const char *name);
 
 /* Case clause constructors */
 case_clause_t *case_clause_alloc(void);

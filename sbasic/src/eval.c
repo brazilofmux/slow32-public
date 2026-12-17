@@ -19,13 +19,14 @@
 
 /* --- Procedure and label tables --- */
 
-#define MAX_PROCS 128
-#define MAX_GOSUB_DEPTH 256
+#define PROC_CHUNK 64
+#define MAX_GOSUB_DEPTH 16384   /* (bc_rt.c's BCRT_GOSUB_DEPTH too) */
 
 typedef struct compiled_proc compiled_proc_t;
 
 typedef struct {
     char name[64];
+    int index;          /* PROC(index) is this one */
     stmt_t *def;
     env_t *static_env;  /* persistent env for STATIC variables */
     code_t *code;       /* its body, lowered on the first call */
@@ -43,14 +44,33 @@ typedef struct {
     int data_offset;    /* data pool offset for RESTORE */
 } label_entry_t;
 
-static proc_entry_t proc_table[MAX_PROCS];
+/* the procedures, in chunks that stay where they are (a call's place in the
+ * program keeps a pointer to its procedure) */
+static proc_entry_t **proc_chunks = NULL;
+static int proc_room = 0;
+#define PROC(i) (&proc_chunks[(i) / PROC_CHUNK][(i) % PROC_CHUNK])
 static int proc_count = 0;
 
 static label_entry_t *label_table = NULL;
 static int label_count = 0, label_cap = 0;
 
-static int gosub_stack[MAX_GOSUB_DEPTH];
-static int gosub_top = 0;
+static int *gosub_stack = NULL;         /* (grows to MAX_GOSUB_DEPTH) */
+static int gosub_top = 0, gosub_room = 0;
+
+static __attribute__((noinline)) int gosub_grow(void) {
+    int room = gosub_room ? 2 * gosub_room : 64;
+    int *p = gosub_room < MAX_GOSUB_DEPTH ? realloc(gosub_stack, (size_t)room * sizeof *p) : NULL;
+    if (!p) return 0;
+    gosub_stack = p;
+    gosub_room = room;
+    return 1;
+}
+
+static inline error_t gosub_push(int pc) {
+    if (gosub_top == gosub_room && !gosub_grow()) return ERR_STACK_OVERFLOW;
+    gosub_stack[gosub_top++] = pc;
+    return ERR_NONE;
+}
 
 static int goto_target = -1;
 
@@ -94,21 +114,16 @@ static int resume_is_next = 0;       /* set by RESUME stmt for eval_program: 0=r
 static char resume_label[64] = "";   /* target label for RESUME label */
 static char return_label[64] = "";   /* target label for RETURN label */
 
-/* Recursion depth limit (guards against C stack overflow) */
-#define MAX_EVAL_DEPTH 1024   /* with the 1 MB stack build.sh gives */
-
-/* The stack itself, beside the count: a frame's size depends on what is
- * running (a call with many arguments, compiled code), so nesting deeper
- * than STACK_LIMIT bytes below where the program started is Out of stack
- * space too, before the stack's real end (1 MB: build.sh, compile-bas.sh) */
-#define STACK_LIMIT (900 * 1024)
+/* How deep calls and expressions nest is the stack's to say: deeper than
+ * STACK_LIMIT bytes below where the program started is Out of stack space,
+ * before the stack's real end (16 MB: build.sh, compile-bas.sh) */
+#define STACK_LIMIT (15 * 1024 * 1024)
 static char *stack_base;
 
 static int stack_exhausted(void) {
     char here;
     return stack_base && stack_base - &here > STACK_LIMIT;
 }
-static int eval_depth = 0;
 
 /* TRACE mode: print line numbers as they execute */
 int trace_enabled = 0;
@@ -249,64 +264,98 @@ static int field_owner(env_t *env, const expr_t *e) {
 
 /* --- Lookup helpers --- */
 
-/* The procedures by name: an open hash of proc_table's indices (+1;
- * 0 is empty), since every call expression -- an array's element
- * among them -- asks first whether its name is a procedure's */
-#define PROC_HASH (MAX_PROCS * 2)
-static unsigned char proc_hash[PROC_HASH];
+/* The procedures by name: an open hash of their indices (+1; 0 is empty),
+ * kept at most half full; and by a SUB's or FUNCTION's name without its
+ * suffix (FUNCTION f% named f, as QuickBASIC lets it be), the same way */
+static int *proc_hash = NULL, *proc_alias_hash = NULL;
+static unsigned proc_hash_size = 0;     /* (a power of 2) */
+static int proc_naliases;
 
 static unsigned proc_bucket(const char *s) {
     unsigned h = 5381;
     while (*s) h = h * 33 + (unsigned char)*s++;
-    return h & (PROC_HASH - 1);
+    return h & (proc_hash_size - 1);
 }
 
-/* a SUB's or FUNCTION's name without its suffix (FUNCTION f% named f,
- * as QuickBASIC lets it be), the same way */
-static unsigned char proc_alias_hash[PROC_HASH];
-static int proc_naliases;
+static void proc_hash_add(int *hash, const char *name, int index) {
+    unsigned b = proc_bucket(name);
+    while (hash[b]) b = (b + 1) & (proc_hash_size - 1);
+    hash[b] = index + 1;
+}
 
 static proc_entry_t *find_proc(const char *name) {
-    for (unsigned b = proc_bucket(name); proc_hash[b]; b = (b + 1) & (PROC_HASH - 1))
-        if (strcmp(proc_table[proc_hash[b] - 1].name, name) == 0)
-            return &proc_table[proc_hash[b] - 1];
+    if (!proc_count) return NULL;
+    for (unsigned b = proc_bucket(name); proc_hash[b]; b = (b + 1) & (proc_hash_size - 1)) {
+        proc_entry_t *p = PROC(proc_hash[b] - 1);
+        if (strcmp(p->name, name) == 0) return p;
+    }
     if (proc_naliases)
-        for (unsigned b = proc_bucket(name); proc_alias_hash[b]; b = (b + 1) & (PROC_HASH - 1)) {
+        for (unsigned b = proc_bucket(name); proc_alias_hash[b]; b = (b + 1) & (proc_hash_size - 1)) {
             char bare[64];
-            proc_entry_t *p = &proc_table[proc_alias_hash[b] - 1];
+            proc_entry_t *p = PROC(proc_alias_hash[b] - 1);
             if (ast_name_bare(p->name, bare) && strcmp(bare, name) == 0) return p;
         }
     return NULL;
 }
 
+/* p's name without its suffix, where another has not that name */
+static void proc_add_alias(proc_entry_t *p) {
+    char bare[64];
+    if ((p->def->type == STMT_FUNC_DEF || p->def->type == STMT_SUB_DEF) &&
+        ast_name_bare(p->name, bare) && !find_proc(bare)) {
+        proc_hash_add(proc_alias_hash, bare, p->index);
+        proc_naliases++;
+    }
+}
+
+static void proc_hash_clear(void) {
+    proc_count = proc_naliases = 0;
+    if (!proc_hash_size) return;
+    memset(proc_hash, 0, proc_hash_size * sizeof *proc_hash);
+    memset(proc_alias_hash, 0, proc_hash_size * sizeof *proc_alias_hash);
+}
+
+/* twice the buckets, and every procedure in them again */
+static int proc_hash_grow(void) {
+    unsigned size = proc_hash_size ? 2 * proc_hash_size : 2 * PROC_CHUNK;
+    int *h = calloc(size, sizeof *h), *a = calloc(size, sizeof *a);
+    int n = proc_count;
+    if (!h || !a) { free(h); free(a); return 0; }
+    free(proc_hash);
+    free(proc_alias_hash);
+    proc_hash = h;
+    proc_alias_hash = a;
+    proc_hash_size = size;
+    proc_naliases = 0;
+    for (proc_count = 0; proc_count < n; ) {
+        proc_entry_t *p = PROC(proc_count);
+        proc_hash_add(proc_hash, p->name, p->index);
+        proc_count++;
+        proc_add_alias(p);
+    }
+    return 1;
+}
+
 /* A SUB, FUNCTION or DEF FN into the table (the first of a name is the
  * one found) */
 static error_t proc_register(const char *name, stmt_t *def) {
-    if (proc_count >= MAX_PROCS) return ERR_OUT_OF_MEMORY;
-    proc_entry_t *p = &proc_table[proc_count];
-    strncpy(p->name, name, 63);
-    p->name[63] = '\0';
-    p->def = def;
-    p->static_env = NULL;
-    p->code = NULL;
-    p->prepared = 0;
-    p->shared_names = p->static_names = NULL;
-    p->nshared = p->nstatic = 0;
-    p->compiled = NULL;
-    unsigned b = proc_bucket(p->name);
-    while (proc_hash[b]) b = (b + 1) & (PROC_HASH - 1);
-    proc_hash[b] = (unsigned char)(proc_count + 1);
-    {
-        char bare[64];
-        if ((def->type == STMT_FUNC_DEF || def->type == STMT_SUB_DEF) &&
-            ast_name_bare(p->name, bare) && !find_proc(bare)) {
-            b = proc_bucket(bare);
-            while (proc_alias_hash[b]) b = (b + 1) & (PROC_HASH - 1);
-            proc_alias_hash[b] = (unsigned char)(proc_count + 1);
-            proc_naliases++;
-        }
+    if (proc_count == proc_room) {
+        int k = proc_room / PROC_CHUNK;
+        proc_entry_t **c = realloc(proc_chunks, (size_t)(k + 1) * sizeof *c);
+        if (!c) return ERR_OUT_OF_MEMORY;
+        proc_chunks = c;
+        if (!(c[k] = calloc(PROC_CHUNK, sizeof **c))) return ERR_OUT_OF_MEMORY;
+        proc_room += PROC_CHUNK;
     }
+    if ((unsigned)proc_count >= proc_hash_size / 2 && !proc_hash_grow()) return ERR_OUT_OF_MEMORY;
+    proc_entry_t *p = PROC(proc_count);
+    memset(p, 0, sizeof *p);
+    strncpy(p->name, name, 63);
+    p->index = proc_count;
+    p->def = def;
+    proc_hash_add(proc_hash, p->name, p->index);
     proc_count++;
+    proc_add_alias(p);
     return ERR_NONE;
 }
 
@@ -641,7 +690,7 @@ static int proc_array_mode(const char *name, void *ctx) {
 static int static_astype(const stmt_t *def, const char *name) {
     for (const stmt_t *s = def->proc_def.body; s; s = s->next)
         if (s->type == STMT_STATIC)
-            for (int i = 0; i < s->shared.nvars && i < 16; i++)
+            for (int i = 0; i < s->shared.nvars; i++)
                 if (s->shared.astype[i] && strcmp(s->shared.varnames[i], name) == 0)
                     return s->shared.astype[i] - 1;
     return -1;
@@ -847,7 +896,7 @@ static error_t call_proc_values(proc_entry_t *proc, value_t *arg_vals, arg_ref_t
     }
 
     /* its arrays its own, but those it SHAREs or STATICs, or DIM SHARED */
-    err = array_scope_push((int)(proc - proc_table), proc_array_mode, proc);
+    err = array_scope_push(proc->index, proc_array_mode, proc);
     if (err != ERR_NONE) { refs_clear(refs, nargs); env_destroy(local); return err; }
     for (int i = 0; refs && i < nargs && err == ERR_NONE; i++)   /* array parameters: the callers' */
         if (refs[i].is_array) err = array_scope_alias(def->proc_def.params[i], refs[i].akey);
@@ -1095,15 +1144,8 @@ error_t eval_call_proc(const char *name, void **cache, value_t *args, value_t **
 static error_t eval_expr_impl(env_t *env, expr_t *e, value_t *out);
 
 error_t eval_expr(env_t *env, expr_t *e, value_t *out) {
-    /* (the stack is checked where calls begin, act_begin: expressions
-     * alone nest within the count's frames) */
-    if (++eval_depth > MAX_EVAL_DEPTH) {
-        eval_depth--;
-        return ERR_STACK_OVERFLOW;
-    }
-    error_t err = eval_expr_impl(env, e, out);
-    eval_depth--;
-    return err;
+    if (stack_exhausted()) return ERR_STACK_OVERFLOW;
+    return eval_expr_impl(env, e, out);
 }
 
 static inline __attribute__((always_inline)) error_t eval_variable_impl(env_t *env, const char *name, value_t *out) {
@@ -1428,9 +1470,8 @@ static error_t eval_expr_impl(env_t *env, expr_t *e, value_t *out) {
                 return array_elem_read(env, e, arr, out);
 
             /* 5. Built-in functions */
-            value_t args[8];
+            value_t args[16];           /* (the parser's most) */
             int nargs = e->call.nargs;
-            if (nargs > 8) return ERR_ARG_COUNT;
             for (int i = 0; i < nargs; i++) {
                 error_t err = eval_expr(env, e->call.args[i], &args[i]);
                 if (err != ERR_NONE) {
@@ -5411,7 +5452,7 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             }
             if (env != program_global_env) return ERR_ILLEGAL_FUNCTION_CALL;    /* (in a procedure) */
             env_zero(env);
-            for (int i = 0; i < proc_count; i++) env_zero(proc_table[i].static_env);
+            for (int i = 0; i < proc_count; i++) env_zero(PROC(i)->static_env);
             eval_clear();
             gosub_top = main_act ? main_act->gosub_base : 0;
             on_error_label_idx = -1;
@@ -5770,10 +5811,7 @@ static error_t scan_stmt_list(stmt_t *s) {
 }
 
 error_t act_begin(act_t *a, env_t *env, code_t *c, int is_main) {
-    if (++eval_depth > MAX_EVAL_DEPTH || stack_exhausted()) {
-        eval_depth--;
-        return ERR_STACK_OVERFLOW;
-    }
+    if (stack_exhausted()) return ERR_STACK_OVERFLOW;
     a->env = env;
     a->c = c;
     a->is_main = is_main;
@@ -5786,19 +5824,8 @@ error_t act_begin(act_t *a, env_t *env, code_t *c, int is_main) {
     return ERR_NONE;
 }
 
-/* a native procedure's activation (s32-sbc): the depth and the stack,
- * as act_begin counts them */
-error_t eval_enter(void) {
-    if (++eval_depth > MAX_EVAL_DEPTH || stack_exhausted()) {
-        eval_depth--;
-        return ERR_STACK_OVERFLOW;
-    }
-    return ERR_NONE;
-}
-
-void eval_leave(void) {
-    eval_depth--;
-}
+/* a compiled procedure's activation: the stack's room, as act_begin asks */
+error_t eval_enter(void) { return stack_exhausted() ? ERR_STACK_OVERFLOW : ERR_NONE; }
 
 /* none of these names is read as anything but its variable: not a
  * builtin's, not ERR or ERL (a native procedure keeps its variables in
@@ -5816,7 +5843,6 @@ void act_end(act_t *a) {
     if (gosub_top > a->gosub_base) gosub_top = a->gosub_base;
     free(a->fors);
     cur_code = a->saved_code;
-    eval_depth--;
 }
 
 /* one op; inlined into the executor's loop, called by compiled code */
@@ -5966,9 +5992,15 @@ error_t act_step(act_t *a, int *ppc) {
     return act_step_in(a, ppc, 0);      /* (a compiled program has looked for traps) */
 }
 
+static __attribute__((noinline)) error_t gosub_first(int return_pc) {
+    error_t err = gosub_push(return_pc);
+    if (err != ERR_NONE) on_error_label_idx = -1;   /* (QBasic traps no GOSUB that is out of stack) */
+    return err;
+}
+
 error_t act_gosub(act_t *a, int return_pc) {
     (void)a;
-    if (gosub_top >= MAX_GOSUB_DEPTH) return ERR_STACK_OVERFLOW;
+    if (gosub_top == gosub_room) return gosub_first(return_pc);
     gosub_stack[gosub_top++] = return_pc;
     return ERR_NONE;
 }
@@ -6065,8 +6097,7 @@ static int transfer(act_t *a, error_t err, int *ppc, error_t *result) {
         return 1;
     }
     if (err == ERR_GOSUB) {
-        if (gosub_top >= MAX_GOSUB_DEPTH) { *result = ERR_STACK_OVERFLOW; return 0; }
-        gosub_stack[gosub_top++] = pc + 1;
+        if ((*result = gosub_push(pc + 1)) != ERR_NONE) return 0;
         *ppc = goto_target;
         return 1;
     }
@@ -6387,6 +6418,8 @@ error_t eval_chain_run(void) {
 /* A program's state as it starts: the interpreter's, and compiled
  * code's (s32-bc's runtime calls it) */
 void eval_reset(void) {
+    char base;
+    stack_base = &base;
     error_at = 0;
     string_reserve();
     option_base = 0;
@@ -6419,7 +6452,6 @@ void eval_reset(void) {
         pc_reset();
     }
     eval_event_reset();
-    eval_depth = 0;
     on_error_label_idx = -1;
     on_error_active = 0;
     on_error_err_code = 0;
@@ -6445,10 +6477,7 @@ again:                                  /* (RUN: all of it again, the variables 
     error_t result = ERR_NONE;
 
     /* First pass: collect labels, proc definitions, and DATA values */
-    proc_count = 0;
-    memset(proc_hash, 0, sizeof proc_hash);
-    memset(proc_alias_hash, 0, sizeof proc_alias_hash);
-    proc_naliases = 0;
+    proc_hash_clear();
     label_count = 0;
 
     ndim_shared = 0;
@@ -6482,15 +6511,15 @@ cleanup:
     code_free(main_code);
     main_code = NULL;
     for (i = 0; i < proc_count; i++) {
-        code_free(proc_table[i].code);
-        proc_table[i].code = NULL;
-        free(proc_table[i].shared_names);
-        free(proc_table[i].static_names);
-        proc_table[i].shared_names = proc_table[i].static_names = NULL;
-        proc_table[i].prepared = 0;
-        if (proc_table[i].static_env) {
-            env_destroy(proc_table[i].static_env);
-            proc_table[i].static_env = NULL;
+        code_free(PROC(i)->code);
+        PROC(i)->code = NULL;
+        free(PROC(i)->shared_names);
+        free(PROC(i)->static_names);
+        PROC(i)->shared_names = PROC(i)->static_names = NULL;
+        PROC(i)->prepared = 0;
+        if (PROC(i)->static_env) {
+            env_destroy(PROC(i)->static_env);
+            PROC(i)->static_env = NULL;
         }
     }
     if (result == ERR_RUN) {

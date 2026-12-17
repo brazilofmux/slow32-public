@@ -47,6 +47,14 @@ else
         [ "$(basename "$o")" = main.s32o ] || OBJS+=("$o")
     done
 fi
-"$LD" --mmio 64K --stack-size 1M --heap-size "$HEAP" -o "$OUTX" \
+# (the program is one object, and a call reaches 1 MB)
+if ! "$LD" --mmio 64K --stack-size 16M --heap-size "$HEAP" -o "$OUTX" \
     "$RT/crt0.s32o" "$WORK/$BASE.s32o" "$BCRT" "${OBJS[@]}" \
-    "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a"
+    "$RT/libm.s32a" "$RT/libc_mmio.s32a" "$RT/libs32.s32a" 2>"$WORK/$BASE.ldlog"; then
+    if grep -q "JAL offset out of range" "$WORK/$BASE.ldlog"; then
+        echo "compile-bc.sh: $BASE: the program is too large to compile (sbasic runs it)" >&2
+    else
+        cat "$WORK/$BASE.ldlog" >&2
+    fi
+    exit 1
+fi

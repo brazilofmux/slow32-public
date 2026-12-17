@@ -1336,15 +1336,10 @@ static int builtin_str(const char *name, int n, expr_t **args, bv_t *r) {
     return 1;
 }
 
-static bv_t builtin_fn(expr_t *e, const char *name, int n, expr_t **args) {
-    bv_t a[3], r;
+/* a builtin of n values, 3 at most */
+static bv_t builtin_of(const char *name, int n, bv_t *a) {
+    bv_t r;
     int cb, ty;
-    if (builtin_str(name, n, args, &r)) return r;
-    if (n > 3 || strcmp(name, "TAB") == 0 || strcmp(name, "SPC") == 0) {   /* (TAB, SPC in a PRINT list: bc_print) */
-        bc_not_yet(e->line, n > 3 ? "a builtin of more than three arguments" : "TAB and SPC outside PRINT");
-        n = 0;
-    }
-    for (int i = 0; i < 3; i++) a[i] = i < n ? expr(args[i]) : zero();
     if (builtin_native(name, n, a, &r)) return r;
     ty = builtin_type(name, n, a);
     for (int i = 0; i < 3; i++) a[i] = dynv(a[i]);
@@ -1354,6 +1349,27 @@ static bv_t builtin_fn(expr_t *e, const char *name, int n, expr_t **args) {
     for (int i = 0; i < 3; i++) carg_bv(a[i]);
     r = bv_call("bcrt_fn", cb, 11);
     return ty == ST_DYN ? r : typed(r, ty);
+}
+
+static bv_t builtin_fn(expr_t *e, const char *name, int n, expr_t **args) {
+    bv_t a[3], r;
+    if (builtin_str(name, n, args, &r)) return r;
+    if (n > 3 && (strcmp(name, "MIN") == 0 || strcmp(name, "MAX") == 0)) {  /* (two at a time) */
+        r = expr(args[0]);
+        for (int i = 1; i < n; i++) {
+            a[0] = r;
+            a[1] = expr(args[i]);
+            a[2] = zero();
+            r = builtin_of(name, 2, a);
+        }
+        return r;
+    }
+    if (n > 3 || strcmp(name, "TAB") == 0 || strcmp(name, "SPC") == 0) {   /* (TAB, SPC in a PRINT list: bc_print) */
+        bc_not_yet(e->line, n > 3 ? "a builtin of more than three arguments" : "TAB and SPC outside PRINT");
+        n = 0;
+    }
+    for (int i = 0; i < 3; i++) a[i] = i < n ? expr(args[i]) : zero();
+    return builtin_of(name, n, a);
 }
 
 static bv_t bin_call(const char *name, int op, bv_t a, bv_t b) {
@@ -3797,11 +3813,15 @@ static void bc_mid_assign(stmt_t *s) {
 
 /* the WHILEs and DOs being lowered, innermost last: their kind and the
  * block after them */
-static struct { int kind, exit; } bc_loops[64];
-static int bc_nloops;
+static struct loop { int kind, exit; } *bc_loops;
+static int bc_nloops, bc_caploops;
 
 static void loop_push(int kind, int blk) {
-    if (bc_nloops == 64) { fprintf(stderr, "s32-bc: loops nested past 64\n"); exit(1); }
+    if (bc_nloops == bc_caploops) {
+        bc_caploops = bc_caploops ? bc_caploops * 2 : 16;
+        bc_loops = realloc(bc_loops, (size_t)bc_caploops * sizeof *bc_loops);
+        if (!bc_loops) { fprintf(stderr, "s32-bc: out of memory\n"); exit(1); }
+    }
     bc_loops[bc_nloops].kind = kind;
     bc_loops[bc_nloops++].exit = blk;
 }
@@ -5118,7 +5138,7 @@ static int static_type(const stmt_t *def, const stmt_t *s, int i, int *rt) {
         return VAL_RECORD;
     }
     if (d.dim) return decl_type(d.dim);
-    return i < 16 && s->shared.astype[i] ? s->shared.astype[i] - 1 : name_type(d.name);
+    return s->shared.astype[i] ? s->shared.astype[i] - 1 : name_type(d.name);
 }
 
 /* name is a CONST of procedure def's own: not the main program's of that name */

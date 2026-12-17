@@ -353,6 +353,6 @@ RESUME NEXT
  5 
 ```
 
-Calls have 1 MB of stack.  A procedure that calls itself without end is
+Calls have 16 MB of stack.  A procedure that calls itself without end is
 stopped by the error "Out of stack space", which QBasic does not let a
 program handle inside a procedure, nor does SLOW BASIC.

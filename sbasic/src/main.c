@@ -14,7 +14,6 @@
 #include <stdlib.h>
 #include <ctype.h>
 
-#define MAX_LINE_LEN 4096   /* a typed line (the stdin stream) */
 
 /* Global environment */
 static env_t *global_env = NULL;
@@ -168,19 +167,26 @@ static void cmd_delete(const char *arg) {
 
 /* --- Input reading --- */
 
-static int read_line(char *buf, int bufsize) {
-    int pos = 0;
+static char *line_buf = NULL;       /* a line of any length (the stdin stream) */
+static size_t line_room = 0;
+
+static char *read_line(void) {
+    size_t pos = 0;
     int ch;
-    while ((ch = getchar()) != EOF) {
-        if (ch == '\n') break;
-        if (ch == '\r') continue;
-        if (pos < bufsize - 1)
-            buf[pos++] = (char)ch;
+    for (;;) {
+        if (pos == line_room) {
+            size_t room = line_room ? 2 * line_room : 256;
+            char *p = realloc(line_buf, room);
+            if (!p) memory_gone();
+            line_buf = p;
+            line_room = room;
+        }
+        ch = getchar();
+        if (ch == EOF || ch == '\n') break;
+        if (ch != '\r') line_buf[pos++] = (char)ch;
     }
-    buf[pos] = '\0';
-    if (ch == EOF && pos == 0)
-        return -1; /* EOF */
-    return pos;
+    line_buf[pos] = '\0';
+    return ch == EOF && pos == 0 ? NULL : line_buf;
 }
 
 /* Skip leading whitespace and return pointer to first non-space */
@@ -238,8 +244,8 @@ static void exec_direct(const char *line) {
 
 static int load_and_run_stdin(void) {
     /* Read all of stdin into program */
-    char line[MAX_LINE_LEN];
-    while (read_line(line, sizeof(line)) >= 0) {
+    char *line;
+    while ((line = read_line())) {
         const char *trimmed = skip_ws(line);
 
         /* Check for REPL commands in stream */

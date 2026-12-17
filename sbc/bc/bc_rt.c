@@ -143,11 +143,9 @@ void bcrt_run(void (*body)(int)) {
             bcrt_running = 0;
             return;
         }
-        /* (the procedures it was in are left: their array scopes and
-         * their depth) */
+        /* (the procedures it was in are left, and their array scopes) */
         while (bcrt_nactive > 0) {
             array_scope_pop();
-            eval_leave();
             bcrt_nactive--;
         }
         if (bcrt_ngbase) {              /* (and their GOSUBs) */
@@ -295,7 +293,6 @@ void bcrt_rerun(int op) {
     fileio_close_all();
     while (bcrt_nactive > 0) {          /* (the procedures it was in) */
         array_scope_pop();
-        eval_leave();
         bcrt_nactive--;
     }
     bcrt_ngosub = 0;
@@ -528,20 +525,19 @@ void bcrt_enter(int proc) {
     if (bcrt_ngbase == bcrt_capgbase) {
         bcrt_capgbase = bcrt_capgbase ? bcrt_capgbase * 2 : 64;
         bcrt_gbase = realloc(bcrt_gbase, (size_t)bcrt_capgbase * sizeof(int));
-        if (!bcrt_gbase) bcrt_fail(ERR_OUT_OF_MEMORY);
+        if (!bcrt_gbase) bcrt_fail(ERR_STACK_OVERFLOW);     /* (calls within calls past memory) */
     }
     bcrt_gbase[bcrt_ngbase++] = bcrt_ngosub;
     e = eval_enter();
     if (e != ERR_NONE) bcrt_fail(e);
     e = array_scope_push(proc, NULL, NULL);
-    if (e != ERR_NONE) { eval_leave(); bcrt_fail(e); }
+    if (e != ERR_NONE) bcrt_fail(e);
     bcrt_nactive++;
 }
 
 void bcrt_leave(void) {
     if (bcrt_ngbase) bcrt_ngosub = bcrt_gbase[--bcrt_ngbase];
     array_scope_pop();          /* (its own arrays erased) */
-    eval_leave();
     bcrt_nactive--;
 }
 
@@ -1308,14 +1304,24 @@ pair_t bcrt_fn(const char *name, int n, int alo, int ahi, int at, int blo, int b
 /* GOSUB and RETURN: the return points are the compiled program's own,
  * numbered; the stack is the interpreter's depth (MAX_GOSUB_DEPTH) and
  * errors */
-#define BCRT_GOSUB_DEPTH 256
-static int bcrt_gosubs[BCRT_GOSUB_DEPTH];
+#define BCRT_GOSUB_DEPTH 16384
+static int *bcrt_gosubs;                /* (grows to BCRT_GOSUB_DEPTH) */
+static int bcrt_gosub_room;
 /* the return point of a trap's handler: none, so the body returns */
 #define BCRT_EVENT_RETURN (-1)
 
 
 void bcrt_gosub(int k) {
-    if (bcrt_ngosub >= BCRT_GOSUB_DEPTH) bcrt_fail(ERR_STACK_OVERFLOW);
+    if (bcrt_ngosub == bcrt_gosub_room) {
+        int room = bcrt_gosub_room ? 2 * bcrt_gosub_room : 64;
+        int *p = bcrt_gosub_room < BCRT_GOSUB_DEPTH ? realloc(bcrt_gosubs, (size_t)room * sizeof *p) : NULL;
+        if (!p) {
+            trap_handler = -1;          /* (QBasic traps no GOSUB that is out of stack) */
+            bcrt_fail(ERR_STACK_OVERFLOW);
+        }
+        bcrt_gosubs = p;
+        bcrt_gosub_room = room;
+    }
     bcrt_gosubs[bcrt_ngosub++] = k;
 }
 
@@ -1391,7 +1397,6 @@ static void event_run(int trap, int op) {
     if (setjmp(bcrt_jb) != 0) {         /* (an error trapped: the procedures since left) */
         while (bcrt_nactive > nactive) {
             array_scope_pop();
-            eval_leave();
             bcrt_nactive--;
         }
         if (bcrt_ngbase > ngbase) {

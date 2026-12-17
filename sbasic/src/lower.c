@@ -3,21 +3,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_LOOP_DEPTH 64
-
 typedef struct {
     code_t *c;
     error_t err;
-    struct {
-        exit_type_t kind;   /* EXIT_FOR, EXIT_WHILE or EXIT_DO */
+    struct loop {
+        exit_type_t kind;   /* EXIT_WHILE or EXIT_DO */
         int *exits;         /* OP_JUMPs to patch to the loop's end */
         int nexits, cap;
-    } loops[MAX_LOOP_DEPTH];
-    int depth;
+    } *loops;
+    int depth, caploops;
     int basic_line;     /* the last line number passed */
-    int fors[MAX_LOOP_DEPTH];   /* the FORs open in the text (op indices) */
-    int in[MAX_LOOP_DEPTH];     /* the block each is in */
-    int nfors;
+    int *fors;                  /* the FORs open in the text (op indices) */
+    int *in;                    /* the block each is in */
+    int nfors, capfors;
     int block, nblocks;         /* the statement list being lowered */
 } lower_t;
 
@@ -78,13 +76,20 @@ static void add_label(lower_t *L, const char *name) {
     c->nlabels++;
 }
 
-static void loop_open(lower_t *L, exit_type_t kind) {
-    if (L->depth >= MAX_LOOP_DEPTH) { L->err = ERR_STACK_OVERFLOW; return; }
+static int loop_open(lower_t *L, exit_type_t kind) {
+    if (L->depth == L->caploops) {
+        int cap = L->caploops ? L->caploops * 2 : 16;
+        struct loop *l = realloc(L->loops, (size_t)cap * sizeof *l);
+        if (!l) { L->err = ERR_OUT_OF_MEMORY; return 0; }
+        L->loops = l;
+        L->caploops = cap;
+    }
     L->loops[L->depth].kind = kind;
     L->loops[L->depth].exits = NULL;
     L->loops[L->depth].nexits = 0;
     L->loops[L->depth].cap = 0;
     L->depth++;
+    return 1;
 }
 
 /* the innermost loop's EXITs go to the next op */
@@ -181,7 +186,15 @@ static void lower_stmt(lower_t *L, stmt_t *s) {
              * is settled when it runs (run_code). */
             j = emit(L, OP_FOR, s, s->line);
             c->ops[j].slot = c->nfor++;
-            if (L->nfors >= MAX_LOOP_DEPTH) { L->err = ERR_STACK_OVERFLOW; return; }
+            if (L->nfors == L->capfors) {
+                int cap = L->capfors ? L->capfors * 2 : 16;
+                int *f = realloc(L->fors, (size_t)cap * sizeof *f), *b;
+                if (f) L->fors = f;
+                b = realloc(L->in, (size_t)cap * sizeof *b);
+                if (b) L->in = b;
+                if (!f || !b) { L->err = ERR_OUT_OF_MEMORY; return; }
+                L->capfors = cap;
+            }
             L->in[L->nfors] = L->block;
             L->fors[L->nfors++] = j;
             return;
@@ -218,7 +231,7 @@ static void lower_stmt(lower_t *L, stmt_t *s) {
             top = c->nops;
             j = emit(L, OP_JFALSE, s, s->line);
             c->ops[j].cond = s->while_stmt.condition;
-            loop_open(L, EXIT_WHILE);
+            if (!loop_open(L, EXIT_WHILE)) return;
             lower_list(L, s->while_stmt.body);
             n = emit(L, OP_JUMP, s, s->line);
             c->ops[n].target = top;
@@ -234,7 +247,7 @@ static void lower_stmt(lower_t *L, stmt_t *s) {
                 c->ops[j].cond = s->do_loop.pre_cond;
                 c->ops[j].invert = s->do_loop.pre_until;
             }
-            loop_open(L, EXIT_DO);
+            if (!loop_open(L, EXIT_DO)) return;
             lower_list(L, s->do_loop.body);
             if (s->do_loop.post_cond) {
                 /* back to the top while it holds */
@@ -320,6 +333,9 @@ static code_t *lower(stmt_t *s, int just_one, error_t *err) {
         if (!found) L.err = ERR_FOR_WITHOUT_NEXT;
     }
     if (L.nfors) L.c->loose = 1;
+    free(L.loops);
+    free(L.fors);
+    free(L.in);
     match_exits(L.c);
     *err = L.err;
     if (L.err != ERR_NONE) { code_free(L.c); return NULL; }
