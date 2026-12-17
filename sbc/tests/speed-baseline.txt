@@ -1,5 +1,5 @@
 # compare-speed.py --record: instructions over the games both compilers take
 programs 92
-interpreter 449044633
-s32-sbc 162532895
-s32-bc 59273605
+interpreter 448268502
+s32-sbc 161534419
+s32-bc 59140667

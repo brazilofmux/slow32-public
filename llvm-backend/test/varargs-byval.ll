@@ -13,11 +13,10 @@ declare i32 @v(i32, ...)
 declare void @f(i32, ptr byval(%struct.T) align 4, i32)
 
 ; CHECK-LABEL: caller:
-; CHECK: addi [[COPY:r[0-9]+]], sp, 4
-; CHECK: jal r31, memcpy
+; CHECK-COUNT-3: stw sp+{{4|8|12}}, r
 ; CHECK-DAG: addi r3, r0, 1
 ; CHECK-DAG: addi r5, r0, 42
-; CHECK-DAG: add r4, [[COPY]], r0
+; CHECK-DAG: addi r4, sp, 4
 ; CHECK: jal r31, v
 define i32 @caller(ptr %p) {
   %r = call i32 (i32, ...) @v(i32 1, ptr byval(%struct.T) align 4 %p, i32 42)
@@ -25,8 +24,10 @@ define i32 @caller(ptr %p) {
 }
 
 ; CHECK-LABEL: fixed:
-; CHECK: jal r31, memcpy
-; CHECK: stw sp+0, [[COPY2:r[0-9]+]]
+; CHECK-COUNT-3: stw sp+{{4|8|12}}, r
+; CHECK: addi sp, sp, -12
+; CHECK: addi [[COPY2:r[0-9]+]], sp, 16
+; CHECK: stw sp+0, [[COPY2]]
 ; CHECK-DAG: addi r3, r0, 1
 ; CHECK-DAG: addi r4, r0, 42
 ; CHECK: jal r31, f

@@ -1882,10 +1882,10 @@ EVT SLOW32TargetLowering::getOptimalMemOpType(
   if (getTargetMachine().getOptLevel() == CodeGenOptLevel::None)
     return MVT::i8;
   
-  // Keep the lowering conservative when the destination alignment is not
-  // fixed. SelectionDAG sets DstAlignCanChange for stack slots and similar
-  // cases, and calling getDstAlign() in that scenario trips an assertion.
-  unsigned DstAlign = Op.isFixedDstAlign() ? Op.getDstAlign().value() : 1;
+  // A destination whose alignment is not fixed is a local of the function's
+  // own, which SelectionDAG aligns for the type named here: a word, then
+  // (getDstAlign may not be asked).
+  unsigned DstAlign = Op.isFixedDstAlign() ? Op.getDstAlign().value() : 4;
   unsigned MinAlign = DstAlign;
 
   // For memcpy, also consider the source alignment.
