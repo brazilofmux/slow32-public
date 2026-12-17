@@ -230,5 +230,5 @@ gfortran prints 10.0.
 
 **`A` editing with a width greater than the item's length** takes the
 field's rightmost characters, and a record that is too short counts as
-followed followed by blanks.  So `A6` reads a record of `ab` into a
+followed by blanks.  So `A6` reads a record of `ab` into a
 `CHARACTER(4)` as four blanks.  gfortran gives `ab`.
