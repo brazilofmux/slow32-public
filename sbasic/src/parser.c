@@ -1426,7 +1426,9 @@ static stmt_t *parse_while(parser_t *p) {
     lexer_skip(&p->lex);
     expr_t *cond = parse_expr(p);
     if (!cond) return NULL;
+    p->in_while++;
     stmt_t *body = parse_block(p, BLK_WEND);
+    p->in_while--;
     if (!lexer_check(&p->lex, TOK_WEND)) {
         if (p->error == ERR_NONE) { parser_error(p, ERR_WHILE_WITHOUT_WEND); p->error_line = line; }
         expr_free(cond); stmt_free(body); return NULL;
@@ -1454,7 +1456,9 @@ static stmt_t *parse_do(parser_t *p) {
         if (!pre_cond) return NULL;
     }
 
+    p->in_do++;
     stmt_t *body = parse_block(p, BLK_LOOP);
+    p->in_do--;
 
     if (!lexer_check(&p->lex, TOK_LOOP)) {
         if (p->error == ERR_NONE) { parser_error(p, ERR_DO_WITHOUT_LOOP); p->error_line = line; }
@@ -1593,6 +1597,7 @@ static stmt_t *parse_exit(parser_t *p) {
     lexer_skip(&p->lex); /* consume EXIT */
 
     exit_type_t what;
+    const char *outside = NULL;
     if (lexer_check(&p->lex, TOK_FOR))           { what = EXIT_FOR; lexer_skip(&p->lex); }
     else if (lexer_check(&p->lex, TOK_WHILE))    {
         what = EXIT_WHILE;
@@ -1614,7 +1619,10 @@ static stmt_t *parse_exit(parser_t *p) {
     if (what == EXIT_SUB || what == EXIT_FUNCTION) {    /* (QBasic: any of the three leaves what it is in) */
         if (p->in_def_fn || p->in_proc == 2) what = EXIT_FUNCTION;
         else if (p->in_proc == 1) what = EXIT_SUB;
-    }
+        else outside = "EXIT SUB outside a SUB or FUNCTION";
+    } else if (what == EXIT_DO && !p->in_do) outside = "EXIT DO outside a DO";
+    else if (what == EXIT_WHILE && !p->in_while) outside = "EXIT WHILE outside a WHILE";
+    if (outside) { parser_error_detail(p, ERR_SYNTAX, outside); p->error_line = line; return NULL; }
     return stmt_exit(what, line);
 }
 
@@ -3533,8 +3541,8 @@ static stmt_t *parse_option(parser_t *p, int line) {
     }
     if (strcmp(lexer_peek(&p->lex)->text, "EXPLICIT") == 0) {
         lexer_skip(&p->lex);
-        stmt_t *s = stmt_alloc(STMT_OPTION_EXPLICIT, line);
-        return s;
+        p->explicit_names = 1;
+        return stmt_alloc(STMT_OPTION_EXPLICIT, line);
     }
     parser_error(p, ERR_SYNTAX);
     return NULL;
@@ -4426,14 +4434,22 @@ void parser_init(parser_t *p, const char *src, int start_line) {
     p->array_word = 0;
     p->consts = NULL;
     p->nconsts = p->capconsts = 0;
-    p->blocks = p->in_def_fn = p->in_proc = p->unended = p->wide_calls = 0;
+    p->blocks = p->in_def_fn = p->in_proc = p->unended = p->wide_calls = p->explicit_names = p->in_do = p->in_while = 0;
 }
 
 /* --- SUB ... STATIC: every variable of its own kept, as a STATIC list
  * of them at its start says (the program read, its procedures known); and a
  * DEF FN's names the main program's, as a SHARED list says --- */
 
-typedef struct { const stmt_t *prog, *def; stmt_t *list; } statics_t;
+/* (add is told each name used as a variable or an array; line is the
+ * statement's, s; whole: a() alone is told too) */
+typedef struct statics {
+    const stmt_t *prog, *def, *s;
+    stmt_t *list;
+    void (*add)(struct statics *st, const char *name, int array);
+    int whole;
+    const expr_t *bare;         /* LBOUND's array, its name alone (an EXPR_VARIABLE) */
+} statics_t;
 
 static int is_proc_name(const stmt_t *prog, const char *name) {
     char bare[64];
@@ -4445,14 +4461,19 @@ static int is_proc_name(const stmt_t *prog, const char *name) {
     return 0;
 }
 
+/* name, no array's, is a function's or the language's own */
+static int no_variable(const stmt_t *prog, const char *name) {
+    return builtin_bare(name) || strncmp(name, "FN", 2) == 0 || is_proc_name(prog, name) ||
+           strcmp(name, "ERR") == 0 || strcmp(name, "ERL") == 0;
+}
+
 /* name (NAME() for an array) to the procedure's STATIC list, unless it is
  * not one of its own variables */
 static void statics_add(statics_t *st, const char *name, int array) {
     const stmt_t *def = st->def;
     char bare[64], a[68];
     if (!array) {
-        if (builtin_bare(name) || strncmp(name, "FN", 2) == 0 || is_proc_name(st->prog, name) ||
-            strcmp(name, "ERR") == 0 || strcmp(name, "ERL") == 0) return;
+        if (no_variable(st->prog, name)) return;
         if (ast_name_bare(def->proc_def.name, bare) && strcmp(bare, name) == 0) return;
     }
     if (strcmp(def->proc_def.name, name) == 0) return;
@@ -4482,50 +4503,53 @@ static void statics_add(statics_t *st, const char *name, int array) {
 }
 
 static void statics_expr(expr_t *e, void *ctx) {
-    if (e->type == EXPR_VARIABLE) statics_add(ctx, e->var.name, 0);
-    if (e->type == EXPR_FIELD_ACCESS && !e->field.elem) statics_add(ctx, e->field.var_name, 0);
-    if (e->type == EXPR_CALL && (e->call.nargs || ((statics_t *)ctx)->def->proc_def.is_def_fn)) {
+    statics_t *st = ctx;
+    if (e->type == EXPR_VARIABLE && e != st->bare) st->add(st, e->var.name, 0);
+    if (e->type == EXPR_FIELD_ACCESS && !e->field.elem) st->add(st, e->field.var_name, 0);
+    if (e->type == EXPR_CALL && (e->call.nargs || st->whole)) {
         const char *name = e->call.name;        /* (an array used: DIMmed or not) */
         if (strcmp(name, "LBOUND") == 0 || strcmp(name, "UBOUND") == 0 || strcmp(name, "JOIN$") == 0) {
-            if (e->call.nargs > 0 && e->call.args[0]->type == EXPR_VARIABLE)
-                statics_add(ctx, e->call.args[0]->var.name, 1);
-        } else if (strncmp(name, "FN", 2) != 0 && !builtin_exists(name) &&
-                   !is_proc_name(((statics_t *)ctx)->prog, name))
-            statics_add(ctx, name, 1);
+            if (e->call.nargs > 0 && e->call.args[0]->type == EXPR_VARIABLE) {
+                st->bare = e->call.args[0];
+                st->add(st, st->bare->var.name, 1);
+            }
+        } else if (strncmp(name, "FN", 2) != 0 && !builtin_exists(name) && !is_proc_name(st->prog, name))
+            st->add(st, name, 1);
     }
 }
 static void statics_top(expr_t *e, void *ctx) { expr_walk(e, statics_expr, ctx); }
 
 static void statics_walk(statics_t *st, stmt_t *s) {
     for (; s; s = s->next) {
+        st->s = s;
         stmt_exprs(s, statics_top, st);
         switch (s->type) {
-            case STMT_ASSIGN: statics_add(st, s->assign.name, 0); break;
-            case STMT_FOR: statics_add(st, s->for_stmt.var_name, 0); statics_walk(st, s->for_stmt.body); break;
+            case STMT_ASSIGN: st->add(st, s->assign.name, 0); break;
+            case STMT_FOR: st->add(st, s->for_stmt.var_name, 0); statics_walk(st, s->for_stmt.body); break;
             case STMT_INPUT: case STMT_LINE_INPUT_CONSOLE:
                 for (int i = 0; i < s->input.nvars; i++)
-                    if (!s->input.targets[i]) statics_add(st, s->input.varnames[i], 0);
+                    if (!s->input.targets[i]) st->add(st, s->input.varnames[i], 0);
                 break;
             case STMT_READ:
                 for (int i = 0; i < s->read_stmt.nvars; i++)
-                    if (!s->read_stmt.targets[i]) statics_add(st, s->read_stmt.varnames[i], 0);
+                    if (!s->read_stmt.targets[i]) st->add(st, s->read_stmt.varnames[i], 0);
                 break;
             case STMT_INPUT_FILE: case STMT_LINE_INPUT:
                 for (int i = 0; i < s->input_file.nvars; i++)
-                    if (!s->input_file.targets[i]) statics_add(st, s->input_file.varnames[i], 0);
+                    if (!s->input_file.targets[i]) st->add(st, s->input_file.varnames[i], 0);
                 break;
-            case STMT_DIM_SCALAR: statics_add(st, s->dim_scalar.name, 0); break;
-            case STMT_DIM: if (!s->dim_stmt.shared) statics_add(st, s->dim_stmt.name, 1); break;
-            case STMT_ARRAY_ASSIGN: statics_add(st, s->array_assign.name, 1); break;
+            case STMT_DIM_SCALAR: st->add(st, s->dim_scalar.name, 0); break;
+            case STMT_DIM: if (!s->dim_stmt.shared) st->add(st, s->dim_stmt.name, 1); break;
+            case STMT_ARRAY_ASSIGN: st->add(st, s->array_assign.name, 1); break;
             case STMT_ERASE:
-                for (int i = 0; i < s->erase_stmt.nnames; i++) statics_add(st, s->erase_stmt.names[i], 1);
+                for (int i = 0; i < s->erase_stmt.nnames; i++) st->add(st, s->erase_stmt.names[i], 1);
                 break;
-            case STMT_SPLIT: statics_add(st, s->split.array_name, 1); break;
-            case STMT_FIELD_ASSIGN: if (!s->field_assign.elem) statics_add(st, s->field_assign.var_name, 0); break;
-            case STMT_MID_ASSIGN: if (!s->mid_assign.target) statics_add(st, s->mid_assign.var_name, 0); break;
-            case STMT_LSET: case STMT_RSET: case STMT_FIELD: if (!s->lrset.target) statics_add(st, s->lrset.varname, 0); break;
+            case STMT_SPLIT: st->add(st, s->split.array_name, 1); break;
+            case STMT_FIELD_ASSIGN: if (!s->field_assign.elem) st->add(st, s->field_assign.var_name, 0); break;
+            case STMT_MID_ASSIGN: if (!s->mid_assign.target) st->add(st, s->mid_assign.var_name, 0); break;
+            case STMT_LSET: case STMT_RSET: case STMT_FIELD: if (!s->lrset.target) st->add(st, s->lrset.varname, 0); break;
             case STMT_GET: case STMT_PUT:
-                if (!s->get_put_stmt.target && s->get_put_stmt.varname[0]) statics_add(st, s->get_put_stmt.varname, 0);
+                if (!s->get_put_stmt.target && s->get_put_stmt.varname[0]) st->add(st, s->get_put_stmt.varname, 0);
                 break;
             case STMT_IF: statics_walk(st, s->if_stmt.then_body); statics_walk(st, s->if_stmt.else_body); break;
             case STMT_WHILE: statics_walk(st, s->while_stmt.body); break;
@@ -4536,6 +4560,119 @@ static void statics_walk(statics_t *st, stmt_t *s) {
             default: break;
         }
     }
+}
+
+/* --- OPTION EXPLICIT: every variable and array declared, somewhere in its
+ * own program or procedure, or SHARED with it; the first that is not is
+ * the program's error, before it runs --- */
+
+typedef struct { char (*v)[68]; int n, cap; } nameset_t;
+
+typedef struct {
+    statics_t st;               /* (first: the walk's) */
+    parser_t *p;
+    nameset_t main, own;        /* declared in the main program, and here */
+    int shared;                 /* the first of main's that procedures have too */
+} explicit_t;
+
+static void name_put(nameset_t *d, const char *name, int array) {
+    if (d->n == d->cap) {
+        int cap = d->cap ? d->cap * 2 : 64;
+        void *v = realloc(d->v, (size_t)cap * sizeof *d->v);
+        if (!v) { fprintf(stderr, "sbasic: out of memory\n"); exit(1); }
+        d->v = v;
+        d->cap = cap;
+    }
+    snprintf(d->v[d->n++], sizeof *d->v, array ? "%s()" : "%s", name);
+}
+
+static int name_in(const nameset_t *d, int from, const char *name) {
+    for (int i = from; i < d->n; i++)
+        if (strcmp(d->v[i], name) == 0) return 1;
+    return 0;
+}
+
+/* the names a statement declares; those of the main program that its
+ * procedures have too (shared), or the others */
+typedef struct { nameset_t *to; int shared; } declare_t;
+
+static void declare_stmt(stmt_t *s, void *ctx) {
+    declare_t *d = ctx;
+    switch (s->type) {
+        case STMT_DIM: if (s->dim_stmt.shared == d->shared) name_put(d->to, s->dim_stmt.name, 1); break;
+        case STMT_DIM_SCALAR: if (s->dim_scalar.shared == d->shared) name_put(d->to, s->dim_scalar.name, 0); break;
+        case STMT_DIM_AS_TYPE: if (s->dim_as_type.shared == d->shared) name_put(d->to, s->dim_as_type.name, 0); break;
+        case STMT_CONST: if (d->shared) name_put(d->to, s->const_stmt.name, 0); break;
+        case STMT_SHARED: case STMT_STATIC:     /* (the main program's: COMMON SHARED) */
+            for (int i = 0; d->shared && i < s->shared.nvars; i++) name_put(d->to, s->shared.varnames[i], 0);
+            break;
+        case STMT_COMMON:
+            for (int i = 0; !d->shared && i < s->common.n; i++)
+                name_put(d->to, s->common.names[i], s->common.is_array[i]);
+            break;
+        case STMT_SPLIT: if (!d->shared) name_put(d->to, s->split.array_name, 1); break;
+        default: break;
+    }
+}
+
+static void explicit_fail(explicit_t *x, const char *name) {
+    if (x->p->error != ERR_NONE) return;
+    parser_error_detail(x->p, ERR_UNDEFINED_VAR, name);
+    x->p->error_line = x->st.s->line;
+}
+
+static void explicit_add(statics_t *st, const char *name, int array) {
+    explicit_t *x = (explicit_t *)st;
+    const stmt_t *def = st->def, *s = st->s;
+    char a[68], bare[64];
+    if (!array && no_variable(st->prog, name)) return;
+    if (def && !array && (strcmp(def->proc_def.name, name) == 0 ||
+                          (ast_name_bare(def->proc_def.name, bare) && strcmp(bare, name) == 0))) return;
+    for (int i = 0; s->type == STMT_DEF_FN && i < s->def_fn.nparams; i++)
+        if (!array && strcmp(s->def_fn.params[i], name) == 0) return;
+    for (int i = 0; def && i < def->proc_def.nparams; i++)
+        if ((int)(def->proc_def.param_arrays >> i & 1) == array && strcmp(def->proc_def.params[i], name) == 0) return;
+    snprintf(a, sizeof a, array ? "%s()" : "%s", name);
+    if (name_in(&x->own, 0, a) ||
+        name_in(&x->main, def && !def->proc_def.is_def_fn ? x->shared : 0, a)) return;
+    explicit_fail(x, a);
+}
+
+/* a SHARED list's names are the main program's, declared there */
+static void explicit_shared(stmt_t *s, void *ctx) {
+    explicit_t *x = ctx;
+    if (s->type != STMT_SHARED) return;
+    x->st.s = s;
+    for (int i = 0; i < s->shared.nvars; i++)
+        if (!name_in(&x->main, 0, s->shared.varnames[i])) explicit_fail(x, s->shared.varnames[i]);
+}
+
+static void explicit_check(parser_t *p, stmt_t *prog) {
+    explicit_t x;
+    declare_t d = { &x.main, 0 };
+    memset(&x, 0, sizeof x);
+    x.st.prog = prog;
+    x.st.add = explicit_add;
+    x.st.whole = 1;
+    x.p = p;
+    stmts_walk(prog, declare_stmt, &d);
+    for (stmt_t *s = prog; s; s = s->next)      /* (a DEF FN's are the main program's) */
+        if (s->type == STMT_FUNC_DEF && s->proc_def.is_def_fn) stmts_walk(s->proc_def.body, declare_stmt, &d);
+    x.shared = x.main.n;
+    d.shared = 1;
+    stmts_walk(prog, declare_stmt, &d);
+    statics_walk(&x.st, prog);
+    for (stmt_t *s = prog; s && p->error == ERR_NONE; s = s->next) {
+        if (s->type != STMT_SUB_DEF && s->type != STMT_FUNC_DEF) continue;
+        x.st.def = s;
+        x.own.n = 0;
+        d.to = &x.own;
+        for (d.shared = 0; d.shared < 2; d.shared++) stmts_walk(s->proc_def.body, declare_stmt, &d);
+        if (!s->proc_def.is_def_fn) stmts_walk(s->proc_def.body, explicit_shared, &x);
+        statics_walk(&x.st, s->proc_def.body);
+    }
+    free(x.main.v);
+    free(x.own.v);
 }
 
 /* fn on every expression of a list of statements, those in its blocks too */
@@ -4814,7 +4951,7 @@ static void static_procs(stmt_t **progp) {
     for (stmt_t *s = prog; s; s = s->next) {
         if ((s->type != STMT_SUB_DEF && s->type != STMT_FUNC_DEF) ||
             !(s->proc_def.is_static || s->proc_def.is_def_fn)) continue;
-        statics_t st = { prog, s, NULL };
+        statics_t st = { prog, s, NULL, NULL, statics_add, s->proc_def.is_def_fn, NULL };
         statics_walk(&st, s->proc_def.body);
         if (st.list) {
             stmt_t *l = st.list;
@@ -4881,6 +5018,8 @@ stmt_t *parser_parse(parser_t *p) {
         stmt_append(&head, &tail, s);
     }
     if (lexer_error(p)) { stmt_free(head); return NULL; }
+    if (p->explicit_names) explicit_check(p, head);
+    if (p->error != ERR_NONE) { stmt_free(head); return NULL; }
     const_hoist(&head);
     static_procs(&head);
     if (p->wide_calls) wide_check(p, head);

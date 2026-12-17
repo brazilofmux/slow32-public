@@ -1604,7 +1604,7 @@ static void emit_preamble(FILE *out, const op_t *op, int k) {
 static void emit_generic_assign(FILE *out, const stmt_t *s, int k) {
     char path[1024];
     {
-            /* the checks (CONST, OPTION EXPLICIT) before the value, as
+            /* the check (a CONST) before the value, as
              * the executor; a variable that passed them once (and is
              * kept) passes them for good -- but V[] is the reads' cache
              * too, and a CONST read is cached: a name some CONST defines

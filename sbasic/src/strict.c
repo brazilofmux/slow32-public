@@ -552,6 +552,10 @@ static void walk_list(check_t *c, stmt_t *s) {
             }
             break;
         }
+        case STMT_EXIT:                 /* (the other EXITs are held to it as they are read) */
+            if (s->exit_stmt.what == EXIT_FOR && c->nst == 0)
+                finding(c, s->line, "exit-outside", "EXIT FOR outside a FOR");
+            break;
         case STMT_GOTO:
             push(&c->u->jumps, s->goto_stmt.label, seq, s->line, 1);
             break;

@@ -430,8 +430,16 @@ Beyond QBasic, kept on purpose:
   program that stores into `MAX(i)`, declares or passes the array, or
   has a `SUB` or `FUNCTION` of the name, has no function `MAX`.
   `TRACE` and `SPLIT` are names except where their statements stand.
+  `MIN` and `MAX` take two arguments or more.  `ROUND(x, n)` takes a half
+  up (-2.5 is -2); a negative n rounds to tens, hundreds.  `BIN$` gives
+  as many bits as `HEX$` (16 of an INTEGER).  Out of a function's range
+  is error 5; `JOIN$` of an array never made is error 9.
 - Statements: `SPLIT s$, delim$, array$()`, `TRACE ON/OFF` (statement
-  line numbers), `OPTION EXPLICIT`, `$INCLUDE`.
+  line numbers), `EXIT WHILE`, `$INCLUDE`.
+- `OPTION EXPLICIT`, anywhere, has the whole program's variables and
+  arrays declared, each in its own program or procedure (`DIM`, `REDIM`,
+  `COMMON`, `CONST`, `STATIC`, `SHARED`, a parameter, `SPLIT`'s array).
+  One that is not is `Undefined variable`, told before the program runs.
 - `&` between expressions concatenates them as strings.
 
 ## Graphics

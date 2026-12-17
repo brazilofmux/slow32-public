@@ -115,8 +115,6 @@ int trace_enabled = 0;
 
 /* PEEK/POKE simulated memory (64KB) */
 
-/* OPTION EXPLICIT: require variables to be declared before use */
-static int option_explicit = 0;
 
 /* Is this a real error (trappable by ON ERROR) or a flow-control signal? */
 static int is_trappable_error(error_t err) {
@@ -1381,7 +1379,10 @@ static error_t eval_expr_impl(env_t *env, expr_t *e, value_t *out) {
                 }
                 const char *delim = dv.sval->data;
                 sb_array_t *a = array_find(arrname);
-                if (!a) { val_clear(&dv); return ERR_UNDEFINED_VAR; }
+                if (!a || a->elem_type != VAL_STRING) {
+                    val_clear(&dv);
+                    return a ? ERR_TYPE_MISMATCH : ERR_SUBSCRIPT_OUT_OF_RANGE;
+                }
                 int dlen = dv.sval->len;
                 /* Calculate total length */
                 int total_len = 0;
@@ -3230,13 +3231,10 @@ static int lvalue_is_const(env_t *env, expr_t *e) {
     return 0;
 }
 
-/* X = e, before e is evaluated: X is no CONST, and under OPTION EXPLICIT
- * it exists */
+/* X = e, before e is evaluated: X is no CONST */
 error_t eval_assign_check(env_t *env, const char *name) {
     if (env_is_const(env, name))
         return ERR_CONST_REASSIGN;
-    if (option_explicit && !env_exists(env, name))
-        return ERR_UNDEFINED_VAR;
     return ERR_NONE;
 }
 
@@ -5079,6 +5077,13 @@ void eval_trace(const stmt_t *s) {
         col_printf("[%d] ", s->line);
 }
 
+/* d (n bytes; none is found nowhere) from p on, or NULL */
+static const char *bytes_find(const char *p, const char *end, const char *d, int n) {
+    for (; n > 0 && end - p >= n; p++)
+        if (memcmp(p, d, (size_t)n) == 0) return p;
+    return NULL;
+}
+
 error_t eval_stmt(env_t *env, stmt_t *s) {
     if (trace_enabled)
         eval_trace(s);
@@ -5178,9 +5183,8 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
 
         case STMT_EXIT:
             switch (s->exit_stmt.what) {
-                case EXIT_FOR:      return ERR_EXIT_FOR;
-                case EXIT_WHILE:    return ERR_EXIT_WHILE;
-                case EXIT_DO:       return ERR_EXIT_DO;
+                case EXIT_FOR: case EXIT_WHILE: case EXIT_DO:
+                    return ERR_SYNTAX;      /* (in no such loop: the rest are jumps) */
                 case EXIT_SUB:      return ERR_EXIT_SUB;
                 case EXIT_FUNCTION: return ERR_EXIT_FUNCTION;
             }
@@ -5537,7 +5541,6 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             return ERR_NONE;
 
         case STMT_OPTION_EXPLICIT:
-            option_explicit = 1;
             return ERR_NONE;
 
         case STMT_DIM_SCALAR: {
@@ -5566,16 +5569,18 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             EVAL_CHECK(eval_expr(env, s->split.str_expr, &sv));
             error_t err2 = eval_expr(env, s->split.delim_expr, &dv);
             if (err2 != ERR_NONE) { val_clear(&sv); return err2; }
-            const char *str = (sv.type == VAL_STRING && sv.sval) ? sv.sval->data : "";
-            const char *delim = (dv.type == VAL_STRING && dv.sval) ? dv.sval->data : "";
-            int dlen = (int)strlen(delim);
+            if (sv.type != VAL_STRING || dv.type != VAL_STRING) {
+                val_clear(&sv);
+                val_clear(&dv);
+                return ERR_TYPE_MISMATCH;
+            }
+            const char *p = sv.sval->data, *end = p + sv.sval->len;
+            const char *delim = dv.sval->data;
+            int dlen = dv.sval->len;
 
             /* Count pieces */
             int count = 1;
-            if (dlen > 0) {
-                const char *p = str;
-                while ((p = strstr(p, delim)) != NULL) { count++; p += dlen; }
-            }
+            for (const char *q = p; (q = bytes_find(q, end, delim, dlen)) != NULL; q += dlen) count++;
 
             /* REDIM the target array */
             int sizes[1] = { count }, lb[1] = { option_base };
@@ -5585,16 +5590,13 @@ error_t eval_stmt(env_t *env, stmt_t *s) {
             if (aerr != ERR_NONE) { val_clear(&sv); val_clear(&dv); return aerr; }
 
             /* Split and store */
-            const char *p = str;
             for (int i = 0; i < count; i++) {
-                const char *next = (dlen > 0) ? strstr(p, delim) : NULL;
-                int plen = next ? (int)(next - p) : (int)strlen(p);
-                if (plen > MAX_STRING_LEN) plen = MAX_STRING_LEN;
-                value_t piece = val_string(p, plen);
+                const char *next = bytes_find(p, end, delim, dlen);
+                value_t piece = val_string(p, (int)((next ? next : end) - p));
                 int idx[1] = { i + option_base };
                 array_set(s->split.array_name, idx, 1, &piece);
                 val_clear(&piece);
-                p = next ? next + dlen : p + plen;
+                if (next) p = next + dlen;
             }
             val_clear(&sv);
             val_clear(&dv);
@@ -6426,7 +6428,6 @@ void eval_reset(void) {
     resume_label[0] = '\0';
     return_label[0] = '\0';
     trace_enabled = 0;
-    option_explicit = 0;
 }
 
 error_t eval_program_with(env_t *env, stmt_t *program, main_fn_t main_fn) {

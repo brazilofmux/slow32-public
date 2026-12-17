@@ -167,6 +167,7 @@ static error_t fn_atn2(value_t *args, int nargs, value_t *out) {
 static error_t fn_asin(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     double v; EVAL_CHECK(get_num(&args[0], &v));
+    if (v < -1.0 || v > 1.0) return ERR_ILLEGAL_FUNCTION_CALL;
     *out = val_double(asin(v));
     return ERR_NONE;
 }
@@ -174,6 +175,7 @@ static error_t fn_asin(value_t *args, int nargs, value_t *out) {
 static error_t fn_acos(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     double v; EVAL_CHECK(get_num(&args[0], &v));
+    if (v < -1.0 || v > 1.0) return ERR_ILLEGAL_FUNCTION_CALL;
     *out = val_double(acos(v));
     return ERR_NONE;
 }
@@ -204,7 +206,7 @@ static error_t fn_tanh(value_t *args, int nargs, value_t *out) {
 static error_t fn_asinh(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     double v; EVAL_CHECK(get_num(&args[0], &v));
-    *out = val_double(log(v + sqrt(v * v + 1.0)));
+    *out = val_double(asinh(v));
     return ERR_NONE;
 }
 
@@ -212,7 +214,7 @@ static error_t fn_acosh(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     double v; EVAL_CHECK(get_num(&args[0], &v));
     if (v < 1.0) return ERR_ILLEGAL_FUNCTION_CALL;
-    *out = val_double(log(v + sqrt(v * v - 1.0)));
+    *out = val_double(acosh(v));
     return ERR_NONE;
 }
 
@@ -220,7 +222,7 @@ static error_t fn_atanh(value_t *args, int nargs, value_t *out) {
     if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     double v; EVAL_CHECK(get_num(&args[0], &v));
     if (v <= -1.0 || v >= 1.0) return ERR_ILLEGAL_FUNCTION_CALL;
-    *out = val_double(0.5 * log((1.0 + v) / (1.0 - v)));
+    *out = val_double(atanh(v));
     return ERR_NONE;
 }
 
@@ -255,24 +257,24 @@ static error_t fn_log2(value_t *args, int nargs, value_t *out) {
     return ERR_NONE;
 }
 
+/* to the nearest whole number, a half up (v + 0.5 would round too) */
+static double half_up(double v) {
+    double f = floor(v);
+    return v - f >= 0.5 ? f + 1.0 : f;
+}
+
 static error_t fn_round(value_t *args, int nargs, value_t *out) {
     if (nargs < 1 || nargs > 2) return ERR_ILLEGAL_FUNCTION_CALL;
-    double v; EVAL_CHECK(get_num(&args[0], &v));
+    double v, mul = 1.0; EVAL_CHECK(get_num(&args[0], &v));
     int decimals = 0;
-    if (nargs == 2) {
-        EVAL_CHECK(val_to_integer(&args[1], &decimals));
-    }
-    if (decimals == 0) {
-        *out = val_double(floor(v + 0.5));
-    } else {
-        double mul = 1.0;
-        int d = decimals < 0 ? -decimals : decimals;
-        for (int i = 0; i < d; i++) mul *= 10.0;
-        if (decimals > 0)
-            *out = val_double(floor(v * mul + 0.5) / mul);
-        else
-            *out = val_double(floor(v / mul + 0.5) * mul);
-    }
+    if (nargs == 2) EVAL_CHECK(val_to_integer(&args[1], &decimals));
+    int d = decimals < 0 ? -decimals : decimals;
+    for (int i = 0; i < d && i <= 308; i++) mul *= 10.0;
+    if (decimals < 0)
+        v = d > 308 ? 0 : half_up(v / mul) * mul;
+    else if (fabs(v * mul) < 4503599627370496.0)    /* (2^52: past it, v has no such digits) */
+        v = half_up(v * mul) / mul;
+    *out = val_double(v);
     return ERR_NONE;
 }
 
@@ -940,7 +942,7 @@ static error_t fn_fileexists(value_t *args, int nargs, value_t *out) {
     return ERR_NONE;
 }
 
-/* HEX$(n), OCT$(n): n's digits in base 16 or 8, as QuickBASIC prints
+/* HEX$(n), OCT$(n), BIN$(n): n's digits in base 16, 8 or 2, as QuickBASIC prints
  * them -- a negative INTEGER's 16 bits (HEX$(-1) is FFFF), anything
  * else's 32 (HEX$(-1&), HEX$(-1!): FFFFFFFF) */
 static error_t radix_string(value_t *args, int nargs, int shift, value_t *out) {
@@ -949,7 +951,7 @@ static error_t radix_string(value_t *args, int nargs, int shift, value_t *out) {
     EVAL_CHECK(val_to_integer(&args[0], &v));
     unsigned int uv = (unsigned int)v;
     if (args[0].type == VAL_INTEGER) uv &= 0xFFFF;
-    char tmp[16], buf[16];
+    char tmp[33], buf[33];
     int tpos = 0, pos = 0;
     do {
         int d = uv & ((1u << shift) - 1);
@@ -964,30 +966,7 @@ static error_t radix_string(value_t *args, int nargs, int shift, value_t *out) {
 
 static error_t fn_hex(value_t *args, int nargs, value_t *out) { return radix_string(args, nargs, 4, out); }
 static error_t fn_oct(value_t *args, int nargs, value_t *out) { return radix_string(args, nargs, 3, out); }
-
-/* BIN$(n) - binary string */
-static error_t fn_bin(value_t *args, int nargs, value_t *out) {
-    if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
-    int v;
-    EVAL_CHECK(val_to_integer(&args[0], &v));
-    char buf[33];
-    unsigned int uv = (unsigned int)v;
-    int pos = 0;
-    if (uv == 0) {
-        buf[pos++] = '0';
-    } else {
-        char tmp[33];
-        int tpos = 0;
-        while (uv > 0) {
-            tmp[tpos++] = '0' + (uv & 1);
-            uv >>= 1;
-        }
-        while (tpos > 0) buf[pos++] = tmp[--tpos];
-    }
-    buf[pos] = '\0';
-    *out = val_string_cstr(buf);
-    return ERR_NONE;
-}
+static error_t fn_bin(value_t *args, int nargs, value_t *out) { return radix_string(args, nargs, 1, out); }
 
 /* REPLACE$(str, find, replacement) */
 static error_t fn_replace(value_t *args, int nargs, value_t *out) {
@@ -1492,35 +1471,31 @@ static error_t fn_dir(value_t *args, int nargs, value_t *out) {
     return ERR_NONE;
 }
 
-/* MIN(a, b) / MAX(a, b) */
-static error_t fn_min(value_t *args, int nargs, value_t *out) {
+/* MIN(a, b, ...), MAX(a, b, ...) */
+static error_t least(value_t *args, int nargs, int sign, value_t *out) {
     if (nargs < 2) return ERR_ILLEGAL_FUNCTION_CALL;
-    double a, b;
-    EVAL_CHECK(get_num(&args[0], &a));
-    EVAL_CHECK(get_num(&args[1], &b));
-    *out = val_double(a < b ? a : b);
+    double best = 0, v;
+    for (int i = 0; i < nargs; i++) {
+        EVAL_CHECK(get_num(&args[i], &v));
+        if (i == 0 || v * sign < best * sign) best = v;
+    }
+    *out = val_double(best);
     return ERR_NONE;
 }
+static error_t fn_min(value_t *args, int nargs, value_t *out) { return least(args, nargs, 1, out); }
 
-static error_t fn_max(value_t *args, int nargs, value_t *out) {
-    if (nargs < 2) return ERR_ILLEGAL_FUNCTION_CALL;
-    double a, b;
-    EVAL_CHECK(get_num(&args[0], &a));
-    EVAL_CHECK(get_num(&args[1], &b));
-    *out = val_double(a > b ? a : b);
-    return ERR_NONE;
-}
+static error_t fn_max(value_t *args, int nargs, value_t *out) { return least(args, nargs, -1, out); }
 
 /* FLOOR(x) / CEIL(x) */
 static error_t fn_floor(value_t *args, int nargs, value_t *out) {
-    if (nargs < 1) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     double v; EVAL_CHECK(get_num(&args[0], &v));
     *out = val_double(floor(v));
     return ERR_NONE;
 }
 
 static error_t fn_ceil(value_t *args, int nargs, value_t *out) {
-    if (nargs < 1) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     double v; EVAL_CHECK(get_num(&args[0], &v));
     /* ceil: smallest integer >= v */
     double f = floor(v);
@@ -1530,17 +1505,15 @@ static error_t fn_ceil(value_t *args, int nargs, value_t *out) {
 
 /* REVERSE$(str) */
 static error_t fn_reverse(value_t *args, int nargs, value_t *out) {
-    if (nargs < 1) return ERR_ILLEGAL_FUNCTION_CALL;
+    if (nargs != 1) return ERR_ILLEGAL_FUNCTION_CALL;
     if (args[0].type != VAL_STRING) return ERR_TYPE_MISMATCH;
-    const char *src = args[0].sval ? args[0].sval->data : "";
-    int len = (int)strlen(src);
-    char *buf = malloc(len + 1);
-    if (!buf) return ERR_OUT_OF_MEMORY;
-    for (int i = 0; i < len; i++)
-        buf[i] = src[len - 1 - i];
-    buf[len] = '\0';
-    *out = val_string_cstr(buf);
-    free(buf);
+    int len = args[0].sval->len;
+    sb_string_t *r = string_alloc(NULL, len);
+    if (!r) return ERR_OUT_OF_MEMORY;
+    for (int i = 0; i < len; i++) r->data[i] = args[0].sval->data[len - 1 - i];
+    r->data[len] = '\0';
+    out->type = VAL_STRING;
+    out->sval = r;
     return ERR_NONE;
 }
 
