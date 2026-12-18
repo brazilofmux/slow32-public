@@ -1,0 +1,199 @@
+* The SET commands as dBASE III PLUS 1.1 has them (SETS.TXT is what it
+* wrote running this): each word cut to four letters, the errors a bad
+* setting is, SET FIXED and DECIMALS, the date formats, SET CARRY's
+* APPEND BLANK, DELETE and RECALL leaving the end of the file, and SET
+* FIELDS -- what it hides, and from whom
+SET SAFETY OFF
+SET TALK OFF
+SET ALTERNATE TO sout
+SET ALTERNATE ON
+ON ERROR DO errh
+USE staff
+COPY TO cpy FIELDS name, salary, age NEXT 2
+USE
+? "abbrev"
+SET DELE ON
+SET DECI TO 4
+? 1/3
+SET DECI TO 2
+SET EXAC ON
+? "abc" = "ab"
+SET EXAC OFF
+? "abc" = "ab", "ab" = "abc", "" = "x", "x" = ""
+SET CENT ON
+? CTOD("03/14/87")
+SET CENT OFF
+SET DATE BRIT
+? CTOD("14/03/87")
+SET DATE AMER
+SET DELE OFF
+? "fixed"
+SET FIXED ON
+? 1/3, 2, 1.5 * 2, SQRT(2), 10/4
+SET FIXED OFF
+? 1/3, 2, 1.5 * 2, SQRT(2), 10/4
+SET DECIMALS TO 0
+? 1/3, 2/3, 10/4, SQRT(2)
+SET DECIMALS TO 15
+? 1/3
+SET DECIMALS TO 2
+? "dates"
+d = CTOD("03/14/87")
+SET DATE XYZ
+? "1", d
+SET DATE TO XYZ
+? "2", d
+SET DATE ITAL
+? "3", d
+SET DATE FREN
+? "4", d
+SET DATE GERM
+? "5", d
+SET DATE ANSI
+? "6", d
+SET DATE AMER
+? "bad"
+SET FOO ON
+? "a"
+SET TALK MAYBE
+? "b"
+SET DECIMALS TO 16
+? "c", 1/3
+SET DECIMALS TO -1
+? "d"
+SET MARGIN TO 300
+? "e"
+SET MARGIN TO 0
+SET MEMOWIDTH TO 3
+? "f"
+SET MEMOWIDTH TO 50
+SET TYPEAHEAD TO 40000
+? "g"
+SET MENUS OFF
+? "h"
+SET DECIMALS
+? "i"
+SET DATE
+? "j"
+SET TALK
+? "k"
+SET TALK ONN
+? "l"
+SET TALK OF
+? "m"
+SET TALK OFF extra
+? "n"
+SET DELIMITERS TO "[]"
+SET DELIMITERS TO DEFAULT
+SET MESSAGE TO "hello"
+SET FUNCTION 2 TO "x"
+? "o"
+SET FUNCTION 99 TO "x"
+? "p"
+SET DEVICE TO FOO
+? "q"
+? "walks"
+USE staff
+DELETE FOR age > 35
+? "1", RECNO(), EOF()
+GO TOP
+SET DELETED ON
+RECALL ALL
+? "2", RECNO(), EOF()
+SET DELETED OFF
+RECALL ALL
+? "3", RECNO(), EOF()
+GO TOP
+DELETE ALL
+? "4", RECNO(), EOF()
+RECALL NEXT 2
+? "5", RECNO(), EOF()
+GO 3
+RECALL REST
+? "6", RECNO(), EOF()
+? "carry"
+SET CARRY ON
+GO 3
+APPEND BLANK
+? RECNO(), name, dept, salary
+SET CARRY OFF
+USE staff
+GO BOTTOM
+DELETE
+PACK
+? "fields"
+dept = "mvar"
+SET FIELDS TO salary, name
+LIST NEXT 2
+? "1", dept
+DISPLAY
+SET FIELDS TO age
+LIST NEXT 2
+SET FIELDS OFF
+LIST NEXT 1
+SET FIELDS ON
+LIST NEXT 1
+COPY TO cpy2 NEXT 2
+REPLACE age WITH 1
+? "2"
+LOCATE FOR dept = "SALE"
+? "3", RECNO()
+SET FILTER TO dept = "SHIP"
+GO TOP
+? "4", RECNO()
+SET FILTER TO
+COUNT FOR salary > 3000 TO n
+? "5"
+SUM salary TO s
+? "6", RECNO()
+? "7", TYPE("dept"), TYPE("name"), FIELD(2)
+SET FIELDS TO ALL EXCEPT dept
+? "8"
+SET FIELDS TO nosuch
+? "9"
+USE cpy2
+LIST
+USE staff
+SET FIELDS ON
+LIST NEXT 1
+SET FIELDS TO name, age
+COPY STRUCTURE TO cpy3
+TOTAL ON name TO tot
+SET FIELDS TO
+LIST NEXT 1
+CLEAR FIELDS
+LIST NEXT 1
+USE cpy3
+LIST
+USE tot
+LIST NEXT 2
+? "relations"
+SELECT 2
+USE cpy
+SELECT 1
+USE staff
+SET RELATION TO dept INTO cpy
+? "10"
+SET RELATION TO RECNO() INTO cpy
+GO 2
+LIST NEXT 3 name, cpy->age
+SET FIELDS TO name, cpy->age, cpy->name
+GO 1
+LIST NEXT 3
+? "11", cpy->age
+? "12", cpy->salary
+SELECT 2
+LIST
+SELECT 3
+SET FIELDS TO C->x
+? "13"
+CLOSE DATABASES
+USE staff
+SET FIELDS ON
+LIST NEXT 1
+CLEAR ALL
+ERASE cpy.dbf
+ERASE cpy2.dbf
+ERASE cpy3.dbf
+ERASE tot.dbf
+CLOSE ALTERNATE

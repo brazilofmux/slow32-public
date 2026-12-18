@@ -1,0 +1,6 @@
+* BROWSE under SET FIELDS: its fields alone (dBASE III PLUS)
+DO MKBRW
+USE typ
+SET FIELDS TO pay, name
+SET MENU OFF
+BROWSE

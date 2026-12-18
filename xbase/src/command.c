@@ -210,14 +210,13 @@ static void close_all_indexes(work_area_t *wa) {
 static int eval_index_key(index_t *idx, char *keybuf) {
     value_t val;
     char tmp[MAX_INDEX_KEY + 1];
+    int saved = dbf_view_all, rc;
 
-    if (idx->key_ast) {
-        if (ast_eval(idx->key_ast, &expr_ctx, &val) != 0)
-            return -1;
-    } else {
-        if (ast_eval_dynamic(idx->key_expr, &expr_ctx, &val) != 0)
-            return -1;
-    }
+    dbf_view_all = 1;   /* a key sees every field, SET FIELDS or not */
+    rc = idx->key_ast ? ast_eval(idx->key_ast, &expr_ctx, &val)
+                      : ast_eval_dynamic(idx->key_expr, &expr_ctx, &val);
+    dbf_view_all = saved;
+    if (rc != 0) return -1;
     index_format_key_value(idx->key_type, &val, tmp, sizeof(tmp));
     /* Pad to key_len with spaces */
     {
@@ -275,8 +274,13 @@ static void index_entry_key(index_t *idx, char *keybuf) {
             const char *err = NULL;
             idx->for_ast = ast_compile(idx->for_expr, &memvar_store, &err);
         }
-        rc = idx->for_ast ? ast_eval(idx->for_ast, &expr_ctx, &c)
-                          : ast_eval_dynamic(idx->for_expr, &expr_ctx, &c);
+        {
+            int saved = dbf_view_all;
+            dbf_view_all = 1;   /* the table's own, as the key */
+            rc = idx->for_ast ? ast_eval(idx->for_ast, &expr_ctx, &c)
+                              : ast_eval_dynamic(idx->for_expr, &expr_ctx, &c);
+            dbf_view_all = saved;
+        }
         if (rc != 0) { expr_ctx.error = NULL; return; }
         if ((c.type == VAL_LOGIC && !c.logic) || (c.type == VAL_NUM && c.num == 0.0)) return;
     }
@@ -407,14 +411,18 @@ static void follow_relations(void) {
         int saved_area = area_get_current_idx();
         value_t key, b;
         int rc;
-        /* Evaluate relation expression in parent context */
+        int saved = dbf_view_all;
+        /* Evaluate relation expression in parent context: every field
+         * seen, SET FIELDS or not */
         ctx_setup();
+        dbf_view_all = 1;
         if (wa->relation_block) {
             b = block_value(wa->relation_block);
             rc = ast_eval_block(&expr_ctx, &b, NULL, 0, &key);
         } else {
             rc = ast_eval_dynamic(wa->relation_expr, &expr_ctx, &key);
         }
+        dbf_view_all = saved;
         if (rc == 0) {
             char buf[256];
             val_to_string(&key, buf, sizeof(buf));
@@ -462,6 +470,16 @@ static const char *find_for_clause(const char *p) {
 }
 
 /* ---- Helper: parse field list before FOR clause ---- */
+/* The fields SET FIELDS leaves seen, in the table's order: how many, 0
+ * when it is off (every field) */
+static int view_fields(dbf_t *db, int *indices) {
+    int f, n = 0;
+    if (!dbf_view_on) return 0;
+    for (f = 0; f < db->field_count; f++)
+        if (dbf_field_shown(db, f)) indices[n++] = f;
+    return n;
+}
+
 static int parse_field_list(dbf_t *db, const char *arg, int *indices, int max_fields, const char **rest) {
     const char *p = skip_ws(arg);
     int count = 0;
@@ -487,7 +505,7 @@ static int parse_field_list(dbf_t *db, const char *arg, int *indices, int max_fi
         if (name[0] == '\0') break;
 
         idx = dbf_find_field(db, name);
-        if (idx < 0) {
+        if (idx < 0 || !dbf_field_shown(db, idx)) {   /* SET FIELDS hides it: none */
             prog_error_fmt(ERR_SYNTAX, "Field not found: %s", name);
             return -1;
         }
@@ -1054,7 +1072,18 @@ static void clear_filter(work_area_t *wa) {
 
 /* ---- Helper: check if current record passes SET FILTER ---- */
 /* Returns 1 if record passes (or no filter set), 0 if filtered out */
+static int check_filter_all(dbf_t *db);
+
+/* A filter sees every field, SET FIELDS or not (dBASE III PLUS) */
 static int check_filter(dbf_t *db) {
+    int saved = dbf_view_all, rc;
+    dbf_view_all = 1;
+    rc = check_filter_all(db);
+    dbf_view_all = saved;
+    return rc;
+}
+
+static int check_filter_all(dbf_t *db) {
     value_t cond;
     (void)db;
     if (cur_wa()->filter_block) {
@@ -1230,6 +1259,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
             if (!prog_error_retry()) return;
         }
 
+        dbf_view_on = 0;   /* a table opened turns SET FIELDS off (dBASE III PLUS) */
         /* Set alias to filename stem */
         filename_stem(filename, wa->alias, sizeof(wa->alias));
         snprintf(wa->named, sizeof(wa->named), "%s%s", typed, has_extension(typed) ? "" : ".dbf");
@@ -1785,8 +1815,12 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
     index_t *idx = controlling_index();
     uint32_t remaining = 0xFFFFFFFF;
     int has_limit = 0;
-    int count = 0;
+    int count = 0, visited = 0;
     uint32_t last_matched = 0;
+    /* where it stood: an expression that fails at the first record leaves
+     * the table there, as dBASE III, which finds its names before it moves */
+    uint32_t start_rec = db->current_record;
+    int start_eof = expr_ctx.eof_flag, start_bof = expr_ctx.bof_flag;
 
     /* Compile clause ASTs (parse once, evaluate many) */
     clause_compile(c, &memvar_store);
@@ -1825,6 +1859,7 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
         if (current_rec == 0 || current_rec > db->record_count) break;
 
         dbf_read_record(db, current_rec);
+        follow_relations();   /* the related tables with it, as SKIP moves them */
 
         /* A record SET DELETED or the filter hides is passed over, as SKIP
          * passes it, and not counted by NEXT; WHILE is asked of every
@@ -1885,17 +1920,24 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
             else dbf_read_record(db, current_rec + 1);
         }
         if (c->scope.type == SCOPE_RECORD) break;
+        visited++;
     }
 
-    /* If we matched anything, leave pointer on last record processed (dBase rule for DELETE/REPLACE) */
+    /* LOCATE and CONTINUE: on the record found */
     if ((flags & PROC_LEAVE_ON_MATCH) && last_matched > 0) {
         dbf_read_record(db, last_matched);
-        /* If it was SCOPE_NEXT 1 (default), we might want to preserve EOF?
-           Actually dBase leaves it on the record. */
         expr_ctx.eof_flag = 0;
     }
+    follow_relations();   /* where the walk left the table */
 
 cleanup:
+    if (count < 0 && visited == 0 && val_dbase_widths()) {
+        if (start_rec >= 1 && start_rec <= db->record_count) dbf_read_record(db, start_rec);
+        else dbf_move_eof(db);
+        expr_ctx.eof_flag = start_eof;
+        expr_ctx.bof_flag = start_bof;
+        follow_relations();
+    }
     clause_free_ast(c);
     return count;
 }
@@ -2878,7 +2920,7 @@ static int parse_replace_pairs(dbf_t *db, const char *body, const char *extra_st
         }
 
         rp->field_idx = dbf_find_field(rp->target ? rp->target : db, field_name);
-        if (rp->field_idx < 0) {
+        if (rp->field_idx < 0 || !dbf_field_shown(rp->target ? rp->target : db, rp->field_idx)) {   /* or SET FIELDS hides it */
             prog_error_fmt(ERR_SYNTAX, "Field not found: %s", field_name);
             return -1;
         }
@@ -3180,6 +3222,13 @@ static int list_dbase_value(dbf_t *db, const char *expr, int field, int all, cha
     }
 }
 
+/* A column's heading: the expression, or with every field the field's
+ * name (a related area's without its alias, as dBASE III PLUS heads it) */
+static const char *list_heading(const char *expr, int all) {
+    const char *p = all ? strstr(expr, "->") : NULL;
+    return p ? p + 2 : expr;
+}
+
 /* A memo field named in dBASE III's LIST or DISPLAY: shown in a column
  * SET MEMOWIDTH wide, wrapped, its lines under it (it was one line, its
  * first 255 characters); with all the fields, "Memo" */
@@ -3226,6 +3275,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
      * wide as its value or its heading */
     static char exprs[DBF_MAX_FIELDS][256];
     int colw[DBF_MAX_FIELDS], colnum[DBF_MAX_FIELDS];
+    dbf_t *coldb[DBF_MAX_FIELDS];   /* each field's table: under SET FIELDS a related one's too */
     /* each expression's text as typed, the blanks before a clause after it
      * counted: dBASE III's column is that wide (LIST age NEXT 2: 4) */
     int textw[DBF_MAX_FIELDS];
@@ -3345,32 +3395,49 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
         has_limit = 1;
     }
 
-    if (use_all_fields && dbase) {   /* every field, by its name */
-        for (f = 0; f < db->field_count && f < DBF_MAX_FIELDS; f++) {
-            str_copy(exprs[f], db->fields[f].name, sizeof exprs[0]);
-            field_indices[f] = f;
+    for (f = 0; f < DBF_MAX_FIELDS; f++) coldb[f] = db;
+    if (use_all_fields && dbase) {   /* every field, by its name -- SET FIELDS's
+                                      * alone, then those of the areas the
+                                      * relations reach, as dBASE III PLUS */
+        int i, a, seen = 0;
+        for (i = 0; i < db->field_count && nfields < DBF_MAX_FIELDS; i++) {
+            if (!dbf_field_shown(db, i)) continue;
+            str_copy(exprs[nfields], db->fields[i].name, sizeof exprs[0]);
+            field_indices[nfields++] = i;
         }
-        nfields = f;
+        for (a = cur_wa()->relation_target; dbf_view_on && a >= 0 && a < area_count() && !(seen & (1 << (a & 31))); ) {
+            work_area_t *rw = area_get(a);
+            seen |= 1 << (a & 31);
+            if (!rw || !dbf_is_open(&rw->db) || &rw->db == db) break;
+            for (i = 0; i < rw->db.field_count && nfields < DBF_MAX_FIELDS; i++) {
+                if (!rw->db.fields[i].listed) continue;
+                snprintf(exprs[nfields], sizeof exprs[0], "%s->%s", rw->alias, rw->db.fields[i].name);
+                coldb[nfields] = &rw->db;
+                field_indices[nfields++] = i;
+            }
+            a = rw->relation_target;
+        }
     }
     if (dbase) {
         /* dBASE III's: each column as wide as the value where the walk
          * begins, or as its heading; a memo field named, SET MEMOWIDTH */
         for (f = 0; f < nfields; f++) {
             char v[256];
-            colnum[f] = list_dbase_value(db, exprs[f], field_indices[f], use_all_fields, v, sizeof v);
+            colnum[f] = list_dbase_value(coldb[f], exprs[f], field_indices[f], use_all_fields, v, sizeof v);
             if (colnum[f] < 0) { if (to_file) fclose(to_file); return; }
             if (list_memo_column(db, field_indices[f], use_all_fields))
                 snprintf(v, sizeof v, "%*s", set_opts.memowidth < 255 ? set_opts.memowidth : 255, "");
             {
-                int tw = use_all_fields ? (int)strlen(exprs[f]) : textw[f];
+                int tw = use_all_fields ? (int)strlen(list_heading(exprs[f], use_all_fields)) : textw[f];
                 colw[f] = (int)strlen(v) > tw ? (int)strlen(v) : tw;
             }
         }
         if (set_heading_on(&set_opts)) {
             char row[2048];
-            snprintf(row, sizeof row, "\n%s", c.off ? "" : "Record# ");
+            /* no field to show (SET FIELDS's empty list): "Record#" alone */
+            snprintf(row, sizeof row, "\n%s", c.off ? "" : nfields ? "Record# " : "Record#");
             for (f = 0; f < nfields; f++)
-                list_dbase_cell(row, sizeof row, exprs[f], colw[f], colnum[f], f == nfields - 1, 1);
+                list_dbase_cell(row, sizeof row, list_heading(exprs[f], use_all_fields), colw[f], colnum[f], f == nfields - 1, 1);
             PRINT_TO(to_file, "%s", row);
         }
     } else if (set_heading_on(&set_opts) && !(is_display && use_all_fields)) {
@@ -3379,6 +3446,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
         if (use_all_fields) {
             for (f = 0; f < db->field_count; f++) {
                 int w = list_value_width(db, f);
+                if (!dbf_field_shown(db, f)) continue;
                 PRINT_TO(to_file, " %-*s", w, db->fields[f].name);
             }
         } else {
@@ -3408,7 +3476,10 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
                              : idx && !past_end ? index_current_recno(idx) : db->current_record;
         if (current_rec == 0 || (current_rec > db->record_count && !past_end)) break;
 
-        if (!past_end) dbf_read_record(db, current_rec);
+        if (!past_end) {
+            dbf_read_record(db, current_rec);
+            follow_relations();   /* the related tables with it */
+        }
 
         int hidden = walk_passes_over(db, PROC_SKIP_DELETED_SET | PROC_USE_FILTER, &at_start);
         int matched = !hidden;
@@ -3441,7 +3512,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
                 value_t memo[8];   /* the memo columns' text, and where each starts */
                 int memo_at[8], nmemo = 0, k;
                 snprintf(row, sizeof row, "\n");
-                if (!c.off) snprintf(row + 1, sizeof row - 1, "%7d ", (int)current_rec);
+                if (!c.off) snprintf(row + 1, sizeof row - 1, nfields ? "%7d " : "%7d  ", (int)current_rec);
                 for (f = 0; f < nfields; f++) {
                     char v[256];
                     if (list_memo_column(db, field_indices[f], use_all_fields) && nmemo < 8) {
@@ -3452,7 +3523,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
                         memo_at[nmemo] = (int)strlen(row);   /* the "\n" first, the blank before it */
                         list_memo_segment(val_text(&memo[nmemo]), 1, v, sizeof v);
                         nmemo++;
-                    } else if (list_dbase_value(db, exprs[f], field_indices[f], use_all_fields, v, sizeof v) < 0) {
+                    } else if (list_dbase_value(coldb[f], exprs[f], field_indices[f], use_all_fields, v, sizeof v) < 0) {
                         if (to_file) fclose(to_file);
                         return;
                     }
@@ -3487,6 +3558,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
                 else snprintf(row, cap, "\n%7d ", (int)current_rec);
                 for (f = 0; f < nf; f++) {
                     int fi = use_all_fields && !numbers_only ? f : field_indices[f];
+                    if (use_all_fields && !numbers_only && !dbf_field_shown(db, fi)) continue;
                     if (fi >= 0 && db->fields[fi].type != 'M') {
                         int w = list_value_width(db, fi);
                         if (!list_row_room(&row, &cap, (size_t)w + 260)) break;
@@ -3534,6 +3606,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
         if (c.scope.type == SCOPE_RECORD) break;
     }
 
+    follow_relations();   /* where the walk left the table */
     if (dbase) PRINT_TO(to_file, "\n");   /* dBASE III ends a listing with its line */
     if (to_file) fclose(to_file);
     /* the pointer stays where the walk ended: after ALL, the end of the file */
@@ -3572,7 +3645,8 @@ static void cmd_display_structure(dbf_t *db) {
         for (i = 0; i < db->field_count; i++) {
             const char *t = strchr("CNDLMF", db->fields[i].type)
                           ? names[strchr("CNDLMF", db->fields[i].type) - "CNDLMF"] : "?";
-            printf("%5d  %-10s  %-10s%6d", i + 1, db->fields[i].name, t, db->fields[i].length);
+            /* SET FIELDS's list marks its fields (dBASE III PLUS) */
+            printf("%5d %c%-10s  %-10s%6d", i + 1, dbf_view_on && db->fields[i].listed ? '>' : ' ', db->fields[i].name, t, db->fields[i].length);
             if (db->fields[i].decimals > 0) printf("%7d", db->fields[i].decimals);
             printf("\n");
         }
@@ -3906,7 +3980,9 @@ static void cmd_delete(dbf_t *db, lexer_t *l) {
     c.scope.type = SCOPE_DEFAULT;
     if (parse_clauses(l, &c) < 0) return;
 
-    count = process_records(db, &c, PROC_SKIP_DELETED_ANY | PROC_LEAVE_ON_MATCH, delete_cb, NULL);
+    /* the pointer where the walk ends, as REPLACE leaves it: past the end
+     * after ALL, REST or FOR (dBASE III; it was left on the last deleted) */
+    count = process_records(db, &c, PROC_SKIP_DELETED_ANY, delete_cb, NULL);
     if (count < 0) return;
     if (talk_dbase()) {
         if (count == 0) talk_line("No records deleted");
@@ -3951,7 +4027,7 @@ static void cmd_recall(dbf_t *db, lexer_t *l) {
     c.scope.type = SCOPE_DEFAULT;
     if (parse_clauses(l, &c) < 0) return;
 
-    count = process_records(db, &c, PROC_REQUIRE_DELETED | PROC_LEAVE_ON_MATCH, recall_cb, NULL);
+    count = process_records(db, &c, PROC_REQUIRE_DELETED, recall_cb, NULL);   /* as DELETE */
     if (count < 0) return;
 
     if (talk_dbase()) {
@@ -4655,6 +4731,7 @@ static void cmd_copy_to(dbf_t *db, const char *arg) {
             p = at;
         }
     }
+    if (nfields == 0) nfields = view_fields(db, field_indices);   /* SET FIELDS's, without a list */
     k.nfields = nfields;
     k.field_indices = field_indices;
 
@@ -4727,7 +4804,7 @@ static void cmd_copy_structure(dbf_t *db, const char *arg) {
     if (str_imatch(p, "FIELDS")) {
         nfields = parse_field_list(db, skip_ws(p + 6), field_indices, DBF_MAX_FIELDS, &p);
         if (nfields < 0) return;
-    } else {
+    } else if ((nfields = view_fields(db, field_indices)) == 0) {   /* SET FIELDS's, or every one */
         for (f = 0; f < db->field_count; f++) field_indices[f] = f;
         nfields = db->field_count;
     }
@@ -5153,7 +5230,7 @@ static void append_from_dbf(dbf_t *db, const char *filename, append_opts_t *o) {
         dbf_append_blank_ex(db, wa_writes_eager(db));
         for (f = 0; f < source.field_count && !bad; f++) {
             int didx = dbf_find_field(db, source.fields[f].name);
-            if (didx < 0 || !append_named(o, source.fields[f].name)) continue;
+            if (didx < 0 || !dbf_field_shown(db, didx) || !append_named(o, source.fields[f].name)) continue;
             dbf_read_record(&source, i);   /* the append may have moved it */
             if (append_dbf_field(&source, f, db, didx) < 0) bad = 1;
         }
@@ -6809,6 +6886,8 @@ const set_options_t *cmd_get_set_opts(void) {
     return &set_opts;
 }
 
+set_options_t *cmd_get_set_opts_rw(void) { return &set_opts; }
+
 const char *cmd_get_path(void) {
     return set_opts.path;
 }
@@ -7133,8 +7212,30 @@ static void h_release(dbf_t *db, lexer_t *l) {
     }
 }
 static void h_skip(dbf_t *db, lexer_t *l) { char arg[256]; lex_next(l); lex_get_remaining(l, arg, sizeof(arg)); cmd_skip(db, arg); follow_relations(); }
-static void h_locate(dbf_t *db, lexer_t *l) { lex_next(l); cmd_locate(db, l); follow_relations(); }
-static void h_continue(dbf_t *db, lexer_t *l) { (void)l; cmd_continue(db); follow_relations(); }
+/* LOCATE's condition, and SORT's keys, see every field, SET FIELDS or not
+ * (dBASE III PLUS): the table's own, as an index key is */
+static void h_locate(dbf_t *db, lexer_t *l) {
+    int saved = dbf_view_all;
+    dbf_view_all = 1;
+    lex_next(l);
+    cmd_locate(db, l);
+    dbf_view_all = saved;
+    follow_relations();
+}
+static void h_continue(dbf_t *db, lexer_t *l) {
+    int saved = dbf_view_all;
+    (void)l;
+    dbf_view_all = 1;
+    cmd_continue(db);
+    dbf_view_all = saved;
+    follow_relations();
+}
+static void sort_all_fields(dbf_t *db, const char *arg) {
+    int saved = dbf_view_all;
+    dbf_view_all = 1;
+    cmd_sort(db, arg);
+    dbf_view_all = saved;
+}
 static void h_count(dbf_t *db, lexer_t *l) { lex_next(l); cmd_count(db, l); }
 static void h_sum(dbf_t *db, lexer_t *l) { lex_next(l); cmd_sum(db, l); }
 static void h_average(dbf_t *db, lexer_t *l) { lex_next(l); cmd_average(db, l); }
@@ -7616,7 +7717,7 @@ static void h_sort(dbf_t *db, lexer_t *l) {
     if (cmd_kw(l, "TO")) {
         lex_next(l);
         char arg[256]; lex_get_remaining(l, arg, sizeof(arg));
-        cmd_sort(db, arg);
+        sort_all_fields(db, arg);
     } else if (cmd_kw(l, "ON")) {
         /* SORT ON <keys> TO <file> [...]: dBASE III takes the clauses in
          * either order; the TO's file put first, as cmd_sort reads them */
@@ -7638,7 +7739,7 @@ static void h_sort(dbf_t *db, lexer_t *l) {
         }
         trim_right(rest);
         snprintf(arg, sizeof arg, "%s %s %s", file, rest, q);
-        cmd_sort(db, arg);
+        sort_all_fields(db, arg);
     } else cmd_syntax("SORT TO <filename> ON <field> [/A][/D][/C]");
 }
 
@@ -7691,6 +7792,7 @@ static void h_clear(dbf_t *db, lexer_t *l) {
     lex_next(l); /* skip CLEAR */
     if (cmd_kw(l, "ALL")) {
         cmd_close_all();
+        dbf_view_on = 0;
         memvar_clear(&memvar_store);
         prog_set_procedure(NULL);
         lex_next(l);
@@ -7699,6 +7801,11 @@ static void h_clear(dbf_t *db, lexer_t *l) {
         lex_next(l);
     } else if (cmd_kw(l, "GETS")) {
         screen_clear_gets();
+        lex_next(l);
+    } else if (cmd_kw(l, "FIELDS")) {   /* dBASE III PLUS's; Clipper has none */
+        if (report_clipper_layout()) { prog_error(ERR_SYNTAX, "Syntax error"); return; }
+        set_fields_clear();
+        dbf_view_on = 0;
         lex_next(l);
     } else if (cmd_kw(l, "TYPEAHEAD")) {
         screen_clear_typeahead();
@@ -7859,6 +7966,24 @@ static void h_set(dbf_t *db, lexer_t *l) {
                 cur_wa()->relation_target = area_resolve_alias(l->current.text);
                 if (cur_wa()->relation_target < 0) {
                     prog_error(ERR_ALIAS_NOT_FOUND, "Invalid work area");
+                } else if (val_dbase_widths()) {
+                    /* into a table with no index the key is a record number:
+                     * any other is dBASE III's 26, and no relation */
+                    work_area_t *child = area_get(cur_wa()->relation_target);
+                    value_t key;
+                    int saved = dbf_view_all, rc;
+                    ctx_setup();
+                    dbf_view_all = 1;
+                    rc = ast_eval_dynamic(cur_wa()->relation_expr, &expr_ctx, &key);
+                    dbf_view_all = saved;
+                    if (rc == 0 && key.type != VAL_NUM &&
+                        !(child->order > 0 && child->order <= child->num_indexes)) {
+                        cur_wa()->relation_expr[0] = '\0';
+                        cur_wa()->relation_target = -1;
+                        prog_error(ERR_NOT_INDEXED, "Database is not indexed");
+                        return;
+                    }
+                    expr_ctx.error = NULL;
                 }
                 lex_next(l);
             }
@@ -8390,7 +8515,7 @@ static void cmd_total(dbf_t *db, const char *arg) {
     for (f = 0; f < db->field_count; f++) {
         char ty = db->fields[f].type;
         int sum = 0;
-        if (ty == 'M') continue;
+        if (ty == 'M' || !dbf_field_shown(db, f)) continue;   /* SET FIELDS's alone */
         if (nlisted == 0) sum = (ty == 'N' || ty == 'F');
         else for (k = 0; k < nlisted; k++) if (listed[k] == f) sum = 1;
         dest_fields[t->nfields] = db->fields[f];

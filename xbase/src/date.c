@@ -1,6 +1,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
+#include <stdio.h>
+#include <ctype.h>
 #include "date.h"
 #include "set.h"
 
@@ -124,6 +126,27 @@ static void fmt_2digit(char *p, int val) {
     p[1] = '0' + val % 10;
 }
 
+/* SET DATE FORMAT's picture (Clipper 5.2): at most 12 characters */
+static char date_pict[16] = "mm/dd/yy";
+
+void date_set_picture(const char *pict) {
+    snprintf(date_pict, sizeof date_pict, "%.12s", pict);
+}
+
+const char *date_picture(void) { return date_pict; }
+
+/* The picture's order of the day, the month and the year: "dmy", "ymd" */
+static void pict_order(char order[4]) {
+    const char *q;
+    int n = 0;
+    for (q = date_pict; *q && n < 3; q++) {
+        char c = (char)tolower((unsigned char)*q);
+        if ((c == 'd' || c == 'm' || c == 'y') && !memchr(order, c, (size_t)n)) order[n++] = c;
+    }
+    order[n] = '\0';
+    if (n < 3) strcpy(order, "mdy");   /* a picture without all three: the American order */
+}
+
 void date_to_display(int32_t jdn, char *buf, date_format_t fmt, int century, char mark) {
     int y, m, d;
     char sep;
@@ -148,11 +171,29 @@ void date_to_display(int32_t jdn, char *buf, date_format_t fmt, int century, cha
     case DATE_GERMAN:   sep = '.'; break;
     case DATE_ITALIAN:  sep = '-'; break;
     case DATE_JAPAN:    sep = '/'; break;
+    case DATE_USA:      sep = '-'; break;
     default:            sep = '/'; break;
     }
     if (mark != '\0') sep = mark;
 
     switch (fmt) {
+    case DATE_CUSTOM: {   /* the picture: d and m two digits, y two or, with the century, four */
+        const char *q = date_pict;
+        char *o = buf;
+        while (*q) {
+            char c = (char)tolower((unsigned char)*q);
+            if (c == 'd' || c == 'm' || c == 'y') {
+                while (tolower((unsigned char)*q) == c) q++;
+                if (c == 'y' && century) { fmt_2digit(o, y / 100); fmt_2digit(o + 2, y % 100); o += 4; }
+                else { fmt_2digit(o, c == 'd' ? d : c == 'm' ? m : y % 100); o += 2; }
+            } else {
+                *o++ = *q++;
+            }
+        }
+        *o = '\0';
+        break;
+    }
+    case DATE_USA:      /* MM-DD-YY */
     case DATE_AMERICAN: /* MM/DD/YY or MM/DD/YYYY */
         fmt_2digit(buf, m); buf[2] = sep;
         fmt_2digit(buf + 3, d); buf[5] = sep;
@@ -210,9 +251,11 @@ static int parse_num(const char **pp) {
     return n;
 }
 
-/* Skip one separator character (any of / . -) */
-static void skip_sep(const char **pp) {
+/* Skip one separator character (any of / . -; under a picture, any but a
+ * digit or a blank) */
+static void skip_sep(const char **pp, date_format_t fmt) {
     if (**pp == '/' || **pp == '.' || **pp == '-') (*pp)++;
+    else if (fmt == DATE_CUSTOM && **pp && **pp != ' ' && (**pp < '0' || **pp > '9')) (*pp)++;
 }
 
 /* A day number from a month or day past its range, as dBASE III's CTOD()
@@ -241,17 +284,30 @@ int32_t date_from_display_ex(const char *s, date_format_t fmt, int epoch, int ho
 
     /* Parse three numeric components separated by / . or - */
     /* blanks before each number: " 1/ 2/ 3" is 01/02/03 (dBASE III) */
-    a = parse_num(&p); skip_sep(&p);
+    a = parse_num(&p); skip_sep(&p, fmt);
     while (*p == ' ') p++;
-    b = parse_num(&p); skip_sep(&p);
+    b = parse_num(&p); skip_sep(&p, fmt);
     while (*p == ' ') p++;
     before = p;
     c = parse_num(&p);
     have_year = p > before;
 
     /* Assign to yy/mm/dd based on format */
+    if (fmt == DATE_CUSTOM) {
+        char order[4];
+        int v[3] = { a, b, c }, i;
+        pict_order(order);
+        yy = mm = dd = 0;
+        for (i = 0; i < 3; i++) {
+            if (order[i] == 'y') yy = v[i];
+            else if (order[i] == 'm') mm = v[i];
+            else dd = v[i];
+        }
+        if (order[2] != 'y') have_year = 1;   /* the year is not last: it was read */
+    } else
     switch (fmt) {
     case DATE_AMERICAN:             /* MM/DD/YY */
+    case DATE_USA:                  /* MM-DD-YY */
         mm = a; dd = b; yy = c; break;
     case DATE_ANSI:                 /* YY.MM.DD */
     case DATE_JAPAN:                /* YY/MM/DD */

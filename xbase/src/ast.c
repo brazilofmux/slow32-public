@@ -923,7 +923,7 @@ static int eval_field_from_db(dbf_t *db, const char *name, value_t *result) {
     int idx;
     if (!db || !dbf_is_open(db)) return -1;
     idx = dbf_find_field(db, name);
-    if (idx < 0) return -1;
+    if (idx < 0 || !dbf_field_shown(db, idx)) return -1;   /* SET FIELDS hides it */
     {
         char raw[256];
         if (db->current_record == 0) {   /* no record (an empty table): the field blank */
@@ -1003,7 +1003,13 @@ int ast_eval_alias_field(expr_ctx_t *ctx, const char *alias, const char *field, 
         return ast_eval_field(ctx, field, result);
     if (ctx->area_lookup) {
         dbf_t *adb = ctx->area_lookup(alias);
+        int i;
         if (eval_field_from_db(adb, field, result) == 0) return 0;
+        if (adb && dbf_is_open(adb) && (i = dbf_find_field(adb, field)) >= 0 && !dbf_field_shown(adb, i)) {
+            snprintf(ctx->err_msg, sizeof(ctx->err_msg), "Variable not found: %s", field);   /* SET FIELDS hides it */
+            ctx->error = ctx->err_msg;
+            return -1;
+        }
     }
     snprintf(ctx->err_msg, sizeof(ctx->err_msg), "Cannot resolve %s->%s", alias, field);
     ctx->error = ctx->err_msg;

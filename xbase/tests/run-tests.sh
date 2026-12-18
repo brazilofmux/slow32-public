@@ -181,10 +181,12 @@ run_screen INPUTRE INPUTRE.PRG INPUTRE.keys
 run_screen ACCESC ACCESC.PRG ACCESC.keys
 run_screen ONKEY ONKEY.PRG ONKEY.keys
 run_screen MENUKEY MENUKEY.PRG MENUKEY.keys
+run_screen FKEYS FKEYS.PRG FKEYS.keys
 run_screen APPKEYS APPKEYS.PRG APPKEYS.keys MKBRW.PRG
 run_screen APPBACK APPBACK.PRG APPBACK.keys MKBRW.PRG
 run_screen APPPGUP APPPGUP.PRG APPPGUP.keys MKBRW.PRG
 run_screen INSKEYS INSKEYS.PRG INSKEYS.keys MKBRW.PRG
+run_screen CARRY CARRY.PRG CARRY.keys MKBRW.PRG
 run_screen INSESC INSESC.PRG INSESC.keys MKBRW.PRG
 run_screen BRWADD BRWADD.PRG BRWADD.keys MKBRW.PRG
 run_screen STATAPP STATAPP.PRG STATAPP.keys MKBRW.PRG
@@ -213,8 +215,10 @@ run_screen --in BRWLOCK BRWLOCK.PRG BRWLOCK.keys MKBRW.PRG
 run_screen --in BRWFRZ BRWFRZ.PRG BRWFRZ.keys MKBRW.PRG
 run_screen --in BRWIDX BRWIDX.PRG BRWIDX.keys MKBRW.PRG
 run_screen --in BRWF1 BRWF1.PRG BRWF1.keys MKBRW.PRG
+run_screen --in BRWFLD BRWFLD.PRG BRWFLD.keys MKBRW.PRG
 run_screen BRWEXIT BRWEXIT.PRG BRWEXIT.keys MKBRW.PRG
 run_screen BRWESC BRWESC.PRG BRWESC.keys MKBRW.PRG
+run_screen BRWCARRY BRWCARRY.PRG BRWCARRY.keys MKBRW.PRG
 run_screen BRWNONE BRWNONE.PRG "" MKBRW.PRG
 
 # The printer is PRN, a file: $XBASE_PRN names it (PRN.TXT without it), and
@@ -338,6 +342,25 @@ if [ -n "$d3out" ] && cmp -s <(LC_ALL=C tr -d '\r' < "$d3dir/$d3out") "$BASDIR/t
 else
     echo "  FAIL: test_dbase3_errors"
     [ -n "$d3out" ] && diff <(LC_ALL=C tr -d '\r' < "$d3dir/$d3out") "$BASDIR/tests/dbase3/ERRORS.TXT" | head -5 | sed 's/^/      /'
+    FAIL=$((FAIL + 1))
+fi
+rm -rf "$d3dir"
+
+# The SET commands as dBASE III PLUS's own: tests/dbase3/SETS.TXT is what
+# dBASE III PLUS 1.1 wrote running SETS.PRG -- the words cut to four
+# letters, a bad setting's error, the date formats, DELETE and RECALL's
+# end of file, and SET FIELDS: what it hides, from whom, and through a
+# relation
+TOTAL=$((TOTAL + 1))
+d3dir=$(mktemp -d)
+cp "$BASDIR"/tests/dbase3/STAFF.DBF "$BASDIR"/tests/dbase3/SETS.PRG "$BASDIR"/tests/dbase3/ERRH.PRG "$d3dir/"
+( cd "$d3dir" && printf 'DO SETS\nQUIT\n' | "$EMU" $EMU_ARGS "$DBASE" >/dev/null 2>&1 )
+d3out=$(ls "$d3dir" | grep -i '^sout\.txt$' | head -1)
+if [ -n "$d3out" ] && cmp -s <(LC_ALL=C tr -d '\r' < "$d3dir/$d3out") "$BASDIR/tests/dbase3/SETS.TXT"; then
+    echo "  PASS: test_dbase3_sets"; PASS=$((PASS + 1))
+else
+    echo "  FAIL: test_dbase3_sets"
+    [ -n "$d3out" ] && diff <(LC_ALL=C tr -d '\r' < "$d3dir/$d3out") "$BASDIR/tests/dbase3/SETS.TXT" | head -5 | sed 's/^/      /'
     FAIL=$((FAIL + 1))
 fi
 rm -rf "$d3dir"

@@ -14,6 +14,7 @@ typedef struct {
     uint16_t length;                 /* a character field may be longer than 255: Clipper keeps the high byte in the decimals slot */
     uint8_t decimals;
     uint16_t offset;                 /* byte offset within record (after deletion flag) */
+    uint8_t listed;                  /* in SET FIELDS's list (0 when opened) */
 } dbf_field_t;
 
 typedef struct {
@@ -67,6 +68,15 @@ int  dbf_create(const char *filename, const dbf_field_t *fields, int nfields);
 int  dbf_open(dbf_t *db, const char *filename);
 void dbf_close(dbf_t *db);
 int  dbf_is_open(const dbf_t *db);
+
+/* SET FIELDS (dBASE III PLUS): with it on, a field not in the list is no
+ * field -- to an expression, to LIST, COPY, BROWSE and the rest -- but for
+ * what is the table's own (an index key, a filter, a relation, LOCATE's
+ * condition, SORT), which dbf_view_all marks while it runs */
+extern int dbf_view_on, dbf_view_all;
+static inline int dbf_field_shown(const dbf_t *db, int i) {
+    return !dbf_view_on || dbf_view_all || db->fields[i].listed;
+}
 int  dbf_append_blank(dbf_t *db);
 int  dbf_append_blank_ex(dbf_t *db, int eager);   /* eager=0: buffer only, header count at close */
 int  dbf_read_record(dbf_t *db, uint32_t recno);

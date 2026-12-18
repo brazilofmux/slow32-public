@@ -1,0 +1,109 @@
+
+abbrev
+ 0.3333
+.F.
+.T. .F. .F. .T.
+03/14/1987
+14/03/87
+fixed
+ 0.33 2.00   3.00 1.41   2.50
+ 0.33 2   3.0 1.41   2.50
+ 0  1   2 1
+ 0.333333333333333
+dates ERR         36 Unrecognized phrase/keyword in command.
+1 03/14/87 ERR         36 Unrecognized phrase/keyword in command.
+2 03/14/87
+3 14-03-87
+4 14/03/87
+5 14.03.87
+6 87.03.14
+bad ERR         10 Syntax error.
+a ERR         10 Syntax error.
+b ERR         10 Syntax error.
+c  0.33 ERR         10 Syntax error.
+d
+e ERR         46 Illegal value.
+f ERR         46 Illegal value.
+g
+h ERR         10 Syntax error.
+i ERR         36 Unrecognized phrase/keyword in command.
+j ERR         10 Syntax error.
+k ERR         10 Syntax error.
+l ERR         10 Syntax error.
+m
+n
+o ERR        104 Unknown function key.
+p ERR         36 Unrecognized phrase/keyword in command.
+q
+walks
+1          8 .T.
+2          8 .T.
+3          8 .T.
+4          8 .T.
+5          8 .T.
+6          8 .T.
+carry
+         8                      0.00
+fields
+Record#  NAME          SALARY
+      1  Cy           3703.50
+      2  Di           4938.00
+
+1 mvar
+Record#  NAME          SALARY
+      2  Di           4938.00
+
+Record#  NAME          SALARY AGE
+      2  Di           4938.00  32
+      3  Ed           6172.50  35
+
+Record#  NAME       DEPT    SALARY AGE HIRED    FT
+      3  Ed         SALE   6172.50  35 05/15/85 .T.
+
+Record#  NAME          SALARY AGE
+      3  Ed           6172.50  35
+
+2
+3          2
+4          4
+5
+6          6
+7 C C DEPT ERR         36 Unrecognized phrase/keyword in command.
+8 ERR         12 Variable not found.
+9
+Record#  NAME          SALARY AGE
+      1  Ed           6172.50  35
+      2  Flo          7407.00  38
+
+Record#
+      1  
+
+Record#
+
+Record#  NAME       DEPT    SALARY AGE HIRED    FT
+
+
+Record#  NAME       AGE
+      1  Cy          29
+      2  Di          32
+
+relations ERR         26 Database is not indexed.
+10
+Record#  name       cpy->age
+      2  Di               26
+      3  Ed                0
+      4  Flo               0
+
+Record#  NAME       NAME       AGE
+      1  Cy         Ann         23
+      2  Di         Bob         26
+      3  Ed                       
+
+11   0 ERR         12 Variable not found.
+Record#  NAME       AGE
+      1  Ann         23
+      2  Bob         26
+ ERR         12 Variable not found.
+13
+Record#
+      1  

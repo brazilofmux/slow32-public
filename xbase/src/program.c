@@ -653,12 +653,14 @@ static const struct { int num; const char *text; } dbase_messages[] = {
     { 36, "Unrecognized phrase/keyword in command." }, { 37, "Not a Logical expression." },
     { 38, "Beginning of file encountered." }, { 39, "Numeric overflow (data was lost)." },
     { 42, "CONTINUE without LOCATE." }, { 43, "Insufficient memory." },
+    { 45, "Not a Character expression." }, { 46, "Illegal value." },
     { 52, "No database is in USE." },
     { 57, "CHR() : Out of range." }, { 58, "LOG() : Zero or negative." },
     { 59, "SPACE() : Too large." }, { 60, "SPACE() : Negative." },
     { 61, "SQRT() : Negative." }, { 62, "SUBSTR() : Start point out of range." },
     { 63, "STR() : Out of range." }, { 88, "REPLICATE(): String too large." },
-    { 96, "Mismatched DO WHILE and ENDDO." }, { 106, "Invalid index number." },
+    { 96, "Mismatched DO WHILE and ENDDO." }, { 104, "Unknown function key." },
+    { 106, "Invalid index number." },
     { 107, "Invalid operator." },
 };
 

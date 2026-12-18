@@ -10,7 +10,9 @@ typedef enum {
     DATE_FRENCH,     /* DD/MM/YY */
     DATE_GERMAN,     /* DD.MM.YY */
     DATE_ITALIAN,    /* DD-MM-YY */
-    DATE_JAPAN       /* YY/MM/DD */
+    DATE_JAPAN,      /* YY/MM/DD */
+    DATE_USA,        /* MM-DD-YY (Clipper) */
+    DATE_CUSTOM      /* SET DATE FORMAT's picture (date.c) */
 } date_format_t;
 
 typedef struct set_options {
@@ -54,11 +56,19 @@ typedef struct set_options {
     char delimiters[8];     /* SET DELIMITERS TO: kept */
     char format[256];       /* SET FORMAT TO: kept */
     int delimiters_on, exclusive;   /* SET DELIMITERS / EXCLUSIVE ON|OFF: kept */
+    int carry;            /* SET CARRY: APPEND and INSERT start from the record before */
+    int intensity, help;  /* kept */
+    int debug, step, dohistory, history, title;   /* dBASE III's, accepted: nothing here */
+    char message_text[80];  /* dBASE III's SET MESSAGE TO "text" (kept; no status line) */
+    char fkey[10][80];      /* SET FUNCTION n TO: what F1..F10 type */
 } set_options_t;
 
 void set_init(set_options_t *opts);
 void set_execute(set_options_t *opts, const char *arg);
 void set_display(const set_options_t *opts);
+/* SET DATE FORMAT [TO] picture (Clipper 5.2) */
+void set_fields_clear(void);   /* SET FIELDS's list emptied (CLEAR FIELDS) */
+void set_date_picture(set_options_t *opts, const char *pict);
 /* SET HEADING: as set, else the dialect's own (dBASE III on, Clipper off) */
 int set_heading_on(const set_options_t *opts);
 

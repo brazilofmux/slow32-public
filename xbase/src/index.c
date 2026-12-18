@@ -1653,7 +1653,20 @@ static void index_build_incremental(index_t *idx, dbf_t *db, expr_ctx_t *ctx,
 }
 
 /* ---- Build index from database ---- */
+static int index_build_all(index_t *idx, dbf_t *db, expr_ctx_t *ctx, const char *key_expr, const char *filename,
+                const char *for_expr, int descending);
+
+/* The keys are the table's: they see every field, SET FIELDS or not */
 int index_build(index_t *idx, dbf_t *db, expr_ctx_t *ctx, const char *key_expr, const char *filename,
+                const char *for_expr, int descending) {
+    int saved = dbf_view_all, rc;
+    dbf_view_all = 1;
+    rc = index_build_all(idx, db, ctx, key_expr, filename, for_expr, descending);
+    dbf_view_all = saved;
+    return rc;
+}
+
+static int index_build_all(index_t *idx, dbf_t *db, expr_ctx_t *ctx, const char *key_expr, const char *filename,
                 const char *for_expr, int descending) {
     index_cache_setup(idx);
     uint32_t i;

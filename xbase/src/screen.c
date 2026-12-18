@@ -2778,7 +2778,7 @@ static int key_from_bytes(int first, int (*next)(void)) {
 }
 
 #if HAS_TERM
-int read_dbase_key(void) {
+static int read_dbase_key_raw(void) {
     int ch = term_getkey();
     if (ch < 0) { input_ended = 1; return KEY_NONE; }
     if (ch >= 0xC0 && cp_current() == CP_UTF8) return key_from_bytes(ch, term_getkey);
@@ -2903,6 +2903,57 @@ void screen_clear_typeahead(void) {
     pushed_key = 0;
 }
 
+/* SET FUNCTION's string for key k as keys (a ; is Enter): their count, 0
+ * when k is no F-key or has none */
+static int fkey_string(int k, int *keys, int max) {
+    int n = k == K_F1 ? 1 : (k <= -1 && k >= -9) ? 1 - k : 0, len, i, nk = 0;
+    const char *s;
+    if (!n || !*(s = cmd_get_set_opts()->fkey[n - 1])) return 0;
+    len = (int)strlen(s);
+    for (i = 0; i < len && nk < max; ) {
+        unsigned c;
+        i += cp_decode(s + i, len - i, &c);
+        keys[nk++] = c == ';' ? 13 : cp_key(c);
+    }
+    return nk;
+}
+
+/* A key taken from the typeahead buffer, as it is used: an F-key typed
+ * ahead takes its SET FUNCTION string then (it may be set after the key
+ * came), the rest before the keys behind it */
+static int typeahead_take(void) {
+    int k = typeahead[typeahead_head++], keys[TYPEAHEAD_MAX], nk = fkey_string(k, keys, TYPEAHEAD_MAX), i;
+    if (!nk) return k;
+    for (i = nk - 1; i >= 1; i--) {
+        if (typeahead_head > 0) typeahead[--typeahead_head] = keys[i];
+        else if (typeahead_len < TYPEAHEAD_MAX) {
+            memmove(typeahead + 1, typeahead, (size_t)typeahead_len * sizeof typeahead[0]);
+            typeahead[0] = keys[i];
+            typeahead_len++;
+        }
+    }
+    return keys[0];
+}
+
+#if HAS_TERM
+/* A key from the terminal.  SET FUNCTION: an F-key given a string types
+ * the string instead, a ; in it Enter (dBASE III's and Clipper's rule),
+ * as if the terminal had sent it: the rest waits here, before the
+ * terminal's next key, and term_key_hit() sees it */
+static int fkey_keys[TYPEAHEAD_MAX], fkey_head, fkey_len;
+
+static int term_key_hit(void) { return fkey_head < fkey_len || term_kbhit(); }
+
+int read_dbase_key(void) {
+    int k;
+    if (fkey_head < fkey_len) return fkey_keys[fkey_head++];
+    k = read_dbase_key_raw();
+    fkey_head = 0;
+    if (!(fkey_len = fkey_string(k, fkey_keys, TYPEAHEAD_MAX))) return k;
+    return fkey_keys[fkey_head++];
+}
+#endif
+
 /* A key waiting, anywhere: NEXTKEY's pushback, the typeahead buffer, the
  * terminal.  The user interface functions call their user function with
  * the idle mode when there is none. */
@@ -2912,7 +2963,7 @@ void screen_clear_typeahead(void) {
 int screen_peek_key(void) {
     if (pushed_key > 0) return pushed_key;
 #if HAS_TERM
-    if (typeahead_head >= typeahead_len && scr.term_available && !input_ended && term_kbhit()) {
+    if (typeahead_head >= typeahead_len && scr.term_available && !input_ended && term_key_hit()) {
         int k = read_dbase_key();
         if (k != 0 && k != KEY_NONE) {
             typeahead_head = typeahead_len = 0;
@@ -2930,7 +2981,7 @@ int screen_key_pending(void) {
     if (scr.term_available) {
         int hit;
         screen_set_raw(1);
-        hit = term_kbhit();
+        hit = term_key_hit();
         screen_set_raw(0);
         return hit;
     }
@@ -2943,7 +2994,7 @@ int screen_key_pending(void) {
 static int typeahead_next(void) {
     int k;
     if (pushed_key > 0) { k = pushed_key; pushed_key = 0; return k; }
-    if (typeahead_head < typeahead_len) return typeahead[typeahead_head++];
+    if (typeahead_head < typeahead_len) return typeahead_take();
     return 0;
 }
 
@@ -2987,7 +3038,7 @@ int screen_inkey(double timeout) {
         return k;
     }
     if (typeahead_head < typeahead_len) {
-        int k = typeahead[typeahead_head++];
+        int k = typeahead_take();
         last_key = k;
         if (screen_check_key_handler(k)) return 0;
         return k;
@@ -2999,7 +3050,7 @@ int screen_inkey(double timeout) {
 
         if (timeout == 0.0) {
             /* Poll — non-blocking */
-            if (!term_kbhit()) {
+            if (!term_key_hit()) {
                 screen_set_raw(0);
                 return 0;
             }
@@ -3013,7 +3064,7 @@ int screen_inkey(double timeout) {
             /* Wait up to timeout seconds: a timer beside the keyboard in
              * the host, whichever comes first (term_wait_key).  This was
              * a loop of key-available requests with no clock behind it. */
-            key = term_wait_key((int)(timeout * 1000.0)) ? read_dbase_key() : 0;
+            key = fkey_head < fkey_len || term_wait_key((int)(timeout * 1000.0)) ? read_dbase_key() : 0;
         }
 
         screen_set_raw(0);
@@ -3190,7 +3241,7 @@ int screen_check_key_handler(int keycode) {
  * ready forever) */
 int screen_check_escape(void) {
 #if HAS_TERM
-    if (scr.term_available && !input_ended && term_kbhit()) {
+    if (scr.term_available && !input_ended && term_key_hit()) {
         int k = read_dbase_key();
         if (k == 27 && typeahead_head >= typeahead_len) return 1;
         if (k != 0 && k != KEY_NONE) {   /* F-keys are negative */

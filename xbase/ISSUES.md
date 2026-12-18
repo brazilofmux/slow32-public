@@ -2038,3 +2038,66 @@ BEGIN SEQUENCE goes to RECOVER with no error block.
 Tests: test_dbase3_errors (dBASE III's own output, tests/dbase3/
 ERRORS.*), test_stress_workarea, test_phase5, test_udf_cancel; xbc
 onerror and the compile-error block of run-tests.sh.
+
+### Settings: the manual's chapter 16 — RESOLVED 2026-12-18
+
+Probed for chapter 16 against dBASE III PLUS 1.1 itself (every SET word
+cut to four letters, bad values, the date formats, SET CARRY under
+APPEND, INSERT and BROWSE, SET FIELDS against some forty commands) and
+the C52 guide.  Seven of these could give a correct program a wrong
+answer.
+
+- A SET word cut to four letters (SET DELE ON, SET DECI TO 4, SET DATE
+  BRIT) was "Unknown SET option." on the console and the setting stayed
+  as it was.  Every word, and ON, OFF, TO and the date names, may be
+  cut to four letters now, as in dBASE III.
+- DELETE and RECALL with ALL, REST or FOR left the pointer on the last
+  record; dBASE III leaves it at the end of the file (RECNO() 8, EOF()
+  .T. on a table of 7), as REPLACE and COUNT do.
+- SET MENUS, dBASE III's spelling, was refused, and the menu box stayed.
+- LIST, REPLACE, COUNT, SUM, REPORT FORM, LABEL FORM and every other
+  walk through the records left SET RELATION's table where it was:
+  `LIST name, b->x` showed the first record's b->x on every line.  The
+  walks follow the relation at each record, and where they end.
+- BROWSE's "Add new records? (Y/N)" wrote nothing to the alternate
+  file; dBASE III writes the answer, Yes or No.
+- Clipper's SET EXACT (lFlag) -- a switch's logical expression -- was
+  not taken.
+- SET DATE USA (Clipper's, mm-dd-yy) was not there.
+
+And these, which a correct program does not meet:
+
+- A bad setting printed a line of our own and went on, or set a value
+  dBASE III refuses: SET DECIMALS with no TO set 0, SET MEMOWIDTH TO 3
+  was taken.  They are dBASE III's errors now, which ON ERROR sees: 10
+  for an unknown setting or a missing ON/OFF, 46 for a value out of
+  range (DECIMALS 0-15, MEMOWIDTH from 8, TYPEAHEAD to 32,000, EPOCH),
+  36 for a date name, 104 for a function key outside 1-10, 45 for SET
+  MESSAGE TO a number in dBASE (taken here as Clipper's row).
+- SET RELATION by a character key into a table with no index was taken
+  (a SET RELATION TO dept INTO staff then sent staff to its end at the
+  next GO); it is error 26, as in dBASE III.
+- An expression that failed at the first record of a walk (SUM nosuch
+  TO s) had moved the pointer to the top; it stays where it was, as
+  dBASE III, which finds the name before it moves.  LIST still writes
+  its heading before such an error, and dBASE III does not.
+
+Added on the user's word (2026-12-18): SET CARRY (APPEND and INSERT on
+the screen start from the record before, kept as they came; BROWSE's
+new rows too, taken back as they came; APPEND BLANK stays blank), SET
+FIELDS TO / ON / OFF and CLEAR FIELDS (the interpreter's alone --
+Clipper has none, so compiled they are error 10; hidden from
+expressions, LIST, COPY, COPY STRUCTURE, TOTAL, APPEND FROM, REPLACE,
+BROWSE and EDIT, seen by index keys, filters, relations, LOCATE and
+SORT; DISPLAY STRUCTURE's >), SET FUNCTION n TO (F1-F10 type the text,
+; is Enter), and SET DATE FORMAT [TO] "picture" with SET(_SET_DATEFORMAT)
+taking any picture.  SET DEBUG, STEP, DOHISTORY, HISTORY and TITLE are
+accepted and change nothing; CATALOG and VIEW stay error 10.
+
+Open: the dot prompt reads a line as the terminal gives it, so SET
+FUNCTION's keys (and the arrows) are not taken there, only where a
+program reads keys.
+
+Tests: test_dbase3_sets (dBASE III's own output, tests/dbase3/SETS.*),
+test_set_fields, the screen tests FKEYS, CARRY, BRWCARRY and BRWFLD;
+xbc sets.

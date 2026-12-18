@@ -1711,10 +1711,24 @@ static void set_shadow_init(void) {
 
 /* The format as Clipper spells it: "mm/dd/yy", "dd.mm.yyyy" ... */
 static const char *date_format_text(const set_options_t *o, char *buf, int size) {
-    static const char *const two[] = { "mm/dd/yy", "yy.mm.dd", "dd/mm/yy", "dd/mm/yy", "dd.mm.yy", "dd-mm-yy", "yy/mm/dd" };
-    static const char *const four[] = { "mm/dd/yyyy", "yyyy.mm.dd", "dd/mm/yyyy", "dd/mm/yyyy", "dd.mm.yyyy", "dd-mm-yyyy", "yyyy/mm/dd" };
+    static const char *const two[] = { "mm/dd/yy", "yy.mm.dd", "dd/mm/yy", "dd/mm/yy", "dd.mm.yy", "dd-mm-yy", "yy/mm/dd", "mm-dd-yy" };
+    static const char *const four[] = { "mm/dd/yyyy", "yyyy.mm.dd", "dd/mm/yyyy", "dd/mm/yyyy", "dd.mm.yyyy", "dd-mm-yyyy", "yyyy/mm/dd", "mm-dd-yyyy" };
     int i = (int)o->date_format;
-    if (i < 0 || i > 6) i = 0;
+    if (o->date_format == DATE_CUSTOM) {   /* SET DATE FORMAT's picture, its year as the century has it */
+        const char *q = date_picture();
+        int n = 0;
+        while (*q && n < size - 5) {
+            if (*q == 'y' || *q == 'Y') {
+                char c = *q;
+                int k;
+                while (*q == c) q++;
+                for (k = 0; k < (o->century ? 4 : 2); k++) buf[n++] = c;
+            } else buf[n++] = *q++;
+        }
+        buf[n] = '\0';
+        return buf;
+    }
+    if (i < 0 || i > 7) i = 0;
     snprintf(buf, (size_t)size, "%s", o->century ? four[i] : two[i]);
     if (o->date_format_upper) {   /* SET CENTURY rewrote it: "MM/DD/YYYY" (Harbour; CA's DATE.PRG asks) */
         char *p;
@@ -1780,7 +1794,7 @@ static void set_apply(expr_ctx_t *ctx, const set_entry_t *e, value_t *v) {
             { "mm/dd/yy", "AMERICAN" }, { "yy.mm.dd", "ANSI" }, { "dd/mm/yy", "BRITISH" }, { "dd.mm.yy", "GERMAN" },
             { "dd-mm-yy", "ITALIAN" }, { "yy/mm/dd", "JAPAN" }, { "mm/dd/yyyy", "AMERICAN" }, { "yyyy.mm.dd", "ANSI" },
             { "dd/mm/yyyy", "BRITISH" }, { "dd.mm.yyyy", "GERMAN" }, { "dd-mm-yyyy", "ITALIAN" }, { "yyyy/mm/dd", "JAPAN" },
-            { NULL, NULL } };
+            { "mm-dd-yy", "USA" }, { "mm-dd-yyyy", "USA" }, { NULL, NULL } };
         int i;
         if (v->type != VAL_CHAR) return;
         for (i = 0; fm[i].text; i++) {
@@ -1791,6 +1805,7 @@ static void set_apply(expr_ctx_t *ctx, const set_entry_t *e, value_t *v) {
                 return;
             }
         }
+        set_date_picture(cmd_get_set_opts_rw(), val_text(v));   /* any other picture (Clipper 5.2) */
         return;
     }
     case 6: if (v->type == VAL_CHAR) run_cmd("SET PATH TO %s", val_text(v)); return;

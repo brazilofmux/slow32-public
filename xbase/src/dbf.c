@@ -260,6 +260,7 @@ int dbf_open(dbf_t *db, const char *filename) {
             db->fields[i].decimals = 0;
         }
         db->fields[i].offset = offset;
+        db->fields[i].listed = 0;
         offset += db->fields[i].length;
     }
 
@@ -306,6 +307,8 @@ void dbf_close(dbf_t *db) {
     db->record_dirty = 0;
     dbf_cache_free(db);
 }
+
+int dbf_view_on, dbf_view_all;
 
 int dbf_is_open(const dbf_t *db) {
     return db->fp != NULL;

@@ -662,6 +662,11 @@ static int parse_primary(expr_ctx_t *ctx, lexer_t *l, value_t *result) {
                 dbf_t *adb = ctx->area_lookup(name);
                 if (adb && dbf_is_open(adb) && adb->current_record != 0) {
                     int idx = dbf_find_field(adb, field_name);
+                    if (idx >= 0 && !dbf_field_shown(adb, idx)) {   /* SET FIELDS hides it */
+                        snprintf(ctx->err_msg, sizeof(ctx->err_msg), "Variable not found: %s", field_name);
+                        ctx->error = ctx->err_msg;
+                        return -1;
+                    }
                     if (idx >= 0) {
                         char raw[256];
                         dbf_get_field_raw(adb, idx, raw, sizeof(raw));
@@ -733,7 +738,7 @@ static int parse_primary(expr_ctx_t *ctx, lexer_t *l, value_t *result) {
         /* Field reference */
         if (ctx->db && dbf_is_open(ctx->db)) {
             int idx = dbf_find_field(ctx->db, name);
-            if (idx >= 0) {
+            if (idx >= 0 && dbf_field_shown(ctx->db, idx)) {   /* not one SET FIELDS hides */
                 char raw[256];
                 if (ctx->db->current_record != 0 &&
                     dbf_get_field_raw(ctx->db, idx, raw, sizeof(raw)) == 0) {

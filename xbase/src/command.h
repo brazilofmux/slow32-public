@@ -124,6 +124,7 @@ void  cmd_output_fmt(const char *fmt, ...);
 
 /* SET options access */
 const set_options_t *cmd_get_set_opts(void);
+set_options_t *cmd_get_set_opts_rw(void);
 const char *cmd_get_path(void);
 
 /* File search using SET PATH */

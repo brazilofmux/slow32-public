@@ -39,6 +39,15 @@ static int get_field_index(browse_state_t *bs, int i)
     return bs->field_count ? bs->field_list[i] : i;
 }
 
+/* No list of its own: SET FIELDS's, when it is on (dBASE III PLUS) */
+static void view_list(browse_state_t *bs)
+{
+    int f;
+    if (bs->field_count || !dbf_view_on) return;
+    for (f = 0; f < bs->db->field_count; f++)
+        if (dbf_field_shown(bs->db, f)) bs->field_list[bs->field_count++] = f;
+}
+
 /* Navigate to next valid (non-deleted, non-filtered) record.
    Returns 0 on success, -1 if no more records. */
 static int nav_next(browse_state_t *bs)
@@ -241,12 +250,38 @@ static void edit_restore(dbf_t *db, const unsigned char *orig) {
 }
 
 /* A new record for APPEND (the end) or INSERT (after the current one, or
- * before it): its number, 0 when none was made */
-static uint32_t edit_add(dbf_t *db, int mode, int before) {
-    uint32_t n = db->record_count;
-    if (mode == ED_INSERT) return cmd_insert_blank(db, before);
-    cmd_api_append_blank();
-    return db->record_count > n ? db->current_record : 0;
+ * before it): its number, 0 when none was made.  *blank is the record as
+ * made; under SET CARRY it then holds the fields of the record before it
+ * -- APPEND's the table's last, INSERT's the one it was given -- all but
+ * the memo fields, and so counts as changed: dBASE III keeps it even
+ * when it is left as it came. */
+static uint32_t edit_add(dbf_t *db, int mode, int before, unsigned char *blank) {
+    uint32_t n = db->record_count, src = mode == ED_INSERT ? db->current_record : n, rec;
+    unsigned char *from = NULL;
+    const set_options_t *so = cmd_get_set_opts();
+    if (so && so->carry && src >= 1 && src <= n && (from = malloc(db->record_size))) {
+        if (db->current_record != src) dbf_read_record(db, src);
+        memcpy(from, db->record_buf, db->record_size);
+    }
+    if (mode == ED_INSERT) rec = cmd_insert_blank(db, before);
+    else {
+        cmd_api_append_blank();
+        rec = db->record_count > n ? db->current_record : 0;
+    }
+    if (rec) memcpy(blank, db->record_buf, db->record_size);
+    if (rec && from) {
+        char keys[MAX_INDEXES][MAX_INDEX_KEY + 1];
+        int f;
+        cmd_indexes_capture_keys(db, keys);
+        for (f = 0; f < db->field_count; f++)
+            if (db->fields[f].type != 'M')
+                memcpy(db->record_buf + 1 + db->fields[f].offset, from + 1 + db->fields[f].offset, db->fields[f].length);
+        db->record_dirty = 1;
+        cmd_indexes_update_current(db, keys);
+        dbf_flush_record(db);
+    }
+    free(from);
+    return rec;
 }
 
 /* EDIT, APPEND and INSERT: dBASE III's screen, a record at a time.
@@ -270,7 +305,8 @@ static void cmd_edit_impl(dbf_t *db, const char *args, int mode, int before)
     memset(&bs, 0, sizeof(bs));
     bs.db = db;
     bs.is_edit = 1;
-    bs.field_count = 0; /* all fields */
+    bs.field_count = 0; /* all fields, or SET FIELDS's */
+    view_list(&bs);
     menu = so ? so->menu : 1;
     top = menu ? 7 : 1;
 
@@ -296,9 +332,8 @@ static void cmd_edit_impl(dbf_t *db, const char *args, int mode, int before)
     blank = malloc(db->record_size);
     if (!orig || !blank) { free(orig); free(blank); return; }
     if (mode != ED_EDIT) {
-        at = newrec = edit_add(db, mode, before);
+        at = newrec = edit_add(db, mode, before, blank);
         if (!newrec) { free(orig); free(blank); return; }
-        memcpy(blank, db->record_buf, db->record_size);
     }
     cmd_follow_relations();
     nf = total_fields(&bs);
@@ -378,8 +413,7 @@ static void cmd_edit_impl(dbf_t *db, const char *args, int mode, int before)
             newrec = 0;   /* kept: one of the table's now */
             if (mode == ED_INSERT) break;
             if (code == 4 || code == 6) continue;   /* it stays on the screen */
-            if (!(newrec = edit_add(db, ED_APPEND, 0))) break;
-            memcpy(blank, db->record_buf, db->record_size);
+            if (!(newrec = edit_add(db, ED_APPEND, 0, blank))) break;
             cmd_follow_relations();
             continue;
         }
@@ -390,8 +424,7 @@ static void cmd_edit_impl(dbf_t *db, const char *args, int mode, int before)
             if (nav_prev(&bs) != 0) break;
         } else if (nav_next(&bs) != 0) {
             if (mode == ED_APPEND) {   /* past the last: a new record again */
-                if (!(newrec = edit_add(db, ED_APPEND, 0))) break;
-                memcpy(blank, db->record_buf, db->record_size);
+                if (!(newrec = edit_add(db, ED_APPEND, 0, blank))) break;
                 cmd_follow_relations();
                 continue;
             }
@@ -662,8 +695,6 @@ static void brw_paint_msg(brw_t *b) {
  * its answer -- Y a new record at the end, its row under the last */
 static int brw_ask_add(brw_t *b) {
     static const char q[] = "===> Add new records? (Y/N)";
-    dbf_t *db = b->bs.db;
-    uint32_t n = db->record_count;
     int key;
     if (b->noappend) return 0;
     screen_tgoto(23, 26);
@@ -671,11 +702,14 @@ static int brw_ask_add(brw_t *b) {
     screen_tgoto(23, 26 + (int)sizeof(q));
     key = screen_getkey();
     brw_blank(23);
+    {   /* the answer, Yes or No, into the alternate file (dBASE III) */
+        const set_options_t *so = cmd_get_set_opts();
+        if (so->alternate_on && so->alternate_fp)
+            fputs(key == 'Y' || key == 'y' ? "Yes" : "No", so->alternate_fp);
+    }
     if (key != 'Y' && key != 'y') return 0;
-    cmd_api_append_blank();
-    if (db->record_count == n) return 0;
-    b->newrec = db->current_record;
-    memcpy(b->blank, db->record_buf, db->record_size);
+    if (!(b->newrec = edit_add(b->bs.db, ED_APPEND, 0, b->blank))) return 0;
+    memcpy(b->blank, b->bs.db->record_buf, b->bs.db->record_size);   /* carried, it is untouched (dBASE III) */
     return 1;
 }
 
@@ -868,7 +902,7 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
                     p = skip_ws(p);
                     if (!name[0]) break;
                     fi = dbf_find_field(db, name);
-                    if (fi < 0) { prog_error_fmt(ERR_VAR_NOT_FOUND, "Variable not found: %s", name); return; }
+                    if (fi < 0 || !dbf_field_shown(db, fi)) { prog_error_fmt(ERR_VAR_NOT_FOUND, "Variable not found: %s", name); return; }
                     if (b.bs.field_count < DBF_MAX_FIELDS) b.bs.field_list[b.bs.field_count++] = fi;
                     if (*p != ',') break;
                     p = skip_ws(p + 1);
@@ -891,6 +925,7 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
             }
             p = skip_ws(p);
         }
+        view_list(&b.bs);
         b.nf = total_fields(&b.bs);
         if (freeze[0]) {
             int fi = dbf_find_field(db, freeze);
@@ -899,6 +934,7 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
             if (b.freeze < 0) { prog_error_fmt(ERR_VAR_NOT_FOUND, "Variable not found: %s", freeze); return; }
         }
     }
+    view_list(&b.bs);
     b.nf = total_fields(&b.bs);
     if (b.nf == 0) return;
     if (b.lock < 0) b.lock = 0;
@@ -1039,13 +1075,8 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
                     }
                 } else if (key == K_DOWN || key == K_PGUP || key == K_PGDN || past) {
                     /* changed: kept, and another new record under it */
-                    uint32_t n = db->record_count;
-                    b.newrec = 0;
-                    cmd_api_append_blank();
-                    if (db->record_count > n) {
-                        b.newrec = db->current_record;
+                    if ((b.newrec = edit_add(db, ED_APPEND, 0, b.blank)))
                         memcpy(b.blank, db->record_buf, db->record_size);
-                    }
                     if (past) b.cf = b.freeze >= 0 ? b.freeze : b.vis[0];
                     pos = 0;
                     brw_fill(&b, b.row < b.nrows - 1 ? b.recs[0] : b.recs[1 < b.nrecs ? 1 : 0]);

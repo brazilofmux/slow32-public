@@ -1,0 +1,36 @@
+SLOW-32 xBase
+xBase interpreter 1.0
+
+. . . . . . 
+Structure for database: SFLD.dbf
+Number of data records:       7
+Date of last update   : TODAY
+Field  Field Name  Type       Width    Dec
+    1 >NAME        Character     10
+    2  DEPT        Character      4
+    3  SALARY      Numeric        9      2
+    4 >AGE         Numeric        3
+    5  HIRED       Date           8
+    6  FT          Logical        1
+** Total **                      36
+. . 
+Structure for database: SFLD.dbf
+Number of data records:       7
+Date of last update   : TODAY
+Field  Field Name  Type       Width    Dec
+    1  NAME        Character     10
+    2  DEPT        Character      4
+    3  SALARY      Numeric        9      2
+    4  AGE         Numeric        3
+    5  HIRED       Date           8
+    6  FT          Logical        1
+** Total **                      36
+. . . BROWSE requires terminal mode.
+.  ERR         12 Variable not found.
+. . 
+1987/03/14
+. . 
+14.03.87
+. . 
+03-14-87
+. . . . . 

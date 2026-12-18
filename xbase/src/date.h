@@ -19,6 +19,9 @@ void    date_to_mdy(int32_t jdn, char *buf);
 #include "set.h"
 void    date_to_display(int32_t jdn, char *buf, date_format_t fmt, int century, char mark);
 int32_t date_from_display(const char *s, date_format_t fmt, int epoch);
+/* DATE_CUSTOM's picture: runs of d, m and y, the rest as it stands */
+void    date_set_picture(const char *pict);
+const char *date_picture(void);
 /* date_from_display with flags: DATE_CARRY a day or month past its range
  * carried over as dBASE III's CTOD() does, DATE_NEED_ALL no date without
  * all three numbers */
