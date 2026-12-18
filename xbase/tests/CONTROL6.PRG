@@ -255,6 +255,28 @@ CASE j = 40
 CASE .T.
   ? "wrong"
 ENDCASE
+* -- ELSEIF (Clipper's)
+FOR i := 1 TO 5
+  IF i = 1
+    ?? "a"
+  ELSEIF i = 2
+    ?? "b"
+  ELSEIF i = 3
+    IF .F.
+      ?? "x"
+    ELSEIF .T.
+      ?? "c"
+    ENDIF
+  ELSEIF i = 3
+    ?? "wrong"
+  ELSE
+    ?? "d"
+  ENDIF
+NEXT
+?
+IF .F.
+ELSEIF .F.
+ENDIF
 * -- loops and sequences nested through calls
 DO lvl3 WITH 1
 DO seq WITH 1

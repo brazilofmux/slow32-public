@@ -1318,7 +1318,8 @@ FoxPro 2.6 for Windows, and the guide's Clipper 5.2):
 - LIST and DISPLAY of an empty table were the error "No records": dBASE
   III shows an empty line, and Clipper nothing.
 
-Not done: ELSEIF under the interpreter (dBASE III has none), and ON ERROR
+The interpreter takes Clipper's ELSEIF (dBASE III has none; it was an
+unknown command, and on Ignore every branch ran).  Not done: ON ERROR
 with a command other than DO (chapter 15).
 
 Tests: test_control (CONTROL6.PRG, CTLPROC.PRG: the dBASE III parts print

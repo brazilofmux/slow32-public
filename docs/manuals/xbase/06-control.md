@@ -60,14 +60,17 @@ ENDIF
 ```
 
 The lines after `IF` run when the condition is true, those after
-`ELSE` when it is false.  Compiled, `ELSEIF condition` may come between
-them, as many times as needed: the first true one runs its lines, and
-the rest are passed over.  The interpreter does not take `ELSEIF`.
+`ELSE` when it is false.  Clipper's `ELSEIF condition` may come
+between them, as many times as needed: the first true one runs its
+lines, and the rest are passed over.  dBASE III has no `ELSEIF`; the
+interpreter takes it all the same.
 
 ```{.xbase .run}
-FOR n = 1 TO 3
+FOR n = 1 TO 4
    IF n = 2
       ?? " two"
+   ELSEIF n = 3
+      ?? " three"
    ELSE
       ?? n
    ENDIF
@@ -75,7 +78,7 @@ NEXT
 ```
 
 ```{.output}
-         1 two         3
+         1 two three         4
 ```
 
 ## DO CASE {#do-case}

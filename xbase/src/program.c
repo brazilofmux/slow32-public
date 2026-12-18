@@ -2181,7 +2181,7 @@ static void pop_frame(void) {
 /* ---- Execute program lines ---- */
 /* ---- Line kinds: the control-flow tests prog_run makes on every line ---- */
 enum { LK_UNKNOWN = 0, LK_OTHER, LK_COMMENT, LK_EMPTY, LK_PROC, LK_IF, LK_ENDIF, LK_ELSE,
-       LK_TEXT, LK_DOCASE, LK_CASE, LK_OTHERWISE, LK_ENDCASE };
+       LK_TEXT, LK_DOCASE, LK_CASE, LK_OTHERWISE, LK_ENDCASE, LK_ELSEIF };
 
 /* Classify the preprocessed text of a line with the very tests prog_run used
  * to run on each execution. */
@@ -2192,6 +2192,7 @@ static int line_kind_of(const char *p) {
     if (line_is_kw(p, "IF")) return LK_IF;
     if (line_is_kw(p, "ENDIF")) return LK_ENDIF;
     if (line_is_kw(p, "ELSE")) return LK_ELSE;
+    if (line_is_kw(p, "ELSEIF")) return LK_ELSEIF;
     if (str_imatch(p, "TEXT")) return LK_TEXT;
     if (line_is_do_kw(p, "CASE")) return LK_DOCASE;
     if (line_is_kw(p, "CASE")) return LK_CASE;
@@ -2332,6 +2333,23 @@ static void prog_run(void) {
                 if (if_skip == 0) {
                     /* We've found matching ENDIF */
                     if (if_depth > 0) if_depth--;
+                }
+            } else if (if_skip == 1 && lk == LK_ELSEIF) {
+                /* Clipper's ELSEIF at our level: tried when no branch has
+                 * run (the interpreter did not know it) */
+                if (if_depth > 0 && !if_done[if_depth - 1]) {
+                    value_t val;
+                    int failed = ast_eval_dynamic(skip_ws(p + 6), cmd_get_expr_ctx(), &val) != 0;
+                    if (failed || val.type != VAL_LOGIC) {
+                        int how = cond_failed(failed ? NULL : &val);
+                        if (how == COND_MOVED) { state.pc++; continue; }
+                        val = val_logic(how == COND_ON);   /* on Ignore, the rest of the IF passed over */
+                        if (how == COND_SKIP) if_done[if_depth - 1] = 1;
+                    }
+                    if (val.logic) {
+                        if_skip = 0;
+                        if_done[if_depth - 1] = 1;
+                    }
                 }
             } else if (if_skip == 1 && lk == LK_ELSE) {
                 /* At our nesting level, found ELSE */
@@ -3867,8 +3885,8 @@ int prog_execute_line(char *line) {
         return 0;
     }
 
-    if (str_imatch(p, "ELSE")) {
-        prog_else();
+    if (str_imatch(p, "ELSE") || str_imatch(p, "ELSEIF")) {
+        prog_else();   /* the end of the branch that ran: on to ENDIF */
         return 0;
     }
 
