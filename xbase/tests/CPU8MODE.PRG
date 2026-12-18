@@ -6,7 +6,7 @@ SET TALK OFF
 SET CODEPAGE TO "UTF8"
 s = "Ça va? Žluťoučký kůň 日本"
 ? "len", LEN(s), LEN("é"), LEN("")
-? "substr", SUBSTR(s, 1, 2), SUBSTR(s, 9, 9), SUBSTR(s, -2)
+? "substr", SUBSTR(s, 1, 2), SUBSTR(s, 9, 9), SUBSTR(s, LEN(s) - 1)
 ? "left/right", LEFT(s, 3), RIGHT(s, 2)
 ? "at/rat", AT("ž", LOWER(s)), AT("日", s), RAT("ů", s)
 ? "upper", UPPER(s)

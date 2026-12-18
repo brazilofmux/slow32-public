@@ -13,7 +13,7 @@ empty:         98
 . 
         97
 . 
-last byte:         26
+last byte:   26
 . 
 .T.
 . . 
@@ -33,7 +33,7 @@ five:        168
 . 
        167
 . 
-last byte:         26
+last byte:   26
 . 
 .T.
 . . . 
@@ -49,7 +49,7 @@ packed:        140
 . 
        139
 . 
-last byte:         26
+last byte:   26
 . 
 .T.
 . 
@@ -64,7 +64,7 @@ zapped:         98
 . 
         97
 . 
-last byte:         26
+last byte:   26
 . 
 .T.
 . . 

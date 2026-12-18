@@ -37,7 +37,6 @@ U
 . 
 . 
 . 
-         0
 . . Enter field definitions (blank name to finish):
 Field name: Type (C/N/D/L/M): Width (1-254): Field name: Type (C/N/D/L/M): Width (1-19): Decimals: Field name: Type (C/N/D/L/M): Width (1-254): Field name: 
 Database T1COMPAT.DBF created with 3 field(s).
@@ -70,7 +69,7 @@ MYDB
 . 
 NAME
 . 
-         1
+T1NAMES
 . 
 T1NAMES.NDX
 . . 

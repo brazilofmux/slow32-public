@@ -842,18 +842,20 @@ int memo_line(const char *s, int width, int n, const char **start, int *len, int
             col += w;
         }
         if (*e && *e != '\r' && *e != '\n') {
-            /* wrapped: back to the last blank -- or, lWrap .F., right at
-             * the width (Harbour's reading; the guide says only "off") */
+            /* wrapped: back to the last blank -- or, lWrap .F., cut at the
+             * width, the rest of the line passed over: the next begins
+             * after the next hard return (the guide's MEMOLINE, MLCOUNT) */
             if (wrap && brk && brk > p) e = brk;
             broke = !wrap;
         }
         line++;
         if (line == n) {
             *start = p;
-            *len = (int)(e - p) + (*e == '\r' ? 1 : 0);   /* a hard return stays in its line (MEMOTRAN takes it out) */
+            *len = (int)(e - p);   /* without its hard return */
             return 1;
         }
         p = e;
+        if (broke) while (*p && *p != '\r' && *p != '\n') p++;
         if (*p == ' ' && !broke) p++;
         if (*p == '\r') p++;
         if (*p == '\n') p++;
@@ -879,7 +881,8 @@ static int fn_memoline(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resul
         snprintf(line, sizeof line, "%.*s", len, st);
         len = (int)strlen(line);
     } else {
-        len = 0;   /* past the last line: blanks, the width wide */
+        *result = val_str("");   /* past the last line (the guide's) */
+        return 0;
     }
     {   /* padded to the width, in columns (codepage.h) */
         int cols = cp_columns(line, len);
@@ -1126,7 +1129,12 @@ static int fn_exp(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
 }
 
 static int fn_log(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    if (nargs < 1 || args[0].type != VAL_NUM || args[0].num <= 0) { ctx->error = "LOG requires a positive number"; return -1; }
+    if (nargs < 1 || args[0].type != VAL_NUM) { ctx->error = "LOG requires (number)"; return -1; }
+    if (args[0].num <= 0) {
+        if (val_dbase_widths()) { ctx->error = "LOG() : Zero or negative."; return -1; }   /* dBASE III's 58 */
+        *result = val_num_dec(-HUGE_VAL, val_set_decimals, 10);   /* Clipper's: an overflow, asterisks */
+        return 0;
+    }
     *result = val_num_dec(log(args[0].num), val_set_decimals,
                           val_dbase_widths() ? val_int_width(&args[0]) : 0);   /* the argument's width (dBASE) */
     return 0;
@@ -1191,7 +1199,7 @@ static int fn_setmode(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result
 
 static int fn_fkmax(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
-    *result = vnum(40);
+    *result = val_dbase_widths() ? val_num_dec(9, 0, 3) : vnum(40);   /* dBASE III's F2 to F10; Clipper's 40 */
     return 0;
 }
 
@@ -1199,7 +1207,10 @@ static int fn_fklabel(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result
     int n = arg_num(args, nargs, 0, 0);
     char buf[16];
     (void)ctx;
-    if (n >= 1 && n <= 40) snprintf(buf, sizeof(buf), "F%d", n);
+    if (val_dbase_widths()) {   /* dBASE III's: F1 is help, so key n is F(n+1) */
+        if (n >= 1 && n <= 9) snprintf(buf, sizeof(buf), "F%d", n + 1);
+        else buf[0] = '\0';
+    } else if (n >= 1 && n <= 40) snprintf(buf, sizeof(buf), "F%d", n);
     else buf[0] = '\0';
     *result = val_str(buf);
     return 0;

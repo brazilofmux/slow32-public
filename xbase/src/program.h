@@ -217,6 +217,7 @@ int prog_error_retry(void);   /* running a program, interpreted or compiled */
 #define ERR_FILE_EXISTS     7
 #define ERR_EOF_HIT         4   /* dBASE III's SKIP at the end */
 #define ERR_RECORD_RANGE    5
+#define ERR_BAD_ARGUMENT   11   /* a function's argument of the wrong type */
 #define ERR_VAR_NOT_FOUND  12
 #define ERR_SYNTAX         14
 #define ERR_TYPE_MISMATCH  15

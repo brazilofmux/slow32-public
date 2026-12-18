@@ -3128,12 +3128,11 @@ static int list_memo_column(dbf_t *db, int field, int all) {
     return !all && field >= 0 && db->fields[field].type == 'M';
 }
 
-/* Line n of a memo in that column, its hard return taken off: 0 past the last */
+/* Line n of a memo in that column: 0 past the last */
 static int list_memo_segment(const char *text, int n, char *out, int size) {
     const char *st;
     int len;
     if (!memo_line(text, set_opts.memowidth, n, &st, &len, 1)) { out[0] = '\0'; return 0; }
-    if (len > 0 && st[len - 1] == '\r') len--;
     if (len > size - 1) len = size - 1;
     memcpy(out, st, (size_t)len);
     out[len] = '\0';

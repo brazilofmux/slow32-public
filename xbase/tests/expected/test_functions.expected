@@ -26,7 +26,7 @@ llo
 . 
 A
 . 
-        65
+  65
 . 
    42
 . 
@@ -47,10 +47,8 @@ A
 3
 . 
  3.14000
-. 
-N
+. *** TYPE requires (character expression)
 . 
 U
-. 
-L
+. *** TYPE requires (character expression)
 . 

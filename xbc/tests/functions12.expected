@@ -1,0 +1,16 @@
+
+To be, or not to be?
+To compute, or not to be?
+To be, or not to compute?
+To , or not to ?
+[   12] [01/02/85**] [ ab  ]
+[abc] [abc] [abc]
+         4          2
+[dog                 ] [Line two            ] []
+[The quick brown fox ] [Line two            ]
+[  5 CR] [ -5] [  0]
+[  5 DB] [5   DB] [         5 DB]
+[          ] [5         ] [ 2]
+************* 01/03/85 01/02/85
+.T. .F. .T.
+TYPE(5): BASE       1121 Argument error

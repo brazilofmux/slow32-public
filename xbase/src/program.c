@@ -610,6 +610,21 @@ int expr_error_code(const char *msg) {
     if (strstr(msg, "ype mismatch")) return ERR_TYPE_MISMATCH;
     if (strcmp(msg, "Not a Logical expression") == 0) return ERR_NOT_LOGICAL;
     if (strncmp(msg, "Index is too big", 16) == 0) return ERR_INDEX_TOO_BIG;
+    {   /* dBASE III's own messages for its functions' arguments */
+        static const struct { const char *msg; int code; } fn_errors[] = {
+            { "CHR() : Out of range.", 57 },
+            { "LOG() : Zero or negative.", 58 },
+            { "SPACE() : Too large.", 59 },
+            { "SPACE() : Negative.", 60 },
+            { "SQRT() : Negative.", 61 },
+            { "SUBSTR() : Start point out of range.", 62 },
+            { "STR() : Out of range.", 63 },
+        };
+        int i;
+        for (i = 0; i < (int)(sizeof fn_errors / sizeof fn_errors[0]); i++)
+            if (strcmp(msg, fn_errors[i].msg) == 0) return fn_errors[i].code;
+    }
+    if (strstr(msg, " requires ")) return ERR_BAD_ARGUMENT;   /* "Invalid function argument." */
     return ERR_SYNTAX;
 }
 

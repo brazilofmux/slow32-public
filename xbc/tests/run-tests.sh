@@ -51,6 +51,7 @@ run_one records || fail=1
 run_one indexes || fail=1
 run_one orders || fail=1
 run_one files || fail=1
+run_one functions12 || fail=1
 run_one setproc || fail=1
 run_one listed "$CLIP_DIR/out" listlib.prg listsub.prg || fail=1
 run_one dosend "$CLIP_DIR/tests" || fail=1

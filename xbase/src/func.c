@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <time.h>
+#include <sys/time.h>
 #include <wctype.h>
 #include "func.h"
 #include "codepage.h"
@@ -346,12 +347,23 @@ static int fn_substr(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result)
         int n = val_len(&args[0]), b, e;
         slen = cp_chars(s, n);
         start = (int)args[1].num - 1; /* 1-based to 0-based */
+        if (val_dbase_widths()) {
+            /* dBASE III: a start past the end, or before the beginning,
+             * is its error 62; 0 is the null string, and a negative
+             * length the rest */
+            if (start == -1) { *result = val_str(""); return 0; }
+            if (start < 0 || start >= slen) {
+                ctx->error = "SUBSTR() : Start point out of range.";
+                return -1;
+            }
+        }
         if ((int)args[1].num < 0) start = slen + (int)args[1].num;   /* from the end (Clipper) */
         if (start < 0) start = 0;
         if (start >= slen) { *result = val_str(""); return 0; }
         len = slen - start;
         if (nargs >= 3 && args[2].type == VAL_NUM) {
             int req = (int)args[2].num;
+            if (req < 0 && val_dbase_widths()) req = len;
             if (req < len) len = req;
         }
         if (len < 0) len = 0;
@@ -472,6 +484,7 @@ static int fn_space(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
         return -1;
     }
     n = (int)args[0].num;
+    if (n < 0 && val_dbase_widths()) { ctx->error = "SPACE() : Negative."; return -1; }
     if (n < 0) n = 0;
     if (n > 65535) n = 65535;
     buf = malloc((size_t)n + 1);
@@ -502,13 +515,16 @@ static int fn_replicate(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resu
     return 0;
 }
 
-/* PADR / PADL / PADC: the string in width columns, padded with c (a
- * blank) or cut; the centre's extra column goes to the right */
+/* PADR / PADL / PADC: the value in width columns, padded with c (a
+ * blank) or cut to its first width; the centre's extra column goes to
+ * the right.  A number is padded as ? shows it, less its leading
+ * blanks, a date as DTOC() gives it (the guide's PAD()). */
 static int str_pad(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result, int side, const char *who) {
-    int width, slen, n, lpad = 0, rpad = 0, start = 0, plen = 1, i, o;
+    int width, slen, n, lpad = 0, rpad = 0, plen = 1, i, o;
     const char *s, *pad = " ";
-    char *buf;
-    if (nargs < 2 || args[0].type != VAL_CHAR || args[1].type != VAL_NUM) {
+    char *buf, conv[64];
+    if (nargs < 2 || args[1].type != VAL_NUM ||
+        (args[0].type != VAL_CHAR && args[0].type != VAL_NUM && args[0].type != VAL_DATE)) {
         ctx->error = who;
         return -1;
     }
@@ -520,15 +536,21 @@ static int str_pad(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result, i
         pad = val_text(&args[2]);
         plen = cp_decode(pad, val_len(&args[2]), &c);   /* its first character */
     }
-    s = val_text(&args[0]);
-    n = val_len(&args[0]);
+    if (args[0].type == VAL_NUM) {
+        val_to_display(&args[0], conv, sizeof conv);
+        for (s = conv; *s == ' '; s++) ;
+        n = (int)strlen(s);
+    } else if (args[0].type == VAL_DATE) {
+        date_to_display(args[0].date, conv, cmd_get_date_format(), cmd_get_century(), cmd_get_mark());
+        s = conv;
+        n = (int)strlen(s);
+    } else {
+        s = val_text(&args[0]);
+        n = val_len(&args[0]);
+    }
     slen = cp_chars(s, n);                 /* in characters (codepage.h) */
     if (slen >= width) {
-        int b;
-        if (side < 0) start = slen - width;
-        else if (side == 0) start = (slen - width) / 2;
-        b = cp_offset(s, n, start);
-        *result = val_strn(s + b, cp_offset(s + b, n - b, width));
+        *result = val_strn(s, cp_offset(s, n, width));
         return 0;
     }
     if (side < 0) lpad = width - slen;
@@ -546,15 +568,15 @@ static int str_pad(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result, i
 }
 
 static int fn_padr(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    return str_pad(ctx, args, nargs, result, 1, "PADR requires (string, width [, char])");
+    return str_pad(ctx, args, nargs, result, 1, "PADR requires (value, width [, char])");
 }
 
 static int fn_padl(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    return str_pad(ctx, args, nargs, result, -1, "PADL requires (string, width [, char])");
+    return str_pad(ctx, args, nargs, result, -1, "PADL requires (value, width [, char])");
 }
 
 static int fn_padc(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    return str_pad(ctx, args, nargs, result, 0, "PADC requires (string, width [, char])");
+    return str_pad(ctx, args, nargs, result, 0, "PADC requires (value, width [, char])");
 }
 
 static int fn_left(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
@@ -665,6 +687,18 @@ static int fn_str(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         int dec = 0;
         double n = args[0].num;
         if (nargs >= 3 && args[2].type == VAL_NUM) dec = (int)args[2].num;
+        if (val_dbase_widths()) {
+            /* dBASE III: decimals past 15 or not less than the width are
+             * its error 63; a width of 0 is the null string, a negative
+             * one its ten columns.  Its widest is 19, which is not held
+             * here (a program asks STR(n, 20, 2) of an amount) */
+            if (dec > 15 || (dec > 0 && dec >= width && width > 0)) {
+                ctx->error = "STR() : Out of range.";
+                return -1;
+            }
+            if (width == 0) { *result = val_str(""); return 0; }
+            if (width < 0) width = 10;
+        }
         val_fit_number(n, width, dec > 0 ? dec : 0, 1, buf, sizeof buf);
     }
     *result = val_str(buf);
@@ -696,6 +730,10 @@ static int fn_val(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
 static int fn_chr(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     if (nargs < 1 || args[0].type != VAL_NUM) {
         ctx->error = "CHR requires (number)";
+        return -1;
+    }
+    if (val_dbase_widths() && (args[0].num < 0 || args[0].num > (cp_current() == CP_UTF8 ? 0x10FFFF : 255))) {
+        ctx->error = "CHR() : Out of range.";   /* dBASE III's 57 */
         return -1;
     }
     {   /* a byte in CP437; in UTF-8 the code point's character (ruling 3) */
@@ -781,6 +819,12 @@ static int fn_keychar(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result
     return 0;
 }
 
+/* A small number dBASE III shows three columns wide (ROW(), INKEY() ...);
+ * Clipper's ten */
+static value_t val_narrow(int n, int width) {
+    return val_dbase_widths() ? val_num_dec((double)n, 0, width) : val_num((double)n);
+}
+
 static int fn_asc(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     if (nargs < 1 || args[0].type != VAL_CHAR) {
         ctx->error = "ASC requires (string)";
@@ -789,7 +833,7 @@ static int fn_asc(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     {   /* the first character's number: a byte, or a code point (ruling 3) */
         unsigned c = 0;
         if (val_len(&args[0]) > 0) cp_decode(val_text(&args[0]), val_len(&args[0]), &c);
-        *result = val_num((double)c);
+        *result = val_narrow((int)c, cp_current() == CP_UTF8 ? 10 : 4);   /* four columns in dBASE III */
     }
     return 0;
 }
@@ -833,8 +877,9 @@ static int fn_type(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         *result = val_str("U");
         return 0;
     }
-    if (args[0].type != VAL_CHAR) {   /* dBASE III took a value: its type */
-        return func_call(ctx, "VALTYPE", args, 1, result);
+    if (args[0].type != VAL_CHAR) {   /* dBASE III's error 11, Clipper's argument error */
+        ctx->error = "TYPE requires (character expression)";
+        return -1;
     }
     saved_error = ctx->error;
     ctx->error = NULL;
@@ -939,16 +984,15 @@ static int fn_mod(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
          * MOD.PRG give it: MOD(-123, 7) is 3, not fmod's -4 */
         double a = args[0].num, b = args[1].num, r = fmod(a, b);
         if (r != 0 && ((r < 0) != (b < 0))) r += b;
-        if (val_dbase_widths()) {
-            int nl = val_int_width(&args[0]), nr = val_int_width(&args[1]);
-            int dl = args[0].ndec, dr = args[1].ndec;
-            *result = val_num_dec(r, dl > dr ? dl : dr, (nl > nr ? nl : nr) + 1);
-        } else {
+        if (val_dbase_widths())   /* the dividend's width and one, its decimals (dBASE) */
+            *result = val_num_dec(r, args[0].ndec, val_int_width(&args[0]) + 1);
+        else {
             *result = val_num(r);
         }
     }
     return 0;
 }
+
 
 static int fn_sqrt(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx;
@@ -956,6 +1000,7 @@ static int fn_sqrt(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         ctx->error = "SQRT requires (number)";
         return -1;
     }
+    if (args[0].num < 0 && val_dbase_widths()) { ctx->error = "SQRT() : Negative."; return -1; }   /* dBASE III's 61; Clipper's 0 */
     *result = val_num_dec(my_sqrt(args[0].num), val_set_decimals,
                           val_dbase_widths() ? val_int_width(&args[0]) : 0);   /* the argument's width (dBASE) */
     return 0;
@@ -963,6 +1008,10 @@ static int fn_sqrt(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
 
 static int fn_max(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx;
+    if (nargs >= 2 && args[0].type == VAL_DATE && args[1].type == VAL_DATE && !val_dbase_widths()) {
+        *result = args[0].date > args[1].date ? args[0] : args[1];   /* Clipper's: two dates too */
+        return 0;
+    }
     if (nargs < 2 || args[0].type != VAL_NUM || args[1].type != VAL_NUM) {
         ctx->error = "MAX requires (number, number)";
         return -1;
@@ -978,6 +1027,10 @@ static int fn_max(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
 
 static int fn_min(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx;
+    if (nargs >= 2 && args[0].type == VAL_DATE && args[1].type == VAL_DATE && !val_dbase_widths()) {
+        *result = args[0].date < args[1].date ? args[0] : args[1];   /* Clipper's: two dates too */
+        return 0;
+    }
     if (nargs < 2 || args[0].type != VAL_NUM || args[1].type != VAL_NUM) {
         ctx->error = "MIN requires (number, number)";
         return -1;
@@ -1198,25 +1251,25 @@ static int fn_dtos(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
 
 static int fn_row(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
-    *result = val_num((double)screen_get_row());
+    *result = val_narrow(screen_get_row(), 3);
     return 0;
 }
 
 static int fn_col(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
-    *result = val_num((double)screen_get_col());
+    *result = val_narrow(screen_get_col(), 3);
     return 0;
 }
 
 static int fn_prow(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
-    *result = val_num((double)screen_get_prow());
+    *result = val_narrow(screen_get_prow(), 4);
     return 0;
 }
 
 static int fn_pcol(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
-    *result = val_num((double)screen_get_pcol());
+    *result = val_narrow(screen_get_pcol(), 4);
     return 0;
 }
 
@@ -1287,10 +1340,19 @@ static int fn_stuff(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
  * European), then the template -- the digits right-justified into the
  * 9 / # / * / $ positions, '.' the point, ',' kept (blank before the
  * first digit), other characters literal; a number too wide fills the
- * positions with asterisks.  No template: the number's own display. */
-/* @( on a negative number's field: "(" takes the field's first place and
- * ")" follows it; with a digit in that place there is no room, and the
- * digits are stars (Harbour's "( 12)", "(***)") */
+ * positions with asterisks.  No template: the number's own display.
+ *
+ * The two dialects part on the functions.  Clipper (the guide, and
+ * Harbour's tests, which were Clipper's output): @( puts "(" in the
+ * field's first place and ")" after it; with a digit in that place there
+ * is no room, and the digits are stars ("( 12)", "(***)").  dBASE III
+ * PLUS: the number is cut to the template's decimals, not rounded, and
+ * formatted with its sign; @B moves it left, @( and @X take the minus
+ * out (a blank in its place, or nothing after @B), @( puts the field
+ * between parentheses -- between blanks for a number not negative --
+ * and a leading $ or * fills every blank before the first digit. */
+
+/* @( in Clipper: "(" in the field's first place, ")" after it */
 static void paren_field(char *f, int size) {
     if (f[0] != ' ') {
         char *c;
@@ -1307,10 +1369,71 @@ static int shows_zero(const char *s) {
     return 1;
 }
 
+/* x with ndec decimals as dBASE III PLUS's TRANSFORM has it: rounded to
+ * SET DECIMALS, half to even (the 8087's; 1.5 and 2.5 are both 2 under
+ * SET DECIMALS TO 0), then cut to ndec -- 1.99 in 99 is 1, 1.996 in 9.99
+ * is 2.00.  The minus goes only with a number that rounded to zero:
+ * -0.006 in 99.99 is -0.01, and under SET DECIMALS TO 4 -0.00. */
+static void dbase_digits(char *buf, int size, double x, int ndec) {
+    char t[128], *dot;
+    int have;
+    snprintf(t, sizeof t, "%.*f", val_set_decimals, x);
+    if (shows_zero(t)) snprintf(t, sizeof t, "%.*f", val_set_decimals, 0.0);
+    dot = strchr(t, '.');
+    if (ndec == 0) {
+        if (dot) *dot = '\0';
+    } else {
+        if (!dot) { dot = t + strlen(t); strcat(t, "."); }
+        have = (int)strlen(dot + 1);
+        if (have > ndec) dot[ndec + 1] = '\0';
+        else while (have < ndec && strlen(t) < sizeof t - 1) { strcat(t, "0"); have++; }
+    }
+    snprintf(buf, (size_t)size, "%s", t);
+}
+
+/* the field's blanks moved to its right */
+static void left_justify(char *out) {
+    char *first = out;
+    while (*first == ' ') first++;
+    if (first > out) {
+        size_t n = strlen(first);
+        memmove(out, first, n);
+        memset(out + n, ' ', (size_t)(first - out));
+    }
+}
+
+static void append(char *out, int size, const char *s) {
+    strncat(out, s, (size_t)size - strlen(out) - 1);
+}
+
+/* dBASE III's functions on the field, the number formatted with its sign */
+static void dbase_functions(char *out, int size, double x, int left, int paren, int cr, int db) {
+    char *minus;
+    int neg = x < 0;
+    if (left) left_justify(out);
+    minus = strchr(out, '-');
+    if (minus && (paren || db)) {
+        if (left && paren) memmove(minus, minus + 1, strlen(minus));   /* @B(: the minus out */
+        else *minus = minus > out && (minus[-1] == '$' || minus[-1] == '*') ? minus[-1] : ' ';
+    }
+    if (paren) {
+        int n = (int)strlen(out);
+        if (n + 3 <= size) {
+            memmove(out + 1, out, (size_t)n + 1);
+            out[0] = neg ? '(' : ' ';
+            out[n + 1] = neg ? ')' : ' ';
+            out[n + 2] = '\0';
+        }
+    }
+    if (db && neg && !paren) append(out, size, " DB");
+    else if (cr && x > 0) append(out, size, paren ? "CR" : " CR");   /* after @('s blank */
+}
+
 static void transform_number(const value_t *v, const char *picture, char *out, int size) {
     const char *tpl = picture;
     int left = 0, paren = 0, cr = 0, db = 0, zero_blank = 0, euro = 0;
-    int ndig = 0, ndec = 0, seen = 0, i, o = 0, neg = v->num < 0;
+    int ndig = 0, ndec = 0, seen = 0, o = 0, neg = v->num < 0, dbase = val_dbase_widths();
+    int unsign;
     char num[128], digits[128];
     const char *q;
     if (*tpl == '@') {
@@ -1332,6 +1455,15 @@ static void transform_number(const value_t *v, const char *picture, char *out, i
         else if (*q == '9' || *q == '#' || *q == '*' || *q == '$') { if (seen) ndec++; else ndig++; }
     }
     if (ndig + ndec == 0) {   /* functions only: the number's own display */
+        if (dbase) {   /* dBASE III: ten columns and SET DECIMALS */
+            value_t a = *v;
+            a.nwidth = 10;
+            a.ndec = (short)val_set_decimals;
+            val_to_display(&a, out, size);
+            if (zero_blank && v->num == 0) memset(out, ' ', strlen(out));
+            dbase_functions(out, size, v->num, left, paren, cr, db);
+            return;
+        }
         if (paren && neg) {   /* its magnitude's display, in parentheses */
             value_t a = *v;
             a.num = fabs(v->num);
@@ -1339,24 +1471,29 @@ static void transform_number(const value_t *v, const char *picture, char *out, i
             paren_field(out, size);
             return;
         }
-        if (val_dbase_widths()) {   /* dBASE III: ten columns and SET DECIMALS */
+        {
             value_t a = *v;
-            a.nwidth = 10;
-            a.ndec = (short)val_set_decimals;
-            val_to_display(&a, num, sizeof(num));
-        } else {
-            val_to_display(v, num, sizeof(num));
+            if (db && neg) a.num = fabs(v->num);   /* DB takes the minus's place */
+            val_to_display(&a, out, size);
         }
-        q = skip_ws(num);
-        snprintf(out, (size_t)size, "%s", left ? q : num);
+        if (zero_blank && v->num == 0) memset(out, ' ', strlen(out));
+        if (left) left_justify(out);
+        if (cr && v->num > 0) append(out, size, " CR");
+        else if (db && neg) append(out, size, " DB");
         return;
     }
     /* the digits, as many as the template has, the sign taken by the
-     * picture.  A number shown as zero has no minus (val_unsign_zero),
-     * but keeps @('s parentheses: dBASE III PLUS shows -0.004 as 0.00,
-     * and with @( 99.99 as ( 0.00) */
-    snprintf(num, sizeof(num), "%.*f", ndec, fabs(v->num));
-    if (!(paren || cr || db) && !shows_zero(num)) snprintf(num, sizeof(num), "%.*f", ndec, v->num);
+     * picture (Clipper's @( and @X; dBASE's later, from the field).  A
+     * number shown as zero has no minus (val_unsign_zero), but keeps
+     * @('s parentheses: dBASE III PLUS shows -0.004 as 0.00, and with
+     * @( 99.99 as ( 0.00) */
+    unsign = paren || db;
+    if (dbase) {
+        dbase_digits(num, sizeof(num), v->num, ndec);
+    } else {
+        snprintf(num, sizeof(num), "%.*f", ndec, fabs(v->num));
+        if (!unsign && !shows_zero(num)) snprintf(num, sizeof(num), "%.*f", ndec, v->num);
+    }
     {
         char *dot = strchr(num, '.');
         int intlen = dot ? (int)(dot - num) : (int)strlen(num);
@@ -1373,10 +1510,15 @@ static void transform_number(const value_t *v, const char *picture, char *out, i
     if (zero_blank && v->num == 0) memset(digits, ' ', strlen(digits));
     {
         int di = 0, started = 0;
+        char fill = 0;   /* dBASE III: a $ or * fills every blank before the first digit */
+        if (dbase)
+            for (q = tpl; *q && !fill; q++)
+                if (*q == '$' || *q == '*') fill = *q;
         for (q = tpl; *q && o < size - 1; q++) {
             if (*q == '9' || *q == '#' || *q == '*' || *q == '$') {
                 char c = digits[di++];
                 if (c != ' ') started = 1;
+                else if (fill) c = fill;
                 else if (*q == '*' || *q == '$') c = *q;
                 out[o++] = c;
             } else if (*q == '.' && !started && di <= ndig) {
@@ -1385,29 +1527,25 @@ static void transform_number(const value_t *v, const char *picture, char *out, i
             } else if (*q == '.') {
                 out[o++] = euro ? ',' : '.';
             } else if (*q == ',') {
-                out[o++] = started ? (euro ? '.' : ',') : ' ';
+                out[o++] = started ? (euro ? '.' : ',') : (fill ? fill : ' ');
             } else {
                 out[o++] = *q;
             }
         }
         out[o] = '\0';
     }
+    if (dbase) {
+        dbase_functions(out, size, v->num, left, paren, cr, db);
+        return;
+    }
     if (paren && neg) {   /* the sign as parentheses */
         paren_field(out, size);
-    } else if (cr && neg) {
-        strncat(out, " CR", (size_t)size - strlen(out) - 1);
-    } else if (db && neg) {
-        strncat(out, " DB", (size_t)size - strlen(out) - 1);
+        if (left) left_justify(out);
+    } else {
+        if (left) left_justify(out);   /* the field's digits left, then DB after it */
+        if (db && neg) append(out, size, " DB");
     }
-    if (left) {
-        char *first = out;
-        while (*first == ' ') first++;
-        if (first > out) {
-            size_t n = strlen(first);
-            memmove(out, first, n);
-            memset(out + n, ' ', (size_t)(first - out));
-        }
-    }
+    if (cr && v->num > 0) append(out, size, " CR");
 }
 
 static int fn_transform(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
@@ -1565,7 +1703,7 @@ static int fn_curdir(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result)
     char buf[256];
     (void)ctx; (void)args; (void)nargs;
     if (getcwd(buf, sizeof(buf))) {
-        *result = val_str(buf);
+        *result = val_str(buf[0] == '/' ? buf + 1 : buf);   /* without its leading separator (the guide's) */
     } else {
         *result = val_str("");
     }
@@ -1650,7 +1788,7 @@ static int fn_inkey(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
     } else {
         timeout = 0.0;  /* INKEY() with no args = poll */
     }
-    *result = val_num((double)screen_inkey(timeout));
+    *result = val_narrow(screen_inkey(timeout), 3);
     return 0;
 }
 
@@ -1662,7 +1800,7 @@ static int fn_lastkey(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result
 
 static int fn_readkey(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
-    *result = val_num((double)screen_readkey());
+    *result = val_narrow(screen_readkey(), 3);
     return 0;
 }
 
@@ -1877,11 +2015,24 @@ static int fn_order(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
     if (nargs >= 1 && args[0].type == VAL_CHAR) {
         int idx = area_resolve_alias(val_text(&args[0]));
         if (idx >= 0) wa = area_get(idx);
-        else { *result = val_num(0); return 0; }
+        else { *result = val_str(""); return 0; }
     } else {
         wa = area_get_current();
     }
-    *result = val_num((double)wa->order);
+    /* the controlling index's name, FoxPro's and dBASE IV's: the file's,
+     * without its directory or extension, in capitals; "" with none
+     * (INDEXORD() is its number) */
+    if (wa->order > 0 && wa->order <= wa->num_indexes && wa->indexes[wa->order - 1].active) {
+        char name[256], *dot;
+        const char *base = strrchr(wa->indexes[wa->order - 1].filename, '/');
+        str_copy(name, base ? base + 1 : wa->indexes[wa->order - 1].filename, sizeof name);
+        dot = strrchr(name, '.');
+        if (dot) *dot = '\0';
+        str_upper(name);
+        *result = val_str(name);
+    } else {
+        *result = val_str("");
+    }
     return 0;
 }
 
@@ -1984,23 +2135,34 @@ static int fn_proper(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result)
 }
 
 static int fn_strtran(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    const char *s, *from, *to;
-    int slen, fromlen, tolen, i, pos = 0, cap;
+    /* STRTRAN(s, from [, to [, first [, count]]]): the occurrences from
+     * the first-th, count of them (all when not given); to is "" when
+     * not given (the guide's) */
+    const char *s, *from, *to = "";
+    int slen, fromlen, tolen = 0, i, pos = 0, cap, nth = 0, first = 1, count = -1;
     char *buf;
-    if (nargs < 3 || args[0].type != VAL_CHAR || args[1].type != VAL_CHAR || args[2].type != VAL_CHAR) {
-        ctx->error = "STRTRAN requires (string, from, to)";
+    if (nargs < 2 || args[0].type != VAL_CHAR || args[1].type != VAL_CHAR ||
+        (nargs >= 3 && args[2].type != VAL_CHAR && args[2].type != VAL_NIL)) {
+        ctx->error = "STRTRAN requires (string, from [, to [, first [, count]]])";
         return -1;
     }
     s = val_text(&args[0]); slen = val_len(&args[0]);
     from = val_text(&args[1]); fromlen = val_len(&args[1]);
-    to = val_text(&args[2]); tolen = val_len(&args[2]);
-    if (fromlen == 0) { *result = args[0]; return 0; }
+    if (nargs >= 3 && args[2].type == VAL_CHAR) { to = val_text(&args[2]); tolen = val_len(&args[2]); }
+    if (nargs >= 4 && args[3].type == VAL_NUM && args[3].num > 1) first = (int)args[3].num;
+    if (nargs >= 5 && args[4].type == VAL_NUM) count = args[4].num < 0 ? 0 : (int)args[4].num;
+    if (fromlen == 0 || count == 0) { *result = args[0]; return 0; }
     cap = slen + 16;
     buf = malloc((size_t)cap + 1);
     if (!buf) { ctx->error = "Out of memory"; return -1; }
     for (i = 0; i < slen; ) {
-        int hit = i + fromlen <= slen && memcmp(s + i, from, (size_t)fromlen) == 0;
-        int need = hit ? tolen : 1;
+        const char *add = s + i;
+        int need = 1, skip = 1;
+        if (i + fromlen <= slen && memcmp(s + i, from, (size_t)fromlen) == 0) {
+            nth++;
+            skip = need = fromlen;   /* kept, unless the occurrence is one to replace */
+            if (nth >= first && (count < 0 || nth < first + count)) { add = to; need = tolen; }
+        }
         if (pos + need > cap) {
             char *grown;
             cap = (pos + need) * 2;
@@ -2008,21 +2170,26 @@ static int fn_strtran(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result
             if (!grown) { free(buf); ctx->error = "Out of memory"; return -1; }
             buf = grown;
         }
-        if (hit) { memcpy(buf + pos, to, (size_t)tolen); pos += tolen; i += fromlen; }
-        else buf[pos++] = s[i++];
+        memcpy(buf + pos, add, (size_t)need);
+        pos += need;
+        i += skip;
     }
     *result = val_strn(buf, pos);
     free(buf);
     return 0;
 }
 
+static int val_compare(const value_t *a, const value_t *b);
+
+/* BETWEEN(value, low, high), FoxPro's: of any one type */
 static int fn_between(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx;
-    if (nargs < 3 || args[0].type != VAL_NUM || args[1].type != VAL_NUM || args[2].type != VAL_NUM) {
+    if (nargs < 3 || args[0].type != args[1].type || args[0].type != args[2].type ||
+        (args[0].type != VAL_NUM && args[0].type != VAL_CHAR && args[0].type != VAL_DATE)) {
         ctx->error = "BETWEEN requires (value, low, high)";
         return -1;
     }
-    *result = val_logic(args[0].num >= args[1].num && args[0].num <= args[2].num);
+    *result = val_logic(val_compare(&args[0], &args[1]) >= 0 && val_compare(&args[0], &args[2]) <= 0);
     return 0;
 }
 
@@ -2083,14 +2250,18 @@ static int fn_time(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     return 0;
 }
 
+/* SECONDS(): since midnight, to the hundredth (the guide's) */
 static int fn_seconds(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    struct timeval tv;
     time_t t;
     struct tm *tm;
     (void)ctx; (void)args; (void)nargs;
-    t = time(NULL);
+    if (gettimeofday(&tv, NULL) != 0) { tv.tv_sec = time(NULL); tv.tv_usec = 0; }
+    t = tv.tv_sec;
     tm = localtime(&t);
     if (tm)
-        *result = val_num((double)(tm->tm_hour * 3600 + tm->tm_min * 60 + tm->tm_sec));
+        *result = val_num_dec(tm->tm_hour * 3600 + tm->tm_min * 60 + tm->tm_sec +
+                              (double)(tv.tv_usec / 10000) / 100.0, 2, 10);
     else
         *result = val_num(0);
     return 0;
@@ -2204,7 +2375,16 @@ static int fn_ascan(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
             }
             continue;
         }
-        if (val_compare(&a->el[i], &args[1]) == 0) {
+        if (a->el[i].type == VAL_CHAR && args[1].type == VAL_CHAR) {
+            /* as = compares them: SET EXACT OFF, the element need only
+             * begin with the value (the guide's ASCAN) */
+            int mode = ctx->opts && !((set_options_t *)ctx->opts)->exact ? STR_CMP_PREFIX : STR_CMP_SET_EXACT;
+            if (str_compare(val_text(&a->el[i]), val_len(&a->el[i]),
+                            val_text(&args[1]), val_len(&args[1]), mode) == 0) {
+                *result = val_num((double)(i + 1));
+                return 0;
+            }
+        } else if (val_compare(&a->el[i], &args[1]) == 0) {
             *result = val_num((double)(i + 1));
             return 0;
         }
@@ -2225,7 +2405,20 @@ static int fn_asort(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
     for (i = start + 1; i < end; i++) {   /* insertion sort: stable */
         value_t tmp = a->el[i];
         j = i - 1;
-        while (j >= start && val_compare(&a->el[j], &tmp) > 0) {
+        while (j >= start) {
+            int before;   /* tmp goes before a->el[j] */
+            if (nargs >= 4 && args[3].type == VAL_BLOCK) {
+                /* ASORT(a, start, count, {|x, y| ...}): .T. when x comes
+                 * before y (the guide's) */
+                value_t pair[2], r;
+                pair[0] = tmp;
+                pair[1] = a->el[j];
+                if (ast_eval_block(ctx, &args[3], pair, 2, &r) != 0) return -1;
+                before = r.type == VAL_LOGIC && r.logic;
+            } else {
+                before = val_compare(&a->el[j], &tmp) > 0;
+            }
+            if (!before) break;
             a->el[j + 1] = a->el[j];
             j--;
         }
@@ -3056,7 +3249,7 @@ static int fn_subcode(const char *upper) {
         { "CHR", 1104 }, { "SPACE", 1105 }, { "REPLICATE", 1106 }, { "ASC", 1107 }, { "AT", 1108 },
         { "SUBSTR", 1110 }, { "LEN", 1111 }, { "YEAR", 1112 }, { "MONTH", 1113 }, { "DAY", 1114 },
         { "DOW", 1115 }, { "CMONTH", 1116 }, { "CDOW", 1117 }, { "DTOC", 1118 }, { "CTOD", 1119 },
-        { "DTOS", 1120 }, { "TRANSFORM", 1122 }, { "AADD", 1123 }, { "LEFT", 1124 },
+        { "DTOS", 1120 }, { "TYPE", 1121 }, { "TRANSFORM", 1122 }, { "AADD", 1123 }, { "LEFT", 1124 },
         { "STRTRAN", 1126 }, { "ALLTRIM", 2022 },
         { NULL, 0 } };
     int i;

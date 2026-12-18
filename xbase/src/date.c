@@ -265,6 +265,8 @@ int32_t date_from_display_ex(const char *s, date_format_t fmt, int epoch, int ho
         mm = a; dd = b; yy = c; break;
     }
 
+    if (mm == 0 && dd == 0 && yy == 0) return 0;   /* 00/00/00: the blank date (dBASE III) */
+
     /* 2-digit year windowing */
     if (yy >= 0 && yy < 100) {
         if (epoch > 0) {
@@ -277,7 +279,6 @@ int32_t date_from_display_ex(const char *s, date_format_t fmt, int epoch, int ho
         }
     }
 
-    if (mm == 0 && dd == 0 && yy == 0) return 0;
     if ((how & DATE_NEED_ALL) && !have_year)
         return 0;   /* CTOD("12/17"): no date (it was 12/17/00) */
     if (how & DATE_CARRY) return date_carried(yy, mm, dd);

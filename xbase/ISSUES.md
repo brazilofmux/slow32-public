@@ -1597,3 +1597,69 @@ YYYYMMDD comes in blank, where dBASE III makes a date of its digits.
 Tests: test_files11 (FILES11.PRG makes the files, FILES11B.PRG is
 dBASE III's, with its output); test_total_join_update moved to dBASE
 III's UPDATE; xbc/tests files.
+
+### The functions: the manual's chapter 12 — RESOLVED 2026-12-18
+
+Held against dBASE III PLUS 1.1 (each function's answer, one to a line)
+and the guide's Clipper 5.2, its examples' results run:
+
+- TRANSFORM()'s @C put CR after a negative number, not a positive one,
+  and @CX never gave DB.  Compiled, @X with no template kept the minus,
+  @BX put the blanks after DB, and @Z with no template showed 0.
+- Under the interpreter TRANSFORM() rounded to the template's
+  decimals.  dBASE III rounds to SET DECIMALS (a half to even, the
+  8087's) and then cuts: 1.99 in 99 is 1, 1.56 in 9.9 is 1.5.  @( put
+  "(" over the field's first place, losing a digit ((**) for -500 in
+  999): dBASE III's field goes between parentheses, or blanks, with a
+  place kept for the sign; a $ fills every leading blank, and with no
+  template @B, @C, @X and @( shape ten digits and SET DECIMALS.
+- STRTRAN() passed over its start and count (STRTRAN(s, "x", "y", 2)
+  replaced every one) and would not be called without the replacement.
+- PADL() cut a long value from the left, PADC() from both sides: the
+  guide's PAD() keeps its first characters.  A number or a date was an
+  error; the guide pads both.
+- MEMOLINE() kept a line's carriage return (a line one short of its
+  width, a CR in it), gave blanks past the last line (the guide's ""),
+  and with word wrap off went on wrapping: MLCOUNT(s, 20, 4, .F.)
+  counted the wrapped lines, not the hard ones.
+- ASORT() passed over its order block; ASCAN() compared text exactly
+  under SET EXACT OFF, where the guide's compares as = does.
+- SUBSTR() under the interpreter was Clipper's: a start of 0 gave the
+  first characters (dBASE III: the null string), a negative length
+  nothing (the rest), and a start outside the string no error (62).
+  SPACE() of a negative number, CHR() past 255, SQRT() of a negative
+  number (it gave 0), LOG() of zero or less and STR() with decimals
+  past 15 or not fewer than its width are dBASE III's errors 60, 57,
+  61, 58 and 63; STR() with a width of 0 is "", a negative width ten
+  columns.  Compiled, LOG(0) was an
+  error, Clipper's overflow.
+- CTOD("00/00/00") was 11/30/1999; it is the blank date.
+- TYPE() of a value that is not text gave the value's type: dBASE III's
+  error 11, Clipper's BASE/1121.  An argument of the wrong type was
+  error 14 to ERROR(); dBASE III's is 11.
+- MAX() and MIN() refused dates compiled (the guide takes them);
+  BETWEEN() refused text and dates (FoxPro's takes any type).
+- MOD() under the interpreter took the wider argument's width and the
+  more decimals; dBASE III's are the dividend's.  ASC() shows four
+  columns, ROW(), COL(), INKEY(), READKEY() three, PROW() and PCOL()
+  four, as dBASE III shows them.  FKMAX() and FKLABEL() are dBASE III's
+  under the interpreter (9; F2 to F10).
+- ORDER() gave a number (INDEXORD()'s); FoxPro's and dBASE IV's is the
+  controlling index's name.  SECONDS() had no hundredths; CURDIR() kept
+  its leading separator.
+
+Open, for chapter 15: under ON ERROR dBASE III goes on with the
+command, the failed call's value a substitute (SQRT(-1) leaves an
+overflow), and runs no handler for an error straight after another;
+an error here ends the command.
+
+Not done: dBASE III held a string to 254 characters, STR() to 19
+columns (the ledger asks STR(n, 20, 2)) and CHR(0) to no character; NDX() gives the index file's name as it is on the disk, in
+capitals, where dBASE III gives the name as typed.  Clipper's guide has
+nine functions this has not (DBRLOCK, DBRLOCKLIST, DBRUNLOCK, RDDLIST,
+RDDNAME, RDDSETDEFAULT, GETDOSETKEY, READFORMAT, READUPDATED).
+
+Tests: test_functions12 (FUNCS12.PRG, dBASE III's output); xbc/tests
+functions12; nine expected files moved for ASC()'s, INKEY()'s and
+READKEY()'s widths, TYPE() of a value, @( and ORDER(); CPU8MODE.PRG
+asks SUBSTR(s, LEN(s) - 1) where it asked Clipper's SUBSTR(s, -2).
