@@ -190,7 +190,11 @@ that is a number alone is `GO` to that record, as in dBASE III.
 ## Adding and changing records {#replace}
 
 `APPEND BLANK` adds a record at the end, every field blank, and makes
-it the current one.  `REPLACE field WITH value [, field WITH value
+it the current one.  `INSERT BLANK` puts one after the current record,
+or before it with `BEFORE`, the records after it moving up a number,
+as dBASE III does; with an index open it is `APPEND BLANK` (`APPEND`
+and `INSERT` without `BLANK` edit the new record at the screen:
+[chapter 13](13-screen.md#edit)).  `REPLACE field WITH value [, field WITH value
 ...]` sets fields of the current record (with a scope or a condition,
 of each record they take; chapter 9).  A value of the wrong type is an
 error, dBASE III's "Data type mismatch" or Clipper's `DBFNTX/1020`

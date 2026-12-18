@@ -69,6 +69,9 @@ int cmd_field_display_width(dbf_t *db, int f);
 void cmd_indexes_capture_keys(dbf_t *db, char keys[][MAX_INDEX_KEY+1]);
 int cmd_indexes_update_current(dbf_t *db, char keys[][MAX_INDEX_KEY+1]);
 void cmd_indexes_insert_current(dbf_t *db);
+void cmd_append_take_back(dbf_t *db);                /* APPEND's new last record taken back, keys and all */
+uint32_t cmd_insert_blank(dbf_t *db, int before);    /* INSERT BLANK [BEFORE]: the new record's number, 0 if none */
+void cmd_insert_take_back(dbf_t *db, uint32_t at);   /* INSERT's record taken back, the ones after it down again */
 void cmd_ctx_setup(void);
 
 /* Commands for compiled code (xbc/), without dispatch or re-parsing */

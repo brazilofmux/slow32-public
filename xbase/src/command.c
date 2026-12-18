@@ -4791,6 +4791,87 @@ static void append_take_back(dbf_t *db) {
     dbf_write_header_counts(db);
 }
 
+/* A table with an index open: INSERT is APPEND there, as in dBASE III */
+static int any_index_active(void) {
+    work_area_t *wa = cur_wa();
+    int i;
+    for (i = 0; i < wa->num_indexes; i++)
+        if (wa->indexes[i].active) return 1;
+    return 0;
+}
+
+/* The last record, a new one, taken back: its keys out of the indexes,
+ * then the record (APPEND's full screen, a record it is not to keep) */
+void cmd_append_take_back(dbf_t *db) {
+    work_area_t *wa = cur_wa();
+    char keys[MAX_INDEXES][MAX_INDEX_KEY + 1];
+    int i;
+    if (db->record_count == 0) return;
+    if (db->current_record != db->record_count) dbf_read_record(db, db->record_count);
+    indexes_capture_keys(db, keys);
+    for (i = 0; i < wa->num_indexes; i++) {
+        index_t *idx = &wa->indexes[i];
+        if (idx->active && keys[i][0]) {
+            index_remove(idx, keys[i], db->current_record);
+            index_flush(idx);
+        }
+    }
+    append_take_back(db);
+}
+
+/* INSERT BLANK [BEFORE]: a blank record after the current one, or before
+ * it, the records after it moved up one, as dBASE III puts it; with an
+ * index open, or at the end of the file, APPEND BLANK's.  The new
+ * record's number, 0 when there is none */
+uint32_t cmd_insert_blank(dbf_t *db, int before) {
+    uint32_t at, r;
+    if (!dbf_is_open(db)) {
+        prog_error(ERR_NO_DATABASE, "No database in use");
+        return 0;
+    }
+    if (db->record_dirty) dbf_flush_record(db);
+    at = db->current_record;
+    if (!before) at++;
+    if (at == 0) at = 1;
+    if (any_index_active() || at > db->record_count) {
+        uint32_t n = db->record_count;
+        cmd_append_blank(db);
+        return db->record_count > n ? db->current_record : 0;
+    }
+    if (dbf_append_blank_ex(db, wa_writes_eager(db)) < 0) {
+        prog_error(ERR_FILE_IO, "Error appending record");
+        return 0;
+    }
+    for (r = db->record_count; r > at; r--) {   /* each record up one, from the end */
+        dbf_read_record(db, r - 1);
+        db->current_record = r;
+        db->record_dirty = 1;
+        dbf_flush_record(db);
+    }
+    db->current_record = at;
+    memset(db->record_buf, ' ', db->record_size);
+    db->record_dirty = 1;
+    dbf_flush_record(db);
+    expr_ctx.eof_flag = 0;
+    expr_ctx.bof_flag = 0;
+    return at;
+}
+
+/* INSERT's record taken back: the records after it down one again (with
+ * an index open it was APPEND's, the last) */
+void cmd_insert_take_back(dbf_t *db, uint32_t at) {
+    uint32_t r;
+    if (any_index_active() || at >= db->record_count) { cmd_append_take_back(db); return; }
+    for (r = at; r < db->record_count; r++) {
+        dbf_read_record(db, r + 1);
+        db->current_record = r;
+        db->record_dirty = 1;
+        dbf_flush_record(db);
+    }
+    db->current_record = db->record_count;
+    append_take_back(db);
+}
+
 static int append_text_finish(append_text_t *t) {
     dbf_t *db = t->db;
     clause_t *c = &t->o->c;
@@ -7361,14 +7442,30 @@ static void h_create(dbf_t *db, lexer_t *l) {
 
 static void h_append(dbf_t *db, lexer_t *l) {
     lex_next(l); /* skip APPEND */
-    if (cmd_kw(l, "BLANK")) {
+    if (l->current.type == TOK_EOF) {
+        cmd_append(db);   /* full screen (browse.c) */
+    } else if (cmd_kw(l, "BLANK")) {
         cmd_append_blank(db);
         lex_next(l);
     } else if (cmd_kw(l, "FROM")) {
         lex_next(l);
         char arg[256]; lex_get_remaining(l, arg, sizeof(arg));
         cmd_append_from(db, arg);
-    } else printf("Syntax: APPEND BLANK | APPEND FROM <filename>\n");
+    } else prog_error(ERR_SYNTAX, "Syntax error");
+}
+
+/* INSERT [BLANK] [BEFORE] (dBASE III's) */
+static void h_insert(dbf_t *db, lexer_t *l) {
+    int blank = 0, before = 0;
+    lex_next(l); /* skip INSERT */
+    while (l->current.type != TOK_EOF) {
+        if (cmd_kw(l, "BLANK")) blank = 1;
+        else if (cmd_kw(l, "BEFORE")) before = 1;
+        else { prog_error(ERR_SYNTAX, "Syntax error"); return; }
+        lex_next(l);
+    }
+    if (blank) (void)cmd_insert_blank(db, before);
+    else cmd_insert(db, before);
 }
 
 static void h_copy(dbf_t *db, lexer_t *l) {
@@ -9018,7 +9115,7 @@ static cmd_entry_t cmd_table[] = {
     { "ERASE", h_erase }, { "FIND", h_find },
     { "GATHER", h_gather }, { "GO", h_go }, { "GOTO", h_go },
     { "IF", h_if }, { "INDEX", h_index },
-    { "INPUT", h_input }, { "JOIN", h_join }, { "KEYBOARD", h_keyboard },
+    { "INPUT", h_input }, { "INSERT", h_insert }, { "JOIN", h_join }, { "KEYBOARD", h_keyboard },
     { "LABEL", h_label }, { "LIST", h_list },
     { "LOCATE", h_locate }, { "LOOP", h_loop },
     { "MENU", h_menu }, { "MODIFY", h_modify }, { "ON", h_on },

@@ -2,6 +2,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <time.h>
 #include "browse.h"
 #include "keys.h"
 #include "command.h"
@@ -12,6 +13,8 @@
 #include "util.h"
 #include "index.h"
 #include "area.h"
+
+enum { ED_EDIT, ED_APPEND, ED_INSERT };   /* the commands of EDIT's screen */
 
 #ifdef __slow32__
 #include <term.h>
@@ -136,6 +139,8 @@ static void put_437(const char *s) {
         unsigned char b = (unsigned char)*s;
         if (b >= 0x18 && b <= 0x1B)
             screen_tputc(cp_current() == CP_UTF8 ? (int)arrows[b - 0x18] : "^v><"[b - 0x18]);
+        else if (b == 0x10 || b == 0x11)   /* the triangles, > and < */
+            screen_tputc(cp_current() == CP_UTF8 ? (b == 0x10 ? 0x25BA : 0x25C4) : (b == 0x10 ? '>' : '<'));
         else
             screen_tputc(cp_char_437(b));
     }
@@ -152,10 +157,43 @@ static void edit_menu_border(unsigned char left, unsigned char join, unsigned ch
     }
 }
 
+/* The status bar on row 22 (BROWSE's, and EDIT's, APPEND's and INSERT's
+ * under SET STATUS ON): the command, the drive, the alias, the record
+ * and the count, Ins and Del, between dBASE III's double bars (CP437) */
+static void status_bar(const char *label, const char *rec, int del) {
+    char line[128];
+    int r = screen_get_row(), c = screen_get_col();
+    screen_tgoto(22, 0);
+    snprintf(line, sizeof(line), "%-16s" "\xBA" "<C:>" "\xBA" "%-23.23s" "\xBA" "%-19.19s" "\xBA" "%-3s%-3s" "\xBA",
+             label, area_get_current()->alias, rec, screen_insert_mode() ? "Ins" : "", del ? "Del" : "");
+    put_437(line);
+    screen_tgoto(r, c);
+}
+
 static dbf_t *edit_db;
+static int edit_mode;                     /* ED_EDIT, ED_APPEND or ED_INSERT */
+static uint32_t edit_newrec;              /* APPEND's or INSERT's new record, not yet kept */
+static const unsigned char *edit_blank;   /* ... as it was made */
+static int edit_new_start;                /* Enter at its start, untouched: the command ends */
+
+static int edit_status_on(void) {
+    const set_options_t *so = cmd_get_set_opts();
+    return so && so->status;
+}
 
 static void edit_paint_status(dbf_t *db) {
     char hdr[32];
+    if (edit_status_on()) {   /* the bar; a new record not counted yet */
+        static const char *const label[3] = { "EDIT", "APPEND", "INSERT" };
+        int isnew = edit_newrec && db->current_record == edit_newrec;
+        if (isnew && edit_mode == ED_APPEND)
+            snprintf(hdr, sizeof(hdr), "Rec: EOF/%u", (unsigned)db->record_count - 1);
+        else
+            snprintf(hdr, sizeof(hdr), "Rec: %u/%u", (unsigned)db->current_record,
+                     (unsigned)db->record_count - (isnew ? 1 : 0));
+        status_bar(label[edit_mode], hdr, db->record_buf[0] == '*');
+        return;
+    }
     snprintf(hdr, sizeof(hdr), "Record No.%7u", (unsigned)db->current_record);
     screen_tgoto(0, 0);
     screen_tputs(hdr);
@@ -163,8 +201,24 @@ static void edit_paint_status(dbf_t *db) {
     screen_tputs(db->record_buf[0] == '*' ? "Del" : "   ");
 }
 
+static int edit_untouched(const dbf_t *db) {
+    return edit_newrec && db->current_record == edit_newrec &&
+           memcmp(db->record_buf, edit_blank, db->record_size) == 0;
+}
+
 static int edit_key(int key) {
-    if (key != K_CTRL_U || !edit_db) return 0;
+    if (!edit_db) return 0;
+    if (key == K_ENTER && edit_untouched(edit_db)) {
+        int g, pos, w;
+        screen_read_cursor(&g, &pos, &w);
+        if (g == 0 && pos == 0) { edit_new_start = 1; return 2; }
+    }
+    if (key == K_INS && edit_status_on()) {   /* Ins on the bar */
+        screen_insert_toggle();
+        edit_paint_status(edit_db);
+        return 1;
+    }
+    if (key != K_CTRL_U) return 0;
     edit_db->record_buf[0] = edit_db->record_buf[0] == '*' ? ' ' : '*';
     edit_db->record_dirty = 1;
     {
@@ -186,11 +240,30 @@ static void edit_restore(dbf_t *db, const unsigned char *orig) {
     dbf_flush_record(db);
 }
 
-static void cmd_edit_impl(dbf_t *db, const char *args)
+/* A new record for APPEND (the end) or INSERT (after the current one, or
+ * before it): its number, 0 when none was made */
+static uint32_t edit_add(dbf_t *db, int mode, int before) {
+    uint32_t n = db->record_count;
+    if (mode == ED_INSERT) return cmd_insert_blank(db, before);
+    cmd_api_append_blank();
+    return db->record_count > n ? db->current_record : 0;
+}
+
+/* EDIT, APPEND and INSERT: dBASE III's screen, a record at a time.
+ * APPEND and INSERT edit a new record, made blank, and keep it when it
+ * was changed or Ctrl-End ends them: Esc, or leaving it untouched -- or
+ * Enter at its start -- takes it back.  INSERT ends with its record;
+ * APPEND goes on to another new record past one it kept, and from the
+ * records before it (Up or PgUp from an untouched new record, or from
+ * a changed one, which is kept and stays) it edits as EDIT does, until
+ * past the last, where a new record is made again.  APPEND ends on the
+ * table's last record. */
+static void cmd_edit_impl(dbf_t *db, const char *args, int mode, int before)
 {
     browse_state_t bs;
     int nf, menu, top, page = 0, npages = 1;
-    unsigned char *orig;
+    unsigned char *orig, *blank;
+    uint32_t newrec = 0, at = 0;
     const set_options_t *so = cmd_get_set_opts();
     const char *fmt = val_dbase_widths() ? area_get_current()->format : NULL;
 
@@ -201,99 +274,152 @@ static void cmd_edit_impl(dbf_t *db, const char *args)
     menu = so ? so->menu : 1;
     top = menu ? 7 : 1;
 
-    /* Parse optional record number */
-    if (args && args[0]) {
-        const char *p = skip_ws(args);
-        if (*p >= '0' && *p <= '9') {
-            uint32_t recno = (uint32_t)atoi(p);
-            if (recno >= 1 && recno <= db->record_count)
-                dbf_read_record(db, recno);
+    if (mode == ED_EDIT) {
+        /* Parse optional record number */
+        if (args && args[0]) {
+            const char *p = skip_ws(args);
+            if (*p >= '0' && *p <= '9') {
+                uint32_t recno = (uint32_t)atoi(p);
+                if (recno >= 1 && recno <= db->record_count)
+                    dbf_read_record(db, recno);
+            }
+        }
+        /* Position at first valid record if needed */
+        if (db->current_record == 0 || db->current_record > db->record_count || db->record_count == 0) {
+            if (nav_top(&bs) != 0) {
+                prog_error(ERR_RECORD_RANGE, "No records");
+                return;
+            }
         }
     }
-
-    /* Position at first valid record if needed */
-    if (db->current_record == 0 || db->current_record > db->record_count || db->record_count == 0) {
-        if (nav_top(&bs) != 0) {
-            prog_error(ERR_RECORD_RANGE, "No records");
-            return;
-        }
+    orig = malloc(db->record_size);
+    blank = malloc(db->record_size);
+    if (!orig || !blank) { free(orig); free(blank); return; }
+    if (mode != ED_EDIT) {
+        at = newrec = edit_add(db, mode, before);
+        if (!newrec) { free(orig); free(blank); return; }
+        memcpy(blank, db->record_buf, db->record_size);
     }
     cmd_follow_relations();
-    orig = malloc(db->record_size);
-    if (!orig) return;
     nf = total_fields(&bs);
     if (fmt) npages = cmd_format_pages(fmt);
 
     for (;;) {
-        int i, code;
+        int i, code, onnew, changed;
         memcpy(orig, db->record_buf, db->record_size);
         if (fmt) {
-            /* a format open (dBASE III): its pages and nothing else; past
-             * the last page the next record, before the first the one
-             * before */
+            /* a format open (dBASE III): its pages and nothing else */
             cmd_format_page(fmt, page);
-            edit_db = db;
-            screen_set_read_key_hook(edit_key);
-            screen_read();
-            screen_set_read_key_hook(NULL);
-            edit_db = NULL;
-            code = screen_readkey() & 0xFF;
-            if (code == 12) { edit_restore(db, orig); break; }
-            if (db->record_dirty) dbf_flush_record(db);
-            if (code == 14) break;
-            if (code == 6 || code == 4) {
-                if (page > 0) { page--; continue; }
-                if (nav_prev(&bs) != 0) break;
-            } else {
-                if (page + 1 < npages) { page++; continue; }
-                page = 0;
-                if (nav_next(&bs) != 0) { cmd_api_skip("1"); break; }
+        } else {
+            screen_clear_gets();
+            screen_tclear(0);
+            edit_mode = mode;
+            edit_newrec = newrec;
+            edit_paint_status(db);
+            if (menu) {
+                screen_tgoto(1, 0);
+                edit_menu_border(0xC9, 0xCB, 0xBB);
+                for (i = 0; i < 4; i++) { screen_tgoto(2 + i, 0); put_437(edit_menu[i]); }
+                screen_tgoto(6, 0);
+                edit_menu_border(0xC8, 0xCA, 0xBC);
             }
-            cmd_follow_relations();
-            continue;
-        }
-        screen_clear_gets();
-        screen_tclear(0);
-        edit_paint_status(db);
-        if (menu) {
-            screen_tgoto(1, 0);
-            edit_menu_border(0xC9, 0xCB, 0xBB);
-            for (i = 0; i < 4; i++) { screen_tgoto(2 + i, 0); put_437(edit_menu[i]); }
-            screen_tgoto(6, 0);
-            edit_menu_border(0xC8, 0xCA, 0xBC);
-        }
-        for (i = 0; i < nf && top + i < 24; i++) {
-            int fi = get_field_index(&bs, i);
-            screen_tgoto(top + i, 0);
-            screen_tputs(db->fields[fi].name);
-            if (db->fields[fi].type == 'M')
-                screen_get_text(top + i, 12, "memo");   /* a stop, as dBASE III's EDIT has it */
-            else
-                screen_get_field(top + i, 12, db->fields[fi].name, NULL);
+            for (i = 0; i < nf && top + i < 24; i++) {
+                int fi = get_field_index(&bs, i);
+                screen_tgoto(top + i, 0);
+                screen_tputs(db->fields[fi].name);
+                if (db->fields[fi].type == 'M')
+                    screen_get_text(top + i, 12, "memo");   /* a stop, as dBASE III's EDIT has it */
+                else
+                    screen_get_field(top + i, 12, db->fields[fi].name, NULL);
+            }
         }
         edit_db = db;
+        edit_newrec = newrec;
+        edit_blank = blank;
+        edit_new_start = 0;
         screen_set_read_key_hook(edit_key);
         screen_read();
         screen_set_read_key_hook(NULL);
         edit_db = NULL;
-        code = screen_readkey() & 0xFF;
+        code = edit_new_start ? 16 : screen_readkey() & 0xFF;
+        if (edit_new_start) screen_set_readkey(16);
+        onnew = newrec && db->current_record == newrec;
+        changed = onnew && memcmp(db->record_buf, blank, db->record_size) != 0;
+
+        /* a format's pages: past the last the next record, before the
+         * first the one before */
+        if (fmt && code != 12 && code != 14 && code != 16) {
+            int back = code == 6 || code == 4;
+            if (back ? page > 0 : page + 1 < npages) {
+                if (db->record_dirty) dbf_flush_record(db);
+                page += back ? -1 : 1;
+                continue;
+            }
+            page = 0;
+        }
+
+        if (onnew) {
+            if (code == 14) {   /* Ctrl-End keeps it, changed or not */
+                if (db->record_dirty) dbf_flush_record(db);
+                screen_set_readkey(14 + 256);
+                newrec = 0;
+                break;
+            }
+            if (code == 12 || !changed) {   /* taken back */
+                if (mode == ED_INSERT) cmd_insert_take_back(db, newrec);
+                else cmd_append_take_back(db);
+                newrec = 0;
+                if (code == 12 || mode == ED_INSERT || !(code == 4 || code == 6) || db->record_count == 0) break;
+                dbf_read_record(db, db->record_count);   /* Up or PgUp: the last record, as EDIT */
+                cmd_follow_relations();
+                continue;
+            }
+            if (db->record_dirty) dbf_flush_record(db);
+            newrec = 0;   /* kept: one of the table's now */
+            if (mode == ED_INSERT) break;
+            if (code == 4 || code == 6) continue;   /* it stays on the screen */
+            if (!(newrec = edit_add(db, ED_APPEND, 0))) break;
+            memcpy(blank, db->record_buf, db->record_size);
+            cmd_follow_relations();
+            continue;
+        }
         if (code == 12) { edit_restore(db, orig); break; }
         if (db->record_dirty) dbf_flush_record(db);   /* Ctrl-U's mark */
         if (code == 14) break;
         if (code == 6 || code == 4) {
             if (nav_prev(&bs) != 0) break;
         } else if (nav_next(&bs) != 0) {
+            if (mode == ED_APPEND) {   /* past the last: a new record again */
+                if (!(newrec = edit_add(db, ED_APPEND, 0))) break;
+                memcpy(blank, db->record_buf, db->record_size);
+                cmd_follow_relations();
+                continue;
+            }
             cmd_api_skip("1");   /* past the last: the end of the file */
             break;
         }
         cmd_follow_relations();
     }
     free(orig);
+    free(blank);
     screen_clear_gets();
+    if (mode == ED_APPEND && db->record_count > 0)
+        dbf_read_record(db, db->record_count);
+    else if (mode == ED_INSERT && db->current_record == 0 && db->record_count > 0)
+        dbf_read_record(db, at <= db->record_count ? at : db->record_count);
     /* the screen left as it is, row 0's record number gone and the
      * cursor home, as dBASE III leaves it (with a format, the cursor
      * where the READ left it) */
-    if (!fmt) {
+    if (!fmt && edit_status_on()) {
+        /* under SET STATUS dBASE III leaves the screen and the cursor, its
+         * bar the command line's */
+        char rec[32];
+        if (db->current_record >= 1 && db->current_record <= db->record_count)
+            snprintf(rec, sizeof(rec), "Rec: %u/%u", (unsigned)db->current_record, (unsigned)db->record_count);
+        else
+            snprintf(rec, sizeof(rec), "Rec: EOF/%u", (unsigned)db->record_count);
+        status_bar("Command", rec, db->current_record >= 1 && db->record_buf[0] == '*');
+    } else if (!fmt) {
         screen_tgoto(0, 0);
         screen_tclear(1);
         screen_tgoto(0, 0);
@@ -301,7 +427,7 @@ static void cmd_edit_impl(dbf_t *db, const char *args)
 }
 #endif /* HAS_TERM */
 
-void cmd_edit(dbf_t *db, const char *args)
+static void edit_command(dbf_t *db, const char *args, int mode, int before, const char *name)
 {
     cmd_ctx_setup();
     if (!dbf_is_open(db)) {
@@ -310,15 +436,19 @@ void cmd_edit(dbf_t *db, const char *args)
     }
 #if HAS_TERM
     if (!screen_term_available()) {
-        printf("EDIT requires terminal mode.\n");
+        printf("%s requires terminal mode.\n", name);
         return;
     }
-    cmd_edit_impl(db, args);
+    cmd_edit_impl(db, args, mode, before);
 #else
-    (void)args;
-    printf("EDIT requires terminal mode.\n");
+    (void)args; (void)mode; (void)before;
+    printf("%s requires terminal mode.\n", name);
 #endif
 }
+
+void cmd_edit(dbf_t *db, const char *args)  { edit_command(db, args, ED_EDIT, 0, "EDIT"); }
+void cmd_append(dbf_t *db)                  { edit_command(db, NULL, ED_APPEND, 0, "APPEND"); }
+void cmd_insert(dbf_t *db, int before)      { edit_command(db, NULL, ED_INSERT, before, "INSERT"); }
 
 /* ------------------------------------------------------------------ */
 /*  BROWSE (spreadsheet grid view)                                     */
@@ -360,6 +490,11 @@ typedef struct {
     int nrecs, row;             /* records shown, the current one's row */
     int cf;                     /* the current field */
     int quit;                   /* a key that ended the READ, by the hook */
+    int noappend;               /* NOAPPEND: no new records past the last */
+    uint32_t newrec;            /* a new record ("Add new records."), not yet kept */
+    unsigned char *blank;       /* ... as it was made */
+    int msg;                    /* row 24's line: 0 none yet, 1 View, 2 Add */
+    int updated;                /* anything changed: READKEY()'s 256 */
 } brw_t;
 
 static brw_t *brw;   /* the BROWSE whose READ the hook serves */
@@ -412,19 +547,14 @@ static void brw_layout(brw_t *b) {
 
 static void brw_paint_status(const brw_t *b) {
     dbf_t *db = b->bs.db;
-    char rec[32], line[128];
-    const char *alias = area_get_current()->alias;
-    int r = screen_get_row(), c = screen_get_col();
-    if (db->current_record == 0 || db->current_record > db->record_count)
+    char rec[32];
+    if (b->newrec && db->current_record == b->newrec)   /* a new record: not counted yet */
+        snprintf(rec, sizeof(rec), "Rec: EOF/%u", (unsigned)db->record_count - 1);
+    else if (db->current_record == 0 || db->current_record > db->record_count)
         snprintf(rec, sizeof(rec), "Rec: EOF/%u", (unsigned)db->record_count);
     else
         snprintf(rec, sizeof(rec), "Rec: %u/%u", (unsigned)db->current_record, (unsigned)db->record_count);
-    screen_tgoto(22, 0);
-    snprintf(line, sizeof(line), "%-16s" "\xBA" "<C:>" "\xBA" "%-23.23s" "\xBA" "%-19.19s" "\xBA" "%-3s%-3s" "\xBA",
-             "BROWSE", alias, rec, screen_insert_mode() ? "Ins" : "",
-             db->record_buf[0] == '*' ? "Del" : "");
-    put_437(line);
-    screen_tgoto(r, c);
+    status_bar("BROWSE", rec, db->record_buf[0] == '*');
 }
 
 /* A row blank: spaces, not the terminal's clear -- in a buffered update
@@ -512,6 +642,165 @@ static int brw_step(brw_t *b, int n) {
     return k;
 }
 
+static int brw_untouched(const brw_t *b) {
+    dbf_t *db = b->bs.db;
+    return b->newrec && db->current_record == b->newrec &&
+           memcmp(db->record_buf, b->blank, db->record_size) == 0;
+}
+
+/* Row 24: "View and edit fields.", or on a new record "Add new records." */
+static void brw_paint_msg(brw_t *b) {
+    int add = b->newrec && b->bs.db->current_record == b->newrec ? 2 : 1;
+    if (b->msg == add) return;
+    b->msg = add;
+    brw_blank(24);
+    screen_tgoto(24, add == 2 ? 32 : 29);
+    screen_tputs(add == 2 ? "Add new records." : "View and edit fields.");
+}
+
+/* Down past the last record: dBASE III's question on row 23, one key
+ * its answer -- Y a new record at the end, its row under the last */
+static int brw_ask_add(brw_t *b) {
+    static const char q[] = "===> Add new records? (Y/N)";
+    dbf_t *db = b->bs.db;
+    uint32_t n = db->record_count;
+    int key;
+    if (b->noappend) return 0;
+    screen_tgoto(23, 26);
+    screen_tputs(q);
+    screen_tgoto(23, 26 + (int)sizeof(q));
+    key = screen_getkey();
+    brw_blank(23);
+    if (key != 'Y' && key != 'y') return 0;
+    cmd_api_append_blank();
+    if (db->record_count == n) return 0;
+    b->newrec = db->current_record;
+    memcpy(b->blank, db->record_buf, db->record_size);
+    return 1;
+}
+
+/* The new record taken back: the last record current, the page again */
+static void brw_take_back(brw_t *b) {
+    dbf_t *db = b->bs.db;
+    cmd_append_take_back(db);
+    b->newrec = 0;
+    if (db->record_count > 0) brw_goto(b, db->record_count);
+}
+
+/* A line centered on a row, the row blank first (CP437) */
+static void brw_center(int row, const char *s) {
+    brw_blank(row);
+    screen_tgoto(row, (80 - (int)strlen(s)) / 2);
+    put_437(s);
+}
+
+/* An option's value, typed in a box on rows 1 to 3: dBASE III's box,
+ * its prompt, the value after it.  1 with the value, 0 for Esc */
+static int brw_ask(int left, int right, const char *prompt, int at, int max, char *out) {
+    int n = 0, c, key;
+    screen_tgoto(1, left);
+    screen_tputc(cp_char_437(0xC9));
+    for (c = left + 1; c < right; c++) screen_tputc(cp_char_437(0xCD));
+    screen_tputc(cp_char_437(0xBB));
+    screen_tgoto(2, left);
+    screen_tputc(cp_char_437(0xBA));
+    screen_tputs(prompt);
+    for (c = left + 1 + (int)strlen(prompt); c < right; c++) screen_tputc(' ');
+    screen_tputc(cp_char_437(0xBA));
+    screen_tgoto(3, left);
+    screen_tputc(cp_char_437(0xC8));
+    for (c = left + 1; c < right; c++) screen_tputc(cp_char_437(0xCD));
+    screen_tputc(cp_char_437(0xBC));
+    brw_center(23, "Enter new value.  Finish with \x11\xC4\xD9.");
+    out[0] = '\0';
+    for (;;) {
+        screen_tgoto(2, at + n);
+        key = screen_getkey();
+        if (key == K_ENTER) return 1;
+        if (key == K_ESC || key == KEY_NONE) return 0;
+        if ((key == K_BS || key == 127) && n > 0) {
+            out[--n] = '\0';
+            screen_tgoto(2, at + n);
+            screen_tputc(' ');
+        } else if (key >= ' ' && key < 127 && n < max) {
+            screen_tgoto(2, at + n);
+            screen_tputc(key);
+            out[n++] = (char)key;
+            out[n] = '\0';
+        }
+    }
+}
+
+/* Ctrl-Home: dBASE III's options on row 0 -- Bottom, Top, Lock, Record
+ * No. and Freeze, the time beside them -- one chosen with Left and Right
+ * (round from either end) and Enter; Esc leaves them.  Lock, Record No.
+ * and Freeze ask their value in a box.  1 when the page is to be made
+ * again from the current record (Bottom, Top, Record No.) */
+static int brw_options(brw_t *b) {
+    static const char *const name[5] = { "Bottom", "Top", "Lock", "Record No.", "Freeze" };
+    static const int col[5] = { 1, 16, 28, 41, 60 };
+    static const char *const help[5] = {
+        "Go to end of the file.", "Go to the beginning of the file.",
+        "Enter number of fields on the left that are to remain stationary during a pan.",
+        "Go to a specified record number in the file.", "Enter a single field name to edit.",
+    };
+    dbf_t *db = b->bs.db;
+    int cur = 0, k, key, heads = 0;
+    char val[16];
+    for (;;) {
+        time_t t = time(NULL);
+        struct tm *tm = localtime(&t);
+        char clock[16];
+        term_begin_update();
+        brw_blank(0);
+        for (k = 0; k < 5; k++) {
+            screen_tgoto(0, col[k]);
+            if (k == cur) screen_tattr(7);
+            screen_tputs(name[k]);
+            if (k == cur) screen_tattr(0);
+        }
+        if (tm) {
+            int h = tm->tm_hour % 12;
+            snprintf(clock, sizeof(clock), "%02d:%02d:%02d %s", h ? h : 12, tm->tm_min, tm->tm_sec,
+                     tm->tm_hour < 12 ? "am" : "pm");
+            screen_tgoto(0, 68);
+            screen_tputs(clock);
+        }
+        brw_center(23, "Position selection bar with \x1B\x1A.  Select with \x11\xC4\xD9.");
+        term_end_update();
+        brw_center(24, help[cur]);   /* row 24 outside the update: its copy of the screen has 24 rows */
+        screen_tgoto(0, col[cur]);
+        key = screen_getkey();
+        if (key == K_RIGHT) { cur = (cur + 1) % 5; continue; }
+        if (key == K_LEFT) { cur = (cur + 4) % 5; continue; }
+        if (key == K_ESC || key == KEY_NONE) break;
+        if (key != K_ENTER) continue;
+        if (cur == 0 || cur == 1) {
+            char go[16];
+            snprintf(go, sizeof(go), "GO %s", cur ? "TOP" : "BOTTOM");
+            cmd_execute(db, go);
+            heads = 1;
+        } else if (cur == 2 && brw_ask(27, 72, "Change number of columns to lock to:", 66, 3, val)) {
+            int n = atoi(val);
+            b->lock = n < 0 ? 0 : n > b->nf ? b->nf : n;
+            b->first = b->lock < b->nf ? b->lock : b->nf - 1;
+        } else if (cur == 3 && brw_ask(39, 76, "Enter new record number:", 65, 7, val)) {
+            long n = atol(val);
+            if (n >= 1 && (uint32_t)n <= db->record_count) { brw_goto(b, (uint32_t)n); heads = 1; }
+        } else if (cur == 4 && brw_ask(33, 76, "Enter field name to freeze:", 63, 10, val)) {
+            int fi = val[0] ? dbf_find_field(db, val) : -1;
+            b->freeze = -1;
+            for (k = 0; k < b->nf && fi >= 0; k++)
+                if (get_field_index(&b->bs, k) == fi) { b->freeze = k; b->cf = k; }
+        }
+        break;
+    }
+    brw_blank(0);
+    brw_blank(23);
+    b->msg = 0;   /* row 24 again */
+    return heads;
+}
+
 /* The keys BROWSE takes from its READ: 1 taken, 2 the READ ends there */
 static int brw_key(int key) {
     brw_t *b = brw;
@@ -534,7 +823,11 @@ static int brw_key(int key) {
         brw_paint_status(b);
         return 1;
     case K_CTRL_HOME:
-        return 1;
+        b->quit = key;
+        return 2;
+    case K_ENTER:
+        if (brw_untouched(b) && g == 0 && pos == 0) { b->quit = K_UP; return 2; }
+        return 0;
     case K_UP: case K_DOWN: case K_HOME: case K_END:
     case K_CTRL_LEFT: case K_CTRL_RIGHT: case K_F1:
         b->quit = key;
@@ -590,7 +883,9 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
                 int n = 0;
                 while (*p && *p != ' ' && n < DBF_MAX_FIELD_NAME) freeze[n++] = *p++;
                 freeze[n] = '\0';
-            } else if (strcmp(word, "NOFOLLOW") && strcmp(word, "NOMENU") && strcmp(word, "NOAPPEND")) {
+            } else if (strcmp(word, "NOAPPEND") == 0) {
+                b.noappend = 1;
+            } else if (strcmp(word, "NOFOLLOW") && strcmp(word, "NOMENU")) {
                 prog_error(ERR_SYNTAX, "Syntax error");
                 return;
             }
@@ -620,7 +915,8 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
     cmd_sync_index(db);
     cmd_follow_relations();
     orig = malloc(db->record_size);
-    if (!orig) return;
+    b.blank = malloc(db->record_size);
+    if (!orig || !b.blank) { free(orig); free(b.blank); return; }
 
     b.menu = so ? so->menu : 1;
     screen_set_raw(1);
@@ -635,8 +931,7 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
         }
         b.head = b.menu ? 7 : 1;
         b.nrows = BROWSE_LAST_ROW - b.head;
-        screen_tgoto(24, 29);
-        screen_tputs("View and edit fields.");
+        b.msg = 0;
         brw_layout(&b);
         brw_fill(&b, b.nrecs ? b.recs[0] : db->current_record);
 
@@ -646,6 +941,7 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
             if (orig_rec != cur) { memcpy(orig, db->record_buf, db->record_size); orig_rec = cur; }
             brw_paint(&b);
             brw_paint_status(&b);
+            brw_paint_msg(&b);
             /* the current record's fields, its GETs */
             screen_clear_gets();
             for (i = 0; i < b.nvis; i++) {
@@ -669,14 +965,17 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
             screen_read_end(&g, &n);
             past = g >= ngets;
             key = b.quit ? b.quit : screen_lastkey();
+            if (screen_read_updated() || db->record_dirty) b.updated = 1;
             screen_clear_gets();
             if (key == KEY_NONE) {   /* no key will come: BROWSE ends, as Ctrl-End */
+                if (brw_untouched(&b)) brw_take_back(&b);
                 if (db->record_dirty) dbf_flush_record(db);
                 done = 1;
                 break;
             }
-            if (key == 27 || key == K_ESC) {   /* the record as it was */
-                edit_restore(db, orig);
+            if (key == 27 || key == K_ESC) {   /* the record as it was; a new one taken back */
+                if (b.newrec && db->current_record == b.newrec) brw_take_back(&b);
+                else edit_restore(db, orig);
                 done = 1;
                 break;
             }
@@ -690,8 +989,28 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
                     if (k++ == g) { b.cf = b.vis[i]; break; }
                 }
             }
-            if (key == K_CTRL_W) { done = 1; break; }
+            if (key == K_CTRL_W) {
+                if (b.newrec && db->current_record == b.newrec) b.updated = 1;   /* kept, changed or not */
+                b.newrec = 0;
+                screen_set_readkey(14 + (b.updated ? 256 : 0));   /* the BROWSE's changes, not the READ's */
+                done = 1;
+                break;
+            }
             if (key == K_F1) { b.menu = !b.menu; break; }
+            if (key == K_CTRL_HOME) {
+                if (b.newrec && db->current_record == b.newrec) continue;   /* not on a new record */
+                if (brw_options(&b)) {
+                    pos = 0;
+                    brw_layout(&b);
+                    brw_fill(&b, db->current_record);
+                    cmd_follow_relations();
+                } else {
+                    pos = 0;
+                    brw_layout(&b);
+                    brw_fill(&b, b.recs[0]);
+                }
+                continue;
+            }
             if (key == K_CTRL_RIGHT || key == K_CTRL_LEFT) {
                 if (key == K_CTRL_LEFT && b.first > b.lock) b.first--;
                 if (key == K_CTRL_RIGHT && b.x[b.nf - 1] < 0) b.first++;
@@ -707,6 +1026,34 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
                 key = d < 0 ? K_UP : K_DOWN;
             }
             if (key == K_LEFT && g <= 0) key = K_UP;   /* before the row's first field */
+            if (b.newrec && db->current_record == b.newrec) {
+                if (brw_untouched(&b)) {
+                    /* untouched: PgUp and PgDn stay; leaving the row takes
+                     * it back, the last record current, the same field */
+                    if (key == K_PGUP || key == K_PGDN) continue;
+                    if (key == K_UP || key == K_DOWN || past) {
+                        brw_take_back(&b);
+                        pos = 0;
+                        brw_fill(&b, b.recs[0]);
+                        continue;
+                    }
+                } else if (key == K_DOWN || key == K_PGUP || key == K_PGDN || past) {
+                    /* changed: kept, and another new record under it */
+                    uint32_t n = db->record_count;
+                    b.newrec = 0;
+                    cmd_api_append_blank();
+                    if (db->record_count > n) {
+                        b.newrec = db->current_record;
+                        memcpy(b.blank, db->record_buf, db->record_size);
+                    }
+                    if (past) b.cf = b.freeze >= 0 ? b.freeze : b.vis[0];
+                    pos = 0;
+                    brw_fill(&b, b.row < b.nrows - 1 ? b.recs[0] : b.recs[1 < b.nrecs ? 1 : 0]);
+                    continue;
+                } else {
+                    b.newrec = 0;   /* changed: kept, one of the table's */
+                }
+            }
             if (key == K_UP) {
                 if (brw_step(&b, -1) == 0) { pos = 0; continue; }
                 brw_fill(&b, b.row > 0 ? b.recs[0] : db->current_record);
@@ -723,8 +1070,16 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
                     brw_fill(&b, top);
                 }
             } else if (key == K_DOWN || past) {
-                /* Down, Enter or Right past the last field: the next record */
-                if (brw_step(&b, 1) == 0) { pos = 0; continue; }
+                /* Down, Enter or Right past the last field: the next record;
+                 * past the last, the question */
+                if (brw_step(&b, 1) == 0) {
+                    pos = 0;
+                    if (brw_ask_add(&b)) {
+                        if (past) b.cf = b.freeze >= 0 ? b.freeze : b.vis[0];
+                        brw_fill(&b, b.row < b.nrows - 1 ? b.recs[0] : b.recs[1 < b.nrecs ? 1 : 0]);
+                    }
+                    continue;
+                }
                 brw_fill(&b, b.row < b.nrecs - 1 ? b.recs[0] : b.recs[1 < b.nrecs ? 1 : 0]);
             } else {
                 brw_fill(&b, b.recs[0]);   /* a change that moved the record in its index */
@@ -734,6 +1089,7 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
         if (done) break;
     }
     free(orig);
+    free(b.blank);
     screen_set_raw(0);
     /* the screen cleared, the cursor home, as dBASE III leaves it */
     screen_tclear(0);

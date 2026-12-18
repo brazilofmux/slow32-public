@@ -131,6 +131,7 @@ void screen_print_at(int row, int col, const char *s);   /* @ ... SAY, DEVPOS / 
 int  screen_inkey(double timeout);  /* INKEY(): <0=wait forever, 0=poll, >0=timeout secs */
 int  screen_lastkey(void);          /* LASTKEY(): last key from INKEY/READ/WAIT */
 int  screen_readkey(void);          /* READKEY(): how user exited last READ */
+void screen_set_readkey(int code);  /* READKEY() as APPEND and INSERT leave it (16, 270) */
 void screen_set_lastkey(int key);   /* Set lastkey (for WAIT, ACCEPT, etc.) */
 
 /* Check for Esc keypress (non-blocking). Returns 1 if Esc pressed, 0 otherwise. */

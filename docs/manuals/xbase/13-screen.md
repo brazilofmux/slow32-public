@@ -266,12 +266,12 @@ bob        42
 before
 ```
 
-## EDIT and BROWSE {#edit}
+## EDIT, APPEND, INSERT and BROWSE {#edit}
 
-`EDIT [record]` and `BROWSE` edit the current table at the screen.
-Both are dBASE III's: their layouts and their keys were held to its
-screens.  Both are `READ`s of the current record's fields, with the
-keys of the table about them.
+`EDIT [record]`, `APPEND`, `INSERT` and `BROWSE` edit the current
+table at the screen.  All four are dBASE III's: their layouts and
+their keys were held to its screens.  Each is a `READ` of the current
+record's fields, with the keys of the table about it.
 
 `EDIT` shows one record: "Record No." and its number on row 0 ("Del"
 at column 42 if it is deleted), `SET MENU`'s box of keys on rows 1 to
@@ -284,6 +284,56 @@ first field, goes to the one before, and before the first `EDIT` ends.
 Ctrl-U deletes the record, or recalls it.  Ctrl-End ends `EDIT`; Esc
 ends it with the record as it was before it came to the screen, every
 field.
+
+`APPEND` is `EDIT` on a new record at the end of the table, numbered
+one past the last.  The record is kept when it was changed, or when
+Ctrl-End ends `APPEND` (changed or not, `READKEY()` 270); Esc takes it
+back, and so does leaving it untouched.  Past a kept record's last
+field another new record comes; Enter at the start of an untouched
+one ends `APPEND`, `READKEY()` 16, and so do PgDn, or leaving its last
+field, untouched (7 and 15).  Up or PgUp from an untouched new record
+takes it back and goes to the record before, `EDIT`'s from there
+until past the last record, where a new one comes again; from a
+changed one they keep it and stay on it.  `APPEND` ends on the
+table's last record.
+
+`INSERT [BEFORE]` is the same on a record put after the current one,
+or before it with `BEFORE`, the records after it moved up one: one
+record, kept or taken back (the records after it moved down again) as
+`APPEND` keeps one, and `INSERT` ends with it.  `INSERT BLANK
+[BEFORE]` puts the record in without the screen ([chapter
+8](08-tables.md#replace)).  With an index open the record goes at the
+end, as `APPEND`'s does.
+
+```{.xbase .run .screen}
+DBCREATE("guests", {{"NAME", "C", 8, 0}, {"AGE", "N", 3, 0}})
+USE guests
+SET MENU OFF
+APPEND
+CLEAR
+? RECCOUNT(), RECNO(), name, age
+```
+
+```{.input}
+Zed
+40
+```
+
+```{.output .screen}
+
+         1          1 Zed       40
+```
+
+With `SET STATUS ON`, `EDIT`, `APPEND` and `INSERT` show `BROWSE`'s
+status bar on row 22 (below) in place of the record number on row 0,
+"EDIT", "APPEND" or "INSERT" its first word; a new record is not in
+the count yet, `APPEND`'s shown as `EOF`.  They then leave the screen
+as it is, the bar the command line's, "Command" -- which dBASE III
+keeps up after every command, and which here stays as it was left.
+`SET STATUS` is `OFF` as the programs start, as dBASE III's is with
+the `CONFIG.DB` of the screens it was held to, and it does nothing
+else: dBASE III's `?` scrolls above the bar when it is on, and here it
+does not.
 
 `BROWSE` shows a record to a row: the fields' names on the first row
 (row 7 under `SET MENU`'s box, row 1 without it), each padded with
@@ -318,8 +368,26 @@ cursor's place is its row and column counted from 1.)
 | Ctrl-U | the record deleted, or recalled |
 | Ins | insert or overtype, on the status bar |
 | F1 | `SET MENU`'s box off, or on |
+| Ctrl-Home | the options: Bottom, Top, Lock, Record No., Freeze |
 | Ctrl-End | `BROWSE` ends |
 | Esc | `BROWSE` ends; the current record as it was |
+
+Down, or Enter past the last field, on the last record asks "===> Add
+new records? (Y/N)" on row 23, and waits for one key.  Y makes a new
+record's row under the last -- the status bar's record `EOF`, "Add new
+records." on row 24 -- which is kept as `APPEND`'s is: changed, it is
+kept by Down or by leaving its last field, which make another, by Up,
+which goes on to the record above, or by Ctrl-End; untouched, Up,
+Down, or leaving it takes it back, the last record current again; Esc
+takes it back and ends `BROWSE`.  Any other answer leaves the cursor
+where it was.
+
+Ctrl-Home shows dBASE III's options on row 0, the time beside them;
+Left and Right choose one, round from either end, Enter takes it and
+Esc leaves them.  Bottom and Top go to the last record and the first,
+Record No. to the one whose number is typed, each heading the page;
+Lock and Freeze ask what `LOCK` and `FREEZE` would say (Freeze with no
+name ends it).
 
 ```
 BROWSE [FIELDS field, ...] [LOCK n] [FREEZE field] [WIDTH n]
@@ -329,21 +397,17 @@ BROWSE [FIELDS field, ...] [LOCK n] [FREEZE field] [WIDTH n]
 `FIELDS` names the columns, in order; `LOCK n` keeps the first `n` at
 the left when the columns move; `FREEZE` edits that one field alone,
 Home and End then going a record; `WIDTH n` shows a string at most `n`
-columns wide, a window that moves as the cursor does.  `NOFOLLOW`,
-`NOMENU` and `NOAPPEND` are taken and change nothing here.  `BROWSE`
-of a table with no records to show returns at once.  Both commands
-leave the record they ended on current; `BROWSE` clears the screen as
-it ends, `EDIT` takes its record number off row 0.
+columns wide, a window that moves as the cursor does.  `NOAPPEND`
+takes away the question past the last record; `NOFOLLOW` and `NOMENU`
+are taken and change nothing here.  `BROWSE` of a table with no
+records to show returns at once.  It leaves the record it ended on
+current, clears the screen, and gives `READKEY()` 256 more when
+anything was changed in it, not only in its last `READ`.
 
-Not here: dBASE III's offer to add records ("Add new records? (Y/N)")
-when Down is pressed on the last record, its options menu on
-Ctrl-Home, and the full-screen `APPEND` and `INSERT`, which in dBASE
-III edit a new record as `EDIT` does (`APPEND BLANK` and `INSERT BLANK`
-add one, and `EDIT` edits it).  `SET STATUS` is taken and does
-nothing: the status bar is `BROWSE`'s alone.  `SET MENU`'s box shows
-its arrows as `^ v < >`, the characters dBASE III draws them with being
-the terminal's control codes.  Clipper's `BROWSE()` and `DBEDIT()`,
-functions, are [below](#objects).
+`SET MENU`'s box, and the lines that tell the keys, show dBASE III's
+arrows as `^ v < >` and its Enter as `<─┘`, the characters it draws
+them with being the terminal's control codes.  Clipper's `BROWSE()`
+and `DBEDIT()`, functions, are [below](#objects).
 
 ## ACCEPT, INPUT and WAIT {#input}
 

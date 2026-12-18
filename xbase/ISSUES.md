@@ -1840,6 +1840,8 @@ Open: dBASE III's BROWSE offers to add records ("Add new records?
 (Y/N)") at Down on the last record, and has an options menu on
 Ctrl-Home; APPEND and INSERT, full-screen, are not there.  SET STATUS
 is taken and does nothing.  SET MENU's box shows its arrows as ^ v < >.
+(All but the arrows, and SET STATUS's console, done in the entry
+below.)
 
 Tests: tests/screen's BRW* (made by MKBRW.PRG), GETLR, WAITACC,
 INPUTRE, ACCESC, ONKEY and MENUKEY, each screen dBASE III's for the
@@ -1849,3 +1851,47 @@ and MENU TO is Clipper's); screen.py --in renders the output from its
 last whole-screen clear.  scripts/manual.py checks a screen: an
 example of class .screen runs with the terminal and its output is the
 screen it leaves.
+
+### APPEND, INSERT and BROWSE's new records — RESOLVED 2026-12-18
+
+On the user's word, the rest of dBASE III's editing screens, held to
+dBASE III PLUS 1.1 key by key.
+
+- APPEND alone was refused ("Syntax: APPEND BLANK | APPEND FROM").  It
+  is dBASE III's: EDIT's screen on a new record past the last, kept
+  when changed or by Ctrl-End (READKEY() 270 even untouched), taken
+  back by Esc or by leaving it untouched; Enter at an untouched one's
+  start ends APPEND, READKEY() 16; past a kept record's last field
+  another comes; Up or PgUp from an untouched one goes to the record
+  before, from a changed one keeps it and stays; past the last record a
+  new one comes again; APPEND ends on the last record.  A new record is
+  added at once (APPEND BLANK, the indexes with it) and taken back --
+  its keys, then the record -- when it is not kept, since a GET cannot
+  store into the record past the end.
+- INSERT was not a command at all, with or without BLANK.  INSERT BLANK
+  [BEFORE] puts a blank record after the current one, or before it, the
+  records after it moved up; with an index open it is APPEND BLANK, as
+  in dBASE III.  INSERT [BEFORE] edits it as APPEND does one record, and
+  takes it back, the records after it moved down again.
+- BROWSE's Down, or Enter past the last field, on the last record asks
+  "===> Add new records? (Y/N)" on row 23 (not with NOAPPEND, which was
+  taken and ignored); Y is a new record's row, "Rec: EOF/n" and "Add
+  new records." on row 24, kept and taken back as dBASE III does it.
+  PgUp and PgDn on a changed new row keep it and make another; dBASE
+  III keeps it and shows the next new row where it was -- a display
+  this does not copy.
+- Ctrl-Home in BROWSE did nothing.  It is dBASE III's options on row 0
+  (Bottom, Top, Lock, Record No., Freeze, and the time), Lock, Record
+  No. and Freeze asked in dBASE III's boxes.
+- BROWSE's READKEY() was its last READ's.  It is 256 more when anything
+  was changed in the BROWSE, as dBASE III gives it.
+- SET STATUS was read and dropped.  ON, EDIT, APPEND and INSERT show
+  the status bar on row 22 in place of row 0's record number, and leave
+  the screen as it is with the command line's bar ("Command"); OFF as
+  the programs start, as the CONFIG.DB the screens were held to has it.
+  dBASE III's console keeps that bar up and scrolls ? above it; here it
+  does not (open, if wanted).
+
+Tests: tests/screen APPKEYS, APPBACK, APPPGUP, INSKEYS, INSESC,
+INSBLANK, BRWADD, BRWADD2, BRWOPT, BRWOPT2, BRWOPT3 and STATAPP, each
+screen dBASE III's for the same program and keys.

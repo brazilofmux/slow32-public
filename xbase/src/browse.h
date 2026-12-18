@@ -33,4 +33,8 @@ void cmd_browse(dbf_t *db, const char *args);
 /* EDIT/CHANGE command: single-record vertical view */
 void cmd_edit(dbf_t *db, const char *args);
 
+/* APPEND and INSERT [BEFORE], full screen: EDIT's screen on a new record */
+void cmd_append(dbf_t *db);
+void cmd_insert(dbf_t *db, int before);
+
 #endif

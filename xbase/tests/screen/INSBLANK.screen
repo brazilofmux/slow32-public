@@ -1,0 +1,10 @@
+cursor 10 22
+ 0|SLOW-32 xBase
+ 1|xBase interpreter 1.0
+ 3|. .
+ 4|         3         31              0
+ 5|         3
+ 6|         2         32
+ 7|         3 n2
+ 8|        33         33
+ 9|         6 n4

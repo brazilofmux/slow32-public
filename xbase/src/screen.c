@@ -3085,6 +3085,10 @@ int screen_readkey(void) {
     return read_exit_key;
 }
 
+void screen_set_readkey(int code) {
+    read_exit_key = code;
+}
+
 void screen_set_lastkey(int key) {
     last_key = key;
 }

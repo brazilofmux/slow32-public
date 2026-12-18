@@ -38,6 +38,7 @@ typedef struct set_options {
     int message_row;  /* row for PROMPT MESSAGE display (-1=disabled) */
     int wrap;         /* 1=ON (MENU TO wraps around) */
     int menu;         /* SET MENU: EDIT's help box (dBASE III's default ON) */
+    int status;       /* SET STATUS: EDIT, APPEND and INSERT's status bar (OFF, as CONFIG.DB has it) */
     int softseek;     /* 0=OFF, 1=ON (SEEK nearest on miss) */
     int unique;       /* 0=OFF, 1=ON (INDEX creates unique) */
     int memowidth;    /* display width for memo fields (default 50) */
