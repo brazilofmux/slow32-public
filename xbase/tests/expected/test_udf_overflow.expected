@@ -1,18 +1,11 @@
 SLOW-32 xBase
 xBase interpreter 1.0
 
-. . . UDF recursion overflow
- ?
-RETURN RECURSE(n - 1) + 1
-Called from - UDFDEPTH.prg
-Called from - UDFDEPTH.prg
-Called from - UDFDEPTH.prg
-Called from - UDFDEPTH.prg
-Called from - UDFDEPTH.prg
-Called from - UDFDEPTH.prg
-Called from - UDFDEPTH.prg
-Called from - UDFDEPTH.prg
-Cancel, Ignore, or Suspend? (C, I, or S) Ignore
+. . . 
+        40
+. . 
+error         24 Call stack overflow
+Do cancelled
 . . 
 AFTER
 . 

@@ -109,9 +109,12 @@ static void slot_free(memvar_store_t *store, int i) {
 
 int memvar_reserve_open;
 
-/* Where a new variable may go: the reserve too while a handler runs */
-static int memvar_free_limit(void) {
-    return memvar_reserve_open > 0 ? MEMVAR_SLOTS : MEMVAR_MAX;
+/* Whether a new variable may be made: MEMVAR_MAX PRIVATEs and PUBLICs,
+ * LOCALs past them, and the reserve too while a handler runs */
+static int memvar_room(const memvar_store_t *store, int local) {
+    int extra = memvar_reserve_open > 0 ? MEMVAR_RESERVE : 0;
+    if (local) return store->count < MEMVAR_MAX + MEMVAR_LOCAL_ROOM + extra;
+    return store->count - store->nlocal < MEMVAR_MAX + extra;
 }
 
 static void hw_grow(memvar_store_t *store, int i) { if (i + 1 > store->hw) store->hw = i + 1; }
@@ -264,7 +267,7 @@ int memvar_set(memvar_store_t *store, const char *name, const value_t *val) {
     }
 
     /* Find free slot */
-    for (i = 0; i < memvar_free_limit(); i++) {
+    for (i = 0; memvar_room(store, 0) && i < MEMVAR_SLOTS; i++) {
         if (!store->vars[i].used) {
             str_copy(store->vars[i].name, uname, MEMVAR_NAMELEN);
             store->vars[i].hash = name_hash(store->vars[i].name);
@@ -301,7 +304,7 @@ int memvar_set_local(memvar_store_t *store, const char *name, const value_t *val
     }
 
     /* Find free slot */
-    for (i = 0; i < memvar_free_limit(); i++) {
+    for (i = 0; memvar_room(store, 1) && i < MEMVAR_SLOTS; i++) {
         if (!store->vars[i].used) {
             str_copy(store->vars[i].name, uname, MEMVAR_NAMELEN);
             store->vars[i].hash = name_hash(store->vars[i].name);

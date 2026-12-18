@@ -8,7 +8,11 @@
  * default handler's parameter has a slot when a program has filled the
  * rest (its report, not a second failure, says so) */
 #define MEMVAR_RESERVE 4
-#define MEMVAR_SLOTS   (MEMVAR_MAX + MEMVAR_RESERVE)
+/* LOCALs have room past MEMVAR_MAX, dBASE III's count of PRIVATEs and
+ * PUBLICs: Clipper sets LOCALs no limit, and a recursive function makes
+ * its own at each level (a function with one parameter stopped ~250 deep) */
+#define MEMVAR_LOCAL_ROOM 4096
+#define MEMVAR_SLOTS   (MEMVAR_MAX + MEMVAR_LOCAL_ROOM + MEMVAR_RESERVE)
 extern int memvar_reserve_open;   /* >0 while an error handler runs */
 #define MEMVAR_NAMELEN  33
 #define MEMVAR_SIGNIFICANT 10   /* Clipper keeps ten characters of a name, and programs lean on it (RL's frm_pagehdr is its .MEM's FRM_PAGEHD) */

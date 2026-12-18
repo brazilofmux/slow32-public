@@ -19,7 +19,6 @@ void clip_q(const char *expr, int newline);
 void clip_cmd(const char *line);
 
 /* Compiled FUNCTION / PROCEDURE */
-#define CLIP_SCOPE_MAX 32
 
 typedef int (*clip_fn_t)(value_t *args, int nargs, value_t *result);
 void clip_exit_proc(clip_fn_t fn);   /* an EXIT PROCEDURE, run by clip_fini */
@@ -36,11 +35,8 @@ typedef struct {
 typedef struct clip_scope clip_scope_t;
 
 struct clip_scope {
-    char names[CLIP_SCOPE_MAX][MEMVAR_NAMELEN];
-    value_t saved[CLIP_SCOPE_MAX];
-    int valid[CLIP_SCOPE_MAX];
-    memvar_meta_t meta[CLIP_SCOPE_MAX];   /* scope, PUBLIC, order and maker of each */
-    int count;
+    int hidden_base, count;   /* what its PRIVATEs hide: count entries on the
+                               * hidden stack from hidden_base (program.h) */
     const char *at_file;   /* the caller's location, back on leave */
     int at_line;
     clip_call_t *call;     /* a DO ... WITH with by-reference arguments, or NULL */

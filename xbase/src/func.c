@@ -605,10 +605,7 @@ static int fn_str(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     }
     if ((nargs < 2 || args[1].type != VAL_NUM) && val_dbase_widths()) {
         /* no width: ten columns and no decimals (dBASE III) */
-        double n = args[0].num;
-        snprintf(buf, sizeof(buf), "%10.0f", floor(n + 0.5));   /* half up, as dBASE's ROUND */
-        val_unsign_zero(buf);
-        if (strlen(buf) > 10 || !isfinite(n)) { memset(buf, '*', 10); buf[10] = '\0'; }
+        val_fit_number(args[0].num, 10, 0, 1, buf, sizeof buf);   /* half up, as dBASE's ROUND */
     } else if (nargs < 2 || args[1].type != VAL_NUM) {
         /* no width: the number as ? shows it, its own width and decimals
          * (Clipper) */
@@ -618,24 +615,7 @@ static int fn_str(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         int dec = 0;
         double n = args[0].num;
         if (nargs >= 3 && args[2].type == VAL_NUM) dec = (int)args[2].num;
-        if (width > (int)sizeof(buf) - 1) width = (int)sizeof(buf) - 1;
-        if (width < 1) width = 1;
-        {
-            /* rounded as ROUND() rounds -- a half up in dBASE III, STR(-2.5,
-             * 3) -2, away from zero in Clipper -- then shown: printf alone
-             * took an exact half to the even digit, STR(0.125, 5, 2) 0.12 */
-            double p = 1.0, r;
-            int i;
-            for (i = 0; i < dec && i < 20; i++) p *= 10.0;
-            r = n * p;
-            r = (val_dbase_widths() || r >= 0.0) ? floor(r + 0.5) : -floor(0.5 - r);
-            snprintf(buf, sizeof(buf), "%*.*f", width, dec > 0 ? dec : 0, isfinite(r) ? r / p : n);
-        }
-        val_unsign_zero(buf);
-        if ((int)strlen(buf) > width || !isfinite(n)) {   /* too wide, or an overflow: asterisks */
-            memset(buf, '*', width);
-            buf[width] = '\0';
-        }
+        val_fit_number(n, width, dec > 0 ? dec : 0, 1, buf, sizeof buf);
     }
     *result = val_str(buf);
     return 0;
@@ -2956,8 +2936,8 @@ int func_call_refs(expr_ctx_t *ctx, const char *name, value_t *args, int nargs,
 /* A program's own function with a built-in's name replaces the built-in,
  * as the linker did for Clipper (CA's STRING.PRG defines PROPER); the
  * names so taken are kept here and asked of the UDF callback first */
-static char override_names[64][MEMVAR_NAMELEN];
-static int noverrides;
+static char (*override_names)[MEMVAR_NAMELEN];   /* grows: past 64, the built-in ran */
+static int noverrides, override_cap;
 
 void func_register_override(const char *name) {
     char upper[MEMVAR_NAMELEN];
@@ -2966,7 +2946,14 @@ void func_register_override(const char *name) {
     upper[i] = '\0';
     if (!func_is_builtin(upper)) return;
     for (i = 0; i < noverrides; i++) if (strcmp(override_names[i], upper) == 0) return;
-    if (noverrides < 64) strcpy(override_names[noverrides++], upper);
+    if (noverrides == override_cap) {
+        int ncap = override_cap ? override_cap * 2 : 64;
+        char (*p)[MEMVAR_NAMELEN] = realloc(override_names, (size_t)ncap * sizeof *p);
+        if (!p) return;
+        override_names = p;
+        override_cap = ncap;
+    }
+    strcpy(override_names[noverrides++], upper);
 }
 
 int func_is_overridden(const char *upper) {

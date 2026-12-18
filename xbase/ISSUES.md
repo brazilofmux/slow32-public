@@ -1324,3 +1324,55 @@ with a command other than DO (chapter 15).
 
 Tests: test_control (CONTROL6.PRG, CTLPROC.PRG: the dBASE III parts print
 its bytes); xbc/tests scopes, ifnum.
+
+### Procedures and functions: the manual's chapter 7 — RESOLVED 2026-12-17
+
+Held against dBASE III PLUS 1.1 and the guide's Clipper 5.2:
+
+- The interpreter nested function calls 8 deep (fact(9) failed) and call
+  frames 32; DO recursion compiled faulted at about 75 levels, and a code
+  block calling itself faulted.  Calls nest 512 deep under the
+  interpreter and as deep as a 4 MB stack lets them compiled; past
+  either is "Call stack overflow", which ON ERROR or an error block
+  handles (with a few frames of its own, so the handler can run).
+  Frames, loop entries and sequence slots grow, and the collector scans
+  them (gc_add_scanner): it sees static memory and the C stack, not the
+  heap.
+- Hidden PRIVATEs were 64 a procedure under the interpreter (more an
+  error) and 32 compiled -- past 32 the caller's variables were lost
+  without a word (70 PRIVATEs: "1 0 0 0" for dBASE III's "1 33 65 70").
+  Both keep them on one stack that grows (prog_hide).  s32-xbc took 16
+  names of a PRIVATE, LOCAL or PARAMETERS list and dropped the rest, and
+  a LOCAL list with initializers past 16 left all but the first
+  undeclared.
+- LOCALs counted against the 256 variables dBASE III allows, so
+  recursion with declared parameters stopped near 250 levels ("Too many
+  memory variables"); they have room of their own.
+- A DO of a missing file, or past the call limit, answered with Ignore,
+  repeated the error forever; it steps on.  A call refused for depth
+  made a BREAK in an error block into "BREAK without BEGIN SEQUENCE",
+  and ran an ON ERROR routine twice; and when the block's BREAK had
+  unwound the caller, the refusal restored it, so it ran on without its
+  LOCALs and the RECOVER took that error ("Variable does not exist")
+  in place of the overflow.
+- RETURN TO MASTER was "Variable not found: TO", and the procedure ran
+  on past it.
+- Cancel, answered to an error in a function, still finished the
+  statement that called it (`? "a", f()` printed "a NIL"), and when the
+  error was making a declared parameter, ran the function's first line
+  at the dot prompt ("IF not allowed in interactive mode") after telling
+  the error once for each parameter left.
+- More than 64 functions of a program named as built-ins: the rest ran
+  the built-in.
+- The interpreter's numbers: widths past 255 columns showed nothing
+  (dBASE III's width is 40 at most), and a number was shown in more
+  than 19 columns, with more than 16 decimals, where dBASE III uses E
+  notation.  STR() too narrow dropped no decimals (STR(123.456, 5, 2)
+  was asterisks; "123.5" in dBASE III and the Clipper guide), and under
+  the interpreter takes E notation before asterisks.
+
+Not done: a preprocessor for the interpreter (dBASE III has none).
+dBASE III's "Wrong number of parameters" stays lenient, as Clipper is.
+
+Tests: test_calls (CALLS7.PRG, CALLPROC.PRG: dBASE III's bytes up to its
+20-DO limit), test_udf_overflow, test_udf_cancel; xbc/tests recurse.

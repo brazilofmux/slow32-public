@@ -80,7 +80,8 @@ void val_to_string(const value_t *v, char *buf, int size);
  * val_to_string does */
 void val_to_display(const value_t *v, char *buf, int size);
 /* x as dBASE III shows a number too wide for its width: .1524157E+17 */
-void val_e_notation(double x, int width, char *buf, int size);
+int val_e_notation(double x, int width, char *buf, int size);
+void val_fit_number(double x, int w, int dec, int str_round, char *buf, int size);
 /* A number with explicit decimals (and integer width, 0 = automatic) */
 value_t val_num_dec(double n, int ndec, int nwidth);
 /* dBASE III's widths (the interpreter's): every number carries the width

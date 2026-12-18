@@ -115,8 +115,11 @@ cc_one "$GEN" "$WORK/${BASE}.s32o"
 echo "  link $OUT"
 # A Clipper-style program nests deep (a command through the interpreter,
 # its expressions through the AST, a user function back into the program
-# ...): DBU's main screen overflowed 128K.
-"$LD" --mmio 64K --stack-size "${STACK_SIZE:-1M}" --data-size 8M --heap-size 64M -o "$OUT" \
+# ...): DBU's main screen overflowed 128K.  A DO goes 13K down it, a
+# function 5K; 4M lets a recursion ~290 DOs deep (1M stopped at ~70, a
+# correct program the interpreter, its frames on the heap, ran), and
+# deeper still is an error, not a fault (prog_stack_full).
+"$LD" --mmio 64K --stack-size "${STACK_SIZE:-4M}" --data-size 8M --heap-size 64M -o "$OUT" \
     "$RT/crt0.s32o" \
     "$WORK/${BASE}.s32o" \
     $RUNTIME \

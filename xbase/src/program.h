@@ -9,7 +9,10 @@
 struct lexer;
 
 #define MAX_LINE_LEN      256
-#define MAX_CALL_DEPTH     32
+/* DOs and functions nested at once: the call stack grows (program.c) to
+ * this many frames, and a function's recursion stops sooner if the C stack
+ * runs short (prog_stack_full).  dBASE III PLUS stops at 20 DOs. */
+#define MAX_CALL_DEPTH     512
 #define MAX_IF_DEPTH       32
 
 /* A loaded program */
@@ -33,18 +36,32 @@ typedef struct {
     int src_cp;
 } program_t;
 
+/* What a PRIVATE or a parameter hides, given back when its routine
+ * returns: the variable's value and the rest of it, or none (!valid).
+ * The interpreter's frames and a compiled program's scopes keep theirs on
+ * one stack, which grows: they nest, and only the innermost makes more
+ * (64 a procedure, 32 compiled, were the most; past 32 compiled, the
+ * caller's variables were lost without a word). */
+typedef struct {
+    char name[MEMVAR_NAMELEN];
+    value_t val;
+    int valid;
+    memvar_meta_t meta;   /* scope, PUBLIC, order and maker */
+} hidden_var_t;
+int prog_hide(const char *uname);     /* index of a new entry on top, -1 (told) */
+hidden_var_t *prog_hidden(int i);     /* entry i: valid until the next prog_hide */
+int prog_hidden_top(void);
+void prog_hidden_cut(int base);       /* the entries from base on, dropped */
+
 /* Call stack frame */
 typedef struct {
     program_t *prog;
     int return_line;
     int caller_line;
     program_t *caller_prog;
-    /* PRIVATE variable scoping */
-    char private_vars[64][MEMVAR_NAMELEN];
+    /* PRIVATE variable scoping: its entries on the hidden stack */
+    int hidden_base;
     int private_count;
-    value_t saved_vals[64];
-    int saved_valid[64];
-    memvar_meta_t saved_meta[64];   /* scope, PUBLIC, order and maker of each */
     /* DO ... WITH arguments */
     value_t with_args[MAX_FUNC_ARGS];
     int with_argc;
@@ -103,7 +120,7 @@ typedef struct {
 typedef struct {
     program_t *current_prog;
     int pc;
-    call_frame_t call_stack[MAX_CALL_DEPTH];
+    call_frame_t **call_stack;   /* grows (frame_room, program.c) */
     int call_depth;
     loop_entry_t **loop_stack;   /* grows (loop_room, program.c) */
     int loop_depth;
@@ -215,6 +232,7 @@ int prog_error_retry(void);   /* running a program, interpreted or compiled */
 #define ERR_UNIQUE        143
 
 void prog_error(int code, const char *message);
+int prog_stack_full(void);   /* 0, or the error raised: the C stack nearly out */
 /* Compiled code (xbc/) has no program running here; it says where it is,
  * so errors name the file and line as they do for an interpreted program.
  * file must outlive the call (a string literal); line 0 clears it. */

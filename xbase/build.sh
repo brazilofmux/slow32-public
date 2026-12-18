@@ -38,9 +38,12 @@ for src in src/*.c; do
     OBJECTS="$OBJECTS src/$base.s32o"
 done
 
-# Link with MMIO libc
+# Link with MMIO libc.  The stack: a function call goes 4K down it, and
+# recursion stops with an error when it runs short (program.c,
+# prog_stack_full); 4M reaches the call stack's 512 frames (128K stopped
+# a recursive function at eight).
 echo -n "  Linking... "
-$LD --mmio 64K --stack-size 128K --data-size 8M --heap-size 64M -o xbase.s32x \
+$LD --mmio 64K --stack-size 4M --data-size 8M --heap-size 64M -o xbase.s32x \
     "$RT/crt0.s32o" \
     $OBJECTS \
     "$RT/libm.s32a" "$RT/libc_mmio.s32a" \

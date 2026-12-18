@@ -50,6 +50,14 @@ value_t val_num_dec(double n, int ndec, int nwidth) {
     v.num = n;
     v.ndec = (short)(ndec < 0 ? 0 : ndec > 18 ? 18 : ndec);
     v.nwidth = (short)(nwidth < 0 ? 0 : nwidth);
+    if (v.nwidth > 0) {
+        /* dBASE III shows no number wider than 40, decimals and point
+         * counted (ten products of variables were 110 here, and past 255
+         * the value was not shown at all) */
+        int dw = v.ndec > 0 ? v.ndec + 1 : 0;
+        if (v.nwidth + dw > 40 && val_dbase_widths())
+            v.nwidth = (short)(40 - dw > 1 ? 40 - dw : 1);
+    }
     return v;
 }
 
@@ -124,23 +132,71 @@ void val_to_display(const value_t *v, char *buf, int size) {
         }
         {
             int total = width + (dec > 0 ? dec + 1 : 0);
-            int n = snprintf(buf, size, "%*.*f", total, dec, v->num);
-            /* A number past its own width (dBASE III; a width it was given,
-             * as 2 ^ 3's ten columns): a decimal at a time dropped until it
-             * fits, -1524155677489.0; then .1524157E+17 in the width, the
-             * digits cut, not rounded -- measured against dBASE III */
-            if (n > total && v->nwidth > 0 && val_dbase_widths()) {
-                while (dec > 0 && n > total) n = snprintf(buf, size, "%*.*f", total, --dec, v->num);
-                if (n > total) val_e_notation(v->num, total, buf, size);
+            if (val_dbase_widths()) {
+                /* dBASE III shows 16 decimals at most and 19 columns of
+                 * number in its field, the rest of the field blank; a
+                 * number past those, or past its own width (2 ^ 3's ten
+                 * columns), fits as val_fit_number fits it */
+                char tmp[64];
+                int lim = total < 19 ? total : 19;
+                val_fit_number(v->num, lim, dec < 16 ? dec : 16, 0, tmp, sizeof tmp);
+                snprintf(buf, size, "%*s", total, tmp);
+            } else {
+                snprintf(buf, size, "%*.*f", total, dec, v->num);
+                val_unsign_zero(buf);
             }
         }
-        val_unsign_zero(buf);
         return;
     }
     val_to_string(v, buf, size);
 }
 
-void val_e_notation(double x, int width, char *buf, int size) {
+/* x with dec decimals in w columns (more when it does not fit), rounded
+ * half up as STR() rounds (str_round) or as printf does */
+static int fmt_fixed(double x, int w, int dec, int str_round, char *buf, int size) {
+    if (str_round) {
+        /* as ROUND() rounds -- a half up in dBASE III, STR(-2.5, 3) -2,
+         * away from zero in Clipper -- then shown: printf alone took an
+         * exact half to the even digit, STR(0.125, 5, 2) 0.12 */
+        double p = 1.0, r;
+        int i;
+        for (i = 0; i < dec && i < 20; i++) p *= 10.0;
+        r = x * p;
+        r = (val_dbase_widths() || r >= 0.0) ? floor(r + 0.5) : -floor(0.5 - r);
+        if (isfinite(r)) x = r / p;
+    }
+    return snprintf(buf, size, "%*.*f", w, dec, x);
+}
+
+/* x in w columns with dec decimals.  One too long for them has a decimal
+ * at a time dropped until it fits (STR(123.456, 5, 2) is 123.5, in dBASE
+ * III and by the Clipper guide; asterisks here before); then, in dBASE
+ * III, .1524157E+17 in the columns, the digits cut, not rounded, when
+ * they have room for a digit and the exponent has two; else asterisks,
+ * as Clipper has them -- measured against dBASE III. */
+void val_fit_number(double x, int w, int dec, int str_round, char *buf, int size) {
+    int n = 0;
+    if (w > size - 1) w = size - 1;
+    if (w < 1) w = 1;
+    if (isfinite(x)) {
+        for (;;) {
+            n = fmt_fixed(x, w, dec, str_round, buf, size);
+            if (n <= w || dec <= 0) break;
+            dec--;
+        }
+        if (n <= w) {
+            val_unsign_zero(buf);
+            return;
+        }
+        if (val_dbase_widths() && w >= 7 && val_e_notation(x, w, buf, size)) return;
+    }
+    memset(buf, '*', (size_t)w);
+    buf[w] = '\0';
+}
+
+/* .ddddE+XX in width columns, a column for the sign first; 0 if the
+ * exponent has more than two digits */
+int val_e_notation(double x, int width, char *buf, int size) {
     char digits[40];
     int nd = width - 6, exp10, i;   /* the sign's column, the point, E, its sign, two digits */
     const char *e;
@@ -149,6 +205,7 @@ void val_e_notation(double x, int width, char *buf, int size) {
     snprintf(digits, sizeof digits, "%.17e", fabs(x));   /* d.ddd...e+XX */
     e = strchr(digits, 'e');
     exp10 = e ? atoi(e + 1) + 1 : 0;                       /* .ddd: one place more */
+    if (exp10 > 99 || exp10 < -99) return 0;
     {
         char m[24];
         int k = 0;
@@ -158,6 +215,7 @@ void val_e_notation(double x, int width, char *buf, int size) {
         snprintf(buf, size, "%c.%sE%c%02d", x < 0 ? '-' : ' ', m, exp10 < 0 ? '-' : '+',
                  exp10 < 0 ? -exp10 : exp10);
     }
+    return 1;
 }
 
 /* The empty string and the 256 one-byte strings, made often (SUBSTR(s,

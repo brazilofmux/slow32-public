@@ -346,7 +346,6 @@ static int udf_active;          /* >0 when executing a UDF call */
 static value_t udf_return_val;  /* return value from FUNCTION */
 static int udf_failed;          /* its RETURN's expression failed, the error reported */
 static int udf_depth;           /* call_depth at UDF entry */
-static int udf_call_nesting;    /* host C recursion depth through UDF callbacks */
 static int builtin_depth;       /* built-ins running (func_call) in this routine */
 
 void prog_builtin_enter(void) { builtin_depth++; }
@@ -358,7 +357,40 @@ int prog_builtin_leave(void) {
     return break_pending;
 }
 static int prog_udf_call(const char *name, value_t *args, int nargs, value_t *result);
-#define MAX_UDF_CALL_NESTING 8
+
+/* Room on the C stack for one more call.  A function, a DO or a code block
+ * goes 3 to 14K further down it a level, and a command it runs then may
+ * need 64K more (LABEL FORM), so a program that recurses without end stops
+ * with an error, as Clipper's does, while that margin is left, not past the
+ * stack's end; how deep it gets is the linker's --stack-size.  (A fixed
+ * depth stood here: eight functions, which a recursive function passes.) */
+#define STACK_MARGIN (160 * 1024)
+static int call_refused(void);
+int prog_stack_full(void) {
+#ifdef __slow32__
+    extern char __stack_end[];
+    char here;
+    /* the error's handler runs in the margin: an ERRORBLOCK() block, the
+     * default handler's Alert(), an ON ERROR routine (they were refused,
+     * and the error reported without them) */
+    size_t margin = error_state.in_handler ? STACK_MARGIN / 4 : STACK_MARGIN;
+    if ((uintptr_t)&here - (uintptr_t)__stack_end >= margin) return 0;
+    prog_error(ERR_STACK_OVERFLOW, "Call stack overflow");
+    return call_refused();
+#else
+    return 0;
+#endif
+}
+
+/* A function's call refused, its error reported: the statement stopped
+ * (-2), as by an error of its own -- an ERRORBLOCK() that BREAKs has the
+ * BREAK on its way, an ON ERROR routine has run, and the statement
+ * raising it again (-1) found nothing running, or ran the routine twice;
+ * but a BREAK waiting in a built-in (AEVAL()'s block) is the
+ * statement's to raise (-1) */
+static int call_refused(void) {
+    return break_pending && builtin_depth > 0 ? -1 : -2;
+}
 
 /* IF/ELSE/ENDIF nesting for skip mode */
 static int if_skip;             /* >0 = skipping lines */
@@ -416,36 +448,42 @@ typedef struct {
 static sequence_frame_t *seq_stack;   /* grows: BEGIN SEQUENCE nests through calls */
 static int seq_depth, seq_cap;
 
-/* Room for loop entry n (0-based) on the loop stack, which grows as loops
- * nest through calls (16 in all were allowed: three FORs in a procedure
- * DOne seven deep were too many).  Each entry is its own allocation and
- * stays where it is: SCAN holds its entry while FOR runs functions that
- * start loops of their own.  0 when out of memory (told). */
-static int loop_room(int n) {
-    static int cap;
-    if (n < cap) return 1;
-    {
-        int ncap = cap ? cap * 2 : 16, i;
-        loop_entry_t **p;
-        while (ncap <= n) ncap *= 2;
-        p = realloc(state.loop_stack, (size_t)ncap * sizeof *p);
-        if (!p) {
-            prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory");
-            return 0;
-        }
-        state.loop_stack = p;
-        for (i = cap; i < ncap; i++) {
-            p[i] = calloc(1, sizeof **p);
-            if (!p[i]) {
-                cap = i;
-                prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory");
-                return n < cap;
-            }
-        }
-        cap = ncap;
-    }
-    return 1;
+/* STACK_ROOM(fn, type, stack): fn(n) makes room for element n (0-based)
+ * of stack, an array of pointers to type that grows by doubling.  Each
+ * element is its own allocation and stays where it is, and is reused: a
+ * pointer to one outlives the growth (SCAN holds its loop entry while FOR
+ * runs functions that start loops of their own).  0 when out of memory
+ * (told).  The loop stack, the call stack and the per-depth buffers below
+ * are such stacks; each was a fixed array (16 loops, 32 calls). */
+#define STACK_ROOM(fn, type, stack)                                         \
+static int fn##_cap;                                                        \
+static int fn(int n) {                                                      \
+    int cap = fn##_cap;                                                     \
+    if (n < cap) return 1;                                                  \
+    {                                                                       \
+        int ncap = cap ? cap * 2 : 16, i;                                   \
+        type **p;                                                           \
+        while (ncap <= n) ncap *= 2;                                        \
+        p = realloc(stack, (size_t)ncap * sizeof *p);                       \
+        if (!p) {                                                           \
+            prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory");           \
+            return 0;                                                       \
+        }                                                                   \
+        stack = p;                                                          \
+        for (i = cap; i < ncap; i++) {                                      \
+            p[i] = calloc(1, sizeof **p);                                   \
+            if (!p[i]) {                                                    \
+                fn##_cap = i;                                               \
+                prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory");       \
+                return n < i;                                               \
+            }                                                               \
+        }                                                                   \
+        fn##_cap = ncap;                                                    \
+    }                                                                       \
+    return 1;                                                               \
 }
+STACK_ROOM(loop_room, loop_entry_t, state.loop_stack)
+STACK_ROOM(frame_room, call_frame_t, state.call_stack)
 static int seq_unwind(void);
 static int break_to_caller(void);
 static void pop_frame(void);
@@ -474,11 +512,14 @@ typedef struct {
     value_t saved_udf_return;
 } udf_saved_state_t;
 
-/* Recursion-resistant scratch/state storage keyed by call depth. */
-static udf_saved_state_t udf_saved_stack[MAX_CALL_DEPTH + 2];
-static char run_line_buf[MAX_CALL_DEPTH + 2][MAX_LINE_LEN];
-static char run_prev_buf[MAX_CALL_DEPTH + 2][MAX_LINE_LEN];
-static char run_line2_buf[MAX_CALL_DEPTH + 2][MAX_LINE_LEN];
+/* What a prog_run, and a function call that starts one, keep at a call
+ * depth: a function's caller's state, and the lines being run */
+typedef struct {
+    udf_saved_state_t sv;
+    char line[MAX_LINE_LEN], prev[MAX_LINE_LEN], line2[MAX_LINE_LEN];
+} depth_slot_t;
+static depth_slot_t **depth_slots;
+STACK_ROOM(depth_room, depth_slot_t, depth_slots)
 
 static void udf_restore_state(const udf_saved_state_t *sv) {
     state.current_prog = sv->saved_prog;
@@ -497,10 +538,50 @@ static void udf_restore_state(const udf_saved_state_t *sv) {
     udf_return_val = sv->saved_udf_return;
 }
 
+/* ---- The hidden stack (program.h) ---- */
+static hidden_var_t *hidden;
+static int nhidden, hidden_cap;
+
+int prog_hide(const char *uname) {
+    if (nhidden == hidden_cap) {
+        int ncap = hidden_cap ? hidden_cap * 2 : 64;
+        hidden_var_t *p = realloc(hidden, (size_t)ncap * sizeof *p);
+        if (!p) {
+            prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory");
+            return -1;
+        }
+        hidden = p;
+        hidden_cap = ncap;
+    }
+    memset(&hidden[nhidden], 0, sizeof hidden[nhidden]);
+    str_copy(hidden[nhidden].name, uname, MEMVAR_NAMELEN);
+    return nhidden++;
+}
+
+hidden_var_t *prog_hidden(int i) { return &hidden[i]; }
+int prog_hidden_top(void) { return nhidden; }
+void prog_hidden_cut(int base) { if (base >= 0 && base < nhidden) nhidden = base; }
+
+/* The values the stacks above hold -- WITH arguments, what PRIVATEs hide,
+ * a function's return value -- for the collector, which sees static memory
+ * and the C stack, not these (when they were static arrays, it saw them) */
+static void prog_gc_scan(void) {
+    int d;
+    if (hidden) gc_scan(hidden, (size_t)nhidden * sizeof *hidden);
+    for (d = 0; d < state.call_depth && d < frame_room_cap; d++)
+        gc_scan(state.call_stack[d], sizeof **state.call_stack);
+    for (d = 0; d <= state.call_depth && d < depth_room_cap; d++)
+        gc_scan(depth_slots[d], sizeof **depth_slots);
+    for (d = 0; d < state.loop_depth && d < loop_room_cap; d++)
+        gc_scan(state.loop_stack[d], sizeof **state.loop_stack);
+}
+
 void prog_init(void) {
     loop_entry_t **loops = state.loop_stack;   /* loop_room's, kept */
+    call_frame_t **frames = state.call_stack;  /* frame_room's */
     memset(&state, 0, sizeof(state));
     state.loop_stack = loops;
+    state.call_stack = frames;
     memset(&error_state, 0, sizeof(error_state));
     memset(&suspended, 0, sizeof(suspended));
     if_skip = 0;
@@ -508,6 +589,8 @@ void prog_init(void) {
     case_reset();
     sync_call_active = 0;
     sync_call_depth = 0;
+    nhidden = 0;
+    gc_add_scanner(prog_gc_scan);
     func_set_udf_callback(prog_udf_call);
 }
 
@@ -580,10 +663,10 @@ const char *prog_procname(int level, int *line) {
     prog = state.current_prog;
     pc = state.pc;
     for (d = state.call_depth; level > 0; level--, d--) {
-        if (d <= 0 || !state.call_stack[d - 1].caller_prog)
+        if (d <= 0 || !state.call_stack[d - 1]->caller_prog)
             return "";
-        prog = state.call_stack[d - 1].caller_prog;
-        pc = state.call_stack[d - 1].caller_line;
+        prog = state.call_stack[d - 1]->caller_prog;
+        pc = state.call_stack[d - 1]->caller_line;
     }
     *line = prog_srcline(prog, pc);
     return proc_at(prog, pc);
@@ -595,7 +678,7 @@ void prog_set_pcount_hook(int (*hook)(void)) {
 
 int prog_pcount(void) {
     if (state.running && state.call_depth > 0)
-        return state.call_stack[state.call_depth - 1].with_argc;
+        return state.call_stack[state.call_depth - 1]->with_argc;
     return pcount_hook ? pcount_hook() : 0;
 }
 
@@ -910,8 +993,8 @@ static void prog_error_ask(const char *message) {
         printf("\n");
     print_called_from(prog);
     for (d = state.call_depth; d > 0; d--)
-        if (state.call_stack[d - 1].caller_prog)
-            print_called_from(state.call_stack[d - 1].caller_prog);
+        if (state.call_stack[d - 1]->caller_prog)
+            print_called_from(state.call_stack[d - 1]->caller_prog);
     printf("Cancel, Ignore, or Suspend? (C, I, or S) ");
     fflush(stdout);
     for (;;) {
@@ -1087,12 +1170,14 @@ void prog_each_hidden(void (*fn)(const char *name, const value_t *val,
                                  const memvar_meta_t *meta, void *arg), void *arg) {
     int d, i;
     for (d = 0; d < state.call_depth; d++) {
-        call_frame_t *f = &state.call_stack[d];
-        for (i = 0; i < f->private_count; i++)
-            if (f->saved_valid[i] && f->saved_meta[i].born)
-                fn(f->private_vars[i], &f->saved_vals[i], &f->saved_meta[i], arg);
+        call_frame_t *f = state.call_stack[d];
+        for (i = 0; i < f->private_count; i++) {
+            hidden_var_t *h = prog_hidden(f->hidden_base + i);
+            if (h->valid && h->meta.born) fn(h->name, &h->val, &h->meta, arg);
+        }
     }
 }
+
 
 void prog_on_error(const char *procname) {
     if (procname && procname[0]) {
@@ -1437,8 +1522,11 @@ static int prog_udf_call(const char *name, value_t *args, int nargs, value_t *re
     udf_saved_state_t *sv;
 
     if (slot < 0) slot = 0;
-    if (slot >= MAX_CALL_DEPTH + 2) slot = MAX_CALL_DEPTH + 1;
-    sv = &udf_saved_stack[slot];
+    if (!depth_room(slot)) {
+        if (result) *result = val_nil();
+        return -2;   /* told */
+    }
+    sv = &depth_slots[slot]->sv;
 
     /* Save lightweight state (avoid copying 700KB call stack) */
     sv->saved_prog = state.current_prog;
@@ -1470,10 +1558,21 @@ static int prog_udf_call(const char *name, value_t *args, int nargs, value_t *re
     if (func_line < 0)
         return 1;  /* not a UDF, let caller report unknown function */
 
-    if (udf_call_nesting >= MAX_UDF_CALL_NESTING) {
-        prog_error(ERR_STACK_OVERFLOW, "UDF recursion overflow");
+    {
+        int full = prog_stack_full();
+        if (full) {
+            if (result) *result = val_nil();
+            return full;   /* reported: the callers' expressions stop there */
+        }
+    }
+
+    /* Push frame for the function (uses existing call stack in-place).
+     * Refused, nothing has changed to restore: the error was the caller's,
+     * and an ERRORBLOCK() BREAK has unwound it (restoring the state saved
+     * above undid that, and the dead caller ran on without its LOCALs). */
+    if (push_frame(target_prog, func_line + 1) < 0) {
         if (result) *result = val_nil();
-        return break_pending ? -1 : -2;   /* reported: the callers' expressions stop there */
+        return call_refused();
     }
 
     /* Set up UDF execution */
@@ -1482,15 +1581,11 @@ static int prog_udf_call(const char *name, value_t *args, int nargs, value_t *re
     if_skip = 0;
     if_depth = 0;
     case_reset();
-
-    /* Push frame for the function (uses existing call stack in-place) */
-    if (push_frame(target_prog, func_line + 1) < 0)
-        goto restore_error;
     udf_depth = state.call_depth;
 
     /* Store args for PARAMETERS */
     {
-        call_frame_t *frame = &state.call_stack[state.call_depth - 1];
+        call_frame_t *frame = state.call_stack[state.call_depth - 1];
         int i;
         const char *const *refs = func_take_refs();
         frame->with_argc = nargs;
@@ -1504,12 +1599,10 @@ static int prog_udf_call(const char *name, value_t *args, int nargs, value_t *re
     }
 
     /* Execute the function body — prog_run will stop when RETURN sets running=0 */
-    udf_call_nesting++;
     saved_builtin_depth = builtin_depth;
     builtin_depth = 0;   /* its statements are statements: a BREAK unwinds there */
     prog_run();
     builtin_depth = saved_builtin_depth;
-    udf_call_nesting--;
 
     /* Capture return value: a number as a variable would hold it, under
      * dBASE widths (dBASE III has no functions; a recursive one's result
@@ -1524,13 +1617,9 @@ static int prog_udf_call(const char *name, value_t *args, int nargs, value_t *re
         udf_failed = 0;
         return -2;
     }
+    if (cancel_pending) return -2;   /* Cancelled under it: the statement
+                                      * calling it does no more (? printed) */
     return break_pending ? -1 : 0;   /* a BREAK to a caller's sequence */
-
-restore_error:
-    /* Restore state on failed UDF setup (e.g. stack overflow) */
-    udf_restore_state(sv);
-    if (result) *result = val_nil();
-    return -1;
 }
 
 /* ---- Find PROCEDURE or FUNCTION <name> in program ---- */
@@ -1980,26 +2069,22 @@ static int save_private(call_frame_t *frame, const char *name) {
     value_t val;
     int i;
 
+    char uname[MEMVAR_NAMELEN];
+    hidden_var_t *h;
+
     /* Check if already saved */
     for (i = 0; i < frame->private_count; i++) {
-        if (str_icmp(frame->private_vars[i], name) == 0)
+        if (str_icmp(prog_hidden(frame->hidden_base + i)->name, name) == 0)
             return 0;
     }
-    if (frame->private_count >= 64) {
-        prog_error(ERR_TOO_MANY_VARS, "Too many PRIVATE variables in one procedure");
-        return -1;
-    }
-
-    str_copy(frame->private_vars[frame->private_count], name, MEMVAR_NAMELEN);
-    str_upper(frame->private_vars[frame->private_count]);
-
+    str_copy(uname, name, MEMVAR_NAMELEN);
+    str_upper(uname);
+    if ((i = prog_hide(uname)) < 0) return -1;
+    h = prog_hidden(i);
     if (memvar_find(store, name, &val) == 0) {
-        frame->saved_vals[frame->private_count] = val;
-        frame->saved_valid[frame->private_count] = 1;
-        if (memvar_get_meta(store, name, &frame->saved_meta[frame->private_count]) != 0)
-            frame->saved_meta[frame->private_count].born = 0;
-    } else {
-        frame->saved_valid[frame->private_count] = 0;
+        h->val = val;
+        h->valid = 1;
+        if (memvar_get_meta(store, name, &h->meta) != 0) h->meta.born = 0;
     }
     frame->private_count++;
     return 0;
@@ -2011,30 +2096,36 @@ static void restore_privates(call_frame_t *frame) {
     int i;
 
     for (i = 0; i < frame->private_count; i++) {
-        if (frame->saved_valid[i]) {
-            memvar_set(store, frame->private_vars[i], &frame->saved_vals[i]);
-            if (frame->saved_meta[i].born)
-                memvar_put_meta(store, frame->private_vars[i], &frame->saved_meta[i]);
+        hidden_var_t *h = prog_hidden(frame->hidden_base + i);
+        if (h->valid) {
+            memvar_set(store, h->name, &h->val);
+            if (h->meta.born) memvar_put_meta(store, h->name, &h->meta);
         } else {
-            memvar_release(store, frame->private_vars[i]);
+            memvar_release(store, h->name);
         }
     }
+    prog_hidden_cut(frame->hidden_base);
+    frame->private_count = 0;
 }
 
 /* ---- Push call frame ---- */
 static int push_frame(program_t *new_prog, int start_line) {
     call_frame_t *frame;
 
-    if (state.call_depth >= MAX_CALL_DEPTH) {
+    /* an ON ERROR routine, and what it calls, have a few frames past
+     * the limit, so the error that reached it can be handled */
+    if (state.call_depth >= MAX_CALL_DEPTH + (error_state.in_handler ? 8 : 0)) {
         prog_error(ERR_STACK_OVERFLOW, "Call stack overflow");
         return -1;
     }
+    if (!frame_room(state.call_depth)) return -1;
 
-    frame = &state.call_stack[state.call_depth];
-    /* The frame is 27KB (saved_vals, with_args); zeroing it on every call was
-     * a third of the memset time on majesty's import. Readers walk the value
-     * arrays up to private_count / with_argc and test the first byte of the
-     * name arrays, so those are what a fresh frame needs. */
+    frame = state.call_stack[state.call_depth];
+    /* The frame is 9KB (with_args, the names); zeroing it on every call
+     * was a third of the memset time on majesty's import. Readers walk the
+     * value arrays up to private_count / with_argc and test the first byte
+     * of the name arrays, so those are what a fresh frame needs. */
+    frame->hidden_base = prog_hidden_top();
     frame->private_count = 0;
     frame->with_argc = 0;
     frame->nstatics = 0;
@@ -2044,7 +2135,6 @@ static int push_frame(program_t *new_prog, int start_line) {
     frame->caller_line = state.pc;
     frame->prog = new_prog;
     frame->return_line = start_line;
-    frame->private_count = 0;
     frame->decl_line = -1;
     if (new_prog && start_line > 0 && start_line <= new_prog->nlines) {
         const char *h = skip_ws(new_prog->lines[start_line - 1]);
@@ -2111,7 +2201,7 @@ static void pop_frame(void) {
     if (state.call_depth <= 0) return;
 
     state.call_depth--;
-    frame = &state.call_stack[state.call_depth];
+    frame = state.call_stack[state.call_depth];
 
     /* Snapshot by-reference parameter values before restore clobbers them */
     value_t ref_vals[MAX_FUNC_ARGS];
@@ -2221,10 +2311,10 @@ static void prog_run(void) {
     char *line2;
 
     if (run_slot < 0) run_slot = 0;
-    if (run_slot >= MAX_CALL_DEPTH + 2) run_slot = MAX_CALL_DEPTH + 1;
-    line = run_line_buf[run_slot];
-    prev = run_prev_buf[run_slot];
-    line2 = run_line2_buf[run_slot];
+    if (!depth_room(run_slot)) return;   /* told */
+    line = depth_slots[run_slot]->line;
+    prev = depth_slots[run_slot]->prev;
+    line2 = depth_slots[run_slot]->line2;
 
     state.running = 1;
 
@@ -2472,6 +2562,13 @@ static void prog_run_top(void) {
     prog_run_end();
 }
 
+/* A DO that failed, its error reported (no such file; the call stack
+ * full): the program goes on past it.  It stayed on the line, and on
+ * Ignore raised the error again, without end. */
+static void do_failed(void) {
+    if (state.running) state.pc++;
+}
+
 void prog_do(const char *arg) {
     const char *p = skip_ws(arg);
 
@@ -2630,10 +2727,11 @@ void prog_do(const char *arg) {
                     if (state.running) {
                         if (push_frame(in_prog, proc_line + 1) < 0) {
                             prog_free(in_prog);
+                            do_failed();
                             return;
                         }
                         if (with_argc > 0 && state.call_depth > 0) {
-                            call_frame_t *frame = &state.call_stack[state.call_depth - 1];
+                            call_frame_t *frame = state.call_stack[state.call_depth - 1];
                             frame->with_argc = with_argc;
                             memcpy(frame->with_args, with_args, with_argc * sizeof(value_t));
                             memcpy(frame->with_ref_names, ref_names, sizeof(ref_names));
@@ -2650,7 +2748,7 @@ void prog_do(const char *arg) {
                     case_reset();
                     if (with_argc > 0) {
                         if (push_frame(in_prog, proc_line + 1) == 0) {
-                            call_frame_t *frame = &state.call_stack[state.call_depth - 1];
+                            call_frame_t *frame = state.call_stack[state.call_depth - 1];
                             frame->with_argc = with_argc;
                             memcpy(frame->with_args, with_args, with_argc * sizeof(value_t));
                             memcpy(frame->with_ref_names, ref_names, sizeof(ref_names));
@@ -2669,11 +2767,13 @@ void prog_do(const char *arg) {
             proc_line = find_procedure(state.current_prog, name);
             if (proc_line >= 0) {
                 /* Call procedure within same program */
-                if (push_frame(state.current_prog, proc_line + 1) < 0)
+                if (push_frame(state.current_prog, proc_line + 1) < 0) {
+                    do_failed();
                     return;
+                }
                 /* Store WITH args in the new frame */
                 if (with_argc > 0 && state.call_depth > 0) {
-                    call_frame_t *frame = &state.call_stack[state.call_depth - 1];
+                    call_frame_t *frame = state.call_stack[state.call_depth - 1];
                     frame->with_argc = with_argc;
                     memcpy(frame->with_args, with_args, with_argc * sizeof(value_t));
                     memcpy(frame->with_ref_names, ref_names, sizeof(ref_names));
@@ -2692,10 +2792,12 @@ void prog_do(const char *arg) {
             if (proc_line >= 0) {
                 if (state.running) {
                     /* Nested call from within a running program */
-                    if (push_frame(procedure_file, proc_line + 1) < 0)
+                    if (push_frame(procedure_file, proc_line + 1) < 0) {
+                        do_failed();
                         return;
+                    }
                     if (with_argc > 0 && state.call_depth > 0) {
-                        call_frame_t *frame = &state.call_stack[state.call_depth - 1];
+                        call_frame_t *frame = state.call_stack[state.call_depth - 1];
                         frame->with_argc = with_argc;
                         memcpy(frame->with_args, with_args, with_argc * sizeof(value_t));
                         memcpy(frame->with_ref_names, ref_names, sizeof(ref_names));
@@ -2712,7 +2814,7 @@ void prog_do(const char *arg) {
                 case_reset();
                 if (with_argc > 0) {
                     if (push_frame(procedure_file, proc_line + 1) == 0) {
-                        call_frame_t *frame = &state.call_stack[state.call_depth - 1];
+                        call_frame_t *frame = state.call_stack[state.call_depth - 1];
                         frame->with_argc = with_argc;
                         memcpy(frame->with_args, with_args, with_argc * sizeof(value_t));
                         memcpy(frame->with_ref_names, ref_names, sizeof(ref_names));
@@ -2726,17 +2828,21 @@ void prog_do(const char *arg) {
 
         /* Load external PRG file */
         prog = prog_load(name);
-        if (!prog) return;
+        if (!prog) {
+            do_failed();
+            return;
+        }
 
         if (state.running) {
             /* Nested DO from within a program */
             if (push_frame(prog, 0) < 0) {
                 prog_free(prog);
+                do_failed();
                 return;
             }
             /* Store WITH args in the new frame */
             if (with_argc > 0 && state.call_depth > 0) {
-                call_frame_t *frame = &state.call_stack[state.call_depth - 1];
+                call_frame_t *frame = state.call_stack[state.call_depth - 1];
                 frame->with_argc = with_argc;
                 memcpy(frame->with_args, with_args, with_argc * sizeof(value_t));
                 memcpy(frame->with_ref_names, ref_names, sizeof(ref_names));
@@ -2753,7 +2859,7 @@ void prog_do(const char *arg) {
             if (with_argc > 0) {
                 /* Push a frame at depth 0 for the interactive DO */
                 if (push_frame(prog, 0) == 0) {
-                    call_frame_t *frame = &state.call_stack[state.call_depth - 1];
+                    call_frame_t *frame = state.call_stack[state.call_depth - 1];
                     frame->with_argc = with_argc;
                     memcpy(frame->with_args, with_args, with_argc * sizeof(value_t));
                     memcpy(frame->with_ref_names, ref_names, sizeof(ref_names));
@@ -3527,6 +3633,17 @@ void prog_return(const char *arg) {
         return;
     }
 
+    /* RETURN TO MASTER (dBASE III): back to the program DOne from the
+     * prompt, past every procedure between ("Variable not found: TO",
+     * and on Ignore the procedure went on).  A function's call, which
+     * dBASE III has not, is left as RETURN leaves it. */
+    if (arg && str_imatch(arg, "TO") && str_imatch(skip_ws(arg + 2), "MASTER") &&
+        !*skip_ws(skip_ws(arg + 2) + 6)) {
+        int floor = udf_active ? udf_depth : 1;
+        while (state.call_depth > floor) pop_frame();
+        arg = NULL;   /* and the RETURN below leaves that one */
+    }
+
     /* RETURN <expr> for FUNCTION — evaluate the return value */
     if (arg && *arg) {
         expr_ctx_t *ctx = cmd_get_expr_ctx();
@@ -3579,8 +3696,10 @@ void prog_procedure(lexer_t *l) {
 }
 
 /* FUNCTION f(a, b) / PROCEDURE p(a, b): the declared parameters, LOCALs
- * of the call (Clipper), given the arguments in order and NIL past them */
-static void bind_declared_params(call_frame_t *frame) {
+ * of the call (Clipper), given the arguments in order and NIL past them.
+ * -1 when one could not be made (the error told): the line it was bound
+ * for is not run, Cancelled or not (it ran, at the dot prompt). */
+static int bind_declared_params(call_frame_t *frame) {
     memvar_store_t *store = cmd_get_memvar_store();
     const char *p = skip_ws(frame->prog->lines[frame->decl_line]);
     int i = 0;
@@ -3589,7 +3708,7 @@ static void bind_declared_params(call_frame_t *frame) {
     p = skip_ws(p);
     while (is_ident_char(*p)) p++;                 /* its name */
     p = skip_ws(p);
-    if (*p != '(') return;
+    if (*p != '(') return 0;
     p = skip_ws(p + 1);
     while (is_ident_start(*p) && i < MAX_FUNC_ARGS) {
         char name[MEMVAR_NAMELEN];
@@ -3599,19 +3718,20 @@ static void bind_declared_params(call_frame_t *frame) {
         name[j] = '\0';
         str_upper(name);
         str_copy(frame->param_names[i], name, MEMVAR_NAMELEN);   /* f(@x) written back */
-        memvar_set_local(store, name, &v);
+        if (memvar_set_local(store, name, &v) != 0) return -1;
         i++;
         p = skip_ws(p);
         if (*p != ',') break;
         p = skip_ws(p + 1);
     }
+    return 0;
 }
 
 /* ---- PARAMETERS ---- */
 void prog_parameters(lexer_t *l) {
     memvar_store_t *store = cmd_get_memvar_store();
     call_frame_t *frame = (state.call_depth > 0) ?
-        &state.call_stack[state.call_depth - 1] : NULL;
+        state.call_stack[state.call_depth - 1] : NULL;
     char name[MEMVAR_NAMELEN];
     int param_idx = 0;
 
@@ -3681,7 +3801,7 @@ static void prog_declare(lexer_t *l, int kind) {
             return;
         }
         if (kind == 'P' && framed) {
-            if (save_private(&state.call_stack[state.call_depth - 1], name) != 0) return;
+            if (save_private(state.call_stack[state.call_depth - 1], name) != 0) return;
             /* Release the current value - create fresh */
             memvar_release(store, name);
         } else if (kind == 'U') {
@@ -3733,7 +3853,7 @@ static void prog_declare(lexer_t *l, int kind) {
             }
             statics[si].init = 1;
             if (framed) {
-                call_frame_t *f = &state.call_stack[state.call_depth - 1];
+                call_frame_t *f = state.call_stack[state.call_depth - 1];
                 memvar_set_local(store, name, &statics[si].val);
                 if (f->nstatics < 16) f->statics[f->nstatics++] = (short)si;
             } else {
@@ -3810,7 +3930,7 @@ void prog_private(lexer_t *l) {
             static char names[MEMVAR_SLOTS][MEMVAR_NAMELEN];
             int i, n = memvar_names_matching(store, how, pat, names, MEMVAR_SLOTS);
             for (i = 0; i < n; i++) {
-                if (save_private(&state.call_stack[state.call_depth - 1], names[i]) != 0) break;
+                if (save_private(state.call_stack[state.call_depth - 1], names[i]) != 0) break;
                 memvar_release(store, names[i]);
             }
         }
@@ -3847,7 +3967,7 @@ void prog_cancel(void) {
         memvar_release_locals(store, state.call_depth);
         memvar_release_made(store, state.call_depth, 0);
         store->current_depth = state.call_depth - 1;
-        restore_privates(&state.call_stack[state.call_depth - 1]);
+        restore_privates(state.call_stack[state.call_depth - 1]);
         state.call_depth--;
     }
     store->current_depth = 0;
@@ -3871,8 +3991,9 @@ int prog_execute_line(char *line) {
 
     gc_safepoint();   /* a statement boundary: collect when due */
 
-    if (state.call_depth > 0 && state.call_stack[state.call_depth - 1].decl_line >= 0)
-        bind_declared_params(&state.call_stack[state.call_depth - 1]);
+    if (state.call_depth > 0 && state.call_stack[state.call_depth - 1]->decl_line >= 0 &&
+        bind_declared_params(state.call_stack[state.call_depth - 1]) != 0)
+        return 0;
 
     /* Check for program-specific commands first */
     if (str_imatch(p, "DO")) {

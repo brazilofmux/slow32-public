@@ -29,7 +29,7 @@
 #define MAX_LINES 4000   /* the first allocation; the table grows */
 #define MAX_FUNCS 512
 #define MAX_FILES 64
-#define MAX_PARAMS 16
+#define MAX_PARAMS MAX_FUNC_ARGS   /* a routine's parameters: what a call can pass */
 #define MAX_NAME  32
 
 typedef struct {
@@ -942,16 +942,21 @@ static int emit_expr_stmt(emit_t *e, const char *p) {
  * assigned its value; 0 leaves the statement as it was (an array
  * dimension, say) */
 static int emit_decl(emit_t *e, const char *kw, const char *list) {
-    char items[MAX_PARAMS][MAX_LINE];
-    int n = 0, depth = 0, i, k = 0;
+    char (*items)[MAX_LINE] = NULL;   /* grows: past 16 the statement fell back */
+    int n = 0, cap = 0, depth = 0, i, k = 0, rc = 1;
     char quote = 0;
     const char *p;
 
     for (p = list; ; p++) {   /* split at the top-level commas */
-        if (*p == '\0' || (*p == ',' && depth == 0 && !quote)) {
-            if (n >= MAX_PARAMS) {
-                return 0;
+        if (n == cap) {
+            char (*more)[MAX_LINE] = realloc(items, (size_t)(cap = cap ? cap * 2 : 16) * sizeof *items);
+            if (!more) {
+                fprintf(stderr, "s32-xbc: out of memory\n");
+                exit(1);
             }
+            items = more;
+        }
+        if (*p == '\0' || (*p == ',' && depth == 0 && !quote)) {
             items[n][k] = '\0';
             n++;
             k = 0;
@@ -976,12 +981,14 @@ static int emit_decl(emit_t *e, const char *kw, const char *list) {
     for (i = 0; i < n; i++) {   /* names, name[dims], := initializers */
         const char *q = skip_ws(items[i]);
         if (!isalpha((unsigned char)*q) && *q != '_') {
-            return 0;
+            rc = 0;
+            goto out;
         }
         while (isalnum((unsigned char)*q) || *q == '_') q++;
         q = skip_ws(q);
         if (*q && !(q[0] == ':' && q[1] == '=') && q[0] != '[') {
-            return 0;
+            rc = 0;
+            goto out;
         }
     }
     for (i = 0; i < n; i++) {
@@ -997,7 +1004,8 @@ static int emit_decl(emit_t *e, const char *kw, const char *list) {
             const char *close = strrchr(q, ']');
             char *r;
             if (!close) {
-                return 0;
+                rc = 0;
+                goto out;
             }
             {
                 char tmp[MAX_LINE];
@@ -1028,11 +1036,14 @@ static int emit_decl(emit_t *e, const char *kw, const char *list) {
             snprintf(asg, sizeof(asg), "%s %s", name, q);
             if (!emit_expr_stmt(e, asg)) {
                 fprintf(stderr, "%s:%d: initializer of %s does not compile\n", e->inpath, e->lineno, name);
-                return -1;
+                rc = -1;
+                goto out;
             }
         }
     }
-    return 1;
+out:
+    free(items);
+    return rc;
 }
 
 /* STATIC name [:= value] [, ...]: C static storage per variable,
@@ -1234,28 +1245,37 @@ static int find_store(const char *p, char *name, int nsz, char *expr, int esz) {
 }
 
 
-static int parse_namelist(const char *p, char names[][MAX_NAME], int maxn) {
-    int n = 0;
+/* The next name of "a, b, c" at *pp into name: 1, or 0 past the last.
+ * A list is as long as it is (sixteen names were taken, the rest of a
+ * PRIVATE, LOCAL or PARAMETERS list dropped without a word). */
+static int namelist_next(const char **pp, char name[MAX_NAME]) {
+    const char *p = skip_ws(*pp);
+    int i = 0;
+    if (!isalpha((unsigned char)*p) && *p != '_') {
+        return 0;
+    }
+    while (isalnum((unsigned char)*p) || *p == '_') {
+        if (i < MAX_NAME - 1) {
+            name[i++] = *p;
+        }
+        p++;
+    }
+    name[i] = '\0';
     p = skip_ws(p);
-    while (*p && n < maxn) {
-        int i = 0;
-        if (!isalpha((unsigned char)*p) && *p != '_') {
-            break;
+    *pp = *p == ',' ? p + 1 : "";
+    return 1;
+}
+
+/* A routine's parameters, f(a, b): the count, more than maxn when there
+ * are more (an error) */
+static int parse_namelist(const char *p, char names[][MAX_NAME], int maxn) {
+    char name[MAX_NAME];
+    int n = 0;
+    while (namelist_next(&p, name)) {
+        if (n < maxn) {
+            strcpy(names[n], name);
         }
-        while (isalnum((unsigned char)*p) || *p == '_') {
-            if (i < MAX_NAME - 1) {
-                names[n][i++] = *p;
-            }
-            p++;
-        }
-        names[n][i] = '\0';
         n++;
-        p = skip_ws(p);
-        if (*p == ',') {
-            p = skip_ws(p + 1);
-            continue;
-        }
-        break;
     }
     return n;
 }
@@ -1291,6 +1311,9 @@ static int parse_func_header(const char *p, char *name, int nsz,
         }
         inner[k] = '\0';
         *nparams = parse_namelist(inner, params, MAX_PARAMS);
+        if (*nparams > MAX_PARAMS) {
+            return 0;   /* more than a call can pass (MAX_FUNC_ARGS) */
+        }
     }
     return name[0] != '\0';
 }
@@ -2450,28 +2473,24 @@ static int close_block(emit_t *e, char kind, const char *msg) {
 static int emit_stmt(emit_t *e, const char *p) {
     char name[MAX_NAME];
     char expr[MAX_LINE];
-    char names[MAX_PARAMS][MAX_NAME];
-    int n, i;
+    char pname[MAX_NAME];
+    int n;
 
     if ((n = kw_parameters(p)) > 0) {
         p = skip_ws(p + n);
-        n = parse_namelist(p, names, MAX_PARAMS);
-        if (!e->in_fn) {   /* the main program's: the command line's words, as Clipper passes them */
-            for (i = 0; i < n; i++) {
-                emit_indent(e->out, e->depth);
+        while (namelist_next(&p, pname)) {
+            emit_indent(e->out, e->depth);
+            if (!e->in_fn) {   /* the main program's: the command line's words, as Clipper passes them */
                 fprintf(e->out, "{ value_t v = argc > %d ? val_str(argv[%d]) : val_nil(); clip_setv(",
                         e->param_i + 1, e->param_i + 1);
-                c_escape(e->out, names[i]);
+                c_escape(e->out, pname);
                 fprintf(e->out, ", &v); }\n");
-                e->param_i++;
+            } else {
+                fprintf(e->out, "clip_param(&scope, ");
+                c_escape(e->out, pname);
+                fprintf(e->out, ", args, nargs, %d);\n", e->param_i);
             }
-            return 0;
-        }
-        for (i = 0; i < n; i++) {
-            emit_indent(e->out, e->depth);
-            fprintf(e->out, "clip_param(&scope, ");
-            c_escape(e->out, names[i]);
-            fprintf(e->out, ", args, nargs, %d);\n", e->param_i++);
+            e->param_i++;
         }
         return 0;
     }
@@ -2497,22 +2516,20 @@ static int emit_stmt(emit_t *e, const char *p) {
             fprintf(e->out, ");\n");
             return 0;
         }
-        n = parse_namelist(p, names, MAX_PARAMS);
-        for (i = 0; i < n; i++) {
+        while (namelist_next(&p, pname)) {
             emit_indent(e->out, e->depth);
             fprintf(e->out, "clip_private(&scope, ");
-            c_escape(e->out, names[i]);
+            c_escape(e->out, pname);
             fprintf(e->out, ");\n");
         }
         return 0;
     }
     if (is_kw(p, "LOCAL")) {
         p = skip_ws(p + 5);
-        n = parse_namelist(p, names, MAX_PARAMS);
-        for (i = 0; i < n; i++) {
+        while (namelist_next(&p, pname)) {
             emit_indent(e->out, e->depth);
             fprintf(e->out, e->in_fn ? "clip_local(&scope, " : "clip_local(NULL, ");
-            c_escape(e->out, names[i]);
+            c_escape(e->out, pname);
             fprintf(e->out, ");\n");
         }
         return 0;

@@ -121,6 +121,10 @@ static int clip_udf_dispatch(const char *name, value_t *args, int nargs, value_t
             char ref_names[MAX_FUNC_ARGS][MEMVAR_NAMELEN];
             clip_call_t call;
             int k, rc;
+            if ((rc = prog_stack_full()) != 0) {   /* recursion past the stack */
+                *result = val_nil();
+                return rc;
+            }
             if (!refs) {
                 return clip_fns[i].fn(args, nargs, result);
             }
@@ -194,6 +198,7 @@ static int clip_do_hook(const char *name, value_t *args, int nargs,
     if (i == clip_nfn) {
         return 0;
     }
+    if (prog_stack_full()) return 1;   /* reported: the DO is done with */
     memset(&call, 0, sizeof(call));
     call.nargs = nargs;
     call.ref_names = ref_names;
@@ -559,37 +564,36 @@ void clip_q(const char *expr, int newline) {
 /* What a PRIVATE or parameter of this call hides, kept for clip_leave: a
  * variable of the name visible now (an absent one needs nothing back --
  * what the call makes of it is released with the call).  0, or -1 with
- * the error told when the scope holds no more: the variable is then left
- * as it is, not lost. */
+ * the error told when there is no memory for it: the variable is then
+ * left as it is, not lost. */
 static int scope_save(clip_scope_t *s, const char *name) {
     memvar_store_t *store = cmd_get_memvar_store();
     value_t val;
     char uname[MEMVAR_NAMELEN];
+    hidden_var_t *h;
     int i;
 
     name_upper(uname, name, (int)sizeof(uname));
     for (i = 0; i < s->count; i++) {
-        if (str_icmp(s->names[i], uname) == 0) {
+        if (str_icmp(prog_hidden(s->hidden_base + i)->name, uname) == 0) {
             return 0;
         }
     }
     if (memvar_find(store, uname, &val) != 0) {
         return 0;
     }
-    if (s->count >= CLIP_SCOPE_MAX) {
-        prog_error(ERR_TOO_MANY_VARS, "Too many PRIVATE variables in one procedure");
-        return -1;
-    }
-    str_copy(s->names[s->count], uname, MEMVAR_NAMELEN);
-    s->saved[s->count] = val;
-    s->valid[s->count] = 1;
-    if (memvar_get_meta(store, uname, &s->meta[s->count]) != 0) s->meta[s->count].born = 0;
+    if ((i = prog_hide(uname)) < 0) return -1;
+    h = prog_hidden(i);
+    h->val = val;
+    h->valid = 1;
+    if (memvar_get_meta(store, uname, &h->meta) != 0) h->meta.born = 0;
     s->count++;
     return 0;
 }
 
 void clip_enter(clip_scope_t *s) {
     memvar_store_t *store = cmd_get_memvar_store();
+    s->hidden_base = prog_hidden_top();
     s->count = 0;
     s->npnames = 0;
     s->nargs = 0;
@@ -677,13 +681,15 @@ void clip_leave(clip_scope_t *s) {
     store->current_depth = s->prev_depth;
     store->live_max = s->prev_live_max;
     for (i = 0; i < s->count; i++) {
-        if (s->valid[i]) {
-            memvar_set(store, s->names[i], &s->saved[i]);
-            if (s->meta[i].born) memvar_put_meta(store, s->names[i], &s->meta[i]);   /* PUBLIC again */
+        hidden_var_t *h = prog_hidden(s->hidden_base + i);
+        if (h->valid) {
+            memvar_set(store, h->name, &h->val);
+            if (h->meta.born) memvar_put_meta(store, h->name, &h->meta);   /* PUBLIC again */
         } else {
-            memvar_release(store, s->names[i]);
+            memvar_release(store, h->name);
         }
     }
+    prog_hidden_cut(s->hidden_base);
     s->count = 0;
     prog_set_compiled_loc(s->at_file, s->at_line);
 }

@@ -1468,6 +1468,11 @@ int ast_block_pcount(void) {
 
 int ast_eval_block(expr_ctx_t *ctx, const value_t *bv, value_t *args, int nargs, value_t *result) {
     int rc;
+    if ((rc = prog_stack_full()) != 0) {   /* a block that evaluates itself without end */
+        const char *msg = prog_get_error_message();
+        ctx->error = rc == -2 ? NULL : msg && msg[0] ? msg : "Call stack overflow";
+        return -1;
+    }
     if (block_call_depth < BLOCK_CALL_MAX) block_call_nargs[block_call_depth] = nargs;
     block_call_depth++;
     rc = ast_eval_block_in(ctx, bv, args, nargs, result);

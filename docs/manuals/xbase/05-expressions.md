@@ -184,6 +184,27 @@ happens under the interpreter only:
 -.15241578E+17
 ```
 
+The interpreter's width is 40 columns at most, however long the
+expression, and a number is shown in no more than 19 of them, with 16
+decimals at most.  `STR(n, w, d)` too narrow for its number drops
+decimals until it fits, in both programs; then the interpreter tries E
+notation, and what still does not fit is asterisks:
+
+```{.xbase .run}
+? 2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2
+? STR(123.456, 5, 2), STR(1E25, 7), STR(1E25, 5)
+```
+
+```{.output .interp}
+                              1073741824
+123.5  .1E+26 *****
+```
+
+```{.output .compiled}
+ 1073741824
+123.5 ******* *****
+```
+
 ### Rounding
 
 `ROUND(n, d)` rounds to `d` places, and `STR(n, w, d)` rounds the same

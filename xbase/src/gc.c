@@ -36,6 +36,8 @@ static char *stack_base;
 /* As deep as the calls go: a root dropped is a live value freed */
 static struct gc_roots { value_t *v; int n; } *roots;
 static int nroots, roots_cap;
+static void (*scanners[4])(void);   /* gc_add_scanner's */
+static int nscanners;
 
 static size_t hash_ptr(const void *p) {
     uintptr_t x = (uintptr_t)p;
@@ -225,6 +227,16 @@ static void free_entry(const gc_entry_t *e) {
 extern char __data_start[], __bss_end[], __stack_top[];
 #endif
 
+void gc_add_scanner(void (*fn)(void)) {
+    int i;
+    for (i = 0; i < nscanners; i++) if (scanners[i] == fn) return;
+    if (nscanners < (int)(sizeof scanners / sizeof scanners[0])) scanners[nscanners++] = fn;
+}
+
+void gc_scan(const void *p, size_t bytes) {
+    scan_range((const char *)p, (const char *)p + bytes);
+}
+
 static void collect_from(char *stack_here) {
     size_t i, freed = 0, freed_bytes = 0, before = count;
     int r;
@@ -240,6 +252,7 @@ static void collect_from(char *stack_here) {
         int k;
         for (k = 0; k < roots[r].n; k++) mark_value(&roots[r].v[k]);
     }
+    for (r = 0; r < nscanners; r++) scanners[r]();
     for (i = 0; i < cap; i++) if (table[i].p && table[i].pinned) mark_ptr(table[i].p);
     mark_contents();
     /* sweep, in place: a second table of the first's size is memory the

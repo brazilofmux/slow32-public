@@ -30,6 +30,11 @@ void gc_pin(void *p);                                /* not collected while pinn
 void gc_unpin(void *p);                              /* one pin fewer (the tree freed) */
 void gc_push_roots(void *values, int n);             /* n value_t in a heap buffer a C frame holds */
 void gc_pop_roots(void);
+/* Heap memory the collector would not see, which a module holds values
+ * in: its scanner, called at every collection, hands it to gc_scan, which
+ * takes it word by word as it takes the stack */
+void gc_add_scanner(void (*fn)(void));
+void gc_scan(const void *p, size_t bytes);
 void gc_safepoint(void);                             /* a statement boundary */
 void gc_collect(void);                               /* now */
 void gc_set_stack_base(void *p);                     /* the deepest frame to scan up to */

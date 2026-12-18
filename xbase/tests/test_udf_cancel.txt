@@ -1,0 +1,8 @@
+SET TALK OFF
+DO UDFCANC
+C
+? "at the prompt"
+DO BINDCANC
+C
+? "at the prompt"
+QUIT
