@@ -66,7 +66,7 @@ static work_area_t *area_arg(value_t *args, int nargs, int i) {
     }
     if (i < nargs && args[i].type == VAL_NUM) {
         int idx = (int)args[i].num - 1;
-        return idx >= 0 && idx < MAX_AREAS ? area_get(idx) : NULL;
+        return area_get(idx);
     }
     return area_get_current();
 }
@@ -132,7 +132,7 @@ static int fn_dbcommit(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resul
 static int fn_dbcommitall(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     int i;
     (void)ctx; (void)args; (void)nargs;
-    for (i = 0; i < MAX_AREAS; i++) {
+    for (i = 0; i < area_count(); i++) {
         work_area_t *wa = area_get(i);
         if (wa && dbf_is_open(&wa->db)) {
             dbf_flush_record(&wa->db);
@@ -165,13 +165,18 @@ static int fn_dbcreate(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resul
         str_upper(fields[n].name);
         trim_right(fields[n].name);
         fields[n].type = (char)toupper((unsigned char)val_text(&f->el[1])[0]);
-        fields[n].length = (uint8_t)(f->len > 2 && f->el[2].type == VAL_NUM ? f->el[2].num : 10);
-        fields[n].decimals = (uint8_t)(f->len > 3 && f->el[3].type == VAL_NUM ? f->el[3].num : 0);
+        {   /* in range before the conversion (300.0 to uint8_t is undefined) */
+            double len = f->len > 2 && f->el[2].type == VAL_NUM ? f->el[2].num : 10;
+            double dec = f->len > 3 && f->el[3].type == VAL_NUM ? f->el[3].num : 0;
+            fields[n].length = (uint16_t)(len < 1 ? 1 : len > 65535 ? 65535 : len);
+            fields[n].decimals = (uint8_t)(dec < 0 ? 0 : dec > 255 ? 255 : dec);
+        }
         if (fields[n].type == 'D') fields[n].length = 8;
         if (fields[n].type == 'L') fields[n].length = 1;
         if (fields[n].type == 'M') fields[n].length = 10;
         n++;
     }
+    if (i < a->len) n = a->len;   /* past 128 fields: dbf_create refuses it, the create error (the fields past 128 were dropped, the table made) */
     snprintf(name, sizeof(name), "%s", val_text(&args[0]));
     {   /* named as CREATE names it, the base name upper-cased: USE
          * looks for PEOPLE.DBF, and a case-sensitive file system had
@@ -619,7 +624,7 @@ static int arg_wrap(const value_t *args, int nargs, int i) {
 /* The start and length of line n (1-based) of s wrapped at width, words
  * kept whole; a hard return (CR LF, or LF) ends a line.  0 when there is
  * no such line. */
-static int memo_line(const char *s, int width, int n, const char **start, int *len, int wrap) {
+int memo_line(const char *s, int width, int n, const char **start, int *len, int wrap) {
     const char *p = s;
     int line = 0;
     if (width < 4) width = 4;

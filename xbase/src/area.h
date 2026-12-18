@@ -6,11 +6,14 @@
 
 struct ast_node;
 
-#define MAX_AREAS 10
+#define MAX_AREAS 250   /* the Clipper guide's; dBASE III has 10 (area_limit) */
 
 typedef struct {
     dbf_t db;
     char alias[DBF_MAX_FIELD_NAME];
+    char named[64];                 /* the table as USE named it, .dbf added
+                                       when it had no extension: dBASE III's
+                                       DBF() and DISPLAY STRUCTURE show it */
     char locate_cond[256];
     char locate_while[256];         /* LOCATE's WHILE, which CONTINUE keeps (dBASE III) */
     uint32_t locate_last_rec;
@@ -30,6 +33,8 @@ typedef struct {
 } work_area_t;
 
 void area_init_all(void);
+int area_limit(void);   /* areas there may be: 10 under the interpreter, 250 compiled */
+int area_count(void);   /* areas made so far, the bound of a walk over them */
 int area_get_current_idx(void);
 void area_set_current_idx(int idx);
 work_area_t *area_get(int idx);
@@ -47,6 +52,7 @@ dbf_t *area_lookup_dbf(const char *alias);
 
 /* Invalidate cache for all work areas using specified filename */
 void area_invalidate_all(const char *filename);
+void area_sync_file(const char *filename);
 
 /* Same, but leave `except` alone (the file that just wrote and synced its own cache). */
 void area_invalidate_others(const char *filename, const dbf_t *except);

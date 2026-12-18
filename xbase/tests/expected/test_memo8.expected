@@ -1,0 +1,33 @@
+SLOW-32 xBase
+xBase interpreter 1.0
+
+. . 
+       600 ijabcdefghij M M
+Record#  title      body
+      1  short      hello memo
+      2  long       abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+                    abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+                    abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+                    abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+                    abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+                    abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+                    abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+                    abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+                    abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+                    abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+                    abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+                    abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+
+Record#  title      body                 LEN(title)
+      1  short      The quick brown fox          10
+                    jumps over the lazy
+                    dog.
+                    Second paragraph.
+
+Record#  TITLE      BODY
+      1  short      Memo
+
+       600 ijabcdefghij
+. 
+at the prompt
+. 

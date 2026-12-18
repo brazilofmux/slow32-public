@@ -11,7 +11,7 @@ Database LSTRUC.DBF created with 5 field(s).
 . 
 --- LIST STRUCTURE ---
 . 
-Structure for database: LSTRUC.dbf
+Structure for database: LSTRUC.DBF
 Number of data records:       2
 Date of last update   : TODAY
 Field  Field Name  Type       Width    Dec
@@ -24,7 +24,7 @@ Field  Field Name  Type       Width    Dec
 . 
 --- DISPLAY STRUCTURE ---
 . 
-Structure for database: LSTRUC.dbf
+Structure for database: LSTRUC.DBF
 Number of data records:       2
 Date of last update   : TODAY
 Field  Field Name  Type       Width    Dec
@@ -36,8 +36,7 @@ Field  Field Name  Type       Width    Dec
 ** Total **                      43
 . 
 --- COPY STRUCTURE EXTENDED ---
-. 5 field(s) copied to LSEXT.DBF.
-. . 
+. . . 
 Extended structure DBF:
 . 
 Record 1:

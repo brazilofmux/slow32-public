@@ -128,7 +128,7 @@ static void get_field_display(dbf_t *db, int fi, char *buf, int bufsize)
     char raw[256];
     dbf_get_field_raw(db, fi, raw, sizeof(raw));
     switch (db->fields[fi].type) {
-    case 'C': field_display_char(buf, raw, db->fields[fi].length); break;
+    case 'C': snprintf(buf, (size_t)bufsize, "%s", raw); break;
     case 'F':
     case 'N': field_display_numeric(buf, raw, db->fields[fi].length); break;
     case 'D': field_display_date(buf, raw); break;

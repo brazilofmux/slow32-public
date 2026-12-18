@@ -1,0 +1,53 @@
+SLOW-32 xBase
+xBase interpreter 1.0
+
+. . 
+PeOple.dbf MEMBER
+Numeric overflow (data was lost)
+ ?
+REPLACE age WITH 1234
+Called from - TABLES8.prg
+Cancel, Ignore, or Suspend? (C, I, or S) Ignore
+***
+**** *****
+-99
+123456.7
+100000.0
+    2.12
+Record out of range
+ ?
+GO 9
+Called from - TABLES8.prg
+Cancel, Ignore, or Suspend? (C, I, or S) Ignore
+         4 .T. .F.
+Record out of range
+ ?
+GO -1
+Called from - TABLES8.prg
+Cancel, Ignore, or Suspend? (C, I, or S) Ignore
+         1 .F. .T.
+         2 Brian       
+Data type mismatch
+ ?
+REPLACE age WITH 9, name WITH 5
+Called from - TABLES8.prg
+Cancel, Ignore, or Suspend? (C, I, or S) Ignore
+  7 Brian       
+End of file encountered
+ ?
+SKIP
+Called from - TABLES8.prg
+Cancel, Ignore, or Suspend? (C, I, or S) Ignore
+         4 .T.
+Structure for database: two.dbf
+Number of data records:       0
+Date of last update   : TODAY
+Field  Field Name  Type       Width    Dec
+    1  AGE         Numeric        3
+    2  NAME        Character     12
+** Total **                      16
+
+         0          1 .T. .T.
+. . 
+at the prompt
+. 

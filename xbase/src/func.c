@@ -749,6 +749,32 @@ static int fn_asc(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
  * logical?" could never be true): C N D L A B O M, U for an undefined
  * name (or NIL), UE when the text does not compile (Clipper's; U under
  * dBASE III's display, as dBASE III says). */
+/* Text that is a memo field's name, [alias->]name: TYPE() says M (dBASE
+ * III and the Clipper guide; it said C) */
+static int names_memo_field(expr_ctx_t *ctx, const char *t) {
+    char alias[64] = "", name[64];
+    const char *arrow;
+    dbf_t *db;
+    int i, k;
+    t = skip_ws(t);
+    arrow = strstr(t, "->");
+    if (arrow) {
+        for (k = 0; t + k < arrow && k < 63 && !isspace((unsigned char)t[k]); k++) alias[k] = t[k];
+        alias[k] = '\0';
+        t = skip_ws(arrow + 2);
+        if (str_icmp(alias, "M") == 0 || str_icmp(alias, "MEMVAR") == 0) return 0;
+    }
+    for (k = 0; k < 63 && (isalnum((unsigned char)t[k]) || t[k] == '_'); k++) name[k] = t[k];
+    name[k] = '\0';
+    if (!k || *skip_ws(t + k)) return 0;
+    if (alias[0] && str_icmp(alias, "FIELD") != 0 && str_icmp(alias, "_FIELD") != 0)
+        db = ctx->area_lookup ? ctx->area_lookup(alias) : NULL;
+    else
+        db = ctx->db;
+    if (!db || !dbf_is_open(db) || (i = dbf_find_field(db, name)) < 0) return 0;
+    return db->fields[i].type == 'M';
+}
+
 static int fn_type(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     value_t v;
     const char *saved_error;
@@ -778,7 +804,7 @@ static int fn_type(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     ctx->error = saved_error;
     switch (v.type) {
     case VAL_NUM:    *result = val_str("N"); break;
-    case VAL_CHAR:   *result = val_str("C"); break;
+    case VAL_CHAR:   *result = val_str(names_memo_field(ctx, val_text(&args[0])) ? "M" : "C"); break;
     case VAL_DATE:   *result = val_str("D"); break;
     case VAL_LOGIC:  *result = val_str("L"); break;
     case VAL_ARRAY:  *result = val_str("A"); break;
@@ -1617,8 +1643,17 @@ static int fn_program(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result
 
 /* ---- Database info functions ---- */
 
+/* SELECT([cAlias]): the alias's area, 0 when it is none (the Clipper
+ * guide; the alias was passed over, the current area given) */
 static int fn_select(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    (void)ctx; (void)args; (void)nargs;
+    (void)ctx;
+    if (nargs >= 1 && args[0].type == VAL_CHAR) {
+        char a[64];
+        str_copy(a, val_text(&args[0]), sizeof a);
+        trim_right(a);
+        *result = val_num((double)(area_resolve_alias(skip_ws(a)) + 1));
+        return 0;
+    }
     *result = val_num((double)(area_get_current_idx() + 1));
     return 0;
 }
@@ -1640,19 +1675,21 @@ static int fn_alias(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
 }
 
 static int fn_dbf(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    dbf_t *db;
+    work_area_t *wa;
     (void)ctx;
     if (nargs >= 1 && args[0].type == VAL_CHAR) {
         int idx = area_resolve_alias(val_text(&args[0]));
-        if (idx >= 0) db = &area_get(idx)->db;
+        if (idx >= 0) wa = area_get(idx);
         else { *result = val_str(""); return 0; }
     } else {
-        db = &area_get_current()->db;
+        wa = area_get_current();
     }
-    if (dbf_is_open(db))
-        *result = val_str(db->filename);
-    else
+    /* dBASE III: the file as USE named it; Clipper's guide: the alias
+     * (it was the file found, upper case, in both) */
+    if (!dbf_is_open(&wa->db))
         *result = val_str("");
+    else
+        *result = val_str(val_dbase_widths() ? (wa->named[0] ? wa->named : wa->db.filename) : wa->alias);
     return 0;
 }
 

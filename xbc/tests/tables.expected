@@ -1,0 +1,23 @@
+
+PEOPLE          4 BODY
+       400 fghij
+error DBFNTX       1021 Data width error .T.
+  0
+error DBFNTX       1021 Data width error .T.
+    0.00
+99999.99
+error DBFNTX       1020 Data type error .F.
+error DBFNTX       1020 Data type error .F.
+Brian          0
+         3          2 .T. .T.
+      1  Ada           
+      2  Brian        abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij 
+         2 AGE NAME
+        41 P40 Ada           36
+         4          0         41
+         1 .F.
+       300 0123456789        300
+      1  6789 z  
+      2  6789 z  
+error DBFNTX       1004 Create error
+.F.

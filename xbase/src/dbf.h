@@ -25,7 +25,7 @@ typedef struct {
     int field_count;
     dbf_field_t fields[DBF_MAX_FIELDS];
     uint32_t current_record;         /* 1-based; 0 = no current record */
-    char record_buf[DBF_MAX_RECORD_SIZE];
+    char record_buf[DBF_MAX_RECORD_SIZE + 1];   /* and the 0 after it */
     int record_dirty;
     int codepage;   /* its header's mark (codepage.h): CP_437, CP_850, CP_1252, or 0 --
                        none, the program's -- what field text is converted from and to */
@@ -74,6 +74,12 @@ int  dbf_flush_record(dbf_t *db);
 void dbf_move_eof(dbf_t *db);   /* to the phantom record past the last, flushing first */
 int  dbf_find_field(const dbf_t *db, const char *name);
 int  dbf_get_field_raw(const dbf_t *db, int idx, char *buf, int bufsize);
+/* The field's text in a buffer as long as it needs, a codepage's
+ * conversion counted (Clipper's character fields pass 255; a 256-byte
+ * buffer cut them there): the caller frees it; NULL when there is none */
+char *dbf_get_field_alloc(const dbf_t *db, int idx);
+/* One field's text into another table's field (COPY TO, APPEND FROM, SORT, JOIN) */
+int  dbf_copy_field(const dbf_t *src, int si, dbf_t *dest, int di);
 int  dbf_set_field_raw(dbf_t *db, int idx, const char *value);
 int  dbf_write_header_counts(dbf_t *db);
 void dbf_last_update(dbf_t *db, int *y, int *m, int *d);   /* today once written to */
@@ -85,6 +91,7 @@ int  dbf_memo_create(const char *dbf_filename);
 int  dbf_memo_open(dbf_t *db);
 void dbf_memo_close(dbf_t *db);
 int  dbf_memo_read(dbf_t *db, int block, char *buf, int bufsize);
+char *dbf_memo_read_all(dbf_t *db, int block);   /* malloc'd, the whole text */
 int  dbf_memo_write(dbf_t *db, const char *text, int len);
 int  dbf_memo_snapshot(dbf_t *db, memo_snapshot_t *snap);
 int  dbf_memo_restore(dbf_t *db, const memo_snapshot_t *snap);

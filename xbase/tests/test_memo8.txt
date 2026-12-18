@@ -1,0 +1,4 @@
+SET TALK OFF
+DO MEMO8
+? "at the prompt"
+QUIT

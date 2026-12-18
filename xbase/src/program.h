@@ -214,6 +214,7 @@ int prog_error_retry(void);   /* running a program, interpreted or compiled */
 /* Error handling */
 #define ERR_FILE_NOT_FOUND  1
 #define ERR_FILE_IO         3
+#define ERR_EOF_HIT         4   /* dBASE III's SKIP at the end */
 #define ERR_RECORD_RANGE    5
 #define ERR_VAR_NOT_FOUND  12
 #define ERR_SYNTAX         14
@@ -222,6 +223,8 @@ int prog_error_retry(void);   /* running a program, interpreted or compiled */
 #define ERR_TOO_MANY_VARS  18
 #define ERR_DIV_ZERO       21
 #define ERR_NOT_LOGICAL    37   /* Clipper's BASE/1066, "conditional" */
+#define ERR_BOF_HIT        38   /* and SKIP -1 at the beginning */
+#define ERR_NUM_OVERFLOW   39   /* a field's; Clipper's DBFNTX/1021 */
 #define ERR_MISMATCHED_DO  96
 #define ERR_OUT_OF_MEMORY  22
 #define ERR_STACK_OVERFLOW 24

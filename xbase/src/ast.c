@@ -23,6 +23,7 @@
 #include "date.h"
 #include "util.h"
 #include "lex.h"
+#include "field.h"
 
 /* Forward declaration for func.c */
 int func_call(expr_ctx_t *ctx, const char *name, value_t *args, int nargs, value_t *result);
@@ -928,26 +929,26 @@ static int eval_field_from_db(dbf_t *db, const char *name, value_t *result) {
             dbf_get_field_raw(db, idx, raw, sizeof(raw));
         }
         switch (db->fields[idx].type) {
-        case 'C': *result = val_str(raw); return 0;
+        case 'C':
+            if (db->current_record != 0 && db->fields[idx].length > (int)sizeof(raw) - 1) {
+                char *text = dbf_get_field_alloc(db, idx);   /* Clipper's wide field, whole */
+                *result = val_str(text ? text : raw);
+                free(text);
+            } else {
+                *result = val_str(raw);
+            }
+            return 0;
         case 'F':
         case 'N': {
             /* a field shows at its own width and decimals */
             int fdec = db->fields[idx].decimals;
             int fw = db->fields[idx].length - (fdec > 0 ? fdec + 1 : 0);
-            *result = val_num_dec(atof(raw), fdec, fw);
+            *result = val_num_dec(field_number(raw), fdec, fw);
             return 0;
         }
         case 'D': *result = val_date(date_from_dbf(raw)); return 0;
         case 'L': *result = val_logic(raw[0] == 'T' || raw[0] == 't'); return 0;
-        case 'M': {
-            int blk = atoi(raw);
-            char memo[256];
-            if (blk > 0 && dbf_memo_read(db, blk, memo, sizeof(memo)) == 0)
-                *result = val_str(memo);
-            else
-                *result = val_str("");
-            return 0;
-        }
+        case 'M': *result = field_memo_value(db, raw); return 0;
         }
     }
     return -1;

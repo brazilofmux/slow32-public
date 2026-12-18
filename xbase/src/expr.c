@@ -13,6 +13,7 @@
 #include "ast.h"
 #include "util.h"
 #include "lex.h"
+#include "field.h"
 
 /* Forward declarations for func.c */
 int func_call(expr_ctx_t *ctx, const char *name, value_t *args, int nargs, value_t *result);
@@ -175,6 +176,14 @@ static int fmt_fixed(double x, int w, int dec, int str_round, char *buf, int siz
  * they have room for a digit and the exponent has two; else asterisks,
  * as Clipper has them -- measured against dBASE III. */
 void val_fit_number(double x, int w, int dec, int str_round, char *buf, int size) {
+    if (val_fit_fixed(x, w, dec, str_round, buf, size) == 0) return;
+    if (w > size - 1) w = size - 1;
+    if (isfinite(x) && val_dbase_widths() && w >= 7 && val_e_notation(x, w, buf, size)) return;
+}
+
+/* The first step of that, as a numeric field is written too: 0, or -1
+ * with asterisks in the columns */
+int val_fit_fixed(double x, int w, int dec, int str_round, char *buf, int size) {
     int n = 0;
     if (w > size - 1) w = size - 1;
     if (w < 1) w = 1;
@@ -186,12 +195,12 @@ void val_fit_number(double x, int w, int dec, int str_round, char *buf, int size
         }
         if (n <= w) {
             val_unsign_zero(buf);
-            return;
+            return 0;
         }
-        if (val_dbase_widths() && w >= 7 && val_e_notation(x, w, buf, size)) return;
     }
     memset(buf, '*', (size_t)w);
     buf[w] = '\0';
+    return -1;
 }
 
 /* .ddddE+XX in width columns, a column for the sign first; 0 if the
@@ -653,20 +662,12 @@ static int parse_primary(expr_ctx_t *ctx, lexer_t *l, value_t *result) {
                         char raw[256];
                         dbf_get_field_raw(adb, idx, raw, sizeof(raw));
                         switch (adb->fields[idx].type) {
-                        case 'C': *result = val_str(raw); return 0;
+                        case 'C': *result = field_char_value(adb, idx, raw); return 0;
                         case 'F':
-                        case 'N': *result = val_num(atof(raw)); return 0;
+                        case 'N': *result = val_num(field_number(raw)); return 0;
                         case 'D': *result = val_date(date_from_dbf(raw)); return 0;
                         case 'L': *result = val_logic(raw[0] == 'T' || raw[0] == 't'); return 0;
-                        case 'M': {
-                            int blk = atoi(raw);
-                            char memo[256];
-                            if (blk > 0 && dbf_memo_read(adb, blk, memo, sizeof(memo)) == 0)
-                                *result = val_str(memo);
-                            else
-                                *result = val_str("");
-                            return 0;
-                        }
+                        case 'M': *result = field_memo_value(adb, raw); return 0;
                         }
                     }
                 }
@@ -733,20 +734,12 @@ static int parse_primary(expr_ctx_t *ctx, lexer_t *l, value_t *result) {
                 if (ctx->db->current_record != 0 &&
                     dbf_get_field_raw(ctx->db, idx, raw, sizeof(raw)) == 0) {
                     switch (ctx->db->fields[idx].type) {
-                    case 'C': *result = val_str(raw); return 0;
+                    case 'C': *result = field_char_value(ctx->db, idx, raw); return 0;
                     case 'F':
-                    case 'N': *result = val_num(atof(raw)); return 0;
+                    case 'N': *result = val_num(field_number(raw)); return 0;
                     case 'D': *result = val_date(date_from_dbf(raw)); return 0;
                     case 'L': *result = val_logic(raw[0] == 'T' || raw[0] == 't'); return 0;
-                    case 'M': {
-                        int blk = atoi(raw);
-                        char memo[256];
-                        if (blk > 0 && dbf_memo_read(ctx->db, blk, memo, sizeof(memo)) == 0)
-                            *result = val_str(memo);
-                        else
-                            *result = val_str("");
-                        return 0;
-                    }
+                    case 'M': *result = field_memo_value(ctx->db, raw); return 0;
                     }
                 } else {
                     /* No current record — return type-appropriate default.

@@ -9,6 +9,7 @@
 #include "command.h"
 #include "dbf.h"
 #include "field.h"
+#include "clipfn.h"
 #include "expr.h"
 #include "func.h"
 #include "date.h"
@@ -483,6 +484,20 @@ static int parse_field_list(dbf_t *db, const char *arg, int *indices, int max_fi
  * the record number or, with OFF, first: dBASE III's LIST and DISPLAY,
  * and Clipper's ("LIST and DISPLAY identify deleted records with an
  * asterisk").  row starts with its newline. */
+/* Room in a growing LIST row for more bytes: 0 when there is no memory */
+static int list_row_room(char **row, size_t *cap, size_t more) {
+    size_t need = strlen(*row) + more + 1;
+    if (need > *cap) {
+        size_t ncap = *cap;
+        char *r;
+        while (ncap < need) ncap *= 2;
+        if ((r = realloc(*row, ncap)) == NULL) return 0;
+        *row = r;
+        *cap = ncap;
+    }
+    return 1;
+}
+
 static void list_mark_deleted(const dbf_t *db, char *row, int off) {
     size_t at = off ? 1 : 9;
     if (db->record_buf[0] == '*' && strlen(row) > at && row[at] == ' ')
@@ -498,10 +513,12 @@ static void list_cell(dbf_t *db, int f, char *raw, char *display, int width, cha
     if (room <= 1) return;
     dbf_get_field_raw(db, f, raw, 256);
     switch (db->fields[f].type) {
-    case 'C':
-        field_display_char(display, raw, db->fields[f].length);
-        snprintf(out, (size_t)room, " %-*s", width, display);
+    case 'C': {
+        char *wide = db->fields[f].length > 255 ? dbf_get_field_alloc(db, f) : NULL;   /* whole */
+        snprintf(out, (size_t)room, " %-*s", width, wide ? wide : raw);
+        free(wide);
         break;
+    }
     case 'F': case 'N':
         if (!*skip_ws(raw))   /* a blank number is 0, as the field reads */
             snprintf(display, 256, "%.*f", db->fields[f].decimals, 0.0);
@@ -527,6 +544,16 @@ static void print_field_value(dbf_t *db, int f, char *raw, char *display, FILE *
     dbf_get_field_raw(db, f, raw, 256);
     switch (db->fields[f].type) {
     case 'C':
+        if (db->fields[f].length > 255) {   /* Clipper's wide field, whole */
+            char *wide = dbf_get_field_alloc(db, f);
+            if (wide) {
+                trim_right(wide);
+                if (for_list) PRINT_TO(to_file, " %-*s", width, wide);
+                else PRINT_TO(to_file, "%10s: %s\n", db->fields[f].name, wide);
+                free(wide);
+                break;
+            }
+        }
         field_display_char(display, raw, db->fields[f].length);
         if (for_list) {
             trim_right(display);
@@ -564,9 +591,9 @@ static void print_field_value(dbf_t *db, int f, char *raw, char *display, FILE *
             PRINT_TO(to_file, " %-*s", width, blk > 0 ? "memo" : "");
         } else {
             if (blk > 0) {
-                char memo[256];
-                dbf_memo_read(db, blk, memo, sizeof(memo));
-                PRINT_TO(to_file, "%10s: %s\n", db->fields[f].name, memo);
+                char *memo = dbf_memo_read_all(db, blk);
+                PRINT_TO(to_file, "%10s: %s\n", db->fields[f].name, memo ? memo : "");
+                free(memo);
             } else {
                 PRINT_TO(to_file, "%10s:\n", db->fields[f].name);
             }
@@ -764,12 +791,13 @@ static void cmd_create(dbf_t *db, const char *arg) {
  * one describes and USEs that.  Names may be (expr) or &macro (expanded
  * before this).  1 when handled. */
 static int cmd_create_clipper(dbf_t *db, const char *arg) {
-    char name[320], from[320], alias[DBF_MAX_FIELD_NAME], use_line[720];
+    char name[320], typed[320], from[320], alias[DBF_MAX_FIELD_NAME], use_line[720];
     const char *p = arg;
     int is_new = 0;
     (void)db;
     from[0] = alias[0] = '\0';
     if (cmd_name_arg(&p, name, sizeof(name)) != 0 || name[0] == '\0') return 1;
+    str_copy(typed, name, sizeof typed);   /* USE'd by it: DBF() shows it so */
     for (;;) {
         p = skip_ws(p);
         if (*p == '\0') break;
@@ -808,13 +836,18 @@ static int cmd_create_clipper(dbf_t *db, const char *arg) {
             prog_error_fmt(ERR_CANNOT_OPEN, "Not a structure-extended file: %s", from);
             return 1;
         }
-        for (r = 1; r <= ext.record_count && n < DBF_MAX_FIELDS; r++) {
+        for (r = 1; r <= ext.record_count; r++) {
             char raw[256];
             if (dbf_read_record(&ext, r) < 0) break;
             if (ext.record_buf[0] == '*') continue;
             dbf_get_field_raw(&ext, fi_name, raw, sizeof(raw));
             trim_right(raw);
             if (raw[0] == '\0') continue;
+            if (n == DBF_MAX_FIELDS) {   /* the fields past 128 were dropped, the table made */
+                dbf_close(&ext);
+                prog_error(ERR_CANNOT_CREATE, "Too many fields (128 at most)");
+                return 1;
+            }
             str_upper(raw);
             str_copy(fields[n].name, raw, DBF_MAX_FIELD_NAME);
             dbf_get_field_raw(&ext, fi_type, raw, sizeof(raw));
@@ -846,7 +879,7 @@ static int cmd_create_clipper(dbf_t *db, const char *arg) {
         str_copy(ext_fields[3].name, "FIELD_DEC", DBF_MAX_FIELD_NAME);  ext_fields[3].type = 'N'; ext_fields[3].length = 3;
         if (create_table_asked(name, ext_fields, 4) < 0) return 1;
     }
-    snprintf(use_line, sizeof(use_line), "%s%s%s%s", name, is_new ? " NEW" : "", alias[0] ? " ALIAS " : "", alias);
+    snprintf(use_line, sizeof(use_line), "%s%s%s%s", typed, is_new ? " NEW" : "", alias[0] ? " ALIAS " : "", alias);
     cmd_use(cur_db(), use_line);
     return 1;
 }
@@ -873,8 +906,8 @@ static void cmd_select(const char *arg) {
     }
 
     if (p[0] == '0' && (p[1] == '\0' || p[1] == ' ')) {   /* SELECT 0: the lowest unused area (Clipper) */
-        for (idx = 0; idx < MAX_AREAS; idx++) {
-            if (!dbf_is_open(&area_get(idx)->db)) {
+        for (idx = 0; idx < area_limit(); idx++) {
+            if (area_get(idx) && !dbf_is_open(&area_get(idx)->db)) {
                 area_set_current_idx(idx);
                 return;
             }
@@ -1089,8 +1122,8 @@ static void cmd_use(dbf_t *db, const char *arg) {
             if (*p == '\0') break;
             if (str_imatch(p, "NEW")) {
                 p += 3;
-                for (k = 0; k < MAX_AREAS; k++) {
-                    if (!dbf_is_open(&area_get(k)->db)) { area_set_current_idx(k); break; }
+                for (k = 0; k < area_limit(); k++) {
+                    if (area_get(k) && !dbf_is_open(&area_get(k)->db)) { area_set_current_idx(k); break; }
                 }
                 wa = cur_wa();
                 db = &wa->db;
@@ -1143,6 +1176,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
 
         /* Set alias to filename stem */
         filename_stem(filename, wa->alias, sizeof(wa->alias));
+        snprintf(wa->named, sizeof(wa->named), "%s%s", typed, has_extension(typed) ? "" : ".dbf");
 
         for (k = 0; k < nindex && wa->num_indexes < MAX_INDEXES; k++) {
             char ndxfile[64];
@@ -1307,7 +1341,21 @@ static void cmd_go(dbf_t *db, const char *arg) {
         if (ast_eval_dynamic(p, &expr_ctx, &v) == 0 && v.type == VAL_NUM) n = (int)v.num;
         else { expr_ctx.error = NULL; n = atoi(p); }
         if (n < 1 || (uint32_t)n > db->record_count) {
-            prog_error(ERR_RECORD_RANGE, "Record out of range");
+            /* Clipper (the guide's DBGOTO()): no error, the record past the
+             * end, EOF() and BOF() both true.  dBASE III: the error, after
+             * which it is at the end, or for a number below 1 on the first
+             * record with BOF() true (it stayed where it was, and a fresh
+             * Clipper program stopped with a bound error) */
+            if (!val_dbase_widths() || n > (int)db->record_count || db->record_count == 0) {
+                dbf_move_eof(db);
+                expr_ctx.eof_flag = 1;
+                expr_ctx.bof_flag = !val_dbase_widths() || db->record_count == 0;
+            } else {
+                dbf_read_record(db, 1);
+                expr_ctx.eof_flag = 0;
+                expr_ctx.bof_flag = 1;
+            }
+            if (val_dbase_widths()) prog_error(ERR_RECORD_RANGE, "Record out of range");
             return;
         }
         dbf_read_record(db, (uint32_t)n);
@@ -1343,6 +1391,16 @@ static void cmd_skip_move(dbf_t *db, const char *arg) {
         value_t v;   /* an expression: SKIP -nStep */
         if (ast_eval_dynamic(p, &expr_ctx, &v) == 0 && v.type == VAL_NUM) n = (int)v.num;
         else { expr_ctx.error = NULL; n = atoi(p); }
+    }
+    /* dBASE III: past the end, or before the beginning, already -- an
+     * error, the pointer where it was (Clipper, and DBSKIP(): none) */
+    if (val_dbase_widths() && n > 0 && expr_ctx.eof_flag) {
+        prog_error(ERR_EOF_HIT, "End of file encountered");
+        return;
+    }
+    if (val_dbase_widths() && n < 0 && expr_ctx.bof_flag) {
+        prog_error(ERR_BOF_HIT, "Beginning of file encountered");
+        return;
     }
 
     /* Index-ordered skip */
@@ -2440,6 +2498,41 @@ static int wa_writes_eager(dbf_t *db) {
     return cur_wa()->num_indexes > 0 || area_open_count(db->filename) > 1;
 }
 
+/* A number too large for its field, asterisks written in its place:
+ * dBASE III's error 39, and Clipper's DBFNTX/1021, whose default is the
+ * asterisks (the field read back as 0).  It was neither: the asterisks
+ * alone, read back as 0 under the interpreter too. */
+static void numeric_overflow(dbf_t *db) {
+    if (val_dbase_widths()) {
+        prog_error(ERR_NUM_OVERFLOW, "Numeric overflow (data was lost)");
+        return;
+    }
+    prog_error_detail("DBFNTX", 34, 1021, "Data width error", db->filename, 0, 0, 1);
+    prog_error(ERR_NUM_OVERFLOW, "Data width error");
+}
+
+/* A value of the field's type, or the error, and 0: dBASE III's "Data
+ * type mismatch", Clipper's DBFNTX/1020 "Data type error" (REPLACE name
+ * WITH 5 stored "5"; a memo takes a string, Clipper's way, ours both) */
+static int replace_type_ok(dbf_t *db, int idx, const value_t *val) {
+    int ok;
+    switch (db->fields[idx].type) {
+    case 'C': case 'M': ok = val->type == VAL_CHAR; break;
+    case 'N': case 'F': ok = val->type == VAL_NUM; break;
+    case 'D': ok = val->type == VAL_DATE; break;
+    case 'L': ok = val->type == VAL_LOGIC; break;
+    default: ok = 1;
+    }
+    if (ok) return 1;
+    if (val_dbase_widths()) {
+        prog_error(ERR_TYPE_MISMATCH, "Data type mismatch");
+        return 0;
+    }
+    prog_error_detail("DBFNTX", 33, 1020, "Data type error", db->filename, 0, 0, 0);
+    prog_error(ERR_TYPE_MISMATCH, "Data type error");
+    return 0;
+}
+
 /* One REPLACE on the current record, in three steps the interpreter and
  * compiled code (xbc/) share: begin (the keys the indexes hold now), a
  * value stored into each field in turn (a later expression sees an earlier
@@ -2463,19 +2556,21 @@ static void replace_begin(dbf_t *db, replace_state_t *st) {
 static void replace_set(dbf_t *db, replace_state_t *st, int idx, const value_t *val) {
     char formatted[256];
     char valbuf[256];
+    int overflow = 0;
 
     val_to_string(val, valbuf, sizeof(valbuf));
     switch (db->fields[idx].type) {
     case 'C':
-        if (val->type == VAL_CHAR)
-            field_format_char(formatted, db->fields[idx].length, val_text(val));
-        else
-            field_format_char(formatted, db->fields[idx].length, valbuf);
-        break;
+        field_set_char(db, idx, val->type == VAL_CHAR ? val_text(val) : valbuf);
+        return;
     case 'F':
     case 'N':
-        field_format_numeric(formatted, db->fields[idx].length,
-                             db->fields[idx].decimals, valbuf);
+        if (val->type == VAL_NUM)
+            overflow = field_format_number(formatted, db->fields[idx].length,
+                                           db->fields[idx].decimals, val->num) != 0;
+        else
+            overflow = field_format_numeric(formatted, db->fields[idx].length,
+                                            db->fields[idx].decimals, valbuf) != 0;
         break;
     case 'D':
         if (val->type == VAL_DATE) date_to_dbf(val->date, formatted);
@@ -2505,6 +2600,8 @@ static void replace_set(dbf_t *db, replace_state_t *st, int idx, const value_t *
     }
 
     dbf_set_field_raw(db, idx, formatted);
+    if (overflow)   /* the asterisks written, as both have them */
+        numeric_overflow(db);
 }
 
 static void replace_finish(dbf_t *db, replace_state_t *st) {
@@ -2533,22 +2630,22 @@ static void replace_finish(dbf_t *db, replace_state_t *st) {
 static int replace_cb(dbf_t *db, uint32_t recno, void *userdata) {
     replace_ctx_t *rctx = userdata;
     replace_state_t st;
+    char *before;   /* the record as it was: a pair of the wrong type stores none (dBASE III) */
+    int was_dirty = db->record_dirty;
     (void)recno;
 
+    before = malloc((size_t)db->record_size + 1);
+    if (!before) return REC_ERROR;
+    memcpy(before, db->record_buf, (size_t)db->record_size + 1);
     replace_begin(db, &st);
     for (int p = 0; p < rctx->npairs; p++) {
         value_t val;
 
-        if (rctx->pairs[p].ast) {
-            if (ast_eval(rctx->pairs[p].ast, &expr_ctx, &val) != 0) {
-                report_expr_error();
-                return REC_ERROR;
-            }
-        } else {
-            if (ast_eval_dynamic(rctx->pairs[p].expr, &expr_ctx, &val) != 0) {
-                report_expr_error();
-                return REC_ERROR;
-            }
+        if (rctx->pairs[p].ast ? ast_eval(rctx->pairs[p].ast, &expr_ctx, &val) != 0
+                               : ast_eval_dynamic(rctx->pairs[p].expr, &expr_ctx, &val) != 0) {
+            report_expr_error();
+            free(before);
+            return REC_ERROR;
         }
         if (rctx->pairs[p].target) {
             /* the other area's current record, written at once (its indexes
@@ -2559,12 +2656,29 @@ static int replace_cb(dbf_t *db, uint32_t recno, void *userdata) {
             ts.has_indexes = 0;
             ts.memo_snap.valid = 0;
             ts.nfields = 0;
+            if (!replace_type_ok(t, rctx->pairs[p].field_idx, &val)) {
+                memcpy(db->record_buf, before, (size_t)db->record_size + 1);
+                db->record_dirty = was_dirty;
+                if (st.memo_snap.valid) dbf_memo_restore(db, &st.memo_snap);
+                free(before);
+                return REC_ERROR;
+            }
             replace_set(t, &ts, rctx->pairs[p].field_idx, &val);
             dbf_flush_record(t);
             continue;
         }
+        if (!replace_type_ok(db, rctx->pairs[p].field_idx, &val)) {
+            /* none of its fields stored: the record put back, and the
+             * memos written for it */
+            memcpy(db->record_buf, before, (size_t)db->record_size + 1);
+            db->record_dirty = was_dirty;
+            if (st.memo_snap.valid) dbf_memo_restore(db, &st.memo_snap);
+            free(before);
+            return REC_ERROR;
+        }
         replace_set(db, &st, rctx->pairs[p].field_idx, &val);
     }
+    free(before);
     replace_finish(db, &st);
     return REC_CONTINUE;
 }
@@ -2785,7 +2899,7 @@ static void cmd_scatter(dbf_t *db, lexer_t *l) {
             break;
         case 'F':
         case 'N':
-            val = val_num(atof(raw));
+            val = val_num(field_number(raw));
             break;
         case 'D':
             val = val_date(date_from_dbf(raw));
@@ -2794,12 +2908,7 @@ static void cmd_scatter(dbf_t *db, lexer_t *l) {
             val = val_logic(raw[0] == 'T' || raw[0] == 't');
             break;
         case 'M': {
-            int blk = atoi(raw);
-            char memo[256];
-            if (blk > 0 && dbf_memo_read(db, blk, memo, sizeof(memo)) == 0)
-                val = val_str(memo);
-            else
-                val = val_str("");
+            val = field_memo_value(db, raw);
             break;
         }
         default:
@@ -2855,11 +2964,8 @@ static void cmd_gather(dbf_t *db, lexer_t *l) {
 
         switch (db->fields[fi].type) {
         case 'C':
-            if (val.type == VAL_CHAR)
-                field_format_char(formatted, db->fields[fi].length, val_text(&val));
-            else
-                field_format_char(formatted, db->fields[fi].length, valbuf);
-            break;
+            field_set_char(db, fi, val.type == VAL_CHAR ? val_text(&val) : valbuf);
+            continue;
         case 'F':
         case 'N':
             field_format_numeric(formatted, db->fields[fi].length,
@@ -2926,6 +3032,25 @@ static int list_dbase_value(dbf_t *db, const char *expr, int field, int all, cha
     }
 }
 
+/* A memo field named in dBASE III's LIST or DISPLAY: shown in a column
+ * SET MEMOWIDTH wide, wrapped, its lines under it (it was one line, its
+ * first 255 characters); with all the fields, "Memo" */
+static int list_memo_column(dbf_t *db, int field, int all) {
+    return !all && field >= 0 && db->fields[field].type == 'M';
+}
+
+/* Line n of a memo in that column, its hard return taken off: 0 past the last */
+static int list_memo_segment(const char *text, int n, char *out, int size) {
+    const char *st;
+    int len;
+    if (!memo_line(text, set_opts.memowidth, n, &st, &len, 1)) { out[0] = '\0'; return 0; }
+    if (len > 0 && st[len - 1] == '\r') len--;
+    if (len > size - 1) len = size - 1;
+    memcpy(out, st, (size_t)len);
+    out[len] = '\0';
+    return 1;
+}
+
 /* One column appended to row: a blank, then the text in the column's
  * width, a number on the right; the last column is not padded (its
  * heading ends with its text, its value with its own width) */
@@ -2964,7 +3089,11 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
     int past_end;   /* DISPLAY at the end of the file: the record past it, blank */
     /* Clipper's LIST and DISPLAY are a list of expressions, and an empty
      * one shows the record numbers alone; dBASE's show every field */
-    int numbers_only = report_clipper_layout();
+    /* Clipper's LIST and DISPLAY show what their list names, the record
+     * numbers alone without one -- compiled, and under the interpreter in
+     * Clipper's widths (the oracle's), which had a "Record# n" layout of
+     * its own that neither dialect has */
+    int numbers_only = report_clipper_layout() || !dbase;
 
     if (!dbf_is_open(db)) {
         prog_error(ERR_NO_DATABASE, "No database in use");
@@ -3076,11 +3205,13 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
     }
     if (dbase) {
         /* dBASE III's: each column as wide as the value where the walk
-         * begins, or as its heading */
+         * begins, or as its heading; a memo field named, SET MEMOWIDTH */
         for (f = 0; f < nfields; f++) {
             char v[256];
             colnum[f] = list_dbase_value(db, exprs[f], field_indices[f], use_all_fields, v, sizeof v);
             if (colnum[f] < 0) { if (to_file) fclose(to_file); return; }
+            if (list_memo_column(db, field_indices[f], use_all_fields))
+                snprintf(v, sizeof v, "%*s", set_opts.memowidth < 255 ? set_opts.memowidth : 255, "");
             colw[f] = (int)strlen(v) > (int)strlen(exprs[f]) ? (int)strlen(v) : (int)strlen(exprs[f]);
         }
         if (set_heading_on(&set_opts)) {
@@ -3142,11 +3273,21 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
                 /* dBASE III shows the heading alone past the end */
             } else if (dbase) {
                 char row[2048];
+                value_t memo[8];   /* the memo columns' text, and where each starts */
+                int memo_at[8], nmemo = 0, k;
                 snprintf(row, sizeof row, "\n");
                 if (!c.off) snprintf(row + 1, sizeof row - 1, "%7d ", (int)current_rec);
                 for (f = 0; f < nfields; f++) {
                     char v[256];
-                    if (list_dbase_value(db, exprs[f], field_indices[f], use_all_fields, v, sizeof v) < 0) {
+                    if (list_memo_column(db, field_indices[f], use_all_fields) && nmemo < 8) {
+                        /* its first line here, the rest under it after the row */
+                        char mraw[16];
+                        dbf_get_field_raw(db, field_indices[f], mraw, sizeof mraw);
+                        memo[nmemo] = field_memo_value(db, mraw);
+                        memo_at[nmemo] = (int)strlen(row);   /* the "\n" first, the blank before it */
+                        list_memo_segment(val_text(&memo[nmemo]), 1, v, sizeof v);
+                        nmemo++;
+                    } else if (list_dbase_value(db, exprs[f], field_indices[f], use_all_fields, v, sizeof v) < 0) {
                         if (to_file) fclose(to_file);
                         return;
                     }
@@ -3154,35 +3295,58 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
                 }
                 list_mark_deleted(db, row, c.off);
                 PRINT_TO(to_file, "%s", row);
-            } else if (is_display && use_all_fields && !numbers_only) {
-                PRINT_TO(to_file, "Record# %d\n", (int)current_rec);
-                for (f = 0; f < db->field_count; f++)
-                    print_field_value(db, f, raw, display, to_file, 0, 0);
+                for (k = 2; nmemo > 0; k++) {   /* the memo's further lines, each under its column */
+                    char line[2048], seg[256];
+                    int m, any = 0;
+                    line[0] = '\0';
+                    for (m = 0; m < nmemo; m++) {
+                        if (!list_memo_segment(val_text(&memo[m]), k, seg, sizeof seg)) continue;
+                        any = 1;
+                        while ((int)strlen(line) < memo_at[m] && strlen(line) < sizeof line - 1) strcat(line, " ");
+                        strncat(line, seg, sizeof line - strlen(line) - 1);
+                    }
+                    if (!any) break;
+                    trim_right(line);
+                    PRINT_TO(to_file, "\n%s", line);
+                }
             } else {
                 /* Clipper's row, written whole and newline first as ? writes:
                  * Str(RecNo(), 7) and a blank unless OFF, each value after a
-                 * blank in its width, a blank at the end */
-                char row[1024];
-                if (c.off) snprintf(row, sizeof(row), "\n");
-                else snprintf(row, sizeof(row), "\n%7d ", (int)current_rec);
-                if (use_all_fields && !numbers_only) {
-                    for (f = 0; f < db->field_count; f++)
-                        list_cell(db, f, raw, display, list_value_width(db, f), row, (int)sizeof(row));
-                } else {
-                    for (f = 0; f < nfields; f++) {
-                        if (field_indices[f] >= 0) {
-                            list_cell(db, field_indices[f], raw, display, list_value_width(db, field_indices[f]), row, (int)sizeof(row));
-                        } else {   /* an expression: its value as ? shows it */
-                            value_t v;
-                            if (ast_eval_dynamic(exprs[f], &expr_ctx, &v) != 0) { report_expr_error(); break; }
-                            val_to_display(&v, display, 256);
-                            strncat(row, " ", sizeof(row) - strlen(row) - 1);
-                            strncat(row, display, sizeof(row) - strlen(row) - 1);
+                 * blank in its width, a blank at the end.  It grows: a memo
+                 * or a long expression was cut at 1,024 (and a value at 256) */
+                size_t cap = 1024;
+                char *row = malloc(cap);
+                int nf = use_all_fields && !numbers_only ? db->field_count : nfields;
+                if (!row) break;
+                if (c.off) snprintf(row, cap, "\n");
+                else snprintf(row, cap, "\n%7d ", (int)current_rec);
+                for (f = 0; f < nf; f++) {
+                    int fi = use_all_fields && !numbers_only ? f : field_indices[f];
+                    if (fi >= 0 && db->fields[fi].type != 'M') {
+                        int w = list_value_width(db, fi);
+                        if (!list_row_room(&row, &cap, (size_t)w + 260)) break;
+                        list_cell(db, fi, raw, display, w, row, (int)cap);
+                    } else {   /* an expression, or a memo field: its value as ? shows it */
+                        value_t v;
+                        char *shown;
+                        size_t need;
+                        if (ast_eval_dynamic(fi >= 0 ? db->fields[fi].name : exprs[f], &expr_ctx, &v) != 0) {
+                            report_expr_error();
+                            break;
                         }
+                        need = (v.type == VAL_CHAR ? strlen(val_text(&v)) : 0) + 256;
+                        if ((shown = malloc(need)) == NULL) break;
+                        val_to_display(&v, shown, (int)need);
+                        if (list_row_room(&row, &cap, strlen(shown) + 2)) {
+                            strcat(row, " ");
+                            strcat(row, shown);
+                        }
+                        free(shown);
                     }
                 }
                 list_mark_deleted(db, row, c.off);
                 PRINT_TO(to_file, "%s ", row);
+                free(row);
             }
             row_count++;
         }
@@ -3230,9 +3394,9 @@ static void cmd_display_structure(dbf_t *db) {
         int y, m, d;
         size_t n;
         dbf_last_update(db, &y, &m, &d);
-        str_copy(name, db->filename, sizeof name);
+        str_copy(name, db == &cur_wa()->db && cur_wa()->named[0] ? cur_wa()->named : db->filename, sizeof name);
         n = strlen(name);
-        if (n > 4 && strcasecmp(name + n - 4, ".DBF") == 0) memcpy(name + n - 4, ".dbf", 4);
+        if (n > 4 && strcasecmp(name + n - 4, ".DBF") == 0 && db != &cur_wa()->db) memcpy(name + n - 4, ".dbf", 4);
         printf("\nStructure for database: %s\n", name);
         printf("Number of data records:%8d\n", (int)db->record_count);
         printf("Date of last update   : %02d/%02d/%02d\n", m, d, y % 100);
@@ -3265,7 +3429,7 @@ static void cmd_display_status(void) {
     int i, any_open = 0;
 
     printf("Currently selected database:\n");
-    for (i = 0; i < MAX_AREAS; i++) {
+    for (i = 0; i < area_count(); i++) {
         work_area_t *wa = area_get(i);
         if (!dbf_is_open(&wa->db)) continue;
         any_open = 1;
@@ -3681,7 +3845,7 @@ static void cmd_zap(dbf_t *db) {
     if (set_opts.safety && val_dbase_widths()) {   /* "Zap T.dbf? (Y/N)": No leaves it (dBASE) */
         char q[300], shown[256];
         size_t n;
-        str_copy(shown, db->filename, sizeof shown);
+        str_copy(shown, cur_wa()->named[0] ? cur_wa()->named : db->filename, sizeof shown);
         n = strlen(shown);
         if (n > 4 && strcasecmp(shown + n - 4, ".DBF") == 0) memcpy(shown + n - 4, ".dbf", 4);
         snprintf(q, sizeof q, "Zap %s?", shown);
@@ -3694,7 +3858,10 @@ static void cmd_zap(dbf_t *db) {
     dbf_write_header_counts(db);
     dbf_set_end(db);
     area_invalidate_all(db->filename);
+    dbf_move_eof(db);   /* the record past the end, both ends at once, as
+                         * an empty table is (RECNO() 1; it was 0, BOF() .F.) */
     expr_ctx.eof_flag = 1;
+    expr_ctx.bof_flag = 1;
 
     /* Clear all active indexes */
     if (cur_wa()->num_indexes > 0)
@@ -3905,11 +4072,11 @@ void cmd_qout(const value_t *vals, int n, int newline) {
 
 /* ---- Helper: copy memo field from source to dest ---- */
 static void copy_memo_field(dbf_t *src, int si, dbf_t *dest, int di) {
-    char raw[16], memo[256];
+    char raw[16], *memo = NULL;
     int blk;
     dbf_get_field_raw(src, si, raw, sizeof(raw));
     blk = atoi(raw);
-    if (blk > 0 && dbf_memo_read(src, blk, memo, sizeof(memo)) == 0) {
+    if (blk > 0 && (memo = dbf_memo_read_all(src, blk)) != NULL) {
         int nb = dbf_memo_write(dest, memo, strlen(memo));
         if (nb > 0) {
             char bs[16];
@@ -3917,6 +4084,7 @@ static void copy_memo_field(dbf_t *src, int si, dbf_t *dest, int di) {
             dbf_set_field_raw(dest, di, bs);
         }
     }
+    free(memo);
 }
 
 /* Forward declarations for helpers defined later (used by APPEND FROM) */
@@ -3949,11 +4117,8 @@ static int copy_table_cb(dbf_t *db, uint32_t recno, void *userdata) {
         int fi = copy_field_index(k, f);
         if (db->fields[fi].type == 'M')
             copy_memo_field(db, fi, k->dest, f);
-        else {
-            char raw[256];
-            dbf_get_field_raw(db, fi, raw, sizeof(raw));
-            dbf_set_field_raw(k->dest, f, raw);
-        }
+        else
+            dbf_copy_field(db, fi, k->dest, f);
     }
     /* a deleted record is copied deleted (dBASE III; Clipper: "retain
      * their deleted status") */
@@ -4165,35 +4330,47 @@ static void cmd_copy_to(dbf_t *db, const char *arg) {
 /* ---- COPY STRUCTURE TO ---- */
 static void cmd_copy_structure(dbf_t *db, const char *arg) {
     char filename[64];
+    int field_indices[DBF_MAX_FIELDS], nfields, f;
+    const char *p;
 
     if (!dbf_is_open(db)) {
         prog_error(ERR_NO_DATABASE, "No database in use");
         return;
     }
 
-    parse_filename(arg, filename, sizeof(filename));
+    p = parse_filename(arg, filename, sizeof(filename));
 
     if (filename[0] == '\0' || str_icmp(filename, ".DBF") == 0) {
-        printf("Syntax: COPY STRUCTURE TO <filename>\n");
+        printf("Syntax: COPY STRUCTURE TO <filename> [FIELDS list]\n");
         return;
+    }
+
+    /* FIELDS list: those, in its order (dBASE III and Clipper; the list
+     * was passed over, every field copied); else every field */
+    p = skip_ws(p);
+    if (str_imatch(p, "FIELDS")) {
+        nfields = parse_field_list(db, skip_ws(p + 6), field_indices, DBF_MAX_FIELDS, &p);
+        if (nfields < 0) return;
+    } else {
+        for (f = 0; f < db->field_count; f++) field_indices[f] = f;
+        nfields = db->field_count;
     }
 
     /* Recompute offsets for create */
     {
         dbf_field_t fields[DBF_MAX_FIELDS];
-        int f;
         uint16_t off = 0;
-        for (f = 0; f < db->field_count; f++) {
-            fields[f] = db->fields[f];
+        for (f = 0; f < nfields; f++) {
+            fields[f] = db->fields[field_indices[f]];
             fields[f].offset = off;
             off += fields[f].length;
         }
-        if (create_table_asked(filename, fields, db->field_count) < 0) {
+        if (create_table_asked(filename, fields, nfields) < 0) {
             return;
         }
 
         /* Create .DBT if any memo fields */
-        for (f = 0; f < db->field_count; f++) {
+        for (f = 0; f < nfields; f++) {
             if (fields[f].type == 'M') {
                 dbf_memo_create(filename);
                 break;
@@ -4270,8 +4447,7 @@ static void cmd_copy_structure_extended(dbf_t *db, const char *arg) {
         dbf_flush_record(&dest);
     }
 
-    dbf_close(&dest);
-    printf("%d field(s) copied to %s.\n", db->field_count, filename);
+    dbf_close(&dest);   /* nothing said ("5 field(s) copied", with TALK off) */
 }
 
 /* ---- APPEND FROM DELIMITED helper ---- */
@@ -4646,10 +4822,8 @@ static void cmd_append_from(dbf_t *db, const char *arg) {
             dbf_read_record(&source, i);
             if (source.fields[f].type == 'M' && db->fields[didx].type == 'M')
                 copy_memo_field(&source, f, db, didx);
-            else {
-                dbf_get_field_raw(&source, f, raw, sizeof(raw));
-                dbf_set_field_raw(db, didx, raw);
-            }
+            else
+                dbf_copy_field(&source, f, db, didx);
         }
         dbf_flush_record(db);
         indexes_insert_current(db);
@@ -4711,7 +4885,7 @@ static void sort_make_key(dbf_t *db, const sort_ctx_t *ctx, char *key) {
         int n;
         dbf_get_field_raw(db, ctx->field[k], raw, sizeof(raw));
         if (ctx->key_type[k] == 1) {
-            value_t v = val_num(atof(raw));
+            value_t v = val_num(field_number(raw));
             index_format_key_value(1, &v, seg, sizeof(seg));
         } else if (ctx->key_type[k] == 2) {
             value_t v = val_date(date_from_dbf(raw));
@@ -4796,10 +4970,8 @@ static void sort_write_record(dbf_t *db, uint32_t recno, dbf_t *dest) {
     for (f = 0; f < db->field_count; f++) {
         if (db->fields[f].type == 'M')
             copy_memo_field(db, f, dest, f);
-        else {
-            dbf_get_field_raw(db, f, raw, sizeof(raw));
-            dbf_set_field_raw(dest, f, raw);
-        }
+        else
+            dbf_copy_field(db, f, dest, f);
     }
     dest->record_buf[0] = db->record_buf[0] == '*' ? '*' : ' ';
     dest->record_dirty = 1;
@@ -5564,7 +5736,7 @@ static void cmd_reindex(dbf_t *db) {
 /* ---- Close all work areas ---- */
 void cmd_close_all(void) {
     int i;
-    for (i = 0; i < MAX_AREAS; i++) {
+    for (i = 0; i < area_count(); i++) {
         work_area_t *wa = area_get(i);
         if (dbf_is_open(&wa->db))
             dbf_close(&wa->db);
@@ -7289,18 +7461,21 @@ typedef struct {
     int src_of[DBF_MAX_FIELDS];  /* dest field -> source field */
     int summed[DBF_MAX_FIELDS];  /* dest field is totalled */
     double sum[DBF_MAX_FIELDS];
-    char first[DBF_MAX_RECORD_SIZE];  /* the run's first record */
+    char *first;                 /* the run's first record (a Clipper table's may pass 4,000 bytes) */
+    int first_cap;
     int generated;
 } total_ctx_t;
 
 static total_ctx_t total_ctx;    /* large: off the guest stack */
 
 static void total_flush(dbf_t *db, total_ctx_t *t) {
-    char raw[256];
+    char *raw;
     char num[64];
     int f;
 
     if (!t->have_group) return;
+    raw = malloc((size_t)db->record_size + 1);   /* a field of it, however wide */
+    if (!raw) return;
     dbf_append_blank(t->dest);
     for (f = 0; f < t->nfields; f++) {
         const dbf_field_t *sf = &db->fields[t->src_of[f]];
@@ -7313,6 +7488,7 @@ static void total_flush(dbf_t *db, total_ctx_t *t) {
         }
         dbf_set_field_raw(t->dest, f, raw);
     }
+    free(raw);
     dbf_flush_record(t->dest);
     t->generated++;
 }
@@ -7335,6 +7511,12 @@ static int total_cb(dbf_t *db, uint32_t recno, void *userdata) {
     if (!t->have_group || strcmp(key, t->cur_key) != 0) {
         total_flush(db, t);
         str_copy(t->cur_key, key, sizeof(t->cur_key));
+        if (t->first_cap < (int)db->record_size) {
+            char *nb = realloc(t->first, db->record_size);
+            if (!nb) return REC_ERROR;
+            t->first = nb;
+            t->first_cap = (int)db->record_size;
+        }
         memcpy(t->first, db->record_buf, db->record_size);
         for (f = 0; f < t->nfields; f++) t->sum[f] = 0.0;
         t->have_group = 1;
@@ -7342,7 +7524,7 @@ static int total_cb(dbf_t *db, uint32_t recno, void *userdata) {
     for (f = 0; f < t->nfields; f++) {
         if (!t->summed[f]) continue;
         dbf_get_field_raw(db, t->src_of[f], raw, sizeof(raw));
-        t->sum[f] += atof(raw);
+        t->sum[f] += field_number(raw);
     }
     return REC_CONTINUE;
 }
@@ -7364,7 +7546,13 @@ static void cmd_total(dbf_t *db, const char *arg) {
         prog_error(ERR_NO_DATABASE, "No database in use");
         return;
     }
-    memset(t, 0, sizeof(*t));
+    {   /* the record buffer kept from run to run */
+        char *first = t->first;
+        int cap = t->first_cap;
+        memset(t, 0, sizeof(*t));
+        t->first = first;
+        t->first_cap = cap;
+    }
 
     p = take_until_kw(arg, to_kw, t->key_expr, sizeof(t->key_expr));
     if (t->key_expr[0] == '\0' || !str_imatch(p, "TO")) {
@@ -7463,8 +7651,7 @@ static int join_cb(dbf_t *db, uint32_t recno, void *userdata) {
         if (cond.type != VAL_LOGIC || !cond.logic) continue;
         dbf_append_blank(j->dest);
         for (f = 0; f < j->nfields; f++) {
-            dbf_get_field_raw(j->from_other[f] ? o : db, j->src_of[f], raw, sizeof(raw));
-            dbf_set_field_raw(j->dest, f, raw);
+            dbf_copy_field(j->from_other[f] ? o : db, j->src_of[f], j->dest, f);
         }
         dbf_flush_record(j->dest);
         j->generated++;
@@ -7852,6 +8039,7 @@ cmd_replace_state_t *cmd_api_replace_begin(const char *const *fields, int nfield
 }
 
 void cmd_api_replace_set(cmd_replace_state_t *st, int i, const value_t *val) {
+    if (!replace_type_ok(cur_db(), st->field_idx[i], val)) return;
     replace_set(cur_db(), st, st->field_idx[i], val);
 }
 
@@ -7888,6 +8076,11 @@ static int field_assign(const char *alias, const char *field, const value_t *val
     if (fi < 0 || db->current_record == 0 || db->current_record > db->record_count) {
         area_set_current_idx(saved);
         return -1;
+    }
+    if (!only_changed && !replace_type_ok(db, fi, val)) {   /* FIELD->name := 5, FIELDPUT(2, "x"): stored converted */
+        area_set_current_idx(saved);
+        ctx_setup();
+        return 0;   /* the error raised; nothing stored */
     }
     dbf_read_record(db, db->current_record);
     if (only_changed && db->fields[fi].type != 'M') {
@@ -8346,6 +8539,16 @@ int cmd_execute(dbf_t *db, char *line) {
         return 0;
     }
     if (*p == '&' && macro_assign(p)) return 0;
+    if (isdigit((unsigned char)*p) && val_dbase_widths()) {
+        /* a record number alone is GO to it (dBASE III; "Unrecognized
+         * command" here) */
+        const char *q = p;
+        while (isdigit((unsigned char)*q)) q++;
+        if (!*skip_ws(q)) {
+            cmd_go(cdb, p);
+            return 0;
+        }
+    }
     if (*p == '&') {
         /* A statement that begins with a macro (&el[M->page] = 1, &cmd):
          * the text the macro stands for is the statement */

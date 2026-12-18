@@ -1376,3 +1376,68 @@ dBASE III's "Wrong number of parameters" stays lenient, as Clipper is.
 
 Tests: test_calls (CALLS7.PRG, CALLPROC.PRG: dBASE III's bytes up to its
 20-DO limit), test_udf_overflow, test_udf_cancel; xbc/tests recurse.
+
+### Tables: the manual's chapter 8 — RESOLVED 2026-12-17
+
+Held against dBASE III PLUS 1.1 (its OUT.TXT, and the tables and memo
+files it wrote) and the guide's Clipper 5.2:
+
+- A number too wide for its field was stored as asterisks without a
+  word, and read back as 0.  Under the interpreter it is dBASE III's
+  "Numeric overflow (data was lost)" and the field reads as an overflow
+  (`***`; STR() and arithmetic keep it one); compiled, DBFNTX/1021
+  "Data width error", whose default stores the asterisks, read as 0.
+  A number that fits without some decimals (123456.7 in N(8,2)) was
+  asterisks too: dBASE III drops the decimals, and so does the
+  interpreter; compiled it is the 1021, the guide's "could not be
+  accurately represented".
+- A value of the wrong type was converted and stored (REPLACE name
+  WITH 5 stored "5"; FIELDPUT(2, "x") made a number 0).  It is "Data
+  type mismatch" (dBASE III; nothing of that REPLACE stored) or
+  DBFNTX/1020 "Data type error" (Clipper: REPLACE, FIELD-> assignment,
+  FIELDPUT).
+- Memos were cut at 255 characters when read: LEN, ?, LIST, COPY TO.
+  Compiled LIST showed a memo field blank, and cut a row at 1,024 bytes.
+  dBASE III's LIST and DISPLAY of a named memo show it in a SET
+  MEMOWIDTH column, wrapped, line under line; ours showed its first 255
+  characters on the row.  TYPE() of a memo was "C".
+- Clipper's character fields past 255: written whole, read as 255 (the
+  value, COPY TO, APPEND FROM, SORT, JOIN, LIST) -- and LIST copied the
+  field's width out of 256-byte buffers.  DBCREATE() took the width
+  through uint8_t (undefined past 255).
+- A record past 4,000 bytes (DBCREATE()) was made, and its first APPEND
+  overran the record buffer (memory fault); TOTAL copied records into a
+  4,000-byte buffer and fields into 256 bytes.  Past 4,000 bytes or 128
+  fields a table is not made (the create error); past 128 fields
+  DBCREATE() had made one of the first 128, and CREATE FROM likewise.
+- CREATE FROM read a structure file whose appended record and count
+  were not yet on disk (its last field missing); a table opened again
+  is written out first (area_sync_file).
+- COPY STRUCTURE TO ... FIELDS made every field; COPY STRUCTURE
+  EXTENDED said "5 field(s) copied" (dBASE III says nothing).
+- GO past the last record, compiled, quit on "Bound error"; Clipper
+  goes to LASTREC() + 1, EOF() and BOF() true.  Under the interpreter
+  GO out of range stayed put after its error: dBASE III goes to the end,
+  or to record 1 with BOF() true for a number below 1.  A record number
+  alone is GO in dBASE III, and was "Unrecognized command".  SKIP at the
+  end, SKIP -1 at the beginning are dBASE III's errors ("End of file
+  encountered", "Beginning of file encountered"); they were silent.
+- ZAP left BOF() false and RECNO() 0 (dBASE III: true, 1).
+- A number that rounds to zero from below was written "-0.00" to a
+  field; dBASE III writes "0.00", and so do both programs now (fields
+  are written as numbers are shown, by val_fit_fixed).
+- DBF() and DISPLAY STRUCTURE showed the file name upper-cased; dBASE
+  III shows it as typed.  Compiled DBF() is the alias (the guide).
+- Compiled programs had 10 work areas (SELECT 11: "Alias does not
+  exist"); Clipper has 250.  Areas are made as they are first used.
+  SELECT(cAlias) gave the current area, not the alias's (0 for none).
+- In Clipper's widths the interpreter's bare DISPLAY had a layout
+  neither dialect has; it shows record numbers, as compiled.
+
+Not done: memos as strings stay lenient under the interpreter (dBASE
+III refuses REPLACE of a memo, and memos in expressions); strings past
+254 likewise.  VALTYPE() of a memo is still "C" (Clipper: "M").  The
+messages' wording and layout are chapter 15's.
+
+Tests: test_tables8 (TABLES8.PRG, dBASE III's values), test_memo8,
+test_wide8; xbc/tests tables.

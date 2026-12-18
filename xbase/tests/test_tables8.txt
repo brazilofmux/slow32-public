@@ -1,0 +1,5 @@
+SET TALK OFF
+DO TABLES8
+IIIII
+? "at the prompt"
+QUIT

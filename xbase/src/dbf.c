@@ -152,14 +152,18 @@ int dbf_create(const char *filename, const dbf_field_t *fields, int nfields) {
     path_normalize(norm_path);
 
     if (nfields < 1 || nfields > DBF_MAX_FIELDS) return -1;
+    hdr_size = 32 + nfields * 32 + 1;
+    {   /* dBASE III's 4,000 bytes a record at most: the record buffer's
+         * size (a larger table was made, and its first APPEND overran it) */
+        long total = 1;   /* deletion flag */
+        for (i = 0; i < nfields; i++) total += fields[i].length;
+        if (total > DBF_MAX_RECORD_SIZE) return -1;
+        rec_size = (uint16_t)total;
+    }
 
     fp = fopen(norm_path, "w+b");
     if (!fp) return -1;
 
-    hdr_size = 32 + nfields * 32 + 1;
-    rec_size = 1; /* deletion flag */
-    for (i = 0; i < nfields; i++)
-        rec_size += fields[i].length;
 
     /* Check for memo fields */
     {
@@ -208,6 +212,7 @@ int dbf_open(dbf_t *db, const char *filename) {
     path_normalize(norm_path);
 
     if (db->fp) dbf_close(db);
+    area_sync_file(norm_path);
 
     db->fp = fopen(norm_path, "r+b");
     if (!db->fp) return -1;
@@ -228,7 +233,8 @@ int dbf_open(dbf_t *db, const char *filename) {
 
     /* Number of fields = (header_size - 32 - 1) / 32 */
     nfields = (db->header_size - 33) / 32;
-    if (nfields < 0 || nfields > DBF_MAX_FIELDS) {
+    if (nfields < 0 || nfields > DBF_MAX_FIELDS ||
+        db->record_size < 1 || db->record_size > DBF_MAX_RECORD_SIZE) {   /* past the record buffer: refused, not overrun */
         fclose(db->fp);
         db->fp = NULL;
         return -1;
@@ -566,6 +572,26 @@ int dbf_get_field_raw(const dbf_t *db, int idx, char *buf, int bufsize) {
     return 0;
 }
 
+char *dbf_get_field_alloc(const dbf_t *db, int idx) {
+    int size;
+    char *buf;
+    if (idx < 0 || idx >= db->field_count) return NULL;
+    size = db->fields[idx].length * 4 + 1;   /* a character as 4 bytes of UTF-8 at most */
+    buf = malloc((size_t)size);
+    if (!buf) return NULL;
+    if (dbf_get_field_raw(db, idx, buf, size) < 0) { free(buf); return NULL; }
+    return buf;
+}
+
+int dbf_copy_field(const dbf_t *src, int si, dbf_t *dest, int di) {
+    char *text = dbf_get_field_alloc(src, si);
+    int rc;
+    if (!text) return -1;
+    rc = dbf_set_field_raw(dest, di, text);
+    free(text);
+    return rc;
+}
+
 int dbf_set_field_raw(dbf_t *db, int idx, const char *value) {
     int len, vlen;
 
@@ -767,6 +793,41 @@ int dbf_memo_read(dbf_t *db, int block, char *buf, int bufsize) {
 
     buf[n] = '\0';
     return memo_text_done(db, buf, n, bufsize);
+}
+
+/* A memo's whole text, malloc'd (NULL when there is no memory): it was
+ * read into 256 bytes wherever it was read, so a field, ?, LIST and COPY
+ * TO had its first 255 characters */
+char *dbf_memo_read_all(dbf_t *db, int block) {
+    int n = 0, cap = MEMO_BLOCK_SIZE, i, done = 0;
+    unsigned char chunk[MEMO_BLOCK_SIZE];
+    char *buf = malloc((size_t)cap + 1);
+    if (!buf) return NULL;
+    if (block > 0 && db->memo_fp) {
+        fseek(db->memo_fp, (long)block * MEMO_BLOCK_SIZE, 0);
+        while (!done) {
+            int got = (int)fread(chunk, 1, MEMO_BLOCK_SIZE, db->memo_fp);
+            if (got <= 0) break;
+            for (i = 0; i < got; i++) if (chunk[i] == 0x1A) { got = i; done = 1; break; }
+            if (n + got > cap) {
+                char *more;
+                while (n + got > cap) cap *= 2;
+                more = realloc(buf, (size_t)cap + 1);
+                if (!more) { free(buf); return NULL; }
+                buf = more;
+            }
+            memcpy(buf + n, chunk, (size_t)got);
+            n += got;
+        }
+    }
+    buf[n] = '\0';
+    if (table_cp(db) != cp_current()) {   /* room for what the conversion makes */
+        char *more = realloc(buf, (size_t)n * 4 + 1);
+        if (!more) { free(buf); return NULL; }
+        buf = more;
+        memo_text_done(db, buf, n, n * 4 + 1);
+    } else memo_text_done(db, buf, n, n + 1);
+    return buf;
 }
 
 int dbf_memo_write(dbf_t *db, const char *text, int len) {

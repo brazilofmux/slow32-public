@@ -3,9 +3,39 @@
 #include <stdlib.h>
 #include "area.h"
 #include "util.h"
+#include "gc.h"
+#include "expr.h"
 
-static work_area_t areas[MAX_AREAS];
+/* The work areas, each made when first used: Clipper has 250, and one is
+ * 70K -- 250 static ones, which the collector scans, would be 17M; ten
+ * were all there were, compiled too (SELECT 11 was "Alias does not
+ * exist").  areas[0, nmade) are made. */
+static work_area_t *areas[MAX_AREAS];
+static int nmade;
 static int current_area_idx = 0;
+
+/* How many there may be: dBASE III's ten under the interpreter, the
+ * Clipper guide's 250 compiled */
+int area_limit(void) { return val_dbase_widths() ? 10 : MAX_AREAS; }
+int area_count(void) { return nmade; }
+
+static work_area_t *area_make(int idx) {
+    while (nmade <= idx) {
+        work_area_t *wa = calloc(1, sizeof *wa);
+        if (!wa) return NULL;
+        dbf_init(&wa->db);
+        wa->relation_target = -1;
+        areas[nmade++] = wa;
+    }
+    return areas[idx];
+}
+
+/* What they hold for the collector: a filter's block, a relation's, the
+ * values in them (when the areas were static, it scanned them so) */
+static void area_gc_scan(void) {
+    int i;
+    for (i = 0; i < nmade; i++) gc_scan(areas[i], sizeof *areas[i]);
+}
 static void (*switch_hook)(work_area_t *from, work_area_t *to);
 
 void area_set_switch_hook(void (*hook)(work_area_t *from, work_area_t *to)) {
@@ -14,11 +44,13 @@ void area_set_switch_hook(void (*hook)(work_area_t *from, work_area_t *to)) {
 
 void area_init_all(void) {
     int i;
-    memset(areas, 0, sizeof(areas));
-    for (i = 0; i < MAX_AREAS; i++) {
-        dbf_init(&areas[i].db);
-        areas[i].relation_target = -1;
+    for (i = 0; i < nmade; i++) {
+        memset(areas[i], 0, sizeof *areas[i]);
+        dbf_init(&areas[i]->db);
+        areas[i]->relation_target = -1;
     }
+    area_make(0);
+    gc_add_scanner(area_gc_scan);
     current_area_idx = 0;
 }
 
@@ -27,21 +59,20 @@ int area_get_current_idx(void) {
 }
 
 void area_set_current_idx(int idx) {
-    if (idx >= 0 && idx < MAX_AREAS && idx != current_area_idx) {
-        if (switch_hook) switch_hook(&areas[current_area_idx], &areas[idx]);
+    if (idx >= 0 && idx < area_limit() && idx != current_area_idx && area_make(idx)) {
+        if (switch_hook) switch_hook(areas[current_area_idx], areas[idx]);
         current_area_idx = idx;
     }
 }
 
 work_area_t *area_get(int idx) {
-    if (idx >= 0 && idx < MAX_AREAS) {
-        return &areas[idx];
-    }
+    if (idx >= 0 && idx < area_limit())
+        return area_make(idx);
     return NULL;
 }
 
 work_area_t *area_get_current(void) {
-    return &areas[current_area_idx];
+    return areas[current_area_idx];
 }
 
 static int alias_token_len(const char *alias) {
@@ -69,7 +100,7 @@ int area_resolve_alias(const char *alias) {
             }
             val = val * 10 + (alias[i] - '0');
         }
-        if (val >= 1 && val <= MAX_AREAS)
+        if (val >= 1 && val <= area_limit())
             return val - 1;
     }
 
@@ -82,10 +113,10 @@ int area_resolve_alias(const char *alias) {
     }
 
     /* 3. Try named alias (token length must match) */
-    for (i = 0; i < MAX_AREAS; i++) {
-        if (areas[i].alias[0]) {
-            int alen = (int)strlen(areas[i].alias);
-            if (alen == len && str_nicmp(areas[i].alias, alias, len) == 0)
+    for (i = 0; i < nmade; i++) {
+        if (areas[i]->alias[0]) {
+            int alen = (int)strlen(areas[i]->alias);
+            if (alen == len && str_nicmp(areas[i]->alias, alias, len) == 0)
                 return i;
         }
     }
@@ -94,16 +125,15 @@ int area_resolve_alias(const char *alias) {
 }
 
 dbf_t *area_lookup_dbf(const char *alias) {
-    int idx = area_resolve_alias(alias);
-    if (idx >= 0) return &areas[idx].db;
-    return NULL;
+    work_area_t *wa = area_get(area_resolve_alias(alias));
+    return wa ? &wa->db : NULL;
 }
 
 /* How many work areas have this file open (the same .DBF may be USEd twice). */
 int area_open_count(const char *filename) {
     int i, n = 0;
-    for (i = 0; i < MAX_AREAS; i++) {
-        dbf_t *db = &areas[i].db;
+    for (i = 0; i < nmade; i++) {
+        dbf_t *db = &areas[i]->db;
         if (dbf_is_open(db) && str_icmp(db->filename, filename) == 0) n++;
     }
     return n;
@@ -111,17 +141,36 @@ int area_open_count(const char *filename) {
 
 void area_invalidate_others(const char *filename, const dbf_t *except) {
     int i;
-    for (i = 0; i < MAX_AREAS; i++) {
-        dbf_t *db = &areas[i].db;
+    for (i = 0; i < nmade; i++) {
+        dbf_t *db = &areas[i]->db;
         if (db != except && dbf_is_open(db) && str_icmp(db->filename, filename) == 0)
             dbf_cache_invalidate(db);
     }
 }
 
+/* A table about to be opened again (CREATE FROM, APPEND FROM, a second
+ * USE): what the areas that have it hold, the record and the count, on
+ * disk first -- CREATE FROM read the structure without the field just
+ * appended to it */
+void area_sync_file(const char *filename) {
+    int i;
+    for (i = 0; i < nmade; i++) {
+        dbf_t *db = &areas[i]->db;
+        if (dbf_is_open(db) && str_icmp(db->filename, filename) == 0) {
+            dbf_flush_record(db);
+            if (db->header_dirty) {
+                dbf_write_header_counts(db);
+                db->header_dirty = 0;
+            }
+            fflush(db->fp);
+        }
+    }
+}
+
 void area_invalidate_all(const char *filename) {
     int i;
-    for (i = 0; i < MAX_AREAS; i++) {
-        dbf_t *db = &areas[i].db;
+    for (i = 0; i < nmade; i++) {
+        dbf_t *db = &areas[i]->db;
         if (dbf_is_open(db) && str_icmp(db->filename, filename) == 0) {
             dbf_cache_invalidate(db);
         }
