@@ -14,3 +14,13 @@ To , or not to ?
 ************* 01/03/85 01/02/85
 .T. .F. .T.
 TYPE(5): BASE       1121 Argument error
+DBFNDX          3 DBFNDX DELIM DBFNDX
+.T.          1          2
+.T. .T. .F.          3
+         2          1
+.T.          0
+         0
+|          0
+.T. .F. .T. .T.
+format ran
+         9          9

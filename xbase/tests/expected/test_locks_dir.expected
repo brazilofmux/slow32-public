@@ -1,0 +1,48 @@
+SLOW-32 xBase
+xBase interpreter 1.0
+
+. . . . . . . . . 
+DBFNDX          3 DBFNDX SDF DBFNDX
+. . 
+.T.          1          2
+. 
+.T. .T. .F.
+. . 
+         3          2          3          1
+. . 
+         2
+. . 
+.T.          1
+. . 
+         0
+. . 
+.T.          0
+. . . 
+         0
+. . . . 
+|          0
+. . Database Files    # Records    Last Update     Size
+CPT1252.DBF               2    11/19/26          84
+CPT437.DBF                2    11/19/26          84
+CPTNONE.DBF               2    11/19/26          84
+
+      252 bytes in 3 files.
+
+. CPT1252.DBF    CPT437.DBF     CPTNONE.DBF
+
+      252 bytes in 3 files.
+
+. OLDC.NDX       OLDD.NDX       OLDN.NDX
+
+    40960 bytes in 3 files.
+
+. 
+None
+
+. 
+.T. .F. .T. .T.
+. . . 
+format ran
+. . . . . . 
+         9          9
+. 

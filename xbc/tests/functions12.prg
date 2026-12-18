@@ -1,7 +1,10 @@
 // Chapter 12 compiled (Clipper 5.2): STRTRAN's start and count, PAD of
 // numbers and dates and its cut, the MEMOLINE family with wrap off,
 // TRANSFORM's @C, @X, @B and @Z, TYPE() of a value, LOG() of zero,
-// MAX() and MIN() of dates, FoxPro's BETWEEN() of any type
+// MAX() and MIN() of dates, FoxPro's BETWEEN() of any type; the record
+// locks (DBRLOCK, DBRLOCKLIST, DBRUNLOCK, UNLOCK), the drivers (RDDLIST,
+// RDDNAME, RDDSETDEFAULT), COMMIT, and READUPDATED, READFORMAT and
+// GETDOSETKEY
 LOCAL s := "To compute, or not to compute?", e
 LOCAL m := "The quick brown fox jumps over the lazy dog" + CHR(13) + CHR(10) + "Line two"
 ? STRTRAN(s, "compute", "be")
@@ -24,3 +27,33 @@ BEGIN SEQUENCE
 RECOVER USING e
    ? "TYPE(5):", e:subsystem, e:subCode, e:description
 END SEQUENCE
+DBCREATE("LOCKT", {{"N", "N", 3, 0}})
+USE LOCKT
+APPEND BLANK
+APPEND BLANK
+APPEND BLANK
+? RDDNAME(), LEN(RDDLIST()), RDDLIST(1)[1], RDDLIST(2)[2], RDDSETDEFAULT("DBFNTX")
+GO 2
+? RLOCK(), LEN(DBRLOCKLIST()), DBRLOCKLIST()[1]
+? DBRLOCK(3), DBRLOCK(1), DBRLOCK(9), LEN(DBRLOCKLIST())
+DBRUNLOCK(3)
+? DBRLOCKLIST()[1], DBRLOCKLIST()[2]
+? FLOCK(), LEN(DBRLOCKLIST())
+DBRLOCK(3)
+UNLOCK
+? LEN(DBRLOCKLIST())
+DBRLOCK(3)
+COMMIT
+USE
+? RDDNAME() + "|", LEN(DBRLOCKLIST())
+FERASE("LOCKT.DBF")
+? READFORMAT() == NIL, READUPDATED(.T.), READUPDATED(), UPDATED()
+READUPDATED(.F.)
+READFORMAT({|| QOUT("format ran")})
+READMODAL({})
+READFORMAT(NIL)
+READMODAL({})
+n := 5
+g := GETNEW(1, 1, {|x| IIF(PCOUNT() > 0, n := x, n)}, "n")
+GETDOSETKEY({|p, l, v| n := 9}, g)
+? n, g:buffer

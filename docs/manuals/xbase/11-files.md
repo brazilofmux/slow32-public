@@ -371,6 +371,7 @@ These commands work on whole files, of any kind:
 | `RENAME a TO b` | gives the file `a` the name `b` |
 | `ERASE a`, `DELETE FILE a` | removes the file `a` |
 | `TYPE a [TO PRINT]` | shows the text file `a` |
+| `DIR [skeleton]` | lists the tables, or the files the skeleton matches |
 
 The name must be whole, extension and all.  A file that is not there
 is error 1 for `COPY FILE`, `RENAME` and `TYPE`, and nothing at all for
@@ -387,6 +388,33 @@ it to a file.  It starts on a new line, stops at a `^Z`,
 and shows the lines without their carriage returns.  `FILE(name)` is
 true when the file is there, by its name as typed or in capitals (the
 names the commands give the files they make).
+
+`DIR` alone lists the tables in the current directory, and `DIR`
+with a directory ending in `/` those in that one, as dBASE III's
+`DIR B:` did a drive's: each table's name, its records, the date of
+its last update from its header, and its size in bytes.  With a
+skeleton, `*` and `?` in it, `DIR` lists the names of the files it
+matches, five to a line.  Either way the names are in order, and the
+bytes they hold come after them; dBASE III's last line, the bytes left
+on the drive, is not shown.  When nothing matches, `DIR` says `None`.
+
+```{.xbase .run}
+MEMOWRIT("one.lst", "abc")
+MEMOWRIT("two.lst", "abcdef")
+DIR *.lst
+ERASE one.lst
+ERASE two.lst
+DIR *.lst
+```
+
+```{.output}
+one.lst        two.lst
+
+        9 bytes in 2 files.
+
+
+None
+```
 
 `USE` of a file that is there but is not a table is dBASE III's error
 15, "Not a dBASE database", and Clipper's `DBFNTX/1012`, "Corruption

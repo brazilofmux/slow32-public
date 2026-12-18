@@ -36,6 +36,10 @@ int fn_getprevalidate(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result
 int fn_getpostvalidate(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
 int fn_readmodal(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
 int fn_readvar(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
+int fn_readupdated(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
+int fn_readformat(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
+int fn_getdosetkey(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
+void getsys_run_format(void);
 int fn_updated(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
 int fn_readexit(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
 int fn_readinsert(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);

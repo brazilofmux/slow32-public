@@ -30,9 +30,20 @@ typedef struct {
     int eof_flag, bof_flag, found;  /* EOF(), BOF(), FOUND() while another
                                        area is current (the expression
                                        context holds the current one's) */
+    uint32_t *locks;                /* the records locked, in the order locked
+                                       (DBRLOCKLIST()); one user, so a lock
+                                       is only this list */
+    int nlocks, locks_cap;
+    int file_locked;                /* FLOCK() */
 } work_area_t;
 
 void area_init_all(void);
+
+/* Locks: RLOCK() and FLOCK() release the area's others first, DBRLOCK(n)
+ * adds one, UNLOCK and closing the table release them all */
+void area_unlock(work_area_t *wa);
+int area_lock_record(work_area_t *wa, uint32_t rec);
+void area_unlock_record(work_area_t *wa, uint32_t rec);
 int area_limit(void);   /* areas there may be: 10 under the interpreter, 250 compiled */
 int area_count(void);   /* areas made so far, the bound of a walk over them */
 int area_get_current_idx(void);

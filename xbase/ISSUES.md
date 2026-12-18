@@ -1655,11 +1655,42 @@ an error here ends the command.
 
 Not done: dBASE III held a string to 254 characters, STR() to 19
 columns (the ledger asks STR(n, 20, 2)) and CHR(0) to no character; NDX() gives the index file's name as it is on the disk, in
-capitals, where dBASE III gives the name as typed.  Clipper's guide has
-nine functions this has not (DBRLOCK, DBRLOCKLIST, DBRUNLOCK, RDDLIST,
-RDDNAME, RDDSETDEFAULT, GETDOSETKEY, READFORMAT, READUPDATED).
+capitals, where dBASE III gives the name as typed.
 
 Tests: test_functions12 (FUNCS12.PRG, dBASE III's output); xbc/tests
 functions12; nine expected files moved for ASC()'s, INKEY()'s and
 READKEY()'s widths, TYPE() of a value, @( and ORDER(); CPU8MODE.PRG
 asks SUBSTR(s, LEN(s) - 1) where it asked Clipper's SUBSTR(s, -2).
+
+### Locks, drivers, COMMIT, UNLOCK, DIR — RESOLVED 2026-12-18
+
+Chapter 12 found nine of Clipper 5.2's functions missing, and adding
+them found commands of both dialects missing too:
+
+- UNLOCK [ALL] (dBASE III PLUS and Clipper) and COMMIT (Clipper) were
+  "Unrecognized command" in both programs, and DIR (both) as well;
+  dBASE III's LOCK() was an unknown function.
+- RLOCK(), FLOCK() and DBUNLOCK() did nothing, DBUNLOCKALL() was
+  DBUNLOCK().  An area now keeps its locks, as the guide describes
+  them for one user: RLOCK() (LOCK()) releases the others and locks
+  the current record, FLOCK() releases them and locks the table,
+  DBRLOCK(n) adds one, DBRUNLOCK() releases one or all, UNLOCK the
+  area's, UNLOCK ALL every area's, and closing the table its own.
+  DBRLOCKLIST() lists them.
+- RDDLIST(), RDDNAME() and RDDSETDEFAULT(): DBFNDX, with SDF and DELIM
+  as the transfer drivers.
+- READUPDATED() and READFORMAT() set and return UPDATED() and the block
+  a READ runs first, as CA's GETSYS.PRG has them; GETDOSETKEY(block,
+  oGet) runs a SET KEY block as GETSYS.PRG does (the guide's syntax
+  leaves out the block), and the standard reader now does the same:
+  the Get's edit assigned before the block, its buffer taken again
+  after, UPDATED() kept, a CLEAR GETS in the block ending the READ.
+- DIR lists the tables (records, date of last update, size) or the
+  names a skeleton matches, in order, FoxPro 2.6's layout under dBASE
+  III's heading (dBASE III under dos-monster finds no files to list).
+  The bytes left on the drive are not shown.
+
+Open: SET FORMAT TO is accepted and does nothing; chapter 13's.  CALL
+(of a LOADed binary module) is not, there being none to run.
+
+Tests: test_locks_dir; xbc/tests functions12.

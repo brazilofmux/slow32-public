@@ -121,27 +121,14 @@ static int fn_dbclosearea(expr_ctx_t *ctx, value_t *args, int nargs, value_t *re
 }
 
 static int fn_dbcommit(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    work_area_t *wa = area_get_current();
     (void)ctx; (void)args; (void)nargs;
-    if (wa && dbf_is_open(&wa->db)) {
-        dbf_flush_record(&wa->db);
-        dbf_write_header_counts(&wa->db);
-        fflush(wa->db.fp);
-    }
+    cmd_api_commit(0);
     return nil_result(result);
 }
 
 static int fn_dbcommitall(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    int i;
     (void)ctx; (void)args; (void)nargs;
-    for (i = 0; i < area_count(); i++) {
-        work_area_t *wa = area_get(i);
-        if (wa && dbf_is_open(&wa->db)) {
-            dbf_flush_record(&wa->db);
-            dbf_write_header_counts(&wa->db);
-            fflush(wa->db.fp);
-        }
-    }
+    cmd_api_commit(1);
     return nil_result(result);
 }
 
@@ -363,9 +350,11 @@ static int fn_dbselectar(expr_ctx_t *ctx, value_t *args, int nargs, value_t *res
     return nil_result(result);
 }
 
+/* DBSETDRIVER() and RDDSETDEFAULT(): the default driver, DBFNDX, the one
+ * there is; a name given changes nothing */
 static int fn_dbsetdriver(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
-    *result = val_str("DBFNDX");   /* the one driver: DBF with NDX indexes */
+    *result = val_str("DBFNDX");
     return 0;
 }
 
@@ -423,7 +412,82 @@ static int fn_dbsetrelat(expr_ctx_t *ctx, value_t *args, int nargs, value_t *res
 
 static int fn_dbunlock(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
-    return nil_result(result);   /* single user: nothing is locked */
+    cmd_api_unlock(0);
+    return nil_result(result);
+}
+
+static int fn_dbunlockall(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    (void)ctx; (void)args; (void)nargs;
+    cmd_api_unlock(1);
+    return nil_result(result);
+}
+
+/* DBRLOCK([n]): record n added to the area's locks; with none, the others
+ * released and the current record locked, as RLOCK() does.  One user, so
+ * a lock is always had, on a record the table has (or on none in an empty
+ * table, as the guide's RLOCK() has it) */
+static int fn_dbrlock(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    double n;
+    (void)ctx;
+    if (nargs < 1 || args[0].type == VAL_NIL) {
+        *result = val_logic(func_rlock_current());
+        return 0;
+    }
+    if (args[0].type != VAL_NUM) {
+        ctx->error = "DBRLOCK requires ([record])";
+        return -1;
+    }
+    n = args[0].num;
+    if (!wa || !dbf_is_open(&wa->db) || n < 1 || n > wa->db.record_count) {
+        *result = val_logic(0);
+        return 0;
+    }
+    *result = val_logic(area_lock_record(wa, (uint32_t)n) == 0);
+    return 0;
+}
+
+/* DBRLOCKLIST(): the records locked, in the order they were */
+static int fn_dbrlocklist(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    value_t *v;
+    int i, n = wa ? wa->nlocks : 0, rc;
+    (void)args; (void)nargs;
+    v = n ? malloc((size_t)n * sizeof *v) : NULL;
+    if (n && !v) { ctx->error = "Out of memory"; return -1; }
+    for (i = 0; i < n; i++) v[i] = val_num((double)wa->locks[i]);
+    rc = ast_make_array(ctx, v, n, result);
+    free(v);
+    return rc;
+}
+
+/* DBRUNLOCK([n]): record n's lock released, or every record's */
+static int fn_dbrunlock(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    (void)ctx;
+    if (wa) {
+        if (nargs >= 1 && args[0].type == VAL_NUM) area_unlock_record(wa, (uint32_t)args[0].num);
+        else wa->nlocks = 0;
+    }
+    return nil_result(result);
+}
+
+/* The drivers: DBFNDX, the one there is (tables with .NDX indexes), and
+ * SDF and DELIM, which only APPEND FROM and COPY TO use */
+static int fn_rddlist(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    value_t v[3];
+    int type = nargs >= 1 && args[0].type == VAL_NUM ? (int)args[0].num : 0, n = 0;
+    if (type != 2) v[n++] = val_str("DBFNDX");          /* RDT_FULL */
+    if (type != 1) { v[n++] = val_str("SDF"); v[n++] = val_str("DELIM"); }   /* RDT_TRANSFER */
+    return ast_make_array(ctx, v, n, result);
+}
+
+/* RDDNAME(): the driver of the table in the area, "" for none */
+static int fn_rddname(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    (void)ctx; (void)args; (void)nargs;
+    *result = val_str(wa && dbf_is_open(&wa->db) ? "DBFNDX" : "");
+    return 0;
 }
 
 /* DBUSEAREA([new], [driver], file, [alias], [shared], [readonly]) */
@@ -1770,7 +1834,9 @@ const clipfn_entry_t clipfn_table[] = {
     { "DBREINDEX", fn_dbreindex }, { "DBRELATION", fn_dbrelation }, { "DBRSELECT", fn_dbrselect },
     { "DBSEEK", fn_dbseek }, { "DBSELECTAR", fn_dbselectar }, { "DBSETDRIVER", fn_dbsetdriver },
     { "DBSETFILTER", fn_dbsetfilter }, { "DBSETINDEX", fn_dbsetindex }, { "DBSETORDER", fn_dbsetorder },
-    { "DBSETRELAT", fn_dbsetrelat }, { "DBUNLOCK", fn_dbunlock }, { "DBUNLOCKALL", fn_dbunlock },
+    { "DBSETRELAT", fn_dbsetrelat }, { "DBUNLOCK", fn_dbunlock }, { "DBUNLOCKALL", fn_dbunlockall },
+    { "DBRLOCK", fn_dbrlock }, { "DBRLOCKLIS", fn_dbrlocklist }, { "DBRUNLOCK", fn_dbrunlock },
+    { "RDDLIST", fn_rddlist }, { "RDDNAME", fn_rddname }, { "RDDSETDEFA", fn_dbsetdriver },
     { "DBUSEAREA", fn_dbusearea }, { "DESCEND", fn_descend },
     { "FIELDBLOCK", fn_fieldblock }, { "FIELDGET", fn_fieldget }, { "FIELDNAME", fn_fieldname },
     { "FIELDPUT", fn_fieldput }, { "FIELDWBLOCK", fn_fieldwblock }, { "MEMVARBLOCK", fn_memvarblock },

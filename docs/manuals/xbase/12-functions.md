@@ -2,7 +2,7 @@
 
 A function is called by its name and its arguments in parentheses,
 `SUBSTR(name, 1, 3)`, anywhere an expression may stand.  Both programs
-have every function in this book, 283 of them: the 69 of dBASE III
+have every function in this book, 293 of them: the 70 of dBASE III
 PLUS, those of CA-Clipper 5.2, some of FoxPro's and dBASE IV's, and a
 few of SLOW-32's own ([the last section](#index) lists them all by
 where they come from).  Where the two dialects give a function
@@ -494,15 +494,60 @@ expressions, each doing what its command does:
 | `DBSKIP([n])` | `SKIP n` |
 | `DBAPPEND()` | `APPEND BLANK` |
 | `DBDELETE()`, `DBRECALL()` | `DELETE`, `RECALL` |
-| `DBCOMMIT()`, `DBCOMMITALL()` | `COMMIT` |
+| `DBCOMMIT()`, `DBCOMMITALL()` | `COMMIT`, for the current area or for all |
 | `DBEVAL(block, for, while, next, record, rest)` | the block for each record of the scope, as `LIST` walks them |
 | `DBSETFILTER(block, text)`, `DBCLEARFILTER()` | `SET FILTER TO`; `DBFILTER()` gives its text |
 | `DBSETRELATION(alias, block, text)`, `DBCLEARRELATION()` | `SET RELATION TO`; `DBRELATION(n)` and `DBRSELECT(n)` give its key and area |
-| `DBSETDRIVER()` | `DBFNDX`, the one driver: tables with `.NDX` indexes |
+| `DBUNLOCK()`, `DBUNLOCKALL()` | `UNLOCK`, `UNLOCK ALL` |
 
 `DBCREATE()` and `DBSTRUCT()` are in [chapter 8](08-tables.md#structures),
 and `DBSEEK()`, `DBSETINDEX()` and the rest of the index's in
 [chapter 10](10-indexes.md).
+
+`COMMIT` writes every open table's record and header to the disk, as a
+table's closing would.
+
+The locks are a network's, and there is one user here: a lock is
+always had, and only kept, for `DBRLOCKLIST()` to tell.  `RLOCK()` (and
+dBASE III's `LOCK()`) releases the area's other locks and locks the
+current record; `FLOCK()` releases them and locks the table.
+`DBRLOCK(n)` adds record `n` to the area's locks, or, with no `n`, does
+as `RLOCK()` does; it is `.F.` for a record the table has not.
+`DBRUNLOCK(n)` releases one, `DBRUNLOCK()` every record's, `UNLOCK`
+the area's locks and `UNLOCK ALL` every area's.  Closing a table
+releases its own.
+
+| Function | Returns |
+|-------------------------------|---------------------------------------|
+| `RLOCK()`, `LOCK()`, `FLOCK()` | `.T.` |
+| `DBRLOCK([n])` | `.T.`, or `.F.` for no such record |
+| `DBRLOCKLIST()` | the records locked, in the order they were |
+| `DBRUNLOCK([n])` | NIL |
+| `RDDLIST([type])` | the drivers: `DBFNDX`; `SDF` and `DELIM` (type 2), which only `APPEND FROM` and `COPY TO` use |
+| `RDDNAME()` | the area's driver, `DBFNDX`, or "" with no table |
+| `RDDSETDEFAULT([name])`, `DBSETDRIVER([name])` | `DBFNDX`, the one driver: tables with `.NDX` indexes; a name changes nothing |
+
+```{.xbase .run}
+DBCREATE("locks", {{"N", "N", 3, 0}})
+USE locks
+APPEND BLANK
+APPEND BLANK
+APPEND BLANK
+GO 2
+? RLOCK(), DBRLOCK(3), DBRLOCK(9), LEN(DBRLOCKLIST())
+DBRUNLOCK(2)
+? DBRLOCKLIST()[1], RDDNAME()
+UNLOCK
+? LEN(DBRLOCKLIST())
+USE
+ERASE locks.dbf
+```
+
+```{.output}
+.T. .T. .F.          2
+         3 DBFNDX
+         0
+```
 
 ## The environment {#environment}
 
@@ -539,7 +584,7 @@ dBASE III PLUS: `ABS`, `ASC`, `AT`, `BOF`, `CDOW`, `CHR`, `CMONTH`,
 `DTOC`, `EOF`, `ERROR`, `EXP`, `FIELD`, `FILE`, `FKLABEL`, `FKMAX`,
 `FOUND`, `GETENV`, `IIF`, `INKEY`, `INT`, `ISALPHA`, `ISCOLOR`,
 `ISLOWER`, `ISUPPER`, `LEFT`, `LEN`, `LOG`, `LOWER`, `LTRIM`,
-`LUPDATE`, `MAX`, `MESSAGE`, `MIN`, `MOD`, `MONTH`, `NDX`, `OS`,
+`LOCK`, `LUPDATE`, `MAX`, `MESSAGE`, `MIN`, `MOD`, `MONTH`, `NDX`, `OS`,
 `PCOL`, `PROW`, `READKEY`, `RECCOUNT`, `RECNO`, `RECSIZE`,
 `REPLICATE`, `RIGHT`, `ROUND`, `ROW`, `RTRIM`, `SPACE`, `SQRT`, `STR`,
 `STUFF`, `SUBSTR`, `TIME`, `TRANSFORM`, `TRIM`, `TYPE`, `UPPER`,
@@ -549,8 +594,9 @@ CA-Clipper 5.2, besides those: the text, number, date, array and
 value functions above; `ALIAS`, `DBCREATE`, `DBSTRUCT`, `FCOUNT`,
 `FIELDGET`, `FIELDPUT`, `FIELDNAME`, `FIELDPOS`, `FIELDBLOCK`,
 `FIELDWBLOCK`, `MEMVARBLOCK`, `HEADER`, `LASTREC`, `SELECT`, `USED`,
-`FLOCK`, `RLOCK`, `DBUNLOCK`, `DBUNLOCKALL`, and the table commands'
-functions above, `DBUSEAREA`, `DBCLOSEAREA`, `DBCLOSEALL`,
+`FLOCK`, `RLOCK`, `DBUNLOCK`, `DBUNLOCKALL`, `DBRLOCK`,
+`DBRLOCKLIST`, `DBRUNLOCK`, `RDDLIST`, `RDDNAME`, `RDDSETDEFAULT`, and
+the table commands' functions above, `DBUSEAREA`, `DBCLOSEAREA`, `DBCLOSEALL`,
 `DBSELECTAREA`, `DBGOTO`, `DBGOTOP`, `DBGOBOTTOM`, `DBSKIP`,
 `DBAPPEND`, `DBDELETE`, `DBRECALL`, `DBCOMMIT`, `DBCOMMITALL`,
 `DBEVAL`, `DBSETFILTER`, `DBCLEARFILTER`, `DBFILTER`,
@@ -575,13 +621,10 @@ and the screen's and the keyboard's, `SETPOS`, `DEVPOS`, `DEVOUT`,
 `BROWSE`, `TBROWSENEW`, `TBROWSEDB`, `TBCOLUMNNEW`, `DBSKIPPER` (the
 skip block `TBROWSEDB()` gives, as Clipper's sample has it), `GETNEW`,
 `GETACTIVE`, `GETAPPLYKEY`, `GETPREVALIDATE`, `GETPOSTVALIDATE`,
-`GETREADER`, `RANGECHECK`, `READMODAL`, `READEXIT`, `READINSERT`,
-`READKILL`, `READVAR`, `UPDATED` ([chapter 13](13-screen.md)); and
+`GETREADER`, `GETDOSETKEY`, `RANGECHECK`, `READMODAL`, `READEXIT`,
+`READINSERT`, `READKILL`, `READVAR`, `UPDATED`, `READUPDATED`,
+`READFORMAT` ([chapter 13](13-screen.md)); and
 `SET`, the settings' function ([chapter 16](16-settings.md)).
-
-Clipper's guide has nine this book does not: `DBRLOCK`,
-`DBRLOCKLIST`, `DBRUNLOCK`, `RDDLIST`, `RDDNAME`, `RDDSETDEFAULT`,
-`GETDOSETKEY`, `READFORMAT` and `READUPDATED`.
 
 FoxPro and dBASE IV: `ALEN`, `BETWEEN`, `CHRTRAN`, `DIFFERENCE`,
 `DMY`, `GOMONTH`, `LIKE`, `MDY`, `OCCURS`, `PROPER`; `FSIZE(field)`

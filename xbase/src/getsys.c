@@ -909,6 +909,8 @@ static void gs_set_exit(object_t *o, int state) {
 }
 
 static int gs_updated;   /* UPDATED() of the READMODAL running */
+static int read_exit_flag, read_insert_flag = 0, read_kill_flag;
+static value_t gs_format;   /* READFORMAT()'s block, run as a READ begins */
 
 /* GETPREVALIDATE(oGet): its WHEN (preBlock); .F. leaves exitState GE_WHEN */
 static int gs_prevalidate(expr_ctx_t *ctx, value_t *g) {
@@ -955,6 +957,33 @@ static int gs_postvalidate(expr_ctx_t *ctx, value_t *g) {
     return valid;
 }
 
+/* GETDOSETKEY(keyBlock, oGet): a SET KEY block run during a Get, as CA's
+ * GETSYS.PRG runs it: the Get's edit assigned first (UPDATED() turns
+ * true), the block given the procedure, line and variable, the buffer
+ * then taken from the variable again; UPDATED() is as it was before the
+ * block, and a CLEAR GETS in it ends the READ */
+static void gs_dosetkey(expr_ctx_t *ctx, value_t *blk, value_t *g) {
+    value_t a[3], r;
+    int saved;
+    if (g->type == VAL_OBJECT && g->obj && iv_logic(g->obj, "changed")) {
+        gs_send(ctx, g, "ASSIGN", NULL, 0, NULL);
+        gs_updated = 1;
+        screen_set_read_updated(1);
+    }
+    saved = gs_updated;
+    a[0] = val_str(screen_read_var());   /* procedure, line, variable: as SET KEY's */
+    a[1] = vnum(0);
+    a[2] = val_str(screen_read_var());
+    (void)ast_eval_block(ctx, blk, a, 3, &r);
+    ctx->error = NULL;
+    if (g->type == VAL_OBJECT && g->obj) {
+        gs_send(ctx, g, "UPDATEBUFFER", NULL, 0, NULL);
+        if (read_kill_flag) gs_set_exit(g->obj, GE_ESCAPE);
+    }
+    gs_updated = saved;
+    screen_set_read_updated(saved);
+}
+
 /* GETAPPLYKEY(oGet, nKey): one key, as the standard reader takes it */
 static void gs_applykey(expr_ctx_t *ctx, value_t *g, int key) {
     object_t *o = g->obj;
@@ -962,12 +991,7 @@ static void gs_applykey(expr_ctx_t *ctx, value_t *g, int key) {
     value_t k = vnum(key), blk, r;
     /* a key SET KEY has given a block: the block, not the Get */
     if (func_call(ctx, "SETKEY", &k, 1, &blk) == 0 && blk.type == VAL_BLOCK) {
-        value_t a[3];
-        a[0] = val_str(screen_read_var());   /* procedure, line, variable: as SET KEY's */
-        a[1] = vnum(0);
-        a[2] = val_str(screen_read_var());
-        (void)ast_eval_block(ctx, &blk, a, 3, &r);
-        ctx->error = NULL;
+        gs_dosetkey(ctx, &blk, g);
         return;
     }
     ctx->error = NULL;
@@ -1052,7 +1076,6 @@ static void gs_reader(expr_ctx_t *ctx, value_t *g) {
     gs_send(ctx, g, "KILLFOCUS", NULL, 0, NULL);
 }
 
-static int read_exit_flag, read_insert_flag = 0, read_kill_flag;
 
 /* Where READMODAL goes after the Get at pos (1-based): 0 to end the READ */
 static int gs_settle(array_t *a, int pos, int *last_dir) {
@@ -1086,7 +1109,17 @@ static int gs_settle(array_t *a, int pos, int *last_dir) {
  * reader block or the standard reader, moving as each one's exitState
  * says.  Answers UPDATED().  Without an array, the GETs recorded by
  * @ ... GET, as READ runs them. */
+void getsys_run_format(void) {
+    if (gs_format.type == VAL_BLOCK) {
+        expr_ctx_t *ctx = cmd_get_expr_ctx();
+        value_t r;
+        (void)ast_eval_block(ctx, &gs_format, NULL, 0, &r);
+        ctx->error = NULL;
+    }
+}
+
 int fn_readmodal(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    getsys_run_format();
     if (nargs >= 1 && args[0].type == VAL_ARRAY && args[0].array) {
         array_t *a = args[0].array;
         value_t saved_get = screen_active_get();
@@ -1173,6 +1206,32 @@ int fn_readvar(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
 int fn_updated(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
     *result = val_logic(screen_read_updated());
+    return 0;
+}
+
+/* READUPDATED([lChanged]): UPDATED(), and set when given; the old value */
+int fn_readupdated(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    (void)ctx;
+    *result = val_logic(screen_read_updated());
+    if (nargs >= 1 && args[0].type == VAL_LOGIC) {
+        gs_updated = args[0].logic;
+        screen_set_read_updated(args[0].logic);
+    }
+    return 0;
+}
+
+/* READFORMAT([bFormat]): the block a READ runs first, as a format file's
+ * procedure; NIL for none.  The old one is returned */
+int fn_readformat(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    (void)ctx;
+    *result = gs_format.type == VAL_BLOCK ? gs_format : val_nil();
+    if (nargs >= 1) gs_format = args[0].type == VAL_BLOCK ? args[0] : val_nil();
+    return 0;
+}
+
+int fn_getdosetkey(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    *result = val_nil();
+    if (nargs >= 2 && args[0].type == VAL_BLOCK) gs_dosetkey(ctx, &args[0], &args[1]);
     return 0;
 }
 

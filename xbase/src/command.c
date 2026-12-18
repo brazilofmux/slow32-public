@@ -6,6 +6,7 @@
 #include <stdarg.h>
 #include <time.h>
 #include <dirent.h>
+#include <sys/stat.h>
 #include "command.h"
 #include "dbf.h"
 #include "field.h"
@@ -1089,6 +1090,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
         if (dbf_is_open(db)) {
             dbf_close(db);
             close_all_indexes(wa);
+            area_unlock(wa);
             wa->alias[0] = '\0';
             wa->locate_cond[0] = '\0';
             wa->locate_while[0] = '\0';
@@ -1159,6 +1161,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
         if (dbf_is_open(db)) {   /* the area the file goes into, now that NEW has had its say */
             dbf_close(db);
             close_all_indexes(wa);
+            area_unlock(wa);
             wa->alias[0] = '\0';
         }
 
@@ -5884,6 +5887,7 @@ void cmd_close_all(void) {
         if (dbf_is_open(&wa->db))
             dbf_close(&wa->db);
         close_all_indexes(wa);
+        area_unlock(wa);
         wa->alias[0] = '\0';
         wa->locate_cond[0] = '\0';
         wa->locate_while[0] = '\0';
@@ -6754,12 +6758,117 @@ static void h_delete(dbf_t *db, lexer_t *l) {
 static void h_recall(dbf_t *db, lexer_t *l) { lex_next(l); cmd_recall(db, l); }
 static void h_pack(dbf_t *db, lexer_t *l) { (void)l; cmd_pack(db); }
 static void h_zap(dbf_t *db, lexer_t *l) { (void)l; cmd_zap(db); }
+
+static void commit_area(work_area_t *wa) {
+    if (wa && dbf_is_open(&wa->db)) {
+        dbf_flush_record(&wa->db);
+        dbf_write_header_counts(&wa->db);
+        fflush(wa->db.fp);
+    }
+}
+
+void cmd_api_commit(int all) {
+    int i;
+    if (!all) { commit_area(cur_wa()); return; }
+    for (i = 0; i < area_count(); i++) commit_area(area_get(i));
+}
+
+void cmd_api_unlock(int all) {
+    int i;
+    if (!all) { area_unlock(cur_wa()); return; }
+    for (i = 0; i < area_count(); i++) area_unlock(area_get(i));
+}
+
+/* COMMIT: Clipper's, every area written to the disk */
+static void h_commit(dbf_t *db, lexer_t *l) { (void)db; (void)l; cmd_api_commit(1); }
+
+/* UNLOCK [ALL]: the current area's locks, or every area's */
+static void h_unlock(dbf_t *db, lexer_t *l) {
+    (void)db;
+    lex_next(l);
+    cmd_api_unlock(cmd_peek_kw(l, "ALL"));
+}
+
+static int dir_name_cmp(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+/* DIR [skeleton]: with none, or a directory, dBASE III's table of the
+ * database files there --
+ * records, the date of the last update in the header, the size -- else
+ * the names matching, five to a line; then the bytes they hold.  The
+ * space left on the drive, its last line, is not known here. */
+static void h_dir(dbf_t *db, lexer_t *l) {
+    char arg[256], spec[256], dir[256], line[128] = "";
+    const char *p, *pattern, *slash;
+    DIR *d;
+    struct dirent *ent;
+    char **names = NULL;
+    long total = 0;
+    int files = 0, tables, nnames = 0, i;
+    (void)db;
+    lex_next(l);
+    lex_get_remaining(l, arg, sizeof(arg));
+    p = arg;
+    if (cmd_name_arg(&p, spec, sizeof(spec)) != 0) return;
+    /* none, or a directory alone (DIR data/, as dBASE III's DIR B:): the tables */
+    tables = spec[0] == '\0' || strchr("/\\", spec[strlen(spec) - 1]) != NULL;
+    if (tables) snprintf(spec + strlen(spec), sizeof(spec) - strlen(spec), "*.dbf");
+    slash = strrchr(spec, '/');
+    if (!slash) slash = strrchr(spec, '\\');
+    if (slash) {
+        snprintf(dir, sizeof(dir), "%.*s", (int)(slash - spec) ? (int)(slash - spec) : 1, spec);
+        pattern = slash + 1;
+    } else {
+        str_copy(dir, ".", sizeof(dir));
+        pattern = spec;
+    }
+    if (tables) printf("Database Files    # Records    Last Update     Size\n");
+    /* the names first, sorted: the directory's own order is the file
+     * system's, and differs from one to another */
+    d = opendir(dir);
+    while (d && (ent = readdir(d)) != NULL) {
+        char **n;
+        if (ent->d_name[0] == '.' || !str_like(ent->d_name, pattern)) continue;
+        if (!(n = realloc(names, (size_t)(nnames + 1) * sizeof *n))) break;
+        names = n;
+        if (!(names[nnames] = strdup(ent->d_name))) break;
+        nnames++;
+    }
+    if (d) closedir(d);
+    if (nnames > 1) qsort(names, (size_t)nnames, sizeof *names, dir_name_cmp);
+    for (i = 0; i < nnames; i++) {
+        const char *name = names[i];
+        char path[600];
+        struct stat st;
+        snprintf(path, sizeof(path), "%s/%s", dir, name);
+        if (stat(path, &st) != 0 || S_ISDIR(st.st_mode)) continue;
+        if (tables) {
+            unsigned char h[8] = { 0 };
+            FILE *f = fopen(path, "rb");
+            if (f) { (void)fread(h, 1, sizeof(h), f); fclose(f); }
+            printf("%-18s%9lu    %02d/%02d/%02d%12ld\n", name,
+                   (unsigned long)h[4] | (unsigned long)h[5] << 8 | (unsigned long)h[6] << 16 | (unsigned long)h[7] << 24,
+                   h[2], h[3], h[1] % 100, (long)st.st_size);
+        } else {   /* five 15-column names to a line, its end trimmed */
+            if (files && files % 5 == 0) { trim_right(line); printf("%s\n", line); line[0] = '\0'; }
+            snprintf(line + strlen(line), sizeof(line) - strlen(line), "%-15s", name);
+        }
+        total += (long)st.st_size;
+        files++;
+    }
+    for (i = 0; i < nnames; i++) free(names[i]);
+    free(names);
+    if (!tables && files) { trim_right(line); printf("%s\n", line); }
+    if (files) printf("\n%9ld bytes in %d file%s.\n\n", total, files, files == 1 ? "" : "s");
+    else printf("\nNone\n\n");
+}
 static void h_erase(dbf_t *db, lexer_t *l) { (void)db; char arg[256]; lex_next(l); lex_get_remaining(l, arg, sizeof(arg)); cmd_erase(arg); }
 static void h_rename(dbf_t *db, lexer_t *l) { (void)db; char arg[256]; lex_next(l); lex_get_remaining(l, arg, sizeof(arg)); cmd_rename(arg); }
 static void h_accept(dbf_t *db, lexer_t *l) { (void)db; char arg[256]; lex_next(l); lex_get_remaining(l, arg, sizeof(arg)); cmd_accept(arg); }
 static void h_input(dbf_t *db, lexer_t *l) { (void)db; char arg[256]; lex_next(l); lex_get_remaining(l, arg, sizeof(arg)); cmd_input(arg); }
 static void h_wait(dbf_t *db, lexer_t *l) { (void)db; char arg[256]; lex_next(l); lex_get_remaining(l, arg, sizeof(arg)); cmd_wait(arg); }
-static void h_read(dbf_t *db, lexer_t *l) { (void)db; (void)l; if (!getsys_read_through_program()) { screen_read(); getsys_release_getlist(); } }
+static void h_read(dbf_t *db, lexer_t *l) { (void)db; (void)l; if (!getsys_read_through_program()) { getsys_run_format(); screen_read(); getsys_release_getlist(); } }
 
 /* KEYBOARD <cString>: clear the typeahead buffer, stuff the string */
 static void h_keyboard(dbf_t *db, lexer_t *l) {
@@ -8580,7 +8689,7 @@ static cmd_entry_t cmd_table[] = {
     { "APPEND", h_append },
     { "AVERAGE", h_average }, { "BLANK", h_blank }, { "BROWSE", h_browse },
     { "CALCULATE", h_calculate },
-    { "CANCEL", h_cancel }, { "CASE", h_case },
+    { "CANCEL", h_cancel }, { "COMMIT", h_commit }, { "DIR", h_dir }, { "CASE", h_case },
     { "CHANGE", h_edit }, { "CLEAR", h_clear }, { "CLS", h_cls },
     { "CLOSE", h_close }, { "CONTINUE", h_continue },
     { "COPY", h_copy }, { "COUNT", h_count },
@@ -8614,7 +8723,7 @@ static cmd_entry_t cmd_table[] = {
     { "SKIP", h_skip }, { "SORT", h_sort },
     { "STORE", h_store }, { "SUM", h_sum }, { "MEMVAR", h_declaration }, { "FIELD", h_declaration },
     { "SUSPEND", h_suspend }, { "TOTAL", h_total },
-    { "TYPE", h_type }, { "UPDATE", h_update }, { "USE", h_use },
+    { "TYPE", h_type }, { "UNLOCK", h_unlock }, { "UPDATE", h_update }, { "USE", h_use },
     { "WAIT", h_wait }, { "ZAP", h_zap },
     { NULL, NULL }
 };

@@ -45,6 +45,7 @@ void area_set_switch_hook(void (*hook)(work_area_t *from, work_area_t *to)) {
 void area_init_all(void) {
     int i;
     for (i = 0; i < nmade; i++) {
+        free(areas[i]->locks);
         memset(areas[i], 0, sizeof *areas[i]);
         dbf_init(&areas[i]->db);
         areas[i]->relation_target = -1;
@@ -52,6 +53,36 @@ void area_init_all(void) {
     area_make(0);
     gc_add_scanner(area_gc_scan);
     current_area_idx = 0;
+}
+
+void area_unlock(work_area_t *wa) {
+    wa->nlocks = 0;
+    wa->file_locked = 0;
+}
+
+int area_lock_record(work_area_t *wa, uint32_t rec) {
+    int i;
+    for (i = 0; i < wa->nlocks; i++)
+        if (wa->locks[i] == rec) return 0;
+    if (wa->nlocks == wa->locks_cap) {
+        int cap = wa->locks_cap ? wa->locks_cap * 2 : 8;
+        uint32_t *n = realloc(wa->locks, (size_t)cap * sizeof *n);
+        if (!n) return -1;
+        wa->locks = n;
+        wa->locks_cap = cap;
+    }
+    wa->locks[wa->nlocks++] = rec;
+    return 0;
+}
+
+void area_unlock_record(work_area_t *wa, uint32_t rec) {
+    int i;
+    for (i = 0; i < wa->nlocks; i++)
+        if (wa->locks[i] == rec) {
+            memmove(&wa->locks[i], &wa->locks[i + 1], (size_t)(wa->nlocks - i - 1) * sizeof wa->locks[0]);
+            wa->nlocks--;
+            return;
+        }
 }
 
 int area_get_current_idx(void) {

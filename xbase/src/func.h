@@ -7,6 +7,7 @@
 int func_call(expr_ctx_t *ctx, const char *name, value_t *args, int nargs, value_t *result);
 /* 1 when a built-in function of this name exists (any case) */
 int func_is_builtin(const char *name);
+int func_rlock_current(void);   /* RLOCK(): the current record locked, the others released */
 /* A program's function that takes a built-in's name (asked first from then on) */
 void func_register_override(const char *name);
 int func_is_overridden(const char *upper_name);   /* a program function of the name replaces the built-in */

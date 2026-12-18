@@ -69,6 +69,10 @@ void cmd_ctx_setup(void);
 
 /* Commands for compiled code (xbc/), without dispatch or re-parsing */
 void cmd_api_select(const char *arg);
+/* COMMIT and DBCOMMIT(): the area's record and header to the disk, or
+ * every area's; UNLOCK and DBUNLOCK(): the area's locks, or every area's */
+void cmd_api_commit(int all);
+void cmd_api_unlock(int all);
 void cmd_api_skip(const char *arg);
 void cmd_api_go(const char *arg);
 void cmd_api_append_blank(void);

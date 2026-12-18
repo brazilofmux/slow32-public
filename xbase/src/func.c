@@ -2269,9 +2269,33 @@ static int fn_seconds(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result
 
 /* ---- System stubs ---- */
 
+/* RLOCK() and dBASE III's LOCK(): the area's other locks released, the
+ * current record locked.  One user, so the lock is always had; it is
+ * only kept for DBRLOCKLIST() */
+int func_rlock_current(void) {
+    work_area_t *wa = area_get_current();
+    if (!wa) return 1;
+    area_unlock(wa);
+    if (dbf_is_open(&wa->db) && wa->db.current_record >= 1 && wa->db.current_record <= wa->db.record_count)
+        area_lock_record(wa, wa->db.current_record);
+    return 1;
+}
+
 static int fn_rlock(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
-    *result = val_logic(1);  /* single-user: always succeeds */
+    *result = val_logic(func_rlock_current());
+    return 0;
+}
+
+/* FLOCK(): the table locked, its record locks released */
+static int fn_flock(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    (void)ctx; (void)args; (void)nargs;
+    if (wa) {
+        area_unlock(wa);
+        wa->file_locked = dbf_is_open(&wa->db);
+    }
+    *result = val_logic(1);
     return 0;
 }
 
@@ -3084,7 +3108,7 @@ static const func_entry_t func_table[] = {
     { "SECONDS",   fn_seconds },
     /* System stubs */
     { "RLOCK",     fn_rlock },
-    { "FLOCK",     fn_rlock },      /* alias - same behavior */
+    { "FLOCK",     fn_flock }, { "LOCK", fn_rlock },
     { "GETENV",    fn_getenv },
     /* SEEK() function form */
     { "SEEK",      fn_seek_func },
@@ -3093,6 +3117,7 @@ static const func_entry_t func_table[] = {
     { "ERRORBLOCK", fn_errorblock }, { "ERRORNEW", fn_errornew }, { "BREAK", fn_break },
     /* The Get system, TBrowse and the screen functions (getsys.c) */
     { "GETNEW", fn_getnew }, { "READMODAL", fn_readmodal }, { "READVAR", fn_readvar }, { "UPDATED", fn_updated },
+    { "READUPDATE", fn_readupdated }, { "READFORMAT", fn_readformat }, { "GETDOSETKE", fn_getdosetkey },
     { "READEXIT", fn_readexit }, { "READINSERT", fn_readinsert }, { "READKILL", fn_readkill },
     { "GETREADER", fn_getreader }, { "GETAPPLYKEY", fn_getapplykey },
     { "GETPREVALIDATE", fn_getprevalidate }, { "GETPOSTVALIDATE", fn_getpostvalidate },
