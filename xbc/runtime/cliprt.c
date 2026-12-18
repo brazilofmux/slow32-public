@@ -707,73 +707,12 @@ void clip_end(clip_scope_t *s, value_t *result) {
 /* ---- FOR ... NEXT, as the interpreter's prog_for / prog_next ---- */
 
 int clip_for_init(clip_for_t *f, const char *arg) {
-    const char *p = arg;
-    value_t start_val, end_val, step_val;
-    expr_ctx_t *ctx;
-    int i = 0;
-
     cmd_ctx_setup();
-    ctx = cmd_get_expr_ctx();
-    while (*p == ' ' || *p == '\t') p++;
-    while ((isalnum((unsigned char)*p) || *p == '_') && i < MEMVAR_NAMELEN - 1)
-        f->var[i++] = *p++;
-    f->var[i] = '\0';
-    while (*p == ' ' || *p == '\t') p++;
-    if (p[0] == ':' && p[1] == '=')   /* Clipper's FOR i := ... */
-        p++;
-    if (*p != '=') {
-        printf("Syntax error in FOR.\n");
-        return 0;
-    }
-    p++;
-    while (*p == ' ' || *p == '\t') p++;
-    if (ast_eval_adv(ctx, &p, &start_val) != 0 || start_val.type != VAL_NUM) {
-        printf("FOR requires numeric expressions.\n");
-        return 0;
-    }
-    while (*p == ' ' || *p == '\t') p++;
-    if (!str_imatch(p, "TO")) {
-        printf("Missing TO in FOR.\n");
-        return 0;
-    }
-    p += 2;
-    while (*p == ' ' || *p == '\t') p++;
-    if (ast_eval_adv(ctx, &p, &end_val) != 0 || end_val.type != VAL_NUM) {
-        printf("FOR requires numeric expressions.\n");
-        return 0;
-    }
-    step_val = val_num(1.0);
-    while (*p == ' ' || *p == '\t') p++;
-    if (str_imatch(p, "STEP")) {
-        p += 4;
-        while (*p == ' ' || *p == '\t') p++;
-        if (ast_eval_adv(ctx, &p, &step_val) != 0 || step_val.type != VAL_NUM) {
-            printf("STEP requires numeric expression.\n");
-            return 0;
-        }
-    }
-    memvar_set(cmd_get_memvar_store(), f->var, &start_val);
-    f->end = end_val.num;
-    f->step = step_val.num;
-    return !((f->step > 0 && start_val.num > f->end) ||
-             (f->step < 0 && start_val.num < f->end));
+    return for_begin(f, arg) > 0;   /* the interpreter's FOR, program.c */
 }
 
 int clip_for_next(clip_for_t *f) {
-    memvar_store_t *store = cmd_get_memvar_store();
-    value_t val;
-    if (memvar_find(store, f->var, &val) != 0 || val.type != VAL_NUM) {
-        return 0;
-    }
-    val.num += f->step;
-    memvar_set(store, f->var, &val);
-    if (f->step > 0) {
-        return !(val.num > f->end);
-    }
-    if (f->step < 0) {
-        return !(val.num < f->end);
-    }
-    return 1; /* STEP 0 loops forever, as in the interpreter */
+    return for_step(f);
 }
 
 /* ---- BEGIN SEQUENCE ---- */
@@ -866,8 +805,13 @@ int clip_cond(expr_ctx_t *c, int failed, const value_t *v) {
         expr_failed(c);
         return 0;
     }
-    /* Interpreter IF/WHILE/CASE require VAL_LOGIC. */
-    return v->type == VAL_LOGIC && v->logic != 0;
+    /* IF, DO WHILE and CASE take a logical value; anything else is BASE/1066,
+     * "Argument error: conditional" (it was .F. without a word) */
+    if (v->type != VAL_LOGIC) {
+        prog_error(ERR_NOT_LOGICAL, "Not a Logical expression");
+        return 0;
+    }
+    return v->logic != 0;
 }
 
 /* name = value (an array variable is replaced, as Clipper's assignment

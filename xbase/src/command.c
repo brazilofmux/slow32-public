@@ -479,6 +479,16 @@ static int parse_field_list(dbf_t *db, const char *arg, int *indices, int max_fi
 /* ---- Helper: display one field value ---- */
 #define PRINT_TO(f, ...) do { if (f) fprintf(f, __VA_ARGS__); else printf(__VA_ARGS__); } while(0)
 
+/* A deleted record's row has * in the column before its first value, after
+ * the record number or, with OFF, first: dBASE III's LIST and DISPLAY,
+ * and Clipper's ("LIST and DISPLAY identify deleted records with an
+ * asterisk").  row starts with its newline. */
+static void list_mark_deleted(const dbf_t *db, char *row, int off) {
+    size_t at = off ? 1 : 9;
+    if (db->record_buf[0] == '*' && strlen(row) > at && row[at] == ' ')
+        row[at] = '*';
+}
+
 /* One LIST cell appended to row: a blank, then the value in its width
  * (characters and dates left, numbers right, logicals one column) */
 static void list_cell(dbf_t *db, int f, char *raw, char *display, int width, char *row, int size) {
@@ -1042,6 +1052,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
             close_all_indexes(wa);
             wa->alias[0] = '\0';
             wa->locate_cond[0] = '\0';
+            wa->locate_while[0] = '\0';
             wa->locate_last_rec = 0;
             clear_filter(wa);
         }
@@ -1160,6 +1171,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
     expr_ctx.bof_flag = 0;
     expr_ctx.found = 0;
     wa->locate_cond[0] = '\0';
+    wa->locate_while[0] = '\0';
     wa->locate_last_rec = 0;
 
     /* USE positions at the first record (in index order), as dBASE does;
@@ -1440,6 +1452,22 @@ void clause_init(clause_t *c) {
     c->has_scope = 0;
 }
 
+/* The scope a command has when none is given: REST with a WHILE (from
+ * the record the pointer is on -- it was ALL, so COUNT WHILE counted, and
+ * REPLACE WHILE replaced, the records before it), ALL with a FOR, else
+ * the command's own (ALL, or the record the pointer is on).  dBASE III,
+ * and FoxPro's SCAN, alike. */
+void clause_default_scope(clause_t *c) {
+    if (c->has_scope) return;
+    if (c->while_cond[0]) c->scope.type = SCOPE_REST;
+    else if (c->for_cond[0]) c->scope.type = SCOPE_ALL;
+    else if (c->scope.type == SCOPE_ALL_DEFAULT) c->scope.type = SCOPE_ALL;
+    else if (c->scope.type == SCOPE_DEFAULT) {
+        c->scope.type = SCOPE_NEXT;
+        c->scope.count = 1;
+    }
+}
+
 void clause_compile(clause_t *c, memvar_store_t *store) {
     const char *error;
     if (c->for_cond[0] && !c->for_ast && !strchr(c->for_cond, '&')) {
@@ -1546,22 +1574,26 @@ int parse_clauses(lexer_t *l, clause_t *c) {
             c->scope.type = SCOPE_ALL;
             c->has_scope = 1;
             lex_next(l);
-        } else if (cmd_kw(l, "NEXT")) {
+        } else if (cmd_kw(l, "NEXT") || cmd_kw(l, "RECORD")) {
+            /* NEXT <expN>, RECORD <expN>: a number or an expression (only a
+             * number was: LIST NEXT k listed k beside every record) */
+            int is_next = cmd_kw(l, "NEXT");
+            const char *at;
+            value_t v;
             lex_next(l);
-            if (l->current.type == TOK_NUMBER) {
-                c->scope.type = SCOPE_NEXT;
-                c->scope.count = (uint32_t)l->current.num_val;
-                c->has_scope = 1;
-                lex_next(l);
+            at = lex_src(l);
+            if (ast_eval_adv(&expr_ctx, &at, &v) != 0) {
+                report_expr_error();
+                return -1;
             }
-        } else if (cmd_kw(l, "RECORD")) {
-            lex_next(l);
-            if (l->current.type == TOK_NUMBER) {
-                c->scope.type = SCOPE_RECORD;
-                c->scope.count = (uint32_t)l->current.num_val;
-                c->has_scope = 1;
-                lex_next(l);
+            if (v.type != VAL_NUM) {
+                prog_error(ERR_TYPE_MISMATCH, "Data type mismatch");
+                return -1;
             }
+            c->scope.type = is_next ? SCOPE_NEXT : SCOPE_RECORD;
+            c->scope.count = v.num < 0 ? 0 : (uint32_t)v.num;
+            c->has_scope = 1;
+            lexer_init_ext(l, at, l->store);
         } else if (cmd_kw(l, "REST")) {
             c->scope.type = SCOPE_REST;
             c->has_scope = 1;
@@ -1590,6 +1622,10 @@ typedef enum {
 
 /* Generic record processor for commands with scope/FOR/WHILE.
    Handles index traversal if active. Returns number of records processed. */
+/* Why process_records' last walk ended: SORT, which dBASE III leaves a
+ * record further on after NEXT n */
+static enum { WALK_END, WALK_LIMIT, WALK_WHILE, WALK_STOP } walk_end;
+
 static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t cb, void *userdata) {
     index_t *idx = controlling_index();
     uint32_t remaining = 0xFFFFFFFF;
@@ -1604,15 +1640,7 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
        If no explicit scope was parsed, but a FOR was present, dBase defaults to ALL.
        Otherwise, use the command-provided default (usually provided in c->scope before parse_clauses).
     */
-    if (!c->has_scope) {
-        if (c->for_cond[0]) c->scope.type = SCOPE_ALL;
-        else if (c->scope.type == SCOPE_ALL_DEFAULT) c->scope.type = SCOPE_ALL;
-        else if (c->scope.type == SCOPE_DEFAULT) {
-            /* If no scope, no FOR, and still DEFAULT, fall back to NEXT 1 */
-            c->scope.type = SCOPE_NEXT;
-            c->scope.count = 1;
-        }
-    }
+    clause_default_scope(c);
 
     /* Initial positioning */
     if (c->scope.type == SCOPE_ALL) {
@@ -1631,6 +1659,7 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
     }
     if (idx && c->scope.type != SCOPE_ALL && !expr_ctx.eof_flag)
         index_sync(idx, db);   /* REST and NEXT begin at the current record */
+    walk_end = WALK_END;
 
     while (!expr_ctx.eof_flag && (!has_limit || remaining > 0)) {
         uint32_t current_rec = idx ? index_current_recno(idx) : db->current_record;
@@ -1638,17 +1667,31 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
 
         dbf_read_record(db, current_rec);
 
+        /* A record SET DELETED or the filter hides is passed over; WHILE
+         * is asked of every other, whether FOR takes it or not (it was
+         * asked only of those FOR took: COUNT FOR n < 4 WHILE n < 6 went
+         * on past the record WHILE stops at) */
         int matched = 1;
-        if (flags & PROC_SKIP_DELETED_ANY) {
+        if ((flags & (PROC_SKIP_DELETED_SET | PROC_SKIP_DELETED_ANY))
+            && skip_deleted(db->record_buf))
+            matched = 0;
+        if (matched && (flags & PROC_USE_FILTER)) {
+            if (!check_filter(db)) matched = 0;
+        }
+        if (matched && c->while_ast) {
+            value_t cond;
+            if (ast_eval(c->while_ast, &expr_ctx, &cond) != 0) { report_expr_error(); count = -1; goto cleanup; }
+            if (cond.type != VAL_LOGIC || !cond.logic) { walk_end = WALK_WHILE; break; }
+        } else if (matched && c->while_cond[0]) {
+            value_t cond;
+            if (ast_eval_dynamic(c->while_cond, &expr_ctx, &cond) != 0) { report_expr_error(); count = -1; goto cleanup; }
+            if (cond.type != VAL_LOGIC || !cond.logic) { walk_end = WALK_WHILE; break; }
+        }
+        if (matched && (flags & PROC_SKIP_DELETED_ANY)) {
             if (db->record_buf[0] == '*') matched = 0;
-        } else if (flags & PROC_SKIP_DELETED_SET) {
-            if (skip_deleted(db->record_buf)) matched = 0;
         }
         if (matched && (flags & PROC_REQUIRE_DELETED)) {
             if (db->record_buf[0] != '*') matched = 0;
-        }
-        if (matched && (flags & PROC_USE_FILTER)) {
-            if (!check_filter(db)) matched = 0;
         }
 
         if (matched && c->for_ast) {
@@ -1661,25 +1704,19 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
             if (cond.type != VAL_LOGIC || !cond.logic) matched = 0;
         }
 
-        if (matched && c->while_ast) {
-            value_t cond;
-            if (ast_eval(c->while_ast, &expr_ctx, &cond) != 0) { report_expr_error(); count = -1; goto cleanup; }
-            if (cond.type != VAL_LOGIC || !cond.logic) break;
-        } else if (matched && c->while_cond[0]) {
-            value_t cond;
-            if (ast_eval_dynamic(c->while_cond, &expr_ctx, &cond) != 0) { report_expr_error(); count = -1; goto cleanup; }
-            if (cond.type != VAL_LOGIC || !cond.logic) break;
-        }
-
         if (matched) {
             int cb_result;
             last_matched = current_rec;
             cb_result = cb(db, current_rec, userdata);
             if (cb_result == REC_ERROR) { count = -1; goto cleanup; }
             count++;
-            if (has_limit) remaining--;
-            if (cb_result == REC_STOP) break;
+            if (cb_result == REC_STOP) { walk_end = WALK_STOP; break; }
         }
+
+        /* NEXT n counts the records it comes to, FOR or not, and leaves the
+         * pointer on the last of them (it counted those FOR took, and went
+         * on one: COUNT NEXT 2 FOR .F. walked the file to its end) */
+        if (has_limit && --remaining == 0) { walk_end = WALK_LIMIT; break; }
 
         /* Advance: past the last, the record past the end */
         if (idx) {
@@ -1702,36 +1739,6 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
 cleanup:
     clause_free_ast(c);
     return count;
-}
-
-static scope_t parse_scope(const char **pp) {
-    scope_t s;
-    const char *p = skip_ws(*pp);
-    s.type = SCOPE_ALL;
-    s.count = 0;
-
-    if (str_imatch(p, "ALL")) {
-        s.type = SCOPE_ALL;
-        *pp = skip_ws(p + 3);
-    } else if (str_imatch(p, "REST")) {
-        s.type = SCOPE_REST;
-        *pp = skip_ws(p + 4);
-    } else if (str_imatch(p, "RECORD")) {
-        s.type = SCOPE_RECORD;
-        p = skip_ws(p + 6);
-        s.count = atoi(p);
-        while (*p >= '0' && *p <= '9') p++;
-        *pp = skip_ws(p);
-    } else if (str_imatch(p, "NEXT")) {
-        s.type = SCOPE_NEXT;
-        p = skip_ws(p + 4);
-        s.count = atoi(p);
-        if (s.count == 0) s.count = 1;
-        while (*p >= '0' && *p <= '9') p++;
-        *pp = skip_ws(p);
-    }
-
-    return s;
 }
 
 int scope_bounds(dbf_t *db, const scope_t *s, uint32_t *start, uint32_t *end) {
@@ -1775,6 +1782,7 @@ int scope_bounds(dbf_t *db, const scope_t *s, uint32_t *start, uint32_t *end) {
 uint32_t rec_cursor_first(rec_cursor_t *rc, dbf_t *db, const scope_t *s) {
     uint32_t start, end, r;
     memset(rc, 0, sizeof(*rc));
+    rc->to_eof = s->type == SCOPE_ALL || s->type == SCOPE_ALL_DEFAULT || s->type == SCOPE_REST;
     rc->idx = s->type == SCOPE_RECORD ? NULL : controlling_index();
     if (!rc->idx) {
         if (scope_bounds(db, s, &start, &end) < 0 || start < 1 || start > end || start > db->record_count) return 0;
@@ -1820,6 +1828,12 @@ uint32_t rec_cursor_next(rec_cursor_t *rc, dbf_t *db) {
     return r;
 }
 
+void rec_cursor_done(rec_cursor_t *rc, dbf_t *db) {
+    if (!rc->to_eof) return;
+    dbf_move_eof(db);
+    expr_ctx.eof_flag = 1;
+}
+
 static int locate_cb(dbf_t *db, uint32_t recno, void *userdata) {
     (void)db;
     cur_wa()->locate_last_rec = recno;
@@ -1849,14 +1863,15 @@ static void cmd_locate(dbf_t *db, lexer_t *l) {
 
     /* Save for CONTINUE */
     str_copy(cur_wa()->locate_cond, c.for_cond, sizeof(cur_wa()->locate_cond));
+    str_copy(cur_wa()->locate_while, c.while_cond, sizeof(cur_wa()->locate_while));
     expr_ctx.found = 0;
 
     count = process_records(db, &c, PROC_USE_FILTER | PROC_SKIP_DELETED_SET | PROC_LEAVE_ON_MATCH, locate_cb, NULL);
     if (count < 0) return;
     if (count == 0) {
+        /* where the scope ended: the end of the file, the last of NEXT n,
+         * the record WHILE stopped at (it went to the end of the file) */
         expr_ctx.found = 0;
-        expr_ctx.eof_flag = 1;
-        dbf_move_eof(db);
         cur_wa()->locate_last_rec = 0;
         if (talk_dbase()) talk_line("End of LOCATE scope");
     }
@@ -1881,6 +1896,11 @@ static void cmd_continue(dbf_t *db) {
     c.scope.type = SCOPE_REST;
     c.has_scope = 1;
     str_copy(c.for_cond, cur_wa()->locate_cond, sizeof(c.for_cond));
+    /* LOCATE's WHILE still holds in dBASE III; in Clipper only its FOR does
+     * ("Both the <scope> and the WHILE condition apply only to the initial
+     * LOCATE") */
+    if (val_dbase_widths())
+        str_copy(c.while_cond, cur_wa()->locate_while, sizeof(c.while_cond));
 
     /* CONTINUE starts from the NEXT record, in the index's order when one
      * controls; a miss leaves the pointer at EOF */
@@ -1901,6 +1921,10 @@ static void cmd_continue(dbf_t *db) {
             count = process_records(db, &c, PROC_USE_FILTER | PROC_SKIP_DELETED_SET | PROC_LEAVE_ON_MATCH, locate_cb, NULL);
             if (count < 0) return;
             if (count > 0) return;
+            if (!expr_ctx.eof_flag) {   /* WHILE stopped it: there it stays */
+                if (talk_dbase()) talk_line("End of LOCATE scope");
+                return;
+            }
         }
     }
     dbf_move_eof(db);
@@ -2947,8 +2971,10 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
         return;
     }
 
-    if (db->record_count == 0) {
-        prog_error(ERR_RECORD_RANGE, "No records");
+    if (db->record_count == 0) {   /* no error ("No records" was one): dBASE III
+                                    * shows an empty line, no heading, and
+                                    * Clipper nothing */
+        if (dbase) printf("\n");
         return;
     }
 
@@ -2956,22 +2982,8 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
 
     /* Consume leading scope keyword before field list.
        dBase syntax: LIST/DISPLAY [ALL|NEXT n|RECORD n|REST] field1, field2 [FOR ...] */
-    if (cmd_kw(l, "ALL")) {
-        c.scope.type = SCOPE_ALL; c.has_scope = 1; lex_next(l);
-    } else if (cmd_kw(l, "NEXT")) {
-        lex_next(l);
-        if (l->current.type == TOK_NUMBER) {
-            c.scope.type = SCOPE_NEXT; c.scope.count = (uint32_t)l->current.num_val;
-            c.has_scope = 1; lex_next(l);
-        }
-    } else if (cmd_kw(l, "RECORD")) {
-        lex_next(l);
-        if (l->current.type == TOK_NUMBER) {
-            c.scope.type = SCOPE_RECORD; c.scope.count = (uint32_t)l->current.num_val;
-            c.has_scope = 1; lex_next(l);
-        }
-    } else if (cmd_kw(l, "REST")) {
-        c.scope.type = SCOPE_REST; c.has_scope = 1; lex_next(l);
+    if (cmd_kw(l, "ALL") || cmd_kw(l, "NEXT") || cmd_kw(l, "RECORD") || cmd_kw(l, "REST")) {
+        if (parse_clauses(l, &c) < 0) return;   /* it stops at the list */
     }
 
     /* OFF may come before the list (LIST OFF A + 1) */
@@ -2993,7 +3005,11 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
             int depth = 0, len;
             while (l->current.type != TOK_EOF &&
                    !(depth == 0 && (l->current.type == TOK_COMMA || cmd_kw(l, "FOR") ||
-                                    cmd_kw(l, "WHILE") || cmd_kw(l, "TO") || cmd_kw(l, "OFF")))) {
+                                    cmd_kw(l, "WHILE") || cmd_kw(l, "TO") || cmd_kw(l, "OFF") ||
+                                    /* a scope after the list (LIST n NEXT 2 was
+                                     * the expression "n NEXT 2", every record) */
+                                    cmd_kw(l, "ALL") || cmd_kw(l, "NEXT") ||
+                                    cmd_kw(l, "RECORD") || cmd_kw(l, "REST")))) {
                 if (l->current.type == TOK_LPAREN || l->current.type == TOK_LBRACKET) depth++;
                 else if ((l->current.type == TOK_RPAREN || l->current.type == TOK_RBRACKET) && depth > 0) depth--;
                 lex_next(l);
@@ -3011,23 +3027,9 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
 
     if (parse_clauses(l, &c) < 0) return;
 
-    if (!c.has_scope) {
-        if (is_display) {
-            c.scope.type = SCOPE_NEXT;
-            c.scope.count = 1;
-        } else {
-            c.scope.type = SCOPE_ALL_DEFAULT;
-        }
-    }
-
-    if (c.for_cond[0] && !c.has_scope) {
-        c.scope.type = SCOPE_ALL_DEFAULT;
-    }
-    if (c.scope.type == SCOPE_ALL_DEFAULT) {
-        c.scope.type = SCOPE_ALL;
-    } else if (c.scope.type == SCOPE_DEFAULT) {
-        c.scope.type = SCOPE_NEXT;
-        c.scope.count = 1;
+    if (!c.has_scope) {   /* DISPLAY the record, LIST them all; then clause_default_scope's rule */
+        c.scope.type = is_display ? SCOPE_DEFAULT : SCOPE_ALL_DEFAULT;
+        clause_default_scope(&c);
     }
 
     /* DISPLAY without ALL/RECORD scope requires a current record */
@@ -3115,16 +3117,17 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
         int matched = 1;
         if (skip_deleted(db->record_buf) || !check_filter(db)) matched = 0;
 
-        if (matched && c.for_cond[0]) {
-            value_t cond;
-            if (ast_eval_dynamic(c.for_cond, &expr_ctx, &cond) != 0) { report_expr_error(); break; }
-            if (cond.type != VAL_LOGIC || !cond.logic) matched = 0;
-        }
-
+        /* WHILE asked of every record in view, FOR or not (process_records) */
         if (matched && c.while_cond[0]) {
             value_t cond;
             if (ast_eval_dynamic(c.while_cond, &expr_ctx, &cond) != 0) { report_expr_error(); break; }
             if (cond.type != VAL_LOGIC || !cond.logic) break;
+        }
+
+        if (matched && c.for_cond[0]) {
+            value_t cond;
+            if (ast_eval_dynamic(c.for_cond, &expr_ctx, &cond) != 0) { report_expr_error(); break; }
+            if (cond.type != VAL_LOGIC || !cond.logic) matched = 0;
         }
 
         if (matched) {
@@ -3149,6 +3152,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
                     }
                     list_dbase_cell(row, sizeof row, v, colw[f], colnum[f], f == nfields - 1, 0);
                 }
+                list_mark_deleted(db, row, c.off);
                 PRINT_TO(to_file, "%s", row);
             } else if (is_display && use_all_fields && !numbers_only) {
                 PRINT_TO(to_file, "Record# %d\n", (int)current_rec);
@@ -3177,6 +3181,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
                         }
                     }
                 }
+                list_mark_deleted(db, row, c.off);
                 PRINT_TO(to_file, "%s ", row);
             }
             row_count++;
@@ -3918,185 +3923,141 @@ static void copy_memo_field(dbf_t *src, int si, dbf_t *dest, int di) {
 static const char *parse_filename_raw(const char *arg, char *filename, int size);
 static int has_extension(const char *filename);
 
-/* ---- COPY TO SDF helper ---- */
-static void copy_to_sdf(dbf_t *db, const char *filename,
-                         int *field_indices, int nfields,
-                         int use_all_fields,
-                         const scope_t *scope,
-                         const char *cond_str)
-{
-    FILE *fp;
-    uint32_t i;
-    rec_cursor_t rc;
-    int f, fc, count = 0;
+/* ---- COPY TO: one walk (process_records: scope, FOR, WHILE, SET
+ * DELETED, the filter, the controlling index), three ways to write a
+ * record ---- */
 
-    if (!safety_ok(filename)) return;
-    fp = fopen(filename, "wb");
-    if (!fp) {
-        prog_error_fmt(ERR_CANNOT_CREATE, "Error creating %s", filename);
-        return;
-    }
+typedef struct {
+    int *field_indices;
+    int nfields;          /* 0: every field */
+    dbf_t *dest;          /* a table */
+    FILE *fp;             /* SDF or DELIMITED */
+    char quote_char;
+    int blank_mode;
+} copy_ctx_t;
 
-    fc = use_all_fields ? db->field_count : nfields;
-
-    for (i = rec_cursor_first(&rc, db, scope); i; i = rec_cursor_next(&rc, db)) {
-        char raw[256];
-
-        dbf_read_record(db, i);
-        if (skip_deleted(db->record_buf) || !check_filter(db)) continue;
-
-        if (cond_str) {
-            value_t cond;
-            if (ast_eval_dynamic(cond_str, &expr_ctx, &cond) != 0) {
-                report_expr_error();
-                fclose(fp);
-                return;
-            }
-            if (cond.type != VAL_LOGIC || !cond.logic) continue;
-        }
-
-        for (f = 0; f < fc; f++) {
-            int fi = use_all_fields ? f : field_indices[f];
-            char type = db->fields[fi].type;
-            int flen = db->fields[fi].length;
-            int j;
-
-            if (type == 'M') {
-                /* Memo: write spaces to field width (typically 10) */
-                for (j = 0; j < flen; j++) fputc(' ', fp);
-                continue;
-            }
-
-            dbf_get_field_raw(db, fi, raw, sizeof(raw));
-
-            if (type == 'D') {
-                /* Date: write as YYYYMMDD (8 chars) */
-                for (j = 0; j < 8 && raw[j]; j++) fputc(raw[j], fp);
-                for (; j < 8; j++) fputc(' ', fp);
-            } else {
-                /* C, N, F, L: write raw, padded to field length */
-                int len = strlen(raw);
-                if (len > flen) len = flen;
-                for (j = 0; j < len; j++) fputc(raw[j], fp);
-                for (; j < flen; j++) fputc(' ', fp);
-            }
-        }
-
-        fputc('\r', fp);
-        fputc('\n', fp);
-        count++;
-    }
-
-    fclose(fp);
-    if (talk_dbase()) talk_records(count, "copied");
+static int copy_field_index(const copy_ctx_t *k, int f) {
+    return k->nfields ? k->field_indices[f] : f;
 }
 
-/* ---- COPY TO DELIMITED helper ---- */
-static void copy_to_delimited(dbf_t *db, const char *filename,
-                               int *field_indices, int nfields,
-                               int use_all_fields,
-                               const scope_t *scope,
-                               const char *cond_str,
-                               char quote_char, int blank_mode)
-{
-    FILE *fp;
-    uint32_t i;
-    rec_cursor_t rc;
-    int f, fc, count = 0;
-
-    if (!safety_ok(filename)) return;
-    fp = fopen(filename, "wb");
-    if (!fp) {
-        prog_error_fmt(ERR_CANNOT_CREATE, "Error creating %s", filename);
-        return;
-    }
-
-    fc = use_all_fields ? db->field_count : nfields;
-
-    for (i = rec_cursor_first(&rc, db, scope); i; i = rec_cursor_next(&rc, db)) {
-        char raw[256];
-        int first = 1;
-
-        dbf_read_record(db, i);
-        if (skip_deleted(db->record_buf) || !check_filter(db)) continue;
-
-        if (cond_str) {
-            value_t cond;
-            if (ast_eval_dynamic(cond_str, &expr_ctx, &cond) != 0) {
-                report_expr_error();
-                fclose(fp);
-                return;
-            }
-            if (cond.type != VAL_LOGIC || !cond.logic) continue;
-        }
-
-        for (f = 0; f < fc; f++) {
-            int fi = use_all_fields ? f : field_indices[f];
-            char type = db->fields[fi].type;
-            int len;
-
-            if (type == 'M') continue; /* skip memo fields */
-
-            if (!first)
-                fputc(blank_mode ? ' ' : ',', fp);
-            first = 0;
-
+static int copy_table_cb(dbf_t *db, uint32_t recno, void *userdata) {
+    copy_ctx_t *k = userdata;
+    int f, fc = k->nfields ? k->nfields : db->field_count;
+    (void)recno;
+    dbf_append_blank(k->dest);
+    for (f = 0; f < fc; f++) {
+        int fi = copy_field_index(k, f);
+        if (db->fields[fi].type == 'M')
+            copy_memo_field(db, fi, k->dest, f);
+        else {
+            char raw[256];
             dbf_get_field_raw(db, fi, raw, sizeof(raw));
+            dbf_set_field_raw(k->dest, f, raw);
+        }
+    }
+    /* a deleted record is copied deleted (dBASE III; Clipper: "retain
+     * their deleted status") */
+    k->dest->record_buf[0] = db->record_buf[0] == '*' ? '*' : ' ';
+    k->dest->record_dirty = 1;
+    dbf_flush_record(k->dest);
+    return REC_CONTINUE;
+}
 
-            /* Trim trailing spaces */
+static int copy_sdf_cb(dbf_t *db, uint32_t recno, void *userdata) {
+    copy_ctx_t *k = userdata;
+    int f, fc = k->nfields ? k->nfields : db->field_count;
+    (void)recno;
+    for (f = 0; f < fc; f++) {
+        int fi = copy_field_index(k, f);
+        char type = db->fields[fi].type, raw[256];
+        int flen = db->fields[fi].length, j;
+
+        if (type == 'M') {
+            /* Memo: write spaces to field width (typically 10) */
+            for (j = 0; j < flen; j++) fputc(' ', k->fp);
+            continue;
+        }
+        dbf_get_field_raw(db, fi, raw, sizeof(raw));
+        if (type == 'D') {
+            /* Date: write as YYYYMMDD (8 chars) */
+            for (j = 0; j < 8 && raw[j]; j++) fputc(raw[j], k->fp);
+            for (; j < 8; j++) fputc(' ', k->fp);
+        } else {
+            /* C, N, F, L: write raw, padded to field length */
+            int len = strlen(raw);
+            if (len > flen) len = flen;
+            for (j = 0; j < len; j++) fputc(raw[j], k->fp);
+            for (; j < flen; j++) fputc(' ', k->fp);
+        }
+    }
+    fputc('\r', k->fp);
+    fputc('\n', k->fp);
+    return REC_CONTINUE;
+}
+
+static int copy_delimited_cb(dbf_t *db, uint32_t recno, void *userdata) {
+    copy_ctx_t *k = userdata;
+    int f, fc = k->nfields ? k->nfields : db->field_count, first = 1;
+    (void)recno;
+    for (f = 0; f < fc; f++) {
+        int fi = copy_field_index(k, f);
+        char type = db->fields[fi].type, raw[256];
+        int len;
+
+        if (type == 'M') continue; /* skip memo fields */
+        if (!first)
+            fputc(k->blank_mode ? ' ' : ',', k->fp);
+        first = 0;
+
+        dbf_get_field_raw(db, fi, raw, sizeof(raw));
+        /* Trim trailing spaces */
+        len = strlen(raw);
+        while (len > 0 && raw[len - 1] == ' ') len--;
+        raw[len] = '\0';
+        /* Trim leading spaces for non-character fields */
+        if (type != 'C') {
+            char *p = raw;
+            while (*p == ' ') p++;
+            if (p != raw) memmove(raw, p, strlen(p) + 1);
             len = strlen(raw);
-            while (len > 0 && raw[len - 1] == ' ') len--;
-            raw[len] = '\0';
-
-            /* Trim leading spaces for non-character fields */
-            if (type != 'C') {
-                char *s = raw;
-                while (*s == ' ') s++;
-                if (s != raw) memmove(raw, s, strlen(s) + 1);
-                len = strlen(raw);
-            }
-
-            if (type == 'C' && !blank_mode) {
-                /* Character: quoted, embedded quotes doubled */
-                int j;
-                fputc(quote_char, fp);
-                for (j = 0; j < len; j++) {
-                    if (raw[j] == quote_char)
-                        fputc(quote_char, fp);
-                    fputc(raw[j], fp);
-                }
-                fputc(quote_char, fp);
-            } else {
-                /* Numeric, Date, Logical, or BLANK mode: unquoted */
-                fputs(raw, fp);
-            }
         }
-
-        fputc('\r', fp);
-        fputc('\n', fp);
-        count++;
+        if (type == 'C' && !k->blank_mode) {
+            /* Character: quoted, embedded quotes doubled */
+            int j;
+            fputc(k->quote_char, k->fp);
+            for (j = 0; j < len; j++) {
+                if (raw[j] == k->quote_char)
+                    fputc(k->quote_char, k->fp);
+                fputc(raw[j], k->fp);
+            }
+            fputc(k->quote_char, k->fp);
+        } else {
+            /* Numeric, Date, Logical, or BLANK mode: unquoted */
+            fputs(raw, k->fp);
+        }
     }
-
-    fclose(fp);
-    if (talk_dbase()) talk_records(count, "copied");
+    fputc('\r', k->fp);
+    fputc('\n', k->fp);
+    return REC_CONTINUE;
 }
 
-/* ---- COPY TO [FIELDS ...] [scope] [DELIMITED] [FOR cond] ---- */
+/* ---- COPY TO <file> [FIELDS ...] [scope] [FOR ...] [WHILE ...]
+ *      [SDF | DELIMITED [WITH <char> | BLANK] | TYPE SDF | TYPE DELIMITED]
+ * the clauses in any order.  (FOR was taken only straight after the
+ * scope, WHILE never: COPY TO x WHILE n < 4 FOR n > 2 copied every
+ * record.) ---- */
 static void cmd_copy_to(dbf_t *db, const char *arg) {
     char filename[64];
     const char *p;
     int field_indices[DBF_MAX_FIELDS];
     int nfields = 0;
-    int use_all_fields;
-    scope_t scope;
-    rec_cursor_t rc;
-    const char *cond_str = NULL;
-    uint32_t start, end, i;
+    enum { COPY_DBF, COPY_SDF, COPY_DELIMITED } kind = COPY_DBF;
+    copy_ctx_t k;
+    clause_t c;
+    lexer_t l;
     dbf_t dest;
-    dbf_field_t dest_fields[DBF_MAX_FIELDS];
-    int dest_nfields;
-    int count = 0;
-    int f;
+    record_callback_t cb;
+    int count;
 
     if (!dbf_is_open(db)) {
         prog_error(ERR_NO_DATABASE, "No database in use");
@@ -4104,190 +4065,101 @@ static void cmd_copy_to(dbf_t *db, const char *arg) {
     }
 
     p = parse_filename_raw(arg, filename, sizeof(filename));
-
     if (filename[0] == '\0') {
         printf("Syntax: COPY TO <filename> [FIELDS f1,f2,...] [scope] [DELIMITED [WITH <char>|BLANK]] [FOR cond]\n");
         return;
     }
 
-    p = skip_ws(p);
-
-    /* Parse optional FIELDS clause */
-    if (str_imatch(p, "FIELDS")) {
-        p = skip_ws(p + 6);
-        nfields = parse_field_list(db, p, field_indices, DBF_MAX_FIELDS, &p);
-        if (nfields < 0) return;
+    memset(&k, 0, sizeof k);
+    k.quote_char = '"';
+    clause_init(&c);
+    c.scope.type = SCOPE_ALL_DEFAULT;
+    for (;;) {
         p = skip_ws(p);
-    }
-
-    /* Parse scope */
-    scope = parse_scope(&p);
-
-    /* Check for DELIMITED keyword */
-    p = skip_ws(p);
-    if (str_imatch(p, "DELIMITED")) {
-        int blank_mode = 0;
-        char quote_char = '"';
-        p = skip_ws(p + 9);
-
-        if (str_imatch(p, "WITH")) {
-            p = skip_ws(p + 4);
-            if (str_imatch(p, "BLANK")) {
-                blank_mode = 1;
-                p = skip_ws(p + 5);
-            } else if (*p) {
-                quote_char = *p++;
-                p = skip_ws(p);
-            }
-        }
-
-        if (str_imatch(p, "FOR"))
-            cond_str = skip_ws(p + 3);
-
-        if (!has_extension(filename))
-            strcat(filename, ".TXT");
-
-        use_all_fields = (nfields == 0);
-
-        if (scope_bounds(db, &scope, &start, &end) < 0) {
-            prog_error(ERR_RECORD_RANGE, "Invalid scope");
-            return;
-        }
-
-        copy_to_delimited(db, filename, field_indices, nfields, use_all_fields,
-                          &scope, cond_str, quote_char, blank_mode);
-        return;
-    }
-
-    /* Check for SDF keyword */
-    if (str_imatch(p, "SDF") || (str_imatch(p, "TYPE") && str_imatch(skip_ws(p + 4), "SDF"))) {
-        if (str_imatch(p, "TYPE")) p = skip_ws(skip_ws(p + 4) + 3);
-        else p = skip_ws(p + 3);
-
-        if (str_imatch(p, "FIELDS")) {   /* the clauses come in either order (Clipper) */
-            p = skip_ws(p + 6);
-            nfields = parse_field_list(db, p, field_indices, DBF_MAX_FIELDS, &p);
+        if (!*p) break;
+        if (str_imatch(p, "FIELDS")) {
+            nfields = parse_field_list(db, skip_ws(p + 6), field_indices, DBF_MAX_FIELDS, &p);
             if (nfields < 0) return;
-            p = skip_ws(p);
+        } else if (str_imatch(p, "SDF")) {
+            kind = COPY_SDF;
+            p += 3;
+        } else if (str_imatch(p, "TYPE") && str_imatch(skip_ws(p + 4), "SDF")) {
+            kind = COPY_SDF;
+            p = skip_ws(p + 4) + 3;
+        } else if (str_imatch(p, "TYPE") && str_imatch(skip_ws(p + 4), "DELIMITED")) {
+            kind = COPY_DELIMITED;
+            p = skip_ws(p + 4) + 9;
+        } else if (str_imatch(p, "DELIMITED")) {
+            kind = COPY_DELIMITED;
+            p = skip_ws(p + 9);
+            if (str_imatch(p, "WITH")) {
+                p = skip_ws(p + 4);
+                if (str_imatch(p, "BLANK")) {
+                    k.blank_mode = 1;
+                    p += 5;
+                } else if (*p) {
+                    k.quote_char = *p++;
+                }
+            }
+        } else {
+            /* scope, FOR and WHILE, as every command takes them */
+            const char *at;
+            lexer_init_ext(&l, p, cmd_get_memvar_store());
+            if (parse_clauses(&l, &c) < 0) return;
+            at = l.current.type == TOK_EOF ? p + strlen(p) : lex_src(&l);
+            if (at == p) {
+                prog_error(ERR_SYNTAX, "Syntax error");
+                return;
+            }
+            p = at;
         }
-        if (str_imatch(p, "FOR"))
-            cond_str = skip_ws(p + 3);
+    }
+    k.nfields = nfields;
+    k.field_indices = field_indices;
 
+    if (kind != COPY_DBF) {
         if (!has_extension(filename))
             strcat(filename, ".TXT");
-
-        use_all_fields = (nfields == 0);
-
-        if (scope_bounds(db, &scope, &start, &end) < 0) {
-            prog_error(ERR_RECORD_RANGE, "Invalid scope");
+        if (!safety_ok(filename)) return;
+        k.fp = fopen(filename, "wb");
+        if (!k.fp) {
+            prog_error_fmt(ERR_CANNOT_CREATE, "Error creating %s", filename);
             return;
         }
-
-        copy_to_sdf(db, filename, field_indices, nfields, use_all_fields,
-                     &scope, cond_str);
-        return;
-    }
-
-    /* Parse FOR */
-    if (str_imatch(p, "FOR")) {
-        cond_str = skip_ws(p + 3);
-    }
-
-    use_all_fields = (nfields == 0);
-
-    /* Add .DBF extension if none provided */
-    if (!has_extension(filename))
-        strcat(filename, ".DBF");
-
-    /* Build dest field list */
-    if (use_all_fields) {
-        dest_nfields = db->field_count;
-        for (f = 0; f < dest_nfields; f++)
-            dest_fields[f] = db->fields[f];
+        cb = kind == COPY_SDF ? copy_sdf_cb : copy_delimited_cb;
     } else {
-        dest_nfields = nfields;
-        for (f = 0; f < nfields; f++)
-            dest_fields[f] = db->fields[field_indices[f]];
-    }
-
-    /* Recompute offsets for dest */
-    {
+        dbf_field_t dest_fields[DBF_MAX_FIELDS];
+        int dest_nfields = nfields ? nfields : db->field_count, f;
         uint16_t off = 0;
+
+        if (!has_extension(filename))
+            strcat(filename, ".DBF");
         for (f = 0; f < dest_nfields; f++) {
+            dest_fields[f] = db->fields[nfields ? field_indices[f] : f];
             dest_fields[f].offset = off;
             off += dest_fields[f].length;
         }
-    }
-
-    if (create_table_asked(filename, dest_fields, dest_nfields) < 0) {
-        return;
-    }
-
-    /* Create .DBT if destination has memo fields */
-    {
-        int mi;
-        for (mi = 0; mi < dest_nfields; mi++) {
-            if (dest_fields[mi].type == 'M') {
+        if (create_table_asked(filename, dest_fields, dest_nfields) < 0)
+            return;
+        for (f = 0; f < dest_nfields; f++) {
+            if (dest_fields[f].type == 'M') {   /* a .DBT for its memo fields */
                 dbf_memo_create(filename);
                 break;
             }
         }
-    }
-
-    dbf_init(&dest);
-    if (dbf_open(&dest, filename) < 0) {
-        prog_error_fmt(ERR_CANNOT_OPEN, "Error opening %s", filename);
-        return;
-    }
-
-    if (scope_bounds(db, &scope, &start, &end) < 0) {
-        prog_error(ERR_RECORD_RANGE, "Invalid scope");
-        dbf_close(&dest);
-        return;
-    }
-
-    for (i = rec_cursor_first(&rc, db, &scope); i; i = rec_cursor_next(&rc, db)) {
-        char raw[256];
-        dbf_read_record(db, i);
-        if (skip_deleted(db->record_buf) || !check_filter(db)) continue;
-
-        if (cond_str) {
-            value_t cond;
-            if (ast_eval_dynamic(cond_str, &expr_ctx, &cond) != 0) {
-                report_expr_error();
-                dbf_close(&dest);
-                return;
-            }
-            if (cond.type != VAL_LOGIC || !cond.logic) continue;
+        dbf_init(&dest);
+        if (dbf_open(&dest, filename) < 0) {
+            prog_error_fmt(ERR_CANNOT_OPEN, "Error opening %s", filename);
+            return;
         }
-
-        dbf_append_blank(&dest);
-
-        if (use_all_fields) {
-            for (f = 0; f < db->field_count; f++) {
-                if (db->fields[f].type == 'M')
-                    copy_memo_field(db, f, &dest, f);
-                else {
-                    dbf_get_field_raw(db, f, raw, sizeof(raw));
-                    dbf_set_field_raw(&dest, f, raw);
-                }
-            }
-        } else {
-            for (f = 0; f < nfields; f++) {
-                if (db->fields[field_indices[f]].type == 'M')
-                    copy_memo_field(db, field_indices[f], &dest, f);
-                else {
-                    dbf_get_field_raw(db, field_indices[f], raw, sizeof(raw));
-                    dbf_set_field_raw(&dest, f, raw);
-                }
-            }
-        }
-        dbf_flush_record(&dest);
-        count++;
+        k.dest = &dest;
+        cb = copy_table_cb;
     }
 
-    dbf_close(&dest);
-    if (talk_dbase()) talk_records(count, "copied");
+    count = process_records(db, &c, PROC_USE_FILTER | PROC_SKIP_DELETED_SET, cb, &k);
+    if (k.dest) dbf_close(k.dest);
+    if (k.fp) fclose(k.fp);
+    if (count >= 0 && talk_dbase()) talk_records(count, "copied");
 }
 
 /* ---- COPY STRUCTURE TO ---- */
@@ -4880,15 +4752,67 @@ static void cleanup_sort_chunks(char chunk_names[][64], int nchunks) {
     }
 }
 
+/* SORT's first pass: each record the walk takes, its key; a full buffer
+ * sorted and written out as a chunk */
+typedef struct {
+    sort_ctx_t *ctx;
+    sort_entry_t *entries;
+    int nentries, nchunks;
+    char (*chunk_names)[64];
+} sort_walk_t;
+
+static int sort_collect_cb(dbf_t *db, uint32_t recno, void *userdata) {
+    sort_walk_t *w = userdata;
+    FILE *tf;
+
+    w->entries[w->nentries].recno = recno;
+    sort_make_key(db, w->ctx, w->entries[w->nentries].key);
+    if (++w->nentries < MAX_SORT_ENTRIES) return REC_CONTINUE;
+
+    qsort_r(w->entries, w->nentries, sizeof(sort_entry_t), sort_compare_r, w->ctx);
+    if (!make_sort_chunk_name(w->chunk_names[w->nchunks], sizeof(w->chunk_names[w->nchunks]))
+        || !(tf = fopen(w->chunk_names[w->nchunks], "wb"))) {
+        prog_error(ERR_FILE_IO, "Error creating sort chunk");
+        return REC_ERROR;
+    }
+    fwrite(w->entries, sizeof(sort_entry_t), w->nentries, tf);
+    fclose(tf);
+    w->nchunks++;
+    w->nentries = 0;
+    if (w->nchunks >= MAX_SORT_CHUNKS) {
+        prog_error(ERR_FILE_IO, "Too many sort chunks");
+        return REC_ERROR;
+    }
+    return REC_CONTINUE;
+}
+
+/* One record of db, recno, appended to dest whole: memos, and the deletion
+ * mark (dBASE III's SORT keeps it) */
+static void sort_write_record(dbf_t *db, uint32_t recno, dbf_t *dest) {
+    char raw[256];
+    int f;
+    dbf_read_record(db, recno);
+    dbf_append_blank(dest);
+    for (f = 0; f < db->field_count; f++) {
+        if (db->fields[f].type == 'M')
+            copy_memo_field(db, f, dest, f);
+        else {
+            dbf_get_field_raw(db, f, raw, sizeof(raw));
+            dbf_set_field_raw(dest, f, raw);
+        }
+    }
+    dest->record_buf[0] = db->record_buf[0] == '*' ? '*' : ' ';
+    dest->record_dirty = 1;
+    dbf_flush_record(dest);
+}
+
 static void cmd_sort(dbf_t *db, const char *arg) {
     char filename[64];
     char field_name[DBF_MAX_FIELD_NAME];
     const char *p;
     int field_idx;
     int nentries = 0;
-    scope_t scope;
-    const char *cond_str = NULL;
-    uint32_t start, end, i;
+    uint32_t i;
     dbf_t dest;
     int count = 0;
     int f;
@@ -4897,6 +4821,11 @@ static void cmd_sort(dbf_t *db, const char *arg) {
     int nchunks = 0;
     char chunk_names[MAX_SORT_CHUNKS][64];
     int chunk_overflow = 0;
+    sort_walk_t sw;
+    clause_t c;
+    lexer_t l;
+    uint32_t at_rec;
+    int at_eof;
 
     if (!dbf_is_open(db)) {
         prog_error(ERR_NO_DATABASE, "No database in use");
@@ -4959,16 +4888,14 @@ static void cmd_sort(dbf_t *db, const char *arg) {
         p = skip_ws(p + 1);
     }
 
-    /* Parse scope */
-    scope = parse_scope(&p);
-
-    /* Parse FOR */
-    if (str_imatch(p, "FOR")) {
-        cond_str = skip_ws(p + 3);
-    }
-
-    if (scope_bounds(db, &scope, &start, &end) < 0) {
-        prog_error(ERR_RECORD_RANGE, "Invalid scope");
+    /* scope, FOR and WHILE, as every command takes them (only a scope
+     * and then FOR were taken; WHILE was not, and sorted every record) */
+    clause_init(&c);
+    c.scope.type = SCOPE_ALL_DEFAULT;
+    lexer_init_ext(&l, p, cmd_get_memvar_store());
+    if (parse_clauses(&l, &c) < 0) return;
+    if (l.current.type != TOK_EOF) {
+        prog_error(ERR_SYNTAX, "Syntax error");
         return;
     }
 
@@ -4979,52 +4906,23 @@ static void cmd_sort(dbf_t *db, const char *arg) {
     }
 
     /* Phase 1: Create sorted chunks */
-    for (i = start; i <= end; i++) {
-        char raw[256];
-        dbf_read_record(db, i);
-        if (skip_deleted(db->record_buf) || !check_filter(db)) continue;
-
-        if (cond_str) {
-            value_t cond;
-            if (ast_eval_dynamic(cond_str, &expr_ctx, &cond) != 0) {
-                report_expr_error();
-                free(sort_entries);
-                cleanup_sort_chunks(chunk_names, nchunks);
-                return;
-            }
-            if (cond.type != VAL_LOGIC || !cond.logic) continue;
-        }
-
-        sort_entries[nentries].recno = i;
-        sort_make_key(db, &ctx, sort_entries[nentries].key);
-        nentries++;
-
-        if (nentries == MAX_SORT_ENTRIES) {
-            /* Sort and write chunk */
-            qsort_r(sort_entries, nentries, sizeof(sort_entry_t), sort_compare_r, &ctx);
-            if (!make_sort_chunk_name(chunk_names[nchunks], sizeof(chunk_names[nchunks]))) {
-                prog_error(ERR_FILE_IO, "Error creating sort chunk");
-                chunk_overflow = 1;
-                break;
-            }
-            FILE *tf = fopen(chunk_names[nchunks], "wb");
-            if (tf) {
-                fwrite(sort_entries, sizeof(sort_entry_t), nentries, tf);
-                fclose(tf);
-                nchunks++;
-                nentries = 0;
-                if (nchunks >= MAX_SORT_CHUNKS) {
-                    prog_error(ERR_FILE_IO, "Too many sort chunks");
-                    chunk_overflow = 1;
-                    break;
-                }
-            } else {
-                prog_error(ERR_FILE_IO, "Error creating sort chunk");
-                chunk_overflow = 1;
-                break;
-            }
-        }
+    sw.ctx = &ctx;
+    sw.entries = sort_entries;
+    sw.nentries = 0;
+    sw.nchunks = 0;
+    sw.chunk_names = chunk_names;
+    chunk_overflow = process_records(db, &c, PROC_USE_FILTER | PROC_SKIP_DELETED_SET, sort_collect_cb, &sw) < 0;
+    nentries = sw.nentries;
+    nchunks = sw.nchunks;
+    /* where the walk left the pointer, it stays: a record further on
+     * after NEXT n (dBASE III) */
+    if (walk_end == WALK_LIMIT && !expr_ctx.eof_flag) {
+        if (db->current_record >= db->record_count) expr_ctx.eof_flag = 1;
+        else at_rec = db->current_record + 1;
+    } else {
+        at_rec = db->current_record;
     }
+    at_eof = expr_ctx.eof_flag;
     if (chunk_overflow) {
         free(sort_entries);
         cleanup_sort_chunks(chunk_names, nchunks);
@@ -5095,18 +4993,7 @@ static void cmd_sort(dbf_t *db, const char *arg) {
     if (nchunks == 0) {
         /* In-memory sort result */
         for (i = 0; i < (uint32_t)nentries; i++) {
-            char raw[256];
-            dbf_read_record(db, sort_entries[i].recno);
-            dbf_append_blank(&dest);
-            for (f = 0; f < db->field_count; f++) {
-                if (db->fields[f].type == 'M')
-                    copy_memo_field(db, f, &dest, f);
-                else {
-                    dbf_get_field_raw(db, f, raw, sizeof(raw));
-                    dbf_set_field_raw(&dest, f, raw);
-                }
-            }
-            dbf_flush_record(&dest);
+            sort_write_record(db, sort_entries[i].recno, &dest);
             count++;
         }
     } else {
@@ -5137,19 +5024,7 @@ static void cmd_sort(dbf_t *db, const char *arg) {
             }
 
             if (best != -1) {
-                /* Write best record to dest */
-                char raw[256];
-                dbf_read_record(db, current[best].recno);
-                dbf_append_blank(&dest);
-                for (f = 0; f < db->field_count; f++) {
-                    if (db->fields[f].type == 'M')
-                        copy_memo_field(db, f, &dest, f);
-                    else {
-                        dbf_get_field_raw(db, f, raw, sizeof(raw));
-                        dbf_set_field_raw(&dest, f, raw);
-                    }
-                }
-                dbf_flush_record(&dest);
+                sort_write_record(db, current[best].recno, &dest);
                 count++;
 
                 /* Read next from that chunk */
@@ -5167,6 +5042,12 @@ static void cmd_sort(dbf_t *db, const char *arg) {
 
     dbf_close(&dest);
     free(sort_entries);
+    if (at_eof) {
+        dbf_move_eof(db);
+        expr_ctx.eof_flag = 1;
+    } else if (at_rec) {
+        dbf_read_record(db, at_rec);
+    }
     if (talk_dbase()) talk_progress(count, "Sorted", "sorted");
 }
 
@@ -5690,6 +5571,7 @@ void cmd_close_all(void) {
         close_all_indexes(wa);
         wa->alias[0] = '\0';
         wa->locate_cond[0] = '\0';
+        wa->locate_while[0] = '\0';
         wa->locate_last_rec = 0;
         clear_filter(wa);
         wa->relation_expr[0] = '\0';

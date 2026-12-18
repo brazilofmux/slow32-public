@@ -13,9 +13,13 @@ typedef struct {
     index_t *idx;
     uint32_t cur, end, remaining;
     int limited;
+    int to_eof;    /* the scope runs to the end of the file (ALL, REST) */
 } rec_cursor_t;
 uint32_t rec_cursor_first(rec_cursor_t *rc, dbf_t *db, const scope_t *s);
 uint32_t rec_cursor_next(rec_cursor_t *rc, dbf_t *db);
+/* The walk has run out of records: to the end of the file if its scope
+ * goes there, as FoxPro's SCAN leaves the pointer (EOF() true) */
+void rec_cursor_done(rec_cursor_t *rc, dbf_t *db);
 #include "set.h"
 #include "index.h"
 
@@ -31,6 +35,7 @@ void clause_init(clause_t *c);
 int  parse_clauses(struct lexer *l, clause_t *c);
 int  scope_bounds(dbf_t *db, const scope_t *s, uint32_t *start, uint32_t *end);
 void clause_compile(clause_t *c, memvar_store_t *store);
+void clause_default_scope(clause_t *c);   /* REST with WHILE, ALL with FOR, else the command's */
 void clause_free_ast(clause_t *c);
 
 /* Access to shared state (for program.c, screen.c) */

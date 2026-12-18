@@ -1079,11 +1079,11 @@ static int fn_iif(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         ctx->error = "IIF requires (cond, true_val, false_val)";
         return -1;
     }
-    /* Evaluate condition: numeric non-zero or logical true */
-    int cond = 0;
-    if (args[0].type == VAL_LOGIC) cond = args[0].logic;
-    else if (args[0].type == VAL_NUM) cond = (args[0].num != 0.0);
-    *result = cond ? args[1] : args[2];
+    if (args[0].type != VAL_LOGIC) {   /* dBASE III and Clipper both refuse it */
+        ctx->error = "Not a Logical expression";
+        return -1;
+    }
+    *result = args[0].logic ? args[1] : args[2];
     return 0;
 }
 

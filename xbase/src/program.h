@@ -10,9 +10,7 @@ struct lexer;
 
 #define MAX_LINE_LEN      256
 #define MAX_CALL_DEPTH     32
-#define MAX_LOOP_DEPTH     16
 #define MAX_IF_DEPTH       32
-#define MAX_SEQUENCE_DEPTH  8
 
 /* A loaded program */
 typedef struct {
@@ -60,6 +58,7 @@ typedef struct {
     int case_active;
     int case_done;
     int case_skip;
+    int case_depth;
     int loop_depth;
     /* STATICs bound in this call: written back to their storage on return */
     int nstatics;
@@ -69,22 +68,35 @@ typedef struct {
     int decl_line;
 } call_frame_t;
 
+/* FOR var = start TO end [STEP step] ... NEXT, the interpreter's and a
+ * compiled program's alike.  TO and STEP are evaluated again on every
+ * pass -- "all expressions in the FOR statement are reevaluated for each
+ * iteration of the loop" (Clipper 5.2) -- so their text is kept. */
+typedef struct {
+    char var[MEMVAR_NAMELEN];
+    char end_text[256];
+    char step_text[256];   /* "" for STEP 1 */
+} for_state_t;
+/* The counter set to start: 1 to run the body, 0 to skip the loop, -1
+ * on an error (told) */
+int for_begin(for_state_t *f, const char *arg);
+/* The counter stepped: 1 to run the body again, 0 when done */
+int for_step(for_state_t *f);
+
 /* Loop stack entry (DO WHILE / ENDDO / FOR / NEXT / SCAN / ENDSCAN) */
 typedef struct {
     int start_line;
     int type;               /* 0 = DO WHILE, 1 = FOR, 2 = SCAN */
     char condition[256];    /* DO WHILE condition string */
     struct ast_node *condition_ast;
-    /* FOR loop fields */
-    char varname[MEMVAR_NAMELEN];
-    double end_val;
-    double step_val;
+    for_state_t forst;      /* FOR */
     /* SCAN loop fields */
     clause_t scan_clause;
     uint32_t scan_current;    /* the record the walk is on; 0 past its end */
     rec_cursor_t scan_rc;     /* the walk: the controlling index's order */
-    /* IF nesting depth at loop entry (for LOOP/EXIT unwinding) */
+    /* IF and DO CASE nesting at loop entry (for LOOP/EXIT unwinding) */
     int if_depth_at_entry;
+    int case_depth_at_entry;
 } loop_entry_t;
 
 /* Program execution state */
@@ -93,7 +105,7 @@ typedef struct {
     int pc;
     call_frame_t call_stack[MAX_CALL_DEPTH];
     int call_depth;
-    loop_entry_t loop_stack[MAX_LOOP_DEPTH];
+    loop_entry_t **loop_stack;   /* grows (loop_room, program.c) */
     int loop_depth;
     int running;
 } prog_state_t;
@@ -192,6 +204,8 @@ int prog_error_retry(void);   /* running a program, interpreted or compiled */
 #define ERR_UNRECOGNIZED   17
 #define ERR_TOO_MANY_VARS  18
 #define ERR_DIV_ZERO       21
+#define ERR_NOT_LOGICAL    37   /* Clipper's BASE/1066, "conditional" */
+#define ERR_MISMATCHED_DO  96
 #define ERR_OUT_OF_MEMORY  22
 #define ERR_STACK_OVERFLOW 24
 #define ERR_NO_DATABASE    36

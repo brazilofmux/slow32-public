@@ -12,6 +12,7 @@ typedef struct {
     dbf_t db;
     char alias[DBF_MAX_FIELD_NAME];
     char locate_cond[256];
+    char locate_while[256];         /* LOCATE's WHILE, which CONTINUE keeps (dBASE III) */
     uint32_t locate_last_rec;
     char filter_cond[256];
     struct ast_node *filter_ast;

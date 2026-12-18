@@ -1721,9 +1721,11 @@ int ast_eval(ast_node_t *node, expr_ctx_t *ctx, value_t *result) {
             value_t cond;
             int truth;
             if (ast_eval(node->call.args[0], ctx, &cond) != 0) return -1;
-            if (cond.type == VAL_LOGIC) truth = cond.logic;
-            else if (cond.type == VAL_NUM) truth = cond.num != 0.0;
-            else truth = 0;
+            if (cond.type != VAL_LOGIC) {   /* a number was true unless 0, anything else false */
+                ctx->error = "Not a Logical expression";
+                return -1;
+            }
+            truth = cond.logic;
             return ast_eval(node->call.args[truth ? 1 : 2], ctx, result);
         }
         if (node->call.nargs > MAX_FUNC_ARGS) {

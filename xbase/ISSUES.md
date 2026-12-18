@@ -1265,3 +1265,61 @@ Held against dBASE III PLUS 1.1:
 
 Tests: test_expr_values (EXPR5.PRG, the same bytes as dBASE III
 prints); xbc/tests numops.
+
+### Control: the manual's chapter 6 — RESOLVED 2026-12-17
+
+Held against dBASE III PLUS 1.1 (FOR and SCAN, which it has not, against
+FoxPro 2.6 for Windows, and the guide's Clipper 5.2):
+
+- A DO CASE inside another hung the interpreter: the inner ENDCASE closed
+  both, and the outer's next CASE said "CASE without DO CASE." and did not
+  move on.  DO CASE has a depth now, kept across calls, LOOP, EXIT and
+  BREAK; a stray CASE is an error that steps on.
+- A WHILE scope was from the top of the file (ALL), not the current
+  record, unless a scope was given: COUNT WHILE counted, and REPLACE WHILE
+  replaced, the records before the pointer.  WHILE was asked only of the
+  records FOR took, so a walk ran on past the record WHILE stops at.  Both
+  as dBASE III: REST, and WHILE asked of every record in view.
+- NEXT n counted the records FOR took and left the pointer one past the
+  last (COUNT NEXT 2 FOR .F. walked the whole file); it counts the records
+  it comes to and stays on the last, SORT excepted (dBASE III leaves it
+  one further on).
+- NEXT and RECORD took only a number (LIST NEXT k listed k beside every
+  record), and a scope after LIST's list was part of its last expression
+  (LIST n NEXT 2 listed every record).
+- COPY TO took FOR only straight after a scope and WHILE never (COPY TO x
+  WHILE n < 4 FOR n > 2 copied every record); SORT took no WHILE.  COPY TO
+  walks with the other commands now (three loops became one), and both
+  take their clauses in any order.
+- COPY TO and SORT dropped a deleted record's mark; LIST and DISPLAY did
+  not show it.  dBASE III and the Clipper guide keep and show it (*).
+- LOCATE that WHILE or NEXT ended went to the end of the file; it stays
+  where the scope ended.  CONTINUE keeps LOCATE's WHILE under the
+  interpreter (dBASE III), not compiled (Clipper's guide).
+- A condition that is not logical -- IF 1, CASE "x", DO WHILE n, IIF(1,
+  ...) -- was false (a number in IIF() true unless 0) without a word.  It
+  is dBASE III's error 37 under the interpreter and BASE/1066 compiled;
+  after it, as dBASE III goes on: past an ON ERROR routine the line has
+  done nothing, on Ignore IF and DO CASE are left whole, and a DO WHILE's
+  lines run once before its ENDDO is error 96.  An error in the condition
+  itself goes the same way (it ran the IF's lines with the IF uncounted).
+  A stray ENDDO, or one closing a FOR or SCAN, is error 96.
+- Loops nested 16 deep in all, through calls, and BEGIN SEQUENCE 8, were
+  the most the interpreter took; the ninth sequence's error went to the
+  eighth as a BREAK, silently.  Both grow.  A BREAK leaves the IFs and DO
+  CASEs it jumps out of (one stayed counted each time).
+- FOR evaluated TO and STEP once; Clipper's guide: on every pass.  The
+  counter is a variable as an assignment makes one (ten columns under the
+  interpreter, as FoxPro shows it) and takes a step's decimals.  FOR
+  filled its loop entry before a function in its expressions could run
+  loops of its own in the same entry.
+- SCAN that ran out of records left the pointer on the last; it is past
+  the end, EOF() true (FoxPro).
+- LIST and DISPLAY of an empty table were the error "No records": dBASE
+  III shows an empty line, and Clipper nothing.
+
+Not done: ELSEIF under the interpreter (dBASE III has none), and ON ERROR
+with a command other than DO (chapter 15).
+
+Tests: test_control (CONTROL6.PRG, CTLPROC.PRG: the dBASE III parts print
+its bytes); xbc/tests scopes, ifnum.

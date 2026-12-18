@@ -15,7 +15,7 @@ Database TEST.DBF created with 1 field(s).
 . . 
 Record#  NAME
       1  Alice     
-      2  Bob       
+      2 *Bob       
       3  Charlie   
 . 
       3 records 

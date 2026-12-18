@@ -34,6 +34,7 @@ static struct {
     int in_handler;         /* 1 = currently inside error handler */
     int block_ran;          /* the handler ran at the point of failure: not again at statement level */
     int retry;              /* set by RETRY command inside handler */
+    int ignored;            /* Ignore was answered (cond_failed) */
 } error_state;
 
 /* Clipper's error system: the block ERRORBLOCK() posted, and the value a
@@ -142,6 +143,7 @@ static void clipper_error_class(int code, const char *msg, int *gen, const char 
         return;
     }
     if (strstr(msg, "ivision by zero")) { *gen = 5; *desc = "Zero divisor"; str_copy(op, "/", opsz); *sub = 1340; return; }
+    if (code == ERR_NOT_LOGICAL) { *gen = 1; *desc = "Argument error"; str_copy(op, "conditional", opsz); *sub = 1066; return; }
     {   /* "UPPER requires (string)": a function's argument complaint is
          * Clipper's argument error, the function its operation */
         const char *r = strstr(msg, " requires ");
@@ -367,12 +369,38 @@ static int if_done[MAX_IF_DEPTH]; /* branch already taken at this depth */
 static int case_active;         /* inside DO CASE block */
 static int case_done;           /* a CASE branch has been taken */
 static int case_skip;           /* skipping until matching CASE/OTHERWISE/ENDCASE */
+static int case_depth;          /* DO CASEs open, nested */
+
+/* DO CASE's state, at depth d: an inner DO CASE runs only in a branch the
+ * outer one took, so when it ends the outer is again active, done (no
+ * other CASE of it runs) and not skipping.  (There was one level: the
+ * inner ENDCASE closed both, and the outer's next CASE said "CASE without
+ * DO CASE." and did not move on, forever.) */
+static void case_unwind(int d) {
+    case_depth = d;
+    case_active = d > 0;
+    case_done = d > 0;
+    case_skip = 0;
+}
+
+static void case_reset(void) {
+    case_unwind(0);
+}
+
+/* ENDCASE */
+static void case_end(void) {
+    case_unwind(case_depth > 0 ? case_depth - 1 : 0);
+}
+
+static void case_try(const char *cond);
+enum { COND_ON, COND_SKIP, COND_MOVED };   /* cond_failed's answers */
+static int cond_failed(const value_t *v);
 
 /* ---- Suspended state for SUSPEND/RESUME ---- */
 static struct {
     int if_skip, if_depth;
     int if_done[MAX_IF_DEPTH];
-    int case_active, case_done, case_skip;
+    int case_active, case_done, case_skip, case_depth;
     int valid;  /* 1 = suspended state exists */
 } suspended;
 
@@ -381,11 +409,43 @@ typedef struct {
     int pc;
     int call_depth;
     int loop_depth;
+    int if_depth, case_depth;   /* IFs and DO CASEs a BREAK leaves */
     program_t *prog;
 } sequence_frame_t;
 
-static sequence_frame_t seq_stack[MAX_SEQUENCE_DEPTH];
-static int seq_depth;
+static sequence_frame_t *seq_stack;   /* grows: BEGIN SEQUENCE nests through calls */
+static int seq_depth, seq_cap;
+
+/* Room for loop entry n (0-based) on the loop stack, which grows as loops
+ * nest through calls (16 in all were allowed: three FORs in a procedure
+ * DOne seven deep were too many).  Each entry is its own allocation and
+ * stays where it is: SCAN holds its entry while FOR runs functions that
+ * start loops of their own.  0 when out of memory (told). */
+static int loop_room(int n) {
+    static int cap;
+    if (n < cap) return 1;
+    {
+        int ncap = cap ? cap * 2 : 16, i;
+        loop_entry_t **p;
+        while (ncap <= n) ncap *= 2;
+        p = realloc(state.loop_stack, (size_t)ncap * sizeof *p);
+        if (!p) {
+            prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory");
+            return 0;
+        }
+        state.loop_stack = p;
+        for (i = cap; i < ncap; i++) {
+            p[i] = calloc(1, sizeof **p);
+            if (!p[i]) {
+                cap = i;
+                prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory");
+                return n < cap;
+            }
+        }
+        cap = ncap;
+    }
+    return 1;
+}
 static int seq_unwind(void);
 static int break_to_caller(void);
 static void pop_frame(void);
@@ -408,6 +468,7 @@ typedef struct {
     int saved_case_active;
     int saved_case_done;
     int saved_case_skip;
+    int saved_case_depth;
     int saved_udf_active;
     int saved_udf_depth;
     value_t saved_udf_return;
@@ -430,20 +491,21 @@ static void udf_restore_state(const udf_saved_state_t *sv) {
     case_active = sv->saved_case_active;
     case_done = sv->saved_case_done;
     case_skip = sv->saved_case_skip;
+    case_depth = sv->saved_case_depth;
     udf_active = sv->saved_udf_active;
     udf_depth = sv->saved_udf_depth;
     udf_return_val = sv->saved_udf_return;
 }
 
 void prog_init(void) {
+    loop_entry_t **loops = state.loop_stack;   /* loop_room's, kept */
     memset(&state, 0, sizeof(state));
+    state.loop_stack = loops;
     memset(&error_state, 0, sizeof(error_state));
     memset(&suspended, 0, sizeof(suspended));
     if_skip = 0;
     if_depth = 0;
-    case_active = 0;
-    case_done = 0;
-    case_skip = 0;
+    case_reset();
     sync_call_active = 0;
     sync_call_depth = 0;
     func_set_udf_callback(prog_udf_call);
@@ -461,6 +523,7 @@ int expr_error_code(const char *msg) {
     if (!msg) return ERR_SYNTAX;
     if (strstr(msg, "ivision by zero")) return ERR_DIV_ZERO;
     if (strstr(msg, "ype mismatch")) return ERR_TYPE_MISMATCH;
+    if (strcmp(msg, "Not a Logical expression") == 0) return ERR_NOT_LOGICAL;
     return ERR_SYNTAX;
 }
 
@@ -860,7 +923,7 @@ static void prog_error_ask(const char *message) {
             return;
         }
         /* the word on the question's line; what follows starts the next */
-        if (c == 'I' || c == 'i') { printf("Ignore"); return; }
+        if (c == 'I' || c == 'i') { printf("Ignore"); error_state.ignored = 1; return; }
         if (c == 'S' || c == 's') { printf("Suspend"); prog_suspend(); return; }
     }
 }
@@ -1062,6 +1125,7 @@ void prog_suspend(void) {
     suspended.case_active = case_active;
     suspended.case_done = case_done;
     suspended.case_skip = case_skip;
+    suspended.case_depth = case_depth;
     suspended.valid = 1;
 
     /* Pause execution — prog_run() exits when running == 0 */
@@ -1081,6 +1145,7 @@ void prog_resume(void) {
     case_active = suspended.case_active;
     case_done = suspended.case_done;
     case_skip = suspended.case_skip;
+    case_depth = suspended.case_depth;
     suspended.valid = 0;
 
     /* Continue execution */
@@ -1386,6 +1451,7 @@ static int prog_udf_call(const char *name, value_t *args, int nargs, value_t *re
     sv->saved_case_active = case_active;
     sv->saved_case_done = case_done;
     sv->saved_case_skip = case_skip;
+    sv->saved_case_depth = case_depth;
     sv->saved_udf_active = udf_active;
     sv->saved_udf_depth = udf_depth;
     sv->saved_udf_return = udf_return_val;
@@ -1415,9 +1481,7 @@ static int prog_udf_call(const char *name, value_t *args, int nargs, value_t *re
     udf_active = 1;
     if_skip = 0;
     if_depth = 0;
-    case_active = 0;
-    case_done = 0;
-    case_skip = 0;
+    case_reset();
 
     /* Push frame for the function (uses existing call stack in-place) */
     if (push_frame(target_prog, func_line + 1) < 0)
@@ -1809,13 +1873,22 @@ static int scan_sequence_end(program_t *prog, int from, int kind) {
 }
 
 void prog_begin_sequence(void) {
-    if (seq_depth >= MAX_SEQUENCE_DEPTH) {
-        prog_error(ERR_STACK_OVERFLOW, "SEQUENCE nesting overflow");
-        return;
+    if (seq_depth >= seq_cap) {   /* it grows (8 were allowed; the ninth's
+                                     * error went to the eighth as a BREAK) */
+        int ncap = seq_cap ? seq_cap * 2 : 8;
+        sequence_frame_t *p = realloc(seq_stack, (size_t)ncap * sizeof *p);
+        if (!p) {
+            prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory");
+            return;
+        }
+        seq_stack = p;
+        seq_cap = ncap;
     }
     seq_stack[seq_depth].pc = state.pc;
     seq_stack[seq_depth].call_depth = state.call_depth;
     seq_stack[seq_depth].loop_depth = state.loop_depth;
+    seq_stack[seq_depth].if_depth = if_depth;
+    seq_stack[seq_depth].case_depth = case_depth;
     seq_stack[seq_depth].prog = state.current_prog;
     seq_depth++;
     state.pc++;
@@ -1849,6 +1922,11 @@ static int seq_unwind(void) {
     while (state.call_depth > f->call_depth)
         state.call_depth--;
     state.loop_depth = f->loop_depth;
+    /* and the IFs and DO CASEs it began in (a BREAK from inside an IF
+     * left one counted each time) */
+    if_depth = f->if_depth;
+    if_skip = 0;
+    case_unwind(f->case_depth);
     state.current_prog = f->prog;
     cmd_get_memvar_store()->current_depth = state.call_depth;
     cmd_get_memvar_store()->live_max = state.call_depth;
@@ -1980,14 +2058,13 @@ static int push_frame(program_t *new_prog, int start_line) {
     frame->case_active = case_active;
     frame->case_done = case_done;
     frame->case_skip = case_skip;
+    frame->case_depth = case_depth;
     frame->loop_depth = state.loop_depth;
 
     if_skip = 0;
     if_depth = 0;
     memset(if_done, 0, sizeof(if_done));
-    case_active = 0;
-    case_done = 0;
-    case_skip = 0;
+    case_reset();
     /* Do not reset loop_depth — callee loops push on top of the caller's slots */
 
     state.call_depth++;
@@ -2076,6 +2153,7 @@ static void pop_frame(void) {
     case_active = frame->case_active;
     case_done = frame->case_done;
     case_skip = frame->case_skip;
+    case_depth = frame->case_depth;
     state.loop_depth = frame->loop_depth;
 
     if (frame->caller_prog) {
@@ -2294,20 +2372,10 @@ static void prog_run(void) {
                 state.pc++;
                 continue;
             } else if (lk == LK_CASE) {
-                if (!case_done) {
-                    /* Evaluate this CASE condition */
-                    char *cond = skip_ws(p + 4);
-                    value_t val;
-                    expr_ctx_t *ctx = cmd_get_expr_ctx();
-                    if (ast_eval_dynamic(cond, ctx, &val) == 0 &&
-                        val.type == VAL_LOGIC && val.logic) {
-                        case_skip = 0;
-                        case_done = 1;
-                        state.pc++;
-                        continue;
-                    }
-                }
-                state.pc++;
+                if (!case_done)
+                    case_try(skip_ws(p + 4));   /* an error in it was passed over as .F. */
+                else
+                    state.pc++;
                 continue;
             } else if (lk == LK_OTHERWISE) {
                 if (!case_done) {
@@ -2317,9 +2385,7 @@ static void prog_run(void) {
                 state.pc++;
                 continue;
             } else if (lk == LK_ENDCASE) {
-                case_skip = 0;
-                case_active = 0;
-                case_done = 0;
+                case_end();
                 state.pc++;
                 continue;
             }
@@ -2398,6 +2464,7 @@ void prog_do(const char *arg) {
         expr_ctx_t *ctx = cmd_get_expr_ctx();
         const char *ast_err;
         ast_node_t *cond_ast;
+        int failed;
 
         if (!state.running) {
             printf("DO WHILE not allowed in interactive mode.\n");
@@ -2416,35 +2483,41 @@ void prog_do(const char *arg) {
             cond_ast = ast_compile(cond, cmd_get_memvar_store(), &ast_err);
 
         /* Evaluate condition (use AST if available) */
-        if (cond_ast) {
-            if (ast_eval(cond_ast, ctx, &val) != 0) {
-                if (ctx->error) prog_error(expr_error_code(ctx->error), ctx->error);
-                ast_free(cond_ast);
+        failed = (cond_ast ? ast_eval(cond_ast, ctx, &val) : ast_eval_dynamic(cond, ctx, &val)) != 0;
+        if (failed || val.type != VAL_LOGIC) {
+            /* dBASE III: the DO WHILE has done nothing, its lines run
+             * once, and its ENDDO is error 96 (a loop of type 3 says so) */
+            int how = cond_failed(failed ? NULL : &val);
+            ast_free(cond_ast);
+            if (how == COND_MOVED) {
                 state.pc++;
                 return;
             }
-        } else {
-            if (ast_eval_dynamic(cond, ctx, &val) != 0) {
-                if (ctx->error) prog_error(expr_error_code(ctx->error), ctx->error);
-                state.pc++;
-                return;
-            }
+            if (!loop_room(state.loop_depth)) return;
+            (*state.loop_stack[state.loop_depth]).start_line = state.pc;
+            (*state.loop_stack[state.loop_depth]).type = 3;
+            (*state.loop_stack[state.loop_depth]).condition[0] = '\0';
+            (*state.loop_stack[state.loop_depth]).condition_ast = NULL;
+            (*state.loop_stack[state.loop_depth]).if_depth_at_entry = if_depth;
+            (*state.loop_stack[state.loop_depth]).case_depth_at_entry = case_depth;
+            state.loop_depth++;
+            state.pc++;
+            return;
         }
 
         if (val.type == VAL_LOGIC && val.logic) {
             /* Push loop entry */
-            if (state.loop_depth >= MAX_LOOP_DEPTH) {
-                printf("Loop nesting too deep.\n");
+            if (!loop_room(state.loop_depth)) {
                 ast_free(cond_ast);
-                state.pc++;
                 return;
             }
-            state.loop_stack[state.loop_depth].start_line = state.pc;
-            state.loop_stack[state.loop_depth].type = 0; /* DO WHILE */
-            str_copy(state.loop_stack[state.loop_depth].condition, cond,
-                     sizeof(state.loop_stack[state.loop_depth].condition));
-            state.loop_stack[state.loop_depth].condition_ast = cond_ast;
-            state.loop_stack[state.loop_depth].if_depth_at_entry = if_depth;
+            (*state.loop_stack[state.loop_depth]).start_line = state.pc;
+            (*state.loop_stack[state.loop_depth]).type = 0; /* DO WHILE */
+            str_copy((*state.loop_stack[state.loop_depth]).condition, cond,
+                     sizeof((*state.loop_stack[state.loop_depth]).condition));
+            (*state.loop_stack[state.loop_depth]).condition_ast = cond_ast;
+            (*state.loop_stack[state.loop_depth]).if_depth_at_entry = if_depth;
+            (*state.loop_stack[state.loop_depth]).case_depth_at_entry = case_depth;
             state.loop_depth++;
             state.pc++;
         } else {
@@ -2556,9 +2629,7 @@ void prog_do(const char *arg) {
                     state.loop_depth = 0;
                     if_skip = 0;
                     if_depth = 0;
-                    case_active = 0;
-                    case_done = 0;
-                    case_skip = 0;
+                    case_reset();
                     if (with_argc > 0) {
                         if (push_frame(in_prog, proc_line + 1) == 0) {
                             call_frame_t *frame = &state.call_stack[state.call_depth - 1];
@@ -2620,9 +2691,7 @@ void prog_do(const char *arg) {
                 state.loop_depth = 0;
                 if_skip = 0;
                 if_depth = 0;
-                case_active = 0;
-                case_done = 0;
-                case_skip = 0;
+                case_reset();
                 if (with_argc > 0) {
                     if (push_frame(procedure_file, proc_line + 1) == 0) {
                         call_frame_t *frame = &state.call_stack[state.call_depth - 1];
@@ -2662,9 +2731,7 @@ void prog_do(const char *arg) {
             state.loop_depth = 0;
             if_skip = 0;
             if_depth = 0;
-            case_active = 0;
-            case_done = 0;
-            case_skip = 0;
+            case_reset();
             if (with_argc > 0) {
                 /* Push a frame at depth 0 for the interactive DO */
                 if (push_frame(prog, 0) == 0) {
@@ -2708,19 +2775,76 @@ void prog_call_sync(const char *procname) {
 }
 
 /* ---- IF ---- */
+/* A condition that failed in IF, CASE or DO WHILE -- a value that is not
+ * logical (dBASE III's error 37, Clipper's BASE/1066; it was taken as .F.
+ * without a word), or its expression's error -- told, and then as dBASE
+ * III goes on: COND_ON when the program goes on past it (an ON ERROR
+ * routine took it: the line has done nothing, and the lines after it
+ * run), COND_SKIP when Ignore was answered (IF and DO CASE are left
+ * whole), COND_MOVED when the error moved the program (Cancel, RETRY,
+ * a sequence's RECOVER): the caller steps on, as after any error. */
+static int cond_failed(const value_t *v) {
+    expr_ctx_t *ctx = cmd_get_expr_ctx();
+    int pc0 = state.pc;
+    error_state.ignored = 0;
+    if (v) prog_error(ERR_NOT_LOGICAL, "Not a Logical expression");
+    else if (ctx->error) prog_error(expr_error_code(ctx->error), ctx->error);
+    if (!state.running || state.pc != pc0 || break_pending) return COND_MOVED;
+    return error_state.ignored ? COND_SKIP : COND_ON;
+}
+
+/* A CASE line's condition, the DO CASE not yet decided: true takes its
+ * lines, false goes on looking; one that fails (cond_failed) takes them
+ * when the program goes on past it, and leaves the DO CASE on Ignore */
+static void case_try(const char *cond) {
+    value_t val;
+    int failed = ast_eval_dynamic(cond, cmd_get_expr_ctx(), &val) != 0;
+    if (failed || val.type != VAL_LOGIC) {
+        int how = cond_failed(failed ? NULL : &val);
+        if (how == COND_SKIP) {   /* to the ENDCASE, which closes it */
+            int target = scan_endcase(state.current_prog, state.pc);
+            case_skip = 1;
+            state.pc = target >= 0 ? target : state.pc + 1;
+            return;
+        }
+        if (how == COND_MOVED) {
+            state.pc++;
+            return;
+        }
+        val = val_logic(1);
+    }
+    if (val.logic) {
+        case_done = 1;
+        case_skip = 0;
+    } else {
+        case_skip = 1;
+    }
+    state.pc++;
+}
+
 void prog_if(const char *arg) {
     value_t val;
     expr_ctx_t *ctx = cmd_get_expr_ctx();
+    int failed;
 
     if (!state.running) {
         printf("IF not allowed in interactive mode.\n");
         return;
     }
 
-    if (ast_eval_dynamic(arg, ctx, &val) != 0) {
-        if (ctx->error) prog_error(expr_error_code(ctx->error), ctx->error);
-        state.pc++;
-        return;
+    failed = ast_eval_dynamic(arg, ctx, &val) != 0;
+    if (failed || val.type != VAL_LOGIC) {
+        int how = cond_failed(failed ? NULL : &val);
+        if (how == COND_SKIP) {   /* the whole IF */
+            int target = scan_if(state.current_prog, state.pc, 0);
+            state.pc = target >= 0 ? target + 1 : state.pc + 1;
+            return;
+        }
+        if (how == COND_MOVED) {
+            state.pc++;
+            return;
+        }
+        val = val_logic(1);   /* COND_ON: on into the IF's lines */
     }
 
     if_depth++;
@@ -2777,6 +2901,7 @@ void prog_do_case(void) {
         return;
     }
 
+    case_depth++;
     case_active = 1;
     case_done = 0;
     case_skip = 1; /* skip until first CASE */
@@ -2785,8 +2910,13 @@ void prog_do_case(void) {
 
 /* ---- CASE ---- */
 void prog_case(const char *arg) {
-    if (!state.running || !case_active) {
+    if (!state.running) {
         printf("CASE without DO CASE.\n");
+        return;
+    }
+    if (!case_active) {   /* it stayed on the line, forever */
+        prog_error(ERR_SYNTAX, "CASE without DO CASE");
+        state.pc++;
         return;
     }
 
@@ -2797,24 +2927,7 @@ void prog_case(const char *arg) {
         return;
     }
 
-    {
-        value_t val;
-        expr_ctx_t *ctx = cmd_get_expr_ctx();
-        if (ast_eval_dynamic(arg, ctx, &val) != 0) {
-            if (ctx->error) prog_error(expr_error_code(ctx->error), ctx->error);
-            state.pc++;
-            return;
-        }
-
-        if (val.type == VAL_LOGIC && val.logic) {
-            case_done = 1;
-            case_skip = 0;
-            state.pc++;
-        } else {
-            case_skip = 1;
-            state.pc++;
-        }
-    }
+    case_try(arg);
 }
 
 /* ---- OTHERWISE ---- */
@@ -2840,9 +2953,7 @@ void prog_endcase(void) {
         return;
     }
 
-    case_active = 0;
-    case_done = 0;
-    case_skip = 0;
+    case_end();
     state.pc++;
 }
 
@@ -2856,8 +2967,12 @@ void prog_enddo(void) {
         return;
     }
 
-    if (state.loop_depth <= 0) {
-        printf("ENDDO without DO WHILE.\n");
+    /* no DO WHILE to end: dBASE III's error 96 (it was a message the
+     * program could not catch, and ENDDO ended a FOR or a SCAN) */
+    if (state.loop_depth <= 0 || (*state.loop_stack[state.loop_depth - 1]).type != 0) {
+        if (state.loop_depth > 0 && (*state.loop_stack[state.loop_depth - 1]).type == 3)
+            state.loop_depth--;   /* the DO WHILE whose condition failed */
+        prog_error(ERR_MISMATCHED_DO, "Mismatched DO WHILE and ENDDO");
         state.pc++;
         return;
     }
@@ -2865,18 +2980,20 @@ void prog_enddo(void) {
     /* Re-evaluate condition (use AST if available) */
     ctx = cmd_get_expr_ctx();
     {
-        loop_entry_t *loop = &state.loop_stack[state.loop_depth - 1];
+        loop_entry_t *loop = &(*state.loop_stack[state.loop_depth - 1]);
         int eval_ok;
         if (loop->condition_ast)
             eval_ok = (ast_eval(loop->condition_ast, ctx, &val) == 0);
         else
             eval_ok = (ast_eval_dynamic(loop->condition, ctx, &val) == 0);
 
-        if (!eval_ok) {
-            if (ctx->error) prog_error(expr_error_code(ctx->error), ctx->error);
-            ast_free(loop->condition_ast);
-            loop->condition_ast = NULL;
-            state.loop_depth--;
+        if (!eval_ok || val.type != VAL_LOGIC) {   /* told, and the loop ends */
+            if (cond_failed(eval_ok ? &val : NULL) != COND_MOVED) {
+                loop = &(*state.loop_stack[state.loop_depth - 1]);
+                ast_free(loop->condition_ast);
+                loop->condition_ast = NULL;
+                state.loop_depth--;
+            }
             state.pc++;
             return;
         }
@@ -2884,10 +3001,10 @@ void prog_enddo(void) {
 
     if (val.type == VAL_LOGIC && val.logic) {
         /* Loop back to start (line after DO WHILE) */
-        state.pc = state.loop_stack[state.loop_depth - 1].start_line + 1;
+        state.pc = (*state.loop_stack[state.loop_depth - 1]).start_line + 1;
     } else {
         /* Exit loop — free AST */
-        loop_entry_t *loop = &state.loop_stack[state.loop_depth - 1];
+        loop_entry_t *loop = &(*state.loop_stack[state.loop_depth - 1]);
         ast_free(loop->condition_ast);
         loop->condition_ast = NULL;
         clause_free_ast(&loop->scan_clause);
@@ -2905,11 +3022,12 @@ void prog_loop(void) {
         return;
     }
 
-    loop = &state.loop_stack[state.loop_depth - 1];
+    loop = &(*state.loop_stack[state.loop_depth - 1]);
 
-    /* Unwind IF nesting back to loop entry level */
+    /* Unwind IF and DO CASE nesting back to loop entry level */
     if_depth = loop->if_depth_at_entry;
     if_skip = 0;
+    case_unwind(loop->case_depth_at_entry);
 
     if (loop->type == 1) {
         /* FOR loop: jump to the NEXT line so it handles increment/check */
@@ -2929,10 +3047,14 @@ void prog_loop(void) {
             printf("ENDSCAN not found.\n");
             state.pc++;
         }
+    } else if (loop->type == 3) {
+        /* a DO WHILE whose condition failed: to its ENDDO, error 96 */
+        int target = scan_enddo(state.current_prog, loop->start_line);
+        state.pc = target >= 0 ? target : state.pc + 1;
     } else {
         /* DO WHILE loop: pop and re-evaluate at DO WHILE line */
         state.loop_depth--;
-        state.pc = state.loop_stack[state.loop_depth].start_line;
+        state.pc = (*state.loop_stack[state.loop_depth]).start_line;
     }
 }
 
@@ -2946,11 +3068,12 @@ void prog_exit_loop(void) {
         return;
     }
 
-    loop = &state.loop_stack[state.loop_depth - 1];
+    loop = &(*state.loop_stack[state.loop_depth - 1]);
 
-    /* Unwind IF nesting back to loop entry level */
+    /* Unwind IF and DO CASE nesting back to loop entry level */
     if_depth = loop->if_depth_at_entry;
     if_skip = 0;
+    case_unwind(loop->case_depth_at_entry);
 
     if (loop->type == 1) {
         target = scan_next(state.current_prog, loop->start_line);
@@ -2979,100 +3102,132 @@ void prog_exit_loop(void) {
 }
 
 /* ---- FOR ---- */
-void prog_for(const char *arg) {
+/* One of FOR's numbers: the text's value, 0 with the error told if it
+ * is not a number */
+static int for_number(const char *text, value_t *v) {
+    const char *p = text;
+    if (ast_eval_adv(cmd_get_expr_ctx(), &p, v) != 0) {
+        prog_error(ERR_SYNTAX, cmd_get_expr_ctx()->error ? cmd_get_expr_ctx()->error : "Syntax error");
+        return 0;
+    }
+    if (v->type != VAL_NUM) {
+        prog_error(ERR_TYPE_MISMATCH, "FOR requires numeric expressions");
+        return 0;
+    }
+    return 1;
+}
+
+/* Whether the counter has passed the end, stepping by step */
+static int for_past(double at, double end, double step) {
+    return step > 0 ? at > end : step < 0 ? at < end : 0;   /* STEP 0: forever */
+}
+
+/* The text of one expression from *pp, which moves past it; 0 if none */
+static int for_text(const char **pp, char *out, int size) {
+    const char *from = *pp;
+    value_t v;
+    int n;
+    if (ast_eval_adv(cmd_get_expr_ctx(), pp, &v) != 0) return 0;
+    n = (int)(*pp - from);
+    if (n >= size) n = size - 1;
+    memcpy(out, from, (size_t)n);
+    out[n] = '\0';
+    return 1;
+}
+
+int for_begin(for_state_t *f, const char *arg) {
     const char *p = skip_ws(arg);
-    char varname[MEMVAR_NAMELEN];
-    value_t start_val, end_val, step_val;
-    expr_ctx_t *ctx = cmd_get_expr_ctx();
-    memvar_store_t *store = cmd_get_memvar_store();
+    value_t start, end, step;
     int i = 0;
+
+    while (is_ident_char(*p) && i < MEMVAR_NAMELEN - 1) f->var[i++] = *p++;
+    f->var[i] = '\0';
+    p = skip_ws(p);
+    if (p[0] == ':' && p[1] == '=') p++;   /* Clipper's FOR i := ... */
+    if (!i || *p != '=') {
+        prog_error(ERR_SYNTAX, "Syntax error in FOR");
+        return -1;
+    }
+    p = skip_ws(p + 1);
+    if (ast_eval_adv(cmd_get_expr_ctx(), &p, &start) != 0) {
+        prog_error(ERR_SYNTAX, cmd_get_expr_ctx()->error ? cmd_get_expr_ctx()->error : "Syntax error");
+        return -1;
+    }
+    if (start.type != VAL_NUM) {
+        prog_error(ERR_TYPE_MISMATCH, "FOR requires numeric expressions");
+        return -1;
+    }
+    p = skip_ws(p);
+    if (!str_imatch(p, "TO")) {
+        prog_error(ERR_SYNTAX, "Missing TO in FOR");
+        return -1;
+    }
+    p = skip_ws(p + 2);
+    if (!for_text(&p, f->end_text, sizeof f->end_text)) {
+        prog_error(ERR_SYNTAX, "Syntax error in FOR");
+        return -1;
+    }
+    f->step_text[0] = '\0';
+    p = skip_ws(p);
+    if (str_imatch(p, "STEP")) {
+        p = skip_ws(p + 4);
+        if (!for_text(&p, f->step_text, sizeof f->step_text)) {
+            prog_error(ERR_SYNTAX, "Syntax error in FOR");
+            return -1;
+        }
+    }
+    /* the counter is a variable given a value, as an assignment gives one */
+    start = val_as_variable(&start);
+    memvar_set(cmd_get_memvar_store(), f->var, &start);
+    if (!for_number(f->end_text, &end)) return -1;
+    step = val_num(1.0);
+    if (f->step_text[0] && !for_number(f->step_text, &step)) return -1;
+    return !for_past(start.num, end.num, step.num);
+}
+
+int for_step(for_state_t *f) {
+    memvar_store_t *store = cmd_get_memvar_store();
+    value_t val, end, step = val_num(1.0);
+    if (memvar_find(store, f->var, &val) != 0 || val.type != VAL_NUM) return 0;
+    if (f->step_text[0] && !for_number(f->step_text, &step)) return 0;
+    /* the step added as + adds it: the counter keeps the more decimals of
+     * the two (0 STEP 0.25 is 0.25, not 0) */
+    val.num += step.num;
+    if (step.ndec > val.ndec) val.ndec = step.ndec;
+    val = val_as_variable(&val);
+    memvar_set(store, f->var, &val);
+    if (!for_number(f->end_text, &end)) return 0;
+    return !for_past(val.num, end.num, step.num);
+}
+
+void prog_for(const char *arg) {
+    for_state_t fs;
+    int run;
 
     if (!state.running) {
         printf("FOR not allowed in interactive mode.\n");
         return;
     }
-
-    /* Parse variable name */
-    while (is_ident_char(*p) && i < MEMVAR_NAMELEN - 1)
-        varname[i++] = *p++;
-    varname[i] = '\0';
-
-    p = skip_ws(p);
-    if (p[0] == ':' && p[1] == '=')   /* Clipper's FOR i := ... */
-        p++;
-    if (*p != '=') {
-        printf("Syntax error in FOR.\n");
-        state.pc++;
-        return;
-    }
-    p++;
-
-    /* Parse start expression */
-    p = skip_ws(p);
-    if (ast_eval_adv(ctx, &p, &start_val) != 0 || start_val.type != VAL_NUM) {
-        printf("FOR requires numeric expressions.\n");
-        state.pc++;
-        return;
-    }
-
-    /* Expect TO */
-    p = skip_ws(p);
-    if (!str_imatch(p, "TO")) {
-        printf("Missing TO in FOR.\n");
-        state.pc++;
-        return;
-    }
-    p = skip_ws(p + 2);
-
-    /* Parse end expression */
-    if (ast_eval_adv(ctx, &p, &end_val) != 0 || end_val.type != VAL_NUM) {
-        printf("FOR requires numeric expressions.\n");
-        state.pc++;
-        return;
-    }
-
-    /* Optional STEP */
-    step_val = val_num(1.0);
-    p = skip_ws(p);
-    if (str_imatch(p, "STEP")) {
-        p = skip_ws(p + 4);
-        if (ast_eval_adv(ctx, &p, &step_val) != 0 || step_val.type != VAL_NUM) {
-            printf("STEP requires numeric expression.\n");
-            state.pc++;
-            return;
-        }
-    }
-
-    /* Set loop variable to start value */
-    memvar_set(store, varname, &start_val);
-
-    /* Check if loop should execute at all */
-    if ((step_val.num > 0 && start_val.num > end_val.num) ||
-        (step_val.num < 0 && start_val.num < end_val.num)) {
+    /* into a copy: a function the expressions call may run loops of its
+     * own in the entry this loop will have */
+    run = for_begin(&fs, arg);
+    if (run < 0) return;
+    if (!run) {
         int target = scan_next(state.current_prog, state.pc);
         if (target < 0) {
-            printf("NEXT not found.\n");
-            state.pc++;
+            prog_error(ERR_SYNTAX, "NEXT not found");
             return;
         }
         state.pc = target + 1;
         return;
     }
-
-    /* Push loop entry */
-    if (state.loop_depth >= MAX_LOOP_DEPTH) {
-        printf("Loop nesting too deep.\n");
-        state.pc++;
-        return;
-    }
-
-    state.loop_stack[state.loop_depth].start_line = state.pc;
-    state.loop_stack[state.loop_depth].type = 1; /* FOR */
-    state.loop_stack[state.loop_depth].condition[0] = '\0';
-    str_copy(state.loop_stack[state.loop_depth].varname, varname, MEMVAR_NAMELEN);
-    state.loop_stack[state.loop_depth].end_val = end_val.num;
-    state.loop_stack[state.loop_depth].step_val = step_val.num;
-    state.loop_stack[state.loop_depth].if_depth_at_entry = if_depth;
+    if (!loop_room(state.loop_depth)) return;
+    (*state.loop_stack[state.loop_depth]).forst = fs;
+    (*state.loop_stack[state.loop_depth]).start_line = state.pc;
+    (*state.loop_stack[state.loop_depth]).type = 1; /* FOR */
+    (*state.loop_stack[state.loop_depth]).condition[0] = '\0';
+    (*state.loop_stack[state.loop_depth]).if_depth_at_entry = if_depth;
+    (*state.loop_stack[state.loop_depth]).case_depth_at_entry = case_depth;
     state.loop_depth++;
     state.pc++;
 }
@@ -3080,9 +3235,6 @@ void prog_for(const char *arg) {
 /* ---- NEXT ---- */
 void prog_next(void) {
     loop_entry_t *loop;
-    memvar_store_t *store;
-    value_t val;
-    int done;
 
     if (!state.running || state.loop_depth <= 0) {
         printf("NEXT without FOR.\n");
@@ -3090,37 +3242,17 @@ void prog_next(void) {
         return;
     }
 
-    loop = &state.loop_stack[state.loop_depth - 1];
+    loop = &(*state.loop_stack[state.loop_depth - 1]);
     if (loop->type != 1) {
         printf("NEXT without FOR.\n");
         state.pc++;
         return;
     }
-
-    /* Increment variable */
-    store = cmd_get_memvar_store();
-    if (memvar_find(store, loop->varname, &val) != 0 || val.type != VAL_NUM) {
-        state.loop_depth--;
-        state.pc++;
-        return;
-    }
-
-    val.num += loop->step_val;
-    memvar_set(store, loop->varname, &val);
-
-    /* Check termination */
-    if (loop->step_val > 0)
-        done = (val.num > loop->end_val);
-    else if (loop->step_val < 0)
-        done = (val.num < loop->end_val);
-    else
-        done = 0; /* STEP 0 = infinite loop */
-
-    if (done) {
-        state.loop_depth--;
-        state.pc++;
-    } else {
+    if (for_step(&loop->forst)) {
         state.pc = loop->start_line + 1;
+    } else {
+        state.loop_depth--;
+        state.pc++;
     }
 }
 
@@ -3159,14 +3291,7 @@ void prog_scan(const char *arg) {
     /* Compile clause ASTs for scan loop */
     clause_compile(&c, cmd_get_memvar_store());
 
-    if (!c.has_scope) {
-        if (c.for_cond[0]) c.scope.type = SCOPE_ALL;
-        else if (c.scope.type == SCOPE_ALL_DEFAULT) c.scope.type = SCOPE_ALL;
-        else if (c.scope.type == SCOPE_DEFAULT) {
-            c.scope.type = SCOPE_NEXT;
-            c.scope.count = 1;
-        }
-    }
+    clause_default_scope(&c);
 
     if (scope_bounds(db, &c.scope, &start, &end) < 0) {
         clause_free_ast(&c);
@@ -3175,23 +3300,24 @@ void prog_scan(const char *arg) {
         return;
     }
 
-    if (state.loop_depth >= MAX_LOOP_DEPTH) {
+    if (!loop_room(state.loop_depth)) {
         clause_free_ast(&c);
-        prog_error(ERR_SYNTAX, "Loop nesting overflow");
         scan_skip(pc0);
         return;
     }
 
     {
-    loop_entry_t *loop = &state.loop_stack[state.loop_depth++];
+    loop_entry_t *loop = &(*state.loop_stack[state.loop_depth++]);
     loop->start_line = state.pc;
     loop->type = 2; /* SCAN */
     loop->if_depth_at_entry = if_depth;
+    loop->case_depth_at_entry = case_depth;
     loop->scan_clause = c;
 
     /* Position to start of scan */
     loop->scan_current = rec_cursor_first(&loop->scan_rc, db, &loop->scan_clause.scope);
     if (!loop->scan_current) {
+        rec_cursor_done(&loop->scan_rc, db);
         clause_free_ast(&loop->scan_clause);
         state.loop_depth--; /* Exit SCAN */
         {
@@ -3234,6 +3360,7 @@ void prog_scan(const char *arg) {
     }
 
     if (!loop->scan_current) {
+        rec_cursor_done(&loop->scan_rc, db);
         clause_free_ast(&loop->scan_clause);
         state.loop_depth--; /* Exit SCAN */
         {
@@ -3261,6 +3388,7 @@ static int prog_scan_seek(prog_scan_t *s) {
         s->cur = rec_cursor_next(&s->rc, db);
         if (s->cur) dbf_read_record(db, s->cur);
     }
+    if (!s->cur) rec_cursor_done(&s->rc, db);
     prog_scan_close(s);
     return 0;
 }
@@ -3281,14 +3409,7 @@ int prog_scan_open(prog_scan_t *s, const char *arg) {
     if (parse_clauses(&l, &s->c) < 0) return 0;
     clause_compile(&s->c, cmd_get_memvar_store());
     s->open = 1;
-    if (!s->c.has_scope) {
-        if (s->c.for_cond[0]) s->c.scope.type = SCOPE_ALL;
-        else if (s->c.scope.type == SCOPE_ALL_DEFAULT) s->c.scope.type = SCOPE_ALL;
-        else if (s->c.scope.type == SCOPE_DEFAULT) {
-            s->c.scope.type = SCOPE_NEXT;
-            s->c.scope.count = 1;
-        }
-    }
+    clause_default_scope(&s->c);
     {
         uint32_t end;
         if (scope_bounds(db, &s->c.scope, &start, &end) < 0) {
@@ -3299,6 +3420,7 @@ int prog_scan_open(prog_scan_t *s, const char *arg) {
     }
     s->cur = rec_cursor_first(&s->rc, db, &s->c.scope);
     if (!s->cur) {
+        rec_cursor_done(&s->rc, db);
         prog_scan_close(s);
         return 0;
     }
@@ -3326,14 +3448,14 @@ void prog_scan_close(prog_scan_t *s) {
 }
 
 void prog_endscan(void) {
-    if (state.loop_depth == 0 || state.loop_stack[state.loop_depth - 1].type != 2) {
+    if (state.loop_depth == 0 || (*state.loop_stack[state.loop_depth - 1]).type != 2) {
         /* ENDSCAN without SCAN - just advance */
         state.pc++;
         return;
     }
 
     {
-        loop_entry_t *loop = &state.loop_stack[state.loop_depth - 1];
+        loop_entry_t *loop = &(*state.loop_stack[state.loop_depth - 1]);
         dbf_t *db = area_get_current() ? &area_get_current()->db : NULL;
 
         if (!db || !dbf_is_open(db)) {
@@ -3370,6 +3492,7 @@ void prog_endscan(void) {
         }
 
         if (!loop->scan_current) {
+            rec_cursor_done(&loop->scan_rc, db);
             clause_free_ast(&loop->scan_clause);
             state.loop_depth--; /* Exit SCAN */
             state.pc++;
@@ -3715,9 +3838,7 @@ void prog_cancel(void) {
     state.loop_depth = 0;
     if_skip = 0;
     if_depth = 0;
-    case_active = 0;
-    case_done = 0;
-    case_skip = 0;
+    case_reset();
     if (state.current_prog) {
         prog_free(state.current_prog);
         state.current_prog = NULL;

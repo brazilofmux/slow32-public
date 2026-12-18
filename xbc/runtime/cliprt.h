@@ -56,10 +56,7 @@ struct clip_scope {
 };
 
 /* FOR var = start TO end [STEP step] ... NEXT */
-typedef struct {
-    char var[MEMVAR_NAMELEN];
-    double end, step;
-} clip_for_t;
+typedef for_state_t clip_for_t;   /* program.h: TO and STEP evaluated on every pass */
 int clip_for_init(clip_for_t *f, const char *arg);
 int clip_for_next(clip_for_t *f);
 

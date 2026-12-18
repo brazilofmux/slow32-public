@@ -458,8 +458,10 @@ static int gen_expr(sb_t *b, int *ntmp, ast_node_t *node) {
             (strcasecmp(node->call.name, "IIF") == 0 || strcasecmp(node->call.name, "IF") == 0)) {
             /* one branch only, as ast.c evaluates it */
             l = gen_expr(b, ntmp, node->call.args[0]);
-            sb_printf(b, "if (!e) { if ((t%d.type == VAL_LOGIC && t%d.logic) || (t%d.type == VAL_NUM && t%d.num != 0.0)) { ",
-                      l, l, l, l);
+            /* a condition that is not logical is BASE/1066 (a number was
+             * true unless 0, anything else false) */
+            sb_printf(b, "if (!e && t%d.type != VAL_LOGIC) { c->error = \"Not a Logical expression\"; e = 1; } ", l);
+            sb_printf(b, "if (!e) { if (t%d.logic) { ", l);
             r = gen_expr(b, ntmp, node->call.args[1]);
             sb_printf(b, "if (!e) t%d = t%d; } else { ", t, r);
             r = gen_expr(b, ntmp, node->call.args[2]);
