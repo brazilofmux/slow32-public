@@ -1694,3 +1694,84 @@ Open: SET FORMAT TO is accepted and does nothing; chapter 13's.  CALL
 (of a LOADed binary module) is not, there being none to run.
 
 Tests: test_locks_dir; xbc/tests functions12.
+
+### The screen: the manual's chapter 13 — RESOLVED 2026-12-18
+
+Held against dBASE III PLUS 1.1, its screen read before each key it
+took under dos-monster, and against the guide's Clipper 5.2 with CA's
+GETSYS.PRG and READKEY.PRG:
+
+- `?` and `??` wrote through buffered output and `@` through the
+  terminal, so a program using both printed out of order, and ROW()
+  and COL() missed what `?` wrote.  On a terminal the console now
+  writes through it: in order, the cursor kept, the screen scrolled at
+  the bottom row.
+- Under the interpreter `?` evaluated every expression before it
+  started its line.  dBASE III starts the line, then evaluates and
+  prints each expression in turn (`? COL(), COL()` is 0 and 3), having
+  first found every name the line reads: `?? "c", nosuch` prints
+  nothing.  Compiled it is Clipper's QOUT(), the arguments first.
+- QUIT in a program went back to the dot prompt; it ends the
+  interpreter.  On a terminal the interpreter clears the screen as it
+  starts.
+- `@ ... SAY` of a logical showed .T. (dBASE III's T), and text past
+  255 characters was cut.  Compiled, text past the right edge is cut
+  there, as Clipper's is.
+- A logical GET showed .T. and took any letter; it is one column, T or
+  F (Y or N under a Y picture), and takes those.  A picture's capitals
+  (@!, a template's !) were applied to what was typed, not to the value
+  shown ("ab" under !X shows "Ab").
+- A number's GET showed the value bare: 12.5 under 999.99 as "12.5",
+  -3 with no picture in two columns.  It shows through its picture, or
+  ten columns wide; a field's number has its field's template, so a
+  blank field shows its decimal point and nothing more.
+- "." typed in a number went in as a character (7.25 became 725.00).
+  It takes what was typed before it as the whole number and moves to
+  the decimals: dBASE III's, and GETSYS's oGet:toDecPos().
+- RANGE refused a value with "Range: 1 to 120" on the bottom row, and
+  the next key, whatever it was, went on.  dBASE III shows "RANGE is 1
+  to 120 (press SPACE)" on row 0 from column 39 and waits for the space
+  bar; an invalid date, refused with no message, is "Invalid date.
+  (press SPACE)".
+- SET DELIMITERS ON drew nothing.  The delimiters (TO's, or colons)
+  stand either side of each GET.
+- READKEY() was 12, or 36 after Esc.  It is dBASE III's code for the
+  key that ended the READ, 256 more when anything changed; under the
+  interpreter Esc is 12 either way, as dBASE III gives it, and compiled
+  it is CA's READKEY.PRG.
+- A GET came back to with Up edited the value it had when `@ ... GET`
+  ran, and lost what the READ had stored in it.  Each GET's value is
+  read as the editor comes to it (Clipper's setFocus; dBASE III edits
+  the variable as it is).
+- Up from the first GET and Down from the last end dBASE III's READ,
+  and Up and Down keep the cursor's place in the field.  Compiled, as
+  GETSYS, the READ stays at its ends unless READEXIT() is on (Up from
+  the first went on to the second; Down from the last ended it).
+- An Esc typed ahead of a READ interrupted the program.  Between
+  statements only an Esc that is the next key does, as dBASE III looks
+  at the first key alone.  An Esc that was the last key read as F2.
+- A READ with no GETs returned at once; dBASE III's waits for a key and
+  takes it.
+- SET FORMAT TO did nothing.  Under the interpreter it opens the .FMT
+  file in the work area (CLOSE FORMAT, and closing the table, close
+  it); READ clears the screen and reads the format a page at a time, a
+  READ line ending a page, PgDn and PgUp between them.  Compiled, as
+  Clipper's, the format is a procedure compiled in (the .FMT file, as
+  a DO's program file is) which READ calls first, and the screen is not
+  cleared.
+- EDIT was a layout of its own.  It is dBASE III's: the record number
+  on row 0, SET MENU's help box, each field's name and its GET, and a
+  READ for each record; PgDn and PgUp, Up and Down at the ends, Ctrl-End
+  and Esc (the record as it was) as dBASE III takes them, Ctrl-U
+  deleting and recalling, and a format, when one is open, in place of
+  the layout.  SET MENU was read and not kept.
+
+Open, for the rest of chapter 13: BROWSE is a layout of its own, not
+dBASE III's; APPEND and INSERT, full-screen, are not there.
+
+Tests: tests/screen, run by run-tests.sh's run_screen (screen.py
+renders the terminal's output; each screen is the one dBASE III leaves
+for the same program and keys); xbc/tests scrsay, scrqout, scrread and
+scrfmt; expected files moved for an error in `?` now on a line of its
+own, a logical GET's T, a number GET through its picture or right in
+its field, and the dot prompt QUIT no longer comes back to.

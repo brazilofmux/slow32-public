@@ -135,6 +135,53 @@ run_inkey test_template_get TMPLGET.PRG $'\r' '2;2H   -    '
 run_inkey test_field_get_kept FLDGET.PRG $'\r\r' '^01/24/94\[        \]$'
 run_inkey test_field_get_typed FLDGET.PRG '0225955551234' '^02/25/95\[555-1234\]$'
 
+# The screen a program leaves, keys typed (tests/screen: NAME.PRG, its
+# keys, the files it needs), held to NAME.screen -- the last screen as
+# screen.py renders the terminal's output, each checked against dBASE III
+# PLUS's own (chapter 13 of the manual).  The program runs with the
+# terminal, QUIT after it.
+run_screen() {
+    local name=$1 prg=$2 keys=$3
+    shift 3
+    TOTAL=$((TOTAL + 1))
+    local d f
+    d=$(mktemp -d)
+    { cat "$BASDIR/tests/screen/$prg"; printf 'QUIT\n'; } > "$d/$prg"
+    for f in "$@"; do cp "$BASDIR/tests/screen/$f" "$d/"; done
+    ( cd "$d" && { printf 'SET TALK OFF\nDO %s\n' "${prg%.*}"
+                   [ -n "$keys" ] && cat "$BASDIR/tests/screen/$keys"; } |
+          timeout 20 "$EMU" -q "$DBASE" > raw 2>&1 )
+    python3 "$BASDIR/tests/screen.py" "$d/raw" > "$d/screen"
+    if diff -u "$BASDIR/tests/screen/$name.screen" "$d/screen" > "$d/diff"; then
+        echo "  PASS: $name"
+        PASS=$((PASS + 1))
+    else
+        echo "  FAIL: $name"
+        head -20 "$d/diff" | sed 's/^/      /'
+        FAIL=$((FAIL + 1))
+    fi
+    rm -rf "$d"
+}
+run_screen SAYAT SAYAT.PRG ""
+run_screen QORDER QORDER.PRG ""
+run_screen GETPIC GETPIC.PRG GETPIC.keys
+run_screen GETRNG GETRNG.PRG GETRNG.keys
+run_screen GETDEC GETDEC.PRG GETDEC.keys
+run_screen GETDEC2 GETDEC2.PRG GETDEC2.keys
+run_screen GETNUM GETNUM.PRG ""
+run_screen GETKEYS GETKEYS.PRG GETKEYS.keys
+run_screen GETMOVE GETMOVE.PRG GETMOVE.keys
+run_screen GETEND1 GETEND.PRG GETEND1.keys
+run_screen GETEND2 GETEND.PRG GETEND2.keys
+run_screen GETEND3 GETEND.PRG GETEND3.keys
+run_screen READ0 READ0.PRG READ0.keys
+run_screen FMT1 FMT1.PRG FMT1.keys T.FMT
+run_screen FMT2 FMT2.PRG FMT2.keys T2.FMT
+run_screen EDITDEL EDITDEL.PRG EDITDEL.keys MKPEOPLE.PRG
+run_screen EDITESC EDITESC.PRG EDITESC.keys MKPEOPLE.PRG
+run_screen EDITEND EDITEND.PRG EDITEND.keys MKPEOPLE.PRG
+run_screen EDITFMT EDITFMT.PRG EDITFMT.keys MKPEOPLE.PRG P.FMT
+
 # The printer is PRN, a file: $XBASE_PRN names it (PRN.TXT without it), and
 # what only the printer is given never reaches the screen
 TOTAL=$((TOTAL + 1))
@@ -172,7 +219,8 @@ TOTAL=$((TOTAL + 1))
 d3dir=$(mktemp -d)
 cp "$BASDIR"/tests/dbase3/*.DBF "$BASDIR"/tests/dbase3/*.PRG "$d3dir/"
 cp "$BASDIR/tests/dbase3/BULKC.NDX" "$d3dir/BULKG.NDX"
-d3_out=$( cd "$d3dir" && printf 'DO NDXK\nDO BULK\nDO BULKW\nQUIT\n' | "$EMU" $EMU_ARGS "$DBASE" 2>&1 | filter_output )
+# one interpreter each, as dBASE ran them: NDXK and BULK end with QUIT
+d3_out=$( cd "$d3dir" && for p in NDXK BULK BULKW; do printf 'DO %s\nQUIT\n' $p | "$EMU" $EMU_ARGS "$DBASE" 2>&1 | filter_output; done )
 d3_bad=""
 for f in NDXKC NDXKN NDXKD NDXKX BULKC; do
     cmp -s "$d3dir/$f.NDX" "$BASDIR/tests/dbase3/$f.NDX" || d3_bad="$d3_bad $f"

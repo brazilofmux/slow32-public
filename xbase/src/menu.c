@@ -208,7 +208,7 @@ int menu_activate_popup_ex(const char *name, int from_menubar) {
 
         /* Draw border */
         screen_box(r1, c1, r2, c2, 0);
-        term_set_raw(1);
+        screen_set_raw(1);
 
         for (;;) {
             /* Redraw all bars */
@@ -251,9 +251,9 @@ int menu_activate_popup_ex(const char *name, int from_menubar) {
                 str_copy(last_prompt_text, p->bars[cur].prompt,
                          sizeof(last_prompt_text));
                 if (p->on_selection_proc[0]) {
-                    term_set_raw(0);
+                    screen_set_raw(0);
                     prog_call_sync(p->on_selection_proc);
-                    term_set_raw(1);
+                    screen_set_raw(1);
                     if (deactivate_flag) { cur = -1; break; }
                     continue;  /* loop back to redraw */
                 }
@@ -280,7 +280,7 @@ int menu_activate_popup_ex(const char *name, int from_menubar) {
                 if (msg_row >= 0) {
                     screen_message(msg_row, "");
                 }
-                term_set_raw(0);
+                screen_set_raw(0);
                 screen_clear_region(r1, c1, r2, c2);
                 return -1;
             } else if (from_menubar && key == K_RIGHT) {
@@ -289,7 +289,7 @@ int menu_activate_popup_ex(const char *name, int from_menubar) {
                 if (msg_row >= 0) {
                     screen_message(msg_row, "");
                 }
-                term_set_raw(0);
+                screen_set_raw(0);
                 screen_clear_region(r1, c1, r2, c2);
                 return -2;
             }
@@ -303,7 +303,7 @@ int menu_activate_popup_ex(const char *name, int from_menubar) {
             screen_message(msg_row, "");
         }
 
-        term_set_raw(0);
+        screen_set_raw(0);
 
         /* Clear popup region */
         screen_clear_region(r1, c1, r2, c2);
@@ -491,7 +491,7 @@ int menu_activate_menu(const char *name) {
 #if HAS_TERM
     if (screen_term_available()) {
         int key;
-        term_set_raw(1);
+        screen_set_raw(1);
 
         for (;;) {
             /* Draw pad bar */
@@ -531,9 +531,9 @@ int menu_activate_menu(const char *name) {
                 /* Open attached popup */
                 if (m->pads[cur].popup_name[0]) {
                     int result;
-                    term_set_raw(0);
+                    screen_set_raw(0);
                     result = menu_activate_popup_ex(m->pads[cur].popup_name, 1);
-                    term_set_raw(1);
+                    screen_set_raw(1);
                     if (result > 0) {
                         /* Bar selected — store pad/popup */
                         str_copy(last_pad_name, m->pads[cur].name,
@@ -541,9 +541,9 @@ int menu_activate_menu(const char *name) {
                         str_copy(last_popup_name, m->pads[cur].popup_name,
                                  sizeof(last_popup_name));
                         if (m->pads[cur].on_selection_proc[0]) {
-                            term_set_raw(0);
+                            screen_set_raw(0);
                             prog_call_sync(m->pads[cur].on_selection_proc);
-                            term_set_raw(1);
+                            screen_set_raw(1);
                             if (menu_deactivate_flag) goto done_term;
                             continue;  /* re-open popup */
                         }
@@ -553,7 +553,7 @@ int menu_activate_menu(const char *name) {
                         cur = (cur - 1 + m->npad) % m->npad;
                         if (m->pads[cur].popup_name[0]) {
                             for (;;) {
-                                term_set_raw(0);
+                                screen_set_raw(0);
                                 /* Redraw pad bar before opening next popup */
                                 {
                                     int j;
@@ -571,7 +571,7 @@ int menu_activate_menu(const char *name) {
                                 }
                                 result = menu_activate_popup_ex(
                                     m->pads[cur].popup_name, 1);
-                                term_set_raw(1);
+                                screen_set_raw(1);
                                 if (result > 0) {
                                     str_copy(last_pad_name, m->pads[cur].name,
                                              sizeof(last_pad_name));
@@ -579,9 +579,9 @@ int menu_activate_menu(const char *name) {
                                              m->pads[cur].popup_name,
                                              sizeof(last_popup_name));
                                     if (m->pads[cur].on_selection_proc[0]) {
-                                        term_set_raw(0);
+                                        screen_set_raw(0);
                                         prog_call_sync(m->pads[cur].on_selection_proc);
-                                        term_set_raw(1);
+                                        screen_set_raw(1);
                                         if (menu_deactivate_flag) goto done_term;
                                         continue;
                                     }
@@ -602,7 +602,7 @@ int menu_activate_menu(const char *name) {
                         cur = (cur + 1) % m->npad;
                         if (m->pads[cur].popup_name[0]) {
                             for (;;) {
-                                term_set_raw(0);
+                                screen_set_raw(0);
                                 {
                                     int j;
                                     for (j = 0; j < m->npad; j++) {
@@ -619,7 +619,7 @@ int menu_activate_menu(const char *name) {
                                 }
                                 result = menu_activate_popup_ex(
                                     m->pads[cur].popup_name, 1);
-                                term_set_raw(1);
+                                screen_set_raw(1);
                                 if (result > 0) {
                                     str_copy(last_pad_name, m->pads[cur].name,
                                              sizeof(last_pad_name));
@@ -627,9 +627,9 @@ int menu_activate_menu(const char *name) {
                                              m->pads[cur].popup_name,
                                              sizeof(last_popup_name));
                                     if (m->pads[cur].on_selection_proc[0]) {
-                                        term_set_raw(0);
+                                        screen_set_raw(0);
                                         prog_call_sync(m->pads[cur].on_selection_proc);
-                                        term_set_raw(1);
+                                        screen_set_raw(1);
                                         if (menu_deactivate_flag) goto done_term;
                                         continue;
                                     }
@@ -665,7 +665,7 @@ done_term:
             for (j = 0; j < plen; j++)
                 screen_tputc(' ');
         }
-        term_set_raw(0);
+        screen_set_raw(0);
     } else
 #endif
     {

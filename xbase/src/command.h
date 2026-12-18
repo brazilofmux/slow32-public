@@ -25,9 +25,13 @@ void rec_cursor_done(rec_cursor_t *rc, dbf_t *db);
 
 /* Execute a command line. Returns 1 if QUIT, 0 otherwise. */
 int cmd_execute(dbf_t *db, char *line);
+void cmd_set_format(const char *arg);   /* SET FORMAT TO [<file>] */
+int cmd_format_pages(const char *text);           /* a format's pages (READ lines part them) */
+void cmd_format_page(const char *text, int page); /* one, on a cleared screen, its GETs made */
 
 /* Close all open work areas */
 void cmd_close_all(void);
+void cmd_start(void);   /* the interpreter begins: the screen ready */
 
 /* Clause and scope utilities */
 struct lexer;
@@ -103,7 +107,7 @@ FILE *cmd_get_alternate_fp(void);
 FILE *cmd_get_printer_fp(void);   /* NULL: the console is the printer */
 int   cmd_get_alternate_on(void);
 void  cmd_output(const char *s);
-void  cmd_qout(const value_t *vals, int n, int newline);
+void  cmd_qout(const value_t *vals, int n, int newline, int after);
 int   cmd_expr_whole(const char *text);   /* one expression, nothing after it */
 int   cmd_output_at_line_start(void);
 void  cmd_output_set_line_start(int bol);

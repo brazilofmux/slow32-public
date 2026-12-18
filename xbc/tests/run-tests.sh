@@ -98,6 +98,35 @@ else
     echo "  FAIL mainargs (does not compile)"; fail=1
 fi
 
+# The screen a program leaves, keys typed: NAME.prg run on the terminal
+# with KEYS (none: no keys), its last screen as xbase/tests/screen.py
+# renders it, held to SCREEN -- where the compiled program is Clipper's
+# and not dBASE III's (the interpreter's are xbase/tests/screen)
+run_screen() {   # run_screen NAME KEYS SCREEN
+    local name="$1" keys="$2" want="$3"
+    echo "=== $name ($want) ==="
+    rm -f "$CLIP_DIR/out/${name}.s32x"
+    if ! bash "$CLIP_DIR/compile-prg.sh" "$CLIP_DIR/tests/${name}.prg" "$CLIP_DIR/out/${name}.s32x"; then
+        echo "  FAIL $name (does not compile)"
+        return 1
+    fi
+    (cd "$CLIP_DIR/out" && if [ -n "$keys" ]; then cat "$CLIP_DIR/tests/$keys"; fi |
+        timeout 20 "$EMU" -q "$CLIP_DIR/out/${name}.s32x") > "$CLIP_DIR/out/${want}.raw" 2>&1 || true
+    python3 "$ROOT/xbase/tests/screen.py" "$CLIP_DIR/out/${want}.raw" > "$CLIP_DIR/out/${want}"
+    if diff -u "$CLIP_DIR/tests/${want}" "$CLIP_DIR/out/${want}"; then
+        echo "  OK  $want"
+        return 0
+    fi
+    echo "  FAIL $want"
+    return 1
+}
+run_screen scrsay "" scrsay.screen || fail=1
+run_screen scrqout "" scrqout.screen || fail=1
+run_screen scrread scrread1.keys scrread1.screen || fail=1
+run_screen scrread scrread2.keys scrread2.screen || fail=1
+run_screen scrread scrread3.keys scrread3.screen || fail=1
+run_screen scrfmt scrfmt.keys scrfmt.screen || fail=1
+
 echo "=== host emission (LOCAL vs PRIVATE) ==="
 bash "$CLIP_DIR/tests/run-host-local.sh" || fail=1
 

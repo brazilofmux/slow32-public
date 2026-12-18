@@ -84,6 +84,7 @@ ON ERROR
 ```
 
 ```{.output .interp}
+
 error         62
 []
 [bcdef]
@@ -165,7 +166,9 @@ ON ERROR
 ```
 
 ```{.output .interp}
+
 error         61
+
 error         58
 ```
 

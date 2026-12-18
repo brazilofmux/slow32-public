@@ -35,6 +35,9 @@ typedef struct {
                                        is only this list */
     int nlocks, locks_cap;
     int file_locked;                /* FLOCK() */
+    char *format;                   /* SET FORMAT TO: the .FMT file's text
+                                       (dBASE III, a format to an area), or
+                                       NULL */
 } work_area_t;
 
 void area_init_all(void);
@@ -42,6 +45,7 @@ void area_init_all(void);
 /* Locks: RLOCK() and FLOCK() release the area's others first, DBRLOCK(n)
  * adds one, UNLOCK and closing the table release them all */
 void area_unlock(work_area_t *wa);
+void area_close_format(work_area_t *wa);   /* CLOSE FORMAT, and the table closed */
 int area_lock_record(work_area_t *wa, uint32_t rec);
 void area_unlock_record(work_area_t *wa, uint32_t rec);
 int area_limit(void);   /* areas there may be: 10 under the interpreter, 250 compiled */

@@ -46,6 +46,7 @@ void area_init_all(void) {
     int i;
     for (i = 0; i < nmade; i++) {
         free(areas[i]->locks);
+        free(areas[i]->format);
         memset(areas[i], 0, sizeof *areas[i]);
         dbf_init(&areas[i]->db);
         areas[i]->relation_target = -1;
@@ -53,6 +54,11 @@ void area_init_all(void) {
     area_make(0);
     gc_add_scanner(area_gc_scan);
     current_area_idx = 0;
+}
+
+void area_close_format(work_area_t *wa) {
+    free(wa->format);
+    wa->format = NULL;
 }
 
 void area_unlock(work_area_t *wa) {

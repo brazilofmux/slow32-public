@@ -3,8 +3,8 @@ xBase interpreter 1.0
 
 . 
 outer
-inner
-outer
+
+innerouter
 outer
 sub
 sub

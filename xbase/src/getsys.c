@@ -1109,6 +1109,18 @@ static int gs_settle(array_t *a, int pos, int *last_dir) {
  * reader block or the standard reader, moving as each one's exitState
  * says.  Answers UPDATED().  Without an array, the GETs recorded by
  * @ ... GET, as READ runs them. */
+/* Clipper's SET FORMAT TO <proc>: READ calls the procedure first (NULL:
+ * no format) */
+void getsys_set_format(const char *proc) {
+    char text[300];
+    value_t v;
+    gs_format = val_nil();
+    if (!proc || !proc[0]) return;
+    snprintf(text, sizeof(text), "{|| %s()}", proc);
+    if (ast_eval_dynamic(text, cmd_get_expr_ctx(), &v) == 0 && v.type == VAL_BLOCK) gs_format = v;
+    else cmd_get_expr_ctx()->error = NULL;
+}
+
 void getsys_run_format(void) {
     if (gs_format.type == VAL_BLOCK) {
         expr_ctx_t *ctx = cmd_get_expr_ctx();
@@ -1240,6 +1252,8 @@ static int flag_fn(int *flag, value_t *args, int nargs, value_t *result) {
     if (nargs >= 1 && args[0].type == VAL_LOGIC) *flag = args[0].logic;
     return 0;
 }
+
+int getsys_read_exit(void) { return read_exit_flag; }
 
 int fn_readexit(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx;

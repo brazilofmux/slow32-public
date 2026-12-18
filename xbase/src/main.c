@@ -16,11 +16,12 @@ int main(void) {
 
     gc_set_stack_base(line + sizeof(line));   /* the collector scans the stack up to here */
 
-    printf("SLOW-32 xBase\n");
-    printf("xBase interpreter 1.0\n\n");
-
     dbf_init(&current_db);
     prog_init();
+    cmd_start();
+
+    printf("SLOW-32 xBase\n");
+    printf("xBase interpreter 1.0\n\n");
 
     for (;;) {
         prog_cancel_pending();
@@ -37,7 +38,7 @@ int main(void) {
         /* Preprocess for && comments and macros (interactive mode) */
         prog_preprocess(line, cmd_get_memvar_store());
 
-        if (cmd_execute(&current_db, line))
+        if (cmd_execute(&current_db, line) || prog_quit_asked())
             break;
     }
 

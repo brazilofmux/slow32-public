@@ -2424,6 +2424,59 @@ static int try_load_prog(const char *from_src, const char *name) {
     return 0;
 }
 
+/* SET FORMAT TO <name>[.<ext>]: the format file compiled in as procedure
+ * NAME, as Clipper's compiler takes it (a DO; .fmt when it has no
+ * extension), unless the program has a procedure of that name; READ
+ * calls it (the run time's SET FORMAT) */
+static int parse_set_format(const char *p, char *name, int nsz, char *ext, int esz) {
+    int i = 0;
+    if (!is_kw(p, "SET")) {
+        return 0;
+    }
+    p = skip_ws(p + 3);
+    if (!is_kw(p, "FORMAT")) {
+        return 0;
+    }
+    p = skip_ws(p + 6);
+    if (!is_kw(p, "TO")) {
+        return 0;
+    }
+    p = skip_ws(p + 2);
+    while ((isalnum((unsigned char)*p) || *p == '_') && i < nsz - 1) {
+        name[i++] = *p++;
+    }
+    name[i] = '\0';
+    ext[0] = '\0';
+    if (*p == '.') {
+        i = 0;
+        while (*p && !isspace((unsigned char)*p) && i < esz - 1) {
+            ext[i++] = *p++;
+        }
+        ext[i] = '\0';
+    }
+    return name[0] != '\0';
+}
+
+static int try_load_format(const char *from_src, const char *name, const char *ext) {
+    char dir[256];
+    char path[512];
+    const char *exts[] = {".fmt", ".FMT", NULL};
+    int i;
+
+    path_dir(from_src, dir, (int)sizeof(dir));
+    for (i = 0; ext[0] ? i < 1 : exts[i] != NULL; i++) {
+        FILE *fp;
+        snprintf(path, sizeof(path), "%s/%s%s", dir, name, ext[0] ? ext : exts[i]);
+        fp = fopen(path, "r");
+        if (!fp) {
+            continue;
+        }
+        fclose(fp);
+        return load_progfile(path, name);
+    }
+    return 0;
+}
+
 /* DO <name>: the name, when the line is a DO of a program or procedure */
 static int parse_do_target(const char *p, char *name, int nsz) {
     int i = 0;
@@ -3107,11 +3160,15 @@ int main(int argc, char **argv) {
      * sitting next to the source that names them (lines appended as they
      * load are scanned in turn). */
     for (scan = 0; scan < g_nlines; scan++) {
-        char proc[MAX_NAME];
+        char proc[MAX_NAME], ext[16];
         if (g_lines[scan].is_text) {
             continue;
         }
-        if (parse_set_proc(g_lines[scan].text, proc, MAX_NAME)) {
+        if (parse_set_format(g_lines[scan].text, proc, MAX_NAME, ext, (int)sizeof(ext))) {
+            if (try_load_format(g_lines[scan].src, proc, ext) != 0) {
+                return 1;
+            }
+        } else if (parse_set_proc(g_lines[scan].text, proc, MAX_NAME)) {
             if (try_load_proc(g_lines[scan].src, proc) != 0) {
                 return 1;
             }

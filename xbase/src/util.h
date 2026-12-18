@@ -15,6 +15,9 @@ void out_console(const char *s);
  * through route -- the screen, the printer, the alternate file as the
  * SETs say; NULL puts it back on the screen */
 void out_set_route(void (*route)(const char *s));
+/* With a terminal, the console's text goes through write (screen.c: the
+ * cells it keeps, and the cursor ROW() and COL() give); NULL: stdout */
+void out_set_console(void (*write)(const char *s));
 #ifndef UTIL_NO_PRINTF_WRAP
 #define printf out_printf
 #endif

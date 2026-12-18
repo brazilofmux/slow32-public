@@ -17,6 +17,9 @@
 #include <ctype.h>
 #include <strings.h>
 
+static int quit_asked;   /* a program said QUIT */
+
+
 static int prog_srcline(const program_t *prog, int pc);
 
 static prog_state_t state;
@@ -2545,8 +2548,9 @@ static void prog_run(void) {
         /* Normal execution */
         }
         quit = prog_execute_line(line);
-        if (quit) {
+        if (quit) {   /* QUIT: dBASE III leaves, from a program as from the prompt */
             state.running = 0;
+            quit_asked = 1;
             return;
         }
 
@@ -2608,6 +2612,10 @@ static void prog_run_top(void) {
  * Ignore raised the error again, without end. */
 static void do_failed(void) {
     if (state.running) state.pc++;
+}
+
+int prog_quit_asked(void) {
+    return quit_asked;
 }
 
 void prog_do(const char *arg) {

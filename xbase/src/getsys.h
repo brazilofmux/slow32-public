@@ -40,7 +40,9 @@ int fn_readupdated(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
 int fn_readformat(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
 int fn_getdosetkey(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
 void getsys_run_format(void);
+void getsys_set_format(const char *proc);   /* SET FORMAT TO, compiled: the procedure READ calls */
 int fn_updated(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
+int getsys_read_exit(void);   /* READEXIT(): Up and Down leave the READ at its ends */
 int fn_readexit(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
 int fn_readinsert(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);
 int fn_readkill(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result);

@@ -132,6 +132,7 @@ void prog_init(void);
 
 /* Execute a DO command (file or WHILE) */
 void prog_do(const char *arg);
+int prog_quit_asked(void);   /* QUIT in a program: the interpreter ends */
 
 /* Call a procedure synchronously (safe from command handlers like menus).
    The procedure runs to completion before this function returns. */

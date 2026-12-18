@@ -634,14 +634,14 @@ static int fn_valtype(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result
 /* QOUT / QQOUT: what ? and ?? are */
 static int fn_qout(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx;
-    cmd_qout(args, nargs, 1);
+    cmd_qout(args, nargs, 1, 0);
     *result = val_nil();
     return 0;
 }
 
 static int fn_qqout(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx;
-    cmd_qout(args, nargs, 0);
+    cmd_qout(args, nargs, 0, 0);
     *result = val_nil();
     return 0;
 }

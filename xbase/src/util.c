@@ -184,6 +184,17 @@ int str_like(const char *text, const char *pattern) {
 
 static int g_at_bol = 1;
 static void (*g_route)(const char *s);
+static void (*g_console)(const char *s);   /* the terminal's, when there is one */
+
+void out_set_console(void (*write)(const char *s)) {
+    fflush(stdout);   /* what went before, out ahead of it */
+    g_console = write;
+}
+
+static void console_put(const char *s) {
+    if (g_console) g_console(s);
+    else fputs(s, stdout);
+}
 
 int  out_at_line_start(void)     { return g_at_bol; }
 void out_set_line_start(int bol) { g_at_bol = bol; }
@@ -193,8 +204,8 @@ void out_console(const char *s) {
     size_t len = strlen(s);
     if (!len) return;
     if (!g_at_bol && s[len - 1] == '\n' && s[0] != '\n')
-        fputc('\n', stdout);
-    fputs(s, stdout);
+        console_put("\n");
+    console_put(s);
     g_at_bol = s[len - 1] == '\n';
 }
 

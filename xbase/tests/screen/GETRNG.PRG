@@ -1,0 +1,14 @@
+* RANGE refused, SET DELIMITERS, SET CONFIRM, READKEY()
+CLEAR
+SET DELIMITERS ON
+SET CONFIRM ON
+age = 0
+s = SPACE(3)
+t = "xyz"
+@ 2,0 SAY "Age" GET age PICTURE "999" RANGE 1, 120
+@ 3,0 SAY "S" GET s
+@ 4,0 SAY "T" GET t
+READ
+@ 6,0 SAY age
+@ 7,0 SAY s + "|" + t + "|"
+@ 8,0 SAY READKEY()

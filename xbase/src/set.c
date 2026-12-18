@@ -53,6 +53,7 @@ void set_init(set_options_t *opts) {
     opts->margin = 0;
     opts->message_row = -1;  /* disabled by default */
     opts->wrap = 0;
+    opts->menu = 1;
     opts->softseek = 0;
     opts->unique = 0;
     opts->memowidth = 50;
@@ -227,7 +228,8 @@ void set_execute(set_options_t *opts, const char *arg) {
         /* SET MENU or SET MENUS */
         const char *q = p + 4;
         if (*q == 'S' || *q == 's') q++;
-        parse_on_off(q);
+        val = parse_on_off(q);
+        if (val >= 0) opts->menu = val;
         return;
     }
     if (str_imatch(p, "STATUS")) {
@@ -431,6 +433,7 @@ void set_execute(set_options_t *opts, const char *arg) {
         if (str_imatch(p, "TO")) p = skip_ws(p + 2);
         str_copy(opts->format, p, sizeof(opts->format));
         trim_right(opts->format);
+        cmd_set_format(opts->format);
         return;
     }
 

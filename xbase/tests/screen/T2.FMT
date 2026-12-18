@@ -1,0 +1,3 @@
+@ 2,0 SAY "P1" GET a
+READ
+@ 4,0 SAY "P2" GET b

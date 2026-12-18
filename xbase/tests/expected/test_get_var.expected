@@ -28,7 +28,7 @@ xBase interpreter 1.0
 . 
 0
 . 
-     0
+  0.00
 . 
 . 
  12.50
@@ -53,7 +53,7 @@ xBase interpreter 1.0
 . 
 .T.
 . 
-.T.
+T
 . 
 . 
 .T.
@@ -62,7 +62,7 @@ NIL
 . . . 
       1 record replaced
 . 
-.T.
+T
 . 
 . 
 .T.

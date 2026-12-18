@@ -4,6 +4,7 @@ xBase interpreter 1.0
 . . . 
         40
 . . 
+
 error         24 Call stack overflow
 Do cancelled
 . . 

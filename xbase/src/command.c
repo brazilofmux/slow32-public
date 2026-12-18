@@ -150,6 +150,14 @@ static void ctx_setup(void) {
     expr_ctx.area_lookup = area_lookup_dbf;
 }
 
+/* The interpreter's start: with a terminal, the screen cleared before the
+ * banner, as dBASE III starts on a clear screen -- the cursor is then
+ * where the cells say it is */
+void cmd_start(void) {
+    ctx_setup();
+    if (screen_term_available()) screen_tclear(0);
+}
+
 /* ---- Command lex helpers ---- */
 static int cmd_kw(const lexer_t *l, const char *kw) {
     return l->current.type == TOK_IDENT && is_keyword(l->current.text, kw);
@@ -1091,6 +1099,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
             dbf_close(db);
             close_all_indexes(wa);
             area_unlock(wa);
+            area_close_format(wa);
             wa->alias[0] = '\0';
             wa->locate_cond[0] = '\0';
             wa->locate_while[0] = '\0';
@@ -1162,6 +1171,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
             dbf_close(db);
             close_all_indexes(wa);
             area_unlock(wa);
+            area_close_format(wa);
             wa->alias[0] = '\0';
         }
 
@@ -3998,7 +4008,7 @@ static int console_prompt(const char **pp, const char *dflt) {
             report_expr_error();
             return 0;
         }
-        cmd_qout(&v, 1, 1);
+        cmd_qout(&v, 1, 1, 0);
     } else {
         cmd_output("\n");
         if (dflt) cmd_output(dflt);
@@ -4137,14 +4147,89 @@ static void cmd_wait(const char *arg) {
 }
 
 /* ---- ? / ?? (print expressions) ---- */
+
+/* The names an expression reads, each looked up as its evaluation would
+ * look it up (no side effects): 0, or -1 with the error of the first not
+ * there.  Not inside a code block, and not what is assigned to. */
+static int names_there(const ast_node_t *n) {
+    value_t v;
+    int i;
+    if (!n) return 0;
+    switch (n->type) {
+    case AST_MEMVAR:
+    case AST_FIELD:
+    case AST_ALIAS_FIELD:
+        return ast_eval((ast_node_t *)n, &expr_ctx, &v);
+    case AST_ARRAY_ACCESS:
+        if (ast_eval_name(&expr_ctx, n->array.name, &v) != 0) return -1;
+        return names_there(n->array.index1) || names_there(n->array.index2) ? -1 : 0;
+    case AST_BINOP:
+        return names_there(n->binop.left) || names_there(n->binop.right) ? -1 : 0;
+    case AST_UNOP:
+        return names_there(n->unop.child);
+    case AST_FUNC_CALL:
+        for (i = 0; i < n->call.nargs; i++) if (names_there(n->call.args[i])) return -1;
+        return 0;
+    case AST_ASSIGN:
+        return names_there(n->assign.value);
+    case AST_ARRAY_LIT:
+        for (i = 0; i < n->list.n; i++) if (names_there(n->list.elems[i])) return -1;
+        return 0;
+    case AST_INDEX:
+        return names_there(n->index.base) || names_there(n->index.index) ? -1 : 0;
+    case AST_SEND:
+        if (names_there(n->send.base)) return -1;
+        for (i = 0; i < n->send.nargs; i++) if (names_there(n->send.args[i])) return -1;
+        return 0;
+    default:
+        return 0;
+    }
+}
+
+/* dBASE III's ?: the line's expressions compiled and their names found
+ * first -- a name not there is the error, and nothing printed -- then the
+ * new line, then each expression evaluated as it comes and printed: ?
+ * COL(), COL() is 0 and 3, and what came before one that fails stays */
+static void print_dbase(const char *arg, int newline) {
+    ast_node_t *nodes[MAX_FUNC_ARGS];
+    const char *p = skip_ws(arg), *err = NULL;
+    int n = 0, i, ok = 1;
+    while (*p && n < MAX_FUNC_ARGS) {
+        if (!(nodes[n] = ast_compile_adv(&p, &memvar_store, &err))) {
+            expr_ctx.error = err ? err : "Syntax error";
+            report_expr_error();
+            ok = 0;
+            break;
+        }
+        n++;
+        p = skip_ws(p);
+        if (*p != ',') break;
+        p = skip_ws(p + 1);
+    }
+    if (ok && *p) {   /* ? 1 2: dBASE's error, where the 2 was dropped */
+        prog_error(ERR_SYNTAX, "Unrecognized phrase/keyword in command");
+        ok = 0;
+    }
+    for (i = 0; ok && i < n; i++)
+        if (names_there(nodes[i]) != 0) { report_expr_error(); ok = 0; }
+    if (ok && newline) cmd_output("\n");
+    for (i = 0; ok && i < n; i++) {
+        value_t v;
+        if (ast_eval(nodes[i], &expr_ctx, &v) != 0) { report_expr_error(); break; }
+        cmd_qout(&v, 1, 0, i > 0);
+    }
+    for (i = 0; i < n; i++) ast_free(nodes[i]);
+}
+
 static void cmd_print_expr(const char *arg, int newline) {
     const char *p;
     value_t vals[MAX_FUNC_ARGS];
     int n = 0;
 
-    /* ? is QOUT(): its arguments are evaluated first, then it starts a new
-     * line and prints them (dBASE III and Clipper alike); ?? the same
-     * without the new line.  An argument that fails prints nothing. */
+    /* Compiled, ? is Clipper's QOUT(): its arguments are evaluated first,
+     * then it starts a new line and prints them; ?? the same without the
+     * new line, and an argument that fails prints nothing */
+    if (val_dbase_widths()) { print_dbase(arg, newline); return; }
     p = skip_ws(arg);
     while (*p && n < MAX_FUNC_ARGS) {
         if (ast_eval_adv(&expr_ctx, &p, &vals[n]) != 0) {
@@ -4164,12 +4249,13 @@ static void cmd_print_expr(const char *arg, int newline) {
         return;
     }
 
-    cmd_qout(vals, n, newline);
+    cmd_qout(vals, n, newline, 0);
 }
 
 /* QOUT / QQOUT: a new line (QOUT), then the values, a space apart, to the
- * console stream (SET DEVICE is @ ... SAY's alone) */
-void cmd_qout(const value_t *vals, int n, int newline) {
+ * console stream (SET DEVICE is @ ... SAY's alone); after says the first
+ * follows another, a space before it too */
+void cmd_qout(const value_t *vals, int n, int newline, int after) {
     int i;
     if (newline) cmd_output("\n");
     for (i = 0; i < n; i++) {
@@ -4177,7 +4263,7 @@ void cmd_qout(const value_t *vals, int n, int newline) {
         const char *text = buf;
         if (vals[i].type == VAL_CHAR) text = val_text(&vals[i]);   /* the whole text, however long */
         else val_to_display(&vals[i], buf, sizeof(buf));
-        if (i > 0) cmd_output(" ");
+        if (i > 0 || after) cmd_output(" ");
         cmd_output(text);
     }
 }
@@ -5888,6 +5974,7 @@ void cmd_close_all(void) {
             dbf_close(&wa->db);
         close_all_indexes(wa);
         area_unlock(wa);
+        area_close_format(wa);
         wa->alias[0] = '\0';
         wa->locate_cond[0] = '\0';
         wa->locate_while[0] = '\0';
@@ -6868,7 +6955,108 @@ static void h_rename(dbf_t *db, lexer_t *l) { (void)db; char arg[256]; lex_next(
 static void h_accept(dbf_t *db, lexer_t *l) { (void)db; char arg[256]; lex_next(l); lex_get_remaining(l, arg, sizeof(arg)); cmd_accept(arg); }
 static void h_input(dbf_t *db, lexer_t *l) { (void)db; char arg[256]; lex_next(l); lex_get_remaining(l, arg, sizeof(arg)); cmd_input(arg); }
 static void h_wait(dbf_t *db, lexer_t *l) { (void)db; char arg[256]; lex_next(l); lex_get_remaining(l, arg, sizeof(arg)); cmd_wait(arg); }
-static void h_read(dbf_t *db, lexer_t *l) { (void)db; (void)l; if (!getsys_read_through_program()) { getsys_run_format(); screen_read(); getsys_release_getlist(); } }
+/* SET FORMAT TO [<file>]: dBASE III's, the .FMT file's text read into
+ * the current work area (CLOSE FORMAT, and closing the table, let it go);
+ * Clipper's, a procedure READ calls first (the compiler has compiled
+ * the file in as one, as it compiles a DO's) */
+void cmd_set_format(const char *arg) {
+    char name[256], path[300];
+    FILE *fp = NULL;
+    long n;
+    char *text;
+    int k;
+    str_copy(name, skip_ws(arg), sizeof(name));
+    trim_right(name);
+    area_close_format(cur_wa());
+    getsys_set_format(NULL);
+    if (!name[0]) return;
+    if (!val_dbase_widths()) {   /* Clipper: the procedure, by its name */
+        char *dot = strrchr(name, '.');
+        if (dot && !strchr(dot, '/')) *dot = '\0';
+        getsys_set_format(name);
+        return;
+    }
+    snprintf(path, sizeof(path), "%s%s", name, strchr(name, '.') && !strchr(strrchr(name, '.'), '/') ? "" : ".FMT");
+    for (k = 0; k < 3 && !fp; k++) {   /* as named, upper case, lower case */
+        char *q;
+        if (k == 1) for (q = path; *q; q++) *q = (char)toupper((unsigned char)*q);
+        if (k == 2) for (q = path; *q; q++) *q = (char)tolower((unsigned char)*q);
+        fp = fopen(path, "rb");
+    }
+    if (!fp) { file_not_found(path); return; }
+    fseek(fp, 0, SEEK_END);
+    n = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    text = malloc((size_t)n + 1);
+    if (!text) { fclose(fp); return; }
+    n = (long)fread(text, 1, (size_t)n, fp);
+    text[n] = '\0';
+    fclose(fp);
+    cur_wa()->format = text;
+}
+
+/* A line of a format file, the READ that ends a page or not */
+static int format_line_is_read(const char *s) {
+    s = skip_ws(s);
+    return strncasecmp(s, "READ", 4) == 0 && !isalnum((unsigned char)s[4]) && s[4] != '_';
+}
+
+/* A format's pages: a READ line ends one, if more follows */
+int cmd_format_pages(const char *text) {
+    int npages = 1;
+    const char *p;
+    for (p = text; *p; ) {
+        const char *e = strchr(p, '\n');
+        const char *next = e ? e + 1 : p + strlen(p);
+        if (format_line_is_read(p) && *skip_ws(next)) npages++;
+        p = next;
+    }
+    return npages;
+}
+
+/* A format's page on a cleared screen: its commands run, its GETs made */
+void cmd_format_page(const char *text, int page) {
+    int at = 0;
+    const char *p;
+    screen_clear_gets();
+    screen_tclear(0);
+    for (p = text; *p && at <= page; ) {
+        const char *e = strchr(p, '\n');
+        const char *next = e ? e + 1 : p + strlen(p);
+        char line[MAX_LINE_LEN];
+        int len = (int)(next - p);
+        if (len >= (int)sizeof(line)) len = (int)sizeof(line) - 1;
+        memcpy(line, p, (size_t)len);
+        line[len] = '\0';
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r' || line[len - 1] == 0x1a)) line[--len] = '\0';
+        if (format_line_is_read(line)) at++;
+        else if (at == page && *skip_ws(line)) cmd_execute(cur_db(), line);
+        p = next;
+    }
+}
+
+/* dBASE III's READ with a format open: the screen cleared, the format's
+ * page run -- its commands, up to a READ in it or its end -- and its GETs
+ * read; PgDn (or leaving the last GET) goes on to the next page, PgUp
+ * back, Esc and Ctrl-End stop */
+static void read_format(const char *text) {
+    int page = 0, npages = cmd_format_pages(text);
+    for (;;) {
+        int code;
+        cmd_format_page(text, page);
+        screen_read();
+        code = screen_readkey() & 0xFF;
+        if (code == 12 || code == 14) break;
+        if (code == 6 || code == 4) { if (page == 0) break; page--; }
+        else if (++page >= npages) break;
+    }
+}
+
+static void h_read(dbf_t *db, lexer_t *l) {
+    (void)db; (void)l;
+    if (val_dbase_widths() && cur_wa()->format) { read_format(cur_wa()->format); return; }
+    if (!getsys_read_through_program()) { getsys_run_format(); screen_read(); getsys_release_getlist(); }
+}
 
 /* KEYBOARD <cString>: clear the typeahead buffer, stuff the string */
 static void h_keyboard(dbf_t *db, lexer_t *l) {
@@ -7150,9 +7338,14 @@ static void h_close(dbf_t *db, lexer_t *l) {
         }
         set_opts.alternate_on = 0;
         lex_next(l);
+    } else if (cmd_kw(l, "FORMAT")) {
+        cmd_set_format("");
+        lex_next(l);
     } else if (dbf_is_open(db)) {
         dbf_close(db);
         close_all_indexes(cur_wa());
+        area_unlock(cur_wa());
+        area_close_format(cur_wa());
         cur_wa()->alias[0] = '\0';
         clear_filter(cur_wa());
         cur_wa()->order = 0;

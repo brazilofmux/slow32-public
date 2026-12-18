@@ -1,0 +1,2 @@
+@ 2,0 SAY "Name" GET name
+@ 3,0 SAY "Age" GET age

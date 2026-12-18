@@ -58,6 +58,8 @@ static int scr_rows = 25, scr_cols = 80;
  * 28, F2 to F10 are -1 to -9 */
 
 static int typeahead_next(void);
+static void console_write(const char *s);
+static int readkey_code(int key);
 
 void screen_init(void) {
     read_line_typed_ahead = typeahead_next;
@@ -69,6 +71,7 @@ void screen_init(void) {
     /* Try to negotiate terminal service. If denied (e.g. --deny term),
      * fall back to console mode (newlines + spaces). */
     scr.term_available = (term_init() == 0) ? 1 : 0;
+    if (scr.term_available) out_set_console(console_write);
     /* the program's text is CP437, as on the PC: the terminal shows each
      * byte as its CP437 character and gives keys back as CP437 bytes
      * (docs/SPEC.md 8.14.7; docs/plans/xbase-utf8.md).  An older host
@@ -91,6 +94,7 @@ void screen_codepage_changed(void) {
 void screen_shutdown(void) {
 #if HAS_TERM
     if (scr.term_available) {
+        out_set_console(NULL);
         term_cleanup();
         scr.term_available = 0;
     }
@@ -129,6 +133,7 @@ static void term_set_color(int fg, int bg) { (void)fg; (void)bg; }
 static void term_clear(int mode) { (void)mode; }
 static void term_begin_update(void) { }
 static void term_end_update(void) { }
+static int term_set_raw(int raw) { (void)raw; return 0; }
 #endif
 
 /* ---- The shadow screen ----
@@ -230,6 +235,46 @@ void screen_tgoto(int row, int col) {
  * and scroll the whole screen up (PE's status line ends one past column 79) */
 static int shadow_full(void) {
     return shadow_row == scr_rows - 1 && shadow_col >= scr_cols;
+}
+
+/* The console's new line at the bottom row: the screen moves up a row,
+ * as dBASE III's and Clipper's do */
+static void shadow_scroll(void) {
+    int c;
+    unsigned char a = shadow_attr();
+    shadow_init();
+    memmove(&shadow[0], &shadow[1], (size_t)(scr_rows - 1) * sizeof shadow[0]);
+    for (c = 0; c < scr_cols; c++) { shadow[scr_rows - 1][c].ch = ' '; shadow[scr_rows - 1][c].attr = a; shadow[scr_rows - 1][c].wide = 0; }
+}
+
+/* The console stream (?, LIST, messages, the dot prompt) with a terminal:
+ * into the cells at the cursor, as @ ... SAY writes, so that the two keep
+ * their order and ROW() and COL() follow both.  A new line is a line
+ * feed, and a carriage return before it while the terminal is raw (as a
+ * READ has it), which does no more than it is told; at the bottom row it
+ * scrolls. */
+static int term_raw;   /* the terminal raw: a new line is told its carriage return */
+
+int screen_set_raw(int raw) {
+    term_raw = raw;
+    return term_set_raw(raw);
+}
+
+static void console_write(const char *s) {
+    char *buf = malloc(strlen(s) + 1), *p, *nl;
+    if (!buf) { term_puts(s); return; }
+    strcpy(buf, s);
+    for (p = buf; ; p = nl + 1) {
+        nl = strchr(p, '\n');
+        if (nl) *nl = '\0';
+        if (*p) screen_tputs(p);
+        if (!nl) break;
+        if (shadow_row >= scr_rows - 1) shadow_scroll();
+        else shadow_row++;
+        shadow_col = 0;
+        term_puts(term_raw ? "\r\n" : "\n");
+    }
+    free(buf);
 }
 
 void screen_tputs(const char *s) {
@@ -612,9 +657,11 @@ int screen_stream_quiet(void) {
 /* ---- @SAY ---- */
 void screen_say(int row, int col, const char *expr_str, const char *picture) {
     expr_ctx_t *ctx = cmd_get_expr_ctx();
-    value_t val;
+    value_t val, t;
     char buf[256];
-    char formatted[256];
+    const char *formatted = buf;
+    char *clipped = NULL;
+    int width;
 
     if (ast_eval_dynamic(expr_str, ctx, &val) != 0) {
         if (ctx->error) prog_error(expr_error_code(ctx->error), ctx->error);
@@ -624,47 +671,121 @@ void screen_say(int row, int col, const char *expr_str, const char *picture) {
     if (picture && picture[0]) {
         /* PICTURE is TRANSFORM's: a number too wide for it is stars, the
          * '@' functions apply, decimals line up */
-        value_t args[2], t;
+        value_t args[2];
         args[0] = val;
         args[1] = val_str(picture);
         if (func_call(ctx, "TRANSFORM", args, 2, &t) != 0) {
             if (ctx->error) prog_error(expr_error_code(ctx->error), ctx->error);
             return;
         }
-        str_copy(formatted, t.type == VAL_CHAR ? val_text(&t) : "", sizeof(formatted));
+        formatted = t.type == VAL_CHAR ? val_text(&t) : "";
+    } else if (val.type == VAL_CHAR) {
+        formatted = val_text(&val);   /* the whole text, however long */
+    } else if (val.type == VAL_LOGIC) {
+        formatted = val.logic ? "T" : "F";   /* dBASE III's and Clipper's SAY */
     } else {
         if (val.type == VAL_NUM) val_to_display(&val, buf, sizeof(buf));
         else val_to_string(&val, buf, sizeof(buf));
-        str_copy(formatted, buf, sizeof(formatted));
+    }
+    width = cp_columns(formatted, (int)strlen(formatted));
+    /* Clipper clips at the screen's edge, the cursor past it; dBASE III
+     * goes on to the next line */
+    if (!val_dbase_widths() && cmd_get_device() != 1 && col + width > scr_cols) {
+        int n = (int)strlen(formatted), i = 0, used = 0, room = col < scr_cols ? scr_cols - col : 0;
+        while (i < n) {
+            unsigned c;
+            int k = cp_decode(formatted + i, n - i, &c), w = cp_width(c);
+            if (used + w > room) break;
+            used += w;
+            i += k;
+        }
+        if ((clipped = malloc((size_t)i + 1)) != NULL) {
+            memcpy(clipped, formatted, (size_t)i);
+            clipped[i] = '\0';
+        }
     }
 
     if (cmd_get_device() == 1) {
         screen_print_at(row, col, formatted);
     } else {
+        const char *shown = clipped ? clipped : formatted;
         goto_pos(row, col);
 #if HAS_TERM
-        if (scr.term_available)
-            screen_tputs(formatted);
-        else
+        if (scr.term_available) {
+            if (*shown) screen_tputs(shown);
+            if (clipped) { shadow_row = row; shadow_col = col + width; }   /* past the edge */
+        } else
 #endif
         if (!screen_stream_quiet())
-            printf("%s", formatted);
+            printf("%s", shown);
     }
-    screen_update_pos(row, col, cp_columns(formatted, (int)strlen(formatted)));
+    if (clipped) {
+        free(clipped);
+        scr.last_row = row;
+        scr.last_col = (col < 1 ? 1 : col) + width;   /* as screen_update_pos counts, unwrapped */
+    } else
+        screen_update_pos(row, col, width);
 }
 
 /* ---- @GET ---- */
 static void get_show_initial(const get_entry_t *g);
+static int get_field_only;   /* screen_get_field(): a field, a variable of its name or not */
+static int (*read_key_hook)(int key);   /* a key READ's caller takes first (1: taken) */
+void screen_set_read_key_hook(int (*hook)(int key)) { read_key_hook = hook; }
+static void get_edit_text(const get_entry_t *g, char *out, int size);
+
+static int get_picture_window(const char *picture, int value_width);
+
+/* One character where the cursor is, as @ ... SAY writes */
+static void screen_putc_at_cursor(char c) {
+    char s[2];
+    s[0] = c;
+    s[1] = '\0';
+#if HAS_TERM
+    if (scr.term_available) { screen_tputs(s); return; }
+#endif
+    if (!screen_stream_quiet()) printf("%s", s);
+    scr.last_col++;
+}
+
+/* A GET on a field of the current table, never on a variable of its name
+ * (EDIT's) */
+void screen_get_field(int row, int col, const char *name) {
+    get_field_only = 1;
+    screen_get(row, col, name, NULL, NULL, NULL, NULL, NULL);
+    get_field_only = 0;
+}
+
+/* A logical GET is a column: T or F, or Y or N under a Y picture */
+static void get_logic_text(int v, const char *picture, char *out) {
+    const char *t = picture ? strrchr(picture, ' ') : NULL;
+    int yn = picture && (t ? strpbrk(t, "Yy") != NULL : picture[0] != '@' && strpbrk(picture, "Yy") != NULL);
+    out[0] = yn ? (v ? 'Y' : 'N') : (v ? 'T' : 'F');
+    out[1] = '\0';
+}
 
 void screen_get(int row, int col, const char *varname, const char *picture,
                 const value_t *range_lo, const value_t *range_hi,
                 const char *valid_expr, const char *when_expr) {
     memvar_store_t *store = cmd_get_memvar_store();
     value_t val;
+    const set_options_t *so = cmd_get_set_opts();
+    char delim[3] = "";
 
     if (scr.ngets >= MAX_GETS) {
         prog_error(ERR_SYNTAX, "Too many GETs");
         return;
+    }
+    /* SET DELIMITERS ON: the first delimiter where the GET was to stand,
+     * the field a column right of it, the second after the field (TO's
+     * one character both, DEFAULT colons) -- dBASE III's and Clipper's */
+    if (so && so->delimiters_on && cmd_get_device() != 1) {
+        const char *d = so->delimiters[0] ? so->delimiters : ":";
+        delim[0] = d[0];
+        delim[1] = d[1] ? d[1] : d[0];
+        goto_pos(row, col);
+        screen_putc_at_cursor(delim[0]);
+        col++;
     }
 
     scr.gets[scr.ngets].row = row;
@@ -711,14 +832,15 @@ void screen_get(int row, int col, const char *varname, const char *picture,
      * preprocessor writes it -- a LOCAL stays reachable from a program's
      * reader (CA's GETSYS.PRG); a field's Get has no block, the editor
      * writes the record */
-    if (memvar_find(store, varname, &val) == 0)
+    if (!get_field_only && memvar_find(store, varname, &val) == 0)
         scr.gets[scr.ngets].getobj = getsys_note_get_expr(row, col, varname, picture, valid_expr, when_expr);
     else
         scr.gets[scr.ngets].getobj = getsys_note_get(row, col, varname, picture, valid_expr, when_expr);
 
     /* Get current value for display */
-    if (memvar_find(store, varname, &val) == 0) {
-        val_to_string(&val, scr.gets[scr.ngets].initial, sizeof(scr.gets[scr.ngets].initial));
+    if (!get_field_only && memvar_find(store, varname, &val) == 0) {
+        if (val.type == VAL_LOGIC) get_logic_text(val.logic, picture, scr.gets[scr.ngets].initial);
+        else val_to_string(&val, scr.gets[scr.ngets].initial, sizeof(scr.gets[scr.ngets].initial));
         scr.gets[scr.ngets].type = val.type;
         scr.gets[scr.ngets].width = cp_chars(scr.gets[scr.ngets].initial, (int)strlen(scr.gets[scr.ngets].initial));   /* in characters (codepage.h) */
         /* a number's field is ten wide at least (STR()'s width); a string's
@@ -738,12 +860,28 @@ void screen_get(int row, int col, const char *varname, const char *picture,
             trim_right(raw);
             scr.gets[scr.ngets].is_field = 1;
             scr.gets[scr.ngets].field_index = fi;
-            if (db->fields[fi].type == 'N') {
+            if (db->fields[fi].type == 'N' || db->fields[fi].type == 'F') {
                 double nv = atof(raw);
                 scr.gets[scr.ngets].type = VAL_NUM;
-                val_to_string(&(value_t){.type=VAL_NUM,.num=nv},
-                              scr.gets[scr.ngets].initial,
-                              sizeof(scr.gets[scr.ngets].initial));
+                if (!raw[0])   /* a blank field shows blank (APPEND's new record) */
+                    scr.gets[scr.ngets].initial[0] = '\0';
+                else
+                    val_to_string(&(value_t){.type=VAL_NUM,.num=nv},
+                                  scr.gets[scr.ngets].initial,
+                                  sizeof(scr.gets[scr.ngets].initial));
+                if (!scr.gets[scr.ngets].picture[0]) {
+                    /* the field's own template, its decimal point where the
+                     * field has it: "999.9" for N(5,1) -- a blank one shows
+                     * "   . ", and "." typed goes to the decimals (dBASE
+                     * III's EDIT; Clipper's Get finds the point in the
+                     * field's text alike) */
+                    int w = db->fields[fi].length, d = db->fields[fi].decimals, k;
+                    char *t = scr.gets[scr.ngets].picture;
+                    if (w > 60) w = 60;
+                    for (k = 0; k < w; k++) t[k] = '9';
+                    if (d > 0 && d < w - 1) t[w - d - 1] = '.';
+                    t[w] = '\0';
+                }
             } else if (db->fields[fi].type == 'D' || db->fields[fi].type == 'L') {
                 /* a date edits as a date (through SET DATE) and a logical as
                  * a logical: given back as the raw text, "19940124" stored
@@ -757,7 +895,9 @@ void screen_get(int row, int col, const char *varname, const char *picture,
                     fv = val_logic(raw[0] == 'T' || raw[0] == 't' || raw[0] == 'Y' || raw[0] == 'y');
                     scr.gets[scr.ngets].type = VAL_LOGIC;
                 }
-                val_to_string(&fv, scr.gets[scr.ngets].initial, sizeof(scr.gets[scr.ngets].initial));
+                if (fv.type == VAL_LOGIC && !raw[0]) scr.gets[scr.ngets].initial[0] = '\0';   /* blank: blank */
+                else if (fv.type == VAL_LOGIC) get_logic_text(fv.logic, picture, scr.gets[scr.ngets].initial);
+                else val_to_string(&fv, scr.gets[scr.ngets].initial, sizeof(scr.gets[scr.ngets].initial));
             } else {
                 scr.gets[scr.ngets].type = VAL_CHAR;
                 str_copy(scr.gets[scr.ngets].initial, raw,
@@ -776,6 +916,13 @@ void screen_get(int row, int col, const char *varname, const char *picture,
     /* Display the field, as wide as the picture lets it be (@S<n> is a
      * window; a 127-wide value painted whole ran over DBU's dialog) */
     get_show_initial(&scr.gets[scr.ngets]);
+    if (delim[0]) {
+        const get_entry_t *g = &scr.gets[scr.ngets];
+        char et[1024];
+        get_edit_text(g, et, (int)sizeof(et));
+        goto_pos(row, col + get_picture_window(g->picture, cp_chars(et, (int)strlen(et))));
+        screen_putc_at_cursor(delim[1]);
+    }
     scr.ngets++;
 }
 
@@ -784,14 +931,99 @@ int read_dbase_key(void);
 #endif
 
 typedef struct get_picture get_picture_t;
+struct get_picture {
+    int clear, upper, alpha, scroll, literal_r;
+    char tmpl[64];
+};
+static int get_picture_literal(const get_picture_t *pic, int pos);
 static void parse_get_picture(const char *p, get_picture_t *pic);
 static int get_picture_window(const char *picture, int value_width);
 
 /* The GET's value shown where it sits, cut to the picture's window */
+/* The GET's text as it is shown and edited: a number through its picture
+ * (12.5 under "999.99" is " 12.50", 1234.5 under "9,999.99" "1,234.50"),
+ * or right-justified in its field without one ("        -3"); else the
+ * value's text */
+static void get_edit_text(const get_entry_t *g, char *out, int size) {
+    str_copy(out, g->initial, (size_t)size);
+    if (g->type != VAL_NUM) return;
+    if (!g->initial[0] && g->picture[0]) {   /* a blank field: the template's literals over blanks ("   . ") */
+        get_picture_t pic;
+        int k;
+        parse_get_picture(g->picture, &pic);
+        for (k = 0; pic.tmpl[k] && k < size - 1; k++)
+            out[k] = get_picture_literal(&pic, k) ? pic.tmpl[k] : ' ';
+        out[k] = '\0';
+        return;
+    }
+    if (g->picture[0]) {
+        value_t a[2], r;
+        a[0] = val_num(strtod(g->initial, NULL));
+        a[1] = val_str(g->picture);
+        if (func_call(cmd_get_expr_ctx(), "TRANSFORM", a, 2, &r) == 0 && r.type == VAL_CHAR)
+            str_copy(out, val_text(&r), (size_t)size);
+        else
+            cmd_get_expr_ctx()->error = NULL;
+    } else {
+        int n = (int)strlen(out);
+        if (n < g->width && g->width < size) {
+            memmove(out + (g->width - n), out, (size_t)n + 1);
+            memset(out, ' ', (size_t)(g->width - n));
+        }
+    }
+}
+
+/* The GET's value as it is now, as the editor comes to it: what an earlier
+ * pass of the READ stored (Up back to a GET showed what it had when @ ...
+ * GET ran, and an edit stored through Up was lost), or the program changed
+ * (Clipper's oGet:setFocus(); dBASE III edits the variable's value too) */
+static void get_refresh(get_entry_t *g) {
+    value_t v;
+    int got;
+    if (g->is_field && (g->type == VAL_NUM || g->type == VAL_LOGIC)) {
+        /* a blank number or logical stays blank, as screen_get() shows it */
+        dbf_t *db = cmd_get_expr_ctx()->db;
+        char raw[256];
+        if (db && dbf_is_open(db) && g->field_index >= 0 && g->field_index < db->field_count) {
+            dbf_get_field_raw(db, g->field_index, raw, sizeof(raw));
+            trim_right(raw);
+            if (!raw[0]) { g->initial[0] = '\0'; return; }
+        }
+    }
+    if (g->getobj.type == VAL_OBJECT && getsys_has_block(&g->getobj))
+        got = getsys_varget(&g->getobj, &v) == 0;
+    else if (!g->is_field)
+        got = memvar_find(cmd_get_memvar_store(), g->varname, &v) == 0;
+    else
+        got = ast_eval_name(cmd_get_expr_ctx(), g->varname, &v) == 0;
+    if (!got || v.type != g->type) { cmd_get_expr_ctx()->error = NULL; return; }
+    if (v.type == VAL_LOGIC) get_logic_text(v.logic, g->picture, g->initial);
+    else val_to_string(&v, g->initial, sizeof(g->initial));
+    if (g->is_field && v.type == VAL_CHAR) trim_right(g->initial);
+}
+
+/* get_edit_text() as the editor's cells, fwidth of them, a number
+ * right-justified */
+static int get_cells(const char *s, unsigned *c, int max);
+static int get_edit_cells(const get_entry_t *g, unsigned *cb, int fwidth) {
+    char et[1024];
+    int len, k;
+    get_edit_text(g, et, (int)sizeof(et));
+    len = get_cells(et, cb, 255);
+    if (g->type == VAL_NUM && len < fwidth) {
+        memmove(cb + (fwidth - len), cb, (size_t)len * sizeof cb[0]);
+        for (k = 0; k < fwidth - len; k++) cb[k] = ' ';
+        len = fwidth;
+    }
+    while (len < fwidth && len < 255) cb[len++] = ' ';
+    return len;
+}
+
 static void get_show_initial(const get_entry_t *g) {
     char shown[1024];   /* characters, so UTF-8's bytes (codepage.h) */
-    int w = get_picture_window(g->picture, cp_chars(g->initial, (int)strlen(g->initial)));
-    str_copy(shown, g->initial, sizeof(shown));
+    int w;
+    get_edit_text(g, shown, (int)sizeof(shown));
+    w = get_picture_window(g->picture, cp_chars(shown, (int)strlen(shown)));
     if (g->type == VAL_CHAR && g->picture[0]) {
         /* through the picture, as a Get displays its buffer: a template's
          * literals stand in a blank field ("999-9999" over eight blanks
@@ -931,10 +1163,6 @@ static void get_store_initial(get_entry_t *g) {
 }
 
 /* ---- The GET editor's picture ---- */
-struct get_picture {
-    int clear, upper, alpha, scroll, literal_r;
-    char tmpl[64];
-};
 
 /* The columns a GET occupies on screen: the template's length, or the
  * @S window, else the value's own width */
@@ -1085,6 +1313,24 @@ static void scoreboard_insert(int inserting) {
     if (getsys_style() && scoreboard_on()) scoreboard_say(60, inserting ? "Ins" : "   ");
 }
 
+/* dBASE III's refusal in a READ: "<msg> (press SPACE)" on row 0 from
+ * column 39, every key but the space passed over, then wiped; -1 when
+ * the input has ended */
+static int press_space(const char *msg) {
+    char text[200];
+    int r = shadow_row, c = shadow_col, k, n, key;
+    snprintf(text, sizeof(text), "%s (press SPACE)", msg);
+    n = cp_chars(text, (int)strlen(text));
+    screen_tgoto(0, 39);
+    screen_tputs(text);
+    screen_tgoto(r, c);
+    do key = screen_getkey(); while (key != ' ' && key != KEY_NONE);
+    screen_tgoto(0, 39);
+    for (k = 0; k < n; k++) screen_tputc(' ');
+    screen_tgoto(r, c);
+    return key == KEY_NONE ? -1 : 0;
+}
+
 void scoreboard_message(const char *msg) {
     int len = (int)strlen(msg), col = scr_cols - 1 - len < 60 ? scr_cols - 1 - len : 60, k;
     char blank[96];
@@ -1168,7 +1414,17 @@ void screen_read(void) {
     if (scr.term_available) {
         /* Full-screen READ with terminal support */
         int escaped = 0;
-        term_set_raw(1);
+        int carry = -1;   /* dBASE III: Up and Down keep the cursor's place in the field */
+        screen_set_raw(1);
+        if (scr.ngets == 0 && !getsys_style()) {
+            /* dBASE III: a READ with no GETs waits for a key and takes it
+             * (Clipper's returns at once) */
+            int k = screen_getkey();
+            last_key = k == KEY_NONE ? 13 : k;
+            screen_set_raw(0);
+            read_exit_key = readkey_code(last_key);
+            return;
+        }
 
         for (i = 0; i < scr.ngets && !escaped; i++) {
             char buf[1024];   /* the field as text: 255 characters of UTF-8 at most */
@@ -1207,6 +1463,7 @@ void screen_read(void) {
             int stale_hi = -1;  /* positions below it show the edit; -1: none */
             char start_buf[1024];   /* the field as editing began: left so, it is not assigned */
             parse_get_picture(scr.gets[i].picture, &pic);
+            if (!have_kept) get_refresh(&scr.gets[i]);
             if (scr.gets[i].type == VAL_DATE && !pic.tmpl[0]) {
                 /* a date edits through the date format: digits where the
                  * date has them, its separators fixed ("99/99/99") */
@@ -1216,6 +1473,8 @@ void screen_read(void) {
                     pic.tmpl[k] = (t[k] == '/' || t[k] == '.' || t[k] == '-') ? t[k] : '9';
                 pic.tmpl[k] = '\0';
             }
+            if (scr.gets[i].type == VAL_LOGIC && !pic.tmpl[0])   /* T, F, Y or N */
+                str_copy(pic.tmpl, "L", sizeof(pic.tmpl));
             fwidth = scr.gets[i].width;
             if (pic.tmpl[0]) {
                 fwidth = (int)strlen(pic.tmpl);
@@ -1232,7 +1491,11 @@ void screen_read(void) {
             dwidth = (pic.scroll > 0 && pic.scroll < fwidth) ? pic.scroll : fwidth;
             nav = 0;
 
-            len = get_cells(scr.gets[i].initial, cb, 255);
+            {
+                char et[1024];
+                get_edit_text(&scr.gets[i], et, (int)sizeof(et));
+                len = get_cells(et, cb, 255);
+            }
             if (scr.gets[i].type == VAL_NUM) {
                 /* a number sits right-justified in its field, and the
                  * first digit typed replaces it ("20" over 10 became 200
@@ -1256,6 +1519,14 @@ void screen_read(void) {
                 for (k = 0; k < fwidth && pic.tmpl[k]; k++)
                     if (get_picture_literal(&pic, k)) cb[k] = (unsigned char)pic.tmpl[k];
             }
+            if (scr.gets[i].type == VAL_CHAR) {
+                /* the value as the picture shows it: its capitals (@! or a
+                 * template's !) from the start, "ab" under "!X" is "Ab" */
+                int k;
+                for (k = 0; k < fwidth; k++)
+                    if (pic.upper || (k < (int)strlen(pic.tmpl) && pic.tmpl[k] == '!'))
+                        cb[k] = (unsigned)towupper((wint_t)cb[k]);
+            }
             get_uncells(cb, fwidth, start_buf, (int)sizeof(start_buf));
             if (have_kept) {
                 /* edited again after a refused value: the text as it was
@@ -1266,12 +1537,15 @@ void screen_read(void) {
                 have_kept = 0;
             }
             pos = 0;  /* cursor at start of field (dBase convention) */
+            if (carry >= 0 && !getsys_style()) pos = carry < fwidth ? carry : fwidth - 1;
+            carry = -1;
             while (pos < fwidth && pic.tmpl[0] && get_picture_literal(&pic, pos)) pos++;
 
             get_paint(&scr.gets[i], cb, fwidth, dwidth, win, pos);
 
             for (;;) {
                 key = screen_getkey();
+                if (read_key_hook && key != KEY_NONE && read_key_hook(key)) continue;   /* EDIT's Ctrl-U */
                 if (cp_key_char(key) < 0) stale_hi = -1;   /* edited otherwise: the field as it is */
                 if (key != KEY_NONE && key != 0 && screen_check_key_handler(key)) {
                     /* a SET KEY handler ran; CLEAR GETS in it ends the READ,
@@ -1284,11 +1558,11 @@ void screen_read(void) {
                 if (key == K_ESC) { /* Escape - cancel READ */
                     last_key = 27;
                     escaped = 1;
-                    len = get_cells(scr.gets[i].initial, cb, 255);
+                    len = get_edit_cells(&scr.gets[i], cb, fwidth);
                     break;
                 }
-                if (key == K_UP || key == K_SH_TAB) { last_key = key; nav = -1; break; }
-                if (key == K_DOWN || key == K_TAB) { last_key = key; nav = 0; break; }
+                if (key == K_UP || key == K_SH_TAB) { last_key = key; nav = -1; if (key == K_UP) carry = pos; break; }
+                if (key == K_DOWN || key == K_TAB) { last_key = key; nav = 0; if (key == K_DOWN) carry = pos; break; }
                 if (key == K_PGUP || key == K_PGDN || key == K_CTRL_W) { last_key = key; nav = 1; break; }
                 if (key == K_LEFT) { if (pos > 0) pos--; }
                 else if (key == K_RIGHT) { if (pos < fwidth - 1) pos++; }
@@ -1311,8 +1585,33 @@ void screen_read(void) {
                     int k;
                     for (k = pos; k < fwidth; k++) cb[k] = ' ';
                 } else if (key == K_CTRL_U) {
-                    len = get_cells(scr.gets[i].initial, cb, 255);
-                    while (len < fwidth) cb[len++] = ' ';
+                    len = get_edit_cells(&scr.gets[i], cb, fwidth);
+                } else if (scr.gets[i].type == VAL_NUM && (key == '.' || key == ',') &&
+                           pic.tmpl[0] && strchr(pic.tmpl, '.') && pos <= (int)(strchr(pic.tmpl, '.') - pic.tmpl)) {
+                    /* a decimal point typed: what is typed before it is the
+                     * whole number, the field shows it through the picture
+                     * and the cursor goes past the point (GETSYS's
+                     * oGet:toDecPos(); dBASE III alike, the old decimals
+                     * still shown until typed over) */
+                    int dp = (int)(strchr(pic.tmpl, '.') - pic.tmpl), k;
+                    char text[256];
+                    value_t a[2], r;
+                    if (first_key && pic.clear) {
+                        if (!getsys_style()) { memcpy(stale, cb, sizeof stale); stale_hi = 0; }
+                        for (k = 0; k < fwidth; k++) if (!get_picture_literal(&pic, k)) cb[k] = ' ';
+                    }
+                    for (k = dp; k < fwidth; k++) if (!get_picture_literal(&pic, k)) cb[k] = ' ';
+                    get_uncells(cb, fwidth, text, (int)sizeof(text));
+                    a[0] = getsys_number_from_text(text, scr.gets[i].picture);
+                    a[1] = val_str(scr.gets[i].picture);
+                    if (func_call(cmd_get_expr_ctx(), "TRANSFORM", a, 2, &r) == 0 && r.type == VAL_CHAR) {
+                        unsigned nb[256];
+                        int nl = get_cells(val_text(&r), nb, 255);
+                        if (nl == fwidth) memcpy(cb, nb, (size_t)fwidth * sizeof cb[0]);
+                    } else cmd_get_expr_ctx()->error = NULL;
+                    pos = dp + 1 < fwidth ? dp + 1 : fwidth - 1;
+                    if (stale_hi >= 0) stale_hi = dp + 1;
+                    first_key = 0;
                 } else if (cp_key_char(key) >= 0) {
                     int ch = get_picture_accept(&pic, pos, key);
                     if (ch == 0) continue;   /* the template refuses it */
@@ -1369,6 +1668,7 @@ void screen_read(void) {
                     v = get_text_value(&scr.gets[i], buf, &bad);
                     if (bad) {
                         if (getsys_style()) { scoreboard_message("Invalid Date"); scoreboard_insert(get_insert_mode); }
+                        else if (press_space("Invalid date.") != 0) { last_key = 27; escaped = 1; break; }
                         { str_copy(kept_edit, buf, sizeof(kept_edit)); have_kept = 1; refused = 1; continue; }   /* GETSYS: oGet:badDate(), the GET is edited again */
                     }
                 }
@@ -1395,21 +1695,19 @@ void screen_read(void) {
                         scoreboard_message(rmsg);
                         { str_copy(kept_edit, buf, sizeof(kept_edit)); have_kept = 1; refused = 1; continue; }
                     }
-                } else if (scr.gets[i].has_range && v.type == VAL_NUM) {
-                    double n = v.num;
-                    double lo = scr.gets[i].range_lo.num;
-                    double hi = scr.gets[i].range_hi.num;
-                    if (n < lo || n > hi) {
-                        char rmsg[80];
-                        snprintf(rmsg, sizeof(rmsg), "Range: %g to %g", lo, hi);
-                        screen_tgoto(scr_rows - 1, 1);
-                        screen_tputs(rmsg);
-                        term_getkey();  /* wait for acknowledgment */
-                        screen_tgoto(scr_rows - 1, 1);
-                        {
-                            int ri;
-                            for (ri = 0; ri < 40; ri++) screen_tputc(' ');
-                        }
+                } else if (scr.gets[i].has_range) {
+                    /* dBASE III: "RANGE is 1 to 120 (press SPACE)" on row 0
+                     * from column 39, every key but the space ignored, then
+                     * the message wiped and the value edited again */
+                    value_t lt, gt;
+                    if (ast_eval_binop(cmd_get_expr_ctx(), OP_LT, &v, &scr.gets[i].range_lo, &lt) != 0 || (lt.type == VAL_LOGIC && lt.logic) ||
+                        ast_eval_binop(cmd_get_expr_ctx(), OP_GT, &v, &scr.gets[i].range_hi, &gt) != 0 || (gt.type == VAL_LOGIC && gt.logic)) {
+                        char rmsg[160], a[64], b[64];
+                        cmd_get_expr_ctx()->error = NULL;
+                        val_to_string(&scr.gets[i].range_lo, a, sizeof(a));
+                        val_to_string(&scr.gets[i].range_hi, b, sizeof(b));
+                        snprintf(rmsg, sizeof(rmsg), "RANGE is %s to %s", skip_ws(a), skip_ws(b));
+                        if (press_space(rmsg) != 0) { last_key = 27; escaped = 1; break; }   /* input gone: the READ ends */
                         { str_copy(kept_edit, buf, sizeof(kept_edit)); have_kept = 1; refused = 1; continue; }  /* reject, keep current value */
                     }
                 }
@@ -1442,7 +1740,7 @@ void screen_read(void) {
                 } else if (!untouched) {
                     get_store_value(&scr.gets[i], &v);
                 }
-                {   /* UPDATED() */
+                if (!untouched) {   /* UPDATED() */
                     char nv[256];
                     val_to_string(&v, nv, sizeof(nv));
                     if (strcmp(nv, scr.gets[i].initial) != 0) read_updated = 1;
@@ -1450,18 +1748,27 @@ void screen_read(void) {
                 /* an accepted number shown again as it now is, right-justified
                  * through its picture -- in both dialects: Teacher's Pet's
                  * Quicksilver build shows " 3" once "3" typed over "30" is
-                 * accepted, the old digit gone */
-                if (v.type == VAL_NUM) get_show_value(&scr.gets[i], &v);
+                 * accepted, the old digit gone (a blank field left as it
+                 * was stays blank) */
+                if (v.type == VAL_NUM && !untouched) get_show_value(&scr.gets[i], &v);
                 break;  /* accepted */
             }
             } /* for (;;) */
-            if (nav < 0 && i > 0) i -= 2;
-            else if (nav > 0) break;
+            /* Up from the first GET, Down from the last: dBASE III's READ
+             * ends (READKEY() 4 and 5); Clipper's stays where it is unless
+             * READEXIT() is on (GETSYS's Settle()) */
+            if (nav < 0) {
+                if (i > 0) i -= 2;
+                else if (!getsys_style() || getsys_read_exit()) break;
+                else i -= 1;
+            } else if (nav > 0) break;
+            else if (i == scr.ngets - 1 && (last_key == K_DOWN || last_key == K_TAB) &&
+                     getsys_style() && !getsys_read_exit())
+                i -= 1;
         }
 
-        term_set_raw(0);
-        /* Set READKEY() value based on how READ was exited */
-        read_exit_key = (last_key == 27) ? 36 : 12;
+        screen_set_raw(0);
+        read_exit_key = readkey_code(last_key);
     } else
 #endif
     {
@@ -1545,7 +1852,7 @@ void screen_read(void) {
             }
         }
         last_key = 13;
-        read_exit_key = 12;
+        read_exit_key = readkey_code(last_key);
     }
 
     read_var[0] = '\0';
@@ -1759,7 +2066,7 @@ int screen_menu_to(void) {
 
 #if HAS_TERM
     if (scr.term_available) {
-        term_set_raw(1);
+        screen_set_raw(1);
 
         for (;;) {
             /* Redraw all prompts: current in reverse, others normal */
@@ -1835,7 +2142,7 @@ int screen_menu_to(void) {
             screen_message(msg_row, "");
         }
 
-        term_set_raw(0);
+        screen_set_raw(0);
     } else
 #endif
     {
@@ -2401,6 +2708,7 @@ int read_dbase_key(void) {
         /* Possible escape sequence -- check if more bytes follow */
         if (!term_kbhit()) return 27;  /* bare Escape */
         ch2 = term_getkey();
+        if (ch2 < 0) { input_ended = 1; return 27; }   /* the input's last key (-1 was F2) */
         if (ch2 == '[') {
             /* CSI: parameters (digits and ;) then a final byte.  The
              * second parameter is the modifier: 5 is Ctrl (xterm). */
@@ -2524,9 +2832,9 @@ int screen_key_pending(void) {
 #if HAS_TERM
     if (scr.term_available) {
         int hit;
-        term_set_raw(1);
+        screen_set_raw(1);
         hit = term_kbhit();
-        term_set_raw(0);
+        screen_set_raw(0);
         return hit;
     }
 #endif
@@ -2590,12 +2898,12 @@ int screen_inkey(double timeout) {
 #if HAS_TERM
     if (scr.term_available) {
         int key;
-        term_set_raw(1);
+        screen_set_raw(1);
 
         if (timeout == 0.0) {
             /* Poll — non-blocking */
             if (!term_kbhit()) {
-                term_set_raw(0);
+                screen_set_raw(0);
                 return 0;
             }
             key = read_dbase_key();
@@ -2611,7 +2919,7 @@ int screen_inkey(double timeout) {
             key = term_wait_key((int)(timeout * 1000.0)) ? read_dbase_key() : 0;
         }
 
-        term_set_raw(0);
+        screen_set_raw(0);
         if (key != 0 && key != KEY_NONE) {
             last_key = key;   /* function keys too: their codes are negative (F10 is -9) */
             if (screen_check_key_handler(key)) return 0;
@@ -2644,9 +2952,9 @@ int screen_answer_key(void) {
 #if HAS_TERM
     if (scr.term_available) {
         if (input_ended) return -1;
-        term_set_raw(1);
+        screen_set_raw(1);
         k = read_dbase_key();
-        term_set_raw(0);
+        screen_set_raw(0);
         return k == KEY_NONE ? -1 : k;
     }
 #endif
@@ -2658,6 +2966,25 @@ int screen_answer_key(void) {
 
 int screen_lastkey(void) {
     return last_key;
+}
+
+/* READKEY(): dBASE III's code for the key that ended the READ, 256 more
+ * when anything changed -- as CA's READKEY.PRG gives it in Clipper */
+static int readkey_code(int key) {
+    int code;
+    switch (key) {
+    case K_UP:        code = 4; break;
+    case K_DOWN:      code = 5; break;
+    case K_PGUP:      code = 6; break;
+    case K_PGDN:      code = 7; break;
+    case K_ESC:       code = 12; break;
+    case K_CTRL_W:    code = 14; break;
+    case K_CTRL_PGUP: code = 34; break;
+    case K_CTRL_PGDN: code = 35; break;
+    default:          code = key == K_ENTER || key >= 32 ? 15 : 0; break;   /* Enter, or typed past the end */
+    }
+    if (key == K_ESC && !getsys_style()) return code;   /* dBASE III: Esc is 12, what was changed or not */
+    return code ? code + (read_updated ? 256 : 0) : 0;
 }
 
 int screen_readkey(void) {
@@ -2745,15 +3072,18 @@ int screen_check_key_handler(int keycode) {
     return 0;
 }
 
-/* SET ESCAPE's check between statements: Esc interrupts; any other key
- * typed while the program runs is kept for the next read, as dBASE's
- * type-ahead keeps it (it was thrown away); ended input is not polled
- * again (a pipe at its end reads ready forever) */
+/* SET ESCAPE's check between statements: Esc interrupts when it is the
+ * next key; any other key typed while the program runs is kept for the
+ * next read, as dBASE's type-ahead keeps it (it was thrown away), and an
+ * Esc behind such keys is kept with them -- dBASE III looks at the first
+ * key alone, so a READ's Esc typed ahead ends the READ (it interrupted
+ * the program); ended input is not polled again (a pipe at its end reads
+ * ready forever) */
 int screen_check_escape(void) {
 #if HAS_TERM
     if (scr.term_available && !input_ended && term_kbhit()) {
         int k = read_dbase_key();
-        if (k == 27) return 1;
+        if (k == 27 && typeahead_head >= typeahead_len) return 1;
         if (k != 0 && k != KEY_NONE) {   /* F-keys are negative */
             if (typeahead_head >= typeahead_len) typeahead_head = typeahead_len = 0;
             if (typeahead_len < TYPEAHEAD_MAX) typeahead[typeahead_len++] = k;

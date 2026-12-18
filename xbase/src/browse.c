@@ -349,95 +349,96 @@ static int edit_cell(browse_state_t *bs, int field_idx,
 /* ------------------------------------------------------------------ */
 
 #if HAS_TERM
-static void edit_paint_header(browse_state_t *bs)
-{
-    dbf_t *db = bs->db;
-    int is_del = (db->record_buf[0] == '*');
-    screen_tgoto(1, 1);
-    screen_tattr(7);
-    {
-        char hdr[128];
-        int i, len;
-        snprintf(hdr, sizeof(hdr), " Record: %u/%u%s",
-                 db->current_record, db->record_count,
-                 is_del ? "  *Del*" : "");
-        len = strlen(hdr);
-        screen_tputs(hdr);
-        for (i = len; i < bs->screen_cols; i++) screen_tputc(' ');
+/* dBASE III's EDIT, a READ of the record's fields: "Record No." on row 0
+ * ("Del" at column 42 for a deleted record), SET MENU's help box on rows
+ * 1 to 6, then a field to a row, its name at column 0 and its GET at
+ * column 12 (a memo "memo").  The READ's end says where to go: PgDn, or
+ * past the last field, the next record (past the last record EDIT ends,
+ * at the end of the file); PgUp, or Up from the first field, the one
+ * before (EDIT ends at the first); Ctrl-End or Ctrl-W ends EDIT; Esc ends
+ * it with the record as it was, every field.  Ctrl-U deletes the record,
+ * or recalls it. */
+/* SET MENU's box: CP437, as dBASE III draws it (the arrows are 0x18 to
+ * 0x1B); its two border rows drawn by edit_menu_border() */
+static const char *const edit_menu[4] = {
+    "\xBA" " CURSOR   <-- --> " "\xBA" "         UP   DOWN   " "\xBA" "    DELETE    " "\xBA" " Insert Mode:  Ins  " "\xBA",
+    "\xBA" "  Char:     " "\x1B" "  " "\x1A" "  " "\xBA" " Field:   " "\x18" "     " "\x19" "    " "\xBA" " Char:   Del  " "\xBA" " Exit/Save:   ^End  " "\xBA",
+    "\xBA" "  Word:  Home End " "\xBA" " Page:  PgUp  PgDn   " "\xBA" " Field:  ^Y   " "\xBA" " Abort:        Esc  " "\xBA",
+    "\xBA" "                  " "\xBA" " Help:   F1          " "\xBA" " Record: ^U   " "\xBA" " Memo:        ^Home " "\xBA",
+};
+
+/* The box's CP437 text: the arrows are control bytes to the terminal, so
+ * their code points in UTF-8, and ^ v > < in CP437 */
+static void put_437(const char *s) {
+    static const unsigned arrows[4] = { 0x2191, 0x2193, 0x2192, 0x2190 };   /* 0x18 to 0x1B */
+    for (; *s; s++) {
+        unsigned char b = (unsigned char)*s;
+        if (b >= 0x18 && b <= 0x1B)
+            screen_tputc(cp_current() == CP_UTF8 ? (int)arrows[b - 0x18] : "^v><"[b - 0x18]);
+        else
+            screen_tputc(cp_char_437(b));
     }
-    screen_tattr(0);
 }
 
-static void edit_paint_help(browse_state_t *bs)
-{
-    screen_tgoto(bs->screen_rows, 1);
-    screen_tattr(7);
-    {
-        const char *help = " ^W=Save  Esc=Exit  PgUp/PgDn=Record  ^U=Del";
-        int i, len = strlen(help);
-        screen_tputs(help);
-        for (i = len; i < bs->screen_cols; i++) screen_tputc(' ');
+/* A border row: left corner, the four sections' rules, the joins between */
+static void edit_menu_border(unsigned char left, unsigned char join, unsigned char right) {
+    static const int widths[4] = { 18, 21, 14, 20 };
+    int k, i;
+    screen_tputc(cp_char_437(left));
+    for (k = 0; k < 4; k++) {
+        for (i = 0; i < widths[k]; i++) screen_tputc(cp_char_437(0xCD));
+        screen_tputc(cp_char_437(k < 3 ? join : right));
     }
-    screen_tattr(0);
 }
 
-static void edit_paint_record(browse_state_t *bs)
-{
-    dbf_t *db = bs->db;
-    int nf = total_fields(bs);
-    int max_name_w = 0;
-    int r, fi, i;
+static dbf_t *edit_db;
 
-    /* Find max field name width */
-    for (i = 0; i < nf; i++) {
-        fi = get_field_index(bs, i);
-        int nlen = strlen(db->fields[fi].name);
-        if (nlen > max_name_w) max_name_w = nlen;
+static void edit_paint_status(dbf_t *db) {
+    char hdr[32];
+    snprintf(hdr, sizeof(hdr), "Record No.%7u", (unsigned)db->current_record);
+    screen_tgoto(0, 0);
+    screen_tputs(hdr);
+    screen_tgoto(0, 42);
+    screen_tputs(db->record_buf[0] == '*' ? "Del" : "   ");
+}
+
+static int edit_key(int key) {
+    if (key != K_CTRL_U || !edit_db) return 0;
+    edit_db->record_buf[0] = edit_db->record_buf[0] == '*' ? ' ' : '*';
+    edit_db->record_dirty = 1;
+    {
+        int r = screen_get_row(), c = screen_get_col();
+        edit_paint_status(edit_db);
+        screen_tgoto(r, c);
     }
+    return 1;
+}
 
-    for (r = 0; r < nf && r < bs->data_rows; r++) {
-        char display[256];
-        int w;
-        fi = get_field_index(bs, r);
-        get_field_display(db, fi, display, sizeof(display));
-        trim_right(display);
-        w = cmd_field_display_width(db, fi);
-
-        screen_tgoto(r + 3, 1);
-        screen_tclear(1);  /* clear to end of line */
-        {
-            char tmp[64];
-            snprintf(tmp, sizeof(tmp), "%*s: ", max_name_w, db->fields[fi].name);
-            screen_tputs(tmp);
-        }
-
-        if (r == bs->cur_field)
-            screen_tattr(7);
-        screen_tputs_cols(display, w);
-        if (r == bs->cur_field)
-            screen_tattr(0);
-    }
-    /* Clear remaining data rows */
-    for (; r < bs->data_rows; r++) {
-        screen_tgoto(r + 3, 1);
-        screen_tclear(1);
-    }
+/* Esc: the record as it was, every field (its index keys with it) */
+static void edit_restore(dbf_t *db, const unsigned char *orig) {
+    char keys[MAX_INDEXES][MAX_INDEX_KEY + 1];
+    if (memcmp(orig, db->record_buf, db->record_size) == 0) return;
+    cmd_indexes_capture_keys(db, keys);
+    memcpy(db->record_buf, orig, db->record_size);
+    db->record_dirty = 1;
+    cmd_indexes_update_current(db, keys);
+    dbf_flush_record(db);
 }
 
 static void cmd_edit_impl(dbf_t *db, const char *args)
 {
     browse_state_t bs;
-    int nf;
+    int nf, menu, top, page = 0, npages = 1;
+    unsigned char *orig;
+    const set_options_t *so = cmd_get_set_opts();
+    const char *fmt = val_dbase_widths() ? area_get_current()->format : NULL;
 
     memset(&bs, 0, sizeof(bs));
     bs.db = db;
     bs.is_edit = 1;
     bs.field_count = 0; /* all fields */
-
-    term_get_size(&bs.screen_rows, &bs.screen_cols);
-    if (bs.screen_rows < 5) bs.screen_rows = 24;
-    if (bs.screen_cols < 20) bs.screen_cols = 80;
-    bs.data_rows = bs.screen_rows - 3;
+    menu = so ? so->menu : 1;
+    top = menu ? 7 : 1;
 
     /* Parse optional record number */
     if (args && args[0]) {
@@ -450,76 +451,94 @@ static void cmd_edit_impl(dbf_t *db, const char *args)
     }
 
     /* Position at first valid record if needed */
-    if (db->current_record == 0 || db->record_count == 0) {
+    if (db->current_record == 0 || db->current_record > db->record_count || db->record_count == 0) {
         if (nav_top(&bs) != 0) {
             prog_error(ERR_RECORD_RANGE, "No records");
             return;
         }
     }
     cmd_follow_relations();
-
-    term_set_raw(1);
-    screen_tclear(0);
-
+    orig = malloc(db->record_size);
+    if (!orig) return;
     nf = total_fields(&bs);
+    if (fmt) npages = cmd_format_pages(fmt);
 
     for (;;) {
-        int key;
-        term_begin_update();
-        edit_paint_header(&bs);
-        edit_paint_record(&bs);
-        edit_paint_help(&bs);
-        term_end_update();
-
-        key = screen_getkey();
-        if (key == KEY_NONE) break;
-
-        if (key == 27 || key == 23) break; /* Esc or Ctrl-W */
-
-        if (key == K_UP) {
-            if (bs.cur_field > 0) bs.cur_field--;
-        } else if (key == K_DOWN || key == 9) { /* Down or Tab */
-            if (bs.cur_field < nf - 1) bs.cur_field++;
-        } else if (key == K_PGDN) {
-            uint32_t save = db->current_record;
-            if (nav_next(&bs) != 0)
-                dbf_read_record(db, save);
-            else
-                cmd_follow_relations();
-        } else if (key == K_PGUP) {
-            uint32_t save = db->current_record;
-            if (nav_prev(&bs) != 0)
-                dbf_read_record(db, save);
-            else
-                cmd_follow_relations();
-        } else if (key == 21) { /* Ctrl-U: toggle delete */
-            db->record_buf[0] = (db->record_buf[0] == '*') ? ' ' : '*';
-            db->record_dirty = 1;
-            dbf_flush_record(db);
-        } else if (key == 13 || key == 10 || (key >= 32 && key < 127)) {
-            /* Enter edit mode for current field */
-            int fi = get_field_index(&bs, bs.cur_field);
-            if (db->fields[fi].type == 'M') continue;
-            {
-                int max_name_w = 0;
-                int i;
-                for (i = 0; i < nf; i++) {
-                    int idx = get_field_index(&bs, i);
-                    int nl = strlen(db->fields[idx].name);
-                    if (nl > max_name_w) max_name_w = nl;
-                }
-                edit_cell(&bs, fi, bs.cur_field + 3,
-                          max_name_w + 3,
-                          cmd_field_display_width(db, fi),
-                          (key == 13 || key == 10) ? 0 : key);
+        int i, code;
+        memcpy(orig, db->record_buf, db->record_size);
+        if (fmt) {
+            /* a format open (dBASE III): its pages and nothing else; past
+             * the last page the next record, before the first the one
+             * before */
+            cmd_format_page(fmt, page);
+            edit_db = db;
+            screen_set_read_key_hook(edit_key);
+            screen_read();
+            screen_set_read_key_hook(NULL);
+            edit_db = NULL;
+            code = screen_readkey() & 0xFF;
+            if (code == 12) { edit_restore(db, orig); break; }
+            if (db->record_dirty) dbf_flush_record(db);
+            if (code == 14) break;
+            if (code == 6 || code == 4) {
+                if (page > 0) { page--; continue; }
+                if (nav_prev(&bs) != 0) break;
+            } else {
+                if (page + 1 < npages) { page++; continue; }
+                page = 0;
+                if (nav_next(&bs) != 0) { cmd_api_skip("1"); break; }
+            }
+            cmd_follow_relations();
+            continue;
+        }
+        screen_clear_gets();
+        screen_tclear(0);
+        edit_paint_status(db);
+        if (menu) {
+            screen_tgoto(1, 0);
+            edit_menu_border(0xC9, 0xCB, 0xBB);
+            for (i = 0; i < 4; i++) { screen_tgoto(2 + i, 0); put_437(edit_menu[i]); }
+            screen_tgoto(6, 0);
+            edit_menu_border(0xC8, 0xCA, 0xBC);
+        }
+        for (i = 0; i < nf && top + i < 24; i++) {
+            int fi = get_field_index(&bs, i);
+            screen_tgoto(top + i, 0);
+            screen_tputs(db->fields[fi].name);
+            if (db->fields[fi].type == 'M') {
+                screen_tgoto(top + i, 12);
+                screen_tputs("memo");
+            } else {
+                screen_get_field(top + i, 12, db->fields[fi].name);
             }
         }
+        edit_db = db;
+        screen_set_read_key_hook(edit_key);
+        screen_read();
+        screen_set_read_key_hook(NULL);
+        edit_db = NULL;
+        code = screen_readkey() & 0xFF;
+        if (code == 12) { edit_restore(db, orig); break; }
+        if (db->record_dirty) dbf_flush_record(db);   /* Ctrl-U's mark */
+        if (code == 14) break;
+        if (code == 6 || code == 4) {
+            if (nav_prev(&bs) != 0) break;
+        } else if (nav_next(&bs) != 0) {
+            cmd_api_skip("1");   /* past the last: the end of the file */
+            break;
+        }
+        cmd_follow_relations();
     }
-
-    screen_tattr(0);
-    term_set_raw(0);
-    screen_tclear(0);
-    screen_tgoto(1, 1);
+    free(orig);
+    screen_clear_gets();
+    /* the screen left as it is, row 0's record number gone and the
+     * cursor home, as dBASE III leaves it (with a format, the cursor
+     * where the READ left it) */
+    if (!fmt) {
+        screen_tgoto(0, 0);
+        screen_tclear(1);
+        screen_tgoto(0, 0);
+    }
 }
 #endif /* HAS_TERM */
 
@@ -772,7 +791,7 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
 
     compute_columns(&bs);
 
-    term_set_raw(1);
+    screen_set_raw(1);
     screen_tclear(0);
     term_begin_update();
     browse_paint_headers(&bs);
@@ -1034,7 +1053,7 @@ static void cmd_browse_impl(dbf_t *db, const char *args)
         dbf_read_record(db, bs.visible_recnos[bs.cur_row]);
 
     screen_tattr(0);
-    term_set_raw(0);
+    screen_set_raw(0);
     screen_tclear(0);
     screen_tgoto(1, 1);
 }

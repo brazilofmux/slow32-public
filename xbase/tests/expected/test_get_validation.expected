@@ -4,11 +4,11 @@ xBase interpreter 1.0
 . . . . . . 
 --- Testing WHEN (val3=0 enables val2) ---
 . 
-50
+        50
 . 
 Edit Me
 . 
-0
+         0
 . 
 
 
@@ -20,7 +20,7 @@ Values after first READ:         60 "Edited"          0
 . . 
 --- Testing VALID (val1 must be > 10) ---
 . 
-60
+        60
 . 
 . 
 Value of val1:         15

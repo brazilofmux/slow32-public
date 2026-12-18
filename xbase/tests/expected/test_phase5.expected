@@ -4,7 +4,8 @@ xBase interpreter 1.0
 . . . 
          0
 . 
-. . *** Type mismatch in +
+. . 
+*** Type mismatch in +
 . 
         15
 . 
@@ -13,6 +14,7 @@ Type mismatch in +
 0
 . 
 . . 
+
         15
 Type mismatch in * or /
 . 

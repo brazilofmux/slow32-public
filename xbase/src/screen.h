@@ -46,6 +46,7 @@ typedef struct {
 
 /* Initialize screen subsystem */
 void screen_init(void);
+int screen_set_raw(int raw);   /* term_set_raw(), the mode remembered */
 
 /* Shutdown screen subsystem (release terminal service) */
 void screen_shutdown(void);
@@ -77,6 +78,8 @@ void screen_box_frame(int r1, int c1, int r2, int c2, const char *frame);
 
 /* READ command */
 void screen_read(void);
+void screen_get_field(int row, int col, const char *name);
+void screen_set_read_key_hook(int (*hook)(int key));   /* EDIT's keys in its READ (NULL: none) */   /* EDIT's GET: the field, a variable of its name or not */
 
 /* CLEAR command */
 void screen_clear(void);

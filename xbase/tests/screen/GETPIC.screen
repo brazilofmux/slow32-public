@@ -1,0 +1,11 @@
+cursor 12 4
+ 1|Name SMITH
+ 2|Age  42
+ 3|Date 01/06/85
+ 4|OK Y
+ 5|Code Ab
+ 7|SMITH     |
+ 8| 42
+ 9|01/06/85
+10|T
+11|ab|
