@@ -636,6 +636,7 @@ value_t screen_active_get(void) {
 void screen_set_modal_get(const value_t *get, const char *varname) {
     modal_get = get ? *get : val_nil();
     str_copy(read_var, varname ? varname : "", sizeof(read_var));
+    str_upper(read_var);   /* READVAR() is the name in capitals (Clipper's) */
 }
 
 void screen_set_read_updated(int updated) {
@@ -730,8 +731,14 @@ void screen_say(int row, int col, const char *expr_str, const char *picture) {
 /* ---- @GET ---- */
 static void get_show_initial(const get_entry_t *g);
 static int get_field_only;   /* screen_get_field(): a field, a variable of its name or not */
-static int (*read_key_hook)(int key);   /* a key READ's caller takes first (1: taken) */
+static int (*read_key_hook)(int key);   /* a key READ's caller takes first (1: taken, 2: the READ ends) */
 void screen_set_read_key_hook(int (*hook)(int key)) { read_key_hook = hook; }
+static int read_start_get, read_start_pos = -1;   /* the next READ's first GET and cursor (BROWSE's) */
+static int read_end_get, read_end_pos;   /* where the last READ ended */
+static int hook_get, hook_pos, hook_width;   /* the GET and the cursor in it as the hook sees a key */
+void screen_set_read_start(int get, int pos) { read_start_get = get; read_start_pos = pos; }
+void screen_read_end(int *get, int *pos) { *get = read_end_get; *pos = read_end_pos; }
+void screen_read_cursor(int *get, int *pos, int *width) { *get = hook_get; *pos = hook_pos; *width = hook_width; }
 static void get_edit_text(const get_entry_t *g, char *out, int size);
 
 static int get_picture_window(const char *picture, int value_width);
@@ -750,10 +757,25 @@ static void screen_putc_at_cursor(char c) {
 
 /* A GET on a field of the current table, never on a variable of its name
  * (EDIT's) */
-void screen_get_field(int row, int col, const char *name) {
+void screen_get_field(int row, int col, const char *name, const char *picture) {
     get_field_only = 1;
-    screen_get(row, col, name, NULL, NULL, NULL, NULL, NULL);
+    screen_get(row, col, name, picture, NULL, NULL, NULL, NULL);
     get_field_only = 0;
+}
+
+/* A GET that shows text and takes no change: BROWSE's and EDIT's "memo",
+ * a stop the cursor comes to */
+void screen_get_text(int row, int col, const char *text) {
+    get_entry_t *g;
+    get_field_only = 1;
+    screen_get(row, col, "", NULL, NULL, NULL, NULL, NULL);
+    get_field_only = 0;
+    if (scr.ngets == 0) return;
+    g = &scr.gets[scr.ngets - 1];
+    str_copy(g->initial, text, sizeof(g->initial));
+    g->width = cp_chars(text, (int)strlen(text));
+    g->readonly = 1;
+    get_show_initial(g);
 }
 
 /* A logical GET is a column: T or F, or Y or N under a Y picture */
@@ -828,11 +850,14 @@ void screen_get(int row, int col, const char *varname, const char *picture,
 
     scr.gets[scr.ngets].is_field = 0;
     scr.gets[scr.ngets].field_index = -1;
+    scr.gets[scr.ngets].readonly = 0;
     /* A variable's Get reads and assigns through a block, as Clipper's
      * preprocessor writes it -- a LOCAL stays reachable from a program's
      * reader (CA's GETSYS.PRG); a field's Get has no block, the editor
      * writes the record */
-    if (!get_field_only && memvar_find(store, varname, &val) == 0)
+    if (get_field_only)   /* EDIT's and BROWSE's own: no Get in GETLIST */
+        scr.gets[scr.ngets].getobj = val_nil();
+    else if (memvar_find(store, varname, &val) == 0)
         scr.gets[scr.ngets].getobj = getsys_note_get_expr(row, col, varname, picture, valid_expr, when_expr);
     else
         scr.gets[scr.ngets].getobj = getsys_note_get(row, col, varname, picture, valid_expr, when_expr);
@@ -1313,6 +1338,15 @@ static void scoreboard_insert(int inserting) {
     if (getsys_style() && scoreboard_on()) scoreboard_say(60, inserting ? "Ins" : "   ");
 }
 
+/* Ins: BROWSE's, which shows it on its status bar */
+int screen_insert_toggle(void) {
+    get_insert_mode = !get_insert_mode;
+    scoreboard_insert(get_insert_mode);
+    return get_insert_mode;
+}
+
+int screen_insert_mode(void) { return get_insert_mode; }
+
 /* dBASE III's refusal in a READ: "<msg> (press SPACE)" on row 0 from
  * column 39, every key but the space passed over, then wiped; -1 when
  * the input has ended */
@@ -1414,7 +1448,12 @@ void screen_read(void) {
     if (scr.term_available) {
         /* Full-screen READ with terminal support */
         int escaped = 0;
-        int carry = -1;   /* dBASE III: Up and Down keep the cursor's place in the field */
+        int carry = read_start_pos;   /* dBASE III: Up and Down keep the cursor's place in the field */
+        int carry_any = carry >= 0;   /* a place BROWSE asked for, in either dialect */
+        int first = read_start_get < scr.ngets ? read_start_get : 0;
+        read_start_get = 0;
+        read_start_pos = -1;
+        read_end_pos = 0;
         screen_set_raw(1);
         if (scr.ngets == 0 && !getsys_style()) {
             /* dBASE III: a READ with no GETs waits for a key and takes it
@@ -1426,13 +1465,14 @@ void screen_read(void) {
             return;
         }
 
-        for (i = 0; i < scr.ngets && !escaped; i++) {
+        for (i = first; i < scr.ngets && !escaped; i++) {
             char buf[1024];   /* the field as text: 255 characters of UTF-8 at most */
             unsigned cb[256];   /* the field as characters while it is edited (codepage.h) */
             int pos, len, key, nav = 0;   /* nav: -1 the GET before, 1 the READ is done */
             char kept_edit[1024];
             int have_kept, refused = 0;
             str_copy(read_var, scr.gets[i].varname, sizeof(read_var));
+            str_upper(read_var);
             active_get = i;
 
             /* WHEN — skip field if false */
@@ -1537,15 +1577,24 @@ void screen_read(void) {
                 have_kept = 0;
             }
             pos = 0;  /* cursor at start of field (dBase convention) */
-            if (carry >= 0 && !getsys_style()) pos = carry < fwidth ? carry : fwidth - 1;
+            if (carry >= 0 && (carry_any || !getsys_style())) pos = carry < fwidth ? carry : fwidth - 1;
             carry = -1;
+            carry_any = 0;
             while (pos < fwidth && pic.tmpl[0] && get_picture_literal(&pic, pos)) pos++;
 
             get_paint(&scr.gets[i], cb, fwidth, dwidth, win, pos);
 
             for (;;) {
                 key = screen_getkey();
-                if (read_key_hook && key != KEY_NONE && read_key_hook(key)) continue;   /* EDIT's Ctrl-U */
+                if (read_key_hook && (key != KEY_NONE || input_ended)) {   /* EDIT's Ctrl-U, BROWSE's keys (and the input's end) */
+                    int h;
+                    hook_get = i;
+                    hook_pos = pos;
+                    hook_width = fwidth;
+                    h = read_key_hook(key);
+                    if (h == 1) continue;
+                    if (h == 2) { last_key = key; nav = 1; read_end_pos = pos; break; }
+                }
                 if (cp_key_char(key) < 0) stale_hi = -1;   /* edited otherwise: the field as it is */
                 if (key != KEY_NONE && key != 0 && screen_check_key_handler(key)) {
                     /* a SET KEY handler ran; CLEAR GETS in it ends the READ,
@@ -1564,8 +1613,24 @@ void screen_read(void) {
                 if (key == K_UP || key == K_SH_TAB) { last_key = key; nav = -1; if (key == K_UP) carry = pos; break; }
                 if (key == K_DOWN || key == K_TAB) { last_key = key; nav = 0; if (key == K_DOWN) carry = pos; break; }
                 if (key == K_PGUP || key == K_PGDN || key == K_CTRL_W) { last_key = key; nav = 1; break; }
-                if (key == K_LEFT) { if (pos > 0) pos--; }
-                else if (key == K_RIGHT) { if (pos < fwidth - 1) pos++; }
+                if (scr.gets[i].readonly &&
+                    (cp_key_char(key) >= 0 || key == K_DEL || key == K_BS || key == 127 || key == K_CTRL_Y))
+                    continue;   /* "memo": shown, not changed */
+                if (key == K_LEFT || key == K_RIGHT) {
+                    /* a character at a time, a template's literals passed
+                     * over; past the field's start or end dBASE III's READ
+                     * goes to the GET before (to its last character) or
+                     * after, and before the first GET ends (READKEY() 0) */
+                    int d = key == K_LEFT ? -1 : 1, p = pos + d;
+                    while (p >= 0 && p < fwidth && pic.tmpl[0] && get_picture_literal(&pic, p)) p += d;
+                    if (p >= 0 && p < fwidth) pos = p;
+                    else if (!getsys_style()) {
+                        last_key = key;
+                        nav = d < 0 ? -1 : 0;
+                        carry = d < 0 ? 9999 : 0;
+                        break;
+                    }
+                }
                 else if (key == K_HOME) pos = 0;
                 else if (key == K_END) {
                     int e = fwidth;
@@ -1767,6 +1832,7 @@ void screen_read(void) {
                 i -= 1;
         }
 
+        read_end_get = i;
         screen_set_raw(0);
         read_exit_key = readkey_code(last_key);
     } else
@@ -2090,8 +2156,8 @@ int screen_menu_to(void) {
             key = screen_getkey();
             if (key != KEY_NONE && key != 0 && screen_check_key_handler(key)) continue;
 
-            if (key == '\r' || key == '\n') {
-                last_key = 13;
+            if (key == '\r' || key == '\n' || (key == KEY_NONE && input_ended)) {
+                last_key = 13;   /* the input's end: the current one, as line mode keeps it */
                 break;
             }
             if (key == 27) {  /* Escape */
@@ -2127,6 +2193,15 @@ int screen_menu_to(void) {
                 } else if (wrap) {
                     cur = 0;
                 }
+            } else if (key > ' ' && key < 127) {
+                /* a prompt's first letter chooses it, and the menu ends
+                 * (Clipper's MENU TO; line mode's letter alike) */
+                int k, hit = -1;
+                for (k = 0; k < n && hit < 0; k++) {
+                    const char *t = skip_ws(scr.prompts[k].text);
+                    if (toupper((unsigned char)*t) == toupper(key)) hit = k;
+                }
+                if (hit >= 0) { cur = hit; last_key = key; break; }
             }
         }
 
@@ -2827,6 +2902,24 @@ void screen_clear_typeahead(void) {
 /* A key waiting, anywhere: NEXTKEY's pushback, the typeahead buffer, the
  * terminal.  The user interface functions call their user function with
  * the idle mode when there is none. */
+/* The next key, left where it is (0: none waiting): what ON KEY and ON
+ * ESCAPE look at between statements -- a key at the terminal comes into
+ * the typeahead buffer, as the look for Esc brings it */
+int screen_peek_key(void) {
+    if (pushed_key > 0) return pushed_key;
+#if HAS_TERM
+    if (typeahead_head >= typeahead_len && scr.term_available && !input_ended && term_kbhit()) {
+        int k = read_dbase_key();
+        if (k != 0 && k != KEY_NONE) {
+            typeahead_head = typeahead_len = 0;
+            typeahead[typeahead_len++] = k;
+        }
+    }
+#endif
+    if (typeahead_head < typeahead_len) return typeahead[typeahead_head];
+    return 0;
+}
+
 int screen_key_pending(void) {
     if (pushed_key > 0 || typeahead_head < typeahead_len) return 1;
 #if HAS_TERM
@@ -2973,6 +3066,7 @@ int screen_lastkey(void) {
 static int readkey_code(int key) {
     int code;
     switch (key) {
+    case K_RIGHT:     code = 1; break;   /* past the last GET's end */
     case K_UP:        code = 4; break;
     case K_DOWN:      code = 5; break;
     case K_PGUP:      code = 6; break;
@@ -3062,8 +3156,15 @@ int screen_check_key_handler(int keycode) {
                 a[2] = val_str(read_var);
                 if (ast_eval_block(ctx, &key_handlers[i].block, a, 3, &r) != 0 && ctx->error)
                     prog_error(expr_error_code(ctx->error), ctx->error);
-            } else {
-                prog_do(key_handlers[i].procedure);
+            } else {   /* SET KEY ... TO procedure: the same three, as Clipper passes them */
+                expr_ctx_t *ctx = cmd_get_expr_ctx();
+                value_t pn, pl;
+                char call[512];
+                func_call(ctx, "PROCNAME", NULL, 0, &pn);
+                func_call(ctx, "PROCLINE", NULL, 0, &pl);
+                snprintf(call, sizeof(call), "%s WITH \"%s\", %d, \"%s\"", key_handlers[i].procedure,
+                         pn.type == VAL_CHAR ? val_text(&pn) : "", pl.type == VAL_NUM ? (int)pl.num : 0, read_var);
+                prog_call_sync(call);   /* run now, inside the READ */
             }
             in_key_handler = 0;
             return 1;

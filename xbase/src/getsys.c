@@ -1358,15 +1358,19 @@ int fn_scroll(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     return 0;
 }
 
-/* DISPBOX(top, left, bottom, right, [frame]): frame 2 or a double-line
- * frame string draws double */
+/* DISPBOX(top, left, bottom, right, [frame]): frame 1 single lines, 2
+ * double; a string, its characters -- the corners and sides clockwise
+ * from the top left, and a ninth to fill the inside with (Clipper's) */
 int fn_dispbox(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     int dbl = 0;
     (void)ctx;
-    if (nargs >= 5) {
-        if (args[4].type == VAL_NUM) dbl = args[4].num == 2;
-        else if (args[4].type == VAL_CHAR) dbl = (unsigned char)val_text(&args[4])[0] == 0xC9 || strstr(val_text(&args[4]), "\xe2\x95\x94") == val_text(&args[4]);
+    if (nargs >= 5 && args[4].type == VAL_CHAR && val_text(&args[4])[0]) {
+        screen_box_frame(arg_num(args, nargs, 0, 0), arg_num(args, nargs, 1, 0),
+                         arg_num(args, nargs, 2, 0), arg_num(args, nargs, 3, 0), val_text(&args[4]));
+        *result = val_nil();
+        return 0;
     }
+    if (nargs >= 5 && args[4].type == VAL_NUM) dbl = args[4].num == 2;
     screen_box(arg_num(args, nargs, 0, 0), arg_num(args, nargs, 1, 0),
                arg_num(args, nargs, 2, 0), arg_num(args, nargs, 3, 0), dbl);
     *result = val_nil();

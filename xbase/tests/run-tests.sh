@@ -138,11 +138,14 @@ run_inkey test_field_get_typed FLDGET.PRG '0225955551234' '^02/25/95\[555-1234\]
 # The screen a program leaves, keys typed (tests/screen: NAME.PRG, its
 # keys, the files it needs), held to NAME.screen -- the last screen as
 # screen.py renders the terminal's output, each checked against dBASE III
-# PLUS's own (chapter 13 of the manual).  The program runs with the
-# terminal, QUIT after it.
+# PLUS's own (chapter 13 of the manual) but for SET MENU's arrows, which
+# CP437 has as control bytes and the terminal is given as ^ v < >.  The
+# program runs with the terminal, QUIT after it.  --in first: the screen
+# as BROWSE's last key left it, before the clear BROWSE ends with.
 run_screen() {
-    local name=$1 prg=$2 keys=$3
+    local name=$1 prg=$2 keys=$3 in=
     shift 3
+    if [ "$name" = "--in" ]; then in=--in; name=$prg prg=$keys keys=$1; shift; fi
     TOTAL=$((TOTAL + 1))
     local d f
     d=$(mktemp -d)
@@ -151,7 +154,7 @@ run_screen() {
     ( cd "$d" && { printf 'SET TALK OFF\nDO %s\n' "${prg%.*}"
                    [ -n "$keys" ] && cat "$BASDIR/tests/screen/$keys"; } |
           timeout 20 "$EMU" -q "$DBASE" > raw 2>&1 )
-    python3 "$BASDIR/tests/screen.py" "$d/raw" > "$d/screen"
+    python3 "$BASDIR/tests/screen.py" $in "$d/raw" > "$d/screen"
     if diff -u "$BASDIR/tests/screen/$name.screen" "$d/screen" > "$d/diff"; then
         echo "  PASS: $name"
         PASS=$((PASS + 1))
@@ -171,6 +174,12 @@ run_screen GETDEC2 GETDEC2.PRG GETDEC2.keys
 run_screen GETNUM GETNUM.PRG ""
 run_screen GETKEYS GETKEYS.PRG GETKEYS.keys
 run_screen GETMOVE GETMOVE.PRG GETMOVE.keys
+run_screen GETLR GETLR.PRG GETLR.keys
+run_screen WAITACC WAITACC.PRG WAITACC.keys
+run_screen INPUTRE INPUTRE.PRG INPUTRE.keys
+run_screen ACCESC ACCESC.PRG ACCESC.keys
+run_screen ONKEY ONKEY.PRG ONKEY.keys
+run_screen MENUKEY MENUKEY.PRG MENUKEY.keys
 run_screen GETEND1 GETEND.PRG GETEND1.keys
 run_screen GETEND2 GETEND.PRG GETEND2.keys
 run_screen GETEND3 GETEND.PRG GETEND3.keys
@@ -181,6 +190,19 @@ run_screen EDITDEL EDITDEL.PRG EDITDEL.keys MKPEOPLE.PRG
 run_screen EDITESC EDITESC.PRG EDITESC.keys MKPEOPLE.PRG
 run_screen EDITEND EDITEND.PRG EDITEND.keys MKPEOPLE.PRG
 run_screen EDITFMT EDITFMT.PRG EDITFMT.keys MKPEOPLE.PRG P.FMT
+# BROWSE: the screen as its last key left it (--in: before its closing clear)
+run_screen --in BRWKEYS BRWKEYS.PRG BRWKEYS.keys MKBRW.PRG
+run_screen --in BRWPAGE BRWPAGE.PRG BRWPAGE.keys MKBRW.PRG
+run_screen --in BRWMENU BRWMENU.PRG BRWMENU.keys MKBRW.PRG
+run_screen --in BRWDEL BRWDEL.PRG BRWDEL.keys MKBRW.PRG
+run_screen --in BRWPAN BRWPAN.PRG BRWPAN.keys MKBRW.PRG
+run_screen --in BRWLOCK BRWLOCK.PRG BRWLOCK.keys MKBRW.PRG
+run_screen --in BRWFRZ BRWFRZ.PRG BRWFRZ.keys MKBRW.PRG
+run_screen --in BRWIDX BRWIDX.PRG BRWIDX.keys MKBRW.PRG
+run_screen --in BRWF1 BRWF1.PRG BRWF1.keys MKBRW.PRG
+run_screen BRWEXIT BRWEXIT.PRG BRWEXIT.keys MKBRW.PRG
+run_screen BRWESC BRWESC.PRG BRWESC.keys MKBRW.PRG
+run_screen BRWNONE BRWNONE.PRG "" MKBRW.PRG
 
 # The printer is PRN, a file: $XBASE_PRN names it (PRN.TXT without it), and
 # what only the printer is given never reaches the screen

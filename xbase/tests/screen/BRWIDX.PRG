@@ -1,0 +1,8 @@
+* BROWSE in an index's order, SET DELETED ON
+DO MKBRW
+SET MENU OFF
+SET DELETED ON
+USE typ
+INDEX ON -ag TO tag
+GO TOP
+BROWSE

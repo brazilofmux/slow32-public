@@ -1,13 +1,24 @@
 #!/usr/bin/env python3
-# screen.py FILE [ROWS COLS]: the screen a program's terminal output leaves
-# (the term service's ANSI, UTF-8), as its rows with text, numbered from
-# 0, after the cursor's place (row and column from 1).  The screen tests
-# (run-tests.sh's run_screen, xbc's run_screen) hold a program's last
-# screen to one recorded from it and checked against dBASE III PLUS's.
+# screen.py [--in] FILE [ROWS COLS]: the screen a program's terminal output
+# leaves (the term service's ANSI, UTF-8), as its rows with text, numbered
+# from 0, after the cursor's place (row and column from 1).  The screen
+# tests (run-tests.sh's run_screen, xbc's run_screen) hold a program's
+# last screen to one recorded from it and checked against dBASE III
+# PLUS's.  --in: the output up to its last clear of the screen -- a
+# full-screen command's (BROWSE's) as the last key left it, before the
+# clear it ends with.
 import re
 import sys
 
-data = open(sys.argv[1], 'rb').read().decode('utf-8', 'replace')
+args = sys.argv[1:]
+cut = args[:1] == ['--in']
+if cut:
+    args = args[1:]
+sys.argv[1:] = args
+raw = open(sys.argv[1], 'rb').read()
+if cut and b'\x1b[2J' in raw:
+    raw = raw[:raw.rfind(b'\x1b[2J')]
+data = raw.decode('utf-8', 'replace')
 R = int(sys.argv[2]) if len(sys.argv) > 2 else 25
 C = int(sys.argv[3]) if len(sys.argv) > 3 else 80
 scr = [[' '] * C for _ in range(R)]

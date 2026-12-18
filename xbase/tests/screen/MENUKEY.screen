@@ -1,0 +1,11 @@
+cursor 13 9
+ 1|+---+
+ 2||...|
+ 3|+---+
+ 5|Add  Change  Quit
+ 6|chose 2
+ 8|qbc
+ 9|qbc
+11|One  Two
+12|then 1.
+14|MENUKEY 15 X X

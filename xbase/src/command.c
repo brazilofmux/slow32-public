@@ -28,6 +28,8 @@
 #include "ast.h"
 #include "browse.h"
 #include "menu.h"
+#include "keys.h"
+#include "codepage.h"
 #include "csv_import.h"
 
 /* Persistent expression context */
@@ -249,6 +251,13 @@ static int index_sync(index_t *idx, dbf_t *db) {
     if (index_current_recno(idx) == want) return 1;
     index_seek(idx, key, 0);
     return 0;
+}
+
+/* The controlling index's cursor onto the current record (BROWSE's, which
+ * reads the records it shows and goes back) */
+void cmd_sync_index(dbf_t *db) {
+    index_t *idx = controlling_index();
+    if (idx) index_sync(idx, db);
 }
 
 /* The current record's key for idx, or "" when it is not in idx: its
@@ -4017,6 +4026,57 @@ static int console_prompt(const char **pp, const char *dflt) {
     return 1;
 }
 
+/* A line typed at the terminal for ACCEPT and INPUT, as dBASE III takes
+ * it: each character shown where the console stands as it is typed,
+ * Backspace taking the last back, Enter ending the line; Esc (SET ESCAPE
+ * ON) interrupts, as between statements.  -1: no more input, or the
+ * program was cancelled. */
+static int console_line(char *buf, int size) {
+    int n = 0;
+    screen_set_raw(1);
+    for (;;) {
+        int k = screen_getkey(), c;
+        if (k == KEY_NONE) {
+            if (n == 0) { screen_set_raw(0); return -1; }
+            break;
+        }
+        if (k == 13 || k == '\n') break;
+        if (k == 27) {
+            if (!cmd_get_escape()) continue;
+            screen_set_raw(0);
+            prog_interrupt();
+            if (!prog_is_running()) return -1;
+            screen_set_raw(1);
+            continue;
+        }
+        if (k == K_BS || k == 127) {
+            if (n > 0) {
+                int r = screen_get_row(), col = screen_get_col();
+                do n--; while (n > 0 && ((unsigned char)buf[n] & 0xC0) == 0x80);   /* a character's bytes */
+                if (col > 0) {
+                    screen_tgoto(r, col - 1);
+                    screen_tputc(' ');
+                    screen_tgoto(r, col - 1);
+                }
+            }
+            continue;
+        }
+        c = cp_key_char(k);
+        if (c < 0 || n >= size - 5) continue;
+        {
+            char ch[5];
+            int m = cp_encode((unsigned)c, ch);
+            memcpy(buf + n, ch, (size_t)m);
+            n += m;
+            ch[m] = '\0';
+            cmd_output(ch);
+        }
+    }
+    buf[n] = '\0';
+    screen_set_raw(0);
+    return n;
+}
+
 /* ---- ACCEPT ---- */
 static void cmd_accept(const char *arg) {
     const char *p = skip_ws(arg);
@@ -4048,8 +4108,10 @@ static void cmd_accept(const char *arg) {
         return;
     }
 
-    if (read_line(line, sizeof(line)) < 0)
+    if ((screen_term_available() ? console_line(line, sizeof(line)) : read_line(line, sizeof(line))) < 0) {
+        if (screen_term_available() && !prog_is_running()) return;   /* cancelled by Esc */
         line[0] = '\0';
+    }
 
     val = val_str(line);
     memvar_set(&memvar_store, name, &val);
@@ -4057,7 +4119,7 @@ static void cmd_accept(const char *arg) {
 
 /* ---- INPUT ---- */
 static void cmd_input(const char *arg) {
-    const char *p = skip_ws(arg);
+    const char *p = skip_ws(arg), *again = p;
     char line[256];
     char name[MEMVAR_NAMELEN];
     int i;
@@ -4086,7 +4148,26 @@ static void cmd_input(const char *arg) {
         return;
     }
 
-    if (read_line(line, sizeof(line)) < 0)
+    if (screen_term_available()) {
+        /* dBASE III: a blank answer asks again on the next line, and one
+         * that does not evaluate says why and asks again */
+        for (;;) {
+            const char *q = again;
+            if (console_line(line, sizeof(line)) < 0) {
+                if (!prog_is_running()) return;
+                line[0] = '\0';
+                break;
+            }
+            if (*skip_ws(line)) {
+                ctx_setup();
+                if (ast_eval_dynamic(line, &expr_ctx, &val) == 0) goto got;
+                cmd_output("\n");
+                cmd_output(expr_ctx.error ? expr_ctx.error : "Syntax error");
+                expr_ctx.error = NULL;
+            }
+            if (!console_prompt(&q, NULL)) return;
+        }
+    } else if (read_line(line, sizeof(line)) < 0)
         line[0] = '\0';
 
     ctx_setup();
@@ -4094,6 +4175,7 @@ static void cmd_input(const char *arg) {
         report_expr_error();
         val = val_num(0);
     }
+got:
     val = val_as_variable(&val);        /* (held as an assignment holds it) */
     memvar_set(&memvar_store, name, &val);
 }
@@ -4125,6 +4207,35 @@ static void cmd_wait(const char *arg) {
             }
             has_to = 1;
         }
+    }
+
+    if (screen_term_available()) {
+        /* a key, at once: a character shown and kept, any other key
+         * (Enter, an arrow) the null string; Esc (SET ESCAPE ON)
+         * interrupts (dBASE III) */
+        int k, ch;
+        char text[5];
+        screen_set_raw(1);
+        k = screen_getkey();
+        screen_set_raw(0);
+        if (k == KEY_NONE) k = 13;
+        if (k == 27 && cmd_get_escape()) {
+            prog_interrupt();
+            return;
+        }
+        ch = cp_key_char(k);
+        text[0] = '\0';
+        if (ch >= 32) {
+            text[cp_encode((unsigned)ch, text)] = '\0';
+            cmd_output(text);
+        }
+        screen_set_lastkey(k);
+        screen_check_key_handler(k);
+        if (has_to) {
+            value_t val = val_str(text);
+            memvar_set(&memvar_store, name, &val);
+        }
+        return;
     }
 
     c = getchar();
@@ -7106,8 +7217,18 @@ static void h_on(dbf_t *db, lexer_t *l) {
         lex_get_remaining(l, rest, sizeof rest);   /* after ERROR: the command */
         prog_on_error_command(rest);
     } else if (cmd_kw(l, "KEY")) {
-        /* ON KEY — clear all key handlers */
-        screen_clear_key_handlers();
+        /* ON KEY [command] (dBASE III PLUS); bare, it clears the SET KEY
+         * handlers too */
+        char rest[256];
+        lex_next(l);
+        lex_get_remaining(l, rest, sizeof rest);
+        prog_on_key(rest);
+        if (!*skip_ws(rest)) screen_clear_key_handlers();
+    } else if (cmd_kw(l, "ESCAPE")) {
+        char rest[256];
+        lex_next(l);
+        lex_get_remaining(l, rest, sizeof rest);
+        prog_on_escape(rest);
     } else if (cmd_kw(l, "PAD")) {
         /* ON PAD <padname> OF <menu> ACTIVATE POPUP <popup> */
         char pad_name[32], menu_name[32], popup_name[32];

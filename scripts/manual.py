@@ -75,7 +75,16 @@ what it must do is in its other classes and attributes:
                             interpreter runs.  An {.input} block is
                             the keyboard (the interpreter reads it
                             after DO ex).  The blank line a first ?
-                            writes is not shown
+                            writes is not shown.  .screen: run with
+                            the terminal, the {.input} block its keys
+                            and the output the screen it leaves --
+                            its rows from the top, as
+                            xbase/tests/screen.py renders the
+                            terminal's output -- in a
+                            ```{.output .screen}``` block (with .interp
+                            or .compiled after .screen for one
+                            dialect's), whose lines may be a screen's
+                            80 columns
     ```{.pli .warn expect="not declared"}
                             compiles, with a message holding that text
     ```{.asm}               a fragment: shown, not assembled
@@ -162,15 +171,16 @@ FENCE = re.compile(r'^```\{([^}]*)\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
 CODE = re.compile(r'^```[^\n]*\n(.*?)^```[ \t]*$', re.M | re.S)
 ATTR = re.compile(r'(\.[\w-]+)|(#[\w-]+)|([\w-]+)="([^"]*)"')
 INPUT = re.compile(r'\s*```\{\.input\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
-OUTPUT = re.compile(r'\s*```\{\.output\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
-OUTPUT_AS = re.compile(r'\s*```\{\.output \.(interp|compiled)\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
+OUTPUT = re.compile(r'\s*```\{\.output(?: \.screen)?\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
+OUTPUT_AS = re.compile(r'\s*```\{\.output (?:\.screen )?\.(interp|compiled)\}[ \t]*\n(.*?)^```[ \t]*$', re.M | re.S)
 
 
 def long_lines(text):
     for m in CODE.finditer(text):
         first = text.count('\n', 0, m.start(1)) + 1
+        width = 80 if m.group(0).startswith('```{.output .screen') else 72   # a screen is 80 wide
         for i, l in enumerate(m.group(1).split('\n')):
-            if len(l) > 72:
+            if len(l) > width:
                 yield first + i
 
 
@@ -478,6 +488,22 @@ def xbase_text(raw, interp):
     return t[1:] if t.startswith('\n') else t
 
 
+def xbase_screen(d, raw):
+    """The screen an xBase program left: xbase/tests/screen.py's rows,
+    from the top to the last with text, without their numbers or the
+    cursor's line."""
+    path = os.path.join(d, 'screen.raw')
+    open(path, 'wb').write(raw)
+    r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'xbase', 'tests', 'screen.py'), path],
+                       capture_output=True, text=True)
+    rows = {}
+    for l in r.stdout.split('\n')[1:]:
+        m = re.match(r' *(\d+)\|(.*)$', l)
+        if m:
+            rows[int(m.group(1))] = m.group(2).rstrip()
+    return '\n'.join(rows.get(i, '') for i in range(max(rows) + 1)) if rows else ''
+
+
 def xbase_judge(d, cls, attrs, inp, out, engines):
     """The example compiled (d/ex.s32x) and under the interpreter, each
     held to its output: out is one text for both or {dialect: text}."""
@@ -488,6 +514,10 @@ def xbase_judge(d, cls, attrs, inp, out, engines):
     elif 'interp' in cls:
         ways = ['interp']
     shutil.copy(XBASE, os.path.join(d, 'xbase.s32x'))
+    screen = 'screen' in cls
+    deny = [] if screen else ['--deny', 'term']
+    if screen and 'interp' in ways:   # the program ends the run: no prompt left on the screen
+        open(os.path.join(d, 'ex.prg'), 'a', encoding='utf-8').write('\nQUIT\n')
     for way in ways:
         want = out if isinstance(out, str) else out.get(way)
         if want is None:
@@ -496,12 +526,17 @@ def xbase_judge(d, cls, attrs, inp, out, engines):
         got = None
         for e in (('slow32', 'slow32-fast', 'slow32-dbt') if engines else ('slow32',)):
             if way == 'compiled':
-                argv, stdin = [ENGINES[e], '-q', '--deny', 'term', 'ex.s32x'], inp
+                argv, stdin = [ENGINES[e], '-q'] + deny + ['ex.s32x'], inp
             else:
-                argv = [ENGINES[e], '-q', '--deny', 'term', 'xbase.s32x']
-                stdin = 'SET TALK OFF\nDO ex\n' + inp + 'QUIT\n'
-            r = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=60, cwd=d)
-            so = '\n'.join(program_output(xbase_text(r.stdout, way == 'interp')))
+                argv = [ENGINES[e], '-q'] + deny + ['xbase.s32x']
+                stdin = 'SET TALK OFF\nDO ex\n' + inp + ('' if screen else 'QUIT\n')
+            if screen:
+                r = subprocess.run(argv, input=stdin.encode(), capture_output=True, timeout=60, cwd=d)
+                r.stdout, r.stderr = r.stdout, r.stderr.decode('utf-8', 'replace')
+                so = xbase_screen(d, r.stdout)
+            else:
+                r = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=60, cwd=d)
+                so = '\n'.join(program_output(xbase_text(r.stdout, way == 'interp')))
             if got is None:
                 got = (r.returncode, so, r.stderr)
                 if so != want:

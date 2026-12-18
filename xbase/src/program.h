@@ -162,6 +162,9 @@ void prog_public(struct lexer *l);
 void prog_for(const char *arg);
 void prog_next(void);
 void prog_cancel(void);
+void prog_interrupt(void);
+void prog_on_key(const char *cmd);      /* ON KEY [command] */
+void prog_on_escape(const char *cmd);   /* ON ESCAPE [command] */   /* Esc in a program: "*** INTERRUPTED ***" and the question */
 void prog_cancel_pending(void);   /* the Cancel an error was answered with, once unwound */
 void prog_local(struct lexer *l);
 void prog_static(struct lexer *l);

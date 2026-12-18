@@ -78,6 +78,7 @@ void cmd_api_select(const char *arg);
 void cmd_api_commit(int all);
 void cmd_api_unlock(int all);
 void cmd_api_skip(const char *arg);
+void cmd_sync_index(dbf_t *db);   /* the controlling index onto the current record */
 void cmd_api_go(const char *arg);
 void cmd_api_append_blank(void);
 int  cmd_create_table(const char *filename, dbf_field_t *fields, int nfields);   /* with Clipper's create error */

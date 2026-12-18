@@ -25,6 +25,7 @@ typedef struct {
     struct ast_node *when_ast;
     int is_field;    /* 1 if variable is a database field */
     int field_index; /* field index in db (valid when is_field=1) */
+    int readonly;    /* shown, takes no change (BROWSE's "memo") */
     value_t getobj;  /* the Get object beside it (getsys.c), or NIL */
 } get_entry_t;
 
@@ -78,8 +79,14 @@ void screen_box_frame(int r1, int c1, int r2, int c2, const char *frame);
 
 /* READ command */
 void screen_read(void);
-void screen_get_field(int row, int col, const char *name);
-void screen_set_read_key_hook(int (*hook)(int key));   /* EDIT's keys in its READ (NULL: none) */   /* EDIT's GET: the field, a variable of its name or not */
+void screen_get_field(int row, int col, const char *name, const char *picture);   /* EDIT's GET: the field, a variable of its name or not */
+void screen_get_text(int row, int col, const char *text);   /* a GET shown, not changed ("memo") */
+void screen_set_read_key_hook(int (*hook)(int key));   /* EDIT's and BROWSE's keys in its READ (NULL: none) */
+void screen_set_read_start(int get, int pos);   /* the next READ starts at this GET, the cursor at pos (-1: its start) */
+void screen_read_end(int *get, int *pos);   /* the GET the last READ ended at (the count: past the last), the cursor */
+void screen_read_cursor(int *get, int *pos, int *width);   /* in a key hook: the GET, the cursor's place in it, its width */
+int screen_insert_toggle(void);   /* Ins: the new mode */
+int screen_insert_mode(void);
 
 /* CLEAR command */
 void screen_clear(void);
@@ -182,6 +189,7 @@ int screen_key_pending(void);
 void scoreboard_message(const char *msg);   /* GETSYS's row-0 message, until a key waits */           /* a key waiting in any buffer or at the terminal */
 int screen_answer_key(void);           /* a question's answer: typed ahead, then the terminal; -1 at end */
 int screen_getkey(void);                /* an editor's next key: the buffers, then the terminal */
+int screen_peek_key(void);             /* the next key, not taken (0: none): ON KEY's look */
 int screen_input_ended(void);           /* the terminal's input has ended: no key will come */
 const char *screen_read_var(void);   /* the GET being read; "" outside a READ */
 int screen_read_updated(void);       /* UPDATED(): a GET changed in the last READ */

@@ -1003,15 +1003,33 @@ static void print_called_from(const program_t *prog) {
  * stops at the prompt for RESUME. */
 static int error_bare;   /* prog_error_bare: the question was the report */
 
+static void prog_ask(void);
+
 static void prog_error_ask(const char *message) {
     program_t *prog = state.current_prog;
     const char *line = state.pc < prog->nlines ? skip_ws(prog->lines[state.pc]) : "";
-    int d, c;
 
     if (!error_bare)
         printf("%s\n%*s?\n%s\n", message, error_mark_column(message, line), "", line);
     else
         printf("\n");
+    prog_ask();
+}
+
+/* Esc in a program (SET ESCAPE ON): "*** INTERRUPTED ***", then an
+ * error's calls and question -- Ignore goes on with the statement it
+ * came before (dBASE III) */
+void prog_interrupt(void) {
+    printf("*** INTERRUPTED ***\n");
+    prog_ask();
+    error_state.ignored = 0;   /* no error was ignored */
+    printf("\n");
+}
+
+/* The programs the statement was called from and the question */
+static void prog_ask(void) {
+    program_t *prog = state.current_prog;
+    int d, c;
     print_called_from(prog);
     for (d = state.call_depth; d > 0; d--)
         if (state.call_stack[d - 1]->caller_prog)
@@ -1221,6 +1239,54 @@ void prog_on_error_command(const char *cmd) {
     str_copy(error_state.on_error_cmd, p, sizeof error_state.on_error_cmd);
     error_state.on_error_proc[0] = '\1';
     error_state.on_error_proc[1] = '\0';
+}
+
+/* ON KEY and ON ESCAPE (dBASE III PLUS): the command each runs between
+ * statements -- ON KEY's when a key is waiting, the key left for INKEY();
+ * ON ESCAPE's for Esc, taken, in place of the interruption (SET ESCAPE
+ * ON).  "DO name" is called and runs to its end, as ON ERROR's. */
+static char on_key_cmd[256], on_escape_cmd[256];
+static int on_running;   /* one of them running: not again inside it */
+
+void prog_on_key(const char *cmd) { str_copy(on_key_cmd, skip_ws(cmd ? cmd : ""), sizeof on_key_cmd); }
+void prog_on_escape(const char *cmd) { str_copy(on_escape_cmd, skip_ws(cmd ? cmd : ""), sizeof on_escape_cmd); }
+
+static void prog_run_on(const char *cmd) {
+    const char *p = skip_ws(cmd);
+    char line[256];
+    on_running = 1;
+    if (str_imatch(p, "DO")) {
+        char procname[64];
+        const char *q = skip_ws(p + 2);
+        int i = 0;
+        while (is_ident_char(*q) && i < 63) procname[i++] = *q++;
+        procname[i] = '\0';
+        if (i && !*skip_ws(q)) { prog_call_sync(procname); on_running = 0; return; }
+    }
+    str_copy(line, cmd, sizeof line);
+    cmd_execute(NULL, line);
+    on_running = 0;
+}
+
+/* Between statements: ON ESCAPE, ON KEY, the interruption.  0: the
+ * program goes on. */
+static int prog_check_keys(void) {
+    if ((on_key_cmd[0] || on_escape_cmd[0]) && !on_running) {
+        int k = screen_peek_key();
+        if (k == 27 && cmd_get_escape()) {
+            screen_getkey();
+            if (on_escape_cmd[0]) { prog_run_on(on_escape_cmd); return 0; }
+            prog_interrupt();
+            return !state.running;
+        }
+        if (k && on_key_cmd[0]) prog_run_on(on_key_cmd);
+        return 0;
+    }
+    if (cmd_get_escape() && screen_check_escape()) {
+        prog_interrupt();
+        return !state.running;
+    }
+    return 0;
 }
 
 void prog_on_error(const char *procname) {
@@ -2379,11 +2445,7 @@ static void prog_run(void) {
             int lk = prog_line_kind(state.current_prog, state.pc, p);
 
         /* SET ESCAPE: check for Esc keypress */
-        if (cmd_get_escape() && screen_check_escape()) {
-            printf("*** Interrupted\n");
-            state.running = 0;
-            break;
-        }
+        if (prog_check_keys()) break;
 
         /* SET ECHO: show command line during program execution */
         if (cmd_get_echo() && *p != '\0' && *p != '*')

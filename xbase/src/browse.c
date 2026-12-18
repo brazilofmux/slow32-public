@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include "browse.h"
 #include "keys.h"
 #include "command.h"
@@ -103,246 +104,6 @@ static int nav_top(browse_state_t *bs)
     return nav_next(bs);
 }
 
-/* Go to last valid record */
-static int nav_bottom(browse_state_t *bs)
-{
-    dbf_t *db = bs->db;
-    index_t *idx = cmd_controlling_index();
-    if (idx) {
-        index_bottom(idx);
-        uint32_t r = index_current_recno(idx);
-        if (r == 0) return -1;
-        dbf_read_record(db, r);
-    } else {
-        if (db->record_count == 0) return -1;
-        dbf_read_record(db, db->record_count);
-    }
-    if (!cmd_skip_deleted(db->record_buf) && cmd_check_filter(db))
-        return 0;
-    return nav_prev(bs);
-}
-
-/* Get display value for a field into buf (max bufsize) */
-static void get_field_display(dbf_t *db, int fi, char *buf, int bufsize)
-{
-    char raw[256];
-    dbf_get_field_raw(db, fi, raw, sizeof(raw));
-    switch (db->fields[fi].type) {
-    case 'C': snprintf(buf, (size_t)bufsize, "%s", raw); break;
-    case 'F':
-    case 'N': field_display_numeric(buf, raw, db->fields[fi].length); break;
-    case 'D': field_display_date(buf, raw); break;
-    case 'L': field_display_logical(buf, raw); break;
-    case 'M': str_copy(buf, "memo", bufsize); break;
-    default:  str_copy(buf, raw, bufsize); break;
-    }
-}
-
-/* ------------------------------------------------------------------ */
-/*  Cell editing (shared by EDIT and BROWSE)                           */
-/* ------------------------------------------------------------------ */
-
-#if HAS_TERM
-/* Edit a field value in-place on screen.
-   screen_row/screen_col: 1-based position on screen.
-   width: display width of field.
-   trigger_key: 0=Enter (cursor at start), >0=character that started edit.
-   Returns 1 if accepted, 0 if cancelled. */
-static int edit_cell(browse_state_t *bs, int field_idx,
-                     int screen_row, int screen_col, int width, int trigger_key)
-{
-    dbf_t *db = bs->db;
-    char buf[256];
-    char original[256];
-    int pos, len;
-    char type = db->fields[field_idx].type;
-    int flen = db->fields[field_idx].length;
-
-    if (type == 'M') return 0; /* memo not editable */
-
-    /* Get current value */
-    get_field_display(db, field_idx, buf, sizeof(buf));
-    trim_right(buf);
-    str_copy(original, buf, sizeof(original));
-
-    if (width > flen) width = flen;
-    if (width > 250) width = 250;
-
-    /* The value edited as characters (codepage.h): a byte each in CP437,
-     * a code point in UTF-8; the field holds flen bytes of them */
-    {
-    unsigned cb[256];
-    int n = 0, bi = 0, blen = (int)strlen(buf);
-    while (bi < blen && n < 255) bi += cp_decode(buf + bi, blen - bi, &cb[n++]);
-
-    if (trigger_key > 0 && cp_key_char(trigger_key) >= 0 && cp_key_char(trigger_key) != 127) {
-        /* Start with the trigger character */
-        cb[0] = (unsigned)cp_key_char(trigger_key);
-        n = 1;
-        pos = 1;
-    } else {
-        pos = n;
-    }
-
-    for (;;) {
-        int key, i, cols = 0;
-        /* Draw field value in reverse video */
-        term_begin_update();
-        screen_tgoto(screen_row, screen_col);
-        screen_tattr(7);
-        for (i = 0; i < width; i++) screen_tputc(i < n ? (int)cb[i] : ' ');
-        /* Position cursor: the width of the characters before it */
-        for (i = 0; i < pos && i < n; i++) cols += cp_width(cb[i]);
-        screen_tgoto(screen_row, screen_col + cols);
-        term_end_update();
-
-        key = screen_getkey();
-        if (key == KEY_NONE) break;
-
-        if (key == 27) { /* Escape - cancel */
-            str_copy(buf, original, sizeof(buf));
-            /* Redraw original */
-            len = (int)strlen(buf);
-            screen_tgoto(screen_row, screen_col);
-            screen_tattr(0);
-            {
-                int k = 0, c = 0;
-                unsigned ch;
-                for (i = 0; i < width; i++) {
-                    if (k < len) { k += cp_decode(buf + k, len - k, &ch); c = (int)ch; }
-                    else c = ' ';
-                    screen_tputc(c);
-                }
-            }
-
-            return 0;
-        }
-
-        if (key == 13 || key == 10 || key == 9 ||
-            key == K_UP || key == K_DOWN) {
-            /* Accept — restore normal attribute before returning */
-            screen_tattr(0);
-            break;
-        }
-
-        if (key == 8) { /* Backspace */
-            if (pos > 0) {
-                memmove(cb + pos - 1, cb + pos, (size_t)(n - pos) * sizeof cb[0]);
-                n--;
-                pos--;
-            }
-            continue;
-        }
-
-        if (key == K_LEFT) {
-            if (pos > 0) pos--;
-            continue;
-        }
-        if (key == K_RIGHT) {
-            if (pos < n) pos++;
-            continue;
-        }
-        if (key == K_HOME) { pos = 0; continue; }
-        if (key == K_END)  { pos = n; continue; }
-        if (key == K_DEL) {
-            if (pos < n) {
-                memmove(cb + pos, cb + pos + 1, (size_t)(n - pos - 1) * sizeof cb[0]);
-                n--;
-            }
-            continue;
-        }
-
-        /* Type-specific input validation */
-        if (cp_key_char(key) >= 0) {
-            unsigned ch = (unsigned)cp_key_char(key);
-            char e[4];
-            int bytes = 0;
-            if (type == 'L') {
-                /* Toggle T/F */
-                if (key == 'T' || key == 't' || key == 'Y' || key == 'y')
-                    cb[0] = 'T', n = 1;
-                else if (key == 'F' || key == 'f' || key == 'N' || key == 'n')
-                    cb[0] = 'F', n = 1;
-                pos = 1;
-                continue;
-            }
-            if (type == 'N') {
-                if (key != '-' && key != '.' && key != ' ' &&
-                    (key < '0' || key > '9')) continue;
-            }
-            for (i = 0; i < n; i++) bytes += cp_encode(cb[i], e);
-            /* Insert character if room: the field's bytes */
-            if (bytes + cp_encode(ch, e) <= flen && n < 255) {
-                memmove(cb + pos + 1, cb + pos, (size_t)(n - pos) * sizeof cb[0]);
-                cb[pos] = ch;
-                n++;
-                pos++;
-            } else if (pos < n) {
-                /* Overwrite mode at capacity */
-                if (bytes - cp_encode(cb[pos], e) + cp_encode(ch, e) <= flen) {
-                    cb[pos] = ch;
-                    pos++;
-                }
-            }
-        }
-    }
-    {   /* the characters as the field's text again */
-        int i, k = 0;
-        for (i = 0; i < n && k < (int)sizeof(buf) - 5; i++) k += cp_encode(cb[i], buf + k);
-        buf[k] = '\0';
-    }
-    }
-
-    /* Accept: format and store */
-    {
-        char formatted[256];
-        int ok = 0;
-        char old_keys[MAX_INDEXES][MAX_INDEX_KEY + 1];
-
-        switch (type) {
-        case 'C':
-            ok = (field_format_char(formatted, flen, buf) == 0);
-            break;
-        case 'F':
-        case 'N':
-            ok = (field_format_numeric(formatted, flen,
-                    db->fields[field_idx].decimals, buf) == 0);
-            break;
-        case 'D':
-            ok = (field_format_date(formatted, buf) == 0);
-            break;
-        case 'L':
-            ok = (field_format_logical(formatted, buf) == 0);
-            break;
-        default:
-            ok = 0;
-            break;
-        }
-
-        if (!ok) return 0;
-
-        cmd_indexes_capture_keys(db, old_keys);
-        dbf_set_field_raw(db, field_idx, formatted);
-        if (cmd_indexes_update_current(db, old_keys) < 0) {
-            /* Revert on uniqueness violation */
-            char old_fmt[256];
-            switch (type) {
-            case 'C': field_format_char(old_fmt, flen, original); break;
-            case 'F':
-            case 'N': field_format_numeric(old_fmt, flen,
-                        db->fields[field_idx].decimals, original); break;
-            case 'D': field_format_date(old_fmt, original); break;
-            case 'L': field_format_logical(old_fmt, original); break;
-            default: old_fmt[0] = '\0'; break;
-            }
-            dbf_set_field_raw(db, field_idx, old_fmt);
-            return 0;
-        }
-        dbf_flush_record(db);
-    }
-    return 1;
-}
-#endif /* HAS_TERM */
 
 /* ------------------------------------------------------------------ */
 /*  EDIT (single-record vertical view)                                 */
@@ -505,12 +266,10 @@ static void cmd_edit_impl(dbf_t *db, const char *args)
             int fi = get_field_index(&bs, i);
             screen_tgoto(top + i, 0);
             screen_tputs(db->fields[fi].name);
-            if (db->fields[fi].type == 'M') {
-                screen_tgoto(top + i, 12);
-                screen_tputs("memo");
-            } else {
-                screen_get_field(top + i, 12, db->fields[fi].name);
-            }
+            if (db->fields[fi].type == 'M')
+                screen_get_text(top + i, 12, "memo");   /* a stop, as dBASE III's EDIT has it */
+            else
+                screen_get_field(top + i, 12, db->fields[fi].name, NULL);
         }
         edit_db = db;
         screen_set_read_key_hook(edit_key);
@@ -566,496 +325,419 @@ void cmd_edit(dbf_t *db, const char *args)
 /* ------------------------------------------------------------------ */
 
 #if HAS_TERM
-static void compute_columns(browse_state_t *bs)
-{
-    int x = 1;
-    int nf = total_fields(bs);
-    bs->num_visible_cols = 0;
-    {
-        int i;
-        for (i = bs->first_field; i < nf; i++) {
-            int fi = get_field_index(bs, i);
-            int w = cmd_field_display_width(bs->db, fi);
-            if (x + w > bs->screen_cols && bs->num_visible_cols > 0) break;
-            bs->col_x[bs->num_visible_cols] = x;
-            bs->col_w[bs->num_visible_cols] = w;
-            bs->num_visible_cols++;
-            x += w + 1; /* +1 for column gap */
+/* dBASE III's BROWSE: a record to a row under a row of the fields' names
+ * (each padded with dashes to its column), SET MENU's help box above them
+ * on rows 1 to 6, the status bar on row 22 and "View and edit fields." on
+ * row 24.  The rows end at row 18.  The current record's fields are the
+ * GETs of a READ; the keys it does not take move about the table: Up and
+ * Down a record (the page scrolled a row at its top and bottom), PgUp and
+ * PgDn a page less a row, Home and End a field (past the row's first or
+ * last, the record before or after, the same field), Enter or Right past
+ * the last field the next record, Ctrl-Left and Ctrl-Right pan a field
+ * (the last field once in view, no further), Ctrl-U deletes or recalls,
+ * Ins on the status bar, F1 the help box on or off, Ctrl-End ends BROWSE
+ * and Esc ends it with the record's changes dropped.  Not here: the
+ * options menu of Ctrl-Home, and Down past the last record's offer to
+ * add new ones. */
+static const char *const browse_menu[4] = {
+    "\xBA" " CURSOR   <-- --> " "\xBA" "         UP   DOWN   " "\xBA" "    DELETE    " "\xBA" " Insert Mode:  Ins  " "\xBA",
+    "\xBA" "  Char:     " "\x1B" "  " "\x1A" "  " "\xBA" " Record:  " "\x18" "     " "\x19" "    " "\xBA" " Char:   Del  " "\xBA" " Exit:        ^End  " "\xBA",
+    "\xBA" "  Field: Home End " "\xBA" " Page:  PgUp  PgDn   " "\xBA" " Field:  ^Y   " "\xBA" " Abort:        Esc  " "\xBA",
+    "\xBA" "  Pan:     ^" "\x1B" " ^" "\x1A" "  " "\xBA" " Help:   F1          " "\xBA" " Record: ^U   " "\xBA" " Set Options: ^Home " "\xBA",
+};
+
+#define BROWSE_LAST_ROW 18
+
+typedef struct {
+    browse_state_t bs;          /* the table and the FIELDS list (nav_*) */
+    int nf;                     /* fields browsed */
+    int lock, freeze, width;    /* LOCK n, FREEZE's field (-1: none), WIDTH n (0: none) */
+    int first;                  /* the first field after the locked ones */
+    int vis[DBF_MAX_FIELDS], nvis;   /* the fields in view, in order */
+    int x[DBF_MAX_FIELDS];      /* a field's column (by field, -1 not in view) */
+    int menu, head, nrows;      /* help box, the names' row, the records' rows */
+    uint32_t recs[BROWSE_MAX_ROWS];
+    int nrecs, row;             /* records shown, the current one's row */
+    int cf;                     /* the current field */
+    int quit;                   /* a key that ended the READ, by the hook */
+} brw_t;
+
+static brw_t *brw;   /* the BROWSE whose READ the hook serves */
+
+/* A field's GET as BROWSE shows it: its picture (WIDTH's window on a
+ * string) and its width in columns */
+static int brw_field_width(const brw_t *b, int fi, char *pic, int size) {
+    dbf_t *db = b->bs.db;
+    const set_options_t *so = cmd_get_set_opts();
+    int w = db->fields[fi].length;
+    if (pic) pic[0] = '\0';
+    switch (db->fields[fi].type) {
+    case 'C':
+        if (b->width > 0 && b->width < w) {
+            if (pic) snprintf(pic, (size_t)size, "@S%d", b->width);
+            w = b->width;
         }
+        break;
+    case 'D': w = so && so->century ? 10 : 8; break;
+    case 'L': w = 1; break;
+    case 'M': w = 4; break;
+    }
+    return w;
+}
+
+static int brw_col_width(const brw_t *b, int fi) {
+    int w = brw_field_width(b, fi, NULL, 0), n = (int)strlen(b->bs.db->fields[fi].name);
+    return w > n ? w : n;
+}
+
+/* The fields in view: the locked ones, then from the first on while a
+ * column fits the screen's 80 */
+static void brw_layout(brw_t *b) {
+    int i, xx = 0;
+    for (i = 0; i < b->nf; i++) b->x[i] = -1;
+    b->nvis = 0;
+    for (i = 0; i < b->nf; i++) {
+        int fi, w;
+        if (i >= b->lock && i < b->first) continue;
+        fi = get_field_index(&b->bs, i);
+        w = brw_col_width(b, fi);
+        if (xx + w > 80 && b->nvis > 0) break;
+        b->x[i] = xx;
+        b->vis[b->nvis++] = i;
+        xx += w + 1;
+    }
+    if (b->freeze >= 0) b->cf = b->freeze;
+    else if (b->x[b->cf] < 0) b->cf = b->cf < b->first ? b->first : b->vis[b->nvis - 1];
+}
+
+static void brw_paint_status(const brw_t *b) {
+    dbf_t *db = b->bs.db;
+    char rec[32], line[128];
+    const char *alias = area_get_current()->alias;
+    int r = screen_get_row(), c = screen_get_col();
+    if (db->current_record == 0 || db->current_record > db->record_count)
+        snprintf(rec, sizeof(rec), "Rec: EOF/%u", (unsigned)db->record_count);
+    else
+        snprintf(rec, sizeof(rec), "Rec: %u/%u", (unsigned)db->current_record, (unsigned)db->record_count);
+    screen_tgoto(22, 0);
+    snprintf(line, sizeof(line), "%-16s" "\xBA" "<C:>" "\xBA" "%-23.23s" "\xBA" "%-19.19s" "\xBA" "%-3s%-3s" "\xBA",
+             "BROWSE", alias, rec, screen_insert_mode() ? "Ins" : "",
+             db->record_buf[0] == '*' ? "Del" : "");
+    put_437(line);
+    screen_tgoto(r, c);
+}
+
+/* A row blank: spaces, not the terminal's clear -- in a buffered update
+ * a run of clears becomes a clear of the whole screen */
+static void brw_blank(int row) {
+    int c;
+    screen_tgoto(row, 0);
+    for (c = 0; c < 80; c++) screen_tputc(' ');
+}
+
+/* The names' row and every record's, the current one's fields left to
+ * the READ */
+static void brw_paint(brw_t *b) {
+    dbf_t *db = b->bs.db;
+    uint32_t cur = db->current_record;
+    int r, k;
+    term_begin_update();
+    brw_blank(b->head);
+    for (k = 0; k < b->nvis; k++) {
+        int fi = get_field_index(&b->bs, b->vis[k]), w = brw_col_width(b, fi), n;
+        const char *name = db->fields[fi].name;
+        screen_tgoto(b->head, b->x[b->vis[k]]);
+        screen_tputs(name);
+        for (n = (int)strlen(name); n < w; n++) screen_tputc('-');
+    }
+    for (r = 0; r < b->nrows; r++) {
+        brw_blank(b->head + 1 + r);
+        if (r >= b->nrecs) continue;
+        dbf_read_record(db, b->recs[r]);
+        for (k = 0; k < b->nvis; k++) {
+            int fi = get_field_index(&b->bs, b->vis[k]);
+            char pic[16];
+            brw_field_width(b, fi, pic, sizeof(pic));
+            if (db->fields[fi].type == 'M') {
+                screen_tgoto(b->head + 1 + r, b->x[b->vis[k]]);
+                screen_tputs("memo");
+            } else {
+                screen_get_field(b->head + 1 + r, b->x[b->vis[k]], db->fields[fi].name, pic[0] ? pic : NULL);
+                screen_clear_gets();
+            }
+        }
+    }
+    dbf_read_record(db, cur);
+    cmd_sync_index(db);
+    term_end_update();
+}
+
+/* The page from its top record: as many as there are rows */
+static void brw_fill(brw_t *b, uint32_t top) {
+    dbf_t *db = b->bs.db;
+    uint32_t cur = db->current_record;
+    int r;
+    dbf_read_record(db, top);
+    cmd_sync_index(db);
+    b->nrecs = 0;
+    b->recs[b->nrecs++] = top;
+    while (b->nrecs < b->nrows && nav_next(&b->bs) == 0)
+        b->recs[b->nrecs++] = db->current_record;
+    dbf_read_record(db, cur);
+    cmd_sync_index(db);
+    b->row = -1;
+    for (r = 0; r < b->nrecs; r++)
+        if (b->recs[r] == cur) { b->row = r; break; }
+    if (b->row < 0) {   /* not on the page (a key that moved it): it heads one */
+        if (top != cur) { brw_fill(b, cur); return; }
+        b->row = 0;
     }
 }
 
-/* Fill visible_recnos from current position going forward.
-   Returns number of records filled. */
-static int fill_page_forward(browse_state_t *bs, int count)
-{
-    dbf_t *db = bs->db;
-    int filled = 0;
+/* n records on (or back), stopping at the last (the first): how many */
+static void brw_goto(brw_t *b, uint32_t rec) {
+    dbf_read_record(b->bs.db, rec);
+    cmd_sync_index(b->bs.db);
+}
 
-    if (db->current_record == 0) {
-        if (nav_top(bs) != 0) return 0;
-    }
-
-    /* First record is current */
-    if (!cmd_skip_deleted(db->record_buf) && cmd_check_filter(db)) {
-        bs->visible_recnos[filled++] = db->current_record;
-    }
-
-    while (filled < count) {
-        uint32_t save = db->current_record;
-        if (nav_next(bs) != 0) {
-            dbf_read_record(db, save);
+static int brw_step(brw_t *b, int n) {
+    int k, m = n < 0 ? -n : n;
+    for (k = 0; k < m; k++) {
+        uint32_t at = b->bs.db->current_record;
+        if ((n < 0 ? nav_prev(&b->bs) : nav_next(&b->bs)) != 0) {
+            brw_goto(b, at);   /* a failed step may have read past a filter's records */
             break;
         }
-        bs->visible_recnos[filled++] = db->current_record;
     }
-
-    bs->visible_count = filled;
-    return filled;
+    return k;
 }
 
-static void browse_paint_headers(browse_state_t *bs)
-{
-    int c;
-    /* Row 1: field names */
-    screen_tgoto(1, 1);
-    screen_tattr(7);
-    {
-        int i;
-        for (i = 0; i < bs->screen_cols; i++) screen_tputc(' ');
+/* The keys BROWSE takes from its READ: 1 taken, 2 the READ ends there */
+static int brw_key(int key) {
+    brw_t *b = brw;
+    dbf_t *db;
+    int g, pos, width;
+    if (!b) return 0;
+    db = b->bs.db;
+    screen_read_cursor(&g, &pos, &width);
+    switch (key) {
+    case KEY_NONE:   /* the input has ended: BROWSE ends where it is */
+        b->quit = key;
+        return 2;
+    case K_CTRL_U:
+        db->record_buf[0] = db->record_buf[0] == '*' ? ' ' : '*';
+        db->record_dirty = 1;
+        brw_paint_status(b);
+        return 1;
+    case K_INS:
+        screen_insert_toggle();
+        brw_paint_status(b);
+        return 1;
+    case K_CTRL_HOME:
+        return 1;
+    case K_UP: case K_DOWN: case K_HOME: case K_END:
+    case K_CTRL_LEFT: case K_CTRL_RIGHT: case K_F1:
+        b->quit = key;
+        return 2;
     }
-    for (c = 0; c < bs->num_visible_cols; c++) {
-        int fi = get_field_index(bs, bs->first_field + c);
-        screen_tgoto(1, bs->col_x[c]);
-        {
-            char tmp[64];
-            snprintf(tmp, sizeof(tmp), "%-*.*s", bs->col_w[c], bs->col_w[c], bs->db->fields[fi].name);
-            screen_tputs(tmp);
-        }
-    }
-    screen_tattr(0);
-
-    /* Row 2: separator line */
-    screen_tgoto(2, 1);
-    {
-        int i;
-        for (i = 0; i < bs->screen_cols; i++) screen_tputc('-');
-    }
-}
-
-static void browse_paint_row(browse_state_t *bs, int row, int highlight_col)
-{
-    int c;
-    int screen_row = row + 3;
-
-    screen_tgoto(screen_row, 1);
-    screen_tclear(1);
-
-    if (row >= bs->visible_count) return;
-
-    dbf_read_record(bs->db, bs->visible_recnos[row]);
-
-    for (c = 0; c < bs->num_visible_cols; c++) {
-        int fi = get_field_index(bs, bs->first_field + c);
-        char display[256];
-        int dlen, j;
-
-        get_field_display(bs->db, fi, display, sizeof(display));
-        trim_right(display);
-        dlen = strlen(display);
-
-        screen_tgoto(screen_row, bs->col_x[c]);
-        if (row == bs->cur_row && c == (bs->cur_field - bs->first_field))
-            screen_tattr(7);
-
-        screen_tputs_cols(display, bs->col_w[c]);
-
-        if (row == bs->cur_row && c == (bs->cur_field - bs->first_field))
-            screen_tattr(0);
-    }
-    (void)highlight_col;
-}
-
-static void browse_paint_all_rows(browse_state_t *bs)
-{
-    int r;
-    for (r = 0; r < bs->data_rows; r++)
-        browse_paint_row(bs, r, -1);
-}
-
-static void browse_paint_status(browse_state_t *bs)
-{
-    dbf_t *db = bs->db;
-    int is_del;
-    char status[128];
-    int len, i;
-    int fi;
-
-    /* Restore current record for status display */
-    if (bs->visible_count > 0)
-        dbf_read_record(db, bs->visible_recnos[bs->cur_row]);
-
-    is_del = (db->record_buf[0] == '*');
-    fi = get_field_index(bs, bs->cur_field);
-
-    snprintf(status, sizeof(status), " Record: %u/%u    %-10s%s",
-             db->current_record, db->record_count,
-             db->fields[fi].name,
-             is_del ? "  *Del*" : "");
-
-    screen_tgoto(bs->screen_rows, 1);
-    screen_tattr(7);
-    len = strlen(status);
-    screen_tputs(status);
-    for (i = len; i < bs->screen_cols; i++) screen_tputc(' ');
-    screen_tattr(0);
-}
-
-static void browse_refill_at_top(browse_state_t *bs)
-{
-    /* Position to first visible record and refill */
-    if (bs->visible_count > 0)
-        dbf_read_record(bs->db, bs->visible_recnos[0]);
-    fill_page_forward(bs, bs->data_rows);
-    if (bs->cur_row >= bs->visible_count)
-        bs->cur_row = bs->visible_count > 0 ? bs->visible_count - 1 : 0;
+    return 0;
 }
 
 static void cmd_browse_impl(dbf_t *db, const char *args)
 {
-    browse_state_t bs;
-    int nf;
+    brw_t b;
+    unsigned char *orig;
+    uint32_t orig_rec = 0;
+    const set_options_t *so = cmd_get_set_opts();
+    int i, pos = -1, done = 0;
 
-    memset(&bs, 0, sizeof(bs));
-    bs.db = db;
-    bs.is_edit = 0;
+    memset(&b, 0, sizeof(b));
+    b.bs.db = db;
+    b.freeze = -1;
 
-    term_get_size(&bs.screen_rows, &bs.screen_cols);
-    if (bs.screen_rows < 5) bs.screen_rows = 24;
-    if (bs.screen_cols < 20) bs.screen_cols = 80;
-    bs.data_rows = bs.screen_rows - 3;
-    if (bs.data_rows > BROWSE_MAX_ROWS)
-        bs.data_rows = BROWSE_MAX_ROWS;
-
-    /* Parse FIELDS clause */
-    if (args && args[0]) {
+    /* BROWSE [FIELDS list] [LOCK n] [FREEZE field] [WIDTH n]
+     * [NOFOLLOW] [NOMENU] [NOAPPEND] */
+    if (args) {
         const char *p = skip_ws(args);
-        char upper[256];
-        str_copy(upper, p, sizeof(upper));
-        str_upper(upper);
-        if (strncmp(upper, "FIELDS", 6) == 0 &&
-            (upper[6] == ' ' || upper[6] == '\0')) {
-            p = skip_ws(p + 6);
-            bs.field_count = 0;
-            while (*p && bs.field_count < DBF_MAX_FIELDS) {
-                char fname[32];
-                int fi;
-                int k = 0;
-                while (*p && *p != ',' && *p != ' ' && k < 30)
-                    fname[k++] = *p++;
-                fname[k] = '\0';
-                str_upper(fname);
-                fi = dbf_find_field(db, fname);
-                if (fi >= 0)
-                    bs.field_list[bs.field_count++] = fi;
-                while (*p == ',' || *p == ' ') p++;
-            }
-            if (bs.field_count == 0) {
-                printf("No valid fields specified.\n");
+        char freeze[DBF_MAX_FIELD_NAME + 1] = "";
+        while (*p) {
+            char word[32];
+            int k = 0;
+            while (*p && *p != ' ' && *p != ',' && k < 31) word[k++] = (char)toupper((unsigned char)*p++);
+            word[k] = '\0';
+            p = skip_ws(p);
+            if (strcmp(word, "FIELDS") == 0) {
+                for (;;) {
+                    char name[DBF_MAX_FIELD_NAME + 1];
+                    int fi, n = 0;
+                    while (*p && *p != ' ' && *p != ',' && n < DBF_MAX_FIELD_NAME) name[n++] = *p++;
+                    name[n] = '\0';
+                    p = skip_ws(p);
+                    if (!name[0]) break;
+                    fi = dbf_find_field(db, name);
+                    if (fi < 0) { prog_error_fmt(ERR_VAR_NOT_FOUND, "Variable not found: %s", name); return; }
+                    if (b.bs.field_count < DBF_MAX_FIELDS) b.bs.field_list[b.bs.field_count++] = fi;
+                    if (*p != ',') break;
+                    p = skip_ws(p + 1);
+                }
+            } else if (strcmp(word, "LOCK") == 0) {
+                b.lock = atoi(p);
+                while (*p && *p != ' ') p++;
+            } else if (strcmp(word, "WIDTH") == 0) {
+                b.width = atoi(p);
+                while (*p && *p != ' ') p++;
+            } else if (strcmp(word, "FREEZE") == 0) {
+                int n = 0;
+                while (*p && *p != ' ' && n < DBF_MAX_FIELD_NAME) freeze[n++] = *p++;
+                freeze[n] = '\0';
+            } else if (strcmp(word, "NOFOLLOW") && strcmp(word, "NOMENU") && strcmp(word, "NOAPPEND")) {
+                prog_error(ERR_SYNTAX, "Syntax error");
                 return;
             }
+            p = skip_ws(p);
+        }
+        b.nf = total_fields(&b.bs);
+        if (freeze[0]) {
+            int fi = dbf_find_field(db, freeze);
+            for (i = 0; i < b.nf; i++)
+                if (get_field_index(&b.bs, i) == fi) b.freeze = i;
+            if (b.freeze < 0) { prog_error_fmt(ERR_VAR_NOT_FOUND, "Variable not found: %s", freeze); return; }
         }
     }
+    b.nf = total_fields(&b.bs);
+    if (b.nf == 0) return;
+    if (b.lock < 0) b.lock = 0;
+    if (b.lock > b.nf) b.lock = b.nf;
+    b.first = b.lock < b.nf ? b.lock : b.nf - 1;
+    b.cf = b.freeze >= 0 ? b.freeze : 0;
 
-    nf = total_fields(&bs);
-    if (nf == 0) {
-        printf("No fields.\n");
-        return;
+    /* the current record heads the page */
+    if (db->current_record == 0 || db->current_record > db->record_count ||
+        cmd_skip_deleted(db->record_buf) || !cmd_check_filter(db)) {
+        if (nav_top(&b.bs) != 0)
+            return;   /* no record to show: dBASE III's BROWSE returns, the screen as it was */
     }
-
-    /* Position at first record */
-    if (db->current_record == 0) {
-        if (nav_top(&bs) != 0) {
-            prog_error(ERR_RECORD_RANGE, "No records");
-            return;
-        }
-    }
+    cmd_sync_index(db);
     cmd_follow_relations();
+    orig = malloc(db->record_size);
+    if (!orig) return;
 
-    /* Fill initial page */
-    fill_page_forward(&bs, bs.data_rows);
-    if (bs.visible_count == 0) {
-        prog_error(ERR_RECORD_RANGE, "No records");
-        return;
-    }
-
-    compute_columns(&bs);
-
+    b.menu = so ? so->menu : 1;
     screen_set_raw(1);
-    screen_tclear(0);
-    term_begin_update();
-    browse_paint_headers(&bs);
-    browse_paint_all_rows(&bs);
-    browse_paint_status(&bs);
-    term_end_update();
-
-    for (;;) {
-        int key = screen_getkey();
-        if (key == KEY_NONE) break;
-        if (key == 27 || key == 23) break; /* Esc or Ctrl-W */
-
-        if (key == K_UP) {
-            if (bs.cur_row > 0) {
-                int old_row = bs.cur_row;
-                bs.cur_row--;
-                term_begin_update();
-                browse_paint_row(&bs, old_row, -1);
-                browse_paint_row(&bs, bs.cur_row, -1);
-                browse_paint_status(&bs);
-                term_end_update();
-            } else {
-                /* Scroll up: try to get a previous record */
-                uint32_t first = bs.visible_recnos[0];
-                dbf_read_record(db, first);
-                if (nav_prev(&bs) == 0) {
-                    /* Shift all records down, insert new one at top */
-                    int j;
-                    if (bs.visible_count >= bs.data_rows) bs.visible_count = bs.data_rows;
-                    for (j = bs.visible_count - 1; j > 0; j--)
-                        bs.visible_recnos[j] = bs.visible_recnos[j - 1];
-                    bs.visible_recnos[0] = db->current_record;
-                    if (bs.visible_count < bs.data_rows) bs.visible_count++;
-                    term_begin_update();
-                    browse_paint_all_rows(&bs);
-                    browse_paint_status(&bs);
-                    term_end_update();
-                } else {
-                    dbf_read_record(db, first);
-                }
-            }
-        } else if (key == K_DOWN) {
-            if (bs.cur_row < bs.visible_count - 1) {
-                int old_row = bs.cur_row;
-                bs.cur_row++;
-                term_begin_update();
-                browse_paint_row(&bs, old_row, -1);
-                browse_paint_row(&bs, bs.cur_row, -1);
-                browse_paint_status(&bs);
-                term_end_update();
-            } else {
-                /* Scroll down: try to get next record */
-                uint32_t last = bs.visible_recnos[bs.visible_count - 1];
-                dbf_read_record(db, last);
-                if (nav_next(&bs) == 0) {
-                    uint32_t new_rec = db->current_record;
-                    /* Shift up and add at bottom */
-                    int j;
-                    for (j = 0; j < bs.visible_count - 1; j++)
-                        bs.visible_recnos[j] = bs.visible_recnos[j + 1];
-                    bs.visible_recnos[bs.visible_count - 1] = new_rec;
-                    term_begin_update();
-                    browse_paint_all_rows(&bs);
-                    browse_paint_status(&bs);
-                    term_end_update();
-                } else {
-                    dbf_read_record(db, last);
-                }
-            }
-        } else if (key == K_LEFT || key == K_SH_TAB) {
-            if (bs.cur_field > 0) {
-                int old_col = bs.cur_field - bs.first_field;
-                bs.cur_field--;
-                term_begin_update();
-                if (bs.cur_field < bs.first_field) {
-                    bs.first_field = bs.cur_field;
-                    compute_columns(&bs);
-                    browse_paint_headers(&bs);
-                    browse_paint_all_rows(&bs);
-                } else {
-                    browse_paint_row(&bs, bs.cur_row, old_col);
-                    browse_paint_row(&bs, bs.cur_row, -1);
-                }
-                browse_paint_status(&bs);
-                term_end_update();
-            }
-        } else if (key == K_RIGHT || key == 9) { /* Right or Tab */
-            if (bs.cur_field < nf - 1) {
-                int old_col = bs.cur_field - bs.first_field;
-                bs.cur_field++;
-                term_begin_update();
-                if (bs.cur_field >= bs.first_field + bs.num_visible_cols) {
-                    bs.first_field++;
-                    compute_columns(&bs);
-                    browse_paint_headers(&bs);
-                    browse_paint_all_rows(&bs);
-                } else {
-                    browse_paint_row(&bs, bs.cur_row, old_col);
-                    browse_paint_row(&bs, bs.cur_row, -1);
-                }
-                browse_paint_status(&bs);
-                term_end_update();
-            }
-        } else if (key == K_HOME) {
-            if (bs.cur_field != 0 || bs.first_field != 0) {
-                bs.cur_field = 0;
-                bs.first_field = 0;
-                compute_columns(&bs);
-                term_begin_update();
-                browse_paint_headers(&bs);
-                browse_paint_all_rows(&bs);
-                browse_paint_status(&bs);
-                term_end_update();
-            }
-        } else if (key == K_END) {
-            if (bs.cur_field != nf - 1) {
-                bs.cur_field = nf - 1;
-                /* Adjust first_field so cur_field is visible */
-                if (bs.cur_field >= bs.first_field + bs.num_visible_cols) {
-                    bs.first_field = bs.cur_field;
-                    /* Walk back to fit as many columns as possible */
-                    {
-                        int total_w = 0;
-                        int ff;
-                        for (ff = bs.cur_field; ff >= 0; ff--) {
-                            int fi = get_field_index(&bs, ff);
-                            int w = cmd_field_display_width(db, fi) + 1;
-                            if (total_w + w > bs.screen_cols && ff < bs.cur_field) break;
-                            total_w += w;
-                        }
-                        bs.first_field = ff + 1;
-                    }
-                    compute_columns(&bs);
-                    term_begin_update();
-                    browse_paint_headers(&bs);
-                    browse_paint_all_rows(&bs);
-                    browse_paint_status(&bs);
-                    term_end_update();
-                } else {
-                    term_begin_update();
-                    browse_paint_status(&bs);
-                    term_end_update();
-                }
-            }
-        } else if (key == K_PGDN) {
-            /* Page down */
-            if (bs.visible_count > 0) {
-                uint32_t last = bs.visible_recnos[bs.visible_count - 1];
-                dbf_read_record(db, last);
-                if (nav_next(&bs) == 0) {
-                    fill_page_forward(&bs, bs.data_rows);
-                    bs.cur_row = 0;
-                    term_begin_update();
-                    browse_paint_all_rows(&bs);
-                    browse_paint_status(&bs);
-                    term_end_update();
-                } else {
-                    /* Already at end - move cursor to last row */
-                    int old_row = bs.cur_row;
-                    bs.cur_row = bs.visible_count - 1;
-                    if (old_row != bs.cur_row) {
-                        term_begin_update();
-                        browse_paint_row(&bs, old_row, -1);
-                        browse_paint_row(&bs, bs.cur_row, -1);
-                        browse_paint_status(&bs);
-                        term_end_update();
-                    }
-                    dbf_read_record(db, last);
-                }
-            }
-        } else if (key == K_PGUP) {
-            /* Page up: walk backward from first visible */
-            if (bs.visible_count > 0) {
-                uint32_t first = bs.visible_recnos[0];
-                int count = bs.data_rows;
-                int found = 0;
-                /* Walk backward to find start of previous page */
-                dbf_read_record(db, first);
-                {
-                    int i;
-                    for (i = 0; i < count; i++) {
-                        if (nav_prev(&bs) != 0) break;
-                        found++;
-                    }
-                }
-                if (found > 0) {
-                    fill_page_forward(&bs, bs.data_rows);
-                    bs.cur_row = 0;
-                    term_begin_update();
-                    browse_paint_all_rows(&bs);
-                    browse_paint_status(&bs);
-                    term_end_update();
-                } else {
-                    /* Already at top */
-                    int old_row = bs.cur_row;
-                    bs.cur_row = 0;
-                    if (old_row != 0) {
-                        term_begin_update();
-                        browse_paint_row(&bs, old_row, -1);
-                        browse_paint_row(&bs, 0, -1);
-                        browse_paint_status(&bs);
-                        term_end_update();
-                    }
-                    dbf_read_record(db, first);
-                }
-            }
-        } else if (key == 21) { /* Ctrl-U: toggle delete */
-            if (bs.visible_count > 0) {
-                dbf_read_record(db, bs.visible_recnos[bs.cur_row]);
-                db->record_buf[0] = (db->record_buf[0] == '*') ? ' ' : '*';
-                db->record_dirty = 1;
-                dbf_flush_record(db);
-                term_begin_update();
-                browse_paint_row(&bs, bs.cur_row, -1);
-                browse_paint_status(&bs);
-                term_end_update();
-            }
-        } else if (key == 14) { /* Ctrl-N: append blank */
-            char old_keys[MAX_INDEXES][MAX_INDEX_KEY + 1];
-            dbf_append_blank(db);
-            cmd_indexes_insert_current(db);
-            /* Refill page to include new record at end */
-            fill_page_forward(&bs, bs.data_rows);
-            /* Try to show new record: go to bottom */
-            nav_bottom(&bs);
-            fill_page_forward(&bs, bs.data_rows);
-            bs.cur_row = bs.visible_count - 1;
-            term_begin_update();
-            browse_paint_all_rows(&bs);
-            browse_paint_status(&bs);
-            term_end_update();
-            (void)old_keys;
-        } else if (key == 13 || key == 10 || (key >= 32 && key < 127)) {
-            /* Edit current cell */
-            if (bs.visible_count > 0) {
-                int col_in_view = bs.cur_field - bs.first_field;
-                int fi = get_field_index(&bs, bs.cur_field);
-                if (col_in_view >= 0 && col_in_view < bs.num_visible_cols &&
-                    db->fields[fi].type != 'M') {
-                    dbf_read_record(db, bs.visible_recnos[bs.cur_row]);
-                    edit_cell(&bs, fi,
-                              bs.cur_row + 3,
-                              bs.col_x[col_in_view],
-                              bs.col_w[col_in_view],
-                              (key == 13 || key == 10) ? 0 : key);
-                    term_begin_update();
-                    browse_paint_row(&bs, bs.cur_row, -1);
-                    browse_paint_status(&bs);
-                    term_end_update();
-                }
-            }
+    for (;;) {   /* the screen whole: at the start, and after F1 */
+        screen_tclear(0);
+        if (b.menu) {
+            screen_tgoto(1, 0);
+            edit_menu_border(0xC9, 0xCB, 0xBB);
+            for (i = 0; i < 4; i++) { screen_tgoto(2 + i, 0); put_437(browse_menu[i]); }
+            screen_tgoto(6, 0);
+            edit_menu_border(0xC8, 0xCA, 0xBC);
         }
+        b.head = b.menu ? 7 : 1;
+        b.nrows = BROWSE_LAST_ROW - b.head;
+        screen_tgoto(24, 29);
+        screen_tputs("View and edit fields.");
+        brw_layout(&b);
+        brw_fill(&b, b.nrecs ? b.recs[0] : db->current_record);
 
-
+        for (;;) {
+            int g, n, key, gi = 0, ngets = 0, past, row = b.head + 1 + b.row;
+            uint32_t cur = db->current_record;
+            if (orig_rec != cur) { memcpy(orig, db->record_buf, db->record_size); orig_rec = cur; }
+            brw_paint(&b);
+            brw_paint_status(&b);
+            /* the current record's fields, its GETs */
+            screen_clear_gets();
+            for (i = 0; i < b.nvis; i++) {
+                int f = b.vis[i], fi = get_field_index(&b.bs, f);
+                char pic[16];
+                if (b.freeze >= 0 && f != b.freeze) continue;
+                if (f == b.cf) gi = ngets;
+                brw_field_width(&b, fi, pic, sizeof(pic));
+                if (db->fields[fi].type == 'M') screen_get_text(row, b.x[f], "memo");
+                else screen_get_field(row, b.x[f], db->fields[fi].name, pic[0] ? pic : NULL);
+                ngets++;
+            }
+            screen_set_read_start(gi, pos);
+            pos = -1;
+            b.quit = 0;
+            brw = &b;
+            screen_set_read_key_hook(brw_key);
+            screen_read();
+            screen_set_read_key_hook(NULL);
+            brw = NULL;
+            screen_read_end(&g, &n);
+            past = g >= ngets;
+            key = b.quit ? b.quit : screen_lastkey();
+            screen_clear_gets();
+            if (key == KEY_NONE) {   /* no key will come: BROWSE ends, as Ctrl-End */
+                if (db->record_dirty) dbf_flush_record(db);
+                done = 1;
+                break;
+            }
+            if (key == 27 || key == K_ESC) {   /* the record as it was */
+                edit_restore(db, orig);
+                done = 1;
+                break;
+            }
+            if (db->record_dirty) dbf_flush_record(db);
+            /* the field the READ ended in */
+            if (g >= ngets) g = ngets - 1;   /* past the last: the last */
+            if (g >= 0) {
+                int k = 0;
+                for (i = 0; i < b.nvis; i++) {
+                    if (b.freeze >= 0 && b.vis[i] != b.freeze) continue;
+                    if (k++ == g) { b.cf = b.vis[i]; break; }
+                }
+            }
+            if (key == K_CTRL_W) { done = 1; break; }
+            if (key == K_F1) { b.menu = !b.menu; break; }
+            if (key == K_CTRL_RIGHT || key == K_CTRL_LEFT) {
+                if (key == K_CTRL_LEFT && b.first > b.lock) b.first--;
+                if (key == K_CTRL_RIGHT && b.x[b.nf - 1] < 0) b.first++;
+                brw_layout(&b);
+                brw_fill(&b, b.recs[0]);
+                continue;
+            }
+            if (key == K_HOME || key == K_END) {
+                /* a field on; past the row's ends a record, the same field */
+                int at = 0, d = key == K_HOME ? -1 : 1;
+                for (i = 0; i < b.nvis; i++) if (b.vis[i] == b.cf) at = i;
+                if (b.freeze < 0 && at + d >= 0 && at + d < b.nvis) { b.cf = b.vis[at + d]; continue; }
+                key = d < 0 ? K_UP : K_DOWN;
+            }
+            if (key == K_LEFT && g <= 0) key = K_UP;   /* before the row's first field */
+            if (key == K_UP) {
+                if (brw_step(&b, -1) == 0) { pos = 0; continue; }
+                brw_fill(&b, b.row > 0 ? b.recs[0] : db->current_record);
+            } else if (key == K_PGUP || key == K_PGDN) {
+                int d = key == K_PGUP ? -1 : 1, step = b.nrows - 1;
+                uint32_t to;
+                brw_step(&b, d * step);
+                to = db->current_record;
+                brw_goto(&b, b.recs[0]);
+                brw_step(&b, d * step);
+                {
+                    uint32_t top = db->current_record;
+                    brw_goto(&b, to);
+                    brw_fill(&b, top);
+                }
+            } else if (key == K_DOWN || past) {
+                /* Down, Enter or Right past the last field: the next record */
+                if (brw_step(&b, 1) == 0) { pos = 0; continue; }
+                brw_fill(&b, b.row < b.nrecs - 1 ? b.recs[0] : b.recs[1 < b.nrecs ? 1 : 0]);
+            } else {
+                brw_fill(&b, b.recs[0]);   /* a change that moved the record in its index */
+            }
+            cmd_follow_relations();
+        }
+        if (done) break;
     }
-
-    /* Restore current record position */
-    if (bs.visible_count > 0)
-        dbf_read_record(db, bs.visible_recnos[bs.cur_row]);
-
-    screen_tattr(0);
+    free(orig);
     screen_set_raw(0);
+    /* the screen cleared, the cursor home, as dBASE III leaves it */
     screen_tclear(0);
-    screen_tgoto(1, 1);
+    screen_tgoto(0, 0);
 }
 #endif /* HAS_TERM */
 

@@ -1767,7 +1767,8 @@ GETSYS.PRG and READKEY.PRG:
   the layout.  SET MENU was read and not kept.
 
 Open, for the rest of chapter 13: BROWSE is a layout of its own, not
-dBASE III's; APPEND and INSERT, full-screen, are not there.
+dBASE III's; APPEND and INSERT, full-screen, are not there.  (BROWSE
+is dBASE III's since the entry below.)
 
 Tests: tests/screen, run by run-tests.sh's run_screen (screen.py
 renders the terminal's output; each screen is the one dBASE III leaves
@@ -1775,3 +1776,76 @@ for the same program and keys); xbc/tests scrsay, scrqout, scrread and
 scrfmt; expected files moved for an error in `?` now on a line of its
 own, a logical GET's T, a number GET through its picture or right in
 its field, and the dot prompt QUIT no longer comes back to.
+
+### The screen, continued: the manual's chapter 13 — RESOLVED 2026-12-18
+
+The rest of chapter 13 held to dBASE III PLUS 1.1 under dos-monster,
+screen by screen, and the Clipper parts to the 5.2 guide.
+
+- BROWSE was a layout of its own.  It is dBASE III's: the fields'
+  names on the first row (row 7 under SET MENU's box), padded with
+  dashes to the column, a column as wide as its field or its name and
+  as many as fit 80 columns; the records from the current one down to
+  row 18; the status bar on row 22 and "View and edit fields." on row
+  24.  Its keys are dBASE III's: Up and Down a record, the page moving
+  a row at its edges; PgUp and PgDn the page's rows less one; Home and
+  End a field, then a record; Enter and Right past a field's end the
+  next field, then the next record; Ctrl-Left and Ctrl-Right the
+  columns a field at a time; Ctrl-U deletes or recalls, Ins on the
+  status bar, F1 the box; Ctrl-End ends, Esc ends with the record as it
+  was.  FIELDS, LOCK, FREEZE and WIDTH are dBASE III's; NOFOLLOW,
+  NOMENU and NOAPPEND are taken.  BROWSE of a table with no records
+  returns at once, as dBASE III's does.  Its rows are blanked with
+  spaces: a clear per row overflowed the terminal's pending clears,
+  which became a whole-screen clear repainted from a 24-row copy, and
+  row 24 was lost.
+- A memo field in EDIT and BROWSE is a stop showing "memo", as dBASE
+  III's is; it was passed over.
+- In a READ, Left and Right stopped at a field's ends.  dBASE III's go
+  on to the field before or after, and Left before the first field and
+  Right past the last end the READ, READKEY() 0 and 1.  Compiled, as
+  GETSYS, they stay in the field.
+- WAIT on a terminal read a line.  It takes one key and shows it, the
+  null string for Enter or a key that is not a character.  ACCEPT and
+  INPUT did not show what was typed, nor take Backspace; INPUT took a
+  blank answer, or one that did not evaluate, as an error of the
+  program.  It asks again on the next line, saying why, as dBASE III
+  does.  Keys typed ahead of them are read in the order they were
+  typed.
+- Esc in a running program wrote "*** Interrupted" and stopped.  It is
+  dBASE III's "*** INTERRUPTED ***", the calls, and "Cancel, Ignore,
+  or Suspend? (C, I, or S)"; Ignore goes on.  Esc in ACCEPT, INPUT and
+  WAIT does the same.
+- ON KEY and ON ESCAPE with a command were taken and did nothing.  ON
+  ESCAPE's command runs for Esc in place of the interruption, ON KEY's
+  between statements while a key is waiting, the key left for INKEY();
+  alone, each is taken off.
+- MENU TO took a prompt's first letter only without a terminal.  It
+  chooses that prompt and ends the menu, as Clipper's does.
+- MENU TO, ACTIVATE MENU and ACTIVATE POPUP waited for ever at the end
+  of the input (a script, a pipe).  MENU TO takes the current prompt
+  there, as line mode does; the other two end as for Esc.
+- DISPBOX() with a frame string drew single lines unless the string
+  began with a double corner.  It draws the string's characters, a
+  ninth filling the box, as Clipper's does.
+- SET KEY's procedure was called with no arguments, and under the
+  interpreter ran after the READ was over, not when the key was
+  pressed.  It is given PROCNAME(), PROCLINE() and READVAR(), as
+  Clipper gives them, and runs in the READ.
+- READVAR() gave the variable's name as it was written.  It is in
+  capitals, as the Clipper guide has it; SETKEY()'s blocks get the
+  same.
+
+Open: dBASE III's BROWSE offers to add records ("Add new records?
+(Y/N)") at Down on the last record, and has an options menu on
+Ctrl-Home; APPEND and INSERT, full-screen, are not there.  SET STATUS
+is taken and does nothing.  SET MENU's box shows its arrows as ^ v < >.
+
+Tests: tests/screen's BRW* (made by MKBRW.PRG), GETLR, WAITACC,
+INPUTRE, ACCESC, ONKEY and MENUKEY, each screen dBASE III's for the
+same program and keys but for ONKEY and MENUKEY (dos-monster gives
+dBASE a key only when it waits for one, so ON KEY cannot be probed,
+and MENU TO is Clipper's); screen.py --in renders the output from its
+last whole-screen clear.  scripts/manual.py checks a screen: an
+example of class .screen runs with the terminal and its output is the
+screen it leaves.

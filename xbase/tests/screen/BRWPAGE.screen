@@ -1,0 +1,8 @@
+cursor 3 1
+ 1|NAME-- AG BORN---- OK NOTE PAY-----
+ 2|n1      1 01/01/86 F  memo     1.50
+ 3|n2      2 01/02/86 T  memo     3.00
+ 4|n3      3 01/03/86 F  memo     4.50
+ 5|n4      4 01/04/86 T  memo     6.00
+22|BROWSE          ║<C:>║TYP                    ║Rec: 1/4           ║      ║
+24|                             View and edit fields.

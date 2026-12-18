@@ -237,6 +237,7 @@ int menu_activate_popup_ex(const char *name, int from_menubar) {
             term_end_update();
 
             key = screen_getkey();
+            if (key == KEY_NONE && screen_input_ended()) key = 27;   /* no key will come: as Esc */
             if (screen_check_key_handler(key)) continue;
 
             if (deactivate_flag) {
@@ -515,6 +516,7 @@ int menu_activate_menu(const char *name) {
             term_end_update();
 
             key = screen_getkey();
+            if (key == KEY_NONE && screen_input_ended()) key = 27;   /* no key will come: as Esc */
             if (screen_check_key_handler(key)) continue;
 
             if (menu_deactivate_flag) break;

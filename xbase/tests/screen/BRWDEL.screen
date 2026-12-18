@@ -1,0 +1,21 @@
+cursor 19 12
+ 1|╔══════════════════╦═════════════════════╦══════════════╦════════════════════╗
+ 2|║ CURSOR   <-- --> ║         UP   DOWN   ║    DELETE    ║ Insert Mode:  Ins  ║
+ 3|║  Char:     <  >  ║ Record:  ^     v    ║ Char:   Del  ║ Exit:        ^End  ║
+ 4|║  Field: Home End ║ Page:  PgUp  PgDn   ║ Field:  ^Y   ║ Abort:        Esc  ║
+ 5|║  Pan:     ^< ^>  ║ Help:   F1          ║ Record: ^U   ║ Set Options: ^Home ║
+ 6|╚══════════════════╩═════════════════════╩══════════════╩════════════════════╝
+ 7|NAME------ AGE
+ 8|n11         11
+ 9|n12         12
+10|n13         13
+11|n14         14
+12|n15         15
+13|n16         16
+14|n17         17
+15|n18         18
+16|n19         19
+17|n20         20
+18|n21         21
+22|BROWSE          ║<C:>║MANY                   ║Rec: 21/30         ║Ins   ║
+24|                             View and edit fields.

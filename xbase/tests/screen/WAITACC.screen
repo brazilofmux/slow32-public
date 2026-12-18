@@ -1,0 +1,14 @@
+cursor 15 14
+ 1|Press any key to continue...a
+ 2|[a]
+ 3|Key? b
+ 4|[b]
+ 5|Name:
+ 6|[]
+ 7|Num: cd
+ 8|Variable not found: cd
+ 9|Num: 12.5
+10|        12.5 N
+11|Str: "hi"
+12|hi C
+14|[]          0
