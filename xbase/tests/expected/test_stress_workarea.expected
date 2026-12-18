@@ -70,12 +70,12 @@ Database WA_J.DBF created with 1 field(s).
 . . . 
       1 record replaced
 . . . 
---- Same DB two areas ---
+--- Same DB two areas: dBASE III's error 3 ---
 Area 1: Alice
-Area 2: Alice
+Error          3 File is already open.
+Area 2 open: 
       1 record replaced
 Area 1 after: Modified
-Area 2 after: Modified
       1 record replaced
 --- SET RELATION ---
    00% indexed  100% indexed           3 Records indexed

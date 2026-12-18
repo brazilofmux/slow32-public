@@ -1,23 +1,20 @@
 * Work area stress test
 
 * Test 1: Same DB in two areas
-? "--- Same DB two areas ---"
+? "--- Same DB two areas: dBASE III's error 3 ---"
 SELECT 1
 USE WAMASTER
 GO TOP
 ? "Area 1:", TRIM(NAME)
 SELECT 2
+ON ERROR ? "Error", ERROR(), MESSAGE()
 USE WAMASTER ALIAS COPY2
-GO TOP
-? "Area 2:", TRIM(COPY2->NAME)
+ON ERROR
+? "Area 2 open:", DBF()
 SELECT 1
 REPLACE NAME WITH "Modified"
 ? "Area 1 after:", TRIM(NAME)
-SELECT 2
-GO TOP
-? "Area 2 after:", TRIM(COPY2->NAME)
 * Restore original
-SELECT 1
 REPLACE NAME WITH "Alice"
 
 * Test 2: SET RELATION chain

@@ -77,6 +77,7 @@ typedef struct {
     double num_val;
     int logic_val;
     int from_macro;    /* it began in a macro's text (&name): a LOCAL is not its name */
+    int unterminated;  /* a string literal the line ended inside (dBASE III's error 35) */
     int32_t date_val;
 } token_t;
 

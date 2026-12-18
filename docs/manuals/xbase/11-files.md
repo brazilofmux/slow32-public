@@ -140,7 +140,7 @@ Record#  name       dept
       2  Cy         SALES
       3  Ada        SALES
 
-Unrecognized phrase/keyword in command
+Unrecognized phrase/keyword in command.
 ```
 
 A compiled program takes Clipper's clauses: `FIELDS list` (the fields
@@ -376,7 +376,7 @@ These commands work on whole files, of any kind:
 The name must be whole, extension and all.  A file that is not there
 is error 1 for `COPY FILE`, `RENAME` and `TYPE`, and nothing at all for
 `ERASE`, which leaves it as it was.  `RENAME` to a name already taken
-is dBASE III's error 7, "File already exists", and does nothing in a
+is dBASE III's error 7, "File already exists.", and does nothing in a
 compiled program, as Clipper's `RENAME` does nothing; neither writes
 over the other file.  `COPY FILE` writes over a file there (under
 `SET SAFETY ON` the interpreter asks first).
@@ -432,7 +432,7 @@ ON ERROR
 ```
 
 ```{.output}
-File already exists
+File already exists.
 .T.
 .F.
 ```

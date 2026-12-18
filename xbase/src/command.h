@@ -112,6 +112,10 @@ FILE *cmd_get_printer_fp(void);   /* NULL: the console is the printer */
 int   cmd_get_alternate_on(void);
 void  cmd_output(const char *s);
 void  cmd_output_eject(void);
+void  cmd_output_newline_flush(void);
+int   cmd_ask_line(const char *prompt, char *buf, int size);
+int   cmd_table_open(void);
+int   cmd_known_statement(const char *text);
 void  cmd_qout(const value_t *vals, int n, int newline, int after);
 int   cmd_expr_whole(const char *text);   /* one expression, nothing after it */
 int   cmd_output_at_line_start(void);

@@ -32,9 +32,10 @@ A blank line, or one that holds only a comment, does nothing.
 ### Text after an expression
 
 An expression ends where its syntax does, and a statement that has text
-left after its expressions is an error, under both programs:
+left after its expressions is an error.  The interpreter finds it when
+the line runs:
 
-```{.xbase .run status="1"}
+```{.xbase .run .interp}
 ? 1 2
 ```
 
@@ -43,16 +44,19 @@ C
 ```
 
 ```{.output .interp}
-Unrecognized phrase/keyword in command
- ?
+Unrecognized phrase/keyword in command.
+      ?
 ? 1 2
 Called from - ex.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Cancel
 Do cancelled
 ```
 
-```{.output .compiled}
-Error BASE/0  Unrecognized phrase/keyword in command (Quit) 
+and the compiler before the program runs at all, as Clipper's compiler
+does ([chapter 15](15-errors.md#compiling)):
+
+```{.xbase .refuse expect="error C2001: syntax error: 1 2"}
+? 1 2
 ```
 
 Here the `2` is not a second value: a list of values needs its commas.

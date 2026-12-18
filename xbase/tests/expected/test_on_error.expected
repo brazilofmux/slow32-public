@@ -20,15 +20,15 @@ In the index:          2
 --- Test 2: Type mismatch ---
 0
 
-        15
-Type mismatch in +
+         9
+Data type mismatch.
 Caught: YES
 Has mismatch: YES
 --- Test 3: Record range ---
 0
 
          5
-Record out of range
+Record is out of range.
 Error code:          5
 Done
 . 

@@ -35,11 +35,13 @@ int main(void) {
         if (line[0] == '\0')
             continue;
 
+        prog_set_prompt_line(line);   /* as typed, for an error's report */
         /* Preprocess for && comments and macros (interactive mode) */
         prog_preprocess(line, cmd_get_memvar_store());
 
         if (cmd_execute(&current_db, line) || prog_quit_asked())
             break;
+        prog_exec_error_flush();
     }
 
     cmd_close_all();

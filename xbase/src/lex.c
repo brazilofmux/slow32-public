@@ -231,6 +231,7 @@ static void lex_string_body(lexer_t *l, token_t *t, char quote) {
     if (i > (int)sizeof(t->text) - 1) i = (int)sizeof(t->text) - 1;
     t->text[i] = '\0';
     t->type = TOK_STRING;
+    t->unterminated = c != quote;
 }
 
 value_t lex_string_value(const token_t *t) {

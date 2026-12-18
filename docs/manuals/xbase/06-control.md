@@ -30,8 +30,8 @@ C
 ```
 
 ```{.output .interp}
-Not a Logical expression
- ?
+Not a Logical expression.
+     ?
 IF n
 Called from - ex.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Cancel
@@ -314,6 +314,8 @@ broke with        300
 after
 ```
 
-Sequences are Clipper's, and the interpreter takes them.  An error
-inside a sequence goes to it as a `BREAK` would, with the error itself
-as the value; chapter 15 has that, `ERRORBLOCK()` and `ON ERROR`.
+Sequences are Clipper's, and the interpreter takes them.  In the
+interpreter an error inside a sequence goes to it as a `BREAK` would,
+with the error itself as the value; a compiled program, as Clipper's,
+needs an error block that says so, `ERRORBLOCK({|e| BREAK(e)})`.
+[Chapter 15](15-errors.md#break) has that, and `ON ERROR`.

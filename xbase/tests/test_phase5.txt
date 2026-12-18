@@ -14,9 +14,10 @@ ON ERROR DO ERRHAND
 ? err_code
 ? err_msg
 ON ERROR
-* Test no-database error
+* No table: dBASE III asks for one, and an empty answer passes over the command
 CLOSE DATABASES
 LIST
+
 ? ERROR()
 * Test SUSPEND/RESUME
 DO SUSPEND_TEST

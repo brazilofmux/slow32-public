@@ -323,6 +323,25 @@ else
 fi
 rm -rf "$d3dir"
 
+# Errors as dBASE III PLUS's own: tests/dbase3/ERRORS.TXT is what dBASE
+# III PLUS 1.1 wrote running ERRORS.PRG -- ERROR() and MESSAGE() under ON
+# ERROR, RETRY, the execution errors and their values, the operators'
+# 107 and 9, a table open in two areas
+TOTAL=$((TOTAL + 1))
+d3dir=$(mktemp -d)
+cp "$BASDIR"/tests/dbase3/STAFF.DBF "$BASDIR"/tests/dbase3/ERRORS.PRG "$BASDIR"/tests/dbase3/ERRH.PRG \
+    "$BASDIR"/tests/dbase3/ERRR.PRG "$d3dir/"
+( cd "$d3dir" && printf 'DO ERRORS\nQUIT\n' | "$EMU" $EMU_ARGS "$DBASE" >/dev/null 2>&1 )
+d3out=$(ls "$d3dir" | grep -i '^eout\.txt$' | head -1)
+if [ -n "$d3out" ] && cmp -s <(LC_ALL=C tr -d '\r' < "$d3dir/$d3out") "$BASDIR/tests/dbase3/ERRORS.TXT"; then
+    echo "  PASS: test_dbase3_errors"; PASS=$((PASS + 1))
+else
+    echo "  FAIL: test_dbase3_errors"
+    [ -n "$d3out" ] && diff <(LC_ALL=C tr -d '\r' < "$d3dir/$d3out") "$BASDIR/tests/dbase3/ERRORS.TXT" | head -5 | sed 's/^/      /'
+    FAIL=$((FAIL + 1))
+fi
+rm -rf "$d3dir"
+
 # The interpreter's exit status is ERRORLEVEL()'s (it was always 0)
 TOTAL=$((TOTAL + 1))
 rc=0

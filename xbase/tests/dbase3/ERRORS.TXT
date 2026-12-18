@@ -1,0 +1,63 @@
+
+1 ERR          1 File does not exist.
+4 ERR          4 End of file encountered.
+5 ERR          5 Record is out of range.
+9 ERR          9 Data type mismatch.
+10 ERR         10 Syntax error.
+11 ERR         11 Invalid function argument.
+12 ERR         12 Variable not found.
+13 ERR         13 ALIAS not found.
+15 ERR         15 Not a dBASE database.
+16 ERR         16 *** Unrecognized command verb.
+31 ERR         31 Invalid function name.
+35 ERR         35 Unterminated string.
+36 ERR         37 Not a Logical expression.
+8 ERR          8 Unbalanced parenthesis.
+37 ERR         38 Beginning of file encountered.
+26 ERR         26 Database is not indexed.
+40 ERR         42 CONTINUE without LOCATE.
+43 ERR         11 Invalid function argument.
+45
+
+48
+***** ERR         61 SQRT() : Negative.
+56
+, ERR         57 CHR() : Out of range.
+57
+ ERR         60 SPACE() : Negative.
+60
+
+92 ERR          9 Data type mismatch.
+after a line in error ERR        107 Invalid operator. ERR        107 Invalid operator. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR        107 Invalid operator. ERR        107 Invalid operator. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR        107 Invalid operator. ERR          9 Data type mismatch. ERR        107 Invalid operator. ERR          9 Data type mismatch. ERR        107 Invalid operator. ERR        107 Invalid operator. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR        107 Invalid operator. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR          9 Data type mismatch. ERR        107 Invalid operator. ERR          9 Data type mismatch. ERR          9 Data type mismatch.
+u2 .T. ERR          3 File is already open.
+u4 .F.
+u5 .T.
+errr          1 File does not exist.          1
+errr          1 File does not exist.          2
+errr          1 File does not exist.          3
+after RETRY          3
+***Execution error on SQRT() : Negative.
+
+t N ******** ********* .F. **********         10
+***Execution error on LOG() : Zero or negative.
+
+y ******* .F.
+***Execution error on CHR() : Out of range.
+
+c   44          1
+***Execution error on SPACE() : Too large.
+
+s        254 C
+***Execution error on REPLICATE(): String too large.
+
+r          0 C
+***Execution error on SUBSTR() : Start point out of range.
+
+u          0 C
+***Execution error on SPACE() : Negative.
+
+w          0
+***Execution error on CHR() : Out of range.
+
+z  255          1
+end

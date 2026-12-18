@@ -769,14 +769,14 @@ V254
 Created 254 + 2 loop vars = 256 total
 --- 257th variable (should fail) ---
 999
-Too many memory variables
- ?
+Out of memory variable slots.
+                       ?
 STORE 999 TO OVERFLOW1
 Called from - VARSTORE.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore
 --- DECLARE array when store is full ---
-Too many memory variables
- ?
+Out of memory variable slots.
+                    ?
 DECLARE full_arr[3]
 Called from - VARSTORE.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore

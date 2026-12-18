@@ -1195,7 +1195,11 @@ static int fn_exp(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
 static int fn_log(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     if (nargs < 1 || args[0].type != VAL_NUM) { ctx->error = "LOG requires (number)"; return -1; }
     if (args[0].num <= 0) {
-        if (val_dbase_widths()) { ctx->error = "LOG() : Zero or negative."; return -1; }   /* dBASE III's 58 */
+        if (val_dbase_widths()) {   /* dBASE III's 58, and no number */
+            prog_exec_error("LOG() : Zero or negative.");
+            *result = val_num_dec(NAN, val_set_decimals, val_int_width(&args[0]));
+            return 0;
+        }
         *result = val_num_dec(-HUGE_VAL, val_set_decimals, 10);   /* Clipper's: an overflow, asterisks */
         return 0;
     }

@@ -128,9 +128,12 @@ match_offset() {   # match_offset FILE ERE
 }
 
 # The byte offset of the interpreter's first error report: its message,
-# three lines above the first "Called from - ", or a "*** " report
+# three lines above the first "Called from - ", or a "*** " report, or
+# dBASE III's question for a table where a command needs one and none is
+# open (Clipper's "Work area not in use")
 interp_error_offset() {   # interp_error_offset FILE
     LC_ALL=C awk '{ off[NR] = n + 0; n += length($0) + 1 }
+        /^No database is in USE[.] Enter file name: / { a = off[NR]; exit }
         /^Called from - / && NR > 3 { a = off[NR - 3]; exit }
         s == "" && match($0, /[*][*][*] /) { s = off[NR] + RSTART - 1 }
         END { if (a != "" && (s == "" || a < s)) print a; else if (s != "") print s }' "$1"

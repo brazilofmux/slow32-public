@@ -157,8 +157,8 @@ C
 
 ```{.output}
 before
-Unknown function: NOSUCHFN
- ?
+Invalid function name.
+                ?
 x = NOSUCHFN(1)
 Called from - ex.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Cancel
@@ -171,15 +171,17 @@ error had not been there, and `S` suspends the program, so that
 commands can be typed at the dot prompt before `RESUME` takes it up
 again.  Without a terminal the key is read from the input, and other
 keys are passed over; at the end of the input the program is
-cancelled.  The messages are the interpreter's own and not all are
-dBASE III's words; chapter 15 lists them.
+cancelled.  The messages are dBASE III's words, and [chapter
+15](15-errors.md) lists them with their numbers.
 
-An error in a command typed at the dot prompt is shown on the next
-line, after `***`, and the prompt comes back:
+An error in a command typed at the dot prompt is shown the same way,
+without the question, and the prompt comes back:
 
 ```
 . FROB
-*** Unrecognized command
+*** Unrecognized command verb.
+ ?
+FROB
 .
 ```
 

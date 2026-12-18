@@ -25,5 +25,7 @@ Record No.      2
 Master ID:   2
 . 
 Detail Info (via B): DETAIL 2
-. . . *** Invalid work area
+. . . Cannot select requested database.
+            ?
+SELECT 1FOO
 . . . . 

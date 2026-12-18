@@ -12,5 +12,7 @@ After call: x=100
          30
 In addnums: 10 + 20 = 30
 After addnums: result= 30
-. *** Variable not found: x
+. Variable not found.
+           ?
+? "Final x=" + STR(x,3)
 . 

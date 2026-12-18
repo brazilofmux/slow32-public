@@ -353,8 +353,9 @@ static int fn_substr(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result)
              * length the rest */
             if (start == -1) { *result = val_str(""); return 0; }
             if (start < 0 || start >= slen) {
-                ctx->error = "SUBSTR() : Start point out of range.";
-                return -1;
+                prog_exec_error("SUBSTR() : Start point out of range.");
+                *result = val_str("");
+                return 0;
             }
         }
         if ((int)args[1].num < 0) start = slen + (int)args[1].num;   /* from the end (Clipper) */
@@ -484,8 +485,9 @@ static int fn_space(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
         return -1;
     }
     n = (int)args[0].num;
-    if (n < 0 && val_dbase_widths()) { ctx->error = "SPACE() : Negative."; return -1; }
+    if (n < 0 && val_dbase_widths()) { prog_exec_error("SPACE() : Negative."); n = 0; }
     if (n < 0) n = 0;
+    if (n > 65535 && val_dbase_widths()) { prog_exec_error("SPACE() : Too large."); n = 254; }
     if (n > 65535) n = 65535;
     buf = malloc((size_t)n + 1);
     if (!buf) { ctx->error = "Out of memory"; return -1; }
@@ -506,6 +508,7 @@ static int fn_replicate(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resu
     if (n < 0) n = 0;
     slen = val_len(&args[0]);
     total = n * slen;
+    if (total > 65535 && val_dbase_widths()) { prog_exec_error("REPLICATE(): String too large."); n = total = 0; }
     if (total > 65535) { total = 65535; n = slen ? total / slen : 0; total = n * slen; }
     buf = malloc((size_t)total + 1);
     if (!buf) { ctx->error = "Out of memory"; return -1; }
@@ -693,8 +696,9 @@ static int fn_str(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
              * one its ten columns.  Its widest is 19, which is not held
              * here (a program asks STR(n, 20, 2) of an amount) */
             if (dec > 15 || (dec > 0 && dec >= width && width > 0)) {
-                ctx->error = "STR() : Out of range.";
-                return -1;
+                prog_exec_error("STR() : Out of range.");
+                *result = val_str("");
+                return 0;
             }
             if (width == 0) { *result = val_str(""); return 0; }
             if (width < 0) width = 10;
@@ -732,10 +736,8 @@ static int fn_chr(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         ctx->error = "CHR requires (number)";
         return -1;
     }
-    if (val_dbase_widths() && (args[0].num < 0 || args[0].num > (cp_current() == CP_UTF8 ? 0x10FFFF : 255))) {
-        ctx->error = "CHR() : Out of range.";   /* dBASE III's 57 */
-        return -1;
-    }
+    if (val_dbase_widths() && (args[0].num < 0 || args[0].num > (cp_current() == CP_UTF8 ? 0x10FFFF : 255)))
+        prog_exec_error("CHR() : Out of range.");   /* dBASE III's 57; the code taken modulo 256 */
     {   /* a byte in CP437; in UTF-8 the code point's character (ruling 3) */
         char buf[4];
         int n = cp_encode((unsigned)(int)args[0].num & (cp_current() == CP_UTF8 ? 0x1FFFFFu : 0xFFu), buf);
@@ -1000,7 +1002,11 @@ static int fn_sqrt(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         ctx->error = "SQRT requires (number)";
         return -1;
     }
-    if (args[0].num < 0 && val_dbase_widths()) { ctx->error = "SQRT() : Negative."; return -1; }   /* dBASE III's 61; Clipper's 0 */
+    if (args[0].num < 0 && val_dbase_widths()) {   /* dBASE III's 61, and no number; Clipper's 0 */
+        prog_exec_error("SQRT() : Negative.");
+        *result = val_num_dec(NAN, val_set_decimals, val_int_width(&args[0]));
+        return 0;
+    }
     *result = val_num_dec(my_sqrt(args[0].num), val_set_decimals,
                           val_dbase_widths() ? val_int_width(&args[0]) : 0);   /* the argument's width (dBASE) */
     return 0;
@@ -1251,24 +1257,28 @@ static int fn_dtos(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
 
 static int fn_row(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
+    cmd_output_newline_flush();   /* a ? that asks: its new line first */
     *result = val_narrow(screen_get_row(), 3);
     return 0;
 }
 
 static int fn_col(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
+    cmd_output_newline_flush();   /* a ? that asks: its new line first */
     *result = val_narrow(screen_get_col(), 3);
     return 0;
 }
 
 static int fn_prow(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
+    cmd_output_newline_flush();   /* a ? that asks: its new line first */
     *result = val_narrow(screen_get_prow(), 4);
     return 0;
 }
 
 static int fn_pcol(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     (void)ctx; (void)args; (void)nargs;
+    cmd_output_newline_flush();   /* a ? that asks: its new line first */
     *result = val_narrow(screen_get_pcol(), 4);
     return 0;
 }

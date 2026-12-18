@@ -155,8 +155,11 @@ sign; dBASE III had no `%`.
 ```
 
 Under the interpreter `SQRT()` of a negative number is dBASE III's
-error 61, and `LOG()` of zero or less its 58.  Clipper's `SQRT()`
-gives 0, and its `LOG()` the overflow `?` shows as asterisks:
+error 61, and `LOG()` of zero or less its 58: execution errors, which
+give a value that is no number, shown as asterisks, and let the line
+finish before `ON ERROR`'s handler runs ([chapter
+15](15-errors.md#execution)).  Clipper's `SQRT()` gives 0, and its
+`LOG()` the overflow `?` shows as asterisks:
 
 ```{.xbase .run}
 ON ERROR ? "error", ERROR()
@@ -166,9 +169,9 @@ ON ERROR
 ```
 
 ```{.output .interp}
-
+*****
 error         61
-
+****
 error         58
 ```
 

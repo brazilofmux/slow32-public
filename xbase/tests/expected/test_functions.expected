@@ -47,10 +47,12 @@ A
 3
 . 
  3.14000
-. 
-*** TYPE requires (character expression)
+. Invalid function argument.
+           ?
+? TYPE(42)
 . 
 U
-. 
-*** TYPE requires (character expression)
+. Invalid function argument.
+            ?
+? TYPE(.T.)
 . 

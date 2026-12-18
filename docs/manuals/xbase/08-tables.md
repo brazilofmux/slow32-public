@@ -154,7 +154,7 @@ SKIP -1
 ```
 
 `GO` to a record that is not there is where the dialects part.  dBASE
-III calls it an error, "Record out of range", and then goes to the end
+III calls it an error, "Record is out of range.", and then goes to the end
 of the table (for a number too large) or to the first record with
 `BOF()` true (for one below 1).  Clipper goes to the end with `EOF()`
 and `BOF()` both true, and says nothing:
@@ -172,8 +172,8 @@ I
 ```
 
 ```{.output .interp}
-Record out of range
- ?
+Record is out of range.
+     ?
 GO 9
 Called from - ex.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore
@@ -213,7 +213,7 @@ the dialects part again:
   without some of its decimals loses them, one at a time from the
   right: 123456.7 in a field of width 8 with 2 decimals is `123456.7`,
   and 99999.996 is `100000.0`.  A number that does not fit even so is
-  the error "Numeric overflow (data was lost)"; the field holds
+  the error "Numeric overflow (data was lost)."; the field holds
   asterisks, and reads as an overflow, shown in asterisks across its
   width (and wider, as a number grows).
 
@@ -242,8 +242,8 @@ I
 ```{.output}
 123456.7
 100000.0
-Numeric overflow (data was lost)
- ?
+Numeric overflow (data was lost).
+                      ?
 REPLACE age WITH 1234
 Called from - ex.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore

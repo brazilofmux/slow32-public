@@ -74,6 +74,25 @@ run_one longlit || fail=1
 run_one talk "$CLIP_DIR/out" || fail=1
 run_one textalt || fail=1
 
+run_one onerror || fail=1
+
+# What Clipper's compiler refuses, refused at compile time with its
+# number: text an expression leaves (C2001), a word that is no command
+# (C2005), a string the line ends inside (C2007)
+echo "=== compile errors ==="
+cedir=$(mktemp -d "$CLIP_DIR/out/ce.XXXXXX")
+for c in 'C2001|x := 1 +' 'C2001|? 1 2' 'C2001|? (1 + 2' 'C2005|FOO BAR' 'C2007|? "abc'; do
+    want=${c%%|*}
+    printf '? "a"\n%s\n? "b"\n' "${c#*|}" > "$cedir/ce.prg"
+    if msg=$(bash "$CLIP_DIR/compile-prg.sh" "$cedir/ce.prg" "$cedir/ce.s32x" 2>&1); then
+        echo "  FAIL compile errors: ${c#*|} compiled"; fail=1
+    elif ! echo "$msg" | grep -q "ce.prg:2: error $want"; then
+        echo "  FAIL compile errors: ${c#*|} not $want: $msg"; fail=1
+    fi
+done
+rm -rf "${cedir:?}"
+[ "$fail" = 0 ] && echo "  OK  compile errors"
+
 # The default handler with no key to come: the terminal service on, input
 # closed.  It must quit (status 1), not wait (the timeout's 124).
 echo "=== errquit ==="

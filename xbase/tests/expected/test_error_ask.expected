@@ -4,7 +4,7 @@ xBase interpreter 1.0
 . . 
 before
 in ERRASK2
-Variable not found: nosuch
+Variable not found.
            ?
 y = nosuch + 1
 Called from - ERRASK2.prg
@@ -15,7 +15,7 @@ back in ERRASK          1
 . . 
 before
 in ERRASK2
-Variable not found: nosuch
+Variable not found.
            ?
 y = nosuch + 1
 Called from - ERRASK2.prg
@@ -30,7 +30,7 @@ back in ERRASK          1
 . 
 before
 in ERRASK2
-Variable not found: nosuch
+Variable not found.
            ?
 y = nosuch + 1
 Called from - ERRASK2.prg

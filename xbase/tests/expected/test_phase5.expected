@@ -4,26 +4,26 @@ xBase interpreter 1.0
 . . . 
          0
 . 
-. . 
-*** Type mismatch in +
+. . Data type mismatch.
+            ?
+? 1 + "abc"
 . 
-        15
+         9
 . 
-Type mismatch in +
+Data type mismatch.
 . . 
 0
 . 
 . . 
-
-        15
-Type mismatch in * or /
+         9
+Data type mismatch.
 . 
-        15
+         9
 . 
-Type mismatch in * or /
-. . . . *** No database in use
+Data type mismatch.
+. . . . No database is in USE. Enter file name: 
 . 
-        36
+         9
 . . 
 1
 Do suspended
@@ -31,5 +31,7 @@ Do suspended
          1
 . 
 2
-. *** Variable not found: step
+. Variable not found.
+       ?
+? step
 . 

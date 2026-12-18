@@ -189,7 +189,7 @@ static void clipper_error_class(int code, const char *msg, int *gen, const char 
     case ERR_CANNOT_CREATE: *gen = 20; *desc = "Create error"; *sub = 1004; break;
     case ERR_FILE_IO: *gen = 23; *desc = "Read error"; break;
     case ERR_OUT_OF_MEMORY: case ERR_TOO_MANY_VARS: *gen = 11; *desc = "Memory low"; break;
-    case ERR_NO_DATABASE: *gen = 35; *desc = "Workarea not in use"; *sub = 1020; break;
+    case ERR_NO_DATABASE: *gen = 35; *desc = "Work area not in use"; *sub = 2001; break;   /* DBCMD's */
     case ERR_ALIAS_NOT_FOUND: *gen = 15; *desc = "Alias does not exist"; *sub = 1002; break;
     case ERR_STACK_OVERFLOW: *gen = 8; *desc = "Complexity error"; break;
     case ERR_INDEX_TOO_BIG: *gen = 31; *desc = "Limit exceeded"; break;
@@ -300,7 +300,7 @@ object_t *prog_new_error_object(int code, const char *description) {
     *object_ivar(o, "osCode", 1) = val_num_dec(0, 0, 0);
     *object_ivar(o, "severity", 1) = val_num_dec(2, 0, 0);
     *object_ivar(o, "subCode", 1) = val_num_dec((double)sub, 0, 0);
-    *object_ivar(o, "subSystem", 1) = val_str("BASE");
+    *object_ivar(o, "subSystem", 1) = val_str(code == ERR_NO_DATABASE ? "DBCMD" : "BASE");
     *object_ivar(o, "tries", 1) = val_num_dec(0, 0, 0);
     if (cfunc_pending.name[0]) {
         if (strcmp(cfunc_pending.msg, description ? description : "") == 0) {
@@ -632,6 +632,120 @@ int expr_error_code(const char *msg) {
 }
 
 /* ---- Error handling ---- */
+
+/* An error as dBASE III PLUS 1.1 reports it, for the interpreter's
+ * dialect: ERROR() is the message's number in DBASE.MSG, MESSAGE() its
+ * words, each held to dBASE's own ON ERROR (xbase ISSUES, chapter 15).
+ * The error object a handler block is given stays Clipper's.  0 for an
+ * error dBASE III has no words for (an array's, say): ours stand, ended
+ * by a period as dBASE's are. */
+static const struct { int num; const char *text; } dbase_messages[] = {
+    { 1, "File does not exist." }, { 3, "File is already open." },
+    { 4, "End of file encountered." }, { 5, "Record is out of range." },
+    { 7, "File already exists." }, { 8, "Unbalanced parenthesis." },
+    { 9, "Data type mismatch." }, { 10, "Syntax error." },
+    { 11, "Invalid function argument." }, { 12, "Variable not found." },
+    { 13, "ALIAS not found." }, { 15, "Not a dBASE database." },
+    { 16, "*** Unrecognized command verb." }, { 17, "Cannot select requested database." },
+    { 20, "Record is not in index." }, { 22, "Out of memory variable slots." },
+    { 23, "Index is too big (100 char maximum)." }, { 26, "Database is not indexed." },
+    { 31, "Invalid function name." }, { 35, "Unterminated string." },
+    { 36, "Unrecognized phrase/keyword in command." }, { 37, "Not a Logical expression." },
+    { 38, "Beginning of file encountered." }, { 39, "Numeric overflow (data was lost)." },
+    { 42, "CONTINUE without LOCATE." }, { 43, "Insufficient memory." },
+    { 52, "No database is in USE." },
+    { 57, "CHR() : Out of range." }, { 58, "LOG() : Zero or negative." },
+    { 59, "SPACE() : Too large." }, { 60, "SPACE() : Negative." },
+    { 61, "SQRT() : Negative." }, { 62, "SUBSTR() : Start point out of range." },
+    { 63, "STR() : Out of range." }, { 88, "REPLICATE(): String too large." },
+    { 96, "Mismatched DO WHILE and ENDDO." }, { 106, "Invalid index number." },
+    { 107, "Invalid operator." },
+};
+
+const char *dbase_error_text(int num) {
+    int i;
+    for (i = 0; i < (int)(sizeof dbase_messages / sizeof dbase_messages[0]); i++)
+        if (dbase_messages[i].num == num) return dbase_messages[i].text;
+    return NULL;
+}
+
+static int starts(const char *s, const char *prefix) { return strncmp(s, prefix, strlen(prefix)) == 0; }
+
+/* dBASE III's types that have each binary operator: + and - numbers,
+ * strings and dates; *, /, ^ and ** numbers; the comparisons all but
+ * logicals; $ strings; .AND. and .OR. logicals */
+static int dbase_left_operand_ok(const char *op, val_type_t t) {
+    if (!strcmp(op, "+") || !strcmp(op, "-") || !strcmp(op, "=") || !strcmp(op, "==") ||
+        !strcmp(op, "<>") || !strcmp(op, "<") || !strcmp(op, "<=") || !strcmp(op, ">") || !strcmp(op, ">="))
+        return t == VAL_NUM || t == VAL_CHAR || t == VAL_DATE;
+    if (!strcmp(op, "*") || !strcmp(op, "/") || !strcmp(op, "**") || !strcmp(op, "^") || !strcmp(op, "%"))
+        return t == VAL_NUM;
+    if (!strcmp(op, "$")) return t == VAL_CHAR;
+    if (!strcmp(op, ".AND.") || !strcmp(op, ".OR.")) return t == VAL_LOGIC;
+    return 1;
+}
+
+static int dbase_error_number(int code, const char *msg) {
+    int i;
+    for (i = 0; i < (int)(sizeof dbase_messages / sizeof dbase_messages[0]); i++)
+        if (strncmp(msg, dbase_messages[i].text, strlen(dbase_messages[i].text) - 1) == 0 &&
+            (msg[strlen(dbase_messages[i].text) - 1] == '\0' || msg[strlen(dbase_messages[i].text) - 1] == '.'))
+            return dbase_messages[i].num;   /* our words are dBASE's already */
+    if ((starts(msg, "Type mismatch in ") || starts(msg, "$ requires")) && err_args.n == 2 && strcmp(err_args.msg, msg) == 0 &&
+        !dbase_left_operand_ok(err_args.op, err_args.a[0].type))
+        return 107;   /* the left operand's type has no such operator: "Invalid operator." */
+    if (starts(msg, "Cannot resolve ")) return 13;   /* x->y, x no alias */
+    if (starts(msg, "Expected identifier after &")) return 10;
+    if (strstr(msg, "ype mismatch") || starts(msg, "Data type") || starts(msg, "$ requires") ||
+        starts(msg, "Unary minus requires") || starts(msg, "FOR requires numeric")) return 9;
+    if (starts(msg, "Variable not found: ") || starts(msg, "Field not found: ")) return 12;
+    if (starts(msg, "Unknown function: ")) return 31;
+    if (starts(msg, "Missing closing parenthesis")) return 8;
+    if (starts(msg, "Unterminated string")) return 35;
+    if (starts(msg, "Alias not found")) return 13;
+    if (starts(msg, "Cannot select requested database") || starts(msg, "No free work area")) return 17;
+    if (strstr(msg, " requires ")) return 11;
+    if (starts(msg, "Record out of range")) return 5;
+    switch (code) {
+    case ERR_FILE_NOT_FOUND: return 1;
+    case ERR_CANNOT_OPEN: return starts(msg, "Not a structure-extended") ? 0 : 1;
+    case ERR_FILE_EXISTS: return 7;
+    case ERR_EOF_HIT: return 4;
+    case ERR_BOF_HIT: return 38;
+    case ERR_NOT_LOGICAL: return 37;
+    case ERR_NUM_OVERFLOW: return 39;
+    case ERR_MISMATCHED_DO: return 96;
+    case ERR_NOT_IN_INDEX: return 20;
+    case ERR_INDEX_TOO_BIG: return 23;
+    case ERR_NOT_INDEXED: return 26;
+    case ERR_BAD_ORDER: return 106;
+    case ERR_UNRECOGNIZED: return 16;
+    case ERR_TOO_MANY_VARS: return 22;
+    case ERR_OUT_OF_MEMORY: return 43;
+    case ERR_NO_DATABASE: return starts(msg, "No database") ? 52 : 0;
+    case ERR_ALIAS_NOT_FOUND: return 13;
+    case ERR_SYNTAX:
+        if (starts(msg, "Syntax error") || starts(msg, "Unexpected token") || starts(msg, "Missing ) in") ||
+            starts(msg, "Expected expression") || starts(msg, "A name was expected") ||
+            starts(msg, "Field name expected") || starts(msg, "Missing TO in FOR") ||
+            starts(msg, "Invalid scope") || starts(msg, "SAVE: TO") || starts(msg, "RESTORE: FROM"))
+            return 10;
+        return 0;
+    default: return 0;
+    }
+}
+
+/* The interpreter's ERROR() and MESSAGE() for an error raised as (code,
+ * msg): dBASE III's, or ours with a period */
+static void dbase_error_of(int code, const char *msg, int *num, char *text, int size) {
+    int n = dbase_error_number(code, msg);
+    const char *t = n ? dbase_error_text(n) : NULL;
+    if (t) { *num = n; str_copy(text, t, size); return; }
+    *num = code;
+    str_copy(text, msg, size);
+    if (text[0] && text[strlen(text) - 1] != '.' && (int)strlen(text) + 1 < size) strcat(text, ".");
+}
+
 
 static const char *compiled_file;
 static int compiled_line;
@@ -980,7 +1094,28 @@ static int error_mark_column(const char *message, const char *line) {
             if (strncasecmp(at, name, n) == 0 &&
                 (at == line || !is_ident_char(at[-1])) && !is_ident_char(at[n]))
                 return (int)(at - line + n + 1);
-    return 1;
+    /* an unknown verb: the second column; any other error found at the
+     * end of the line (SET ORDER TO 5, IF "x", ? 1 + "a"): one past it,
+     * where dBASE's parser stands.  Mid-line, dBASE marks the token after
+     * the failing expression, which this does not follow. */
+    if (strcmp(message, "Unrecognized command") == 0) return 1;
+    return (int)strlen(line) + 1;
+}
+
+/* The line under the marker, as dBASE III shows it: from its first word,
+ * without the && comment or the blanks at its end */
+static void error_line_shown(const char *raw, char *out, int size) {
+    const char *p = skip_ws(raw);
+    int i, n = 0;
+    char q = 0;
+    for (i = 0; p[i] && n < size - 1; i++) {
+        if (q) { if (p[i] == q) q = 0; }
+        else if (p[i] == '"' || p[i] == '\'' || p[i] == '[') q = p[i] == '[' ? ']' : p[i];
+        else if (p[i] == '&' && p[i + 1] == '&') break;
+        out[n++] = p[i];
+    }
+    while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '\t')) n--;
+    out[n] = '\0';
 }
 
 /* "Called from - SUB.prg": the program's file, its .PRG as dBASE shows
@@ -1002,15 +1137,17 @@ static void print_called_from(const program_t *prog) {
  * of it has stopped), Ignore goes on with the next statement, Suspend
  * stops at the prompt for RESUME. */
 static int error_bare;   /* prog_error_bare: the question was the report */
+static char prompt_line[512];   /* prog_set_prompt_line */
 
 static void prog_ask(void);
 
-static void prog_error_ask(const char *message) {
+static void prog_error_ask(const char *message, const char *raised) {
     program_t *prog = state.current_prog;
-    const char *line = state.pc < prog->nlines ? skip_ws(prog->lines[state.pc]) : "";
+    char line[512];
 
+    error_line_shown(state.pc < prog->nlines ? prog->lines[state.pc] : "", line, (int)sizeof line);
     if (!error_bare)
-        printf("%s\n%*s?\n%s\n", message, error_mark_column(message, line), "", line);
+        printf("%s\n%*s?\n%s\n", message, error_mark_column(raised, line), "", line);
     else
         printf("\n");
     prog_ask();
@@ -1060,8 +1197,39 @@ void prog_cancel_pending(void) {
 }
 
 void prog_error(int code, const char *message) {
-    error_state.code = code;
-    str_copy(error_state.message, message, sizeof(error_state.message));
+    const char *raised = message;   /* ours: the error object's, and the marker's */
+    /* A command that needs a table, with none open: dBASE III asks for
+     * one (ON ERROR or not).  An empty answer passes over the command; a
+     * name is USEd and the command run again. */
+    if (!report_clipper_layout() && code == ERR_NO_DATABASE && strcmp(message, "No database in use") == 0 &&
+        !break_pending) {
+        static int asking;
+        char name[256], use[300];
+        if (asking) return;
+        if (cmd_ask_line("No database is in USE. Enter file name: ", name, (int)sizeof name) < 0) return;
+        trim_right(name);
+        if (!skip_ws(name)[0]) return;
+        snprintf(use, sizeof use, "USE %s", skip_ws(name));
+        asking = 1;
+        cmd_execute(NULL, use);
+        asking = 0;
+        if (!cmd_table_open()) return;
+        if (state.running) {
+            if (state.pc > 0) state.pc--;   /* the line again, as RETRY runs it */
+        } else {
+            char again[512];
+            str_copy(again, prompt_line, sizeof again);
+            prog_preprocess(again, cmd_get_memvar_store());
+            cmd_execute(NULL, again);
+        }
+        return;
+    }
+    /* ERROR() and MESSAGE(), dBASE III's functions, give its number and
+     * words in either dialect (Clipper has neither: its error object is
+     * built from ours); the interpreter reports them too */
+    dbase_error_of(code, message, &error_state.code, error_state.message, (int)sizeof error_state.message);
+    if (!report_clipper_layout()) message = error_state.message;
+
 
     /* Capture line number and program name */
     if (state.running && state.current_prog) {
@@ -1082,7 +1250,7 @@ void prog_error(int code, const char *message) {
     /* The error's object: what ERRORBLOCK()'s handler is given and what a
      * RECOVER USING receives when the error itself reaches it */
     {
-        object_t *o = prog_new_error_object(code, message);
+        object_t *o = prog_new_error_object(code, raised);
         break_value = o ? val_object(o) : val_nil();
     }
 
@@ -1161,7 +1329,16 @@ recover:
     /* No handler.  In a program, dBASE III's way: Cancel, Ignore, or
      * Suspend.  At the prompt, the message. */
     if (state.running && state.current_prog && !report_clipper_layout()) {
-        prog_error_ask(message);
+        prog_error_ask(message, raised);
+        return;
+    }
+    /* At the prompt, dBASE III's report without the question: the message,
+     * the mark, the command as typed */
+    if (!report_clipper_layout() && !state.running) {
+        char line[512];
+        if (error_bare) return;
+        error_line_shown(prompt_line, line, (int)sizeof line);
+        printf("%s\n%*s?\n%s\n", message, error_mark_column(raised, line), "", line);
         return;
     }
     if (error_state.lineno > 0 && error_state.program[0]) {
@@ -1170,6 +1347,33 @@ recover:
     } else {
         printf("*** %s\n", message);
     }
+}
+
+static char exec_error_pending[128];
+
+void prog_exec_error(const char *msg) {
+    if (error_state.on_error_proc[0] && !error_state.in_handler) {
+        if (!exec_error_pending[0]) str_copy(exec_error_pending, msg, sizeof exec_error_pending);
+        return;
+    }
+    error_state.code = dbase_error_number(0, msg);
+    str_copy(error_state.message, msg, sizeof error_state.message);
+    cmd_output("\n***Execution error on ");   /* a new line first, as ? starts one */
+    cmd_output(msg);
+    cmd_output("\n");
+}
+
+/* After a statement: the ON ERROR handler for an execution error in it */
+void prog_exec_error_flush(void) {
+    char msg[128];
+    if (!exec_error_pending[0]) return;
+    str_copy(msg, exec_error_pending, sizeof msg);
+    exec_error_pending[0] = '\0';
+    prog_error(ERR_BAD_ARGUMENT, msg);
+}
+
+void prog_set_prompt_line(const char *line) {
+    str_copy(prompt_line, line, sizeof prompt_line);
 }
 
 /* An error whose report is a question already on the screen (SET
@@ -4335,5 +4539,6 @@ int prog_execute_line(char *line) {
     /* Regular command - delegate to cmd_execute */
     result = cmd_execute(NULL, line);
     state.pc++;
+    prog_exec_error_flush();
     return result;
 }

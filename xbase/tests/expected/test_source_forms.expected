@@ -8,23 +8,23 @@ xBase interpreter 1.0
 abbreviated
          4
 other
-. Unrecognized phrase/keyword in command
- ?
+. Unrecognized phrase/keyword in command.
+      ?
 ? 1 2
 Called from - JUNK.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore
-Syntax error
- ?
+Syntax error.
+        ?
 x = 1 2
 Called from - JUNK.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore
-Unrecognized phrase/keyword in command
- ?
+Unrecognized phrase/keyword in command.
+               ?
 STORE 3 4 TO y
 Called from - JUNK.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore
-Unrecognized phrase/keyword in command
- ?
+Unrecognized phrase/keyword in command.
+           ?
 ?? "e" "f"
 Called from - JUNK.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore

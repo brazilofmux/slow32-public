@@ -8,5 +8,7 @@ Hello, World
          15
 . 
 Back at dot prompt
-. *** Variable not found: name
+. Variable not found.
+       ?
+? name
 . 

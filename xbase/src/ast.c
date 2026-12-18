@@ -652,7 +652,12 @@ static ast_node_t *ast_parse_primary(lexer_t *l, memvar_store_t *store, const ch
         return node_literal(val_num_literal(t.num_val, t.text));
 
     case TOK_STRING: {
-        value_t v = lex_string_value(&t);
+        value_t v;
+        if (t.unterminated) {   /* ? "abc: the line ended inside it */
+            *error = "Unterminated string";
+            return NULL;
+        }
+        v = lex_string_value(&t);
         lex_next(l);
         return node_literal(v);
     }

@@ -207,6 +207,13 @@ const char *prog_error_cfunc_of(const struct object_s *o);
 
 /* Check if program is running */
 int prog_is_running(void);
+/* The command typed at the prompt, which an error's report shows */
+void prog_set_prompt_line(const char *line);
+/* dBASE III's execution error, a function's argument out of its range
+ * (SQRT(-1)): reported and passed over, the function's value given; under
+ * ON ERROR the handler runs once the statement is done */
+void prog_exec_error(const char *msg);
+void prog_exec_error_flush(void);
 int prog_in_program(void);
 /* before prog_error: the error object's subsystem, codes, file, DOS error
  * and what the handler may answer; prog_error_retry() after it: whether the

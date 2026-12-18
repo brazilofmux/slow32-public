@@ -1969,3 +1969,72 @@ chapters named.
 Tests: test_dbase3_reports (dBASE III's own output for eleven reports,
 four sheets of labels and one through an index with a record deleted,
 tests/dbase3/REPORTS.*), test_report_forms; xbc textalt.
+
+### Errors: the manual's chapter 15 — RESOLVED 2026-12-18
+
+Probed for chapter 15 against dBASE III PLUS 1.1 itself (ON ERROR,
+ERROR() and MESSAGE() over some sixty errors, its default report, the
+execution errors and their values) and against the C52 guide.  Six of
+these could give a correct program a wrong answer.
+
+- ERROR() was the interpreter's own code (15 for a type mismatch, 36
+  for a syntax error) and MESSAGE() its own words, so a handler that
+  tested `ERROR() = 1` took the wrong branch.  Both are dBASE III's
+  now, in both dialects: the number is the message's place in dBASE's
+  list, the words its own (a period at the end); the operators' errors
+  are 107 when the left operand's type has no such operator and 9
+  when it has; SELECT of an area past 10 is 17, of a name 13.  An
+  error dBASE has no words for keeps ours, with a period.
+- dBASE III's execution errors were the interpreter's ordinary errors,
+  which stopped the program to ask: SQRT() and LOG() out of range,
+  CHR() past 255, SPACE() negative or too large, SUBSTR() starting
+  past the end, STR()'s decimals, REPLICATE() too large.  They are
+  dBASE's now: "***Execution error on" the message, a value (no
+  number, shown as asterisks of the width; CHR() modulo 256; 254
+  blanks; ""), and the program goes on, ON ERROR's handler after the
+  line.
+- A `?` line whose second item was in error had written its new line
+  and its first item; dBASE III writes nothing of a line in error.
+  The line is held until it is through, and let out at once when
+  anything else writes or the cursor is asked for.
+- CONTINUE with no LOCATE printed "No LOCATE active." in both
+  dialects.  It is dBASE III's error 42 under the interpreter and does
+  nothing compiled, as Clipper's.
+- RETRY in a compiled program's ON ERROR routine did what RETURN does.
+  Compiled code cannot run the line again, and Clipper has no RETRY:
+  the compiler refuses it, and the manual gives the error block's
+  `.T.`.
+- A compiled program's "no table" error was BASE/1020, "Workarea not
+  in use"; Clipper's is DBCMD/2001, "Work area not in use".
+
+And as dBASE III has them:
+
+- The report: the message, the `?` one past the end of the line (at
+  the start for an unknown verb), the line without its && comment;
+  at the dot prompt the same without the question (not dBASE's offer
+  of help).  The mark in the middle of a line, where dBASE puts it
+  after the expression that failed, is at the end here.
+- A command that needs a table with none open asks "No database is in
+  USE. Enter file name:", ON ERROR or not; an empty answer passes over
+  the command, a name is USEd and the command run on it.
+- USE of a table open in another area is error 3, "File is already
+  open."  STRESS_WA.prg opened one twice and records the refusal now.
+- A string the line ends inside is error 35 (it was taken to the end
+  of the line); fifty-seven commands' "Syntax:" lines are error 10,
+  which ON ERROR sees, with the usage shown at the dot prompt alone.
+
+The compiler refuses at compile time, with Clipper's numbers, a
+statement its expression leaves text after (C2001), a word that is no
+command (C2005) and an unterminated string (C2007); they reached the
+run time before.  run-oracle.sh takes the no-table question as the
+start of an error; JUNK and FILES11B are skipped there (refused; DOne
+by FILES11).
+
+Left as they are, and documented: logical values compare and .AND.
+and .OR. stop early (dBASE III calls both errors); STR() past width
+19 and strings past 254 characters; in the interpreter an error inside
+BEGIN SEQUENCE goes to RECOVER with no error block.
+
+Tests: test_dbase3_errors (dBASE III's own output, tests/dbase3/
+ERRORS.*), test_stress_workarea, test_phase5, test_udf_cancel; xbc
+onerror and the compile-error block of run-tests.sh.

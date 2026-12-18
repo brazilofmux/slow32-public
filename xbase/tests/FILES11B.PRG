@@ -1,5 +1,6 @@
 * Chapter 11: between tables and text, and files (dBASE III PLUS; the
 * output is dBASE III's)
+* oracle-skip: DOne by FILES11, which makes its tables
 SET SAFETY OFF
 ON ERROR ? "error"
 USE staff

@@ -108,6 +108,7 @@ static void cmd_recall(dbf_t *db, lexer_t *l);
 static void cmd_locate(dbf_t *db, lexer_t *l);
 static void cmd_continue(dbf_t *db);
 static void cmd_store(dbf_t *db, lexer_t *l);
+static void cmd_syntax(const char *usage);
 
 static void report_expr_error(void);
 static int cmd_name_arg(const char **pp, char *out, int size);
@@ -729,7 +730,7 @@ static void cmd_create(dbf_t *db, const char *arg) {
     (void)db;
     arg = skip_ws(arg);
     if (*arg == '\0') {
-        printf("Syntax: CREATE <filename>\n");
+        cmd_syntax("CREATE <filename>");
         return;
     }
 
@@ -908,6 +909,15 @@ static int cmd_create_clipper(dbf_t *db, const char *arg) {
     return 1;
 }
 
+/* A command not as it should be written: dBASE III's "Syntax error."
+ * (ERROR() 10), which ON ERROR takes and which stops a program with its
+ * question; at the prompt our form of the command follows it, where
+ * dBASE offers its help */
+static void cmd_syntax(const char *usage) {
+    prog_error(ERR_SYNTAX, "Syntax error");
+    if (!prog_is_running() && usage) printf("Syntax: %s\n", usage);
+}
+
 /* ---- SELECT ---- */
 static void cmd_select(const char *arg) {
     const char *p = skip_ws(arg);
@@ -946,7 +956,8 @@ static void cmd_select(const char *arg) {
         return;
     }
 
-    prog_error(ERR_ALIAS_NOT_FOUND, "Invalid work area");
+    /* an area past the last, or an alias not open (dBASE III's 17, 13) */
+    prog_error(ERR_ALIAS_NOT_FOUND, isdigit((unsigned char)p[0]) ? "Cannot select requested database" : "Alias not found");
 }
 
 /* ---- Helper: report file-not-found error ---- */
@@ -1126,7 +1137,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
     if (cmd_name_arg(&p, filename, sizeof(filename)) != 0) return;
     str_copy(typed, filename, sizeof(typed));   /* the name as written, for an open error */
     if (filename[0] == '\0') {
-        printf("Syntax: USE [filename] [INDEX idx] [ALIAS alias]\n");
+        cmd_syntax("USE [filename] [INDEX idx] [ALIAS alias]");
         return;
     }
 
@@ -1176,6 +1187,15 @@ static void cmd_use(dbf_t *db, const char *arg) {
             } else break;
         }
 
+        if (val_dbase_widths()) {   /* open in another area: dBASE III's error 3 (Clipper opens it again) */
+            for (k = 0; k < area_limit(); k++) {
+                work_area_t *o = area_get(k);
+                if (o && o != wa && dbf_is_open(&o->db) && strcasecmp(o->db.filename, filename) == 0) {
+                    prog_error(ERR_FILE_IO, "File is already open");
+                    return;
+                }
+            }
+        }
         if (dbf_is_open(db)) {   /* the area the file goes into, now that NEW has had its say */
             dbf_close(db);
             close_all_indexes(wa);
@@ -2019,7 +2039,7 @@ static void cmd_locate(dbf_t *db, lexer_t *l) {
     if (parse_clauses(l, &c) < 0) return;
 
     if (c.for_cond[0] == '\0') {
-        printf("Syntax: LOCATE [scope] FOR <condition>\n");
+        cmd_syntax("LOCATE [scope] FOR <condition>");
         return;
     }
 
@@ -2049,8 +2069,8 @@ static void cmd_continue(dbf_t *db) {
         return;
     }
 
-    if (cur_wa()->locate_cond[0] == '\0') {
-        printf("No LOCATE active.\n");
+    if (cur_wa()->locate_cond[0] == '\0') {   /* dBASE III's error 42; Clipper's CONTINUE does nothing */
+        if (val_dbase_widths()) prog_error(ERR_SYNTAX, "CONTINUE without LOCATE");
         return;
     }
 
@@ -2371,7 +2391,7 @@ static void cmd_calculate(dbf_t *db, lexer_t *l) {
     }
 
     if (l->current.type == TOK_EOF) {
-        printf("Syntax: CALCULATE <agg>(expr), ... TO <var>, ...\n");
+        cmd_syntax("CALCULATE <agg>(expr), ... TO <var>, ...");
         return;
     }
 
@@ -3706,7 +3726,7 @@ static void cmd_store(dbf_t *db, lexer_t *l) {
         lex_next(&tmp);
     
     if (!cmd_kw(&tmp, "TO")) {
-        printf("Syntax: STORE <expr> TO <variable>\n");
+        cmd_syntax("STORE <expr> TO <variable>");
         return;
     }
 
@@ -3727,7 +3747,7 @@ static void cmd_store(dbf_t *db, lexer_t *l) {
 
     lex_next(&tmp); /* skip TO */
     if (tmp.current.type != TOK_IDENT) {
-        printf("Syntax: STORE <expr> TO <variable>\n");
+        cmd_syntax("STORE <expr> TO <variable>");
         return;
     }
     str_copy(name, tmp.current.text, sizeof(name));
@@ -4094,6 +4114,17 @@ static int console_line(char *buf, int size) {
     return n;
 }
 
+/* A line answered at the console, as ACCEPT reads it (dBASE III's "No
+ * database is in USE.  Enter file name:"); -1 at the end of the input */
+int cmd_ask_line(const char *prompt, char *buf, int size) {
+    if (!out_at_line_start()) cmd_output("\n");
+    cmd_output(prompt);   /* to the console stream, as ACCEPT's prompt goes */
+    fflush(stdout);
+    return (screen_term_available() ? console_line(buf, size) : read_line(buf, size)) < 0 ? -1 : 0;
+}
+
+int cmd_table_open(void) { return dbf_is_open(cur_db()); }
+
 /* ---- ACCEPT ---- */
 static void cmd_accept(const char *arg) {
     const char *p = skip_ws(arg);
@@ -4104,7 +4135,7 @@ static void cmd_accept(const char *arg) {
 
     if (!console_prompt(&p, NULL)) return;
     if (!str_imatch(p, "TO")) {
-        printf("Syntax: ACCEPT [\"prompt\"] TO <variable>\n");
+        cmd_syntax("ACCEPT [\"prompt\"] TO <variable>");
         return;
     }
     p = skip_ws(p + 2);
@@ -4115,7 +4146,7 @@ static void cmd_accept(const char *arg) {
     name[i] = '\0';
 
     if (name[0] == '\0') {
-        printf("Syntax: ACCEPT [\"prompt\"] TO <variable>\n");
+        cmd_syntax("ACCEPT [\"prompt\"] TO <variable>");
         return;
     }
     if (lex_is_reserved(name)) {
@@ -4144,7 +4175,7 @@ static void cmd_input(const char *arg) {
 
     if (!console_prompt(&p, NULL)) return;
     if (!str_imatch(p, "TO")) {
-        printf("Syntax: INPUT [\"prompt\"] TO <variable>\n");
+        cmd_syntax("INPUT [\"prompt\"] TO <variable>");
         return;
     }
     p = skip_ws(p + 2);
@@ -4155,7 +4186,7 @@ static void cmd_input(const char *arg) {
     name[i] = '\0';
 
     if (name[0] == '\0') {
-        printf("Syntax: INPUT [\"prompt\"] TO <variable>\n");
+        cmd_syntax("INPUT [\"prompt\"] TO <variable>");
         return;
     }
     if (lex_is_reserved(name)) {
@@ -4314,6 +4345,13 @@ static int names_there(const ast_node_t *n) {
     }
 }
 
+/* A dBASE III ? line's text, held until the line is through (see
+ * cmd_output_newline_flush) */
+static char *line_held;
+static size_t line_held_len, line_held_cap;
+static int line_holding;      /* print_dbase is writing into line_held */
+static int line_hold_on;      /* a ? line is in progress */
+
 /* dBASE III's ?: the line's expressions compiled and their names found
  * first -- a name not there is the error, and nothing printed -- then the
  * new line, then each expression evaluated as it comes and printed: ?
@@ -4340,12 +4378,23 @@ static void print_dbase(const char *arg, int newline) {
     }
     for (i = 0; ok && i < n; i++)
         if (names_there(nodes[i]) != 0) { report_expr_error(); ok = 0; }
-    if (ok && newline) cmd_output("\n");
+    line_held_len = 0;
+    line_hold_on = ok;
+    if (ok && newline) { line_holding = 1; cmd_output("\n"); line_holding = 0; }
     for (i = 0; ok && i < n; i++) {
         value_t v;
-        if (ast_eval(nodes[i], &expr_ctx, &v) != 0) { report_expr_error(); break; }
+        if (ast_eval(nodes[i], &expr_ctx, &v) != 0) {
+            if (line_hold_on) line_held_len = 0;   /* dBASE found it before the line began */
+            line_hold_on = 0;
+            report_expr_error();
+            break;
+        }
+        line_holding = line_hold_on;
         cmd_qout(&v, 1, 0, i > 0);
+        line_holding = 0;
     }
+    line_hold_on = 0;
+    cmd_output_newline_flush();
     for (i = 0; i < n; i++) ast_free(nodes[i]);
 }
 
@@ -4558,7 +4607,7 @@ static void cmd_copy_to(dbf_t *db, const char *arg) {
 
     p = parse_filename_raw(arg, filename, sizeof(filename));
     if (filename[0] == '\0') {
-        printf("Syntax: COPY TO <filename> [FIELDS f1,f2,...] [scope] [DELIMITED [WITH <char>|BLANK]] [FOR cond]\n");
+        cmd_syntax("COPY TO <filename> [FIELDS f1,f2,...] [scope] [DELIMITED [WITH <char>|BLANK]] [FOR cond]");
         return;
     }
 
@@ -4668,7 +4717,7 @@ static void cmd_copy_structure(dbf_t *db, const char *arg) {
     p = parse_filename(arg, filename, sizeof(filename));
 
     if (filename[0] == '\0' || str_icmp(filename, ".DBF") == 0) {
-        printf("Syntax: COPY STRUCTURE TO <filename> [FIELDS list]\n");
+        cmd_syntax("COPY STRUCTURE TO <filename> [FIELDS list]");
         return;
     }
 
@@ -4721,7 +4770,7 @@ static void cmd_copy_structure_extended(dbf_t *db, const char *arg) {
 
     parse_filename(arg, filename, sizeof(filename));
     if (filename[0] == '\0' || str_icmp(filename, ".DBF") == 0) {
-        printf("Syntax: COPY STRUCTURE EXTENDED TO <filename>\n");
+        cmd_syntax("COPY STRUCTURE EXTENDED TO <filename>");
         return;
     }
 
@@ -5168,7 +5217,7 @@ static void cmd_append_from(dbf_t *db, const char *arg) {
     }
     p = parse_filename_raw(arg, filename, sizeof(filename));
     if (filename[0] == '\0') {
-        printf("Syntax: APPEND FROM <filename> [SDF | DELIMITED [WITH <char>|BLANK]] [FOR cond]\n");
+        cmd_syntax("APPEND FROM <filename> [SDF | DELIMITED [WITH <char>|BLANK]] [FOR cond]");
         return;
     }
 
@@ -5411,13 +5460,13 @@ static void cmd_sort(dbf_t *db, const char *arg) {
     p = parse_filename(arg, filename, sizeof(filename));
 
     if (filename[0] == '\0' || str_icmp(filename, ".DBF") == 0) {
-        printf("Syntax: SORT TO <filename> ON <field> [/A][/D][/C]\n");
+        cmd_syntax("SORT TO <filename> ON <field> [/A][/D][/C]");
         return;
     }
 
     p = skip_ws(p);
     if (!str_imatch(p, "ON")) {
-        printf("Syntax: SORT TO <filename> ON <field> [/A][/D][/C]\n");
+        cmd_syntax("SORT TO <filename> ON <field> [/A][/D][/C]");
         return;
     }
     p = skip_ws(p + 2);
@@ -5635,7 +5684,7 @@ static void cmd_erase(const char *arg) {
         filename[i++] = *p++;
     filename[i] = '\0';
     if (filename[0] == '\0') {
-        printf("Syntax: ERASE <filename>\n");
+        cmd_syntax("ERASE <filename>");
         return;
     }
     path_normalize(filename);
@@ -5656,7 +5705,7 @@ static void cmd_rename(const char *arg) {
     existing_case(oldname);
     p = skip_ws(p);
     if (!str_imatch(p, "TO")) {
-        printf("Syntax: RENAME <oldfile> TO <newfile>\n");
+        cmd_syntax("RENAME <oldfile> TO <newfile>");
         return;
     }
     p = skip_ws(p + 2);
@@ -5666,7 +5715,7 @@ static void cmd_rename(const char *arg) {
     newname[i] = '\0';
     path_normalize(newname);
     if (oldname[0] == '\0' || newname[0] == '\0') {
-        printf("Syntax: RENAME <oldfile> TO <newfile>\n");
+        cmd_syntax("RENAME <oldfile> TO <newfile>");
         return;
     }
     {   /* a name taken: dBASE III's error 7, and nothing in Clipper (it
@@ -5721,7 +5770,7 @@ static void cmd_copy_file(const char *arg) {
     path_normalize(src);
     p = skip_ws(p);
     if (!str_imatch(p, "TO")) {
-        printf("Syntax: COPY FILE <source> TO <destination>\n");
+        cmd_syntax("COPY FILE <source> TO <destination>");
         return;
     }
     p = skip_ws(p + 2);
@@ -5731,7 +5780,7 @@ static void cmd_copy_file(const char *arg) {
     dst[i] = '\0';
     path_normalize(dst);
     if (src[0] == '\0' || dst[0] == '\0') {
-        printf("Syntax: COPY FILE <source> TO <destination>\n");
+        cmd_syntax("COPY FILE <source> TO <destination>");
         return;
     }
     fin = fopen(src, "rb");
@@ -5776,7 +5825,7 @@ static void cmd_index_on(dbf_t *db, lexer_t *l) {
     }
 
     if (!cmd_kw(l, "ON")) {
-        printf("Syntax: INDEX [UNIQUE] ON <expr> TO <filename> [UNIQUE]\n");
+        cmd_syntax("INDEX [UNIQUE] ON <expr> TO <filename> [UNIQUE]");
         return;
     }
     lex_next(l); /* skip ON */
@@ -5787,7 +5836,7 @@ static void cmd_index_on(dbf_t *db, lexer_t *l) {
         lex_next(l);
 
     if (l->current.type == TOK_EOF) {
-        printf("Syntax: INDEX [UNIQUE] ON <expr> TO <filename> [UNIQUE]\n");
+        cmd_syntax("INDEX [UNIQUE] ON <expr> TO <filename> [UNIQUE]");
         return;
     }
 
@@ -5805,13 +5854,13 @@ static void cmd_index_on(dbf_t *db, lexer_t *l) {
     }
 
     if (!cmd_kw(l, "TO")) {
-        printf("Syntax: INDEX [UNIQUE] ON <expr> TO <filename> [UNIQUE]\n");
+        cmd_syntax("INDEX [UNIQUE] ON <expr> TO <filename> [UNIQUE]");
         return;
     }
     lex_next(l); /* skip TO */
 
     if (consume_filename(l, filename, sizeof(filename)) < 0) {
-        printf("Syntax: INDEX [UNIQUE] ON <expr> TO <filename> [UNIQUE]\n");
+        cmd_syntax("INDEX [UNIQUE] ON <expr> TO <filename> [UNIQUE]");
         return;
     }
 
@@ -5853,7 +5902,7 @@ static void cmd_index_on(dbf_t *db, lexer_t *l) {
     ensure_ndx_ext(filename, sizeof(filename));
 
     if (filename[0] == '\0' || str_icmp(filename, ".NDX") == 0) {
-        printf("Syntax: INDEX [UNIQUE] ON <expr> TO <filename> [UNIQUE]\n");
+        cmd_syntax("INDEX [UNIQUE] ON <expr> TO <filename> [UNIQUE]");
         return;
     }
 
@@ -6227,7 +6276,7 @@ static void cmd_create_report(const char *arg) {
 
     arg = skip_ws(arg);
     if (*arg == '\0') {
-        printf("Syntax: CREATE REPORT <filename>\n");
+        cmd_syntax("CREATE REPORT <filename>");
         return;
     }
 
@@ -6418,7 +6467,7 @@ static void cmd_report_form(dbf_t *db, lexer_t *l) {
     }
 
     if (l->current.type != TOK_IDENT) {
-        printf("Syntax: REPORT FORM <filename> [scope] [FOR <cond>] [WHILE <cond>] [HEADING <expr>] [PLAIN] [SUMMARY] [NOEJECT] [TO PRINT | TO FILE <file>] [NOCONSOLE]\n");
+        cmd_syntax("REPORT FORM <filename> [scope] [FOR <cond>] [WHILE <cond>] [HEADING <expr>] [PLAIN] [SUMMARY] [NOEJECT] [TO PRINT | TO FILE <file>] [NOCONSOLE]");
         return;
     }
 
@@ -6505,7 +6554,7 @@ static void cmd_create_label(const char *arg) {
 
     arg = skip_ws(arg);
     if (*arg == '\0') {
-        printf("Syntax: CREATE LABEL <filename>\n");
+        cmd_syntax("CREATE LABEL <filename>");
         return;
     }
 
@@ -6787,7 +6836,36 @@ FILE *cmd_get_printer_fp(void) {
  * PRINTER, the alternate file under SET ALTERNATE ON. */
 static int stream_to_printer;
 
+/* dBASE III finds a ? line's errors before it writes any of it: the new
+ * line and the values are held until the line is through, and an error
+ * drops them.  Anything else written meanwhile -- an execution error's
+ * message, a user function's own output -- or the cursor asked for
+ * (COL(), ROW(), PCOL(), PROW()) lets out what is held first. */
+void cmd_output_newline_flush(void) {
+    if (line_held_len && !line_holding) {
+        size_t n = line_held_len;
+        line_held_len = 0;
+        line_hold_on = 0;   /* written through from here on */
+        line_held[n] = '\0';
+        cmd_output(line_held);
+    }
+}
+
 void cmd_output(const char *s) {
+    if (line_holding) {
+        size_t n = strlen(s);
+        if (line_held_len + n + 1 > line_held_cap) {
+            size_t cap = (line_held_len + n + 1) * 2;
+            char *p = realloc(line_held, cap);
+            if (!p) { line_holding = line_hold_on = 0; goto direct; }   /* written through */
+            line_held = p; line_held_cap = cap;
+        }
+        memcpy(line_held + line_held_len, s, n);
+        line_held_len += n;
+        return;
+    }
+direct:
+    cmd_output_newline_flush();
     if (set_opts.console) out_console(s);
     if (set_opts.printer_on || stream_to_printer)
         screen_print_stream(s, 1);
@@ -7026,7 +7104,7 @@ static void h_release(dbf_t *db, lexer_t *l) {
         char name[32];
         lex_next(l); /* skip POPUP */
         if (l->current.type != TOK_IDENT) {
-            printf("Syntax: RELEASE POPUP <name>\n");
+            cmd_syntax("RELEASE POPUP <name>");
             return;
         }
         str_copy(name, l->current.text, sizeof(name));
@@ -7041,7 +7119,7 @@ static void h_release(dbf_t *db, lexer_t *l) {
         char name[32];
         lex_next(l); /* skip MENU */
         if (l->current.type != TOK_IDENT) {
-            printf("Syntax: RELEASE MENU <name>\n");
+            cmd_syntax("RELEASE MENU <name>");
             return;
         }
         str_copy(name, l->current.text, sizeof(name));
@@ -7307,12 +7385,12 @@ static void h_menu(dbf_t *db, lexer_t *l) {
     (void)db;
     lex_next(l);  /* skip MENU */
     if (!cmd_kw(l, "TO")) {
-        printf("Syntax: MENU TO <memvar>\n");
+        cmd_syntax("MENU TO <memvar>");
         return;
     }
     lex_next(l);  /* skip TO */
     if (l->current.type != TOK_IDENT) {
-        printf("Syntax: MENU TO <memvar>\n");
+        cmd_syntax("MENU TO <memvar>");
         return;
     }
     str_copy(varname, l->current.text, sizeof(varname));
@@ -7354,7 +7432,7 @@ static void h_on(dbf_t *db, lexer_t *l) {
         char pad_name[32], menu_name[32], popup_name[32];
         lex_next(l); /* skip PAD */
         if (l->current.type != TOK_IDENT) {
-            printf("Syntax: ON PAD <pad> OF <menu> ACTIVATE POPUP <popup>\n");
+            cmd_syntax("ON PAD <pad> OF <menu> ACTIVATE POPUP <popup>");
             return;
         }
         str_copy(pad_name, l->current.text, sizeof(pad_name));
@@ -7440,7 +7518,7 @@ static void h_on(dbf_t *db, lexer_t *l) {
             str_copy(procname, l->current.text, sizeof(procname));
             menu_set_on_selection_pad(menu_name, pad_name, procname);
         } else {
-            printf("Syntax: ON SELECTION POPUP <name> DO <proc>\n");
+            cmd_syntax("ON SELECTION POPUP <name> DO <proc>");
             printf("    or: ON SELECTION PAD <pad> OF <menu> DO <proc>\n");
         }
     }
@@ -7516,12 +7594,12 @@ static void h_copy(dbf_t *db, lexer_t *l) {
                 lex_next(l);
                 char arg[256]; lex_get_remaining(l, arg, sizeof(arg));
                 cmd_copy_structure_extended(db, arg);
-            } else printf("Syntax: COPY STRUCTURE EXTENDED TO <filename>\n");
+            } else cmd_syntax("COPY STRUCTURE EXTENDED TO <filename>");
         } else if (cmd_kw(l, "TO")) {
             lex_next(l);
             char arg[256]; lex_get_remaining(l, arg, sizeof(arg));
             cmd_copy_structure(db, arg);
-        } else printf("Syntax: COPY STRUCTURE TO <filename>\n");
+        } else cmd_syntax("COPY STRUCTURE TO <filename>");
     } else if (cmd_kw(l, "FILE")) {
         lex_next(l);
         char arg[256]; lex_get_remaining(l, arg, sizeof(arg));
@@ -7550,7 +7628,7 @@ static void h_sort(dbf_t *db, lexer_t *l) {
                 to = q;
                 break;
             }
-        if (!to) { printf("Syntax: SORT TO <filename> ON <field> [/A][/D][/C]\n"); return; }
+        if (!to) { cmd_syntax("SORT TO <filename> ON <field> [/A][/D][/C]"); return; }
         *to = '\0';
         q = skip_ws(to + 2);
         {
@@ -7561,7 +7639,7 @@ static void h_sort(dbf_t *db, lexer_t *l) {
         trim_right(rest);
         snprintf(arg, sizeof arg, "%s %s %s", file, rest, q);
         cmd_sort(db, arg);
-    } else printf("Syntax: SORT TO <filename> ON <field> [/A][/D][/C]\n");
+    } else cmd_syntax("SORT TO <filename> ON <field> [/A][/D][/C]");
 }
 
 static void h_index(dbf_t *db, lexer_t *l) { lex_next(l); cmd_index_on(db, l); }
@@ -7761,7 +7839,7 @@ static void h_set(dbf_t *db, lexer_t *l) {
                     lex_next(l);
                 
                 if (l->current.type == TOK_EOF) {
-                    printf("Syntax: SET RELATION TO <expr> INTO <alias>\n");
+                    cmd_syntax("SET RELATION TO <expr> INTO <alias>");
                     return;
                 }
                 
@@ -8287,12 +8365,12 @@ static void cmd_total(dbf_t *db, const char *arg) {
 
     p = take_until_kw(arg, to_kw, t->key_expr, sizeof(t->key_expr));
     if (t->key_expr[0] == '\0' || !str_imatch(p, "TO")) {
-        printf("Syntax: TOTAL ON <key> TO <filename> [FIELDS <list>] [scope] [FOR <cond>] [WHILE <cond>]\n");
+        cmd_syntax("TOTAL ON <key> TO <filename> [FIELDS <list>] [scope] [FOR <cond>] [WHILE <cond>]");
         return;
     }
     p = parse_filename_raw(skip_ws(p + 2), filename, sizeof(filename));
     if (filename[0] == '\0') {
-        printf("Syntax: TOTAL ON <key> TO <filename> [FIELDS <list>] [scope] [FOR <cond>] [WHILE <cond>]\n");
+        cmd_syntax("TOTAL ON <key> TO <filename> [FIELDS <list>] [scope] [FOR <cond>] [WHILE <cond>]");
         return;
     }
     p = skip_ws(p);
@@ -8455,7 +8533,7 @@ static void cmd_join(dbf_t *db, const char *arg) {
         }
     }
     if (filename[0] == '\0' || j.for_expr[0] == '\0' || *skip_ws(p)) {
-        printf("Syntax: JOIN WITH <alias> TO <filename> FOR <cond> [FIELDS <list>]\n");
+        cmd_syntax("JOIN WITH <alias> TO <filename> FOR <cond> [FIELDS <list>]");
         return;
     }
 
@@ -8663,7 +8741,7 @@ static void cmd_update(dbf_t *db, const char *arg) {
     goto done;
 
 syntax:
-    printf("Syntax: UPDATE ON <key field> FROM <alias> REPLACE <field> WITH <expr> [, ...] [RANDOM]\n");
+    cmd_syntax("UPDATE ON <key field> FROM <alias> REPLACE <field> WITH <expr> [, ...] [RANDOM]");
 done:
     for (int i = 0; i < npairs; i++)
         if (pairs[i].ast) ast_free(pairs[i].ast);
@@ -8672,7 +8750,7 @@ done:
 static void h_total(dbf_t *db, lexer_t *l) {
     char arg[512];
     lex_next(l);
-    if (!cmd_kw(l, "ON")) { printf("Syntax: TOTAL ON <key> TO <filename> [FIELDS <list>] [scope] [FOR <cond>] [WHILE <cond>]\n"); return; }
+    if (!cmd_kw(l, "ON")) { cmd_syntax("TOTAL ON <key> TO <filename> [FIELDS <list>] [scope] [FOR <cond>] [WHILE <cond>]"); return; }
     lex_next(l);
     lex_get_remaining(l, arg, sizeof(arg));
     cmd_total(db, arg);
@@ -8680,7 +8758,7 @@ static void h_total(dbf_t *db, lexer_t *l) {
 static void h_join(dbf_t *db, lexer_t *l) {
     char arg[512];
     lex_next(l);
-    if (!cmd_kw(l, "WITH")) { printf("Syntax: JOIN WITH <alias> TO <filename> FOR <cond> [FIELDS <list>]\n"); return; }
+    if (!cmd_kw(l, "WITH")) { cmd_syntax("JOIN WITH <alias> TO <filename> FOR <cond> [FIELDS <list>]"); return; }
     lex_next(l);
     lex_get_remaining(l, arg, sizeof(arg));
     cmd_join(db, arg);
@@ -8688,7 +8766,7 @@ static void h_join(dbf_t *db, lexer_t *l) {
 static void h_update(dbf_t *db, lexer_t *l) {
     char arg[512];
     lex_next(l);
-    if (!cmd_kw(l, "ON")) { printf("Syntax: UPDATE ON <key field> FROM <alias> REPLACE <field> WITH <expr> [, ...] [RANDOM]\n"); return; }
+    if (!cmd_kw(l, "ON")) { cmd_syntax("UPDATE ON <key field> FROM <alias> REPLACE <field> WITH <expr> [, ...] [RANDOM]"); return; }
     lex_next(l);
     lex_get_remaining(l, arg, sizeof(arg));
     cmd_update(db, arg);
@@ -8910,13 +8988,13 @@ static void h_define(dbf_t *db, lexer_t *l) {
         int r1, c1, r2 = 0, c2 = 0;
         lex_next(l); /* skip POPUP */
         if (l->current.type != TOK_IDENT) {
-            printf("Syntax: DEFINE POPUP <name> FROM r1,c1 [TO r2,c2]\n");
+            cmd_syntax("DEFINE POPUP <name> FROM r1,c1 [TO r2,c2]");
             return;
         }
         str_copy(name, l->current.text, sizeof(name));
         lex_next(l); /* skip name */
         if (!cmd_kw(l, "FROM")) {
-            printf("Syntax: DEFINE POPUP <name> FROM r1,c1 [TO r2,c2]\n");
+            cmd_syntax("DEFINE POPUP <name> FROM r1,c1 [TO r2,c2]");
             return;
         }
         lex_next(l); /* skip FROM */
@@ -8962,7 +9040,7 @@ static void h_define(dbf_t *db, lexer_t *l) {
         lex_next(l); /* skip BAR */
         /* Parse bar number */
         if (l->current.type != TOK_NUMBER) {
-            printf("Syntax: DEFINE BAR <n> OF <popup> PROMPT \"text\"\n");
+            cmd_syntax("DEFINE BAR <n> OF <popup> PROMPT \"text\"");
             return;
         }
         bar_num = (int)l->current.num_val;
@@ -9021,7 +9099,7 @@ static void h_define(dbf_t *db, lexer_t *l) {
         char name[32];
         lex_next(l); /* skip MENU */
         if (l->current.type != TOK_IDENT) {
-            printf("Syntax: DEFINE MENU <name>\n");
+            cmd_syntax("DEFINE MENU <name>");
             return;
         }
         str_copy(name, l->current.text, sizeof(name));
@@ -9033,7 +9111,7 @@ static void h_define(dbf_t *db, lexer_t *l) {
         int row = -1, col = -1;
         lex_next(l); /* skip PAD */
         if (l->current.type != TOK_IDENT) {
-            printf("Syntax: DEFINE PAD <name> OF <menu> PROMPT \"text\"\n");
+            cmd_syntax("DEFINE PAD <name> OF <menu> PROMPT \"text\"");
             return;
         }
         str_copy(pad_name, l->current.text, sizeof(pad_name));
@@ -9089,7 +9167,7 @@ static void h_define(dbf_t *db, lexer_t *l) {
         }
         menu_define_pad(menu_name, pad_name, prompt, row, col, message);
     } else {
-        printf("Syntax: DEFINE POPUP|BAR|MENU|PAD ...\n");
+        cmd_syntax("DEFINE POPUP|BAR|MENU|PAD ...");
     }
 }
 
@@ -9101,7 +9179,7 @@ static void h_activate(dbf_t *db, lexer_t *l) {
         char name[32];
         lex_next(l); /* skip POPUP */
         if (l->current.type != TOK_IDENT) {
-            printf("Syntax: ACTIVATE POPUP <name>\n");
+            cmd_syntax("ACTIVATE POPUP <name>");
             return;
         }
         str_copy(name, l->current.text, sizeof(name));
@@ -9110,13 +9188,13 @@ static void h_activate(dbf_t *db, lexer_t *l) {
         char name[32];
         lex_next(l); /* skip MENU */
         if (l->current.type != TOK_IDENT) {
-            printf("Syntax: ACTIVATE MENU <name>\n");
+            cmd_syntax("ACTIVATE MENU <name>");
             return;
         }
         str_copy(name, l->current.text, sizeof(name));
         menu_activate_menu(name);
     } else {
-        printf("Syntax: ACTIVATE POPUP|MENU <name>\n");
+        cmd_syntax("ACTIVATE POPUP|MENU <name>");
     }
 }
 
@@ -9129,7 +9207,7 @@ static void h_deactivate(dbf_t *db, lexer_t *l) {
     } else if (cmd_kw(l, "MENU")) {
         menu_deactivate_menu();
     } else {
-        printf("Syntax: DEACTIVATE POPUP|MENU\n");
+        cmd_syntax("DEACTIVATE POPUP|MENU");
     }
 }
 
@@ -9294,6 +9372,29 @@ static int try_expression_statement(const lexer_t *l, const char *p) {
         report_expr_error();
     ast_free(n);
     return 1;
+}
+
+/* Whether a statement that begins with a word is a command this program
+ * knows: s32-xbc refuses one that is not at compile time, as Clipper's
+ * compiler does (C2005, "Statement not recognized").  A word followed by
+ * anything but another word, a number, a string or the end -- an
+ * assignment, a call, an alias -- is an expression, not its question. */
+int cmd_known_statement(const char *text) {
+    const char *p = skip_ws(text);
+    lexer_t l, n;
+    int ambiguous;
+    if (!is_ident_start(*p)) return 1;
+    lexer_init_ext(&l, p, NULL);
+    if (l.current.type != TOK_IDENT) return 1;
+    if (cmd_table_exact(l.current.text) >= 0) return 1;
+    if (cmd_table_abbrev(l.current.text, &ambiguous) >= 0 || ambiguous) return 1;
+    if (cmd_kw(&l, "QUIT") || cmd_kw(&l, "EXIT") || cmd_kw(&l, "NOTE") || cmd_kw(&l, "EXTERNAL") ||
+        cmd_kw(&l, "REQUEST") || cmd_kw(&l, "ANNOUNCE"))
+        return 1;
+    n = l;
+    lex_next(&n);
+    return !(n.current.type == TOK_IDENT || n.current.type == TOK_NUMBER ||
+             n.current.type == TOK_STRING || n.current.type == TOK_EOF);
 }
 
 int cmd_execute(dbf_t *db, char *line) {

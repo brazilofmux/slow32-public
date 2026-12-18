@@ -41,8 +41,8 @@ made U
        -32
 deep        400
                      2432902008176640000
-File not found: nosuchprogram.prg
- ?
+File does not exist.
+                 ?
 DO nosuchprogram
 Called from - CALLS7.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore

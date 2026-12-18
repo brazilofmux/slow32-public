@@ -34,7 +34,9 @@ Database TEST.DBF created with 1 field(s).
 . . . . . . 
       2 Record(s) totalled
       2 Records generated
-. *** JOIN WITH: no database open under that alias
+. ALIAS not found.
+                                  ?
+JOIN WITH NOBODY TO JFILE FOR .T.
 . . . 
 File has been deleted.
 . 

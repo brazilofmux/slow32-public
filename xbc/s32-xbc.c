@@ -673,6 +673,30 @@ static ast_node_t *parse_expr(const char *text) {
     return n;
 }
 
+/* Text the run time would be handed unparsed (a ? list, an assignment's
+ * value): Clipper's compiler refuses it, C2007 for a string the line ends
+ * inside and C2001 for anything else, and so does this one.  A macro (&)
+ * is the run time's to read.  1 when refused, and reported. */
+static int refuse_expr(const char *path, int line, const char *text, int list) {
+    const char *pp = skip_ws(text), *err = NULL;
+    if (strchr(text, '&') || !*pp) return 0;
+    for (;;) {
+        ast_node_t *n = ast_compile_adv(&pp, NULL, &err);
+        if (!n) break;
+        ast_free(n);
+        pp = skip_ws(pp);
+        if (!*pp) return 0;
+        if (list && *pp == ',') { pp = skip_ws(pp + 1); continue; }
+        err = NULL;
+        break;
+    }
+    if (err && strcmp(err, "Unterminated string") == 0)
+        fprintf(stderr, "%s:%d: error C2007: unterminated string\n", path, line);
+    else
+        fprintf(stderr, "%s:%d: error C2001: syntax error: %s\n", path, line, skip_ws(text));
+    return 1;
+}
+
 /* An expression's code in a block: the context, temporaries, code; leaves
  * the value in t<return>. */
 static int gen_block(sb_t *b, ast_node_t **nodes, int nnodes, int *results) {
@@ -922,8 +946,8 @@ static int emit_expr_stmt(emit_t *e, const char *p) {
         }
     }
     n = parse_expr(p);
-    if (!n) {
-        return 0;
+    if (!n) {   /* an expression statement's shape, and no expression: C2001 */
+        return refuse_expr(e->inpath, e->lineno, p, 0) ? -1 : 0;
     }
     if (n->type != AST_ASSIGN && n->type != AST_INCDEC && n->type != AST_FUNC_CALL &&
         !(n->type == AST_SEND && n->send.is_call)) {
@@ -1034,8 +1058,10 @@ static int emit_decl(emit_t *e, const char *kw, const char *list) {
         if (q[0] == ':') {
             char asg[MAX_LINE + MAX_NAME];
             snprintf(asg, sizeof(asg), "%s %s", name, q);
-            if (!emit_expr_stmt(e, asg)) {
-                fprintf(stderr, "%s:%d: initializer of %s does not compile\n", e->inpath, e->lineno, name);
+            int r = emit_expr_stmt(e, asg);
+            if (r <= 0) {
+                if (r == 0)
+                    fprintf(stderr, "%s:%d: initializer of %s does not compile\n", e->inpath, e->lineno, name);
                 rc = -1;
                 goto out;
             }
@@ -2927,6 +2953,13 @@ static int emit_stmt(emit_t *e, const char *p) {
         e->nest[e->depth++] = 'I';
         return 0;
     }
+    /* RETRY: dBASE III's, which runs the line in error again; compiled
+     * code cannot, and Clipper has none (its error block returns .T.) */
+    if (is_kw(p, "RETRY")) {
+        fprintf(stderr, "%s:%d: RETRY: a compiled program retries by returning .T. from ERRORBLOCK()'s block\n",
+                e->inpath, e->lineno);
+        return -1;
+    }
     if (is_kw(p, "SUSPEND")) {
         fprintf(stderr, "%s:%d: SUSPEND: a compiled program has no interactive mode\n",
                 e->inpath, e->lineno);
@@ -2947,8 +2980,14 @@ static int emit_stmt(emit_t *e, const char *p) {
     emit_at_expr(e);
     fprintf(e->out, ";\n");
 
-    if (emit_expr_stmt(e, p)) {
-        return 0;
+    {
+        int r = emit_expr_stmt(e, p);
+        if (r < 0) {
+            return -1;
+        }
+        if (r) {
+            return 0;
+        }
     }
     if (emit_command(e, p)) {
         return 0;
@@ -2968,6 +3007,9 @@ static int emit_stmt(emit_t *e, const char *p) {
         if (emit_print(e, skip_ws(p + 2), 0)) {
             return 0;
         }
+        if (refuse_expr(e->inpath, e->lineno, skip_ws(p + 2), 1)) {
+            return -1;
+        }
         emit_indent(e->out, e->depth);
         fprintf(e->out, "clip_q(");
         c_escape(e->out, skip_ws(p + 2));
@@ -2978,6 +3020,9 @@ static int emit_stmt(emit_t *e, const char *p) {
         if (*skip_ws(p + 1) && emit_print(e, skip_ws(p + 1), 1)) {
             return 0;
         }
+        if (refuse_expr(e->inpath, e->lineno, skip_ws(p + 1), 1)) {
+            return -1;
+        }
         emit_indent(e->out, e->depth);
         fprintf(e->out, "clip_q(");
         c_escape(e->out, skip_ws(p + 1));
@@ -2987,6 +3032,9 @@ static int emit_stmt(emit_t *e, const char *p) {
     if (find_store(p, name, (int)sizeof(name), expr, (int)sizeof(expr))) {
         if (emit_assign(e, name, expr)) {
             return 0;
+        }
+        if (refuse_expr(e->inpath, e->lineno, expr, 0)) {
+            return -1;
         }
         emit_indent(e->out, e->depth);
         fprintf(e->out, "clip_let(");
@@ -3008,6 +3056,9 @@ static int emit_stmt(emit_t *e, const char *p) {
         if (emit_assign(e, name, p)) {
             return 0;
         }
+        if (refuse_expr(e->inpath, e->lineno, p, 0)) {
+            return -1;
+        }
         emit_indent(e->out, e->depth);
         fprintf(e->out, "clip_let(");
         c_escape(e->out, name);
@@ -3017,6 +3068,11 @@ static int emit_stmt(emit_t *e, const char *p) {
         return 0;
     }
 
+    /* a command the interpreter has no verb for: Clipper's C2005 */
+    if (!cmd_known_statement(p)) {
+        fprintf(stderr, "%s:%d: error C2005: statement not recognized: %s\n", e->inpath, e->lineno, p);
+        return -1;
+    }
     emit_cmd(e->out, e->depth, p);
     return 0;
 }

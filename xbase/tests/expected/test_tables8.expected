@@ -3,8 +3,8 @@ xBase interpreter 1.0
 
 . . 
 PeOple.dbf MEMBER
-Numeric overflow (data was lost)
- ?
+Numeric overflow (data was lost).
+                      ?
 REPLACE age WITH 1234
 Called from - TABLES8.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore
@@ -14,27 +14,27 @@ Cancel, Ignore, or Suspend? (C, I, or S) Ignore
 123456.7
 100000.0
     2.12
-Record out of range
- ?
+Record is out of range.
+     ?
 GO 9
 Called from - TABLES8.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore
          4 .T. .F.
-Record out of range
- ?
+Record is out of range.
+      ?
 GO -1
 Called from - TABLES8.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore
          1 .F. .T.
          2 Brian       
-Data type mismatch
- ?
+Data type mismatch.
+                                ?
 REPLACE age WITH 9, name WITH 5
 Called from - TABLES8.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore
   7 Brian       
-End of file encountered
- ?
+End of file encountered.
+     ?
 SKIP
 Called from - TABLES8.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore

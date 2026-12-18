@@ -72,7 +72,9 @@ Record#  ITEM       ONHAND
       1  Widget         82
       2  Gadget         40
       3  Sprocket        9
-. . *** Database is not indexed
+. . Database is not indexed.
+                                                                ?
+UPDATE ON ITEM FROM SALES REPLACE ONHAND WITH ONHAND + 1 RANDOM
 . 
    00% indexed  100% indexed           3 Records indexed
 . 
@@ -89,7 +91,13 @@ Record#  ITEM       ONHAND
       2  Gadget         34
       3  Sprocket        9
       1  Widget         66
-. . . *** Not a numeric field: ITEM
-. *** JOIN WITH: no database open under that alias
-. *** UPDATE ON: NOSUCH must be a field of both files
+. . . Not a numeric field: ITEM.
+                                  ?
+TOTAL ON ITEM TO BADT FIELDS ITEM
+. ALIAS not found.
+                                 ?
+JOIN WITH NOBODY TO BADJ FOR .T.
+. UPDATE ON: NOSUCH must be a field of both files.
+                                                  ?
+UPDATE ON NOSUCH FROM SALES REPLACE ONHAND WITH 0
 . . 

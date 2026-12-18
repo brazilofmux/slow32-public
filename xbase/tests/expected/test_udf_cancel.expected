@@ -1,9 +1,7 @@
 SLOW-32 xBase
 xBase interpreter 1.0
 
-. . 
-a
-Variable not found: nosuch
+. . Variable not found.
            ?
 x = nosuch
 Called from - UDFCANC.prg
@@ -12,9 +10,8 @@ Cancel, Ignore, or Suspend? (C, I, or S) Cancel
 Do cancelled
 . . 
 at the prompt
-. 
-Too many memory variables
- ?
+. Out of memory variable slots.
+           ?
 IF n > 600
 Called from - BINDCANC.prg
 Called from - BINDCANC.prg

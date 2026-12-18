@@ -6,8 +6,8 @@ xBase interpreter 1.0
 Record#  RIGHT(w, 4) k
       1  6789        z 
       2  6789        z 
-Cannot create BIG.DBF
- ?
+Cannot create BIG.DBF.
+                                                            ?
 DBCREATE("big", {{"A", "C", 3000, 0}, {"B", "C", 1001, 0}})
 Called from - WIDE8.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore
