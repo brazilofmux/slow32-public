@@ -1526,8 +1526,14 @@ gives 9, and 111 for an index that is not there where it gives 1 ("File
 does not exist"); MESSAGE() lacks dBASE III's final period.
 
 Not done: dBASE III refuses a logical key (error 90) and SORT on a
-logical field; both programs take them, false first.  Clipper 5.2's
-ORD...() functions are not there.
+logical field; both programs take them, false first.
+
+Added after, on the user's word: Clipper 5.2's ORD...() functions, as
+its DBFNDX driver has them (an .NDX file a bag of one order, both named
+for the file); ORDDESTROY() is the unsupported-operation error the
+guide gives DBFNDX.  DBCREATEINDEX()'s unique argument .F. made a
+unique index under SET UNIQUE ON; DBSEEK() with no index raised its
+error twice (xbc/tests orders).
 
 Tests: test_index10 (INDEX10.PRG, dBASE III's bytes), test_dbase3_trim_keys
 (tests/dbase3/TRIMK.*); test_unique, test_stress_index, test_on_error,

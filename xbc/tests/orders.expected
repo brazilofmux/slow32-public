@@ -1,0 +1,17 @@
+
+.NDX [] []
+         2 STAFFON STAFFOD name dept + name
+STAFFOD STAFFON          2          2
+STAFFOD STAFFON          1
+         1 Ada       
+STAFFON          2
+STAFFOD          2
+STAFFOD          0 []
+[]          0
+         1 STAFFON STAFFOD STAFFOD []
+[] []
+         3 Aaa       
+         5 STAFFOU          3
+         3
+DBFNTX         30          0 Unsupported operation 
+BASE          1       1074 Argument error ORDNUMBER

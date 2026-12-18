@@ -197,13 +197,23 @@ static int fn_dbcreate(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resul
     return nil_result(result);
 }
 
+/* INDEX ON key TO file, unique as `unique` says when it is logical, else
+ * as SET UNIQUE says (a .F. under SET UNIQUE ON made a unique index) */
+static void create_index(const char *file, const char *key, const value_t *unique) {
+    int set_on = cmd_get_set_opts()->unique;
+    int want = unique && unique->type == VAL_LOGIC ? unique->logic : set_on;
+    if (set_on && !want) run_cmd("SET UNIQUE OFF");
+    run_cmd("INDEX ON %s TO %s%s", key, file, want ? " UNIQUE" : "");
+    if (set_on && !want) run_cmd("SET UNIQUE ON");
+}
+
 /* DBCREATEIND(file, keytext, [block], [unique]) */
 static int fn_dbcreateind(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     if (nargs < 2 || args[0].type != VAL_CHAR || args[1].type != VAL_CHAR) {
         ctx->error = "DBCREATEIND requires (filename, key expression)";
         return -1;
     }
-    run_cmd("INDEX ON %s TO %s%s", val_text(&args[1]), val_text(&args[0]), arg_logic(args, nargs, 3, 0) ? " UNIQUE" : "");
+    create_index(val_text(&args[0]), val_text(&args[1]), nargs > 3 ? &args[3] : NULL);
     return nil_result(result);
 }
 
@@ -331,9 +341,9 @@ static int fn_dbseek(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result)
         ctx->error = "DBSEEK requires a key value";
         return -1;
     }
-    if (!cmd_api_seek_ready()) {
-        ctx->error = "DBSEEK: no controlling index";
-        return -1;
+    if (!cmd_api_seek_ready()) {   /* the error raised there: DBFNTX/1020 */
+        *result = val_logic(0);
+        return 0;
     }
     if (nargs >= 2 && args[1].type == VAL_LOGIC) cmd_api_seek_value_soft(&args[0], args[1].logic);
     else cmd_api_seek_value(&args[0]);
@@ -552,6 +562,195 @@ static int fn_indexord(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resul
     work_area_t *wa = area_get_current();
     (void)ctx; (void)args; (void)nargs;
     *result = vnum(wa && wa->num_indexes > 0 ? wa->order : 0);
+    return 0;
+}
+
+/* ---- Clipper 5.2's order management: an .NDX file is an Order Bag of
+ * one Order (the DBFNDX driver's), the Order and the Bag named for the
+ * file, without its directory or extension ---- */
+
+static void order_file_base(const char *path, char *out, size_t size) {
+    const char *b = path, *p, *dot;
+    size_t n;
+    for (p = path; *p; p++) if (*p == '/' || *p == '\\' || *p == ':') b = p + 1;
+    dot = strrchr(b, '.');
+    n = dot ? (size_t)(dot - b) : strlen(b);
+    if (n >= size) n = size - 1;
+    memcpy(out, b, n);
+    out[n] = '\0';
+}
+
+/* Whether the Bag argument (a name, perhaps with a path or extension;
+ * absent or empty, any Bag) is index i's */
+static int order_in_bag(work_area_t *wa, int i, const value_t *bag) {
+    char a[64], b[64];
+    if (!bag || bag->type != VAL_CHAR || !val_len(bag)) return 1;
+    order_file_base(wa->indexes[i].filename, a, sizeof a);
+    order_file_base(val_text(bag), b, sizeof b);
+    return strcasecmp(a, b) == 0;
+}
+
+/* An Order by its number in the list (among the Bag's, when one is
+ * named) or by its name: 1..n, 0 when there is none */
+static int order_find(work_area_t *wa, const value_t *which, const value_t *bag) {
+    int i, k = 0;
+    char a[64], b[64];
+    if (!wa || !which) return 0;
+    if (which->type == VAL_NUM) {
+        for (i = 0; i < wa->num_indexes; i++)
+            if (order_in_bag(wa, i, bag) && ++k == (int)which->num) return i + 1;
+        return 0;
+    }
+    if (which->type != VAL_CHAR) return 0;
+    order_file_base(val_text(which), b, sizeof b);
+    for (i = 0; i < wa->num_indexes; i++) {
+        order_file_base(wa->indexes[i].filename, a, sizeof a);
+        if (order_in_bag(wa, i, bag) && strcasecmp(a, b) == 0) return i + 1;
+    }
+    return 0;
+}
+
+static value_t order_name(work_area_t *wa, int n) {
+    char a[64];
+    if (!wa || n < 1 || n > wa->num_indexes) return val_str("");
+    order_file_base(wa->indexes[n - 1].filename, a, sizeof a);
+    return val_str(a);
+}
+
+static const value_t *opt_arg(value_t *args, int nargs, int i) {
+    return i < nargs ? &args[i] : NULL;
+}
+
+/* ORDBAGEXT(): .NDX, the files being dBASE III's (DBFNTX's is .NTX) */
+static int fn_ordbagext(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    return fn_indexext(ctx, args, nargs, result);
+}
+
+/* ORDBAGNAME(nOrder | cOrder): the Bag the Order is in, "" when none */
+static int fn_ordbagname(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    (void)ctx;
+    *result = order_name(wa, order_find(wa, opt_arg(args, nargs, 0), NULL));
+    return 0;
+}
+
+/* ORDCREATE(cBag, [cOrder], cKey, [bKey], [lUnique]): the index made,
+ * then added to the list the work area had, and controlling */
+static int fn_ordcreate(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    char list[600] = "", bag[128];
+    int i, had;
+    if (nargs < 3 || args[2].type != VAL_CHAR ||
+        !((args[0].type == VAL_CHAR && val_len(&args[0])) || (args[1].type == VAL_CHAR && val_len(&args[1])))) {
+        ctx->error = "ORDCREATE requires (bag, [order], key expression)";
+        return -1;
+    }
+    if (!cur_db_open(ctx)) return -1;
+    str_copy(bag, val_text(args[0].type == VAL_CHAR && val_len(&args[0]) ? &args[0] : &args[1]), sizeof bag);
+    for (i = 0, had = 0; wa && i < wa->num_indexes; i++) {   /* the list as it was, the Bag itself aside */
+        value_t one = val_str(bag);
+        if (order_in_bag(wa, i, &one)) continue;
+        snprintf(list + strlen(list), sizeof(list) - strlen(list), "%s%s", had++ ? ", " : "", wa->indexes[i].filename);
+    }
+    create_index(bag, val_text(&args[2]), nargs > 4 ? &args[4] : NULL);
+    if (had && (wa = area_get_current()) && wa->num_indexes == 1) {
+        char made[64];
+        str_copy(made, wa->indexes[0].filename, sizeof made);
+        run_cmd("SET INDEX TO %s, %s", list, made);
+        run_cmd("SET ORDER TO %d", had + 1);
+        run_cmd("GO TOP");
+    }
+    return nil_result(result);
+}
+
+/* ORDDESTROY(cOrder, [cBag]): not supported for DBFNDX, the guide says */
+static int fn_orddestroy(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    (void)args; (void)nargs; (void)result;
+    prog_error_detail("DBFNTX", 30, 0, "Unsupported operation", "", 0, 0, 0);
+    ctx->error = "ORDDESTROY: Unsupported operation";
+    return -1;
+}
+
+/* ORDFOR(cOrder | nOrder, [cBag]) and ORDKEY(...): the FOR condition and
+ * the key, "" for an Order not in the list */
+static int fn_ordfor(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    int n = order_find(wa, opt_arg(args, nargs, 0), opt_arg(args, nargs, 1));
+    (void)ctx;
+    *result = val_str(n ? wa->indexes[n - 1].for_expr : "");
+    return 0;
+}
+
+static int fn_ordkey(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    int n = order_find(wa, opt_arg(args, nargs, 0), opt_arg(args, nargs, 1));
+    (void)ctx;
+    *result = val_str(n ? wa->indexes[n - 1].key_expr : "");
+    return 0;
+}
+
+/* ORDLISTADD(cBag, [cOrder]): the Bag's Order added to the list; the
+ * controlling Order stays, unless it is the only one; the first record */
+static int fn_ordlistadd(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    int order = wa ? wa->order : 0;
+    if (nargs < 1 || args[0].type != VAL_CHAR) {
+        ctx->error = "ORDLISTADD requires an order bag name";
+        return -1;
+    }
+    if (fn_dbsetindex(ctx, args, 1, result) != 0) return -1;
+    if ((wa = area_get_current()) && wa->num_indexes > 1) {
+        run_cmd("SET ORDER TO %d", order);
+        run_cmd("GO TOP");
+    }
+    return nil_result(result);
+}
+
+static int fn_ordlistclear(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    return fn_dbclearind(ctx, args, nargs, result);
+}
+
+static int fn_ordlistrebuild(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    return fn_dbreindex(ctx, args, nargs, result);
+}
+
+/* ORDNAME(nOrder, [cBag]): its name, "" when there is none */
+static int fn_ordname(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    const value_t *w = opt_arg(args, nargs, 0);
+    (void)ctx;
+    *result = order_name(wa, w && w->type == VAL_NUM ? order_find(wa, w, opt_arg(args, nargs, 1)) : 0);
+    return 0;
+}
+
+/* ORDNUMBER(cOrder, [cBag]): its place in the list; one not in it is an
+ * error, as the guide has it (it names no code) */
+static int fn_ordnumber(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    int n;
+    if (nargs < 1 || args[0].type != VAL_CHAR ||
+        !(n = order_find(wa, &args[0], opt_arg(args, nargs, 1)))) {
+        ctx->error = "ORDNUMBER requires the name of an order in the list";
+        return -1;
+    }
+    *result = vnum(n);
+    return 0;
+}
+
+/* ORDSETFOCUS([cOrder | nOrder], [cBag]): the controlling Order's name
+ * before, and the Order named made the controlling one (0: none; a name
+ * not in the list is passed over); the record stays */
+static int fn_ordsetfocus(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
+    work_area_t *wa = area_get_current();
+    const value_t *w = opt_arg(args, nargs, 0);
+    (void)ctx;
+    *result = order_name(wa, wa ? wa->order : 0);
+    if (!wa || !w || (w->type != VAL_NUM && w->type != VAL_CHAR)) return 0;
+    if (w->type == VAL_NUM && (int)w->num == 0) wa->order = 0;
+    else {
+        int n = order_find(wa, w, opt_arg(args, nargs, 1));
+        if (n) wa->order = n;
+    }
     return 0;
 }
 
@@ -1557,6 +1756,10 @@ const clipfn_entry_t clipfn_table[] = {
     { "DBUSEAREA", fn_dbusearea }, { "DESCEND", fn_descend },
     { "FIELDBLOCK", fn_fieldblock }, { "FIELDGET", fn_fieldget }, { "FIELDNAME", fn_fieldname },
     { "FIELDPUT", fn_fieldput }, { "FIELDWBLOCK", fn_fieldwblock }, { "MEMVARBLOCK", fn_memvarblock },
+    { "ORDBAGEXT", fn_ordbagext }, { "ORDBAGNAME", fn_ordbagname }, { "ORDCREATE", fn_ordcreate },
+    { "ORDDESTROY", fn_orddestroy }, { "ORDFOR", fn_ordfor }, { "ORDKEY", fn_ordkey },
+    { "ORDLISTADD", fn_ordlistadd }, { "ORDLISTCLEA", fn_ordlistclear }, { "ORDLISTREBU", fn_ordlistrebuild },
+    { "ORDNAME", fn_ordname }, { "ORDNUMBER", fn_ordnumber }, { "ORDSETFOCU", fn_ordsetfocus },
     { "INDEXEXT", fn_indexext }, { "INDEXKEY", fn_indexkey }, { "INDEXORD", fn_indexord },
     { "LASTREC", fn_lastrec }, { "NETERR", fn_neterr },
     { "BIN2I", fn_bin2i }, { "BIN2W", fn_bin2w }, { "BIN2L", fn_bin2l }, { "I2BIN", fn_i2bin }, { "L2BIN", fn_l2bin },

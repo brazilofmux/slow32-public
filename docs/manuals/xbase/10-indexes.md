@@ -237,8 +237,57 @@ one more index, `DBSETORDER(n)` is `SET ORDER TO`, `DBCLEARINDEX()`
 closes them and `DBREINDEX()` is `REINDEX`; `INDEXORD()` is the
 controlling index's number and `INDEXKEY(n)` the key of the `n`th (0,
 the controlling one).  `INDEXEXT()` is `.NDX`, the files being dBASE
-III's (Clipper's own DBFNTX writes `.NTX`).  Clipper 5.2's `ORD...()`
-functions are not there.
+III's (Clipper's own DBFNTX writes `.NTX`).
+
+Clipper 5.2's order functions are there too, as its DBFNDX driver has
+them: each `.NDX` file is an "order bag" holding one "order", and the
+order and the bag are both named for the file, without its directory
+or extension.  An order is given by its name or by its number in the
+list; a bag, where one may be given, limits the search to its order.
+
+| Function | What it does |
+|--------------------------------------|------------------------------------|
+| `ORDCREATE(bag, [order], key, [block], [unique])` | makes the index, adds it to the list, controlling |
+| `ORDLISTADD(bag)` | opens one more; the controlling one stays |
+| `ORDLISTCLEAR()` | closes them all |
+| `ORDLISTREBUILD()` | `REINDEX` |
+| `ORDSETFOCUS([order])` | the controlling order's name, then makes `order` it (0, none) |
+| `ORDNAME(n, [bag])` | the `n`th order's name, "" if none |
+| `ORDNUMBER(order, [bag])` | its number; an error if it is not open |
+| `ORDKEY(order, [bag])` | its key |
+| `ORDFOR(order, [bag])` | its `FOR` condition, "" if none |
+| `ORDBAGNAME(order)` | the bag it is in |
+| `ORDBAGEXT()` | `.NDX` |
+| `ORDDESTROY(order, [bag])` | the error `DBFNTX` 30, "Unsupported operation" |
+
+`unique` and the `unique` of `DBCREATEINDEX()` say whether the index is
+unique, `SET UNIQUE` when they are not given.  A name `ORDSETFOCUS()`
+does not find leaves the order as it was.  The error for an order
+`ORDNUMBER()` does not find is an argument error, the guide naming no
+code for it.  `ORDDESTROY()` takes an order out of a bag of several,
+which a DBFNDX bag never is, and the guide says DBFNDX does not support
+it.
+
+```{.xbase .run .compiled}
+DO mkstaff
+ORDCREATE("byname", , "name")
+ORDCREATE("bydept", , "dept + name")
+? INDEXORD(), ORDNAME(1), ORDNAME(2), ORDKEY("bydept")
+? ORDSETFOCUS("byname"), ORDSETFOCUS(), ORDNUMBER("bydept")
+GO TOP
+? name
+ORDLISTCLEAR()
+ORDLISTADD("bydept")
+GO TOP
+? ORDNAME(1), name
+```
+
+```{.output}
+         2 BYNAME BYDEPT dept + name
+BYDEPT BYNAME          2
+Ada       
+BYDEPT Brian     
+```
 
 ## SEEK and FIND {#seek}
 
