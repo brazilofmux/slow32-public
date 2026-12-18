@@ -111,10 +111,14 @@ int memvar_reserve_open;
 
 /* Whether a new variable may be made: MEMVAR_MAX PRIVATEs and PUBLICs,
  * LOCALs past them, and the reserve too while a handler runs */
+static int memvar_max(void) {
+    return val_dbase_widths() ? MEMVAR_MAX_DBASE : MEMVAR_MAX;
+}
+
 static int memvar_room(const memvar_store_t *store, int local) {
     int extra = memvar_reserve_open > 0 ? MEMVAR_RESERVE : 0;
     if (local) return store->count < MEMVAR_MAX + MEMVAR_LOCAL_ROOM + extra;
-    return store->count - store->nlocal < MEMVAR_MAX + extra;
+    return store->count - store->nlocal < memvar_max() + extra;
 }
 
 static void hw_grow(memvar_store_t *store, int i) { if (i + 1 > store->hw) store->hw = i + 1; }
@@ -529,12 +533,15 @@ int memvar_declare_array(memvar_store_t *store, const char *name, int rows, int 
     value_t v;
     array_t *arr;
 
-    if (rows < 1 || rows > 65536 || cols > 65536) return -1;
+    /* none is an empty array (Clipper's); as many as memory holds, where
+     * Clipper stops at 4,096 */
+    if (rows < 0 || cols < 0 || rows > ARRAY_ROOM || cols > ARRAY_ROOM ||
+        (double)rows * (cols ? cols : 1) > ARRAY_ROOM) return -1;
     arr = array_new_dims(rows, cols);
     if (!arr) return -1;
     v = val_array(arr);
     memvar_array_gen++;
-    return memvar_set(store, name, &v) < 0 ? -1 : 0;
+    return memvar_set(store, name, &v) < 0 ? -2 : 0;   /* no slot: memvar_set told */
 }
 
 /* The element row (1-based) of the array name, or with col >= 0, element
@@ -684,6 +691,6 @@ void memvar_display(const memvar_store_t *store) {
     }
     for (i = 0; i < s.n; i++) bytes += shown_line(&s.e[i]);
     printf("%5d variables defined, %8ld bytes used\n", s.n, bytes);
-    printf("%5d variables available\n", MEMVAR_MAX - visible > 0 ? MEMVAR_MAX - visible : 0);
+    printf("%5d variables available\n", memvar_max() - visible > 0 ? memvar_max() - visible : 0);
     free(s.e);
 }

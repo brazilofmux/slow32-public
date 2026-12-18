@@ -2101,3 +2101,58 @@ program reads keys.
 Tests: test_dbase3_sets (dBASE III's own output, tests/dbase3/SETS.*),
 test_set_fields, the screen tests FKEYS, CARRY, BRWCARRY and BRWFLD;
 xbc sets.
+
+### Limits: the manual's appendix A — RESOLVED 2026-12-18
+
+Each limit of the two programs probed past its edge, against dBASE III
+PLUS 1.1 itself (indexes, procedures, nesting, parameters, variables,
+GETs, relations) and the C52 guide.  Thirteen of these could give a
+correct program a wrong answer; each was a fixed table that dropped
+what did not fit.
+
+- The interpreter's IFs past 32 deep said "IF nesting too deep" and went
+  on in the wrong branch.  1,024 now; past them dBASE III's error 43,
+  and the IF is passed over.
+- Indexes past 7 (interpreted) or 15 were not opened, without a word, and
+  so not kept up to date.  dBASE III's error 28, "Too many indices.", or
+  DBFNTX/1027 compiled, the first ones open.
+- DO ... WITH past 32 arguments dropped the rest: the parameters were
+  .F. or NIL.  128 now, Clipper's; past that "Too many arguments".
+- A menu's PROMPTs past 20 (interpreted) were not offered.
+- SPACE(), REPLICATE() and the PAD functions of a compiled program cut
+  their strings at 65,535.
+- SUM and AVERAGE with no list summed the first 32 numeric fields.
+- KEYBOARD kept 256 keys; the buffer holds 4,096.
+- A function's STATICs past 16 lost their values between calls (both
+  programs).
+- INIT and EXIT procedures past 64 were not run.
+- SET RELATION's list kept its first relation, compiled, and
+  DBSETRELATION() replaced the relations rather than adding one.  Up to
+  8 now, with TO, ADDITIVE and INTO (expression); the interpreter keeps
+  dBASE III's one (error 10 for a second).
+- A related table's own relation was not followed: A into B into C moved
+  B and left C (both programs).  The chain moves as in dBASE III.
+- SET KEY and SETKEY() past 32 keys did nothing.
+- A #command or #translate list marker kept 16 elements.
+
+And these, which a correct program does not meet:
+
+- A code block naming more than 16 of its function's LOCALs was
+  "Variable not found"; 128 now, and past them an error that says so.
+- DECLARE a[0] made no array, and a DECLARE too large did nothing; an
+  empty array, and "Bound error: array dimension".
+- SORT stopped at 128,000 records and a 255-byte key; it now sorts runs
+  of four megabytes and merges them from the disk.
+- The compiler stopped at 512 functions, 2,048 PUBLIC and PRIVATE
+  variables were 256 compiled, 16 low-level files, 64 GETs, 32 nested
+  structures compiled (256 now).
+- A compiled program's BREAK out of a by-reference call left a GC root
+  behind.
+- The compiler cut a line past 2,047 characters and compiled the rest as
+  a statement of its own, and cut a long continued one with a warning;
+  it refuses both now.  An expression of some 500
+  operators overflowed the compiler's stack (16 KB a level in gen_expr,
+  1 MB in the preprocessor's bindings); a few hundred bytes now.
+- USE past the last file gave DOS error 2, file not found; it is 4.
+
+Tests: test_limits (xbase), limits (xbc).

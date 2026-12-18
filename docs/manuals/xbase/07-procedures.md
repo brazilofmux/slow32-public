@@ -211,8 +211,9 @@ RETURN n * fact(n - 1)
 Calls may nest 512 deep under the interpreter, and in a compiled
 program as deep as the stack lets them: 4 MB, which is some hundreds of
 calls of a large procedure, more of a small function.  A call past
-either is the error "Call stack overflow", which `ON ERROR` or an error
-block may handle; the calls under it are given back first.  dBASE III
+either is the error "Call stack overflow" (compiled, Clipper's
+"Complexity error"), which `ON ERROR` or an error block may handle;
+the calls under it are given back first.  dBASE III
 stopped at twenty `DO`s ("DOs nested too deep").  `s32-ld --stack-size`
 gives a compiled program more stack (chapter 2).
 

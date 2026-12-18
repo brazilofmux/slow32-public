@@ -405,29 +405,41 @@ static value_t block_value(struct block_s *blk) {
 }
 
 /* ---- SET RELATION: follow child area ---- */
+/* Each child of the current area to its record, and its own children to
+ * theirs, down the chain (dBASE III's ga -> gb -> gc moves all three);
+ * depth stops a cycle the guide says not to make */
+static void follow_relations_from(int depth);
 static void follow_relations(void) {
+    follow_relations_from(0);
+}
+
+static void follow_relations_from(int depth) {
     work_area_t *wa = cur_wa();
-    if ((wa->relation_block || wa->relation_expr[0]) && wa->relation_target >= 0) {
+    int r;
+    if (depth > 255) return;
+    for (r = 0; r < wa->nrel; r++) {
+        area_relation_t *rel = &wa->rel[r];
         int saved_area = area_get_current_idx();
         value_t key, b;
         int rc;
         int saved = dbf_view_all;
+        if (rel->target < 0 || (!rel->block && !rel->expr[0])) continue;
         /* Evaluate relation expression in parent context: every field
          * seen, SET FIELDS or not */
         ctx_setup();
         dbf_view_all = 1;
-        if (wa->relation_block) {
-            b = block_value(wa->relation_block);
+        if (rel->block) {
+            b = block_value(rel->block);
             rc = ast_eval_block(&expr_ctx, &b, NULL, 0, &key);
         } else {
-            rc = ast_eval_dynamic(wa->relation_expr, &expr_ctx, &key);
+            rc = ast_eval_dynamic(rel->expr, &expr_ctx, &key);
         }
         dbf_view_all = saved;
         if (rc == 0) {
             char buf[256];
             val_to_string(&key, buf, sizeof(buf));
             /* Switch to child, seek */
-            area_set_current_idx(wa->relation_target);
+            area_set_current_idx(rel->target);
             {
                 work_area_t *child = cur_wa();
                 index_t *idx = NULL;
@@ -450,6 +462,7 @@ static void follow_relations(void) {
                 expr_ctx.eof_flag = rec == 0;
                 expr_ctx.bof_flag = 0;
                 expr_ctx.found = rec > 0;
+                if (child->nrel > 0) follow_relations_from(depth + 1);   /* its children after it */
             }
         }
         area_set_current_idx(saved_area);
@@ -1134,6 +1147,18 @@ static int cmd_name_arg(const char **pp, char *out, int size) {
     return 0;
 }
 
+/* The indexes one area may have open: dBASE III's 7, Clipper's 15.  One
+ * more is dBASE's error 28 and Clipper's DBFNTX/1027; those before it
+ * stay open.  1 when there is room for another. */
+static int index_room(work_area_t *wa, const char *filename) {
+    if (wa->num_indexes < (val_dbase_widths() ? 7 : MAX_INDEXES)) return 1;
+    if (!val_dbase_widths())
+        prog_error_detail("DBFNTX", 31, 1027, "Limit exceeded", filename, 0, 0, 0);
+    prog_error(ERR_TOO_MANY_INDEXES, val_dbase_widths() ? "Too many indices" : "Limit exceeded");
+    return 0;
+}
+
+
 static void cmd_use(dbf_t *db, const char *arg) {
     char filename[320];   /* a resolved path, not a bare name (it was 64: a long directory truncated it) */
     char typed[320];
@@ -1180,7 +1205,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
 
     {
         char alias_name[DBF_MAX_FIELD_NAME];
-        char index_names[MAX_INDEXES][64];
+        char index_names[MAX_INDEXES + 1][64];
         int nindex = 0, k;
         alias_name[0] = '\0';
         for (;;) {
@@ -1205,7 +1230,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
                 for (;;) {
                     char nm[64];
                     if (cmd_name_arg(&p, nm, sizeof(nm)) != 0) return;
-                    if (nm[0] && nindex < MAX_INDEXES) str_copy(index_names[nindex++], nm, sizeof(index_names[0]));
+                    if (nm[0] && nindex <= MAX_INDEXES) str_copy(index_names[nindex++], nm, sizeof(index_names[0]));
                     p = skip_ws(p);
                     if (*p == ',') { p++; continue; }
                     break;
@@ -1234,6 +1259,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
         }
 
         while (dbf_open(db, filename) < 0) {
+            int dos = ll_dos_error(errno);   /* 4 when every file is open, not 2 */
             FILE *t = fopen(filename, "rb");
             if (t) {   /* there, but no table: dBASE III's error 15, Clipper's DBFNTX/1012 */
                 fclose(t);
@@ -1249,7 +1275,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
              * DBUSEAREA(), the function Clipper's USE becomes */
             char named[340];
             snprintf(named, sizeof(named), "%s%s", typed, has_extension(typed) ? "" : ".dbf");
-            prog_error_detail("DBFNTX", 21, 1001, "Open error", named, 2, 1, 1);
+            prog_error_detail("DBFNTX", 21, 1001, "Open error", named, dos ? dos : 2, 1, 1);
             {
                 char msg[128];
                 snprintf(msg, sizeof(msg), "File not found: %s", filename);
@@ -1264,11 +1290,12 @@ static void cmd_use(dbf_t *db, const char *arg) {
         filename_stem(filename, wa->alias, sizeof(wa->alias));
         snprintf(wa->named, sizeof(wa->named), "%s%s", typed, has_extension(typed) ? "" : ".dbf");
 
-        for (k = 0; k < nindex && wa->num_indexes < MAX_INDEXES; k++) {
+        for (k = 0; k < nindex; k++) {
             char ndxfile[64];
             int slot = wa->num_indexes;
             str_copy(ndxfile, index_names[k], sizeof(ndxfile));
             ensure_ndx_ext(ndxfile, sizeof(ndxfile));
+            if (!index_room(wa, ndxfile)) break;
             if (index_read(&wa->indexes[slot], ndxfile) == 0) {
                 wa->indexes[slot].codepage = wa->db.codepage;   /* its keys are the table's bytes */
                 index_compile_key_ast(&wa->indexes[slot], &memvar_store);
@@ -2191,7 +2218,7 @@ static void cmd_count(dbf_t *db, lexer_t *l) {
  * sums to three); an average does too in the interpreter, as dBASE's
  * (AVERAGE of an N(5) field holding 20 and 31 shows 26, and is 25.5),
  * and has SET DECIMALS in a compiled program, as Clipper's. */
-#define MAX_AGG_EXPRS 32
+#define MAX_AGG_EXPRS DBF_MAX_FIELDS   /* SUM with no list: each numeric field */
 typedef struct {
     int n;
     char expr[MAX_AGG_EXPRS][256];
@@ -2612,7 +2639,7 @@ static void cmd_calculate(dbf_t *db, lexer_t *l) {
 
 /* ---- REPLACE (enhanced with expr_eval) ---- */
 
-#define MAX_REPLACE_PAIRS 32
+#define MAX_REPLACE_PAIRS DBF_MAX_FIELDS   /* a field each, at most */
 typedef struct {
     int field_idx;
     dbf_t *target;       /* another work area's file when the field is alias->name; NULL for this one */
@@ -3405,7 +3432,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
             str_copy(exprs[nfields], db->fields[i].name, sizeof exprs[0]);
             field_indices[nfields++] = i;
         }
-        for (a = cur_wa()->relation_target; dbf_view_on && a >= 0 && a < area_count() && !(seen & (1 << (a & 31))); ) {
+        for (a = cur_wa()->nrel ? cur_wa()->rel[0].target : -1; dbf_view_on && a >= 0 && a < area_count() && !(seen & (1 << (a & 31))); ) {
             work_area_t *rw = area_get(a);
             seen |= 1 << (a & 31);
             if (!rw || !dbf_is_open(&rw->db) || &rw->db == db) break;
@@ -3415,7 +3442,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
                 coldb[nfields] = &rw->db;
                 field_indices[nfields++] = i;
             }
-            a = rw->relation_target;
+            a = rw->nrel ? rw->rel[0].target : -1;
         }
     }
     if (dbase) {
@@ -3704,9 +3731,12 @@ static void cmd_display_status(void) {
             printf("    Filter: %s\n", wa->filter_cond);
 
         /* Show relation */
-        if (wa->relation_expr[0])
-            printf("    Relation: %s into area %d\n",
-                   wa->relation_expr, wa->relation_target + 1);
+        {
+            int r;
+            for (r = 0; r < wa->nrel; r++)
+                if (wa->rel[r].expr[0])
+                    printf("    Relation: %s into area %d\n", wa->rel[r].expr, wa->rel[r].target + 1);
+        }
     }
 
     if (!any_open)
@@ -5369,16 +5399,15 @@ static void cmd_append_from(dbf_t *db, const char *arg) {
 
 /* ---- SORT TO file ON field [/A][/D][/C] [scope] [FOR cond] ---- */
 
-typedef struct {
-    uint32_t recno;
-    char key[256];
-} sort_entry_t;
+/* An entry is its record number and then its key, the keys' segments one
+ * after another: sort_ctx_t.esz bytes, as wide as the keys need (a field
+ * of any width) */
 
 /* SORT's keys: ON field [/A|/D][/C] [, field ...] -- dBASE III Plus takes
  * a list (it read the first and dropped the rest, a FOR after them too:
  * Teacher's Pet's progress report sorted on period alone and selected every
  * student).  Each key is a fixed-width segment of the entry's key */
-#define MAX_SORT_KEYS 10
+#define MAX_SORT_KEYS DBF_MAX_FIELDS
 typedef struct {
     int nkeys;
     int field[MAX_SORT_KEYS];
@@ -5386,15 +5415,23 @@ typedef struct {
     int ascending[MAX_SORT_KEYS];
     int case_insensitive[MAX_SORT_KEYS];
     int key_type[MAX_SORT_KEYS]; /* 0=char/default, 1=numeric, 2=date */
+    int esz;                     /* an entry's bytes: the record number, the key */
+    char *raw;                   /* a field's text, as wide as the widest */
 } sort_ctx_t;
 
+#define SORT_KEY(e) ((const char *)(e) + sizeof(uint32_t))
+static uint32_t sort_recno(const void *e) {
+    uint32_t r;
+    memcpy(&r, e, sizeof r);
+    return r;
+}
+
 static int sort_compare_r(const void *a, const void *b, void *arg) {
-    const sort_entry_t *sa = (const sort_entry_t *)a;
-    const sort_entry_t *sb = (const sort_entry_t *)b;
     sort_ctx_t *ctx = (sort_ctx_t *)arg;
+    uint32_t ra, rb;
     int k;
     for (k = 0; k < ctx->nkeys; k++) {
-        const char *x = sa->key + ctx->off[k], *y = sb->key + ctx->off[k];
+        const char *x = SORT_KEY(a) + ctx->off[k], *y = SORT_KEY(b) + ctx->off[k];
         int cmp = 0, j;
         for (j = 0; j < ctx->len[k] && !cmp; j++) {
             int cx = (unsigned char)x[j], cy = (unsigned char)y[j];
@@ -5404,34 +5441,39 @@ static int sort_compare_r(const void *a, const void *b, void *arg) {
         if (cmp) return ctx->ascending[k] ? cmp : -cmp;
     }
     /* equal keys keep their order */
-    return sa->recno < sb->recno ? -1 : sa->recno > sb->recno;
+    ra = sort_recno(a);
+    rb = sort_recno(b);
+    return ra < rb ? -1 : ra > rb;
 }
 
-/* The entry's key: each field's value in its segment */
-static void sort_make_key(dbf_t *db, const sort_ctx_t *ctx, char *key) {
+/* The entry: the record number, then each field's value in its segment */
+static void sort_make_entry(dbf_t *db, const sort_ctx_t *ctx, uint32_t recno, char *entry) {
+    char *key = entry + sizeof(uint32_t);
     int k;
+    memcpy(entry, &recno, sizeof recno);
     for (k = 0; k < ctx->nkeys; k++) {
-        char raw[256], seg[256];
+        const char *seg = ctx->raw;
+        char num[64];
         int n;
-        dbf_get_field_raw(db, ctx->field[k], raw, sizeof(raw));
+        dbf_get_field_raw(db, ctx->field[k], ctx->raw, ctx->len[k] > 64 ? ctx->len[k] + 1 : 65);
         if (ctx->key_type[k] == 1) {
-            value_t v = val_num(field_number(raw));
-            index_format_key_value(1, &v, seg, sizeof(seg));
-        } else if (ctx->key_type[k] == 2) {
-            str_copy(seg, raw, sizeof(seg));   /* YYYYMMDD, blank first (it sorted MM/DD/YY text) */
-        } else {
-            str_copy(seg, raw, sizeof(seg));
-        }
+            value_t v = val_num(field_number(ctx->raw));
+            index_format_key_value(1, &v, num, sizeof(num));
+            seg = num;
+        }   /* a date is YYYYMMDD, blank first (it sorted MM/DD/YY text) */
         n = (int)strlen(seg);
         if (n > ctx->len[k]) n = ctx->len[k];
         memcpy(key + ctx->off[k], seg, (size_t)n);
         memset(key + ctx->off[k] + n, ' ', (size_t)(ctx->len[k] - n));
     }
-    key[ctx->off[ctx->nkeys - 1] + ctx->len[ctx->nkeys - 1]] = '\0';
 }
 
-#define MAX_SORT_ENTRIES 2000
-#define MAX_SORT_CHUNKS 64
+/* The entries sorted in memory at once, by bytes; a table larger goes to
+ * disk in sorted runs of that size, merged SORT_FAN at a time -- into one
+ * run while more remain, so the count of records has no limit but the
+ * disk's */
+#define SORT_BUDGET (4u << 20)
+#define SORT_FAN 16
 
 static int make_sort_chunk_name(char *out, size_t out_size) {
     static unsigned counter;
@@ -5448,45 +5490,138 @@ static int make_sort_chunk_name(char *out, size_t out_size) {
     return 0;
 }
 
-static void cleanup_sort_chunks(char chunk_names[][64], int nchunks) {
+/* The runs on disk, oldest first */
+typedef struct {
+    char (*names)[64];
+    int n, cap;
+} sort_runs_t;
+
+static void sort_runs_free(sort_runs_t *r) {
     int j;
-    for (j = 0; j < nchunks; j++) {
-        remove(chunk_names[j]);
-    }
+    for (j = 0; j < r->n; j++) remove(r->names[j]);
+    free(r->names);
+    r->names = NULL;
+    r->n = r->cap = 0;
 }
 
-/* SORT's first pass: each record the walk takes, its key; a full buffer
- * sorted and written out as a chunk */
+/* A new run's name, at the end of the list; NULL (told) when none */
+static const char *sort_run_add(sort_runs_t *r) {
+    if (r->n == r->cap) {
+        int ncap = r->cap ? r->cap * 2 : 16;
+        char (*t)[64] = realloc(r->names, (size_t)ncap * sizeof *t);
+        if (!t) { prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory"); return NULL; }
+        r->names = t;
+        r->cap = ncap;
+    }
+    if (!make_sort_chunk_name(r->names[r->n], sizeof r->names[0])) {
+        prog_error(ERR_FILE_IO, "Error creating sort chunk");
+        return NULL;
+    }
+    return r->names[r->n++];
+}
+
+/* Runs first..first+n-1 merged, each entry handed to emit in order; the
+ * runs removed.  0, or -1 (told). */
+static int sort_merge(sort_runs_t *r, int first, int n, sort_ctx_t *ctx,
+                      int (*emit)(const char *entry, void *arg), void *arg) {
+    FILE **tfs = calloc((size_t)n, sizeof *tfs);
+    char *cur = malloc((size_t)n * (size_t)ctx->esz);
+    int *active = calloc((size_t)n, sizeof *active);
+    int j, left = 0, rc = 0;
+    if (!tfs || !cur || !active) {
+        free(tfs); free(cur); free(active);
+        prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory");
+        return -1;
+    }
+    for (j = 0; j < n; j++) {
+        tfs[j] = fopen(r->names[first + j], "rb");
+        if (!tfs[j]) { rc = -1; prog_error(ERR_FILE_IO, "Error reading sort chunk"); break; }
+        if (fread(cur + (size_t)j * ctx->esz, (size_t)ctx->esz, 1, tfs[j]) == 1) { active[j] = 1; left++; }
+    }
+    while (rc == 0 && left > 0) {
+        int best = -1;
+        for (j = 0; j < n; j++) {
+            if (active[j] && (best < 0 || sort_compare_r(cur + (size_t)j * ctx->esz, cur + (size_t)best * ctx->esz, ctx) < 0))
+                best = j;
+        }
+        if (emit(cur + (size_t)best * ctx->esz, arg) != 0) { rc = -1; break; }
+        if (fread(cur + (size_t)best * ctx->esz, (size_t)ctx->esz, 1, tfs[best]) != 1) {
+            active[best] = 0;
+            left--;
+        }
+    }
+    for (j = 0; j < n; j++) {
+        if (tfs[j]) fclose(tfs[j]);
+        remove(r->names[first + j]);
+    }
+    free(tfs); free(cur); free(active);
+    return rc;
+}
+
+static int sort_emit_file(const char *entry, void *arg) {
+    sort_ctx_t *ctx = ((void **)arg)[0];
+    FILE *f = ((void **)arg)[1];
+    return fwrite(entry, (size_t)ctx->esz, 1, f) == 1 ? 0 : (prog_error(ERR_FILE_IO, "Error writing sort chunk"), -1);
+}
+
+/* The runs past SORT_FAN merged into one, so a final merge opens no more
+ * than that many files */
+static int sort_runs_fold(sort_runs_t *r, sort_ctx_t *ctx) {
+    while (r->n >= SORT_FAN) {
+        const char *name = sort_run_add(r);
+        FILE *f;
+        void *arg[2];
+        int rc;
+        if (!name || !(f = fopen(name, "wb"))) {
+            if (name) prog_error(ERR_FILE_IO, "Error creating sort chunk");
+            return -1;
+        }
+        arg[0] = ctx;
+        arg[1] = f;
+        rc = sort_merge(r, 0, SORT_FAN, ctx, sort_emit_file, arg);
+        fclose(f);
+        if (rc != 0) return -1;
+        memmove(r->names, r->names + SORT_FAN, (size_t)(r->n - SORT_FAN) * sizeof r->names[0]);
+        r->n -= SORT_FAN;
+    }
+    return 0;
+}
+
+/* SORT's first pass: each record the walk takes, its entry; a full buffer
+ * sorted and written out as a run */
 typedef struct {
     sort_ctx_t *ctx;
-    sort_entry_t *entries;
-    int nentries, nchunks;
-    char (*chunk_names)[64];
+    char *entries;
+    int nentries, max;
+    sort_runs_t runs;
 } sort_walk_t;
+
+/* The buffer sorted, and written as a run (to_disk) */
+static int sort_spill(sort_walk_t *w, int to_disk) {
+    const char *name;
+    FILE *tf;
+    qsort_r(w->entries, (size_t)w->nentries, (size_t)w->ctx->esz, sort_compare_r, w->ctx);
+    if (!to_disk) return 0;
+    if (!(name = sort_run_add(&w->runs))) return -1;
+    if (!(tf = fopen(name, "wb"))) {
+        prog_error(ERR_FILE_IO, "Error creating sort chunk");
+        return -1;
+    }
+    if (fwrite(w->entries, (size_t)w->ctx->esz, (size_t)w->nentries, tf) != (size_t)w->nentries) {
+        fclose(tf);
+        prog_error(ERR_FILE_IO, "Error writing sort chunk");
+        return -1;
+    }
+    fclose(tf);
+    w->nentries = 0;
+    return sort_runs_fold(&w->runs, w->ctx);
+}
 
 static int sort_collect_cb(dbf_t *db, uint32_t recno, void *userdata) {
     sort_walk_t *w = userdata;
-    FILE *tf;
-
-    w->entries[w->nentries].recno = recno;
-    sort_make_key(db, w->ctx, w->entries[w->nentries].key);
-    if (++w->nentries < MAX_SORT_ENTRIES) return REC_CONTINUE;
-
-    qsort_r(w->entries, w->nentries, sizeof(sort_entry_t), sort_compare_r, w->ctx);
-    if (!make_sort_chunk_name(w->chunk_names[w->nchunks], sizeof(w->chunk_names[w->nchunks]))
-        || !(tf = fopen(w->chunk_names[w->nchunks], "wb"))) {
-        prog_error(ERR_FILE_IO, "Error creating sort chunk");
-        return REC_ERROR;
-    }
-    fwrite(w->entries, sizeof(sort_entry_t), w->nentries, tf);
-    fclose(tf);
-    w->nchunks++;
-    w->nentries = 0;
-    if (w->nchunks >= MAX_SORT_CHUNKS) {
-        prog_error(ERR_FILE_IO, "Too many sort chunks");
-        return REC_ERROR;
-    }
-    return REC_CONTINUE;
+    sort_make_entry(db, w->ctx, recno, w->entries + (size_t)w->nentries * w->ctx->esz);
+    if (++w->nentries < w->max) return REC_CONTINUE;
+    return sort_spill(w, 1) == 0 ? REC_CONTINUE : REC_ERROR;
 }
 
 /* One record of db, recno, appended to dest whole: memos, and the deletion
@@ -5507,21 +5642,24 @@ static void sort_write_record(dbf_t *db, uint32_t recno, dbf_t *dest) {
     dbf_flush_record(dest);
 }
 
+static int sort_emit_record(const char *entry, void *arg) {
+    void **a = arg;
+    sort_write_record((dbf_t *)a[0], sort_recno(entry), (dbf_t *)a[1]);
+    (*(int *)a[2])++;
+    return 0;
+}
+
 static void cmd_sort(dbf_t *db, const char *arg) {
     char filename[64];
     char field_name[DBF_MAX_FIELD_NAME];
     const char *p;
     int field_idx;
-    int nentries = 0;
-    uint32_t i;
+    int i;
     dbf_t dest;
     int count = 0;
-    int f;
+    int f, keylen, widest = 0;
     sort_ctx_t ctx;
-    sort_entry_t *sort_entries;
-    int nchunks = 0;
-    char chunk_names[MAX_SORT_CHUNKS][64];
-    int chunk_overflow = 0;
+    int failed;
     sort_walk_t sw;
     clause_t c;
     lexer_t l;
@@ -5569,10 +5707,7 @@ static void cmd_sort(dbf_t *db, const char *arg) {
         ctx.key_type[k] = db->fields[field_idx].type == 'N' ? 1 : db->fields[field_idx].type == 'D' ? 2 : 0;
         ctx.off[k] = at;
         ctx.len[k] = ctx.key_type[k] == 1 ? 16 : ctx.key_type[k] == 2 ? 8 : db->fields[field_idx].length;
-        if (at + ctx.len[k] >= (int)sizeof(((sort_entry_t *)0)->key)) {
-            prog_error(ERR_SYNTAX, "SORT key too long");
-            return;
-        }
+        if (ctx.len[k] > widest) widest = ctx.len[k];
         ctx.nkeys++;
         p = skip_ws(p);
         while (*p == '/') {   /* /A /D /C, or together: /DC */
@@ -5600,21 +5735,23 @@ static void cmd_sort(dbf_t *db, const char *arg) {
         return;
     }
 
-    sort_entries = (sort_entry_t *)malloc(MAX_SORT_ENTRIES * sizeof(sort_entry_t));
-    if (!sort_entries) {
-        prog_error(ERR_OUT_OF_MEMORY, "Out of memory for sort buffer");
+    keylen = ctx.off[ctx.nkeys - 1] + ctx.len[ctx.nkeys - 1];
+    ctx.esz = (int)((sizeof(uint32_t) + (size_t)keylen + 3) & ~(size_t)3);
+    memset(&sw, 0, sizeof sw);
+    sw.ctx = &ctx;
+    sw.max = (int)(SORT_BUDGET / (unsigned)ctx.esz);
+    if (sw.max < 2) sw.max = 2;
+    ctx.raw = malloc((size_t)(widest > 64 ? widest : 64) + 1);
+    sw.entries = malloc((size_t)sw.max * (size_t)ctx.esz);
+    if (!ctx.raw || !sw.entries) {
+        free(ctx.raw);
+        free(sw.entries);
+        prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory");
         return;
     }
 
-    /* Phase 1: Create sorted chunks */
-    sw.ctx = &ctx;
-    sw.entries = sort_entries;
-    sw.nentries = 0;
-    sw.nchunks = 0;
-    sw.chunk_names = chunk_names;
-    chunk_overflow = process_records(db, &c, PROC_USE_FILTER | PROC_SKIP_DELETED_SET, sort_collect_cb, &sw) < 0;
-    nentries = sw.nentries;
-    nchunks = sw.nchunks;
+    /* Phase 1: the entries, sorted, in memory or in runs on disk */
+    failed = process_records(db, &c, PROC_USE_FILTER | PROC_SKIP_DELETED_SET, sort_collect_cb, &sw) < 0;
     /* where the walk left the pointer, it stays: a record further on
      * after NEXT n (dBASE III) */
     if (walk_end == WALK_LIMIT && !expr_ctx.eof_flag) {
@@ -5624,36 +5761,12 @@ static void cmd_sort(dbf_t *db, const char *arg) {
         at_rec = db->current_record;
     }
     at_eof = expr_ctx.eof_flag;
-    if (chunk_overflow) {
-        free(sort_entries);
-        cleanup_sort_chunks(chunk_names, nchunks);
+    if (!failed && sw.nentries > 0) failed = sort_spill(&sw, sw.runs.n > 0) != 0;
+    if (failed) {
+        free(ctx.raw);
+        free(sw.entries);
+        sort_runs_free(&sw.runs);
         return;
-    }
-
-    /* Final chunk */
-    if (nentries > 0) {
-        qsort_r(sort_entries, nentries, sizeof(sort_entry_t), sort_compare_r, &ctx);
-        if (nchunks == 0) {
-            /* All fit in memory, proceed directly to write phase below */
-        } else {
-            if (!make_sort_chunk_name(chunk_names[nchunks], sizeof(chunk_names[nchunks]))) {
-                prog_error(ERR_FILE_IO, "Error creating sort chunk");
-                free(sort_entries);
-                cleanup_sort_chunks(chunk_names, nchunks);
-                return;
-            }
-            FILE *tf = fopen(chunk_names[nchunks], "wb");
-            if (!tf) {
-                prog_error(ERR_FILE_IO, "Error creating sort chunk");
-                free(sort_entries);
-                cleanup_sort_chunks(chunk_names, nchunks);
-                return;
-            }
-            fwrite(sort_entries, sizeof(sort_entry_t), nentries, tf);
-            fclose(tf);
-            nchunks++;
-            nentries = 0;
-        }
     }
 
     /* nothing selected: the table is made all the same, empty (dBASE; a
@@ -5669,8 +5782,9 @@ static void cmd_sort(dbf_t *db, const char *arg) {
             off += fields[f].length;
         }
         if (create_table_asked(filename, fields, db->field_count) < 0) {
-            free(sort_entries);
-            cleanup_sort_chunks(chunk_names, nchunks);
+            free(ctx.raw);
+            free(sw.entries);
+            sort_runs_free(&sw.runs);
             return;
         }
 
@@ -5686,63 +5800,29 @@ static void cmd_sort(dbf_t *db, const char *arg) {
     dbf_init(&dest);
     if (dbf_open(&dest, filename) < 0) {
         prog_error_fmt(ERR_CANNOT_OPEN, "Error opening %s", filename);
-        free(sort_entries);
-        cleanup_sort_chunks(chunk_names, nchunks);
+        free(ctx.raw);
+        free(sw.entries);
+        sort_runs_free(&sw.runs);
         return;
     }
 
-    if (nchunks == 0) {
-        /* In-memory sort result */
-        for (i = 0; i < (uint32_t)nentries; i++) {
-            sort_write_record(db, sort_entries[i].recno, &dest);
+    if (sw.runs.n == 0) {   /* all of it in memory */
+        for (i = 0; i < sw.nentries; i++) {
+            sort_write_record(db, sort_recno(sw.entries + (size_t)i * ctx.esz), &dest);
             count++;
         }
-    } else {
-        /* Phase 3: K-way Merge */
-        FILE *tfs[MAX_SORT_CHUNKS];
-        sort_entry_t current[MAX_SORT_CHUNKS];
-        int active[MAX_SORT_CHUNKS];
-        int active_count = 0;
-
-        for (int j = 0; j < nchunks; j++) {
-            tfs[j] = fopen(chunk_names[j], "rb");
-            if (tfs[j] && fread(&current[j], sizeof(sort_entry_t), 1, tfs[j]) == 1) {
-                active[j] = 1;
-                active_count++;
-            } else {
-                active[j] = 0;
-                if (tfs[j]) fclose(tfs[j]);
-            }
-        }
-
-        while (active_count > 0) {
-            int best = -1;
-            for (int j = 0; j < nchunks; j++) {
-                if (!active[j]) continue;
-                if (best == -1 || sort_compare_r(&current[j], &current[best], &ctx) < 0) {
-                    best = j;
-                }
-            }
-
-            if (best != -1) {
-                sort_write_record(db, current[best].recno, &dest);
-                count++;
-
-                /* Read next from that chunk */
-                if (fread(&current[best], sizeof(sort_entry_t), 1, tfs[best]) != 1) {
-                    active[best] = 0;
-                    active_count--;
-                    fclose(tfs[best]);
-                    remove(chunk_names[best]);
-                }
-            }
-        }
-        /* Cleanup any unopened/empty chunks */
-        cleanup_sort_chunks(chunk_names, nchunks);
+    } else {   /* the runs merged into the table */
+        void *arg[3];
+        arg[0] = db;
+        arg[1] = &dest;
+        arg[2] = &count;
+        (void)sort_merge(&sw.runs, 0, sw.runs.n, &ctx, sort_emit_record, arg);
     }
+    sort_runs_free(&sw.runs);
 
     dbf_close(&dest);
-    free(sort_entries);
+    free(ctx.raw);
+    free(sw.entries);
     if (at_eof) {
         dbf_move_eof(db);
         expr_ctx.eof_flag = 1;
@@ -6049,7 +6129,7 @@ static void cmd_set_index(dbf_t *db, const char *arg) {
     }
 
     /* Parse comma-separated index files */
-    while (*p && cur_wa()->num_indexes < MAX_INDEXES) {
+    while (*p) {
         char filename[64];
         int i = 0;
         while (*p && *p != ' ' && *p != '\t' && *p != ',' && i < 63)
@@ -6060,6 +6140,7 @@ static void cmd_set_index(dbf_t *db, const char *arg) {
             int slot = cur_wa()->num_indexes;
             path_normalize(filename);
             ensure_ndx_ext(filename, sizeof(filename));
+            if (!index_room(cur_wa(), filename)) break;
             {
                 char resolved[320];
                 if (cmd_resolve_file(filename, resolved, sizeof(resolved)) == 0)
@@ -6315,9 +6396,7 @@ void cmd_close_all(void) {
         wa->locate_while[0] = '\0';
         wa->locate_last_rec = 0;
         clear_filter(wa);
-        wa->relation_expr[0] = '\0';
-        wa->relation_block = NULL;
-        wa->relation_target = -1;
+        wa->nrel = 0;
     }
     area_set_current_idx(0);
     /* FOPEN/FCREATE handles stay open: CLOSE DATABASES and CLOSE ALL are
@@ -7080,10 +7159,10 @@ static void h_declare(dbf_t *db, lexer_t *l) {
             if (l->current.type == end_type) {
                 lex_next(l);
             }
-            if (rows >= 0) {
-                memvar_declare_array(&memvar_store, name, rows, cols);
-            } else {
-                prog_error_fmt(ERR_SYNTAX, "Invalid array dimensions for %s", name);
+            {
+                int rc = memvar_declare_array(&memvar_store, name, rows, cols);
+                if (rc == -1) prog_error(ERR_SYNTAX, "Bound error: array dimension");   /* Clipper's BASE/1131 */
+                if (rc != 0) return;
             }
         } else {
             prog_error_fmt(ERR_SYNTAX, "Invalid array dimensions for %s", name);
@@ -7842,6 +7921,101 @@ static void set_file_to(lexer_t *l, FILE **fp, const char *ext, int subcode) {
         if (!create_error("TERM", subcode, fname)) break;
 }
 
+/* SET RELATION TO key INTO alias [, [TO] key INTO alias ...] [ADDITIVE]
+ * (Clipper 5.2: eight children at most, INTO (expression) as well); the
+ * interpreter's is dBASE III's, one.  None: every relation of the area
+ * released.  Nothing changes when one of the list is in error. */
+static void set_relation_to(lexer_t *l) {
+    area_relation_t list[MAX_RELATIONS];
+    int n = 0, additive = 0, max = val_dbase_widths() ? 1 : MAX_RELATIONS, k;
+    work_area_t *wa = cur_wa();
+    while (l->current.type != TOK_EOF && !cmd_kw(l, "ADDITIVE")) {
+        area_relation_t *rel;
+        const char *expr_start = lex_src(l);
+        int len;
+        if (n >= max) {
+            if (val_dbase_widths()) {
+                prog_error(ERR_SYNTAX, "Syntax error");   /* dBASE III's 10: one relation */
+            } else {
+                prog_error_detail("DBFNTX", 31, 1027, "Limit exceeded", "", 0, 0, 0);
+                prog_error(ERR_TOO_MANY_INDEXES, "Limit exceeded");
+            }
+            return;
+        }
+        rel = &list[n];
+        while (l->current.type != TOK_EOF && !cmd_kw(l, "INTO"))
+            lex_next(l);
+        if (l->current.type == TOK_EOF) {
+            cmd_syntax("SET RELATION TO <expr> INTO <alias>");
+            return;
+        }
+        len = (int)(lex_src(l) - expr_start);
+        if (len >= (int)sizeof(rel->expr)) len = (int)sizeof(rel->expr) - 1;
+        memcpy(rel->expr, expr_start, (size_t)len);
+        rel->expr[len] = '\0';
+        trim_right(rel->expr);
+        rel->block = NULL;
+        lex_next(l); /* skip INTO */
+        if (l->current.type == TOK_LPAREN && !val_dbase_widths()) {   /* INTO (cAlias) */
+            const char *q = l->token_start + 1;
+            value_t av;
+            if (ast_eval_adv(&expr_ctx, &q, &av) != 0) { report_expr_error(); return; }
+            rel->target = av.type == VAL_CHAR ? area_resolve_alias(val_text(&av)) :
+                          av.type == VAL_NUM ? (int)av.num - 1 : -1;
+            q = skip_ws(q);
+            if (*q == ')') q++;
+            lexer_init_ext(l, q, expr_ctx.vars);
+        } else if (l->current.type != TOK_IDENT && l->current.type != TOK_NUMBER) {
+            prog_error(ERR_ALIAS_NOT_FOUND, "Invalid work area");
+            return;
+        } else {
+            rel->target = area_resolve_alias(l->current.text);
+            lex_next(l);
+        }
+        if (rel->target < 0) {
+            prog_error(ERR_ALIAS_NOT_FOUND, "Invalid work area");
+            return;
+        }
+        if (val_dbase_widths()) {
+            /* into a table with no index the key is a record number:
+             * any other is dBASE III's 26, and no relation */
+            work_area_t *child = area_get(rel->target);
+            value_t key;
+            int saved = dbf_view_all, rc;
+            ctx_setup();
+            dbf_view_all = 1;
+            rc = ast_eval_dynamic(rel->expr, &expr_ctx, &key);
+            dbf_view_all = saved;
+            if (rc == 0 && key.type != VAL_NUM &&
+                !(child && child->order > 0 && child->order <= child->num_indexes)) {
+                wa->nrel = 0;
+                prog_error(ERR_NOT_INDEXED, "Database is not indexed");
+                return;
+            }
+            expr_ctx.error = NULL;
+        }
+        n++;
+        if (l->current.type != TOK_COMMA) break;
+        lex_next(l);
+        if (cmd_kw(l, "TO")) lex_next(l);
+    }
+    if (cmd_kw(l, "ADDITIVE") && !val_dbase_widths()) {
+        additive = 1;
+        lex_next(l);
+    }
+    if (l->current.type != TOK_EOF) {
+        prog_error(ERR_SYNTAX, "Syntax error");   /* dBASE III's 10 (ADDITIVE too) */
+        return;
+    }
+    if (!additive) wa->nrel = 0;
+    if (wa->nrel + n > MAX_RELATIONS) {
+        prog_error_detail("DBFNTX", 31, 1027, "Limit exceeded", "", 0, 0, 0);
+        prog_error(ERR_TOO_MANY_INDEXES, "Limit exceeded");
+        return;
+    }
+    for (k = 0; k < n; k++) wa->rel[wa->nrel++] = list[k];
+}
+
 static void h_set(dbf_t *db, lexer_t *l) {
     lex_next(l); /* skip SET */
     if (cmd_kw(l, "COLOR")) {
@@ -7936,57 +8110,7 @@ static void h_set(dbf_t *db, lexer_t *l) {
         lex_next(l);
         if (cmd_kw(l, "TO")) {
             lex_next(l);
-            if (l->current.type == TOK_EOF) {
-                cur_wa()->relation_expr[0] = '\0';
-                cur_wa()->relation_block = NULL;
-                cur_wa()->relation_target = -1;
-            } else {
-                const char *expr_start = lex_src(l);
-                while (l->current.type != TOK_EOF && !cmd_kw(l, "INTO"))
-                    lex_next(l);
-                
-                if (l->current.type == TOK_EOF) {
-                    cmd_syntax("SET RELATION TO <expr> INTO <alias>");
-                    return;
-                }
-                
-                int len = (int)(lex_src(l) - expr_start);
-                if (len >= (int)sizeof(cur_wa()->relation_expr))
-                    len = sizeof(cur_wa()->relation_expr) - 1;
-                memcpy(cur_wa()->relation_expr, expr_start, len);
-                cur_wa()->relation_expr[len] = '\0';
-                trim_right(cur_wa()->relation_expr);
-                cur_wa()->relation_block = NULL;
-                
-                lex_next(l); /* skip INTO */
-                if (l->current.type != TOK_IDENT && l->current.type != TOK_NUMBER) {
-                    prog_error(ERR_ALIAS_NOT_FOUND, "Invalid work area");
-                    return;
-                }
-                cur_wa()->relation_target = area_resolve_alias(l->current.text);
-                if (cur_wa()->relation_target < 0) {
-                    prog_error(ERR_ALIAS_NOT_FOUND, "Invalid work area");
-                } else if (val_dbase_widths()) {
-                    /* into a table with no index the key is a record number:
-                     * any other is dBASE III's 26, and no relation */
-                    work_area_t *child = area_get(cur_wa()->relation_target);
-                    value_t key;
-                    int saved = dbf_view_all, rc;
-                    ctx_setup();
-                    dbf_view_all = 1;
-                    rc = ast_eval_dynamic(cur_wa()->relation_expr, &expr_ctx, &key);
-                    dbf_view_all = saved;
-                    if (rc == 0 && key.type != VAL_NUM &&
-                        !(child->order > 0 && child->order <= child->num_indexes)) {
-                        cur_wa()->relation_expr[0] = '\0';
-                        cur_wa()->relation_target = -1;
-                        prog_error(ERR_NOT_INDEXED, "Database is not indexed");
-                        return;
-                    }
-                    expr_ctx.error = NULL;
-                }
-                lex_next(l);
-            }
+            set_relation_to(l);
         }
     } else if (cmd_kw(l, "ALTERNATE") && cmd_peek_kw(l, "TO")) {
         lex_next(l);
@@ -8946,11 +9070,19 @@ void cmd_api_set_filter(struct block_s *blk, const char *text) {
 }
 
 /* DBSETRELAT(area, block, [text]) into area index `target` */
+/* DBSETRELATION(): one more, as SET RELATION ... ADDITIVE */
 void cmd_api_set_relation(int target, struct block_s *blk, const char *text) {
     work_area_t *wa = cur_wa();
-    wa->relation_block = blk;
-    str_copy(wa->relation_expr, text ? text : "", sizeof(wa->relation_expr));
-    wa->relation_target = target;
+    area_relation_t *rel;
+    if (wa->nrel >= MAX_RELATIONS) {
+        prog_error_detail("DBFNTX", 31, 1027, "Limit exceeded", "", 0, 0, 0);
+        prog_error(ERR_TOO_MANY_INDEXES, "Limit exceeded");
+        return;
+    }
+    rel = &wa->rel[wa->nrel++];
+    rel->block = blk;
+    str_copy(rel->expr, text ? text : "", sizeof(rel->expr));
+    rel->target = target;
 }
 
 int cmd_api_seek_ready(void) {

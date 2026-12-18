@@ -23,7 +23,7 @@
 #define NDX2_PAGE_SIZE  4096
 #define MAX_INDEX_KEY   100
 #define INDEX_TOO_BIG   "Index is too big (100 char maximum)"
-#define MAX_INDEXES     7
+#define MAX_INDEXES     15          /* Clipper 5.2's; dBASE III opens 7 (index_limit) */
 
 #define PAGE_INTERNAL   0x01
 #define PAGE_LEAF       0x02

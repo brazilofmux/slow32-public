@@ -113,14 +113,42 @@ static void name_upper(char *dst, const char *src, int n) {
     dst[i] = '\0';
 }
 
+/* f(@x): the parameters' final values back to the caller's.  Its tables
+ * are in a frame of their own, which a call that passes nothing by
+ * reference does not pay for on the stack (a BREAK may leave it by
+ * longjmp, so nothing here is on the heap). */
+__attribute__((noinline))
+static int clip_call_by_ref(clip_fn_t fn, const char *const *refs, value_t *args, int nargs, value_t *result) {
+    char names[MAX_FUNC_ARGS][MEMVAR_NAMELEN];
+    clip_call_t call;
+    int k, rc;
+    memset(&call, 0, sizeof(call));
+    memset(names, 0, sizeof(names));
+    for (k = 0; k < nargs && k < MAX_FUNC_ARGS; k++) {
+        if (refs[k] && refs[k][0]) {
+            str_copy(names[k], refs[k], MEMVAR_NAMELEN);
+            str_upper(names[k]);
+        }
+    }
+    call.nargs = nargs;
+    call.ref_names = names;
+    clip_next_call = &call;
+    rc = fn(args, nargs, result);
+    clip_next_call = NULL;
+    for (k = 0; k < nargs && k < MAX_FUNC_ARGS; k++) {
+        if (call.have[k]) {
+            memvar_set(cmd_get_memvar_store(), names[k], &call.out[k]);
+        }
+    }
+    return rc;
+}
+
 static int clip_udf_dispatch(const char *name, value_t *args, int nargs, value_t *result) {
     int i;
     for (i = 0; i < clip_nfn; i++) {
         if (strcmp(clip_fns[i].name, name) == 0) {
             const char *const *refs = func_take_refs();
-            char ref_names[MAX_FUNC_ARGS][MEMVAR_NAMELEN];
-            clip_call_t call;
-            int k, rc;
+            int rc;
             if ((rc = prog_stack_full()) != 0) {   /* recursion past the stack */
                 *result = val_nil();
                 return rc;
@@ -128,26 +156,7 @@ static int clip_udf_dispatch(const char *name, value_t *args, int nargs, value_t
             if (!refs) {
                 return clip_fns[i].fn(args, nargs, result);
             }
-            /* f(@x): the parameters' final values back to the caller's */
-            memset(&call, 0, sizeof(call));
-            memset(ref_names, 0, sizeof(ref_names));
-            for (k = 0; k < nargs && k < MAX_FUNC_ARGS; k++) {
-                if (refs[k] && refs[k][0]) {
-                    str_copy(ref_names[k], refs[k], MEMVAR_NAMELEN);
-                    str_upper(ref_names[k]);
-                }
-            }
-            call.nargs = nargs;
-            call.ref_names = ref_names;
-            clip_next_call = &call;
-            rc = clip_fns[i].fn(args, nargs, result);
-            clip_next_call = NULL;
-            for (k = 0; k < nargs && k < MAX_FUNC_ARGS; k++) {
-                if (call.have[k]) {
-                    memvar_set(cmd_get_memvar_store(), ref_names[k], &call.out[k]);
-                }
-            }
-            return rc;
+            return clip_call_by_ref(clip_fns[i].fn, refs, args, nargs, result);
         }
     }
     if (clip_prev_udf) {
@@ -460,8 +469,22 @@ void clip_static_bind(clip_scope_t *s, const char *name, value_t *storage) {
     if (s->nstatics < 16) {
         s->static_names[s->nstatics] = name;
         s->static_vals[s->nstatics] = storage;
-        s->nstatics++;
+    } else {
+        int k = s->nstatics - 16;
+        if (!s->more || k == s->more->cap) {
+            int ncap = s->more ? s->more->cap * 2 : 16;
+            struct clip_static_more *t = realloc(s->more, sizeof *t + (size_t)ncap * sizeof t->e[0]);
+            if (!t) {
+                prog_error(ERR_INSUFFICIENT_MEMORY, "Insufficient memory");
+                return;
+            }
+            s->more = t;
+            s->more->cap = ncap;
+        }
+        s->more->e[k].name = name;
+        s->more->e[k].val = storage;
     }
+    s->nstatics++;
 }
 
 /* XBC_TRACE=1 in the environment: every statement (its function and
@@ -599,6 +622,7 @@ void clip_enter(clip_scope_t *s) {
     s->nargs = 0;
     s->name = NULL;
     s->nstatics = 0;
+    s->more = NULL;
     s->call = clip_next_call;
     clip_next_call = NULL;
     s->prev = clip_scope_top;
@@ -615,7 +639,8 @@ void clip_param(clip_scope_t *s, const char *name, value_t *args, int nargs, int
     memvar_store_t *store = cmd_get_memvar_store();
     if (scope_save(s, name) != 0) return;
     if (idx >= 0 && idx < MAX_FUNC_ARGS) {
-        name_upper(s->pnames[idx], name, MEMVAR_NAMELEN);
+        while (s->npnames < idx) s->pnames[s->npnames++] = "";
+        s->pnames[idx] = name;
         if (idx >= s->npnames) {
             s->npnames = idx + 1;
         }
@@ -666,8 +691,11 @@ void clip_leave(clip_scope_t *s) {
     }
     /* STATICs keep what this call made of them */
     for (i = 0; i < s->nstatics; i++) {
-        memvar_find(store, s->static_names[i], s->static_vals[i]);
+        if (i < 16) memvar_find(store, s->static_names[i], s->static_vals[i]);
+        else memvar_find(store, s->more->e[i - 16].name, s->more->e[i - 16].val);
     }
+    free(s->more);
+    s->more = NULL;
     /* A sequence begun in this call and still open ends with it (RETURN) */
     while (clip_seq_top && clip_seq_top->scope == s) {
         clip_seq_top = clip_seq_top->prev;
@@ -729,6 +757,7 @@ jmp_buf *clip_seq_begin(clip_seq_t *q) {
     q->bframe = clip_bframe_top;
     q->depth = clip_ctx()->vars->current_depth;
     q->locals_hidden = memvar_locals_hidden;
+    q->roots = gc_roots_level();
     clip_seq_top = q;
     return &q->jb;
 }
@@ -749,6 +778,7 @@ static void clip_seq_jump(void) {
     clip_bframe_top = q->bframe;   /* the blocks a BREAK left */
     clip_ctx()->vars->current_depth = q->depth;
     memvar_locals_hidden = q->locals_hidden;
+    gc_roots_unwind(q->roots);
     prog_break_landed();
     longjmp(q->jb, 1);
 }

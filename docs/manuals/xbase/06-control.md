@@ -6,8 +6,9 @@ that order: the choices (`IF` and `DO CASE`), the loops (`DO WHILE`,
 procedure or a function is chapter 7.
 
 Every structure opens and closes on lines of its own, and structures
-nest to any depth: inside one another, and through the calls between
-them.  Each closing word may carry text after it, which is ignored, as
+nest inside one another and through the calls between them: 1,024 deep
+in one program or procedure under the interpreter, and 256 in a
+compiled function ([appendix A](A-limits.md)).  Each closing word may carry text after it, which is ignored, as
 dBASE III ignores it: `ENDIF last record` closes an `IF`.
 
 ## Conditions {#conditions}

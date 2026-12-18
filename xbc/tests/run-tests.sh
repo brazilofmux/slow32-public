@@ -76,6 +76,7 @@ run_one textalt || fail=1
 
 run_one onerror || fail=1
 run_one sets || fail=1
+run_one limits || fail=1
 
 # What Clipper's compiler refuses, refused at compile time with its
 # number: text an expression leaves (C2001), a word that is no command

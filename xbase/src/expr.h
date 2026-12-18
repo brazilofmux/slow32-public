@@ -65,7 +65,7 @@ typedef struct {
     char err_msg[128]; /* persistent buffer for formatted errors */
 } expr_ctx_t;
 
-#define MAX_FUNC_ARGS 32
+#define MAX_FUNC_ARGS 128   /* Clipper 5.2's DO ... WITH; dBASE III's are as many as its 254-character line holds */
 
 /* Evaluate expression, advance *pp past consumed input. Returns 0 on success. */
 int expr_eval(expr_ctx_t *ctx, const char **pp, value_t *result);

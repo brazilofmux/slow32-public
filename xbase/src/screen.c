@@ -9,6 +9,7 @@
 #include "keys.h"
 #include "command.h"
 #include "program.h"
+#include "gc.h"
 #include "util.h"
 #include "memvar.h"
 #include "expr.h"
@@ -29,6 +30,39 @@ static int input_ended;   /* the terminal's input has ended: screen_input_ended(
 #endif
 
 static screen_state_t scr;
+
+/* Room for one more GET or PROMPT: the table doubles as it fills, as many
+ * as memory holds (dBASE III takes 128 GETs, Clipper 4,096 prompts) */
+/* Key handler state (SET KEY / ON KEY): as many keys as memory holds
+ * (Clipper takes 32) */
+typedef struct {
+    int keycode;
+    char procedure[64];
+    value_t block;      /* SETKEY()'s handler, when the entry is one */
+} key_handler_t;
+static key_handler_t *key_handlers;
+static int key_handler_count, key_handlers_cap;
+
+static void screen_gc_scan(void) {   /* a GET's Get object and range, a key's block, are values */
+    gc_scan(scr.gets, (size_t)scr.ngets * sizeof(get_entry_t));
+    gc_scan(key_handlers, (size_t)key_handler_count * sizeof(key_handler_t));
+}
+
+static int screen_room(void **tab, int *cap, int n, size_t size) {
+    if (n < *cap) return 1;
+    gc_add_scanner(screen_gc_scan);
+    {
+        int ncap = *cap ? *cap * 2 : 32;
+        void *t = realloc(*tab, (size_t)ncap * size);
+        if (!t) {
+            prog_error(ERR_OUT_OF_MEMORY, "Insufficient memory");
+            return 0;
+        }
+        *tab = t;
+        *cap = ncap;
+    }
+    return 1;
+}
 static int print_row, print_col;   /* printer position tracking */
 static int last_key;               /* last key from INKEY/READ/WAIT */
 static int read_exit_key;          /* how user exited last READ */
@@ -37,14 +71,6 @@ static int read_updated;           /* a GET changed in the last READ */
 static int active_get = -1;        /* its index while a READ runs */
 static char color_spec[64] = "W/N,N/W,N,N,N/W";
 
-/* Key handler state (SET KEY / ON KEY) */
-#define MAX_KEY_HANDLERS 32
-static struct {
-    int keycode;
-    char procedure[64];
-    value_t block;      /* SETKEY()'s handler, when the entry is one */
-} key_handlers[MAX_KEY_HANDLERS];
-static int key_handler_count;
 static int in_key_handler;  /* re-entrancy guard */
 
 /* The display mode: 25 by 80 until SETMODE() asks for another */
@@ -794,10 +820,7 @@ void screen_get(int row, int col, const char *varname, const char *picture,
     const set_options_t *so = cmd_get_set_opts();
     char delim[3] = "";
 
-    if (scr.ngets >= MAX_GETS) {
-        prog_error(ERR_SYNTAX, "Too many GETs");
-        return;
-    }
+    if (!screen_room((void **)&scr.gets, &scr.gets_cap, scr.ngets, sizeof(get_entry_t))) return;
     /* SET DELIMITERS ON: the first delimiter where the GET was to stand,
      * the field a column right of it, the second after the field (TO's
      * one character both, DEFAULT colons) -- dBASE III's and Clipper's */
@@ -1099,10 +1122,7 @@ static void get_show_initial(const get_entry_t *g) {
 void screen_get_object(int row, int col, const char *name, const char *picture,
                        const value_t *initial, const value_t *obj) {
     get_entry_t *g;
-    if (scr.ngets >= MAX_GETS) {
-        prog_error(ERR_SYNTAX, "Too many GETs");
-        return;
-    }
+    if (!screen_room((void **)&scr.gets, &scr.gets_cap, scr.ngets, sizeof(get_entry_t))) return;
     g = &scr.gets[scr.ngets];
     memset(g, 0, sizeof(*g));
     g->row = row;
@@ -1128,10 +1148,7 @@ void screen_get_expr(int row, int col, const char *target, const char *picture,
     get_entry_t *g;
     value_t v;
     expr_ctx_t *ctx = cmd_get_expr_ctx();
-    if (scr.ngets >= MAX_GETS) {
-        prog_error(ERR_SYNTAX, "Too many GETs");
-        return;
-    }
+    if (!screen_room((void **)&scr.gets, &scr.gets_cap, scr.ngets, sizeof(get_entry_t))) return;
     g = &scr.gets[scr.ngets];
     memset(g, 0, sizeof(*g));
     g->row = row;
@@ -2088,10 +2105,7 @@ void screen_clear_gets(void) {
 
 /* ---- @PROMPT ---- */
 void screen_prompt(int row, int col, const char *text, const char *message) {
-    if (scr.nprompts >= MAX_PROMPTS) {
-        printf("Too many PROMPTs.\n");
-        return;
-    }
+    if (!screen_room((void **)&scr.prompts, &scr.prompts_cap, scr.nprompts, sizeof(prompt_entry_t))) return;
 
     scr.prompts[scr.nprompts].row = row;
     scr.prompts[scr.nprompts].col = col;
@@ -2883,7 +2897,7 @@ static int typeahead_next(void);
  * wait state, cleared by CLEAR TYPEAHEAD and by KEYBOARD itself.  Each
  * byte of the string is one key, 0..255 as Clipper (and Harbour) have it:
  * CHR(252) comes back as 252, not F5. */
-#define TYPEAHEAD_MAX 256
+#define TYPEAHEAD_MAX 4096   /* SET TYPEAHEAD's largest, Clipper's; a smaller setting does not shorten it */
 static int typeahead[TYPEAHEAD_MAX];
 static int typeahead_head, typeahead_len;
 
@@ -3169,7 +3183,7 @@ void screen_set_key_handler(int keycode, const char *procname) {
             return;
         }
     }
-    if (key_handler_count < MAX_KEY_HANDLERS) {
+    if (screen_room((void **)&key_handlers, &key_handlers_cap, key_handler_count, sizeof(key_handler_t))) {
         key_handlers[key_handler_count].keycode = keycode;
         str_copy(key_handlers[key_handler_count].procedure, procname,
                  sizeof(key_handlers[key_handler_count].procedure));
@@ -3188,7 +3202,7 @@ value_t screen_set_key_block(int keycode, const value_t *block) {
         }
     }
     screen_set_key_handler(keycode, NULL);   /* out, then in again with the block */
-    if (block && key_handler_count < MAX_KEY_HANDLERS) {
+    if (block && screen_room((void **)&key_handlers, &key_handlers_cap, key_handler_count, sizeof(key_handler_t))) {
         key_handlers[key_handler_count].keycode = keycode;
         key_handlers[key_handler_count].procedure[0] = '\0';
         key_handlers[key_handler_count].block = *block;
@@ -3209,11 +3223,11 @@ int screen_check_key_handler(int keycode) {
             in_key_handler = 1;
             if (key_handlers[i].block.type == VAL_BLOCK) {   /* SETKEY(): (procname, line, readvar) */
                 expr_ctx_t *ctx = cmd_get_expr_ctx();
-                value_t a[3], r;
+                value_t a[3], r, blk = key_handlers[i].block;   /* the table may move while it runs */
                 func_call(ctx, "PROCNAME", NULL, 0, &a[0]);
                 func_call(ctx, "PROCLINE", NULL, 0, &a[1]);
                 a[2] = val_str(read_var);
-                if (ast_eval_block(ctx, &key_handlers[i].block, a, 3, &r) != 0 && ctx->error)
+                if (ast_eval_block(ctx, &blk, a, 3, &r) != 0 && ctx->error)
                     prog_error(expr_error_code(ctx->error), ctx->error);
             } else {   /* SET KEY ... TO procedure: the same three, as Clipper passes them */
                 expr_ctx_t *ctx = cmd_get_expr_ctx();

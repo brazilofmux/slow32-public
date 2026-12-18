@@ -465,7 +465,8 @@ sharing modes of a network) are passed over.  `FERROR()` is DOS's
 number: 2, file not found; 3, path not found; 4, too many open files;
 5, access denied (a write to a file opened to read, a rename to a name
 taken); 6, invalid handle.  `FRENAME()` to a name taken is error 5 and
-does nothing.  At most 16 files are open at once.
+does nothing.  Some 125 files may be open at once, as many as the
+machine gives a program, the tables and indexes among them.
 
 ```{.xbase .run}
 LOCAL h, buf

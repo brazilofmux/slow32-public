@@ -293,14 +293,16 @@ static int fn_dbreindex(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resu
 static int fn_dbrelation(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     work_area_t *wa = area_get_current();
     (void)ctx;
-    *result = val_str(wa && arg_num(args, nargs, 0, 1) == 1 ? wa->relation_expr : "");
+    int n = arg_num(args, nargs, 0, 1);
+    *result = val_str(wa && n >= 1 && n <= wa->nrel ? wa->rel[n - 1].expr : "");
     return 0;
 }
 
 static int fn_dbrselect(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     work_area_t *wa = area_get_current();
     (void)ctx;
-    *result = vnum(wa && (wa->relation_expr[0] || wa->relation_block) && arg_num(args, nargs, 0, 1) == 1 ? wa->relation_target + 1 : 0);
+    int n = arg_num(args, nargs, 0, 1);
+    *result = vnum(wa && n >= 1 && n <= wa->nrel ? wa->rel[n - 1].target + 1 : 0);
     return 0;
 }
 
@@ -371,7 +373,7 @@ static int fn_dbsetfilter(expr_ctx_t *ctx, value_t *args, int nargs, value_t *re
 
 static int fn_dbsetindex(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     work_area_t *wa = area_get_current();
-    char list[600] = "";
+    char list[MAX_INDEXES * 66 + 1] = "";
     int i;
     if (nargs < 1 || args[0].type != VAL_CHAR) {
         ctx->error = "DBSETINDEX requires an index file name";

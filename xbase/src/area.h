@@ -8,6 +8,15 @@ struct ast_node;
 
 #define MAX_AREAS 250   /* the Clipper guide's; dBASE III has 10 (area_limit) */
 
+/* A relation into a child area: its key, as text and/or as DBSETRELATION's
+ * block (the text then only what DBRELATION() reports), and the child */
+#define MAX_RELATIONS 8   /* Clipper's children of one area; dBASE III's is 1 */
+typedef struct {
+    char expr[256];
+    struct block_s *block;
+    int target;
+} area_relation_t;
+
 typedef struct {
     dbf_t db;
     char alias[DBF_MAX_FIELD_NAME];
@@ -24,9 +33,8 @@ typedef struct {
     index_t indexes[MAX_INDEXES];
     int num_indexes;
     int order;
-    char relation_expr[256];
-    struct block_s *relation_block; /* DBSETRELAT's block, likewise */
-    int relation_target;
+    area_relation_t rel[MAX_RELATIONS];   /* SET RELATION's children, in order */
+    int nrel;
     int eof_flag, bof_flag, found;  /* EOF(), BOF(), FOUND() while another
                                        area is current (the expression
                                        context holds the current one's) */

@@ -24,6 +24,10 @@
 #include "area.h"
 #include "index.h"
 
+/* The longest string SPACE(), REPLICATE() and PADR() make: what the heap
+ * could hold (a larger request is "Out of memory", not a string cut short) */
+#define STRING_ROOM (1 << 28)
+
 extern double floor(double x);
 extern double fmod(double x, double y);
 
@@ -31,7 +35,7 @@ extern double fmod(double x, double y);
  * A handle is a number from 5, as DOS's are (0 to 4 being its standard
  * files), each with the access FOPEN() gave it; FERROR() is the DOS error
  * of the last of these functions, 0 when it did what it was asked. */
-#define MAX_LL_FILES 16
+#define MAX_LL_FILES 250
 #define LL_FIRST 5
 static struct ll_file {
     FILE *fp;
@@ -488,7 +492,7 @@ static int fn_space(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
     if (n < 0 && val_dbase_widths()) { prog_exec_error("SPACE() : Negative."); n = 0; }
     if (n < 0) n = 0;
     if (n > 65535 && val_dbase_widths()) { prog_exec_error("SPACE() : Too large."); n = 254; }
-    if (n > 65535) n = 65535;
+    if (n > STRING_ROOM) { ctx->error = "Out of memory"; return -1; }   /* compiled: as long as memory goes */
     buf = malloc((size_t)n + 1);
     if (!buf) { ctx->error = "Out of memory"; return -1; }
     memset(buf, ' ', (size_t)n);
@@ -504,12 +508,12 @@ static int fn_replicate(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resu
         ctx->error = "REPLICATE requires (string, count)";
         return -1;
     }
-    n = (int)args[1].num;
+    n = args[1].num > STRING_ROOM ? STRING_ROOM + 1 : (int)args[1].num;
     if (n < 0) n = 0;
     slen = val_len(&args[0]);
-    total = n * slen;
+    total = (double)n * slen > STRING_ROOM ? STRING_ROOM + 1 : n * slen;
     if (total > 65535 && val_dbase_widths()) { prog_exec_error("REPLICATE(): String too large."); n = total = 0; }
-    if (total > 65535) { total = 65535; n = slen ? total / slen : 0; total = n * slen; }
+    if (total > STRING_ROOM) { ctx->error = "Out of memory"; return -1; }   /* compiled: as long as memory goes */
     buf = malloc((size_t)total + 1);
     if (!buf) { ctx->error = "Out of memory"; return -1; }
     for (i = 0; i < n; i++) memcpy(buf + (size_t)i * slen, val_text(&args[0]), (size_t)slen);
@@ -531,9 +535,9 @@ static int str_pad(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result, i
         ctx->error = who;
         return -1;
     }
-    width = (int)args[1].num;
+    width = args[1].num > STRING_ROOM ? STRING_ROOM + 1 : (int)args[1].num;
     if (width < 0) width = 0;
-    if (width > 65535) width = 65535;
+    if (width > STRING_ROOM) { ctx->error = "Out of memory"; return -1; }
     if (nargs >= 3 && args[2].type == VAL_CHAR && val_len(&args[2]) > 0) {
         unsigned c;
         pad = val_text(&args[2]);
@@ -2574,6 +2578,11 @@ static int fn_array(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
     array_t *a;
     if (nargs < 1 || args[0].type != VAL_NUM || args[0].num < 0) {
         ctx->error = "ARRAY requires (dimension [, dimension])";
+        return -1;
+    }
+    if (args[0].num > ARRAY_ROOM || num_arg(args, nargs, 1, 0) < 0 || num_arg(args, nargs, 1, 0) > ARRAY_ROOM ||
+        args[0].num * (num_arg(args, nargs, 1, 0) > 0 ? num_arg(args, nargs, 1, 0) : 1) > ARRAY_ROOM) {
+        ctx->error = "Bound error: array dimension";
         return -1;
     }
     a = array_new_dims((int)args[0].num, num_arg(args, nargs, 1, 0));

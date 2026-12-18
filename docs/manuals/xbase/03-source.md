@@ -80,8 +80,9 @@ The first part and the second
 The interpreter holds a statement of 255 characters at most,
 continuations included (dBASE III, 254); past that the statement is
 cut, and what is left is read as a statement of its own, as dBASE III
-reads it.  A compiled program has no
-such limit.
+reads it.  A compiled program's statement may run to 2,047
+characters, continuations joined; the compiler refuses a longer one,
+with its line.
 
 A compiled program takes a semicolon inside a line as the end of one
 statement and the start of another, as Clipper does: `x = 1; y = 2` is

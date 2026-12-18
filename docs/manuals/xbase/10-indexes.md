@@ -188,8 +188,11 @@ use:
 
 ## Opening and keeping indexes {#opening}
 
-`USE table INDEX a, b, ...` opens a table with up to seven indexes,
-and `SET INDEX TO a, b, ...` opens them for the table in use (`SET
+`USE table INDEX a, b, ...` opens a table with up to seven indexes
+under the interpreter, as dBASE III does, and fifteen compiled, as
+Clipper does; one more is dBASE III's error 28, "Too many indices.", or
+Clipper's DBFNTX/1027, "Limit exceeded", with the ones before it
+open.  And `SET INDEX TO a, b, ...` opens them for the table in use (`SET
 INDEX TO` alone, or `CLOSE INDEXES`, closes them).  The first is the
 controlling index, the order the walks take; `SET ORDER TO n` makes
 the `n`th the controlling one, and `SET ORDER TO 0` (or `TO` alone)

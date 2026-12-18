@@ -30,6 +30,10 @@ void gc_pin(void *p);                                /* not collected while pinn
 void gc_unpin(void *p);                              /* one pin fewer (the tree freed) */
 void gc_push_roots(void *values, int n);             /* n value_t in a heap buffer a C frame holds */
 void gc_pop_roots(void);
+/* The roots pushed now, and back to that many: a compiled BREAK's longjmp
+ * passes the frames that would have popped theirs */
+int gc_roots_level(void);
+void gc_roots_unwind(int level);
 /* Heap memory the collector would not see, which a module holds values
  * in: its scanner, called at every collection, hands it to gc_scan, which
  * takes it word by word as it takes the stack */

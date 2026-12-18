@@ -213,7 +213,7 @@ FoxPro's) writes dates with `c` between their numbers.
 |---------|--------|--------------|
 | `SET MARGIN TO n` | 0 | The printer's left margin, 0 to 254 ([chapter 14](14-reports.md)) |
 | `SET MEMOWIDTH TO n` | 50 | The width `LIST` and `?` show a memo field in; 8 at least |
-| `SET TYPEAHEAD TO n` | 50 | The keys that may be typed ahead, 0 to 32,000; the buffer holds 256 here, whatever this says |
+| `SET TYPEAHEAD TO n` | 50 | The keys that may be typed ahead, 0 to 32,000; the buffer holds 4,096 here, whatever this says |
 | `SET MESSAGE TO "text"` | none | The line `@ ... PROMPT` and `MENU TO` show their messages under ([chapter 13](13-screen.md)) |
 | `SET MESSAGE TO row` | none | The row `@ ... PROMPT`'s messages are shown on (Clipper's) |
 | `SET DEVICE TO SCREEN \| PRINT` | `SCREEN` | Where `@ ... SAY` writes ([chapter 14](14-reports.md)) |
@@ -371,6 +371,7 @@ error 10.
 
 ```
 SET RELATION TO expression INTO alias
+SET RELATION TO [TO] expression INTO alias, ... [ADDITIVE]
 SET RELATION TO
 ```
 
@@ -387,6 +388,19 @@ with it: `SKIP` and `GO`, and also `LIST`, `REPLACE`, `COUNT`, `SUM`,
 `SET RELATION TO` alone ends the link.  An expression that is not a
 number, into a table with no index open, is error 26, "Database is not
 indexed.", in the interpreter, as in dBASE III.
+
+The other table may have a relation of its own, and moving this one
+moves the whole chain: each table in it goes to its record before the
+next is looked up.  Under the interpreter a work area has one relation,
+as in dBASE III, and a second in the same command is dBASE III's error
+10, "Syntax error.", with nothing changed.  A compiled program has
+Clipper's second form: up to eight relations from one area, in a list
+(`TO` before each after the first is allowed), `INTO` naming the area
+by an expression in parentheses if it likes, and `ADDITIVE` keeping
+those already set rather than replacing them; a ninth is DBFNTX/1027,
+"Limit exceeded".  `DBSETRELATION()` adds one in the same way, and
+`DBRELATION(n)` and `DBRSELECT(n)` give the `n`th one's expression and
+its area.
 
 ```{.xbase .run .interp}
 DO mkstaff

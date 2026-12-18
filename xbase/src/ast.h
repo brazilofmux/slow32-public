@@ -128,7 +128,17 @@ int ast_store_send(expr_ctx_t *ctx, const value_t *base, const char *name, const
  * (compiled code).  Parameters are bound as PRIVATEs are: saved, set,
  * restored.  Blocks are not freed (as arrays). */
 #define MAX_BLOCK_PARAMS 16
-#define MAX_BLOCK_CAPTURES 16
+#define MAX_BLOCK_CAPTURES 128   /* the variables one block names; more is refused, not dropped */
+/* One of them, as it was when the block was made (block_t.cap) */
+typedef struct {
+    char name[MEMVAR_NAMELEN];
+    /* A LOCAL of the call that made it is shared instead: val holds the
+     * cell (a one-element array) every block of that call holds for the
+     * name, used once the call has returned -- block_t.serial says which
+     * call (memvar_frame_serial) */
+    unsigned char shared;
+    value_t val;
+} block_cap_t;
 typedef struct block_s {
     int nparams;
     char params[MAX_BLOCK_PARAMS][MEMVAR_NAMELEN];
@@ -137,22 +147,18 @@ typedef struct block_s {
      * only when one is gone at EVAL (its function returned -- Clipper's
      * detached local), and kept up to date with what the block does */
     int ncap;
-    char cap_names[MAX_BLOCK_CAPTURES][MEMVAR_NAMELEN];
-    value_t cap_vals[MAX_BLOCK_CAPTURES];
-    /* A LOCAL of the call that made it is shared instead: cap_vals holds
-     * the cell (a one-element array) every block of that call holds for
-     * the name, used once the call has returned -- serial says which call
-     * (memvar_frame_serial) */
-    unsigned char cap_shared[MAX_BLOCK_CAPTURES];
     unsigned serial;
     int macro;      /* made by a macro, &("{|| ...}"): no LOCAL in sight when evaluated either */
     struct ast_node *body;                          /* AST_BLOCK, or NULL */
     int (*fn)(expr_ctx_t *ctx, value_t *result);    /* compiled, or NULL */
+    block_cap_t cap[];                              /* ncap of them */
 } block_t;
 
 int ast_make_block(expr_ctx_t *ctx, int (*fn)(expr_ctx_t *, value_t *), int nparams,
                    const char *const *params, int nfree, const char *const *free_names,
                    value_t *result);
+/* The names a block uses besides its parameters, MAX_BLOCK_CAPTURES at most
+ * in out; the count, which is more than that when there are more */
 int ast_block_free_names(const ast_node_t *blk, char (*out)[MEMVAR_NAMELEN]);
 /* EVAL(block, args...) */
 int ast_eval_block(expr_ctx_t *ctx, const value_t *block, value_t *args, int nargs, value_t *result);

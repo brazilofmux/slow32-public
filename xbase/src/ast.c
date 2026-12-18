@@ -1409,13 +1409,14 @@ static void free_names(const ast_node_t *n, const ast_node_t *blk, char (*out)[M
     case AST_BLOCK:        for (i = 0; i < n->block.n; i++) free_names(n->block.exprs[i], blk, out, count); break;
     default: break;
     }
-    if (name && *count < MAX_BLOCK_CAPTURES) {
+    if (name) {
         char u[MEMVAR_NAMELEN];
         str_copy(u, name, sizeof(u));
         str_upper(u);
         for (i = 0; i < blk->block.nparams; i++) if (strcmp(blk->block.params[i], u) == 0) return;
-        for (i = 0; i < *count; i++) if (strcmp(out[i], u) == 0) return;
-        str_copy(out[(*count)++], u, MEMVAR_NAMELEN);
+        for (i = 0; i < *count && i < MAX_BLOCK_CAPTURES; i++) if (strcmp(out[i], u) == 0) return;
+        if (*count < MAX_BLOCK_CAPTURES) str_copy(out[*count], u, MEMVAR_NAMELEN);
+        (*count)++;   /* past the table: counted, for the caller's refusal */
     }
 }
 
@@ -1429,23 +1430,25 @@ int ast_block_free_names(const ast_node_t *blk, char (*out)[MEMVAR_NAMELEN]) {
 static int make_block(expr_ctx_t *ctx, ast_node_t *body, int (*fn)(expr_ctx_t *, value_t *),
                       int nparams, const char *const *params, int nfree,
                       const char *const *names, value_t *result) {
-    block_t *b = calloc(1, sizeof(block_t));
+    block_t *b;
     int i;
+    if (nfree > MAX_BLOCK_CAPTURES) { ctx->error = "Too many variables in a code block"; return -1; }
+    b = calloc(1, sizeof(block_t) + (size_t)nfree * sizeof(block_cap_t));
     if (!b) { ctx->error = "Out of memory"; return -1; }
-    gc_register(b, GC_BLOCK, sizeof(block_t));
+    gc_register(b, GC_BLOCK, sizeof(block_t) + (size_t)nfree * sizeof(block_cap_t));
     b->nparams = nparams > MAX_BLOCK_PARAMS ? MAX_BLOCK_PARAMS : nparams;
     for (i = 0; i < b->nparams; i++) str_copy(b->params[i], params[i], MEMVAR_NAMELEN);
-    for (i = 0; i < nfree && b->ncap < MAX_BLOCK_CAPTURES; i++) {
-        if (ctx->vars && memvar_find(ctx->vars, names[i], &b->cap_vals[b->ncap]) == 0) {
+    for (i = 0; i < nfree; i++) {
+        if (ctx->vars && memvar_find(ctx->vars, names[i], &b->cap[b->ncap].val) == 0) {
             if (memvar_local_here(ctx->vars, names[i])) {
                 /* a LOCAL: the cell this call's blocks share for it */
-                array_t *cell = memvar_capture_cell(ctx->vars, names[i], &b->cap_vals[b->ncap]);
+                array_t *cell = memvar_capture_cell(ctx->vars, names[i], &b->cap[b->ncap].val);
                 if (cell) {
-                    b->cap_vals[b->ncap] = val_array(cell);
-                    b->cap_shared[b->ncap] = 1;
+                    b->cap[b->ncap].val = val_array(cell);
+                    b->cap[b->ncap].shared = 1;
                 }
             }
-            str_copy(b->cap_names[b->ncap++], names[i], MEMVAR_NAMELEN);
+            str_copy(b->cap[b->ncap++].name, names[i], MEMVAR_NAMELEN);
         }
     }
     b->depth = ctx->vars ? ctx->vars->current_depth : 0;
@@ -1497,13 +1500,24 @@ static int ast_eval_block_in(expr_ctx_t *ctx, const value_t *bv, value_t *args, 
     memvar_store_t *store = ctx->vars;
     value_t saved[MAX_BLOCK_PARAMS];
     int had[MAX_BLOCK_PARAMS];
-    int bound[MAX_BLOCK_CAPTURES];
-    value_t shadowed[MAX_BLOCK_CAPTURES];   /* a newer call's LOCAL of the name, set aside */
-    int shadow[MAX_BLOCK_CAPTURES];
+    /* each captured variable's state for the evaluation: on the stack for
+     * the usual few, from the heap past them (shadowed: a newer call's
+     * LOCAL of the name, set aside, a root while the block runs) */
+    value_t few_shadowed[16], *shadowed = few_shadowed;
+    int few_flags[32], *bound = few_flags, *shadow = few_flags + 16;
+    void *heap = NULL;
     int depth, i, rc = 0, alive;
 
     if (bv->type != VAL_BLOCK || !bv->block) { ctx->error = "EVAL requires a code block"; return -1; }
     b = bv->block;
+    if (b->ncap > 16) {
+        heap = calloc((size_t)b->ncap, sizeof(value_t) + 2 * sizeof(int));
+        if (!heap) { ctx->error = "Out of memory"; return -1; }
+        shadowed = heap;
+        bound = (int *)(shadowed + b->ncap);
+        shadow = bound + b->ncap;
+        gc_push_roots(shadowed, b->ncap);
+    }
     if (b->macro) memvar_locals_hidden++;
     depth = store->current_depth;
     store->current_depth = b->depth;   /* the maker's LOCALs, not the caller's */
@@ -1511,21 +1525,21 @@ static int ast_eval_block_in(expr_ctx_t *ctx, const value_t *bv, value_t *args, 
     for (i = 0; i < b->ncap; i++) {    /* a variable gone with its function */
         value_t probe;
         shadow[i] = 0;
-        if (b->cap_shared[i]) {
+        if (b->cap[i].shared) {
             /* the shared cell, once the call is gone: as a LOCAL here for
              * the evaluation, a newer call's LOCAL of the name set aside */
-            bound[i] = !alive && b->cap_vals[i].type == VAL_ARRAY && b->cap_vals[i].array;
+            bound[i] = !alive && b->cap[i].val.type == VAL_ARRAY && b->cap[i].val.array;
             if (bound[i]) {
-                if (memvar_local_here(store, b->cap_names[i])) {
+                if (memvar_local_here(store, b->cap[i].name)) {
                     shadow[i] = 1;
-                    memvar_find(store, b->cap_names[i], &shadowed[i]);
+                    memvar_find(store, b->cap[i].name, &shadowed[i]);
                 }
-                memvar_set_local(store, b->cap_names[i], &b->cap_vals[i].array->el[0]);
+                memvar_set_local(store, b->cap[i].name, &b->cap[i].val.array->el[0]);
             }
             continue;
         }
-        bound[i] = memvar_find(store, b->cap_names[i], &probe) != 0;
-        if (bound[i]) memvar_set(store, b->cap_names[i], &b->cap_vals[i]);
+        bound[i] = memvar_find(store, b->cap[i].name, &probe) != 0;
+        if (bound[i]) memvar_set(store, b->cap[i].name, &b->cap[i].val);
     }
     for (i = 0; i < b->nparams; i++) {
         value_t v = i < nargs ? (ast_store_raw ? args[i] : val_as_variable(&args[i])) : val_nil();   /* a GET's set-block: the value as the GET read it */
@@ -1548,19 +1562,40 @@ static int ast_eval_block_in(expr_ctx_t *ctx, const value_t *bv, value_t *args, 
     }
     for (i = 0; i < b->ncap; i++) {
         if (!bound[i]) continue;
-        if (b->cap_shared[i]) {   /* back into the cell the other blocks share */
-            memvar_find(store, b->cap_names[i], &b->cap_vals[i].array->el[0]);
-            if (shadow[i]) memvar_set_local(store, b->cap_names[i], &shadowed[i]);
-            else memvar_release(store, b->cap_names[i]);
+        if (b->cap[i].shared) {   /* back into the cell the other blocks share */
+            memvar_find(store, b->cap[i].name, &b->cap[i].val.array->el[0]);
+            if (shadow[i]) memvar_set_local(store, b->cap[i].name, &shadowed[i]);
+            else memvar_release(store, b->cap[i].name);
             continue;
         }
         /* keep what the block made of it */
-        memvar_find(store, b->cap_names[i], &b->cap_vals[i]);
-        memvar_release(store, b->cap_names[i]);
+        memvar_find(store, b->cap[i].name, &b->cap[i].val);
+        memvar_release(store, b->cap[i].name);
     }
     store->current_depth = depth;
     if (b->macro) memvar_locals_hidden--;
+    if (heap) {
+        gc_pop_roots();
+        free(heap);
+    }
     return rc;
+}
+
+/* {|params| ...}: a block made of the tree.  Its own frame: its tables are
+ * not in ast_eval's, which every level of an expression's recursion pays */
+__attribute__((noinline))
+static int eval_block_literal(const ast_node_t *node, expr_ctx_t *ctx, value_t *result) {
+    const char *names[MAX_BLOCK_PARAMS];
+    char frees[MAX_BLOCK_CAPTURES][MEMVAR_NAMELEN];
+    const char *fp[MAX_BLOCK_CAPTURES];
+    int i, nf;
+    ast_node_t *copy;
+    nf = ast_block_free_names(node, frees);
+    if (nf > MAX_BLOCK_CAPTURES) { ctx->error = "Too many variables in a code block"; return -1; }
+    if (!(copy = ast_clone(node))) { ctx->error = "Out of memory"; return -1; }
+    for (i = 0; i < node->block.nparams; i++) names[i] = node->block.params[i];
+    for (i = 0; i < nf; i++) fp[i] = frees[i];
+    return make_block(ctx, copy, NULL, node->block.nparams, names, nf, fp, result);
 }
 
 int ast_make_array(expr_ctx_t *ctx, const value_t *vals, int n, value_t *result) {
@@ -1820,18 +1855,8 @@ int ast_eval(ast_node_t *node, expr_ctx_t *ctx, value_t *result) {
         return rc;
     }
 
-    case AST_BLOCK: {
-        const char *names[MAX_BLOCK_PARAMS];
-        char frees[MAX_BLOCK_CAPTURES][MEMVAR_NAMELEN];
-        const char *fp[MAX_BLOCK_CAPTURES];
-        int i, nf;
-        ast_node_t *copy = ast_clone(node);
-        if (!copy) { ctx->error = "Out of memory"; return -1; }
-        for (i = 0; i < node->block.nparams; i++) names[i] = node->block.params[i];
-        nf = ast_block_free_names(node, frees);
-        for (i = 0; i < nf; i++) fp[i] = frees[i];
-        return make_block(ctx, copy, NULL, node->block.nparams, names, nf, fp, result);
-    }
+    case AST_BLOCK:
+        return eval_block_literal(node, ctx, result);
 
     case AST_INDEX: {
         value_t base, idx;

@@ -6,9 +6,7 @@
 
 struct ast_node;
 
-#define MAX_GETS 64
 #define KEY_NONE (-9999)   /* read_dbase_key(): no key (F2 is -1) */
-#define MAX_PROMPTS 20
 
 typedef struct {
     int row, col;
@@ -36,10 +34,10 @@ typedef struct {
 } prompt_entry_t;
 
 typedef struct {
-    get_entry_t gets[MAX_GETS];
-    int ngets;
-    prompt_entry_t prompts[MAX_PROMPTS];
-    int nprompts;
+    get_entry_t *gets;          /* grown as GETs come (screen_room) */
+    int ngets, gets_cap;
+    prompt_entry_t *prompts;
+    int nprompts, prompts_cap;
     int term_available;
     int fg_color, bg_color;
     int last_row, last_col;  /* cursor position tracking */

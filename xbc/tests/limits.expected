@@ -1,0 +1,26 @@
+
+list one   dos   ein   k2          3
+replaced two   .T.
+additive two   uno   zwei 
+dbsetrelation one   k
+        37         74
+block        210
+error Too many variables in a code block 
+refused
+none          0
+error Bound error array dimension
+strings      80000      70000      70000
+args         39
+with          0         39
+nested        100
+indexes LMI14.NDX
+kept b         
+error Limit exceeded 
+variables        300
+typeahead        300
+files        100
+list         20
+terms        500
+inits         70
+sorted       2500       2500
+keys          3

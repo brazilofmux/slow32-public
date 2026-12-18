@@ -25,9 +25,8 @@
 #include "ast.h"   /* xbase's own parser: expressions are parsed here, at compile time */
 
 #define MAX_LINE  2048   /* a statement with its continuations joined (RL's PRIVATE runs to 700 characters) */
-#define MAX_NEST  32
+#define MAX_NEST  256
 #define MAX_LINES 4000   /* the first allocation; the table grows */
-#define MAX_FUNCS 512
 #define MAX_FILES 64
 #define MAX_PARAMS MAX_FUNC_ARGS   /* a routine's parameters: what a call can pass */
 #define MAX_NAME  32
@@ -78,8 +77,8 @@ static int g_ninlined;
  * bare DO can be lowered to a direct registry call (clip_do) instead of the
  * on-disk program loader that clip_cmd would use. Distinct from g_inlined,
  * which tracks SET PROCEDURE *files*, not the procedures they contain. */
-static char g_compiled_fn[MAX_FUNCS][MAX_NAME];
-static int g_ncompiled_fn;
+static char (*g_compiled_fn)[MAX_NAME];   /* grown as functions come */
+static int g_ncompiled_fn, g_compiled_fn_cap;
 
 static int icmp_n(const char *a, const char *b, int n) {
     int i;
@@ -398,6 +397,12 @@ static void gen_target_store(sb_t *b, ast_node_t *t, int r, int c, int val) {
 
 /* Code that leaves node's value in temporary t<n> (returned); `e` becomes
  * nonzero at the first failing operation, and the rest are skipped. */
+static int *xmalloc_ints(int n) {
+    int *p = malloc((size_t)n * sizeof(int));
+    if (!p) { fprintf(stderr, "s32-xbc: out of memory\n"); exit(1); }
+    return p;
+}
+
 static int gen_expr(sb_t *b, int *ntmp, ast_node_t *node) {
     int t = (*ntmp)++;
     int i, a, l, r;
@@ -470,7 +475,7 @@ static int gen_expr(sb_t *b, int *ntmp, ast_node_t *node) {
         }
         a = -1;
         if (node->call.nargs > 0) {
-            int args[MAX_FUNC_ARGS];
+            int *args = xmalloc_ints(node->call.nargs);   /* not on the stack: gen_expr nests as deep as the expression */
             for (i = 0; i < node->call.nargs; i++) {
                 args[i] = gen_expr(b, ntmp, node->call.args[i]);
             }
@@ -481,6 +486,7 @@ static int gen_expr(sb_t *b, int *ntmp, ast_node_t *node) {
                 sb_printf(b, "av[%d] = t%d; ", i, args[i]);
             }
             sb_printf(b, "} ");
+            free(args);
         }
         for (i = 0; i < node->call.nargs && node->call.args[i]->type != AST_REF; i++) {}
         if (i < node->call.nargs) {   /* f(@x, ...): by reference */
@@ -548,28 +554,31 @@ static int gen_expr(sb_t *b, int *ntmp, ast_node_t *node) {
         free(code.buf);
         free(decl.buf);
         {
-            char frees[MAX_BLOCK_CAPTURES][MEMVAR_NAMELEN];
-            int nf = ast_block_free_names(node, frees);
+            char (*frees)[MEMVAR_NAMELEN] = malloc(MAX_BLOCK_CAPTURES * sizeof *frees);
+            int nf;
+            if (!frees) { fprintf(stderr, "s32-xbc: out of memory\n"); exit(1); }
+            nf = ast_block_free_names(node, frees);
             sb_printf(b, "{ static const char *const bp%d[] = {", k);
             for (i2 = 0; i2 < node->block.nparams; i2++) {
                 sb_printf(b, "%s", i2 ? ", " : "");
                 sb_cstr(b, node->block.params[i2]);
             }
             sb_printf(b, "%s0}; static const char *const bf%d[] = {", node->block.nparams ? ", " : "", k);
-            for (i2 = 0; i2 < nf; i2++) {
+            for (i2 = 0; i2 < nf && i2 < MAX_BLOCK_CAPTURES; i2++) {   /* past them: ast_make_block refuses the block */
                 sb_printf(b, "%s", i2 ? ", " : "");
                 sb_cstr(b, frees[i2]);
             }
             sb_printf(b, "%s0}; e = e || ast_make_block(c, clip_blocks[%d], %d, bp%d, %d, bf%d, &t%d); } ",
                       nf ? ", " : "", k, node->block.nparams, k, nf, k, t);
+            free(frees);
         }
         return t;
     }
     case AST_ARRAY_LIT:
         if (node->list.n > 0) {
-            int vals[4096];
+            int *vals = xmalloc_ints(node->list.n);   /* every element (past 4,096 they were garbage) */
             int k;
-            for (k = 0; k < node->list.n && k < 4096; k++) {
+            for (k = 0; k < node->list.n; k++) {
                 vals[k] = gen_expr(b, ntmp, node->list.elems[k]);
             }
             a = (*ntmp)++;
@@ -579,6 +588,7 @@ static int gen_expr(sb_t *b, int *ntmp, ast_node_t *node) {
                 sb_printf(b, "av[%d] = t%d; ", k, vals[k]);
             }
             sb_printf(b, "} e = e || ast_make_array(c, a%d, %d, &t%d); ", a, node->list.n, t);
+            free(vals);
         } else {
             sb_printf(b, "e = e || ast_make_array(c, NULL, 0, &t%d); ", t);
         }
@@ -596,7 +606,7 @@ static int gen_expr(sb_t *b, int *ntmp, ast_node_t *node) {
         l = gen_expr(b, ntmp, node->send.base);
         a = -1;
         if (node->send.nargs > 0) {
-            int args[MAX_FUNC_ARGS];
+            int *args = xmalloc_ints(node->send.nargs);
             for (i = 0; i < node->send.nargs; i++) {
                 args[i] = gen_expr(b, ntmp, node->send.args[i]);
             }
@@ -607,6 +617,7 @@ static int gen_expr(sb_t *b, int *ntmp, ast_node_t *node) {
                 sb_printf(b, "av[%d] = t%d; ", i, args[i]);
             }
             sb_printf(b, "} ");
+            free(args);
         }
         sb_printf(b, "e = e || ast_eval_send(c, &t%d, ", l);
         sb_cstr(b, node->send.name);
@@ -1411,8 +1422,15 @@ static int was_compiled_fn(const char *name) {
 }
 
 static void mark_compiled_fn(const char *name) {
-    if (g_ncompiled_fn >= MAX_FUNCS || was_compiled_fn(name)) {
+    if (was_compiled_fn(name)) {
         return;
+    }
+    if (g_ncompiled_fn >= g_compiled_fn_cap) {
+        int ncap = g_compiled_fn_cap ? g_compiled_fn_cap * 2 : 256;
+        char (*t)[MAX_NAME] = realloc(g_compiled_fn, (size_t)ncap * sizeof *t);
+        if (!t) { fprintf(stderr, "out of memory\n"); exit(1); }
+        g_compiled_fn = t;
+        g_compiled_fn_cap = ncap;
     }
     strncpy(g_compiled_fn[g_ncompiled_fn], name, MAX_NAME - 1);
     g_compiled_fn[g_ncompiled_fn][MAX_NAME - 1] = '\0';
@@ -1804,8 +1822,10 @@ static const char *pp_parse_items(const char *p, pp_item_t **items, int *n, int 
 typedef struct {
     char name[32];
     int matched;
-    int nvals;
-    char vals[16][MAX_LINE];   /* one, or a list's elements */
+    int nvals, len;
+    char vals[MAX_LINE];   /* one, or a list's elements, each ended by its NUL: they
+                            * are pieces of one statement, so they fit (16 at most
+                            * were kept, a megabyte for a rule's binds) */
 } pp_bind_t;
 typedef struct {
     pp_bind_t b[PP_MAX_BIND];
@@ -1819,7 +1839,19 @@ static pp_bind_t *pp_bind(pp_binds_t *bs, const char *name) {
     snprintf(bs->b[bs->n].name, 32, "%s", name);
     bs->b[bs->n].matched = 0;
     bs->b[bs->n].nvals = 0;
+    bs->b[bs->n].len = 0;
     return &bs->b[bs->n++];
+}
+
+/* A value for a marker, after those it has, trailing blanks off */
+static void pp_bind_add(pp_bind_t *b, const char *s, int n) {
+    if (b->len + n + 1 > (int)sizeof(b->vals)) n = (int)sizeof(b->vals) - b->len - 1;
+    if (n < 0) return;
+    memcpy(b->vals + b->len, s, (size_t)n);
+    while (n > 0 && (b->vals[b->len + n - 1] == ' ' || b->vals[b->len + n - 1] == '\t')) n--;
+    b->vals[b->len + n] = '\0';
+    b->len += n + 1;
+    b->nvals++;
 }
 
 /* A keyword of the text against a pattern word: whole, or its first four
@@ -1916,9 +1948,8 @@ static int pp_match_items(const pp_item_t *items, int n, const char **tp, pp_bin
                 for (k = 0; k < nouter && nstops < 32; k++) stops[nstops++] = outer[k];
             }
             if (it->mk == MK_WILD) {
-                snprintf(b->vals[0], MAX_LINE, "%s", t);
-                rtrim(b->vals[0]);
-                b->nvals = 1;
+                b->nvals = b->len = 0;
+                pp_bind_add(b, t, (int)strlen(t));
                 b->matched = 1;
                 t += strlen(t);
                 break;
@@ -1928,22 +1959,18 @@ static int pp_match_items(const pp_item_t *items, int n, const char **tp, pp_bin
                     if (pp_word_at(t, it->words[k], exact, &len)) break;
                 }
                 if (k == it->nwords) return 0;
-                snprintf(b->vals[0], MAX_LINE, "%s", it->words[k]);
-                b->nvals = 1;
+                b->nvals = b->len = 0;
+                pp_bind_add(b, it->words[k], (int)strlen(it->words[k]));
                 b->matched = 1;
                 t += len;
                 break;
             }
             if (it->mk == MK_LIST) {
-                b->nvals = 0;
+                b->nvals = b->len = 0;
                 for (;;) {
                     const char *e = pp_scan_expr(t, t, stops, nstops, exact, 1);
                     if (e == t) return 0;
-                    if (b->nvals < 16) {
-                        snprintf(b->vals[b->nvals], MAX_LINE, "%.*s", (int)(e - t), t);
-                        rtrim(b->vals[b->nvals]);
-                        b->nvals++;
-                    }
+                    pp_bind_add(b, t, (int)(e - t));
                     t = skip_ws(e);
                     if (*t != ',') break;
                     t = skip_ws(t + 1);
@@ -1954,9 +1981,8 @@ static int pp_match_items(const pp_item_t *items, int n, const char **tp, pp_bin
             {   /* regular and extended */
                 const char *e = pp_scan_expr(t, t, stops, nstops, exact, 0);
                 if (e == t) return 0;
-                snprintf(b->vals[0], MAX_LINE, "%.*s", (int)(e - t), t);
-                rtrim(b->vals[0]);
-                b->nvals = 1;
+                b->nvals = b->len = 0;
+                pp_bind_add(b, t, (int)(e - t));
                 b->matched = 1;
                 t = e;
             }
@@ -2027,6 +2053,7 @@ static int pp_group_matched(const pp_item_t *items, int n, const pp_binds_t *bs)
 
 static void pp_emit(const pp_item_t *items, int n, const pp_binds_t *bs, char *out, int size) {
     int i, k, v;
+    const char *sv;
     for (i = 0; i < n; i++) {
         const pp_item_t *it = &items[i];
         const pp_bind_t *b = NULL;
@@ -2039,9 +2066,9 @@ static void pp_emit(const pp_item_t *items, int n, const pp_binds_t *bs, char *o
         for (k = 0; k < bs->n; k++) if (strcasecmp(bs->b[k].name, it->name) == 0) b = &bs->b[k];
         if (it->mk == RK_LOGIFY) { pp_out(out, size, b && b->matched ? ".T." : ".F."); continue; }
         if (!b || !b->matched) continue;
-        for (v = 0; v < b->nvals; v++) {
+        for (v = 0, sv = b->vals; v < b->nvals; v++, sv += strlen(sv) + 1) {
             char piece[MAX_LINE + 8];
-            const char *s = b->vals[v];
+            const char *s = sv;
             size_t len = strlen(s);
             if (v) pp_out(out, size, ", ");
             switch (it->mk) {
@@ -2262,6 +2289,23 @@ static void strip_clipper_comments(char *line, int *in_block) {
     *w = '\0';
 }
 
+/* A line the buffer could not hold: the rest was read as a line of its
+ * own, another program (the interpreter cuts it, as dBASE III does) */
+static int line_too_long(const char *path, int lineno, const char *buf, FILE *in) {
+    size_t n = strlen(buf);
+    if (n < MAX_LINE - 1 || buf[n - 1] == '\n') return 0;
+    {
+        int c = getc(in);
+        if (c == EOF || c == '\n') return 0;   /* the line filled the buffer exactly */
+        if (c == '\r') {
+            if ((c = getc(in)) == '\n' || c == EOF) return 0;
+        }
+        ungetc(c, in);
+    }
+    fprintf(stderr, "%s(%d): statement longer than %d characters\n", path, lineno, MAX_LINE - 1);
+    return 1;
+}
+
 /* Lines as the interpreter's prog_load reads them: trailing blanks off, a
  * line ending in ; joined to the next, numbered by logical line. */
 static int load_prg(const char *path) {
@@ -2288,6 +2332,10 @@ static int load_prg(const char *path) {
     while (prog_fgets(buf, sizeof(buf), in)) {
         const char *p;
         int rc;
+        if (line_too_long(path, lineno + 1, buf, in)) {
+            fclose(in);
+            return -1;
+        }
         rtrim(buf);
         cp_line_to_utf8(buf, (int)sizeof(buf), src_utf8);
         lineno++;
@@ -2298,14 +2346,20 @@ static int load_prg(const char *path) {
                 break;
             }
             lineno++;
+            if (line_too_long(path, lineno, next, in)) {
+                fclose(in);
+                return -1;
+            }
             rtrim(next);
             cp_line_to_utf8(next, (int)sizeof(next), src_utf8);
             if (strlen(buf) + 1 + strlen(skip_ws(next)) < MAX_LINE - 1) {
                 size_t n = strlen(buf);
                 if (n > 0 && buf[n - 1] != ' ' && buf[n - 1] != '\t') strcat(buf, " ");   /* the indentation separates the tokens */
                 strcat(buf, skip_ws(next));
-            } else {
-                fprintf(stderr, "%s(%d): statement longer than %d characters; the rest is dropped\n", path, lineno, MAX_LINE - 1);
+            } else {   /* refused: what was dropped could leave another program */
+                fprintf(stderr, "%s(%d): statement longer than %d characters\n", path, lineno, MAX_LINE - 1);
+                fclose(in);
+                return -1;
             }
         }
         if (in_text) {
@@ -3140,6 +3194,19 @@ static int emit_function(FILE *out, const func_t *fn) {
 /* The INIT PROCEDUREs, each given the command line's words: after the
  * top level's declarations (its STATICs are made as the program loads),
  * before its first statement or the entry procedure */
+/* Room for function n: the table doubles as it fills */
+static int fns_room(func_t **fns, int *cap, int n) {
+    if (n < *cap) return 1;
+    {
+        int ncap = *cap ? *cap * 2 : 256;
+        func_t *t = realloc(*fns, (size_t)ncap * sizeof *t);
+        if (!t) { fprintf(stderr, "out of memory\n"); return 0; }
+        *fns = t;
+        *cap = ncap;
+    }
+    return 1;
+}
+
 static void emit_inits(FILE *out, const func_t *fns, int nfns) {
     int i;
     for (i = 0; i < nfns; i++) {
@@ -3155,7 +3222,8 @@ int main(int argc, char **argv) {
     const char *inputs[MAX_FILES];
     int ninputs = 0;
     FILE *out;
-    static func_t fns[MAX_FUNCS];   /* 512 of them: off the stack */
+    static func_t *fns;   /* grown as functions come (fns_room) */
+    static int fns_cap;
     int nfns = 0;
     emit_t e;
     int top_stmts;
@@ -3240,11 +3308,7 @@ int main(int argc, char **argv) {
         if (!g_lines[i].is_text &&
             (is_kw(g_lines[i].text, "FUNCTION") ||
              is_kw(g_lines[i].text, "PROCEDURE"))) {
-            if (nfns >= MAX_FUNCS) {
-                fprintf(stderr, "%s:%d: too many functions\n",
-                        g_lines[i].src, g_lines[i].lineno);
-                return 1;
-            }
+            if (!fns_room(&fns, &fns_cap, nfns)) return 1;
             if (!parse_func_header(g_lines[i].text, fns[nfns].name, MAX_NAME,
                                    fns[nfns].params, &fns[nfns].nparams)) {
                 fprintf(stderr, "%s:%d: bad FUNCTION/PROCEDURE header\n",
@@ -3275,10 +3339,7 @@ int main(int argc, char **argv) {
         if (was_compiled_fn(g_progs[i].name)) {
             continue;   /* a procedure of that name is found first, as DO finds it */
         }
-        if (nfns >= MAX_FUNCS) {
-            fprintf(stderr, "too many functions\n");
-            return 1;
-        }
+        if (!fns_room(&fns, &fns_cap, nfns)) return 1;
         while (k < g_progs[i].end &&
                (g_lines[k].is_text || (!is_kw(g_lines[k].text, "FUNCTION") &&
                                        !is_kw(g_lines[k].text, "PROCEDURE")))) {

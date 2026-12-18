@@ -24,7 +24,6 @@ static work_area_t *area_make(int idx) {
         work_area_t *wa = calloc(1, sizeof *wa);
         if (!wa) return NULL;
         dbf_init(&wa->db);
-        wa->relation_target = -1;
         areas[nmade++] = wa;
     }
     return areas[idx];
@@ -49,7 +48,6 @@ void area_init_all(void) {
         free(areas[i]->format);
         memset(areas[i], 0, sizeof *areas[i]);
         dbf_init(&areas[i]->db);
-        areas[i]->relation_target = -1;
     }
     area_make(0);
     gc_add_scanner(area_gc_scan);

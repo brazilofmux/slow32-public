@@ -131,6 +131,14 @@ void gc_pop_roots(void) {
     if (nroots > 0) nroots--;
 }
 
+int gc_roots_level(void) {
+    return nroots;
+}
+
+void gc_roots_unwind(int level) {
+    if (level >= 0 && level < nroots) nroots = level;
+}
+
 void gc_set_stack_base(void *p) {
     stack_base = (char *)p;
 }
@@ -181,7 +189,7 @@ static void mark_contents(void) {
         }
         case GC_BLOCK: {
             block_t *b = (block_t *)e->p;
-            for (i = 0; i < b->ncap; i++) mark_value(&b->cap_vals[i]);
+            for (i = 0; i < b->ncap; i++) mark_value(&b->cap[i].val);
             break;
         }
         case GC_OBJECT: {

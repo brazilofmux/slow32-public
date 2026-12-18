@@ -183,12 +183,13 @@ static void clipper_error_class(int code, const char *msg, int *gen, const char 
     }
     if (strncmp(msg, "No exported method: ", 20) == 0) { *gen = 13; *desc = "No exported method"; str_copy(op, msg + 20, opsz); *sub = 1004; return; }
     if (strncmp(msg, "No exported variable: ", 22) == 0) { *gen = 16; *desc = "No exported variable"; str_copy(op, msg + 22, opsz); *sub = 1005; return; }
+    if (strcmp(msg, "Bound error: array dimension") == 0) { *gen = 2; *desc = "Bound error"; str_copy(op, "array dimension", opsz); *sub = 1131; return; }
     if (strstr(msg, "out of bounds") || strstr(msg, "out of range")) { *gen = 2; *desc = "Bound error"; str_copy(op, "array access", opsz); *sub = 1132; return; }
     switch (code) {
     case ERR_FILE_NOT_FOUND: case ERR_CANNOT_OPEN: *gen = 21; *desc = "Open error"; *sub = 1001; break;
     case ERR_CANNOT_CREATE: *gen = 20; *desc = "Create error"; *sub = 1004; break;
     case ERR_FILE_IO: *gen = 23; *desc = "Read error"; break;
-    case ERR_OUT_OF_MEMORY: case ERR_TOO_MANY_VARS: *gen = 11; *desc = "Memory low"; break;
+    case ERR_OUT_OF_MEMORY: case ERR_TOO_MANY_VARS: case ERR_INSUFFICIENT_MEMORY: *gen = 11; *desc = "Memory low"; break;
     case ERR_NO_DATABASE: *gen = 35; *desc = "Work area not in use"; *sub = 2001; break;   /* DBCMD's */
     case ERR_ALIAS_NOT_FOUND: *gen = 15; *desc = "Alias does not exist"; *sub = 1002; break;
     case ERR_STACK_OVERFLOW: *gen = 8; *desc = "Complexity error"; break;
@@ -570,9 +571,21 @@ void prog_hidden_cut(int base) { if (base >= 0 && base < nhidden) nhidden = base
 /* The values the stacks above hold -- WITH arguments, what PRIVATEs hide,
  * a function's return value -- for the collector, which sees static memory
  * and the C stack, not these (when they were static arrays, it saw them) */
+/* STATIC storage: one per program, line and name, initialized once */
+typedef struct {
+    program_t *prog;
+    int line;
+    char name[MEMVAR_NAMELEN];
+    int init;
+    value_t val;
+} static_entry_t;
+static static_entry_t *statics;   /* grown as STATICs come; prog_gc_scan sees their values */
+static int nstatics, statics_cap;
+
 static void prog_gc_scan(void) {
     int d;
     if (hidden) gc_scan(hidden, (size_t)nhidden * sizeof *hidden);
+    if (statics) gc_scan(statics, (size_t)nstatics * sizeof *statics);
     for (d = 0; d < state.call_depth && d < frame_room_cap; d++)
         gc_scan(state.call_stack[d], sizeof **state.call_stack);
     for (d = 0; d <= state.call_depth && d < depth_room_cap; d++)
@@ -649,6 +662,7 @@ static const struct { int num; const char *text; } dbase_messages[] = {
     { 16, "*** Unrecognized command verb." }, { 17, "Cannot select requested database." },
     { 20, "Record is not in index." }, { 22, "Out of memory variable slots." },
     { 23, "Index is too big (100 char maximum)." }, { 26, "Database is not indexed." },
+    { 28, "Too many indices." },
     { 31, "Invalid function name." }, { 35, "Unterminated string." },
     { 36, "Unrecognized phrase/keyword in command." }, { 37, "Not a Logical expression." },
     { 38, "Beginning of file encountered." }, { 39, "Numeric overflow (data was lost)." },
@@ -923,9 +937,8 @@ static void block_pop(prog_block_stack_t *st) {
 
 /* INIT and EXIT PROCEDUREs, by name, as the loaders meet them: the
  * normalized header is a plain PROCEDURE, and this says which it was */
-#define MAX_INIT_EXIT 64
-static struct { char kind; char name[MEMVAR_NAMELEN]; } init_exit[MAX_INIT_EXIT];
-static int n_init_exit;
+static struct init_exit_s { char kind; char name[MEMVAR_NAMELEN]; } *init_exit;   /* grown as they come */
+static int n_init_exit, init_exit_cap;
 
 static void note_init_exit(char kind, const char *p) {
     char name[MEMVAR_NAMELEN];
@@ -933,7 +946,14 @@ static void note_init_exit(char kind, const char *p) {
     while ((isalnum((unsigned char)*p) || *p == '_') && i < MEMVAR_NAMELEN - 1)
         name[i++] = (char)toupper((unsigned char)*p++);
     name[i] = '\0';
-    if (!name[0] || prog_routine_kind(name) || n_init_exit >= MAX_INIT_EXIT) return;
+    if (!name[0] || prog_routine_kind(name)) return;
+    if (n_init_exit == init_exit_cap) {
+        int ncap = init_exit_cap ? init_exit_cap * 2 : 16;
+        struct init_exit_s *t = realloc(init_exit, (size_t)ncap * sizeof *t);
+        if (!t) return;   /* no memory at load: the program does not start either */
+        init_exit = t;
+        init_exit_cap = ncap;
+    }
     init_exit[n_init_exit].kind = kind;
     str_copy(init_exit[n_init_exit].name, name, MEMVAR_NAMELEN);
     n_init_exit++;
@@ -2460,7 +2480,10 @@ static int push_frame(program_t *new_prog, int start_line) {
 
     frame->if_skip = if_skip;
     frame->if_depth = if_depth;
-    memcpy(frame->if_done, if_done, sizeof(if_done));
+    free(frame->if_done);   /* one a BREAK left behind */
+    frame->if_done = NULL;
+    if (if_depth > 0 && (frame->if_done = malloc((size_t)if_depth * sizeof(int))) != NULL)
+        memcpy(frame->if_done, if_done, (size_t)if_depth * sizeof(int));
     frame->case_active = case_active;
     frame->case_done = case_done;
     frame->case_skip = case_skip;
@@ -2485,23 +2508,19 @@ static int push_frame(program_t *new_prog, int start_line) {
 }
 
 /* ---- Pop call frame ---- */
-/* STATIC storage: one per program, line and name, initialized once */
-#define MAX_STATICS 256
-static struct {
-    program_t *prog;
-    int line;
-    char name[MEMVAR_NAMELEN];
-    int init;
-    value_t val;
-} statics[MAX_STATICS];
-static int nstatics;
 
 static int static_entry(program_t *prog, int line, const char *name) {
     int i;
     for (i = 0; i < nstatics; i++)
         if (statics[i].prog == prog && statics[i].line == line && strcmp(statics[i].name, name) == 0)
             return i;
-    if (nstatics >= MAX_STATICS) return -1;
+    if (nstatics == statics_cap) {
+        int ncap = statics_cap ? statics_cap * 2 : 64;
+        static_entry_t *t = realloc(statics, (size_t)ncap * sizeof *t);
+        if (!t) return -1;
+        statics = t;
+        statics_cap = ncap;
+    }
     statics[nstatics].prog = prog;
     statics[nstatics].line = line;
     str_copy(statics[nstatics].name, name, MEMVAR_NAMELEN);
@@ -2555,7 +2574,11 @@ static void pop_frame(void) {
 
     if_skip = frame->if_skip;
     if_depth = frame->if_depth;
-    memcpy(if_done, frame->if_done, sizeof(if_done));
+    if (frame->if_done) {
+        memcpy(if_done, frame->if_done, (size_t)if_depth * sizeof(int));
+        free(frame->if_done);
+        frame->if_done = NULL;
+    }
     case_active = frame->case_active;
     case_done = frame->case_done;
     case_skip = frame->case_skip;
@@ -3033,6 +3056,10 @@ void prog_do(const char *arg) {
                 if (*p == ',') { p++; p = skip_ws(p); }
                 else break;
             }
+            if (*p && with_argc == MAX_FUNC_ARGS) {   /* more than a call can pass: not cut short */
+                prog_error(ERR_SYNTAX, "Too many arguments");
+                return;
+            }
         }
 
         /* If IN <file> specified, load that file and search for procedure there first */
@@ -3289,10 +3316,11 @@ void prog_if(const char *arg) {
     }
 
     if_depth++;
-    if (if_depth > MAX_IF_DEPTH) {
-        printf("IF nesting too deep.\n");
+    if (if_depth > MAX_IF_DEPTH) {   /* dBASE III's IFs nest as deep as its memory goes */
+        int target = scan_if(state.current_prog, state.pc, 0);
         if_depth--;
-        state.pc++;
+        prog_error(ERR_INSUFFICIENT_MEMORY, "Insufficient memory");
+        state.pc = target >= 0 ? target + 1 : state.pc + 1;   /* ignored: the IF passed over */
         return;
     }
 
@@ -4027,14 +4055,14 @@ static int bind_declared_params(call_frame_t *frame) {
     p = skip_ws(p);
     if (*p != '(') return 0;
     p = skip_ws(p + 1);
-    while (is_ident_start(*p) && i < MAX_FUNC_ARGS) {
+    while (is_ident_start(*p)) {   /* those past what a call can pass are NIL */
         char name[MEMVAR_NAMELEN];
-        value_t v = i < frame->with_argc ? val_as_variable(&frame->with_args[i]) : val_nil();
+        value_t v = i < frame->with_argc && i < MAX_FUNC_ARGS ? val_as_variable(&frame->with_args[i]) : val_nil();
         int j = 0;
         while (is_ident_char(*p) && j < MEMVAR_NAMELEN - 1) name[j++] = *p++;
         name[j] = '\0';
         str_upper(name);
-        str_copy(frame->param_names[i], name, MEMVAR_NAMELEN);   /* f(@x) written back */
+        if (i < MAX_FUNC_ARGS) str_copy(frame->param_names[i], name, MEMVAR_NAMELEN);   /* f(@x) written back */
         if (memvar_set_local(store, name, &v) != 0) return -1;
         i++;
         p = skip_ws(p);
@@ -4147,7 +4175,7 @@ static void prog_declare(lexer_t *l, int kind) {
              * only, bound as a LOCAL of this call */
             int si = static_entry(state.current_prog, state.pc, name);
             if (si < 0) {
-                prog_error(ERR_SYNTAX, "Too many STATIC variables");
+                prog_error(ERR_INSUFFICIENT_MEMORY, "Insufficient memory");
                 return;
             }
             if (l->current.type == TOK_ASSIGN) {
@@ -4172,7 +4200,17 @@ static void prog_declare(lexer_t *l, int kind) {
             if (framed) {
                 call_frame_t *f = state.call_stack[state.call_depth - 1];
                 memvar_set_local(store, name, &statics[si].val);
-                if (f->nstatics < 16) f->statics[f->nstatics++] = (short)si;
+                if (f->nstatics == f->statics_cap) {   /* the frame's list grows; frames are kept */
+                    int ncap = f->statics_cap ? f->statics_cap * 2 : 16;
+                    int *t = realloc(f->statics, (size_t)ncap * sizeof *t);
+                    if (!t) {
+                        prog_error(ERR_INSUFFICIENT_MEMORY, "Insufficient memory");
+                        return;
+                    }
+                    f->statics = t;
+                    f->statics_cap = ncap;
+                }
+                f->statics[f->nstatics++] = si;
             } else {
                 memvar_set(store, name, &statics[si].val);
             }

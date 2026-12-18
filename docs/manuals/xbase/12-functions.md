@@ -98,8 +98,10 @@ ef
 
 `SPACE()` of a negative number is dBASE III's error 60 under the
 interpreter, the null string compiled, and `CHR()` of a code outside 0
-to 255 its error 57.  A string may be 65,535 characters long in both
-programs, where dBASE III stopped at 254 ([chapter 4](04-data.md));
+to 255 its error 57.  `SPACE()` and `REPLICATE()` make 65,535
+characters at most under the interpreter, any number compiled; a string
+joined from others may be longer in both, where dBASE III stopped at
+254 ([chapter 4](04-data.md));
 `CHR(0)` is a character like any other, where dBASE III's was no
 character at all.  `UPPER()`, `LOWER()`, `ISALPHA()` and the others
 know the letters of the code page, `A` to `Z` in CP437, as dBASE III

@@ -13,7 +13,7 @@ struct lexer;
  * this many frames, and a function's recursion stops sooner if the C stack
  * runs short (prog_stack_full).  dBASE III PLUS stops at 20 DOs. */
 #define MAX_CALL_DEPTH     512
-#define MAX_IF_DEPTH       32
+#define MAX_IF_DEPTH       1024
 
 /* A loaded program */
 typedef struct {
@@ -71,15 +71,15 @@ typedef struct {
     /* Caller IF/CASE/loop — nested DO must not smash these (UDFs already save) */
     int if_skip;
     int if_depth;
-    int if_done[MAX_IF_DEPTH];
+    int *if_done;   /* the caller's first if_depth entries, malloc'd (NULL for none) */
     int case_active;
     int case_done;
     int case_skip;
     int case_depth;
     int loop_depth;
     /* STATICs bound in this call: written back to their storage on return */
-    int nstatics;
-    short statics[16];
+    int nstatics, statics_cap;
+    int *statics;   /* their entries (program.c), grown and kept with the frame */
     /* The routine's header, FUNCTION f(a, b), whose parameters are bound
      * as LOCALs at its first statement, once the arguments are in; -1 none */
     int decl_line;
@@ -241,9 +241,11 @@ int prog_error_retry(void);   /* running a program, interpreted or compiled */
 #define ERR_NUM_OVERFLOW   39   /* a field's; Clipper's DBFNTX/1021 */
 #define ERR_MISMATCHED_DO  96
 #define ERR_OUT_OF_MEMORY  22
+#define ERR_INSUFFICIENT_MEMORY 43
 #define ERR_STACK_OVERFLOW 24
 #define ERR_INDEX_TOO_BIG  23   /* a key past 100 characters */
 #define ERR_NOT_IN_INDEX   20   /* dBASE III's GO to a record UNIQUE left out */
+#define ERR_TOO_MANY_INDEXES 28 /* past 7, dBASE III's; past 15, Clipper's DBFNTX/1027 */
 #define ERR_NOT_INDEXED    26   /* SEEK with no index; Clipper's DBFNTX/1020 */
 #define ERR_NO_DATABASE    36
 #define ERR_BAD_ORDER     106   /* SET ORDER TO past the indexes */

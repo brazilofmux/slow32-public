@@ -3,7 +3,10 @@
 
 #include "expr.h"
 
-#define MEMVAR_MAX     256
+/* PRIVATEs and PUBLICs at once: dBASE III's 256, Clipper 5.2's 2,048
+ * (memvar_max) */
+#define MEMVAR_MAX     2048
+#define MEMVAR_MAX_DBASE 256
 /* Slots past MEMVAR_MAX that only an error handler running takes: the
  * default handler's parameter has a slot when a program has filled the
  * rest (its report, not a second failure, says so) */
@@ -27,6 +30,7 @@ typedef struct array_s {
     value_t *el;
 } array_t;
 
+#define ARRAY_ROOM (1 << 24)   /* elements one DECLARE makes at most: what a 64 MB heap could not hold anyway */
 array_t *array_new(int len);                  /* len elements, NIL */
 array_t *array_new_dims(int rows, int cols);  /* cols > 0: rows arrays of cols */
 int  array_resize(array_t *a, int len);       /* grow with NIL, or shrink */

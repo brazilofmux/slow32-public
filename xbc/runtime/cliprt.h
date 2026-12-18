@@ -34,13 +34,19 @@ typedef struct {
 
 typedef struct clip_scope clip_scope_t;
 
+/* A call's STATICs past the sixteen its scope holds (clip_static_bind) */
+struct clip_static_more {
+    int cap;
+    struct { const char *name; value_t *val; } e[];
+};
+
 struct clip_scope {
     int hidden_base, count;   /* what its PRIVATEs hide: count entries on the
                                * hidden stack from hidden_base (program.h) */
     const char *at_file;   /* the caller's location, back on leave */
     int at_line;
     clip_call_t *call;     /* a DO ... WITH with by-reference arguments, or NULL */
-    char pnames[MAX_FUNC_ARGS][MEMVAR_NAMELEN];  /* parameter names by position */
+    const char *pnames[MAX_FUNC_ARGS];  /* parameter names by position (the program's literals) */
     int npnames;
     clip_scope_t *prev;    /* the scope that called this one */
     int prev_depth, prev_live_max;   /* the store's depths on entry, back on leave */
@@ -49,6 +55,7 @@ struct clip_scope {
     int nstatics;          /* STATICs bound in this call, written back on return */
     const char *static_names[16];
     value_t *static_vals[16];
+    struct clip_static_more *more;   /* those past 16, from the heap; freed by clip_leave */
 };
 
 /* FOR var = start TO end [STEP step] ... NEXT */
@@ -78,6 +85,7 @@ typedef struct clip_seq {
     int depth;             /* the LOCALs' depth: a BREAK out of a block (an
                               error handler's) skips its evaluation's reset */
     int locals_hidden;     /* likewise memvar_locals_hidden, out of a macro */
+    int roots;             /* and the collector's roots (gc_roots_level) */
 } clip_seq_t;
 jmp_buf *clip_seq_begin(clip_seq_t *q);
 void clip_seq_end(void);
