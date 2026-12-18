@@ -1,0 +1,42 @@
+# The SLOW-32 ISLISP reference: the language of islisp/, the ISLISP
+# (ISO/IEC 13816:2007) interpreter.  Its title block and its chapters,
+# in order (scripts/manual.py reads this; `python3 -I scripts/manual.py
+# build islisp` makes the book).
+#
+# The authority is the standard's text (Working Draft 23.0, the public
+# domain source of the 2007 edition; cite it by section), then
+# Easy-ISLisp where the text leaves a choice (islisp/docs/oracle.md).
+# The chapters, in the standard's order:
+#   01-introduction.md   the language, the interpreter, what SLOW-32
+#                        changes, how it is tested
+#   02-using.md          running islisp: files, the read-eval-print
+#                        loop, import, errors, exit status (§3, §9.1)
+#   03-source.md         lexemes, comments, the textual representation
+#                        of objects, reserved identifiers (§5-8)
+#   04-classes.md        the classes, scope and extent (§10-11)
+#   05-forms.md          forms, evaluation, functions, lambda lists,
+#                        defining forms (§12)
+#   06-control.md        predicates, equality, variables, dynamic
+#                        variables, conditionals, iteration, non-local
+#                        exits (§13-14)
+#   07-objects.md        defclass, generic functions, methods, method
+#                        combination, create (§15)
+#   08-macros.md         defmacro, quasiquote; the, assure, convert (§16-17)
+#   09-symbols.md        symbols, properties, gensym; characters (§18, §20)
+#   10-numbers.md        integers, floats, the number functions (§19)
+#   11-lists.md          conses, lists, association lists (§21)
+#   12-sequences.md      arrays, vectors, strings, the sequence
+#                        functions (§22-25)
+#   13-streams.md        streams, input and output, format, files (§26-28)
+#   14-conditions.md     errors, the condition system, the error
+#                        classes (§9, §29)
+#   15-miscellaneous.md  time, identity, the extensions (§30)
+#   A-limits.md          the limits
+#   B-defined.md         what the standard leaves to the implementation,
+#                        and what this one does
+title: "SLOW-32 ISLISP Language Reference"
+subtitle: "ISO/IEC 13816:2007 ISLISP on SLOW-32"
+status: "Draft"
+chapters:
+  - 00-preface.md
+  - 01-introduction.md

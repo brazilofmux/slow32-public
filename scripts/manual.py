@@ -2,7 +2,7 @@
 """manual.py -- the SLOW-32 manuals (docs/manuals/NAME): their examples
 held to the toolchain, and the books made from their chapters.
 
-    python3 -I scripts/manual.py check NAME [--engines] [CHAPTER ...]
+    python3 -I scripts/manual.py check NAME [--engines] [--oracle] [CHAPTER ...]
     python3 -I scripts/manual.py build NAME [html|pdf|all]
     python3 -I scripts/manual.py list
 
@@ -13,8 +13,8 @@ unnumbered in the book; its title says which it is.  docs/manuals/common holds w
 PDF's LaTeX additions (header.tex) and the HTML's style (manual.css).
 
 An example is a fenced code block whose first class names its
-language, `asm` (SLOW-32 assembly), `c`, `cobol`, `pli`, `fortran`, `pascal` or
-`basic` or `xbase`;
+language, `asm` (SLOW-32 assembly), `c`, `cobol`, `pli`, `fortran`, `pascal`,
+`basic`, `xbase` or `islisp`;
 what it must do is in its other classes and attributes:
 
     ```{.asm .assemble}     assembles, no message (.compile is the same,
@@ -85,6 +85,16 @@ what it must do is in its other classes and attributes:
                             or .compiled after .screen for one
                             dialect's), whose lines may be a screen's
                             80 columns
+    ```{.islisp .run}       run by the ISLISP interpreter, islisp.s32x
+                            ex.lsp (-l islisp/lib, for import).  An
+                            error no handler takes ends it with status
+                            1 and its class on standard error: say so
+                            with status="1" stderr="<DOMAIN-ERROR>".
+                            With --oracle the example also runs under
+                            Easy-ISLisp (islisp/tests/oracle.sh) and
+                            must write the same standard output, but
+                            for one marked .unlike, where the text
+                            says why the two differ
     ```{.pli .warn expect="not declared"}
                             compiles, with a message holding that text
     ```{.asm}               a fragment: shown, not assembled
@@ -136,7 +146,10 @@ SBC = os.path.join(ROOT, 'sbc')
 SBASIC = os.path.join(ROOT, 'sbasic', 'sbasic.s32x')
 XBASE = os.path.join(ROOT, 'xbase', 'xbase.s32x')
 XBC_SH = os.path.join(ROOT, 'xbc', 'compile-prg.sh')
-LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran', 'pascal', 'basic', 'xbase')
+ISLISP = os.path.join(ROOT, 'islisp', 'out', 'islisp.s32x')
+ISLISP_LIB = os.path.join(ROOT, 'islisp', 'lib')
+ORACLE_SH = os.path.join(ROOT, 'islisp', 'tests', 'oracle.sh')
+LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran', 'pascal', 'basic', 'xbase', 'islisp')
 CLANG = os.environ.get('CLANG', os.path.expanduser('~/llvm-project/build/bin/clang'))
 ENGINES = {
     'slow32': os.path.join(ROOT, 'tools', 'emulator', 'slow32'),
@@ -247,7 +260,7 @@ def source(d, lang, cls, body):
         if 'body' in cls:
             body = PAS_BODY % body
     else:
-        src = os.path.join(d, {'c': 'ex.c', 'basic': 'ex.bas', 'xbase': 'ex.prg'}.get(lang, 'ex.s'))
+        src = os.path.join(d, {'c': 'ex.c', 'basic': 'ex.bas', 'xbase': 'ex.prg', 'islisp': 'ex.lsp'}.get(lang, 'ex.s'))
     open(src, 'w', encoding='utf-8').write(body)
     return src
 
@@ -314,6 +327,11 @@ def build_exe(d, lang, cls, attrs, body):
             return False, r.stderr
         r = basic(d, src, os.path.join(d, 'ex2.s32x') if 'any' not in cls else exe, 'compile-bas.sh')
         return r.returncode == 0, r.stderr
+    if lang == 'islisp':
+        # the interpreter is the program; ex.lsp its argument
+        source(d, lang, cls, body)
+        shutil.copy(ISLISP, exe)
+        return True, ''
     if lang == 'xbase':
         src = source(d, lang, cls, body)
         if 'interp' in cls:
@@ -427,7 +445,27 @@ def xbase_form(d, fn, answers, kv):
     return None
 
 
-def check(name, engines, only=()):
+def islisp_oracle(text, line, body, inp, out):
+    """The example under Easy-ISLisp: the same standard output, or why
+    not.  Its directory is under the tree, which podman's VM shares
+    (it does not share /tmp)."""
+    base = os.path.join(ROOT, 'out', 'manuals', '.oracle')
+    os.makedirs(base, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=base) as d:
+        for fn, (body2, kv) in files_before(text, line).items():
+            open(os.path.join(d, fn), 'w', encoding='utf-8').write(body2)
+        open(os.path.join(d, 'ex.lsp'), 'w', encoding='utf-8').write(body)
+        r = subprocess.run(['bash', ORACLE_SH, os.path.join(d, 'ex.lsp')], input=inp,
+                           capture_output=True, text=True, timeout=120)
+        if r.returncode == 2 and 'oracle.sh:' in r.stderr:
+            return 'no oracle: ' + r.stderr.strip()[:200]
+        if program_output(r.stdout) != program_output(out):
+            return 'Easy-ISLisp writes otherwise (mark it .unlike, and say why):\n' + \
+                ''.join(f'  oracle | {l}\n' for l in r.stdout.split('\n'))
+    return None
+
+
+def check(name, engines, only=(), oracle=False):
     meta, chapters = config(name)
     if only:   # chapters named (14-reports.md, or 14-reports)
         chapters = [c for c in chapters if c in only or c[:-3] in only]
@@ -473,6 +511,11 @@ def check(name, engines, only=()):
                             why = f'does not build: {msg.strip()[:300]}'
                         elif lang == 'xbase':
                             why = xbase_judge(d, cls, attrs, inp, out, engines)
+                        elif lang == 'islisp':
+                            a = dict(attrs, args=('-l ' + ISLISP_LIB + ' ex.lsp ' + attrs.get('args', '')).strip())
+                            why = judge(os.path.join(d, 'ex.s32x'), a, inp, out, engines, lang)
+                            if not why and oracle and 'unlike' not in cls:
+                                why = islisp_oracle(text, line, body, inp, out)
                         else:
                             why = judge(os.path.join(d, 'ex.s32x'), attrs, inp, out, engines, lang)
                             if not why and lang == 'basic':
@@ -699,7 +742,9 @@ def main():
     if len(a) < 2 or a[1] not in manuals():
         sys.exit(f'manual: which manual?  ({", ".join(manuals())})')
     if a[0] == 'check':
-        sys.exit(0 if check(a[1], '--engines' in a[2:], [c for c in a[2:] if c != '--engines']) else 1)
+        flags = ('--engines', '--oracle')
+        sys.exit(0 if check(a[1], '--engines' in a[2:], [c for c in a[2:] if c not in flags],
+                            '--oracle' in a[2:]) else 1)
     if a[0] == 'build':
         build(a[1], a[2] if len(a) > 2 else 'all')
         return
