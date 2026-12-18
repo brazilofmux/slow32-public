@@ -19,6 +19,12 @@ void    date_to_mdy(int32_t jdn, char *buf);
 #include "set.h"
 void    date_to_display(int32_t jdn, char *buf, date_format_t fmt, int century, char mark);
 int32_t date_from_display(const char *s, date_format_t fmt, int epoch);
+/* date_from_display with flags: DATE_CARRY a day or month past its range
+ * carried over as dBASE III's CTOD() does, DATE_NEED_ALL no date without
+ * all three numbers */
+#define DATE_CARRY    1
+#define DATE_NEED_ALL 2
+int32_t date_from_display_ex(const char *s, date_format_t fmt, int epoch, int how);
 
 /* Day of week: 1=Sun..7=Sat */
 int     date_dow(int32_t jdn);

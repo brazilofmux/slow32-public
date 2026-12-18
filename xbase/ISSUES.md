@@ -1186,3 +1186,55 @@ Each held against dBASE III PLUS 1.1:
   except on * and NOTE lines and in strings.
 
 Tests: test_source_forms (SRCFORM.PRG, JUNK.PRG), test_get_var.
+
+### Values and variables: the manual's chapter 4 — RESOLVED 2026-12-17
+
+Held against dBASE III PLUS 1.1 and the Clipper 5.2 guide:
+
+- A PUBLIC hidden by a PRIVATE (or a parameter) came back on RETURN as
+  a PRIVATE of the caller, and was released when the caller returned:
+  the program's PUBLIC was gone (TYPE() "U").  Both programs.  What a
+  variable is besides its value -- scope, PUBLIC, order, maker -- is
+  kept with the value now (memvar_meta_t) and given back with it.
+- PRIVATE ALL, PRIVATE ALL LIKE and PRIVATE ALL EXCEPT declared a
+  variable named ALL; nothing was hidden, and a procedure's changes
+  stayed with the caller.  Both programs.
+- Numbers compared exactly under the interpreter, where dBASE III takes
+  a difference past the 44th binary place of the larger as none: 0.1 +
+  0.2 = 0.3 is true there (and 1 = 1.000000000000056, not ...058).  The
+  same difference is what + and - give.  Compiled programs keep exact
+  doubles.
+- RESTORE dropped a number's decimals (12.345 * 2 was 24.69, 24.690 in
+  dBASE III), and SAVE wrote a number's length as ten whatever its
+  decimals (dBASE III: 14 for 12.345) and a date's as 1 (0).
+- A macro reached a LOCAL: &m with m = "v" was the LOCAL v, and &m = x
+  set it.  Clipper: "you cannot refer to local variables within macro
+  variables and expressions" -- the PRIVATE or PUBLIC of the name, made
+  by an assignment if there is none; the value assigned is read where
+  it is written.  TYPE() and &(expr) had the rule already.
+- CTOD() of a day or month past its range was the blank date; dBASE III
+  carries it over (02/30/26 is 03/02/26), and the interpreter does now.
+  CTOD("12/17") was 12/17/00 in both programs, the blank date in dBASE
+  III, and " 1/ 2/ 3" the blank date (01/02/03).
+- TYPE() of text that does not compile is UE, Clipper's; dBASE III has
+  no UE, and the interpreter says U.
+- DISPLAY MEMORY is laid out as dBASE III lays it out (scope, hidden
+  variables, numbers to eight places, the program that made each, the
+  bytes used), the line of bytes available excepted.
+- A call could keep 64 (interpreter) or 32 (compiled) variables hidden;
+  past that a hidden variable was lost.  It is an error now, and a
+  compiled call keeps only the variables that exist (an absent one needs
+  nothing back), so Clipper's FRM_LOAD, which declares 62, keeps few.
+
+- CLEAR MEMORY and CLEAR ALL in a procedure released its own variables
+  only, and RESTORE without ADDITIVE the same; dBASE III releases every
+  PRIVATE and PUBLIC, the callers' too (and Clipper's CLEAR MEMORY says
+  so).  LOCALs stay.
+- A macro of no variable, or of one not a string, was taken out of a
+  string: "a &nosuch b" printed "a  b"; dBASE III leaves it as written.
+- PUBLIC clipper is .T. in a compiled program, as Clipper documents for
+  programs that run under both; it was .F.
+
+Tests: test_data_values (DATA4.PRG, PRIVALL.PRG, MACLOCAL.PRG);
+xbc/tests privall, maclocal, pubclip; test_bignum's CTOD("02/31/86") is
+03/03/86.

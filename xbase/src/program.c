@@ -453,7 +453,7 @@ void prog_init(void) {
 static void prog_run(void);
 static int scan_sequence_end(program_t *prog, int from, int kind);
 static int line_is_kw(const char *line, const char *kw);
-static void save_private(call_frame_t *frame, const char *name);
+static int save_private(call_frame_t *frame, const char *name);
 static void restore_privates(call_frame_t *frame);
 
 /* Helper: map expression error string to error code */
@@ -1014,6 +1014,21 @@ int prog_get_lineno(void) {
 
 const char *prog_get_program_name(void) {
     return error_state.program;
+}
+
+const char *prog_current_file(void) {
+    return state.running && state.current_prog ? state.current_prog->filename : NULL;
+}
+
+void prog_each_hidden(void (*fn)(const char *name, const value_t *val,
+                                 const memvar_meta_t *meta, void *arg), void *arg) {
+    int d, i;
+    for (d = 0; d < state.call_depth; d++) {
+        call_frame_t *f = &state.call_stack[d];
+        for (i = 0; i < f->private_count; i++)
+            if (f->saved_valid[i] && f->saved_meta[i].born)
+                fn(f->private_vars[i], &f->saved_vals[i], &f->saved_meta[i], arg);
+    }
 }
 
 void prog_on_error(const char *procname) {
@@ -1880,17 +1895,21 @@ void prog_break(void) {
 }
 
 /* ---- Save PRIVATE variables ---- */
-static void save_private(call_frame_t *frame, const char *name) {
+/* 0, or -1 with the error told when the frame holds no more: the
+ * variable is then left as it is, not lost (it was released unsaved) */
+static int save_private(call_frame_t *frame, const char *name) {
     memvar_store_t *store = cmd_get_memvar_store();
     value_t val;
     int i;
 
-    if (frame->private_count >= 64) return;
-
     /* Check if already saved */
     for (i = 0; i < frame->private_count; i++) {
         if (str_icmp(frame->private_vars[i], name) == 0)
-            return;
+            return 0;
+    }
+    if (frame->private_count >= 64) {
+        prog_error(ERR_TOO_MANY_VARS, "Too many PRIVATE variables in one procedure");
+        return -1;
     }
 
     str_copy(frame->private_vars[frame->private_count], name, MEMVAR_NAMELEN);
@@ -1899,10 +1918,13 @@ static void save_private(call_frame_t *frame, const char *name) {
     if (memvar_find(store, name, &val) == 0) {
         frame->saved_vals[frame->private_count] = val;
         frame->saved_valid[frame->private_count] = 1;
+        if (memvar_get_meta(store, name, &frame->saved_meta[frame->private_count]) != 0)
+            frame->saved_meta[frame->private_count].born = 0;
     } else {
         frame->saved_valid[frame->private_count] = 0;
     }
     frame->private_count++;
+    return 0;
 }
 
 /* ---- Restore PRIVATE variables on RETURN ---- */
@@ -1913,6 +1935,8 @@ static void restore_privates(call_frame_t *frame) {
     for (i = 0; i < frame->private_count; i++) {
         if (frame->saved_valid[i]) {
             memvar_set(store, frame->private_vars[i], &frame->saved_vals[i]);
+            if (frame->saved_meta[i].born)
+                memvar_put_meta(store, frame->private_vars[i], &frame->saved_meta[i]);
         } else {
             memvar_release(store, frame->private_vars[i]);
         }
@@ -3469,9 +3493,7 @@ void prog_parameters(lexer_t *l) {
         if (frame && param_idx < MAX_FUNC_ARGS)
             str_copy(frame->param_names[param_idx], name, MEMVAR_NAMELEN);
         /* Save current value as PRIVATE */
-        if (frame) {
-            save_private(frame, name);
-        }
+        if (frame && save_private(frame, name) != 0) return;
         /* Bind from WITH argument if available, otherwise NIL */
         if (frame && param_idx < frame->with_argc) {
             value_t v = val_as_variable(&frame->with_args[param_idx]);
@@ -3518,14 +3540,17 @@ static void prog_declare(lexer_t *l, int kind) {
             return;
         }
         if (kind == 'P' && framed) {
-            save_private(&state.call_stack[state.call_depth - 1], name);
+            if (save_private(&state.call_stack[state.call_depth - 1], name) != 0) return;
             /* Release the current value - create fresh */
             memvar_release(store, name);
         } else if (kind == 'U') {
             value_t existing;
             /* Create variable if it doesn't exist */
             if (memvar_find(store, name, &existing) != 0) {
-                value_t v = val_logic(0); /* PUBLIC vars default to .F. */
+                /* .F., and PUBLIC clipper .T. in a compiled program -- "to
+                 * include CA-Clipper extensions in a program and still allow
+                 * the program to run under dBASE III PLUS" (Clipper 5.2) */
+                value_t v = val_logic(!val_dbase_widths() && str_icmp(name, "CLIPPER") == 0);
                 if (memvar_set(store, name, &v) == 0)
                     memvar_mark_public(store, name);
             }
@@ -3634,6 +3659,23 @@ static void prog_declare(lexer_t *l, int kind) {
 }
 
 void prog_private(lexer_t *l) {
+    char pat[MEMVAR_NAMELEN];
+    int how = l->current.type == TOK_IDENT && l->token_start ? memvar_parse_all(l->token_start, pat, sizeof pat) : -1;
+    if (how >= 0) {
+        /* PRIVATE ALL [LIKE | EXCEPT skeleton]: each variable it takes in
+         * hidden now, as one named is (dBASE III); at the top level, nothing */
+        if (state.running && state.call_depth > 0) {
+            memvar_store_t *store = cmd_get_memvar_store();
+            static char names[MEMVAR_SLOTS][MEMVAR_NAMELEN];
+            int i, n = memvar_names_matching(store, how, pat, names, MEMVAR_SLOTS);
+            for (i = 0; i < n; i++) {
+                if (save_private(&state.call_stack[state.call_depth - 1], names[i]) != 0) break;
+                memvar_release(store, names[i]);
+            }
+        }
+        if (state.running) state.pc++;
+        return;
+    }
     prog_declare(l, 'P');
     if (state.running) state.pc++;
 }

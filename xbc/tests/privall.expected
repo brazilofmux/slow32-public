@@ -1,0 +1,12 @@
+
+in LIKE: U N
+after LIKE: 1 30 U
+in EXCEPT: N U
+after EXCEPT: 11 30
+in ALL: U U
+after ALL: 11 30
+PUBLIC kept: N
+a &nosuch b, &p1 c
+CLEAR MEMORY: U U
+restored: N N N
+RESTORE: U U U

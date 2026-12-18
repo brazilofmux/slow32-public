@@ -43,8 +43,9 @@ Bottom-Right
 .T.
 . 
 01/01/26
-. . ARR1        A  [5]
-ARR2        A  [3,3]
-MIXED       A  [3]
-3 variable(s) defined.
+. . ARR1        priv  A  [5]
+ARR2        priv  A  [3,3]
+MIXED       priv  A  [3]
+    3 variables defined,        0 bytes used
+  253 variables available
 . 

@@ -46,6 +46,7 @@ typedef struct {
     int private_count;
     value_t saved_vals[64];
     int saved_valid[64];
+    memvar_meta_t saved_meta[64];   /* scope, PUBLIC, order and maker of each */
     /* DO ... WITH arguments */
     value_t with_args[MAX_FUNC_ARGS];
     int with_argc;
@@ -244,6 +245,11 @@ int prog_get_error_code(void);
 const char *prog_get_error_message(void);
 int prog_get_lineno(void);
 const char *prog_get_program_name(void);
+/* The file of the program running (NULL: none, or a compiled program) */
+const char *prog_current_file(void);
+/* Each variable a PRIVATE or PARAMETERS of a running call hides */
+void prog_each_hidden(void (*fn)(const char *name, const value_t *val,
+                                 const memvar_meta_t *meta, void *arg), void *arg);
 
 /* ON ERROR DO / RETRY */
 void prog_on_error(const char *procname);

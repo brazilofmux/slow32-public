@@ -199,6 +199,55 @@ value_t val_dbase_stored(const value_t *v) {
     return w;
 }
 
+/* The program files variables were made in, which DISPLAY MEMORY names */
+#define MAKERS 64
+static char makers[MAKERS][64];
+static int nmakers;
+static short last_maker = -1;
+
+static short maker_now(void) {
+    const char *f = prog_current_file();
+    int i;
+    if (!f || !*f) return -1;
+    if (last_maker >= 0 && strcmp(makers[last_maker], f) == 0) return last_maker;
+    for (i = 0; i < nmakers; i++)
+        if (strcmp(makers[i], f) == 0) break;
+    if (i == nmakers) {
+        if (nmakers == MAKERS) return -1;
+        str_copy(makers[nmakers++], f, sizeof makers[0]);
+    }
+    return last_maker = (short)i;
+}
+
+const char *memvar_maker(int made_in) {
+    return made_in >= 0 && made_in < nmakers ? makers[made_in] : "";
+}
+
+int memvar_get_meta(const memvar_store_t *store, const char *name, memvar_meta_t *m) {
+    char uname[MEMVAR_NAMELEN];
+    int i;
+    memvar_norm(uname, name);
+    i = memvar_slot(store, uname, name_hash(uname));
+    if (i < 0) return -1;
+    m->scope_depth = store->vars[i].scope_depth;
+    m->is_public = store->vars[i].is_public;
+    m->born = store->vars[i].born;
+    m->made_in = store->vars[i].made_in;
+    return 0;
+}
+
+void memvar_put_meta(memvar_store_t *store, const char *name, const memvar_meta_t *m) {
+    char uname[MEMVAR_NAMELEN];
+    int i;
+    memvar_norm(uname, name);
+    i = memvar_slot(store, uname, name_hash(uname));
+    if (i < 0 || store->vars[i].is_local) return;
+    store->vars[i].scope_depth = m->scope_depth;
+    store->vars[i].is_public = m->is_public;
+    store->vars[i].born = m->born;
+    store->vars[i].made_in = m->made_in;
+}
+
 int memvar_set(memvar_store_t *store, const char *name, const value_t *val) {
     int i;
     char uname[MEMVAR_NAMELEN];
@@ -226,6 +275,7 @@ int memvar_set(memvar_store_t *store, const char *name, const value_t *val) {
             store->vars[i].is_local = 0;
             store->vars[i].is_public = 0;
             store->vars[i].born = ++store->born_serial;
+            store->vars[i].made_in = maker_now();
             store->count++;
             hw_grow(store, i);
             return 0;
@@ -262,6 +312,7 @@ int memvar_set_local(memvar_store_t *store, const char *name, const value_t *val
             store->vars[i].is_local = 1;
             store->vars[i].is_public = 0;
             store->vars[i].born = ++store->born_serial;
+            store->vars[i].made_in = maker_now();
             store->nlocal++;
             store->count++;
             hw_grow(store, i);
@@ -396,6 +447,16 @@ void memvar_mark_public(memvar_store_t *store, const char *name) {
     if (i >= 0) store->vars[i].is_public = 1;
 }
 
+void memvar_clear(memvar_store_t *store) {
+    int i;
+    for (i = 0; i < store->hw; i++) {
+        if (!store->vars[i].used || store->vars[i].is_local) continue;
+        slot_free(store, i);
+        store->count--;
+    }
+    hw_shrink(store);
+}
+
 void memvar_release_all(memvar_store_t *store) {
     int i;
     for (i = 0; i < MEMVAR_SLOTS; i++) {
@@ -411,6 +472,37 @@ void memvar_release_all(memvar_store_t *store) {
 /* Case-insensitive wildcard match: '*' and '?' */
 int memvar_pattern_match(const char *name, const char *pat) {
     return str_like(name, pat);
+}
+
+int memvar_parse_all(const char *text, char *pat, int patsize) {
+    const char *q;
+    int how = MEMVAR_ALL, n = 0;
+    while (*text == ' ' || *text == '\t') text++;
+    if (!str_imatch(text, "ALL")) return -1;
+    q = text + 3;
+    if (*q && *q != ' ' && *q != '\t') return -1;   /* a name beginning ALL */
+    while (*q == ' ' || *q == '\t') q++;
+    if (str_imatch(q, "LIKE") && (q[4] == ' ' || q[4] == '\t')) how = MEMVAR_LIKE, q += 4;
+    else if (str_imatch(q, "EXCEPT") && (q[6] == ' ' || q[6] == '\t')) how = MEMVAR_EXCEPT, q += 6;
+    else if (*q) return -1;
+    while (*q == ' ' || *q == '\t') q++;
+    while (*q && *q != ' ' && *q != '\t' && n < patsize - 1) pat[n++] = *q++;
+    pat[n] = '\0';
+    str_upper(pat);
+    return how == MEMVAR_ALL || n > 0 ? how : -1;
+}
+
+int memvar_names_matching(const memvar_store_t *store, int how, const char *pat,
+                          char (*names)[MEMVAR_NAMELEN], int max) {
+    int i, n = 0;
+    for (i = 0; i < store->hw && n < max; i++) {
+        const memvar_t *v = &store->vars[i];
+        int m;
+        if (!v->used || v->is_local) continue;
+        m = how == MEMVAR_ALL || (memvar_pattern_match(v->name, pat) == (how == MEMVAR_LIKE));
+        if (m) str_copy(names[n++], v->name, MEMVAR_NAMELEN);
+    }
+    return n;
 }
 
 int memvar_release_matching(memvar_store_t *store, const char *pattern, int like) {
@@ -476,40 +568,119 @@ int memvar_get_elem(const memvar_store_t *store, const char *name, int row, int 
     return 0;
 }
 
-void memvar_display(const memvar_store_t *store) {
-    int i;
-    char buf[256];
-    int shown = 0;
+/* DISPLAY MEMORY, laid out as dBASE III PLUS lays it out: in the order the
+ * variables were made, each with its scope, a PRIVATE hidden by a later
+ * one marked so, a number with its digits to eight places beside it, and
+ * from column 68 the program that made it (not for a PUBLIC); then the
+ * count and the bytes dBASE III would give them (a string its length and
+ * two, a number or date nine, a logical two).  There is no 6,000-byte
+ * pool here, so no bytes available are told. */
+typedef struct {
+    const char *name;
+    value_t val;
+    int pub, local, hidden;
+    unsigned born;
+    short made_in;
+} shown_t;
 
-    for (i = 0; i < MEMVAR_SLOTS; i++) {
-        if (!store->vars[i].used) continue;
-        val_to_string(&store->vars[i].val, buf, sizeof(buf));
-        switch (store->vars[i].val.type) {
-        case VAL_NUM:
-            printf("%-10s  N  %s\n", store->vars[i].name, buf);
-            break;
-        case VAL_CHAR:
-            printf("%-10s  C  \"%s\"\n", store->vars[i].name, buf);
-            break;
-        case VAL_DATE:
-            printf("%-10s  D  {%s}\n", store->vars[i].name, buf);
-            break;
-        case VAL_LOGIC:
-            printf("%-10s  L  %s\n", store->vars[i].name, buf);
-            break;
-        case VAL_ARRAY: {
-            array_t *arr = store->vars[i].val.array;
-            if (arr->len > 0 && arr->el[0].type == VAL_ARRAY && arr->el[0].array)
-                printf("%-10s  A  [%d,%d]\n", store->vars[i].name, arr->len, arr->el[0].array->len);
-            else
-                printf("%-10s  A  [%d]\n", store->vars[i].name, arr->len);
-            break;
-        }
-        default:
-            printf("%-10s  U  %s\n", store->vars[i].name, buf);
-            break;
-        }
-        shown++;
+typedef struct {
+    shown_t *e;
+    int n, cap;
+} shown_list_t;
+
+static void shown_add(shown_list_t *s, const char *name, const value_t *val, int pub, int local,
+                      int hidden, unsigned born, short made_in) {
+    if (s->n == s->cap) {
+        shown_t *e = realloc(s->e, (size_t)(s->cap ? s->cap * 2 : 64) * sizeof *e);
+        if (!e) return;
+        s->e = e;
+        s->cap = s->cap ? s->cap * 2 : 64;
     }
-    printf("%d variable(s) defined.\n", shown);
+    s->e[s->n].name = name;
+    s->e[s->n].val = *val;
+    s->e[s->n].pub = pub;
+    s->e[s->n].local = local;
+    s->e[s->n].hidden = hidden;
+    s->e[s->n].born = born;
+    s->e[s->n].made_in = made_in;
+    s->n++;
+}
+
+static void shown_hidden(const char *name, const value_t *val, const memvar_meta_t *m, void *arg) {
+    shown_add(arg, name, val, m->is_public, 0, 1, m->born, m->made_in);
+}
+
+static long shown_line(const shown_t *e) {
+    char line[512], buf[256];
+    int n;
+    long bytes = 0;
+    n = snprintf(line, sizeof line, "%-12s%-6s%s", e->name,
+                 e->local ? "local" : e->pub ? "pub" : "priv", e->hidden ? "(hidden)  " : "");
+    val_to_string(&e->val, buf, sizeof buf);
+    switch (e->val.type) {
+    case VAL_NUM: {
+        char num[64], exact[64];
+        const char *dot;
+        int intlen, dec = 8;
+        snprintf(num, sizeof num, "%.*f", e->val.ndec > 0 ? e->val.ndec : 0, e->val.num);
+        dot = strchr(num, '.');
+        intlen = dot ? (int)(dot - num) : (int)strlen(num);
+        while (snprintf(exact, sizeof exact, "%19.*f", dec, e->val.num) > 19 && dec > 0) dec--;
+        n += snprintf(line + n, sizeof line - n, "N  %*s%s  (%s)", intlen < 10 ? 10 - intlen : 0, "",
+                      num, exact);
+        bytes = 9;
+        break;
+    }
+    case VAL_CHAR:
+        n += snprintf(line + n, sizeof line - n, "C  \"%s\"", buf);
+        bytes = val_len(&e->val) + 2;
+        break;
+    case VAL_DATE:
+        n += snprintf(line + n, sizeof line - n, "D  %s", buf);
+        bytes = 9;
+        break;
+    case VAL_LOGIC:
+        n += snprintf(line + n, sizeof line - n, "L  %s", buf);
+        bytes = 2;
+        break;
+    case VAL_ARRAY: {
+        array_t *arr = e->val.array;
+        if (arr->len > 0 && arr->el[0].type == VAL_ARRAY && arr->el[0].array)
+            n += snprintf(line + n, sizeof line - n, "A  [%d,%d]", arr->len, arr->el[0].array->len);
+        else
+            n += snprintf(line + n, sizeof line - n, "A  [%d]", arr->len);
+        break;
+    }
+    default:
+        n += snprintf(line + n, sizeof line - n, "U  %s", buf);
+        break;
+    }
+    if (n >= (int)sizeof line) n = (int)sizeof line - 1;
+    if (!e->pub && e->made_in >= 0)
+        snprintf(line + n, sizeof line - n, "%*s%s", n < 68 ? 68 - n : 1, "", memvar_maker(e->made_in));
+    printf("%s\n", line);
+    return bytes;
+}
+
+void memvar_display(const memvar_store_t *store) {
+    shown_list_t s = {NULL, 0, 0};
+    long bytes = 0;
+    int i, j, visible = 0;
+
+    for (i = 0; i < store->hw; i++) {
+        const memvar_t *v = &store->vars[i];
+        if (!v->used) continue;
+        shown_add(&s, v->name, &v->val, v->is_public, v->is_local, 0, v->born, v->made_in);
+        visible++;
+    }
+    prog_each_hidden(shown_hidden, &s);
+    for (i = 1; i < s.n; i++) {   /* in the order they were made */
+        shown_t t = s.e[i];
+        for (j = i; j > 0 && s.e[j - 1].born > t.born; j--) s.e[j] = s.e[j - 1];
+        s.e[j] = t;
+    }
+    for (i = 0; i < s.n; i++) bytes += shown_line(&s.e[i]);
+    printf("%5d variables defined, %8ld bytes used\n", s.n, bytes);
+    printf("%5d variables available\n", MEMVAR_MAX - visible > 0 ? MEMVAR_MAX - visible : 0);
+    free(s.e);
 }

@@ -770,7 +770,8 @@ static int fn_asc(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
 /* TYPE(cExp): the type of what the expression text evaluates to (it was
  * the type of the text itself, "C" for everything -- DBU's "is the filter
  * logical?" could never be true): C N D L A B O M, U for an undefined
- * name (or NIL), UE when the text does not compile. */
+ * name (or NIL), UE when the text does not compile (Clipper's; U under
+ * dBASE III's display, as dBASE III says). */
 static int fn_type(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     value_t v;
     const char *saved_error;
@@ -793,7 +794,8 @@ static int fn_type(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         const char *msg = ctx->error ? ctx->error : "";
         int undefined = strstr(msg, "not found") != NULL || strstr(msg, "Cannot resolve") != NULL;
         ctx->error = saved_error;
-        *result = val_str(undefined ? "U" : "UE");
+        /* dBASE III has no UE: text that does not compile is U there */
+        *result = val_str(undefined || val_dbase_widths() ? "U" : "UE");
         return 0;
     }
     ctx->error = saved_error;
@@ -961,7 +963,8 @@ static int fn_ctod(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         ctx->error = "CTOD requires (string)";
         return -1;
     }
-    *result = val_date(date_from_display(val_text(&args[0]), cmd_get_date_format(), cmd_get_epoch()));
+    *result = val_date(date_from_display_ex(val_text(&args[0]), cmd_get_date_format(), cmd_get_epoch(),
+                                            DATE_NEED_ALL | (val_dbase_widths() ? DATE_CARRY : 0)));
     return 0;
 }
 

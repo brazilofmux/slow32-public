@@ -84,11 +84,15 @@ static char lex_get_char(lexer_t *l) {
             value_t val;
             int ni = 0;
             char n = lex_peek_char(l);
+            int depth0;
+            const char *name_at;
 
             if (!is_ident_start(n)) {
                 return c;
             }
             if (l->macro_depth == 0) l->macro_src = l->p - 1;
+            depth0 = l->macro_depth;
+            name_at = depth0 > 0 ? l->macro_stack[depth0 - 1].p : l->p;
 
             while (is_ident_char(n = lex_get_char(l)) && ni < MEMVAR_NAMELEN - 1) {
                 name[ni++] = n;
@@ -106,7 +110,13 @@ static char lex_get_char(lexer_t *l) {
                 }
                 continue; /* pull from expanded macro */
             }
-            /* If not found or not string, expand to nothing */
+            /* Not a string variable: the text stays as written, "&nosuch"
+             * (dBASE III), and the name is read as itself after the & */
+            if (l->macro_depth == depth0) {
+                if (depth0 > 0) l->macro_stack[depth0 - 1].p = name_at;
+                else l->p = name_at;
+                return c;
+            }
             continue;
         }
 
@@ -175,7 +185,11 @@ static void macro_expand_into(const char *src, memvar_store_t *store,
                     d += len;
                 }
             }
-            /* If not found or not string, substitute nothing */
+            else {   /* not a string variable: as written (dBASE III) */
+                const char *from = s - 1;
+                while (from > src && *from != '&') from--;
+                while (from < s && d < end) *d++ = *from++;
+            }
             continue;
         }
         *d++ = *s++;
@@ -249,6 +263,7 @@ token_type_t lex_next(lexer_t *l) {
        lexer advances or the stack is reused. */
     l->token_start = (l->macro_depth > 0) ? l->macro_stack[l->macro_depth - 1].p - 1 : l->p - 1;
     l->token_src = (l->macro_depth > 0) ? l->macro_src : l->p - 1;
+    t->from_macro = l->macro_depth > 0;
 
     t->text[0] = c;
     t->text[1] = '\0';

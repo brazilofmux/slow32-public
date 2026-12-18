@@ -1,0 +1,41 @@
+SLOW-32 xBase
+xBase interpreter 1.0
+
+. . 
+.T. .T. .F.
+.T. .F. .F.
+              7 .T.
+03/02/26 01/01/27 12/10/25 02/29/24
+01/02/03   /  /   .T.
+U U N
+.F.
+          24.690
+X           priv  N           0.8  (         0.80000000)            DATA4.PRG
+C0          priv  (hidden)  C  ""                                   DATA4.PRG
+N1          priv  N           1.5  (         1.50000000)            DATA4.PRG
+N2          priv  N     -123456.789  (   -123456.78900000)          DATA4.PRG
+D1          priv  D  12/17/26                                       DATA4.PRG
+L1          priv  L  .F.                                            DATA4.PRG
+P2          pub   N           7  (         7.00000000)
+N3          priv  N          12.345  (        12.34500000)          DATA4.PRG
+C0          priv  C  "x"                                            DATA4.PRG
+    9 variables defined,       61 bytes used
+  248 variables available
+. 
+in LIKE: U N
+after LIKE: 1 30 U
+in EXCEPT: N U
+after EXCEPT: 11 30
+in ALL: U U
+after ALL: 11 30
+PUBLIC kept: N
+a &nosuch b, &p1 c
+CLEAR MEMORY: U U
+restored: N N N
+RESTORE: U U U
+. 
+public one local one C C
+local one set by macro
+local one local one!
+U N
+. 

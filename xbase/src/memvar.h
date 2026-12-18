@@ -38,7 +38,19 @@ typedef struct {
     int is_local;       /* 1 = LOCAL variable, only visible at exact scope */
     int is_public;      /* PUBLIC: no program's return releases it */
     unsigned born;      /* store->born_serial when it was made: what a run made */
+    short made_in;      /* the program file it was made in (memvar_maker), -1 none */
 } memvar_t;
+
+/* What a variable is besides its value, which a PRIVATE or PARAMETERS
+ * hiding it keeps and RETURN gives back with the value: a PUBLIC hidden
+ * by a PRIVATE is PUBLIC again (it was a PRIVATE of the caller, released
+ * as the caller returned) */
+typedef struct {
+    int scope_depth;
+    int is_public;
+    unsigned born;
+    short made_in;
+} memvar_meta_t;
 
 #define MEMVAR_BUCKETS 512   /* power of two */
 
@@ -65,6 +77,21 @@ typedef struct memvar_store {
 extern unsigned memvar_array_gen;
 
 void memvar_init(memvar_store_t *store);
+/* CLEAR MEMORY, CLEAR ALL, RESTORE without ADDITIVE: every PRIVATE and
+ * PUBLIC, the callers' too (dBASE III, Clipper); LOCALs stay */
+void memvar_clear(memvar_store_t *store);
+/* PRIVATE ALL [LIKE | EXCEPT skeleton]: text after PRIVATE read as that
+ * (MEMVAR_ALL, _LIKE or _EXCEPT, pat the skeleton upper-cased), -1 if it
+ * is not; and the names of the PRIVATEs and PUBLICs it takes in */
+#define MEMVAR_ALL    0
+#define MEMVAR_LIKE   1
+#define MEMVAR_EXCEPT 2
+int memvar_parse_all(const char *text, char *pat, int patsize);
+int memvar_names_matching(const memvar_store_t *store, int how, const char *pat,
+                          char (*names)[MEMVAR_NAMELEN], int max);
+int  memvar_get_meta(const memvar_store_t *store, const char *name, memvar_meta_t *m);
+void memvar_put_meta(memvar_store_t *store, const char *name, const memvar_meta_t *m);
+const char *memvar_maker(int made_in);   /* the file of made_in, "" for -1 */
 /* Detached locals (memvar.c): which call is now at a depth; whether name
  * is a LOCAL of the current one; the cell the blocks of the current call
  * share for that LOCAL (NULL: none to be had) */

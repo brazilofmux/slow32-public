@@ -36,6 +36,10 @@ typedef enum {
 
 typedef struct ast_node {
     ast_type_t type;
+    /* AST_MEMVAR: a name a macro gave (&name), which no LOCAL answers --
+     * "you cannot refer to local variables within macro variables and
+     * expressions" (Clipper 5.2), as &(expr) and TYPE() already have it */
+    unsigned char no_locals;
     union {
         value_t literal;                                        /* AST_LITERAL */
         char name[64];                                          /* AST_FIELD, AST_MEMVAR */

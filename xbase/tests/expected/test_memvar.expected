@@ -21,12 +21,15 @@ Hello
 .T.
 . 
 .T.
-. X           N  100
-MSG         C  "Hello"
-FLAG        L  .T.
-3 variable(s) defined.
-. . MSG         C  "Hello"
-FLAG        L  .T.
-2 variable(s) defined.
-. . 0 variable(s) defined.
+. X           priv  N         100  (       100.00000000)
+MSG         priv  C  "Hello"
+FLAG        priv  L  .T.
+    3 variables defined,       18 bytes used
+  253 variables available
+. . MSG         priv  C  "Hello"
+FLAG        priv  L  .T.
+    2 variables defined,        9 bytes used
+  254 variables available
+. .     0 variables defined,        0 bytes used
+  256 variables available
 . 

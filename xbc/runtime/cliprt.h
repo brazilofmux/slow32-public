@@ -39,6 +39,7 @@ struct clip_scope {
     char names[CLIP_SCOPE_MAX][MEMVAR_NAMELEN];
     value_t saved[CLIP_SCOPE_MAX];
     int valid[CLIP_SCOPE_MAX];
+    memvar_meta_t meta[CLIP_SCOPE_MAX];   /* scope, PUBLIC, order and maker of each */
     int count;
     const char *at_file;   /* the caller's location, back on leave */
     int at_line;
@@ -130,6 +131,7 @@ void clip_do(const char *name);
 void clip_enter(clip_scope_t *s);
 void clip_param(clip_scope_t *s, const char *name, value_t *args, int nargs, int idx);
 void clip_private(clip_scope_t *s, const char *name);
+void clip_private_all(clip_scope_t *s, const char *text);   /* PRIVATE ALL [LIKE | EXCEPT skel] */
 void clip_local(clip_scope_t *s, const char *name);
 void clip_leave(clip_scope_t *s);
 void clip_return(clip_scope_t *s, const char *expr, value_t *result);

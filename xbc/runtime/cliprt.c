@@ -556,7 +556,12 @@ void clip_q(const char *expr, int newline) {
     }
 }
 
-static void scope_save(clip_scope_t *s, const char *name) {
+/* What a PRIVATE or parameter of this call hides, kept for clip_leave: a
+ * variable of the name visible now (an absent one needs nothing back --
+ * what the call makes of it is released with the call).  0, or -1 with
+ * the error told when the scope holds no more: the variable is then left
+ * as it is, not lost. */
+static int scope_save(clip_scope_t *s, const char *name) {
     memvar_store_t *store = cmd_get_memvar_store();
     value_t val;
     char uname[MEMVAR_NAMELEN];
@@ -565,20 +570,22 @@ static void scope_save(clip_scope_t *s, const char *name) {
     name_upper(uname, name, (int)sizeof(uname));
     for (i = 0; i < s->count; i++) {
         if (str_icmp(s->names[i], uname) == 0) {
-            return;
+            return 0;
         }
     }
+    if (memvar_find(store, uname, &val) != 0) {
+        return 0;
+    }
     if (s->count >= CLIP_SCOPE_MAX) {
-        return;
+        prog_error(ERR_TOO_MANY_VARS, "Too many PRIVATE variables in one procedure");
+        return -1;
     }
     str_copy(s->names[s->count], uname, MEMVAR_NAMELEN);
-    if (memvar_find(store, uname, &val) == 0) {
-        s->saved[s->count] = val;
-        s->valid[s->count] = 1;
-    } else {
-        s->valid[s->count] = 0;
-    }
+    s->saved[s->count] = val;
+    s->valid[s->count] = 1;
+    if (memvar_get_meta(store, uname, &s->meta[s->count]) != 0) s->meta[s->count].born = 0;
     s->count++;
+    return 0;
 }
 
 void clip_enter(clip_scope_t *s) {
@@ -602,7 +609,7 @@ void clip_enter(clip_scope_t *s) {
 
 void clip_param(clip_scope_t *s, const char *name, value_t *args, int nargs, int idx) {
     memvar_store_t *store = cmd_get_memvar_store();
-    scope_save(s, name);
+    if (scope_save(s, name) != 0) return;
     if (idx >= 0 && idx < MAX_FUNC_ARGS) {
         name_upper(s->pnames[idx], name, MEMVAR_NAMELEN);
         if (idx >= s->npnames) {
@@ -618,8 +625,18 @@ void clip_param(clip_scope_t *s, const char *name, value_t *args, int nargs, int
 }
 
 void clip_private(clip_scope_t *s, const char *name) {
-    scope_save(s, name);
-    memvar_release(cmd_get_memvar_store(), name);
+    if (scope_save(s, name) == 0) memvar_release(cmd_get_memvar_store(), name);
+}
+
+void clip_private_all(clip_scope_t *s, const char *text) {
+    static char names[MEMVAR_SLOTS][MEMVAR_NAMELEN];
+    char pat[MEMVAR_NAMELEN];
+    int i, n, how = memvar_parse_all(text, pat, sizeof pat);
+    if (how < 0) return;
+    n = memvar_names_matching(cmd_get_memvar_store(), how, pat, names, MEMVAR_SLOTS);
+    for (i = 0; i < n; i++)
+        if (scope_save(s, names[i]) == 0) memvar_release(cmd_get_memvar_store(), names[i]);
+        else break;
 }
 
 void clip_local(clip_scope_t *s, const char *name) {
@@ -662,6 +679,7 @@ void clip_leave(clip_scope_t *s) {
     for (i = 0; i < s->count; i++) {
         if (s->valid[i]) {
             memvar_set(store, s->names[i], &s->saved[i]);
+            if (s->meta[i].born) memvar_put_meta(store, s->names[i], &s->meta[i]);   /* PUBLIC again */
         } else {
             memvar_release(store, s->names[i]);
         }

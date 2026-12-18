@@ -215,9 +215,24 @@ static void skip_sep(const char **pp) {
     if (**pp == '/' || **pp == '.' || **pp == '-') (*pp)++;
 }
 
+/* A day number from a month or day past its range, as dBASE III's CTOD()
+ * makes one: Meeus's formula, unchecked, so 02/30/26 is 03/02/26, 13/01/26
+ * 01/01/27 and 00/10/26 12/10/25 (each measured; 99/99/99 06/23/07 too) */
+static int32_t date_carried(int y, int m, int d) {
+    int A, B;
+    if (m <= 2) { y--; m += 12; }
+    A = y / 100;
+    B = 2 - A + A / 4;
+    return (int32_t)(365.25 * (y + 4716)) + (int32_t)(30.6001 * (m + 1)) + d + B - 1524;
+}
+
 int32_t date_from_display(const char *s, date_format_t fmt, int epoch) {
-    const char *p = s;
-    int a, b, c;
+    return date_from_display_ex(s, fmt, epoch, 0);
+}
+
+int32_t date_from_display_ex(const char *s, date_format_t fmt, int epoch, int how) {
+    const char *p = s, *before;
+    int a, b, c, have_year;
     int yy, mm, dd;
 
     /* Skip leading { if present */
@@ -225,9 +240,14 @@ int32_t date_from_display(const char *s, date_format_t fmt, int epoch) {
     while (*p == ' ') p++;
 
     /* Parse three numeric components separated by / . or - */
+    /* blanks before each number: " 1/ 2/ 3" is 01/02/03 (dBASE III) */
     a = parse_num(&p); skip_sep(&p);
+    while (*p == ' ') p++;
     b = parse_num(&p); skip_sep(&p);
+    while (*p == ' ') p++;
+    before = p;
     c = parse_num(&p);
+    have_year = p > before;
 
     /* Assign to yy/mm/dd based on format */
     switch (fmt) {
@@ -258,6 +278,9 @@ int32_t date_from_display(const char *s, date_format_t fmt, int epoch) {
     }
 
     if (mm == 0 && dd == 0 && yy == 0) return 0;
+    if ((how & DATE_NEED_ALL) && !have_year)
+        return 0;   /* CTOD("12/17"): no date (it was 12/17/00) */
+    if (how & DATE_CARRY) return date_carried(yy, mm, dd);
     return date_to_jdn(yy, mm, dd);
 }
 

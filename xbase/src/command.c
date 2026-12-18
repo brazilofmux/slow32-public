@@ -3332,6 +3332,49 @@ static int expr_whole(const char *text) {
 
 int cmd_expr_whole(const char *text) { return expr_whole(text); }
 
+/* &name = e, &name := e: the variable the macro names given e, which is
+ * read as written (a LOCAL in it is the LOCAL), the variable never a LOCAL
+ * -- "you cannot refer to local variables within macro variables" (Clipper
+ * 5.2): a PRIVATE or PUBLIC of the name, made if there is none.  1 when
+ * the statement was this; 0 leaves it to the expansion of the whole line
+ * (&el[i] = 1, &cmd). */
+static int macro_assign(const char *p) {
+    char mname[MEMVAR_NAMELEN], target[MEMVAR_NAMELEN];
+    const char *q = p + 1, *rhs;
+    value_t tv, val;
+    int n = 0, i;
+    while ((isalnum((unsigned char)*q) || *q == '_') && n < MEMVAR_NAMELEN - 1) mname[n++] = *q++;
+    mname[n] = '\0';
+    if (*q == '.') q++;
+    q = skip_ws(q);
+    if (!n || !((q[0] == '=' && q[1] != '=') || (q[0] == ':' && q[1] == '='))) return 0;
+    if (memvar_find(&memvar_store, mname, &tv) != 0 || tv.type != VAL_CHAR) return 0;
+    str_copy(target, skip_ws(val_text(&tv)), sizeof target);
+    trim_right(target);
+    if (!is_ident_start(target[0])) return 0;
+    for (i = 1; target[i]; i++)
+        if (!isalnum((unsigned char)target[i]) && target[i] != '_') return 0;
+    if (lex_is_reserved(target)) {
+        prog_error_fmt(ERR_SYNTAX, "%s is a reserved keyword", target);
+        return 1;
+    }
+    rhs = q + (q[0] == '=' ? 1 : 2);
+    if (!expr_whole(rhs)) {
+        prog_error(ERR_SYNTAX, "Syntax error");
+        return 1;
+    }
+    if (ast_eval_adv(&expr_ctx, &rhs, &val) != 0) {
+        report_expr_error();
+        return 1;
+    }
+    talk_value(&val);
+    val = val_as_variable(&val);
+    memvar_locals_hidden++;
+    memvar_set(&memvar_store, target, &val);
+    memvar_locals_hidden--;
+    return 1;
+}
+
 static void cmd_store(dbf_t *db, lexer_t *l) {
     char expr_str[256];
     value_t val;
@@ -6819,11 +6862,11 @@ static void h_clear(dbf_t *db, lexer_t *l) {
     lex_next(l); /* skip CLEAR */
     if (cmd_kw(l, "ALL")) {
         cmd_close_all();
-        memvar_release_all(&memvar_store);
+        memvar_clear(&memvar_store);
         prog_set_procedure(NULL);
         lex_next(l);
     } else if (cmd_kw(l, "MEMORY")) {
-        memvar_release_all(&memvar_store);
+        memvar_clear(&memvar_store);
         lex_next(l);
     } else if (cmd_kw(l, "GETS")) {
         screen_clear_gets();
@@ -7015,7 +7058,9 @@ static void h_modify(dbf_t *db, lexer_t *l) {
  * order, SAVE ALL [LIKE | EXCEPT <skeleton>] TO <file> (RL: SAVE ALL LIKE
  * frm_* TO &mem_file).  The file is dBASE III's .MEM: a 32-byte head per
  * variable -- the name, the type letter with its high bit set, the
- * length -- then the value; 0x1A at the end.  Arrays, blocks and objects
+ * length and decimals -- then the value; 0x1A at the end.  A number's
+ * length is its whole width, ten columns, the point and its decimals for
+ * 12.345 (14); a date's is 0 (each as dBASE III writes them).  Arrays, blocks and objects
  * are not saved, as Clipper does not save them. */
 static int mem_name_matches(const char *name, const char *skel, int like) {
     if (!skel[0]) return 1;
@@ -7105,8 +7150,9 @@ static void h_save(dbf_t *db, lexer_t *l) {
         case VAL_NUM: {
             double d = mv->val.num;
             head[11] = 'N' | 0x80;
-            head[16] = (unsigned char)(mv->val.nwidth > 0 ? mv->val.nwidth : 10);
-            head[17] = (unsigned char)(mv->val.ndec >= 0 ? mv->val.ndec : 0);
+            int dec = mv->val.ndec > 0 ? mv->val.ndec : 0;
+            head[16] = (unsigned char)((mv->val.nwidth > 0 ? mv->val.nwidth : 10) + (dec ? dec + 1 : 0));
+            head[17] = (unsigned char)dec;
             fwrite(head, 1, 32, fp);
             fwrite(&d, 1, 8, fp);
             break;
@@ -7114,7 +7160,6 @@ static void h_save(dbf_t *db, lexer_t *l) {
         case VAL_DATE: {
             double d = (double)mv->val.date;
             head[11] = 'D' | 0x80;
-            head[16] = 1;
             fwrite(head, 1, 32, fp);
             fwrite(&d, 1, 8, fp);
             break;
@@ -7170,7 +7215,7 @@ static void h_restore(dbf_t *db, lexer_t *l) {
     mem_file_name(fname, sizeof(fname), fname);
     fp = fopen(fname, "rb");
     if (!fp) { file_not_found(fname); return; }
-    if (!additive) memvar_release_all(&memvar_store);
+    if (!additive) memvar_clear(&memvar_store);
     for (;;) {
         unsigned char head[32];
         char name[MEMVAR_NAMELEN];
@@ -7189,8 +7234,9 @@ static void h_restore(dbf_t *db, lexer_t *l) {
             free(buf);
         } else if (type == 'N') {
             double d;
+            int dec = head[17] < 16 ? head[17] : 0, width = head[16] - (dec ? dec + 1 : 0);
             if (fread(&d, 1, 8, fp) != 8) break;
-            v = val_num(d);
+            v = val_num_dec(d, dec, width > 10 ? width : 0);   /* its decimals kept: 12.345 * 2 is 24.690 */
         } else if (type == 'D') {
             double d;
             if (fread(&d, 1, 8, fp) != 8) break;
@@ -8417,6 +8463,7 @@ int cmd_execute(dbf_t *db, char *line) {
         (void)system(skip_ws(p + 1));
         return 0;
     }
+    if (*p == '&' && macro_assign(p)) return 0;
     if (*p == '&') {
         /* A statement that begins with a macro (&el[M->page] = 1, &cmd):
          * the text the macro stands for is the statement */

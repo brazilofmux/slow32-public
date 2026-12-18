@@ -874,7 +874,11 @@ static ast_node_t *ast_parse_primary(lexer_t *l, memvar_store_t *store, const ch
         }
 
         /* Bare identifier → resolve at eval time (field first, then memvar) */
-        return node_memvar(name);
+        {
+            ast_node_t *n = node_memvar(name);
+            if (n) n->no_locals = (unsigned char)t.from_macro;
+            return n;
+        }
     }
 
     default:
@@ -1069,6 +1073,22 @@ int val_find(const value_t *hay, const value_t *needle, int from) {
     return -1;
 }
 
+/* a - b as dBASE III takes it: a difference more than 44 binary places
+ * below the larger operand is 0, the last eight bits of the double's 52
+ * not counted.  So 0.1 + 0.2 - 0.3 is 0 and 0.1 + 0.2 = 0.3 is true
+ * there, and every comparison of numbers is this difference's sign
+ * (1 = 1.000000000000056 true, 1.000000000000057 false; 9, 1000 and 1E10
+ * measured alike).  Clipper's display (a compiled program) keeps the
+ * exact difference. */
+static double num_diff(double a, double b) {
+    double d = a - b, m = fabs(a) > fabs(b) ? fabs(a) : fabs(b);
+    int em, ed;
+    if (d == 0 || !isfinite(d) || !val_dbase_widths()) return d;
+    (void)frexp(m, &em);
+    (void)frexp(d, &ed);
+    return ed < em - 44 ? 0.0 : d;
+}
+
 static int binop_core(expr_ctx_t *ctx, ast_op_t op, const value_t *left, const value_t *right,
                       value_t *result) {
     switch (op) {
@@ -1076,7 +1096,7 @@ static int binop_core(expr_ctx_t *ctx, ast_op_t op, const value_t *left, const v
     /* ---- Arithmetic ---- */
     case OP_ADD:
         if (left->type == VAL_NUM && right->type == VAL_NUM) {
-            *result = num_result(op, left->num + right->num, left, right);
+            *result = num_result(op, num_diff(left->num, -right->num), left, right);
         } else if (left->type == VAL_CHAR && right->type == VAL_CHAR) {
             /* String concatenation, any length */
             int ll = val_len(left), rl = val_len(right);
@@ -1097,7 +1117,7 @@ static int binop_core(expr_ctx_t *ctx, ast_op_t op, const value_t *left, const v
 
     case OP_SUB:
         if (left->type == VAL_NUM && right->type == VAL_NUM) {
-            *result = num_result(op, left->num - right->num, left, right);
+            *result = num_result(op, num_diff(left->num, right->num), left, right);
         } else if (left->type == VAL_DATE && right->type == VAL_DATE) {
             *result = val_num((double)(left->date - right->date));
         } else if (left->type == VAL_DATE && right->type == VAL_NUM) {
@@ -1220,7 +1240,7 @@ static int binop_core(expr_ctx_t *ctx, ast_op_t op, const value_t *left, const v
         }
 
         if (left->type == VAL_NUM && right->type == VAL_NUM) {
-            double d = left->num - right->num;
+            double d = num_diff(left->num, right->num);
             if (isnan(d)) {   /* an overflow (1/0): every comparison false, <> as well (dBASE III) */
                 *result = val_logic(0);
                 return 0;
@@ -1570,7 +1590,15 @@ static int store_to(ast_node_t *t, expr_ctx_t *ctx, const value_t *row, const va
     switch (t->type) {
     case AST_INDEX:        return ast_store_index(ctx, row, col, val);
     case AST_SEND:         return ast_store_send(ctx, row, t->send.name, val);
-    case AST_MEMVAR:       return ast_store_name(ctx, t->name, val);
+    case AST_MEMVAR:
+        if (t->no_locals) {   /* &name = x: the PRIVATE or PUBLIC, made if none */
+            int rc;
+            memvar_locals_hidden++;
+            rc = ast_store_name(ctx, t->name, val);
+            memvar_locals_hidden--;
+            return rc;
+        }
+        return ast_store_name(ctx, t->name, val);
     case AST_FIELD:        return ast_store_alias_field(ctx, "FIELD", t->name, val);
     case AST_ALIAS_FIELD:  return ast_store_alias_field(ctx, t->alias_field.alias, t->alias_field.field, val);
     case AST_ARRAY_ACCESS: return ast_store_elem(ctx, t->array.name, row, col, val);
@@ -1634,6 +1662,13 @@ int ast_eval(ast_node_t *node, expr_ctx_t *ctx, value_t *result) {
 
     case AST_MEMVAR:
     case AST_REF:
+        if (node->no_locals) {
+            int rc;
+            memvar_locals_hidden++;
+            rc = ast_eval_name(ctx, node->name, result);
+            memvar_locals_hidden--;
+            return rc;
+        }
         return ast_eval_name(ctx, node->name, result);
 
     case AST_ALIAS_FIELD:

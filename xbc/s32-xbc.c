@@ -2486,7 +2486,15 @@ static int emit_stmt(emit_t *e, const char *p) {
         }
     }
     if (e->in_fn && is_kw(p, "PRIVATE")) {
+        char skel[MAX_NAME];
         p = skip_ws(p + 7);
+        if (memvar_parse_all(p, skel, (int)sizeof skel) >= 0) {   /* PRIVATE ALL [LIKE | EXCEPT skel] */
+            emit_indent(e->out, e->depth);
+            fprintf(e->out, "clip_private_all(&scope, ");
+            c_escape(e->out, p);
+            fprintf(e->out, ");\n");
+            return 0;
+        }
         n = parse_namelist(p, names, MAX_PARAMS);
         for (i = 0; i < n; i++) {
             emit_indent(e->out, e->depth);

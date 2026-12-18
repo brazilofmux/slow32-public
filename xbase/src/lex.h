@@ -76,6 +76,7 @@ typedef struct {
     int long_len;
     double num_val;
     int logic_val;
+    int from_macro;    /* it began in a macro's text (&name): a LOCAL is not its name */
     int32_t date_val;
 } token_t;
 
