@@ -497,6 +497,10 @@ static int eval_expr(const char *expr, value_t *out) {
 
 void clip_let(const char *name, const char *expr) {
     value_t v;
+    if (!cmd_expr_whole(expr)) {   /* x = 1 2: the interpreter's error */
+        prog_error(ERR_SYNTAX, "Syntax error");
+        return;
+    }
     if (eval_expr(expr, &v) != 0) {
         return;
     }
@@ -539,6 +543,10 @@ void clip_q(const char *expr, int newline) {
         }
         p++;
         while (*p == ' ' || *p == '\t') p++;
+    }
+    if (*p) {   /* ? 1 2: the interpreter's error */
+        prog_error(ERR_SYNTAX, "Unrecognized phrase/keyword in command");
+        return;
     }
     if (newline) {
         cmd_output("\n");

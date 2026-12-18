@@ -3316,6 +3316,22 @@ static void cmd_display_status(void) {
 }
 
 /* ---- STORE expr TO var ---- */
+/* The text is one expression and nothing after it: dBASE III refuses
+ * STORE 3 4 TO x, x = 1 2, ? 1 2 and DO WHILE x > 5 6, where the rest of
+ * the line was passed over in silence.  A macro's text is judged when it
+ * is expanded. */
+static int expr_whole(const char *text) {
+    const char *pp = text, *err = NULL;
+    ast_node_t *n;
+    if (strchr(text, '&')) return 1;
+    n = ast_compile_adv(&pp, expr_ctx.vars, &err);
+    if (!n) return 1;   /* not an expression at all: the evaluator says why */
+    ast_free(n);
+    return *skip_ws(pp) == '\0';
+}
+
+int cmd_expr_whole(const char *text) { return expr_whole(text); }
+
 static void cmd_store(dbf_t *db, lexer_t *l) {
     char expr_str[256];
     value_t val;
@@ -3340,6 +3356,10 @@ static void cmd_store(dbf_t *db, lexer_t *l) {
     expr_str[len] = '\0';
     trim_right(expr_str);
 
+    if (!expr_whole(expr_str)) {
+        prog_error(ERR_SYNTAX, "Unrecognized phrase/keyword in command");
+        return;
+    }
     if (ast_eval_dynamic(expr_str, &expr_ctx, &val) != 0) {
         report_expr_error();
         return;
@@ -3811,6 +3831,10 @@ static void cmd_print_expr(const char *arg, int newline) {
         } else {
             break;
         }
+    }
+    if (*p) {   /* ? 1 2: dBASE's error, where the 2 was dropped */
+        prog_error(ERR_SYNTAX, "Unrecognized phrase/keyword in command");
+        return;
     }
 
     cmd_qout(vals, n, newline);
@@ -8434,6 +8458,10 @@ int cmd_execute(dbf_t *db, char *line) {
                     if (al.current.type == TOK_EQ || al.current.type == TOK_ASSIGN) {
                         value_t val;
                         const char *next_p = al.token_start + (al.current.type == TOK_EQ ? 1 : 2);
+                        if (!expr_whole(next_p)) {
+                            prog_error(ERR_SYNTAX, "Syntax error");
+                            return 0;
+                        }
                         if (ast_eval_adv(&expr_ctx, &next_p, &val) != 0 ||
                             ast_store_alias_field(&expr_ctx, alias, field, &val) != 0) {
                             report_expr_error();
@@ -8491,6 +8519,10 @@ int cmd_execute(dbf_t *db, char *line) {
                 }
                 value_t val;
                 const char *next_p = al.token_start + 1; /* skip = */
+                if (!expr_whole(next_p)) {
+                    prog_error(ERR_SYNTAX, "Syntax error");
+                    return 0;
+                }
                 if (ast_eval_adv(&expr_ctx, &next_p, &val) != 0) {
                     report_expr_error();
                     return 0;

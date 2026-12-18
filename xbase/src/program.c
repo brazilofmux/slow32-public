@@ -566,6 +566,38 @@ char *prog_fgets(char *buf, int size, FILE *fp) {
     return buf;
 }
 
+/* Clipper's comments taken out of a program's line: // to the end of the
+ * line, and a block from slash-star to star-slash, which may run over
+ * lines (*in_block says one is open).  Not in a string; not on a * or NOTE line, dBASE's comment, which
+ * may say anything.  They were "Unrecognized command" here, compiled
+ * programs taking them. */
+static int kw_here(const char *p, const char *kw, const char **after);
+static void prog_strip_comments(char *line, int *in_block) {
+    char *p = line, *q;
+    char quote = 0;
+    if (*in_block) {
+        q = strstr(line, "*/");
+        if (!q) { line[0] = '\0'; return; }
+        *in_block = 0;
+        memmove(line, q + 2, strlen(q + 2) + 1);
+    }
+    q = skip_ws(line);
+    if ((q[0] == '*' && q[1] != '/') || kw_here(q, "NOTE", NULL) || (q[0] == '&' && q[1] == '&')) return;
+    for (p = line; *p; p++) {
+        if (quote) { if (*p == quote) quote = 0; continue; }
+        if (*p == '"' || *p == '\'') { quote = *p; continue; }
+        if (p[0] == '&' && p[1] == '&') return;   /* dBASE's comment: the rest is its text */
+        if (p[0] == '/' && p[1] == '/') { *p = '\0'; break; }
+        if (p[0] == '/' && p[1] == '*') {
+            q = strstr(p + 2, "*/");
+            if (!q) { *p = '\0'; *in_block = 1; break; }
+            *p = ' ';   /* the comment is a blank: a, a comment, b stay two words */
+            memmove(p + 1, q + 2, strlen(q + 2) + 1);
+        }
+    }
+    trim_right(line);
+}
+
 int prog_cut_continuation(char *line) {
     char *p, *end;
     char quote = 0;
@@ -646,7 +678,52 @@ int prog_is_declaration(const char *text) {
     return 0;
 }
 
+/* A block's word abbreviated to four letters or more, as dBASE III and
+ * Clipper take it (ENDI, ENDD, OTHE, DO WHIL): the whole word, so that
+ * every scan for the block's structure sees it.  The compiler found ENDI
+ * no close for its IF, and DO WHIL ran a program named WHIL.  A word
+ * followed by = or := is a variable's assignment. */
+static const char *expand_block_word(const char *line, char *buf, int bufsz) {
+    static const char *const words[] = { "ENDIF", "ENDDO", "ENDCASE", "ENDSCAN", "ENDTEXT",
+                                         "OTHERWISE", NULL };
+    const char *p = skip_ws(line), *w = p, *rest;
+    size_t lead = (size_t)(p - line), n;
+    int i, is_do = 0;
+    if (kw_here(p, "DO", &rest)) { is_do = 1; w = rest; }
+    for (n = 0; isalpha((unsigned char)w[n]); n++) ;
+    if (n < 4 || isalnum((unsigned char)w[n]) || w[n] == '_') return line;
+    rest = skip_ws(w + n);
+    if (rest[0] == '=' || (rest[0] == ':' && rest[1] == '=')) return line;
+    if (is_do) {
+        if (n < 5 && strncasecmp(w, "WHILE", n) == 0) {
+            snprintf(buf, (size_t)bufsz, "%.*sDO WHILE%s", (int)lead, line, w + n);
+            return buf;
+        }
+        return line;
+    }
+    for (i = 0; words[i]; i++) {
+        if (n < strlen(words[i]) && strncasecmp(w, words[i], n) == 0) {
+            snprintf(buf, (size_t)bufsz, "%.*s%s%s", (int)lead, line, words[i], w + n);
+            return buf;
+        }
+    }
+    return line;
+}
+
+static const char *normalize_line(const char *line, prog_block_stack_t *st, char *out, int outsz);
+
 const char *prog_normalize_line(const char *line, prog_block_stack_t *st, char *out, int outsz) {
+    char buf[MAX_LINE_LEN];
+    const char *x = expand_block_word(line, buf, (int)sizeof buf);
+    const char *r = normalize_line(x, st, out, outsz);
+    if (r == buf) {   /* the expanded line, as it stood: the caller's buffer */
+        snprintf(out, (size_t)outsz, "%s", buf);
+        return out;
+    }
+    return r;
+}
+
+static const char *normalize_line(const char *line, prog_block_stack_t *st, char *out, int outsz) {
     const char *p = skip_ws(line), *q;
     size_t lead = (size_t)(p - line);
 
@@ -1146,9 +1223,11 @@ static program_t *prog_load(const char *filename) {
     prog_block_stack_t blocks = { { 0 }, 0 };   /* for bare END (prog_normalize_line) */
     int fileline = 0;
     int src_utf8 = cp_file_is_utf8(fp);   /* the program's codepage from the file's (codepage.h) */
+    int in_comment = 0;   /* inside a block comment */
     while (prog_fgets(line, sizeof(line), fp)) {
         trim_right(line);
         fileline++;
+        prog_strip_comments(line, &in_comment);
 
         /* Line continuation: ; at end */
         while (prog_cut_continuation(line)) {   /* a ; before a trailing comment continues too */
@@ -1156,6 +1235,7 @@ static program_t *prog_load(const char *filename) {
             if (!prog_fgets(next, sizeof(next), fp)) break;
             fileline++;
             trim_right(next);
+            prog_strip_comments(next, &in_comment);
             /* The continuation's indentation is one blank: it separates the
              * tokens ("22" then ".AND." on the next line; joined tight they
              * lexed as the number 22. and a word) */
@@ -2297,6 +2377,12 @@ void prog_do(const char *arg) {
 
         if (!state.running) {
             printf("DO WHILE not allowed in interactive mode.\n");
+            return;
+        }
+
+        if (!cmd_expr_whole(cond)) {   /* DO WHILE x > 5 6 */
+            prog_error(ERR_SYNTAX, "Syntax error");
+            state.pc++;
             return;
         }
 

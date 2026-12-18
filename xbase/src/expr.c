@@ -80,9 +80,18 @@ int val_int_width(const value_t *v) { return v->nwidth > 0 ? v->nwidth : 10; }
 
 value_t val_num_literal(double n, const char *text) {
     const char *dot = text ? strchr(text, '.') : NULL;
+    const char *e = text ? strpbrk(text, "eE") : NULL;
     int dec = 0;
     if (dot) {
         while (dot[1 + dec] >= '0' && dot[1 + dec] <= '9') dec++;
+    }
+    if (e) {   /* 1E+2, 3e-1: the decimals the value needs, as wide as its digits */
+        int w = 1;
+        double a = fabs(n);
+        dec -= atoi(e + 1);
+        if (dec < 0) dec = 0;
+        while (a >= 10.0 && w < 40) { a /= 10.0; w++; }
+        return val_num_dec(n, dec, val_dbase_widths() ? w : 0);
     }
     if (val_dbase_widths() && text) {   /* as wide as it is written: 5 one, 1. two, .5 one */
         int w = (int)strlen(text) - (dec > 0 ? dec + 1 : 0);

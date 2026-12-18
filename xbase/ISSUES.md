@@ -1161,3 +1161,28 @@ words now.  The interpreter ended with status 0 whatever ERRORLEVEL(n)
 had set; it ends with ERRORLEVEL()'s, as a compiled program does.
 Tests: xbc/tests/mainargs.prg (run with arguments by run-tests.sh), and
 test_exit_status in tests/run-tests.sh.
+
+### How source is written: five defects of the manual's chapter 3 — RESOLVED 2026-12-17
+
+Each held against dBASE III PLUS 1.1:
+
+- Text after an expression was passed over: ? 1 2 printed 1, x = 1 2
+  set x to 1, STORE 3 4 TO y stored 3, DO WHILE x > 5 6 looped on
+  x > 5 -- in both programs.  Each is dBASE III's error now
+  ("Unrecognized phrase/keyword in command", "Syntax error").  IF still
+  passes over what follows its condition, as dBASE III's does.  A test's
+  own line had the defect ("... (".T." read back ...)" printed only its
+  first string).
+- 1E3 and 3e-1, which dBASE III reads, were the number 1 and an error
+  or nothing after it.
+- .Y. and .N. were errors; dBASE III takes them as .T. and .F.
+- ENDI, ENDD, ENDC, OTHE and DO WHIL, four letters of the word as
+  dBASE III and Clipper take them: the compiler found no close for the
+  block, and DO WHIL ran a program named WHIL.  prog_normalize_line
+  spells them out for both programs.
+- // and /* */ were "Unrecognized command" in the interpreter, which
+  meant to take them (its scans for continuation and blocks know //);
+  compiled programs took them.  They are taken out as a program is read,
+  except on * and NOTE lines and in strings.
+
+Tests: test_source_forms (SRCFORM.PRG, JUNK.PRG), test_get_var.

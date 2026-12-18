@@ -276,9 +276,22 @@ token_type_t lex_next(lexer_t *l) {
             if (c == '.' && l->macro_depth == 0 &&
                 (strncasecmp(l->p, "AND.", 4) == 0 || strncasecmp(l->p, "OR.", 3) == 0 ||
                  strncasecmp(l->p, "NOT.", 4) == 0 || strncasecmp(l->p, "T.", 2) == 0 ||
-                 strncasecmp(l->p, "F.", 2) == 0))
+                 strncasecmp(l->p, "F.", 2) == 0 || strncasecmp(l->p, "Y.", 2) == 0 ||
+                 strncasecmp(l->p, "N.", 2) == 0))
                 break;
             t->text[i++] = c;
+        }
+        /* an exponent, 1E+2 or 3e-1 (dBASE III reads them so; they read
+         * as 1 and dropped the rest of the line) */
+        if ((c == 'e' || c == 'E') && l->macro_depth == 0 &&
+            (isdigit((unsigned char)l->p[0]) ||
+             ((l->p[0] == '+' || l->p[0] == '-') && isdigit((unsigned char)l->p[1]))) &&
+            i < (int)sizeof(t->text) - 4) {
+            t->text[i++] = c;
+            c = lex_get_char(l);
+            t->text[i++] = c;
+            while (isdigit((unsigned char)(c = lex_get_char(l))) && i < (int)sizeof(t->text) - 1)
+                t->text[i++] = c;
         }
         t->text[i] = '\0';
         lex_unget_char(l, c);
@@ -307,6 +320,9 @@ token_type_t lex_next(lexer_t *l) {
             if (str_icmp(buf, "NOT") == 0) { t->type = TOK_NOT; return t->type; }
             if (str_icmp(buf, "T") == 0) { t->type = TOK_LOGIC; t->logic_val = 1; return t->type; }
             if (str_icmp(buf, "F") == 0) { t->type = TOK_LOGIC; t->logic_val = 0; return t->type; }
+            /* .Y. and .N.: dBASE III's other spelling of .T. and .F. */
+            if (str_icmp(buf, "Y") == 0) { t->type = TOK_LOGIC; t->logic_val = 1; return t->type; }
+            if (str_icmp(buf, "N") == 0) { t->type = TOK_LOGIC; t->logic_val = 0; return t->type; }
         }
         /* Backtrack if not a dot keyword */
         while (i > 0) lex_unget_char(l, buf[--i]);

@@ -29,7 +29,7 @@ t = SPACE(3)
 READ
 
 ? "[" + t + "]", LEN(t)
-? "--- A logical accepted as it stood stays true (".T." read back was false) ---"
+? "--- A logical accepted as it stood stays true ('.T.' read back was false) ---"
 lv = .T.
 @ 6,1 GET lv
 READ

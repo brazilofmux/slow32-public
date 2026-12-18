@@ -49,7 +49,7 @@ xBase interpreter 1.0
 . 
 [   ]          3
 . 
---- A logical accepted as it stood stays true (
+--- A logical accepted as it stood stays true ('.T.' read back was false) ---
 . 
 .T.
 . 
