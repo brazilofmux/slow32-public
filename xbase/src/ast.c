@@ -577,12 +577,13 @@ static ast_node_t *ast_parse_mul(lexer_t *l, memvar_store_t *store, const char *
     return left;
 }
 
-/* power_expr → unary [ (** | ^) unary ] */
+/* power_expr → unary { (** | ^) unary }, from the left: 2 ^ 3 ^ 2 is 64
+ * (dBASE III); it read 2 ^ 3 and dropped the rest */
 static ast_node_t *ast_parse_power(lexer_t *l, memvar_store_t *store, const char **error) {
     ast_node_t *left = ast_parse_unary(l, store, error);
     if (!left) return NULL;
 
-    if (lex_peek(l) == TOK_POWER) {
+    while (lex_peek(l) == TOK_POWER) {
         ast_node_t *right;
         lex_next(l);
         right = ast_parse_unary(l, store, error);
@@ -1052,6 +1053,10 @@ static value_t num_result(ast_op_t op, double r, const value_t *left, const valu
             int a = nl + dr, b = nr + dl, d = dmax > val_set_decimals ? dmax : val_set_decimals;
             return val_num_dec(r, d, (a > b ? a : b) + 1);
         }
+        case OP_POWER: {                         /* ten columns less the left's decimals and point */
+            int d = dl > val_set_decimals ? dl : val_set_decimals, w = 10 - (dl > 0 ? dl + 1 : 0);
+            return val_num_dec(r, d, w > 1 ? w : 1);   /* 2^3 8.00 in 13, 2.5^2 6.25 in 11 */
+        }
         default: break;
         }
     }
@@ -1063,11 +1068,12 @@ static value_t num_result(ast_op_t op, double r, const value_t *left, const valu
 }
 
 /* The first position (0-based) of needle in hay at or after from, bytes
- * compared, lengths honoured; -1 when absent */
+ * compared, lengths honoured; -1 when absent.  The empty string is found
+ * nowhere: AT("", "abc") is 0 and "" $ "abc" false in dBASE III */
 int val_find(const value_t *hay, const value_t *needle, int from) {
     int hl = val_len(hay), nl = val_len(needle), i;
     const char *h = val_text(hay), *n = val_text(needle);
-    if (nl == 0) return hl > 0 ? 0 : -1;
+    if (nl == 0) return -1;
     for (i = from < 0 ? 0 : from; i + nl <= hl; i++)
         if (h[i] == n[0] && memcmp(h + i, n, (size_t)nl) == 0) return i;
     return -1;
@@ -1089,6 +1095,12 @@ static double num_diff(double a, double b) {
     return ed < em - 44 ? 0.0 : d;
 }
 
+/* dBASE III's blank date in arithmetic: plus or minus days it stays
+ * blank, and a difference with one is 0 (Clipper counts it as day 0) */
+static int blank_date_arith(const value_t *d) {
+    return d->date <= 0 && val_dbase_widths();
+}
+
 static int binop_core(expr_ctx_t *ctx, ast_op_t op, const value_t *left, const value_t *right,
                       value_t *result) {
     switch (op) {
@@ -1107,9 +1119,9 @@ static int binop_core(expr_ctx_t *ctx, ast_op_t op, const value_t *left, const v
             *result = val_strn(buf, ll + rl);
             free(buf);
         } else if (left->type == VAL_DATE && right->type == VAL_NUM) {
-            *result = val_date(left->date + (int32_t)right->num);
+            *result = blank_date_arith(left) ? val_date(0) : val_date(left->date + (int32_t)right->num);
         } else if (left->type == VAL_NUM && right->type == VAL_DATE) {
-            *result = val_date(right->date + (int32_t)left->num);
+            *result = blank_date_arith(right) ? val_date(0) : val_date(right->date + (int32_t)left->num);
         } else {
             ctx->error = "Type mismatch in +"; return -1;
         }
@@ -1119,9 +1131,10 @@ static int binop_core(expr_ctx_t *ctx, ast_op_t op, const value_t *left, const v
         if (left->type == VAL_NUM && right->type == VAL_NUM) {
             *result = num_result(op, num_diff(left->num, right->num), left, right);
         } else if (left->type == VAL_DATE && right->type == VAL_DATE) {
-            *result = val_num((double)(left->date - right->date));
+            *result = blank_date_arith(left) || blank_date_arith(right) ? val_num(0)
+                    : val_num((double)(left->date - right->date));
         } else if (left->type == VAL_DATE && right->type == VAL_NUM) {
-            *result = val_date(left->date - (int32_t)right->num);
+            *result = blank_date_arith(left) ? val_date(0) : val_date(left->date - (int32_t)right->num);
         } else if (left->type == VAL_CHAR && right->type == VAL_CHAR) {
             /* Clipper/FoxPro-style trim-concat:
                trim trailing spaces from left, append right,
@@ -1251,6 +1264,12 @@ static int binop_core(expr_ctx_t *ctx, ast_op_t op, const value_t *left, const v
                      : ctx->opts && !((set_options_t *)ctx->opts)->exact ? STR_CMP_PREFIX
                      : STR_CMP_SET_EXACT;
             cmp = str_compare(val_text(left), val_len(left), val_text(right), val_len(right), mode);
+        } else if (left->type == VAL_DATE && right->type == VAL_DATE && val_dbase_widths() &&
+                   (left->date <= 0 || right->date <= 0)) {
+            /* dBASE III: a blank date beside a date makes every comparison
+             * false (= and <> alike), two blanks every one true -- measured */
+            *result = val_logic(left->date <= 0 && right->date <= 0);
+            return 0;
         } else if (left->type == VAL_DATE && right->type == VAL_DATE) {
             int32_t d = left->date - right->date;
             cmp = (d < 0) ? -1 : (d > 0) ? 1 : 0;

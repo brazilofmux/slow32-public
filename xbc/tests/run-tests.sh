@@ -43,6 +43,7 @@ run_one doproc || fail=1
 run_one privall || fail=1
 run_one maclocal || fail=1
 run_one pubclip || fail=1
+run_one numops || fail=1
 run_one setproc || fail=1
 run_one listed "$CLIP_DIR/out" listlib.prg listsub.prg || fail=1
 run_one dosend "$CLIP_DIR/tests" || fail=1

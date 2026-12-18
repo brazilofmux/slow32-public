@@ -222,21 +222,11 @@ void ll_close_all(void) {
     }
 }
 
-/* ---- Inline sqrt via Newton's method (hardware sqrt HALTs on slow32) ---- */
+/* The square root: libm's, exact to the last bit.  It was Newton's method
+ * from x/2, thirty steps, which halving got nowhere near for a large x:
+ * SQRT(1E18) was 1027651114.08 */
 static double my_sqrt(double x) {
-    double guess, prev;
-    int i;
-    if (x <= 0.0) return 0.0;
-    guess = x;
-    /* Rough initial guess */
-    if (x > 1.0) guess = x / 2.0;
-    for (i = 0; i < 30; i++) {
-        prev = guess;
-        guess = (guess + x / guess) / 2.0;
-        /* Check convergence */
-        if (guess == prev) break;
-    }
-    return guess;
+    return x <= 0.0 ? 0.0 : sqrt(x);
 }
 
 static double my_fabs(double x) {
@@ -630,10 +620,17 @@ static int fn_str(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         if (nargs >= 3 && args[2].type == VAL_NUM) dec = (int)args[2].num;
         if (width > (int)sizeof(buf) - 1) width = (int)sizeof(buf) - 1;
         if (width < 1) width = 1;
-        if (dec > 0)
-            snprintf(buf, sizeof(buf), "%*.*f", width, dec, n);
-        else  /* half away from zero, in a double: no 32-bit wrap */
-            snprintf(buf, sizeof(buf), "%*.0f", width, n >= 0.0 ? floor(n + 0.5) : -floor(0.5 - n));
+        {
+            /* rounded as ROUND() rounds -- a half up in dBASE III, STR(-2.5,
+             * 3) -2, away from zero in Clipper -- then shown: printf alone
+             * took an exact half to the even digit, STR(0.125, 5, 2) 0.12 */
+            double p = 1.0, r;
+            int i;
+            for (i = 0; i < dec && i < 20; i++) p *= 10.0;
+            r = n * p;
+            r = (val_dbase_widths() || r >= 0.0) ? floor(r + 0.5) : -floor(0.5 - r);
+            snprintf(buf, sizeof(buf), "%*.*f", width, dec > 0 ? dec : 0, isfinite(r) ? r / p : n);
+        }
         val_unsign_zero(buf);
         if ((int)strlen(buf) > width || !isfinite(n)) {   /* too wide, or an overflow: asterisks */
             memset(buf, '*', width);
@@ -1024,7 +1021,8 @@ static int fn_cdow(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         ctx->error = "CDOW requires (date)";
         return -1;
     }
-    *result = val_str(args[0].date == 0 ? "" : date_dow_name(date_dow(args[0].date)));
+    /* the blank date's day: "Unknown" to dBASE III, "" to Clipper */
+    *result = val_str(args[0].date == 0 ? (val_dbase_widths() ? "Unknown" : "") : date_dow_name(date_dow(args[0].date)));
     return 0;
 }
 
@@ -1035,7 +1033,7 @@ static int fn_cmonth(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result)
         ctx->error = "CMONTH requires (date)";
         return -1;
     }
-    if (args[0].date == 0) { *result = val_str(""); return 0; }
+    if (args[0].date == 0) { *result = val_str(val_dbase_widths() ? "Unknown" : ""); return 0; }
     date_from_jdn(args[0].date, &y, &m, &d);
     *result = val_str(date_month_name(m));
     return 0;

@@ -1238,3 +1238,30 @@ Held against dBASE III PLUS 1.1 and the Clipper 5.2 guide:
 Tests: test_data_values (DATA4.PRG, PRIVALL.PRG, MACLOCAL.PRG);
 xbc/tests privall, maclocal, pubclip; test_bignum's CTOD("02/31/86") is
 03/03/86.
+
+### Expressions: the manual's chapter 5 — RESOLVED 2026-12-17
+
+Held against dBASE III PLUS 1.1:
+
+- 2 ^ 3 ^ 2 was 8 in both programs: the parser took one power and
+  dropped the rest of the line (chapter 3's check made it an error).
+  Powers apply from the left, 64, as in dBASE III.
+- SQRT() of a large number was wrong in both programs: thirty steps of
+  Newton's method from x / 2 (SQRT(1E18) was 1027651114.08).  libm's
+  sqrt(), which the old comment said SLOW-32 lacked.
+- "" $ "abc" was .T. and AT("", "abc") 1, in both; dBASE III: .F., 0.
+- STR(n, w, d) took an exact half to the even digit (STR(0.125, 5, 2)
+  0.12); it rounds as ROUND() does now, a half up under the interpreter
+  (dBASE III: 0.13, and STR(-2.5, 3) -2), away from zero compiled.
+- The blank date under the interpreter is dBASE III's unknown day:
+  beside a date every comparison is false, two blanks are equal under
+  every one, blank plus days is blank, a difference with one 0, CDOW()
+  and CMONTH() "Unknown".  It was day 0, as Clipper has it, which
+  compiled programs keep.
+- A power's width under the interpreter is dBASE III's: ten columns
+  less the left operand's decimals and point, SET DECIMALS or the left's
+  decimals.  A number wider than its width loses decimals one at a time,
+  then is shown as .1524157E+17 in the width, digits cut (dBASE III).
+
+Tests: test_expr_values (EXPR5.PRG, the same bytes as dBASE III
+prints); xbc/tests numops.

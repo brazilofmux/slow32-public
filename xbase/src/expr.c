@@ -122,11 +122,42 @@ void val_to_display(const value_t *v, char *buf, int size) {
             buf[w] = '\0';
             return;
         }
-        snprintf(buf, size, "%*.*f", width + (dec > 0 ? dec + 1 : 0), dec, v->num);
+        {
+            int total = width + (dec > 0 ? dec + 1 : 0);
+            int n = snprintf(buf, size, "%*.*f", total, dec, v->num);
+            /* A number past its own width (dBASE III; a width it was given,
+             * as 2 ^ 3's ten columns): a decimal at a time dropped until it
+             * fits, -1524155677489.0; then .1524157E+17 in the width, the
+             * digits cut, not rounded -- measured against dBASE III */
+            if (n > total && v->nwidth > 0 && val_dbase_widths()) {
+                while (dec > 0 && n > total) n = snprintf(buf, size, "%*.*f", total, --dec, v->num);
+                if (n > total) val_e_notation(v->num, total, buf, size);
+            }
+        }
         val_unsign_zero(buf);
         return;
     }
     val_to_string(v, buf, size);
+}
+
+void val_e_notation(double x, int width, char *buf, int size) {
+    char digits[40];
+    int nd = width - 6, exp10, i;   /* the sign's column, the point, E, its sign, two digits */
+    const char *e;
+    if (nd < 1) nd = 1;
+    if (nd > 17) nd = 17;
+    snprintf(digits, sizeof digits, "%.17e", fabs(x));   /* d.ddd...e+XX */
+    e = strchr(digits, 'e');
+    exp10 = e ? atoi(e + 1) + 1 : 0;                       /* .ddd: one place more */
+    {
+        char m[24];
+        int k = 0;
+        m[k++] = digits[0];
+        for (i = 2; k < nd && digits[i] && digits[i] != 'e'; i++) m[k++] = digits[i];
+        m[k] = '\0';
+        snprintf(buf, size, "%c.%sE%c%02d", x < 0 ? '-' : ' ', m, exp10 < 0 ? '-' : '+',
+                 exp10 < 0 ? -exp10 : exp10);
+    }
 }
 
 /* The empty string and the 256 one-byte strings, made often (SUBSTR(s,
