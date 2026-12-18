@@ -1,0 +1,55 @@
+SLOW-32 xBase
+xBase interpreter 1.0
+
+. . 
+ name
+ Hal       
+
+ name       age
+ Hal         61
+
+Record#  name        age
+      1  Ada          36
+      2  Brian         7
+
+Record#  age  age * 1.5
+      3   52       78.0
+      8   61       91.5
+
+      6 records summed
+     salary     age
+    8631.50     268
+      8 records summed
+   age * 1
+       304
+      3 records averaged
+  salary  age
+ 1226.83   44
+No records summed
+     salary
+       0.00
+No records averaged
+ age
+   0
+No records 
+Record#  name
+      1  Ada       
+      2  Brian     
+      4  Dot       
+
+Record#  name
+      3 *Cy        
+      4  Dot       
+
+         3
+Record#  name
+      2  Brian     
+      5  Eve       
+
+         5
+Record#  name
+      5  Eve       
+      6  Fay       
+. 
+at the prompt
+. 

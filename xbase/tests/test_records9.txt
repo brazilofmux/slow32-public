@@ -1,0 +1,4 @@
+SET TALK OFF
+DO RECORDS9
+? "at the prompt"
+QUIT

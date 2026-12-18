@@ -71,8 +71,9 @@ static void talk_line(const char *fmt, ...) {
     cmd_output("\n");
     cmd_output(buf);
 }
-static void talk_records(long n, const char *verb) {   /* "      2 records copied" */
-    talk_line("%7ld record%s %s", n, n == 1 ? "" : "s", verb);
+static void talk_records(long n, const char *verb) {   /* "      2 records copied", "No records copied" */
+    if (n == 0) talk_line("No records %s", verb);
+    else talk_line("%7ld record%s %s", n, n == 1 ? "" : "s", verb);
 }
 /* the value a variable was given, as ? shows it (x = A + 1, STORE) */
 static void talk_value(const value_t *v) {
@@ -1684,6 +1685,23 @@ typedef enum {
  * record further on after NEXT n */
 static enum { WALK_END, WALK_LIMIT, WALK_WHILE, WALK_STOP } walk_end;
 
+/* Whether a walk passes over the record it is on, as SKIP passes it (SET
+ * DELETED, the filter), so that NEXT does not count it -- all but the
+ * record NEXT, REST and RECORD begin at, which is taken as it stands: GO
+ * puts the pointer on a record the filter hides, and dBASE III's LIST NEXT
+ * 2 lists it (Clipper's scope, a DBSKIP() walk, starts there too).
+ * *at_start: that record still to come (cleared here). */
+static int walk_passes_over(dbf_t *db, int flags, int *at_start) {
+    if (*at_start) { *at_start = 0; return 0; }
+    if ((flags & (PROC_SKIP_DELETED_SET | PROC_SKIP_DELETED_ANY)) && skip_deleted(db->record_buf))
+        return 1;
+    return (flags & PROC_USE_FILTER) && !check_filter(db);
+}
+
+static int scope_starts_here(const clause_t *c) {
+    return c->scope.type == SCOPE_NEXT || c->scope.type == SCOPE_REST || c->scope.type == SCOPE_RECORD;
+}
+
 static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t cb, void *userdata) {
     index_t *idx = controlling_index();
     uint32_t remaining = 0xFFFFFFFF;
@@ -1718,6 +1736,7 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
     if (idx && c->scope.type != SCOPE_ALL && !expr_ctx.eof_flag)
         index_sync(idx, db);   /* REST and NEXT begin at the current record */
     walk_end = WALK_END;
+    int at_start = scope_starts_here(c);
 
     while (!expr_ctx.eof_flag && (!has_limit || remaining > 0)) {
         uint32_t current_rec = idx ? index_current_recno(idx) : db->current_record;
@@ -1725,17 +1744,13 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
 
         dbf_read_record(db, current_rec);
 
-        /* A record SET DELETED or the filter hides is passed over; WHILE
-         * is asked of every other, whether FOR takes it or not (it was
-         * asked only of those FOR took: COUNT FOR n < 4 WHILE n < 6 went
-         * on past the record WHILE stops at) */
-        int matched = 1;
-        if ((flags & (PROC_SKIP_DELETED_SET | PROC_SKIP_DELETED_ANY))
-            && skip_deleted(db->record_buf))
-            matched = 0;
-        if (matched && (flags & PROC_USE_FILTER)) {
-            if (!check_filter(db)) matched = 0;
-        }
+        /* A record SET DELETED or the filter hides is passed over, as SKIP
+         * passes it, and not counted by NEXT; WHILE is asked of every
+         * other, whether FOR takes it or not (it was asked only of those
+         * FOR took: COUNT FOR n < 4 WHILE n < 6 went on past the record
+         * WHILE stops at) */
+        int hidden = walk_passes_over(db, flags, &at_start);
+        int matched = !hidden;
         if (matched && c->while_ast) {
             value_t cond;
             if (ast_eval(c->while_ast, &expr_ctx, &cond) != 0) { report_expr_error(); count = -1; goto cleanup; }
@@ -1771,10 +1786,11 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
             if (cb_result == REC_STOP) { walk_end = WALK_STOP; break; }
         }
 
-        /* NEXT n counts the records it comes to, FOR or not, and leaves the
-         * pointer on the last of them (it counted those FOR took, and went
-         * on one: COUNT NEXT 2 FOR .F. walked the file to its end) */
-        if (has_limit && --remaining == 0) { walk_end = WALK_LIMIT; break; }
+        /* NEXT n counts the records it comes to, FOR or not -- not those
+         * passed over (SET DELETED ON: LIST NEXT 3 listed two of them) --
+         * and leaves the pointer on the last (it counted those FOR took,
+         * and went on one: COUNT NEXT 2 FOR .F. walked the file to its end) */
+        if (has_limit && !hidden && --remaining == 0) { walk_end = WALK_LIMIT; break; }
 
         /* Advance: past the last, the record past the end */
         if (idx) {
@@ -1846,6 +1862,11 @@ uint32_t rec_cursor_first(rec_cursor_t *rc, dbf_t *db, const scope_t *s) {
         if (scope_bounds(db, s, &start, &end) < 0 || start < 1 || start > end || start > db->record_count) return 0;
         rc->cur = start;
         rc->end = end;
+        if (s->type == SCOPE_NEXT) {   /* counted in records in view, not numbers */
+            rc->end = db->record_count;
+            rc->limited = 1;
+            rc->remaining = s->count - 1;
+        }
         return start;
     }
     switch (s->type) {
@@ -1872,16 +1893,25 @@ uint32_t rec_cursor_first(rec_cursor_t *rc, dbf_t *db, const scope_t *s) {
 uint32_t rec_cursor_next(rec_cursor_t *rc, dbf_t *db) {
     uint32_t r;
     if (db->current_record == 0 || db->current_record > db->record_count) return 0;
-    if (!rc->idx) {
-        rc->cur = db->current_record;
-        if (rc->cur >= rc->end || rc->cur >= db->record_count) return 0;
-        return ++rc->cur;
-    }
     if (rc->limited && rc->remaining == 0) return 0;
+    if (!rc->idx) {
+        /* past the records SKIP passes over (SET DELETED, the filter): NEXT
+         * counts those in view (SCAN NEXT 3 over a deleted record took two) */
+        rc->cur = db->current_record;
+        do {
+            if (rc->cur >= rc->end || rc->cur >= db->record_count) return 0;
+            dbf_read_record(db, ++rc->cur);
+        } while (skip_deleted(db->record_buf) || !check_filter(db));
+        if (rc->limited) rc->remaining--;
+        return rc->cur;
+    }
     index_sync(rc->idx, db);
-    if (index_next(rc->idx) < 0) return 0;
-    r = index_current_recno(rc->idx);
-    if (r == 0 || r > db->record_count) return 0;
+    do {
+        if (index_next(rc->idx) < 0) return 0;
+        r = index_current_recno(rc->idx);
+        if (r == 0 || r > db->record_count) return 0;
+        dbf_read_record(db, r);
+    } while (skip_deleted(db->record_buf) || !check_filter(db));
     if (rc->limited) rc->remaining--;
     return r;
 }
@@ -2071,6 +2101,7 @@ static void cmd_aggregate(dbf_t *db, lexer_t *l, int average) {
     char vars[MAX_AGG_EXPRS][MEMVAR_NAMELEN];
     char rest[512];
     int nvars = 0, count, i;
+    int textw[MAX_AGG_EXPRS];   /* each expression as typed, the blanks before a clause counted */
     size_t rl = 0;
     lexer_t rl_lex;
 
@@ -2104,14 +2135,18 @@ static void cmd_aggregate(dbf_t *db, lexer_t *l, int average) {
         if (len >= (int)sizeof actx.expr[0]) len = (int)sizeof actx.expr[0] - 1;
         memcpy(actx.expr[actx.n], start, (size_t)len);
         actx.expr[actx.n][len] = '\0';
+        textw[actx.n] = len;
         trim_right(actx.expr[actx.n]);
         if (actx.expr[actx.n][0]) actx.n++;
         if (l->current.type == TOK_COMMA) lex_next(l);
     }
     if (actx.n == 0) {   /* every numeric field */
         for (i = 0; i < db->field_count && actx.n < MAX_AGG_EXPRS; i++)
-            if (db->fields[i].type == 'N' || db->fields[i].type == 'F')
-                str_copy(actx.expr[actx.n++], db->fields[i].name, sizeof actx.expr[0]);
+            if (db->fields[i].type == 'N' || db->fields[i].type == 'F') {
+                str_copy(actx.expr[actx.n], db->fields[i].name, sizeof actx.expr[0]);
+                textw[actx.n] = (int)strlen(actx.expr[actx.n]);
+                actx.n++;
+            }
     }
 
     /* the clauses, TO's list of variables taken out of them */
@@ -2147,18 +2182,33 @@ static void cmd_aggregate(dbf_t *db, lexer_t *l, int average) {
     count = process_records(db, &c, PROC_USE_FILTER | PROC_SKIP_DELETED_SET, agg_cb, &actx);
     if (count < 0) return;
     if (talk_dbase()) talk_records(count, average ? "averaged" : "summed");
-    if (talk_dbase() && count > 0) {
-        /* the table dBASE III shows: each column as wide as the expression
-         * (a total three wider), or as its text; a blank between columns */
+    if (talk_dbase() && !actx.seen) {
+        /* none: the expressions' widths and decimals from the record where
+         * it stands (blank at the end: a field's own), as dBASE III shows
+         * its 0.00 */
+        for (i = 0; i < actx.n; i++) {
+            value_t val;
+            if (ast_eval_dynamic(actx.expr[i], &expr_ctx, &val) == 0 && val.type == VAL_NUM) {
+                actx.ndec[i] = val.ndec;
+                actx.width[i] = val_int_width(&val) + (val.ndec > 0 ? val.ndec + 1 : 0);
+            } else {
+                expr_ctx.error = NULL;
+            }
+        }
+    }
+    if (talk_dbase()) {
+        /* the table dBASE III shows: each column as wide as the expression's
+         * value or its text as typed (the blank before a clause counted),
+         * a total three wider; a blank between columns */
         char head[1024] = "", vals[1024] = "";
         for (i = 0; i < actx.n; i++) {
-            value_t v = val_num_dec(average ? actx.total[i] / count : actx.total[i], actx.ndec[i],
-                                    0);
-            int w = actx.width[i] + (average ? 0 : 3), t = (int)strlen(actx.expr[i]);
+            value_t v = val_num_dec(count == 0 ? 0 : average ? actx.total[i] / count : actx.total[i],
+                                    actx.ndec[i], 0);
+            int w = actx.width[i] > textw[i] ? actx.width[i] : textw[i];
             char num[64];
+            w += average ? 0 : 3;
             v.nwidth = (short)(w - (actx.ndec[i] > 0 ? actx.ndec[i] + 1 : 0));
             val_to_display(&v, num, sizeof num);
-            if (t > w) w = t;
             snprintf(head + strlen(head), sizeof head - strlen(head), "%s%*s", i ? " " : "", w, actx.expr[i]);
             snprintf(vals + strlen(vals), sizeof vals - strlen(vals), "%s%*s", i ? " " : "", w, num);
         }
@@ -3079,6 +3129,9 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
      * wide as its value or its heading */
     static char exprs[DBF_MAX_FIELDS][256];
     int colw[DBF_MAX_FIELDS], colnum[DBF_MAX_FIELDS];
+    /* each expression's text as typed, the blanks before a clause after it
+     * counted: dBASE III's column is that wide (LIST age NEXT 2: 4) */
+    int textw[DBF_MAX_FIELDS];
     int dbase = val_dbase_widths();
     FILE *to_file = NULL;
     clause_t c;
@@ -3109,14 +3162,12 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
 
     clause_init(&c);
 
-    /* Consume leading scope keyword before field list.
-       dBase syntax: LIST/DISPLAY [ALL|NEXT n|RECORD n|REST] field1, field2 [FOR ...] */
-    if (cmd_kw(l, "ALL") || cmd_kw(l, "NEXT") || cmd_kw(l, "RECORD") || cmd_kw(l, "REST")) {
+    /* A scope, OFF, TO may come before the list, in any order (LIST OFF
+     * NEXT 1 name listed every field of every record) */
+    if (cmd_kw(l, "ALL") || cmd_kw(l, "NEXT") || cmd_kw(l, "RECORD") || cmd_kw(l, "REST") ||
+        cmd_kw(l, "OFF") || cmd_kw(l, "TO")) {
         if (parse_clauses(l, &c) < 0) return;   /* it stops at the list */
     }
-
-    /* OFF may come before the list (LIST OFF A + 1) */
-    if (cmd_kw(l, "OFF")) { c.off = 1; lex_next(l); }
 
     /* Check if there's a field list before remaining clauses */
     if (l->current.type == TOK_IDENT &&
@@ -3147,6 +3198,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
             if (len >= (int)sizeof exprs[0]) len = (int)sizeof exprs[0] - 1;
             memcpy(exprs[nfields], start, (size_t)len);
             exprs[nfields][len] = '\0';
+            textw[nfields] = len;
             trim_right(exprs[nfields]);
             field_indices[nfields] = dbf_find_field(db, exprs[nfields]);
             nfields++;
@@ -3212,7 +3264,10 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
             if (colnum[f] < 0) { if (to_file) fclose(to_file); return; }
             if (list_memo_column(db, field_indices[f], use_all_fields))
                 snprintf(v, sizeof v, "%*s", set_opts.memowidth < 255 ? set_opts.memowidth : 255, "");
-            colw[f] = (int)strlen(v) > (int)strlen(exprs[f]) ? (int)strlen(v) : (int)strlen(exprs[f]);
+            {
+                int tw = use_all_fields ? (int)strlen(exprs[f]) : textw[f];
+                colw[f] = (int)strlen(v) > tw ? (int)strlen(v) : tw;
+            }
         }
         if (set_heading_on(&set_opts)) {
             char row[2048];
@@ -3238,15 +3293,19 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
         }
     }
 
+    if (idx && c.scope.type != SCOPE_ALL && !past_end && !expr_ctx.eof_flag &&
+        db->current_record >= 1 && db->current_record <= db->record_count)
+        index_sync(idx, db);   /* NEXT, REST, DISPLAY begin at the current record (LIST NEXT 2 after GO 5 began where the index last stood) */
     if (!past_end) expr_ctx.eof_flag = 0;
+    int at_start = scope_starts_here(&c);
     while ((past_end || !expr_ctx.eof_flag) && (!has_limit || remaining > 0)) {
         uint32_t current_rec = idx && !past_end ? index_current_recno(idx) : db->current_record;
         if (current_rec == 0 || (current_rec > db->record_count && !past_end)) break;
 
         if (!past_end) dbf_read_record(db, current_rec);
 
-        int matched = 1;
-        if (skip_deleted(db->record_buf) || !check_filter(db)) matched = 0;
+        int hidden = walk_passes_over(db, PROC_SKIP_DELETED_SET | PROC_USE_FILTER, &at_start);
+        int matched = !hidden;
 
         /* WHILE asked of every record in view, FOR or not (process_records) */
         if (matched && c.while_cond[0]) {
@@ -3352,9 +3411,9 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
         }
         if (past_end) break;
 
-        /* NEXT N counts records examined, not records matched; the last
-         * of them is where the pointer stays */
-        if (has_limit && --remaining == 0) break;
+        /* NEXT N counts records examined, not records matched nor those
+         * passed over; the last of them is where the pointer stays */
+        if (has_limit && !hidden && --remaining == 0) break;
 
         /* Advance: past the last, the record past the end */
         if (idx) {

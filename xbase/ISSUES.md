@@ -1441,3 +1441,31 @@ messages' wording and layout are chapter 15's.
 
 Tests: test_tables8 (TABLES8.PRG, dBASE III's values), test_memo8,
 test_wide8; xbc/tests tables.
+
+### Records: the manual's chapter 9 — RESOLVED 2026-12-17
+
+Held against dBASE III PLUS 1.1 and the guide's Clipper 5.2:
+
+- NEXT counted the records SET DELETED or the filter passes over (LIST
+  NEXT 3 over a deleted record listed two; COUNT and SUM NEXT counted
+  short), in LIST, the other walks and SCAN.  It counts the records in
+  view.  The record NEXT, REST and RECORD begin at is taken as it
+  stands, as dBASE III and Clipper's DBSKIP() walk take it: GO 2 onto a
+  record the filter hides, then LIST NEXT 2, lists it and the next in
+  view (it listed nothing).
+- Under an index, LIST NEXT and REST began where the index last stood,
+  not at the record GO left (GO 5, LIST NEXT 2 listed records 4 and 5).
+- LIST OFF NEXT 1 name listed every field of every record: OFF before
+  a scope ended the clauses before the list.
+- dBASE III's LIST column is as wide as its expression as typed, the
+  blank before a following clause counted (LIST name, age NEXT 2: age
+  4 wide); SUM and AVERAGE with TALK the same, SUM three wider than the
+  wider of value and text.  With no records they say "No records
+  summed" and show zeros at the expressions' decimals; every command's
+  count of none is "No records ..." (four said "0 records").
+
+Not done: dBASE III refuses a table open in two work areas at once
+("File is already open"); both programs allow it.
+
+Tests: test_records9 (RECORDS9.PRG, dBASE III's bytes); xbc/tests
+records.
