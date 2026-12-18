@@ -1469,3 +1469,67 @@ Not done: dBASE III refuses a table open in two work areas at once
 
 Tests: test_records9 (RECORDS9.PRG, dBASE III's bytes); xbc/tests
 records.
+
+### Indexes: the manual's chapter 10 — RESOLVED 2026-12-18
+
+Held against dBASE III PLUS 1.1 (its .NDX files, normalized) and the
+guide's Clipper 5.2:
+
+- SEEK and FIND found a record SET DELETED or the filter hides (SEEK
+  "Ada" under SET FILTER TO dept <> "SALES" found Ada, in SALES).  They
+  pass over hidden records and find the next only when it has the key.
+- INDEX ON and REINDEX left deleted records out of the index, so a
+  record recalled later was in no index.  Every record is indexed.
+- SORT ON a date field sorted the dates as MM/DD/YY text.
+- An index dBASE III made on TRIM(name) ends its short keys with a NUL
+  and leaves its buffer's bytes after it: SEEK "Cy" on it found
+  nothing, and SET EXACT ON found the wrong record.  A key read from a
+  file ends at a NUL, the rest blanks (tests/dbase3/TRIMK.*, dBASE's
+  own file and output).
+- FIND "Dot" sought the quotes; FIND 900 on a numeric index sought
+  text.  The quotes come off; a numeric key takes the number.
+- A character key's length was the longest key in the data, so a
+  record added later was cut short (INDEX ON TRIM(name), then
+  "Charlotte": SEEK "Charles" found her).  It is dBASE III's, from the
+  expression's form (index.c key_static_width).  Where dBASE III makes
+  a key 1 wide (STR() with no length; LEFT, RIGHT, SPACE with a length
+  not constant) its index is useless, every key a blank, and here STR()
+  is 10 and the others the string's width: a difference the manual
+  names, as it names the NUL-ended keys (written here with blanks) and
+  dBASE III's order for a key that another begins.
+- A key past 100 characters was cut to 100 without a word: dBASE III's
+  error 23, "Index is too big (100 char maximum)", and no file left.
+- A record whose key a UNIQUE index has already raised "Uniqueness
+  violation" (143) on APPEND or REPLACE.  dBASE III and Clipper leave
+  it out of the index, with no error; APPEND put it in.
+- Under the interpreter, GO to a record the index does not hold is
+  dBASE III's error 20, "Record is not in index", and the end of the
+  file.  Compiled, GO goes there (Clipper's); LIST, DISPLAY, SCAN and
+  the other walks from such a record showed another record (DISPLAY
+  after GO 3 showed record 1).  They show it, then go on from its key.
+- LIST NEXT and REST at the end of the file set EOF() false, and under
+  an index listed from wherever the index's cursor was.
+- SEEK and FIND with no index printed "No index active." and went on:
+  dBASE III's error 26, "Database is not indexed", Clipper's
+  DBFNTX/1020 "Work area not indexed".  SEEK of the wrong type is dBASE
+  III's "Data type mismatch"; SET ORDER TO past the indexes its 106,
+  "Invalid index number".
+- Compiled, SEEK paid SET EXACT mind; Clipper's does not (the guide's
+  SEEK).  DBSEEK() ignored its soft-seek argument.  SEEK(), FoxPro's
+  function, did not pass over hidden records, and now says no "No
+  find." under TALK.
+- ON ERROR took only DO <procedure>; any other command (ON ERROR ?
+  MESSAGE()) turned it off.  dBASE III runs the command.
+
+Open, for chapter 15: ERROR() is 15 for a type mismatch where dBASE III
+gives 9, and 111 for an index that is not there where it gives 1 ("File
+does not exist"); MESSAGE() lacks dBASE III's final period.
+
+Not done: dBASE III refuses a logical key (error 90) and SORT on a
+logical field; both programs take them, false first.  Clipper 5.2's
+ORD...() functions are not there.
+
+Tests: test_index10 (INDEX10.PRG, dBASE III's bytes), test_dbase3_trim_keys
+(tests/dbase3/TRIMK.*); test_unique, test_stress_index, test_on_error,
+test_index_keyerr, test_index_boundary and test_memo_unique_rollback
+moved to dBASE III's behaviour; xbc/tests indexes.

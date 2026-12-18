@@ -201,6 +201,23 @@ else
 fi
 rm -rf "$d3dir"
 
+# An index dBASE III PLUS made on TRIM(name) (tests/dbase3/TRIMK.NDX: its
+# short keys end in a NUL, its buffer's bytes after it), read as dBASE
+# reads it: TRIMK.TXT is what dBASE III PLUS 1.1 wrote running TRIMK.PRG
+TOTAL=$((TOTAL + 1))
+d3dir=$(mktemp -d)
+cp "$BASDIR"/tests/dbase3/TRIMK.DBF "$BASDIR"/tests/dbase3/TRIMK.NDX "$BASDIR"/tests/dbase3/TRIMK.PRG "$d3dir/"
+( cd "$d3dir" && printf 'DO TRIMK\nQUIT\n' | "$EMU" $EMU_ARGS "$DBASE" >/dev/null 2>&1 )
+d3out=$(ls "$d3dir" | grep -i '^tout\.txt$' | head -1)
+if [ -n "$d3out" ] && cmp -s <(tr -d '\r' < "$d3dir/$d3out") "$BASDIR/tests/dbase3/TRIMK.TXT"; then
+    echo "  PASS: test_dbase3_trim_keys"; PASS=$((PASS + 1))
+else
+    echo "  FAIL: test_dbase3_trim_keys"
+    [ -n "$d3out" ] && diff <(tr -d '\r' < "$d3dir/$d3out") "$BASDIR/tests/dbase3/TRIMK.TXT" | head -5 | sed 's/^/      /'
+    FAIL=$((FAIL + 1))
+fi
+rm -rf "$d3dir"
+
 # The interpreter's exit status is ERRORLEVEL()'s (it was always 0)
 TOTAL=$((TOTAL + 1))
 rc=0

@@ -335,7 +335,8 @@ static int fn_dbseek(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result)
         ctx->error = "DBSEEK: no controlling index";
         return -1;
     }
-    cmd_api_seek_value(&args[0]);
+    if (nargs >= 2 && args[1].type == VAL_LOGIC) cmd_api_seek_value_soft(&args[0], args[1].logic);
+    else cmd_api_seek_value(&args[0]);
     func_call(ctx, "FOUND", NULL, 0, &f);
     *result = f;
     return 0;

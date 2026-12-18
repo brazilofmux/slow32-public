@@ -80,6 +80,8 @@ void cmd_api_set_relation(int target, struct block_s *blk, const char *text);
 void cmd_seek_missed(dbf_t *db, index_t *idx);
 int  cmd_api_seek_ready(void);
 void cmd_api_seek_value(const value_t *val);
+void cmd_api_seek_value_soft(const value_t *val, int soft);
+int cmd_seek_key(dbf_t *db, index_t *idx, const char *key, int match_len, int soft);
 typedef struct cmd_replace_state cmd_replace_state_t;
 cmd_replace_state_t *cmd_api_replace_begin(const char *const *fields, int nfields);
 void cmd_api_replace_set(cmd_replace_state_t *st, int i, const value_t *val);

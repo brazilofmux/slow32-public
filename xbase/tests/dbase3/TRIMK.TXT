@@ -1,0 +1,17 @@
+
+Record#  name
+      3  Ada       
+      5  Brian     
+      7  C         
+      4  Cy        
+      2  Cy Z      
+      1  Dot       
+      6  Eve       
+
+.T.          4
+.T.          4
+.T.          7
+.T.          5
+.T.          2
+         4 Cy        
+         2 Cy Z      

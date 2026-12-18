@@ -221,20 +221,25 @@ static int eval_index_key(index_t *idx, char *keybuf) {
 
 /* The index's cursor onto the current record, where GO n, a LOCATE's or a
  * relation's move left it elsewhere: what SKIP and CONTINUE step from.  The
- * record's key found, then the entries with that key walked to its own */
-static void index_sync(index_t *idx, dbf_t *db) {
+ * record's key found, then the entries with that key walked to its own.
+ * 0: the record is not in the index (UNIQUE left it out, or a FOR), and
+ * the cursor is at the first key not below its own, where a walk from it
+ * goes on. */
+static int index_sync(index_t *idx, dbf_t *db) {
     char key[MAX_INDEX_KEY + 1];
     uint32_t want = db->current_record;
     uint32_t n;
-    if (!idx || want == 0 || want > db->record_count) return;
-    if (index_current_recno(idx) == want) return;
-    if (eval_index_key(idx, key) != 0) { expr_ctx.error = NULL; return; }
+    if (!idx || want == 0 || want > db->record_count) return 1;
+    if (index_current_recno(idx) == want) return 1;
+    if (eval_index_key(idx, key) != 0) { expr_ctx.error = NULL; return 1; }
     index_seek(idx, key, 0);
     for (n = 0; index_current_recno(idx) != want && n < db->record_count; n++) {
         /* keys are stored ascending; a descending index walks them backwards */
         if ((idx->descending ? index_prev(idx) : index_next(idx)) < 0) break;
     }
-    if (index_current_recno(idx) != want) index_seek(idx, key, 0);
+    if (index_current_recno(idx) == want) return 1;
+    index_seek(idx, key, 0);
+    return 0;
 }
 
 /* The current record's key for idx, or "" when it is not in idx: its
@@ -269,7 +274,8 @@ static void indexes_insert_current(dbf_t *db) {
         if (idx->active) {
             char keybuf[MAX_INDEX_KEY + 1];
             index_entry_key(idx, keybuf);
-            if (keybuf[0]) index_insert(idx, keybuf, db->current_record);
+            if (keybuf[0] && !(idx->unique && index_key_exists(idx, keybuf, db->current_record)))
+                index_insert(idx, keybuf, db->current_record);
         }
     }
 }
@@ -297,9 +303,10 @@ static void indexes_capture_keys(dbf_t *db, char keys[][MAX_INDEX_KEY + 1]) {
     }
 }
 
-/* Update all active indexes after REPLACE (remove old key, insert new key).
-   Two-phase: validate all UNIQUE constraints first, then mutate.
-   Returns 0 on success, -1 if a UNIQUE constraint was violated. */
+/* Update all active indexes after REPLACE (remove old key, insert new
+   key).  A key a UNIQUE index already has from another record leaves this
+   one out of it, as dBASE III and Clipper do, with no error (here it was
+   "Uniqueness violation").  Returns 0. */
 static int indexes_update_current(dbf_t *db, char old_keys[][MAX_INDEX_KEY + 1]) {
     work_area_t *wa = cur_wa();
     char new_keys[MAX_INDEXES][MAX_INDEX_KEY + 1];
@@ -318,14 +325,12 @@ static int indexes_update_current(dbf_t *db, char old_keys[][MAX_INDEX_KEY + 1])
             (new_keys[i][0] && memcmp(old_keys[i], new_keys[i], idx->key_len) != 0)) {
             changed[i] = 1;
             if (new_keys[i][0] && idx->unique &&
-                index_key_exists(idx, new_keys[i], db->current_record)) {
-                prog_error_fmt(ERR_UNIQUE, "Uniqueness violation on index %s", idx->filename);
-                return -1;
-            }
+                index_key_exists(idx, new_keys[i], db->current_record))
+                new_keys[i][0] = '\0';
         }
     }
 
-    /* Phase 2: all checks passed — apply mutations */
+    /* Phase 2: the changes */
     for (i = 0; i < wa->num_indexes; i++) {
         if (changed[i]) {
             index_t *idx = &wa->indexes[i];
@@ -1362,6 +1367,13 @@ static void cmd_go(dbf_t *db, const char *arg) {
         dbf_read_record(db, (uint32_t)n);
         expr_ctx.eof_flag = 0;
         expr_ctx.bof_flag = 0;
+        if (val_dbase_widths() && controlling_index() && !index_sync(controlling_index(), db)) {
+            /* dBASE III's: a record UNIQUE left out of the index is not
+             * gone to, and it is at the end; Clipper goes there */
+            dbf_move_eof(db);
+            expr_ctx.eof_flag = 1;
+            prog_error(ERR_NOT_IN_INDEX, "Record is not in index");
+        }
     }
 }
 
@@ -1733,13 +1745,16 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
         remaining = c->scope.count;
         has_limit = 1;
     }
-    if (idx && c->scope.type != SCOPE_ALL && !expr_ctx.eof_flag)
-        index_sync(idx, db);   /* REST and NEXT begin at the current record */
+    /* REST and NEXT begin at the current record; one the index does not
+     * hold (UNIQUE left it out) first, then the keys after its own */
+    int off_index = idx && c->scope.type != SCOPE_ALL && !expr_ctx.eof_flag &&
+                    !index_sync(idx, db);
     walk_end = WALK_END;
     int at_start = scope_starts_here(c);
 
     while (!expr_ctx.eof_flag && (!has_limit || remaining > 0)) {
-        uint32_t current_rec = idx ? index_current_recno(idx) : db->current_record;
+        uint32_t current_rec = off_index ? db->current_record
+                             : idx ? index_current_recno(idx) : db->current_record;
         if (current_rec == 0 || current_rec > db->record_count) break;
 
         dbf_read_record(db, current_rec);
@@ -1793,7 +1808,10 @@ static int process_records(dbf_t *db, clause_t *c, int flags, record_callback_t 
         if (has_limit && !hidden && --remaining == 0) { walk_end = WALK_LIMIT; break; }
 
         /* Advance: past the last, the record past the end */
-        if (idx) {
+        if (off_index) {   /* the cursor is on the next key already */
+            off_index = 0;
+            if (index_current_recno(idx) == 0) { expr_ctx.eof_flag = 1; dbf_move_eof(db); }
+        } else if (idx) {
             if (index_next(idx) < 0) { expr_ctx.eof_flag = 1; dbf_move_eof(db); }
         } else {
             if (current_rec >= db->record_count) { expr_ctx.eof_flag = 1; dbf_move_eof(db); }
@@ -1879,7 +1897,10 @@ uint32_t rec_cursor_first(rec_cursor_t *rc, dbf_t *db, const scope_t *s) {
         /* fall through: from the current record */
     default:
         if (db->current_record == 0 || db->current_record > db->record_count) return 0;
-        index_sync(rc->idx, db);
+        if (!index_sync(rc->idx, db)) {   /* not in the index: it, then the keys after its own */
+            if (rc->limited) rc->remaining--;
+            return db->current_record;
+        }
         break;
     }
     r = index_current_recno(rc->idx);
@@ -1905,13 +1926,19 @@ uint32_t rec_cursor_next(rec_cursor_t *rc, dbf_t *db) {
         if (rc->limited) rc->remaining--;
         return rc->cur;
     }
-    index_sync(rc->idx, db);
-    do {
-        if (index_next(rc->idx) < 0) return 0;
-        r = index_current_recno(rc->idx);
-        if (r == 0 || r > db->record_count) return 0;
-        dbf_read_record(db, r);
-    } while (skip_deleted(db->record_buf) || !check_filter(db));
+    {
+        /* from a record the index does not hold, the cursor is on the next
+         * key already */
+        int step = index_sync(rc->idx, db);
+        for (;;) {
+            if (step && index_next(rc->idx) < 0) return 0;
+            step = 1;
+            r = index_current_recno(rc->idx);
+            if (r == 0 || r > db->record_count) return 0;
+            dbf_read_record(db, r);
+            if (!skip_deleted(db->record_buf) && check_filter(db)) break;
+        }
+    }
     if (rc->limited) rc->remaining--;
     return r;
 }
@@ -3293,13 +3320,22 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
         }
     }
 
-    if (idx && c.scope.type != SCOPE_ALL && !past_end && !expr_ctx.eof_flag &&
-        db->current_record >= 1 && db->current_record <= db->record_count)
-        index_sync(idx, db);   /* NEXT, REST, DISPLAY begin at the current record (LIST NEXT 2 after GO 5 began where the index last stood) */
-    if (!past_end) expr_ctx.eof_flag = 0;
+    /* NEXT, REST, DISPLAY begin at the current record (LIST NEXT 2 after
+     * GO 5 began where the index last stood); one the index does not hold
+     * first, then the keys after its own (DISPLAY showed another record) */
+    int off_index = idx && c.scope.type != SCOPE_ALL && !past_end && !expr_ctx.eof_flag &&
+                    db->current_record >= 1 && db->current_record <= db->record_count &&
+                    !index_sync(idx, db);
+    /* NEXT and REST at the end of the file show nothing, and it stays
+     * there (EOF() was false after, and under an index the walk began at
+     * whatever record its cursor was on) */
+    if (!past_end && (c.scope.type == SCOPE_ALL || c.scope.type == SCOPE_RECORD ||
+                      (db->current_record >= 1 && db->current_record <= db->record_count)))
+        expr_ctx.eof_flag = 0;
     int at_start = scope_starts_here(&c);
     while ((past_end || !expr_ctx.eof_flag) && (!has_limit || remaining > 0)) {
-        uint32_t current_rec = idx && !past_end ? index_current_recno(idx) : db->current_record;
+        uint32_t current_rec = off_index ? db->current_record
+                             : idx && !past_end ? index_current_recno(idx) : db->current_record;
         if (current_rec == 0 || (current_rec > db->record_count && !past_end)) break;
 
         if (!past_end) dbf_read_record(db, current_rec);
@@ -3416,7 +3452,10 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
         if (has_limit && !hidden && --remaining == 0) break;
 
         /* Advance: past the last, the record past the end */
-        if (idx) {
+        if (off_index) {
+            off_index = 0;
+            if (index_current_recno(idx) == 0) { expr_ctx.eof_flag = 1; dbf_move_eof(db); }
+        } else if (idx) {
             if (index_next(idx) < 0) { expr_ctx.eof_flag = 1; dbf_move_eof(db); }
         } else {
             if (db->current_record >= db->record_count) { expr_ctx.eof_flag = 1; dbf_move_eof(db); }
@@ -4896,8 +4935,6 @@ static void cmd_append_from(dbf_t *db, const char *arg) {
 
 /* ---- SORT TO file ON field [/A][/D][/C] [scope] [FOR cond] ---- */
 
-/* ---- SORT TO file ON field [/A][/D][/C] [scope] [FOR cond] ---- */
-
 typedef struct {
     uint32_t recno;
     char key[256];
@@ -4947,8 +4984,7 @@ static void sort_make_key(dbf_t *db, const sort_ctx_t *ctx, char *key) {
             value_t v = val_num(field_number(raw));
             index_format_key_value(1, &v, seg, sizeof(seg));
         } else if (ctx->key_type[k] == 2) {
-            value_t v = val_date(date_from_dbf(raw));
-            index_format_key_value(2, &v, seg, sizeof(seg));
+            str_copy(seg, raw, sizeof(seg));   /* YYYYMMDD, blank first (it sorted MM/DD/YY text) */
         } else {
             str_copy(seg, raw, sizeof(seg));
         }
@@ -5519,6 +5555,7 @@ static void cmd_index_on(dbf_t *db, lexer_t *l) {
     cur_wa()->indexes[0].unique = is_unique;
     {
         int rc = index_build(&cur_wa()->indexes[0], db, &expr_ctx, key_expr, filename, for_cond, is_descending);
+        if (rc < 0) remove(filename);   /* no file left behind, as dBASE III leaves none */
         if (rc == -2 && expr_ctx.error) {   /* the key or FOR failed on a record */
             prog_error(expr_error_code(expr_ctx.error), expr_ctx.error);
             return;
@@ -5628,15 +5665,18 @@ static index_t *seek_index(dbf_t *db) {
         return NULL;
     }
     idx = controlling_index();
-    if (!idx)
-        printf("No index active.\n");
+    if (!idx) {   /* an error, not a line printed */
+        if (!val_dbase_widths())
+            prog_error_detail("DBFNTX", 36, 1020, "Work area not indexed", db->filename, 0, 0, 0);
+        prog_error(ERR_NOT_INDEXED, val_dbase_widths() ? "Database is not indexed" : "Work area not indexed");
+    }
     return idx;
 }
 
 /* A key not found: under SET SOFTSEEK the record of the next key, when
  * there is one; otherwise the end of the file, the record past the end */
-void cmd_seek_missed(dbf_t *db, index_t *idx) {
-    uint32_t rec = set_opts.softseek ? index_current_recno(idx) : 0;
+static void seek_missed_soft(dbf_t *db, index_t *idx, int soft) {
+    uint32_t rec = soft ? index_current_recno(idx) : 0;
     expr_ctx.found = 0;
     if (rec > 0) {
         dbf_read_record(db, rec);
@@ -5647,31 +5687,56 @@ void cmd_seek_missed(dbf_t *db, index_t *idx) {
     }
 }
 
-static void seek_value(dbf_t *db, index_t *idx, const value_t *val) {
+void cmd_seek_missed(dbf_t *db, index_t *idx) {
+    seek_missed_soft(db, idx, set_opts.softseek);
+}
+
+/* SEEK and FIND: the first key at least `key`, past the records SET
+ * DELETED and the filter pass over; found when the record reached has the
+ * key (its first match_len characters, SET EXACT OFF), as dBASE III and
+ * Clipper have it (SEEK "Ada" under SET FILTER TO dept <> "SALES" found
+ * Ada, in SALES).  1 found; soft, SET SOFTSEEK's or DBSEEK()'s. */
+int cmd_seek_key(dbf_t *db, index_t *idx, const char *key, int match_len, int soft) {
+    uint32_t rec;
+    index_seek(idx, key, match_len);
+    while ((rec = index_current_recno(idx)) > 0) {
+        dbf_read_record(db, rec);
+        if (!skip_deleted(db->record_buf) && check_filter(db)) break;
+        if (index_next(idx) < 0) { rec = 0; break; }
+    }
+    if (rec > 0 && index_current_matches(idx, key, match_len)) {
+        expr_ctx.found = 1;
+        expr_ctx.eof_flag = 0;
+        expr_ctx.bof_flag = 0;
+        return 1;
+    }
+    if (rec == 0) idx->iter_page = idx->iter_pos = -1;
+    seek_missed_soft(db, idx, soft);
+    return 0;
+}
+
+static void seek_value(dbf_t *db, index_t *idx, const value_t *val, int soft, int talk) {
     char key[MAX_INDEX_KEY + 1];
+
+    if (val_dbase_widths() &&   /* dBASE III's: SEEK 12 on a character index */
+        (idx->key_type == 0) != (val->type == VAL_CHAR)) {
+        prog_error(ERR_TYPE_MISMATCH, "Data type mismatch");
+        return;
+    }
 
     index_format_key_value(idx->key_type, val, key, sizeof(key));
     if (idx->key_type == 0)
         trim_right(key);
 
     {
-    /* For string keys with SET EXACT OFF, use prefix matching */
+    /* For string keys with SET EXACT OFF, use prefix matching; Clipper's
+     * SEEK pays SET EXACT no mind (the guide's SEEK) */
     int match_len = 0;
-    if (idx->key_type == 0 && !set_opts.exact)
+    if (idx->key_type == 0 && (!set_opts.exact || !val_dbase_widths()))
         match_len = strlen(key);
 
-    if (index_seek(idx, key, match_len)) {
-        uint32_t rec = index_current_recno(idx);
-        expr_ctx.found = 1;
-        if (rec > 0) {
-            dbf_read_record(db, rec);
-            expr_ctx.eof_flag = 0;
-            expr_ctx.bof_flag = 0;
-        }
-    } else {
-        cmd_seek_missed(db, idx);
-        if (talk_dbase()) talk_line("No find.");
-    }
+    if (!cmd_seek_key(db, idx, key, match_len, soft) && talk && talk_dbase())
+        talk_line("No find.");
     } /* match_len scope */
 }
 
@@ -5686,7 +5751,7 @@ static void cmd_seek(dbf_t *db, const char *arg) {
         report_expr_error();
         return;
     }
-    seek_value(db, idx, &val);
+    seek_value(db, idx, &val, set_opts.softseek, 1);
 }
 
 /* ---- FIND <literal> ---- */
@@ -5700,29 +5765,29 @@ static void cmd_find(dbf_t *db, const char *arg) {
         return;
     }
 
-    idx = controlling_index();
-    if (!idx) {
-        printf("No index active.\n");
-        return;
-    }
+    if (!(idx = seek_index(db))) return;
 
+    /* the literal, its quotes taken off (FIND "Dot" sought the quotes);
+     * on a numeric index, the number */
     str_copy(key, p, sizeof(key));
     trim_right(key);
+    {
+        size_t n = strlen(key);
+        if (n >= 2 && ((key[0] == '"' && key[n - 1] == '"') || (key[0] == '\'' && key[n - 1] == '\'') ||
+                       (key[0] == '[' && key[n - 1] == ']'))) {
+            memmove(key, key + 1, n - 2);
+            key[n - 2] = '\0';
+        }
+    }
+    if (idx->key_type == 1) {
+        value_t v = val_num(atof(key));
+        index_format_key_value(1, &v, key, sizeof(key));
+    }
 
     {
-    int match_len = (!set_opts.exact && idx->key_type == 0) ? (int)strlen(key) : 0;
-    if (index_seek(idx, key, match_len)) {
-        uint32_t rec = index_current_recno(idx);
-        expr_ctx.found = 1;
-        if (rec > 0) {
-            dbf_read_record(db, rec);
-            expr_ctx.eof_flag = 0;
-            expr_ctx.bof_flag = 0;
-        }
-    } else {
-        cmd_seek_missed(db, idx);
-        if (talk_dbase()) talk_line("No find.");
-    }
+    int match_len = ((!set_opts.exact || !val_dbase_widths()) && idx->key_type == 0) ? (int)strlen(key) : 0;
+    if (!cmd_seek_key(db, idx, key, match_len, set_opts.softseek) && talk_dbase())
+        talk_line("No find.");
     } /* match_len scope */
 }
 
@@ -6720,14 +6785,10 @@ static void h_on(dbf_t *db, lexer_t *l) {
     (void)db;
     lex_next(l); /* skip ON */
     if (cmd_kw(l, "ERROR")) {
+        char rest[256];
         lex_next(l);
-        if (cmd_kw(l, "DO")) {
-            lex_next(l);
-            if (l->current.type == TOK_IDENT) {
-                prog_on_error(l->current.text);
-                lex_next(l);
-            } else prog_on_error(NULL);
-        } else prog_on_error(NULL);
+        lex_get_remaining(l, rest, sizeof rest);   /* after ERROR: the command */
+        prog_on_error_command(rest);
     } else if (cmd_kw(l, "KEY")) {
         /* ON KEY — clear all key handlers */
         screen_clear_key_handlers();
@@ -7081,7 +7142,8 @@ static void h_set(dbf_t *db, lexer_t *l) {
                 cur_wa()->order = n;
                 if (talk_dbase() && n > 0)   /* dBASE's; nothing for 0 */
                     talk_line("Master index: %s", cur_wa()->indexes[n - 1].filename);
-            }
+            } else if (val_dbase_widths())   /* dBASE III's; Clipper's order stays */
+                prog_error(ERR_BAD_ORDER, "Invalid index number");
         }
     } else if (cmd_kw(l, "KEY")) {
         /* SET KEY <nKey> TO [<procedure>]: the key an expression (DBU's
@@ -8043,9 +8105,15 @@ int cmd_api_seek_ready(void) {
 }
 
 void cmd_api_seek_value(const value_t *val) {
+    cmd_api_seek_value_soft(val, set_opts.softseek);
+}
+
+/* DBSEEK(value, lSoftSeek): its own soft seek, SET SOFTSEEK's without
+ * one; a function, so TALK's "No find." is not said */
+void cmd_api_seek_value_soft(const value_t *val, int soft) {
     index_t *idx = controlling_index();
     if (idx)
-        seek_value(cur_db(), idx, val);
+        seek_value(cur_db(), idx, val, soft, 0);
 }
 
 /* REPLACE f1 WITH e1 [, ...] on the current record (no scope, FOR or

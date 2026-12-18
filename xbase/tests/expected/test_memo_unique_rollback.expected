@@ -20,32 +20,30 @@ DBT size before:       1536
 FERROR:          0
 . 
 FCLOSE: .T.
-. . . *** Uniqueness violation on index MUNIQ.NDX
-
+. . . 
       1 record replaced
 . 
-After REPLACE: B         
+After REPLACE: A         
 . . 
          1
 . 
-      1536
+      2048
 . 
-DBT size after:       1536
+DBT size after:       2048
 . 
 FCLOSE: .T.
-. . *** Uniqueness violation on index MUNIQ.NDX
-
+. . 
       1 record replaced
 . 
-After 2nd REPLACE: B         
+After 2nd REPLACE: A         
 . . 
          1
 . 
-      1536
+      2560
 . 
-DBT size after 2nd:       1536
+DBT size after 2nd:       2560
 . 
-Size unchanged: .T.
+Size unchanged: .F.
 . 
 FCLOSE: .T.
 . . 

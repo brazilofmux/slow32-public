@@ -31,6 +31,7 @@ static struct {
     int lineno;             /* line where error occurred (1-based, 0=interactive) */
     char program[64];       /* program filename, ""=interactive */
     char on_error_proc[64]; /* ON ERROR handler procedure name, ""=none */
+    char on_error_cmd[256]; /* ...or the command ON ERROR runs (on_error_proc "\1") */
     int in_handler;         /* 1 = currently inside error handler */
     int block_ran;          /* the handler ran at the point of failure: not again at statement level */
     int retry;              /* set by RETRY command inside handler */
@@ -188,6 +189,7 @@ static void clipper_error_class(int code, const char *msg, int *gen, const char 
     case ERR_NO_DATABASE: *gen = 35; *desc = "Workarea not in use"; *sub = 1020; break;
     case ERR_ALIAS_NOT_FOUND: *gen = 15; *desc = "Alias does not exist"; *sub = 1002; break;
     case ERR_STACK_OVERFLOW: *gen = 8; *desc = "Complexity error"; break;
+    case ERR_INDEX_TOO_BIG: *gen = 31; *desc = "Limit exceeded"; break;
     case ERR_SYNTAX: case ERR_UNRECOGNIZED: *gen = 7; break;   /* our text says which */
     default: break;
     }
@@ -607,6 +609,7 @@ int expr_error_code(const char *msg) {
     if (strstr(msg, "ivision by zero")) return ERR_DIV_ZERO;
     if (strstr(msg, "ype mismatch")) return ERR_TYPE_MISMATCH;
     if (strcmp(msg, "Not a Logical expression") == 0) return ERR_NOT_LOGICAL;
+    if (strncmp(msg, "Index is too big", 16) == 0) return ERR_INDEX_TOO_BIG;
     return ERR_SYNTAX;
 }
 
@@ -1082,7 +1085,12 @@ void prog_error(int code, const char *message) {
     if (error_state.on_error_proc[0] && !error_state.in_handler) {
         error_state.in_handler = 1;
         error_state.retry = 0;
-        prog_call_sync(error_state.on_error_proc);
+        if (error_state.on_error_proc[0] == '\1') {   /* ON ERROR ? MESSAGE(): any command, dBASE III's */
+            char line[256];
+            str_copy(line, error_state.on_error_cmd, sizeof line);
+            cmd_execute(NULL, line);
+        } else
+            prog_call_sync(error_state.on_error_proc);
         if (error_state.retry && state.running) {
             /* Decrement PC so the failed line re-executes */
             if (state.pc > 0) state.pc--;
@@ -1178,6 +1186,24 @@ void prog_each_hidden(void (*fn)(const char *name, const value_t *val,
     }
 }
 
+
+/* ON ERROR <command>: DO <procedure> a procedure called, any other
+ * command run as it stands (it turned ON ERROR off) */
+void prog_on_error_command(const char *cmd) {
+    const char *p = skip_ws(cmd ? cmd : "");
+    if (str_imatch(p, "DO")) {
+        char procname[64];
+        const char *q = skip_ws(p + 2);
+        int i = 0;
+        while (is_ident_char(*q) && i < 63) procname[i++] = *q++;
+        procname[i] = '\0';
+        if (i && !*skip_ws(q)) { prog_on_error(procname); return; }
+    }
+    if (!*p) { prog_on_error(NULL); return; }
+    str_copy(error_state.on_error_cmd, p, sizeof error_state.on_error_cmd);
+    error_state.on_error_proc[0] = '\1';
+    error_state.on_error_proc[1] = '\0';
+}
 
 void prog_on_error(const char *procname) {
     if (procname && procname[0]) {
@@ -4173,18 +4199,7 @@ int prog_execute_line(char *line) {
 
     /* ON ERROR DO <proc> / ON ERROR */
     if (str_imatch(p, "ON") && str_imatch(skip_ws(p + 2), "ERROR")) {
-        char *rest = skip_ws(skip_ws(p + 2) + 5);
-        if (str_imatch(rest, "DO")) {
-            rest = skip_ws(rest + 2);
-            char procname[64];
-            int i = 0;
-            while (is_ident_char(*rest) && i < 63)
-                procname[i++] = *rest++;
-            procname[i] = '\0';
-            prog_on_error(procname);
-        } else {
-            prog_on_error(NULL);
-        }
+        prog_on_error_command(skip_ws(skip_ws(p + 2) + 5));
         state.pc++;
         return 0;
     }

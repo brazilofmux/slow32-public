@@ -1,0 +1,4 @@
+SET TALK OFF
+DO INDEX10
+? "at the prompt"
+QUIT

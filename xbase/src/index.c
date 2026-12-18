@@ -117,7 +117,14 @@ static void key_from_disk(const index_t *idx, const unsigned char *disk, char *m
         encode_sortable_double(n, tmp);
         memcpy(mem, tmp, 16);
     } else {
-        memcpy(mem, disk, idx->disk_key_len);
+        /* dBASE III ends a key shorter than the key's length (TRIM(name))
+         * with a NUL, and leaves what was in its buffer after it; here a
+         * key is padded with blanks (SEEK "Cy" on dBASE's TRIM(name)
+         * index found nothing) */
+        const unsigned char *nul = memchr(disk, 0, idx->disk_key_len);
+        size_t n = nul ? (size_t)(nul - disk) : (size_t)idx->disk_key_len;
+        memcpy(mem, disk, n);
+        memset(mem + n, ' ', idx->disk_key_len - n);
     }
 }
 
@@ -697,6 +704,24 @@ int index_seek(index_t *idx, const char *key, int match_len) {
 }
 
 /* ---- Current record number ---- */
+/* Whether the key where the walk stands is `key` (its first match_len
+ * characters, when match_len is given, as index_seek takes them) */
+int index_current_matches(index_t *idx, const char *key, int match_len) {
+    ndx_page_t *page;
+    char padded[MAX_INDEX_KEY];
+    int cmp_len, len, r;
+    if (idx->iter_page < 0 || idx->iter_page >= idx->num_pages) return 0;
+    len = key_pad(idx, key, padded);
+    if (match_len > 0 && match_len == (int)strlen(key)) match_len = len;
+    cmp_len = (match_len > 0 && match_len < idx->key_len) ? match_len : idx->key_len;
+    page = page_get(idx, idx->iter_page);
+    if (!page) return 0;
+    r = page->type == PAGE_LEAF && idx->iter_pos >= 0 && idx->iter_pos < page->nkeys &&
+        key_cmp(page_key(idx, page, idx->iter_pos), padded, cmp_len) == 0;
+    page_put(page);
+    return r;
+}
+
 uint32_t index_current_recno(const index_t *idx) {
     ndx_page_t *page;
     if (idx->iter_page < 0 || idx->iter_page >= idx->num_pages)
@@ -1422,6 +1447,96 @@ static void index_probe_key_from_schema(index_t *idx, dbf_t *db, const char *key
     idx->key_len = 10;
 }
 
+/* A character key's length as dBASE III PLUS sets it: from the form of
+ * the expression, not from any record, so a record added later is not
+ * cut short (INDEX ON TRIM(name) is the field's width, not the longest
+ * name's).  A field or a string its width, + and - the sum, TRIM, UPPER
+ * and their kind their argument's, SUBSTR, LEFT, RIGHT, SPACE and STR
+ * their length when it is a constant, IIF its wider branch, REPLICATE
+ * and TRANSFORM 10.  Where dBASE III makes the key 1 wide -- STR with no
+ * length, a length that is not a constant -- an index on it is useless
+ * (INDEX ON STR(age): every key one blank), and here STR is 10 and the
+ * others the string's width.  -1: a form this does not size (a UDF),
+ * left to the records. */
+static int key_name_is(const char *name, const char *full) {
+    size_t n = strlen(name);   /* the name, or four letters of it or more */
+    return n <= strlen(full) && strncasecmp(name, full, n) == 0 &&
+           (n == strlen(full) || n >= 4);
+}
+
+static int key_const_num(const ast_node_t *n, int *out) {
+    if (n && n->type == AST_LITERAL && n->literal.type == VAL_NUM) {
+        *out = (int)n->literal.num;
+        return 1;
+    }
+    if (n && n->type == AST_UNOP && n->unop.op == OP_NEGATE && key_const_num(n->unop.child, out)) {
+        *out = -*out;
+        return 1;
+    }
+    return 0;
+}
+
+static int key_static_width(const ast_node_t *n, dbf_t *db, expr_ctx_t *ctx) {
+    int a, b, k;
+    if (!n) return -1;
+    switch (n->type) {
+    case AST_LITERAL:
+        return n->literal.type == VAL_CHAR ? (int)val_len(&n->literal) : -1;
+    case AST_FIELD:
+    case AST_MEMVAR: {
+        int fi = dbf_find_field(db, n->name);
+        if (fi >= 0) return db->fields[fi].type == 'C' ? db->fields[fi].length : -1;
+        {
+            value_t v;
+            if (ast_eval((ast_node_t *)n, ctx, &v) != 0 || v.type != VAL_CHAR) return -1;
+            return (int)val_len(&v);
+        }
+    }
+    case AST_BINOP:
+        if (n->binop.op != OP_ADD && n->binop.op != OP_SUB) return -1;
+        a = key_static_width(n->binop.left, db, ctx);
+        b = key_static_width(n->binop.right, db, ctx);
+        return a < 0 || b < 0 ? -1 : a + b;
+    case AST_FUNC_CALL: {
+        const char *f = n->call.name;
+        ast_node_t **arg = n->call.args;
+        int na = n->call.nargs;
+        if (key_name_is(f, "TRIM") || key_name_is(f, "RTRIM") || key_name_is(f, "LTRIM") ||
+            key_name_is(f, "ALLTRIM") || key_name_is(f, "UPPER") || key_name_is(f, "LOWER"))
+            return na == 1 ? key_static_width(arg[0], db, ctx) : -1;
+        if (key_name_is(f, "SUBSTR")) {
+            if (na < 2) return -1;
+            if (na >= 3 && key_const_num(arg[2], &k) && k > 0) return k;
+            return key_static_width(arg[0], db, ctx);
+        }
+        if (key_name_is(f, "LEFT") || key_name_is(f, "RIGHT")) {
+            if (na != 2) return -1;
+            if (key_const_num(arg[1], &k) && k > 0) return k;
+            return key_static_width(arg[0], db, ctx);
+        }
+        if (key_name_is(f, "SPACE"))
+            return na == 1 && key_const_num(arg[0], &k) && k > 0 ? k : -1;
+        if (key_name_is(f, "STR")) {
+            if (na >= 2) return key_const_num(arg[1], &k) && k > 0 ? k : -1;
+            return na == 1 ? 10 : -1;
+        }
+        if (key_name_is(f, "IIF")) {
+            if (na != 3) return -1;
+            a = key_static_width(arg[1], db, ctx);
+            b = key_static_width(arg[2], db, ctx);
+            return a < 0 || b < 0 ? -1 : a > b ? a : b;
+        }
+        if (key_name_is(f, "REPLICATE") || key_name_is(f, "TRANSFORM")) return 10;
+        if (key_name_is(f, "DTOC") || key_name_is(f, "TIME")) return 8;
+        if (key_name_is(f, "CDOW") || key_name_is(f, "CMONTH")) return 9;
+        if (key_name_is(f, "CHR")) return 1;
+        return -1;
+    }
+    default:
+        return -1;
+    }
+}
+
 /* The key's type and length, from what the records gave (key_type_set
  * when one did; max_len the longest character key).  With no record to
  * go by, the key of a blank record, as dBASE takes it (C + DTOC(D) on an
@@ -1454,6 +1569,9 @@ static void index_key_info_set(index_t *idx, dbf_t *db, expr_ctx_t *ctx,
     if (idx->key_type == 1) {
         idx->key_len = 16;   /* sortable transformed IEEE-754 hex */
     } else {
+        int w = key_static_width(idx->key_ast, db, ctx);
+        if (w > 0) max_len = w;
+        idx->key_too_long = max_len > MAX_INDEX_KEY;   /* dBASE III's error 23 */
         if (max_len < 1) max_len = 1;
         if (max_len > MAX_INDEX_KEY) max_len = MAX_INDEX_KEY;
         idx->key_len = max_len;
@@ -1475,8 +1593,7 @@ static void index_probe_key_info(index_t *idx, dbf_t *db, expr_ctx_t *ctx,
         char keybuf[MAX_INDEX_KEY + 1];
         int len;
 
-        dbf_read_record(db, i);
-        if (db->record_buf[0] == '*') continue;
+        dbf_read_record(db, i);   /* deleted records too, as dBASE III and Clipper index them */
 
         if (idx->for_ast) {
             value_t fcond;
@@ -1515,8 +1632,7 @@ static void index_build_incremental(index_t *idx, dbf_t *db, expr_ctx_t *ctx,
         value_t val;
         char keybuf[MAX_INDEX_KEY + 1];
 
-        dbf_read_record(db, i);
-        if (db->record_buf[0] == '*') continue;
+        dbf_read_record(db, i);   /* deleted records too, as dBASE III and Clipper index them */
 
         if (idx->for_ast) {
             value_t fcond;
@@ -1592,9 +1708,15 @@ int index_build(index_t *idx, dbf_t *db, expr_ctx_t *ctx, const char *key_expr, 
         entries = (key_entry_t *)malloc(db->record_count * sizeof(key_entry_t));
     }
 
+    idx->key_too_long = 0;
     if (!entries && db->record_count > 0) {
         /* ---- INCREMENTAL PATH: bounded memory ---- */
         index_probe_key_info(idx, db, ctx, key_expr);
+        if (idx->key_too_long) {
+            ctx->db = saved_db;
+            ctx->error = INDEX_TOO_BIG;
+            return -2;
+        }
         compute_fanout(idx);
 
         if (bulk_load(idx, NULL, 0) < 0) {   /* an empty root leaf */
@@ -1632,8 +1754,7 @@ int index_build(index_t *idx, dbf_t *db, expr_ctx_t *ctx, const char *key_expr, 
         value_t val;
         char keybuf[MAX_INDEX_KEY + 1];
 
-        dbf_read_record(db, i);
-        if (db->record_buf[0] == '*') continue;
+        dbf_read_record(db, i);   /* deleted records too, as dBASE III and Clipper index them */
 
         /* Apply FOR filter */
         if (idx->for_ast) {
@@ -1670,6 +1791,12 @@ int index_build(index_t *idx, dbf_t *db, expr_ctx_t *ctx, const char *key_expr, 
     }
 
     index_key_info_set(idx, db, ctx, key_expr, key_type_set, max_len);
+    if (idx->key_too_long) {
+        free(entries);
+        ctx->db = saved_db;
+        ctx->error = INDEX_TOO_BIG;
+        return -2;
+    }
 
     compute_fanout(idx);
 

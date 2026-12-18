@@ -22,6 +22,7 @@
 #define NDX1_MAGIC      0x4E445831  /* "NDX1" */
 #define NDX2_PAGE_SIZE  4096
 #define MAX_INDEX_KEY   100
+#define INDEX_TOO_BIG   "Index is too big (100 char maximum)"
 #define MAX_INDEXES     7
 
 #define PAGE_INTERNAL   0x01
@@ -104,6 +105,7 @@ typedef struct {
     char for_expr[256];           /* FOR condition (empty = no filter) */
     struct ast_node *for_ast;     /* compiled FOR AST */
     int descending;               /* 1 = descending key order */
+    int key_too_long;             /* the key's length past MAX_INDEX_KEY (index_build: -2) */
 } index_t;
 
 /* Initialize an index structure */
@@ -135,6 +137,10 @@ int index_seek(index_t *idx, const char *key, int match_len);
 
 /* Get record number at current position. Returns 0 if not positioned. */
 uint32_t index_current_recno(const index_t *idx);
+
+/* Whether the key where the walk stands is key (its first match_len
+ * characters, when given) */
+int index_current_matches(index_t *idx, const char *key, int match_len);
 
 /* Move to next/previous in index order. Returns 0 on success, -1 if at end. */
 int index_next(index_t *idx);

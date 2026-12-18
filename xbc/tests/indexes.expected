@@ -1,0 +1,22 @@
+
+error DBFNTX       1020 Work area not indexed
+.T.          7
+.T.          5
+.F.          5 .F.
+.F.          8 .T.
+         7
+.T.          6
+.F.          8 .T.
+      2  ADMIN Brian      
+      5  DEV   Eve        
+      1  SALES Ada        
+      6  ZOO   Cy         
+      3  Cy         
+      1  Cy           /  /   
+      2  Charlotte    /  /   
+      3  Zed          /  /   
+      4  Dot        09/15/83 
+      5  Cy         07/20/84 
+      6  Ada        03/12/85 
+      7  Brian      01/01/86 
+      8  Eve        02/04/87 

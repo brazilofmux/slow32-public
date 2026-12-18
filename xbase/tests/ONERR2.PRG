@@ -1,7 +1,8 @@
 * ON ERROR test: verify runtime errors are catchable
 PRIVATE errcode, errmsg
 
-* --- Test 1: UNIQUE violation caught by ON ERROR ---
+* --- Test 1: a key a UNIQUE index has already: no error, the record
+* left out of the index (dBASE III's; it was "Uniqueness violation") ---
 ? "--- Test 1: UNIQUE violation ---"
 USE ONERR2.DBF
 APPEND BLANK
@@ -19,6 +20,8 @@ ON ERROR
 ? "Error code:", errcode
 ? "Has Uniqueness:", IIF("Uniqueness" $ errmsg, "YES", "NO")
 ? "Record count:", RECCOUNT()
+COUNT TO n
+? "In the index:", n
 
 * --- Test 2: Type mismatch (sanity; a zero divisor is no error to
 * dBASE III, only an overflow, so it no longer serves) ---

@@ -228,7 +228,11 @@ int prog_error_retry(void);   /* running a program, interpreted or compiled */
 #define ERR_MISMATCHED_DO  96
 #define ERR_OUT_OF_MEMORY  22
 #define ERR_STACK_OVERFLOW 24
+#define ERR_INDEX_TOO_BIG  23   /* a key past 100 characters */
+#define ERR_NOT_IN_INDEX   20   /* dBASE III's GO to a record UNIQUE left out */
+#define ERR_NOT_INDEXED    26   /* SEEK with no index; Clipper's DBFNTX/1020 */
 #define ERR_NO_DATABASE    36
+#define ERR_BAD_ORDER     106   /* SET ORDER TO past the indexes */
 #define ERR_CANNOT_CREATE 110
 #define ERR_CANNOT_OPEN   111
 #define ERR_ALIAS_NOT_FOUND 128
@@ -288,6 +292,7 @@ void prog_each_hidden(void (*fn)(const char *name, const value_t *val,
 
 /* ON ERROR DO / RETRY */
 void prog_on_error(const char *procname);
+void prog_on_error_command(const char *cmd);   /* ON ERROR <command> */
 void prog_retry(void);
 
 /* SUSPEND / RESUME */

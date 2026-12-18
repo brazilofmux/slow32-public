@@ -2070,35 +2070,18 @@ static int fn_getenv(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result)
 /* ---- SEEK() function form ---- */
 
 static int fn_seek_func(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    index_t *idx;
-    char key[MAX_INDEX_KEY + 1];
-    (void)ctx;
+    value_t f;
     if (nargs < 1) {
         ctx->error = "SEEK requires (expr)";
         return -1;
     }
-    idx = cmd_controlling_index();
-    if (!idx) {
+    if (!cmd_controlling_index()) {   /* FoxPro's SEEK(): SEEK, as a function */
         *result = val_logic(0);
         return 0;
     }
-    index_format_key_value(idx->key_type, &args[0], key, sizeof(key));
-    if (idx->key_type == 0)
-        trim_right(key);
-    if (index_seek(idx, key, 0)) {
-        uint32_t rec = index_current_recno(idx);
-        ctx->found = 1;
-        if (rec > 0 && ctx->db) {
-            dbf_read_record(ctx->db, rec);
-            ctx->eof_flag = 0;
-            ctx->bof_flag = 0;
-        }
-        *result = val_logic(1);
-    } else {
-        ctx->found = 0;
-        if (ctx->db) cmd_seek_missed(ctx->db, idx);
-        *result = val_logic(0);
-    }
+    cmd_api_seek_value(&args[0]);
+    func_call(ctx, "FOUND", NULL, 0, &f);
+    *result = f;
     return 0;
 }
 

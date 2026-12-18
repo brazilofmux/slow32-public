@@ -10,4 +10,5 @@ INDEX ON PE+DT TO IDXERRT
 Called from - IDXERR.prg
 Cancel, Ignore, or Suspend? (C, I, or S) Ignore
 after
+.F.
 . . 

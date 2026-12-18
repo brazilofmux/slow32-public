@@ -11,12 +11,12 @@ Database ONERR2.DBF created with 2 field(s).
    00% indexed  100% indexed           2 Records indexed
 0
 
-       143
-Uniqueness violation on index ONERR2U.NDX
       1 record replaced
-Error code:        143
-Has Uniqueness: YES
+Error code:          0
+Has Uniqueness: NO
 Record count:          3
+      2 records 
+In the index:          2
 --- Test 2: Type mismatch ---
 0
 

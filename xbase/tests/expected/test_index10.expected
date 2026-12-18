@@ -1,0 +1,49 @@
+SLOW-32 xBase
+xBase interpreter 1.0
+
+. . 
+error         26
+.T.          7
+.F.          8
+.T.          4
+.T.          5
+.T.          6
+.T.          4
+.F.          8 .T.
+.T.          6
+.F.
+.T.          5
+.T.          4
+.F. .T.
+Record#  dept  name
+      2  ADMIN Brian     
+      5  DEV   Eve       
+      1  SALES Ada       
+      6  ZOO   Cy        
+
+Record#  dept  name
+      2  ADMIN Brian     
+      5  DEV   Eve       
+      1  SALES Ada       
+      6  ZOO   Cy        
+
+error         20
+         9 .T.
+Record#  name
+
+.T.
+error        106
+error         23
+.T.
+Record#  name       hired
+      1  Cy           /  /  
+      2  Charlotte    /  /  
+      3  Zed          /  /  
+      4  Dot        09/15/83
+      5  Cy         07/20/84
+      6  Ada        03/12/85
+      7  Brian      01/01/86
+      8  Eve        02/04/87
+. 
+at the prompt
+. 

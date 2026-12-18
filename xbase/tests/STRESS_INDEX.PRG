@@ -36,6 +36,7 @@ SEEK "RN 20"
 ? "--- Multiple indexes ---"
 INDEX ON STR(VAL, 5) TO IDXVAL
 INDEX ON NAME TO IDXNAME
+SET INDEX TO IDXVAL, IDXNAME
 SET ORDER TO 1
 GO TOP
 ? "Order 1 top:", TRIM(NAME)
@@ -62,7 +63,8 @@ REPLACE NAME WITH "AAA", VAL WITH 4
 SEEK "AAA"
 ? "AAA val:", FOUND(), VAL
 
-* Test 5: UNIQUE REPLACE rejection
+* Test 5: UNIQUE: a REPLACE to a key the index has leaves the record out
+* of it, no error (dBASE III's; it was refused, "Uniqueness violation")
 ? "--- Unique REPLACE ---"
 SEEK "BBB"
 ? "Before:", TRIM(NAME), VAL
@@ -73,7 +75,9 @@ SET TALK OFF
 
 * Test 6: DELETE + PACK + REINDEX
 ? "--- Delete pack reindex ---"
+SET ORDER TO 0
 DELETE FOR VAL = 2 .OR. VAL = 4
+SET ORDER TO 1
 PACK
 ? "After pack:", RECCOUNT()
 REINDEX
