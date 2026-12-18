@@ -65,20 +65,30 @@ Record#  ITEM        QTY  PRICE ONHAND
 Record#  ITEM       ONHAND  QTY
       1  Widget        100   10
       2  Widget        100    8
+. . . . . . . . 
+      2 records updated
+. 
+Record#  ITEM       ONHAND
+      1  Widget         82
+      2  Gadget         40
+      3  Sprocket        9
+. . *** Database is not indexed
+. 
+   00% indexed  100% indexed           3 Records indexed
+. 
+      4 records updated
+. 
+Record#  ITEM       ONHAND
+      2  Gadget         42
+      3  Sprocket        9
+      1  Widget         84
 . . . . . 
       4 records updated
 . 
 Record#  ITEM       ONHAND
-      1  Widget         82
-      2  Gadget         32
-      3  Sprocket        9
-. 
-      4 records updated
-. 
-Record#  ITEM       ONHAND
-      1  Widget         84
       2  Gadget         34
       3  Sprocket        9
+      1  Widget         66
 . . . *** Not a numeric field: ITEM
 . *** JOIN WITH: no database open under that alias
 . *** UPDATE ON: NOSUCH must be a field of both files

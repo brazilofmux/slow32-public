@@ -46,7 +46,7 @@ static int field_display_width(dbf_t *db, int f);
 static int list_value_width(dbf_t *db, int f) {
     switch (db->fields[f].type) {
     case 'C': case 'N': return db->fields[f].length;
-    case 'L': return 1;
+    case 'L': return 3;
     default: return field_display_width(db, f);   /* dates by SET CENTURY, memos */
     }
 }
@@ -538,7 +538,7 @@ static void list_cell(dbf_t *db, int f, char *raw, char *display, int width, cha
         break;
     case 'L':
         field_display_logical(display, raw);
-        snprintf(out, (size_t)room, " %-1s", display[0] == '.' ? display + 1 : display);   /* T or F */
+        snprintf(out, (size_t)room, " %s", display);   /* .T. or .F., as the expression shows (it was "T.") */
         break;
     default:
         snprintf(out, (size_t)room, " %-*s", width, raw[0] && raw[0] != ' ' ? "memo" : "");
@@ -1163,6 +1163,14 @@ static void cmd_use(dbf_t *db, const char *arg) {
         }
 
         while (dbf_open(db, filename) < 0) {
+            FILE *t = fopen(filename, "rb");
+            if (t) {   /* there, but no table: dBASE III's error 15, Clipper's DBFNTX/1012 */
+                fclose(t);
+                if (!val_dbase_widths())
+                    prog_error_detail("DBFNTX", 32, 1012, "Corruption detected", filename, 0, 0, 0);
+                prog_error(ERR_NOT_DBASE, val_dbase_widths() ? "Not a dBASE database" : "Corruption detected");
+                return;
+            }
             /* Clipper's open error: DBFNTX/1001 on the file, the DOS error,
              * Retry and Default on offer; the handler's .T. tries again */
             /* the file as the program named it, .dbf added when it has no
@@ -2982,7 +2990,7 @@ static void cmd_scatter(dbf_t *db, lexer_t *l) {
             val = val_date(date_from_dbf(raw));
             break;
         case 'L':
-            val = val_logic(raw[0] == 'T' || raw[0] == 't');
+            val = val_logic(FIELD_LOGIC_TRUE(raw[0]));
             break;
         case 'M': {
             val = field_memo_value(db, raw);
@@ -3100,6 +3108,10 @@ static void cmd_gather(dbf_t *db, lexer_t *l) {
 static int list_dbase_value(dbf_t *db, const char *expr, int field, int all, char *out, int size) {
     value_t v;
     if (all && field >= 0 && db->fields[field].type == 'M') { str_copy(out, "Memo", size); return 0; }
+    if (all && field >= 0 && db->fields[field].type == 'N') {   /* its bytes, as stored: blanks when it was never given a value */
+        dbf_get_field_raw(db, field, out, size);
+        return 1;
+    }
     if (ast_eval_dynamic(expr, &expr_ctx, &v) != 0) { report_expr_error(); return -1; }
     switch (v.type) {
     case VAL_NUM:   val_to_display(&v, out, size); return 1;
@@ -4241,6 +4253,7 @@ static int copy_sdf_cb(dbf_t *db, uint32_t recno, void *userdata) {
             continue;
         }
         dbf_get_field_raw(db, fi, raw, sizeof(raw));
+        if (type == 'L') strcpy(raw, FIELD_LOGIC_TRUE(raw[0]) ? "T" : "F");   /* y, ? or a blank: T or F */
         if (type == 'D') {
             /* Date: write as YYYYMMDD (8 chars) */
             for (j = 0; j < 8 && raw[j]; j++) fputc(raw[j], k->fp);
@@ -4272,7 +4285,7 @@ static int copy_delimited_cb(dbf_t *db, uint32_t recno, void *userdata) {
             fputc(k->blank_mode ? ' ' : ',', k->fp);
         first = 0;
 
-        dbf_get_field_raw(db, fi, raw, sizeof(raw));
+        dbf_get_field_raw(db, fi, raw, sizeof(raw));   /* a logical as stored (SDF's is T or F) */
         /* Trim trailing spaces */
         len = strlen(raw);
         while (len > 0 && raw[len - 1] == ' ') len--;
@@ -4548,151 +4561,274 @@ static void cmd_copy_structure_extended(dbf_t *db, const char *arg) {
     dbf_close(&dest);   /* nothing said ("5 field(s) copied", with TALK off) */
 }
 
-/* ---- APPEND FROM DELIMITED helper ---- */
+/* ---- APPEND FROM ---- */
 
+/* APPEND FROM's clauses: the file's kind, FIELDS, the scope, FOR and WHILE */
+typedef struct {
+    enum { APP_DBF, APP_SDF, APP_DELIMITED } kind;
+    char quote_char;          /* DELIMITED WITH <char> */
+    int blank_mode;           /* DELIMITED WITH BLANK */
+    int nnames;               /* FIELDS: the names, none for all */
+    char names[DBF_MAX_FIELDS][DBF_MAX_FIELD_NAME];
+    clause_t c;
+} append_opts_t;
+
+/* A new record from a text file: the FOR, WHILE and scope asked of it
+ * (there is no other record to ask), then kept -- written, and into the
+ * indexes -- or taken back.  1 kept, 0 not, -1 an error, 2 WHILE or the
+ * scope ended the file */
 typedef struct {
     dbf_t *db;
-    const char *cond_str;
-    expr_ctx_t *ectx;
-    dbf_t *saved_db;
+    append_opts_t *o;
+    uint32_t seen;            /* the file's records so far */
     int count;
     int error;
-} append_delim_ctx_t;
+} append_text_t;
 
-static int append_row_cb(int line, const csv_row_t *row, void *ud) {
-    append_delim_ctx_t *ctx = (append_delim_ctx_t *)ud;
-    dbf_t *db = ctx->db;
-    int f, nf;
-    char formatted[256];
+static void append_take_back(dbf_t *db) {
+    db->record_count--;
+    db->current_record = 0;
+    db->record_dirty = 0;
+    dbf_write_header_counts(db);
+}
 
-    (void)line;
-
-    dbf_append_blank_ex(db, wa_writes_eager(db));
-
-    /* Fill fields positionally: CSV field 0 -> DB field 0, etc. */
-    nf = row->num_fields;
-    if (nf > db->field_count) nf = db->field_count;
-
-    for (f = 0; f < nf; f++) {
-        const char *val = row->fields[f];
-        char type = db->fields[f].type;
-        int flen = db->fields[f].length;
-        int fdec = db->fields[f].decimals;
-
-        if (type == 'M') continue; /* skip memo fields */
-
-        switch (type) {
-        case 'C':
-            field_format_char(formatted, flen, val);
-            break;
-        case 'F':
-        case 'N':
-            field_format_numeric(formatted, flen, fdec, val);
-            break;
-        case 'D':
-            field_format_date(formatted, val);
-            break;
-        case 'L':
-            field_format_logical(formatted, val);
-            break;
-        default:
-            field_format_char(formatted, flen, val);
-            break;
-        }
-        dbf_set_field_raw(db, f, formatted);
+static int append_text_finish(append_text_t *t) {
+    dbf_t *db = t->db;
+    clause_t *c = &t->o->c;
+    value_t cond;
+    t->seen++;
+    if (c->scope.type == SCOPE_NEXT && t->seen > c->scope.count) { append_take_back(db); return 2; }
+    if (c->scope.type == SCOPE_RECORD && t->seen != c->scope.count) {
+        append_take_back(db);
+        return t->seen > c->scope.count ? 2 : 0;
     }
-
-    /* Evaluate FOR condition against the destination record */
-    if (ctx->cond_str) {
-        value_t cond;
-        ctx->ectx->db = db;
-        if (ast_eval_dynamic(ctx->cond_str, ctx->ectx, &cond) != 0) {
-            report_expr_error();
-            ctx->ectx->db = ctx->saved_db;
-            ctx->error = 1;
-            return 1; /* stop processing */
-        }
-        ctx->ectx->db = ctx->saved_db;
-        if (cond.type != VAL_LOGIC || !cond.logic) {
-            /* Condition false: undo the append */
-            db->record_count--;
-            db->current_record = 0;
-            db->record_dirty = 0;
-            dbf_write_header_counts(db);
-            return 0; /* continue */
-        }
+    if (c->while_cond[0]) {
+        if (ast_eval_dynamic(c->while_cond, &expr_ctx, &cond) != 0) { report_expr_error(); append_take_back(db); return -1; }
+        if (cond.type != VAL_LOGIC || !cond.logic) { append_take_back(db); return 2; }
     }
-
+    if (c->for_cond[0]) {
+        if (ast_eval_dynamic(c->for_cond, &expr_ctx, &cond) != 0) { report_expr_error(); append_take_back(db); return -1; }
+        if (cond.type != VAL_LOGIC || !cond.logic) { append_take_back(db); return 0; }
+    }
     dbf_flush_record(db);
     indexes_insert_current(db);
-    ctx->count++;
+    t->count++;
+    return 1;
+}
+
+/* A field of a text file into the new record: a number as VAL() reads
+ * it, a date as it is written (YYYYMMDD, as COPY TO writes it) and a
+ * logical its first character, as dBASE III and Clipper read them */
+static void append_text_field(dbf_t *db, int f, const char *val) {
+    char formatted[256];
+    switch (db->fields[f].type) {
+    case 'M': return;
+    case 'F': case 'N':
+        field_format_numeric(formatted, db->fields[f].length, db->fields[f].decimals, val);
+        break;
+    case 'L':
+        formatted[0] = *val ? *val : ' ';
+        formatted[1] = '\0';
+        break;
+    default:   /* C, and D: the text as it is */
+        field_format_char(formatted, db->fields[f].length, val);
+        break;
+    }
+    dbf_set_field_raw(db, f, formatted);
+}
+
+static int append_row_cb(int line, const csv_row_t *row, void *ud) {
+    append_text_t *t = (append_text_t *)ud;
+    dbf_t *db = t->db;
+    int f, nf, r;
+    (void)line;
+    dbf_append_blank_ex(db, wa_writes_eager(db));
+    nf = row->num_fields < db->field_count ? row->num_fields : db->field_count;   /* by position */
+    for (f = 0; f < nf; f++) append_text_field(db, f, row->fields[f]);
+    r = append_text_finish(t);
+    if (r < 0) t->error = 1;
+    return r < 0 || r == 2;   /* stop */
+}
+
+static void append_from_delimited(dbf_t *db, const char *filename, append_text_t *t) {
+    static csv_parser_t parser; /* ~33KB — static to avoid stack overflow */
+    append_opts_t *o = t->o;
+    FILE *fp;
+    char buf[4096];
+    int n, rc;
+
+    if (o->blank_mode) rc = csv_import_blank(filename, append_row_cb, t);
+    else if (!report_clipper_layout())   /* the interpreter reads it as dBASE III does */
+        rc = csv_import_dbase(filename, o->quote_char, append_row_cb, t);
+    else {
+        fp = fopen(filename, "rb");
+        rc = fp ? 0 : -1;
+        if (fp) {
+            csv_parser_init(&parser, o->quote_char, append_row_cb, t);
+            while ((n = (int)fread(buf, 1, sizeof(buf), fp)) > 0) {
+                char *z = memchr(buf, 0x1A, (size_t)n);   /* the end of the file */
+                if (csv_parser_feed(&parser, buf, z ? (int)(z - buf) : n, 0) < 0 || t->error || z) break;
+            }
+            if (!t->error && !parser.error) csv_parser_feed(&parser, "", 0, 1);
+            fclose(fp);
+            if (parser.error == 1) printf("CSV parse error at line %d.\n", parser.line_number);
+        }
+    }
+    if (rc < 0) file_not_found(filename);
+}
+
+/* SDF: each line the fields at their widths, one after another */
+static void append_from_sdf(dbf_t *db, const char *filename, append_text_t *t) {
+    FILE *fp = fopen(filename, "rb");
+    char line[4096];
+    if (!fp) { file_not_found(filename); return; }
+    while (fgets(line, sizeof(line), fp)) {
+        int len = (int)strlen(line), offset = 0, f, r;
+        char *z = memchr(line, 0x1A, (size_t)len), slice[256];
+        if (z) { *z = '\0'; len = (int)(z - line); }
+        while (len > 0 && (line[len - 1] == '\r' || line[len - 1] == '\n')) len--;
+        line[len] = '\0';
+        if (len == 0) { if (z) break; continue; }
+        dbf_append_blank_ex(db, wa_writes_eager(db));
+        for (f = 0; f < db->field_count; f++) {
+            int flen = db->fields[f].length;
+            int slen = offset < len ? len - offset : 0;   /* past the line: blank */
+            if (flen > (int)sizeof(slice) - 1) flen = (int)sizeof(slice) - 1;
+            if (slen > flen) slen = flen;
+            if (slen > 0) memcpy(slice, line + offset, (size_t)slen);
+            memset(slice + slen, ' ', (size_t)(flen - slen));
+            slice[flen] = '\0';
+            offset += db->fields[f].length;
+            if (db->fields[f].type != 'M') dbf_set_field_raw(db, f, slice);
+        }
+        r = append_text_finish(t);
+        if (r < 0 || r == 2 || z) break;
+    }
+    fclose(fp);
+}
+
+/* A field of the source table into the field of the new record with its
+ * name.  The same type is copied (a number at the new width and
+ * decimals); between types dBASE III converts as it does: a string to a
+ * number is VAL(), a number to a string its digits at the right, a date
+ * to a string DTOC(), string and logical their bytes, and the rest left
+ * blank.  Clipper's types must match: DBFNTX/1020, and DBFNTX/1021 for a
+ * number too wide (dBASE III writes the asterisks and says nothing).
+ * -1 an error */
+static int append_dbf_field(dbf_t *src, int si, dbf_t *db, int di) {
+    char st = src->fields[si].type == 'F' ? 'N' : src->fields[si].type;
+    char dt = db->fields[di].type == 'F' ? 'N' : db->fields[di].type;
+    int len = db->fields[di].length, dec = db->fields[di].decimals;
+    char raw[256], out[256];
+
+    if (st != dt && !val_dbase_widths()) {
+        prog_error_detail("DBFNTX", 33, 1020, "Data type error", db->filename, 0, 0, 0);
+        prog_error(ERR_TYPE_MISMATCH, "Data type error");
+        return -1;
+    }
+    if (st == 'M' || dt == 'M') {
+        if (st == dt) copy_memo_field(src, si, db, di);
+        return 0;
+    }
+    if ((st == dt && st != 'N') || (st == 'C' && dt == 'L') || (st == 'L' && dt == 'C'))
+        return dbf_copy_field(src, si, db, di);
+    dbf_get_field_raw(src, si, raw, sizeof raw);
+    if (dt == 'N' && (st == 'N' || st == 'C')) {
+        double v = st == 'N' ? field_number(raw) : atof(skip_ws(raw));
+        if (field_format_number(out, len, dec, v) != 0) {
+            dbf_set_field_raw(db, di, out);   /* the asterisks */
+            if (!val_dbase_widths()) { numeric_overflow(db); return -1; }
+            return 0;
+        }
+    } else if (dt == 'C' && st == 'N') {   /* at the right: blanks before it, or fewer of them, or its end cut */
+        const char *p = raw;
+        int n = (int)strlen(raw);
+        while (n > len && *p == ' ') { p++; n--; }
+        if (n > len) n = len;
+        snprintf(out, sizeof out, "%*.*s", len < (int)sizeof out - 1 ? len : (int)sizeof out - 1, n, p);
+    } else if (dt == 'C' && st == 'D') {
+        field_display_date(out, raw);
+    } else {
+        out[0] = '\0';   /* blank */
+    }
+    dbf_set_field_raw(db, di, out);
     return 0;
 }
 
-static void cmd_append_from_delimited(dbf_t *db, const char *filename,
-                                       char quote_char, int blank_mode,
-                                       const char *cond_str) {
-    static csv_parser_t parser; /* ~33KB — static to avoid stack overflow */
-    append_delim_ctx_t ctx;
-    FILE *fp;
-    char buf[4096];
-    int n;
+static int append_named(const append_opts_t *o, const char *name) {
+    int i;
+    if (!o->nnames) return 1;
+    for (i = 0; i < o->nnames; i++)
+        if (strcasecmp(o->names[i], name) == 0) return 1;
+    return 0;
+}
 
-    ctx.db = db;
-    ctx.cond_str = cond_str;
-    ctx.ectx = &expr_ctx;
-    ctx.saved_db = expr_ctx.db;
-    ctx.count = 0;
-    ctx.error = 0;
+/* From a table: its records in order, the scope, WHILE and FOR asked of
+ * them (Clipper's way) or FOR asked of the new record (dBASE III's: FOR
+ * RECNO() < 4 is the new record's number); a deleted one is appended
+ * unless SET DELETED is ON, marked still in Clipper, not in dBASE III */
+static void append_from_dbf(dbf_t *db, const char *filename, append_opts_t *o) {
+    clause_t *c = &o->c;
+    int dbase = val_dbase_widths();
+    dbf_t source;
+    dbf_t *saved_db = expr_ctx.db;
+    uint32_t i, first = 1, last;
+    int count = 0, f;
+    value_t cond;
 
-    if (blank_mode) {
-        csv_import_blank(filename, append_row_cb, &ctx);
-        indexes_flush_all();
-        dbf_write_header_counts(db);
-        db->header_dirty = 0;
-        if (talk_dbase()) talk_records(ctx.count, "added");
-        return;
-    }
-
-    if (!report_clipper_layout()) {   /* the interpreter reads it as dBASE III does */
-        if (csv_import_dbase(filename, quote_char, append_row_cb, &ctx) < 0) {
-            file_not_found(filename);
-            return;
-        }
-        indexes_flush_all();
-        dbf_write_header_counts(db);
-        db->header_dirty = 0;
-        if (talk_dbase()) talk_records(ctx.count, "added");
-        return;
-    }
-
-    fp = fopen(filename, "rb");
-    if (!fp) {
+    dbf_init(&source);
+    if (dbf_open(&source, filename) < 0) {
         file_not_found(filename);
         return;
     }
+    last = source.record_count;
+    if (c->scope.type == SCOPE_RECORD) first = last = c->scope.count;
+    else if (c->scope.type == SCOPE_NEXT && c->scope.count < last) last = c->scope.count;
 
-    csv_parser_init(&parser, quote_char, append_row_cb, &ctx);
+    for (i = first; i >= 1 && i <= last && i <= source.record_count; i++) {
+        int deleted, bad = 0;
+        dbf_read_record(&source, i);
+        deleted = source.record_buf[0] == '*';
+        if (deleted && set_opts.deleted) continue;
+        if (!dbase && (c->while_cond[0] || c->for_cond[0])) {   /* asked of the source's record */
+            expr_ctx.db = &source;
+            if (c->while_cond[0]) {
+                if (ast_eval_dynamic(c->while_cond, &expr_ctx, &cond) != 0) { report_expr_error(); break; }
+                if (cond.type != VAL_LOGIC || !cond.logic) break;
+            }
+            if (c->for_cond[0]) {
+                if (ast_eval_dynamic(c->for_cond, &expr_ctx, &cond) != 0) { report_expr_error(); break; }
+                expr_ctx.db = saved_db;
+                if (cond.type != VAL_LOGIC || !cond.logic) continue;
+            }
+            expr_ctx.db = saved_db;
+        }
 
-    while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) {
-        if (csv_parser_feed(&parser, buf, n, 0) < 0) break;
-        if (ctx.error) break;
+        dbf_append_blank_ex(db, wa_writes_eager(db));
+        for (f = 0; f < source.field_count && !bad; f++) {
+            int didx = dbf_find_field(db, source.fields[f].name);
+            if (didx < 0 || !append_named(o, source.fields[f].name)) continue;
+            dbf_read_record(&source, i);   /* the append may have moved it */
+            if (append_dbf_field(&source, f, db, didx) < 0) bad = 1;
+        }
+        if (!dbase && deleted) db->record_buf[0] = '*';
+        if (dbase && c->for_cond[0]) {   /* asked of the new record */
+            if (ast_eval_dynamic(c->for_cond, &expr_ctx, &cond) != 0) {
+                report_expr_error();
+                append_take_back(db);
+                break;
+            }
+            if (cond.type != VAL_LOGIC || !cond.logic) { append_take_back(db); continue; }
+        }
+        dbf_flush_record(db);
+        indexes_insert_current(db);
+        count++;
+        if (bad) break;
     }
-
-    /* Final flush on EOF */
-    if (!ctx.error && !parser.error)
-        csv_parser_feed(&parser, "", 0, 1);
-
-    fclose(fp);
-
+    expr_ctx.db = saved_db;
     indexes_flush_all();
-    dbf_write_header_counts(db);
-    db->header_dirty = 0;
-
-    if (parser.error == 1)
-        printf("CSV parse error at line %d.\n", parser.line_number);
-
-    if (talk_dbase()) talk_records(ctx.count, "added");
+    dbf_close(&source);
+    if (talk_dbase()) talk_records(count, "added");
 }
 
 /* ---- Parse filename without forcing .DBF extension ---- */
@@ -4717,220 +4853,95 @@ static int has_extension(const char *filename) {
     return dot != NULL && dot != base;
 }
 
-/* ---- APPEND FROM [DELIMITED [WITH <char>|BLANK]] [FOR cond] ---- */
+/* ---- APPEND FROM <file> [SDF | DELIMITED [WITH <char> | BLANK] |
+ *      TYPE SDF | TYPE DELIMITED] [FOR <cond>], and Clipper's FIELDS,
+ *      scope and WHILE besides, the clauses in any order.  dBASE III
+ *      PLUS takes only FOR and the file's kind, and refuses the rest
+ *      (they were passed over: APPEND FROM x NEXT 2 appended every
+ *      record) ---- */
 static void cmd_append_from(dbf_t *db, const char *arg) {
+    static append_opts_t o;
     char filename[64];
     const char *p;
-    const char *cond_str = NULL;
-    dbf_t source;
-    uint32_t i;
-    int count = 0;
-    dbf_t *saved_db;
-    int delimited = 0;
-    int blank_mode = 0;
-    char quote_char = '"';
+    lexer_t l;
 
     if (!dbf_is_open(db)) {
         prog_error(ERR_NO_DATABASE, "No database in use");
         return;
     }
-
-    /* Parse filename without forcing .DBF — we'll add extension later */
     p = parse_filename_raw(arg, filename, sizeof(filename));
-
     if (filename[0] == '\0') {
-        printf("Syntax: APPEND FROM <filename> [DELIMITED [WITH <char>|BLANK]] [FOR cond]\n");
+        printf("Syntax: APPEND FROM <filename> [SDF | DELIMITED [WITH <char>|BLANK]] [FOR cond]\n");
         return;
     }
 
-    /* Check for DELIMITED keyword */
-    p = skip_ws(p);
-    if (str_imatch(p, "DELIMITED")) {
-        delimited = 1;
-        p = skip_ws(p + 9);
-
-        /* Check for WITH clause */
-        if (str_imatch(p, "WITH")) {
+    memset(&o, 0, sizeof o);
+    o.kind = APP_DBF;
+    o.quote_char = '"';
+    clause_init(&o.c);
+    o.c.scope.type = SCOPE_ALL_DEFAULT;
+    for (;;) {
+        p = skip_ws(p);
+        if (!*p) break;
+        if (str_imatch(p, "TYPE") && (str_imatch(skip_ws(p + 4), "SDF") || str_imatch(skip_ws(p + 4), "DELIMITED")))
             p = skip_ws(p + 4);
-            if (str_imatch(p, "BLANK")) {
-                blank_mode = 1;
-                p = skip_ws(p + 5);
-            } else if (*p) {
-                /* WITH <char> — custom quote character */
-                quote_char = *p++;
-                p = skip_ws(p);
-            }
-        }
-    }
-
-    /* Check for SDF keyword */
-    {
-        int sdf_mode = 0;
         if (str_imatch(p, "SDF")) {
-            sdf_mode = 1;
-            p = skip_ws(p + 3);
-        } else if (str_imatch(p, "TYPE") && str_imatch(skip_ws(p + 4), "SDF")) {
-            sdf_mode = 1;
-            p = skip_ws(skip_ws(p + 4) + 3);
-        }
-        if (sdf_mode) {
-            /* Parse FOR clause */
-            p = skip_ws(p);
-            if (str_imatch(p, "FOR"))
-                cond_str = skip_ws(p + 3);
-
-            if (!has_extension(filename)) {
-                if ((int)strlen(filename) + 4 < (int)sizeof(filename))
-                    strcat(filename, ".TXT");
-            }
-
-            /* Read SDF file and append records */
-            {
-                FILE *fp = fopen(filename, "rb");
-                char line[4096];
-                int lcount = 0;
-                if (!fp) {
-                    file_not_found(filename);
-                    return;
+            o.kind = APP_SDF;
+            p += 3;
+        } else if (str_imatch(p, "DELIMITED")) {
+            o.kind = APP_DELIMITED;
+            p = skip_ws(p + 9);
+            if (str_imatch(p, "WITH")) {
+                p = skip_ws(p + 4);
+                if (str_imatch(p, "BLANK")) {
+                    o.blank_mode = 1;
+                    p += 5;
+                } else if (*p) {
+                    o.quote_char = *p++;
                 }
-
-                while (fgets(line, sizeof(line), fp)) {
-                    int offset = 0, f;
-                    char formatted[256];
-
-                    /* Strip trailing CR/LF */
-                    {
-                        int len = strlen(line);
-                        while (len > 0 && (line[len-1] == '\r' || line[len-1] == '\n')) len--;
-                        line[len] = '\0';
-                    }
-
-                    if (line[0] == '\0') continue;
-
-                    dbf_append_blank(db);
-
-                    for (f = 0; f < db->field_count; f++) {
-                        int flen = db->fields[f].length;
-                        char slice[256];
-                        int slen;
-
-                        /* Extract fixed-width slice */
-                        slen = offset < (int)strlen(line) ? (int)strlen(line + offset) : 0;   /* past the line: blank */
-                        if (slen > flen) slen = flen;
-                        if (slen > 0) memcpy(slice, line + offset, slen);
-                        if (slen < flen) memset(slice + slen, ' ', flen - slen);
-                        slice[flen] = '\0';
-                        offset += flen;
-
-                        /* For date fields, convert from YYYYMMDD */
-                        if (db->fields[f].type == 'D') {
-                            /* SDF dates are YYYYMMDD — store directly */
-                            dbf_set_field_raw(db, f, slice);
-                        } else {
-                            dbf_set_field_raw(db, f, slice);
-                        }
-                    }
-
-                    if (cond_str) {
-                        value_t cond_v;
-                        if (ast_eval_dynamic(cond_str, &expr_ctx, &cond_v) != 0) {
-                            report_expr_error();
-                            fclose(fp);
-                            return;
-                        }
-                        if (cond_v.type != VAL_LOGIC || !cond_v.logic) {
-                            /* Remove the appended record by going back */
-                            db->record_count--;
-                            db->current_record = db->record_count;
-                            continue;
-                        }
-                    }
-
-                    dbf_flush_record(db);
-                    lcount++;
-                }
-
-                fclose(fp);
-                if (talk_dbase()) talk_records(lcount, "added");
             }
-            return;
-        }
-    }
-
-    /* Parse FOR clause */
-    p = skip_ws(p);
-    if (str_imatch(p, "FOR")) {
-        cond_str = skip_ws(p + 3);
-    }
-
-    /* Add default extension if none provided */
-    if (!has_extension(filename)) {
-        if (delimited) {
-            if ((int)strlen(filename) + 4 < (int)sizeof(filename))
-                strcat(filename, ".TXT");
+        } else if (str_imatch(p, "FIELDS") && !val_dbase_widths()) {
+            p = skip_ws(p + 6);
+            while (*p && o.nnames < DBF_MAX_FIELDS) {
+                int i = 0;
+                while ((isalnum((unsigned char)*p) || *p == '_') && i < DBF_MAX_FIELD_NAME - 1)
+                    o.names[o.nnames][i++] = *p++;
+                o.names[o.nnames][i] = '\0';
+                if (!i) break;
+                o.nnames++;
+                p = skip_ws(p);
+                if (*p != ',') break;
+                p = skip_ws(p + 1);
+            }
         } else {
-            if ((int)strlen(filename) + 4 < (int)sizeof(filename))
-                strcat(filename, ".DBF");
-        }
-    }
-
-    if (delimited) {
-        cmd_append_from_delimited(db, filename, quote_char, blank_mode, cond_str);
-        return;
-    }
-
-    /* ---- Standard DBF-to-DBF import ---- */
-
-    dbf_init(&source);
-    if (dbf_open(&source, filename) < 0) {
-        file_not_found(filename);
-        return;
-    }
-
-    /* FOR evaluates against source records */
-    saved_db = expr_ctx.db;
-
-    for (i = 1; i <= source.record_count; i++) {
-        int f;
-        char raw[256];
-
-        dbf_read_record(&source, i);
-        if (source.record_buf[0] == '*') continue;
-
-        if (cond_str) {
-            value_t cond;
-            expr_ctx.db = &source;
-            if (ast_eval_dynamic(cond_str, &expr_ctx, &cond) != 0) {
-                report_expr_error();
-                expr_ctx.db = saved_db;
-                dbf_close(&source);
+            const char *at;
+            lexer_init_ext(&l, p, cmd_get_memvar_store());
+            if (parse_clauses(&l, &o.c) < 0) return;
+            at = l.current.type == TOK_EOF ? p + strlen(p) : lex_src(&l);
+            if (at == p || (val_dbase_widths() && (o.c.has_scope || o.c.while_cond[0]))) {
+                prog_error(ERR_SYNTAX, "Unrecognized phrase/keyword in command");
                 return;
             }
-            expr_ctx.db = saved_db;
-            if (cond.type != VAL_LOGIC || !cond.logic) continue;
+            p = at;
         }
-
-        dbf_append_blank(db);
-
-        /* Copy matching fields by name */
-        for (f = 0; f < source.field_count; f++) {
-            int didx = dbf_find_field(db, source.fields[f].name);
-            if (didx < 0) continue;
-            /* Re-read source record since append_blank may have flushed db */
-            dbf_read_record(&source, i);
-            if (source.fields[f].type == 'M' && db->fields[didx].type == 'M')
-                copy_memo_field(&source, f, db, didx);
-            else
-                dbf_copy_field(&source, f, db, didx);
-        }
-        dbf_flush_record(db);
-        indexes_insert_current(db);
-        count++;
     }
+    if (!has_extension(filename) && (int)strlen(filename) + 4 < (int)sizeof(filename))
+        strcat(filename, o.kind == APP_DBF ? ".DBF" : ".TXT");
 
-    indexes_flush_all();
-    dbf_close(&source);
-    if (talk_dbase()) talk_records(count, "added");
+    if (o.kind == APP_DBF) {
+        append_from_dbf(db, filename, &o);
+    } else {
+        append_text_t t;
+        memset(&t, 0, sizeof t);
+        t.db = db;
+        t.o = &o;
+        if (o.kind == APP_SDF) append_from_sdf(db, filename, &t);
+        else append_from_delimited(db, filename, &t);
+        indexes_flush_all();
+        dbf_write_header_counts(db);
+        db->header_dirty = 0;
+        if (talk_dbase()) talk_records(t.count, "added");
+    }
 }
 
 /* ---- SORT TO file ON field [/A][/D][/C] [scope] [FOR cond] ---- */
@@ -5332,11 +5343,8 @@ static void cmd_erase(const char *arg) {
     }
     path_normalize(filename);
     existing_case(filename);
-    if (remove(filename) != 0) {
-        file_not_found(filename);
-    } else if (talk_dbase()) {
+    if (remove(filename) == 0 && talk_dbase())   /* a file not there: nothing, in both */
         talk_line("File has been deleted.");
-    }
 }
 
 /* ---- RENAME <old> TO <new> ---- */
@@ -5363,6 +5371,18 @@ static void cmd_rename(const char *arg) {
     if (oldname[0] == '\0' || newname[0] == '\0') {
         printf("Syntax: RENAME <oldfile> TO <newfile>\n");
         return;
+    }
+    {   /* a name taken: dBASE III's error 7, and nothing in Clipper (it
+         * was renamed over, the other file lost) */
+        char taken[64];
+        FILE *t;
+        str_copy(taken, newname, sizeof taken);
+        existing_case(taken);
+        if ((t = fopen(taken, "rb")) != NULL) {
+            fclose(t);
+            if (val_dbase_widths()) prog_error(ERR_FILE_EXISTS, "File already exists");
+            return;
+        }
     }
     /* Try native rename first, fall back to copy+delete */
     if (rename(oldname, newname) != 0) {
@@ -7441,27 +7461,60 @@ static void h_restore(dbf_t *db, lexer_t *l) {
 }
 
 /* ---- TYPE <filename> ---- */
+/* TYPE <file> [TO PRINT[ER]] [TO FILE <file>]: the file through the
+ * console stream (so SET ALTERNATE and SET CONSOLE have it, and TO PRINT
+ * sends it to the printer as well), on a line of its own, to its ^Z,
+ * without its carriage returns; Clipper's TO FILE copies it there too.
+ * A file not there is error 1, as dBASE III has it (it was a line
+ * printed, and TO PRINT was taken for part of the name). */
 static void cmd_type(const char *arg) {
-    char filename[64];
-    char line[256];
-    FILE *f;
+    char filename[64], outname[64] = "", buf[1024];
     const char *p = skip_ws(arg);
-    str_copy(filename, p, sizeof(filename));
-    trim_right(filename);
-    path_normalize(filename);
-    f = fopen(filename, "r");
-    if (!f) {
-        str_upper(filename);
-        f = fopen(filename, "r");
+    int i = 0, to_print = 0;
+    size_t n;
+    FILE *f, *out = NULL;
+    while (*p && !isspace((unsigned char)*p) && i < (int)sizeof(filename) - 1) filename[i++] = *p++;
+    filename[i] = '\0';
+    for (p = skip_ws(p); str_imatch(p, "TO"); p = skip_ws(p)) {
+        p = skip_ws(p + 2);
+        if (str_imatch(p, "PRINTER")) { to_print = 1; p += 7; }
+        else if (str_imatch(p, "PRINT")) { to_print = 1; p += 5; }
+        else if (str_imatch(p, "FILE")) {
+            p = skip_ws(p + 4);
+            for (i = 0; *p && !isspace((unsigned char)*p) && i < (int)sizeof(outname) - 1; ) outname[i++] = *p++;
+            outname[i] = '\0';
+        } else break;
     }
-    if (!f) {
-        printf("File not found.\n");
+    if (!filename[0] || *p) {
+        prog_error(ERR_SYNTAX, "Syntax error");
         return;
     }
-    while (fgets(line, sizeof(line), f)) {
-        printf("%s", line);
+    path_normalize(filename);
+    existing_case(filename);
+    if (!(f = fopen(filename, "rb"))) {
+        file_not_found(filename);
+        return;
     }
+    if (outname[0]) {
+        if (!has_extension(outname)) strncat(outname, ".txt", sizeof(outname) - strlen(outname) - 1);
+        path_normalize(outname);
+        out = fopen(outname, "wb");
+    }
+    stream_to_printer = to_print;
+    cmd_output("\n");
+    while ((n = fread(buf, 1, sizeof(buf) - 1, f)) > 0) {
+        char *z = memchr(buf, 0x1A, n), *r, *w;
+        if (z) n = (size_t)(z - buf);
+        buf[n] = '\0';
+        for (r = w = buf; r < buf + n; r++) if (*r != '\r' && *r != '\0') *w++ = *r;
+        *w = '\0';
+        cmd_output(buf);
+        if (out) fputs(buf, out);
+        if (z) break;
+    }
+    stream_to_printer = 0;
     fclose(f);
+    if (out) fclose(out);
 }
 
 static void h_type(dbf_t *db, lexer_t *l) {
@@ -7925,14 +7978,32 @@ static void cmd_join(dbf_t *db, const char *arg) {
     if (count >= 0 && talk_dbase()) talk_records(j.generated, "joined");
 }
 
+/* The key fields of two records, compared: <0, 0, >0 */
+static int update_key_cmp(dbf_t *a, int fa, dbf_t *b, int fb) {
+    char ra[256], rb[256];
+    dbf_get_field_raw(a, fa, ra, sizeof ra);
+    dbf_get_field_raw(b, fb, rb, sizeof rb);
+    if (a->fields[fa].type == 'N' || a->fields[fa].type == 'F') {
+        double x = field_number(ra), y = field_number(rb);
+        return x < y ? -1 : x > y;
+    }
+    trim_right(ra);
+    trim_right(rb);
+    return strcmp(ra, rb);
+}
+
 /* UPDATE ON <key field> FROM <alias> REPLACE <field> WITH <expr> [, ...]
- * [RANDOM]: for every record of the other work area, the first record here
- * whose key field holds the same value gets the REPLACEs, evaluated with
- * that record of the other area current (so <alias>-><field> reads it).
- * Several records with one key update the same record in turn, so
- * REPLACE QTY WITH QTY + B->QTY accumulates.  dBASE asks for both files
- * sorted on the key (or this one indexed, with RANDOM); here the target
- * is searched, so neither is required and RANDOM is accepted. */
+ * [RANDOM]: each record of the other work area, from its top in its order,
+ * gives its REPLACEs to the record here with its key, evaluated with that
+ * record of the other area current (so <alias>-><field> reads it); several
+ * with one key update one record in turn, so REPLACE QTY WITH QTY + B->QTY
+ * adds them up.  Without RANDOM the two are merged, as dBASE III and
+ * Clipper do it: both files in the key's order (this one indexed on it, or
+ * sorted), this one walked forward to each key, and a key it has passed
+ * finds nothing.  With RANDOM the key is sought in this file's index (it
+ * was searched for, in record order: a FROM file out of order updated what
+ * dBASE III leaves alone).  The other area is left at its end, this one on
+ * the last record updated. */
 static void cmd_update(dbf_t *db, const char *arg) {
     static const char *const kws[] = { "FROM", "REPLACE", "RANDOM", NULL };
     char key[DBF_MAX_FIELD_NAME + 8], alias[64];
@@ -7942,7 +8013,7 @@ static void cmd_update(dbf_t *db, const char *arg) {
     work_area_t *owa;
     replace_pair_t pairs[MAX_REPLACE_PAIRS];
     int npairs = 0;
-    uint32_t r, t, s_saved, t_saved;
+    uint32_t r, t;
     int updated = 0;
     index_t *sidx;
 
@@ -7975,15 +8046,27 @@ static void cmd_update(dbf_t *db, const char *arg) {
 
     {
         replace_ctx_t rctx = { pairs, npairs };
-        s_saved = src->current_record;
-        t_saved = db->current_record;
+        index_t *tidx = controlling_index();
+        uint32_t last = 0;
+        int random = 0;
+        {   /* RANDOM, the last word */
+            size_t n = strlen(p);
+            while (n > 0 && isspace((unsigned char)p[n - 1])) n--;
+            random = n > 6 && isspace((unsigned char)p[n - 7]) && strncasecmp(p + n - 6, "RANDOM", 6) == 0;
+        }
+        if (random && !(tidx = seek_index(db))) goto done;
         sidx = (owa->order > 0 && owa->order <= owa->num_indexes)
                ? &owa->indexes[owa->order - 1] : NULL;
         if (sidx) index_top(sidx);
+        t = 0;   /* the merge's record here: 0 before the first */
+        if (!random) {
+            if (tidx) index_top(tidx);
+            t = tidx ? index_current_recno(tidx) : (db->record_count ? 1 : 0);
+        }
 
         for (r = 1; r <= src->record_count; r++) {
-            char skey[256], tkey[256];
             uint32_t srec = r;
+            int c = 1;
             if (sidx) {
                 if (r > 1 && index_next(sidx) < 0) break;
                 srec = index_current_recno(sidx);
@@ -7991,22 +8074,33 @@ static void cmd_update(dbf_t *db, const char *arg) {
             }
             dbf_read_record(src, srec);
             if (skip_deleted(src->record_buf)) continue;
-            dbf_get_field_raw(src, ks, skey, sizeof(skey));
-            trim_right(skey);
 
-            for (t = 1; t <= db->record_count; t++) {
-                dbf_read_record(db, t);
-                if (skip_deleted(db->record_buf)) continue;
-                dbf_get_field_raw(db, kt, tkey, sizeof(tkey));
-                trim_right(tkey);
-                if (strcmp(skip_ws(tkey), skip_ws(skey)) != 0) continue;
-                if (replace_cb(db, t, &rctx) == REC_ERROR) goto done;
-                updated++;
-                break;
+            if (random) {
+                value_t kv;
+                dbf_t *saved = expr_ctx.db;
+                expr_ctx.db = src;
+                if (ast_eval_dynamic(key, &expr_ctx, &kv) != 0) { expr_ctx.db = saved; report_expr_error(); goto done; }
+                expr_ctx.db = saved;
+                seek_value(db, tidx, &kv, 0, 0);
+                if (!expr_ctx.found) continue;
+                t = db->current_record;
+            } else {
+                for (; t > 0 && t <= db->record_count; ) {
+                    dbf_read_record(db, t);
+                    if (!skip_deleted(db->record_buf) && (c = update_key_cmp(db, kt, src, ks)) >= 0) break;
+                    if (tidx) t = index_next(tidx) < 0 ? 0 : index_current_recno(tidx);
+                    else t = t < db->record_count ? t + 1 : 0;
+                }
+                if (t == 0 || t > db->record_count) break;   /* this file at its end */
+                if (c != 0) continue;
             }
+            if (replace_cb(db, t, &rctx) == REC_ERROR) goto done;
+            last = t;
+            updated++;
         }
-        if (s_saved >= 1 && s_saved <= src->record_count) dbf_read_record(src, s_saved);
-        if (t_saved >= 1 && t_saved <= db->record_count) dbf_read_record(db, t_saved);
+        dbf_move_eof(src);   /* the other area at its end */
+        if (oi >= 0) area_get(oi)->eof_flag = 1;
+        if (last) { dbf_read_record(db, last); expr_ctx.eof_flag = 0; }
         if (talk_dbase()) talk_records(updated, "updated");
     }
     goto done;

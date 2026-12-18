@@ -11,7 +11,7 @@ Database MUNIQ.DBF created with 2 field(s).
 . 
    00% indexed  100% indexed           2 Records indexed
 . . 
-         1
+         5
 . 
       1536
 . 
@@ -25,7 +25,7 @@ FCLOSE: .T.
 . 
 After REPLACE: A         
 . . 
-         1
+         5
 . 
       2048
 . 
@@ -37,7 +37,7 @@ FCLOSE: .T.
 . 
 After 2nd REPLACE: A         
 . . 
-         1
+         5
 . 
       2560
 . 

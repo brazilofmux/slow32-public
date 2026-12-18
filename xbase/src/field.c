@@ -143,7 +143,7 @@ void field_display_date(char *buf, const char *raw) {
 }
 
 void field_display_logical(char *buf, const char *raw) {
-    if (raw[0] == 'T' || raw[0] == 't')
+    if (FIELD_LOGIC_TRUE(raw[0]))
         strcpy(buf, ".T.");
     else
         strcpy(buf, ".F.");

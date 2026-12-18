@@ -214,11 +214,13 @@ int prog_error_retry(void);   /* running a program, interpreted or compiled */
 /* Error handling */
 #define ERR_FILE_NOT_FOUND  1
 #define ERR_FILE_IO         3
+#define ERR_FILE_EXISTS     7
 #define ERR_EOF_HIT         4   /* dBASE III's SKIP at the end */
 #define ERR_RECORD_RANGE    5
 #define ERR_VAR_NOT_FOUND  12
 #define ERR_SYNTAX         14
 #define ERR_TYPE_MISMATCH  15
+#define ERR_NOT_DBASE      15   /* dBASE III's 15; its type mismatch is 9 (chapter 15) */
 #define ERR_UNRECOGNIZED   17
 #define ERR_TOO_MANY_VARS  18
 #define ERR_DIV_ZERO       21

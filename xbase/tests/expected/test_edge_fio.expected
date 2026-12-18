@@ -4,7 +4,7 @@ xBase interpreter 1.0
 . 
 --- FWRITE/FREAD edge cases ---
 . 
-         1
+         5
 . . 
 --- FWRITE zero bytes via 3rd arg ---
 . 

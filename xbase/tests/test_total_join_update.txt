@@ -71,11 +71,23 @@ USE SALESJF
 LIST
 USE
 
-* UPDATE: each SALES record updates the STOCK record with its key
+* UPDATE: the two files merged in key order, as dBASE III does it --
+* SALES is not in order, so a key STOCK has passed finds nothing: the
+* first Widget updates Widget, Gadget comes before it and is passed over,
+* the second Widget updates it again (2 records updated, as dBASE)
 SELECT STOCK
 UPDATE ON ITEM FROM SALES REPLACE ONHAND WITH ONHAND - SALES->QTY
 LIST
+* RANDOM seeks each key in STOCK's index: an error without one
 UPDATE ON ITEM FROM SALES REPLACE ONHAND WITH ONHAND + 1 RANDOM
+INDEX ON ITEM TO STOCKI
+UPDATE ON ITEM FROM SALES REPLACE ONHAND WITH ONHAND + 1 RANDOM
+LIST
+* and in order, every key finds its record
+SELECT SALES
+SET INDEX TO SALESI
+SELECT STOCK
+UPDATE ON ITEM FROM SALES REPLACE ONHAND WITH ONHAND - SALES->QTY
 LIST
 
 * errors

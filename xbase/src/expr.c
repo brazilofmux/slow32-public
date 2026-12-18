@@ -666,7 +666,7 @@ static int parse_primary(expr_ctx_t *ctx, lexer_t *l, value_t *result) {
                         case 'F':
                         case 'N': *result = val_num(field_number(raw)); return 0;
                         case 'D': *result = val_date(date_from_dbf(raw)); return 0;
-                        case 'L': *result = val_logic(raw[0] == 'T' || raw[0] == 't'); return 0;
+                        case 'L': *result = val_logic(FIELD_LOGIC_TRUE(raw[0])); return 0;
                         case 'M': *result = field_memo_value(adb, raw); return 0;
                         }
                     }
@@ -738,7 +738,7 @@ static int parse_primary(expr_ctx_t *ctx, lexer_t *l, value_t *result) {
                     case 'F':
                     case 'N': *result = val_num(field_number(raw)); return 0;
                     case 'D': *result = val_date(date_from_dbf(raw)); return 0;
-                    case 'L': *result = val_logic(raw[0] == 'T' || raw[0] == 't'); return 0;
+                    case 'L': *result = val_logic(FIELD_LOGIC_TRUE(raw[0])); return 0;
                     case 'M': *result = field_memo_value(ctx->db, raw); return 0;
                     }
                 } else {

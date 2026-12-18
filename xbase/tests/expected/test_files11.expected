@@ -1,0 +1,62 @@
+SLOW-32 xBase
+xBase interpreter 1.0
+
+. . 
+Record#  NAME       AGE
+      1  Cy          52
+      2  Dot         41
+
+Ada       19850312T
+Brian     19860101F
+Cy        19840720T
+
+"Ada",1200.50,19850312,T
+"Brian",900.00,19860101,
+
+Ada 36
+Brian 7
+
+Record#  NAME       DEPT    SALARY AGE HIRED    ACTIVE
+      2  Q,r        Y         7.00   0 12/31/99 .F.
+      4  Sdfname    DEPT1    12.50   3 01/01/90 .T.
+      3  Short                           /  /   .F.
+      5  Tiny                            /  /   .F.
+      1  Zed        X        12.50   3 03/12/85 .T.
+
+.T.          4
+error
+error
+         5
+Record#  name       dept
+      1  Ada        SALES
+      2  Brian      ADMIN
+      3  Eve        DEV  
+
+.F.
+Record#      CN NC           NN DC         CL  LC       DN
+      1   123.5    1200.50 **** 03/12/85   .T. T          
+      2     0.0       0.00   -2   /  /     .F. F          
+
+ 123.5   1200.50****03/12/85  TT         
+   0.0      0.00  -2  /  /    FF         
+
+         5
+Record#  name         salary
+      1  Ada         1201.50
+      2  Brian        900.00
+      3  Cy          1505.00
+      4  Dot         1100.25
+      5  Eve         2005.00
+
+         6 .T.
+error
+error
+.T.
+.F.
+error
+error
+Line one
+Line two
+. 
+at the prompt
+. 

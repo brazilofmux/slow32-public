@@ -11,6 +11,8 @@
 #include <math.h>
 #include <stdarg.h>
 #include <unistd.h>
+#include <errno.h>
+#include <sys/stat.h>
 #include "clipfn.h"
 #include "codepage.h"
 #include "set.h"
@@ -1032,9 +1034,10 @@ static int fn_memowrit(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resul
 
 /* ---- files and the environment ---- */
 
+
 static int fn_ferase(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     if (nargs < 1 || args[0].type != VAL_CHAR) { ctx->error = "FERASE requires a file name"; return -1; }
-    *result = vnum(unlink(val_text(&args[0])) == 0 ? 0 : -1);
+    *result = vnum(ll_set_error(unlink(val_text(&args[0])) == 0 ? 0 : ll_dos_error(errno)));
     return 0;
 }
 
@@ -1043,7 +1046,11 @@ static int fn_frename(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result
         ctx->error = "FRENAME requires (old name, new name)";
         return -1;
     }
-    *result = vnum(rename(val_text(&args[0]), val_text(&args[1])) == 0 ? 0 : -1);
+    {   /* a name taken is DOS's access denied: it was renamed over */
+        struct stat st;
+        *result = vnum(ll_set_error(stat(val_text(&args[1]), &st) == 0 ? 5
+                                    : rename(val_text(&args[0]), val_text(&args[1])) == 0 ? 0 : ll_dos_error(errno)));
+    }
     return 0;
 }
 

@@ -25,5 +25,8 @@ udf_callback_t func_get_udf_callback(void);
 
 /* Cleanup low-level file handles */
 void ll_close_all(void);
+/* FERROR()'s DOS error: for the host's errno, and set (FERASE, FRENAME) */
+int ll_dos_error(int err);
+int ll_set_error(int dos);   /* 0 when dos is, else -1 */
 
 #endif

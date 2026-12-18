@@ -26,108 +26,155 @@
 extern double floor(double x);
 extern double fmod(double x, double y);
 
-/* ---- Low-level File I/O (Clipper/FoxPro) ---- */
+/* ---- Low-level File I/O (Clipper/FoxPro) ----
+ * A handle is a number from 5, as DOS's are (0 to 4 being its standard
+ * files), each with the access FOPEN() gave it; FERROR() is the DOS error
+ * of the last of these functions, 0 when it did what it was asked. */
 #define MAX_LL_FILES 16
-static FILE *ll_files[MAX_LL_FILES];
+#define LL_FIRST 5
+static struct ll_file {
+    FILE *fp;
+    int can_read, can_write;
+    int last;   /* 'r' or 'w': stdio wants a seek between the two */
+} ll_files[MAX_LL_FILES];
 static int ll_error = 0;
 
+/* The DOS error for the host's errno: 2 file not found, 3 path not
+ * found, 4 too many open files, 5 access denied */
+int ll_dos_error(int err) {
+    switch (err) {
+    case 0: return 0;
+    case ENOENT: return 2;
+    case ENOTDIR: return 3;
+    case EMFILE: case ENFILE: return 4;
+    case EACCES: case EPERM: case EEXIST: case EISDIR: case EROFS: case ENOTEMPTY: return 5;
+    default: return 29;   /* write fault */
+    }
+}
+
+int ll_set_error(int dos) { ll_error = dos; return dos ? -1 : 0; }   /* FERASE(), FRENAME(): 0 done, -1 not */
+
+/* A file's name as typed, or with its base name upper-cased when only
+ * that one is there (DOS never told the two apart) */
+static void ll_existing(const char *name, char *out, size_t size) {
+    struct stat st;
+    char *b;
+    snprintf(out, size, "%s", name);
+    if (stat(out, &st) == 0) return;
+    b = strrchr(out, '/');
+    for (b = b ? b + 1 : out; *b; b++) *b = (char)toupper((unsigned char)*b);
+    if (stat(out, &st) != 0) snprintf(out, size, "%s", name);
+}
+
+/* The open file a handle names, or NULL and FERROR() 6, invalid handle */
+static struct ll_file *ll_get(const value_t *h) {
+    int i = h->type == VAL_NUM ? (int)h->num - LL_FIRST : -1;
+    if (i >= 0 && i < MAX_LL_FILES && ll_files[i].fp) return &ll_files[i];
+    ll_error = 6;
+    return NULL;
+}
+
+/* A free slot opened on name: its handle, or -1 with FERROR() set; the
+ * error when the file is not there is 3 when its directory is not either */
+static int ll_open(const char *name, const char *mode, int can_read, int can_write) {
+    int i;
+    for (i = 0; i < MAX_LL_FILES && ll_files[i].fp; i++) ;
+    if (i == MAX_LL_FILES) { ll_error = 4; return -1; }
+    if (!(ll_files[i].fp = fopen(name, mode))) {
+        ll_error = ll_dos_error(errno);
+        if (ll_error == 2) {
+            char dir[260];
+            const char *slash = strrchr(name, '/');
+            struct stat st;
+            if (slash) {
+                snprintf(dir, sizeof dir, "%.*s", (int)(slash - name), name);
+                if (dir[0] && stat(dir, &st) != 0) ll_error = 3;
+            } else if (mode[0] == 'w') ll_error = 3;
+        }
+        return -1;
+    }
+    ll_files[i].can_read = can_read;
+    ll_files[i].can_write = can_write;
+    ll_files[i].last = 0;
+    ll_error = 0;
+    return i + LL_FIRST;
+}
+
+/* FCREATE(file, [attribute]): made empty (over one there), open to write
+ * and read; the attribute is DOS's and not kept */
 static int fn_fcreate(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    (void)ctx;
+    char name[260];
     if (nargs < 1 || args[0].type != VAL_CHAR) {
         ctx->error = "FCREATE requires (filename)";
         return -1;
     }
-    for (int i = 0; i < MAX_LL_FILES; i++) {
-        if (!ll_files[i]) {
-            ll_files[i] = fopen(val_text(&args[0]), "wb+");
-            if (ll_files[i]) {
-                ll_error = 0;
-                *result = val_num((double)i + 1);
-            } else {
-                ll_error = errno;
-                *result = val_num(-1);
-            }
-            return 0;
-        }
-    }
-    ll_error = -1;
-    *result = val_num(-1);
+    ll_existing(val_text(&args[0]), name, sizeof name);
+    *result = val_num((double)ll_open(name, "wb+", 1, 1));
     return 0;
 }
 
+/* FOPEN(file, [mode]): mode's low bits 0 read (the default), 1 write, 2
+ * both; the sharing bits above them are a network's.  Opened to write, the
+ * file keeps what it holds. */
 static int fn_fopen(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    (void)ctx;
+    char name[260];
+    int m = nargs >= 2 && args[1].type == VAL_NUM ? (int)args[1].num & 3 : 0;
     if (nargs < 1 || args[0].type != VAL_CHAR) {
         ctx->error = "FOPEN requires (filename [, mode])";
         return -1;
     }
-    const char *mode = "rb+";
-    if (nargs >= 2 && args[1].type == VAL_NUM) {
-        int m = (int)args[1].num;
-        if (m == 0) mode = "rb";
-        else if (m == 1) mode = "wb";
-        else if (m == 2) mode = "rb+";
-    }
-    for (int i = 0; i < MAX_LL_FILES; i++) {
-        if (!ll_files[i]) {
-            ll_files[i] = fopen(val_text(&args[0]), mode);
-            if (ll_files[i]) {
-                ll_error = 0;
-                *result = val_num((double)i + 1);
-            } else {
-                ll_error = errno;
-                *result = val_num(-1);
-            }
-            return 0;
-        }
-    }
-    ll_error = -1;
-    *result = val_num(-1);
+    if (m == 3) { ll_error = 12; *result = val_num(-1); return 0; }   /* invalid access */
+    ll_existing(val_text(&args[0]), name, sizeof name);
+    *result = val_num((double)ll_open(name, m == 0 ? "rb" : "rb+", m != 1, m != 0));
     return 0;
 }
 
 static int fn_fclose(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    (void)ctx;
+    struct ll_file *f;
     if (nargs < 1 || args[0].type != VAL_NUM) {
         ctx->error = "FCLOSE requires (handle)";
         return -1;
     }
-    int h = (int)args[0].num - 1;
-    if (h >= 0 && h < MAX_LL_FILES && ll_files[h]) {
-        fclose(ll_files[h]);
-        ll_files[h] = NULL;
-        ll_error = 0;
-        *result = val_logic(1);
-    } else {
-        *result = val_logic(0);
-    }
+    if (!(f = ll_get(&args[0]))) { *result = val_logic(0); return 0; }
+    ll_error = fclose(f->fp) == 0 ? 0 : ll_dos_error(errno);
+    f->fp = NULL;
+    *result = val_logic(ll_error == 0);
     return 0;
 }
 
-/* FREADSTR(handle, count): up to count characters, stopping at a NUL */
+/* The handle ready to read (r) or write (w): 0, or FERROR() 5 when its
+ * access is not that */
+static int ll_ready(struct ll_file *f, int op) {
+    if (!(op == 'r' ? f->can_read : f->can_write)) { ll_error = 5; return 0; }
+    if (f->last && f->last != op) fseek(f->fp, 0, SEEK_CUR);
+    f->last = op;
+    ll_error = 0;
+    return 1;
+}
+
 /* FREADSTR(handle, count): up to count characters, stopping at a NUL */
 static int fn_freadstr(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    int h, count, i = 0, c;
+    struct ll_file *f;
+    int count, i = 0, c;
     char *buf;
     if (nargs < 2 || args[0].type != VAL_NUM || args[1].type != VAL_NUM) {
         ctx->error = "FREADSTR requires (handle, count)";
         return -1;
     }
-    h = (int)args[0].num - 1;
     count = (int)args[1].num;
     if (count < 0) count = 0;
     buf = malloc((size_t)count + 1);
     if (!buf) { ctx->error = "Out of memory"; return -1; }
-    if (h >= 0 && h < MAX_LL_FILES && ll_files[h]) {
-        while (i < count && (c = fgetc(ll_files[h])) != EOF && c != 0) buf[i++] = (char)c;
-    }
+    if ((f = ll_get(&args[0])) && ll_ready(f, 'r'))
+        while (i < count && (c = fgetc(f->fp)) != EOF && c != 0) buf[i++] = (char)c;
     *result = val_strn(buf, i);
     free(buf);
     return 0;
 }
 
 static int fn_fread(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    int h, count;
+    struct ll_file *f;
+    int count;
     char *buf;
     size_t n = 0;
     /* Clipper's FREAD(handle, @buffer, bytes) --> bytes read, the buffer
@@ -137,20 +184,26 @@ static int fn_fread(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
         ctx->error = "FREAD requires (handle, @buffer, bytes)";
         return -1;
     }
-    h = (int)args[0].num - 1;
     count = (int)(byref ? args[2].num : args[1].num);
     if (count < 0) count = 0;
     buf = malloc((size_t)count + 1);
     if (!buf) { ctx->error = "Out of memory"; return -1; }
-    if (h >= 0 && h < MAX_LL_FILES && ll_files[h] && count > 0) {
-        n = fread(buf, 1, (size_t)count, ll_files[h]);
-        ll_error = ferror(ll_files[h]) ? 1 : 0;
+    if ((f = ll_get(&args[0])) && ll_ready(f, 'r') && count > 0) {
+        n = fread(buf, 1, (size_t)count, f->fp);
+        if (ferror(f->fp)) { ll_error = 30; clearerr(f->fp); }   /* read fault */
     }
     if (byref) {
         const char *const *refs = func_take_refs();
-        if (refs && refs[1]) {
-            value_t v = val_strn(buf, (int)n);
-            ast_store_name(ctx, refs[1], &v);
+        if (refs && refs[1] && n > 0) {   /* the buffer's first n characters, the rest as they were */
+            int len = val_len(&args[1]);
+            char *nb = malloc((size_t)(len > (int)n ? len : (int)n) + 1);
+            if (nb) {
+                memcpy(nb, val_text(&args[1]), (size_t)len);
+                memcpy(nb, buf, n);
+                value_t v = val_strn(nb, len > (int)n ? len : (int)n);
+                ast_store_name(ctx, refs[1], &v);
+                free(nb);
+            }
         }
         *result = val_num((double)n);
     } else {
@@ -161,49 +214,46 @@ static int fn_fread(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) 
 }
 
 static int fn_fwrite(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    int h, count;
+    struct ll_file *f;
+    int count;
     if (nargs < 2 || args[0].type != VAL_NUM || args[1].type != VAL_CHAR) {
         ctx->error = "FWRITE requires (handle, string [, count])";
         return -1;
     }
-    h = (int)args[0].num - 1;
     count = val_len(&args[1]);
     if (nargs >= 3 && args[2].type == VAL_NUM) {
         int req = (int)args[2].num;
         if (req < count) count = req;
     }
     if (count < 0) count = 0;
-    if (h >= 0 && h < MAX_LL_FILES && ll_files[h]) {
-        size_t n = fwrite(val_text(&args[1]), 1, (size_t)count, ll_files[h]);
+    *result = val_num(0);
+    if ((f = ll_get(&args[0])) && ll_ready(f, 'w')) {
+        size_t n = fwrite(val_text(&args[1]), 1, (size_t)count, f->fp);
         *result = val_num((double)n);
-        ll_error = (n < (size_t)count) ? 1 : 0;
-    } else {
-        *result = val_num(0);
+        if (n < (size_t)count) ll_error = 29;   /* write fault: the disk full */
     }
     return 0;
 }
 
+/* FSEEK(handle, offset, [origin]): 0 from the start, 1 from here, 2 from
+ * the end; the new position.  Before the start stays where it was. */
 static int fn_fseek(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
-    (void)ctx;
+    struct ll_file *f;
+    int origin = SEEK_SET;
     if (nargs < 2 || args[0].type != VAL_NUM || args[1].type != VAL_NUM) {
         ctx->error = "FSEEK requires (handle, offset [, origin])";
         return -1;
     }
-    int h = (int)args[0].num - 1;
-    long offset = (long)args[1].num;
-    int origin = SEEK_SET;
     if (nargs >= 3 && args[2].type == VAL_NUM) {
         int o = (int)args[2].num;
         if (o == 1) origin = SEEK_CUR;
         else if (o == 2) origin = SEEK_END;
     }
-    if (h >= 0 && h < MAX_LL_FILES && ll_files[h]) {
-        fseek(ll_files[h], offset, origin);
-        *result = val_num((double)ftell(ll_files[h]));
-        ll_error = 0;
-    } else {
-        *result = val_num(-1);
-    }
+    if (!(f = ll_get(&args[0]))) { *result = val_num(-1); return 0; }
+    fseek(f->fp, (long)args[1].num, origin);
+    f->last = 0;
+    *result = val_num((double)ftell(f->fp));
+    ll_error = 0;
     return 0;
 }
 
@@ -215,9 +265,9 @@ static int fn_ferror(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result)
 
 void ll_close_all(void) {
     for (int i = 0; i < MAX_LL_FILES; i++) {
-        if (ll_files[i]) {
-            fclose(ll_files[i]);
-            ll_files[i] = NULL;
+        if (ll_files[i].fp) {
+            fclose(ll_files[i].fp);
+            ll_files[i].fp = NULL;
         }
     }
 }

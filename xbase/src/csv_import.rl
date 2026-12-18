@@ -213,6 +213,7 @@ int csv_import_blank(const char *filename, csv_row_cb cb, void *ud) {
     FILE *fp;
     char line[4096];
     int line_number = 0;
+    int zend;
     static csv_row_t row;
 
     fp = fopen(filename, "rb");
@@ -223,12 +224,14 @@ int csv_import_blank(const char *filename, csv_row_cb cb, void *ud) {
         char *end;
         int len;
 
-        /* Strip trailing \r\n */
+        /* Strip trailing \r\n; a ^Z ends the file */
         len = strlen(line);
+        zend = memchr(line, 0x1A, (size_t)len) != NULL;
+        if (zend) len = (int)((char *)memchr(line, 0x1A, (size_t)len) - line), line[len] = '\0';
         while (len > 0 && (line[len-1] == '\n' || line[len-1] == '\r'))
             line[--len] = '\0';
 
-        if (len == 0) continue; /* skip blank lines */
+        if (len == 0) { if (zend) break; continue; } /* skip blank lines */
 
         line_number++;
         row.num_fields = 0;
@@ -254,6 +257,7 @@ int csv_import_blank(const char *filename, csv_row_cb cb, void *ud) {
             if (cb(line_number, &row, ud))
                 break;
         }
+        if (zend) break;
     }
 
     fclose(fp);

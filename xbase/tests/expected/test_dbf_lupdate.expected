@@ -9,7 +9,7 @@ Database LUPT.DBF created with 1 field(s).
 . . . 
       1 record replaced
 . . 
-         1
+         5
 . 
          1
 . 
@@ -40,7 +40,7 @@ after writing: .T.
 . . 
 --- the year as dBASE III PLUS writes it, two digits (it refuses one past 100) ---
 . 
-         1
+         5
 . 
          1
 . 

@@ -1539,3 +1539,61 @@ Tests: test_index10 (INDEX10.PRG, dBASE III's bytes), test_dbase3_trim_keys
 (tests/dbase3/TRIMK.*); test_unique, test_stress_index, test_on_error,
 test_index_keyerr, test_index_boundary and test_memo_unique_rollback
 moved to dBASE III's behaviour; xbc/tests indexes.
+
+### Between tables and files: the manual's chapter 11 — RESOLVED 2026-12-18
+
+Held against dBASE III PLUS 1.1 (the tables and text files it writes)
+and the guide's Clipper 5.2:
+
+- APPEND FROM ... SDF did not put its records in the open indexes: the
+  index lost them, and SEEK did not find them.
+- A ^Z at the end of a text file (DOS's end-of-file mark, which dBASE
+  III and Clipper write) became a blank record, in SDF and DELIMITED
+  WITH BLANK.  Reading stops there.
+- APPEND FROM ... DELIMITED read a date in SET DATE's form; COPY TO
+  writes YYYYMMDD and both programs read that, so the dates came in
+  blank.  A logical is its first character, as dBASE III reads it (.T.
+  is not true there).
+- APPEND FROM a table took the field's bytes, whatever the two types:
+  AGE N3 into N2 became 3, a date into a character field YYYYMMDD.
+  dBASE III's conversions now (VAL(), the number at the right, DTOC(),
+  else blank); compiled, Clipper's DBFNTX/1020 for types that differ
+  and 1021 for a number too wide.
+- APPEND FROM passed over a scope, WHILE and FIELDS: APPEND FROM x
+  NEXT 2 appended every record.  dBASE III refuses them ("Unrecognized
+  phrase/keyword in command"); compiled, they are Clipper's, with FOR
+  and WHILE asked of the source, deleted records kept deleted.  Under
+  the interpreter FOR is asked of the new record, as dBASE III asks it,
+  and deleted records come too (SET DELETED OFF).  TYPE DELIMITED was
+  read as a table.
+- UPDATE searched the whole target for each key, so a FROM file out of
+  key order updated what dBASE III leaves alone.  It is the merge
+  dBASE III and Clipper do; RANDOM seeks the target's index, and is
+  error 26 without one.  The other area is left at its end, this one
+  on the last record updated.
+- RENAME onto a file there replaced it: dBASE III's error 7 "File
+  already exists", nothing compiled (Clipper's RENAME).  ERASE of a
+  file not there was an error in neither.  TYPE of a file not there
+  printed a line (error 1); TYPE wrote with printf, past SET ALTERNATE,
+  SET CONSOLE and the printer, took TO PRINT for part of the name, and
+  showed the carriage returns.  USE of a file that is no table said
+  "File not found": dBASE III's 15 "Not a dBASE database", Clipper's
+  DBFNTX/1012.
+- FOPEN()'s default was read and write, and mode 1 emptied the file;
+  FWRITE() wrote through a handle opened to read.  FRENAME() onto a
+  file there replaced it.  FERROR() kept 0 after a failed FCLOSE(),
+  FERASE() and FRENAME(), and gave the host's errno numbers (13 for
+  access denied) for DOS's.  Handles start at 5, as DOS's do.  FREAD()
+  replaced the buffer by the bytes read; it fills it, as Clipper's.
+- LIST of every field showed a blank number as 0 (dBASE III shows the
+  field's bytes), and compiled LIST showed a logical field as "T.".
+  A Y or y in a logical field is true, as both read it.
+- COPY TO SDF wrote a logical's byte as stored; dBASE III writes T or F.
+
+Not done: dBASE III and Clipper end the text files they write with a
+^Z; these end with their last line.  A date in a text file that is not
+YYYYMMDD comes in blank, where dBASE III makes a date of its digits.
+
+Tests: test_files11 (FILES11.PRG makes the files, FILES11B.PRG is
+dBASE III's, with its output); test_total_join_update moved to dBASE
+III's UPDATE; xbc/tests files.

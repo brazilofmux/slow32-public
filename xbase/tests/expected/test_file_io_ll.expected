@@ -2,8 +2,8 @@ SLOW-32 xBase
 xBase interpreter 1.0
 
 . 
-         1
-File created, handle =          1
+         5
+File created, handle =          5
         26
 Bytes written =         26
 FSEEK to start:          0
@@ -11,8 +11,8 @@ Hello
 Read first 5 bytes: Hello
 FCLOSE: .T.
 --- Test FOPEN ---
-         1
-File opened for read, handle =          1
+         5
+File opened for read, handle =          5
 FSEEK to end:         26
 File size (tell):         26
 FCLOSE: .T.

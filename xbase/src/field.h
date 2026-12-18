@@ -22,6 +22,8 @@ double field_number(const char *raw);
 value_t field_memo_value(dbf_t *db, const char *raw);   /* a memo field's text, all of it */
 int field_format_date(char *buf, const char *value);      /* MM/DD/YY -> YYYYMMDD */
 int field_format_logical(char *buf, const char *value);    /* .T./.F./T/F -> T/F */
+/* A logical field's byte: T, t, Y or y is true (dBASE III's, Clipper's), else false */
+#define FIELD_LOGIC_TRUE(c) ((c) == 'T' || (c) == 't' || (c) == 'Y' || (c) == 'y')
 
 /*
  * Format a stored field value for display.
