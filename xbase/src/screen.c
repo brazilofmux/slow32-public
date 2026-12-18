@@ -2742,7 +2742,11 @@ void screen_print_text(const char *s) {
 void screen_print_at(int row, int col, const char *s) {
     int margin = cmd_get_margin(), need;
     if (row < print_row) screen_eject();
-    while (print_row < row) screen_print_text("\n");
+    /* down from inside a line: dBASE III returns the carriage first, then
+     * CR LF a row (Clipper's runtime, and the Quicksilver build Teacher's
+     * Pet is held to, as before) */
+    if (print_row < row && print_col > 0 && val_dbase_widths()) screen_print_text("\r");
+    while (print_row < row) screen_print_text(val_dbase_widths() ? "\r\n" : "\n");
     if (col + margin < print_col) screen_print_text("\r");
     /* at the line's start the first character written brings the margin */
     need = print_col == 0 ? col : col + margin - print_col;

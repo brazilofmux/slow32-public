@@ -4276,7 +4276,11 @@ int prog_execute_line(char *line) {
                 state.pc++;
                 break;
             }
-            printf("\n%s", raw);   /* each line as ? writes it: new line first (Clipper) */
+            /* each line as ? writes it, new line first, and where ? writes
+             * it: the alternate file and the printer too (it went to the
+             * screen alone) */
+            cmd_output("\n");
+            cmd_output(raw);
             state.pc++;
         }
         return 0;

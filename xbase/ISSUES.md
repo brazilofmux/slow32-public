@@ -1895,3 +1895,77 @@ dBASE III PLUS 1.1 key by key.
 Tests: tests/screen APPKEYS, APPBACK, APPPGUP, INSKEYS, INSESC,
 INSBLANK, BRWADD, BRWADD2, BRWOPT, BRWOPT2, BRWOPT3 and STATAPP, each
 screen dBASE III's for the same program and keys.
+
+### Reports, labels and the printer: the manual's chapter 14 — RESOLVED 2026-12-18
+
+Probed for chapter 14 against dBASE III PLUS 1.1 itself (its files and
+its printer captured under dos-monster) and against the C52 guide and
+CA's FRMRUN.PRG and LBLRUN.PRG.  Fourteen of these could give a correct
+program wrong output.
+
+- REPORT FORM under the interpreter printed a layout of its own.  It is
+  dBASE III's now, held byte for byte (CRs and the Ctrl-Z aside) to
+  thirty-odd reports dBASE wrote: "Page No." and the HEADING beside it
+  in its own strip, split at `;` and wrapped; the date; the title split
+  at `;` alone and centred; numeric headings to the right; the first
+  line of a record or of the headings pushed along when a cell runs
+  past its column, the later lines at the column; the group lines at
+  the margin less one; a blank line before a group heading except at a
+  page's top; subtotals printed for a group with no records; a page
+  break when a subtotal block or a heading has fewer than three lines
+  left, a record printed whenever a line is left; the dBASE wrap (to
+  the last blank within the width and one); a form feed before the
+  report unless NOEJECT, and at the end if the form says so (NOEJECT
+  does not stop that one), CR FF to the printer.
+- LABEL FORM under the interpreter likewise: a label's blank lines are
+  taken out and the rest centred, floor(blanks/2) above; the labels of
+  a band padded to the width and the gap; the margin only before a line
+  with text; lines trimmed.
+- Both commands, in both dialects, walked every record of the table in
+  its physical order: no scope (a compiled REPORT ignored NEXT), no
+  WHILE, no index order, no SET DELETED, no SET FILTER.  They walk as
+  LIST does, scope ALL unless given.
+- LABEL FORM's FOR took the rest of the line, so `FOR ... TO FILE x`
+  printed to the screen; TO PRINT was read and ignored.  The command
+  is parsed with the lexer and the clauses REPORT FORM takes.
+- SAMPLE printed one label of X's (the margin twice on its first line)
+  and then no labels.  It is dBASE III's: a band of asterisks and the
+  lines between, then "Do you want more samples? (Y/N)" until N, then
+  the labels; a compiled program's is LBLRUN's.
+- STR() under the interpreter, a number too wide for its decimals:
+  dBASE III rounds the shortened form half to even (STR(1234.5, 5, 1)
+  is 1234, STR(3703.5, 5, 1) 3704; STR(1234.5, 4) is 1235).  It rounded
+  half up.  A report's numbers go through it.
+- HEADING took a string literal only; it is an expression, and a
+  non-character value a type mismatch.
+- TO FILE and TO PRINT reports and labels did not show on the screen;
+  dBASE III and Clipper show them unless NOCONSOLE (Clipper's, taken by
+  both now).  TO FILE did not add .txt.  The screen part went to the
+  screen alone; it is console output now, to the alternate file and the
+  printer when they are on, with dBASE's form feeds there (the screen
+  shows none; dBASE shows the character, a difference documented).
+- TEXT ... ENDTEXT wrote to the screen alone, in both dialects; it is
+  console output, to the printer and the alternate file too.
+- `@ ... SAY` on the printer, down a row from inside a line, wrote LF;
+  dBASE III writes CR, then CR LF a row (the compiled runtime keeps LF,
+  as before).
+- LIST FILES read its pattern as a token and wrote a list of its own;
+  LIST and DISPLAY FILES [LIKE skeleton] are DIR's.
+- CREATE REPORT asked a column's decimals only when they were not 0 to
+  ask whether to total it, so a whole-number column could not be
+  totalled, and asked decimals of a character column.  Both are asked
+  for a number alone, the contents evaluated against the open table.
+- SET SAFETY ON did not ask before REPORT or LABEL TO FILE wrote over
+  a file; it asks, as dBASE III does.
+
+Left as they are, and documented: dBASE III's ♀ for a form feed on the
+screen; the bare CR after a band of labels; a logical label line, an
+error in dBASE III, printed as .T./.F.; MODIFY REPORT and MODIFY
+LABEL.  scripts/manual.py makes an example's form from a {.file} block
+of CREATE REPORT's or CREATE LABEL's answers, takes env= in xBase
+examples (the stepped clock, for the report's date) and checks the
+chapters named.
+
+Tests: test_dbase3_reports (dBASE III's own output for eleven reports,
+four sheets of labels and one through an index with a record deleted,
+tests/dbase3/REPORTS.*), test_report_forms; xbc textalt.

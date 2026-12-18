@@ -792,7 +792,7 @@ static int clip_recover(void) {
 
 void clip_text(const char *line) {
     cmd_output("\n");   /* as ? writes: the new line first (Clipper's TEXT is QOut) */
-    printf("%s", line);
+    cmd_output(line);   /* and where ? writes it (the line went to the screen alone) */
 }
 
 /* ---- Compiled expressions ---- */

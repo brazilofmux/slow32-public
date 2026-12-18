@@ -2,7 +2,7 @@
 """manual.py -- the SLOW-32 manuals (docs/manuals/NAME): their examples
 held to the toolchain, and the books made from their chapters.
 
-    python3 -I scripts/manual.py check NAME [--engines]
+    python3 -I scripts/manual.py check NAME [--engines] [CHAPTER ...]
     python3 -I scripts/manual.py build NAME [html|pdf|all]
     python3 -I scripts/manual.py list
 
@@ -91,7 +91,11 @@ what it must do is in its other classes and attributes:
 
 A block ```{.file name="custrec.cpy"} is a file every later example of
 its chapter finds in its directory (a copybook, a program's input):
-shown, and written out, not checked itself.
+shown, and written out, not checked itself.  In an xBase chapter one
+named NAME.frm or NAME.lbl holds the answers to CREATE REPORT's or
+CREATE LABEL's questions, a line each, and the interpreter makes the
+form from them (table="prog": DO prog first, for a table the contents
+need open).
 
 Attributes of a .run example: status="N", the exit status it must
 end with (0 if not given); stderr="text", text its standard error
@@ -392,21 +396,41 @@ def run_on(engine, exe, inp, args, env=None):
 
 
 def files_before(text, line):
-    """The {.file name=...} blocks above a line: {name: contents}."""
+    """The {.file name=...} blocks above a line: {name: (contents, attributes)}."""
     out = {}
     for m in FENCE.finditer(text):
         if text.count('\n', 0, m.start()) + 1 >= line:
             break
         cls = ATTR.findall(m.group(1))
         if any(c == '.file' for c, _, _, _ in cls):
-            nm = dict((k, v) for _, _, k, v in cls if k).get('name')
-            if nm:
-                out[nm] = m.group(2)
+            kv = dict((k, v) for _, _, k, v in cls if k)
+            if kv.get('name'):
+                out[kv['name']] = (m.group(2), kv)
     return out
 
 
-def check(name, engines):
+def xbase_form(d, fn, answers, kv):
+    """An xBase {.file} named NAME.frm or NAME.lbl: the answers to CREATE
+    REPORT's or CREATE LABEL's questions, one a line, which the
+    interpreter is given to make the form (after DO the program its
+    table="prog" names, when the contents need the table open).  None,
+    or why it was not made."""
+    shutil.copy(XBASE, os.path.join(d, 'xbase.s32x'))
+    stem, ext = os.path.splitext(fn)
+    what = 'REPORT' if ext.lower() == '.frm' else 'LABEL'
+    stdin = 'SET TALK OFF\nSET SAFETY OFF\n' + (f'DO {kv["table"]}\n' if kv.get('table') else '') + \
+            f'CREATE {what} {fn}\n' + answers + 'QUIT\n'
+    r = subprocess.run([ENGINES['slow32'], '-q', '--deny', 'term', 'xbase.s32x'], input=stdin,
+                       capture_output=True, text=True, timeout=60, cwd=d)
+    if r.returncode or f'DEFINITION {fn.upper()} CREATED' not in r.stdout.upper().replace('\n', ' '):
+        return f'CREATE {what} {fn} did not make it: {r.stdout.strip()[-300:]}'
+    return None
+
+
+def check(name, engines, only=()):
     meta, chapters = config(name)
+    if only:   # chapters named (14-reports.md, or 14-reports)
+        chapters = [c for c in chapters if c in only or c[:-3] in only]
     n = bad = 0
     for ch in chapters:
         text = open(os.path.join(MANUALS, name, ch), encoding='utf-8').read()
@@ -421,8 +445,11 @@ def check(name, engines):
             n += 1
             why = None
             with tempfile.TemporaryDirectory() as d:
-                for fn, body2 in files_before(text, line).items():
-                    open(os.path.join(d, fn), 'w', encoding='utf-8').write(body2)
+                for fn, (body2, kv) in files_before(text, line).items():
+                    if lang == 'xbase' and fn.lower().endswith(('.frm', '.lbl')):
+                        why = why or xbase_form(d, fn, body2, kv)
+                    else:
+                        open(os.path.join(d, fn), 'w', encoding='utf-8').write(body2)
                 if kinds[0] in ('assemble', 'compile', 'refuse', 'warn'):
                     rc, msg = translate(d, lang, cls, attrs, body)
                 if kinds[0] in ('assemble', 'compile'):
@@ -437,7 +464,7 @@ def check(name, engines):
                     if rc == 0 or attrs.get('expect', '') not in msg:
                         why = f'expected a refusal with "{attrs.get("expect", "")}", ' \
                               f'got rc {rc}: {msg.strip()[:200]}'
-                if kinds[0] == 'run':
+                if kinds[0] == 'run' and not why:
                     if out is None:
                         why = 'a .run example with no {.output} block after it'
                     else:
@@ -514,6 +541,7 @@ def xbase_judge(d, cls, attrs, inp, out, engines):
     elif 'interp' in cls:
         ways = ['interp']
     shutil.copy(XBASE, os.path.join(d, 'xbase.s32x'))
+    env = dict(os.environ, **dict(kv.split('=', 1) for kv in attrs.get('env', '').split()))
     screen = 'screen' in cls
     deny = [] if screen else ['--deny', 'term']
     if screen and 'interp' in ways:   # the program ends the run: no prompt left on the screen
@@ -531,11 +559,11 @@ def xbase_judge(d, cls, attrs, inp, out, engines):
                 argv = [ENGINES[e], '-q'] + deny + ['xbase.s32x']
                 stdin = 'SET TALK OFF\nDO ex\n' + inp + ('' if screen else 'QUIT\n')
             if screen:
-                r = subprocess.run(argv, input=stdin.encode(), capture_output=True, timeout=60, cwd=d)
+                r = subprocess.run(argv, input=stdin.encode(), capture_output=True, timeout=60, cwd=d, env=env)
                 r.stdout, r.stderr = r.stdout, r.stderr.decode('utf-8', 'replace')
                 so = xbase_screen(d, r.stdout)
             else:
-                r = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=60, cwd=d)
+                r = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=60, cwd=d, env=env)
                 so = '\n'.join(program_output(xbase_text(r.stdout, way == 'interp')))
             if got is None:
                 got = (r.returncode, so, r.stderr)
@@ -604,6 +632,9 @@ def assemble(name):
         text = re.sub(r'^```\{\.output\}', '\n*Output:*\n\n```{.output}', text, flags=re.M)
         text = re.sub(r'^```\{\.output \.interp\}', '\n*Output, interpreted:*\n\n```{.output}', text, flags=re.M)
         text = re.sub(r'^```\{\.output \.compiled\}', '\n*Output, compiled:*\n\n```{.output}', text, flags=re.M)
+        text = re.sub(r'^```\{\.file name="([^"]*\.(?:frm|lbl))"[^}]*\}',
+                      '\n*The form `\\1`, as CREATE REPORT or CREATE LABEL is answered:*\n\n```{.file}',
+                      text, flags=re.M | re.I)
         text = re.sub(r'^```\{\.file name="([^"]*)"\}', '\n*The file `\\1`:*\n\n```{.file}', text, flags=re.M)
         if ch in meta['appendices']:
             text = unnumbered(text)
@@ -668,7 +699,7 @@ def main():
     if len(a) < 2 or a[1] not in manuals():
         sys.exit(f'manual: which manual?  ({", ".join(manuals())})')
     if a[0] == 'check':
-        sys.exit(0 if check(a[1], '--engines' in a[2:]) else 1)
+        sys.exit(0 if check(a[1], '--engines' in a[2:], [c for c in a[2:] if c != '--engines']) else 1)
     if a[0] == 'build':
         build(a[1], a[2] if len(a) > 2 else 'all')
         return

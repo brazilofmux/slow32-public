@@ -4,6 +4,8 @@
 #include "ast.h"
 #include "label.h"
 #include "util.h"
+#include "report.h"
+#include "command.h"
 
 void lbl_init(lbl_def_t *def) {
     memset(def, 0, sizeof(*def));
@@ -118,180 +120,223 @@ int lbl_write(const char *filename, const lbl_def_t *def) {
     return 0;
 }
 
-/* ---- Label generation ---- */
+/* ---- LABEL FORM ----
+ * Two layouts, as REPORT FORM has.  dBASE III PLUS 1.1's, the
+ * interpreter's, measured against it (LABEL FORM ... TO FILE): a line is
+ * a new line and then its text; a label's lines are its expressions'
+ * values (as ? shows a number, DTOC a date), cut to the label's width and
+ * trimmed; the blank ones -- no expression, or a blank value -- are taken
+ * out and the rest centred in the label's height (the odd blank line
+ * below); a band of labels across, each but the last padded to the width
+ * and the gap; the lines between after every band, the last too.
+ * CA-Clipper 5.2's, a compiled program's: CA's LBLRUN -- a line whose
+ * expression gives blanks is dropped and the label closes up; band lines
+ * are trimmed; a last partial band prints as it stands.  Both walk the
+ * records the command's scope, WHILE and FOR give, one at a time. */
 
-void label_generate(lbl_def_t *def, dbf_t *db, expr_ctx_t *ectx,
-                    const char *for_cond, int sample,
-                    FILE *outfile) {
-    /* row_buffer[across][height][width+1] */
-    char row_buf[16][LBL_MAX_LINES][256];
-    int col_count = 0;
-    uint32_t rec;
-    int line, label, j;
+struct label_run {
+    lbl_def_t *def;
+    expr_ctx_t *ectx;
+    FILE *fp;                  /* TO FILE's, TO PRINT's spool, or NULL */
+    int console;               /* the screen too */
+    int dbase;
+    int height, width, col;
+    char (*band)[LBL_BAND];    /* the band's lines */
+    int more;                  /* Clipper: a band begun */
+};
 
-    if (sample) {
-        /* Print one sample label with X placeholders */
-        int margin;
-        for (margin = 0; margin < def->left_margin; margin++)
-            fputc(' ', outfile);
+static void lb_out(label_run_t *r, const char *s) {
+    if (r->fp) fputs(s, r->fp);
+    if (r->console) cmd_output(s);
+}
 
-        for (line = 0; line < def->height; line++) {
-            int k;
-            for (margin = 0; margin < def->left_margin; margin++)
-                fputc(' ', outfile);
-            for (k = 0; k < def->width; k++)
-                fputc('X', outfile);
-            fprintf(outfile, "\n");
-        }
-        return;
+/* dBASE's line: a new line, then the text */
+static void lb_line(label_run_t *r, const char *text) {
+    lb_out(r, "\n");
+    lb_out(r, text);
+}
+
+static void lb_clear(label_run_t *r) {
+    int i;
+    for (i = 0; i < r->height; i++) r->band[i][0] = '\0';
+    r->col = 0;
+}
+
+/* a label into the band, its lines given: each but the band's first
+ * label starts past the one before (padded to the width) and the gap */
+static void lb_place(label_run_t *r, char cells[][LBL_CELL]) {
+    lbl_def_t *def = r->def;
+    int i;
+    for (i = 0; i < r->height; i++) {
+        char *b = r->band[i];
+        int len = (int)strlen(b);
+        int at = def->left_margin + r->col * (r->width + def->spaces_between);
+        if (!cells[i][0]) continue;
+        while (len < at && len < LBL_BAND - 1) b[len++] = ' ';
+        b[len] = '\0';
+        strncat(b, cells[i], (size_t)(LBL_BAND - len - 1));
     }
+    r->col++;
+}
 
-    for (rec = 1; rec <= db->record_count; rec++) {
-        if (dbf_read_record(db, rec) < 0) continue;
-        if (db->record_buf[0] == '*') continue;
+static void lb_flush(label_run_t *r) {
+    int i;
+    for (i = 0; i < r->height; i++) lb_line(r, r->band[i]);
+    for (i = 0; i < r->def->lines_between; i++) lb_out(r, "\n");
+    lb_clear(r);
+}
 
-        /* FOR condition */
-        if (for_cond && for_cond[0]) {
-            value_t cond;
-            if (ast_eval_dynamic(for_cond, ectx, &cond) != 0) continue;
-            if (cond.type != VAL_LOGIC || !cond.logic) continue;
-        }
-
-        /* Evaluate all lines for this label */
-        for (line = 0; line < def->height; line++) {
-            row_buf[col_count][line][0] = '\0';
-            if (line < def->num_lines && def->lines[line][0]) {
-                value_t v;
-                if (ast_eval_dynamic(def->lines[line], ectx, &v) == 0) {
-                    val_to_string(&v, row_buf[col_count][line], 256);
-                    trim_right(row_buf[col_count][line]);
-                }
-            }
-            /* Pad to label width */
-            {
-                int len = strlen(row_buf[col_count][line]);
-                while (len < def->width) {
-                    row_buf[col_count][line][len] = ' ';
-                    len++;
-                }
-                row_buf[col_count][line][def->width] = '\0';
-            }
-        }
-
-        col_count++;
-
-        /* Flush row when we have enough labels across */
-        if (col_count >= def->across) {
-            for (line = 0; line < def->height; line++) {
-                int margin;
-                for (margin = 0; margin < def->left_margin; margin++)
-                    fputc(' ', outfile);
-                for (label = 0; label < col_count; label++) {
-                    fprintf(outfile, "%s", row_buf[label][line]);
-                    if (label < col_count - 1) {
-                        for (j = 0; j < def->spaces_between; j++)
-                            fputc(' ', outfile);
-                    }
-                }
-                fprintf(outfile, "\n");
-            }
-            /* Lines between label rows */
-            for (j = 0; j < def->lines_between; j++)
-                fprintf(outfile, "\n");
-            col_count = 0;
-        }
-    }
-
-    /* Flush partial row */
-    if (col_count > 0) {
-        for (line = 0; line < def->height; line++) {
-            int margin;
-            for (margin = 0; margin < def->left_margin; margin++)
-                fputc(' ', outfile);
-            for (label = 0; label < col_count; label++) {
-                fprintf(outfile, "%s", row_buf[label][line]);
-                if (label < col_count - 1) {
-                    for (j = 0; j < def->spaces_between; j++)
-                        fputc(' ', outfile);
-                }
-            }
-            fprintf(outfile, "\n");
-        }
+static void lb_value_text(const value_t *v, char *out, int size) {
+    switch (v->type) {
+    case VAL_NUM: val_to_display(v, out, size); break;
+    case VAL_LOGIC: str_copy(out, v->logic ? ".T." : ".F.", size); break;
+    case VAL_CHAR: str_copy(out, val_text(v), size); break;
+    case VAL_NIL: out[0] = '\0'; break;
+    default: val_to_string(v, out, size); break;
     }
 }
 
+label_run_t *label_begin(lbl_def_t *def, expr_ctx_t *ectx, FILE *fp, int console) {
+    label_run_t *r = calloc(1, sizeof(label_run_t));
+    if (!r) return NULL;
+    r->band = calloc(LBL_MAX_LINES, LBL_BAND);
+    if (!r->band) { free(r); return NULL; }
+    r->def = def; r->ectx = ectx; r->fp = fp; r->console = console;
+    r->dbase = !report_clipper_layout();
+    r->height = def->height < LBL_MAX_LINES ? def->height : LBL_MAX_LINES;
+    if (r->height < 1) r->height = 1;
+    r->width = def->width > 250 ? 250 : def->width;
+    if (r->width < 1) r->width = 1;
+    if (!r->dbase) {
+        int i;
+        for (i = 0; i < r->height; i++) { memset(r->band[i], ' ', (size_t)def->left_margin); r->band[i][def->left_margin] = '\0'; }
+        r->col = 1;
+    }
+    return r;
+}
 
-/* ---- CA-Clipper's layout ---- */
-void label_generate_clipper(lbl_def_t *def, dbf_t *db, expr_ctx_t *ectx,
-                            const char *for_cond, FILE *outfile) {
-    enum { BAND = 2048 };
-    char (*band)[BAND] = calloc(LBL_MAX_LINES, BAND);
-    int height = def->height < LBL_MAX_LINES ? def->height : LBL_MAX_LINES;
-    int width = def->width, col = 1, more = 1, i, j;
-    uint32_t rec;
-    if (!band) return;
-    if (width > 250) width = 250;
-    for (i = 0; i < height; i++) { memset(band[i], ' ', (size_t)def->left_margin); band[i][def->left_margin] = '\0'; }
-    for (rec = 1; rec <= db->record_count; rec++) {
-        char cells[LBL_MAX_LINES][300];
-        int has[LBL_MAX_LINES], n = 0;
-        if (dbf_read_record(db, rec) < 0) continue;
-        if (db->record_buf[0] == '*') continue;
-        if (for_cond && for_cond[0]) {
-            value_t c;
-            if (ast_eval_dynamic(for_cond, ectx, &c) != 0) { ectx->error = NULL; continue; }
-            if (c.type != VAL_LOGIC || !c.logic) continue;
+/* SAMPLE: a band of labels of asterisks -- dBASE's laid out as a band
+ * of labels is; Clipper's (LBLRUN's SampleLabels) each line the margin,
+ * then asterisks and the gap for every label across, untrimmed */
+void label_sample(label_run_t *r) {
+    char cells[LBL_MAX_LINES][LBL_CELL];
+    int i, k, across = r->def->across > 0 ? r->def->across : 1;
+    if (!r->dbase) {
+        char line[LBL_BAND];
+        int n = 0;
+        for (i = 0; i < r->def->left_margin && n < LBL_BAND - 1; i++) line[n++] = ' ';
+        for (k = 0; k < across; k++) {
+            for (i = 0; i < r->width && n < LBL_BAND - 1; i++) line[n++] = '*';
+            for (i = 0; i < r->def->spaces_between && n < LBL_BAND - 1; i++) line[n++] = ' ';
         }
-        /* the record's lines: an expression's value padded to the width
-         * and the gap, dropped when blank; a line with no expression a
-         * blank place-holder */
-        for (i = 0; i < height; i++) {
-            if (i < def->num_lines && def->lines[i][0]) {
-                value_t v;
-                char text[300];
-                int k, blank = 1;
-                text[0] = '\0';
-                if (ast_eval_dynamic(def->lines[i], ectx, &v) == 0) val_to_string(&v, text, sizeof(text));
-                else ectx->error = NULL;
-                text[width] = '\0';
-                k = (int)strlen(text);
-                while (k < width + def->spaces_between && k < (int)sizeof(text) - 1) text[k++] = ' ';
-                text[k] = '\0';
-                for (j = 0; text[j]; j++) if (text[j] != ' ') { blank = 0; break; }
-                if (!blank) { str_copy(cells[n], text, sizeof(cells[n])); has[n++] = 1; }
-            } else {
-                cells[n][0] = '\0';
-                has[n++] = 0;
-            }
+        line[n] = '\0';
+        for (i = 0; i < r->height; i++) { lb_out(r, line); lb_out(r, "\n"); }
+        for (i = 0; i < r->def->lines_between; i++) lb_out(r, "\n");
+        return;
+    }
+    for (i = 0; i < r->height; i++) {
+        memset(cells[i], '*', (size_t)r->width);
+        cells[i][r->width] = '\0';
+    }
+    lb_clear(r);
+    for (k = 0; k < across; k++) lb_place(r, cells);
+    lb_flush(r);
+}
+
+int label_dbase(const label_run_t *r) { return r->dbase; }
+
+static void db_label_record(label_run_t *r) {
+    lbl_def_t *def = r->def;
+    char lines[LBL_MAX_LINES][LBL_CELL], cells[LBL_MAX_LINES][LBL_CELL];
+    int i, n = 0, above;
+    for (i = 0; i < r->height; i++) {
+        char text[LBL_CELL];
+        text[0] = '\0';
+        if (i < def->num_lines && def->lines[i][0]) {
+            value_t v;
+            if (ast_eval_dynamic(def->lines[i], r->ectx, &v) == 0) lb_value_text(&v, text, sizeof text);
+            else r->ectx->error = NULL;
         }
-        for (; n < height; n++) has[n] = 0;
-        for (i = 0; i < height; i++) {
-            size_t len = strlen(band[i]);
-            if (has[i]) {
-                strncat(band[i], cells[i], BAND - len - 1);
-            } else {
-                int k = width + def->spaces_between;
-                while (k-- > 0 && len < BAND - 1) band[i][len++] = ' ';
-                band[i][len] = '\0';
-            }
-        }
-        if (col == def->across || def->across < 1) {
-            for (i = 0; i < height; i++) {
-                trim_right(band[i]);
-                fputs(band[i], outfile);
-                fputc('\n', outfile);
-            }
-            for (j = 0; j < def->lines_between; j++) fputc('\n', outfile);
-            for (i = 0; i < height; i++) { memset(band[i], ' ', (size_t)def->left_margin); band[i][def->left_margin] = '\0'; }
-            more = 0;
-            col = 1;
+        text[r->width] = '\0';
+        trim_right(text);
+        if (text[0]) str_copy(lines[n++], text, LBL_CELL);
+    }
+    above = (r->height - n) / 2;
+    for (i = 0; i < r->height; i++)
+        str_copy(cells[i], i >= above && i - above < n ? lines[i - above] : "", LBL_CELL);
+    lb_place(r, cells);
+    if (r->col >= (def->across > 0 ? def->across : 1)) lb_flush(r);
+}
+
+/* Clipper's: the record's lines: an expression's value padded to the
+ * width and the gap, dropped when blank; a line with no expression a
+ * blank place-holder */
+static void cl_label_record(label_run_t *r) {
+    lbl_def_t *def = r->def;
+    char cells[LBL_MAX_LINES][300];
+    int has[LBL_MAX_LINES], n = 0, i, j;
+    int height = r->height, width = r->width;
+    for (i = 0; i < height; i++) {
+        if (i < def->num_lines && def->lines[i][0]) {
+            value_t v;
+            char text[300];
+            int k, blank = 1;
+            text[0] = '\0';
+            if (ast_eval_dynamic(def->lines[i], r->ectx, &v) == 0) val_to_string(&v, text, sizeof(text));
+            else r->ectx->error = NULL;
+            text[width] = '\0';
+            k = (int)strlen(text);
+            while (k < width + def->spaces_between && k < (int)sizeof(text) - 1) text[k++] = ' ';
+            text[k] = '\0';
+            for (j = 0; text[j]; j++) if (text[j] != ' ') { blank = 0; break; }
+            if (!blank) { str_copy(cells[n], text, sizeof(cells[n])); has[n++] = 1; }
         } else {
-            more = 1;
-            col++;
+            cells[n][0] = '\0';
+            has[n++] = 0;
         }
     }
-    if (more) {
-        for (i = 0; i < height; i++) { fputs(band[i], outfile); fputc('\n', outfile); }
+    for (; n < height; n++) has[n] = 0;
+    for (i = 0; i < height; i++) {
+        char *b = r->band[i];
+        size_t len = strlen(b);
+        if (has[i]) {
+            strncat(b, cells[i], LBL_BAND - len - 1);
+        } else {
+            int k = width + def->spaces_between;
+            while (k-- > 0 && len < LBL_BAND - 1) b[len++] = ' ';
+            b[len] = '\0';
+        }
     }
-    free(band);
+    if (r->col == def->across || def->across < 1) {
+        for (i = 0; i < height; i++) {
+            trim_right(r->band[i]);
+            lb_out(r, r->band[i]);
+            lb_out(r, "\n");
+        }
+        for (j = 0; j < def->lines_between; j++) lb_out(r, "\n");
+        for (i = 0; i < height; i++) { memset(r->band[i], ' ', (size_t)def->left_margin); r->band[i][def->left_margin] = '\0'; }
+        r->more = 0;
+        r->col = 1;
+    } else {
+        r->more = 1;
+        r->col++;
+    }
+}
+
+void label_record(label_run_t *r) {
+    if (!r) return;
+    if (r->dbase) db_label_record(r);
+    else cl_label_record(r);
+}
+
+void label_end(label_run_t *r) {
+    int i;
+    if (!r) return;
+    if (r->dbase) {
+        if (r->col > 0) lb_flush(r);
+    } else if (r->more) {
+        for (i = 0; i < r->height; i++) { lb_out(r, r->band[i]); lb_out(r, "\n"); }
+    }
+    free(r->band);
+    free(r);
 }

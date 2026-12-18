@@ -7,6 +7,7 @@
 #include "util.h"
 #include "func.h"
 #include "memvar.h"
+#include "command.h"
 
 void frm_init(frm_def_t *def) {
     memset(def, 0, sizeof(*def));
@@ -200,365 +201,22 @@ int frm_write(const char *filename, const frm_def_t *def) {
     return 0;
 }
 
-/* ---- Report generation ---- */
-
-static void print_margin(FILE *fp, int margin) {
-    int i;
-    for (i = 0; i < margin; i++)
-        fputc(' ', fp);
-}
-
-/* Count header lines (split on ';') */
-static int count_header_lines(const char *hdr) {
-    int lines = 1;
-    const char *p = hdr;
-    if (!*p) return 0;
-    while (*p) {
-        if (*p == ';') lines++;
-        p++;
-    }
-    return lines;
-}
-
-/* Get Nth header line (0-based) */
-static void get_header_line(const char *hdr, int n, char *out, int outsize) {
-    const char *p = hdr;
-    int cur = 0;
-    int i = 0;
-
-    out[0] = '\0';
-    while (*p && cur < n) {
-        if (*p == ';') cur++;
-        p++;
-    }
-    while (*p && *p != ';' && i < outsize - 1)
-        out[i++] = *p++;
-    out[i] = '\0';
-}
-
-static void print_page_header(frm_def_t *def, int page_num,
-                               expr_ctx_t *ectx, const char *heading,
-                               FILE *fp, int *lines_used) {
-    char datebuf[16];
-    int i, max_hdr_lines, line;
-
-    *lines_used = 0;
-
-    /* Page No. line */
-    print_margin(fp, def->left_margin);
-    fprintf(fp, "Page No. %6d\n", page_num);
-    (*lines_used)++;
-
-    /* Date line */
-    {
-        int y, m, d;
-        int32_t today = date_today();
-        date_from_jdn(today, &y, &m, &d);
-        snprintf(datebuf, sizeof(datebuf), "%02d/%02d/%02d", m, d, y % 100);
-    }
-    print_margin(fp, def->left_margin);
-    fprintf(fp, "%s\n", datebuf);
-    (*lines_used)++;
-
-    /* Title */
-    if (def->title[0]) {
-        value_t v;
-        char title_text[256];
-        if (ast_eval_dynamic(def->title, ectx, &v) == 0) {
-            val_to_string(&v, title_text, sizeof(title_text));
-        } else {
-            str_copy(title_text, def->title, sizeof(title_text));
-        }
-        /* Center the title */
-        {
-            int tlen = strlen(title_text);
-            int content_width = def->page_width - def->left_margin - def->right_margin;
-            int pad = 0;
-            if (tlen < content_width)
-                pad = (content_width - tlen) / 2;
-            print_margin(fp, def->left_margin + pad);
-            fprintf(fp, "%s\n", title_text);
-            (*lines_used)++;
-        }
-    }
-
-    /* Heading override (from HEADING clause) */
-    if (heading && heading[0]) {
-        int hlen = strlen(heading);
-        int content_width = def->page_width - def->left_margin - def->right_margin;
-        int pad = 0;
-        if (hlen < content_width)
-            pad = (content_width - hlen) / 2;
-        print_margin(fp, def->left_margin + pad);
-        fprintf(fp, "%s\n", heading);
-        (*lines_used)++;
-    }
-
-    /* Blank line before column headers */
-    fprintf(fp, "\n");
-    (*lines_used)++;
-
-    /* Column headers */
-    max_hdr_lines = 0;
-    for (i = 0; i < def->num_columns; i++) {
-        int n = count_header_lines(def->columns[i].header);
-        if (n > max_hdr_lines) max_hdr_lines = n;
-    }
-    if (max_hdr_lines == 0) max_hdr_lines = 1;
-
-    for (line = 0; line < max_hdr_lines; line++) {
-        print_margin(fp, def->left_margin);
-        for (i = 0; i < def->num_columns; i++) {
-            char hline[256];
-            get_header_line(def->columns[i].header, line, hline, sizeof(hline));
-            fprintf(fp, "%-*s", def->columns[i].width, hline);
-            if (i < def->num_columns - 1) fputc(' ', fp);
-        }
-        fprintf(fp, "\n");
-        (*lines_used)++;
-    }
-}
-
-static void print_totals_line(frm_def_t *def, double *totals,
-                               const char *label, FILE *fp, int margin) {
-    int i;
-    print_margin(fp, margin);
-    for (i = 0; i < def->num_columns; i++) {
-        if (def->columns[i].totals) {
-            char numbuf[64];
-            snprintf(numbuf, sizeof(numbuf), "%*.*f",
-                     def->columns[i].width, def->columns[i].decimals,
-                     totals[i]);
-            fprintf(fp, "%*s", def->columns[i].width, numbuf);
-        } else {
-            /* Blank space for non-total columns */
-            int j;
-            for (j = 0; j < def->columns[i].width; j++)
-                fputc(' ', fp);
-        }
-        if (i < def->num_columns - 1) fputc(' ', fp);
-    }
-    fprintf(fp, "\n");
-
-    /* Print the label line */
-    print_margin(fp, margin);
-    fprintf(fp, "%s\n", label);
-}
-
-void report_generate(frm_def_t *def, dbf_t *db, expr_ctx_t *ectx,
-                     const char *for_cond, const char *heading,
-                     int plain, int summary, int noeject,
-                     FILE *outfile) {
-    uint32_t rec;
-    int lines_left;
-    int page_number = 1;
-    double grand_totals[FRM_MAX_COLUMNS];
-    double group_totals[FRM_MAX_COLUMNS];
-    double subgroup_totals[FRM_MAX_COLUMNS];
-    char prev_group_val[256];
-    char prev_subgroup_val[256];
-    int first_record = 1;
-    int has_groups, has_subgroups, has_totals;
-    int i;
-    int header_height = 0;
-
-    memset(grand_totals, 0, sizeof(grand_totals));
-    memset(group_totals, 0, sizeof(group_totals));
-    memset(subgroup_totals, 0, sizeof(subgroup_totals));
-    prev_group_val[0] = '\0';
-    prev_subgroup_val[0] = '\0';
-
-    has_groups = (def->group_expr[0] != '\0');
-    has_subgroups = (def->subgroup_expr[0] != '\0');
-    has_totals = 0;
-    for (i = 0; i < def->num_columns; i++) {
-        if (def->columns[i].totals) { has_totals = 1; break; }
-    }
-
-    lines_left = def->lines_per_page;
-
-    for (rec = 1; rec <= db->record_count; rec++) {
-        if (dbf_read_record(db, rec) < 0) continue;
-        /* Skip deleted records */
-        if (db->record_buf[0] == '*') continue;
-
-        /* FOR condition */
-        if (for_cond && for_cond[0]) {
-            value_t cond;
-            if (ast_eval_dynamic(for_cond, ectx, &cond) != 0) continue;
-            if (cond.type != VAL_LOGIC || !cond.logic) continue;
-        }
-
-        /* Page header */
-        if (!plain) {
-            if (first_record || lines_left < 4) {
-                if (!first_record && !noeject)
-                    fputc('\f', outfile);
-                {
-                    int hlines = 0;
-                    print_page_header(def, page_number, ectx, heading,
-                                      outfile, &hlines);
-                    header_height = hlines;
-                    lines_left = def->lines_per_page - hlines;
-                    page_number++;
-                }
-            }
-        }
-
-        /* Group processing */
-        if (has_groups) {
-            value_t gv;
-            char cur_group[256];
-            cur_group[0] = '\0';
-
-            if (ast_eval_dynamic(def->group_expr, ectx, &gv) == 0)
-                val_to_string(&gv, cur_group, sizeof(cur_group));
-
-            if (strcmp(cur_group, prev_group_val) != 0 && !first_record) {
-                /* Group break */
-                if (has_subgroups && has_totals) {
-                    print_totals_line(def, subgroup_totals,
-                                      "* Subtotal *", outfile, def->left_margin);
-                    lines_left -= 2;
-                    memset(subgroup_totals, 0, sizeof(subgroup_totals));
-                }
-                if (has_totals) {
-                    print_totals_line(def, group_totals,
-                                      "** Subtotal **", outfile, def->left_margin);
-                    lines_left -= 2;
-                    memset(group_totals, 0, sizeof(group_totals));
-                }
-            }
-
-            if (strcmp(cur_group, prev_group_val) != 0) {
-                /* Print group header */
-                if (def->group_header[0]) {
-                    print_margin(outfile, def->left_margin);
-                    fprintf(outfile, "** %s %s\n", def->group_header, cur_group);
-                    lines_left--;
-                }
-                str_copy(prev_group_val, cur_group, sizeof(prev_group_val));
-                prev_subgroup_val[0] = '\0';
-            }
-        }
-
-        /* Subgroup processing */
-        if (has_subgroups) {
-            value_t sv;
-            char cur_subgroup[256];
-            cur_subgroup[0] = '\0';
-
-            if (ast_eval_dynamic(def->subgroup_expr, ectx, &sv) == 0)
-                val_to_string(&sv, cur_subgroup, sizeof(cur_subgroup));
-
-            if (strcmp(cur_subgroup, prev_subgroup_val) != 0 && !first_record) {
-                if (has_totals) {
-                    print_totals_line(def, subgroup_totals,
-                                      "* Subtotal *", outfile, def->left_margin);
-                    lines_left -= 2;
-                    memset(subgroup_totals, 0, sizeof(subgroup_totals));
-                }
-            }
-
-            if (strcmp(cur_subgroup, prev_subgroup_val) != 0) {
-                if (def->subgroup_header[0]) {
-                    print_margin(outfile, def->left_margin);
-                    fprintf(outfile, "* %s %s\n", def->subgroup_header, cur_subgroup);
-                    lines_left--;
-                }
-                str_copy(prev_subgroup_val, cur_subgroup, sizeof(prev_subgroup_val));
-            }
-        }
-
-        /* Accumulate totals and print detail line */
-        if (!summary) {
-            print_margin(outfile, def->left_margin);
-        }
-        for (i = 0; i < def->num_columns; i++) {
-            value_t cv;
-            char colbuf[256];
-            colbuf[0] = '\0';
-
-            if (def->columns[i].content[0] &&
-                ast_eval_dynamic(def->columns[i].content, ectx, &cv) == 0) {
-                val_to_string(&cv, colbuf, sizeof(colbuf));
-
-                /* Accumulate numeric totals */
-                if (cv.type == VAL_NUM && def->columns[i].totals) {
-                    grand_totals[i] += cv.num;
-                    group_totals[i] += cv.num;
-                    subgroup_totals[i] += cv.num;
-                }
-
-                if (!summary) {
-                    if (cv.type == VAL_NUM) {
-                        /* Numeric: format with decimals, right-aligned */
-                        char numbuf[64];
-                        snprintf(numbuf, sizeof(numbuf), "%*.*f",
-                                 def->columns[i].width, def->columns[i].decimals,
-                                 cv.num);
-                        fprintf(outfile, "%*s", def->columns[i].width, numbuf);
-                    } else {
-                        /* Character/Date/Logical: left-aligned */
-                        trim_right(colbuf);
-                        fprintf(outfile, "%-*s", def->columns[i].width, colbuf);
-                    }
-                }
-            } else {
-                if (!summary) {
-                    int j;
-                    for (j = 0; j < def->columns[i].width; j++)
-                        fputc(' ', outfile);
-                }
-            }
-            if (!summary && i < def->num_columns - 1)
-                fputc(' ', outfile);
-        }
-        if (!summary) {
-            fprintf(outfile, "\n");
-            lines_left--;
-            if (def->double_space) {
-                fprintf(outfile, "\n");
-                lines_left--;
-            }
-        }
-
-        first_record = 0;
-    }
-
-    /* Final totals */
-    if (has_totals) {
-        if (has_subgroups && prev_subgroup_val[0]) {
-            print_totals_line(def, subgroup_totals,
-                              "* Subtotal *", outfile, def->left_margin);
-            lines_left -= 2;
-        }
-        if (has_groups && prev_group_val[0]) {
-            print_totals_line(def, group_totals,
-                              "** Subtotal **", outfile, def->left_margin);
-            lines_left -= 2;
-        }
-        print_totals_line(def, grand_totals,
-                          "*** Total ***", outfile, def->left_margin);
-        lines_left -= 2;
-    }
-
-    /* Eject after */
-    if (!noeject && def->eject_after)
-        fputc('\f', outfile);
-}
-
-
-/* ==== CA-Clipper's REPORT FORM layout ====
- * The rules of CA's FRMRUN.PRG / FRMBACK.PRG (built with S87_COMPAT, as CA
- * shipped them): an empty line before the first page; a page header of
- * "Page No." + STR(n,6) (with a HEADING, centred lines from column 15 with
- * the page number stuffed over the first), the date, the form's title
- * lines centred, an empty line, the column headings (numeric ones right
- * aligned), two empty lines; every line printed as text then a newline,
- * the left margin before it; character columns wrapped to their width;
- * "** Subtotal **" / "* Subsubtotal *" and "*** Total ***" each above a
- * line of totals; a page eject is a form feed to a printer only. */
+/* ==== REPORT FORM ====
+ * Two layouts.  dBASE III PLUS 1.1's, the interpreter's, measured against
+ * it (REPORT FORM ... TO FILE, its files compared byte for byte): a line
+ * is a new line and then its text, as ? prints; a page eject is a form
+ * feed (carriage return first to the printer), nothing on the screen.
+ * CA-Clipper 5.2's, a compiled program's: the rules of CA's FRMRUN.PRG /
+ * FRMBACK.PRG (built with S87_COMPAT, as CA shipped them): an empty line
+ * before the first page; a page header of "Page No." + STR(n,6) (with a
+ * HEADING, centred lines from column 15 with the page number stuffed over
+ * the first), the date, the form's title lines centred, an empty line,
+ * the column headings (numeric ones right aligned), two empty lines;
+ * every line printed as text then a newline, the left margin before it;
+ * character columns wrapped to their width; "** Subtotal **" /
+ * "* Subsubtotal *" and "*** Total ***" each above a line of totals; a
+ * page eject is a form feed to a printer only.  Both walk the records
+ * the command's scope, WHILE and FOR give, one at a time. */
 
 static int clipper_layout;
 void report_set_clipper_layout(int on) { clipper_layout = on; }
@@ -567,31 +225,67 @@ int report_clipper_layout(void) { return clipper_layout; }
 #define CR_LINE 1024
 #define CR_MAXHDR 64
 
-typedef struct {
+struct report_run {
     frm_def_t *def;
     expr_ctx_t *ectx;
-    FILE *fp;
+    FILE *fp;                 /* TO FILE's, TO PRINT's spool, or NULL */
+    int console;              /* the screen too */
+    int dbase;                /* dBASE III's layout */
+    int to_printer, noeject;
     int plain, formfeeds, summary, spacing;
     int page, lines_left, max_lines_avail;
+    int at_top;               /* dBASE: nothing printed on the page since its header */
+    int first;                /* no record yet */
+    int ngroups, any_totals;
+    const char *group_expr[2];
+    const char *group_hdr[2];
+    char group_val[2][256];
+    double totals[3][FRM_MAX_COLUMNS];
     char heading[256];
-    char title[4][61];
+    char title[4][256];
     int ntitle;
     char coltype[FRM_MAX_COLUMNS];
     char colpict[FRM_MAX_COLUMNS][64];
     char colhdr[FRM_MAX_COLUMNS][8][256];
     int ncolhdr[FRM_MAX_COLUMNS];
-} crep_t;
+};
+typedef struct report_run crep_t;
 
-static void cr_print(crep_t *r, const char *text) {
-    int i;
-    if (text) {
-        for (i = 0; i < r->def->left_margin; i++) fputc(' ', r->fp);
-        fputs(text, r->fp);
-    }
-    fputc('\n', r->fp);
+static void cr_out(crep_t *r, const char *s) {
+    if (r->fp) fputs(s, r->fp);
+    if (r->console) cmd_output(s);
 }
 
-static void cr_eject(crep_t *r) { if (r->formfeeds) fputc('\f', r->fp); }
+/* a line: Clipper's text then a new line, dBASE's a new line then its
+ * text; indent columns before it */
+static void cr_print_at(crep_t *r, int indent, const char *text) {
+    char line[CR_LINE + 256];
+    int n = 0;
+    if (r->dbase) line[n++] = '\n';
+    if (text) {
+        if (r->dbase && !text[0]) indent = 0;   /* an empty line is empty */
+        if (indent > 255) indent = 255;
+        if (indent < 0) indent = 0;
+        memset(line + n, ' ', (size_t)indent);
+        n += indent;
+        str_copy(line + n, text, CR_LINE);
+        n += (int)strlen(line + n);
+    }
+    if (!r->dbase) line[n++] = '\n';
+    line[n] = '\0';
+    cr_out(r, line);
+}
+
+static void cr_print(crep_t *r, const char *text) { cr_print_at(r, r->def->left_margin, text); }
+
+/* a page eject: to the file or the printer, not the screen (dBASE III
+ * shows the form feed there, as a character, when it prints too) */
+static void cr_eject(crep_t *r) {
+    if (r->dbase && r->console && !r->fp) cmd_output_eject();
+    if (!r->fp) return;
+    if (r->dbase) fputs(r->to_printer ? "\r\f" : "\f", r->fp);
+    else if (r->formfeeds) fputc('\f', r->fp);
+}
 
 static int cr_call(crep_t *r, const char *fn, value_t *args, int n, value_t *out) {
     if (func_call(r->ectx, fn, args, n, out) != 0) { r->ectx->error = NULL; *out = val_str(""); return -1; }
@@ -792,28 +486,331 @@ static void cr_totals_line(crep_t *r, const double *totals, char *out, int size)
     }
 }
 
-void report_generate_clipper(frm_def_t *def, dbf_t *db, expr_ctx_t *ectx,
-                             const char *for_cond, const char *heading,
-                             int plain, int summary, int noeject, int to_printer,
-                             FILE *outfile) {
-    crep_t *r = calloc(1, sizeof(crep_t));
-    double totals[3][FRM_MAX_COLUMNS];
-    char group_val[2][256];
-    const char *group_expr[2];
-    const char *group_hdr[2];
-    int ngroups = 0, any_totals = 0, first_pass = 1, i, g;
-    uint32_t rec;
+
+/* ---- dBASE III's layout ---- */
+
+/* dBASE's wrap of a line of text to width w: to the last blank at most w
+ * characters in (the blank kept when it fits), else w characters; the
+ * characters taken from s */
+static int db_wrap(const char *s, int w, char *line, int size) {
+    int len = (int)strlen(s), k, take, used;
+    if (w < 1) w = 1;
+    if (len <= w) {
+        take = used = len;
+    } else {
+        for (k = w; k >= 0 && s[k] != ' '; k--) ;
+        if (k >= 0) { take = k + 1 < w ? k + 1 : w; used = k + 1; }
+        else take = used = w;
+    }
+    if (take > size - 1) take = size - 1;
+    memcpy(line, s, (size_t)take);
+    line[take] = '\0';
+    return used;
+}
+
+/* s wrapped: its lines (one, empty, for an empty s) */
+static int db_lines(const char *s, int w, char out[][CR_LINE], int max) {
+    int n = 0;
+    do {
+        s += db_wrap(s, w, out[n], CR_LINE);
+        n++;
+    } while (*s && n < max);
+    return n;
+}
+
+/* A line of cells (NULL: none) in the columns.  The first line of a record
+ * or of the headings: each cell where its column starts (the margin and
+ * the widths before it) or one past the end of the cell before, whichever
+ * is further -- a cell as wide as its column pushes the rest one along,
+ * a record's line at a time.  The lines after it (pushed 0): each cell
+ * where its column starts. */
+static void db_cells_line(crep_t *r, char **cells, int pushed, char *out, int size) {
+    int i, fixed = 0, cur = 0, any = 0, len = 0;
+    out[0] = '\0';
+    for (i = 0; i < r->def->num_columns; i++) {
+        if (cells[i]) {
+            int start = fixed, tl = (int)strlen(cells[i]);
+            if (pushed && any && cur + 1 > start) start = cur + 1;
+            while (len < start && len < size - 1) out[len++] = ' ';
+            if (len + tl > size - 1) tl = size - 1 - len;
+            memcpy(out + len, cells[i], (size_t)tl);
+            len += tl;
+            out[len] = '\0';
+            cur = start + tl;
+            any = 1;
+        }
+        fixed += r->def->columns[i].width;
+    }
+}
+
+/* a number in a column: STR(n, width, decimals) */
+static void db_number(crep_t *r, int col, double n, char *out, int size) {
+    val_fit_number(n, r->def->columns[col].width, r->def->columns[col].decimals, 1, out, size);
+}
+
+/* a group's value in its heading: ? shows a number, DTOC a date */
+static void db_group_text(const value_t *v, char *out, int size) {
+    switch (v->type) {
+    case VAL_NUM: val_to_display(v, out, size); break;
+    case VAL_LOGIC: str_copy(out, v->logic ? ".T." : ".F.", size); break;
+    case VAL_CHAR: str_copy(out, val_text(v), size); break;
+    default: val_to_string(v, out, size); break;
+    }
+}
+
+/* the label lines (group headings, the subtotal and total lines) stand
+ * a column left of the margin */
+static int db_label_col(crep_t *r) { return r->def->left_margin > 0 ? r->def->left_margin - 1 : 0; }
+
+static void db_header(crep_t *r) {
+    static char lines[CR_MAXHDR][CR_LINE];
+    static char hl[FRM_MAX_COLUMNS][16][CR_LINE];
+    int nhl[FRM_MAX_COLUMNS];
+    int n = 0, i, k, maxl = 0;
+    frm_def_t *def = r->def;
+    int avail = def->page_width - def->left_margin - def->right_margin;
+    if (!r->plain) {
+        snprintf(lines[n++], CR_LINE, "Page No.%6d", r->page);
+        if (r->heading[0]) {
+            /* centred in the columns from 15 to 32 short of the right
+             * margin, wrapped to them, the first line beside the number */
+            static char seg[32][CR_LINE];
+            int w = def->page_width - def->right_margin - def->left_margin - 32, ns = 0;
+            const char *h = r->heading;
+            if (w < 1) w = 1;
+            for (;;) {   /* each ';' a line */
+                char item[CR_LINE];
+                const char *semi = strchr(h, ';');
+                int len = semi ? (int)(semi - h) : (int)strlen(h);
+                if (len > CR_LINE - 1) len = CR_LINE - 1;
+                memcpy(item, h, (size_t)len);
+                item[len] = '\0';
+                ns += db_lines(item, w, seg + ns, 32 - ns);
+                if (!semi || ns >= 32) break;
+                h = semi + 1;
+            }
+            for (k = 0; k < ns && n < CR_MAXHDR - 4; k++) {
+                int sl = (int)strlen(seg[k]);
+                int pad = sl < w ? (w - sl) / 2 : 0;
+                if (k == 0) {
+                    int t = (int)strlen(lines[0]);
+                    snprintf(lines[0] + t, CR_LINE - t, " %*s%s", pad, "", seg[k]);
+                } else {
+                    snprintf(lines[n++], CR_LINE, "%15s%*s%s", "", pad, "", seg[k]);
+                }
+            }
+        }
+        {
+            value_t d = val_date(date_today());
+            val_to_string(&d, lines[n++], CR_LINE);
+        }
+    }
+    for (k = 0; k < r->ntitle; k++) {
+        char seg[8][CR_LINE];
+        int ns = db_lines(r->title[k], avail > 0 ? avail : 1, seg, 8), j;
+        for (j = 0; j < ns && n < CR_MAXHDR - 4; j++) {
+            int pad = (avail - (int)strlen(seg[j])) / 2;
+            if (pad < 0) pad = 0;
+            snprintf(lines[n++], CR_LINE, "%*s%s", pad, "", seg[j]);
+        }
+    }
+    lines[n++][0] = '\0';
+    /* the column headings: each ';' a line, each wrapped to the column,
+     * a number's right aligned */
+    for (i = 0; i < def->num_columns; i++) {
+        int w = def->columns[i].width;
+        nhl[i] = 0;
+        for (k = 0; k < r->ncolhdr[i]; k++) {
+            char seg[16][CR_LINE];
+            int ns = db_lines(r->colhdr[i][k], w, seg, 16), j;
+            for (j = 0; j < ns && nhl[i] < 16; j++) {
+                int sl = (int)strlen(seg[j]);
+                if (r->coltype[i] == 'N' && sl < w)
+                    snprintf(hl[i][nhl[i]++], CR_LINE, "%*s%s", w - sl, "", seg[j]);
+                else
+                    str_copy(hl[i][nhl[i]++], seg[j], CR_LINE);
+            }
+        }
+        if (nhl[i] > maxl) maxl = nhl[i];
+    }
+    for (k = 0; k < maxl && n < CR_MAXHDR - 2; k++) {
+        char *cells[FRM_MAX_COLUMNS];
+        for (i = 0; i < def->num_columns; i++)
+            cells[i] = k < nhl[i] && hl[i][k][0] ? hl[i][k] : NULL;
+        db_cells_line(r, cells, k == 0, lines[n++], CR_LINE);
+    }
+    if (maxl == 0) lines[n++][0] = '\0';
+    lines[n++][0] = '\0';
+    lines[n++][0] = '\0';
+    for (i = 0; i < n; i++) cr_print(r, lines[i]);
+    r->page++;
+    r->lines_left = def->lines_per_page - n;
+    r->at_top = 1;
+}
+
+static void db_new_page(crep_t *r) {
+    cr_eject(r);
+    r->at_top = 1;
+    if (r->plain) r->lines_left = r->def->lines_per_page;
+    else db_header(r);
+}
+
+/* n lines, and a page first if they do not fit */
+static void db_room(crep_t *r, int n) {
+    if (n > r->lines_left) db_new_page(r);
+}
+
+static void db_label(crep_t *r, const char *text) {
+    cr_print_at(r, db_label_col(r), text);
+    r->lines_left--;
+    r->at_top = 0;
+}
+
+/* a subtotal or total block: its label, then the totals under their
+ * columns; with a line to spare */
+static void db_totals(crep_t *r, const char *label, const double *totals) {
+    char *cells[FRM_MAX_COLUMNS];
+    char num[FRM_MAX_COLUMNS][64];
     char line[CR_LINE];
-    if (!r) return;
-    memset(totals, 0, sizeof(totals));
-    r->def = def; r->ectx = ectx; r->fp = outfile;
+    int i;
+    db_room(r, 3);
+    db_label(r, label);
+    for (i = 0; i < r->def->num_columns; i++) {
+        cells[i] = NULL;
+        if (r->def->columns[i].totals) {
+            db_number(r, i, totals[i], num[i], sizeof num[i]);
+            cells[i] = num[i];
+        }
+    }
+    db_cells_line(r, cells, 1, line, sizeof line);
+    cr_print(r, line);
+    r->lines_left--;
+}
+
+/* a group's heading, a blank line before it but at the page's top */
+static void db_group_heading(crep_t *r, int g, const value_t *v) {
+    char text[CR_LINE], val[256];
+    db_group_text(v, val, sizeof val);
+    snprintf(text, sizeof text, "%s %s %s", g == 0 ? "**" : "*", r->group_hdr[g], val);
+    db_room(r, r->at_top ? 2 : 3);
+    if (!r->at_top) {
+        cr_print_at(r, 0, "");
+        r->lines_left--;
+    }
+    db_label(r, text);
+}
+
+static void db_record(crep_t *r) {
+    frm_def_t *def = r->def;
+    value_t gv[2];
+    int g, i, changed = -1;
+    for (g = 0; g < r->ngroups; g++) {
+        char now[256];
+        cr_eval(r, r->group_expr[g], &gv[g]);
+        db_group_text(&gv[g], now, sizeof now);
+        if (changed < 0 && (r->first || strcmp(now, r->group_val[g]) != 0)) changed = g;
+        if (changed >= 0) str_copy(r->group_val[g], now, sizeof r->group_val[g]);
+    }
+    if (changed >= 0) {
+        if (!r->first && r->any_totals) {
+            for (g = r->ngroups - 1; g >= changed; g--) {
+                db_totals(r, g == 0 ? "** Subtotal **" : "* Subsubtotal *", r->totals[g + 1]);
+                for (i = 0; i < def->num_columns; i++) r->totals[g + 1][i] = 0;
+            }
+        }
+        for (g = changed; g < r->ngroups; g++) db_group_heading(r, g, &gv[g]);
+    }
+    r->first = 0;
+    for (i = 0; i < def->num_columns; i++) {
+        if (def->columns[i].totals) {
+            value_t v;
+            if (cr_eval(r, def->columns[i].content, &v) == 0 && v.type == VAL_NUM)
+                for (g = 0; g <= r->ngroups; g++) r->totals[g][i] += v.num;
+        }
+    }
+    if (!r->summary) {
+        static char cl[FRM_MAX_COLUMNS][16][CR_LINE];
+        static char line[CR_LINE];
+        int ncl[FRM_MAX_COLUMNS], nlines = 1, ln;
+        for (i = 0; i < def->num_columns; i++) {
+            value_t v;
+            cr_eval(r, def->columns[i].content, &v);
+            ncl[i] = 1;
+            switch (v.type) {
+            case VAL_CHAR: {
+                char t[CR_LINE];
+                str_copy(t, val_text(&v), sizeof t);
+                trim_right(t);
+                ncl[i] = db_lines(t, def->columns[i].width, cl[i], 16);
+                break;
+            }
+            case VAL_NUM: db_number(r, i, v.num, cl[i][0], CR_LINE); break;
+            case VAL_LOGIC: str_copy(cl[i][0], v.logic ? ".T." : ".F.", CR_LINE); break;
+            case VAL_NIL: cl[i][0][0] = '\0'; break;
+            default: val_to_string(&v, cl[i][0], CR_LINE); break;
+            }
+            if (ncl[i] > nlines) nlines = ncl[i];
+        }
+        db_room(r, 1);   /* begun with a line left, it runs on past the page's end */
+        for (ln = 0; ln < nlines; ln++) {
+            char *cells[FRM_MAX_COLUMNS];
+            for (i = 0; i < def->num_columns; i++) cells[i] = ln < ncl[i] ? cl[i][ln] : NULL;
+            db_cells_line(r, cells, ln == 0, line, sizeof line);
+            cr_print(r, line);
+            r->lines_left--;
+        }
+        r->at_top = 0;
+        for (ln = 1; ln < r->spacing && r->lines_left > 0; ln++) {
+            cr_print_at(r, 0, "");
+            r->lines_left--;
+        }
+    }
+}
+
+static void db_end(crep_t *r) {
+    int g;
+    if (r->any_totals) {
+        for (g = r->ngroups - 1; g >= 0; g--)   /* with no record too */
+                db_totals(r, g == 0 ? "** Subtotal **" : "* Subsubtotal *", r->totals[g + 1]);
+        db_totals(r, "*** Total ***", r->totals[0]);
+    }
+    if (r->def->eject_after) cr_eject(r);
+    else cr_out(r, "\n");
+}
+
+/* ---- the run ---- */
+
+crep_t *report_begin(frm_def_t *def, expr_ctx_t *ectx, const char *heading,
+                     int plain, int summary, int noeject, int to_printer, FILE *fp,
+                     int console) {
+    crep_t *r = calloc(1, sizeof(crep_t));
+    int i;
+    if (!r) return NULL;
+    r->def = def; r->ectx = ectx; r->fp = fp; r->console = console;
+    r->dbase = !report_clipper_layout();
+    r->to_printer = to_printer;
+    r->noeject = noeject;
     r->formfeeds = to_printer;
-    r->plain = def->frm_plain;
+    r->plain = r->dbase ? plain : (def->frm_plain || plain);
     r->summary = def->summary_only || summary;
     r->spacing = def->double_space ? 2 : 1;
-    if (plain) { r->plain = 1; r->formfeeds = 0; heading = NULL; }
+    r->first = 1;
+    if (plain && !r->dbase) { r->formfeeds = 0; heading = NULL; }
     str_copy(r->heading, heading ? heading : "", sizeof(r->heading));
-    {
+    if (r->dbase) {
+        /* the title: its ';' items, as long as they are */
+        const char *t = def->title;
+        r->ntitle = 0;
+        while (*t && r->ntitle < 4) {
+            const char *semi = strchr(t, ';');
+            int len = semi ? (int)(semi - t) : (int)strlen(t);
+            if (len > 255) len = 255;
+            memcpy(r->title[r->ntitle], t, (size_t)len);
+            r->title[r->ntitle++][len] = '\0';
+            if (!semi) break;
+            t = semi + 1;
+        }
+    } else {
         /* the title: four items, trailing empty ones dropped */
         char items[4][61];
         int k = 4;
@@ -822,9 +819,8 @@ void report_generate_clipper(frm_def_t *def, dbf_t *db, expr_ctx_t *ectx,
         for (i = 0; i < k; i++) str_copy(r->title[i], items[i], 61);
         r->ntitle = k;
     }
-    if (def->group_expr[0]) { group_expr[ngroups] = def->group_expr; group_hdr[ngroups] = def->group_header; ngroups++; }
-    if (def->subgroup_expr[0]) { group_expr[ngroups] = def->subgroup_expr; group_hdr[ngroups] = def->subgroup_header; ngroups++; }
-    for (g = 0; g < 2; g++) group_val[g][0] = '\0';
+    if (def->group_expr[0]) { r->group_expr[r->ngroups] = def->group_expr; r->group_hdr[r->ngroups] = def->group_header; r->ngroups++; }
+    if (def->subgroup_expr[0]) { r->group_expr[r->ngroups] = def->subgroup_expr; r->group_hdr[r->ngroups] = def->subgroup_header; r->ngroups++; }
     /* each column's type (from its value at the current record), picture
      * and heading lines */
     for (i = 0; i < def->num_columns; i++) {
@@ -852,7 +848,7 @@ void report_generate_clipper(frm_def_t *def, dbf_t *db, expr_ctx_t *ectx,
         case 'L': { int j; r->colpict[i][0] = '@'; r->colpict[i][1] = 'L'; for (j = 0; j < c->width - 1 && j < 60; j++) r->colpict[i][2 + j] = 'X'; r->colpict[i][2 + j] = '\0'; } break;
         default: { int j; for (j = 0; j < c->width && j < 63; j++) r->colpict[i][j] = 'X'; r->colpict[i][j] = '\0'; } break;
         }
-        if (c->totals) any_totals = 1;
+        if (c->totals) r->any_totals = 1;
         /* ListAsArray(header, ";"): a trailing ';' adds an empty item */
         while (*h && k < 8) {
             const char *semi = strchr(h, ';');
@@ -870,143 +866,161 @@ void report_generate_clipper(frm_def_t *def, dbf_t *db, expr_ctx_t *ectx,
     r->page = 1;
     r->lines_left = def->lines_per_page;
     r->max_lines_avail = def->lines_per_page;
+    if (r->dbase) {
+        if (!noeject) cr_eject(r);
+        db_header(r);
+        return r;
+    }
     cr_print(r, NULL);                       /* S87_COMPAT: an extra line on the first page */
     if (!def->no_eject_before && !noeject) cr_eject(r);
     cr_header(r);   /* the first header always, plain or not, and its line budget (FRMRUN's) */
+    return r;
+}
 
-    for (rec = 1; rec <= db->record_count; rec++) {
-        char hdr_lines[8][CR_LINE];
-        int nhdr = 0, eject_grp = 0;
-        if (dbf_read_record(db, rec) < 0) continue;
-        if (db->record_buf[0] == '*') continue;
-        if (for_cond && for_cond[0]) {
-            value_t cond;
-            if (ast_eval_dynamic(for_cond, ectx, &cond) != 0) { ectx->error = NULL; continue; }
-            if (cond.type != VAL_LOGIC || !cond.logic) continue;
+/* Clipper's: a record */
+static void cl_record(crep_t *r) {
+    frm_def_t *def = r->def;
+    char hdr_lines[8][CR_LINE];
+    int nhdr = 0, eject_grp = 0, i, g;
+    for (i = 0; i < def->num_columns; i++) {
+        if (def->columns[i].totals) {
+            value_t v;
+            if (cr_eval(r, def->columns[i].content, &v) == 0 && v.type == VAL_NUM) r->totals[0][i] += v.num;
         }
-        for (i = 0; i < def->num_columns; i++) {
-            if (def->columns[i].totals) {
-                value_t v;
-                if (cr_eval(r, def->columns[i].content, &v) == 0 && v.type == VAL_NUM) totals[0][i] += v.num;
-            }
-        }
-        /* subtotals of the groups that changed, innermost first */
-        if (!first_pass && any_totals) {
-            for (g = ngroups - 1; g >= 0; g--) {
-                value_t gv;
-                char now[256];
-                cr_eval(r, group_expr[g], &gv);
-                cr_group_text(&gv, now, sizeof(now));
-                if (strcmp(now, group_val[g]) != 0 && nhdr < 7) {
-                    str_copy(hdr_lines[nhdr++], g == 0 ? "** Subtotal **" : "* Subsubtotal *", CR_LINE);
-                    cr_totals_line(r, totals[g + 1], hdr_lines[nhdr++], CR_LINE);
-                    for (i = 0; i < def->num_columns; i++) if (def->columns[i].totals) totals[g + 1][i] = 0;
-                    if (g == 0) eject_grp = def->group_eject;
-                }
-            }
-        }
-        first_pass = 0;
-        if (nhdr > 0 && eject_grp) {
-            if (nhdr > r->lines_left) cr_new_page(r);
-            for (i = 0; i < nhdr; i++) cr_print(r, hdr_lines[i]);
-            nhdr = 0;
-            cr_new_page(r);
-        }
-        for (g = 0; g < ngroups; g++) {
+    }
+    /* subtotals of the groups that changed, innermost first */
+    if (!r->first && r->any_totals) {
+        for (g = r->ngroups - 1; g >= 0; g--) {
             value_t gv;
             char now[256];
-            cr_eval(r, group_expr[g], &gv);
+            cr_eval(r, r->group_expr[g], &gv);
             cr_group_text(&gv, now, sizeof(now));
-            if (strcmp(now, group_val[g]) != 0 && nhdr < 7) {
-                hdr_lines[nhdr++][0] = '\0';
-                snprintf(hdr_lines[nhdr++], CR_LINE, "%s%s %s", g == 0 ? "** " : "* ", group_hdr[g], now);
-            }
-        }
-        if (nhdr > 0) {
-            if (nhdr > r->lines_left) cr_new_page(r);
-            for (i = 0; i < nhdr; i++) cr_print(r, hdr_lines[i]);
-            r->lines_left -= nhdr;
-            if (r->lines_left == 0) cr_new_page(r);
-        }
-        for (i = 0; i < def->num_columns; i++) {
-            if (def->columns[i].totals) {
-                value_t v;
-                if (cr_eval(r, def->columns[i].content, &v) == 0 && v.type == VAL_NUM)
-                    for (g = 0; g < ngroups; g++) totals[g + 1][i] += v.num;
-            }
-        }
-        for (g = 0; g < ngroups; g++) {
-            value_t gv;
-            cr_eval(r, group_expr[g], &gv);
-            cr_group_text(&gv, group_val[g], sizeof(group_val[g]));
-        }
-        if (!r->summary) {
-            /* the record's lines: character columns wrapped to their width */
-            static char rec_lines[64][CR_LINE];
-            int nlines = 1, ln;
-            value_t vals[FRM_MAX_COLUMNS];
-            for (i = 0; i < def->num_columns; i++) {
-                cr_eval(r, def->columns[i].content, &vals[i]);
-                if (r->coltype[i] == 'C' && vals[i].type == VAL_CHAR) {
-                    int cnt = cr_mlcount(r, val_text(&vals[i]), def->columns[i].width);
-                    if (cnt > nlines) nlines = cnt;
-                }
-            }
-            if (nlines > 64) nlines = 64;
-            for (ln = 0; ln < nlines; ln++) rec_lines[ln][0] = '\0';
-            for (i = 0; i < def->num_columns; i++) {
-                int w = def->columns[i].width;
-                for (ln = 0; ln < nlines; ln++) {
-                    char cell[CR_LINE];
-                    if (r->coltype[i] == 'C') {
-                        char tr[CR_LINE];
-                        str_copy(tr, vals[i].type == VAL_CHAR ? val_text(&vals[i]) : "", sizeof(tr));
-                        trim_right(tr);
-                        cr_memoline(r, tr, w, ln + 1, cell, sizeof(cell));
-                    } else if (ln == 0) {
-                        cr_transform(r, &vals[i], r->colpict[i], cell, sizeof(cell));
-                    } else {
-                        cell[0] = '\0';
-                    }
-                    pad_right(cell, w, sizeof(cell));
-                    if (i > 0) strncat(rec_lines[ln], " ", CR_LINE - strlen(rec_lines[ln]) - 1);
-                    strncat(rec_lines[ln], cell, CR_LINE - strlen(rec_lines[ln]) - 1);
-                }
-            }
-            if (nlines > r->lines_left) {
-                if (nlines > r->max_lines_avail) {
-                    for (ln = 0; ln < nlines - 1; ln++) {
-                        cr_print(r, rec_lines[ln]);
-                        if (--r->lines_left == 0) cr_new_page(r);
-                    }
-                } else {
-                    cr_new_page(r);
-                    for (ln = 0; ln < nlines; ln++) cr_print(r, rec_lines[ln]);
-                    r->lines_left -= nlines;
-                }
-            } else {
-                for (ln = 0; ln < nlines; ln++) cr_print(r, rec_lines[ln]);
-                r->lines_left -= nlines;
-            }
-            if (r->lines_left == 0) cr_new_page(r);
-            if (r->spacing > 1 && r->lines_left > r->spacing - 1) {
-                for (ln = 2; ln <= r->spacing; ln++) { cr_print(r, NULL); r->lines_left--; }
+            if (strcmp(now, r->group_val[g]) != 0 && nhdr < 7) {
+                str_copy(hdr_lines[nhdr++], g == 0 ? "** Subtotal **" : "* Subsubtotal *", CR_LINE);
+                cr_totals_line(r, r->totals[g + 1], hdr_lines[nhdr++], CR_LINE);
+                for (i = 0; i < def->num_columns; i++) if (def->columns[i].totals) r->totals[g + 1][i] = 0;
+                if (g == 0) eject_grp = def->group_eject;
             }
         }
     }
+    r->first = 0;
+    if (nhdr > 0 && eject_grp) {
+        if (nhdr > r->lines_left) cr_new_page(r);
+        for (i = 0; i < nhdr; i++) cr_print(r, hdr_lines[i]);
+        nhdr = 0;
+        cr_new_page(r);
+    }
+    for (g = 0; g < r->ngroups; g++) {
+        value_t gv;
+        char now[256];
+        cr_eval(r, r->group_expr[g], &gv);
+        cr_group_text(&gv, now, sizeof(now));
+        if (strcmp(now, r->group_val[g]) != 0 && nhdr < 7) {
+            hdr_lines[nhdr++][0] = '\0';
+            snprintf(hdr_lines[nhdr++], CR_LINE, "%s%s %s", g == 0 ? "** " : "* ", r->group_hdr[g], now);
+        }
+    }
+    if (nhdr > 0) {
+        if (nhdr > r->lines_left) cr_new_page(r);
+        for (i = 0; i < nhdr; i++) cr_print(r, hdr_lines[i]);
+        r->lines_left -= nhdr;
+        if (r->lines_left == 0) cr_new_page(r);
+    }
+    for (i = 0; i < def->num_columns; i++) {
+        if (def->columns[i].totals) {
+            value_t v;
+            if (cr_eval(r, def->columns[i].content, &v) == 0 && v.type == VAL_NUM)
+                for (g = 0; g < r->ngroups; g++) r->totals[g + 1][i] += v.num;
+        }
+    }
+    for (g = 0; g < r->ngroups; g++) {
+        value_t gv;
+        cr_eval(r, r->group_expr[g], &gv);
+        cr_group_text(&gv, r->group_val[g], sizeof(r->group_val[g]));
+    }
+    if (!r->summary) {
+        /* the record's lines: character columns wrapped to their width */
+        static char rec_lines[64][CR_LINE];
+        int nlines = 1, ln;
+        value_t vals[FRM_MAX_COLUMNS];
+        for (i = 0; i < def->num_columns; i++) {
+            cr_eval(r, def->columns[i].content, &vals[i]);
+            if (r->coltype[i] == 'C' && vals[i].type == VAL_CHAR) {
+                int cnt = cr_mlcount(r, val_text(&vals[i]), def->columns[i].width);
+                if (cnt > nlines) nlines = cnt;
+            }
+        }
+        if (nlines > 64) nlines = 64;
+        for (ln = 0; ln < nlines; ln++) rec_lines[ln][0] = '\0';
+        for (i = 0; i < def->num_columns; i++) {
+            int w = def->columns[i].width;
+            for (ln = 0; ln < nlines; ln++) {
+                char cell[CR_LINE];
+                if (r->coltype[i] == 'C') {
+                    char tr[CR_LINE];
+                    str_copy(tr, vals[i].type == VAL_CHAR ? val_text(&vals[i]) : "", sizeof(tr));
+                    trim_right(tr);
+                    cr_memoline(r, tr, w, ln + 1, cell, sizeof(cell));
+                } else if (ln == 0) {
+                    cr_transform(r, &vals[i], r->colpict[i], cell, sizeof(cell));
+                } else {
+                    cell[0] = '\0';
+                }
+                pad_right(cell, w, sizeof(cell));
+                if (i > 0) strncat(rec_lines[ln], " ", CR_LINE - strlen(rec_lines[ln]) - 1);
+                strncat(rec_lines[ln], cell, CR_LINE - strlen(rec_lines[ln]) - 1);
+            }
+        }
+        if (nlines > r->lines_left) {
+            if (nlines > r->max_lines_avail) {
+                for (ln = 0; ln < nlines - 1; ln++) {
+                    cr_print(r, rec_lines[ln]);
+                    if (--r->lines_left == 0) cr_new_page(r);
+                }
+            } else {
+                cr_new_page(r);
+                for (ln = 0; ln < nlines; ln++) cr_print(r, rec_lines[ln]);
+                r->lines_left -= nlines;
+            }
+        } else {
+            for (ln = 0; ln < nlines; ln++) cr_print(r, rec_lines[ln]);
+            r->lines_left -= nlines;
+        }
+        if (r->lines_left == 0) cr_new_page(r);
+        if (r->spacing > 1 && r->lines_left > r->spacing - 1) {
+            for (ln = 2; ln <= r->spacing; ln++) { cr_print(r, NULL); r->lines_left--; }
+        }
+    }
+}
+
+void report_record(crep_t *r) {
+    if (!r) return;
+    if (r->dbase) db_record(r);
+    else cl_record(r);
+}
+
+void report_end(crep_t *r) {
+    char line[CR_LINE];
+    int g;
+    if (!r) return;
+    if (r->dbase) {
+        db_end(r);
+        free(r);
+        return;
+    }
     /* the last subtotals, innermost first, then the grand total */
-    if (any_totals) {
-        for (g = ngroups - 1; g >= 0; g--) {
+    if (r->any_totals) {
+        for (g = r->ngroups - 1; g >= 0; g--) {
             if (r->lines_left < 2) cr_new_page(r);
             cr_print(r, g == 0 ? "** Subtotal **" : "* Subsubtotal *");
-            cr_totals_line(r, totals[g + 1], line, sizeof(line));
+            cr_totals_line(r, r->totals[g + 1], line, sizeof(line));
             cr_print(r, line);
         }
         if (r->lines_left < 2) cr_new_page(r);
         cr_print(r, "*** Total ***");
-        cr_totals_line(r, totals[0], line, sizeof(line));
+        cr_totals_line(r, r->totals[0], line, sizeof(line));
         cr_print(r, line);
     }
-    if (def->eject_after && !noeject) cr_eject(r);
+    if (r->def->eject_after && !r->noeject) cr_eject(r);
     free(r);
 }

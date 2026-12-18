@@ -28,15 +28,19 @@ void lbl_init(lbl_def_t *def);
 int lbl_read(const char *filename, lbl_def_t *def);
 int lbl_write(const char *filename, const lbl_def_t *def);
 
-/* CA-Clipper's LABEL FORM (CA's LBLRUN): a line whose expression gives
- * blanks is dropped and the label closes up; band lines are trimmed; a
- * last partial band prints as it stands.  SAMPLE is not offered here. */
-void label_generate_clipper(lbl_def_t *def, dbf_t *db, expr_ctx_t *ectx,
-                            const char *for_cond, FILE *outfile);
+#define LBL_BAND            2048
+#define LBL_CELL            300
 
-/* Generate label output */
-void label_generate(lbl_def_t *def, dbf_t *db, expr_ctx_t *ectx,
-                    const char *for_cond, int sample,
-                    FILE *outfile);
+/* A run of LABEL FORM, in the layout report_clipper_layout() says:
+ * label_begin, label_record for each record of the command's walk (the
+ * record current), label_end (the last band; it frees the run).
+ * label_sample is SAMPLE's band of asterisks (dBASE).  fp is TO FILE's
+ * file or TO PRINT's spool, NULL for neither; console, the screen too */
+typedef struct label_run label_run_t;
+label_run_t *label_begin(lbl_def_t *def, expr_ctx_t *ectx, FILE *fp, int console);
+void label_sample(label_run_t *r);
+int label_dbase(const label_run_t *r);
+void label_record(label_run_t *r);
+void label_end(label_run_t *r);
 
 #endif

@@ -40,12 +40,13 @@ filter_output() {
         -e "instructions/second" \
         -e "^Error: Read out of bounds" \
         -e "^Error: Write out of bounds" \
-        | sed "s#: $TODAY\$#: TODAY#" \
+        | sed -e "s#: $TODAY\$#: TODAY#" -e "s#^\( *\)$TODAY\$#\1TODAY#" \
         || true
 }
 
 # LIST STRUCTURE's "Date of last update" is today for a table just written
-# (dBASE's): the expected files say TODAY, and today here is the date the
+# (dBASE's), and REPORT FORM's page header has a line of today's date: the
+# expected files say TODAY, and today here is the date the
 # interpreter sees in this same environment (a builder in UTC is a day
 # ahead of the Mac in the evening)
 TODAY=$(date +%m/%d/%y)
@@ -296,6 +297,28 @@ if [ -n "$d3out" ] && cmp -s <(tr -d '\r' < "$d3dir/$d3out") "$BASDIR/tests/dbas
 else
     echo "  FAIL: test_dbase3_trim_keys"
     [ -n "$d3out" ] && diff <(tr -d '\r' < "$d3dir/$d3out") "$BASDIR/tests/dbase3/TRIMK.TXT" | head -5 | sed 's/^/      /'
+    FAIL=$((FAIL + 1))
+fi
+rm -rf "$d3dir"
+
+# REPORT FORM and LABEL FORM as dBASE III PLUS's own: tests/dbase3/
+# REPORTS.TXT is what dBASE III PLUS 1.1 wrote running REPORTS.PRG, its
+# files one after another, CRs and the Ctrl-Z out and the date MM/DD/YY --
+# groups and subgroups, their totals, pages full, PLAIN, SUMMARY, HEADING,
+# double spacing, columns wrapped and pushed along, numbers too wide, a
+# scope, WHILE, FOR, an index and a deleted record; labels across,
+# centred, closed up
+TOTAL=$((TOTAL + 1))
+d3dir=$(mktemp -d)
+cp "$BASDIR"/tests/dbase3/STAFF.DBF "$BASDIR"/tests/dbase3/REPORTS.PRG "$BASDIR"/tests/dbase3/R?.FRM "$BASDIR"/tests/dbase3/L?.LBL "$d3dir/"
+( cd "$d3dir" && printf 'DO REPORTS\nQUIT\n' | "$EMU" $EMU_ARGS "$DBASE" >/dev/null 2>&1 )
+d3got=$(cd "$d3dir" && for f in RA RB RM RP RR RS RU RZ RQ RY RC LA LB LC LD RX; do
+    echo "== $f"; sed "s#^\( *\)$TODAY\$#\1MM/DD/YY#" "$f.txt" 2>/dev/null; echo; done)
+if [ "$d3got" = "$(cat "$BASDIR/tests/dbase3/REPORTS.TXT")" ]; then
+    echo "  PASS: test_dbase3_reports"; PASS=$((PASS + 1))
+else
+    echo "  FAIL: test_dbase3_reports"
+    diff <(echo "$d3got") "$BASDIR/tests/dbase3/REPORTS.TXT" | head -8 | sed 's/^/      /'
     FAIL=$((FAIL + 1))
 fi
 rm -rf "$d3dir"

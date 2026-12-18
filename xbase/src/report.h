@@ -54,17 +54,17 @@ int frm_write(const char *filename, const frm_def_t *def);
 void report_set_clipper_layout(int on);
 int report_clipper_layout(void);
 
-/* Clipper's REPORT FORM: CA's FRMRUN layout (Summer '87 compatible, as
- * CA built it); to_printer turns page breaks into form feeds */
-void report_generate_clipper(frm_def_t *def, dbf_t *db, expr_ctx_t *ectx,
-                             const char *for_cond, const char *heading,
-                             int plain, int summary, int noeject, int to_printer,
-                             FILE *outfile);
-
-/* Generate report output */
-void report_generate(frm_def_t *def, dbf_t *db, expr_ctx_t *ectx,
-                     const char *for_cond, const char *heading,
-                     int plain, int summary, int noeject,
-                     FILE *outfile);
+/* A run of REPORT FORM, in the layout report_clipper_layout() says: the
+ * page header first (report_begin), each record of the command's walk
+ * (report_record, the record current), then the totals and the eject
+ * (report_end, which frees it).  fp is TO FILE's file or TO PRINT's
+ * spool (to_printer), NULL for neither; console, the screen as well (no
+ * form feed there) */
+typedef struct report_run report_run_t;
+report_run_t *report_begin(frm_def_t *def, expr_ctx_t *ectx, const char *heading,
+                           int plain, int summary, int noeject, int to_printer, FILE *fp,
+                           int console);
+void report_record(report_run_t *r);
+void report_end(report_run_t *r);
 
 #endif

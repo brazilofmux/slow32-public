@@ -1,0 +1,419 @@
+== RA
+
+        Page No.     1
+        MM/DD/YY
+                                           T
+
+        Nm    D
+
+
+        Ann   ACCT
+        Bob   ACCT
+        Cy    ACCT
+        Di    SALE
+        Ed    SALE
+        Flo   SHIP
+        Gus   SHIP
+== RB
+
+        Page No.     1                   One
+                                         Two
+        MM/DD/YY
+                                           T
+
+        Nm    D
+
+
+== RM
+
+                           Title one
+                           Title two
+
+    Nm         Sal Age
+
+
+   ** Dept ACCT
+    Ann    1234.50  23
+    Bob    2469.00  26
+    Cy     3703.50  29
+   ** Subtotal **
+           7407.00  78
+   ** Dept SALE
+    Di     4938.00  32
+    Ed     6172.50  35
+   ** Subtotal **
+          11110.50  67
+
+   ** Dept SHIP
+    Flo    7407.00  38
+    Gus    8641.50  41
+   ** Subtotal **
+          16048.50  79
+   *** Total ***
+          34566.00 224
+== RP
+
+        Page No.     1
+        MM/DD/YY
+                                           T
+
+        Nm         Sal
+
+
+       ** Dept ACCT
+        Ann    1234.50
+
+        Bob    2469.00
+
+        Cy     3703.50
+
+       ** Subtotal **
+               7407.00
+
+       ** Dept SALE
+        Di     4938.00
+
+        Page No.     2
+        MM/DD/YY
+                                           T
+
+        Nm         Sal
+
+
+        Ed     6172.50
+
+       ** Subtotal **
+              11110.50
+
+       ** Dept SHIP
+        Flo    7407.00
+
+        Gus    8641.50
+
+       ** Subtotal **
+              16048.50
+        Page No.     3
+        MM/DD/YY
+                                           T
+
+        Nm         Sal
+
+
+       *** Total ***
+              34566.00
+== RR
+
+        Page No.     1
+        MM/DD/YY
+                                           T
+
+        A    B     C
+
+
+        ACCT  Ann   23
+        Ann      
+              
+             ACCT
+        ACCT  Bob   26
+        Bob      
+              
+             ACCT
+        ACCT  Cy    29
+        Cy       
+              
+             ACCT
+        SALE  Di    32
+        Di       
+              
+             SALE
+        SALE  Ed    35
+        Ed       
+              
+             SALE
+        SHIP  Flo   38
+        Flo      
+              
+             SHIP
+        SHIP  Gus   41
+        Gus      
+              
+             SHIP
+== RS
+
+        Page No.     1
+        MM/DD/YY
+                                           T
+
+        Nm     A      S
+
+
+        Ann   23 1234.5
+        Bob   26 2469.0
+        Cy    29 3703.5
+        Di    32 4938.0
+        Ed    35 6172.5
+        Flo   38 7407.0
+        Gus   41 8641.5
+       *** Total ***
+              **  34566
+== RU
+
+  Page No.     1 A 
+                 muc
+                 h 
+                 lon
+                 ger
+                 hea
+                 din
+                 g 
+                 tha
+                 n 
+                 tha
+                  t
+  MM/DD/YY
+                 Alpha
+               Beta beta
+           Gamma gamma gamma
+
+  Nm
+
+
+  Ann
+  Bob
+  Cy
+  Di
+  Ed
+  Flo
+  Gus
+== RZ
+
+        Page No.     1
+        MM/DD/YY
+                                           T
+
+        A      C
+
+
+        ACCT   23
+        Ann  
+             
+        ACCT
+        Page No.     2
+        MM/DD/YY
+                                           T
+
+        A      C
+
+
+        ACCT   26
+        Bob  
+             
+        ACCT
+        Page No.     3
+        MM/DD/YY
+                                           T
+
+        A      C
+
+
+        ACCT   29
+        Cy   
+             
+        ACCT
+        Page No.     4
+        MM/DD/YY
+                                           T
+
+        A      C
+
+
+        SALE   32
+        Di   
+             
+        SALE
+        Page No.     5
+        MM/DD/YY
+                                           T
+
+        A      C
+
+
+        SALE   35
+        Ed   
+             
+        SALE
+        Page No.     6
+        MM/DD/YY
+                                           T
+
+        A      C
+
+
+        SHIP   38
+        Flo  
+             
+        SHIP
+        Page No.     7
+        MM/DD/YY
+                                           T
+
+        A      C
+
+
+        SHIP   41
+        Gus  
+             
+        SHIP
+== RQ
+
+        Page No.     1
+        MM/DD/YY
+                                           T
+
+        Nm    Age
+
+
+       **        2
+
+       * H 01/11/85
+        Ann    23
+       * Subsubtotal *
+               23
+
+       * H 02/12/85
+        Bob    26
+       * Subsubtotal *
+               26
+
+       * H 03/13/85
+        Cy     29
+       * Subsubtotal *
+               29
+       ** Subtotal **
+               78
+
+       **        3
+
+       * H 04/14/85
+        Di     32
+       * Subsubtotal *
+               32
+
+       * H 05/15/85
+        Ed     35
+       * Subsubtotal *
+               35
+
+       * H 06/16/85
+        Flo    38
+       * Subsubtotal *
+               38
+       ** Subtotal **
+              105
+
+       **        4
+
+       * H 07/17/85
+        Gus    41
+       * Subsubtotal *
+               41
+       ** Subtotal **
+               41
+       *** Total ***
+              224
+== RY
+
+    Page No.     1
+    MM/DD/YY
+    A title much longer than the room 
+       there is for it on this page
+
+    Nm
+
+
+    Di
+    Ed
+    Flo
+    Gus
+== RC
+
+        Page No.     1         Heading from a variable
+        MM/DD/YY
+                                           T
+
+        Nm      A
+
+
+        Cy     29
+        Di     32
+       *** Total ***
+               61
+== LA
+
+Ann       Bob
+ACCT      ACCT
+ 23        26
+
+Cy        SALE
+ACCT       32
+ 29
+
+SALE      SHIP
+ 35        38
+
+
+SHIP
+ 41
+
+
+== LB
+
+
+Ann        ACCT
+ACCT
+
+
+
+ACCT       SALE
+
+
+
+== LC
+
+  Ann           Bob           Cy
+  ACCT x        ACCT x        ACCT x
+    1234.50       2469.00       3703.50
+  01/11/85      02/12/85      03/13/85
+  Di            Ed            Flo
+  SALE x        SALE x        SHIP x
+    4938.00       6172.50       7407.00
+  04/14/85      05/15/85      06/16/85
+  Gus
+  SHIP x
+    8641.50
+  07/17/85
+== LD
+
+
+Ann             Bob
+ACCT            ACCT
+x               x
+
+
+
+== RX
+
+        Page No.     1
+        MM/DD/YY
+                                           T
+
+        Nm    D
+
+
+        Ann   ACCT
+        Bob   ACCT
+        Cy    ACCT
+        Di    SALE
+        Ed    SALE
+        Flo   SHIP
+        Gus   SHIP

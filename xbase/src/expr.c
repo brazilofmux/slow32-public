@@ -192,6 +192,10 @@ int val_fit_fixed(double x, int w, int dec, int str_round, char *buf, int size) 
             n = fmt_fixed(x, w, dec, str_round, buf, size);
             if (n <= w || dec <= 0) break;
             dec--;
+            /* dBASE III rounds the shorter form as printf does, a half to
+             * the even digit: STR(1234.5, 5, 1) is 1234, STR(3703.5, 5, 1)
+             * 3704, where STR(1234.5, 4) is 1235 */
+            if (val_dbase_widths()) str_round = 0;
         }
         if (n <= w) {
             val_unsign_zero(buf);

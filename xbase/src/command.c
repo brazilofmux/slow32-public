@@ -1665,12 +1665,29 @@ int parse_clauses(lexer_t *l, clause_t *c) {
         } else if (cmd_kw(l, "NOEJECT")) {
             c->noeject = 1;
             lex_next(l);
-        } else if (cmd_kw(l, "HEADING")) {
+        } else if (cmd_kw(l, "NOCONSOLE")) {
+            c->noconsole = 1;
             lex_next(l);
-            if (l->current.type == TOK_STRING) {
-                str_copy(c->heading, l->current.text, sizeof(c->heading));
-                lex_next(l);
+        } else if (cmd_kw(l, "SAMPLE")) {
+            c->sample = 1;
+            lex_next(l);
+        } else if (cmd_kw(l, "HEADING")) {
+            /* HEADING <expC>: a string, or an expression for one (only a
+             * literal was taken; a variable's name was a syntax error) */
+            const char *at;
+            value_t v;
+            lex_next(l);
+            at = lex_src(l);
+            if (ast_eval_adv(&expr_ctx, &at, &v) != 0) {
+                report_expr_error();
+                return -1;
             }
+            if (v.type != VAL_CHAR) {
+                prog_error(ERR_TYPE_MISMATCH, "Data type mismatch");
+                return -1;
+            }
+            str_copy(c->heading, val_text(&v), sizeof(c->heading));
+            lexer_init_ext(l, at, l->store);
         } else if (cmd_kw(l, "ALL")) {
             c->scope.type = SCOPE_ALL;
             c->has_scope = 1;
@@ -6318,12 +6335,22 @@ static void cmd_create_report(const char *arg) {
         def.columns[col].width = atoi(line);
         if (def.columns[col].width < 1) def.columns[col].width = 10;
 
+        /* decimals and a total for a number -- the contents evaluated
+         * against the open table; both asked when they cannot be */
+        {
+            value_t v;
+            int numeric = 1;
+            ctx_setup();
+            if (ast_eval_dynamic(def.columns[col].content, &expr_ctx, &v) == 0) numeric = v.type == VAL_NUM;
+            expr_ctx.error = NULL;
+            if (!numeric) { def.num_columns++; continue; }
+        }
         printf("  Decimal places? ");
         if (read_line(line, sizeof(line)) < 0) break;
         trim_right(line);
         def.columns[col].decimals = atoi(line);
 
-        if (def.columns[col].decimals > 0) {
+        {
             printf("  Totals? (Y/N) ");
             if (read_line(line, sizeof(line)) < 0) break;
             trim_right(line);
@@ -6372,6 +6399,12 @@ static char *report_find_next_kw(char *p) {
 }
 
 /* ---- REPORT FORM ---- */
+static int report_record_cb(dbf_t *db, uint32_t recno, void *userdata) {
+    (void)db; (void)recno;
+    report_record((report_run_t *)userdata);
+    return REC_CONTINUE;
+}
+
 static void cmd_report_form(dbf_t *db, lexer_t *l) {
     char filename[64];
     FILE *outfile = NULL, *spool = NULL;
@@ -6385,7 +6418,7 @@ static void cmd_report_form(dbf_t *db, lexer_t *l) {
     }
 
     if (l->current.type != TOK_IDENT) {
-        printf("Syntax: REPORT FORM <filename> [scope] [FOR <cond>] [WHILE <cond>] [HEADING <expr>] [PLAIN] [SUMMARY] [NOEJECT] [TO PRINT] [TO FILE <file>]\n");
+        printf("Syntax: REPORT FORM <filename> [scope] [FOR <cond>] [WHILE <cond>] [HEADING <expr>] [PLAIN] [SUMMARY] [NOEJECT] [TO PRINT | TO FILE <file>] [NOCONSOLE]\n");
         return;
     }
 
@@ -6394,9 +6427,12 @@ static void cmd_report_form(dbf_t *db, lexer_t *l) {
     lex_next(l);
 
     clause_init(&c);
+    c.scope.type = SCOPE_ALL_DEFAULT;
     if (parse_clauses(l, &c) < 0) return;
 
-    if (c.to_file[0]) {
+    if (c.to_file[0]) {   /* .txt when the name has no extension */
+        if (!has_extension(c.to_file)) strncat(c.to_file, ".txt", sizeof(c.to_file) - strlen(c.to_file) - 1);
+        if (!safety_ok(c.to_file)) return;   /* SET SAFETY's question, as dBASE III asks it */
         outfile = fopen(c.to_file, "w");
         if (!outfile) {
             prog_error_fmt(ERR_CANNOT_CREATE, "Cannot create %s", c.to_file);
@@ -6434,16 +6470,17 @@ static void cmd_report_form(dbf_t *db, lexer_t *l) {
     }
 
     ctx_setup();
-    /* Note: currently report_generate ignores WHILE/scope, passing them would require signature change */
-    if (report_clipper_layout())
-        report_generate_clipper(def, db, &expr_ctx, c.for_cond[0] ? c.for_cond : NULL,
-                                c.heading[0] ? c.heading : NULL,
-                                c.plain, c.summary, c.noeject, c.to_print, outfile);
-    else
-        report_generate(def, db, &expr_ctx, c.for_cond[0] ? c.for_cond : NULL,
-                        c.heading[0] ? c.heading : NULL,
-                        c.plain, c.summary, c.noeject, outfile);
-
+    {
+        /* on the screen too, TO FILE or TO PRINT, but for NOCONSOLE */
+        report_run_t *run = report_begin(def, &expr_ctx, c.heading[0] ? c.heading : NULL,
+                                         c.plain, c.summary, c.noeject, c.to_print,
+                                         outfile == stdout ? NULL : outfile,
+                                         outfile == stdout || !c.noconsole);
+        if (run) {
+            process_records(db, &c, PROC_USE_FILTER | PROC_SKIP_DELETED_SET, report_record_cb, run);
+            report_end(run);
+        }
+    }
     free(def);
     if (spool) {
         char chunk[513];
@@ -6547,84 +6584,94 @@ static void cmd_create_label(const char *arg) {
 }
 
 /* ---- LABEL FORM ---- */
-static void cmd_label_form(dbf_t *db, const char *arg) {
+static int label_record_cb(dbf_t *db, uint32_t recno, void *userdata) {
+    (void)db; (void)recno;
+    label_record((label_run_t *)userdata);
+    return REC_CONTINUE;
+}
+
+/* SAMPLE's question after each band of asterisks: dBASE III's takes Y or
+ * N and says "Yes" or "No"; Clipper's (LBLRUN) any key, N to stop, and
+ * shows it */
+static int label_more_samples(int dbase) {
+    int c;
+    cmd_output("\n");
+    cmd_output(dbase ? "Do you want more samples? (Y/N) " : "Do you want more samples? (Y/N)");
+    fflush(stdout);
+    for (;;) {
+        c = screen_answer_key();
+        if (!dbase) {
+            char k[2] = { (char)(c > 0 && c < 256 ? c : 'N'), 0 };
+            cmd_output(k);
+            return !(c < 0 || c == 'N' || c == 'n');
+        }
+        if (c == 'Y' || c == 'y') { cmd_output("Yes"); return 1; }
+        if (c < 0 || c == 'N' || c == 'n') { cmd_output("No"); return 0; }
+    }
+}
+
+/* LABEL FORM <file> [SAMPLE] [<scope>] [WHILE] [FOR] [TO PRINT | TO FILE
+ * <file>] [NOCONSOLE]: the records of the walk, as REPORT FORM's (TO
+ * PRINT went to the screen, scope and WHILE were not read, and FOR took
+ * the rest of the line, a TO FILE after it too) */
+static void cmd_label_form(dbf_t *db, lexer_t *l) {
     char filename[64];
-    const char *p;
-    const char *for_cond = NULL;
-    int sample = 0;
-    FILE *outfile = NULL;
+    FILE *outfile = NULL, *spool = NULL;
+    clause_t c;
     lbl_def_t def;
-    int i;
+    label_run_t *run;
 
     if (!dbf_is_open(db)) {
         prog_error(ERR_NO_DATABASE, "No database in use");
         return;
     }
-
-    p = skip_ws(arg);
-    /* Parse filename */
-    i = 0;
-    while (*p && *p != ' ' && *p != '\t' && i < 63)
-        filename[i++] = *p++;
-    filename[i] = '\0';
-    ensure_lbl_ext(filename, sizeof(filename));
-
-    /* Parse optional clauses */
-    while (*p) {
-        p = skip_ws(p);
-        if (*p == '\0') break;
-
-        if (str_imatch(p, "FOR")) {
-            for_cond = skip_ws(p + 3);
-            break;  /* FOR consumes rest of line */
-        }
-        if (str_imatch(p, "SAMPLE")) {
-            sample = 1;
-            p += 6;
-            continue;
-        }
-        if (str_imatch(p, "TO")) {
-            p = skip_ws(p + 2);
-            if (str_imatch(p, "PRINT")) {
-                p += 5;
-                continue;
-            }
-            if (str_imatch(p, "FILE")) {
-                char fname[128];
-                int fi = 0;
-                p = skip_ws(p + 4);
-                while (*p && *p != ' ' && fi < 127) fname[fi++] = *p++;
-                fname[fi] = '\0';
-                outfile = fopen(fname, "w");
-                if (!outfile) {
-                    prog_error_fmt(ERR_CANNOT_CREATE, "Cannot create %s", fname);
-                    return;
-                }
-                continue;
-            }
-        }
-        /* Skip unrecognized word */
-        while (*p && *p != ' ' && *p != '\t') p++;
-    }
-
-    /* Read the .LBL file */
-    if (lbl_read(filename, &def) < 0) {
-        file_not_found(filename);
-        if (outfile) fclose(outfile);
+    if (consume_filename(l, filename, sizeof(filename)) < 0 || !filename[0]) {
+        prog_error(ERR_SYNTAX, "Syntax error");
         return;
     }
+    ensure_lbl_ext(filename, sizeof(filename));
+    clause_init(&c);
+    c.scope.type = SCOPE_ALL_DEFAULT;
+    if (parse_clauses(l, &c) < 0) return;
 
-    if (!outfile)
-        outfile = stdout;
+    if (lbl_read(filename, &def) < 0) {
+        file_not_found(filename);
+        return;
+    }
+    if (c.to_file[0]) {   /* .txt when the name has no extension */
+        if (!has_extension(c.to_file)) strncat(c.to_file, ".txt", sizeof(c.to_file) - strlen(c.to_file) - 1);
+        if (!safety_ok(c.to_file)) return;   /* SET SAFETY's question, as dBASE III asks it */
+        outfile = fopen(c.to_file, "w");
+        if (!outfile) {
+            prog_error_fmt(ERR_CANNOT_CREATE, "Cannot create %s", c.to_file);
+            return;
+        }
+    } else if (c.to_print && cmd_get_printer_fp()) {
+        spool = tmpfile();   /* sent through the printer stream after */
+        outfile = spool;
+    }
 
     ctx_setup();
-    if (report_clipper_layout() && !sample)
-        label_generate_clipper(&def, db, &expr_ctx, for_cond, outfile);
-    else
-        label_generate(&def, db, &expr_ctx, for_cond, sample, outfile);
-
-    if (outfile != stdout)
+    run = label_begin(&def, &expr_ctx, outfile, !outfile || !c.noconsole);
+    if (run) {
+        if (c.sample) {
+            do label_sample(run); while (label_more_samples(label_dbase(run)));
+        }
+        process_records(db, &c, PROC_USE_FILTER | PROC_SKIP_DELETED_SET, label_record_cb, run);
+        label_end(run);
+    }
+    if (spool) {
+        char chunk[513];
+        size_t n;
+        rewind(spool);
+        while ((n = fread(chunk, 1, sizeof(chunk) - 1, spool)) > 0) {
+            chunk[n] = '\0';
+            screen_print_stream(chunk, 1);
+        }
+        fclose(spool);
+    } else if (outfile) {
         fclose(outfile);
+    }
 }
 
 /* ---- Accessors for program.c / screen.c ---- */
@@ -6746,6 +6793,13 @@ void cmd_output(const char *s) {
         screen_print_stream(s, 1);
     if (set_opts.alternate_on && set_opts.alternate_fp)
         fputs(s, set_opts.alternate_fp);
+}
+
+/* A page eject in that stream (REPORT FORM's, dBASE III): the printer's
+ * and the alternate file's; the screen has no pages */
+void cmd_output_eject(void) {
+    if (set_opts.printer_on || stream_to_printer) screen_eject();
+    if (set_opts.alternate_on && set_opts.alternate_fp) fputc('\f', set_opts.alternate_fp);
 }
 
 /* A command's own lines through the stream, TO PRINTER read from its
@@ -6915,6 +6969,15 @@ static void h_use(dbf_t *db, lexer_t *l) { char arg[256]; lex_next(l); lex_get_r
 static void h_replace(dbf_t *db, lexer_t *l) { lex_next(l); cmd_replace(db, l); }
 static void h_scatter(dbf_t *db, lexer_t *l) { lex_next(l); cmd_scatter(db, l); }
 static void h_gather(dbf_t *db, lexer_t *l) { lex_next(l); cmd_gather(db, l); }
+static void h_dir(dbf_t *db, lexer_t *l);
+/* LIST FILES and DISPLAY FILES [LIKE <skeleton>]: DIR's (LIST FILES read
+ * the skeleton as a word, *.txt as none and O9* as O9, and wrote its own
+ * list) */
+static void files_command(dbf_t *db, lexer_t *l) {
+    lex_next(l);                              /* past LIST or DISPLAY: on FILES */
+    if (cmd_peek_kw(l, "LIKE")) lex_next(l);  /* on LIKE */
+    h_dir(db, l);                             /* past it, the skeleton the rest */
+}
 static void h_list(dbf_t *db, lexer_t *l) {
     stream_begin(l);
     if (cmd_peek_kw(l, "STRUCTURE")) {
@@ -6922,33 +6985,7 @@ static void h_list(dbf_t *db, lexer_t *l) {
         lex_next(l); /* skip STRUCTURE */
         cmd_display_structure(db);
     } else if (cmd_peek_kw(l, "FILES")) {
-        char pattern[64];
-        lex_next(l); /* skip LIST */
-        lex_next(l); /* skip FILES */
-        str_copy(pattern, "*.*", sizeof(pattern));
-        if (cmd_kw(l, "LIKE")) {
-            lex_next(l); /* skip LIKE */
-            if (l->current.type == TOK_IDENT || l->current.type == TOK_STRING) {
-                str_copy(pattern, l->current.text, sizeof(pattern));
-            }
-        }
-        /* List matching files */
-        {
-            DIR *dir = opendir(".");
-            struct dirent *ent;
-            int count = 0;
-            if (dir) {
-                while ((ent = readdir(dir)) != NULL) {
-                    if (ent->d_name[0] == '.') continue;
-                    if (str_like(ent->d_name, pattern)) {
-                        printf("%-16s\n", ent->d_name);
-                        count++;
-                    }
-                }
-                closedir(dir);
-            }
-            printf("%d file(s) found.\n", count);
-        }
+        files_command(db, l);
     } else {
         lex_next(l);
         cmd_list(db, l);
@@ -6969,6 +7006,8 @@ static void h_display(dbf_t *db, lexer_t *l) {
         lex_next(l); /* skip DISPLAY */
         lex_next(l); /* skip STATUS */
         cmd_display_status();
+    } else if (cmd_peek_kw(l, "FILES")) {
+        files_command(db, l);
     } else {
         lex_next(l);
         cmd_display(db, l);
@@ -7419,8 +7458,7 @@ static void h_label(dbf_t *db, lexer_t *l) {
     lex_next(l); /* skip LABEL */
     if (cmd_kw(l, "FORM")) {
         lex_next(l);
-        char arg[256]; lex_get_remaining(l, arg, sizeof(arg));
-        cmd_label_form(db, arg);
+        cmd_label_form(db, l);
     }
 }
 

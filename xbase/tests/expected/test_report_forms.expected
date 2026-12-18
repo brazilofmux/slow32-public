@@ -1,0 +1,84 @@
+SLOW-32 xBase
+xBase interpreter 1.0
+
+. . . . . . . . Page title? Page width (80)? Left margin (8)? Right margin (0)? Lines per page (58)? Double space report? (Y/N) Group on expression? Sub-group on expression? Summary report only? (Y/N) Page eject after report? (Y/N) 
+Col  1:
+  Contents?   Heading?   Width? 
+Col  2:
+  Contents?   Heading?   Width?   Decimal places?   Totals? (Y/N) 
+Col  3:
+  Contents? 
+Report definition REPF.FRM created.
+. Label remark? Label height (5)? Label width (35)? Left margin (0)? Lines between labels (1)? Spaces between labels (0)? Labels across (1)? Line 1 contents? Line 2 contents? 
+Label definition REPF.LBL created.
+. 
+  Page No.     1
+  TODAY
+                   Ages
+
+  Name    Age
+
+
+  Ann      23
+  Bob      41
+ *** Total ***
+           64
+
+-- again, NOCONSOLE: the question only
+REPOUT.txt already exists, overwrite it? (Y/N) Yes
+
+  Page No.     1
+  TODAY
+                   Ages
+
+  Name    Age
+
+
+  Ann      23
+  Bob      41
+ *** Total ***
+           64
+
+-- HEADING an expression, NEXT 1
+  Page No.     1 Headin
+                   g
+  TODAY
+                   Ages
+
+  Name    Age
+
+
+  Ann      23
+ *** Total ***
+           23
+
+-- SAMPLE
+ **********  **********
+ **********  **********
+
+Do you want more samples? (Y/N) Yes
+ **********  **********
+ **********  **********
+
+Do you want more samples? (Y/N) No
+ Ann         Bob
+  23          41
+
+-- TEXT
+  Two lines,
+the first indented
+
+  Two lines,
+the first indented
+-- files
+REPALT.txt     REPOUT.txt
+
+      159 bytes in 2 files.
+
+REPF.LBL
+
+     1034 bytes in 1 file.
+
+
+ 1234  3704 1235
+. . . 
