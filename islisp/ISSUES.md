@@ -438,3 +438,34 @@ Easy-ISLisp's suite checks.  Easy-ISLisp has no `report-condition`
 `continue-string`, signals a `<domain-error>` for a call with the
 wrong number of arguments, and stops, without a handler, on a
 `return-from` or `throw` with nowhere to go.  `tests/cases/conditions`.
+
+### 21. [RESOLVED 2026-12-19] Time, identity, the extensions: the manual's chapter 15
+
+Probed for chapter 15 (§30, and what `islisp` adds) beside
+Easy-ISLisp.  Every function, special operator and macro the standard
+defines is present.  Two defects could give a correct program a wrong
+answer:
+
+- `get-universal-time` and `get-internal-real-time` cut the host's
+  64-bit seconds to a 32-bit `long`, which on SLOW-32 is wrong from
+  January 2038.  They are built from the 64-bit value now.
+- `get-internal-run-time` read `clock()`, 32 bits of microseconds on
+  SLOW-32, cast to a signed `long`: after about 36 minutes of
+  processor time it went negative, and the difference of two calls
+  was wrong.  It reads the process clock's 64-bit seconds now.
+
+And two in `sleep`, Easy-ISLisp's extension:
+
+- `(sleep 0.5)` did not sleep: the seconds were cut to a whole number.
+  It sleeps the fraction now (`nanosleep`).
+- `(sleep -1)` turned -1 into an unsigned count and slept for about
+  136 years.  A negative time is a `<domain-error>` now.
+
+`get-internal-real-time` counts on the monotonic clock now, which no
+one sets, so the difference of two calls is the time between them.
+`sleep` gives `t`, as Easy-ISLisp's does.  `system` gives the
+command's exit status where there is a shell (it gave the wait status,
+768 for `exit 3`); on SLOW-32 there is none and it gives -1.
+Easy-ISLisp's `eval` sees the lexical variables around it; `islisp`'s
+evaluates in the global environment, where §12's forms have no access
+to a caller's.  `tests/cases/misc`.

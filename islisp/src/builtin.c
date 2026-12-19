@@ -4,11 +4,13 @@
  * file, and gc.
  */
 #include "isl.h"
+#include <limits.h>
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/wait.h>
 
 val mk_bool(int b) { return b ? T : NIL; }
 
@@ -407,50 +409,72 @@ static val bi_exit(int argc, val *argv) {
 
 /* ---------- §30 miscellaneous ---------- */
 
-static val bi_get_universal_time(int argc, val *argv) {
-    (void)argc; (void)argv;
-    /* seconds since 1900-01-01 00:00:00 UT: Unix time plus 70 years of
-     * seconds (2208988800, past a 32-bit long, so built as a number) */
-    int ok;
-    val epoch = parse_integer_text("2208988800", 10, 10, &ok);
+/* An integer from a 64-bit one: a long on SLOW-32 is 32 bits, and a
+ * time_t is 64, which a count of seconds passes in 2038. */
+static val int_from_ll(long long v) {
     long sp = gc_sp;
-    val r;
-    gc_push(epoch);
-    r = num_add(int_from_long((long)time(NULL)), epoch);
+    val hi, r;
+    if (v >= LONG_MIN && v <= LONG_MAX) return int_from_long((long)v);
+    hi = num_mul(int_from_long((long)(v / 1000000000LL)), MKFIX(1000000000));
+    gc_push(hi);
+    r = num_add(hi, int_from_long((long)(v % 1000000000LL)));
     gc_sp = sp;
     return r;
 }
-/* Internal time in microseconds from the real-time clock; the SLOW-32
- * runtime's clock() is a stub, and the emulator serves clock_gettime. */
-static val microseconds_now(void) {
+
+static val bi_get_universal_time(int argc, val *argv) {
+    (void)argc; (void)argv;
+    /* seconds since 1900-01-01 00:00:00 UT: Unix time plus 70 years of
+     * seconds */
+    return int_from_ll((long long)time(NULL) + 2208988800LL);
+}
+/* Internal time in microseconds from one of the host's clocks, which
+ * the emulator serves through clock_gettime; the next one where it
+ * serves not that one. */
+static val microseconds_now(int clock_id) {
     struct timespec ts;
     val sec, us;
     long sp = gc_sp;
     ts.tv_sec = 0; ts.tv_nsec = 0;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    sec = num_mul(int_from_long((long)ts.tv_sec), MKFIX(1000000));
+    if (clock_gettime(clock_id, &ts) != 0 && clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        clock_gettime(CLOCK_REALTIME, &ts);
+    sec = num_mul(int_from_ll((long long)ts.tv_sec), MKFIX(1000000));
     gc_push(sec);
     us = num_add(sec, MKFIX((long)(ts.tv_nsec / 1000)));
     gc_sp = sp;
     return us;
 }
-static val bi_get_internal_real_time(int argc, val *argv) { (void)argc; (void)argv; return microseconds_now(); }
-static val bi_get_internal_run_time(int argc, val *argv) {
-    (void)argc; (void)argv;
-    if (clock() > 0) return num_mul(int_from_long((long)clock()), MKFIX(1000000 / CLOCKS_PER_SEC > 0 ? 1000000 / CLOCKS_PER_SEC : 1));
-    return microseconds_now();
-}
+/* real time on a clock no one sets, so that the difference of two is
+ * the time between them */
+static val bi_get_internal_real_time(int argc, val *argv) { (void)argc; (void)argv; return microseconds_now(CLOCK_MONOTONIC); }
+/* the processor time the program has used: the clock's 64-bit seconds,
+ * not clock(), whose 32 bits of microseconds wrap in 71 minutes; the
+ * real time where the host has no such clock */
+static val bi_get_internal_run_time(int argc, val *argv) { (void)argc; (void)argv; return microseconds_now(CLOCK_PROCESS_CPUTIME_ID); }
 static val bi_internal_time_units_per_second(int argc, val *argv) { (void)argc; (void)argv; return MKFIX(1000000); }
+/* (sleep seconds), Easy-ISLisp's: a fraction of a second too; t, as
+ * Easy-ISLisp's gives */
 static val bi_sleep(int argc, val *argv) {
+    double d;
+    struct timespec ts, rem;
     (void)argc;
     if (!IS_NUM(argv[0])) err_domain(argv[0], "<number>");
-    sleep((unsigned)num_to_double(argv[0]));
-    return NIL;
+    d = num_to_double(argv[0]);
+    if (!(d >= 0)) err_domain(argv[0], "<number>");
+    if (d > 1e9) d = 1e9;
+    ts.tv_sec = (time_t)d;
+    ts.tv_nsec = (long)((d - (double)ts.tv_sec) * 1e9);
+    while (nanosleep(&ts, &rem) != 0 && (rem.tv_sec > 0 || rem.tv_nsec > 0)) ts = rem;
+    return T;
 }
 static val bi_system(int argc, val *argv) {
     (void)argc;
     if (!IS_STR(argv[0])) err_domain(argv[0], "<string>");
-    return int_from_long(system(STR(argv[0])->data));
+    {   /* the command's exit status; -1 where there is no shell, as on SLOW-32 */
+        int r = system(STR(argv[0])->data);
+        if (r != -1 && WIFEXITED(r)) r = WEXITSTATUS(r);
+        return int_from_long(r);
+    }
 }
 
 void builtins_init(void) {

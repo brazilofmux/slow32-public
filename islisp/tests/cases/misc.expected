@@ -1,0 +1,18 @@
+((1 2) T)
+<class program-error>
+(T T T T)
+1000000
+T
+T
+(T T)
+T
+T
+<class domain-error>
+<class domain-error>
+7
+3
+<class unbound-variable>
+NIL
+-1
+<class domain-error>
+exit 0
