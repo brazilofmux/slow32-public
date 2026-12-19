@@ -270,6 +270,15 @@ Decisions and what is still open:
   ended without FLUSH; BYE, and the end of the input, now write them
   through the kernel's new (BYE-HOOK), as gforth does, and a block
   that cannot be written gives exit status 1.
+- Chapter 14: EKEY read three kinds of key wrongly.  A key with a
+  modifier ending in a letter (ESC [ 1 ; 5 A, Ctrl+Up) was taken for
+  K-HOME, the modifier passed over; a sequence with no name (ESC [ 11 ~,
+  F1 on some terminals) gave its number, which EKEY>CHAR took for a
+  character; and ESC followed by a character that began no sequence
+  (Alt+x) lost the character.  Now modifiers are ORed in as
+  K-SHIFT-MASK, K-ALT-MASK and K-CTRL-MASK, ESC [ 11 ~ to 14 ~ are
+  F1-F4, an unnamed key gives $40000000, and the character after a
+  lone ESC is the next EKEY's.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

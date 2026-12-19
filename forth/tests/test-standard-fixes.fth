@@ -110,3 +110,8 @@ S" .( nested ) " 12 PUT-BLOCK
 FLUSH 1 LOAD  EMPTY-BUFFERS
 S" fixes-blocks.tmp" DELETE-FILE .
 S" blocks.fb" OPEN-BLOCKS CR
+\ EKEY: a modifier, F1 as ESC [ 11 ~, an unnamed key, and ESC then a
+\ character, which the next EKEY gives
+: EKEYS 7 0 DO EKEY HEX U. DECIMAL LOOP KEY DROP ; EKEYS
+[1;5A[11~[3;2~[99~xOP
+CR
