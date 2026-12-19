@@ -206,6 +206,7 @@ val   list1(val a);
 val   list2(val a, val b);
 val   list3(val a, val b, val c);
 long  list_length(val l);           /* -1 if not a proper list */
+long  list_conses(val l, val *end); /* top-level conses, -1 if circular */
 val   list_nreverse(val l);
 val   list_reverse(val l);
 extern long heap_live, heap_allocs, gc_runs;

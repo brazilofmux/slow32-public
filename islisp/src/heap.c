@@ -367,9 +367,10 @@ val list3(val a, val b, val c) {
     return r;
 }
 
-/* -1 for a list that does not end in nil: dotted, or circular (the
- * second pointer walks at half speed and meets the first in a cycle). */
-long list_length(val l) {
+/* The conses at a list's top level, -1 if they never end (a second
+ * pointer walks at half speed and meets the first in a cycle); *end is
+ * what the last cdr holds, nil for a proper list. */
+long list_conses(val l, val *end) {
     long n = 0;
     val slow = l;
     while (IS_CONS(l)) {
@@ -380,7 +381,15 @@ long list_length(val l) {
             if (slow == l && IS_CONS(l)) return -1;
         }
     }
-    return l == NIL ? n : -1;
+    if (end) *end = l;
+    return n;
+}
+
+/* -1 for a list that does not end in nil: dotted, or circular */
+long list_length(val l) {
+    val end;
+    long n = list_conses(l, &end);
+    return n >= 0 && end == NIL ? n : -1;
 }
 
 val list_nreverse(val l) {

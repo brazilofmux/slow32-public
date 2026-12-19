@@ -173,13 +173,18 @@ in ISLISP.
 
 ## Lists that do not end
 
-A list given to a function that walks it -- `length`, `reverse`,
-`append`, `member`, `assoc`, the mapping functions -- must end in
-`nil`.  One that ends in something else, `(a b . c)`, or never ends,
-its last cdr pointing back into it, is a `<domain-error>` in each.
-`islisp` notices a circular list by walking a second pointer at half
-the speed of the first, which the first meets again if the list
-comes round:
+A list given to a function that walks it -- `reverse`, `append`,
+`member`, `assoc`, the mapping functions -- must end in `nil`.  One
+that ends in something else, `(a b . c)`, or never ends, its last cdr
+pointing back into it, is a `<domain-error>` in each.  `islisp`
+notices a circular list by walking a second pointer at half the speed
+of the first, which the first meets again if the list comes round.
+
+The sequence functions of chapter 12 are the exception the text
+makes: the `length` of a dotted list is its conses, so `(length '(a b
+. c))` is 2 (§25), and `elt` and `subseq` reach the elements those
+conses hold.  A circular list has no length, and is a `<domain-error>`
+there too:
 
 ```{.islisp .run .unlike}
 (defun p (x) (format (standard-output) "~S~%" x))
@@ -189,21 +194,21 @@ comes round:
 (let ((x (list 1 2 3)))
   (setf (cdr (cdr (cdr x))) x)
   (p (list (listp x) (caught (length x)) (caught (reverse x)))))
-(p (list (caught (reverse '(a b . c))) (caught (length '(a . b)))))
+(p (list (caught (reverse '(a b . c))) (length '(a b . c))))
 ```
 
 ```{.output}
 (T <class domain-error> <class domain-error>)
-(<class domain-error> <class domain-error>)
+(<class domain-error> 2)
 ```
 
 Easy-ISLisp does not return from `length` of a circular list, and
 takes a dotted list in `reverse`, `append`, `member` and `mapcar`.
 Before this chapter was written `islisp` did not return either, and
-gave a `<program-error>` for a dotted list in all of these but
-`length` (ISSUES 17).  `apply`'s last argument, dotted, is still a
-`<program-error>`, as Easy-ISLisp's suite expects.  The printer has no
-such guard: printing a circular list does not end.
+gave a `<program-error>` for a dotted list in all of these (ISSUES
+17).  `apply`'s last argument, dotted, is still a `<program-error>`,
+the text's `improper-argument-list`.  The printer has no such guard:
+printing a circular list does not end.
 
 ## Running out
 

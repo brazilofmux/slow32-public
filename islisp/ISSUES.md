@@ -329,3 +329,28 @@ Easy-ISLisp hangs on a circular list too, takes dotted lists in
 `reverse`, `append`, `member` and `mapcar` (inventing a `nil` for the
 dotted end), compares strings in `member` by more than `eql`, and
 takes a `nil` in an association list.  `tests/cases/lists`.
+
+### 18. [RESOLVED 2026-12-18] Arrays, vectors, strings, sequences: the manual's chapter 12
+
+Probed for chapter 12 (§22 arrays, §23 vectors, §24 strings, §25 the
+sequence functions) beside Easy-ISLisp, and their worked examples run:
+each gives the text's answer.  No defect gave a correct program a
+wrong answer; one refused what the text allows.
+
+`(length '(a b . c))` was a `<domain-error>`; §25 says it is 2, the
+conses at the top level.  `length`, `elt`, `subseq` and `map-into`
+count a list's conses now (`list_conses` in `heap.c`), so they reach
+the elements a dotted list has; a circular list is still a
+`<domain-error>`.  The list functions of §21 still want a list that
+ends in `nil` (ISSUES 17).
+
+A start position equal to the string's length in `char-index` and
+`string-index` stays an index out of range: the text does not say,
+and Easy-ISLisp's suite checks for the error (`string.lsp`).
+
+`subseq` of a list walks it once now (it walked from the front for
+each element).  Easy-ISLisp prints an unfilled element as `<undef*>`,
+takes `1.0` as an index in `aref` and an array in `elt`, takes a
+non-character into a string through `map-into`, and stops with a
+segmentation fault on `(set-elt 1 (create-string 2) 0)`.
+`tests/cases/sequences`.

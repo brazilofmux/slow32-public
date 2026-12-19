@@ -28,7 +28,7 @@
 (try (length '(1 2 3 4 5 6 7)))
 ;; dotted lists
 (try (reverse '(a b . c)))
-(try (length '(a . b)))
+(try (length '(a b . c)))
 ;; the standard's examples
 (try (let ((x (list 'apple 'orange)))
        (list x (cdr x) (setf (cdr x) 'banana) x (cdr x))))

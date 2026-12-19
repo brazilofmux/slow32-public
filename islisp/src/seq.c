@@ -217,7 +217,9 @@ static val bi_array_dimensions(int argc, val *argv) {
 
 static int is_sequence(val v) { return IS_LIST(v) || IS_VEC(v) || IS_STR(v); }
 static long seq_length(val v) {
-    if (IS_LIST(v)) { long n = list_length(v); if (n < 0) err_domain(v, "<list>"); return n; }
+    /* a list's conses, as length counts them: elt, subseq and map-into
+     * reach the elements a dotted list has; a circular one has no end */
+    if (IS_LIST(v)) { long n = list_conses(v, NULL); if (n < 0) err_domain(v, "<list>"); return n; }
     if (IS_VEC(v)) return VEC(v)->n;
     return str_nchars(v);
 }
@@ -273,7 +275,15 @@ static val bi_subseq(int argc, val *argv) {
         val r = NIL;
         long sp = gc_sp;
         long slot = gc_push(NIL);
-        for (i = z2 - 1; i >= z1; i--) { r = mk_cons(list_nth(seq, i), r); gc_roots[slot] = r; }
+        val p = seq, tail = NIL;
+        long tslot = gc_push(NIL);
+        for (i = 0; i < z1; i++) p = CDR(p);
+        for (i = z1; i < z2; i++, p = CDR(p)) {
+            val c = mk_cons(CAR(p), NIL);
+            if (tail == NIL) { r = c; gc_roots[slot] = r; } else CDR(tail) = c;
+            tail = c;
+            gc_roots[tslot] = tail;
+        }
         gc_sp = sp;
         return r;
     }

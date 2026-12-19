@@ -294,7 +294,8 @@ static val bi_identity(int argc, val *argv) { (void)argc; return argv[0]; }
 static val bi_length(int argc, val *argv) {
     (void)argc;
     if (IS_LIST(argv[0])) {
-        long n = list_length(argv[0]);
+        /* a dotted list's length is its conses (§25): (a b . c) is 2 */
+        long n = list_conses(argv[0], NULL);
         if (n < 0) err_domain(argv[0], "<list>");
         return MKFIX(n);
     }

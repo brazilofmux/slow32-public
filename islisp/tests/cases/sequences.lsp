@@ -1,0 +1,38 @@
+;; §22-25: arrays, vectors, strings, the sequence functions.  A dotted
+;; list's length is its conses (§25).  ISSUES 18.
+(defun p (x) (format (standard-output) "~S~%" x))
+(defun kind (c)
+  (cond ((instancep c (class <domain-error>)) 'domain)
+        ((instancep c (class <program-error>)) 'program)
+        ((instancep c (class <storage-exhausted>)) 'storage-exhausted)
+        (t 'other)))
+(defmacro try (form)
+  `(p (block b
+        (with-handler (lambda (c) (return-from b (list 'error (kind c))))
+          ,form))))
+;; dotted lists as sequences
+(try (length '(a b . c)))
+(try (list (elt '(a b . c) 1) (subseq '(a b . c) 0 2)))
+(try (elt '(a b . c) 2))
+(try (map-into (list 0 0 0) #'+ '(1 2 . 3)))
+(try (let ((x (list 1 2))) (setf (cdr (cdr x)) x) (length x)))
+;; a search may not start at the end (Easy-ISLisp's suite)
+(try (char-index #\a "abcab" 5))
+(try (string-index "" "foo" 3))
+(try (string-index "" "λλ" 1))
+;; subseq of lists, one walk
+(try (list (subseq '(a b c d e f) 1 4) (subseq '(a b c) 3 3)))
+(try (length (subseq (create-list 20000 'x) 5000 20000)))
+;; the standard's examples
+(try (mapcar (lambda (x) (list (basic-array-p x) (basic-array*-p x)
+                                (general-array*-p x)))
+             '((a b c) "abc" #(a b c) #1a(a b c) #2a((a) (b) (c)))))
+(try (create-array '(2 3 4) 5))
+(try (list (array-dimensions (create-array '() 1))
+           (aref (create-array '() 19))
+           (array-dimensions #2a(() ()))))
+(try (let ((a (list 1 2 3 4)) (b (list 10 10 10 10)))
+       (list (map-into a #'+ a b) a b)))
+(try (list (string< "abcd" "abcde") (string> "b" "abc") (string< "a" "λ")))
+(try (aref (create-array '(3 3 3) 0) 0 1 3))
+(try (create-array '(100000 100000) 0))
