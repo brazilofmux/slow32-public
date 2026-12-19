@@ -21,7 +21,7 @@ KIT="${KIT:-$HOME/s32x}"
 EMU="${EMU:-$ROOT/tools/emulator/slow32-fast}"
 OPT="${OPT:--O1}"
 mkdir -p "$HERE/out"
-SRCS="$HERE/src/heap.c $HERE/src/symbol.c $HERE/src/reader.c $HERE/src/printer.c $HERE/src/number.c $HERE/src/eval.c $HERE/src/cond.c $HERE/src/class.c $HERE/src/stream.c $HERE/src/builtin.c $HERE/src/seq.c $HERE/src/main.c"
+SRCS="$HERE/src/heap.c $HERE/src/symbol.c $HERE/src/reader.c $HERE/src/printer.c $HERE/src/number.c $HERE/src/eval.c $HERE/src/cond.c $HERE/src/class.c $HERE/src/stream.c $HERE/src/builtin.c $HERE/src/seq.c $HERE/src/unicode.c $HERE/src/main.c"
 what="${1:-all}"
 
 build_host() {

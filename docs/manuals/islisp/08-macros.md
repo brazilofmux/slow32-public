@@ -176,8 +176,8 @@ list            -        -      -      -      -       l       =
 
 - a. The character's code: `(convert #\a <integer>)` is 97.
 - b. The symbol whose name is the one character, made as `|a|` is.
-- c. The character with that code, 0 to 255; past it a
-  `<domain-error>`.
+- c. The character with that code, a code point of Unicode's
+  (chapter 9); outside them a `<domain-error>`.
 - d. The float with the integer's value.
 - e. The integer in decimal, as `~D` writes it: `"-5"`.
 - f. The float as `~S` writes it: `"1.5"`, `"1.0e30"`.

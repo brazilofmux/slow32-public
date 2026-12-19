@@ -15,7 +15,7 @@ val cur_stdin, cur_stdout, cur_stderr;
 val mk_stream(int kind) {
     stream_t *s = (stream_t *)heap_alloc(T_STREAM, sizeof(stream_t));
     s->kind = kind; s->open = 1; s->fp = 0; s->str = NIL; s->pos = 0; s->cap = 0;
-    s->elem = 0; s->col = 0; s->peeked = -2; s->name = NIL;
+    s->elem = 0; s->col = 0; s->npend = 0; s->name = NIL;
     return (val)s;
 }
 
@@ -63,7 +63,7 @@ void stream_write(val stream, const char *buf, long n) {
     } else {
         fwrite(buf, 1, (size_t)n, s->fp);
     }
-    for (i = 0; i < n; i++) { if (buf[i] == '\n') s->col = 0; else s->col++; }
+    for (i = 0; i < n; i++) { if (buf[i] == '\n') s->col = 0; else if (((unsigned char)buf[i] & 0xC0) != 0x80) s->col++; }   /* characters, not bytes */
 }
 
 void stream_flush(val stream) {
@@ -93,7 +93,7 @@ int stream_getc(val stream) {
     stream_t *s;
     check_input(stream);
     s = STM(stream);
-    if (s->peeked != -2) { int c = s->peeked; s->peeked = -2; return c; }
+    if (s->npend > 0) return s->pend[--s->npend];
     if (s->kind == S_STR_IN) {
         if (s->pos >= STR(s->str)->len) return -1;
         return (unsigned char)STR(s->str)->data[s->pos++];
@@ -105,12 +105,45 @@ int stream_getc(val stream) {
     }
 }
 
-void stream_ungetc(val stream, int c) { STM(stream)->peeked = c; }
+void stream_ungetc(val stream, int c) {
+    stream_t *s = STM(stream);
+    if (s->npend < (int)sizeof s->pend) s->pend[s->npend++] = (unsigned char)c;
+}
 
 int stream_peekc(val stream) {
     int c = stream_getc(stream);
     if (c >= 0) stream_ungetc(stream, c);
     return c;
+}
+
+/* One character: the bytes of its UTF-8.  A byte that begins no
+ * well-formed character is the character with its code (Latin-1), and
+ * what follows it is read again. */
+int stream_getch(val stream) {
+    char b[4];
+    int c, k, n = 1, got;
+    c = stream_getc(stream);
+    if (c < 0x80) return c;
+    b[0] = (char)c;
+    k = utf8_lead(c);
+    while (n < k) {
+        int d = stream_getc(stream);
+        if (d < 0) break;
+        b[n++] = (char)d;
+        if ((d & 0xC0) != 0x80) break;
+    }
+    if (utf8_get(b, n, &got) == n && n == k) return got;
+    while (n > 1) stream_ungetc(stream, (unsigned char)b[--n]);
+    return (unsigned char)b[0];
+}
+
+void stream_ungetch(val stream, int c) {
+    char b[4];
+    int k;
+    if (c < 0) return;
+    if (c < 0x80) { stream_ungetc(stream, c); return; }
+    k = utf8_put(b, c);
+    while (k > 0) stream_ungetc(stream, (unsigned char)b[--k]);
 }
 
 /* ---------- format ---------- */
@@ -147,7 +180,7 @@ val format_to_stream(val stream, val fmtstr, int argc, val *argv) {
     for (i = 0; i < n; i++) {
         char c = f[i];
         long num = -1;
-        if (c != '~') { stream_putc(stream, c); continue; }
+        if (c != '~') { stream_write(stream, f + i, 1); continue; }   /* a byte of the UTF-8 */
         i++;
         if (i >= n) isl_error("<PROGRAM-ERROR>", sym_object, fmtstr, NULL);
         if (f[i] >= '0' && f[i] <= '9') {
@@ -317,7 +350,7 @@ static val bi_read_char(int argc, val *argv) {
     val eos_value = argc > 2 ? argv[2] : NIL;
     int c;
     check_char_input(s);
-    c = stream_getc(s);
+    c = stream_getch(s);
     if (c < 0) { if (eos_error) err_end_of_stream(s); return eos_value; }
     return MKCHR(c);
 }
@@ -327,7 +360,8 @@ static val bi_preview_char(int argc, val *argv) {
     val eos_value = argc > 2 ? argv[2] : NIL;
     int c;
     check_char_input(s);
-    c = stream_peekc(s);
+    c = stream_getch(s);
+    stream_ungetch(s, c);
     if (c < 0) { if (eos_error) err_end_of_stream(s); return eos_value; }
     return MKCHR(c);
 }
@@ -348,7 +382,7 @@ static val bi_read_line(int argc, val *argv) {
         buf[n++] = (char)c;
         c = stream_getc(s);
     }
-    r = mk_string(buf, n);
+    r = mk_string_utf8(buf, n);
     free(buf);
     return r;
 }
@@ -366,7 +400,7 @@ static val bi_read(int argc, val *argv) {
 static val bi_stream_ready_p(int argc, val *argv) {
     (void)argc;
     check_char_input(argv[0]);
-    if (STM(argv[0])->kind == S_STR_IN) return mk_bool(STM(argv[0])->peeked != -2 || STM(argv[0])->pos < STR(STM(argv[0])->str)->len);
+    if (STM(argv[0])->kind == S_STR_IN) return mk_bool(STM(argv[0])->npend > 0 || STM(argv[0])->pos < STR(STM(argv[0])->str)->len);
     return mk_bool(stream_peekc(argv[0]) >= 0);
 }
 static val bi_read_byte(int argc, val *argv) {
@@ -404,9 +438,10 @@ static val bi_file_position(int argc, val *argv) {
     (void)argc;
     if (!IS_OBJ(argv[0], T_STREAM)) err_domain(argv[0], "<stream>");
     s = STM(argv[0]);
-    if (s->kind == S_STR_IN || s->kind == S_STR_OUT) return MKFIX(s->pos);
+    if (s->kind == S_STR_IN) return MKFIX(s->pos - s->npend);
+    if (s->kind == S_STR_OUT) return MKFIX(s->pos);
     if (!s->fp) err_stream(argv[0]);
-    return int_from_long(ftell(s->fp) - (s->peeked != -2 ? 1 : 0));
+    return int_from_long(ftell(s->fp) - s->npend);
 }
 static val bi_set_file_position(int argc, val *argv) {
     stream_t *s;
@@ -414,7 +449,7 @@ static val bi_set_file_position(int argc, val *argv) {
     if (!IS_OBJ(argv[0], T_STREAM)) err_domain(argv[0], "<stream>");
     if (!IS_FIX(argv[1]) || FIXVAL(argv[1]) < 0) err_domain(argv[1], "<integer>");
     s = STM(argv[0]);
-    s->peeked = -2;
+    s->npend = 0;
     if (s->kind == S_STR_IN || s->kind == S_STR_OUT) { s->pos = FIXVAL(argv[1]); return argv[1]; }
     if (!s->fp) err_stream(argv[0]);
     fseek(s->fp, FIXVAL(argv[1]), SEEK_SET);

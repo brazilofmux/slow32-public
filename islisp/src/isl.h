@@ -34,7 +34,7 @@ typedef uintptr_t val;
 #define FIX_OK(n)    ((n) >= FIXNUM_MIN && (n) <= FIXNUM_MAX)
 
 #define IS_CHR(v)    (((v) & 3u) == 2u)
-#define MKCHR(c)     ((val)(((uintptr_t)(unsigned char)(c) << 2) | 2u))
+#define MKCHR(c)     ((val)(((uintptr_t)(unsigned)(c) << 2) | 2u))   /* a code point (unicode.c) */
 #define CHRVAL(v)    ((int)((v) >> 2))
 
 #define IS_PTR(v)    (((v) & 3u) == 0u && (v) != 0)
@@ -70,7 +70,14 @@ typedef struct {
     int constant;       /* defconstant'd */
     int interned;       /* in the symbol table: a gensym's is 0, and it prints #:name */
 } symbol_t;
-typedef struct { obj h; long len; char data[1]; } string_t;
+typedef struct {
+    obj h;
+    long len;           /* bytes of UTF-8 (unicode.c) */
+    long nch;           /* characters, -1 until counted */
+    long cc, cb;        /* a cursor: character cc starts at byte cb */
+    char *data;         /* inl, or malloc'd once a character changed length */
+    char inl[1];
+} string_t;
 typedef struct { obj h; double d; } flonum_t;
 typedef struct { obj h; int sign; int n; uint32_t limb[1]; } bignum_t;   /* magnitude, little-endian limbs */
 typedef struct { obj h; long n; val elt[1]; } vector_t;
@@ -113,7 +120,8 @@ typedef struct {
     long cap;
     int elem;           /* 0 character stream, else byte-stream element size in bits */
     int col;            /* output column, for ~& and ~T */
-    int peeked;         /* -2 none; else the pushed-back character */
+    unsigned char pend[8];  /* bytes pushed back, the next one last */
+    int npend;
     val name;           /* file name string, for messages */
 } stream_t;
 typedef struct { obj h; val vars; val funs; val tags; val parent; } env_t;   /* vars/funs/tags: alists of (sym . value); tags: block names and tagbody tags -> frame tag objects */
@@ -171,6 +179,23 @@ void  gc_pop_to(long sp);
 val   mk_cons(val a, val d);
 val   mk_string(const char *s, long len);
 val   mk_string_uninit(long len);
+/* unicode.c: characters are code points, strings UTF-8 */
+int   char_valid(long c);
+int   utf8_put(char *b, int c);
+int   utf8_lead(int b);
+int   utf8_get(const char *p, long n, int *c);
+val   mk_string_utf8(const char *s, long n);
+val   mk_string_fill(long n, int c);
+int   uni_upcase(int c);
+int   uni_downcase(int c);
+int   uni_graphic(int c);
+int   uni_fold(int c);
+long  str_nchars(val s);
+long  str_offset(val s, long i);
+int   str_ref(val s, long i);
+void  str_set(val s, long i, int c);
+val   str_sub(val s, long from, long to);
+long  str_char_at(val s, long b);
 val   mk_float(double d);
 val   mk_vector(long n, val fill);
 val   mk_env(val parent);
@@ -323,6 +348,8 @@ val   mk_string_input_stream(val str);
 int   stream_getc(val stream);       /* -1 at end */
 void  stream_ungetc(val stream, int c);
 int   stream_peekc(val stream);
+int   stream_getch(val stream);     /* a character, UTF-8 decoded */
+void  stream_ungetch(val stream, int c);
 val   format_to_stream(val stream, val fmtstr, int argc, val *argv);
 void  stream_flush(val stream);
 

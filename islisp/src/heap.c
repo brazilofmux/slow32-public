@@ -208,6 +208,8 @@ void gc_collect(void) {
             if (o->tag == T_STREAM) {
                 stream_t *s = (stream_t *)o;
                 if (s->open && s->fp && s->kind != S_STD_IN && s->kind != S_STD_OUT && s->kind != S_STD_ERR) fclose(s->fp);
+            } else if (o->tag == T_STRING && ((string_t *)o)->data != ((string_t *)o)->inl) {
+                free(((string_t *)o)->data);
             }
             free(o);
         }
@@ -248,6 +250,8 @@ val mk_cons(val a, val d) {
 val mk_string_uninit(long len) {
     string_t *s = (string_t *)heap_alloc(T_STRING, sizeof(string_t) + (size_t)len);
     s->len = len;
+    s->nch = -1;
+    s->data = s->inl;
     s->data[len] = 0;
     return (val)s;
 }

@@ -118,9 +118,13 @@ by the user:
    runtime's `dtoa`. SLOW-32 has hardware double arithmetic, and the
    transcendental functions go to libm names the DBT intercepts, as
    f77 does.
-5. **Characters are bytes.** §6 makes the character set beyond ASCII
-   implementation-defined. `unicode.lsp` is eisl's, not the
-   standard's, and is out of the gate.
+5. **Characters are Unicode's** (since 2026-12-18; bytes before).
+   §6 makes the character set beyond ASCII implementation-defined; a
+   character is a code point and a string UTF-8, indexed by character
+   (`src/unicode.c`, the case tables from libutf's data by way of
+   `runtime/utf/wctype_tables.h`).  The manual's chapter 9 says what
+   follows.  `unicode.lsp` is eisl's, not the standard's, and is out
+   of the gate.
 6. **Non-local exits are `setjmp`/`longjmp`** with a dynamic-extent
    chain of frames (block, catch, tagbody, unwind-protect, handler),
    unwound in order. This is the stage08 stress and is chosen partly
@@ -215,6 +219,6 @@ count.
 ## Out of scope, by ruling
 
 eisl's extensions (its libraries, `import`, threads, FFI, the editor,
-Unicode); a compiler (a later plan, modelled on eisl's); an interactive
+its Unicode functions); a compiler (a later plan, modelled on eisl's); an interactive
 debugger beyond "print the condition and the form, exit 1" for an
 unhandled error, which §9.1 leaves implementation-defined.

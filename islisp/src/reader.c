@@ -131,7 +131,24 @@ static long read_token_folding(rd_t *r, char **out, int *escaped) {
             if (c == '|') { inbar = 1; *escaped = 1; continue; }
             if (c == '\\') { c = rd_get(r); if (c < 0) parse_error("unterminated escape"); *escaped = 1; }
             else if (is_delim(c)) { rd_unget(r, c); break; }
-            else if (sym_upper_neutral) c = toupper(c);
+            else if (c >= 0x80) {
+                /* a character past ASCII: its bytes, folded as one */
+                char b[4];
+                int k = utf8_lead(c), m = 1, cp;
+                b[0] = (char)c;
+                while (m < k && (rd_peek(r) & 0xC0) == 0x80) b[m++] = (char)rd_get(r);
+                if (m != k || utf8_get(b, m, &cp) != m) {
+                    /* no character starts here: the byte is Latin-1's */
+                    while (m > 1) rd_unget(r, (unsigned char)b[--m]);
+                    cp = c;
+                }
+                m = utf8_put(b, uni_fold(cp));
+                if (n + m >= cap) { cap = cap * 2 + m; buf = realloc(buf, (size_t)cap); }
+                memcpy(buf + n, b, (size_t)m);
+                n += m;
+                continue;
+            }
+            else c = uni_fold(c);
         }
         if (n + 1 >= cap) { cap *= 2; buf = realloc(buf, (size_t)cap); }
         buf[n++] = (char)c;
@@ -273,7 +290,7 @@ static val read_string(rd_t *r) {
         }
         buf[n++] = (char)c;
     }
-    s = mk_string(buf, n);
+    s = mk_string_utf8(buf, n);
     free(buf);
     return s;
 }
@@ -292,7 +309,12 @@ static val read_character(rd_t *r) {
         rd_get(r);
     }
     name[n] = 0;
-    if (n == 1) return MKCHR((unsigned char)name[0]);
+    {
+        /* the character itself: one, of however many bytes */
+        int cp, k = utf8_get(name, n, &cp);
+        if (k == n) return MKCHR(cp);
+        if (n == 1) return MKCHR((unsigned char)name[0]);   /* a byte Latin-1's */
+    }
     if (strcasecmp(name, "space") == 0) return MKCHR(' ');
     if (strcasecmp(name, "newline") == 0) return MKCHR('\n');
     if (strcasecmp(name, "tab") == 0) return MKCHR('\t');

@@ -37,8 +37,7 @@ static val bi_create_string(int argc, val *argv) {
     int fill = ' ';
     val s;
     if (argc > 1) { need_char(argv[1]); fill = CHRVAL(argv[1]); }
-    s = mk_string_uninit(n);
-    memset(STR(s)->data, fill, (size_t)n);
+    s = mk_string_fill(n, fill);
     return s;
 }
 
@@ -78,16 +77,18 @@ static long start_pos(int argc, val *argv, int idx, long len) {
 static val bi_char_index(int argc, val *argv) {
     long i, st;
     need_char(argv[0]); need_string(argv[1]);
-    st = start_pos(argc, argv, 2, STR(argv[1])->len);
-    for (i = st; i < STR(argv[1])->len; i++) if ((unsigned char)STR(argv[1])->data[i] == CHRVAL(argv[0])) return MKFIX(i);
+    st = start_pos(argc, argv, 2, str_nchars(argv[1]));
+    for (i = st; i < str_nchars(argv[1]); i++) if (str_ref(argv[1], i) == CHRVAL(argv[0])) return MKFIX(i);
     return NIL;
 }
 static val bi_string_index(int argc, val *argv) {
     long i, st, n, m;
     need_string(argv[0]); need_string(argv[1]);
-    st = start_pos(argc, argv, 2, STR(argv[1])->len);
+    st = start_pos(argc, argv, 2, str_nchars(argv[1]));
+    /* by bytes from character st's: UTF-8 matches only at a character */
     n = STR(argv[1])->len; m = STR(argv[0])->len;
-    for (i = st; i + m <= n; i++) if (memcmp(STR(argv[1])->data + i, STR(argv[0])->data, (size_t)m) == 0) return MKFIX(i);
+    for (i = str_offset(argv[1], st); i + m <= n; i++)
+        if (memcmp(STR(argv[1])->data + i, STR(argv[0])->data, (size_t)m) == 0) return MKFIX(str_char_at(argv[1], i));
     return NIL;
 }
 static val bi_string_append(int argc, val *argv) {
@@ -159,7 +160,7 @@ static long array_offset(val a, int n, val *idx) {
     if (n != 1) isl_error("<PROGRAM-ERROR>", sym_object, a, NULL);
     if (!IS_INT(idx[0]) || int_sign(idx[0]) < 0) err_domain(idx[0], "<integer>");
     {
-        long len = IS_VEC(a) ? VEC(a)->n : STR(a)->len;
+        long len = IS_VEC(a) ? VEC(a)->n : str_nchars(a);
         if (!IS_FIX(idx[0]) || FIXVAL(idx[0]) >= len) err_index_out_of_range(a, idx[0]);
     }
     return FIXVAL(idx[0]);
@@ -168,14 +169,14 @@ static long array_offset(val a, int n, val *idx) {
 static val array_get(val a, long off) {
     if (IS_ARR(a)) return VEC(ARR(a)->data)->elt[off];
     if (IS_VEC(a)) return VEC(a)->elt[off];
-    return MKCHR((unsigned char)STR(a)->data[off]);
+    return MKCHR(str_ref(a, off));
 }
 static void array_set(val a, long off, val v) {
     need_mutable(a);
     if (IS_ARR(a)) { VEC(ARR(a)->data)->elt[off] = v; return; }
     if (IS_VEC(a)) { VEC(a)->elt[off] = v; return; }
     need_char(v);
-    STR(a)->data[off] = (char)CHRVAL(v);
+    str_set(a, off, CHRVAL(v));
 }
 
 static val bi_aref(int argc, val *argv) {
@@ -200,7 +201,7 @@ static val bi_array_dimensions(int argc, val *argv) {
     (void)argc;
     if (!is_basic_array(argv[0])) err_domain(argv[0], "<basic-array>");
     if (IS_VEC(argv[0])) return list1(MKFIX(VEC(argv[0])->n));
-    if (IS_STR(argv[0])) return list1(MKFIX(STR(argv[0])->len));
+    if (IS_STR(argv[0])) return list1(MKFIX(str_nchars(argv[0])));
     {
         val r = NIL;
         long i;
@@ -218,19 +219,19 @@ static int is_sequence(val v) { return IS_LIST(v) || IS_VEC(v) || IS_STR(v); }
 static long seq_length(val v) {
     if (IS_LIST(v)) { long n = list_length(v); if (n < 0) err_domain(v, "<list>"); return n; }
     if (IS_VEC(v)) return VEC(v)->n;
-    return STR(v)->len;
+    return str_nchars(v);
 }
 static val seq_ref(val v, long i) {
     if (IS_LIST(v)) return list_nth(v, i);
     if (IS_VEC(v)) return VEC(v)->elt[i];
-    return MKCHR((unsigned char)STR(v)->data[i]);
+    return MKCHR(str_ref(v, i));
 }
 static void seq_set(val v, long i, val x) {
     need_mutable(v);
     if (IS_LIST(v)) { while (i-- > 0) v = CDR(v); CAR(v) = x; return; }
     if (IS_VEC(v)) { VEC(v)->elt[i] = x; return; }
     need_char(x);
-    STR(v)->data[i] = (char)CHRVAL(x);
+    str_set(v, i, CHRVAL(x));
 }
 static long seq_index(val seq, val z) {
     long n = seq_length(seq);
@@ -262,7 +263,7 @@ static val bi_subseq(int argc, val *argv) {
     z1 = FIXVAL(argv[1]); z2 = FIXVAL(argv[2]);
     if (z1 > n) err_index_out_of_range(seq, argv[1]);
     if (z2 < z1 || z2 > n) err_index_out_of_range(seq, argv[2]);
-    if (IS_STR(seq)) return mk_string(STR(seq)->data + z1, z2 - z1);
+    if (IS_STR(seq)) return str_sub(seq, z1, z2);
     if (IS_VEC(seq)) {
         val v = mk_vector(z2 - z1, NIL);
         for (i = z1; i < z2; i++) VEC(v)->elt[i - z1] = VEC(seq)->elt[i];

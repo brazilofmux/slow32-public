@@ -296,7 +296,7 @@ static val bi_length(int argc, val *argv) {
         return MKFIX(n);
     }
     if (IS_VEC(argv[0])) return MKFIX(VEC(argv[0])->n);
-    if (IS_STR(argv[0])) return MKFIX(STR(argv[0])->len);
+    if (IS_STR(argv[0])) return MKFIX(str_nchars(argv[0]));
     err_domain(argv[0], "<basic-vector>");
     return NIL;
 }
@@ -525,7 +525,7 @@ static val str_to_list(val s) {
     long i;
     long sp = gc_sp;
     long slot = gc_push(NIL);
-    for (i = STR(s)->len - 1; i >= 0; i--) { r = mk_cons(MKCHR((unsigned char)STR(s)->data[i]), r); gc_roots[slot] = r; }
+    for (i = str_nchars(s) - 1; i >= 0; i--) { r = mk_cons(MKCHR(str_ref(s, i)), r); gc_roots[slot] = r; }
     gc_sp = sp;
     return r;
 }
@@ -539,12 +539,12 @@ val sf_convert(val o, val clsname, val env) {
     if (IS_CHR(o)) {
         if (strcmp(c, "<CHARACTER>") == 0) return o;
         if (strcmp(c, "<INTEGER>") == 0) return MKFIX(CHRVAL(o));
-        if (strcmp(c, "<SYMBOL>") == 0) { char b[2]; b[0] = (char)CHRVAL(o); b[1] = 0; return intern(b, 1); }
+        if (strcmp(c, "<SYMBOL>") == 0) { char b[5]; int k = utf8_put(b, CHRVAL(o)); b[k] = 0; return intern(b, k); }
         /* character -> string is "-" in the table: (create-string 1 obj) instead */
     } else if (IS_INT(o)) {
         if (strcmp(c, "<INTEGER>") == 0) return o;
         if (strcmp(c, "<CHARACTER>") == 0) {
-            if (!IS_FIX(o) || FIXVAL(o) < 0 || FIXVAL(o) > 255) err_domain(o, "<integer>");
+            if (!IS_FIX(o) || !char_valid(FIXVAL(o))) err_domain(o, "<integer>");   /* a code point */
             return MKCHR((int)FIXVAL(o));
         }
         if (strcmp(c, "<FLOAT>") == 0) return mk_float(num_to_double(o));
@@ -567,8 +567,12 @@ val sf_convert(val o, val clsname, val env) {
         if (strcmp(c, "<SYMBOL>") == 0) return intern(STR(o)->data, STR(o)->len);
         if (strcmp(c, "<GENERAL-VECTOR>") == 0) {
             long i;
-            val v = mk_vector(STR(o)->len, NIL);
-            for (i = 0; i < STR(o)->len; i++) VEC(v)->elt[i] = MKCHR((unsigned char)STR(o)->data[i]);
+            val v;
+            long sp = gc_sp;
+            gc_push(o);
+            v = mk_vector(str_nchars(o), NIL);
+            for (i = 0; i < str_nchars(o); i++) VEC(v)->elt[i] = MKCHR(str_ref(o, i));
+            gc_sp = sp;
             return v;
         }
         if (strcmp(c, "<LIST>") == 0) return str_to_list(o);

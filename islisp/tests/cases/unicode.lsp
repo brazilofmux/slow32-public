@@ -1,0 +1,23 @@
+;; characters are code points, strings count characters (chapter 9)
+(defun p (x) (format (standard-output) "~S~%" x))
+(defmacro err (form)
+  `(block b (with-handler (lambda (c) (return-from b (class-of c))) ,form)))
+(p (list (length "aλb") (elt "aλb" 1) (char-index #\b "aλb")
+         (string-index "μ" "λλμλμ" 3) (subseq "𝄞λa" 1 3)))
+(p (list (convert #\λ <integer>) (convert 955 <character>)
+         (err (convert 55296 <character>)) (err (convert 1114112 <character>))))
+;; a character that changes the string's length in bytes
+(let ((s (create-string 4 #\a)))
+  (setf (aref s 0) #\λ) (setf (aref s 3) #\€) (setf (aref s 1) #\𝄞)
+  (setf (aref s 0) #\b)
+  (p (list s (length s) (elt s 3) (char-index #\€ s))))
+(p (let ((s (create-string 3 #\x))) (map-into s (lambda (c) #\λ) "abc") s))
+;; symbols fold to upper case past ASCII too; bars keep the case
+(p (list 'λ (eq 'λ 'Λ) '|λ| (convert "λ" <symbol>) 'größe))
+;; streams read whole characters
+(let ((s (create-string-input-stream "λμ (a λ)")))
+  (p (list (preview-char s) (read-char s) (read-char s) (read s))))
+(let ((o (create-string-output-stream)))
+  (format o "λ~5Tx|~C" #\μ)
+  (p (get-output-stream-string o)))
+(p (list (char< #\z #\λ) (string< "z" "λ") (string= "λ" (create-string 1 #\λ))))

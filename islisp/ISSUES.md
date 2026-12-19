@@ -232,3 +232,31 @@ correct program a wrong answer, the first.
 `tests/cases/macros`.  `islisp` expands a macro form each time it is
 evaluated, not once while the program is prepared as the text has it;
 the manual says what that allows.
+
+### 15. [RESOLVED 2026-12-18] Symbols and characters: the manual's chapter 9
+
+Probed for chapter 9 (§18 symbols, names, properties, gensym; §20
+characters) beside Easy-ISLisp, and §18-20's worked examples run: each
+gives the text's answer.  One defect could give a correct program a
+wrong answer.
+
+- Characters were bytes, and a string's characters its bytes: `(length
+  "aλb")` was 4 and `(elt "aλb" 1)` half a λ.  §6 leaves the characters
+  past ASCII to the implementation, but a string that holds one must
+  count it once.  On the user's word (2026-12-18) the characters are
+  Unicode's now: a character is a code point, 0 to #x10FFFF less the
+  surrogates; a string holds UTF-8, its length and indexes counting
+  characters, and a character set into it may change its length in
+  bytes (`src/unicode.c`; the string keeps a cursor, so a loop over a
+  string past ASCII walks it once).  Streams read and write UTF-8, a
+  byte that begins no character read as Latin-1's; `~T` counts
+  characters.  The reader folds letters past ASCII to upper case,
+  Unicode's simple mapping, from the tables libutf's data gives the C
+  runtime (`runtime/utf/wctype_tables.h`) -- the same on the host,
+  under clang and under stage08 -- and the printer bars a name with a
+  letter the reader would fold.
+
+Easy-ISLisp reads `|foo|` as `FOO`, counts the name of §18.1.1's
+example as twelve characters (the text says five), takes property
+names that are not symbols, and reads neither `#\λ` nor `'λ`.
+`tests/cases/unicode`.

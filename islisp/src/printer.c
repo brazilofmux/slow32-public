@@ -15,8 +15,10 @@
 #include <ctype.h>
 #include <math.h>
 
+/* A character: its UTF-8 */
 void stream_putc(val stream, int c) {
-    stream_write(stream, (const char[]){ (char)c }, 1);
+    char b[4];
+    stream_write(stream, b, utf8_put(b, c));
 }
 
 void stream_puts(val stream, const char *s) {
@@ -74,9 +76,17 @@ void float_to_text(double d, char *buf) {
 static int symbol_needs_bars(const char *s, long n) {
     long i;
     if (n == 0) return 1;
-    for (i = 0; i < n; i++) {
-        unsigned char c = (unsigned char)s[i];
-        if (isalpha(c)) { if (sym_upper_neutral ? islower(c) : isupper(c)) return 1; continue; }
+    for (i = 0; i < n; ) {
+        int c, k = utf8_get(s + i, n - i, &c);
+        if (k == 0) return 1;
+        i += k;
+        if (c >= 0x80) {
+            /* past ASCII: a letter the reader would fold, or a
+             * character that does not show, needs them */
+            if (uni_fold(c) != c || !uni_graphic(c)) return 1;
+            continue;
+        }
+        if (isalpha(c)) { if (uni_fold(c) != c) return 1; continue; }
         if (isdigit(c)) continue;
         if (strchr("+-<>/*=?_!$%[]^{}~.:&@", c)) continue;
         return 1;
@@ -103,7 +113,7 @@ static void print_symbol(val stream, val s, int escape) {
         long i;
         for (i = 0; i < name->len; i++) {
             if (name->data[i] == '|' || name->data[i] == '\\') stream_putc(stream, '\\');
-            stream_putc(stream, name->data[i]);
+            stream_write(stream, name->data + i, 1);
         }
     }
     stream_putc(stream, '|');
@@ -149,7 +159,7 @@ static void print_rec(val stream, val v, int escape, int depth) {
             for (i = 0; i < STR(v)->len; i++) {
                 char c = STR(v)->data[i];
                 if (c == '"' || c == '\\') stream_putc(stream, '\\');
-                stream_putc(stream, c);
+                stream_write(stream, &c, 1);
             }
         }
         stream_putc(stream, '"');
