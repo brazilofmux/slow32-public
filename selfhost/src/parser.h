@@ -5379,6 +5379,24 @@ static void ps_ginit_store_int_at(int gidx, int rel_off, int v, int sz) {
     }
 }
 
+static int ps_str_units(int sp_idx);
+static int ps_str_unit(int sp_idx, int i);
+static void ps_braced_string_open(int char_array);
+static void ps_braced_string_close(void);
+
+/* A string literal as an array's initializer, from its start: count
+ * elements of esize bytes, its code units and zeros past them. */
+static void ps_ginit_store_string(int gidx, int sp_idx, int count, int esize) {
+    int n;
+    int i;
+    n = ps_str_units(sp_idx);
+    i = 0;
+    while (i < count) {
+        ps_ginit_store_int_at(gidx, i * esize, i < n ? ps_str_unit(sp_idx, i) : 0, esize);
+        i = i + 1;
+    }
+}
+
 /* A bit-field's value into a static initializer: its storage unit's
  * bytes read, the field's bits replaced, written back (little-endian,
  * as bf_alloc numbers the bits). */
@@ -5902,11 +5920,53 @@ static void ps_init_check(int c, int ty) {
     ps_lex_rewind();
 }
 
-/* A string longer than the character array it initializes, its
- * terminating null aside (6.7.9p14 allows dropping only that): clang
- * warns, and so does this. */
-static void ps_init_string_fits(int sp_idx, int count) {
-    if (lex_str_width[sp_idx] == 1 && count >= 0 && lex_str_len[sp_idx] > count)
+/* What a string literal may initialize: an array of char, short or int
+ * (char16_t, char32_t and wchar_t are typedefs of the last two), whose
+ * elements are as wide as the literal's code units (6.7.9p14-15). */
+static int ps_is_string_elem(int ty) {
+    int b;
+    if ((ty & TY_PTR_MASK) != 0) return 0;
+    b = ty & TY_BASE_MASK;
+    return b == TY_CHAR || b == TY_SHORT || b == TY_INT;
+}
+
+/* A string literal's code units, its terminating null aside.  The pool
+ * holds a wide literal's units little-endian, lex_str_width bytes each,
+ * and lex_str_len counts its bytes less one. */
+static int ps_str_units(int sp_idx) {
+    return (lex_str_len[sp_idx] + 1) / lex_str_width[sp_idx] - 1;
+}
+
+/* Code unit i of a string literal. */
+static int ps_str_unit(int sp_idx, int i) {
+    char *sp;
+    int w;
+    int v;
+    w = lex_str_width[sp_idx];
+    sp = lex_strpool + lex_str_off[sp_idx] + i * w;
+    v = 0;
+    while (w > 0) {
+        w = w - 1;
+        v = (v << 8) | (sp[w] & 255);
+    }
+    return v;
+}
+
+/* A string literal initializing an array of elem_ty, count elements
+ * (-1: from the literal).  Its units must be the elements' width, as
+ * clang requires; one longer than the array, its terminating null aside
+ * (6.7.9p14 allows dropping only that), clang warns of, and so does
+ * this. */
+static void ps_init_string_check(int sp_idx, int elem_ty, int count) {
+    if (ty_size(elem_ty) != lex_str_width[sp_idx]) {
+        if (lex_str_width[sp_idx] == 1)
+            p_error("initializing a wide character array with a non-wide string literal");
+        else if (ty_size(elem_ty) == 1)
+            p_error("initializing a char array with a wide string literal");
+        else
+            p_error("initializing a wide character array with a string literal of another width");
+    }
+    if (count >= 0 && ps_str_units(sp_idx) > count)
         sema_convert_diag(nd_num(0), "str-too-long", "initializer-string for char array is too long");
 }
 
@@ -6007,16 +6067,16 @@ static int parse_global_init_array_at(int elem_ty, int count, int gidx, int base
 
     elem_sz = ty_size(elem_ty);
     ec = ps_init_elem_cty(ps_init_take());
-    if ((elem_ty & TY_BASE_MASK) == TY_CHAR && lex_tok == TK_STRING) {
+    if (ps_is_string_elem(elem_ty)) ps_braced_string_open(1);   /* { "ab" } */
+    if (ps_is_string_elem(elem_ty) && lex_tok == TK_STRING) {
         sp_idx = parse_string_literal();
-        slen = lex_str_len[sp_idx];
-        ps_init_string_fits(sp_idx, count);
+        ps_braced_string_close();
+        ps_init_string_check(sp_idx, elem_ty, count);
+        slen = ps_str_units(sp_idx);
         if (count < 0) count = slen + 1;
-        sp = lex_strpool + lex_str_off[sp_idx];
         i = 0;
         while (i < count) {
-            if (i < slen) ps_ginit_store_byte_at(gidx, base_rel + i, sp[i] & 255);
-            else ps_ginit_store_byte_at(gidx, base_rel + i, 0);
+            ps_ginit_store_int_at(gidx, base_rel + i * elem_sz, i < slen ? ps_str_unit(sp_idx, i) : 0, elem_sz);
             i = i + 1;
         }
         return count;
@@ -6413,10 +6473,6 @@ store:
 }
 
 /* Is ty a character type, the element of an array a string may initialize? */
-static int ps_is_char_ty(int ty) {
-    return (ty & TY_BASE_MASK) == TY_CHAR && (ty & TY_PTR_MASK) == 0;
-}
-
 /* A character array's initializer may be its string literal in braces,
  * { "hi" } (6.7.9p14); it was taken for a list of one element, and
  * char a[] = { "hi" } was one byte.  Before a string-literal test, for
@@ -8154,15 +8210,16 @@ static int parse_local_init_array_at(int elem_ty, int count, int rel_off) {
 
     elem_sz = ty_size(elem_ty);
     ec = ps_init_elem_cty(ps_init_take());
-    if ((elem_ty & TY_BASE_MASK) == TY_CHAR && lex_tok == TK_STRING) {
+    if (ps_is_string_elem(elem_ty)) ps_braced_string_open(1);   /* { "ab" } */
+    if (ps_is_string_elem(elem_ty) && lex_tok == TK_STRING) {
         sp_idx = parse_string_literal();
-        slen = lex_str_len[sp_idx];
-        ps_init_string_fits(sp_idx, count);
+        ps_braced_string_close();
+        ps_init_string_check(sp_idx, elem_ty, count);
+        slen = ps_str_units(sp_idx);
         if (count < 0) count = slen + 1;
-        sp = lex_strpool + lex_str_off[sp_idx];
         i = 0;
         while (i < slen && i < count) {
-            local_init_emit_assign(rel_off + i, elem_ty, nd_num(sp[i] & 255));
+            local_init_emit_assign(rel_off + i * elem_sz, elem_ty, nd_num(ps_str_unit(sp_idx, i)));
             i = i + 1;
         }
         return count;
@@ -8422,10 +8479,10 @@ static Node *ps_cl_string(char *nm, int ty, int count) {
     int ci;
     sp_idx = parse_string_literal();
     ps_braced_string_close();
-    slen = lex_str_len[sp_idx];
+    ps_init_string_check(sp_idx, ty, count);
+    slen = ps_str_units(sp_idx);
     if (count < 0) count = slen + 1;
     off = add_local_array(nm, ty, count);
-    sp = lex_strpool + lex_str_off[sp_idx];
     head = NULL;
     tail = NULL;
     ci = 0;
@@ -8433,7 +8490,7 @@ static Node *ps_cl_string(char *nm, int ty, int count) {
         n = nd_var(nm, off, ty + TY_PTR);
         ps_bind_var(n, ps_nlocals - 1);
         a = nd_unary(TK_STAR, nd_binop(TK_PLUS, n, nd_num(ci)));
-        a = nd_expr_stmt(nd_assign(a, nd_num(ci < slen ? (sp[ci] & 255) : 0)));
+        a = nd_expr_stmt(nd_assign(a, nd_num(ci < slen ? ps_str_unit(sp_idx, ci) : 0)));
         if (head == NULL) head = a;
         else tail->next = a;
         tail = a;
@@ -8554,7 +8611,7 @@ static Node *parse_compound_literal_expr(int ty, int arr_count) {
     sv_tail = ps_li_tail;
 
     ps_make_compound_literal_name(nm);
-    if (arr_count != 0) ps_braced_string_open(ps_is_char_ty(ty));
+    if (arr_count != 0) ps_braced_string_open(ps_is_string_elem(ty));
     if (arr_count != 0 && ps_str_braced) {
         expr = ps_cl_string(nm, ty, arr_count);
     } else if (arr_count != 0) {
@@ -8707,16 +8764,15 @@ static Node *ps_local_declarator_body(char *nm, int ty) {
         head = NULL;
         if (lex_tok == TK_ASSIGN) {
             next();
-            ps_braced_string_open(lcols2 == 0 && ps_is_char_ty(ty));
+            ps_braced_string_open(lcols2 == 0 && ps_is_string_elem(ty));
             if (lex_tok == TK_STRING) {
                 /* String array init: char s[N] = "str" or char s[] = "str" */
                 sp_idx = parse_string_literal();
                 ps_braced_string_close();
-                slen = lex_str_len[sp_idx];
-                ps_init_string_fits(sp_idx, count);
+                ps_init_string_check(sp_idx, ty, count);
+                slen = ps_str_units(sp_idx);
                 if (count < 0) count = slen + 1;
                 off = add_local_array(nm, ty, count);
-                sp = lex_strpool + lex_str_off[sp_idx];
                 tail = NULL;
                 ci = 0;
                 while (ci < slen && ci < count) {
@@ -8724,7 +8780,7 @@ static Node *ps_local_declarator_body(char *nm, int ty) {
                     ps_bind_var(n, ps_nlocals - 1);
                     a = nd_binop(TK_PLUS, n, nd_num(ci));
                     a = nd_unary(TK_STAR, a);
-                    a = nd_assign(a, nd_num(sp[ci] & 255));
+                    a = nd_assign(a, nd_num(ps_str_unit(sp_idx, ci)));
                     a = nd_expr_stmt(a);
                     if (head == NULL) { head = a; tail = a; }
                     else { tail->next = a; tail = a; }
@@ -8742,83 +8798,39 @@ static Node *ps_local_declarator_body(char *nm, int ty) {
                     else { tail->next = a; tail = a; }
                 }
             } else if (lex_tok == TK_LBRACE && lcols2 > 0) {
-                /* Local 2D char array with string rows:
-                 * char name[23][8] = { "e2m1", ... } (d_main).  Each
-                 * row gets its string's bytes, zero-padded to cols;
-                 * a string of exactly cols chars drops its NUL (C
-                 * semantics — doom's "spida1d1" needs this). */
+                /* Rows: T a[N][M] = { {..}, {..} } (regal's
+                 * valuation.c: double augmented[3][4] with runtime
+                 * values), or a character array's rows as strings,
+                 * char name[23][8] = { "e2m1", ... } (d_main; a string
+                 * of exactly M chars drops its NUL, as doom's
+                 * "spida1d1" needs).  Each row is an M-element array
+                 * initializer at its own byte offset; the same
+                 * parse-then-patch shape as the 1D brace path below,
+                 * zero-filled first.  A row may elide its braces
+                 * (bounded by M). */
                 next();
-                if ((ty & TY_BASE_MASK) != TY_CHAR || (ty & TY_PTR_MASK) != 0 ||
-                    lex_tok != TK_STRING) {
-                    /* Numeric rows: T a[N][M] = { {..}, {..} } (regal's
-                     * valuation.c: double augmented[3][4] with runtime
-                     * values).  Each row is an M-element array
-                     * initializer at its own byte offset; the same
-                     * parse-then-patch shape as the 1D brace path
-                     * below, zero-filled first.  A row may elide its
-                     * braces (bounded by M). */
-                    local_init_begin(nm, 0, ty + TY_PTR, 1);
-                    cv = ps_local_init_rows_in(ty, count, ps_sub(lcols2, lsub), 0);   /* rows seen */
-                    if (count < 0) count = cv * lcols2;
-                    head = ps_li_head;
-                    tail = ps_li_tail;
-                    off = add_local_array(nm, ty, count);
-                    ps_lcols[ps_nlocals - 1] = lcols2;
-                ps_lsub[ps_nlocals - 1] = lsub;
-                    local_init_patch_offsets(head, nm, off);
-                    local_init_begin(nm, off, ty + TY_PTR, 1);
-                    local_init_zero_at(ty + TY_PTR, count, 0);
-                    zhead = ps_li_head;
-                    ztail = ps_li_tail;
-                    if (zhead != NULL) {
-                        if (ztail == NULL) {
-                            ztail = zhead;
-                            while (ztail->next != NULL) ztail = ztail->next;
-                        }
-                        ztail->next = head;
-                        head = zhead;
-                        if (tail == NULL) tail = ztail;
-                    }
-                    return head;
-                }
-                if (count < 0) {
-                    p_error("array size required for char[][M] string rows");
-                    return nd_num(0);
-                }
+                local_init_begin(nm, 0, ty + TY_PTR, 1);
+                cv = ps_local_init_rows_in(ty, count, ps_sub(lcols2, lsub), 0);   /* rows seen */
+                if (count < 0) count = cv * lcols2;
+                head = ps_li_head;
+                tail = ps_li_tail;
                 off = add_local_array(nm, ty, count);
                 ps_lcols[ps_nlocals - 1] = lcols2;
                 ps_lsub[ps_nlocals - 1] = lsub;
-                head = NULL;
-                tail = NULL;
-                ci = 0;
-                while (lex_tok != TK_RBRACE && lex_tok != TK_EOF) {
-                    if (ci > 0) {
-                        expect(TK_COMMA);
-                        if (lex_tok == TK_RBRACE) break;
+                local_init_patch_offsets(head, nm, off);
+                local_init_begin(nm, off, ty + TY_PTR, 1);
+                local_init_zero_at(ty + TY_PTR, count, 0);
+                zhead = ps_li_head;
+                ztail = ps_li_tail;
+                if (zhead != NULL) {
+                    if (ztail == NULL) {
+                        ztail = zhead;
+                        while (ztail->next != NULL) ztail = ztail->next;
                     }
-                    if (lex_tok != TK_STRING) {
-                        p_error("expected string row in 2D char array init");
-                        return nd_num(0);
-                    }
-                    sp_idx = parse_string_literal();
-                    sp = lex_strpool + lex_str_off[sp_idx];
-                    slen = lex_str_len[sp_idx];
-                    cv = 0;
-                    while (cv < lcols2) {
-                        n = nd_var(nm, off, ty + TY_PTR);
-                        ps_bind_var(n, ps_nlocals - 1);
-                        a = nd_binop(TK_PLUS, n, nd_num(ci * lcols2 + cv));
-                        a = nd_unary(TK_STAR, a);
-                        a = nd_assign(a, nd_num((cv < slen) ? (sp[cv] & 255) : 0));
-                        a = nd_expr_stmt(a);
-                        if (head == NULL) { head = a; tail = a; }
-                        else { tail->next = a; tail = a; }
-                        cv = cv + 1;
-                    }
-                    ci = ci + 1;
+                    ztail->next = head;
+                    head = zhead;
+                    if (tail == NULL) tail = ztail;
                 }
-                if (lex_tok == TK_COMMA) next();
-                expect(TK_RBRACE);
                 return head;
             } else if (lex_tok == TK_LBRACE) {
                 local_init_begin(nm, 0, ty + TY_PTR, 1);
@@ -9871,11 +9883,12 @@ static_array_decl:
             if (count < 0) {
                 if (lex_tok == TK_ASSIGN) {
                     next();
-                    ps_braced_string_open(lcols2 == 0 && ps_is_char_ty(ty));
+                    ps_braced_string_open(lcols2 == 0 && ps_is_string_elem(ty));
                     if (lex_tok == TK_STRING) {
                         sp_idx = parse_string_literal();
                         ps_braced_string_close();
-                        count = lex_str_len[sp_idx] + 1;
+                        ps_init_string_check(sp_idx, ty, -1);
+                        count = ps_str_units(sp_idx) + 1;
                     } else if (lex_tok == TK_LBRACE) {
                         neg = 1;
                     } else {
@@ -9889,11 +9902,11 @@ static_array_decl:
             }
             if (sp_idx < 0 && lex_tok == TK_ASSIGN) {
                 next();
-                ps_braced_string_open(lcols2 == 0 && ps_is_char_ty(ty));
+                ps_braced_string_open(lcols2 == 0 && ps_is_string_elem(ty));
                 if (lex_tok == TK_STRING) {
                     sp_idx = parse_string_literal();
                     ps_braced_string_close();
-                    ps_init_string_fits(sp_idx, count);
+                    ps_init_string_check(sp_idx, ty, count);
                 } else if (lex_tok == TK_LBRACE) {
                     neg = 1;
                 } else {
@@ -9907,18 +9920,8 @@ static_array_decl:
             ps_glocal[sl_gi] = 1;
             ps_set_gcols(sl_gi, lcols2);
             if (sp_idx >= 0) {
-                sp = lex_strpool + lex_str_off[sp_idx];
-                slen = lex_str_len[sp_idx];
                 ps_ginit_begin(sl_gi);
-                ci = 0;
-                while (ci < slen && ci < count) {
-                    ps_ginit_emit_byte(sp[ci] & 255);
-                    ci = ci + 1;
-                }
-                while (ci < count) {
-                    ps_ginit_emit_byte(0);
-                    ci = ci + 1;
-                }
+                ps_ginit_store_string(sl_gi, sp_idx, count, ty_size(ty));
                 ps_ginit_finish(sl_gi);
             } else if (neg) {
                 ps_ginit_begin(sl_gi);
@@ -11126,33 +11129,23 @@ array_after_brackets:
             ps_ginit_finish(idx);
         } else if (lex_tok == TK_ASSIGN) {
             next();
-            ps_braced_string_open(ps_is_char_ty(xty));
+            ps_braced_string_open(ps_is_string_elem(xty));
             if (lex_tok == TK_STRING) {
                 /* String array init: char s[N] = "str" or char s[] = "str"
                  * (with adjacent-string concatenation via parse_string_literal). */
                 sp_idx = parse_string_literal();
                 ps_braced_string_close();
-                slen = lex_str_len[sp_idx];
-                ps_init_string_fits(sp_idx, count);
-                if (count < 0) count = slen + 1;
+                ps_init_string_check(sp_idx, xty, count);
+                if (count < 0) count = ps_str_units(sp_idx) + 1;
                 require_complete_type(xty, "incomplete element type");
                 idx = add_defined_global(nm, xty + TY_PTR, ty_size(xty) * count);
                 if (is_static) ps_glocal[idx] = 1; /* file-scope static: TU-local */
                 ps_ginit_begin(idx);
                 /* parse_string_literal already consumed the literal, so emit
-                 * its bytes directly rather than calling the aggregate
+                 * its units directly rather than calling the aggregate
                  * initializer parser (which would try to re-parse a string
                  * that's no longer at the lexer cursor). */
-                sp = lex_strpool + lex_str_off[sp_idx];
-                i = 0;
-                while (i < slen && i < count) {
-                    ps_ginit_emit_byte(sp[i] & 255);
-                    i = i + 1;
-                }
-                while (i < count) {
-                    ps_ginit_emit_byte(0);
-                    i = i + 1;
-                }
+                ps_ginit_store_string(idx, sp_idx, count, ty_size(xty));
                 ps_ginit_finish(idx);
             } else if (lex_tok == TK_LBRACE) {
                 idx = add_defined_global(nm, xty + TY_PTR, 0);

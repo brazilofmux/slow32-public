@@ -4449,3 +4449,45 @@ the stage walk stopped at the assembly of gen1_cc.  The header now
 declares each once.  stage07 is frozen and left as it is; this joins
 its dialect limits (no repeated tentative definition in what it
 compiles), and s32-as now says so at once if one slips in.
+
+### 127. [RESOLVED 2026-12-19] Wide string literals initialized arrays a byte an element; cc's command line
+
+Found writing the C manual's first chapter.
+
+**Wide strings in arrays: wrong code, silently.**  An array initialized
+by a wide string literal, `wchar_t w[] = L"ab"` (or `u""`, `U""`), took
+the literal's byte count less one for its element count -- six char16_t
+for `u"ab"`, twelve wchar_t for `L"ab"` -- so sizeof was wrong, and a
+local one was filled a byte an element: `L"ab"` gave 'a', 0, 0.  A
+global's contents came out right by the little-endian accident, in an
+array too big; a static local's did not.  The parser's array-from-string
+paths (globals, static and automatic locals, members of either,
+compound literals, rows) all read the literal's bytes; they now take
+its code units (ps_str_units, ps_str_unit), and refuse a literal whose
+width is not the elements' as clang does.  On the way, two refusals of
+valid C: a brace-elided array of char * in a structure, `struct { char
+*p[2]; int n; } s = { "a", "bc", 7 }`, whose strings the char-array
+path took (it tested the base type, not the pointer); and an unsized
+local array of char rows, `char m[][4] = { "ab", "c" }` ("array size
+required"), whose special path is gone -- char rows take the general
+rows path, which now handles strings, braced or not.  The braced form,
+`{ L"ab" }`, is taken in members too.  `__FILE__`'s literal had no width
+recorded, which nothing had read before.  `__STDC_UTF_16__` and
+`__STDC_UTF_32__` (6.10.8.2), which <uchar.h> promised, are defined.
+
+**The command line.**  `-DNAME` defined NAME as nothing (C compilers
+make it 1), and `-DNAME=VALUE` with digits stored them as a decimal int:
+`-DX=010` was 10, `-DX=3000000000` wrapped.  The value is now the text
+as written.  `-D NAME`, with a space, is taken, as `-I dir` is; the
+33rd `-D` was dropped without a word, and now there is no table to
+fill.  An option cc did not know was taken for the input file's name
+(`cc -O2 x.c x.s`: "cannot open input: -O2"; run-local-symbols.sh tried
+`-O1` first for that reason), and a third file name was ignored: both
+refused now.  The optimizer's twenty lines of counters on every
+compile are written only when S12CC_STATS is set -- they were why
+s32kcc threw cc's stderr away, warnings and all; it shows them now.
+
+tests/test_wide_init.c (every position, the old compiler refuses it at
+line 14) and tests/test_cmdline_defs.c.  stage08 191/191 with the fixed
+point, C11 probes 0 worse, SQLite by stage08 byte-identical, xbc by
+stage08 PASS, cfuzz 2,000 x 2 ok, local symbols 38/38.

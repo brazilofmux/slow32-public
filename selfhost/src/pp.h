@@ -2112,34 +2112,12 @@ static void pp_define(void) {
 /* Command-line -DNAME[=value].  A bare name defines an empty text
  * body (expands to nothing, exists for #ifdef); a numeric value
  * defines an int; anything else a text body. */
+/* An object-like macro whose replacement is val, as written (-Dname=val,
+ * and the predefined __DATE__ and the like): the text, so that 010 is
+ * octal and 3000000000 is not cut to an int, as in a #define. */
 static void pp_add_cmdline_def(char *name, char *val) {
-    int i;
-    int neg;
-    int v;
-    int c;
-
-    if (val == 0 || val[0] == 0) {
-        pp_add(name, 0);
-        pp_dbody[pp_find(name)] = strdup("");
-        return;
-    }
-    i = 0;
-    neg = 0;
-    if (val[0] == 45) { neg = 1; i = 1; }
-    v = 0;
-    c = val[i];
-    while (c >= 48 && c <= 57) {
-        v = v * 10 + (c - 48);
-        i = i + 1;
-        c = val[i];
-    }
-    if (c == 0 && i > neg) {
-        if (neg) v = 0 - v;
-        pp_add(name, v);
-        return;
-    }
     pp_add(name, 0);
-    pp_dbody[pp_find(name)] = strdup(val);
+    pp_dbody[pp_find(name)] = strdup(val == 0 ? "" : val);
 }
 
 static void pp_undef(void) {
@@ -2265,6 +2243,10 @@ static void pp_install_predefs(void) {
      * below (6.10.8.3). */
     pp_add("__STDC_HOSTED__", 1);
     pp_add_cmdline_def("__STDC_VERSION__", "201112L");
+    /* 6.10.8.2: u"" is UTF-16 and U"" UTF-32, which <uchar.h>'s
+     * conversions take and give */
+    pp_add("__STDC_UTF_16__", 1);
+    pp_add("__STDC_UTF_32__", 1);
     pp_install_date_time();
     /* complex types and variable length arrays are optional in C11:
      * both are SLOW-32's only -- the cross targets' back ends do not move
@@ -2310,6 +2292,8 @@ static void pp_emit_string_token(char *s) {
     lex_str_room(lex_str_count + 1);
     lex_str_off[lex_str_count] = pool_start;
     lex_str_len[lex_str_count] = i;     /* (the name's own length: lex_str holds 255 of it) */
+    lex_str_width[lex_str_count] = 1;   /* a plain string literal */
+    lex_str_pfx[lex_str_count] = 0;
     lex_val = lex_str_count;
     lex_str_count = lex_str_count + 1;
     lex_tok = TK_STRING;

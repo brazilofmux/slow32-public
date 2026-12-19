@@ -79,7 +79,7 @@ echo "=== stage08 cc, s32-as, s32-ld"
 if [ -x "$DBT" ] && [ -f "$S8/s32-ld.s32x" ]; then
     S8L="$S8/lib"
     for u in a b; do
-        "$DBT" "$S8/cc.s32x" -O1 "$W/$u.c" "$W/s$u.s" > /dev/null 2>&1 || "$DBT" "$S8/cc.s32x" "$W/$u.c" "$W/s$u.s" > /dev/null 2>&1
+        "$DBT" "$S8/cc.s32x" "$W/$u.c" "$W/s$u.s" > /dev/null 2>&1 || check "cc $u" 1
         "$DBT" "$S8/s32-as.s32x" "$W/s$u.s" "$W/s$u.s32o" > /dev/null 2>&1 || check "s32-as $u" 1
     done
     # stage08 may inline a static away; a table it must keep

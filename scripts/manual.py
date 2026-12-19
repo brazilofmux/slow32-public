@@ -26,7 +26,17 @@ what it must do is in its other classes and attributes:
                             interpreter; the ```{.output}``` block after
                             it is what it must write (a ```{.input}```
                             block between them is its standard input)
-    ```{.c .run}            the same, compiled by clang for SLOW-32
+    ```{.c .run}            the same, compiled by clang for SLOW-32; in
+                            a manual whose manual.yaml says `compiler:
+                            stage08`, compiled as s32kcc compiles it --
+                            stage08's cc.s32x, s32-as.s32x and
+                            s32-ld.s32x on the DBT, with the kit's
+                            libm.s32a and libc.s32a -- and opts="-DX"
+                            are cc's options, which may name further
+                            .c {.file} blocks to link with it.  With
+                            --oracle clang builds it too, and its
+                            program must write the same, but for one
+                            marked .unlike, where the text says why
     ```{.cobol .run}        the same, compiled by s32-cobc and linked by
                             cobol/compile.sh; opts="-free -std=2002"
                             are its options, which may name a .c or
@@ -141,7 +151,7 @@ commit in the title block), NAME.html by the host's pandoc, and
 NAME.pdf by pandoc and xelatex in a container (podman, the image
 localhost/pandoc, --network=none; no TeX on the host).
 """
-import os, re, shutil, subprocess, sys, tempfile
+import atexit, os, re, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANUALS = os.path.join(ROOT, 'docs', 'manuals')
@@ -167,6 +177,8 @@ ISLISP_LIB = os.path.join(ROOT, 'islisp', 'lib')
 ORACLE_SH = os.path.join(ROOT, 'islisp', 'tests', 'oracle.sh')
 FORTH_KERNEL = os.path.join(ROOT, 'forth', 'kernel.s32x')
 FORTH_PRELUDE = os.path.join(ROOT, 'forth', 'prelude.fth')
+S08 = os.path.join(ROOT, 'selfhost', 'stage08')
+S32_AR = os.path.join(ROOT, 'tools', 'utilities', 's32-ar')
 GFORTH = shutil.which('gforth') or '/opt/homebrew/bin/gforth'
 LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran', 'pascal', 'basic', 'xbase', 'islisp', 'forth')
 CLANG = os.environ.get('CLANG', os.path.expanduser('~/llvm-project/build/bin/clang'))
@@ -307,15 +319,68 @@ def forthc(d, cls, src, exe):
                 [os.path.basename(src), exe], cwd=d)
 
 
+_s08_libs = []
+
+
+def stage08_libs():
+    """The kit's libm.s32a and libc.s32a, made once a run from stage08's
+    lib/ as the kit makes them (kit-archives.sh): their directory."""
+    if not _s08_libs:
+        out = tempfile.mkdtemp(prefix='manual-s08-')
+        atexit.register(shutil.rmtree, out, True)
+        r = tool(['bash', os.path.join(S08, 'kit-archives.sh'), os.path.join(S08, 'lib'), out, S32_AR])
+        if r.returncode:
+            sys.exit('kit-archives.sh: ' + r.stdout + r.stderr)
+        _s08_libs.append(out)
+    return _s08_libs[0]
+
+
+def stage08(d, src, attrs, exe=None):
+    """C by stage08 cc as s32kcc compiles it, the tools on the DBT: the
+    example to d/ex.s, or with exe linked there with the {.file} sources
+    opts names.  (return code, cc's messages, or the tool's that failed)."""
+    dbt = ENGINES['slow32-dbt']
+    opts = attrs.get('opts', '').split()
+    srcs = [src] + ([os.path.join(d, o) for o in opts if o.endswith('.c')] if exe else [])
+    flags = [o for o in opts if not o.endswith('.c')]
+    msgs, objs = '', []
+    for i, c in enumerate(srcs):
+        base = os.path.join(d, 'ex' if i == 0 else f'ex{i}')
+        r = tool([dbt, os.path.join(S08, 'cc.s32x'), '-I', os.path.join(S08, 'include')] + flags +
+                 [c, base + '.s'], cwd=d)
+        msgs += r.stdout + r.stderr
+        if r.returncode or not exe:
+            return r.returncode, msgs
+        r = tool([dbt, os.path.join(S08, 's32-as.s32x'), base + '.s', base + '.s32o'], cwd=d)
+        if r.returncode:
+            return r.returncode, 's32-as: ' + r.stdout + r.stderr
+        objs.append(base + '.s32o')
+    libs = stage08_libs()
+    r = tool([dbt, os.path.join(S08, 's32-ld.s32x'), '-o', exe, '--mmio', '64K', os.path.join(S08, 'lib', 'crt0.s32o')] +
+             objs + [os.path.join(libs, 'libm.s32a'), os.path.join(libs, 'libc.s32a')], cwd=d)
+    if r.returncode or not os.path.exists(exe):
+        return r.returncode or 1, 's32-ld: ' + r.stdout + r.stderr
+    return 0, msgs
+
+
+def clang_exe(d, src, attrs, exe):
+    """The same C by clang, its options and {.file} sources as opts names them."""
+    opts = attrs.get('opts', '').split()
+    return tool([CLANG, '--target=slow32-unknown-none', '-O2'] + opts + [src, '-o', exe],
+                cwd=d, env=dict(os.environ, SLOW32_HOME=ROOT))
+
+
 def xbc(d, src, exe):
     """xbc/compile-prg.sh, its work in d."""
     return tool(['bash', XBC_SH, os.path.basename(src), exe], cwd=d,
                 env=dict(os.environ, XBC_WORK=os.path.join(d, 'xbc-work')))
 
 
-def translate(d, lang, cls, attrs, body):
+def translate(d, lang, cls, attrs, body, cc='clang'):
     """Compile (or assemble) only: (return code, the messages)."""
     src = source(d, lang, cls, body)
+    if lang == 'c' and cc == 'stage08':
+        return stage08(d, src, attrs)
     if lang == 'forth' and 'forthc' in cls:
         r = forthc(d, cls, src, os.path.join(d, 'ex.s32x'))
         return r.returncode, r.stdout + r.stderr
@@ -343,9 +408,12 @@ def translate(d, lang, cls, attrs, body):
     return r.returncode, r.stdout + r.stderr
 
 
-def build_exe(d, lang, cls, attrs, body):
+def build_exe(d, lang, cls, attrs, body, cc='clang'):
     """The example as d/ex.s32x: (ok, the messages)."""
     exe = os.path.join(d, 'ex.s32x')
+    if lang == 'c' and cc == 'stage08':
+        rc, msg = stage08(d, source(d, lang, cls, body), attrs, exe)
+        return rc == 0, msg
     if lang == 'basic':
         src = source(d, lang, cls, body)
         r = basic(d, src, exe, 'compile-bc.sh')
@@ -531,6 +599,7 @@ def forth_oracle(text, line, body, inp, out):
 
 def check(name, engines, only=(), oracle=False):
     meta, chapters = config(name)
+    cc = meta.get('compiler', 'clang')
     if only:   # chapters named (14-reports.md, or 14-reports)
         chapters = [c for c in chapters if c in only or c[:-3] in only]
     n = bad = 0
@@ -553,7 +622,7 @@ def check(name, engines, only=(), oracle=False):
                     else:
                         open(os.path.join(d, fn), 'w', encoding='utf-8').write(body2)
                 if kinds[0] in ('assemble', 'compile', 'refuse', 'warn'):
-                    rc, msg = translate(d, lang, cls, attrs, body)
+                    rc, msg = translate(d, lang, cls, attrs, body, cc)
                 if kinds[0] in ('assemble', 'compile'):
                     if rc or msg.strip():
                         why = f'expected it to {kinds[0]} without a message: rc {rc}: ' \
@@ -570,7 +639,7 @@ def check(name, engines, only=(), oracle=False):
                     if out is None:
                         why = 'a .run example with no {.output} block after it'
                     else:
-                        ok, msg = build_exe(d, lang, cls, attrs, body)
+                        ok, msg = build_exe(d, lang, cls, attrs, body, cc)
                         if not ok:
                             why = f'does not build: {msg.strip()[:300]}'
                         elif lang == 'xbase':
@@ -589,11 +658,23 @@ def check(name, engines, only=(), oracle=False):
                             why = judge(os.path.join(d, 'ex.s32x'), attrs, inp, out, engines, lang)
                             if not why and lang == 'basic':
                                 why = basic_others(d, cls, attrs, inp, out)
+                            if not why and lang == 'c' and cc == 'stage08' and oracle and 'unlike' not in cls:
+                                why = c_oracle(d, attrs, inp, out)
             if why:
                 bad += 1
                 print(f'FAIL {where}: {why}')
     print(f'manual {name}: {n} examples, {bad} failures')
     return bad == 0
+
+
+def c_oracle(d, attrs, inp, out):
+    """The example built by clang, which must do what stage08's build did."""
+    exe = os.path.join(d, 'ex-clang.s32x')
+    r = clang_exe(d, os.path.join(d, 'ex.c'), attrs, exe)
+    if r.returncode:
+        return 'clang does not build it (mark it .unlike, and say why): ' + (r.stdout + r.stderr).strip()[:300]
+    why = judge(exe, attrs, inp, out, False, 'c')
+    return 'built by clang (mark it .unlike, and say why): ' + why if why else None
 
 
 def basic_others(d, cls, attrs, inp, out):

@@ -1,0 +1,55 @@
+# The SLOW-32 C reference: C11 as stage08 cc compiles it -- the
+# self-hosted compiler of selfhost/stage08, and the kit it ships in (its
+# libc, s32-as, s32-ld and s32-ar).  Its title block and its chapters,
+# in order (scripts/manual.py reads this; `python3 -I scripts/manual.py
+# build c` makes the book).
+#
+# The authority is C11 (ISO/IEC 9899:2011, read from WG14's N1570; cite
+# it by clause), then clang for SLOW-32 where the text leaves a choice:
+# stage08 makes clang's choices, so that the two compilers' objects link
+# and their programs print the same.  Diagnostics are graded as clang's
+# defaults grade them.  The chapters, in the standard's order:
+#   01-introduction.md   the language, stage08 cc, the kit, clang beside
+#                        it, what SLOW-32 changes, how it is tested
+#   02-using.md          s32kcc and the tools: options, messages,
+#                        separate compilation, linking with clang's
+#                        objects, running, main's arguments, exit status
+#   03-lexical.md        characters, comments, identifiers, keywords,
+#                        constants, string literals (5.1-5.2, 6.4)
+#   04-preprocessor.md   directives, macros, #include, #if, predefined
+#                        names, _Pragma (6.10)
+#   05-types.md          the types, their sizes and representations,
+#                        conversions (6.2, 6.3)
+#   06-expressions.md    operators, constant expressions, _Generic (6.5,
+#                        6.6)
+#   07-declarations.md   storage classes, qualifiers, structures, unions,
+#                        bit-fields, enumerations, alignment, arrays and
+#                        VLAs, initializers, _Static_assert (6.7)
+#   08-statements.md     statements and blocks (6.8)
+#   09-functions.md      functions, linkage, main, inline, _Noreturn,
+#                        variable arguments (6.9, 7.16)
+#   10-library.md        the headers, errno, assert, the hosted
+#                        environment (7.1-7.2, 7.5, 7.19-7.20)
+#   11-io.md             <stdio.h> (7.21)
+#   12-strings.md        <string.h>, <ctype.h> (7.24, 7.4)
+#   13-stdlib.md         <stdlib.h>, <inttypes.h> (7.22, 7.8)
+#   14-math.md           <math.h>, <float.h>, <fenv.h>, <complex.h>,
+#                        <tgmath.h> (7.12, 5.2.4.2.2, 7.6, 7.3, 7.25)
+#   15-wide.md           <locale.h>, <wchar.h>, <wctype.h>, <uchar.h>
+#                        (7.11, 7.29, 7.30, 7.28)
+#   16-time.md           <time.h>, <signal.h>, <setjmp.h> (7.27, 7.14,
+#                        7.13)
+#   17-posix.md          what the kit has past C: <unistd.h>, <fcntl.h>,
+#                        <dirent.h>, <sys/stat.h>, <termios.h>, ...
+#   18-machine.md        the machine under C: the calling convention,
+#                        objects, memory, the host interface
+#   A-limits.md          the limits (5.2.4.1), measured
+#   B-defined.md         what the standard leaves to the implementation
+#                        (J.3), and what this one does
+title: "SLOW-32 C Language Reference"
+subtitle: "C11 with stage08 cc"
+status: "Draft"
+compiler: stage08
+chapters:
+  - 00-preface.md
+  - 01-introduction.md

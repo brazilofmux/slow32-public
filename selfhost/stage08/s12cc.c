@@ -3,7 +3,7 @@
  * Phase 1 narrow spike: int arithmetic, if/while, function calls.
  * Ragel lexer → recursive-descent parser → AST → tree-walk codegen.
  *
- * Usage: s12cc input.c output.s
+ * Usage: s12cc [-I dir] [-D name[=value]] input.c output.s
  *
  * Compiled by stage03 s32-cc.
  */
@@ -155,157 +155,10 @@ static void print_iconst_nonimm_top_ops(int topn) {
     }
 }
 
-static char *s12_cmd_defs[32];
-static int s12_ncmd_defs;
 
-int main(int argc, char **argv) {
-    int fd;
-    int n;
-    int i;
-    int j;
-    int last_slash;
-    int argi;
-    char *infile;
-    char *outfile;
-    char *src;
-    Node *prog;
-
-    /* Parse arguments: [-I dir] input.c output.s */
-    s12_ncmd_defs = 0;
-    pp_nidirs = 0;
-    infile = 0;
-    outfile = 0;
-    argi = 1;
-    while (argi < argc) {
-        if (argv[argi][0] == 45 && argv[argi][1] == 73) {  /* "-I" */
-            if (argv[argi][2] != 0) {
-                /* -Idir (no space) */
-                pp_add_idir(argv[argi] + 2);
-            } else if (argi + 1 < argc) {
-                /* -I dir (with space) */
-                argi = argi + 1;
-                pp_add_idir(argv[argi]);
-            }
-        } else if (argv[argi][0] == 45 && argv[argi][1] == 68) {  /* "-D" */
-            /* -DNAME[=value] — recorded now, applied after pp init
-             * (pp_ndefs is reset below, which would wipe them). */
-            if (s12_ncmd_defs < 32) {
-                s12_cmd_defs[s12_ncmd_defs] = argv[argi] + 2;
-                s12_ncmd_defs = s12_ncmd_defs + 1;
-            }
-        } else if (argv[argi][0] == 45 && argv[argi][1] == 102 && argv[argi][2] == 111 &&
-                   argv[argi][3] == 112 && argv[argi][4] == 116 && argv[argi][5] == 61) {
-            /* -fopt=MASK: which optimizer passes run (hir_opt.h) */
-            ho_mask = 0;
-            {
-                int k;
-                k = 6;
-                while (argv[argi][k] >= 48 && argv[argi][k] <= 57) {
-                    ho_mask = ho_mask * 10 + (argv[argi][k] - 48);
-                    k = k + 1;
-                }
-            }
-        } else if (argv[argi][0] == 45 && argv[argi][1] == 100 && argv[argi][2] == 104 &&
-                   argv[argi][3] == 105 && argv[argi][4] == 114 && argv[argi][5] == 61) {
-            hd_fn = argv[argi] + 6;     /* -dhir=NAME */
-        } else if (strcmp(argv[argi], "-mlong-calls") == 0) {
-            cg_long_calls = 1;
-        } else if (argv[argi][0] == 45 && argv[argi][1] == 100 && argv[argi][2] == 0) {
-            /* "-d" — dump regalloc intervals to stderr (Issue #31 diagnostic) */
-            s12cc_dump_intervals = 1;
-        } else if (infile == 0) {
-            infile = argv[argi];
-        } else if (outfile == 0) {
-            outfile = argv[argi];
-        }
-        argi = argi + 1;
-    }
-
-    /* Fallback selfhost headers used by stage08 tests and bootstrap code. */
-    pp_add_idir("selfhost/stage08/include");
-    pp_add_idir("include");
-
-    if (infile == 0 || outfile == 0) {
-        fdputs("Usage: s12cc [-I dir] input.c output.s\n", 2);
-        return 1;
-    }
-
-    /* Extract source directory for #include resolution */
-    pp_set_sdir(infile);
-
-    /* Init preprocessor state */
-    pp_ndefs = 0;
-    pp_hash_reset();
-    pp_skip = 0;
-    pp_dep = 0;
-    ps_ntypedefs = 0;
-    pp_set_source_file(infile);
-
-    /* Apply command-line -D defines now that the table is live. */
-    {
-        int di2;
-        char *dq;
-        int deq;
-        di2 = 0;
-        while (di2 < s12_ncmd_defs) {
-            dq = s12_cmd_defs[di2];
-            deq = 0;
-            while (dq[deq] != 0 && dq[deq] != 61) deq = deq + 1;
-            if (dq[deq] == 61) {
-                dq[deq] = 0;
-                pp_add_cmdline_def(dq, dq + deq + 1);
-            } else {
-                pp_add_cmdline_def(dq, 0);
-            }
-            di2 = di2 + 1;
-        }
-    }
-
-    /* Read source file */
-    fd = open(infile, 0);
-    if (fd < 0) {
-        fdputs("s12cc: cannot open input: ", 2);
-        fdputs(infile, 2);
-        fdputc(10, 2);
-        return 1;
-    }
-    src = pp_slurp(fd, &n);
-    close(fd);
-
-    /* Lex + Parse */
-    lex_init(src, n);
-    /* lex_init copied it into lex_src: this copy goes back to the
-     * heap, where SQLite's parse had come within a megabyte of the end. */
-    free(src);
-    prog = parse_program();
-
-    /* Semantic analysis (type propagation) */
-    sema(prog);
-
-    /* Optimize AST */
-    optimize(prog);
-    sema_check_folds(prog);   /* S12CC_CTY_CHECK=1 only */
-
-    /* Codegen (cg_lbl not reset — parser may have allocated goto labels) */
-    cg_olen = 0;
-    /* The output is opened before code generation: the emitter flushes
-     * its buffer to it whenever the buffer fills. */
-    fd = open(outfile, 26);  /* O_WRONLY | O_CREAT | O_TRUNC */
-    if (fd < 0) {
-        fdputs("s12cc: cannot open output: ", 2);
-        fdputs(outfile, 2);
-        fdputc(10, 2);
-        return 1;
-    }
-    cg_fd = fd;
-    cg_outpath = outfile;
-    gen_program(prog);
-
-    /* Write what remains */
-    cg_flush();
-    close(fd);
-
-    /* Print optimization stats to stderr */
+/* The optimizer's counters on stderr, for S12CC_STATS: what each pass
+ * did over the whole translation unit. */
+static void print_stats(void) {
     fdputs("hir_opt: ", 2);
     fdputuint(2, ho_stat_elim);
     fdputs(" HIR instructions eliminated, cse=", 2);
@@ -469,6 +322,179 @@ int main(int argc, char **argv) {
     print_iconst_nonimm_top_ops(8);
     print_burg_top_ops(8);
     print_burg_top_patterns(8);
+}
+
+int main(int argc, char **argv) {
+    int fd;
+    int n;
+    int i;
+    int j;
+    int last_slash;
+    int argi;
+    char *infile;
+    char *outfile;
+    char *src;
+    Node *prog;
+
+    /* Parse arguments: [-I dir] input.c output.s */
+    pp_nidirs = 0;
+    infile = 0;
+    outfile = 0;
+    argi = 1;
+    while (argi < argc) {
+        if (argv[argi][0] == 45 && argv[argi][1] == 73) {  /* "-I" */
+            if (argv[argi][2] != 0) {
+                /* -Idir (no space) */
+                pp_add_idir(argv[argi] + 2);
+            } else if (argi + 1 < argc) {
+                /* -I dir (with space) */
+                argi = argi + 1;
+                pp_add_idir(argv[argi]);
+            }
+        } else if (argv[argi][0] == 45 && argv[argi][1] == 68) {  /* "-D" */
+            /* -Dname[=value] or -D name[=value]: applied after pp
+             * init, below (pp_ndefs is reset there, which would wipe it) */
+            if (argv[argi][2] == 0) {
+                if (argi + 1 >= argc) {
+                    fdputs("s12cc: -D names nothing\n", 2);
+                    return 1;
+                }
+                argi = argi + 1;
+            }
+        } else if (argv[argi][0] == 45 && argv[argi][1] == 102 && argv[argi][2] == 111 &&
+                   argv[argi][3] == 112 && argv[argi][4] == 116 && argv[argi][5] == 61) {
+            /* -fopt=MASK: which optimizer passes run (hir_opt.h) */
+            ho_mask = 0;
+            {
+                int k;
+                k = 6;
+                while (argv[argi][k] >= 48 && argv[argi][k] <= 57) {
+                    ho_mask = ho_mask * 10 + (argv[argi][k] - 48);
+                    k = k + 1;
+                }
+            }
+        } else if (argv[argi][0] == 45 && argv[argi][1] == 100 && argv[argi][2] == 104 &&
+                   argv[argi][3] == 105 && argv[argi][4] == 114 && argv[argi][5] == 61) {
+            hd_fn = argv[argi] + 6;     /* -dhir=NAME */
+        } else if (strcmp(argv[argi], "-mlong-calls") == 0) {
+            cg_long_calls = 1;
+        } else if (argv[argi][0] == 45 && argv[argi][1] == 100 && argv[argi][2] == 0) {
+            /* "-d" — dump regalloc intervals to stderr (Issue #31 diagnostic) */
+            s12cc_dump_intervals = 1;
+        } else if (argv[argi][0] == 45 && argv[argi][1] != 0) {
+            fdputs("s12cc: unknown option ", 2);
+            fdputs(argv[argi], 2);
+            fdputc(10, 2);
+            return 1;
+        } else if (infile == 0) {
+            infile = argv[argi];
+        } else if (outfile == 0) {
+            outfile = argv[argi];
+        } else {
+            fdputs("s12cc: a third file name: ", 2);
+            fdputs(argv[argi], 2);
+            fdputc(10, 2);
+            return 1;
+        }
+        argi = argi + 1;
+    }
+
+    /* Fallback selfhost headers used by stage08 tests and bootstrap code. */
+    pp_add_idir("selfhost/stage08/include");
+    pp_add_idir("include");
+
+    if (infile == 0 || outfile == 0) {
+        fdputs("Usage: s12cc [-I dir] [-D name[=value]] input.c output.s\n", 2);
+        return 1;
+    }
+
+    /* Extract source directory for #include resolution */
+    pp_set_sdir(infile);
+
+    /* Init preprocessor state */
+    pp_ndefs = 0;
+    pp_hash_reset();
+    pp_skip = 0;
+    pp_dep = 0;
+    ps_ntypedefs = 0;
+    pp_set_source_file(infile);
+
+    /* Apply command-line -D defines now that the table is live. */
+    {
+        int di2;
+        char *dq;
+        int deq;
+        di2 = 1;
+        while (di2 < argc) {
+            if (argv[di2][0] != 45 || argv[di2][1] != 68) {
+                if (argv[di2][0] == 45 && argv[di2][1] == 73 && argv[di2][2] == 0)
+                    di2 = di2 + 1;   /* -I dir: the dir is not an option */
+                di2 = di2 + 1;
+                continue;
+            }
+            dq = argv[di2] + 2;
+            if (dq[0] == 0) {        /* -D name */
+                di2 = di2 + 1;
+                dq = argv[di2];
+            }
+            deq = 0;
+            while (dq[deq] != 0 && dq[deq] != 61) deq = deq + 1;
+            if (dq[deq] == 61) {
+                dq[deq] = 0;
+                pp_add_cmdline_def(dq, dq + deq + 1);
+            } else {
+                pp_add_cmdline_def(dq, "1");   /* -Dname: as #define name 1 */
+            }
+            di2 = di2 + 1;
+        }
+    }
+
+    /* Read source file */
+    fd = open(infile, 0);
+    if (fd < 0) {
+        fdputs("s12cc: cannot open input: ", 2);
+        fdputs(infile, 2);
+        fdputc(10, 2);
+        return 1;
+    }
+    src = pp_slurp(fd, &n);
+    close(fd);
+
+    /* Lex + Parse */
+    lex_init(src, n);
+    /* lex_init copied it into lex_src: this copy goes back to the
+     * heap, where SQLite's parse had come within a megabyte of the end. */
+    free(src);
+    prog = parse_program();
+
+    /* Semantic analysis (type propagation) */
+    sema(prog);
+
+    /* Optimize AST */
+    optimize(prog);
+    sema_check_folds(prog);   /* S12CC_CTY_CHECK=1 only */
+
+    /* Codegen (cg_lbl not reset — parser may have allocated goto labels) */
+    cg_olen = 0;
+    /* The output is opened before code generation: the emitter flushes
+     * its buffer to it whenever the buffer fills. */
+    fd = open(outfile, 26);  /* O_WRONLY | O_CREAT | O_TRUNC */
+    if (fd < 0) {
+        fdputs("s12cc: cannot open output: ", 2);
+        fdputs(outfile, 2);
+        fdputc(10, 2);
+        return 1;
+    }
+    cg_fd = fd;
+    cg_outpath = outfile;
+    gen_program(prog);
+
+    /* Write what remains */
+    cg_flush();
+    close(fd);
+
+    /* The optimizer's counters, when S12CC_STATS asks for them */
+    if (getenv("S12CC_STATS")) print_stats();
 
     return 0;
 }
