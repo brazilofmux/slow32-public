@@ -239,6 +239,13 @@ Decisions and what is still open:
   those, as gforth does.  And an error report under another `BASE`
   wrote its code and line number in that base; it is now decimal, and
   `BASE` is left as it was.
+- Chapter 10: the interpreter, `'` and `POSTPONE` wrote an undefined
+  or compile-only name themselves, and only when no `CATCH` was active;
+  `.THROW` said nothing for -13 and -14.  So an undefined word caught
+  and thrown again, or a program's own -13 THROW, was reported with no
+  word at all.  The name is now kept (`(THROW-NAME)`) and `.THROW`
+  writes it; -1, -2, -13 and -14 have their meanings in `THROW-TEXT`,
+  and a bare -2 THROW no longer repeats an earlier `ABORT"`'s text.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

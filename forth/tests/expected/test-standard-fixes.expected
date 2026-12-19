@@ -38,3 +38,6 @@ a line of input and the rest
 -22 -22 -22 -22
 10 20 0
 1 4 AB3 Z
+NOSUCH-AGAIN ?
+Error -13: undefined word
+deferred word not set

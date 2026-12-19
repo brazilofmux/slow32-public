@@ -1420,6 +1420,8 @@ VARIABLE (SEE-START)   VARIABLE (SEE-FAR)
 \ and every file being included is closed.
 : THROW-TEXT  ( n -- c-addr u | 0 0 )
   CASE
+    -1 OF S" ABORT" ENDOF                    -2 OF S\" ABORT\"" ENDOF
+    -13 OF S" undefined word" ENDOF         -14 OF S" interpreting a compile-only word" ENDOF
     -3 OF S" stack overflow" ENDOF          -4 OF S" stack underflow" ENDOF
     -5 OF S" return stack overflow" ENDOF   -6 OF S" return stack underflow" ENDOF
     -7 OF S" do-loops nested too deeply" ENDOF
@@ -1467,9 +1469,15 @@ VARIABLE (SEE-START)   VARIABLE (SEE-FAR)
     -79 OF S" REPLACES failed" ENDOF
     0 0 ROT
   ENDCASE ;
+\ the report of an error no CATCH took: ABORT"'s text, an undefined or
+\ compile-only word by its name, else the code and what it means
 : .THROW  ( n -- )
-  DUP -2 = IF DROP ABORT"-TEXT 2@ TYPE CR EXIT THEN
-  DUP -1 = OVER -13 = OR OVER -14 = OR IF DROP EXIT THEN
+  DUP -2 = ABORT"-TEXT @ 0<> AND IF
+    DROP ABORT"-TEXT 2@ TYPE CR  0 0 ABORT"-TEXT 2! EXIT THEN
+  DUP -1 = IF DROP EXIT THEN
+  DUP -13 = OVER -14 = OR (THROW-NAME) C@ 0<> AND IF
+    (THROW-NAME) COUNT TYPE  -13 = IF ."  ?" ELSE ."  is compile-only" THEN CR
+    0 (THROW-NAME) C! EXIT THEN
   ." Error " DUP BASE @ >R DECIMAL 0 .R R> BASE !  THROW-TEXT ?DUP IF ." : " TYPE ELSE DROP THEN CR ;
 : (QUIT-HOOK)  ( -- )
   THROW-CODE ?DUP IF

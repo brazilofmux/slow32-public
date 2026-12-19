@@ -90,3 +90,8 @@ S" : C3 CASE 1 OF ENDCASE ;" ' EVALUATE CATCH [ . 2DROP  S" : C4 LEAVE ;" ' EVAL
 : C5 CASE 1 OF 10 ENDOF 2 OF 20 ENDOF 0 SWAP ENDCASE ; 1 C5 . 2 C5 . 3 C5 . CR
 \ S\" \x takes up to two hex digits and never the closing quote
 S\" \x4" DUP . DROP C@ .  S\" \x41B" TYPE  S\" \xZZ" DUP . DROP 1+ C@ EMIT CR
+\ An undefined word caught and thrown again is still reported by name;
+\ a program's own -13 or -2 THROW by its meaning
+: RETHROW S" NOSUCH-AGAIN" ['] EVALUATE CATCH THROW ; RETHROW
+-13 THROW
+-2 THROW

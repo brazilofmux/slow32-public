@@ -1827,32 +1827,9 @@ interpret_underflow:
     jal r0, throw_r1
 
 interpret_compile_only:
-    # Interpreting a compile-only word (3.4.3.2): say which, -14 THROW
-    lui r1, %hi(var_catch_frame)
-    addi r1, r1, %lo(var_catch_frame)
-    ldw r1, r1, 0
-    bne r1, r0, interpret_co_throw   # a CATCH is active: it decides what to say
-    lui r1, %hi(word_buf)
-    addi r1, r1, %lo(word_buf)
-    ldbu r2, r1, 0
-    addi r1, r1, 1
-    add r4, r0, r0
-interpret_co_print:
-    bge r4, r2, interpret_co_msg
-    add r5, r1, r4
-    ldbu r3, r5, 0
-    debug r3
-    addi r4, r4, 1
-    jal r0, interpret_co_print
-interpret_co_msg:
-    lui r1, %hi(compile_only_msg)
-    addi r1, r1, %lo(compile_only_msg)
-interpret_co_msg_loop:
-    ldbu r3, r1, 0
-    beq r3, r0, interpret_co_throw
-    debug r3
-    addi r1, r1, 1
-    jal r0, interpret_co_msg_loop
+    # Interpreting a compile-only word (3.4.3.2): keep its name for the
+    # report, -14 THROW
+    jal r31, save_throw_name
 interpret_co_throw:
     addi r28, r28, -4
     addi r1, r0, -14
@@ -1946,27 +1923,9 @@ interpret_error:
     lui r1, %hi(var_catch_frame)
     addi r1, r1, %lo(var_catch_frame)
     ldw r1, r1, 0
-    bne r1, r0, interpret_error_throw   # a CATCH is active: it decides what to say
-    # Print the offending word from word_buf (counted string)
-    lui r1, %hi(word_buf)
-    addi r1, r1, %lo(word_buf)
-    ldbu r2, r1, 0           # r2 = length
-    addi r1, r1, 1           # r1 = first char
-    add r4, r0, r0           # r4 = index
-interpret_error_print:
-    bge r4, r2, interpret_error_done
-    add r5, r1, r4
-    ldbu r3, r5, 0
-    debug r3
-    addi r4, r4, 1
-    jal r0, interpret_error_print
-interpret_error_done:
-    addi r3, r0, 32          # space
-    debug r3
-    addi r3, r0, 63          # '?'
-    debug r3
-    addi r3, r0, 10          # newline
-    debug r3
+    # The name is kept for the report: (QUIT-HOOK) writes it if no CATCH
+    # takes the error, and after a CATCH that throws it again
+    jal r31, save_throw_name
 interpret_error_throw:
     addi r28, r28, -4
     addi r1, r0, -13         # undefined word: THROW, so CATCH sees -13 (ABORT when uncaught)
@@ -3983,13 +3942,52 @@ xt_postpone:
     .word xt_exit
     .word xt_undefined
 
+# save_throw_name: copy the counted name in word_buf to throw_name, for
+# the report of -13 or -14 ((THROW-NAME)).  jal r31; clobbers r1-r6.
+save_throw_name:
+    lui r1, %hi(word_buf)
+    addi r1, r1, %lo(word_buf)
+    lui r2, %hi(throw_name)
+    addi r2, r2, %lo(throw_name)
+    ldbu r3, r1, 0           # the length byte, then that many characters
+    add r4, r0, r0
+save_throw_name_loop:
+    blt r3, r4, save_throw_name_done
+    add r5, r1, r4
+    ldbu r5, r5, 0
+    add r6, r2, r4
+    stb r6, r5, 0
+    addi r4, r4, 1
+    jal r0, save_throw_name_loop
+save_throw_name_done:
+    jalr r0, r31, 0
+
+# Word: (THROW-NAME) ( -- c-addr ) the counted name the last -13 or -14
+# from the interpreter, ' or POSTPONE was about; .THROW writes it, and
+# empties it
+.text
+    .align 2
+head_throw_name:
+    .word head_postpone
+    .byte 12
+    .ascii "(THROW-NAME)"
+    .align 2
+xt_throw_name:
+    .word throw_name_word
+throw_name_word:
+    lui r1, %hi(throw_name)
+    addi r1, r1, %lo(throw_name)
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
 # (UNDEFINED) ( c-addr 0 -- ) the name in word_buf is not defined: say so and
 # -13 THROW -- caught by CATCH, else ABORT.  ' ['] and POSTPONE used to
 # leave a 0 and go on, and IS or TO then wrote through it (address 8).
 .text
     .align 2
 head_undefined:
-    .word head_postpone
+    .word head_throw_name
     .byte 11
     .ascii "(UNDEFINED)"
     .align 2
@@ -3997,29 +3995,7 @@ xt_undefined:
     .word undefined_word
 undefined_word:
     addi r28, r28, 8         # drop the c-addr 0
-    lui r1, %hi(var_catch_frame)
-    addi r1, r1, %lo(var_catch_frame)
-    ldw r1, r1, 0
-    bne r1, r0, undefined_throw   # a CATCH is active: it decides what to say
-    lui r1, %hi(word_buf)
-    addi r1, r1, %lo(word_buf)
-    ldbu r2, r1, 0           # r2 = length
-    addi r1, r1, 1
-    add r4, r0, r0
-undefined_print:
-    bge r4, r2, undefined_printed
-    add r5, r1, r4
-    ldbu r3, r5, 0
-    debug r3
-    addi r4, r4, 1
-    jal r0, undefined_print
-undefined_printed:
-    addi r3, r0, 32
-    debug r3
-    addi r3, r0, 63          # '?'
-    debug r3
-    addi r3, r0, 10
-    debug r3
+    jal r31, save_throw_name # for the report, as the interpreter does
 undefined_throw:
     addi r28, r28, -4
     addi r1, r0, -13         # undefined word
@@ -7951,7 +7927,6 @@ var_smudged:        .word 0            # Header ':' hid (length-byte bit 6) for 
 var_number_hook:    .word 0            # xt the interpreter runs when NUMBER fails ( c-addr -- d 2 | n 1 | 0 ); prelude sets it
 cache_epoch:        .word 1            # bumped by every new header; dates the cache's negative entries
 var_found_header:   .word 0            # header FIND last matched; the interpreter reads its compile-only bit
-compile_only_msg:   .ascii " is compile-only\n"
                     .byte 0
     .align 2
 search_order_count: .word 1            # Number of active search order entries
@@ -7982,6 +7957,7 @@ tib:            .space 4096        # Terminal Input Buffer: a line of the user i
 user_dictionary: .space 2097152    # 2MB space for new words
 user_dictionary_end:
 word_buf:       .space 256         # (WORD) / : / CREATE counted-name buffer (len+name): the interpreter's
+throw_name:     .space 256         # (THROW-NAME): the name of the last -13 or -14
 word_buf_std:   .space 256         # the standard WORD's own counted-string buffer
 pno_buf:        .space 128         # Pictured numeric output + '.' conversion
 file_path_buf:   .space 512        # Temporary path buffer
