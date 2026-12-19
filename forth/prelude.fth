@@ -219,6 +219,16 @@
 : (DEFER-UNSET)  ( -- )  TRUE ABORT" deferred word not set" ;
 : DEFER  ( "name" -- )  CREATE ['] (DEFER-UNSET) , DOES> @ EXECUTE ;
 
+\ IS and ACTION-OF take a word DEFER made, and another is -32, as TO's
+\ is: they used to write any word's second cell on, a variable's
+\ neighbour or a colon definition's code
+DEFER (A-DEFER)
+' (A-DEFER) CELL+ @ CONSTANT (DEFER-DOES)
+: (DEFER-BODY)  ( "name" -- addr )
+  ' DUP CELL+ @ (DEFER-DOES) <> IF -32 THROW THEN 8 + ;
+: IS         (DEFER-BODY)  STATE @ IF POSTPONE LIT , POSTPONE !  ELSE !  THEN ; IMMEDIATE
+: ACTION-OF  (DEFER-BODY)  STATE @ IF POSTPONE LIT , POSTPONE @  ELSE @  THEN ; IMMEDIATE
+
 : >IN  ( -- addr )  TOIN ;
 
 \ PAD is a transient region above HERE (ANS). Separate from the kernel's
@@ -303,7 +313,8 @@ DEFER REFILL-BLOCK  ( -- flag )
 
 : NOOP  ( -- ) ;
 
-: ROLL  ( xu..x0 u -- xu-1..x0 xu )
+: ROLL  ( xu..x0 u -- xu-1..x0 xu )   \ fewer than u+2 items is -4, as PICK's
+  DEPTH 2 - OVER <  OVER 0< OR IF -4 THROW THEN
   ?DUP IF SWAP >R 1- RECURSE R> SWAP THEN ;
 
 : HOLDS  ( addr u -- )

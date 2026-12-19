@@ -2081,6 +2081,13 @@ head_compile_only:
 xt_compile_only:
     .word compile_only_word
 compile_only_word:
+    # after :NONAME the most recent definition has no name; the newest
+    # header is an older word's, and is left as it is (an ambiguous
+    # condition, 6.1.1710)
+    lui r1, %hi(var_noname_last)
+    addi r1, r1, %lo(var_noname_last)
+    ldw r1, r1, 0
+    bne r1, r0, compile_only_done
     lui r1, %hi(var_compilation_wid)
     addi r1, r1, %lo(var_compilation_wid)
     ldw r1, r1, 0
@@ -2102,6 +2109,13 @@ head_immediate:
 xt_immediate:
     .word immediate_word
 immediate_word:
+    # after :NONAME the most recent definition has no name; the newest
+    # header is an older word's, and is left as it is (an ambiguous
+    # condition, 6.1.1710)
+    lui r1, %hi(var_noname_last)
+    addi r1, r1, %lo(var_noname_last)
+    ldw r1, r1, 0
+    bne r1, r0, immediate_done
     lui r1, %hi(var_compilation_wid)
     addi r1, r1, %lo(var_compilation_wid)
     ldw r1, r1, 0      # r1 = wid (pointer to head cell)
@@ -2186,7 +2200,7 @@ colon_word:
     ldw r4, r3, 0           # >IN
 
 colon_skip:
-    bge r4, r2, colon_done  # no name available
+    bge r4, r2, colon_noname  # no name available
     add r5, r1, r4
     ldbu r6, r5, 0
     addi r7, r0, 32         # a control character delimits too (3.4.1.1)
@@ -2210,7 +2224,7 @@ colon_scan:
 colon_end:
     sub r13, r4, r12        # len
     stw r3, r4, 0           # update >IN
-    beq r13, r0, colon_done
+    beq r13, r0, colon_noname
 
     # A name is at most 31 characters: the length byte keeps its top
     # three bits for the flags.  A longer one is refused (-19, 3.3.1.2),
@@ -2316,6 +2330,9 @@ colon_header_done:
 
     # Update HERE and compilation wordlist head
     stw r3, r4, 0       # HERE = body start
+    lui r11, %hi(var_noname_last)
+    addi r11, r11, %lo(var_noname_last)
+    stw r11, r0, 0         # the newest definition has a name
     stw r5, r12, 0      # [wid] = new header
     jal r31, dict_cache_add
 
@@ -2332,6 +2349,9 @@ colon_header_done:
 
 colon_done:
     jal r0, next
+colon_noname:
+    addi r1, r0, -16          # zero-length name: no name to define
+    jal r0, throw_r1
 colon_overflow:
     addi r1, r0, -8           # dictionary overflow
     jal r0, throw_r1
@@ -3417,7 +3437,7 @@ create_word:
     addi r3, r3, %lo(var_to_in)
     ldw r4, r3, 0
 create_skip:
-    bge r4, r2, create_done
+    bge r4, r2, create_noname
     add r5, r1, r4
     ldbu r6, r5, 0
     addi r7, r0, 32         # a control character delimits too (3.4.1.1)
@@ -3438,7 +3458,7 @@ create_scan:
 create_end:
     sub r13, r4, r12
     stw r3, r4, 0          # update >IN
-    beq r13, r0, create_done
+    beq r13, r0, create_noname
     # A name is at most 31 characters: the length byte keeps its top
     # three bits for the flags.  A longer one is refused (-19, 3.3.1.2),
     # not cut short, which would make two names one
@@ -3530,10 +3550,16 @@ create_header_done:
     addi r4, r4, 4
     # Update HERE and compilation wordlist head (no compile state change)
     stw r3, r4, 0          # HERE = after does-cell
+    lui r11, %hi(var_noname_last)
+    addi r11, r11, %lo(var_noname_last)
+    stw r11, r0, 0         # the newest definition has a name
     stw r5, r12, 0         # [wid] = new header
     jal r31, dict_cache_add
 create_done:
     jal r0, next
+create_noname:
+    addi r1, r0, -16          # zero-length name: no name to define
+    jal r0, throw_r1
 create_overflow:
     addi r1, r0, -8           # dictionary overflow
     jal r0, throw_r1
@@ -5311,6 +5337,9 @@ noname_word:
     addi r4, r4, %lo(var_state)
     addi r5, r0, 1
     stw r4, r5, 0              # STATE = 1 (compile mode)
+    lui r4, %hi(var_noname_last)
+    addi r4, r4, %lo(var_noname_last)
+    stw r4, r5, 0              # the newest definition has no name
     jal r0, next
 
 # Word: C" ( "string" -- ) IMMEDIATE - compile counted string literal
@@ -7967,6 +7996,7 @@ var_latest:
     .word head_semicode_rt                 # Point to last defined word
 var_to_in:      .word 0
 var_wordlists:  .word 0            # (WORDLISTS): the last word list made
+var_noname_last: .word 0           # nonzero: :NONAME made the newest definition
 var_current_xt: .word 0            # the XT of the definition : or :NONAME began (RECURSE)
 var_token:      .word 0            # where the last token WORD or (WORD) parsed starts in the input
 var_locals:     .word 0            # LOCALS-LIST: the last local's header, 0 when none

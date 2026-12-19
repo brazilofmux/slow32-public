@@ -334,6 +334,17 @@ Decisions and what is still open:
   cquote-longest.  Left as it is, and written down in the appendix: past
   its end the return stack still runs into the data stack, which only a
   check in every call would stop.
+- Appendix B, what the standard leaves open.  At four of its ambiguous
+  conditions the kernel did harm in silence, where a standard code was
+  at hand.  `IS` and `ACTION-OF` wrote and read any word's second cell
+  on: `IS` of a variable wrote past it into the next word, of a colon
+  definition into its code.  They take a word DEFER made now, and
+  another is -32, as `TO`'s is.  `:` and `CREATE` (and every defining
+  word over it) with no name left made a definition with an empty one;
+  -16 now.  `ROLL` with fewer than u+2 items read and wrote past the
+  stack; -4 now, as `PICK`'s.  `IMMEDIATE` (and `COMPILE-ONLY`) after
+  `:NONAME` marked the newest named word, an older one; it leaves it as
+  it was now.  tests/test-ambiguous.fth.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just
