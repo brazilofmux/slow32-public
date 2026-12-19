@@ -279,6 +279,11 @@ Decisions and what is still open:
   K-SHIFT-MASK, K-ALT-MASK and K-CTRL-MASK, ESC [ 11 ~ to 14 ~ are
   F1-F4, an unnamed key gives $40000000, and the character after a
   lone ESC is the next EKEY's.
+- Chapter 18: an undefined name was reported uppercased, as the
+  interpreter's copy of it is (`dupe` as `DUPE ?`); (WORD) now keeps
+  where the name began in the source, and the report copies it from
+  there, as written.  The xchar words otherwise held to the standard
+  and, where gforth 0.7.3 has them, to gforth.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

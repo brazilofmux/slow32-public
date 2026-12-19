@@ -115,3 +115,9 @@ S" blocks.fb" OPEN-BLOCKS CR
 : EKEYS 7 0 DO EKEY HEX U. DECIMAL LOOP KEY DROP ; EKEYS
 [1;5A[11~[3;2~[99~xOP
 CR
+\ An undefined name is reported as it was written, not uppercased
+noSuch-mixed
+\ xchars: UTF-8 in and out, a delimiter of more than one byte
+: XS ( a u -- ) OVER + SWAP ?DO I XC@+ . I - +LOOP ; S" aé€😀" XS CR
+: PX [CHAR] € PARSE TYPE ; PX abc€ CR
+S" aé€😀z" X-WIDTH . S" ab€" 4 MIN -TRAILING-GARBAGE NIP . CR

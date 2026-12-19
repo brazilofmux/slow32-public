@@ -1545,6 +1545,11 @@ word_past:
     bgeu r19, r13, word_len_ok
     add r13, r19, r0
 word_len_ok:
+    beq r23, r0, word_src_kept      # the interpreter's name: where it is in the source,
+    lui r19, %hi(var_word_src)      # for a report to give it as written
+    addi r19, r19, %lo(var_word_src)
+    stw r19, r11, 0
+word_src_kept:
     add r14, r24, r0        # the buffer chosen above
     stb r14, r13, 0         # length byte
     addi r15, r14, 1        # dest pointer
@@ -3974,7 +3979,8 @@ xt_postpone:
     .word xt_exit
     .word xt_undefined
 
-# save_throw_name: copy the counted name in word_buf to throw_name, for
+# save_throw_name: the name in word_buf, as it was written in the source
+# (word_buf has it uppercased), to throw_name as a counted string, for
 # the report of -13 or -14 ((THROW-NAME)).  jal r31; clobbers r1-r6.
 save_throw_name:
     lui r1, %hi(word_buf)
@@ -3982,7 +3988,12 @@ save_throw_name:
     lui r2, %hi(throw_name)
     addi r2, r2, %lo(throw_name)
     ldbu r3, r1, 0           # the length byte, then that many characters
-    add r4, r0, r0
+    stb r2, r3, 0
+    lui r1, %hi(var_word_src)
+    addi r1, r1, %lo(var_word_src)
+    ldw r1, r1, 0
+    addi r1, r1, -1          # so that character i+1 is at r1+i+1, as in word_buf
+    addi r4, r0, 1
 save_throw_name_loop:
     blt r3, r4, save_throw_name_done
     add r5, r1, r4
@@ -7922,6 +7933,7 @@ run_quit_hook_word:
     .align 2
 var_state:      .word 0
 var_bye_hook:   .word 0
+var_word_src:   .word 0            # where the interpreter's last name began in the source
 var_base:       .word 10
 var_here:       .word user_dictionary
 var_latest:
