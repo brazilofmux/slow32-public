@@ -66,6 +66,11 @@ individual suite checks that encode the oracle rather than the text.
 - **`create` is a generic function** (§15.4: "generic function"), an
   instance of `<standard-generic-function>`; the oracle's is an
   ordinary function.  One suite check excepted.
+- **`<standard-object>` is a standard class** (§10: "an instance of the
+  class `<standard-class>`"), and `create` makes one; the oracle's is
+  built-in.  Three suite checks excepted.  The error classes stay
+  built-in, as every standard class is under `<standard-object>`, but
+  `create` makes them, as §29.2's example does.
 - **`<integer>` is one class.**  The oracle's `<fixnum>`, `<longnum>`,
   `<bignum>` and `<invalid>` are not the standard's; the suite's checks
   naming them are excepted.

@@ -203,10 +203,17 @@ static void print_rec(val stream, val v, int escape, int depth) {
     case T_GENERIC: stream_puts(stream, "#<generic-function "); print_symbol(stream, GEN(v)->name, 0); stream_putc(stream, '>'); return;
     case T_METHOD: stream_puts(stream, "#<method>"); return;
     case T_CLASS: {
-        /* no textual representation in the text (§7); the oracle's shape, for the byte diff */
+        /* no textual representation in the text (§7); the oracle's shape,
+         * for the byte diff: a predefined class's name in small letters
+         * without its brackets, a program's as it is */
         string_t *nm = STR(SYM(CLS(v)->name)->name);
         long i;
         stream_puts(stream, "<class ");
+        if (!CLS(v)->builtin) {
+            stream_write(stream, nm->data, nm->len);
+            stream_putc(stream, '>');
+            return;
+        }
         for (i = 0; i < nm->len; i++) {
             char c = nm->data[i];
             if (c == '<' || c == '>') continue;

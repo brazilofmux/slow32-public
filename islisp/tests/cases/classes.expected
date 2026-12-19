@@ -1,0 +1,9 @@
+<class standard-class>
+<class standard-object>
+<class built-in-class>
+<class simple-error>
+(<class POINT> <class <PAIR>> <class integer>)
+<class program-error>
+<class program-error>
+Error: <PROGRAM-ERROR>
+exit 1

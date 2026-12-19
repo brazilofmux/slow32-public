@@ -251,8 +251,11 @@ static val alloc_instance(val cls) {
 static void check_creatable(val cls) {
     if (!IS_OBJ(cls, T_CLASS)) err_domain(cls, "<class>");
     if (CLS(cls)->abstractp) isl_error("<PROGRAM-ERROR>", sym_object, cls, NULL);
-    if (CLS(cls)->builtin && !subclassp(cls, cls_error) && cls != cls_error)
-        isl_error("<PROGRAM-ERROR>", sym_object, cls, NULL);      /* only the error classes among the built-ins */
+    /* No instance of a built-in class (§10.2) -- but the error classes,
+     * which are built-in here, as every standard class must be under
+     * <standard-object> (§10), while §29.2 creates a <simple-error> */
+    if (CLS(cls)->metaclass && !subclassp(cls, cls_error) && cls != cls_error)
+        isl_error("<PROGRAM-ERROR>", sym_object, cls, NULL);
 }
 
 /* The C-level creator (conditions from isl_error): no generic dispatch,
@@ -1035,6 +1038,8 @@ void class_init(void) {
     cls_standard_class = mk_class("<STANDARD-CLASS>", list1(cls_object), 1); finish_builtin(cls_standard_class);
     cls_standard_object = mk_class("<STANDARD-OBJECT>", list1(cls_object), 1); finish_builtin(cls_standard_object);
     cls_stream = mk_class("<STREAM>", list1(cls_object), 1); finish_builtin(cls_stream);
+    /* <standard-object> is an instance of <standard-class> (§10) */
+    CLS(cls_standard_object)->metaclass = 0;
     two[0] = sym_operation; two[1] = sym_operands;
     cond_slots_arr(cls_arithmetic_error, two, 2);
     inherit_slots(cls_arithmetic_error); inherit_slots(cls_division_by_zero); inherit_slots(cls_fp_overflow); inherit_slots(cls_fp_underflow);

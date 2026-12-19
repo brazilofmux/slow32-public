@@ -117,3 +117,26 @@ give a correct program a wrong answer, the first.
 `|#` (the text lets them nest, §6.2), folds `|foo|` to capitals
 (§18.1.2 says not), and calls the backquote's form `quasi-quote`; the
 manual says so where its examples differ.
+
+### 10. [RESOLVED 2026-12-18] Classes, scope and extent: the manual's chapter 4
+
+Probed for chapter 4 (§10-11: the class graph, metaclasses, `create`,
+multiple inheritance, the six namespaces, shadowing, constants,
+closures, dynamic extent) beside Easy-ISLisp.  One could give a correct
+program a wrong answer.
+
+- `(class-of (class <standard-object>))` was `<built-in-class>`, and
+  `create` refused it; §10 makes it an instance of `<standard-class>`.
+  It is one now.  The error classes stay built-in (every standard class
+  is under `<standard-object>`, and they are not), and `create` still
+  makes them, as §29.2's example does -- the text's own knot, which the
+  manual names.
+- A program's class printed in small letters without its brackets,
+  `<class point>`, the shape of the predefined classes'.  It prints its
+  name as written, `<class POINT>`, as Easy-ISLisp's does.
+
+`tests/cases/classes`; three verify checks that hold `<standard-object>`
+built-in are excepted (`tests/verify-exceptions.txt`, `docs/oracle.md`).
+Easy-ISLisp mixes the function and class namespaces, refuses
+`defclass` inside another form, and refuses a `setq` of a local binding
+of a constant's name; the manual says so where its examples differ.

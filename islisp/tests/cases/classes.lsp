@@ -1,0 +1,16 @@
+;; <standard-object> is a standard class (§10), and create makes one
+(defun p (x) (format (standard-output) "~S~%" x))
+(p (class-of (class <standard-object>)))
+(p (class-of (create (class <standard-object>))))
+;; the error classes are built-in, but create makes them (§29.2)
+(p (class-of (class <error>)))
+(p (class-of (create (class <simple-error>) 'format-string "x" 'format-arguments ())))
+;; a program's class prints by its name as written, a predefined one as the oracle does
+(defclass point () ())
+(defclass <pair> () ())
+(p (list (class point) (class <pair>) (class <integer>)))
+(p (block b (with-handler (lambda (c) (return-from b (class-of c)))
+              (create (class <storage-exhausted>)))))
+(p (block b (with-handler (lambda (c) (return-from b (class-of c)))
+              (create (class <serious-condition>)))))
+(create (class <integer>))
