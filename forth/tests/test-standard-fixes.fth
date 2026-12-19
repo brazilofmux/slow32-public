@@ -1,0 +1,46 @@
+\ Defects found while writing the Forth manual (2026-12-19), one
+\ check a line; each prints what the standard says it should.
+\ S" keeps a string's leading spaces, interpreted as compiled (6.1.2165)
+S"  9" NIP .  : SQ S"  9" ; SQ NIP . CR
+\ S" and S\" interpreted: past the 256-character buffer, -18
+S" xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" CR
+S\" yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" CR
+\ IMMEDIATE is not itself immediate
+: IM1 7 ; : IM2 IMMEDIATE ; : IM3 IM1 ; DEPTH . IM3 . CR
+\ +LOOP ends where the index crosses the limit, for a step near the largest
+-1 1 RSHIFT CONSTANT MAXI
+VARIABLE STEP
+: PL ( limit start step -- n ) STEP ! 0 -ROT DO 1+ STEP @ +LOOP ;
+MAXI 0 MAXI 2/ 1+ PL .  0 MAXI MAXI 2/ 1+ NEGATE PL . CR
+\ number prefixes take a sign after them (3.4.1.3)
+#-12 . $-F . %-101 . CR
+\ 'c' is the character, not its upper case
+'z' . 'Z' . CR
+\ RECURSE in :NONAME
+5 :NONAME DUP 1 > IF DUP 1- RECURSE * THEN ; EXECUTE . CR
+\ a CASE with more than 64 OFs
+: BIGCASE CASE 0 OF 0 ENDOF 1 OF 2 ENDOF 2 OF 4 ENDOF 3 OF 6 ENDOF 4 OF 8 ENDOF 5 OF 10 ENDOF 6 OF 12 ENDOF 7 OF 14 ENDOF 8 OF 16 ENDOF 9 OF 18 ENDOF 10 OF 20 ENDOF 11 OF 22 ENDOF 12 OF 24 ENDOF 13 OF 26 ENDOF 14 OF 28 ENDOF 15 OF 30 ENDOF 16 OF 32 ENDOF 17 OF 34 ENDOF 18 OF 36 ENDOF 19 OF 38 ENDOF 20 OF 40 ENDOF 21 OF 42 ENDOF 22 OF 44 ENDOF 23 OF 46 ENDOF 24 OF 48 ENDOF 25 OF 50 ENDOF 26 OF 52 ENDOF 27 OF 54 ENDOF 28 OF 56 ENDOF 29 OF 58 ENDOF 30 OF 60 ENDOF 31 OF 62 ENDOF 32 OF 64 ENDOF 33 OF 66 ENDOF 34 OF 68 ENDOF 35 OF 70 ENDOF 36 OF 72 ENDOF 37 OF 74 ENDOF 38 OF 76 ENDOF 39 OF 78 ENDOF 40 OF 80 ENDOF 41 OF 82 ENDOF 42 OF 84 ENDOF 43 OF 86 ENDOF 44 OF 88 ENDOF 45 OF 90 ENDOF 46 OF 92 ENDOF 47 OF 94 ENDOF 48 OF 96 ENDOF 49 OF 98 ENDOF 50 OF 100 ENDOF 51 OF 102 ENDOF 52 OF 104 ENDOF 53 OF 106 ENDOF 54 OF 108 ENDOF 55 OF 110 ENDOF 56 OF 112 ENDOF 57 OF 114 ENDOF 58 OF 116 ENDOF 59 OF 118 ENDOF 60 OF 120 ENDOF 61 OF 122 ENDOF 62 OF 124 ENDOF 63 OF 126 ENDOF 64 OF 128 ENDOF 65 OF 130 ENDOF 66 OF 132 ENDOF 67 OF 134 ENDOF 68 OF 136 ENDOF 69 OF 138 ENDOF 999 SWAP ENDCASE ; 0 BIGCASE . 69 BIGCASE . 70 BIGCASE . CR
+\ SOURCE-ID is a value (0 here, -1 in EVALUATE); ( reads the string
+SOURCE-ID .  S" SOURCE-ID ." EVALUATE  S" 1 ( c ) 2 + ." EVALUATE CR
+\ an error inside EVALUATE leaves the next line to be read
+S" NOSUCH-WORD" EVALUATE
+42 . CR
+\ ABORT" is -2 to CATCH; the file words' iors are Table 9.1's
+: AB TRUE ABORT" boom" ; ' AB CATCH .  S" /nonexistent/x" R/O OPEN-FILE . DROP CR
+\ uncaught THROWs say what they are
+-4 THROW
+\ SET-ORDER refuses a ninth word list (-49); the order is left as it was
+: SO9 9 0 DO FORTH-WORDLIST LOOP 9 SET-ORDER ; ' SO9 CATCH . GET-ORDER NIP . CR
+\ locals: inside a control structure they are refused (-22)
+: LX IF {: a :} THEN ;
+\ ... and a word with locals in an IF no longer leaves LP astray
+1. 2. D+ D.  : L3 {: a :} a ; 5 L3 .  LP @ LSTACK-TOP = . CR
+\ -0 is not negative to F., REPRESENT; infinities print as inf
+-0E F. 1E 0E F/ F. -1E 0E F/ FS. CR
+\ READ-LINE keeps a CR that is not before the LF
+S" fixes-cr.tmp" W/O BIN CREATE-FILE THROW
+S\" a\rb\r\nc\n" ROT DUP >R WRITE-FILE THROW R> CLOSE-FILE THROW
+CREATE RL 80 ALLOT
+S" fixes-cr.tmp" R/O BIN OPEN-FILE THROW
+RL 80 2 PICK READ-LINE THROW . . RL 80 2 PICK READ-LINE THROW . . CLOSE-FILE THROW
+S" fixes-cr.tmp" DELETE-FILE . CR

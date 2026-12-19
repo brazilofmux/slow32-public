@@ -4,16 +4,17 @@
 # not vendored: it is read from a gforth installation (brew's, or
 # FORTH2012_DIR).  Skipped, exit 0, when none is present.
 #
-# Each file is fed as: prelude, float stubs, ttester.fs, the shim below,
-# then the test file(s).  The shim defines what the gforth copies of the
-# files assume of their host: { } for T{ }T, MAX-N/MAX-U (coremore reaches
-# them through gforth's environment-wordlist), STR= (string.fs), the
-# D<> D> D>= D<= comparisons dbltest.fs uses, and four floating-point words
-# ttester's no-FP-stack branch still names (it assumes floats exist).
+# The prelude is the input's prefix, as s32forth gives it; ttester.fs, the
+# shim below and the test file(s) are concatenated into one file the kernel
+# INCLUDEs, so that a ( comment may run on to the next line, as it may in a
+# file (11.6.1.0080) and not from the user input device.  The shim defines
+# what the gforth copies of the files assume of their host: { } for T{ }T,
+# MAX-N/MAX-U (coremore reaches them through gforth's environment-wordlist),
+# STR= (string.fs) and the D<> D> D>= D<= comparisons dbltest.fs uses.
 # `require` lines are dropped: the files they name are concatenated instead.
 #
 # Known, accepted residue (not failures of ours):
-#   search.fs: `root` is gforth's ROOT wordlist; 5e is a float.
+#   search.fs: `root` is gforth's ROOT wordlist.
 set -u
 cd "$(dirname "$0")/.."
 EMU="${EMU:-../tools/emulator/slow32-fast}"
@@ -29,8 +30,6 @@ if [ -z "$DIR" ] || [ ! -f "$DIR/ttester.fs" ]; then
     echo "run-forth2012: no gforth test directory found (set FORTH2012_DIR); skipping"
     exit 0
 fi
-SHIM=': 0E 0 ; : FDROP DROP ; : F@ @ ; : FCONF= = ;
-'
 POST=': { T{ ;
 : } }T ;
 S" MAX-N" ENVIRONMENT? DROP CONSTANT MAX-N  S" MAX-U" ENVIRONMENT? DROP CONSTANT MAX-U
@@ -41,12 +40,16 @@ HEX
 # each entry: files to concatenate; later files may need the earlier ones
 RUNS=("coretest" "coreext" "coretest dbltest" "coremore" "string" "search" "coretest postpone" "deferred")
 ACCEPT_WRONG='root forth'           # grep -E pattern of accepted INCORRECT/WRONG lines
-ACCEPT_UNDEF='^(5E|ROOT) \?$'       # grep -E pattern of accepted "name ?" lines
+ACCEPT_UNDEF='^ROOT \?$'       # grep -E pattern of accepted "name ?" lines
+TMP=$(mktemp -d) || exit 1
+trap 'rm -rf "$TMP"' EXIT
 fail=0
 for run in "${RUNS[@]}"; do
-    out=$( { cat "$PRELUDE"; printf '%s' "$SHIM"; cat "$DIR/ttester.fs"; printf '%s' "$POST"
-             for f in $run; do grep -v -i '^require \|^environment-wordlist >order' "$DIR/$f.fs"; done
-             printf '\nDECIMAL CR .( ERRORS-END) CR\nBYE\n'; } | timeout 60 "$EMU" "$KERNEL" 2>&1 | sed 's/ok> //g')
+    { cat "$DIR/ttester.fs"; printf '%s' "$POST"
+      for f in $run; do grep -v -i '^require \|^environment-wordlist >order' "$DIR/$f.fs"; done
+      printf '\nDECIMAL CR .( ERRORS-END) CR\n'; } > "$TMP/run.fth"
+    out=$(printf 'S" %s" INCLUDED\nBYE\n' "$TMP/run.fth" |
+          S32_STDIN_PREFIX="$PRELUDE" timeout 60 "$EMU" "$KERNEL" 2>&1 | sed 's/ok> //g')
     wrong=$(printf '%s\n' "$out" | grep 'INCORRECT RESULT\|WRONG NUMBER' | grep -Evc "$ACCEPT_WRONG")
     undef=$(printf '%s\n' "$out" | grep ' ?$' | grep -Evc "$ACCEPT_UNDEF")
     faults=$(printf '%s\n' "$out" | grep -c 'fault\|^Error:')

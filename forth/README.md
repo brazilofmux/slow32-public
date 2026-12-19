@@ -5,9 +5,12 @@ The stage01 bootstrap seed: an indirect-threaded kernel in SLOW-32
 assembly plus a Forth prelude, hosting asm.fth / cc.fth / link.fth /
 ar.fth and forthc.  Since the 2026-10-10 pass it passes the Forth 2012
 test suite as gforth ships it (`tests/run-forth2012.sh`; see "Forth 2012
-conformance" below); the kernel's own suite is `tests/run-tests.sh` (26
-tests).  Floating point and file-system words beyond what the tools need
-are out of scope.
+conformance" below); the kernel's own suite is `tests/run-tests.sh` (27
+tests).  Since 2026-12-19 it has every word set of the standard, with its
+extensions, and passes Gerry Jackson's full suite, floating point and
+paranoia included (`tests/run-forth2012-suite.sh`).  The lists below are
+the kernel's and the prelude's own words of the first passes; the
+reference to the language as a whole is docs/manuals/forth.
 
 ## Architecture
 
@@ -86,7 +89,7 @@ The `prelude.fth` file is piped to stdin before interactive input:
 ```bash
 S32_STDIN_PREFIX=prelude.fth emulator kernel.s32x   # prelude first, then your terminal
 ```
-During prelude loading, prompts are suppressed (`var_prompt_enabled=0`). The prelude's last line runs `PROMPTS-ON` to enable the "ok> " prompt for interactive use.
+During prelude loading, prompts are suppressed (`var_prompt_enabled=0`). The prelude's last line runs `PROMPTS-ON`, which enables the banner and the "ok> " prompt when the input is a terminal; a program fed on a pipe or from a file sees only its own output.
 
 ## Usage
 ```bash
@@ -123,7 +126,8 @@ intact. The arcade stays on while you rewire it.
 `tests/run-forth2012.sh` runs the Forth 2012 test suite as gforth ships it
 (coretest, coreext, coremore, dbltest, string, search, postpone, deferred;
 GPL, so read from the gforth installation, never vendored) and passes, apart
-from gforth's own `ROOT` wordlist and the floating-point items.  Getting
+from gforth's own `ROOT` wordlist (and, until the 2026-12-19 pass, the
+floating-point items).  Getting
 there changed behaviour that the stage01 tools had been written around:
 
 - Comparisons (`=` `<>` `<` `>` `U<` `0=` `0<` and the prelude's) return -1

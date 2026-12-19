@@ -135,5 +135,41 @@ Closed the same day, in a second step:
   826M -> 753M, output byte-identical -- the compiler's own work dominates
   that run, so this is a load-time win mostly.
 
-Still open: ttester.fs' no-FP-stack branch names `0E FDROP F@ FCONF=`; the
-gate stubs them.  Floating point is not in this kernel's scope.
+That gate stubbed `0E FDROP F@ FCONF=` for ttester.fs' no-FP-stack branch
+until the manual pass below gave the kernel floating point.
+
+## The manual pass (2026-12-19)
+
+Writing the Forth manual, every word set the standard has is now here:
+Core, Core extensions, Block, Double, Exception, Facility, File, Floating
+point, Locals, Memory allocation, Programming tools, Search order, String
+and Extended characters, each with its extensions.  Gerry Jackson's suite
+(`tests/run-forth2012-suite.sh`, not vendored) totals 0 errors, its
+floating-point files 0, and paranoia finds no failures, defects or flaws.
+`tests/test-standard-fixes.fth` holds the defects that could give a
+correct program a wrong answer: `S"` interpreted dropped a leading space;
+`IMMEDIATE` was itself immediate; `+LOOP` missed the crossing for a step
+near the largest; number prefixes refused a sign after them; `'c'` was
+upper-cased; `RECURSE` in `:NONAME` and `CASE` past 64 `OF`s failed;
+`ABORT"` and the file words gave non-standard codes; `SET-ORDER` with
+more than eight word lists wrote past its table; `READ-LINE` dropped a
+CR inside a line.
+
+Found on the way: the bootstrap check (selfhost/stage01/run-selfhost-kernel.sh)
+looked only at whether the linker wrote a file, and the kernel's calls to
+`memcmp` and the tube had been linking to address 0 (`_start`) unseen.
+`mmio_minimal.s` now has `memcmp` and a stand-in for each C function the
+kernel calls -- no terminal, no heap, no tube, floating point that gives
+NaN -- and the script fails on a link error.  The stage01 linker's
+symbol tables grew to 2048 for the kernel's 590 symbols.
+
+Decisions and what is still open:
+
+- `-0E` is not negative to `REPRESENT`, `F.`, `FS.` and `FE.`: they write
+  `0.`, where gforth writes `-0.`.  12.6.1.2143 asks whether r is
+  negative, and -0 is not less than zero.  `F0<` agrees.
+- `S\"` compiled copies into data space without a bound (interpreted it
+  is the 256-character buffer, and -18 past it).
+- `EKEY>CHAR` gives a character only below 128; a UTF-8 character comes
+  from `EKEY>XCHAR`.
+- `XKEY?` is `KEY?`: true when a byte waits, not a whole character.

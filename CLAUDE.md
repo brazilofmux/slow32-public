@@ -598,7 +598,10 @@ cd ~/slow-32/regression && ./run-llvm-verify.sh
 # vendored; skips when absent). Run both after touching forth/kernel.s or
 # prelude.fth, then selfhost/run-stages.sh --to stage06: the stage01 tools
 # were written around kernel behaviour the 2026-10-10 pass made standard.
-cd ~/slow-32/forth && ./tests/run-tests.sh && ./tests/run-forth2012.sh
+# The third is Gerry Jackson's whole suite, every word set with floating
+# point and paranoia (not vendored: ~/refs/forth/forth2012-test-suite, or
+# FORTH2012_SUITE; exit 2 without it).  ~2 s.
+cd ~/slow-32/forth && ./tests/run-tests.sh && ./tests/run-forth2012.sh && ./tests/run-forth2012-suite.sh
 
 # Analyze binaries
 ./tools/utilities/slow32dump file.s32o    # Dump object file

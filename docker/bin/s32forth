@@ -1,19 +1,32 @@
 #!/bin/bash
-# s32forth -- the SLOW-32 DTC Forth kernel with the prelude loaded.
-#   s32forth [file.fth ...]      loads the files, then reads stdin
+# s32forth -- the SLOW-32 Forth kernel with the prelude loaded.
+#   s32forth [file.fth ...]      includes the files, then reads stdin
 #   podman run -it ... s32forth  an interactive session
-# The emulator is the only process on the terminal: the prelude (and any
-# files) reach the kernel through the emulator's S32_STDIN_PREFIX, which it
-# serves before the real stdin.  No pipe, no second reader, so Ctrl-D and
-# BYE both end the session and the container with it.
-# EMU selects the engine (default slow32-fast; slow32-dbt is faster still).
+# The emulator is the only process on the terminal: the prelude, and an
+# INCLUDED line for each file, reach the kernel through the emulator's
+# S32_STDIN_PREFIX, which it serves before the real stdin.  No pipe, no
+# second reader, so Ctrl-D and BYE both end the session and the container
+# with it.  The files are INCLUDED, not read as input, so they are files to
+# the kernel: a ( comment may run on to the next line, and an error names
+# the file and the line.
+# EMU selects the engine (default slow32-fast; slow32-dbt is faster still);
+# FORTH_HOME is where kernel.s32x and prelude.fth are (default
+# /opt/slow32/forth; forth/ in a tree works too).
 EMU="${EMU:-slow32-fast}"
+FORTH_HOME="${FORTH_HOME:-/opt/slow32/forth}"
 if [ $# -eq 0 ]; then
-    S32_STDIN_PREFIX=/opt/slow32/forth/prelude.fth exec "$EMU" /opt/slow32/forth/kernel.s32x
+    S32_STDIN_PREFIX="$FORTH_HOME/prelude.fth" exec "$EMU" "$FORTH_HOME/kernel.s32x"
 fi
-prefix="$(mktemp /tmp/forth.XXXXXX)"
-cat /opt/slow32/forth/prelude.fth "$@" > "$prefix"
-S32_STDIN_PREFIX="$prefix" "$EMU" /opt/slow32/forth/kernel.s32x
-rc=$?
-rm -f "$prefix"
-exit $rc
+prefix="$(mktemp "${TMPDIR:-/tmp}/forth.XXXXXX")" || exit 1
+trap 'rm -f "$prefix"' EXIT
+cat "$FORTH_HOME/prelude.fth" > "$prefix"
+line=
+for f in "$@"; do
+    case "$f" in
+        *'"'*) echo "s32forth: a file name with a \" in it cannot be INCLUDED: $f" >&2; exit 2 ;;
+    esac
+    [ -r "$f" ] || { echo "s32forth: cannot read $f" >&2; exit 2; }
+    line="$line S\" $f\" INCLUDED"
+done
+printf '%s\n' "$line" >> "$prefix"   # one line: one prompt on a terminal, not one a file
+S32_STDIN_PREFIX="$prefix" "$EMU" "$FORTH_HOME/kernel.s32x"

@@ -115,7 +115,7 @@ TN6
 TN7
 
 \ --- SOURCE-ID ---
-: TN8  SOURCE-ID @ . CR ;
+: TN8  SOURCE-ID . CR ;
 TN8
 
 BYE

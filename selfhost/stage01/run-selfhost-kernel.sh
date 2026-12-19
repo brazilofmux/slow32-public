@@ -143,6 +143,11 @@ S\" $MMIO_OBJ\" LINK-OBJ
 S\" $OUT_EXE\" LINK-EMIT
 BYE" "$WORKDIR/link.log"
 [[ -s "$OUT_EXE" ]] || { echo "linker produced no output" >&2; exit 1; }
+# an unresolved symbol links as address 0, which is _start: a call to it
+# restarts the kernel, so the link is a failure even with an output
+if grep -q "Error:" "$WORKDIR/link.log"; then
+    echo "link errors:" >&2; grep "Error:" "$WORKDIR/link.log" >&2; exit 1
+fi
 
 code_limit="$(read_le32 "$OUT_EXE" 32)"
 if [[ -z "$code_limit" || "$code_limit" -lt 1048576 ]]; then
@@ -202,6 +207,11 @@ S\" $GEN2_MMIO\" LINK-OBJ
 S\" $GEN2_EXE\" LINK-EMIT
 BYE" "$WORKDIR/gen2-link.log"
 [[ -s "$GEN2_EXE" ]] || { echo "gen2 linker produced no output" >&2; exit 1; }
+# an unresolved symbol links as address 0, which is _start: a call to it
+# restarts the kernel, so the link is a failure even with an output
+if grep -q "Error:" "$WORKDIR/gen2-link.log"; then
+    echo "link errors:" >&2; grep "Error:" "$WORKDIR/gen2-link.log" >&2; exit 1
+fi
 
 KERNEL="$SAVE_KERNEL"
 

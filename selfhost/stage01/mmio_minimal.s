@@ -7,11 +7,13 @@
 #   - yield, putchar (system primitives)
 #   - s32_mmio_request (core MMIO protocol)
 #   - getchar, open, close, read, write, lseek, fstat, rename, unlink, usleep
-#   - strlen, memset, memcpy, memmove
+#   - strlen, memset, memcpy, memmove, memcmp
 #   - __slow32_start (minimal fallback; libc's start.s32o overrides via link order)
+#   - stand-ins for the rest of what the kernel calls (see "Stand-ins" below)
 #
-# Assembled from compiler output of runtime/*.c using the SLOW-32 LLVM backend.
-# No hand-written assembly - extracted and adapted for Forth assembler compatibility.
+# Assembled from compiler output of runtime/*.c using the SLOW-32 LLVM backend
+# and adapted for Forth assembler compatibility -- all but memcmp and the
+# stand-ins, which are written here.
 
 .text
 
@@ -796,6 +798,167 @@ memmove:
     bne r7, r3, .Lmemmove_bwd_loop
 .Lmemmove_done:
     jalr r0, lr, 0
+
+# ============================================================================
+# memcmp, and stand-ins for the rest of the C library the kernel calls.  The
+# kernel linked here is the bootstrap's own (stage01 builds it to show it
+# can); it has no C library, so these say "not here" the way the library
+# would: no terminal, no heap, no tube, no file status, and floating point
+# that gives NaN.  A kernel linked with the runtime has the real ones.
+# ============================================================================
+
+.global memcmp
+memcmp:
+    beq r5, r0, memcmp_equal
+    ldbu r6, r3, 0
+    ldbu r7, r4, 0
+    bne r6, r7, memcmp_differ
+    addi r3, r3, 1
+    addi r4, r4, 1
+    addi r5, r5, -1
+    jal r0, memcmp
+memcmp_differ:
+    sub r1, r6, r7
+    jalr r0, lr, 0
+memcmp_equal:
+    add r1, r0, r0
+    jalr r0, lr, 0
+
+# 0: isatty (not a terminal), malloc and realloc (no memory), time,
+# tube_info, tube_status, tube_keys (no tube, nothing waiting)
+.global isatty
+.global malloc
+.global realloc
+.global tube_info
+.global tube_status
+.global tube_keys
+isatty:
+malloc:
+realloc:
+tube_info:
+tube_status:
+tube_keys:
+    add r1, r0, r0
+    jalr r0, lr, 0
+
+.global time
+time:
+    beq r3, r0, time_done
+    stw r3, r0, 0
+time_done:
+    add r1, r0, r0
+    jalr r0, lr, 0
+
+# -1: ftruncate, stat, poll, and the tube's actions
+.global ftruncate
+.global stat
+.global poll
+.global tube_init
+.global tube_open
+.global tube_close
+.global tube_present
+ftruncate:
+stat:
+poll:
+tube_init:
+tube_open:
+tube_close:
+tube_present:
+    addi r1, r0, -1
+    jalr r0, lr, 0
+
+# nothing to do: free, freedtoa
+.global free
+.global freedtoa
+free:
+freedtoa:
+    jalr r0, lr, 0
+
+# localtime: 1900-01-01 00:00:00
+.global localtime
+localtime:
+    lui r1, %hi(stub_tm)
+    addi r1, r1, %lo(stub_tm)
+    jalr r0, lr, 0
+
+# dtoa: "NaN" and decpt 9999, as dtoa gives a NaN
+.global dtoa
+dtoa:
+    addi r1, r0, 9999
+    stw r7, r1, 0
+    stw r8, r0, 0
+    lui r1, %hi(stub_nan_text)
+    addi r1, r1, %lo(stub_nan_text)
+    addi r2, r1, 3
+    stw r9, r2, 0
+    jalr r0, lr, 0
+
+# strtod: a NaN, nothing converted
+.global strtod
+strtod:
+    beq r4, r0, strtod_done
+    stw r4, r3, 0
+strtod_done:
+    add r1, r0, r0
+    lui r2, 0x7FF80
+    jalr r0, lr, 0
+
+# the libm functions the kernel calls: a NaN
+.global floor
+.global rint
+.global trunc
+.global sin
+.global cos
+.global tan
+.global asin
+.global acos
+.global atan
+.global sinh
+.global cosh
+.global tanh
+.global asinh
+.global acosh
+.global atanh
+.global exp
+.global expm1
+.global log
+.global log1p
+.global log10
+.global atan2
+.global pow
+floor:
+rint:
+trunc:
+sin:
+cos:
+tan:
+asin:
+acos:
+atan:
+sinh:
+cosh:
+tanh:
+asinh:
+acosh:
+atanh:
+exp:
+expm1:
+log:
+log1p:
+log10:
+atan2:
+pow:
+    add r1, r0, r0
+    lui r2, 0x7FF80
+    jalr r0, lr, 0
+
+.data
+stub_tm:
+    .word 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0
+stub_nan_text:
+    .ascii "NaN"
+    .byte 0
+.text
 
 # ============================================================================
 # MMIO Helper (returns pointer to MMIO data buffer for C code)

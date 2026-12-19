@@ -14,7 +14,7 @@ PDF's LaTeX additions (header.tex) and the HTML's style (manual.css).
 
 An example is a fenced code block whose first class names its
 language, `asm` (SLOW-32 assembly), `c`, `cobol`, `pli`, `fortran`, `pascal`,
-`basic`, `xbase` or `islisp`;
+`basic`, `xbase`, `islisp` or `forth`;
 what it must do is in its other classes and attributes:
 
     ```{.asm .assemble}     assembles, no message (.compile is the same,
@@ -95,6 +95,15 @@ what it must do is in its other classes and attributes:
                             must write the same standard output, but
                             for one marked .unlike, where the text
                             says why the two differ
+    ```{.forth .run}        ex.fth INCLUDED by the Forth kernel
+                            (forth/kernel.s32x) with the prelude: the
+                            prelude, an INCLUDED line and the {.input}
+                            block are its standard input, which is not
+                            a terminal, so there are no prompts.  With
+                            --oracle it also runs under gforth (gforth
+                            ex.fth, the {.input} block its input), which
+                            must write the same, but for one marked
+                            .unlike, where the text says why
     ```{.pli .warn expect="not declared"}
                             compiles, with a message holding that text
     ```{.asm}               a fragment: shown, not assembled
@@ -149,7 +158,10 @@ XBC_SH = os.path.join(ROOT, 'xbc', 'compile-prg.sh')
 ISLISP = os.path.join(ROOT, 'islisp', 'out', 'islisp.s32x')
 ISLISP_LIB = os.path.join(ROOT, 'islisp', 'lib')
 ORACLE_SH = os.path.join(ROOT, 'islisp', 'tests', 'oracle.sh')
-LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran', 'pascal', 'basic', 'xbase', 'islisp')
+FORTH_KERNEL = os.path.join(ROOT, 'forth', 'kernel.s32x')
+FORTH_PRELUDE = os.path.join(ROOT, 'forth', 'prelude.fth')
+GFORTH = shutil.which('gforth') or '/opt/homebrew/bin/gforth'
+LANGS = ('asm', 'c', 'cobol', 'pli', 'fortran', 'pascal', 'basic', 'xbase', 'islisp', 'forth')
 CLANG = os.environ.get('CLANG', os.path.expanduser('~/llvm-project/build/bin/clang'))
 ENGINES = {
     'slow32': os.path.join(ROOT, 'tools', 'emulator', 'slow32'),
@@ -260,7 +272,8 @@ def source(d, lang, cls, body):
         if 'body' in cls:
             body = PAS_BODY % body
     else:
-        src = os.path.join(d, {'c': 'ex.c', 'basic': 'ex.bas', 'xbase': 'ex.prg', 'islisp': 'ex.lsp'}.get(lang, 'ex.s'))
+        src = os.path.join(d, {'c': 'ex.c', 'basic': 'ex.bas', 'xbase': 'ex.prg', 'islisp': 'ex.lsp',
+                            'forth': 'ex.fth'}.get(lang, 'ex.s'))
     open(src, 'w', encoding='utf-8').write(body)
     return src
 
@@ -331,6 +344,11 @@ def build_exe(d, lang, cls, attrs, body):
         # the interpreter is the program; ex.lsp its argument
         source(d, lang, cls, body)
         shutil.copy(ISLISP, exe)
+        return True, ''
+    if lang == 'forth':
+        # the kernel is the program; ex.fth what its input INCLUDEs
+        source(d, lang, cls, body)
+        shutil.copy(FORTH_KERNEL, exe)
         return True, ''
     if lang == 'xbase':
         src = source(d, lang, cls, body)
@@ -470,6 +488,28 @@ def islisp_oracle(text, line, body, inp, out, failing=False, args=''):
     return None
 
 
+def forth_input(inp):
+    """A Forth example's standard input: the prelude, the line that
+    INCLUDEs ex.fth, then the example's own input."""
+    return open(FORTH_PRELUDE, encoding='utf-8').read() + 'S" ex.fth" INCLUDED\n' + (inp or '')
+
+
+def forth_oracle(text, line, body, inp, out):
+    """The example under gforth: the same output, or why not."""
+    if not os.path.exists(GFORTH):
+        return 'no oracle: gforth is not installed'
+    with tempfile.TemporaryDirectory() as d:
+        for fn, (body2, kv) in files_before(text, line).items():
+            open(os.path.join(d, fn), 'w', encoding='utf-8').write(body2)
+        open(os.path.join(d, 'ex.fth'), 'w', encoding='utf-8').write(body)
+        r = subprocess.run([GFORTH, 'ex.fth', '-e', 'bye'], input=inp or '', cwd=d,
+                           capture_output=True, text=True, timeout=60)
+        if program_output(r.stdout) != program_output(out):
+            return 'gforth writes otherwise (mark it .unlike, and say why):\n' + \
+                ''.join(f'  gforth | {l}\n' for l in (r.stdout + r.stderr).split('\n'))
+    return None
+
+
 def check(name, engines, only=(), oracle=False):
     meta, chapters = config(name)
     if only:   # chapters named (14-reports.md, or 14-reports)
@@ -516,6 +556,10 @@ def check(name, engines, only=(), oracle=False):
                             why = f'does not build: {msg.strip()[:300]}'
                         elif lang == 'xbase':
                             why = xbase_judge(d, cls, attrs, inp, out, engines)
+                        elif lang == 'forth':
+                            why = judge(os.path.join(d, 'ex.s32x'), attrs, forth_input(inp), out, engines, lang)
+                            if not why and oracle and 'unlike' not in cls:
+                                why = forth_oracle(text, line, body, inp, out)
                         elif lang == 'islisp':
                             a = dict(attrs, args=('-l ' + ISLISP_LIB + ' ex.lsp ' + attrs.get('args', '')).strip())
                             why = judge(os.path.join(d, 'ex.s32x'), a, inp, out, engines, lang)

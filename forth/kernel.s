@@ -19,6 +19,13 @@
 
 # Entry point
 main:
+    # A terminal on the input: the banner and the prompts are for it
+    add r3, r0, r0
+    jal isatty
+    lui r2, %hi(var_tty)
+    addi r2, r2, %lo(var_tty)
+    stw r2, r1, 0
+
     # Initialize stacks
     lui r28, %hi(dstack_top)
     addi r28, r28, %lo(dstack_top)
@@ -228,6 +235,26 @@ find_word:
     ldbu r2, r4, 0     # r2 = len
     addi r3, r4, 1     # r3 = chars
 
+    # The definition's locals come first, whatever the search order
+    # (13.3.3.1): a short list, searched without the cache
+    lui r12, %hi(var_locals)
+    addi r12, r12, %lo(var_locals)
+    ldw r12, r12, 0
+find_locals_next:
+    beq r12, r0, find_search_order
+    ldbu r13, r12, 4
+    addi r14, r0, 0x1F
+    and r13, r13, r14
+    bne r13, r2, find_locals_skip
+    jal r19, dict_cmp
+    bne r16, r0, find_locals_skip
+    add r5, r12, r0
+    jal r0, find_match
+find_locals_skip:
+    ldw r12, r12, 0
+    jal r0, find_locals_next
+
+find_search_order:
     # Set up search order iteration
     lui r20, %hi(search_order)
     addi r20, r20, %lo(search_order)   # r20 = search_order base
@@ -1414,6 +1441,9 @@ word_skip_next:
 word_found:
     add r12, r4, r0         # start index
     add r11, r1, r4         # start addr
+    lui r5, %hi(var_token)
+    addi r5, r5, %lo(var_token)
+    stw r5, r11, 0          # where it starts, as written: (TOKEN)
 
     # Scan until the delimiter or end
 word_scan:
@@ -1559,6 +1589,14 @@ number_char_literal:
     bne r8, r9, number_fail
     # Get character value
     ldbu r10, r6, 1        # char between quotes
+    lui r9, %hi(word_buf)
+    addi r9, r9, %lo(word_buf)
+    bne r4, r9, number_done   # the interpreter's token is uppercased: 'z' is the
+    lui r9, %hi(var_token)    # character as written, after (TOKEN)'s sign and quote
+    addi r9, r9, %lo(var_token)
+    ldw r9, r9, 0
+    add r9, r9, r7
+    ldbu r10, r9, 1
     jal r0, number_done
 
 number_loop:
@@ -1815,7 +1853,12 @@ interpret_try_hook:
     addi r13, r13, %lo(interpret_after_hook)
     jal r0, interpret_run_xt
 interpret_after_hook:
-    ldw r6, r28, 0           # 0, 1 or 2
+    ldw r6, r28, 0           # 0, 1 or 2, or -1: the hook did it all (a float)
+    addi r7, r0, -1
+    bne r6, r7, interpret_hook_result
+    addi r28, r28, 4
+    jal r0, interpret_loop
+interpret_hook_result:
     bne r6, r0, interpret_after_number   # 1 or 2: as if NUMBER had said so
     addi r28, r28, -4        # a second cell, for interpret_error's drop of n and flag
     jal r0, interpret_error
@@ -1902,7 +1945,8 @@ comma_word:
     stw r2, r4, 0      # HERE += 4
     jal r0, next
 comma_overflow:
-    jal r0, abort_word
+    addi r1, r0, -8           # dictionary overflow
+    jal r0, throw_r1
 
 # Word: ALLOT ( n -- )  adjust HERE by n bytes
 .text
@@ -1927,7 +1971,8 @@ allot_word:
     stw r2, r3, 0
     jal r0, next
 allot_overflow:
-    jal r0, abort_word
+    addi r1, r0, -8           # dictionary overflow
+    jal r0, throw_r1
 
 # Word: [ ( -- )  enter interpret state (IMMEDIATE)
 .text
@@ -1994,7 +2039,7 @@ compile_only_done:
 
 head_immediate:
     .word head_rbrac
-    .byte 0x89
+    .byte 0x09         # not itself immediate: compiled, it marks the word its definition makes
     .ascii "IMMEDIATE"
     .align 2
 xt_immediate:
@@ -2204,6 +2249,9 @@ colon_header_done:
     lui r11, %hi(docol_word)
     addi r11, r11, %lo(docol_word)
     stw r4, r11, 0
+    lui r13, %hi(var_current_xt)
+    addi r13, r13, %lo(var_current_xt)
+    stw r13, r4, 0      # the XT RECURSE compiles
     addi r4, r4, 4
 
     # Update HERE and compilation wordlist head
@@ -2225,7 +2273,8 @@ colon_header_done:
 colon_done:
     jal r0, next
 colon_overflow:
-    jal r0, abort_word
+    addi r1, r0, -8           # dictionary overflow
+    jal r0, throw_r1
 
 # Word: IF ( -- patch ) IMMEDIATE
 .text
@@ -2496,15 +2545,16 @@ repeat_done:
 #   1 = ORIG  (unresolved forward branch: IF / ELSE / WHILE patch)
 #   2 = DEST  (backward target: BEGIN / WHILE begin)
 # Consumers verify the tag; ':' resets depth, ';' requires it back to 0.
-# On any imbalance: print a message and ABORT (matching gforth strictness).
+# On any imbalance: -22 THROW (matching gforth strictness); past 1024 open
+# constructs, -52.
 # Call with jal r31; clobbers r3-r7. r3 = tag for push/pop-expect.
 # ----------------------------------------------------------------------
 cf_push:
     lui  r4, %hi(var_cf_sp)
     addi r4, r4, %lo(var_cf_sp)
     ldw  r5, r4, 0            # sp
-    addi r6, r0, 64
-    bge  r5, r6, cf_error     # too deeply nested
+    addi r6, r0, 1024
+    bge  r5, r6, cf_overflow  # too deeply nested
     lui  r6, %hi(cf_stack)
     addi r6, r6, %lo(cf_stack)
     add  r6, r6, r5
@@ -2527,21 +2577,18 @@ cf_pop_expect:
     bne  r7, r3, cf_error     # wrong construct type
     jalr r0, r31, 0
 
+cf_overflow:
+    stw  r4, r0, 0            # cf_sp = 0
+    addi r1, r0, -52          # control-flow stack overflow
+    jal  r0, throw_r1
 cf_error:
-    # Reset the validation stack, print the message, and abort.
+    # Reset the validation stack and THROW; QUIT-HOOK reports it if no
+    # CATCH takes it
     lui  r4, %hi(var_cf_sp)
     addi r4, r4, %lo(var_cf_sp)
     stw  r4, r0, 0            # cf_sp = 0
-    lui  r1, %hi(cf_err_msg)
-    addi r1, r1, %lo(cf_err_msg)
-cf_error_loop:
-    ldbu r2, r1, 0
-    beq  r2, r0, cf_error_done
-    debug r2
-    addi r1, r1, 1
-    jal  r0, cf_error_loop
-cf_error_done:
-    jal  r0, abort_word
+    addi r1, r0, -22           # control structure mismatch
+    jal  r0, throw_r1
 
 # Word: XOR ( a b -- a^b )
 .text
@@ -2927,7 +2974,9 @@ xt_prompts_on:
 prompts_on_word:
     lui r1, %hi(var_prompt_enabled)
     addi r1, r1, %lo(var_prompt_enabled)
-    addi r2, r0, 1
+    lui r2, %hi(var_tty)
+    addi r2, r2, %lo(var_tty)
+    ldw r2, r2, 0              # a terminal's: a program read from a file or a pipe has none
     stw r1, r2, 0
     jal r0, next
 
@@ -3054,11 +3103,19 @@ ploop_runtime_word:
     addi r28, r28, 4       # pop n
     ldw r1, r27, 0         # r1 = index
     ldw r2, r27, 4         # r2 = limit
-    sub r3, r1, r2         # r3 = old_index - limit
+    # The loop ends when the index crosses the boundary between limit-1
+    # and limit (6.1.0140): with x = index - limit taken as unsigned, a
+    # step n >= 0 that carries out of x + n, or a step n < 0 that borrows.
+    # (A test of the signs of x and x + n fails once x + n overflows.)
+    sub r3, r1, r2         # r3 = x = old_index - limit
     add r4, r1, r7         # r4 = new_index = index + n
-    sub r5, r4, r2         # r5 = new_index - limit
-    xor r6, r3, r5         # sign-flip test
-    slt r6, r6, r0         # r6 = 1 if sign bit set (boundary crossed)
+    add r5, r3, r7         # r5 = x + n
+    blt r7, r0, ploop_down
+    sltu r6, r5, r3        # n >= 0: carry
+    jal r0, ploop_test
+ploop_down:
+    sltu r6, r3, r5        # n < 0: borrow
+ploop_test:
     bne r6, r0, ploop_exit
     # Continue loop: store new index, branch back
     stw r27, r4, 0         # update index on return stack
@@ -3414,7 +3471,8 @@ create_header_done:
 create_done:
     jal r0, next
 create_overflow:
-    jal r0, abort_word
+    addi r1, r0, -8           # dictionary overflow
+    jal r0, throw_r1
 
 # Word: DOES> ( -- ) IMMEDIATE compile-time
 # Compiles (DOES>) runtime token into current definition
@@ -3578,23 +3636,22 @@ squote_interpret:
     addi r3, r3, %lo(var_to_in)
     ldw r4, r3, 0
 
-    # Skip one leading space
-    bge r4, r2, squote_i_end
-    add r5, r1, r4
-    ldbu r6, r5, 0
-    addi r7, r0, 32
-    bne r6, r7, squote_i_loop
-    addi r4, r4, 1
+    # >IN is already past the space after S": the interpreter consumed it
+    addi r17, r16, 256     # the buffer's end
 squote_i_loop:
     bge r4, r2, squote_i_end
     add r5, r1, r4
     ldbu r6, r5, 0
     addi r7, r0, 34        # '"'
     beq r6, r7, squote_i_quote
+    bgeu r15, r17, squote_i_overflow
     stb r15, r6, 0
     addi r15, r15, 1
     addi r4, r4, 1
     jal r0, squote_i_loop
+squote_i_overflow:
+    addi r1, r0, -18       # longer than the 256 a buffer holds: parsed string overflow
+    jal r0, throw_r1
 squote_i_quote:
     addi r4, r4, 1         # skip past "
 squote_i_end:
@@ -3698,13 +3755,7 @@ dotquote_interpret:
     lui r12, %hi(var_to_in)
     addi r12, r12, %lo(var_to_in)
     ldw r4, r12, 0         # r12 = ptr to >IN, r4 = >IN value
-    # Skip one leading space
-    bge r4, r2, dotquote_i_end
-    add r5, r1, r4
-    ldbu r6, r5, 0
-    addi r7, r0, 32
-    bne r6, r7, dotquote_i_loop
-    addi r4, r4, 1
+    # >IN is already past the space after .": the interpreter consumed it
 dotquote_i_loop:
     bge r4, r2, dotquote_i_end
     add r5, r1, r4
@@ -3803,7 +3854,7 @@ xt_bracket_char:
 
 # Word: RECURSE ( -- ) IMMEDIATE compile-time
 # Compile a call to the word currently being defined.
-# Computes XT from LATEST header: aligned(header + 5 + (len & 0x7F))
+# The XT : or :NONAME recorded in var_current_xt.
 .text
     .align 2
 head_recurse:
@@ -3813,23 +3864,9 @@ head_recurse:
     .align 2
 xt_recurse:
     .word docol_word
-    .word xt_get_current   # wid of the compilation wordlist (its head is the definition being compiled)
-    .word xt_fetch         # read header address
-    .word xt_dup           # header header
     .word xt_lit
-    .word 4
-    .word xt_plus          # header (header+4)
-    .word xt_cfetch        # header len_byte
-    .word xt_lit
-    .word 31               # bits 7 (IMMEDIATE), 6 (smudged: it is, during its own definition), 5 (compile-only) are flags
-    .word xt_and           # header clean_len
-    .word xt_plus          # (header + clean_len)
-    .word xt_lit
-    .word 8                # 5 (link+len) + 3 (alignment round-up)
-    .word xt_plus          # (header + clean_len + 8)
-    .word xt_lit
-    .word -4               # 0xFFFFFFFC alignment mask
-    .word xt_and           # aligned XT
+    .word var_current_xt   # the XT : or :NONAME made (a :NONAME has no header to read it from)
+    .word xt_fetch
     .word xt_comma         # compile XT at HERE
     .word xt_exit
 
@@ -3950,7 +3987,8 @@ ccomma_word:
     stw r2, r4, 0          # update HERE
     jal r0, next
 ccomma_overflow:
-    jal r0, abort_word
+    addi r1, r0, -8           # dictionary overflow
+    jal r0, throw_r1
 
 # Word: U< ( u1 u2 -- flag ) unsigned less-than
 .text
@@ -4018,7 +4056,8 @@ hold_word:
     stw r2, r3, 0             # save updated HLD
     jal r0, next
 hold_overflow:
-    jal r0, abort_word
+    addi r1, r0, -17           # pictured numeric output string overflow
+    jal r0, throw_r1
 
 # Word: #> ( ud -- addr len ) End pictured numeric output
 .text
@@ -4068,7 +4107,8 @@ pick_word:
     stw r28, r2, 0         # replace TOS
     jal r0, next
 pick_oob:
-    jal r0, abort_word
+    addi r1, r0, -4           # stack underflow
+    jal r0, throw_r1
 
 # Word: 2! ( x1 x2 addr -- ) Store pair: x2 at addr, x1 at addr+4
 .text
@@ -4319,6 +4359,28 @@ head_evaluate:
 xt_evaluate:
     .word evaluate_word
 evaluate_word:
+    addi r1, r0, -1            # a string: SOURCE-ID is -1, BLK 0 (6.1.1360, 7.6.1.1360)
+    addi r28, r28, -8
+    stw r28, r1, 4
+    stw r28, r0, 0
+paren_evaluate_word:           # (EVALUATE) ( c-addr u id blk -- ): a line of a file, a block
+    ldw r9, r28, 0
+    addi r28, r28, 4
+    lui r1, %hi(var_blk)
+    addi r1, r1, %lo(var_blk)
+    ldw r2, r1, 0
+    stw r1, r9, 0
+    addi r27, r27, -4
+    stw r27, r2, 0             # push BLK
+    ldw r9, r28, 0
+    addi r28, r28, 4
+    lui r1, %hi(var_source_id)
+    addi r1, r1, %lo(var_source_id)
+    ldw r2, r1, 0
+    stw r1, r9, 0
+    addi r27, r27, -4
+    stw r27, r2, 0             # push SOURCE-ID
+
     # Save interpreter state on return stack
     lui r1, %hi(interp_saved_ip)
     addi r1, r1, %lo(interp_saved_ip)
@@ -4427,6 +4489,20 @@ evaluate_resume:
     addi r1, r1, %lo(interp_saved_ip)
     stw r1, r2, 0
 
+    # Restore SOURCE-ID
+    ldw r2, r27, 0
+    addi r27, r27, 4
+    lui r1, %hi(var_source_id)
+    addi r1, r1, %lo(var_source_id)
+    stw r1, r2, 0
+
+    # Restore BLK
+    ldw r2, r27, 0
+    addi r27, r27, 4
+    lui r1, %hi(var_blk)
+    addi r1, r1, %lo(var_blk)
+    stw r1, r2, 0
+
     jal r0, next
 
 # Word: ABORT ( -- ) Reset stacks and state, jump to REPL
@@ -4440,6 +4516,16 @@ head_abort:
 xt_abort:
     .word abort_word
 abort_word:
+    addi r1, r0, -1            # ABORT is -1 THROW (9.6.2.0670)
+    jal r0, throw_r1
+
+# abort_reset: what an uncaught THROW comes to, its code in r1 (kept in
+# THROW-CODE for QUIT-HOOK): the stacks emptied, interpretation state,
+# the user input device the input source, and the default search order
+abort_reset:
+    lui r2, %hi(var_throw_code)
+    addi r2, r2, %lo(var_throw_code)
+    stw r2, r1, 0
     lui r28, %hi(dstack_top)
     addi r28, r28, %lo(dstack_top)
     lui r27, %hi(rstack_top)
@@ -4466,8 +4552,36 @@ abort_word:
     addi r2, r2, %lo(search_order_count)
     addi r3, r0, 1
     stw r2, r3, 0              # search_order_count = 1
-    lui r26, %hi(cold_loop)
-    addi r26, r26, %lo(cold_loop)
+    jal r0, quit_source
+
+# quit_source: the user input device becomes the input source again, and
+# the line is read after QUIT-HOOK has run (it closes the files being
+# included and says where an uncaught error happened)
+quit_source:
+    lui r1, %hi(var_source_id)
+    addi r1, r1, %lo(var_source_id)
+    stw r1, r0, 0
+    lui r1, %hi(var_blk)
+    addi r1, r1, %lo(var_blk)
+    stw r1, r0, 0
+    lui r1, %hi(var_source_ptr)
+    addi r1, r1, %lo(var_source_ptr)
+    lui r2, %hi(tib)
+    addi r2, r2, %lo(tib)
+    stw r1, r2, 0
+    lui r1, %hi(var_source_len)
+    addi r1, r1, %lo(var_source_len)
+    stw r1, r0, 0
+    lui r1, %hi(var_to_in)
+    addi r1, r1, %lo(var_to_in)
+    stw r1, r0, 0
+    lui r1, %hi(interp_resume_target)
+    addi r1, r1, %lo(interp_resume_target)
+    lui r2, %hi(interpret_loop)
+    addi r2, r2, %lo(interpret_loop)
+    stw r1, r2, 0
+    lui r26, %hi(quit_entry)
+    addi r26, r26, %lo(quit_entry)
     jal r0, next
 
 # Word: (?DO) runtime ( limit start -- ) Conditional loop entry
@@ -4630,7 +4744,8 @@ two_div_word:
     stw r28, r1, 0
     jal r0, next
 
-# Word: SOURCE-ID ( -- a-addr )
+# Word: SOURCE-ID ( -- 0 | -1 | fileid ) the input source: 0 the user input
+# device, -1 a string (EVALUATE), else the file being included
 .text
     .align 2
 head_source_id:
@@ -4643,6 +4758,7 @@ xt_source_id:
 source_id_word:
     lui r1, %hi(var_source_id)
     addi r1, r1, %lo(var_source_id)
+    ldw r1, r1, 0
     addi r28, r28, -4
     stw r28, r1, 0
     jal r0, next
@@ -4677,21 +4793,20 @@ head_quit:
 xt_quit:
     .word quit_word
 quit_word:
+    lui r1, %hi(var_throw_code)
+    addi r1, r1, %lo(var_throw_code)
+    stw r1, r0, 0              # no error: QUIT-HOOK only closes the files
     # Reset return stack
     lui r27, %hi(rstack_top)
     addi r27, r27, %lo(rstack_top)
+    lui r1, %hi(var_catch_frame)
+    addi r1, r1, %lo(var_catch_frame)
+    stw r1, r0, 0              # the frames were on it
     # Reset state to 0 (interpreting)
     lui r1, %hi(var_state)
     addi r1, r1, %lo(var_state)
     stw r1, r0, 0
-    # Reset SOURCE-ID to 0 (Console)
-    lui r1, %hi(var_source_id)
-    addi r1, r1, %lo(var_source_id)
-    stw r1, r0, 0
-    # Jump to cold_loop
-    lui r26, %hi(cold_loop)
-    addi r26, r26, %lo(cold_loop)
-    jal r0, next
+    jal r0, quit_source
 
 # Word: LIMIT ( -- a-addr )
 .text
@@ -4765,12 +4880,12 @@ open_file_done:
     blt r1, r0, open_file_fail
     jal r0, open_file_push
 open_file_fail:
-    addi r2, r0, -1
+    addi r2, r0, -69          # ior: the code Table 9.1 gives the word
     add r1, r0, r0     # fileid = 0 on error
     jal r0, open_file_push
 open_file_err:
     add r1, r0, r0
-    addi r2, r0, -1
+    addi r2, r0, -69          # ior: the code Table 9.1 gives the word
 open_file_push:
     addi r28, r28, -4
     stw r28, r1, 0     # fileid
@@ -4802,7 +4917,7 @@ read_file_word:
     jal r0, read_file_push
 read_file_fail:
     add r3, r0, r0
-    addi r2, r0, -1
+    addi r2, r0, -70          # ior: the code Table 9.1 gives the word
 read_file_push:
     addi r28, r28, -4
     stw r28, r3, 0     # u2
@@ -4834,7 +4949,7 @@ write_file_word:
     bne r1, r14, write_file_fail
     jal r0, write_file_push
 write_file_fail:
-    addi r2, r0, -1
+    addi r2, r0, -75          # ior: the code Table 9.1 gives the word
 write_file_push:
     addi r28, r28, -4
     stw r28, r2, 0
@@ -4859,7 +4974,7 @@ close_file_word:
     blt r1, r0, close_file_fail
     jal r0, close_file_push
 close_file_fail:
-    addi r2, r0, -1
+    addi r2, r0, -62          # ior: the code Table 9.1 gives the word
 close_file_push:
     addi r28, r28, -4
     stw r28, r2, 0
@@ -4893,7 +5008,7 @@ file_size_word:
 file_size_fail:
     add r3, r0, r0
     add r4, r0, r0
-    addi r2, r0, -1
+    addi r2, r0, -66          # ior: the code Table 9.1 gives the word
 file_size_push:
     addi r28, r28, -4
     stw r28, r3, 0     # lo
@@ -4927,7 +5042,7 @@ reposition_file_word:
     blt r1, r0, reposition_file_fail
     jal r0, reposition_file_push
 reposition_file_fail:
-    addi r2, r0, -1
+    addi r2, r0, -73          # ior: the code Table 9.1 gives the word
 reposition_file_push:
     addi r28, r28, -4
     stw r28, r2, 0
@@ -4959,7 +5074,7 @@ file_position_word:
 file_position_fail:
     add r3, r0, r0
     add r4, r0, r0
-    addi r2, r0, -1
+    addi r2, r0, -65          # ior: the code Table 9.1 gives the word
 file_position_push:
     addi r28, r28, -4
     stw r28, r3, 0
@@ -5009,10 +5124,10 @@ delete_file_done:
     blt r1, r0, delete_file_fail
     jal r0, delete_file_push
 delete_file_fail:
-    addi r2, r0, -1
+    addi r2, r0, -64          # ior: the code Table 9.1 gives the word
     jal r0, delete_file_push
 delete_file_err:
-    addi r2, r0, -1
+    addi r2, r0, -64          # ior: the code Table 9.1 gives the word
 delete_file_push:
     addi r28, r28, -4
     stw r28, r2, 0
@@ -5078,10 +5193,10 @@ rename_file_done2:
     blt r1, r0, rename_file_fail
     jal r0, rename_file_push
 rename_file_fail:
-    addi r2, r0, -1
+    addi r2, r0, -72          # ior: the code Table 9.1 gives the word
     jal r0, rename_file_push
 rename_file_err:
-    addi r2, r0, -1
+    addi r2, r0, -72          # ior: the code Table 9.1 gives the word
 rename_file_push:
     addi r28, r28, -4
     stw r28, r2, 0
@@ -5108,6 +5223,10 @@ noname_word:
     stw r2, r3, 0              # [HERE] = docol_word (codeword)
     addi r2, r2, 4
     stw r1, r2, 0              # HERE += 4
+    addi r2, r2, -4
+    lui r4, %hi(var_current_xt)
+    addi r4, r4, %lo(var_current_xt)
+    stw r4, r2, 0              # the XT RECURSE compiles: it has no header to find it by
     lui r4, %hi(var_state)
     addi r4, r4, %lo(var_state)
     addi r5, r0, 1
@@ -5274,6 +5393,12 @@ se_load_source:
 
 se_parse_loop:
     bge r4, r2, se_end_parse
+    beq r12, r0, se_room       # compiling: into data space, unchecked (forth ISSUES)
+    addi r7, r16, 255          # interpreting: a 256-byte buffer; \m writes two
+    bltu r15, r7, se_room
+    addi r1, r0, -18           # parsed string overflow
+    jal r0, throw_r1
+se_room:
     add r5, r1, r4
     ldbu r6, r5, 0
     addi r7, r0, 34            # '"'
@@ -5496,9 +5621,9 @@ catch_word:
     addi r28, r28, 4           # DSP++
 
     # Push exception frame onto return stack:
-    #   [RSP+32] = old var_catch_frame
-    #   [RSP+28] = saved DSP
-    #   [RSP+4..24] = input source specification (SOURCE-PTR #TIB >IN SOURCE-ID),
+    #   [RSP+36] = old var_catch_frame
+    #   [RSP+32] = saved DSP
+    #   [RSP+4..28] = input source specification (SOURCE-PTR #TIB >IN SOURCE-ID BLK),
     #                 which THROW restores (9.3.1), and the outer interpreter's
     #                 resume state, which an EVALUATE inside the xt overwrites
     #   [RSP+0] = saved IP (caller's continuation)
@@ -5530,6 +5655,11 @@ catch_word:
     ldw r4, r3, 0
     addi r27, r27, -4
     stw r27, r4, 0             # push var_source_id
+    lui r3, %hi(var_blk)
+    addi r3, r3, %lo(var_blk)
+    ldw r4, r3, 0
+    addi r27, r27, -4
+    stw r27, r4, 0             # push BLK
     lui r3, %hi(interp_saved_ip)
     addi r3, r3, %lo(interp_saved_ip)
     ldw r4, r3, 0
@@ -5566,7 +5696,7 @@ catch_resume_word:
     # xt returned normally — pop exception frame
     ldw r2, r27, 0             # pop saved IP
     addi r27, r27, 4
-    addi r27, r27, 24          # drop the six saved input-source / resume cells
+    addi r27, r27, 28          # drop the seven saved input-source / resume cells
     ldw r3, r27, 0             # pop saved DSP (discard — stack is fine)
     addi r27, r27, 4
     ldw r4, r27, 0             # pop old_catch_frame
@@ -5601,6 +5731,7 @@ xt_throw:
 throw_word:
     ldw r1, r28, 0             # r1 = n (throw code)
     addi r28, r28, 4           # pop n
+throw_r1:                      # the kernel's own errors come here, the code in r1
 
     # If n=0, just continue
     beq r1, r0, throw_zero
@@ -5627,6 +5758,11 @@ throw_word:
     lui r3, %hi(interp_saved_ip)
     addi r3, r3, %lo(interp_saved_ip)
     stw r3, r4, 0              # restore interp_saved_ip
+    ldw r4, r27, 0
+    addi r27, r27, 4
+    lui r3, %hi(var_blk)
+    addi r3, r3, %lo(var_blk)
+    stw r3, r4, 0              # restore BLK
     ldw r4, r27, 0
     addi r27, r27, 4
     lui r3, %hi(var_source_id)
@@ -5665,8 +5801,8 @@ throw_zero:
     jal r0, next
 
 throw_no_catch:
-    # No catch frame — ABORT
-    jal r0, abort_word
+    # No catch frame: reset, and QUIT-HOOK reports it
+    jal r0, abort_reset
 
 # ======================================================================
 # Search-Order Word Set
@@ -5792,6 +5928,11 @@ set_order_word:
     stw r2, r3, 0          # count = 1
     jal r0, next
 set_order_normal:
+    addi r2, r0, 8
+    bge r2, r1, set_order_fits
+    addi r1, r0, -49           # more than the eight slots: search-order overflow
+    jal r0, throw_r1
+set_order_fits:
     # Pop n wids from stack into search_order[0..n-1]
     # Stack has: wid1 (top) ... widn (deepest). wid1 goes to [0].
     lui r2, %hi(search_order)
@@ -6099,6 +6240,1036 @@ tube_keys_word:
     jal r0, next
 
 # ----------------------------------------------------------------------
+# Running programs: files as the input source, and what QUIT does
+# ----------------------------------------------------------------------
+
+# Word: (EVALUATE) ( c-addr u id -- ) EVALUATE with SOURCE-ID id: a line
+# of the file INCLUDE-FILE reads (11.6.1.1717)
+.text
+    .align 2
+head_paren_evaluate:
+    .word head_tube_keys
+    .byte 10
+    .ascii "(EVALUATE)"
+    .align 2
+xt_paren_evaluate:
+    .word paren_evaluate_word
+
+# Word: QUIT-HOOK ( -- a-addr ) variable: an xt run each time QUIT, ABORT
+# or an uncaught THROW returns to the user input device; the prelude's
+# closes the files being included and reports the error
+.text
+    .align 2
+head_quit_hook:
+    .word head_paren_evaluate
+    .byte 9
+    .ascii "QUIT-HOOK"
+    .align 2
+xt_quit_hook:
+    .word quit_hook_word
+quit_hook_word:
+    lui r1, %hi(var_quit_hook)
+    addi r1, r1, %lo(var_quit_hook)
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+# Word: THROW-CODE ( -- n ) the code of the THROW no CATCH took, -1 for
+# ABORT; 0 after QUIT
+.text
+    .align 2
+head_throw_code:
+    .word head_quit_hook
+    .byte 10
+    .ascii "THROW-CODE"
+    .align 2
+xt_throw_code:
+    .word throw_code_word
+throw_code_word:
+    lui r1, %hi(var_throw_code)
+    addi r1, r1, %lo(var_throw_code)
+    ldw r1, r1, 0
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+# Word: RP@ ( -- addr ) the return stack pointer: which INCLUDE-FILE
+# frames a THROW has left behind
+.text
+    .align 2
+head_rp_fetch:
+    .word head_throw_code
+    .byte 3
+    .ascii "RP@"
+    .align 2
+xt_rp_fetch:
+    .word rp_fetch_word
+rp_fetch_word:
+    addi r28, r28, -4
+    stw r28, r27, 0
+    jal r0, next
+
+# Word: (TOKEN) ( -- c-addr ) where the token (WORD) last parsed starts in
+# the input, as written: (WORD) gives it uppercased; NUMBER-HOOK reads 'c'
+# from here
+.text
+    .align 2
+head_paren_token:
+    .word head_rp_fetch
+    .byte 7
+    .ascii "(TOKEN)"
+    .align 2
+xt_paren_token:
+    .word paren_token_word
+paren_token_word:
+    lui r1, %hi(var_token)
+    addi r1, r1, %lo(var_token)
+    ldw r1, r1, 0
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+# Word: (SLIT) ( -- c-addr u ) the runtime of a string literal, its length
+# and characters inline after it, padded to a cell; SLITERAL compiles it
+.text
+    .align 2
+head_slit:
+    .word head_paren_token
+    .byte 6
+    .ascii "(SLIT)"
+    .align 2
+    .word sliteral_word        # the XT: (SLIT)'s own cell
+
+# Word: RESIZE-FILE ( ud fileid -- ior ) (11.6.1.2147)
+.text
+    .align 2
+head_resize_file:
+    .word head_slit
+    .byte 11
+    .ascii "RESIZE-FILE"
+    .align 2
+xt_resize_file:
+    .word resize_file_word
+resize_file_word:
+    ldw r3, r28, 0             # fileid
+    ldw r6, r28, 4             # hi
+    ldw r4, r28, 8             # lo
+    addi r28, r28, 8
+    bne r6, r0, resize_file_fail
+    blt r4, r0, resize_file_fail   # ftruncate takes an int
+    jal ftruncate
+    add r2, r0, r0
+    beq r1, r0, resize_file_push
+resize_file_fail:
+    addi r2, r0, -74           # ior: the code Table 9.1 gives the word
+resize_file_push:
+    stw r28, r2, 0
+    jal r0, next
+
+# Word: FILE-STATUS ( c-addr u -- x ior ) (11.6.2.1524): x is the file's
+# mode, as stat gives it
+.text
+    .align 2
+head_file_status:
+    .word head_resize_file
+    .byte 11
+    .ascii "FILE-STATUS"
+    .align 2
+xt_file_status:
+    .word file_status_word
+file_status_word:
+    ldw r4, r28, 0             # u
+    ldw r5, r28, 4             # c-addr
+    addi r7, r0, 512
+    bgeu r4, r7, file_status_fail
+    lui r8, %hi(file_path_buf)
+    addi r8, r8, %lo(file_path_buf)
+    add r9, r0, r0
+file_status_copy:
+    bgeu r9, r4, file_status_copied
+    add r10, r5, r9
+    ldbu r11, r10, 0
+    add r10, r8, r9
+    stb r10, r11, 0
+    addi r9, r9, 1
+    jal r0, file_status_copy
+file_status_copied:
+    add r10, r8, r4
+    stb r10, r0, 0
+    add r3, r8, r0
+    lui r4, %hi(file_stat_buf)
+    addi r4, r4, %lo(file_stat_buf)
+    jal stat
+    bne r1, r0, file_status_fail
+    lui r4, %hi(file_stat_buf)
+    addi r4, r4, %lo(file_stat_buf)
+    ldw r1, r4, 16             # st_mode
+    add r2, r0, r0
+    jal r0, file_status_push
+file_status_fail:
+    add r1, r0, r0
+    addi r2, r0, -67           # ior: the code Table 9.1 gives the word
+file_status_push:
+    stw r28, r1, 4
+    stw r28, r2, 0
+    jal r0, next
+
+# Word: KEY? ( -- flag ) (10.6.1.1755): a character is waiting on the
+# standard input (poll; what the C library has read ahead it cannot see)
+.text
+    .align 2
+head_key_question:
+    .word head_file_status
+    .byte 4
+    .ascii "KEY?"
+    .align 2
+xt_key_question:
+    .word key_question_word
+key_question_word:
+    lui r3, %hi(file_stat_buf)
+    addi r3, r3, %lo(file_stat_buf)
+    stw r3, r0, 0              # fd 0
+    addi r4, r0, 1
+    stw r3, r4, 4              # events POLLIN, revents 0
+    addi r4, r0, 1             # one descriptor
+    add r5, r0, r0             # no waiting
+    jal poll
+    slt r1, r0, r1             # 1 if ready
+    sub r1, r0, r1             # -1 or 0
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+# Word: TIME&DATE ( -- +n1 +n2 +n3 +n4 +n5 +n6 ) (10.6.2.2292): second,
+# minute, hour, day, month (1-12) and year, the local time
+.text
+    .align 2
+head_time_date:
+    .word head_key_question
+    .byte 9
+    .ascii "TIME&DATE"
+    .align 2
+xt_time_date:
+    .word time_date_word
+time_date_word:
+    lui r3, %hi(file_stat_buf)
+    addi r3, r3, %lo(file_stat_buf)
+    jal time                   # time(&t): t in file_stat_buf
+    lui r3, %hi(file_stat_buf)
+    addi r3, r3, %lo(file_stat_buf)
+    jal localtime
+    ldw r2, r1, 0              # tm_sec
+    addi r28, r28, -24
+    stw r28, r2, 20
+    ldw r2, r1, 4              # tm_min
+    stw r28, r2, 16
+    ldw r2, r1, 8              # tm_hour
+    stw r28, r2, 12
+    ldw r2, r1, 12             # tm_mday
+    stw r28, r2, 8
+    ldw r2, r1, 16             # tm_mon, from 0
+    addi r2, r2, 1
+    stw r28, r2, 4
+    ldw r2, r1, 20             # tm_year, from 1900
+    addi r2, r2, 1900
+    stw r28, r2, 0
+    jal r0, next
+
+# ----------------------------------------------------------------------
+# The Memory-Allocation word set (14.6.1): the C library's heap
+# ----------------------------------------------------------------------
+
+# Word: ALLOCATE ( u -- a-addr ior )
+.text
+    .align 2
+head_allocate:
+    .word head_time_date
+    .byte 8
+    .ascii "ALLOCATE"
+    .align 2
+xt_allocate:
+    .word allocate_word
+allocate_word:
+    ldw r3, r28, 0
+    bne r3, r0, allocate_some
+    addi r3, r0, 1             # 0 bytes: an address all the same, one FREE takes
+allocate_some:
+    jal malloc
+    stw r28, r1, 0
+    add r2, r0, r0
+    bne r1, r0, allocate_push
+    addi r2, r0, -59           # ior: the code Table 9.1 gives the word
+allocate_push:
+    addi r28, r28, -4
+    stw r28, r2, 0
+    jal r0, next
+
+# Word: FREE ( a-addr -- ior )
+.text
+    .align 2
+head_free:
+    .word head_allocate
+    .byte 4
+    .ascii "FREE"
+    .align 2
+xt_free:
+    .word free_word
+free_word:
+    ldw r3, r28, 0
+    jal free
+    stw r28, r0, 0
+    jal r0, next
+
+# Word: RESIZE ( a-addr1 u -- a-addr2 ior ): when it fails, a-addr1 is
+# still the region, unchanged, and a-addr2 is a-addr1
+.text
+    .align 2
+head_resize:
+    .word head_free
+    .byte 6
+    .ascii "RESIZE"
+    .align 2
+xt_resize:
+    .word resize_word
+resize_word:
+    ldw r4, r28, 0
+    ldw r3, r28, 4
+    bne r4, r0, resize_some
+    addi r4, r0, 1
+resize_some:
+    jal realloc
+    add r2, r0, r0
+    bne r1, r0, resize_push
+    ldw r1, r28, 4             # failed: the region it had
+    addi r2, r0, -61           # ior: the code Table 9.1 gives the word
+resize_push:
+    stw r28, r1, 4
+    stw r28, r2, 0
+    jal r0, next
+
+# Word: CF-DEPTH ( -- a-addr ) and CF-STACK ( -- c-addr ): the compiler's
+# control-flow tags (a byte each, 1 orig, 2 dest), which CS-PICK and
+# CS-ROLL move with the items
+.text
+    .align 2
+head_cf_depth:
+    .word head_resize
+    .byte 8
+    .ascii "CF-DEPTH"
+    .align 2
+    .word cf_depth_word
+cf_depth_word:
+    lui r1, %hi(var_cf_sp)
+    addi r1, r1, %lo(var_cf_sp)
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+.text
+    .align 2
+head_cf_stack:
+    .word head_cf_depth
+    .byte 8
+    .ascii "CF-STACK"
+    .align 2
+    .word cf_stack_word
+cf_stack_word:
+    lui r1, %hi(cf_stack)
+    addi r1, r1, %lo(cf_stack)
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+# Word: BLK ( -- a-addr ) the block being interpreted, 0 if none; part of
+# the input source specification, which EVALUATE, (EVALUATE) and CATCH
+# save and restore
+.text
+    .align 2
+head_blk:
+    .word head_cf_stack
+    .byte 3
+    .ascii "BLK"
+    .align 2
+    .word blk_word
+blk_word:
+    lui r1, %hi(var_blk)
+    addi r1, r1, %lo(var_blk)
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+# Word: LOCALS-LIST ( -- a-addr ) the headers of the definition's locals,
+# which FIND searches before the search order; the prelude's Locals set
+# builds them
+.text
+    .align 2
+head_locals_list:
+    .word head_blk
+    .byte 11
+    .ascii "LOCALS-LIST"
+    .align 2
+    .word locals_list_word
+locals_list_word:
+    lui r1, %hi(var_locals)
+    addi r1, r1, %lo(var_locals)
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+# ----------------------------------------------------------------------
+# The Floating-Point word set's primitives (12.6): IEEE doubles on a
+# stack of their own, 1024 deep, growing down from fstack_top; the rest
+# of the set is in the prelude.  fpop_a pops into the pair (r4,r5),
+# fpop_b into (r6,r7), fpush pushes (r1,r2), where C returns a double;
+# link r31, clobbering r9-r11.  An empty stack THROWs -45, a full one -44.
+# ----------------------------------------------------------------------
+fpop_a:
+    lui r9, %hi(var_fsp)
+    addi r9, r9, %lo(var_fsp)
+    ldw r10, r9, 0
+    lui r11, %hi(fstack_top)
+    addi r11, r11, %lo(fstack_top)
+    bgeu r10, r11, fs_underflow
+    ldw r4, r10, 0
+    ldw r5, r10, 4
+    addi r10, r10, 8
+    stw r9, r10, 0
+    jalr r0, r31, 0
+fpop_b:
+    lui r9, %hi(var_fsp)
+    addi r9, r9, %lo(var_fsp)
+    ldw r10, r9, 0
+    lui r11, %hi(fstack_top)
+    addi r11, r11, %lo(fstack_top)
+    bgeu r10, r11, fs_underflow
+    ldw r6, r10, 0
+    ldw r7, r10, 4
+    addi r10, r10, 8
+    stw r9, r10, 0
+    jalr r0, r31, 0
+fpush:
+    lui r9, %hi(var_fsp)
+    addi r9, r9, %lo(var_fsp)
+    ldw r10, r9, 0
+    addi r10, r10, -8
+    lui r11, %hi(fstack)
+    addi r11, r11, %lo(fstack)
+    bltu r10, r11, fs_overflow
+    stw r10, r1, 0
+    stw r10, r2, 4
+    stw r9, r10, 0
+    jalr r0, r31, 0
+fs_underflow:
+    addi r1, r0, -45
+    jal r0, throw_r1
+fs_overflow:
+    addi r1, r0, -44
+    jal r0, throw_r1
+
+.text
+    .align 2
+head_fplus:
+    .word head_locals_list
+    .byte 2
+    .ascii "F+"
+    .align 2
+    .word fplus_word
+fplus_word:
+    jal r31, fpop_b
+    jal r31, fpop_a
+    fadd.d r4, r4, r6
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fminus:
+    .word head_fplus
+    .byte 2
+    .ascii "F-"
+    .align 2
+    .word fminus_word
+fminus_word:
+    jal r31, fpop_b
+    jal r31, fpop_a
+    fsub.d r4, r4, r6
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fstar:
+    .word head_fminus
+    .byte 2
+    .ascii "F*"
+    .align 2
+    .word fstar_word
+fstar_word:
+    jal r31, fpop_b
+    jal r31, fpop_a
+    fmul.d r4, r4, r6
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fslash:
+    .word head_fstar
+    .byte 2
+    .ascii "F/"
+    .align 2
+    .word fslash_word
+fslash_word:
+    jal r31, fpop_b
+    jal r31, fpop_a
+    fdiv.d r4, r4, r6
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fsqrt:
+    .word head_fslash
+    .byte 5
+    .ascii "FSQRT"
+    .align 2
+    .word fsqrt_word
+fsqrt_word:
+    jal r31, fpop_a
+    fsqrt.d r4, r4, r0
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fnegate:
+    .word head_fsqrt
+    .byte 7
+    .ascii "FNEGATE"
+    .align 2
+    .word fnegate_word
+fnegate_word:
+    jal r31, fpop_a
+    fneg.d r4, r4, r0
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fabs:
+    .word head_fnegate
+    .byte 4
+    .ascii "FABS"
+    .align 2
+    .word fabs_word
+fabs_word:
+    jal r31, fpop_a
+    fabs.d r4, r4, r0
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fzless:
+    .word head_fabs
+    .byte 3
+    .ascii "F0<"
+    .align 2
+    .word fzless_word
+fzless_word:
+    jal r31, fpop_a
+    add r6, r0, r0
+    add r7, r0, r0
+    flt.d r1, r4, r6
+    sub r1, r0, r1             # 1 -> -1
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+.text
+    .align 2
+head_fzequal:
+    .word head_fzless
+    .byte 3
+    .ascii "F0="
+    .align 2
+    .word fzequal_word
+fzequal_word:
+    jal r31, fpop_a
+    add r6, r0, r0
+    add r7, r0, r0
+    feq.d r1, r4, r6
+    sub r1, r0, r1             # 1 -> -1
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+.text
+    .align 2
+head_fless:
+    .word head_fzequal
+    .byte 2
+    .ascii "F<"
+    .align 2
+    .word fless_word
+fless_word:
+    jal r31, fpop_b
+    jal r31, fpop_a
+    flt.d r1, r4, r6
+    sub r1, r0, r1             # 1 -> -1
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+.text
+    .align 2
+head_dtof:
+    .word head_fless
+    .byte 3
+    .ascii "D>F"
+    .align 2
+    .word dtof_word
+dtof_word:
+    ldw r5, r28, 0             # hi
+    ldw r4, r28, 4             # lo
+    addi r28, r28, 8
+    fcvt.d.l r4, r4, r0
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_ftod:
+    .word head_dtof
+    .byte 3
+    .ascii "F>D"
+    .align 2
+    .word ftod_word
+ftod_word:
+    jal r31, fpop_a
+    fcvt.l.d r4, r4, r0
+    addi r28, r28, -8
+    stw r28, r4, 4             # lo
+    stw r28, r5, 0             # hi
+    jal r0, next
+
+.text
+    .align 2
+head_stof:
+    .word head_ftod
+    .byte 3
+    .ascii "S>F"
+    .align 2
+    .word stof_word
+stof_word:
+    ldw r3, r28, 0
+    addi r28, r28, 4
+    fcvt.d.w r4, r3, r0
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_ftos:
+    .word head_stof
+    .byte 3
+    .ascii "F>S"
+    .align 2
+    .word ftos_word
+ftos_word:
+    jal r31, fpop_a
+    fcvt.w.d r1, r4, r0
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+.text
+    .align 2
+head_ffetch:
+    .word head_ftos
+    .byte 2
+    .ascii "F@"
+    .align 2
+    .word ffetch_word
+ffetch_word:
+    ldw r3, r28, 0
+    addi r28, r28, 4
+    ldw r1, r3, 0
+    ldw r2, r3, 4
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fstore:
+    .word head_ffetch
+    .byte 2
+    .ascii "F!"
+    .align 2
+    .word fstore_word
+fstore_word:
+    jal r31, fpop_a
+    ldw r1, r28, 0
+    addi r28, r28, 4
+    stw r1, r4, 0
+    stw r1, r5, 4
+    jal r0, next
+
+.text
+    .align 2
+head_sffetch:
+    .word head_fstore
+    .byte 3
+    .ascii "SF@"
+    .align 2
+    .word sffetch_word
+sffetch_word:
+    ldw r3, r28, 0
+    addi r28, r28, 4
+    ldw r3, r3, 0
+    fcvt.d.s r4, r3, r0
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_sfstore:
+    .word head_sffetch
+    .byte 3
+    .ascii "SF!"
+    .align 2
+    .word sfstore_word
+sfstore_word:
+    jal r31, fpop_a
+    fcvt.s.d r3, r4, r0
+    ldw r1, r28, 0
+    addi r28, r28, 4
+    stw r1, r3, 0
+    jal r0, next
+
+.text
+    .align 2
+head_fdrop:
+    .word head_sfstore
+    .byte 5
+    .ascii "FDROP"
+    .align 2
+    .word fdrop_word
+fdrop_word:
+    jal r31, fpop_a
+    jal r0, next
+
+.text
+    .align 2
+head_fdup:
+    .word head_fdrop
+    .byte 4
+    .ascii "FDUP"
+    .align 2
+    .word fdup_word
+fdup_word:
+    jal r31, fpop_a
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fswap:
+    .word head_fdup
+    .byte 5
+    .ascii "FSWAP"
+    .align 2
+    .word fswap_word
+fswap_word:
+    jal r31, fpop_b
+    jal r31, fpop_a
+    add r1, r6, r0
+    add r2, r7, r0
+    jal r31, fpush
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fover:
+    .word head_fswap
+    .byte 5
+    .ascii "FOVER"
+    .align 2
+    .word fover_word
+fover_word:
+    jal r31, fpop_b
+    jal r31, fpop_a
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    add r1, r6, r0
+    add r2, r7, r0
+    jal r31, fpush
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_frot:
+    .word head_fover
+    .byte 4
+    .ascii "FROT"
+    .align 2
+    .word frot_word
+frot_word:
+    jal r31, fpop_b            # r3
+    add r12, r6, r0
+    add r13, r7, r0
+    jal r31, fpop_b            # r2
+    jal r31, fpop_a            # r1
+    add r1, r6, r0
+    add r2, r7, r0
+    jal r31, fpush
+    add r1, r12, r0
+    add r2, r13, r0
+    jal r31, fpush
+    add r1, r4, r0
+    add r2, r5, r0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_flit:
+    .word head_frot
+    .byte 6
+    .ascii "(FLIT)"
+    .align 2
+    .word flit_word
+flit_word:
+    ldw r1, r26, 0
+    ldw r2, r26, 4
+    addi r26, r26, 8
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fsp:
+    .word head_flit
+    .byte 5
+    .ascii "(FSP)"
+    .align 2
+    .word fsp_word
+fsp_word:
+    lui r1, %hi(var_fsp)
+    addi r1, r1, %lo(var_fsp)
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+.text
+    .align 2
+head_flibm1:
+    .word head_fsp
+    .byte 8
+    .ascii "(FLIBM1)"
+    .align 2
+    .word flibm1_word
+flibm1_word:
+    ldw r1, r28, 0             # ( n -- ) ( F: r1 -- r2 ): libm1_table[n](r1)
+    addi r28, r28, 4
+    add r1, r1, r1
+    add r1, r1, r1
+    lui r2, %hi(libm1_table)
+    addi r2, r2, %lo(libm1_table)
+    add r1, r1, r2
+    ldw r12, r1, 0
+    jal r31, fpop_a
+    add r3, r4, r0
+    add r4, r5, r0
+    jalr r31, r12, 0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_flibm2:
+    .word head_flibm1
+    .byte 8
+    .ascii "(FLIBM2)"
+    .align 2
+    .word flibm2_word
+flibm2_word:
+    ldw r1, r28, 0             # ( n -- ) ( F: r1 r2 -- r3 ): libm2_table[n](r1, r2)
+    addi r28, r28, 4
+    add r1, r1, r1
+    add r1, r1, r1
+    lui r2, %hi(libm2_table)
+    addi r2, r2, %lo(libm2_table)
+    add r1, r1, r2
+    ldw r12, r1, 0
+    jal r31, fpop_b
+    jal r31, fpop_a
+    add r3, r4, r0
+    add r4, r5, r0
+    add r5, r6, r0
+    add r6, r7, r0
+    jalr r31, r12, 0
+    jal r31, fpush
+    jal r0, next
+
+.text
+    .align 2
+head_fdtoa:
+    .word head_flibm2
+    .byte 7
+    .ascii "(FDTOA)"
+    .align 2
+    .word fdtoa_word
+fdtoa_word:
+    # ( n -- c-addr u decpt sign ) ( F: r -- ): dtoa mode 2, n digits at most;
+    # the string is dtoa's, given back with (FREEDTOA)
+    jal r31, fpop_a
+    add r3, r4, r0
+    add r4, r5, r0
+    ldw r6, r28, 0
+    addi r28, r28, 4
+    addi r5, r0, 2
+    lui r7, %hi(fdtoa_decpt)
+    addi r7, r7, %lo(fdtoa_decpt)
+    lui r8, %hi(fdtoa_sign)
+    addi r8, r8, %lo(fdtoa_sign)
+    lui r9, %hi(fdtoa_rve)
+    addi r9, r9, %lo(fdtoa_rve)
+    jal dtoa
+    lui r9, %hi(fdtoa_rve)
+    addi r9, r9, %lo(fdtoa_rve)
+    ldw r2, r9, 0
+    sub r2, r2, r1
+    addi r28, r28, -16
+    stw r28, r1, 12
+    stw r28, r2, 8
+    lui r7, %hi(fdtoa_decpt)
+    addi r7, r7, %lo(fdtoa_decpt)
+    ldw r7, r7, 0
+    stw r28, r7, 4
+    lui r8, %hi(fdtoa_sign)
+    addi r8, r8, %lo(fdtoa_sign)
+    ldw r8, r8, 0
+    sub r8, r0, r8
+    stw r28, r8, 0
+    jal r0, next
+
+.text
+    .align 2
+head_freedtoa:
+    .word head_fdtoa
+    .byte 10
+    .ascii "(FREEDTOA)"
+    .align 2
+    .word freedtoa_word
+freedtoa_word:
+    ldw r3, r28, 0
+    addi r28, r28, 4
+    jal freedtoa
+    jal r0, next
+
+.text
+    .align 2
+head_fstrtod:
+    .word head_freedtoa
+    .byte 8
+    .ascii "(STRTOD)"
+    .align 2
+    .word fstrtod_word
+fstrtod_word:
+    # ( c-addr -- c-addr2 ) ( F: -- r ): strtod of a NUL-ended string, and where it stopped
+    ldw r3, r28, 0
+    lui r4, %hi(fdtoa_rve)
+    addi r4, r4, %lo(fdtoa_rve)
+    jal strtod
+    lui r4, %hi(fdtoa_rve)
+    addi r4, r4, %lo(fdtoa_rve)
+    ldw r4, r4, 0
+    stw r28, r4, 0
+    jal r31, fpush
+    jal r0, next
+
+.data
+    .align 2
+libm1_table:                   # (FLIBM1)'s functions, by number
+    .word floor, rint, trunc, sin, cos, tan, asin, acos, atan
+    .word sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, log, log1p, log10
+libm2_table:                   # (FLIBM2)'s
+    .word atan2, pow
+var_fsp:        .word fstack_top
+fdtoa_decpt:    .word 0
+fdtoa_sign:     .word 0
+fdtoa_rve:      .word 0
+.bss
+    .align 3
+fstack:         .space 8192
+fstack_top:
+.text
+
+# internal words of the boot thread
+    .align 2
+xt_banner:
+    .word banner_word
+xt_run_quit_hook:
+    .word run_quit_hook_word
+
+# the banner, when the input is a terminal
+banner_word:
+    lui r1, %hi(var_tty)
+    addi r1, r1, %lo(var_tty)
+    ldw r1, r1, 0
+    beq r1, r0, banner_done
+    lui r5, %hi(str_banner)
+    addi r5, r5, %lo(str_banner)
+    addi r4, r5, 14
+banner_loop:
+    bgeu r5, r4, banner_done
+    ldbu r3, r5, 0
+    debug r3
+    addi r5, r5, 1
+    jal r0, banner_loop
+banner_done:
+    jal r0, next
+
+# QUIT-HOOK's xt, if one is set; it returns to the loop
+run_quit_hook_word:
+    lui r1, %hi(var_quit_hook)
+    addi r1, r1, %lo(var_quit_hook)
+    ldw r25, r1, 0
+    beq r25, r0, banner_done
+    ldw r24, r25, 0
+    jalr r0, r24, 0
+
+# ----------------------------------------------------------------------
 # Variables
 # ----------------------------------------------------------------------
 .data
@@ -6107,8 +7278,15 @@ var_state:      .word 0
 var_base:       .word 10
 var_here:       .word user_dictionary
 var_latest:
-    .word head_tube_keys           # Point to last defined word
+    .word head_fstrtod                 # Point to last defined word
 var_to_in:      .word 0
+var_current_xt: .word 0            # the XT of the definition : or :NONAME began (RECURSE)
+var_token:      .word 0            # where the last token WORD or (WORD) parsed starts in the input
+var_locals:     .word 0            # LOCALS-LIST: the last local's header, 0 when none
+var_blk:        .word 0            # BLK: the block being interpreted, 0 if none (7.6.1.0790)
+var_tty:        .word 0            # the input is a terminal (isatty at start)
+var_quit_hook:  .word 0            # xt run when QUIT, ABORT or an uncaught THROW returns to the input
+var_throw_code: .word 0            # the code of that THROW (0 after QUIT)
 var_source_id:  .word 0            # 0 = Console
 var_source_ptr: .word tib
 var_source_len: .word 0
@@ -6122,8 +7300,6 @@ var_smudged:        .word 0            # Header ':' hid (length-byte bit 6) for 
 var_number_hook:    .word 0            # xt the interpreter runs when NUMBER fails ( c-addr -- d 2 | n 1 | 0 ); prelude sets it
 cache_epoch:        .word 1            # bumped by every new header; dates the cache's negative entries
 var_found_header:   .word 0            # header FIND last matched; the interpreter reads its compile-only bit
-cf_err_msg:         .ascii "\n? unbalanced control structure\n"
-                    .byte 0
 compile_only_msg:   .ascii " is compile-only\n"
                     .byte 0
     .align 2
@@ -6151,7 +7327,7 @@ interp_resume_xt:
 # Zero-filled buffers go in .bss to avoid bloating the binary
 .bss
     .align 2
-tib:            .space 256         # Terminal Input Buffer
+tib:            .space 4096        # Terminal Input Buffer: a line of the user input device
 user_dictionary: .space 2097152    # 2MB space for new words
 user_dictionary_end:
 word_buf:       .space 256         # (WORD) / : / CREATE counted-name buffer (len+name): the interpreter's
@@ -6165,7 +7341,7 @@ squote_ibuf1:    .space 256        # S" interpret-mode transient buffer 1
 squote_ibuf2:    .space 256        # S" interpret-mode transient buffer 2
 squote_ibuf3:    .space 256        # S" interpret-mode transient buffer 3
 squote_iwhich:   .space 4          # Toggle: which transient buffer to use next
-cf_stack:        .space 64         # Control-flow validation stack (one tag byte per open construct)
+cf_stack:        .space 1024       # Control-flow validation stack (one tag byte per open construct)
     .align 2
 dict_cache:      .space 16384      # 1024 x {hash, wid, header, epoch}: the dictionary lookup cache
 
@@ -6187,14 +7363,11 @@ cold_start_body:
     .word xt_base
     .word xt_store
 
-    # Print banner
-    .word xt_lit
-    .word str_banner
-    .word xt_lit
-    .word 14
-    .word xt_type
+    .word xt_banner
 
-    # REPL loop
+    # QUIT and an uncaught THROW come in here: the hook, then the loop
+quit_entry:
+    .word xt_run_quit_hook
 cold_loop:
     # Conditional prompt: check var_prompt_enabled
     .word xt_lit
@@ -6212,7 +7385,7 @@ cold_loop:
 cold_after_prompt:
     .word xt_tib       # TIB address
     .word xt_lit
-    .word 256  # Max length
+    .word 4096 # Max length
     .word xt_accept    # Returns count (-1 = EOF)
 
     # Check EOF: count == -1?
