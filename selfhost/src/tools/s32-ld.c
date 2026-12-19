@@ -2387,9 +2387,11 @@ int parse_mmio_size(char *arg) {
     val = 0;
     while (*arg) {
         if (*arg < '0' || *arg > '9') return 0;
+        if (val > 214748363) return 0;          /* past 2GB: refused, not wrapped */
         val = val * 10 + (*arg - '0');
         arg = arg + 1;
     }
+    if (val > 2147483647 / mult) return 0;
     return val * mult;
 }
 
@@ -2512,7 +2514,7 @@ int main(int argc, char **argv) {
     ostrtab_init();
 
     if (argc < 3) {
-        fputs("Usage: s32-ld-port -o output.s32x [--mmio SIZE] [--heap-size SIZE|max] [--stack-size SIZE] [--mem-size SIZE] [--code-size SIZE] [-L DIR] file1 [-lNAME] file2 ...\n", stderr);
+        fputs("Usage: s32-ld -o output.s32x [--mmio SIZE] [--heap-size SIZE|max] [--stack-size SIZE] [--mem-size SIZE] [--code-size SIZE] [-L DIR] file1 [-lNAME] file2 ...\n", stderr);
         return 1;
     }
 
@@ -2546,6 +2548,10 @@ int main(int argc, char **argv) {
                 return 1;
             }
             mmio_size_arg = parse_mmio_size(argv[i]);
+            if (mmio_size_arg <= 0) {
+                fputs("error: bad --mmio\n", stderr);
+                return 1;
+            }
         } else if (streq(argv[i], "--heap-size")) {
             i = i + 1;
             if (i >= argc) {
@@ -2588,6 +2594,10 @@ int main(int argc, char **argv) {
                 return 1;
             }
             code_size_arg = parse_mmio_size(argv[i]);
+            if (code_size_arg <= 0) {
+                fputs("error: bad --code-size\n", stderr);
+                return 1;
+            }
         } else if (streq(argv[i], "-r") || streq(argv[i], "--relocatable")) {
             fputs("error: -r (relocatable) is not supported\n", stderr);
             return 1;

@@ -1296,13 +1296,122 @@ static int ps_parse_fp_params(int *np_out) {
     return base;
 }
 
+/* A token's spelling, for a message: its keyword or punctuator, filled
+ * in on first use; 0 for an identifier, a constant or a literal. */
+static char *ps_tk_spell_tab[128];
+static int ps_tk_spell_ready;
+
+static char *ps_tk_spell(int tok) {
+    if (!ps_tk_spell_ready) {
+    ps_tk_spell_tab[TK_AUTO] = "auto";
+    ps_tk_spell_tab[TK_BREAK] = "break";
+    ps_tk_spell_tab[TK_CASE] = "case";
+    ps_tk_spell_tab[TK_CHAR] = "char";
+    ps_tk_spell_tab[TK_CONST] = "const";
+    ps_tk_spell_tab[TK_CONTINUE] = "continue";
+    ps_tk_spell_tab[TK_DEFAULT] = "default";
+    ps_tk_spell_tab[TK_DO] = "do";
+    ps_tk_spell_tab[TK_DOUBLE] = "double";
+    ps_tk_spell_tab[TK_ELSE] = "else";
+    ps_tk_spell_tab[TK_ENUM] = "enum";
+    ps_tk_spell_tab[TK_EXTERN] = "extern";
+    ps_tk_spell_tab[TK_FLOAT] = "float";
+    ps_tk_spell_tab[TK_FOR] = "for";
+    ps_tk_spell_tab[TK_GOTO] = "goto";
+    ps_tk_spell_tab[TK_IF] = "if";
+    ps_tk_spell_tab[TK_INLINE] = "inline";
+    ps_tk_spell_tab[TK_INT] = "int";
+    ps_tk_spell_tab[TK_LONG] = "long";
+    ps_tk_spell_tab[TK_REGISTER] = "register";
+    ps_tk_spell_tab[TK_RESTRICT] = "restrict";
+    ps_tk_spell_tab[TK_RETURN] = "return";
+    ps_tk_spell_tab[TK_SHORT] = "short";
+    ps_tk_spell_tab[TK_SIGNED] = "signed";
+    ps_tk_spell_tab[TK_SIZEOF] = "sizeof";
+    ps_tk_spell_tab[TK_STATIC] = "static";
+    ps_tk_spell_tab[TK_STRUCT] = "struct";
+    ps_tk_spell_tab[TK_SWITCH] = "switch";
+    ps_tk_spell_tab[TK_TYPEDEF] = "typedef";
+    ps_tk_spell_tab[TK_UNION] = "union";
+    ps_tk_spell_tab[TK_UNSIGNED] = "unsigned";
+    ps_tk_spell_tab[TK_VOID] = "void";
+    ps_tk_spell_tab[TK_VOLATILE] = "volatile";
+    ps_tk_spell_tab[TK_WHILE] = "while";
+    ps_tk_spell_tab[TK_OFFSETOF] = "__builtin_offsetof";
+    ps_tk_spell_tab[TK_STATIC_ASSERT] = "_Static_assert";
+    ps_tk_spell_tab[TK_LPAREN] = "(";
+    ps_tk_spell_tab[TK_RPAREN] = ")";
+    ps_tk_spell_tab[TK_LBRACK] = "[";
+    ps_tk_spell_tab[TK_RBRACK] = "]";
+    ps_tk_spell_tab[TK_LBRACE] = "{";
+    ps_tk_spell_tab[TK_RBRACE] = "}";
+    ps_tk_spell_tab[TK_SEMI] = ";";
+    ps_tk_spell_tab[TK_COMMA] = ",";
+    ps_tk_spell_tab[TK_DOT] = ".";
+    ps_tk_spell_tab[TK_ARROW] = "->";
+    ps_tk_spell_tab[TK_ELLIPSIS] = "...";
+    ps_tk_spell_tab[TK_PLUS] = "+";
+    ps_tk_spell_tab[TK_MINUS] = "-";
+    ps_tk_spell_tab[TK_STAR] = "*";
+    ps_tk_spell_tab[TK_SLASH] = "/";
+    ps_tk_spell_tab[TK_PERCENT] = "%";
+    ps_tk_spell_tab[TK_AMP] = "&";
+    ps_tk_spell_tab[TK_PIPE] = "|";
+    ps_tk_spell_tab[TK_CARET] = "^";
+    ps_tk_spell_tab[TK_TILDE] = "~";
+    ps_tk_spell_tab[TK_BANG] = "!";
+    ps_tk_spell_tab[TK_LSHIFT] = "<<";
+    ps_tk_spell_tab[TK_RSHIFT] = ">>";
+    ps_tk_spell_tab[TK_ASSIGN] = "=";
+    ps_tk_spell_tab[TK_PLUSEQ] = "+=";
+    ps_tk_spell_tab[TK_MINUSEQ] = "-=";
+    ps_tk_spell_tab[TK_STAREQ] = "*=";
+    ps_tk_spell_tab[TK_SLASHEQ] = "/=";
+    ps_tk_spell_tab[TK_PERCENTEQ] = "%=";
+    ps_tk_spell_tab[TK_AMPEQ] = "&=";
+    ps_tk_spell_tab[TK_PIPEEQ] = "|=";
+    ps_tk_spell_tab[TK_CARETEQ] = "^=";
+    ps_tk_spell_tab[TK_LSHIFTEQ] = "<<=";
+    ps_tk_spell_tab[TK_RSHIFTEQ] = ">>=";
+    ps_tk_spell_tab[TK_EQ] = "==";
+    ps_tk_spell_tab[TK_NE] = "!=";
+    ps_tk_spell_tab[TK_LT] = "<";
+    ps_tk_spell_tab[TK_GT] = ">";
+    ps_tk_spell_tab[TK_LE] = "<=";
+    ps_tk_spell_tab[TK_GE] = ">=";
+    ps_tk_spell_tab[TK_LAND] = "&&";
+    ps_tk_spell_tab[TK_LOR] = "||";
+    ps_tk_spell_tab[TK_INC] = "++";
+    ps_tk_spell_tab[TK_DEC] = "--";
+    ps_tk_spell_tab[TK_QMARK] = "?";
+    ps_tk_spell_tab[TK_COLON] = ":";
+    ps_tk_spell_tab[TK_HASH] = "#";
+    ps_tk_spell_tab[TK_HASHHASH] = "##";
+        ps_tk_spell_ready = 1;
+    }
+    if (tok < 0 || tok >= 128) return 0;
+    return ps_tk_spell_tab[tok];
+}
+
+/* The token the parser stands on, as a message names it. */
+static void ps_put_cur_tok(void) {
+    char *sp;
+    sp = ps_tk_spell(lex_tok);
+    if (sp) { fdputc(39, 2); fdputs(sp, 2); fdputc(39, 2); }
+    else if (lex_tok == TK_IDENT) { fdputs("identifier '", 2); fdputs(lex_str, 2); fdputc(39, 2); }
+    else if (lex_tok == TK_EOF) fdputs("the end of the file", 2);
+    else if (lex_tok == TK_STRING) fdputs("a string literal", 2);
+    else if (lex_tok == TK_CHARLIT) fdputs("a character constant", 2);
+    else fdputs("a number", 2);
+}
+
 static void expect(int tok) {
     if (lex_tok != tok) {
         pp_where();
-        fdputs("error: expected token ", 2);
-        fdputuint(2, tok);
-        fdputs(" got ", 2);
-        fdputuint(2, lex_tok);
+        fdputs("error: expected '", 2);
+        fdputs(ps_tk_spell(tok) ? ps_tk_spell(tok) : "?", 2);
+        fdputs("' before ", 2);
+        ps_put_cur_tok();
         fdputc(10, 2);
         p_show_line();
         exit(1);

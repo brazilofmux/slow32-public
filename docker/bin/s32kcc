@@ -3,9 +3,10 @@
 # kit's cc.s32x, s32-as.s32x and s32-ld.s32x, themselves SLOW-32 programs,
 # run on the emulator.  (s32cc in slow32:toolchain is the LLVM route.)
 #   s32kcc prog.c [-I dir]... [-D name[=value]]... [-o prog.s32x]
-# EMU selects the engine the tools run on (default slow32-dbt).
+# KIT is the kit (default /opt/slow32/kit); EMU the engine the tools run
+# on (default slow32-dbt).
 set -eu
-KIT=/opt/slow32/kit
+KIT="${KIT:-/opt/slow32/kit}"
 SH=$KIT/selfhost
 EMU="${EMU:-slow32-dbt}"
 src=""; out=""; incs=()

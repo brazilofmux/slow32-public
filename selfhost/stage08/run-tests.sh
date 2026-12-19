@@ -1614,6 +1614,16 @@ if [[ -s "$GEN1_CC_EXE" && -s "$STAGE_AS_EXE" && -s "$STAGE_LD_EXE" ]]; then
             if [[ "$hs" == default && "$RUN_RC" -ne 3 ]]; then HS_OK=0; fi
             if [[ "$hs" != default && "$RUN_RC" -ne 0 ]]; then HS_OK=0; fi
         done
+        # a size past 2GB, or one that is not a size, is refused: 5000M
+        # wrapped to some 900MB, and --mmio 64Q was no window at all
+        set +e
+        "$EMU" "$STAGE_LD_EXE" -o "$WORKDIR/e2e-heap-bad.s32x" --mmio 64K --heap-size 5000M \
+            "$RUNTIME_CRT0" "$WORKDIR/e2e-heap.s32o" >"$WORKDIR/e2e-heap-bad-ld.log" 2>&1
+        grep -q "bad --heap-size" "$WORKDIR/e2e-heap-bad-ld.log" || HS_OK=0
+        "$EMU" "$STAGE_LD_EXE" -o "$WORKDIR/e2e-heap-bad.s32x" --mmio 64Q \
+            "$RUNTIME_CRT0" "$WORKDIR/e2e-heap.s32o" >"$WORKDIR/e2e-heap-bad-ld.log" 2>&1
+        grep -q "bad --mmio" "$WORKDIR/e2e-heap-bad-ld.log" || HS_OK=0
+        set -e
         if [[ "$HS_OK" -eq 1 ]]; then
             printf "  %-30s PASS\n" "e2e-heap-size:"
             PASS=$((PASS + 1))
@@ -1621,6 +1631,33 @@ if [[ -s "$GEN1_CC_EXE" && -s "$STAGE_AS_EXE" && -s "$STAGE_LD_EXE" ]]; then
             printf "  %-30s FAIL\n" "e2e-heap-size:"
             FAIL=$((FAIL + 1))
         fi
+    fi
+
+    # cc's messages, as the C manual shows them: the file, the line, and
+    # what was expected (they gave token numbers, "expected token 56 got
+    # 31"; a missing header no line; a return's warning the next line's
+    # number); an unknown option or a third file name refused
+    TOTAL=$((TOTAL + 1))
+    MSG_OK=1
+    set +e
+    "$EMU" "$GEN1_CC_EXE" "$TESTS_DIR/msg_syntax.c" "$WORKDIR/msg.s" >"$WORKDIR/msg.log" 2>&1
+    grep -qxF "$TESTS_DIR/msg_syntax.c:4: error: expected ';' before 'return'" "$WORKDIR/msg.log" || MSG_OK=0
+    "$EMU" "$GEN1_CC_EXE" "$TESTS_DIR/msg_include.c" "$WORKDIR/msg.s" >"$WORKDIR/msg.log" 2>&1
+    grep -qxF "$TESTS_DIR/msg_include.c:2: error: cannot find include file \"nosuch.h\"" "$WORKDIR/msg.log" || MSG_OK=0
+    "$EMU" "$GEN1_CC_EXE" "$TESTS_DIR/msg_return.c" "$WORKDIR/msg.s" >"$WORKDIR/msg.log" 2>&1
+    grep -qxF "$TESTS_DIR/msg_return.c:7: warning: conversion discards qualifiers from the pointed-to type" "$WORKDIR/msg.log" || MSG_OK=0
+    "$EMU" "$GEN1_CC_EXE" -O2 "$TESTS_DIR/msg_return.c" "$WORKDIR/msg.s" >"$WORKDIR/msg.log" 2>&1 && MSG_OK=0
+    grep -q "unknown option -O2" "$WORKDIR/msg.log" || MSG_OK=0
+    "$EMU" "$GEN1_CC_EXE" "$TESTS_DIR/msg_return.c" "$WORKDIR/msg.s" extra >"$WORKDIR/msg.log" 2>&1 && MSG_OK=0
+    grep -q "a third file name" "$WORKDIR/msg.log" || MSG_OK=0
+    set -e
+    if [[ "$MSG_OK" -eq 1 ]]; then
+        printf "  %-30s PASS\n" "e2e-messages:"
+        PASS=$((PASS + 1))
+    else
+        printf "  %-30s FAIL\n" "e2e-messages:"
+        cat "$WORKDIR/msg.log" >&2
+        FAIL=$((FAIL + 1))
     fi
 
     # Test: use stage08 archiver to create a libc archive, then link with it

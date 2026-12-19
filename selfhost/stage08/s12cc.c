@@ -350,6 +350,9 @@ int main(int argc, char **argv) {
                 /* -I dir (with space) */
                 argi = argi + 1;
                 pp_add_idir(argv[argi]);
+            } else {
+                fdputs("s12cc: -I names nothing\n", 2);
+                return 1;
             }
         } else if (argv[argi][0] == 45 && argv[argi][1] == 68) {  /* "-D" */
             /* -Dname[=value] or -D name[=value]: applied after pp

@@ -1150,7 +1150,10 @@ int main(int argc, char **argv) {
     archive = argv[2];
 
     if (has_flag(cmd, 't')) {
-        if (argc != 3) return 1;
+        if (argc != 3) {
+            fputs("Error: t lists the whole archive, and takes no member names\n", stderr);
+            return 1;
+        }
         if (!list_archive(archive)) {
             fputs("Error: failed to list archive\n", stderr);
             return 1;

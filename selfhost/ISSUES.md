@@ -4491,3 +4491,30 @@ tests/test_wide_init.c (every position, the old compiler refuses it at
 line 14) and tests/test_cmdline_defs.c.  stage08 191/191 with the fixed
 point, C11 probes 0 worse, SQLite by stage08 byte-identical, xbc by
 stage08 PASS, cfuzz 2,000 x 2 ok, local symbols 38/38.
+
+### 128. [RESOLVED 2026-12-19] Messages without their meaning, a warning on the wrong line, and the kit tools' silent failures
+
+Found writing the C manual's chapter 2, on using the compiler.
+
+- A syntax error named token numbers: `expected token 56 got 31`.  It
+  says `expected ';' before 'return'` now (ps_tk_spell: every keyword
+  and punctuator; an identifier by name).
+- A header not found was `s12cc: cannot open include: x.h`, with no file
+  or line; now `prog.c:2: error: cannot find include file "x.h"`, in the
+  brackets it was named with.
+- A warning about a return's value gave the line of the token after the
+  `;` -- the next statement's, or the closing brace's: the ND_RETURN
+  node is made after the `;` is read.  It takes its value's line.
+- cc ignored a `-I` at the end with nothing after it; refused.
+- s32-ld took `--heap-size 5000M` as some 900 MB (the size wrapped) and
+  `--mmio 64Q` as no window at all, and its usage called it s32-ld-port.
+  A size past 2 GB, or one that is not a size, is refused for every
+  option.
+- `s32-ar t lib.s32a member` exited 1 without a word.
+- s32kcc takes the kit from KIT, as s32kbasic does.
+
+stage08's run-tests.sh has e2e-messages (the three messages, exact, and
+the refused options) and two bad sizes in e2e-heap-size.  stage08
+192/192 with the fixed point, C11 probes 0 worse, SQLite by stage08
+byte-identical, xbc by stage08 PASS, cfuzz 2,000 x 2 ok, linker
+differential 19 agree.

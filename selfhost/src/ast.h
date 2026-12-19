@@ -529,6 +529,12 @@ static Node *nd_return(Node *expr) {
     Node *n;
     n = nd_new(ND_RETURN);
     n->lhs = expr;
+    /* made after the `;`, when the lexer may be on the next line: a
+     * message about the value names the value's line */
+    if (expr) {
+        n->line = expr->line;
+        n->file = expr->file;
+    }
     return n;
 }
 

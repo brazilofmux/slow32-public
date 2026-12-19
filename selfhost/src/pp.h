@@ -2315,9 +2315,10 @@ static void pp_splice_file(char *path) {
 
     fd = open(path, 0);
     if (fd < 0) {
-        fdputs("s12cc: cannot open include: ", 2);
+        pp_where();
+        fdputs("error: cannot open include file '", 2);
         fdputs(path, 2);
-        fdputc(10, 2);
+        fdputs("'\n", 2);
         exit(1);
     }
     tmp = pp_slurp(fd, &n);
@@ -2551,8 +2552,11 @@ static void pp_include(void) {
         else pp_sync();
         return;
     }
-    fdputs("s12cc: cannot open include: ", 2);
+    pp_where();
+    fdputs("error: cannot find include file ", 2);
+    fdputc(angle ? 60 : 34, 2);
     fdputs(fname, 2);
+    fdputc(angle ? 62 : 34, 2);
     fdputc(10, 2);
     exit(1);
 }
