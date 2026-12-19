@@ -4,13 +4,13 @@
 \ M5 gate). Compile --hosted: the tube words ride the C runtime.
 
 \ --- display list (forth/tube.fth) -----------------------------------
-16384 CONSTANT DL-MAX
-CREATE DLIST 65536 ALLOT
+65536 CONSTANT DL-MAX
+CREATE DLIST 262144 ALLOT
 VARIABLE DL-N
 VARIABLE DL-GEN
 1 DL-GEN !
 
-: DL, DL-N @ DL-MAX < IF
+: DL, DL-N @ DL-MAX 1- < IF
         DLIST DL-N @ CELLS + !  1 DL-N +!
     ELSE DROP THEN ;
 
@@ -40,7 +40,7 @@ CREATE KEYBUF 4 ALLOT
 : COLOR   16777215 AND 1342177280 OR DL, ;
 : WIPE    0 DL-N ! ;
 : PRESENT
-    0 DL,
+    0  DLIST DL-N @ CELLS + !  1 DL-N +!
     DLIST DL-N @ DL-GEN @ TUBE-PRESENT DROP
     1 DL-GEN +!  WIPE ;
 

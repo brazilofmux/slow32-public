@@ -293,6 +293,13 @@ Decisions and what is still open:
   now, as the interpreter does.  SYNONYM made the new name before it
   found the old one wanting, leaving a CREATE'd word behind that gave
   an address; it looks the old name up first.
+- Chapter 20: tube.fth's display list held 16,384 cells, a quarter of
+  the service's 65,536, and DL, dropped what did not fit -- PRESENT's
+  END with it, so the service refused the list and PRESENT, dropping
+  the ior, lost the whole frame in silence.  The list is the service's
+  size now, and a place is kept for END: a picture too long is drawn as
+  far as the list goes.  forthc's demo copies the same words and had
+  the same defect; it has the same fix.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

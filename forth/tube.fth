@@ -16,15 +16,17 @@
 DECIMAL
 
 \ --- display list ---------------------------------------------------
-16384 CONSTANT DL-MAX          \ list cap in words (the spec's 65536 is
-                               \ the wire cap; 16K is plenty of glow)
+65536 CONSTANT DL-MAX          \ list cap in words, END included: the
+                               \ spec's (docs/TUBE.md #2)
 CREATE DLIST DL-MAX CELLS ALLOT
 VARIABLE DL-N                  \ words built so far
 VARIABLE DL-GEN                \ generation counter for the viewer
 1 DL-GEN !
 
-: DL, ( u -- ) \ append one raw display-list word
-    DL-N @ DL-MAX < IF
+: DL, ( u -- ) \ append one raw display-list word; past the cap it is
+    \ dropped, and one place is kept for PRESENT's END, so a frame too
+    \ long is drawn cut short rather than refused whole
+    DL-N @ DL-MAX 1- < IF
         DLIST DL-N @ CELLS + !  1 DL-N +!
     ELSE DROP THEN ;
 
@@ -69,7 +71,7 @@ ALSO TUBE  GET-CURRENT TUBE-WORDLIST SET-CURRENT
 : COLOR   ( rgb -- ) 16777215 AND [ 5 28 LSHIFT ] LITERAL OR DL, ;
 : WIPE    ( -- ) 0 DL-N ! ;
 : PRESENT ( -- ) \ END, ship, next generation, fresh list
-    0 DL,
+    0  DLIST DL-N @ CELLS + !  1 DL-N +!
     DLIST DL-N @ DL-GEN @ TUBE-PRESENT DROP
     1 DL-GEN +!  WIPE ;
 
