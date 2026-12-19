@@ -1063,10 +1063,11 @@ void class_init(void) {
     cls_stream = mk_class("<STREAM>", list1(cls_object), 1); finish_builtin(cls_stream);
     /* <standard-object> is an instance of <standard-class> (§10) */
     CLS(cls_standard_object)->metaclass = 0;
-    /* an error islisp signals may carry a reason (err_why) */
+    /* a condition islisp signals may carry a reason (err_why) */
     two[0] = sym_reason; two[1] = sym_reason_object;
-    cond_slots_arr(cls_error, two, 2);
-    inherit_slots(cls_error); inherit_slots(cls_control_error); inherit_slots(cls_program_error);
+    cond_slots_arr(cls_serious_condition, two, 2);
+    inherit_slots(cls_serious_condition); inherit_slots(cls_error); inherit_slots(cls_control_error);
+    inherit_slots(cls_program_error); inherit_slots(cls_storage_exhausted);
     two[0] = sym_operation; two[1] = sym_operands;
     cond_slots_arr(cls_arithmetic_error, two, 2);
     inherit_slots(cls_arithmetic_error); inherit_slots(cls_division_by_zero); inherit_slots(cls_fp_overflow); inherit_slots(cls_fp_underflow);

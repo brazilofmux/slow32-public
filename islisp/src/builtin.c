@@ -47,6 +47,7 @@ int eql(val a, val b) {
 }
 
 int equal(val a, val b) {
+    stack_check();
     if (eql(a, b)) return 1;
     if (IS_CONS(a) && IS_CONS(b)) {
         while (IS_CONS(a) && IS_CONS(b)) {
@@ -364,7 +365,10 @@ static val bi_import(int argc, val *argv) {
     char path[1024];
     (void)argc;
     if (!IS_STR(argv[0])) err_domain(argv[0], "<string>");
-    snprintf(path, sizeof path, "%s/%s.lsp", isl_libdir, STR(argv[0])->data);
+    /* a name too long for the buffer would be cut, and another file
+     * loaded: it is one that will not open */
+    if (snprintf(path, sizeof path, "%s/%s.lsp", isl_libdir, STR(argv[0])->data) >= (int)sizeof path)
+        isl_error("<STREAM-ERROR>", sym_stream, argv[0], NULL);
     load_file(path, 0);
     return T;   /* as Easy-ISLisp's, whose extension it is */
 }

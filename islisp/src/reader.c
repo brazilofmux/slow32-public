@@ -336,6 +336,7 @@ static val read_character(rd_t *r) {
 /* #na(...) : build a general array of the given rank from nested lists. */
 static long array_count_leaves(val nested, int rank, val dims, int depth) {
     long n;
+    stack_check();
     if (depth == rank) return 1;
     n = list_length(nested);
     if (n < 0) parse_error("malformed #na array");
@@ -349,6 +350,7 @@ static long array_count_leaves(val nested, int rank, val dims, int depth) {
     }
 }
 static void array_fill(val nested, int rank, int depth, val data, long *idx) {
+    stack_check();
     if (depth == rank) { VEC(data)->elt[(*idx)++] = nested; return; }
     for (; IS_CONS(nested); nested = CDR(nested)) array_fill(CAR(nested), rank, depth + 1, data, idx);
 }
@@ -436,7 +438,9 @@ static val read_hash(rd_t *r) {
 }
 
 static val read_form(rd_t *r, int *got) {
-    int c = skip_ws(r);
+    int c;
+    stack_check();
+    c = skip_ws(r);
     *got = 1;
     if (c < 0) { *got = 0; return NIL; }
     if (c == ('#' | 0x100)) {

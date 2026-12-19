@@ -469,3 +469,38 @@ command's exit status where there is a shell (it gave the wait status,
 Easy-ISLisp's `eval` sees the lexical variables around it; `islisp`'s
 evaluates in the global environment, where §12's forms have no access
 to a caller's.  `tests/cases/misc`.
+
+### 22. [RESOLVED 2026-12-19] The limits: the manual's appendix A
+
+Measured for appendix A on SLOW-32.  One defect could give a correct
+program a wrong answer:
+
+- A list of more than 100000 elements was written with a dot after
+  the 100000th, `(0 0 ... 0 . (0 0))`: a cut meant to stop a circular
+  list from being written for ever.  The cut is made only for a
+  circular list now, which `list_conses` finds, and ends with ` ...`;
+  before, it wrote the circle again after the dot, until the heap was
+  full.  A list nested more than 10000 deep was written with `...` in
+  its innermost place; it is written whole now, or the stack is full.
+
+And the limits a program reached were not errors it could handle:
+
+- A recursion of some 26000 calls, or data nested some 130000 deep
+  given to `equal`, ran the 4 MB C stack out and stopped `islisp` with
+  a memory fault.  Every C function that recurses on a program's forms
+  or data (`eval`, `equal`, the printer, the reader, quasiquote,
+  `setf`) checks the stack, and past 3.5 MB (7 on a 64-bit host)
+  signals a `<storage-exhausted>`; the rest is lent to the handler.
+  The check at 100000 nested `eval`s, never reached, is gone.
+- The root stack (a call's arguments, `apply` of a list of 250000)
+  and the dynamic-binding stack, when full, ended `islisp` past any
+  handler; each signals a `<storage-exhausted>` now, with a reserve
+  for the handler.  Full again before the program is well below the
+  limit, `islisp` stops.
+- A `<storage-exhausted>` says which store is full: the reason slots
+  of ISSUES 20 are on `<serious-condition>` now.
+- `(import name)` with a name too long for its 1024-byte path cut the
+  name and loaded whatever file the cut named; it is a
+  `<stream-error>` now.
+
+`tests/cases/limits`.

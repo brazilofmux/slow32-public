@@ -172,6 +172,19 @@ obj  *heap_alloc(int tag, size_t bytes);
 void  gc_collect(void);
 extern val  *gc_roots;
 extern val  *gc_stack_base;          /* the C stack's high end, recorded by main */
+/* The C stack a program may use before a <storage-exhausted>: 3.5 MB of
+ * the 4 MB SLOW-32 islisp is linked with, 7 of a 64-bit host's usual 8.
+ * The rest is for the handler and the report.  Every C function that
+ * recurses on a program's data or forms calls stack_check. */
+#define STACK_ROOM (sizeof(void *) == 4 ? 3584L * 1024 : 7168L * 1024)
+extern long stack_room;
+void stack_exhausted(void);
+static inline void stack_check(void) {
+    char here;
+    long used = (long)((char *)gc_stack_base - &here);
+    if (used > stack_room) stack_exhausted();
+    else if (stack_room > STACK_ROOM && used < STACK_ROOM / 2) stack_room = STACK_ROOM;   /* recovered */
+}
 extern long  gc_sp;
 extern long  gc_cap;
 long  gc_push(val v);               /* returns the slot index */

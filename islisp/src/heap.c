@@ -88,7 +88,18 @@ static void storage_exhausted(void) {
     if (!reserve) fatal("out of memory");
     free(reserve);
     reserve = NULL;
-    isl_error("<STORAGE-EXHAUSTED>", NULL);
+    err_why("<STORAGE-EXHAUSTED>", "the heap is full", 0);
+}
+
+/* The C stack, the root stack and the dynamic-binding stack: each,
+ * when full, signals a <storage-exhausted> and lends the handler a
+ * reserve, given back when the program is well below the limit again;
+ * full a second time before then, the interpreter stops. */
+long stack_room = 3584L * 1024;   /* main sets it to STACK_ROOM */
+void stack_exhausted(void) {
+    if (stack_room > STACK_ROOM) fatal("stack exhausted (recursion too deep)");
+    stack_room = STACK_ROOM + 384L * 1024;
+    err_why("<STORAGE-EXHAUSTED>", "the stack is full: recursion too deep", 0);
 }
 
 static void obj_set_room(void) {
@@ -130,8 +141,15 @@ void fatal(const char *msg) {
  * their argument vectors, so a realloc here would leave them dangling.
  * Its capacity is fixed at start; exhausting it is a fatal error, the
  * same as exhausting the C stack. */
+#define ROOT_RESERVE 16384
+static long root_limit;
 long gc_push(val v) {
-    if (gc_sp >= gc_cap) fatal("root stack exhausted (recursion too deep)");
+    if (gc_sp >= root_limit) {
+        if (root_limit == gc_cap) fatal("root stack exhausted (recursion too deep)");
+        root_limit = gc_cap;
+        err_why("<STORAGE-EXHAUSTED>", "the root stack is full: recursion too deep, or too many arguments", 0);
+    }
+    if (root_limit == gc_cap && gc_sp < (gc_cap - ROOT_RESERVE) / 2) root_limit = gc_cap - ROOT_RESERVE;
     gc_roots[gc_sp] = v;
     return gc_sp++;
 }
@@ -142,6 +160,7 @@ void heap_init(void) {
     reserve = malloc(RESERVE_BYTES);
     gc_cap = 262144;
     gc_roots = malloc(gc_cap * sizeof(val));
+    root_limit = gc_cap - ROOT_RESERVE;
     mark_cap = 4096;
     mark_stack = malloc(mark_cap * sizeof(val));
     if (!gc_roots || !mark_stack) fatal("out of memory at start");

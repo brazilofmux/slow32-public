@@ -124,6 +124,7 @@ static void print_rec(val stream, val v, int escape, int depth);
 static void print_array_level(val stream, val a, int level, long *idx, int escape, int depth) {
     long n = FIXVAL(VEC(ARR(a)->dims)->elt[level]);
     long i;
+    stack_check();
     stream_putc(stream, '(');
     for (i = 0; i < n; i++) {
         if (i) stream_putc(stream, ' ');
@@ -135,7 +136,7 @@ static void print_array_level(val stream, val a, int level, long *idx, int escap
 
 static void print_rec(val stream, val v, int escape, int depth) {
     char buf[64];
-    if (depth > 10000) { stream_puts(stream, "..."); return; }
+    stack_check();   /* no depth cut: a deep list is written whole, or is a <storage-exhausted> */
     if (IS_FIX(v)) { snprintf(buf, sizeof buf, "%ld", FIXVAL(v)); stream_puts(stream, buf); return; }
     if (IS_CHR(v)) {
         int c = CHRVAL(v);
@@ -174,12 +175,17 @@ static void print_rec(val stream, val v, int escape, int depth) {
     }
     case T_CONS: {
         long n = 0;
+        /* a circular list is cut after 100000 elements, and " ..."
+         * written (the standard leaves its printing undefined); any
+         * other is written whole */
+        long cut = list_conses(v, NULL) < 0 ? 100000 : -1;
         stream_putc(stream, '(');
         for (;;) {
             print_rec(stream, CAR(v), escape, depth + 1);
             v = CDR(v);
             if (v == NIL) break;
-            if (!IS_CONS(v) || ++n > 100000) { stream_puts(stream, " . "); print_rec(stream, v, escape, depth + 1); break; }
+            if (++n == cut) { stream_puts(stream, " ..."); break; }   /* the circle goes on */
+            if (!IS_CONS(v)) { stream_puts(stream, " . "); print_rec(stream, v, escape, depth + 1); break; }
             stream_putc(stream, ' ');
         }
         stream_putc(stream, ')');

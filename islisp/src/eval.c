@@ -35,6 +35,7 @@ nlx_t *nlx_top;
 val *dyn_syms, *dyn_olds;
 long dyn_sp;
 static long dyn_cap = 65536;
+static long dyn_limit = 65536 - 1024;   /* the rest lent to a handler */
 
 static val sym_ignore_mark;
 
@@ -114,7 +115,12 @@ static val lookup_fun(val sym, val env) {
 /* ---------- dynamic variables ---------- */
 
 void dyn_bind(val sym, val value) {
-    if (dyn_sp >= dyn_cap) fatal("dynamic binding stack exhausted");
+    if (dyn_sp >= dyn_limit) {
+        if (dyn_limit == dyn_cap) fatal("dynamic binding stack exhausted");
+        dyn_limit = dyn_cap;
+        err_why("<STORAGE-EXHAUSTED>", "the dynamic-binding stack is full", 0);
+    }
+    if (dyn_limit == dyn_cap && dyn_sp < (dyn_cap - 1024) / 2) dyn_limit = dyn_cap - 1024;
     dyn_syms[dyn_sp] = sym;
     dyn_olds[dyn_sp] = SYM(sym)->dyn;
     dyn_sp++;
@@ -373,6 +379,7 @@ static val qq_list(val x, val env, int depth) {
 }
 
 static val qq_expand(val x, val env, int depth) {
+    stack_check();
     if (!IS_CONS(x)) {
         if (IS_VEC(x)) {
             /* `#(a ,b ,@c): the elements are expanded as a list's are,
@@ -428,6 +435,7 @@ static val qq_expand(val x, val env, int depth) {
 static val eval_setf(val place, val valform, val env) {
     val v;
     long sp = gc_sp;
+    stack_check();
     gc_push(place); gc_push(env);
     if (IS_SYM(place)) {
         val b = env_var_binding(env, place);
@@ -575,7 +583,8 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
 val eval(val form, val env) {
     long sp = gc_sp;
     val r;
-    if (++eval_depth > 100000) fatal("evaluation too deep");
+    ++eval_depth;
+    stack_check();
     gc_push(form); gc_push(env);
 tail:
     if (IS_FIX(form) || IS_CHR(form)) { r = form; goto done; }
