@@ -207,6 +207,12 @@ Decisions and what is still open:
   stage01 archiver mistakes that had cancelled out: `OUT-WR` dropped a
   cell `WRITE-FILE` never gave, and `COPY-FILE-TO-MDATA` left the file
   size behind; and a kernel test giving `#>` one cell.
+- `.S` (chapter 4) wrote the depth and then the stack top first; it now
+  writes `<depth>` and the stack bottom first, gforth's form, which the
+  standard leaves open.  It moved from the kernel to the prelude.
+  `tests/arith-fuzz.py` holds every arithmetic word to Python's answers
+  (some 85,000 cases on three engines when chapter 4 was written; none
+  differed).
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

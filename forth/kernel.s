@@ -2848,53 +2848,11 @@ div_range:
     addi r1, r0, -11
     jal r0, throw_r1
 
-# Word: .S ( -- ) print stack contents without altering
-.text
-    .align 2
-head_dot_s:
-    .word head_divmod
-    .byte 2
-    .ascii ".S"
-    .align 2
-xt_dot_s:
-    .word dot_s_word
-dot_s_word:
-    # Save original DSP
-    add r21, r28, r0
-
-    # Load dstack_top into a preserved register (dot_print_sub clobbers r1)
-    lui r20, %hi(dstack_top)
-    addi r20, r20, %lo(dstack_top)
-
-    # Compute depth = (dstack_top - DSP)/4
-    sub r2, r20, r21
-    srai r2, r2, 2     # divide by 4
-
-    # Print depth (stack will be restored by DOT)
-    addi r28, r21, -4
-    stw r28, r2, 0
-    jal dot_print_sub
-
-    # Walk from top (current DSP) to dstack_top
-    add r22, r21, r0   # cursor = DSP
-dot_s_loop:
-    bge r22, r20, dot_s_done
-    ldw r6, r22, 0     # value
-    addi r28, r21, -4  # temporary push at original DSP
-    stw r28, r6, 0
-    jal dot_print_sub  # prints value, restores r28 to r21
-    addi r22, r22, 4
-    jal r0, dot_s_loop
-
-dot_s_done:
-    add r28, r21, r0   # ensure DSP unchanged
-    jal r0, next
-
 # Word: DEPTH ( -- n )
 .text
     .align 2
 head_depth:
-    .word head_dot_s
+    .word head_divmod
     .byte 5
     .ascii "DEPTH"
     .align 2

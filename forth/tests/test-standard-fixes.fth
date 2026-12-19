@@ -67,3 +67,5 @@ S" DROP" ' EVALUATE CATCH . 2DROP CR
 \ A name past 31 characters is refused (-19), not cut short to another's
 S" : NAME-OF-THIRTY-TWO-CHARACTERS-32 ;" ' EVALUATE CATCH . 2DROP
 : NAME-OF-THIRTY-ONE-CHARACTERS31 31 ; NAME-OF-THIRTY-ONE-CHARACTERS31 . CR
+\ .S writes <depth> and the stack from the bottom up, as gforth does
+1 2 3 .S 2DROP DROP CR

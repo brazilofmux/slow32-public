@@ -134,7 +134,7 @@ to the implementation is listed in appendix B, and among it:
 - **Floating-point numbers** are IEEE 754 doubles on a stack of their
   own, 1,024 deep (chapter 17).
 - **Names** are found in either case, and are at most 31 characters: a
-  longer one is kept, and found, as its first 31.
+  definition with a longer one is refused (chapter 3).
 - **Text** is bytes; the Extended-Character words read and write it as
   UTF-8 (chapter 18).
 - **Code words.**  `CODE` assembles SLOW-32 instructions, but a SLOW-32

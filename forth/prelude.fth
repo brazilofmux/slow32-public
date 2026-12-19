@@ -117,6 +117,8 @@
 
 : U.R  ( u width -- )
   >R 0 <# #S #> R> OVER - SPACES TYPE ;
+: .S  ( -- )   \ <depth>, then the stack from the bottom up, as gforth writes it
+  [CHAR] < EMIT DEPTH 0 .R ." > "  DEPTH 0 ?DO DEPTH I - 1- PICK . LOOP ;
 
 \ --- String Utilities ---
 : CMOVE  ( src dest u -- )
