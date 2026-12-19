@@ -1748,6 +1748,11 @@ head_interpret:
 xt_interpret:
     .word interpret_word
 interpret_word:
+    # A name kept for a report belongs to the error just thrown: none
+    # yet in this text (a CATCH begun clears it too)
+    lui r1, %hi(throw_name)
+    addi r1, r1, %lo(throw_name)
+    stb r1, r0, 0
 interpret_loop:
     # Between words, an underflowed data stack is said (-4), as gforth
     # says it, before more is done with it.  (It runs into the deep end
@@ -5657,6 +5662,9 @@ head_catch:
 xt_catch:
     .word catch_word
 catch_word:
+    lui r1, %hi(throw_name)    # no name kept from an error caught before
+    addi r1, r1, %lo(throw_name)
+    stb r1, r0, 0
     # Pop xt from data stack
     ldw r25, r28, 0            # r25 = xt (W register)
     addi r28, r28, 4           # DSP++

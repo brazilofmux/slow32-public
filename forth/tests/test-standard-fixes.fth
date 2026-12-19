@@ -121,3 +121,11 @@ noSuch-mixed
 : XS ( a u -- ) OVER + SWAP ?DO I XC@+ . I - +LOOP ; S" aé€😀" XS CR
 : PX [CHAR] € PARSE TYPE ; PX abc€ CR
 S" aé€😀z" X-WIDTH . S" ab€" 4 MIN -TRAILING-GARBAGE NIP . CR
+\ A name kept for a report goes with its error: a caught one leaves none
+\ for a later -13; SEE and SYNONYM report an unknown name as the
+\ interpreter does, and SYNONYM makes no word without the old one
+: STALE S" stale-name" EVALUATE ; ' STALE CATCH . CR
+-13 THROW
+SEE see-unknown
+SYNONYM SYN-NEW syn-unknown
+S" SYN-NEW" PAD PLACE PAD FIND NIP . CR

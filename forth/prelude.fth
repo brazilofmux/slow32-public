@@ -758,8 +758,10 @@ VARIABLE (NR-RET)   \ the caller's return address, while the items move
   CF-STACK CF-DEPTH @ 1- R@ - +  DUP C@ >R          ( a ) ( R: u tag )
   DUP 1+ SWAP R> R> SWAP >R MOVE                      \ the tags above it down one
   R> CF-STACK CF-DEPTH @ 1- + C! ;
-: SYNONYM  ( "newname" "oldname" -- )
-  CREATE  BL WORD FIND DUP 0= IF -13 THROW THEN  SWAP ,  1 = IF IMMEDIATE THEN
+: SYNONYM  ( "newname" "oldname" -- )   \ oldname found first: no newname made without it
+  >IN @ >R  PARSE-NAME 2DROP  BL WORD FIND
+  DUP 0= IF DROP COUNT (THROW-NAME) PLACE  R> DROP  -13 THROW THEN
+  >IN @ R> >IN !  CREATE  >IN !  SWAP ,  1 = IF IMMEDIATE THEN
   DOES> @ EXECUTE ;
 : FORGET  ( "name" -- )
   ' XT>NT ?DUP 0= IF -15 THROW THEN
@@ -1437,7 +1439,7 @@ VARIABLE (SEE-START)   VARIABLE (SEE-FAR)
   DUP (SEE-START) !  0 (SEE-FAR) !
   10000 0 DO (SEE-STEP) IF LEAVE THEN LOOP DROP ;
 : SEE  ( "name" -- )
-  BL WORD FIND 0= IF COUNT TYPE ."  ?" -13 THROW THEN
+  BL WORD FIND 0= IF COUNT (THROW-NAME) PLACE -13 THROW THEN   \ reported as the interpreter's are
   DUP XT>NT >R  DUP @
   DUP (SEE-DOCOL) = IF DROP ." : " R@ NAME>STRING TYPE SPACE CELL+ (SEE-THREAD)
      R> 4 + C@ 128 AND IF ."  IMMEDIATE" THEN CR EXIT THEN

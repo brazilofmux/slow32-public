@@ -51,3 +51,8 @@ noSuch-mixed ?
 97 233 8364 128512
 abc
 6 2
+-13
+Error -13: undefined word
+see-unknown ?
+syn-unknown ?
+0
