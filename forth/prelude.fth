@@ -172,19 +172,17 @@
   2DUP XOR >R              \ R: sign of quotient
   OVER >R                   \ R: sign of remainder (= sign of dividend hi)
   ABS >R DABS R>            \ make all positive: ( ud |n| )
-  UM/MOD                    \ ( urem uquot )
+  UM/MOD                    \ ( urem uquot ); -10 and -11 there
   R> 0< IF SWAP NEGATE SWAP THEN   \ rem gets dividend sign
-  R> 0< IF NEGATE THEN ;           \ quot gets combined sign
+  R> 0< IF                         \ quot gets combined sign, and must fit
+    1 31 LSHIFT OVER U< IF -11 THROW THEN NEGATE
+  ELSE DUP 0< IF -11 THROW THEN THEN ;
 
-: FM/MOD  ( d n -- rem quot )
-  DUP >R                    \ save divisor
-  SM/REM
-  DUP 0< IF                 \ quotient negative?
-    OVER IF                  \ remainder nonzero?
-      1- SWAP R> + SWAP EXIT
-    THEN
-  THEN
-  R> DROP ;
+: FM/MOD  ( d n -- rem quot )   \ floored: the remainder takes the divisor's sign
+  DUP >R  SM/REM
+  OVER IF OVER 0< R@ 0< XOR IF
+    DUP 1 31 LSHIFT = IF -11 THROW THEN  1- SWAP R@ + SWAP
+  THEN THEN  R> DROP ;
 
 : */MOD  ( n1 n2 n3 -- rem quot )  >R M* R> SM/REM ;   \ symmetric, as / and /MOD are (the hardware divide truncates)
 : */     ( n1 n2 n3 -- n4 )  */MOD NIP ;

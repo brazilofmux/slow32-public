@@ -1,0 +1,45 @@
+# The SLOW-32 Forth reference: the language of forth/, the Forth kernel
+# (kernel.s and prelude.fth) and forthc, the native Forth compiler.  Its
+# title block and its chapters, in order (scripts/manual.py reads this;
+# `python3 -I scripts/manual.py build forth` makes the book).
+#
+# The authority is Forth 2012 (the Forth-2012 standard of the Forth 200x
+# committee; cite it by section), then gforth where the text leaves a
+# choice and gforth makes it the same way on every host.  The chapters,
+# in the standard's order of word sets:
+#   01-introduction.md   the language, the kernel, forthc, what SLOW-32
+#                        changes, how it is tested
+#   02-using.md          running the kernel and s32forth: the prelude,
+#                        files, the terminal, errors, BYE (§3.3, 9)
+#   03-interpreter.md    the text interpreter: parsing, numbers, BASE,
+#                        comments, input sources, EVALUATE (§3.4, 6.1)
+#   04-arithmetic.md     cells, the stacks, arithmetic, division (§3.2, 6.1)
+#   05-data.md           data space: HERE, ALLOT, VARIABLE, CONSTANT,
+#                        VALUE, CREATE, alignment, structures (§3.3.3)
+#   06-definitions.md    colon definitions, IMMEDIATE, POSTPONE, DOES>,
+#                        DEFER, :NONAME, RECURSE (§3.4.5, 6.1)
+#   07-control.md        IF, loops, CASE, the control-flow stack (§3.2.3.2)
+#   08-strings.md        characters, strings, pictured output, the String
+#                        word set (§3.1.4, 17)
+#   09-double.md         the Double-Number word set (§8)
+#   10-exceptions.md     CATCH, THROW, the throw codes, ABORT (§9)
+#   11-search.md         word lists and the search order (§16)
+#   12-files.md          the File-Access word set (§11)
+#   13-blocks.md         the Block word set (§7)
+#   14-facility.md       KEY? EKEY, the terminal, time (§10)
+#   15-memory.md         ALLOCATE, FREE, RESIZE (§14)
+#   16-locals.md         {: :} and LOCALS| (§13)
+#   17-floating.md       the Floating-Point word set (§12)
+#   18-xchar.md          UTF-8: the Extended-Character word set (§18)
+#   19-tools.md          SEE, DUMP, CODE and the assembler (§15)
+#   20-tube.md           the tube words (docs/TUBE.md)
+#   21-forthc.md         the native compiler
+#   A-limits.md          the limits
+#   B-defined.md         what the standard leaves to the implementation,
+#                        and what this one does
+title: "SLOW-32 Forth Language Reference"
+subtitle: "Forth 2012 on SLOW-32"
+status: "Draft"
+chapters:
+  - 00-preface.md
+  - 01-introduction.md

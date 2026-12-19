@@ -2724,6 +2724,7 @@ xt_div:
 div_word:
     ldw r1, r28, 0     # b
     ldw r2, r28, 4     # a
+    jal r31, div_check # a zero divisor THROWs -10, MIN-N -1 / -11 (9.3.5)
     div r2, r2, r1
     addi r28, r28, 4
     stw r28, r2, 0
@@ -2742,6 +2743,7 @@ xt_mod:
 mod_word:
     ldw r1, r28, 0     # b
     ldw r2, r28, 4     # a
+    beq r1, r0, div_zero   # (MIN-N -1 MOD is 0: the remainder is in range)
     rem r2, r2, r1
     addi r28, r28, 4
     stw r28, r2, 0
@@ -2760,11 +2762,32 @@ xt_divmod:
 divmod_word:
     ldw r1, r28, 0     # b
     ldw r2, r28, 4     # a
+    jal r31, div_check
     div r3, r2, r1     # quot
     rem r4, r2, r1     # rem
     stw r28, r3, 0     # replace top with quot
     stw r28, r4, 4     # second slot with rem
     jal r0, next
+
+# The machine's DIV never traps (docs/SPEC.md 4.1): x/0 is -1 and
+# MIN-N/-1 is MIN-N.  For the dividing words those are the ambiguous
+# conditions of a zero divisor and a quotient out of range, which a
+# system with the Exception word set reports as -10 and -11 (9.3.5).
+# div_check: r1 the divisor, r2 the dividend; returns through r31.
+div_check:
+    beq r1, r0, div_zero
+    addi r5, r0, -1
+    bne r1, r5, div_check_ok
+    lui r5, 0x80000
+    beq r2, r5, div_range
+div_check_ok:
+    jalr r0, r31, 0
+div_zero:
+    addi r1, r0, -10
+    jal r0, throw_r1
+div_range:
+    addi r1, r0, -11
+    jal r0, throw_r1
 
 # Word: .S ( -- ) print stack contents without altering
 .text
@@ -4287,6 +4310,8 @@ um_mod_word:
     ldw r3, r28, 0        # u (divisor)
     ldw r2, r28, 4        # ud_hi -> remainder
     ldw r1, r28, 8        # ud_lo -> quotient
+    beq r3, r0, div_zero  # -10
+    bgeu r2, r3, div_range  # the quotient needs more than 32 bits: -11
     addi r4, r0, 32       # counter
     addi r6, r0, 31       # shift constant
 um_mod_loop:

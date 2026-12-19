@@ -174,6 +174,16 @@ Decisions and what is still open:
 - `EKEY>CHAR` gives a character only below 128; a UTF-8 character comes
   from `EKEY>XCHAR`.
 - `XKEY?` is `KEY?`: true when a byte waits, not a whole character.
+- Division (found writing chapter 1): `FM/MOD` floored only when the
+  symmetric quotient was already negative, so `-1 S>D 2 FM/MOD` gave
+  quotient 0, remainder -1 (not -1 and 1) -- a wrong answer the suites
+  never asked for.  And every dividing word gave the machine's answer
+  for a zero divisor (`7 0 /` was -1) and for a quotient past a cell
+  (`UM/MOD` returned nonsense); they are ambiguous conditions, and now
+  `THROW` -10 and -11, the codes 9.3.5 gives them.  gforth 0.7.3 does
+  the same in its mixed-precision words, but its `/` and `MOD` give
+  what the host's divide gives.  forthc's compiled `/` still gives the
+  machine's answer: it has no `CATCH` to report to.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

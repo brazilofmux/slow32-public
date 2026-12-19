@@ -23,3 +23,7 @@ Error -22: control structure mismatch
 : SEE-MK CREATE , DOES> @ ;
 CREATE SEE-3 ( a child of DOES> ) DOES> @ ;
 DUP is code
+-1 1 -4 -1 -1 -2147483647
+-10 -10 -10 -10
+-11 -11 -11
+0

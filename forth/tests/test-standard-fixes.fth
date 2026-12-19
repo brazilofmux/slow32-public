@@ -48,3 +48,11 @@ S" fixes-cr.tmp" DELETE-FILE . CR
 0 4 DUMP DEPTH . CR
 : SEE-ME ( n -- ) 0 ?DO I . S" ab" TYPE LOOP ; SEE SEE-ME
 : SEE-MK CREATE , DOES> @ ; SEE SEE-MK  3 SEE-MK SEE-3 SEE SEE-3  SEE DUP
+\ FM/MOD floored only when the symmetric quotient was already negative
+-1 S>D 2 FM/MOD . .  7 S>D -2 FM/MOD . .  1 S>D -2147483648 FM/MOD . . CR
+\ a zero divisor is -10 and a quotient past a cell -11 (9.3.5), not
+\ what the machine's DIV gives (-1, and MIN-N for MIN-N -1 /)
+: T ( xt -- ) CATCH . DEPTH 0 ?DO DROP LOOP ;
+:NONAME 7 0 / ; T  :NONAME 7 0 MOD ; T  :NONAME 7 0 0 UM/MOD ; T  :NONAME 7 1 0 */ ; T CR
+:NONAME -2147483648 -1 / ; T  :NONAME 0 5 2 UM/MOD ; T  :NONAME -2147483648 S>D -1 SM/REM ; T CR
+-2147483648 -1 MOD . CR
