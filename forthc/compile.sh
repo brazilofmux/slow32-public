@@ -26,6 +26,9 @@ OUT="${2:-${1%.fth}.s32x}"
 ASM="${OUT%.s32x}.s"
 OBJ="${OUT%.s32x}.s32o"
 
+# a failed compile must not leave the last run's program behind
+rm -f "$ASM" "$OBJ" "$OUT"
+
 # prelude-fc provides the closed-world prelude vocabulary
 FULLSRC="${OUT%.s32x}.full.fth"
 cat "$SCRIPT_DIR/prelude-fc.fth" "$SRC" > "$FULLSRC"

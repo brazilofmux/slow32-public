@@ -300,6 +300,22 @@ Decisions and what is still open:
   size now, and a place is kept for END: a picture too long is drawn as
   far as the list goes.  forthc's demo copies the same words and had
   the same defect; it has the same fix.
+- Chapter 21, forthc.  `HEX`, `DECIMAL` and `n BASE !` written in a
+  definition changed the radix forthc read the rest of the source in,
+  where the kernel changes `BASE` only when the word runs: `: F HEX 10
+  . ;` printed 10, not A.  They act at run time there now.  forthc
+  tried its own words and numbers before the program's names, so a
+  program's own `.` or `CR` was passed over in silence, and after
+  `HEX` a word named `ADD` was the number $ADD; the program's names
+  come first now, and a name defined again means the later definition
+  from then on, as in the kernel (it was refused).  `.` of the most
+  negative number printed punctuation, and `,` or `VALUE` of it wrote
+  assembly the assembler refused; both are right now.  compile.sh,
+  after forthc refused a program, assembled the last run's `.s` and
+  said it had succeeded; it removes the old output first now.  Top-
+  level `BYE` ends the program as the kernel's does, where forthc read
+  on, and a constant is a compile-time value at the top (`N ALLOT`) as
+  a number is.  forthc/tests/lookup.fth.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

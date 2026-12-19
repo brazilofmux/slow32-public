@@ -104,6 +104,12 @@ what it must do is in its other classes and attributes:
                             ex.fth, the {.input} block its input), which
                             must write the same, but for one marked
                             .unlike, where the text says why
+    ```{.forth .forthc .run}
+                            ex.fth compiled by forthc (forthc/compile.sh;
+                            .hosted for --hosted), and the program run
+                            with the {.input} block as its input; with
+                            --oracle gforth too.  .forthc .refuse
+                            expect="text": forthc refuses it, saying so
     ```{.pli .warn expect="not declared"}
                             compiles, with a message holding that text
     ```{.asm}               a fragment: shown, not assembled
@@ -155,6 +161,7 @@ SBC = os.path.join(ROOT, 'sbc')
 SBASIC = os.path.join(ROOT, 'sbasic', 'sbasic.s32x')
 XBASE = os.path.join(ROOT, 'xbase', 'xbase.s32x')
 XBC_SH = os.path.join(ROOT, 'xbc', 'compile-prg.sh')
+FORTHC_SH = os.path.join(ROOT, 'forthc', 'compile.sh')
 ISLISP = os.path.join(ROOT, 'islisp', 'out', 'islisp.s32x')
 ISLISP_LIB = os.path.join(ROOT, 'islisp', 'lib')
 ORACLE_SH = os.path.join(ROOT, 'islisp', 'tests', 'oracle.sh')
@@ -294,6 +301,12 @@ def basic(d, src, exe, compiler):
                          S32_BC=os.path.join(SBC, 's32-bc'), S32_SBC=os.path.join(SBC, 's32-sbc')))
 
 
+def forthc(d, cls, src, exe):
+    """forthc/compile.sh, its work in d."""
+    return tool(['bash', FORTHC_SH] + (['--hosted'] if 'hosted' in cls else []) +
+                [os.path.basename(src), exe], cwd=d)
+
+
 def xbc(d, src, exe):
     """xbc/compile-prg.sh, its work in d."""
     return tool(['bash', XBC_SH, os.path.basename(src), exe], cwd=d,
@@ -303,6 +316,9 @@ def xbc(d, src, exe):
 def translate(d, lang, cls, attrs, body):
     """Compile (or assemble) only: (return code, the messages)."""
     src = source(d, lang, cls, body)
+    if lang == 'forth' and 'forthc' in cls:
+        r = forthc(d, cls, src, os.path.join(d, 'ex.s32x'))
+        return r.returncode, r.stdout + r.stderr
     if lang == 'xbase':
         r = xbc(d, src, os.path.join(d, 'ex.s32x'))
         return r.returncode, r.stdout + r.stderr
@@ -345,6 +361,9 @@ def build_exe(d, lang, cls, attrs, body):
         source(d, lang, cls, body)
         shutil.copy(ISLISP, exe)
         return True, ''
+    if lang == 'forth' and 'forthc' in cls:
+        r = forthc(d, cls, source(d, lang, cls, body), exe)
+        return r.returncode == 0, r.stdout + r.stderr
     if lang == 'forth':
         # the kernel is the program; ex.fth what its input INCLUDEs
         source(d, lang, cls, body)
@@ -557,7 +576,8 @@ def check(name, engines, only=(), oracle=False):
                         elif lang == 'xbase':
                             why = xbase_judge(d, cls, attrs, inp, out, engines)
                         elif lang == 'forth':
-                            why = judge(os.path.join(d, 'ex.s32x'), attrs, forth_input(inp), out, engines, lang)
+                            why = judge(os.path.join(d, 'ex.s32x'), attrs,
+                                        inp if 'forthc' in cls else forth_input(inp), out, engines, lang)
                             if not why and oracle and 'unlike' not in cls:
                                 why = forth_oracle(text, line, body, inp, out)
                         elif lang == 'islisp':

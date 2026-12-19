@@ -109,7 +109,7 @@ VARIABLE srch-a2  VARIABLE srch-u2
 : ERASE 0 FILL ;
 : BLANK BL FILL ;
 
-\ minimal pictured output, decimal only (closed world has no BASE)
+\ pictured output, in the radix BASE holds when run
 CREATE pno 68 ALLOT  VARIABLE hld
 : <# pno 68 + hld ! ;
 : HOLD -1 hld +! hld @ C! ;

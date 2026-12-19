@@ -29,7 +29,7 @@
 #   14-facility.md       KEY? EKEY, the terminal, time (§10)
 #   15-memory.md         ALLOCATE, FREE, RESIZE (§14)
 #   16-locals.md         {: :} and LOCALS| (§13)
-#   17-floating.md       the Floating-Point word set (§12)
+#   17-float.md          the Floating-Point word set (§12)
 #   18-xchar.md          UTF-8: the Extended-Character word set (§18)
 #   19-tools.md          SEE, DUMP, CODE and the assembler (§15)
 #   20-tube.md           the tube words (docs/TUBE.md)
@@ -62,3 +62,4 @@ chapters:
   - 18-xchar.md
   - 19-tools.md
   - 20-tube.md
+  - 21-forthc.md

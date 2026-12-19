@@ -30,6 +30,7 @@ VARIABLE fc-errors
 VARIABLE have-main  VARIABLE main-id
 VARIABLE hosted-mode    \ emit `main` under crt0/libc_mmio, not _start
 VARIABLE fc-base        \ compile-time radix (HEX / DECIMAL)
+VARIABLE in-def         \ inside a colon definition: radix words act at run time only
 : HOSTED TRUE hosted-mode ! ;
 
 : FC-ERR ( addr u -- ) ." forthc: " TYPE CR 1 fc-errors +! ABORT ;
@@ -49,11 +50,9 @@ VARIABLE obuf  VARIABLE olen  VARIABLE omax   \ current sink
     obuf @ olen @ @ + C!  1 olen @ +! ;
 : OUT-STR ( addr u -- ) 0 ?DO DUP I + C@ OUT-CHAR LOOP DROP ;
 : OUT-NL  10 OUT-CHAR ;
-: OUT-SNUM ( n -- )
-    DUP 0< IF 45 OUT-CHAR NEGATE
-        DUP 0< IF DROP S" 2147483648" OUT-STR EXIT THEN THEN
-    DUP 10 >= IF DUP 10 / RECURSE THEN
-    10 MOD 48 + OUT-CHAR ;
+: SNUM ( n -- addr u )   \ n in decimal, MIN-INT too
+    BASE @ >R DECIMAL  DUP >R ABS 0 <# #S R> SIGN #>  R> BASE ! ;
+: OUT-SNUM ( n -- )  SNUM OUT-STR ;
 : RLINE ( addr u -- )  OUT-STR OUT-NL ;              \ flush-left line
 : ALINE ( addr u -- )  S"     " OUT-STR RLINE ;      \ indented line
 
@@ -161,16 +160,22 @@ VARIABLE ndat
     DUP wtab wt-len @ + C!      1 wt-len +!      \ len
     ( addr u ) DUP >R wtab wt-len @ + SWAP CMOVE R> wt-len +! ;
 
-VARIABLE fw-cur
-: FIND-WORD ( addr u -- val kind true | false )
-    0 fw-cur !
+\ A name defined again means the later definition from then on, as in
+\ the kernel; FIND-FIRST is the first, which ." wants for TYPE.
+VARIABLE fw-cur  VARIABLE fw-hit  VARIABLE fw-first
+: FW-LEN ( -- len ) wtab fw-cur @ + 5 + C@ ;
+: FIND-ENTRY ( addr u first? -- entry | 0 )
+    fw-first !  0 fw-hit !  0 fw-cur !
     BEGIN fw-cur @ wt-len @ < WHILE
-        wtab fw-cur @ + 5 + C@ >R                  ( a u ) ( R: len )
-        2DUP  wtab fw-cur @ + 6 +  R@  COMPARE 0= IF
-            R> DROP 2DROP
-            wtab fw-cur @ + DUP @ SWAP 4 + C@ TRUE EXIT THEN
-        R> 6 + fw-cur +!
-    REPEAT 2DROP FALSE ;
+        2DUP  wtab fw-cur @ + 6 +  FW-LEN  COMPARE 0= IF
+            wtab fw-cur @ + fw-hit !
+            fw-first @ IF 2DROP fw-hit @ EXIT THEN THEN
+        FW-LEN 6 + fw-cur +!
+    REPEAT 2DROP fw-hit @ ;
+: ENTRY> ( entry -- val kind true | false )
+    DUP 0= IF EXIT THEN  DUP @ SWAP 4 + C@ TRUE ;
+: FIND-WORD  ( addr u -- val kind true | false )  FALSE FIND-ENTRY ENTRY> ;
+: FIND-FIRST ( addr u -- val kind true | false )  TRUE FIND-ENTRY ENTRY> ;
 
 \ --- .data emission buffer (appended before .bss in the postamble) ---
 32768 CONSTANT DAT-SZ
@@ -179,10 +184,7 @@ CREATE dat-buf DAT-SZ ALLOT   VARIABLE dat-len
     dat-len @ DAT-SZ >= IF DROP S" data buffer full" FC-ERR EXIT THEN
     dat-buf dat-len @ + C!  1 dat-len +! ;
 : DAT-STR ( addr u -- ) 0 ?DO DUP I + C@ DAT-CHAR LOOP DROP ;
-: DAT-NUM ( n -- )
-    DUP 0< IF 45 DAT-CHAR NEGATE THEN
-    DUP 10 >= IF DUP 10 / RECURSE THEN
-    10 MOD 48 + DAT-CHAR ;
+: DAT-NUM ( n -- )  SNUM DAT-STR ;
 : DAT-NL 10 DAT-CHAR ;
 
 \ --- emission --------------------------------------------------------
@@ -564,8 +566,8 @@ VARIABLE ll-val  VARIABLE ll-valid  VARIABLE ll-prev
 : P-BASE   \ push the address of the runtime radix cell
     EMIT-FBASE-ADDR
     S" addi r28, r28, -4" ALINE  S" stw r28, r1, 0" ALINE ;
-: C-RADIX ( base -- )
-    DUP fc-base !
+: C-RADIX ( base -- )   \ in a definition HEX changes BASE when run, not how forthc reads
+    in-def @ 0= IF DUP fc-base ! THEN
     EMIT-FBASE-ADDR
     S"     addi r2, r0, " OUT-STR OUT-SNUM OUT-NL
     S" stw r1, r2, 0" ALINE ;
@@ -581,8 +583,16 @@ VARIABLE ll-val  VARIABLE ll-valid  VARIABLE ll-prev
 : C-ACTION-OF 4 WANT-KIND EMIT-CELL-FETCH ;
 
 \ --- the compiler ----------------------------------------------------
+: COMPILE-WORD ( val kind -- )
+    DUP 0 = IF DROP EMIT-CALL EXIT THEN
+    DUP 1 = IF DROP EMIT-DLIT EXIT THEN
+    DUP 3 = IF DROP EMIT-CELL-FETCH EXIT THEN
+    DUP 4 = IF DROP EMIT-DEFER-CALL EXIT THEN
+    DUP 5 = IF DROP EMIT-2CELL-FETCH EXIT THEN
+    DROP EMIT-LIT ;
 : COMPILE-TOK ( addr u -- )
     ll-valid @ ll-prev !  FALSE ll-valid !
+    2DUP FIND-WORD IF 2SWAP 2DROP COMPILE-WORD EXIT THEN
     2DUP S" DUP"  COMPARE 0= IF 2DROP P-DUP  EXIT THEN
     2DUP S" DROP" COMPARE 0= IF 2DROP P-DROP EXIT THEN
     2DUP S" SWAP" COMPARE 0= IF 2DROP P-SWAP EXIT THEN
@@ -647,7 +657,7 @@ VARIABLE ll-val  VARIABLE ll-valid  VARIABLE ll-prev
     2DUP S\" S\""    COMPARE 0= IF 2DROP C-SQUOTE  EXIT THEN
     2DUP S\" .\""    COMPARE 0= IF 2DROP
         C-SQUOTE
-        S" TYPE" FIND-WORD 0= IF S" dot-quote needs TYPE defined first" FC-ERR THEN
+        S" TYPE" FIND-FIRST 0= IF S" dot-quote needs TYPE defined first" FC-ERR THEN
         DROP EMIT-CALL EXIT THEN
     2DUP S" DEPTH"   COMPARE 0= IF 2DROP P-DEPTH   EXIT THEN
     2DUP S" PICK"    COMPARE 0= IF 2DROP P-PICK    EXIT THEN
@@ -675,7 +685,7 @@ VARIABLE ll-val  VARIABLE ll-valid  VARIABLE ll-prev
             EMIT-FBASE-ADDR
             S" ldw r2, r28, 0" ALINE  S" addi r28, r28, 4" ALINE
             S" stw r1, r2, 0" ALINE
-            ll-prev @ IF ll-val @ fc-base ! THEN
+            ll-prev @ in-def @ 0= AND IF ll-val @ fc-base ! THEN
         ELSE
             DUP 0<> IF 2DUP PUSHBACK THEN 2DROP
             P-BASE
@@ -693,23 +703,16 @@ VARIABLE ll-val  VARIABLE ll-valid  VARIABLE ll-prev
     2DUP TOK-NUM IF NIP NIP
         DUP ll-val !  TRUE ll-valid !
         EMIT-LIT EXIT THEN
-    2DUP FIND-WORD IF
-        2SWAP 2DROP                     ( val kind )
-        DUP 0 = IF DROP EMIT-CALL EXIT THEN
-        DUP 1 = IF DROP EMIT-DLIT EXIT THEN
-        DUP 3 = IF DROP EMIT-CELL-FETCH EXIT THEN
-        DUP 4 = IF DROP EMIT-DEFER-CALL EXIT THEN
-        DUP 5 = IF DROP EMIT-2CELL-FETCH EXIT THEN
-        DROP EMIT-LIT EXIT THEN
     ." forthc: unknown word: " TYPE CR 1 fc-errors +! ABORT ;
 
+CREATE dn-buf 64 ALLOT  VARIABLE dn-len    \ the name being defined
 : COMPILE-DEF
     NEXT-TOK DUP 0= IF S" name expected after :" FC-ERR THEN
-    2DUP TOK-NUM IF DROP S" word name is a number" FC-ERR THEN
-    2DUP FIND-WORD IF 2DROP S" duplicate definition" FC-ERR THEN
-    nwords @ >R
-    2DUP R@ 0 W-ADD  1 nwords +!
-    R@ cur-id !
+    2DUP FIND-WORD IF 2DROP ELSE
+    2DUP TOK-NUM IF DROP S" word name is a number" FC-ERR THEN THEN
+    2DUP dn-len ! dn-buf dn-len @ CMOVE
+    nwords @ >R  1 nwords +!
+    R@ cur-id !  TRUE in-def !
     NEWLBL cur-exit !
     S" # : " OUT-STR 2DUP OUT-STR OUT-NL
     R@ EMIT-LABEL
@@ -724,6 +727,7 @@ VARIABLE ll-val  VARIABLE ll-valid  VARIABLE ll-prev
         2DUP S" ;" COMPARE 0= IF
             2DROP
             ctl-sp @ R> <> IF S" unbalanced structure at ;" FC-ERR THEN
+            dn-buf dn-len @ cur-id @ 0 W-ADD  FALSE in-def !
             cur-exit @ EMIT-LBL
             EMIT-EPILOGUE EXIT THEN
         COMPILE-TOK
@@ -778,8 +782,21 @@ VARIABLE ll-val  VARIABLE ll-valid  VARIABLE ll-prev
     S" FDOT_pos:" RLINE
     S" addi r3, r0, 0" ALINE
     S" FDOT_split:" RLINE
+    S" bge r1, r0, FDOT_div" ALINE
+    S" # MIN-INT negated is 2^31: no unsigned divide, so halve it (the kernel's way)" RLINE
+    S" srli r6, r1, 1" ALINE
+    S" div r7, r6, r5" ALINE
+    S" rem r4, r6, r5" ALINE
+    S" add r7, r7, r7" ALINE
+    S" add r4, r4, r4" ALINE
+    S" div r6, r4, r5" ALINE
+    S" rem r4, r4, r5" ALINE
+    S" add r1, r7, r6" ALINE
+    S" jal r0, FDOT_push" ALINE
+    S" FDOT_div:" RLINE
     S" rem r4, r1, r5" ALINE
     S" div r1, r1, r5" ALINE
+    S" FDOT_push:" RLINE
     S" addi r28, r28, -4" ALINE
     S" stw r28, r4, 0" ALINE
     S" addi r3, r3, 1" ALINE
@@ -841,10 +858,10 @@ VARIABLE ll-val  VARIABLE ll-valid  VARIABLE ll-prev
 
 \ --- top-level (compile-time) words: forthc's own stack is the
 \ --- metacompiler's interpretation stack -----------------------------
-: TOP-NAME ( -- addr u )   \ read + validate a fresh definition name
+: TOP-NAME ( -- addr u )   \ read + validate a definition name
     NEXT-TOK DUP 0= IF S" name expected" FC-ERR THEN
-    2DUP TOK-NUM IF DROP S" name is a number" FC-ERR THEN
-    2DUP FIND-WORD IF 2DROP S" duplicate definition" FC-ERR THEN ;
+    2DUP FIND-WORD IF 2DROP EXIT THEN
+    2DUP TOK-NUM IF DROP S" name is a number" FC-ERR THEN ;
 
 : TOP-CREATE
     TOP-NAME
@@ -917,10 +934,10 @@ CREATE code-buf CODE-MAX CELLS ALLOT   VARIABLE code-len
         S" not an assembler word in CODE" FC-ERR THEN
     NIP NIP ['] EXECUTE CATCH IF S" bad operand in CODE" FC-ERR THEN ;
 : COMPILE-CODE
-    TOP-NAME  nwords @ >R
-    2DUP R@ 0 W-ADD  1 nwords +!
+    TOP-NAME  2DUP dn-len ! dn-buf dn-len @ CMOVE
+    nwords @ >R  1 nwords +!
     S" # CODE " OUT-STR OUT-STR OUT-NL
-    R@ EMIT-LABEL  R> DROP
+    R@ EMIT-LABEL
     0 code-len !
     ['] FC-ASM, IS (ASM,)  ['] FC-ASM-HERE IS (ASM-HERE)
     BEGIN
@@ -928,6 +945,7 @@ CREATE code-buf CODE-MAX CELLS ALLOT   VARIABLE code-len
         2DUP S" END-CODE" COMPARE WHILE
         CODE-TOK
     REPEAT 2DROP
+    dn-buf dn-len @ R> 0 W-ADD
     ['] , IS (ASM,)  ['] HERE IS (ASM-HERE)
     code-len @ 0 ?DO
         S"     .word " OUT-STR code-buf I CELLS + @ OUT-SNUM OUT-NL
@@ -938,7 +956,7 @@ CREATE code-buf CODE-MAX CELLS ALLOT   VARIABLE code-len
     0 fc-errors !  FALSE have-main !  0 out-len !
     0 wt-len !  0 nwords !  0 nlabels !  0 ctl-sp !
     0 dat-len !  0 ndat !  10 fc-base !
-    0 main-len !  0 pb-valid !  >CODE
+    0 main-len !  0 pb-valid !  FALSE in-def !  >CODE
     LOAD-SOURCE
     EMIT-PREAMBLE
     0 pnum-n !
@@ -957,12 +975,16 @@ CREATE code-buf CODE-MAX CELLS ALLOT   VARIABLE code-len
         2DUP S" ALLOT"     COMPARE 0= IF 2DROP PNUM-POP TOP-ALLOT    ELSE
         2DUP S" ,"         COMPARE 0= IF 2DROP PNUM-POP TOP-COMMA    ELSE
         2DUP S" C,"        COMPARE 0= IF 2DROP PNUM-POP TOP-CCOMMA   ELSE
-        2DUP S" BYE"       COMPARE 0= IF 2DROP PNUM-FLUSH            ELSE
+        2DUP S" BYE"       COMPARE 0= IF 2DROP PNUM-FLUSH
+            inp-len @ ipos ! ( the kernel reads no further )          ELSE
         2DUP S" HEX"       COMPARE 0= IF 2DROP
             PNUM-FLUSH >MAINB 16 C-RADIX >CODE                       ELSE
         2DUP S" DECIMAL"   COMPARE 0= IF 2DROP
             PNUM-FLUSH >MAINB 10 C-RADIX >CODE                       ELSE
-        2DUP TOK-NUM IF NIP NIP PNUM-PUSH ELSE
+        \ a number, or a constant, is a compile-time value
+        2DUP FIND-WORD IF 2 = IF TRUE ELSE DROP FALSE THEN
+        ELSE 2DUP TOK-NUM THEN
+        IF NIP NIP PNUM-PUSH ELSE
             \ any other word: a top-level statement for the implicit
             \ MAIN; pending numbers precede it in source order
             PNUM-FLUSH

@@ -31,9 +31,11 @@ having no defining words.
 M4/M5: implicit MAIN compiles unmodified kernel test files;
 `prelude-fc.fth` re-hosts the prelude in compilable Forth;
 VALUE/DEFER/tick, doubles, strings, CASE, S"/.", pictured with a
-runtime BASE. `tests/run-differential.sh`: **18/26 kernel-suite
+runtime BASE. `tests/run-differential.sh`: **19 of the kernel suite's 30
 tests compile and match the DTC oracle byte-for-byte, 0
-divergences** (8 skips, all interpreter-domain). `--hosted` mode
+divergences** (11 skips, each named with the word that stopped it).
+The language forthc takes is chapter 21 of the Forth manual
+(docs/manuals/forth/21-forthc.md). `--hosted` mode
 links under crt0 + libc_mmio with the tube words as the kernel's own
 C-call wrappers; `demo/ship.fth` is the compiled flyable ship, and
 `tests/run-tube-frames.sh` proves it: the same scene script through
