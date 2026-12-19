@@ -371,6 +371,29 @@ static val bi_load(int argc, val *argv) {
 static val bi_gc(int argc, val *argv) { (void)argc; (void)argv; gc_collect(); return NIL; }
 /* eval is not ISLISP; the verification suite uses it, as the oracle provides it. */
 static val bi_eval(int argc, val *argv) { (void)argc; return eval(argv[0], global_env); }
+/* line-argument, Easy-ISLisp's: the arguments after -- on islisp's
+ * command line, a vector of strings, or the nth of them (nil past the
+ * last) */
+static val bi_line_argument(int argc, val *argv) {
+    long i;
+    if (argc > 0) {
+        if (!IS_FIX(argv[0]) || FIXVAL(argv[0]) < 0) err_domain(argv[0], "<integer>");
+        i = FIXVAL(argv[0]);
+        return i < isl_argc ? mk_string(isl_argv[i], (long)strlen(isl_argv[i])) : NIL;
+    } else {
+        long sp = gc_sp;
+        long slot = gc_push(mk_vector(isl_argc, NIL));
+        for (i = 0; i < isl_argc; i++) {
+            val str = mk_string(isl_argv[i], (long)strlen(isl_argv[i]));
+            VEC(gc_roots[slot])->elt[i] = str;
+        }
+        {
+            val v = gc_roots[slot];
+            gc_sp = sp;
+            return v;
+        }
+    }
+}
 static val bi_exit(int argc, val *argv) {
     if (argc > 0 && !IS_FIX(argv[0])) err_domain(argv[0], "<integer>");   /* (exit 'a) was 0 */
     stream_flush(cur_stdout); stream_flush(cur_stderr);
@@ -492,6 +515,7 @@ void builtins_init(void) {
     defbuiltin("GC", bi_gc, 0, 0);
     defbuiltin("EVAL", bi_eval, 1, 1);
     defbuiltin("EXIT", bi_exit, 0, 1);
+    defbuiltin("LINE-ARGUMENT", bi_line_argument, 0, 1);
 }
 
 /* ---------- convert (§17) ---------- */

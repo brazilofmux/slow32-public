@@ -445,19 +445,21 @@ def xbase_form(d, fn, answers, kv):
     return None
 
 
-def islisp_oracle(text, line, body, inp, out, failing=False):
+def islisp_oracle(text, line, body, inp, out, failing=False, args=''):
     """The example under Easy-ISLisp: the same standard output, or why
     not.  An example that ends in an error (failing) need only have its
     output first, as Easy-ISLisp writes its report of the error on the
     standard output.  Its directory is under the tree, which podman's
-    VM shares (it does not share /tmp)."""
+    VM shares (it does not share /tmp).  The program's arguments go
+    after the file, without islisp's --."""
     base = os.path.join(ROOT, 'out', 'manuals', '.oracle')
     os.makedirs(base, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=base) as d:
         for fn, (body2, kv) in files_before(text, line).items():
             open(os.path.join(d, fn), 'w', encoding='utf-8').write(body2)
         open(os.path.join(d, 'ex.lsp'), 'w', encoding='utf-8').write(body)
-        r = subprocess.run(['bash', ORACLE_SH, os.path.join(d, 'ex.lsp')], input=inp,
+        words = [w for w in args.split() if w != '--']
+        r = subprocess.run(['bash', ORACLE_SH, os.path.join(d, 'ex.lsp')] + words, input=inp,
                            capture_output=True, text=True, timeout=120)
         if r.returncode == 2 and 'oracle.sh:' in r.stderr:
             return 'no oracle: ' + r.stderr.strip()[:200]
@@ -518,7 +520,7 @@ def check(name, engines, only=(), oracle=False):
                             a = dict(attrs, args=('-l ' + ISLISP_LIB + ' ex.lsp ' + attrs.get('args', '')).strip())
                             why = judge(os.path.join(d, 'ex.s32x'), a, inp, out, engines, lang)
                             if not why and oracle and 'unlike' not in cls:
-                                why = islisp_oracle(text, line, body, inp, out, attrs.get('status', '0') != '0')
+                                why = islisp_oracle(text, line, body, inp, out, attrs.get('status', '0') != '0', attrs.get('args', ''))
                         else:
                             why = judge(os.path.join(d, 'ex.s32x'), attrs, inp, out, engines, lang)
                             if not why and lang == 'basic':

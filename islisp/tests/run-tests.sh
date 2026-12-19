@@ -93,7 +93,8 @@ done
 echo "=== our own cases ==="
 # What the oracle cannot judge (our messages, our extensions):
 # cases/NAME.lsp, run in a directory of its own with the other
-# cases/NAME.* files beside it (NAME.in its standard input), held to
+# cases/NAME.* files beside it (NAME.in its standard input, NAME.args
+# the words islisp is given after the file), held to
 # cases/NAME.expected -- standard output, then standard error, then
 # "exit N".
 for f in "$HERE"/cases/*.lsp; do
@@ -102,7 +103,8 @@ for f in "$HERE"/cases/*.lsp; do
     C="$W/case-$b"; mkdir -p "$C"
     cp "$HERE/cases/$b".* "$C/"
     inp=/dev/null; [ -f "$C/$b.in" ] && inp="$C/$b.in"
-    (cd "$C" && "$EMU" "$IDIR/out/islisp.s32x" -l "$IDIR/lib" "$b.lsp" < "$inp" > "$C/out" 2> "$C/err"); rc=$?
+    args=(); [ -f "$C/$b.args" ] && read -r -a args < "$C/$b.args"
+    (cd "$C" && "$EMU" "$IDIR/out/islisp.s32x" -l "$IDIR/lib" "$b.lsp" ${args[@]+"${args[@]}"} < "$inp" > "$C/out" 2> "$C/err"); rc=$?
     cat "$C/out" "$C/err" > "$C/got"; echo "exit $rc" >> "$C/got"
     if cmp -s "$HERE/cases/$b.expected" "$C/got"; then printf "  %-20s PASS\n" "$b"; PASS=$((PASS+1))
     else printf "  %-20s FAIL\n" "$b"; diff "$HERE/cases/$b.expected" "$C/got" | head -8; FAIL=$((FAIL+1)); fi

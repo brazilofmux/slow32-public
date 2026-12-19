@@ -7,7 +7,7 @@ standard leaves all of it to the implementation (§3, §9.1).
 ## A program
 
 ```
-islisp [-l directory] file ...
+islisp [-l directory] file ... [-- argument ...]
 ```
 
 `islisp` reads each file in turn, and each file one form at a time: a
@@ -38,8 +38,25 @@ and in the container `slow32:kit`
 s32run /opt/slow32/kit/islisp.s32x prog.lsp
 ```
 
-Every argument is a file to load: a program has no arguments of its
-own to read.
+## Arguments
+
+The words after `--` are the program's own; those before it are the
+files to load.  `(line-argument)` gives the program's arguments as a
+vector of strings, and `(line-argument n)` the `n`th of them, counted
+from 0, or `nil` when there are not so many:
+
+```{.islisp .run args="-- red green"}
+(format (standard-output) "~S~%" (line-argument))
+(format (standard-output) "~A ~A~%" (line-argument 1) (line-argument 2))
+```
+
+```{.output}
+#("red" "green")
+green NIL
+```
+
+`line-argument` is not in the standard; it is Easy-ISLisp's, and does
+what it does there.
 
 ## The read-eval-print loop
 

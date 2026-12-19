@@ -107,12 +107,11 @@ static void repl(void) {
 }
 
 int main(int argc, char **argv) {
-    int i;
+    int i, end;
     int ran = 0;
     volatile uintptr_t stack_top = 0;
     const char *env_lib = getenv("ISLISP_LIB");
     gc_stack_base = (val *)&stack_top;
-    isl_argc = argc; isl_argv = argv;
     if (env_lib) isl_libdir = env_lib;
     if (getenv("ISLISP_LINEBUF")) setvbuf(stdout, NULL, _IOLBF, 0);   /* for finding where a run stops */
     heap_init();
@@ -124,8 +123,11 @@ int main(int argc, char **argv) {
     builtins_init();
     seq_init();
     number_init();
-    for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-l") == 0 && i + 1 < argc) { isl_libdir = argv[++i]; continue; }
+    for (end = 1; end < argc && strcmp(argv[end], "--") != 0; end++) {}
+    isl_argc = end < argc ? argc - end - 1 : 0;   /* the program's own arguments: after -- */
+    isl_argv = argv + (end < argc ? end + 1 : argc);
+    for (i = 1; i < end; i++) {
+        if (strcmp(argv[i], "-l") == 0 && i + 1 < end) { isl_libdir = argv[++i]; continue; }
         load_file(argv[i], 0);
         ran = 1;
     }
