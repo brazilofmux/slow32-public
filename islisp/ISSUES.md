@@ -140,3 +140,26 @@ built-in are excepted (`tests/verify-exceptions.txt`, `docs/oracle.md`).
 Easy-ISLisp mixes the function and class namespaces, refuses
 `defclass` inside another form, and refuses a `setq` of a local binding
 of a constant's name; the manual says so where its examples differ.
+
+### 11. [RESOLVED 2026-12-18] Forms and functions: the manual's chapter 5
+
+Probed for chapter 5 (§12: forms, the order of evaluation, lambda
+lists, `function`, `funcall`, `apply`, `flet`, `labels`, the defining
+forms) beside Easy-ISLisp.  None of these could give a correct program
+a wrong answer.
+
+- A name given twice in one `let`, `flet`, `labels` or `tagbody` was
+  taken, the last one winning; the text allows each once (§12.7,
+  §14.2, §14.7.1).  Each is a `<program-error>` now.  `let*` may still
+  bind a name again.
+- A `defun` or `defmacro` inside a `let` made a function that could not
+  see the `let`'s variables (an `<unbound-variable>` when it ran).  It
+  sees them, as Easy-ISLisp's does.
+
+A defining form anywhere but toplevel is a violation in the text
+(§12.4), and the change that refused one was tried and taken back:
+Easy-ISLisp's own suite defines inside its `$test` forms throughout
+(80 checks failed), and Easy-ISLisp refuses only `defconstant` there.
+The manual says a program meant for another ISLISP should keep them at
+toplevel.  Defining a function, variable or constant again is allowed,
+as in Easy-ISLisp, whose suite redefines a constant.  `tests/cases/forms`.

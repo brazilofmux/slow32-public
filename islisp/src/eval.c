@@ -664,7 +664,17 @@ done:
     return r;
 }
 
-static void check_binding_list(val bindings) {
+/* A name given twice in one list of bindings (let §14.2, flet and
+ * labels §12.7): each element is a list whose car is the name */
+static void check_unique_names(val specs) {
+    val b, c;
+    for (b = specs; IS_CONS(b); b = CDR(b))
+        for (c = CDR(b); IS_CONS(c); c = CDR(c))
+            if (IS_CONS(CAR(b)) && IS_CONS(CAR(c)) && CAR(CAR(b)) == CAR(CAR(c)))
+                isl_error("<PROGRAM-ERROR>", sym_object, CAR(CAR(c)), NULL);
+}
+
+static void check_binding_list(val bindings, int unique) {
     val b;
     if (list_length(bindings) < 0) isl_error("<program-error>", NULL);
     for (b = bindings; IS_CONS(b); b = CDR(b)) {
@@ -674,6 +684,7 @@ static void check_binding_list(val bindings) {
         if (strchr(STR(SYM(CAR(spec))->name)->data, ':') || strchr(STR(SYM(CAR(spec))->name)->data, '&'))
             isl_error("<program-error>", NULL);
     }
+    if (unique) check_unique_names(bindings);   /* let's, not let*'s */
 }
 
 static val eval_let(val form, val env, int star, val *tform, val *tenv) {
@@ -681,7 +692,7 @@ static val eval_let(val form, val env, int star, val *tform, val *tenv) {
     val newenv;
     long sp = gc_sp;
     gc_push(form); gc_push(env);
-    check_binding_list(bindings);
+    check_binding_list(bindings, !star);
     newenv = mk_env(env);
     gc_push(newenv);
     if (!star) {
@@ -735,6 +746,7 @@ static val eval_labels(val form, val env, int labels, val *tform, val *tenv) {
     gc_push(form); gc_push(env);
     check_argcount(form, 1, -1);
     if (list_length(ARG1(form)) < 0) isl_error("<program-error>", NULL);
+    check_unique_names(ARG1(form));
     newenv = mk_env(env);
     gc_push(newenv);
     for (defs = ARG1(form); IS_CONS(defs); defs = CDR(defs)) {
@@ -987,7 +999,12 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         newenv = mk_env(env);
         gc_push(newenv);
         for (b = body; IS_CONS(b); b = CDR(b))
-            if (IS_SYM(CAR(b)) || IS_FIX(CAR(b))) env_bind_tag(newenv, CAR(b), tag);
+            if (IS_SYM(CAR(b)) || IS_FIX(CAR(b))) {
+                val c;
+                for (c = CDR(b); IS_CONS(c); c = CDR(c))    /* a tag at most once (§14.7.1) */
+                    if (CAR(c) == CAR(b)) isl_error("<PROGRAM-ERROR>", sym_object, CAR(b), NULL);
+                env_bind_tag(newenv, CAR(b), tag);
+            }
         nlx_push(&f, NLX_TAGBODY, tag);
         b = body;
         for (;;) {
@@ -1067,7 +1084,7 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         long saved = dyn_sp;
         long base = gc_sp;
         int n = 0;
-        check_binding_list(bindings);
+        check_binding_list(bindings, 0);
         if (list_length(REST2(form)) < 0) isl_error("<program-error>", NULL);
         for (b = bindings; IS_CONS(b); b = CDR(b)) {
             val spec = CAR(b);
@@ -1222,7 +1239,7 @@ static val defining_form(val form, val env, int id) {
         name = ARG1(form);
         check_toplevel_name(name, 0);
         if (SYM(name)->special) isl_error("<program-error>", NULL);
-        fn = make_lambda(ARG2(form), REST3(form), global_env, name);
+        fn = make_lambda(ARG2(form), REST3(form), env, name);   /* inside a let, it sees the let's variables, as in Easy-ISLisp */
         SYM(name)->fn = fn;
         r = name;
         break;
@@ -1233,7 +1250,7 @@ static val defining_form(val form, val env, int id) {
         check_argcount(form, 2, -1);
         name = ARG1(form);
         check_toplevel_name(name, 0);
-        fn = make_lambda(ARG2(form), REST3(form), global_env, name);
+        fn = make_lambda(ARG2(form), REST3(form), env, name);   /* inside a let, it sees the let's variables, as in Easy-ISLisp */
         gc_push(fn);
         m = (macro_t *)heap_alloc(T_MACRO, sizeof(macro_t));
         m->expander = fn; m->name = name;
