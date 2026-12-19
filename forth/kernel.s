@@ -488,17 +488,58 @@ xt_bye:
     .word bye_word
 
 bye_word:
-    addi r1, r0, 0     # deterministic clean exit code (0); r1 is the halt exit value
+    lui r1, %hi(var_exit_status)   # 0, or 1 after an uncaught error off a terminal
+    addi r1, r1, %lo(var_exit_status)
+    ldw r1, r1, 0      # r1 is the halt exit value
     halt
 
-# Word: ACCEPT ( c-addr +n -- +n' )
-# Read at most +n chars into c-addr. Stop at newline. Return num chars read.
+# Word: (EXIT-STATUS) ( -- a-addr ) the status BYE, and the end of the
+# input, exit with: (QUIT-HOOK) makes it 1 when an error reaches QUIT
+# and the input is not a terminal
+.text
+    .align 2
+head_exit_status:
+    .word head_bye
+    .byte 13
+    .ascii "(EXIT-STATUS)"
+    .align 2
+    .word exit_status_word
+exit_status_word:
+    lui r1, %hi(var_exit_status)
+    addi r1, r1, %lo(var_exit_status)
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+# Word: (TERMINAL?) ( -- flag ) the input is a terminal
+.text
+    .align 2
+head_terminal_q:
+    .word head_exit_status
+    .byte 11
+    .ascii "(TERMINAL?)"
+    .align 2
+    .word terminal_q_word
+terminal_q_word:
+    lui r1, %hi(var_tty)
+    addi r1, r1, %lo(var_tty)
+    ldw r1, r1, 0
+    sltu r1, r0, r1    # isatty's nonzero -> 1
+    sub r1, r0, r1     # 1 -> -1
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
+# Word: (ACCEPT) ( c-addr +n -- +n' | -1 ) the text interpreter's line
+# reader: at most +n chars into c-addr, to a newline; -1 at the end of
+# the input.  It also makes them the input (#TIB, >IN 0), which is what
+# REFILL wants and what the standard's ACCEPT, in the prelude, must not do.
 .text
     .align 2
 head_accept:
-    .word head_bye
-    .byte 6
-    .ascii "ACCEPT"
+    .word head_terminal_q
+    .byte 8
+    .ascii "(ACCEPT)"
     .align 2
 xt_accept:
     .word accept_word
@@ -7900,6 +7941,7 @@ var_current_xt: .word 0            # the XT of the definition : or :NONAME began
 var_token:      .word 0            # where the last token WORD or (WORD) parsed starts in the input
 var_locals:     .word 0            # LOCALS-LIST: the last local's header, 0 when none
 var_blk:        .word 0            # BLK: the block being interpreted, 0 if none (7.6.1.0790)
+var_exit_status: .word 0
 var_tty:        .word 0            # the input is a terminal (isatty at start)
 var_quit_hook:  .word 0            # xt run when QUIT, ABORT or an uncaught THROW returns to the input
 var_throw_code: .word 0            # the code of that THROW (0 after QUIT)

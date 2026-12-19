@@ -66,6 +66,26 @@ for test_file in "$SCRIPT_DIR"/test-*.fth; do
     fi
 done
 
+# The exit status, which the files above cannot show: 0 for a clean run,
+# 1 when an uncaught error reached QUIT off a terminal, though input went on.
+status_case() {   # name, input, the status it must give
+    TOTAL=$((TOTAL + 1))
+    local rc=0
+    printf '%s' "$2" | S32_STDIN_PREFIX="$PRELUDE" timeout 10 "$EMULATOR" "$KERNEL" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" = "$3" ]; then
+        printf "%-30s ${GREEN}PASS${NC}\n" "$1:"
+        PASSED=$((PASSED + 1))
+    else
+        printf "%-30s ${RED}FAIL${NC} (exit status %s, not %s)\n" "$1:" "$rc" "$3"
+        FAILED=$((FAILED + 1))
+    fi
+}
+status_case status-clean $'1 2 + .\n' 0
+status_case status-bye $'1 2 + . BYE\n' 0
+status_case status-error $'NOSUCH\n1 2 + .\n' 1
+status_case status-error-bye $'1 0 /\nBYE\n' 1
+status_case status-caught $'1 0 \' / CATCH .\n' 0
+
 echo ""
 echo "============================="
 echo "Results: $PASSED/$TOTAL passed, $FAILED failed"

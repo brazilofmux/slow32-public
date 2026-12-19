@@ -56,3 +56,6 @@ S" fixes-cr.tmp" DELETE-FILE . CR
 :NONAME 7 0 / ; T  :NONAME 7 0 MOD ; T  :NONAME 7 0 0 UM/MOD ; T  :NONAME 7 1 0 */ ; T CR
 :NONAME -2147483648 -1 / ; T  :NONAME 0 5 2 UM/MOD ; T  :NONAME -2147483648 S>D -1 SM/REM ; T CR
 -2147483648 -1 MOD . CR
+\ ACCEPT reads the next line of input, and leaves the rest of this one
+CREATE AB 40 ALLOT  AB 40 ACCEPT AB SWAP TYPE .(  and the rest) CR
+a line of input

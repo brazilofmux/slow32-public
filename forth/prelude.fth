@@ -233,6 +233,15 @@
 \ REFILL (6.2.2125, 11.6.2.2125): the next line becomes the input source --
 \ #TIB its length, >IN zero -- or false at the end of input with the source
 \ unchanged.  A string (EVALUATE) has no next line; a file's is read by
+\ ACCEPT (6.1.0695): a line from the user input device into c-addr,
+\ leaving the input source alone.  It ends at LF, takes no CR (so a CR LF
+\ line is one line), and at the end of the input gives what it has.
+: ACCEPT  ( c-addr +n1 -- +n2 )
+  0 BEGIN 2DUP > WHILE                          ( c-addr n1 i )
+    KEY DUP 10 = OVER 0< OR IF DROP NIP NIP EXIT THEN
+    DUP 13 = IF DROP ELSE 3 PICK 2 PICK + C! 1+ THEN
+  REPEAT NIP NIP ;
+
 \ REFILL-FILE, set when the file words are.
 DEFER REFILL-FILE  ( -- flag )
 DEFER REFILL-BLOCK  ( -- flag )
@@ -240,7 +249,7 @@ DEFER REFILL-BLOCK  ( -- flag )
   BLK @ IF REFILL-BLOCK EXIT THEN
   SOURCE-ID 0< IF FALSE EXIT THEN
   SOURCE-ID IF REFILL-FILE EXIT THEN
-  TIB 4096 ACCEPT DUP -1 = IF DROP FALSE EXIT THEN
+  TIB 4096 (ACCEPT) DUP -1 = IF DROP FALSE EXIT THEN
   TIB SOURCE-PTR !  NTIB ! 0 TOIN ! TRUE ;
 
 \ ( in a file goes on to the next line for its ) (11.6.1.0080)
@@ -1437,6 +1446,7 @@ VARIABLE (SEE-START)   VARIABLE (SEE-FAR)
   ." Error " DUP BASE @ >R DECIMAL 0 .R R> BASE !  THROW-TEXT ?DUP IF ." : " TYPE ELSE DROP THEN CR ;
 : (QUIT-HOOK)  ( -- )
   THROW-CODE ?DUP IF
+    (TERMINAL?) 0= IF 1 (EXIT-STATUS) ! THEN   \ the run failed, whatever comes after
     DUP .THROW
     -1 <> INC-DEPTH @ AND IF
       ."   in " INC-NAME COUNT ?DUP IF TYPE ELSE DROP ." a file" THEN

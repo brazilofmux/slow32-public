@@ -184,6 +184,16 @@ Decisions and what is still open:
   the same in its mixed-precision words, but its `/` and `MOD` give
   what the host's divide gives.  forthc's compiled `/` still gives the
   machine's answer: it has no `CATCH` to report to.
+- `ACCEPT` (found writing chapter 2) was the text interpreter's own
+  line reader: besides filling the buffer it was given, it made what it
+  read the input (`#TIB`, `>IN` 0), so the rest of the line that called
+  it was lost and the next line read twice; and it returned -1 at the
+  end of the input.  The reader is now `(ACCEPT)`, and `ACCEPT` is the
+  standard's (6.1.0695), in the prelude.
+- The exit status (the user's ruling, 2026-12-19): an error that reaches
+  `QUIT` when the input is not a terminal makes the eventual status 1,
+  though the kernel reads on as before; on a terminal it stays 0.
+  `tests/run-tests.sh` checks it.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just
