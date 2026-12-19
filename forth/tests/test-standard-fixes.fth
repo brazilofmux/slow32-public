@@ -69,3 +69,18 @@ S" : NAME-OF-THIRTY-TWO-CHARACTERS-32 ;" ' EVALUATE CATCH . 2DROP
 : NAME-OF-THIRTY-ONE-CHARACTERS31 31 ; NAME-OF-THIRTY-ONE-CHARACTERS31 . CR
 \ .S writes <depth> and the stack from the bottom up, as gforth does
 1 2 3 .S 2DROP DROP CR
+\ ; finds a DO left open (-22), as it finds an IF; DO with IF still compiles
+S" : OPEN-DO 3 0 DO ;" ' EVALUATE CATCH [ . 2DROP
+S" : CROSSED 1 IF 3 0 DO THEN LOOP ;" ' EVALUATE CATCH [ . 2DROP
+: MIXED 4 0 DO I 1 AND IF I . THEN LOOP ; MIXED CR
+\ A deferred word with no action yet is an error (-2), not a jump to 0
+DEFER NOT-YET  ' NOT-YET CATCH . CR
+\ MARKER puts back the search order, the current word list and every list
+GET-ORDER NIP GET-CURRENT
+MARKER FORGET-ALL
+WORDLIST CONSTANT SCRATCH-WL
+ALSO  GET-ORDER NIP SCRATCH-WL SWAP SET-ORDER  SCRATCH-WL SET-CURRENT
+: IN-SCRATCH 1 ;
+FORGET-ALL
+GET-CURRENT = . GET-ORDER NIP = .
+S" SCRATCH-WL" PAD PLACE PAD FIND NIP .  S" FORGET-ALL" PAD PLACE PAD FIND NIP . CR

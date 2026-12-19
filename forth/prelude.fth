@@ -65,7 +65,7 @@
 
 \ --- Deferred words ---
 \ Usage: DEFER GREET   : HI ." hi" CR ;   ' HI IS GREET   GREET
-: DEFER      CREATE 0 , DOES> @ EXECUTE ;
+\ (DEFER, below ABORT": a deferred word not yet given an action says so)
 : IS         ' 8 +  STATE @ IF POSTPONE LIT , POSTPONE !  ELSE !  THEN ; IMMEDIATE
 : ACTION-OF  ' 8 +  STATE @ IF POSTPONE LIT , POSTPONE @  ELSE @  THEN ; IMMEDIATE
 
@@ -206,6 +206,11 @@
 : ABORT"  ( flag "text" -- )
   (S") POSTPONE (ABORT") ; IMMEDIATE COMPILE-ONLY   \ (S") compiles the literal whatever STATE is
 
+\ A deferred word does (DEFER-UNSET) until IS gives it an action: an
+\ error that says so (-2, as ABORT" is), where it used to execute 0
+: (DEFER-UNSET)  ( -- )  TRUE ABORT" deferred word not set" ;
+: DEFER  ( "name" -- )  CREATE ['] (DEFER-UNSET) , DOES> @ EXECUTE ;
+
 : >IN  ( -- addr )  TOIN ;
 
 \ PAD is a transient region above HERE (ANS). Separate from the kernel's
@@ -265,12 +270,24 @@ DEFER REFILL-BLOCK  ( -- flag )
     REFILL 0=
   UNTIL ; IMMEDIATE
 
+\ MARKER keeps HERE, the FORTH word list's last word, the compilation
+\ word list, the head of every other word list (WORDLIST chains them),
+\ and the search order; its name puts them all back (6.2.1850)
 : MARKER  ( "name" -- )
-  LATEST @ HERE
-  CREATE , ,
+  HERE LATEST @ GET-CURRENT (WORDLISTS) @
+  CREATE , , , ,                                 \ chain, current, latest, here
+  (WORDLISTS) @ BEGIN ?DUP WHILE DUP @ , CELL+ @ REPEAT
+  GET-ORDER DUP , 0 ?DO , LOOP                   \ n, then wid1 .. widn
   DOES>
-    DUP @ DP !
-    CELL+ @ LATEST ! DICT-CACHE-CLEAR ;   \ the lookup cache may point behind the new DP
+    DUP @ (WORDLISTS) !  CELL+ DUP @ SET-CURRENT
+    CELL+ DUP @ LATEST !  CELL+ DUP @ DP !  CELL+
+    (WORDLISTS) @ BEGIN ?DUP WHILE               ( a wid )
+      OVER @ OVER !  SWAP CELL+ SWAP CELL+ @
+    REPEAT
+    DUP @ SWAP CELL+ OVER CELLS +                ( n end )
+    OVER 0 ?DO 1 CELLS - DUP @ -ROT LOOP DROP    ( widn .. wid1 n )
+    SET-ORDER
+    DICT-CACHE-CLEAR ;   \ the lookup cache may point behind the new DP
 
 : .(  ( "text" -- )  41 PARSE TYPE ; IMMEDIATE   \ the comment's own ) must not come early: NUMBER used to swallow the leftovers as digits
 

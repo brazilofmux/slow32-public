@@ -213,6 +213,17 @@ Decisions and what is still open:
   `tests/arith-fuzz.py` holds every arithmetic word to Python's answers
   (some 85,000 cases on three engines when chapter 4 was written; none
   differed).
+- Chapter 6 found three.  `DO` and `?DO` pushed no tag on the compiler's
+  control-flow check, so `;` passed a `DO` left open, and a `THEN`
+  inside a `DO` took the loop's address for its `IF`'s, compiling the
+  wrong branch in silence; they now push a DO-SYS tag that `LOOP` and
+  `+LOOP` require (-22 otherwise).  A deferred word given no action
+  executed address 0 and stopped the kernel; it now starts as an error
+  (-2, "deferred word not set").  And `MARKER` kept only `HERE` and the
+  FORTH list's last word: words in other word lists, the search order
+  and the compilation word list stayed as they were.  `WORDLIST` now
+  chains the lists it makes (a second cell, `(WORDLISTS)`), and
+  `MARKER` puts back each list's head, the order and the current list.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

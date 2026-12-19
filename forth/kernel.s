@@ -2603,6 +2603,7 @@ repeat_done:
 # passing used by IF/ELSE/THEN/BEGIN/AGAIN/UNTIL/WHILE/REPEAT. Tags:
 #   1 = ORIG  (unresolved forward branch: IF / ELSE / WHILE patch)
 #   2 = DEST  (backward target: BEGIN / WHILE begin)
+#   3 = DO-SYS (DO / ?DO, closed by LOOP / +LOOP)
 # Consumers verify the tag; ':' resets depth, ';' requires it back to 0.
 # On any imbalance: -22 THROW (matching gforth strictness); past 1024 open
 # constructs, -52.
@@ -3244,6 +3245,8 @@ do_word:
     stw r28, r5, 0         # push old leave-list head
     addi r28, r28, -4
     stw r28, r2, 0         # push HERE (loop-back target)
+    addi r3, r0, 3         # DO-SYS, for LOOP / +LOOP to find
+    jal r31, cf_push
 do_done:
     jal r0, next
 
@@ -3259,6 +3262,8 @@ head_loop:
 xt_loop:
     .word loop_word
 loop_word:
+    addi r3, r0, 3         # a DO or ?DO must be open
+    jal r31, cf_pop_expect
     ldw r4, r28, 0         # r4 = loop-back target addr
     ldw r10, r28, 4        # r10 = old leave-list head (saved by DO)
     addi r28, r28, 8       # pop both
@@ -3304,6 +3309,8 @@ head_ploop:
 xt_ploop:
     .word ploop_word
 ploop_word:
+    addi r3, r0, 3         # a DO or ?DO must be open
+    jal r31, cf_pop_expect
     ldw r4, r28, 0         # r4 = loop-back target addr
     ldw r10, r28, 4        # r10 = old leave-list head (saved by DO)
     addi r28, r28, 8       # pop both
@@ -4704,6 +4711,8 @@ qdo_compile_word:
     stw r28, r5, 0             # push old leave-list head
     addi r28, r28, -4
     stw r28, r2, 0             # push HERE (loop-back target for LOOP)
+    addi r3, r0, 3             # DO-SYS, for LOOP / +LOOP to find
+    jal r31, cf_push
 qdo_compile_done:
     jal r0, next
 
@@ -6044,7 +6053,9 @@ search_wl_fail:
     jal r0, next
 
 # Word: WORDLIST ( -- wid )
-# Create a new empty wordlist. Allocates a cell at HERE, inits to 0.
+# Create a new empty wordlist: two cells at HERE, the wid's head (0, no
+# word yet) and a link to the word list made before it, so that MARKER
+# can find every word list there is.
 .text
     .align 2
 head_wordlist:
@@ -6059,17 +6070,40 @@ wordlist_word:
     addi r1, r1, %lo(var_here)
     ldw r2, r1, 0          # r2 = HERE
     stw r2, r0, 0          # [HERE] = 0 (empty wordlist)
-    addi r3, r2, 4
-    stw r1, r3, 0          # HERE += 4
+    lui r4, %hi(var_wordlists)
+    addi r4, r4, %lo(var_wordlists)
+    ldw r5, r4, 0
+    stw r2, r5, 4          # [HERE+4] = the word list made before
+    stw r4, r2, 0          # (WORDLISTS) = this one
+    addi r3, r2, 8
+    stw r1, r3, 0          # HERE += 8
     addi r28, r28, -4
     stw r28, r2, 0         # push wid (= old HERE)
+    jal r0, next
+
+# Word: (WORDLISTS) ( -- a-addr ) the last word list WORDLIST made; each
+# wid's next cell links to the one before (FORTH-WORDLIST is not among them)
+.text
+    .align 2
+head_wordlists:
+    .word head_wordlist
+    .byte 11
+    .ascii "(WORDLISTS)"
+    .align 2
+xt_wordlists:
+    .word wordlists_word
+wordlists_word:
+    lui r1, %hi(var_wordlists)
+    addi r1, r1, %lo(var_wordlists)
+    addi r28, r28, -4
+    stw r28, r1, 0
     jal r0, next
 
 # Word: MOVE ( src dest u -- ) Copy u bytes; handles overlapping regions
 .text
     .align 2
 head_move:
-    .word head_wordlist
+    .word head_wordlists
     .byte 4
     .ascii "MOVE"
     .align 2
@@ -7916,6 +7950,7 @@ var_here:       .word user_dictionary
 var_latest:
     .word head_semicode_rt                 # Point to last defined word
 var_to_in:      .word 0
+var_wordlists:  .word 0            # (WORDLISTS): the last word list made
 var_current_xt: .word 0            # the XT of the definition : or :NONAME began (RECURSE)
 var_token:      .word 0            # where the last token WORD or (WORD) parsed starts in the input
 var_locals:     .word 0            # LOCALS-LIST: the last local's header, 0 when none
