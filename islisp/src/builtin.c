@@ -91,7 +91,10 @@ static val bi_general_array_star_p(int argc, val *argv) { (void)argc; return mk_
 
 static void check_cons(val v) { if (!IS_CONS(v)) err_domain(v, "<cons>"); }
 static void check_list(val v) { if (!IS_LIST(v)) err_domain(v, "<list>"); }
-static void check_proper(val v) { if (list_length(v) < 0) { if (IS_CONS(v)) err_improper_list(v); err_domain(v, "<list>"); } }
+/* A list argument that is dotted or circular is a <domain-error>, as
+ * length has it (§21.3's error-id for "not a list"); apply's last
+ * argument, which the suite wants a <program-error>, is its own case. */
+static void check_proper(val v) { if (list_length(v) < 0) err_domain(v, "<list>"); }
 static void check_function(val v) { if (!IS_FUNC(v)) err_domain(v, "<function>"); }
 static void check_immutable(val v) { if (IS_PTR(v) && ((obj *)v)->imm) err_immutable(v); }
 

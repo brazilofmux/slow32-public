@@ -45,7 +45,10 @@ static void obj_set_insert_raw(uintptr_t a) {
  * (SLOW-32's) each cycle took fresh heap for the set until a program
  * allocating two million conses with a few thousand live ran out of
  * its 32MB. */
-static void obj_set_rebuild(long want) {
+/* Returns 0, the set as it was, when it must grow to hold want objects
+ * and there is no memory for it; the old storage is kept when it holds
+ * them, if less sparsely than the set likes. */
+static int obj_set_rebuild(long want) {
     obj *o;
     long cap = 1024;
     while (cap < want * 2) cap *= 2;
@@ -53,18 +56,50 @@ static void obj_set_rebuild(long want) {
         cap = obj_set_cap;
         memset(obj_set, 0, (size_t)cap * sizeof(uintptr_t));
     } else {
-        free(obj_set);
-        obj_set = calloc((size_t)cap, sizeof(uintptr_t));
-        if (!obj_set) fatal("out of memory (object set)");
+        uintptr_t *ns = calloc((size_t)cap, sizeof(uintptr_t));
+        if (ns) {
+            free(obj_set);
+            obj_set = ns;
+        } else {
+            if (obj_set_cap <= want) return 0;
+            cap = obj_set_cap;
+            memset(obj_set, 0, (size_t)cap * sizeof(uintptr_t));
+        }
     }
     obj_set_cap = cap;
     obj_set_n = 0;
     for (o = all_objects; o; o = o->gcnext) obj_set_insert_raw((uintptr_t)o);
+    return 1;
 }
 
-static void obj_set_insert(obj *o) {
-    if (obj_set_n * 2 >= obj_set_cap) obj_set_rebuild(obj_set_n + 1);
-    obj_set_insert_raw((uintptr_t)o);
+/* Room in the set for one more object, made before the object is
+ * allocated: a collection here cannot sweep an object not yet linked,
+ * and a set that cannot grow is the storage exhausted, signalled (it
+ * was a fatal exit). */
+/* Memory held back for signalling <storage-exhausted>: the condition
+ * and its handler need some, and without it the signal ran out again,
+ * collected and signalled again until the stack overflowed.  Freed when
+ * the storage runs out, taken back by a collection that finds room;
+ * exhausted again before then, the interpreter stops. */
+#define RESERVE_BYTES (256 * 1024)
+static void *reserve;
+
+static void storage_exhausted(void) {
+    if (!reserve) fatal("out of memory");
+    free(reserve);
+    reserve = NULL;
+    isl_error("<STORAGE-EXHAUSTED>", NULL);
+}
+
+static void obj_set_room(void) {
+    long cap = obj_set_cap;
+    if (obj_set_n * 2 < obj_set_cap) return;
+    if (obj_set_rebuild(obj_set_n + 1) && obj_set_cap > cap) return;
+    gc_collect();
+    if (obj_set_n * 2 < obj_set_cap) return;
+    /* the reserve spent: the set may fill further while the signal runs */
+    if (!reserve && obj_set_n + 1 < obj_set_cap - obj_set_cap / 8) return;
+    storage_exhausted();
 }
 
 static int obj_set_has(uintptr_t a) {
@@ -104,6 +139,7 @@ long gc_push(val v) {
 void gc_pop_to(long sp) { gc_sp = sp; }
 
 void heap_init(void) {
+    reserve = malloc(RESERVE_BYTES);
     gc_cap = 262144;
     gc_roots = malloc(gc_cap * sizeof(val));
     mark_cap = 4096;
@@ -216,23 +252,25 @@ void gc_collect(void) {
     }
     heap_allocs = 0;
     if (gc_threshold < heap_live * 2) gc_threshold = heap_live * 2;
-    obj_set_rebuild(heap_live);
+    if (!obj_set_rebuild(heap_live)) fatal("out of memory (object set)");
+    if (!reserve) reserve = malloc(RESERVE_BYTES);
 }
 
 obj *heap_alloc(int tag, size_t bytes) {
     obj *o;
     if (heap_allocs >= gc_threshold) gc_collect();
+    obj_set_room();
     o = malloc(bytes);
     if (!o) {
         gc_collect();
         o = malloc(bytes);
-        if (!o) isl_error("<storage-exhausted>", NULL);
+        if (!o) storage_exhausted();
     }
     memset(o, 0, bytes);
     o->tag = (unsigned char)tag;
     o->gcnext = all_objects;
     all_objects = o;
-    obj_set_insert(o);
+    obj_set_insert_raw((uintptr_t)o);
     heap_allocs++;
     return o;
 }
@@ -329,9 +367,19 @@ val list3(val a, val b, val c) {
     return r;
 }
 
+/* -1 for a list that does not end in nil: dotted, or circular (the
+ * second pointer walks at half speed and meets the first in a cycle). */
 long list_length(val l) {
     long n = 0;
-    while (IS_CONS(l)) { n++; l = CDR(l); }
+    val slow = l;
+    while (IS_CONS(l)) {
+        n++;
+        l = CDR(l);
+        if (!(n & 1)) {
+            slow = CDR(slow);
+            if (slow == l && IS_CONS(l)) return -1;
+        }
+    }
     return l == NIL ? n : -1;
 }
 

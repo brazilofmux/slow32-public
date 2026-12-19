@@ -296,3 +296,36 @@ Easy-ISLisp prints floats to six digits, gives `(quotient (expt 10 30)
 takes floats in `gcd` and `isqrt`, signals no domain error for `(log
 0)` or `(atanh 1)`, and refuses `(atan2 0 0)`, which the text leaves
 to the implementation (`islisp`: 0.0).  `tests/cases/numbers`.
+
+### 17. [RESOLVED 2026-12-18] Lists: the manual's chapter 11
+
+Probed for chapter 11 (§21: conses, `nil`, the list functions)
+beside Easy-ISLisp, and §21's worked examples run: each gives the
+text's answer.  No defect gave a correct program a wrong answer; two
+stopped one that should have gone on.
+
+- A circular list hung every function that walks a list: `length`,
+  `reverse`, `append`, the mapping functions.  `list_length` walks a
+  second pointer at half speed now, and a list that meets itself is no
+  proper list: a `<domain-error>`, as a dotted one is.  (`listp` of a
+  circular list is `t`, as §21.3's example has it.)
+- Running out of storage was a fatal exit when the collector's object
+  set could not grow (`out of memory (object set)`), and when a cons
+  could not be had the `<storage-exhausted>` it signalled needed
+  storage too: it ran out again, collected, signalled again, until the
+  stack overflowed.  Room in the set is made before an object is
+  allocated now, and 256 KB is held back to be freed when storage runs
+  out, so the condition and its handler have some; a collection that
+  finds room takes it back.  `(create-list 5000000)` in the 32 MB heap
+  is a `<storage-exhausted>` a handler takes, twice over.
+
+A dotted list given where a list is wanted was a `<program-error>` in
+`reverse`, `append`, `member`, `assoc` and the mapping functions and a
+`<domain-error>` in `length`; it is a `<domain-error>` in all of them
+now, §21.3's error-id for an argument that is no list.  `apply`'s last
+argument keeps the `<program-error>` Easy-ISLisp's suite expects.
+
+Easy-ISLisp hangs on a circular list too, takes dotted lists in
+`reverse`, `append`, `member` and `mapcar` (inventing a `nil` for the
+dotted end), compares strings in `member` by more than `eql`, and
+takes a `nil` in an association list.  `tests/cases/lists`.

@@ -1,0 +1,42 @@
+;; §21: lists.  A circular list is no proper list (length looped
+;; forever); running out of storage is a <storage-exhausted> a handler
+;; can take, and storage is there again after it.  ISSUES 17.
+(defun p (x) (format (standard-output) "~S~%" x))
+(defun kind (c)
+  (cond ((instancep c (class <domain-error>)) 'domain)
+        ((instancep c (class <program-error>)) 'program)
+        ((instancep c (class <storage-exhausted>)) 'storage-exhausted)
+        (t 'other)))
+(defmacro try (form)
+  `(p (block b
+        (with-handler (lambda (c) (return-from b (list 'error (kind c))))
+          ,form))))
+(defun ring (n)
+  (let ((x (create-list n 0)))
+    (setf (cdr (last-cons x)) x)
+    x))
+(defun last-cons (x) (if (consp (cdr x)) (last-cons (cdr x)) x))
+(try (listp (ring 1)))
+(try (length (ring 1)))
+(try (length (ring 4)))
+(try (let ((x (list 1 2 3 4 5)))
+       (setf (cdr (last-cons x)) (cdr (cdr x)))
+       (length x)))
+(try (reverse (ring 3)))
+(try (append (ring 2) '(1)))
+(try (mapcar #'list (ring 2)))
+(try (length '(1 2 3 4 5 6 7)))
+;; dotted lists
+(try (reverse '(a b . c)))
+(try (length '(a . b)))
+;; the standard's examples
+(try (let ((x (list 'apple 'orange)))
+       (list x (cdr x) (setf (cdr x) 'banana) x (cdr x))))
+(try (maplist #'append '(1 2 3 4) '(1 2) '(1 2 3)))
+(try (mapcon (lambda (x) (if (member (car x) (cdr x)) (list (car x))))
+             '(a b a c d b c b c)))
+(try (assoc 'c '(nil (c . 1))))
+;; storage exhausted, twice, and storage after
+(try (length (create-list 5000000)))
+(try (length (create-list 5000000)))
+(try (length (create-list 1000 0)))
