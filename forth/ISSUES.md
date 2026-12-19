@@ -224,6 +224,14 @@ Decisions and what is still open:
   and the compilation word list stayed as they were.  `WORDLIST` now
   chains the lists it makes (a second cell, `(WORDLISTS)`), and
   `MARKER` puts back each list's head, the order and the current list.
+- Chapter 7 found two more of the kind: `CASE` and `OF` pushed no tag,
+  so `;` passed a `CASE` left open and `ENDCASE` resolved an `OF` with
+  no `ENDOF`; they now push CASE-SYS (4) and OF-SYS (5) through the
+  prelude's `(CF-PUSH)` and `(CF-POP)`.  And `LEAVE` outside any loop
+  compiled, leaving the kernel's leave list pointing into the dead
+  definition for a later `LOOP` to patch; it now needs a DO-SYS below
+  it (-22).  `tests/loop-fuzz.py` holds DO/?DO/+LOOP to 6.1.0140 (some
+  15,000 loops on three engines; none differed).
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

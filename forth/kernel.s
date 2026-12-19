@@ -3356,6 +3356,19 @@ head_leave:
 xt_leave:
     .word leave_word
 leave_word:
+    # A DO or ?DO must be open, below whatever IFs LEAVE is inside
+    lui r4, %hi(var_cf_sp)
+    addi r4, r4, %lo(var_cf_sp)
+    ldw r5, r4, 0
+    lui r6, %hi(cf_stack)
+    addi r6, r6, %lo(cf_stack)
+    addi r7, r0, 3            # DO-SYS
+leave_find_do:
+    beq r5, r0, cf_error      # none: LEAVE outside a loop
+    addi r5, r5, -1
+    add r3, r6, r5
+    ldbu r3, r3, 0
+    bne r3, r7, leave_find_do
     lui r1, %hi(var_here)
     addi r1, r1, %lo(var_here)
     ldw r2, r1, 0          # r2 = HERE
