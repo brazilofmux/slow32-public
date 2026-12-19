@@ -284,6 +284,15 @@ Decisions and what is still open:
   where the name began in the source, and the report copies it from
   there, as written.  The xchar words otherwise held to the standard
   and, where gforth 0.7.3 has them, to gforth.
+- Chapter 19: the name kept for a -13 report (chapter 10) outlived the
+  error it belonged to: after an undefined word was caught, a program's
+  own -13 THROW later was reported with that old name.  It is now
+  cleared when a CATCH begins and when the interpreter takes up a text.
+  SEE of an unknown name wrote the name itself and then threw, so the
+  report came out twice, run together; it hands the name to the report
+  now, as the interpreter does.  SYNONYM made the new name before it
+  found the old one wanting, leaving a CREATE'd word behind that gave
+  an address; it looks the old name up first.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just
