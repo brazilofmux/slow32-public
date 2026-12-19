@@ -793,8 +793,12 @@ EMPTY-BUFFERS
   THEN DROP ;
 : (FIND-BUF)  ( u -- i | -1 )
   #BUFS 0 DO DUP I BUF-BLK (BUF-CELL) @ = IF DROP I UNLOOP EXIT THEN LOOP DROP -1 ;
-: (OLDEST)  ( -- i )   \ a free one, else the one used longest ago
-  0 #BUFS 1 DO I BUF-AGE (BUF-CELL) @ OVER BUF-AGE (BUF-CELL) @ U< IF DROP I THEN LOOP ;
+\ A free buffer, else the one used longest ago -- but never the one
+\ holding the block being interpreted: LOAD reads from it in place
+: (PINNED?)  ( i -- flag )  BUF-BLK (BUF-CELL) @  BLK @ DUP 0<> -ROT = AND ;
+: (AGE)  ( i -- u )  DUP (PINNED?) IF DROP -1 ELSE BUF-AGE (BUF-CELL) @ THEN ;
+: (OLDEST)  ( -- i )
+  0 #BUFS 1 DO I (AGE) OVER (AGE) U< IF DROP I THEN LOOP ;
 : (TOUCH)  ( i -- i )  1 BUF-CLOCK +!  BUF-CLOCK @ OVER BUF-AGE (BUF-CELL) !  DUP BUF-CUR ! ;
 : (ASSIGN)  ( u -- i )  (OLDEST) DUP (WRITE-BUF)  TUCK BUF-BLK (BUF-CELL) ! ;
 : (BLOCK#)  ( u -- u )  DUP 1 < IF -35 THROW THEN ;
@@ -1515,6 +1519,11 @@ VARIABLE (SEE-START)   VARIABLE (SEE-FAR)
   BEGIN INC-DEPTH @ WHILE INC-POP REPEAT
   (LOCALS-RESET)  LSTACK-TOP LP !  (FSTACK-TOP) (FSP) ! ;
 ' (QUIT-HOOK) QUIT-HOOK !
+\ BYE, and the end of the input, write what UPDATE marked, as gforth
+\ does; if that fails, it says so and the exit status is 1
+: (BYE-SAVE)  ( -- )
+  ['] SAVE-BUFFERS CATCH ?DUP IF EMPTY-BUFFERS .THROW 1 (EXIT-STATUS) ! THEN ;
+' (BYE-SAVE) (BYE-HOOK) !
 
 \ Enable interactive prompts
 PROMPTS-ON

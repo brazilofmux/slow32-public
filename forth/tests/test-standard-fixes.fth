@@ -102,3 +102,11 @@ NOSUCH-HERE
 KEPT? PREVIOUS FORTH-WORDLIST SET-CURRENT CR
 \ A file included by a relative name includes its own files beside it
 S" inc/outer.fth" INCLUDED
+\ A block being LOADed keeps its buffer while what it does takes the others
+S" fixes-blocks.tmp" OPEN-BLOCKS
+: PUT-BLOCK ( c-addr u blk -- )  BUFFER DUP 1024 BL FILL SWAP MOVE UPDATE ;
+S" .( loading ) 2 BLOCK DROP 3 BLOCK DROP 4 BLOCK DROP 5 BLOCK DROP 6 BLOCK DROP 7 BLOCK DROP 8 BLOCK DROP 9 BLOCK DROP 10 BLOCK DROP .( still-loading ) 12 LOAD .( back ) CR" 1 PUT-BLOCK
+S" .( nested ) " 12 PUT-BLOCK
+FLUSH 1 LOAD  EMPTY-BUFFERS
+S" fixes-blocks.tmp" DELETE-FILE .
+S" blocks.fb" OPEN-BLOCKS CR

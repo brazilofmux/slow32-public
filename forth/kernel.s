@@ -485,7 +485,23 @@ head_bye:
     .ascii "BYE"
     .align 2
 xt_bye:
+    .word docol_word   # BYE runs (BYE-HOOK)'s xt, if one is set, then halts
+    .word xt_run_bye_hook
+    .word xt_paren_halt
+xt_paren_halt:
     .word bye_word
+xt_run_bye_hook:
+    .word run_bye_hook_word
+
+# (BYE-HOOK)'s xt, if one is set: the prelude's writes the block buffers
+# UPDATE marked, as the end of the input does through BYE
+run_bye_hook_word:
+    lui r1, %hi(var_bye_hook)
+    addi r1, r1, %lo(var_bye_hook)
+    ldw r25, r1, 0
+    beq r25, r0, next
+    ldw r24, r25, 0
+    jalr r0, r24, 0
 
 bye_word:
     lui r1, %hi(var_exit_status)   # 0, or 1 after an uncaught error off a terminal
@@ -511,11 +527,27 @@ exit_status_word:
     stw r28, r1, 0
     jal r0, next
 
+# Word: (BYE-HOOK) ( -- a-addr ) variable: an xt BYE runs before it halts
+.text
+    .align 2
+head_bye_hook:
+    .word head_exit_status
+    .byte 10
+    .ascii "(BYE-HOOK)"
+    .align 2
+    .word bye_hook_word
+bye_hook_word:
+    lui r1, %hi(var_bye_hook)
+    addi r1, r1, %lo(var_bye_hook)
+    addi r28, r28, -4
+    stw r28, r1, 0
+    jal r0, next
+
 # Word: (TERMINAL?) ( -- flag ) the input is a terminal
 .text
     .align 2
 head_terminal_q:
-    .word head_exit_status
+    .word head_bye_hook
     .byte 11
     .ascii "(TERMINAL?)"
     .align 2
@@ -7889,6 +7921,7 @@ run_quit_hook_word:
 .data
     .align 2
 var_state:      .word 0
+var_bye_hook:   .word 0
 var_base:       .word 10
 var_here:       .word user_dictionary
 var_latest:

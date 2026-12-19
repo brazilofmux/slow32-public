@@ -72,7 +72,7 @@ done
 status_case() {   # name, input, the status it must give
     TOTAL=$((TOTAL + 1))
     local rc=0
-    printf '%s' "$2" | S32_STDIN_PREFIX="$PRELUDE" timeout 10 "$EMULATOR" "$KERNEL" >/dev/null 2>&1 || rc=$?
+    (cd "$SCRIPT_DIR" && printf '%s' "$2" | S32_STDIN_PREFIX="$PRELUDE" timeout 10 "$EMULATOR" "$KERNEL" >/dev/null 2>&1) || rc=$?
     if [ "$rc" = "$3" ]; then
         printf "%-30s ${GREEN}PASS${NC}\n" "$1:"
         PASSED=$((PASSED + 1))
@@ -86,6 +86,11 @@ status_case status-bye $'1 2 + . BYE\n' 0
 status_case status-error $'NOSUCH\n1 2 + .\n' 1
 status_case status-error-bye $'1 0 /\nBYE\n' 1
 status_case status-caught $'1 0 \' / CATCH .\n' 0
+# BYE, and the end of the input, write the blocks UPDATE marked; a block
+# that cannot be written makes the status 1
+status_case blocks-bye-saves $'S" status-blocks.tmp" OPEN-BLOCKS S" saved" 2 BUFFER SWAP MOVE UPDATE BYE\n' 0
+status_case blocks-were-saved $'S" status-blocks.tmp" OPEN-BLOCKS 2 BLOCK 5 S" saved" COMPARE S" status-blocks.tmp" DELETE-FILE DROP : CHECK 0= IF BYE THEN ; CHECK NOSUCH\n' 0
+status_case blocks-save-fails $'S" no-such-dir/x.tmp" OPEN-BLOCKS 1 BUFFER DROP UPDATE\n' 1
 
 echo ""
 echo "============================="

@@ -262,6 +262,14 @@ Decisions and what is still open:
   matched gforth throughout: long lines in pieces, CR LF, a last line
   with no end, positions past the end, resizing, closed and invalid
   fileids.  run-tests.sh now runs each test from tests/.
+- Chapter 13: a block being LOADed could lose its buffer to the blocks
+  it asked for -- with eight buffers, the ninth BLOCK took the one
+  being interpreted, and the interpreter read on in another block's
+  text, in silence.  The buffer of the block being interpreted is now
+  never taken.  And blocks UPDATE marked were lost when the program
+  ended without FLUSH; BYE, and the end of the input, now write them
+  through the kernel's new (BYE-HOOK), as gforth does, and a block
+  that cannot be written gives exit status 1.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just
