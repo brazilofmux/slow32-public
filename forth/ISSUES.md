@@ -153,7 +153,8 @@ near the largest; number prefixes refused a sign after them; `'c'` was
 upper-cased; `RECURSE` in `:NONAME` and `CASE` past 64 `OF`s failed;
 `ABORT"` and the file words gave non-standard codes; `SET-ORDER` with
 more than eight word lists wrote past its table; `READ-LINE` dropped a
-CR inside a line.
+CR inside a line; `DUMP` lost its end address and underflowed the stack.
+`SEE` was missing; it reads a definition back from its thread.
 
 Found on the way: the bootstrap check (selfhost/stage01/run-selfhost-kernel.sh)
 looked only at whether the linker wrote a file, and the kernel's calls to
@@ -173,3 +174,7 @@ Decisions and what is still open:
 - `EKEY>CHAR` gives a character only below 128; a UTF-8 character comes
   from `EKEY>XCHAR`.
 - `XKEY?` is `KEY?`: true when a byte waits, not a whole character.
+- Of the Programming-Tools extensions, `CODE`, `;CODE`, `ASSEMBLER` and
+  `EDITOR` are not here: the first three need an assembler in the running
+  system (stage01's asm.fth writes object files, not into the
+  dictionary), and the standard leaves `EDITOR`'s words undefined.

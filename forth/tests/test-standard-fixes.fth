@@ -44,3 +44,7 @@ CREATE RL 80 ALLOT
 S" fixes-cr.tmp" R/O BIN OPEN-FILE THROW
 RL 80 2 PICK READ-LINE THROW . . RL 80 2 PICK READ-LINE THROW . . CLOSE-FILE THROW
 S" fixes-cr.tmp" DELETE-FILE . CR
+\ DUMP left the stack short (it lost the end address); SEE was missing
+0 4 DUMP DEPTH . CR
+: SEE-ME ( n -- ) 0 ?DO I . S" ab" TYPE LOOP ; SEE SEE-ME
+: SEE-MK CREATE , DOES> @ ; SEE SEE-MK  3 SEE-MK SEE-3 SEE SEE-3  SEE DUP

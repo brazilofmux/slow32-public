@@ -661,7 +661,7 @@ CREATE (NEWLINE) 10 C,  ALIGN
 : ?  ( a-addr -- )  @ . ;
 : (.HEX)  ( u n -- )  BASE @ >R HEX >R 0 <# R> 0 ?DO # LOOP #> TYPE R> BASE ! ;
 : DUMP  ( addr u -- )   \ 16 bytes a line: the address, the bytes, the characters
-  OVER + SWAP ?DO
+  OVER + DUP ROT ?DO   \ the end stays below the loop, for the two 2 PICKs
     CR I 8 (.HEX) ." :"
     16 0 DO J I + DUP 2 PICK U< IF C@ SPACE 2 (.HEX) ELSE DROP ."    " THEN LOOP
     2 SPACES
@@ -1211,6 +1211,56 @@ HERE (XWIDTHS) - 3 CELLS / CONSTANT #XWIDTHS
     THEN
   THEN c (FNUMBER) ;
 ' (XNUMBER) NUMBER-HOOK !
+
+\ --- SEE (15.6.1.2194): a definition, read back from its thread.  The
+\ runtime words are taken from probe definitions, since some are
+\ headerless; a branch shows the cell it goes to, counted from the start
+\ of the thread, and an EXIT before the furthest forward branch is not
+\ the end.  A primitive is code, and says so.
+: (SEE-P1) 12345 ;   : (SEE-P2) S" x" ;   : (SEE-P3) C" x" ;   : (SEE-P4) 1E0 ;
+: (SEE-P5) CREATE DOES> ;
+' (SEE-P1) @ CONSTANT (SEE-DOCOL)
+' (SEE-P1) CELL+ @ CONSTANT (SEE-LIT)
+' (SEE-P1) 3 CELLS + @ CONSTANT (SEE-EXIT)
+' (SEE-P2) CELL+ @ CONSTANT (SEE-SLIT)
+' (SEE-P3) CELL+ @ CONSTANT (SEE-CLIT)
+' (SEE-P4) CELL+ @ CONSTANT (SEE-FLIT)
+' (SEE-P5) 2 CELLS + @ CONSTANT (SEE-DOES)
+CREATE (SEE-C)  ' (SEE-C) @ CONSTANT (SEE-DOCREATE)
+(SEE-P5) (SEE-D)  ' (SEE-D) @ CONSTANT (SEE-DODOES)
+CREATE (SEE-BR) ' BRANCH , ' 0BRANCH , ' (LOOP) , ' (+LOOP) , ' (?DO) ,
+VARIABLE (SEE-START)   VARIABLE (SEE-FAR)
+: (SEE-BRANCH?)  ( xt -- flag )
+  5 0 DO DUP (SEE-BR) I CELLS + @ = IF DROP TRUE UNLOOP EXIT THEN LOOP DROP FALSE ;
+: (SEE-NAME)  ( xt -- )
+  DUP XT>NT ?DUP IF NIP NAME>STRING TYPE ELSE ." [$" 8 (.HEX) ." ]" THEN ;
+: (SEE-TEXT)  ( c-addr u -- )  [CHAR] " EMIT SPACE TYPE [CHAR] " EMIT ;
+: (SEE-STEP)  ( a -- a' flag )   \ print the cell at a; flag: the end
+  DUP @ >R CELL+
+  R@ (SEE-EXIT) = IF R> DROP DUP (SEE-FAR) @ U> IF ." ;" TRUE EXIT THEN ." EXIT " FALSE EXIT THEN
+  R@ (SEE-LIT) = IF R> DROP DUP @ . CELL+ FALSE EXIT THEN
+  R@ (SEE-SLIT) = IF R> DROP ." S" DUP CELL+ OVER @ (SEE-TEXT) SPACE
+     DUP @ ALIGNED + CELL+ FALSE EXIT THEN
+  R@ (SEE-CLIT) = IF R> DROP ." C" DUP COUNT (SEE-TEXT) SPACE
+     DUP C@ 1+ ALIGNED + FALSE EXIT THEN
+  R@ (SEE-FLIT) = IF R> DROP DUP F@ FS. 2 CELLS + FALSE EXIT THEN
+  R@ (SEE-DOES) = IF R> DROP ." DOES> " FALSE EXIT THEN
+  R@ (SEE-BRANCH?) IF R> (SEE-NAME)
+     DUP @ OVER + CELL+  DUP (SEE-FAR) @ MAX (SEE-FAR) !
+     (SEE-START) @ - 2 RSHIFT ."  >" 0 .R SPACE CELL+ FALSE EXIT THEN
+  R> (SEE-NAME) SPACE FALSE ;
+: (SEE-THREAD)  ( a -- )
+  DUP (SEE-START) !  0 (SEE-FAR) !
+  10000 0 DO (SEE-STEP) IF LEAVE THEN LOOP DROP ;
+: SEE  ( "name" -- )
+  BL WORD FIND 0= IF COUNT TYPE ."  ?" -13 THROW THEN
+  DUP XT>NT >R  DUP @
+  DUP (SEE-DOCOL) = IF DROP ." : " R@ NAME>STRING TYPE SPACE CELL+ (SEE-THREAD)
+     R> 4 + C@ 128 AND IF ."  IMMEDIATE" THEN CR EXIT THEN
+  DUP (SEE-DOCREATE) = IF 2DROP ." CREATE " R> NAME>STRING TYPE CR EXIT THEN
+  (SEE-DODOES) = IF ." CREATE " R> NAME>STRING TYPE ."  ( a child of DOES> ) DOES> "
+     CELL+ @ (SEE-THREAD) CR EXIT THEN
+  DROP R> NAME>STRING TYPE ."  is code" CR ;
 
 \ --- What an uncaught THROW says (9.6.1.2275): QUIT-HOOK runs when QUIT,
 \ ABORT or a THROW no CATCH took returns to the user input device.  The
