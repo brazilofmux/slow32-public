@@ -1,3 +1,4 @@
 loaded
 Error: <STREAM-ERROR>: cannot open "missing.lsp"
+  in the form at loadmiss.lsp, line 2
 exit 1

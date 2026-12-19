@@ -182,17 +182,17 @@ val format_to_stream(val stream, val fmtstr, int argc, val *argv) {
         long num = -1;
         if (c != '~') { stream_write(stream, f + i, 1); continue; }   /* a byte of the UTF-8 */
         i++;
-        if (i >= n) isl_error("<PROGRAM-ERROR>", sym_object, fmtstr, NULL);
+        if (i >= n) err_prog("the format string ~S ends inside a directive", fmtstr);
         if (f[i] >= '0' && f[i] <= '9') {
             num = 0;
             while (i < n && f[i] >= '0' && f[i] <= '9') { num = num * 10 + (f[i] - '0'); i++; }
-            if (i >= n) isl_error("<PROGRAM-ERROR>", sym_object, fmtstr, NULL);
+            if (i >= n) err_prog("the format string ~S ends inside a directive", fmtstr);
         }
         c = f[i];
         if (c >= 'a' && c <= 'z') c = (char)(c - 32);
         switch (c) {
         case 'A': case 'S': case 'B': case 'D': case 'O': case 'X': case 'C': case 'G': case 'R':
-            if (ai >= argc) isl_error("<PROGRAM-ERROR>", sym_object, fmtstr, NULL);
+            if (ai >= argc) err_prog("too few arguments for the format string ~S", fmtstr);
             break;
         default: break;
         }
@@ -204,7 +204,7 @@ val format_to_stream(val stream, val fmtstr, int argc, val *argv) {
         case 'O': fmt_integer(stream, argv[ai++], 8); break;
         case 'X': fmt_integer(stream, argv[ai++], 16); break;
         case 'R':
-            if (num < 0) isl_error("<PROGRAM-ERROR>", sym_object, fmtstr, NULL);
+            if (num < 0) err_prog("~~R with no radix, in the format string ~S", fmtstr);
             fmt_integer(stream, argv[ai++], (int)num);
             break;
         case 'C':
@@ -216,7 +216,7 @@ val format_to_stream(val stream, val fmtstr, int argc, val *argv) {
         case '%': stream_putc(stream, '\n'); break;
         case '&': if (STM(stream)->col != 0) stream_putc(stream, '\n'); break;
         case '~': stream_putc(stream, '~'); break;
-        default: isl_error("<PROGRAM-ERROR>", sym_object, fmtstr, NULL);
+        default: err_prog("an unknown directive in the format string ~S", fmtstr);
         }
     }
     return NIL;
@@ -311,11 +311,11 @@ val sf_with_open_file(int kind, val form, val env) {
     val var, fname, elem = NIL, s, r, newenv;
     nlx_t f;
     long sp = gc_sp;
-    if (!IS_CONS(CDR(form))) isl_error("<PROGRAM-ERROR>", NULL);
+    if (!IS_CONS(CDR(form))) err_prog("malformed form ~S", form);
     spec = CAR(CDR(form));
-    if (!IS_CONS(spec) || !IS_CONS(CDR(spec))) isl_error("<PROGRAM-ERROR>", NULL);
+    if (!IS_CONS(spec) || !IS_CONS(CDR(spec))) err_prog("malformed form ~S", form);
     if (!IS_SYM(CAR(spec))) err_domain(CAR(spec), "<symbol>");
-    if (list_length(CDR(CDR(form))) < 0) isl_error("<PROGRAM-ERROR>", NULL);
+    if (list_length(CDR(CDR(form))) < 0) err_prog("malformed form ~S", form);
     var = CAR(spec);
     gc_push(form); gc_push(env);
     fname = eval(CAR(CDR(spec)), env);

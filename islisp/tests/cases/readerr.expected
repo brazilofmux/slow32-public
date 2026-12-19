@@ -1,3 +1,4 @@
 (1 2 3)
 Error: <PARSE-ERROR>: "unexpected )"
+  in the form at readerr.lsp, line 2
 exit 1

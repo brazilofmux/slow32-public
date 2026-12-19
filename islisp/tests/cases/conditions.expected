@@ -1,0 +1,30 @@
+(<class program-error> "CAR takes 1 argument, not 2")
+(<class program-error> "#<function> takes at least 1 argument, not 0")
+(<class program-error> "index 5 is out of range for \"abc\"")
+(<class program-error> "(2 . 3) is not a proper list")
+(<class program-error> "too few arguments for the format string \"~D\"")
+(<class program-error> "an unknown directive in the format string \"~Q\"")
+(<class program-error> "X is bound twice in one form")
+(<class program-error> "malformed form (IF)")
+(<class control-error> "return-from of NOWHERE, which is no block around it")
+(<class control-error> "throw to NOCATCH, for which no catch waits")
+(<class control-error> "return-from of X, a block already left")
+(<class domain-error> "256 is of class <INTEGER>, but not one this operation takes")
+(<class domain-error> "1 is not of class <CONS>")
+(<class division-by-zero> "(DIV 1 0)")
+(<class unbound-variable> "no variable NOSUCH")
+(<class undefined-function> "no function NOSUCHFN")
+(<class simple-error> "bad THING")
+(<class parse-error> "\"1x\" is not the text of a <NUMBER>")
+(<class program-error> "no method of G applies to these arguments")
+(<class program-error> "create makes no instance of the built-in class <INTEGER>")
+(<class program-error> "<PROGRAM-ERROR>")
+8
+"use Q"
+"Continue with no special action."
+(<class error> "continue-condition of a condition not continuable")
+(<class simple-error> "mine: (42)")
+LAST
+Error: <SIMPLE-ERROR>: mine: (1 2)
+  in the form at conditions.lsp, line 50
+exit 1

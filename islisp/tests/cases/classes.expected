@@ -5,5 +5,6 @@
 (<class POINT> <class <PAIR>> <class integer>)
 <class program-error>
 <class program-error>
-Error: <PROGRAM-ERROR>
+Error: <PROGRAM-ERROR>: create makes no instance of the built-in class <INTEGER>
+  in the form at classes.lsp, line 16
 exit 1

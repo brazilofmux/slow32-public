@@ -17,6 +17,12 @@ int handler_is_ignore_marker(val h);
 nlx_t *find_catch_frame(val tag);
 val instance_slot(val inst, val name);
 val class_create(val cls, int nargs, val *initargs);
+val instance_slot_or(val inst, val name, val dflt);
+
+/* Where the top-level form being evaluated began, for the report of an
+ * error no handler took (main.c's load_file sets them). */
+const char *run_where_file;
+long run_where_line;
 
 val class_by_name(const char *name) {
     char up[128];
@@ -33,6 +39,14 @@ val cond_class(const char *name) { return class_by_name(name); }
 
 val mk_condition(val cls, int nargs, val *initargs) {
     return class_create(cls, nargs, initargs);
+}
+
+/* The name of a function, for a report: the symbol it was defined as. */
+static val fn_name(val fn) {
+    if (IS_OBJ(fn, T_BUILTIN)) return BI(fn)->sym != NIL && BI(fn)->sym ? BI(fn)->sym : intern_c(BI(fn)->name);
+    if (IS_OBJ(fn, T_CLOSURE) && CLO(fn)->name != NIL) return CLO(fn)->name;
+    if (IS_OBJ(fn, T_GENERIC)) return GEN(fn)->name;
+    return fn;
 }
 
 static void report_condition(val c, val stream) {
@@ -52,21 +66,55 @@ static void report_condition(val c, val stream) {
             gc_sp = sp;
         }
     } else if (instancep(c, class_by_name("<DOMAIN-ERROR>"))) {
-        stream_puts(stream, ": ");
-        print_to_stream(stream, instance_slot(c, sym_object), 1);
-        stream_puts(stream, " is not of class ");
-        print_to_stream(stream, instance_slot(c, sym_expected_class), 0);
+        val o = instance_slot_or(c, sym_object, UNBOUND);
+        val ec = instance_slot_or(c, sym_expected_class, UNBOUND);
+        if (o != UNBOUND && ec != UNBOUND) {
+            stream_puts(stream, ": ");
+            print_to_stream(stream, o, 1);
+            /* an integer out of range, or a stream of the wrong kind, is
+             * of the class but still not what the operation takes */
+            stream_puts(stream, IS_OBJ(ec, T_CLASS) && instancep(o, ec) ? " is of class " : " is not of class ");
+            print_to_stream(stream, IS_OBJ(ec, T_CLASS) ? CLS(ec)->name : ec, 0);
+            if (IS_OBJ(ec, T_CLASS) && instancep(o, ec)) stream_puts(stream, ", but not one this operation takes");
+        }
     } else if (instancep(c, class_by_name("<UNDEFINED-ENTITY>"))) {
+        val ns = instance_slot_or(c, sym_namespace, UNBOUND);
         stream_puts(stream, ": ");
-        print_to_stream(stream, instance_slot(c, sym_name), 1);
+        if (ns == sym_variable) stream_puts(stream, "no variable ");
+        else if (ns == sym_dynamic_variable) stream_puts(stream, "no dynamic variable ");
+        else if (ns == sym_function_ns) stream_puts(stream, "no function ");
+        else if (ns == sym_class_ns) stream_puts(stream, "no class ");
+        print_to_stream(stream, instance_slot_or(c, sym_name, NIL), 1);
     } else if (instancep(c, class_by_name("<ARITHMETIC-ERROR>"))) {
-        stream_puts(stream, ": ");
-        print_to_stream(stream, instance_slot(c, sym_operation), 0);
-        stream_putc(stream, ' ');
-        print_to_stream(stream, instance_slot(c, sym_operands), 1);
+        val op = instance_slot_or(c, sym_operation, UNBOUND);
+        val args = instance_slot_or(c, sym_operands, UNBOUND);
+        if (op != UNBOUND) {   /* as the call: (DIV 1 0) */
+            stream_puts(stream, ": (");
+            print_to_stream(stream, fn_name(op), 0);
+            for (; args != UNBOUND && IS_CONS(args); args = CDR(args)) {
+                stream_putc(stream, ' ');
+                print_to_stream(stream, CAR(args), 1);
+            }
+            stream_putc(stream, ')');
+        }
+    } else if (IS_STR(instance_slot_or(c, sym_reason, UNBOUND))) {
+        val why = instance_slot_or(c, sym_reason, UNBOUND);
+        {   /* a reason, ~S in it standing for the object */
+            val o = instance_slot_or(c, sym_reason_object, NIL);
+            long sp = gc_sp;
+            long base = gc_push(o);
+            stream_puts(stream, ": ");
+            format_to_stream(stream, why, 1, &gc_roots[base]);
+            gc_sp = sp;
+        }
     } else if (instancep(c, class_by_name("<PARSE-ERROR>"))) {
+        val ec = instance_slot_or(c, sym_expected_class, UNBOUND);
         stream_puts(stream, ": ");
-        print_to_stream(stream, instance_slot(c, sym_string), 1);
+        print_to_stream(stream, instance_slot_or(c, sym_string, NIL), 1);
+        if (!load_where_file && IS_OBJ(ec, T_CLASS) && ec != class_by_name("<OBJECT>")) {
+            stream_puts(stream, " is not the text of a ");
+            print_to_stream(stream, CLS(ec)->name, 0);
+        }
         if (load_where_file) {   /* where the form that could not be read starts */
             char at[64];
             stream_puts(stream, " in ");
@@ -84,10 +132,71 @@ static void report_condition(val c, val stream) {
     stream_putc(stream, '\n');
 }
 
+/* (report-condition condition stream), the standard generic function's
+ * system-supplied method (§29.2.2): what the condition's data say, as
+ * "bad THING" for (error "bad ~A" 'thing), or the class's name when it
+ * carries none. */
+void report_condition_text(val c, val stream) {
+    long sp = gc_sp;
+    val s = mk_string_output_stream();
+    gc_push(s);
+    report_condition(c, s);
+    {
+        val str = string_output_contents(s);
+        val cname = print_to_string(CLS(class_of(c))->name, 0);
+        long n = STR(str)->len, k = STR(cname)->len;
+        const char *d = STR(str)->data;
+        if (n >= 7 && memcmp(d, "Error: ", 7) == 0) { d += 7; n -= 7; }
+        if (n > 0 && d[n - 1] == '\n') n--;
+        if (n > k + 2 && memcmp(d, STR(cname)->data, (size_t)k) == 0 && d[k] == ':' && d[k + 1] == ' ') { d += k + 2; n -= k + 2; }
+        stream_write(stream, d, n);
+    }
+    gc_sp = sp;
+}
+
+/* The default handler's report: "Error: ", the class, and what
+ * report-condition writes when that is more than the class's name.  A
+ * user's method of report-condition that itself signals an error gets
+ * the system's report of that error instead. */
+static void report_condition_user(val c, val stream) {
+    static int reporting;
+    if (reporting) { report_condition(c, stream); return; }
+    reporting = 1;
+    {
+        long sp = gc_sp;
+        long base = gc_sp;
+        val s, text, cname;
+        gc_push(c);
+        s = mk_string_output_stream();
+        gc_push(s);
+        generic_call(gf_report_condition, 2, &gc_roots[base]);
+        text = string_output_contents(s);
+        gc_push(text);
+        cname = print_to_string(CLS(class_of(c))->name, 0);
+        stream_puts(stream, "Error: ");
+        stream_write(stream, STR(cname)->data, STR(cname)->len);
+        if (!(STR(text)->len == STR(cname)->len && memcmp(STR(text)->data, STR(cname)->data, (size_t)STR(cname)->len) == 0)) {
+            stream_puts(stream, ": ");
+            stream_write(stream, STR(text)->data, STR(text)->len);
+        }
+        stream_putc(stream, '\n');
+        gc_sp = sp;
+    }
+    reporting = 0;
+}
+
 static void default_handler(val c) {
     nlx_t *f;
     stream_flush(cur_stdout);
-    report_condition(c, cur_stderr);
+    report_condition_user(c, cur_stderr);
+    /* a parse error of the file's own text has named its line already */
+    if (run_where_file && !(load_where_file && instancep(c, class_by_name("<PARSE-ERROR>")))) {
+        char at[64];
+        stream_puts(cur_stderr, "  in the form at ");
+        stream_puts(cur_stderr, run_where_file);
+        snprintf(at, sizeof(at), ", line %ld\n", run_where_line);
+        stream_puts(cur_stderr, at);
+    }
     stream_flush(cur_stderr);
     for (f = nlx_top; f; f = f->prev)
         if (f->kind == NLX_TOPLEVEL) nlx_throw(f, c);
@@ -193,9 +302,32 @@ void err_domain(val obj, const char *expected) {
     isl_error("<DOMAIN-ERROR>", sym_object, obj, sym_expected_class, cls, NULL);
 }
 
+/* A <program-error> with a reason: reason is text in which ~S stands
+ * for obj (0 for none). */
+void err_why(const char *clsname, const char *reason, val x) {
+    long sp = gc_sp;
+    val s;
+    if (!x) x = NIL;
+    gc_push(x);
+    s = mk_string(reason, (long)strlen(reason));
+    gc_push(s);
+    isl_error(clsname, sym_reason, s, sym_reason_object, x, NULL);
+    gc_sp = sp;
+}
+void err_prog(const char *reason, val x) { err_why("<PROGRAM-ERROR>", reason, x); }
+
 void err_arity(val fn, int argc) {
-    (void)argc;
-    isl_error("<PROGRAM-ERROR>", sym_object, fn, NULL);
+    char why[128], takes[48];
+    long lo = -1, hi = -1;
+    if (IS_OBJ(fn, T_BUILTIN)) { lo = BI(fn)->minargs; hi = BI(fn)->maxargs; }
+    else if (IS_OBJ(fn, T_CLOSURE)) { lo = CLO(fn)->nparams; hi = CLO(fn)->rest == NIL ? lo : -1; }
+    if (lo < 0) takes[0] = 0;
+    else if (hi == lo) snprintf(takes, sizeof(takes), "takes %ld argument%s, ", lo, lo == 1 ? "" : "s");
+    else if (hi < 0) snprintf(takes, sizeof(takes), "takes at least %ld argument%s, ", lo, lo == 1 ? "" : "s");
+    else snprintf(takes, sizeof(takes), "takes %ld to %ld arguments, ", lo, hi);
+    snprintf(why, sizeof(why), "~S %snot %d", takes, argc);
+    if (!takes[0]) snprintf(why, sizeof(why), "~S does not take %d argument%s", argc, argc == 1 ? "" : "s");
+    err_prog(why, fn_name(fn));
 }
 
 void err_undefined_function(val name) {
@@ -239,13 +371,21 @@ void err_parse(val string, const char *expected) {
     isl_error("<PARSE-ERROR>", sym_string, string, sym_expected_class, cls, NULL);
 }
 
-void err_program(void) { isl_error("<PROGRAM-ERROR>", NULL); }
-void err_control(void) { isl_error("<CONTROL-ERROR>", NULL); }
+void err_program(void) { err_prog("an error in the program", 0); }
+void err_control(const char *reason, val x) { err_why("<CONTROL-ERROR>", reason, x); }
 void err_stream(val stream) { isl_error("<STREAM-ERROR>", sym_stream, stream, NULL); }
 void err_end_of_stream(val stream) { isl_error("<END-OF-STREAM>", sym_stream, stream, NULL); }
-void err_improper_list(val list) { isl_error("<PROGRAM-ERROR>", sym_object, list, NULL); }
-void err_index_out_of_range(val seq, val idx) { (void)seq; isl_error("<PROGRAM-ERROR>", sym_object, idx, NULL); }
-void err_immutable(val obj) { isl_error("<PROGRAM-ERROR>", sym_object, obj, NULL); }
+void err_improper_list(val list) { err_prog("~S is not a proper list", list); }
+void err_index_out_of_range(val seq, val idx) {
+    char why[96];
+    if (!IS_FIX(idx)) { err_prog("index ~S is out of range", idx); return; }
+    snprintf(why, sizeof(why), "index %ld is out of range for ~S", (long)FIXVAL(idx));
+    err_prog(why, seq);
+}
+void err_immutable(val x) {
+    if (IS_SYM(x)) err_prog("~S is a constant", x);
+    err_prog("~S is the value of a constant, and cannot be changed", x);
+}
 
 /* ---------- builtins of §29 ---------- */
 
@@ -308,7 +448,11 @@ static val bi_condition_continuable(int argc, val *argv) {
     (void)argc;
     if (!instancep(argv[0], class_by_name("<SERIOUS-CONDITION>"))) err_domain(argv[0], "<serious-condition>");
     for (f = nlx_top; f; f = f->prev)
-        if (f->kind == NLX_CONTINUE && f->tag == argv[0] && f->active) return f->cleanup;   /* the description */
+        if (f->kind == NLX_CONTINUE && f->tag == argv[0] && f->active) {
+            /* the description; t asks for one of the implementation's (§29.2.1) */
+            if (IS_STR(f->cleanup)) return f->cleanup;
+            return mk_string("Continue with no special action.", 32);
+        }
     return NIL;
 }
 
@@ -320,7 +464,7 @@ static val bi_continue_condition(int argc, val *argv) {
         if (f->kind == NLX_CONTINUE && f->tag == argv[0] && f->active) nlx_throw(f, v);
     /* Not continuable: the text says an error shall be signaled and names no
      * class; the suite expects exactly <error>, as the oracle signals. */
-    isl_error("<ERROR>", NULL);
+    err_why("<ERROR>", "continue-condition of a condition not continuable", 0);
     return NIL;
 }
 

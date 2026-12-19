@@ -32,6 +32,7 @@ static val cls_object, cls_basic_array, cls_basic_array_star, cls_general_array_
 
 static val sym_setf_key;         /* plist key under which a symbol's setf writer generic lives */
 static val gf_initialize_object;
+val gf_report_condition;
 
 /* A slot spec vector */
 #define SLOT_NAME 0
@@ -137,7 +138,7 @@ static long slot_index(val cls, val name) {
 
 static void err_no_slot(val inst, val name) {
     (void)inst;
-    isl_error("<PROGRAM-ERROR>", sym_object, name, NULL);
+    err_prog("~S is not a slot of this object", name);
 }
 
 val instance_slot(val inst, val name) {
@@ -147,8 +148,18 @@ val instance_slot(val inst, val name) {
     i = slot_index(INST(inst)->cls, name);
     if (i < 0) err_no_slot(inst, name);
     v = VEC(INST(inst)->slots)->elt[i];
-    if (v == UNBOUND) isl_error("<PROGRAM-ERROR>", sym_object, name, NULL);   /* unbound slot */
+    if (v == UNBOUND) err_prog("slot ~S is unbound", name);   /* unbound slot */
     return v;
+}
+
+/* A slot's value, or dflt when the instance has no such slot or it is
+ * unbound: for reporting, which must not signal. */
+val instance_slot_or(val inst, val name, val dflt) {
+    long i;
+    if (!IS_OBJ(inst, T_INSTANCE)) return dflt;
+    i = slot_index(INST(inst)->cls, name);
+    if (i < 0 || VEC(INST(inst)->slots)->elt[i] == UNBOUND) return dflt;
+    return VEC(INST(inst)->slots)->elt[i];
 }
 
 static int instance_slot_boundp(val inst, val name) {
@@ -250,12 +261,12 @@ static val alloc_instance(val cls) {
 
 static void check_creatable(val cls) {
     if (!IS_OBJ(cls, T_CLASS)) err_domain(cls, "<class>");
-    if (CLS(cls)->abstractp) isl_error("<PROGRAM-ERROR>", sym_object, cls, NULL);
+    if (CLS(cls)->abstractp) err_prog("~S is an abstract class: create makes no instance of it", CLS(cls)->name);
     /* No instance of a built-in class (§10.2) -- but the error classes,
      * which are built-in here, as every standard class must be under
      * <standard-object> (§10), while §29.2 creates a <simple-error> */
     if (CLS(cls)->metaclass && !subclassp(cls, cls_error) && cls != cls_error)
-        isl_error("<PROGRAM-ERROR>", sym_object, cls, NULL);
+        err_prog("create makes no instance of the built-in class ~S", CLS(cls)->name);
 }
 
 /* The C-level creator (conditions from isl_error): no generic dispatch,
@@ -356,7 +367,7 @@ static val ensure_generic(val name, int nreq, int setf) {
     if (setf) return setf_generic(name, 1);
     g = SYM(name)->fn;
     if (IS_OBJ(g, T_GENERIC)) return g;
-    if (g != UNBOUND && !IS_OBJ(g, T_GENERIC)) isl_error("<PROGRAM-ERROR>", sym_object, name, NULL);
+    if (g != UNBOUND && !IS_OBJ(g, T_GENERIC)) err_prog("~S is already a function, not a generic one", name);
     g = mk_generic(name, nreq, 0);
     SYM(name)->fn = g;
     return g;
@@ -468,6 +479,11 @@ static val invoke_method(val m, val ctx0, long phase, val next) {
     case MK_WRITER: instance_set_slot(gc_roots[base + 1], MET(m)->slot, gc_roots[base]); r = gc_roots[base]; break;
     case MK_BOUNDP: r = mk_bool(instance_slot_boundp(gc_roots[base], MET(m)->slot)); break;
     case MK_CREATE: r = system_create(argc, &gc_roots[base]); break;
+    case MK_REPORT:
+        if (!IS_OBJ(gc_roots[base + 1], T_STREAM)) err_domain(gc_roots[base + 1], "<stream>");
+        report_condition_text(gc_roots[base], gc_roots[base + 1]);
+        r = gc_roots[base];
+        break;
     case MK_INIT:
         if (!IS_OBJ(gc_roots[base], T_INSTANCE)) err_domain(gc_roots[base], "<standard-object>");
         if (list_length(gc_roots[base + 1]) < 0) err_domain(gc_roots[base + 1], "<list>");
@@ -496,7 +512,7 @@ static val invoke_method(val m, val ctx0, long phase, val next) {
 
 static val run_primaries(val ctx) {
     val prims = VEC(ctx)->elt[CTX_PRIMARIES];
-    if (prims == NIL) isl_error("<PROGRAM-ERROR>", sym_object, GEN(VEC(ctx)->elt[CTX_GF])->name, NULL);   /* no applicable primary */
+    if (prims == NIL) err_prog("no primary method of ~S applies to these arguments", GEN(VEC(ctx)->elt[CTX_GF])->name);   /* no applicable primary */
     return invoke_method(CAR(prims), ctx, 2, CDR(prims));
 }
 
@@ -538,17 +554,17 @@ val generic_call(val gf, int argc, val *argv) {
         if (!applicable(m, argc, argv)) continue;
         q = MET(m)->qualifier;
         if (GEN(gf)->combination == 0) {
-            if (q != NIL) isl_error("<PROGRAM-ERROR>", sym_object, q, NULL);
+            if (q != NIL) err_prog("method qualifier ~S, where the method combination is nil", q);
             VEC(ctx)->elt[CTX_PRIMARIES] = insert_sorted(VEC(ctx)->elt[CTX_PRIMARIES], m, argc, argv);
         } else if (q == NIL) VEC(ctx)->elt[CTX_PRIMARIES] = insert_sorted(VEC(ctx)->elt[CTX_PRIMARIES], m, argc, argv);
         else if (q == sym_around) VEC(ctx)->elt[CTX_AROUNDS] = insert_sorted(VEC(ctx)->elt[CTX_AROUNDS], m, argc, argv);
         else if (q == sym_before) VEC(ctx)->elt[CTX_BEFORES] = insert_sorted(VEC(ctx)->elt[CTX_BEFORES], m, argc, argv);
         else if (q == sym_after) VEC(ctx)->elt[CTX_AFTERS] = insert_sorted(VEC(ctx)->elt[CTX_AFTERS], m, argc, argv);
-        else isl_error("<PROGRAM-ERROR>", sym_object, q, NULL);        /* unrecognized qualifier */
+        else err_prog("~S is not a method qualifier", q);        /* unrecognized qualifier */
     }
     if (VEC(ctx)->elt[CTX_AROUNDS] == NIL && VEC(ctx)->elt[CTX_BEFORES] == NIL &&
         VEC(ctx)->elt[CTX_PRIMARIES] == NIL && VEC(ctx)->elt[CTX_AFTERS] == NIL)
-        err_undefined_function(GEN(gf)->name);                            /* no applicable method */
+        err_prog("no method of ~S applies to these arguments", GEN(gf)->name);
     if (VEC(ctx)->elt[CTX_AROUNDS] != NIL) r = run_arounds(ctx);
     else r = run_main(ctx);
     gc_sp = sp;
@@ -574,12 +590,12 @@ val ilos_call_next_method(val env) {
     gc_push(ctx);
     next = VEC(ctx)->elt[CTX_NEXT];
     phase = FIXVAL(VEC(ctx)->elt[CTX_PHASE]);
-    if (phase == 1 || phase == 3) isl_error("<PROGRAM-ERROR>", NULL);   /* not in :before / :after */
+    if (phase == 1 || phase == 3) err_prog("call-next-method in a :before or :after method", 0);   /* not in :before / :after */
     if (phase == 0) {
         if (next != NIL) r = invoke_method(CAR(next), ctx, 0, CDR(next));
         else r = run_main(ctx);
     } else {
-        if (next == NIL) isl_error("<PROGRAM-ERROR>", NULL);               /* no next method */
+        if (next == NIL) err_prog("call-next-method where there is no next method", 0);               /* no next method */
         r = invoke_method(CAR(next), ctx, 2, CDR(next));
     }
     gc_sp = sp;
@@ -603,7 +619,7 @@ static int reserved_name(val sym) {
 
 static void need_identifier(val x) {
     if (!IS_SYM(x)) err_domain(x, "<symbol>");
-    if (reserved_name(x) || x == NIL || x == T) isl_error("<PROGRAM-ERROR>", sym_object, x, NULL);
+    if (reserved_name(x) || x == NIL || x == T) err_prog("~S is reserved, and cannot be a name here", x);
 }
 
 static void parse_profile(val profile, val *vars, val *specs, val *rest, int *nreq) {
@@ -611,19 +627,19 @@ static void parse_profile(val profile, val *vars, val *specs, val *rest, int *nr
     long sp = gc_sp;
     long vs = gc_push(NIL), ss = gc_push(NIL);
     *rest = NIL; *nreq = 0;
-    if (list_length(profile) < 0) isl_error("<PROGRAM-ERROR>", NULL);
+    if (list_length(profile) < 0) err_prog("malformed parameter profile ~S", profile);
     for (p = profile; IS_CONS(p); p = CDR(p)) {
         val x = CAR(p);
         if (x == sym_rest || x == sym_amp_rest) {
             p = CDR(p);
-            if (!IS_CONS(p) || CDR(p) != NIL) isl_error("<PROGRAM-ERROR>", NULL);
+            if (!IS_CONS(p) || CDR(p) != NIL) err_prog("malformed parameter profile ~S", profile);
             need_identifier(CAR(p));
             *rest = CAR(p);
             break;
         }
         if (IS_CONS(x)) {
             val cls;
-            if (list_length(x) != 2) isl_error("<PROGRAM-ERROR>", NULL);
+            if (list_length(x) != 2) err_prog("malformed parameter profile ~S", profile);
             need_identifier(CAR(x));
             cls = find_class_sym(CAR(CDR(x)), 1);
             v = mk_cons(CAR(x), v); gc_roots[vs] = v;
@@ -660,11 +676,11 @@ static void define_method(val gf, val qualifier, val profile, val body, val env)
     gc_push(gf); gc_push(qualifier); gc_push(profile); gc_push(body); gc_push(env);
     parse_profile(profile, &vars, &specs, &rest, &nreq);
     gc_push(vars); gc_push(specs); gc_push(rest);
-    if (nreq != GEN(gf)->nreq || (rest != NIL) != (GEN(gf)->rest != 0)) isl_error("<PROGRAM-ERROR>", sym_object, GEN(gf)->name, NULL);
+    if (nreq != GEN(gf)->nreq || (rest != NIL) != (GEN(gf)->rest != 0)) err_prog("the parameters of the method do not match those of ~S", GEN(gf)->name);
     if (qualifier != NIL && qualifier != sym_before && qualifier != sym_after && qualifier != sym_around)
-        isl_error("<PROGRAM-ERROR>", sym_object, qualifier, NULL);
+        err_prog("~S is not a method qualifier", qualifier);
     if (qualifier != NIL && GEN(gf)->combination == 0)
-        isl_error("<PROGRAM-ERROR>", sym_object, qualifier, NULL);      /* the nil combination has primary methods only */
+        err_prog("method qualifier ~S, where the method combination is nil", qualifier);      /* the nil combination has primary methods only */
     /* the method function: a closure over the lambda list (var ... [:rest r]) */
     ll = vars;
     if (rest != NIL) {
@@ -696,17 +712,17 @@ val sf_defgeneric(val form, val env) {
     int seen_mc = 0, seen_gfc = 0;    /* each option once (§15.2.1) */
     long sp = gc_sp;
     gc_push(form); gc_push(env);
-    if (list_length(form) < 3) isl_error("<PROGRAM-ERROR>", NULL);
+    if (list_length(form) < 3) err_prog("malformed form ~S", form);
     spec = CAR(CDR(form));
     name = parse_func_spec(spec, &setf);
     ll = CAR(CDR(CDR(form)));
-    if (list_length(ll) < 0) isl_error("<PROGRAM-ERROR>", NULL);
+    if (list_length(ll) < 0) err_prog("malformed form ~S", form);
     {
         val p;
         for (p = ll; IS_CONS(p); p = CDR(p)) {
             if (CAR(p) == sym_rest || CAR(p) == sym_amp_rest) {
                 p = CDR(p);
-                if (!IS_CONS(p) || CDR(p) != NIL) isl_error("<PROGRAM-ERROR>", NULL);
+                if (!IS_CONS(p) || CDR(p) != NIL) err_prog("malformed form ~S", form);
                 need_identifier(CAR(p));
                 rest = 1;
                 break;
@@ -717,28 +733,28 @@ val sf_defgeneric(val form, val env) {
     }
     /* Build and validate before installing: a malformed defgeneric must not
      * have replaced the function it names (the suite tries create). */
-    if (!setf && SYM(name)->special) isl_error("<PROGRAM-ERROR>", sym_object, name, NULL);
+    if (!setf && SYM(name)->special) err_prog("~S names a special operator", name);
     g = mk_generic(name, nreq, rest);
     gc_push(g);
     for (opts = CDR(CDR(CDR(form))); IS_CONS(opts); opts = CDR(opts)) {
         val o = CAR(opts);
-        if (!IS_CONS(o)) isl_error("<PROGRAM-ERROR>", NULL);
+        if (!IS_CONS(o)) err_prog("malformed form ~S", form);
         if (CAR(o) == intern_c(":METHOD-COMBINATION")) {
             val k = IS_CONS(CDR(o)) ? CAR(CDR(o)) : NIL;
-            if (seen_mc++ || list_length(o) != 2) isl_error("<PROGRAM-ERROR>", sym_object, CAR(o), NULL);
+            if (seen_mc++ || list_length(o) != 2) err_prog("malformed or repeated option ~S", CAR(o));
             if (k == NIL) GEN(g)->combination = 0;
             else if (k == intern_c("STANDARD")) GEN(g)->combination = 1;
-            else isl_error("<PROGRAM-ERROR>", sym_object, k, NULL);
+            else err_prog("~S is not a method combination", k);
         } else if (CAR(o) == intern_c(":GENERIC-FUNCTION-CLASS")) {
             val k = IS_CONS(CDR(o)) ? CAR(CDR(o)) : NIL;
-            if (seen_gfc++ || list_length(o) != 2) isl_error("<PROGRAM-ERROR>", sym_object, CAR(o), NULL);
-            if (k != intern_c("<STANDARD-GENERIC-FUNCTION>")) isl_error("<PROGRAM-ERROR>", sym_object, k, NULL);
+            if (seen_gfc++ || list_length(o) != 2) err_prog("malformed or repeated option ~S", CAR(o));
+            if (k != intern_c("<STANDARD-GENERIC-FUNCTION>")) err_prog("~S is not a class of generic function islisp has", k);
         } else if (CAR(o) == intern_c(":METHOD")) {
             val rest_o = CDR(o), qual = NIL;
             if (IS_CONS(rest_o) && IS_SYM(CAR(rest_o)) && CAR(rest_o) != NIL) { qual = CAR(rest_o); rest_o = CDR(rest_o); }
-            if (!IS_CONS(rest_o)) isl_error("<PROGRAM-ERROR>", NULL);
+            if (!IS_CONS(rest_o)) err_prog("malformed form ~S", form);
             define_method(g, qual, CAR(rest_o), CDR(rest_o), env);
-        } else isl_error("<PROGRAM-ERROR>", sym_object, CAR(o), NULL);
+        } else err_prog("~S is not an option of defgeneric", CAR(o));
     }
     if (setf) {
         val old_g = setf_generic(name, 1);
@@ -756,17 +772,17 @@ val sf_defmethod(val form, val env) {
     int setf;
     long sp = gc_sp;
     gc_push(form); gc_push(env);
-    if (list_length(form) < 3) isl_error("<PROGRAM-ERROR>", NULL);
+    if (list_length(form) < 3) err_prog("malformed form ~S", form);
     spec = CAR(CDR(form));
     name = parse_func_spec(spec, &setf);
     rest_f = CDR(CDR(form));
     if (IS_SYM(CAR(rest_f)) && CAR(rest_f) != NIL) { qual = CAR(rest_f); rest_f = CDR(rest_f); }
-    if (!IS_CONS(rest_f)) isl_error("<PROGRAM-ERROR>", NULL);
-    if (!setf && SYM(name)->special) isl_error("<PROGRAM-ERROR>", sym_object, name, NULL);
+    if (!IS_CONS(rest_f)) err_prog("malformed form ~S", form);
+    if (!setf && SYM(name)->special) err_prog("~S names a special operator", name);
     if (setf) g = setf_generic(name, 0);
     else g = SYM(name)->fn;
     if (g == NIL || g == UNBOUND) err_undefined_function(name);
-    if (!IS_OBJ(g, T_GENERIC)) isl_error("<PROGRAM-ERROR>", sym_object, name, NULL);
+    if (!IS_OBJ(g, T_GENERIC)) err_prog("~S is not a generic function", name);
     define_method(g, qual, CAR(rest_f), CDR(rest_f), env);
     gc_sp = sp;
     return name;
@@ -778,7 +794,7 @@ static void add_accessor_method(val gfname, int setf, val cls, val slot, int kin
     gc_push(gfname); gc_push(cls); gc_push(slot);
     g = ensure_generic(gfname, kind == MK_WRITER ? 2 : 1, setf);
     gc_push(g);
-    if (GEN(g)->nreq != (kind == MK_WRITER ? 2 : 1) || GEN(g)->rest) isl_error("<PROGRAM-ERROR>", sym_object, gfname, NULL);
+    if (GEN(g)->nreq != (kind == MK_WRITER ? 2 : 1) || GEN(g)->rest) err_prog("the parameters of ~S do not suit a slot accessor", gfname);
     if (kind == MK_WRITER) specs = list2(cls_object, cls);
     else specs = list1(cls);
     gc_push(specs);
@@ -793,21 +809,21 @@ val sf_defclass(val form, val env) {
     long sup_slot, spec_slot, own_slot, eff_slot;
     (void)env;
     gc_push(form);
-    if (list_length(form) < 4) isl_error("<PROGRAM-ERROR>", NULL);
+    if (list_length(form) < 4) err_prog("malformed form ~S", form);
     name = CAR(CDR(form));
     need_identifier(name);
-    if (SYM(name)->special) isl_error("<PROGRAM-ERROR>", sym_object, name, NULL);
-    if (SYM(name)->cls != NIL && CLS(SYM(name)->cls)->builtin) isl_error("<PROGRAM-ERROR>", sym_object, name, NULL);
+    if (SYM(name)->special) err_prog("~S names a special operator", name);
+    if (SYM(name)->cls != NIL && CLS(SYM(name)->cls)->builtin) err_prog("~S is a built-in class", name);
     scnames = CAR(CDR(CDR(form)));
     slotspecs = CAR(CDR(CDR(CDR(form))));
     opts = CDR(CDR(CDR(CDR(form))));
-    if (list_length(scnames) < 0 || list_length(slotspecs) < 0 || list_length(opts) < 0) isl_error("<PROGRAM-ERROR>", NULL);
+    if (list_length(scnames) < 0 || list_length(slotspecs) < 0 || list_length(opts) < 0) err_prog("malformed form ~S", form);
     sup_slot = gc_push(NIL);
     for (l = scnames; IS_CONS(l); l = CDR(l)) {
         val sc = find_class_sym(CAR(l), 1);
         val m;
-        for (m = supers; IS_CONS(m); m = CDR(m)) if (CAR(m) == sc) isl_error("<PROGRAM-ERROR>", sym_object, CAR(l), NULL);
-        if (CLS(sc)->builtin && sc != cls_standard_object) isl_error("<PROGRAM-ERROR>", sym_object, CAR(l), NULL);
+        for (m = supers; IS_CONS(m); m = CDR(m)) if (CAR(m) == sc) err_prog("~S is a superclass twice", CAR(l));
+        if (CLS(sc)->builtin && sc != cls_standard_object) err_prog("the built-in class ~S cannot be a superclass", CAR(l));
         supers = mk_cons(sc, supers); gc_roots[sup_slot] = supers;
     }
     supers = list_nreverse(supers);
@@ -824,7 +840,7 @@ val sf_defclass(val form, val env) {
             for (a = CLS(CAR(l))->cpl; IS_CONS(a); a = CDR(a)) {
                 val b;
                 if (CAR(a) == cls_standard_object || CAR(a) == cls_object) continue;
-                for (b = CLS(CAR(m))->cpl; IS_CONS(b); b = CDR(b)) if (CAR(b) == CAR(a)) isl_error("<PROGRAM-ERROR>", sym_object, name, NULL);
+                for (b = CLS(CAR(m))->cpl; IS_CONS(b); b = CDR(b)) if (CAR(b) == CAR(a)) err_prog("the superclasses of ~S have classes in common besides <standard-object>", name);
             }
         }
     }
@@ -834,12 +850,12 @@ val sf_defclass(val form, val env) {
         val ss = CAR(l), sname, o, spec, initargs = NIL;
         long ia_slot;
         if (IS_SYM(ss)) { sname = ss; o = NIL; }
-        else if (IS_CONS(ss)) { sname = CAR(ss); o = CDR(ss); if (list_length(o) < 0) isl_error("<PROGRAM-ERROR>", NULL); }
+        else if (IS_CONS(ss)) { sname = CAR(ss); o = CDR(ss); if (list_length(o) < 0) err_prog("malformed slot specification ~S", ss); }
         else { err_domain(ss, "<symbol>"); sname = NIL; o = NIL; }
         need_identifier(sname);
         {
             val m;
-            for (m = own; IS_CONS(m); m = CDR(m)) if (CAR(m) == sname) isl_error("<PROGRAM-ERROR>", sym_object, sname, NULL);
+            for (m = own; IS_CONS(m); m = CDR(m)) if (CAR(m) == sname) err_prog("slot ~S is defined twice", sname);
         }
         spec = mk_vector(SLOT_NFIELDS, NIL);
         VEC(spec)->elt[SLOT_NAME] = sname;
@@ -848,11 +864,11 @@ val sf_defclass(val form, val env) {
         ia_slot = gc_push(NIL);
         for (; IS_CONS(o); o = CDR(o)) {
             val key = CAR(o), arg;
-            if (!IS_CONS(CDR(o))) isl_error("<PROGRAM-ERROR>", sym_object, key, NULL);
+            if (!IS_CONS(CDR(o))) err_prog("slot option ~S has no value", key);
             arg = CAR(CDR(o));
             o = CDR(o);
             if (key == sym_initform) {
-                if (VEC(spec)->elt[SLOT_INITFORM] != UNBOUND) isl_error("<PROGRAM-ERROR>", sym_object, key, NULL);
+                if (VEC(spec)->elt[SLOT_INITFORM] != UNBOUND) err_prog("slot option ~S is given twice", key);
                 /* kept as a function of no arguments, closed over the
                  * defclass's environment: the form sees the variables and
                  * functions around the defclass, and the dynamic bindings
@@ -860,7 +876,7 @@ val sf_defclass(val form, val env) {
                 VEC(spec)->elt[SLOT_INITFORM] = eval(list3(sym_lambda, NIL, arg), env);
             } else if (key == sym_initarg) {
                 need_identifier(arg);
-                if (initargs != NIL) isl_error("<PROGRAM-ERROR>", sym_object, key, NULL);   /* once per slot */
+                if (initargs != NIL) err_prog("slot option ~S is given twice", key);   /* once per slot */
                 initargs = mk_cons(arg, initargs); gc_roots[ia_slot] = initargs;
             } else if (key == sym_reader) { need_identifier(arg); add_accessor_method(arg, 0, cls, sname, MK_READER); }
             else if (key == sym_writer) { need_identifier(arg); add_accessor_method(arg, 0, cls, sname, MK_WRITER); }
@@ -869,7 +885,7 @@ val sf_defclass(val form, val env) {
                 add_accessor_method(arg, 0, cls, sname, MK_READER);
                 add_accessor_method(arg, 1, cls, sname, MK_WRITER);
             } else if (key == sym_boundp) { need_identifier(arg); add_accessor_method(arg, 0, cls, sname, MK_BOUNDP); }
-            else isl_error("<PROGRAM-ERROR>", sym_object, key, NULL);
+            else err_prog("~S is not a slot option", key);
         }
         VEC(spec)->elt[SLOT_INITARGS] = list_nreverse(initargs);
         gc_sp = ia_slot;
@@ -908,19 +924,19 @@ val sf_defclass(val form, val env) {
         int seen_abstract = 0, seen_meta = 0;
     for (l = opts; IS_CONS(l); l = CDR(l)) {
         val o = CAR(l);
-        if (!IS_CONS(o) || list_length(o) != 2) isl_error("<PROGRAM-ERROR>", NULL);
+        if (!IS_CONS(o) || list_length(o) != 2) err_prog("malformed class option ~S", o);
         if (CAR(o) == sym_abstractp) {
             int flag;
             if (CAR(CDR(o)) == T) flag = 1;
             else if (CAR(CDR(o)) == NIL) flag = 0;
-            else { isl_error("<PROGRAM-ERROR>", sym_object, CAR(CDR(o)), NULL); flag = 0; }
+            else { err_prog("~S is not t or nil, as :abstractp takes", CAR(CDR(o))); flag = 0; }
             /* repeated with the same value is tolerated (the suite does it); a conflict is not */
-            if (seen_abstract++ && CLS(cls)->abstractp != flag) isl_error("<PROGRAM-ERROR>", sym_object, CAR(o), NULL);
+            if (seen_abstract++ && CLS(cls)->abstractp != flag) err_prog("class option ~S is given twice", CAR(o));
             CLS(cls)->abstractp = flag;
         } else if (CAR(o) == sym_metaclass) {
-            if (seen_meta++) isl_error("<PROGRAM-ERROR>", sym_object, CAR(o), NULL);
-            if (CAR(CDR(o)) != intern_c("<STANDARD-CLASS>")) isl_error("<PROGRAM-ERROR>", sym_object, CAR(CDR(o)), NULL);
-        } else isl_error("<PROGRAM-ERROR>", sym_object, CAR(o), NULL);
+            if (seen_meta++) err_prog("class option ~S is given twice", CAR(o));
+            if (CAR(CDR(o)) != intern_c("<STANDARD-CLASS>")) err_prog("~S is not a metaclass islisp has", CAR(CDR(o)));
+        } else err_prog("~S is not a class option", CAR(o));
     }
     }
     SYM(name)->cls = cls;
@@ -952,7 +968,7 @@ static val system_create(int argc, val *argv) {
     long sp = gc_sp;
     long aslot, base;
     if (!IS_OBJ(argv[0], T_CLASS)) err_domain(argv[0], "<class>");
-    if ((argc - 1) % 2) isl_error("<PROGRAM-ERROR>", NULL);
+    if ((argc - 1) % 2) err_prog("the initialization arguments of create are not in pairs", 0);
     check_creatable(argv[0]);
     inst = alloc_instance(argv[0]);
     gc_push(inst);
@@ -1047,6 +1063,10 @@ void class_init(void) {
     cls_stream = mk_class("<STREAM>", list1(cls_object), 1); finish_builtin(cls_stream);
     /* <standard-object> is an instance of <standard-class> (§10) */
     CLS(cls_standard_object)->metaclass = 0;
+    /* an error islisp signals may carry a reason (err_why) */
+    two[0] = sym_reason; two[1] = sym_reason_object;
+    cond_slots_arr(cls_error, two, 2);
+    inherit_slots(cls_error); inherit_slots(cls_control_error); inherit_slots(cls_program_error);
     two[0] = sym_operation; two[1] = sym_operands;
     cond_slots_arr(cls_arithmetic_error, two, 2);
     inherit_slots(cls_arithmetic_error); inherit_slots(cls_division_by_zero); inherit_slots(cls_fp_overflow); inherit_slots(cls_fp_underflow);
@@ -1067,6 +1087,15 @@ void class_init(void) {
         val specs = list2(cls_object, cls_object);
         val m = mk_method(specs, NIL, NIL, NIL, MK_INIT, 2, 0);
         add_method(gf_initialize_object, m);
+    }
+    /* report-condition: a generic function (§29.2.2), its method for
+     * every condition the system's */
+    gf_report_condition = mk_generic(intern_c("REPORT-CONDITION"), 2, 0);
+    SYM(intern_c("REPORT-CONDITION"))->fn = gf_report_condition;
+    {
+        val specs = list2(cls_serious_condition, cls_object);
+        val m = mk_method(specs, NIL, NIL, NIL, MK_REPORT, 2, 0);
+        add_method(gf_report_condition, m);
     }
     defbuiltin("CLASS-OF", bi_class_of, 1, 1);
     defbuiltin("INSTANCEP", bi_instancep, 2, 2);

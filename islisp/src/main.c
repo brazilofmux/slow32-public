@@ -47,6 +47,9 @@ val load_file(const char *path, int echo) {
     long len, pos = 0, line = 1;
     char *src;
     val r = NIL;
+    const char *outer_file = run_where_file;   /* a load inside a load */
+    long outer_line = run_where_line;
+    const char *where;
     if (!fp) {
         val name = mk_string(path, (long)strlen(path));
         isl_error("<STREAM-ERROR>", sym_stream, name, NULL);
@@ -58,6 +61,9 @@ val load_file(const char *path, int echo) {
     if (fread(src, 1, (size_t)len, fp) != (size_t)len) { fclose(fp); free(src); fatal("short read"); }
     src[len] = 0;
     fclose(fp);
+    /* the name for reports, kept: a load's path may be a string the
+     * collector frees, and a throw out of the load leaves it named */
+    where = strdup(path);
     while (pos < len) {
         long used;
         int got;
@@ -74,7 +80,11 @@ val load_file(const char *path, int echo) {
             fwrite(STR(str)->data, 1, STR(str)->len > 160 ? 160 : (size_t)STR(str)->len, stderr);
             fputc('\n', stderr);
         }
+        run_where_file = where;
+        run_where_line = load_where_line;
         r = eval(form, global_env);
+        run_where_file = outer_file;
+        run_where_line = outer_line;
         if (echo) { print_to_stream(cur_stdout, r, 1); stream_putc(cur_stdout, '\n'); }
     }
     free(src);

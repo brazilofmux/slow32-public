@@ -5,4 +5,5 @@ a\nb 4 "q\"\\"
 (QUOTE A) ((FUNCTION CAR))
 (#:G1 G)
 Error: <END-OF-STREAM>
+  in the form at reader.lsp, line 11
 exit 1

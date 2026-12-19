@@ -148,7 +148,7 @@ static long array_offset(val a, int n, val *idx) {
     long off = 0;
     int i;
     if (IS_ARR(a)) {
-        if (n != ARR(a)->rank) isl_error("<PROGRAM-ERROR>", sym_object, a, NULL);
+        if (n != ARR(a)->rank) err_prog("the wrong number of indices for ~S", a);
         for (i = 0; i < n; i++) {
             long dim = FIXVAL(VEC(ARR(a)->dims)->elt[i]);
             if (!IS_INT(idx[i]) || int_sign(idx[i]) < 0) err_domain(idx[i], "<integer>");
@@ -157,7 +157,7 @@ static long array_offset(val a, int n, val *idx) {
         }
         return off;
     }
-    if (n != 1) isl_error("<PROGRAM-ERROR>", sym_object, a, NULL);
+    if (n != 1) err_prog("the wrong number of indices for ~S", a);
     if (!IS_INT(idx[0]) || int_sign(idx[0]) < 0) err_domain(idx[0], "<integer>");
     {
         long len = IS_VEC(a) ? VEC(a)->n : str_nchars(a);

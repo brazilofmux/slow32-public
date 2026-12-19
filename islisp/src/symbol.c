@@ -25,6 +25,7 @@ val sym_reader, sym_writer, sym_accessor, sym_boundp, sym_abstractp, sym_metacla
 val sym_format_string, sym_format_arguments, sym_name, sym_namespace;
 val sym_variable, sym_function_ns, sym_dynamic_variable, sym_class_ns;
 val sym_operation, sym_operands, sym_object, sym_expected_class, sym_string, sym_stream;
+val sym_reason, sym_reason_object;
 
 static unsigned hash_name(const char *s, long len) {
     unsigned h = 2166136261u;
@@ -134,4 +135,6 @@ void symbol_init(void) {
     sym_expected_class = intern_c("EXPECTED-CLASS");
     sym_string = intern_c("STRING");
     sym_stream = intern_c("STREAM");
+    sym_reason = intern_c("%REASON");
+    sym_reason_object = intern_c("%REASON-OBJECT");
 }

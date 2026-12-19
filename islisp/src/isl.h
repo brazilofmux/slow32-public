@@ -95,7 +95,7 @@ typedef val (*builtin_fn)(int argc, val *argv);
 typedef struct { obj h; const char *name; builtin_fn fn; int minargs, maxargs; val sym; } builtin_t;
 typedef struct { obj h; val expander; val name; } macro_t;
 typedef struct { obj h; val name; val methods; int nreq; int rest; int combination; } generic_t;   /* combination: 1 standard, 0 nil */
-enum { MK_FN = 0, MK_READER, MK_WRITER, MK_BOUNDP, MK_INIT, MK_CREATE };
+enum { MK_FN = 0, MK_READER, MK_WRITER, MK_BOUNDP, MK_INIT, MK_CREATE, MK_REPORT };
 typedef struct { obj h; val specs; val qualifier; val fn; val slot; int kind; int nreq; int rest; } method_t;
 typedef struct {
     obj h;
@@ -135,6 +135,7 @@ extern val sym_reader, sym_writer, sym_accessor, sym_boundp, sym_abstractp, sym_
 extern val sym_format_string, sym_format_arguments, sym_name, sym_namespace;
 extern val sym_variable, sym_function_ns, sym_dynamic_variable, sym_class_ns;
 extern val sym_operation, sym_operands, sym_object, sym_expected_class, sym_string, sym_stream;
+extern val sym_reason, sym_reason_object;   /* a <program-error>'s reason and its object */
 
 #define CAR(v)   (((cons_t *)(v))->car)
 #define CDR(v)   (((cons_t *)(v))->cdr)
@@ -298,7 +299,9 @@ void  err_float_overflow(val op, val operands);
 void  err_float_underflow(val op, val operands);
 void  err_parse(val string, const char *expected_class);
 void  err_program(void);
-void  err_control(void);
+void  err_prog(const char *reason, val obj);
+void  err_why(const char *clsname, const char *reason, val obj);   /* the same, of any error class */   /* <program-error>: ~S in reason stands for obj (0: none) */
+void  err_control(const char *reason, val obj);
 void  err_stream(val stream);
 void  err_end_of_stream(val stream);
 void  err_improper_list(val list);
@@ -316,6 +319,8 @@ val   class_of(val v);
 int   subclassp(val c1, val c2);
 int   instancep(val v, val cls);
 val   generic_call(val gf, int argc, val *argv);
+extern val gf_report_condition;
+void  report_condition_text(val c, val stream);   /* report-condition's system method */
 val   find_class_sym(val sym, int signal);
 
 /* numbers (number.c) */
@@ -369,6 +374,8 @@ val   mk_bool(int b);
 val   load_file(const char *path, int echo);
 extern const char *load_where_file;   /* the file and line of the form being read, for a parse error */
 extern long load_where_line;
+extern const char *run_where_file;   /* the file and line of the top-level form being evaluated */
+extern long run_where_line;
 void  fatal(const char *msg);
 extern int isl_argc;
 extern char **isl_argv;

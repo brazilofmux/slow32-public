@@ -72,7 +72,7 @@ SQUARE
 > (square 12)
 144
 > (car 5)
-Error: <DOMAIN-ERROR>: 5 is not of class <class cons>
+Error: <DOMAIN-ERROR>: 5 is not of class <CONS>
 > "done"
 "done"
 ```
@@ -82,10 +82,12 @@ Error: <DOMAIN-ERROR>: 5 is not of class <class cons>
 An error that no handler takes (chapter 14) ends the program.  What
 the program has written to its standard output is written out first;
 then a line on the standard error names the error's class and says
-what was wrong, and `islisp` ends with the exit status 1.  The forms
-after the one in error, and the files after its file, are not run.
+what was wrong, a second line names the file and line where the
+top-level form being evaluated began, and `islisp` ends with the exit
+status 1.  The forms after the one in error, and the files after its
+file, are not run.
 
-```{.islisp .run status="1" stderr="Error: <DOMAIN-ERROR>: 5 is not of class <class cons>"}
+```{.islisp .run status="1" stderr="Error: <DOMAIN-ERROR>: 5 is not of class <CONS>"}
 (format (standard-output) "before~%")
 (car 5)
 (format (standard-output) "after~%")

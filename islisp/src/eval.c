@@ -271,7 +271,7 @@ static long eval_args(val args, val env, int *argc) {
         gc_push(v);
         n++;
     }
-    if (args != NIL) isl_error("<program-error>", NULL);
+    if (args != NIL) err_prog("the arguments of a call are not a proper list", 0);
     /* compact: move the values down over the two bookkeeping slots */
     memmove(&gc_roots[base], &gc_roots[base + 2], (size_t)n * sizeof(val));
     gc_sp = base + n;
@@ -293,12 +293,12 @@ static void parse_lambda_list(val ll, val *params, val *rest) {
         val q;
         if (x == sym_rest || x == sym_amp_rest) {
             l = CDR(l);
-            if (!IS_CONS(l) || CDR(l) != NIL) isl_error("<program-error>", NULL);
+            if (!IS_CONS(l) || CDR(l) != NIL) err_prog("malformed :rest in the lambda list ~S", ll);
             if (!IS_SYM(CAR(l))) err_domain(CAR(l), "<symbol>");
             if (SYM(CAR(l))->constant == 2 || strchr(STR(SYM(CAR(l))->name)->data, ':') || strchr(STR(SYM(CAR(l))->name)->data, '&'))
-                isl_error("<program-error>", NULL);
+                err_prog("~S cannot be a parameter: a constant, or a name with : or &", CAR(l));
             *rest = CAR(l);
-            for (q = p; IS_CONS(q); q = CDR(q)) if (CAR(q) == *rest) isl_error("<program-error>", NULL);
+            for (q = p; IS_CONS(q); q = CDR(q)) if (CAR(q) == *rest) err_prog("~S is a parameter twice", *rest);
             break;
         }
         if (!IS_SYM(x)) err_domain(x, "<symbol>");
@@ -306,8 +306,8 @@ static void parse_lambda_list(val ll, val *params, val *rest) {
          * with a colon or an ampersand are reserved.  A user's defconstant may
          * be rebound locally (§12.8). */
         if (SYM(x)->constant == 2 || strchr(STR(SYM(x)->name)->data, ':') || strchr(STR(SYM(x)->name)->data, '&'))
-            isl_error("<program-error>", NULL);
-        for (q = p; IS_CONS(q); q = CDR(q)) if (CAR(q) == x) isl_error("<program-error>", NULL);   /* no identifier twice */
+            err_prog("~S cannot be a parameter: a constant, or a name with : or &", x);
+        for (q = p; IS_CONS(q); q = CDR(q)) if (CAR(q) == x) err_prog("~S is a parameter twice", x);   /* no identifier twice */
         p = mk_cons(x, p);
         gc_roots[slot] = p;
     }
@@ -457,10 +457,10 @@ static val eval_setf(val place, val valform, val env) {
         name = STR(SYM(op)->name)->data;
         if (strcmp(name, "DYNAMIC") == 0) {
             val sym;
-            if (list_length(place) != 2) isl_error("<program-error>", NULL);
+            if (list_length(place) != 2) err_prog("malformed place ~S", place);
             sym = CAR(CDR(place));
             if (!IS_SYM(sym)) err_domain(sym, "<symbol>");
-            if (strchr(STR(SYM(sym)->name)->data, ':') || strchr(STR(SYM(sym)->name)->data, '&')) isl_error("<program-error>", NULL);
+            if (strchr(STR(SYM(sym)->name)->data, ':') || strchr(STR(SYM(sym)->name)->data, '&')) err_prog("~S cannot be a dynamic variable: a name with : or &", sym);
             v = eval(valform, env);
             if (SYM(sym)->dyn == UNBOUND) err_undefined_dynamic(sym);
             SYM(sym)->dyn = v;
@@ -473,7 +473,7 @@ static val eval_setf(val place, val valform, val env) {
             val writer = setf_writer_for(op);
             int argc;
             long base;
-            if (writer == NIL || writer == UNBOUND) isl_error("<program-error>", NULL);
+            if (writer == NIL || writer == UNBOUND) err_prog("~S is not a place setf can set", place);
             gc_push(writer);
             base = eval_args(CDR(place), env, &argc);
             v = eval(valform, env);
@@ -514,7 +514,7 @@ val eval_body(val body, val env) {
     long sp = gc_sp;
     long slot = gc_push(body);
     gc_push(env);
-    if (list_length(body) < 0) isl_error("<program-error>", NULL);
+    if (list_length(body) < 0) err_prog("the body ~S is not a proper list", body);
     for (; IS_CONS(body); body = CDR(body)) {
         gc_roots[slot] = body;
         r = eval(CAR(body), env);
@@ -528,7 +528,7 @@ static val eval_body_but_last(val body, val env) {
     long sp = gc_sp;
     long slot = gc_push(body);
     gc_push(env);
-    if (list_length(body) < 0) isl_error("<program-error>", NULL);
+    if (list_length(body) < 0) err_prog("the body ~S is not a proper list", body);
     if (!IS_CONS(body)) { gc_sp = sp; return NIL; }
     while (IS_CONS(CDR(body))) {
         gc_roots[slot] = body;
@@ -543,16 +543,18 @@ static val eval_body_but_last(val body, val env) {
  * is too short or dotted (the suite feeds (block), (catch), (go . 1)). */
 static val nth_arg(val f, int n) {
     int i;
+    val form0 = f;
     for (i = 0; i <= n; i++) {
         f = IS_CONS(f) ? CDR(f) : NIL;
-        if (!IS_CONS(f)) isl_error("<program-error>", NULL);
+        if (!IS_CONS(f)) err_prog("malformed form ~S", form0);
     }
     return CAR(f);
 }
 static val rest_args(val f, int n) {
     int i;
+    val form0 = f;
     for (i = 0; i < n; i++) f = IS_CONS(f) ? CDR(f) : NIL;
-    if (f != NIL && !IS_CONS(f)) isl_error("<program-error>", NULL);
+    if (f != NIL && !IS_CONS(f)) err_prog("malformed form ~S", form0);
     return f;
 }
 #define ARG1(f) nth_arg(f, 0)
@@ -564,7 +566,7 @@ static val rest_args(val f, int n) {
 
 static void check_argcount(val form, int min, int max) {
     long n = list_length(form) - 1;
-    if (n < min || (max >= 0 && n > max)) isl_error("<program-error>", NULL);
+    if (n < min || (max >= 0 && n > max)) err_prog("malformed form ~S", form);
 }
 
 static val defining_form(val form, val env, int id);
@@ -609,7 +611,7 @@ tail:
                     val a = CDR(form);
                     argc = 0;
                     for (; IS_CONS(a); a = CDR(a)) { gc_push(CAR(a)); argc++; }
-                    if (a != NIL) isl_error("<program-error>", NULL);
+                    if (a != NIL) err_prog("malformed form ~S", form);
                 }
                 expansion = apply(MAC(fn)->expander, argc, &gc_roots[base]);
                 form = expansion;
@@ -623,7 +625,7 @@ tail:
                 gc_push(fn);
                 if (IS_OBJ(fn, T_CLOSURE)) {
                     long n = list_length(CDR(form));
-                    if (n < 0) isl_error("<program-error>", NULL);
+                    if (n < 0) err_prog("malformed form ~S", form);
                     if (n < CLO(fn)->nparams || (CLO(fn)->rest == NIL && n > CLO(fn)->nparams)) err_arity(fn, (int)n);
                 }
                 base = eval_args(CDR(form), env, &argc);
@@ -646,7 +648,7 @@ tail:
             long base;
             long n = list_length(CDR(form));
             gc_push(fn);
-            if (n < 0) isl_error("<program-error>", NULL);
+            if (n < 0) err_prog("malformed form ~S", form);
             if (n < CLO(fn)->nparams || (CLO(fn)->rest == NIL && n > CLO(fn)->nparams)) err_arity(fn, (int)n);
             base = eval_args(CDR(form), env, &argc);
             env = bind_params(fn, argc, &gc_roots[base]);
@@ -677,18 +679,18 @@ static void check_unique_names(val specs) {
     for (b = specs; IS_CONS(b); b = CDR(b))
         for (c = CDR(b); IS_CONS(c); c = CDR(c))
             if (IS_CONS(CAR(b)) && IS_CONS(CAR(c)) && CAR(CAR(b)) == CAR(CAR(c)))
-                isl_error("<PROGRAM-ERROR>", sym_object, CAR(CAR(c)), NULL);
+                err_prog("~S is bound twice in one form", CAR(CAR(c)));
 }
 
 static void check_binding_list(val bindings, int unique) {
     val b;
-    if (list_length(bindings) < 0) isl_error("<program-error>", NULL);
+    if (list_length(bindings) < 0) err_prog("malformed binding list ~S", bindings);
     for (b = bindings; IS_CONS(b); b = CDR(b)) {
         val spec = CAR(b);
-        if (!IS_CONS(spec) || list_length(spec) != 2) isl_error("<program-error>", NULL);
+        if (!IS_CONS(spec) || list_length(spec) != 2) err_prog("malformed binding ~S", spec);
         if (!IS_SYM(CAR(spec))) err_domain(CAR(spec), "<symbol>");
         if (strchr(STR(SYM(CAR(spec))->name)->data, ':') || strchr(STR(SYM(CAR(spec))->name)->data, '&'))
-            isl_error("<program-error>", NULL);
+            err_prog("~S cannot be a variable: a name with : or &", CAR(spec));
     }
     if (unique) check_unique_names(bindings);   /* let's, not let*'s */
 }
@@ -716,7 +718,7 @@ static val eval_let(val form, val env, int star, val *tform, val *tenv) {
             val spec = CAR(b);
             val name = IS_CONS(spec) ? CAR(spec) : spec;
             if (!IS_SYM(name)) err_domain(name, "<symbol>");
-            if (SYM(name)->constant == 2) isl_error("<program-error>", NULL);
+            if (SYM(name)->constant == 2) err_prog("~S is a constant of the standard, and cannot be bound", name);
             env_bind_var(newenv, name, gc_roots[base + n]);
         }
     } else {
@@ -730,7 +732,7 @@ static val eval_let(val form, val env, int star, val *tform, val *tenv) {
             val name = IS_CONS(spec) ? CAR(spec) : spec;
             val v;
             if (!IS_SYM(name)) err_domain(name, "<symbol>");
-            if (SYM(name)->constant == 2) isl_error("<program-error>", NULL);
+            if (SYM(name)->constant == 2) err_prog("~S is a constant of the standard, and cannot be bound", name);
             v = IS_CONS(spec) ? eval(IS_CONS(CDR(spec)) ? ARG1(spec) : NIL, newenv) : NIL;
             gc_push(v);
             newenv = mk_env(newenv);
@@ -751,17 +753,17 @@ static val eval_labels(val form, val env, int labels, val *tform, val *tenv) {
     long sp = gc_sp;
     gc_push(form); gc_push(env);
     check_argcount(form, 1, -1);
-    if (list_length(ARG1(form)) < 0) isl_error("<program-error>", NULL);
+    if (list_length(ARG1(form)) < 0) err_prog("malformed form ~S", form);
     check_unique_names(ARG1(form));
     newenv = mk_env(env);
     gc_push(newenv);
     for (defs = ARG1(form); IS_CONS(defs); defs = CDR(defs)) {
         val d = CAR(defs);
         val fn;
-        if (!IS_CONS(d)) isl_error("<program-error>", NULL);
+        if (!IS_CONS(d)) err_prog("malformed function definition ~S", d);
         if (!IS_SYM(CAR(d))) err_domain(CAR(d), "<symbol>");
         if (strchr(STR(SYM(CAR(d))->name)->data, ':') || strchr(STR(SYM(CAR(d))->name)->data, '&') || !IS_CONS(CDR(d)))
-            isl_error("<program-error>", NULL);
+            err_prog("malformed function definition ~S", d);
         fn = make_lambda(ARG1(d), REST2(d), labels ? newenv : env, CAR(d));
         env_bind_fun(newenv, CAR(d), fn);
     }
@@ -826,7 +828,7 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         for (clauses = REST1(form); IS_CONS(clauses); clauses = CDR(clauses)) {
             val c = CAR(clauses);
             val test;
-            if (!IS_CONS(c)) isl_error("<program-error>", NULL);
+            if (!IS_CONS(c)) err_prog("malformed form ~S", form);
             test = eval(CAR(c), env);
             if (test != NIL) {
                 if (CDR(c) == NIL) { r = test; goto out; }
@@ -848,13 +850,13 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         for (clauses = REST2(form); IS_CONS(clauses); clauses = CDR(clauses)) {
             val c = CAR(clauses);
             val keys;
-            if (!IS_CONS(c)) isl_error("<program-error>", NULL);
+            if (!IS_CONS(c)) err_prog("malformed form ~S", form);
             keys = CAR(c);
             if (keys == T) {
-                if (CDR(clauses) != NIL) isl_error("<program-error>", NULL);   /* t only as the last clause */
+                if (CDR(clauses) != NIL) err_prog("malformed form ~S", form);   /* t only as the last clause */
                 *tform = eval_body_but_last(CDR(c), env); *tenv = env; *tail = 1; goto out;
             }
-            if (!IS_LIST(keys)) isl_error("<program-error>", NULL);
+            if (!IS_LIST(keys)) err_prog("malformed form ~S", form);
             if (eval_case_match(key, keys, test, using) != NIL) {
                 *tform = eval_body_but_last(CDR(c), env); *tenv = env; *tail = 1; goto out;
             }
@@ -892,15 +894,15 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         val newenv;
         val s;
         if (list_length(specs) < 0 || !IS_CONS(endclause) || list_length(endclause) < 0 || list_length(body) < 0)
-            isl_error("<program-error>", NULL);
+            err_prog("malformed form ~S", form);
         for (s = specs; IS_CONS(s); s = CDR(s)) {
             long k = list_length(CAR(s));
             val q;
-            if (k < 2 || k > 3) isl_error("<program-error>", NULL);
+            if (k < 2 || k > 3) err_prog("malformed form ~S", form);
             if (!IS_SYM(CAR(CAR(s)))) err_domain(CAR(CAR(s)), "<symbol>");
             if (SYM(CAR(CAR(s)))->constant == 2 || strchr(STR(SYM(CAR(CAR(s)))->name)->data, ':') || strchr(STR(SYM(CAR(CAR(s)))->name)->data, '&'))
-                isl_error("<program-error>", NULL);
-            for (q = CDR(s); IS_CONS(q); q = CDR(q)) if (IS_CONS(CAR(q)) && CAR(CAR(q)) == CAR(CAR(s))) isl_error("<program-error>", NULL);
+                err_prog("malformed form ~S", form);
+            for (q = CDR(s); IS_CONS(q); q = CDR(q)) if (IS_CONS(CAR(q)) && CAR(CAR(q)) == CAR(CAR(s))) err_prog("malformed form ~S", form);
         }
         newenv = mk_env(env);
         gc_push(newenv);
@@ -938,7 +940,7 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         val name = ARG1(form);
         val tag, newenv;
         if (!IS_SYM(name)) err_domain(name, "<symbol>");
-        if (list_length(REST2(form)) < 0) isl_error("<program-error>", NULL);
+        if (list_length(REST2(form)) < 0) err_prog("malformed form ~S", form);
         tag = mk_cons(name, NIL);         /* a fresh identity for this activation */
         gc_push(tag);
         newenv = mk_env(env);
@@ -961,10 +963,10 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         check_argcount(form, 2, 2);
         if (!IS_SYM(name)) err_domain(name, "<symbol>");
         b = env_tag_binding(env, name);
-        if (!b) err_control();
+        if (!b) err_control("return-from of ~S, which is no block around it", name);
         v = eval(ARG2(form), env);
         f = find_frame_by_tag(NLX_BLOCK, CDR(b));
-        if (!f) err_control();
+        if (!f) err_control("return-from of ~S, a block already left", name);
         nlx_throw(f, v);
         break;
     }
@@ -992,7 +994,7 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         v = eval(ARG2(form), env);
         if (IS_NUM(tag) || IS_CHR(tag)) err_domain(tag, "<object>");   /* §14.7.1: a catch tag is neither */
         for (f = nlx_top; f; f = f->prev) if (f->kind == NLX_CATCH && f->active && eql(f->tag, tag)) break;
-        if (!f) err_control();
+        if (!f) err_control("throw to ~S, for which no catch waits", tag);
         nlx_throw(f, v);
         break;
     }
@@ -1010,7 +1012,7 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
             if (IS_SYM(CAR(b))) {
                 val c;
                 for (c = CDR(b); IS_CONS(c); c = CDR(c))    /* a tag at most once (§14.7.1) */
-                    if (CAR(c) == CAR(b)) isl_error("<PROGRAM-ERROR>", sym_object, CAR(b), NULL);
+                    if (CAR(c) == CAR(b)) err_prog("tag ~S appears twice in a tagbody", CAR(b));
                 env_bind_tag(newenv, CAR(b), tag);
             }
         }
@@ -1043,11 +1045,11 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         val b;
         nlx_t *f;
         check_argcount(form, 1, 1);
-        if (!IS_SYM(tag)) isl_error("<PROGRAM-ERROR>", sym_object, tag, NULL);
+        if (!IS_SYM(tag)) err_prog("~S is not a symbol, as a go tag must be", tag);
         b = env_tag_binding(env, tag);
-        if (!b) err_control();
+        if (!b) err_control("go to ~S, which is no tag around it", tag);
         f = find_frame_by_tag(NLX_TAGBODY, CDR(b));
-        if (!f) err_control();
+        if (!f) err_control("go to ~S, in a tagbody already left", tag);
         nlx_throw(f, tag);
         break;
     }
@@ -1074,7 +1076,7 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
     case SP_DYNAMIC: {
         val sym = ARG1(form);
         check_argcount(form, 1, 1);
-        if (!IS_SYM(sym)) isl_error("<program-error>", NULL);
+        if (!IS_SYM(sym)) err_prog("malformed form ~S", form);
         if (SYM(sym)->dyn == UNBOUND) err_undefined_dynamic(sym);
         r = SYM(sym)->dyn;
         break;
@@ -1083,7 +1085,7 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         val sym;
         check_argcount(form, 2, 2);
         sym = ARG2(form);
-        if (!IS_SYM(sym)) isl_error("<program-error>", NULL);
+        if (!IS_SYM(sym)) err_prog("malformed form ~S", form);
         r = eval(ARG1(form), env);
         if (SYM(sym)->dyn == UNBOUND) err_undefined_dynamic(sym);
         SYM(sym)->dyn = r;
@@ -1095,7 +1097,7 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         long base = gc_sp;
         int n = 0;
         check_binding_list(bindings, 0);
-        if (list_length(REST2(form)) < 0) isl_error("<program-error>", NULL);
+        if (list_length(REST2(form)) < 0) err_prog("malformed form ~S", form);
         for (b = bindings; IS_CONS(b); b = CDR(b)) {
             val spec = CAR(b);
             gc_push(IS_CONS(spec) ? eval(IS_CONS(CDR(spec)) ? ARG1(spec) : NIL, env) : NIL);
@@ -1104,7 +1106,7 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         for (b = bindings, n = 0; IS_CONS(b); b = CDR(b), n++) {
             val spec = CAR(b);
             val name = IS_CONS(spec) ? CAR(spec) : spec;
-            if (!IS_SYM(name)) isl_error("<program-error>", NULL);
+            if (!IS_SYM(name)) err_prog("~S is not a symbol, as a dynamic variable must be", name);
             dyn_bind(name, gc_roots[base + n]);
         }
         r = eval_body(REST2(form), env);
@@ -1233,8 +1235,8 @@ out:
 static void check_toplevel_name(val name, int variable_ns) {
     if (!IS_SYM(name)) err_domain(name, "<symbol>");
     if (strchr(STR(SYM(name)->name)->data, ':') || strchr(STR(SYM(name)->name)->data, '&'))
-        isl_error("<program-error>", NULL);
-    if (variable_ns && SYM(name)->constant == 2) isl_error("<program-error>", NULL);
+        err_prog("~S is reserved: a name with : or &", name);
+    if (variable_ns && SYM(name)->constant == 2) err_prog("~S is a constant of the standard", name);
 }
 
 static val defining_form(val form, val env, int id) {
@@ -1248,7 +1250,7 @@ static val defining_form(val form, val env, int id) {
         check_argcount(form, 2, -1);
         name = ARG1(form);
         check_toplevel_name(name, 0);
-        if (SYM(name)->special) isl_error("<program-error>", NULL);
+        if (SYM(name)->special) err_prog("~S names a special operator", name);
         fn = make_lambda(ARG2(form), REST3(form), env, name);   /* inside a let, it sees the let's variables, as in Easy-ISLisp */
         SYM(name)->fn = fn;
         r = name;
@@ -1260,7 +1262,7 @@ static val defining_form(val form, val env, int id) {
         check_argcount(form, 2, -1);
         name = ARG1(form);
         check_toplevel_name(name, 0);
-        if (SYM(name)->special) isl_error("<PROGRAM-ERROR>", sym_object, name, NULL);   /* as defun */
+        if (SYM(name)->special) err_prog("~S names a special operator", name);   /* as defun */
         fn = make_lambda(ARG2(form), REST3(form), env, name);   /* inside a let, it sees the let's variables, as in Easy-ISLisp */
         gc_push(fn);
         m = (macro_t *)heap_alloc(T_MACRO, sizeof(macro_t));

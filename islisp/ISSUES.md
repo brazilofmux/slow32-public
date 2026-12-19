@@ -393,3 +393,48 @@ backslashes doubled, leaves a stream open when a `throw` leaves
 string stream, and stops with a segmentation fault on
 `get-output-stream-string` of the standard output.
 `tests/cases/streams`.
+
+### 20. [RESOLVED 2026-12-19] Conditions and errors: the manual's chapter 14
+
+Probed for chapter 14 (§9 errors, §29 the condition system) beside
+Easy-ISLisp.  One defect could give a correct program a wrong answer:
+
+- `condition-continuable` of a condition signalled with
+  `(signal-condition c t)` gave `t`.  §29.2.1 says `t` asks for a
+  description of the implementation's own, a string; it is
+  "Continue with no special action." now.
+
+One standard function was missing:
+
+- `report-condition`, the generic function of §29.2.2, was not
+  defined.  It is now, with a method for every condition that writes
+  what the condition's data say (`bad THING` for
+  `(error "bad ~A" 'thing)`), and a program may add methods.  The
+  report of an error no handler takes is written through it.
+
+And the reports of errors no handler takes said too little:
+
+- A `<program-error>` or `<control-error>` named only its class.
+  Each now says why -- `CAR takes 1 argument, not 2`, `index 5 is out
+  of range for "abc"`, `malformed form (IF)`, `throw to NOCATCH, for
+  which no catch waits` -- from two slots of `<error>` that only
+  `islisp` fills.
+- A `<domain-error>` for a value of the right class but out of range,
+  `(write-byte 256 s)`, said 256 was not an integer; it says it is
+  one, but not one the operation takes.  Classes are named as
+  `<CONS>`, not `<class cons>`.
+- Calling a generic function no method of which applies was an
+  `<undefined-function>` naming a function that was defined; it is a
+  `<program-error>` saying no method applies.
+- The report names the file and line where the top-level form being
+  evaluated began.
+
+`(defclass c (<error>) ...)` stays refused: §10 lets the condition
+classes be built-in, as they are here, and a built-in class is no
+superclass of a defined one; Easy-ISLisp refuses it too.
+`(create (class <storage-exhausted>))` stays a `<program-error>`, as
+Easy-ISLisp's suite checks.  Easy-ISLisp has no `report-condition`
+(a call stops it with a segmentation fault), formats no
+`continue-string`, signals a `<domain-error>` for a call with the
+wrong number of arguments, and stops, without a handler, on a
+`return-from` or `throw` with nowhere to go.  `tests/cases/conditions`.

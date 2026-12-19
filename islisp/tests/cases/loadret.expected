@@ -1,5 +1,6 @@
 T
 here
 T
-Error: <DOMAIN-ERROR>: A is not of class <class integer>
+Error: <DOMAIN-ERROR>: A is not of class <INTEGER>
+  in the form at loadret.lsp, line 3
 exit 1
