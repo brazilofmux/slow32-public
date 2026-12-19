@@ -1212,6 +1212,120 @@ HERE (XWIDTHS) - 3 CELLS / CONSTANT #XWIDTHS
   THEN c (FNUMBER) ;
 ' (XNUMBER) NUMBER-HOOK !
 
+\ --- CODE, ;CODE, ASSEMBLER (15.6.2.0930, 0470, 0740) and EDITOR (1300).
+\ A postfix SLOW-32 assembler: operands in the order assembly text gives
+\ them, then the mnemonic with a comma -- `R1 DSP 0 LDW,` is
+\ `ldw r1, r28, 0`, and a store names its base first, `DSP R1 0 STW,`
+\ for `stw r28, r1, 0`.  A branch takes the address it goes to; IF,
+\ THEN, ELSE, BEGIN, UNTIL, AGAIN, WHILE, REPEAT, take a condition (EQ NE
+\ LT GE LTU GEU) over two registers.  NEXT, ends a code word.  The kernel
+\ runs the instructions with an interpreter (SLOW-32 runs code only from
+\ its code region, docs/SPEC.md 6.3); forthc assembles the same words into
+\ its program.  (ASM,) and (ASM-HERE) say where the instructions go.
+WORDLIST CONSTANT (ASSEMBLER-WID)
+WORDLIST CONSTANT (EDITOR-WID)
+: (FIRST-WID!)  ( wid -- )  >R GET-ORDER DUP 0= IF 1+ ELSE NIP THEN R> SWAP SET-ORDER ;
+: ASSEMBLER  ( -- )  (ASSEMBLER-WID) (FIRST-WID!) ;
+: EDITOR  ( -- )  (EDITOR-WID) (FIRST-WID!) ;
+DEFER (ASM,)  ' , IS (ASM,)
+DEFER (ASM-HERE)  ' HERE IS (ASM-HERE)
+GET-CURRENT  (ASSEMBLER-WID) SET-CURRENT  ALSO ASSEMBLER
+ 0 CONSTANT R0   1 CONSTANT R1   2 CONSTANT R2   3 CONSTANT R3
+ 4 CONSTANT R4   5 CONSTANT R5   6 CONSTANT R6   7 CONSTANT R7
+ 8 CONSTANT R8   9 CONSTANT R9  10 CONSTANT R10 11 CONSTANT R11
+12 CONSTANT R12 13 CONSTANT R13 14 CONSTANT R14 15 CONSTANT R15
+16 CONSTANT R16 17 CONSTANT R17 18 CONSTANT R18 19 CONSTANT R19
+20 CONSTANT R20 21 CONSTANT R21 22 CONSTANT R22 23 CONSTANT R23
+24 CONSTANT R24 25 CONSTANT R25 26 CONSTANT R26 27 CONSTANT R27
+28 CONSTANT R28 29 CONSTANT R29 30 CONSTANT R30 31 CONSTANT R31
+25 CONSTANT W  26 CONSTANT IP  27 CONSTANT RSP  28 CONSTANT DSP  31 CONSTANT LR
+: (REG)  ( r -- r )  DUP 32 U< 0= IF -24 THROW THEN ;
+: (RANGE)  ( n lo hi -- n )  2 PICK -ROT WITHIN 0= IF -24 THROW THEN ;
+: (R,)  ( rd rs1 rs2 op -- )
+  >R (REG) 20 LSHIFT SWAP (REG) 15 LSHIFT OR SWAP (REG) 7 LSHIFT OR R> OR (ASM,) ;
+: (I,)  ( rd rs1 imm op -- )
+  >R 4095 AND 20 LSHIFT SWAP (REG) 15 LSHIFT OR SWAP (REG) 7 LSHIFT OR R> OR (ASM,) ;
+: (R-OP)  ( op "name" -- )  CREATE , DOES> @ (R,) ;
+: (I-OP)  ( op "name" -- )  CREATE , DOES> @ >R -2048 2048 (RANGE) R> (I,) ;
+: (IU-OP)  ( op "name" -- )  CREATE , DOES> @ >R 0 4096 (RANGE) R> (I,) ;
+: (SH-OP)  ( op "name" -- )  CREATE , DOES> @ >R 0 32 (RANGE) R> (I,) ;
+: (S-OP)  ( op "name" -- )   \ base src imm
+  CREATE , DOES> @ >R -2048 2048 (RANGE)
+  DUP 5 RSHIFT 127 AND 25 LSHIFT SWAP 31 AND 7 LSHIFT OR
+  SWAP (REG) 20 LSHIFT OR SWAP (REG) 15 LSHIFT OR R> OR (ASM,) ;
+: (B-IMM)  ( off -- bits )
+  -4096 4096 (RANGE) DUP 1 AND IF -24 THROW THEN
+  DUP 12 RSHIFT 1 AND 31 LSHIFT  OVER 5 RSHIFT 63 AND 25 LSHIFT OR
+  OVER 1 RSHIFT 15 AND 8 LSHIFT OR  SWAP 11 RSHIFT 1 AND 7 LSHIFT OR ;
+: (J-IMM)  ( off -- bits )
+  -1048576 1048576 (RANGE) DUP 1 AND IF -24 THROW THEN
+  DUP 20 RSHIFT 1 AND 31 LSHIFT  OVER 1 RSHIFT 1023 AND 21 LSHIFT OR
+  OVER 11 RSHIFT 1 AND 20 LSHIFT OR  SWAP 12 RSHIFT 255 AND 12 LSHIFT OR ;
+: (B,)  ( rs1 rs2 target op -- )   \ relative to the next instruction
+  >R (ASM-HERE) CELL+ - (B-IMM) R> OR
+  SWAP (REG) 20 LSHIFT OR SWAP (REG) 15 LSHIFT OR (ASM,) ;
+: (B-OP)  ( op "name" -- )  CREATE , DOES> @ (B,) ;
+$00 (R-OP) ADD,   $01 (R-OP) SUB,   $02 (R-OP) XOR,   $03 (R-OP) OR,
+$04 (R-OP) AND,   $05 (R-OP) SLL,   $06 (R-OP) SRL,   $07 (R-OP) SRA,
+$08 (R-OP) SLT,   $09 (R-OP) SLTU,  $0A (R-OP) MUL,   $0B (R-OP) MULH,
+$1F (R-OP) MULHU, $0C (R-OP) DIV,   $0D (R-OP) REM,   $0E (R-OP) SEQ,
+$0F (R-OP) SNE,   $18 (R-OP) SGT,   $19 (R-OP) SGTU,  $1A (R-OP) SLE,
+$1B (R-OP) SLEU,  $1C (R-OP) SGE,   $1D (R-OP) SGEU,
+$10 (I-OP) ADDI,  $11 (IU-OP) ORI,  $12 (IU-OP) ANDI, $1E (IU-OP) XORI,
+$13 (SH-OP) SLLI, $14 (SH-OP) SRLI, $15 (SH-OP) SRAI,
+$16 (I-OP) SLTI,  $17 (IU-OP) SLTIU,
+$30 (I-OP) LDB,   $31 (I-OP) LDH,   $32 (I-OP) LDW,   $33 (I-OP) LDBU,
+$34 (I-OP) LDHU,  $38 (S-OP) STB,   $39 (S-OP) STH,   $3A (S-OP) STW,
+$48 (B-OP) BEQ,   $49 (B-OP) BNE,   $4A (B-OP) BLT,   $4B (B-OP) BGE,
+$4C (B-OP) BLTU,  $4D (B-OP) BGEU,
+$53 (R-OP) FADD.S,    $54 (R-OP) FSUB.S,    $55 (R-OP) FMUL.S,
+$56 (R-OP) FDIV.S,    $57 (R-OP) FSQRT.S,   $58 (R-OP) FEQ.S,
+$59 (R-OP) FLT.S,     $5A (R-OP) FLE.S,     $5B (R-OP) FCVT.W.S,
+$5C (R-OP) FCVT.WU.S, $5D (R-OP) FCVT.S.W,  $5E (R-OP) FCVT.S.WU,
+$5F (R-OP) FNEG.S,    $60 (R-OP) FABS.S,    $61 (R-OP) FADD.D,
+$62 (R-OP) FSUB.D,    $63 (R-OP) FMUL.D,    $64 (R-OP) FDIV.D,
+$65 (R-OP) FSQRT.D,   $66 (R-OP) FEQ.D,     $67 (R-OP) FLT.D,
+$68 (R-OP) FLE.D,     $69 (R-OP) FCVT.W.D,  $6A (R-OP) FCVT.WU.D,
+$6B (R-OP) FCVT.D.W,  $6C (R-OP) FCVT.D.WU, $6D (R-OP) FCVT.D.S,
+$6E (R-OP) FCVT.S.D,  $6F (R-OP) FNEG.D,    $70 (R-OP) FABS.D,
+$71 (R-OP) FCVT.L.S,  $72 (R-OP) FCVT.LU.S, $73 (R-OP) FCVT.S.L,
+$74 (R-OP) FCVT.S.LU, $75 (R-OP) FCVT.L.D,  $76 (R-OP) FCVT.LU.D,
+$77 (R-OP) FCVT.D.L,  $78 (R-OP) FCVT.D.LU,
+: LUI,  ( rd u -- )  0 $100000 (RANGE) 12 LSHIFT SWAP (REG) 7 LSHIFT OR $20 OR (ASM,) ;
+: JAL,  ( rd target -- )
+  (ASM-HERE) - (J-IMM) SWAP (REG) 7 LSHIFT OR $40 OR (ASM,) ;
+: JALR,  ( rd rs1 imm -- )  -2048 2048 (RANGE) $41 (I,) ;
+: NOP,  ( -- )  $50 (ASM,) ;
+: YIELD,  ( -- )  $51 (ASM,) ;
+: DEBUG,  ( rs1 -- )  0 SWAP 0 $52 (R,) ;
+: ASSERT_EQ,  ( rs1 rs2 -- )  0 -ROT $3F (R,) ;
+: HALT,  ( -- )  $7F (ASM,) ;
+: NEXT,  ( -- )  R0 LR 0 JALR, ;
+\ structured: a condition is a branch's opcode; IF, branches on the opposite
+$48 CONSTANT EQ  $49 CONSTANT NE  $4A CONSTANT LT  $4B CONSTANT GE
+$4C CONSTANT LTU  $4D CONSTANT GEU
+: (B-PATCH)  ( orig -- )
+  DUP @ $01FFF07F AND  (ASM-HERE) 2 PICK CELL+ - (B-IMM) OR SWAP ! ;
+: (J-PATCH)  ( orig -- )
+  DUP @ $FFF AND  (ASM-HERE) 2 PICK - (J-IMM) OR SWAP ! ;
+: IF,  ( rs1 rs2 cond -- orig )
+  1 XOR >R (ASM-HERE) CELL+ R> (B,) (ASM-HERE) 1 CELLS - ;
+: THEN,  ( orig -- )   \ a branch, or ELSE,'s jump (a JAL: opcode $40)
+  DUP @ 127 AND $40 = IF (J-PATCH) ELSE (B-PATCH) THEN ;
+: ELSE,  ( orig -- orig2 )  (ASM-HERE) R0 OVER JAL, SWAP THEN, ;
+: BEGIN,  ( -- dest )  (ASM-HERE) ;
+: UNTIL,  ( dest rs1 rs2 cond -- )  1 XOR >R ROT R> (B,) ;
+: AGAIN,  ( dest -- )  R0 SWAP JAL, ;
+: WHILE,  ( dest rs1 rs2 cond -- orig dest )  IF, SWAP ;
+: REPEAT,  ( orig dest -- )  AGAIN, THEN, ;
+: END-CODE  ( -- )  PREVIOUS ;
+PREVIOUS SET-CURRENT
+: CODE  ( "name" -- )
+  CREATE  HERE 2 CELLS -  (DOCODE) OVER !  HERE SWAP CELL+ !  ALSO ASSEMBLER ;
+: ;CODE  ( -- )   \ ends the definition as ; does, but for its EXIT
+  (LOCALS-DONE) POSTPONE (;CODE) POSTPONE ; -1 CELLS ALLOT  ALSO ASSEMBLER ;
+  IMMEDIATE COMPILE-ONLY
+
 \ --- SEE (15.6.1.2194): a definition, read back from its thread.  The
 \ runtime words are taken from probe definitions, since some are
 \ headerless; a branch shows the cell it goes to, counted from the start
@@ -1245,6 +1359,7 @@ VARIABLE (SEE-START)   VARIABLE (SEE-FAR)
      DUP C@ 1+ ALIGNED + FALSE EXIT THEN
   R@ (SEE-FLIT) = IF R> DROP DUP F@ FS. 2 CELLS + FALSE EXIT THEN
   R@ (SEE-DOES) = IF R> DROP ." DOES> " FALSE EXIT THEN
+  R@ ['] (;CODE) = IF R> DROP ." ;CODE ( machine code )" TRUE EXIT THEN
   R@ (SEE-BRANCH?) IF R> (SEE-NAME)
      DUP @ OVER + CELL+  DUP (SEE-FAR) @ MAX (SEE-FAR) !
      (SEE-START) @ - 2 RSHIFT ."  >" 0 .R SPACE CELL+ FALSE EXIT THEN
@@ -1258,9 +1373,10 @@ VARIABLE (SEE-START)   VARIABLE (SEE-FAR)
   DUP (SEE-DOCOL) = IF DROP ." : " R@ NAME>STRING TYPE SPACE CELL+ (SEE-THREAD)
      R> 4 + C@ 128 AND IF ."  IMMEDIATE" THEN CR EXIT THEN
   DUP (SEE-DOCREATE) = IF 2DROP ." CREATE " R> NAME>STRING TYPE CR EXIT THEN
-  (SEE-DODOES) = IF ." CREATE " R> NAME>STRING TYPE ."  ( a child of DOES> ) DOES> "
-     CELL+ @ (SEE-THREAD) CR EXIT THEN
-  DROP R> NAME>STRING TYPE ."  is code" CR ;
+  DUP (SEE-DODOES) = IF DROP ." CREATE " R> NAME>STRING TYPE ."  ( a child of DOES> ) DOES> "
+     CELL+ @ (SEE-THREAD) CR EXIT THEN  NIP
+  (DOCODE) = IF ." CODE " R> NAME>STRING TYPE ."  ( machine code )" CR EXIT THEN
+  R> NAME>STRING TYPE ."  is code" CR ;
 
 \ --- What an uncaught THROW says (9.6.1.2275): QUIT-HOOK runs when QUIT,
 \ ABORT or a THROW no CATCH took returns to the user input device.  The

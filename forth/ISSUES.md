@@ -174,7 +174,15 @@ Decisions and what is still open:
 - `EKEY>CHAR` gives a character only below 128; a UTF-8 character comes
   from `EKEY>XCHAR`.
 - `XKEY?` is `KEY?`: true when a byte waits, not a whole character.
-- Of the Programming-Tools extensions, `CODE`, `;CODE`, `ASSEMBLER` and
-  `EDITOR` are not here: the first three need an assembler in the running
-  system (stage01's asm.fth writes object files, not into the
-  dictionary), and the standard leaves `EDITOR`'s words undefined.
+- `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
+  runs instructions only from its code region, which nothing may write
+  (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just
+  assembled.  A code word's instructions go into data space and the
+  kernel interprets them (tools/gen-codeinterp.py writes that part of
+  kernel.s), each instruction done by the same instruction on the
+  machine; forthc assembles the same source into its program as real
+  instructions, and `tests/test-code.fth` holds the two together.  A
+  loop of four instructions takes 137 an iteration interpreted, some 34
+  times the native count (2026-12-19, slow32 -q's count); forthc
+  has `CODE` but not `;CODE`, having no defining words.  `EDITOR` is an
+  empty word list: the standard defines none of its words.

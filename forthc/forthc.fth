@@ -719,6 +719,8 @@ VARIABLE ll-val  VARIABLE ll-valid  VARIABLE ll-prev
     ctl-sp @ >R
     BEGIN
         NEXT-TOK DUP 0= IF S" missing ;" FC-ERR THEN
+        2DUP S" ;CODE" COMPARE 0= IF
+            S" ;CODE needs defining words, which forthc does not have" FC-ERR THEN
         2DUP S" ;" COMPARE 0= IF
             2DROP
             ctl-sp @ R> <> IF S" unbalanced structure at ;" FC-ERR THEN
@@ -898,6 +900,39 @@ CREATE pnum 32 ALLOT   VARIABLE pnum-n
     S" frstack_top:" RLINE
     S" fpad: .space 4" RLINE ;
 
+\ CODE name ... END-CODE: the kernel prelude's assembler, run here on
+\ the body's tokens (numbers in the current radix, then the ASSEMBLER
+\ word list), assembles into code-buf; the words go out as .word lines
+\ under the word's label, called like any colon word (jal r31) and
+\ returning by NEXT, (jalr r0, r31, 0).
+4096 CONSTANT CODE-MAX
+CREATE code-buf CODE-MAX CELLS ALLOT   VARIABLE code-len
+: FC-ASM, ( x -- )
+    code-len @ CODE-MAX >= IF S" code word too long" FC-ERR THEN
+    code-buf code-len @ CELLS + !  1 code-len +! ;
+: FC-ASM-HERE ( -- addr )  code-buf code-len @ CELLS + ;
+: CODE-TOK ( addr u -- )   \ one token of a CODE body
+    2DUP TOK-NUM IF NIP NIP EXIT THEN
+    2DUP (ASSEMBLER-WID) SEARCH-WORDLIST 0= IF
+        S" not an assembler word in CODE" FC-ERR THEN
+    NIP NIP ['] EXECUTE CATCH IF S" bad operand in CODE" FC-ERR THEN ;
+: COMPILE-CODE
+    TOP-NAME  nwords @ >R
+    2DUP R@ 0 W-ADD  1 nwords +!
+    S" # CODE " OUT-STR OUT-STR OUT-NL
+    R@ EMIT-LABEL  R> DROP
+    0 code-len !
+    ['] FC-ASM, IS (ASM,)  ['] FC-ASM-HERE IS (ASM-HERE)
+    BEGIN
+        NEXT-TOK DUP 0= IF S" missing END-CODE" FC-ERR THEN
+        2DUP S" END-CODE" COMPARE WHILE
+        CODE-TOK
+    REPEAT 2DROP
+    ['] , IS (ASM,)  ['] HERE IS (ASM-HERE)
+    code-len @ 0 ?DO
+        S"     .word " OUT-STR code-buf I CELLS + @ OUT-SNUM OUT-NL
+    LOOP ;
+
 : FORTHC ( src-addr src-u out-addr out-u -- )
     2>R
     0 fc-errors !  FALSE have-main !  0 out-len !
@@ -910,6 +945,7 @@ CREATE pnum 32 ALLOT   VARIABLE pnum-n
     BEGIN
         NEXT-TOK DUP 0<> WHILE
         2DUP S" :"         COMPARE 0= IF 2DROP PNUM-FLUSH COMPILE-DEF ELSE
+        2DUP S" CODE"      COMPARE 0= IF 2DROP PNUM-FLUSH COMPILE-CODE ELSE
         2DUP S" CREATE"    COMPARE 0= IF 2DROP TOP-CREATE            ELSE
         2DUP S" VARIABLE"  COMPARE 0= IF 2DROP TOP-VARIABLE          ELSE
         2DUP S" 2VARIABLE" COMPARE 0= IF 2DROP TOP-2VARIABLE         ELSE
@@ -932,7 +968,7 @@ CREATE pnum 32 ALLOT   VARIABLE pnum-n
             PNUM-FLUSH
             >MAINB COMPILE-TOK >CODE
         THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN
-        THEN THEN THEN
+        THEN THEN THEN THEN
     REPEAT 2DROP
     PNUM-FLUSH
     main-len @ 0<> have-main @ OR 0= IF S" no MAIN defined" FC-ERR THEN

@@ -1,0 +1,34 @@
+\ CODE words: the kernel interprets them, forthc assembles them into
+\ its program (forthc/tests/run-differential.sh holds the two together)
+CODE MY+  ( a b -- a+b )
+  R1 DSP 0 LDW,  R2 DSP 4 LDW,  DSP DSP 4 ADDI,  R1 R1 R2 ADD,  DSP R1 0 STW,  NEXT,
+END-CODE
+CODE CNT ( n -- 0+1+..+n-1 )
+  R1 DSP 0 LDW,  R2 R0 0 ADDI,  R3 R0 0 ADDI,
+  BEGIN, R3 R1 LT WHILE,  R2 R2 R3 ADD,  R3 R3 1 ADDI,  REPEAT,
+  DSP R2 0 STW,  NEXT,
+END-CODE
+CODE SGN ( n -- -1|0|1 )
+  R1 DSP 0 LDW,  R1 R0 LT IF, R2 R0 -1 ADDI, ELSE, R2 R0 R1 SLT, THEN,  DSP R2 0 STW, NEXT,
+END-CODE
+CODE STARS ( n -- ) R1 DSP 0 LDW, DSP DSP 4 ADDI, R2 R0 42 ADDI, BEGIN, R2 DEBUG, R1 R1 -1 ADDI, R1 R0 EQ UNTIL, NEXT, END-CODE
+: SQ+ ( a b -- a*a+b ) SWAP DUP * MY+ ;
+3 4 MY+ . CR
+10 CNT . 0 CNT . CR
+-5 SGN . 0 SGN . 7 SGN . CR
+5 STARS CR
+3 10 SQ+ . CR
+\ unsigned compare, shifts, loads and stores of bytes, JAL, and JALR
+CODE UMAX ( u1 u2 -- u ) R1 DSP 0 LDW, R2 DSP 4 LDW, DSP DSP 4 ADDI,
+  R1 R2 GEU IF, DSP R1 0 STW, THEN, NEXT, END-CODE
+-1 5 UMAX . 5 -1 UMAX . 3 9 UMAX . CR
+CODE BYTES ( x -- b0+b1+b2+b3 ) DSP DSP -4 ADDI, R2 R0 0 ADDI, R3 R0 4 ADDI,
+  BEGIN, R4 DSP 4 LDBU, R2 R2 R4 ADD, R5 DSP 4 LDW, R5 R5 8 SRLI, DSP R5 4 STW,
+  R3 R3 -1 ADDI, R3 R0 EQ UNTIL,  DSP DSP 4 ADDI, DSP R2 0 STW, NEXT, END-CODE
+HEX 01020304 BYTES . 7F7F7F7F BYTES . DECIMAL CR
+CODE TWICE ( n -- 4n ) R1 DSP 0 LDW,  R5 LR 0 ADDI,
+  R0 R0 NE IF, THEN,   \ (a branch never taken)
+  R6 R0 2 ADDI,
+  BEGIN, R1 R1 1 SLLI, R6 R6 -1 ADDI, R6 R0 EQ UNTIL,
+  DSP R1 0 STW, R0 R5 0 JALR, END-CODE
+5 TWICE . DEPTH . CR

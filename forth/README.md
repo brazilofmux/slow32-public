@@ -45,6 +45,9 @@ reference to the language as a whole is docs/manuals/forth.
 - **System**: `ABORT`, `QUIT`, `EVALUATE`, `SOURCE-ID`
 - **File**: `OPEN-FILE`, `CLOSE-FILE`, `READ-FILE`, `WRITE-FILE`, `DELETE-FILE`, `RENAME-FILE`, `FILE-SIZE`, `FILE-POSITION`, `REPOSITION-FILE`, `BIN`
 - **Facility**: `MS`
+- **Code words**: `(DOCODE)`, `(;CODE)` and the interpreter that runs a
+  code word's instructions from data space (`CODE`, `;CODE` and the
+  `ASSEMBLER` words are in the prelude; tools/gen-codeinterp.py)
 - **Tube** (docs/TUBE.md): `TUBE-INIT`, `TUBE-OPEN`, `TUBE-CLOSE`, `TUBE-PRESENT`, `TUBE-INFO`, `TUBE-STATUS`, `TUBE-KEYS`
 - **Other**: `HELLO`, `PROMPTS-ON`
 

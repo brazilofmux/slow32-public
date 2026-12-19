@@ -23,6 +23,11 @@ The measurement (heavy bench, medians of 7): compiled 86 ms vs DTC
 271 ms (3.8×), gforth 102 ms (beaten), gforth-fast 85 ms — **dead
 heat with native gforth, unoptimized**.
 
+`CODE name ... END-CODE` assembles SLOW-32 instructions with the kernel
+prelude's assembler (the same source the kernel interprets) into the
+program, as a word called like any other; `;CODE` is refused, forthc
+having no defining words.
+
 M4/M5: implicit MAIN compiles unmodified kernel test files;
 `prelude-fc.fth` re-hosts the prelude in compilable Forth;
 VALUE/DEFER/tick, doubles, strings, CASE, S"/.", pictured with a
