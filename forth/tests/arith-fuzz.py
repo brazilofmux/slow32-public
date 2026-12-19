@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Random arithmetic for the kernel, held to Python's exact answers.
 
-Every Core arithmetic, comparison and logic word, and the mixed and
-double ones, on random cells with the awkward values (0, -1, MIN-N,
+Every Core arithmetic, comparison and logic word, the mixed ones, and
+the Double-Number word set's arithmetic (M*/ with a three-cell
+product), on random cells with the awkward values (0, -1, MIN-N,
 MAX-N) mixed in; the expected results computed here with 32-bit cells
 and symmetric division, as the kernel divides.  Prints each case that
 differs and exits 1 if any did.
@@ -54,6 +55,21 @@ for _ in range(int(sys.argv[2]) if len(sys.argv)>2 else 300):
     da,db=random.getrandbits(64),random.getrandbits(64)
     add(f'{s(da)} {s(da>>32)} {s(db)} {s(db>>32)} D+',dsplit(da+db))
     add(f'{s(da)} {s(da>>32)} {b} M+',dsplit(sd(da)+b))
+    # the Double-Number word set (8.6): d values as their two cells
+    if random.random()<.3: da=random.choice([0,1,D-1,1<<63,(1<<63)-1,1<<32,(1<<32)-1,D-(1<<32)])
+    if random.random()<.3: db=random.choice([0,1,D-1,1<<63,(1<<63)-1,1<<32,(1<<32)-1])
+    A,B=sd(da),sd(db); dA=f'{s(da)} {s(da>>32)}'; dB=f'{s(db)} {s(db>>32)}'
+    add(f'{dA} {dB} D-',dsplit(A-B)); add(f'{dA} DNEGATE',dsplit(-A)); add(f'{dA} DABS',dsplit(abs(A)))
+    add(f'{dA} D2*',dsplit(A*2)); add(f'{dA} D2/',dsplit(A>>1))
+    add(f'{dA} {dB} DMAX',dsplit(max(A,B))); add(f'{dA} {dB} DMIN',dsplit(min(A,B)))
+    add(f'{dA} {dB} D<',[F(A<B)]); add(f'{dA} {dB} D=',[F(A==B)]); add(f'{dA} {dB} DU<',[F(da%D<db%D)])
+    add(f'{dA} D0<',[F(A<0)]); add(f'{dA} D0=',[F(A==0)])
+    if -M//2<=A<M//2: add(f'{dA} D>S',[A])
+    add(f'{dA} D.',[A])
+    n1,n2=r(),abs(r()) or 1
+    if n2>0 and n2<M//2:
+        t=A*n1; q=abs(t)//n2*(1 if t>=0 else -1)   # symmetric, as the kernel divides
+        if -(1<<63)<=q<(1<<63): add(f'{dA} {n1} {n2} M*/',dsplit(q))
 prog=[': T. ( -- ) DEPTH 0 ?DO DEPTH 1- ROLL . LOOP CR ;']
 for src,_ in cases: prog.append(src+' T.')
 k=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
