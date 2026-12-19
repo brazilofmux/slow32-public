@@ -19,6 +19,7 @@
 (<class program-error> "no method of G applies to these arguments")
 (<class program-error> "create makes no instance of the built-in class <INTEGER>")
 (<class program-error> "<PROGRAM-ERROR>")
+(<class stream-error> "#<stream> is closed")
 8
 "use Q"
 "Continue with no special action."
@@ -26,5 +27,5 @@
 (<class simple-error> "mine: (42)")
 LAST
 Error: <SIMPLE-ERROR>: mine: (1 2)
-  in the form at conditions.lsp, line 50
+  in the form at conditions.lsp, line 51
 exit 1

@@ -373,7 +373,15 @@ void err_parse(val string, const char *expected) {
 
 void err_program(void) { err_prog("an error in the program", 0); }
 void err_control(const char *reason, val x) { err_why("<CONTROL-ERROR>", reason, x); }
-void err_stream(val stream) { isl_error("<STREAM-ERROR>", sym_stream, stream, NULL); }
+void err_stream(val stream) {   /* a closed stream: every caller's case */
+    long sp = gc_sp;
+    val why;
+    gc_push(stream);
+    why = mk_string("~S is closed", 12);
+    gc_push(why);
+    isl_error("<STREAM-ERROR>", sym_stream, stream, sym_reason, why, sym_reason_object, stream, NULL);
+    gc_sp = sp;
+}
 void err_end_of_stream(val stream) { isl_error("<END-OF-STREAM>", sym_stream, stream, NULL); }
 void err_improper_list(val list) { err_prog("~S is not a proper list", list); }
 void err_index_out_of_range(val seq, val idx) {

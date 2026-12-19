@@ -33,6 +33,7 @@
 (report (g 1))
 (report (create (class <integer>)))
 (report (signal-condition (create (class <program-error>)) nil))
+(report (let ((s (create-string-input-stream "x"))) (close s) (read-char s)))
 ;; continuable, and the description of t
 (p (with-handler (lambda (c) (continue-condition c 7)) (+ 1 (cerror "use 7" "bad ~A" 'x))))
 (p (block b (with-handler (lambda (c) (return-from b (condition-continuable c)))

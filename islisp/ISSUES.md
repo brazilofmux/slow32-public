@@ -504,3 +504,11 @@ And the limits a program reached were not errors it could handle:
   `<stream-error>` now.
 
 `tests/cases/limits`.
+
+### 23. [RESOLVED 2026-12-19] What the standard leaves to islisp: appendix B
+
+Probed for appendix B: each answer the standard leaves to the
+implementation, beside Easy-ISLisp.  No defect could give a correct
+program a wrong answer.  One report said too little: a closed stream
+read or written was `Error: <STREAM-ERROR>` and nothing more; it says
+`#<stream> is closed` now.  `tests/cases/conditions`.
