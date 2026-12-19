@@ -5562,68 +5562,34 @@ se_esc_m:
     jal r0, se_parse_loop
 
 se_esc_x:
-    # Read two hex digits
-    bge r4, r2, se_end_parse
+    # Up to two hex digits; only hex digits are consumed, so the closing
+    # quote is never taken for one (\x4" is 4, \xZZ is 0 and then ZZ)
+    add r8, r0, r0             # r8 = value
+    addi r9, r0, 2             # r9 = digits still allowed
+se_hex_next:
+    beq r9, r0, se_hex_store
+    bge r4, r2, se_hex_store   # end of input
     add r5, r1, r4
-    ldbu r6, r5, 0             # first hex digit
-    addi r4, r4, 1
-    # Convert first hex digit
+    ldbu r6, r5, 0
     addi r7, r0, 48            # '0'
-    blt r6, r7, se_hex_bad1
+    blt r6, r7, se_hex_store
     addi r7, r0, 58            # '9'+1
-    blt r6, r7, se_hex_digit1
-    addi r7, r0, 65            # 'A'
-    blt r6, r7, se_hex_bad1
-    addi r7, r0, 71            # 'F'+1
-    blt r6, r7, se_hex_upper1
+    blt r6, r7, se_hex_dec
+    ori r6, r6, 32             # A-F to a-f
     addi r7, r0, 97            # 'a'
-    blt r6, r7, se_hex_bad1
+    blt r6, r7, se_hex_store
     addi r7, r0, 103           # 'f'+1
-    blt r6, r7, se_hex_lower1
-se_hex_bad1:
-    addi r8, r0, 0             # bad digit, treat as 0
-    jal r0, se_hex_d2
-se_hex_digit1:
-    addi r8, r6, -48           # r8 = digit value
-    jal r0, se_hex_d2
-se_hex_upper1:
-    addi r8, r6, -55           # 'A'-10 = 55
-    jal r0, se_hex_d2
-se_hex_lower1:
-    addi r8, r6, -87           # 'a'-10 = 87
-
-se_hex_d2:
-    # r8 = high nibble
-    slli r8, r8, 4             # shift to high nibble
-    bge r4, r2, se_hex_store   # end of input, use what we have
-    add r5, r1, r4
-    ldbu r6, r5, 0             # second hex digit
-    addi r4, r4, 1
-    # Convert second hex digit
-    addi r7, r0, 48
-    blt r6, r7, se_hex_store
-    addi r7, r0, 58
-    blt r6, r7, se_hex_digit2
-    addi r7, r0, 65
-    blt r6, r7, se_hex_store
-    addi r7, r0, 71
-    blt r6, r7, se_hex_upper2
-    addi r7, r0, 97
-    blt r6, r7, se_hex_store
-    addi r7, r0, 103
-    blt r6, r7, se_hex_lower2
-    jal r0, se_hex_store       # bad second digit
-se_hex_digit2:
+    bge r6, r7, se_hex_store
+    addi r6, r6, -87           # 'a'-10
+    jal r0, se_hex_add
+se_hex_dec:
     addi r6, r6, -48
+se_hex_add:
+    slli r8, r8, 4
     or r8, r8, r6
-    jal r0, se_hex_store
-se_hex_upper2:
-    addi r6, r6, -55
-    or r8, r8, r6
-    jal r0, se_hex_store
-se_hex_lower2:
-    addi r6, r6, -87
-    or r8, r8, r6
+    addi r4, r4, 1             # consume the digit
+    addi r9, r9, -1
+    jal r0, se_hex_next
 
 se_hex_store:
     add r6, r8, r0             # r6 = byte value

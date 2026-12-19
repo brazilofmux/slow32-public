@@ -1474,11 +1474,13 @@ VARIABLE (SEE-START)   VARIABLE (SEE-FAR)
 : (QUIT-HOOK)  ( -- )
   THROW-CODE ?DUP IF
     (TERMINAL?) 0= IF 1 (EXIT-STATUS) ! THEN   \ the run failed, whatever comes after
+    BASE @ SWAP DECIMAL                        \ the code and the line in decimal, whatever BASE is
     DUP .THROW
     -1 <> INC-DEPTH @ AND IF
       ."   in " INC-NAME COUNT ?DUP IF TYPE ELSE DROP ." a file" THEN
       ." , line " INC-LINE INC @ 0 .R CR
     THEN
+    BASE !
   THEN
   BEGIN INC-DEPTH @ WHILE INC-POP REPEAT
   (LOCALS-RESET)  LSTACK-TOP LP !  (FSTACK-TOP) (FSP) ! ;

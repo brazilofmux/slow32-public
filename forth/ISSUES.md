@@ -232,6 +232,13 @@ Decisions and what is still open:
   definition for a later `LOOP` to patch; it now needs a DO-SYS below
   it (-22).  `tests/loop-fuzz.py` holds DO/?DO/+LOOP to 6.1.0140 (some
   15,000 loops on three engines; none differed).
+- Chapter 8: `S\"`'s `\x` consumed two characters whatever they were,
+  so `\x4"` took the closing quote for a digit and ran the string on
+  into the rest of the line, and one digit was shifted as if a second
+  followed (`\x4` was 64); it now takes up to two hex digits and only
+  those, as gforth does.  And an error report under another `BASE`
+  wrote its code and line number in that base; it is now decimal, and
+  `BASE` is left as it was.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just
