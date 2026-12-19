@@ -277,7 +277,11 @@ static val open_file(int kind, val name, val elem) {
     val s;
     const char *mode = kind == S_FILE_IN ? "rb" : kind == S_FILE_OUT ? "wb" : "r+b";
     if (!IS_STR(name)) err_domain(name, "<string>");
-    if (elem != NIL && (!IS_FIX(elem) || FIXVAL(elem) <= 0 || FIXVAL(elem) % 8 != 0)) err_domain(elem, "<integer>");
+    /* <character>, or bytes of 8 bits, the size every implementation
+     * must have (§26.1).  16 and the like were taken and then read and
+     * written a byte of 8 bits at a time. */
+    if (elem == class_by_name("<CHARACTER>")) elem = NIL;
+    if (elem != NIL && elem != MKFIX(8)) err_domain(elem, "<integer>");
     fp = fopen(STR(name)->data, mode);
     if (!fp && kind == S_FILE_IO) fp = fopen(STR(name)->data, "w+b");
     if (!fp) isl_error("<STREAM-ERROR>", sym_stream, name, NULL);
@@ -438,8 +442,8 @@ static val bi_file_position(int argc, val *argv) {
     (void)argc;
     if (!IS_OBJ(argv[0], T_STREAM)) err_domain(argv[0], "<stream>");
     s = STM(argv[0]);
-    if (s->kind == S_STR_IN) return MKFIX(s->pos - s->npend);
-    if (s->kind == S_STR_OUT) return MKFIX(s->pos);
+    /* a stream to or from a file (§28): a string stream has none */
+    if (s->kind == S_STR_IN || s->kind == S_STR_OUT) err_domain(argv[0], "<stream>");
     if (!s->fp) err_stream(argv[0]);
     return int_from_long(ftell(s->fp) - s->npend);
 }
@@ -449,9 +453,9 @@ static val bi_set_file_position(int argc, val *argv) {
     if (!IS_OBJ(argv[0], T_STREAM)) err_domain(argv[0], "<stream>");
     if (!IS_FIX(argv[1]) || FIXVAL(argv[1]) < 0) err_domain(argv[1], "<integer>");
     s = STM(argv[0]);
-    s->npend = 0;
-    if (s->kind == S_STR_IN || s->kind == S_STR_OUT) { s->pos = FIXVAL(argv[1]); return argv[1]; }
+    if (s->kind == S_STR_IN || s->kind == S_STR_OUT) err_domain(argv[0], "<stream>");
     if (!s->fp) err_stream(argv[0]);
+    s->npend = 0;
     fseek(s->fp, FIXVAL(argv[1]), SEEK_SET);
     return argv[1];
 }
@@ -460,16 +464,34 @@ static val bi_file_length(int argc, val *argv) {
     long len;
     (void)argc;
     if (!IS_STR(argv[0])) err_domain(argv[0], "<string>");
-    if (!IS_FIX(argv[1]) || FIXVAL(argv[1]) <= 0) err_domain(argv[1], "<integer>");
-    if (FIXVAL(argv[1]) % 8 != 0) err_domain(argv[1], "<integer>");
+    /* in characters for <character>, UTF-8's being counted; in bytes
+     * of n bits for n a multiple of 8 (Easy-ISLisp's suite refuses 7
+     * and 9) */
+    if (argv[1] == class_by_name("<CHARACTER>")) {
+        int c;
+        fp = fopen(STR(argv[0])->data, "rb");
+        if (!fp) return NIL;
+        len = 0;
+        while ((c = getc(fp)) != EOF) if ((c & 0xC0) != 0x80) len++;
+        fclose(fp);
+        return int_from_long(len);
+    }
+    if (!IS_FIX(argv[1]) || FIXVAL(argv[1]) <= 0 || FIXVAL(argv[1]) % 8 != 0) err_domain(argv[1], "<integer>");
     fp = fopen(STR(argv[0])->data, "rb");
     if (!fp) return NIL;
     fseek(fp, 0, SEEK_END);
     len = ftell(fp);
     fclose(fp);
-    return int_from_long(len / (FIXVAL(argv[1]) / 8));
+    {
+        long sp = gc_sp;
+        val bits = num_mul(int_from_long(len), MKFIX(8)), r;
+        gc_push(bits);
+        r = int_div_floor(bits, argv[1]);
+        gc_sp = sp;
+        return r;
+    }
 }
-static val bi_finish_output(int argc, val *argv) { (void)argc; stream_flush(argv[0]); return NIL; }
+static val bi_finish_output(int argc, val *argv) { (void)argc; check_output(argv[0]); stream_flush(argv[0]); return NIL; }
 
 void stream_init(void) {
     std_input = mk_stream(S_STD_IN); STM(std_input)->fp = stdin;

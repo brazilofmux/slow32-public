@@ -354,3 +354,42 @@ takes `1.0` as an index in `aref` and an array in `elt`, takes a
 non-character into a string through `map-into`, and stops with a
 segmentation fault on `(set-elt 1 (create-string 2) 0)`.
 `tests/cases/sequences`.
+
+### 19. [RESOLVED 2026-12-18] Streams, input and output, files: the manual's chapter 13
+
+Probed for chapter 13 (§26 streams, §27 input and output, `format`,
+§28 files) beside Easy-ISLisp, and their worked examples run: each
+gives the text's answer.  One defect could give a correct program a
+wrong answer.
+
+- `(open-input-file name 16)` was taken, and its `read-byte` gave
+  bytes of 8 bits, as if 8 had been asked for; `write-byte` refused
+  what 16 bits hold.  A byte is 8 bits now, the size §26.1 requires
+  of every implementation, and any other size is a `<domain-error>`
+  when the file is opened.
+
+Four more where `islisp` and the text disagreed:
+
+- An object the end of a stream cut short, `(read s nil 'eof)` of
+  `"(1 2"`, was a `<parse-error>`; §29's `end-of-stream` names this
+  case, and `read` signals `<end-of-stream>` now, whatever its
+  eos-error-p (the object was begun).  Reading a program's text keeps
+  the `<parse-error>` that names the file and line.
+- `(class <character>)`, the element class §26.1 names as the
+  default, was a `<domain-error>` when given; `open-input-file` and the
+  rest take it, and `file-length` counts characters in it.
+- `file-position` and `set-file-position` of a string stream gave a
+  position; §28 says a stream that is not to or from a file is a
+  `<domain-error>`.
+- `finish-output` of an input stream returned `nil`; §26.1 says a
+  `<domain-error>`.
+
+`file-length` in units that are not a multiple of 8 bits stays a
+`<domain-error>`, as Easy-ISLisp's suite checks.  Easy-ISLisp writes
+the characters of `~S` of a string or a character with their
+backslashes doubled, leaves a stream open when a `throw` leaves
+`with-open-output-file`, writes text into a binary stream, takes
+`finish-output` of an input stream, gives -1 for the position of a
+string stream, and stops with a segmentation fault on
+`get-output-stream-string` of the standard output.
+`tests/cases/streams`.

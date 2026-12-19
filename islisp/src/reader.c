@@ -44,6 +44,15 @@ static void parse_error(const char *what) {
               sym_expected_class, SYM(intern_c("<OBJECT>"))->cls, NULL);
 }
 
+/* The end met inside an object.  Reading a stream (read), it is an
+ * <end-of-stream> (§29's end-of-stream covers an object begun and not
+ * finished); reading a program's text, a <parse-error> that says what
+ * was left open, with the file and line. */
+static void eof_error(rd_t *r, const char *what) {
+    if (r->stream) err_end_of_stream(r->stream);
+    parse_error(what);
+}
+
 /* Skip separators and comments; return the next significant char without consuming it. */
 static int skip_ws(rd_t *r) {
     int c;
@@ -63,7 +72,7 @@ static int skip_ws(rd_t *r) {
                 int prev = 0;
                 while (depth > 0) {
                     int e = rd_get(r);
-                    if (e < 0) parse_error("unterminated #| comment");
+                    if (e < 0) eof_error(r, "unterminated #| comment");
                     if (prev == '|' && e == '#') { depth--; prev = 0; continue; }
                     if (prev == '#' && e == '|') { depth++; prev = 0; continue; }
                     prev = e;
@@ -97,16 +106,16 @@ static long read_token(rd_t *r, char **out, int *escaped) {
         if (c < 0) break;
         if (inbar) {
             if (c == '|') { inbar = 0; continue; }
-            if (c == '\\') { c = rd_get(r); if (c < 0) parse_error("unterminated escape"); }
+            if (c == '\\') { c = rd_get(r); if (c < 0) eof_error(r, "unterminated escape"); }
         } else {
             if (c == '|') { inbar = 1; *escaped = 1; continue; }
-            if (c == '\\') { c = rd_get(r); if (c < 0) parse_error("unterminated escape"); *escaped = 1; }
+            if (c == '\\') { c = rd_get(r); if (c < 0) eof_error(r, "unterminated escape"); *escaped = 1; }
             else if (is_delim(c)) { rd_unget(r, c); break; }
         }
         if (n + 1 >= cap) { cap *= 2; buf = realloc(buf, (size_t)cap); }
         buf[n++] = (char)c;
     }
-    if (inbar) parse_error("unterminated |symbol|");
+    if (inbar) eof_error(r, "unterminated |symbol|");
     buf[n] = 0;
     *out = buf;
     return n;
@@ -126,10 +135,10 @@ static long read_token_folding(rd_t *r, char **out, int *escaped) {
         if (c < 0) break;
         if (inbar) {
             if (c == '|') { inbar = 0; continue; }
-            if (c == '\\') { c = rd_get(r); if (c < 0) parse_error("unterminated escape"); }
+            if (c == '\\') { c = rd_get(r); if (c < 0) eof_error(r, "unterminated escape"); }
         } else {
             if (c == '|') { inbar = 1; *escaped = 1; continue; }
-            if (c == '\\') { c = rd_get(r); if (c < 0) parse_error("unterminated escape"); *escaped = 1; }
+            if (c == '\\') { c = rd_get(r); if (c < 0) eof_error(r, "unterminated escape"); *escaped = 1; }
             else if (is_delim(c)) { rd_unget(r, c); break; }
             else if (c >= 0x80) {
                 /* a character past ASCII: its bytes, folded as one */
@@ -153,7 +162,7 @@ static long read_token_folding(rd_t *r, char **out, int *escaped) {
         if (n + 1 >= cap) { cap *= 2; buf = realloc(buf, (size_t)cap); }
         buf[n++] = (char)c;
     }
-    if (inbar) parse_error("unterminated |symbol|");
+    if (inbar) eof_error(r, "unterminated |symbol|");
     buf[n] = 0;
     *out = buf;
     return n;
@@ -234,7 +243,7 @@ static val read_list(rd_t *r) {
     gc_push(NIL);               /* slot for head */
     for (;;) {
         c = skip_ws(r);
-        if (c < 0) parse_error("unterminated list");
+        if (c < 0) eof_error(r, "unterminated list");
         if (c == ')') { rd_get(r); break; }
         if (c == '.' ) {
             /* a lone dot is the dotted-pair marker */
@@ -259,7 +268,7 @@ static val read_list(rd_t *r) {
             int got;
             val item = read_form(r, &got);
             val cell;
-            if (!got) parse_error("unterminated list");
+            if (!got) eof_error(r, "unterminated list");
             cell = mk_cons(item, NIL);
             if (head == NIL) { head = cell; gc_roots[sp] = head; }
             else CDR(tail) = cell;
@@ -277,7 +286,7 @@ static val read_string(rd_t *r) {
     val s;
     for (;;) {
         c = rd_get(r);
-        if (c < 0) parse_error("unterminated string");
+        if (c < 0) eof_error(r, "unterminated string");
         if (c == '"') break;
         if (n + 2 >= cap) { cap *= 2; buf = realloc(buf, (size_t)cap); }
         if (c == '\\') {
@@ -285,7 +294,7 @@ static val read_string(rd_t *r) {
              * with the character after it, as Easy-ISLisp keeps it ("a\nb"
              * is four characters) */
             c = rd_get(r);
-            if (c < 0) parse_error("unterminated string");
+            if (c < 0) eof_error(r, "unterminated string");
             if (c != '"' && c != '\\') buf[n++] = '\\';
         }
         buf[n++] = (char)c;
@@ -299,7 +308,7 @@ static val read_character(rd_t *r) {
     int c = rd_get(r);
     char name[32];
     int n = 0;
-    if (c < 0) parse_error("unterminated character");
+    if (c < 0) eof_error(r, "unterminated character");
     name[n++] = (char)c;
     /* a named character: letters follow the first one */
     for (;;) {
@@ -367,6 +376,7 @@ val mk_array_from_nested(int rank, val nested) {
 
 static val read_hash(rd_t *r) {
     int c = rd_get(r);
+    if (c < 0) eof_error(r, "unterminated # syntax");
     if (c == '(') {
         val l = read_list(r);
         long n = list_length(l), i;
