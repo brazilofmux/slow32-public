@@ -178,7 +178,8 @@ list            -        -      -      -      -       l       =
 - b. The symbol whose name is the one character, made as `|a|` is.
 - c. The character with that code, a code point of Unicode's
   (chapter 9); outside them a `<domain-error>`.
-- d. The float with the integer's value.
+- d. The float nearest the integer (chapter 10); past the largest, a
+  `<floating-point-overflow>`.
 - e. The integer in decimal, as `~D` writes it: `"-5"`.
 - f. The float as `~S` writes it: `"1.5"`, `"1.0e30"`.
 - g. The symbol's name, as it is: `"ABC"`, `"aBc"`.

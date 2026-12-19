@@ -260,3 +260,39 @@ Easy-ISLisp reads `|foo|` as `FOO`, counts the name of §18.1.1's
 example as twelve characters (the text says five), takes property
 names that are not symbols, and reads neither `#\λ` nor `'λ`.
 `tests/cases/unicode`.
+
+### 16. [RESOLVED 2026-12-18] Numbers: the manual's chapter 10
+
+Probed for chapter 10 (§19: comparison, arithmetic, the float and
+integer functions) beside Easy-ISLisp, and §19's worked examples run:
+each gives the text's answer, within the last digit the text allows
+the transcendental functions.  Three defects could give a correct
+program a wrong answer, all where an integer meets a float.
+
+- An integer was compared with a float by converting it, rounding it:
+  `(= 100000000000000000001 1e20)` was `t`, and so was `(= (+ (expt 2
+  53) 1) (float (+ (expt 2 53) 1)))`.  §19.1 compares mathematical
+  values.  Now the float's integral part is made an integer, compared
+  exactly, and then its fraction.
+- An integer of three limbs or more became a float a limb at a time,
+  rounding at each step: `(float (+ (expt 2 95) (expt 2 42) 1))` came
+  out an ulp low.  Now its top 64 bits, with a sticky bit for the rest,
+  are rounded once.  A quotient of integers that do not divide was the
+  quotient of their two floats, rounded three times; it is the integer
+  quotient of the dividend scaled to 66 bits, with the remainder as a
+  sticky bit, rounded once.  The square root of an integer that is no
+  square is rounded once the same way.
+- An integer past the floats became an infinity: `(float (expt 10
+  400))` was `+Inf`, `(log (expt 10 400))` `+Inf`, and a quotient of
+  two such integers `NaN`.  Now a coercion to float of an integer too
+  large is a `<floating-point-overflow>` (§19's coercions are as if by
+  `float`), and `log`, `sqrt` and `quotient`, whose answers are floats
+  when the arguments are not, work from the integers themselves:
+  `(log (expt 10 400))` is 921.03..., `(sqrt (+ (expt 10 400) 1))`
+  1.0e200.
+
+Easy-ISLisp prints floats to six digits, gives `(quotient (expt 10 30)
+7)` as an integer (the text: a float unless the divisor divides),
+takes floats in `gcd` and `isqrt`, signals no domain error for `(log
+0)` or `(atanh 1)`, and refuses `(atan2 0 0)`, which the text leaves
+to the implementation (`islisp`: 0.0).  `tests/cases/numbers`.

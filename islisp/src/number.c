@@ -300,15 +300,51 @@ static int int_cmp(val a, val b) {
     }
 }
 
-double num_to_double(val v) {
+/* An integer as m * 2^e, rounded once: m holds the magnitude's top 64
+ * bits, with a sticky bit for any below them, so the conversion of m to
+ * a double rounds as the whole number would (a limb at a time rounded at
+ * each step, and could come out an ulp low).  The sign is the integer's. */
+static double int_scaled(val v, long *e) {
     iview x;
-    double d = 0;
-    int i;
+    uint64_t m;
+    int b, i, sticky = 0;
+    uint32_t top;
+    *e = 0;
+    view(v, &x);
+    if (x.n == 0) return 0.0;
+    if (x.n <= 2) {
+        m = x.n == 2 ? ((uint64_t)x.limb[1] << 32) | x.limb[0] : x.limb[0];
+        return x.sign < 0 ? -(double)m : (double)m;
+    }
+    top = x.limb[x.n - 1];
+    for (b = 0; top; b++) top >>= 1;          /* bits in the top limb, 1..32 */
+    if (b == 32) {
+        m = ((uint64_t)x.limb[x.n - 1] << 32) | x.limb[x.n - 2];
+        i = x.n - 3;
+    } else {
+        m = ((uint64_t)x.limb[x.n - 1] << (64 - b)) | ((uint64_t)x.limb[x.n - 2] << (32 - b))
+            | (x.limb[x.n - 3] >> b);
+        sticky = (x.limb[x.n - 3] & ((1u << b) - 1)) != 0;
+        i = x.n - 4;
+    }
+    for (; i >= 0 && !sticky; i--) sticky = x.limb[i] != 0;
+    if (sticky) m |= 1;
+    *e = (long)(x.n - 2) * 32 - (32 - b);     /* bits below the 64 kept */
+    return x.sign < 0 ? -(double)m : (double)m;
+}
+
+/* A number as a float, as by float (§19.2): an integer too large for
+ * one is a floating-point overflow, not an infinity. */
+double num_to_double(val v) {
+    long e;
+    double d;
     if (IS_FLT(v)) return FLT(v)->d;
     if (IS_FIX(v)) return (double)FIXVAL(v);
-    view(v, &x);
-    for (i = x.n - 1; i >= 0; i--) d = d * 4294967296.0 + x.limb[i];
-    return x.sign < 0 ? -d : d;
+    d = int_scaled(v, &e);
+    if (e > 2000) d = d > 0 ? HUGE_VAL : -HUGE_VAL;
+    else d = ldexp(d, (int)e);
+    if (d == HUGE_VAL || d == -HUGE_VAL) err_float_overflow(intern_c("FLOAT"), list1(v));
+    return d;
 }
 
 val float_to_integer(double d) {
@@ -365,12 +401,40 @@ val num_mul(val a, val b) {
     return int_mul(a, b);
 }
 
+/* An integer against a float, by their mathematical values (§19.1): the
+ * float's integral part as an integer, then its fraction.  Converting
+ * the integer would round it, and 2^53 + 1 would equal 2^53. */
+static int int_float_cmp(val a, double y) {
+    double t;
+    val ti;
+    long sp;
+    int c;
+    if (y == HUGE_VAL) return -1;
+    if (y == -HUGE_VAL) return 1;
+    if (y != y) return 0;
+    if (IS_FIX(a)) {
+        /* exact below 2^53 in magnitude (a 32-bit long always is) */
+        double x = (double)FIXVAL(a);
+        if (x > -9007199254740992.0 && x < 9007199254740992.0) return x < y ? -1 : (x > y ? 1 : 0);
+    }
+    t = trunc(y);
+    sp = gc_sp;
+    gc_push(a);
+    ti = float_to_integer(t);
+    gc_sp = sp;
+    c = int_cmp(a, ti);
+    if (c) return c;
+    return y > t ? -1 : (y < t ? 1 : 0);
+}
+
 int num_cmp(val a, val b) {
     check_num(a); check_num(b);
-    if (IS_FLT(a) || IS_FLT(b)) {
-        double x = num_to_double(a), y = num_to_double(b);
+    if (IS_FLT(a) && IS_FLT(b)) {
+        double x = FLT(a)->d, y = FLT(b)->d;
         return x < y ? -1 : (x > y ? 1 : 0);
     }
+    if (IS_FLT(b)) return int_float_cmp(a, FLT(b)->d);
+    if (IS_FLT(a)) return -int_float_cmp(b, FLT(a)->d);
     return int_cmp(a, b);
 }
 
@@ -442,6 +506,83 @@ val parse_integer_text(const char *s, long len, int radix, int *ok) {
 static void need_num(val v) { if (!IS_NUM(v)) err_domain(v, "<number>"); }
 static void need_int(val v) { if (!IS_INT(v)) err_domain(v, "<integer>"); }
 
+/* Bits in an integer's magnitude. */
+static long int_bits(val v) {
+    iview x;
+    uint32_t top;
+    long b = 0;
+    view(v, &x);
+    if (x.n == 0) return 0;
+    for (top = x.limb[x.n - 1]; top; top >>= 1) b++;
+    return (long)(x.n - 1) * 32 + b;
+}
+
+/* |v| * 2^k */
+static val int_shift_mag(val v, long k) {
+    val p;
+    long sp = gc_sp;
+    int i, n = (int)(k / 32) + 1;
+    if (int_sign(v) < 0) v = int_neg(v);
+    gc_push(v);
+    p = mk_bignum(1, n);
+    for (i = 0; i < n; i++) BIG(p)->limb[i] = 0;
+    BIG(p)->limb[n - 1] = 1u << (k % 32);
+    gc_push(p);
+    v = int_mul(v, p);
+    gc_sp = sp;
+    return v;
+}
+
+/* q * 2^-k as a float, q holding more bits than a float does and its
+ * lowest one set if anything was dropped below it: one rounding. */
+static double int_ldexp(val q, long k, int neg, const char *op, val a, val b) {
+    long e;
+    double d = int_scaled(q, &e);
+    e -= k;
+    if (e > 2100) d = HUGE_VAL;
+    else if (e < -2200) d = 0.0;
+    else d = ldexp(d, (int)e);
+    if (d == HUGE_VAL) err_float_overflow(intern_c(op), b ? list2(a, b) : list1(a));
+    if (d == 0.0 || d < 2.2250738585072014e-308) err_float_underflow(intern_c(op), b ? list2(a, b) : list1(a));
+    return neg ? -d : d;
+}
+
+/* 2q + 1 if anything is left over, else 2q: the sticky bit */
+static val int_sticky(val q, int inexact) {
+    long sp = gc_sp;
+    gc_push(q);
+    q = int_add(q, q);
+    if (inexact) { gc_push(q); q = int_add(q, MKFIX(1)); }
+    gc_sp = sp;
+    return q;
+}
+
+/* a / b for integers that do not divide, as a float correctly rounded:
+ * the quotient of a scaled to 66 bits or more, with its remainder as a
+ * sticky bit.  Dividing the two as floats rounds three times, and
+ * integers past the floats have no float to divide. */
+static val int_ratio(val a, val b) {
+    long sp = gc_sp, k;
+    int neg = int_sign(a) * int_sign(b) < 0;
+    val n, q, rem, ob = b;
+    gc_push(a); gc_push(ob);
+    if (int_sign(b) < 0) b = int_neg(b);
+    gc_push(b);
+    k = int_bits(b) - int_bits(a) + 66;
+    if (k < 0) k = 0;
+    n = int_shift_mag(a, k);
+    gc_push(n);
+    q = int_quotient(n, b, &rem);
+    gc_push(q);
+    q = int_sticky(q, int_sign(rem) != 0);
+    gc_push(q);
+    {
+        double d = int_ldexp(q, k + 1, neg, "QUOTIENT", a, ob);
+        gc_sp = sp;
+        return mk_float(d);
+    }
+}
+
 static val bi_quotient(int argc, val *argv) {
     val acc = argv[0];
     int i;
@@ -460,7 +601,7 @@ static val bi_quotient(int argc, val *argv) {
         if (IS_INT(acc) && IS_INT(d)) {
             val rem, q = int_quotient(acc, d, &rem);
             if (int_sign(rem) == 0) acc = q;
-            else acc = fp_result(num_to_double(acc) / num_to_double(d), "QUOTIENT", acc, d);
+            else acc = int_ratio(acc, d);
         } else {
             acc = fp_result(num_to_double(acc) / num_to_double(d), "QUOTIENT", acc, d);
         }
@@ -523,7 +664,15 @@ static val bi_log(int argc, val *argv) {
     double d;
     (void)argc;
     need_num(argv[0]);
-    d = num_to_double(argv[0]);
+    if (IS_INT(argv[0])) {
+        /* an integer past the floats has a logarithm too: of m * 2^e */
+        long e;
+        if (int_sign(argv[0]) <= 0) err_domain(argv[0], "<number>");
+        if (int_bits(argv[0]) <= 1000) return mk_float(log(num_to_double(argv[0])));
+        d = int_scaled(argv[0], &e);
+        return mk_float(log(d) + (double)e * 0.69314718055994530942);
+    }
+    d = FLT(argv[0])->d;
     if (d <= 0) err_domain(argv[0], "<number>");
     return mk_float(log(d));
 }
@@ -539,8 +688,8 @@ static val bi_atanh(int argc, val *argv) {
     double d;
     (void)argc;
     need_num(argv[0]);
+    if (num_cmp(argv[0], MKFIX(1)) >= 0 || num_cmp(argv[0], MKFIX(-1)) <= 0) err_domain(argv[0], "<number>");
     d = num_to_double(argv[0]);
-    if (d <= -1.0 || d >= 1.0) err_domain(argv[0], "<number>");
     return mk_float(0.5 * log((1.0 + d) / (1.0 - d)));
 }
 
@@ -599,7 +748,23 @@ static val bi_sqrt(int argc, val *argv) {
         sq = int_mul(r, r);
         gc_sp = sp;
         if (num_cmp(sq, argv[0]) == 0) return r;
-        return mk_float(sqrt(num_to_double(argv[0])));
+        {
+            /* correctly rounded: the integer root of n * 4^k, k making
+             * it 66 bits or more, and a sticky bit, n being no square */
+            long k = 66 - int_bits(argv[0]) / 2 + 1;
+            double d;
+            if (k < 0) k = 0;
+            gc_push(argv[0]);
+            r = int_shift_mag(argv[0], 2 * k);
+            gc_push(r);
+            r = isqrt_int(r);
+            gc_push(r);
+            r = int_sticky(r, 1);
+            gc_push(r);
+            d = int_ldexp(r, k + 1, 0, "SQRT", argv[0], 0);
+            gc_sp = sp;
+            return mk_float(d);
+        }
     }
     if (FLT(argv[0])->d < 0) err_domain(argv[0], "<number>");
     return mk_float(sqrt(FLT(argv[0])->d));

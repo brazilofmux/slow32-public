@@ -1,0 +1,47 @@
+;; §19: integers and floats compared by their values, integers past the
+;; floats, conversions rounded once.  ISSUES 16.
+(defun p (x) (format (standard-output) "~S~%" x))
+(defun kind (c)
+  (cond ((instancep c (class <floating-point-overflow>)) 'overflow)
+        ((instancep c (class <floating-point-underflow>)) 'underflow)
+        ((instancep c (class <division-by-zero>)) 'division-by-zero)
+        ((instancep c (class <domain-error>)) 'domain)
+        (t 'other)))
+(defmacro try (form)
+  `(p (block b
+        (with-handler (lambda (c) (return-from b (list 'error (kind c))))
+          ,form))))
+;; comparison is exact, not through a rounded float
+(try (= 100000000000000000001 1e20))
+(try (> 100000000000000000001 1e20))
+(try (< 1e20 100000000000000000001))
+(try (= (+ (expt 2 53) 1) (float (+ (expt 2 53) 1))))
+(try (< (float (expt 2 53)) (+ (expt 2 53) 1)))
+(try (list (= 3 3.0) (< 3 3.5) (> -3 -3.5) (= (expt 10 400) 1.0)))
+(try (list (< 1.0e300 (expt 10 400)) (> (- (expt 10 400)) -1.0e300)))
+(try (max 100000000000000000001 1e20))
+;; integer to float, rounded once
+(try (float (+ (expt 2 95) (expt 2 42) 1)))
+(try (float (- (+ (expt 2 95) (expt 2 42) 1))))
+(try (float 123456789123456789123456789))
+(try (float (expt 10 400)))
+(try (+ (expt 10 400) 1.0))
+;; quotients of integers that do not divide
+(try (list (quotient 1 3) (quotient -2 3) (quotient 2 3 4)))
+(try (quotient (expt 10 400) (* 3 (expt 10 399))))
+(try (quotient (expt 10 30) 7))
+(try (quotient (expt 10 400) 3))
+(try (quotient 1 (expt 10 400)))
+(try (quotient 1 0))
+;; roots and logarithms of integers
+(try (list (sqrt 4) (sqrt 2) (sqrt 99)))
+(try (sqrt 123456789012345678901234567890))
+(try (sqrt (+ (expt 10 40) 1)))
+(try (sqrt (+ (expt 10 400) 1)))
+(try (sqrt (expt 10 400)))
+(try (round (log (expt 10 400))))
+(try (log 0))
+(try (atanh (expt 10 400)))
+;; div and mod on integers past the fixnums
+(try (list (div -100000000000000000000000 7) (mod -100000000000000000000000 7)))
+(try (list (gcd -15 24) (lcm 100000000000000000000 30) (isqrt 63)))
