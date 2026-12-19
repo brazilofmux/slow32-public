@@ -104,8 +104,7 @@ static long read_token(rd_t *r, char **out, int *escaped) {
             else if (is_delim(c)) { rd_unget(r, c); break; }
         }
         if (n + 1 >= cap) { cap *= 2; buf = realloc(buf, (size_t)cap); }
-        if (!inbar && !*escaped) buf[n++] = (char)c;
-        else buf[n++] = (char)c;
+        buf[n++] = (char)c;
     }
     if (inbar) parse_error("unterminated |symbol|");
     buf[n] = 0;
@@ -113,30 +112,15 @@ static long read_token(rd_t *r, char **out, int *escaped) {
     return n;
 }
 
-/* Fold the unescaped characters of a token to the neutral case.  The
- * token reader cannot tell escaped from unescaped characters after the
- * fact, so it folds while reading: a simpler rule that is also what the
- * oracle does -- |foo| stays foo, foo becomes FOO, f\oo becomes F\oO? No:
- * an escaped character is kept as written.  So the fold happens here
- * only for tokens that contained no escape at all; a token with escapes
- * is re-read character by character below. */
-static val token_to_symbol(rd_t *r_unused, char *buf, long n, int escaped) {
-    val s;
-    long i;
-    (void)r_unused;
-    if (!escaped && sym_upper_neutral) {
-        for (i = 0; i < n; i++) buf[i] = (char)toupper((unsigned char)buf[i]);
-    }
-    s = intern(buf, n);
-    return s;
-}
-
-/* Re-read a token with escapes so that only unescaped letters fold. */
-static long read_token_folding(rd_t *r, char **out) {
+/* A token, its unescaped letters folded to the neutral case; *escaped
+ * says whether any of it was escaped, by | | or \ -- such a token is a
+ * symbol, whatever it looks like (|123| is not the number) */
+static long read_token_folding(rd_t *r, char **out, int *escaped) {
     long cap = 64, n = 0;
     char *buf = malloc((size_t)cap);
     int inbar = 0;
     int c;
+    *escaped = 0;
     for (;;) {
         c = rd_get(r);
         if (c < 0) break;
@@ -144,14 +128,15 @@ static long read_token_folding(rd_t *r, char **out) {
             if (c == '|') { inbar = 0; continue; }
             if (c == '\\') { c = rd_get(r); if (c < 0) parse_error("unterminated escape"); }
         } else {
-            if (c == '|') { inbar = 1; continue; }
-            if (c == '\\') { c = rd_get(r); if (c < 0) parse_error("unterminated escape"); }
+            if (c == '|') { inbar = 1; *escaped = 1; continue; }
+            if (c == '\\') { c = rd_get(r); if (c < 0) parse_error("unterminated escape"); *escaped = 1; }
             else if (is_delim(c)) { rd_unget(r, c); break; }
             else if (sym_upper_neutral) c = toupper(c);
         }
         if (n + 1 >= cap) { cap *= 2; buf = realloc(buf, (size_t)cap); }
         buf[n++] = (char)c;
     }
+    if (inbar) parse_error("unterminated |symbol|");
     buf[n] = 0;
     *out = buf;
     return n;
@@ -277,8 +262,15 @@ static val read_string(rd_t *r) {
         c = rd_get(r);
         if (c < 0) parse_error("unterminated string");
         if (c == '"') break;
-        if (c == '\\') { c = rd_get(r); if (c < 0) parse_error("unterminated string"); }
-        if (n + 1 >= cap) { cap *= 2; buf = realloc(buf, (size_t)cap); }
+        if (n + 2 >= cap) { cap *= 2; buf = realloc(buf, (size_t)cap); }
+        if (c == '\\') {
+            /* \" and \\ are the text's (§24); another backslash is kept
+             * with the character after it, as Easy-ISLisp keeps it ("a\nb"
+             * is four characters) */
+            c = rd_get(r);
+            if (c < 0) parse_error("unterminated string");
+            if (c != '"' && c != '\\') buf[n++] = '\\';
+        }
         buf[n++] = (char)c;
     }
     s = mk_string(buf, n);
@@ -459,12 +451,10 @@ static val read_form(rd_t *r, int *got) {
         val v;
         int esc;
         rd_unget(r, c);
-        /* Peek for escapes so the folding reader is used only when needed. */
-        n = read_token_folding(r, &buf);
-        esc = 0;
-        if (n == 0) { free(buf); parse_error("empty token"); }
+        n = read_token_folding(r, &buf, &esc);
+        if (n == 0 && !esc) { free(buf); parse_error("empty token"); }   /* || is the symbol with no name */
         if (!esc && parse_number_text(buf, n, &v)) { free(buf); return v; }
-        v = token_to_symbol(r, buf, n, 1);   /* already folded */
+        v = intern(buf, n);   /* folded as it was read */
         free(buf);
         return v;
     }

@@ -84,3 +84,35 @@ these could give a correct program a wrong answer.
 `tests/run-tests.sh` has a section for cases the oracle cannot judge,
 our messages and extensions: `tests/cases/NAME.lsp` held to
 `NAME.expected` (output, errors, exit status).
+
+Added on the user's word the same day: a program's own arguments.
+`islisp file ... -- argument ...` gives the words after `--` to
+`(line-argument)`, a vector of strings, and `(line-argument n)`, the
+nth or nil -- Easy-ISLisp's function.  `tests/cases/args`.
+
+### 9. [RESOLVED 2026-12-18] Source text: the manual's chapter 3
+
+Probed for chapter 3 (§6-8, §18.1, §24: lexemes, comments, the written
+form of each object, reserved names) beside Easy-ISLisp.  Two could
+give a correct program a wrong answer.
+
+- A token with an escape in it, by bars or `\`, was still tried as a
+  number, so `|123|` and `\1` read as the integer 123 and 1, not as
+  symbols (§18.1.1).  The token reader worked out whether a token had
+  an escape and the caller set the answer to 0.  Its unused twin, which
+  folded and then did not, is gone.
+- A `\` in a string before a character other than `"` and `\` was
+  dropped, so `"a\nb"` was three characters.  The text has only those
+  two escapes (§24); Easy-ISLisp keeps the backslash, and so do we now.
+- `||`, the symbol with no name, was a parse error; a `|` never closed
+  in a token that held an escape said nothing.
+- `|.|` printed as `.`, which reads as the dot of a pair, and a symbol
+  from `gensym` printed as an ordinary one of the same name.  Names of
+  points alone print in bars; a gensym prints `#:G1`.
+- `''a` printed `'A` but `` `a `` and `#'f` in the long form.  All are
+  in the long form now, as Easy-ISLisp prints them.
+
+`tests/cases/reader`.  Easy-ISLisp ends a `#|` comment at the first
+`|#` (the text lets them nest, §6.2), folds `|foo|` to capitals
+(§18.1.2 says not), and calls the backquote's form `quasi-quote`; the
+manual says so where its examples differ.

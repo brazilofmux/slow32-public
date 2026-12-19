@@ -43,6 +43,7 @@ static val new_symbol(const char *name, long len) {
     s->name = str;
     s->fn = UNBOUND; s->value = UNBOUND; s->dyn = UNBOUND;
     s->plist = NIL; s->cls = NIL;
+    s->interned = 0;
     gc_sp = sp;
     return (val)s;
 }
@@ -56,6 +57,7 @@ val intern(const char *name, long len) {
             return s;
     }
     s = new_symbol(name, len);
+    SYM(s)->interned = 1;
     symtab[h] = mk_cons(s, symtab[h] ? symtab[h] : NIL);
     return s;
 }
@@ -85,6 +87,7 @@ void symbol_init(void) {
     NIL = new_symbol("NIL", 3);
     SYM(NIL)->plist = NIL; SYM(NIL)->cls = NIL;
     symtab[hash_name("NIL", 3)] = mk_cons(NIL, NIL);
+    SYM(NIL)->interned = 1;
     SYM(NIL)->value = NIL;
     SYM(NIL)->constant = 2;
     sym_nil = NIL;

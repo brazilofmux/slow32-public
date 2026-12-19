@@ -1,0 +1,8 @@
+T T T NIL
+|123| || |.| |..| |1.5|
+T 0
+a\nb 4 "q\"\\"
+(QUOTE A) ((FUNCTION CAR))
+(#:G1 G)
+Error: <PARSE-ERROR>: "unterminated |symbol|"
+exit 1

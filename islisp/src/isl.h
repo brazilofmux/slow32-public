@@ -68,6 +68,7 @@ typedef struct {
     val cls;            /* when the symbol names a class: the class object */
     int special;        /* special-operator id, 0 if none */
     int constant;       /* defconstant'd */
+    int interned;       /* in the symbol table: a gensym's is 0, and it prints #:name */
 } symbol_t;
 typedef struct { obj h; long len; char data[1]; } string_t;
 typedef struct { obj h; double d; } flonum_t;

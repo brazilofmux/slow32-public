@@ -81,6 +81,8 @@ static int symbol_needs_bars(const char *s, long n) {
         if (strchr("+-<>/*=?_!$%[]^{}~.:&@", c)) continue;
         return 1;
     }
+    for (i = 0; i < n && s[i] == '.'; i++) {}
+    if (i == n) return 1;   /* dots alone read as the dot of a pair */
     /* a name that would read as a number needs bars too */
     {
         val dummy;
@@ -91,6 +93,7 @@ static int symbol_needs_bars(const char *s, long n) {
 
 static void print_symbol(val stream, val s, int escape) {
     string_t *name = STR(SYM(s)->name);
+    if (escape && !SYM(s)->interned) stream_puts(stream, "#:");   /* (gensym): not read back as itself */
     if (!escape || !symbol_needs_bars(name->data, name->len)) {
         stream_write(stream, name->data, name->len);
         return;
@@ -161,11 +164,6 @@ static void print_rec(val stream, val v, int escape, int depth) {
     }
     case T_CONS: {
         long n = 0;
-        if (CAR(v) == sym_quote && IS_CONS(CDR(v)) && CDR(CDR(v)) == NIL) {
-            stream_putc(stream, '\'');
-            print_rec(stream, CAR(CDR(v)), escape, depth + 1);
-            return;
-        }
         stream_putc(stream, '(');
         for (;;) {
             print_rec(stream, CAR(v), escape, depth + 1);
