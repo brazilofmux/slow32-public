@@ -184,3 +184,27 @@ there is no negative zero (`mk_float`); literals can be changed, a
 place first), on `case` with strings (it compares them as `equal`),
 and on an exit from a cleanup form to the exit's own destination,
 which it refuses and the text permits.  `tests/cases/control`.
+
+### 13. [RESOLVED 2026-12-18] Objects: the manual's chapter 7
+
+Probed for chapter 7 (§15: defclass and its options, inheritance, the
+class precedence list, defgeneric, defmethod, dispatch, both method
+combinations, call-next-method, create, initialize-object) beside
+Easy-ISLisp.  One could give a correct program a wrong answer.
+
+- A slot's `:initform` was evaluated in the global environment, not in
+  the `defclass`'s (§15.1).  A `defclass` inside a `let` or `flet`
+  had an `<unbound-variable>`, or -- where a global of the same name
+  existed -- that global's value, a wrong answer.  The initform is
+  kept as a closure over the `defclass`'s environment now.
+- `defgeneric` took an option twice, the last winning, and
+  `(:method-combination)` with no name as `nil`; each option is once,
+  with one argument (§15.2.1).
+
+Easy-ISLisp is wrong in five places the manual names: it evaluates an
+`:initform` though the initarg was given, and in the `defclass`'s
+dynamic bindings; its `:boundp` function says `t` of an unbound slot;
+an inherited slot redefined in a subclass reads another slot; its
+`:around` method's `call-next-method` returns the last `:after`
+method's value.  It also takes no `<symbol>` specializer.
+`tests/cases/initform`.

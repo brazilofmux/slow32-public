@@ -225,7 +225,7 @@ static void fill_slots(val inst, val initargs) {
         if (!found) {
             val form = find_initform(cls, CAR(names));
             if (form != UNBOUND) {
-                val v = eval(form, global_env);
+                val v = apply(form, 0, NULL);
                 VEC(INST(inst)->slots)->elt[i] = v;
             }
         }
@@ -693,6 +693,7 @@ static void define_method(val gf, val qualifier, val profile, val body, val env)
 val sf_defgeneric(val form, val env) {
     val spec, name, ll, opts, g;
     int setf, nreq = 0, rest = 0;
+    int seen_mc = 0, seen_gfc = 0;    /* each option once (§15.2.1) */
     long sp = gc_sp;
     gc_push(form); gc_push(env);
     if (list_length(form) < 3) isl_error("<PROGRAM-ERROR>", NULL);
@@ -724,11 +725,13 @@ val sf_defgeneric(val form, val env) {
         if (!IS_CONS(o)) isl_error("<PROGRAM-ERROR>", NULL);
         if (CAR(o) == intern_c(":METHOD-COMBINATION")) {
             val k = IS_CONS(CDR(o)) ? CAR(CDR(o)) : NIL;
+            if (seen_mc++ || list_length(o) != 2) isl_error("<PROGRAM-ERROR>", sym_object, CAR(o), NULL);
             if (k == NIL) GEN(g)->combination = 0;
             else if (k == intern_c("STANDARD")) GEN(g)->combination = 1;
             else isl_error("<PROGRAM-ERROR>", sym_object, k, NULL);
         } else if (CAR(o) == intern_c(":GENERIC-FUNCTION-CLASS")) {
             val k = IS_CONS(CDR(o)) ? CAR(CDR(o)) : NIL;
+            if (seen_gfc++ || list_length(o) != 2) isl_error("<PROGRAM-ERROR>", sym_object, CAR(o), NULL);
             if (k != intern_c("<STANDARD-GENERIC-FUNCTION>")) isl_error("<PROGRAM-ERROR>", sym_object, k, NULL);
         } else if (CAR(o) == intern_c(":METHOD")) {
             val rest_o = CDR(o), qual = NIL;
@@ -850,7 +853,11 @@ val sf_defclass(val form, val env) {
             o = CDR(o);
             if (key == sym_initform) {
                 if (VEC(spec)->elt[SLOT_INITFORM] != UNBOUND) isl_error("<PROGRAM-ERROR>", sym_object, key, NULL);
-                VEC(spec)->elt[SLOT_INITFORM] = arg;
+                /* kept as a function of no arguments, closed over the
+                 * defclass's environment: the form sees the variables and
+                 * functions around the defclass, and the dynamic bindings
+                 * of the create (§15.1) */
+                VEC(spec)->elt[SLOT_INITFORM] = eval(list3(sym_lambda, NIL, arg), env);
             } else if (key == sym_initarg) {
                 need_identifier(arg);
                 if (initargs != NIL) isl_error("<PROGRAM-ERROR>", sym_object, key, NULL);   /* once per slot */
