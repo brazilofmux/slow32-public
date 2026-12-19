@@ -194,6 +194,19 @@ Decisions and what is still open:
   `QUIT` when the input is not a terminal makes the eventual status 1,
   though the kernel reads on as before; on a terminal it stays 0.
   `tests/run-tests.sh` checks it.
+- Names past 31 characters (found writing chapter 3) were cut to 127
+  and then read through a 5-bit length: two names alike in their first
+  31 characters were one name, the later definition silently replacing
+  the earlier, and a name of 32 to 63 characters was marked
+  compile-only (64 and more, hidden too).  `:`, `CREATE` and the locals
+  now refuse such a name (-19).
+- A prefix, sign or `_` with no digit (`$`, `%`, `_`, `-$`) was the
+  number 0; it is now no number.
+- The text interpreter did not check the data stack.  It now says an
+  underflow (-4) between words, as gforth does.  The first run found two
+  stage01 archiver mistakes that had cancelled out: `OUT-WR` dropped a
+  cell `WRITE-FILE` never gave, and `COPY-FILE-TO-MDATA` left the file
+  size behind; and a kernel test giving `#>` one cell.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

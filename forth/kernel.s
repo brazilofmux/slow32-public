@@ -1572,6 +1572,7 @@ number_word:
     add r7, r0, r0      # i = 0
     add r10, r0, r0     # accumulator
     add r11, r0, r0     # sign flag
+    add r12, r0, r0     # digits seen: a prefix, sign or _ alone is no number
 
     # Check for leading sign
     ldbu r8, r6, 0
@@ -1641,7 +1642,7 @@ number_char_literal:
     jal r0, number_done
 
 number_loop:
-    bge r7, r5, number_done
+    bge r7, r5, number_end
     ldbu r8, r6, 0
     addi r9, r0, 97         # 'a'
     blt r8, r9, number_no_upper
@@ -1674,10 +1675,13 @@ number_have_digit:
     bge r9, r13, number_fail
     mul r10, r10, r13       # acc *= base
     add r10, r10, r9        # acc += digit
+    addi r12, r12, 1
     addi r6, r6, 1
     addi r7, r7, 1
     jal r0, number_loop
 
+number_end:
+    bne r12, r0, number_done
 number_fail:
     addi r28, r28, -4
     stw r28, r0, 0          # n = 0
@@ -1708,6 +1712,13 @@ xt_interpret:
     .word interpret_word
 interpret_word:
 interpret_loop:
+    # Between words, an underflowed data stack is said (-4), as gforth
+    # says it, before more is done with it.  (It runs into the deep end
+    # of the return stack.  An overflow needs no check: the stack is the
+    # first thing in data, and the engine stops a write below it.)
+    lui r1, %hi(dstack_top)
+    addi r1, r1, %lo(dstack_top)
+    bltu r1, r28, interpret_underflow
     # Parse next token via WORD
     lui r7, %hi(xt_word)
     addi r7, r7, %lo(xt_word)
@@ -1810,6 +1821,10 @@ interpret_execute:
     bne r2, r0, interpret_compile_only
     add r13, r0, r0          # resume = interpret_loop
     jal r0, interpret_run_xt
+
+interpret_underflow:
+    addi r1, r0, -4           # stack underflow
+    jal r0, throw_r1
 
 interpret_compile_only:
     # Interpreting a compile-only word (3.4.3.2): say which, -14 THROW
@@ -2196,10 +2211,13 @@ colon_end:
     stw r3, r4, 0           # update >IN
     beq r13, r0, colon_done
 
-    # Cap name length at 127 (IMMEDIATE occupies bit 7 of length byte)
-    addi r19, r0, 127
+    # A name is at most 31 characters: the length byte keeps its top
+    # three bits for the flags.  A longer one is refused (-19, 3.3.1.2),
+    # not cut short, which would make two names one
+    addi r19, r0, 31
     bgeu r19, r13, colon_len_ok
-    add r13, r19, r0
+    addi r1, r0, -19          # definition name too long
+    jal r0, throw_r1
 colon_len_ok:
     # Build counted string in word_buf (uppercased)
     lui r14, %hi(word_buf)
@@ -3442,10 +3460,13 @@ create_end:
     sub r13, r4, r12
     stw r3, r4, 0          # update >IN
     beq r13, r0, create_done
-    # Cap name length at 127 (IMMEDIATE occupies bit 7 of length byte)
-    addi r19, r0, 127
+    # A name is at most 31 characters: the length byte keeps its top
+    # three bits for the flags.  A longer one is refused (-19, 3.3.1.2),
+    # not cut short, which would make two names one
+    addi r19, r0, 31
     bgeu r19, r13, create_len_ok
-    add r13, r19, r0
+    addi r1, r0, -19          # definition name too long
+    jal r0, throw_r1
 create_len_ok:
     # Build counted string in word_buf (uppercased)
     lui r14, %hi(word_buf)

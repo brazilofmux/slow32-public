@@ -59,3 +59,11 @@ S" fixes-cr.tmp" DELETE-FILE . CR
 \ ACCEPT reads the next line of input, and leaves the rest of this one
 CREATE AB 40 ALLOT  AB 40 ACCEPT AB SWAP TYPE .(  and the rest) CR
 a line of input
+\ A prefix, sign or _ with no digit is no number: $ % _ -$ are undefined (-13)
+S" $" ' EVALUATE CATCH . 2DROP  S" %" ' EVALUATE CATCH . 2DROP
+S" _" ' EVALUATE CATCH . 2DROP  S" -$" ' EVALUATE CATCH . 2DROP  $-5 . 1_000 . CR
+\ The interpreter says an underflowed data stack (-4)
+S" DROP" ' EVALUATE CATCH . 2DROP CR
+\ A name past 31 characters is refused (-19), not cut short to another's
+S" : NAME-OF-THIRTY-TWO-CHARACTERS-32 ;" ' EVALUATE CATCH . 2DROP
+: NAME-OF-THIRTY-ONE-CHARACTERS31 31 ; NAME-OF-THIRTY-ONE-CHARACTERS31 . CR

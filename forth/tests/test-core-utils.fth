@@ -73,7 +73,7 @@ MYBUF C@ . CR
 10 20 30 1 ROLL . . . CR
 
 \ --- HOLDS ---
-: T-HOLDS  0 <# S" xyz" HOLDS #> TYPE CR ;
+: T-HOLDS  0 0 <# S" xyz" HOLDS #> TYPE CR ;
 T-HOLDS
 
 \ --- [DEFINED] / [UNDEFINED] ---

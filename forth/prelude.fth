@@ -841,7 +841,7 @@ VARIABLE LOCALS-GROUP-START   \ its first header
   THEN
   LOCALS-TOTAL @ LOCALS-GROUP @ + #LOCALS-MAX < 0= IF -8 THROW THEN
   CF-DEPTH @ IF -22 THROW THEN    \ inside IF, DO, BEGIN...: the frame would not always be made
-  31 MIN
+  DUP 31 > IF -19 THROW THEN      \ a name is at most 31 characters, as in the kernel
   LOCALS-GROUP @ 0= IF LOCAL-HERE @ LOCALS-GROUP-START ! THEN
   LOCAL-HERE @ >R
   LOCALS-LIST @ R@ !  DUP 160 OR R@ 4 + C!       \ immediate, compile-only

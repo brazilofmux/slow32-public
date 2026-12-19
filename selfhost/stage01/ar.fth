@@ -145,8 +145,7 @@ VARIABLE sym-midx
     SWAP 8 RSHIFT 255 AND SWAP 1+ C! ;
 
 : OUT-WR ( addr len -- ok? )
-    ar-out-fh @ WRITE-FILE IF DROP FALSE EXIT THEN
-    DROP TRUE ;
+    ar-out-fh @ WRITE-FILE 0= ;
 
 : OUT-ZEROS ( n -- ok? )
     m-tmp-size !
@@ -272,9 +271,9 @@ VARIABLE sym-midx
     THEN
     ar-tmp-fh !
     ar-tmp-fh @ FILE-SIZE IF
-        DROP ar-tmp-fh @ CLOSE-FILE DROP 0 0 FALSE EXIT
+        2DROP ar-tmp-fh @ CLOSE-FILE DROP 0 0 FALSE EXIT
     THEN
-    DROP DUP t-size !
+    DROP t-size !
     t-size @ DATA-ALLOC IF
         t-off !
     ELSE
