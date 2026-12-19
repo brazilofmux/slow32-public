@@ -93,8 +93,8 @@ nth or nil -- Easy-ISLisp's function.  `tests/cases/args`.
 ### 9. [RESOLVED 2026-12-18] Source text: the manual's chapter 3
 
 Probed for chapter 3 (§6-8, §18.1, §24: lexemes, comments, the written
-form of each object, reserved names) beside Easy-ISLisp.  Two could
-give a correct program a wrong answer.
+form of each object, reserved names) beside Easy-ISLisp.  One could
+give a correct program a wrong answer, the first.
 
 - A token with an escape in it, by bars or `\`, was still tried as a
   number, so `|123|` and `\1` read as the integer 123 and 1, not as
@@ -103,7 +103,8 @@ give a correct program a wrong answer.
   folded and then did not, is gone.
 - A `\` in a string before a character other than `"` and `\` was
   dropped, so `"a\nb"` was three characters.  The text has only those
-  two escapes (§24); Easy-ISLisp keeps the backslash, and so do we now.
+  two escapes (§24), so such a string is outside it; Easy-ISLisp keeps
+  the backslash, and so do we now.
 - `||`, the symbol with no name, was a parse error; a `|` never closed
   in a token that held an escape said nothing.
 - `|.|` printed as `.`, which reads as the dot of a pair, and a symbol
