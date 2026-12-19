@@ -5393,6 +5393,11 @@ cquote_end_parse:
     # Calculate string length and store count byte
     sub r1, r15, r16
     addi r1, r1, -1            # r1 = char count (exclude count byte itself)
+    addi r2, r0, 255
+    bge r2, r1, cquote_fits
+    addi r1, r0, -18           # more than a count byte holds: parsed string
+    jal r0, throw_r1           # overflow, HERE where it was
+cquote_fits:
     stb r16, r1, 0             # store count byte
 
     # Pad to 4-byte alignment (count byte + chars)
@@ -7292,6 +7297,20 @@ fstrtod_word:
     jal r31, fpush
     jal r0, next
 
+# The stacks are the first thing in the data region, and nothing in
+# .data may come before them in this file: a push past the data stack's
+# deep end writes into read-only memory, where the engine stops it, and
+# the return stack's deep end runs into the data stack.  (They were last
+# once, and an overflow wrote STATE, BASE, HERE and LATEST in silence.)
+.data
+    .align 2
+dstack_bottom:
+    .space 8320            # 2K cells (STACK-CELLS), and 32 for the
+dstack_top:                # interpreter's own between a program's words
+rstack_bottom:
+    .space 8320            # 2K cells (RETURN-STACK-CELLS), and 32 for
+rstack_top:                # the interpreter's own frames
+
 .data
     .align 2
 libm1_table:                   # (FLIBM1)'s functions, by number
@@ -8093,14 +8112,3 @@ cold_after_prompt:
     .word -152
 .Lcp7:
 
-
-.data
-    .align 2
-dstack_bottom:
-    .space 8192            # 2K cells — deep recursion / nested DO
-dstack_top:
-
-    .align 2
-rstack_bottom:
-    .space 8192            # 2K cells
-rstack_top:

@@ -316,6 +316,24 @@ Decisions and what is still open:
   level `BYE` ends the program as the kernel's does, where forthc read
   on, and a constant is a compile-time value at the top (`N ALLOT`) as
   a number is.  forthc/tests/lookup.fth.
+- Appendix A, the limits.  The data stack was meant to be the first
+  thing in the kernel's data, so that a push past its end writes into
+  read-only memory and the engine stops it (interpret_loop says so),
+  but the float and code-interpreter tables, and STATE, BASE, HERE and
+  LATEST after them, had come to sit below it: an overflow of up to 203
+  cells changed them in silence.  The two stacks are the first .data in
+  kernel.s again, with a note that nothing may come before them.  And a
+  program could not hold the 2,048 cells STACK-CELLS and
+  RETURN-STACK-CELLS promise: the interpreter needs a few of each
+  between words, so 2,046 pushes at the top faulted, and a recursion
+  2,048 deep changed the data stack under it.  Each stack has 32 cells
+  more for the interpreter.  `C"` of more than 255 characters stored
+  the count modulo 256, and the definition ran into its own text; it is
+  -18 now, as the interpreted `S"` is.  Status cases stack-full-fits,
+  stack-overflow-stops, rstack-full-fits, cquote-too-long and
+  cquote-longest.  Left as it is, and written down in the appendix: past
+  its end the return stack still runs into the data stack, which only a
+  check in every call would stop.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

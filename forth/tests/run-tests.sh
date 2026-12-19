@@ -91,6 +91,17 @@ status_case status-caught $'1 0 \' / CATCH .\n' 0
 status_case blocks-bye-saves $'S" status-blocks.tmp" OPEN-BLOCKS S" saved" 2 BUFFER SWAP MOVE UPDATE BYE\n' 0
 status_case blocks-were-saved $'S" status-blocks.tmp" OPEN-BLOCKS 2 BLOCK 5 S" saved" COMPARE S" status-blocks.tmp" DELETE-FILE DROP : CHECK 0= IF BYE THEN ; CHECK NOSUCH\n' 0
 status_case blocks-save-fails $'S" no-such-dir/x.tmp" OPEN-BLOCKS 1 BUFFER DROP UPDATE\n' 1
+# the data stack holds 2,048 cells for a program, and 32 more for the
+# interpreter; a push past them is stopped by the engine (the stack
+# begins the data region), before it writes anything
+status_case stack-full-fits $': P 0 ?DO I LOOP ; 2048 P\n: CHECK DEPTH 2048 <> IF 1 0 / THEN ; CHECK\n' 0
+status_case stack-overflow-stops $': P 0 ?DO I LOOP ; 2081 P\n' 139
+# and the return stack 2,048 for a program: as deep a recursion leaves
+# the data stack under it as it was
+# C" holds 255 characters: a longer one is -18, where its count wrapped
+status_case cquote-too-long ": CL C\" $(printf 'y%.0s' $(seq 300))\" ;"$'\n' 1
+status_case cquote-longest ": CL C\" $(printf 'y%.0s' $(seq 255))\" ;"$'\n' 0
+status_case rstack-full-fits $'111 : D DUP IF 1- RECURSE THEN ; 2048 D DROP\n: CHECK 111 <> IF 1 0 / THEN ; CHECK\n' 0
 
 echo ""
 echo "============================="
