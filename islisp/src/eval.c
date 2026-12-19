@@ -341,6 +341,7 @@ static val qq_list(val x, val env, int depth) {
         if (IS_CONS(item) && CAR(item) == sym_splice && depth == 1) {
             val spliced = eval(CAR(CDR(item)), env);
             long sslot = gc_push(spliced);
+            if (list_length(spliced) < 0) err_domain(spliced, "<list>");   /* ,@ must give a list (§16) */
             for (; IS_CONS(spliced); spliced = CDR(spliced)) {
                 val cell = mk_cons(CAR(spliced), NIL);
                 if (head == NIL) { head = cell; gc_roots[hslot] = head; } else CDR(tail) = cell;
@@ -374,14 +375,19 @@ static val qq_list(val x, val env, int depth) {
 static val qq_expand(val x, val env, int depth) {
     if (!IS_CONS(x)) {
         if (IS_VEC(x)) {
-            /* `#(a ,b): the elements are expanded like a list's */
+            /* `#(a ,b ,@c): the elements are expanded as a list's are,
+             * splices included, and the list made a vector */
             long n = VEC(x)->n, i;
-            val v;
+            val l = NIL, v;
             long sp = gc_sp;
+            long lslot;
             gc_push(x);
-            v = mk_vector(n, NIL);
-            gc_push(v);
-            for (i = 0; i < n; i++) VEC(v)->elt[i] = qq_expand(VEC(x)->elt[i], env, depth);
+            lslot = gc_push(NIL);
+            for (i = n - 1; i >= 0; i--) { l = mk_cons(VEC(x)->elt[i], l); gc_roots[lslot] = l; }
+            l = qq_list(l, env, depth);
+            gc_roots[lslot] = l;
+            v = mk_vector(list_length(l), NIL);
+            for (i = 0; IS_CONS(l); l = CDR(l), i++) VEC(v)->elt[i] = CAR(l);
             gc_sp = sp;
             return v;
         }
@@ -1254,6 +1260,7 @@ static val defining_form(val form, val env, int id) {
         check_argcount(form, 2, -1);
         name = ARG1(form);
         check_toplevel_name(name, 0);
+        if (SYM(name)->special) isl_error("<PROGRAM-ERROR>", sym_object, name, NULL);   /* as defun */
         fn = make_lambda(ARG2(form), REST3(form), env, name);   /* inside a let, it sees the let's variables, as in Easy-ISLisp */
         gc_push(fn);
         m = (macro_t *)heap_alloc(T_MACRO, sizeof(macro_t));

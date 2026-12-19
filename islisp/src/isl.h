@@ -202,6 +202,7 @@ typedef struct {
 val   read_from_string(const char *s, long len, long *consumed, int *got);
 val   read_from_stream(val stream, int *got);
 int   parse_number_text(const char *s, long len, val *out);   /* 1 if the lexeme is a number */
+int   parse_number_lexeme(const char *s, long n, val *out);   /* and #B #O #X (§7) */
 
 /* printer.c */
 void  print_to_stream(val stream, val v, int escape);

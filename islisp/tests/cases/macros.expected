@@ -1,0 +1,9 @@
+#(1 2 3 4)
+#()
+<class domain-error>
+<class domain-error>
+<class program-error>
+STILL-IF
+(31 -5 15)
+<class domain-error>
+exit 0

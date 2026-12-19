@@ -709,25 +709,31 @@ static val bi_lcm(int argc, val *argv) {
     return p;
 }
 
-static val bi_parse_number(int argc, val *argv) {
-    val v;
-    const char *s;
-    long n;
-    (void)argc;
-    if (!IS_STR(argv[0])) err_domain(argv[0], "<string>");
-    s = STR(argv[0])->data; n = STR(argv[0])->len;
-    /* #B #O #X radix forms are lexemes too */
+/* A string that is a number's lexeme (§7), the radix forms #B #O #X
+ * among them: what parse-number reads and convert takes (§17).  1 and
+ * the number in *out, or 0. */
+int parse_number_lexeme(const char *s, long n, val *out) {
     if (n > 2 && s[0] == '#') {
         int radix = (s[1] == 'b' || s[1] == 'B') ? 2 : (s[1] == 'o' || s[1] == 'O') ? 8 : (s[1] == 'x' || s[1] == 'X') ? 16 : 0;
         int ok, neg = 0;
         long i = 2;
-        if (radix) {
-            if (i < n && (s[i] == '+' || s[i] == '-')) { neg = s[i] == '-'; i++; }
-            v = parse_integer_text(s + i, n - i, radix, &ok);
-            if (ok && i < n) return neg ? int_neg(v) : v;
-        }
+        val v;
+        if (!radix) return 0;
+        if (i < n && (s[i] == '+' || s[i] == '-')) { neg = s[i] == '-'; i++; }
+        if (i >= n) return 0;
+        v = parse_integer_text(s + i, n - i, radix, &ok);
+        if (!ok) return 0;
+        *out = neg ? int_neg(v) : v;
+        return 1;
     }
-    if (!parse_number_text(s, n, &v)) err_parse(argv[0], "<NUMBER>");
+    return parse_number_text(s, n, out);
+}
+
+static val bi_parse_number(int argc, val *argv) {
+    val v;
+    (void)argc;
+    if (!IS_STR(argv[0])) err_domain(argv[0], "<string>");
+    if (!parse_number_lexeme(STR(argv[0])->data, STR(argv[0])->len, &v)) err_parse(argv[0], "<NUMBER>");
     return v;
 }
 

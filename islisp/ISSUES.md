@@ -208,3 +208,27 @@ an inherited slot redefined in a subclass reads another slot; its
 `:around` method's `call-next-method` returns the last `:after`
 method's value.  It also takes no `<symbol>` specializer.
 `tests/cases/initform`.
+
+### 14. [RESOLVED 2026-12-18] Macros and coercions: the manual's chapter 8
+
+Probed for chapter 8 (§16-17: defmacro, the backquote, the, assure,
+every cell of convert's table) beside Easy-ISLisp, and §16-17's worked
+examples run: each gives the text's answer.  One defect could give a
+correct program a wrong answer, the first.
+
+- `,@` inside a backquoted vector was left as written:
+  `` `#(1 ,@x) `` gave `#(1 (UNQUOTE-SPLICING X))`.  A vector's elements
+  are expanded as a list's are now, splices included.
+- `,@` of something not a proper list was taken: `,@2` vanished and
+  `,@'(2 . 3)` lost the 3.  §16 asks for a list; it is a
+  `<domain-error>` now.
+- `(defmacro if ...)` replaced the special operator for the rest of
+  the program; `defun` already refused that.  `defmacro` does too.
+- `convert` from a string to a number did not take the radix forms
+  `#x1F`, `#b101`, `#o17`, which `parse-number` takes and §17 makes
+  the same.  Both use one reader of a number's lexeme now
+  (`parse_number_lexeme`).
+
+`tests/cases/macros`.  `islisp` expands a macro form each time it is
+evaluated, not once while the program is prepared as the text has it;
+the manual says what that allows.

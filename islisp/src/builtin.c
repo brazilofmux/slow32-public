@@ -559,7 +559,7 @@ val sf_convert(val o, val clsname, val env) {
         if (strcmp(c, "<STRING>") == 0) return o;
         if (strcmp(c, "<INTEGER>") == 0 || strcmp(c, "<FLOAT>") == 0) {
             val v;
-            if (!parse_number_text(STR(o)->data, STR(o)->len, &v)) err_domain(o, c);
+            if (!parse_number_lexeme(STR(o)->data, STR(o)->len, &v)) err_domain(o, c);
             if (strcmp(c, "<INTEGER>") == 0 && !IS_INT(v)) err_domain(o, c);
             if (strcmp(c, "<FLOAT>") == 0 && !IS_FLT(v)) err_domain(o, c);
             return v;
