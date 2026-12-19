@@ -246,6 +246,14 @@ Decisions and what is still open:
   word at all.  The name is now kept (`(THROW-NAME)`) and `.THROW`
   writes it; -1, -2, -13 and -14 have their meanings in `THROW-TEXT`,
   and a bare -2 THROW no longer repeats an earlier `ABORT"`'s text.
+- Chapter 11: an uncaught error reset the search order and the
+  compilation word list to FORTH alone, which `QUIT` does not do and
+  gforth does not; as the kernel reads on after an error, the lines
+  after it found other words, or none (with one name in two lists, the
+  other one in silence).  They now stay as they were.  `ORDER` writes
+  FORTH, ASSEMBLER and EDITOR by name.  The lookup cache was held to
+  every change of order and of word list (a name defined ahead of the
+  one cached, a list added after a lookup): it follows them all.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

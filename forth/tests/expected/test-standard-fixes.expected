@@ -41,3 +41,5 @@ a line of input and the rest
 NOSUCH-AGAIN ?
 Error -13: undefined word
 deferred word not set
+NOSUCH-HERE ?
+-1 -1

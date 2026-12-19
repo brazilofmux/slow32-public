@@ -4562,7 +4562,9 @@ abort_word:
 
 # abort_reset: what an uncaught THROW comes to, its code in r1 (kept in
 # THROW-CODE for QUIT-HOOK): the stacks emptied, interpretation state,
-# the user input device the input source, and the default search order
+# and the user input device the input source.  The search order and the
+# compilation word list stay as they were, as QUIT leaves them (6.1.2050)
+# and gforth does: the lines after an error find what they did before
 abort_reset:
     lui r2, %hi(var_throw_code)
     addi r2, r2, %lo(var_throw_code)
@@ -4580,19 +4582,6 @@ abort_reset:
     lui r1, %hi(var_cf_sp)
     addi r1, r1, %lo(var_cf_sp)
     stw r1, r0, 0              # control-flow validation depth = 0
-    # Reset search order to defaults
-    lui r1, %hi(var_latest)
-    addi r1, r1, %lo(var_latest)
-    lui r2, %hi(var_compilation_wid)
-    addi r2, r2, %lo(var_compilation_wid)
-    stw r2, r1, 0              # var_compilation_wid = &var_latest
-    lui r2, %hi(search_order)
-    addi r2, r2, %lo(search_order)
-    stw r2, r1, 0              # search_order[0] = &var_latest
-    lui r2, %hi(search_order_count)
-    addi r2, r2, %lo(search_order_count)
-    addi r3, r0, 1
-    stw r2, r3, 0              # search_order_count = 1
     jal r0, quit_source
 
 # quit_source: the user input device becomes the input source again, and

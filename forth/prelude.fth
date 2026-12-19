@@ -391,8 +391,6 @@ DEFER (ENVIRONMENT?)  ( c-addr u -- false | i*x true )   \ the word sets after t
 : PREVIOUS     ( -- )  GET-ORDER SWAP DROP 1- SET-ORDER ;
 : FORTH        ( -- )  GET-ORDER NIP FORTH-WORDLIST SWAP SET-ORDER ;
 : ONLY         ( -- )  -1 SET-ORDER ;
-: ORDER        ( -- )  ." Search:" GET-ORDER 0 ?DO SPACE . LOOP
-                       ."  Comp:" SPACE GET-CURRENT . CR ;
 
 \ --- Missing Core / Utility Words ---
 
@@ -1261,6 +1259,15 @@ WORDLIST CONSTANT (EDITOR-WID)
 : (FIRST-WID!)  ( wid -- )  >R GET-ORDER DUP 0= IF 1+ ELSE NIP THEN R> SWAP SET-ORDER ;
 : ASSEMBLER  ( -- )  (ASSEMBLER-WID) (FIRST-WID!) ;
 : EDITOR  ( -- )  (EDITOR-WID) (FIRST-WID!) ;
+
+\ ORDER: the search order, first searched first, then where definitions
+\ go; the system's word lists by name, a program's own by its wid
+: (.WID)  ( wid -- )
+  CASE FORTH-WORDLIST OF ." FORTH" ENDOF  (ASSEMBLER-WID) OF ." ASSEMBLER" ENDOF
+       (EDITOR-WID) OF ." EDITOR" ENDOF  DUP 0 U.R ENDCASE ;
+: ORDER  ( -- )
+  ." Search:" GET-ORDER 0 ?DO SPACE (.WID) LOOP
+  ."   Definitions: " GET-CURRENT (.WID) CR ;
 DEFER (ASM,)  ' , IS (ASM,)
 DEFER (ASM-HERE)  ' HERE IS (ASM-HERE)
 GET-CURRENT  (ASSEMBLER-WID) SET-CURRENT  ALSO ASSEMBLER
