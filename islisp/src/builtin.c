@@ -359,17 +359,20 @@ static val bi_import(int argc, val *argv) {
     (void)argc;
     if (!IS_STR(argv[0])) err_domain(argv[0], "<string>");
     snprintf(path, sizeof path, "%s/%s.lsp", isl_libdir, STR(argv[0])->data);
-    return load_file(path, 0);
+    load_file(path, 0);
+    return T;   /* as Easy-ISLisp's, whose extension it is */
 }
 static val bi_load(int argc, val *argv) {
     (void)argc;
     if (!IS_STR(argv[0])) err_domain(argv[0], "<string>");
-    return load_file(STR(argv[0])->data, 0);
+    load_file(STR(argv[0])->data, 0);
+    return T;   /* as Easy-ISLisp's */
 }
 static val bi_gc(int argc, val *argv) { (void)argc; (void)argv; gc_collect(); return NIL; }
 /* eval is not ISLISP; the verification suite uses it, as the oracle provides it. */
 static val bi_eval(int argc, val *argv) { (void)argc; return eval(argv[0], global_env); }
 static val bi_exit(int argc, val *argv) {
+    if (argc > 0 && !IS_FIX(argv[0])) err_domain(argv[0], "<integer>");   /* (exit 'a) was 0 */
     stream_flush(cur_stdout); stream_flush(cur_stderr);
     exit(argc > 0 && IS_FIX(argv[0]) ? (int)FIXVAL(argv[0]) : 0);
     return NIL;

@@ -337,6 +337,8 @@ val   mk_bool(int b);
 
 /* misc */
 val   load_file(const char *path, int echo);
+extern const char *load_where_file;   /* the file and line of the form being read, for a parse error */
+extern long load_where_line;
 void  fatal(const char *msg);
 extern int isl_argc;
 extern char **isl_argv;

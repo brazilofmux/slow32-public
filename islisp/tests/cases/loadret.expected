@@ -1,0 +1,5 @@
+T
+here
+T
+Error: <DOMAIN-ERROR>: A is not of class <class integer>
+exit 1

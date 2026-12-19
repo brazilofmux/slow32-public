@@ -1,0 +1,3 @@
+loaded
+Error: <STREAM-ERROR>: cannot open "missing.lsp"
+exit 1

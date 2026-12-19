@@ -67,6 +67,19 @@ static void report_condition(val c, val stream) {
     } else if (instancep(c, class_by_name("<PARSE-ERROR>"))) {
         stream_puts(stream, ": ");
         print_to_stream(stream, instance_slot(c, sym_string), 1);
+        if (load_where_file) {   /* where the form that could not be read starts */
+            char at[64];
+            stream_puts(stream, " in ");
+            stream_puts(stream, load_where_file);
+            snprintf(at, sizeof(at), ", line %ld", load_where_line);
+            stream_puts(stream, at);
+        }
+    } else if (instancep(c, class_by_name("<STREAM-ERROR>"))) {
+        val st = instance_slot(c, sym_stream);   /* a file's name, when it would not open */
+        if (IS_STR(st)) {
+            stream_puts(stream, ": cannot open ");
+            print_to_stream(stream, st, 1);
+        }
     }
     stream_putc(stream, '\n');
 }

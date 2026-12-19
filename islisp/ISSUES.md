@@ -63,3 +63,24 @@ and each cycle took fresh heap for the set.  The set now keeps its
 storage and is cleared in place; ten million conses run.
 `tests/lists.lsp` is the case, and `regression/run-kit-islisp.sh` runs
 it, with fib and objects, on every engine against committed output.
+
+### 8. [RESOLVED 2026-12-18] Running islisp: the manual's chapter 2
+
+Probed for chapter 2 (files, the loop on standard input, errors, the
+exit status, `load`, `import`, `exit`) beside Easy-ISLisp.  None of
+these could give a correct program a wrong answer.
+
+- A file that would not open -- named to `islisp`, `load` or `import`
+  -- was reported as `Error: <STREAM-ERROR>` and no more.  It says
+  `cannot open "name"` now.
+- A form that could not be read said what was wrong but not where.  The
+  report names the file and the line on which the form begins (`in
+  prog.lsp, line 5`), blanks and both kinds of comment passed over; a
+  parse error in what a program reads from a stream gives no place.
+- `load` and `import` returned the last value of the file; Easy-ISLisp's
+  return `t`, and so do ours.
+- `(exit 'a)` ended with the status 0; it is a `<domain-error>`.
+
+`tests/run-tests.sh` has a section for cases the oracle cannot judge,
+our messages and extensions: `tests/cases/NAME.lsp` held to
+`NAME.expected` (output, errors, exit status).

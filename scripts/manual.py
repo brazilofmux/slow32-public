@@ -445,10 +445,12 @@ def xbase_form(d, fn, answers, kv):
     return None
 
 
-def islisp_oracle(text, line, body, inp, out):
+def islisp_oracle(text, line, body, inp, out, failing=False):
     """The example under Easy-ISLisp: the same standard output, or why
-    not.  Its directory is under the tree, which podman's VM shares
-    (it does not share /tmp)."""
+    not.  An example that ends in an error (failing) need only have its
+    output first, as Easy-ISLisp writes its report of the error on the
+    standard output.  Its directory is under the tree, which podman's
+    VM shares (it does not share /tmp)."""
     base = os.path.join(ROOT, 'out', 'manuals', '.oracle')
     os.makedirs(base, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=base) as d:
@@ -459,7 +461,8 @@ def islisp_oracle(text, line, body, inp, out):
                            capture_output=True, text=True, timeout=120)
         if r.returncode == 2 and 'oracle.sh:' in r.stderr:
             return 'no oracle: ' + r.stderr.strip()[:200]
-        if program_output(r.stdout) != program_output(out):
+        got, want = program_output(r.stdout), program_output(out)
+        if (got[:len(want)] if failing else got) != want:
             return 'Easy-ISLisp writes otherwise (mark it .unlike, and say why):\n' + \
                 ''.join(f'  oracle | {l}\n' for l in r.stdout.split('\n'))
     return None
@@ -515,7 +518,7 @@ def check(name, engines, only=(), oracle=False):
                             a = dict(attrs, args=('-l ' + ISLISP_LIB + ' ex.lsp ' + attrs.get('args', '')).strip())
                             why = judge(os.path.join(d, 'ex.s32x'), a, inp, out, engines, lang)
                             if not why and oracle and 'unlike' not in cls:
-                                why = islisp_oracle(text, line, body, inp, out)
+                                why = islisp_oracle(text, line, body, inp, out, attrs.get('status', '0') != '0')
                         else:
                             why = judge(os.path.join(d, 'ex.s32x'), attrs, inp, out, engines, lang)
                             if not why and lang == 'basic':

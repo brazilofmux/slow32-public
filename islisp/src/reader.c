@@ -482,6 +482,7 @@ val read_from_string(const char *s, long len, long *consumed, int *got) {
 
 val read_from_stream(val stream, int *got) {
     rd_t r;
+    load_where_file = NULL;   /* not a file being loaded: no line to give */
     r.src = 0; r.len = 0; r.pos = 0; r.stream = stream; r.hash_pending = 0;
     return read_form(&r, got);
 }

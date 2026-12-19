@@ -16,9 +16,35 @@ int isl_argc;
 char **isl_argv;
 const char *isl_libdir = "lib";
 
+const char *load_where_file;
+long load_where_line;
+
+/* The line a form starts on: the line at pos, then the blanks and
+ * comments before the form */
+static long form_line(const char *src, long pos, long len, long line) {
+    while (pos < len) {
+        if (src[pos] == ';') { while (pos < len && src[pos] != '\n') pos++; continue; }
+        if (src[pos] == '#' && pos + 1 < len && src[pos + 1] == '|') {   /* #| ... |#, nested (§6.2) */
+            int depth = 1;
+            pos += 2;
+            while (pos < len && depth) {
+                if (src[pos] == '|' && pos + 1 < len && src[pos + 1] == '#') { depth--; pos += 2; continue; }
+                if (src[pos] == '#' && pos + 1 < len && src[pos + 1] == '|') { depth++; pos += 2; continue; }
+                if (src[pos] == '\n') line++;
+                pos++;
+            }
+            continue;
+        }
+        if (src[pos] != ' ' && src[pos] != '\t' && src[pos] != '\r' && src[pos] != '\n' && src[pos] != '\f') break;
+        if (src[pos] == '\n') line++;
+        pos++;
+    }
+    return line;
+}
+
 val load_file(const char *path, int echo) {
     FILE *fp = fopen(path, "rb");
-    long len, pos = 0;
+    long len, pos = 0, line = 1;
     char *src;
     val r = NIL;
     if (!fp) {
@@ -35,8 +61,12 @@ val load_file(const char *path, int echo) {
     while (pos < len) {
         long used;
         int got;
-        val form = read_from_string(src + pos, len - pos, &used, &got);
-        pos += used;
+        val form;
+        load_where_file = path;
+        load_where_line = form_line(src, pos, len, line);
+        form = read_from_string(src + pos, len - pos, &used, &got);
+        load_where_file = NULL;
+        for (; used > 0; used--) if (src[pos++] == '\n') line++;
         if (!got) break;
         if (getenv("ISLISP_TRACE_TOP")) {   /* which toplevel form is running: for finding a stop */
             val str = print_to_string(form, 1);
