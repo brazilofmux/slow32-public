@@ -254,6 +254,14 @@ Decisions and what is still open:
   FORTH, ASSEMBLER and EDITOR by name.  The lookup cache was held to
   every change of order and of word list (a name defined ahead of the
   one cached, a list added after a lookup): it follows them all.
+- Chapter 12: a relative name given to `INCLUDED` or `REQUIRED` in a
+  file being included was taken from the directory the program started
+  in, so a library could include its own parts only when run from its
+  own directory.  It is now looked for beside the including file
+  first, then as before, as gforth looks.  The file words otherwise
+  matched gforth throughout: long lines in pieces, CR LF, a last line
+  with no end, positions past the end, resizing, closed and invalid
+  fileids.  run-tests.sh now runs each test from tests/.
 - `CODE` and `;CODE` (added the same day, at the user's word): SLOW-32
   runs instructions only from its code region, which nothing may write
   (docs/SPEC.md 6.3), so the kernel cannot run machine code it has just

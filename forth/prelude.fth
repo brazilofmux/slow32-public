@@ -514,14 +514,29 @@ VARIABLE INC-SEEN-END  INC-SEEN INC-SEEN-END !
 : INC-SAW  ( c-addr u -- )
   255 MIN DUP 1+ INC-SEEN-END @ + INC-SEEN 8192 + U> IF 2DROP EXIT THEN
   INC-SEEN-END @ PLACE  INC-SEEN-END @ C@ 1+ INC-SEEN-END +! ;
+\ A relative name given while a file is being included is looked for
+\ beside that file first, then as it is (from the current directory),
+\ as gforth looks: a library includes its own files from anywhere
+: (INC-DIR)  ( -- c-addr u )   \ the including file's directory, with its /
+  INC-NAME COUNT BEGIN DUP WHILE 2DUP + 1- C@ 47 = IF EXIT THEN 1- REPEAT ;
+CREATE (INC-PATH) 256 ALLOT
+: (INC-RESOLVE)  ( c-addr u -- c-addr' u' )
+  INC-DEPTH @ 0= IF EXIT THEN  DUP 0= IF EXIT THEN  OVER C@ 47 = IF EXIT THEN
+  (INC-DIR) DUP 0= IF 2DROP EXIT THEN                ( c u dc du )
+  2 PICK OVER + 255 > IF 2DROP EXIT THEN
+  TUCK (INC-PATH) SWAP MOVE                          ( c u du )
+  >R 2DUP (INC-PATH) R@ + SWAP MOVE                  ( c u ) ( R: du )
+  DUP R> + (INC-PATH) SWAP                           ( c u path pu )
+  2DUP FILE-STATUS NIP IF 2DROP ELSE 2SWAP 2DROP THEN ;
 : INCLUDED  ( i*x c-addr u -- j*x )
+  (INC-RESOLVE)
   2DUP INC-SEEN? 0= IF 2DUP INC-SAW THEN
   2DUP R/O OPEN-FILE ?DUP IF NIP NIP THROW THEN
   -ROT INC-NEXT-NAME 2!  INCLUDE-FILE ;
 : INCLUDE  ( i*x "name" -- j*x )  PARSE-NAME INCLUDED ;
 
 : REQUIRED  ( i*x c-addr u -- i*x )
-  2DUP INC-SEEN? IF 2DROP EXIT THEN  INCLUDED ;
+  (INC-RESOLVE) 2DUP INC-SEEN? IF 2DROP EXIT THEN  INCLUDED ;
 : REQUIRE  ( i*x "name" -- i*x )  PARSE-NAME REQUIRED ;
 
 \ --- Compile-time ---
