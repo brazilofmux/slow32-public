@@ -998,19 +998,22 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         gc_push(tag);
         newenv = mk_env(env);
         gc_push(newenv);
-        for (b = body; IS_CONS(b); b = CDR(b))
-            if (IS_SYM(CAR(b)) || IS_FIX(CAR(b))) {
+        for (b = body; IS_CONS(b); b = CDR(b)) {
+            /* a tag is an identifier (§14.7.1); a literal is passed over, as
+             * Easy-ISLisp's suite has it, though the text permits none */
+            if (IS_SYM(CAR(b))) {
                 val c;
                 for (c = CDR(b); IS_CONS(c); c = CDR(c))    /* a tag at most once (§14.7.1) */
                     if (CAR(c) == CAR(b)) isl_error("<PROGRAM-ERROR>", sym_object, CAR(b), NULL);
                 env_bind_tag(newenv, CAR(b), tag);
             }
+        }
         nlx_push(&f, NLX_TAGBODY, tag);
         b = body;
         for (;;) {
             if (setjmp(f.jb) == 0) {
                 for (; IS_CONS(b); b = CDR(b)) {
-                    if (IS_SYM(CAR(b)) || IS_FIX(CAR(b))) continue;
+                    if (!IS_CONS(CAR(b))) continue;
                     eval(CAR(b), newenv);
                 }
                 break;
@@ -1034,6 +1037,7 @@ static val eval_special(int id, val form, val env, int *tail, val *tform, val *t
         val b;
         nlx_t *f;
         check_argcount(form, 1, 1);
+        if (!IS_SYM(tag)) isl_error("<PROGRAM-ERROR>", sym_object, tag, NULL);
         b = env_tag_binding(env, tag);
         if (!b) err_control();
         f = find_frame_by_tag(NLX_TAGBODY, CDR(b));

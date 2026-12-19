@@ -1,0 +1,7 @@
+<class program-error>
+NIL
+3
+(#(0 NEW 0) 1 NEW)
+<class control-error>
+2
+exit 0

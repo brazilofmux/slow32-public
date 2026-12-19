@@ -163,3 +163,24 @@ Easy-ISLisp's own suite defines inside its `$test` forms throughout
 The manual says a program meant for another ISLISP should keep them at
 toplevel.  Defining a function, variable or constant again is allowed,
 as in Easy-ISLisp, whose suite redefines a constant.  `tests/cases/forms`.
+
+### 12. [RESOLVED 2026-12-18] Predicates, variables and control: the manual's chapter 6
+
+Probed for chapter 6 (§13-14) beside Easy-ISLisp, and every worked
+example of the two sections run (117 of them; three are fragments in
+the text): each gives the text's answer.  None of what follows could
+give a correct program a wrong answer.
+
+- `tagbody` took an integer as a tag, and `go` went to it; a tag is an
+  identifier (§14.7.1).  A number is passed over now, as a literal is,
+  and `go` to anything but a symbol is a `<program-error>`.  Refusing
+  literals in the body altogether, as the text would, fails two checks
+  of Easy-ISLisp's suite, which expects `(tagbody 1)` to be `nil`.
+
+Choices the chapter records: `eq` is `eql` on numbers and characters;
+there is no negative zero (`mk_float`); literals can be changed, a
+`defconstant`'s value cannot.  Easy-ISLisp differs on `setf`'s order
+(it evaluates the value before the place's subforms; §14.2 says the
+place first), on `case` with strings (it compares them as `equal`),
+and on an exit from a cleanup form to the exit's own destination,
+which it refuses and the text permits.  `tests/cases/control`.
