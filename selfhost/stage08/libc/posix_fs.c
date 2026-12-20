@@ -13,6 +13,7 @@ int strlen(const char *s);
 void *memcpy(void *d, const void *s, unsigned int n);
 void *malloc(unsigned int n);
 void free(void *p);
+extern int errno;
 
 #define MMIO_DATA           (__s32_mmio_data())
 #define MMIO_DATA_CAPACITY  (48 * 1024)
@@ -96,7 +97,13 @@ char *getcwd(char *buf, unsigned int size) {
 }
 
 int fsync(int fd) { (void)fd; return 0; }               /* the host writes through */
-int utimes(const char *path, const void *times) { (void)path; (void)times; return 0; }
+/* No service sets a file's times: say so, as runtime/posix_extra.c does,
+ * rather than claim to have set them (selfhost ISSUES-143) */
+int utimes(const char *path, const void *times) {
+    (void)path; (void)times;
+    errno = 38;                                         /* ENOSYS */
+    return -1;
+}
 
 struct pm_dir { int dd_fd; int dd_loc; };
 struct pm_dirent { long d_ino; long d_off; unsigned short d_reclen; unsigned char d_type; char d_name[256]; };

@@ -5125,3 +5125,32 @@ context 7.13.1.1p4 allows, with both compilers.
 
 regression/libc-tests/signal_longjmp.c (HOSTLEG) holds both libraries
 and the host to both cases.
+
+### 143. [RESOLVED 2026-12-20] Declared and missing: the kit's headers and utimes
+
+Found writing the C manual's chapter 17, on what the kit has past C.
+A program taking the address of every function the kit's headers
+declare (605 of them) linked, but for twelve; the same program over
+runtime/include, with clang, linked whole.  The file and directory
+calls held: open's flags, read, write, lseek, ftruncate, stat, access,
+rename, opendir and readdir, chdir and getcwd, unlink and rmdir, and the
+errno of each failure, as the host has them, in both libraries.
+
+- <signal.h> declared sigaction, kill and the signal sets, <sys/mman.h>
+  mmap, munmap and mprotect, <sys/resource.h> getrlimit and setrlimit,
+  and <sys/time.h> setitimer and getitimer, for the DBT that the cross
+  compilers build.  The kit's library has none of them, so a SLOW-32
+  program that used one compiled, and then failed to link.  They are
+  declared now only where __SLOW32__ is not, as realpath already was,
+  their constants and types with them: a program may test SA_SIGINFO
+  or MAP_ANONYMOUS and learn the truth.
+- The kit's utimes returned 0 and set nothing; there is no machine
+  service for a file's times.  It fails with ENOSYS now, as runtime/'s
+  does.
+
+Left as they are, and written down in the chapter: the machine creates
+a file with mode 0644 less the umask, whatever open's mode argument
+says (docs/SPEC.md, OPEN); read, write and lseek take and return int
+in both libraries.
+
+regression/libc-tests has posix_files (HOSTLEG) and posix_utimes.

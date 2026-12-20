@@ -8,6 +8,10 @@
 
 #include <stddef.h>
 
+/* The cross compilers' libraries only (libc_x64, libc_a64), for the
+ * DBT they build: SLOW-32's has none, and a program for it that asked
+ * would compile and then fail to link (selfhost ISSUES-143). */
+#ifndef __SLOW32__
 /* Linux protection bits — match the kernel ABI. */
 #define PROT_NONE  0x0
 #define PROT_READ  0x1
@@ -26,5 +30,6 @@
 void *mmap(void *addr, size_t length, int prot, int flags, int fd, long offset);
 int   munmap(void *addr, size_t length);
 int   mprotect(void *addr, size_t len, int prot);
+#endif
 
 #endif

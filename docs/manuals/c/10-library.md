@@ -155,7 +155,7 @@ as a type without the header that declares it is an error.
 The headers also declare some names that C leaves to the program,
 from POSIX and the systems it grew out of.  They include `getline`,
 `fileno`, `fdopen` and `ssize_t` in `<stdio.h>`, `setenv`, `putenv`
-and `mkstemp` in `<stdlib.h>`, `sigaction` and `kill` in
+and `mkstemp` in `<stdlib.h>`, `SIGPIPE` and `SIGALRM` in
 `<signal.h>`, `M_PI` in `<math.h>`, and `PATH_MAX` in `<limits.h>`.
 A program that includes one of those headers should not declare
 those names for its own purposes; stage08 cc and clang both refuse

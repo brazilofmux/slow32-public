@@ -11,6 +11,10 @@
 #define _SYS_RESOURCE_H
 #include <sys/time.h>
 
+/* The cross compilers' libraries only (libc_x64, libc_a64), for the
+ * DBT they build: SLOW-32's has none, and a program for it that asked
+ * would compile and then fail to link (selfhost ISSUES-143). */
+#ifndef __SLOW32__
 /* Resource codes — match the Linux ABI. */
 #define RLIMIT_CPU     0
 #define RLIMIT_FSIZE   1
@@ -36,6 +40,7 @@ struct rlimit {
 
 int getrlimit(int resource, struct rlimit *rlim);
 int setrlimit(int resource, struct rlimit *rlim);
+#endif
 
 #define RUSAGE_SELF 0
 struct rusage {
