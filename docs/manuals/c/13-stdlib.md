@@ -210,7 +210,8 @@ of the old and new sizes, and the new pointer is returned.
 power of two.  `free(p)` releases an object; `free(NULL)` does nothing.
 
 A block from `malloc`, `calloc` and `realloc` is aligned to 8 bytes,
-enough for any type (`_Alignof(max_align_t)`).
+more than any type needs: `_Alignof(max_align_t)` is 4.  A type made
+stronger with `_Alignas` needs `aligned_alloc`.
 
 When there is not enough memory, each returns a null pointer and
 leaves `errno` alone, and `realloc` leaves the old object as it was.

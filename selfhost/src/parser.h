@@ -3116,6 +3116,8 @@ static int parse_type(void) {
             /* Struct definition: struct Name { ... } */
             int max_align;
             int bfbit;      /* the bit-field cursor; see bf_alloc */
+            int sv_alignas; /* the declaration's, which a member's would replace */
+            sv_alignas = ps_type_alignas;
             next();
             if (!ps_tag_defines_here(si)) {
                 si = add_struct(nm);
@@ -3438,6 +3440,9 @@ static int parse_type(void) {
                 }
             }
             expect(TK_RBRACE);
+            /* A member's _Alignas is its own, not the declaration's
+             * (selfhost ISSUES-144) */
+            ps_type_alignas = sv_alignas;
             /* The byte cursor `off` is past any trailing bit-fields
              * (bf_alloc keeps it there), so sizeof is correct. */
             /* Round total size up to the struct's alignment so that arrays
@@ -3475,6 +3480,8 @@ static int parse_type(void) {
         if (lex_tok == TK_LBRACE) {
             /* Union definition: union Name { ... } */
             int max_align;
+            int sv_alignas;
+            sv_alignas = ps_type_alignas;
             next();
             if (!ps_tag_defines_here(si)) {
                 si = add_struct(nm);
@@ -3757,6 +3764,7 @@ static int parse_type(void) {
                 expect(TK_SEMI);
             }
             expect(TK_RBRACE);
+            ps_type_alignas = sv_alignas;      /* as for a structure */
             /* Round total size up to the union's alignment so that arrays
              * of union keep each element naturally aligned. */
             st_align[si] = max_align;
@@ -4131,17 +4139,24 @@ static int ps_param_rowptr(Node *p, int pty) {
 }
 
 /* Add a local array. Returns offset of start of array. */
-/* A local's _Alignas: the alignment its slot needs beyond the frame's
- * word, or 0.  A stronger one than 4 has the function's prologue
- * realign sp (hir_codegen.h; the function is not inlined) and the slot
- * placed at a multiple of it from the frame's top (ps_align_stack). */
+/* A local's alignment beyond the frame's word, or 0: its _Alignas, or
+ * its type's own -- a structure with an _Alignas member is aligned so
+ * wherever it is (6.7.5p1; selfhost ISSUES-144: only the declaration's
+ * was seen).  A stronger one than 4 has the function's prologue realign
+ * sp (hir_codegen.h; the function is not inlined) and the slot placed
+ * at a multiple of it from the frame's top (ps_align_stack). */
+#ifdef S12CC_X64_HOST
+#define PS_FRAME_ALIGN 16   /* x64 and a64 keep sp to 16, and their 8-byte types need it */
+#else
+#define PS_FRAME_ALIGN 4
+#endif
 static int ps_local_alignas(int elem_ty) {
     int a;
-    if (ps_type_alignas == 0) return 0;
     a = ps_alignas_for(elem_ty);
     if (a <= 4) return 0;
+    if (ps_type_alignas == 0 && a <= PS_FRAME_ALIGN) return 0;
     if (a > 2048) p_error("_Alignas on a local is limited to 2048");
-    if (ps_is_varargs) p_error("_Alignas stronger than 4 on a local of a variadic function is not supported");
+    if (ps_is_varargs) p_error("a local aligned to more than 4 in a variadic function is not supported");
     if (a > ps_fn_align) ps_fn_align = a;
     return a;
 }
@@ -4442,11 +4457,12 @@ static void ps_global_redecl_check(int idx, int ty, int size_bytes) {
         p_error("static declaration follows non-static declaration");
 }
 
-/* A global's _Alignas, onto global idx (6.7.5): the element's
- * alignment for an array, which is held in pointer form. */
+/* A global's alignment, its _Alignas or its type's own (a structure
+ * with an _Alignas member; selfhost ISSUES-144), onto global idx
+ * (6.7.5): the element's alignment for an array, which is held in
+ * pointer form. */
 static void ps_global_alignas(int idx, int ty, int size_bytes) {
     int a;
-    if (ps_type_alignas == 0) return;
     a = ps_alignas_for((size_bytes > 0 && ty_is_ptr(ty)) ? ty_deref(ty) : ty);
     if (a > ps_galign[idx]) ps_galign[idx] = a;
 }

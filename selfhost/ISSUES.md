@@ -5154,3 +5154,35 @@ says (docs/SPEC.md, OPEN); read, write and lseek take and return int
 in both libraries.
 
 regression/libc-tests has posix_files (HOSTLEG) and posix_utimes.
+
+### 144. [RESOLVED 2026-12-20] Objects of an over-aligned type, and a member's _Alignas
+
+Found writing the C manual's chapter 18, on the machine under C.  The
+representation held (byte order, structure and bit-field layout, the
+sizes and alignments, both compilers alike), the calling convention
+held (run-interop-llvm.sh), and every engine stops a write to read-only
+memory with status 139.
+
+- A structure or union made stronger than a word by an _Alignas member
+  -- struct S { char c; _Alignas(32) int x; } -- has that alignment
+  (6.7.5p1), and stage08 cc gave it the right size and _Alignof; but
+  it aligned an object only for an _Alignas on the object's own
+  declaration.  A local, a static or a global of such a type landed
+  wherever a 4-byte object would: &s % 32 was 12, 20, 28, and a
+  program that relied on the alignment (SIMD-style buffers, a cache
+  line, an allocator's header) was wrong.  ps_local_alignas and
+  ps_global_alignas take the type's alignment too now.  A local of
+  such a type in a variadic function is refused, as an _Alignas local
+  there already was.
+- A member's _Alignas was left behind as the declaration's once the
+  structure's body was read.  `typedef struct { _Alignas(16) double d; }
+  T;` was refused as an _Alignas on a typedef, and a structure whose
+  last member asked for less than an earlier one could be refused as
+  asking for less than its own alignment.  parse_type keeps the
+  declaration's own across a structure or union body.
+
+stage08's run-tests.sh has test_aligned_types (the old kit refuses it).
+The manual's chapter 13 said malloc's 8-byte alignment was
+_Alignof(max_align_t), which is 4; and chapter 7 now says what stage08
+cc refuses: _Alignas on a VLA, and a local aligned past 4 in a variadic
+function.

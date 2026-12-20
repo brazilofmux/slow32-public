@@ -179,7 +179,9 @@ and it may not be given to a bit-field, a parameter, a typedef or a
 `register` object.  A structure with such a member is aligned as
 strictly as the member.  The stack is aligned to 4 bytes, so an
 automatic object aligned to more is placed by aligning its address at
-run time.
+run time.  stage08 cc does not do so for a variable length array, or in
+a function with a variable argument list: it refuses `_Alignas` on the
+one, and a local aligned to more than 4 in the other.
 
 ## Declarators
 
