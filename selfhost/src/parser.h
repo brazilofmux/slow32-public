@@ -12,6 +12,8 @@ static Node *parse_unary(void);
 static int parse_string_literal(void);
 static int parse_const_int(void);
 static int parse_const_unary(void);
+static int sema_arith_int(Node *n, long long *out);    /* sema.h */
+static Node *ps_parse_alignof(void);
 static int pc_hi_of(int lo);
 static void ps_local_rows_cty(int li);
 static void next(void);
@@ -978,7 +980,7 @@ static int   *ps_fretfpn;
 static int *ps_fptypes;
 static int *ps_fpctypes; /* ... their C types, unqualified (6.7.6.3p15) */
 static int *ps_fpret;  /* return type of the fnptr signature at this base; 0 = TY_INT */
-static int *ps_fpvar;  /* 1 = the signature at this base ends in `...` */
+static int *ps_fpvar;  /* 1 = the signature at this base ends in `...`; 2 = it is (), no prototype */
 static int   ps_nfptypes;
 static int ps_nfptypes_cap;
 
@@ -1289,7 +1291,15 @@ static int ps_parse_fp_params(int *np_out) {
     np = 0;
     var = 0;
     *np_out = 0;
-    if (lex_tok == TK_RPAREN) { next(); ps_type_cty = outer_cty; return ps_fp_store(ptys, pctys, 0); }
+    if (lex_tok == TK_RPAREN) {
+        /* () declares no prototype (6.7.6.3p14): double (*hp)() takes
+         * arguments, which "too many arguments" refused */
+        next();
+        ps_type_cty = outer_cty;
+        base = ps_fp_store(ptys, pctys, 0);
+        if (base >= 0 && base < ps_nfptypes) ps_fpvar[base] = 2;
+        return base;
+    }
     while (lex_tok != TK_EOF) {
         if (lex_tok == TK_ELLIPSIS) { next(); var = 1; break; }
         if (!is_type()) {
@@ -1628,7 +1638,7 @@ static int ps_fp_store(int *ptys, int *pctys, int np) {
 /* The function type a stored signature describes: ret, the list at
  * base (np entries; np < 0, no prototype), variadic. */
 static int ps_fp_cty(int ret_cty, int base, int np, int var) {
-    if (base < 0 || np < 0) return ct_func(ret_cty, 0, -1, 0);
+    if (base < 0 || np < 0 || var == 2) return ct_func(ret_cty, 0, -1, 0);
     return ct_func(ret_cty, ps_fpctypes + base, np, var);
 }
 
@@ -4369,6 +4379,15 @@ static Node *ps_vla_sizeof_type(void) {
 static int ps_sizeof_node(Node *n);
 static Node *ps_sizeof_value(Node *n) {
     sema_expr(n);
+    /* 6.5.3.4p1: not a function, nor an incomplete type such as void.
+     * GNU C gives both the size 1, and clang warns; so here */
+    if (n->kind == ND_FUNC_REF || (n->cty > 0 && (ct_kindof(n->cty) == CT_FUNC || ct_kindof(ct_unqual(n->cty)) == CT_VOID))) {
+        pp_where();
+        fdputs(n->kind == ND_FUNC_REF || ct_kindof(n->cty) == CT_FUNC ?
+               "warning: invalid application of 'sizeof' to a function type\n" :
+               "warning: invalid application of 'sizeof' to a void type\n", 2);
+        return nd_size(1);
+    }
     if (n->cty > 0 && ct_runtime_size(n->cty)) return nd_comma(n, ps_vla_size(n->cty));
     return nd_size(ps_sizeof_node(n));
 }
@@ -4962,6 +4981,12 @@ static int parse_const_primary(void) {
         next();
         return parse_offsetof_value();
     }
+    /* _Alignof, as sizeof below: an arithmetic constant expression
+     * such as (int)(3.9 * 2) + _Alignof(int), which sema leaves to
+     * this reader (it is not an integer constant expression, 6.6p6),
+     * was "expected constant integer" */
+    if (lex_tok == TK_IDENT && (strcmp(lex_str, "_Alignof") == 0 || strcmp(lex_str, "__alignof__") == 0))
+        return ps_parse_alignof()->val;
     if (lex_tok == TK_SIZEOF) {
         next();
         if (lex_tok != TK_LPAREN) {
@@ -5512,11 +5537,19 @@ static int ps_const_lone_literal(void) {
 
 static int ps_const_typed(int *lo, int *hi) {
     Node *n;
+    long long v;
     if (ps_const_lone_literal()) return 0;
     ps_lex_mark();
     n = parse_conditional();
     sema_expr(n);
     if ((n->attr & AT_ICX) == 0) {
+        /* an arithmetic constant expression with floating operands */
+        if (sema_arith_int(n, &v)) {
+            ps_lex_commit();
+            *lo = (int)v;
+            *hi = (int)(v >> 32);
+            return 1;
+        }
         ps_lex_rewind();
         return 0;
     }
@@ -8188,8 +8221,16 @@ static Node *parse_unary(void) {
          * (m_menu's fread(&savegamestrings[i], ...)).  Plain &(a+b)
          * is not legal C, so this only fires for that shape. */
         if (n->kind == ND_BINOP && n->op == TK_PLUS) {
-            return ps_row_address(n);
+            sema_expr(n);
+            if (n->cty > 0 && ct_is_array(n->cty)) return ps_row_address(n);
         }
+        /* the operand is a function designator or an lvalue (6.5.3.2p1):
+         * &(1 + 2) was the address of nothing */
+        if (n->kind == ND_NUM || n->kind == ND_FNUM || n->kind == ND_CALL ||
+            n->kind == ND_CALL_PTR || n->kind == ND_ASSIGN || n->kind == ND_COMP_ASSIGN ||
+            n->kind == ND_POST_INC || n->kind == ND_POST_DEC || n->kind == ND_CAST ||
+            n->kind == ND_BINOP || (n->kind == ND_UNARY && n->op != TK_STAR))
+            p_error("cannot take the address of an rvalue");
         return nd_unary(TK_AMP, n);
     }
     return parse_postfix();
@@ -8237,9 +8278,18 @@ static Node *parse_shift(void) {
 static Node *parse_relational(void) {
     Node *n;
     int op;
+    int k;
 
     n = parse_shift();
+    k = 0;
     while (lex_tok == TK_LT || lex_tok == TK_GT || lex_tok == TK_LE || lex_tok == TK_GE) {
+        /* a < b < c is (a < b) < c, 0 or 1 against c: valid C, which
+         * clang refuses by default; a warning here */
+        if (k == 1) {
+            pp_where();
+            fdputs("warning: chained comparison 'X < Y < Z' does not behave the same as a mathematical expression\n", 2);
+        }
+        k = k + 1;
         op = lex_tok;
         next();
         n = nd_binop(op, n, parse_shift());
@@ -9536,8 +9586,8 @@ static Node *ps_local_prototype(char *nm, int ty) {
         i = i + 1;
     }
     sv_var = ps_is_varargs;
-    ps_is_varargs = base >= 0 ? ps_fpvar[base] : 0;
-    add_func_type(nm, ty, pblk, pblk + pcap, base >= 0 ? np : -1, ret_cty);
+    ps_is_varargs = base >= 0 ? ps_fpvar[base] & 1 : 0;
+    add_func_type(nm, ty, pblk, pblk + pcap, base >= 0 && !(ps_fpvar[base] & 2) ? np : -1, ret_cty);
     if (pblk != pbuf) free(pblk);
     ps_is_varargs = sv_var;
     skip_gnu_decl_suffixes();

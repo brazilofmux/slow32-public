@@ -4669,3 +4669,50 @@ takes as an extension, are refused.
 
 stage08's run-tests.sh has test_types (both compilers return 0 on it)
 and three more cases in e2e-messages.
+
+### 132. [RESOLVED 2026-12-19] Expressions: bit-field and _Bool stores, constants of floating operands
+
+Found writing the C manual's chapter 6, on expressions.  These could
+give a correct program a wrong answer:
+
+- A compound assignment to a bit-field had as its value the result
+  before it was cut to the field's width: (s.x += 1) for a 3-bit
+  unsigned x holding 7 was 8, not 0.  The lowering returned the value it
+  stored, not the field's.
+- A compound assignment to a bit-field with a floating rhs did the
+  operation in integers on the double's low word: s.x += 1.75 left x as
+  it was, s.y *= 2.5 made it 0.  hl_bf_op does it as the ordinary path
+  does, and in the field's promoted type, int for a field narrower than
+  int (6.3.1.1p2).
+- ++, -- and every compound assignment to a _Bool bit-field stored the
+  low bit of the result: s.d++ on 1 was 0, s.d += 2 was 0.  The
+  bit-field paths skipped hl_bool_value.
+- b += 0.5 on a _Bool, bit-field or not, was 0: the floating result was
+  converted to int and then tested, where 6.3.1.2 tests the floating
+  value.  hl_fp_bool.
+- A static initializer whose operands were floating but whose result
+  was an integer -- !0.5, 0.5 || 0, (_Bool)0.5, 1.5 < 2 -- went to the
+  token evaluator, which read each floating constant as an integer:
+  !0.5 was 1.  sema_arith_int evaluates these arithmetic constant
+  expressions (6.6p8) as the program would.
+- ?: of void * and const char * was void *, and of const int * and
+  volatile int * took one arm's qualifiers: the result has both arms'
+  (6.5.15p6).
+
+And these, on programs that were not valid or that it refused:
+
+- double (*hp)() = half; hp(9.0) was "too many arguments": () in a
+  function pointer's declarator was recorded as (void) since chapter 5
+  made the parameters part of the type.  It is no prototype now.
+- (int)(3.9 * 2) + _Alignof(int) in an initializer was "expected
+  constant integer": the token evaluator did not know _Alignof.
+- &(1 + 2) was the address of nothing; it is "cannot take the address
+  of an rvalue".  1 ? sv : 1, a structure and an int, was taken; it is
+  "incompatible operand types in ?:".
+- sizeof of a function was 4 and of a void expression 1, without a
+  word; both warn now, as clang does, and are 1.  One void arm of ?:
+  warns too.
+- a < b < c has clang's warning; clang itself refuses it by default.
+
+stage08's run-tests.sh has test_expressions (both compilers return 0 on
+it) and two more cases in e2e-messages.

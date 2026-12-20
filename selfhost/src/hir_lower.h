@@ -1496,6 +1496,49 @@ static int hl_truthy(int ty, int lv) {
 }
 #endif
 
+/* A floating value of type ty converted to _Bool (6.3.1.2): 1 when it
+ * is not zero.  A double's high word is in hl_hi.  For a compound
+ * assignment to a _Bool with a floating rhs: b += 0.5 converted the sum
+ * to int first, and 0.5 became 0. */
+static int hl_fp_bool(int v, int ty) {
+#ifdef S12CC_NATIVE_F64
+    int z;
+    int r;
+    z = hi_emit(HI_ICONST, TY_INT, -1, -1, 0, NULL);
+    z = hl_int_to_fp(z, -1, TY_INT, ty);
+    r = hi_emit(HI_FEQ, TY_INT, v, z, 0, NULL);
+    return hi_emit(HI_NOT, TY_INT, r, -1, 0, NULL);
+#else
+    return hl_truthy(ty, v);
+#endif
+}
+
+/* A compound assignment's operation on a bit-field's value old_val and
+ * the rhs's rv (just evaluated: a double's high word is in hl_hi).  A
+ * floating rhs: in its type, then back (6.5.16.2p3) -- s.x += 1.75 added
+ * the double's low word.  Otherwise in the promoted type (6.3.1.1p2): a
+ * field narrower than int is int, so 6 / -2 is -3. */
+static int hl_bf_op(Node *n, int old_val, int rv) {
+    int rv_hi;
+    int ct;
+    int t;
+    if (ty_is_fp(n->rhs->ty) && (n->op == TK_PLUS || n->op == TK_MINUS ||
+                                 n->op == TK_STAR || n->op == TK_SLASH)) {
+        rv_hi = hl_hi;
+        ct = n->rhs->ty;
+        old_val = hl_int_to_fp(old_val, -1, nd_bf_promoted(n->lhs), ct);
+        old_val = hl_fp_arith(n->op, old_val, hl_hi, rv, rv_hi, ct);
+        if (n->lhs->cty > 0 && ct_kindof(ct_unqual(n->lhs->cty)) == CT_BOOL)
+            return hl_fp_bool(old_val, ct);
+        return hl_fp_to_int(old_val, hl_hi, ct, TY_INT);
+    }
+    t = nd_bf_promoted(n->lhs);
+    if (n->op != TK_LSHIFT && n->op != TK_RSHIFT &&
+        (n->rhs->ty & TY_UNSIGNED) && ty_size(n->rhs->ty) >= 4)
+        t = t | TY_UNSIGNED;
+    return hi_emit(hl_binop_kind(n->op, t), TY_INT, old_val, rv, 0, NULL);
+}
+
 /* Lower a condition expression to a branchable truth value. */
 static int hl_cond_val(Node *n) {
     int lv;
@@ -3714,11 +3757,13 @@ static int hl_expr_main(Node *n) {
             old_val = hl_bf_extract(unit_val, n->lhs->bit_width,
                                     n->lhs->bit_off, unsigned_bf);
             rhs_val = hl_expr(n->rhs);
-            kop = hl_binop_kind(n->op, n->lhs->ty);
-            new_val = hi_emit(kop, TY_INT, old_val, rhs_val, 0, NULL);
+            new_val = hl_bf_op(n, old_val, rhs_val);
+            new_val = hl_bool_value(n->lhs, new_val);
             hl_bf_store(base_addr, unit_ty, n->lhs->bit_width,
                         n->lhs->bit_off, new_val);
-            return new_val;
+            /* the value is the field's new value, cut to its width:
+             * (s.x += 1) for a 3-bit x holding 7 was 8 */
+            return hl_bf_extract(new_val, n->lhs->bit_width, 0, unsigned_bf);
         }
         addr = hl_addr(n->lhs);
         old_val = hi_emit(HI_LOAD, n->ty, addr, -1, 0, NULL);
@@ -3765,6 +3810,8 @@ static int hl_expr_main(Node *n) {
 #else
                 new_val = hl_cvt_call("__fp64_cvt_DtoF", new_val, hl_hi, 2, 0);
 #endif
+            } else if (n->cty > 0 && ct_kindof(ct_unqual(n->cty)) == CT_BOOL) {
+                new_val = hl_fp_bool(new_val, ct);
             } else {
                 new_val = hl_fp_to_int(new_val, hl_hi, ct, n->ty);
             }
@@ -3916,6 +3963,7 @@ static int hl_expr_main(Node *n) {
             } else {
                 new_val = hi_emit(HI_SUB, TY_INT, old_val, one, 0, NULL);
             }
+            new_val = hl_bool_value(n->lhs, new_val);  /* a _Bool field: b++ is 1 */
             hl_bf_store(base_addr, unit_ty, n->lhs->bit_width,
                         n->lhs->bit_off, new_val);
             return old_val;

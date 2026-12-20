@@ -814,7 +814,7 @@ static void sema_expr_mty(Node *n) {
             if (n->lhs->kind == ND_CALL) fpn = n->lhs->val_hi;
         }
         if (fpbase >= 0) {
-            n->is_varargs = ps_fpvar[fpbase];
+            n->is_varargs = ps_fpvar[fpbase] & 1;
             idx = 0;
             prev = NULL;
             a = n->args;
@@ -1038,6 +1038,10 @@ static void sema_cty_node(Node *n) {
         else if (ct_is_ptr(l) && ct_is_ptr(r) && sema_compat(ct_unqual(ct_baseof(l)), ct_unqual(ct_baseof(r))))
             n->cty = ct_nparms(ct_baseof(l)) < 0 ? r : l;   /* the one with a prototype */
         else { n->cty = ct_from_mty(n->ty, 0); return; }
+        /* ... to a type with the qualifiers of both (6.5.15p6): one
+         * arm's alone, 1 ? vp : ccp was void *, dropping the const */
+        if (ct_is_ptr(l) && ct_is_ptr(r) && !(n->lhs->attr & AT_NPC) && !(n->rhs->attr & AT_NPC))
+            n->cty = ct_ptr(ct_qualify(ct_baseof(n->cty), ct_qual(ct_baseof(l)) | ct_qual(ct_baseof(r))));
     } else if (n->kind == ND_MEMBER && n->cty > 0) {
         /* a member of a qualified structure is qualified too (6.5.2.3p3) */
         n->cty = ct_qualify(n->cty, ct_qual(sema_cty_of(n->lhs)));
@@ -1621,6 +1625,13 @@ static void sema_constraints(Node *n) {
         else if (n->lhs && n->rhs && (ct_is_ptr(l) != ct_is_ptr(r)) &&
                  !(ct_is_ptr(l) ? (n->rhs->attr & AT_NPC) : (n->lhs->attr & AT_NPC)))
             sema_convert_diag(n, "ptr-int-cond", "?: arms are a pointer and an integer");
+        /* 6.5.15p3: a structure or union with one compatible with it;
+         * void with void (one void arm is clang's extension, a warning) */
+        else if (n->lhs && n->rhs && l > 0 && r > 0 && (ct_is_record(l) || ct_is_record(r)) &&
+                 !sema_compat(ct_unqual(l), ct_unqual(r)))
+            sema_violation(n, "incompatible operand types in ?:");
+        else if (n->lhs && n->rhs && l > 0 && r > 0 && sema_is_void(l) != sema_is_void(r))
+            sema_convert_diag(n, "void-cond", "only one arm of ?: has void type");
         return;
     }
     if ((k == ND_ASSIGN && op == TK_ASSIGN) || k == ND_COMP_ASSIGN || k == ND_POST_INC || k == ND_POST_DEC) {
@@ -1813,6 +1824,100 @@ static int sema_fp_const(Node *n, double *out) {
     if (n->cty <= 0 || !ct_is_arith(n->cty) || ct_is_integer(n->cty)) return 0;
     if (ct_kindof(ct_unqual(n->cty)) == CT_FLOAT) sema_round_float(&a);
     *out = a;
+    return 1;
+}
+
+/* An integer-typed arithmetic constant expression (6.6p8) that is not
+ * an integer constant expression because a floating constant is an
+ * operand: !0.5, 0.5 || 0, 1.5 < 2, (_Bool)0.5, (int)(3.9 * 2) + 1.
+ * *out its value, converted to the node's type; 0 for what this does
+ * not take.  A static initializer of one went to the token evaluator,
+ * which read each floating constant as an integer (!0.5 was 1). */
+static int sema_arith_int(Node *n, long long *out);
+static int sema_truth_const(Node *n, int *out) {
+    double d;
+    long long v;
+    int t;
+    t = sema_vty(n);
+    if (t > 0 && ct_is_arith(t) && !ct_is_integer(t)) {
+        if (!sema_fp_const(n, &d)) return 0;
+        *out = d != 0;
+        return 1;
+    }
+    if (!sema_arith_int(n, &v)) return 0;
+    *out = v != 0;
+    return 1;
+}
+
+static int sema_arith_int(Node *n, long long *out) {
+    long long a;
+    long long b;
+    double x;
+    double y;
+    int ta;
+    int tb;
+    int ok;
+    int op;
+    if (!n || n->cty <= 0 || !ct_is_integer(n->cty) || ct_rank(n->cty) > 6) return 0;
+    if (n->attr & AT_ICX) {
+        *out = sema_cvalof(n);
+        return 1;
+    }
+    op = n->op;
+    if (n->kind == ND_CAST) {
+        ta = sema_vty(n->lhs);
+        if (ta > 0 && ct_is_arith(ta) && !ct_is_integer(ta)) {
+            if (!sema_fp_const(n->lhs, &x)) return 0;
+            if (ct_kindof(ct_unqual(n->cty)) == CT_BOOL) a = x != 0;
+            else a = (long long)x;
+        } else if (!sema_arith_int(n->lhs, &a)) {
+            return 0;
+        }
+    } else if (n->kind == ND_UNARY && op == TK_BANG) {
+        if (!sema_truth_const(n->lhs, &ok)) return 0;
+        a = !ok;
+    } else if (n->kind == ND_UNARY && (op == TK_MINUS || op == TK_TILDE || op == TK_PLUS)) {
+        if (!sema_arith_int(n->lhs, &a)) return 0;
+        if (op == TK_MINUS) a = -a;
+        else if (op == TK_TILDE) a = ~a;
+    } else if (n->kind == ND_BINOP && (op == TK_LAND || op == TK_LOR)) {
+        if (!sema_truth_const(n->lhs, &ok)) return 0;
+        if (op == TK_LAND && !ok) a = 0;
+        else if (op == TK_LOR && ok) a = 1;
+        else {
+            if (!sema_truth_const(n->rhs, &ok)) return 0;
+            a = ok;
+        }
+    } else if (n->kind == ND_BINOP) {
+        ta = sema_vty(n->lhs);
+        tb = sema_vty(n->rhs);
+        if (ta <= 0 || tb <= 0 || !ct_is_arith(ta) || !ct_is_arith(tb)) return 0;
+        if (!ct_is_integer(ta) || !ct_is_integer(tb)) {
+            /* a comparison of floating operands */
+            if (!sema_fp_const(n->lhs, &x) || !sema_fp_const(n->rhs, &y)) return 0;
+            if (op == TK_EQ) a = x == y;
+            else if (op == TK_NE) a = x != y;
+            else if (op == TK_LT) a = x < y;
+            else if (op == TK_GT) a = x > y;
+            else if (op == TK_LE) a = x <= y;
+            else if (op == TK_GE) a = x >= y;
+            else return 0;
+        } else {
+            if (!sema_arith_int(n->lhs, &a) || !sema_arith_int(n->rhs, &b)) return 0;
+            ta = op == TK_LSHIFT || op == TK_RSHIFT ? n->cty : ct_usual(ta, tb);
+            a = sema_conv(a, ta);
+            if (op != TK_LSHIFT && op != TK_RSHIFT) b = sema_conv(b, ta);
+            ok = 1;
+            a = sema_fold(op, a, b, ta, &ok);
+            if (!ok) return 0;
+        }
+    } else if (n->kind == ND_TERNARY && n->cond && n->lhs && n->rhs) {
+        if (!sema_truth_const(n->cond, &ok)) return 0;
+        if (!sema_arith_int(ok ? n->lhs : n->rhs, &a)) return 0;
+    } else {
+        return 0;
+    }
+    *out = sema_conv(a, n->cty);
     return 1;
 }
 
