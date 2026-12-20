@@ -90,11 +90,12 @@ one before it ends:
   `--stack-size` says otherwise.
 
 The address space is 256 MB unless the parts need more, and then it
-is their sum, rounded up to 4 KB; `--mem-size` asks for more than the
+is their sum and 64 KB more under the stack, rounded up to 4 KB; `--mem-size` asks for more than the
 parts need, and 2 GB is the most the linker gives.  A program without
 a host window has no `mmio_base` (it is 0), and its heap may grow
-until the stack.  `--heap-size max` puts the window just under the
-stack instead, so the heap may grow over everything between.
+until the stack.  `--heap-size max` puts the window 64 KB under the
+stack instead, so the heap may grow over everything between; the
+64 KB is left unmapped, so that a stack overflow faults there.
 
 The entry point is `_start` (`s32-ld -e` names another).  crt0 is
 linked first, so `_start` is at 0, unless the program calls beyond

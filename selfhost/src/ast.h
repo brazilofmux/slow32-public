@@ -50,6 +50,9 @@ static int   *st_align;    /* alignment of each struct (max member align) */
  * at, 0 for file scope, -1 once its block has closed -- the entry stays
  * (types name it by index), only the name is gone (parser.h). */
 static int   *st_depth;
+/* whether a complete structure has a const member at any depth
+ * (sema_has_const_member): 0 not known yet, 1 no, 2 yes */
+static int   *st_cmemo;
 static int   st_count;
 static int   st_cap;
 
@@ -65,6 +68,7 @@ static void st_room(int need) {
         tab_add((char **)&st_cplx, (int)sizeof(int), TAB_ST, 0);
         tab_add((char **)&st_align, (int)sizeof(int), TAB_ST, 0);
         tab_add((char **)&st_depth, (int)sizeof(int), TAB_ST, 0);
+        tab_add((char **)&st_cmemo, (int)sizeof(int), TAB_ST, 0);
     }
     tab_grow(TAB_ST, &st_cap, 1024, need);
 }

@@ -1068,22 +1068,29 @@ static void sema_cty_node(Node *n) {
 
 
 /* Does struct or union type t have a const-qualified member, at any
- * depth (6.3.2.1p1: then it is not a modifiable lvalue)? */
+ * depth (6.3.2.1p1: then it is not a modifiable lvalue)?  Asked of
+ * every lvalue, so a complete structure's answer is kept: scanning
+ * every member of the program at each level took structures nested
+ * 4,032 deep six minutes to compile (selfhost ISSUES-145). */
 static int sema_has_const_member(int t) {
     int si;
     int mi;
+    int r;
     if (!ct_is_record(t)) return 0;
     si = ct_countof(t);
-    mi = 0;
-    while (mi < stm_count) {
+    if (st_cmemo[si] != 0) return st_cmemo[si] - 1;
+    r = 0;
+    mi = st_first[si];          /* its members come after; none before */
+    while (mi < stm_count && r == 0) {
         if (stm_owner[mi] == si && stm_cty[mi] > 0) {
-            if (ct_qual(stm_cty[mi]) & CQ_CONST) return 1;
-            if (ct_is_record(stm_cty[mi]) && ct_countof(stm_cty[mi]) != si &&
-                sema_has_const_member(stm_cty[mi])) return 1;
+            if (ct_qual(stm_cty[mi]) & CQ_CONST) r = 1;
+            else if (ct_is_record(stm_cty[mi]) && ct_countof(stm_cty[mi]) != si &&
+                     sema_has_const_member(stm_cty[mi])) r = 1;
         }
         mi = mi + 1;
     }
-    return 0;
+    if (st_size[si] > 0) st_cmemo[si] = r + 1;     /* complete: final */
+    return r;
 }
 
 /* v converted to integer type t (6.3.1.3): kept modulo 2^N when t is
@@ -1978,28 +1985,29 @@ static void sema_expr(Node *n) {
  * folded to a literal must hold the value sema computed for it -- two
  * evaluators, written apart, held against each other. */
 static void sema_check_folds(Node *n) {
-    if (!n) return;
     if (sema_cty_check < 0) sema_cty_check = getenv("S12CC_CTY_CHECK") != 0;
     if (!sema_cty_check) return;
-    if (n->kind == ND_NUM && (n->attr & AT_ICX) &&
-        (n->val != n->cval || (ty_is_llong(n->ty) && n->val_hi != n->cval_hi))) {
-        fdputs("cval-mismatch folded=", 2);
-        fdputuint(2, (unsigned)n->val);
-        fdputs(" sema=", 2);
-        fdputuint(2, (unsigned)n->cval);
-        fdputs(" ty=", 2);
-        fdputuint(2, (unsigned)n->ty);
-        fdputs("\n", 2);
+    /* a list walked, not recursed along (selfhost ISSUES-145) */
+    for (; n; n = n->next) {
+        if (n->kind == ND_NUM && (n->attr & AT_ICX) &&
+            (n->val != n->cval || (ty_is_llong(n->ty) && n->val_hi != n->cval_hi))) {
+            fdputs("cval-mismatch folded=", 2);
+            fdputuint(2, (unsigned)n->val);
+            fdputs(" sema=", 2);
+            fdputuint(2, (unsigned)n->cval);
+            fdputs(" ty=", 2);
+            fdputuint(2, (unsigned)n->ty);
+            fdputs("\n", 2);
+        }
+        sema_check_folds(n->lhs);
+        sema_check_folds(n->rhs);
+        sema_check_folds(n->cond);
+        sema_check_folds(n->body);
+        sema_check_folds(n->init);
+        sema_check_folds(n->step);
+        sema_check_folds(n->els);
+        sema_check_folds(n->args);
     }
-    sema_check_folds(n->lhs);
-    sema_check_folds(n->rhs);
-    sema_check_folds(n->cond);
-    sema_check_folds(n->body);
-    sema_check_folds(n->init);
-    sema_check_folds(n->step);
-    sema_check_folds(n->els);
-    sema_check_folds(n->args);
-    sema_check_folds(n->next);
 }
 
 /* --- Statement constraints (6.8) --- */

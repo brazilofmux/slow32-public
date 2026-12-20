@@ -247,6 +247,7 @@
 6.5.16-assign-array DIAG
 6.5.16-assign-const DIAG
 6.5.16-assign-const-member DIAG
+6.5.16-assign-nested-const-member DIAG
 6.5.16-assign-nonlvalue DIAG
 6.5.16-assign-value PASS
 6.5.16.1-assign-bool PASS

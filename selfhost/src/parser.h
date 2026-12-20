@@ -2388,6 +2388,7 @@ static int add_struct(char *name) {
     st_align[idx] = 1;
     st_is_union[idx] = 0;
     st_depth[idx] = ps_block_depth;
+    st_cmemo[idx] = 0;
     st_count = st_count + 1;
     return idx;
 }
@@ -9610,21 +9611,22 @@ static void local_init_zero_at(int ty, int arr_count, int rel_off) {
 }
 
 static void local_init_patch_offsets(Node *n, char *nm, int off) {
-    if (n == NULL) return;
-    if (n->kind == ND_VAR && n->is_local && n->offset == 0 &&
-        strcmp(n->name, nm) == 0) {
-        n->offset = off;
-        if (ps_nlocals > 0) n->slot_id = ps_lslot[ps_nlocals - 1];
+    /* a list walked, not recursed along (selfhost ISSUES-145) */
+    for (; n != NULL; n = n->next) {
+        if (n->kind == ND_VAR && n->is_local && n->offset == 0 &&
+            strcmp(n->name, nm) == 0) {
+            n->offset = off;
+            if (ps_nlocals > 0) n->slot_id = ps_lslot[ps_nlocals - 1];
+        }
+        local_init_patch_offsets(n->lhs, nm, off);
+        local_init_patch_offsets(n->rhs, nm, off);
+        local_init_patch_offsets(n->cond, nm, off);
+        local_init_patch_offsets(n->body, nm, off);
+        local_init_patch_offsets(n->init, nm, off);
+        local_init_patch_offsets(n->step, nm, off);
+        local_init_patch_offsets(n->els, nm, off);
+        local_init_patch_offsets(n->args, nm, off);
     }
-    local_init_patch_offsets(n->lhs, nm, off);
-    local_init_patch_offsets(n->rhs, nm, off);
-    local_init_patch_offsets(n->cond, nm, off);
-    local_init_patch_offsets(n->body, nm, off);
-    local_init_patch_offsets(n->init, nm, off);
-    local_init_patch_offsets(n->step, nm, off);
-    local_init_patch_offsets(n->els, nm, off);
-    local_init_patch_offsets(n->args, nm, off);
-    local_init_patch_offsets(n->next, nm, off);
 }
 
 static void parse_local_init_value_at(int ty, int arr_count, int rel_off);

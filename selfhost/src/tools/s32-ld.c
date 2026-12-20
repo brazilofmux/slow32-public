@@ -78,6 +78,13 @@ void exit(int status);
 #define B_MASK 0x01FFF07F
 
 #define STACK_SIZE    1048576
+/* Unmapped space between the stack's end and what lies below it, so a
+ * stack overflow faults.  The window and the heap began right under the
+ * stack with --heap-size max, and when a heap size grew the address
+ * space, so an overflow wrote into the host window and the heap in
+ * silence: cc.s32x on a nesting too deep for its stack did so, and
+ * failed later in the I/O (selfhost ISSUES-145). */
+#define STACK_GUARD   65536
 #define MEM_PAGES_MIN 65536        /* 256MB in 4KB pages: the floor of the address space */
 #define MEM_PAGES_MAX 524288       /* 2GB: past it an address is negative as an int */
 #define HEAP_GAP      0x4000000
@@ -108,16 +115,10 @@ char *memset(char *dst, int c, int n);
 /* === End inlined header === */
 
 /* === Buffer size constants === */
-/* 8MB text / 4MB file: veneer tests use --code-size 2M/4M and .space
- * gaps over 1MB.  Stage07 s32-as MAX_BSS is 16MB, so these plus data,
- * rodata and the reloc tables must stay under that when this file is
- * assembled during the stage08 tool build. */
-#define TEXT_BUFSZ   8388608
-#define DATA_BUFSZ   1048576
-/* Read-only data grows (rodata_buf, sv_grow): since selfhost ISSUES-99
- * stage08 puts its string literals, jump tables and const globals there,
- * and SQLite's literal pool alone is past the 256KB this once was. */
-#define FILE_BUFSZ   4194304
+/* The merged sections and the input file grow (sv_grow).  Read-only data
+ * did first (selfhost ISSUES-99: SQLite's literal pool); code, data and
+ * the file were a fixed 8MB, 1MB and 4MB until selfhost ISSUES-145, and
+ * an initialized array of 1.6MB was "section buffer overflow". */
 /* Raised from 2048: s12cc.c crossed it simply by growing (the stage08
  * inliner's ~7 functions were enough), and a per-object symbol ceiling
  * is a poor thing to fail a self-host on.  Costs one int array --
@@ -126,8 +127,10 @@ char *memset(char *dst, int c, int n);
 #define OUT_STRTAB_SZ 32768
 
 /* === Merged section buffers === */
-char text_buf[TEXT_BUFSZ];
-char data_buf[DATA_BUFSZ];
+char *text_buf;
+int text_cap;
+char *data_buf;
+int data_cap;
 char *rodata_buf;
 int rodata_cap;
 int text_sz;
@@ -207,7 +210,8 @@ int mmio_va;
 int entry_pt;
 
 /* === File I/O buffer === */
-char file_buf[FILE_BUFSZ];
+char *file_buf;
+int file_cap;
 
 /* === Per-file state === */
 #define MAX_OBJ_SEC 32
@@ -261,10 +265,10 @@ int mmio_size_arg;
 
 /* Heap reserved below the MMIO window (--heap-size); HEAP_GAP when absent */
 int heap_size_arg;
-/* The stack below stack_base_va (--stack-size; STACK_SIZE when absent).
- * Nothing stops a program's stack at its end: with --heap-size max the
- * MMIO window and the heap begin right under it, so a program that
- * recurses deep needs it said (cc.s32x does). */
+/* The stack below stack_base_va (--stack-size; STACK_SIZE when absent),
+ * STACK_GUARD under it, then the MMIO window and the heap under that
+ * with --heap-size max: a program that recurses deep needs it said
+ * (cc.s32x does), and past it faults. */
 int stack_size_arg;
 
 /* The address space (docs/plans/memory-size.md): the parts added up,
@@ -497,13 +501,14 @@ int read_file(char *path) {
     }
     fseek(f, 0, SEEK_END);
     sz = ftell(f);
-    if (sz > FILE_BUFSZ) {
-        fputs("error: file too large: ", stderr);
+    if (sz < 0) {
+        fputs("error: cannot read ", stderr);
         fputs(path, stderr);
         fputc('\n', stderr);
         fclose(f);
         return -1;
     }
+    file_buf = sv_grow(file_buf, &file_cap, sz + 1, 1, "input file");
     fseek(f, 0, SEEK_SET);
     if (sz > 0) {
         nr = fread(file_buf, 1, sz, f);
@@ -651,13 +656,6 @@ char *sec_buf(int sec_type) {
     return NULL;
 }
 
-int sec_cap(int sec_type) {
-    if (sec_type == SEC_CODE) return TEXT_BUFSZ;
-    if (sec_type == SEC_DATA) return DATA_BUFSZ;
-    if (sec_type == SEC_RODATA) return SV_MAX_ELEMS;
-    return 0;
-}
-
 int sec_sz_get(int sec_type) {
     if (sec_type == SEC_CODE) return text_sz;
     if (sec_type == SEC_DATA) return data_sz;
@@ -759,16 +757,15 @@ void merge_sections() {
 
             /* Copy data (skip BSS) */
             if (merge_type != SEC_BSS) {
-                /* Grown even with no bytes to copy, so rodata_buf covers
-                 * rodata_sz whenever the output is written. */
+                /* Grown even with no bytes to copy, so each buffer covers
+                 * its section's size whenever the output is written. */
                 if (merge_type == SEC_RODATA)
                     rodata_buf = sv_grow(rodata_buf, &rodata_cap, base + ssize, 1, "rodata");
+                if (merge_type == SEC_CODE)
+                    text_buf = sv_grow(text_buf, &text_cap, base + ssize, 1, "code");
+                if (merge_type == SEC_DATA)
+                    data_buf = sv_grow(data_buf, &data_cap, base + ssize, 1, "data");
                 if (ssize > 0 && sfileoff > 0) {
-                    if (base + ssize > sec_cap(merge_type)) {
-                        fputs("error: section buffer overflow\n", stderr);
-                        link_error = 1;
-                        return;
-                    }
                     dst = sec_buf(merge_type) + base;
                     src = file_buf + sfileoff;
                     j = 0;
@@ -1040,11 +1037,12 @@ void load_ar_member(FILE *ar_fh, int midx) {
     mem_sz = ar_mem_size(midx);
     mem_off = ar_mem_offset(midx);
 
-    if (mem_sz > FILE_BUFSZ) {
-        fputs("error: archive member too large\n", stderr);
+    if (mem_sz < 0) {
+        fputs("error: archive member size\n", stderr);
         link_error = 1;
         return;
     }
+    file_buf = sv_grow(file_buf, &file_cap, mem_sz + 1, 1, "archive member");
 
     fseek(ar_fh, mem_off, SEEK_SET);
     if (fread(file_buf, 1, mem_sz, ar_fh) != mem_sz) {
@@ -1232,7 +1230,7 @@ void layout_sections() {
         hp = 0;
         if (heap_size_arg != -1 && (mmio_size_arg > 0 || heap_size_given)) hp = heap_size_arg;
         pages = heap_va / 4096 + (hp + 4095) / 4096 +
-                (mmio_size_arg + stack_size_arg + 16 + 4095) / 4096;
+                (mmio_size_arg + STACK_GUARD + stack_size_arg + 16 + 4095) / 4096;
         if (pages < MEM_PAGES_MIN) pages = MEM_PAGES_MIN;
         if (pages < (mem_kb_arg + 3) / 4) pages = (mem_kb_arg + 3) / 4;
         if (pages > MEM_PAGES_MAX) {
@@ -1246,14 +1244,15 @@ void layout_sections() {
 
     if (mmio_size_arg > 0) {
         if (heap_size_arg == -1) {
-            /* --heap-size max: the MMIO window just below the stack, the
-             * heap everything between the end of BSS and it */
-            mmio_va = (stack_base_va - stack_size_arg - mmio_size_arg) & ~4095;
+            /* --heap-size max: the MMIO window just below the stack's
+             * guard, the heap everything between the end of BSS and it */
+            mmio_va = (stack_base_va - stack_size_arg - STACK_GUARD - mmio_size_arg) & ~4095;
             if (mmio_va < heap_va) mmio_va = heap_va;    /* reported below */
         } else {
             mmio_va = page_align(heap_va + heap_size_arg);
         }
-        if (mmio_va + mmio_size_arg > stack_base_va - stack_size_arg || mmio_va < heap_va) {
+        if (mmio_va + mmio_size_arg > stack_base_va - stack_size_arg - STACK_GUARD ||
+            mmio_va < heap_va) {
             fputs("error: --heap-size: heap and MMIO window reach the stack\n",
                   stderr);
             link_error = 1;
@@ -1678,11 +1677,7 @@ void insert_code_gap(int orig_off, int gap) {
     }
     phys = map_code_off(orig_off);
     old_sz = text_sz;
-    if (old_sz + gap > TEXT_BUFSZ) {
-        fputs("error: section buffer overflow\n", stderr);
-        link_error = 1;
-        return;
-    }
+    text_buf = sv_grow(text_buf, &text_cap, old_sz + gap, 1, "code");
     i = old_sz;
     while (i > phys) {
         i = i - 1;

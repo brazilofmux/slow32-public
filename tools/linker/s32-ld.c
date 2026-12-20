@@ -50,6 +50,10 @@ static char *ld_local_name(const char *name, int f) {
 #define DEFAULT_STACK_BASE   0x0FFFFFF0
 #define DEFAULT_MEM_SIZE     0x10000000  // 256MB: the floor of the address space
 #define MAX_MEM_SIZE         0x80000000u // 2GB: past it an address is negative as an int
+// Unmapped space between the stack's end and what lies below it, so a
+// stack overflow faults; the window began right under the stack with
+// --heap-size max (selfhost ISSUES-145).  The same in the stage08 linker.
+#define STACK_GUARD          0x10000
 
 // Compact memory layout (4KB pages)
 #define COMPACT_PAGE_SIZE    0x00001000  // 4KB
@@ -1295,7 +1299,7 @@ static void layout_sections(linker_state_t *ld) {
         uint64_t need = (uint64_t)ld->heap_base + heap;
         uint64_t ms;
         need = (need + 0xFFF) & ~(uint64_t)0xFFF;
-        need += (uint64_t)ld->mmio_size + ld->stack_size + 16;
+        need += (uint64_t)ld->mmio_size + STACK_GUARD + ld->stack_size + 16;
         ms = (need + 0xFFF) & ~(uint64_t)0xFFF;
         if (ms < DEFAULT_MEM_SIZE) ms = DEFAULT_MEM_SIZE;
         if (ms < ld->mem_size_req) ms = ((uint64_t)ld->mem_size_req + 0xFFF) & ~(uint64_t)0xFFF;
@@ -1313,9 +1317,9 @@ static void layout_sections(linker_state_t *ld) {
         // Leave some space for heap growth
         uint32_t heap_space = ld->heap_size ? ld->heap_size : 0x100000;  // 1MB heap space by default
         if (ld->heap_size == UINT32_MAX) {
-            // --heap-size max: the MMIO window just below the stack, the
-            // heap everything between the end of BSS and it
-            ld->mmio_base = (ld->stack_base - ld->stack_size - ld->mmio_size) & ~0xFFFu;
+            // --heap-size max: the MMIO window just below the stack's
+            // guard, the heap everything between the end of BSS and it
+            ld->mmio_base = (ld->stack_base - ld->stack_size - STACK_GUARD - ld->mmio_size) & ~0xFFFu;
             if (ld->mmio_base < ld->heap_base) ld->mmio_base = ld->heap_base;   // reported below
         } else {
             ld->mmio_base = ld->heap_base + heap_space;
@@ -1328,7 +1332,7 @@ static void layout_sections(linker_state_t *ld) {
     if (ld->mmio_size > 0) {
         uint32_t stack_end = ld->stack_base - ld->stack_size;
         uint32_t mmio_end = ld->mmio_base + ld->mmio_size;
-        if (mmio_end > stack_end) {
+        if (mmio_end > stack_end - STACK_GUARD) {
             fprintf(stderr, "Error: MMIO region overlaps stack (MMIO end 0x%X > stack end 0x%X)\n",
                     mmio_end, stack_end);
             fprintf(stderr, "Hint: reduce --heap-size/--mmio, reduce --stack-size, or avoid --compact/--pack-sections\n");

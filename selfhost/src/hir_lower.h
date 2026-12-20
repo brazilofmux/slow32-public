@@ -1697,47 +1697,51 @@ static int hl_ll_op(int op, int uns, int lv, int lv_hi, int rv, int rv_hi) {
  * so a huge callee costs a short walk rather than a full traversal. */
 static int hl_inl_size(Node *n, int limit) {
     int c;
-    if (!n) return 0;
-    /* A cast is free or one instruction: BlaMka's x + y + 2 *
-     * (uint64_t)(uint32_t)x * (uint32_t)y was five casts over the
-     * tiny-inline limit, and its 64 call sites in Argon2's fill loop
-     * cost a third of the run. */
-    c = (n->kind == ND_CAST) ? 0 : 1;
-    if (c > limit) return c;
-    c = c + hl_inl_size(n->lhs, limit - c);
-    if (c > limit) return c;
-    c = c + hl_inl_size(n->rhs, limit - c);
-    if (c > limit) return c;
-    c = c + hl_inl_size(n->cond, limit - c);
-    if (c > limit) return c;
-    c = c + hl_inl_size(n->body, limit - c);
-    if (c > limit) return c;
-    c = c + hl_inl_size(n->init, limit - c);
-    if (c > limit) return c;
-    c = c + hl_inl_size(n->step, limit - c);
-    if (c > limit) return c;
-    c = c + hl_inl_size(n->els, limit - c);
-    if (c > limit) return c;
-    c = c + hl_inl_size(n->args, limit - c);
-    if (c > limit) return c;
-    c = c + hl_inl_size(n->next, limit - c);
+    c = 0;
+    /* a list walked, not recursed along (selfhost ISSUES-145) */
+    while (n) {
+        /* A cast is free or one instruction: BlaMka's x + y + 2 *
+         * (uint64_t)(uint32_t)x * (uint32_t)y was five casts over the
+         * tiny-inline limit, and its 64 call sites in Argon2's fill loop
+         * cost a third of the run. */
+        c = c + ((n->kind == ND_CAST) ? 0 : 1);
+        if (c > limit) return c;
+        c = c + hl_inl_size(n->lhs, limit - c);
+        if (c > limit) return c;
+        c = c + hl_inl_size(n->rhs, limit - c);
+        if (c > limit) return c;
+        c = c + hl_inl_size(n->cond, limit - c);
+        if (c > limit) return c;
+        c = c + hl_inl_size(n->body, limit - c);
+        if (c > limit) return c;
+        c = c + hl_inl_size(n->init, limit - c);
+        if (c > limit) return c;
+        c = c + hl_inl_size(n->step, limit - c);
+        if (c > limit) return c;
+        c = c + hl_inl_size(n->els, limit - c);
+        if (c > limit) return c;
+        c = c + hl_inl_size(n->args, limit - c);
+        if (c > limit) return c;
+        n = n->next;
+    }
     return c;
 }
 
 /* Labels and goto are function-scoped in the lowering's fixup table, so
  * a spliced copy would collide with the caller's. */
 static int hl_inl_has_labels(Node *n) {
-    if (!n) return 0;
-    if (n->kind == ND_GOTO || n->kind == ND_LABEL) return 1;
-    if (hl_inl_has_labels(n->lhs)) return 1;
-    if (hl_inl_has_labels(n->rhs)) return 1;
-    if (hl_inl_has_labels(n->cond)) return 1;
-    if (hl_inl_has_labels(n->body)) return 1;
-    if (hl_inl_has_labels(n->init)) return 1;
-    if (hl_inl_has_labels(n->step)) return 1;
-    if (hl_inl_has_labels(n->els)) return 1;
-    if (hl_inl_has_labels(n->args)) return 1;
-    if (hl_inl_has_labels(n->next)) return 1;
+    /* a list walked, not recursed along (selfhost ISSUES-145) */
+    for (; n; n = n->next) {
+        if (n->kind == ND_GOTO || n->kind == ND_LABEL) return 1;
+        if (hl_inl_has_labels(n->lhs)) return 1;
+        if (hl_inl_has_labels(n->rhs)) return 1;
+        if (hl_inl_has_labels(n->cond)) return 1;
+        if (hl_inl_has_labels(n->body)) return 1;
+        if (hl_inl_has_labels(n->init)) return 1;
+        if (hl_inl_has_labels(n->step)) return 1;
+        if (hl_inl_has_labels(n->els)) return 1;
+        if (hl_inl_has_labels(n->args)) return 1;
+    }
     return 0;
 }
 
@@ -1977,33 +1981,35 @@ static int hl_same_lvar(Node *a, Node *b) {
 static int hl_unroll_blocked(Node *n, Node *v, int in_sw) {
     int k;
     int sw;
-    if (!n) return 0;
-    k = n->kind;
-    if (k == ND_WHILE || k == ND_FOR || k == ND_DO_WHILE ||
-        k == ND_GOTO || k == ND_LABEL || k == ND_ASM ||
-        k == ND_STMT_EXPR || k == ND_CONTINUE)
-        return 1;
-    if (k == ND_BREAK && !in_sw) return 1;
-    if (k == ND_UNARY && n->op == TK_AMP && hl_same_lvar(n->lhs, v))
-        return 1;
-    if ((k == ND_ASSIGN || k == ND_COMP_ASSIGN || k == ND_POST_INC ||
-         k == ND_POST_DEC) && hl_same_lvar(n->lhs, v))
-        return 1;
-    /* A switch covers its own body's breaks, not its siblings': the flag
-     * goes to the children only.  Passed along n->next too, a `break`
-     * after a switch in the loop body counted as the switch's, the loop
-     * was unrolled and the break left with no loop around it ("break
-     * outside loop/switch"; cfuzz seed 94). */
-    sw = in_sw || k == ND_SWITCH;
-    if (hl_unroll_blocked(n->lhs, v, sw)) return 1;
-    if (hl_unroll_blocked(n->rhs, v, sw)) return 1;
-    if (hl_unroll_blocked(n->cond, v, sw)) return 1;
-    if (hl_unroll_blocked(n->body, v, sw)) return 1;
-    if (hl_unroll_blocked(n->init, v, sw)) return 1;
-    if (hl_unroll_blocked(n->step, v, sw)) return 1;
-    if (hl_unroll_blocked(n->els, v, sw)) return 1;
-    if (hl_unroll_blocked(n->args, v, sw)) return 1;
-    return hl_unroll_blocked(n->next, v, in_sw);
+    /* a list walked, not recursed along (selfhost ISSUES-145) */
+    for (; n; n = n->next) {
+        k = n->kind;
+        if (k == ND_WHILE || k == ND_FOR || k == ND_DO_WHILE ||
+            k == ND_GOTO || k == ND_LABEL || k == ND_ASM ||
+            k == ND_STMT_EXPR || k == ND_CONTINUE)
+            return 1;
+        if (k == ND_BREAK && !in_sw) return 1;
+        if (k == ND_UNARY && n->op == TK_AMP && hl_same_lvar(n->lhs, v))
+            return 1;
+        if ((k == ND_ASSIGN || k == ND_COMP_ASSIGN || k == ND_POST_INC ||
+             k == ND_POST_DEC) && hl_same_lvar(n->lhs, v))
+            return 1;
+        /* A switch covers its own body's breaks, not its siblings': the flag
+         * goes to the children only.  Passed along n->next too, a `break`
+         * after a switch in the loop body counted as the switch's, the loop
+         * was unrolled and the break left with no loop around it ("break
+         * outside loop/switch"; cfuzz seed 94). */
+        sw = in_sw || k == ND_SWITCH;
+        if (hl_unroll_blocked(n->lhs, v, sw)) return 1;
+        if (hl_unroll_blocked(n->rhs, v, sw)) return 1;
+        if (hl_unroll_blocked(n->cond, v, sw)) return 1;
+        if (hl_unroll_blocked(n->body, v, sw)) return 1;
+        if (hl_unroll_blocked(n->init, v, sw)) return 1;
+        if (hl_unroll_blocked(n->step, v, sw)) return 1;
+        if (hl_unroll_blocked(n->els, v, sw)) return 1;
+        if (hl_unroll_blocked(n->args, v, sw)) return 1;
+    }
+    return 0;
 }
 
 static int hl_unroll_trips(Node *n) {
@@ -2092,29 +2098,31 @@ static int hl_peel_blocked(Node *n, Node *v, int in_loop, int in_sw) {
     int k;
     int lp;
     int sw;
-    if (!n) return 0;
-    k = n->kind;
-    if (k == ND_GOTO || k == ND_LABEL || k == ND_ASM || k == ND_STMT_EXPR)
-        return 1;
-    if (k == ND_BREAK && !in_loop && !in_sw) return 1;
-    if (k == ND_CONTINUE && !in_loop) return 1;
-    if (k == ND_UNARY && n->op == TK_AMP && hl_same_lvar(n->lhs, v))
-        return 1;
-    if ((k == ND_ASSIGN || k == ND_COMP_ASSIGN || k == ND_POST_INC ||
-         k == ND_POST_DEC) && hl_same_lvar(n->lhs, v))
-        return 1;
-    /* a nested loop or switch covers its own children, not its siblings */
-    lp = in_loop || k == ND_WHILE || k == ND_FOR || k == ND_DO_WHILE;
-    sw = in_sw || k == ND_SWITCH;
-    if (hl_peel_blocked(n->lhs, v, lp, sw)) return 1;
-    if (hl_peel_blocked(n->rhs, v, lp, sw)) return 1;
-    if (hl_peel_blocked(n->cond, v, lp, sw)) return 1;
-    if (hl_peel_blocked(n->body, v, lp, sw)) return 1;
-    if (hl_peel_blocked(n->init, v, lp, sw)) return 1;
-    if (hl_peel_blocked(n->step, v, lp, sw)) return 1;
-    if (hl_peel_blocked(n->els, v, lp, sw)) return 1;
-    if (hl_peel_blocked(n->args, v, lp, sw)) return 1;
-    return hl_peel_blocked(n->next, v, in_loop, in_sw);
+    /* a list walked, not recursed along (selfhost ISSUES-145) */
+    for (; n; n = n->next) {
+        k = n->kind;
+        if (k == ND_GOTO || k == ND_LABEL || k == ND_ASM || k == ND_STMT_EXPR)
+            return 1;
+        if (k == ND_BREAK && !in_loop && !in_sw) return 1;
+        if (k == ND_CONTINUE && !in_loop) return 1;
+        if (k == ND_UNARY && n->op == TK_AMP && hl_same_lvar(n->lhs, v))
+            return 1;
+        if ((k == ND_ASSIGN || k == ND_COMP_ASSIGN || k == ND_POST_INC ||
+             k == ND_POST_DEC) && hl_same_lvar(n->lhs, v))
+            return 1;
+        /* a nested loop or switch covers its own children, not its siblings */
+        lp = in_loop || k == ND_WHILE || k == ND_FOR || k == ND_DO_WHILE;
+        sw = in_sw || k == ND_SWITCH;
+        if (hl_peel_blocked(n->lhs, v, lp, sw)) return 1;
+        if (hl_peel_blocked(n->rhs, v, lp, sw)) return 1;
+        if (hl_peel_blocked(n->cond, v, lp, sw)) return 1;
+        if (hl_peel_blocked(n->body, v, lp, sw)) return 1;
+        if (hl_peel_blocked(n->init, v, lp, sw)) return 1;
+        if (hl_peel_blocked(n->step, v, lp, sw)) return 1;
+        if (hl_peel_blocked(n->els, v, lp, sw)) return 1;
+        if (hl_peel_blocked(n->args, v, lp, sw)) return 1;
+    }
+    return 0;
 }
 
 /* A comparison of v with a constant, at v = x: 1/0, or -1 if c is not one */
@@ -2145,31 +2153,32 @@ static void hl_peel_find(Node *n, Node *v, int x0, int stp, int trips, int uns) 
     int k;
     int first;
     int same;
-    if (!n) return;
-    if (n->kind == ND_IF && hl_pp_n < 8) {
-        first = hl_peel_test(n->cond, v, x0, uns);
-        if (first >= 0) {
-            same = 1;
-            k = 1;
-            while (k < trips - 1) {
-                t = hl_peel_test(n->cond, v, x0 + k * stp, uns);
-                if (t != first) { same = 0; break; }
-                k = k + 1;
-            }
-            if (same && hl_peel_test(n->cond, v, x0 + (trips - 1) * stp, uns) != first) {
-                hl_pp_if[hl_pp_n] = n;
-                hl_pp_loop[hl_pp_n] = first;
-                hl_pp_n = hl_pp_n + 1;
+    /* a list walked, not recursed along (selfhost ISSUES-145) */
+    for (; n; n = n->next) {
+        if (n->kind == ND_IF && hl_pp_n < 8) {
+            first = hl_peel_test(n->cond, v, x0, uns);
+            if (first >= 0) {
+                same = 1;
+                k = 1;
+                while (k < trips - 1) {
+                    t = hl_peel_test(n->cond, v, x0 + k * stp, uns);
+                    if (t != first) { same = 0; break; }
+                    k = k + 1;
+                }
+                if (same && hl_peel_test(n->cond, v, x0 + (trips - 1) * stp, uns) != first) {
+                    hl_pp_if[hl_pp_n] = n;
+                    hl_pp_loop[hl_pp_n] = first;
+                    hl_pp_n = hl_pp_n + 1;
+                }
             }
         }
+        hl_peel_find(n->lhs, v, x0, stp, trips, uns);
+        hl_peel_find(n->rhs, v, x0, stp, trips, uns);
+        hl_peel_find(n->body, v, x0, stp, trips, uns);
+        hl_peel_find(n->els, v, x0, stp, trips, uns);
+        hl_peel_find(n->init, v, x0, stp, trips, uns);
+        hl_peel_find(n->step, v, x0, stp, trips, uns);
     }
-    hl_peel_find(n->lhs, v, x0, stp, trips, uns);
-    hl_peel_find(n->rhs, v, x0, stp, trips, uns);
-    hl_peel_find(n->body, v, x0, stp, trips, uns);
-    hl_peel_find(n->els, v, x0, stp, trips, uns);
-    hl_peel_find(n->init, v, x0, stp, trips, uns);
-    hl_peel_find(n->step, v, x0, stp, trips, uns);
-    hl_peel_find(n->next, v, x0, stp, trips, uns);
 }
 
 /* The loop's new condition (v != last), or NULL: no peel. */
@@ -2311,18 +2320,19 @@ static void hl_for_peeled(Node *n, Node *nc) {
 
 static int hl_inl_count_returns(Node *n) {
     int c;
-    if (!n) return 0;
     c = 0;
-    if (n->kind == ND_RETURN) c = 1;
-    c = c + hl_inl_count_returns(n->lhs);
-    c = c + hl_inl_count_returns(n->rhs);
-    c = c + hl_inl_count_returns(n->cond);
-    c = c + hl_inl_count_returns(n->body);
-    c = c + hl_inl_count_returns(n->init);
-    c = c + hl_inl_count_returns(n->step);
-    c = c + hl_inl_count_returns(n->els);
-    c = c + hl_inl_count_returns(n->args);
-    c = c + hl_inl_count_returns(n->next);
+    /* a list walked, not recursed along (selfhost ISSUES-145) */
+    for (; n; n = n->next) {
+        if (n->kind == ND_RETURN) c = c + 1;
+        c = c + hl_inl_count_returns(n->lhs);
+        c = c + hl_inl_count_returns(n->rhs);
+        c = c + hl_inl_count_returns(n->cond);
+        c = c + hl_inl_count_returns(n->body);
+        c = c + hl_inl_count_returns(n->init);
+        c = c + hl_inl_count_returns(n->step);
+        c = c + hl_inl_count_returns(n->els);
+        c = c + hl_inl_count_returns(n->args);
+    }
     return c;
 }
 

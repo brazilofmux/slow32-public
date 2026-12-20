@@ -138,8 +138,14 @@ static int g_ssz;
 static FILE *g_in;
 static FILE *g_out;
 
-static char g_lin_plus[128];
-static char g_lin_minus[128];
+/* A symbol, or one term of an expression, as written: room for the
+ * longest name stage08 cc writes (255) and an offset beside it.  It was
+ * 128, and a name past 127 characters in %hi(...), %lo(...) or a call
+ * was "assemble error" (selfhost ISSUES-145). */
+#define AS_SYM_MAX 512
+
+static char g_lin_plus[AS_SYM_MAX];
+static char g_lin_minus[AS_SYM_MAX];
 static int g_lin_has_plus;
 static int g_lin_has_minus;
 
@@ -456,7 +462,7 @@ static int ex_factor_abs(char *s, int *p, int *ok) {
     int q;
     int li;
     int i;
-    char name[128];
+    char name[AS_SYM_MAX];
     char *e;
 
     ex_skip(s, p);
@@ -487,7 +493,7 @@ static int ex_factor_abs(char *s, int *p, int *ok) {
     if (ex_is_id0(s[*p])) {
         i = 0;
         while (ex_is_idn(s[*p])) {
-            if (i + 1 >= 128) { *ok = 0; return 0; }
+            if (i + 1 >= AS_SYM_MAX) { *ok = 0; return 0; }
             name[i] = s[*p];
             i = i + 1;
             *p = *p + 1;
@@ -570,7 +576,7 @@ int parse_linear_expr(char *s, int *add, int *ok) {
     int v;
     int li;
     int a;
-    char part[128];
+    char part[AS_SYM_MAX];
 
     g_lin_has_plus = 0;
     g_lin_has_minus = 0;
@@ -599,7 +605,7 @@ int parse_linear_expr(char *s, int *add, int *ok) {
         end = i;
         while (beg < end && (s[beg] == ' ' || s[beg] == '\t')) beg = beg + 1;
         while (end > beg && (s[end - 1] == ' ' || s[end - 1] == '\t')) end = end - 1;
-        if (end <= beg || end - beg >= 127) { *ok = 0; return 0; }
+        if (end <= beg || end - beg >= AS_SYM_MAX) { *ok = 0; return 0; }
         memcpy(part, s + beg, end - beg);
         part[end - beg] = 0;
 
@@ -1152,9 +1158,9 @@ int handle(char *line) {
     int op;
     int off;
     int off2;
-    char sym[128];
-    char sym2[128];
-    char rexpr[128];
+    char sym[AS_SYM_MAX];
+    char sym2[AS_SYM_MAX];
+    char rexpr[AS_SYM_MAX];
     int has_lo;
     int has_hi;
     int rel_add;
@@ -1476,8 +1482,8 @@ int handle(char *line) {
         if (n != 4) return -1;
         rd = parse_reg(tok[1]); rs1 = parse_reg(tok[2]); imm = parse_num_or_abs(tok[3], &ok);
         if (!ok) {
-            if (parse_reloc_expr(tok[3], "%lo(", rexpr, 128)) {
-                parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
+            if (parse_reloc_expr(tok[3], "%lo(", rexpr, AS_SYM_MAX)) {
+                parse_sym_add(rexpr, sym, AS_SYM_MAX, &rel_add, &ok);
                 if (!ok) return -1;
                 has_lo = 1;
             }
@@ -1514,8 +1520,8 @@ int handle(char *line) {
         if (n != 4) return -1;
         rs1 = parse_reg(tok[1]); rs2 = parse_reg(tok[2]); imm = parse_num_or_abs(tok[3], &ok);
         if (!ok) {
-            if (parse_reloc_expr(tok[3], "%lo(", rexpr, 128)) {
-                parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
+            if (parse_reloc_expr(tok[3], "%lo(", rexpr, AS_SYM_MAX)) {
+                parse_sym_add(rexpr, sym, AS_SYM_MAX, &rel_add, &ok);
                 if (!ok) return -1;
                 has_lo = 1;
             }
@@ -1566,8 +1572,8 @@ int handle(char *line) {
         if (n != 3) return -1;
         rd = parse_reg(tok[1]); imm = parse_num_or_abs(tok[2], &ok);
         if (!ok) {
-            if (parse_reloc_expr(tok[2], "%hi(", rexpr, 128)) {
-                parse_sym_add(rexpr, sym, 128, &rel_add, &ok);
+            if (parse_reloc_expr(tok[2], "%hi(", rexpr, AS_SYM_MAX)) {
+                parse_sym_add(rexpr, sym, AS_SYM_MAX, &rel_add, &ok);
                 if (!ok) return -1;
                 has_hi = 1;
                 imm = 0;
@@ -1592,7 +1598,7 @@ int handle(char *line) {
         if (off >= g_tsz) return -1;
         g_text[off] = ((g_text[off] & 255) & -128) | 0x40;
         rel_add = 0;
-        parse_sym_add(tok[2], sym, 128, &rel_add, &ok);
+        parse_sym_add(tok[2], sym, AS_SYM_MAX, &rel_add, &ok);
         if (!ok) return -1;
         return add_reloc_ex(S32O_REL_JAL, off, sym, rel_add);
     }
@@ -1607,7 +1613,7 @@ int handle(char *line) {
         off = off2 - 8;
         off2 = off2 - 4;
         rel_add = 0;
-        parse_sym_add(tok[2], sym, 128, &rel_add, &ok);
+        parse_sym_add(tok[2], sym, AS_SYM_MAX, &rel_add, &ok);
         if (!ok) return -1;
         if (add_reloc_ex(S32O_REL_HI20, off, sym, rel_add) != 0) return -1;
         return add_reloc_ex(S32O_REL_LO12, off2, sym, rel_add);
@@ -1621,7 +1627,7 @@ int handle(char *line) {
         off = off2 - 8;
         off2 = off2 - 4;
         rel_add = 0;
-        parse_sym_add(tok[1], sym, 128, &rel_add, &ok);
+        parse_sym_add(tok[1], sym, AS_SYM_MAX, &rel_add, &ok);
         if (!ok) return -1;
         if (add_reloc_ex(S32O_REL_HI20, off, sym, rel_add) != 0) return -1;
         return add_reloc_ex(S32O_REL_LO12, off2, sym, rel_add);
@@ -1631,7 +1637,7 @@ int handle(char *line) {
         if (n != 2) return -1;
         if (emit32(enc_j(0x40, 0, 0)) != 0) return -1;
         rel_add = 0;
-        parse_sym_add(tok[1], sym, 128, &rel_add, &ok);
+        parse_sym_add(tok[1], sym, AS_SYM_MAX, &rel_add, &ok);
         if (!ok) return -1;
         return add_reloc_ex(S32O_REL_JAL, cur_off() - 4, sym, rel_add);
     }
@@ -1698,7 +1704,7 @@ int handle(char *line) {
         if (off >= g_tsz) return -1;
         g_text[off] = ((g_text[off] & 255) & -128) | 0x40;
         rel_add = 0;
-        parse_sym_add(tok[1], sym, 128, &rel_add, &ok);
+        parse_sym_add(tok[1], sym, AS_SYM_MAX, &rel_add, &ok);
         if (!ok) return -1;
         return add_reloc_ex(S32O_REL_JAL, off, sym, rel_add);
     }

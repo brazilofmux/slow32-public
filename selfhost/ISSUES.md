@@ -5186,3 +5186,66 @@ The manual's chapter 13 said malloc's 8-byte alignment was
 _Alignof(max_align_t), which is 4; and chapter 7 now says what stage08
 cc refuses: _Alignas on a VLA, and a local aligned past 4 in a variadic
 function.
+
+### 145. [RESOLVED 2026-12-20] The limits: long names in the kit's assembler, its linker's fixed buffers, lists walked by recursion, and no guard under a stack
+
+Found writing the C manual's appendix A, which measures 5.2.4.1's
+limits: a program of one shape for each, at its minimum and at 8, 64
+and 512 times it, built by s32kcc and run.
+
+- The kit's assembler held a symbol in 128 bytes, and stage08 cc
+  writes names of 255.  An external name past 127 characters in
+  %hi(), %lo() or a call was "assemble error at line N".  AS_SYM_MAX
+  (512) sizes them all.
+- Making those buffers larger made the stage07-built assembler fail on
+  every file.  handle()'s frame passed 2,048 bytes, and stage07
+  restored a callee-saved register from past fp-2048 through r1, the
+  return value: handle() returned a stack address, read as failure.
+  stage08 has restored such a register through itself since 2026-08
+  (sbasic's parse_primary); stage07 and stage06 had not, and do now.
+  No function of stage08's compiler has such a frame, so cc.s32x's
+  code is what it was.
+- The kit's linker merged code, data and its input in fixed buffers
+  of 8 MB, 1 MB and 4 MB: an initialized array of 1.6 MB was "section
+  buffer overflow", and an object of 262,080 external names "file too
+  large".  They grow now, as read-only data has since ISSUES-99.
+  stage07's own tools keep their sizes; they build stage08 alone.
+- The AST optimizer (opt_fold, opt_dce), the inliner's and the loop
+  peeler's and unroller's walks, sema_check_folds and
+  local_init_patch_offsets recursed along a list, a frame an element.
+  A switch of 65,472 cases and a macro's call of 65,024 arguments
+  overflowed the compiler's 16 MB stack; a block of 78,125 statements
+  did.  They walk a list now and recurse only into a node's children.
+  The output is byte for byte what it was (s12cc.c, sqlite3.c and
+  stage08's tests).
+- With --heap-size max both linkers put the host window right under
+  the stack, and when a --heap-size made the address space grow, the
+  window ended where the stack did.  A stack overflow wrote into the
+  I/O ring and the heap in silence: cc.s32x on a nesting too deep for
+  its stack failed later in its I/O, printed its usage, or passed by
+  luck -- the 65,024-argument call above passed so.  64 KB under the
+  stack is left unmapped now (STACK_GUARD, both linkers), and an
+  overflow faults where it happens on the interpreter, slow32-fast and
+  the DBT.  qemu does not check the gaps (docs/SPEC.md 6.2).
+- sema_has_const_member, asked of every lvalue, scanned every member
+  of the program at each level of nesting: structures nested 4,032
+  deep took six minutes to compile, and now take eight seconds.  A
+  complete structure's answer is kept.
+- A source file's name past 511 characters, and a #line file name,
+  were cut there in silence, and __FILE__ and the messages named
+  another file.  Both are refused, the #line against the file it is
+  in.
+
+Left as they are, and in the appendix: names of 255 characters; a
+nesting as deep as the compiler's stack holds (blocks to 11,572,
+parentheses to 17,482, structures to 15,084, a chain of operators in
+a line of 226,248 characters), past which it faults; the register
+allocator's time, the cube of the values live at once (1,016
+parameters used together take 6 seconds, 4,064 take 8 minutes); and
+a jump within a compilation reaching 1 MB, which a switch of 65,472
+cases passes.
+
+stage08's run-tests.sh has test_kit_limits (255-character names and
+5 MB of initialized data, end to end through stage08's own tools; the
+old kit refuses it), test_long_lists and msg_linename;
+c-conformance has 6.5.16-assign-nested-const-member.

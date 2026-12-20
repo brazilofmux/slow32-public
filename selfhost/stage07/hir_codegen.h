@@ -2039,11 +2039,17 @@ static void hcg_restore_reg(int reg, int off) {
         cg_n(off);
         cg_c(10);
     } else {
-        hcg_li(1, off);
-        cg_rrr("add", 1, 30, 1);
+        /* the register being restored is its own address scratch: it is
+         * dead until the load.  r1 here was the return value, and a
+         * function whose saved registers lay past fp-2048 returned a
+         * stack address (selfhost ISSUES-145; stage08 had the fix). */
+        hcg_li(reg, off);
+        cg_rrr("add", reg, 30, reg);
         cg_s("    ldw r");
         cg_n(reg);
-        cg_s(", r1, 0\n");
+        cg_s(", r");
+        cg_n(reg);
+        cg_s(", 0\n");
     }
 }
 

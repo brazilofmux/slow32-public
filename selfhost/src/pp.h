@@ -2415,6 +2415,14 @@ static void pp_set_source_file(char *path) {
         pp_file_note();
         return;
     }
+    /* refused, not cut: __FILE__ and the messages would name another
+     * file (selfhost ISSUES-145) */
+    if (strlen(path) >= PP_FILE_LEN) {
+        fdputs("s12cc: source file name too long: ", 2);
+        fdputs(path, 2);
+        fdputc(10, 2);
+        exit(1);
+    }
     while (path[i] != 0 && i < PP_FILE_LEN - 1) {
         pp_curfile[i] = path[i];
         i = i + 1;
@@ -3531,10 +3539,16 @@ static void pp_line_directive(void) {
             pp_error("invalid filename for #line directive");
     }
     if (src != 0) {
-        /* the string's contents, escapes left as written */
+        /* the string's contents, escapes left as written; measured
+         * first, so that a name too long is told against the file the
+         * directive is in */
+        k = 1;
+        while (src[k] != 34 && src[k] != 0 && src[k] != 10) k = k + 1;
+        if (k - 1 > PP_FILE_LEN - 1)
+            pp_error("#line file name longer than 511 characters");
         i = 0;
         k = 1;
-        while (src[k] != 34 && src[k] != 0 && src[k] != 10 && i < PP_FILE_LEN - 1) {
+        while (src[k] != 34 && src[k] != 0 && src[k] != 10) {
             pp_curfile[i] = src[k];
             i = i + 1;
             k = k + 1;
