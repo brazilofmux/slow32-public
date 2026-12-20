@@ -6717,15 +6717,28 @@ static int ps_init_addr_const(int gidx, int rel_off, int sz) {
     return 1;
 }
 
-/* Is the string literal just read followed by + or - (after any
- * literals it concatenates with)?  Then the initializer is "hello" + 1,
- * an address constant, not the string.  Read from the raw text: lexing
- * a string adds it to the pool. */
-static int ps_string_then_offset(void) {
+/* Is the string literal just read followed, after any literals it
+ * concatenates with, by an operator?  Then it begins an expression --
+ * "hello" + 1, an address constant, or "xyz"[i], a character -- and is
+ * not the string that initializes a whole array or pointer.  Read from
+ * the raw text: lexing a string adds it to the pool.  Comments are
+ * skipped; the end of a macro's text, or anything not an operator,
+ * leaves the literal a string. */
+static int ps_string_then_operator(void) {
     char *p;
     p = lex_rp;
     while (1) {
         while (*p == 32 || *p == 9 || *p == 10 || *p == 13) p = p + 1;
+        if (*p == 47 && p[1] == 42) {                   /* a comment */
+            p = p + 2;
+            while (*p != 0 && !(*p == 42 && p[1] == 47)) p = p + 1;
+            if (*p != 0) p = p + 2;
+            continue;
+        }
+        if (*p == 47 && p[1] == 47) {
+            while (*p != 0 && *p != 10) p = p + 1;
+            continue;
+        }
         if (*p != 34) break;
         p = p + 1;
         while (*p != 0 && *p != 34) {
@@ -6734,7 +6747,11 @@ static int ps_string_then_offset(void) {
         }
         if (*p == 34) p = p + 1;
     }
-    return *p == 43 || *p == 45;
+    /* [ ( . + - * / % < > = ! & | ^ ? */
+    return *p == 91 || *p == 40 || *p == 46 || *p == 43 || *p == 45 ||
+           *p == 42 || *p == 47 || *p == 37 || *p == 60 || *p == 62 ||
+           *p == 61 || *p == 33 || *p == 38 || *p == 124 || *p == 94 ||
+           *p == 63;
 }
 
 /* A file-scope scalar's initializer that is not a literal or a name:
@@ -7124,7 +7141,7 @@ static int parse_global_init_array_at(int elem_ty, int count, int gidx, int base
     elem_sz = ty_size(elem_ty);
     ec = ps_init_elem_cty(ps_init_take());
     if (ps_is_string_elem(elem_ty)) ps_braced_string_open(1);   /* { "ab" } */
-    if (ps_is_string_elem(elem_ty) && lex_tok == TK_STRING) {
+    if (ps_is_string_elem(elem_ty) && lex_tok == TK_STRING && !ps_string_then_operator()) {
         sp_idx = parse_string_literal();
         ps_braced_string_close();
         ps_init_string_check(sp_idx, elem_ty, count);
@@ -7545,7 +7562,12 @@ static void ps_braced_string_open(int char_array) {
     if (!char_array || lex_tok != TK_LBRACE) return;
     ps_lex_mark();
     next();
-    if (lex_tok == TK_STRING) { ps_lex_commit(); ps_str_braced = 1; return; }
+    /* { "xyz"[i], 0 } is a list whose first element uses a literal */
+    if (lex_tok == TK_STRING && !ps_string_then_operator()) {
+        ps_lex_commit();
+        ps_str_braced = 1;
+        return;
+    }
     ps_lex_rewind();
 }
 
@@ -7693,7 +7715,7 @@ static void parse_global_init_value_at(int ty, int arr_count, int gidx, int rel_
         parse_global_init_struct_at(ty, gidx, rel_off);
         return;
     }
-    if (ty_is_ptr(ty) && lex_tok == TK_STRING) {
+    if (ty_is_ptr(ty) && lex_tok == TK_STRING && !ps_string_then_operator()) {
         sp_idx = parse_string_literal();
         ps_ginit_add_reloc_at(gidx, rel_off, GIRELOC_STRING, sp_idx, ty_size(ty));
         return;
@@ -9555,7 +9577,7 @@ static int parse_local_init_array_at(int elem_ty, int count, int rel_off) {
     elem_sz = ty_size(elem_ty);
     ec = ps_init_elem_cty(ps_init_take());
     if (ps_is_string_elem(elem_ty)) ps_braced_string_open(1);   /* { "ab" } */
-    if (ps_is_string_elem(elem_ty) && lex_tok == TK_STRING) {
+    if (ps_is_string_elem(elem_ty) && lex_tok == TK_STRING && !ps_string_then_operator()) {
         sp_idx = parse_string_literal();
         ps_braced_string_close();
         ps_init_string_check(sp_idx, elem_ty, count);
@@ -12580,7 +12602,7 @@ plain_named:
                     ps_ginit_begin(idx);
                     parse_global_init_value(xty, idx);
                     ps_ginit_finish(idx);
-                } else if (lex_tok == TK_STRING && !ps_string_then_offset()) {
+                } else if (lex_tok == TK_STRING && !ps_string_then_operator()) {
                     ps_set_str_init(idx, parse_string_literal());
                 } else if (ty_is_fp(xty)) {
                     /* float/double global initializer: FP literal or

@@ -2549,65 +2549,53 @@ match(const char **sp, const char *t)
 	}
 
 #ifndef No_Hex_NaN
+/* NAN(n-char-sequence) (C11 7.22.1.3p3): the sequence is digits, letters
+ * and underscores, and the parentheses are part of the subject only when
+ * it is all of those and the ')' is there -- "nan(1 2)" is "nan".  The
+ * result is a quiet NaN.  Its payload, which the standard leaves to the
+ * implementation, is glibc's: the sequence as an integer in C's notation
+ * (decimal, 0x hexadecimal, 0 octal), none if it is not one.  Gay's
+ * version read hexadecimal, skipped spaces and any other character to a
+ * ')', and left the quiet bit clear: nan(123) was a signalling NaN. */
  static void
 hexnan(U *rvp, const char **sp)
 {
-	ULong c, x[2];
-	const char *s;
-	int c1, havedig, udx0, xshift;
+	const char *s = *sp + 1, *d;
+	unsigned long long n = 0;
+	int base = 10, ok = 1, c, v;
 
-	/**** if (!hexdig['0']) hexdig_init(); ****/
-	x[0] = x[1] = 0;
-	havedig = xshift = 0;
-	udx0 = 1;
-	s = *sp;
-	/* allow optional initial 0x or 0X */
-	while((c = *(const unsigned char*)(s+1)) && c <= ' ')
-		++s;
-	if (s[1] == '0' && (s[2] == 'x' || s[2] == 'X'))
-		s += 2;
-	while((c = *(const unsigned char*)++s)) {
-		if ((c1 = hexdig[c]))
-			c  = c1 & 0xf;
-		else if (c <= ' ') {
-			if (udx0 && havedig) {
-				udx0 = 0;
-				xshift = 1;
-				}
+	for(d = s; ; d++) {
+		c = *(const unsigned char *)d;
+		if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')
+		 || (c >= 'A' && c <= 'Z') || c == '_')
 			continue;
-			}
-#ifdef GDTOA_NON_PEDANTIC_NANCHECK
-		else if (/*(*/ c == ')' && havedig) {
-			*sp = s + 1;
-			break;
-			}
+		break;
+		}
+	if (*d != ')')
+		return;	/* not a sequence: the subject ends before '(' */
+	*sp = d + 1;
+	if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X') && s + 2 < d) {
+		base = 16;
+		s += 2;
+		}
+	else if (s[0] == '0')
+		base = 8;
+	if (s == d)
+		ok = 0;
+	for(; s < d && ok; s++) {
+		c = *(const unsigned char *)s;
+		v = c >= '0' && c <= '9' ? c - '0'
+		  : c >= 'a' && c <= 'f' ? c - 'a' + 10
+		  : c >= 'A' && c <= 'F' ? c - 'A' + 10 : 99;
+		if (v >= base)
+			ok = 0;
 		else
-			return;	/* invalid form: don't change *sp */
-#else
-		else {
-			do {
-				if (/*(*/ c == ')') {
-					*sp = s + 1;
-					break;
-					}
-				} while((c = *++s));
-			break;
-			}
-#endif
-		havedig = 1;
-		if (xshift) {
-			xshift = 0;
-			x[0] = x[1];
-			x[1] = 0;
-			}
-		if (udx0)
-			x[0] = (x[0] << 4) | (x[1] >> 28);
-		x[1] = (x[1] << 4) | c;
+			n = n * base + v;
 		}
-	if ((x[0] &= 0xfffff) || x[1]) {
-		word0(rvp) = Exp_mask | x[0];
-		word1(rvp) = x[1];
-		}
+	if (!ok)
+		n = 0;
+	word0(rvp) = Exp_mask | 0x80000 | ((ULong)(n >> 32) & 0x7ffff);
+	word1(rvp) = (ULong)n;
 	}
 #endif /*No_Hex_NaN*/
 #endif /* INFNAN_CHECK */
@@ -3048,6 +3036,10 @@ gethex(const char **sp, U *rvp, int rounding, int sign MTd)
 		rshift(b,n);
 		e = emin;
 		}
+	/* a subnormal result that is not exact underflows: ERANGE, as
+	 * the decimal path and glibc have it (7.22.1.3p10) */
+	if (denorm && lostbits)
+		Set_errno(ERANGE);
 	if (lostbits) {
 		up = 0;
 		switch(rounding) {

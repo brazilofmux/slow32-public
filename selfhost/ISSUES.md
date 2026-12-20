@@ -4971,3 +4971,56 @@ regression/libc-tests has string_char (the terminator, through a
 volatile so that clang calls the library) and string_random (three
 thousand of those random cases, a checksum per group of functions);
 both run against the host's library too.
+
+### 139. [RESOLVED 2026-12-20] <stdlib.h>: qsort on equal keys, strtod's nan(n), strtof's ties; string literals in initializer expressions
+
+Found writing the C manual's chapter 13, on <stdlib.h> and <inttypes.h>,
+mostly by random differentials against the host's library: the strto*
+family (6,000 integer and 20,000 floating inputs, all three libraries
+now print the same bits), qsort, the allocation functions.
+
+In both libraries:
+
+- qsort was quadratic on equal keys: its partition sent every key equal
+  to the pivot to one side, and 20,000 equal keys took 200 million
+  comparisons -- a program sorting a large array with few distinct keys
+  all but hung.  The two copies (runtime/stdlib_extra.c and the kit's
+  qsort.c) are one file now, runtime/qsort.c: introsort, Hoare's
+  partition with both scans stopping on equal keys, Tukey's ninther for
+  the pivot, heapsort when the partitions go 2*log2(n) deep.  Every
+  shape tried -- sorted, reversed, equal, two keys, organ pipe, random --
+  is under 20*n comparisons for n = 20,000.
+- strtod("nan(123)") was a signalling NaN, its quiet bit clear, where
+  7.22.1.3p4 has a quiet one; the payload was read as hexadecimal, and
+  Gay's hexnan skipped spaces and any character up to a ')', so
+  "nan(1 2)" was taken whole where C's n-char-sequence (digits, letters,
+  _) ends the subject at "nan".  Now quiet, the grammar exact, and the
+  payload glibc's (an integer in C's notation); strtof keeps it too.
+- strtof rounded a hexadecimal tie away from even when a second point
+  followed the number: "0x51cf56.4.e" was checked as 0x51cf564e, the
+  point skipped and the "e" read as a digit.
+- ERANGE on underflow, the implementation's choice (7.22.1.3p10), was
+  three choices: set for a decimal subnormal, never for a hexadecimal
+  one, and by strtof for every subnormal float, exact or not.  It is now
+  IEEE's underflow everywhere, as glibc has it: a zero from a nonzero
+  input, or a subnormal that is not the input exactly.
+
+In stage08 cc:
+
+- A string literal that begins an expression in a braced initializer --
+  char c[2] = { "xyz"[i], 0 }, or { "cd" + 1 } for a member pointer --
+  was taken for the { "string" } form of 6.7.9p14 and refused:
+  "expected '}' before '['".  The test after the literal, whether an
+  operator follows it, was + and - only and for file-scope pointers
+  only (ps_string_then_offset); it is every operator now, comments
+  skipped, at each place a literal may be a whole initializer
+  (ps_string_then_operator).
+
+Checked and left: malloc(0), calloc(0, n) and realloc(p, 0) give a null
+pointer in both libraries (realloc freeing p), and a failed allocation
+leaves errno alone; C allows both.  clang removes a malloc whose result
+is only tested and freed, and reports success for any size -- the
+as-if rule, not the library.
+
+regression/libc-tests has stdlib_qsort and strtod_more, both held to
+the host's library too; stage08's run-tests.sh has test_literal_elems.

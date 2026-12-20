@@ -172,10 +172,15 @@ static int cmp_midpoint(const char *s, uint64_t M, long K) {
     if (!big_init(&a, cap)) return 2;
     if (!big_init(&b, cap)) { free(a.w); return 2; }
 
-    /* a = the digits as an integer */
-    for (p = dstart; ; p++) {
+    /* a = the digits as an integer: to the end of what was counted above,
+     * one point skipped (a second ends the number: "0x5.4.e" is 0x5.4,
+     * and its "e" was read as a digit) */
+    {
+        long left = ndig;
+    for (p = dstart; left > 0; p++) {
         int c = (unsigned char)*p;
         if (c == '.') continue;
+        left--;
         if (hex) {
             int v = hexval(c);
             if (v < 0) break;
@@ -184,6 +189,7 @@ static int cmp_midpoint(const char *s, uint64_t M, long K) {
             if (c < '0' || c > '9') break;
             big_muladd(&a, 10, (uint32_t)(c - '0'));
         }
+    }
     }
     /* b = M */
     b.w[0] = (uint32_t)M;
@@ -221,8 +227,19 @@ float strtof(const char *nptr, char **endptr) {
     d = dtoa_strtod(nptr, &end);
     if (endptr) *endptr = end;
     if (errno == 0) errno = saved;
-    if (end == nptr || d != d || d == 0 || (d - d) != 0) {
-        /* nothing read, a NaN, a zero, or an infinity: as strtod had it */
+    if (d != d) {
+        /* a NaN: quiet, with nan(n)'s payload in the float's low bits, as
+         * glibc has it (the conversion keeps a double's high bits) */
+        uint64_t db;
+        uint32_t fb;
+        memcpy(&db, &d, sizeof db);
+        fb = (uint32_t)(db >> 32) & 0x80000000u;
+        fb |= 0x7fc00000u | ((uint32_t)db & 0x3fffffu);
+        memcpy(&f, &fb, sizeof f);
+        return f;
+    }
+    if (end == nptr || d == 0 || (d - d) != 0) {
+        /* nothing read, a zero, or an infinity: as strtod had it */
         return (float)d;
     }
     f = (float)d;
@@ -277,6 +294,17 @@ float strtof(const char *nptr, char **endptr) {
             }
         }
     }
-    if (f == 0 || (f < FLT_MIN && f > -FLT_MIN)) errno = ERANGE;    /* underflow */
+    /* underflow: a zero from a nonzero input, or a subnormal that is not
+     * the input exactly (7.22.1.3p10; ERANGE as glibc sets it, and the
+     * decimal and hexadecimal paths of strtod).  A subnormal float is
+     * m * 2^-149, which the input is compared with exactly. */
+    if (f == 0) {
+        errno = ERANGE;
+    } else if (f < FLT_MIN && f > -FLT_MIN) {
+        float af = f < 0 ? -f : f;
+        uint32_t m;
+        memcpy(&m, &af, sizeof m);
+        if (cmp_midpoint(nptr, m, -149) != 0) errno = ERANGE;
+    }
     return f;
 }

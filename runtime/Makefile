@@ -50,7 +50,7 @@ LIBM_CFLAGS = -fno-builtin -Ilibm/musl/src/math -Ilibm/musl/src/internal \
 
 # Core C library objects (common to all libc versions)
 LIBC_CORE_OBJS = string.s32o string_extra.s32o \
-                 malloc.s32o stdlib.s32o stdlib_extra.s32o stdlib_utils.s32o \
+                 malloc.s32o stdlib.s32o stdlib_extra.s32o qsort.s32o stdlib_utils.s32o \
                  convert.s32o convert_extra.s32o ctype.s32o \
                  printf_enhanced.s32o start.s32o yield.s32o \
                  cxxabi.s32o time_extra.s32o time_stubs.s32o time_std.s32o math_int.s32o dtoa.s32o errno.s32o \
@@ -104,7 +104,7 @@ ALL_OBJS = $(STARTUP_OBJ) $(LOCALES_OBJ) $(COMPILER_RT_OBJS) $(LIBC_CORE_OBJS) $
 
 # C source files that need compilation
 C_SOURCES = printf_enhanced.c convert.c builtins.c powi.c string.c malloc.c stdlib_utils.c \
-            stdio.c memstream.c stdlib_extra.c string_extra.c ctype.c \
+            stdio.c memstream.c stdlib_extra.c qsort.c string_extra.c ctype.c \
             stdio_minimal.c convert_extra.c \
             stdio_buffered.c flush_mmio.c flush_debug.c \
             debug_char.c yield.c putchar.c mmio_request.c time_mmio.c \
