@@ -4716,3 +4716,58 @@ And these, on programs that were not valid or that it refused:
 
 stage08's run-tests.sh has test_expressions (both compilers return 0 on
 it) and two more cases in e2e-messages.
+
+### 133. [RESOLVED 2026-12-19] Declarations: nested declarators, array typedefs, linkage and enumerator clashes
+
+Found writing the C manual's chapter 7, on declarations.  These could
+give a correct program a wrong answer:
+
+- A parameter declared double (*(*cb)(int))(double) -- a pointer to a
+  function returning a pointer to a function -- lost its second
+  parameter list, so cb(1)(9) passed the int 9 where a double was
+  wanted.  A structure member of that shape did the same: s.mm(0)(5).
+  ps_gd_parse reads a declarator of any nesting, and the global, local,
+  typedef, parameter, member and type-name paths take it.
+- GNU C's zero-size member, char data[0], was taken for one element: a
+  structure ending in one was 8 bytes where clang's is 4, so the two
+  compilers' objects disagreed.  It has no bytes now; a zero-size
+  object of static storage, which was 4 bytes, is refused.
+
+And these, on programs that were not valid or that it refused:
+
+- Declarators nested past the shapes the parser knew were refused at
+  file scope, in a block and in a typedef: int (**app)[3], double
+  (*(*gfp)(int))(double).  An array of function pointers could not be a
+  member, and (*p)[*] could not be a parameter.
+- typedef int M[2][3] was refused, typedef vec3 mat3[2] made rows of
+  pointers, and a union member int m[2][3] had no row width, so
+  u.m[1][0] was "indirection requires a pointer operand".  An array
+  typedef keeps every dimension now, in objects, members, arrays of it
+  and parameters (a row pointer).
+- A union initializer stopped after its first member, so { .c = 1,
+  .n = 7 } was "expected '}'"; a later designator initializes its
+  member instead (6.7.9p17).
+- An inline definition (6.7.4p7) was .global, so a header's inline
+  function, with the extern declaration in one file, was "multiple
+  definition" at link time.  Its symbol is the file's own now.  A
+  modifiable static object in one has clang's warning.
+- static int a; int a; was taken and made a external; it is refused,
+  as clang refuses it (6.2.2p7).
+- enum { A, A }, enum { X }; int X; and int Y; enum { Y } were taken
+  (6.7p3).  Enumerators record their scope now.
+- int a[const 4] as a parameter was assignable; it is int *const a.
+- sizeof of int t[] or extern int e[] was 4; the array is incomplete
+  until a declaration sizes it (6.5.3.4p1).
+- struct outer { struct inner; int y; } took inner's members,
+  Microsoft's extension; it declares nothing, with clang's warning.
+- [0] is taken with clang's warning, as an extension.
+- _Static_assert's failure did not say the program's message.
+- A static const local was in .data; it is in read-only data, as a
+  file-scope const object is and as clang places it.
+
+Left as they are: an enumerator past int is refused (clang takes it as
+an extension), and so is a tentative definition of a static array with
+no size (undefined; clang gives it one element).
+
+stage08's run-tests.sh has test_declarations (both compilers return 0
+on it) and five more cases in e2e-messages.

@@ -441,7 +441,7 @@
 6.7.6.2-vla-sizeof PASS
 6.7.6.2-vla-static DIAG
 6.7.6.2-vla-typedef-eval PASS
-6.7.6.2-zero-size ACCEPTS
+6.7.6.2-zero-size DIAG
 6.7.6.3-array-param-qualifiers PASS
 6.7.6.3-conflicting-proto DIAG
 6.7.6.3-function-param PASS

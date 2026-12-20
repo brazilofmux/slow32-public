@@ -160,6 +160,9 @@ static void sema_const_conv(Node *at, int lt, Node *r, int bits);    /* sema.h *
 /* inline in the file-scope declaration being read (ps_storage_next):
  * an object may not be inline, nor main (6.7.4p3, 5.1.2.2.1) */
 static int ps_top_inline;
+static int ps_dr_static;     /* a file-scope declaration's static and extern (ps_decl_keep) */
+static int ps_dr_extern;
+static int ps_fn_inline_ext; /* the function being defined is an inline definition (6.7.4p7) */
 static int ps_pend_alignas;      /* _Alignas read before parse_type ... */
 static int ps_type_alignas;      /* ... and the declaration's, once parse_type has run */
 static void ps_read_alignas(void);
@@ -201,6 +204,7 @@ static void ps_set_gcols(int gi, int cols);
 static void ps_mangle_static(char *func, char *var);
 static int add_global(char *name, int ty, int size_bytes);
 static int ps_decl_inner;          /* a typedef'd array's own dimension (parse_local_array_dims) */
+static int ps_decl_inner_cty;      /* ... and its C type, whose shape an array of arrays has */
 static void ps_align_stack(int a);
 /* static in the file-scope declaration being read: one that follows a
  * declaration with external linkage is an error (6.2.2p7) */
@@ -369,13 +373,80 @@ static int ps_dims_shape(int *dims, int nd, int *psub) {
     return prod * dims[0];
 }
 
+/* A typedef'd array type's own dimensions, outermost first, from its C
+ * type: typedef int M[2][3] has two, and so has typedef V M2[2] for
+ * typedef int V[3].  Returns how many (16 at most); 0 when c is no
+ * array. */
+static int ps_td_dims(int c, int *dims) {
+    int nd;
+    nd = 0;
+    while (c > 0 && ct_is_array(c) && nd < 16) {
+        dims[nd] = ct_countof(c);
+        nd = nd + 1;
+        c = ct_baseof(c);
+    }
+    return nd;
+}
+
+static int ps_inner_tdd[16];       /* a typedef's dimensions, read by ps_td_dims */
+
+/* Is C type c an array of arrays: a typedef'd array with more than one
+ * dimension, which the paths taking one count do not shape? */
+static int ps_cty_multi(int c) {
+    return c > 0 && ct_is_array(c) && ct_is_array(ct_baseof(c));
+}
+
+/* An object of such a typedef with no dimensions of its own: its
+ * elements in all, and in *pcols and ps_dims_sub its row shape, as if
+ * the dimensions had followed its name. */
+static int ps_td_total(int c, int *pcols) {
+    int dims[16];
+    int nd;
+    int i;
+    int total;
+    nd = ps_td_dims(c, dims);
+    total = 1;
+    i = 0;
+    while (i < nd) { total = total * dims[i]; i = i + 1; }
+    *pcols = nd >= 2 ? ps_dims_shape(dims + 1, nd - 1, &ps_dims_sub) : 0;
+    if (nd < 2) ps_dims_sub = 0;
+    return total;
+}
+
+/* dims[0..nd) followed by a typedef'd array's own dimensions: its count,
+ * or each of its dimensions when tdc is an array of arrays.  Returns the
+ * new count of dimensions, past 16 when there are too many. */
+static int ps_append_td_dims(int *dims, int nd, int tdc, int count) {
+    int k;
+    int i;
+    if (!ps_cty_multi(tdc)) {
+        if (nd < 16) dims[nd] = count;
+        return nd + 1;
+    }
+    k = ps_td_dims(tdc, ps_inner_tdd);
+    i = 0;
+    while (i < k) {
+        if (nd < 16) dims[nd] = ps_inner_tdd[i];
+        nd = nd + 1;
+        i = i + 1;
+    }
+    return nd;
+}
+
 /* The dimensions after an array's first, the cursor on the `[` of the
  * second (or past the last): each must be sized.  extra, when > 0, is
- * a typedef'd array's own dimension, the innermost.  Returns what
+ * a typedef'd array's own dimension, the innermost -- or, when
+ * ps_inner_td is an array of arrays, its dimensions.  Returns what
  * ps_dims_shape does. */
+static int ps_inner_td;
 static int ps_inner_dims(int extra, int *psub) {
     int dims[16];
     int nd;
+    int k;
+    int i;
+    int tdc;
+    tdc = ps_inner_td;
+    ps_inner_td = 0;
     nd = 0;
     while (lex_tok == TK_LBRACK) {
         next();
@@ -391,7 +462,16 @@ static int ps_inner_dims(int extra, int *psub) {
         }
         expect(TK_RBRACK);
     }
-    if (extra > 0) {
+    if (extra > 0 && ps_cty_multi(tdc)) {
+        k = ps_td_dims(tdc, ps_inner_tdd);
+        if (nd + k > 16) p_error("too many array dimensions");
+        i = 0;
+        while (i < k && nd < 16) {
+            dims[nd] = ps_inner_tdd[i];
+            nd = nd + 1;
+            i = i + 1;
+        }
+    } else if (extra > 0) {
         dims[nd] = extra;
         nd = nd + 1;
     }
@@ -440,6 +520,12 @@ static int ps_member_cty(int mi) {
     int esz;
     int count;
     int t;
+    /* an array member read by ps_member_gen: its type whole */
+    if (stm_is_arr[mi] && ps_pending_member_cty > 0 && ct_is_array(ps_pending_member_cty)) {
+        t = ps_pending_member_cty;
+        ps_pending_member_cty = 0;
+        return t;
+    }
     if (!stm_is_arr[mi] && stm_arr_cols[mi] > 0 && ty_is_ptr(stm_type[mi])) {
         /* T (*name)[N]: a pointer to an array of N (its declarator went
          * through the function-pointer path, so the pending C type is a
@@ -840,6 +926,7 @@ static int *ps_girel_count;
 /* The size an array's declaration wrote, kept for the next to agree
  * with: the first one written, in bytes. */
 static int *ps_gdeclsz;
+static int *ps_gunsized;   /* an array every declaration of which so far has no size */
 static int ps_nglobals_cap;
 
 /* room for need entries (tables.h, TAB_PS_GLOBALS) */
@@ -869,6 +956,7 @@ static void ps_globals_room(int need) {
         tab_add((char **)&ps_girel_start, (int)sizeof(int), TAB_PS_GLOBALS, 0);
         tab_add((char **)&ps_girel_count, (int)sizeof(int), TAB_PS_GLOBALS, 0);
         tab_add((char **)&ps_gdeclsz, (int)sizeof(int), TAB_PS_GLOBALS, 0);
+        tab_add((char **)&ps_gunsized, (int)sizeof(int), TAB_PS_GLOBALS, 0);
     }
     tab_grow(TAB_PS_GLOBALS, &ps_nglobals_cap, 1024, need);
 }
@@ -907,6 +995,7 @@ static int   ps_labels_cap;
 /* Enum constant table */
 static char **ps_cname;
 static int *ps_cval;
+static int *ps_cscope;  /* the scope it was declared in: ps_scope_id, 0 at file scope */
 static int   ps_nconsts;
 static int ps_nconsts_cap;
 
@@ -916,6 +1005,7 @@ static void ps_consts_room(int need) {
     if (ps_nconsts_cap == 0) {
         tab_add((char **)&ps_cname, (int)sizeof(char *), TAB_PS_CONSTS, 0);
         tab_add((char **)&ps_cval, (int)sizeof(int), TAB_PS_CONSTS, 0);
+        tab_add((char **)&ps_cscope, (int)sizeof(int), TAB_PS_CONSTS, 0);
     }
     tab_grow(TAB_PS_CONSTS, &ps_nconsts_cap, 1024, need);
 }
@@ -968,6 +1058,7 @@ static int   ps_type_fpn;
  * the last without a word, and calls to those were "undeclared". */
 static int    ps_funcs_cap;
 static int   *ps_fdefined; /* 1 once its body has been read */
+static int   *ps_fext;     /* 1 once a file-scope declaration has no inline, or has extern */
 static char **ps_fname;
 static int   *ps_ftype;
 static int   *ps_fcty;   /* the function's C type (ctype.h), docs/TYPES.md */
@@ -1005,6 +1096,7 @@ static void ps_funcs_room(void) {
     if (ps_nfuncs < ps_funcs_cap) return;
     if (ps_funcs_cap == 0) {
         tab_add((char **)&ps_fdefined, (int)sizeof(int), TAB_PS_FUNCS, 0);
+        tab_add((char **)&ps_fext, (int)sizeof(int), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_fname, (int)sizeof(char *), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_ftype, (int)sizeof(int), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_fcty, (int)sizeof(int), TAB_PS_FUNCS, 0);
@@ -1546,6 +1638,7 @@ static struct tab_nix ps_cix;
 static struct tab_nix ps_tix;
 static struct tab_nix ps_fix;
 
+static void ps_enum_clash_check(char *name);
 static int find_const(char *name) {
     return tab_nix_find(&ps_cix, ps_cname, ps_nconsts, name);
 }
@@ -1659,6 +1752,236 @@ static int ps_fp_get_ret(int base) {
     return ps_fpret[base];
 }
 
+/* --- A declarator by C's own grammar (6.7.6) ---
+ *
+ * The declarator paths below read the shapes they know, one at a time:
+ * T (*name)(params), T (*name[N])(params), T (*name)[N] and the like.  A
+ * declarator nested past those -- a pointer to a function returning a
+ * pointer to a function, int (*(*fpf)(int))(double), or a pointer to a
+ * pointer to an array -- was "expected name in fn ptr decl".  These read
+ * any declarator, recursively, into a list of type constructors and
+ * apply them to the base type: the C type is the answer, and the machine
+ * type is ct_mty's of it.  Calls through what they declare go by the C
+ * type (sema_call_by_cty).  They are used where the shape-by-shape paths
+ * would refuse, so a declaration that worked before is read as before. */
+#define PS_GD_MAX 64
+#define PS_GD_STAR 1
+#define PS_GD_ARRAY 2
+#define PS_GD_FUNC 3
+static int ps_gd_op[PS_GD_MAX];
+static int ps_gd_a[PS_GD_MAX];
+static int ps_gd_b[PS_GD_MAX];
+static int ps_gd_top[PS_GD_MAX];
+static int ps_gd_ta[PS_GD_MAX];
+static int ps_gd_tb[PS_GD_MAX];
+static int ps_gd_n;
+static char ps_gd_name[256];
+static int ps_gd_named;
+static int ps_gd_fmark;     /* a lexer mark is live at the name's own ( */
+static int ps_gd_abstract;
+
+static void ps_gd_push(int op, int a, int b) {
+    if (ps_gd_n >= PS_GD_MAX) p_error("declarator too complex");
+    ps_gd_op[ps_gd_n] = op;
+    ps_gd_a[ps_gd_n] = a;
+    ps_gd_b[ps_gd_n] = b;
+    ps_gd_n = ps_gd_n + 1;
+}
+
+/* At a (: does a declarator start inside it, rather than a parameter
+ * list?  ( then *, another (, or a name that is not a type. */
+static int ps_gd_inner_ahead(void) {
+    int r;
+    ps_lex_mark();
+    next();
+    r = lex_tok == TK_STAR || lex_tok == TK_LPAREN ||
+        (lex_tok == TK_IDENT && !is_type());
+    ps_lex_rewind();
+    return r;
+}
+
+/* At a declaration's (: a declarator the shape-by-shape paths do not
+ * read?  One whose stars are followed by another (, or two stars or more
+ * around a name followed by [. */
+static int ps_gd_nested_ahead(void) {
+    int r;
+    int nstar;
+    ps_lex_mark();
+    next();
+    nstar = 0;
+    while (lex_tok == TK_STAR) {
+        next();
+        skip_decl_qualifiers();
+        nstar = nstar + 1;
+    }
+    r = 0;
+    if (nstar > 0 && lex_tok == TK_LPAREN) r = 1;
+    if (nstar > 1 && lex_tok == TK_IDENT) {
+        next();
+        if (lex_tok == TK_RPAREN) {
+            next();
+            r = lex_tok == TK_LBRACK;
+        }
+    }
+    ps_lex_rewind();
+    return r;
+}
+
+/* One declarator's constructors, appended in the order they apply to
+ * the base type: its own stars, then its suffixes from the last to the
+ * first, then those of the declarator inside its parentheses. */
+static void ps_gd_parse(void) {
+    int start;
+    int stars;
+    int mid;
+    int end;
+    int i;
+    int j;
+    int n;
+    int np;
+    int base;
+    int named_here;
+    start = ps_gd_n;
+    while (lex_tok == TK_STAR) {
+        next();
+        ps_skipq_cq = 0;
+        skip_decl_qualifiers();
+        ps_gd_push(PS_GD_STAR, ps_skipq_cq & CQ_MASK, 0);
+    }
+    stars = ps_gd_n;
+    named_here = 0;
+    if (lex_tok == TK_LPAREN && ps_gd_inner_ahead()) {
+        next();
+        ps_gd_parse();
+        expect(TK_RPAREN);
+    } else if (lex_tok == TK_IDENT && !(ps_gd_abstract && is_type())) {
+        if (lex_slen >= 255) p_error("name too long");
+        memcpy(ps_gd_name, lex_str, lex_slen + 1);
+        ps_gd_named = 1;
+        named_here = 1;
+        next();
+    }
+    skip_gnu_decl_suffixes();
+    mid = ps_gd_n;
+    while (lex_tok == TK_LBRACK || lex_tok == TK_LPAREN) {
+        if (lex_tok == TK_LPAREN) {
+            /* the name's own parameters: a definition reads them again */
+            if (named_here && ps_gd_n == mid && !ps_gd_fmark) {
+                ps_lex_mark();
+                ps_gd_fmark = 1;
+            }
+            next();
+            base = ps_parse_fp_params(&np);
+            ps_gd_push(PS_GD_FUNC, base, np);
+        } else {
+            next();
+            while (lex_tok == TK_STATIC || lex_tok == TK_CONST || lex_tok == TK_VOLATILE ||
+                   lex_tok == TK_RESTRICT) next();
+            n = -1;
+            if (lex_tok == TK_STAR) next();         /* [*]: a VLA of unspecified size */
+            else if (lex_tok != TK_RBRACK) n = ps_array_size();
+            expect(TK_RBRACK);
+            ps_gd_push(PS_GD_ARRAY, n, 0);
+        }
+        skip_gnu_decl_suffixes();
+    }
+    end = ps_gd_n;
+    /* reorder [start, end): stars, suffixes reversed, the inner ones */
+    j = 0;
+    i = start;
+    while (i < stars) { ps_gd_top[j] = ps_gd_op[i]; ps_gd_ta[j] = ps_gd_a[i]; ps_gd_tb[j] = ps_gd_b[i]; j = j + 1; i = i + 1; }
+    i = end - 1;
+    while (i >= mid) { ps_gd_top[j] = ps_gd_op[i]; ps_gd_ta[j] = ps_gd_a[i]; ps_gd_tb[j] = ps_gd_b[i]; j = j + 1; i = i - 1; }
+    i = stars;
+    while (i < mid) { ps_gd_top[j] = ps_gd_op[i]; ps_gd_ta[j] = ps_gd_a[i]; ps_gd_tb[j] = ps_gd_b[i]; j = j + 1; i = i + 1; }
+    i = 0;
+    while (i < j) {
+        ps_gd_op[start + i] = ps_gd_top[i];
+        ps_gd_a[start + i] = ps_gd_ta[i];
+        ps_gd_b[start + i] = ps_gd_tb[i];
+        i = i + 1;
+    }
+}
+
+/* A block-scope declarator by ps_gen_declarator: its name in nm, its C
+ * type in ps_type_cty.  Objects only: a function declared in a block
+ * this way, or an array of such elements, is refused. */
+static int ps_gen_declarator(int base_cty, int abstract, int *fbase, int *fnp);
+static void ps_local_gen_decl(char *nm, int base_cty) {
+    int t;
+    int fb;
+    int fn;
+    t = ps_gen_declarator(base_cty, 0, &fb, &fn);
+    if (ps_gd_fmark) ps_lex_commit();
+    if (!ps_gd_named) p_error("expected identifier in declaration");
+    if (ct_is_func(t)) p_error("a function declared this way in a block is not supported");
+    if (ct_is_array(t)) p_error("an array declared this way in a block is not supported");
+    memcpy(nm, ps_gd_name, strlen(ps_gd_name) + 1);
+    ps_type_cty = t;
+}
+
+/* A member's declarator by ps_gen_declarator: its C type, the machine
+ * type in *mty, the name in ps_gd_name.  The nested case of the member
+ * paths gave T (*(*mm)(int))(double) no parameters on its second list,
+ * and s.mm(0)(5) passed the int 5 to a double. */
+static int ps_gen_declarator(int base_cty, int abstract, int *fbase, int *fnp);
+static int ps_gd_ptr_array_ahead(void);
+static int ps_member_gen(int *mty, int *count) {
+    int t;
+    int fb;
+    int fn;
+    t = ps_gen_declarator(ps_type_cty, 0, &fb, &fn);
+    if (ps_gd_fmark) ps_lex_commit();
+    if (!ps_gd_named) p_error("expected member name");
+    if (ct_is_func(t)) p_error("a member may not have function type");
+    *count = 0;
+    *mty = ct_mty(t);
+    if (ct_is_array(t)) {
+        if (ct_is_array(ct_baseof(t)) || ct_countof(t) <= 0)
+            p_error("an array member declared this way must have one dimension, given");
+        *count = ct_countof(t);
+        *mty = ct_mty(ct_baseof(t));
+    }
+    return t;
+}
+
+/* The declarator at the cursor applied to base_cty: its C type, the
+ * name in ps_gd_name (ps_gd_named), and ps_gd_fmark when a lexer mark is
+ * live at the name's own parameter list, which the caller rewinds to
+ * (a definition) or commits.  *fbase and *fnp: that list's, for a
+ * function. */
+static int ps_gen_declarator(int base_cty, int abstract, int *fbase, int *fnp) {
+    int t;
+    int i;
+    int k;
+    ps_gd_n = 0;
+    ps_gd_named = 0;
+    ps_gd_fmark = 0;
+    ps_gd_abstract = abstract;
+    ps_gd_name[0] = 0;
+    ps_gd_parse();
+    t = base_cty;
+    *fbase = -1;
+    *fnp = -1;
+    i = 0;
+    while (i < ps_gd_n) {
+        k = ps_gd_op[i];
+        if (k == PS_GD_STAR) {
+            t = ct_ptr(t);
+            if (ps_gd_a[i]) t = ct_qualify(t, ps_gd_a[i]);
+        } else if (k == PS_GD_ARRAY) {
+            t = ct_array(t, ps_gd_a[i]);
+        } else {
+            ps_fp_set_ret(ps_gd_a[i], ct_mty(t));
+            t = ps_fp_cty(t, ps_gd_a[i], ps_gd_b[i], ps_fp_var_of(ps_gd_a[i]));
+            *fbase = ps_gd_a[i];
+            *fnp = ps_fp_var_of(ps_gd_a[i]) == 2 ? -1 : ps_gd_b[i];
+        }
+        i = i + 1;
+    }
+    return t;
+}
+
 static int ps_fp_ret_of_callee(Node *lhs) {
     int fpb;
     if (!lhs) return TY_INT;
@@ -1708,8 +2031,14 @@ static void ps_func_defined(char *name) {
 
 static void add_func_type(char *name, int ty, int *ptys, int *pctys, int np, int ret_cty) {
     int i;
+    int ext;
     /* a function declarator's own constraints (6.7.6.3p1-p2, 6.7.4p3, 5.1.2.2.1) */
     if (ps_top_inline && strcmp(name, "main") == 0) p_error("'main' is not allowed to be declared inline");
+    if (ps_block_depth == 0) ps_fn_inline_ext = ps_top_inline && !ps_top_static && !ps_dr_extern;
+    /* 6.7.4p7: a file-scope declaration without inline, or with extern,
+     * makes the definition an external one (ps_inline_defs_local) */
+    ext = ps_block_depth == 0 && (!ps_top_inline || ps_dr_extern);
+    if (ps_block_depth == 0) ps_enum_clash_check(name);
     ps_top_inline = 0;
     ps_top_static = 0;
     if (ret_cty > 0 && (ct_is_array(ret_cty) || ct_is_func(ret_cty)))
@@ -1723,6 +2052,7 @@ static void add_func_type(char *name, int ty, int *ptys, int *pctys, int np, int
     i = ps_func_index(name);
     if (i >= 0) {
         ps_func_redecl_check(i, ret_cty, ptys, pctys, np);
+        if (ext) ps_fext[i] = 1;
         ps_ftype[i] = ty;
         ps_fvar[i] = ps_is_varargs;
         if (np >= 0) {
@@ -1737,6 +2067,7 @@ static void add_func_type(char *name, int ty, int *ptys, int *pctys, int np, int
     ps_funcs_room();
     ps_fname[ps_nfuncs] = strdup(name);
     ps_fdefined[ps_nfuncs] = 0;
+    ps_fext[ps_nfuncs] = ext;
     ps_ftype[ps_nfuncs] = ty;
     ps_fvar[ps_nfuncs] = ps_is_varargs;
     ps_fpbase[ps_nfuncs] = (np >= 0) ? ps_fp_store(ptys, pctys, np) : -1;
@@ -2160,6 +2491,19 @@ static int struct_member_nth_for_idx(int si, int mi) {
     return -1;
 }
 
+/* A member declaration of structure type with no declarator: an
+ * anonymous structure or union only when it is spelled struct { ... }
+ * or union { ... }, no tag and no typedef name (6.7.2.1p13).  Anything
+ * else declares nothing (6.7.2.1p2); clang warns and passes over it, so
+ * here -- struct outer { struct inner; int y; } took inner's members,
+ * Microsoft's extension, and was 8 bytes where clang's is 4. */
+static int ps_anon_member(int ty, int kw) {
+    if (kw && strncmp(st_name[ty_struct_idx(ty)], "__anon_", 7) == 0) return 1;
+    pp_where();
+    fdputs("warning: declaration does not declare anything\n", 2);
+    return 0;
+}
+
 static void add_anonymous_aggregate_members(int owner_si, int nested_ty, int base_off) {
     int nsi;
     int i;
@@ -2463,6 +2807,7 @@ static int parse_type(void) {
     int lead_const;
     int mcty;            /* a member declaration's C type ... */
     int mbase_cty;       /* ... and its base, for the declarators after a comma */
+    int mem_kw;          /* the member's type began with struct or union (ps_anon_member) */
     int ckhint;          /* a CT_ kind the int encoding loses: long, signed char, long double, enum */
     int td_cty;          /* the base came from a typedef: its C type */
     int ty;
@@ -2477,6 +2822,7 @@ static int parse_type(void) {
     int arr_dims[16];      /* a member array's dimensions, as written */
     int arr_sub;
     int flex_member;
+    int zero_dim;        /* a member array with a dimension of 0 (GNU C) */
     int first_decl;
     char nm[256];
     int mtdac;
@@ -2641,6 +2987,7 @@ static int parse_type(void) {
             bfbit = -1;
             while (lex_tok != TK_RBRACE && lex_tok != TK_EOF) {
                 if (lex_tok == TK_STATIC_ASSERT) { ps_member_static_assert(); continue; }
+                mem_kw = lex_tok == TK_STRUCT || lex_tok == TK_UNION;
                 mty = parse_type();
                 malignas = ps_type_alignas;   /* before an array size runs parse_type again */
                 mcty = ps_type_cty;
@@ -2650,6 +2997,8 @@ static int parse_type(void) {
                 flex_member = 0;
                 while (1) {
                     int is_fn_ptr_member;
+                    int gd_mem;         /* the declarator was ps_member_gen's */
+                    int gd_arr;         /* ... an array of gd_arr, or 0 */
                     int member_ty;
                     int bf_width;
                     int bf_byte_off;
@@ -2691,6 +3040,8 @@ static int parse_type(void) {
                     ptr_row_cols = 0;
                     member_ty = dty;
                     skip_gnu_decl_suffixes();
+                    if (lex_tok == TK_SEMI && ty_is_struct(member_ty) && !ps_anon_member(member_ty, mem_kw))
+                        break;
                     if (lex_tok == TK_SEMI && ty_is_struct(member_ty)) {
                         int malign;
                         require_complete_type(member_ty, "incomplete anonymous struct member");
@@ -2703,7 +3054,12 @@ static int parse_type(void) {
                         off = off + ty_size(member_ty);
                         break;
                     }
-                    if (lex_tok == TK_LPAREN) {
+                    gd_mem = 0;
+                    gd_arr = 0;
+                    if (lex_tok == TK_LPAREN && (ps_gd_nested_ahead() || ps_gd_ptr_array_ahead())) {
+                        ps_pending_member_cty = ps_member_gen(&member_ty, &gd_arr);
+                        gd_mem = 1;
+                    } else if (lex_tok == TK_LPAREN) {
                         next();
                         ps_fnptr_open();         /* ((*name)), (**name)(...) */
                         /* T (*(*name)(params))(params): a pointer to a
@@ -2727,16 +3083,16 @@ static int parse_type(void) {
                         }
                         member_ty = TY_PTR + TY_INT;
                     }
-                    if (lex_tok != TK_IDENT) {
+                    if (!gd_mem && lex_tok != TK_IDENT) {
                         p_error("expected member name");
                         return TY_INT;
                     }
                     stm_room(stm_count + 1);
-                    stm_name[stm_count] = strdup(lex_str);
+                    stm_name[stm_count] = strdup(gd_mem ? ps_gd_name : lex_str);
                     stm_fpbase[stm_count] = -1;
                     stm_fpn[stm_count] = 0;
                     stm_isfp[stm_count] = is_fn_ptr_member != 0;
-                    next();
+                    if (!gd_mem) next();
                     if (is_fn_ptr_member == 2) {
                         /* T (*(*name)(callparams))(...): the list right
                          * after the name is the one a call through the
@@ -2822,12 +3178,17 @@ static int parse_type(void) {
                     arr_ndims = 0;
                     arr_last = 0;
                     td_inner = 0;
+                    if (gd_arr > 0) {
+                        /* int (*ops[2])(void): ps_member_gen's array */
+                        arr_count = gd_arr;
+                        arr_dims[0] = gd_arr;
+                        arr_ndims = 1;
+                    }
                     if (mtdac > 0 && lex_tok != TK_LBRACK) {
                         /* typedef byte sha1_digest_t[20]; member of that
                          * type is a real array member (net_defs). */
                         arr_count = mtdac;
-                        arr_dims[0] = mtdac;
-                        arr_ndims = 1;
+                        arr_ndims = ps_append_td_dims(arr_dims, 0, mbase_cty, mtdac);
                         member_ty = ty_deref(member_ty);
                     } else if (mtdac > 0 && member_ty == mty) {
                         /* ...and an array of it -- jmp_buf handlers[4] --
@@ -2847,6 +3208,7 @@ static int parse_type(void) {
                             off = ((off + malign - 1) / malign) * malign;
                         if (malign > max_align) max_align = malign;
                     }
+                    zero_dim = 0;
                     while (lex_tok == TK_LBRACK) {
                         next();
                         if (lex_tok == TK_RBRACK) {
@@ -2864,7 +3226,8 @@ static int parse_type(void) {
                             break;
                         }
                         if (arr_count == 0) arr_count = 1;
-                        arr_last = parse_const_int();
+                        arr_last = ps_array_size();
+                        if (arr_last == 0) zero_dim = 1;
                         arr_count = arr_count * arr_last;
                         if (arr_ndims < 16) arr_dims[arr_ndims] = arr_last;
                         arr_ndims = arr_ndims + 1;
@@ -2872,9 +3235,7 @@ static int parse_type(void) {
                     }
                     if (td_inner > 0 && !flex_member) {
                         arr_count = arr_count * td_inner;
-                        arr_last = td_inner;
-                        if (arr_ndims < 16) arr_dims[arr_ndims] = arr_last;
-                        arr_ndims = arr_ndims + 1;
+                        arr_ndims = ps_append_td_dims(arr_dims, arr_ndims, mbase_cty, td_inner);
                     }
                     /* past the first dimension: the elements the first
                      * subscript steps over, and the strides below */
@@ -2885,7 +3246,10 @@ static int parse_type(void) {
                     }
                     if (arr_ndims >= 2) arr_last = ps_dims_shape(&arr_dims[1], arr_ndims - 1, &arr_sub);
                     skip_gnu_decl_suffixes();
-                    if (arr_count > 0) {
+                    /* char data[0]: an array of no bytes, as clang lays it
+                     * out; it was taken for one char, and the structure
+                     * grew by its alignment */
+                    if (arr_count > 0 || zero_dim) {
                         require_complete_type(member_ty, "incomplete struct member");
                         if (flex_member) {
                             if (st_nfields[si] == 0) {
@@ -2982,6 +3346,7 @@ static int parse_type(void) {
             max_align = 1;
             while (lex_tok != TK_RBRACE && lex_tok != TK_EOF) {
                 if (lex_tok == TK_STATIC_ASSERT) { ps_member_static_assert(); continue; }
+                mem_kw = lex_tok == TK_STRUCT || lex_tok == TK_UNION;
                 mty = parse_type();
                 malignas = ps_type_alignas;   /* before an array size runs parse_type again */
                 mcty = ps_type_cty;
@@ -2990,6 +3355,8 @@ static int parse_type(void) {
                 first_decl = 1;
                 while (1) {
                     int is_fn_ptr_member;
+                    int gd_mem;         /* the declarator was ps_member_gen's */
+                    int gd_arr;         /* ... an array of gd_arr, or 0 */
                     int member_ty;
                     int bf_width;
                     int ptr_row_cols;
@@ -3035,6 +3402,8 @@ static int parse_type(void) {
                     ptr_row_cols = 0;
                     member_ty = dty;
                     skip_gnu_decl_suffixes();
+                    if (lex_tok == TK_SEMI && ty_is_struct(member_ty) && !ps_anon_member(member_ty, mem_kw))
+                        break;
                     if (lex_tok == TK_SEMI && ty_is_struct(member_ty)) {
                         int malign;
                         require_complete_type(member_ty, "incomplete anonymous union member");
@@ -3044,7 +3413,12 @@ static int parse_type(void) {
                         if (malign > max_align) max_align = malign;
                         break;
                     }
-                    if (lex_tok == TK_LPAREN) {
+                    gd_mem = 0;
+                    gd_arr = 0;
+                    if (lex_tok == TK_LPAREN && (ps_gd_nested_ahead() || ps_gd_ptr_array_ahead())) {
+                        ps_pending_member_cty = ps_member_gen(&member_ty, &gd_arr);
+                        gd_mem = 1;
+                    } else if (lex_tok == TK_LPAREN) {
                         next();
                         ps_fnptr_open();         /* ((*name)), (**name)(...) */
                         /* T (*(*name)(params))(params): a pointer to a
@@ -3068,16 +3442,16 @@ static int parse_type(void) {
                         }
                         member_ty = TY_PTR + TY_INT;
                     }
-                    if (lex_tok != TK_IDENT) {
+                    if (!gd_mem && lex_tok != TK_IDENT) {
                         p_error("expected member name");
                         return TY_INT;
                     }
                     stm_room(stm_count + 1);
-                    stm_name[stm_count] = strdup(lex_str);
+                    stm_name[stm_count] = strdup(gd_mem ? ps_gd_name : lex_str);
                     stm_fpbase[stm_count] = -1;
                     stm_fpn[stm_count] = 0;
                     stm_isfp[stm_count] = is_fn_ptr_member != 0;
-                    next();
+                    if (!gd_mem) next();
                     if (is_fn_ptr_member == 2) {
                         /* T (*(*name)(callparams))(...): the list right
                          * after the name is the one a call through the
@@ -3157,9 +3531,24 @@ static int parse_type(void) {
                      * typedef'd array is one too, its element type the
                      * member's (it was a pointer, and a union of a
                      * char[16] typedef was 4 bytes). */
+                    /* its dimensions kept as a structure's are: a union
+                     * member int m[2][3] had no row width, and m[1][0]
+                     * was "indirection requires a pointer operand" */
                     arr_count = 0;
+                    arr_ndims = 0;
+                    td_inner = 0;
+                    zero_dim = 0;
+                    if (gd_arr > 0) {                       /* ps_member_gen's array */
+                        arr_count = gd_arr;
+                        arr_dims[0] = gd_arr;
+                        arr_ndims = 1;
+                    }
                     if (mtdac > 0 && member_ty == mty) {
-                        arr_count = mtdac;
+                        if (lex_tok == TK_LBRACK) td_inner = mtdac;
+                        else {
+                            arr_count = mtdac;
+                            arr_ndims = ps_append_td_dims(arr_dims, 0, mbase_cty, mtdac);
+                        }
                         member_ty = ty_deref(member_ty);
                     }
                     while (lex_tok == TK_LBRACK) {
@@ -3169,18 +3558,34 @@ static int parse_type(void) {
                             return TY_INT;
                         }
                         if (arr_count == 0) arr_count = 1;
-                        arr_count = arr_count * parse_const_int();
+                        arr_last = ps_array_size();
+                        if (arr_last == 0) zero_dim = 1;
+                        arr_count = arr_count * arr_last;
+                        if (arr_ndims < 16) arr_dims[arr_ndims] = arr_last;
+                        arr_ndims = arr_ndims + 1;
                         expect(TK_RBRACK);
                     }
+                    if (td_inner > 0) {
+                        arr_count = arr_count * td_inner;
+                        arr_ndims = ps_append_td_dims(arr_dims, arr_ndims, mbase_cty, td_inner);
+                    }
+                    if (arr_ndims > 16) {
+                        p_error("too many array dimensions");
+                        return TY_INT;
+                    }
+                    arr_sub = 0;
+                    arr_last = 0;
+                    if (arr_ndims >= 2) arr_last = ps_dims_shape(&arr_dims[1], arr_ndims - 1, &arr_sub);
                     skip_gnu_decl_suffixes();
-                    if (arr_count > 0) {
+                    if (arr_count > 0 || zero_dim) {
                         int malign;
                         require_complete_type(member_ty, "incomplete union member");
                         stm_owner[stm_count] = si;
                         stm_type[stm_count] = member_ty + TY_PTR;
                         stm_vol[stm_count] = ps_type_volb;
                         stm_is_arr[stm_count] = 1;
-                        stm_arr_cols[stm_count] = 0;
+                        stm_arr_cols[stm_count] = arr_ndims >= 2 ? arr_last : 0;
+                        stm_arr_sub[stm_count] = arr_sub;
                         stm_arr_size[stm_count] = ty_size(member_ty) * arr_count;
                         stm_off[stm_count] = 0;
                         stm_synth[stm_count] = 0;
@@ -3324,8 +3729,24 @@ static char *ps_static_local_sym(char *name) {
 /* An identifier declared again in the scope it was declared in, with
  * no linkage: int a = 1; int a = 2; (6.7p3).  The visible locals of
  * this scope are the last ones with its id. */
+/* The scope a declaration is in now: 0 at file scope, else the block's. */
+static int ps_cur_scope(void) {
+    return ps_block_depth > 0 ? ps_scope_id : 0;
+}
+
+/* An enumerator of this name in the current scope: an ordinary
+ * identifier declared twice there, as two things (6.7p3).  enum { X };
+ * int X; was taken, and which X a use meant depended on the lookup. */
+static void ps_enum_clash_check(char *name) {
+    int c;
+    c = find_const(name);
+    if (c >= 0 && ps_cscope[c] == ps_cur_scope())
+        p_error("redefinition of an enumerator as a different kind of symbol");
+}
+
 static void ps_local_redecl_check(char *name) {
     int j;
+    ps_enum_clash_check(name);
     j = ps_nlocals - 1;
     while (j >= 0 && ps_lscope[j] == ps_scope_id) {
         if (strcmp(ps_lname[j], name) == 0) p_error("redefinition of a local");
@@ -3817,6 +4238,10 @@ static int ps_tent_has(int idx) {
 static void ps_note_declsz(int idx, int ty, int size_bytes) {
     if (!ps_decl_unsized && ty_is_ptr(ty) && size_bytes > 0 && ps_gdeclsz[idx] == 0)
         ps_gdeclsz[idx] = size_bytes;
+    /* int t[]; and extern int e[]; are incomplete until a declaration
+     * gives the size, and sizeof may not be applied (6.5.3.4p1): it
+     * was the one element they are given at the end */
+    ps_gunsized[idx] = ps_decl_unsized && ps_gdeclsz[idx] == 0;
     if (ps_decl_unsized && !ps_gextern[idx] && ps_block_depth == 0 && !ps_tent_has(idx)) {
         if (ps_ntent == ps_tent_cap) {
             ps_tent_cap = ps_tent_cap == 0 ? 16 : ps_tent_cap * 2;
@@ -3877,6 +4302,7 @@ static void ps_global_alignas(int idx, int ty, int size_bytes) {
 static int add_extern_global(char *name, int ty, int size_bytes) {
     int idx;
     ps_top_inline = 0;      /* extern void v; is a declaration, not an object */
+    if (ps_block_depth == 0) ps_enum_clash_check(name);
     idx = find_global(name);
     if (idx >= 0) ps_global_redecl_check(idx, ty, size_bytes);
     ps_top_static = 0;
@@ -3894,7 +4320,13 @@ static int add_extern_global(char *name, int ty, int size_bytes) {
 static int add_defined_global(char *name, int ty, int size_bytes) {
     int idx;
     ps_object_decl_check(ty);
+    if (ps_block_depth == 0) ps_enum_clash_check(name);
     idx = find_global(name);
+    /* static int a; int a; gives a both linkages (6.2.2p7); clang
+     * refuses it, and here the second made a external.  extern int a
+     * after it keeps the internal linkage (6.2.2p4). */
+    if (idx >= 0 && ps_block_depth == 0 && ps_glocal[idx] && !ps_dr_static && !ps_dr_extern)
+        p_error("non-static declaration follows static declaration");
     if (idx >= 0 && ps_block_depth == 0) ps_global_redecl_check(idx, ty, size_bytes);
     ps_top_static = 0;
     if (idx >= 0) {
@@ -3910,7 +4342,7 @@ static int add_defined_global(char *name, int ty, int size_bytes) {
         ps_gtype[idx] = ty;
         ps_gcty[idx] = ps_global_cty(ty, size_bytes);
         ps_gsize[idx] = size_bytes;
-        ps_glocal[idx] = 0;
+        if (ps_block_depth > 0) ps_glocal[idx] = 0;
         ps_gextern[idx] = 0;
         ps_gconst[idx] = ps_decl_objconst;   /* the definition decides */
         ps_decl_objconst = 0;
@@ -4377,6 +4809,12 @@ static Node *ps_vla_sizeof_type(void) {
 /* sizeof expression: a VLA's size at run time, its operand evaluated
  * (6.5.3.4p2); any other's, the constant. */
 static int ps_sizeof_node(Node *n);
+static int ps_global_unsized(char *name) {
+    int gi;
+    gi = find_global(name);
+    return gi >= 0 && ps_gunsized[gi];
+}
+
 static Node *ps_sizeof_value(Node *n) {
     sema_expr(n);
     /* 6.5.3.4p1: not a function, nor an incomplete type such as void.
@@ -4389,6 +4827,8 @@ static Node *ps_sizeof_value(Node *n) {
         return nd_size(1);
     }
     if (n->cty > 0 && ct_runtime_size(n->cty)) return nd_comma(n, ps_vla_size(n->cty));
+    if (n->kind == ND_VAR && !n->is_local && ps_global_unsized(n->name))
+        p_error("invalid application of 'sizeof' to an incomplete type");
     return nd_size(ps_sizeof_node(n));
 }
 
@@ -4550,16 +4990,21 @@ static void ps_vla_gotos(void) {
  * a pointer.  Returns the row width (0 when not 2D). */
 static int ps_parse_param_dims(int *pty) {
     int cols;
+    int q;
     ps_dims_sub = 0;
+    q = 0;
     if (ps_vla_ahead()) return ps_vla_param_dims(pty);
     if (lex_tok != TK_LBRACK) return 0;
     next();
     /* a[restrict static 1], a[const]: the qualifiers of the pointer
      * the parameter becomes, and static's promise of at least that
-     * many elements (6.7.6.3p7) -- nothing to emit */
+     * many elements (6.7.6.3p7) -- nothing to emit, but a[const 3]
+     * is int *const a, which was assignable */
     while (lex_tok == TK_CONST || lex_tok == TK_VOLATILE || lex_tok == TK_RESTRICT ||
-           lex_tok == TK_STATIC || is_gnu_qual_ident())
+           lex_tok == TK_STATIC || is_gnu_qual_ident()) {
+        q = q | ps_tok_cq();
         next();
+    }
     if (lex_tok != TK_RBRACK) parse_const_int();
     expect(TK_RBRACK);
     /* the dimensions after the first make the row it points to, with
@@ -4570,7 +5015,19 @@ static int ps_parse_param_dims(int *pty) {
      * its element, a row for T a[][M] (6.7.6.3p7) */
     if (cols > 0) ps_type_cty = ct_ptr(ps_rows_cty(ps_type_cty, cols, ps_dims_sub));
     else ps_type_cty = ct_ptr(ps_type_cty);
+    if (q) ps_type_cty = ct_qualify(ps_type_cty, q);
     return cols;
+}
+
+/* A static local whose type (an array's element's) is const: read-only
+ * data, as a file-scope const object is and as clang places it.  It was
+ * in .data. */
+static int ps_static_local_const(void) {
+    int c;
+    c = ps_type_cty;
+    if (c <= 0) return 0;
+    while (ct_is_array(c)) c = ct_baseof(c);
+    return (ct_qual(c) & CQ_CONST) != 0;
 }
 
 /* Build mangled name for a static local: funcname.varname.N */
@@ -4580,6 +5037,13 @@ static void ps_mangle_static(char *func, char *var) {
     int v;
     int d;
     char digits[12];
+    /* 6.7.4p3: an inline definition with external linkage defines no
+     * modifiable static object -- each file's copy would have its own.
+     * clang warns; so here */
+    if (ps_fn_inline_ext && !(ps_type_constb && ps_type_nstar == 0)) {
+        pp_where();
+        fdputs("warning: non-constant static local variable in inline function may be different in different files\n", 2);
+    }
     i = 0;
     j = 0;
     while (func[j]) { ps_sl_buf[i] = func[j]; i = i + 1; j = j + 1; }
@@ -4914,7 +5378,16 @@ static int ps_abstract_dims(int elem) {
 static int ps_abstract_fnptr(int ty) {
     int nstar;
     int ndim;
+    int fb;
+    int fn;
     if (lex_tok != TK_LPAREN) return ty;
+    /* nested past the shapes below -- double (*(*)(int))(double):
+     * ps_gen_declarator */
+    if (ps_gd_nested_ahead()) {
+        ps_type_cty = ps_gen_declarator(ps_type_cty, 1, &fb, &fn);
+        if (ps_gd_fmark) ps_lex_commit();
+        return ct_mty(ps_type_cty);
+    }
     next();
     if (lex_tok != TK_STAR) { p_error("expected * in abstract declarator"); return ty; }
     nstar = 0;
@@ -5564,19 +6037,42 @@ static int ps_const_typed(int *lo, int *hi) {
 static int ps_static_assert_value(Node *e) {
     sema_expr(e);
     if (!(e->attr & AT_ICX)) p_error("static assertion expression is not an integral constant expression");
-    if (e->cval == 0 && e->cval_hi == 0) p_error("static assertion failed");
-    return 1;
+    return e->cval != 0 || e->cval_hi != 0;
+}
+
+/* _Static_assert ( constant-expression , string-literal ) ; at file
+ * scope, in a block or among a structure's members (6.7.10), the
+ * keyword current.  A failure says the program's message, as clang
+ * does; it was "static assertion failed" alone. */
+static char ps_sa_msg[256];
+static void ps_static_assert_decl(void) {
+    int ok;
+    int n;
+    int k;
+    next();
+    expect(TK_LPAREN);
+    ok = ps_static_assert_value(parse_assign());
+    expect(TK_COMMA);
+    memcpy(ps_sa_msg, "static assertion failed: ", 25);
+    n = 25;
+    while (lex_tok == TK_STRING) {      /* adjacent literals are one */
+        k = 0;
+        while (k < lex_slen && n < 255) {
+            ps_sa_msg[n] = lex_str[k];
+            n = n + 1;
+            k = k + 1;
+        }
+        next();
+    }
+    ps_sa_msg[n] = 0;
+    expect(TK_RPAREN);
+    if (!ok) p_error(ps_sa_msg);
+    expect(TK_SEMI);
 }
 
 /* _Static_assert among a structure's members (6.7.2.1p1). */
 static void ps_member_static_assert(void) {
-    next();
-    expect(TK_LPAREN);
-    ps_static_assert_value(parse_assign());
-    expect(TK_COMMA);
-    while (lex_tok == TK_STRING) next();
-    expect(TK_RPAREN);
-    expect(TK_SEMI);
+    ps_static_assert_decl();
 }
 
 /* A constant that must be an integer constant expression -- a case
@@ -5662,6 +6158,24 @@ static int ps_enum_stub(char *name) {
     return si;
 }
 
+/* An enumerator's name, not yet declared in this scope as anything
+ * (6.7p3): enum { A, A } and int Y; enum { Y } were taken. */
+static void ps_enum_name_check(char *name) {
+    int j;
+    j = find_const(name);
+    if (j >= 0 && ps_cscope[j] == ps_cur_scope()) p_error("redefinition of enumerator");
+    if (ps_block_depth == 0) {
+        if (find_global(name) >= 0 || ps_func_index(name) >= 0)
+            p_error("redefinition of an identifier as an enumerator");
+        return;
+    }
+    j = ps_nlocals - 1;
+    while (j >= 0 && ps_lscope[j] == ps_scope_id) {
+        if (strcmp(ps_lname[j], name) == 0) p_error("redefinition of an identifier as an enumerator");
+        j = j - 1;
+    }
+}
+
 /* An enum's { ... } list: each enumerator's value is the one given, or
  * the previous one plus one -- which must not pass INT_MAX either.
  * Returns 1 when no value is negative. */
@@ -5675,8 +6189,10 @@ static int ps_enum_body(void) {
     uns = 1;
     while (lex_tok != TK_RBRACE && lex_tok != TK_EOF) {
         if (lex_tok != TK_IDENT) p_error("expected enum constant name");
+        ps_enum_name_check(lex_str);
         ps_consts_room(ps_nconsts + 1);
         ps_cname[ps_nconsts] = strdup(lex_str);
+        ps_cscope[ps_nconsts] = ps_cur_scope();
         next();
         if (lex_tok == TK_ASSIGN) {
             next();
@@ -6232,6 +6748,19 @@ static void parse_global_init_value(int ty, int gidx);
 static void parse_global_init_value_at(int ty, int arr_count, int gidx, int rel_off);
 static int parse_global_init_array_at(int elem_ty, int count, int gidx, int base_rel);
 static int parse_global_init_array2d_at(int elem_ty, int rows, int cols, int sub, int gidx, int base_rel);
+/* A union's initializer goes on past its first member only at a
+ * designator, which names the member initialized instead (6.7.9p17,
+ * p19): { .c = 1, .n = 7 } is n = 7.  It was "expected '}'". */
+static int ps_union_next_desig(int has_brace) {
+    int d;
+    if (!has_brace || lex_tok != TK_COMMA) return 0;
+    ps_lex_mark();
+    next();
+    d = lex_tok == TK_DOT;
+    ps_lex_rewind();
+    return d;
+}
+
 static void parse_global_init_struct_at(int ty, int gidx, int base_rel);
 
 /* Initializers checked as assignments are (6.7.9p11): each scalar an
@@ -6686,7 +7215,7 @@ static void parse_global_init_struct_at(int ty, int gidx, int base_rel) {
             }
             i = i + 1;
         }
-        if (st_is_union[si]) break;
+        if (st_is_union[si] && !ps_union_next_desig(has_brace)) break;
     }
     if (has_brace) {
         if (lex_tok == TK_COMMA) next();
@@ -8829,7 +9358,7 @@ static void parse_local_init_struct_at(int ty, int rel_off) {
             parse_local_init_value_at(field_ty, field_arr_count, rel_off + stm_off[mi]);
             i = i + 1;
         }
-        if (st_is_union[si]) break;
+        if (st_is_union[si] && !ps_union_next_desig(has_brace)) break;
     }
     if (has_brace) {
         if (lex_tok == TK_COMMA) next();
@@ -9117,25 +9646,30 @@ static void parse_local_array_dims(int *pcount, int *plcols2) {
     int count;
     int lcols2;
     int inner;
+    int inner_cty;
 
     /* A declarator of a typedef'd array type brings that typedef's
      * dimension with it (ps_decl_inner, set where the declaration's
      * type was read): alone it is the array's, and under dimensions of
      * the declarator's own it is the innermost. */
     inner = ps_decl_inner;
+    inner_cty = ps_decl_inner_cty;
     ps_decl_inner = 0;
+    ps_decl_inner_cty = 0;
     ps_dims_sub = 0;
     if (lex_tok != TK_LBRACK) {
         *pcount = inner;
         *plcols2 = 0;
+        if (inner > 0 && ps_cty_multi(inner_cty)) *pcount = ps_td_total(inner_cty, plcols2);
         return;
     }
     next();
     count = -1;
     if (lex_tok != TK_RBRACK) {
-        count = parse_const_int();
+        count = ps_array_size();
     }
     expect(TK_RBRACK);
+    ps_inner_td = inner_cty;
     lcols2 = ps_inner_dims(inner, &ps_dims_sub);
     if (count >= 0 && lcols2 > 0) count = count * lcols2;
     *pcount = count;
@@ -9364,6 +9898,61 @@ static void ps_typedefs_builtin(void) {
     }
 }
 
+/* typedef with a declarator only ps_gen_declarator reads: a pointer
+ * type, its C type kept whole.  Functions and arrays this way are
+ * refused. */
+static void ps_typedef_gen(int base_cty) {
+    int t;
+    int fb;
+    int fn;
+    t = ps_gen_declarator(base_cty, 0, &fb, &fn);
+    if (ps_gd_fmark) ps_lex_commit();
+    if (!ps_gd_named) p_error("expected typedef name");
+    if (ct_is_func(t) || ct_is_array(t)) p_error("a typedef of a function or array type declared this way is not supported");
+    add_typedef(ps_gd_name, ct_mty(t));
+    ps_tdcty[ps_ntypedefs - 1] = t;
+    ps_tdfpbase[ps_ntypedefs - 1] = -1;
+    ps_typedef_check();
+    skip_gnu_decl_suffixes();
+    if (lex_tok == TK_COMMA) p_error("a declarator after this one is not supported here");
+    expect(TK_SEMI);
+}
+
+/* typedef T name[N][M]..., or typedef A name[N] for an array typedef A:
+ * an array of arrays, which the machine flattens -- its type the
+ * innermost element's pointer, its count all the elements -- and whose
+ * shape the C type keeps.  typedef int M[2][3] was "expected ';' before
+ * '['", and an object of typedef V M2[2] (V an int[3]) had pointers for
+ * rows.  first is the dimension read, 0 when unsized. */
+static void ps_typedef_multi(char *nm, int base_cty, int first) {
+    int dims[16];
+    int nd;
+    int i;
+    int c;
+    int total;
+    dims[0] = first > 0 ? first : -1;
+    nd = 1;
+    while (lex_tok == TK_LBRACK) {
+        next();
+        if (lex_tok == TK_RBRACK) p_error("array size required past the first dimension");
+        if (nd < 16) dims[nd] = parse_const_int();
+        else p_error("too many array dimensions");
+        nd = nd + 1;
+        expect(TK_RBRACK);
+    }
+    c = base_cty;
+    i = nd - 1;
+    while (i >= 0) { c = ct_array(c, dims[i]); i = i - 1; }
+    total = first > 0 ? ps_td_total(c, &i) : 0;
+    add_typedef(nm, ct_mty(c));
+    ps_tdcty[ps_ntypedefs - 1] = c;
+    ps_tdarr[ps_ntypedefs - 1] = total;
+    ps_typedef_check();
+    skip_gnu_decl_suffixes();
+    if (lex_tok == TK_COMMA) p_error("a declarator after this one is not supported here");
+    expect(TK_SEMI);
+}
+
 static void parse_typedef_decl(void) {
     int ty;
     int cty;
@@ -9375,6 +9964,11 @@ static void parse_typedef_decl(void) {
         cty = ps_type_cty;     /* before a parameter list runs parse_type again */
         bty = ps_type_nostar;  /* the base, for the declarators after a ',' */
         bcty = ps_type_nostar_cty;
+        if (lex_tok == TK_LPAREN && ps_gd_nested_ahead()) {
+            /* a declarator the paths below do not read (ps_gen_declarator) */
+            ps_typedef_gen(cty);
+            return;
+        }
         if (lex_tok == TK_LPAREN) {
             /* Function pointer typedef: typedef int (*Name)(args); */
             next();  /* skip ( */
@@ -9455,6 +10049,10 @@ static void parse_typedef_decl(void) {
             tdcount = 0;
             if (lex_tok != TK_RBRACK) tdcount = parse_const_int();
             expect(TK_RBRACK);
+            if (lex_tok == TK_LBRACK || ct_is_array(cty)) {
+                ps_typedef_multi(nm, cty, tdcount);
+                return;
+            }
             add_typedef(nm, ty + TY_PTR);
             ps_tdcty[ps_ntypedefs - 1] = ct_array(cty, tdcount > 0 ? tdcount : -1);
             /* Object declarations of this type must materialize the
@@ -9601,6 +10199,12 @@ static int ps_array_size(void) {
     int n;
     n = parse_const_int();
     if (n < 0) p_error("array has a negative size");
+    /* 6.7.6.2p1: greater than zero; GNU C's [0] is taken, as clang
+     * takes it, with its -pedantic word */
+    if (n == 0) {
+        pp_where();
+        fdputs("warning: zero size arrays are an extension\n", 2);
+    }
     return n;
 }
 
@@ -9704,17 +10308,7 @@ static Node *parse_stmt(void) {
 
     /* Function-scope _Static_assert(expr, "message") */
     if (lex_tok == TK_STATIC_ASSERT) {
-        int sa_val;
-        Node *sa_expr;
-        next();
-        expect(TK_LPAREN);
-        sa_expr = parse_assign();
-        sa_val = ps_static_assert_value(sa_expr);
-        expect(TK_COMMA);
-        while (lex_tok == TK_STRING) next(); /* message may be adjacent literals */
-        expect(TK_RPAREN);
-        expect(TK_SEMI);
-        if (sa_val == 0) p_error("_Static_assert failed");
+        ps_static_assert_decl();
         return nd_block(NULL);
     }
 
@@ -9949,6 +10543,12 @@ static Node *parse_stmt(void) {
         if (lex_tok == TK_SEMI && (ty_is_struct(ty) || was_enum)) {
             next();
             return nd_block(NULL);
+        }
+        /* a declarator the paths below do not read (ps_gen_declarator) */
+        if (lex_tok == TK_LPAREN && ps_gd_nested_ahead()) {
+            ps_local_gen_decl(nm, ps_type_cty);     /* the base, its stars on */
+            ty = ct_mty(ps_type_cty);
+            goto local_plain_named;
         }
         /* Function pointer declaration: type (*name)(args); */
         if (lex_tok == TK_LPAREN) {
@@ -10205,7 +10805,7 @@ local_plain_named:
 
         /* Typedef'd array object: typedef byte sha1_digest_t[20];
          * sha1_digest_t digest;  — materialize the array. */
-        if (tdac > 0 && lex_tok == TK_SEMI && !is_extern && !is_static) {
+        if (tdac > 0 && lex_tok == TK_SEMI && !is_extern && !is_static && !ps_cty_multi(base_cty)) {
             off = add_local_array(nm, ty_deref(ty), tdac);
             next();
             return nd_block(NULL);
@@ -10228,6 +10828,7 @@ local_plain_named:
             (lex_tok == TK_LBRACK || lex_tok == TK_SEMI || lex_tok == TK_ASSIGN || lex_tok == TK_COMMA)) {
             ty = ty_deref(ty);
             ps_decl_inner = tdac;
+            ps_decl_inner_cty = base_cty;
             td_elem = ty;
         }
 
@@ -10267,6 +10868,7 @@ static_scalar_decl:
             sl_gi = add_global(ps_sl_buf, ty,
                                ty_is_struct(ty) ? ty_size(ty) : 0);
             ps_glocal[sl_gi] = 1;
+            ps_gconst[sl_gi] = ps_static_local_const();
             if (lex_tok == TK_ASSIGN) {
                 next();
                 ps_static_local_init(ty, sl_gi);
@@ -10292,6 +10894,7 @@ static_scalar_decl:
                 sl_gi = add_global(ps_sl_buf, ty,
                                    ty_is_struct(ty) ? ty_size(ty) : 0);
                 ps_glocal[sl_gi] = 1;
+                ps_gconst[sl_gi] = ps_static_local_const();
                 if (lex_tok == TK_ASSIGN) {
                     next();
                     ps_static_local_init(ty, sl_gi);
@@ -10309,6 +10912,7 @@ static_array_decl:
            * mangled global; the list stays arrays. */
           while (1) {
             parse_local_array_dims(&count, &lcols2);
+            if (count == 0) p_error("zero-size array object of static storage is not supported");
             sp_idx = -1;
             neg = 0;
             if (count < 0) {
@@ -10349,6 +10953,7 @@ static_array_decl:
             sl_gi = add_global(ps_sl_buf, ty + TY_PTR,
                                (count >= 0) ? ty_size(ty) * count : 0);
             ps_glocal[sl_gi] = 1;
+            ps_gconst[sl_gi] = ps_static_local_const();
             ps_set_gcols(sl_gi, lcols2);
             if (sp_idx >= 0) {
                 ps_ginit_begin(sl_gi);
@@ -10405,6 +11010,7 @@ static_array_decl:
                 /* the next name is of the typedef'd array type too */
                 ty = ps_declarator_stars(td_elem, 0);
                 ps_decl_inner = tdac;
+                ps_decl_inner_cty = base_cty;
             } else {
                 ty = ps_declarator_stars(base, base_cty);
             }
@@ -10667,8 +11273,6 @@ static Node *ps_fn_typed_param(char *pnm, int *pty) {
 static int ps_decl_resume;
 static int ps_dr_ty;
 static int ps_dr_cty;
-static int ps_dr_static;
-static int ps_dr_extern;
 static int ps_dr_const;
 static int ps_dr_fpbase;
 static int ps_dr_fpn;
@@ -10780,6 +11384,65 @@ static void ps_fp_param_add(int **blkp, int *buf, int *capp, int n, int ty, int 
  * *pty the word it is passed as -- or T (*name)[M], a pointer to rows.
  * The first parameter and the rest had a copy each, and the first's
  * skipped the list: given double (*f)(double), f(5) passed the int 5. */
+/* At a parameter's (: (*[N]) or (*name[N]), an array of pointers, which
+ * the paths below do not read either; or (*name)[*] */
+static int ps_gd_ptr_array_ahead(void) {
+    int r;
+    int nstar;
+    ps_lex_mark();
+    next();
+    nstar = 0;
+    while (lex_tok == TK_STAR) {
+        next();
+        skip_decl_qualifiers();
+        nstar = nstar + 1;
+    }
+    if (lex_tok == TK_IDENT && !is_type()) next();
+    r = nstar > 0 && lex_tok == TK_LBRACK;
+    /* (*name)[*]: a pointer to an array of unspecified size, in a
+     * prototype (6.7.6.2p4), which the row-pointer path read as a size */
+    if (nstar > 0 && lex_tok == TK_RPAREN) {
+        next();
+        if (lex_tok == TK_LBRACK) {
+            next();
+            if (lex_tok == TK_STAR) {
+                next();
+                r = lex_tok == TK_RBRACK;
+            }
+        }
+    }
+    ps_lex_rewind();
+    return r;
+}
+
+/* A parameter whose declarator ps_gen_declarator reads, named or not:
+ * an array is a pointer to its element and a function a pointer to it
+ * (6.7.6.3p7-8). */
+static Node *ps_gen_param(int *pty, int *unnamed, int base_cty) {
+    int t;
+    int fb;
+    int fn;
+    int off;
+    Node *p;
+    t = ps_gen_declarator(base_cty, 1, &fb, &fn);
+    if (ps_gd_fmark) ps_lex_commit();
+    if (ct_is_array(t)) t = ct_ptr(ct_baseof(t));
+    else if (ct_is_func(t)) t = ct_ptr(t);
+    *pty = ct_mty(t);
+    ps_type_cty = t;
+    p = NULL;
+    if (ps_gd_named) {
+        off = add_local(ps_gd_name, *pty);
+        p = nd_var(ps_gd_name, off, *pty);
+        ps_bind_var(p, ps_nlocals - 1);
+        p->cty = t;
+        ps_lcty[ps_nlocals - 1] = t;
+    } else {
+        *unnamed = 1;
+    }
+    return p;
+}
+
 static Node *ps_fnptr_param(int *pty, int *unnamed) {
     int nested_fp;
     int fp_ret_ty;
@@ -10790,6 +11453,10 @@ static Node *ps_fnptr_param(int *pty, int *unnamed) {
     Node *p;
     fp_ret_ty = *pty;  /* T in T (*name)(params) */
     ret_cty = ps_type_cty;
+    /* nested past the shapes below: ps_gen_declarator.  The nested_fp
+     * case gave T (*(*cb)(int))(double) no parameters on either list, and
+     * cb(1)(9) passed the int 9 to a double */
+    if (ps_gd_nested_ahead() || ps_gd_ptr_array_ahead()) return ps_gen_param(pty, unnamed, ret_cty);
     next();
     ps_fnptr_open();         /* ((*name)), (**name)(...) */
     /* T (*(*name)(params))(params), as in a struct member: the inner
@@ -11034,7 +11701,15 @@ static Node *ps_function_decl(char *nm, int ty, int ret_cty, int is_static, int 
     }
 params_done:
     expect(TK_RPAREN);
-    if (fn_ret_fnptr) {
+    if (fn_ret_fnptr == 2) {
+        /* ps_gen_declarator read the whole declarator and gave the
+         * return type: what follows the parameters is passed over */
+        while (lex_tok == TK_RPAREN || lex_tok == TK_LPAREN || lex_tok == TK_LBRACK) {
+            if (lex_tok == TK_LPAREN) skip_balanced_parens();
+            else if (lex_tok == TK_LBRACK) { while (lex_tok != TK_RBRACK && lex_tok != TK_EOF) next(); next(); }
+            else next();
+        }
+    } else if (fn_ret_fnptr) {
         expect(TK_RPAREN);
         ret_cty = ps_fn_ret_outer(ret_cty);
     }
@@ -11122,6 +11797,9 @@ static Node *parse_top_decl(void) {
     int count;
     int g2cols;
     int growp;          /* T (*name[N])[M]: the element, a pointer to rows */
+    int gcty;           /* ps_gen_declarator's type, and its parameters' */
+    int gfb;
+    int gfn;
     int gtdac;
     int was_enum;
     int neg;
@@ -11147,18 +11825,7 @@ static Node *parse_top_decl(void) {
 
     /* _Static_assert(expr, "message") — compile-time check, no codegen */
     if (lex_tok == TK_STATIC_ASSERT) {
-        int sa_val;
-        Node *sa_expr;
-        next();
-        expect(TK_LPAREN);
-        sa_expr = parse_assign();
-        /* Evaluate constant expression — only supports ND_NUM for now */
-        sa_val = ps_static_assert_value(sa_expr);
-        expect(TK_COMMA);
-        while (lex_tok == TK_STRING) next(); /* message may be adjacent literals */
-        expect(TK_RPAREN);
-        expect(TK_SEMI);
-        if (sa_val == 0) p_error("_Static_assert failed");
+        ps_static_assert_decl();
         return NULL;  /* no AST node emitted */
     }
 
@@ -11239,6 +11906,40 @@ declarators:
     fn_ret_fnptr = 0;
     fp_is_arr = 0;
     fp_count = -1;
+    if (lex_tok == TK_LPAREN && ps_gd_nested_ahead()) {
+        gcty = ps_gen_declarator(ret_cty, 0, &gfb, &gfn);
+        memcpy(nm, ps_gd_name, strlen(ps_gd_name) + 1);
+        if (!ps_gd_named) p_error("expected name in declaration");
+        if (ct_is_func(gcty)) {
+            ty = ct_mty(ct_baseof(gcty));
+            if (ps_gd_fmark && (lex_tok == TK_LBRACE || is_type())) {
+                ps_lex_rewind();
+                return ps_function_decl(nm, ty, ct_baseof(gcty), is_static, 2);
+            }
+            if (ps_gd_fmark) ps_lex_commit();
+            add_func_type(nm, ty, gfb >= 0 ? ps_fptypes + gfb : NULL, gfb >= 0 ? ps_fpctypes + gfb : NULL,
+                          gfn, ct_baseof(gcty));
+            if (lex_tok == TK_COMMA) p_error("a declarator after this one is not supported here");
+            expect(TK_SEMI);
+            return NULL;
+        }
+        if (ps_gd_fmark) ps_lex_commit();
+        g2cols = 0;
+        gtdac = 0;
+        decl_const = (ct_qual(gcty) & CQ_CONST) != 0;
+        if (ct_is_array(gcty)) {
+            if (ct_is_array(ct_baseof(gcty))) p_error("an array of arrays in this declarator is not supported");
+            growp = ct_baseof(gcty);
+            xty = ct_mty(growp);
+            ty = xty + TY_PTR;
+            count = ct_countof(gcty);
+            skip_gnu_decl_suffixes();
+            goto array_after_brackets;
+        }
+        ty = ct_mty(gcty);
+        ps_type_cty = gcty;
+        goto plain_named;
+    }
     if (lex_tok == TK_LPAREN) {
         next();
         if (ps_try_grouping_paren()) goto plain_name;
@@ -11397,7 +12098,7 @@ plain_name:
 plain_named:
 
     /* Typedef'd array global: sha1_digest_t g;  — real array storage. */
-    if (g2cols > 0 && lex_tok == TK_SEMI) {
+    if (g2cols > 0 && lex_tok == TK_SEMI && !ps_cty_multi(gbase_cty)) {
         ps_decl_objconst = decl_const;
         if (is_extern) idx = add_extern_global(nm, ty, ty_size(ty_deref(ty)) * g2cols);
         else           idx = add_defined_global(nm, ty, ty_size(ty_deref(ty)) * g2cols);
@@ -11412,7 +12113,13 @@ plain_named:
     xty = ty;
     /* an object of a typedef'd array type is the array (A x = {...};
      * went to the scalars, its braces an "unexpected token") */
-    if (gtdac > 0 && lex_tok != TK_LBRACK) { xty = ty_deref(ty); count = gtdac; goto array_after_brackets; }
+    if (gtdac > 0 && lex_tok != TK_LBRACK) {
+        xty = ty_deref(ty);
+        count = gtdac;
+        /* typedef int M[2][3]; M g;: shaped as int g[2][3] */
+        if (ps_cty_multi(gbase_cty)) count = ps_td_total(gbase_cty, &g2cols);
+        goto array_after_brackets;
+    }
 
     /* Global declarators: a comma-separated list of scalars and arrays --
      * `int a, b[3], *c, d[2][4];` (GitHub #31: an array declarator used
@@ -11508,6 +12215,9 @@ plain_named:
         count = -1;
         if (lex_tok != TK_RBRACK) {
             count = ps_array_size();
+            /* GNU C's [0] has its uses as a member; an object of no
+             * bytes was given 4 here, and is refused */
+            if (count == 0) p_error("zero-size array object of static storage is not supported");
         }
         expect(TK_RBRACK);
         /* A multi-dimensional global: flattened, the elements the first
@@ -11518,6 +12228,7 @@ plain_named:
          * jmp_buf handlers[4] -- has the typedef's dimension innermost.
          * (It was taken for an array of pointers: sixteen bytes for four
          * jmp_bufs.) */
+        ps_inner_td = gbase_cty;
         g2cols = ps_inner_dims((gtdac > 0 && xty == ty) ? gtdac : 0, &ps_dims_sub);
         if (gtdac > 0 && xty == ty) xty = ty_deref(ty);
         if (count >= 0 && g2cols > 0) count = count * g2cols;
@@ -11628,6 +12339,23 @@ list_function:
 
 }
 
+/* An inline definition (6.7.4p7): a function every file-scope
+ * declaration of which says inline and none extern.  It provides no
+ * external definition -- some other file does -- so its symbol is this
+ * file's own, as a static function's is, and the calls here may use it.
+ * It was .global, and a header's inline function with the usual extern
+ * declaration in one file was "multiple definition" at link time. */
+static void ps_inline_defs_local(Node *f) {
+    int i;
+    while (f) {
+        if (f->kind == ND_FUNC && !f->is_static && f->name) {
+            i = ps_func_index(f->name);
+            if (i >= 0 && !ps_fext[i]) f->is_static = 1;
+        }
+        f = f->next;
+    }
+}
+
 static Node *parse_program(void) {
     Node *prog;
     Node *fhead;
@@ -11727,5 +12455,6 @@ static Node *parse_program(void) {
 
     prog = nd_new(ND_PROGRAM);
     prog->body = fhead;
+    ps_inline_defs_local(fhead);
     return prog;
 }
