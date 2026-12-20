@@ -62,11 +62,12 @@ static int is_c11_atomic_ident(void) {
  * inline spellings; C11's _Noreturn (6.7.4: a promise, nothing to
  * emit); and _Thread_local (6.7.1) -- a program here has one thread, so
  * thread storage duration is static storage duration. */
+static int ps_attr_noreturn;    /* the declaration being read said _Noreturn or noreturn */
 static int is_gnu_inline_ident(void) {
     if (lex_tok != TK_IDENT) return 0;
     if (strcmp(lex_str, "__inline") == 0) return 1;
     if (strcmp(lex_str, "__inline__") == 0) return 1;
-    if (strcmp(lex_str, "_Noreturn") == 0) return 1;
+    if (strcmp(lex_str, "_Noreturn") == 0) { ps_attr_noreturn = 1; return 1; }
     if (strcmp(lex_str, "_Thread_local") == 0) return 1;
     if (strcmp(lex_str, "_Alignas") == 0) return 1;    /* read by ps_read_alignas */
     return 0;
@@ -756,6 +757,12 @@ static int ps_try_grouping_paren(void) {
     return 1;
 }
 
+/* noreturn inside an attribute list being skipped */
+static void ps_note_attr_word(void) {
+    if (lex_tok == TK_IDENT && (strcmp(lex_str, "noreturn") == 0 || strcmp(lex_str, "__noreturn__") == 0))
+        ps_attr_noreturn = 1;
+}
+
 static void skip_gnu_attributes(void) {
     int depth;
 
@@ -771,6 +778,7 @@ static void skip_gnu_attributes(void) {
                 if (depth <= 0) break;
                 continue;
             }
+            ps_note_attr_word();
             next();
         }
     }
@@ -792,6 +800,7 @@ static void skip_gnu_decl_suffixes(void) {
                     if (depth <= 0) break;
                     continue;
                 }
+                ps_note_attr_word();
                 next();
             }
             continue;
@@ -1059,6 +1068,8 @@ static int   ps_type_fpn;
 static int    ps_funcs_cap;
 static int   *ps_fdefined; /* 1 once its body has been read */
 static int   *ps_fext;     /* 1 once a file-scope declaration has no inline, or has extern */
+static int   *ps_fnoret;   /* declared _Noreturn or __attribute__((noreturn)) */
+static char  *ps_last_fdecl; /* the function a file-scope declaration declared last */
 static char **ps_fname;
 static int   *ps_ftype;
 static int   *ps_fcty;   /* the function's C type (ctype.h), docs/TYPES.md */
@@ -1097,6 +1108,7 @@ static void ps_funcs_room(void) {
     if (ps_funcs_cap == 0) {
         tab_add((char **)&ps_fdefined, (int)sizeof(int), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_fext, (int)sizeof(int), TAB_PS_FUNCS, 0);
+        tab_add((char **)&ps_fnoret, (int)sizeof(int), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_fname, (int)sizeof(char *), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_ftype, (int)sizeof(int), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_fcty, (int)sizeof(int), TAB_PS_FUNCS, 0);
@@ -2038,6 +2050,7 @@ static void add_func_type(char *name, int ty, int *ptys, int *pctys, int np, int
     /* 6.7.4p7: a file-scope declaration without inline, or with extern,
      * makes the definition an external one (ps_inline_defs_local) */
     ext = ps_block_depth == 0 && (!ps_top_inline || ps_dr_extern);
+    if (ps_block_depth == 0) ps_last_fdecl = name;
     if (ps_block_depth == 0) ps_enum_clash_check(name);
     ps_top_inline = 0;
     ps_top_static = 0;
@@ -7989,6 +8002,230 @@ static Node *ps_c11_primary(void) {
     return NULL;
 }
 
+/* --- Falling off the end of a function (6.9.1p12) ---
+ * Can a statement complete normally, once reached: clang's
+ * -Wreturn-type, from the statements' shape.  A case, default or label
+ * may be jumped to, so what follows one is reachable again.  The answer
+ * leans to "completes" where it cannot tell, so the warning is never
+ * given where clang would not give it. */
+static int ps_fl_stmt(Node *s);
+
+/* A break (kind ND_BREAK) or continue for the statement being asked
+ * about, inside s: not inside a nested loop, nor a nested switch for a
+ * break. */
+static int ps_fl_has_jump(Node *s, int kind) {
+    while (s) {
+        if (s->kind == kind) return 1;
+        if (s->kind == ND_BLOCK || s->kind == ND_LABEL) {
+            if (ps_fl_has_jump(s->body, kind)) return 1;
+        } else if (s->kind == ND_IF) {
+            if (ps_fl_has_jump(s->body, kind) || ps_fl_has_jump(s->els, kind)) return 1;
+        } else if (s->kind == ND_SWITCH && kind == ND_CONTINUE) {
+            if (ps_fl_has_jump(s->body, kind)) return 1;
+        }
+        s = s->next;
+    }
+    return 0;
+}
+
+static int ps_fl_list(Node *s) {
+    int reach;
+    reach = 1;
+    while (s) {
+        if (s->kind == ND_CASE || s->kind == ND_DEFAULT || s->kind == ND_LABEL) reach = 1;
+        if (reach) reach = ps_fl_stmt(s);
+        s = s->next;
+    }
+    return reach;
+}
+
+static int ps_fl_always(Node *c) {
+    return c == NULL || (c->kind == ND_NUM && (c->val != 0 || c->val_hi != 0));
+}
+
+/* exit, abort and the rest, and a function declared _Noreturn or
+ * noreturn */
+static int ps_fl_noreturn_call(Node *e) {
+    int i;
+    while (e && e->kind == ND_CAST) e = e->lhs;
+    if (!e || e->kind != ND_CALL || !e->name) return 0;
+    i = ps_func_index(e->name);
+    if (i >= 0 && ps_fnoret[i]) return 1;
+    return strcmp(e->name, "exit") == 0 || strcmp(e->name, "_Exit") == 0 ||
+           strcmp(e->name, "abort") == 0 || strcmp(e->name, "quick_exit") == 0 ||
+           strcmp(e->name, "longjmp") == 0 || strcmp(e->name, "__builtin_unreachable") == 0 ||
+           strcmp(e->name, "__builtin_trap") == 0;
+}
+
+static int ps_fl_stmt(Node *s) {
+    int k;
+    k = s->kind;
+    if (k == ND_RETURN || k == ND_GOTO || k == ND_BREAK || k == ND_CONTINUE) return 0;
+    if (k == ND_BLOCK) return ps_fl_list(s->body);
+    if (k == ND_LABEL) return s->body ? ps_fl_stmt(s->body) : 1;
+    if (k == ND_EXPR_STMT) return !ps_fl_noreturn_call(s->lhs);
+    if (k == ND_IF) {
+        if (!s->body || ps_fl_stmt(s->body)) return 1;
+        return s->els == NULL || ps_fl_stmt(s->els);
+    }
+    if (k == ND_WHILE || k == ND_FOR) {
+        if (!ps_fl_always(s->cond)) return 1;
+        return ps_fl_has_jump(s->body, ND_BREAK);
+    }
+    if (k == ND_DO_WHILE) {
+        if (ps_fl_has_jump(s->body, ND_BREAK)) return 1;
+        if (ps_fl_always(s->cond)) return 0;
+        return ps_fl_stmt(s->body) || ps_fl_has_jump(s->body, ND_CONTINUE);
+    }
+    if (k == ND_SWITCH) {
+        Node *c;
+        int has_default;
+        if (!s->body) return 1;
+        has_default = 0;
+        c = s->body->kind == ND_BLOCK ? s->body->body : s->body;
+        while (c) {
+            if (c->kind == ND_DEFAULT) has_default = 1;
+            c = c->next;
+        }
+        if (!has_default || ps_fl_has_jump(s->body, ND_BREAK)) return 1;
+        return ps_fl_stmt(s->body);
+    }
+    return 1;
+}
+
+/* Is there a return with a value in s: clang's two wordings. */
+static int ps_fl_has_value_return(Node *s) {
+    while (s) {
+        if (s->kind == ND_RETURN && s->lhs) return 1;
+        if (ps_fl_has_value_return(s->body) || ps_fl_has_value_return(s->els)) return 1;
+        s = s->next;
+    }
+    return 0;
+}
+
+static int ps_rbrace_line;      /* the last block's closing brace (parse_block) */
+static int ps_rbrace_file;
+
+/* A function returning a value whose end can be reached: the caller
+ * would use what is in r1 (6.9.1p12).  main returns 0 there (5.1.2.2.3). */
+static void ps_fl_check(Node *fn, char *nm, int ty) {
+    if (ty == TY_VOID || strcmp(nm, "main") == 0) return;
+    if (!ps_fl_list(fn->body->body)) return;
+    pp_where_at(ps_rbrace_file, ps_rbrace_line);
+    if (ps_fl_has_value_return(fn->body->body))
+        fdputs("warning: non-void function does not return a value in all control paths\n", 2);
+    else
+        fdputs("warning: non-void function does not return a value\n", 2);
+}
+
+/* --- clang's default warnings on statements (C manual chapter 8) --- */
+static Node *ps_paren_node;     /* the expression last read in ( ) */
+static int ps_rp_line;          /* the line of a controlling expression's ) */
+
+/* The ) after a controlling expression, its line kept for
+ * ps_body_stmt. */
+static void ps_close_cond(void) {
+    ps_rp_line = lex_line;
+    expect(TK_RPAREN);
+}
+
+/* if (a = b), while (a = b): clang's -Wparentheses.  (a = b) in
+ * parentheses is meant. */
+static void ps_cond_check(Node *c) {
+    if (c && c->kind == ND_ASSIGN && c != ps_paren_node) {
+        pp_where_at(c->file, c->line);
+        fdputs("warning: using the result of an assignment as a condition without parentheses\n", 2);
+    }
+}
+
+/* The statement an if, else, while, do or for governs: a statement,
+ * not a declaration (6.8.4, 6.8.5) -- if (x) int y = 2; was taken.
+ * what names the statement for clang's -Wempty-body, given when its
+ * body is a ; on the line of the ) (an if with an else excepted). */
+/* The current token's column, counted back to its line's start in the
+ * source buffer (a tab one column, as clang counts them). */
+static int ps_tok_col(void) {
+    char *p;
+    int c;
+    p = lex_rts;
+    if (!p || p < lex_src) return 0;
+    c = 1;
+    while (p > lex_src && p[-1] != '\n') {
+        p = p - 1;
+        c = c + 1;
+    }
+    return c;
+}
+
+static int ps_loop_col;         /* the column of the while or for being read */
+
+/* A while or for with a ; for its body is told of only when the
+ * statement after it looks like the body that was meant -- a { block,
+ * or a statement starting to the right of the loop -- as clang decides;
+ * so it waits for that statement (ps_empty_loop_check). */
+static int ps_eb_pend;
+static int ps_eb_col;
+static int ps_eb_line;
+static int ps_eb_file;
+static int ps_eb_depth;
+static char *ps_eb_what;
+
+static void ps_empty_body_warn(int file, int line, char *what) {
+    pp_where_at(file, line);
+    fdputs("warning: ", 2);
+    fdputs(what, 2);
+    fdputs(" has empty body\n", 2);
+}
+
+/* In a block, before its next statement, or at its } (at_end). */
+static void ps_empty_loop_check(int at_end) {
+    if (!ps_eb_pend || ps_eb_depth != ps_block_depth) return;
+    ps_eb_pend = 0;
+    if (!at_end && (lex_tok == TK_LBRACE || ps_tok_col() > ps_eb_col))
+        ps_empty_body_warn(ps_eb_file, ps_eb_line, ps_eb_what);
+}
+
+static Node *ps_body_stmt(char *what) {
+    int empty;
+    int line;
+    int file;
+    int col;
+    Node *t;
+    empty = what != NULL && lex_tok == TK_SEMI && lex_line == ps_rp_line;
+    line = lex_line;
+    file = pp_file_id;
+    col = ps_loop_col;
+    if (is_type() || lex_tok == TK_STATIC || lex_tok == TK_EXTERN ||
+        lex_tok == TK_TYPEDEF || lex_tok == TK_REGISTER || lex_tok == TK_AUTO)
+        p_error("a declaration is not a statement");
+    t = parse_stmt();
+    if (!empty) return t;
+    if (what[0] == 'i') {
+        if (lex_tok != TK_ELSE) ps_empty_body_warn(file, line, what);
+    } else {
+        ps_eb_pend = 1;
+        ps_eb_col = col;
+        ps_eb_line = line;
+        ps_eb_file = file;
+        ps_eb_depth = ps_block_depth;
+        ps_eb_what = what;
+    }
+    return t;
+}
+
+/* An expression statement that only compares: clang's
+ * -Wunused-comparison, for the statement's operator or a comma's left
+ * operand. */
+static void ps_unused_cmp_check(Node *n) {
+    if (n && n->kind == ND_COMMA) n = n->lhs;
+    if (!n || n->kind != ND_BINOP) return;
+    pp_where_at(n->file, n->line);
+    if (n->op == TK_EQ) fdputs("warning: equality comparison result unused\n", 2);
+    else if (n->op == TK_NE) fdputs("warning: inequality comparison result unused\n", 2);
+    else if (n->op == TK_LT || n->op == TK_GT || n->op == TK_LE || n->op == TK_GE)
+        fdputs("warning: relational comparison result unused\n", 2);
+}
+
 static Node *parse_primary(void) {
     int cast_cty;
     int cast_vol;
@@ -8391,6 +8628,7 @@ static Node *parse_primary(void) {
         }
         n = parse_expr();
         expect(TK_RPAREN);
+        ps_paren_node = n;
         return n;
     }
 
@@ -10335,12 +10573,13 @@ static Node *parse_stmt(void) {
         next();
         expect(TK_LPAREN);
         c = parse_expr();
-        expect(TK_RPAREN);
-        t = parse_stmt();
+        ps_cond_check(c);
+        ps_close_cond();
+        t = ps_body_stmt("if statement");
         e = NULL;
         if (lex_tok == TK_ELSE) {
             next();
-            e = parse_stmt();
+            e = ps_body_stmt(NULL);
         }
         return nd_if(c, t, e);
     }
@@ -10348,13 +10587,14 @@ static Node *parse_stmt(void) {
     /* do/while statement */
     if (lex_tok == TK_DO) {
         next();
-        t = parse_stmt();
+        t = ps_body_stmt(NULL);
         if (lex_tok != TK_WHILE) {
             p_error("expected 'while' after do body");
         }
         next();
         expect(TK_LPAREN);
         c = parse_expr();
+        ps_cond_check(c);
         expect(TK_RPAREN);
         expect(TK_SEMI);
         return ps_vla_loop(nd_do_while(c, t), 1);
@@ -10362,16 +10602,19 @@ static Node *parse_stmt(void) {
 
     /* while statement */
     if (lex_tok == TK_WHILE) {
+        ps_loop_col = ps_tok_col();
         next();
         expect(TK_LPAREN);
         c = parse_expr();
-        expect(TK_RPAREN);
-        t = parse_stmt();
+        ps_cond_check(c);
+        ps_close_cond();
+        t = ps_body_stmt("while loop");
         return ps_vla_loop(nd_while(c, t), 1);
     }
 
     /* for statement (first-class node) */
     if (lex_tok == TK_FOR) {
+        ps_loop_col = ps_tok_col();
         next();
         expect(TK_LPAREN);
         ci = ps_scope_begin();  /* save scope for for-init declarations */
@@ -10381,6 +10624,10 @@ static Node *parse_stmt(void) {
         if (lex_tok == TK_SEMI) {
             next();
             n = NULL;
+        } else if (lex_tok == TK_STATIC || lex_tok == TK_EXTERN || lex_tok == TK_TYPEDEF) {
+            /* 6.8.5p3: only objects of automatic storage; it was
+             * "unexpected token in expression" */
+            p_error("declaration of non-local variable in 'for' loop");
         } else if (is_type() || lex_tok == TK_REGISTER) {
             n = ps_for_decl(&a);     /* for (int i = 0; ...), and any declaration */
         } else {
@@ -10393,18 +10640,19 @@ static Node *parse_stmt(void) {
             next();
         } else {
             c = parse_expr();
+            ps_cond_check(c);
             expect(TK_SEMI);
         }
         /* step */
         if (lex_tok == TK_RPAREN) {
             e = NULL;
-            next();
+            ps_close_cond();
         } else {
             e = parse_expr();
-            expect(TK_RPAREN);
+            ps_close_cond();
         }
         /* body */
-        t = parse_stmt();
+        t = ps_body_stmt("for loop");
         ps_scope_end(ci);
         if (!ps_fn_setjmp) ps_stack = ci_stack;
         return ps_for_node(a, ps_vla_loop(nd_for(n, c, e, t), 1));
@@ -11045,6 +11293,7 @@ static_array_decl:
 
     /* expression statement */
     n = parse_expr();
+    ps_unused_cmp_check(n);
     expect(TK_SEMI);
     return nd_expr_stmt(n);
 }
@@ -11067,6 +11316,7 @@ static Node *parse_block(void) {
     head = NULL;
     tail = NULL;
     while (lex_tok != TK_RBRACE && lex_tok != TK_EOF) {
+        ps_empty_loop_check(0);
         s = parse_stmt();
         if (head == NULL) {
             head = s;
@@ -11076,6 +11326,9 @@ static Node *parse_block(void) {
             tail = s;
         }
     }
+    ps_empty_loop_check(1);
+    ps_rbrace_line = lex_line;
+    ps_rbrace_file = pp_file_id;
     expect(TK_RBRACE);
     head = ps_vla_block_end(head, tail, vtop);
     ps_scope_end(saved_nlocals);
@@ -11756,6 +12009,7 @@ params_done:
     ps_in_body = 1;
     kr_pre = ps_vla_param_pre(kr_pre);
     fn->body = parse_block();
+    ps_fl_check(fn, nm, ty);
     ps_vla_gotos();
     ps_in_body = 0;
     if (kr_pre) {           /* the K&R parameters' conversions come first */
@@ -12356,6 +12610,18 @@ static void ps_inline_defs_local(Node *f) {
     }
 }
 
+/* A file-scope declaration that said _Noreturn or noreturn, before
+ * its declarator or after: its function does not return (ps_fl_stmt).
+ * A definition's own body is read before this, so a definition names
+ * itself only through an earlier declaration -- which is all a call
+ * in it can see anyway. */
+static void ps_note_noreturn(void) {
+    int i;
+    if (!ps_attr_noreturn || !ps_last_fdecl) return;
+    i = ps_func_index(ps_last_fdecl);
+    if (i >= 0) ps_fnoret[i] = 1;
+}
+
 static Node *parse_program(void) {
     Node *prog;
     Node *fhead;
@@ -12439,7 +12705,10 @@ static Node *parse_program(void) {
         /* A stray `;` at file scope: SQLite's shell has `SQLITE_EXTENSION_INIT1;`
          * with the macro empty.  Every compiler accepts it. */
         if (lex_tok == TK_SEMI) { next(); continue; }
+        ps_attr_noreturn = 0;
+        ps_last_fdecl = NULL;
         f = parse_top_decl();
+        ps_note_noreturn();
         if (f && f->kind == ND_FUNC) ps_func_defined(f->name);
         if (lex_tok == TK_EOF) ps_tentative_warn();
         if (f) {

@@ -4771,3 +4771,37 @@ no size (undefined; clang gives it one element).
 
 stage08's run-tests.sh has test_declarations (both compilers return 0
 on it) and five more cases in e2e-messages.
+
+### 134. [RESOLVED 2026-12-19] Statements: clang's default warnings, declarations as substatements
+
+Found writing the C manual's chapter 8, on statements.  None could give
+a correct program a wrong answer.  stage08 and clang agreed on
+everything a statement does: switch promotion and case conversion,
+fall-through, Duff's device, jumps out of a VLA's scope, continue in
+do-while, the scopes of for and switch, return's conversions.  What it
+found was in what stage08 said:
+
+- if (x) int y = 2; was taken.  A substatement is a statement, not a
+  declaration (6.8.4, 6.8.5); ps_body_stmt refuses one.
+- for (static int i ...), for (extern int i; ;) and for (typedef ...)
+  were refused as "unexpected token in expression"; they are
+  "declaration of non-local variable in 'for' loop" (6.8.5p3).
+- None of clang's default warnings on statements was given.  stage08
+  gives these now, worded as clang words them and under clang's
+  conditions:
+  - -Wreturn-type: the end of a function returning a value can be
+    reached.  ps_fl_stmt works it out from the statements' shape;
+    calls to exit, abort, longjmp and the rest, and to functions
+    declared _Noreturn or noreturn (ps_fnoret), do not return.  It
+    agreed with clang on 31 shapes.
+  - -Wempty-body: if (x); always, and while/for only when the next
+    statement is a { block or starts to the right of the loop.
+  - -Wparentheses: a = as a whole condition, not in ( ) of its own.
+  - -Wunused-comparison.
+
+Left: clang's -Wswitch (an enumerator with no case).  An enum's C type
+does not say which enumeration it is, so the warning would need that
+first.
+
+stage08's run-tests.sh has test_statements (both compilers return 0 on
+it) and three more cases in e2e-messages.
