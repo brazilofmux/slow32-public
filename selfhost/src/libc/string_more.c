@@ -87,7 +87,7 @@ char *strrchr(char *s, int c) {
         if (*s == (char)c) last = s;
         s = s + 1;
     }
-    if (c == 0) return s;
+    if ((char)c == 0) return s;     /* c as a char (7.24.5.2): 0x100 is the null */
     return last;
 }
 

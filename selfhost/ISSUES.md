@@ -4946,3 +4946,28 @@ regression/libc-tests has stdio_readonly (both libraries and the host)
 and printf_nonfinite (both libraries, and an .expect: the host's
 library differs on the NaN sign and the %a tie); stage08's
 test_library declares fseek and ftell with long.
+
+### 138. [RESOLVED 2026-12-20] <string.h>: strchr and strrchr of a character that converts to the null
+
+Found writing the C manual's chapter 12, on <string.h> and <ctype.h>.
+One defect, in both libraries, which could give a correct program a
+wrong answer:
+
+- strchr and strrchr convert their int argument to char (7.24.5.2,
+  7.24.5.5), so 0x100 or -0x100 is the null character and finds the
+  string's terminator.  Both libraries compared each character with
+  (char)c but tested c itself, not (char)c, against 0 for the
+  terminator, and returned a null pointer.  A probe of constants did
+  not show it for clang, which computes strchr of constants at compile
+  time; a random differential against the host's library did.
+
+Everything else in the two headers agrees with the host's library: all
+of <ctype.h> on every unsigned char value and EOF, and twenty thousand
+random cases of every <string.h> function (bytes 0x01, 0x80 and 0xff,
+character arguments from -300 to 300, counts past the strings' ends,
+overlapping memmove both ways).
+
+regression/libc-tests has string_char (the terminator, through a
+volatile so that clang calls the library) and string_random (three
+thousand of those random cases, a checksum per group of functions);
+both run against the host's library too.

@@ -65,7 +65,7 @@ char *strchr(const char *s, int c) {
         if (*s == (char)c) return (char *)s;
         s++;
     }
-    return (c == 0) ? (char *)s : NULL;
+    return ((char)c == 0) ? (char *)s : NULL;   /* c as a char (7.24.5.2) */
 }
 
 char *strrchr(const char *s, int c) {
@@ -74,7 +74,7 @@ char *strrchr(const char *s, int c) {
         if (*s == (char)c) last = s;
         s++;
     }
-    if (c == 0) return (char *)s;
+    if ((char)c == 0) return (char *)s;
     return (char *)last;
 }
 

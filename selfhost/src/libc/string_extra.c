@@ -30,6 +30,6 @@ char *strchr(const char *s, int c) {
         if (*s == (char)c) return (char *)s;
         s = s + 1;
     }
-    if (c == 0) return (char *)s;
+    if ((char)c == 0) return (char *)s;     /* c as a char (7.24.5.2): 0x100 is the null */
     return (char *)0;
 }
