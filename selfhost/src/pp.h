@@ -2560,6 +2560,7 @@ static void pp_emit_string_token(char *s) {
     lex_str_len[lex_str_count] = i;     /* (the name's own length: lex_str holds 255 of it) */
     lex_str_width[lex_str_count] = 1;   /* a plain string literal */
     lex_str_pfx[lex_str_count] = 0;
+    lex_str_wide[lex_str_count] = -1;
     lex_val = lex_str_count;
     lex_str_count = lex_str_count + 1;
     lex_tok = TK_STRING;

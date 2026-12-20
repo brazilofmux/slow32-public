@@ -5057,3 +5057,44 @@ hooks differ from musl in the last bit only, and keep errno.
 
 regression/libc-tests has complex_zero and math_nan (both held to the
 host's library too) and math_errno.
+
+### 141. [RESOLVED 2026-12-20] Wide literals joined to narrow ones; MB_LEN_MAX; garbled diagnostic lines
+
+Found writing the C manual's chapter 15, on <locale.h>, <wchar.h>,
+<wctype.h> and <uchar.h>.  The library held: 4,000 random byte strings
+decoded by mbrtowc, whole and a byte at a time, as Python's strict UTF-8
+decoder decodes them; every code point's classes satisfy 7.30.2.1's
+relations, iswctype agreeing with each function; 3,000 random wide
+string operations as the host's library does them.
+
+In stage08 cc:
+
+- A narrow literal joined to a wide one was widened a byte at a time,
+  after its characters were already UTF-8: L"a" "é" had the units
+  0x61 0xc3 0xa9 where 6.4.5p5 makes the whole wide, 0x61 0xe9 (clang).
+  A narrow literal with a character past ASCII now keeps its code points
+  beside its bytes (lex_str_wide, c_lexer.rl), and the join uses them --
+  an escape's byte is still the unit of its value, "\xc3\xa9" L"" two
+  units.  Such a literal is not interned, as "é" and "\xc3\xa9"
+  have the same bytes.
+- Interning put a plain literal onto a u8 one of the same bytes, prefix
+  and all: after u8"x" anywhere earlier, L"y" "x" was refused as joining
+  different prefixes.  Only plain literals are interned onto now.
+- A diagnostic on a line with a macro use showed, for the source line,
+  the remains of the expansions run together ("int maf("abc", sizf(...")
+  -- the lexer's buffer has them spliced in place.  The line is read from
+  the file now (p_show_line), the buffer's only when it cannot be.
+
+In both libraries:
+
+- MB_LEN_MAX was 1 while MB_CUR_MAX is 4 in C.UTF-8, where 7.22p3 has
+  MB_CUR_MAX never greater; a buffer of MB_LEN_MAX bytes for wctomb was
+  too small.  It is 4.  (The manual's chapter 10 already said 4.)
+
+Checked and left: in "C" a byte past 0x7F is an encoding error, as in
+glibc; an encoding error from fgetwc leaves the error indicator alone
+(7.29.3.1 asks only EILSEQ), and the next call reads on past the bad
+byte -- the host's library does neither.
+
+stage08's run-tests.sh has test_wide_concat; the libc-conformance probe
+7.22.7-mb-cur-max checks a UTF-8 locale too.

@@ -24,7 +24,7 @@
 #define LONG_MAX 2147483647L
 #define ULONG_MAX 4294967295UL
 #endif
-#define MB_LEN_MAX 1          /* the "C" locale is the only one */
+#define MB_LEN_MAX 4          /* UTF-8's longest; MB_CUR_MAX is 4 in C.UTF-8 */
 #define LLONG_MIN (-9223372036854775807LL-1)
 #define LLONG_MAX 9223372036854775807LL
 #define ULLONG_MAX 18446744073709551615ULL

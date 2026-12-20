@@ -200,6 +200,11 @@ static int *lex_str_len;
  * completes the terminating unit -- and sizeof, length + 1, is right. */
 static int *lex_str_width;
 static int *lex_str_pfx;    /* its prefix: 0, 'L', 'u', 'U', or 8 for u8 */
+/* A narrow literal with a character past ASCII, written or as a UCN: the
+ * entry holding its code points as a U"" literal would, for joining it
+ * to a wide one (6.4.5p5 makes "\u00e9" L"" one wide character, not
+ * two bytes widened); -1 for any other literal */
+static int *lex_str_wide;
 static int  lex_chr_prefix;    /* L, u or U before a character constant, 0 for none */
 static int  lex_str_count;
 static int lex_str_count_cap;
@@ -222,6 +227,7 @@ static void lex_str_room(int need) {
         tab_add((char **)&lex_str_len, (int)sizeof(int), TAB_LEX_STR, 0);
         tab_add((char **)&lex_str_width, (int)sizeof(int), TAB_LEX_STR, 0);
         tab_add((char **)&lex_str_pfx, (int)sizeof(int), TAB_LEX_STR, 0);
+        tab_add((char **)&lex_str_wide, (int)sizeof(int), TAB_LEX_STR, 0);
     }
     tab_grow(TAB_LEX_STR, &lex_str_count_cap, 1024, need);
 }
@@ -1402,7 +1408,10 @@ static int lex_str_intern(int pool_start, int slen) {
     best = -1;
     k = lex_str_hhead[(int)(h & (unsigned)(lex_str_hcap - 1))];
     while (k >= 0) {
-        if (lex_str_hval[k] == h && lex_str_len[k] == slen && (best < 0 || k < best)) {
+        /* only a plain literal: not a wide one, a u8 one (whose prefix
+         * would come with it), or one with a wide companion */
+        if (lex_str_hval[k] == h && lex_str_len[k] == slen && (best < 0 || k < best) &&
+            lex_str_width[k] == 1 && lex_str_pfx[k] == 0 && lex_str_wide[k] < 0) {
             a = lex_str_off[k];
             b = pool_start;
             j = 0;
@@ -1539,10 +1548,10 @@ static void lex_pool_unit(int u, int width) {
     }
 }
 
-/* A wide string literal, L"" u"" U"" (6.4.5p5): its code units from
- * UTF-8 source and escapes, u's beyond U+FFFF as surrogate pairs.  Not
- * interned: a narrow string of the same bytes is another array. */
-static void lex_parse_wide_str(char *ts, char *te, int width) {
+/* A wide string literal's entry, L"" u"" U"" (6.4.5p5): its code units
+ * from UTF-8 source and escapes, u's beyond U+FFFF as surrogate pairs.
+ * Not interned: a narrow string of the same bytes is another array. */
+static int lex_pool_wide(char *ts, char *te, int width) {
     int pool_start;
     int pos;
     int end;
@@ -1573,15 +1582,20 @@ static void lex_parse_wide_str(char *ts, char *te, int width) {
     }
     lex_pool_unit(0, width - 1);    /* the terminator, less the byte the emitter adds */
     lex_pool_put(0);
-    lex_str[0] = 0;
-    lex_slen = 0;
     lex_str_room(lex_str_count + 1);
     lex_str_off[lex_str_count] = pool_start;
     lex_str_len[lex_str_count] = units * width + width - 1;
     lex_str_width[lex_str_count] = width;
-    lex_str_pfx[lex_str_count] = ts[0];
-    lex_val = lex_str_count;
+    lex_str_pfx[lex_str_count] = ts[0] == 34 ? 'U' : ts[0];
+    lex_str_wide[lex_str_count] = -1;
     lex_str_count = lex_str_count + 1;
+    return lex_str_count - 1;
+}
+
+static void lex_parse_wide_str(char *ts, char *te, int width) {
+    lex_val = lex_pool_wide(ts, te, width);
+    lex_str[0] = 0;
+    lex_slen = 0;
     lex_tok = TK_STRING;
 }
 
@@ -1595,12 +1609,14 @@ static void lex_parse_str(char *ts, char *te) {
     int pos;
     int end;
     int dup;
+    int high;       /* a character past ASCII, not an escape's byte */
     lex_lit_ts = ts;
     if (ts[0] == 76 || ts[0] == 85) { lex_parse_wide_str(ts, te, 4); return; }   /* L"" U"" */
     if (ts[0] == 117 && ts[1] != 56) { lex_parse_wide_str(ts, te, 2); return; }  /* u"" */
     pool_start = lex_strpool_len;
     slen = 0;
     total = 0;
+    high = 0;
     pos = 0;
     while (ts[pos] != 34) pos = pos + 1;   /* past a u8 prefix */
     pos = pos + 1;  /* skip opening quote */
@@ -1611,6 +1627,7 @@ static void lex_parse_str(char *ts, char *te) {
             /* a universal character name: its code point in UTF-8 */
             pos = pos + 2;
             ch = lex_parse_ucn(ts, &pos, ts[pos - 1] == 117 ? 4 : 8);
+            if (ch > 127) high = 1;
             ucn_n = lex_pool_utf8(ch);
             total = total + ucn_n;
             ucn_k = 0;
@@ -1625,6 +1642,7 @@ static void lex_parse_str(char *ts, char *te) {
             pos = pos + 1;
             ch = lex_parse_esc(ts, &pos);
         } else {
+            if (ch > 127) high = 1;
             pos = pos + 1;
         }
         lex_pool_put(ch);
@@ -1637,7 +1655,9 @@ static void lex_parse_str(char *ts, char *te) {
     lex_pool_put(0);
     lex_str[slen] = 0;
     lex_slen = slen;
-    dup = ts[0] == 117 ? -1 : lex_str_intern(pool_start, total);   /* a u8 one keeps its own entry, and its prefix */
+    /* a u8 one keeps its own entry, and its prefix; one with a wide
+     * companion its own, "\xc3\xa9" having the same bytes as "\u00e9" */
+    dup = ts[0] == 117 || high ? -1 : lex_str_intern(pool_start, total);
     if (dup >= 0) {
         lex_strpool_len = pool_start;   /* give the bytes back */
         lex_val = dup;
@@ -1649,8 +1669,10 @@ static void lex_parse_str(char *ts, char *te) {
     lex_str_len[lex_str_count] = total;    /* (it was slen: a literal past 255 was cut there) */
     lex_str_width[lex_str_count] = 1;
     lex_str_pfx[lex_str_count] = ts[0] == 117 ? 8 : 0;
+    lex_str_wide[lex_str_count] = -1;
     lex_val = lex_str_count;
     lex_str_count = lex_str_count + 1;
+    if (high) lex_str_wide[lex_val] = lex_pool_wide(ts, te, 4);
     lex_tok = TK_STRING;
 }
 

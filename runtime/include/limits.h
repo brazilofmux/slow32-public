@@ -15,7 +15,7 @@
 #define CHAR_MAX    SCHAR_MAX
 
 // Multi-byte character limits
-#define MB_LEN_MAX  1
+#define MB_LEN_MAX  4      /* UTF-8's longest; MB_CUR_MAX is 4 in C.UTF-8 */
 
 // Short limits (16-bit on SLOW32)
 #define SHRT_MIN    (-32768)

@@ -1328,10 +1328,42 @@ static void ps_lex_warning(void) {
 /* Print the text of the stream line the lexer is on, so a diagnostic
  * carries the offending source and not just a token number.  lex_pos is
  * just past the current token; walk back to the line start. */
+/* The source line of a diagnostic, from its file: the lexer's buffer
+ * has a line's macro uses expanded in place, and the text before lex_pos
+ * was the remains of each expansion run together.  The buffer's line,
+ * as before, when the file cannot be read again. */
 static void p_show_line(void) {
     int b;
     int e;
     int n;
+    int fd;
+    int len;
+    int line;
+    char *t;
+    fd = pp_curfile[0] != 0 ? open(pp_curfile, 0) : -1;
+    if (fd >= 0) {
+        t = pp_slurp(fd, &len);
+        close(fd);
+        b = 0;
+        line = 1;
+        while (b < len && line < lex_line) {
+            if (t[b] == 10) line = line + 1;
+            b = b + 1;
+        }
+        if (line == lex_line && b < len) {
+            fdputs("  | ", 2);
+            n = 0;
+            while (b < len && t[b] != 10 && t[b] != 13 && n < 200) {
+                fdputc(t[b], 2);
+                b = b + 1;
+                n = n + 1;
+            }
+            fdputc(10, 2);
+            free(t);
+            return;
+        }
+        free(t);
+    }
     b = lex_pos;
     if (b > lex_len) b = lex_len;
     while (b > 0 && lex_src[b - 1] != 10) b = b - 1;
@@ -7764,6 +7796,7 @@ static int ps_wide_concat(int *idxs, int nidx) {
     int start;
     int wi;
     int src;
+    int cp;
     w = 1;
     i = 0;
     while (i < nidx) {
@@ -7794,6 +7827,24 @@ static int ps_wide_concat(int *idxs, int nidx) {
                 j = j + 1;
             }
             units = units + (lex_str_len[idxs[i]] + 1) / w - 1;
+        } else if (lex_str_wide[idxs[i]] >= 0) {
+            /* characters past ASCII: their code points, u's beyond
+             * U+FFFF as surrogate pairs */
+            src = lex_str_off[lex_str_wide[idxs[i]]];
+            j = 0;
+            while (j < lex_str_len[lex_str_wide[idxs[i]]] - 3) {
+                cp = (lex_strpool[src + j] & 255) | (lex_strpool[src + j + 1] & 255) << 8 |
+                     (lex_strpool[src + j + 2] & 255) << 16 | (lex_strpool[src + j + 3] & 255) << 24;
+                if (w == 2 && cp > 65535) {
+                    lex_pool_unit(55296 + ((cp - 65536) >> 10), 2);
+                    lex_pool_unit(56320 + ((cp - 65536) & 1023), 2);
+                    units = units + 2;
+                } else {
+                    lex_pool_unit(cp, w);
+                    units = units + 1;
+                }
+                j = j + 4;
+            }
         } else {
             j = 0;
             while (j < lex_str_len[idxs[i]]) {
@@ -7809,6 +7860,8 @@ static int ps_wide_concat(int *idxs, int nidx) {
     lex_str_off[lex_str_count] = start;
     lex_str_len[lex_str_count] = units * w + w - 1;
     lex_str_width[lex_str_count] = w;
+    lex_str_pfx[lex_str_count] = 0;
+    lex_str_wide[lex_str_count] = -1;
     lex_str_count = lex_str_count + 1;
     return lex_str_count - 1;
 }
@@ -7864,6 +7917,8 @@ static int parse_string_literal(void) {
     lex_str_off[lex_str_count] = start;
     lex_str_len[lex_str_count] = total;
     lex_str_width[lex_str_count] = 1;
+    lex_str_pfx[lex_str_count] = 0;
+    lex_str_wide[lex_str_count] = -1;
     lex_str_count = lex_str_count + 1;
     return lex_str_count - 1;
 }
