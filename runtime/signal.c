@@ -17,6 +17,14 @@
  * sigaction with SA_RESTART would.  Setting a signal's action to ignore it
  * discards it if it is pending.
  *
+ * A handler left by longjmp has finished too: the mask it ran under is
+ * put back as if it had returned, as macOS's longjmp puts back setjmp's.
+ * glibc's does not, and the signal stays blocked; for a C program, which
+ * has no sigprocmask, that lost it for good after a longjmp C allows
+ * (7.13.2.1p4), where 7.14.1.1p3 blocks it only until the handling is
+ * over (the C manual's chapter 16).  Each delivery records its frame; the
+ * entry points below, called from a frame above one, know it was left.
+ *
  * The numbers are Linux's.  SIGKILL and SIGSTOP cannot be caught, ignored
  * or blocked; SIGCHLD, SIGCONT, SIGURG and SIGWINCH are ignored by default.
  * kill reaches the program itself (its pid, 0, or -1) and nothing else:
@@ -42,6 +50,24 @@ static sigset_t blocked, pending;
 #define ALL_SIGNALS (~0ul & ~1ul)               /* 1..31; bit 0 is no signal */
 
 static int valid(int sig) { return sig >= 1 && sig < NSIG; }
+
+/* The handlers running, innermost last: each one's delivery frame and
+ * the mask to put back when it is over.  A handler that raises a signal
+ * nests another; past MAX_ACTIVE (SA_NODEFER's recursion), a delivery
+ * goes unrecorded and only returning ends it. */
+#define MAX_ACTIVE 64
+static struct { char *frame; sigset_t saved; } active[MAX_ACTIVE];
+static int nactive;
+
+/* Called by each entry point with its own frame: a delivery whose frame
+ * is below it was left by longjmp, its handling over. */
+static void left_by_longjmp(char *frame) {
+    while (nactive > 0 && active[nactive - 1].frame < frame) {
+        nactive--;
+        blocked = active[nactive].saved;
+    }
+}
+#define CHECK_LEFT() left_by_longjmp((char *)__builtin_frame_address(0))
 
 static int ignored_by_default(int sig) {
     return sig == SIGCHLD || sig == SIGCONT || sig == SIGURG || sig == SIGWINCH;
@@ -81,6 +107,12 @@ static void deliver_pending(void) {
             actions[sig].sa_mask = 0;
         }
         deliver_pending();                      /* the frames above this one */
+        int rec = nactive < MAX_ACTIVE;
+        if (rec) {
+            active[nactive].frame = (char *)__builtin_frame_address(0);
+            active[nactive].saved = saved;
+            nactive++;
+        }
         if (a.sa_flags & SA_SIGINFO) {
             siginfo_t info = { 0 };
             info.si_signo = sig;
@@ -90,11 +122,13 @@ static void deliver_pending(void) {
         } else {
             a.sa_handler(sig);
         }
+        if (rec) nactive--;
         blocked = saved;
     }
 }
 
 int sigaction(int sig, const struct sigaction *act, struct sigaction *oldact) {
+    CHECK_LEFT();
     if (!valid(sig) || (act && (sig == SIGKILL || sig == SIGSTOP))) {
         errno = EINVAL;
         return -1;
@@ -118,6 +152,7 @@ sig_handler_t signal(int sig, sig_handler_t handler) {
 }
 
 int raise(int sig) {
+    CHECK_LEFT();
     if (!valid(sig)) {
         errno = EINVAL;
         return -1;
@@ -129,6 +164,7 @@ int raise(int sig) {
 
 int kill(pid_t pid, int sig) {
     pid_t self = getpid();
+    CHECK_LEFT();
     if (sig != 0 && !valid(sig)) {
         errno = EINVAL;
         return -1;
@@ -141,6 +177,7 @@ int kill(pid_t pid, int sig) {
 }
 
 int sigprocmask(int how, const sigset_t *set, sigset_t *oldset) {
+    CHECK_LEFT();
     sigset_t old = blocked;
     if (set) {
         sigset_t s = *set & ALL_SIGNALS & ~UNBLOCKABLE;
@@ -158,6 +195,7 @@ int sigprocmask(int how, const sigset_t *set, sigset_t *oldset) {
 }
 
 int sigpending(sigset_t *set) {
+    CHECK_LEFT();
     *set = pending;
     return 0;
 }

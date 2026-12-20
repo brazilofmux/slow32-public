@@ -5098,3 +5098,30 @@ byte -- the host's library does neither.
 
 stage08's run-tests.sh has test_wide_concat; the libc-conformance probe
 7.22.7-mb-cur-max checks a UTF-8 locale too.
+
+### 142. [RESOLVED 2026-12-20] A handler left by longjmp, and one raising its own signal
+
+Found writing the C manual's chapter 16, on <time.h>, <signal.h> and
+<setjmp.h>.  The time functions held: 4,000 random instants through
+gmtime, localtime, mktime and strftime, and 3,000 random out-of-range
+struct tm through mktime, gave the same bytes in both libraries, and
+the host's but where C leaves the choice (an hour the clocks repeat,
+tm_isdst set against a zone that has no such time, %Y's width) or the
+host fails (the Mac's mktime before 1901).  setjmp held in every
+context 7.13.1.1p4 allows, with both compilers.
+
+- The clang runtime blocked a signal while its handler ran, and put
+  the mask back only when the handler returned.  A handler left by
+  longjmp -- 7.13.2.1p4 allows it -- left its signal blocked for good,
+  and a C program has no sigprocmask to undo it: the next raise only
+  made the signal pending, and the handler never ran again.  Each
+  delivery now records its frame, and the entry points take a delivery
+  whose frame is below their own as finished (runtime/signal.c).
+- The kit's signal neither reset a handler nor blocked its signal while
+  it ran, where 7.14.1.1p3 asks for one or the other: a handler raising
+  its own signal ran inside itself, as deep as it went on raising.  It
+  blocks it now as runtime/ does, the raise pending until the handler
+  returns (libc/posix_proc.c), longjmp included.
+
+regression/libc-tests/signal_longjmp.c (HOSTLEG) holds both libraries
+and the host to both cases.

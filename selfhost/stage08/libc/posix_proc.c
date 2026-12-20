@@ -53,45 +53,112 @@ void __assert_fail(const char *expr, const char *file, int line) {
  * for a process a signal killed (128 + the number).  A handler stays
  * installed after it runs (BSD's rule, and glibc's).
  *
+ * While a handler runs its signal is blocked, as 7.14.1.1p3 asks if the
+ * handler is not reset: raised again, it waits, and the handler runs
+ * once more when it returns, before the raise that started it does.
+ * A handler left by longjmp has finished too, its signal unblocked.
+ * runtime/signal.c does the same for the clang-built programs, with
+ * the mask besides; regression/libc-tests/signal_longjmp.c holds the
+ * two, and the host's, to one behaviour.
+ *
  * The numbers are Linux's, as <signal.h> has them.  SIGKILL and SIGSTOP
  * cannot be caught; SIGCHLD, SIGCONT, SIGURG and SIGWINCH are ignored
  * by default. */
 typedef void (*pm_sighandler)(int);
 #define PM_NSIG 32
 static pm_sighandler pm_sig_table[PM_NSIG];      /* 0 is SIG_DFL */
+static unsigned long pm_blocked;
+static unsigned long pm_pending;
+
+/* The handlers running, innermost last: where each delivery's frame is,
+ * and the signals blocked before it.  Past PM_ACTIVE a delivery goes
+ * unrecorded, and only its handler's return unblocks its signal. */
+#define PM_ACTIVE 64
+static char *pm_active_frame[PM_ACTIVE];
+static unsigned long pm_active_saved[PM_ACTIVE];
+static int pm_nactive;
+
+/* A delivery whose frame is below the caller's was left by longjmp. */
+static void pm_left(char *frame) {
+    while (pm_nactive > 0 && pm_active_frame[pm_nactive - 1] < frame) {
+        pm_nactive = pm_nactive - 1;
+        pm_blocked = pm_active_saved[pm_nactive];
+    }
+}
+
+static int pm_ignored_by_default(int sig) {
+    return sig == 17 || sig == 18 || sig == 23 || sig == 28;
+}
+
+/* Deliver each pending signal that is not blocked, lowest first, as
+ * runtime/signal.c does. */
+static void pm_deliver(void) {
+    unsigned long ready;
+    unsigned long saved;
+    pm_sighandler fn;
+    int sig;
+    int rec;
+    char here;
+    ready = pm_pending & ~pm_blocked;
+    while (ready != 0) {
+        sig = 1;
+        while ((ready & (1ul << sig)) == 0) sig = sig + 1;
+        pm_pending = pm_pending & ~(1ul << sig);
+        fn = pm_sig_table[sig];
+        if (fn == (pm_sighandler)0) {
+            if (!pm_ignored_by_default(sig)) {
+                /* what was written is sent -- the standard leaves that
+                 * to the library -- but no atexit function runs */
+                fflush((void *)0);
+                _exit(128 + sig);
+            }
+        } else if (fn != (pm_sighandler)1) {
+            saved = pm_blocked;
+            pm_blocked = pm_blocked | (1ul << sig);
+            rec = pm_nactive < PM_ACTIVE;
+            if (rec) {
+                pm_active_frame[pm_nactive] = &here;
+                pm_active_saved[pm_nactive] = saved;
+                pm_nactive = pm_nactive + 1;
+            }
+            fn(sig);
+            if (rec) pm_nactive = pm_nactive - 1;
+            pm_blocked = saved;
+        }
+        ready = pm_pending & ~pm_blocked;
+    }
+}
 
 pm_sighandler signal(int sig, pm_sighandler fn) {
     pm_sighandler prev;
+    char here;
+    pm_left(&here);
     if (sig < 1 || sig >= PM_NSIG || sig == 9 || sig == 19) {
         errno = 22;
         return (pm_sighandler)-1;       /* SIG_ERR */
     }
     prev = pm_sig_table[sig];
     pm_sig_table[sig] = fn;
+    if (fn == (pm_sighandler)1 || (fn == (pm_sighandler)0 && pm_ignored_by_default(sig)))
+        pm_pending = pm_pending & ~(1ul << sig);
     return prev;
 }
 
 int raise(int sig) {
-    pm_sighandler fn;
+    char here;
+    pm_left(&here);
     if (sig < 1 || sig >= PM_NSIG) {
         errno = 22;
         return -1;
     }
-    fn = pm_sig_table[sig];
-    if (fn == (pm_sighandler)1) return 0;       /* SIG_IGN */
-    if (fn == (pm_sighandler)0) {
-        if (sig == 17 || sig == 18 || sig == 23 || sig == 28) return 0;
-        /* what was written is sent -- the standard leaves that to the
-         * library -- but no atexit function runs: this is not exit */
-        fflush((void *)0);
-        _exit(128 + sig);
-    }
-    fn(sig);
+    pm_pending = pm_pending | (1ul << sig);
+    pm_deliver();
     return 0;
 }
 
 /* abort raises SIGABRT; a handler that returns does not save the program */
 void abort(void) {
+    pm_blocked = pm_blocked & ~(1ul << 6);     /* as runtime/ unblocks it */
     raise(6);
     pm_sig_table[6] = (pm_sighandler)0;
     raise(6);
