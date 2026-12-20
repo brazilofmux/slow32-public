@@ -462,6 +462,7 @@ int main(int argc, char **argv) {
     }
     src = pp_slurp(fd, &n);
     close(fd);
+    n = pp_phase12(src, n, infile);
 
     /* Lex + Parse */
     lex_init(src, n);

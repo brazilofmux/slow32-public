@@ -117,6 +117,231 @@ static void pp_where_at(int file, int line) {
     fdputs(": ", 2);
 }
 
+/* A trigraph's character (5.2.1.1), or 0: ??c is not one. */
+static int pp_trigraph(int c) {
+    if (c == 61) return 35;     /* ??=  # */
+    if (c == 40) return 91;     /* ??(  [ */
+    if (c == 47) return 92;     /* ??/  \ */
+    if (c == 41) return 93;     /* ??)  ] */
+    if (c == 39) return 94;     /* ??'  ^ */
+    if (c == 60) return 123;    /* ??<  { */
+    if (c == 33) return 124;    /* ??!  | */
+    if (c == 62) return 125;    /* ??>  } */
+    if (c == 45) return 126;    /* ??-  ~ */
+    return 0;
+}
+
+static int pp_ucn_names(char *b, int n);
+
+/* The characters a universal character name in an identifier may name
+ * (6.4.2.1p3, Annex D.1), as ranges, and those that may not begin one
+ * (D.2).  \u0024 was taken, and \u0300 at the start. */
+static int pp_ucn_d1[78] = {
+    0xA8, 0xA8, 0xAA, 0xAA, 0xAD, 0xAD, 0xAF, 0xAF, 0xB2, 0xB5, 0xB7, 0xBA,
+    0xBC, 0xBE, 0xC0, 0xD6, 0xD8, 0xF6, 0xF8, 0xFF,
+    0x100, 0x167F, 0x1681, 0x180D, 0x180F, 0x1FFF,
+    0x200B, 0x200D, 0x202A, 0x202E, 0x203F, 0x2040, 0x2054, 0x2054, 0x2060, 0x206F,
+    0x2070, 0x218F, 0x2460, 0x24FF, 0x2776, 0x2793, 0x2C00, 0x2DFF, 0x2E80, 0x2FFF,
+    0x3004, 0x3007, 0x3021, 0x302F, 0x3031, 0x303F,
+    0x3040, 0xD7FF,
+    0xF900, 0xFD3D, 0xFD40, 0xFDCF, 0xFDF0, 0xFE44, 0xFE47, 0xFFFD,
+    0x10000, 0xEFFFD, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+};
+static int pp_ucn_in_ident(int v, int initial) {
+    int i;
+    if (initial && ((v >= 0x300 && v <= 0x36F) || (v >= 0x1DC0 && v <= 0x1DFF) ||
+                    (v >= 0x20D0 && v <= 0x20FF) || (v >= 0xFE20 && v <= 0xFE2F))) return 0;
+    /* 10000-EFFFD less each plane's last two, xFFFE and xFFFF */
+    if (v >= 0x10000) return v <= 0xEFFFD && (v & 0xFFFF) <= 0xFFFD;
+    i = 0;
+    while (i < 62) {
+        if (v >= pp_ucn_d1[i] && v <= pp_ucn_d1[i + 1]) return 1;
+        i = i + 2;
+    }
+    return 0;
+}
+
+/* Translation phases 1 and 2 (5.1.1.2), done to a file's text before
+ * anything reads it: each trigraph replaced, with clang's warning, and
+ * each backslash that ends a line deleted with the newline.  The
+ * newlines the splices took are put back after the line they joined,
+ * so the lines that follow keep their numbers.  Splices had been
+ * honoured in directives and literals only: an identifier or a //
+ * comment continued on the next line was not one.  In place; returns
+ * the new length. */
+static int pp_phase12(char *b, int n, char *name) {
+    int r;
+    int w;
+    int c;
+    int t;
+    int line;
+    int pend;
+    r = 0;
+    w = 0;
+    line = 1;
+    while (r < n) {
+        c = b[r];
+        if (c == 63 && r + 2 < n && b[r + 1] == 63) {
+            t = pp_trigraph(b[r + 2]);
+            if (t != 0) {
+                fdputs(name, 2);
+                fdputc(58, 2);
+                fdputuint(2, line);
+                fdputs(": warning: trigraph ??", 2);
+                fdputc(b[r + 2], 2);
+                fdputs(" converted to ", 2);
+                fdputc(t, 2);
+                fdputc(10, 2);
+                b[w] = t;
+                w = w + 1;
+                r = r + 3;
+                continue;
+            }
+        }
+        if (c == 10) line = line + 1;
+        b[w] = c;
+        w = w + 1;
+        r = r + 1;
+    }
+    n = w;
+    r = 0;
+    w = 0;
+    pend = 0;
+    while (r < n) {
+        c = b[r];
+        if (c == 92 && r + 1 < n && b[r + 1] == 10) {
+            r = r + 2;
+            pend = pend + 1;
+            continue;
+        }
+        if (c == 92 && r + 2 < n && b[r + 1] == 13 && b[r + 2] == 10) {
+            r = r + 3;
+            pend = pend + 1;
+            continue;
+        }
+        b[w] = c;
+        w = w + 1;
+        r = r + 1;
+        if (c == 10) {
+            while (pend > 0) {
+                b[w] = 10;
+                w = w + 1;
+                pend = pend - 1;
+            }
+        }
+    }
+    while (pend > 0) {
+        b[w] = 10;
+        w = w + 1;
+        pend = pend - 1;
+    }
+    return pp_ucn_names(b, w);
+}
+
+/* Universal character names in identifiers (6.4.2.1, 6.4.3): outside
+ * literals and comments, \u hhhh and \U hhhhhhhh are rewritten as the
+ * byte 2 then u and four hex digits, or U and eight when four will
+ * not do, the digits in lower case: one spelling of each name however
+ * it was written.  The scanner takes the byte 2 in a name, and
+ * lex_parse_id spells it $ -- a label the assemblers take, and no name
+ * a program can write otherwise ($ is not in a name here).  It was _,
+ * so caf\u00e9 was caf_u00e9, another name, and \U000000e9 was not
+ * \u00e9.  A \u that names no such character is left as written, and
+ * its backslash is refused.  b[0..n) in place; the new length. */
+static int pp_ucn_names(char *b, int n) {
+    int r;
+    int w;
+    int q;
+    int v;
+    int nd;
+    int i;
+    int ok;
+    char *hex;
+    hex = "0123456789abcdef";
+    r = 0;
+    w = 0;
+    while (r < n) {
+        q = b[r];
+        if (q == 34 || q == 39) {
+            b[w] = b[r];
+            w = w + 1;
+            r = r + 1;
+            while (r < n && b[r] != q && b[r] != 10) {
+                if (b[r] == 92 && r + 1 < n) {
+                    b[w] = b[r];
+                    w = w + 1;
+                    r = r + 1;
+                }
+                b[w] = b[r];
+                w = w + 1;
+                r = r + 1;
+            }
+            if (r < n) {
+                b[w] = b[r];
+                w = w + 1;
+                r = r + 1;
+            }
+            continue;
+        }
+        if (q == 47 && r + 1 < n && b[r + 1] == 42) {
+            b[w] = 47;
+            b[w + 1] = 42;
+            w = w + 2;
+            r = r + 2;
+            while (r < n && !(b[r] == 42 && r + 1 < n && b[r + 1] == 47)) {
+                b[w] = b[r];
+                w = w + 1;
+                r = r + 1;
+            }
+            continue;
+        }
+        if (q == 47 && r + 1 < n && b[r + 1] == 47) {
+            while (r < n && b[r] != 10) {
+                b[w] = b[r];
+                w = w + 1;
+                r = r + 1;
+            }
+            continue;
+        }
+        if (q == 92 && r + 1 < n && (b[r + 1] == 117 || b[r + 1] == 85)) {
+            nd = b[r + 1] == 117 ? 4 : 8;
+            ok = r + 2 + nd <= n;
+            v = 0;
+            i = 0;
+            while (ok && i < nd) {
+                q = b[r + 2 + i];
+                if (q >= 48 && q <= 57) v = v * 16 + (q - 48);
+                else if (q >= 97 && q <= 102) v = v * 16 + (q - 87);
+                else if (q >= 65 && q <= 70) v = v * 16 + (q - 55);
+                else ok = 0;
+                i = i + 1;
+            }
+            q = w > 0 ? b[w - 1] : 0;
+            if (ok && !pp_ucn_in_ident(v, !((q >= 48 && q <= 57) || (q >= 65 && q <= 90) ||
+                                            (q >= 97 && q <= 122) || q == 95))) ok = 0;
+            if (ok) {
+                r = r + 2 + nd;
+                nd = v <= 65535 ? 4 : 8;
+                b[w] = 2;
+                b[w + 1] = nd == 4 ? 117 : 85;
+                w = w + 2;
+                i = nd - 1;
+                while (i >= 0) {
+                    b[w + i] = hex[v & 15];
+                    v = v >> 4;
+                    i = i - 1;
+                }
+                w = w + nd;
+                continue;
+            }
+        }
+        b[w] = b[r];
+        w = w + 1;
+        r = r + 1;
+    }
+    return w;
+}
+
 static void pp_where(void) {
     fdputs(pp_curfile[0] != 0 ? pp_curfile : "s12cc", 2);
     fdputc(58, 2);      /* ':' */
@@ -440,14 +665,31 @@ static void pp_add_idir(char *path) {
     pp_nidirs = pp_nidirs + 1;
 }
 
+/* A name's characters as the text holds them: the byte 2 is the
+ * backslash of a \u in one (pp_ucn_names), spelled $ in the name
+ * read (pp_name_ch), as the lexer spells it. */
+static int pp_is_idstart(int c) {
+    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c == 2;
+}
+
+static int pp_is_idch(int c) {
+    return pp_is_idstart(c) || (c >= 48 && c <= 57);
+}
+
+static int pp_name_ch(int c) {
+    return c == 2 ? 36 : c;
+}
+
 static void pp_read_name(char *buf) {
     int i;
     int c;
     i = 0;
     c = lex_src[lex_pos];
-    while ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) ||
-           (c >= 48 && c <= 57) || c == 95) {
-        buf[i] = c;
+    while (pp_is_idch(c)) {
+        /* each buf is 256: a longer macro name ran past it, over the
+         * caller's frame */
+        if (i == 255) pp_error("identifier longer than 255 characters");
+        buf[i] = pp_name_ch(c);
         i = i + 1;
         lex_pos = lex_pos + 1;
         c = lex_src[lex_pos];
@@ -877,6 +1119,7 @@ static int pp_stringize(int from, int to, int len) {
         ch = lex_src[k];
         k = k + 1;
         if (q == 0 && ch == 1) continue;     /* paint (pp_rescan_region) */
+        if (q == 0 && ch == 2) ch = 92;      /* \u in a name (pp_ucn_names) */
         if (q == 0 && (ch == 32 || ch == 9 || ch == 10 || ch == 13)) {
             pend_sp = 1;
             continue;
@@ -916,20 +1159,14 @@ static char pp_spell[PP_SPELL_SZ];
 static int pp_expand_func(int di);
 static void pp_expand_obj(int di);
 
-static int pp_is_idstart(int c) {
-    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95;
-}
-
-static int pp_is_idch(int c) {
-    return pp_is_idstart(c) || (c >= 48 && c <= 57);
-}
-
 /* The identifier at lex_src[k] into pp_iname; returns where it ends. */
 static int pp_read_ident_at(int k) {
     int n;
     n = 0;
     while (pp_is_idch(lex_src[k])) {
-        if (n < 255) { pp_iname[n] = lex_src[k]; n = n + 1; }
+        if (n == 255) pp_error("identifier longer than 255 characters");
+        pp_iname[n] = pp_name_ch(lex_src[k]);
+        n = n + 1;
         k = k + 1;
     }
     pp_iname[n] = 0;
@@ -1984,10 +2221,9 @@ static void pp_define(void) {
                 c = lex_src[lex_pos];
                 if (!pp_is_idstart(c)) pp_error("invalid macro parameter");
                 k = pi;
-                while ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) ||
-                       (c >= 48 && c <= 57) || c == 95) {
+                while (pp_is_idch(c)) {
                     pp_parms_room(pi);
-                    pp_def_parms[pi] = c;
+                    pp_def_parms[pi] = c;   /* as the body holds it */
                     pi = pi + 1;
                     lex_pos = lex_pos + 1;
                     c = lex_src[lex_pos];
@@ -2323,6 +2559,7 @@ static void pp_splice_file(char *path) {
     }
     tmp = pp_slurp(fd, &n);
     close(fd);
+    n = pp_phase12(tmp, n, path);
 
     /* Marker lines: "#s12cc_pushdir <path>\n" before the file's text and
        "\n#s12cc_popdir\n" after it, so a quoted #include inside the file
@@ -2378,7 +2615,6 @@ static void pp_splice_file(char *path) {
     lex_len = lex_len + total;
     lex_src[lex_len] = 0;
     free(tmp);
-    lex_ucn_idents(lex_pos + plen, lex_pos + plen + n);
     lex_bol = 1;    /* the marker is a line of its own, though no newline precedes it */
     pp_sync();
 }
@@ -2799,7 +3035,7 @@ static long long pp_ev_primary(void) {
         return val;
     }
     /* Identifier: 'defined' or macro name */
-    if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95) {
+    if (pp_is_idstart(c)) {
         pp_read_name(name);
         if (strcmp(name, "__has_include") == 0) return pp_ev_has_include();
         if (strcmp(name, "defined") == 0) {

@@ -178,9 +178,12 @@ static char lex_str[LEX_STR_SZ];
 static int  lex_slen;
 static int  lex_bol;       /* 1: no token yet on this line -- a # here begins a directive (6.10p2) */
 static int  lex_painted;
+static int  lex_stray;     /* where no rule matched (lex_next), or -1 */
 static char *lex_err;      /* a malformed token's message, for next() to report where it is */
 static char *lex_warn;     /* ... and a warning's, once per token: lex_warn_ts is the last one warned */
 static char *lex_warn_ts;   /* 1: the identifier was painted (pp_rescan_region), never to be replaced */
+static char *lex_lit_ts;    /* the literal being read, for a warning about one of its escapes */
+static char lex_warn_buf[48];
 
 /* For lex_pos compatibility (parser uses it for #include save/restore) */
 static int  lex_pos;
@@ -449,6 +452,17 @@ static int lex_parse_esc(char *s, int *posout) {
         if (val > 255) p_error("octal escape sequence out of range");
         *posout = pos; return val;
     }
+    /* \? is ?; any other is not an escape (6.4.4.4p8 and its footnote: a
+     * diagnostic is required), and clang warns and takes the character.
+     * It was taken in silence. */
+    if (ch != 63 && lex_lit_ts != lex_warn_ts) {
+        memcpy(lex_warn_buf, "unknown escape sequence '\\", 26);
+        lex_warn_buf[26] = ch;
+        lex_warn_buf[27] = 39;
+        lex_warn_buf[28] = 0;
+        lex_warn = lex_warn_buf;
+        lex_warn_ts = lex_lit_ts;
+    }
     *posout = pos; return ch;
 }
 
@@ -468,6 +482,84 @@ static void lex_count_nl(char *from, char *to) {
 /* Has val * base + d left 64 bits? */
 static int lex_num_overflows(unsigned long long val, int base, int d) {
     return val > (18446744073709551615ULL - (unsigned long long)d) / (unsigned long long)base;
+}
+
+/* A constant's suffix and what follows it (6.4.4.1, 6.4.4.2, 6.4.8):
+ * a preprocessing number runs on through letters, digits, _ and . and
+ * a sign after e or p, and must be one constant whole.  1uu, 1lul and
+ * 1.0ff were taken, and 1.5e+ as 1.5 then +; 0x, 1e and 12abc were a
+ * number then a name, refused as a missing ;.  ts..te is the constant
+ * the rule took; the message is clang's. */
+static char lex_err_buf[96];
+static int lex_numch(int c) {
+    return (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || (c >= 65 && c <= 90) ||
+           c == 95 || c == 46 || c == 2;
+}
+static void lex_num_check(char *ts, char *te, int isfloat) {
+    char *sx;
+    char *e;
+    char *m;
+    int c;
+    int ok;
+    int n;
+    int hex;
+    if (lex_err) return;
+    hex = ts[0] == 48 && (ts[1] == 120 || ts[1] == 88);
+    sx = te;
+    if (isfloat) {
+        while (sx > ts && (sx[-1] == 102 || sx[-1] == 70 || sx[-1] == 108 || sx[-1] == 76)) sx = sx - 1;
+    } else {
+        while (sx > ts && (sx[-1] == 117 || sx[-1] == 85 || sx[-1] == 108 || sx[-1] == 76)) sx = sx - 1;
+    }
+    e = te;
+    while (1) {
+        c = *e & 255;
+        if (lex_numch(c)) { e = e + 1; continue; }
+        if ((c == 43 || c == 45) && (e[-1] == 101 || e[-1] == 69 || e[-1] == 112 || e[-1] == 80)) {
+            e = e + 1;
+            continue;
+        }
+        break;
+    }
+    if (e == te) {
+        /* the suffix alone: u, l, ll, in either order, ll one case;
+         * f or l on a floating constant */
+        n = (int)(te - sx);
+        if (isfloat) ok = n <= 1;
+        else {
+            ok = 1;
+            c = 0;
+            if (n > 0 && (*sx == 117 || *sx == 85)) { sx = sx + 1; c = 1; }
+            if (sx < te && (*sx == 108 || *sx == 76)) {
+                if (sx + 1 < te && sx[1] == *sx) sx = sx + 2;
+                else sx = sx + 1;
+            }
+            if (!c && sx < te && (*sx == 117 || *sx == 85)) sx = sx + 1;
+            if (sx != te) ok = 0;
+            sx = te - n;
+        }
+        if (ok) return;
+    } else if (!isfloat && hex && *te == 46) {
+        lex_err = "hexadecimal floating constant requires an exponent";
+        return;
+    } else if (sx == te && ((!hex && (*te == 101 || *te == 69)) || *te == 112 || *te == 80) &&
+               !(te[1] >= 48 && te[1] <= 57) &&
+               !((te[1] == 43 || te[1] == 45) && te[2] >= 48 && te[2] <= 57)) {
+        lex_err = "exponent has no digits";
+        return;
+    }
+    m = "invalid suffix '";
+    n = 0;
+    while (*m) { lex_err_buf[n] = *m; n = n + 1; m = m + 1; }
+    while (sx < e && n < 60) {
+        lex_err_buf[n] = *sx == 2 ? 92 : *sx;
+        n = n + 1;
+        sx = sx + 1;
+    }
+    m = isfloat ? "' on floating constant" : "' on integer constant";
+    while (*m) { lex_err_buf[n] = *m; n = n + 1; m = m + 1; }
+    lex_err_buf[n] = 0;
+    lex_err = lex_err_buf;
 }
 
 static void lex_parse_num(char *ts, char *te) {
@@ -500,9 +592,8 @@ static void lex_parse_num(char *ts, char *te) {
                     val = val * 16 + d;
                     np = np + 1;
                 }
-                /* 0x1e+1 is one pp-number, not 0x1e + 1 (6.4.8) */
-                if ((te[-1] == 101 || te[-1] == 69) && (*te == 43 || *te == 45))
-                    lex_err = "invalid suffix on integer constant";
+                /* 0x1e+1 is one pp-number, not 0x1e + 1 (6.4.8):
+                 * lex_num_check */
             } else if (ch >= 48 && ch <= 55) {
                 lex_val_hexoct = 1;
                 while (np < te) {
@@ -1367,6 +1458,12 @@ static int lex_parse_ucn(char *s, int *posout, int ndig) {
         i = i + 1;
     }
     *posout = pos;
+    /* 6.4.3p2: not a basic character (but $ @ `), nor a surrogate --
+     * nor past U+10FFFF, which names nothing.  Taken in silence. */
+    if (lex_err == 0 && v < 160 && v != 36 && v != 64 && v != 96)
+        lex_err = "a universal character name cannot name a basic character";
+    if (lex_err == 0 && ((v >= 55296 && v <= 57343) || v < 0 || v > 1114111))
+        lex_err = "invalid universal character name";
     return v;
 }
 
@@ -1498,6 +1595,7 @@ static void lex_parse_str(char *ts, char *te) {
     int pos;
     int end;
     int dup;
+    lex_lit_ts = ts;
     if (ts[0] == 76 || ts[0] == 85) { lex_parse_wide_str(ts, te, 4); return; }   /* L"" U"" */
     if (ts[0] == 117 && ts[1] != 56) { lex_parse_wide_str(ts, te, 2); return; }  /* u"" */
     pool_start = lex_strpool_len;
@@ -1564,6 +1662,7 @@ static void lex_parse_chr(char *ts, char *te) {
     int end;
     int n;
     int v;
+    lex_lit_ts = ts;
     lex_chr_prefix = 0;
     pos = 1;  /* skip opening quote */
     if (ts[0] != 39) {
@@ -1590,7 +1689,13 @@ static void lex_parse_chr(char *ts, char *te) {
     v = 0;
     while (pos < end) {
         ch = ts[pos] & 255;
-        if (ch == 92) {
+        if (ch == 92 && (ts[pos + 1] == 117 || ts[pos + 1] == 85)) {
+            /* \u0040 is @; it was the four characters 0040.  One past
+             * 7F is more than a char holds, and clang refuses it */
+            pos = pos + 2;
+            ch = lex_parse_ucn(ts, &pos, ts[pos - 1] == 117 ? 4 : 8);
+            if (ch > 127 && lex_err == 0) lex_err = "character too large for a character constant";
+        } else if (ch == 92) {
             pos = pos + 1;
             ch = lex_parse_esc(ts, &pos);
         } else {
@@ -1621,9 +1726,18 @@ static void lex_parse_id(char *ts, char *te) {
     int len;
     int kw;
     len = (int)(te - ts);
-    if (len > LEX_STR_SZ - 1) len = LEX_STR_SZ - 1;
+    /* a longer name was cut to 255, and two that began alike were one */
+    if (len > LEX_STR_SZ - 1) {
+        lex_err = "identifier longer than 255 characters";
+        len = LEX_STR_SZ - 1;
+    }
     memcpy(lex_str, ts, len);
     lex_str[len] = 0;
+    kw = 0;
+    while (kw < len) {
+        if (lex_str[kw] == 2) lex_str[kw] = 36;    /* pp_ucn_names */
+        kw = kw + 1;
+    }
 
     lex_slen = len;
     lex_painted = 0;
@@ -1656,34 +1770,41 @@ static void lex_parse_id(char *ts, char *te) {
         # --- Float literals (before integers for longest-match priority) ---
         [0-9]+ '.' [0-9]* ([eE] [+\-]? [0-9]+)? [fFlL]* => {
             lex_parse_fnum(ts, te);
+            lex_num_check(ts, te, 1);
             fbreak;
         };
         '.' [0-9]+ ([eE] [+\-]? [0-9]+)? [fFlL]* => {
             lex_parse_fnum(ts, te);
+            lex_num_check(ts, te, 1);
             fbreak;
         };
         [0-9]+ [eE] [+\-]? [0-9]+ [fFlL]* => {
             lex_parse_fnum(ts, te);
+            lex_num_check(ts, te, 1);
             fbreak;
         };
 
         # --- Hexadecimal floating constant (6.4.4.2) ---
         '0' [xX] ( [0-9a-fA-F]* '.' [0-9a-fA-F]+ | [0-9a-fA-F]+ '.'? ) [pP] [+\-]? [0-9]+ [fFlL]? => {
             lex_parse_hexfloat(ts, te);
+            lex_num_check(ts, te, 1);
             fbreak;
         };
 
         # --- Numeric literals ---
         '0' [xX] [0-9a-fA-F]+ [uUlL]* => {
             lex_parse_num(ts, te);
+            lex_num_check(ts, te, 0);
             fbreak;
         };
         '0' [0-7]+ [uUlL]* => {
             lex_parse_num(ts, te);
+            lex_num_check(ts, te, 0);
             fbreak;
         };
         [0-9]+ [uUlL]* => {
             lex_parse_num(ts, te);
+            lex_num_check(ts, te, 0);
             fbreak;
         };
 
@@ -1700,14 +1821,14 @@ static void lex_parse_id(char *ts, char *te) {
         };
 
         # --- Painted identifier: 0x01 then the name (pp_rescan_region) ---
-        0x01 [a-zA-Z_][a-zA-Z0-9_]* => {
+        0x01 ( [a-zA-Z_] | 0x02 ) ( [a-zA-Z0-9_] | 0x02 )* => {
             lex_parse_id(ts + 1, te);
             lex_painted = 1;
             fbreak;
         };
 
         # --- Identifier / keyword ---
-        [a-zA-Z_][a-zA-Z0-9_]* => {
+        ( [a-zA-Z_] | 0x02 ) ( [a-zA-Z0-9_] | 0x02 )* => {
             lex_parse_id(ts, te);
             fbreak;
         };
@@ -1780,65 +1901,6 @@ static void lex_parse_id(char *ts, char *te) {
 
 /* === lex_init === */
 
-/* Universal character names in identifiers (6.4.2.1, 6.4.3): outside
- * literals, \u hhhh and \U hhhhhhhh are rewritten in place as _u hhhh
- * and _U hhhhhhhh -- the same length, one name however it is spelled,
- * and a label the assembler takes.  Done to the text, before the
- * scanner: a rule for them made the scanner more than stage07 can
- * compile.  lex_src[from..to). */
-static void lex_ucn_idents(int from, int to) {
-    int v;
-    int k;
-    int q;
-    int n;
-    int i;
-    int ok;
-    k = from;
-    while (k < to) {
-        q = lex_src[k];
-        if (q == 34 || q == 39) {
-            k = k + 1;
-            while (k < to && lex_src[k] != q && lex_src[k] != 10) {
-                if (lex_src[k] == 92) k = k + 1;
-                k = k + 1;
-            }
-            k = k + 1;
-            continue;
-        }
-        if (q == 47 && lex_src[k + 1] == 42) {
-            k = k + 2;
-            while (k + 1 < to && !(lex_src[k] == 42 && lex_src[k + 1] == 47)) k = k + 1;
-            k = k + 2;
-            continue;
-        }
-        if (q == 47 && lex_src[k + 1] == 47) {
-            while (k < to && lex_src[k] != 10) k = k + 1;
-            continue;
-        }
-        if (q == 92 && (lex_src[k + 1] == 117 || lex_src[k + 1] == 85)) {
-            n = lex_src[k + 1] == 117 ? 4 : 8;
-            ok = 1;
-            v = 0;
-            i = 0;
-            while (i < n) {
-                q = lex_src[k + 2 + i];
-                if (q >= 48 && q <= 57) v = v * 16 + (q - 48);
-                else if (q >= 97 && q <= 102) v = v * 16 + (q - 87);
-                else if (q >= 65 && q <= 70) v = v * 16 + (q - 55);
-                else ok = 0;
-                i = i + 1;
-            }
-            /* not a basic character, nor a surrogate (6.4.3p2): left as
-             * written, the backslash is refused */
-            if ((v < 160 && v != 36 && v != 64 && v != 96) || (v >= 55296 && v <= 57343)) ok = 0;
-            if (ok) lex_src[k] = 95;
-            k = k + 2;
-            continue;
-        }
-        k = k + 1;
-    }
-}
-
 void lex_init(char *src, int len) {
     int i;
     int cs;
@@ -1853,7 +1915,6 @@ void lex_init(char *src, int len) {
     }
     lex_src[i] = 0;
     lex_len = i;
-    lex_ucn_idents(0, lex_len);
     lex_line = 1;
     lex_bol = 1;
     lex_col = 1;
@@ -1900,10 +1961,16 @@ void lex_next(void) {
     te = lex_rte;
 
     lex_tok = TK_EOF;
+    lex_stray = -1;
 
     if (p >= pe) return;
 
     %% write exec;
+
+    /* No rule took the text at ts (or p): a character that is not C's,
+     * or a quote with no end on its line.  The parser says so; it had
+     * taken it for the end of the file, and compiled what came before. */
+    if (lex_tok == TK_EOF && p < pe) lex_stray = (int)((ts != 0 ? ts : p) - lex_src);
 
     lex_rp = p;
     lex_rcs = cs;

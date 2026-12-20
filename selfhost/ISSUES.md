@@ -4518,3 +4518,47 @@ the refused options) and two bad sizes in e2e-heap-size.  stage08
 192/192 with the fixed point, C11 probes 0 worse, SQLite by stage08
 byte-identical, xbc by stage08 PASS, cfuzz 2,000 x 2 ok, linker
 differential 19 agree.
+
+### 129. [RESOLVED 2026-12-19] Translation phases 1-3 and the lexical elements
+
+Found writing the C manual's chapter 3, on the lexical elements.
+Four could give a correct program a wrong answer:
+
+- '\u0040' was the four characters 0040 (808465456), not 64: a narrow
+  character constant did not decode a universal character name.
+- Trigraphs were not replaced (5.2.1.1): "what??!" printed as written.
+  They are, now, with clang's warning for each.
+- A backslash-newline joined lines only in directives and literals.  A
+  // comment ending in one did not go on, and the next line was
+  compiled; an identifier or number split across lines was refused.
+  pp_phase12 now does phases 1 and 2 to each file's text before
+  anything reads it, putting the newlines back after the joined line so
+  the line numbers stay.
+- A \u name was spelled with _ (caf\u00e9 was caf_u00e9, another
+  name), and \U000000e9 was not \u00e9.  pp_ucn_names now writes one
+  spelling of each, with the byte 2 the scanner takes in a name and
+  lex_parse_id spells $ (caf$u00e9, a label the assemblers take and no
+  name a program can write); the preprocessor's own name readers take
+  it too.  A \u in a name must be one of Annex D's.
+
+And these, on programs that were not valid or that it refused:
+
+- A character outside C's -- @, $, a backquote, a byte of UTF-8 --
+  ended the file in silence, and what came before was compiled.  It is
+  "stray '@' in the program"; an unterminated quote is `missing
+  terminating " character`.
+- 1uu, 1lul and 1.0ff were taken; 1.5e+ was 1.5 then +; 0x, 1e and 12abc
+  were refused as a missing ;.  lex_num_check reads the whole
+  preprocessing number and gives clang's message.
+- "\u0041" (a basic character) and "\U00110000" were taken; an unknown
+  escape ('\q') was taken in silence (a diagnostic is required:
+  6.4.4.4p8).
+- double long, long const int and unsigned volatile int were refused,
+  though specifiers and qualifiers may come in any order; signed float,
+  int _Bool and long _Bool were taken or refused for the wrong reason.
+- A macro name past 255 characters ran past a 256-byte buffer and cc
+  crashed; a longer identifier was cut to 255, so two that began alike
+  were one.  Both are refused, "identifier longer than 255 characters".
+
+stage08's run-tests.sh has test_lexical (both compilers return 0 on
+it) and three more cases in e2e-messages.

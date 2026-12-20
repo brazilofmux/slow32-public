@@ -1031,6 +1031,42 @@ static void p_error(char *msg);
 static void ps_lex_warning(void);
 static void next(void);
 
+/* What lex_next could not take, at lex_stray: a quote that does not
+ * end on its line, or a character outside C's (5.2.1) -- @, a
+ * backquote, a byte of UTF-8. */
+static char ps_stray_msg[64];
+static void ps_stray(void) {
+    int c;
+    int n;
+    char *s;
+    char *hex;
+    hex = "0123456789abcdef";
+    c = lex_src[lex_stray] & 255;
+    n = 0;
+    if (c == 92 && (lex_src[lex_stray + 1] == 117 || lex_src[lex_stray + 1] == 85)) {
+        /* one pp_ucn_names left: past Annex D, or not hex digits */
+        p_error("invalid universal character name in an identifier");
+    }
+    if (c == 34 || c == 39) s = "missing terminating ";
+    else if (c > 32 && c < 127) s = "stray '";
+    else s = "stray byte 0x";
+    while (*s) { ps_stray_msg[n] = *s; n = n + 1; s = s + 1; }
+    if (c > 32 && c < 127) {
+        ps_stray_msg[n] = c;
+        n = n + 1;
+    } else {
+        ps_stray_msg[n] = hex[c >> 4];
+        ps_stray_msg[n + 1] = hex[c & 15];
+        n = n + 2;
+    }
+    if (c == 34 || c == 39) s = " character";
+    else if (c > 32 && c < 127) s = "' in the program";
+    else s = " in the program";
+    while (*s) { ps_stray_msg[n] = *s; n = n + 1; s = s + 1; }
+    ps_stray_msg[n] = 0;
+    p_error(ps_stray_msg);
+}
+
 /* The _Pragma operator (6.10.9): _Pragma ( string-literal ), the string
  * destringized and taken as a #pragma -- only `once` does anything, as
  * for the directive; the rest are skipped.  The cursor is on _Pragma.
@@ -1083,6 +1119,7 @@ static void next(void) {
             if (lex_src[lex_pos + 1] == 10) { lex_pos = lex_pos + 2; lex_line = lex_line + 1; pp_sync(); continue; }
             if (lex_src[lex_pos + 1] == 13 && lex_src[lex_pos + 2] == 10) { lex_pos = lex_pos + 3; lex_line = lex_line + 1; pp_sync(); continue; }
         }
+        if (lex_tok == TK_EOF && lex_stray >= 0) ps_stray();
         if (lex_tok == TK_EOF && lex_pos >= lex_len && pp_dep > 0)
             pp_error("unterminated conditional directive");
         /* A # begins a directive only as a line's first token: one a
@@ -2291,11 +2328,28 @@ static void ps_atomic_check(void) {
         p_error("_Atomic cannot be applied to an array or function type");
 }
 
-/* The arithmetic type specifiers, in any order (6.7.2p2): int signed,
- * int long long, short unsigned int -- each was read in one order only.
- * signed_seen: a `signed` already read before them.  The C type's hint
- * for what the machine type cannot say goes in *hint. */
+/* The arithmetic type specifiers and void, in any order, and const and
+ * volatile among them (6.7.2p2, 6.7p1): int signed, double long, long
+ * const int -- double was taken only after one long, and a qualifier
+ * ended the list.  signed_seen: a `signed` already read before them.
+ * The C type's hint for what the machine type cannot say goes in
+ * *hint; a const among them sets ps_arith_const. */
+static int ps_arith_const;
+static void ps_arith_unsignable(char *what) {
+    char *m;
+    int n;
+    n = 0;
+    ps_stray_msg[n] = 39;
+    n = n + 1;
+    while (*what) { ps_stray_msg[n] = *what; n = n + 1; what = what + 1; }
+    m = "' cannot be signed or unsigned";
+    while (*m) { ps_stray_msg[n] = *m; n = n + 1; m = m + 1; }
+    ps_stray_msg[n] = 0;
+    p_error(ps_stray_msg);
+}
 static int ps_arith_specifiers(int signed_seen, int *hint) {
+    int nflt;
+    int nvoid;
     int nint;
     int nchar;
     int nshort;
@@ -2310,6 +2364,9 @@ static int ps_arith_specifiers(int signed_seen, int *hint) {
     nsig = signed_seen;
     nuns = 0;
     ndbl = 0;
+    nflt = 0;
+    nvoid = 0;
+    ps_arith_const = 0;
     while (1) {
         if (lex_tok == TK_INT) nint = nint + 1;
         else if (lex_tok == TK_CHAR) nchar = nchar + 1;
@@ -2317,14 +2374,26 @@ static int ps_arith_specifiers(int signed_seen, int *hint) {
         else if (lex_tok == TK_LONG) nlong = nlong + 1;
         else if (lex_tok == TK_SIGNED) nsig = nsig + 1;
         else if (lex_tok == TK_UNSIGNED) nuns = nuns + 1;
-        else if (lex_tok == TK_DOUBLE && nlong == 1) ndbl = ndbl + 1;
+        else if (lex_tok == TK_DOUBLE) ndbl = ndbl + 1;
+        else if (lex_tok == TK_FLOAT) nflt = nflt + 1;
+        else if (lex_tok == TK_VOID) nvoid = nvoid + 1;
+        else if (lex_tok == TK_CONST) ps_arith_const = 1;
+        else if (ps_tok_volatile()) ps_type_volb = 1;
         else break;
         next();
     }
+    if ((nsig || nuns) && (ndbl || nflt || nvoid))
+        ps_arith_unsignable(nvoid ? "void" : nflt ? "float" : "double");
     if (nsig && nuns) p_error("cannot combine signed and unsigned");
     if (nint > 1 || nchar > 1 || nshort > 1 || nlong > 2 || (nchar && (nshort || nlong || nint)) ||
-        (nshort && nlong))
+        (nshort && nlong) || ndbl > 1 || nflt > 1 || nvoid > 1 ||
+        (nvoid && (nint || nchar || nshort || nlong || nflt || ndbl)) ||
+        (nflt && (nint || nchar || nshort || nlong || ndbl)) ||
+        (ndbl && (nint || nchar || nshort || nlong > 1)))
         p_error("invalid combination of type specifiers");
+    if (nvoid) return TY_VOID;
+    if (nflt) return TY_FLOAT;
+    if (ndbl && nlong == 0) return TY_DOUBLE;
     if (ndbl) { *hint = CT_LDOUBLE; return TY_DOUBLE; }
     if (nchar) {
         if (nuns) return TY_CHAR | TY_UNSIGNED;
@@ -2439,12 +2508,11 @@ static int parse_type(void) {
         return ty;
     }
     if (lex_tok == TK_INT || lex_tok == TK_CHAR || lex_tok == TK_SHORT ||
-        lex_tok == TK_UNSIGNED || lex_tok == TK_LONG) {
+        lex_tok == TK_UNSIGNED || lex_tok == TK_LONG ||
+        lex_tok == TK_VOID || lex_tok == TK_FLOAT || lex_tok == TK_DOUBLE) {
         ty = ps_arith_specifiers(saw_signed, &ckhint);
+        if (ps_arith_const) lead_const = 1;
     }
-    else if (lex_tok == TK_VOID) { ty = TY_VOID; next(); }
-    else if (lex_tok == TK_FLOAT) { ty = TY_FLOAT; next(); }
-    else if (lex_tok == TK_DOUBLE) { ty = TY_DOUBLE; next(); }
     else if (gnu_float_ident_ty() >= 0) {
         ty = gnu_float_ident_ty();
         next();
@@ -3102,6 +3170,14 @@ static int parse_type(void) {
         if (lex_tok == TK_CONST) ps_type_constb = 1;
         next();
     }
+    /* a type specifier after the base the arithmetic ones did not take:
+     * _Bool int, size_t long, int _Bool (6.7.2p2).  int _Bool; declared a
+     * variable named _Bool, which is a typedef here. */
+    if (lex_tok == TK_INT || lex_tok == TK_CHAR || lex_tok == TK_SHORT || lex_tok == TK_LONG ||
+        lex_tok == TK_SIGNED || lex_tok == TK_UNSIGNED || lex_tok == TK_FLOAT ||
+        lex_tok == TK_DOUBLE || lex_tok == TK_VOID ||
+        (lex_tok == TK_IDENT && strcmp(lex_str, "_Bool") == 0))
+        p_error("invalid combination of type specifiers");
     ty = ps_cplx_finish(ty, ckhint, &td_cty);
     ps_type_cty = ps_base_cty(ty, ckhint, td_cty, ps_type_constb, ps_type_volb);
     if (ps_lead_restrict && !ct_is_ptr(ps_type_cty))

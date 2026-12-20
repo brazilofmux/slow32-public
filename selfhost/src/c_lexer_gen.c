@@ -180,9 +180,12 @@ static char lex_str[LEX_STR_SZ];
 static int  lex_slen;
 static int  lex_bol;       /* 1: no token yet on this line -- a # here begins a directive (6.10p2) */
 static int  lex_painted;
+static int  lex_stray;     /* where no rule matched (lex_next), or -1 */
 static char *lex_err;      /* a malformed token's message, for next() to report where it is */
 static char *lex_warn;     /* ... and a warning's, once per token: lex_warn_ts is the last one warned */
 static char *lex_warn_ts;   /* 1: the identifier was painted (pp_rescan_region), never to be replaced */
+static char *lex_lit_ts;    /* the literal being read, for a warning about one of its escapes */
+static char lex_warn_buf[48];
 
 /* For lex_pos compatibility (parser uses it for #include save/restore) */
 static int  lex_pos;
@@ -451,6 +454,17 @@ static int lex_parse_esc(char *s, int *posout) {
         if (val > 255) p_error("octal escape sequence out of range");
         *posout = pos; return val;
     }
+    /* \? is ?; any other is not an escape (6.4.4.4p8 and its footnote: a
+     * diagnostic is required), and clang warns and takes the character.
+     * It was taken in silence. */
+    if (ch != 63 && lex_lit_ts != lex_warn_ts) {
+        memcpy(lex_warn_buf, "unknown escape sequence '\\", 26);
+        lex_warn_buf[26] = ch;
+        lex_warn_buf[27] = 39;
+        lex_warn_buf[28] = 0;
+        lex_warn = lex_warn_buf;
+        lex_warn_ts = lex_lit_ts;
+    }
     *posout = pos; return ch;
 }
 
@@ -470,6 +484,84 @@ static void lex_count_nl(char *from, char *to) {
 /* Has val * base + d left 64 bits? */
 static int lex_num_overflows(unsigned long long val, int base, int d) {
     return val > (18446744073709551615ULL - (unsigned long long)d) / (unsigned long long)base;
+}
+
+/* A constant's suffix and what follows it (6.4.4.1, 6.4.4.2, 6.4.8):
+ * a preprocessing number runs on through letters, digits, _ and . and
+ * a sign after e or p, and must be one constant whole.  1uu, 1lul and
+ * 1.0ff were taken, and 1.5e+ as 1.5 then +; 0x, 1e and 12abc were a
+ * number then a name, refused as a missing ;.  ts..te is the constant
+ * the rule took; the message is clang's. */
+static char lex_err_buf[96];
+static int lex_numch(int c) {
+    return (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || (c >= 65 && c <= 90) ||
+           c == 95 || c == 46 || c == 2;
+}
+static void lex_num_check(char *ts, char *te, int isfloat) {
+    char *sx;
+    char *e;
+    char *m;
+    int c;
+    int ok;
+    int n;
+    int hex;
+    if (lex_err) return;
+    hex = ts[0] == 48 && (ts[1] == 120 || ts[1] == 88);
+    sx = te;
+    if (isfloat) {
+        while (sx > ts && (sx[-1] == 102 || sx[-1] == 70 || sx[-1] == 108 || sx[-1] == 76)) sx = sx - 1;
+    } else {
+        while (sx > ts && (sx[-1] == 117 || sx[-1] == 85 || sx[-1] == 108 || sx[-1] == 76)) sx = sx - 1;
+    }
+    e = te;
+    while (1) {
+        c = *e & 255;
+        if (lex_numch(c)) { e = e + 1; continue; }
+        if ((c == 43 || c == 45) && (e[-1] == 101 || e[-1] == 69 || e[-1] == 112 || e[-1] == 80)) {
+            e = e + 1;
+            continue;
+        }
+        break;
+    }
+    if (e == te) {
+        /* the suffix alone: u, l, ll, in either order, ll one case;
+         * f or l on a floating constant */
+        n = (int)(te - sx);
+        if (isfloat) ok = n <= 1;
+        else {
+            ok = 1;
+            c = 0;
+            if (n > 0 && (*sx == 117 || *sx == 85)) { sx = sx + 1; c = 1; }
+            if (sx < te && (*sx == 108 || *sx == 76)) {
+                if (sx + 1 < te && sx[1] == *sx) sx = sx + 2;
+                else sx = sx + 1;
+            }
+            if (!c && sx < te && (*sx == 117 || *sx == 85)) sx = sx + 1;
+            if (sx != te) ok = 0;
+            sx = te - n;
+        }
+        if (ok) return;
+    } else if (!isfloat && hex && *te == 46) {
+        lex_err = "hexadecimal floating constant requires an exponent";
+        return;
+    } else if (sx == te && ((!hex && (*te == 101 || *te == 69)) || *te == 112 || *te == 80) &&
+               !(te[1] >= 48 && te[1] <= 57) &&
+               !((te[1] == 43 || te[1] == 45) && te[2] >= 48 && te[2] <= 57)) {
+        lex_err = "exponent has no digits";
+        return;
+    }
+    m = "invalid suffix '";
+    n = 0;
+    while (*m) { lex_err_buf[n] = *m; n = n + 1; m = m + 1; }
+    while (sx < e && n < 60) {
+        lex_err_buf[n] = *sx == 2 ? 92 : *sx;
+        n = n + 1;
+        sx = sx + 1;
+    }
+    m = isfloat ? "' on floating constant" : "' on integer constant";
+    while (*m) { lex_err_buf[n] = *m; n = n + 1; m = m + 1; }
+    lex_err_buf[n] = 0;
+    lex_err = lex_err_buf;
 }
 
 static void lex_parse_num(char *ts, char *te) {
@@ -502,9 +594,8 @@ static void lex_parse_num(char *ts, char *te) {
                     val = val * 16 + d;
                     np = np + 1;
                 }
-                /* 0x1e+1 is one pp-number, not 0x1e + 1 (6.4.8) */
-                if ((te[-1] == 101 || te[-1] == 69) && (*te == 43 || *te == 45))
-                    lex_err = "invalid suffix on integer constant";
+                /* 0x1e+1 is one pp-number, not 0x1e + 1 (6.4.8):
+                 * lex_num_check */
             } else if (ch >= 48 && ch <= 55) {
                 lex_val_hexoct = 1;
                 while (np < te) {
@@ -1369,6 +1460,12 @@ static int lex_parse_ucn(char *s, int *posout, int ndig) {
         i = i + 1;
     }
     *posout = pos;
+    /* 6.4.3p2: not a basic character (but $ @ `), nor a surrogate --
+     * nor past U+10FFFF, which names nothing.  Taken in silence. */
+    if (lex_err == 0 && v < 160 && v != 36 && v != 64 && v != 96)
+        lex_err = "a universal character name cannot name a basic character";
+    if (lex_err == 0 && ((v >= 55296 && v <= 57343) || v < 0 || v > 1114111))
+        lex_err = "invalid universal character name";
     return v;
 }
 
@@ -1500,6 +1597,7 @@ static void lex_parse_str(char *ts, char *te) {
     int pos;
     int end;
     int dup;
+    lex_lit_ts = ts;
     if (ts[0] == 76 || ts[0] == 85) { lex_parse_wide_str(ts, te, 4); return; }   /* L"" U"" */
     if (ts[0] == 117 && ts[1] != 56) { lex_parse_wide_str(ts, te, 2); return; }  /* u"" */
     pool_start = lex_strpool_len;
@@ -1566,6 +1664,7 @@ static void lex_parse_chr(char *ts, char *te) {
     int end;
     int n;
     int v;
+    lex_lit_ts = ts;
     lex_chr_prefix = 0;
     pos = 1;  /* skip opening quote */
     if (ts[0] != 39) {
@@ -1592,7 +1691,13 @@ static void lex_parse_chr(char *ts, char *te) {
     v = 0;
     while (pos < end) {
         ch = ts[pos] & 255;
-        if (ch == 92) {
+        if (ch == 92 && (ts[pos + 1] == 117 || ts[pos + 1] == 85)) {
+            /* \u0040 is @; it was the four characters 0040.  One past
+             * 7F is more than a char holds, and clang refuses it */
+            pos = pos + 2;
+            ch = lex_parse_ucn(ts, &pos, ts[pos - 1] == 117 ? 4 : 8);
+            if (ch > 127 && lex_err == 0) lex_err = "character too large for a character constant";
+        } else if (ch == 92) {
             pos = pos + 1;
             ch = lex_parse_esc(ts, &pos);
         } else {
@@ -1623,9 +1728,18 @@ static void lex_parse_id(char *ts, char *te) {
     int len;
     int kw;
     len = (int)(te - ts);
-    if (len > LEX_STR_SZ - 1) len = LEX_STR_SZ - 1;
+    /* a longer name was cut to 255, and two that began alike were one */
+    if (len > LEX_STR_SZ - 1) {
+        lex_err = "identifier longer than 255 characters";
+        len = LEX_STR_SZ - 1;
+    }
     memcpy(lex_str, ts, len);
     lex_str[len] = 0;
+    kw = 0;
+    while (kw < len) {
+        if (lex_str[kw] == 2) lex_str[kw] = 36;    /* pp_ucn_names */
+        kw = kw + 1;
+    }
 
     lex_slen = len;
     lex_painted = 0;
@@ -1639,81 +1753,22 @@ static void lex_parse_id(char *ts, char *te) {
  * ================================================================ */
 
 
-#line 1775 "c_lexer.rl"
+#line 1896 "c_lexer.rl"
 
 
 /* === Ragel data tables === */
 
 
-#line 1649 "c_lexer_gen.c"
+#line 1763 "c_lexer_gen.c"
 static const int c_lexer_start = 21;
 static const int c_lexer_error = 0;
 
 static const int c_lexer_en_main = 21;
 
 
-#line 1780 "c_lexer.rl"
+#line 1901 "c_lexer.rl"
 
 /* === lex_init === */
-
-/* Universal character names in identifiers (6.4.2.1, 6.4.3): outside
- * literals, \u hhhh and \U hhhhhhhh are rewritten in place as _u hhhh
- * and _U hhhhhhhh -- the same length, one name however it is spelled,
- * and a label the assembler takes.  Done to the text, before the
- * scanner: a rule for them made the scanner more than stage07 can
- * compile.  lex_src[from..to). */
-static void lex_ucn_idents(int from, int to) {
-    int v;
-    int k;
-    int q;
-    int n;
-    int i;
-    int ok;
-    k = from;
-    while (k < to) {
-        q = lex_src[k];
-        if (q == 34 || q == 39) {
-            k = k + 1;
-            while (k < to && lex_src[k] != q && lex_src[k] != 10) {
-                if (lex_src[k] == 92) k = k + 1;
-                k = k + 1;
-            }
-            k = k + 1;
-            continue;
-        }
-        if (q == 47 && lex_src[k + 1] == 42) {
-            k = k + 2;
-            while (k + 1 < to && !(lex_src[k] == 42 && lex_src[k + 1] == 47)) k = k + 1;
-            k = k + 2;
-            continue;
-        }
-        if (q == 47 && lex_src[k + 1] == 47) {
-            while (k < to && lex_src[k] != 10) k = k + 1;
-            continue;
-        }
-        if (q == 92 && (lex_src[k + 1] == 117 || lex_src[k + 1] == 85)) {
-            n = lex_src[k + 1] == 117 ? 4 : 8;
-            ok = 1;
-            v = 0;
-            i = 0;
-            while (i < n) {
-                q = lex_src[k + 2 + i];
-                if (q >= 48 && q <= 57) v = v * 16 + (q - 48);
-                else if (q >= 97 && q <= 102) v = v * 16 + (q - 87);
-                else if (q >= 65 && q <= 70) v = v * 16 + (q - 55);
-                else ok = 0;
-                i = i + 1;
-            }
-            /* not a basic character, nor a surrogate (6.4.3p2): left as
-             * written, the backslash is refused */
-            if ((v < 160 && v != 36 && v != 64 && v != 96) || (v >= 55296 && v <= 57343)) ok = 0;
-            if (ok) lex_src[k] = 95;
-            k = k + 2;
-            continue;
-        }
-        k = k + 1;
-    }
-}
 
 void lex_init(char *src, int len) {
     int i;
@@ -1729,7 +1784,6 @@ void lex_init(char *src, int len) {
     }
     lex_src[i] = 0;
     lex_len = i;
-    lex_ucn_idents(0, lex_len);
     lex_line = 1;
     lex_bol = 1;
     lex_col = 1;
@@ -1750,7 +1804,7 @@ void lex_init(char *src, int len) {
     lex_rpe = lex_src + lex_len;
 
     
-#line 1754 "c_lexer_gen.c"
+#line 1808 "c_lexer_gen.c"
 	{
 	cs = c_lexer_start;
 	ts = 0;
@@ -1758,7 +1812,7 @@ void lex_init(char *src, int len) {
 	act = 0;
 	}
 
-#line 1877 "c_lexer.rl"
+#line 1938 "c_lexer.rl"
     lex_rcs = cs;
     lex_ract = 0;
     lex_rts = 0;
@@ -1785,11 +1839,12 @@ void lex_next(void) {
     te = lex_rte;
 
     lex_tok = TK_EOF;
+    lex_stray = -1;
 
     if (p >= pe) return;
 
     
-#line 1793 "c_lexer_gen.c"
+#line 1848 "c_lexer_gen.c"
 	{
 	if ( p == pe )
 		goto _test_eof;
@@ -1804,18 +1859,21 @@ tr2:
 	case 9:
 	{{p = ((te))-1;}
             lex_parse_num(ts, te);
+            lex_num_check(ts, te, 0);
             {p++; cs = 21; goto _out;}
         }
 	break;
 	case 10:
 	{{p = ((te))-1;}
             lex_parse_num(ts, te);
+            lex_num_check(ts, te, 0);
             {p++; cs = 21; goto _out;}
         }
 	break;
 	case 11:
 	{{p = ((te))-1;}
             lex_parse_num(ts, te);
+            lex_num_check(ts, te, 0);
             {p++; cs = 21; goto _out;}
         }
 	break;
@@ -1829,112 +1887,115 @@ tr2:
 	}
 	goto st21;
 tr4:
-#line 1691 "c_lexer.rl"
+#line 1812 "c_lexer.rl"
 	{te = p+1;{
             lex_parse_str(ts, te);
             {p++; cs = 21; goto _out;}
         }}
 	goto st21;
 tr6:
-#line 1722 "c_lexer.rl"
+#line 1843 "c_lexer.rl"
 	{{p = ((te))-1;}{ lex_tok = TK_HASH; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr7:
-#line 1721 "c_lexer.rl"
+#line 1842 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_HASHHASH; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr9:
-#line 1697 "c_lexer.rl"
+#line 1818 "c_lexer.rl"
 	{te = p+1;{
             lex_parse_chr(ts, te);
             {p++; cs = 21; goto _out;}
         }}
 	goto st21;
 tr11:
-#line 1756 "c_lexer.rl"
+#line 1877 "c_lexer.rl"
 	{{p = ((te))-1;}{ lex_tok = TK_DOT; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr12:
-#line 1716 "c_lexer.rl"
+#line 1837 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_ELLIPSIS; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr13:
-#line 1661 "c_lexer.rl"
+#line 1776 "c_lexer.rl"
 	{{p = ((te))-1;}{
             lex_parse_fnum(ts, te);
+            lex_num_check(ts, te, 1);
             {p++; cs = 21; goto _out;}
         }}
 	goto st21;
 tr16:
-#line 1764 "c_lexer.rl"
+#line 1885 "c_lexer.rl"
 	{{p = ((te))-1;}{ lex_tok = TK_SLASH; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr19:
-#line 1652 "c_lexer.rl"
+#line 1766 "c_lexer.rl"
 	{te = p+1;{
             lex_count_nl(ts, te);
         }}
 	goto st21;
 tr20:
-#line 1657 "c_lexer.rl"
+#line 1771 "c_lexer.rl"
 	{{p = ((te))-1;}{
             lex_parse_fnum(ts, te);
+            lex_num_check(ts, te, 1);
             {p++; cs = 21; goto _out;}
         }}
 	goto st21;
 tr25:
-#line 1685 "c_lexer.rl"
+#line 1805 "c_lexer.rl"
 	{{p = ((te))-1;}{
             lex_parse_num(ts, te);
+            lex_num_check(ts, te, 0);
             {p++; cs = 21; goto _out;}
         }}
 	goto st21;
-tr34:
-#line 1646 "c_lexer.rl"
+tr35:
+#line 1760 "c_lexer.rl"
 	{te = p+1;{ lex_line = lex_line + 1; lex_bol = 1; }}
 	goto st21;
-tr39:
-#line 1748 "c_lexer.rl"
+tr40:
+#line 1869 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LPAREN; {p++; cs = 21; goto _out;} }}
 	goto st21;
-tr40:
-#line 1749 "c_lexer.rl"
+tr41:
+#line 1870 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_RPAREN; {p++; cs = 21; goto _out;} }}
 	goto st21;
-tr43:
-#line 1755 "c_lexer.rl"
+tr44:
+#line 1876 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_COMMA; {p++; cs = 21; goto _out;} }}
 	goto st21;
-tr50:
-#line 1754 "c_lexer.rl"
+tr51:
+#line 1875 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_SEMI; {p++; cs = 21; goto _out;} }}
 	goto st21;
-tr54:
-#line 1758 "c_lexer.rl"
+tr55:
+#line 1879 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_QMARK; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr57:
-#line 1750 "c_lexer.rl"
+#line 1871 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LBRACK; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr58:
-#line 1751 "c_lexer.rl"
+#line 1872 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_RBRACK; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr61:
-#line 1752 "c_lexer.rl"
+#line 1873 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LBRACE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr63:
-#line 1753 "c_lexer.rl"
+#line 1874 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_RBRACE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr64:
-#line 1759 "c_lexer.rl"
+#line 1880 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_TILDE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr65:
-#line 1703 "c_lexer.rl"
+#line 1824 "c_lexer.rl"
 	{te = p;p--;{
             lex_parse_id(ts + 1, te);
             lex_painted = 1;
@@ -1942,242 +2003,250 @@ tr65:
         }}
 	goto st21;
 tr66:
-#line 1645 "c_lexer.rl"
-	{te = p;p--;{ /* skip */ }}
-	goto st21;
-tr67:
-#line 1769 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_BANG; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr68:
-#line 1736 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_NE; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr69:
-#line 1760 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_HASH; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr70:
-#line 1719 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_HASHHASH; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr71:
-#line 1765 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_PERCENT; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr73:
-#line 1731 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_PERCENTEQ; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr74:
-#line 1726 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_RBRACE; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr75:
-#line 1722 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_HASH; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr77:
-#line 1766 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_AMP; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr78:
-#line 1741 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_LAND; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr79:
-#line 1732 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_AMPEQ; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr80:
-#line 1763 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_STAR; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr81:
-#line 1729 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_STAREQ; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr82:
-#line 1761 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_PLUS; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr83:
-#line 1743 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_INC; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr84:
-#line 1727 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_PLUSEQ; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr85:
-#line 1762 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_MINUS; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr86:
-#line 1744 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_DEC; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr87:
-#line 1728 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_MINUSEQ; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr88:
-#line 1745 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_ARROW; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr89:
-#line 1756 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_DOT; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr92:
-#line 1661 "c_lexer.rl"
-	{te = p;p--;{
-            lex_parse_fnum(ts, te);
-            {p++; cs = 21; goto _out;}
-        }}
-	goto st21;
-tr95:
-#line 1764 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_SLASH; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr97:
-#line 1730 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_SLASHEQ; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr98:
-#line 1649 "c_lexer.rl"
-	{te = p;p--;{ /* skip */ }}
-	goto st21;
-tr99:
-#line 1685 "c_lexer.rl"
-	{te = p;p--;{
-            lex_parse_num(ts, te);
-            {p++; cs = 21; goto _out;}
-        }}
-	goto st21;
-tr105:
-#line 1657 "c_lexer.rl"
-	{te = p;p--;{
-            lex_parse_fnum(ts, te);
-            {p++; cs = 21; goto _out;}
-        }}
-	goto st21;
-tr108:
-#line 1681 "c_lexer.rl"
-	{te = p;p--;{
-            lex_parse_num(ts, te);
-            {p++; cs = 21; goto _out;}
-        }}
-	goto st21;
-tr110:
-#line 1665 "c_lexer.rl"
-	{te = p;p--;{
-            lex_parse_fnum(ts, te);
-            {p++; cs = 21; goto _out;}
-        }}
-	goto st21;
-tr112:
-#line 1671 "c_lexer.rl"
-	{te = p;p--;{
-            lex_parse_hexfloat(ts, te);
-            {p++; cs = 21; goto _out;}
-        }}
-	goto st21;
-tr113:
-#line 1671 "c_lexer.rl"
-	{te = p+1;{
-            lex_parse_hexfloat(ts, te);
-            {p++; cs = 21; goto _out;}
-        }}
-	goto st21;
-tr114:
-#line 1677 "c_lexer.rl"
-	{te = p;p--;{
-            lex_parse_num(ts, te);
-            {p++; cs = 21; goto _out;}
-        }}
-	goto st21;
-tr116:
-#line 1757 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_COLON; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr117:
-#line 1724 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_RBRACK; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr118:
-#line 1771 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_LT; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr119:
-#line 1725 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_LBRACE; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr120:
-#line 1723 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_LBRACK; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr122:
-#line 1737 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_LE; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr123:
-#line 1739 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_LSHIFT; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr124:
-#line 1717 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_LSHIFTEQ; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr125:
-#line 1770 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_ASSIGN; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr126:
-#line 1735 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_EQ; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr127:
-#line 1772 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_GT; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr128:
-#line 1738 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_GE; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr130:
-#line 1740 "c_lexer.rl"
-	{te = p;p--;{ lex_tok = TK_RSHIFT; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr131:
-#line 1718 "c_lexer.rl"
-	{te = p+1;{ lex_tok = TK_RSHIFTEQ; {p++; cs = 21; goto _out;} }}
-	goto st21;
-tr132:
-#line 1710 "c_lexer.rl"
+#line 1831 "c_lexer.rl"
 	{te = p;p--;{
             lex_parse_id(ts, te);
             {p++; cs = 21; goto _out;}
         }}
 	goto st21;
+tr67:
+#line 1759 "c_lexer.rl"
+	{te = p;p--;{ /* skip */ }}
+	goto st21;
+tr68:
+#line 1890 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_BANG; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr69:
+#line 1857 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_NE; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr70:
+#line 1881 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_HASH; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr71:
+#line 1840 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_HASHHASH; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr72:
+#line 1886 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_PERCENT; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr74:
+#line 1852 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_PERCENTEQ; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr75:
+#line 1847 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_RBRACE; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr76:
+#line 1843 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_HASH; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr78:
+#line 1887 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_AMP; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr79:
+#line 1862 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_LAND; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr80:
+#line 1853 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_AMPEQ; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr81:
+#line 1884 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_STAR; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr82:
+#line 1850 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_STAREQ; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr83:
+#line 1882 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_PLUS; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr84:
+#line 1864 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_INC; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr85:
+#line 1848 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_PLUSEQ; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr86:
+#line 1883 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_MINUS; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr87:
+#line 1865 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_DEC; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr88:
+#line 1849 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_MINUSEQ; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr89:
+#line 1866 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_ARROW; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr90:
+#line 1877 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_DOT; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr93:
+#line 1776 "c_lexer.rl"
+	{te = p;p--;{
+            lex_parse_fnum(ts, te);
+            lex_num_check(ts, te, 1);
+            {p++; cs = 21; goto _out;}
+        }}
+	goto st21;
+tr96:
+#line 1885 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_SLASH; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr98:
+#line 1851 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_SLASHEQ; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr99:
+#line 1763 "c_lexer.rl"
+	{te = p;p--;{ /* skip */ }}
+	goto st21;
+tr100:
+#line 1805 "c_lexer.rl"
+	{te = p;p--;{
+            lex_parse_num(ts, te);
+            lex_num_check(ts, te, 0);
+            {p++; cs = 21; goto _out;}
+        }}
+	goto st21;
+tr106:
+#line 1771 "c_lexer.rl"
+	{te = p;p--;{
+            lex_parse_fnum(ts, te);
+            lex_num_check(ts, te, 1);
+            {p++; cs = 21; goto _out;}
+        }}
+	goto st21;
+tr109:
+#line 1800 "c_lexer.rl"
+	{te = p;p--;{
+            lex_parse_num(ts, te);
+            lex_num_check(ts, te, 0);
+            {p++; cs = 21; goto _out;}
+        }}
+	goto st21;
+tr111:
+#line 1781 "c_lexer.rl"
+	{te = p;p--;{
+            lex_parse_fnum(ts, te);
+            lex_num_check(ts, te, 1);
+            {p++; cs = 21; goto _out;}
+        }}
+	goto st21;
+tr113:
+#line 1788 "c_lexer.rl"
+	{te = p;p--;{
+            lex_parse_hexfloat(ts, te);
+            lex_num_check(ts, te, 1);
+            {p++; cs = 21; goto _out;}
+        }}
+	goto st21;
+tr114:
+#line 1788 "c_lexer.rl"
+	{te = p+1;{
+            lex_parse_hexfloat(ts, te);
+            lex_num_check(ts, te, 1);
+            {p++; cs = 21; goto _out;}
+        }}
+	goto st21;
+tr115:
+#line 1795 "c_lexer.rl"
+	{te = p;p--;{
+            lex_parse_num(ts, te);
+            lex_num_check(ts, te, 0);
+            {p++; cs = 21; goto _out;}
+        }}
+	goto st21;
+tr117:
+#line 1878 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_COLON; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr118:
+#line 1845 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_RBRACK; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr119:
+#line 1892 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_LT; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr120:
+#line 1846 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_LBRACE; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr121:
+#line 1844 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_LBRACK; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr123:
+#line 1858 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_LE; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr124:
+#line 1860 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_LSHIFT; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr125:
+#line 1838 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_LSHIFTEQ; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr126:
+#line 1891 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_ASSIGN; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr127:
+#line 1856 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_EQ; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr128:
+#line 1893 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_GT; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr129:
+#line 1859 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_GE; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr131:
+#line 1861 "c_lexer.rl"
+	{te = p;p--;{ lex_tok = TK_RSHIFT; {p++; cs = 21; goto _out;} }}
+	goto st21;
+tr132:
+#line 1839 "c_lexer.rl"
+	{te = p+1;{ lex_tok = TK_RSHIFTEQ; {p++; cs = 21; goto _out;} }}
+	goto st21;
 tr133:
-#line 1768 "c_lexer.rl"
+#line 1889 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_CARET; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr134:
-#line 1734 "c_lexer.rl"
+#line 1855 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_CARETEQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr136:
-#line 1767 "c_lexer.rl"
+#line 1888 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_PIPE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr137:
-#line 1733 "c_lexer.rl"
+#line 1854 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_PIPEEQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr138:
-#line 1742 "c_lexer.rl"
+#line 1863 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LOR; {p++; cs = 21; goto _out;} }}
 	goto st21;
 st21:
@@ -2190,38 +2259,39 @@ st21:
 case 21:
 #line 1 "NONE"
 	{ts = p;}
-#line 2194 "c_lexer_gen.c"
+#line 2263 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 1: goto st1;
-		case 10: goto tr34;
-		case 32: goto st23;
-		case 33: goto st24;
+		case 2: goto st23;
+		case 10: goto tr35;
+		case 32: goto st24;
+		case 33: goto st25;
 		case 34: goto st2;
-		case 35: goto st25;
-		case 37: goto st26;
-		case 38: goto st28;
+		case 35: goto st26;
+		case 37: goto st27;
+		case 38: goto st29;
 		case 39: goto st5;
-		case 40: goto tr39;
-		case 41: goto tr40;
-		case 42: goto st29;
-		case 43: goto st30;
-		case 44: goto tr43;
-		case 45: goto st31;
-		case 46: goto tr45;
-		case 47: goto tr46;
-		case 48: goto tr47;
-		case 58: goto st51;
-		case 59: goto tr50;
-		case 60: goto st52;
-		case 61: goto st54;
-		case 62: goto st55;
-		case 63: goto tr54;
+		case 40: goto tr40;
+		case 41: goto tr41;
+		case 42: goto st30;
+		case 43: goto st31;
+		case 44: goto tr44;
+		case 45: goto st32;
+		case 46: goto tr46;
+		case 47: goto tr47;
+		case 48: goto tr48;
+		case 58: goto st52;
+		case 59: goto tr51;
+		case 60: goto st53;
+		case 61: goto st55;
+		case 62: goto st56;
+		case 63: goto tr55;
 		case 76: goto tr56;
 		case 85: goto tr56;
 		case 91: goto tr57;
 		case 93: goto tr58;
 		case 94: goto st59;
-		case 95: goto st57;
+		case 95: goto st23;
 		case 117: goto tr60;
 		case 123: goto tr61;
 		case 124: goto st62;
@@ -2230,15 +2300,15 @@ case 21:
 	}
 	if ( (*p) < 49 ) {
 		if ( 9 <= (*p) && (*p) <= 13 )
-			goto st23;
+			goto st24;
 	} else if ( (*p) > 57 ) {
 		if ( (*p) > 90 ) {
 			if ( 97 <= (*p) && (*p) <= 122 )
-				goto st57;
+				goto st23;
 		} else if ( (*p) >= 65 )
-			goto st57;
+			goto st23;
 	} else
-		goto tr48;
+		goto tr49;
 	goto st0;
 st0:
 cs = 0;
@@ -2247,8 +2317,10 @@ st1:
 	if ( ++p == pe )
 		goto _test_eof1;
 case 1:
-	if ( (*p) == 95 )
-		goto st22;
+	switch( (*p) ) {
+		case 2: goto st22;
+		case 95: goto st22;
+	}
 	if ( (*p) > 90 ) {
 		if ( 97 <= (*p) && (*p) <= 122 )
 			goto st22;
@@ -2259,8 +2331,10 @@ st22:
 	if ( ++p == pe )
 		goto _test_eof22;
 case 22:
-	if ( (*p) == 95 )
-		goto st22;
+	switch( (*p) ) {
+		case 2: goto st22;
+		case 95: goto st22;
+	}
 	if ( (*p) < 65 ) {
 		if ( 48 <= (*p) && (*p) <= 57 )
 			goto st22;
@@ -2275,19 +2349,36 @@ st23:
 		goto _test_eof23;
 case 23:
 	switch( (*p) ) {
-		case 9: goto st23;
-		case 32: goto st23;
+		case 2: goto st23;
+		case 95: goto st23;
 	}
-	if ( 11 <= (*p) && (*p) <= 13 )
+	if ( (*p) < 65 ) {
+		if ( 48 <= (*p) && (*p) <= 57 )
+			goto st23;
+	} else if ( (*p) > 90 ) {
+		if ( 97 <= (*p) && (*p) <= 122 )
+			goto st23;
+	} else
 		goto st23;
 	goto tr66;
 st24:
 	if ( ++p == pe )
 		goto _test_eof24;
 case 24:
-	if ( (*p) == 61 )
-		goto tr68;
+	switch( (*p) ) {
+		case 9: goto st24;
+		case 32: goto st24;
+	}
+	if ( 11 <= (*p) && (*p) <= 13 )
+		goto st24;
 	goto tr67;
+st25:
+	if ( ++p == pe )
+		goto _test_eof25;
+case 25:
+	if ( (*p) == 61 )
+		goto tr69;
+	goto tr68;
 st2:
 	if ( ++p == pe )
 		goto _test_eof2;
@@ -2303,35 +2394,35 @@ st3:
 		goto _test_eof3;
 case 3:
 	goto st2;
-st25:
-	if ( ++p == pe )
-		goto _test_eof25;
-case 25:
-	if ( (*p) == 35 )
-		goto tr70;
-	goto tr69;
 st26:
 	if ( ++p == pe )
 		goto _test_eof26;
 case 26:
-	switch( (*p) ) {
-		case 58: goto tr72;
-		case 61: goto tr73;
-		case 62: goto tr74;
-	}
-	goto tr71;
-tr72:
-#line 1 "NONE"
-	{te = p+1;}
-	goto st27;
+	if ( (*p) == 35 )
+		goto tr71;
+	goto tr70;
 st27:
 	if ( ++p == pe )
 		goto _test_eof27;
 case 27:
-#line 2332 "c_lexer_gen.c"
+	switch( (*p) ) {
+		case 58: goto tr73;
+		case 61: goto tr74;
+		case 62: goto tr75;
+	}
+	goto tr72;
+tr73:
+#line 1 "NONE"
+	{te = p+1;}
+	goto st28;
+st28:
+	if ( ++p == pe )
+		goto _test_eof28;
+case 28:
+#line 2423 "c_lexer_gen.c"
 	if ( (*p) == 37 )
 		goto st4;
-	goto tr75;
+	goto tr76;
 st4:
 	if ( ++p == pe )
 		goto _test_eof4;
@@ -2339,15 +2430,15 @@ case 4:
 	if ( (*p) == 58 )
 		goto tr7;
 	goto tr6;
-st28:
+st29:
 	if ( ++p == pe )
-		goto _test_eof28;
-case 28:
+		goto _test_eof29;
+case 29:
 	switch( (*p) ) {
-		case 38: goto tr78;
-		case 61: goto tr79;
+		case 38: goto tr79;
+		case 61: goto tr80;
 	}
-	goto tr77;
+	goto tr78;
 st5:
 	if ( ++p == pe )
 		goto _test_eof5;
@@ -2363,54 +2454,33 @@ st6:
 		goto _test_eof6;
 case 6:
 	goto st5;
-st29:
-	if ( ++p == pe )
-		goto _test_eof29;
-case 29:
-	if ( (*p) == 61 )
-		goto tr81;
-	goto tr80;
 st30:
 	if ( ++p == pe )
 		goto _test_eof30;
 case 30:
-	switch( (*p) ) {
-		case 43: goto tr83;
-		case 61: goto tr84;
-	}
-	goto tr82;
+	if ( (*p) == 61 )
+		goto tr82;
+	goto tr81;
 st31:
 	if ( ++p == pe )
 		goto _test_eof31;
 case 31:
 	switch( (*p) ) {
-		case 45: goto tr86;
-		case 61: goto tr87;
-		case 62: goto tr88;
+		case 43: goto tr84;
+		case 61: goto tr85;
 	}
-	goto tr85;
-tr45:
-#line 1 "NONE"
-	{te = p+1;}
-	goto st32;
+	goto tr83;
 st32:
 	if ( ++p == pe )
 		goto _test_eof32;
 case 32:
-#line 2401 "c_lexer_gen.c"
-	if ( (*p) == 46 )
-		goto st7;
-	if ( 48 <= (*p) && (*p) <= 57 )
-		goto tr91;
-	goto tr89;
-st7:
-	if ( ++p == pe )
-		goto _test_eof7;
-case 7:
-	if ( (*p) == 46 )
-		goto tr12;
-	goto tr11;
-tr91:
+	switch( (*p) ) {
+		case 45: goto tr87;
+		case 61: goto tr88;
+		case 62: goto tr89;
+	}
+	goto tr86;
+tr46:
 #line 1 "NONE"
 	{te = p+1;}
 	goto st33;
@@ -2418,18 +2488,39 @@ st33:
 	if ( ++p == pe )
 		goto _test_eof33;
 case 33:
-#line 2422 "c_lexer_gen.c"
+#line 2492 "c_lexer_gen.c"
+	if ( (*p) == 46 )
+		goto st7;
+	if ( 48 <= (*p) && (*p) <= 57 )
+		goto tr92;
+	goto tr90;
+st7:
+	if ( ++p == pe )
+		goto _test_eof7;
+case 7:
+	if ( (*p) == 46 )
+		goto tr12;
+	goto tr11;
+tr92:
+#line 1 "NONE"
+	{te = p+1;}
+	goto st34;
+st34:
+	if ( ++p == pe )
+		goto _test_eof34;
+case 34:
+#line 2513 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 69: goto st8;
-		case 70: goto st35;
-		case 76: goto st35;
+		case 70: goto st36;
+		case 76: goto st36;
 		case 101: goto st8;
-		case 102: goto st35;
-		case 108: goto st35;
+		case 102: goto st36;
+		case 108: goto st36;
 	}
 	if ( 48 <= (*p) && (*p) <= 57 )
-		goto tr91;
-	goto tr92;
+		goto tr92;
+	goto tr93;
 st8:
 	if ( ++p == pe )
 		goto _test_eof8;
@@ -2439,54 +2530,54 @@ case 8:
 		case 45: goto st9;
 	}
 	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st34;
+		goto st35;
 	goto tr13;
 st9:
 	if ( ++p == pe )
 		goto _test_eof9;
 case 9:
 	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st34;
+		goto st35;
 	goto tr13;
-st34:
-	if ( ++p == pe )
-		goto _test_eof34;
-case 34:
-	switch( (*p) ) {
-		case 70: goto st35;
-		case 76: goto st35;
-		case 102: goto st35;
-		case 108: goto st35;
-	}
-	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st34;
-	goto tr92;
 st35:
 	if ( ++p == pe )
 		goto _test_eof35;
 case 35:
 	switch( (*p) ) {
-		case 70: goto st35;
-		case 76: goto st35;
-		case 102: goto st35;
-		case 108: goto st35;
+		case 70: goto st36;
+		case 76: goto st36;
+		case 102: goto st36;
+		case 108: goto st36;
 	}
-	goto tr92;
-tr46:
-#line 1 "NONE"
-	{te = p+1;}
-	goto st36;
+	if ( 48 <= (*p) && (*p) <= 57 )
+		goto st35;
+	goto tr93;
 st36:
 	if ( ++p == pe )
 		goto _test_eof36;
 case 36:
-#line 2484 "c_lexer_gen.c"
+	switch( (*p) ) {
+		case 70: goto st36;
+		case 76: goto st36;
+		case 102: goto st36;
+		case 108: goto st36;
+	}
+	goto tr93;
+tr47:
+#line 1 "NONE"
+	{te = p+1;}
+	goto st37;
+st37:
+	if ( ++p == pe )
+		goto _test_eof37;
+case 37:
+#line 2575 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 42: goto st10;
-		case 47: goto st37;
-		case 61: goto tr97;
+		case 47: goto st38;
+		case 61: goto tr98;
 	}
-	goto tr95;
+	goto tr96;
 st10:
 	if ( ++p == pe )
 		goto _test_eof10;
@@ -2503,61 +2594,61 @@ case 11:
 		case 47: goto tr19;
 	}
 	goto st10;
-st37:
-	if ( ++p == pe )
-		goto _test_eof37;
-case 37:
-	if ( (*p) == 10 )
-		goto tr98;
-	goto st37;
-tr47:
-#line 1 "NONE"
-	{te = p+1;}
-#line 1685 "c_lexer.rl"
-	{act = 11;}
-	goto st38;
 st38:
 	if ( ++p == pe )
 		goto _test_eof38;
 case 38:
-#line 2524 "c_lexer_gen.c"
-	switch( (*p) ) {
-		case 46: goto tr100;
-		case 69: goto st14;
-		case 76: goto st46;
-		case 85: goto st46;
-		case 88: goto st16;
-		case 101: goto st14;
-		case 108: goto st46;
-		case 117: goto st46;
-		case 120: goto st16;
-	}
-	if ( (*p) > 55 ) {
-		if ( 56 <= (*p) && (*p) <= 57 )
-			goto tr48;
-	} else if ( (*p) >= 48 )
-		goto tr101;
-	goto tr99;
-tr100:
+	if ( (*p) == 10 )
+		goto tr99;
+	goto st38;
+tr48:
 #line 1 "NONE"
 	{te = p+1;}
+#line 1805 "c_lexer.rl"
+	{act = 11;}
 	goto st39;
 st39:
 	if ( ++p == pe )
 		goto _test_eof39;
 case 39:
-#line 2550 "c_lexer_gen.c"
+#line 2615 "c_lexer_gen.c"
+	switch( (*p) ) {
+		case 46: goto tr101;
+		case 69: goto st14;
+		case 76: goto st47;
+		case 85: goto st47;
+		case 88: goto st16;
+		case 101: goto st14;
+		case 108: goto st47;
+		case 117: goto st47;
+		case 120: goto st16;
+	}
+	if ( (*p) > 55 ) {
+		if ( 56 <= (*p) && (*p) <= 57 )
+			goto tr49;
+	} else if ( (*p) >= 48 )
+		goto tr102;
+	goto tr100;
+tr101:
+#line 1 "NONE"
+	{te = p+1;}
+	goto st40;
+st40:
+	if ( ++p == pe )
+		goto _test_eof40;
+case 40:
+#line 2641 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 69: goto st12;
-		case 70: goto st41;
-		case 76: goto st41;
+		case 70: goto st42;
+		case 76: goto st42;
 		case 101: goto st12;
-		case 102: goto st41;
-		case 108: goto st41;
+		case 102: goto st42;
+		case 108: goto st42;
 	}
 	if ( 48 <= (*p) && (*p) <= 57 )
-		goto tr100;
-	goto tr105;
+		goto tr101;
+	goto tr106;
 st12:
 	if ( ++p == pe )
 		goto _test_eof12;
@@ -2567,52 +2658,78 @@ case 12:
 		case 45: goto st13;
 	}
 	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st40;
+		goto st41;
 	goto tr20;
 st13:
 	if ( ++p == pe )
 		goto _test_eof13;
 case 13:
 	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st40;
+		goto st41;
 	goto tr20;
-st40:
-	if ( ++p == pe )
-		goto _test_eof40;
-case 40:
-	switch( (*p) ) {
-		case 70: goto st41;
-		case 76: goto st41;
-		case 102: goto st41;
-		case 108: goto st41;
-	}
-	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st40;
-	goto tr105;
 st41:
 	if ( ++p == pe )
 		goto _test_eof41;
 case 41:
 	switch( (*p) ) {
-		case 70: goto st41;
-		case 76: goto st41;
-		case 102: goto st41;
-		case 108: goto st41;
+		case 70: goto st42;
+		case 76: goto st42;
+		case 102: goto st42;
+		case 108: goto st42;
 	}
-	goto tr105;
-tr101:
-#line 1 "NONE"
-	{te = p+1;}
-#line 1681 "c_lexer.rl"
-	{act = 10;}
-	goto st42;
+	if ( 48 <= (*p) && (*p) <= 57 )
+		goto st41;
+	goto tr106;
 st42:
 	if ( ++p == pe )
 		goto _test_eof42;
 case 42:
-#line 2614 "c_lexer_gen.c"
 	switch( (*p) ) {
-		case 46: goto tr100;
+		case 70: goto st42;
+		case 76: goto st42;
+		case 102: goto st42;
+		case 108: goto st42;
+	}
+	goto tr106;
+tr102:
+#line 1 "NONE"
+	{te = p+1;}
+#line 1800 "c_lexer.rl"
+	{act = 10;}
+	goto st43;
+st43:
+	if ( ++p == pe )
+		goto _test_eof43;
+case 43:
+#line 2705 "c_lexer_gen.c"
+	switch( (*p) ) {
+		case 46: goto tr101;
+		case 69: goto st14;
+		case 76: goto st48;
+		case 85: goto st48;
+		case 101: goto st14;
+		case 108: goto st48;
+		case 117: goto st48;
+	}
+	if ( (*p) > 55 ) {
+		if ( 56 <= (*p) && (*p) <= 57 )
+			goto tr49;
+	} else if ( (*p) >= 48 )
+		goto tr102;
+	goto tr109;
+tr49:
+#line 1 "NONE"
+	{te = p+1;}
+#line 1805 "c_lexer.rl"
+	{act = 11;}
+	goto st44;
+st44:
+	if ( ++p == pe )
+		goto _test_eof44;
+case 44:
+#line 2731 "c_lexer_gen.c"
+	switch( (*p) ) {
+		case 46: goto tr101;
 		case 69: goto st14;
 		case 76: goto st47;
 		case 85: goto st47;
@@ -2620,35 +2737,9 @@ case 42:
 		case 108: goto st47;
 		case 117: goto st47;
 	}
-	if ( (*p) > 55 ) {
-		if ( 56 <= (*p) && (*p) <= 57 )
-			goto tr48;
-	} else if ( (*p) >= 48 )
-		goto tr101;
-	goto tr108;
-tr48:
-#line 1 "NONE"
-	{te = p+1;}
-#line 1685 "c_lexer.rl"
-	{act = 11;}
-	goto st43;
-st43:
-	if ( ++p == pe )
-		goto _test_eof43;
-case 43:
-#line 2640 "c_lexer_gen.c"
-	switch( (*p) ) {
-		case 46: goto tr100;
-		case 69: goto st14;
-		case 76: goto st46;
-		case 85: goto st46;
-		case 101: goto st14;
-		case 108: goto st46;
-		case 117: goto st46;
-	}
 	if ( 48 <= (*p) && (*p) <= 57 )
-		goto tr48;
-	goto tr99;
+		goto tr49;
+	goto tr100;
 st14:
 	if ( ++p == pe )
 		goto _test_eof14;
@@ -2658,50 +2749,39 @@ case 14:
 		case 45: goto st15;
 	}
 	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st44;
+		goto st45;
 	goto tr2;
 st15:
 	if ( ++p == pe )
 		goto _test_eof15;
 case 15:
 	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st44;
+		goto st45;
 	goto tr2;
-st44:
-	if ( ++p == pe )
-		goto _test_eof44;
-case 44:
-	switch( (*p) ) {
-		case 70: goto st45;
-		case 76: goto st45;
-		case 102: goto st45;
-		case 108: goto st45;
-	}
-	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st44;
-	goto tr110;
 st45:
 	if ( ++p == pe )
 		goto _test_eof45;
 case 45:
 	switch( (*p) ) {
-		case 70: goto st45;
-		case 76: goto st45;
-		case 102: goto st45;
-		case 108: goto st45;
+		case 70: goto st46;
+		case 76: goto st46;
+		case 102: goto st46;
+		case 108: goto st46;
 	}
-	goto tr110;
+	if ( 48 <= (*p) && (*p) <= 57 )
+		goto st45;
+	goto tr111;
 st46:
 	if ( ++p == pe )
 		goto _test_eof46;
 case 46:
 	switch( (*p) ) {
+		case 70: goto st46;
 		case 76: goto st46;
-		case 85: goto st46;
+		case 102: goto st46;
 		case 108: goto st46;
-		case 117: goto st46;
 	}
-	goto tr99;
+	goto tr111;
 st47:
 	if ( ++p == pe )
 		goto _test_eof47;
@@ -2712,7 +2792,18 @@ case 47:
 		case 108: goto st47;
 		case 117: goto st47;
 	}
-	goto tr108;
+	goto tr100;
+st48:
+	if ( ++p == pe )
+		goto _test_eof48;
+case 48:
+	switch( (*p) ) {
+		case 76: goto st48;
+		case 85: goto st48;
+		case 108: goto st48;
+		case 117: goto st48;
+	}
+	goto tr109;
 st16:
 	if ( ++p == pe )
 		goto _test_eof16;
@@ -2767,47 +2858,47 @@ case 19:
 		case 45: goto st20;
 	}
 	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st48;
+		goto st49;
 	goto tr2;
 st20:
 	if ( ++p == pe )
 		goto _test_eof20;
 case 20:
 	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st48;
+		goto st49;
 	goto tr2;
-st48:
-	if ( ++p == pe )
-		goto _test_eof48;
-case 48:
-	switch( (*p) ) {
-		case 70: goto tr113;
-		case 76: goto tr113;
-		case 102: goto tr113;
-		case 108: goto tr113;
-	}
-	if ( 48 <= (*p) && (*p) <= 57 )
-		goto st48;
-	goto tr112;
-tr27:
-#line 1 "NONE"
-	{te = p+1;}
-#line 1677 "c_lexer.rl"
-	{act = 9;}
-	goto st49;
 st49:
 	if ( ++p == pe )
 		goto _test_eof49;
 case 49:
-#line 2803 "c_lexer_gen.c"
+	switch( (*p) ) {
+		case 70: goto tr114;
+		case 76: goto tr114;
+		case 102: goto tr114;
+		case 108: goto tr114;
+	}
+	if ( 48 <= (*p) && (*p) <= 57 )
+		goto st49;
+	goto tr113;
+tr27:
+#line 1 "NONE"
+	{te = p+1;}
+#line 1795 "c_lexer.rl"
+	{act = 9;}
+	goto st50;
+st50:
+	if ( ++p == pe )
+		goto _test_eof50;
+case 50:
+#line 2894 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 46: goto st18;
-		case 76: goto st50;
+		case 76: goto st51;
 		case 80: goto st19;
-		case 85: goto st50;
-		case 108: goto st50;
+		case 85: goto st51;
+		case 108: goto st51;
 		case 112: goto st19;
-		case 117: goto st50;
+		case 117: goto st51;
 	}
 	if ( (*p) < 65 ) {
 		if ( 48 <= (*p) && (*p) <= 57 )
@@ -2817,106 +2908,92 @@ case 49:
 			goto tr27;
 	} else
 		goto tr27;
-	goto tr114;
-st50:
-	if ( ++p == pe )
-		goto _test_eof50;
-case 50:
-	switch( (*p) ) {
-		case 76: goto st50;
-		case 85: goto st50;
-		case 108: goto st50;
-		case 117: goto st50;
-	}
-	goto tr114;
+	goto tr115;
 st51:
 	if ( ++p == pe )
 		goto _test_eof51;
 case 51:
-	if ( (*p) == 62 )
-		goto tr117;
-	goto tr116;
+	switch( (*p) ) {
+		case 76: goto st51;
+		case 85: goto st51;
+		case 108: goto st51;
+		case 117: goto st51;
+	}
+	goto tr115;
 st52:
 	if ( ++p == pe )
 		goto _test_eof52;
 case 52:
-	switch( (*p) ) {
-		case 37: goto tr119;
-		case 58: goto tr120;
-		case 60: goto st53;
-		case 61: goto tr122;
-	}
-	goto tr118;
+	if ( (*p) == 62 )
+		goto tr118;
+	goto tr117;
 st53:
 	if ( ++p == pe )
 		goto _test_eof53;
 case 53:
-	if ( (*p) == 61 )
-		goto tr124;
-	goto tr123;
+	switch( (*p) ) {
+		case 37: goto tr120;
+		case 58: goto tr121;
+		case 60: goto st54;
+		case 61: goto tr123;
+	}
+	goto tr119;
 st54:
 	if ( ++p == pe )
 		goto _test_eof54;
 case 54:
 	if ( (*p) == 61 )
-		goto tr126;
-	goto tr125;
+		goto tr125;
+	goto tr124;
 st55:
 	if ( ++p == pe )
 		goto _test_eof55;
 case 55:
-	switch( (*p) ) {
-		case 61: goto tr128;
-		case 62: goto st56;
-	}
-	goto tr127;
+	if ( (*p) == 61 )
+		goto tr127;
+	goto tr126;
 st56:
 	if ( ++p == pe )
 		goto _test_eof56;
 case 56:
-	if ( (*p) == 61 )
-		goto tr131;
-	goto tr130;
+	switch( (*p) ) {
+		case 61: goto tr129;
+		case 62: goto st57;
+	}
+	goto tr128;
 st57:
 	if ( ++p == pe )
 		goto _test_eof57;
 case 57:
-	if ( (*p) == 95 )
-		goto st57;
-	if ( (*p) < 65 ) {
-		if ( 48 <= (*p) && (*p) <= 57 )
-			goto st57;
-	} else if ( (*p) > 90 ) {
-		if ( 97 <= (*p) && (*p) <= 122 )
-			goto st57;
-	} else
-		goto st57;
-	goto tr132;
+	if ( (*p) == 61 )
+		goto tr132;
+	goto tr131;
 tr56:
 #line 1 "NONE"
 	{te = p+1;}
-#line 1710 "c_lexer.rl"
+#line 1831 "c_lexer.rl"
 	{act = 15;}
 	goto st58;
 st58:
 	if ( ++p == pe )
 		goto _test_eof58;
 case 58:
-#line 2906 "c_lexer_gen.c"
+#line 2982 "c_lexer_gen.c"
 	switch( (*p) ) {
+		case 2: goto st23;
 		case 34: goto st2;
 		case 39: goto st5;
-		case 95: goto st57;
+		case 95: goto st23;
 	}
 	if ( (*p) < 65 ) {
 		if ( 48 <= (*p) && (*p) <= 57 )
-			goto st57;
+			goto st23;
 	} else if ( (*p) > 90 ) {
 		if ( 97 <= (*p) && (*p) <= 122 )
-			goto st57;
+			goto st23;
 	} else
-		goto st57;
-	goto tr132;
+		goto st23;
+	goto tr66;
 st59:
 	if ( ++p == pe )
 		goto _test_eof59;
@@ -2927,53 +3004,55 @@ case 59:
 tr60:
 #line 1 "NONE"
 	{te = p+1;}
-#line 1710 "c_lexer.rl"
+#line 1831 "c_lexer.rl"
 	{act = 15;}
 	goto st60;
 st60:
 	if ( ++p == pe )
 		goto _test_eof60;
 case 60:
-#line 2938 "c_lexer_gen.c"
+#line 3015 "c_lexer_gen.c"
 	switch( (*p) ) {
+		case 2: goto st23;
 		case 34: goto st2;
 		case 39: goto st5;
 		case 56: goto tr135;
-		case 95: goto st57;
+		case 95: goto st23;
 	}
 	if ( (*p) < 65 ) {
 		if ( 48 <= (*p) && (*p) <= 57 )
-			goto st57;
+			goto st23;
 	} else if ( (*p) > 90 ) {
 		if ( 97 <= (*p) && (*p) <= 122 )
-			goto st57;
+			goto st23;
 	} else
-		goto st57;
-	goto tr132;
+		goto st23;
+	goto tr66;
 tr135:
 #line 1 "NONE"
 	{te = p+1;}
-#line 1710 "c_lexer.rl"
+#line 1831 "c_lexer.rl"
 	{act = 15;}
 	goto st61;
 st61:
 	if ( ++p == pe )
 		goto _test_eof61;
 case 61:
-#line 2964 "c_lexer_gen.c"
+#line 3042 "c_lexer_gen.c"
 	switch( (*p) ) {
+		case 2: goto st23;
 		case 34: goto st2;
-		case 95: goto st57;
+		case 95: goto st23;
 	}
 	if ( (*p) < 65 ) {
 		if ( 48 <= (*p) && (*p) <= 57 )
-			goto st57;
+			goto st23;
 	} else if ( (*p) > 90 ) {
 		if ( 97 <= (*p) && (*p) <= 122 )
-			goto st57;
+			goto st23;
 	} else
-		goto st57;
-	goto tr132;
+		goto st23;
+	goto tr66;
 st62:
 	if ( ++p == pe )
 		goto _test_eof62;
@@ -2989,49 +3068,49 @@ case 62:
 	_test_eof22: cs = 22; goto _test_eof; 
 	_test_eof23: cs = 23; goto _test_eof; 
 	_test_eof24: cs = 24; goto _test_eof; 
+	_test_eof25: cs = 25; goto _test_eof; 
 	_test_eof2: cs = 2; goto _test_eof; 
 	_test_eof3: cs = 3; goto _test_eof; 
-	_test_eof25: cs = 25; goto _test_eof; 
 	_test_eof26: cs = 26; goto _test_eof; 
 	_test_eof27: cs = 27; goto _test_eof; 
-	_test_eof4: cs = 4; goto _test_eof; 
 	_test_eof28: cs = 28; goto _test_eof; 
+	_test_eof4: cs = 4; goto _test_eof; 
+	_test_eof29: cs = 29; goto _test_eof; 
 	_test_eof5: cs = 5; goto _test_eof; 
 	_test_eof6: cs = 6; goto _test_eof; 
-	_test_eof29: cs = 29; goto _test_eof; 
 	_test_eof30: cs = 30; goto _test_eof; 
 	_test_eof31: cs = 31; goto _test_eof; 
 	_test_eof32: cs = 32; goto _test_eof; 
-	_test_eof7: cs = 7; goto _test_eof; 
 	_test_eof33: cs = 33; goto _test_eof; 
+	_test_eof7: cs = 7; goto _test_eof; 
+	_test_eof34: cs = 34; goto _test_eof; 
 	_test_eof8: cs = 8; goto _test_eof; 
 	_test_eof9: cs = 9; goto _test_eof; 
-	_test_eof34: cs = 34; goto _test_eof; 
 	_test_eof35: cs = 35; goto _test_eof; 
 	_test_eof36: cs = 36; goto _test_eof; 
+	_test_eof37: cs = 37; goto _test_eof; 
 	_test_eof10: cs = 10; goto _test_eof; 
 	_test_eof11: cs = 11; goto _test_eof; 
-	_test_eof37: cs = 37; goto _test_eof; 
 	_test_eof38: cs = 38; goto _test_eof; 
 	_test_eof39: cs = 39; goto _test_eof; 
+	_test_eof40: cs = 40; goto _test_eof; 
 	_test_eof12: cs = 12; goto _test_eof; 
 	_test_eof13: cs = 13; goto _test_eof; 
-	_test_eof40: cs = 40; goto _test_eof; 
 	_test_eof41: cs = 41; goto _test_eof; 
 	_test_eof42: cs = 42; goto _test_eof; 
 	_test_eof43: cs = 43; goto _test_eof; 
+	_test_eof44: cs = 44; goto _test_eof; 
 	_test_eof14: cs = 14; goto _test_eof; 
 	_test_eof15: cs = 15; goto _test_eof; 
-	_test_eof44: cs = 44; goto _test_eof; 
 	_test_eof45: cs = 45; goto _test_eof; 
 	_test_eof46: cs = 46; goto _test_eof; 
 	_test_eof47: cs = 47; goto _test_eof; 
+	_test_eof48: cs = 48; goto _test_eof; 
 	_test_eof16: cs = 16; goto _test_eof; 
 	_test_eof17: cs = 17; goto _test_eof; 
 	_test_eof18: cs = 18; goto _test_eof; 
 	_test_eof19: cs = 19; goto _test_eof; 
 	_test_eof20: cs = 20; goto _test_eof; 
-	_test_eof48: cs = 48; goto _test_eof; 
 	_test_eof49: cs = 49; goto _test_eof; 
 	_test_eof50: cs = 50; goto _test_eof; 
 	_test_eof51: cs = 51; goto _test_eof; 
@@ -3054,62 +3133,62 @@ case 62:
 	case 22: goto tr65;
 	case 23: goto tr66;
 	case 24: goto tr67;
+	case 25: goto tr68;
 	case 2: goto tr2;
 	case 3: goto tr2;
-	case 25: goto tr69;
-	case 26: goto tr71;
-	case 27: goto tr75;
+	case 26: goto tr70;
+	case 27: goto tr72;
+	case 28: goto tr76;
 	case 4: goto tr6;
-	case 28: goto tr77;
+	case 29: goto tr78;
 	case 5: goto tr2;
 	case 6: goto tr2;
-	case 29: goto tr80;
-	case 30: goto tr82;
-	case 31: goto tr85;
-	case 32: goto tr89;
+	case 30: goto tr81;
+	case 31: goto tr83;
+	case 32: goto tr86;
+	case 33: goto tr90;
 	case 7: goto tr11;
-	case 33: goto tr92;
+	case 34: goto tr93;
 	case 8: goto tr13;
 	case 9: goto tr13;
-	case 34: goto tr92;
-	case 35: goto tr92;
-	case 36: goto tr95;
+	case 35: goto tr93;
+	case 36: goto tr93;
+	case 37: goto tr96;
 	case 10: goto tr16;
 	case 11: goto tr16;
-	case 37: goto tr98;
 	case 38: goto tr99;
-	case 39: goto tr105;
+	case 39: goto tr100;
+	case 40: goto tr106;
 	case 12: goto tr20;
 	case 13: goto tr20;
-	case 40: goto tr105;
-	case 41: goto tr105;
-	case 42: goto tr108;
-	case 43: goto tr99;
+	case 41: goto tr106;
+	case 42: goto tr106;
+	case 43: goto tr109;
+	case 44: goto tr100;
 	case 14: goto tr2;
 	case 15: goto tr2;
-	case 44: goto tr110;
-	case 45: goto tr110;
-	case 46: goto tr99;
-	case 47: goto tr108;
+	case 45: goto tr111;
+	case 46: goto tr111;
+	case 47: goto tr100;
+	case 48: goto tr109;
 	case 16: goto tr25;
 	case 17: goto tr25;
 	case 18: goto tr2;
 	case 19: goto tr2;
 	case 20: goto tr2;
-	case 48: goto tr112;
-	case 49: goto tr114;
-	case 50: goto tr114;
-	case 51: goto tr116;
-	case 52: goto tr118;
-	case 53: goto tr123;
-	case 54: goto tr125;
-	case 55: goto tr127;
-	case 56: goto tr130;
-	case 57: goto tr132;
-	case 58: goto tr132;
+	case 49: goto tr113;
+	case 50: goto tr115;
+	case 51: goto tr115;
+	case 52: goto tr117;
+	case 53: goto tr119;
+	case 54: goto tr124;
+	case 55: goto tr126;
+	case 56: goto tr128;
+	case 57: goto tr131;
+	case 58: goto tr66;
 	case 59: goto tr133;
-	case 60: goto tr132;
-	case 61: goto tr132;
+	case 60: goto tr66;
+	case 61: goto tr66;
 	case 62: goto tr136;
 	}
 	}
@@ -3117,7 +3196,12 @@ case 62:
 	_out: {}
 	}
 
-#line 1907 "c_lexer.rl"
+#line 1969 "c_lexer.rl"
+
+    /* No rule took the text at ts (or p): a character that is not C's,
+     * or a quote with no end on its line.  The parser says so; it had
+     * taken it for the end of the file, and compiled what came before. */
+    if (lex_tok == TK_EOF && p < pe) lex_stray = (int)((ts != 0 ? ts : p) - lex_src);
 
     lex_rp = p;
     lex_rcs = cs;
