@@ -66,13 +66,14 @@ static int t_if_line_after = __LINE__;
 #if PP_BIG == 1000000000
 #define PP_BIG_OK 1
 #endif
+/* 1+2 * 3: the line is replaced, then evaluated (6.10.1p4) */
 #define PP_SUM 1+2
-#if PP_SUM * 3 == 9
+#if PP_SUM * 3 == 7
 #define PP_SUM_OK 1
 #endif
 #define PP_INNER 1+2
 #define PP_OUTER PP_INNER * 3
-#if PP_OUTER == 9
+#if PP_OUTER == 7
 #define PP_NEST_OK 1
 #endif
 static int t_if_continuation(void) {

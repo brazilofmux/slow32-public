@@ -4562,3 +4562,58 @@ And these, on programs that were not valid or that it refused:
 
 stage08's run-tests.sh has test_lexical (both compilers return 0 on
 it) and three more cases in e2e-messages.
+
+### 130. [RESOLVED 2026-12-19] The preprocessor, and compound literals' sizes
+
+Found writing the C manual's chapter 4, on the preprocessor.  Six
+could give a correct program a wrong answer:
+
+- Each macro in an #if was evaluated as an operand of its own, as if in
+  parentheses: with SUM defined as 1 + 2, `#if SUM * 2 == 5` was false,
+  and 1 PLUS 1 (PLUS being +), EMPTY 1 and G(3) for a G defined as F
+  were refused.  pp_ev_expr now does what 6.10.1p4 says: defined and
+  __has_include are replaced, then the line's macros, as text, and what
+  is left is evaluated with every identifier 0.  test_pp_if_text and
+  test_sqlite_bugs had recorded the old answer (9 for M * 3, M being
+  1+2); clang's, and C's, is 7.
+- In a group being skipped, a # in the middle of a line was taken as a
+  directive: `x # else` switched groups.
+- In a group being skipped, an apostrophe (it's) began a character
+  constant that ran on past its line, over the #endif.
+- sizeof of a compound literal was the size of a pointer: sizeof
+  (int[]){0, 4, 5, 6} was 4, and the common COUNT(...) macro counted 0.
+  sizeof (int[]){1, 2} without parentheses round the literal was
+  refused.
+- A two-dimensional compound literal with fewer rows written than its
+  type has, (int[2][3]){{1}}, had only the rows written: the rest were
+  past the object, neither zeroed nor counted.
+- A name before a '.' in a replacement had a space put after it, so
+  xstr(NAME.h) was "name .h" -- the standard's own
+  `#include xstr(INCFILE(2).h)` could not find vers2.h -- and any two
+  punctuators were kept apart, so "+.h" was "+ .h".  pp_glues now
+  separates only what would join into another token.
+
+And these, on programs that were not valid or that it refused:
+
+- #if took no wide or prefixed character constants (L'a'), and no
+  multi-character ones ('ab').
+- `#define M -` was the number 0: the folding of a numeric body took a
+  lone minus sign for a number with no digits.
+- F(1) for a two-parameter macro was taken, the second argument empty;
+  it is "too few arguments to function-like macro".
+- #ifdef and #ifndef with no name, or a number, were taken.
+- `#if` with an expression that expands to nothing was taken; 1/0 and
+  1%0 in an #if were 0 where they are evaluated (they are errors there,
+  and still not where && || ?: pass over them); 1 ? 2 with no : was
+  taken.
+- A macro call with no closing parenthesis was reported at the end of
+  the file as "unexpected token"; it is "unterminated function-like
+  macro invocation".
+
+Left as they are, and in the chapter: a replacement and what follows
+it are kept apart by a space where they would join into one token
+(+ before =, a number before .5), which # shows and clang does not; a
+## that makes two tokens is not refused.
+
+stage08's run-tests.sh has test_preprocessor (both compilers return 0
+on it) and three more cases in e2e-messages.

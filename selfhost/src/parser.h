@@ -4511,6 +4511,7 @@ static int ps_sizeof_node(Node *n) {
     /* ... except *p where p points to an array, which the declarations
      * never recorded: its C type is the array's (int (*q)[3]: 12) */
     if (n->kind == ND_UNARY && n->op == TK_STAR && ct_is_array(n->cty) && cs > 0) return cs;
+    if (n->kind == ND_COMMA && n->op == TK_LBRACE) return old;     /* a compound literal: an object */
     if ((n->attr & AT_LV) || ct_is_array(n->cty) || ct_is_func(n->cty)) return old;
     return cs;
 }
@@ -4518,6 +4519,13 @@ static int ps_sizeof_node(Node *n) {
 static int ps_sizeof_node_mty(Node *n) {
     int li;
     int gi;
+    /* a compound literal (parse_compound_literal_expr) is its stores,
+     * then its object: an array's size is the object's.  It was the
+     * pointer the comma's value decays to, 4 for (int[]){0, 4, 5, 6}. */
+    if (n->kind == ND_COMMA && n->op == TK_LBRACE) {
+        while (n->kind == ND_COMMA) n = n->rhs;
+        if (n->kind == ND_VAR && n->is_array) return ps_sizeof_node_mty(n);
+    }
     if (n->kind == ND_VAR && n->is_array) {
         if (n->is_local) {
             li = find_local(n->name);
@@ -6056,10 +6064,21 @@ static int ps_compound_literal_ahead(void) {
     next();
     r = 0;
     if (is_type()) {
+        int depth;
         parse_type();
         while (lex_tok == TK_STAR) { next(); skip_decl_qualifiers(); }
         (void)ps_abstract_fnptr(0);
         skip_decl_qualifiers();
+        /* an array's, (int[]){...}, (int[2][3]){...} */
+        while (lex_tok == TK_LBRACK) {
+            depth = 0;
+            while (lex_tok != TK_EOF) {
+                if (lex_tok == TK_LBRACK) depth = depth + 1;
+                if (lex_tok == TK_RBRACK) depth = depth - 1;
+                next();
+                if (depth == 0) break;
+            }
+        }
         if (lex_tok == TK_RPAREN) {
             next();
             r = lex_tok == TK_LBRACE;
@@ -7653,7 +7672,10 @@ static Node *parse_primary(void) {
     /* sizeof(type_or_expr) / sizeof unary-expression */
     if (lex_tok == TK_SIZEOF) {
         next();
-        if (lex_tok != TK_LPAREN) {
+        /* sizeof (int[]){1, 2} is the size of a compound literal, a
+         * unary-expression; the type was taken as the operand, and the
+         * { refused */
+        if (lex_tok != TK_LPAREN || ps_compound_literal_ahead()) {
             n = parse_unary();
             return ps_sizeof_value(n);
         }
@@ -8804,7 +8826,11 @@ static Node *parse_compound_literal_expr(int ty, int arr_count) {
         if (cols > 0) {
             /* (T[N][M]){...}: its rows */
             expect(TK_LBRACE);
-            arr_count = cols * ps_local_init_rows_in(ty, arr_count, ps_sub(cols, sub), 0);
+            li = ps_local_init_rows_in(ty, arr_count, ps_sub(cols, sub), 0);
+            /* the rows given count only when the type has no count, as
+             * in a declaration: (int[2][3]){{1}} had one row, the
+             * second neither zeroed nor counted by sizeof */
+            if (arr_count < 0) arr_count = cols * li;
         } else {
             arr_count = parse_local_init_array_at(ty, arr_count, 0);
         }

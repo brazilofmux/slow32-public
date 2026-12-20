@@ -573,6 +573,9 @@ static void pp_skip_line(void) {
  * comments while advancing lex_pos. */
 static void pp_fast_skip_to_directive(void) {
     int c;
+    int q;
+    int bol;        /* nothing but white space and comments yet on this line */
+    bol = 1;
     while (lex_pos < lex_len) {
         c = lex_src[lex_pos] & 255;
         if (c == 32 || c == 9 || c == 11 || c == 12 || c == 13) {
@@ -582,12 +585,7 @@ static void pp_fast_skip_to_directive(void) {
         if (c == 10) {
             lex_pos = lex_pos + 1;
             lex_line = lex_line + 1;
-            continue;
-        }
-        /* Backslash-newline: line continuation — consume both. */
-        if (c == 92 && lex_pos + 1 < lex_len && lex_src[lex_pos + 1] == 10) {
-            lex_pos = lex_pos + 2;
-            lex_line = lex_line + 1;
+            bol = 1;
             continue;
         }
         /* Line comment */
@@ -597,7 +595,8 @@ static void pp_fast_skip_to_directive(void) {
             }
             continue;
         }
-        /* Block comment */
+        /* Block comment: white space, so a # after one still begins a
+         * directive */
         if (c == 47 && lex_pos + 1 < lex_len && lex_src[lex_pos + 1] == 42) {
             lex_pos = lex_pos + 2;
             while (lex_pos + 1 < lex_len &&
@@ -608,37 +607,27 @@ static void pp_fast_skip_to_directive(void) {
             if (lex_pos + 1 < lex_len) lex_pos = lex_pos + 2;
             continue;
         }
-        /* String literal: consume until matching `"`, honoring escapes. */
-        if (c == 34) {
+        /* A directive is a # (or its digraph %:, 6.4.6p3) first on its
+         * line (6.10p2).  One later on the line was taken for one: a
+         * "# else" there switched groups. */
+        if (bol && c == 35) return;
+        if (bol && c == 37 && lex_pos + 1 < lex_len && lex_src[lex_pos + 1] == 58) return;
+        bol = 0;
+        /* A string or character literal, to its closing quote or the end
+         * of its line: a quote with no end -- the apostrophe of
+         * "doesn't" in an #if 0 group -- ran on over the #endif.  An
+         * unmatched quote is undefined (6.4p3); clang takes it so. */
+        if (c == 34 || c == 39) {
+            q = c;
             lex_pos = lex_pos + 1;
-            while (lex_pos < lex_len && lex_src[lex_pos] != 34) {
-                if (lex_src[lex_pos] == 92 && lex_pos + 1 < lex_len) {
-                    if (lex_src[lex_pos + 1] == 10) lex_line = lex_line + 1;
-                    lex_pos = lex_pos + 2;
-                    continue;
-                }
-                if (lex_src[lex_pos] == 10) lex_line = lex_line + 1;
+            while (lex_pos < lex_len && lex_src[lex_pos] != q && lex_src[lex_pos] != 10) {
+                if (lex_src[lex_pos] == 92 && lex_pos + 1 < lex_len && lex_src[lex_pos + 1] != 10)
+                    lex_pos = lex_pos + 1;
                 lex_pos = lex_pos + 1;
             }
-            if (lex_pos < lex_len) lex_pos = lex_pos + 1;
+            if (lex_pos < lex_len && lex_src[lex_pos] == q) lex_pos = lex_pos + 1;
             continue;
         }
-        /* Char literal */
-        if (c == 39) {
-            lex_pos = lex_pos + 1;
-            while (lex_pos < lex_len && lex_src[lex_pos] != 39) {
-                if (lex_src[lex_pos] == 92 && lex_pos + 1 < lex_len) {
-                    lex_pos = lex_pos + 2;
-                    continue;
-                }
-                lex_pos = lex_pos + 1;
-            }
-            if (lex_pos < lex_len) lex_pos = lex_pos + 1;
-            continue;
-        }
-        /* Found a directive marker -- # or its digraph %: (6.4.6p3) */
-        if (c == 35) return;
-        if (c == 37 && lex_pos + 1 < lex_len && lex_src[lex_pos + 1] == 58) return;
         /* Anything else: skip the byte. */
         lex_pos = lex_pos + 1;
     }
@@ -1200,13 +1189,45 @@ static int pp_skip_ppnum(int k, int to) {
     return k;
 }
 
+/* Does a preprocessing number end at lex_src[at] and the text there
+ * continue it (6.4.8): 1 then .5, 1e then +5, 0x1 then .p0?  Only a
+ * number takes a following '.': a name before one had a space put in,
+ * and xstr(GUARD.h) was "guard .h", not "guard.h" (the standard's
+ * #include xstr(INCFILE(2).h)). */
+static int pp_number_runs_on(int at) {
+    int k;
+    int b;
+    b = lex_src[at];
+    if (!(pp_is_idch(b) || b == 46 || b == 43 || b == 45)) return 0;
+    k = at;
+    while (k > 0 && (pp_is_idch(lex_src[k - 1]) || lex_src[k - 1] == 46)) k = k - 1;
+    if (k == at) return 0;
+    if (!(lex_src[k] >= 48 && lex_src[k] <= 57) &&
+        !(lex_src[k] == 46 && lex_src[k + 1] >= 48 && lex_src[k + 1] <= 57)) return 0;
+    if (b == 43 || b == 45) {
+        k = lex_src[at - 1];
+        return k == 101 || k == 69 || k == 112 || k == 80;
+    }
+    return 1;
+}
+
 /* Would the two characters run together into one token?  A replacement
  * is spliced into text, and in pp_preexpand the result is kept as text:
  * x-NEG with NEG -1 must not become x--1. */
 static int pp_glues(int a, int b) {
-    if ((pp_is_idch(a) || a == 46) && (pp_is_idch(b) || b == 46 || b == 1 || b == 34 || b == 39)) return 1;
+    if (pp_is_idch(a) && (pp_is_idch(b) || b == 1 || b == 34 || b == 39)) return 1;
+    if (a == 46 && b >= 48 && b <= 57) return 1;    /* . 5 is .5 */
     if (a == 0 || b == 0) return 0;
-    return strchr("+-*/%&|^<>=!#:.", a) != 0 && strchr("+-*/%&|^<>=!#:.", b) != 0;
+    /* the pairs that begin a longer punctuator (6.4.6), or a comment:
+     * any two had been, and xstr(PLUS.h) was "+ .h" */
+    if (b == 61) return strchr("+-*/%&|^<>=!", a) != 0;          /* += ... != */
+    if (a == b) return strchr("+-&|<>#.", a) != 0;             /* ++ && << ## .. */
+    if (a == 45 && b == 62) return 1;                           /* -> */
+    if (a == 60 && (b == 58 || b == 37)) return 1;              /* <: <% */
+    if ((a == 58 || a == 37) && b == 62) return 1;              /* :> %> */
+    if (a == 37 && b == 58) return 1;                           /* %: */
+    if (a == 47 && b == 42) return 1;                           /* a comment */
+    return 0;
 }
 
 /* Room in lex_src for delta more bytes past lex_len (and its 0).  Text
@@ -1291,7 +1312,8 @@ static void pp_splice(int at, int dellen, char *ins, int inslen) {
 
 /* A space where lex_src[at-1] and lex_src[at] would glue. */
 static void pp_unglue_at(int at) {
-    if (pp_glues(lex_src[at - 1], lex_src[at])) pp_splice(at, 0, " ", 1);
+    if (pp_glues(lex_src[at - 1], lex_src[at]) || pp_number_runs_on(at))
+        pp_splice(at, 0, " ", 1);
 }
 
 static int pp_spell_int(int v) {
@@ -1699,7 +1721,7 @@ static int pp_expand_func(int di) {
         arg_start[0] = pos;
         while (1) {
             c = lex_src[pos];
-            if (c == 0) break;
+            if (c == 0) pp_error("unterminated function-like macro invocation");
             /* String and character literals, and comments, are opaque to
              * the paren count (C99 6.10.3p11 collects arguments from
              * preprocessing tokens).  Counting the '(' in SQLite's
@@ -1769,6 +1791,9 @@ static int pp_expand_func(int di) {
 
     call_nl = pp_call_newlines(name_end, pos);
     if (nargs > pp_dnpar[di] && !pp_dvar[di]) pp_error("too many arguments to function-like macro");
+    /* 6.10.3p4: F(1) for F(a, b) was taken, b empty */
+    if (nargs < pp_dnpar[di] && !(nargs == 0 && pp_dnpar[di] == 1))   /* F() is one empty argument */
+        pp_error("too few arguments to function-like macro");
 
     /* The parameter slots: one per argument, and for a variadic macro
      * one more, the variable arguments from the first to the last. */
@@ -2300,6 +2325,11 @@ static void pp_define(void) {
                 lex_src[k] == 108 || lex_src[k] == 76) wide = 1;
             k = k + 1;
         }
+        /* a number has a digit: `#define M -` was 0, and M x a
+         * syntax error */
+        k = save_pos + 1;
+        while (lex_src[k] == 32 || lex_src[k] == 9) k = k + 1;
+        if (lex_src[save_pos] == 45 && !(lex_src[k] >= 48 && lex_src[k] <= 57)) wide = 1;
         pp_skip_ws();
         tail = lex_src[lex_pos];
         if (wide || (tail != 10 && tail != 13 && tail != 0 &&
@@ -2837,10 +2867,9 @@ static int pp_ev_has_include(void) {
 
 /* Forward declarations for recursive descent */
 static long long pp_ev_cond(void);
+static int pp_ev_at_eol(void);
 
-static int pp_ev_depth;
-static int pp_ev_dis[32];       /* macros being expanded in this #if */
-static int pp_ev_ndis;
+static int pp_ev_dead;      /* > 0: in an operand && || ?: do not evaluate */
 
 /* Evaluate a text-bodied object-like macro as its own expression.
  * Overlaying the body onto lex_src at (lex_pos - strlen(body)) clobbered
@@ -2879,119 +2908,9 @@ static long long pp_ev_from_text(char *body) {
     saved_pos = lex_pos;
     lex_pos = place;
     val = pp_ev_cond();
+    if (!pp_ev_at_eol()) pp_error("invalid token in #if expression");
     lex_pos = saved_pos;
     pp_ev_park = saved_park;
-    return val;
-}
-
-/* A function-like macro in #if: its call replaced and the result
- * evaluated (6.10.1p4).  The name alone, with no '(', is an identifier,
- * 0.  SQLite's `#if GCC_VERSION>=4007000 || __has_extension(c_atomic)`
- * with its own `#define __has_extension(x) 0` gave 0 by luck: the call
- * was dropped with the rest of the line. */
-static long long pp_ev_call(int di) {
-    int sbuf[5 * (PP_MAX_ARGS + 1)];    /* rfrom, rto, pre_off, pre_len, need */
-    int *sblk;
-    int scap;
-    int *rfrom;
-    int *rto;
-    int *pre_off;
-    int *pre_len;
-    int *need;
-    int nargs;
-    int depth;
-    int nslot;
-    int c;
-    int i;
-    int k;
-    char *text;
-    long long val;
-    sblk = sbuf;
-    scap = PP_MAX_ARGS + 1;
-    rfrom = sblk;
-    rto = sblk + scap;
-    pre_off = sblk + 2 * scap;
-    pre_len = sblk + 3 * scap;
-    need = sblk + 4 * scap;
-    pp_skip_ws();
-    if (lex_src[lex_pos] != 40) return 0;
-    lex_pos = lex_pos + 1;
-    pp_skip_ws();
-    nargs = 0;
-    depth = 0;
-    if (lex_src[lex_pos] == 41) {
-        lex_pos = lex_pos + 1;
-    } else {
-        rfrom[0] = lex_pos;
-        while (1) {
-            c = lex_src[lex_pos];
-            if (c == 10 || c == 0) pp_error("unterminated macro call in #if");
-            if (c == 34 || c == 39) { lex_pos = pp_skip_literal(lex_pos, lex_len); continue; }
-            if (c == 40) depth = depth + 1;
-            if ((c == 41 && depth == 0) || (c == 44 && depth == 0)) {
-                if (nargs + 2 > scap) {
-                    sblk = tab_iblk_grow(sblk, 5, scap, nargs + 1, sblk != sbuf);
-                    scap = scap * 2;
-                    rfrom = sblk;
-                    rto = sblk + scap;
-                    pre_off = sblk + 2 * scap;
-                    pre_len = sblk + 3 * scap;
-                    need = sblk + 4 * scap;
-                }
-                rto[nargs] = lex_pos;
-                nargs = nargs + 1;
-                lex_pos = lex_pos + 1;
-                if (c == 41) break;
-                pp_skip_ws();
-                rfrom[nargs] = lex_pos;
-                continue;
-            }
-            if (c == 41) depth = depth - 1;
-            lex_pos = lex_pos + 1;
-        }
-    }
-    nslot = pp_dnpar[di];
-    while (nslot + 2 > scap) {
-        sblk = tab_iblk_grow(sblk, 5, scap, nargs + 1, sblk != sbuf);
-        scap = scap * 2;
-        rfrom = sblk;
-        rto = sblk + scap;
-        pre_off = sblk + 2 * scap;
-        pre_len = sblk + 3 * scap;
-        need = sblk + 4 * scap;
-    }
-    if (nargs > nslot && !pp_dvar[di]) pp_error("too many arguments to function-like macro");
-    if (nargs < nslot && !(nslot == 1 && nargs == 0)) pp_error("too few arguments to function-like macro");
-    i = nargs;
-    while (i < nslot) { rfrom[i] = 0; rto[i] = 0; i = i + 1; }
-    if (pp_dvar[di]) {
-        if (nargs > nslot) rto[nslot] = rto[nargs - 1];
-        else { rfrom[nslot] = 0; rto[nslot] = 0; }
-        nslot = nslot + 1;
-    }
-    i = 0;
-    while (i < nslot) {
-        pre_off[i] = -1;
-        pre_len[i] = 0;
-        need[i] = 0;
-        i = i + 1;
-    }
-    k = pp_subst(di, rfrom, rto, pre_off, pre_len, need);
-    pp_exp_end(k);
-    if (k == 0) pp_error("macro in #if expands to nothing");
-    text = strdup(pp_exp);
-    k = 0;
-    while (k < pp_ev_ndis) {
-        if (pp_ev_dis[k] == di) pp_error("recursive macro in #if expression");
-        k = k + 1;
-    }
-    if (pp_ev_ndis >= 32) pp_error("macros nested too deeply in #if expression");
-    pp_ev_dis[pp_ev_ndis] = di;
-    pp_ev_ndis = pp_ev_ndis + 1;
-    val = pp_ev_from_text(text);
-    pp_ev_ndis = pp_ev_ndis - 1;
-    free(text);
-    if (sblk != sbuf) free(sblk);
     return val;
 }
 
@@ -3015,73 +2934,50 @@ static long long pp_ev_primary(void) {
     if ((c >= 48 && c <= 57) || c == 45) {
         return pp_read_int();
     }
-    /* Character constant: 'x' */
-    if (c == 39) {  /* single quote */
+    /* A character constant, read by the lexer's own lex_parse_chr: 'x',
+     * 'ab', '\u0040', and L'x' u'x' U'x', unsigned as their types are
+     * (6.10.1p4).  It took one character or escape and no prefix:
+     * L'x' was "invalid token", 'ab' and '\u0040' invalid. */
+    if (c == 39 || ((c == 76 || c == 117 || c == 85) && lex_src[lex_pos + 1] == 39)) {
         int ep;
-        lex_pos = lex_pos + 1;
-        if (lex_src[lex_pos] == 92) {
-            /* '\n', '\x41', '\101': the escape was read as a backslash,
-             * and the rest skipped with the line */
-            ep = lex_pos + 1;
-            val = lex_parse_esc(lex_src, &ep);
-            lex_pos = ep;
-        } else {
-            val = lex_src[lex_pos];
-            lex_pos = lex_pos + 1;
+        int sv_tok;
+        int sv_val;
+        ep = lex_pos + (c == 39 ? 1 : 2);
+        /* the text may be parked above lex_len (pp_ev_from_text): it
+         * ends at a newline or a 0 */
+        while (lex_src[ep] != 0 && lex_src[ep] != 39 && lex_src[ep] != 10) {
+            if (lex_src[ep] == 92 && lex_src[ep + 1] != 0 && lex_src[ep + 1] != 10) ep = ep + 1;
+            ep = ep + 1;
         }
-        if (val > 127) val = val - 256;   /* char is signed, as in the lexer */
-        if (lex_src[lex_pos] != 39) pp_error("invalid character constant in #if");
-        lex_pos = lex_pos + 1;
+        if (lex_src[ep] != 39) pp_error("invalid character constant in #if");
+        ep = ep + 1;
+        sv_tok = lex_tok;
+        sv_val = lex_val;
+        lex_parse_chr(lex_src + lex_pos, lex_src + ep);
+        if (lex_err) pp_error(lex_err);
+        if (lex_warn) {     /* here, on the directive's line */
+            pp_where();
+            fdputs("warning: ", 2);
+            fdputs(lex_warn, 2);
+            fdputc(10, 2);
+            lex_warn = 0;
+        }
+        val = lex_val;
+        if (lex_chr_prefix != 0) {
+            val = (long long)(unsigned)lex_val;
+            pp_ev_u = 1;
+        }
+        lex_tok = sv_tok;
+        lex_val = sv_val;
+        lex_pos = ep;
         return val;
     }
     /* Identifier: 'defined' or macro name */
     if (pp_is_idstart(c)) {
         pp_read_name(name);
-        if (strcmp(name, "__has_include") == 0) return pp_ev_has_include();
-        if (strcmp(name, "defined") == 0) {
-            int has_paren;
-            pp_skip_ws();
-            has_paren = 0;
-            if (lex_src[lex_pos] == 40) {  /* '(' */
-                has_paren = 1;
-                lex_pos = lex_pos + 1;
-                pp_skip_ws();
-            }
-            pp_read_name(name);
-            if (name[0] == 0) pp_error("defined requires an identifier");
-            if (has_paren) {
-                pp_skip_ws();
-                if (lex_src[lex_pos] != 41) pp_error("missing ')' after defined");
-                lex_pos = lex_pos + 1;
-            }
-            return pp_is_defined(name);
-        }
-        /* Regular macro — expand to value, or 0 if undefined */
-        val = pp_find(name);
-        if (val >= 0 && pp_dnpar[val] >= 0) return pp_ev_call((int)val);
-        if (val >= 0) {
-            if (pp_dbody[val] != 0 && pp_dnpar[val] < 0 && pp_ev_depth < 32) {
-                /* Text body: park it in the unused lex_src tail and parse
-                 * as a full expression (GitHub issue 45). */
-                int k;
-                int di;
-                di = val;
-                k = 0;
-                while (k < pp_ev_ndis) {
-                    if (pp_ev_dis[k] == di) return pp_dval[di];
-                    k = k + 1;
-                }
-                if (pp_ev_ndis >= 32) return pp_dval[di];
-                pp_ev_dis[pp_ev_ndis] = di;
-                pp_ev_ndis = pp_ev_ndis + 1;
-                pp_ev_depth = pp_ev_depth + 1;
-                val = pp_ev_from_text(pp_dbody[di]);
-                pp_ev_depth = pp_ev_depth - 1;
-                pp_ev_ndis = pp_ev_ndis - 1;
-                return val;
-            }
-            return pp_dval[val];
-        }
+        /* what macro replacement left is 0 (6.10.1p4): pp_ev_expr
+         * expanded the line first */
+        pp_ev_u = 0;
         return 0;
     }
     pp_error("invalid token in #if expression");
@@ -3108,7 +3004,13 @@ static long long pp_ev_apply(int op, long long a, long long b, int lu, int ru) {
     if (op == 94) return a ^ b;
     if (op == 124) return a | b;
     if (op == 47 || op == 37) {
-        if (b == 0) return 0;
+        if (b == 0) {
+            /* in an operand that is evaluated, an error, as for clang;
+             * it was 0 */
+            if (pp_ev_dead == 0)
+                pp_error(op == 47 ? "division by zero in #if expression" : "remainder by zero in #if expression");
+            return 0;
+        }
         if (u && op == 47) return (long long)(ua / ub);
         if (u) return (long long)(ua % ub);
         if (op == 47) return a / b;
@@ -3312,13 +3214,17 @@ static long long pp_ev_bitor(void) {
 
 static long long pp_ev_and(void) {
     long long val;
+    long long r;
     int c;
     val = pp_ev_bitor();
     pp_skip_ws();
     c = lex_src[lex_pos];
     while (c == 38 && lex_src[lex_pos + 1] == 38) {  /* '&&' */
         lex_pos = lex_pos + 2;
-        val = pp_ev_bitor() && val;
+        if (!val) pp_ev_dead = pp_ev_dead + 1;
+        r = pp_ev_bitor();
+        if (!val) pp_ev_dead = pp_ev_dead - 1;
+        val = val && r;
         pp_ev_u = 0;
         pp_skip_ws();
         c = lex_src[lex_pos];
@@ -3328,13 +3234,17 @@ static long long pp_ev_and(void) {
 
 static long long pp_ev_or(void) {
     long long val;
+    long long r;
     int c;
     val = pp_ev_and();
     pp_skip_ws();
     c = lex_src[lex_pos];
     while (c == 124 && lex_src[lex_pos + 1] == 124) {  /* '||' */
         lex_pos = lex_pos + 2;
-        val = pp_ev_and() || val;
+        if (val) pp_ev_dead = pp_ev_dead + 1;
+        r = pp_ev_and();
+        if (val) pp_ev_dead = pp_ev_dead - 1;
+        val = val || r;
         pp_ev_u = 0;
         pp_skip_ws();
         c = lex_src[lex_pos];
@@ -3344,7 +3254,7 @@ static long long pp_ev_or(void) {
 
 /* c ? a : b.  There was no rule for it: `(1 ? 2 : 3) == 2` came out
  * right only because the stray tokens after the 1 were skipped.  Both
- * arms are evaluated (a division by zero is 0 here), and the result
+ * arms are read, the one not chosen as not evaluated, and the result
  * has their common type. */
 static long long pp_ev_cond(void) {
     long long val;
@@ -3355,11 +3265,16 @@ static long long pp_ev_cond(void) {
     pp_skip_ws();
     if (lex_src[lex_pos] != 63) return val;   /* '?' */
     lex_pos = lex_pos + 1;
+    if (!val) pp_ev_dead = pp_ev_dead + 1;
     a = pp_ev_cond();
+    if (!val) pp_ev_dead = pp_ev_dead - 1;
     au = pp_ev_u;
     pp_skip_ws();
-    if (lex_src[lex_pos] == 58) lex_pos = lex_pos + 1;   /* ':' */
+    if (lex_src[lex_pos] != 58) pp_error("expected ':' in #if expression");
+    lex_pos = lex_pos + 1;
+    if (val) pp_ev_dead = pp_ev_dead + 1;
     b = pp_ev_cond();
+    if (val) pp_ev_dead = pp_ev_dead - 1;
     pp_ev_u = au || pp_ev_u;
     if (val) return a;
     return b;
@@ -3372,13 +3287,139 @@ static int pp_ev_at_eol(void) {
 
 /* The whole line is one constant expression (6.10.1p1): `#if` alone,
  * `#if 1 +`, `#if 1 = 1` and `#if 1.5 > 1` were taken -- the tokens the
- * evaluator could not read were skipped with the line. */
+ * evaluator could not read were skipped with the line.
+ *
+ * As 6.10.1p4 has it: defined and __has_include are replaced first,
+ * then the line's macros, as text (pp_preexpand), and what is left is
+ * evaluated, every identifier in it 0.  Each macro had been evaluated
+ * as an operand of its own, as if in parentheses: with SUM defined as
+ * 1 + 2, SUM * 2 was 6, not 5, and 1 PLUS 1 and G(3) for a G that is F
+ * were refused.  Comments go first, each a space, the newlines of one
+ * put after the line. */
+/* #ifdef and #ifndef name a macro (6.10.1p5); with no name, or a
+ * number, the group was taken or not in silence. */
+static void pp_need_name(char *name) {
+    if (name[0] >= 48 && name[0] <= 57) pp_error("macro name must be an identifier");
+    if (name[0] != 0) return;
+    if (pp_ev_at_eol()) pp_error("macro name missing");
+    pp_error("macro name must be an identifier");
+}
+
 static int pp_ev_expr(void) {
     long long val;
-    pp_ev_ndis = 0;
+    int s;
+    int k;
+    int e;
+    int c;
+    int v;
+    int nl;
+    int off;
+    int n;
+    int i;
+    char *body;
+    char name[256];
+    pp_ev_dead = 0;
     if (pp_ev_at_eol()) pp_error("#if with no expression");
-    val = pp_ev_cond();
-    if (!pp_ev_at_eol()) pp_error("invalid token in #if expression");
+    s = lex_pos;
+    k = s;
+    nl = 0;
+    while (lex_src[k] != 10 && lex_src[k] != 0) {
+        c = lex_src[k];
+        if (c == 47 && lex_src[k + 1] == 42) {
+            e = k + 2;
+            while (lex_src[e] != 0 && !(lex_src[e] == 42 && lex_src[e + 1] == 47)) {
+                if (lex_src[e] == 10) nl = nl + 1;
+                e = e + 1;
+            }
+            if (lex_src[e] != 0) e = e + 2;
+            pp_splice(k, e - k, " ", 1);
+            k = k + 1;
+            continue;
+        }
+        if (c == 47 && lex_src[k + 1] == 47) {
+            e = k;
+            while (lex_src[e] != 10 && lex_src[e] != 0) e = e + 1;
+            pp_splice(k, e - k, "", 0);
+            continue;
+        }
+        if (c == 39 || c == 34) {
+            k = k + 1;
+            while (lex_src[k] != c && lex_src[k] != 10 && lex_src[k] != 0) {
+                if (lex_src[k] == 92 && lex_src[k + 1] != 10) k = k + 1;
+                k = k + 1;
+            }
+            if (lex_src[k] == c) k = k + 1;
+            continue;
+        }
+        if (c >= 48 && c <= 57) {   /* a number: its letters are not names */
+            while (pp_is_idch(lex_src[k]) || lex_src[k] == 46 ||
+                   ((lex_src[k] == 43 || lex_src[k] == 45) &&
+                    (lex_src[k - 1] == 101 || lex_src[k - 1] == 69 ||
+                     lex_src[k - 1] == 112 || lex_src[k - 1] == 80))) k = k + 1;
+            continue;
+        }
+        if (pp_is_idstart(c)) {
+            lex_pos = k;
+            pp_read_name(name);
+            if (strcmp(name, "defined") == 0) {
+                pp_skip_ws();
+                v = 0;
+                if (lex_src[lex_pos] == 40) {  /* '(' */
+                    v = 1;
+                    lex_pos = lex_pos + 1;
+                    pp_skip_ws();
+                }
+                pp_read_name(name);
+                if (name[0] == 0) pp_error("defined requires an identifier");
+                if (v) {
+                    pp_skip_ws();
+                    if (lex_src[lex_pos] != 41) pp_error("missing ')' after defined");
+                    lex_pos = lex_pos + 1;
+                }
+                pp_splice(k, lex_pos - k, pp_is_defined(name) ? "1" : "0", 1);
+                k = k + 1;
+                continue;
+            }
+            if (strcmp(name, "__has_include") == 0) {
+                v = pp_ev_has_include();
+                pp_splice(k, lex_pos - k, v ? "1" : "0", 1);
+                k = k + 1;
+                continue;
+            }
+            k = lex_pos;
+            continue;
+        }
+        k = k + 1;
+    }
+    e = k;
+    i = 0;
+    while (i < nl) {
+        if (lex_src[e] == 10) pp_splice(e + 1, 0, "\n", 1);
+        else pp_splice(e, 0, "\n", 1);
+        i = i + 1;
+    }
+    lex_pos = e;
+    off = pp_preexpand(s, e);
+    n = pp_pre_n;
+    body = malloc(n + 1);
+    i = 0;
+    k = 0;
+    v = 0;
+    while (i < n) {
+        c = pp_pre[off + i];
+        if (c != 1) {       /* the paint of a name not to be replaced */
+            body[k] = c;
+            k = k + 1;
+            if (c != 32 && c != 9) v = 1;
+        }
+        i = i + 1;
+    }
+    body[k] = 0;
+    pp_pre_top = off;
+    if (!v) pp_error("#if with no expression");
+    lex_pos = e;
+    val = pp_ev_from_text(body);
+    free(body);
     pp_skip_line();
     pp_sync();
     return val != 0;
@@ -3659,6 +3700,7 @@ static void pp_directive(void) {
     if (strcmp(name, "ifdef") == 0) {
         pp_skip_ws();
         pp_read_name(name);
+        pp_need_name(name);
         pp_if_room();
         pp_stk[pp_dep] = pp_skip;
         pp_elsed[pp_dep] = 0;
@@ -3676,6 +3718,7 @@ static void pp_directive(void) {
     if (strcmp(name, "ifndef") == 0) {
         pp_skip_ws();
         pp_read_name(name);
+        pp_need_name(name);
         pp_if_room();
         pp_stk[pp_dep] = pp_skip;
         pp_elsed[pp_dep] = 0;
