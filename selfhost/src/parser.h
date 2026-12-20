@@ -1679,7 +1679,24 @@ static int find_typedef(char *name) {
     return i >= 0 ? ps_tdtype[i] : -1;
 }
 
+/* One identifier at file scope is a function, an object or a typedef,
+ * not two of them (6.7p3, p4): int v; int v(void); and typedef int T;
+ * int T; were taken.  kind: 0 a function, 1 an object, 2 a typedef. */
+static int find_global(char *name);
+static void p_error_named(char *pre, char *name, char *post);
+static void ps_kind_clash(char *name, int kind) {
+    int i;
+    int td;
+    if (ps_block_depth != 0) return;
+    i = tab_nix_find(&ps_tix, ps_tdname, ps_ntypedefs, name);
+    td = i >= 0 && ps_tddepth[i] == 0;
+    if ((kind != 2 && td) || (kind != 1 && find_global(name) >= 0) ||
+        (kind != 0 && ps_func_index(name) >= 0))
+        p_error_named("redefinition of ", name, " as different kind of symbol");
+}
+
 static void add_typedef(char *name, int ty) {
+    ps_kind_clash(name, 2);
     ps_typedefs_room(ps_ntypedefs + 1);
     ps_tdname[ps_ntypedefs] = strdup(name);
     ps_tddepth[ps_ntypedefs] = ps_block_depth;
@@ -2014,9 +2031,23 @@ static int ps_fp_ret_of_callee(Node *lhs) {
      * declared return type (it was int, and a float result came back as
      * the float's bits; <tgmath.h> is all such calls) */
     if (lhs->kind == ND_FUNC_REF && lhs->name) return find_func_type(lhs->name);
+    /* (0, f)(x) and (t ? f : g)(x): the function's, the arms having one
+     * type (6.5.15p6).  sema retyped them later (sema_call_by_cty), but
+     * a member of one, (t ? f : g)(x).y, was "'.' on non-struct type" */
+    if (lhs->kind == ND_COMMA) return ps_fp_ret_of_callee(lhs->rhs);
+    if (lhs->kind == ND_TERNARY) {
+        fpb = ps_fp_ret_of_callee(lhs->lhs);
+        if (fpb == TY_INT) fpb = ps_fp_ret_of_callee(lhs->rhs);
+        return fpb;
+    }
     fpb = -1;
     if (lhs->kind == ND_MEMBER && lhs->offset >= 0) fpb = lhs->offset;
     else if (lhs->is_fnptr) fpb = lhs->val;
+    /* no recorded signature -- a cast, ((struct pt (*)(int))p)(8): the
+     * C type's, which sema would give it later (sema_call_by_cty), but
+     * then "(...)(8).z" was a member of an int */
+    if (fpb < 0 && lhs->cty > 0 && ct_is_ptr(ct_decay(lhs->cty)) && ct_is_func(ct_baseof(ct_decay(lhs->cty))))
+        return ct_mty(ct_unqual(ct_baseof(ct_baseof(ct_decay(lhs->cty)))));
     return ps_fp_get_ret(fpb);
 }
 
@@ -2108,6 +2139,7 @@ static void add_func_type(char *name, int ty, int *ptys, int *pctys, int np, int
     if (ps_block_depth == 0 && strcmp(name, "main") == 0) ps_main_check(ty, ret_cty, ptys, np, st);
     if (ps_block_depth == 0) ps_last_fdecl = name;
     if (ps_block_depth == 0) ps_enum_clash_check(name);
+    ps_kind_clash(name, 0);
     ps_top_inline = 0;
     ps_top_static = 0;
     if (ret_cty > 0 && (ct_is_array(ret_cty) || ct_is_func(ret_cty)))
@@ -4200,6 +4232,7 @@ static int ps_global_cty(int ty, int size_bytes) {
 
 static int add_global(char *name, int ty, int size_bytes) {
     int idx;
+    ps_kind_clash(name, 1);
     ps_globals_room(ps_nglobals + 1);
     idx = ps_nglobals;
     ps_gname[idx] = strdup(name);
@@ -12835,7 +12868,9 @@ static Node *parse_program(void) {
         usize_ty = TY_INT | TY_UNSIGNED;
         isize_ty = TY_INT;
     }
+#ifdef S12CC_X64_HOST
     add_typedef("va_list", TY_PTR + TY_CHAR);
+#endif
     add_typedef("__builtin_va_list", TY_PTR + TY_CHAR);
     /* C99 _Bool / C++ bool: 1 byte unsigned per the standard.  Matches
      * gcc/clang and lets cc-x64-compiled structs layout-match anything
@@ -12843,6 +12878,11 @@ static Node *parse_program(void) {
      * which silently corrupted any struct containing a bool field. */
     add_typedef("_Bool", TY_CHAR | TY_UNSIGNED);
     ps_tdcty[ps_ntypedefs - 1] = ct_basic[CT_BOOL];
+#ifdef S12CC_X64_HOST
+    /* The cross compilers' host headers (cross-include) leave these to
+     * the compiler.  For SLOW-32 the headers declare them, and a
+     * program that includes none may use the names for itself (7.1.3);
+     * bool b; with no header was taken, where C wants a diagnostic. */
     add_typedef("bool", TY_CHAR | TY_UNSIGNED);
     ps_tdcty[ps_ntypedefs - 1] = ct_basic[CT_BOOL];
     add_typedef("size_t", usize_ty);
@@ -12859,6 +12899,7 @@ static Node *parse_program(void) {
     add_typedef("uint32_t", TY_INT | TY_UNSIGNED);
     add_typedef("int64_t",  TY_LLONG);
     add_typedef("uint64_t", TY_LLONG | TY_UNSIGNED);
+#endif
     add_typedef("__int128", TY_I128);
     add_typedef("__int128_t", TY_I128);
     add_typedef("__uint128_t", TY_I128 | TY_UNSIGNED);

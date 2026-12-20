@@ -107,6 +107,10 @@ static inline int __s32_out_byte(FILE *s, int c)
 extern FILE *stdin;
 extern FILE *stdout;
 extern FILE *stderr;
+/* macros as well (7.21.1p3): #ifdef stdout holds */
+#define stdin stdin
+#define stdout stdout
+#define stderr stderr
 
 FILE *fopen(const char *pathname, const char *mode);
 FILE *fdopen(int fd, const char *mode);

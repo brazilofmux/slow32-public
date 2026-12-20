@@ -4841,3 +4841,56 @@ And these, on programs that were not valid or that it refused:
 
 stage08's run-tests.sh has test_functions (both compilers return 0 on
 it) and five more cases in e2e-messages.
+
+### 136. [RESOLVED 2026-12-19] The library's framework: structure returns through pointers, <tgmath.h> and complex, names before the program
+
+Found writing the C manual's chapter 10, on the library as a whole.
+Two could give a correct program a wrong answer, or none at all:
+
+- A call to a structure-returning function through anything but its
+  name -- fp(5), (*fp)(5), tab[i](5), s->f(5), (f)(5), (0, f)(5),
+  _Generic(...)(x) -- passed no return address: the callee stored the
+  structure through its first argument, and the program faulted.  The
+  indirect-call lowering now makes the caller's temporary and passes it,
+  as the direct call does.  <tgmath.h> is all such calls, and complex
+  functions return structures here, so the complex <tgmath.h> below
+  faulted on every call until this was fixed.
+- <tgmath.h>, in both libraries, was written before complex arithmetic
+  and took real arguments only: sqrt(3+4i) was sqrt(3), 1.73205 + 0i.
+  It includes <complex.h> now (7.25p1), the functions with complex
+  counterparts call them for a complex argument (7.25p4; fabs calls
+  cabs), and carg, cimag, conj, cproj and creal are generic (7.25p5).
+
+And these:
+
+- A complex operand with a long double, and ?: with a complex arm and a
+  real one, had the wrong type: double _Complex for dz + ld, double
+  for k ? dz : d.  The values were right; sizeof and _Generic were not
+  (sizeof(k ? dz : d) was 8).  sema typed only arithmetic operands by
+  the usual conversions (sema_arith_or_cplx).
+- A member of a call through ?:, a comma or a cast, (t ? f : g)(x).y,
+  was "'.' on non-struct type": the parser typed the call int, sema
+  only later by the function (ps_fp_ret_of_callee).
+- One identifier at file scope declared as two of function, object and
+  typedef -- int v; int v(void); typedef int T; int T; -- was taken
+  (6.7p3-p4).  "redefinition of 'v' as different kind of symbol", as
+  clang has it (ps_kind_clash).
+- stage08 cc declared bool, size_t, ptrdiff_t, intptr_t, uintptr_t,
+  va_list and the exact-width integer types before reading a program,
+  so bool b; with no header was taken, where C wants a diagnostic.  The
+  kit's headers declare them all; only the cross compilers, whose host
+  headers do not, keep them (S12CC_X64_HOST).
+- stdin, stdout and stderr were not macros (7.21.1p3), in either
+  library; NULL was 0 in the kit's headers and ((void *)0) in clang's.
+  Both now as clang has them, except for stage07, which builds the kit's
+  tools against these headers: it expands a self-referential macro
+  forever (the first build hung there), and does not define __STDC__,
+  which guards them.
+
+Left as they are, for a ruling: both libraries' headers declare some
+names C leaves to the program (getline, fileno, ssize_t, setenv,
+sigaction, M_PI, PATH_MAX and others), so a program using one of them
+for its own purposes while including the header is refused.
+
+stage08's run-tests.sh has test_library (both compilers return 0 on it)
+and two more cases in e2e-messages.

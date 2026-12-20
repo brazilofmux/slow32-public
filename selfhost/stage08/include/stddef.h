@@ -32,7 +32,11 @@ typedef unsigned int wchar_t;
 /* the type of greatest fundamental alignment (6.2.8p2) */
 typedef struct { long long __ll; double __d; } max_align_t;
 
-#define NULL 0
+#ifdef __STDC__
+#define NULL ((void *)0)    /* as clang's headers have it (7.19p3) */
+#else
+#define NULL 0              /* stage07, which builds the kit's tools */
+#endif
 
 /* The compiler's own: a program's #define offsetof is honoured too (the
  * lexer's offsetof keyword is a fallback for code without this header),

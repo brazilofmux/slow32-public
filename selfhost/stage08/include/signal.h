@@ -16,7 +16,11 @@
 #define _SIGNAL_H
 
 #ifndef NULL
-#define NULL 0
+#ifdef __STDC__
+#define NULL ((void *)0)    /* as clang's headers have it (7.19p3) */
+#else
+#define NULL 0              /* stage07, which builds the kit's tools */
+#endif
 #endif
 
 typedef int sig_atomic_t;

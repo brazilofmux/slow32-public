@@ -4585,6 +4585,32 @@ static int hl_expr_main(Node *n) {
             i = i + 1;
         }
         free(av);
+        if (ty_is_struct(n->ty)) {
+            /* A structure return, as the direct path has it: the address
+             * of a caller temporary goes in as the hidden first argument,
+             * and the value is that temporary.  It went in as nothing,
+             * so the callee stored through its first argument: (f)(5),
+             * fp(5) and tgmath's csqrt(z) faulted. */
+            int tmp_alloca2;
+            int tmp_sz2;
+            tmp_sz2 = ((ty_size(n->ty) + 3) / 4) * 4;
+            hl_temp_stack = hl_temp_stack + tmp_sz2;
+            tmp_alloca2 = hl_emit_temp_alloca(HL_ADDR_TY, 0 - hl_temp_stack);
+            hir_carg_room(1);
+            i = h_ncarg;
+            while (i > carg_base) {
+                h_carg[i] = h_carg[i - 1];
+                h_carg_tag[i] = h_carg_tag[i - 1];
+                i = i - 1;
+            }
+            h_carg[carg_base] = tmp_alloca2;
+            h_carg_tag[carg_base] = 0;
+            h_ncarg = h_ncarg + 1;
+            phys_count2 = phys_count2 + 1;
+            i = hi_emit(HI_CALLP, HL_ADDR_TY, callee, -1, phys_count2, NULL);
+            h_cbase[i] = carg_base;
+            return tmp_alloca2;
+        }
         i = hi_emit(HI_CALLP, n->ty, callee, -1, phys_count2, NULL);
         h_cbase[i] = carg_base;
 #ifdef S12CC_X64_HOST

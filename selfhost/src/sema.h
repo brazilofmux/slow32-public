@@ -858,6 +858,8 @@ static void sema_expr_mty(Node *n) {
  * prototype or without one) and the result's type.  Without it,
  * (f)(9) passed f(double) an int, and a float came back as int bits. */
 static int sema_cty_of(Node *c);
+/* an arithmetic type or a complex one: the usual conversions apply */
+static int sema_arith_or_cplx(int t) { return ct_is_arith(t) || ct_is_complex(ct_unqual(t)); }
 static void sema_call_by_cty(Node *n) {
     int ft;
     int np;
@@ -1003,8 +1005,8 @@ static void sema_cty_node(Node *n) {
             n->cty = l;
         } else if (n->op == TK_PLUS && ct_is_ptr(r)) {
             n->cty = r;
-        } else if (ct_is_arith(l) && ct_is_arith(r)) {
-            n->cty = ct_usual(l, r);
+        } else if (sema_arith_or_cplx(l) && sema_arith_or_cplx(r)) {
+            n->cty = ct_usual(l, r);    /* complex too: dz + ld is long double _Complex */
         } else {
             n->cty = ct_from_mty(n->ty, 0);
             return;
@@ -1027,7 +1029,7 @@ static void sema_cty_node(Node *n) {
     } else if (n->kind == ND_TERNARY) {
         l = ct_decay(sema_cty_of(n->lhs));
         r = ct_decay(sema_cty_of(n->rhs));
-        if (ct_is_arith(l) && ct_is_arith(r)) n->cty = ct_usual(l, r);
+        if (sema_arith_or_cplx(l) && sema_arith_or_cplx(r)) n->cty = ct_usual(l, r);
         else if (l == r) n->cty = l;
         /* pointer arms (6.5.15p6): a null pointer constant takes the
          * other's type, void * wins, compatible ones are one type */

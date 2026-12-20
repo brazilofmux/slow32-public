@@ -6,7 +6,11 @@
 #include <stddef.h>
 
 #ifndef NULL
-#define NULL 0
+#ifdef __STDC__
+#define NULL ((void *)0)    /* as clang's headers have it (7.19p3) */
+#else
+#define NULL 0              /* stage07, which builds the kit's tools */
+#endif
 #endif
 
 #define EOF (-1)
@@ -32,6 +36,14 @@ struct __s32_wstate *__s32_wstate(FILE *stream);
 extern FILE *stdin;
 extern FILE *stdout;
 extern FILE *stderr;
+/* macros as well (7.21.1p3): #ifdef stdout holds.  Not for stage07,
+ * which builds the kit's tools against these headers: it expands a
+ * macro naming itself forever, and does not define __STDC__. */
+#ifdef __STDC__
+#define stdin stdin
+#define stdout stdout
+#define stderr stderr
+#endif
 
 #define _IOFBF 0
 #define _IOLBF 1

@@ -1,6 +1,5 @@
 /* tgmath.h -- C11 7.25, for both SLOW-32 C libraries (runtime/include and
- * selfhost/stage08/include hold the same file).  Real types only:
- * complex is absent (__STDC_NO_COMPLEX__).
+ * selfhost/stage08/include hold the same file).
  *
  * A macro calls the float, double or long double function by its
  * arguments' types (7.25p3): an integer argument counts as double, and
@@ -8,35 +7,48 @@
  * argument to a value of that type, and the sum of two such values has
  * the type the usual conversions give; _Generic does not evaluate its
  * controlling expression, so each argument is evaluated once.  long
- * double is double here but a type of its own, so it has its branch. */
+ * double is double here but a type of its own, so it has its branch.
+ *
+ * A complex argument makes it complex: the functions with a complex
+ * counterpart call it (7.25p4; fabs calls cabs), and carg, cimag, conj,
+ * cproj and creal call the complex function for a real argument too
+ * (7.25p5).  sqrt of a double complex was sqrt of its real part. */
 #ifndef _TGMATH_H
 #define _TGMATH_H
 
 #include <math.h>
+#include <complex.h>
 
 #ifndef __cplusplus
-#define __S32_TG_T(x) _Generic((x), float: (float)0, long double: (long double)0, default: (double)0)
+#define __S32_TG_T(x) _Generic((x), float: (float)0, long double: (long double)0, \
+    float _Complex: (float _Complex)0, double _Complex: (double _Complex)0, \
+    long double _Complex: (long double _Complex)0, default: (double)0)
 #define __S32_TG_FN(t, fn) _Generic((t), float: fn##f, long double: fn##l, default: fn)
+#define __S32_TG_CFN(t, fn, cfn) _Generic((t), float: fn##f, long double: fn##l, \
+    float _Complex: cfn##f, double _Complex: cfn, long double _Complex: cfn##l, default: fn)
+#define __S32_TG_ONLY(t, cfn) _Generic((t), float: cfn##f, float _Complex: cfn##f, \
+    long double: cfn##l, long double _Complex: cfn##l, default: cfn)
+#define __S32_TGC1(fn, cfn, x)  __S32_TG_CFN(__S32_TG_T(x), fn, cfn)(x)
 #define __S32_TG1(fn, x)        __S32_TG_FN(__S32_TG_T(x), fn)(x)
 #define __S32_TG2(fn, x, y)     __S32_TG_FN(__S32_TG_T(x) + __S32_TG_T(y), fn)(x, y)
 #define __S32_TG3(fn, x, y, z)  __S32_TG_FN(__S32_TG_T(x) + __S32_TG_T(y) + __S32_TG_T(z), fn)(x, y, z)
 
-#define acos(x) __S32_TG1(acos, x)
-#define asin(x) __S32_TG1(asin, x)
-#define atan(x) __S32_TG1(atan, x)
-#define acosh(x) __S32_TG1(acosh, x)
-#define asinh(x) __S32_TG1(asinh, x)
-#define atanh(x) __S32_TG1(atanh, x)
-#define cos(x) __S32_TG1(cos, x)
-#define sin(x) __S32_TG1(sin, x)
-#define tan(x) __S32_TG1(tan, x)
-#define cosh(x) __S32_TG1(cosh, x)
-#define sinh(x) __S32_TG1(sinh, x)
-#define tanh(x) __S32_TG1(tanh, x)
-#define exp(x) __S32_TG1(exp, x)
-#define log(x) __S32_TG1(log, x)
-#define sqrt(x) __S32_TG1(sqrt, x)
-#define fabs(x) __S32_TG1(fabs, x)
+#define acos(x) __S32_TGC1(acos, cacos, x)
+#define asin(x) __S32_TGC1(asin, casin, x)
+#define atan(x) __S32_TGC1(atan, catan, x)
+#define acosh(x) __S32_TGC1(acosh, cacosh, x)
+#define asinh(x) __S32_TGC1(asinh, casinh, x)
+#define atanh(x) __S32_TGC1(atanh, catanh, x)
+#define cos(x) __S32_TGC1(cos, ccos, x)
+#define sin(x) __S32_TGC1(sin, csin, x)
+#define tan(x) __S32_TGC1(tan, ctan, x)
+#define cosh(x) __S32_TGC1(cosh, ccosh, x)
+#define sinh(x) __S32_TGC1(sinh, csinh, x)
+#define tanh(x) __S32_TGC1(tanh, ctanh, x)
+#define exp(x) __S32_TGC1(exp, cexp, x)
+#define log(x) __S32_TGC1(log, clog, x)
+#define sqrt(x) __S32_TGC1(sqrt, csqrt, x)
+#define fabs(x) __S32_TGC1(fabs, cabs, x)
 #define cbrt(x) __S32_TG1(cbrt, x)
 #define ceil(x) __S32_TG1(ceil, x)
 #define erf(x) __S32_TG1(erf, x)
@@ -59,7 +71,7 @@
 #define llround(x) __S32_TG1(llround, x)
 #define lrint(x) __S32_TG1(lrint, x)
 #define lround(x) __S32_TG1(lround, x)
-#define pow(x, y) __S32_TG2(pow, x, y)
+#define pow(x, y) __S32_TG_CFN(__S32_TG_T(x) + __S32_TG_T(y), pow, cpow)(x, y)
 #define atan2(x, y) __S32_TG2(atan2, x, y)
 #define copysign(x, y) __S32_TG2(copysign, x, y)
 #define fdim(x, y) __S32_TG2(fdim, x, y)
@@ -76,6 +88,14 @@
 #define nexttoward(x, n) __S32_TG_FN(__S32_TG_T(x), nexttoward)(x, n)
 #define fma(x, y, z) __S32_TG3(fma, x, y, z)
 #define remquo(x, y, q) __S32_TG_FN(__S32_TG_T(x) + __S32_TG_T(y), remquo)(x, y, q)
+
+#undef creal
+#undef cimag
+#define carg(x) __S32_TG_ONLY(__S32_TG_T(x), carg)(x)
+#define cimag(x) __S32_TG_ONLY(__S32_TG_T(x), cimag)(x)
+#define conj(x) __S32_TG_ONLY(__S32_TG_T(x), conj)(x)
+#define cproj(x) __S32_TG_ONLY(__S32_TG_T(x), cproj)(x)
+#define creal(x) __S32_TG_ONLY(__S32_TG_T(x), creal)(x)
 #endif
 
 #endif
