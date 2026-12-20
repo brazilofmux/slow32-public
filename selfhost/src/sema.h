@@ -1313,8 +1313,10 @@ static int sema_compat(int a, int b) {
     if (ct_qual(a) != ct_qual(b)) return 0;
     ka = ct_kindof(a);
     kb = ct_kindof(b);
-    if (ka == CT_ENUM && (kb == CT_INT || kb == CT_UINT)) return 1;
-    if (kb == CT_ENUM && (ka == CT_INT || ka == CT_UINT)) return 1;
+    /* an enumeration with a negative constant is int; one without is
+     * unsigned int itself (parse_type), not CT_ENUM */
+    if (ka == CT_ENUM && kb == CT_INT) return 1;
+    if (kb == CT_ENUM && ka == CT_INT) return 1;
     if (ka != kb) return 0;
     if (ka == CT_PTR) return sema_compat(ct_baseof(a), ct_baseof(b));
     if (ka == CT_ARRAY)

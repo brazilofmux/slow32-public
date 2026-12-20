@@ -392,7 +392,7 @@
 6.7.2.2-enum-too-big DIAG
 6.7.2.2-enum-unsigned-too-big DIAG
 6.7.2.3-block-tag-shadow PASS
-6.7.2.3-enum-forward ACCEPTS
+6.7.2.3-enum-forward DIAG
 6.7.2.3-redefinition DIAG
 6.7.2.3-tag-kind-mismatch DIAG
 6.7.2.3-tags PASS

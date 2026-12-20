@@ -219,13 +219,20 @@ static void ps_skip_fnptr_stars(void) {
 }
 
 /* The type a (**name)(...) declarator makes of the type read before it:
- * as many pointers as it had stars (ps_fnptr_nstar), to a function; the
- * parameters are not recorded here.  It was always one pointer, so
- * void (**aExt)(void) made aExt[0] a function, sizeof 1. */
+ * as many pointers as it had stars (ps_fnptr_nstar), to a function.  It
+ * was always one pointer, so void (**aExt)(void) made aExt[0] a
+ * function, sizeof 1.  ps_fnptr_cty_p has the parameters, the list
+ * ps_parse_fp_params stored at base (np of them; -1, no prototype). */
+static int ps_fp_cty(int ret_cty, int base, int np, int var);
+static int ps_fnptr_cty_p(int ret_cty, int base, int np);
+static int ps_fp_var_of(int base);
 static int ps_fnptr_cty(int ret_cty) {
+    return ps_fnptr_cty_p(ret_cty, -1, -1);
+}
+static int ps_fnptr_cty_p(int ret_cty, int base, int np) {
     int t;
     int k;
-    t = ct_func(ret_cty, 0, -1, 0);
+    t = ps_fp_cty(ret_cty, base, np, ps_fp_var_of(base));
     k = ps_fnptr_nstar > 0 ? ps_fnptr_nstar : 1;
     while (k > 0) { t = ct_ptr(t); k = k - 1; }
     return t;
@@ -1022,7 +1029,9 @@ static Node *parse_primary(void);
 static int parse_type(void);
 static int ps_fp_store(int *ptys, int *pctys, int np);
 static int ps_enum_value(void);
-static void ps_enum_body(void);
+static int ps_enum_body(void);
+static int ps_enum_tag_uns(char *name, int set);
+static int ps_enum_stub(char *name);
 static int ps_array_size(void);
 
 /* --- Utilities --- */
@@ -1255,6 +1264,8 @@ static void p_skip_to_rparen(void) {
  * sqlite3_int64) received a literal 0 as one word without this. */
 static int ps_parse_fp_params(int *np_out) {
     int pbuf[128];      /* ptys then pctys, 64 each; tab_iblk_grow past that */
+    int dims[8];        /* an array parameter's dimensions after the first */
+    int nd;
     int *pblk;
     int pcap;
     int *ptys;
@@ -1292,19 +1303,41 @@ static int ps_parse_fp_params(int *np_out) {
         ty = ps_declarator_stars(ty, ps_type_cty);
         pcty = ps_type_cty;
         if (lex_tok == TK_LPAREN) {
-            /* a function-pointer parameter: (*name)(...) -- a pointer */
+            /* a function-pointer parameter: (*name)(...) -- a pointer,
+             * or (**name)(...) a pointer to one (it was one pointer
+             * whatever the stars, which no &fp matched) */
+            int nst;
             next();
+            nst = 0;
+            while (lex_tok == TK_STAR) { next(); nst = nst + 1; }
             p_skip_to_rparen();
             if (lex_tok == TK_LPAREN) { next(); p_skip_to_rparen(); }
             ty = TY_INT + TY_PTR;
-            pcty = ct_ptr(ct_func(pcty, 0, -1, 0));
+            pcty = ct_func(pcty, 0, -1, 0);
+            if (nst < 1) nst = 1;
+            while (nst > 0) { pcty = ct_ptr(pcty); nst = nst - 1; }
         } else {
             if (lex_tok == TK_IDENT) next();
-            while (lex_tok == TK_LBRACK) {
-                next();
-                while (lex_tok != TK_RBRACK && lex_tok != TK_EOF) next();
-                next();
-                ty = ty + TY_PTR;    /* an array parameter is a pointer */
+            if (lex_tok == TK_LBRACK) {
+                /* an array parameter is a pointer to its element:
+                 * char a[][N] a pointer to arrays of N (each [] had
+                 * been one more pointer, char **, which no char[M][N]
+                 * matched) */
+                nd = 0;
+                while (lex_tok == TK_LBRACK) {
+                    next();
+                    if (nd > 0 && nd < 8 && lex_tok != TK_RBRACK) dims[nd] = parse_const_int();
+                    else if (nd > 0 && nd < 8) dims[nd] = -1;
+                    while (lex_tok != TK_RBRACK && lex_tok != TK_EOF) next();
+                    next();
+                    nd = nd + 1;
+                }
+                if (nd > 8) nd = 8;
+                while (nd > 1) {
+                    nd = nd - 1;
+                    pcty = ct_array(pcty, dims[nd]);
+                }
+                ty = ty + TY_PTR;
                 pcty = ct_ptr(pcty);
             }
         }
@@ -1597,6 +1630,11 @@ static int ps_fp_store(int *ptys, int *pctys, int np) {
 static int ps_fp_cty(int ret_cty, int base, int np, int var) {
     if (base < 0 || np < 0) return ct_func(ret_cty, 0, -1, 0);
     return ct_func(ret_cty, ps_fpctypes + base, np, var);
+}
+
+static int ps_fp_var_of(int base) {
+    if (base < 0 || base >= ps_nfptypes) return 0;
+    return ps_fpvar[base];
 }
 
 /* Return type of a function-pointer signature.  Indexed by the same
@@ -2530,11 +2568,40 @@ static int parse_type(void) {
         expect(TK_RPAREN);
     }
     else if (lex_tok == TK_ENUM) {
+        /* An enumeration with no negative constant is unsigned int,
+         * as clang and GCC have it (the type is the implementation's
+         * choice, 6.7.2.2p4); it was int, and with enum { RED } c,
+         * c > -1 was true and (c - 1) / 2 was 0, where clang's
+         * programs say false and 2147483647. */
+        int euns;
+        nm[0] = 0;
         next();
-        if (lex_tok == TK_IDENT) next();
-        if (lex_tok == TK_LBRACE) ps_enum_body();
-        ty = TY_INT;
-        ckhint = CT_ENUM;
+        if (lex_tok == TK_IDENT) {
+            memcpy(nm, lex_str, lex_slen + 1);
+            next();
+        }
+        if (lex_tok == TK_LBRACE) {
+            euns = ps_enum_body();
+            if (nm[0] != 0) ps_enum_tag_uns(nm, euns + 1);
+        } else {
+            euns = nm[0] != 0 ? ps_enum_tag_uns(nm, 0) : 0;
+        }
+        if (euns < 0) {
+            /* enum f, never defined: an incomplete type (6.7.2.3p3), a
+             * pointer to it allowed and an object refused -- it was an
+             * int.  Its stand-in is an incomplete structure's tag that
+             * no program can name. */
+            ty = TY_STRUCT_BASE + ps_enum_stub(nm);
+            ckhint = 0;
+            euns = 0;
+        } else {
+            ty = TY_INT;
+            ckhint = CT_ENUM;
+        }
+        if (euns) {
+            ty = TY_INT | TY_UNSIGNED;
+            ckhint = 0;
+        }
     }
     else if (lex_tok == TK_STRUCT) {
         next();
@@ -2678,6 +2745,11 @@ static int parse_type(void) {
                             if (is_fn_ptr_member == 1) {
                                 stm_fpbase[stm_count] = ps_parse_fp_params(&stm_fpn[stm_count]);
                                 ps_fp_set_ret(stm_fpbase[stm_count], dty);
+                                /* the member's type with its parameters */
+                                if (ps_fnptr_nstar == 1 && ps_pending_member_cty > 0)
+                                    ps_pending_member_cty = ps_fnptr_cty_p(
+                                        ct_baseof(ct_baseof(ps_pending_member_cty)),
+                                        stm_fpbase[stm_count], stm_fpn[stm_count]);
                             } else
                                 p_skip_to_rparen();
                         } else if (lex_tok == TK_LBRACK) {
@@ -3014,6 +3086,11 @@ static int parse_type(void) {
                             if (is_fn_ptr_member == 1) {
                                 stm_fpbase[stm_count] = ps_parse_fp_params(&stm_fpn[stm_count]);
                                 ps_fp_set_ret(stm_fpbase[stm_count], dty);
+                                /* the member's type with its parameters */
+                                if (ps_fnptr_nstar == 1 && ps_pending_member_cty > 0)
+                                    ps_pending_member_cty = ps_fnptr_cty_p(
+                                        ct_baseof(ct_baseof(ps_pending_member_cty)),
+                                        stm_fpbase[stm_count], stm_fpn[stm_count]);
                             } else
                                 p_skip_to_rparen();
                         } else if (lex_tok == TK_LBRACK) {
@@ -3711,10 +3788,54 @@ static int ps_global_types_agree(int a, int b) {
  * written [1] (ps_gdeclsz). */
 static int ps_decl_unsized;
 
+/* The tentative definitions with no size, int a[];, and where each
+ * was: one element at the end, unless a declaration sizes it, and
+ * clang's warning then (ps_tentative_warn).  It was taken in silence. */
+static int *ps_tent_idx;
+static int *ps_tent_line;
+static int *ps_tent_file;
+static int ps_ntent;
+static int ps_tent_cap;
+
+static int ps_tent_has(int idx) {
+    int i;
+    i = 0;
+    while (i < ps_ntent && ps_tent_idx[i] != idx) i = i + 1;
+    return i < ps_ntent;
+}
+
 static void ps_note_declsz(int idx, int ty, int size_bytes) {
     if (!ps_decl_unsized && ty_is_ptr(ty) && size_bytes > 0 && ps_gdeclsz[idx] == 0)
         ps_gdeclsz[idx] = size_bytes;
+    if (ps_decl_unsized && !ps_gextern[idx] && ps_block_depth == 0 && !ps_tent_has(idx)) {
+        if (ps_ntent == ps_tent_cap) {
+            ps_tent_cap = ps_tent_cap == 0 ? 16 : ps_tent_cap * 2;
+            ps_tent_idx = (int *)realloc(ps_tent_idx, (unsigned long)ps_tent_cap * sizeof(int));
+            ps_tent_line = (int *)realloc(ps_tent_line, (unsigned long)ps_tent_cap * sizeof(int));
+            ps_tent_file = (int *)realloc(ps_tent_file, (unsigned long)ps_tent_cap * sizeof(int));
+            if (!ps_tent_idx || !ps_tent_line || !ps_tent_file) {
+                fdputs("s12cc: out of memory (tentative definitions)\n", 2);
+                exit(1);
+            }
+        }
+        ps_tent_idx[ps_ntent] = idx;
+        ps_tent_line[ps_ntent] = lex_line;
+        ps_tent_file[ps_ntent] = pp_file_id;
+        ps_ntent = ps_ntent + 1;
+    }
     ps_decl_unsized = 0;
+}
+
+static void ps_tentative_warn(void) {
+    int i;
+    i = 0;
+    while (i < ps_ntent) {
+        if (ps_gdeclsz[ps_tent_idx[i]] == 0 && !ps_gextern[ps_tent_idx[i]]) {
+            pp_where_at(ps_tent_file[i], ps_tent_line[i]);
+            fdputs("warning: tentative array definition assumed to have one element\n", 2);
+        }
+        i = i + 1;
+    }
 }
 
 /* A redeclaration of global idx as type ty (size bytes): compatible
@@ -5467,14 +5588,58 @@ static int ps_enum_value(void) {
     return lo;
 }
 
+/* The enumeration tags, and whether each is unsigned (ps_enum_body).
+ * set 0 asks (-1: no such tag); set 1 records int, set 2 unsigned.  One scope: a tag defined again in a block is the new one
+ * from there on. */
+static char **ps_etag;
+static int *ps_etag_uns;
+static int ps_netag;
+static int ps_etag_cap;
+static int ps_enum_tag_uns(char *name, int set) {
+    int i;
+    i = ps_netag - 1;
+    while (i >= 0 && strcmp(ps_etag[i], name) != 0) i = i - 1;
+    if (set == 0) return i >= 0 ? ps_etag_uns[i] : -1;
+    if (i < 0) {
+        if (ps_netag == ps_etag_cap) {
+            ps_etag_cap = ps_etag_cap == 0 ? 64 : ps_etag_cap * 2;
+            ps_etag = (char **)realloc(ps_etag, (unsigned long)ps_etag_cap * sizeof(char *));
+            ps_etag_uns = (int *)realloc(ps_etag_uns, (unsigned long)ps_etag_cap * sizeof(int));
+            if (!ps_etag || !ps_etag_uns) {
+                fdputs("s12cc: out of memory (enum tags)\n", 2);
+                exit(1);
+            }
+        }
+        i = ps_netag;
+        ps_etag[i] = strdup(name);
+        ps_netag = ps_netag + 1;
+    }
+    ps_etag_uns[i] = set - 1;
+    return set - 1;
+}
+
+/* The incomplete structure that stands for enum name, never defined. */
+static int ps_enum_stub(char *name) {
+    char etag[264];
+    int si;
+    memcpy(etag, "enum ", 5);
+    memcpy(etag + 5, name, strlen(name) + 1);
+    si = find_struct(etag);
+    if (si < 0) si = add_struct(etag);
+    return si;
+}
+
 /* An enum's { ... } list: each enumerator's value is the one given, or
- * the previous one plus one -- which must not pass INT_MAX either. */
-static void ps_enum_body(void) {
+ * the previous one plus one -- which must not pass INT_MAX either.
+ * Returns 1 when no value is negative. */
+static int ps_enum_body(void) {
     int val;
     int ovf;
+    int uns;
     expect(TK_LBRACE);
     val = 0;
     ovf = 0;
+    uns = 1;
     while (lex_tok != TK_RBRACE && lex_tok != TK_EOF) {
         if (lex_tok != TK_IDENT) p_error("expected enum constant name");
         ps_consts_room(ps_nconsts + 1);
@@ -5488,11 +5653,13 @@ static void ps_enum_body(void) {
         }
         ps_cval[ps_nconsts] = val;
         ps_nconsts = ps_nconsts + 1;
+        if (val < 0) uns = 0;
         ovf = val == 0x7fffffff;
         val = val + 1;
         if (lex_tok == TK_COMMA) next();
     }
     expect(TK_RBRACE);
+    return uns;
 }
 
 /* Parse a compile-time constant integer (for initializers and array
@@ -5912,10 +6079,13 @@ static void ps_scalar_global_init(int idx, int ty) {
         ps_ginit_finish(idx);
         return;
     }
-    if (ty_is_ptr(ty) && lex_tok != TK_NUM) {
+    /* a pointer by its C type too: a function-pointer typedef's
+     * machine type is int, and fn hp = h; was "expected constant
+     * integer" */
+    if ((ty_is_ptr(ty) || (ps_gcty[idx] > 0 && ct_is_ptr(ps_gcty[idx]))) && lex_tok != TK_NUM) {
         ps_ginit_begin(idx);
-        if (ps_init_addr_const(idx, 0, ty_size(ty))) {
-            ps_ginit_ensure_len(idx, ty_size(ty));
+        if (ps_init_addr_const(idx, 0, 4)) {
+            ps_ginit_ensure_len(idx, 4);
             ps_ginit_finish(idx);
             return;
         }
@@ -9200,7 +9370,7 @@ static void parse_typedef_decl(void) {
                 }
                 add_typedef(nm, TY_INT);
                 /* a pointer to a function (no prototype recorded yet: S2) */
-                ps_tdcty[ps_ntypedefs - 1] = ps_fnptr_cty(cty);
+                ps_tdcty[ps_ntypedefs - 1] = ps_fnptr_cty_p(cty, tfpb, tfpn);
                 ps_tdfpbase[ps_ntypedefs - 1] = tfpb;
                 ps_tdfpn[ps_ntypedefs - 1] = tfpn;
                 ps_typedef_check();
@@ -9955,7 +10125,7 @@ static Node *parse_stmt(void) {
                     ps_fp_set_ret(lfpb, ty);
                 }
                 ps_fnptr_nstar = nstars;
-                ps_type_cty = ps_fnptr_cty(lrcty);
+                ps_type_cty = ps_fnptr_cty_p(lrcty, lfpb, lfpn);
                 off = add_local(nm, TY_INT);
                 /* the machine type is int whatever the stars; the C type
                  * is what was declared -- void (**pp)(void) fell back to int */
@@ -10426,7 +10596,7 @@ static Node *ps_fn_typed_param(char *pnm, int *pty) {
     base = ps_parse_fp_params(&n);
     ps_fp_set_ret(base, *pty);
     ps_fnptr_nstar = 1;
-    ps_type_cty = ps_fnptr_cty(ret_cty);
+    ps_type_cty = ps_fnptr_cty_p(ret_cty, base, n);
     off = add_local(pnm, TY_INT);
     ps_lfpbase[ps_nlocals - 1] = base;
     ps_lfpn[ps_nlocals - 1] = n;
@@ -10552,6 +10722,84 @@ static void ps_fp_param_add(int **blkp, int *buf, int *capp, int n, int ty, int 
     (*blkp)[*capp + n] = cty;
 }
 
+/* A function-pointer parameter, T (*name)(params), the cursor at its
+ * first '(' and *pty T: the local, its signature recorded so a call
+ * through it converts its arguments and keeps its return type (GitHub
+ * issues 41 and 69), and its C type with the parameters.  Returns the
+ * parameter's node, NULL when it has no name (*unnamed set then), and
+ * *pty the word it is passed as -- or T (*name)[M], a pointer to rows.
+ * The first parameter and the rest had a copy each, and the first's
+ * skipped the list: given double (*f)(double), f(5) passed the int 5. */
+static Node *ps_fnptr_param(int *pty, int *unnamed) {
+    int nested_fp;
+    int fp_ret_ty;
+    int off;
+    int pfpb;
+    int pfn;
+    int ret_cty;
+    Node *p;
+    fp_ret_ty = *pty;  /* T in T (*name)(params) */
+    ret_cty = ps_type_cty;
+    next();
+    ps_fnptr_open();         /* ((*name)), (**name)(...) */
+    /* T (*(*name)(params))(params), as in a struct member: the inner
+     * ( * name ) ( params ) here, the outer ) ( params ) below */
+    nested_fp = 0;
+    if (lex_tok == TK_LPAREN) {
+        next();
+        ps_skip_fnptr_stars();   /* (**name)(...) */
+        nested_fp = 1;
+    }
+    if (nested_fp) ret_cty = ct_ptr(ct_func(ret_cty, 0, -1, 0));
+    ps_type_cty = ps_fnptr_cty(ret_cty);
+    p = NULL;
+    if (lex_tok == TK_IDENT) {
+        off = add_local(lex_str, TY_INT);
+        p = nd_var(lex_str, off, TY_INT);
+        ps_bind_var(p, ps_nlocals - 1);
+        next();
+    } else {
+        /* an unnamed function-pointer parameter in a prototype:
+         * int (*)(void*,int) (SQLite's API declarations) */
+        *unnamed = 1;
+    }
+    if (nested_fp) {
+        expect(TK_RPAREN);
+        expect(TK_LPAREN);
+        p_skip_to_rparen();
+        fp_ret_ty = TY_PTR + TY_INT;
+    }
+    expect(TK_RPAREN);
+    if (lex_tok == TK_LBRACK && !nested_fp) {
+        /* T (*name)[M]: a pointer to a row of M elements -- the
+         * spelled-out form of `T name[][M]`.  Retype the local (added
+         * above as a word) and record the row width. */
+        *pty = ps_param_rowptr(p, *pty);
+        return p;
+    }
+    if (lex_tok == TK_LPAREN) {
+        next();
+        if (nested_fp) {
+            p_skip_to_rparen();
+        } else {
+            pfpb = ps_parse_fp_params(&pfn);
+            ps_fp_set_ret(pfpb, fp_ret_ty);
+            ps_type_cty = ps_fnptr_cty_p(ret_cty, pfpb, pfn);
+            if (p != NULL) {
+                ps_lfpbase[ps_nlocals - 1] = pfpb;
+                ps_lfpn[ps_nlocals - 1] = pfn;
+                p->is_fnptr = 1;
+                p->val = pfpb;
+                p->nparams = pfn;
+                p->cty = ps_type_cty;
+                ps_lcty[ps_nlocals - 1] = ps_type_cty;
+            }
+        }
+    }
+    *pty = TY_INT;  /* record fn-ptr param as a word */
+    return p;
+}
+
 static Node *ps_function_decl(char *nm, int ty, int ret_cty, int is_static, int fn_ret_fnptr) {
     Node *fn;
     Node *kr_pre;
@@ -10607,7 +10855,6 @@ static Node *ps_function_decl(char *nm, int ty, int ret_cty, int is_static, int 
 
     /* Hidden first param for struct return */
     if (ty_is_struct(ty)) {
-        require_complete_type(ty, "incomplete return type");
         ps_struct_ret = 1;
         ps_retptr_off = add_local("__retptr", TY_PTR + TY_INT);
         ps_nparams = 1;
@@ -10645,47 +10892,7 @@ static Node *ps_function_decl(char *nm, int ty, int ret_cty, int is_static, int 
         pty = ps_declarator_stars(pty, ps_type_cty);
         /* Function pointer param: type (*name)(args) */
         if (lex_tok == TK_LPAREN) {
-            int nested_fp;
-            next();
-            ps_fnptr_open();         /* ((*name)), (**name)(...) */
-            /* T (*(*name)(params))(params), as in a struct member: the
-             * inner ( * name ) ( params ) here, the outer ) ( params ) below */
-            nested_fp = 0;
-            if (lex_tok == TK_LPAREN) {
-                next();
-                ps_skip_fnptr_stars();   /* (**name)(...) */
-                nested_fp = 1;
-            }
-            ps_type_cty = ps_fnptr_cty(nested_fp ? ct_ptr(ct_func(ps_type_cty, 0, -1, 0)) : ps_type_cty);
-            if (lex_tok == TK_IDENT) {
-                off = add_local(lex_str, TY_INT);
-                p = nd_var(lex_str, off, TY_INT);
-                ps_bind_var(p, ps_nlocals - 1);
-                next();
-            } else {
-                /* an unnamed function-pointer parameter in a prototype:
-                 * int (*)(void*,int) (SQLite's API declarations) */
-                p = NULL;
-                saw_unnamed_param = 1;
-            }
-            if (nested_fp) {
-                expect(TK_RPAREN);
-                expect(TK_LPAREN);
-                p_skip_to_rparen();
-            }
-            expect(TK_RPAREN);
-            if (lex_tok == TK_LBRACK && !nested_fp) {
-                /* T (*name)[M]: a pointer to a row of M elements -- the
-                 * spelled-out form of `T name[][M]`.  Retype the local
-                 * (added above as a word) and record the row width. */
-                pty = ps_param_rowptr(p, pty);
-            } else {
-            if (lex_tok == TK_LPAREN) {
-                next();
-                p_skip_to_rparen();
-            }
-            pty = TY_INT;  /* record fn-ptr param as a word */
-            }
+            p = ps_fnptr_param(&pty, &saw_unnamed_param);
         } else if (lex_tok == TK_LBRACK) {
             ps_parse_param_dims(&pty);
             p = NULL;
@@ -10735,67 +10942,7 @@ static Node *ps_function_decl(char *nm, int ty, int ret_cty, int is_static, int 
             pty = ps_declarator_stars(pty, ps_type_cty);
             /* Function pointer param: type (*name)(args) */
             if (lex_tok == TK_LPAREN) {
-                int nested_fp;
-                int fp_ret_ty;
-                fp_ret_ty = pty;  /* T in T (*name)(params) */
-                next();
-                ps_fnptr_open();         /* ((*name)), (**name)(...) */
-                /* T (*(*name)(params))(params), as in a struct member: the
-                 * inner ( * name ) ( params ) here, the outer ) ( params ) below */
-                nested_fp = 0;
-                if (lex_tok == TK_LPAREN) {
-                    next();
-                    ps_skip_fnptr_stars();   /* (**name)(...) */
-                    nested_fp = 1;
-                }
-                ps_type_cty = ps_fnptr_cty(nested_fp ? ct_ptr(ct_func(ps_type_cty, 0, -1, 0)) : ps_type_cty);
-                if (lex_tok == TK_IDENT) {
-                off = add_local(lex_str, TY_INT);
-                    p = nd_var(lex_str, off, TY_INT);
-                    ps_bind_var(p, ps_nlocals - 1);
-                    next();
-                } else {
-                    /* an unnamed function-pointer parameter in a prototype:
-                     * int (*)(void*,int) (SQLite's API declarations) */
-                    p = NULL;
-                    saw_unnamed_param = 1;
-                }
-                if (nested_fp) {
-                    expect(TK_RPAREN);
-                    expect(TK_LPAREN);
-                    p_skip_to_rparen();
-                    fp_ret_ty = TY_PTR + TY_INT;
-                }
-                expect(TK_RPAREN);
-                if (lex_tok == TK_LBRACK && !nested_fp) {
-                    /* T (*name)[M]: a pointer to a row of M elements -- the
-                     * spelled-out form of `T name[][M]`.  Retype the local
-                     * (added above as a word) and record the row width. */
-                    pty = ps_param_rowptr(p, pty);
-                } else {
-                if (lex_tok == TK_LPAREN) {
-                    int pfpb;
-                    int pfn;
-                    next();
-                    if (nested_fp) {
-                        p_skip_to_rparen();
-                    } else {
-                        /* Record the signature so a call through this
-                         * parameter keeps the return type (GitHub issue 69)
-                         * and converts i64 args (GitHub issue 41). */
-                        pfpb = ps_parse_fp_params(&pfn);
-                        ps_fp_set_ret(pfpb, fp_ret_ty);
-                        if (p != NULL) {
-                            ps_lfpbase[ps_nlocals - 1] = pfpb;
-                            ps_lfpn[ps_nlocals - 1] = pfn;
-                            p->is_fnptr = 1;
-                            p->val = pfpb;
-                            p->nparams = pfn;
-                        }
-                    }
-                }
-                pty = TY_INT;  /* record fn-ptr param as a word */
-                }
+                p = ps_fnptr_param(&pty, &saw_unnamed_param);
             } else if (lex_tok == TK_LBRACK) {
                 ps_parse_param_dims(&pty);
                 p = NULL;
@@ -10842,6 +10989,9 @@ params_done:
         ret_cty = ps_fn_ret_outer(ret_cty);
     }
     skip_gnu_decl_suffixes();
+    /* 6.7.6.3p1: int f(void)[3] was "expected '{' before '['" */
+    if (lex_tok == TK_LBRACK) p_error("function cannot return array type");
+    if (lex_tok == TK_LPAREN) p_error("function cannot return function type");
 
     /* Prototype: type name(params); */
     if (lex_tok == TK_SEMI || lex_tok == TK_COMMA) {
@@ -10868,6 +11018,9 @@ params_done:
     if (fpblk != fpbuf) free(fpblk);
     fn = nd_new(ND_FUNC);
     fn->name = strdup(nm);
+    /* the return type complete where the function is defined (6.9.1p3);
+     * a declaration may name an incomplete one, and was refused */
+    require_complete_type(ty, "incomplete return type");
     fn->ty = ty;  /* store return type for sema pass */
     fn->args = phead;
     fn->nparams = ps_nparams;
@@ -11125,7 +11278,7 @@ declarators:
              * table's first word as its address) */
             if (fp_count < 0 && lex_tok != TK_ASSIGN) fp_count = ps_tentative_count(is_static);
             ps_fnptr_nstar = fp_nstars;
-            ps_type_cty = ct_array(ps_fnptr_cty(ret_cty), fp_count);
+            ps_type_cty = ct_array(ps_fnptr_cty_p(ret_cty, fp_tys[0], fp_n), fp_count);
             if (lex_tok == TK_ASSIGN) {
                 next();
                 if (lex_tok != TK_LBRACE) { p_error("expected { in fn ptr array init"); return NULL; }
@@ -11142,14 +11295,14 @@ declarators:
                 if (is_static) ps_glocal[idx] = 1;
             }
             ps_fnptr_nstar = fp_nstars;     /* initialized or not: methods[2] had int elements */
-            ps_gcty[idx] = ct_array(ps_fnptr_cty(ret_cty), fp_count);
+            ps_gcty[idx] = ct_array(ps_fnptr_cty_p(ret_cty, fp_tys[0], fp_n), fp_count);
             ps_gfpbase[idx] = fp_tys[0];
             ps_gfpn[idx] = fp_n;
             ps_decl_more();
             return NULL;
         }
         ps_fnptr_nstar = fp_nstars;
-        ps_type_cty = ps_fnptr_cty(ret_cty);
+        ps_type_cty = ps_fnptr_cty_p(ret_cty, fp_tys[0], fp_n);
         if (is_extern) idx = add_extern_global(nm, TY_INT, 0);
         else           idx = add_defined_global(nm, TY_INT, 0);
         if (is_static) ps_glocal[idx] = 1; /* file-scope static: TU-local */
@@ -11163,6 +11316,13 @@ declarators:
             if (lex_tok == TK_AMP) next();
             if (lex_tok == TK_IDENT && find_const(lex_str) < 0 &&
                 (is_known_func(lex_str) || find_global(lex_str) >= 0)) {
+                /* int (*fp)(int) = g, g an int (void): the types as an
+                 * assignment has them (6.5.16.1p1), unchecked here */
+                if (is_known_func(lex_str) && find_global(lex_str) < 0 &&
+                    ct_is_ptr(ps_type_cty) && ct_is_func(ct_baseof(ps_type_cty)) &&
+                    find_func_cty(lex_str) > 0 &&
+                    !sema_compat(ct_baseof(ps_type_cty), find_func_cty(lex_str)))
+                    p_error("conversion between incompatible pointer types");
                 ps_ginit_begin(idx);
                 parse_global_init_symbol_reloc_at(idx, 0, 4);
                 ps_ginit_ensure_len(idx, 4);
@@ -11503,6 +11663,7 @@ static Node *parse_program(void) {
         if (lex_tok == TK_SEMI) { next(); continue; }
         f = parse_top_decl();
         if (f && f->kind == ND_FUNC) ps_func_defined(f->name);
+        if (lex_tok == TK_EOF) ps_tentative_warn();
         if (f) {
             if (fhead == NULL) {
                 fhead = f;

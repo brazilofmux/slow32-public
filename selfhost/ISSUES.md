@@ -4617,3 +4617,55 @@ it are kept apart by a space where they would join into one token
 
 stage08's run-tests.sh has test_preprocessor (both compilers return 0
 on it) and three more cases in e2e-messages.
+
+### 131. [RESOLVED 2026-12-19] Types: function-pointer parameters, enumerations, and checks not made
+
+Found writing the C manual's chapter 5, on types.  Two could give a
+correct program a wrong answer:
+
+- A call through a function pointer that was a function's first
+  parameter did not convert its arguments: with double (*f)(double),
+  f(5) passed the int 5, and the callee read its bits as a double.  A
+  later parameter was right.  The two parameter paths of
+  ps_function_decl had a copy each of the declarator code, and only the
+  later one had the signature recording of GitHub issues 41 and 69;
+  both now call ps_fnptr_param.
+- An enumeration with no negative constant had type int.  clang and GCC
+  make it unsigned int (the choice is the implementation's,
+  6.7.2.2p4), so with enum color { RED } c, c > -1 was true and
+  (c - 1) / 2 was 0, where clang's build of the same program says false
+  and 2147483647.  parse_type now records each tag's signedness; an
+  enumeration with a negative constant stays int, compatible with int
+  only (sema_compat had it compatible with unsigned int too, and
+  _Generic chose that).
+
+And these, on programs that were not valid or that it refused:
+
+- Pointers to functions with different parameters were taken as
+  compatible: function-pointer declarators did not keep their parameter
+  lists in the C type (ps_fnptr_cty_p does now), and a global's
+  initializer naming a function was never checked.  int (*fp)(int) =
+  g, g an int (void), is an error, as in clang.  A (**name)(...)
+  parameter had one pointer too few, which SQLite's xFindFunction
+  showed as soon as the types were compared.
+- An enumeration never defined (enum f x;) was an int.  It is an
+  incomplete type now: a stub structure tag that no program can name.
+- A function declared to return a structure not yet complete was
+  refused; the type must be complete only where it is defined (6.9.1p3).
+- A global of a function-pointer typedef initialized with a function,
+  fn hp = h;, was refused ("expected constant integer"): the typedef's
+  machine type is int, and only a pointer's took an address.  And an
+  array parameter in a function pointer's list, char r[][8], was char
+  **, which no char[4][8] matched once the types were compared (the
+  xBase interpreter's do_hook).
+- int a[]; at file scope, never given a size, has clang's warning,
+  "tentative array definition assumed to have one element".
+- int f(void)[3] said "expected '{' before '['"; it is "function
+  cannot return array type", and (int) after the list "function cannot
+  return function type".
+
+Left as it is, and in the chapter: long long bit-fields, which clang
+takes as an extension, are refused.
+
+stage08's run-tests.sh has test_types (both compilers return 0 on it)
+and three more cases in e2e-messages.
