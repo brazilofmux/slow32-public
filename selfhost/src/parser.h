@@ -1069,6 +1069,12 @@ static int    ps_funcs_cap;
 static int   *ps_fdefined; /* 1 once its body has been read */
 static int   *ps_fext;     /* 1 once a file-scope declaration has no inline, or has extern */
 static int   *ps_fnoret;   /* declared _Noreturn or __attribute__((noreturn)) */
+static int   *ps_fstatic;  /* internal linkage: its first declaration said static (6.2.2p3, p5) */
+static int   *ps_fused;    /* named in an expression: called, or its address taken */
+static int   *ps_finline;  /* a file-scope declaration of it said inline */
+static int   *ps_fuse_line; /* ... first there */
+static int   *ps_fuse_file;
+static int ps_decl_static;   /* the file-scope declaration being read said static */
 static char  *ps_last_fdecl; /* the function a file-scope declaration declared last */
 static char **ps_fname;
 static int   *ps_ftype;
@@ -1109,6 +1115,11 @@ static void ps_funcs_room(void) {
         tab_add((char **)&ps_fdefined, (int)sizeof(int), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_fext, (int)sizeof(int), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_fnoret, (int)sizeof(int), TAB_PS_FUNCS, 0);
+        tab_add((char **)&ps_fstatic, (int)sizeof(int), TAB_PS_FUNCS, 0);
+        tab_add((char **)&ps_fused, (int)sizeof(int), TAB_PS_FUNCS, 0);
+        tab_add((char **)&ps_finline, (int)sizeof(int), TAB_PS_FUNCS, 0);
+        tab_add((char **)&ps_fuse_line, (int)sizeof(int), TAB_PS_FUNCS, 0);
+        tab_add((char **)&ps_fuse_file, (int)sizeof(int), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_fname, (int)sizeof(char *), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_ftype, (int)sizeof(int), TAB_PS_FUNCS, 0);
         tab_add((char **)&ps_fcty, (int)sizeof(int), TAB_PS_FUNCS, 0);
@@ -1651,6 +1662,7 @@ static struct tab_nix ps_tix;
 static struct tab_nix ps_fix;
 
 static void ps_enum_clash_check(char *name);
+static void ps_note_fn_use(char *nm);
 static int find_const(char *name) {
     return tab_nix_find(&ps_cix, ps_cname, ps_nconsts, name);
 }
@@ -2041,15 +2053,59 @@ static void ps_func_defined(char *name) {
     ps_fdefined[i] = 1;
 }
 
+/* An error naming an identifier, clang's way: pre 'name' post. */
+static char ps_msg_buf[320];
+static void p_error_named(char *pre, char *name, char *post) {
+    int n;
+    n = strlen(pre);
+    memcpy(ps_msg_buf, pre, n);
+    ps_msg_buf[n] = 39;
+    n = n + 1;
+    while (*name && n < 280) { ps_msg_buf[n] = *name; n = n + 1; name = name + 1; }
+    ps_msg_buf[n] = 39;
+    n = n + 1;
+    while (*post && n < 318) { ps_msg_buf[n] = *post; n = n + 1; post = post + 1; }
+    ps_msg_buf[n] = 0;
+    p_error(ps_msg_buf);
+}
+
+/* main's own constraints (5.1.2.2.1), as clang applies them: it returns
+ * int, and takes none, or int and char **, or a third char **, the
+ * environment.  void main and main(double) were taken. */
+static void ps_main_check(int ty, int ret_cty, int *ptys, int np, int st) {
+    int argv_ty;
+    if (ret_cty > 0 ? ct_kindof(ct_unqual(ret_cty)) != CT_INT : ty != TY_INT)
+        p_error("'main' must return 'int'");
+    if (st) {
+        pp_where();
+        fdputs("warning: 'main' should not be declared static\n", 2);
+    }
+    if (np <= 0) return;
+    argv_ty = TY_CHAR + TY_PTR + TY_PTR;
+    if (ptys[0] != TY_INT) p_error("first parameter of 'main' (argument count) must be of type 'int'");
+    if (np == 1) {
+        pp_where();
+        fdputs("warning: only one parameter on 'main' declaration\n", 2);
+    }
+    if (np >= 2 && ptys[1] != argv_ty) p_error("second parameter of 'main' (argument array) must be of type 'char **'");
+    if (np >= 3 && ptys[2] != argv_ty) p_error("third parameter of 'main' (environment) must be of type 'char **'");
+    if (np > 3) p_error("too many parameters for 'main': must be 0, 2, or 3");
+}
+
 static void add_func_type(char *name, int ty, int *ptys, int *pctys, int np, int ret_cty) {
     int i;
     int ext;
+    int st;
+    int inl;
     /* a function declarator's own constraints (6.7.6.3p1-p2, 6.7.4p3, 5.1.2.2.1) */
     if (ps_top_inline && strcmp(name, "main") == 0) p_error("'main' is not allowed to be declared inline");
     if (ps_block_depth == 0) ps_fn_inline_ext = ps_top_inline && !ps_top_static && !ps_dr_extern;
     /* 6.7.4p7: a file-scope declaration without inline, or with extern,
      * makes the definition an external one (ps_inline_defs_local) */
     ext = ps_block_depth == 0 && (!ps_top_inline || ps_dr_extern);
+    st = ps_block_depth == 0 && (ps_top_static || ps_decl_static);
+    inl = ps_block_depth == 0 && ps_top_inline;
+    if (ps_block_depth == 0 && strcmp(name, "main") == 0) ps_main_check(ty, ret_cty, ptys, np, st);
     if (ps_block_depth == 0) ps_last_fdecl = name;
     if (ps_block_depth == 0) ps_enum_clash_check(name);
     ps_top_inline = 0;
@@ -2065,7 +2121,12 @@ static void add_func_type(char *name, int ty, int *ptys, int *pctys, int np, int
     i = ps_func_index(name);
     if (i >= 0) {
         ps_func_redecl_check(i, ret_cty, ptys, pctys, np);
+        /* 6.2.2p7: static after a declaration with external linkage;
+         * the other order keeps the internal linkage (6.2.2p5) */
+        if (st && !ps_fstatic[i])
+            p_error_named("static declaration of ", name, " follows non-static declaration");
         if (ext) ps_fext[i] = 1;
+        if (inl) ps_finline[i] = 1;
         ps_ftype[i] = ty;
         ps_fvar[i] = ps_is_varargs;
         if (np >= 0) {
@@ -2081,6 +2142,8 @@ static void add_func_type(char *name, int ty, int *ptys, int *pctys, int np, int
     ps_fname[ps_nfuncs] = strdup(name);
     ps_fdefined[ps_nfuncs] = 0;
     ps_fext[ps_nfuncs] = ext;
+    ps_fstatic[ps_nfuncs] = st;
+    ps_finline[ps_nfuncs] = inl;
     ps_ftype[ps_nfuncs] = ty;
     ps_fvar[ps_nfuncs] = ps_is_varargs;
     ps_fpbase[ps_nfuncs] = (np >= 0) ? ps_fp_store(ptys, pctys, np) : -1;
@@ -3757,6 +3820,8 @@ static void ps_enum_clash_check(char *name) {
         p_error("redefinition of an enumerator as a different kind of symbol");
 }
 
+static int ps_param_nlocals;    /* the locals before the body: the parameters */
+static int ps_body_scope;       /* the scope id of the body's outer block */
 static void ps_local_redecl_check(char *name) {
     int j;
     ps_enum_clash_check(name);
@@ -3764,6 +3829,15 @@ static void ps_local_redecl_check(char *name) {
     while (j >= 0 && ps_lscope[j] == ps_scope_id) {
         if (strcmp(ps_lname[j], name) == 0) p_error("redefinition of a local");
         j = j - 1;
+    }
+    /* a function's parameters are in the scope of its body's outer
+     * block (6.2.1p4): int f(int a) { int a; } was taken */
+    if (ps_in_body && ps_scope_id == ps_body_scope) {
+        j = 0;
+        while (j < ps_param_nlocals && j < ps_nlocals) {
+            if (strcmp(ps_lname[j], name) == 0) p_error_named("redefinition of ", name, "");
+            j = j + 1;
+        }
     }
 }
 
@@ -8108,7 +8182,17 @@ static int ps_rbrace_file;
 
 /* A function returning a value whose end can be reached: the caller
  * would use what is in r1 (6.9.1p12).  main returns 0 there (5.1.2.2.3). */
+static int ps_fn_noret;         /* the function being defined is _Noreturn (6.7.4p8) */
 static void ps_fl_check(Node *fn, char *nm, int ty) {
+    /* 6.7.4p8: a _Noreturn function shall not return to its caller;
+     * clang warns at each return (parse_stmt) and at a reachable end */
+    if (ps_fn_noret) {
+        if (ps_fl_list(fn->body->body)) {
+            pp_where_at(ps_rbrace_file, ps_rbrace_line);
+            fdputs("warning: function declared 'noreturn' should not return\n", 2);
+        }
+        return;
+    }
     if (ty == TY_VOID || strcmp(nm, "main") == 0) return;
     if (!ps_fl_list(fn->body->body)) return;
     pp_where_at(ps_rbrace_file, ps_rbrace_line);
@@ -8116,6 +8200,33 @@ static void ps_fl_check(Node *fn, char *nm, int ty) {
         fdputs("warning: non-void function does not return a value in all control paths\n", 2);
     else
         fdputs("warning: non-void function does not return a value\n", 2);
+}
+
+static int ps_fn_variadic;      /* the function being defined has ... */
+
+/* va_arg(ap, char) or (ap, float): the argument was promoted, to int
+ * or double, and reading it as the narrower type is undefined
+ * (7.16.1.1p2).  clang warns; so here. */
+static void ps_va_arg_check(int cty) {
+    int k;
+    char *name;
+    if (cty <= 0) return;
+    k = ct_kindof(ct_unqual(cty));
+    name = NULL;
+    if (k == CT_BOOL) name = "_Bool";
+    else if (k == CT_CHAR) name = "char";
+    else if (k == CT_SCHAR) name = "signed char";
+    else if (k == CT_UCHAR) name = "unsigned char";
+    else if (k == CT_SHORT) name = "short";
+    else if (k == CT_USHORT) name = "unsigned short";
+    else if (k == CT_FLOAT) name = "float";
+    if (!name) return;
+    pp_where();
+    fdputs("warning: second argument to 'va_arg' is of promotable type '", 2);
+    fdputs(name, 2);
+    fdputs("'; this va_arg has undefined behavior because arguments will be promoted to '", 2);
+    fdputs(k == CT_FLOAT ? "double" : "int", 2);
+    fdputs("'\n", 2);
 }
 
 /* --- clang's default warnings on statements (C manual chapter 8) --- */
@@ -8395,6 +8506,9 @@ static Node *parse_primary(void) {
 
         /* va_start(ap, last) */
         if (strcmp(nm, "va_start") == 0 || strcmp(nm, "__builtin_va_start") == 0) {
+            /* 7.16.1.4: in a function with variable arguments; in one
+             * without, it pointed past the last named parameter */
+            if (!ps_fn_variadic) p_error("'va_start' used in function with fixed args");
             expect(TK_LPAREN);
             arg = parse_assign();
             expect(TK_COMMA);
@@ -8420,6 +8534,7 @@ static Node *parse_primary(void) {
             n->lhs = arg;
             n->ty = ty;
             n->cty = ps_type_cty;   /* va_arg(ap, fnptr_t) was an int */
+            ps_va_arg_check(ps_type_cty);
             ps_rowptr_cols(n);
             return n;
         }
@@ -8508,6 +8623,7 @@ static Node *parse_primary(void) {
              * implicit int declaration went with C99): sema_cvalof called
              * above its declaration came back an int, its long long cut
              * to 32 bits.  The compiler's own builtins are known by name. */
+            ps_note_fn_use(nm);
             n = nd_call(nm, head, nargs);
             if (!is_known_func(nm) && strncmp(nm, "__builtin_", 10) != 0) {
                 memcpy(ps_implicit_msg, "call to undeclared function ", 28);
@@ -8547,6 +8663,7 @@ static Node *parse_primary(void) {
          * Require a prior declaration — otherwise a typo'd local/global
          * silently emits an unresolved relocation. */
         if (is_known_func(nm)) {
+            ps_note_fn_use(nm);
             return nd_func_ref(nm);
         }
         pp_where();
@@ -10558,6 +10675,12 @@ static Node *parse_stmt(void) {
 
     /* return statement */
     if (lex_tok == TK_RETURN) {
+        if (ps_fn_noret) {
+            pp_where();
+            fdputs("warning: function '", 2);
+            fdputs(ps_cur_func, 2);
+            fdputs("' declared 'noreturn' should not return\n", 2);
+        }
         next();
         if (lex_tok == TK_SEMI) {
             next();
@@ -11082,7 +11205,11 @@ local_plain_named:
 
         /* Statement-scope function PROTOTYPE (doom's wi_stuff declares
          * `void WI_unloadData(void);` inside a function) */
-        if (lex_tok == TK_LPAREN) return ps_local_prototype(nm, ty);
+        if (lex_tok == TK_LPAREN) {
+            /* 6.7.1p7: a function declared in a block is extern */
+            if (is_static) p_error("function declared in block scope cannot have 'static' storage class");
+            return ps_local_prototype(nm, ty);
+        }
 
         /* Function-scope extern declaration: bind the name as global, but
          * do not allocate a stack local. */
@@ -11430,6 +11557,8 @@ static Node *ps_kr_declare(Node **pre) {
             k = 0;
             while (k < ps_kr_n && strcmp(ps_kr_names[k], lex_str) != 0) k = k + 1;
             if (k >= ps_kr_n) p_error("declaration of a name not in the identifier list");
+            /* 6.9.1p6: each declared once; the second was taken */
+            if (ps_kr_ty[k] >= 0) p_error_named("redefinition of parameter ", lex_str, "");
             next();
             ps_parse_param_dims(&ty);       /* an array parameter is a pointer */
             ps_kr_ty[k] = ty;
@@ -12003,13 +12132,20 @@ params_done:
     fn->args = phead;
     fn->nparams = ps_nparams;
     fn->is_varargs = ps_is_varargs;
-    fn->is_static = is_static;
+    /* static int f(void); int f(void) { ... }: internal linkage from
+     * the first declaration (6.2.2p5); it was .global */
+    fn->is_static = is_static || ps_fstatic[ps_func_index(nm)];
     fn->offset = ps_struct_ret ? ps_retptr_off : 0; /* hidden __retptr offset */
     ps_cur_func = fn->name;
+    ps_fn_noret = ps_attr_noreturn || ps_fnoret[ps_func_index(nm)];
+    ps_fn_variadic = ps_is_varargs;
     ps_in_body = 1;
     kr_pre = ps_vla_param_pre(kr_pre);
+    ps_param_nlocals = ps_nlocals;
+    ps_body_scope = ps_scope_next + 1;  /* parse_block's ps_scope_begin */
     fn->body = parse_block();
     ps_fl_check(fn, nm, ty);
+    ps_fn_noret = 0;
     ps_vla_gotos();
     ps_in_body = 0;
     if (kr_pre) {           /* the K&R parameters' conversions come first */
@@ -12118,6 +12254,7 @@ static Node *parse_top_decl(void) {
         if (is_gnu_attr_ident()) skip_gnu_attributes();
         else ps_storage_next();
     }
+    ps_decl_static = is_static;     /* every declarator's (add_func_type) */
 
     /* Typedef */
     if (lex_tok == TK_TYPEDEF) {
@@ -12593,6 +12730,35 @@ list_function:
 
 }
 
+static void ps_note_fn_use(char *nm) {
+    int i;
+    i = ps_func_index(nm);
+    if (i < 0 || ps_fused[i]) return;
+    ps_fused[i] = 1;
+    ps_fuse_line[i] = lex_line;
+    ps_fuse_file[i] = pp_file_id;
+}
+
+/* At the end of the file: a function used here and defined nowhere it
+ * could be.  One with internal linkage can be defined only in this file
+ * (6.9p3), and an inline one must be (6.7.4p7); either is a link
+ * failure, which clang foretells with a warning.  So here. */
+static void ps_undefined_fn_warn(void) {
+    int i;
+    i = 0;
+    while (i < ps_nfuncs) {
+        if (ps_fused[i] && !ps_fdefined[i] && (ps_fstatic[i] || (ps_finline[i] && !ps_fext[i]))) {
+            pp_where_at(ps_fuse_file[i], ps_fuse_line[i]);
+            if (ps_fstatic[i]) fdputs("warning: function '", 2);
+            else fdputs("warning: inline function '", 2);
+            fdputs(ps_fname[i], 2);
+            if (ps_fstatic[i]) fdputs("' has internal linkage but is not defined\n", 2);
+            else fdputs("' is not defined\n", 2);
+        }
+        i = i + 1;
+    }
+}
+
 /* An inline definition (6.7.4p7): a function every file-scope
  * declaration of which says inline and none extern.  It provides no
  * external definition -- some other file does -- so its symbol is this
@@ -12710,7 +12876,10 @@ static Node *parse_program(void) {
         f = parse_top_decl();
         ps_note_noreturn();
         if (f && f->kind == ND_FUNC) ps_func_defined(f->name);
-        if (lex_tok == TK_EOF) ps_tentative_warn();
+        if (lex_tok == TK_EOF) {
+            ps_tentative_warn();
+            ps_undefined_fn_warn();
+        }
         if (f) {
             if (fhead == NULL) {
                 fhead = f;

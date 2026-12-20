@@ -1341,6 +1341,12 @@ static int hl_addr(Node *n) {
         return hl_expr(n);     /* a struct ?: is the chosen arm's address, as a call's result is */
     }
 
+    /* va_arg(ap, struct T).m: its value is the address of the caller's
+     * copy (hl_va_arg_struct), as a call's is.  It was "not an lvalue". */
+    if (n->kind == ND_VA_ARG && ty_is_struct(n->ty)) {
+        return hl_expr(n);
+    }
+
     /* Struct assignment used as a value (a = b = c chains, or taking a
      * member of an assignment): hl_expr returns the destination address. */
     if (n->kind == ND_ASSIGN && ty_is_struct(n->ty)) {

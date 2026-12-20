@@ -4805,3 +4805,39 @@ first.
 
 stage08's run-tests.sh has test_statements (both compilers return 0 on
 it) and three more cases in e2e-messages.
+
+### 135. [RESOLVED 2026-12-19] Functions: linkage from a first static declaration, main, _Noreturn, va_arg of a structure
+
+Found writing the C manual's chapter 9, on functions.  One could give a
+correct program a wrong answer:
+
+- static int f(void); int f(void) { ... } gave f external linkage: the
+  definition was .global.  It has the first declaration's internal
+  linkage (6.2.2p5).  Two files with such a helper of one name could
+  not be linked, and one named as a library function could take that
+  function's place for the library's own calls (as the linker works;
+  not tried).  Functions now record
+  their linkage (ps_fstatic).
+
+And these, on programs that were not valid or that it refused:
+
+- A member of va_arg(ap, struct T) -- va_arg(ap, struct pair).a -- was
+  "not an lvalue (hir)".  hl_addr takes its value, the address of the
+  caller's copy, as it takes a returned structure's.
+- static after a declaration with external linkage was taken (6.2.2p7),
+  and so was a block-scope static function declaration (6.7.1p7).
+- int f(int a) { int a; } was taken: the parameters are in the scope
+  of the body's outer block (6.2.1p4).  A K&R parameter declared twice
+  was taken (6.9.1p6).
+- void main, long main, main(double) and main(int, int) were taken;
+  they are refused, and main with one parameter or declared static
+  warns, as clang has them.
+- va_start in a function without ... was taken; it is refused.
+- These warnings, clang's defaults, were not given: a _Noreturn
+  function that can return (at each return, and at a reachable end);
+  va_arg of a promotable type; a function with internal linkage, or
+  an inline one, used and not defined.  The undefined-function
+  warnings come at the end of the file, at the first use.
+
+stage08's run-tests.sh has test_functions (both compilers return 0 on
+it) and five more cases in e2e-messages.
