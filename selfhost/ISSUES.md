@@ -5296,3 +5296,45 @@ c-conformance has nine probes (the refusals, the wide escapes' range
 and the conversion warnings); stage08's run-tests.sh has msg_badbyte;
 the libc differential has stdio_reopen and the processor clock in
 time_sleep.
+
+### 147. [RESOLVED 2026-12-20] #pragma pack, as clang has it; unions with unnamed bit-fields
+
+`#pragma pack` was skipped with the pragmas stage08 does not know, and
+clang obeys it: a structure under it had one layout here and another
+in clang, and the two compilers' objects read each other's members at
+different offsets.  C manual appendix B recorded the difference; it
+is gone.
+
+- pp.h reads `pack(n)`, `pack()`, `pack(push[, label][, n])`,
+  `pack(pop[, label | n])` and `pack(show)`, as a directive and as
+  `_Pragma`, the arguments macro-expanded, and keeps clang's stack.
+  Each malformed form is passed over with clang's warning, word for
+  word; so are a pop with nothing saved, a header that leaves the
+  value changed (at its #include) and a push never popped (at the
+  end, the last first).
+- The value at a definition's brace caps each member's alignment, an
+  `_Alignas`'s too.  Under any pack, clang puts a bit-field at the
+  next free bit, whatever boundary it crosses; a `:0` still goes to
+  its type's boundary.  So `unsigned char a : 7; unsigned b : 32;`
+  puts b in bits 7 to 38, five bytes.  A packed aggregate's bit-field
+  now has the bytes it covers as its unit (stm_bf_unit, Node
+  bit_unit): one of 3 or 5 bytes is read and written as 2 or 4 and
+  the byte after (hl_bf_read, hl_bf_write, which all four bit-field
+  paths of the lowering now share), and a static initializer sets it
+  a bit at a time.  No access touches a byte outside the field's.
+- A union's unnamed bit-field gave it its type's size and alignment:
+  `union { int : 15; char c; }` was 4 bytes aligned 4, and clang's is
+  2 aligned 1.  As in a structure, only a named field gives its
+  type's alignment, and a bit-field gives a union the bytes its bits
+  take.  Packing or not; regression/fuzz/pkfuzz.py found it in its
+  first 500 programs.
+
+Not done: clang's warnings for `#pragma STDC` (an unknown one, a
+malformed `ON`/`OFF`, FENV_ACCESS and FENV_ROUND "not supported on
+this target"), which stage08 takes in silence as before.
+
+regression/fuzz/pkfuzz.py generates structures and unions under
+every form of the pragma and holds their sizes, offsets, member bytes,
+compound assignments, copies and initializers to clang at -O2 and
+-Os (cfuzz's check); run-stage08-fuzz.sh runs it after cfuzz.
+stage08's run-tests.sh has test_pragma_pack and msg_pragma_pack.

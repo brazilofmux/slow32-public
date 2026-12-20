@@ -409,10 +409,10 @@ line, and the text:
 #endif
 ```
 
-`#pragma once` is described above.  Every other pragma is accepted
-and ignored -- `#pragma STDC FP_CONTRACT OFF` and its fellows of
-6.10.6 included, which ask for what stage08 always does (it never
-fuses a multiply and an add).  `_Pragma("text")` is the operator
+`#pragma once` is described above, and `#pragma pack` below.  Every
+other pragma is accepted and ignored -- `#pragma STDC FP_CONTRACT OFF`
+and its fellows of 6.10.6 included, which ask for what stage08 always
+does (it never fuses a multiply and an add).  `_Pragma("text")` is the operator
 form: it is `#pragma text`, and since it is an expression of the
 text and not a line, a macro can make one.
 
@@ -431,6 +431,60 @@ int main(void)
 
 ```{.output}
 generated.c 100
+```
+
+`#pragma pack` is clang's, which is GCC's and Microsoft's: it sets
+the most any member of a structure or union defined after it may be
+aligned to, so that a structure matches a layout fixed elsewhere --
+a file's header, a device's registers.
+
+| Form | Effect |
+|---|---|
+| `pack(n)` | members aligned to at most `n`, a power of two up to 16 |
+| `pack()` | members aligned as their types are again |
+| `pack(push)`, `pack(push, n)` | the value saved, then `n` set |
+| `pack(push, name)`, `pack(push, name, n)` | the same, the save labelled |
+| `pack(pop)`, `pack(pop, n)` | the last value saved restored, then `n` |
+| `pack(pop, name)` | back to the save labelled `name`, those after it dropped |
+| `pack(show)` | a warning that says the value |
+
+The arguments are macro-expanded.  The value is the one in force at
+a definition's `{`.  It caps an `_Alignas` too, and it changes how
+bit-fields are placed: under any `pack` a bit-field takes the next
+bit, whatever boundary that crosses (chapter 7).  A malformed pragma
+is passed over with a warning, as are a `pop` with nothing saved, a
+header that leaves the value changed, and a `push` never popped by
+the end of the file.
+
+```{.c .run}
+#include <stdio.h>
+#include <stddef.h>
+
+#pragma pack(push, 1)
+struct header {             /* 7 bytes, as on the disk */
+    char tag[3];
+    unsigned length;
+};
+struct bits {
+    unsigned char flag : 7;
+    unsigned count : 32;    /* bits 7 to 38 */
+};
+#pragma pack(pop)
+
+int main(void)
+{
+    struct bits b = { 1, 4000000000u };
+
+    printf("%zu %zu %zu\n", sizeof(struct header),
+           offsetof(struct header, length), sizeof(struct bits));
+    printf("%u %u\n", (unsigned)b.flag, b.count);
+    return 0;
+}
+```
+
+```{.output}
+7 3 5
+1 4000000000
 ```
 
 ## Predefined macros

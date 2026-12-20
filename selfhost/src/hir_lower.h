@@ -1239,11 +1239,62 @@ static int hl_bf_unit_addr(Node *member) {
     return addr;
 }
 
-/* Storage-unit load type for a bit-field's declared base type.  Use the
+/* Storage-unit load type for a bit-field member: its declared base
+ * type's, or the narrower unit #pragma pack left it (bit_unit).  Use the
  * UNSIGNED form so the load zero-extends; the extract step adds the
  * correct sign bits. */
-static int hl_bf_unit_ty(int member_ty) {
-    return (member_ty & TY_BASE_MASK) | TY_UNSIGNED;
+static int hl_bf_unit_ty(Node *member) {
+    if (member->bit_unit == 1) return TY_CHAR | TY_UNSIGNED;
+    if (member->bit_unit == 2) return TY_SHORT | TY_UNSIGNED;
+    if (member->bit_unit == 4) return TY_INT | TY_UNSIGNED;
+    return (member->ty & TY_BASE_MASK) | TY_UNSIGNED;
+}
+
+/* A packed bit-field across 3 or 5 bytes (bit_unit): its unit is read
+ * and written as 2 or 4 bytes, then the byte after them.  The byte's
+ * address, marked volatile as the unit's is. */
+static int hl_bf_hi_addr(int base_addr, Node *m) {
+    int a;
+    a = hi_emit(HI_ADDI, HL_ADDR_TY, base_addr, -1, m->bit_unit - 1, NULL);
+    if (m->is_vol) h_voladdr[a] = 1;
+    return a;
+}
+
+/* A bit-field member's value, from its unit at base_addr. */
+static int hl_bf_read(int base_addr, Node *m) {
+    int uns;
+    int lo;
+    int hi;
+    int sh;
+    int lbits;
+    uns = (m->ty & TY_UNSIGNED) != 0;
+    if (m->bit_unit != 3 && m->bit_unit != 5)
+        return hl_bf_load(base_addr, hl_bf_unit_ty(m), m->bit_width, m->bit_off, uns);
+    lbits = (m->bit_unit - 1) * 8;
+    lo = hi_emit(HI_LOAD, (m->bit_unit == 3 ? TY_SHORT : TY_INT) | TY_UNSIGNED, base_addr, -1, 0, NULL);
+    hi = hi_emit(HI_LOAD, TY_CHAR | TY_UNSIGNED, hl_bf_hi_addr(base_addr, m), -1, 0, NULL);
+    if (m->bit_off != 0) {
+        sh = hi_emit(HI_ICONST, TY_INT, -1, -1, m->bit_off, NULL);
+        lo = hi_emit(HI_SRL, TY_INT, lo, sh, 0, NULL);
+    }
+    sh = hi_emit(HI_ICONST, TY_INT, -1, -1, lbits - m->bit_off, NULL);
+    hi = hi_emit(HI_SLL, TY_INT, hi, sh, 0, NULL);
+    return hl_bf_extract(hi_emit(HI_OR, TY_INT, lo, hi, 0, NULL), m->bit_width, 0, uns);
+}
+
+/* Store the low bit_width bits of new_bits into bit-field m's unit at
+ * base_addr; the value stored, as hl_bf_store. */
+static int hl_bf_write(int base_addr, Node *m, int new_bits) {
+    int lw;
+    int sh;
+    if (m->bit_unit != 3 && m->bit_unit != 5)
+        return hl_bf_store(base_addr, hl_bf_unit_ty(m), m->bit_width, m->bit_off, new_bits);
+    lw = (m->bit_unit - 1) * 8 - m->bit_off;     /* the bits below the last byte */
+    hl_bf_store(base_addr, (m->bit_unit == 3 ? TY_SHORT : TY_INT) | TY_UNSIGNED, lw, m->bit_off, new_bits);
+    sh = hi_emit(HI_ICONST, TY_INT, -1, -1, lw, NULL);
+    hl_bf_store(hl_bf_hi_addr(base_addr, m), TY_CHAR | TY_UNSIGNED, m->bit_width - lw, 0,
+                hi_emit(HI_SRL, TY_INT, new_bits, sh, 0, NULL));
+    return hl_bf_extract(new_bits, m->bit_width, 0, 1);
 }
 
 /* --- Address computation (lvalue → HIR addr instruction) --- */
@@ -2987,12 +3038,9 @@ static int hl_expr_main(Node *n) {
         if (n->lhs->kind == ND_MEMBER && n->lhs->bit_width > 0) {
             int base_addr;
             int rhs_val;
-            int unit_ty;
             base_addr = hl_bf_unit_addr(n->lhs);
-            unit_ty = hl_bf_unit_ty(n->lhs->ty);
             rhs_val = hl_expr(n->rhs);
-            hl_bf_store(base_addr, unit_ty, n->lhs->bit_width,
-                        n->lhs->bit_off, rhs_val);
+            hl_bf_write(base_addr, n->lhs, rhs_val);
             return rhs_val;
         }
         if (ty_is_struct(n->ty)) {
@@ -3760,23 +3808,17 @@ static int hl_expr_main(Node *n) {
         /* Bit-field LHS: extract old, apply op, RMW the unit. */
         if (n->lhs->kind == ND_MEMBER && n->lhs->bit_width > 0) {
             int base_addr;
-            int unit_ty;
             int unsigned_bf;
-            int unit_val;
             int rhs_val;
             int new_val;
             int kop;
             base_addr = hl_bf_unit_addr(n->lhs);
-            unit_ty = hl_bf_unit_ty(n->lhs->ty);
             unsigned_bf = (n->lhs->ty & TY_UNSIGNED) != 0;
-            unit_val = hi_emit(HI_LOAD, unit_ty, base_addr, -1, 0, NULL);
-            old_val = hl_bf_extract(unit_val, n->lhs->bit_width,
-                                    n->lhs->bit_off, unsigned_bf);
+            old_val = hl_bf_read(base_addr, n->lhs);
             rhs_val = hl_expr(n->rhs);
             new_val = hl_bf_op(n, old_val, rhs_val);
             new_val = hl_bool_value(n->lhs, new_val);
-            hl_bf_store(base_addr, unit_ty, n->lhs->bit_width,
-                        n->lhs->bit_off, new_val);
+            hl_bf_write(base_addr, n->lhs, new_val);
             /* the value is the field's new value, cut to its width:
              * (s.x += 1) for a 3-bit x holding 7 was 8 */
             return hl_bf_extract(new_val, n->lhs->bit_width, 0, unsigned_bf);
@@ -3962,17 +4004,10 @@ static int hl_expr_main(Node *n) {
         /* Bit-field LHS: extract old, +/-1, RMW unit, return old. */
         if (n->lhs->kind == ND_MEMBER && n->lhs->bit_width > 0) {
             int base_addr;
-            int unit_ty;
-            int unsigned_bf;
-            int unit_val;
             int one;
             int new_val;
             base_addr = hl_bf_unit_addr(n->lhs);
-            unit_ty = hl_bf_unit_ty(n->lhs->ty);
-            unsigned_bf = (n->lhs->ty & TY_UNSIGNED) != 0;
-            unit_val = hi_emit(HI_LOAD, unit_ty, base_addr, -1, 0, NULL);
-            old_val = hl_bf_extract(unit_val, n->lhs->bit_width,
-                                    n->lhs->bit_off, unsigned_bf);
+            old_val = hl_bf_read(base_addr, n->lhs);
             one = hi_emit(HI_ICONST, TY_INT, -1, -1, 1, NULL);
             if (n->kind == ND_POST_INC) {
                 new_val = hi_emit(HI_ADD, TY_INT, old_val, one, 0, NULL);
@@ -3980,8 +4015,7 @@ static int hl_expr_main(Node *n) {
                 new_val = hi_emit(HI_SUB, TY_INT, old_val, one, 0, NULL);
             }
             new_val = hl_bool_value(n->lhs, new_val);  /* a _Bool field: b++ is 1 */
-            hl_bf_store(base_addr, unit_ty, n->lhs->bit_width,
-                        n->lhs->bit_off, new_val);
+            hl_bf_write(base_addr, n->lhs, new_val);
             return old_val;
         }
         addr = hl_addr(n->lhs);
@@ -4298,16 +4332,7 @@ static int hl_expr_main(Node *n) {
 
     /* Member access */
     if (n->kind == ND_MEMBER) {
-        if (n->bit_width > 0) {
-            int base_addr;
-            int unit_ty;
-            int unsigned_bf;
-            base_addr = hl_bf_unit_addr(n);
-            unit_ty = hl_bf_unit_ty(n->ty);
-            unsigned_bf = (n->ty & TY_UNSIGNED) != 0;
-            return hl_bf_load(base_addr, unit_ty, n->bit_width, n->bit_off,
-                              unsigned_bf);
-        }
+        if (n->bit_width > 0) return hl_bf_read(hl_bf_unit_addr(n), n);
         addr = hl_addr(n);
         if (ty_is_struct(n->ty) || n->is_array) return addr;
 #ifdef S12CC_X64_HOST

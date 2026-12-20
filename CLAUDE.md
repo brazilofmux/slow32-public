@@ -534,7 +534,11 @@ cd ~/slow-32/regression && ./run-local-symbols.sh
 # above had all passed, several in the kit for weeks.  `reduce SEED`
 # shrinks a failure to a test for selfhost/stage08/tests.  ~1,400/min wide,
 # ~2,200 narrow (M5; clang builds each program twice).
-cd ~/slow-32/regression && ./run-stage08-fuzz.sh            # 2,000 seeds x 2 profiles
+# The script then runs fuzz/pkfuzz.py as many times: structures and unions
+# under #pragma pack, their sizes, offsets and the bytes each member's store
+# leaves held to clang's (selfhost ISSUES-147).  Its first 500 found unions
+# with unnamed bit-fields laid out unlike clang's, packing or not.
+cd ~/slow-32/regression && ./run-stage08-fuzz.sh            # 2,000 seeds x 2 profiles, + pkfuzz
 cd ~/slow-32/regression/fuzz && ./cfuzz.py reduce SEED --profile wide   # shrink one
 
 # Its Fortran sibling: ffuzz.py generates fixed-form Fortran 77 with one answer

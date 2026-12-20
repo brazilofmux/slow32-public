@@ -432,6 +432,7 @@ static int pp_incdepth_cap;
 static char *pp_incfile;     /* the includer's name ... */
 static int *pp_incif;        /* pp_dep when the file began */
 static int *pp_incline;      /* ... and its #include's line */
+static int *pp_incpack;      /* #pragma pack's value when the file began */
 /* The -I directories, each a string of its own with its '/' (16 of
    them, 254 bytes each, the rest dropped without a word). */
 static char **pp_idir;
@@ -445,6 +446,7 @@ static void pp_inc_room(int need) {
         tab_add(&pp_incfile, PP_FILE_LEN, TAB_PP_INC, 0);
         tab_add((char **)&pp_incif, (int)sizeof(int), TAB_PP_INC, 0);
         tab_add((char **)&pp_incline, (int)sizeof(int), TAB_PP_INC, 0);
+        tab_add((char **)&pp_incpack, (int)sizeof(int), TAB_PP_INC, 0);
     }
     tab_grow(TAB_PP_INC, &pp_incdepth_cap, 16, need);
 }
@@ -2772,6 +2774,311 @@ static void pp_once_room(int need) {
 }
 
 
+/* #pragma pack, as clang has it (and GCC and Microsoft before it): the
+ * most a member of a structure or union defined after it may be aligned
+ * to, a power of two up to 16, or 0 for its own alignment.  It was
+ * skipped, and a packed structure had one layout here and another in
+ * clang, the two compilers' objects reading each other's bytes at
+ * different offsets (C manual appendix B).  The layout reads pp_pack at
+ * the definition's brace (parser.h, ps_pack_align).
+ *
+ *   pack(n)  pack()  pack(push[, label][, n])  pack(pop[, label | n])
+ *   pack(show)
+ *
+ * A pop restores the value its push saved; pop with a label goes back to
+ * that label's push, past those above it.  The arguments are macro-
+ * expanded.  Anything malformed is passed over with clang's warning,
+ * and a push never popped is warned of at the end (pp_pack_eof). */
+static int pp_pack;
+static int *pp_pack_val;      /* a push: the value it saved ... */
+static char **pp_pack_lbl;    /* ... its label, or 0 ... */
+static int *pp_pack_file;     /* ... and where it was */
+static int *pp_pack_line;
+static int pp_npack;
+static int pp_pack_cap;
+
+/* room for need levels (tables.h, TAB_PP_PACK) */
+static void pp_pack_room(int need) {
+    if (need <= pp_pack_cap) return;
+    if (pp_pack_cap == 0) {
+        tab_add((char **)&pp_pack_val, (int)sizeof(int), TAB_PP_PACK, 0);
+        tab_add((char **)&pp_pack_lbl, (int)sizeof(char *), TAB_PP_PACK, 0);
+        tab_add((char **)&pp_pack_file, (int)sizeof(int), TAB_PP_PACK, 0);
+        tab_add((char **)&pp_pack_line, (int)sizeof(int), TAB_PP_PACK, 0);
+    }
+    tab_grow(TAB_PP_PACK, &pp_pack_cap, 16, need);
+}
+
+/* The pragma's tokens, read from its text (one line, its splices
+ * taken out; a newline is left only inside a comment): ( ) , an identifier
+ * (pk_name), a number (pk_num, -1 for one that is no integer constant
+ * or is past 2^20), 'x' anything else, 0 the end.  An object-like
+ * macro's body is read in its place, nested to 16 deep, a macro not
+ * inside itself. */
+static char *pk_p;
+static char *pk_stk[16];      /* the texts the macros interrupted */
+static int pk_mac[16];        /* ... and the macro each is in */
+static int pk_dep;
+static int pk_tok;
+static int pk_num;
+static char pk_name[256];
+
+static int pk_idch(int c) {
+    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95;
+}
+
+/* An integer constant's spelling at s, n bytes, to pk_num */
+static void pk_number(char *s, int n) {
+    int i;
+    int base;
+    int d;
+    int v;
+    i = 0;
+    base = 10;
+    v = 0;
+    if (n > 1 && s[0] == 48 && (s[1] == 120 || s[1] == 88)) { base = 16; i = 2; }
+    else if (s[0] == 48) base = 8;
+    pk_num = -1;
+    if (base == 16 && i >= n) return;
+    while (i < n) {
+        d = s[i];
+        if (d >= 48 && d <= 57) d = d - 48;
+        else if (base == 16 && d >= 97 && d <= 102) d = d - 87;
+        else if (base == 16 && d >= 65 && d <= 70) d = d - 55;
+        else break;
+        if (d >= base) return;
+        if (v < 1048576) v = v * base + d;
+        i = i + 1;
+    }
+    /* the suffix: u and l or ll, either order, either case */
+    while (i < n && (s[i] == 117 || s[i] == 85 || s[i] == 108 || s[i] == 76)) i = i + 1;
+    if (i < n) return;
+    pk_num = v < 1048576 ? v : -1;
+}
+
+static void pk_next(void) {
+    char *b;
+    int n;
+    int di;
+    int k;
+    while (1) {
+        while (*pk_p == 32 || *pk_p == 9 || *pk_p == 13 || *pk_p == 10) pk_p = pk_p + 1;
+        if (*pk_p == 47 && pk_p[1] == 42) {
+            pk_p = pk_p + 2;
+            while (*pk_p != 0 && !(*pk_p == 42 && pk_p[1] == 47)) pk_p = pk_p + 1;
+            if (*pk_p != 0) pk_p = pk_p + 2;
+            continue;
+        }
+        if ((*pk_p == 47 && pk_p[1] == 47) || *pk_p == 0) {
+            if (pk_dep > 0) {           /* a macro's body ends */
+                pk_dep = pk_dep - 1;
+                pk_p = pk_stk[pk_dep];
+                continue;
+            }
+            pk_tok = 0;
+            return;
+        }
+        break;
+    }
+    b = pk_p;
+    if (*b == 40 || *b == 41 || *b == 44) {
+        pk_tok = *b;
+        pk_p = b + 1;
+        return;
+    }
+    if ((*b >= 48 && *b <= 57) || (*b == 46 && b[1] >= 48 && b[1] <= 57)) {
+        /* a pp-number (6.4.8) */
+        n = 0;
+        while (pk_idch(b[n]) || b[n] == 46 ||
+               ((b[n] == 43 || b[n] == 45) && n > 0 &&
+                (b[n - 1] == 101 || b[n - 1] == 69 || b[n - 1] == 112 || b[n - 1] == 80)))
+            n = n + 1;
+        pk_p = b + n;
+        pk_tok = 110;
+        pk_number(b, n);
+        return;
+    }
+    if (pk_idch(*b)) {
+        n = 0;
+        while (pk_idch(b[n])) {
+            if (n < 255) pk_name[n] = b[n];
+            n = n + 1;
+        }
+        pk_name[n < 255 ? n : 255] = 0;
+        pk_p = b + n;
+        pk_tok = 105;
+        di = pp_find(pk_name);
+        if (di < 0 || pp_dnpar[di] >= 0) return;
+        k = 0;
+        while (k < pk_dep && pk_mac[k] != di) k = k + 1;
+        if (k < pk_dep || pk_dep >= 16) return;
+        if (pp_dbody[di] == 0) {
+            pk_tok = 110;
+            pk_num = pp_dval[di] >= 0 && pp_dval[di] < 1048576 ? pp_dval[di] : -1;
+            return;
+        }
+        pk_stk[pk_dep] = pk_p;
+        pk_mac[pk_dep] = di;
+        pk_dep = pk_dep + 1;
+        pk_p = pp_dbody[di];
+        pk_next();
+        return;
+    }
+    pk_tok = 120;
+    pk_p = b + 1;
+}
+
+static void pp_pack_warn(int line, char *msg) {
+    pp_where_at(pp_file_id, line);
+    fdputs("warning: ", 2);
+    fdputs(msg, 2);
+    fdputc(10, 2);
+}
+
+/* #pragma pack's text, after the word pack, on line `line` */
+static void pp_pragma_pack(char *text, int line) {
+    int push;
+    int pop;
+    int show;
+    int set;
+    int n;
+    int i;
+    char *lbl;
+    pk_p = text;
+    pk_dep = 0;
+    push = 0;
+    pop = 0;
+    show = 0;
+    set = 0;
+    n = 0;
+    lbl = 0;
+    pk_next();
+    if (pk_tok != 40) { pp_pack_warn(line, "missing '(' after '#pragma pack' - ignoring"); return; }
+    pk_next();
+    if (pk_tok == 110) {
+        set = 1;
+        n = pk_num;
+        pk_next();
+    } else if (pk_tok == 105) {
+        if (strcmp(pk_name, "show") == 0) {
+            show = 1;
+        } else if (strcmp(pk_name, "push") == 0 || strcmp(pk_name, "pop") == 0) {
+            push = pk_name[1] == 117;
+            pop = !push;
+            pk_next();
+            if (pk_tok == 44) {
+                pk_next();
+                if (pk_tok == 105) {
+                    lbl = strdup(pk_name);
+                    pk_next();
+                    if (pk_tok == 44) {
+                        pk_next();
+                        if (pk_tok != 110) {
+                            pp_pack_warn(line, "expected integer or identifier in '#pragma pack' - ignored");
+                            return;
+                        }
+                        set = 1;
+                        n = pk_num;
+                        pk_next();
+                    }
+                } else if (pk_tok == 110) {
+                    set = 1;
+                    n = pk_num;
+                    pk_next();
+                } else {
+                    pp_pack_warn(line, "expected integer or identifier in '#pragma pack' - ignored");
+                    return;
+                }
+            }
+        } else {
+            pp_pack_warn(line, "unknown action for '#pragma pack' - ignored");
+            return;
+        }
+        if (show) pk_next();
+    }
+    if (pk_tok != 41) { pp_pack_warn(line, "missing ')' after '#pragma pack' - ignoring"); return; }
+    pk_next();
+    if (pk_tok != 0) { pp_pack_warn(line, "extra tokens at end of '#pragma pack' - ignored"); return; }
+    if (set && (n < 0 || n > 16 || (n & (n - 1)) != 0)) {
+        pp_pack_warn(line, "expected #pragma pack parameter to be '1', '2', '4', '8', or '16'");
+        return;
+    }
+    if (show) {
+        /* clang's: 8 when no value is set, "this should come from the target" */
+        pp_where_at(pp_file_id, line);
+        fdputs("warning: value of #pragma pack(show) == ", 2);
+        fdputuint(2, pp_pack != 0 ? pp_pack : 8);
+        fdputc(10, 2);
+        return;
+    }
+    if (pop) {
+        if (set && lbl != 0) pp_pack_warn(line, "specifying both a name and alignment to 'pop' is undefined");
+        if (pp_npack == 0) pp_pack_warn(line, "#pragma pack(pop, ...) failed: stack empty");
+    }
+    if (push) {
+        pp_pack_room(pp_npack + 1);
+        pp_pack_val[pp_npack] = pp_pack;
+        pp_pack_lbl[pp_npack] = lbl;
+        pp_pack_file[pp_npack] = pp_file_id;
+        pp_pack_line[pp_npack] = line;
+        pp_npack = pp_npack + 1;
+    } else if (pop && lbl != 0) {
+        i = pp_npack - 1;
+        while (i >= 0 && (pp_pack_lbl[i] == 0 || strcmp(pp_pack_lbl[i], lbl) != 0)) i = i - 1;
+        if (i >= 0) {
+            pp_pack = pp_pack_val[i];
+            pp_npack = i;
+        }
+    } else if (pop && pp_npack > 0) {
+        pp_npack = pp_npack - 1;
+        pp_pack = pp_pack_val[pp_npack];
+    }
+    if (set) pp_pack = n;
+    else if (!push && !pop) pp_pack = 0;      /* pack() */
+}
+
+/* #pragma pack as a directive: its line, the splices taken out */
+static void pp_pack_directive(void) {
+    int line;
+    int start;
+    int i;
+    int k;
+    char *t;
+    line = lex_line;
+    start = lex_pos;
+    pp_skip_line();
+    t = malloc(lex_pos - start + 1);
+    if (!t) {
+        fdputs("s12cc: out of memory\n", 2);
+        exit(1);
+    }
+    i = start;
+    k = 0;
+    while (i < lex_pos) {
+        if (lex_src[i] == 92 && lex_src[i + 1] == 10) { i = i + 2; continue; }
+        if (lex_src[i] == 92 && lex_src[i + 1] == 13 && lex_src[i + 2] == 10) { i = i + 3; continue; }
+        t[k] = lex_src[i];
+        k = k + 1;
+        i = i + 1;
+    }
+    t[k] = 0;
+    pp_pragma_pack(t, line);
+    free(t);
+    pp_sync();
+}
+
+/* The end of the translation unit: each push never popped, the last
+ * first, as clang lists them. */
+static void pp_pack_eof(void) {
+    int i;
+    i = pp_npack - 1;
+    while (i >= 0) {
+        pp_where_at(pp_pack_file[i], pp_pack_line[i]);
+        fdputs("warning: unterminated '#pragma pack (push, ...)' at end of file\n", 2);
+        i = i - 1;
+    }
+}
+
 static int pp_is_once(char *path) {
     int i;
     i = 0;
@@ -3451,6 +3758,7 @@ static void pp_pushdir(void) {
         memcpy(pp_incfile + d * PP_FILE_LEN, pp_curfile, PP_FILE_LEN);
         pp_incline[d] = lex_line;
         pp_incif[d] = pp_dep;
+        pp_incpack[d] = pp_pack;
         i = 0;
         last_slash = -1;
         while (lex_src[lex_pos] != 10 && lex_src[lex_pos] != 0 && i < PP_FILE_LEN - 1) {
@@ -3489,6 +3797,9 @@ static void pp_popdir(void) {
         pp_file_note();
         lex_line = pp_incline[d] - 1;
     }
+    /* a header that leaves #pragma pack changed, as clang warns */
+    if (pp_pack != pp_incpack[d])
+        pp_pack_warn(pp_incline[d], "the current #pragma pack alignment value is modified in the included file");
     pp_skip_line();
     pp_sync();
 }
@@ -3817,6 +4128,10 @@ static void pp_directive(void) {
             pp_once_room(pp_nonce + 1);   /* past a fixed 512, ignored */
             pp_once[pp_nonce] = strdup(pp_curfile);
             pp_nonce = pp_nonce + 1;
+        }
+        if (strcmp(name, "pack") == 0) {
+            pp_pack_directive();
+            return;
         }
         pp_skip_line();
         pp_sync();

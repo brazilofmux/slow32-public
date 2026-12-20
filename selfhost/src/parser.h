@@ -1199,8 +1199,8 @@ static void ps_stray(void) {
 }
 
 /* The _Pragma operator (6.10.9): _Pragma ( string-literal ), the string
- * destringized and taken as a #pragma -- only `once` does anything, as
- * for the directive; the rest are skipped.  The cursor is on _Pragma.
+ * destringized and taken as a #pragma -- only `once` and `pack` do
+ * anything, as for the directive; the rest are skipped.  The cursor is on _Pragma.
  * A macro may produce it: DO_PRAGMA(x) _Pragma(#x).  It was an
  * undeclared identifier. */
 static void ps_pragma_operator(void) {
@@ -1217,6 +1217,18 @@ static void ps_pragma_operator(void) {
         pp_once_room(pp_nonce + 1);
         pp_once[pp_nonce] = strdup(pp_curfile);
         pp_nonce = pp_nonce + 1;
+    }
+    if (n >= 4 && strncmp(sp, "pack", 4) == 0 && (n == 4 || !pk_idch(sp[4]))) {
+        char *t;
+        t = malloc(n - 3);
+        if (!t) {
+            fdputs("s12cc: out of memory\n", 2);
+            exit(1);
+        }
+        memcpy(t, sp + 4, n - 4);
+        t[n - 4] = 0;
+        pp_pragma_pack(t, lex_line);
+        free(t);
     }
     next();
     if (lex_tok != TK_RPAREN) p_error("_Pragma takes a parenthesized string literal");
@@ -2700,10 +2712,19 @@ static void add_anonymous_aggregate_members(int owner_si, int nested_ty, int bas
             stm_synth[stm_count] = 1;
             stm_bit_off[stm_count] = stm_bit_off[i];
             stm_bit_width[stm_count] = stm_bit_width[i];
+            stm_bf_unit[stm_count] = stm_bf_unit[i];
             stm_count = stm_count + 1;
         }
         i = i + 1;
     }
+}
+
+/* A member's alignment under #pragma pack, pack read at the definition's
+ * brace (pp_pack): no more than pack when one is set, an _Alignas's too,
+ * as clang has it. */
+static int ps_pack_align(int a, int pack) {
+    if (pack > 0 && a > pack) return pack;
+    return a;
 }
 
 /* --- Bit-field allocation (6.7.2.1p11) ---
@@ -2722,21 +2743,47 @@ static void add_anonymous_aggregate_members(int owner_si, int nested_ty, int bas
  * after the last bit-field, or -1 when the last member was not one and
  * the next starts at the byte cursor *cur_off.
  *
+ * Under any #pragma pack a field never moves on: it takes the next bit,
+ * whatever boundary it crosses (clang's AllowPadding), so pack(1) puts
+ * `char c : 7; int x : 32;` at bit 7, its bits in bytes 0 to 4.  A `:0`
+ * still goes to T's own boundary.  ps_bf_units then gives each field of
+ * a packed structure the bytes it covers as its unit.
+ *
  * bf_alloc places a field of width bits (0 for `:0`) and returns the
  * byte offset of the T-sized unit the lowering loads and stores, its bit
  * offset within that unit in *bit_off_out; *cur_off becomes the first
  * byte wholly past the bits. */
-static int bf_alloc(int dty, int width, int *cur_off, int *bfbit, int *bit_off_out) {
+static int bf_alloc(int dty, int width, int pack, int *cur_off, int *bfbit, int *bit_off_out) {
     int ubits;
     int p;
     ubits = ty_align(dty) * 8;
     p = *bfbit >= 0 ? *bfbit : *cur_off * 8;
-    if (width == 0 || p / ubits != (p + width - 1) / ubits)
+    if (width == 0 || (pack == 0 && p % ubits + width > ubits))
         p = ((p + ubits - 1) / ubits) * ubits;
     *bfbit = p + width;
     *cur_off = (*bfbit + 7) / 8;
     *bit_off_out = p % ubits;
     return (p / ubits) * ty_align(dty);
+}
+
+/* After a packed structure or union si is laid out, each bit-field's
+ * unit is the bytes its bits cover (stm_bf_unit), 1 to 5 of them: a
+ * T-sized unit could reach past the structure's end (pack(1) struct
+ * { char c; int x : 3; } is 2 bytes) or miss bits that cross it.  The
+ * lowering reads 3 and 5 as 2 or 4 and a byte (hl_bf_read). */
+static void ps_bf_units(int si) {
+    int mi;
+    int p;
+    mi = st_first[si];
+    while (mi < stm_count) {
+        if (stm_owner[mi] == si && !stm_synth[mi] && stm_bit_width[mi] > 0) {
+            p = stm_off[mi] * 8 + stm_bit_off[mi];
+            stm_off[mi] = p / 8;
+            stm_bit_off[mi] = p % 8;
+            stm_bf_unit[mi] = (p % 8 + stm_bit_width[mi] + 7) / 8;
+        }
+        mi = mi + 1;
+    }
 }
 
 /* Bit-fields are restricted to integer base types no wider than 32 bits.
@@ -3125,7 +3172,9 @@ static int parse_type(void) {
             int max_align;
             int bfbit;      /* the bit-field cursor; see bf_alloc */
             int sv_alignas; /* the declaration's, which a member's would replace */
+            int pack;       /* #pragma pack's, or 0 */
             sv_alignas = ps_type_alignas;
+            pack = pp_pack;
             next();
             if (!ps_tag_defines_here(si)) {
                 si = add_struct(nm);
@@ -3189,7 +3238,7 @@ static int parse_type(void) {
                             p_error("bit-field width exceeds type size");
                             return TY_INT;
                         }
-                        bf_alloc(dty, bf_width, &off, &bfbit, &bf_bit_off);
+                        bf_alloc(dty, bf_width, pack, &off, &bfbit, &bf_bit_off);
                         goto struct_comma_check;
                     }
                     is_fn_ptr_member = 0;
@@ -3202,7 +3251,7 @@ static int parse_type(void) {
                         int malign;
                         require_complete_type(member_ty, "incomplete anonymous struct member");
                         bfbit = -1;
-                        malign = ty_align(member_ty);
+                        malign = ps_pack_align(ty_align(member_ty), pack);
                         if (malign > 1)
                             off = ((off + malign - 1) / malign) * malign;
                         if (malign > max_align) max_align = malign;
@@ -3308,8 +3357,9 @@ static int parse_type(void) {
                             p_error("bit-field width exceeds type size");
                             return TY_INT;
                         }
-                        bf_byte_off = bf_alloc(dty, bf_width, &off, &bfbit, &bf_bit_off);
-                        if (ty_align(dty) > max_align) max_align = ty_align(dty);
+                        bf_byte_off = bf_alloc(dty, bf_width, pack, &off, &bfbit, &bf_bit_off);
+                        if (ps_pack_align(ty_align(dty), pack) > max_align)
+                            max_align = ps_pack_align(ty_align(dty), pack);
                         stm_owner[stm_count] = si;
                         stm_type[stm_count] = dty;
                         stm_vol[stm_count] = ps_type_volb;
@@ -3320,6 +3370,7 @@ static int parse_type(void) {
                         stm_synth[stm_count] = 0;
                         stm_bit_off[stm_count] = bf_bit_off;
                         stm_bit_width[stm_count] = bf_width;
+                        stm_bf_unit[stm_count] = 0;
                         stm_cty[stm_count] = ps_member_cty(stm_count);
                         stm_count = stm_count + 1;
                         st_nfields[si] = st_nfields[si] + 1;
@@ -3363,7 +3414,7 @@ static int parse_type(void) {
                      * char[16] member took a pointer's 4 (SQLite's
                      * yDbMask; 6.7.8-typedef-array-align). */
                     {
-                        int malign = ps_member_align(member_ty, malignas);
+                        int malign = ps_pack_align(ps_member_align(member_ty, malignas), pack);
                         if (malign > 1)
                             off = ((off + malign - 1) / malign) * malign;
                         if (malign > max_align) max_align = malign;
@@ -3473,6 +3524,7 @@ static int parse_type(void) {
              * instead of 10, so mpatch++ strode past the on-disk data
              * and the first multi-patch texture (COMP2) read garbage. */
             st_size[si] = ((off + max_align - 1) / max_align) * max_align;
+            if (pack > 0) ps_bf_units(si);
             ps_check_dup_members(si);
         } else {
             /* Forward declaration or reference: struct Name (no brace) */
@@ -3499,7 +3551,9 @@ static int parse_type(void) {
             /* Union definition: union Name { ... } */
             int max_align;
             int sv_alignas;
+            int pack;       /* #pragma pack's, or 0 */
             sv_alignas = ps_type_alignas;
+            pack = pp_pack;
             next();
             if (!ps_tag_defines_here(si)) {
                 si = add_struct(nm);
@@ -3538,9 +3592,12 @@ static int parse_type(void) {
                         while (ty_is_ptr(dty)) dty = ty_deref(dty);
                         dty = ps_declarator_stars(dty, mbase_cty);
                     }
-                    /* Anonymous bit-field in union: 'type :W;' — affects
-                     * sizeof / alignment only.  Unions don't pack, so
-                     * there's no unit cursor to track. */
+                    /* Anonymous bit-field in union: 'type :W;' -- its
+                     * bytes count toward the size, but, as in a structure,
+                     * only a named field gives its type's alignment:
+                     * union { int : 15; char c; } is 2 bytes, as clang has
+                     * it, and was 4.  Unions don't pack, so there's no
+                     * unit cursor to track. */
                     if (lex_tok == TK_COLON) {
                         next();
                         bf_width = parse_const_int();
@@ -3561,12 +3618,7 @@ static int parse_type(void) {
                             p_error("bit-field width exceeds type size");
                             return TY_INT;
                         }
-                        if (bf_width > 0) {
-                            int malign;
-                            if (ty_size(dty) > max_sz) max_sz = ty_size(dty);
-                            malign = ty_align(dty);
-                            if (malign > max_align) max_align = malign;
-                        }
+                        if ((bf_width + 7) / 8 > max_sz) max_sz = (bf_width + 7) / 8;
                         goto union_comma_check;
                     }
                     is_fn_ptr_member = 0;
@@ -3580,7 +3632,7 @@ static int parse_type(void) {
                         require_complete_type(member_ty, "incomplete anonymous union member");
                         add_anonymous_aggregate_members(si, member_ty, 0);
                         if (ty_size(member_ty) > max_sz) max_sz = ty_size(member_ty);
-                        malign = ty_align(member_ty);
+                        malign = ps_pack_align(ty_align(member_ty), pack);
                         if (malign > max_align) max_align = malign;
                         break;
                     }
@@ -3693,11 +3745,14 @@ static int parse_type(void) {
                         stm_synth[stm_count] = 0;
                         stm_bit_off[stm_count] = 0;
                         stm_bit_width[stm_count] = bf_width;
+                        stm_bf_unit[stm_count] = 0;
                         stm_cty[stm_count] = ps_member_cty(stm_count);
                         stm_count = stm_count + 1;
                         st_nfields[si] = st_nfields[si] + 1;
-                        if (ty_size(dty) > max_sz) max_sz = ty_size(dty);
-                        malign = ty_align(dty);
+                        /* the bytes its bits take; its alignment rounds
+                         * the union up to the type's size unless packed */
+                        if ((bf_width + 7) / 8 > max_sz) max_sz = (bf_width + 7) / 8;
+                        malign = ps_pack_align(ty_align(dty), pack);
                         if (malign > max_align) max_align = malign;
                         skip_gnu_decl_suffixes();
                         goto union_comma_check;
@@ -3765,7 +3820,7 @@ static int parse_type(void) {
                         stm_off[stm_count] = 0;
                         stm_synth[stm_count] = 0;
                         if (ty_size(member_ty) * arr_count > max_sz) max_sz = ty_size(member_ty) * arr_count;
-                        malign = ps_member_align(member_ty, malignas);
+                        malign = ps_pack_align(ps_member_align(member_ty, malignas), pack);
                         if (malign > max_align) max_align = malign;
                     } else {
                         int malign;
@@ -3779,7 +3834,7 @@ static int parse_type(void) {
                         stm_off[stm_count] = 0;
                         stm_synth[stm_count] = 0;
                         if (ty_size(member_ty) > max_sz) max_sz = ty_size(member_ty);
-                        malign = ps_member_align(member_ty, malignas);
+                        malign = ps_pack_align(ps_member_align(member_ty, malignas), pack);
                         if (malign > max_align) max_align = malign;
                     }
                     stm_cty[stm_count] = ps_member_cty(stm_count);
@@ -3797,6 +3852,7 @@ static int parse_type(void) {
              * of union keep each element naturally aligned. */
             st_align[si] = max_align;
             st_size[si] = ((max_sz + max_align - 1) / max_align) * max_align;
+            if (pack > 0) ps_bf_units(si);
             ps_check_dup_members(si);
         } else {
             /* Forward declaration or reference: union Name (no brace) */
@@ -6506,27 +6562,19 @@ static void ps_ginit_store_string(int gidx, int sp_idx, int count, int esize) {
  * bytes read, the field's bits replaced, written back (little-endian,
  * as bf_alloc numbers the bits). */
 static void ps_ginit_store_bits_at(int gidx, int rel_off, int mi, int v) {
-    unsigned cur;
-    unsigned mask;
     int usz;
-    int i;
+    int k;
+    int b;
     int p;
-    usz = ty_size(stm_type[mi]);
+    usz = stm_bf_unit[mi] > 0 ? stm_bf_unit[mi] : ty_size(stm_type[mi]);
     ps_ginit_ensure_len(gidx, rel_off + usz);
     p = ps_ginit_start[gidx] + rel_off;
-    cur = 0;
-    i = usz - 1;
-    while (i >= 0) {
-        cur = (cur << 8) | (unsigned)(ps_ginit_pool[p + i] & 255);
-        i = i - 1;
-    }
-    mask = stm_bit_width[mi] >= 32 ? 4294967295u : (1u << stm_bit_width[mi]) - 1u;
-    cur = (cur & ~(mask << stm_bit_off[mi])) | (((unsigned)v & mask) << stm_bit_off[mi]);
-    i = 0;
-    while (i < usz) {
-        ps_ginit_pool[p + i] = cur & 255;
-        cur = cur >> 8;
-        i = i + 1;
+    k = 0;
+    while (k < stm_bit_width[mi]) {     /* a bit at a time: a unit may be 5 bytes */
+        b = stm_bit_off[mi] + k;
+        if (((unsigned)v >> k) & 1u) ps_ginit_pool[p + b / 8] = ps_ginit_pool[p + b / 8] | (1 << (b % 8));
+        else ps_ginit_pool[p + b / 8] = ps_ginit_pool[p + b / 8] & ~(1 << (b % 8));
+        k = k + 1;
     }
 }
 
@@ -9100,6 +9148,7 @@ static Node *parse_postfix_from(Node *n) {
             }
             n = nd_member(n, stm_off[mi], stm_type[mi], stm_is_arr[mi], stm_arr_size[mi],
                           stm_bit_off[mi], stm_bit_width[mi]);
+            n->bit_unit = stm_bf_unit[mi];
             n->cty = stm_cty[mi];     /* sema adds the structure's qualifiers */
             if (stm_vol[mi]) ps_var_vol(n, stm_type[mi], stm_is_arr[mi], 1, 0);
             n->offset = stm_fpbase[mi];
@@ -9131,6 +9180,7 @@ static Node *parse_postfix_from(Node *n) {
             }
             n = nd_member(n, stm_off[mi], stm_type[mi], stm_is_arr[mi], stm_arr_size[mi],
                           stm_bit_off[mi], stm_bit_width[mi]);
+            n->bit_unit = stm_bf_unit[mi];
             n->cty = stm_cty[mi];     /* sema adds the structure's qualifiers */
             if (stm_vol[mi]) ps_var_vol(n, stm_type[mi], stm_is_arr[mi], 1, 0);
             n->offset = stm_fpbase[mi];
@@ -9568,6 +9618,7 @@ static void local_init_bitfield(int rel_off, int mi) {
     }
     m = nd_member(local_init_base(), rel_off + stm_off[mi], stm_type[mi], 0, 0,
                   stm_bit_off[mi], stm_bit_width[mi]);
+    m->bit_unit = stm_bf_unit[mi];
     m->cty = stm_cty[mi] > 0 ? ct_unqual(stm_cty[mi]) : 0;
     m = nd_assign(m, e);
     if (stm_cty[mi] > 0) m->attr = AT_INIT;    /* graded at the field's width */
@@ -13042,6 +13093,7 @@ static Node *parse_program(void) {
         ps_note_noreturn();
         if (f && f->kind == ND_FUNC) ps_func_defined(f->name);
         if (lex_tok == TK_EOF) {
+            pp_pack_eof();
             ps_tentative_warn();
             ps_undefined_fn_warn();
         }

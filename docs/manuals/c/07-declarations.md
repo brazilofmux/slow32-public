@@ -70,7 +70,10 @@ its size is its largest member's, rounded likewise (6.7.2.1).  The
 alignments are chapter 5's.  Bit-fields are packed into units of
 their declared type, low bits first, and a field that would cross a
 unit boundary starts the next unit; a bit-field of width 0 ends the
-current unit (chapter 5).
+current unit (chapter 5).  Under `#pragma pack` (chapter 4) no member
+is aligned to more than the pragma's value, and a bit-field takes the
+next free bit whatever it crosses: `unsigned char a : 7; unsigned b :
+32;` puts `b` in bits 7 to 38, five bytes, as clang does.
 
 A member of structure or union type declared with no name, and
 spelled `struct { ... }` or `union { ... }` with no tag, is an

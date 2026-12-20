@@ -112,6 +112,10 @@ static int *stm_synth; /* 1 = lookup alias from anonymous aggregate */
  * stm_bit_off is the bit position within that unit (LSB=0). */
 static int *stm_bit_off;
 static int *stm_bit_width;
+/* A bit-field's unit in bytes when it is narrower than the declared type,
+ * else 0: under #pragma pack the type's unit could reach past the end of
+ * the structure (parser.h, ps_bf_units). */
+static int *stm_bf_unit;
 static int *stm_fpbase;   /* function-pointer member: base into ps_fptypes, -1 = none */
 static int *stm_fpn;      /* ... and its declared parameter count */
 static int *stm_isfp;     /* 1 = a function-pointer member, T (*name)(...), signature known or not */
@@ -135,6 +139,7 @@ static void stm_room(int need) {
         tab_add((char **)&stm_synth, (int)sizeof(int), TAB_ST_MEMB, 0);
         tab_add((char **)&stm_bit_off, (int)sizeof(int), TAB_ST_MEMB, 0);
         tab_add((char **)&stm_bit_width, (int)sizeof(int), TAB_ST_MEMB, 0);
+        tab_add((char **)&stm_bf_unit, (int)sizeof(int), TAB_ST_MEMB, 0);
         tab_add((char **)&stm_fpbase, (int)sizeof(int), TAB_ST_MEMB, 0);
         tab_add((char **)&stm_fpn, (int)sizeof(int), TAB_ST_MEMB, 0);
         tab_add((char **)&stm_isfp, (int)sizeof(int), TAB_ST_MEMB, 0);
@@ -345,6 +350,7 @@ struct Node {
     int bit_width;    /* MEMBER: bit-field width in bits; 0 = not a bit-field.
                        * FUNC: the frame's alignment, when a local needs more
                        * than 4 (the prologue realigns sp); 0 otherwise */
+    int bit_unit;     /* MEMBER: a bit-field's unit in bytes, 0 = its type's (stm_bf_unit) */
     int line;         /* where it was read: the presumed line ... */
     int file;         /* ... and file, an index into pp_files */
     struct Node *lhs; /* BINOP/ASSIGN/UNARY: left/operand */

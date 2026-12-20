@@ -134,9 +134,9 @@ wchar_t pair = L'ab';
 | A plain `int` bit-field | signed: `int a : 3` set to 7 is -1 |
 | Bit-field types besides `_Bool`, `signed int` and `unsigned int` | `char`, `short`, `long` and enumerations, signed or not.  Not `long long` |
 | Atomic bit-fields | refused, as by clang |
-| A bit-field across a unit's boundary | never: one that does not fit what is left of its unit begins the next (chapter 7) |
+| A bit-field across a unit's boundary | never: one that does not fit what is left of its unit begins the next (chapter 7).  Under `#pragma pack` it takes the next bit, across any boundary, as in clang (chapter 4) |
 | The order of bit-fields in a unit | from the low-order bit up |
-| Alignment of other members | their types' (chapter 5): `double` and `long long` at 4 |
+| Alignment of other members | their types' (chapter 5): `double` and `long long` at 4; under `#pragma pack(n)`, at most `n` |
 | The integer type of an enumeration | `unsigned int` when no constant is negative, else `int` (chapter 7) |
 
 ## Qualifiers (J.3.10) {-}
@@ -149,7 +149,9 @@ is two loads or stores of a word, the low one first.  A structure or
 union of 64 bytes or less is read and written a word at a time, then
 the bytes past the last word, from its start; a larger one by a call
 of `memcpy`.  A bit-field is read as a load of its unit, and written
-as a load and a store of it.
+as a load and a store of it; under `#pragma pack` its unit is the
+bytes its bits are in, and one across three or five bytes is two
+units, of two or four bytes and the byte after them.
 
 ## Preprocessing directives (J.3.11) {-}
 
@@ -163,7 +165,7 @@ as a load and a store of it.
 | How tokens make a header name in `#include macro` | their spellings, joined, with one space where white space was between them |
 | `#include` nesting | no limit of its own; 7,680 deep were measured (appendix A) |
 | `#` before a universal character name in a constant or a literal | a `\` is inserted before its `\`, as before any other: `#` of `"\u00e9"` is `"\"\\u00e9\""` |
-| Pragmas other than `STDC` | `#pragma once`; every other is taken and ignored.  So is `#pragma pack`, which clang obeys: a structure under it is laid out differently by the two compilers |
+| Pragmas other than `STDC` | `#pragma once`, and `#pragma pack` as clang has it (chapter 4); every other is taken and ignored |
 | `__DATE__` and `__TIME__` | always available, from the host's clock |
 
 ## Library functions (J.3.12) {-}

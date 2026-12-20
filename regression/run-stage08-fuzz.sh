@@ -8,11 +8,15 @@
 # Failures land in regression/results-fuzz/{wide,narrow}/ as seed-N.c
 # and seed-N.txt; `fuzz/cfuzz.py reduce N --profile P` shrinks one.  See
 # fuzz/cfuzz.py for the generator, the host-compiler tie-break and the
-# reducer.  KIT (default ~/s32x) supplies crt0, libc and headers.
+# reducer.  Then as many of fuzz/pkfuzz.py's structures and unions under
+# #pragma pack, their layout and bytes held to clang's (failures in
+# results-fuzz/pack/).  KIT (default ~/s32x) supplies crt0, libc and
+# headers.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 rc=0
 for p in wide narrow; do
     python3 "$HERE/fuzz/cfuzz.py" run --profile $p -n "${1:-2000}" -s "${2:-1}" --keep "$HERE/results-fuzz/$p" || rc=1
 done
+python3 "$HERE/fuzz/pkfuzz.py" run -n "${1:-2000}" -s "${2:-1}" --keep "$HERE/results-fuzz/pack" || rc=1
 exit $rc
