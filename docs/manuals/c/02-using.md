@@ -24,20 +24,11 @@ library's objects one by one.
 
 ## s32kcc
 
-`s32kcc` compiles a C program to an executable in one step:
+`s32kcc` makes an executable from C sources in one step:
 
 ```
-s32kcc prog.c [-I dir]... [-D name[=value]]... [-o prog.s32x]
+s32kcc [option | file]...
 ```
-
-It runs the compiler, the assembler and the linker in turn, each on
-the emulator, and leaves `prog.s` and `prog.s32o` beside the
-executable, whose name it prints.  The executable is named after the
-source unless `-o` names it.  `-I` and `-D` go to the compiler.  The
-compiler's messages are written to standard error; a warning does not
-stop the build, and an error does, with exit status 1.  `KIT` names
-the kit, if it is not `/opt/slow32/kit`, and `EMU` the engine the
-tools run on, `slow32-dbt` unless it says otherwise.
 
 ```
 $ s32kcc hello.c
@@ -46,8 +37,31 @@ $ s32run hello.s32x
 hello, world
 ```
 
-`s32kcc` takes one source file.  A program of several, a library, or
-an object from another compiler is built with the tools themselves.
+It runs the compiler, the assembler and the linker in turn, each on
+the emulator, and prints the name of the file it wrote.  A file is
+taken by its name's end: a `.c` file is compiled, a `.s` file
+assembled, and objects (`.s32o`) and archives (`.s32a`) are linked as
+they are, all in the order given, ahead of the kit's libraries.  The
+program is named after the first file, ending `.s32x`, unless `-o`
+names it.  The assembly and objects it makes on the way are left in a
+directory of its own, and removed.
+
+| Option | Meaning |
+|---|---|
+| `-o file` | the executable; with `-c`, the object, for one source |
+| `-c` | compile only: an object for each source, named after it, in the current directory |
+| `-I dir`, `-D name[=value]` | to the compiler (below) |
+| `-L dir`, `-lNAME` | to the linker: `-lNAME` is `libNAME.s32a`, linked where it stands among the files |
+| `--heap-size SIZE`, `--stack-size SIZE`, `--mem-size SIZE` | to the linker (below) |
+
+The compiler's messages are written to standard error: a warning does
+not stop the build, and an error does, with exit status 1.  The
+assembler's and the linker's are written only when they fail, with
+the same status.  A command line it does not take -- an option it
+does not know, a file it does not know what to do with -- is exit
+status 2.  `KIT` names the kit, if it is not `/opt/slow32/kit`, and
+`EMU` the engine the tools run on, `slow32-dbt` unless it says
+otherwise.
 
 ## The steps by hand
 
@@ -194,22 +208,27 @@ n 8, sum of squares 173, mean 21.625
 ```
 
 ```
-slow32-dbt $K/cc.s32x -I $K/selfhost/include stats.c stats.s
-slow32-dbt $K/s32-as.s32x stats.s stats.s32o
-slow32-dbt $K/cc.s32x -I $K/selfhost/include main.c main.s
-slow32-dbt $K/s32-as.s32x main.s main.s32o
-slow32-dbt $K/s32-ld.s32x -o main.s32x --mmio 64K \
-    $K/selfhost/crt0.s32o main.s32o stats.s32o \
-    $K/selfhost/libm.s32a $K/selfhost/libc.s32a
+$ s32kcc main.c stats.c
+main.s32x
 ```
 
-Objects used by several programs go in an archive:
+or a file at a time, and the objects linked:
 
 ```
-slow32-dbt $K/s32-ar.s32x rc libstats.s32a stats.s32o
-slow32-dbt $K/s32-ld.s32x -o main.s32x --mmio 64K \
-    $K/selfhost/crt0.s32o main.s32o -L . -lstats \
-    $K/selfhost/libm.s32a $K/selfhost/libc.s32a
+$ s32kcc -c main.c stats.c
+main.s32o
+stats.s32o
+$ s32kcc main.s32o stats.s32o
+main.s32x
+```
+
+Objects used by several programs go in an archive, which the
+archiver makes:
+
+```
+$ slow32-dbt $K/s32-ar.s32x rc libstats.s32a stats.s32o
+$ s32kcc main.c -L . -lstats
+main.s32x
 ```
 
 The archiver's operation is its first argument: `r` adds the files
@@ -234,7 +253,9 @@ from the other (chapter 18).  `stats.c` above compiled by clang links
 with `main.c` compiled by stage08 cc:
 
 ```
-clang --target=slow32-unknown-none -O2 -c stats.c -o stats.s32o
+$ clang --target=slow32-unknown-none -O2 -c stats.c -o stats.s32o
+$ s32kcc main.c stats.s32o
+main.s32x
 ```
 
 and the program prints the same.  Linked with the kit's library, as

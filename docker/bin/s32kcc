@@ -2,38 +2,106 @@
 # s32kcc -- C to a SLOW-32 executable with the SELF-HOSTED toolchain: the
 # kit's cc.s32x, s32-as.s32x and s32-ld.s32x, themselves SLOW-32 programs,
 # run on the emulator.  (s32cc in slow32:toolchain is the LLVM route.)
-#   s32kcc prog.c [-I dir]... [-D name[=value]]... [-o prog.s32x]
-# KIT is the kit (default /opt/slow32/kit); EMU the engine the tools run
-# on (default slow32-dbt).
+#
+#   s32kcc [option | file]...
+#
+# Files, by their ends: .c is compiled, .s assembled, and .s32o and .s32a
+# are linked as they are -- all in the order given, ahead of the kit's
+# libm.s32a and libc.s32a.
+#
+#   -o FILE           the output: the executable, by default the first
+#                     file's name ending .s32x; with -c, the object, and
+#                     only for one source
+#   -c                compile (or assemble) only: an object for each
+#                     source, its name ending .s32o, in this directory
+#   -I DIR, -D NAME[=VALUE]         to the compiler (-IDIR, -DNAME too)
+#   -L DIR, -lNAME                  to the linker, -l in its place
+#                                   among the files (-LDIR, -l NAME too)
+#   --heap-size SIZE, --stack-size SIZE, --mem-size SIZE
+#                                   to the linker
+#
+# The compiler's messages go to standard error; the assembler's and the
+# linker's only when they fail.  Exit status 0, or 1 when a step failed
+# (2 for a command line it does not take).  It prints the names of the
+# files it wrote.  KIT is the kit (default /opt/slow32/kit); EMU the
+# engine the tools run on (default slow32-dbt).
 set -eu
 KIT="${KIT:-/opt/slow32/kit}"
 SH=$KIT/selfhost
 EMU="${EMU:-slow32-dbt}"
-src=""; out=""; incs=()
+usage() {
+    echo "usage: s32kcc [-c] [-o out] [-I dir] [-D name[=value]] [-L dir] [-lname]" >&2
+    echo "              [--heap-size N] [--stack-size N] [--mem-size N] file..." >&2
+    exit 2
+}
+need() { [ $# -ge 2 ] || { echo "s32kcc: $1 names nothing" >&2; exit 2; }; }
+
+out=""; only=0; ccopts=(); ldopts=(); items=(); nsrc=0
 while [ $# -gt 0 ]; do
     case "$1" in
-        -o) out="$2"; shift ;;
-        -I) incs+=("-I$2"); shift ;;
-        -I*|-D?*) incs+=("$1") ;;
-        -D) incs+=("-D$2"); shift ;;
-        *.c) src="$1" ;;
-        *) echo "s32kcc: what is $1?" >&2; exit 2 ;;
+        -o) need "$@"; out="$2"; shift ;;
+        -c) only=1 ;;
+        -I|-D) need "$@"; ccopts+=("$1$2"); shift ;;
+        -I*|-D*) ccopts+=("$1") ;;
+        -L) need "$@"; ldopts+=(-L "$2"); shift ;;
+        -L*) ldopts+=("$1") ;;
+        -l) need "$@"; items+=("-l$2"); shift ;;
+        -l*) items+=("$1") ;;
+        --heap-size|--stack-size|--mem-size) need "$@"; ldopts+=("$1" "$2"); shift ;;
+        -*) echo "s32kcc: unknown option $1" >&2; usage ;;
+        *.c|*.s) items+=("$1"); nsrc=$((nsrc + 1)) ;;
+        *.s32o|*.s32a) items+=("$1") ;;
+        *) echo "s32kcc: what is $1? (a .c, .s, .s32o or .s32a file)" >&2; exit 2 ;;
     esac
     shift
 done
-[ -n "$src" ] || { echo "usage: s32kcc prog.c [-I dir]... [-D name[=value]]... [-o prog.s32x]" >&2; exit 2; }
-[ -n "$out" ] || out="${src%.c}.s32x"
-base="${out%.s32x}"
-# cc.s32x writes only its messages, errors and warnings, on stderr.
-"$EMU" "$KIT/cc.s32x" -I"$SH/include" "${incs[@]+"${incs[@]}"}" "$src" "$base.s" >/dev/null || exit 1
-# The assembler and linker narrate too ("Loading: ..."); same treatment.
-for step in as ld; do
-    if [ "$step" = as ]; then
-        "$EMU" "$KIT/s32-as.s32x" "$base.s" "$base.s32o" >"$base.$step.log" 2>&1 && continue
-    else
-        "$EMU" "$KIT/s32-ld.s32x" -o "$out" --mmio 64K "$SH/crt0.s32o" "$base.s32o" "$SH/libm.s32a" "$SH/libc.s32a" >"$base.$step.log" 2>&1 && continue
-    fi
-    cat "$base.$step.log" >&2; exit 1
+[ ${#items[@]} -gt 0 ] || usage
+if [ $only = 1 ]; then
+    [ $nsrc -gt 0 ] || { echo "s32kcc: -c with no source to compile" >&2; exit 2; }
+    [ -z "$out" ] || [ $nsrc = 1 ] || { echo "s32kcc: -o with -c names one object, and there are $nsrc sources" >&2; exit 2; }
+fi
+
+W="$(mktemp -d "${TMPDIR:-/tmp}/s32kcc.XXXXXX")"
+trap 'rm -rf "$W"' EXIT
+
+# run LOG TOOL ARGS...: a tool on the emulator, its narration kept for a failure
+run() {
+    local log="$1"; shift
+    "$EMU" "$@" >"$log" 2>&1 && return 0
+    cat "$log" >&2
+    return 1
+}
+
+# Each source to an object, in the work directory or (-c) beside us
+objs=(); i=0
+for f in "${items[@]}"; do
+    case "$f" in
+        *.c|*.s)
+            i=$((i + 1))
+            [ -f "$f" ] || { echo "s32kcc: cannot open $f" >&2; exit 1; }
+            b="$(basename "${f%.*}")"
+            if [ $only = 1 ]; then o="${out:-$b.s32o}"; else o="$W/$i-$b.s32o"; fi
+            s="$f"
+            if [ "${f%.c}" != "$f" ]; then
+                s="$W/$i-$b.s"
+                # the compiler's messages, warnings among them, go straight through
+                "$EMU" "$KIT/cc.s32x" -I"$SH/include" "${ccopts[@]+"${ccopts[@]}"}" "$f" "$s" >/dev/null || exit 1
+            fi
+            run "$W/as.log" "$KIT/s32-as.s32x" "$s" "$o" || exit 1
+            if [ $only = 1 ]; then echo "$o"; fi
+            objs+=("$o") ;;
+        *) objs+=("$f") ;;
+    esac
 done
-rm -f "$base.as.log" "$base.ld.log"
+[ $only = 0 ] || exit 0
+
+# The first file names the program, unless -o does
+if [ -z "$out" ]; then
+    for f in "${items[@]}"; do
+        case "$f" in -l*) ;; *) out="$(basename "${f%.*}").s32x"; break ;; esac
+    done
+fi
+[ -n "$out" ] || { echo "s32kcc: no file to name the program after; -o names it" >&2; exit 2; }
+run "$W/ld.log" "$KIT/s32-ld.s32x" -o "$out" --mmio 64K "${ldopts[@]+"${ldopts[@]}"}" \
+    "$SH/crt0.s32o" "${objs[@]}" "$SH/libm.s32a" "$SH/libc.s32a" || exit 1
 echo "$out"
