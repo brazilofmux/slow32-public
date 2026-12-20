@@ -40,7 +40,7 @@ COMPILER_RT_OBJS = intrinsics.s32o intrinsics_extra.s32o \
 # multiply and divide the compilers call (complex_rt.c, which needs fmax,
 # logb and scalbn) are with it.
 LIBM_SRCS := $(filter-out fabs.c fabsf.c,$(shell cat libm/sources.txt))
-LIBM_OBJS := $(patsubst %.c,libm/obj/m_%.s32o,$(LIBM_SRCS)) libm/obj/m_errno.s32o libm/obj/m_legacy.s32o
+LIBM_OBJS := $(patsubst %.c,libm/obj/m_%.s32o,$(LIBM_SRCS)) libm/obj/m_errno.s32o libm/obj/m_legacy.s32o libm/obj/m_nan.s32o
 # <complex.h>: musl's too (libm/musl/src/complex), objects mc_<name>
 LIBMC_SRCS := $(shell cat libm/complex_sources.txt)
 LIBM_OBJS += $(patsubst %.c,libm/obj/mc_%.s32o,$(LIBMC_SRCS))
@@ -197,6 +197,8 @@ $(patsubst %.c,libm/obj/mc_%.ll,$(LIBMC_SRCS)): libm/obj/mc_%.ll: libm/obj/mc_%.
 libm/obj/m_errno.ll: libm/errno.c | libm/obj
 	$(CLANG) $(CFLAGS_BASE) $(OPT_LEVEL) $< -o $@
 libm/obj/m_legacy.ll: libm/legacy.c | libm/obj
+	$(CLANG) $(CFLAGS_BASE) $(OPT_LEVEL) $< -o $@
+libm/obj/m_nan.ll: libm/nan.c | libm/obj
 	$(CLANG) $(CFLAGS_BASE) $(OPT_LEVEL) $< -o $@
 
 math_cordic.ll: OPT_LEVEL = -O2

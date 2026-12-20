@@ -28,7 +28,9 @@ HDR = os.path.join(HERE, '..', 'include', 'math.h')
 
 # musl's square roots are software; SLOW-32 has FSQRT (math_hw.c, which
 # both libraries build, sets EDOM itself).  sqrt_data.c is their table.
-SKIP = {'sqrt.c', 'sqrtf.c', 'sqrt_data.c'}
+SKIP = {'sqrt.c', 'sqrtf.c', 'sqrt_data.c',
+# musl's nan, nanf and nanl ignore their argument; nan.c's are strtod's
+        'nan.c', 'nanf.c', 'nanl.c'}
 # Implemented by the hardware where a library has it: left out of the
 # clang runtime's list only (runtime/Makefile), not renamed anywhere.
 HW_ONLY = {'sqrt', 'sqrtf', 'fabs', 'fabsf'}

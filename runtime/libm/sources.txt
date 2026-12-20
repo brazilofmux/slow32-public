@@ -165,9 +165,6 @@ lroundl.c
 modf.c
 modff.c
 modfl.c
-nan.c
-nanf.c
-nanl.c
 nearbyint.c
 nearbyintf.c
 nearbyintl.c

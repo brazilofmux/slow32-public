@@ -789,21 +789,6 @@ long double modfl(long double a0, long double *a1) {
     return r;
 }
 
-double __musl_nan(const char *);
-double nan(const char *a0) {
-    return __musl_nan(a0);
-}
-
-float __musl_nanf(const char *);
-float nanf(const char *a0) {
-    return __musl_nanf(a0);
-}
-
-long double __musl_nanl(const char *);
-long double nanl(const char *a0) {
-    return __musl_nanl(a0);
-}
-
 double __musl_nearbyint(double);
 double nearbyint(double a0) {
     double r = __musl_nearbyint(a0);

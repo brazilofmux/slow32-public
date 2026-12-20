@@ -295,7 +295,7 @@ while read -r f; do
     compile_gen1 "$WORKDIR/mc_${b}.c" "$WORKDIR/g1_mc_${b}.s" "$WORKDIR/g1_mc_${b}.cc.log" $LIBM_FLAGS
     assemble_gen1 "$WORKDIR/g1_mc_${b}.s" "$LIBC_OUT_DIR/mc_${b}.s32o" "$WORKDIR/g1_mc_${b}.as.log"
 done < "$LIBM_DIR/complex_sources.txt"
-for name in errno legacy; do
+for name in errno legacy nan; do
     compile_gen1 "$LIBM_DIR/${name}.c" "$WORKDIR/g1_m_${name}.s" "$WORKDIR/g1_m_${name}.cc.log" "-I$SCRIPT_DIR/include"
     assemble_gen1 "$WORKDIR/g1_m_${name}.s" "$LIBC_OUT_DIR/m_${name}.s32o" "$WORKDIR/g1_m_${name}.as.log"
 done

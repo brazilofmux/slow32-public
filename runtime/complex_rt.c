@@ -46,17 +46,21 @@ static float denan_f(float x) {
 
 /* x*y + z*w, rounded once (Kahan): the product z*w's rounding error is
  * recovered with fma and added back -- when z*w is finite; an infinite
- * one has no error to recover, and inf - inf would make it NaN */
+ * one has no error to recover, and inf - inf would make it NaN.  A zero
+ * error is not added: -0 + 0 is +0, and (-0 + 0i) / (0 - 2i) had a real
+ * part of +0 where x*y + z*w, -0 + -0, is -0 */
 static double dot2_d(double x, double y, double z, double w) {
     double p = z * w;
     double e = isfinite(p) ? fma(z, w, -p) : 0.0;
-    return fma(x, y, p) + e;
+    double s = fma(x, y, p);
+    return e != 0.0 ? s + e : s;
 }
 
 static float dot2_f(float x, float y, float z, float w) {
     float p = z * w;
     float e = isfinite(p) ? fmaf(z, w, -p) : 0.0f;
-    return fmaf(x, y, p) + e;
+    float s = fmaf(x, y, p);
+    return e != 0.0f ? s + e : s;
 }
 
 union cd { double _Complex z; double p[2]; };

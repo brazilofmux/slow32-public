@@ -5024,3 +5024,36 @@ as-if rule, not the library.
 
 regression/libc-tests has stdlib_qsort and strtod_more, both held to
 the host's library too; stage08's run-tests.sh has test_literal_elems.
+
+### 140. [RESOLVED 2026-12-20] <math.h> and <complex.h>: the sign of a zero quotient; nan(n) without its payload
+
+Found writing the C manual's chapter 14, on <float.h>, <math.h>,
+<fenv.h>, <complex.h> and <tgmath.h>.  The oracle for the math library
+was musl itself, built natively on the host from runtime/libm with the
+same flags (-ffp-contract=off, and __FP_FAST_FMA undefined, since the
+host has FMA and musl's log, log2 and pow take a different path with
+it): 11,296 calls at the special values, both precisions, and 157,500
+random ones across every function of 7.12 and 7.3, came out bit for bit
+the same on SLOW-32, errno included, under both compilers -- NaN signs
+aside, which the machine leaves unspecified, and lrint and lround out of
+range, where the host's long is 64 bits.
+
+- Complex division lost the sign of a zero part: (-0 + 0i) / (0 - 2i)
+  had a real part of +0 where -0 + -0, over 4, is -0, as the host's
+  library has it.  __divdc3 and __divsc3 (runtime/complex_rt.c) form
+  each numerator with one rounding, adding back a product's rounding
+  error; an error of +0 added to -0 made +0.  A zero error is no longer
+  added.  Both compilers divide through these, so both were wrong.
+- nan("123") was a NaN without a payload while strtod("NAN(123)", NULL)
+  had one (selfhost ISSUES-139), where 7.12.11.2 makes the two the
+  same: musl's nan, nanf and nanl ignore their argument.
+  runtime/libm/nan.c calls strtod and strtof now; gen.py leaves musl's
+  out of both libraries.
+
+Checked and left: tgmath.h chooses as 7.25 says under both compilers,
+each argument evaluated once; the classification macros evaluate once;
+FLT_EVAL_METHOD 0 holds in constant expressions too; slow32-dbt's libm
+hooks differ from musl in the last bit only, and keep errno.
+
+regression/libc-tests has complex_zero and math_nan (both held to the
+host's library too) and math_errno.

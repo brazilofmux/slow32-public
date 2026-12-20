@@ -114,9 +114,6 @@
 #define modf __musl_modf
 #define modff __musl_modff
 #define modfl __musl_modfl
-#define nan __musl_nan
-#define nanf __musl_nanf
-#define nanl __musl_nanl
 #define nearbyint __musl_nearbyint
 #define nearbyintf __musl_nearbyintf
 #define nearbyintl __musl_nearbyintl
