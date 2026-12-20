@@ -1467,6 +1467,9 @@ static void sema_const_conv(Node *at, int lt, Node *r, int bits) {
     uns = ct_is_unsigned(lt);
     v = sema_cvalof(r);
     rt = sema_vty(r);
+    /* to a type as wide or wider, only the sign can change, and clang
+     * leaves that to -Wsign-conversion, off: int i = 4294967295u */
+    if (bits == 0 && ct_is_integer(rt) && ct_int_bytes(rt) <= ct_int_bytes(lt)) return;
     if (v < 0 && ct_is_unsigned(rt) && ct_int_bytes(rt) >= 8) {
         /* past long long's range: changes in any narrower type */
     } else {

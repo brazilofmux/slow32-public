@@ -187,8 +187,29 @@ FILE *fopen(const char *pathname, const char *mode) {
 FILE *freopen(const char *pathname, const char *mode, FILE *stream) {
     if (!stream) return NULL;
     if (pathname == NULL) {
-        /* Per C standard, pathname==NULL means change mode of existing stream.
-           On bare metal, just return the stream unchanged. */
+        /* No name: the mode changes as if the file's name had been given
+         * (7.21.5.4p3), to one that asks no access the stream lacks --
+         * "rb" on stdin, "wb" on stdout, "r" on an "r+" stream -- at the
+         * file's start, "w" emptying it; the file stays open, and one
+         * that cannot seek goes on from where it was.  Any other change
+         * is refused and the stream left as it was: "a" and "x".  The
+         * stream was returned unchanged, so that "w" on an "r" stream
+         * said yes and could not write (the kit's libc does the same). */
+        int want = mode ? mode_to_flags(mode) : 0;
+        if (!(want & (FLAG_READ | FLAG_WRITE)) || (want & (FLAG_APPEND | FLAG_EXCL)) ||
+            (stream->flags & FLAG_MEMSTREAM) ||
+            ((want & FLAG_READ) && !(stream->flags & FLAG_READ)) ||
+            ((want & FLAG_WRITE) && !(stream->flags & FLAG_WRITE)))
+            return NULL;
+        fflush(stream);
+        if (!(stream->flags & FLAG_CONSOLE) && ftell(stream) >= 0 &&
+            fseek(stream, 0, SEEK_SET) == 0 && (want & FLAG_TRUNC))
+            ftruncate(stream->fd, 0);
+        stream->flags = (stream->flags & FLAG_CONSOLE) | (want & (FLAG_READ | FLAG_WRITE));
+        stream->error = 0;
+        stream->eof = 0;
+        stream->ungetc_char = -1;
+        memset(&stream->wide, 0, sizeof stream->wide);
         return stream;
     }
     if (stream->flags & FLAG_MEMSTREAM) {

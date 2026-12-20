@@ -52,6 +52,10 @@ static int is_gnu_extension_ident(void) {
     return 0;
 }
 
+/* _Atomic changes nothing here (one thread), and is not kept in the
+ * type; ps_atomic_seen counts the times it was read, so that a member
+ * declaration can tell its type had it. */
+static int ps_atomic_seen;
 static int is_c11_atomic_ident(void) {
     if (lex_tok != TK_IDENT) return 0;
     if (strcmp(lex_str, "_Atomic") == 0) return 1;
@@ -581,6 +585,7 @@ static void skip_decl_qualifiers(void) {
             continue;
         }
         if (is_c11_atomic_ident()) {
+            ps_atomic_seen = ps_atomic_seen + 1;
             next();
             if (lex_tok == TK_LPAREN) skip_balanced_parens();
             continue;
@@ -2949,6 +2954,7 @@ static int parse_type(void) {
     int mcty;            /* a member declaration's C type ... */
     int mbase_cty;       /* ... and its base, for the declarators after a comma */
     int mem_kw;          /* the member's type began with struct or union (ps_anon_member) */
+    int matomic;         /* ... and had _Atomic: no bit-field (6.7.2.1p5; clang's choice) */
     int ckhint;          /* a CT_ kind the int encoding loses: long, signed char, long double, enum */
     int td_cty;          /* the base came from a typedef: its C type */
     int ty;
@@ -3022,6 +3028,7 @@ static int parse_type(void) {
         break;
     }
     if (is_c11_atomic_ident()) {
+        ps_atomic_seen = ps_atomic_seen + 1;
         next();
         if (lex_tok == TK_LPAREN) {
             next();
@@ -3131,7 +3138,9 @@ static int parse_type(void) {
             while (lex_tok != TK_RBRACE && lex_tok != TK_EOF) {
                 if (lex_tok == TK_STATIC_ASSERT) { ps_member_static_assert(); continue; }
                 mem_kw = lex_tok == TK_STRUCT || lex_tok == TK_UNION;
+                matomic = ps_atomic_seen;
                 mty = parse_type();
+                matomic = ps_atomic_seen != matomic;
                 malignas = ps_type_alignas;   /* before an array size runs parse_type again */
                 mcty = ps_type_cty;
                 mbase_cty = ps_type_nostar_cty;
@@ -3164,6 +3173,10 @@ static int parse_type(void) {
                         next();
                         bf_width = parse_const_int();
                         require_complete_type(dty, "incomplete bit-field type");
+                        if (matomic) {
+                            p_error("bit-field may not have an atomic type");
+                            return TY_INT;
+                        }
                         if (!bf_is_valid_type(dty)) {
                             p_error("bit-field must have char/short/int base type");
                             return TY_INT;
@@ -3279,6 +3292,10 @@ static int parse_type(void) {
                         next();
                         bf_width = parse_const_int();
                         require_complete_type(dty, "incomplete bit-field type");
+                        if (matomic) {
+                            p_error("bit-field may not have an atomic type");
+                            return TY_INT;
+                        }
                         if (!bf_is_valid_type(dty)) {
                             p_error("bit-field must have char/short/int base type");
                             return TY_INT;
@@ -3495,7 +3512,9 @@ static int parse_type(void) {
             while (lex_tok != TK_RBRACE && lex_tok != TK_EOF) {
                 if (lex_tok == TK_STATIC_ASSERT) { ps_member_static_assert(); continue; }
                 mem_kw = lex_tok == TK_STRUCT || lex_tok == TK_UNION;
+                matomic = ps_atomic_seen;
                 mty = parse_type();
+                matomic = ps_atomic_seen != matomic;
                 malignas = ps_type_alignas;   /* before an array size runs parse_type again */
                 mcty = ps_type_cty;
                 mbase_cty = ps_type_nostar_cty;
@@ -3526,6 +3545,10 @@ static int parse_type(void) {
                         next();
                         bf_width = parse_const_int();
                         require_complete_type(dty, "incomplete bit-field type");
+                        if (matomic) {
+                            p_error("bit-field may not have an atomic type");
+                            return TY_INT;
+                        }
                         if (!bf_is_valid_type(dty)) {
                             p_error("bit-field must have char/short/int base type");
                             return TY_INT;
@@ -3644,6 +3667,10 @@ static int parse_type(void) {
                         next();
                         bf_width = parse_const_int();
                         require_complete_type(dty, "incomplete bit-field type");
+                        if (matomic) {
+                            p_error("bit-field may not have an atomic type");
+                            return TY_INT;
+                        }
                         if (!bf_is_valid_type(dty)) {
                             p_error("bit-field must have char/short/int base type");
                             return TY_INT;
@@ -7852,6 +7879,8 @@ static int ps_wide_concat(int *idxs, int nidx) {
             while (j < lex_str_len[lex_str_wide[idxs[i]]] - 3) {
                 cp = (lex_strpool[src + j] & 255) | (lex_strpool[src + j + 1] & 255) << 8 |
                      (lex_strpool[src + j + 2] & 255) << 16 | (lex_strpool[src + j + 3] & 255) << 24;
+                if (cp == -1)       /* a byte that is no UTF-8 (c_lexer.rl) */
+                    p_error("illegal character encoding in string literal");
                 if (w == 2 && cp > 65535) {
                     lex_pool_unit(55296 + ((cp - 65536) >> 10), 2);
                     lex_pool_unit(56320 + ((cp - 65536) & 1023), 2);

@@ -1719,6 +1719,11 @@ if [[ -s "$GEN1_CC_EXE" && -s "$STAGE_AS_EXE" && -s "$STAGE_LD_EXE" ]]; then
     grep -qxF "$TESTS_DIR/msg_kindclash.c:2: error: redefinition of 'count' as different kind of symbol" "$WORKDIR/msg.log" || MSG_OK=0
     "$EMU" "$GEN1_CC_EXE" "$TESTS_DIR/msg_nobool.c" "$WORKDIR/msg.s" >"$WORKDIR/msg.log" 2>&1 && MSG_OK=0
     grep -qxF "$TESTS_DIR/msg_nobool.c:3: error: undeclared identifier 'bool'" "$WORKDIR/msg.log" || MSG_OK=0
+    # appendix B's: a byte that is no UTF-8 in a narrow literal is kept,
+    # and warned of; it was kept in silence
+    "$EMU" "$GEN1_CC_EXE" "$TESTS_DIR/msg_badbyte.c" "$WORKDIR/msg.s" >"$WORKDIR/msg.log" 2>&1 || MSG_OK=0
+    grep -qxF "$TESTS_DIR/msg_badbyte.c:3: warning: illegal character encoding in string literal" "$WORKDIR/msg.log" || MSG_OK=0
+    grep -qxF "$TESTS_DIR/msg_badbyte.c:4: warning: illegal character encoding in character literal" "$WORKDIR/msg.log" || MSG_OK=0
     # the limits' (C manual appendix A): the name was cut to 511, and
     # is refused, told against the file the #line is in
     "$EMU" "$GEN1_CC_EXE" "$TESTS_DIR/msg_linename.c" "$WORKDIR/msg.s" >"$WORKDIR/msg.log" 2>&1 && MSG_OK=0

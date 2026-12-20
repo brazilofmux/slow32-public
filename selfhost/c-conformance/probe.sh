@@ -94,12 +94,12 @@ fi
 fail=0
 for src in "$@"; do
     name="$(basename "$src" .c)"
-    clause="$(head -1 "$src" | sed -n 's|^// *||p')"
+    clause="$(head -1 "$src" | LC_ALL=C sed -n 's|^// *||p')"
     expect_reject=0
     grep -q '^// expect: reject' "$src" && expect_reject=1
     expect_warn=0
     grep -q '^// expect: warnings' "$src" && expect_warn=1
-    optional="$(sed -n 's|^// optional: *\([A-Za-z_0-9]*\).*|\1|p' "$src" | head -1)"
+    optional="$(LC_ALL=C sed -n 's|^// optional: *\([A-Za-z_0-9]*\).*|\1|p' "$src" | head -1)"
     d="$W/$name"; mkdir -p "$d"
 
     # clang, the oracle
@@ -129,9 +129,9 @@ for src in "$@"; do
     elif [ $expect_reject -eq 1 ] && [ $clang_ok -eq 0 ]; then
         verdict=ORACLE; note="marked reject, clang accepts it"
     elif [ $expect_reject -eq 0 ] && [ $clang_ok -ne 0 ]; then
-        verdict=ORACLE; note="clang rejects it: $(grep -m1 error "$d/clang.log" | sed 's|.*error: ||' | cut -c1-80)"
+        verdict=ORACLE; note="clang rejects it: $(grep -m1 error "$d/clang.log" | LC_ALL=C sed 's|.*error: ||' | cut -c1-80)"
     elif [ $clang_ok -ne 0 ]; then
-        if [ $s08_ok -eq 0 ]; then verdict=ACCEPTS; note="clang: $(grep -m1 error "$d/clang.log" | sed 's|.*error: ||' | cut -c1-80)"
+        if [ $s08_ok -eq 0 ]; then verdict=ACCEPTS; note="clang: $(grep -m1 error "$d/clang.log" | LC_ALL=C sed 's|.*error: ||' | cut -c1-80)"
         else verdict=DIAG; note="$s08_why"; fi
     elif [ $s08_ok -ne 0 ]; then
         verdict=REJECTS; note="$s08_why"
@@ -144,7 +144,7 @@ for src in "$@"; do
             # the interpreter's banner and counters are not the program's
             for x in clang s08; do
                 grep -v -E '^(Starting execution|Program halted\.|Instructions executed:|Cycles:|Wall time:|Performance:|HALT at PC|Exit code:|MMIO enabled)' \
-                    "$d/$x.out" | sed '/^$/d' >"$d/$x.txt"
+                    "$d/$x.out" | LC_ALL=C sed '/^$/d' >"$d/$x.txt"
             done
             if [ $crc -eq $src_rc ] && cmp -s "$d/clang.txt" "$d/s08.txt"; then verdict=PASS
             else verdict=WRONG; note="exit clang $crc / stage08 $src_rc; $(diff "$d/clang.txt" "$d/s08.txt" | grep -m1 '^[<>]' | cut -c1-80)"
@@ -155,8 +155,8 @@ for src in "$@"; do
     if [ "$verdict" = PASS ] && [ $expect_warn -eq 1 ]; then
         # the lines each warns on, in the probe itself (not in a header)
         SLOW32_HOME="$ROOT" "$LLVM_BIN/clang" --target=slow32-unknown-none -std=c11 -fsyntax-only \
-            "$src" 2>&1 | sed -n -E "s|^.*$name\.c:([0-9]+):[0-9]+: warning: .*|\1|p" | sort -n >"$d/clang.warn"
-        sed -n -E "s|^.*$name\.c:([0-9]+): warning: .*|\1|p" "$d/cc.log" | sort -n >"$d/s08.warn"
+            "$src" 2>&1 | LC_ALL=C sed -n -E "s|^.*$name\.c:([0-9]+):[0-9]+: warning: .*|\1|p" | sort -n >"$d/clang.warn"
+        LC_ALL=C sed -n -E "s|^.*$name\.c:([0-9]+): warning: .*|\1|p" "$d/cc.log" | sort -n >"$d/s08.warn"
         if ! cmp -s "$d/clang.warn" "$d/s08.warn"; then
             verdict=WARNS
             note="warning lines: clang $(tr '\n' ' ' <"$d/clang.warn")/ stage08 $(tr '\n' ' ' <"$d/s08.warn")"
@@ -169,9 +169,9 @@ for src in "$@"; do
     echo "$name $verdict" >>"$W/verdicts.now"
     [ $MODE = run ] && printf "%-8s %-36s %s\n" "$verdict" "$name" "${note:-$clause}"
     if [ $VERBOSE = 1 ] && [ "$verdict" != PASS ]; then
-        [ -s "$d/cc.log" ] && { echo "  -- stage08:"; grep -v '^\s*$' "$d/cc.log" | grep -i -E 'error|expected|warn' | head -5 | sed 's/^/     /'; }
-        [ -s "$d/clang.log" ] && { echo "  -- clang:"; head -5 "$d/clang.log" | sed 's/^/     /'; }
-        [ -f "$d/s08.txt" ] && diff "$d/clang.txt" "$d/s08.txt" | head -8 | sed 's/^/     /'
+        [ -s "$d/cc.log" ] && { echo "  -- stage08:"; grep -v '^\s*$' "$d/cc.log" | grep -i -E 'error|expected|warn' | head -5 | LC_ALL=C sed 's/^/     /'; }
+        [ -s "$d/clang.log" ] && { echo "  -- clang:"; head -5 "$d/clang.log" | LC_ALL=C sed 's/^/     /'; }
+        [ -f "$d/s08.txt" ] && diff "$d/clang.txt" "$d/s08.txt" | head -8 | LC_ALL=C sed 's/^/     /'
     fi
 done
 

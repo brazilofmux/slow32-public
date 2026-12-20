@@ -5249,3 +5249,50 @@ stage08's run-tests.sh has test_kit_limits (255-character names and
 5 MB of initialized data, end to end through stage08's own tools; the
 old kit refuses it), test_long_lists and msg_linename;
 c-conformance has 6.5.16-assign-nested-const-member.
+
+### 146. [RESOLVED 2026-12-20] What J.3 leaves open: wide literals, atomic bit-fields, clock, freopen with no name
+
+Found writing the C manual's appendix B, which answers annex J.3 item
+by item, each answer checked by a program run under stage08 cc with
+the kit and under clang with runtime/.
+
+- A wide literal's hex escape took any number of digits and was cut
+  to its code unit in silence: `L'\x123456789'`, `u"\x12345"`.  A
+  value that does not fit is a constraint violation (6.4.4.4p9), and
+  is refused now.  Octal escapes were held to 255 in a wide literal
+  too, so `u'\777'` was refused; it is 511.  The escape parser takes
+  the code unit's width.
+- A wide character constant of several characters, `L'ab'`, was its
+  first; `u'\U0001F600'` was cut to 16 bits.  Both are refused, as
+  clang refuses them.  A character of UTF-8 past 127 in a narrow
+  constant, `'é'`, was a multi-character constant of its bytes, and
+  is refused as `'\u00e9'` already was.  A byte that begins no UTF-8
+  character is kept with a warning in a narrow literal, and refused
+  in a wide or `u8` one and where a narrow one is joined to a wide
+  one, as by clang; it was kept in silence.
+- `_Atomic int a : 3` was taken; it is refused, as by clang.
+- A constant converted to a type as wide as its own, `int i =
+  4294967295u`, was warned of; only its sign changes, and clang
+  leaves that to -Wsign-conversion, off.
+- The kit's clock() was the time of day since its first call: the
+  first call said 0, and a sleep counted.  It is the processor time
+  since the program began, the host's clock 2, as runtime/'s is.  The
+  kit's clock_gettime took every clock id as the time of day; it asks
+  the host for the clock named, and refuses an unknown one.
+- freopen(NULL, mode, stream) closed the stream in the kit, so that
+  freopen(NULL, "rb", stdin) lost standard input; runtime/ returned
+  the stream unchanged and said yes to any mode.  Both now change the
+  mode when it asks no access the stream lacks, from the file's start
+  and "w" emptying it, as if the name had been given, and refuse any
+  other change leaving the stream open.  ftruncate moved from
+  posix_fs.c to stdio.c, which the compiler's own link takes.
+- probe.sh's sed stopped on a probe with a byte that is not UTF-8; it
+  runs in the C locale.
+
+Left as they are, and in the appendix: `#pragma pack` is ignored,
+and clang obeys it; `$` in a name is refused, and clang takes it.
+
+c-conformance has nine probes (the refusals, the wide escapes' range
+and the conversion warnings); stage08's run-tests.sh has msg_badbyte;
+the libc differential has stdio_reopen and the processor clock in
+time_sleep.

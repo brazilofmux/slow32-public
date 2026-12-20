@@ -40,6 +40,9 @@ int close(int fd);
 int read(int fd, void *buf, int count);
 int write(int fd, const void *buf, int count);
 int lseek(int fd, int offset, int whence);
+unsigned char *__s32_mmio_data(void);
+int s32_mmio_request(unsigned int opcode, unsigned int length,
+                     unsigned int offset, unsigned int status);
 int unlink(const char *path);
 int rename(const char *oldpath, const char *newpath);
 unsigned int strlen(const char *s);
@@ -557,9 +560,30 @@ FILE *fdopen(int fd, const char *mode) {
     return fp;
 }
 
+/* POSIX's: the file fd has open made length bytes long.  Here and not
+ * in posix_fs.c because freopen uses it, and the compiler's own link
+ * takes stdio.c without the rest (build-s12cc.sh). */
+int ftruncate(int fd, int length) {
+    int *p;
+    if (fd < 0) return -1;
+    p = (int *)__s32_mmio_data();
+    *p = length;
+    if (s32_mmio_request(0x0D, 4, 0, fd) != 0) return -1;    /* FTRUNCATE */
+    return 0;
+}
+
 /* the same stream on another file: what it held is sent, its file is
  * closed, and the stream begins again on the new one.  When the new
- * file does not open the stream is closed. */
+ * file does not open the stream is closed.
+ *
+ * With no name, the stream's mode changes as if its file's name had
+ * been given (7.21.5.4p3): to one that asks no access the stream lacks
+ * -- "rb" on stdin, "wb" on stdout, "r" on an "r+" stream -- at the
+ * file's start, "w" emptying it; the file stays open, and a file that
+ * cannot seek, a pipe or a terminal, goes on from where it was.  Any
+ * other change is refused, and the stream left as it was: "a", which
+ * the file was not opened for, and "x".  A null name closed the
+ * stream, and so lost stdin to freopen(NULL, "rb", stdin). */
 FILE *freopen(const char *path, const char *mode, FILE *fp) {
     int flags;
     int oflags;
@@ -572,6 +596,27 @@ FILE *freopen(const char *path, const char *mode, FILE *fp) {
     oflags = 0;
     flags = 0;
     if (mode) flags = s_mode(mode, &oflags);
+    if (!path) {
+        if (!flags || mode[0] == 'a' || (oflags & O_S32_EXCL) || fp->fd < 0 || fp->mbufp ||
+            ((flags & FLAG_READ) && !(fp->flags & FLAG_READ)) ||
+            ((flags & FLAG_WRITE) && !(fp->flags & FLAG_WRITE)))
+            return (FILE *)0;
+        s_flush(fp);
+        if (lseek(fp->fd, 0, SEEK_SET) >= 0) {
+            fp->bpos = 0;
+            fp->blen = 0;
+            if (mode[0] == 'w') ftruncate(fp->fd, 0);
+        }
+        fp->flags = flags;
+        fp->error = 0;
+        fp->eof = 0;
+        fp->unget = -1;
+        fp->worient = 0;
+        fp->wbytes = 0;
+        fp->wnback = 0;
+        fp->wback = 0;
+        return fp;
+    }
     s_flush(fp);
     old = fp->fd;
     if (old >= 0) {

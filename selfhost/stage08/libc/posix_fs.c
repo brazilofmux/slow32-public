@@ -1,4 +1,4 @@
-/* posix_fs.c -- filesystem calls over the MMIO ring: access, ftruncate,
+/* posix_fs.c -- filesystem calls over the MMIO ring: access,
  * stat/lstat, mkdir, rmdir, chdir, getcwd, fsync, utimes, opendir/readdir/closedir.
  * Split from posix_more.c (GitHub issue 65).  Plain C: stage07 compiles
  * this libc too. */
@@ -17,7 +17,6 @@ extern int errno;
 
 #define MMIO_DATA           (__s32_mmio_data())
 #define MMIO_DATA_CAPACITY  (48 * 1024)
-#define MMIO_OP_FTRUNCATE   0x0D
 #define MMIO_OP_ACCESS      0x25
 #define MMIO_OP_STAT        0x0A
 #define MMIO_OP_MKDIR       0x22
@@ -40,14 +39,7 @@ int access(const char *path, int mode) {
     return 0;
 }
 
-int ftruncate(int fd, int length) {
-    int *p;
-    if (fd < 0) return -1;
-    p = (int *)MMIO_DATA;
-    *p = length;
-    if (s32_mmio_request(MMIO_OP_FTRUNCATE, 4, 0, fd) != 0) return -1;
-    return 0;
-}
+/* ftruncate is in stdio.c, where freopen uses it */
 
 static int pm_path_request(int op, const char *path, int arg) {
     unsigned int len;

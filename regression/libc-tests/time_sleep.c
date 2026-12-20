@@ -1,5 +1,7 @@
 /* HOSTLEG -- the clocks and the sleeps: time passes while a program
- * sleeps, by about as much as it asked for. */
+ * sleeps, by about as much as it asked for, and its processor time
+ * does not (the kit's clock() was the time of day since its first
+ * call, and clock_gettime gave the time of day for every clock). */
 #include <errno.h>
 #include <stdio.h>
 #include <time.h>
@@ -10,7 +12,8 @@ static long long ms_between(const struct timespec *a, const struct timespec *b) 
 }
 
 int main(void) {
-    struct timespec t0, t1, req, rem;
+    struct timespec t0, t1, req, rem, p0, p1;
+    clock_t c0, c1;
     long long ms;
     time_t now;
     int r;
@@ -44,9 +47,20 @@ int main(void) {
     printf("usleep(20000) %d, slept at least 20ms: %d\n", r, ms >= 20);
     printf("sleep(0) %u\n", sleep(0));
     clock_gettime(CLOCK_REALTIME, &t0);
+    c0 = clock();
+    r = clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &p0);
     printf("sleep(1) %u", sleep(1));
+    c1 = clock();
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &p1);
     clock_gettime(CLOCK_REALTIME, &t1);
     ms = ms_between(&t0, &t1);
     printf(", slept at least a second: %d, and not three: %d\n", ms >= 1000, ms < 3000);
+    printf("the processor clock %d, and the sleep not in it: %d; nor in clock(): %d\n",
+           r, ms_between(&p0, &p1) < 500, c0 != (clock_t)-1 && c1 - c0 < CLOCKS_PER_SEC / 2);
+    r = clock_gettime(CLOCK_MONOTONIC, &t0);
+    printf("the monotonic clock %d\n", r);
+    errno = 0;
+    r = clock_gettime(12345, &t0);
+    printf("clock 12345: %s EINVAL %d\n", r != 0 ? "refused" : "ACCEPTED", errno == EINVAL);
     return 0;
 }

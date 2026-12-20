@@ -406,10 +406,14 @@ int lex_kw_lookup(char *name) {
 
 static void p_error(char *msg);   /* parser.h; the lexer is included first */
 
-static int lex_parse_esc(char *s, int *posout) {
+/* An escape, the cursor after the backslash, in a literal whose code
+ * unit is bits wide: 8, or 16 or 32 in a wide one.  Its value must fit
+ * the unit (6.4.4.4p9); a wide literal's was cut to it in silence. */
+static int lex_parse_esc_in(char *s, int *posout, int bits) {
     int ch;
     int val;
     int i;
+    int nd;
     int pos;
     pos = *posout;
     ch = s[pos] & 255;
@@ -432,17 +436,19 @@ static int lex_parse_esc(char *s, int *posout) {
          * and gcc reject it, and a compiler that accepted it would let a
          * program through that no other compiler builds. */
         val = 0; i = 0;
+        nd = 0;         /* the digits after the leading zeros */
         while (1) {
             ch = s[pos] & 255;
-            if (ch >= 48 && ch <= 57) { val = val * 16 + (ch - 48); }
-            else if (ch >= 97 && ch <= 102) { val = val * 16 + (ch - 87); }
-            else if (ch >= 65 && ch <= 70) { val = val * 16 + (ch - 55); }
+            if (ch >= 48 && ch <= 57) { ch = ch - 48; }
+            else if (ch >= 97 && ch <= 102) { ch = ch - 87; }
+            else if (ch >= 65 && ch <= 70) { ch = ch - 55; }
             else break;
-            if (val > 255) val = 256;   /* saturate; keep consuming */
+            if (nd > 0 || ch != 0) nd = nd + 1;
+            if (nd <= bits / 4) val = val * 16 + ch;    /* past it: consumed */
             pos = pos + 1; i = i + 1;
         }
         if (i == 0) p_error("\\x used with no following hex digits");
-        if (val > 255) p_error("hex escape sequence out of range");
+        if (nd > bits / 4) p_error("hex escape sequence out of range");
         *posout = pos; return val;
     }
     /* An octal escape is one to three octal digits, 0 among them
@@ -457,7 +463,7 @@ static int lex_parse_esc(char *s, int *posout) {
             val = val * 8 + (ch - 48);
             pos = pos + 1; i = i + 1;
         }
-        if (val > 255) p_error("octal escape sequence out of range");
+        if (bits == 8 && val > 255) p_error("octal escape sequence out of range");
         *posout = pos; return val;
     }
     /* \? is ?; any other is not an escape (6.4.4.4p8 and its footnote: a
@@ -1425,6 +1431,37 @@ static int lex_str_intern(int pool_start, int slen) {
     return best;
 }
 
+static int lex_parse_esc(char *s, int *posout) {
+    return lex_parse_esc_in(s, posout, 8);
+}
+
+/* The length of the UTF-8 character at s, of at most room bytes: 2 to
+ * 4 for one well formed past 127 (RFC 3629: no overlong form, no
+ * surrogate, none past U+10FFFF), else 1. */
+static int lex_utf8_len(char *s, int room) {
+    int c;
+    int n;
+    int i;
+    int c1;
+    c = s[0] & 255;
+    if (c >= 194 && c <= 223) n = 2;
+    else if (c >= 224 && c <= 239) n = 3;
+    else if (c >= 240 && c <= 244) n = 4;
+    else return 1;
+    if (n > room) return 1;
+    c1 = s[1] & 255;
+    if (c == 224 && c1 < 160) return 1;
+    if (c == 237 && c1 >= 160) return 1;
+    if (c == 240 && c1 < 144) return 1;
+    if (c == 244 && c1 >= 144) return 1;
+    i = 1;
+    while (i < n) {
+        if ((s[i] & 192) != 128) return 1;
+        i = i + 1;
+    }
+    return n;
+}
+
 /* A source character from UTF-8, for a wide literal: the code point,
  * *posout advanced past it.  A malformed byte is taken as itself. */
 static int lex_utf8_decode(char *s, int *posout) {
@@ -1478,10 +1515,10 @@ static int lex_parse_ucn(char *s, int *posout, int ndig) {
     return v;
 }
 
-/* An escape in a wide literal, the cursor after the backslash: a hex
- * escape takes the digits a code unit holds, a universal character
- * name its code point; the rest as in a narrow literal. */
-static int lex_parse_esc_wide(char *s, int *posout) {
+/* An escape in a wide literal of bits-wide code units, the cursor
+ * after the backslash: a universal character name its code point; the
+ * rest as in a narrow literal, but held to the wider unit. */
+static int lex_parse_esc_wide(char *s, int *posout, int bits) {
     int pos;
     int ch;
     int v;
@@ -1493,21 +1530,7 @@ static int lex_parse_esc_wide(char *s, int *posout) {
         *posout = pos;
         return v;
     }
-    if (ch == 120) {
-        pos = pos + 1;
-        v = 0;
-        while (1) {
-            ch = s[pos] & 255;
-            if (ch >= 48 && ch <= 57) v = v * 16 + (ch - 48);
-            else if (ch >= 97 && ch <= 102) v = v * 16 + (ch - 87);
-            else if (ch >= 65 && ch <= 70) v = v * 16 + (ch - 55);
-            else break;
-            pos = pos + 1;
-        }
-        *posout = pos;
-        return v;
-    }
-    return lex_parse_esc(s, posout);
+    return lex_parse_esc_in(s, posout, bits);
 }
 
 /* Code point cp onto the pool as a narrow string has it, UTF-8
@@ -1568,9 +1591,24 @@ static int lex_pool_wide(char *ts, char *te, int width) {
     while (pos < end) {
         if ((ts[pos] & 255) == 92) {
             pos = pos + 1;
-            cp = lex_parse_esc_wide(ts, &pos);
+            cp = lex_parse_esc_wide(ts, &pos, width * 8);
         } else {
-            cp = lex_utf8_decode(ts, &pos);
+            /* a wide literal's characters are UTF-8's, and a byte that
+             * is none is refused, as clang refuses it; it was taken as
+             * the code point of its value.  A narrow literal's wide
+             * companion marks it -1, for a join with a wide literal to
+             * refuse (lex_parse_str has warned). */
+            if ((ts[pos] & 128) != 0 && lex_utf8_len(ts + pos, end - pos) == 1) {
+                if (ts[0] != 34 && ts[1] != 56) {
+                    if (lex_err == 0) lex_err = "illegal character encoding in string literal";
+                    cp = lex_utf8_decode(ts, &pos);
+                } else {
+                    cp = -1;
+                    pos = pos + 1;
+                }
+            } else {
+                cp = lex_utf8_decode(ts, &pos);
+            }
         }
         if (width == 2 && cp > 65535) {
             cp = cp - 65536;
@@ -1612,6 +1650,8 @@ static void lex_parse_str(char *ts, char *te) {
     int end;
     int dup;
     int high;       /* a character past ASCII, not an escape's byte */
+    int cont;       /* the bytes of a UTF-8 character still to come */
+    int n8;
     lex_lit_ts = ts;
     if (ts[0] == 76 || ts[0] == 85) { lex_parse_wide_str(ts, te, 4); return; }   /* L"" U"" */
     if (ts[0] == 117 && ts[1] != 56) { lex_parse_wide_str(ts, te, 2); return; }  /* u"" */
@@ -1619,6 +1659,7 @@ static void lex_parse_str(char *ts, char *te) {
     slen = 0;
     total = 0;
     high = 0;
+    cont = 0;
     pos = 0;
     while (ts[pos] != 34) pos = pos + 1;   /* past a u8 prefix */
     pos = pos + 1;  /* skip opening quote */
@@ -1644,7 +1685,20 @@ static void lex_parse_str(char *ts, char *te) {
             pos = pos + 1;
             ch = lex_parse_esc(ts, &pos);
         } else {
-            if (ch > 127) high = 1;
+            if (ch > 127) {
+                high = 1;
+                /* bytes that are no UTF-8 character are kept, and clang
+                 * warns; in a u8 literal, which promises UTF-8, refuses */
+                n8 = cont > 0 ? 2 : lex_utf8_len(ts + pos, end - pos);
+                if (cont > 0) cont = cont - 1;
+                else if (n8 > 1) cont = n8 - 1;
+                if (n8 == 1 && ts[0] == 117) {
+                    if (lex_err == 0) lex_err = "illegal character encoding in string literal";
+                } else if (n8 == 1 && ts != lex_warn_ts) {
+                    lex_warn = "illegal character encoding in string literal";
+                    lex_warn_ts = ts;
+                }
+            }
             pos = pos + 1;
         }
         lex_pool_put(ch);
@@ -1698,11 +1752,20 @@ static void lex_parse_chr(char *ts, char *te) {
         if (te - ts == 3) lex_err = "empty character constant";
         if ((ts[pos] & 255) == 92) {
             pos = pos + 1;
-            ch = lex_parse_esc_wide(ts, &pos);
+            ch = lex_parse_esc_wide(ts, &pos, lex_chr_prefix == 117 ? 16 : 32);
         } else {
+            if ((ts[pos] & 128) != 0 && lex_utf8_len(ts + pos, (int)(te - ts) - 1 - pos) == 1)
+                lex_err = "illegal character encoding in character literal";
             ch = lex_utf8_decode(ts, &pos);
         }
-        if (lex_chr_prefix == 117) ch = ch & 65535;
+        /* one character, and one a char16_t holds (6.4.4.4p11: else
+         * implementation-defined, and clang refuses both); the rest was
+         * ignored, and u'\U0001F600' cut to 16 bits */
+        if (te - ts > 3 && pos < (int)(te - ts) - 1 && lex_err == 0)
+            lex_err = lex_chr_prefix == 76 ? "wide character literals may not contain multiple characters"
+                                           : "Unicode character literals may not contain multiple characters";
+        if (lex_chr_prefix == 117 && (ch < 0 || ch > 65535) && lex_err == 0)
+            lex_err = "character too large for enclosing character literal type";
         lex_tok = TK_CHARLIT;
         lex_val = ch;
         return;
@@ -1722,7 +1785,18 @@ static void lex_parse_chr(char *ts, char *te) {
         } else if (ch == 92) {
             pos = pos + 1;
             ch = lex_parse_esc(ts, &pos);
+        } else if (ch >= 128 && lex_utf8_len(ts + pos, end - pos) > 1) {
+            /* a character of UTF-8 past 127 is more than a char holds,
+             * as \u00e9 is; it was its bytes, a multi-character constant */
+            pos = pos + lex_utf8_len(ts + pos, end - pos);
+            if (lex_err == 0) lex_err = "character too large for a character constant";
         } else {
+            /* a byte that begins no UTF-8 character: the byte, as clang
+             * takes it, warning */
+            if (ch >= 128 && ts != lex_warn_ts) {
+                lex_warn = "illegal character encoding in character literal";
+                lex_warn_ts = ts;
+            }
             pos = pos + 1;
         }
         v = (v << 8) | (ch & 255);
@@ -1775,20 +1849,20 @@ static void lex_parse_id(char *ts, char *te) {
  * ================================================================ */
 
 
-#line 1918 "c_lexer.rl"
+#line 1992 "c_lexer.rl"
 
 
 /* === Ragel data tables === */
 
 
-#line 1785 "c_lexer_gen.c"
+#line 1859 "c_lexer_gen.c"
 static const int c_lexer_start = 21;
 static const int c_lexer_error = 0;
 
 static const int c_lexer_en_main = 21;
 
 
-#line 1923 "c_lexer.rl"
+#line 1997 "c_lexer.rl"
 
 /* === lex_init === */
 
@@ -1826,7 +1900,7 @@ void lex_init(char *src, int len) {
     lex_rpe = lex_src + lex_len;
 
     
-#line 1830 "c_lexer_gen.c"
+#line 1904 "c_lexer_gen.c"
 	{
 	cs = c_lexer_start;
 	ts = 0;
@@ -1834,7 +1908,7 @@ void lex_init(char *src, int len) {
 	act = 0;
 	}
 
-#line 1960 "c_lexer.rl"
+#line 2034 "c_lexer.rl"
     lex_rcs = cs;
     lex_ract = 0;
     lex_rts = 0;
@@ -1866,7 +1940,7 @@ void lex_next(void) {
     if (p >= pe) return;
 
     
-#line 1870 "c_lexer_gen.c"
+#line 1944 "c_lexer_gen.c"
 	{
 	if ( p == pe )
 		goto _test_eof;
@@ -1909,37 +1983,37 @@ tr2:
 	}
 	goto st21;
 tr4:
-#line 1834 "c_lexer.rl"
+#line 1908 "c_lexer.rl"
 	{te = p+1;{
             lex_parse_str(ts, te);
             {p++; cs = 21; goto _out;}
         }}
 	goto st21;
 tr6:
-#line 1865 "c_lexer.rl"
+#line 1939 "c_lexer.rl"
 	{{p = ((te))-1;}{ lex_tok = TK_HASH; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr7:
-#line 1864 "c_lexer.rl"
+#line 1938 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_HASHHASH; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr9:
-#line 1840 "c_lexer.rl"
+#line 1914 "c_lexer.rl"
 	{te = p+1;{
             lex_parse_chr(ts, te);
             {p++; cs = 21; goto _out;}
         }}
 	goto st21;
 tr11:
-#line 1899 "c_lexer.rl"
+#line 1973 "c_lexer.rl"
 	{{p = ((te))-1;}{ lex_tok = TK_DOT; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr12:
-#line 1859 "c_lexer.rl"
+#line 1933 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_ELLIPSIS; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr13:
-#line 1798 "c_lexer.rl"
+#line 1872 "c_lexer.rl"
 	{{p = ((te))-1;}{
             lex_parse_fnum(ts, te);
             lex_num_check(ts, te, 1);
@@ -1947,17 +2021,17 @@ tr13:
         }}
 	goto st21;
 tr16:
-#line 1907 "c_lexer.rl"
+#line 1981 "c_lexer.rl"
 	{{p = ((te))-1;}{ lex_tok = TK_SLASH; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr19:
-#line 1788 "c_lexer.rl"
+#line 1862 "c_lexer.rl"
 	{te = p+1;{
             lex_count_nl(ts, te);
         }}
 	goto st21;
 tr20:
-#line 1793 "c_lexer.rl"
+#line 1867 "c_lexer.rl"
 	{{p = ((te))-1;}{
             lex_parse_fnum(ts, te);
             lex_num_check(ts, te, 1);
@@ -1965,7 +2039,7 @@ tr20:
         }}
 	goto st21;
 tr25:
-#line 1827 "c_lexer.rl"
+#line 1901 "c_lexer.rl"
 	{{p = ((te))-1;}{
             lex_parse_num(ts, te);
             lex_num_check(ts, te, 0);
@@ -1973,51 +2047,51 @@ tr25:
         }}
 	goto st21;
 tr35:
-#line 1782 "c_lexer.rl"
+#line 1856 "c_lexer.rl"
 	{te = p+1;{ lex_line = lex_line + 1; lex_bol = 1; }}
 	goto st21;
 tr40:
-#line 1891 "c_lexer.rl"
+#line 1965 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LPAREN; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr41:
-#line 1892 "c_lexer.rl"
+#line 1966 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_RPAREN; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr44:
-#line 1898 "c_lexer.rl"
+#line 1972 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_COMMA; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr51:
-#line 1897 "c_lexer.rl"
+#line 1971 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_SEMI; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr55:
-#line 1901 "c_lexer.rl"
+#line 1975 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_QMARK; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr57:
-#line 1893 "c_lexer.rl"
+#line 1967 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LBRACK; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr58:
-#line 1894 "c_lexer.rl"
+#line 1968 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_RBRACK; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr61:
-#line 1895 "c_lexer.rl"
+#line 1969 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LBRACE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr63:
-#line 1896 "c_lexer.rl"
+#line 1970 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_RBRACE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr64:
-#line 1902 "c_lexer.rl"
+#line 1976 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_TILDE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr65:
-#line 1846 "c_lexer.rl"
+#line 1920 "c_lexer.rl"
 	{te = p;p--;{
             lex_parse_id(ts + 1, te);
             lex_painted = 1;
@@ -2025,102 +2099,102 @@ tr65:
         }}
 	goto st21;
 tr66:
-#line 1853 "c_lexer.rl"
+#line 1927 "c_lexer.rl"
 	{te = p;p--;{
             lex_parse_id(ts, te);
             {p++; cs = 21; goto _out;}
         }}
 	goto st21;
 tr67:
-#line 1781 "c_lexer.rl"
+#line 1855 "c_lexer.rl"
 	{te = p;p--;{ /* skip */ }}
 	goto st21;
 tr68:
-#line 1912 "c_lexer.rl"
+#line 1986 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_BANG; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr69:
-#line 1879 "c_lexer.rl"
+#line 1953 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_NE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr70:
-#line 1903 "c_lexer.rl"
+#line 1977 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_HASH; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr71:
-#line 1862 "c_lexer.rl"
+#line 1936 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_HASHHASH; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr72:
-#line 1908 "c_lexer.rl"
+#line 1982 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_PERCENT; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr74:
-#line 1874 "c_lexer.rl"
+#line 1948 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_PERCENTEQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr75:
-#line 1869 "c_lexer.rl"
+#line 1943 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_RBRACE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr76:
-#line 1865 "c_lexer.rl"
+#line 1939 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_HASH; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr78:
-#line 1909 "c_lexer.rl"
+#line 1983 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_AMP; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr79:
-#line 1884 "c_lexer.rl"
+#line 1958 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LAND; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr80:
-#line 1875 "c_lexer.rl"
+#line 1949 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_AMPEQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr81:
-#line 1906 "c_lexer.rl"
+#line 1980 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_STAR; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr82:
-#line 1872 "c_lexer.rl"
+#line 1946 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_STAREQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr83:
-#line 1904 "c_lexer.rl"
+#line 1978 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_PLUS; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr84:
-#line 1886 "c_lexer.rl"
+#line 1960 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_INC; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr85:
-#line 1870 "c_lexer.rl"
+#line 1944 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_PLUSEQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr86:
-#line 1905 "c_lexer.rl"
+#line 1979 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_MINUS; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr87:
-#line 1887 "c_lexer.rl"
+#line 1961 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_DEC; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr88:
-#line 1871 "c_lexer.rl"
+#line 1945 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_MINUSEQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr89:
-#line 1888 "c_lexer.rl"
+#line 1962 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_ARROW; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr90:
-#line 1899 "c_lexer.rl"
+#line 1973 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_DOT; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr93:
-#line 1798 "c_lexer.rl"
+#line 1872 "c_lexer.rl"
 	{te = p;p--;{
             lex_parse_fnum(ts, te);
             lex_num_check(ts, te, 1);
@@ -2128,19 +2202,19 @@ tr93:
         }}
 	goto st21;
 tr96:
-#line 1907 "c_lexer.rl"
+#line 1981 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_SLASH; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr98:
-#line 1873 "c_lexer.rl"
+#line 1947 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_SLASHEQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr99:
-#line 1785 "c_lexer.rl"
+#line 1859 "c_lexer.rl"
 	{te = p;p--;{ /* skip */ }}
 	goto st21;
 tr100:
-#line 1827 "c_lexer.rl"
+#line 1901 "c_lexer.rl"
 	{te = p;p--;{
             lex_parse_num(ts, te);
             lex_num_check(ts, te, 0);
@@ -2148,7 +2222,7 @@ tr100:
         }}
 	goto st21;
 tr106:
-#line 1793 "c_lexer.rl"
+#line 1867 "c_lexer.rl"
 	{te = p;p--;{
             lex_parse_fnum(ts, te);
             lex_num_check(ts, te, 1);
@@ -2156,7 +2230,7 @@ tr106:
         }}
 	goto st21;
 tr109:
-#line 1822 "c_lexer.rl"
+#line 1896 "c_lexer.rl"
 	{te = p;p--;{
             lex_parse_num(ts, te);
             lex_num_check(ts, te, 0);
@@ -2164,7 +2238,7 @@ tr109:
         }}
 	goto st21;
 tr111:
-#line 1803 "c_lexer.rl"
+#line 1877 "c_lexer.rl"
 	{te = p;p--;{
             lex_parse_fnum(ts, te);
             lex_num_check(ts, te, 1);
@@ -2172,7 +2246,7 @@ tr111:
         }}
 	goto st21;
 tr113:
-#line 1810 "c_lexer.rl"
+#line 1884 "c_lexer.rl"
 	{te = p;p--;{
             lex_parse_hexfloat(ts, te);
             lex_num_check(ts, te, 1);
@@ -2180,7 +2254,7 @@ tr113:
         }}
 	goto st21;
 tr114:
-#line 1810 "c_lexer.rl"
+#line 1884 "c_lexer.rl"
 	{te = p+1;{
             lex_parse_hexfloat(ts, te);
             lex_num_check(ts, te, 1);
@@ -2188,7 +2262,7 @@ tr114:
         }}
 	goto st21;
 tr115:
-#line 1817 "c_lexer.rl"
+#line 1891 "c_lexer.rl"
 	{te = p;p--;{
             lex_parse_num(ts, te);
             lex_num_check(ts, te, 0);
@@ -2196,79 +2270,79 @@ tr115:
         }}
 	goto st21;
 tr117:
-#line 1900 "c_lexer.rl"
+#line 1974 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_COLON; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr118:
-#line 1867 "c_lexer.rl"
+#line 1941 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_RBRACK; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr119:
-#line 1914 "c_lexer.rl"
+#line 1988 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_LT; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr120:
-#line 1868 "c_lexer.rl"
+#line 1942 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LBRACE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr121:
-#line 1866 "c_lexer.rl"
+#line 1940 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LBRACK; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr123:
-#line 1880 "c_lexer.rl"
+#line 1954 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr124:
-#line 1882 "c_lexer.rl"
+#line 1956 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_LSHIFT; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr125:
-#line 1860 "c_lexer.rl"
+#line 1934 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LSHIFTEQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr126:
-#line 1913 "c_lexer.rl"
+#line 1987 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_ASSIGN; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr127:
-#line 1878 "c_lexer.rl"
+#line 1952 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_EQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr128:
-#line 1915 "c_lexer.rl"
+#line 1989 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_GT; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr129:
-#line 1881 "c_lexer.rl"
+#line 1955 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_GE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr131:
-#line 1883 "c_lexer.rl"
+#line 1957 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_RSHIFT; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr132:
-#line 1861 "c_lexer.rl"
+#line 1935 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_RSHIFTEQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr133:
-#line 1911 "c_lexer.rl"
+#line 1985 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_CARET; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr134:
-#line 1877 "c_lexer.rl"
+#line 1951 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_CARETEQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr136:
-#line 1910 "c_lexer.rl"
+#line 1984 "c_lexer.rl"
 	{te = p;p--;{ lex_tok = TK_PIPE; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr137:
-#line 1876 "c_lexer.rl"
+#line 1950 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_PIPEEQ; {p++; cs = 21; goto _out;} }}
 	goto st21;
 tr138:
-#line 1885 "c_lexer.rl"
+#line 1959 "c_lexer.rl"
 	{te = p+1;{ lex_tok = TK_LOR; {p++; cs = 21; goto _out;} }}
 	goto st21;
 st21:
@@ -2281,7 +2355,7 @@ st21:
 case 21:
 #line 1 "NONE"
 	{ts = p;}
-#line 2285 "c_lexer_gen.c"
+#line 2359 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 1: goto st1;
 		case 2: goto st23;
@@ -2441,7 +2515,7 @@ st28:
 	if ( ++p == pe )
 		goto _test_eof28;
 case 28:
-#line 2445 "c_lexer_gen.c"
+#line 2519 "c_lexer_gen.c"
 	if ( (*p) == 37 )
 		goto st4;
 	goto tr76;
@@ -2510,7 +2584,7 @@ st33:
 	if ( ++p == pe )
 		goto _test_eof33;
 case 33:
-#line 2514 "c_lexer_gen.c"
+#line 2588 "c_lexer_gen.c"
 	if ( (*p) == 46 )
 		goto st7;
 	if ( 48 <= (*p) && (*p) <= 57 )
@@ -2531,7 +2605,7 @@ st34:
 	if ( ++p == pe )
 		goto _test_eof34;
 case 34:
-#line 2535 "c_lexer_gen.c"
+#line 2609 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 69: goto st8;
 		case 70: goto st36;
@@ -2593,7 +2667,7 @@ st37:
 	if ( ++p == pe )
 		goto _test_eof37;
 case 37:
-#line 2597 "c_lexer_gen.c"
+#line 2671 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 42: goto st10;
 		case 47: goto st38;
@@ -2626,14 +2700,14 @@ case 38:
 tr48:
 #line 1 "NONE"
 	{te = p+1;}
-#line 1827 "c_lexer.rl"
+#line 1901 "c_lexer.rl"
 	{act = 11;}
 	goto st39;
 st39:
 	if ( ++p == pe )
 		goto _test_eof39;
 case 39:
-#line 2637 "c_lexer_gen.c"
+#line 2711 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 46: goto tr101;
 		case 69: goto st14;
@@ -2659,7 +2733,7 @@ st40:
 	if ( ++p == pe )
 		goto _test_eof40;
 case 40:
-#line 2663 "c_lexer_gen.c"
+#line 2737 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 69: goto st12;
 		case 70: goto st42;
@@ -2716,14 +2790,14 @@ case 42:
 tr102:
 #line 1 "NONE"
 	{te = p+1;}
-#line 1822 "c_lexer.rl"
+#line 1896 "c_lexer.rl"
 	{act = 10;}
 	goto st43;
 st43:
 	if ( ++p == pe )
 		goto _test_eof43;
 case 43:
-#line 2727 "c_lexer_gen.c"
+#line 2801 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 46: goto tr101;
 		case 69: goto st14;
@@ -2742,14 +2816,14 @@ case 43:
 tr49:
 #line 1 "NONE"
 	{te = p+1;}
-#line 1827 "c_lexer.rl"
+#line 1901 "c_lexer.rl"
 	{act = 11;}
 	goto st44;
 st44:
 	if ( ++p == pe )
 		goto _test_eof44;
 case 44:
-#line 2753 "c_lexer_gen.c"
+#line 2827 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 46: goto tr101;
 		case 69: goto st14;
@@ -2905,14 +2979,14 @@ case 49:
 tr27:
 #line 1 "NONE"
 	{te = p+1;}
-#line 1817 "c_lexer.rl"
+#line 1891 "c_lexer.rl"
 	{act = 9;}
 	goto st50;
 st50:
 	if ( ++p == pe )
 		goto _test_eof50;
 case 50:
-#line 2916 "c_lexer_gen.c"
+#line 2990 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 46: goto st18;
 		case 76: goto st51;
@@ -2993,14 +3067,14 @@ case 57:
 tr56:
 #line 1 "NONE"
 	{te = p+1;}
-#line 1853 "c_lexer.rl"
+#line 1927 "c_lexer.rl"
 	{act = 15;}
 	goto st58;
 st58:
 	if ( ++p == pe )
 		goto _test_eof58;
 case 58:
-#line 3004 "c_lexer_gen.c"
+#line 3078 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 2: goto st23;
 		case 34: goto st2;
@@ -3026,14 +3100,14 @@ case 59:
 tr60:
 #line 1 "NONE"
 	{te = p+1;}
-#line 1853 "c_lexer.rl"
+#line 1927 "c_lexer.rl"
 	{act = 15;}
 	goto st60;
 st60:
 	if ( ++p == pe )
 		goto _test_eof60;
 case 60:
-#line 3037 "c_lexer_gen.c"
+#line 3111 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 2: goto st23;
 		case 34: goto st2;
@@ -3053,14 +3127,14 @@ case 60:
 tr135:
 #line 1 "NONE"
 	{te = p+1;}
-#line 1853 "c_lexer.rl"
+#line 1927 "c_lexer.rl"
 	{act = 15;}
 	goto st61;
 st61:
 	if ( ++p == pe )
 		goto _test_eof61;
 case 61:
-#line 3064 "c_lexer_gen.c"
+#line 3138 "c_lexer_gen.c"
 	switch( (*p) ) {
 		case 2: goto st23;
 		case 34: goto st2;
@@ -3218,7 +3292,7 @@ case 62:
 	_out: {}
 	}
 
-#line 1991 "c_lexer.rl"
+#line 2065 "c_lexer.rl"
 
     /* No rule took the text at ts (or p): a character that is not C's,
      * or a quote with no end on its line.  The parser says so; it had

@@ -404,10 +404,14 @@ int lex_kw_lookup(char *name) {
 
 static void p_error(char *msg);   /* parser.h; the lexer is included first */
 
-static int lex_parse_esc(char *s, int *posout) {
+/* An escape, the cursor after the backslash, in a literal whose code
+ * unit is bits wide: 8, or 16 or 32 in a wide one.  Its value must fit
+ * the unit (6.4.4.4p9); a wide literal's was cut to it in silence. */
+static int lex_parse_esc_in(char *s, int *posout, int bits) {
     int ch;
     int val;
     int i;
+    int nd;
     int pos;
     pos = *posout;
     ch = s[pos] & 255;
@@ -430,17 +434,19 @@ static int lex_parse_esc(char *s, int *posout) {
          * and gcc reject it, and a compiler that accepted it would let a
          * program through that no other compiler builds. */
         val = 0; i = 0;
+        nd = 0;         /* the digits after the leading zeros */
         while (1) {
             ch = s[pos] & 255;
-            if (ch >= 48 && ch <= 57) { val = val * 16 + (ch - 48); }
-            else if (ch >= 97 && ch <= 102) { val = val * 16 + (ch - 87); }
-            else if (ch >= 65 && ch <= 70) { val = val * 16 + (ch - 55); }
+            if (ch >= 48 && ch <= 57) { ch = ch - 48; }
+            else if (ch >= 97 && ch <= 102) { ch = ch - 87; }
+            else if (ch >= 65 && ch <= 70) { ch = ch - 55; }
             else break;
-            if (val > 255) val = 256;   /* saturate; keep consuming */
+            if (nd > 0 || ch != 0) nd = nd + 1;
+            if (nd <= bits / 4) val = val * 16 + ch;    /* past it: consumed */
             pos = pos + 1; i = i + 1;
         }
         if (i == 0) p_error("\\x used with no following hex digits");
-        if (val > 255) p_error("hex escape sequence out of range");
+        if (nd > bits / 4) p_error("hex escape sequence out of range");
         *posout = pos; return val;
     }
     /* An octal escape is one to three octal digits, 0 among them
@@ -455,7 +461,7 @@ static int lex_parse_esc(char *s, int *posout) {
             val = val * 8 + (ch - 48);
             pos = pos + 1; i = i + 1;
         }
-        if (val > 255) p_error("octal escape sequence out of range");
+        if (bits == 8 && val > 255) p_error("octal escape sequence out of range");
         *posout = pos; return val;
     }
     /* \? is ?; any other is not an escape (6.4.4.4p8 and its footnote: a
@@ -1423,6 +1429,37 @@ static int lex_str_intern(int pool_start, int slen) {
     return best;
 }
 
+static int lex_parse_esc(char *s, int *posout) {
+    return lex_parse_esc_in(s, posout, 8);
+}
+
+/* The length of the UTF-8 character at s, of at most room bytes: 2 to
+ * 4 for one well formed past 127 (RFC 3629: no overlong form, no
+ * surrogate, none past U+10FFFF), else 1. */
+static int lex_utf8_len(char *s, int room) {
+    int c;
+    int n;
+    int i;
+    int c1;
+    c = s[0] & 255;
+    if (c >= 194 && c <= 223) n = 2;
+    else if (c >= 224 && c <= 239) n = 3;
+    else if (c >= 240 && c <= 244) n = 4;
+    else return 1;
+    if (n > room) return 1;
+    c1 = s[1] & 255;
+    if (c == 224 && c1 < 160) return 1;
+    if (c == 237 && c1 >= 160) return 1;
+    if (c == 240 && c1 < 144) return 1;
+    if (c == 244 && c1 >= 144) return 1;
+    i = 1;
+    while (i < n) {
+        if ((s[i] & 192) != 128) return 1;
+        i = i + 1;
+    }
+    return n;
+}
+
 /* A source character from UTF-8, for a wide literal: the code point,
  * *posout advanced past it.  A malformed byte is taken as itself. */
 static int lex_utf8_decode(char *s, int *posout) {
@@ -1476,10 +1513,10 @@ static int lex_parse_ucn(char *s, int *posout, int ndig) {
     return v;
 }
 
-/* An escape in a wide literal, the cursor after the backslash: a hex
- * escape takes the digits a code unit holds, a universal character
- * name its code point; the rest as in a narrow literal. */
-static int lex_parse_esc_wide(char *s, int *posout) {
+/* An escape in a wide literal of bits-wide code units, the cursor
+ * after the backslash: a universal character name its code point; the
+ * rest as in a narrow literal, but held to the wider unit. */
+static int lex_parse_esc_wide(char *s, int *posout, int bits) {
     int pos;
     int ch;
     int v;
@@ -1491,21 +1528,7 @@ static int lex_parse_esc_wide(char *s, int *posout) {
         *posout = pos;
         return v;
     }
-    if (ch == 120) {
-        pos = pos + 1;
-        v = 0;
-        while (1) {
-            ch = s[pos] & 255;
-            if (ch >= 48 && ch <= 57) v = v * 16 + (ch - 48);
-            else if (ch >= 97 && ch <= 102) v = v * 16 + (ch - 87);
-            else if (ch >= 65 && ch <= 70) v = v * 16 + (ch - 55);
-            else break;
-            pos = pos + 1;
-        }
-        *posout = pos;
-        return v;
-    }
-    return lex_parse_esc(s, posout);
+    return lex_parse_esc_in(s, posout, bits);
 }
 
 /* Code point cp onto the pool as a narrow string has it, UTF-8
@@ -1566,9 +1589,24 @@ static int lex_pool_wide(char *ts, char *te, int width) {
     while (pos < end) {
         if ((ts[pos] & 255) == 92) {
             pos = pos + 1;
-            cp = lex_parse_esc_wide(ts, &pos);
+            cp = lex_parse_esc_wide(ts, &pos, width * 8);
         } else {
-            cp = lex_utf8_decode(ts, &pos);
+            /* a wide literal's characters are UTF-8's, and a byte that
+             * is none is refused, as clang refuses it; it was taken as
+             * the code point of its value.  A narrow literal's wide
+             * companion marks it -1, for a join with a wide literal to
+             * refuse (lex_parse_str has warned). */
+            if ((ts[pos] & 128) != 0 && lex_utf8_len(ts + pos, end - pos) == 1) {
+                if (ts[0] != 34 && ts[1] != 56) {
+                    if (lex_err == 0) lex_err = "illegal character encoding in string literal";
+                    cp = lex_utf8_decode(ts, &pos);
+                } else {
+                    cp = -1;
+                    pos = pos + 1;
+                }
+            } else {
+                cp = lex_utf8_decode(ts, &pos);
+            }
         }
         if (width == 2 && cp > 65535) {
             cp = cp - 65536;
@@ -1610,6 +1648,8 @@ static void lex_parse_str(char *ts, char *te) {
     int end;
     int dup;
     int high;       /* a character past ASCII, not an escape's byte */
+    int cont;       /* the bytes of a UTF-8 character still to come */
+    int n8;
     lex_lit_ts = ts;
     if (ts[0] == 76 || ts[0] == 85) { lex_parse_wide_str(ts, te, 4); return; }   /* L"" U"" */
     if (ts[0] == 117 && ts[1] != 56) { lex_parse_wide_str(ts, te, 2); return; }  /* u"" */
@@ -1617,6 +1657,7 @@ static void lex_parse_str(char *ts, char *te) {
     slen = 0;
     total = 0;
     high = 0;
+    cont = 0;
     pos = 0;
     while (ts[pos] != 34) pos = pos + 1;   /* past a u8 prefix */
     pos = pos + 1;  /* skip opening quote */
@@ -1642,7 +1683,20 @@ static void lex_parse_str(char *ts, char *te) {
             pos = pos + 1;
             ch = lex_parse_esc(ts, &pos);
         } else {
-            if (ch > 127) high = 1;
+            if (ch > 127) {
+                high = 1;
+                /* bytes that are no UTF-8 character are kept, and clang
+                 * warns; in a u8 literal, which promises UTF-8, refuses */
+                n8 = cont > 0 ? 2 : lex_utf8_len(ts + pos, end - pos);
+                if (cont > 0) cont = cont - 1;
+                else if (n8 > 1) cont = n8 - 1;
+                if (n8 == 1 && ts[0] == 117) {
+                    if (lex_err == 0) lex_err = "illegal character encoding in string literal";
+                } else if (n8 == 1 && ts != lex_warn_ts) {
+                    lex_warn = "illegal character encoding in string literal";
+                    lex_warn_ts = ts;
+                }
+            }
             pos = pos + 1;
         }
         lex_pool_put(ch);
@@ -1696,11 +1750,20 @@ static void lex_parse_chr(char *ts, char *te) {
         if (te - ts == 3) lex_err = "empty character constant";
         if ((ts[pos] & 255) == 92) {
             pos = pos + 1;
-            ch = lex_parse_esc_wide(ts, &pos);
+            ch = lex_parse_esc_wide(ts, &pos, lex_chr_prefix == 117 ? 16 : 32);
         } else {
+            if ((ts[pos] & 128) != 0 && lex_utf8_len(ts + pos, (int)(te - ts) - 1 - pos) == 1)
+                lex_err = "illegal character encoding in character literal";
             ch = lex_utf8_decode(ts, &pos);
         }
-        if (lex_chr_prefix == 117) ch = ch & 65535;
+        /* one character, and one a char16_t holds (6.4.4.4p11: else
+         * implementation-defined, and clang refuses both); the rest was
+         * ignored, and u'\U0001F600' cut to 16 bits */
+        if (te - ts > 3 && pos < (int)(te - ts) - 1 && lex_err == 0)
+            lex_err = lex_chr_prefix == 76 ? "wide character literals may not contain multiple characters"
+                                           : "Unicode character literals may not contain multiple characters";
+        if (lex_chr_prefix == 117 && (ch < 0 || ch > 65535) && lex_err == 0)
+            lex_err = "character too large for enclosing character literal type";
         lex_tok = TK_CHARLIT;
         lex_val = ch;
         return;
@@ -1720,7 +1783,18 @@ static void lex_parse_chr(char *ts, char *te) {
         } else if (ch == 92) {
             pos = pos + 1;
             ch = lex_parse_esc(ts, &pos);
+        } else if (ch >= 128 && lex_utf8_len(ts + pos, end - pos) > 1) {
+            /* a character of UTF-8 past 127 is more than a char holds,
+             * as \u00e9 is; it was its bytes, a multi-character constant */
+            pos = pos + lex_utf8_len(ts + pos, end - pos);
+            if (lex_err == 0) lex_err = "character too large for a character constant";
         } else {
+            /* a byte that begins no UTF-8 character: the byte, as clang
+             * takes it, warning */
+            if (ch >= 128 && ts != lex_warn_ts) {
+                lex_warn = "illegal character encoding in character literal";
+                lex_warn_ts = ts;
+            }
             pos = pos + 1;
         }
         v = (v << 8) | (ch & 255);

@@ -217,11 +217,16 @@ int gettimeofday(struct pm_timeval *tv, void *tz) {
 
 struct pm_timespec { long long tv_sec; long tv_nsec; };
 
-/* one clock: the host's, by the same request as time() */
+/* the host's three clocks, by the same request as time(): the time of
+ * day, a monotonic one, and the processor time the program has used.
+ * The id was ignored, and every clock was the time of day. */
 int clock_gettime(int clk, struct pm_timespec *ts) {
     unsigned int *p;
-    (void)clk;
-    if (s32_mmio_request(MMIO_OP_GETTIME, 16, 0, 0) == -1) return -1;
+    if (clk < 0 || clk > 2) {
+        errno = 22;                     /* EINVAL */
+        return -1;
+    }
+    if (s32_mmio_request(MMIO_OP_GETTIME, 16, 0, clk) == -1) return -1;
     p = (unsigned int *)MMIO_DATA;
     if (ts) {
         ts->tv_sec = pm_seconds(p);
@@ -230,25 +235,15 @@ int clock_gettime(int clk, struct pm_timespec *ts) {
     return 0;
 }
 
-/* clock: the processor time a program used is not something the host
- * reports, so this is the time that passed since the first call --
- * the standard fixes only differences between calls, and those are
- * right for a program that has the machine to itself.  Microseconds
- * (CLOCKS_PER_SEC is 1000000), wrapping after about 71 minutes as
- * POSIX's 32-bit clock_t does. */
-static int pm_clock_set;
-static long long pm_clock_sec;
-static long pm_clock_nsec;
-
+/* clock: the processor time the program has used since it started,
+ * the host's clock 2, as runtime/'s clock is.  It was the time of day
+ * since the first call, so that a program's sleep counted and its
+ * first call said 0.  Microseconds (CLOCKS_PER_SEC is 1000000),
+ * wrapping after about 71 minutes as POSIX's 32-bit clock_t does. */
 unsigned long clock(void) {
     struct pm_timespec now;
-    if (clock_gettime(0, &now) != 0) return (unsigned long)-1;
-    if (!pm_clock_set) {
-        pm_clock_set = 1;
-        pm_clock_sec = now.tv_sec;
-        pm_clock_nsec = now.tv_nsec;
-    }
-    return (unsigned long)(now.tv_sec - pm_clock_sec) * 1000000u + (unsigned long)((now.tv_nsec - pm_clock_nsec) / 1000);
+    if (clock_gettime(2, &now) != 0) return (unsigned long)-1;
+    return (unsigned long)now.tv_sec * 1000000u + (unsigned long)(now.tv_nsec / 1000);
 }
 
 int usleep(unsigned int usec);

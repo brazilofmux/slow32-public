@@ -19,6 +19,7 @@ struct timespec {
 
 #define CLOCK_REALTIME  0
 #define CLOCK_MONOTONIC 1
+#define CLOCK_PROCESS_CPUTIME_ID 2   /* the processor time the program has used */
 typedef int clockid_t;
 
 struct tm {
