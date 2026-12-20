@@ -265,6 +265,12 @@ static int s_write(FILE *fp, const char *p, int n) {
     int k;
     int back;
     if (n <= 0) return 0;
+    if (!(fp->flags & FLAG_WRITE)) {
+        /* opened for reading only: a write error (7.21.7.3p3), not bytes
+         * kept in the buffer for a flush that must fail */
+        fp->error = 1;
+        return 0;
+    }
     if (fp->blen > 0 || fp->unget >= 0) {
         back = s_drop_input(fp);
         if (back > 0) lseek(fp->fd, 0 - back, SEEK_CUR);
@@ -637,7 +643,8 @@ int fputc(int c, FILE *fp) {
     char ch;
     fp->wbytes = 1;     /* byte oriented, unless already wide (runtime/wstdio.c) */
     /* room in the buffer, nothing read ahead, and no line to end: store it */
-    if (fp->buf && fp->blen == 0 && fp->unget < 0 && fp->bpos < fp->bsize - 1 &&
+    if (fp->buf && (fp->flags & FLAG_WRITE) && fp->blen == 0 && fp->unget < 0 &&
+        fp->bpos < fp->bsize - 1 &&
         (fp->mode == BUF_FULL || (fp->mode == BUF_LINE && c != 10))) {
         fp->buf[fp->bpos] = c;
         fp->bpos = fp->bpos + 1;

@@ -1,0 +1,4 @@
+[       inf|      -inf|      +nan|      -nan|       inf|     NAN]
+[-nan|-nan|-nan|-nan|-NAN|+nan]
+[-000001.50|+2.0e+00|0x00001p+0]
+[0x2p+0|0x1p+1|0x2p-1|0x2p+1|0x1.0p+0|0x1.2p+0|0X2P+0]

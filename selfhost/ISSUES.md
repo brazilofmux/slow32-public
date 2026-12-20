@@ -4894,3 +4894,55 @@ for its own purposes while including the header is refused.
 
 stage08's run-tests.sh has test_library (both compilers return 0 on it)
 and two more cases in e2e-messages.
+
+### 137. [RESOLVED 2026-12-20] <stdio.h>: writes to read-only streams, printf's non-finite values, sprintf's limit, fseek and ftell
+
+Found writing the C manual's chapter 11, on <stdio.h>.  Most of these are
+in the library code both compilers share (runtime/printf_enhanced.c) or
+were in both libraries' stdio alike.  Three could give a correct program
+a wrong answer:
+
+- fputc, fputs, fwrite and fprintf on a stream opened for reading only
+  reported success, in both libraries: the bytes went into the buffer,
+  and only the fflush or fclose that followed failed.  A write to such a
+  stream is now an error from the call that makes it: EOF, 0 or a
+  negative count, and the error indicator set (7.21.7.3p3, 7.21.6.1p14).
+- vfprintf (and so fprintf) ignored what fwrite returned, and returned
+  the count when the write had failed.  printf, vprintf and vfprintf
+  were three copies of one function; they are one now.  The copies also
+  read past their 1024-byte stack buffer when malloc failed for a longer
+  output; that is now a failure (-1).
+- sprintf and vsprintf stopped storing at 65536 bytes and returned the
+  whole count, as if all of it were there.  They have no limit now.
+
+And these, in printf:
+
+- The 0 flag padded an infinity or a NaN with zeros, 0000000inf, where
+  7.21.6.1p6 excepts them: spaces, as glibc and the Mac's library do.
+- A NaN with its sign bit set was nan under %f, %e and %g and -nan
+  under %a.  [-]nan (7.21.6.1p8) is now -nan everywhere, as glibc and
+  musl have it.  regression's feature-fcvt-saturate prints -nan_ and
+  had recorded nan; it records -nan now.
+- %.0a of a tie kept the leading digit: 1.5 was 0x1p+0.  Ties go to
+  even, and with no fraction digits the digit kept is the leading one,
+  so 0x2p+0, as glibc has it (the Mac's library prints 0x1p+0).
+
+And in the kit's <stdio.h>:
+
+- fseek and ftell were declared with int where the standard has long.
+  They are one size on SLOW-32 but two types, and a program that
+  declared either itself, or named its type, was refused.  The cross
+  compilers' libraries define them with int on machines where long is
+  wider, and keep that declaration (__LP64__).
+- FILENAME_MAX was 4096 in the kit's header and 256 in clang's; both
+  4096 now, the longest path either host opens.
+
+Left for the namespace pass, with the POSIX names of 136: both
+libraries' <stdio.h> include <stdarg.h> and <stddef.h> whole, so
+va_start, offsetof, ptrdiff_t and the rest are declared to a program
+that included only <stdio.h>.
+
+regression/libc-tests has stdio_readonly (both libraries and the host)
+and printf_nonfinite (both libraries, and an .expect: the host's
+library differs on the NaN sign and the %a tie); stage08's
+test_library declares fseek and ftell with long.

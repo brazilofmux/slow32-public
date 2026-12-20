@@ -265,7 +265,8 @@ static size_t fwrite_general(const void *ptr, size_t size, size_t nmemb, FILE *s
 
 static __attribute__((noinline)) size_t fwrite_more(const void *ptr, size_t size, size_t nmemb, FILE *stream) {
     if (stream && ptr && (stream->mode == _IOFBF || stream->mode == _IOLBF) && stream->buffer &&
-        stream->buf_len == 0 && !(stream->flags & FLAG_MEMSTREAM) && (size == 1 || nmemb == 1)) {
+        stream->buf_len == 0 && (stream->flags & (FLAG_MEMSTREAM | FLAG_WRITE)) == FLAG_WRITE &&
+        (size == 1 || nmemb == 1)) {
         size_t total = size == 1 ? nmemb : size, pos = stream->buf_pos;
         if (total != 0 && pos < stream->buf_size && total < stream->buf_size - pos &&
             (stream->mode == _IOFBF || !memchr(ptr, '\n', total))) {
@@ -281,7 +282,7 @@ size_t fwrite(const void *ptr, size_t size, size_t nmemb, FILE *stream) {
     if (stream) stream->wide.bytes = 1;     /* byte oriented, unless already wide (wstdio.c) */
     if (size == 1 && nmemb == 1 && stream && ptr && stream->buffer &&
         (stream->mode == _IOFBF || (stream->mode == _IOLBF && *(const char *)ptr != '\n')) &&
-        stream->buf_len == 0 && !(stream->flags & FLAG_MEMSTREAM)) {
+        stream->buf_len == 0 && (stream->flags & (FLAG_MEMSTREAM | FLAG_WRITE)) == FLAG_WRITE) {
         size_t pos = stream->buf_pos;
         if (pos + 1 < stream->buf_size) {
             stream->buffer[pos] = *(const char *)ptr;
@@ -296,6 +297,12 @@ static size_t fwrite_general(const void *ptr, size_t size, size_t nmemb, FILE *s
     if (!stream || !ptr) return 0;
     size_t total_bytes = size * nmemb;
     if (total_bytes == 0) return 0;
+    if (!(stream->flags & FLAG_WRITE)) {
+        /* a stream opened for reading only: a write error (7.21.7.3p3),
+         * not bytes kept in the buffer for a flush that must fail */
+        stream->error = 1;
+        return 0;
+    }
     if (stream->flags & FLAG_MEMSTREAM)
         return __memstream_write(stream, ptr, total_bytes) / size;
     
@@ -603,7 +610,8 @@ int fputc(int c, FILE *stream) {
     /* a byte into a buffer with room for more than one (see fwrite) */
     stream->wide.bytes = 1;
     if ((stream->mode == _IOFBF || (stream->mode == _IOLBF && (unsigned char)c != '\n')) &&
-        stream->buffer && stream->buf_len == 0 && !(stream->flags & FLAG_MEMSTREAM)) {
+        stream->buffer && stream->buf_len == 0 &&
+        (stream->flags & (FLAG_MEMSTREAM | FLAG_WRITE)) == FLAG_WRITE) {
         size_t pos = stream->buf_pos;
         if (pos + 1 < stream->buf_size) {
             stream->buffer[pos] = (char)c;

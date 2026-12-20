@@ -10,7 +10,9 @@ extern "C" {
 
 #define EOF (-1)
 #define BUFSIZ 1024
-#define FILENAME_MAX 256
+/* the longest path either host opens (Linux's PATH_MAX; the Mac's is
+ * 1024), as the kit's <stdio.h> has it: 256 sized a buffer too small */
+#define FILENAME_MAX 4096
 
 #define SEEK_SET 0
 #define SEEK_CUR 1

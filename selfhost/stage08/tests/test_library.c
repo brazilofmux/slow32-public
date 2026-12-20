@@ -8,10 +8,15 @@
  * a real one, had the wrong type (sizeof, _Generic).  stdin, stdout and
  * stderr were not macros.  The <tgmath.h> checks are of its selection,
  * in _Generic and sizeof, which evaluate nothing: this suite links no
- * libm (the C manual's chapter 10 runs csqrt itself).  Returns 0. */
+ * libm (the C manual's chapter 10 runs csqrt itself).  Chapter 11:
+ * <stdio.h> gave fseek and ftell int where the standard has long, and
+ * a program declaring them itself was refused.  Returns 0. */
 #include <complex.h>
 #include <stdio.h>
 #include <tgmath.h>
+
+long ftell(FILE *stream);
+int fseek(FILE *stream, long offset, int whence);
 
 static int fails;
 static void check(int ok, int n) { if (!ok && fails == 0) fails = n; }
@@ -52,5 +57,6 @@ int main(int argc, char **argv)
 #if !defined(stdin) || !defined(stdout) || !defined(stderr)
     check(0, 11);
 #endif
+    check(_Generic(ftell(stdin), long: 1, default: 0), 13);
     return fails;
 }

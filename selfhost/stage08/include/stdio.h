@@ -81,11 +81,17 @@ int   putchar(int c);
 int   fputs(const char *s, FILE *f);
 int   puts(const char *s);
 
-/* offsets are int here and long in the standard: one type on SLOW-32,
- * and the cross compilers' libraries, which share this header, define
- * these two with int on machines where long is wider */
+/* long, as the standard has them (int and long are one size on SLOW-32
+ * but two types, and a program may name these with theirs); the cross
+ * compilers' libraries, which share this header, define them with int on
+ * machines where long is wider */
+#ifdef __LP64__
 int   fseek(FILE *f, int offset, int whence);
 int   ftell(FILE *f);
+#else
+int   fseek(FILE *f, long offset, int whence);
+long  ftell(FILE *f);
+#endif
 void  rewind(FILE *f);
 typedef long fpos_t;
 int   fgetpos(FILE *f, fpos_t *pos);
@@ -140,5 +146,7 @@ int   fdputc(int c, int fd);
 int   fdputs(const char *s, int fd);
 void  fdputuint(int fd, unsigned int v);
 
+/* the longest path either host opens (Linux's PATH_MAX; the Mac's is
+ * 1024), as the clang runtime's <stdio.h> has it */
 #define FILENAME_MAX 4096
 #endif

@@ -220,7 +220,8 @@ static char *format_hexfloat_alloc(double val, int precision, bool has_precision
             uint64_t rest = frac & ((1ull << drop) - 1);
             uint64_t half = 1ull << (drop - 1);
             frac >>= drop;
-            if (rest > half || (rest == half && (frac & 1))) {
+            /* the last digit kept is the leading one when no fraction is */
+            if (rest > half || (rest == half && ((ndig == 0 ? lead : frac) & 1))) {
                 frac++;
                 if (ndig == 0 ? frac > 0 : (frac >> (4 * ndig)) != 0) {
                     lead++;
@@ -264,8 +265,9 @@ static char *format_float_alloc(double val, char spec, int precision, bool has_p
 
     if (exp == 0x7ffu) {
         if (frac != 0) {
+            /* [-]nan (7.21.6.1p8): the sign bit, as %a shows it */
             const char *nan_str = upper ? "NAN" : "nan";
-            *out_is_negative = false;
+            *out_is_negative = sign;
             *out_len = 3;
             return alloc_and_copy(nan_str, 3);
         } else {
@@ -771,6 +773,8 @@ static size_t vformat(char *buffer, size_t buffer_size, const char *format, va_l
                     conv_len = flen;
                 }
                 is_negative = neg;
+                /* no zeros pad an infinity or a NaN (7.21.6.1p6) */
+                if (!(val - val == 0.0)) zero_pad = false;
                 break;
             }
 
@@ -807,6 +811,7 @@ static size_t vformat(char *buffer, size_t buffer_size, const char *format, va_l
                     conv_len = flen;
                 }
                 is_negative = neg;
+                if (!(val - val == 0.0)) zero_pad = false;
                 break;
             }
 
@@ -1022,8 +1027,7 @@ size_t __s32_vformat_wide(char *buffer, size_t buffer_size, const char *format, 
 int sprintf(char *buffer, const char *format, ...) {
     va_list ap;
     va_start(ap, format);
-    // Use large buffer size since we don't have bounds checking in sprintf
-    int result = vsnprintf_enhanced(buffer, 65536, format, ap);
+    int result = vsprintf(buffer, format, ap);
     va_end(ap);
     return result;
 }
@@ -1064,82 +1068,14 @@ int asprintf(char **strp, const char *format, ...) {
     return n;
 }
 
-// vsprintf - format to buffer using va_list (no size limit)
+// vsprintf - format to buffer using va_list: no limit (65536 was one,
+// and output past it was dropped while the count said it was there)
 int vsprintf(char *buffer, const char *format, va_list ap) {
-    return vsnprintf_enhanced(buffer, 65536, format, ap);
+    return vsnprintf_enhanced(buffer, SIZE_MAX, format, ap);
 }
 
-// printf - format and output to console
-int printf(const char *format, ...) {
-    char stack_buffer[1024];
-    char *buffer = stack_buffer;
-    va_list ap;
-    va_start(ap, format);
-    va_list ap_copy;
-    va_copy(ap_copy, ap);
-    size_t needed = vsnprintf_enhanced(NULL, 0, format, ap_copy);
-    va_end(ap_copy);
-    if (needed == (size_t)-1) {
-        va_end(ap);
-        return -1;      // EILSEQ: %ls or %lc
-    }
-
-    size_t buffer_size = needed + 1;
-    if (buffer_size > sizeof(stack_buffer)) {
-        buffer = (char *)malloc(buffer_size);
-        if (!buffer) {
-            buffer = stack_buffer;
-            buffer_size = sizeof(stack_buffer);
-        }
-    }
-
-    int len = (int)vsnprintf_enhanced(buffer, buffer_size, format, ap);
-    va_end(ap);
-
-    // Output to console
-    if (len > 0) {
-        fwrite(buffer, 1, len, stdout);
-    }
-
-    if (buffer != stack_buffer) {
-        free(buffer);
-    }
-    return len;
-}
-
-// vprintf - format and output to console using va_list
-int vprintf(const char *format, va_list ap) {
-    char stack_buffer[1024];
-    char *buffer = stack_buffer;
-    va_list ap_copy;
-    va_copy(ap_copy, ap);
-    size_t needed = vsnprintf_enhanced(NULL, 0, format, ap_copy);
-    va_end(ap_copy);
-    if (needed == (size_t)-1) return -1;    // EILSEQ: %ls or %lc
-
-    size_t buffer_size = needed + 1;
-    if (buffer_size > sizeof(stack_buffer)) {
-        buffer = (char *)malloc(buffer_size);
-        if (!buffer) {
-            buffer = stack_buffer;
-            buffer_size = sizeof(stack_buffer);
-        }
-    }
-
-    int len = (int)vsnprintf_enhanced(buffer, buffer_size, format, ap);
-
-    // Output to console
-    if (len > 0) {
-        fwrite(buffer, 1, len, stdout);
-    }
-
-    if (buffer != stack_buffer) {
-        free(buffer);
-    }
-    return len;
-}
-
-// vfprintf - format and output to FILE stream using va_list
+// vfprintf - format into a buffer, then write it to the stream: printf
+// and vprintf are this with stdout
 int vfprintf(FILE *stream, const char *format, va_list ap) {
     char stack_buffer[1024];
     char *buffer = stack_buffer;
@@ -1152,21 +1088,31 @@ int vfprintf(FILE *stream, const char *format, va_list ap) {
     size_t buffer_size = needed + 1;
     if (buffer_size > sizeof(stack_buffer)) {
         buffer = (char *)malloc(buffer_size);
-        if (!buffer) {
-            buffer = stack_buffer;
-            buffer_size = sizeof(stack_buffer);
-        }
+        if (!buffer) return -1;             // ENOMEM, from malloc
     }
 
     int len = (int)vsnprintf_enhanced(buffer, buffer_size, format, ap);
 
-    if (len > 0) {
-        fwrite(buffer, 1, len, stream);
+    /* an output error is a negative result (7.21.6.1p14) */
+    if (len > 0 && fwrite(buffer, 1, len, stream) != (size_t)len) {
+        len = -1;
     }
 
     if (buffer != stack_buffer) {
         free(buffer);
     }
+    return len;
+}
+
+int vprintf(const char *format, va_list ap) {
+    return vfprintf(stdout, format, ap);
+}
+
+int printf(const char *format, ...) {
+    va_list ap;
+    va_start(ap, format);
+    int len = vfprintf(stdout, format, ap);
+    va_end(ap);
     return len;
 }
 
