@@ -144,7 +144,7 @@ normalize_output() {
 
 # Sources the compiler must refuse -- stage08's run-tests.sh checks the
 # diagnostic; here it is enough that the kit's cc produces no .s.
-REJECTS=" test_two_init test_two_init_zero "
+REJECTS=" test_two_init test_two_init_zero msg_pragma_stdc_extra "
 REJECTED=0
 
 TOTAL=0

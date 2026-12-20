@@ -5338,3 +5338,40 @@ every form of the pragma and holds their sizes, offsets, member bytes,
 compound assignments, copies and initializers to clang at -O2 and
 -Os (cfuzz's check); run-stage08-fuzz.sh runs it after cfuzz.
 stage08's run-tests.sh has test_pragma_pack and msg_pragma_pack.
+
+### 148. [RESOLVED 2026-12-20] #pragma STDC, as clang takes it
+
+The standard pragmas of 6.10.6p2 were taken in silence whatever they
+said and wherever they stood (ISSUES-147 left this open).  pp.h reads
+them now as clang does, the words not macro-expanded (6.10.6p1):
+
+- `FP_CONTRACT` and `CX_LIMITED_RANGE` take `ON`, `OFF` or `DEFAULT`;
+  anything else is "expected 'ON' or 'OFF' or 'DEFAULT' in pragma",
+  and tokens after it "expected end of directive in pragma".  Both
+  ask for what stage08 always does.
+- `FENV_ACCESS` and `FENV_ROUND`: "'#pragma FENV_ACCESS' is not
+  supported on this target - ignored", as clang says on SLOW-32.
+- Any other name, or none: "unknown pragma in STDC namespace".
+- A well-formed `FP_CONTRACT` or `CX_LIMITED_RANGE` is refused, as by
+  clang, but at file scope or at the start of a compound statement:
+  after a declaration or statement in a block, in a structure's or a
+  union's definition, and inside a declaration at file scope.  The
+  parser checks where it is (ps_stdc_place) when the directive has
+  been read: the token before it, a block's brace just read
+  (parse_block), a record's body (ps_record_kind).  With extra tokens
+  clang refuses the program with the parse error its stray pragma
+  makes, "expected expression" in a block and "expected identifier
+  or '('" at file scope, and so does stage08.
+
+The parser's rewind (ps_lex_rewind) reads the directives past its mark
+again.  A `#pragma pack(push, 1)` after the first token of a static
+bit-field's initializer was pushed twice, so the structures after it
+were packed past its pop, and a `pack(show)` beside it spoke three
+times.  pp_cond_save now keeps #pragma pack's value and depth, and the
+count of pragmas read, and a pragma whose ordinal is not new warns
+nothing (pp_pragma_fresh).  (clang refuses a pragma inside an
+initializer outright; stage08 still takes it there.)
+
+c-conformance has 6.10.6-pragma-stdc-placement and -in-struct (DIAG)
+and -fenv (warnings); stage08's run-tests.sh has msg_pragma_stdc and
+msg_pragma_stdc_extra, which the kit differential must see refused.

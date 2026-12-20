@@ -330,9 +330,10 @@ The functions all exist:
   which is all `FE_ALL_EXCEPT` names, and `fetestexcept` returns 0.
 - `fegetenv`, `fesetenv`, `feholdexcept` and `feupdateenv` succeed.
 
-`#pragma STDC FENV_ACCESS` is accepted and changes nothing.  clang
-warns that it is ignored.  `#pragma STDC FP_CONTRACT` is accepted too,
-and so is `CX_LIMITED_RANGE`.
+`#pragma STDC FENV_ACCESS` changes nothing, and stage08 warns that it
+is ignored, as clang does; so does `FENV_ROUND`.  `#pragma STDC
+FP_CONTRACT` and `CX_LIMITED_RANGE` ask for what is always done
+(chapter 4).
 
 ```{.c .run}
 #include <fenv.h>

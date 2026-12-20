@@ -1733,6 +1733,17 @@ if [[ -s "$GEN1_CC_EXE" && -s "$STAGE_AS_EXE" && -s "$STAGE_LD_EXE" ]]; then
     grep -qxF "$TESTS_DIR/msg_pragma_pack.c:7: warning: value of #pragma pack(show) == 2" "$WORKDIR/msg.log" || MSG_OK=0
     grep -qxF "$TESTS_DIR/msg_pragma_pack.c:8: warning: the current #pragma pack alignment value is modified in the included file" "$WORKDIR/msg.log" || MSG_OK=0
     grep -qxF "$TESTS_DIR/msg_pragma_pack.c:6: warning: unterminated '#pragma pack (push, ...)' at end of file" "$WORKDIR/msg.log" || MSG_OK=0
+    # #pragma STDC's, clang's: all were taken in silence (selfhost ISSUES-148)
+    "$EMU" "$GEN1_CC_EXE" "$TESTS_DIR/msg_pragma_stdc.c" "$WORKDIR/msg.s" >"$WORKDIR/msg.log" 2>&1 || MSG_OK=0
+    grep -qxF "$TESTS_DIR/msg_pragma_stdc.c:2: warning: unknown pragma in STDC namespace" "$WORKDIR/msg.log" || MSG_OK=0
+    grep -qxF "$TESTS_DIR/msg_pragma_stdc.c:3: warning: expected 'ON' or 'OFF' or 'DEFAULT' in pragma" "$WORKDIR/msg.log" || MSG_OK=0
+    grep -qxF "$TESTS_DIR/msg_pragma_stdc.c:4: warning: expected 'ON' or 'OFF' or 'DEFAULT' in pragma" "$WORKDIR/msg.log" || MSG_OK=0
+    grep -qxF "$TESTS_DIR/msg_pragma_stdc.c:5: warning: '#pragma FENV_ACCESS' is not supported on this target - ignored" "$WORKDIR/msg.log" || MSG_OK=0
+    grep -qxF "$TESTS_DIR/msg_pragma_stdc.c:6: warning: '#pragma FENV_ROUND' is not supported on this target - ignored" "$WORKDIR/msg.log" || MSG_OK=0
+    [ "$(grep -c warning "$WORKDIR/msg.log")" = 5 ] || MSG_OK=0
+    "$EMU" "$GEN1_CC_EXE" "$TESTS_DIR/msg_pragma_stdc_extra.c" "$WORKDIR/msg.s" >"$WORKDIR/msg.log" 2>&1 && MSG_OK=0
+    grep -qxF "$TESTS_DIR/msg_pragma_stdc_extra.c:4: warning: expected end of directive in pragma" "$WORKDIR/msg.log" || MSG_OK=0
+    grep -qxF "$TESTS_DIR/msg_pragma_stdc_extra.c:4: error: expected expression" "$WORKDIR/msg.log" || MSG_OK=0
     # the limits' (C manual appendix A): the name was cut to 511, and
     # is refused, told against the file the #line is in
     "$EMU" "$GEN1_CC_EXE" "$TESTS_DIR/msg_linename.c" "$WORKDIR/msg.s" >"$WORKDIR/msg.log" 2>&1 && MSG_OK=0

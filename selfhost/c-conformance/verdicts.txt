@@ -101,6 +101,9 @@
 6.10.6-pragma PASS
 6.10.6-pragma-once PASS
 6.10.6-pragma-stdc PASS
+6.10.6-pragma-stdc-fenv PASS
+6.10.6-pragma-stdc-in-struct DIAG
+6.10.6-pragma-stdc-placement DIAG
 6.10.7-null-directive PASS
 6.10.8-define-defined-reject DIAG
 6.10.8-no-cplusplus PASS

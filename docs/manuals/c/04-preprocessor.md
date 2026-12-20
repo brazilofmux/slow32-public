@@ -409,12 +409,19 @@ line, and the text:
 #endif
 ```
 
-`#pragma once` is described above, and `#pragma pack` below.  Every
-other pragma is accepted and ignored -- `#pragma STDC FP_CONTRACT OFF`
-and its fellows of 6.10.6 included, which ask for what stage08 always
-does (it never fuses a multiply and an add).  `_Pragma("text")` is the operator
-form: it is `#pragma text`, and since it is an expression of the
-text and not a line, a macro can make one.
+`#pragma once` is described above, and `#pragma pack` below.  The
+standard pragmas of 6.10.6 are taken as clang takes them, their words
+not macro-expanded.  `#pragma STDC FP_CONTRACT` and `CX_LIMITED_RANGE`,
+followed by `ON`, `OFF` or `DEFAULT`, ask for what stage08 always does
+(it never fuses a multiply and an add, and divides complex numbers in
+full); either is refused but at file scope or at the start of a
+compound statement, and in a structure.  `FENV_ACCESS` and
+`FENV_ROUND` are passed over with a warning that they are not
+supported, as by clang for SLOW-32, and a malformed or unknown `STDC`
+pragma is warned of.  Every other pragma is accepted and ignored.
+`_Pragma("text")` is the operator form: it is `#pragma text`, and
+since it is an expression of the text and not a line, a macro can
+make one.
 
 ```{.c .run}
 #include <stdio.h>

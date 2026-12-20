@@ -1198,14 +1198,51 @@ static void ps_stray(void) {
     p_error(ps_stray_msg);
 }
 
+/* Where a #pragma STDC FP_CONTRACT or CX_LIMITED_RANGE may be (pp.h,
+ * pp_pragma_stdc): ps_prev_tok is the token before the directive (next()
+ * keeps it), ps_stdc_block_open says the directive comes right after a
+ * compound statement's brace (parse_block), and ps_record_kind that it
+ * is inside a structure's (1) or union's (2) definition.  The messages
+ * are clang's; at file scope after a token other than ; or }, and after
+ * the pragma's own extra tokens, clang refuses with the parse error its
+ * stray pragma makes there. */
+static int ps_prev_tok;
+static int ps_stdc_block_open;
+static int ps_record_kind;
+
+static void ps_stdc_error(char *msg) {
+    pp_where_at(pp_file_id, pp_stdc_line);
+    fdputs("error: ", 2);
+    fdputs(msg, 2);
+    fdputc(10, 2);
+    exit(1);
+}
+
+static void ps_stdc_place(void) {
+    int kind;
+    kind = pp_stdc_kind;
+    pp_stdc_kind = 0;
+    if (ps_record_kind == 1) ps_stdc_error("this pragma cannot appear in struct declaration");
+    if (ps_record_kind == 2) ps_stdc_error("this pragma cannot appear in union declaration");
+    if (!ps_stdc_block_open && ps_block_depth > 0)
+        ps_stdc_error(kind == 1 ? "'#pragma fp_contract' can only appear at file scope or at the start of a compound statement"
+                                : "'#pragma STDC CX_LIMITED_RANGE' can only appear at file scope or at the start of a compound statement");
+    if (!ps_stdc_block_open && ps_prev_tok != TK_EOF && ps_prev_tok != TK_SEMI && ps_prev_tok != TK_RBRACE)
+        ps_stdc_error("expected identifier or '('");
+    if (pp_stdc_extra)
+        ps_stdc_error(ps_stdc_block_open ? "expected expression" : "expected identifier or '('");
+}
+
 /* The _Pragma operator (6.10.9): _Pragma ( string-literal ), the string
- * destringized and taken as a #pragma -- only `once` and `pack` do
- * anything, as for the directive; the rest are skipped.  The cursor is on _Pragma.
+ * destringized and taken as a #pragma -- only `once`, `pack` and `STDC`
+ * do anything, as for the directive; the rest are skipped.  The cursor is on _Pragma.
  * A macro may produce it: DO_PRAGMA(x) _Pragma(#x).  It was an
  * undeclared identifier. */
 static void ps_pragma_operator(void) {
     char *sp;
     int n;
+    int prev;
+    prev = ps_prev_tok;     /* the token before _Pragma; its own come next */
     next();
     if (lex_tok != TK_LPAREN) p_error("_Pragma takes a parenthesized string literal");
     next();
@@ -1230,13 +1267,28 @@ static void ps_pragma_operator(void) {
         pp_pragma_pack(t, lex_line);
         free(t);
     }
+    if (n >= 4 && strncmp(sp, "STDC", 4) == 0 && (n == 4 || !pk_idch(sp[4]))) {
+        char *t;
+        t = malloc(n - 3);
+        if (!t) {
+            fdputs("s12cc: out of memory\n", 2);
+            exit(1);
+        }
+        memcpy(t, sp + 4, n - 4);
+        t[n - 4] = 0;
+        pp_pragma_stdc(t, lex_line);
+        free(t);
+    }
     next();
     if (lex_tok != TK_RPAREN) p_error("_Pragma takes a parenthesized string literal");
+    ps_prev_tok = prev;
+    if (pp_stdc_kind) ps_stdc_place();
 }
 
 static void next(void) {
     int di;
     int bol;
+    ps_prev_tok = lex_tok;
     while (1) {
         if (pp_skip) {
             pp_fast_skip_to_directive();
@@ -1267,7 +1319,11 @@ static void next(void) {
             pp_error("unterminated conditional directive");
         /* A # begins a directive only as a line's first token: one a
          * macro produced is a stray token (6.10p8: EMPTY # define Z). */
-        if (lex_tok == TK_HASH && bol) { pp_directive(); continue; }
+        if (lex_tok == TK_HASH && bol) {
+            pp_directive();
+            if (pp_stdc_kind) ps_stdc_place();
+            continue;
+        }
         if (pp_skip) { continue; }
         /* offsetof is a keyword only where no macro of that name is
          * defined: arguments are expanded as text (pp_preexpand), and a
@@ -3173,8 +3229,11 @@ static int parse_type(void) {
             int bfbit;      /* the bit-field cursor; see bf_alloc */
             int sv_alignas; /* the declaration's, which a member's would replace */
             int pack;       /* #pragma pack's, or 0 */
+            int sv_record;  /* ps_record_kind outside */
             sv_alignas = ps_type_alignas;
             pack = pp_pack;
+            sv_record = ps_record_kind;
+            ps_record_kind = 1;
             next();
             if (!ps_tag_defines_here(si)) {
                 si = add_struct(nm);
@@ -3509,6 +3568,7 @@ static int parse_type(void) {
                 }
             }
             expect(TK_RBRACE);
+            ps_record_kind = sv_record;
             /* A member's _Alignas is its own, not the declaration's
              * (selfhost ISSUES-144) */
             ps_type_alignas = sv_alignas;
@@ -3552,8 +3612,11 @@ static int parse_type(void) {
             int max_align;
             int sv_alignas;
             int pack;       /* #pragma pack's, or 0 */
+            int sv_record;  /* ps_record_kind outside */
             sv_alignas = ps_type_alignas;
             pack = pp_pack;
+            sv_record = ps_record_kind;
+            ps_record_kind = 2;
             next();
             if (!ps_tag_defines_here(si)) {
                 si = add_struct(nm);
@@ -3847,6 +3910,7 @@ static int parse_type(void) {
                 expect(TK_SEMI);
             }
             expect(TK_RBRACE);
+            ps_record_kind = sv_record;
             ps_type_alignas = sv_alignas;      /* as for a structure */
             /* Round total size up to the union's alignment so that arrays
              * of union keep each element naturally aligned. */
@@ -11642,7 +11706,9 @@ static Node *parse_block(void) {
     int saved_nconsts;
     int vtop;
 
+    ps_stdc_block_open = 1;     /* a pragma read with the token after it */
     expect(TK_LBRACE);
+    ps_stdc_block_open = 0;
     vtop = ps_vd_top;
     saved_nlocals = ps_scope_begin();
     saved_stack = ps_stack;

@@ -2822,6 +2822,22 @@ static int pk_dep;
 static int pk_tok;
 static int pk_num;
 static char pk_name[256];
+static int pk_noexp;          /* STDC's tokens are not macro-expanded (6.10.6p1) */
+
+/* Each pragma's ordinal, and the highest whose warnings are out: the
+ * parser's rewind (ps_lex_rewind) reads directives past its mark again,
+ * restoring this count with #pragma pack's state (pp_cond_save), and a
+ * pragma read twice warns once. */
+static int pp_npragma;
+static int pp_pragma_hw;
+static int pp_quiet;
+
+static int pp_pragma_fresh(void) {
+    pp_npragma = pp_npragma + 1;
+    if (pp_npragma <= pp_pragma_hw) return 0;
+    pp_pragma_hw = pp_npragma;
+    return 1;
+}
 
 static int pk_idch(int c) {
     return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95;
@@ -2907,6 +2923,7 @@ static void pk_next(void) {
         pk_name[n < 255 ? n : 255] = 0;
         pk_p = b + n;
         pk_tok = 105;
+        if (pk_noexp) return;
         di = pp_find(pk_name);
         if (di < 0 || pp_dnpar[di] >= 0) return;
         k = 0;
@@ -2929,6 +2946,7 @@ static void pk_next(void) {
 }
 
 static void pp_pack_warn(int line, char *msg) {
+    if (pp_quiet) return;
     pp_where_at(pp_file_id, line);
     fdputs("warning: ", 2);
     fdputs(msg, 2);
@@ -2952,6 +2970,7 @@ static void pp_pragma_pack(char *text, int line) {
     set = 0;
     n = 0;
     lbl = 0;
+    pp_quiet = !pp_pragma_fresh();
     pk_next();
     if (pk_tok != 40) { pp_pack_warn(line, "missing '(' after '#pragma pack' - ignoring"); return; }
     pk_next();
@@ -3005,6 +3024,7 @@ static void pp_pragma_pack(char *text, int line) {
     }
     if (show) {
         /* clang's: 8 when no value is set, "this should come from the target" */
+        if (pp_quiet) return;
         pp_where_at(pp_file_id, line);
         fdputs("warning: value of #pragma pack(show) == ", 2);
         fdputuint(2, pp_pack != 0 ? pp_pack : 8);
@@ -3037,14 +3057,60 @@ static void pp_pragma_pack(char *text, int line) {
     else if (!push && !pop) pp_pack = 0;      /* pack() */
 }
 
-/* #pragma pack as a directive: its line, the splices taken out */
-static void pp_pack_directive(void) {
-    int line;
+/* #pragma STDC (6.10.6p2), as clang takes it.  FP_CONTRACT and
+ * CX_LIMITED_RANGE ask for what stage08 always does (it never fuses a
+ * multiply and an add, and divides complex numbers in full); FENV_ACCESS
+ * and FENV_ROUND clang ignores, saying so.  Any other is unknown.  The
+ * tokens are not macro-expanded.  A well-formed FP_CONTRACT or
+ * CX_LIMITED_RANGE is noted (pp_stdc_kind) for the parser, which knows
+ * where it is: one is refused but at file scope or at the start of a
+ * compound statement (ps_stdc_place).  They were all taken in silence. */
+static int pp_stdc_kind;      /* 1 FP_CONTRACT, 2 CX_LIMITED_RANGE, 0 none */
+static int pp_stdc_extra;     /* ... with tokens after its ON, OFF or DEFAULT */
+static int pp_stdc_line;
+
+static void pp_pragma_stdc(char *text, int line) {
+    int kind;
+    pk_p = text;
+    pk_dep = 0;
+    pk_noexp = 1;
+    pp_quiet = !pp_pragma_fresh();
+    pk_next();
+    kind = 0;
+    if (pk_tok == 105 && strcmp(pk_name, "FP_CONTRACT") == 0) kind = 1;
+    if (pk_tok == 105 && strcmp(pk_name, "CX_LIMITED_RANGE") == 0) kind = 2;
+    if (kind > 0) {
+        pk_next();
+        if (pk_tok != 105 || (strcmp(pk_name, "ON") != 0 && strcmp(pk_name, "OFF") != 0 &&
+                              strcmp(pk_name, "DEFAULT") != 0)) {
+            pp_pack_warn(line, "expected 'ON' or 'OFF' or 'DEFAULT' in pragma");
+        } else {
+            pk_next();
+            pp_stdc_extra = pk_tok != 0;
+            if (pp_stdc_extra) pp_pack_warn(line, "expected end of directive in pragma");
+            pp_stdc_kind = kind;
+            pp_stdc_line = line;
+        }
+    } else if (pk_tok == 105 && (strcmp(pk_name, "FENV_ACCESS") == 0 || strcmp(pk_name, "FENV_ROUND") == 0)) {
+        if (!pp_quiet) {
+            pp_where_at(pp_file_id, line);
+            fdputs("warning: '#pragma ", 2);
+            fdputs(pk_name, 2);
+            fdputs("' is not supported on this target - ignored\n", 2);
+        }
+    } else {
+        pp_pack_warn(line, "unknown pragma in STDC namespace");
+    }
+    pk_noexp = 0;
+}
+
+/* A pragma's text, from lex_pos to the end of the line, the splices
+ * taken out; lex_pos is left at the newline. */
+static char *pp_pragma_line(void) {
     int start;
     int i;
     int k;
     char *t;
-    line = lex_line;
     start = lex_pos;
     pp_skip_line();
     t = malloc(lex_pos - start + 1);
@@ -3062,6 +3128,25 @@ static void pp_pack_directive(void) {
         i = i + 1;
     }
     t[k] = 0;
+    return t;
+}
+
+static void pp_stdc_directive(void) {
+    int line;
+    char *t;
+    line = lex_line;
+    t = pp_pragma_line();
+    pp_pragma_stdc(t, line);
+    free(t);
+    pp_sync();
+}
+
+/* #pragma pack as a directive: its line, the splices taken out */
+static void pp_pack_directive(void) {
+    int line;
+    char *t;
+    line = lex_line;
+    t = pp_pragma_line();
     pp_pragma_pack(t, line);
     free(t);
     pp_sync();
@@ -3798,7 +3883,7 @@ static void pp_popdir(void) {
         lex_line = pp_incline[d] - 1;
     }
     /* a header that leaves #pragma pack changed, as clang warns */
-    if (pp_pack != pp_incpack[d])
+    if (pp_pragma_fresh() && pp_pack != pp_incpack[d])
         pp_pack_warn(pp_incline[d], "the current #pragma pack alignment value is modified in the included file");
     pp_skip_line();
     pp_sync();
@@ -3881,6 +3966,9 @@ static void pp_line_directive(void) {
 static int pp_mk_dep[PP_MK_MAX];
 static int pp_mk_skip[PP_MK_MAX];
 static int pp_mk_incdepth[PP_MK_MAX];
+static int pp_mk_pack[PP_MK_MAX];       /* #pragma pack's value ... */
+static int pp_mk_npack[PP_MK_MAX];      /* ... its pushes ... */
+static int pp_mk_npragma[PP_MK_MAX];    /* ... and the pragmas read */
 /* The levels' copies, grown (TAB_PP_MK): marks nest, so mark d's copy
  * starts where mark d-1's ends, and saving mark d gives up those above. */
 static int *pp_mk_stk;
@@ -3897,6 +3985,9 @@ static void pp_cond_save(int d) {
     pp_mk_dep[d] = pp_dep;
     pp_mk_skip[d] = pp_skip;
     pp_mk_incdepth[d] = pp_incdepth;
+    pp_mk_pack[d] = pp_pack;
+    pp_mk_npack[d] = pp_npack;
+    pp_mk_npragma[d] = pp_npragma;
     if (base + pp_dep > pp_mk_cap) {
         if (pp_mk_cap == 0) {
             tab_add((char **)&pp_mk_stk, (int)sizeof(int), TAB_PP_MK, 0);
@@ -3919,6 +4010,9 @@ static void pp_cond_restore(int d) {
     pp_dep = pp_mk_dep[d];
     pp_skip = pp_mk_skip[d];
     pp_incdepth = pp_mk_incdepth[d];
+    pp_pack = pp_mk_pack[d];
+    pp_npack = pp_mk_npack[d];
+    pp_npragma = pp_mk_npragma[d];
     i = 0;
     while (i < pp_dep) {
         pp_stk[i] = pp_mk_stk[pp_mk_base[d] + i];
@@ -4131,6 +4225,10 @@ static void pp_directive(void) {
         }
         if (strcmp(name, "pack") == 0) {
             pp_pack_directive();
+            return;
+        }
+        if (strcmp(name, "STDC") == 0) {
+            pp_stdc_directive();
             return;
         }
         pp_skip_line();
