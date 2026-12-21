@@ -232,7 +232,8 @@ that fail:
   siblings, which clobbered r11.  The check found a convention break
   that no gate had seen.
 
-The check is about 200 lines of Python over the disassembly: an
+The check is `tools/lifter/shape.py`, about 200 lines of Python over the
+disassembly: an
 abstract interpretation tracking sp and fp as offsets from entry, and
 for each callee-saved register whether it still holds its entry value
 and which slot holds a copy.  It is the analysis the tier's gate needs.
