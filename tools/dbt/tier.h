@@ -66,7 +66,8 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
 // translates the functions that have become warm and returns their
 // entries, for dbt_ftier_patch_entry
 int dbt_ftier_jit_wave(dbt_cpu_state_t *cpu, const uint32_t **added);
-int dbt_ftier_jit_taken(int *waves);     // the functions the waves translated, and how many waves
+int dbt_ftier_jit_taken(int *waves, uint64_t *osrs);  // the functions the waves translated; waves; entries at loop heads
+bool dbt_ftier_osr(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t *next);
 // A fault at host_pc in the tier's code: the guest pc, and the address
 // from the host registers x[0..31] (false when host_pc is not an access)
 bool dbt_ftier_where(uintptr_t host_pc, const uint64_t *x, uint32_t *pc, uint32_t *addr);

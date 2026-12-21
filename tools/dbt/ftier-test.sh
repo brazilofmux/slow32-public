@@ -44,10 +44,14 @@ same() {
     local use k
     use=$(grep -o "ftier: [0-9]* functions, [0-9]* returns to the blocks partway" "$W/tier.err")
     k=$(echo "$use" | grep -o "[0-9]* functions" | grep -o "[0-9]*")
+    local osr
+    osr=$(grep -o "[0-9]* entries at loop heads" "$W/tier.err" | grep -o "^[0-9]*")
     if [ -z "$k" ] || [ "$k" -lt "$least" ]; then
         echo "FAIL $n: the tier took ${k:-nothing}"; fail=$((fail+1))
+    elif [ "${MODE:-all}" != all ] && [ "${osr:-0}" -lt 1 ]; then
+        echo "FAIL $n: no activation went on in the tier at a loop head"; fail=$((fail+1))
     elif cmp -s "$W/plain.out" "$W/tier.out"; then
-        echo "ok   $n (${use#ftier: })"; pass=$((pass+1))
+        echo "ok   $n (${use#ftier: }${osr:+, $osr at loop heads})"; pass=$((pass+1))
     else
         echo "FAIL $n (${use#ftier: })"; diff "$W/plain.out" "$W/tier.out" | head -5; fail=$((fail+1))
     fi
@@ -64,7 +68,8 @@ else
 fi
 # translating what turns hot (S32_FTIER=jit), with a low count so that
 # waves come early and often: counters in the blocks, entry blocks patched
-# while the program runs, calls to functions a later wave translates
+# while the program runs, calls to functions a later wave translates, and
+# activations the blocks were running going on in the tier at a loop head
 for f in "$ROOT"/lua/tests/*.lua "$HERE/tests/ftier-calls.lua"; do
     MODE=jit:20 same "$(basename "$f") jit" "$LUA" 10 "$f"
 done

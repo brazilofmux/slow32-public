@@ -2115,6 +2115,10 @@ static void ftier_jit(void)
     const uint32_t *added;
     int n = dbt_ftier_jit_wave(tier_cpu, &added);
     for (int i = 0; i < n; i++) dbt_ftier_patch_entry(tier_ctx, added[i]);
+    // the activation whose counter ran out, if its function is translated
+    // now: on in it, from the loop head the blocks stopped at
+    uint32_t next;
+    if (dbt_ftier_osr(tier_cpu, tier_cpu->pc, &next)) tier_cpu->pc = next;
 }
 
 // A call out of a function of the DBT's own tier: it has stored the
@@ -3165,10 +3169,12 @@ int main(int argc, char **argv) {
     } else if (tier_count) {
         run_dbt_stage4_tier(&cpu, &cache);
         if (dbt_ftier_count_at) {               // S32_FTIER=jit: what the waves took
-            int waves = 0, taken = dbt_ftier_jit_taken(&waves);
+            int waves = 0;
+            uint64_t osrs = 0;
+            int taken = dbt_ftier_jit_taken(&waves, &osrs);
             tier_count += taken - ftier_count;
             ftier_count = taken;
-            if (verbose) fprintf(stderr, "DBT: ftier: %d waves\n", waves);
+            if (verbose) fprintf(stderr, "DBT: ftier: %d waves, %" PRIu64 " entries at loop heads\n", waves, osrs);
         }
         if (verbose)
         {

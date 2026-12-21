@@ -693,7 +693,7 @@ static void reg_alloc_prescan(translate_ctx_t *ctx, uint32_t start_pc) {
             // at a side exit
             if (dbt_ftier_count_at && i > 0) {
                 uint32_t ipc = start_pc + 4u * (uint32_t)i;
-                if (dbt_ftier_count_at(ipc) || (is_backedge_target(ctx, ipc) && dbt_ftier_count_in(ipc)))
+                if (dbt_ftier_count_at(ipc) || dbt_ftier_count_in(ipc))
                     for (int r = 1; r < 32; r++)
                         if (read_count_before_write[r] < 2) read_count_before_write[r] = 2;
             }
@@ -5051,7 +5051,9 @@ retry_translate:
 
     if (dbt_ftier_count_at) {                   // a function's entry: its first instruction
         uint32_t *ctr = dbt_ftier_count_at(guest_pc);
-        if (ctr) { emit_ftier_count(ctx, ctr, guest_pc, false); block->flags |= BLOCK_FLAG_FTCOUNT; }
+        if (ctr) block->flags |= BLOCK_FLAG_FTCOUNT;
+        else ctr = dbt_ftier_count_in(guest_pc);          // or a loop head
+        if (ctr) emit_ftier_count(ctx, ctr, guest_pc, false);
     }
 
     if (ctx->reg_cache_enabled) {
@@ -5090,7 +5092,8 @@ retry_translate:
 
         if (dbt_ftier_count_at) {               // an entry inside the block, or a loop head
             uint32_t *ctr = ctx->guest_pc != guest_pc ? dbt_ftier_count_at(ctx->guest_pc) : NULL;
-            if (!ctr && is_backedge_target(ctx, ctx->guest_pc)) ctr = dbt_ftier_count_in(ctx->guest_pc);
+            if (!ctr && (ctx->guest_pc != guest_pc || is_backedge_target(ctx, ctx->guest_pc)))
+                ctr = dbt_ftier_count_in(ctx->guest_pc);
             if (ctr) emit_ftier_count(ctx, ctr, ctx->guest_pc, is_backedge_target(ctx, ctx->guest_pc));
         }
 

@@ -781,6 +781,57 @@ running activation stays in the blocks.  That wants on-stack
 replacement: entering the tier's code for a function at a loop head from
 an activation in the blocks.
 
+### Round 8 of step 2: going on in the tier at a loop head
+
+An activation the blocks are running when its function is translated
+now moves into the tier at the next loop head it reaches (on-stack
+replacement).  Lua's `luaV_execute` is the case: the main chunk enters it
+once and it never returns.
+
+- **Loop heads by function, not by block.**  The first time the blocks
+  ask about a pc in a function, its backward branches and jumps are
+  scanned; their targets are its loop heads.  The blocks count there
+  wherever the head falls, at a block's start or partway, so a loop that
+  runs from block to block (an interpreter's dispatch) is counted.  A
+  function has two counters, one at its entry and one at its loop heads,
+  and a wave takes it when either has used a sixteenth.
+- **An entry at each loop head.**  Under the JIT, compile adds an entry
+  at each loop head the blocks count.  It makes the state the code from
+  the start would have made there:
+  - the live registers come from cr;
+  - the entry values of the callee-saved registers that differ come from
+    the registers still holding them, or from the frame slots the blocks
+    saved them in; they go into the copies in the frame and into cr;
+  - sp at entry goes where the memory entry keeps it.
+
+  A head where some entry value is in neither place gets no entry.
+- **Driven by the counters.**  A function translated with such entries
+  keeps its loop counter at 1.  The next time the blocks reach one of its
+  loop heads, the dispatcher checks the frame and calls the entry; the
+  blocks go on where it returns.  A head with no entry stops the counter.
+
+The gate's JIT legs require entries at loop heads.  With the entry
+values not written to cr, or sp at entry off by 16, they fail.
+
+| | translate all first | jit (round 7) | jit, entries at loop heads | LLVM tier |
+|---|---|---|---|---|
+| SQLite | 0.81 s | 0.72 s | 0.71 s | 0.63 s |
+| Lua | 0.55 s | 0.62 s | 0.53 s | 0.57 s |
+
+Lua with the in-house JIT is now ahead of the LLVM tier.
+
+### The environment variables, for trimming later
+
+The tier is still an experiment, so it is steered by environment
+variables.  When the experiment ends, these are to be cut down to what
+cannot be chosen automatically:
+
+- `S32_FTIER`: off, a list of names or addresses, `all`, `all:A-B` (for
+  bisecting), or `jit[:N]` (N is the count).
+- `S32_FTIER_DUMP`: a file to append each function's host code to.
+- `S32_FTIER_TRACE`: report each return to the blocks.
+- `S32_TIER`: a library from the LLVM tier (tools/lifter/tier.py).
+
 ## Where this goes: the DBT by default, the lifter when it is not enough
 
 The user's direction (2026-12-21): a program you develop runs under the
