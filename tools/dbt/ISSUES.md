@@ -1101,3 +1101,52 @@ of 300 programs with the old x86-64 DBT and none of 2,000 in seven modes
 with the new.  The DBT also builds for x86-64 macOS now (its fault
 handler read the registers the Linux way).  Guard:
 `regression/tests/feature-fcvt-saturate`.
+
+## 34. The Select Fusion Lost Its Shapes, and Two Wrong Answers in It (FIXED 2026-12-21)
+
+The mask-select fusion (docs/plans/engine-room.md, "the idiom
+contract") took 9% off benchmark_core when it shipped in August.  By
+December it fused nothing there and 3 times in a Lua run: clang's
+allocator now writes the boolean over its own compare operand (`seq r7,
+r7, r1`), T ^ F over T (`xor r8, r8, r6`), and T ^ F against a constant
+as `xori t2, F, imm`, and the scans refused all three.  No gate saw it go.
+
+Now, on AArch64, a compare operand the window destroys is copied just
+before the setcc into W13 or W14, a T that does not survive just before
+the inner XOR into W15, and a constant T is materialized; on x86-64,
+which has no spare register, a destroyed operand is rematerialized from
+its reg-op-imm definition, as later clobbers already were, and the XORI
+form recovers T as t2 ^ F.  benchmark_core's branch kernel, 100M
+iterations on the M5: 0.297 s -> 0.212 s (lifted through LLVM, 0.099;
+native, 0.101).  The Lua run fuses 56 times, no faster.  On x86-64
+(kagura) the branch kernel takes 10 fusions and is no faster either,
+0.468 s before and 0.478 after; why is open.
+
+isafuzz had never generated the idiom; it does now (a second random
+stream inserts it, with overlapping registers, writes between the steps,
+and loops starting inside it), and it found two wrong answers that were
+already there:
+
+- **AArch64: a loop inside the window.**  The scan never asked whether an
+  in-block back-edge lands between the setcc and the final XOR.  One that
+  does re-runs the XOR with a mask from before the loop, while the fused
+  CMP sees the operands as they are now.  The x86-64 scan asked, but
+  opened the window at the setcc; when the inner XOR comes first, a loop
+  starting between them leaves t2 holding an earlier T ^ F, and both
+  backends picked the current T.  The window now opens at whichever comes
+  first.
+- **x86-64: a compare against r0.**  `rc_read(r0)` zeroes RAX and returns
+  it, which wiped an operand rematerialized into RAX: `srli r31, r2, 1;
+  sle r21, r31, r0` compared 0 with 0 (DBT-31 was the same trap in
+  MULH).  An r0 operand now takes its own scratch.
+
+And one in the new code before it went in: the dead-temporary analysis
+counted only the reads an instruction names, so a compare operand read
+by the setcc and then overwritten was never stored, and the fused CMP,
+reading it again at the XOR, found the old value in memory (Stage 1,
+no register cache).  The fusion's reads now count.
+
+Mutation-checked: each of the five checks removed in turn (carriers for
+a and b, the T carrier, the back-edge test, the window's start, the
+dead-temp reads) diverges within 2,000 isafuzz programs on dbt and
+dbt-1.  x86-64 checked under Rosetta and on kagura.

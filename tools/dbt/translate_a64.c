@@ -352,11 +352,29 @@ static bool setcc_to_cond(uint8_t opcode, uint8_t *cond_out) {
     }
 }
 
+// The forms clang writes today defeat a scan that needs every operand to
+// survive in its register: its allocator reuses the compare's operand for
+// the boolean (`seq r7, r7, r1`) and T's register for T ^ F (`xor r8, r8,
+// r6`), and writes T ^ F against a constant as `xori t2, F, imm`, where T
+// is the constant.  So the values are followed rather than the names.  A
+// compare operand the window destroys is copied, just before the setcc,
+// into a carrier register, and a T that does not survive is copied just
+// before the inner XOR (W13 for a, W14 for b, W15 for T; nothing else in
+// a block uses them, and no translated instruction calls the host
+// mid-block).  The carriers serve one window at a time.  The window opens
+// at the setcc or the inner XOR, whichever is first, and closes at the
+// final XOR; no in-block back-edge may land inside it, since that path
+// reaches the XOR without passing what opened it.
+#define SELECT_CARRY_A W13
+#define SELECT_CARRY_B W14
+#define SELECT_CARRY_T W15
+
 static void select_idiom_scan(translate_ctx_t *ctx,
                               const decoded_inst_t *decoded, int inst_count,
                               uint32_t start_pc) {
     ctx->select_fuse_count = 0;
     if (!select_fusion_on()) return;
+    int carry_busy_until = -1;      // index of the last carrying window's XOR
 
     for (int k = 0; k < inst_count; k++) {
         if (ctx->select_fuse_count >= MAX_SELECT_FUSIONS) break;
@@ -387,25 +405,28 @@ static void select_idiom_scan(translate_ctx_t *ctx,
                 if (c == 0) continue;
 
                 int x = last_def_before(decoded, j, t2);
-                if (x < 0 || decoded[x].opcode != OP_XOR) continue;
+                if (x < 0) continue;
                 if (defined_between(decoded, x, j, t2)) continue;
 
-                // Identify T and F from the inner XOR's operands
-                uint8_t T;
-                if (decoded[x].rs1 == f && decoded[x].rs2 != f) {
-                    T = decoded[x].rs2;
-                } else if (decoded[x].rs2 == f && decoded[x].rs1 != f) {
-                    T = decoded[x].rs1;
+                // t2 = T ^ F, or t2 = F ^ imm (T the constant imm)
+                uint8_t T = 0;
+                bool t_const = false, carry_t = false;
+                if (decoded[x].opcode == OP_XOR) {
+                    if (decoded[x].rs1 == f && decoded[x].rs2 != f) {
+                        T = decoded[x].rs2;
+                    } else if (decoded[x].rs2 == f && decoded[x].rs1 != f) {
+                        T = decoded[x].rs1;
+                    } else {
+                        continue;
+                    }
+                    carry_t = T != 0 && (T == t2 || defined_between(decoded, x, k, T));
+                } else if (decoded[x].opcode == OP_XORI && decoded[x].rs1 == f) {
+                    t_const = true;
                 } else {
                     continue;
                 }
-                if (T == 0) continue;
-                // In-place inner XOR (t2 written over T's or F's register)
-                // destroys that operand before the blend — the survival
-                // checks below can't see it because the destroying def IS
-                // instruction x. Reject. (The x64 backend instead recovers
-                // T = t2 ^ F when T == t2 — portable here if ever needed.)
-                if (T == t2 || f == t2) continue;
+                // F is read at the XOR as the inner XOR read it
+                if (f == t2 || defined_between(decoded, x, k, f)) continue;
 
                 int i0 = last_def_before(decoded, s, c);
                 uint8_t cond;
@@ -415,24 +436,39 @@ static void select_idiom_scan(translate_ctx_t *ctx,
                 if (defined_between(decoded, i0, s, c)) continue;
 
                 uint8_t a = decoded[i0].rs1, b = decoded[i0].rs2;
-                // In-place setcc (the boolean overwrites one of its own
-                // compare operands, e.g. `addi r3,r0,255; sgtu r3,r1,r3`).
-                // The CMP re-materialized at the fusion point would read the
-                // boolean instead of the leaf; the survival checks below
-                // can't see it because the destroying def IS instruction i0.
-                // Reject. (Recoverable in principle by rematerializing the
-                // leaf from its def before i0 — not worth it yet.)
-                if (c == a || c == b) continue;
-                // Leaves must survive untouched until the fusion point
-                if (defined_between(decoded, i0, k, a)) continue;
-                if (defined_between(decoded, i0, k, b)) continue;
-                if (defined_between(decoded, x, k, T)) continue;
-                if (defined_between(decoded, x, k, f)) continue;
+                bool carry_a = a != 0 && (c == a || defined_between(decoded, i0, k, a));
+                bool carry_b = b != 0 && (c == b || defined_between(decoded, i0, k, b));
+                // The window opens at the setcc or the inner XOR, whichever
+                // is first: a loop that re-runs the setcc but not the inner
+                // XOR leaves t2 holding an earlier T ^ F
+                int first = x < i0 ? x : i0;
+                if ((carry_a || carry_b || carry_t) && first <= carry_busy_until)
+                    continue;
 
+                bool backedge_splits = false;
+                for (int t = 0; t < ctx->backedge_target_count; t++) {
+                    uint32_t tpc = ctx->backedge_targets[t];
+                    if (tpc > start_pc + (uint32_t)first * 4u &&
+                        tpc <= start_pc + (uint32_t)k * 4u) {
+                        backedge_splits = true;
+                        break;
+                    }
+                }
+                if (backedge_splits) continue;
+
+                if (carry_a || carry_b || carry_t) carry_busy_until = k;
                 int n = ctx->select_fuse_count++;
                 ctx->select_fuse[n].xor_pc  = start_pc + (uint32_t)k * 4u;
+                ctx->select_fuse[n].carry_pc = start_pc + (uint32_t)i0 * 4u;
+                ctx->select_fuse[n].carry_a = carry_a;
+                ctx->select_fuse[n].carry_b = carry_b;
                 ctx->select_fuse[n].rd      = fx->rd;
                 ctx->select_fuse[n].rT      = T;
+                ctx->select_fuse[n].t_recover = 0;
+                ctx->select_fuse[n].carry_t = carry_t;
+                ctx->select_fuse[n].carry_t_pc = start_pc + (uint32_t)x * 4u;
+                ctx->select_fuse[n].t_const = t_const;
+                ctx->select_fuse[n].t_imm = (uint32_t)decoded[x].imm;
                 ctx->select_fuse[n].rF      = f;
                 ctx->select_fuse[n].cmp_rs1 = a;
                 ctx->select_fuse[n].cmp_rs2 = b;
@@ -441,6 +477,33 @@ static void select_idiom_scan(translate_ctx_t *ctx,
             }
         }
         next_xor:;
+    }
+}
+
+// Copy a guest register's current value into a carrier.  A pending write
+// of it is read where it waits and left waiting for its own reader.
+static void select_carry_one(translate_ctx_t *ctx, uint8_t reg, a64_reg_t dst) {
+    pending_write_t *pw = &ctx->pending_write;
+    if (pw->valid && pw->guest_reg == reg) {
+        emit_mov_w32_w32(&ctx->emit, dst, pw->host_reg);
+        return;
+    }
+    a64_reg_t h = resolve_src(ctx, reg, dst);
+    if (h != dst) emit_mov_w32_w32(&ctx->emit, dst, h);
+}
+
+// Before the setcc (and the inner XOR) of a carrying window: copy the
+// values the window destroys into their carriers.
+static void select_carry_copy(translate_ctx_t *ctx) {
+    for (int n = 0; n < ctx->select_fuse_count; n++) {
+        if (ctx->select_fuse[n].carry_pc == ctx->guest_pc) {
+            if (ctx->select_fuse[n].carry_a)
+                select_carry_one(ctx, ctx->select_fuse[n].cmp_rs1, SELECT_CARRY_A);
+            if (ctx->select_fuse[n].carry_b)
+                select_carry_one(ctx, ctx->select_fuse[n].cmp_rs2, SELECT_CARRY_B);
+        }
+        if (ctx->select_fuse[n].carry_t && ctx->select_fuse[n].carry_t_pc == ctx->guest_pc)
+            select_carry_one(ctx, ctx->select_fuse[n].rT, SELECT_CARRY_T);
     }
 }
 
@@ -624,6 +687,20 @@ static void reg_alloc_prescan(translate_ctx_t *ctx, uint32_t start_pc) {
 
             if (r1 != 0) read_count_before_write[r1]++;
             if (r2 != 0) read_count_before_write[r2]++;
+            // A fused select reads its compare operands (those not
+            // carried) and a direct T again at its XOR, beyond what the
+            // XOR itself names: a write of one of them read only by the
+            // setcc is not dead (isafuzz seed 324, Stage 1)
+            for (int n = 0; n < ctx->select_fuse_count; n++) {
+                if (ctx->select_fuse[n].xor_pc != start_pc + (uint32_t)i * 4u) continue;
+                if (!ctx->select_fuse[n].carry_a && ctx->select_fuse[n].cmp_rs1)
+                    read_count_before_write[ctx->select_fuse[n].cmp_rs1]++;
+                if (!ctx->select_fuse[n].carry_b && ctx->select_fuse[n].cmp_rs2)
+                    read_count_before_write[ctx->select_fuse[n].cmp_rs2]++;
+                if (!ctx->select_fuse[n].carry_t && !ctx->select_fuse[n].t_const &&
+                    ctx->select_fuse[n].rT)
+                    read_count_before_write[ctx->select_fuse[n].rT]++;
+            }
             // ...and a pair operand reads rs+1, which the instruction does
             // not name: without this an FLE.D reading r25 as rs2+1 let the
             // store of r25 before it be skipped (isafuzz seed 2813)
@@ -1929,10 +2006,23 @@ static bool try_select_fusion(translate_ctx_t *ctx, const decoded_inst_t *inst) 
         uint8_t rd = ctx->select_fuse[n].rd;
         ctx->pending_shift.valid = false;
 
-        a64_reg_t s1 = resolve_src(ctx, ctx->select_fuse[n].cmp_rs1, W0);
-        a64_reg_t s2 = resolve_src(ctx, ctx->select_fuse[n].cmp_rs2, W1);
+        a64_reg_t s1 = ctx->select_fuse[n].carry_a ? SELECT_CARRY_A
+                     : resolve_src(ctx, ctx->select_fuse[n].cmp_rs1, W0);
+        a64_reg_t s2 = ctx->select_fuse[n].carry_b ? SELECT_CARRY_B
+                     : resolve_src(ctx, ctx->select_fuse[n].cmp_rs2, W1);
         emit_cmp_w32_w32(e, s1, s2);
-        a64_reg_t hT = resolve_src(ctx, ctx->select_fuse[n].rT, W0);
+        a64_reg_t hT;
+        if (ctx->select_fuse[n].carry_t) {
+            hT = SELECT_CARRY_T;
+        } else if (ctx->select_fuse[n].t_const) {
+            // W0 may hold a write still waiting to be stored (the AND's u)
+            if (ctx->pending_write.valid && ctx->pending_write.host_reg == W0)
+                flush_pending_write(ctx);
+            emit_mov_w32_imm32(e, W0, ctx->select_fuse[n].t_imm);
+            hT = W0;
+        } else {
+            hT = resolve_src(ctx, ctx->select_fuse[n].rT, W0);
+        }
         a64_reg_t hF = resolve_src(ctx, ctx->select_fuse[n].rF, W1);
 
         a64_reg_t hd = guest_host_reg(ctx, rd);
@@ -3510,6 +3600,7 @@ translated_block_fn translate_block(translate_ctx_t *ctx) {
         }
 
         ctx->current_inst_idx = ctx->inst_count;
+        select_carry_copy(ctx);
 
         // Translate based on opcode
         switch (inst.opcode) {
@@ -4884,6 +4975,7 @@ retry_translate:
         }
 
         ctx->current_inst_idx = ctx->inst_count;
+        select_carry_copy(ctx);
 
         switch (inst.opcode) {
             case OP_ADD:  translate_add(ctx, inst.rd, inst.rs1, inst.rs2); break;

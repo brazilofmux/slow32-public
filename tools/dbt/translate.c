@@ -657,14 +657,16 @@ static bool select_remat_op_ok(uint8_t opcode) {
 
 // Route for one compare operand read by instruction `at`, needed again at
 // the fusion point `k`: direct (still in its register) or rematerialized.
+// `clobbered`: `at` itself overwrites the operand (the setcc's boolean
+// lands on its own operand, `seq r7, r7, r1`), so only a remat serves.
 // On success fills {op, src, imm}: op 0 = direct read of `reg`.
 static bool select_operand_route(translate_ctx_t *ctx,
                                  const decoded_inst_t *decoded,
                                  const uint32_t *pcs, int inst_count,
-                                 int at, int k, uint8_t reg,
+                                 int at, int k, uint8_t reg, bool clobbered,
                                  uint8_t *op, uint8_t *src, int32_t *imm) {
     *op = 0; *src = reg; *imm = 0;
-    if (!defined_between(decoded, at, k, reg)) return true;
+    if (!clobbered && !defined_between(decoded, at, k, reg)) return true;
 
     int da = last_def_before(decoded, at, reg);
     if (da < 0) return false;
@@ -742,12 +744,16 @@ static void select_idiom_scan(translate_ctx_t *ctx,
                 if (c == 0) continue;
 
                 int x = last_def_before(decoded, j, t2);
-                if (x < 0 || decoded[x].opcode != OP_XOR) continue;
+                if (x < 0) continue;
                 if (defined_between(decoded, x, j, t2)) continue;
 
                 // Identify T and F from the inner XOR's operands
                 uint8_t T;
-                if (decoded[x].rs1 == f && decoded[x].rs2 != f) {
+                if (decoded[x].opcode == OP_XORI && decoded[x].rs1 == f) {
+                    T = t2;                // t2 = F ^ imm: T is t2 ^ F below
+                } else if (decoded[x].opcode != OP_XOR) {
+                    continue;
+                } else if (decoded[x].rs1 == f && decoded[x].rs2 != f) {
                     T = decoded[x].rs2;
                 } else if (decoded[x].rs2 == f && decoded[x].rs1 != f) {
                     T = decoded[x].rs1;
@@ -769,34 +775,33 @@ static void select_idiom_scan(translate_ctx_t *ctx,
                 if (defined_between(decoded, i0, s, c)) continue;
 
                 uint8_t a = decoded[i0].rs1, b = decoded[i0].rs2;
-                // In-place setcc (the boolean overwrites one of its own
-                // compare operands, e.g. `addi r3,r0,255; sgtu r3,r1,r3`).
-                // select_operand_route() below scans defs strictly after i0,
-                // so it cannot see that the destroying def IS i0 and would
-                // route the leaf as still-live. Reject. (The leaf is often
-                // rematerializable from its def before i0 — a future win.)
-                if (c == a || c == b) continue;
                 // Compare operands must be available at the fusion point,
-                // either live in their register or rematerializable
+                // either live in their register or rematerializable; an
+                // in-place setcc (the boolean over its own operand, e.g.
+                // `addi r3,r0,255; sgtu r3,r1,r3`) leaves only the remat
                 uint8_t a_op, a_src, b_op, b_src;
                 int32_t a_imm, b_imm;
                 if (!select_operand_route(ctx, decoded, pcs, inst_count,
-                                          i0, k, a, &a_op, &a_src, &a_imm))
+                                          i0, k, a, c == a, &a_op, &a_src, &a_imm))
                     continue;
                 if (!select_operand_route(ctx, decoded, pcs, inst_count,
-                                          i0, k, b, &b_op, &b_src, &b_imm))
+                                          i0, k, b, c == b, &b_op, &b_src, &b_imm))
                     continue;
                 // T and F must survive untouched until the fusion point
                 if (defined_between(decoded, x, k, T)) continue;
                 if (defined_between(decoded, x, k, f)) continue;
 
-                // An in-block back-edge landing strictly inside (setcc, XOR]
+                // An in-block back-edge landing strictly inside the window
                 // would re-run the fused CMP with post-loop operand values
-                // while the literal chain would have kept the pre-loop mask.
+                // while the literal chain would have kept the pre-loop mask;
+                // the window opens at the setcc or the inner XOR, whichever
+                // is first (a loop that re-runs the setcc but not the inner
+                // XOR leaves t2 holding an earlier T ^ F).
+                int first = x < i0 ? x : i0;
                 bool backedge_splits = false;
                 for (int t = 0; t < ctx->backedge_target_count; t++) {
                     uint32_t tpc = ctx->backedge_targets[t];
-                    if (tpc > pcs[i0] && tpc <= pcs[k]) {
+                    if (tpc > pcs[first] && tpc <= pcs[k]) {
                         backedge_splits = true;
                         break;
                     }
@@ -1689,8 +1694,12 @@ static bool try_select_fusion(translate_ctx_t *ctx, const decoded_inst_t *inst) 
         } else {
             hT = rc_read(ctx, ctx->select_fuse[n].rT);
         }
+        // An r0 operand goes through its scratch too: rc_read(0) zeroes
+        // RAX and returns it, which would wipe an `a` rematerialized there
+        // (isafuzz seed 369: `srli r31, r2, 1; sle r21, r31, r0` compared
+        // 0 with 0)
         x64_reg_t ha, hb;
-        if (ctx->select_fuse[n].a_op) {
+        if (ctx->select_fuse[n].a_op || ctx->select_fuse[n].cmp_rs1 == 0) {
             emit_select_cmp_operand(ctx, RAX, ctx->select_fuse[n].a_op,
                                     ctx->select_fuse[n].a_src,
                                     ctx->select_fuse[n].a_imm);
@@ -1698,7 +1707,7 @@ static bool try_select_fusion(translate_ctx_t *ctx, const decoded_inst_t *inst) 
         } else {
             ha = rc_read(ctx, ctx->select_fuse[n].cmp_rs1);
         }
-        if (ctx->select_fuse[n].b_op) {
+        if (ctx->select_fuse[n].b_op || ctx->select_fuse[n].cmp_rs2 == 0) {
             emit_select_cmp_operand(ctx, RCX, ctx->select_fuse[n].b_op,
                                     ctx->select_fuse[n].b_src,
                                     ctx->select_fuse[n].b_imm);

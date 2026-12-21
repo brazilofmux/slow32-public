@@ -163,6 +163,13 @@ typedef struct {
         uint8_t a_src, b_src;   // remat source guest register
         int32_t a_imm, b_imm;   // remat immediate
         uint8_t t_recover;      // rT holds t2 (in-place T^F): T = rT ^ rF
+        // Carriers (a64): a compare operand the window destroys is copied
+        // into a host register at the setcc, guest PC carry_pc.
+        uint32_t carry_pc;
+        uint8_t carry_a, carry_b;
+        uint32_t carry_t_pc;    // T copied before the inner XOR, guest PC
+        uint8_t carry_t, t_const;
+        uint32_t t_imm;         // t_const: T is this constant (XORI inner)
     } select_fuse[MAX_SELECT_FUSIONS];
     int select_fuse_count;
 

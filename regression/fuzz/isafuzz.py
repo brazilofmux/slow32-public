@@ -28,6 +28,14 @@ Defined by construction (SPEC.md's Unspecified cases are avoided):
 - doubles use even pairs below 31, never (r0, r1);
 - branches go forward, loops count down in r27 and do not nest, and every
   JALR target is a label.
+Into that, a second random stream from the same seed inserts the
+branchless select clang writes for c ? T : F (setcc c,a,b; sub m,r0,c;
+xor t2,T,F or xori t2,F,imm; and u,t2,m; xor rd,F,u), over four or five
+registers so that the steps overwrite each other's operands the way a
+register allocator makes them, with writes between the steps, and
+sometimes with a loop starting inside it.  The DBT fuses the shape into
+a compare and a conditional select, carrying operands the window
+destroys; these are the cases that fusion must get right or refuse.
 Reserved: r26 (scratch for addresses, canonicalization, conversion
 operands), r27 (loop counter), r28 (buffer base).
 
@@ -112,6 +120,7 @@ SAFE = {
 class Gen:
     def __init__(self, seed):
         self.r = random.Random(seed)
+        self.seed = seed
         self.nlabel = 0
 
     def label(self):
@@ -288,10 +297,66 @@ class Gen:
                 out.append(self.insn())
         return out
 
+    def select(self, r, in_loop):
+        """One mask-select (see the module comment), as statements."""
+        regs = r.sample(POOL, r.choice([4, 5]))
+        pick = lambda: r.choice(regs)
+        def opnd():
+            return 0 if r.random() < 0.1 else pick()
+        c, a, b, m, t2, u, rd = pick(), opnd(), opnd(), pick(), pick(), pick(), pick()
+        T, F = opnd(), pick()
+        if r.random() < 0.25 and (a or b):
+            rd = a or b            # the result over a compare operand
+        setcc = '%s r%d, r%d, r%d' % (r.choice(['seq', 'sne', 'slt', 'sltu', 'sgt', 'sgtu',
+                                                 'sle', 'sleu', 'sge', 'sgeu']), c, a, b)
+        neg = 'sub r%d, r0, r%d' % (m, c) if r.random() < 0.95 else 'sub r%d, r%d, r%d' % (m, pick(), c)
+        if r.random() < 0.7:
+            tx = 'xor r%d, r%d, r%d' % ((t2, T, F) if r.random() < 0.5 else (t2, F, T))
+        else:
+            tx = 'xori r%d, r%d, %d' % (t2, F, r.choice([1, 16, 0x7ff, 0xfff, r.randrange(4096)]))
+        mand = 'and r%d, r%d, r%d' % ((u, t2, m) if r.random() < 0.5 else (u, m, t2))
+        fin = 'xor r%d, r%d, r%d' % ((rd, F, u) if r.random() < 0.5 else (rd, u, F))
+        steps = [setcc, neg]
+        if a and r.random() < 0.3:
+            # an operand written just before, read only by the setcc
+            steps.insert(0, 'ori r%d, r%d, %d' % (a, pick(), r.randrange(4096)))
+        txi = r.randrange(0, 3)
+        steps.insert(txi, tx)
+        steps += [mand, fin]
+        lines = []
+        for st in steps:
+            lines.append(st)
+            if r.random() < 0.2:
+                lines.append('%s r%d, r%d, r%d' % (r.choice(['add', 'sub', 'xor', 'or', 'sltu']),
+                                                   pick(), pick(), pick()))
+        if not in_loop and r.random() < 0.25:
+            # a loop starting inside the select, which then writes one of
+            # the select's inputs before it goes round again; often just
+            # after T ^ F, when that comes first
+            p = r.randrange(1, len(lines))
+            if txi == 0 and lines[0] == tx and r.random() < 0.5:
+                p = 1
+            tail = lines[p:] + ['addi r%d, r%d, %d' % (r.choice([a, b, T, F, t2, c]) or pick(),
+                                                       pick(), r.randrange(-8, 9))]
+            return [('seq', lines[:p]),
+                    ('loop', r.choice([1, 2, 3, 7]), 'bne', self.label(), [('seq', tail)])]
+        return [('seq', lines)]
+
+    def with_selects(self, r, stmts, in_loop):
+        out = []
+        for st in stmts:
+            if r.random() < 0.12:
+                out.extend(self.select(r, in_loop))
+            if st[0] == 'loop':
+                st = st[:4] + (self.with_selects(r, st[4], True),)
+            out.append(st)
+        return out
+
     def program(self):
         init = {rr: self.value() for rr in POOL}
         body = self.block(self.r.randrange(20, 90), 0, False)
-        return init, body
+        sr = random.Random('select %d' % self.seed)
+        return init, self.with_selects(sr, body, False)
 
 
 def render_stmts(stmts, out):
