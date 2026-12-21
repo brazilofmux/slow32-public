@@ -274,6 +274,52 @@ cache off, so that every value makes that trip, costs 29% more cycles.
 That is the one mechanism the tier extends from a block to a whole
 function, across calls.
 
-Still open: where the lifted program's remaining 1.45x goes, and a
-second workload (the SQLite shell) to check that none of this is Lua's
-alone.
+**SQLite, the second workload.**  The shell built at -O2, to match Lua,
+running an in-memory script: 200,000 rows inserted and indexed, then
+grouping, a self-join, LIKE, an update, a delete, sorting and an
+integrity check.  It executes 8.10 billion guest instructions.
+
+Of 2,501 functions, 2,499 pass, and they hold 100.0% of the run.  The
+two that fail:
+
+- `sqlite3RunParser`, which moves sp by a variable amount;
+- `freeP4`, which pops its frame and tail-calls through a function
+  pointer.  The check takes every indirect jump for a table jump, so
+  this verdict is too strict.  A real gate would read the jump tables
+  from the data, as the lifter does.
+
+Frames past an immediate's reach save through a register holding
+sp + 2047; the check follows any register known to hold sp plus a
+constant.
+
+| guest instructions | Lua | SQLite |
+|---|---|---|
+| saves and restores of callee-saved registers | 18.4% | 11.0% |
+| calls, returns, tail calls | 4.6% | 2.4% |
+| other frame loads and stores | 0.3% | 1.9% |
+
+| | host instructions | cycles | vs native |
+|---|---|---|---|
+| native | 5.4 G | 1.19 G | |
+| DBT | 40.4 G | 5.25 G | 4.4x |
+| DBT, `-U` | 29.8 G | 4.73 G | 4.0x |
+| DBT, `-R` | 40.2 G | 6.81 G | 5.7x |
+| DBT, `-S` | 43.1 G | 5.38 G | 4.5x |
+| lifted, `-abi` | 18.3 G | 2.48 G | 2.1x |
+
+The shape is Lua's.  The DBT is 4.4x native at IPC 7.7, the checks
+are 10% of its cycles here, and without the register cache it takes 30%
+more.  Calls are rarer than in Lua, and saves and restores a smaller
+share, so the tier's direct saving is smaller on SQLite.  What it
+keeps from the register cache, values held in registers across a whole
+function rather than a block, is the larger part on both.
+
+The lifted build is further from native here (2.1x against Lua's
+1.45x), and most of that is not the code's shape.  `memcpy` is 12.8%
+of SQLite's guest instructions, and 64-bit division and remainder
+(`__udivdi3`, `__moddi3`; varints and page arithmetic) another 5.7%.
+The DBT hooks both to native code; the lifter lifts the guest's own.
+A function tier would keep the hooks.
+
+Still open: where the lifted program's remaining gap goes, function by
+function.

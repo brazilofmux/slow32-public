@@ -4,8 +4,9 @@ program keep the calling convention, statically, weighted by a profile.
 
 The gate a function tier would need (docs/plans/dbt-function-tier.md):
 a function passes when, on every path,
-  - sp moves only by constants (addi sp, sp, C; addi sp, fp, C or
-    add sp, fp, zero with fp = sp + C);
+  - sp moves only by constants: addi or add-zero from sp, or from any
+    register known to hold sp + C (fp, or r1 = sp + 2047 for a frame
+    past an immediate's reach; a call ends what a caller-saved one knows);
   - at each return and each tail call, sp is back at entry and every
     callee-saved register (r11-r28, fp, lr) holds its entry value --
     never written, or reloaded from the slot its entry value was saved to;
@@ -109,27 +110,28 @@ def analyse(fn_insns, start, end, labels):
         succ[i] = list(orphans)
     if ijumps and orphans:
         reasons.add('table jump')
-    # dataflow: state = (sp, fp, frozenset of O regs, frozenset of (reg, slot))
-    init = (0, None, frozenset(CS), frozenset())
+    # dataflow: state = (sp, {reg: sp-relative value}, registers holding
+    # their entry values, {callee-saved reg: slot holding its entry value})
+    init = (0, frozenset(), frozenset(CS), frozenset())
     state = {0: init}
     work = [0]
 
     def merge(a, b):
         sp = a[0] if a[0] == b[0] else 'X'
-        fp = a[1] if a[1] == b[1] else None
-        return (sp, fp, a[2] & b[2], a[3] & b[3])
+        return (sp, a[1] & b[1], a[2] & b[2], a[3] & b[3])
 
     kinds = {}
     while work:
         i = work.pop()
-        sp, fp, O, saved = state[i]
+        sp, bases, O, saved = state[i]
+        bases = dict(bases)
         pc, raw, op, ops = fn_insns[i]
         rd, rs1, rs2 = (raw >> 7) & 31, (raw >> 15) & 31, (raw >> 20) & 31
         O = set(O); saved = dict(saved)
         kind = None
         def eoff(base, off):
             if base == 29 and isinstance(sp, int): return sp + off
-            if base == 30 and isinstance(fp, int): return fp + off
+            if base in bases: return bases[base] + off
             return None
         if op in STORES:
             base, off = memop(ops)
@@ -141,7 +143,7 @@ def analyse(fn_insns, start, end, labels):
                 if op == 'stw' and rs2 in CS and rs2 in O:
                     saved[rs2] = e
                     kind = 'save'
-        newsp, newfp = sp, fp
+        newsp, newbases = sp, dict(bases)
         if op not in NOWRITE and rd != 0 and not (op == 'jalr' and rd == 0):
             writes = [rd] + ([rd + 1] if op in PAIRW and rd < 31 else [])
             restored = False
@@ -156,20 +158,17 @@ def analyse(fn_insns, start, end, labels):
             for w in writes:
                 mv = op == 'add' and rs2 == 0          # add rd, rs, zero
                 imm = int(ops.split(',')[-1]) if op == 'addi' else (0 if mv else None)
+                src = eoff(rs1, imm) if imm is not None else None
+                newbases.pop(w, None)
                 if w == 29:
-                    if imm is not None and rs1 == 29 and isinstance(sp, int):
-                        newsp = sp + imm
-                    elif imm is not None and rs1 == 30 and isinstance(fp, int):
-                        newsp = fp + imm
+                    if src is not None:
+                        newsp = src
                     else:
                         newsp = 'X'
                         reasons.add('sp not constant')
-                elif w == 30 and imm is not None and rs1 == 29 and isinstance(sp, int):
-                    newfp = sp + imm
-                    O.discard(30)
                 else:
-                    if w == 30:
-                        newfp = None
+                    if src is not None:
+                        newbases[w] = src
                     if w in CS:
                         if restored:
                             O.add(w)
@@ -177,6 +176,8 @@ def analyse(fn_insns, start, end, labels):
                             O.discard(w)
         if op in ('jal', 'jalr') and rd != 0:
             kind = 'call'
+            for r in [r for r in newbases if r not in CS]:
+                del newbases[r]
         exits = False
         if op == 'jalr' and rd == 0 and rs1 == 31 and (raw >> 20) == 0:
             if 31 in O:
@@ -194,7 +195,7 @@ def analyse(fn_insns, start, end, labels):
             if missing:
                 reasons.add('callee-saved not restored: ' + ','.join('r%d' % r for r in sorted(missing)))
         kinds[i] = kind
-        out = (newsp, newfp, frozenset(O), frozenset(saved.items()))
+        out = (newsp, frozenset(newbases.items()), frozenset(O), frozenset(saved.items()))
         for s in succ[i]:
             if s not in state:
                 state[s] = out
