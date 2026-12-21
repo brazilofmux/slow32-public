@@ -314,8 +314,8 @@ memswap:
 # Args: r3 = a, r4 = b
 # Returns: r1 = max(a, b)
 llvm.smax.i32:
-    sgt r11, r3, r4      # r11 = (a > b)
-    beq r11, r0, .smax_b
+    sgt r2, r3, r4      # r2 = (a > b) (r11 is callee-saved)
+    beq r2, r0, .smax_b
     add r1, r3, r0       # return a
     jalr r0, lr, 0
 .smax_b:
@@ -326,8 +326,8 @@ llvm.smax.i32:
 # Args: r3 = a, r4 = b
 # Returns: r1 = min(a, b)
 llvm.smin.i32:
-    slt r11, r3, r4      # r11 = (a < b)
-    beq r11, r0, .smin_b
+    slt r2, r3, r4      # r2 = (a < b) (r11 is callee-saved)
+    beq r2, r0, .smin_b
     add r1, r3, r0       # return a
     jalr r0, lr, 0
 .smin_b:
@@ -339,8 +339,8 @@ llvm.smin.i32:
 # Returns: r1 = max(a, b)
 llvm.umax.i64:
 llvm.umax.i32:
-    sgtu r11, r3, r4     # r11 = (a > b) unsigned
-    beq r11, r0, .umax_b
+    sgtu r2, r3, r4     # r2 = (a > b) unsigned (r11 is callee-saved)
+    beq r2, r0, .umax_b
     add r1, r3, r0       # return a
     jalr r0, lr, 0
 .umax_b:
@@ -351,8 +351,8 @@ llvm.umax.i32:
 # Args: r3 = a, r4 = b
 # Returns: r1 = min(a, b)
 llvm.umin.i32:
-    sltu r11, r3, r4     # r11 = (a < b) unsigned
-    beq r11, r0, .umin_b
+    sltu r2, r3, r4     # r2 = (a < b) unsigned (r11 is callee-saved)
+    beq r2, r0, .umin_b
     add r1, r3, r0       # return a
     jalr r0, lr, 0
 .umin_b:
