@@ -365,6 +365,33 @@ static bool is_func_entry(uint32_t pc) {
 }
 
 /* Get the end address of a function (start of next function, or code_limit_addr) */
+/* `jalr r0, r31, 0` is a return when r31 holds what the function was
+ * entered with; clang also jumps through a table with it (`ldw lr,
+ * lr+0; jalr zero, lr, 0` in Lua's correctgraylist), r31 being free once
+ * saved.  So: an indirect jump when the last write of r31 in its block is
+ * anything but a reload from the frame or a call. */
+static bool lr_jump_is_table(uint32_t pc, uint32_t fstart) {
+    for (uint32_t q = pc; q > fstart; ) {
+        if (block_starts[pc_to_idx(q)] && q != pc) break;
+        q -= 4;
+        uint32_t in = code[pc_to_idx(q)];
+        uint32_t op = OPCODE(in);
+        if (op == OP_JAL || op == OP_JALR || (op >= OP_BEQ && op <= OP_BGEU)) {
+            if (RD(in) == 31 && (op == OP_JAL || op == OP_JALR)) return false;
+            break;
+        }
+        if (RD(in) != 31) continue;
+        if (op == OP_LDW && (RS1(in) == 29 || RS1(in) == 30)) return false;
+        switch (op) {   /* formats with no rd */
+        case OP_STW: case OP_STH: case OP_STB:
+            continue;
+        default:
+            return true;
+        }
+    }
+    return false;
+}
+
 static uint32_t func_end(int func_idx) {
     if (func_idx + 1 < num_funcs)
         return func_entries[func_idx + 1];
@@ -440,7 +467,9 @@ static void find_block_starts_and_functions(void) {
         for (int f = 0; f < num_funcs; f++)
             for (uint32_t pc = func_entries[f]; pc < func_end(f) && pc_in_code(pc); pc += 4) {
                 uint32_t in = code[pc_to_idx(pc)];
-                if (OPCODE(in) == OP_JALR && RD(in) == 0 && RS1(in) != 31) has_ijump[f] = true;
+                if (OPCODE(in) == OP_JALR && RD(in) == 0 &&
+                    (RS1(in) != 31 || lr_jump_is_table(pc, func_entries[f])))
+                    has_ijump[f] = true;
             }
         for (int d = 0; d < num_data_secs; d++)
             for (uint32_t o = 0; o + 4 <= data_secs[d].size; o += 4) {
@@ -1643,8 +1672,10 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int target = T();
         fprintf(out, "  %%t%d = add i32 %%t%d, %d\n", target, base, offset);
 
-        /* JALR r0, r31, 0 → function return */
-        if (rd == 0 && rs1 == 31 && offset == 0) {
+        /* JALR r0, r31, 0 → function return (unless r31 holds a
+         * jump-table target) */
+        if (rd == 0 && rs1 == 31 && offset == 0 &&
+            !lr_jump_is_table(pc, func_entries[cur_func_idx])) {
             emit_return();
             return true;
         }
