@@ -180,14 +180,18 @@ def main():
     text, k = re.subn(r'^define (?:hidden |dso_local )?(\{ i32, i32 \} @func_0x)', r'define internal \1', text, flags=re.M)
     assert k == len(ok), k
 
-    # a call to a function not in the tier: the DBT runs it, nested
+    # a call to a function not in the tier: the DBT runs it, nested.  It
+    # is handed guest memory although it has its own pointer to it: the
+    # lifted code holds %mem noalias, and a call not given it is a call
+    # LLVM may assume leaves guest memory alone -- it hoisted a loop's
+    # loads over one (sqlite3BtreeNext, calling moveToChild)
     def callout(m):
         x = m.group(1)
         return ('define internal { i32, i32 } @func_0x%s(ptr %%mem, i32 %%a3, i32 %%a4, i32 %%a5, i32 %%a6, i32 %%a7, i32 %%a8, i32 %%a29) {\n'
                 '  %%r9 = load i32, ptr getelementptr ([32 x i32], ptr @regs, i64 0, i64 9)\n'
                 '  %%r10 = load i32, ptr getelementptr ([32 x i32], ptr @regs, i64 0, i64 10)\n'
                 '  %%f = load ptr, ptr @s32_tier_callout\n'
-                '  %%v = call i64 %%f(i32 %d, i32 %%a3, i32 %%a4, i32 %%a5, i32 %%a6, i32 %%a7, i32 %%a8, i32 %%a29, i32 %%r9, i32 %%r10)\n'
+                '  %%v = call i64 %%f(ptr %%mem, i32 %d, i32 %%a3, i32 %%a4, i32 %%a5, i32 %%a6, i32 %%a7, i32 %%a8, i32 %%a29, i32 %%r9, i32 %%r10)\n'
                 '  %%lo = trunc i64 %%v to i32\n  %%sh = lshr i64 %%v, 32\n  %%hi = trunc i64 %%sh to i32\n'
                 '  %%x = insertvalue { i32, i32 } poison, i32 %%lo, 0\n  %%y = insertvalue { i32, i32 } %%x, i32 %%hi, 1\n'
                 '  ret { i32, i32 } %%y\n}' % (x, int(x, 16)))
@@ -196,10 +200,16 @@ def main():
     # target enters through its own hook stub); the arguments are in @regs
     load = ''.join('  %%g%d = load i32, ptr getelementptr ([32 x i32], ptr @regs, i64 0, i64 %d)\n' % (r, r)
                    for r in (3, 4, 5, 6, 7, 8, 29, 9, 10))
+    # a target in the library is called directly, as the lifter's own
+    # dispatch does; the rest go out
+    cases = ''.join('    i32 %d, label %%t_%x\n' % (ad, ad) for ad, _ in ok)
+    direct = ''.join('t_%x:\n  %%c_%x = tail call { i32, i32 } @func_0x%x(ptr %%mem, i32 %%g3, i32 %%g4, i32 %%g5, i32 %%g6, i32 %%g7, i32 %%g8, i32 %%g29)\n'
+                     '  ret { i32, i32 } %%c_%x\n' % (ad, ad, ad, ad) for ad, _ in ok)
     text = re.sub(r'^declare (?:hidden )?\{ i32, i32 \} @s32_dispatch\(.*\)$',
                   lambda m: ('define internal { i32, i32 } @s32_dispatch(ptr %mem, i32 %target) {\n' + load +
+                             '  switch i32 %target, label %out [\n' + cases + '  ]\n' + direct + 'out:\n' +
                              '  %f = load ptr, ptr @s32_tier_callout\n'
-                             '  %v = call i64 %f(i32 %target, i32 %g3, i32 %g4, i32 %g5, i32 %g6, i32 %g7, i32 %g8, i32 %g29, i32 %g9, i32 %g10)\n'
+                             '  %v = call i64 %f(ptr %mem, i32 %target, i32 %g3, i32 %g4, i32 %g5, i32 %g6, i32 %g7, i32 %g8, i32 %g29, i32 %g9, i32 %g10)\n'
                              '  %lo = trunc i64 %v to i32\n  %sh = lshr i64 %v, 32\n  %hi = trunc i64 %sh to i32\n'
                              '  %x = insertvalue { i32, i32 } poison, i32 %lo, 0\n  %y = insertvalue { i32, i32 } %x, i32 %hi, 1\n'
                              '  ret { i32, i32 } %y\n}'), text, flags=re.M)
@@ -237,7 +247,7 @@ def main():
         ents.append('{ i32, ptr, ptr } { i32 %d, ptr @tier_%x, ptr getelementptr (i8, ptr @s32_tier_names, i64 %d) }' % (addr, addr, off))
         off += len(n) + 1
     w.append('@s32_tier_entries = private constant [%d x { i32, ptr, ptr }] [%s]' % (len(ok), ', '.join(ents)))
-    w.append('@s32_tier = constant { i32, i32, i32, i32, ptr, ptr, ptr } { i32 1, i32 %d, i32 %d, i32 %d, '
+    w.append('@s32_tier = constant { i32, i32, i32, i32, ptr, ptr, ptr } { i32 2, i32 %d, i32 %d, i32 %d, '
              'ptr @s32_tier_entries, ptr @s32_tier_callout, ptr @s32_tier_mmio }' % (h, limit, len(ok)))
     tier_ll = os.path.join(work, 'tier.ll')
     open(tier_ll, 'w').write(text + '\n'.join(w) + '\n')

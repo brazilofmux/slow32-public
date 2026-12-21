@@ -4,8 +4,12 @@
 # run by the DBT with it and without it, the two required to print the
 # same bytes.  The library takes functions that call out, call each other,
 # call through pointers, and unwind (errors in metamethods they call, caught
-# below, between and above them).  Then a library offered to the wrong
-# program, which the DBT must refuse.
+# below, between and above them).  Then SQLite, when sqlite/build.sh has
+# built its shell: a library of B-tree and record functions, which call
+# out from inside loops, on tests/tier-sqlite.sql.  It is the leg that
+# fails when a call out is not handed guest memory and LLVM moves the
+# loop's loads past it (checked against tier.py with that undone).  Last,
+# a library offered to the wrong program, which the DBT must refuse.
 #
 # After a change to tier.py, s32-lift, or the DBT's tier, hook stubs or
 # dispatch.  arm64 only (the tier is), with LLVM's opt, llc and
@@ -38,7 +42,7 @@ for f in "$ROOT"/lua/tests/*.lua "$HERE/tests/tier-unwind.lua"; do
     n=$(basename "$f")
     "$DBT" "$LUA" < "$f" > "$W/plain.out" 2>&1
     S32_TIER="$LIB" "$DBT" -v "$LUA" < "$f" > "$W/tier.out" 2> "$W/tier.err"
-    use=$(grep -o "[0-9]* functions, [0-9]* calls out, [0-9]* unwound" "$W/tier.err")
+    use=$(grep -o "[0-9]* functions, [0-9]* calls out ([0-9]* to native code), [0-9]* unwound" "$W/tier.err")
     if [ -z "$use" ]; then
         echo "FAIL $n: the tier did not load"; grep -i tier "$W/tier.err"; fail=$((fail+1))
     elif cmp -s "$W/plain.out" "$W/tier.out"; then
@@ -50,6 +54,27 @@ done
 # the unwinding test must have unwound
 if ! S32_TIER="$LIB" "$DBT" -v "$LUA" < "$HERE/tests/tier-unwind.lua" 2>&1 >/dev/null | grep -q " [1-9][0-9]* unwound"; then
     echo "FAIL tier-unwind.lua unwound nothing"; fail=$((fail+1))
+fi
+
+# SQLite: calls out inside loops
+SQ="$ROOT/sqlite/out/sqlite3.s32x"
+if [ -f "$SQ" ]; then
+    if python3 "$HERE/tier.py" "$SQ" -o "$W/sq-tier.so" sqlite3BtreeNext sqlite3BtreeTableMoveto \
+            sqlite3BtreeIndexMoveto sqlite3VdbeRecordCompareWithSkip vdbeRecordCompareString \
+            sqlite3BtreeInsert getCellInfo moveToRoot > "$W/sq-build.log" 2>&1; then
+        "$DBT" "$SQ" < "$HERE/tests/tier-sqlite.sql" > "$W/plain.out" 2>&1
+        S32_TIER="$W/sq-tier.so" "$DBT" -v "$SQ" < "$HERE/tests/tier-sqlite.sql" > "$W/tier.out" 2> "$W/tier.err"
+        use=$(grep -o "[0-9]* functions, [0-9]* calls out ([0-9]* to native code), [0-9]* unwound" "$W/tier.err")
+        if [ -n "$use" ] && cmp -s "$W/plain.out" "$W/tier.out"; then
+            echo "ok   tier-sqlite.sql ($use)"; pass=$((pass+1))
+        else
+            echo "FAIL tier-sqlite.sql (${use:-the tier did not load})"; diff "$W/plain.out" "$W/tier.out" | head -5; fail=$((fail+1))
+        fi
+    else
+        cat "$W/sq-build.log"; echo "FAIL tier.py on sqlite3.s32x"; fail=$((fail+1))
+    fi
+else
+    echo "skip tier-sqlite.sql (no sqlite/out/sqlite3.s32x: sqlite/build.sh)"
 fi
 
 # another program: refused, and run as without the tier

@@ -33,12 +33,12 @@ typedef struct {
 } s32_tier_entry_t;
 
 typedef struct {
-    uint32_t version;          // 1
+    uint32_t version;          // 2: the callout takes guest memory first
     uint32_t code_hash;        // FNV-1a of guest memory [0, code_limit)
     uint32_t code_limit;
     uint32_t count;
     const s32_tier_entry_t *entries;
-    uint64_t (**callout)(uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6,
+    uint64_t (**callout)(uint8_t *mem, uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6,
                          uint32_t a7, uint32_t a8, uint32_t sp, uint32_t r9, uint32_t r10);
     void (**mmio)(void);
 } s32_tier_desc_t;
@@ -47,7 +47,7 @@ typedef struct {
 // tier_fn set, never declining).  Says why on stderr and loads nothing
 // when the library is not for this program.  Returns the count.
 int dbt_tier_load(dbt_cpu_state_t *cpu, const char *path,
-                  uint64_t (*callout)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+                  uint64_t (*callout)(uint8_t *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
                                       uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
                   void (*mmio)(void));
 

@@ -8,7 +8,7 @@
 #include "hooks.h"
 
 int dbt_tier_load(dbt_cpu_state_t *cpu, const char *path,
-                  uint64_t (*callout)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+                  uint64_t (*callout)(uint8_t *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
                                       uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
                   void (*mmio)(void))
 {
@@ -18,8 +18,8 @@ int dbt_tier_load(dbt_cpu_state_t *cpu, const char *path,
         return 0;
     }
     const s32_tier_desc_t *d = dlsym(lib, "s32_tier");
-    if (!d || d->version != 1) {
-        fprintf(stderr, "DBT: tier: %s has no version-1 descriptor\n", path);
+    if (!d || d->version != 2) {
+        fprintf(stderr, "DBT: tier: %s has no version-2 descriptor (rebuild it with tier.py)\n", path);
         dlclose(lib);
         return 0;
     }

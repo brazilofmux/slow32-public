@@ -1937,16 +1937,119 @@ static block_cache_t *tier_cache;
 static jmp_buf tier_top;
 static jmp_buf *tier_level[TIER_MAX_DEPTH];
 static int tier_depth;
-static uint64_t tier_callouts, tier_unwinds;
+static uint64_t tier_callouts, tier_unwinds, tier_direct;
+// with -v: the call-outs by target, what a library could take next
+#define TIER_TARGETS 1024
+static uint32_t tier_target_pc[TIER_TARGETS];
+static uint64_t tier_target_n[TIER_TARGETS];
+static bool tier_count_targets;
+
+static void tier_count_target(uint32_t pc) {
+    for (uint32_t k = 0; k < TIER_TARGETS; k++) {
+        uint32_t i = ((pc >> 2) + k) & (TIER_TARGETS - 1);
+        if (tier_target_pc[i] == pc && tier_target_n[i]) { tier_target_n[i]++; return; }
+        if (!tier_target_n[i]) { tier_target_pc[i] = pc; tier_target_n[i] = 1; return; }
+    }
+}
+
+static void tier_print_targets(void) {
+    fprintf(stderr, "DBT: tier: calls out by target (top 12)\n");
+    for (int r = 0; r < 12; r++) {
+        int best = -1;
+        for (int k = 0; k < TIER_TARGETS; k++)
+            if (tier_target_n[k] && (best < 0 || tier_target_n[k] > tier_target_n[best])) best = k;
+        if (best < 0) break;
+        fprintf(stderr, "  0x%08X  %" PRIu64 "\n", tier_target_pc[best], tier_target_n[best]);
+        tier_target_n[best] = 0;
+    }
+}
 
 static inline void execute_cached_block(dbt_cpu_state_t *cpu, translated_block_t *block);
 
-static uint64_t dbt_tier_callout(uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6,
+// A call out to a routine the DBT runs natively, done here without a
+// nested run: the same checks as emit_stub_range_check_a64, the same host
+// calls as the stubs.  A range the stub would fault on goes to the nested
+// run, where the stub faults as it always has.
+static bool tier_range_ok(const dbt_cpu_state_t *cpu, uint32_t addr, uint32_t size, bool store)
+{
+    if (cpu->bounds_checks_disabled || size == 0) return true;
+    if (size > cpu->mem_size || addr > cpu->mem_size - size) return false;
+    if (!cpu->mmio_enabled && cpu->mmio_base != 0 &&
+        !(addr + size <= cpu->mmio_base || addr >= cpu->mmio_base + 0x10000u)) return false;
+    if (store && cpu->wxorx_enabled) {
+        uint32_t lim = cpu->rodata_limit ? cpu->rodata_limit : cpu->code_limit;
+        if (lim > 0 && addr < lim) return false;
+    }
+    return true;
+}
+
+static int tier_memcmp_exact(const unsigned char *a, const unsigned char *b, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++)   // as s32_memcmp_exact_a64
+        if (a[i] != b[i]) return (int)a[i] - (int)b[i];
+    return 0;
+}
+
+static bool tier_native(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5)
+{
+    uint8_t *m = cpu->mem_base;
+    if (!cpu->intrinsics_enabled) return false;
+    if (pc == cpu->intrinsic_memcpy || pc == cpu->intrinsic_memmove) {
+        if (a5 && !(tier_range_ok(cpu, a4, a5, false) && tier_range_ok(cpu, a3, a5, true))) return false;
+        if (a5) {
+            if (pc == cpu->intrinsic_memmove) memmove(m + a3, m + a4, a5);
+            else memcpy(m + a3, m + a4, a5);
+        }
+        cpu->regs[1] = a3;
+        return true;
+    }
+    if (pc == cpu->intrinsic_memset) {
+        if (a5 && !tier_range_ok(cpu, a3, a5, true)) return false;
+        if (a5) memset(m + a3, (int)a4, a5);
+        cpu->regs[1] = a3;
+        return true;
+    }
+    if (pc == cpu->intrinsic_memcmp) {
+        if (a5 && !(tier_range_ok(cpu, a3, a5, false) && tier_range_ok(cpu, a4, a5, false))) return false;
+        cpu->regs[1] = a5 ? (uint32_t)tier_memcmp_exact(m + a3, m + a4, a5) : 0;
+        return true;
+    }
+    return false;
+}
+
+static uint64_t dbt_tier_callout(uint8_t *mem, uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6,
                                  uint32_t a7, uint32_t a8, uint32_t sp, uint32_t r9, uint32_t r10)
 {
     dbt_cpu_state_t *cpu = tier_cpu;
+    (void)mem;   // the library's view of what this may touch (tier.py)
     tier_callouts++;
+    if (tier_count_targets) tier_count_target(pc);
     uint32_t keep_sp = cpu->regs[29], keep_lr = cpu->regs[31];
+    if (tier_native(cpu, pc, a3, a4, a5)) {
+        tier_direct++;
+        return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
+    }
+    // a hook, or a function of the tier reached by a pointer: called as its
+    // stub would call it; a hook that declines runs its guest routine nested
+    int hk = dbt_hook_at(cpu, pc);
+    if (hk >= 0) {
+        cpu->regs[3] = a3; cpu->regs[4] = a4; cpu->regs[5] = a5; cpu->regs[6] = a6;
+        cpu->regs[7] = a7; cpu->regs[8] = a8; cpu->regs[9] = r9; cpu->regs[10] = r10;
+        cpu->regs[29] = sp;
+        bool done;
+        if (cpu->hooks[hk].tier_fn) {
+            ((void (*)(uint32_t *, uint8_t *))cpu->hooks[hk].tier_fn)(cpu->regs, cpu->mem_base);
+            done = true;
+        } else {
+            done = dbt_hook_call(cpu, cpu->mem_base, (uint32_t)hk) == HK_DONE;
+            if (!done) pc = cpu->hooks[hk].decline_pc;
+        }
+        cpu->regs[29] = keep_sp;
+        if (done) {
+            tier_direct++;
+            return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
+        }
+    }
     int d = ++tier_depth;
     if (d >= TIER_MAX_DEPTH) {
         fprintf(stderr, "DBT: tier: calls out nested %d deep\n", d);
@@ -2854,6 +2957,7 @@ int main(int argc, char **argv) {
                             "or two-pass mode; running without it\n");
         else
             tier_count = dbt_tier_load(&cpu, tier_path, dbt_tier_callout, dbt_tier_mmio);
+        tier_count_targets = verbose;
 #else
         fprintf(stderr, "DBT: this DBT has no function tier (arm64 with dlopen only); running without it\n");
 #endif
@@ -2876,8 +2980,11 @@ int main(int argc, char **argv) {
     } else if (tier_count) {
         run_dbt_stage4_tier(&cpu, &cache);
         if (verbose)
-            fprintf(stderr, "DBT: tier: %d functions, %" PRIu64 " calls out, %" PRIu64 " unwound\n",
-                    tier_count, tier_callouts, tier_unwinds);
+        {
+            fprintf(stderr, "DBT: tier: %d functions, %" PRIu64 " calls out (%" PRIu64 " to native code), %" PRIu64 " unwound\n",
+                    tier_count, tier_callouts, tier_direct, tier_unwinds);
+            if (tier_callouts) tier_print_targets();
+        }
 #endif
     } else {
         run_dbt_stage4(&cpu, &cache);

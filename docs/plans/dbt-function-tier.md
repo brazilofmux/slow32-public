@@ -419,19 +419,43 @@ program with it.  The pieces:
 | arm64 | DBT | tier | lifted |
 |---|---|---|---|
 | Lua, the five functions above | 1.145 s | 0.893 s | 0.401 s |
-| Lua, `--profile --top 12` (ten taken) | 1.145 s | 0.629 s | |
-| SQLite, `--profile --top 16` | 1.240 s | 1.184 s | 0.601 s |
+| Lua, `--profile --top 24` | 1.178 s | 0.577 s | |
+| SQLite, `--profile --top 16` | 1.260 s | 1.092 s | 0.596 s |
+| SQLite, `--profile --top 64` | 1.260 s | 0.742 s | |
+| SQLite, `--profile --top 128` | 1.260 s | 0.771 s | |
 
-The profile's choice takes Lua 1.82x.  The first build of it was
-*slower* than the DBT, 1.84 s.  macOS's `setjmp` saves the signal mask,
-a system call on every call out; `_setjmp` does not.
+Three things made the call outs cheap enough to pay:
 
-SQLite gains 5%.  Its sixteen hottest functions all tier, but they make
-51 million calls out, many of them to `memcpy`, which the DBT runs
-natively and the library reaches only by a nested run.  The cost of a
-call out is the next thing to measure and lower.  So is what a tiered
-function could do itself, such as call the DBT's native routines
-directly.
+- **`_setjmp`, not `setjmp`.**  macOS's `setjmp` saves the signal mask,
+  a system call on every call out.  With it, Lua's first profile-chosen
+  library ran *slower* than the DBT, 1.84 s.
+- **Direct calls within the library.**  SQLite reaches its comparators
+  through pointers.  The library's dispatch now calls a target it holds
+  directly, instead of going out to the DBT and back in through the
+  stub.
+- **Native routines without a nested run.**  A call out to `memcpy`,
+  `memmove`, `memset` or `memcmp`, when the DBT runs that routine
+  natively, is done in `dbt_tier_callout` itself.  It makes the stub's
+  range checks, in C, and on any range the stub would fault on it falls
+  back to the nested run, where the stub faults as before.  A hook is
+  called as its stub calls it.  At 64 functions, 19.5 of SQLite's 24
+  million calls out go this way.
+
+**A wrong-code bug found on the way, now fixed:** the lifted code holds
+guest memory as a `noalias` pointer.  A call out that was not handed it
+was, to LLVM, a call that leaves guest memory alone.  In
+`sqlite3BtreeNext` it hoisted a loop's loads past the call to
+`moveToChild`, and SQLite reported its database malformed.  Lua's tests
+never reached such a loop, so the 0.629 s first measured for Lua came
+from a library built with the bug.  Every call out now takes guest
+memory as its first argument, and the descriptor went to version 2, so
+the DBT refuses libraries built the old way.  `tier-test.sh` has an
+SQLite leg that fails with the fix undone.
+
+What a library takes is now the open question.  A bigger one is not
+always better.  SQLite at 128 functions is slower than at 64, and Lua's
+`luaV_execute`, tiered, makes many calls out.  Each call out still costs
+a nested run, a dispatcher lookup and a block exit in the caller.
 
 Still open: where the lifted program's remaining gap goes, function by
 function.
