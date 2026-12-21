@@ -266,6 +266,11 @@ int dbt_hook_call(dbt_cpu_state_t *cpu, uint8_t *mem, uint32_t idx)
     return r;
 }
 
+const char *dbt_hook_name(const dbt_cpu_state_t *cpu, int idx)
+{
+    return cpu->hooks[idx].tier_fn ? NULL : hook_defs[cpu->hooks[idx].def].name;
+}
+
 int dbt_hook_at(const dbt_cpu_state_t *cpu, uint32_t guest_pc)
 {
     if (guest_pc < cpu->hook_lo || guest_pc > cpu->hook_hi) return -1;

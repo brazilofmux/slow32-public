@@ -2121,6 +2121,19 @@ static void ftier_jit(void)
     if (dbt_ftier_osr(tier_cpu, tier_cpu->pc, &next)) tier_cpu->pc = next;
 }
 
+// A call from a function of the DBT's own tier to memcpy, memmove, memset
+// or memcmp, the arguments in host registers: the native routine, or if
+// it declines (a range that would fault), the guest's, as a call out
+static uint64_t dbt_ftier_native(uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t sp)
+{
+    dbt_cpu_state_t *cpu = tier_cpu;
+    if (tier_native(cpu, pc, a3, a4, a5))
+        return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
+    cpu->regs[3] = a3; cpu->regs[4] = a4; cpu->regs[5] = a5;
+    cpu->regs[29] = sp;
+    return tier_call(cpu, pc, sp);
+}
+
 // A call out of a function of the DBT's own tier: it has stored the
 // arguments, and sp, that differ from the register file
 static uint64_t dbt_ftier_callout(uint32_t pc)
@@ -3138,7 +3151,8 @@ int main(int argc, char **argv) {
                                              dbt_ftier_callout, dbt_ftier_fault,
                                              g_guard_lo ? (uint32_t)(g_guard_lo - cpu.mem_base) : 0,
                                              g_guard_hi ? (uint32_t)(g_guard_hi - cpu.mem_base) : 0,
-                                             &ftier_deopts, dbt_ftier_finish, g_mem_reserved, verbose);
+                                             &ftier_deopts, dbt_ftier_finish, dbt_ftier_native,
+                                             g_mem_reserved, verbose);
                 free(nm); free(va);
             } else
                 fprintf(stderr, "DBT: ftier: no symbol table; running without it\n");

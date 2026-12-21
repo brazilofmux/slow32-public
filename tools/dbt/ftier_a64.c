@@ -115,6 +115,7 @@ typedef struct {
 } fn_t;
 
 static uint64_t (*ft_callout)(uint32_t pc);
+static uint64_t (*ft_native)(uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t sp);
 static void (*ft_fault)(uint32_t pc, uint32_t addr);
 static uint32_t *ft_deopts;
 static bool ft_trace;
@@ -1315,6 +1316,102 @@ static void tier_pointer_call(gen_t *g, const fi_t *x) {
 
 static bool emit_inst_body(gen_t *g, int i);
 
+// After a call out: r1 and r2 from x0, and what the callee may have left
+// from cr
+static void call_results(gen_t *g, const fi_t *x) {
+    emit_ctx_t *e = &g->e;
+    uint32_t L = x->live_out;
+    if (L & BIT(2)) { int h = dst(g, 2, T0); emit_lsr_x64_imm(e, h, 0, 32); fin(g, 2, h); }
+    if (L & BIT(1)) { int h = dst(g, 1, T0); emit_mov_w32_w32(e, h, 0); fin(g, 1, h); }
+    for (int r = 3; r <= 10; r++)
+        if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
+    if (x->exact)                                    // what the callee left, callee-saved or not
+        for (int r = 11; r <= 30; r++)
+            if (r != 29 && (L & BIT(r))) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
+    if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
+}
+
+// A call out through the DBT, its target in w0 and what it reads in cr
+// already
+static void call_out(gen_t *g, const fi_t *x) {
+    call_host(g, (void *)ft_callout);
+    call_results(g, x);
+}
+
+// a 64-bit guest value, lo:hi, into host register d (T0 or T1)
+static void pair64(gen_t *g, int d, int lo, int hi, int t) {
+    emit_ctx_t *e = &g->e;
+    emit_mov_w32_w32(e, d, src(g, lo, d));
+    int h = src(g, hi, t);
+    emit_inst(e, 0xAA008000u | ((uint32_t)h << 16) | ((uint32_t)d << 5) | (uint32_t)d);   // orr xd, xd, xh, lsl #32
+}
+
+// A direct call to a routine the DBT does itself, as the call out would
+// do it, without going out: the 64-bit divisions (their hooks) in line,
+// out only for a zero divisor, whose answer is the guest's own; memcpy,
+// memmove, memset and memcmp in one host call with the arguments in
+// registers (ft_native), which goes out itself when the range would
+// fault.  cr is left as the call out leaves it: the arguments and sp
+// stored, a linker stub's register set as the stub sets it, the results
+// in it (what follows reads the registers a call makes clean from cr).
+static bool tier_known_call(gen_t *g, const fi_t *x) {
+    fn_t *fn = g->fn;
+    emit_ctx_t *e = &g->e;
+    dbt_cpu_state_t *cpu = fn->cpu;
+    uint32_t t = x->pc + x->in.imm, stub_rd[4], stub_v[4];
+    int nstub = 0;
+    for (int k = 0; k < 4; k++) {
+        if ((t & 3) || t > cpu->code_limit || cpu->code_limit - t < 12) break;
+        const uint32_t *w = (const uint32_t *)(cpu->mem_base + t);
+        decoded_inst_t a = decode_instruction(w[0]), b = decode_instruction(w[1]), c = decode_instruction(w[2]);
+        if (a.opcode != OP_LUI || b.opcode != OP_ADDI || c.opcode != OP_JALR) break;
+        if (a.rd == 0 || b.rd != a.rd || b.rs1 != a.rd || c.rd != 0 || c.rs1 != a.rd) break;
+        stub_rd[nstub] = a.rd;
+        stub_v[nstub++] = (uint32_t)a.imm + (uint32_t)b.imm;
+        t = (uint32_t)a.imm + (uint32_t)b.imm + (uint32_t)c.imm;
+    }
+    int hk = dbt_hook_at(cpu, t);
+    const char *name = hk >= 0 ? dbt_hook_name(cpu, hk) : NULL;
+    int div = !name ? 0 : !strcmp(name, "__udivdi3") ? 1 : !strcmp(name, "__umoddi3") ? 2 :
+              !strcmp(name, "__divdi3") ? 3 : !strcmp(name, "__moddi3") ? 4 : 0;
+    bool mem = ft_native && cpu->intrinsics_enabled &&
+               (t == cpu->intrinsic_memcpy || t == cpu->intrinsic_memmove || t == cpu->intrinsic_memset ||
+                t == cpu->intrinsic_memcmp);
+    if (!div && !mem) return false;
+    store_cr(g, x->use);
+    for (int k = 0; k < nstub; k++) {
+        emit_mov_w32_imm32(e, T0, stub_v[k]);
+        emit_str_w32_imm(e, T0, 20, CR(stub_rd[k]));
+    }
+    if (div) {
+        pair64(g, T0, 3, 4, T1);                    // n in x16
+        pair64(g, T1, 5, 6, T2);                    // d in x17
+        size_t z = emit_offset(e);
+        emit_inst(e, 0xB4000000u | T1);             // cbz x17: the guest's answer
+        bool sign = div >= 3, mod = div == 2 || div == 4;
+        emit_inst(e, (sign ? 0x9AC00C00u : 0x9AC00800u) | (T1 << 16) | (T0 << 5) | T2);   // [us]div x8, x16, x17
+        if (mod) emit_inst(e, 0x9B008000u | (T1 << 16) | (T0 << 10) | (T2 << 5) | T2);   // msub x8, x8, x17, x16
+        emit_str_w32_imm(e, T2, 20, CR(1));
+        emit_lsr_x64_imm(e, T0, T2, 32);
+        emit_str_w32_imm(e, T0, 20, CR(2));
+        emit_mov_x64_x64(e, 0, T2);
+        call_results(g, x);
+        size_t j = emit_offset(e);
+        emit_b(e, 0);
+        patch(g, z, emit_offset(e), 1);
+        emit_mov_w32_imm32(e, 0, t);
+        call_out(g, x);
+        patch(g, j, emit_offset(e), 0);
+        return true;
+    }
+    mv_t m[4] = { val(g, x, 3, 1), val(g, x, 4, 2), val(g, x, 5, 3), val(g, x, 29, 4) };
+    pmove(g, m, 4);
+    emit_mov_w32_imm32(e, 0, t);
+    call_host(g, (void *)ft_native);
+    call_results(g, x);
+    return true;
+}
+
 // A call: the registers in caller-saved host registers that live across
 // it are kept in the frame around it
 static bool emit_inst_at(gen_t *g, int i) {
@@ -1380,6 +1477,8 @@ static bool emit_inst_body(gen_t *g, int i) {
         if (x->drop) return true;
         break;
     case K_CALL: case K_TAIL: {
+        if (x->kind == K_CALL && op == OP_JAL && x->callee < 0 && !x->dual && !x->exact && tier_known_call(g, x))
+            return true;
         if (x->dual && x->in.opcode == OP_JAL) { tier_later_call(g, x); return true; }
         if (x->dual) { tier_pointer_call(g, x); return true; }
         uint32_t passed = x->callee >= 0 ? ld.args[x->callee] | BIT(29) : 0;   // in host registers
@@ -1430,16 +1529,7 @@ static bool emit_inst_body(gen_t *g, int i) {
             return true;
         }
         // out through the DBT: a call through a pointer is tier_pointer_call
-        call_host(g, (void *)ft_callout);
-        uint32_t L = x->live_out;
-        if (L & BIT(2)) { int h = dst(g, 2, T0); emit_lsr_x64_imm(e, h, 0, 32); fin(g, 2, h); }
-        if (L & BIT(1)) { int h = dst(g, 1, T0); emit_mov_w32_w32(e, h, 0); fin(g, 1, h); }
-        for (int r = 3; r <= 10; r++)
-            if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
-        if (x->exact)                                // what the callee left, callee-saved or not
-            for (int r = 11; r <= 30; r++)
-                if (r != 29 && (L & BIT(r))) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
-        if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
+        call_out(g, x);
         return true;
     }
     case K_RET: {
@@ -2181,8 +2271,11 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
                    uint32_t nsyms, const char *spec,
                    uint64_t (*callout)(uint32_t), void (*fault)(uint32_t, uint32_t),
                    uint32_t guard_lo, uint32_t guard_hi, uint32_t *deopts,
-                   uint64_t (*finish)(uint32_t, uint32_t), bool guarded, bool verbose)
+                   uint64_t (*finish)(uint32_t, uint32_t),
+                   uint64_t (*native)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
+                   bool guarded, bool verbose)
 {
+    ft_native = native;
     ft_guarded = guarded;
     ft_guard_lo = guard_lo; ft_guard_hi = guard_hi;
     ft_callout = callout;

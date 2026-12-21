@@ -60,7 +60,9 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
                    uint32_t nsyms, const char *spec,
                    uint64_t (*callout)(uint32_t), void (*fault)(uint32_t pc, uint32_t addr),
                    uint32_t guard_lo, uint32_t guard_hi, uint32_t *deopts,
-                   uint64_t (*finish)(uint32_t pc, uint32_t sp), bool guarded, bool verbose);
+                   uint64_t (*finish)(uint32_t pc, uint32_t sp),
+                   uint64_t (*native)(uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t sp),
+                   bool guarded, bool verbose);
 // S32_FTIER=jit[:N]: dbt_ftier_load sets the counters up and returns 1;
 // when one runs out (dbt_ftier_wanted) the dispatcher calls this, which
 // translates the functions that have become warm and returns their

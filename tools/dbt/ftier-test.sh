@@ -15,7 +15,9 @@
 # registers from the register file).  With a clang for SLOW-32 (CLANG,
 # or ~/llvm-project/build/bin/clang), tests/ftier-fault.c: loads past
 # memory, one straddling its top, and stores below the W^X limit, from
-# functions of the tier, must report the fault the DBT does without it.
+# functions of the tier, must report the fault the DBT does without it;
+# and tests/ftier-known.c, the 64-bit divisions and memory routines the
+# tier does itself, must print what the DBT prints without it.
 # Every run has a time limit: a hang is a failure.
 #
 # After a change to ftier_a64.c or the DBT's tier, hook stubs or dispatch.
@@ -106,8 +108,23 @@ if [ -x "$CLANG" ]; then
             echo "FAIL ftier-fault $c"; echo "  without: $a"; echo "  with:    $b"; fail=$((fail+1))
         fi
     done
+    # the routines the tier does itself: the 64-bit divisions, the memory routines
+    if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$HERE/tests/ftier-known.c" \
+            -o "$W/k.s32x" > "$W/cc.log" 2>&1; then
+        a=$(lim 60 "$DBT" "$W/k.s32x" 2>&1)
+        for m in all jit:1; do
+            b=$(lim 60 env S32_FTIER=$m "$DBT" "$W/k.s32x" 2>&1)
+            if [ "$a" = "$b" ]; then
+                echo "ok   ftier-known, $m"; pass=$((pass+1))
+            else
+                echo "FAIL ftier-known, $m"; diff <(echo "$a") <(echo "$b") | head -6; fail=$((fail+1))
+            fi
+        done
+    else
+        echo "FAIL ftier-known: did not build"; fail=$((fail+1))
+    fi
 else
-    echo "skip ftier-fault (no clang for SLOW-32; set CLANG)"
+    echo "skip ftier-fault, ftier-known (no clang for SLOW-32; set CLANG)"
 fi
 
 if [ -z "${FAST:-}" ]; then

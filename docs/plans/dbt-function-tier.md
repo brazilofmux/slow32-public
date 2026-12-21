@@ -855,6 +855,51 @@ value that a restore reads from cr:
 SQLite under the JIT: 0.694 s to 0.662 s (LLVM tier 0.622 s).  Lua:
 0.526 s to 0.521 s.
 
+### Round 10 of step 2: the routines the DBT does itself, without going out
+
+Pooled over eight runs against the LLVM tier, what was left lay mostly in
+calls out.  SQLite makes 23 million calls out:
+- 8.1 million to memcpy and 7.6 million to memcmp, many through linker
+  stubs;
+- 2.7 million to `__udivdi3` and 2.5 million to `__moddi3`;
+- the rest to memmove, memset and strchr.
+
+Each call out followed the stubs, looked for a native routine, then
+looked up the hook table, all from C.  A direct call can resolve all of
+that when it is translated (`tier_known_call`), following the stubs:
+- **The 64-bit divisions**, whose hooks stand for them, are done in
+  line: `udiv` or `sdiv`, and `msub` for a remainder.  Truncation and
+  wrap-around are what the hooks compute, `INT64_MIN / -1` included.
+  Only a zero divisor goes out, so that the guest routine's own answer
+  stands.
+- **memcpy, memmove, memset and memcmp** become one host call with the
+  arguments in registers.  When the range would fault, it makes the
+  call out itself, so the guest routine faults where it would.
+
+cr is left as the call out leaves it: the arguments and sp stored, a
+stub's register set as the stub sets it, the results in r1 and r2.  The
+tier's analysis treats the registers a call writes as clean afterwards,
+and what follows reads them from cr.
+
+Calls out under the JIT fell from 23.2 million to 1.7 million (0.4
+million with everything translated at load).
+`tools/dbt/tests/ftier-known.c` covers:
+- divisions of every sign and edge;
+- a zero divisor, called directly;
+- the memory routines over sizes and overlaps;
+- a memcpy into code that must fault.
+
+`ftier-test.sh` runs it at load and under `jit:1`.  It fails with signed
+division made unsigned, or with r2 left out of cr.
+
+| | jit before | jit now | translate all first | LLVM tier |
+|---|---|---|---|---|
+| SQLite | 0.680 s | 0.615 s | 0.659 s | 0.651 s |
+| Lua | 0.535 s | 0.529 s | | 0.595 s |
+
+The in-house tier under the JIT is now ahead of the LLVM tier on both
+benchmarks.
+
 ### The environment variables, for trimming later
 
 The tier is still an experiment, so it is steered by environment
