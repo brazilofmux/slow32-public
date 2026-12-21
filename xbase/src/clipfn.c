@@ -1071,7 +1071,7 @@ static int fn_memoread(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resul
     char *buf;
     (void)ctx;
     if (nargs < 1 || args[0].type != VAL_CHAR) { *result = val_str(""); return 0; }
-    f = fopen(val_text(&args[0]), "rb");
+    f = xb_fopen(val_text(&args[0]), "rb");
     if (!f) { *result = val_str(""); return 0; }
     fseek(f, 0, SEEK_END);
     size = ftell(f);
@@ -1092,7 +1092,7 @@ static int fn_memowrit(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resul
     int ok = 0;
     (void)ctx;
     if (nargs < 2 || args[0].type != VAL_CHAR || args[1].type != VAL_CHAR) { *result = val_logic(0); return 0; }
-    f = fopen(val_text(&args[0]), "wb");
+    f = xb_fopen(val_text(&args[0]), "wb");
     if (f) {
         ok = fwrite(val_text(&args[1]), 1, (size_t)val_len(&args[1]), f) == (size_t)val_len(&args[1]);
         fclose(f);
@@ -1106,7 +1106,7 @@ static int fn_memowrit(expr_ctx_t *ctx, value_t *args, int nargs, value_t *resul
 
 static int fn_ferase(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
     if (nargs < 1 || args[0].type != VAL_CHAR) { ctx->error = "FERASE requires a file name"; return -1; }
-    *result = vnum(ll_set_error(unlink(val_text(&args[0])) == 0 ? 0 : ll_dos_error(errno)));
+    *result = vnum(ll_set_error(xb_remove(val_text(&args[0])) == 0 ? 0 : ll_dos_error(errno)));
     return 0;
 }
 
@@ -1117,8 +1117,8 @@ static int fn_frename(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result
     }
     {   /* a name taken is DOS's access denied: it was renamed over */
         struct stat st;
-        *result = vnum(ll_set_error(stat(val_text(&args[1]), &st) == 0 ? 5
-                                    : rename(val_text(&args[0]), val_text(&args[1])) == 0 ? 0 : ll_dos_error(errno)));
+        *result = vnum(ll_set_error(xb_stat(val_text(&args[1]), &st) == 0 ? 5
+                                    : xb_rename(val_text(&args[0]), val_text(&args[1])) == 0 ? 0 : ll_dos_error(errno)));
     }
     return 0;
 }

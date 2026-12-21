@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "csv_import.h"
+#include "util.h"
 
 static void add_char(csv_parser_t *ps, unsigned char ch) {
     if (ps->field_len < CSV_MAX_FIELD_LEN - 1)
@@ -303,7 +304,7 @@ int csv_import_blank(const char *filename, csv_row_cb cb, void *ud) {
     int zend;
     static csv_row_t row;
 
-    fp = fopen(filename, "rb");
+    fp = xb_fopen(filename, "rb");
     if (!fp) return -1;
 
     while (fgets(line, sizeof(line), fp)) {
@@ -357,7 +358,7 @@ int csv_import_dbase(const char *filename, char quote_char, csv_row_cb cb, void 
     int line_number = 0;
     static csv_row_t row;
 
-    fp = fopen(filename, "rb");
+    fp = xb_fopen(filename, "rb");
     if (!fp) return -1;
     while (fgets(line, sizeof(line), fp)) {
         int len = (int)strlen(line);

@@ -161,7 +161,7 @@ int dbf_create(const char *filename, const dbf_field_t *fields, int nfields) {
         rec_size = (uint16_t)total;
     }
 
-    fp = fopen(norm_path, "w+b");
+    fp = xb_fopen(norm_path, "w+b");
     if (!fp) return -1;
 
 
@@ -214,7 +214,7 @@ int dbf_open(dbf_t *db, const char *filename) {
     if (db->fp) dbf_close(db);
     area_sync_file(norm_path);
 
-    db->fp = fopen(norm_path, "r+b");
+    db->fp = xb_fopen(norm_path, "r+b");
     if (!db->fp) return -1;
 
     str_copy(db->filename, norm_path, sizeof(db->filename));
@@ -689,7 +689,7 @@ int dbf_memo_create(const char *dbf_filename) {
 
     derive_dbt_name(dbf_filename, dbt_name, sizeof(dbt_name));
 
-    fp = fopen(dbt_name, "w+b");
+    fp = xb_fopen(dbt_name, "w+b");
     if (!fp) return -1;
 
     memset(header, 0, MEMO_BLOCK_SIZE);
@@ -706,7 +706,7 @@ int dbf_memo_open(dbf_t *db) {
 
     derive_dbt_name(db->filename, dbt_name, sizeof(dbt_name));
 
-    db->memo_fp = fopen(dbt_name, "r+b");
+    db->memo_fp = xb_fopen(dbt_name, "r+b");
     if (!db->memo_fp) {
         printf("Warning: memo file %s not found. Memo fields will be empty.\n", dbt_name);
         return -1;

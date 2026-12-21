@@ -708,11 +708,11 @@ static void upper_basename(char *path) {
  * default one hid this). */
 static void existing_case(char *path) {
     char up[260];
-    FILE *fp = fopen(path, "rb");
+    FILE *fp = xb_fopen(path, "rb");
     if (fp) { fclose(fp); return; }
     str_copy(up, path, sizeof(up));
     upper_basename(up);
-    fp = fopen(up, "rb");
+    fp = xb_fopen(up, "rb");
     if (fp) { fclose(fp); str_copy(path, up, (int)strlen(path) + 1); }
 }
 
@@ -1032,7 +1032,7 @@ static int safety_ok_as(const char *filename, int as_typed) {
     size_t n;
     FILE *fp;
     if (!set_opts.safety || !val_dbase_widths()) return 1;
-    if (!(fp = fopen(filename, "rb"))) return 1;
+    if (!(fp = xb_fopen(filename, "rb"))) return 1;
     fclose(fp);
     str_copy(shown, filename, sizeof shown);
     n = strlen(shown);
@@ -1260,7 +1260,7 @@ static void cmd_use(dbf_t *db, const char *arg) {
 
         while (dbf_open(db, filename) < 0) {
             int dos = ll_dos_error(errno);   /* 4 when every file is open, not 2 */
-            FILE *t = fopen(filename, "rb");
+            FILE *t = xb_fopen(filename, "rb");
             if (t) {   /* there, but no table: dBASE III's error 15, Clipper's DBFNTX/1012 */
                 fclose(t);
                 if (!val_dbase_widths())
@@ -3398,7 +3398,7 @@ static void common_list_display(dbf_t *db, lexer_t *l, int is_display) {
 
     if (c.to_file[0]) {   /* .txt when the name has no extension */
         if (!strchr(c.to_file, '.')) strncat(c.to_file, ".txt", sizeof(c.to_file) - strlen(c.to_file) - 1);
-        to_file = fopen(c.to_file, "w");
+        to_file = xb_fopen(c.to_file, "w");
     }
 
     use_all_fields = (nfields == 0);
@@ -4769,7 +4769,7 @@ static void cmd_copy_to(dbf_t *db, const char *arg) {
         if (!has_extension(filename))
             strcat(filename, ".TXT");
         if (!safety_ok(filename)) return;
-        k.fp = fopen(filename, "wb");
+        k.fp = xb_fopen(filename, "wb");
         if (!k.fp) {
             prog_error_fmt(ERR_CANNOT_CREATE, "Error creating %s", filename);
             return;
@@ -5114,7 +5114,7 @@ static void append_from_delimited(dbf_t *db, const char *filename, append_text_t
     else if (!report_clipper_layout())   /* the interpreter reads it as dBASE III does */
         rc = csv_import_dbase(filename, o->quote_char, append_row_cb, t);
     else {
-        fp = fopen(filename, "rb");
+        fp = xb_fopen(filename, "rb");
         rc = fp ? 0 : -1;
         if (fp) {
             csv_parser_init(&parser, o->quote_char, append_row_cb, t);
@@ -5132,7 +5132,7 @@ static void append_from_delimited(dbf_t *db, const char *filename, append_text_t
 
 /* SDF: each line the fields at their widths, one after another */
 static void append_from_sdf(dbf_t *db, const char *filename, append_text_t *t) {
-    FILE *fp = fopen(filename, "rb");
+    FILE *fp = xb_fopen(filename, "rb");
     char line[4096];
     if (!fp) { file_not_found(filename); return; }
     while (fgets(line, sizeof(line), fp)) {
@@ -5482,7 +5482,7 @@ static int make_sort_chunk_name(char *out, size_t out_size) {
     while (attempt < 1000) {
         unsigned id = seed + counter++;
         snprintf(out, out_size, "sort_%08x.tmp", id);
-        FILE *tf = fopen(out, "rb");
+        FILE *tf = xb_fopen(out, "rb");
         if (!tf) return 1;
         fclose(tf);
         attempt++;
@@ -5498,7 +5498,7 @@ typedef struct {
 
 static void sort_runs_free(sort_runs_t *r) {
     int j;
-    for (j = 0; j < r->n; j++) remove(r->names[j]);
+    for (j = 0; j < r->n; j++) xb_remove(r->names[j]);
     free(r->names);
     r->names = NULL;
     r->n = r->cap = 0;
@@ -5534,7 +5534,7 @@ static int sort_merge(sort_runs_t *r, int first, int n, sort_ctx_t *ctx,
         return -1;
     }
     for (j = 0; j < n; j++) {
-        tfs[j] = fopen(r->names[first + j], "rb");
+        tfs[j] = xb_fopen(r->names[first + j], "rb");
         if (!tfs[j]) { rc = -1; prog_error(ERR_FILE_IO, "Error reading sort chunk"); break; }
         if (fread(cur + (size_t)j * ctx->esz, (size_t)ctx->esz, 1, tfs[j]) == 1) { active[j] = 1; left++; }
     }
@@ -5552,7 +5552,7 @@ static int sort_merge(sort_runs_t *r, int first, int n, sort_ctx_t *ctx,
     }
     for (j = 0; j < n; j++) {
         if (tfs[j]) fclose(tfs[j]);
-        remove(r->names[first + j]);
+        xb_remove(r->names[first + j]);
     }
     free(tfs); free(cur); free(active);
     return rc;
@@ -5572,7 +5572,7 @@ static int sort_runs_fold(sort_runs_t *r, sort_ctx_t *ctx) {
         FILE *f;
         void *arg[2];
         int rc;
-        if (!name || !(f = fopen(name, "wb"))) {
+        if (!name || !(f = xb_fopen(name, "wb"))) {
             if (name) prog_error(ERR_FILE_IO, "Error creating sort chunk");
             return -1;
         }
@@ -5603,7 +5603,7 @@ static int sort_spill(sort_walk_t *w, int to_disk) {
     qsort_r(w->entries, (size_t)w->nentries, (size_t)w->ctx->esz, sort_compare_r, w->ctx);
     if (!to_disk) return 0;
     if (!(name = sort_run_add(&w->runs))) return -1;
-    if (!(tf = fopen(name, "wb"))) {
+    if (!(tf = xb_fopen(name, "wb"))) {
         prog_error(ERR_FILE_IO, "Error creating sort chunk");
         return -1;
     }
@@ -5846,7 +5846,7 @@ static void cmd_erase(const char *arg) {
     }
     path_normalize(filename);
     existing_case(filename);
-    if (remove(filename) == 0 && talk_dbase())   /* a file not there: nothing, in both */
+    if (xb_remove(filename) == 0 && talk_dbase())   /* a file not there: nothing, in both */
         talk_line("File has been deleted.");
 }
 
@@ -5881,21 +5881,21 @@ static void cmd_rename(const char *arg) {
         FILE *t;
         str_copy(taken, newname, sizeof taken);
         existing_case(taken);
-        if ((t = fopen(taken, "rb")) != NULL) {
+        if ((t = xb_fopen(taken, "rb")) != NULL) {
             fclose(t);
             if (val_dbase_widths()) prog_error(ERR_FILE_EXISTS, "File already exists");
             return;
         }
     }
     /* Try native rename first, fall back to copy+delete */
-    if (rename(oldname, newname) != 0) {
-        FILE *fin = fopen(oldname, "rb");
+    if (xb_rename(oldname, newname) != 0) {
+        FILE *fin = xb_fopen(oldname, "rb");
         if (!fin) {
             file_not_found(oldname);
             return;
         }
         {
-            FILE *fout = fopen(newname, "wb");
+            FILE *fout = xb_fopen(newname, "wb");
             char buf[512];
             int n;
             if (!fout) {
@@ -5907,7 +5907,7 @@ static void cmd_rename(const char *arg) {
                 fwrite(buf, 1, n, fout);
             fclose(fin);
             fclose(fout);
-            remove(oldname);
+            xb_remove(oldname);
         }
     }
 }
@@ -5940,13 +5940,13 @@ static void cmd_copy_file(const char *arg) {
         cmd_syntax("COPY FILE <source> TO <destination>");
         return;
     }
-    fin = fopen(src, "rb");
+    fin = xb_fopen(src, "rb");
     if (!fin) {
         file_not_found(src);
         return;
     }
     if (!safety_ok_as(dst, 1)) { fclose(fin); return; }   /* COPY FILE names it as typed */
-    fout = fopen(dst, "wb");
+    fout = xb_fopen(dst, "wb");
     if (!fout) {
         fclose(fin);
         prog_error_fmt(ERR_CANNOT_CREATE, "Cannot create: %s", dst);
@@ -6066,7 +6066,7 @@ static void cmd_index_on(dbf_t *db, lexer_t *l) {
     if (!safety_ok(filename)) return;
     {   /* the file first, as Clipper makes it: a create error before the build */
         FILE *fp;
-        while (!(fp = fopen(filename, "wb")))
+        while (!(fp = xb_fopen(filename, "wb")))
             if (!create_error("DBFNTX", 1006, filename)) return;
         fclose(fp);
     }
@@ -6078,7 +6078,7 @@ static void cmd_index_on(dbf_t *db, lexer_t *l) {
     cur_wa()->indexes[0].unique = is_unique;
     {
         int rc = index_build(&cur_wa()->indexes[0], db, &expr_ctx, key_expr, filename, for_cond, is_descending);
-        if (rc < 0) remove(filename);   /* no file left behind, as dBASE III leaves none */
+        if (rc < 0) xb_remove(filename);   /* no file left behind, as dBASE III leaves none */
         if (rc == -2 && expr_ctx.error) {   /* the key or FOR failed on a record */
             prog_error(expr_error_code(expr_ctx.error), expr_ctx.error);
             return;
@@ -6638,7 +6638,7 @@ static void cmd_report_form(dbf_t *db, lexer_t *l) {
     if (c.to_file[0]) {   /* .txt when the name has no extension */
         if (!has_extension(c.to_file)) strncat(c.to_file, ".txt", sizeof(c.to_file) - strlen(c.to_file) - 1);
         if (!safety_ok(c.to_file)) return;   /* SET SAFETY's question, as dBASE III asks it */
-        outfile = fopen(c.to_file, "w");
+        outfile = xb_fopen(c.to_file, "w");
         if (!outfile) {
             prog_error_fmt(ERR_CANNOT_CREATE, "Cannot create %s", c.to_file);
             return;
@@ -6846,7 +6846,7 @@ static void cmd_label_form(dbf_t *db, lexer_t *l) {
     if (c.to_file[0]) {   /* .txt when the name has no extension */
         if (!has_extension(c.to_file)) strncat(c.to_file, ".txt", sizeof(c.to_file) - strlen(c.to_file) - 1);
         if (!safety_ok(c.to_file)) return;   /* SET SAFETY's question, as dBASE III asks it */
-        outfile = fopen(c.to_file, "w");
+        outfile = xb_fopen(c.to_file, "w");
         if (!outfile) {
             prog_error_fmt(ERR_CANNOT_CREATE, "Cannot create %s", c.to_file);
             return;
@@ -6984,7 +6984,7 @@ FILE *cmd_get_printer_fp(void) {
     if (set_opts.printer_fp) return set_opts.printer_fp;
     if (!prn_file) {
         name = getenv("XBASE_PRN");
-        prn_file = fopen(name && *name ? name : "PRN.TXT", "wb");
+        prn_file = xb_fopen(name && *name ? name : "PRN.TXT", "wb");
     }
     return prn_file;
 }
@@ -7077,7 +7077,7 @@ int cmd_resolve_file(const char *name, char *resolved, int size) {
     FILE *fp;
 
     /* Try name as-is */
-    fp = fopen(name, "rb");
+    fp = xb_fopen(name, "rb");
     if (fp) { fclose(fp); str_copy(resolved, name, size); return 0; }
 
     /* Try each directory in SET PATH */
@@ -7092,7 +7092,7 @@ int cmd_resolve_file(const char *name, char *resolved, int size) {
             trim_right(dir);
             if (dir[0]) {
                 snprintf(trial, sizeof(trial), "%s/%s", dir, name);
-                fp = fopen(trial, "rb");
+                fp = xb_fopen(trial, "rb");
                 if (fp) { fclose(fp); str_copy(resolved, trial, size); return 0; }
             }
             dir = strtok_r(NULL, ";,", &save);
@@ -7418,10 +7418,10 @@ static void h_dir(dbf_t *db, lexer_t *l) {
         char path[600];
         struct stat st;
         snprintf(path, sizeof(path), "%s/%s", dir, name);
-        if (stat(path, &st) != 0 || S_ISDIR(st.st_mode)) continue;
+        if (xb_stat(path, &st) != 0 || S_ISDIR(st.st_mode)) continue;
         if (tables) {
             unsigned char h[8] = { 0 };
-            FILE *f = fopen(path, "rb");
+            FILE *f = xb_fopen(path, "rb");
             if (f) { (void)fread(h, 1, sizeof(h), f); fclose(f); }
             printf("%-18s%9lu    %02d/%02d/%02d%12ld\n", name,
                    (unsigned long)h[4] | (unsigned long)h[5] << 8 | (unsigned long)h[6] << 16 | (unsigned long)h[7] << 24,
@@ -7470,7 +7470,7 @@ void cmd_set_format(const char *arg) {
         char *q;
         if (k == 1) for (q = path; *q; q++) *q = (char)toupper((unsigned char)*q);
         if (k == 2) for (q = path; *q; q++) *q = (char)tolower((unsigned char)*q);
-        fp = fopen(path, "rb");
+        fp = xb_fopen(path, "rb");
     }
     if (!fp) { file_not_found(path); return; }
     fseek(fp, 0, SEEK_END);
@@ -7917,7 +7917,7 @@ static void set_file_to(lexer_t *l, FILE **fp, const char *ext, int subcode) {
     trim_right(fname);
     if (!fname[0]) return;
     if (!strchr(fname, '.')) strncat(fname, ext, sizeof(fname) - strlen(fname) - 1);
-    while (!(*fp = fopen(fname, additive ? "a" : "w")))
+    while (!(*fp = xb_fopen(fname, additive ? "a" : "w")))
         if (!create_error("TERM", subcode, fname)) break;
 }
 
@@ -8206,7 +8206,7 @@ static void h_save(dbf_t *db, lexer_t *l) {
     if (!fname[0]) { prog_error(ERR_SYNTAX, "SAVE: TO <file> expected"); return; }
     mem_file_name(fname, sizeof(fname), fname);
     if (!safety_ok(fname)) return;
-    fp = fopen(fname, "wb");
+    fp = xb_fopen(fname, "wb");
     if (!fp) { prog_error_fmt(ERR_CANNOT_CREATE, "Cannot create %s", fname); return; }
     for (j = 0; j < MEMVAR_SLOTS; j++) {
         const memvar_t *mv = &memvar_store.vars[j];
@@ -8292,7 +8292,7 @@ static void h_restore(dbf_t *db, lexer_t *l) {
         if (str_imatch(p, "ADDITIVE")) additive = 1;
     }
     mem_file_name(fname, sizeof(fname), fname);
-    fp = fopen(fname, "rb");
+    fp = xb_fopen(fname, "rb");
     if (!fp) { file_not_found(fname); return; }
     if (!additive) memvar_clear(&memvar_store);
     for (;;) {
@@ -8375,14 +8375,14 @@ static void cmd_type(const char *arg) {
     }
     path_normalize(filename);
     existing_case(filename);
-    if (!(f = fopen(filename, "rb"))) {
+    if (!(f = xb_fopen(filename, "rb"))) {
         file_not_found(filename);
         return;
     }
     if (outname[0]) {
         if (!has_extension(outname)) strncat(outname, ".txt", sizeof(outname) - strlen(outname) - 1);
         path_normalize(outname);
-        out = fopen(outname, "wb");
+        out = xb_fopen(outname, "wb");
     }
     stream_to_printer = to_print;
     cmd_output("\n");

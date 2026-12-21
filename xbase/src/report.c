@@ -60,7 +60,7 @@ int frm_read(const char *filename, frm_def_t *def) {
     FILE *fp;
     int i;
 
-    fp = fopen(filename, "rb");
+    fp = xb_fopen(filename, "rb");
     if (!fp) return -1;
 
     memset(buf, 0, sizeof(buf));
@@ -194,7 +194,7 @@ int frm_write(const char *filename, const frm_def_t *def) {
     /* End marker */
     write_le16(buf + 1988, 0x0002);
 
-    fp = fopen(filename, "wb");
+    fp = xb_fopen(filename, "wb");
     if (!fp) return -1;
     fwrite(buf, 1, FRM_FILE_SIZE, fp);
     fclose(fp);

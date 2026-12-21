@@ -3,6 +3,8 @@
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdlib.h>
+#include <sys/stat.h>
+#include <dirent.h>
 #define UTIL_NO_PRINTF_WRAP
 #include "util.h"
 #include "codepage.h"
@@ -25,6 +27,85 @@ int str_icmp(const char *a, const char *b) {
         b++;
     }
     return (unsigned char)*a - (unsigned char)*b;
+}
+
+/* ---- Files, their names' cases alike ----
+ *
+ * DOS never told a name's cases apart: a program that makes d1.dat and
+ * reads D1.DAT reads the same file, and dBASE and Clipper programs are
+ * written that way, and so is this interpreter, which writes a table's
+ * base name upper-cased and a report's file as typed.  The Mac's usual
+ * file system does not tell them apart either, and hid it; Linux's does.
+ * So every file xbase opens, removes, renames or looks at is named here
+ * first: as typed when that file is there, else as the file in its
+ * directory whose name differs only in case (ASCII letters, as DOS
+ * folded them), else as typed -- a new file is made as it is named. */
+int xb_name_case(char *path, size_t size) {
+    struct stat st;
+    char dir[1024];
+    const char *base;
+    const char *slash;
+    DIR *d;
+    struct dirent *ent;
+    int found = 0;
+    if (!path[0] || stat(path, &st) == 0) return path[0] != 0;
+    slash = strrchr(path, '/');
+    base = slash ? slash + 1 : path;
+    if (!*base) return 0;
+    if (slash) {
+        size_t n = (size_t)(slash - path);
+        if (n >= sizeof dir) return 0;
+        memcpy(dir, path, n);
+        dir[n] = 0;
+        if (n == 0) { dir[0] = '/'; dir[1] = 0; }
+    } else {
+        dir[0] = '.'; dir[1] = 0;
+    }
+    d = opendir(dir);
+    if (!d) return 0;
+    while (!found && (ent = readdir(d)) != NULL) {
+        size_t at = (size_t)(base - path);
+        if (str_icmp(ent->d_name, base) != 0) continue;
+        if (at + strlen(ent->d_name) + 1 > size) break;
+        strcpy(path + at, ent->d_name);
+        found = 1;
+    }
+    closedir(d);
+    return found;
+}
+
+static void xb_named(const char *name, char *out, size_t size) {
+    if (strlen(name) + 1 > size) {   /* too long to look for: as typed */
+        out[0] = 0;
+        return;
+    }
+    strcpy(out, name);
+    xb_name_case(out, size);
+}
+
+FILE *xb_fopen(const char *path, const char *mode) {
+    char p[1024];
+    xb_named(path, p, sizeof p);
+    return fopen(p[0] ? p : path, mode);
+}
+
+int xb_remove(const char *path) {
+    char p[1024];
+    xb_named(path, p, sizeof p);
+    return remove(p[0] ? p : path);
+}
+
+int xb_rename(const char *from, const char *to) {
+    char f[1024], t[1024];
+    xb_named(from, f, sizeof f);
+    xb_named(to, t, sizeof t);
+    return rename(f[0] ? f : from, t[0] ? t : to);
+}
+
+int xb_stat(const char *path, struct stat *st) {
+    char p[1024];
+    xb_named(path, p, sizeof p);
+    return stat(p[0] ? p : path, st);
 }
 
 int str_imatch(const char *input, const char *prefix) {

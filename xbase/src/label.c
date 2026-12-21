@@ -33,7 +33,7 @@ int lbl_read(const char *filename, lbl_def_t *def) {
     FILE *fp;
     int i;
 
-    fp = fopen(filename, "rb");
+    fp = xb_fopen(filename, "rb");
     if (!fp) return -1;
 
     memset(buf, 0, sizeof(buf));
@@ -113,7 +113,7 @@ int lbl_write(const char *filename, const lbl_def_t *def) {
     /* End marker */
     buf[1033] = 0x02;
 
-    fp = fopen(filename, "wb");
+    fp = xb_fopen(filename, "wb");
     if (!fp) return -1;
     fwrite(buf, 1, LBL_FILE_SIZE, fp);
     fclose(fp);

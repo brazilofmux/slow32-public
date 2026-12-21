@@ -1739,7 +1739,7 @@ static int index_build_all(index_t *idx, dbf_t *db, expr_ctx_t *ctx, const char 
         }
 
         /* Open file before inserts so cache_evict can flush dirty pages */
-        idx->fp = fopen(norm_path, "w+b");
+        idx->fp = xb_fopen(norm_path, "w+b");
         if (!idx->fp) {
             free_all_pages(idx);
             ctx->db = saved_db;
@@ -1870,7 +1870,7 @@ int index_write(index_t *idx) {
         idx->fp = NULL;
     }
 
-    idx->fp = fopen(idx->filename, "wb");
+    idx->fp = xb_fopen(idx->filename, "wb");
     if (!idx->fp) return -1;
 
     /* Write all pages */
@@ -1890,7 +1890,7 @@ int index_write(index_t *idx) {
 void index_flush(index_t *idx) {
     ndx_page_t *p;
     if (!idx->fp) {
-        idx->fp = fopen(idx->filename, "r+b");
+        idx->fp = xb_fopen(idx->filename, "r+b");
         if (!idx->fp) return;
     }
     /* Always write header */
@@ -2103,8 +2103,8 @@ int index_read(index_t *idx, const char *filename) {
     str_copy(norm_path, filename, sizeof(norm_path));
     path_normalize(norm_path);
 
-    fp = fopen(norm_path, "r+b");
-    if (!fp) fp = fopen(norm_path, "rb");   /* read-only media: opened, not kept up */
+    fp = xb_fopen(norm_path, "r+b");
+    if (!fp) fp = xb_fopen(norm_path, "rb");   /* read-only media: opened, not kept up */
     if (!fp) return -1;
     if (fseek(fp, 0, SEEK_END) != 0 || (size = ftell(fp)) < NDX_PAGE ||
         fseek(fp, 0, SEEK_SET) != 0 || fread(buf, NDX_PAGE, 1, fp) != 1) {

@@ -1683,17 +1683,17 @@ static program_t *prog_load(const char *filename) {
     }
 
     /* Try original case first, then uppercase, then all lowercase */
-    fp = fopen(path, "r");
+    fp = xb_fopen(path, "r");
     if (!fp) {
         str_upper(path);
-        fp = fopen(path, "r");
+        fp = xb_fopen(path, "r");
     }
     if (!fp) {
         /* Try all lowercase (common on Linux) */
         int pi;
         for (pi = 0; path[pi]; pi++)
             if (path[pi] >= 'A' && path[pi] <= 'Z') path[pi] += 32;
-        fp = fopen(path, "r");
+        fp = xb_fopen(path, "r");
     }
     if (!fp) {
         {

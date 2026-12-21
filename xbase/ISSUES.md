@@ -2156,3 +2156,31 @@ And these, which a correct program does not meet:
 - USE past the last file gave DOS error 2, file not found; it is 4.
 
 Tests: test_limits (xbase), limits (xbc).
+
+### File names whose case differs — RESOLVED 2026-12-20
+
+xbase lost files on a file system that tells cases apart, which Linux's
+does and the Mac's usual one does not; the builder's round found it, and
+it never showed on the Mac.  A program's names are DOS's, where case
+never mattered, and xbase itself writes them in two cases: a table's
+base name upper-cased (USE c1 is C1.DBF), a report's or alternate
+file's as typed with `.txt` after it.  So on Linux:
+
+- `FCREATE("d1.dat")` then `APPEND FROM d1.dat DELIMITED` looked for
+  D1.DAT and said the file was not there;
+- `REPORT FORM ... TO FILE REPOUT` wrote REPOUT.txt, and `TYPE
+  REPOUT.TXT` found nothing;
+- `RENAME note2.dat TO c1.dbf` went ahead over C1.DBF, where it must be
+  refused.
+
+existing_case() and ll_existing() had covered a few places with one
+more spelling, upper case.  Now every open, remove, rename and stat in
+xbase goes through util.c's xb_fopen, xb_remove, xb_rename and xb_stat:
+the name as typed when that file is there, else the file in its
+directory whose name differs only in ASCII case, else the name as typed
+(a new file is made as it is named).  Programs compiled by xbc use the
+same sources, so they are covered too.  tests/run-tests.sh: 219/219 on
+Linux (it was 217) and on the Mac.  The script also prints a failing
+test's diff now (it printed the first five lines of each side, which were
+the same), and stops at once when python3, which the screen tests need,
+is missing.

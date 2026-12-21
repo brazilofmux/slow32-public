@@ -65,10 +65,10 @@ static void ll_existing(const char *name, char *out, size_t size) {
     struct stat st;
     char *b;
     snprintf(out, size, "%s", name);
-    if (stat(out, &st) == 0) return;
+    if (xb_stat(out, &st) == 0) return;
     b = strrchr(out, '/');
     for (b = b ? b + 1 : out; *b; b++) *b = (char)toupper((unsigned char)*b);
-    if (stat(out, &st) != 0) snprintf(out, size, "%s", name);
+    if (xb_stat(out, &st) != 0) snprintf(out, size, "%s", name);
 }
 
 /* The open file a handle names, or NULL and FERROR() 6, invalid handle */
@@ -85,7 +85,7 @@ static int ll_open(const char *name, const char *mode, int can_read, int can_wri
     int i;
     for (i = 0; i < MAX_LL_FILES && ll_files[i].fp; i++) ;
     if (i == MAX_LL_FILES) { ll_error = 4; return -1; }
-    if (!(ll_files[i].fp = fopen(name, mode))) {
+    if (!(ll_files[i].fp = xb_fopen(name, mode))) {
         ll_error = ll_dos_error(errno);
         if (ll_error == 2) {
             char dir[260];
@@ -93,7 +93,7 @@ static int ll_open(const char *name, const char *mode, int can_read, int can_wri
             struct stat st;
             if (slash) {
                 snprintf(dir, sizeof dir, "%.*s", (int)(slash - name), name);
-                if (dir[0] && stat(dir, &st) != 0) ll_error = 3;
+                if (dir[0] && xb_stat(dir, &st) != 0) ll_error = 3;
             } else if (mode[0] == 'w') ll_error = 3;
         }
         return -1;
@@ -1215,12 +1215,12 @@ static int fn_file(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         return -1;
     }
     {
-        FILE *f = fopen(val_text(&args[0]), "r");
+        FILE *f = xb_fopen(val_text(&args[0]), "r");
         if (!f) {
             char up[256];
             str_copy(up, val_text(&args[0]), sizeof(up));
             str_upper(up);
-            f = fopen(up, "r");
+            f = xb_fopen(up, "r");
         }
         if (f) {
             fclose(f);
@@ -1755,7 +1755,7 @@ static int fn_adir(expr_ctx_t *ctx, value_t *args, int nargs, value_t *result) {
         if (pattern && !str_like(ent->d_name, pattern)) continue;
         if (nargs >= 2) {
             struct stat st;
-            int have = stat(ent->d_name, &st) == 0;
+            int have = xb_stat(ent->d_name, &st) == 0;
             adir_put(&args[1], count, val_str(ent->d_name));
             if (nargs >= 3) adir_put(&args[2], count, val_num(have ? (double)st.st_size : 0));
             if (nargs >= 4 || nargs >= 5) {

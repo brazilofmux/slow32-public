@@ -51,6 +51,12 @@ filter_output() {
 # ahead of the Mac in the evening)
 TODAY=$(date +%m/%d/%y)
 
+# the screen tests read the terminal's output with tests/screen.py
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "run-tests.sh: python3 is needed (tests/screen.py reads the screen tests' output)" >&2
+    exit 2
+fi
+
 # Clean up any leftover files from previous runs
 rm -f "$BASDIR"/tests/*.DBF "$BASDIR"/tests/*.DBT "$BASDIR"/tests/*.FRM "$BASDIR"/tests/*.LBL "$BASDIR"/tests/*.NDX \
     "$BASDIR"/tests/testfile.txt "$BASDIR"/tests/PRN.TXT "$BASDIR"/tests/ALT*.TXT "$BASDIR"/tests/RESULT*.TXT
@@ -75,10 +81,7 @@ for testfile in "$BASDIR"/tests/*.txt; do
             PASS=$((PASS + 1))
         else
             echo "  FAIL: $name"
-            echo "    Expected:"
-            echo "$exp" | head -5 | sed 's/^/      /'
-            echo "    Got:"
-            echo "$actual" | head -5 | sed 's/^/      /'
+            diff <(echo "$exp") <(echo "$actual") | head -40 | sed 's/^/      /'
             FAIL=$((FAIL + 1))
         fi
     else

@@ -25,6 +25,15 @@ void out_set_console(void (*write)(const char *s));
 /* In-place uppercase */
 void str_upper(char *s);
 
+/* Files named without regard to case, as DOS named them (util.c): every
+ * open, remove, rename and stat in xbase goes through these */
+struct stat;
+int   xb_name_case(char *path, size_t size);   /* path made the spelling of the file there; 1 if one is */
+FILE *xb_fopen(const char *path, const char *mode);
+int   xb_remove(const char *path);
+int   xb_rename(const char *from, const char *to);
+int   xb_stat(const char *path, struct stat *st);
+
 /* Case-insensitive strcmp */
 int str_icmp(const char *a, const char *b);
 
