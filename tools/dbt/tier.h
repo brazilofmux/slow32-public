@@ -51,4 +51,15 @@ int dbt_tier_load(dbt_cpu_state_t *cpu, const char *path,
                                       uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
                   void (*mmio)(void));
 
+// The DBT's own function tier (ftier_a64.c, arm64): translate the
+// functions SPEC names (name,name or 0xADDR) that pass the shape check,
+// and add them to cpu->hooks with tier_resumes set.  Calls out go to
+// callout(pc), the arguments in cpu->regs; *deopts counts the returns
+// to the blocks partway.  Returns the count.
+int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint32_t *sym_value,
+                   uint32_t nsyms, const char *spec,
+                   uint64_t (*callout)(uint32_t), void (*fault)(uint32_t pc, uint32_t addr),
+                   uint32_t guard_lo, uint32_t guard_hi, uint32_t *deopts,
+                   uint64_t (*finish)(uint32_t pc, uint32_t sp), int *depth, bool verbose);
+
 #endif

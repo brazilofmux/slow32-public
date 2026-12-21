@@ -1,0 +1,1330 @@
+// ftier_a64.c -- the DBT's own function tier (docs/plans/dbt-function-tier.md)
+//
+// A function that keeps the calling convention -- the shape check, the
+// C version of tools/lifter/shape.py -- is translated whole: its guest
+// registers live in host registers for the length of the function, the
+// saves and restores of callee-saved registers are dropped where nothing
+// else reads them, and the frame is checked once on each path.  The entry
+// point is uint32_t fn(cr, mem): 0 for a return, or the guest pc where the
+// blocks go on.  S32_FTIER=name,name | 0xADDR | all | all:A-B.
+//
+// What the translation keeps of the register file, the "cr" array:
+//  - callee-saved registers (r11-r28, fp, lr) are not written to it; a
+//    restore reads the entry value there, or from the frame when some
+//    call may have changed it;
+//  - r1 and r2 are written at a return, sp when it differs;
+//  - before a call to a function that passes the shape check, r3-r10 and
+//    sp, when they differ, and the callee's r1-r10 are read back after it;
+//    before any other call, every register that differs, and all are read
+//    back after it.
+// A call to a function of this tier is a host BL; any other goes out
+// through the DBT (tier_call).  A tail call returns the callee's address.
+//
+// A function goes back to the blocks partway -- the registers the rest
+// reads go back to cr, the dropped saves are made -- when its frame
+// check fails (the blocks then fault, or not, at their own instruction),
+// at an indirect jump to a target outside its table, and after a call at
+// its end.  Any other access that fails its check faults where it is.
+// Nothing is taken from a program that unwinds.
+
+#include "tier.h"
+
+#if DBT_TIER
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include "cpu_state.h"
+#include "translate.h"
+#include "emit_a64.h"
+#include "block_cache.h"
+#include "hooks.h"
+
+#define CSMASK   (0xDFFFF800u)          // r11-r28, r30, r31
+#define ARGMASK  (0x000007F8u)          // r3-r10
+#define CALLDEF  (0x800007FEu)          // r1-r10, r31
+#define BIT(r)   (1u << (r))
+#define CR(r)    ((r) * 4)                // in the register file the tier is handed
+
+enum { K_NONE, K_FRAME, K_SAVE, K_RESTORE, K_CALL, K_RET, K_TAIL, K_TJUMP };
+
+typedef struct {
+    bool set, spx;
+    int32_t sp;
+    uint32_t bm; int32_t b[32];         // registers known to hold entry sp + b[r]
+    uint32_t O;                         // callee-saved registers holding entry values
+    uint32_t sm; int32_t s[32];         // r -> slot holding r's entry value
+} sst_t;
+
+typedef struct {
+    decoded_inst_t in;
+    uint32_t pc;
+    int *succ, nsucc, s2[2];          // succ: s2, or the table targets
+    uint8_t kind;
+    bool frame, drop;                   // a frame access; a save or restore dropped
+    bool fchk;                          // the frame is checked before this one
+    bool exact;                         // a call to what may not keep the convention
+    bool direct;                        // a call to a function of this tier: a BL
+    int32_t eoff;                       // frame offset from the entry sp
+    uint32_t use, def, live_in, live_out, dirty_in;
+} fi_t;
+
+typedef struct {
+    dbt_cpu_state_t *cpu;
+    uint32_t start;
+    int n;
+    fi_t *f;
+    sst_t *st;
+    const char *why;
+    bool keep_saves;
+    int host[32];                       // host register, or -1
+    int slot[32];                       // spill slot (bytes above sp), or -1
+    int frame_bytes;
+    bool frame_check;
+    int32_t fmin, fmax;                 // frame extent, entry-relative
+    bool has_calls;
+    bool tjump;                         // jumps through tables: their targets are the orphans
+    int *orph, norph;
+    bool end_call;                      // the last instruction is a call (to one that never returns)
+    uint32_t end_uses;                  // what goes back to cr if it does return
+    const uint32_t *nocall; int nnocall;  // calls the tier refuses: setjmp's
+    const uint32_t *ptrs; uint32_t nptrs; // words in rodata that point into code, sorted
+    bool shape_only;                    // analyse() for conformance alone
+    bool has_exact;                     // some call is exact: entry values kept in the frame
+    bool has_direct;                    // some call is direct: lr's entry value kept too
+    uint32_t Z;                         // the callee-saved registers whose entry values are kept
+    int eslot[32];                      // where
+    int dslot;                          // sp at a direct call, for a callee that goes back to the blocks
+} fn_t;
+
+static uint64_t (*ft_callout)(uint32_t pc);
+static void (*ft_fault)(uint32_t pc, uint32_t addr);
+static uint32_t *ft_deopts;
+static bool ft_trace;
+static uint32_t ft_guard_lo, ft_guard_hi;   // the gap below the stack, guarded by the host                   // S32_FTIER_TRACE: each return to the blocks, on stderr
+
+static void ft_trace_deopt(uint32_t pc, uint32_t why) {
+    fprintf(stderr, "DBT: ftier: back to the blocks at 0x%08X (%s)\n", pc,
+            why == 0 ? "the frame" : why == 1 ? "a table jump" : "after a call at the end");
+}
+
+static int msize(uint8_t op) {
+    switch (op) {
+    case OP_LDW: case OP_STW: return 4;
+    case OP_LDH: case OP_LDHU: case OP_STH: return 2;
+    case OP_LDB: case OP_LDBU: case OP_STB: return 1;
+    }
+    return 0;
+}
+static bool is_load(uint8_t op) { return op >= OP_LDB && op <= OP_LDHU; }
+static bool is_store(uint8_t op) { return op == OP_STB || op == OP_STH || op == OP_STW; }
+static bool is_branch(uint8_t op) { return op >= OP_BEQ && op <= OP_BGEU; }
+
+static bool writes_rd(const decoded_inst_t *in) {
+    if (is_store(in->opcode) || is_branch(in->opcode) || in->opcode == OP_NOP) return false;
+    return in->rd != 0;
+}
+
+// ---------------------------------------------------------------------------
+// The shape check
+// ---------------------------------------------------------------------------
+
+static bool eoff_of(const sst_t *s, int base, int32_t off, int32_t *e) {
+    if (base == 29 && !s->spx) { *e = s->sp + off; return true; }
+    if (base != 29 && (s->bm & BIT(base))) { *e = s->b[base] + off; return true; }
+    return false;
+}
+
+static void merge(sst_t *a, const sst_t *b) {
+    if (a->spx || b->spx || a->sp != b->sp) a->spx = true;
+    for (int r = 0; r < 32; r++) {
+        if ((a->bm & BIT(r)) && (!(b->bm & BIT(r)) || a->b[r] != b->b[r])) a->bm &= ~BIT(r);
+        if ((a->sm & BIT(r)) && (!(b->sm & BIT(r)) || a->s[r] != b->s[r])) a->sm &= ~BIT(r);
+    }
+    a->O &= b->O;
+}
+
+static bool same(const sst_t *a, const sst_t *b) {
+    if (a->spx != b->spx || (!a->spx && a->sp != b->sp) || a->bm != b->bm || a->O != b->O || a->sm != b->sm)
+        return false;
+    for (int r = 0; r < 32; r++) {
+        if ((a->bm & BIT(r)) && a->b[r] != b->b[r]) return false;
+        if ((a->sm & BIT(r)) && a->s[r] != b->s[r]) return false;
+    }
+    return true;
+}
+
+// One instruction: out from in.  Sets the instruction's kind and frame
+// offset; returns a reason when the function must be refused.
+static const char *step(fn_t *fn, int i, const sst_t *in, sst_t *out) {
+    fi_t *x = &fn->f[i];
+    const decoded_inst_t *d = &x->in;
+    uint8_t op = d->opcode;
+    *out = *in;
+    x->kind = K_NONE;
+    x->frame = false;
+    int32_t e;
+    if (is_store(op) && eoff_of(in, d->rs1, d->imm, &e)) {
+        x->kind = K_FRAME; x->frame = true; x->eoff = e;
+        int sz = msize(op);
+        for (int r = 0; r < 32; r++)
+            if ((out->sm & BIT(r)) && e < out->s[r] + 4 && out->s[r] < e + sz) out->sm &= ~BIT(r);
+        if (op == OP_STW && (CSMASK & BIT(d->rs2)) && (in->O & BIT(d->rs2))) {
+            out->sm |= BIT(d->rs2); out->s[d->rs2] = e;
+            x->kind = K_SAVE;
+        }
+    }
+    if (writes_rd(d) && !(op == OP_JALR && d->rd == 0) && !(op == OP_JAL && d->rd == 0)) {
+        int w = d->rd;
+        bool restored = false;
+        if (is_load(op) && eoff_of(in, d->rs1, d->imm, &e)) {
+            x->kind = K_FRAME; x->frame = true; x->eoff = e;
+            if (op == OP_LDW && (in->sm & BIT(w)) && in->s[w] == e) { restored = true; x->kind = K_RESTORE; }
+        }
+        bool mv = op == OP_ADD && d->rs2 == 0;
+        bool known = false; int32_t src = 0;
+        if (op == OP_ADDI) known = eoff_of(in, d->rs1, d->imm, &src);
+        else if (mv) known = eoff_of(in, d->rs1, 0, &src);
+        out->bm &= ~BIT(w);
+        if (w == 29) {
+            if (!known) return "sp not constant";
+            out->sp = src; out->spx = false;
+        } else {
+            if (known) { out->bm |= BIT(w); out->b[w] = src; }
+            if (CSMASK & BIT(w)) {
+                if (restored) out->O |= BIT(w);
+                else out->O &= ~BIT(w);
+            }
+        }
+    }
+    bool exits = false;
+    if ((op == OP_JAL || op == OP_JALR) && d->rd != 0) {
+        if (d->rd != 31) return "a link register other than lr";
+        x->kind = K_CALL;
+        out->bm &= CSMASK;
+    }
+    if (op == OP_JALR && d->rd == 0) {
+        if (d->rs1 == 31 && d->imm == 0) {
+            if (!(in->O & BIT(31))) return "jump through lr";
+            x->kind = K_RET;
+        } else {
+            if (fn->tjump) x->kind = K_TJUMP;
+            else x->kind = K_TAIL;
+        }
+        exits = x->kind != K_TJUMP;
+    }
+    if (op == OP_JAL && d->rd == 0) {
+        uint32_t t = x->pc + d->imm;
+        if (t < fn->start || t >= fn->start + 4u * fn->n) { x->kind = K_TAIL; exits = true; }
+    }
+    if (exits) {
+        if (out->spx || out->sp != 0) return "sp unbalanced at exit";
+        if ((CSMASK & ~out->O) != 0) return "callee-saved not restored";
+    }
+    return NULL;
+}
+
+static bool supported(const decoded_inst_t *d) {
+    switch (d->opcode) {
+    case OP_ADD: case OP_SUB: case OP_XOR: case OP_OR: case OP_AND:
+    case OP_SLL: case OP_SRL: case OP_SRA: case OP_SLT: case OP_SLTU:
+    case OP_MUL: case OP_MULH: case OP_MULHU: case OP_DIV: case OP_REM:
+    case OP_SEQ: case OP_SNE: case OP_SGT: case OP_SGTU: case OP_SLE: case OP_SLEU:
+    case OP_SGE: case OP_SGEU:
+    case OP_ADDI: case OP_ORI: case OP_ANDI: case OP_XORI: case OP_SLLI: case OP_SRLI:
+    case OP_SRAI: case OP_SLTI: case OP_SLTIU: case OP_LUI:
+    case OP_LDB: case OP_LDH: case OP_LDW: case OP_LDBU: case OP_LDHU:
+    case OP_STB: case OP_STH: case OP_STW:
+    case OP_JAL: case OP_JALR:
+    case OP_BEQ: case OP_BNE: case OP_BLT: case OP_BGE: case OP_BLTU: case OP_BGEU:
+    case OP_NOP:
+        return true;
+    }
+    return false;
+}
+
+static const char *analyse(fn_t *fn);
+
+// The loader's view of the program, for conforming()
+static struct {
+    dbt_cpu_state_t *cpu;
+    const uint32_t *starts; uint32_t ns;
+    const uint32_t *ptrs; uint32_t nptrs;
+    int8_t *conf;                       // per start: -1 not yet, 0 no, 1 keeps the convention
+    bool *tiered;                       // per start: will be translated (direct calls go to it)
+    void **code;                        // per start: where it was
+    struct { uint32_t *site; uint32_t target; } *bl; int nbl;   // the BLs to patch
+    uint64_t (*finish)(uint32_t pc, uint32_t sp);   // a direct callee went back to the blocks
+    int *depth;                         // the DBT's tier_depth: the sentinel's level
+} ld;
+
+static int start_index(uint32_t addr) {
+    uint32_t lo = 0, hi = ld.ns;
+    while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] < addr) lo = m + 1; else hi = m; }
+    return lo < ld.ns && ld.starts[lo] == addr ? (int)lo : -1;
+}
+
+static uint32_t fn_end(uint32_t addr) {
+    uint32_t lo = 0, hi = ld.ns;
+    while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] <= addr) lo = m + 1; else hi = m; }
+    return lo < ld.ns ? ld.starts[lo] : ld.cpu->code_limit;
+}
+
+static void fn_init(fn_t *fn, uint32_t addr) {
+    fn->cpu = ld.cpu;
+    fn->start = addr;
+    fn->n = (int)((fn_end(addr) - addr) / 4);
+    fn->ptrs = ld.ptrs; fn->nptrs = ld.nptrs;
+    fn->f = calloc(fn->n > 0 ? fn->n : 1, sizeof(fi_t));
+    fn->st = calloc(fn->n > 0 ? fn->n : 1, sizeof(sst_t));
+    fn->orph = calloc(fn->n > 0 ? fn->n : 1, sizeof(int));
+    for (int i = 0; i < fn->n; i++) {
+        fn->f[i].pc = addr + 4u * i;
+        fn->f[i].in = decode_instruction(*(uint32_t *)(ld.cpu->mem_base + fn->f[i].pc));
+    }
+}
+static void fn_free(fn_t *fn) { free(fn->f); free(fn->st); free(fn->orph); }
+
+// Does the function at addr keep the calling convention, by its shape?
+// A call to one that may not is made exactly (plan).
+static bool conforming(uint32_t addr) {
+    uint32_t lo = 0, hi = ld.ns;
+    while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] < addr) lo = m + 1; else hi = m; }
+    if (lo >= ld.ns || ld.starts[lo] != addr) return false;
+    if (ld.conf[lo] < 0) {
+        fn_t c = { .shape_only = true };
+        fn_init(&c, addr);
+        ld.conf[lo] = c.n > 0 && analyse(&c) == NULL;
+        fn_free(&c);
+    }
+    return ld.conf[lo] == 1;
+}
+
+static const char *analyse(fn_t *fn) {
+    int n = fn->n;
+    // successors
+    for (int i = 0; i < n; i++) {
+        fi_t *x = &fn->f[i];
+        const decoded_inst_t *d = &x->in;
+        if (!fn->shape_only && !supported(d)) return "an instruction the tier does not take";
+        if (!fn->shape_only && d->opcode == OP_JAL && d->rd == 31)
+            for (int k = 0; k < fn->nnocall; k++)
+                if (x->pc + d->imm == fn->nocall[k]) return "calls setjmp";
+        x->nsucc = 0;
+        x->succ = x->s2;
+        int nxt = i + 1 < n ? i + 1 : -1;
+        if (is_branch(d->opcode)) {
+            uint32_t t = x->pc + 4 + d->imm;            // branches are relative to pc + 4, jumps to pc
+            if (t < fn->start || t >= fn->start + 4u * n || (t & 3)) return "branch leaves";
+            if (nxt >= 0) x->succ[x->nsucc++] = nxt;
+            x->succ[x->nsucc++] = (int)((t - fn->start) / 4);
+        } else if (d->opcode == OP_JAL && d->rd == 0) {
+            uint32_t t = x->pc + d->imm;
+            if (t >= fn->start && t < fn->start + 4u * n && !(t & 3)) x->succ[x->nsucc++] = (int)((t - fn->start) / 4);
+        } else if (d->opcode == OP_JALR && d->rd == 0) {
+            // a return or an indirect tail call (shape.py's table jumps refused)
+        } else if (nxt >= 0) {
+            x->succ[x->nsucc++] = nxt;
+        } else if ((d->opcode == OP_JAL || d->opcode == OP_JALR) && d->rd == 31) {
+            fn->end_call = true;            // a call to one that never returns, as a rule
+        } else if (!(d->opcode == OP_JAL && d->rd == 0)) {
+            return "falls off the end";
+        }
+    }
+    // indirect jumps with orphans are table jumps: refused
+    bool *reached = calloc(n, 1);
+    reached[0] = true;
+    bool ijump = false;
+    for (int i = 0; i < n; i++) {
+        for (int k = 0; k < fn->f[i].nsucc; k++) reached[fn->f[i].succ[k]] = true;
+        const decoded_inst_t *d = &fn->f[i].in;
+        if (d->opcode == OP_JALR && d->rd == 0 && !(d->rs1 == 31 && d->imm == 0)) ijump = true;
+    }
+    // a table jump's targets: what nothing else reaches (shape.py's rule),
+    // and what a word in rodata points to, as the lifter finds tables
+    fn->norph = 0;
+    if (ijump) {
+        uint32_t lo = 0, hi = fn->nptrs;
+        while (lo < hi) { uint32_t m = (lo + hi) / 2; if (fn->ptrs[m] < fn->start) lo = m + 1; else hi = m; }
+        for (uint32_t k = lo; k < fn->nptrs && fn->ptrs[k] < fn->start + 4u * n; k++) {
+            int t = (int)((fn->ptrs[k] - fn->start) / 4);
+            if (!(fn->ptrs[k] & 3) && !reached[t]) { reached[t] = true; fn->orph[fn->norph++] = t; }
+            else if (!(fn->ptrs[k] & 3)) {
+                bool seen = false;
+                for (int j = 0; j < fn->norph && !seen; j++) seen = fn->orph[j] == t;
+                if (!seen) fn->orph[fn->norph++] = t;
+            }
+        }
+        for (int i = 0; i < n; i++) if (!reached[i]) fn->orph[fn->norph++] = i;
+    }
+    free(reached);
+    fn->tjump = ijump && fn->norph > 0;
+    if (fn->tjump)
+        for (int i = 0; i < n; i++) {
+            const decoded_inst_t *d = &fn->f[i].in;
+            if (d->opcode == OP_JALR && d->rd == 0 && !(d->rs1 == 31 && d->imm == 0)) {
+                fn->f[i].succ = fn->orph; fn->f[i].nsucc = fn->norph;
+            }
+        }
+
+    // dataflow to a fixed point
+    sst_t *st = fn->st;
+    memset(st, 0, sizeof(sst_t) * n);
+    st[0].set = true; st[0].O = CSMASK;
+    int *work = malloc(sizeof(int) * (n + 1)), nw = 0;
+    bool *inw = calloc(n, 1);
+    work[nw++] = 0; inw[0] = true;
+    sst_t out;
+    while (nw) {
+        int i = work[--nw]; inw[i] = false;
+        const char *why = step(fn, i, &st[i], &out);
+        if (why) { free(work); free(inw); return why; }
+        for (int k = 0; k < fn->f[i].nsucc; k++) {
+            int s = fn->f[i].succ[k];
+            if (!st[s].set) { st[s] = out; st[s].set = true; }
+            else {
+                sst_t m = st[s];
+                merge(&m, &out);
+                if (same(&m, &st[s])) continue;
+                st[s] = m;
+            }
+            if (!inw[s]) { work[nw++] = s; inw[s] = true; }
+        }
+    }
+    free(work); free(inw);
+    // final pass with the converged states: kinds and frame offsets
+    for (int i = 0; i < n; i++) {
+        if (!st[i].set) continue;
+        if (st[i].spx) return "sp not constant";
+        const char *why = step(fn, i, &st[i], &out);
+        if (why) return why;
+    }
+    if (!st[0].set) return "empty";
+    fn->f[0].frame = false;              // checked by itself: a deopt cannot go back to the entry
+    return NULL;
+}
+
+// ---------------------------------------------------------------------------
+// What is dropped, what is live, what differs from cr
+// ---------------------------------------------------------------------------
+
+static void plan(fn_t *fn) {
+    int n = fn->n;
+    fi_t *f = fn->f;
+    // a save slot is dropped when nothing but its restores reads it
+    for (int i = 0; i < n; i++) f[i].drop = false;
+    if (!fn->keep_saves) {
+        for (int i = 0; i < n; i++) {
+            if (!fn->st[i].set || f[i].kind != K_SAVE) continue;
+            int32_t s = f[i].eoff;
+            bool read = false;
+            for (int j = 0; j < n && !read; j++)
+                if (fn->st[j].set && f[j].frame && is_load(f[j].in.opcode) && f[j].kind != K_RESTORE &&
+                    f[j].eoff < s + 4 && s < f[j].eoff + msize(f[j].in.opcode))
+                    read = true;
+            if (!read) f[i].drop = true;
+        }
+    }
+    for (int i = 0; i < n; i++)
+        if (fn->st[i].set && f[i].kind == K_RESTORE) f[i].drop = true;   // read from cr instead
+    // which calls are exact: through a pointer, or to what may not keep
+    // the convention (the kit's division helpers answer in r11 and r12)
+    fn->has_exact = false;
+    for (int i = 0; i < n; i++) {
+        f[i].exact = false;
+        if (!fn->st[i].set || f[i].kind != K_CALL) continue;
+        f[i].exact = f[i].in.opcode == OP_JALR || !conforming(f[i].pc + f[i].in.imm);
+        if (f[i].exact) fn->has_exact = true;
+    }
+    fn->has_direct = false;
+    for (int i = 0; i < n; i++) {
+        f[i].direct = false;
+        if (!fn->st[i].set || f[i].kind != K_CALL || f[i].exact || !ld.tiered) continue;
+        int k = start_index(f[i].pc + f[i].in.imm);
+        f[i].direct = k >= 0 && ld.tiered[k];
+        if (f[i].direct) fn->has_direct = true;
+    }
+    // dirty: may differ from cr (forward, union)
+    uint32_t *dout = calloc(n, sizeof(uint32_t));
+    bool changed = true;
+    for (int i = 0; i < n; i++) f[i].dirty_in = 0;
+    fn->has_calls = false;
+    while (changed) {
+        changed = false;
+        for (int i = 0; i < n; i++) {
+            if (!fn->st[i].set) continue;
+            const decoded_inst_t *d = &f[i].in;
+            uint32_t o = f[i].dirty_in;
+            if (f[i].kind == K_CALL && f[i].exact) {
+                // cr is the truth after it, callee-saved registers too
+                o &= ~(CALLDEF | BIT(29) | CSMASK); o |= BIT(31); fn->has_calls = true;
+            }
+            else if (f[i].kind == K_CALL) { o &= ~(CALLDEF | BIT(29)); o |= BIT(31); fn->has_calls = true; }
+            else if (f[i].kind == K_RESTORE && fn->has_exact) o |= BIT(d->rd);   // from the entry copy
+            else if (f[i].kind == K_RESTORE) o &= ~BIT(d->rd);
+            else if (writes_rd(d) && f[i].kind != K_TAIL && f[i].kind != K_RET && f[i].kind != K_TJUMP) o |= BIT(d->rd);
+            if (f[i].kind == K_TAIL) fn->has_calls = true;
+            dout[i] = o;
+            for (int k = 0; k < f[i].nsucc; k++) {
+                int s = f[i].succ[k];
+                if ((f[s].dirty_in | o) != f[s].dirty_in) { f[s].dirty_in |= o; changed = true; }
+            }
+        }
+    }
+    free(dout);
+    // use and def
+    for (int i = 0; i < n; i++) {
+        fi_t *x = &f[i];
+        const decoded_inst_t *d = &x->in;
+        uint32_t u = 0, df = 0;
+        switch (x->kind) {
+        case K_CALL:
+            // an exact call hands over every register that differs, and
+            // takes back the callee-saved ones it wants
+            u = (x->exact ? ~0u : (ARGMASK | BIT(29))) & x->dirty_in;
+            if (d->opcode == OP_JALR) u |= BIT(d->rs1);
+            df = CALLDEF | (x->exact ? CSMASK & ~BIT(31) : 0);
+            break;
+        case K_TAIL:
+            u = (ARGMASK | BIT(29) | (fn->has_exact ? CSMASK : 0)) & x->dirty_in;
+            if (d->opcode == OP_JALR) u |= BIT(d->rs1);
+            break;
+        case K_RET:
+            u = (BIT(1) | BIT(2) | BIT(29) | (fn->has_exact ? CSMASK : 0)) & x->dirty_in;
+            break;
+        case K_TJUMP:
+            u = BIT(d->rs1);                // and all the function touches: below
+            break;
+        default:
+            if (x->kind == K_RESTORE) { df = BIT(d->rd); break; }
+            if (is_store(d->opcode)) { if (!x->drop) u = BIT(d->rs1) | BIT(d->rs2); break; }
+            if (d->opcode == OP_JAL) break;
+            if (d->format == FMT_R) u = BIT(d->rs1) | BIT(d->rs2);
+            else if (d->format == FMT_I || d->format == FMT_B) u = BIT(d->rs1) | (d->format == FMT_B ? BIT(d->rs2) : 0);
+            if (writes_rd(d)) df = BIT(d->rd);
+        }
+        x->use = u & ~1u;
+        x->def = df & ~1u;
+        x->live_in = x->live_out = 0;
+    }
+    // a target not in a table goes back to the blocks with all the
+    // function reads or writes: valid in host registers at the jump
+    uint32_t touched = 0;
+    for (int i = 0; i < n; i++) if (fn->st[i].set) touched |= f[i].use | f[i].def;
+    for (int i = 0; i < n; i++) if (fn->st[i].set && f[i].kind == K_TJUMP) f[i].use |= touched;
+    // what a call at the end leaves for the blocks: whatever the function writes
+    fn->end_uses = 0;
+    for (int i = 0; i < n; i++) if (fn->st[i].set) fn->end_uses |= f[i].def;
+    // liveness (backward)
+    changed = true;
+    while (changed) {
+        changed = false;
+        for (int i = n - 1; i >= 0; i--) {
+            if (!fn->st[i].set) continue;
+            fi_t *x = &f[i];
+            uint32_t lo = 0;
+            for (int k = 0; k < x->nsucc; k++) lo |= f[x->succ[k]].live_in;
+            if (i == n - 1 && fn->end_call) lo = fn->end_uses;
+            uint32_t li = x->use | (lo & ~x->def);
+            if (lo != x->live_out || li != x->live_in) { x->live_out = lo; x->live_in = li; changed = true; }
+        }
+    }
+    // the entry values kept in the frame: what is restored, or saved
+    fn->Z = fn->has_direct ? BIT(31) : 0;
+    if (fn->has_exact)
+        for (int i = 0; i < n; i++) {
+            if (!fn->st[i].set) continue;
+            if (f[i].kind == K_RESTORE) fn->Z |= BIT(f[i].in.rd);
+            if (f[i].kind == K_SAVE && f[i].drop) fn->Z |= BIT(f[i].in.rs2);
+        }
+    // the frame's extent, checked before the first frame access on each
+    // path (a must-analysis: checked on every way in)
+    bool *ck = malloc(n);
+    for (int i = 0; i < n; i++) ck[i] = i != 0;
+    changed = true;
+    while (changed) {
+        changed = false;
+        for (int i = 0; i < n; i++) {
+            if (!fn->st[i].set) continue;
+            bool out = ck[i] || f[i].frame;   // dropped ones too: they would fault where the program does
+            for (int k = 0; k < f[i].nsucc; k++) {
+                int s = f[i].succ[k];
+                if (ck[s] && !out) { ck[s] = false; changed = true; }
+            }
+        }
+    }
+    for (int i = 0; i < n; i++) f[i].fchk = fn->st[i].set && f[i].frame && !ck[i];
+    free(ck);
+    fn->frame_check = false;
+    fn->fmin = INT32_MAX; fn->fmax = INT32_MIN;
+    for (int i = 0; i < n; i++) {
+        if (!fn->st[i].set || !f[i].frame) continue;
+        int sz = msize(f[i].in.opcode);
+        if (f[i].eoff < fn->fmin) fn->fmin = f[i].eoff;
+        if (f[i].eoff + sz > fn->fmax) fn->fmax = f[i].eoff + sz;
+        fn->frame_check = true;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Host registers
+// ---------------------------------------------------------------------------
+
+static const int CS_POOL[] = { 19, 22, 23, 24, 25, 26, 27, 28 };
+static const int CL_POOL[] = { 9, 10, 11, 12, 13, 14, 15, 1, 2, 3, 4, 5, 6, 7 };
+#define T0 16
+#define T1 17
+#define T2 8
+
+static void allocate(fn_t *fn) {
+    uint32_t across = 0, used = 0;
+    int count[32] = {0};
+    for (int i = 0; i < fn->n; i++) {
+        fi_t *x = &fn->f[i];
+        if (!fn->st[i].set) continue;
+        if (x->kind == K_CALL) across |= x->live_out & ~x->def;
+        uint32_t m = x->use | x->def | x->live_in;
+        used |= m;
+        for (int r = 1; r < 32; r++) if ((x->use | x->def) & BIT(r)) count[r]++;
+    }
+    used &= ~1u;
+    for (int r = 0; r < 32; r++) { fn->host[r] = -1; fn->slot[r] = -1; }
+    int ncs = 0, ncl = 0, nslot = 0;
+    bool csu[8] = {0};
+    for (int pass = 0; pass < 2; pass++) {
+        for (;;) {
+            int best = -1;
+            for (int r = 1; r < 32; r++)
+                if ((used & BIT(r)) && fn->host[r] < 0 && fn->slot[r] < 0 &&
+                    (pass == 0) == !!(across & BIT(r)) && (best < 0 || count[r] > count[best]))
+                    best = r;
+            if (best < 0) break;
+            if (pass == 0) {                 // must survive calls
+                if (ncs < 8) { csu[ncs] = true; fn->host[best] = CS_POOL[ncs++]; }
+                else fn->slot[best] = 4 * nslot++;
+            } else {
+                if (ncl < (int)(sizeof CL_POOL / sizeof CL_POOL[0])) fn->host[best] = CL_POOL[ncl++];
+                else if (ncs < 8) { csu[ncs] = true; fn->host[best] = CS_POOL[ncs++]; }
+                else fn->slot[best] = 4 * nslot++;
+            }
+        }
+    }
+    for (int r = 0; r < 32; r++) fn->eslot[r] = (fn->Z & BIT(r)) ? 4 * nslot++ : -1;
+    fn->dslot = fn->has_direct ? 4 * nslot++ : -1;
+    fn->frame_bytes = (nslot * 4 + 15) & ~15;
+}
+
+// ---------------------------------------------------------------------------
+// Emission
+// ---------------------------------------------------------------------------
+
+typedef struct { size_t at; int target; int type; } fix_t;   // type: 0 b26, 1 imm19
+typedef struct { size_t at; uint32_t pc; int idx; int areg; size_t stub; } site_t;   // areg >= 0: a fault at that address
+typedef struct { size_t adr; int idx; int site; } tj_t;     // a table jump: its ADR, its deopt
+
+typedef struct {
+    fn_t *fn;
+    emit_ctx_t e;
+    size_t *lab;
+    fix_t *fix; int nfix, cfix;
+    site_t *site; int nsite, csite;
+    tj_t *tj; int ntj;
+} gen_t;
+
+static void add_fix(gen_t *g, int target, int type) {
+    if (g->nfix == g->cfix) { g->cfix = g->cfix ? 2 * g->cfix : 256; g->fix = realloc(g->fix, g->cfix * sizeof(fix_t)); }
+    g->fix[g->nfix++] = (fix_t){ emit_offset(&g->e), target, type };
+}
+static void add_site(gen_t *g, int idx, int areg) {
+    if (g->nsite == g->csite) { g->csite = g->csite ? 2 * g->csite : 256; g->site = realloc(g->site, g->csite * sizeof(site_t)); }
+    g->site[g->nsite++] = (site_t){ emit_offset(&g->e), g->fn->f[idx].pc, idx, areg, 0 };
+}
+static void patch(gen_t *g, size_t at, size_t to, int type) {
+    uint32_t *p = (uint32_t *)(g->e.buf + at);
+    int32_t d = (int32_t)((int64_t)to - (int64_t)at) >> 2;
+    if (type == 0) *p = (*p & 0xFC000000u) | (d & 0x03FFFFFF);
+    else *p = (*p & 0xFF00001Fu) | ((d & 0x7FFFF) << 5);
+}
+
+static int src(gen_t *g, int r, int t) {
+    if (r == 0) return 31;
+    if (g->fn->host[r] >= 0) return g->fn->host[r];
+    emit_ldr_w32_imm(&g->e, t, 31, g->fn->slot[r]);
+    return t;
+}
+// for the immediate forms, where register 31 is sp
+static int srcz(gen_t *g, int r, int t) {
+    if (r == 0) { emit_mov_w32_w32(&g->e, t, 31); return t; }
+    return src(g, r, t);
+}
+static int dst(gen_t *g, int r, int t) {
+    return g->fn->host[r] >= 0 ? g->fn->host[r] : t;
+}
+static void fin(gen_t *g, int r, int h) {
+    if (r != 0 && g->fn->host[r] < 0) emit_str_w32_imm(&g->e, h, 31, g->fn->slot[r]);
+}
+
+static void prologue(gen_t *g) {
+    emit_ctx_t *e = &g->e;
+    emit_stp_x64_pre(e, 29, 30, 31, -16);
+    emit_add_x64_imm(e, 29, 31, 0);
+    emit_stp_x64_pre(e, 19, 20, 31, -16);
+    emit_stp_x64_pre(e, 21, 22, 31, -16);
+    emit_stp_x64_pre(e, 23, 24, 31, -16);
+    emit_stp_x64_pre(e, 25, 26, 31, -16);
+    emit_stp_x64_pre(e, 27, 28, 31, -16);
+    if (g->fn->frame_bytes) emit_inst(e, 0xD1000000u | ((uint32_t)g->fn->frame_bytes << 10) | (31 << 5) | 31);
+    emit_mov_x64_x64(e, 20, 0);
+    emit_mov_x64_x64(e, 21, 1);
+}
+static void epilogue(gen_t *g) {
+    emit_ctx_t *e = &g->e;
+    if (g->fn->frame_bytes) emit_add_x64_imm(e, 31, 31, (uint32_t)g->fn->frame_bytes);
+    emit_ldp_x64_post(e, 27, 28, 31, 16);
+    emit_ldp_x64_post(e, 25, 26, 31, 16);
+    emit_ldp_x64_post(e, 23, 24, 31, 16);
+    emit_ldp_x64_post(e, 21, 22, 31, 16);
+    emit_ldp_x64_post(e, 19, 20, 31, 16);
+    emit_ldp_x64_post(e, 29, 30, 31, 16);
+    emit_ret_lr(e);
+}
+
+static void store_cr(gen_t *g, uint32_t mask) {
+    for (int r = 1; r < 32; r++)
+        if (mask & BIT(r)) emit_str_w32_imm(&g->e, src(g, r, T0), 20, CR(r));
+}
+
+static void call_host(gen_t *g, void *fn) {
+    emit_mov_x64_imm64(&g->e, T2, (uint64_t)(uintptr_t)fn);
+    emit_blr(&g->e, T2);
+}
+
+// an immediate add into rd (|imm| < 4096)
+static void addi(gen_t *g, int hd, int hs, int32_t imm) {
+    if (imm >= 0) emit_add_w32_imm(&g->e, hd, hs, (uint32_t)imm);
+    else emit_sub_w32_imm(&g->e, hd, hs, (uint32_t)-imm);
+}
+
+// the address of a load or store into T0; checks unless a frame access
+static int address(gen_t *g, int i) {
+    fn_t *fn = g->fn;
+    fi_t *x = &fn->f[i];
+    const decoded_inst_t *d = &x->in;
+    emit_ctx_t *e = &g->e;
+    dbt_cpu_state_t *cpu = fn->cpu;
+    int a;
+    if (d->rs1 == 0) { emit_mov_w32_imm32(e, T0, (uint32_t)d->imm); a = T0; }
+    else {
+        int b = src(g, d->rs1, T0);
+        if (d->imm == 0) a = b;
+        else { addi(g, T0, b, d->imm); a = T0; }
+    }
+    bool checked = !(x->frame && fn->frame_check) && !cpu->bounds_checks_disabled;
+    if (!checked) return a;
+    uint32_t sz = (uint32_t)msize(d->opcode);
+    uint32_t ms = cpu->mem_size;
+    if (ms && !(ms & (ms - 1))) {
+        int k = __builtin_ctz(ms);
+        if (sz > 1) { emit_add_x64_imm(e, T1, a, sz - 1); emit_lsr_x64_imm(e, T1, T1, k); }
+        else emit_lsr_x64_imm(e, T1, a, k);
+        add_site(g, i, a); emit_cbnz_w32(e, T1, 0);     // (a 64-bit value: the shift leaves at most 32 bits)
+    } else {
+        emit_mov_w32_imm32(e, T1, ms - sz);
+        emit_cmp_w32_w32(e, a, T1);
+        add_site(g, i, a); emit_b_cond(e, COND_HI, 0);
+    }
+    if (is_store(d->opcode) && cpu->wxorx_enabled) {
+        uint32_t lim = cpu->rodata_limit ? cpu->rodata_limit : cpu->code_limit;
+        if (lim) {
+            if (lim < 4096) emit_cmp_w32_imm(e, a, lim);
+            else { emit_mov_w32_imm32(e, T1, lim); emit_cmp_w32_w32(e, a, T1); }
+            add_site(g, i, a); emit_b_cond(e, COND_LO, 0);
+        }
+    }
+    return a;
+}
+
+static void branch_to(gen_t *g, int target) {
+    add_fix(g, target, 0);
+    emit_b(&g->e, 0);
+}
+
+static void emit_deopt(gen_t *g, int idx, uint32_t pc, uint32_t mask);
+
+static a64_cond_t setcond(uint8_t op) {
+    switch (op) {
+    case OP_SLT: return COND_LT;  case OP_SLTU: return COND_LO;
+    case OP_SEQ: return COND_EQ;  case OP_SNE: return COND_NE;
+    case OP_SGT: return COND_GT;  case OP_SGTU: return COND_HI;
+    case OP_SLE: return COND_LE;  case OP_SLEU: return COND_LS;
+    case OP_SGE: return COND_GE;  default: return COND_HS;  // SGEU
+    }
+}
+
+static bool emit_inst_at(gen_t *g, int i) {
+    fn_t *fn = g->fn;
+    fi_t *x = &fn->f[i];
+    const decoded_inst_t *d = &x->in;
+    emit_ctx_t *e = &g->e;
+    uint8_t op = d->opcode;
+    int rd = d->rd;
+    bool dead = writes_rd(d) && !(x->live_out & BIT(rd));
+
+    switch (x->kind) {
+    case K_RESTORE:
+        if (!dead) {
+            int h = dst(g, rd, T0);
+            if (fn->eslot[rd] >= 0) emit_ldr_w32_imm(e, h, 31, fn->eslot[rd]);
+            else emit_ldr_w32_imm(e, h, 20, CR(rd));
+            fin(g, rd, h);
+        }
+        return true;
+    case K_SAVE:
+        if (x->drop) return true;
+        break;
+    case K_CALL: case K_TAIL: {
+        store_cr(g, x->use & ~(x->in.opcode == OP_JALR ? BIT(d->rs1) & ~x->dirty_in : 0));
+        if (op == OP_JALR) {
+            int b = src(g, d->rs1, T0);
+            if (d->imm) addi(g, 0, b, d->imm); else emit_mov_w32_w32(e, 0, b);
+        } else {
+            emit_mov_w32_imm32(e, 0, x->pc + d->imm);
+        }
+        if (x->kind == K_TAIL) {
+            // back to the stub with the callee's address: lr is the entry's,
+            // in cr, so the callee returns to this one's caller, and a
+            // million tail calls take no host stack
+            epilogue(g);
+            return true;
+        }
+        if (x->direct) {
+            // lr: the sentinel of the level a return to the blocks would run at
+            emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ld.depth);
+            emit_ldr_w32_imm(e, T0, T2, 0);
+            emit_add_w32_imm(e, T0, T0, 1);
+            emit_lsl_w32_imm(e, T0, T0, 2);
+            emit_mov_w32_imm32(e, T1, 0xFFFF0000u);
+            emit_add_w32(e, T0, T0, T1);
+            emit_str_w32_imm(e, T0, 20, CR(31));
+            emit_ldr_w32_imm(e, T0, 20, CR(29));
+            emit_str_w32_imm(e, T0, 31, fn->dslot);
+            emit_mov_x64_x64(e, 0, 20);
+            emit_mov_x64_x64(e, 1, 21);
+            ld.bl = realloc(ld.bl, (ld.nbl + 1) * sizeof(*ld.bl));
+            ld.bl[ld.nbl].site = (uint32_t *)(e->buf + emit_offset(e));
+            ld.bl[ld.nbl++].target = x->pc + d->imm;
+            emit_inst(e, 0x94000000u);                  // bl callee (patched)
+            size_t done = emit_offset(e);
+            emit_cbz_w32(e, 0, 0);
+            emit_ldr_w32_imm(e, 1, 31, fn->dslot);
+            call_host(g, (void *)ld.finish);
+            patch(g, done, emit_offset(e), 1);
+            emit_ldr_w32_imm(e, T0, 31, fn->eslot[31]);
+            emit_str_w32_imm(e, T0, 20, CR(31));
+            uint32_t L = x->live_out;
+            for (int r = 1; r <= 10; r++)
+                if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
+            if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
+            if (i == fn->n - 1 && fn->end_call)
+                emit_deopt(g, i, x->pc + 4, fn->end_uses & ((x->dirty_in & ~(CALLDEF | BIT(29))) | BIT(31)));
+            return true;
+        }
+        call_host(g, (void *)ft_callout);
+        uint32_t L = x->live_out;
+        if (L & BIT(2)) { int h = dst(g, 2, T0); emit_lsr_x64_imm(e, h, 0, 32); fin(g, 2, h); }
+        if (L & BIT(1)) { int h = dst(g, 1, T0); emit_mov_w32_w32(e, h, 0); fin(g, 1, h); }
+        for (int r = 3; r <= 10; r++)
+            if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
+        if (x->exact)                                // what the callee left, callee-saved or not
+            for (int r = 11; r <= 30; r++)
+                if (r != 29 && (L & BIT(r))) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
+        if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
+        if (i == fn->n - 1 && fn->end_call)          // it returned after all: on into what follows
+            emit_deopt(g, i, x->pc + 4, fn->end_uses & ((x->dirty_in & ~(CALLDEF | BIT(29))) | BIT(31)));
+        return true;
+    }
+    case K_RET:
+        store_cr(g, x->use);
+        emit_mov_w32_imm32(e, 0, 0);
+        epilogue(g);
+        return true;
+    case K_TJUMP: {
+        // through the function's table of host offsets, by guest offset;
+        // a target that is not one goes back to the blocks at the jump
+        int b = src(g, d->rs1, T0);
+        if (d->imm) addi(g, 0, b, d->imm); else emit_mov_w32_w32(e, 0, b);
+        emit_mov_w32_imm32(e, T1, fn->start);
+        emit_sub_w32(e, T0, 0, T1);
+        emit_inst(e, 0x72000400u | (T0 << 5) | 31);           // tst w16, #3
+        int site = g->nsite;
+        add_site(g, i, -1); emit_b_cond(e, COND_NE, 0);
+        emit_mov_w32_imm32(e, T1, 4u * (uint32_t)fn->n);
+        emit_cmp_w32_w32(e, T0, T1);
+        add_site(g, i, -1); emit_b_cond(e, COND_HS, 0);
+        g->tj = realloc(g->tj, (g->ntj + 1) * sizeof(tj_t));
+        g->tj[g->ntj++] = (tj_t){ emit_offset(e), i, site };
+        emit_inst(e, 0x10000000u | T1);                         // adr x17, table
+        emit_inst(e, 0xB8A04800u | (T0 << 16) | (T1 << 5) | T0); // ldrsw x16, [x17, w16, uxtw]
+        emit_inst(e, 0x8B000000u | (T0 << 16) | (T1 << 5) | T1); // add x17, x17, x16
+        emit_br(e, T1);
+        return true;
+    }
+    }
+
+    if (is_load(op)) {
+        int a = address(g, i);
+        if (rd == 0 || dead) return true;           // the check stays
+        int h = dst(g, rd, T1);
+        switch (op) {
+        case OP_LDW:  emit_ldr_w32_reg_uxtw(e, h, 21, a); break;
+        case OP_LDH:  emit_ldrsh_w32_reg_uxtw(e, h, 21, a); break;
+        case OP_LDHU: emit_ldrh_reg_uxtw(e, h, 21, a); break;
+        case OP_LDB:  emit_ldrsb_w32_reg_uxtw(e, h, 21, a); break;
+        default:      emit_ldrb_reg_uxtw(e, h, 21, a); break;
+        }
+        fin(g, rd, h);
+        return true;
+    }
+    if (is_store(op)) {
+        int a = address(g, i);
+        int v = src(g, d->rs2, T1);
+        switch (op) {
+        case OP_STW: emit_str_w32_reg_uxtw(e, v, 21, a); break;
+        case OP_STH: emit_strh_reg_uxtw(e, v, 21, a); break;
+        default:     emit_strb_reg_uxtw(e, v, 21, a); break;
+        }
+        return true;
+    }
+    if (is_branch(op)) {
+        int t = x->succ[x->nsucc - 1];
+        int a = d->rs1, b = d->rs2;
+        if ((op == OP_BEQ || op == OP_BNE) && (a == 0 || b == 0)) {
+            int r = src(g, a ? a : b, T0);
+            add_fix(g, t, 1);
+            if (op == OP_BEQ) emit_cbz_w32(e, r, 0); else emit_cbnz_w32(e, r, 0);
+            return true;
+        }
+        emit_cmp_w32_w32(e, src(g, a, T0), src(g, b, T1));
+        a64_cond_t c = op == OP_BEQ ? COND_EQ : op == OP_BNE ? COND_NE : op == OP_BLT ? COND_LT :
+                       op == OP_BGE ? COND_GE : op == OP_BLTU ? COND_LO : COND_HS;
+        add_fix(g, t, 1);
+        emit_b_cond(e, c, 0);
+        return true;
+    }
+    if (op == OP_JAL) {                             // a jump within the function
+        branch_to(g, x->succ[0]);
+        return true;
+    }
+    if (op == OP_NOP || rd == 0 || dead) return true;
+
+    int h = dst(g, rd, T0);
+    switch (op) {
+    case OP_ADD:
+        if (d->rs2 == 0) emit_mov_w32_w32(e, h, src(g, d->rs1, T0));
+        else if (d->rs1 == 0) emit_mov_w32_w32(e, h, src(g, d->rs2, T0));
+        else emit_add_w32(e, h, src(g, d->rs1, T0), src(g, d->rs2, T1));
+        break;
+    case OP_SUB: emit_sub_w32(e, h, src(g, d->rs1, T0), src(g, d->rs2, T1)); break;
+    case OP_AND: emit_and_w32(e, h, src(g, d->rs1, T0), src(g, d->rs2, T1)); break;
+    case OP_OR:  emit_orr_w32(e, h, src(g, d->rs1, T0), src(g, d->rs2, T1)); break;
+    case OP_XOR: emit_eor_w32(e, h, src(g, d->rs1, T0), src(g, d->rs2, T1)); break;
+    case OP_SLL: emit_lslv_w32(e, h, src(g, d->rs1, T0), src(g, d->rs2, T1)); break;
+    case OP_SRL: emit_lsrv_w32(e, h, src(g, d->rs1, T0), src(g, d->rs2, T1)); break;
+    case OP_SRA: emit_asrv_w32(e, h, src(g, d->rs1, T0), src(g, d->rs2, T1)); break;
+    case OP_MUL: emit_mul_w32(e, h, src(g, d->rs1, T0), src(g, d->rs2, T1)); break;
+    case OP_MULH: case OP_MULHU: {
+        int a = src(g, d->rs1, T0), b = src(g, d->rs2, T1);
+        if (op == OP_MULH) emit_smull(e, T2, a, b); else emit_umull(e, T2, a, b);
+        emit_lsr_x64_imm(e, h, T2, 32);
+        break;
+    }
+    case OP_DIV: case OP_REM: {
+        int a = src(g, d->rs1, T0), b = src(g, d->rs2, T1);
+        emit_cbnz_w32(e, b, 12);
+        emit_inst(e, 0x12800000u | T2);             // movn w8, #0: x / 0 = -1
+        emit_b(e, 8);
+        emit_sdiv_w32(e, T2, a, b);
+        if (op == OP_DIV) emit_mov_w32_w32(e, h, T2);
+        else emit_msub_w32(e, h, T2, b, a);
+        break;
+    }
+    case OP_SLT: case OP_SLTU: case OP_SEQ: case OP_SNE: case OP_SGT: case OP_SGTU:
+    case OP_SLE: case OP_SLEU: case OP_SGE: case OP_SGEU:
+        emit_cmp_w32_w32(e, src(g, d->rs1, T0), src(g, d->rs2, T1));
+        emit_cset_w32(e, h, setcond(op));
+        break;
+    case OP_ADDI:
+        if (d->rs1 == 0) emit_mov_w32_imm32(e, h, (uint32_t)d->imm);
+        else addi(g, h, src(g, d->rs1, T0), d->imm);
+        break;
+    case OP_ANDI:
+        if (!emit_and_w32_imm(e, h, srcz(g, d->rs1, T0), (uint32_t)d->imm)) {
+            int a = src(g, d->rs1, T0);
+            emit_mov_w32_imm32(e, T1, (uint32_t)d->imm);
+            emit_and_w32(e, h, a, T1);
+        }
+        break;
+    case OP_ORI: case OP_XORI: {
+        int a = src(g, d->rs1, T0);
+        emit_mov_w32_imm32(e, T1, (uint32_t)d->imm);
+        if (op == OP_ORI) emit_orr_w32(e, h, a, T1); else emit_eor_w32(e, h, a, T1);
+        break;
+    }
+    case OP_SLLI: emit_lsl_w32_imm(e, h, srcz(g, d->rs1, T0), d->imm & 31); break;
+    case OP_SRLI: emit_lsr_w32_imm(e, h, srcz(g, d->rs1, T0), d->imm & 31); break;
+    case OP_SRAI: emit_asr_w32_imm(e, h, srcz(g, d->rs1, T0), d->imm & 31); break;
+    case OP_SLTI: case OP_SLTIU: {
+        int a = srcz(g, d->rs1, T0);
+        if (d->imm >= 0) emit_cmp_w32_imm(e, a, (uint32_t)d->imm);
+        else emit_cmn_w32_imm(e, a, (uint32_t)-d->imm);
+        emit_cset_w32(e, h, op == OP_SLTI ? COND_LT : COND_LO);
+        break;
+    }
+    case OP_LUI: emit_mov_w32_imm32(e, h, (uint32_t)d->imm); break;
+    default: return false;
+    }
+    fin(g, rd, h);
+    return true;
+}
+
+// a deopt: the registers the blocks will read go back to cr, the dropped
+// saves are made, and the guest pc goes back in w0
+static void emit_deopt(gen_t *g, int idx, uint32_t pc, uint32_t mask) {
+    fn_t *fn = g->fn;
+    fi_t *x = &fn->f[idx];
+    const sst_t *s = &fn->st[idx];
+    emit_ctx_t *e = &g->e;
+    if (ft_trace) {
+        // caller-saved host registers hold guest values: kept around the call
+        for (int r = 0; r < 16; r += 2) emit_stp_x64_pre(e, r, r + 1, 31, -16);
+        emit_mov_w32_imm32(e, 0, pc);
+        emit_mov_w32_imm32(e, 1, x->kind == K_TJUMP ? 1 : pc != x->pc ? 2 : 0);
+        call_host(g, (void *)ft_trace_deopt);
+        for (int r = 14; r >= 0; r -= 2) emit_ldp_x64_post(e, r, r + 1, 31, 16);
+    }
+    if (ft_deopts) {
+        emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_deopts);
+        emit_ldr_w32_imm(e, T1, T2, 0);
+        emit_add_w32_imm(e, T1, T1, 1);
+        emit_str_w32_imm(e, T1, T2, 0);
+    }
+    // the slots a dropped save would have filled: entry values, still in cr
+    for (int r = 1; r < 32; r++) {
+        if (!(s->sm & BIT(r))) continue;
+        bool dropped = false;
+        for (int j = 0; j < fn->n && !dropped; j++)
+            if (fn->st[j].set && fn->f[j].kind == K_SAVE && fn->f[j].drop && fn->f[j].eoff == s->s[r]) dropped = true;
+        if (!dropped) continue;
+        int sp = src(g, 29, T0);
+        int32_t off = s->s[r] - s->sp;
+        if (off >= 0 && off < 4096) emit_add_w32_imm(e, T1, sp, (uint32_t)off);
+        else if (off < 0 && -off < 4096) emit_sub_w32_imm(e, T1, sp, (uint32_t)-off);
+        else { emit_mov_w32_imm32(e, T1, (uint32_t)off); emit_add_w32(e, T1, sp, T1); }
+        if (fn->eslot[r] >= 0) emit_ldr_w32_imm(e, T2, 31, fn->eslot[r]);
+        else emit_ldr_w32_imm(e, T2, 20, CR(r));
+        emit_str_w32_reg_uxtw(e, T2, 21, T1);
+    }
+    (void)x;
+    store_cr(g, mask);
+    emit_mov_w32_imm32(e, 0, pc);
+    epilogue(g);
+}
+
+// ---------------------------------------------------------------------------
+// The code buffer and the driver
+// ---------------------------------------------------------------------------
+
+#define FT_BUF (64u << 20)
+static uint8_t *ft_buf;
+static size_t ft_used;
+
+static void *compile(fn_t *fn) {
+    if (!ft_buf) {
+        ft_buf = mmap(NULL, FT_BUF, PROT_READ | PROT_WRITE | PROT_EXEC, DBT_JIT_MMAP_FLAGS, -1, 0);
+        if (ft_buf == MAP_FAILED) { ft_buf = NULL; return NULL; }
+    }
+    gen_t g = { .fn = fn };
+    g.lab = calloc(fn->n, sizeof(size_t));
+    dbt_jit_writable_begin();
+    emit_init(&g.e, ft_buf + ft_used, FT_BUF - ft_used);
+    prologue(&g);
+    // the entry values an exact call may overwrite in cr
+    for (int r = 1; r < 32; r++)
+        if (fn->eslot[r] >= 0) {
+            emit_ldr_w32_imm(&g.e, T0, 20, CR(r));
+            emit_str_w32_imm(&g.e, T0, 31, fn->eslot[r]);
+        }
+    // the arguments: what is read before it is written
+    for (int r = 1; r < 32; r++)
+        if (fn->f[0].live_in & BIT(r)) {
+            int h = dst(&g, r, T0);
+            emit_ldr_w32_imm(&g.e, h, 20, CR(r));
+            fin(&g, r, h);
+        }
+    bool ok = true;
+    for (int i = 0; i < fn->n && ok; i++) {
+        g.lab[i] = emit_offset(&g.e);
+        if (!fn->st[i].set) continue;
+        if (fn->f[i].fchk && !fn->cpu->bounds_checks_disabled) {
+            // the frame, once: [entry sp + fmin, entry sp + fmax) within memory
+            dbt_cpu_state_t *cpu = fn->cpu;
+            int sp = src(&g, 29, T0);
+            int64_t lo = (int64_t)fn->fmin - fn->st[i].sp, hi = (int64_t)fn->fmax - fn->st[i].sp;
+            uint32_t lim = 0;
+            if (cpu->wxorx_enabled) lim = cpu->rodata_limit ? cpu->rodata_limit : cpu->code_limit;
+            // [sp + lo, sp + hi), 64-bit: at or above lim, within memory, and
+            // clear of the guard below the stack (there the blocks make the
+            // saves, in order, and fault at the one they would)
+            emit_mov_x64_imm64(&g.e, T1, (uint64_t)lo);
+            emit_inst(&g.e, 0x8B204000u | ((uint32_t)sp << 16) | (T1 << 5) | T1);   // add x17, x17, wSP, uxtw
+            emit_mov_x64_imm64(&g.e, T2, (uint64_t)hi);
+            emit_inst(&g.e, 0x8B204000u | ((uint32_t)sp << 16) | (T2 << 5) | T2);   // add x8, x8, wSP, uxtw
+            emit_mov_x64_imm64(&g.e, T0, (uint64_t)lim);
+            emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T1 << 5));                   // cmp x17, x16
+            add_site(&g, i, -1); emit_b_cond(&g.e, COND_LT, 0);
+            emit_mov_x64_imm64(&g.e, T0, (uint64_t)cpu->mem_size);
+            emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T2 << 5));                   // cmp x8, x16
+            add_site(&g, i, -1); emit_b_cond(&g.e, COND_GT, 0);
+            if (ft_guard_hi > ft_guard_lo) {
+                emit_mov_x64_imm64(&g.e, T0, (uint64_t)ft_guard_lo);
+                emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T2 << 5));               // cmp x8, x16
+                size_t skip = emit_offset(&g.e);
+                emit_b_cond(&g.e, COND_LE, 0);                                     // ends below the guard
+                emit_mov_x64_imm64(&g.e, T0, (uint64_t)ft_guard_hi);
+                emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T1 << 5));               // cmp x17, x16
+                add_site(&g, i, -1); emit_b_cond(&g.e, COND_LT, 0);
+                patch(&g, skip, emit_offset(&g.e), 1);
+            }
+        }
+        ok = emit_inst_at(&g, i);
+        if (!fn->st[i].set) continue;
+        // falling into an instruction nothing reaches cannot happen: a
+        // reached instruction's successors are reached
+    }
+    // deopt stubs
+    for (int k = 0; k < g.nsite && ok; k++) {
+        size_t here = emit_offset(&g.e);
+        g.site[k].stub = here;
+        bool cond = ((*(uint32_t *)(g.e.buf + g.site[k].at)) & 0xFF000000u) == 0x54000000u ||
+                    ((*(uint32_t *)(g.e.buf + g.site[k].at)) & 0x7E000000u) == 0x34000000u;
+        patch(&g, g.site[k].at, here, cond ? 1 : 0);
+        fi_t *sx = &fn->f[g.site[k].idx];
+        if (g.site[k].areg >= 0) {                   // the access faults, as in the blocks
+            emit_mov_w32_w32(&g.e, 1, g.site[k].areg);
+            emit_mov_w32_imm32(&g.e, 0, g.site[k].pc);
+            call_host(&g, (void *)ft_fault);
+            emit_brk(&g.e, 0);
+        } else {
+            emit_deopt(&g, g.site[k].idx, g.site[k].pc, sx->live_in & sx->dirty_in);
+        }
+    }
+    for (int k = 0; k < g.nfix; k++) patch(&g, g.fix[k].at, g.lab[g.fix[k].target], g.fix[k].type);
+    // the tables: host offsets from the table, the jump's deopt where no target is
+    for (int k = 0; k < g.ntj && ok; k++) {
+        size_t tab = emit_offset(&g.e);
+        int64_t d = (int64_t)tab - (int64_t)g.tj[k].adr;
+        uint32_t *adr = (uint32_t *)(g.e.buf + g.tj[k].adr);
+        *adr = 0x10000000u | (uint32_t)((d & 3) << 29) | (uint32_t)(((d >> 2) & 0x7FFFF) << 5) | T1;
+        bool *is_t = calloc(fn->n, 1);
+        for (int j = 0; j < fn->norph; j++) if (fn->st[fn->orph[j]].set) is_t[fn->orph[j]] = true;
+        size_t bad = g.site[g.tj[k].site].stub;
+        for (int j = 0; j < fn->n; j++)
+            emit_inst(&g.e, (uint32_t)(int32_t)((int64_t)(is_t[j] ? g.lab[j] : bad) - (int64_t)tab));
+        free(is_t);
+    }
+    void *code = NULL;
+    const char *dump = getenv("S32_FTIER_DUMP");     // the host words, for llvm-mc
+    if (dump && ok && !g.e.overflow) {
+        FILE *df = fopen(dump, "a");
+        if (df) {
+            fprintf(df, "# 0x%08X\n", fn->start);
+            for (size_t k = 0; k < emit_offset(&g.e); k += 4)
+                fprintf(df, "    %04zX: %08X\n", k, *(uint32_t *)(g.e.buf + k));
+            fclose(df);
+        }
+    }
+    if (ok && !g.e.overflow) {
+        code = g.e.buf;
+        ft_used += (emit_offset(&g.e) + 15) & ~(size_t)15;
+        dbt_clear_icache(code, (uint8_t *)code + emit_offset(&g.e));
+    }
+    dbt_jit_writable_end();
+    free(g.lab); free(g.fix); free(g.site); free(g.tj);
+    return code;
+}
+
+static int cmp_u32(const void *a, const void *b) {
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint32_t *sym_value,
+                   uint32_t nsyms, const char *spec,
+                   uint64_t (*callout)(uint32_t), void (*fault)(uint32_t, uint32_t),
+                   uint32_t guard_lo, uint32_t guard_hi, uint32_t *deopts,
+                   uint64_t (*finish)(uint32_t, uint32_t), int *depth, bool verbose)
+{
+    ft_guard_lo = guard_lo; ft_guard_hi = guard_hi;
+    ft_callout = callout;
+    ft_fault = fault;
+    ft_trace = getenv("S32_FTIER_TRACE") != NULL;
+    ft_deopts = deopts;
+    if (cpu->align_traps_enabled || (!cpu->mmio_enabled && cpu->mmio_base)) {
+        fprintf(stderr, "DBT: ftier: not with alignment traps or a disabled MMIO window\n");
+        return 0;
+    }
+    // function starts: every symbol in code
+    uint32_t *starts = malloc(sizeof(uint32_t) * (nsyms + 1)), ns = 0;
+    bool unwinds = false;
+    for (uint32_t i = 0; i < nsyms; i++) {
+        if (sym_name[i] && (!strcmp(sym_name[i], "__cxa_throw") || !strcmp(sym_name[i], "_Unwind_RaiseException")))
+            unwinds = true;
+        if (sym_value[i] < cpu->code_limit && !(sym_value[i] & 3)) starts[ns++] = sym_value[i];
+    }
+    if (unwinds) {
+        // the unwinder reads callee-saved registers from cr, where a function
+        // of the tier never puts them (docs/plans/dbt-function-tier.md)
+        if (verbose) fprintf(stderr, "DBT: ftier: not for a program that unwinds (C++ exceptions)\n");
+        free(starts);
+        return 0;
+    }
+    qsort(starts, ns, sizeof(uint32_t), cmp_u32);
+    uint32_t m = 0;
+    for (uint32_t i = 0; i < ns; i++) if (!m || starts[m - 1] != starts[i]) starts[m++] = starts[i];
+    ns = m;
+    // setjmp's callers stay in the blocks: setjmp would save what cr holds
+    uint32_t nocall[8]; int nnocall = 0;
+    static const char *jmps[] = { "setjmp", "_setjmp", "sigsetjmp", "__sigsetjmp" };
+    for (uint32_t i = 0; i < nsyms; i++)
+        for (int k = 0; k < 4 && nnocall < 8; k++)
+            if (sym_name[i] && !strcmp(sym_name[i], jmps[k])) nocall[nnocall++] = sym_value[i];
+    // all, or all:A-B (the A-th to the B-th function by address, for bisecting)
+    uint32_t *ptrs = malloc(sizeof(uint32_t) * 1024), nptrs = 0, cptrs = 1024;
+    uint32_t rlim = cpu->rodata_limit ? cpu->rodata_limit : cpu->code_limit;
+    for (uint32_t a = (cpu->code_limit + 3) & ~3u; a + 4 <= rlim; a += 4) {
+        uint32_t w = *(uint32_t *)(cpu->mem_base + a);
+        if (w < cpu->code_limit && !(w & 3) && w) {
+            if (nptrs == cptrs) { cptrs *= 2; ptrs = realloc(ptrs, sizeof(uint32_t) * cptrs); }
+            ptrs[nptrs++] = w;
+        }
+    }
+    qsort(ptrs, nptrs, sizeof(uint32_t), cmp_u32);
+    ld.cpu = cpu; ld.starts = starts; ld.ns = ns; ld.ptrs = ptrs; ld.nptrs = nptrs;
+    ld.conf = malloc(ns ? ns : 1);
+    memset(ld.conf, -1, ns ? ns : 1);
+    bool all = !strncmp(spec, "all", 3) && (spec[3] == 0 || spec[3] == ':');
+    uint32_t next = 0, last = ns;
+    if (all && spec[3] == ':') {
+        char *e2;
+        next = (uint32_t)strtoul(spec + 4, &e2, 10);
+        if (*e2 == '-') last = (uint32_t)strtoul(e2 + 1, NULL, 10);
+        if (last > ns) last = ns;
+    }
+    const char *whys[32]; int whyn[32], nwhy = 0;
+    int done = 0;
+    ld.tiered = calloc(ns ? ns : 1, sizeof(bool));
+    ld.code = calloc(ns ? ns : 1, sizeof(void *));
+    ld.nbl = 0;
+    ld.finish = finish;
+    ld.depth = depth;
+    // the first pass finds what will be translated, for the second's direct calls
+    uint32_t first = next;
+    int room = MAX_HOOKS - cpu->num_hooks;
+    for (int pass = 0; pass < 2; pass++) {
+    const char *p = spec;
+    next = first;
+    while (all ? next < last : *p != 0) {
+        char name[160];
+        uint32_t addr = 0;
+        const char *label = NULL;
+        if (all) {
+            addr = starts[next++];
+            snprintf(name, sizeof name, "0x%X", addr);
+            if (addr == cpu->intrinsic_memcpy || addr == cpu->intrinsic_memmove || addr == cpu->intrinsic_memset ||
+                addr == cpu->intrinsic_memcmp || addr == cpu->intrinsic_memchr || addr == cpu->intrinsic_strlen ||
+                addr == cpu->intrinsic_memswap || dbt_hook_at(cpu, addr) >= 0)
+                continue;
+        } else {
+            const char *q = strchr(p, ',');
+            size_t len = q ? (size_t)(q - p) : strlen(p);
+            if (len >= sizeof name) len = sizeof name - 1;
+            memcpy(name, p, len); name[len] = 0;
+            p = q ? q + 1 : p + len;
+            if (!len) continue;
+            if (name[0] == '0' && name[1] == 'x') addr = (uint32_t)strtoul(name, NULL, 16);
+            else for (uint32_t i = 0; i < nsyms; i++)
+                if (sym_name[i] && !strcmp(sym_name[i], name) && sym_value[i] < cpu->code_limit) { addr = sym_value[i]; break; }
+        }
+        for (uint32_t i = 0; i < nsyms && !label; i++)
+            if (sym_value[i] == addr && sym_name[i]) label = sym_name[i];
+        if (all && label && !strncmp(label, "__s32hk_", 8)) continue;
+        if (!addr) { if (verbose) fprintf(stderr, "DBT: ftier: no function %s\n", name); continue; }
+        fn_t fn = { .keep_saves = unwinds, .nocall = nocall, .nnocall = nnocall };
+        fn_init(&fn, addr);
+        if (fn.n <= 0) { fn_free(&fn); continue; }
+        const char *why = analyse(&fn);
+        void *code = NULL;
+        if (pass == 0) {
+            int k = start_index(addr);
+            if (!why && k >= 0 && room > 0 && !ld.tiered[k]) { ld.tiered[k] = true; room--; }
+            fn_free(&fn);
+            continue;
+        }
+        if (!why) {
+            plan(&fn);
+            allocate(&fn);
+            code = compile(&fn);
+            if (!code) why = "the code buffer is full";
+        }
+        if (why && all) {
+            int k = 0;
+            while (k < nwhy && strcmp(whys[k], why)) k++;
+            if (k == nwhy && nwhy < 32) { whys[nwhy] = why; whyn[nwhy++] = 0; }
+            if (k < nwhy) whyn[k]++;
+        } else if (why) { if (verbose) fprintf(stderr, "DBT: ftier: %s left out: %s\n", label ? label : name, why); }
+        else if (dbt_hook_at(cpu, addr) >= 0 || cpu->num_hooks >= MAX_HOOKS) {
+            if (verbose) fprintf(stderr, "DBT: ftier: %s left out: hooked already, or the hook table is full\n", label ? label : name);
+        } else {
+            dbt_hook_t *hk = &cpu->hooks[cpu->num_hooks++];
+            memset(hk, 0, sizeof *hk);
+            hk->guest_addr = addr;
+            hk->decline_pc = addr;
+            hk->tier_fn = code;
+            int k = start_index(addr);
+            if (k >= 0) ld.code[k] = code;
+            hk->tier_resumes = true;
+            hk->tier_name = label ? strdup(label) : strdup(name);
+            if (addr < cpu->hook_lo) cpu->hook_lo = addr;
+            if (addr > cpu->hook_hi) cpu->hook_hi = addr;
+            done++;
+            if (verbose && (!all || last - next < 4)) {
+                int nh = 0, nsp = 0;
+                for (int r = 1; r < 32; r++) { if (fn.host[r] >= 0) nh++; if (fn.slot[r] >= 0) nsp++; }
+                fprintf(stderr, "DBT: ftier: %s: %d instructions, %d registers held, %d spilled%s\n",
+                        hk->tier_name, fn.n, nh, nsp, fn.keep_saves ? ", saves kept" : "");
+            }
+        }
+        fn_free(&fn);
+    }
+    }
+    // the direct calls: to the functions they were promised
+    dbt_jit_writable_begin();
+    for (int b = 0; b < ld.nbl; b++) {
+        int k = start_index(ld.bl[b].target);
+        if (k < 0 || !ld.code[k]) {
+            fprintf(stderr, "DBT: ftier: a direct call to 0x%08X, which was not translated\n", ld.bl[b].target);
+            abort();
+        }
+        int64_t off = ((uint8_t *)ld.code[k] - (uint8_t *)ld.bl[b].site) / 4;
+        *ld.bl[b].site = 0x94000000u | ((uint32_t)off & 0x03FFFFFFu);
+    }
+    dbt_jit_writable_end();
+    if (ld.nbl && ft_buf) dbt_clear_icache(ft_buf, ft_buf + ft_used);
+    free(ld.bl); ld.bl = NULL;
+    free(ld.tiered); free(ld.code); ld.tiered = NULL; ld.code = NULL;
+    free(starts); free(ptrs); free(ld.conf);
+    if (verbose && all)
+        for (int k = 0; k < nwhy; k++) fprintf(stderr, "DBT: ftier: %d left out: %s\n", whyn[k], whys[k]);
+    return done;
+}
+#endif

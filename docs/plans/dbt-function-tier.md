@@ -459,3 +459,74 @@ a nested run, a dispatcher lookup and a block exit in the caller.
 
 Still open: where the lifted program's remaining gap goes, function by
 function.
+
+## Step 2: the DBT translates whole functions itself (`S32_FTIER`)
+
+`tools/dbt/ftier_a64.c` (arm64 only) translates whole functions with no
+LLVM.  `S32_FTIER=name,...`, an address, or `all` (`all:A-B` for
+bisecting by function) turns it on.  The shape check is the one in
+`tools/lifter/shape.py`.  On top of it the tier does four things:
+
+- It allocates host registers over the whole function: registers live
+  across calls go to callee-saved host registers, and the rest are
+  spilled to a frame.
+- It drops the saves of callee-saved registers that nothing but their
+  restores reads; a restore reads the register file instead.
+- It checks the frame's extent once, before the first frame access on
+  each path, against the W^X limit, the top of memory and the guard
+  below the stack.  Other accesses are checked one at a time.
+- It turns table jumps into host tables.
+
+A function goes back to the blocks partway (it returns the guest pc
+where they go on) when a check would fail somewhere the blocks must
+fault at their own instruction, and at a tail call, so that a million
+tail calls take no host stack.
+
+Its gate is `tools/dbt/ftier-test.sh`, every function it takes against
+the DBT without it: Lua's tests, SQLite, the clang regression suite and
+the stage08 kit corpus.  The two suites found three defects in their
+first runs:
+
+- **Dropped saves moved a stack overflow's fault.**  The DBT's guard
+  below the stack faults at the first store that reaches it, and with
+  saves dropped that was a different store.  The frame check now covers
+  dropped accesses too, and treats the guard as out of range.
+- **A call to a function that does not keep the calling convention.**
+  The kit's `__moddi3` calls its division helper, which answers in r11
+  and r12.  The tier had assumed callee-saved registers come back
+  unchanged.  A direct call now counts as conforming only when the
+  shape check passes on its callee.  Any other call, including every
+  call through a pointer, is made exactly: every register that differs
+  goes to the register file, and every register is read back
+  afterwards.  The entry values the function must restore are kept in
+  its frame.
+- **Programs that unwind.**  The C++ unwinder reads callee-saved
+  registers from the register file, where this tier never puts them.
+  A program with `__cxa_throw` or `_Unwind_RaiseException` gets no
+  functions at all.
+
+A call from one translated function to another is a host `bl`.  If the
+callee goes back to the blocks partway, the rest runs at a nested level
+whose sentinel the caller has already put in lr.
+
+**Measured** (M5 Max, best of 5, `bench.lua` and the SQLite benchmark of
+the sections above):
+
+| | Lua | SQLite |
+|---|---|---|
+| plain DBT | 1.150 s | 1.249 s |
+| `S32_FTIER=all`, calls out through the DBT | 2.834 s | 1.691 s |
+| `S32_FTIER=all`, direct calls | 1.186 s | 1.400 s |
+| LLVM tier (top 24 / top 64) | 0.574 s | 0.755 s |
+
+Function by function on Lua, one function at a time, the code is level
+with LLVM's.  For example, `lua_geti` runs in 1.094 s against LLVM's
+1.075 s, and `luaH_getint` in 1.172 s against 1.173 s.  Taken all
+together it is not yet ahead of the plain DBT.  The functions that
+matter most are the ones it refuses: 216 of Lua's for floating point,
+`luaV_execute` among them, so Lua's interpreter loop stays in the
+blocks.  Each entry to a translated function from the blocks goes
+through a hook stub.
+
+Next: floating point, then compare-and-branch fusion.  After that,
+measure again, function by function, against the LLVM tier.

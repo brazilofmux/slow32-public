@@ -269,9 +269,32 @@ int dbt_hook_call(dbt_cpu_state_t *cpu, uint8_t *mem, uint32_t idx)
 int dbt_hook_at(const dbt_cpu_state_t *cpu, uint32_t guest_pc)
 {
     if (guest_pc < cpu->hook_lo || guest_pc > cpu->hook_hi) return -1;
+    if (cpu->hooks_sorted) {
+        int lo = 0, hi = cpu->num_hooks - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) / 2;
+            uint32_t a = cpu->hooks[mid].guest_addr;
+            if (a == guest_pc) return mid;
+            if (a < guest_pc) lo = mid + 1; else hi = mid - 1;
+        }
+        return -1;
+    }
     for (int i = 0; i < cpu->num_hooks; i++)
         if (cpu->hooks[i].guest_addr == guest_pc) return i;
     return -1;
+}
+
+static int hook_cmp(const void *a, const void *b)
+{
+    uint32_t x = ((const dbt_hook_t *)a)->guest_addr, y = ((const dbt_hook_t *)b)->guest_addr;
+    return x < y ? -1 : x > y;
+}
+
+// Before anything is translated: a stub holds its hook's index
+void dbt_hooks_sort(dbt_cpu_state_t *cpu)
+{
+    qsort(cpu->hooks, (size_t)cpu->num_hooks, sizeof(dbt_hook_t), hook_cmp);
+    cpu->hooks_sorted = true;
 }
 
 // S32_HOOKS=name,name: only those (bisecting a suspect hook)
@@ -323,14 +346,18 @@ void dbt_hooks_register(dbt_cpu_state_t *cpu,
 void dbt_hooks_print_stats(const dbt_cpu_state_t *cpu)
 {
     if (!cpu->num_hooks) return;
+    int ntier = 0;
+    for (int i = 0; i < cpu->num_hooks; i++) if (cpu->hooks[i].tier_fn) ntier++;
     fprintf(stderr, "Hooks: %d\n", cpu->num_hooks);
     for (int i = 0; i < cpu->num_hooks; i++) {
         int d = cpu->hooks[i].def;
         if (cpu->hooks[i].tier_fn) {
-            fprintf(stderr, "  %-24s 0x%08X  tier\n", cpu->hooks[i].tier_name, cpu->hooks[i].guest_addr);
+            if (ntier <= 32)
+                fprintf(stderr, "  %-24s 0x%08X  tier\n", cpu->hooks[i].tier_name, cpu->hooks[i].guest_addr);
             continue;
         }
         fprintf(stderr, "  %-24s 0x%08X  calls %" PRIu64 "  declined %" PRIu64 "\n",
                 hook_defs[d].name, cpu->hooks[i].guest_addr, hook_calls[d], hook_declines[d]);
     }
+    if (ntier > 32) fprintf(stderr, "  (and %d functions of the tier)\n", ntier);
 }

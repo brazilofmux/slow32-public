@@ -32,7 +32,7 @@ typedef struct {
 } dbt_intercept_t;
 
 // Hooks: a guest routine declared hookable (hooks.h)
-#define MAX_HOOKS 256
+#define MAX_HOOKS 8192       // a function tier can enter thousands
 
 typedef struct {
     uint32_t guest_addr;    // the thunk: `jal r0, impl`
@@ -40,6 +40,8 @@ typedef struct {
     uint16_t def;           // index into the hook definitions (hooks.c)
     void    *tier_fn;       // or a function of the tier (tier.h), entered directly
     const char *tier_name;
+    bool     tier_resumes;  // tier_fn is the DBT's own (ftier_a64.c): it returns 0,
+                            // or the guest pc where the blocks go on
 } dbt_hook_t;
 
 // Exit reasons (set by translated code before returning to dispatcher)
@@ -154,6 +156,7 @@ typedef struct {
     // Hooks (hooks.h, docs/dbt-hooks.md): guest routines the guest
     // declared hookable and this DBT knows, by entry address
     dbt_hook_t hooks[MAX_HOOKS];
+    bool hooks_sorted;             // by guest_addr (dbt_hooks_sort): looked up by halves
     int num_hooks;
     uint32_t hook_lo, hook_hi;  // the range of hook entries, a quick filter
 

@@ -32,4 +32,7 @@ void dbt_hooks_register(dbt_cpu_state_t *cpu,
 // Per-hook calls and declines, for -s.
 void dbt_hooks_print_stats(const dbt_cpu_state_t *cpu);
 
+// Sort the table for lookup by halves; before anything is translated
+void dbt_hooks_sort(dbt_cpu_state_t *cpu);
+
 #endif

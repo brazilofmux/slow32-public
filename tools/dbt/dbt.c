@@ -2017,39 +2017,67 @@ static bool tier_native(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t a3, uint32_t
     return false;
 }
 
+static uint64_t tier_call(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t keep_sp);
+static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(uint32_t *, uint8_t *),
+                           uint32_t keep_sp, uint32_t keep_lr);
+static uint32_t ftier_deopts;
+static uint64_t ftier_resumed;
+
+// A call out of a library of the LLVM tier (tier.py), the arguments in
+// host registers
 static uint64_t dbt_tier_callout(uint8_t *mem, uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6,
                                  uint32_t a7, uint32_t a8, uint32_t sp, uint32_t r9, uint32_t r10)
 {
     dbt_cpu_state_t *cpu = tier_cpu;
     (void)mem;   // the library's view of what this may touch (tier.py)
-    tier_callouts++;
-    if (tier_count_targets) tier_count_target(pc);
-    uint32_t keep_sp = cpu->regs[29], keep_lr = cpu->regs[31];
-    if (tier_native(cpu, pc, a3, a4, a5)) {
-        tier_direct++;
-        return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
-    }
-    // a hook, or a function of the tier reached by a pointer: called as its
-    // stub would call it; a hook that declines runs its guest routine nested
-    int hk = dbt_hook_at(cpu, pc);
-    if (hk >= 0) {
-        cpu->regs[3] = a3; cpu->regs[4] = a4; cpu->regs[5] = a5; cpu->regs[6] = a6;
-        cpu->regs[7] = a7; cpu->regs[8] = a8; cpu->regs[9] = r9; cpu->regs[10] = r10;
-        cpu->regs[29] = sp;
-        bool done;
-        if (cpu->hooks[hk].tier_fn) {
-            ((void (*)(uint32_t *, uint8_t *))cpu->hooks[hk].tier_fn)(cpu->regs, cpu->mem_base);
-            done = true;
-        } else {
-            done = dbt_hook_call(cpu, cpu->mem_base, (uint32_t)hk) == HK_DONE;
-            if (!done) pc = cpu->hooks[hk].decline_pc;
-        }
-        cpu->regs[29] = keep_sp;
-        if (done) {
-            tier_direct++;
-            return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
-        }
-    }
+    uint32_t keep_sp = cpu->regs[29];
+    cpu->regs[3] = a3; cpu->regs[4] = a4; cpu->regs[5] = a5; cpu->regs[6] = a6;
+    cpu->regs[7] = a7; cpu->regs[8] = a8; cpu->regs[9] = r9; cpu->regs[10] = r10;
+    cpu->regs[29] = sp;
+    return tier_call(cpu, pc, keep_sp);
+}
+
+// A failed access check in a function of the DBT's own tier: the fault
+// the blocks report, and the end of the run
+static void dbt_ftier_fault(uint32_t pc, uint32_t addr)
+{
+    dbt_cpu_state_t *cpu = tier_cpu;
+    cpu->pc = pc;
+    cpu->exit_info = addr;
+    fprintf(stderr, "DBT: Memory fault at PC=0x%08X, addr=0x%08X\n", pc, addr);
+    cpu->halted = true;
+    cpu->fault_status = 139;
+    _longjmp(tier_top, 1);
+}
+
+// A direct call between functions of the DBT's own tier whose callee went
+// back to the blocks partway, at pc: the rest at a new level, whose
+// sentinel the caller has put in lr already (TIER_SENTINEL(tier_depth + 1))
+static uint64_t dbt_ftier_finish(uint32_t pc, uint32_t sp)
+{
+    dbt_cpu_state_t *cpu = tier_cpu;
+    ftier_resumed++;
+    return tier_nest(cpu, pc, NULL, sp, cpu->regs[31]);
+}
+
+// A call out of a function of the DBT's own tier: it has stored the
+// arguments, and sp, that differ from the register file
+static uint64_t dbt_ftier_callout(uint32_t pc)
+{
+    return tier_call(tier_cpu, pc, tier_cpu->regs[29]);
+}
+
+
+// A call out of the tier, the callee's arguments in the register file
+// already; sp is keep_sp again afterwards.  A function of the DBT's own
+// tier is run at a new level, so that when it returns to the blocks
+// partway they return to the sentinel.
+// Run guest code at a new level until it returns to the level's sentinel:
+// from pc, or after resume (a function of the DBT's own tier) went back
+// to the blocks partway
+static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(uint32_t *, uint8_t *),
+                           uint32_t keep_sp, uint32_t keep_lr)
+{
     int d = ++tier_depth;
     if (d >= TIER_MAX_DEPTH) {
         fprintf(stderr, "DBT: tier: calls out nested %d deep\n", d);
@@ -2058,11 +2086,14 @@ static uint64_t dbt_tier_callout(uint8_t *mem, uint32_t pc, uint32_t a3, uint32_
     jmp_buf here;
     tier_level[d] = &here;
     if (_setjmp(here) == 0) {
-        cpu->regs[3] = a3; cpu->regs[4] = a4; cpu->regs[5] = a5; cpu->regs[6] = a6;
-        cpu->regs[7] = a7; cpu->regs[8] = a8; cpu->regs[9] = r9; cpu->regs[10] = r10;
-        cpu->regs[29] = sp;
         cpu->regs[31] = TIER_SENTINEL(d);
         cpu->pc = pc;
+        if (resume) {
+            tier_direct++;
+            uint32_t r = resume(cpu->regs, cpu->mem_base);
+            if (r) { ftier_resumed++; cpu->pc = r; }
+            else cpu->pc = TIER_SENTINEL(d);
+        }
         for (;;) {
             if (cpu->pc >= TIER_SENTINEL(0) && cpu->pc <= TIER_SENTINEL(TIER_MAX_DEPTH - 1)) {
                 int k = (int)((cpu->pc - TIER_SENTINEL(0)) / 4);
@@ -2126,6 +2157,40 @@ static uint64_t dbt_tier_callout(uint8_t *mem, uint32_t pc, uint32_t a3, uint32_
     cpu->regs[29] = keep_sp;
     cpu->regs[31] = keep_lr;
     return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
+}
+
+static uint64_t tier_call(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t keep_sp)
+{
+    tier_callouts++;
+    if (tier_count_targets) tier_count_target(pc);
+    uint32_t keep_lr = cpu->regs[31];
+    uint32_t (*resume)(uint32_t *, uint8_t *) = NULL;
+    if (tier_native(cpu, pc, cpu->regs[3], cpu->regs[4], cpu->regs[5])) {
+        tier_direct++;
+        cpu->regs[29] = keep_sp;
+        return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
+    }
+    // a hook, or a function of the tier reached by a pointer: called as its
+    // stub would call it; a hook that declines runs its guest routine nested
+    int hk = dbt_hook_at(cpu, pc);
+    if (hk >= 0 && cpu->hooks[hk].tier_resumes) {
+        resume = (uint32_t (*)(uint32_t *, uint8_t *))cpu->hooks[hk].tier_fn;
+    } else if (hk >= 0) {
+        bool done;
+        if (cpu->hooks[hk].tier_fn) {
+            ((void (*)(uint32_t *, uint8_t *))cpu->hooks[hk].tier_fn)(cpu->regs, cpu->mem_base);
+            done = true;
+        } else {
+            done = dbt_hook_call(cpu, cpu->mem_base, (uint32_t)hk) == HK_DONE;
+            if (!done) pc = cpu->hooks[hk].decline_pc;
+        }
+        if (done) {
+            tier_direct++;
+            cpu->regs[29] = keep_sp;
+            return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
+        }
+    }
+    return tier_nest(cpu, pc, resume, keep_sp, keep_lr);
 }
 
 // A tiered store to the MMIO doorbell: the DBT services the rings at
@@ -2962,6 +3027,37 @@ int main(int argc, char **argv) {
         fprintf(stderr, "DBT: this DBT has no function tier (arm64 with dlopen only); running without it\n");
 #endif
     }
+    // S32_FTIER=name,name: the DBT's own function tier (ftier_a64.c), experimental
+    int ftier_count = 0;
+    const char *ftier_spec = getenv("S32_FTIER");
+    if (ftier_spec && *ftier_spec) {
+#if DBT_TIER
+        if (stage < 4 || paranoid_mode || paranoid_lite_mode || two_pass || !cpu.intrinsics_enabled)
+            fprintf(stderr, "DBT: the function tier needs stage 4 with intrinsics, and no paranoid "
+                            "or two-pass mode; running without it\n");
+        else {
+            s32x_symtab_result_t fst = load_s32x_symtab(filename);
+            if (fst.success) {
+                const char **nm = malloc(sizeof(char *) * (fst.num_symbols + 1));
+                uint32_t *va = malloc(sizeof(uint32_t) * (fst.num_symbols + 1));
+                for (uint32_t i = 0; i < fst.num_symbols; i++) { nm[i] = fst.symbols[i].name; va[i] = fst.symbols[i].value; }
+                ftier_count = dbt_ftier_load(&cpu, nm, va, fst.num_symbols, ftier_spec,
+                                             dbt_ftier_callout, dbt_ftier_fault,
+                                             g_guard_lo ? (uint32_t)(g_guard_lo - cpu.mem_base) : 0,
+                                             g_guard_hi ? (uint32_t)(g_guard_hi - cpu.mem_base) : 0,
+                                             &ftier_deopts, dbt_ftier_finish, &tier_depth, verbose);
+                free(nm); free(va);
+            } else
+                fprintf(stderr, "DBT: ftier: no symbol table; running without it\n");
+            s32x_symtab_free(&fst);
+        }
+        tier_count_targets = verbose;
+        tier_count += ftier_count;
+        if (ftier_count) dbt_hooks_sort(&cpu);
+#else
+        fprintf(stderr, "DBT: this DBT has no function tier (arm64 only); running without it\n");
+#endif
+    }
 
     clock_gettime(CLOCK_MONOTONIC, &start);
 #if defined(__x86_64__) || defined(__i386__) || defined(__aarch64__)
@@ -2983,6 +3079,9 @@ int main(int argc, char **argv) {
         {
             fprintf(stderr, "DBT: tier: %d functions, %" PRIu64 " calls out (%" PRIu64 " to native code), %" PRIu64 " unwound\n",
                     tier_count, tier_callouts, tier_direct, tier_unwinds);
+            if (ftier_count)
+                fprintf(stderr, "DBT: ftier: %d functions, %u returns to the blocks partway (%" PRIu64 " in calls out)\n",
+                        ftier_count, ftier_deopts, ftier_resumed);
             if (tier_callouts) tier_print_targets();
         }
 #endif

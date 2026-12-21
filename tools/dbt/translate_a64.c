@@ -4041,7 +4041,21 @@ static bool emit_hook_stub_a64(translate_ctx_t *ctx, translated_block_t *block, 
         emit_add_x64_imm(e, W0, W20, GUEST_REG_OFFSET(0));
         emit_mov_x64_x64(e, W1, W21);
         emit_a64_call_host(e, ctx->cpu->hooks[idx].tier_fn);
+        size_t resume_patch = 0;
+        if (ctx->cpu->hooks[idx].tier_resumes) {
+            // the DBT's own tier returns 0, or the pc where the blocks go on
+            resume_patch = emit_offset(e);
+            emit_cbnz_w32(e, W0, 0);
+        }
         emit_a64_stub_epilogue(ctx);
+        if (ctx->cpu->hooks[idx].tier_resumes) {
+            patch_imm19_branches(e, &resume_patch, 1, emit_offset(e));
+            emit_ldp_x64_post(e, W29, W30, WZR, 16);
+            emit_str_w32_imm(e, W0, W20, CPU_PC_OFFSET);
+            emit_mov_w32_imm32(e, W0, EXIT_INDIRECT);
+            emit_str_w32_imm(e, W0, W20, CPU_EXIT_REASON_OFFSET);
+            emit_ret_lr(e);
+        }
         block->flags |= BLOCK_FLAG_INDIRECT | BLOCK_FLAG_RETURN;
         block->guest_size = 4;
         return !e->overflow;
