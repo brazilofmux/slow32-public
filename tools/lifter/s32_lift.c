@@ -186,6 +186,7 @@ static uint32_t header_flags;
 
 /* Basic block tracking */
 static bool *block_starts;  /* indexed by instruction index: (pc - code_base)/4 */
+static bool *jump_target;   /* likewise: a branch, a jump or a data word goes here */
 static bool *addr_taken;    /* likewise: a data word holds this instruction's address
                              * (a jump table's entry, a function pointer) */
 
@@ -381,12 +382,14 @@ static void find_block_starts_and_functions(void) {
     /* Instructions whose address a data word holds: the places an
      * indirect jump within a function can go (a switch's jump table) */
     addr_taken = calloc(num_inst, sizeof(bool));
+    jump_target = calloc(num_inst, sizeof(bool));
     for (int d = 0; d < num_data_secs; d++)
         for (uint32_t o = 0; o + 4 <= data_secs[d].size; o += 4) {
             uint32_t w;
             memcpy(&w, data_secs[d].data + o, 4);
             if (pc_in_code(w)) {
                 addr_taken[pc_to_idx(w)] = true;
+                jump_target[pc_to_idx(w)] = true;
                 mark_block_start(w);
             }
         }
@@ -454,6 +457,7 @@ static void find_block_starts_and_functions(void) {
             int32_t offset = imm_b(inst);
             uint32_t target = pc + 4 + offset;  /* branches are PC+4 relative */
             mark_block_start(target);
+            if (pc_in_code(target)) jump_target[pc_to_idx(target)] = true;
             if (i + 1 < num_inst) mark_block_start(pc + 4);
             break;
         }
@@ -461,6 +465,7 @@ static void find_block_starts_and_functions(void) {
             int32_t offset = imm_j(inst);
             uint32_t target = pc + offset;
             mark_block_start(target);
+            if (RD(inst) == 0 && pc_in_code(target)) jump_target[pc_to_idx(target)] = true;
             if (i + 1 < num_inst) mark_block_start(pc + 4);
             break;
         }
@@ -514,6 +519,24 @@ static struct {
 } vf[32];
 static bool raise_selects = true;   /* -no-raise turns it off, for A/B */
 
+/* -abi: the program keeps SLOW-32's calling convention (the LLVM back
+ * end's and stage08's): a callee reads its arguments in r3-r10 and sp,
+ * and the caller reads its result in r1-r2 and nothing else it did not
+ * keep in a callee-saved register, which here a callee cannot touch:
+ * each function holds the registers in locals of its own.  So a call
+ * writes r3-r10 and sp to @regs and reads r1-r2 back, a return writes
+ * r1-r2, and the rest stays in host registers across the call.  Stores
+ * through sp skip the MMIO doorbell check: the stack is not MMIO. */
+static bool abi_calls;
+
+/* -abi: in a function's first block, when no jump comes back to it,
+ * which registers it has not yet written: there a callee-saved register
+ * (or lr) holds only what its caller left in @regs, which no one reads,
+ * so the prologue's saving it to the stack is dropped (and with it the
+ * epilogue's restoring it, a load opt then removes as dead) */
+static bool in_entry_block;
+static bool written[32];
+
 static void vf_clear(void) {
     for (int i = 0; i < 32; i++) { vf[i].val = -1; vf[i].kind = VF_NONE; }
 }
@@ -536,6 +559,7 @@ static void write_reg(int reg, int t) {
     fprintf(out, "  store i32 %%t%d, ptr %%r%d\n", t, reg);
     vf[reg].val = t;
     vf[reg].kind = VF_NONE;
+    written[reg] = true;
 }
 
 /* A register's value as one temp for the whole block: the temp last
@@ -716,8 +740,9 @@ static int emit_mem_addr(int base_temp, int32_t offset, int size,
 
 /* Helper to emit a call to s32_mmio_service if an address is in the MMIO trigger range.
  * Currently triggers on REQ_HEAD (base + 0) or RESP_TAIL (base + 0x2004) writes. */
-static void emit_mmio_check(int addr_temp, uint32_t pc) {
+static void emit_mmio_check(int addr_temp, uint32_t pc, int base_reg) {
     if (!(header_flags & S32X_FLAG_MMIO) || mmio_base == 0) return;
+    if (abi_calls && base_reg == 29) return;   /* -abi: the stack is not MMIO */
 
     int is_req_head = T();
     fprintf(out, "  %%t%d = icmp eq i32 %%t%d, %u\n", is_req_head, addr_temp, mmio_base);
@@ -744,7 +769,45 @@ static void emit_flush_regs(void) {
     }
 }
 
+static void flush_reg(int i) {
+    int t = T();
+    fprintf(out, "  %%t%d = load i32, ptr %%r%d\n", t, i);
+    int gep = T();
+    fprintf(out, "  %%t%d = getelementptr [32 x i32], ptr @regs, i64 0, i64 %d\n", gep, i);
+    fprintf(out, "  store i32 %%t%d, ptr %%t%d\n", t, gep);
+}
+
+/* Before a call or a tail call */
+static void emit_flush_args(void) {
+    if (!abi_calls) { emit_flush_regs(); return; }
+    for (int i = 3; i <= 10; i++) flush_reg(i);
+    flush_reg(29);
+}
+
+/* At a return */
+static void emit_flush_result(void) {
+    if (!abi_calls) { emit_flush_regs(); return; }
+    flush_reg(1);
+    flush_reg(2);
+}
+
+static void emit_reload_regs(void);
+static void emit_reload_result(void);
+
 /* Reload local allocas (r1-r31) from @regs global */
+/* After a call */
+static void emit_reload_result(void) {
+    if (!abi_calls) { emit_reload_regs(); return; }
+    vf_clear();
+    for (int i = 1; i <= 2; i++) {
+        int gep = T();
+        fprintf(out, "  %%t%d = getelementptr [32 x i32], ptr @regs, i64 0, i64 %d\n", gep, i);
+        int t = T();
+        fprintf(out, "  %%t%d = load i32, ptr %%t%d\n", t, gep);
+        fprintf(out, "  store i32 %%t%d, ptr %%r%d\n", t, i);
+    }
+}
+
 static void emit_reload_regs(void) {
     vf_clear();
     for (int i = 1; i < 32; i++) {
@@ -1397,12 +1460,15 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
 
     /* ---- Stores ---- */
     case OP_STW: {
+        if (abi_calls && in_entry_block && rs1 == 29 && !written[rs2] &&
+            ((rs2 >= 11 && rs2 <= 28) || rs2 == 30 || rs2 == 31))
+            return false;   /* a callee-saved register's incoming value */
         int base = read_reg(rs1);
         int val = read_reg(rs2);
         int addr;
         int ptr = emit_mem_addr(base, imm_s(inst), 4, true, pc, &addr);
         fprintf(out, "  store i32 %%t%d, ptr %%t%d, align 1\n", val, ptr);
-        emit_mmio_check(addr, pc);
+        emit_mmio_check(addr, pc, rs1);
         return false;
     }
     case OP_STH: {
@@ -1413,7 +1479,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int half = T();
         fprintf(out, "  %%t%d = trunc i32 %%t%d to i16\n", half, val);
         fprintf(out, "  store i16 %%t%d, ptr %%t%d, align 1\n", half, ptr);
-        emit_mmio_check(addr, pc);
+        emit_mmio_check(addr, pc, rs1);
         return false;
     }
     case OP_STB: {
@@ -1424,7 +1490,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int byte_val = T();
         fprintf(out, "  %%t%d = trunc i32 %%t%d to i8\n", byte_val, val);
         fprintf(out, "  store i8 %%t%d, ptr %%t%d, align 1\n", byte_val, ptr);
-        emit_mmio_check(addr, pc);
+        emit_mmio_check(addr, pc, rs1);
         return false;
     }
 
@@ -1467,16 +1533,16 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
             fprintf(out, "  %%t%d = add i32 0, %u\n", t, pc + 4);
             write_reg(rd, t);
             /* Flush registers, call function, reload */
-            emit_flush_regs();
+            emit_flush_args();
             fprintf(out, "  call void @func_0x%x(ptr %%mem)\n", target);
-            emit_reload_regs();
+            emit_reload_result();
             /* Fall through to next instruction (not a terminator) */
             return false;
         }
 
         if (rd == 0 && is_func_entry(target) && !pc_in_cur_func(target)) {
             /* Tail call to another function: JAL r0, target */
-            emit_flush_regs();
+            emit_flush_args();
             fprintf(out, "  call void @func_0x%x(ptr %%mem)\n", target);
             fprintf(out, "  ret void\n");
             return true;
@@ -1511,7 +1577,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
 
         /* JALR r0, r31, 0 → function return */
         if (rd == 0 && rs1 == 31 && offset == 0) {
-            emit_flush_regs();
+            emit_flush_result();
             fprintf(out, "  ret void\n");
             return true;
         }
@@ -1521,9 +1587,9 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
             int t = T();
             fprintf(out, "  %%t%d = add i32 0, %u\n", t, pc + 4);
             write_reg(rd, t);
-            emit_flush_regs();
+            emit_flush_args();
             fprintf(out, "  call void @s32_dispatch(ptr %%mem, i32 %%t%d)\n", target);
-            emit_reload_regs();
+            emit_reload_result();
             return false;
         }
 
@@ -1539,7 +1605,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         fprintf(out, "  ]\n");
         /* Default: tail call via dispatch */
         fprintf(out, "\njalr_tail_%x:\n", pc);
-        emit_flush_regs();
+        emit_flush_args();
         fprintf(out, "  call void @s32_dispatch(ptr %%mem, i32 %%t%d)\n", target);
         fprintf(out, "  ret void\n");
         return true;
@@ -1731,6 +1797,8 @@ static void emit_function(int func_idx) {
             fprintf(out, "\npc_0x%x:\n", pc);
             in_block = true;
             vf_clear();
+            in_entry_block = pc == fstart && !jump_target[i];
+            if (pc == fstart) memset(written, 0, sizeof written);
         }
 
         if (!in_block) {
@@ -1823,6 +1891,7 @@ static void usage(const char *prog) {
     fprintf(stderr, "  -safe: Enable runtime bounds checking\n");
     fprintf(stderr, "  -triple T: the IR's target triple (default: none, the host's)\n");
     fprintf(stderr, "  -no-raise: lift selects as the mask arithmetic they are written as\n");
+    fprintf(stderr, "  -abi: trust the calling convention; calls pass r3-r10, sp and r1-r2 only\n");
     exit(1);
 }
 
@@ -1835,6 +1904,8 @@ int main(int argc, char **argv) {
             output = argv[++i];
         } else if (strcmp(argv[i], "-safe") == 0) {
             safe_mode = true;
+        } else if (strcmp(argv[i], "-abi") == 0) {
+            abi_calls = true;
         } else if (strcmp(argv[i], "-no-raise") == 0) {
             raise_selects = false;
         } else if (strcmp(argv[i], "-triple") == 0 && i + 1 < argc) {
