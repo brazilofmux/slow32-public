@@ -683,6 +683,48 @@ sorter's helpers into `vdbeSorterSort` and the pager's into their callers.
 The next levers are which registers live values stay in across calls,
 and inlining small callees.
 
+### Round 6 of step 2: registers, and where the time goes
+
+A new profile after round 5 put `sqlite3BtreeIndexMoveto` at about 8
+samples, down from 39.  The split call through a pointer had done what
+this round meant to do there.  Two other changes followed.
+
+- **Arguments stay where they arrive.**  The allocator gives r4-r10 the
+  host registers they come in (x1-x7) when those are free, and r1 and r2
+  the ones they return in.  The pool used to hand out x9-x15 first, so
+  a small function began by moving its arguments: `vdbeRecordCompareInt`
+  moved nine and now moves three.
+- **Calls through the linker's stubs.**  A call to a `lui/addi/jalr r0`
+  stub was made exactly, every register stored to cr before it and
+  loaded after.  The stub's own shape doesn't keep the convention.
+  SQLite's digit loop in `sqlite3_str_vappendf` stored and loaded thirty
+  registers for each digit around its call to `__udivdi3`.  `conforming`
+  now follows the stub, as `tier_call` does at run time.  A hooked routine
+  keeps the convention by its hook's contract, and memcpy, memmove,
+  memset and memcmp by the DBT's native routines.
+
+| SQLite | instructions | cycles | time |
+|---|---|---|---|
+| round 5 | 20.35 G | 3.35 G | 0.78 s |
+| arguments where they arrive | 19.81 G | 3.37 G | 0.78 s |
+| and stubs followed | 19.66 G | 3.20 G | 0.77 s |
+
+Lua went from 0.580 s to 0.546 s, and `table.sort` from 1.46 s to 1.37 s.
+
+**Where the time goes.**  Loading is now a large share of SQLite's run.
+The tier analyses and translates all 2,464 functions in 0.127 s:
+arguments settle in 52 ms, translation takes 29 ms, and the shape
+analysis takes the rest.  The LLVM tier compiled ahead of time and
+loads in 3 ms.  Without loading, SQLite runs in about 0.64 s against
+the LLVM tier's 0.61 s.  Lua loads in 0.035 s and then runs in about
+0.51 s, against the LLVM tier's 0.57 s.
+
+A note on measuring: a DBT built outside the tree needs
+`runtime/builtins.c` beside it, or it installs no hooks (the Makefile
+takes the hook tags from that source).  Round 4's "before" column was
+measured without hooks; with them, round 3 takes 0.954 s on SQLite, so
+that comparison stands.
+
 ## Where this goes: the DBT by default, the lifter when it is not enough
 
 The user's direction (2026-12-21): a program you develop runs under the

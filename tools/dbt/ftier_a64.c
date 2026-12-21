@@ -360,8 +360,26 @@ static void fn_init(fn_t *fn, uint32_t addr) {
 static void fn_free(fn_t *fn) { free(fn->f); free(fn->st); free(fn->orph); }
 
 // Does the function at addr keep the calling convention, by its shape?
-// A call to one that may not is made exactly (plan).
+// A call to one that may not is made exactly (plan).  A stub of the
+// linker's -- lui rX / addi rX / jalr r0, rX, with rX a register a call
+// clobbers anyway -- is followed to where it goes, as tier_call follows
+// it.  A hooked routine keeps the convention by its hook's contract, and
+// memcpy and its kind by the DBT's native ones (tier_native).
 static bool conforming(uint32_t addr) {
+    const dbt_cpu_state_t *cpu = ld.cpu;
+    for (int k = 0; k < 4; k++) {
+        if ((addr & 3) || addr > cpu->code_limit || cpu->code_limit - addr < 12) break;
+        const uint32_t *w = (const uint32_t *)(cpu->mem_base + addr);
+        decoded_inst_t a = decode_instruction(w[0]), b = decode_instruction(w[1]), c = decode_instruction(w[2]);
+        if (a.opcode != OP_LUI || b.opcode != OP_ADDI || c.opcode != OP_JALR) break;
+        if (a.rd == 0 || b.rd != a.rd || b.rs1 != a.rd || c.rd != 0 || c.rs1 != a.rd) break;
+        if (!(CALLDEF & BIT(a.rd))) return false;
+        addr = (uint32_t)a.imm + (uint32_t)b.imm + (uint32_t)c.imm;
+    }
+    if (dbt_hook_at(cpu, addr) >= 0) return true;
+    if (cpu->intrinsics_enabled && (addr == cpu->intrinsic_memcpy || addr == cpu->intrinsic_memmove ||
+                                    addr == cpu->intrinsic_memset || addr == cpu->intrinsic_memcmp))
+        return true;
     uint32_t lo = 0, hi = ld.ns;
     while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] < addr) lo = m + 1; else hi = m; }
     if (lo >= ld.ns || ld.starts[lo] != addr) return false;
@@ -747,6 +765,7 @@ static void allocate(fn_t *fn) {
     for (int r = 0; r < 32; r++) { fn->host[r] = -1; fn->slot[r] = -1; fn->hslot[r] = -1; }
     const int NCS = 8, NCL = (int)(sizeof CL_POOL / sizeof CL_POOL[0]);
     int ncs = 0, ncl = 0, nslot = 0;
+    uint32_t cl_taken = 0;
     // the heaviest first: across calls a callee-saved host register if one
     // is left, else a caller-saved one kept in the frame around the calls;
     // otherwise a caller-saved one first
@@ -759,7 +778,15 @@ static void allocate(fn_t *fn) {
         bool acr = across & BIT(best);
         if (acr && ncs < NCS) fn->host[best] = CS_POOL[ncs++];
         else if (ncl < NCL) {
-            fn->host[best] = CL_POOL[ncl++];
+            // where the value arrives or leaves if that is free: an argument
+            // in w1-w7 at the register entry and at a call, r1 and r2 in w1
+            // and w2 at a return; else the next in the pool
+            int want = best >= 4 && best <= 10 ? best - 3 : best <= 2 ? best : -1;
+            int h = -1;
+            if (want >= 0 && !(cl_taken & BIT(want))) h = want;
+            for (int k = 0; h < 0 && k < NCL; k++) if (!(cl_taken & BIT(CL_POOL[k]))) h = CL_POOL[k];
+            cl_taken |= BIT(h); ncl++;
+            fn->host[best] = h;
             if (acr) fn->hslot[best] = 4 * nslot++;
         }
         else if (ncs < NCS) fn->host[best] = CS_POOL[ncs++];
