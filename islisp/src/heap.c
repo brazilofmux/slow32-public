@@ -95,10 +95,17 @@ static void storage_exhausted(void) {
  * when full, signals a <storage-exhausted> and lends the handler a
  * reserve, given back when the program is well below the limit again;
  * full a second time before then, the interpreter stops. */
-long stack_room = 3584L * 1024;   /* main sets it to STACK_ROOM */
+char *stack_floor;
+static int stack_lent;
+
+void stack_init(void) {
+    stack_floor = (char *)gc_stack_base - STACK_ROOM;
+}
+
 void stack_exhausted(void) {
-    if (stack_room > STACK_ROOM) fatal("stack exhausted (recursion too deep)");
-    stack_room = STACK_ROOM + 384L * 1024;
+    if (stack_lent) fatal("stack exhausted (recursion too deep)");
+    stack_lent = 1;
+    stack_floor = (char *)gc_stack_base - (STACK_ROOM + 384L * 1024);
     err_why("<STORAGE-EXHAUSTED>", "the stack is full: recursion too deep", 0);
 }
 
@@ -143,15 +150,30 @@ void fatal(const char *msg) {
  * same as exhausting the C stack. */
 #define ROOT_RESERVE 16384
 static long root_limit;
+
+/* out of line, so that gc_push needs no frame of its own */
+__attribute__((noinline)) ISL_NORETURN static void root_full(void) {
+    if (root_limit == gc_cap) fatal("root stack exhausted (recursion too deep)");
+    root_limit = gc_cap;
+    err_why("<STORAGE-EXHAUSTED>", "the root stack is full: recursion too deep, or too many arguments", 0);
+}
+
 long gc_push(val v) {
-    if (gc_sp >= root_limit) {
-        if (root_limit == gc_cap) fatal("root stack exhausted (recursion too deep)");
-        root_limit = gc_cap;
-        err_why("<STORAGE-EXHAUSTED>", "the root stack is full: recursion too deep, or too many arguments", 0);
-    }
-    if (root_limit == gc_cap && gc_sp < (gc_cap - ROOT_RESERVE) / 2) root_limit = gc_cap - ROOT_RESERVE;
+    if (gc_sp >= root_limit) root_full();
     gc_roots[gc_sp] = v;
     return gc_sp++;
+}
+
+/* A non-local exit to the frame at frame, whose root stack was gc_sp_then
+ * high: the C stack's and the root stack's reserves come back when the
+ * program lands below half of each limit (a handler of a full one leaves
+ * by a non-local exit, at the latest to the top level) */
+void limits_recover(const void *frame, long gc_sp_then) {
+    if (stack_lent && (char *)gc_stack_base - (const char *)frame < STACK_ROOM / 2) {
+        stack_lent = 0;
+        stack_floor = (char *)gc_stack_base - STACK_ROOM;
+    }
+    if (root_limit == gc_cap && gc_sp_then < (gc_cap - ROOT_RESERVE) / 2) root_limit = gc_cap - ROOT_RESERVE;
 }
 
 void gc_pop_to(long sp) { gc_sp = sp; }

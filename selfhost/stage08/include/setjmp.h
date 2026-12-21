@@ -8,6 +8,6 @@
 typedef int jmp_buf[21];
 
 int setjmp(jmp_buf env);
-void longjmp(jmp_buf env, int val);
+_Noreturn void longjmp(jmp_buf env, int val);   /* C11 7.13.2.1 */
 
 #endif

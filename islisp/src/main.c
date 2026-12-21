@@ -122,7 +122,7 @@ int main(int argc, char **argv) {
     volatile uintptr_t stack_top = 0;
     const char *env_lib = getenv("ISLISP_LIB");
     gc_stack_base = (val *)&stack_top;
-    stack_room = STACK_ROOM;
+    stack_init();
     if (env_lib) isl_libdir = env_lib;
     if (getenv("ISLISP_LINEBUF")) setvbuf(stdout, NULL, _IOLBF, 0);   /* for finding where a run stops */
     heap_init();

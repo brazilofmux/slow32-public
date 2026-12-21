@@ -512,3 +512,34 @@ implementation, beside Easy-ISLisp.  No defect could give a correct
 program a wrong answer.  One report said too little: a closed stream
 read or written was `Error: <STREAM-ERROR>` and nothing more; it says
 `#<stream> is closed` now.  `tests/cases/conditions`.
+
+### 24. [RESOLVED 2026-12-20] The limits' checks cost a quarter of the time
+
+22's checks for a full store were on the hottest paths: every eval,
+every gc_push and every equal compared the C stack's depth with a
+limit read from memory, then checked again whether a lent reserve could
+be taken back.  clang made gc_push a function with a frame for the
+error path it had inlined.  tests/lists.lsp went from 3.92 to 4.84
+billion instructions; the builder's arm64 round timed out on it under
+the reference interpreter.
+
+Now each check is one compare with a limit worked out once
+(stack_floor, root_limit, dyn_limit), the error paths are out of line
+and noreturn (fatal, isl_error, err_why, nlx_throw and the three
+store-full routines), and the reserves come back where a handler is
+left: nlx_throw, through which every way out of one goes, top level
+included (limits_recover).  lists.lsp: 3.90 billion.  The same change
+made gc_push frameless.
+
+The noreturn on nlx_throw showed SLOW-32's <setjmp.h> declaring
+longjmp without it, which C11 7.13.2.1 has; the kit's <stdlib.h> had it
+on none of exit, abort and _Exit either.  Both libraries' headers say so
+now; the runtime's archives come out the same.
+
+And the stage08 build had not built since 0ad7c615 (12-19), whose
+system() decodes a wait status with <sys/wait.h>, a header the kit's
+library has not: SLOW-32 runs no commands, and its system() returns -1
+in both libraries.  builtin.c takes the header and the decoding only
+off SLOW-32 now.  tests/run-tests.sh had thrown the failed build away
+and compared the stage08 binary left from before it: a failed build is
+a failure now, and leaves no binary behind.

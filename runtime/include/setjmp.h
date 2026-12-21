@@ -9,7 +9,7 @@ extern "C" {
 typedef int jmp_buf[21];
 
 int setjmp(jmp_buf env);
-void longjmp(jmp_buf env, int val);
+__attribute__((noreturn)) void longjmp(jmp_buf env, int val);   /* C11 7.13.2.1 */
 
 #ifdef __cplusplus
 }

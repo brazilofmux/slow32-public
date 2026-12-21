@@ -12,9 +12,9 @@ void free(void *ptr);
 void *calloc(size_t nmemb, size_t size);
 void *realloc(void *ptr, size_t size);
 
-void exit(int status);
-void _Exit(int status);
-void abort(void);
+_Noreturn void exit(int status);
+_Noreturn void _Exit(int status);
+_Noreturn void abort(void);
 int atexit(void (*function)(void));
 int system(const char *command);
 char *getenv(const char *name);

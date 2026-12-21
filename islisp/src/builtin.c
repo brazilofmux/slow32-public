@@ -10,7 +10,9 @@
 #include <math.h>
 #include <time.h>
 #include <unistd.h>
-#include <sys/wait.h>
+#ifndef __slow32__
+#include <sys/wait.h>   /* a host's system() returns a wait status */
+#endif
 
 val mk_bool(int b) { return b ? T : NIL; }
 
@@ -476,7 +478,9 @@ static val bi_system(int argc, val *argv) {
     if (!IS_STR(argv[0])) err_domain(argv[0], "<string>");
     {   /* the command's exit status; -1 where there is no shell, as on SLOW-32 */
         int r = system(STR(argv[0])->data);
+#ifndef __slow32__
         if (r != -1 && WIFEXITED(r)) r = WEXITSTATUS(r);
+#endif
         return int_from_long(r);
     }
 }

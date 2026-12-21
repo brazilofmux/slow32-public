@@ -114,13 +114,14 @@ static val lookup_fun(val sym, val env) {
 
 /* ---------- dynamic variables ---------- */
 
+__attribute__((noinline)) ISL_NORETURN static void dyn_full(void) {
+    if (dyn_limit == dyn_cap) fatal("dynamic binding stack exhausted");
+    dyn_limit = dyn_cap;
+    err_why("<STORAGE-EXHAUSTED>", "the dynamic-binding stack is full", 0);
+}
+
 void dyn_bind(val sym, val value) {
-    if (dyn_sp >= dyn_limit) {
-        if (dyn_limit == dyn_cap) fatal("dynamic binding stack exhausted");
-        dyn_limit = dyn_cap;
-        err_why("<STORAGE-EXHAUSTED>", "the dynamic-binding stack is full", 0);
-    }
-    if (dyn_limit == dyn_cap && dyn_sp < (dyn_cap - 1024) / 2) dyn_limit = dyn_cap - 1024;
+    if (dyn_sp >= dyn_limit) dyn_full();
     dyn_syms[dyn_sp] = sym;
     dyn_olds[dyn_sp] = SYM(sym)->dyn;
     dyn_sp++;
@@ -158,6 +159,13 @@ void nlx_pop(nlx_t *f) {
     f->active = 0;
 }
 
+/* The stores' reserves come back on a non-local exit that lands well
+ * below their limits (heap.c, limits_recover) */
+static void nlx_recover(nlx_t *f) {
+    limits_recover(f, f->gc_sp);
+    if (dyn_limit == dyn_cap && f->dyn_sp < (dyn_cap - 1024) / 2) dyn_limit = dyn_cap - 1024;
+}
+
 /* Transfer control to target with value, running the unwind-protect
  * cleanups and restoring the dynamic state of every frame crossed. */
 void nlx_throw(nlx_t *target, val value) {
@@ -173,6 +181,7 @@ void nlx_throw(nlx_t *target, val value) {
             f->pending = target;
             f->pending_value = value;
             nlx_top = f;
+            nlx_recover(f);
             dyn_unwind_to(f->dyn_sp);
             gc_sp = f->gc_sp;
             eval_depth = f->eval_depth;
@@ -183,6 +192,7 @@ void nlx_throw(nlx_t *target, val value) {
     if (!f) fatal("non-local exit to a frame that is no longer established");
     nlx_top = target;
     target->value = value;
+    nlx_recover(target);
     dyn_unwind_to(target->dyn_sp);
     gc_sp = target->gc_sp;
     eval_depth = target->eval_depth;

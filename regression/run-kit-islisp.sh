@@ -24,7 +24,9 @@
 #
 # Usage: ./run-kit-islisp.sh [test-name ...]
 # Env:   KIT (default ~/s32x), ISLISP (default $KIT/islisp.s32x), SLOW32,
-#        SLOW32_FAST, SLOW32_DBT, QEMU_S32, TIMEOUT (secs, default 120).
+#        SLOW32_FAST, SLOW32_DBT, QEMU_S32, TIMEOUT (secs, default 300:
+#        lists.lsp takes 30 s on the reference interpreter on an M5, and
+#        a few times that on a slow arm64 builder).
 # Exit:  0 every engine printed the expected output, 1 a mismatch, 2 setup.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -37,7 +39,7 @@ QEMU_S32="${QEMU_S32:-$HOME/qemu/build/qemu-system-slow32}"
 KIT="${KIT:-$HOME/s32x}"
 ISLISP="${ISLISP:-$KIT/islisp.s32x}"
 TESTS="$SLOW32_BASE/islisp/tests"
-TIMEOUT="${TIMEOUT:-120}"
+TIMEOUT="${TIMEOUT:-300}"
 
 if [ ! -f "$ISLISP" ]; then
     echo "ERROR: no islisp at $ISLISP (set KIT or ISLISP)" >&2

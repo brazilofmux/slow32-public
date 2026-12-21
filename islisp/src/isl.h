@@ -167,6 +167,11 @@ extern val sym_reason, sym_reason_object;   /* a <program-error>'s reason and it
 #define ENV(v)   ((env_t *)(v))
 
 /* heap.c */
+/* A function that never returns: the compiler then keeps the code that
+ * calls one on an error path off the path that does not (gc_push, the
+ * type checks of every builtin) */
+#define ISL_NORETURN __attribute__((noreturn))
+
 void  heap_init(void);
 obj  *heap_alloc(int tag, size_t bytes);
 void  gc_collect(void);
@@ -175,15 +180,18 @@ extern val  *gc_stack_base;          /* the C stack's high end, recorded by main
 /* The C stack a program may use before a <storage-exhausted>: 3.5 MB of
  * the 4 MB SLOW-32 islisp is linked with, 7 of a 64-bit host's usual 8.
  * The rest is for the handler and the report.  Every C function that
- * recurses on a program's data or forms calls stack_check. */
+ * recurses on a program's data or forms calls stack_check, which is
+ * one compare: eval calls it, and it was once a quarter of the time.
+ * The reserve a handler is lent comes back in nlx_throw, on the way
+ * out of the handler (limits_recover). */
 #define STACK_ROOM (sizeof(void *) == 4 ? 3584L * 1024 : 7168L * 1024)
-extern long stack_room;
-void stack_exhausted(void);
+extern char *stack_floor;           /* the lowest address the C stack may reach */
+void stack_init(void);
+ISL_NORETURN void stack_exhausted(void);
+void limits_recover(const void *frame, long gc_sp_then);
 static inline void stack_check(void) {
     char here;
-    long used = (long)((char *)gc_stack_base - &here);
-    if (used > stack_room) stack_exhausted();
-    else if (stack_room > STACK_ROOM && used < STACK_ROOM / 2) stack_room = STACK_ROOM;   /* recovered */
+    if (&here < stack_floor) stack_exhausted();
 }
 extern long  gc_sp;
 extern long  gc_cap;
@@ -283,7 +291,7 @@ typedef struct nlx {
     val env;
 } nlx_t;
 extern nlx_t *nlx_top;
-void  nlx_throw(nlx_t *target, val value);      /* never returns */
+ISL_NORETURN void nlx_throw(nlx_t *target, val value);
 void  nlx_push(nlx_t *f, int kind, val tag);
 void  nlx_pop(nlx_t *f);
 
@@ -298,7 +306,7 @@ void  dyn_unwind_to(long sp);
 void  cond_init(void);
 val   signal_condition(val condition, int continuable);
 val   mk_condition(val cls, int nargs, val *initargs);
-void  isl_error(const char *clsname, ...);           /* signal a condition of class <clsname>; never returns */
+ISL_NORETURN void isl_error(const char *clsname, ...);   /* signal a condition of class <clsname> */
 void  isl_simple_error(const char *fmt, ...);        /* <simple-error> with a message; never returns */
 void  err_domain(val obj, const char *expected_class);
 void  err_arity(val fn, int argc);
@@ -313,7 +321,7 @@ void  err_float_underflow(val op, val operands);
 void  err_parse(val string, const char *expected_class);
 void  err_program(void);
 void  err_prog(const char *reason, val obj);
-void  err_why(const char *clsname, const char *reason, val obj);   /* the same, of any error class */   /* <program-error>: ~S in reason stands for obj (0: none) */
+ISL_NORETURN void err_why(const char *clsname, const char *reason, val obj);   /* the same, of any error class */   /* <program-error>: ~S in reason stands for obj (0: none) */
 void  err_control(const char *reason, val obj);
 void  err_stream(val stream);
 void  err_end_of_stream(val stream);
@@ -389,7 +397,7 @@ extern const char *load_where_file;   /* the file and line of the form being rea
 extern long load_where_line;
 extern const char *run_where_file;   /* the file and line of the top-level form being evaluated */
 extern long run_where_line;
-void  fatal(const char *msg);
+ISL_NORETURN void fatal(const char *msg);
 extern int isl_argc;
 extern char **isl_argv;
 extern const char *isl_libdir;

@@ -39,8 +39,15 @@ stale() {       # binary, then what it depends on
 if stale "$IDIR/out/islisp.s32x" "$ROOT/runtime/libm.s32a" "$ROOT/runtime/libc_mmio.s32a" "$ROOT/runtime/libs32.s32a"; then
     "$IDIR/build.sh" >/dev/null
 fi
+# A stage08 build that fails is a failure, and leaves no old binary for
+# the identity check to compare: one from before <sys/wait.h> came in,
+# which stage08's library has not, passed it for a day.
+S08_BUILD=ok
 if stale "$IDIR/out/islisp-stage08.s32x" "$KIT/selfhost/libm.s32a" "$KIT/selfhost/libc.s32a" "$KIT/cc.s32x"; then
-    "$IDIR/build.sh" stage08 >/dev/null
+    if ! "$IDIR/build.sh" stage08 >/dev/null; then
+        S08_BUILD=failed
+        rm -f "$IDIR/out/islisp-stage08.s32x"
+    fi
 fi
 
 echo "=== verify (host) ==="
@@ -51,7 +58,9 @@ echo "=== verify (SLOW-32, clang build) ==="
 if OUT=/tmp/islisp-gate-s32x "$HERE/run-verify.sh" --s32x | tail -1 | grep -q " 0 fail"; then PASS=$((PASS+1)); echo "  PASS"; else FAIL=$((FAIL+1)); echo "  FAIL"; fi
 
 echo "=== stage08 identity ==="
-if [ -f "$IDIR/out/islisp-stage08.s32x" ]; then
+if [ "$S08_BUILD" = failed ]; then
+    FAIL=$((FAIL+1)); echo "  FAIL (build.sh stage08 failed)"
+elif [ -f "$IDIR/out/islisp-stage08.s32x" ]; then
     OUT=/tmp/islisp-gate-stage08 "$HERE/run-verify.sh" --stage08 >/dev/null 2>&1
     diffs=0
     for f in /tmp/islisp-gate-s32x/ours/*.out; do
