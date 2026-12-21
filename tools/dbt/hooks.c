@@ -273,8 +273,9 @@ int dbt_hook_at(const dbt_cpu_state_t *cpu, uint32_t guest_pc)
         int lo = 0, hi = cpu->num_hooks - 1;
         while (lo <= hi) {
             int mid = (lo + hi) / 2;
-            uint32_t a = cpu->hooks[mid].guest_addr;
-            if (a == guest_pc) return mid;
+            int k = cpu->hook_order[mid];
+            uint32_t a = cpu->hooks[k].guest_addr;
+            if (a == guest_pc) return k;
             if (a < guest_pc) lo = mid + 1; else hi = mid - 1;
         }
         return -1;
@@ -294,6 +295,23 @@ static int hook_cmp(const void *a, const void *b)
 void dbt_hooks_sort(dbt_cpu_state_t *cpu)
 {
     qsort(cpu->hooks, (size_t)cpu->num_hooks, sizeof(dbt_hook_t), hook_cmp);
+    for (int i = 0; i < cpu->num_hooks; i++) cpu->hook_order[i] = (uint16_t)i;
+    cpu->hooks_sorted = true;
+}
+
+// After something is translated: the hooks stay where they are (a stub
+// holds its hook's index) and hook_order is sorted instead
+static const dbt_hook_t *order_hooks;
+static int order_cmp(const void *a, const void *b)
+{
+    uint32_t x = order_hooks[*(const uint16_t *)a].guest_addr, y = order_hooks[*(const uint16_t *)b].guest_addr;
+    return x < y ? -1 : x > y;
+}
+void dbt_hooks_reindex(dbt_cpu_state_t *cpu)
+{
+    for (int i = 0; i < cpu->num_hooks; i++) cpu->hook_order[i] = (uint16_t)i;
+    order_hooks = cpu->hooks;
+    qsort(cpu->hook_order, (size_t)cpu->num_hooks, sizeof(uint16_t), order_cmp);
     cpu->hooks_sorted = true;
 }
 

@@ -6,7 +6,8 @@
 # shell, each required to print the same bytes; then the clang-built
 # regression suite and the stage08-built kit corpus through their
 # differential harnesses with S32_FTIER=all in the environment, which
-# every engine but the DBT ignores.  The kit corpus is the leg that
+# every engine but the DBT ignores.  Then the same with S32_FTIER=jit and
+# a low count (Lua, SQLite, both differentials).  The kit corpus is the leg that
 # fails when a call is made to a function that does not keep the
 # calling convention as if it did (the kit's __moddi3 calls a helper
 # that answers in r11 and r12).  Last, a C++ program that throws, for
@@ -34,11 +35,12 @@ pass=0 fail=0
 TO=$(command -v timeout || command -v gtimeout || true)
 lim() { local t="$1"; shift; if [ -n "$TO" ]; then "$TO" "$t" "$@"; else "$@"; fi; }
 
-# one program on stdin, with the tier and without; $3 is the least the tier must take
+# one program on stdin, with the tier and without; $3 is the least the tier
+# must take; MODE is all, or jit:N
 same() {
     local n="$1" prog="$2" least="$3" in="$4"
     lim 120 "$DBT" "$prog" < "$in" > "$W/plain.out" 2>&1
-    lim 120 env S32_FTIER=all "$DBT" -v "$prog" < "$in" > "$W/tier.out" 2> "$W/tier.err"
+    lim 120 env S32_FTIER="${MODE:-all}" "$DBT" -v "$prog" < "$in" > "$W/tier.out" 2> "$W/tier.err"
     local use k
     use=$(grep -o "ftier: [0-9]* functions, [0-9]* returns to the blocks partway" "$W/tier.err")
     k=$(echo "$use" | grep -o "[0-9]* functions" | grep -o "[0-9]*")
@@ -60,6 +62,13 @@ if [ -f "$SQ" ]; then
 else
     echo "skip sqlite (run sqlite/build.sh)"
 fi
+# translating what turns hot (S32_FTIER=jit), with a low count so that
+# waves come early and often: counters in the blocks, entry blocks patched
+# while the program runs, calls to functions a later wave translates
+for f in "$ROOT"/lua/tests/*.lua "$HERE/tests/ftier-calls.lua"; do
+    MODE=jit:20 same "$(basename "$f") jit" "$LUA" 10 "$f"
+done
+[ -f "$SQ" ] && MODE=jit:20 same "tier-sqlite.sql jit" "$SQ" 50 "$ROOT/tools/lifter/tests/tier-sqlite.sql"
 
 # a program that unwinds: nothing taken, and the same answer
 CXX="$ROOT/regression/results/cpp-exceptions/test.s32x"
@@ -106,6 +115,16 @@ if [ -z "${FAST:-}" ]; then
         echo "ok   run-kit-differential.sh ($(grep -o "[0-9][0-9]* agree" "$W/kit.log" | tail -1))"; pass=$((pass+1))
     else
         echo "FAIL run-kit-differential.sh"; sed -n '/DIVERGENCES/,$p' "$W/kit.log" | head -8; fail=$((fail+1))
+    fi
+    if (cd "$ROOT/regression" && lim 1800 env S32_FTIER=jit:5 ./run-differential.sh > "$W/diff.log" 2>&1); then
+        echo "ok   run-differential.sh, jit:5 ($(grep -o "[0-9][0-9]* agree" "$W/diff.log" | tail -1))"; pass=$((pass+1))
+    else
+        echo "FAIL run-differential.sh, jit:5"; grep -A3 "Divergent" "$W/diff.log"; fail=$((fail+1))
+    fi
+    if (cd "$ROOT/regression" && lim 1800 env S32_FTIER=jit:5 ./run-kit-differential.sh > "$W/kit.log" 2>&1); then
+        echo "ok   run-kit-differential.sh, jit:5 ($(grep -o "[0-9][0-9]* agree" "$W/kit.log" | tail -1))"; pass=$((pass+1))
+    else
+        echo "FAIL run-kit-differential.sh, jit:5"; sed -n '/DIVERGENCES/,$p' "$W/kit.log" | head -8; fail=$((fail+1))
     fi
 fi
 

@@ -2106,6 +2106,17 @@ static uint64_t dbt_ftier_finish(uint32_t pc, uint32_t sp)
     return tier_nest(cpu, pc, NULL, true, sp, cpu->regs[31]);
 }
 
+// A counter of S32_FTIER=jit ran out: the functions that have become warm
+// are translated and their entry blocks patched into hook stubs.  At any
+// depth: nothing is freed.
+static void ftier_jit(void)
+{
+    dbt_ftier_wanted = 0;
+    const uint32_t *added;
+    int n = dbt_ftier_jit_wave(tier_cpu, &added);
+    for (int i = 0; i < n; i++) dbt_ftier_patch_entry(tier_ctx, added[i]);
+}
+
 // A call out of a function of the DBT's own tier: it has stored the
 // arguments, and sp, that differ from the register file
 static uint64_t dbt_ftier_callout(uint32_t pc)
@@ -2166,6 +2177,7 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
                 }
             }
             if (block) execute_cached_block(cpu, block);
+            if (__builtin_expect(dbt_ftier_wanted, 0)) ftier_jit();
             if (!cpu->halted) switch (cpu->exit_reason) {
             case EXIT_BRANCH: case EXIT_INDIRECT: case EXIT_BLOCK_END:
                 break;
@@ -2393,6 +2405,9 @@ static void run_dbt_stage4(dbt_cpu_state_t *cpu, block_cache_t *cache) {
         if (paranoid_mode || paranoid_lite_mode) {
             shadow_verify(&paranoid_shadow, cpu, block, dispatch_iter);
         }
+#if DBT_TIER
+        if (__builtin_expect(dbt_ftier_wanted, 0)) ftier_jit();
+#endif
 
         dbt_trace_branch_exit(cache, block, cpu);
 
@@ -3149,6 +3164,12 @@ int main(int argc, char **argv) {
 #if DBT_TIER
     } else if (tier_count) {
         run_dbt_stage4_tier(&cpu, &cache);
+        if (dbt_ftier_count_at) {               // S32_FTIER=jit: what the waves took
+            int waves = 0, taken = dbt_ftier_jit_taken(&waves);
+            tier_count += taken - ftier_count;
+            ftier_count = taken;
+            if (verbose) fprintf(stderr, "DBT: ftier: %d waves\n", waves);
+        }
         if (verbose)
         {
             fprintf(stderr, "DBT: tier: %d functions, %" PRIu64 " calls out (%" PRIu64 " to native code), %" PRIu64 " unwound\n",

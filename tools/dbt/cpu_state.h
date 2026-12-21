@@ -159,9 +159,10 @@ typedef struct {
     // Hooks (hooks.h, docs/dbt-hooks.md): guest routines the guest
     // declared hookable and this DBT knows, by entry address
     dbt_hook_t hooks[MAX_HOOKS];
-    bool hooks_sorted;             // by guest_addr (dbt_hooks_sort): looked up by halves
+    bool hooks_sorted;             // hook_order holds them by guest_addr: looked up by halves
     int num_hooks;
     uint32_t hook_lo, hook_hi;  // the range of hook entries, a quick filter
+    uint16_t hook_order[MAX_HOOKS];   // indices into hooks by guest_addr (dbt_hooks_sort, dbt_hooks_reindex)
 
 } dbt_cpu_state_t;
 

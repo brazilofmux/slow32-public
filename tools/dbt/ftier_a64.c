@@ -119,6 +119,7 @@ static bool ft_trace;
 static uint8_t *ft_buf;
 static size_t ft_used = 16;    // an offset of 0 in ft_entries is no function
 static uint32_t *ft_entries;   // by guest pc / 4: offset in ft_buf + 0 of a function of this tier, or 0
+static uint8_t *ft_jit_done;   // S32_FTIER=jit: per start, looked at by a wave (or never to be)
 static uint32_t ft_guard_lo, ft_guard_hi;   // the gap below the stack, guarded by the host                   // S32_FTIER_TRACE: each return to the blocks, on stderr
 
 static void ft_trace_deopt(uint32_t pc, uint32_t why) {
@@ -554,6 +555,13 @@ static void plan_flow(fn_t *fn) {
     }
     for (int i = 0; i < n; i++) {   // a call through a pointer may be a BLR (tier_pointer_call)
         f[i].dual = fn->st[i].set && f[i].kind == K_CALL && f[i].in.opcode == OP_JALR && ft_entries;
+        // and under S32_FTIER=jit, a call to a function a later wave may
+        // translate (tier_later_call)
+        if (fn->st[i].set && f[i].kind == K_CALL && f[i].in.opcode == OP_JAL && !f[i].exact && !f[i].direct &&
+            ft_jit_done && ft_entries) {
+            int k = start_index(f[i].pc + f[i].in.imm);
+            f[i].dual = k >= 0 && !ft_jit_done[k];
+        }
         if (f[i].dual) fn->has_direct = true;
     }
     // dirty: may differ from cr (forward, union)
@@ -1187,6 +1195,57 @@ static bool cs_host(int h) { return h == 19 || (h >= 22 && h <= 28); }
 // (those in caller-saved host registers go by cr).  Otherwise out through
 // the DBT as an exact call: what differs goes to cr, and the callee-saved
 // registers come back from it.
+// A call to a function a later wave may translate (S32_FTIER=jit): if
+// ft_entries has it now, its register entry with all the arguments, as a
+// direct call; else out through the DBT, as any call to a function that
+// keeps the convention.
+static void tier_later_call(gen_t *g, const fi_t *x) {
+    emit_ctx_t *e = &g->e;
+    fn_t *fn = g->fn;
+    uint32_t target = x->pc + (uint32_t)x->in.imm;
+    uint32_t L = x->live_out;
+    keep_sp(g, x);
+    emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)&ft_entries[target / 4]);
+    emit_ldr_w32_imm(e, T1, T2, 0);
+    size_t s1 = emit_offset(e); emit_cbz_w32(e, T1, 0);
+    emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_buf);
+    emit_inst(e, 0x8B000000u | (T1 << 16) | (T2 << 5) | T1);   // add x17, x8, x17
+    emit_ldr_w32_imm(e, T0, 20, TIER_LR);
+    emit_str_w32_imm(e, T0, 20, CR(31));
+    call_args(g, x, ARGMASK);
+    emit_inst(e, 0xD63F0000u | (T1 << 5));          // blr x17
+    size_t done = emit_offset(e);
+    emit_cbz_w32(e, 0, 0);
+    emit_ldr_w32_imm(e, 1, 31, fn->dslot);
+    call_host(g, (void *)ld.finish);
+    emit_ldr_w32_imm(e, 1, 20, CR(1));
+    emit_ldr_w32_imm(e, 2, 20, CR(2));
+    patch(g, done, emit_offset(e), 1);
+    emit_ldr_w32_imm(e, T0, 31, fn->eslot[31]);
+    emit_str_w32_imm(e, T0, 20, CR(31));
+    {
+        mv_t m[2]; int n = 0;
+        for (int r = 1; r <= 2; r++) {
+            if (!(L & BIT(r))) continue;
+            if (fn->host[r] >= 0) m[n++] = (mv_t){ fn->host[r], 0, r };
+            else emit_str_w32_imm(e, r, 31, fn->slot[r]);
+        }
+        pmove(g, m, n);
+    }
+    size_t join = emit_offset(e); emit_b(e, 0);
+    patch(g, s1, emit_offset(e), 1);
+    store_cr(g, x->use);
+    emit_mov_w32_imm32(e, 0, target);
+    call_host(g, (void *)ft_callout);
+    if (L & BIT(2)) { int h = dst(g, 2, T0); emit_lsr_x64_imm(e, h, 0, 32); fin(g, 2, h); }
+    if (L & BIT(1)) { int h = dst(g, 1, T0); emit_mov_w32_w32(e, h, 0); fin(g, 1, h); }
+    patch(g, join, emit_offset(e), 0);
+    if (L & BIT(29)) { int h = dst(g, 29, T0); emit_ldr_w32_imm(e, h, 31, fn->dslot); fin(g, 29, h); }
+    for (int r = 3; r <= 10; r++)
+        if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
+    if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
+}
+
 static void tier_pointer_call(gen_t *g, const fi_t *x) {
     emit_ctx_t *e = &g->e;
     fn_t *fn = g->fn;
@@ -1317,6 +1376,7 @@ static bool emit_inst_body(gen_t *g, int i) {
         if (x->drop) return true;
         break;
     case K_CALL: case K_TAIL: {
+        if (x->dual && x->in.opcode == OP_JAL) { tier_later_call(g, x); return true; }
         if (x->dual) { tier_pointer_call(g, x); return true; }
         uint32_t passed = x->callee >= 0 ? ld.args[x->callee] | BIT(29) : 0;   // in host registers
         store_cr(g, x->use & ~passed & ~(x->in.opcode == OP_JALR ? BIT(d->rs1) & ~x->dirty_in : 0));
@@ -1764,6 +1824,208 @@ static int cmp_u32(const void *a, const void *b) {
     return x < y ? -1 : x > y;
 }
 
+// The second half of a load, and each wave of S32_FTIER=jit: the
+// arguments each register entry takes, then each function translated and
+// entered as a hook, then the direct calls patched.  The functions of
+// earlier waves are where they were: their arguments are fixed.
+typedef struct { fn_t fn; uint32_t addr; int k; char *label; } cand_t;
+static int ft_translate(dbt_cpu_state_t *cpu, cand_t *cand, int ncand, bool all, bool verbose) {
+    int done = 0;
+    struct timespec t0, t1, t2;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    // A worklist: a function whose arguments grew has its callers
+    // looked at again.  The arguments only grow, so it ends.
+    for (int c = 0; c < ncand; c++) plan_flow(&cand[c].fn);
+    int *off = calloc(ld.ns + 2, sizeof(int)), *callers, *queue = malloc((ncand ? ncand : 1) * sizeof(int));
+    bool *inq = calloc(ncand ? ncand : 1, 1);
+    for (int c = 0; c < ncand; c++)
+        for (int i = 0; i < cand[c].fn.n; i++)
+            if (cand[c].fn.st[i].set && cand[c].fn.f[i].callee >= 0) off[cand[c].fn.f[i].callee + 2]++;
+    for (uint32_t k = 0; k < ld.ns; k++) off[k + 2] += off[k + 1];
+    callers = malloc((off[ld.ns + 1] ? off[ld.ns + 1] : 1) * sizeof(int));
+    for (int c = 0; c < ncand; c++)
+        for (int i = 0; i < cand[c].fn.n; i++)
+            if (cand[c].fn.st[i].set && cand[c].fn.f[i].callee >= 0) callers[off[cand[c].fn.f[i].callee + 1]++] = c;
+    // now callers of k are callers[off[k] .. off[k + 1])
+    int qh = 0, qn = 0, steps = 0;
+    for (int c = 0; c < ncand; c++) if (cand[c].k >= 0) { queue[qn++] = c; inq[c] = true; }
+    bool settled = true;
+    while (qn) {
+        int c = queue[qh]; qh = (qh + 1) % ncand; qn--; inq[c] = false;
+        if (++steps > 64 * ncand) { settled = false; break; }
+        plan_live(&cand[c].fn);
+        int k = cand[c].k;
+        uint32_t old = ld.args[k], m = old | (cand[c].fn.f[0].live_in & ARGMASK);
+        if (m == old) continue;
+        ld.args[k] = m;
+        for (int j = off[k]; j < off[k + 1]; j++) {
+            int c2 = callers[j];
+            if (!inq[c2] && cand[c2].k >= 0) { queue[(qh + qn) % ncand] = c2; qn++; inq[c2] = true; }
+        }
+    }
+    free(off); free(callers); free(queue); free(inq);
+    if (!settled)                                           // all of them, then
+        for (int c = 0; c < ncand; c++) if (cand[c].k >= 0) ld.args[cand[c].k] = ARGMASK;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    if (verbose) fprintf(stderr, "DBT: ftier: arguments %s in %d steps, %.1f ms\n", settled ? "settled" : "not settled", steps,
+                         (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);
+    for (int c = 0; c < ncand; c++) {
+        fn_t *fn = &cand[c].fn;
+        uint32_t addr = cand[c].addr;
+        plan_live(fn);
+        plan_rest(fn);
+        allocate(fn);
+        void *code = compile(fn);
+        if (!code) {
+            if (verbose) fprintf(stderr, "DBT: ftier: %s left out: the code buffer is full\n", cand[c].label);
+        } else {
+            dbt_hook_t *hk = &cpu->hooks[cpu->num_hooks++];
+            memset(hk, 0, sizeof *hk);
+            hk->guest_addr = addr;
+            hk->decline_pc = addr;
+            hk->tier_fn = code;
+            if (cand[c].k >= 0) { ld.code[cand[c].k] = code; ld.inner[cand[c].k] = fn->inner; }
+            hk->tier_resumes = true;
+            hk->tier_name = cand[c].label;
+            cand[c].label = NULL;
+            if (addr < cpu->hook_lo) cpu->hook_lo = addr;
+            if (addr > cpu->hook_hi) cpu->hook_hi = addr;
+            done++;
+            if (verbose && (!all || ncand - c <= 4)) {
+                int nh = 0, nsp = 0;
+                for (int r = 1; r < 32; r++) { if (fn->host[r] >= 0) nh++; if (fn->slot[r] >= 0) nsp++; }
+                fprintf(stderr, "DBT: ftier: %s: %d instructions, %d registers held, %d spilled%s\n",
+                        hk->tier_name, fn->n, nh, nsp, fn->keep_saves ? ", saves kept" : "");
+            }
+        }
+        free(cand[c].label);
+        fn_free(fn);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t2);
+    if (verbose) fprintf(stderr, "DBT: ftier: translated in %.1f ms\n", (t2.tv_sec - t1.tv_sec) * 1e3 + (t2.tv_nsec - t1.tv_nsec) / 1e6);
+    for (int c = 0; c < ncand; c++) {
+        int k = cand[c].k;
+        if (k < 0) continue;
+        if (ld.code[k] && ld.starts[k] < cpu->code_limit)
+            ft_entries[ld.starts[k] / 4] = (uint32_t)((uint8_t *)ld.inner[k] - ft_buf);   // the register entry
+    }
+    // the direct calls: to the functions they were promised
+    dbt_jit_writable_begin();
+    for (int b = 0; b < ld.nbl; b++) {
+        int k = start_index(ld.bl[b].target);
+        if (k < 0 || !ld.inner[k]) {
+            fprintf(stderr, "DBT: ftier: a direct call to 0x%08X, which was not translated\n", ld.bl[b].target);
+            abort();
+        }
+        int64_t off = ((uint8_t *)ld.inner[k] - (uint8_t *)ld.bl[b].site) / 4;
+        *ld.bl[b].site = ld.bl[b].op | ((uint32_t)off & 0x03FFFFFFu);
+    }
+    dbt_jit_writable_end();
+    if (ld.nbl && ft_buf) dbt_clear_icache(ft_buf, ft_buf + ft_used);
+    ld.nbl = 0;
+    // a function that was promised and not translated is not called directly
+    // by later waves (S32_FTIER=jit)
+    for (int c = 0; c < ncand; c++) if (cand[c].k >= 0 && !ld.code[cand[c].k]) ld.tiered[cand[c].k] = false;
+    return done;
+}
+
+// S32_FTIER=jit[:N]: translate what turns hot.  Each function starts
+// with a counter of N (1000), which the blocks count down at its entry and
+// at each loop head in it (translate.h).  The first to reach zero starts a
+// wave: every function that has used a sixteenth of its count since the
+// last wave is analysed and translated, and its entry block patched into a
+// hook stub.  A function is looked at once.
+static struct {
+    int32_t hot, warm;
+    uint32_t *count;                    // per start (ld.starts), counting down
+    uint8_t *done;                      // per start: looked at, or never a candidate
+    char **label;
+    uint32_t nocall[8]; int nnocall;
+    uint32_t *added; int nadded;
+    int waves, taken, refused;
+    bool verbose;
+} jit;
+
+static uint32_t *jit_count_at(uint32_t pc) {
+    int k = start_index(pc);
+    return k >= 0 && !jit.done[k] ? &jit.count[k] : NULL;
+}
+static uint32_t *jit_count_in(uint32_t pc) {
+    uint32_t lo = 0, hi = ld.ns;
+    while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] <= pc) lo = m + 1; else hi = m; }
+    return lo > 0 && !jit.done[lo - 1] ? &jit.count[lo - 1] : NULL;
+}
+
+static void jit_setup(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint32_t *sym_value,
+                      uint32_t nsyms, int hot, const uint32_t *nocall, int nnocall, bool verbose) {
+    uint32_t ns = ld.ns;
+    jit.hot = hot > 0 ? hot : 1000;
+    jit.warm = jit.hot / 16 > 0 ? jit.hot / 16 : 1;
+    jit.count = malloc((ns ? ns : 1) * sizeof(uint32_t));
+    jit.done = calloc(ns ? ns : 1, 1);
+    ft_jit_done = jit.done;
+    jit.label = calloc(ns ? ns : 1, sizeof(char *));
+    jit.added = malloc((ns ? ns : 1) * sizeof(uint32_t));
+    jit.nnocall = nnocall;
+    memcpy(jit.nocall, nocall, (size_t)nnocall * sizeof(uint32_t));
+    jit.verbose = verbose;
+    for (uint32_t k = 0; k < ns; k++) {
+        uint32_t a = ld.starts[k];
+        jit.count[k] = (uint32_t)jit.hot;
+        if (a == cpu->intrinsic_memcpy || a == cpu->intrinsic_memmove || a == cpu->intrinsic_memset ||
+            a == cpu->intrinsic_memcmp || a == cpu->intrinsic_memchr || a == cpu->intrinsic_strlen ||
+            a == cpu->intrinsic_memswap || dbt_hook_at(cpu, a) >= 0)
+            jit.done[k] = 1;
+    }
+    for (uint32_t i = 0; i < nsyms; i++) {
+        int k = sym_name[i] && sym_value[i] < cpu->code_limit ? start_index(sym_value[i]) : -1;
+        if (k < 0 || jit.label[k]) continue;
+        jit.label[k] = strdup(sym_name[i]);
+        if (!strncmp(sym_name[i], "__s32hk_", 8)) jit.done[k] = 1;
+    }
+    dbt_ftier_count_at = jit_count_at;
+    dbt_ftier_count_in = jit_count_in;
+}
+
+int dbt_ftier_jit_taken(int *waves) { *waves = jit.waves; return jit.taken; }
+
+int dbt_ftier_jit_wave(dbt_cpu_state_t *cpu, const uint32_t **added) {
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    cand_t *cand = NULL; int ncand = 0, ccand = 0, refused = 0;
+    int room = MAX_HOOKS - cpu->num_hooks;
+    for (uint32_t k = 0; k < ld.ns; k++) {
+        if (jit.done[k] || (int32_t)jit.count[k] > jit.hot - jit.warm) continue;
+        jit.done[k] = 1;
+        jit.count[k] = 0x7FFFFFFFu;             // what is already counting, never again
+        uint32_t addr = ld.starts[k];
+        fn_t fn = { .nocall = jit.nocall, .nnocall = jit.nnocall };
+        fn_init(&fn, addr);
+        const char *why = fn.n <= 0 ? "empty" : analyse(&fn);
+        if (!why && dbt_hook_at(cpu, addr) >= 0) why = "hooked already";
+        if (!why && room <= 0) why = "the hook table is full";
+        if (why) { refused++; fn_free(&fn); continue; }
+        room--;
+        ld.tiered[k] = true; ld.args[k] = 0;
+        char buf[16];
+        snprintf(buf, sizeof buf, "0x%X", addr);
+        if (ncand == ccand) { ccand = ccand ? 2 * ccand : 64; cand = realloc(cand, ccand * sizeof(cand_t)); }
+        cand[ncand++] = (cand_t){ fn, addr, (int)k, strdup(jit.label[k] ? jit.label[k] : buf) };
+    }
+    int done = ncand ? ft_translate(cpu, cand, ncand, false, false) : 0;
+    jit.nadded = 0;
+    for (int c = 0; c < ncand; c++) if (ld.code[cand[c].k]) jit.added[jit.nadded++] = cand[c].addr;
+    free(cand);
+    if (done) dbt_hooks_reindex(cpu);
+    jit.waves++; jit.taken += done; jit.refused += refused;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    if (jit.verbose)
+        fprintf(stderr, "DBT: ftier: wave %d: %d functions translated, %d left out, %.1f ms\n", jit.waves, done, refused,
+                (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);
+    *added = jit.added;
+    return jit.nadded;
+}
+
 int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint32_t *sym_value,
                    uint32_t nsyms, const char *spec,
                    uint64_t (*callout)(uint32_t), void (*fault)(uint32_t, uint32_t),
@@ -1837,12 +2099,15 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
     for (uint32_t k = 0; k < ns; k++) ld.args[k] = ARGMASK;
     ld.inner = calloc(ns ? ns : 1, sizeof(void *));
     ft_entries = calloc(cpu->code_limit / 4 + 1, sizeof(uint32_t));
+    if (!strncmp(spec, "jit", 3) && (spec[3] == 0 || spec[3] == ':')) {
+        jit_setup(cpu, sym_name, sym_value, nsyms, spec[3] ? atoi(spec + 4) : 0, nocall, nnocall, verbose);
+        return 1;                               // the tier is on; waves translate (dbt_ftier_jit_wave)
+    }
     // Each function the spec names is analysed once and kept.  Then the
     // arguments each register entry takes: from none, grown until every
     // function's are what it reads given its callees' (plan, again and
     // again), so that a caller passes all its callee reads.  Then each is
     // translated.
-    typedef struct { fn_t fn; uint32_t addr; int k; char *label; } cand_t;
     cand_t *cand = NULL; int ncand = 0, ccand = 0;
     int room = MAX_HOOKS - cpu->num_hooks;
     const char *p = spec;
@@ -1895,95 +2160,8 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
         if (ncand == ccand) { ccand = ccand ? 2 * ccand : 256; cand = realloc(cand, ccand * sizeof(cand_t)); }
         cand[ncand++] = (cand_t){ fn, addr, k, strdup(label ? label : name) };
     }
-    struct timespec t0, t1, t2;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
-    // A worklist: a function whose arguments grew has its callers
-    // looked at again.  The arguments only grow, so it ends.
-    for (int c = 0; c < ncand; c++) plan_flow(&cand[c].fn);
-    int *off = calloc(ns + 2, sizeof(int)), *callers, *queue = malloc((ncand ? ncand : 1) * sizeof(int));
-    bool *inq = calloc(ncand ? ncand : 1, 1);
-    for (int c = 0; c < ncand; c++)
-        for (int i = 0; i < cand[c].fn.n; i++)
-            if (cand[c].fn.st[i].set && cand[c].fn.f[i].callee >= 0) off[cand[c].fn.f[i].callee + 2]++;
-    for (uint32_t k = 0; k < ns; k++) off[k + 2] += off[k + 1];
-    callers = malloc((off[ns + 1] ? off[ns + 1] : 1) * sizeof(int));
-    for (int c = 0; c < ncand; c++)
-        for (int i = 0; i < cand[c].fn.n; i++)
-            if (cand[c].fn.st[i].set && cand[c].fn.f[i].callee >= 0) callers[off[cand[c].fn.f[i].callee + 1]++] = c;
-    // now callers of k are callers[off[k] .. off[k + 1])
-    int qh = 0, qn = 0, steps = 0;
-    for (int c = 0; c < ncand; c++) if (cand[c].k >= 0) { queue[qn++] = c; inq[c] = true; }
-    bool settled = true;
-    while (qn) {
-        int c = queue[qh]; qh = (qh + 1) % ncand; qn--; inq[c] = false;
-        if (++steps > 64 * ncand) { settled = false; break; }
-        plan_live(&cand[c].fn);
-        int k = cand[c].k;
-        uint32_t old = ld.args[k], m = old | (cand[c].fn.f[0].live_in & ARGMASK);
-        if (m == old) continue;
-        ld.args[k] = m;
-        for (int j = off[k]; j < off[k + 1]; j++) {
-            int c2 = callers[j];
-            if (!inq[c2] && cand[c2].k >= 0) { queue[(qh + qn) % ncand] = c2; qn++; inq[c2] = true; }
-        }
-    }
-    free(off); free(callers); free(queue); free(inq);
-    if (!settled)                                           // all of them, then
-        for (int c = 0; c < ncand; c++) if (cand[c].k >= 0) ld.args[cand[c].k] = ARGMASK;
-    clock_gettime(CLOCK_MONOTONIC, &t1);
-    if (verbose) fprintf(stderr, "DBT: ftier: arguments %s in %d steps, %.1f ms\n", settled ? "settled" : "not settled", steps,
-                         (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);
-    for (int c = 0; c < ncand; c++) {
-        fn_t *fn = &cand[c].fn;
-        uint32_t addr = cand[c].addr;
-        plan_live(fn);
-        plan_rest(fn);
-        allocate(fn);
-        void *code = compile(fn);
-        if (!code) {
-            if (verbose) fprintf(stderr, "DBT: ftier: %s left out: the code buffer is full\n", cand[c].label);
-        } else {
-            dbt_hook_t *hk = &cpu->hooks[cpu->num_hooks++];
-            memset(hk, 0, sizeof *hk);
-            hk->guest_addr = addr;
-            hk->decline_pc = addr;
-            hk->tier_fn = code;
-            if (cand[c].k >= 0) { ld.code[cand[c].k] = code; ld.inner[cand[c].k] = fn->inner; }
-            hk->tier_resumes = true;
-            hk->tier_name = cand[c].label;
-            cand[c].label = NULL;
-            if (addr < cpu->hook_lo) cpu->hook_lo = addr;
-            if (addr > cpu->hook_hi) cpu->hook_hi = addr;
-            done++;
-            if (verbose && (!all || ncand - c <= 4)) {
-                int nh = 0, nsp = 0;
-                for (int r = 1; r < 32; r++) { if (fn->host[r] >= 0) nh++; if (fn->slot[r] >= 0) nsp++; }
-                fprintf(stderr, "DBT: ftier: %s: %d instructions, %d registers held, %d spilled%s\n",
-                        hk->tier_name, fn->n, nh, nsp, fn->keep_saves ? ", saves kept" : "");
-            }
-        }
-        free(cand[c].label);
-        fn_free(fn);
-    }
+    done = ft_translate(cpu, cand, ncand, all, verbose);
     free(cand);
-    clock_gettime(CLOCK_MONOTONIC, &t2);
-    if (verbose) fprintf(stderr, "DBT: ftier: translated in %.1f ms\n", (t2.tv_sec - t1.tv_sec) * 1e3 + (t2.tv_nsec - t1.tv_nsec) / 1e6);
-    for (uint32_t k = 0; k < ns; k++)
-        if (ld.code[k] && starts[k] < cpu->code_limit)
-            ft_entries[starts[k] / 4] = (uint32_t)((uint8_t *)ld.inner[k] - ft_buf);   // the register entry
-    // the direct calls: to the functions they were promised
-    dbt_jit_writable_begin();
-    for (int b = 0; b < ld.nbl; b++) {
-        int k = start_index(ld.bl[b].target);
-        if (k < 0 || !ld.inner[k]) {
-            fprintf(stderr, "DBT: ftier: a direct call to 0x%08X, which was not translated\n", ld.bl[b].target);
-            abort();
-        }
-        int64_t off = ((uint8_t *)ld.inner[k] - (uint8_t *)ld.bl[b].site) / 4;
-        *ld.bl[b].site = ld.bl[b].op | ((uint32_t)off & 0x03FFFFFFu);
-    }
-    dbt_jit_writable_end();
-    if (ld.nbl && ft_buf) dbt_clear_icache(ft_buf, ft_buf + ft_used);
     free(ld.bl); ld.bl = NULL;
     free(ld.tiered); free(ld.code); free(ld.args); free(ld.inner);
     ld.tiered = NULL; ld.code = NULL; ld.args = NULL; ld.inner = NULL;

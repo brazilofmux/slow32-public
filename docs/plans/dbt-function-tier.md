@@ -725,6 +725,62 @@ takes the hook tags from that source).  Round 4's "before" column was
 measured without hooks; with them, round 3 takes 0.954 s on SQLite, so
 that comparison stands.
 
+### Round 7 of step 2: translating what turns hot (`S32_FTIER=jit`)
+
+`S32_FTIER=jit[:N]` loads nothing at the start.  Each function begins
+with a count of N (1000).  The blocks count it down at the function's
+entry and at each loop head inside a block.  At zero, a block sets a flag
+and leaves to the dispatcher.  The dispatcher then runs a wave: every
+function that has used a sixteenth of its count is analysed and
+translated, and each one's entry block is patched into a hook stub.
+
+- **Entry patching, not flushing.**  The first instruction of the old
+  entry block (its counter) becomes a branch to a new hook stub, so
+  chained jumps and lookups all reach the tier.  Nothing is freed, so a
+  wave may run at any depth, with tier or stub frames live on the host
+  stack.  The stub is emitted into the cache only when there is room;
+  there is no flush.
+- **Calls to functions a later wave translates.**  A function translated
+  early calls a function that is not yet translated by checking
+  `ft_entries` first: its register entry if a later wave has translated
+  it, the call out if not.  Before this, the calls between waves went
+  through `tier_call` and the hook table, and SQLite made 33 million
+  calls out instead of 23 million.
+- **The hook table keeps its indices.**  A stub for an ordinary hook
+  holds its index, so a wave appends its hooks, and a sorted index
+  (`hook_order`) beside the table keeps lookups by halves.
+- **The arguments of earlier waves are fixed.**  A wave settles only its
+  own functions' arguments.  A function promised to a wave but not
+  translated is not called directly by later ones.
+
+Two defects in the counters' exit, both found before commit:
+- At a loop head inside a block, a back-edge arrives with the loop's
+  registers in host registers, unstored.  The exit stored only those
+  dirty on the first pass.  Lua's string table became circular one run
+  in ten (`luaS_newlstr` looped).  The exit now also stores the registers
+  the loop writes, as the deferred side exits do.
+- That fix first applied at a block's own start too, before its
+  prologue, where host registers hold nothing yet.  The kit corpus's
+  `test_dce_refs` printed a wrong sum.  The dead-temp scan also counts
+  each counter as a point where every register is live.
+
+The gate runs the Lua tests, SQLite and both differentials with
+`S32_FTIER=jit:20` or `jit:5`.  With the second defect put back, it fails
+every time.
+
+| | translate all first | jit | LLVM tier |
+|---|---|---|---|
+| SQLite | 0.81 s | 0.72 s | 0.62 s |
+| Lua | 0.55 s | 0.62 s | 0.58 s |
+
+The counters cost 1-5% while code waits to be translated.  Lua loses
+because `luaV_execute` is entered once, by the main chunk, and loops
+from block to block through its jump table.  It never warms, and when
+it does (counting every block start, at 20% for all block code), the
+running activation stays in the blocks.  That wants on-stack
+replacement: entering the tier's code for a function at a loop head from
+an activation in the blocks.
+
 ## Where this goes: the DBT by default, the lifter when it is not enough
 
 The user's direction (2026-12-21): a program you develop runs under the

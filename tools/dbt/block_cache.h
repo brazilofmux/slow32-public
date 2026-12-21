@@ -84,6 +84,7 @@ _Static_assert(sizeof(compact_entry_t) == 16, "compact_entry_t must be 16 bytes"
 #define BLOCK_FLAG_CALL      0x04   // Ends with JAL (call)
 #define BLOCK_FLAG_RETURN    0x08   // Ends with JR r31 (return)
 #define BLOCK_FLAG_STAGE5    0x10   // Emitted via Stage5 pilot path
+#define BLOCK_FLAG_FTCOUNT   0x20   // Begins with a function tier counter (dbt_ftier_patch_entry)
 
 // Exit slot for tracking chain targets
 typedef struct {

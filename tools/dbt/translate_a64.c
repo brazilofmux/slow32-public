@@ -509,6 +509,7 @@ static void select_carry_copy(translate_ctx_t *ctx) {
 
 // Pre-scan block: tally register usage, dead temporary analysis, back-edge detection,
 // and select top-used guest registers for caching in host callee-saved registers.
+static bool is_backedge_target(translate_ctx_t *ctx, uint32_t pc);
 static void reg_alloc_prescan(translate_ctx_t *ctx, uint32_t start_pc) {
     uint32_t use_count[32] = {0};
 
@@ -687,6 +688,15 @@ static void reg_alloc_prescan(translate_ctx_t *ctx, uint32_t start_pc) {
 
             if (r1 != 0) read_count_before_write[r1]++;
             if (r2 != 0) read_count_before_write[r2]++;
+            // A function tier counter before this instruction (S32_FTIER=jit)
+            // may leave the block there: every register is live at it, as
+            // at a side exit
+            if (dbt_ftier_count_at && i > 0) {
+                uint32_t ipc = start_pc + 4u * (uint32_t)i;
+                if (dbt_ftier_count_at(ipc) || (is_backedge_target(ctx, ipc) && dbt_ftier_count_in(ipc)))
+                    for (int r = 1; r < 32; r++)
+                        if (read_count_before_write[r] < 2) read_count_before_write[r] = 2;
+            }
             // A fused select reads its compare operands (those not
             // carried) and a direct T again at its XOR, beyond what the
             // XOR itself names: a write of one of them read only by the
@@ -3821,6 +3831,47 @@ static void emit_a64_stub_epilogue(translate_ctx_t *ctx) {
     ctx->pending_cond.valid = saved_pc;
 }
 
+// The function tier's counters (translate.h).  x16 and x17 hold nothing
+// between guest instructions here, and cbnz leaves the flags alone.
+uint32_t *(*dbt_ftier_count_at)(uint32_t pc);
+uint32_t *(*dbt_ftier_count_in)(uint32_t pc);
+uint32_t dbt_ftier_wanted;
+
+static void emit_ftier_count(translate_ctx_t *ctx, uint32_t *ctr, uint32_t pc, bool loop_head) {
+    emit_ctx_t *e = &ctx->emit;
+    flush_pending_cond(ctx);                    // on both paths, as a loop head does
+    flush_pending_write(ctx);
+    emit_mov_x64_imm64(e, W16, (uint64_t)(uintptr_t)ctr);
+    emit_ldr_w32_imm(e, W17, W16, 0);
+    emit_sub_w32_imm(e, W17, W17, 1);
+    emit_str_w32_imm(e, W17, W16, 0);
+    size_t skip = emit_offset(e);
+    emit_cbnz_w32(e, W17, 0);
+    // The registers that differ from cr: those dirty here, and at a loop
+    // head those the loop writes, which a back-edge brings here in host
+    // registers without storing them (as the deferred exits allow for).
+    // Not before the prologue: nothing is in host registers there.
+    if (ctx->reg_cache_enabled)
+        for (int i = 0; i < REG_ALLOC_SLOTS; i++) {
+            int8_t g = ctx->reg_alloc[i].guest_reg;
+            if (g <= 0) continue;
+            if (ctx->reg_alloc[i].dirty || (loop_head && (ctx->loop_written_regs & (1u << (uint8_t)g))))
+                emit_str_w32_imm(e, reg_alloc_hosts[i], W20, GUEST_REG_OFFSET(g));
+        }
+    emit_mov_x64_imm64(e, W16, (uint64_t)(uintptr_t)&dbt_ftier_wanted);
+    emit_mov_w32_imm32(e, W17, 1);
+    emit_str_w32_imm(e, W17, W16, 0);
+    emit_mov_w32_imm32(e, W17, pc);
+    emit_str_w32_imm(e, W17, W20, CPU_PC_OFFSET);
+    emit_mov_w32_imm32(e, W17, EXIT_INDIRECT);
+    emit_str_w32_imm(e, W17, W20, CPU_EXIT_REASON_OFFSET);
+    emit_ret_lr(e);
+    if (!e->overflow) {
+        uint32_t *w = (uint32_t *)(e->buf + skip);
+        *w |= (((uint32_t)(emit_offset(e) - skip) >> 2) & 0x7FFFFu) << 5;
+    }
+}
+
 // Helper: emit BLR to a host function via X8
 static void emit_a64_call_host(emit_ctx_t *e, void *fn) {
     emit_mov_x64_imm64(e, W8, (uint64_t)(uintptr_t)fn);
@@ -4865,6 +4916,41 @@ static translated_block_t *try_emit_intrinsic_a64(translate_ctx_t *ctx, uint32_t
     return block;
 }
 
+// A function the tier has translated since its entry block was: that
+// block's first instruction (its counter) becomes a branch to a hook stub,
+// so every way in -- chained jumps, lookups -- goes to the tier.  Nothing
+// is freed, so this is safe with frames anywhere on the host stack.  The
+// stub is not in the hash table: the old block is how it is found.
+bool dbt_ftier_patch_entry(translate_ctx_t *ctx, uint32_t pc) {
+    block_cache_t *cache = ctx->cache;
+    dbt_cpu_state_t *cpu = ctx->cpu;
+    int hook = dbt_hook_at(cpu, pc);
+    if (!cache || hook < 0) return false;
+    translated_block_t *old = cache_lookup(cache, pc);
+    if (!old || !(old->flags & BLOCK_FLAG_FTCOUNT)) return false;
+    uint8_t *code = cache_get_code_ptr(cache);
+    uint32_t room = cache->code_buffer_size - (uint32_t)(code - cache->code_buffer);
+    if (room < 4096) return false;              // no flush here: frames may be in the buffer
+    translated_block_t *stub = cache_alloc_block(cache, pc);
+    if (!stub) return false;
+    dbt_jit_writable_begin();
+    emit_init(&ctx->emit, code, room);
+    stub->guest_pc = pc;
+    stub->host_code = code;
+    ctx->guest_pc = pc;
+    bool ok = emit_hook_stub_a64(ctx, stub, hook) && !ctx->emit.overflow;
+    if (ok) {
+        stub->host_size = emit_offset(&ctx->emit);
+        cache_commit_code(cache, stub->host_size);
+        int64_t d = (code - (uint8_t *)old->host_code) / 4;
+        *(uint32_t *)old->host_code = 0x14000000u | ((uint32_t)d & 0x03FFFFFFu);   // b stub
+        dbt_clear_icache(old->host_code, (uint8_t *)old->host_code + 4);
+        old->flags &= ~(uint32_t)BLOCK_FLAG_FTCOUNT;
+    }
+    dbt_jit_writable_end();
+    return ok;
+}
+
 // ============================================================================
 // Stage 2: translate_block_cached
 // ============================================================================
@@ -4963,6 +5049,11 @@ retry_translate:
 
     reg_alloc_prescan(ctx, guest_pc);
 
+    if (dbt_ftier_count_at) {                   // a function's entry: its first instruction
+        uint32_t *ctr = dbt_ftier_count_at(guest_pc);
+        if (ctr) { emit_ftier_count(ctx, ctr, guest_pc, false); block->flags |= BLOCK_FLAG_FTCOUNT; }
+    }
+
     if (ctx->reg_cache_enabled) {
         reg_alloc_emit_prologue(ctx);
     }
@@ -4995,6 +5086,12 @@ retry_translate:
             ctx->pc_map[ctx->pc_map_count].guest_pc = ctx->guest_pc;
             ctx->pc_map[ctx->pc_map_count].host_offset = emit_offset(e);
             ctx->pc_map_count++;
+        }
+
+        if (dbt_ftier_count_at) {               // an entry inside the block, or a loop head
+            uint32_t *ctr = ctx->guest_pc != guest_pc ? dbt_ftier_count_at(ctx->guest_pc) : NULL;
+            if (!ctr && is_backedge_target(ctx, ctx->guest_pc)) ctr = dbt_ftier_count_in(ctx->guest_pc);
+            if (ctr) emit_ftier_count(ctx, ctr, ctx->guest_pc, is_backedge_target(ctx, ctx->guest_pc));
         }
 
         uint32_t raw = *(uint32_t *)(cpu->mem_base + ctx->guest_pc);

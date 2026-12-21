@@ -34,5 +34,6 @@ void dbt_hooks_print_stats(const dbt_cpu_state_t *cpu);
 
 // Sort the table for lookup by halves; before anything is translated
 void dbt_hooks_sort(dbt_cpu_state_t *cpu);
+void dbt_hooks_reindex(dbt_cpu_state_t *cpu);   // after more were added, the indices kept
 
 #endif
