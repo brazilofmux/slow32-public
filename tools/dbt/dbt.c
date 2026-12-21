@@ -630,11 +630,9 @@ static uint8_t *g_guard_lo, *g_guard_hi;
 // middle of translated code.  write() and _exit() are async-signal-safe;
 // fflush and the services' cleanup run on a thread stopped in translated
 // code or in a hooked memcpy, never inside stdio.
-static void dbt_guard_fault(uint8_t *addr) {
+static void dbt_guard_fault_at(uint32_t pc, uint32_t gaddr) {
     char msg[96];
-    uint32_t gaddr = (uint32_t)(addr - g_dbt_cpu->mem_base);
-    int n = snprintf(msg, sizeof msg, "DBT: Memory fault at PC=0x%08X, addr=0x%08X\n",
-                     g_dbt_cpu->pc, gaddr);
+    int n = snprintf(msg, sizeof msg, "DBT: Memory fault at PC=0x%08X, addr=0x%08X\n", pc, gaddr);
     fflush(stdout);
     if (n > 0) {
         ssize_t w = write(2, msg, (size_t)n);
@@ -645,8 +643,35 @@ static void dbt_guard_fault(uint8_t *addr) {
     }
     _exit(139);
 }
+static void dbt_guard_fault(uint8_t *addr) {
+    dbt_guard_fault_at(g_dbt_cpu->pc, (uint32_t)(addr - g_dbt_cpu->mem_base));
+}
+
+// Guest memory reserved to 4 GB and a little past mem_base, for the DBT's
+// own function tier, which does not check its accesses against the top of
+// memory (S32_FTIER): past mem_size they fault here
+#define MEM_RESERVE ((4ull << 30) + 0x10000)
+static bool g_mem_reserved;
 
 static void dbt_sigfault_handler(int sig, siginfo_t *si, void *ucontext) {
+#if DBT_TIER && defined(__aarch64__)
+    if (si && g_dbt_cpu && g_mem_reserved && ucontext &&
+        (uint8_t *)si->si_addr >= g_dbt_cpu->mem_base && (uint8_t *)si->si_addr < g_dbt_cpu->mem_base + MEM_RESERVE) {
+        ucontext_t *uc = (ucontext_t *)ucontext;
+        uint64_t x[32], hpc;
+#if defined(__APPLE__)
+        for (int r = 0; r < 29; r++) x[r] = uc->uc_mcontext->__ss.__x[r];
+        x[29] = uc->uc_mcontext->__ss.__fp; x[30] = uc->uc_mcontext->__ss.__lr;
+        hpc = uc->uc_mcontext->__ss.__pc;
+#else
+        for (int r = 0; r < 31; r++) x[r] = uc->uc_mcontext.regs[r];
+        hpc = uc->uc_mcontext.pc;
+#endif
+        x[31] = 0;
+        uint32_t gpc, gaddr;
+        if (dbt_ftier_where((uintptr_t)hpc, x, &gpc, &gaddr)) dbt_guard_fault_at(gpc, gaddr);
+    }
+#endif
     if (si && g_dbt_cpu && g_guard_lo &&
         (uint8_t *)si->si_addr >= g_guard_lo && (uint8_t *)si->si_addr < g_guard_hi) {
         dbt_guard_fault((uint8_t *)si->si_addr);
@@ -914,7 +939,8 @@ void dbt_cpu_destroy(dbt_cpu_state_t *cpu) {
         munmap(cpu->code_buffer, cpu->code_buffer_size);
     }
     if (cpu->mem_base && cpu->mem_base != MAP_FAILED) {
-        munmap(cpu->mem_base, cpu->mem_size);
+        munmap(cpu->mem_base, g_mem_reserved ? MEM_RESERVE : cpu->mem_size);
+        g_mem_reserved = false;
     }
     // The services' sessions end with the guest, as in the interpreters:
     // term puts back the terminal modes it changed
@@ -1186,14 +1212,28 @@ bool dbt_load_s32x(dbt_cpu_state_t *cpu, const char *filename) {
         return false;
     }
 
-    // Resize guest memory to match the executable's declared memory size.
-    if (hdr.mem_size != 0 && hdr.mem_size != cpu->mem_size) {
+    // Resize guest memory to match the executable's declared memory size;
+    // for the function tier, inside a reservation of 4 GB
+    const char *ftier_env = DBT_TIER ? getenv("S32_FTIER") : NULL;
+    bool reserve = ftier_env && *ftier_env && hdr.mem_size != 0;
+    if (hdr.mem_size != 0 && (hdr.mem_size != cpu->mem_size || reserve != g_mem_reserved)) {
         if (cpu->mem_base && cpu->mem_base != MAP_FAILED) {
-            munmap(cpu->mem_base, cpu->mem_size);
+            munmap(cpu->mem_base, g_mem_reserved ? MEM_RESERVE : cpu->mem_size);
         }
-        cpu->mem_base = mmap(NULL, hdr.mem_size,
-                             PROT_READ | PROT_WRITE,
-                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        g_mem_reserved = false;
+        if (reserve) {
+            cpu->mem_base = mmap(NULL, MEM_RESERVE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (cpu->mem_base != MAP_FAILED &&
+                mprotect(cpu->mem_base, hdr.mem_size, PROT_READ | PROT_WRITE) != 0) {
+                munmap(cpu->mem_base, MEM_RESERVE);
+                cpu->mem_base = MAP_FAILED;
+            }
+            g_mem_reserved = cpu->mem_base != MAP_FAILED;
+        }
+        if (!g_mem_reserved)
+            cpu->mem_base = mmap(NULL, hdr.mem_size,
+                                 PROT_READ | PROT_WRITE,
+                                 MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (cpu->mem_base == MAP_FAILED) {
             perror("mmap guest memory");
             return false;
@@ -3014,6 +3054,7 @@ int main(int argc, char **argv) {
 
     // S32_TIER: the function tier (tier.h), experimental
     int tier_count = 0;
+    (void)tier_count;   // read only where the tier is compiled in
     const char *tier_path = getenv("S32_TIER");
     if (tier_path && *tier_path) {
 #if DBT_TIER
@@ -3029,6 +3070,7 @@ int main(int argc, char **argv) {
     }
     // S32_FTIER=name,name: the DBT's own function tier (ftier_a64.c), experimental
     int ftier_count = 0;
+    (void)ftier_count;
     const char *ftier_spec = getenv("S32_FTIER");
     if (ftier_spec && *ftier_spec) {
 #if DBT_TIER
@@ -3045,7 +3087,7 @@ int main(int argc, char **argv) {
                                              dbt_ftier_callout, dbt_ftier_fault,
                                              g_guard_lo ? (uint32_t)(g_guard_lo - cpu.mem_base) : 0,
                                              g_guard_hi ? (uint32_t)(g_guard_hi - cpu.mem_base) : 0,
-                                             &ftier_deopts, dbt_ftier_finish, &tier_depth, verbose);
+                                             &ftier_deopts, dbt_ftier_finish, &tier_depth, g_mem_reserved, verbose);
                 free(nm); free(va);
             } else
                 fprintf(stderr, "DBT: ftier: no symbol table; running without it\n");

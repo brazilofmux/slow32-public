@@ -17,8 +17,15 @@
 //    sp, when they differ, and the callee's r1-r10 are read back after it;
 //    before any other call, every register that differs, and all are read
 //    back after it.
-// A call to a function of this tier is a host BL; any other goes out
-// through the DBT (tier_call).  A tail call returns the callee's address.
+// A call to a function of this tier is a host BL, through a pointer a BLR
+// found in ft_entries; any other goes out through the DBT (tier_call).
+// A tail call returns the callee's address.
+//
+// Guest memory is reserved to 4 GB past mem_base when S32_FTIER is set
+// (dbt.c), so an access is not checked against the top of memory: past
+// it, it faults, and the DBT's signal handler asks dbt_ftier_where for
+// the guest pc and the address.  A store is checked against the W^X
+// limit.  Floating point is the host's, as the blocks do it.
 //
 // A function goes back to the blocks partway -- the registers the rest
 // reads go back to cr, the dropped saves are made -- when its frame
@@ -101,6 +108,10 @@ static uint64_t (*ft_callout)(uint32_t pc);
 static void (*ft_fault)(uint32_t pc, uint32_t addr);
 static uint32_t *ft_deopts;
 static bool ft_trace;
+#define FT_BUF (64u << 20)
+static uint8_t *ft_buf;
+static size_t ft_used = 16;    // an offset of 0 in ft_entries is no function
+static uint32_t *ft_entries;   // by guest pc / 4: offset in ft_buf + 0 of a function of this tier, or 0
 static uint32_t ft_guard_lo, ft_guard_hi;   // the gap below the stack, guarded by the host                   // S32_FTIER_TRACE: each return to the blocks, on stderr
 
 static void ft_trace_deopt(uint32_t pc, uint32_t why) {
@@ -123,6 +134,57 @@ static bool is_branch(uint8_t op) { return op >= OP_BEQ && op <= OP_BGEU; }
 static bool writes_rd(const decoded_inst_t *in) {
     if (is_store(in->opcode) || is_branch(in->opcode) || in->opcode == OP_NOP) return false;
     return in->rd != 0;
+}
+
+// Floating point works on the integer registers, a double in a pair
+// (docs/SPEC.md): which operands and results are pairs, and which take rs2
+static bool fp_op(uint8_t op) { return op >= OP_FADD_S && op <= OP_FCVT_D_LU; }
+static bool fp_pair_out(uint8_t op) {
+    switch (op) {
+    case OP_FADD_D: case OP_FSUB_D: case OP_FMUL_D: case OP_FDIV_D: case OP_FSQRT_D:
+    case OP_FNEG_D: case OP_FABS_D: case OP_FCVT_D_W: case OP_FCVT_D_WU: case OP_FCVT_D_S:
+    case OP_FCVT_L_S: case OP_FCVT_LU_S: case OP_FCVT_L_D: case OP_FCVT_LU_D:
+    case OP_FCVT_D_L: case OP_FCVT_D_LU:
+        return true;
+    }
+    return false;
+}
+static bool fp_pair_in(uint8_t op) {
+    switch (op) {
+    case OP_FADD_D: case OP_FSUB_D: case OP_FMUL_D: case OP_FDIV_D: case OP_FSQRT_D:
+    case OP_FEQ_D: case OP_FLT_D: case OP_FLE_D: case OP_FCVT_W_D: case OP_FCVT_WU_D:
+    case OP_FCVT_S_D: case OP_FNEG_D: case OP_FABS_D: case OP_FCVT_S_L: case OP_FCVT_S_LU:
+    case OP_FCVT_L_D: case OP_FCVT_LU_D: case OP_FCVT_D_L: case OP_FCVT_D_LU:
+        return true;
+    }
+    return false;
+}
+static bool fp_binary(uint8_t op) {
+    return (op >= OP_FADD_S && op <= OP_FDIV_S) || (op >= OP_FEQ_S && op <= OP_FLE_S) ||
+           (op >= OP_FADD_D && op <= OP_FDIV_D) || (op >= OP_FEQ_D && op <= OP_FLE_D);
+}
+// the registers an instruction writes: as the blocks do it, a pair whose
+// first register is r0 or r31 is not written at all
+static uint32_t defs_of(const decoded_inst_t *d) {
+    if (fp_op(d->opcode)) {
+        if (d->rd == 0) return 0;
+        if (fp_pair_out(d->opcode)) return d->rd == 31 ? 0 : BIT(d->rd) | BIT(d->rd + 1);
+        return BIT(d->rd);
+    }
+    return writes_rd(d) ? BIT(d->rd) : 0;
+}
+static uint32_t fp_uses(const decoded_inst_t *d) {
+    uint32_t u = 0;
+    bool w = !(fp_pair_out(d->opcode) && d->rd == 31);   // the blocks skip it whole
+    if (d->rd == 0 || !w) return 0;
+    if (fp_pair_in(d->opcode)) {
+        u |= BIT(d->rs1) | BIT(d->rs1 + 1);
+        if (fp_binary(d->opcode)) u |= BIT(d->rs2) | BIT(d->rs2 + 1);
+    } else {
+        u |= BIT(d->rs1);
+        if (fp_binary(d->opcode)) u |= BIT(d->rs2);
+    }
+    return u & ~1u;
 }
 
 // ---------------------------------------------------------------------------
@@ -174,16 +236,18 @@ static const char *step(fn_t *fn, int i, const sst_t *in, sst_t *out) {
             x->kind = K_SAVE;
         }
     }
-    if (writes_rd(d) && !(op == OP_JALR && d->rd == 0) && !(op == OP_JAL && d->rd == 0)) {
-        int w = d->rd;
+    uint32_t wm = defs_of(d);
+    if ((op == OP_JALR || op == OP_JAL) && d->rd == 0) wm = 0;
+    for (int w = 1; w < 32; w++) {
+        if (!(wm & BIT(w))) continue;
         bool restored = false;
         if (is_load(op) && eoff_of(in, d->rs1, d->imm, &e)) {
             x->kind = K_FRAME; x->frame = true; x->eoff = e;
             if (op == OP_LDW && (in->sm & BIT(w)) && in->s[w] == e) { restored = true; x->kind = K_RESTORE; }
         }
-        bool mv = op == OP_ADD && d->rs2 == 0;
+        bool mv = op == OP_ADD && d->rs2 == 0 && !fp_op(op);
         bool known = false; int32_t src = 0;
-        if (op == OP_ADDI) known = eoff_of(in, d->rs1, d->imm, &src);
+        if (op == OP_ADDI && w == d->rd) known = eoff_of(in, d->rs1, d->imm, &src);
         else if (mv) known = eoff_of(in, d->rs1, 0, &src);
         out->bm &= ~BIT(w);
         if (w == 29) {
@@ -240,6 +304,8 @@ static bool supported(const decoded_inst_t *d) {
     case OP_NOP:
         return true;
     }
+    if (fp_op(d->opcode))   // a pair from r31 would read past the register file
+        return !(fp_pair_in(d->opcode) && (d->rs1 == 31 || (fp_binary(d->opcode) && d->rs2 == 31)));
     return false;
 }
 
@@ -444,6 +510,8 @@ static void plan(fn_t *fn) {
         f[i].direct = k >= 0 && ld.tiered[k];
         if (f[i].direct) fn->has_direct = true;
     }
+    for (int i = 0; i < n; i++)     // a call through a pointer may be a BLR (emit_inst_at)
+        if (fn->st[i].set && f[i].kind == K_CALL && f[i].in.opcode == OP_JALR && ft_entries) fn->has_direct = true;
     // dirty: may differ from cr (forward, union)
     uint32_t *dout = calloc(n, sizeof(uint32_t));
     bool changed = true;
@@ -462,7 +530,7 @@ static void plan(fn_t *fn) {
             else if (f[i].kind == K_CALL) { o &= ~(CALLDEF | BIT(29)); o |= BIT(31); fn->has_calls = true; }
             else if (f[i].kind == K_RESTORE && fn->has_exact) o |= BIT(d->rd);   // from the entry copy
             else if (f[i].kind == K_RESTORE) o &= ~BIT(d->rd);
-            else if (writes_rd(d) && f[i].kind != K_TAIL && f[i].kind != K_RET && f[i].kind != K_TJUMP) o |= BIT(d->rd);
+            else if (f[i].kind != K_TAIL && f[i].kind != K_RET && f[i].kind != K_TJUMP) o |= defs_of(d);
             if (f[i].kind == K_TAIL) fn->has_calls = true;
             dout[i] = o;
             for (int k = 0; k < f[i].nsucc; k++) {
@@ -499,6 +567,7 @@ static void plan(fn_t *fn) {
             if (x->kind == K_RESTORE) { df = BIT(d->rd); break; }
             if (is_store(d->opcode)) { if (!x->drop) u = BIT(d->rs1) | BIT(d->rs2); break; }
             if (d->opcode == OP_JAL) break;
+            if (fp_op(d->opcode)) { u = fp_uses(d); df = defs_of(d); break; }
             if (d->format == FMT_R) u = BIT(d->rs1) | BIT(d->rs2);
             else if (d->format == FMT_I || d->format == FMT_B) u = BIT(d->rs1) | (d->format == FMT_B ? BIT(d->rs2) : 0);
             if (writes_rd(d)) df = BIT(d->rd);
@@ -706,6 +775,32 @@ static void addi(gen_t *g, int hd, int hs, int32_t imm) {
 }
 
 // the address of a load or store into T0; checks unless a frame access
+// With guest memory reserved to 4 GB past mem_base (ft_guarded), an access
+// is not checked against the top of memory: past it, it faults, and the
+// handler asks where (dbt_ftier_where).  Every access is recorded: its
+// host address, its guest pc and the host register holding its address.
+static bool ft_guarded;
+typedef struct { uintptr_t host; uint32_t pc; uint8_t reg; } acc_t;
+static acc_t *ft_acc; static size_t ft_nacc, ft_cacc;
+
+static void mark_access(gen_t *g, int i, int a) {
+    if (!ft_guarded) return;
+    if (ft_nacc == ft_cacc) {
+        ft_cacc = ft_cacc ? 2 * ft_cacc : 4096;
+        ft_acc = realloc(ft_acc, ft_cacc * sizeof(acc_t));
+    }
+    ft_acc[ft_nacc++] = (acc_t){ (uintptr_t)(g->e.buf + emit_offset(&g->e)), g->fn->f[i].pc, (uint8_t)a };
+}
+
+bool dbt_ftier_where(uintptr_t host_pc, const uint64_t *x, uint32_t *pc, uint32_t *addr) {
+    size_t lo = 0, hi = ft_nacc;
+    while (lo < hi) { size_t m = (lo + hi) / 2; if (ft_acc[m].host < host_pc) lo = m + 1; else hi = m; }
+    if (lo >= ft_nacc || ft_acc[lo].host != host_pc) return false;
+    *pc = ft_acc[lo].pc;
+    *addr = (uint32_t)x[ft_acc[lo].reg];
+    return true;
+}
+
 static int address(gen_t *g, int i) {
     fn_t *fn = g->fn;
     fi_t *x = &fn->f[i];
@@ -721,6 +816,7 @@ static int address(gen_t *g, int i) {
     }
     bool checked = !(x->frame && fn->frame_check) && !cpu->bounds_checks_disabled;
     if (!checked) return a;
+    if (ft_guarded) goto wx;
     uint32_t sz = (uint32_t)msize(d->opcode);
     uint32_t ms = cpu->mem_size;
     if (ms && !(ms & (ms - 1))) {
@@ -733,6 +829,7 @@ static int address(gen_t *g, int i) {
         emit_cmp_w32_w32(e, a, T1);
         add_site(g, i, a); emit_b_cond(e, COND_HI, 0);
     }
+wx:
     if (is_store(d->opcode) && cpu->wxorx_enabled) {
         uint32_t lim = cpu->rodata_limit ? cpu->rodata_limit : cpu->code_limit;
         if (lim) {
@@ -759,6 +856,135 @@ static a64_cond_t setcond(uint8_t op) {
     case OP_SLE: return COND_LE;  case OP_SLEU: return COND_LS;
     case OP_SGE: return COND_GE;  default: return COND_HS;  // SGEU
     }
+}
+
+// A pair into x<t>: lo | hi << 32 (host registers hold zero-extended words)
+static void fp_pair(gen_t *g, int r, int t, int t2) {
+    int lo = src(g, r, t), hi = src(g, r + 1, t2);
+    emit_orr_x64_lsl(&g->e, t, lo, hi, 32);
+}
+
+// The host instructions the blocks use (translate_a64.c), on host registers
+static void emit_fp(gen_t *g, const fi_t *x) {
+    emit_ctx_t *e = &g->e;
+    const decoded_inst_t *d = &x->in;
+    uint8_t op = d->opcode;
+    uint32_t df = defs_of(d);
+    if (!(df & x->live_out)) return;
+    // operands: v0 (and v1), or an integer in x16
+    bool pin = fp_pair_in(op), bin = fp_binary(op);
+    bool int_in = op == OP_FCVT_S_W || op == OP_FCVT_S_WU || op == OP_FCVT_D_W || op == OP_FCVT_D_WU ||
+                  op == OP_FCVT_S_L || op == OP_FCVT_S_LU || op == OP_FCVT_D_L || op == OP_FCVT_D_LU;
+    int a;
+    if (pin) { fp_pair(g, d->rs1, T0, T1); a = T0; }
+    else a = src(g, d->rs1, T0);
+    if (!int_in) {
+        if (pin) emit_fmov_d_x64(e, 0, a); else emit_fmov_s_w32(e, 0, a);
+    }
+    if (bin) {
+        if (pin) { fp_pair(g, d->rs2, T1, T2); emit_fmov_d_x64(e, 1, T1); }
+        else emit_fmov_s_w32(e, 1, src(g, d->rs2, T1));
+    }
+    // the result: kind 0 single in s0, 1 double in d0, 2 word in w16, 3 long in x16, 4 a compare
+    int kind = 0;
+    a64_cond_t cond = COND_AL;
+    switch (op) {
+    case OP_FADD_S: emit_fadd_s(e, 0, 0, 1); break;
+    case OP_FSUB_S: emit_fsub_s(e, 0, 0, 1); break;
+    case OP_FMUL_S: emit_fmul_s(e, 0, 0, 1); break;
+    case OP_FDIV_S: emit_fdiv_s(e, 0, 0, 1); break;
+    case OP_FSQRT_S: emit_fsqrt_s(e, 0, 0); break;
+    case OP_FABS_S: emit_fabs_s(e, 0, 0); break;
+    case OP_FNEG_S: emit_fneg_s(e, 0, 0); break;
+    case OP_FADD_D: emit_fadd_d(e, 0, 0, 1); kind = 1; break;
+    case OP_FSUB_D: emit_fsub_d(e, 0, 0, 1); kind = 1; break;
+    case OP_FMUL_D: emit_fmul_d(e, 0, 0, 1); kind = 1; break;
+    case OP_FDIV_D: emit_fdiv_d(e, 0, 0, 1); kind = 1; break;
+    case OP_FSQRT_D: emit_fsqrt_d(e, 0, 0); kind = 1; break;
+    case OP_FABS_D: emit_fabs_d(e, 0, 0); kind = 1; break;
+    case OP_FNEG_D: emit_fneg_d(e, 0, 0); kind = 1; break;
+    case OP_FEQ_S: emit_fcmp_s(e, 0, 1); cond = COND_EQ; kind = 4; break;
+    case OP_FLT_S: emit_fcmp_s(e, 0, 1); cond = COND_MI; kind = 4; break;
+    case OP_FLE_S: emit_fcmp_s(e, 0, 1); cond = COND_LS; kind = 4; break;
+    case OP_FEQ_D: emit_fcmp_d(e, 0, 1); cond = COND_EQ; kind = 4; break;
+    case OP_FLT_D: emit_fcmp_d(e, 0, 1); cond = COND_MI; kind = 4; break;
+    case OP_FLE_D: emit_fcmp_d(e, 0, 1); cond = COND_LS; kind = 4; break;
+    case OP_FCVT_S_D: emit_fcvt_s_d(e, 0, 0); break;
+    case OP_FCVT_D_S: emit_fcvt_d_s(e, 0, 0); kind = 1; break;
+    case OP_FCVT_W_S: emit_fcvtzs_w32_s(e, T0, 0); kind = 2; break;
+    case OP_FCVT_WU_S: emit_fcvtzu_w32_s(e, T0, 0); kind = 2; break;
+    case OP_FCVT_W_D: emit_fcvtzs_w32_d(e, T0, 0); kind = 2; break;
+    case OP_FCVT_WU_D: emit_fcvtzu_w32_d(e, T0, 0); kind = 2; break;
+    case OP_FCVT_L_S: emit_fcvtzs_x64_s(e, T0, 0); kind = 3; break;
+    case OP_FCVT_LU_S: emit_fcvtzu_x64_s(e, T0, 0); kind = 3; break;
+    case OP_FCVT_L_D: emit_fcvtzs_x64_d(e, T0, 0); kind = 3; break;
+    case OP_FCVT_LU_D: emit_fcvtzu_x64_d(e, T0, 0); kind = 3; break;
+    case OP_FCVT_S_W: emit_scvtf_s_w32(e, 0, a); break;
+    case OP_FCVT_S_WU: emit_ucvtf_s_w32(e, 0, a); break;
+    case OP_FCVT_S_L: emit_scvtf_s_x64(e, 0, a); break;
+    case OP_FCVT_S_LU: emit_ucvtf_s_x64(e, 0, a); break;
+    case OP_FCVT_D_W: emit_scvtf_d_w32(e, 0, a); kind = 1; break;
+    case OP_FCVT_D_WU: emit_ucvtf_d_w32(e, 0, a); kind = 1; break;
+    case OP_FCVT_D_L: emit_scvtf_d_x64(e, 0, a); kind = 1; break;
+    case OP_FCVT_D_LU: emit_ucvtf_d_x64(e, 0, a); kind = 1; break;
+    }
+    int rd = d->rd;
+    if (kind == 1) { emit_fmov_x64_d(e, T0, 0); kind = 3; }
+    if (kind == 0) { emit_fmov_w32_s(e, T0, 0); kind = 2; }
+    if (kind == 4) {
+        if (x->live_out & BIT(rd)) { int h = dst(g, rd, T1); emit_cset_w32(e, h, cond); fin(g, rd, h); }
+        return;
+    }
+    // x16 holds the result: rd from its low word, rd + 1 from its high
+    if (kind == 3 && (x->live_out & BIT(rd + 1))) {
+        int h = dst(g, rd + 1, T1); emit_lsr_x64_imm(e, h, T0, 32); fin(g, rd + 1, h);
+    }
+    if (x->live_out & BIT(rd)) { int h = dst(g, rd, T1); emit_mov_w32_w32(e, h, T0); fin(g, rd, h); }
+}
+
+// A call to a function of this tier, before the BL or BLR: lr in cr the
+// sentinel of the level its return to the blocks would run at, sp kept
+// for that, x0 = cr, x1 = mem.  keep: a host register not to touch.
+static void tier_bl(gen_t *g, const fi_t *x, int keep) {
+    emit_ctx_t *e = &g->e;
+    fn_t *fn = g->fn;
+    (void)x; (void)keep;   // tier_bl uses x8, x16, x17, x0 and x1 only
+    emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ld.depth);
+    emit_ldr_w32_imm(e, T0, T2, 0);
+    emit_add_w32_imm(e, T0, T0, 1);
+    emit_lsl_w32_imm(e, T0, T0, 2);
+    emit_mov_w32_imm32(e, T1, 0xFFFF0000u);
+    emit_add_w32(e, T0, T0, T1);
+    emit_str_w32_imm(e, T0, 20, CR(31));
+    emit_ldr_w32_imm(e, T0, 20, CR(29));
+    emit_str_w32_imm(e, T0, 31, fn->dslot);
+    emit_mov_x64_x64(e, 0, 20);
+    emit_mov_x64_x64(e, 1, 21);
+}
+// after it: the rest at a nested level if it went back to the blocks, and lr's entry value back in cr
+static void tier_bl_after_fixed(gen_t *g, const fi_t *x) {
+    emit_ctx_t *e = &g->e;
+    fn_t *fn = g->fn;
+    (void)x;
+    size_t done = emit_offset(e);
+    emit_cbz_w32(e, 0, 0);
+    emit_ldr_w32_imm(e, 1, 31, fn->dslot);
+    call_host(g, (void *)ld.finish);
+    patch(g, done, emit_offset(e), 1);
+    emit_ldr_w32_imm(e, T0, 31, fn->eslot[31]);
+    emit_str_w32_imm(e, T0, 20, CR(31));
+}
+// and for a direct call, the callee's values
+static void tier_bl_after(gen_t *g, const fi_t *x, int i) {
+    emit_ctx_t *e = &g->e;
+    fn_t *fn = g->fn;
+    tier_bl_after_fixed(g, x);
+    uint32_t L = x->live_out;
+    for (int r = 1; r <= 10; r++)
+        if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
+    if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
+    if (i == fn->n - 1 && fn->end_call)
+        emit_deopt(g, i, x->pc + 4, fn->end_uses & ((x->dirty_in & ~(CALLDEF | BIT(29))) | BIT(31)));
 }
 
 static bool emit_inst_at(gen_t *g, int i) {
@@ -798,41 +1024,49 @@ static bool emit_inst_at(gen_t *g, int i) {
             return true;
         }
         if (x->direct) {
-            // lr: the sentinel of the level a return to the blocks would run at
-            emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ld.depth);
-            emit_ldr_w32_imm(e, T0, T2, 0);
-            emit_add_w32_imm(e, T0, T0, 1);
-            emit_lsl_w32_imm(e, T0, T0, 2);
-            emit_mov_w32_imm32(e, T1, 0xFFFF0000u);
-            emit_add_w32(e, T0, T0, T1);
-            emit_str_w32_imm(e, T0, 20, CR(31));
-            emit_ldr_w32_imm(e, T0, 20, CR(29));
-            emit_str_w32_imm(e, T0, 31, fn->dslot);
-            emit_mov_x64_x64(e, 0, 20);
-            emit_mov_x64_x64(e, 1, 21);
+            tier_bl(g, x, -1);
             ld.bl = realloc(ld.bl, (ld.nbl + 1) * sizeof(*ld.bl));
             ld.bl[ld.nbl].site = (uint32_t *)(e->buf + emit_offset(e));
             ld.bl[ld.nbl++].target = x->pc + d->imm;
             emit_inst(e, 0x94000000u);                  // bl callee (patched)
-            size_t done = emit_offset(e);
-            emit_cbz_w32(e, 0, 0);
-            emit_ldr_w32_imm(e, 1, 31, fn->dslot);
-            call_host(g, (void *)ld.finish);
-            patch(g, done, emit_offset(e), 1);
-            emit_ldr_w32_imm(e, T0, 31, fn->eslot[31]);
-            emit_str_w32_imm(e, T0, 20, CR(31));
-            uint32_t L = x->live_out;
-            for (int r = 1; r <= 10; r++)
-                if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
-            if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
-            if (i == fn->n - 1 && fn->end_call)
-                emit_deopt(g, i, x->pc + 4, fn->end_uses & ((x->dirty_in & ~(CALLDEF | BIT(29))) | BIT(31)));
+            tier_bl_after(g, x, i);
             return true;
         }
+        size_t join = 0, slow = 0;
+        bool fast = op == OP_JALR && ft_entries;
+        if (fast) {
+            // through a pointer: to a function of this tier, by its entry
+            // in ft_entries, or out through the DBT
+            emit_mov_w32_imm32(e, T1, fn->cpu->code_limit);
+            emit_cmp_w32_w32(e, 0, T1);
+            slow = emit_offset(e); emit_b_cond(e, COND_HS, 0);
+            emit_inst(e, 0x72000400u | (0 << 5) | 31);  // tst w0, #3
+            size_t s2 = emit_offset(e);
+            emit_b_cond(e, COND_NE, 0);
+            emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_entries);
+            emit_ldr_w32_reg_uxtw(e, T1, T2, 0);
+            size_t s3 = emit_offset(e);
+            emit_cbz_w32(e, T1, 0);
+            emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_buf);
+            emit_inst(e, 0x8B000000u | (T1 << 16) | (T2 << 5) | T1);   // add x17, x8, x17
+            emit_inst(e, 0xAA0003E0u | (T1 << 16) | 9);                 // mov x9, x17: past tier_bl's temps
+            tier_bl(g, x, 9);
+            emit_inst(e, 0xD63F0000u | (9 << 5));                       // blr x9
+            tier_bl_after_fixed(g, x);
+            join = emit_offset(e); emit_b(e, 0);
+            size_t here = emit_offset(e);
+            patch(g, slow, here, 1); patch(g, s2, here, 1); patch(g, s3, here, 1);
+        }
         call_host(g, (void *)ft_callout);
+        if (fast) patch(g, join, emit_offset(e), 0);
         uint32_t L = x->live_out;
+        if (fast) {                                 // both ways: r1 and r2 in cr
+            if (L & BIT(1)) { int h = dst(g, 1, T0); emit_ldr_w32_imm(e, h, 20, CR(1)); fin(g, 1, h); }
+            if (L & BIT(2)) { int h = dst(g, 2, T0); emit_ldr_w32_imm(e, h, 20, CR(2)); fin(g, 2, h); }
+        } else {
         if (L & BIT(2)) { int h = dst(g, 2, T0); emit_lsr_x64_imm(e, h, 0, 32); fin(g, 2, h); }
         if (L & BIT(1)) { int h = dst(g, 1, T0); emit_mov_w32_w32(e, h, 0); fin(g, 1, h); }
+        }
         for (int r = 3; r <= 10; r++)
             if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
         if (x->exact)                                // what the callee left, callee-saved or not
@@ -861,20 +1095,28 @@ static bool emit_inst_at(gen_t *g, int i) {
         emit_mov_w32_imm32(e, T1, 4u * (uint32_t)fn->n);
         emit_cmp_w32_w32(e, T0, T1);
         add_site(g, i, -1); emit_b_cond(e, COND_HS, 0);
+        (void)site;
         g->tj = realloc(g->tj, (g->ntj + 1) * sizeof(tj_t));
-        g->tj[g->ntj++] = (tj_t){ emit_offset(e), i, site };
+        g->tj[g->ntj++] = (tj_t){ emit_offset(e), i, 0 };
         emit_inst(e, 0x10000000u | T1);                         // adr x17, table
         emit_inst(e, 0xB8A04800u | (T0 << 16) | (T1 << 5) | T0); // ldrsw x16, [x17, w16, uxtw]
+        emit_inst(e, 0x7100001Fu | (T0 << 5));                  // cmp w16, #0: not a target
+        add_site(g, i, -1); emit_b_cond(e, COND_EQ, 0);
         emit_inst(e, 0x8B000000u | (T0 << 16) | (T1 << 5) | T1); // add x17, x17, x16
         emit_br(e, T1);
         return true;
     }
     }
 
+    if (fp_op(op)) { emit_fp(g, x); return true; }
     if (is_load(op)) {
         int a = address(g, i);
-        if (rd == 0 || dead) return true;           // the check stays
-        int h = dst(g, rd, T1);
+        int h;
+        if (rd == 0 || dead) {                      // the check stays
+            if (!ft_guarded || (x->frame && fn->frame_check)) return true;
+            h = 31;                                 // and the access, for its fault
+        } else h = dst(g, rd, T1);
+        mark_access(g, i, a);
         switch (op) {
         case OP_LDW:  emit_ldr_w32_reg_uxtw(e, h, 21, a); break;
         case OP_LDH:  emit_ldrsh_w32_reg_uxtw(e, h, 21, a); break;
@@ -882,12 +1124,13 @@ static bool emit_inst_at(gen_t *g, int i) {
         case OP_LDB:  emit_ldrsb_w32_reg_uxtw(e, h, 21, a); break;
         default:      emit_ldrb_reg_uxtw(e, h, 21, a); break;
         }
-        fin(g, rd, h);
+        if (h != 31) fin(g, rd, h);
         return true;
     }
     if (is_store(op)) {
         int a = address(g, i);
         int v = src(g, d->rs2, T1);
+        mark_access(g, i, a);
         switch (op) {
         case OP_STW: emit_str_w32_reg_uxtw(e, v, 21, a); break;
         case OP_STH: emit_strh_reg_uxtw(e, v, 21, a); break;
@@ -1034,9 +1277,6 @@ static void emit_deopt(gen_t *g, int idx, uint32_t pc, uint32_t mask) {
 // The code buffer and the driver
 // ---------------------------------------------------------------------------
 
-#define FT_BUF (64u << 20)
-static uint8_t *ft_buf;
-static size_t ft_used;
 
 static void *compile(fn_t *fn) {
     if (!ft_buf) {
@@ -1044,6 +1284,7 @@ static void *compile(fn_t *fn) {
         if (ft_buf == MAP_FAILED) { ft_buf = NULL; return NULL; }
     }
     gen_t g = { .fn = fn };
+    size_t nacc0 = ft_nacc;                         // what a failure takes back
     g.lab = calloc(fn->n, sizeof(size_t));
     dbt_jit_writable_begin();
     emit_init(&g.e, ft_buf + ft_used, FT_BUF - ft_used);
@@ -1119,17 +1360,19 @@ static void *compile(fn_t *fn) {
         }
     }
     for (int k = 0; k < g.nfix; k++) patch(&g, g.fix[k].at, g.lab[g.fix[k].target], g.fix[k].type);
-    // the tables: host offsets from the table, the jump's deopt where no target is
-    for (int k = 0; k < g.ntj && ok; k++) {
+    // the table, one for every table jump: host offsets from it by guest
+    // offset, 0 where no target is (the jump then goes back to the blocks)
+    if (g.ntj && ok) {
         size_t tab = emit_offset(&g.e);
-        int64_t d = (int64_t)tab - (int64_t)g.tj[k].adr;
-        uint32_t *adr = (uint32_t *)(g.e.buf + g.tj[k].adr);
-        *adr = 0x10000000u | (uint32_t)((d & 3) << 29) | (uint32_t)(((d >> 2) & 0x7FFFF) << 5) | T1;
+        for (int k = 0; k < g.ntj; k++) {
+            int64_t d = (int64_t)tab - (int64_t)g.tj[k].adr;
+            uint32_t *adr = (uint32_t *)(g.e.buf + g.tj[k].adr);
+            *adr = 0x10000000u | (uint32_t)((d & 3) << 29) | (uint32_t)(((d >> 2) & 0x7FFFF) << 5) | T1;
+        }
         bool *is_t = calloc(fn->n, 1);
         for (int j = 0; j < fn->norph; j++) if (fn->st[fn->orph[j]].set) is_t[fn->orph[j]] = true;
-        size_t bad = g.site[g.tj[k].site].stub;
         for (int j = 0; j < fn->n; j++)
-            emit_inst(&g.e, (uint32_t)(int32_t)((int64_t)(is_t[j] ? g.lab[j] : bad) - (int64_t)tab));
+            emit_inst(&g.e, is_t[j] ? (uint32_t)(int32_t)((int64_t)g.lab[j] - (int64_t)tab) : 0);
         free(is_t);
     }
     void *code = NULL;
@@ -1147,7 +1390,7 @@ static void *compile(fn_t *fn) {
         code = g.e.buf;
         ft_used += (emit_offset(&g.e) + 15) & ~(size_t)15;
         dbt_clear_icache(code, (uint8_t *)code + emit_offset(&g.e));
-    }
+    } else ft_nacc = nacc0;
     dbt_jit_writable_end();
     free(g.lab); free(g.fix); free(g.site); free(g.tj);
     return code;
@@ -1162,8 +1405,9 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
                    uint32_t nsyms, const char *spec,
                    uint64_t (*callout)(uint32_t), void (*fault)(uint32_t, uint32_t),
                    uint32_t guard_lo, uint32_t guard_hi, uint32_t *deopts,
-                   uint64_t (*finish)(uint32_t, uint32_t), int *depth, bool verbose)
+                   uint64_t (*finish)(uint32_t, uint32_t), int *depth, bool guarded, bool verbose)
 {
+    ft_guarded = guarded;
     ft_guard_lo = guard_lo; ft_guard_hi = guard_hi;
     ft_callout = callout;
     ft_fault = fault;
@@ -1227,6 +1471,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
     ld.nbl = 0;
     ld.finish = finish;
     ld.depth = depth;
+    ft_entries = calloc(cpu->code_limit / 4 + 1, sizeof(uint32_t));
     // the first pass finds what will be translated, for the second's direct calls
     uint32_t first = next;
     int room = MAX_HOOKS - cpu->num_hooks;
@@ -1307,6 +1552,9 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
         fn_free(&fn);
     }
     }
+    for (uint32_t k = 0; k < ns; k++)
+        if (ld.code[k] && starts[k] < cpu->code_limit)
+            ft_entries[starts[k] / 4] = (uint32_t)((uint8_t *)ld.code[k] - ft_buf);
     // the direct calls: to the functions they were promised
     dbt_jit_writable_begin();
     for (int b = 0; b < ld.nbl; b++) {

@@ -11,7 +11,11 @@
 # calling convention as if it did (the kit's __moddi3 calls a helper
 # that answers in r11 and r12).  Last, a C++ program that throws, for
 # which the tier must take nothing (the unwinder reads callee-saved
-# registers from the register file).
+# registers from the register file).  With a clang for SLOW-32 (CLANG,
+# or ~/llvm-project/build/bin/clang), tests/ftier-fault.c: loads past
+# memory, one straddling its top, and stores below the W^X limit, from
+# functions of the tier, must report the fault the DBT does without it.
+# Every run has a time limit: a hang is a failure.
 #
 # After a change to ftier_a64.c or the DBT's tier, hook stubs or dispatch.
 # arm64 only.  ~45 s, the harnesses reusing what they built; FAST=1 skips
@@ -27,12 +31,14 @@ case "$(uname -m)" in arm64|aarch64) ;; *) echo "ftier-test: arm64 only"; exit 2
 W=$(mktemp -d "${TMPDIR:-/tmp}/ftier-test.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 pass=0 fail=0
+TO=$(command -v timeout || command -v gtimeout || true)
+lim() { local t="$1"; shift; if [ -n "$TO" ]; then "$TO" "$t" "$@"; else "$@"; fi; }
 
 # one program on stdin, with the tier and without; $3 is the least the tier must take
 same() {
     local n="$1" prog="$2" least="$3" in="$4"
-    "$DBT" "$prog" < "$in" > "$W/plain.out" 2>&1
-    S32_FTIER=all "$DBT" -v "$prog" < "$in" > "$W/tier.out" 2> "$W/tier.err"
+    lim 120 "$DBT" "$prog" < "$in" > "$W/plain.out" 2>&1
+    lim 120 env S32_FTIER=all "$DBT" -v "$prog" < "$in" > "$W/tier.out" 2> "$W/tier.err"
     local use k
     use=$(grep -o "ftier: [0-9]* functions, [0-9]* returns to the blocks partway" "$W/tier.err")
     k=$(echo "$use" | grep -o "[0-9]* functions" | grep -o "[0-9]*")
@@ -58,7 +64,7 @@ fi
 # a program that unwinds: nothing taken, and the same answer
 CXX="$ROOT/regression/results/cpp-exceptions/test.s32x"
 if [ -f "$CXX" ]; then
-    S32_FTIER=all "$DBT" -v "$CXX" < /dev/null > "$W/tier.out" 2> "$W/tier.err"
+    lim 60 env S32_FTIER=all "$DBT" -v "$CXX" < /dev/null > "$W/tier.out" 2> "$W/tier.err"
     if grep -q "ftier: not for a program that unwinds" "$W/tier.err"; then
         echo "ok   refused for cpp-exceptions"; pass=$((pass+1))
     else
@@ -68,13 +74,35 @@ else
     echo "skip cpp-exceptions (run regression/run-tests.sh)"
 fi
 
+# faults past memory and below the W^X limit
+CLANG="${CLANG:-$HOME/llvm-project/build/bin/clang}"
+if [ -x "$CLANG" ]; then
+    for c in "'r' 0x0FFFFFFE" "'r' 0x10000000" "'r' 0xFFFFFFFC" "'b' 0x10000000" \
+             "'w' 0x10" "'w' 0xFFFFFFF0" "'r' 0x0FFFFFFC"; do
+        set -- $c
+        if ! SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 -DOP="$1" -DADDR="$2" \
+                "$HERE/tests/ftier-fault.c" -o "$W/f.s32x" > "$W/cc.log" 2>&1; then
+            echo "FAIL ftier-fault $c: did not build"; fail=$((fail+1)); continue
+        fi
+        a=$(lim 60 "$DBT" "$W/f.s32x" 2>&1)
+        b=$(lim 60 env S32_FTIER=rd,rdb,wr "$DBT" "$W/f.s32x" 2>&1)
+        if [ "$a" = "$b" ]; then
+            echo "ok   ftier-fault $c ($(echo "$a" | tail -1))"; pass=$((pass+1))
+        else
+            echo "FAIL ftier-fault $c"; echo "  without: $a"; echo "  with:    $b"; fail=$((fail+1))
+        fi
+    done
+else
+    echo "skip ftier-fault (no clang for SLOW-32; set CLANG)"
+fi
+
 if [ -z "${FAST:-}" ]; then
-    if (cd "$ROOT/regression" && S32_FTIER=all ./run-differential.sh > "$W/diff.log" 2>&1); then
+    if (cd "$ROOT/regression" && lim 1800 env S32_FTIER=all ./run-differential.sh > "$W/diff.log" 2>&1); then
         echo "ok   run-differential.sh ($(grep -o "[0-9][0-9]* agree" "$W/diff.log" | tail -1))"; pass=$((pass+1))
     else
         echo "FAIL run-differential.sh"; grep -A3 "Divergent" "$W/diff.log"; fail=$((fail+1))
     fi
-    if (cd "$ROOT/regression" && S32_FTIER=all ./run-kit-differential.sh > "$W/kit.log" 2>&1); then
+    if (cd "$ROOT/regression" && lim 1800 env S32_FTIER=all ./run-kit-differential.sh > "$W/kit.log" 2>&1); then
         echo "ok   run-kit-differential.sh ($(grep -o "[0-9][0-9]* agree" "$W/kit.log" | tail -1))"; pass=$((pass+1))
     else
         echo "FAIL run-kit-differential.sh"; sed -n '/DIVERGENCES/,$p' "$W/kit.log" | head -8; fail=$((fail+1))

@@ -530,3 +530,41 @@ through a hook stub.
 
 Next: floating point, then compare-and-branch fusion.  After that,
 measure again, function by function, against the LLVM tier.
+
+### Round 2 of step 2: floating point, guarded memory, calls through pointers
+
+- **Floating point:** the tier now takes floating point, with the host
+  instructions the blocks use and doubles in register pairs, so
+  `luaV_execute` is in.  Only 2 of Lua's functions are refused for an
+  instruction now, against 216 before.
+- **One table per function:** all of a function's table jumps now share
+  one table.  Each `luaV_execute` dispatch had carried its own copy of a
+  3,434-entry table, and the function came to 466 KB of host code.
+- **Guarded memory:** with `S32_FTIER` set, guest memory is reserved to
+  4 GB past mem_base.  Loads go unchecked, and stores are checked only
+  against the W^X limit.  An access past the top faults on the
+  reservation, and the signal handler finds the guest pc and the address
+  in a map of every access the tier emitted.  The fault line is the
+  DBT's own, a straddling word included (`tests/ftier-fault.c`, a leg
+  of the gate).  The LLVM tier does no checks at all, and the remaining
+  difference was there: Lua went from 33.5G host instructions to 29.8G.
+- **Calls through pointers:** an indirect call now finds a function of
+  the tier in a table by guest pc and branches straight into it.  Before,
+  each one went out through the DBT, with a hook lookup and a `_setjmp`.
+  SQLite reaches its comparators and pager methods that way, about 12
+  million calls on the benchmark.  This round's bug was here: a branch
+  patched at the wrong offset left a `b.ne` to itself, taken when a
+  stray register had a low bit set.  It hung `tier-unwind.lua` about
+  half the time, and the gate passed it once.  Every gate run now has a
+  time limit.
+
+| | Lua | SQLite |
+|---|---|---|
+| plain DBT | 1.169 s | 1.265 s |
+| `S32_FTIER=all` | 1.107 s | 1.048 s |
+| LLVM tier (top 24 / top 64) | 0.574 s | 0.755 s |
+
+The tier is now ahead of the plain DBT on both workloads, by 5% on Lua
+and 17% on SQLite.  LLVM is still about twice as fast on Lua.  The rest
+of that gap is in the code itself: 12 of `luaV_execute`'s registers are
+spilled, and compares and branches are not fused.
