@@ -379,20 +379,8 @@ static bool pc_in_cur_func(uint32_t pc) {
 static void find_block_starts_and_functions(void) {
     block_starts = calloc(num_inst, sizeof(bool));
 
-    /* Instructions whose address a data word holds: the places an
-     * indirect jump within a function can go (a switch's jump table) */
     addr_taken = calloc(num_inst, sizeof(bool));
     jump_target = calloc(num_inst, sizeof(bool));
-    for (int d = 0; d < num_data_secs; d++)
-        for (uint32_t o = 0; o + 4 <= data_secs[d].size; o += 4) {
-            uint32_t w;
-            memcpy(&w, data_secs[d].data + o, 4);
-            if (pc_in_code(w)) {
-                addr_taken[pc_to_idx(w)] = true;
-                jump_target[pc_to_idx(w)] = true;
-                mark_block_start(w);
-            }
-        }
 
     /* Entry point is a function, and so is each code symbol */
     add_func_entry(entry_point);
@@ -440,6 +428,37 @@ static void find_block_starts_and_functions(void) {
 
     /* Sort function entries by PC */
     qsort(func_entries, num_funcs, sizeof(uint32_t), cmp_u32);
+
+    /* The places an indirect jump within a function can go (a switch's
+     * jump table): a data word holding the address of an instruction
+     * inside a function that has an indirect jump -- not its entry, which
+     * is a function pointer.  Any data word in the code's range would
+     * do, but a small number in the data then splits a block, and raising
+     * stops at every block's start (benchmark_core lost a third). */
+    {
+        bool *has_ijump = calloc(num_funcs, sizeof(bool));
+        for (int f = 0; f < num_funcs; f++)
+            for (uint32_t pc = func_entries[f]; pc < func_end(f) && pc_in_code(pc); pc += 4) {
+                uint32_t in = code[pc_to_idx(pc)];
+                if (OPCODE(in) == OP_JALR && RD(in) == 0 && RS1(in) != 31) has_ijump[f] = true;
+            }
+        for (int d = 0; d < num_data_secs; d++)
+            for (uint32_t o = 0; o + 4 <= data_secs[d].size; o += 4) {
+                uint32_t w;
+                memcpy(&w, data_secs[d].data + o, 4);
+                if (!pc_in_code(w) || is_func_entry(w)) continue;
+                int lo = 0, hi = num_funcs - 1, f = -1;   /* the last entry <= w */
+                while (lo <= hi) {
+                    int mid = (lo + hi) / 2;
+                    if (func_entries[mid] <= w) { f = mid; lo = mid + 1; } else hi = mid - 1;
+                }
+                if (f < 0 || !has_ijump[f]) continue;
+                addr_taken[pc_to_idx(w)] = true;
+                jump_target[pc_to_idx(w)] = true;
+                mark_block_start(w);
+            }
+        free(has_ijump);
+    }
 
     /* All function entries are block starts */
     for (int i = 0; i < num_funcs; i++)
@@ -730,10 +749,23 @@ static int emit_mem_addr(int base_temp, int32_t offset, int size,
     int addr = T();
     fprintf(out, "  %%t%d = add i32 %%t%d, %d\n", addr, base_temp, offset);
     emit_bounds_check(addr, size, is_write, pc);
-    int addr64 = T();
-    fprintf(out, "  %%t%d = zext i32 %%t%d to i64\n", addr64, addr);
-    int ptr = T();
-    fprintf(out, "  %%t%d = getelementptr i8, ptr %%mem, i64 %%t%d\n", ptr, addr64);
+    int ptr;
+    if (abi_calls) {
+        /* -abi: compiled code never counts on an address wrapping at 2^32,
+         * so base and offset add in 64 bits; then the host's addressing
+         * takes the offset, and mem + base serves each access through
+         * one register (an access that wrapped would fault instead) */
+        int base64 = T(), bp = T();
+        ptr = T();
+        fprintf(out, "  %%t%d = zext i32 %%t%d to i64\n", base64, base_temp);
+        fprintf(out, "  %%t%d = getelementptr i8, ptr %%mem, i64 %%t%d\n", bp, base64);
+        fprintf(out, "  %%t%d = getelementptr i8, ptr %%t%d, i64 %d\n", ptr, bp, offset);
+    } else {
+        int addr64 = T();
+        fprintf(out, "  %%t%d = zext i32 %%t%d to i64\n", addr64, addr);
+        ptr = T();
+        fprintf(out, "  %%t%d = getelementptr i8, ptr %%mem, i64 %%t%d\n", ptr, addr64);
+    }
     if (addr_out) *addr_out = addr;
     return ptr;
 }
@@ -784,30 +816,9 @@ static void emit_flush_args(void) {
     flush_reg(29);
 }
 
-/* At a return */
-static void emit_flush_result(void) {
-    if (!abi_calls) { emit_flush_regs(); return; }
-    flush_reg(1);
-    flush_reg(2);
-}
-
 static void emit_reload_regs(void);
-static void emit_reload_result(void);
 
 /* Reload local allocas (r1-r31) from @regs global */
-/* After a call */
-static void emit_reload_result(void) {
-    if (!abi_calls) { emit_reload_regs(); return; }
-    vf_clear();
-    for (int i = 1; i <= 2; i++) {
-        int gep = T();
-        fprintf(out, "  %%t%d = getelementptr [32 x i32], ptr @regs, i64 0, i64 %d\n", gep, i);
-        int t = T();
-        fprintf(out, "  %%t%d = load i32, ptr %%t%d\n", t, gep);
-        fprintf(out, "  store i32 %%t%d, ptr %%r%d\n", t, i);
-    }
-}
-
 static void emit_reload_regs(void) {
     vf_clear();
     for (int i = 1; i < 32; i++) {
@@ -817,6 +828,66 @@ static void emit_reload_regs(void) {
         fprintf(out, "  %%t%d = load i32, ptr %%t%d\n", t, gep);
         fprintf(out, "  store i32 %%t%d, ptr %%r%d\n", t, i);
     }
+}
+
+/* A lifted function is { i32, i32 } @func_0xN(ptr %mem, r3..r8, sp): it
+ * returns r1 and r2.  Eight parameters, as many as the host passes in
+ * registers (arm64; x86-64 has six), so that a tail call -- from
+ * s32_dispatch too -- stays a jump on the host and mutual tail recursion
+ * does not grow its stack.  r9 and r10, the arguments of the few
+ * functions with seven or eight, go through @regs.  Under -abi a call
+ * passes only these; otherwise the whole file goes through @regs as well,
+ * and the parameters and results are copies of what is there. */
+#define FN_ARGS 7
+static const int fn_arg_regs[FN_ARGS] = { 3, 4, 5, 6, 7, 8, 29 };
+
+static void flush_reg(int i);
+
+/* Before a direct call under -abi: the arguments not passed as parameters */
+static void emit_flush_spill_args(void) {
+    flush_reg(9);
+    flush_reg(10);
+}
+
+static int emit_call_func(uint32_t target) {
+    int a[FN_ARGS];
+    for (int k = 0; k < FN_ARGS; k++) a[k] = read_reg(fn_arg_regs[k]);
+    int v = T();
+    fprintf(out, "  %%t%d = call { i32, i32 } @func_0x%x(ptr %%mem", v, target);
+    for (int k = 0; k < FN_ARGS; k++) fprintf(out, ", i32 %%t%d", a[k]);
+    fprintf(out, ")\n");
+    return v;
+}
+
+/* Through s32_dispatch, which takes the arguments from @regs */
+static int emit_call_dispatch(const char *target) {
+    int v = T();
+    fprintf(out, "  %%t%d = call { i32, i32 } @s32_dispatch(ptr %%mem, i32 %s)\n", v, target);
+    return v;
+}
+
+/* After a call that returns here */
+static void emit_call_result(int v) {
+    if (!abi_calls) { emit_reload_regs(); return; }
+    vf_clear();
+    for (int i = 1; i <= 2; i++) {
+        int t = T();
+        fprintf(out, "  %%t%d = extractvalue { i32, i32 } %%t%d, %d\n", t, v, i - 1);
+        write_reg(i, t);
+    }
+}
+
+static void emit_ret_value(int v) {
+    fprintf(out, "  ret { i32, i32 } %%t%d\n", v);
+}
+
+/* A guest return */
+static void emit_return(void) {
+    if (!abi_calls) emit_flush_regs();
+    int a = read_reg(1), b = read_reg(2), p = T(), q = T();
+    fprintf(out, "  %%t%d = insertvalue { i32, i32 } poison, i32 %%t%d, 0\n", p, a);
+    fprintf(out, "  %%t%d = insertvalue { i32, i32 } %%t%d, i32 %%t%d, 1\n", q, p, b);
+    fprintf(out, "  ret { i32, i32 } %%t%d\n", q);
 }
 
 /* ========================================================================
@@ -1519,8 +1590,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
             fprintf(out, "  call void @s32_setjmp_ret(i32 %%t%d)\n", r);
             emit_reload_regs();
             if (rd == 0) {   /* a tail call: return what setjmp returned */
-                emit_flush_regs();
-                fprintf(out, "  ret void\n");
+                emit_return();
                 return true;
             }
             return false;
@@ -1532,19 +1602,16 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
             int t = T();
             fprintf(out, "  %%t%d = add i32 0, %u\n", t, pc + 4);
             write_reg(rd, t);
-            /* Flush registers, call function, reload */
-            emit_flush_args();
-            fprintf(out, "  call void @func_0x%x(ptr %%mem)\n", target);
-            emit_reload_result();
+            if (!abi_calls) emit_flush_regs(); else emit_flush_spill_args();
+            emit_call_result(emit_call_func(target));
             /* Fall through to next instruction (not a terminator) */
             return false;
         }
 
         if (rd == 0 && is_func_entry(target) && !pc_in_cur_func(target)) {
             /* Tail call to another function: JAL r0, target */
-            emit_flush_args();
-            fprintf(out, "  call void @func_0x%x(ptr %%mem)\n", target);
-            fprintf(out, "  ret void\n");
+            if (!abi_calls) emit_flush_regs(); else emit_flush_spill_args();
+            emit_ret_value(emit_call_func(target));
             return true;
         }
 
@@ -1559,8 +1626,9 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         } else if (pc_in_code(target)) {
             /* Cross-function jump: flush and dispatch */
             emit_flush_regs();
-            fprintf(out, "  call void @s32_dispatch(ptr %%mem, i32 %u)\n", target);
-            fprintf(out, "  ret void\n");
+            char tb[16];
+            snprintf(tb, sizeof tb, "%u", target);
+            emit_ret_value(emit_call_dispatch(tb));
         } else {
             fprintf(out, "  call void @llvm.trap()\n");
             fprintf(out, "  unreachable\n");
@@ -1577,8 +1645,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
 
         /* JALR r0, r31, 0 → function return */
         if (rd == 0 && rs1 == 31 && offset == 0) {
-            emit_flush_result();
-            fprintf(out, "  ret void\n");
+            emit_return();
             return true;
         }
 
@@ -1588,8 +1655,9 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
             fprintf(out, "  %%t%d = add i32 0, %u\n", t, pc + 4);
             write_reg(rd, t);
             emit_flush_args();
-            fprintf(out, "  call void @s32_dispatch(ptr %%mem, i32 %%t%d)\n", target);
-            emit_reload_result();
+            char tb[16];
+            snprintf(tb, sizeof tb, "%%t%d", target);
+            emit_call_result(emit_call_dispatch(tb));
             return false;
         }
 
@@ -1606,8 +1674,9 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         /* Default: tail call via dispatch */
         fprintf(out, "\njalr_tail_%x:\n", pc);
         emit_flush_args();
-        fprintf(out, "  call void @s32_dispatch(ptr %%mem, i32 %%t%d)\n", target);
-        fprintf(out, "  ret void\n");
+        char tb[16];
+        snprintf(tb, sizeof tb, "%%t%d", target);
+        emit_ret_value(emit_call_dispatch(tb));
         return true;
     }
 
@@ -1635,8 +1704,9 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
                 fprintf(out, "  br label %%pc_0x%x\n", target);
             } else if (pc_in_code(target)) {
                 emit_flush_regs();
-                fprintf(out, "  call void @s32_dispatch(ptr %%mem, i32 %u)\n", target);
-                fprintf(out, "  ret void\n");
+                char tb[16];
+                snprintf(tb, sizeof tb, "%u", target);
+                emit_ret_value(emit_call_dispatch(tb));
             } else {
                 fprintf(out, "  br label %%trap\n");
             }
@@ -1645,8 +1715,9 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
                 fprintf(out, "  br label %%pc_0x%x\n", fall);
             } else if (pc_in_code(fall)) {
                 emit_flush_regs();
-                fprintf(out, "  call void @s32_dispatch(ptr %%mem, i32 %u)\n", fall);
-                fprintf(out, "  ret void\n");
+                char tb[16];
+                snprintf(tb, sizeof tb, "%u", fall);
+                emit_ret_value(emit_call_dispatch(tb));
             } else {
                 fprintf(out, "  br label %%trap\n");
             }
@@ -1760,7 +1831,11 @@ static void emit_function(int func_idx) {
     cur_func_idx = func_idx;
     temp_ctr = 0;
 
-    fprintf(out, "define void @func_0x%x(ptr noalias %%mem) {\n", fstart);
+    /* internal: only s32_entry and s32_dispatch are called from outside,
+     * so the inliner may take a function into its callers */
+    fprintf(out, "define internal { i32, i32 } @func_0x%x(ptr noalias %%mem", fstart);
+    for (int k = 0; k < FN_ARGS; k++) fprintf(out, ", i32 %%a%d", fn_arg_regs[k]);
+    fprintf(out, ") {\n");
     fprintf(out, "entry:\n");
 
     /* Register allocas */
@@ -1777,6 +1852,9 @@ static void emit_function(int func_idx) {
         fprintf(out, "  %%t%d = load i32, ptr %%t%d\n", val, gep);
         fprintf(out, "  store i32 %%t%d, ptr %%r%d\n", val, i);
     }
+    if (abi_calls)   /* the arguments are the parameters */
+        for (int k = 0; k < FN_ARGS; k++)
+            fprintf(out, "  store i32 %%a%d, ptr %%r%d\n", fn_arg_regs[k], fn_arg_regs[k]);
 
     /* Jump to function entry */
     fprintf(out, "  br label %%pc_0x%x\n\n", fstart);
@@ -1820,8 +1898,7 @@ static void emit_function(int func_idx) {
      * code, it traps */
     if (in_block && pc_in_code(fend)) {
         emit_flush_regs();
-        fprintf(out, "  call void @func_0x%x(ptr %%mem)\n", fend);
-        fprintf(out, "  ret void\n");
+        emit_ret_value(emit_call_func(fend));
     } else if (in_block) {
         fprintf(out, "  call void @llvm.trap()\n");
         fprintf(out, "  unreachable\n");
@@ -1837,7 +1914,7 @@ static void emit_function(int func_idx) {
 
 /* Emit dispatch function for indirect calls */
 static void emit_dispatch_func(void) {
-    fprintf(out, "define void @s32_dispatch(ptr %%mem, i32 %%target) {\n");
+    fprintf(out, "define { i32, i32 } @s32_dispatch(ptr %%mem, i32 %%target) {\n");
     fprintf(out, "entry:\n");
     fprintf(out, "  switch i32 %%target, label %%trap [\n");
     for (int i = 0; i < num_funcs; i++) {
@@ -1846,9 +1923,20 @@ static void emit_dispatch_func(void) {
     fprintf(out, "  ]\n\n");
 
     for (int i = 0; i < num_funcs; i++) {
+        /* the arguments from @regs; the results only returned, so that the
+         * call is a tail call on the host */
         fprintf(out, "call_%d:\n", i);
-        fprintf(out, "  call void @func_0x%x(ptr %%mem)\n", func_entries[i]);
-        fprintf(out, "  ret void\n\n");
+        int a[FN_ARGS];
+        for (int k = 0; k < FN_ARGS; k++) {
+            a[k] = T();
+            fprintf(out, "  %%t%d = load i32, ptr getelementptr ([32 x i32], ptr @regs, i64 0, i64 %d)\n",
+                    a[k], fn_arg_regs[k]);
+        }
+        int v = T();
+        fprintf(out, "  %%t%d = tail call { i32, i32 } @func_0x%x(ptr %%mem", v, func_entries[i]);
+        for (int k = 0; k < FN_ARGS; k++) fprintf(out, ", i32 %%t%d", a[k]);
+        fprintf(out, ")\n");
+        fprintf(out, "  ret { i32, i32 } %%t%d\n\n", v);
     }
 
     fprintf(out, "trap:\n");
@@ -1875,8 +1963,11 @@ static void emit_entry_wrapper(void) {
     fprintf(out, "  %%t%d = getelementptr [32 x i32], ptr @regs, i64 0, i64 29\n", sp_gep);
     fprintf(out, "  store i32 %u, ptr %%t%d\n", stack_base, sp_gep);
 
-    /* Call entry function */
-    fprintf(out, "  call void @func_0x%x(ptr %%mem)\n", entry_point);
+    /* Call entry function: sp is its only argument that is not 0 */
+    fprintf(out, "  call { i32, i32 } @func_0x%x(ptr %%mem", entry_point);
+    for (int k = 0; k < FN_ARGS; k++)
+        fprintf(out, ", i32 %u", fn_arg_regs[k] == 29 ? stack_base : 0);
+    fprintf(out, ")\n");
     fprintf(out, "  ret void\n");
     fprintf(out, "}\n");
 }
