@@ -209,18 +209,70 @@ this order:
   have one now. The lifter's IR is the specification of what their
   input should look like, and LLVM's output is the bar.
 
-## What to measure next
+## Measured, 2026-12-21
 
-- **Where the remaining 1.45x on lifted Lua goes,** function by
-  function. Earlier profiles spread it at 1.5 to 3 times per function
-  (`lua_geti`, `auxsort`, `luaV_execute`, `lua_compare`), with no single
-  cause.
-- **How the DBT's 4.2x divides.** How much is block-boundary flush and
-  reload, how much is the guest's own prologue and epilogue traffic,
-  and how much is everything else? The function tier removes the first
-  two. A count of dynamic calls and of sp-relative loads and stores
-  would size both.
-- **How many of Lua's hot functions pass the shape check as written**
-  above, and why the rest fail.
-- **A second workload,** to check the finding isn't Lua's alone. The
-  SQLite shell running a query script is the obvious one.
+Item 1 landed: the select fusion now follows values (DBT-34).
+benchmark_core's branch kernel went from 0.297 s to 0.212 s on arm64,
+and Lua is unchanged, as expected above.  For item 2, the same Lua run:
+
+**The shape check, run statically over the binary and weighted by the
+reference interpreter's per-address counts (`slow32 -p`).**  Of 1,344
+functions, 1,338 pass.  They hold 100.0% of the 7.17 billion
+instructions executed; 53 of them pass through table jumps.  The six
+that fail:
+
+- `longjmp`, as expected;
+- `memcpy`, `memset` and `memswap` in assembly;
+- the GC's `correctgraylist`, which jumps through a table with `jalr
+  zero, lr, 0`.  That is the return instruction, with lr loaded from the
+  table; the lifter took it for a return (fixed, 6e60130d).  So a
+  return is a `jalr r0, lr, 0` with lr holding its entry value, not the
+  instruction alone;
+- and, before d8fe5d71, the runtime's `llvm.smax.i32` and three
+  siblings, which clobbered r11.  The check found a convention break
+  that no gate had seen.
+
+The check is about 200 lines of Python over the disassembly: an
+abstract interpretation tracking sp and fp as offsets from entry, and
+for each callee-saved register whether it still holds its entry value
+and which slot holds a copy.  It is the analysis the tier's gate needs.
+
+**What the tier removes from the guest's own work.**
+
+| guest instructions | count | share |
+|---|---|---|
+| saves of callee-saved registers | 663 M | 9.2% |
+| their restores | 663 M | 9.2% |
+| calls | 137 M | 1.9% |
+| returns | 137 M | 1.9% |
+| tail calls | 54 M | 0.8% |
+| other frame loads and stores | 23 M | 0.3% |
+
+A fifth of what Lua executes is the calling convention keeping its
+promise through memory.  In the tier those are registers in a host
+frame, or nothing.
+
+**How the DBT's time divides.**  Counted on the host for the same run
+(`/usr/bin/time -l`):
+
+| | host instructions | per guest instr | cycles |
+|---|---|---|---|
+| native | 6.5 G | -- | 1.25 G |
+| DBT | 41.8 G | 5.8 | 5.00 G |
+| DBT, no bounds or W^X checks (`-U`) | 28.6 G | 4.0 | 4.82 G |
+| DBT, no register cache (`-R`) | 39.4 G | 5.5 | 6.45 G |
+| DBT, no superblocks (`-S`) | 45.3 G | 6.3 | 5.48 G |
+| lifted, `-abi` | 12.7 G | 1.8 | 1.78 G |
+
+The checks are a third of the DBT's instructions and 3.5% of its
+cycles: they retire beside the work (the DBT runs at 8.4 instructions
+a cycle).  So the gap is latency.  The values travel through memory: a
+guest register crossing a block boundary is stored and reloaded, and
+each save and restore is a store and a reload.  Turning the register
+cache off, so that every value makes that trip, costs 29% more cycles.
+That is the one mechanism the tier extends from a block to a whole
+function, across calls.
+
+Still open: where the lifted program's remaining 1.45x goes, and a
+second workload (the SQLite shell) to check that none of this is Lua's
+alone.
