@@ -1,0 +1,226 @@
+# What the DBT could take from the lifter
+
+Drafted 2026-12-21, after a round with `tools/lifter`. The lifter
+translates a whole `.s32x` to LLVM IR, then Homebrew's `opt -O2` and
+`llc -O2` build a native arm64 program from it. Each program is measured
+three ways (slow32-dbt, lifted, and the C source built natively) with
+the outputs held equal. The profile is the oracle.
+
+The one-line version: **on Lua the lifter is three times faster than
+the DBT. Almost none of that comes from instruction selection. It
+comes from what the lifter treats as one unit (a function), and from
+the contract between units (the calling convention).** The DBT works
+in blocks and has no such contract. So the improvement would be a new
+tier, not a better block.
+
+## The measurements
+
+Lua 5.4 running a mix: fib(30), a sort of a million elements, and
+200,000 `string.format` and `gmatch` calls. Both sides are built with
+`LUA_32BITS`. SLOW-32's `long` is 32 bits and the host's is 64, so
+without it the two builds run different programs. The run is
+7.17 billion guest instructions.
+
+All times are best of 5, taken with other work running on the
+machine. Ratios within one run are the trustworthy part.
+
+| | time | vs native |
+|---|---|---|
+| native arm64 | 0.27 s | 1.00 |
+| slow32-dbt | 1.15 s | 4.2 |
+| slow32-dbt `-U` (no bounds or W^X checks) | 1.11 s | 4.1 |
+| slow32-dbt `-I` (no native stubs or hooks) | 1.15 s | 4.2 |
+| lifted, every call through the register file | 1.79 s | 6.6 |
+| lifted, `-abi` | 0.56 s | 2.1 |
+| lifted, `-abi`, functions with signatures | 0.39 s | 1.45 |
+| the same with select raising off (`-no-raise`) | 0.39 s | 1.46 |
+
+On benchmark_core (the 100M-iteration build) the lifted program runs
+at native speed, 0.23 s, against the DBT's 0.43 s. Its branch kernel
+alone: DBT 3.0x native, lifted 0.97x.
+
+## What the gap is not
+
+- **Memory checks.** Turning off every bounds and W^X check (`-U`)
+  saves 3%. The lifted program makes no such checks, but that is not
+  where the gap is.
+- **Native stubs and hooks.** `-I` changes nothing on this workload.
+- **The select idiom, on Lua.** SLOW-32 clang writes `c ? T : F`
+  without a branch, as `F ^ ((T ^ F) & -c)`. The lifter turns that back
+  into a select (about 2,200 sites in this binary), but on Lua the
+  lifted program runs just as fast without that step. Once every value
+  has a name of its own, LLVM finds the idiom by itself.
+
+## What it is
+
+The plain lifter is slower than the DBT (1.79 s). It writes the whole
+guest register file to memory at every call and reads it back after.
+`-abi` lets it trust the convention that SLOW-32 clang and stage08 cc
+both follow:
+
+- arguments in r3-r10 and sp;
+- results in r1-r2;
+- r11-r28 and r30 are preserved by the callee;
+- r31 is clobbered by a call.
+
+Under that contract, three things happen, and all three depend on the
+function being the unit:
+
+1. **A call passes only what the convention passes.** Each lifted
+   function keeps its registers in its own frame, so a callee cannot
+   disturb its caller's registers. Nothing else needs to be written
+   back at a call.
+2. **The prologue's saves of callee-saved registers disappear.** A
+   store of an incoming r11-r28 or r30 to the stack, before the
+   function has written that register, saves a value that only the
+   epilogue will read. In the lifted program, the caller's copy of
+   that register lives in the caller's frame anyway. Each save the
+   compiler emitted, and its matching restore, would have cost a load
+   and a store per call. They go away, and so do their memory checks.
+3. **Registers are allocated across the whole function.** The function
+   takes r3-r8 and sp as host arguments and returns r1-r2 as a host
+   pair. LLVM keeps values in host registers across loops and calls,
+   and inlines small functions into their callers. With at most eight
+   parameters, a guest tail call stays a host jump.
+
+The DBT can't take any of the three directly. It has one register file,
+in `dbt_cpu_state_t`. Its unit is a block or superblock that ends at
+every JAL and JALR. Its register cache (seven host registers on arm64,
+chosen per block by use count) is loaded at block entry and flushed at
+block exit. The epilogue's restore is what gives the caller its
+callee-saved registers back, so the DBT can't drop the save. And with
+no function in view, it can't allocate across a call or a loop that
+crosses one.
+
+That fits the June 2026 finding that "Stage 5 buys nothing" on
+benchmark_core: that program's hot loop is one block with no calls.
+On Lua, where most of the work is calls, the same comparison leaves a
+factor of three.
+
+## What the DBT could take
+
+### 1. Select fusion that follows values, not register names
+
+This is local and small, and it is measurable on its own.
+
+The DBT already fuses the idiom (`select_idiom_scan`, the arm64 and
+x86-64 twins). On this Lua run it fused **3 times**. Here is what
+produces the `-c` masks in the binary:
+
+| where the boolean comes from | sites |
+|---|---|
+| a register compare in the same block (`seq`, `sltu`, `sgtu`, `sgt`, `slt`, `sne`) | 693 |
+| another block | 107 |
+| something else (loads, arithmetic, floating-point compares) | about 90 |
+
+Most are in reach, but the scan rejects them. It requires that no
+operand be overwritten between the compare and the final XOR. clang's
+register allocator overwrites operands constantly:
+
+```
+sltu  r1, r1, r6        ; the boolean replaces its own operand
+sub   r1, zero, r1
+and   r1, r5, r1
+xor   r4, r4, r1
+```
+
+```
+seq   r4, r3, r4        ; the same, the other side
+slli  r3, r3, 3
+addi  r3, r3, 20
+sub   r4, zero, r4
+xori  r5, r3, 16        ; T ^ F is a constant: T = F ^ 16
+and   r4, r5, r4
+xor   r3, r3, r4
+```
+
+The lifter keeps facts about values instead (this is a boolean, this
+is its mask, this is T ^ F), so it never needs a register to survive.
+The DBT could do the same while it translates. When it sees the mask,
+it would keep the boolean in a scratch host register and emit
+`AND u, D, M` as `CSEL u, D, wzr, cond`, where D is T ^ F. Then the
+chain to the select's result is a compare, a CSEL and an EOR, whether
+or not anything was overwritten.
+
+The target is the branch kernel (DBT 3.0x against lifted 0.97x), not
+Lua. isafuzz, both differentials and `--paranoid-lite` are the gates,
+as for any change to the translator.
+
+### 2. A function tier, gated by a shape check
+
+This is the large item, and it is what the goal set for Stage 5
+points to: bringing `opt` in house.
+
+A hot function would be translated whole, with the calling convention
+as its contract. Its registers would live in host registers and a host
+frame. It would be entered from blocks and would leave to blocks
+through one gate, which writes the register file back. In the lifter
+that gate is `s32_dispatch`. Everything that doesn't qualify stays
+with the block translator, which keeps its full generality.
+
+The shape check plays the part that `cobol/` gives its own decision
+about what the stage08 backend may take and what must stay COBOL. Not
+every function keeps the convention, and the DBT must stay correct
+for every program. A function qualifies when its machine code shows:
+
+- **sp moves only by constants.** It comes back to its entry value at
+  every return, and every return is `jalr r0, r31, 0`.
+- **Callee-saved registers are saved before they are written,** to
+  sp-relative slots, and restored before each return.
+- **Indirect jumps are table jumps within the function.** The lifter
+  finds the tables as data words that point into a function holding a
+  `jalr r0`.
+- **Calls and their results follow the convention:** at most r3-r8 and
+  sp as values; r9, r10 and stack arguments through memory, as the
+  lifter does now.
+- **setjmp and longjmp are recognized by name** and lowered as the
+  lifter lowers them: the host's `_setjmp` in the calling frame, the
+  saved registers kept per guest buffer.
+
+Two kinds of program break the contract on purpose:
+
+- **A program that can unwind** (one that links the C++ ABI). Its
+  unwinder reads callee-saved registers back from the stack slots, so
+  in such a program the saves must stay. In the lifter the six C++
+  tests fail with and without `-abi`, so the lifter hasn't tested this
+  point yet.
+- **Hand-written assembly.** It is checked like anything else, and
+  usually fails the check.
+
+### 3. Where the optimizer comes from
+
+There are three places it could come from, and they can be tried in
+this order:
+
+- **The lifter ahead of time**, as now. It is already an
+  experiment-grade AOT path: 132 of the 151 regression tests, and all
+  eleven of Lua's own tests, give the same output as the reference
+  interpreter. That makes it the oracle for everything below. For any
+  function, LLVM's result is the number to measure against, one
+  function at a time, by profile.
+- **LLVM at run time** (ORC). This is the shortest road to the tier,
+  and the one that would need the least new code. But it adds the
+  largest dependency the engines have ever had, and that runs against
+  "in house".
+- **An in-house optimizer.** There is code for this already: stage 5
+  in `tools/dbt` (SSA, register allocation, BURG) and the clean-room
+  `tools/dbt5`, both parked. Neither got far enough to show a win.
+  Both stopped before they had a workload that showed headroom. They
+  have one now. The lifter's IR is the specification of what their
+  input should look like, and LLVM's output is the bar.
+
+## What to measure next
+
+- **Where the remaining 1.45x on lifted Lua goes,** function by
+  function. Earlier profiles spread it at 1.5 to 3 times per function
+  (`lua_geti`, `auxsort`, `luaV_execute`, `lua_compare`), with no single
+  cause.
+- **How the DBT's 4.2x divides.** How much is block-boundary flush and
+  reload, how much is the guest's own prologue and epilogue traffic,
+  and how much is everything else? The function tier removes the first
+  two. A count of dynamic calls and of sp-relative loads and stores
+  would size both.
+- **How many of Lua's hot functions pass the shape check as written**
+  above, and why the rest fail.
+- **A second workload,** to check the finding isn't Lua's alone. The
+  SQLite shell running a query script is the obvious one.
