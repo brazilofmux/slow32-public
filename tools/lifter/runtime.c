@@ -27,6 +27,48 @@ static uint64_t mem_limit = 0;
 static bool cpu_halted = false;
 static uint32_t cpu_exit_status = 0;
 
+/* setjmp and longjmp.  The lifted code calls the host's _setjmp itself
+ * (it must be in the frame that called the guest's setjmp); here are the
+ * host buffers, by the guest buffer's address, and the registers setjmp
+ * saw -- r11 to r31, what the guest's jmp_buf holds -- for longjmp to put
+ * back.  A guest buffer is one entry however often it is used. */
+#include <setjmp.h>
+#define S32_JMPBUFS 1024
+static struct { uint32_t guest; bool used; jmp_buf host; uint32_t r[32]; } jmpbufs[S32_JMPBUFS];
+
+static int jmpbuf_slot(uint32_t guest, bool make) {
+    unsigned h = (guest >> 2) % S32_JMPBUFS;
+    for (unsigned n = 0; n < S32_JMPBUFS; n++, h = (h + 1) % S32_JMPBUFS) {
+        if (jmpbufs[h].used && jmpbufs[h].guest == guest) return (int)h;
+        if (!jmpbufs[h].used) {
+            if (!make) break;
+            jmpbufs[h].used = true;
+            jmpbufs[h].guest = guest;
+            return (int)h;
+        }
+    }
+    fprintf(stderr, "s32-lift: %s jmp_buf 0x%x\n", make ? "too many buffers at" : "longjmp to an unset", guest);
+    exit(1);
+}
+
+void *s32_setjmp_buf(void) {
+    int h = jmpbuf_slot(regs[3], true);
+    memcpy(jmpbufs[h].r, regs, sizeof regs);
+    return &jmpbufs[h].host;
+}
+
+void s32_setjmp_ret(int r) {
+    if (r == 0) regs[1] = 0;   /* else s32_longjmp has set it */
+}
+
+void s32_longjmp(void) {
+    int h = jmpbuf_slot(regs[3], false);
+    uint32_t val = regs[4];
+    for (int i = 11; i < 32; i++) regs[i] = jmpbufs[h].r[i];
+    regs[1] = val ? val : 1;
+    _longjmp(jmpbufs[h].host, 1);
+}
+
 /* Bounds checking for guest memory access */
 void s32_check_bounds(uint32_t addr, uint32_t size, uint32_t is_write, uint32_t pc, uint32_t sp) {
     uint64_t limit = mem_limit;

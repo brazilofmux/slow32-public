@@ -186,6 +186,8 @@ static uint32_t header_flags;
 
 /* Basic block tracking */
 static bool *block_starts;  /* indexed by instruction index: (pc - code_base)/4 */
+static bool *addr_taken;    /* likewise: a data word holds this instruction's address
+                             * (a jump table's entry, a function pointer) */
 
 /* Function tracking */
 #define MAX_FUNCTIONS 4096
@@ -204,6 +206,9 @@ static int temp_ctr;
  * that a function reached only through a pointer is one */
 static uint32_t *code_syms;
 static int num_code_syms;
+
+/* setjmp and longjmp by name, or ~0: calls to them become the host's */
+static uint32_t setjmp_pc = ~0u, longjmp_pc = ~0u;
 
 /* Which function we're currently emitting (index into func_entries) */
 static int cur_func_idx;
@@ -240,22 +245,38 @@ static void load_s32x(const char *path) {
         exit(1);
     }
 
+    s32x_section_t *symsec = NULL, *namesec = NULL;
+    for (uint32_t i = 0; i < hdr.nsections; i++) {
+        if (sections[i].type == S32_SEC_SYMTAB) symsec = &sections[i];
+        if (sections[i].type == S32_SEC_STRTAB) namesec = &sections[i];
+    }
+    if (symsec && namesec && symsec->size >= sizeof(s32o_symbol_t)) {
+        /* an executable counts a symbol's section from 0; 0xFFFF is none */
+        uint32_t n = symsec->size / sizeof(s32o_symbol_t);
+        s32o_symbol_t *syms = malloc(symsec->size);
+        char *names = malloc(namesec->size + 1);
+        if (fseek(f, symsec->offset, SEEK_SET) == 0 &&
+            fread(syms, sizeof(s32o_symbol_t), n, f) == n &&
+            fseek(f, namesec->offset, SEEK_SET) == 0 &&
+            fread(names, 1, namesec->size, f) == namesec->size) {
+            names[namesec->size] = 0;
+            code_syms = malloc(n * sizeof(uint32_t));
+            for (uint32_t k = 0; k < n; k++) {
+                if (syms[k].section >= hdr.nsections ||
+                    sections[syms[k].section].type != S32_SEC_CODE)
+                    continue;
+                code_syms[num_code_syms++] = syms[k].value;
+                const char *nm = syms[k].name_offset < namesec->size ? names + syms[k].name_offset : "";
+                if (strcmp(nm, "setjmp") == 0) setjmp_pc = syms[k].value;
+                if (strcmp(nm, "longjmp") == 0) longjmp_pc = syms[k].value;
+            }
+        }
+        free(syms);
+        free(names);
+    }
+
     for (uint32_t i = 0; i < hdr.nsections; i++) {
         s32x_section_t *s = &sections[i];
-        if (s->type == S32_SEC_SYMTAB && s->size >= sizeof(s32o_symbol_t)) {
-            /* an executable counts a symbol's section from 0; 0xFFFF is none */
-            uint32_t n = s->size / sizeof(s32o_symbol_t);
-            s32o_symbol_t *syms = malloc(s->size);
-            fseek(f, s->offset, SEEK_SET);
-            if (fread(syms, sizeof(s32o_symbol_t), n, f) == n) {
-                code_syms = malloc(n * sizeof(uint32_t));
-                for (uint32_t k = 0; k < n; k++)
-                    if (syms[k].section < hdr.nsections &&
-                        sections[syms[k].section].type == S32_SEC_CODE)
-                        code_syms[num_code_syms++] = syms[k].value;
-            }
-            free(syms);
-        }
         if (s->type == S32_SEC_CODE && s->size > 0 && !code) {
             code_base = s->vaddr;
             code_size = s->size;
@@ -356,6 +377,19 @@ static bool pc_in_cur_func(uint32_t pc) {
 
 static void find_block_starts_and_functions(void) {
     block_starts = calloc(num_inst, sizeof(bool));
+
+    /* Instructions whose address a data word holds: the places an
+     * indirect jump within a function can go (a switch's jump table) */
+    addr_taken = calloc(num_inst, sizeof(bool));
+    for (int d = 0; d < num_data_secs; d++)
+        for (uint32_t o = 0; o + 4 <= data_secs[d].size; o += 4) {
+            uint32_t w;
+            memcpy(&w, data_secs[d].data + o, 4);
+            if (pc_in_code(w)) {
+                addr_taken[pc_to_idx(w)] = true;
+                mark_block_start(w);
+            }
+        }
 
     /* Entry point is a function, and so is each code symbol */
     add_func_entry(entry_point);
@@ -1399,6 +1433,33 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int32_t offset = imm_j(inst);
         uint32_t target = pc + offset;
 
+        if (target == setjmp_pc || target == longjmp_pc) {
+            /* setjmp and longjmp are the host's: setjmp in this frame,
+             * which is the frame C requires to be live at the longjmp.
+             * The runtime keeps the registers setjmp saw, by buffer,
+             * and longjmp puts them back in @regs with r1 its value. */
+            int t = T();
+            fprintf(out, "  %%t%d = add i32 0, %u\n", t, pc + 4);
+            write_reg(rd, t);
+            emit_flush_regs();
+            if (target == longjmp_pc) {
+                fprintf(out, "  call void @s32_longjmp()\n");
+                fprintf(out, "  unreachable\n");
+                return true;
+            }
+            int hb = T(), r = T();
+            fprintf(out, "  %%t%d = call ptr @s32_setjmp_buf()\n", hb);
+            fprintf(out, "  %%t%d = call i32 @_setjmp(ptr %%t%d) returns_twice\n", r, hb);
+            fprintf(out, "  call void @s32_setjmp_ret(i32 %%t%d)\n", r);
+            emit_reload_regs();
+            if (rd == 0) {   /* a tail call: return what setjmp returned */
+                emit_flush_regs();
+                fprintf(out, "  ret void\n");
+                return true;
+            }
+            return false;
+        }
+
         if (rd != 0 && is_func_entry(target)) {
             /* Function call: JAL rd, target where target is a function entry */
             /* Store return address in rd */
@@ -1466,16 +1527,14 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
             return false;
         }
 
-        /* JALR r0, rs, offset → indirect jump (jump table within function, or tail call) */
-        /* First, try local switch for blocks within this function */
+        /* JALR r0, rs, offset → indirect jump: to a place in this function
+         * whose address is in the data (a jump table), else a tail call */
         fprintf(out, "  switch i32 %%t%d, label %%jalr_tail_%x [\n", target, pc);
         uint32_t fstart = func_entries[cur_func_idx];
         uint32_t fend = func_end(cur_func_idx);
-        for (uint32_t bpc = fstart; bpc < fend; bpc += 4) {
-            int idx = pc_to_idx(bpc);
-            if (block_starts[idx]) {
+        for (uint32_t bpc = fstart + 4; bpc < fend; bpc += 4) {
+            if (addr_taken[pc_to_idx(bpc)])
                 fprintf(out, "    i32 %u, label %%pc_0x%x\n", bpc, bpc);
-            }
         }
         fprintf(out, "  ]\n");
         /* Default: tail call via dispatch */
@@ -1580,6 +1639,10 @@ static void emit_header(void) {
     fprintf(out, "declare void @s32_mmio_service()\n");
     fprintf(out, "declare void @s32_check_bounds(i32, i32, i32, i32, i32)\n");
     fprintf(out, "declare void @s32_dispatch_fail(i32)\n");
+    fprintf(out, "declare ptr @s32_setjmp_buf()\n");
+    fprintf(out, "declare void @s32_setjmp_ret(i32)\n");
+    fprintf(out, "declare void @s32_longjmp() noreturn\n");
+    fprintf(out, "declare i32 @_setjmp(ptr) returns_twice\n");
     fprintf(out, "declare void @llvm.trap() nounwind noreturn\n");
     fprintf(out, "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n");
     fprintf(out, "declare float @llvm.sqrt.f32(float)\n");
