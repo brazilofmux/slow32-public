@@ -32,12 +32,14 @@ typedef struct {
 } dbt_intercept_t;
 
 // Hooks: a guest routine declared hookable (hooks.h)
-#define MAX_HOOKS 64
+#define MAX_HOOKS 256
 
 typedef struct {
     uint32_t guest_addr;    // the thunk: `jal r0, impl`
     uint32_t decline_pc;    // impl, where a declined call goes
     uint16_t def;           // index into the hook definitions (hooks.c)
+    void    *tier_fn;       // or a function of the tier (tier.h), entered directly
+    const char *tier_name;
 } dbt_hook_t;
 
 // Exit reasons (set by translated code before returning to dispatcher)

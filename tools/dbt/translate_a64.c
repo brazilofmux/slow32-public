@@ -4033,6 +4033,20 @@ static bool emit_hook_stub_a64(translate_ctx_t *ctx, translated_block_t *block, 
     emit_ctx_t *e = &ctx->emit;
     uint32_t decline_pc = ctx->cpu->hooks[idx].decline_pc;
 
+    if (ctx->cpu->hooks[idx].tier_fn) {
+        // A function of the tier (tier.h): called directly with the
+        // register file and guest memory, it never declines.  The way in
+        // is the cost to beat: through dbt_hook_call it was half the gain.
+        emit_a64_stub_prologue(e);
+        emit_add_x64_imm(e, W0, W20, GUEST_REG_OFFSET(0));
+        emit_mov_x64_x64(e, W1, W21);
+        emit_a64_call_host(e, ctx->cpu->hooks[idx].tier_fn);
+        emit_a64_stub_epilogue(ctx);
+        block->flags |= BLOCK_FLAG_INDIRECT | BLOCK_FLAG_RETURN;
+        block->guest_size = 4;
+        return !e->overflow;
+    }
+
     emit_a64_stub_prologue(e);
     emit_mov_x64_x64(e, W0, W20);                  // cpu
     emit_mov_x64_x64(e, W1, W21);                  // guest memory

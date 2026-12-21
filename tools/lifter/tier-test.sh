@@ -1,0 +1,65 @@
+#!/bin/bash
+# The function tier (tools/dbt/tier.h, tools/lifter/tier.py) on Lua: a tier
+# library for lua/lua.s32x, then Lua's own tests and tests/tier-unwind.lua
+# run by the DBT with it and without it, the two required to print the
+# same bytes.  The library takes functions that call out, call each other,
+# call through pointers, and unwind (errors in metamethods they call, caught
+# below, between and above them).  Then a library offered to the wrong
+# program, which the DBT must refuse.
+#
+# After a change to tier.py, s32-lift, or the DBT's tier, hook stubs or
+# dispatch.  arm64 only (the tier is), with LLVM's opt, llc and
+# llvm-extract (LLVM_BIN, PATH or Homebrew); exit 2 without them.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$HERE/../.."
+DBT="$ROOT/tools/dbt/slow32-dbt"
+LUA="$ROOT/lua/lua.s32x"
+case "$(uname -m)" in arm64|aarch64) ;; *) echo "tier-test: arm64 only"; exit 2;; esac
+for t in opt llc llvm-extract; do
+    if [ -z "${LLVM_BIN:-}" ] && ! command -v $t >/dev/null && [ ! -x /opt/homebrew/opt/llvm/bin/$t ]; then
+        echo "tier-test: no $t (set LLVM_BIN)"; exit 2
+    fi
+done
+[ -x "$DBT" ] && [ -x "$HERE/s32-lift" ] && [ -f "$LUA" ] || { echo "tier-test: build tools/dbt and tools/lifter first"; exit 2; }
+
+W=$(mktemp -d "${TMPDIR:-/tmp}/tier-test.XXXXXX")
+trap 'rm -rf "$W"' EXIT
+LIB="$W/lua-tier.so"
+if ! python3 "$HERE/tier.py" "$LUA" -o "$LIB" \
+        lua_geti lua_compare luaV_lessthan lua_seti lua_type lua_settop \
+        sort_comp auxsort luaD_precall > "$W/build.log" 2>&1; then
+    cat "$W/build.log"; echo "tier-test: FAIL (tier.py)"; exit 1
+fi
+grep "^tier.py" "$W/build.log"
+
+pass=0 fail=0
+for f in "$ROOT"/lua/tests/*.lua "$HERE/tests/tier-unwind.lua"; do
+    n=$(basename "$f")
+    "$DBT" "$LUA" < "$f" > "$W/plain.out" 2>&1
+    S32_TIER="$LIB" "$DBT" -v "$LUA" < "$f" > "$W/tier.out" 2> "$W/tier.err"
+    use=$(grep -o "[0-9]* functions, [0-9]* calls out, [0-9]* unwound" "$W/tier.err")
+    if [ -z "$use" ]; then
+        echo "FAIL $n: the tier did not load"; grep -i tier "$W/tier.err"; fail=$((fail+1))
+    elif cmp -s "$W/plain.out" "$W/tier.out"; then
+        echo "ok   $n ($use)"; pass=$((pass+1))
+    else
+        echo "FAIL $n ($use)"; diff "$W/plain.out" "$W/tier.out" | head -5; fail=$((fail+1))
+    fi
+done
+# the unwinding test must have unwound
+if ! S32_TIER="$LIB" "$DBT" -v "$LUA" < "$HERE/tests/tier-unwind.lua" 2>&1 >/dev/null | grep -q " [1-9][0-9]* unwound"; then
+    echo "FAIL tier-unwind.lua unwound nothing"; fail=$((fail+1))
+fi
+
+# another program: refused, and run as without the tier
+P2=$(ls "$ROOT"/regression/results/*/test.s32x 2>/dev/null | head -1)
+if [ -n "$P2" ]; then
+    if S32_TIER="$LIB" "$DBT" "$P2" < /dev/null 2>&1 >/dev/null | grep -q "built for another program"; then
+        echo "ok   refused for $(basename "$(dirname "$P2")")"; pass=$((pass+1))
+    else
+        echo "FAIL a library for lua.s32x was not refused for $P2"; fail=$((fail+1))
+    fi
+fi
+echo "tier-test: $pass ok, $fail failed"
+[ $fail -eq 0 ]

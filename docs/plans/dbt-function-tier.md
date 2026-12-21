@@ -338,8 +338,8 @@ r3-r8 and sp, runs the lifted function and leaves r1 and r2.  A call
 out of a tiered function runs the callee nested in the DBT, with lr set
 to a sentinel, one per depth, until the callee returns to it.  A guest
 `longjmp` past a tiered frame shows as a return to an outer sentinel,
-and the host unwinds to that level.  The code is scratch, not in the
-tree: Lua's addresses are written into it.
+and the host unwinds to that level.  The first version was scratch,
+with Lua's addresses written into it; the tool it became is below.
 
 | Lua bench, arm64 | cycles | time |
 |---|---|---|
@@ -387,6 +387,51 @@ What the prototype says for the tier itself:
   translator of a whole function, with the register cache spanning the
   function and the saves and restores dropped, is what to measure
   against this.
+
+## The tool: `tools/lifter/tier.py` and `S32_TIER`
+
+The prototype, made general so it is not lost and not Lua's alone.
+`tier.py PROG.s32x -o LIB FUNC...` builds a tier library for any
+program.  `--profile PROF --top N` lets it choose: the N hottest
+functions that pass the shape check, leaving out the routines the DBT
+already runs natively.  `S32_TIER=LIB slow32-dbt PROG.s32x` runs the
+program with it.  The pieces:
+
+- **The library** (`tier.h`) holds, for each function, its guest address,
+  its entry and its name.  Entries go by address, so static functions
+  can be tiered too.  It also holds an FNV-1a hash of the code region,
+  and the DBT refuses the library for any other program.
+- **Calls out, and indirect calls,** go back to the DBT through a pointer
+  the DBT sets at load (`dbt_tier_callout`).  A call to a function that
+  is itself tiered enters through that function's own stub.
+- **What a library may not hold:** a function whose lifted code needs
+  `setjmp`, or the `yield`, `debug` and `halt` the DBT services.
+  tier.py leaves such a function out and says so.
+- **Where it runs:** arm64 with `dlopen` (`DBT_TIER`).  The DBTs the cross
+  compilers build compile it out, and a DBT without it refuses
+  `S32_TIER`, as do paranoid and two-pass modes.
+- **Its gate,** `tools/lifter/tier-test.sh`, builds a library of nine Lua
+  functions for `lua/lua.s32x`.  Lua's tests and `tier-unwind.lua` must
+  print the same with it and without it, and a library offered to the
+  wrong program must be refused.  Lua's own `pcall` and coroutine tests
+  unwind through it.
+
+| arm64 | DBT | tier | lifted |
+|---|---|---|---|
+| Lua, the five functions above | 1.145 s | 0.893 s | 0.401 s |
+| Lua, `--profile --top 12` (ten taken) | 1.145 s | 0.629 s | |
+| SQLite, `--profile --top 16` | 1.240 s | 1.184 s | 0.601 s |
+
+The profile's choice takes Lua 1.82x.  The first build of it was
+*slower* than the DBT, 1.84 s.  macOS's `setjmp` saves the signal mask,
+a system call on every call out; `_setjmp` does not.
+
+SQLite gains 5%.  Its sixteen hottest functions all tier, but they make
+51 million calls out, many of them to `memcpy`, which the DBT runs
+natively and the library reaches only by a nested run.  The cost of a
+call out is the next thing to measure and lower.  So is what a tiered
+function could do itself, such as call the DBT's native routines
+directly.
 
 Still open: where the lifted program's remaining gap goes, function by
 function.

@@ -20,6 +20,10 @@ endif
 #   make clean && make UNAME_M=x86_64 CC=x86_64-linux-gnu-gcc
 
 LDFLAGS = -lm
+# dlopen, for the function tier (tier.h); in libc itself from glibc 2.34 and on macOS
+ifneq ($(shell uname -s),Darwin)
+LDFLAGS += -ldl
+endif
 
 include ../../common/s32_crypto.mk
 CFLAGS += $(S32_CRYPTO_CFLAGS)
@@ -41,7 +45,7 @@ endif
 
 # Source files
 STAGE5_COMMON_SRCS = stage5_lift.c stage5_burg.c stage5_ssa.c stage5_ra.c stage5_mir.c stage5_lir_opt.c
-SRCS = dbt.c $(ARCH_SRCS) block_cache.c shadow_interp.c hooks.c $(STAGE5_COMMON_SRCS)
+SRCS = dbt.c $(ARCH_SRCS) block_cache.c shadow_interp.c hooks.c tier.c $(STAGE5_COMMON_SRCS)
 EMULATOR_SRCS = ../emulator/mmio_ring.c
 OBJS = $(SRCS:.c=.o)
 EMULATOR_OBJS = mmio_ring.o

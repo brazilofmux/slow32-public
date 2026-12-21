@@ -33,6 +33,10 @@
 // Paranoid mode: lockstep shadow interpreter
 #include "shadow_interp.h"
 #include "hooks.h"
+#include "tier.h"
+#if DBT_TIER
+#include <setjmp.h>
+#endif
 
 #define STAGE1_CODE_BUFFER_SIZE (64 * 1024)    // 64KB for Stage 1 translated code
 #define GUEST_MEM_SIZE   (256 * 1024 * 1024)  // 256MB guest memory (must cover stack at 0x0FFFFFF0)
@@ -1914,6 +1918,126 @@ static void run_dbt_stage3(dbt_cpu_state_t *cpu, block_cache_t *cache) {
 }
 
 // Stage 4 dispatcher (with superblock extension)
+#if DBT_TIER
+// ---- The function tier's calls out (tier.h) -------------------------------
+// A tiered function calls a guest function outside the tier by running it
+// here, nested: lr is a sentinel, one per depth, and the run ends when the
+// guest returns to it.  A guest longjmp past a tiered frame shows as a
+// return to an outer depth's sentinel, and the host unwinds to that depth.
+// _setjmp, not setjmp: macOS's saves the signal mask, a system call on
+// every call out, and the DBT changes no mask in between.
+// One it does not see: a longjmp past every tiered frame.  The program
+// then runs on, correctly, in the innermost nested run, whose host frames
+// are not released until it ends (docs/plans/dbt-function-tier.md).
+#define TIER_SENTINEL(d) (0xFFFF0000u + 4u * (uint32_t)(d))
+#define TIER_MAX_DEPTH 4096
+static dbt_cpu_state_t *tier_cpu;
+static translate_ctx_t *tier_ctx;
+static block_cache_t *tier_cache;
+static jmp_buf tier_top;
+static jmp_buf *tier_level[TIER_MAX_DEPTH];
+static int tier_depth;
+static uint64_t tier_callouts, tier_unwinds;
+
+static inline void execute_cached_block(dbt_cpu_state_t *cpu, translated_block_t *block);
+
+static uint64_t dbt_tier_callout(uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6,
+                                 uint32_t a7, uint32_t a8, uint32_t sp, uint32_t r9, uint32_t r10)
+{
+    dbt_cpu_state_t *cpu = tier_cpu;
+    tier_callouts++;
+    uint32_t keep_sp = cpu->regs[29], keep_lr = cpu->regs[31];
+    int d = ++tier_depth;
+    if (d >= TIER_MAX_DEPTH) {
+        fprintf(stderr, "DBT: tier: calls out nested %d deep\n", d);
+        abort();
+    }
+    jmp_buf here;
+    tier_level[d] = &here;
+    if (_setjmp(here) == 0) {
+        cpu->regs[3] = a3; cpu->regs[4] = a4; cpu->regs[5] = a5; cpu->regs[6] = a6;
+        cpu->regs[7] = a7; cpu->regs[8] = a8; cpu->regs[9] = r9; cpu->regs[10] = r10;
+        cpu->regs[29] = sp;
+        cpu->regs[31] = TIER_SENTINEL(d);
+        cpu->pc = pc;
+        for (;;) {
+            if (cpu->pc >= TIER_SENTINEL(0) && cpu->pc <= TIER_SENTINEL(TIER_MAX_DEPTH - 1)) {
+                int k = (int)((cpu->pc - TIER_SENTINEL(0)) / 4);
+                if (k == d) break;
+                if (k > 0 && k < d) {
+                    tier_unwinds++;
+                    tier_depth = k;
+                    _longjmp(*tier_level[k], 1);
+                }
+                fprintf(stderr, "DBT: tier: a return to depth %d at depth %d\n", k, d);
+                abort();
+            }
+            translated_block_t *block = cache_lookup(tier_cache, cpu->pc);
+            if (!block) {
+                tier_ctx->superblock_depth = 0;
+                block = translate_block_cached(tier_ctx, cpu->pc);
+                if (!block) {
+                    fprintf(stderr, "DBT: Translation failed at PC=0x%08X\n", cpu->pc);
+                    cpu->halted = true;
+                }
+            }
+            if (block) execute_cached_block(cpu, block);
+            if (!cpu->halted) switch (cpu->exit_reason) {
+            case EXIT_BRANCH: case EXIT_INDIRECT: case EXIT_BLOCK_END:
+                break;
+            case EXIT_HALT:
+                dbt_handle_yield(cpu);
+                cpu->halted = true;
+                break;
+            case EXIT_DEBUG:
+                putchar(cpu->exit_info & 0xFF);
+                fflush(stdout);
+                break;
+            case EXIT_YIELD:
+                dbt_handle_yield(cpu);
+                break;
+            case EXIT_FAULT_FETCH: case EXIT_FAULT_LOAD: case EXIT_FAULT_STORE:
+                fprintf(stderr, "DBT: Memory fault at PC=0x%08X, addr=0x%08X\n", cpu->pc, cpu->exit_info);
+                cpu->halted = true;
+                cpu->fault_status = 139;
+                break;
+            case EXIT_ILLEGAL:
+                fprintf(stderr, "DBT: Illegal instruction at PC=0x%08X\n", cpu->pc);
+                cpu->halted = true;
+                cpu->fault_status = 132;
+                break;
+            case EXIT_ASSERT_FAIL:
+                fprintf(stderr, "DBT: ASSERT_EQ failed at PC=0x%08X\n", cpu->pc);
+                cpu->halted = true;
+                cpu->fault_status = 134;
+                break;
+            default:
+                fprintf(stderr, "DBT: Unknown exit reason %u at PC=0x%08X\n", cpu->exit_reason, cpu->pc);
+                cpu->halted = true;
+                break;
+            }
+            if (cpu->halted) _longjmp(tier_top, 1);
+        }
+    }
+    tier_depth = d - 1;
+    cpu->regs[29] = keep_sp;
+    cpu->regs[31] = keep_lr;
+    return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
+}
+
+// A tiered store to the MMIO doorbell: the DBT services the rings at
+// yield, not at the store, and the tier does as the DBT does.
+static void dbt_tier_mmio(void) {}
+
+static void run_dbt_stage4(dbt_cpu_state_t *cpu, block_cache_t *cache);
+
+// The top level, where a nested run that ends the program comes back to.
+static void run_dbt_stage4_tier(dbt_cpu_state_t *cpu, block_cache_t *cache) {
+    if (_setjmp(tier_top) == 0) run_dbt_stage4(cpu, cache);
+    tier_depth = 0;
+}
+#endif
+
 static void run_dbt_stage4(dbt_cpu_state_t *cpu, block_cache_t *cache) {
     translate_ctx_t ctx;
     translate_init_cached(&ctx, cpu, cache);
@@ -1943,6 +2067,9 @@ static void run_dbt_stage4(dbt_cpu_state_t *cpu, block_cache_t *cache) {
     // made reg-cache miscompiles invisible to --paranoid.
     ctx.reg_cache_enabled = reg_cache_enabled;
     ctx.strict_carry = strict_carry_enabled;
+#if DBT_TIER
+    tier_cpu = cpu; tier_ctx = &ctx; tier_cache = cache;
+#endif
     uint64_t dispatch_iter = 0;
     /* SLOW32_DBT_DISPATCH_HIST=1: which guest PCs reach the dispatcher, and
      * how often -- a block exit that is not chained shows here as a PC
@@ -2717,6 +2844,21 @@ int main(int argc, char **argv) {
         dbt_start_probe_timer(probe.probe_interval_sec);
     }
 
+    // S32_TIER: the function tier (tier.h), experimental
+    int tier_count = 0;
+    const char *tier_path = getenv("S32_TIER");
+    if (tier_path && *tier_path) {
+#if DBT_TIER
+        if (stage < 4 || paranoid_mode || paranoid_lite_mode || two_pass || !cpu.intrinsics_enabled)
+            fprintf(stderr, "DBT: the function tier needs stage 4 with intrinsics, and no paranoid "
+                            "or two-pass mode; running without it\n");
+        else
+            tier_count = dbt_tier_load(&cpu, tier_path, dbt_tier_callout, dbt_tier_mmio);
+#else
+        fprintf(stderr, "DBT: this DBT has no function tier (arm64 with dlopen only); running without it\n");
+#endif
+    }
+
     clock_gettime(CLOCK_MONOTONIC, &start);
 #if defined(__x86_64__) || defined(__i386__) || defined(__aarch64__)
     if (profile_timing) {
@@ -2730,6 +2872,13 @@ int main(int argc, char **argv) {
         run_dbt_stage2(&cpu, &cache);
     } else if (stage == 3) {
         run_dbt_stage3(&cpu, &cache);
+#if DBT_TIER
+    } else if (tier_count) {
+        run_dbt_stage4_tier(&cpu, &cache);
+        if (verbose)
+            fprintf(stderr, "DBT: tier: %d functions, %" PRIu64 " calls out, %" PRIu64 " unwound\n",
+                    tier_count, tier_callouts, tier_unwinds);
+#endif
     } else {
         run_dbt_stage4(&cpu, &cache);
     }

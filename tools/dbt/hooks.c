@@ -326,6 +326,10 @@ void dbt_hooks_print_stats(const dbt_cpu_state_t *cpu)
     fprintf(stderr, "Hooks: %d\n", cpu->num_hooks);
     for (int i = 0; i < cpu->num_hooks; i++) {
         int d = cpu->hooks[i].def;
+        if (cpu->hooks[i].tier_fn) {
+            fprintf(stderr, "  %-24s 0x%08X  tier\n", cpu->hooks[i].tier_name, cpu->hooks[i].guest_addr);
+            continue;
+        }
         fprintf(stderr, "  %-24s 0x%08X  calls %" PRIu64 "  declined %" PRIu64 "\n",
                 hook_defs[d].name, cpu->hooks[i].guest_addr, hook_calls[d], hook_declines[d]);
     }

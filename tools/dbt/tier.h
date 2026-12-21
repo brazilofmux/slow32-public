@@ -1,0 +1,54 @@
+// SLOW-32 DBT: the function tier, experimental (docs/plans/dbt-function-tier.md).
+//
+// S32_TIER=lib names a shared library that tools/lifter/tier.py built for
+// one program: whole guest functions as host code.  The DBT enters each at
+// its guest address through a hook stub that calls it directly, with the
+// register file and guest memory; the function leaves r1 and r2 and
+// returns.  A guest function it calls that is not in the library runs in
+// the DBT, nested (dbt_tier_callout in dbt.c).  arm64 only, for now, and
+// only where the host can load a library: DBT_TIER is 0 elsewhere (the
+// DBTs stage08's cross compilers build, which have no dlopen and no host
+// setjmp), and S32_TIER is then refused.
+
+#ifndef DBT_TIER_H
+#define DBT_TIER_H
+
+#if defined(__aarch64__)
+#if __has_include(<dlfcn.h>)
+#define DBT_TIER 1
+#endif
+#endif
+#ifndef DBT_TIER
+#define DBT_TIER 0
+#endif
+
+#include <stdint.h>
+#include "cpu_state.h"
+
+// The library's descriptor, `s32_tier` (tier.py writes it).
+typedef struct {
+    uint32_t guest_addr;
+    void (*fn)(uint32_t *regs, uint8_t *mem);
+    const char *name;
+} s32_tier_entry_t;
+
+typedef struct {
+    uint32_t version;          // 1
+    uint32_t code_hash;        // FNV-1a of guest memory [0, code_limit)
+    uint32_t code_limit;
+    uint32_t count;
+    const s32_tier_entry_t *entries;
+    uint64_t (**callout)(uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6,
+                         uint32_t a7, uint32_t a8, uint32_t sp, uint32_t r9, uint32_t r10);
+    void (**mmio)(void);
+} s32_tier_desc_t;
+
+// Load the library and add its functions to cpu->hooks (as tier hooks:
+// tier_fn set, never declining).  Says why on stderr and loads nothing
+// when the library is not for this program.  Returns the count.
+int dbt_tier_load(dbt_cpu_state_t *cpu, const char *path,
+                  uint64_t (*callout)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+                                      uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
+                  void (*mmio)(void));
+
+#endif
