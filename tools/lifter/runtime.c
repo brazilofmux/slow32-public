@@ -159,12 +159,9 @@ int main(int argc, char **argv) {
         mmio_state.guest_mem_base = mem;
         mmio_state.guest_mem_size = __s32_mmio_base;
 
-        /* Setup guest arguments (skip host program name) */
-        if (argc > 1) {
-            mmio_ring_set_args(&mmio_state, argc - 1, argv + 1);
-        } else {
-            mmio_ring_set_args(&mmio_state, 0, NULL);
-        }
+        /* The guest's arguments, argv[0] its own name, as every engine
+         * gives them (the lifted binary is the program) */
+        mmio_ring_set_args(&mmio_state, argc, argv);
         
         /* Setup host environment */
         extern char **environ;
