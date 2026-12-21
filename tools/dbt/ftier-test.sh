@@ -51,7 +51,7 @@ same() {
     fi
 }
 
-for f in "$ROOT"/lua/tests/*.lua "$ROOT/tools/lifter/tests/tier-unwind.lua"; do
+for f in "$ROOT"/lua/tests/*.lua "$ROOT/tools/lifter/tests/tier-unwind.lua" "$HERE/tests/ftier-calls.lua"; do
     same "$(basename "$f")" "$LUA" 1000 "$f"
 done
 SQ="$ROOT/sqlite/out/sqlite3.s32x"

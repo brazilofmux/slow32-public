@@ -2209,9 +2209,30 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
     return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
 }
 
+// A thunk: lui rd, hi; addi rd, rd, lo; jalr r0, rd, imm, a jump to a
+// constant address that a pointer may lead to in place of its routine (a
+// million of SQLite's memcpy calls come through one).  A call out to one
+// goes where it goes, rd set as the thunk sets it, and not by a nested run.
+static uint32_t tier_through_thunks(dbt_cpu_state_t *cpu, uint32_t pc)
+{
+    for (int n = 0; n < 4; n++) {
+        if ((pc & 3) || pc > cpu->code_limit || cpu->code_limit - pc < 12) break;
+        const uint32_t *w = (const uint32_t *)(cpu->mem_base + pc);
+        if ((w[0] & 0x7F) != OP_LUI) break;                 // the common case, cheaply
+        decoded_inst_t a = decode_instruction(w[0]), b = decode_instruction(w[1]), c = decode_instruction(w[2]);
+        if (a.opcode != OP_LUI || b.opcode != OP_ADDI || c.opcode != OP_JALR) break;
+        if (a.rd == 0 || b.rd != a.rd || b.rs1 != a.rd || c.rd != 0 || c.rs1 != a.rd) break;
+        uint32_t r = (uint32_t)a.imm + (uint32_t)b.imm;
+        cpu->regs[a.rd] = r;
+        pc = r + (uint32_t)c.imm;
+    }
+    return pc;
+}
+
 static uint64_t tier_call(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t keep_sp)
 {
     tier_callouts++;
+    pc = tier_through_thunks(cpu, pc);
     if (tier_count_targets) tier_count_target(pc);
     uint32_t keep_lr = cpu->regs[31];
     uint32_t (*resume)(uint32_t *, uint8_t *) = NULL;

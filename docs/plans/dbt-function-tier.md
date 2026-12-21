@@ -644,6 +644,45 @@ register file in memory, plus the sentinel and the prologue.
 On the whole Lua benchmark the DBT's own tier is now as fast as the LLVM
 tier.
 
+### Round 5 of step 2: calls through pointers, and SQLite against LLVM
+
+- **A call through a pointer** to a function of the tier goes to its
+  register entry, as a direct call does.  ft_entries holds register
+  entries now.  The call is split in two: to the tier with the arguments
+  in registers and callee-saved registers left where they are, or out
+  through the DBT as an exact call.  An indirect tail call to the tier
+  branches to the register entry too.
+- **Thunks.**  SQLite reaches memcpy and its kind through
+  `lui/addi/jalr r0` sequences.  A call out follows up to four of them
+  before it looks for a native routine or a hook, so these calls no
+  longer go through the cache: 3.49 million lookups became 30,000.
+- **DBT-36, a wrong answer since round 4.**  A function that reads some
+  of its arguments and jumps through a pointer passed the others on
+  unread.  They were in neither cr nor a register.  Now the arguments
+  and sp count as used at every exit to code the tier cannot follow.
+  Test: regression/tests/feature-args-passed-on.  ftier-test.sh now runs
+  `tools/dbt/tests/ftier-calls.lua` too.  That leg failed on this round's
+  first draft, which lost sp across a call through a pointer.
+
+| | round 4 | round 5 | LLVM tier |
+|---|---|---|---|
+| Lua | 0.566 s | 0.569 s | 0.568 s |
+| SQLite | 0.897 s | 0.794 s | 0.612 s (top 256), 0.677 s (top 64) |
+
+The SQLite figure for the LLVM tier in the tables above (0.755 s) came
+from a library older than its program.  With the library rebuilt, the
+gap is the 0.18 s here.  Both tiers make the same 23 million calls out,
+nearly all to native code, so the calls out are not the difference.
+Profiles of whole runs put most of the gap in a few functions.  In
+`sqlite3BtreeIndexMoveto` the tier spent 39 samples to LLVM's 11.  Its
+hot path is a call through a pointer (the comparison), which before the
+split stored most of the function's registers to cr and loaded them back;
+that profile is to be taken again.
+`sqlite3_str_vappendf` spends 24 samples to 8.  LLVM also inlines the
+sorter's helpers into `vdbeSorterSort` and the pager's into their callers.
+The next levers are which registers live values stay in across calls,
+and inlining small callees.
+
 ## Where this goes: the DBT by default, the lifter when it is not enough
 
 The user's direction (2026-12-21): a program you develop runs under the

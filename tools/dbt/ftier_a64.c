@@ -74,6 +74,7 @@ typedef struct {
     bool exact;                         // a call to what may not keep the convention
     bool fuse, fused;                   // a set whose only use is the branch after it: one compare-and-branch
     bool direct;                        // a call to a function of this tier: a BL
+    bool dual;                          // through a pointer: to a register entry, or else exact
     int callee;                         // a direct call or tail call: the callee's start index, or -1
     int32_t eoff;                       // frame offset from the entry sp
     uint32_t use, def, live_in, live_out, dirty_in;
@@ -533,8 +534,10 @@ static void plan_flow(fn_t *fn) {
             if (k >= 0 && ld.tiered[k]) f[i].callee = k;
         }
     }
-    for (int i = 0; i < n; i++)     // a call through a pointer may be a BLR (emit_inst_at)
-        if (fn->st[i].set && f[i].kind == K_CALL && f[i].in.opcode == OP_JALR && ft_entries) fn->has_direct = true;
+    for (int i = 0; i < n; i++) {   // a call through a pointer may be a BLR (tier_pointer_call)
+        f[i].dual = fn->st[i].set && f[i].kind == K_CALL && f[i].in.opcode == OP_JALR && ft_entries;
+        if (f[i].dual) fn->has_direct = true;
+    }
     // dirty: may differ from cr (forward, union)
     uint32_t *dout = calloc(n, sizeof(uint32_t));
     bool changed = true;
@@ -547,7 +550,12 @@ static void plan_flow(fn_t *fn) {
             if (!fn->st[i].set) continue;
             const decoded_inst_t *d = &f[i].in;
             uint32_t o = f[i].dirty_in;
-            if (f[i].kind == K_CALL && f[i].exact) {
+            if (f[i].kind == K_CALL && f[i].dual) {
+                // either way: what may differ stays so, r1, r2 and sp come
+                // back in registers or from the frame
+                o &= ~CALLDEF; o |= BIT(1) | BIT(2) | BIT(29) | BIT(31); fn->has_calls = true;
+            }
+            else if (f[i].kind == K_CALL && f[i].exact) {
                 // cr is the truth after it, callee-saved registers too
                 o &= ~(CALLDEF | BIT(29) | CSMASK); o |= BIT(31); fn->has_calls = true;
             }
@@ -586,7 +594,7 @@ static void plan_live(fn_t *fn) {
             // takes back the callee-saved ones it wants
             u = (x->exact ? ~0u : ((x->callee >= 0 ? ld.args[x->callee] : ARGMASK) | BIT(29))) & x->dirty_in;
             if (d->opcode == OP_JALR) u |= BIT(d->rs1);
-            df = CALLDEF | (x->exact ? CSMASK & ~BIT(31) : 0) | (x->callee >= 0 ? BIT(29) : 0);
+            df = CALLDEF | (x->exact ? CSMASK & ~BIT(31) : 0) | (x->callee >= 0 || x->dual ? BIT(29) : 0);
             break;
         case K_TAIL:
             u = ((x->callee >= 0 ? ld.args[x->callee] : ARGMASK) | BIT(29) | (fn->has_exact ? CSMASK : 0)) & x->dirty_in;
@@ -612,12 +620,16 @@ static void plan_live(fn_t *fn) {
         x->live_in = x->live_out = 0;
     }
     // a target not in a table goes back to the blocks with all the
-    // function reads or writes: valid in host registers at the jump
-    uint32_t touched = 0;
+    // function reads or writes: valid in host registers at the jump.  And
+    // the arguments and sp: code past the jump may read an argument this
+    // function never does, and a caller passes them in registers only to
+    // an entry that takes them (DBT-36)
+    uint32_t touched = ARGMASK | BIT(29);
     for (int i = 0; i < n; i++) if (fn->st[i].set) touched |= f[i].use | f[i].def;
     for (int i = 0; i < n; i++) if (fn->st[i].set && f[i].kind == K_TJUMP) f[i].use |= touched;
-    // what a call at the end leaves for the blocks: whatever the function writes
-    fn->end_uses = 0;
+    // what a call at the end leaves for the blocks: whatever the function
+    // writes, and the arguments and sp, as at a jump
+    fn->end_uses = ARGMASK | BIT(29);
     for (int i = 0; i < n; i++) if (fn->st[i].set) fn->end_uses |= f[i].def;
     // liveness (backward)
     changed = true;
@@ -1091,27 +1103,19 @@ static void emit_fp(gen_t *g, const fi_t *x) {
 // for that, x0 = cr, x1 = mem.  keep: a host register not to touch.
 // Before a call to a function of this tier: the level's sentinel in lr,
 // and sp kept for a callee that goes back to the blocks (x16 only)
+static void keep_sp(gen_t *g, const fi_t *x);
 static void tier_bl(gen_t *g, const fi_t *x) {
     emit_ctx_t *e = &g->e;
-    fn_t *fn = g->fn;
     emit_ldr_w32_imm(e, T0, 20, TIER_LR);
     emit_str_w32_imm(e, T0, 20, CR(31));
+    keep_sp(g, x);
+}
+static void keep_sp(gen_t *g, const fi_t *x) {
+    emit_ctx_t *e = &g->e;
+    fn_t *fn = g->fn;
     mv_t sp = val(g, x, 29, T0);
     if (sp.kind == 0) emit_str_w32_imm(e, sp.s, 31, fn->dslot);
     else { pmove(g, &sp, 1); emit_str_w32_imm(e, T0, 31, fn->dslot); }
-}
-// after it: the rest at a nested level if it went back to the blocks, and lr's entry value back in cr
-static void tier_bl_after_fixed(gen_t *g, const fi_t *x) {
-    emit_ctx_t *e = &g->e;
-    fn_t *fn = g->fn;
-    (void)x;
-    size_t done = emit_offset(e);
-    emit_cbz_w32(e, 0, 0);
-    emit_ldr_w32_imm(e, 1, 31, fn->dslot);
-    call_host(g, (void *)ld.finish);
-    patch(g, done, emit_offset(e), 1);
-    emit_ldr_w32_imm(e, T0, 31, fn->eslot[31]);
-    emit_str_w32_imm(e, T0, 20, CR(31));
 }
 // A direct call, to the callee's register entry: r1 and r2 come back in
 // w1 and w2, or in cr when it went back to the blocks
@@ -1142,6 +1146,77 @@ static void tier_direct(gen_t *g, const fi_t *x) {
         else emit_str_w32_imm(e, r, 31, fn->slot[r]);
     }
     pmove(g, m, n);
+    if (L & BIT(29)) { int h = dst(g, 29, T0); emit_ldr_w32_imm(e, h, 31, fn->dslot); fin(g, 29, h); }
+    for (int r = 3; r <= 10; r++)
+        if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
+    if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
+}
+
+static bool cs_host(int h) { return h == 19 || (h >= 22 && h <= 28); }
+
+// A call through a pointer.  To a function of this tier, found in
+// ft_entries: its register entry, the arguments in registers, and the
+// callee-saved registers left where they are, as the callee keeps them
+// (those in caller-saved host registers go by cr).  Otherwise out through
+// the DBT as an exact call: what differs goes to cr, and the callee-saved
+// registers come back from it.
+static void tier_pointer_call(gen_t *g, const fi_t *x) {
+    emit_ctx_t *e = &g->e;
+    fn_t *fn = g->fn;
+    const decoded_inst_t *d = &x->in;
+    uint32_t L = x->live_out, D = x->dirty_in;
+    int b = src(g, d->rs1, T0);
+    if (d->imm) addi(g, 0, b, d->imm); else emit_mov_w32_w32(e, 0, b);
+    keep_sp(g, x);                                  // either way, sp comes back from the frame
+    emit_mov_w32_imm32(e, T1, fn->cpu->code_limit);
+    emit_cmp_w32_w32(e, 0, T1);
+    size_t s1 = emit_offset(e); emit_b_cond(e, COND_HS, 0);
+    emit_inst(e, 0x72000400u | (0 << 5) | 31);      // tst w0, #3
+    size_t s2 = emit_offset(e); emit_b_cond(e, COND_NE, 0);
+    emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_entries);
+    emit_ldr_w32_reg_uxtw(e, T1, T2, 0);
+    size_t s3 = emit_offset(e); emit_cbz_w32(e, T1, 0);
+    emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_buf);
+    emit_inst(e, 0x8B000000u | (T1 << 16) | (T2 << 5) | T1);   // add x17, x8, x17
+    emit_ldr_w32_imm(e, T0, 20, TIER_LR);           // the level's sentinel in lr
+    emit_str_w32_imm(e, T0, 20, CR(31));
+    for (int r = 11; r <= 30; r++)
+        if (r != 29 && (L & D & BIT(r)) && fn->host[r] >= 0 && !cs_host(fn->host[r]))
+            emit_str_w32_imm(e, fn->host[r], 20, CR(r));
+    call_args(g, x, ARGMASK);
+    emit_inst(e, 0xD63F0000u | (T1 << 5));          // blr x17
+    size_t done = emit_offset(e);
+    emit_cbz_w32(e, 0, 0);
+    emit_ldr_w32_imm(e, 1, 31, fn->dslot);
+    call_host(g, (void *)ld.finish);
+    emit_ldr_w32_imm(e, 1, 20, CR(1));
+    emit_ldr_w32_imm(e, 2, 20, CR(2));
+    patch(g, done, emit_offset(e), 1);
+    emit_ldr_w32_imm(e, T0, 31, fn->eslot[31]);
+    emit_str_w32_imm(e, T0, 20, CR(31));
+    {
+        mv_t m[2]; int n = 0;
+        for (int r = 1; r <= 2; r++) {
+            if (!(L & BIT(r))) continue;
+            if (fn->host[r] >= 0) m[n++] = (mv_t){ fn->host[r], 0, r };
+            else emit_str_w32_imm(e, r, 31, fn->slot[r]);
+        }
+        pmove(g, m, n);
+    }
+    for (int r = 11; r <= 30; r++)
+        if (r != 29 && (L & BIT(r)) && (!(D & BIT(r)) || (fn->host[r] >= 0 && !cs_host(fn->host[r])))) {
+            int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h);
+        }
+    size_t join = emit_offset(e); emit_b(e, 0);
+    size_t slow = emit_offset(e);
+    patch(g, s1, slow, 1); patch(g, s2, slow, 1); patch(g, s3, slow, 1);
+    store_cr(g, x->use & ~(BIT(d->rs1) & ~D));
+    call_host(g, (void *)ft_callout);
+    if (L & BIT(2)) { int h = dst(g, 2, T0); emit_lsr_x64_imm(e, h, 0, 32); fin(g, 2, h); }
+    if (L & BIT(1)) { int h = dst(g, 1, T0); emit_mov_w32_w32(e, h, 0); fin(g, 1, h); }
+    for (int r = 11; r <= 30; r++)
+        if (r != 29 && (L & BIT(r))) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
+    patch(g, join, emit_offset(e), 0);
     if (L & BIT(29)) { int h = dst(g, 29, T0); emit_ldr_w32_imm(e, h, 31, fn->dslot); fin(g, 29, h); }
     for (int r = 3; r <= 10; r++)
         if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
@@ -1215,6 +1290,7 @@ static bool emit_inst_body(gen_t *g, int i) {
         if (x->drop) return true;
         break;
     case K_CALL: case K_TAIL: {
+        if (x->dual) { tier_pointer_call(g, x); return true; }
         uint32_t passed = x->callee >= 0 ? ld.args[x->callee] | BIT(29) : 0;   // in host registers
         store_cr(g, x->use & ~passed & ~(x->in.opcode == OP_JALR ? BIT(d->rs1) & ~x->dirty_in : 0));
         if (x->kind == K_TAIL && x->callee >= 0) {
@@ -1240,7 +1316,7 @@ static bool emit_inst_body(gen_t *g, int i) {
         }
         if (x->kind == K_TAIL) {
             // through a pointer to a function of this tier: a host branch
-            // to its memory entry after the epilogue.  Otherwise back to
+            // to its register entry after the epilogue.  Otherwise back to
             // the caller with the callee's address.
             if (op == OP_JALR && ft_entries) {
                 emit_mov_w32_imm32(e, T1, fn->cpu->code_limit);
@@ -1253,8 +1329,7 @@ static bool emit_inst_body(gen_t *g, int i) {
                 size_t s3 = emit_offset(e); emit_cbz_w32(e, T1, 0);
                 emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_buf);
                 emit_inst(e, 0x8B000000u | (T1 << 16) | (T2 << 5) | T1);   // add x17, x8, x17
-                emit_mov_x64_x64(e, 0, 20);
-                emit_mov_x64_x64(e, 1, 21);
+                call_args(g, x, ARGMASK);
                 epilogue_pop(g);
                 emit_br(e, T1);
                 size_t here = emit_offset(e);
@@ -1263,43 +1338,11 @@ static bool emit_inst_body(gen_t *g, int i) {
             epilogue(g);
             return true;
         }
-        size_t join = 0, slow = 0;
-        bool fast = op == OP_JALR && ft_entries;
-        if (fast) {
-            // through a pointer: to a function of this tier, by its entry
-            // in ft_entries, or out through the DBT
-            emit_mov_w32_imm32(e, T1, fn->cpu->code_limit);
-            emit_cmp_w32_w32(e, 0, T1);
-            slow = emit_offset(e); emit_b_cond(e, COND_HS, 0);
-            emit_inst(e, 0x72000400u | (0 << 5) | 31);  // tst w0, #3
-            size_t s2 = emit_offset(e);
-            emit_b_cond(e, COND_NE, 0);
-            emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_entries);
-            emit_ldr_w32_reg_uxtw(e, T1, T2, 0);
-            size_t s3 = emit_offset(e);
-            emit_cbz_w32(e, T1, 0);
-            emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_buf);
-            emit_inst(e, 0x8B000000u | (T1 << 16) | (T2 << 5) | T1);   // add x17, x8, x17
-            emit_inst(e, 0xAA0003E0u | (T1 << 16) | 9);                 // mov x9, x17: past tier_bl's temps
-            tier_bl(g, x);
-            emit_mov_x64_x64(e, 0, 20);
-            emit_mov_x64_x64(e, 1, 21);
-            emit_inst(e, 0xD63F0000u | (9 << 5));                       // blr x9
-            tier_bl_after_fixed(g, x);
-            join = emit_offset(e); emit_b(e, 0);
-            size_t here = emit_offset(e);
-            patch(g, slow, here, 1); patch(g, s2, here, 1); patch(g, s3, here, 1);
-        }
+        // out through the DBT: a call through a pointer is tier_pointer_call
         call_host(g, (void *)ft_callout);
-        if (fast) patch(g, join, emit_offset(e), 0);
         uint32_t L = x->live_out;
-        if (fast) {                                 // both ways: r1 and r2 in cr
-            if (L & BIT(1)) { int h = dst(g, 1, T0); emit_ldr_w32_imm(e, h, 20, CR(1)); fin(g, 1, h); }
-            if (L & BIT(2)) { int h = dst(g, 2, T0); emit_ldr_w32_imm(e, h, 20, CR(2)); fin(g, 2, h); }
-        } else {
         if (L & BIT(2)) { int h = dst(g, 2, T0); emit_lsr_x64_imm(e, h, 0, 32); fin(g, 2, h); }
         if (L & BIT(1)) { int h = dst(g, 1, T0); emit_mov_w32_w32(e, h, 0); fin(g, 1, h); }
-        }
         for (int r = 3; r <= 10; r++)
             if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
         if (x->exact)                                // what the callee left, callee-saved or not
@@ -1900,7 +1943,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
     if (verbose) fprintf(stderr, "DBT: ftier: translated in %.1f ms\n", (t2.tv_sec - t1.tv_sec) * 1e3 + (t2.tv_nsec - t1.tv_nsec) / 1e6);
     for (uint32_t k = 0; k < ns; k++)
         if (ld.code[k] && starts[k] < cpu->code_limit)
-            ft_entries[starts[k] / 4] = (uint32_t)((uint8_t *)ld.code[k] - ft_buf);
+            ft_entries[starts[k] / 4] = (uint32_t)((uint8_t *)ld.inner[k] - ft_buf);   // the register entry
     // the direct calls: to the functions they were promised
     dbt_jit_writable_begin();
     for (int b = 0; b < ld.nbl; b++) {

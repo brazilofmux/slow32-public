@@ -1169,3 +1169,25 @@ the routine is reported there, in every mode, on both hosts.  The
 reference interpreter reports the instruction inside the routine, which
 native code cannot.  Found comparing the regression programs with and
 without the tier.
+
+## 36. The Function Tier Lost Arguments a Function Passed On Unread (FIXED 2026-12-21)
+
+A function of the tier (S32_FTIER) that reads only some of its
+arguments and then jumps through a pointer -- `return o->f(a, b, c);`,
+compiled as `ldw r2, r6+0; jalr zero, r2, 0` -- handed its callee
+arguments from cr that were never stored there.  Since round 4 a caller
+passes arguments in host registers and stores to cr only those it does
+not pass; the register entry takes only the arguments the function
+reads.  At a jump the tier cannot follow (a target not in a table) or a
+call at the end, the exit stored only the registers the function itself
+touched, on the old rule that the rest were still valid in cr.  The
+arguments it never read were in neither place, and the code past the
+jump read stale values: a correct program printed a wrong answer.
+
+Fix: plan_live counts the arguments and sp as used at such an exit and
+at a call at the end, so liveness carries them to the entry, the entry
+takes them, and every caller passes them.  Test:
+regression/tests/feature-args-passed-on (the 73a1d782 tier prints
+`3653990640 2414408704` for `936 1603383713`).  Found when calls through
+pointers began to use the register entry and `stdlib-qsort` diverged
+under the tier: qsort's `qs_call_plain` is that function.
