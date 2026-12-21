@@ -30,6 +30,37 @@ index dc396ec71499..9ce6fc8f27f4 100644
    }
  
    /// True if the target uses TLSDESC by default.
+diff --git a/llvm/lib/Analysis/TargetLibraryInfo.cpp b/llvm/lib/Analysis/TargetLibraryInfo.cpp
+index 97a1a62850a5..98f433d8cd97 100644
+--- a/llvm/lib/Analysis/TargetLibraryInfo.cpp
++++ b/llvm/lib/Analysis/TargetLibraryInfo.cpp
+@@ -718,6 +718,26 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
+     TLI.setAvailable(LibFunc_fgets_unlocked);
+   }
+ 
++  if (T.isSLOW32()) {
++    // The SLOW-32 runtime's C library is ISO C with some of POSIX; the
++    // simplifier must not make calls to these, which it lacks.
++    for (LibFunc F : {LibFunc_bcmp, LibFunc_bzero, LibFunc_fgetc_unlocked,
++                      LibFunc_fgets_unlocked, LibFunc_fputc_unlocked,
++                      LibFunc_fputs_unlocked, LibFunc_fread_unlocked,
++                      LibFunc_fwrite_unlocked, LibFunc_getc_unlocked,
++                      LibFunc_getchar_unlocked, LibFunc_iprintf,
++                      LibFunc_memccpy, LibFunc_mempcpy,
++                      LibFunc_memset_pattern16, LibFunc_putc_unlocked,
++                      LibFunc_putchar_unlocked, LibFunc_reallocarray,
++                      LibFunc_roundeven, LibFunc_roundevenf,
++                      LibFunc_roundevenl, LibFunc_siprintf,
++                      LibFunc_small_fprintf, LibFunc_small_printf,
++                      LibFunc_small_sprintf, LibFunc_stpcpy,
++                      LibFunc_stpncpy, LibFunc_strlcat, LibFunc_strlcpy,
++                      LibFunc_strndup})
++      TLI.setUnavailable(F);
++  }
++
+   if (T.isPS()) {
+     // PS4/PS5 do have memalign.
+     TLI.setAvailable(LibFunc_memalign);
 diff --git a/llvm/lib/TargetParser/TargetDataLayout.cpp b/llvm/lib/TargetParser/TargetDataLayout.cpp
 index 7ba038690c04..0948c39a969b 100644
 --- a/llvm/lib/TargetParser/TargetDataLayout.cpp
