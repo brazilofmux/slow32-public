@@ -194,9 +194,16 @@ static int num_funcs;
 
 /* Safety flags */
 static bool safe_mode = false;
+static const char *target_triple;   /* -triple T; none: llc's host default */
 
 /* Temp variable counter for unique SSA names */
 static int temp_ctr;
+
+/* Code addresses the executable's symbol table names (functions, and
+ * perhaps labels in hand-written assembly); each starts a function, so
+ * that a function reached only through a pointer is one */
+static uint32_t *code_syms;
+static int num_code_syms;
 
 /* Which function we're currently emitting (index into func_entries) */
 static int cur_func_idx;
@@ -235,6 +242,20 @@ static void load_s32x(const char *path) {
 
     for (uint32_t i = 0; i < hdr.nsections; i++) {
         s32x_section_t *s = &sections[i];
+        if (s->type == S32_SEC_SYMTAB && s->size >= sizeof(s32o_symbol_t)) {
+            /* an executable counts a symbol's section from 0; 0xFFFF is none */
+            uint32_t n = s->size / sizeof(s32o_symbol_t);
+            s32o_symbol_t *syms = malloc(s->size);
+            fseek(f, s->offset, SEEK_SET);
+            if (fread(syms, sizeof(s32o_symbol_t), n, f) == n) {
+                code_syms = malloc(n * sizeof(uint32_t));
+                for (uint32_t k = 0; k < n; k++)
+                    if (syms[k].section < hdr.nsections &&
+                        sections[syms[k].section].type == S32_SEC_CODE)
+                        code_syms[num_code_syms++] = syms[k].value;
+            }
+            free(syms);
+        }
         if (s->type == S32_SEC_CODE && s->size > 0 && !code) {
             code_base = s->vaddr;
             code_size = s->size;
@@ -336,8 +357,10 @@ static bool pc_in_cur_func(uint32_t pc) {
 static void find_block_starts_and_functions(void) {
     block_starts = calloc(num_inst, sizeof(bool));
 
-    /* Entry point is a function */
+    /* Entry point is a function, and so is each code symbol */
     add_func_entry(entry_point);
+    for (int i = 0; i < num_code_syms; i++)
+        add_func_entry(code_syms[i]);
     mark_block_start(entry_point);
     mark_block_start(code_base);
 
@@ -428,6 +451,39 @@ static void find_block_starts_and_functions(void) {
 
 static int T(void) { return temp_ctr++; }
 
+/* ---- Raising: what is known of each register within a basic block ----
+ *
+ * SLOW-32 has no select, and its compilers write one as mask arithmetic:
+ * LLVM's back end (SLOW32ISelLowering.cpp, LowerSELECT) makes c ? T : F
+ *
+ *     sXX  c, ...          compare: 0 or 1
+ *     sub  m, zero, c      -c: 0 or all ones
+ *     xor  d, T, F
+ *     and  d, d, m
+ *     xor  r, F, d         F ^ ((T ^ F) & -c)
+ *
+ * Lifted as written, that is arithmetic LLVM's optimizer does not see
+ * through (instcombine turns the compare into shifts first), and the
+ * host's back end never gets the select it has an instruction for: on
+ * arm64 the branch kernel of benchmark_core ran 1.75 times native, and
+ * 1.0 with the select raised.  So the lifter keeps, for each register,
+ * the value it holds (an IR temp) and what is known of it, and writes
+ * the mask as select c, -1, 0, an AND with one as select c, x, 0, and
+ * the whole as select c, T, F.  Facts hold within one basic block: they
+ * are cleared at every label and when a call reloads the registers. */
+enum { VF_NONE, VF_BOOL, VF_MASK, VF_XOR, VF_DIFF };
+static struct {
+    int val;        /* the IR temp the register holds, or -1 */
+    int kind;       /* VF_BOOL: val is zext c; VF_MASK: val is -zext c;
+                     * VF_XOR: val is a ^ b; VF_DIFF: val is (a ^ b) & -zext c */
+    int c, a, b;
+} vf[32];
+static bool raise_selects = true;   /* -no-raise turns it off, for A/B */
+
+static void vf_clear(void) {
+    for (int i = 0; i < 32; i++) { vf[i].val = -1; vf[i].kind = VF_NONE; }
+}
+
 /* Read a guest register. Emits a load from the alloca. Returns temp ID. */
 static int read_reg(int reg) {
     int t = T();
@@ -435,6 +491,7 @@ static int read_reg(int reg) {
         fprintf(out, "  %%t%d = add i32 0, 0\n", t);
     } else {
         fprintf(out, "  %%t%d = load i32, ptr %%r%d\n", t, reg);
+        if (vf[reg].val < 0) vf[reg].val = t;
     }
     return t;
 }
@@ -443,6 +500,73 @@ static int read_reg(int reg) {
 static void write_reg(int reg, int t) {
     if (reg == 0) return;
     fprintf(out, "  store i32 %%t%d, ptr %%r%d\n", t, reg);
+    vf[reg].val = t;
+    vf[reg].kind = VF_NONE;
+}
+
+/* A register's value as one temp for the whole block: the temp last
+ * stored to it, or its first load (r0: a constant 0 each time) */
+static int reg_value(int reg) {
+    int t = read_reg(reg);
+    return reg == 0 ? t : vf[reg].val;
+}
+
+/* rd now holds zext of the i1 temp c */
+static void vf_bool(int rd, int c) {
+    if (rd == 0) return;
+    vf[rd].kind = VF_BOOL;
+    vf[rd].c = c;
+}
+
+/* The raised forms of SUB, AND and XOR, when they apply; true if emitted */
+static bool raise_select_op(uint32_t op, int rd, int rs1, int rs2) {
+    if (!raise_selects || rd == 0) return false;
+    if (op == OP_SUB && rs1 == 0 && rs2 != 0 && vf[rs2].kind == VF_BOOL) {
+        int c = vf[rs2].c, t = T();
+        fprintf(out, "  %%t%d = select i1 %%t%d, i32 -1, i32 0\n", t, c);
+        write_reg(rd, t);
+        vf[rd].kind = VF_MASK;
+        vf[rd].c = c;
+        return true;
+    }
+    if (op == OP_AND) {
+        int m = -1, o = -1;
+        if (rs2 != 0 && vf[rs2].kind == VF_MASK) { m = rs2; o = rs1; }
+        else if (rs1 != 0 && vf[rs1].kind == VF_MASK) { m = rs1; o = rs2; }
+        if (m < 0 || o == 0) return false;
+        int c = vf[m].c;
+        bool diff = vf[o].kind == VF_XOR;
+        int a = vf[o].a, b = vf[o].b;
+        int x = reg_value(o);
+        int t = T();
+        fprintf(out, "  %%t%d = select i1 %%t%d, i32 %%t%d, i32 0\n", t, c, x);
+        write_reg(rd, t);
+        if (diff) { vf[rd].kind = VF_DIFF; vf[rd].c = c; vf[rd].a = a; vf[rd].b = b; }
+        return true;
+    }
+    if (op == OP_XOR) {
+        for (int k = 0; k < 2; k++) {
+            int d = k ? rs1 : rs2, f = k ? rs2 : rs1;
+            if (d == 0 || f == 0 || vf[d].kind != VF_DIFF) continue;
+            int fv = reg_value(f);
+            if (fv != vf[d].a && fv != vf[d].b) continue;
+            int tv = fv == vf[d].a ? vf[d].b : vf[d].a;
+            int t = T();
+            /* F ^ ((T ^ F) & -c) is c ? T : F */
+            fprintf(out, "  %%t%d = select i1 %%t%d, i32 %%t%d, i32 %%t%d\n", t, vf[d].c, tv, fv);
+            write_reg(rd, t);
+            return true;
+        }
+        int a = reg_value(rs1), b = reg_value(rs2);
+        int t = T();
+        fprintf(out, "  %%t%d = xor i32 %%t%d, %%t%d\n", t, a, b);
+        write_reg(rd, t);
+        vf[rd].kind = VF_XOR;
+        vf[rd].a = a;
+        vf[rd].b = b;
+        return true;
+    }
+    return false;
 }
 
 /* Read a 32-bit float from a register */
@@ -588,6 +712,7 @@ static void emit_flush_regs(void) {
 
 /* Reload local allocas (r1-r31) from @regs global */
 static void emit_reload_regs(void) {
+    vf_clear();
     for (int i = 1; i < 32; i++) {
         int gep = T();
         fprintf(out, "  %%t%d = getelementptr [32 x i32], ptr @regs, i64 0, i64 %d\n", gep, i);
@@ -655,6 +780,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
 
     /* ---- Simple R-type arithmetic ---- */
     const char *ir_op = r_type_ir_op(op);
+    if (ir_op && raise_select_op(op, rd, rs1, rs2)) return false;
     if (ir_op) {
         int a = read_reg(rs1), b = read_reg(rs2);
         /* For shifts, mask amount to 5 bits (SLOW-32 behavior).
@@ -672,18 +798,25 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
 
     switch (op) {
 
-    /* ---- Signed division/remainder ---- */
-    case OP_DIV: {
+    /* ---- Signed division/remainder ----
+     * Division never traps (docs/SPEC.md): x / 0 is -1 and x % 0 is x;
+     * INT_MIN / -1 is INT_MIN and INT_MIN % -1 is 0.  Both are undefined
+     * for LLVM's sdiv and srem, so those divisors become 1, which gives
+     * the overflow case its answer, and a zero divisor is selected after. */
+    case OP_DIV: case OP_REM: {
         int a = read_reg(rs1), b = read_reg(rs2);
-        int t = T();
-        fprintf(out, "  %%t%d = sdiv i32 %%t%d, %%t%d\n", t, a, b);
-        write_reg(rd, t);
-        return false;
-    }
-    case OP_REM: {
-        int a = read_reg(rs1), b = read_reg(rs2);
-        int t = T();
-        fprintf(out, "  %%t%d = srem i32 %%t%d, %%t%d\n", t, a, b);
+        int z = T(), m = T(), n = T(), v = T(), u = T(), d = T(), q = T(), t = T();
+        fprintf(out, "  %%t%d = icmp eq i32 %%t%d, 0\n", z, b);
+        fprintf(out, "  %%t%d = icmp eq i32 %%t%d, -2147483648\n", m, a);
+        fprintf(out, "  %%t%d = icmp eq i32 %%t%d, -1\n", n, b);
+        fprintf(out, "  %%t%d = and i1 %%t%d, %%t%d\n", v, m, n);
+        fprintf(out, "  %%t%d = or i1 %%t%d, %%t%d\n", u, z, v);
+        fprintf(out, "  %%t%d = select i1 %%t%d, i32 1, i32 %%t%d\n", d, u, b);
+        fprintf(out, "  %%t%d = %s i32 %%t%d, %%t%d\n", q, op == OP_DIV ? "sdiv" : "srem", a, d);
+        if (op == OP_DIV)
+            fprintf(out, "  %%t%d = select i1 %%t%d, i32 -1, i32 %%t%d\n", t, z, q);
+        else
+            fprintf(out, "  %%t%d = select i1 %%t%d, i32 %%t%d, i32 %%t%d\n", t, z, a, q);
         write_reg(rd, t);
         return false;
     }
@@ -765,6 +898,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int t = T();
         fprintf(out, "  %%t%d = zext i1 %%t%d to i32\n", t, c);
         write_reg(rd, t);
+        vf_bool(rd, c);
         return false;
     }
     case OP_FLT_S: {
@@ -774,6 +908,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int t = T();
         fprintf(out, "  %%t%d = zext i1 %%t%d to i32\n", t, c);
         write_reg(rd, t);
+        vf_bool(rd, c);
         return false;
     }
     case OP_FLE_S: {
@@ -783,6 +918,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int t = T();
         fprintf(out, "  %%t%d = zext i1 %%t%d to i32\n", t, c);
         write_reg(rd, t);
+        vf_bool(rd, c);
         return false;
     }
 
@@ -863,6 +999,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int t = T();
         fprintf(out, "  %%t%d = zext i1 %%t%d to i32\n", t, c);
         write_reg(rd, t);
+        vf_bool(rd, c);
         return false;
     }
     case OP_FLT_D: {
@@ -874,6 +1011,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int t = T();
         fprintf(out, "  %%t%d = zext i1 %%t%d to i32\n", t, c);
         write_reg(rd, t);
+        vf_bool(rd, c);
         return false;
     }
     case OP_FLE_D: {
@@ -885,6 +1023,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int t = T();
         fprintf(out, "  %%t%d = zext i1 %%t%d to i32\n", t, c);
         write_reg(rd, t);
+        vf_bool(rd, c);
         return false;
     }
 
@@ -1064,6 +1203,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int t = T();
         fprintf(out, "  %%t%d = zext i1 %%t%d to i32\n", t, c);
         write_reg(rd, t);
+        vf_bool(rd, c);
         return false;
     }
 
@@ -1095,11 +1235,18 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         return false;
     }
     case OP_XORI: {
+        bool was_bool = rs1 != 0 && vf[rs1].kind == VF_BOOL;
+        int bc = vf[rs1].c;
         int a = read_reg(rs1);
         uint32_t imm = imm_i_unsigned(inst);
         int t = T();
         fprintf(out, "  %%t%d = xor i32 %%t%d, %u\n", t, a, imm);
         write_reg(rd, t);
+        if (was_bool && imm == 1 && raise_selects) {   /* !c is a boolean too */
+            int nc = T();
+            fprintf(out, "  %%t%d = xor i1 %%t%d, true\n", nc, bc);
+            vf_bool(rd, nc);
+        }
         return false;
     }
 
@@ -1138,6 +1285,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int t = T();
         fprintf(out, "  %%t%d = zext i1 %%t%d to i32\n", t, c);
         write_reg(rd, t);
+        vf_bool(rd, c);
         return false;
     }
 
@@ -1150,6 +1298,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         int t = T();
         fprintf(out, "  %%t%d = zext i1 %%t%d to i32\n", t, c);
         write_reg(rd, t);
+        vf_bool(rd, c);
         return false;
     }
 
@@ -1422,7 +1571,8 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
 
 static void emit_header(void) {
     fprintf(out, "; SLOW-32 lifted binary - generated by s32-lift (Stage 2)\n");
-    fprintf(out, "target triple = \"x86_64-unknown-linux-gnu\"\n\n");
+    if (target_triple) fprintf(out, "target triple = \"%s\"\n", target_triple);
+    fprintf(out, "\n");
 
     /* Runtime function declarations */
     fprintf(out, "declare void @s32_debug(i32)\n");
@@ -1517,11 +1667,13 @@ static void emit_function(int func_idx) {
             }
             fprintf(out, "\npc_0x%x:\n", pc);
             in_block = true;
+            vf_clear();
         }
 
         if (!in_block) {
             fprintf(out, "\npc_0x%x:\n", pc);
             in_block = true;
+            vf_clear();
         }
 
         fprintf(out, "  ; [0x%04x] %08x\n", pc, inst);
@@ -1532,8 +1684,14 @@ static void emit_function(int func_idx) {
         }
     }
 
-    /* If the last block doesn't have a terminator, add unreachable */
-    if (in_block) {
+    /* A last block without a terminator runs on into the next function
+     * (a label in hand-written assembly the symbols made one); past the
+     * code, it traps */
+    if (in_block && pc_in_code(fend)) {
+        emit_flush_regs();
+        fprintf(out, "  call void @func_0x%x(ptr %%mem)\n", fend);
+        fprintf(out, "  ret void\n");
+    } else if (in_block) {
         fprintf(out, "  call void @llvm.trap()\n");
         fprintf(out, "  unreachable\n");
     }
@@ -1597,9 +1755,11 @@ static void emit_entry_wrapper(void) {
  * ======================================================================== */
 
 static void usage(const char *prog) {
-    fprintf(stderr, "Usage: %s input.s32x [-o output.ll] [-safe]\n", prog);
+    fprintf(stderr, "Usage: %s input.s32x [-o output.ll] [-safe] [-triple T]\n", prog);
     fprintf(stderr, "  Lifts a SLOW-32 binary to LLVM IR\n");
     fprintf(stderr, "  -safe: Enable runtime bounds checking\n");
+    fprintf(stderr, "  -triple T: the IR's target triple (default: none, the host's)\n");
+    fprintf(stderr, "  -no-raise: lift selects as the mask arithmetic they are written as\n");
     exit(1);
 }
 
@@ -1612,6 +1772,10 @@ int main(int argc, char **argv) {
             output = argv[++i];
         } else if (strcmp(argv[i], "-safe") == 0) {
             safe_mode = true;
+        } else if (strcmp(argv[i], "-no-raise") == 0) {
+            raise_selects = false;
+        } else if (strcmp(argv[i], "-triple") == 0 && i + 1 < argc) {
+            target_triple = argv[++i];
         } else if (argv[i][0] == '-') {
             usage(argv[0]);
         } else {
