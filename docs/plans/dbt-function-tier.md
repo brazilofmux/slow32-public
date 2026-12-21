@@ -321,5 +321,72 @@ of SQLite's guest instructions, and 64-bit division and remainder
 The DBT hooks both to native code; the lifter lifts the guest's own.
 A function tier would keep the hooks.
 
+## A prototype, 2026-12-21: the oracle behind the hook gate
+
+To measure the tier before building one, LLVM stood in for its
+optimizer.  Five of Lua's hot functions run their lifted code, `s32-lift
+-abi` then `opt -O2`, inside the DBT: `lua_geti`, `lua_compare` (with
+`luaV_lessthan`, which it reaches by a tail call), `lua_seti`,
+`lua_type` and `lua_settop`.  Together they are about 47% of the guest
+instructions, and none calls out on the bench.  `singlematch` would
+have been a sixth, but it is static, and the hook lookup sees only
+global symbols.
+
+The gate is the hook stub: a hook at each function's entry calls a
+wrapper with the register file and guest memory.  The wrapper takes
+r3-r8 and sp, runs the lifted function and leaves r1 and r2.  A call
+out of a tiered function runs the callee nested in the DBT, with lr set
+to a sentinel, one per depth, until the callee returns to it.  A guest
+`longjmp` past a tiered frame shows as a return to an outer sentinel,
+and the host unwinds to that level.  The code is scratch, not in the
+tree: Lua's addresses are written into it.
+
+| Lua bench, arm64 | cycles | time |
+|---|---|---|
+| DBT | 4.83 G | 1.155 s |
+| DBT with the five tiered | 3.65 G | 0.889 s |
+| lifted, whole program | 1.78 G | 0.401 s |
+
+1.30x from five functions.  The first gate went through
+`dbt_hook_call` and two more calls, and gave half that: 4.25 G cycles.
+With it, `lua_type` and `lua_settop` (15 and 18 guest instructions a
+call) came out slower or even.  With the stub calling the wrapper
+directly, and the lifted body inlined into it, every one pays:
+
+| function | guest instructions a call | cycles saved a call |
+|---|---|---|
+| `lua_compare` | 57 | 23 |
+| `lua_geti` | 45 | 17 |
+| `lua_seti` | 46 | 19 |
+| `lua_settop` | 18 | 5.5 |
+| `lua_type` | 15 | 2.9 |
+
+The gate's cost decides which functions are worth tiering, so the gate
+has to be cheap.  Here it is still a block exit in the caller, which
+flushes the register cache before the call and reloads it after.
+
+Correctness: Lua's eleven tests print with the tier what they print
+without, three of them through call-outs.  A test of errors raised in
+metamethods that tiered functions call out to, caught by a `pcall`
+outside, between or beyond the tiered frames, prints what native Lua
+prints; three of its errors unwind host frames.  One gap: an error
+that unwinds past every tiered frame leaves the program running, still
+correct, inside the nested loop.  Its host frames are never released, so
+a program that does that often would exhaust the host stack.  The fix
+is the one above: `setjmp` and `longjmp` known by name.
+
+What the prototype says for the tier itself:
+
+- **The unit is right.**  Five functions, with the rest of the program
+  left to the blocks, give a third off.
+- **The gate is the cost to beat.**  It should be a direct call, from
+  translated code that keeps the arguments in registers.
+- **Call-outs work as nested runs,** which makes "tier whatever passes
+  the shape check" possible without tiering the whole call graph.
+- **The optimizer is next.**  LLVM did the work here.  An in-house
+  translator of a whole function, with the register cache spanning the
+  function and the saves and restores dropped, is what to measure
+  against this.
+
 Still open: where the lifted program's remaining gap goes, function by
 function.
