@@ -820,6 +820,41 @@ values not written to cr, or sp at entry off by 16, they fail.
 
 Lua with the in-house JIT is now ahead of the LLVM tier.
 
+### Round 9 of step 2: calls through pointers keep the convention
+
+Pooled over eight sampled runs, SQLite's
+`sqlite3VdbeRecordCompareWithSkip` took twice the LLVM tier's time.  The
+hot spot was its return: some 22 callee-saved registers loaded from the
+frame copies of their entry values and stored to cr, on every return.
+That is the exact treatment, which a call through a pointer gave the
+whole function (Round 2: every call through a pointer was exact).
+
+A call through a pointer is made by C code, and the compiler that made
+it assumed the callee keeps the convention, as it does for a direct
+call.  So such a call now keeps it here too:
+- the arguments and sp go to cr on the way out through the DBT;
+- callee-saved registers stay where they are, and those in caller-saved
+  host registers are kept in the frame around the call, as for any
+  call;
+- the function needs no frame copies of its entry values, and its
+  returns write nothing back.
+
+Exact calls remain for direct calls to functions that fail the shape
+check.
+
+Two ways of putting a callee-saved register's current value into cr had
+been safe only under the exact treatment.  Both wrote over the entry
+value that a restore reads from cr:
+- the fast path to a translated callee stored callee-saved registers
+  held in caller-saved host registers; the frame keeps them already
+  (SQLite's legs failed);
+- the slow path stored the register holding the pointer, when that was
+  a callee-saved register: Lua's `precallC` calls through r12 (Lua's
+  legs failed).
+
+SQLite under the JIT: 0.694 s to 0.662 s (LLVM tier 0.622 s).  Lua:
+0.526 s to 0.521 s.
+
 ### The environment variables, for trimming later
 
 The tier is still an experiment, so it is steered by environment
