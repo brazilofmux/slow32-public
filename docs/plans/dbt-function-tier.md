@@ -568,3 +568,57 @@ The tier is now ahead of the plain DBT on both workloads, by 5% on Lua
 and 17% on SQLite.  LLVM is still about twice as fast on Lua.  The rest
 of that gap is in the code itself: 12 of `luaV_execute`'s registers are
 spilled, and compares and branches are not fused.
+
+### Round 3 of step 2: allocation, tail calls, frames, compare-and-branch
+
+- **Tail calls:** a tail call to a function of the tier is now a host
+  branch taken after the epilogue, so the callee returns to this
+  function's caller.  Through a pointer, the callee is found in the
+  entry table.  Before, a tail call returned the callee's address and
+  the caller ran the callee at a nested level, with a `_setjmp`, through
+  the blocks and its hook stub.  Lua's sort comparisons tail-call, 22
+  million times on `sort.lua`.  This was the largest gain of the round.
+- **Allocation:** uses count eight times for each loop they are in.  A
+  register live across a call may now take a caller-saved host register,
+  kept in the frame around the calls it lives across.  Before, it had
+  only the eight callee-saved registers or the stack.
+- **Prologue and epilogue:** a function saves only the callee-saved host
+  registers it uses.
+- **Frame check:** it tests, in line, that the frame lies in the stack
+  region above the guard, with short immediates.  The full check runs
+  out of line, for a frame anywhere else.
+- **Compare and branch:** a set instruction whose only use is the branch
+  after it becomes one compare and branch.  Clang's code rarely has the
+  pair (21 in Lua); stage08's has it often (1,773 in `cc.s32x`).
+- **A latent defect, fixed:** when a callee reached by a direct call
+  went back to the blocks partway, the nested level overwrote guest lr
+  with its sentinel.  That would have lost a value of lr the callee had
+  written and still needed.  `tier_nest` takes a `rest` flag for this case.
+
+| | Lua | SQLite | stage08 cc on sqlite3.c |
+|---|---|---|---|
+| plain DBT | 1.149 s | 1.233 s | 26.8 s |
+| `S32_FTIER=all` | 0.712 s | 0.937 s | 7.9 s |
+| LLVM tier (top 24 / top 64) | 0.574 s | 0.755 s | |
+
+The kit's compiler, built by stage08, is 3.4 times faster with the tier,
+and its 5.5 MB of output is byte for byte the same.
+
+By phase on Lua, `fib` is level with LLVM (0.137 s against 0.142 s), and
+string formatting and `gmatch` are close.  `table.sort` is 0.461 s against
+LLVM's 0.284 s.  What remains there is the cost of each call between
+functions of the tier: the arguments and results pass through the
+register file in memory, plus the sentinel and the prologue.
+
+## Where this goes: the DBT by default, the lifter when it is not enough
+
+The user's direction (2026-12-21): a program you develop runs under the
+DBT, and for most programs that is fast enough.  When it is not, you
+point the lifter at it.  So the two have different jobs:
+
+- **The DBT's own tier is the default.**  It is general, needs no
+  tools, and is held to the blocks by `ftier-test.sh`.  It gives up
+  nothing the blocks guarantee: precise faults, W^X, the stack guard.
+- **The lifter is the trump card.**  It is ahead-of-time, with LLVM's
+  whole optimizer, for the program that has to go faster.  The LLVM
+  tier stays the yardstick for the in-house one, function by function.

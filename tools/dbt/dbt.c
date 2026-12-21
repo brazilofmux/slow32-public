@@ -2059,7 +2059,7 @@ static bool tier_native(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t a3, uint32_t
 
 static uint64_t tier_call(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t keep_sp);
 static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(uint32_t *, uint8_t *),
-                           uint32_t keep_sp, uint32_t keep_lr);
+                           bool rest, uint32_t keep_sp, uint32_t keep_lr);
 static uint32_t ftier_deopts;
 static uint64_t ftier_resumed;
 
@@ -2097,7 +2097,7 @@ static uint64_t dbt_ftier_finish(uint32_t pc, uint32_t sp)
 {
     dbt_cpu_state_t *cpu = tier_cpu;
     ftier_resumed++;
-    return tier_nest(cpu, pc, NULL, sp, cpu->regs[31]);
+    return tier_nest(cpu, pc, NULL, true, sp, cpu->regs[31]);
 }
 
 // A call out of a function of the DBT's own tier: it has stored the
@@ -2116,7 +2116,7 @@ static uint64_t dbt_ftier_callout(uint32_t pc)
 // from pc, or after resume (a function of the DBT's own tier) went back
 // to the blocks partway
 static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(uint32_t *, uint8_t *),
-                           uint32_t keep_sp, uint32_t keep_lr)
+                           bool rest, uint32_t keep_sp, uint32_t keep_lr)
 {
     int d = ++tier_depth;
     if (d >= TIER_MAX_DEPTH) {
@@ -2126,7 +2126,10 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
     jmp_buf here;
     tier_level[d] = &here;
     if (_setjmp(here) == 0) {
-        cpu->regs[31] = TIER_SENTINEL(d);
+        // rest: the rest of a function from pc, whose lr is in the register
+        // file already (the sentinel its caller put there, or a value it
+        // wrote itself)
+        if (!rest) cpu->regs[31] = TIER_SENTINEL(d);
         cpu->pc = pc;
         if (resume) {
             tier_direct++;
@@ -2230,7 +2233,7 @@ static uint64_t tier_call(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t keep_sp)
             return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
         }
     }
-    return tier_nest(cpu, pc, resume, keep_sp, keep_lr);
+    return tier_nest(cpu, pc, resume, false, keep_sp, keep_lr);
 }
 
 // A tiered store to the MMIO doorbell: the DBT services the rings at

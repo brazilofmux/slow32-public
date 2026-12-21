@@ -71,6 +71,7 @@ typedef struct {
     bool frame, drop;                   // a frame access; a save or restore dropped
     bool fchk;                          // the frame is checked before this one
     bool exact;                         // a call to what may not keep the convention
+    bool fuse, fused;                   // a set whose only use is the branch after it: one compare-and-branch
     bool direct;                        // a call to a function of this tier: a BL
     int32_t eoff;                       // frame offset from the entry sp
     uint32_t use, def, live_in, live_out, dirty_in;
@@ -86,6 +87,7 @@ typedef struct {
     bool keep_saves;
     int host[32];                       // host register, or -1
     int slot[32];                       // spill slot (bytes above sp), or -1
+    int hslot[32];                      // where a caller-saved host register is kept across a call, or -1
     int frame_bytes;
     bool frame_check;
     int32_t fmin, fmax;                 // frame extent, entry-relative
@@ -319,7 +321,7 @@ static struct {
     int8_t *conf;                       // per start: -1 not yet, 0 no, 1 keeps the convention
     bool *tiered;                       // per start: will be translated (direct calls go to it)
     void **code;                        // per start: where it was
-    struct { uint32_t *site; uint32_t target; } *bl; int nbl;   // the BLs to patch
+    struct { uint32_t *site; uint32_t target; uint32_t op; } *bl; int nbl;   // the BLs and Bs to patch
     uint64_t (*finish)(uint32_t pc, uint32_t sp);   // a direct callee went back to the blocks
     int *depth;                         // the DBT's tier_depth: the sentinel's level
 } ld;
@@ -598,6 +600,28 @@ static void plan(fn_t *fn) {
             if (lo != x->live_out || li != x->live_in) { x->live_out = lo; x->live_in = li; changed = true; }
         }
     }
+    // a set whose result only the next instruction, a branch on it
+    // against zero, reads, and which nothing else reaches: fused
+    int *npred = calloc(n, sizeof(int));
+    if (n) npred[0] = 1;
+    for (int i = 0; i < n; i++)
+        if (fn->st[i].set) for (int k = 0; k < f[i].nsucc; k++) npred[f[i].succ[k]]++;
+    for (int j = 0; j < fn->norph; j++) npred[fn->orph[j]] += 2;
+    for (int i = 0; i < n; i++) f[i].fuse = f[i].fused = false;
+    for (int i = 0; i + 1 < n; i++) {
+        fi_t *x = &f[i], *y = &f[i + 1];
+        uint8_t op = x->in.opcode, bo = y->in.opcode;
+        bool set = op == OP_SLT || op == OP_SLTU || op == OP_SEQ || op == OP_SNE || op == OP_SGT || op == OP_SGTU ||
+                   op == OP_SLE || op == OP_SLEU || op == OP_SGE || op == OP_SGEU || op == OP_SLTI || op == OP_SLTIU;
+        if (!set || !fn->st[i].set || !fn->st[i + 1].set || x->kind != K_NONE || npred[i + 1] != 1) continue;
+        if (x->nsucc != 1 || x->succ[0] != i + 1 || (bo != OP_BEQ && bo != OP_BNE)) continue;
+        int rd = x->in.rd;
+        if (rd == 0) continue;
+        bool on = (y->in.rs1 == rd && y->in.rs2 == 0) || (y->in.rs2 == rd && y->in.rs1 == 0);
+        if (!on || (y->live_out & BIT(rd))) continue;
+        x->fuse = y->fused = true;
+    }
+    free(npred);
     // the entry values kept in the frame: what is restored, or saved
     fn->Z = fn->has_direct ? BIT(31) : 0;
     if (fn->has_exact)
@@ -646,37 +670,50 @@ static const int CL_POOL[] = { 9, 10, 11, 12, 13, 14, 15, 1, 2, 3, 4, 5, 6, 7 };
 #define T2 8
 
 static void allocate(fn_t *fn) {
+    // a use counts 8 times for each loop it is in (a backward edge from j
+    // to h <= j makes a loop of h..j; near enough for compiled code)
+    int n = fn->n;
+    int *depth = calloc(n, sizeof(int));
+    for (int j = 0; j < n; j++) {
+        if (!fn->st[j].set) continue;
+        for (int k = 0; k < fn->f[j].nsucc; k++) {
+            int h = fn->f[j].succ[k];
+            if (h <= j) for (int m = h; m <= j; m++) depth[m]++;
+        }
+    }
     uint32_t across = 0, used = 0;
-    int count[32] = {0};
-    for (int i = 0; i < fn->n; i++) {
+    uint64_t weight[32] = {0};
+    for (int i = 0; i < n; i++) {
         fi_t *x = &fn->f[i];
         if (!fn->st[i].set) continue;
         if (x->kind == K_CALL) across |= x->live_out & ~x->def;
         uint32_t m = x->use | x->def | x->live_in;
         used |= m;
-        for (int r = 1; r < 32; r++) if ((x->use | x->def) & BIT(r)) count[r]++;
+        uint64_t w = 1ull << (3 * (depth[i] < 6 ? depth[i] : 6));
+        for (int r = 1; r < 32; r++) if ((x->use | x->def) & BIT(r)) weight[r] += w;
     }
+    free(depth);
     used &= ~1u;
-    for (int r = 0; r < 32; r++) { fn->host[r] = -1; fn->slot[r] = -1; }
+    for (int r = 0; r < 32; r++) { fn->host[r] = -1; fn->slot[r] = -1; fn->hslot[r] = -1; }
+    const int NCS = 8, NCL = (int)(sizeof CL_POOL / sizeof CL_POOL[0]);
     int ncs = 0, ncl = 0, nslot = 0;
-    bool csu[8] = {0};
-    for (int pass = 0; pass < 2; pass++) {
-        for (;;) {
-            int best = -1;
-            for (int r = 1; r < 32; r++)
-                if ((used & BIT(r)) && fn->host[r] < 0 && fn->slot[r] < 0 &&
-                    (pass == 0) == !!(across & BIT(r)) && (best < 0 || count[r] > count[best]))
-                    best = r;
-            if (best < 0) break;
-            if (pass == 0) {                 // must survive calls
-                if (ncs < 8) { csu[ncs] = true; fn->host[best] = CS_POOL[ncs++]; }
-                else fn->slot[best] = 4 * nslot++;
-            } else {
-                if (ncl < (int)(sizeof CL_POOL / sizeof CL_POOL[0])) fn->host[best] = CL_POOL[ncl++];
-                else if (ncs < 8) { csu[ncs] = true; fn->host[best] = CS_POOL[ncs++]; }
-                else fn->slot[best] = 4 * nslot++;
-            }
+    // the heaviest first: across calls a callee-saved host register if one
+    // is left, else a caller-saved one kept in the frame around the calls;
+    // otherwise a caller-saved one first
+    for (;;) {
+        int best = -1;
+        for (int r = 1; r < 32; r++)
+            if ((used & BIT(r)) && fn->host[r] < 0 && fn->slot[r] < 0 && (best < 0 || weight[r] > weight[best]))
+                best = r;
+        if (best < 0) break;
+        bool acr = across & BIT(best);
+        if (acr && ncs < NCS) fn->host[best] = CS_POOL[ncs++];
+        else if (ncl < NCL) {
+            fn->host[best] = CL_POOL[ncl++];
+            if (acr) fn->hslot[best] = 4 * nslot++;
         }
+        else if (ncs < NCS) fn->host[best] = CS_POOL[ncs++];
+        else fn->slot[best] = 4 * nslot++;
     }
     for (int r = 0; r < 32; r++) fn->eslot[r] = (fn->Z & BIT(r)) ? 4 * nslot++ : -1;
     fn->dslot = fn->has_direct ? 4 * nslot++ : -1;
@@ -733,29 +770,45 @@ static void fin(gen_t *g, int r, int h) {
     if (r != 0 && g->fn->host[r] < 0) emit_str_w32_imm(&g->e, h, 31, g->fn->slot[r]);
 }
 
+// x<d> = x<s> + imm, s holding a zero-extended word (d is not s unless imm fits)
+static void addx(emit_ctx_t *e, int d, int s, int64_t imm) {
+    if (imm >= 0 && imm < 4096) emit_inst(e, 0x91000000u | ((uint32_t)imm << 10) | ((uint32_t)s << 5) | (uint32_t)d);
+    else if (imm < 0 && imm > -4096) emit_inst(e, 0xD1000000u | ((uint32_t)-imm << 10) | ((uint32_t)s << 5) | (uint32_t)d);
+    else {
+        emit_mov_x64_imm64(e, d, (uint64_t)imm);
+        emit_inst(e, 0x8B000000u | ((uint32_t)s << 16) | ((uint32_t)d << 5) | (uint32_t)d);   // add xd, xd, xs
+    }
+}
+
+// The callee-saved host register pairs a function saves: x19/x20 and
+// x21/x22 always (cr and mem), the others when the allocation uses them
+static bool save_pair(const fn_t *fn, int a) {
+    if (a <= 21) return true;
+    for (int r = 1; r < 32; r++) if (fn->host[r] == a || fn->host[r] == a + 1) return true;
+    return false;
+}
+
 static void prologue(gen_t *g) {
     emit_ctx_t *e = &g->e;
     emit_stp_x64_pre(e, 29, 30, 31, -16);
     emit_add_x64_imm(e, 29, 31, 0);
-    emit_stp_x64_pre(e, 19, 20, 31, -16);
-    emit_stp_x64_pre(e, 21, 22, 31, -16);
-    emit_stp_x64_pre(e, 23, 24, 31, -16);
-    emit_stp_x64_pre(e, 25, 26, 31, -16);
-    emit_stp_x64_pre(e, 27, 28, 31, -16);
+    for (int a = 19; a <= 27; a += 2)
+        if (save_pair(g->fn, a)) emit_stp_x64_pre(e, a, a + 1, 31, -16);
     if (g->fn->frame_bytes) emit_inst(e, 0xD1000000u | ((uint32_t)g->fn->frame_bytes << 10) | (31 << 5) | 31);
     emit_mov_x64_x64(e, 20, 0);
     emit_mov_x64_x64(e, 21, 1);
 }
+static void epilogue_pop(gen_t *g);
 static void epilogue(gen_t *g) {
+    epilogue_pop(g);
+    emit_ret_lr(&g->e);
+}
+static void epilogue_pop(gen_t *g) {
     emit_ctx_t *e = &g->e;
     if (g->fn->frame_bytes) emit_add_x64_imm(e, 31, 31, (uint32_t)g->fn->frame_bytes);
-    emit_ldp_x64_post(e, 27, 28, 31, 16);
-    emit_ldp_x64_post(e, 25, 26, 31, 16);
-    emit_ldp_x64_post(e, 23, 24, 31, 16);
-    emit_ldp_x64_post(e, 21, 22, 31, 16);
-    emit_ldp_x64_post(e, 19, 20, 31, 16);
+    for (int a = 27; a >= 19; a -= 2)
+        if (save_pair(g->fn, a)) emit_ldp_x64_post(e, a, a + 1, 31, 16);
     emit_ldp_x64_post(e, 29, 30, 31, 16);
-    emit_ret_lr(e);
 }
 
 static void store_cr(gen_t *g, uint32_t mask) {
@@ -983,11 +1036,53 @@ static void tier_bl_after(gen_t *g, const fi_t *x, int i) {
     for (int r = 1; r <= 10; r++)
         if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
     if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
-    if (i == fn->n - 1 && fn->end_call)
-        emit_deopt(g, i, x->pc + 4, fn->end_uses & ((x->dirty_in & ~(CALLDEF | BIT(29))) | BIT(31)));
+    (void)i; (void)fn;
 }
 
+static bool emit_inst_body(gen_t *g, int i);
+
+// A call: the registers in caller-saved host registers that live across
+// it are kept in the frame around it
 static bool emit_inst_at(gen_t *g, int i) {
+    fn_t *fn = g->fn;
+    fi_t *x = &fn->f[i];
+    if (x->kind != K_CALL) return emit_inst_body(g, i);
+    uint32_t keep = x->live_out & ~x->def;
+    for (int r = 1; r < 32; r++)
+        if ((keep & BIT(r)) && fn->hslot[r] >= 0) emit_str_w32_imm(&g->e, fn->host[r], 31, fn->hslot[r]);
+    bool ok = emit_inst_body(g, i);
+    for (int r = 1; r < 32; r++)
+        if ((keep & BIT(r)) && fn->hslot[r] >= 0) emit_ldr_w32_imm(&g->e, fn->host[r], 31, fn->hslot[r]);
+    if (i == fn->n - 1 && fn->end_call)          // it returned after all: on into what follows
+        emit_deopt(g, i, x->pc + 4, fn->end_uses & ((x->dirty_in & ~(CALLDEF | BIT(29))) | BIT(31)));
+    return ok;
+}
+
+static a64_cond_t setcond(uint8_t op);
+
+// A set and the branch on it after it (plan): the compare, and a branch
+// on its condition, or the opposite one for BEQ
+static void emit_fused(gen_t *g, int i) {
+    fn_t *fn = g->fn;
+    const decoded_inst_t *d = &fn->f[i].in;
+    const fi_t *y = &fn->f[i + 1];
+    emit_ctx_t *e = &g->e;
+    a64_cond_t c;
+    if (d->opcode == OP_SLTI || d->opcode == OP_SLTIU) {
+        int a = srcz(g, d->rs1, T0);
+        if (d->imm >= 0) emit_cmp_w32_imm(e, a, (uint32_t)d->imm);
+        else emit_cmn_w32_imm(e, a, (uint32_t)-d->imm);
+        c = d->opcode == OP_SLTI ? COND_LT : COND_LO;
+    } else {
+        emit_cmp_w32_w32(e, src(g, d->rs1, T0), src(g, d->rs2, T1));
+        c = setcond(d->opcode);
+    }
+    if (y->in.opcode == OP_BEQ) c = (a64_cond_t)(c ^ 1);
+    add_fix(g, y->succ[y->nsucc - 1], 1);
+    emit_b_cond(e, c, 0);
+}
+
+static bool emit_inst_body(gen_t *g, int i) {
     fn_t *fn = g->fn;
     fi_t *x = &fn->f[i];
     const decoded_inst_t *d = &x->in;
@@ -996,6 +1091,8 @@ static bool emit_inst_at(gen_t *g, int i) {
     int rd = d->rd;
     bool dead = writes_rd(d) && !(x->live_out & BIT(rd));
 
+    if (x->fuse) { emit_fused(g, i); return true; }
+    if (x->fused) return true;
     switch (x->kind) {
     case K_RESTORE:
         if (!dead) {
@@ -1017,9 +1114,40 @@ static bool emit_inst_at(gen_t *g, int i) {
             emit_mov_w32_imm32(e, 0, x->pc + d->imm);
         }
         if (x->kind == K_TAIL) {
-            // back to the stub with the callee's address: lr is the entry's,
-            // in cr, so the callee returns to this one's caller, and a
-            // million tail calls take no host stack
+            // to a function of this tier, a host branch after the epilogue:
+            // it returns to this one's caller.  Otherwise back to the stub
+            // with the callee's address.  lr is the entry's, in cr, either
+            // way, and a million tail calls take no host stack.
+            int k = op == OP_JAL && ld.tiered ? start_index(x->pc + d->imm) : -1;
+            if (k >= 0 && ld.tiered[k]) {
+                emit_mov_x64_x64(e, 0, 20);
+                emit_mov_x64_x64(e, 1, 21);
+                epilogue_pop(g);
+                ld.bl = realloc(ld.bl, (ld.nbl + 1) * sizeof(*ld.bl));
+                ld.bl[ld.nbl].site = (uint32_t *)(e->buf + emit_offset(e));
+                ld.bl[ld.nbl].op = 0x14000000u;
+                ld.bl[ld.nbl++].target = x->pc + d->imm;
+                emit_inst(e, 0x14000000u);              // b callee (patched)
+                return true;
+            }
+            if (op == OP_JALR && ft_entries) {
+                emit_mov_w32_imm32(e, T1, fn->cpu->code_limit);
+                emit_cmp_w32_w32(e, 0, T1);
+                size_t s1 = emit_offset(e); emit_b_cond(e, COND_HS, 0);
+                emit_inst(e, 0x72000400u | (0 << 5) | 31);  // tst w0, #3
+                size_t s2 = emit_offset(e); emit_b_cond(e, COND_NE, 0);
+                emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_entries);
+                emit_ldr_w32_reg_uxtw(e, T1, T2, 0);
+                size_t s3 = emit_offset(e); emit_cbz_w32(e, T1, 0);
+                emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_buf);
+                emit_inst(e, 0x8B000000u | (T1 << 16) | (T2 << 5) | T1);   // add x17, x8, x17
+                emit_mov_x64_x64(e, 0, 20);
+                emit_mov_x64_x64(e, 1, 21);
+                epilogue_pop(g);
+                emit_br(e, T1);
+                size_t here = emit_offset(e);
+                patch(g, s1, here, 1); patch(g, s2, here, 1); patch(g, s3, here, 1);
+            }
             epilogue(g);
             return true;
         }
@@ -1027,6 +1155,7 @@ static bool emit_inst_at(gen_t *g, int i) {
             tier_bl(g, x, -1);
             ld.bl = realloc(ld.bl, (ld.nbl + 1) * sizeof(*ld.bl));
             ld.bl[ld.nbl].site = (uint32_t *)(e->buf + emit_offset(e));
+            ld.bl[ld.nbl].op = 0x94000000u;
             ld.bl[ld.nbl++].target = x->pc + d->imm;
             emit_inst(e, 0x94000000u);                  // bl callee (patched)
             tier_bl_after(g, x, i);
@@ -1073,8 +1202,6 @@ static bool emit_inst_at(gen_t *g, int i) {
             for (int r = 11; r <= 30; r++)
                 if (r != 29 && (L & BIT(r))) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
         if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
-        if (i == fn->n - 1 && fn->end_call)          // it returned after all: on into what follows
-            emit_deopt(g, i, x->pc + 4, fn->end_uses & ((x->dirty_in & ~(CALLDEF | BIT(29))) | BIT(31)));
         return true;
     }
     case K_RET:
@@ -1315,11 +1442,19 @@ static void *compile(fn_t *fn) {
             if (cpu->wxorx_enabled) lim = cpu->rodata_limit ? cpu->rodata_limit : cpu->code_limit;
             // [sp + lo, sp + hi), 64-bit: at or above lim, within memory, and
             // clear of the guard below the stack (there the blocks make the
-            // saves, in order, and fault at the one they would)
-            emit_mov_x64_imm64(&g.e, T1, (uint64_t)lo);
-            emit_inst(&g.e, 0x8B204000u | ((uint32_t)sp << 16) | (T1 << 5) | T1);   // add x17, x17, wSP, uxtw
-            emit_mov_x64_imm64(&g.e, T2, (uint64_t)hi);
-            emit_inst(&g.e, 0x8B204000u | ((uint32_t)sp << 16) | (T2 << 5) | T2);   // add x8, x8, wSP, uxtw
+            // saves, in order, and fault at the one they would).  First, in
+            // line, the stack above the guard, where a frame almost always is.
+            addx(&g.e, T1, sp, lo);
+            addx(&g.e, T2, sp, hi);
+            uint32_t base = ft_guard_hi > ft_guard_lo ? ft_guard_hi : lim;
+            emit_mov_w32_imm32(&g.e, T0, base);
+            emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T1 << 5));                   // cmp x17, x16
+            size_t f1 = emit_offset(&g.e); emit_b_cond(&g.e, COND_LT, 0);
+            emit_mov_w32_imm32(&g.e, T0, cpu->mem_size);
+            emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T2 << 5));                   // cmp x8, x16
+            size_t f2 = emit_offset(&g.e); emit_b_cond(&g.e, COND_GT, 0);
+            size_t fok = emit_offset(&g.e); emit_b(&g.e, 0);
+            patch(&g, f1, emit_offset(&g.e), 1); patch(&g, f2, emit_offset(&g.e), 1);
             emit_mov_x64_imm64(&g.e, T0, (uint64_t)lim);
             emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T1 << 5));                   // cmp x17, x16
             add_site(&g, i, -1); emit_b_cond(&g.e, COND_LT, 0);
@@ -1336,6 +1471,7 @@ static void *compile(fn_t *fn) {
                 add_site(&g, i, -1); emit_b_cond(&g.e, COND_LT, 0);
                 patch(&g, skip, emit_offset(&g.e), 1);
             }
+            patch(&g, fok, emit_offset(&g.e), 0);
         }
         ok = emit_inst_at(&g, i);
         if (!fn->st[i].set) continue;
@@ -1380,7 +1516,7 @@ static void *compile(fn_t *fn) {
     if (dump && ok && !g.e.overflow) {
         FILE *df = fopen(dump, "a");
         if (df) {
-            fprintf(df, "# 0x%08X\n", fn->start);
+            fprintf(df, "# 0x%08X at %p\n", fn->start, (void *)g.e.buf);
             for (size_t k = 0; k < emit_offset(&g.e); k += 4)
                 fprintf(df, "    %04zX: %08X\n", k, *(uint32_t *)(g.e.buf + k));
             fclose(df);
@@ -1564,7 +1700,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
             abort();
         }
         int64_t off = ((uint8_t *)ld.code[k] - (uint8_t *)ld.bl[b].site) / 4;
-        *ld.bl[b].site = 0x94000000u | ((uint32_t)off & 0x03FFFFFFu);
+        *ld.bl[b].site = ld.bl[b].op | ((uint32_t)off & 0x03FFFFFFu);
     }
     dbt_jit_writable_end();
     if (ld.nbl && ft_buf) dbt_clear_icache(ft_buf, ft_buf + ft_used);
