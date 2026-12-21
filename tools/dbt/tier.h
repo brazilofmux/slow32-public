@@ -60,7 +60,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
                    uint32_t nsyms, const char *spec,
                    uint64_t (*callout)(uint32_t), void (*fault)(uint32_t pc, uint32_t addr),
                    uint32_t guard_lo, uint32_t guard_hi, uint32_t *deopts,
-                   uint64_t (*finish)(uint32_t pc, uint32_t sp), int *depth, bool guarded, bool verbose);
+                   uint64_t (*finish)(uint32_t pc, uint32_t sp), bool guarded, bool verbose);
 // A fault at host_pc in the tier's code: the guest pc, and the address
 // from the host registers x[0..31] (false when host_pc is not an access)
 bool dbt_ftier_where(uintptr_t host_pc, const uint64_t *x, uint32_t *pc, uint32_t *addr);

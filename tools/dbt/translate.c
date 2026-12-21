@@ -6196,6 +6196,10 @@ static size_t cache_emit_capacity(block_cache_t *cache, uint8_t *code_start) {
 // Check if guest_pc matches a known intrinsic and emit native stub
 // Returns the block if handled, NULL if not an intrinsic
 static translated_block_t *try_emit_intrinsic(translate_ctx_t *ctx, uint32_t guest_pc) {
+    // A stub's fault is reported at ctx->guest_pc: the routine's entry.
+    // Unset, it was whatever the last translation left there, which was
+    // the call that reached the routine only by luck (DBT-35).
+    ctx->guest_pc = guest_pc;
     dbt_cpu_state_t *cpu = ctx->cpu;
     if (!cpu->intrinsics_enabled) return NULL;
 

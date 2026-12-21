@@ -1977,6 +1977,12 @@ static block_cache_t *tier_cache;
 static jmp_buf tier_top;
 static jmp_buf *tier_level[TIER_MAX_DEPTH];
 static int tier_depth;
+// tier_depth changes, and with it the sentinel a call between functions of
+// the DBT's own tier puts in lr (cpu->tier_lr)
+static void tier_set_depth(dbt_cpu_state_t *cpu, int d) {
+    tier_depth = d;
+    cpu->tier_lr = TIER_SENTINEL(d + 1);
+}
 static uint64_t tier_callouts, tier_unwinds, tier_direct;
 // with -v: the call-outs by target, what a library could take next
 #define TIER_TARGETS 1024
@@ -2118,7 +2124,8 @@ static uint64_t dbt_ftier_callout(uint32_t pc)
 static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(uint32_t *, uint8_t *),
                            bool rest, uint32_t keep_sp, uint32_t keep_lr)
 {
-    int d = ++tier_depth;
+    int d = tier_depth + 1;
+    tier_set_depth(cpu, d);
     if (d >= TIER_MAX_DEPTH) {
         fprintf(stderr, "DBT: tier: calls out nested %d deep\n", d);
         abort();
@@ -2143,7 +2150,7 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
                 if (k == d) break;
                 if (k > 0 && k < d) {
                     tier_unwinds++;
-                    tier_depth = k;
+                    tier_set_depth(cpu, k);
                     _longjmp(*tier_level[k], 1);
                 }
                 fprintf(stderr, "DBT: tier: a return to depth %d at depth %d\n", k, d);
@@ -2196,7 +2203,7 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
             if (cpu->halted) _longjmp(tier_top, 1);
         }
     }
-    tier_depth = d - 1;
+    tier_set_depth(cpu, d - 1);
     cpu->regs[29] = keep_sp;
     cpu->regs[31] = keep_lr;
     return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
@@ -2244,8 +2251,9 @@ static void run_dbt_stage4(dbt_cpu_state_t *cpu, block_cache_t *cache);
 
 // The top level, where a nested run that ends the program comes back to.
 static void run_dbt_stage4_tier(dbt_cpu_state_t *cpu, block_cache_t *cache) {
+    tier_set_depth(cpu, 0);
     if (_setjmp(tier_top) == 0) run_dbt_stage4(cpu, cache);
-    tier_depth = 0;
+    tier_set_depth(cpu, 0);
 }
 #endif
 
@@ -3090,7 +3098,7 @@ int main(int argc, char **argv) {
                                              dbt_ftier_callout, dbt_ftier_fault,
                                              g_guard_lo ? (uint32_t)(g_guard_lo - cpu.mem_base) : 0,
                                              g_guard_hi ? (uint32_t)(g_guard_hi - cpu.mem_base) : 0,
-                                             &ftier_deopts, dbt_ftier_finish, &tier_depth, g_mem_reserved, verbose);
+                                             &ftier_deopts, dbt_ftier_finish, g_mem_reserved, verbose);
                 free(nm); free(va);
             } else
                 fprintf(stderr, "DBT: ftier: no symbol table; running without it\n");

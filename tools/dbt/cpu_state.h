@@ -86,7 +86,10 @@ typedef struct {
     // Halt flag
     // Offset: 0x98
     bool halted;
-    uint8_t _pad1[7];
+    uint8_t _pad1[3];
+    // The function tier's lr for a call between its functions: the
+    // sentinel of the next level of calls out (dbt.c, TIER_SENTINEL)
+    uint32_t tier_lr;
 
     // Guest memory (simple flat model for Stage 1)
     // Offset: 0xA8

@@ -610,6 +610,40 @@ LLVM's 0.284 s.  What remains there is the cost of each call between
 functions of the tier: the arguments and results pass through the
 register file in memory, plus the sentinel and the prologue.
 
+### Round 4 of step 2: arguments in registers
+
+- **Two entries for each function.**  Calls from other functions of the
+  tier go to the register entry: r3-r10 in w0-w7, sp in w8, and r1 and
+  r2 back in w1 and w2, with w0 still 0 or the pc where the blocks go
+  on.  The memory entry, `fn(cr, mem)`, wraps it for the hook stub and
+  for calls through pointers.  It loads the arguments from cr and puts
+  r1, r2 and sp back afterwards.  x20 and x21 (cr and memory) are the
+  same in every function, so only the memory entry sets and saves them.
+- **Only the arguments a callee reads.**  The loader analyses each
+  function once and keeps it.  Then it finds the arguments each register
+  entry takes, starting from none and growing them until every
+  function's are what it reads, given its callees'.  A worklist revisits
+  only the callers of a function whose arguments grew.  This settles
+  mutual recursion at what is read, not at all eight.  `plan` is in
+  three parts, so that the rounds redo only uses and liveness.  Loading
+  SQLite's 2,600 functions takes 0.129 s, against 0.136 s before.
+- **sp after a direct call** comes from the frame slot that was already
+  kept for a callee that goes back to the blocks.  A callee may leave its
+  own sp in cr, and the caller had read sp from there when it was clean.
+  That was the first defect this round found; a stack fault in SQLite's
+  sorter showed it.
+- **lr for a call** is one load from `cpu->tier_lr`, which the DBT keeps
+  current with its level, instead of a computation from `tier_depth`.
+
+| | before | arguments in registers | LLVM tier |
+|---|---|---|---|
+| Lua | 0.713 s | 0.566 s | 0.574 s |
+| SQLite | 0.934 s | 0.897 s | 0.755 s |
+| `table.sort` (sort4.lua) | 1.924 s | 1.450 s | |
+
+On the whole Lua benchmark the DBT's own tier is now as fast as the LLVM
+tier.
+
 ## Where this goes: the DBT by default, the lifter when it is not enough
 
 The user's direction (2026-12-21): a program you develop runs under the

@@ -1150,3 +1150,22 @@ Mutation-checked: each of the five checks removed in turn (carriers for
 a and b, the T carrier, the back-edge test, the window's start, the
 dead-temp reads) diverges within 2,000 isafuzz programs on dbt and
 dbt-1.  x86-64 checked under Rosetta and on kagura.
+
+## 35. A Hooked Routine's Fault Was Reported at the Last Pc Translated (FIXED 2026-12-21)
+
+A routine the DBT replaces with native code (memcpy, memswap, memchr and
+the rest) reports a bad range as a memory fault at `ctx->guest_pc`.
+`try_emit_intrinsic_a64` and `try_emit_intrinsic` ran before the
+translator set `ctx->guest_pc` for the new block, so the report named the
+last instruction translated before it.  That was usually the `jal` that
+reached the routine, which looked right.  A second call from elsewhere
+reused the stub, so its fault named the first caller.  Under the
+function tier (S32_FTIER), where the call comes from translated
+functions, the report named crt0's call to `main`.  The regression
+harnesses compare a fault's address, not its pc, so all of them passed.
+
+Fix: both set `ctx->guest_pc` to the routine's entry first; a fault in
+the routine is reported there, in every mode, on both hosts.  The
+reference interpreter reports the instruction inside the routine, which
+native code cannot.  Found comparing the regression programs with and
+without the tier.
