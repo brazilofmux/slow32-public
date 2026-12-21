@@ -900,6 +900,38 @@ division made unsigned, or with r2 left out of cr.
 The in-house tier under the JIT is now ahead of the LLVM tier on both
 benchmarks.
 
+### Paused here, 2026-12-21: what is left
+
+With the JIT, the in-house tier is ahead of the LLVM tier on SQLite and
+Lua.  The work stops here for now.  What is known to be left, in no
+order:
+
+- **Calls from the tier to hooked routines.**  The blocks call a hook
+  through its stub; the tier goes out through `tier_call`, which looks
+  for thunks, then native routines, then the hook.  COBOL programs live
+  on their runtime's hooks: a short report program makes 1.1 million
+  calls to `cob_get_num` and `cob_put_num_x`, and is slower under the
+  tier (0.14 s plain, 0.20 s with `jit`, 0.19 s with `all`).  A direct
+  call to a hook could call `dbt_hook_call` as the stub does, with the
+  decline going out.  This is the next lever for COBOL.
+- **Short programs.**  A wave's analysis and translation is a real share
+  of a 0.1 s run, and the counters cost 1-5% while code waits.  The
+  count, and whether a short run should take the tier at all, are open.
+  So is translating everything at load, which costs 0.127 s for SQLite.
+- **Inlining.**  What LLVM still does better: small helpers inlined into
+  their callers (SQLite's `getCellInfo`, `moveToRoot`,
+  `sqlite3PcacheRelease`).  The tier has no inliner.
+- **Calls out that remain:** 1.7 million in SQLite under the JIT, 0.4
+  million with everything translated at load: calls to functions not
+  yet translated, and to natives through pointers.
+- **Loop heads with no entry.**  A loop head where a callee-saved entry
+  value is neither in a register nor in a frame slot gets no entry.
+- **x86-64.**  The tier is arm64 only (`ftier_a64.c`); the LLVM tier
+  runs on both.
+- **The environment variables**, below: to be cut down to what cannot
+  be chosen automatically.  Likely that is `S32_FTIER` alone, as on or
+  off, with the JIT as its behaviour.
+
 ### The environment variables, for trimming later
 
 The tier is still an experiment, so it is steered by environment
