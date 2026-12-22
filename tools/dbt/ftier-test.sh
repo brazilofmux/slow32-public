@@ -20,8 +20,9 @@
 # tier does itself, must print what the DBT prints without it; so must
 # tests/ftier-stack.c, longjmps past the tier, collectors that scan the
 # stack and coroutines; tests/ftier-conv.c, functions that do not keep the
-# calling convention; tests/ftier-count.sh, counters that run out inside a
-# loop; and tests/ftier-big.sh, a function out of reach.
+# calling convention; tests/ftier-tail.c, a jump to a function translated
+# later, which must also reach it, and a loop in main, which must be
+# entered; tests/ftier-count.sh, counters that run out inside a loop; and tests/ftier-big.sh, a function out of reach.
 # Every run has a time limit: a hang is a failure.
 #
 # After a change to ftier_a64.c or the DBT's tier, hook stubs or dispatch.
@@ -156,6 +157,18 @@ if [ -x "$CLANG" ]; then
     else
         echo "FAIL ftier-conv: did not build"; fail=$((fail+1))
     fi
+    if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$HERE/tests/ftier-tail.c" -o "$W/tail.s32x" \
+            > "$W/cc.log" 2>&1; then
+        against ftier-tail "$W/tail.s32x" ran
+        lim 60 env S32_FTIER=jit "$DBT" -v "$W/tail.s32x" > "$W/tail.log" 2>&1
+        n=$(sed -n 's/.*partway (\([0-9]*\) in calls out).*/\1/p' "$W/tail.log")
+        if [ "${n:-9999999}" -lt 100000 ]; then echo "ok   ftier-tail, jit: the jump goes to the later wave's code"; pass=$((pass+1))
+        else echo "FAIL ftier-tail, jit: ${n:-no count of} returns to the blocks"; fail=$((fail+1)); fi
+        if grep -q " [1-9][0-9]* entries at loop heads" "$W/tail.log"; then echo "ok   ftier-tail, jit: main enters at its loop"; pass=$((pass+1))
+        else echo "FAIL ftier-tail, jit: main never entered at its loop"; fail=$((fail+1)); fi
+    else
+        echo "FAIL ftier-tail: did not build"; fail=$((fail+1))
+    fi
     "$HERE/tests/ftier-count.sh" "$W/count"
     if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$W/count.c" "$W/count.s" \
             -o "$W/count.s32x" > "$W/cc.log" 2>&1; then
@@ -176,7 +189,7 @@ if [ -x "$CLANG" ]; then
         echo "FAIL ftier-big: did not build"; fail=$((fail+1))
     fi
 else
-    echo "skip ftier-fault, ftier-known, ftier-stack, ftier-conv, ftier-count, ftier-big (no clang for SLOW-32; set CLANG)"
+    echo "skip ftier-fault, ftier-known, ftier-stack, ftier-conv, ftier-tail, ftier-count, ftier-big (no clang for SLOW-32; set CLANG)"
 fi
 
 if [ -z "${FAST:-}" ]; then

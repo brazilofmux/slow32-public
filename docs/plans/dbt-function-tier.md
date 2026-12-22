@@ -727,10 +727,11 @@ that comparison stands.
 ### Round 7 of step 2: translating what turns hot (`S32_FTIER=jit`)
 
 `S32_FTIER=jit[:N]` loads nothing at the start.  Each function begins
-with a count of N (1000).  The blocks count it down at the function's
+with a count of N (1000 then, 4000 since round 12).  The blocks count it down at the function's
 entry and at each loop head inside a block.  At zero, a block sets a flag
 and leaves to the dispatcher.  The dispatcher then runs a wave: every
-function that has used a sixteenth of its count is analysed and
+function that has used a sixteenth of its count (a quarter since
+round 12) is analysed and
 translated, and each one's entry block is patched into a hook stub.
 
 - **Entry patching, not flushing.**  The first instruction of the old
@@ -961,16 +962,50 @@ Checking this round found wrong answers the tier had been giving before
 it: DBT-38, callees with conventions of their own, in both tiers, and
 DBT-39, a counter inside a loop.
 
+### Round 12 of step 2: short programs (2026-12-22)
+
+Compiling one file with stage08 cc took 0.140 s under the JIT and
+0.112 s without it: the waves took 84 ms, more than half of the run, and
+only a fourteenth of that was making code.  The code made is the same,
+word for word (`S32_FTIER_DUMP`, five programs whole); the time went to:
+
+- **The instruction cache**, a quarter: each wave cleaned it from the
+  start of the tier's buffer.  Now what the wave made, once.
+- **The shape analysis**, most of the rest: it kept 280 bytes of state for
+  each instruction and copied them at each step.  Now one state is
+  carried along, and one kept where ways meet.  Liveness goes on from
+  where it was when a callee's arguments grow.
+- **The pass over the program for DBT-38**, 3 ms at the start: its inner
+  loop has no branch now, and it waits for the first wave.
+- **What is worth translating.**  A wave took all that had used a
+  sixteenth of 1000, 62 calls; it takes about 50 microseconds to
+  translate a function, and 62 calls do not earn that.  Now a quarter of
+  4000.
+
+Raising that share first cost Lua half its speed, for a reason of its own
+(DBT-40): a jump to a function a later wave translates never found it.
+
+| | plain | before | now |
+|---|---|---|---|
+| SQLite | 1.221 s | 0.589 s | 0.529 s |
+| Lua | 1.133 s | 0.491 s | 0.488 s |
+| COBOL report | 0.146 s | 0.126 s | 0.117 s |
+| stage08 cc, one file | 0.111 s | 0.140 s | 0.095 s |
+| stage08 cc, 22 files of its libc | 0.61 s | 1.09 s | 0.86 s |
+
+The last row is 22 runs of 28 ms.  They still lose about 11 ms each: 2
+ms for the pass, the rest waves that translate what the run then hardly
+uses.  The analysis has no hot spot left; what would be next is waves on
+another thread, at the price of runs that are not all alike.
+
 ### Paused here, 2026-12-21: what is left
 
 With the JIT, the in-house tier is ahead of the LLVM tier on SQLite and
 Lua.  The work stops here for now.  What is known to be left, in no
 order:
 
-- **Short programs.**  A wave's analysis and translation is a real share
-  of a 0.1 s run, and the counters cost 1-5% while code waits.  The
-  count, and whether a short run should take the tier at all, are open.
-  So is translating everything at load, which costs 0.127 s for SQLite.
+- **Short programs.**  Much better since round 12, but a run of 30 ms
+  still loses a third.  Waves on another thread are the next step there.
 - **Inlining.**  What LLVM still does better: small helpers inlined into
   their callers (SQLite's `getCellInfo`, `moveToRoot`,
   `sqlite3PcacheRelease`).  The tier has no inliner.

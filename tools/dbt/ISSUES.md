@@ -1286,3 +1286,23 @@ Fix: `emit_ftier_count` stores what the block's loop writes wherever in
 the block it stands, as the deferred exits do.  Found by running COBOL's
 own suite under the tier, which no gate did.  Test:
 tools/dbt/tests/ftier-count.sh, in ftier-test.sh.
+
+## 40. Two Things the JIT's Tier Missed for Good (FIXED 2026-12-22)
+
+Neither gave a wrong answer; both left code out of the tier that belonged
+in it, and only speed or `-v` could tell.
+
+- **A jump to a function translated later.**  A call to one looks for it
+  in `ft_entries` each time (round 7); a function's last call, made by a
+  jump, did not, and went back through the DBT for the rest of the run:
+  28 million times in Lua when a wave took fewer functions at once, 0.50 s
+  becoming 0.73.  It looks now.
+- **A loop closed by a branch had its head one instruction early.**
+  `jit_scan` took a branch's target from the branch, and it is from the
+  instruction after it (a jump's is from the jump).  So no loop of that
+  kind was counted, and none entered at its head: a program whose time is
+  in one loop of `main` stayed in the blocks.  In every build since the
+  loop heads (round 8); the loops that worked end in a jump.
+
+Test: tools/dbt/tests/ftier-tail.c, in ftier-test.sh, by what `-v` counts.
+The second was found by writing the test for the first.

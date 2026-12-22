@@ -20,6 +20,7 @@
 // compile to no-ops there.
 #if defined(__APPLE__) && defined(__aarch64__)
 #include <pthread.h>
+#include <libkern/OSCacheControl.h>
 #define DBT_JIT_MMAP_FLAGS (MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT)
 static inline void dbt_jit_writable_begin(void) { pthread_jit_write_protect_np(0); }
 static inline void dbt_jit_writable_end(void)   { pthread_jit_write_protect_np(1); }
@@ -30,7 +31,10 @@ static inline void dbt_jit_writable_end(void)   { }
 #endif
 
 static inline void dbt_clear_icache(void *begin, void *end) {
-#if defined(__aarch64__)
+#if defined(__APPLE__) && defined(__aarch64__)
+    // knows the line size, and that the data cache need not be cleaned
+    sys_icache_invalidate(begin, (size_t)((char *)end - (char *)begin));
+#elif defined(__aarch64__)
     char *p = (char *)begin;
     char *finish = (char *)end;
 
