@@ -1058,6 +1058,22 @@ ThreadSanitizer (`make CC="cc -g -fsanitize=thread"`) reports nothing on
 six programs, forks among them; it sees the DBT's own code, not what the
 DBT writes.
 
+### To do: make `bg` the default on arm64
+
+Decided 2026-12-22: `S32_FTIER=bg` is used by hand for a while first, on
+real work the gates do not cover, and then becomes what the DBT does
+unasked.  To switch over:
+
+- a setting that turns the tier off, for looking for a fault and for the
+  gates' plain runs, which today are plain because nothing is set
+  (ftier-test.sh, tierfuzz.py's `none`, the differential harnesses);
+- the gates then run both ways, `jit:5` as well, being repeatable;
+- the variables cut down to what cannot be guessed;
+- docs/EMULATORS.md and its speeds.
+
+A fault met meanwhile: try `jit` and low counts (`jit:5`, `jit:20`) to
+have it every time, and nothing set to see that it is the tier's.
+
 ### Paused here, 2026-12-21: what is left
 
 With the JIT, the in-house tier is ahead of the LLVM tier on SQLite and
