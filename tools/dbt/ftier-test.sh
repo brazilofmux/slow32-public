@@ -23,6 +23,7 @@
 # calling convention; tests/ftier-tail.c, a jump to a function translated
 # later, which must also reach it, and a loop in main, which must be
 # entered; tests/ftier-count.sh, counters that run out inside a loop; and tests/ftier-big.sh, a function out of reach.
+# And random functions, from regression/fuzz/tierfuzz.py.
 # Every run has a time limit: a hang is a failure.
 #
 # After a change to ftier_a64.c or the DBT's tier, hook stubs or dispatch.
@@ -190,6 +191,13 @@ if [ -x "$CLANG" ]; then
     fi
 else
     echo "skip ftier-fault, ftier-known, ftier-stack, ftier-conv, ftier-tail, ftier-count, ftier-big (no clang for SLOW-32; set CLANG)"
+fi
+
+# random functions, full of clang's selects: regression/fuzz/tierfuzz.py
+if out=$(lim 300 env SLOW32_DBT="$DBT" python3 "$ROOT/regression/fuzz/tierfuzz.py" run -n 300 2>&1); then
+    echo "ok   $(echo "$out" | tail -1)"; pass=$((pass+1))
+else
+    echo "FAIL tierfuzz.py"; echo "$out" | tail -6; fail=$((fail+1))
 fi
 
 if [ -z "${FAST:-}" ]; then

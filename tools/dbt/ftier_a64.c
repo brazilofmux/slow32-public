@@ -80,6 +80,11 @@ typedef struct {
     bool fchk;                          // the frame is checked before this one
     bool exact;                         // a call to what may not keep the convention
     bool fuse, fused;                   // a set whose only use is the branch after it: one compare-and-branch
+    bool cmp, cset, gone;               // part of a select (plan_selects): a set that leaves the flags for it,
+                                        // and its result too if something else reads it; nothing is made
+    int sel;                            // a select: 1 + the set it goes by, or 0
+    uint8_t sel_how, sel_t, sel_f;      // its values when that is 1 (SEL_) and when 0
+    int32_t sel_k;
     bool direct;                        // a call to a function of this tier: a BL
     bool dual;                          // through a pointer: to a register entry, or else exact
     int callee;                         // a direct call or tail call: the callee's start index, or -1
@@ -120,6 +125,7 @@ typedef struct {
     int dslot;                          // sp at a direct call, for a callee that goes back to the blocks
     uint32_t recv;                      // the arguments the register entry takes in w0-w7 (r3-r10)
     void *inner;                        // the register entry (compile)
+    int nsel;                           // selects (plan_selects)
     int nosr;                           // entries at loop heads (compile, S32_FTIER=jit)
 } fn_t;
 
@@ -127,6 +133,8 @@ static uint64_t (*ft_callout)(uint32_t pc);
 static uint64_t (*ft_native)(uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t sp);
 static void (*ft_fault)(uint32_t pc, uint32_t addr);
 static uint32_t *ft_deopts;
+static int ft_selects;                  // made so far
+static bool ft_guarded;
 static bool ft_trace;
 #define FT_BUF (64u << 20)
 #define FT_SPARE (MAX_HOOKS * 64u)      // kept for entry_to_blocks
@@ -975,6 +983,106 @@ static void plan_live(fn_t *fn) {
     }
 }
 
+static bool is_set(uint8_t op) {
+    return op == OP_SLT || op == OP_SLTU || op == OP_SEQ || op == OP_SNE || op == OP_SGT || op == OP_SGTU || op == OP_SLE ||
+           op == OP_SLEU || op == OP_SGE || op == OP_SGEU || op == OP_SLTI || op == OP_SLTIU;
+}
+
+// Does making this instruction leave the host's flags alone?
+static bool keeps_flags(const fi_t *x) {
+    switch (x->in.opcode) {
+    case OP_ADD: case OP_SUB: case OP_XOR: case OP_OR: case OP_AND: case OP_SLL: case OP_SRL: case OP_SRA:
+    case OP_MUL: case OP_ADDI: case OP_ORI: case OP_ANDI: case OP_XORI: case OP_SLLI: case OP_SRLI: case OP_SRAI:
+    case OP_LUI:
+        return x->kind == K_NONE;
+    }
+    return is_load(x->in.opcode) && ft_guarded && !x->fchk && (x->kind == K_NONE || x->kind == K_FRAME);
+}
+
+// In the straight line from..to, is what `from' puts in r read only by `use'?
+static bool only_use(const fn_t *fn, int from, int r, int use, int to) {
+    const fi_t *f = fn->f;
+    for (int i = from + 1; i <= to; i++) {
+        if (i != use && (f[i].use & BIT(r))) return false;
+        if (f[i].def & BIT(r)) return i >= use;
+    }
+    return !(f[to].live_out & BIT(r));
+}
+// In that line, the last to write r before `at', or -1
+static int def_before(const fn_t *fn, int lo, int at, int r) {
+    for (int i = at - 1; i >= lo; i--) if (fn->f[i].def & BIT(r)) return i;
+    return -1;
+}
+static bool written(const fn_t *fn, int from, int to, int r) {      // after from, before to
+    for (int i = from + 1; i < to; i++) if (fn->f[i].def & BIT(r)) return true;
+    return false;
+}
+
+// clang's select without a branch, F ^ ((T ^ F) & -c) with c from a set
+// (or the same about T; or D ^ F some other way, a constant D, or no F):
+// the compare, and one csel by its flags, where nothing made between them
+// touches the flags.  Five instructions that wait for each other become
+// two (the blocks have their own: DBT-34).  npred: the ways to each.
+enum { SEL_REG, SEL_XOR, SEL_KXOR, SEL_K };         // when 1: sel_t; sel_t ^ sel_f; sel_k ^ sel_f; sel_k
+static void plan_selects(fn_t *fn, const int *npred) {
+    fi_t *f = fn->f;
+    for (int l = 0; l < fn->n; l++) { f[l].cmp = f[l].cset = f[l].gone = false; f[l].sel = 0; }
+    fn->nsel = 0;
+    // first the xors at the end of the whole form, then what ands are left
+    for (int pass = 0; pass < 2; pass++) {
+        int lo = 0;                                 // where the straight line to l begins
+        for (int l = 0; l < fn->n; l++) {
+            if (l && (npred[l] != 1 || is_lh(f[l].pc) || !fn->st[l - 1].set || f[l - 1].nsucc != 1 || f[l - 1].succ[0] != l ||
+                      f[l].fchk || f[l - 1].kind == K_CALL)) lo = l;    // nor over a call, or where it may go back to the blocks
+            const decoded_inst_t *d = &f[l].in;
+            if (!fn->st[l].set || f[l].kind != K_NONE || !d->rd || f[l].gone || f[l].sel) continue;
+            if (pass ? d->opcode != OP_AND && d->opcode != OP_ANDI : d->opcode != OP_XOR) continue;
+            for (int way = 0; way < 4 && !f[l].sel; way++) {
+                int k = l, z = 0;
+                if (pass == 0) {                    // z ^ y, y = x & m
+                    int y = way & 1 ? d->rs1 : d->rs2;
+                    z = way & 1 ? d->rs2 : d->rs1;
+                    if (!y || !z || y == z) continue;
+                    k = def_before(fn, lo, l, y);
+                    if (k < 0 || (f[k].in.opcode != OP_AND && f[k].in.opcode != OP_ANDI) || f[k].sel || f[k].gone ||
+                        !only_use(fn, k, y, l, l)) continue;
+                } else if (way & 1) continue;
+                bool con = f[k].in.opcode == OP_ANDI;
+                int m = way & 2 || con ? f[k].in.rs1 : f[k].in.rs2, x = con ? 0 : way & 2 ? f[k].in.rs2 : f[k].in.rs1;
+                if (!m || (!con && (!x || m == x))) continue;
+                int j = def_before(fn, lo, k, m);
+                if (j < 0 || f[j].in.opcode != OP_SUB || f[j].kind != K_NONE || f[j].in.rs1 != 0 || !f[j].in.rs2) continue;
+                int c = f[j].in.rs2, i = def_before(fn, lo, j, c);
+                if (i < 0 || !is_set(f[i].in.opcode) || f[i].kind != K_NONE) continue;
+                bool flags = true;
+                for (int q = i + 1; q < l && flags; q++) flags = f[q].gone || f[q].sel || keeps_flags(&f[q]);
+                if (!flags) continue;
+                if (pass) { f[l].sel_how = con ? SEL_K : SEL_REG; f[l].sel_t = (uint8_t)x; }
+                else if (con) f[l].sel_how = SEL_KXOR;
+                else {
+                    if (written(fn, k, l, x)) continue;             // x stays where it is, the and not made
+                    f[l].sel_how = SEL_XOR; f[l].sel_t = (uint8_t)x;
+                    // x = w ^ z made for this alone, and w (in x's own
+                    // register, as a rule) and z still as they were: w
+                    int p = def_before(fn, lo, k, x);
+                    int w = p < 0 || f[p].in.opcode != OP_XOR || f[p].kind != K_NONE || f[p].sel || f[p].gone ? 0 :
+                            f[p].in.rs1 == z ? f[p].in.rs2 : f[p].in.rs2 == z ? f[p].in.rs1 : 0;
+                    bool there = w && w != z && f[p].in.rd != z && !written(fn, p, l, z) && only_use(fn, p, x, k, l);
+                    for (int q = p + 1; q < l && there; q++) if ((f[q].def & BIT(w)) && q != k) there = false;
+                    if (there) { f[l].sel_how = SEL_REG; f[l].sel_t = (uint8_t)w; f[p].gone = true; }
+                }
+                f[l].sel = i + 1; f[l].sel_f = (uint8_t)z; f[l].sel_k = con ? f[k].in.imm : 0;
+                fn->nsel++;
+                if (k != l) f[k].gone = true;
+                bool neg = only_use(fn, j, m, k, l);    // the mask, and the set's result, if only this reads them
+                if (neg) f[j].gone = true;
+                if (!f[i].cmp) f[i].cmp = f[i].cset = true;
+                if (neg && only_use(fn, i, c, j, l)) f[i].cset = false;
+            }
+        }
+    }
+}
+
 static void plan_rest(fn_t *fn) {
     int n = fn->n;
     fi_t *f = fn->f;
@@ -999,7 +1107,6 @@ static void plan_rest(fn_t *fn) {
         if (!on || (y->live_out & BIT(rd))) continue;
         x->fuse = y->fused = true;
     }
-    free(npred);
     // the entry values kept in the frame: what is restored, or saved
     fn->Z = fn->has_direct ? BIT(31) : 0;
     if (fn->has_exact)
@@ -1026,6 +1133,8 @@ static void plan_rest(fn_t *fn) {
     }
     for (int i = 0; i < n; i++) f[i].fchk = fn->st[i].set && f[i].frame && !ck[i];
     free(ck);
+    plan_selects(fn, npred);
+    free(npred);
     fn->frame_check = false;
     fn->fmin = INT32_MAX; fn->fmax = INT32_MIN;
     for (int i = 0; i < n; i++) {
@@ -1288,7 +1397,6 @@ static void addi(gen_t *g, int hd, int hs, int32_t imm) {
 // is not checked against the top of memory: past it, it faults, and the
 // handler asks where (dbt_ftier_where).  Every access is recorded: its
 // host address, its guest pc and the host register holding its address.
-static bool ft_guarded;
 typedef struct { uintptr_t host; uint32_t pc; uint8_t reg; } acc_t;
 static acc_t *ft_acc; static size_t ft_nacc, ft_cacc;
 
@@ -1744,23 +1852,59 @@ static bool emit_inst_at(gen_t *g, int i) {
 
 static a64_cond_t setcond(uint8_t op);
 
-// A set and the branch on it after it (plan): the compare, and a branch
-// on its condition, or the opposite one for BEQ
-static void emit_fused(gen_t *g, int i) {
-    fn_t *fn = g->fn;
-    const decoded_inst_t *d = &fn->f[i].in;
-    const fi_t *y = &fn->f[i + 1];
+// A set's compare; its condition
+static a64_cond_t set_flags(gen_t *g, const decoded_inst_t *d) {
     emit_ctx_t *e = &g->e;
-    a64_cond_t c;
     if (d->opcode == OP_SLTI || d->opcode == OP_SLTIU) {
         int a = srcz(g, d->rs1, T0);
         if (d->imm >= 0) emit_cmp_w32_imm(e, a, (uint32_t)d->imm);
         else emit_cmn_w32_imm(e, a, (uint32_t)-d->imm);
-        c = d->opcode == OP_SLTI ? COND_LT : COND_LO;
-    } else {
-        emit_cmp_w32_w32(e, src(g, d->rs1, T0), src(g, d->rs2, T1));
-        c = setcond(d->opcode);
+        return d->opcode == OP_SLTI ? COND_LT : COND_LO;
     }
+    emit_cmp_w32_w32(e, src(g, d->rs1, T0), src(g, d->rs2, T1));
+    return setcond(d->opcode);
+}
+
+// Does the host instruction w write the flags, or go where they may be?
+static bool host_flags(uint32_t w) {
+    return (w & 0x3F000000u) == 0x31000000u || (w & 0x3F000000u) == 0x2B000000u ||      // adds, subs
+           (w & 0x7F800000u) == 0x72000000u || (w & 0x7F000000u) == 0x6A000000u ||      // ands, bics
+           (w & 0x3E000000u) == 0x3A000000u ||                                          // adcs, ccmp and kin
+           (w & 0xFF20FC00u) == 0x1E202000u ||                                          // fcmp
+           (w & 0x1C000000u) == 0x14000000u;                                            // a branch or call
+}
+
+// A select (plan_selects), by the flags of its set
+static void emit_select(gen_t *g, int i) {
+    const fi_t *x = &g->fn->f[i];
+    emit_ctx_t *e = &g->e;
+    const decoded_inst_t *c = &g->fn->f[x->sel - 1].in;
+    a64_cond_t cond = c->opcode == OP_SLTI ? COND_LT : c->opcode == OP_SLTIU ? COND_LO : setcond(c->opcode);
+    int t, f = src(g, x->sel_f, T1);
+    if (x->sel_how == SEL_REG) t = src(g, x->sel_t, T0);
+    else if (x->sel_how == SEL_XOR) { emit_eor_w32(e, T0, src(g, x->sel_t, T0), f); t = T0; }
+    else {
+        emit_mov_w32_imm32(e, t = T0, (uint32_t)x->sel_k);
+        if (x->sel_how == SEL_KXOR) emit_eor_w32(e, T0, T0, f);
+    }
+    // the plan says that nothing since the compare has written the flags
+    for (size_t at = g->lab[x->sel]; at < emit_offset(e) && !e->overflow; at += 4)
+        if (host_flags(*(const uint32_t *)(e->buf + at))) {
+            fprintf(stderr, "DBT: ftier: flags lost before the select at 0x%08X\n", x->pc);
+            g->far = true;                          // the function is left out
+        }
+    int h = dst(g, x->in.rd, T0);
+    emit_csel_w32(e, h, t, f, cond);
+    fin(g, x->in.rd, h);
+}
+
+// A set and the branch on it after it (plan): the compare, and a branch
+// on its condition, or the opposite one for BEQ
+static void emit_fused(gen_t *g, int i) {
+    fn_t *fn = g->fn;
+    const fi_t *y = &fn->f[i + 1];
+    emit_ctx_t *e = &g->e;
+    a64_cond_t c = set_flags(g, &fn->f[i].in);
     if (y->in.opcode == OP_BEQ) c = (a64_cond_t)(c ^ 1);
     add_fix(g, y->succ[y->nsucc - 1], 1);
     emit_b_cond(e, c, 0);
@@ -1776,7 +1920,13 @@ static bool emit_inst_body(gen_t *g, int i) {
     bool dead = writes_rd(d) && !(x->live_out & BIT(rd));
 
     if (x->fuse) { emit_fused(g, i); return true; }
-    if (x->fused) return true;
+    if (x->fused || x->gone) return true;
+    if (x->cmp) {
+        a64_cond_t c = set_flags(g, d);
+        if (x->cset && !dead) { int h = dst(g, rd, T0); emit_cset_w32(e, h, c); fin(g, rd, h); }
+        return true;
+    }
+    if (x->sel) { if (!dead) emit_select(g, i); return true; }
     switch (x->kind) {
     case K_RESTORE:
         if (!dead) {
@@ -2447,18 +2597,19 @@ static int ft_translate(dbt_cpu_state_t *cpu, cand_t *cand, int ncand, bool all,
             if (addr < cpu->hook_lo) cpu->hook_lo = addr;
             if (addr > cpu->hook_hi) cpu->hook_hi = addr;
             done++;
+            ft_selects += fn->nsel;
             if (verbose && (!all || ncand - c <= 4)) {
                 int nh = 0, nsp = 0;
                 for (int r = 1; r < 32; r++) { if (fn->host[r] >= 0) nh++; if (fn->slot[r] >= 0) nsp++; }
-                fprintf(stderr, "DBT: ftier: %s: %d instructions, %d registers held, %d spilled%s\n",
-                        hk->tier_name, fn->n, nh, nsp, fn->keep_saves ? ", saves kept" : "");
+                fprintf(stderr, "DBT: ftier: %s: %d instructions, %d registers held, %d spilled, %d selects%s\n",
+                        hk->tier_name, fn->n, nh, nsp, fn->nsel, fn->keep_saves ? ", saves kept" : "");
             }
         }
         free(cand[c].label);
         fn_free(fn);
     }
     clock_gettime(CLOCK_MONOTONIC, &t2);
-    if (verbose) fprintf(stderr, "DBT: ftier: translated in %.1f ms\n", (t2.tv_sec - t1.tv_sec) * 1e3 + (t2.tv_nsec - t1.tv_nsec) / 1e6);
+    if (verbose) fprintf(stderr, "DBT: ftier: %d selects; translated in %.1f ms\n", ft_selects, (t2.tv_sec - t1.tv_sec) * 1e3 + (t2.tv_nsec - t1.tv_nsec) / 1e6);
     for (int c = 0; c < ncand; c++) {
         int k = cand[c].k;
         if (k < 0) continue;

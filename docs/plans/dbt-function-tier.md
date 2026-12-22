@@ -998,6 +998,29 @@ ms for the pass, the rest waves that translate what the run then hardly
 uses.  The analysis has no hot spot left; what would be next is waves on
 another thread, at the price of runs that are not all alike.
 
+### Round 13 of step 2: selects (2026-12-22)
+
+clang writes `c ? T : F` as `F ^ ((T ^ F) & -c)`.  The blocks have made
+one host `csel` of that since DBT-34, and the lifter does; the tier made
+all five instructions, each waiting for the one before.  A program whose
+time is in one such loop took 0.43 s in the blocks and 0.52 s in the tier.
+
+`plan_selects` finds the form in straight-line code: the set leaves its
+compare's flags, what only the select reads is not made, and the last
+instruction is the `csel`.  It also takes the forms where the difference
+is a constant, where T is not to be had and has to be made again, and
+where F is 0.  Nothing made in between may write the flags; the emitter
+looks at the host words to see that nothing did, and leaves the function
+out if so.  `-v` tells how many were made.
+
+That loop takes 0.35 s now.  SQLite has 2,086 selects and Lua 762, and
+they gain 1-2%, which is within the noise: their selects are not where
+they wait.  stage08 cc does not write the form.
+
+regression/fuzz/tierfuzz.py is new with it: random functions that keep the
+calling convention, which isafuzz.py's programs do not, so that the tier
+had no fuzzer of its own below the compilers.  ftier-test.sh runs 300.
+
 ### Paused here, 2026-12-21: what is left
 
 With the JIT, the in-house tier is ahead of the LLVM tier on SQLite and
