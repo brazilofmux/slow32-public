@@ -1339,10 +1339,51 @@ registers, and looks like it reads them.  It follows them now unless the
 function makes a frame first, as those all do.
 
 The code made for SQLite, Lua, the COBOL report, stage08 cc and three more
-is what it was.  Of the kernel the tier takes 236 functions, from 949.
+is what it was.  Of the kernel the tier takes 929 functions, from 949.
 The bootstrap makes the same 425 files with no tier and with `jit`, `jit:5`,
 `bg` and `all`.  tier.py had the same rule and has the same fix.
 
 In every build of the tier, wrong for assembly alone: a compiler's labels
 are not symbols.  No gate ran the kernel under it.  Tests: forth/tests in
 ftier-test.sh, and `usefind` and `usepast` in tests/ftier-conv.s.
+
+## 43. A Function That Reads the Address It Returns To (FIXED 2026-12-22)
+
+fortran/'s test f90catlive1 printed 60,000 lines too many under any
+`S32_FTIER`.  libf77 keeps the temporaries of a CHARACTER expression apart
+by the place in the code that asked for each
+(`__builtin_return_address(0)` in `f77_cat`, `f77_repeat` and `f77_adjust`).
+A function called from the tier returns to the DBT and finds the DBT's own
+address in lr, the same whoever called, so two temporaries of one statement
+had one block, and the second wrote over the first.
+
+Such a function is left to the blocks now, with all that calls it or ends in
+it; and so is every call through a pointer, if the address of one is in the
+data or made in the code.  They are found by `reads_link`, a dataflow and
+not a look for lr among the operands: once it is saved, compilers use lr
+like any other register, in 254 of SQLite's functions.  SQLite has one that
+reads the address (setjmp) and the tier takes 2,475 of its functions, from
+2,480; the COBOL report and stage08 cc have none.  tier.py has the same rule.
+
+Not seen: a return address found by way of a caller's frame.
+
+In every build of the tier.  Found by running the suites of the other
+languages under it.  Test: tests/ftier-link.c, in ftier-test.sh and
+tier-test.sh.
+
+## 44. A Loop Around a Function the Tier Leaves Out Runs Slower (OPEN)
+
+A call from the tier to a function in the blocks costs about 15 ns, where
+one from block to block costs about 2.  gfortran's read_5.f90 reads a list
+of a million integers a hundred times over: `main`'s loop is a call of
+`f77_rd_i` and little else, and `f77_rd_i` calls setjmp and so stays in the
+blocks.  0.21 s with no tier, 1.55 s with `jit` or `bg`, in every build
+that has them.  (The test has a limit of its own, half a second, so
+run-f77-corpus.sh under `S32_FTIER` says WORSE for it: exit 2 is that limit
+and not a wrong answer.)
+
+Two ways, neither tried.  Leave such a caller out: it wants a measure of how
+much of the loop is the call, since SQLite's interpreter also calls
+functions that stay out and gains from being in.  Or make the call cheaper:
+it goes through `dbt_ftier_callout` and a nested run of the dispatcher, and
+could enter the callee's block at once when there is one.

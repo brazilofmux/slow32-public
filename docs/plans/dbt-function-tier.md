@@ -1074,6 +1074,19 @@ unasked.  To switch over:
 The first day of it found DBT-42, the Forth kernel's labels taken for
 functions, which stopped the bootstrap.
 
+The suites of the other languages were run under `bg` and `jit:5` the same
+day, each held to its own run without: Fortran (f77's suite, FCVS,
+gfortran's corpus by flang and by f77, ffuzz.py), PL/I, Pascal, BASIC,
+Prolog, Forth 2012, the kit's drivers, and LAPACK, whose 90 suites print the
+same bytes.  They found DBT-43, wrong output from libf77's string
+temporaries, and DBT-44, a loop that runs slower in the tier, which is open
+and to be settled before the switch.  To do it again:
+
+- most suites run on the interpreter unless `EMU` names the DBT, and
+  short programs give `bg` nothing: `jit:5` is what tests those;
+- `-I` turns the tier off, and LAPACK's run.py and ffuzz.py pass it;
+- ISLISP, xBase and C++ that throws are not taken, by `dbt_tier_unfit`.
+
 A fault met meanwhile: try `jit` and low counts (`jit:5`, `jit:20`) to
 have it every time, and nothing set to see that it is the tier's.
 

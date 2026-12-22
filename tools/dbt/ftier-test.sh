@@ -20,7 +20,8 @@
 # tier does itself, must print what the DBT prints without it; so must
 # tests/ftier-stack.c, longjmps past the tier, collectors that scan the
 # stack and coroutines; tests/ftier-conv.c, functions that do not keep the
-# calling convention; tests/ftier-tail.c, a jump to a function translated
+# calling convention; tests/ftier-link.c, functions that read the address
+# they return to; tests/ftier-tail.c, a jump to a function translated
 # later, which must also reach it, and a loop in main, which must be
 # entered; tests/ftier-count.sh, counters that run out inside a loop; and tests/ftier-big.sh, a function out of reach.
 # The Forth kernel, assembly in no convention of C's, must pass its tests.
@@ -165,6 +166,12 @@ if [ -x "$CLANG" ]; then
             echo "FAIL ftier-stack $c: did not build"; fail=$((fail+1))
         fi
     done
+    if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$HERE/tests/ftier-link.c" -o "$W/link.s32x" \
+            > "$W/cc.log" 2>&1; then
+        against ftier-link "$W/link.s32x" ran
+    else
+        echo "FAIL ftier-link: did not build"; fail=$((fail+1))
+    fi
     if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$HERE/tests/ftier-conv.c" "$HERE/tests/ftier-conv.s" \
             -o "$W/conv.s32x" > "$W/cc.log" 2>&1; then
         against ftier-conv "$W/conv.s32x" ran
@@ -203,7 +210,7 @@ if [ -x "$CLANG" ]; then
         echo "FAIL ftier-big: did not build"; fail=$((fail+1))
     fi
 else
-    echo "skip ftier-fault, ftier-known, ftier-stack, ftier-conv, ftier-tail, ftier-count, ftier-big (no clang for SLOW-32; set CLANG)"
+    echo "skip ftier-fault, ftier-known, ftier-stack, ftier-link, ftier-conv, ftier-tail, ftier-count, ftier-big (no clang for SLOW-32; set CLANG)"
 fi
 
 # threaded code, whose every label is a symbol: the Forth kernel (DBT-42)

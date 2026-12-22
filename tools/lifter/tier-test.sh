@@ -97,6 +97,19 @@ if [ -x "$CLANG" ] && SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none 
     else
         echo "FAIL ftier-conv"; tail -2 "$W/build.log"; fail=$((fail+1))
     fi
+    # and of what reads the address it returns to (DBT-43)
+    if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$ROOT/tools/dbt/tests/ftier-link.c" -o "$W/link.s32x" \
+            > "$W/cc.log" 2>&1; then
+        took=""
+        for f in here tail there two twotail twospill twoptr; do
+            python3 "$HERE/tier.py" "$W/link.s32x" -o "$W/no.so" $f 2>&1 | grep -q "$f refused: .*reads the address it returns to" || took="$took $f"
+        done
+        python3 "$HERE/tier.py" "$W/link.s32x" -o "$W/no.so" mix > "$W/build.log" 2>&1 || took="$took (mix refused)"
+        if [ -z "$took" ]; then echo "ok   ftier-link: refused"; pass=$((pass+1))
+        else echo "FAIL ftier-link: not refused:$took"; fail=$((fail+1)); fi
+    else
+        echo "FAIL ftier-link: did not build"; fail=$((fail+1))
+    fi
 else
     echo "skip ftier-conv (no clang for SLOW-32; set CLANG)"
 fi

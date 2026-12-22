@@ -385,6 +385,7 @@ static struct {
     uint32_t *args;                     // per start: the arguments its register entry takes
     void **inner;                       // per start: its register entry
     struct { int k, nosr; } *fresh; int nnew;       // translated and not installed, in the hook table's order
+    bool link_taken;                    // (private_conventions)
     uint32_t nosr_in;                   // the entries of ft_osr installed
 } ld;
 
@@ -470,8 +471,17 @@ static uint32_t known_pointer(uint32_t pc) {
 // past a jump through a table, or a jump to a function that makes a frame
 // first (one that takes `...' stores all ten); and a callee reached only
 // through a pointer.
-enum { PRIV_ANSWERS = 1, PRIV_TAKES = 2 };
+//
+// And which read the address they return to, for itself: not to save it in
+// the frame, or bring it back, or return (PRIV_LINK; C's
+// __builtin_return_address).  What the tier calls returns to the DBT, and
+// finds the DBT's address in lr, whoever called; so such a function is left
+// to the blocks, and so is all that calls it.  One that ends in such a
+// function hands its own on.  ld.link_taken: one may be called through a
+// pointer.  Not seen: an address found in the frame of a caller.
+enum { PRIV_ANSWERS = 1, PRIV_TAKES = 2, PRIV_LINK = 4 };
 #define ANSWERS "its callers read an argument register after it"
+#define LINK "it reads the address it returns to"
 #define LIVE_ANS 0x7F8u
 #define LIVE_TEN 0x7FEu
 // back: jumped back to.  t: where a jump, branch or call goes, by word; -1;
@@ -500,6 +510,72 @@ static bool live_ten(li_t *l, uint32_t lo, uint32_t hi) {
     return any != 0;
 }
 static void bg_check(void);
+
+// May the function [lo, hi) read the lr it was entered with, other than to
+// save it in its frame, bring it back and return?  A compiler has lr for a
+// register like the others between the save and the restore, so what counts
+// is where the value may have come from: forward over the function, 1 where
+// lr may be the entry's.  What a table's jump goes to is taken to be what
+// nothing else does.
+static bool reads_link(const li_t *l, const uint32_t *w, uint32_t lo, uint32_t hi) {
+    uint32_t n = hi - lo, slot[8], nslot = 0;       // the loads that would bring it back
+    uint8_t *in = calloc(n + 1, 1), *to = calloc(n + 1, 1);
+    for (uint32_t i = lo; i < hi; i++)
+        if ((l[i].kind == L_JUMP || l[i].kind == L_BRANCH) && l[i].t >= (int32_t)lo && l[i].t < (int32_t)hi) to[l[i].t - lo] = 1;
+    in[0] = 1;
+    bool found = false, table = false;
+    for (bool more = true; more && !found;) {
+        more = false;
+        for (uint32_t i = 0; i < n && !found; i++) {
+            decoded_inst_t d = decode_instruction(w[lo + i]);
+            bool e = in[i], frame = d.rs1 == 29 || d.rs1 == 30;
+            if (e && (uses_of(&d) & BIT(31)) && !(d.opcode == OP_JALR && d.rd == 0 && d.imm == 0)) {
+                if (d.opcode != OP_STW || d.rs1 == 31 || !frame) found = true;
+                else {
+                    uint32_t ld_ = OP_LDW | (uint32_t)d.rs1 << 15 | (uint32_t)d.imm << 20, q = 0;
+                    while (q < nslot && slot[q] != ld_) q++;
+                    if (q == nslot) {
+                        if (nslot == 8) found = true;
+                        else { slot[nslot++] = ld_; more = true; }
+                    }
+                }
+            }
+            bool back = false;
+            if (d.opcode == OP_LDW) for (uint32_t q = 0; q < nslot; q++) back |= (w[lo + i] & ~(31u << 7)) == slot[q];
+            if (back && d.rd != 31) found = true;
+            if (back) e = true;
+            else if (defs_of(&d) & BIT(31)) e = false;
+            uint8_t k = l[lo + i].kind;
+            if (k == L_CALL) e = false;
+            if (!e) continue;
+            int32_t t = l[lo + i].t - (int32_t)lo;
+            if ((k == L_JUMP || k == L_BRANCH) && t >= 0 && t < (int32_t)n && !in[t]) { in[t] = 1; more = true; }
+            if (k <= L_BRANCH) in[i + 1] = 1;
+            if (k == L_STOP && !table) {
+                table = more = true;
+                for (uint32_t j = 1; j < n; j++) in[j] |= !to[j] && l[lo + j - 1].kind >= L_JUMP && l[lo + j - 1].kind != L_CALL;
+            }
+        }
+    }
+    free(in); free(to);
+    return found;
+}
+// May the function at addr be called through a pointer: is its address in
+// the data, or made by lui and addi for more than the call after them?
+static bool address_taken(uint32_t addr) {
+    const uint32_t *w = (const uint32_t *)ld.cpu->mem_base;
+    for (uint32_t a = ld.cpu->code_limit / 4; a < ld.cpu->data_limit / 4; a++) if (w[a] == addr) return true;
+    for (uint32_t i = 0; i < ld.cpu->code_limit / 4; i++) {
+        if ((w[i] & 127) != OP_LUI) continue;
+        uint32_t rd = w[i] >> 7 & 31, hi = (uint32_t)decode_instruction(w[i]).imm;
+        if (addr - hi + 2048 >= 4096) continue;
+        for (uint32_t j = i + 1; j < i + 64 && j < ld.cpu->code_limit / 4; j++) {
+            decoded_inst_t d = decode_instruction(w[j]);
+            if (d.opcode == OP_ADDI && d.rs1 == rd && hi + (uint32_t)d.imm == addr && known_pointer(4 * (j + 1)) != addr) return true;
+        }
+    }
+    return false;
+}
 static uint8_t *private_conventions(void) {
     const dbt_cpu_state_t *cpu = ld.cpu;
     const uint32_t *w = (const uint32_t *)cpu->mem_base;
@@ -513,6 +589,7 @@ static uint8_t *private_conventions(void) {
         uint32_t f = w[ld.starts[k] / 4];
         starts[ld.starts[k] / 4] = (f & 0xFFFFF) == (OP_ADDI | 29u << 7 | 29u << 15) && f >> 31 ? 2 : 1;
     }
+    uint32_t *lrs = NULL, nlr = 0, clr = 0;         // where lr is read, and not to return
     // what most instructions read and write, by opcode: 1 rs1, 2 rs2, 4 rd
     uint8_t rw[128];
     for (uint32_t op = 0; op < 128; op++) {
@@ -521,9 +598,25 @@ static uint8_t *private_conventions(void) {
         bool jumps = op == OP_JAL || op == OP_JALR || op == OP_HALT || d.format == FMT_B;
         rw[op] = jumps || fp_op((uint8_t)op) ? 0x80 : (u & BIT(2) ? 1 : 0) | (u & BIT(3) ? 2 : 0) | (f & BIT(1) ? 4 : 0);
     }
+    uint32_t back = 0, starts_at = 0, saved_in = ~0u;   // the load of lr's last save; the function; the one it was in
     for (uint32_t i = 0; i < n; i++) {
         uint8_t m = rw[w[i] & 127];
+        if (starts[i]) starts_at = i;
         l[i].t = -1; l[i].to = (int32_t)n;
+        bool link = (w[i] & ~(31u << 7)) == back && (w[i] >> 7 & 31) != 31;     // loads what was saved of lr
+        if ((w[i] >> 15 & 31) == 31 || (w[i] >> 20 & 31) == 31) {
+            decoded_inst_t d = decode_instruction(w[i]);
+            if ((uses_of(&d) & BIT(31)) && !(d.opcode == OP_JALR && d.rd == 0 && d.imm == 0)) {
+                // a save in the frame: most functions have one, and not two
+                bool save = d.opcode == OP_STW && d.rs2 == 31 && (d.rs1 == 29 || d.rs1 == 30);
+                link = !save || starts_at == saved_in;
+                if (save) { back = OP_LDW | (uint32_t)d.rs1 << 15 | (uint32_t)d.imm << 20; saved_in = starts_at; }
+            }
+        }
+        if (link) {
+            if (nlr == clr) { clr = clr ? 2 * clr : 1024; lrs = realloc(lrs, clr * sizeof(uint32_t)); }
+            lrs[nlr++] = i;
+        }
         if (!(m & 0x80)) {
             l[i].use = ((m & 1 ? BIT(w[i] >> 15 & 31) : 0) | (m & 2 ? BIT(w[i] >> 20 & 31) : 0)) & LIVE_TEN;
             l[i].def = (m & 4 ? BIT(w[i] >> 7 & 31) : 0) & LIVE_TEN;
@@ -594,8 +687,36 @@ static uint8_t *private_conventions(void) {
             }
         }
     }
+    bool links = false;
+    for (uint32_t q = 0, end = 0; q < nlr; q++) {
+        int k = start_before(4 * lrs[q]);
+        if (k < 0 || lrs[q] < end) continue;        // looked at already
+        end = fn_end(ld.starts[k]) / 4;
+        if (!reads_link(l, w, ld.starts[k] / 4, end)) continue;
+        priv[k] = PRIV_LINK;
+        links = true;
+    }
+    free(lrs);
+    for (bool more = links; more;) {                // what ends in one hands on its own
+        more = false;
+        for (uint32_t k = ns; k-- > 0;) {
+            uint32_t lo = ld.starts[k] / 4, hi = fn_end(ld.starts[k]) / 4;
+            for (uint32_t i = lo; i < hi && !priv[k]; i++) {
+                int to = -1;
+                if (i + 1 == hi && l[i].kind <= L_BRANCH && k + 1 < ns && priv[k + 1]) to = (int)k + 1;
+                if (l[i].kind == L_JUMP || l[i].kind == L_BRANCH) {
+                    int32_t t = l[i].t < -1 ? -2 - l[i].t : l[i].t;
+                    if (t < 0 || ((uint32_t)t >= lo && (uint32_t)t < hi)) continue;
+                    int nst; uint32_t rd[4], v[4], ta = through_stubs(cpu, 4 * (uint32_t)t, &nst, rd, v);
+                    if (ta < cpu->code_limit) to = start_before(ta);
+                }
+                if (to >= 0 && priv[to]) { priv[k] = PRIV_LINK; more = true; }
+            }
+        }
+    }
+    for (uint32_t k = 0; k < ns && links && !ld.link_taken; k++) if (priv[k] && address_taken(ld.starts[k])) ld.link_taken = true;
     for (uint32_t k = 0; k < ns; k++)
-        priv[k] = (ans[k] ? PRIV_ANSWERS : 0) | (l[ld.starts[k] / 4].live & (BIT(1) | BIT(2)) ? PRIV_TAKES : 0);
+        priv[k] |= (ans[k] ? PRIV_ANSWERS : 0) | (l[ld.starts[k] / 4].live & (BIT(1) | BIT(2)) ? PRIV_TAKES : 0);
     free(l); free(ans); free(todo); free(starts);
     return priv;
 }
@@ -662,6 +783,14 @@ static const char *analyse(fn_t *fn) {
         fi_t *x = &fn->f[i];
         const decoded_inst_t *d = &x->in;
         if (!fn->shape_only && !supported(d)) return "an instruction the tier does not take";
+        if (!fn->shape_only && d->rd && ld.priv && (d->opcode == OP_JAL || d->opcode == OP_JALR)) {
+            uint32_t t = d->opcode == OP_JAL ? x->pc + (uint32_t)d->imm : known_pointer(x->pc);
+            if (t || d->opcode == OP_JAL) {
+                int ns; uint32_t rd[4], v[4];
+                int k = start_index(through_stubs(fn->cpu, t, &ns, rd, v));
+                if (k >= 0 && (ld.priv[k] & PRIV_LINK)) return "calls one that reads the address it returns to";
+            } else if (ld.link_taken) return "calls through a pointer, and what reads the address it returns to may be there";
+        }
         if (!fn->shape_only && d->opcode == OP_JAL && fn->nnocall) {
             int ns; uint32_t rd[4], v[4], t = through_stubs(fn->cpu, x->pc + d->imm, &ns, rd, v);
             for (int k = 0; k < fn->nnocall; k++)
@@ -2848,7 +2977,7 @@ static void wave_make(void) {
         uint32_t addr = ld.starts[k];
         fn_t fn = { .nocall = jit.nocall, .nnocall = jit.nnocall };
         fn_init(&fn, addr);
-        const char *why = fn.n <= 0 ? "empty" : ld.priv[k] & PRIV_ANSWERS ? ANSWERS : analyse(&fn);
+        const char *why = fn.n <= 0 ? "empty" : ld.priv[k] & PRIV_LINK ? LINK : ld.priv[k] & PRIV_ANSWERS ? ANSWERS : analyse(&fn);
         if (!why && dbt_hook_at(cpu, addr) >= 0) why = "hooked already";
         if (!why && room <= 0) why = "the hook table is full";
         if (why) { fn_free(&fn); continue; }
@@ -3248,7 +3377,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
         fn_init(&fn, addr);
         if (fn.n <= 0) { fn_free(&fn); continue; }
         int at = start_index(addr);
-        const char *why = at >= 0 && ld.priv[at] & PRIV_ANSWERS ? ANSWERS : analyse(&fn);
+        const char *why = at >= 0 && ld.priv[at] & PRIV_LINK ? LINK : at >= 0 && ld.priv[at] & PRIV_ANSWERS ? ANSWERS : analyse(&fn);
         if (!why && dbt_hook_at(cpu, addr) >= 0) why = "hooked already";
         if (!why && room <= 0) why = "the hook table is full";
         if (why) {

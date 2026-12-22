@@ -55,20 +55,30 @@ def llvm_tool(name):
     sys.exit('tier.py: no %s (set LLVM_BIN)' % name)
 
 
-def code_hash(path):
-    """FNV-1a over guest memory [0, code_limit) as the program loads it."""
+def sections(path):
+    """The program's code_limit, and (address, bytes) of each section loaded."""
     b = open(path, 'rb').read()
     magic, _v, _e, _m, _entry, nsec, secoff, _so, _ss, flags, code_limit = struct.unpack_from('<IHBBIIIIIII', b, 0)
     if magic != 0x53333258:
         sys.exit('tier.py: %s is not an .s32x' % path)
     if flags & 0x40:
         sys.exit('tier.py: compressed sections are not supported')
-    mem = bytearray(code_limit)
+    out = []
     for i in range(nsec):
         _n, _t, vaddr, off, size, _ms, sflags = struct.unpack_from('<7I', b, secoff + 28 * i)
-        if (sflags & 0x8) and vaddr < code_limit and size:   # S32_SEC_FLAG_ALLOC
-            n = min(size, code_limit - vaddr)
-            mem[vaddr:vaddr + n] = b[off:off + n]
+        if (sflags & 0x8) and size:                          # S32_SEC_FLAG_ALLOC
+            out.append((vaddr, b[off:off + size]))
+    return code_limit, out
+
+
+def code_hash(path):
+    """FNV-1a over guest memory [0, code_limit) as the program loads it."""
+    code_limit, secs = sections(path)
+    mem = bytearray(code_limit)
+    for vaddr, b in secs:
+        if vaddr < code_limit:
+            n = min(len(b), code_limit - vaddr)
+            mem[vaddr:vaddr + n] = b[:n]
     h = 0x811C9DC5
     for c in mem:
         h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF
@@ -90,7 +100,7 @@ def functions(prog, dis):
     return fns, labels
 
 
-def callee_check(fns, labels):
+def callee_check(fns, labels, data):
     """Why a function, by its address, may not be taken for how it is called
     or what it calls; [] if it may.  LLVM holds a caller's r11-r28 across a
     call, passes r3-r10 and takes back r1 and r2, whatever the callee does.
@@ -248,6 +258,63 @@ def callee_check(fns, labels):
     def name(t):
         return byaddr[t][0] if t in byaddr else '0x%x' % t if t is not None else 'an unknown address'
 
+    def reads_link(fi):
+        """Does it read the lr it was entered with, but to save it in its
+        frame, bring it back and return?  (reads_link in ftier_a64.c)"""
+        index = {x[0]: i for i, x in enumerate(fi)}
+        to, stop = {}, set()
+        for i, (_pc, raw, op, ops) in enumerate(fi):
+            if op in shape.BR or (op == 'jal' and not (raw >> 7) & 31):
+                to[i] = index.get(shape.target(ops, labels))
+            if (op == 'jal' and not (raw >> 7) & 31) or (op == 'jalr' and not (raw >> 7) & 31) or op == 'halt':
+                stop.add(i)
+        orphans = [i + 1 for i in stop if i + 1 < len(fi) and i + 1 not in to.values()]
+        live, slots, todo = set(), set(), [0]
+        while todo:
+            i = todo.pop()
+            if i in live or i >= len(fi):
+                continue
+            live.add(i)
+            _pc, raw, op, ops = fi[i]
+            rd, base = (raw >> 7) & 31, (raw >> 15) & 31
+            if op == 'jalr' and not rd and base == 31 and not raw >> 20:
+                continue
+            if 31 in shape.reads(op, ops):
+                if op != 'stw' or base not in (29, 30):
+                    return True
+                slots.add((base, (raw >> 25) << 5 | rd))
+            if (op in ('jal', 'jalr') and rd) or (op not in shape.NOWRITE and rd == 31):
+                continue
+            if to.get(i) is not None:
+                todo.append(to[i])
+            if i not in stop:
+                todo.append(i + 1)
+            elif op == 'jalr':                      # through a table: to what nothing else goes to
+                todo += orphans
+        return any(op == 'ldw' and (raw >> 7) & 31 != 31 and ((raw >> 15) & 31, raw >> 20) in slots
+                   for _pc, raw, op, _ops in fi)
+
+    link = {a for a in starts if any((r >> 15) & 31 == 31 or (r >> 20) & 31 == 31 for _p, r, _o, _t in byaddr[a][1])
+            and reads_link(byaddr[a][1])}
+    todo = list(link)
+    while todo:                       # what ends in one hands its own address on
+        new = into.get(todo.pop(), set()) - link
+        link |= new
+        todo += new
+
+    def made(a):                      # its address made by lui and addi, not for the call after them
+        for _n, fi in fns:
+            hi = {}
+            for k, (_pc, raw, op, _ops) in enumerate(fi):
+                rd, base, imm = (raw >> 7) & 31, (raw >> 15) & 31, raw >> 20
+                if op == 'addi' and base in hi and (hi[base] + (imm - 4096 if imm & 0x800 else imm)) & 0xFFFFFFFF == a and \
+                   not (k + 1 < len(fi) and fi[k + 1][2] == 'jalr' and (fi[k + 1][1] >> 15) & 31 == rd):
+                    return True
+                if op == 'lui':
+                    hi[rd] = raw & 0xFFFFF000
+        return False
+    taken = any(struct.pack('<I', a) in data or made(a) for a in link)
+
     def why(a):
         bad = sorted({name(t) for rd in (31, 0) for t in jumps(a, rd)
                       if not keeps(t) or (rd and read_after(through_stub(t)))})
@@ -256,6 +323,13 @@ def callee_check(fns, labels):
             out.append('its callers read an argument register after it: ' + ', '.join(read_after(a)))
         if live_ten(a)[0] & {1, 2}:
             out.append('it takes an argument in r1 or r2')
+        if a in link:
+            out.append('it reads the address it returns to')
+        bad = sorted({name(through_stub(t)) for t in jumps(a, 31) if t is not None and through_stub(t) in link})
+        if bad:
+            out.append('it calls what reads the address it returns to: ' + ', '.join(bad))
+        if taken and any(op == 'jalr' and (raw >> 7) & 31 for _pc, raw, op, _ops in byaddr[a][1]):
+            out.append('it calls through a pointer, and what reads the address it returns to may be there')
         return out
 
     return why
@@ -281,7 +355,8 @@ def main():
     byname = {n: fi for n, fi in fns}
     byaddr = {fi[0][0]: (n, fi) for n, fi in fns}
 
-    loose = callee_check(fns, labels)
+    code_limit, secs = sections(a.prog)
+    loose = callee_check(fns, labels, b'|'.join(b for at, b in secs if at >= code_limit))
 
     chosen = []   # (addr, name)
     if a.profile:
