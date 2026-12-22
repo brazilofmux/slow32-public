@@ -6,8 +6,8 @@
 // saves and restores of callee-saved registers are dropped where nothing
 // else reads them, and the frame is checked once on each path.  The entry
 // point is uint32_t fn(cr, mem): 0 for a return, or the guest pc where the
-// blocks go on.  S32_FTIER=name,name | 0xADDR | all | all:A-B | jit[:N];
-// under jit, also an entry at each loop head, for an activation the
+// blocks go on.  S32_FTIER=name,name | 0xADDR | all | all:A-B | jit[:N]
+// | bg[:N] (jit, translating on a second thread); under those two, also an entry at each loop head, for an activation the
 // blocks are running when its function is translated.
 //
 // What the translation keeps of the register file, the "cr" array:
@@ -42,6 +42,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/mman.h>
 #include <time.h>
 #include "cpu_state.h"
@@ -144,11 +146,13 @@ static uint32_t *ft_entries;   // by guest pc / 4: offset in ft_buf + 0 of a fun
 static uint8_t *ft_jit_done;   // S32_FTIER=jit: per start, looked at by a wave (or never to be)
 // S32_FTIER=jit: an entry at a loop head, for an activation the blocks
 // are running when its function is translated (on-stack replacement)
-typedef struct { uint32_t off; int32_t sp, fmin, fmax; bool fchk; } osr_t;
-static osr_t *ft_osr; static uint32_t ft_nosr, ft_cosr;
+typedef struct { uint32_t off, pc; int32_t sp, fmin, fmax; bool fchk; } osr_t;
+static osr_t *ft_osr; static uint32_t ft_nosr;      // room for one at every guest word: it does not move
 static uint32_t *ft_osr_at;    // by guest pc / 4: 1 + its index in ft_osr, or 0
 static uint32_t *ft_lh;        // a bit per guest word: a loop head the blocks count
-static bool is_lh(uint32_t pc) { return ft_lh && (ft_lh[pc >> 7] >> ((pc >> 2) & 31) & 1); }
+static bool is_lh(uint32_t pc) {        // (relaxed: S32_FTIER=bg marks one function while it translates another)
+    return ft_lh && (__atomic_load_n(&ft_lh[pc >> 7], __ATOMIC_RELAXED) >> ((pc >> 2) & 31) & 1);
+}
 static uint32_t ft_guard_lo, ft_guard_hi;   // the gap below the stack, guarded by the host                   // S32_FTIER_TRACE: each return to the blocks, on stderr
 
 static void ft_trace_deopt(uint32_t pc, uint32_t why) {
@@ -380,6 +384,8 @@ static struct {
     uint64_t (*finish)(uint32_t pc, uint32_t sp);   // a direct callee went back to the blocks
     uint32_t *args;                     // per start: the arguments its register entry takes
     void **inner;                       // per start: its register entry
+    struct { int k, nosr; } *fresh; int nnew;       // translated and not installed, in the hook table's order
+    uint32_t nosr_in;                   // the entries of ft_osr installed
 } ld;
 
 static int start_index(uint32_t addr) {
@@ -486,6 +492,7 @@ static bool live_ten(li_t *l, uint32_t lo, uint32_t hi) {
     }
     return any != 0;
 }
+static void bg_check(void);
 static uint8_t *private_conventions(void) {
     const dbt_cpu_state_t *cpu = ld.cpu;
     const uint32_t *w = (const uint32_t *)cpu->mem_base;
@@ -544,6 +551,7 @@ static uint8_t *private_conventions(void) {
         more = false;
         for (uint32_t k = ns; k-- > 0;) {
             if (!todo[k]) continue;
+            bg_check();
             uint32_t lo = ld.starts[k] / 4, hi = fn_end(ld.starts[k]) / 4;
             bool fresh = todo[k] & 1;
             todo[k] &= 2;
@@ -625,6 +633,7 @@ static bool conforming(uint32_t addr) {
 
 static const char *analyse(fn_t *fn) {
     int n = fn->n;
+    if (n <= 0) return "empty";
     // successors
     for (int i = 0; i < n; i++) {
         fi_t *x = &fn->f[i];
@@ -816,7 +825,7 @@ static void plan_flow(fn_t *fn) {
     for (int i = 0; i < n; i++) f[i].drop = false;
     if (!fn->keep_saves) {
         // the frame's loads other than restores, once
-        int *ld_ = malloc((n ? n : 1) * sizeof(int)), nl = 0;
+        int *ld_ = malloc((n > 0 ? n : 1) * sizeof(int)), nl = 0;
         for (int j = 0; j < n; j++)
             if (fn->st[j].set && f[j].frame && is_load(f[j].in.opcode) && f[j].kind != K_RESTORE) ld_[nl++] = j;
         for (int i = 0; i < n; i++) {
@@ -1398,21 +1407,18 @@ static void addi(gen_t *g, int hd, int hs, int32_t imm) {
 // handler asks where (dbt_ftier_where).  Every access is recorded: its
 // host address, its guest pc and the host register holding its address.
 typedef struct { uintptr_t host; uint32_t pc; uint8_t reg; } acc_t;
-static acc_t *ft_acc; static size_t ft_nacc, ft_cacc;
+static acc_t *ft_acc; static size_t ft_nacc;       // room for one at every word of ft_buf: it does not move
+static size_t ft_nacc_in;                           // those of functions installed
 
 static void mark_access(gen_t *g, int i, int a) {
     if (!ft_guarded) return;
-    if (ft_nacc == ft_cacc) {
-        ft_cacc = ft_cacc ? 2 * ft_cacc : 4096;
-        ft_acc = realloc(ft_acc, ft_cacc * sizeof(acc_t));
-    }
     ft_acc[ft_nacc++] = (acc_t){ (uintptr_t)(g->e.buf + emit_offset(&g->e)), g->fn->f[i].pc, (uint8_t)a };
 }
 
 bool dbt_ftier_where(uintptr_t host_pc, const uint64_t *x, uint32_t *pc, uint32_t *addr) {
-    size_t lo = 0, hi = ft_nacc;
+    size_t lo = 0, hi = ft_nacc_in;
     while (lo < hi) { size_t m = (lo + hi) / 2; if (ft_acc[m].host < host_pc) lo = m + 1; else hi = m; }
-    if (lo >= ft_nacc || ft_acc[lo].host != host_pc) return false;
+    if (lo >= ft_nacc_in || ft_acc[lo].host != host_pc) return false;
     *pc = ft_acc[lo].pc;
     *addr = (uint32_t)x[ft_acc[lo].reg];
     return true;
@@ -2388,7 +2394,7 @@ static void *compile(fn_t *fn) {
     // hold them or the frame the blocks saved them in, into the copies in
     // the frame and into cr; sp at entry where the memory entry keeps it
     size_t stubs_end = emit_offset(&g.e);
-    osr_t *osr = NULL; uint32_t *osr_pc = NULL; int nosr = 0;
+    osr_t *osr = NULL; int nosr = 0;
     for (int i = 1; i < fn->n && ok && ft_lh; i++) {
         fi_t *x = &fn->f[i];
         if (!is_lh(x->pc) || !fn->st[i].set || x->fused || fn->st[i].spx) continue;
@@ -2451,9 +2457,7 @@ static void *compile(fn_t *fn) {
         emit_b(e, 0);
         patch(&g, ob, g.lab[i], 0);
         osr = realloc(osr, (nosr + 1) * sizeof(osr_t));
-        osr_pc = realloc(osr_pc, (nosr + 1) * sizeof(uint32_t));
-        osr[nosr] = (osr_t){ (uint32_t)w, s->sp, fn->fmin, fn->fmax, fn->frame_check };
-        osr_pc[nosr++] = x->pc;
+        osr[nosr++] = (osr_t){ (uint32_t)w, x->pc, s->sp, fn->fmin, fn->fmax, fn->frame_check };
     }
     // the table, one for every table jump: host offsets from it by guest
     // offset, 0 where no target is (the jump then goes back to the blocks)
@@ -2489,16 +2493,14 @@ static void *compile(fn_t *fn) {
         code = g.e.buf;
         fn->inner = g.e.buf + inner;
         for (int k = 0; k < nosr; k++) {
-            if (ft_nosr == ft_cosr) { ft_cosr = ft_cosr ? 2 * ft_cosr : 256; ft_osr = realloc(ft_osr, ft_cosr * sizeof(osr_t)); }
             osr[k].off += (uint32_t)(g.e.buf - ft_buf);
             ft_osr[ft_nosr++] = osr[k];
-            ft_osr_at[osr_pc[k] / 4] = ft_nosr;
         }
         fn->nosr = nosr;
         ft_used += (emit_offset(&g.e) + 15) & ~(size_t)15;
     } else ft_nacc = nacc0;
     dbt_jit_writable_end();
-    free(g.lab); free(g.fix); free(g.site); free(g.tj); free(g.chk); free(osr); free(osr_pc);
+    free(g.lab); free(g.fix); free(g.site); free(g.tj); free(g.chk); free(osr);
     return code;
 }
 
@@ -2532,6 +2534,27 @@ static int cmp_u32(const void *a, const void *b) {
 // earlier waves are where they were: their arguments are fixed.
 typedef struct { fn_t fn; uint32_t addr; int k; char *label; } cand_t;
 static void jit_translated(int k, int nosr);
+static void bg_check(void);
+
+// What ft_translate made, for the program to see: the hooks, the register
+// entries, the entries at loop heads and the accesses that may fault.
+// Nothing the running program or the dispatcher reads is written before
+// this, by the thread that runs them
+static void ft_install(dbt_cpu_state_t *cpu) {
+    for (int i = 0; i < ld.nnew; i++) {
+        uint32_t addr = cpu->hooks[cpu->num_hooks].guest_addr;
+        int k = ld.fresh[i].k;
+        cpu->num_hooks++;
+        if (addr < cpu->hook_lo) cpu->hook_lo = addr;
+        if (addr > cpu->hook_hi) cpu->hook_hi = addr;
+        if (k < 0) continue;
+        if (addr < cpu->code_limit) ft_entries[addr / 4] = (uint32_t)((uint8_t *)ld.inner[k] - ft_buf);     // the register entry
+        if (ft_lh) jit_translated(k, ld.fresh[i].nosr);
+    }
+    ld.nnew = 0;
+    if (ft_osr_at) for (; ld.nosr_in < ft_nosr; ld.nosr_in++) ft_osr_at[ft_osr[ld.nosr_in].pc / 4] = ld.nosr_in + 1;
+    ft_nacc_in = ft_nacc;
+}
 static int ft_translate(dbt_cpu_state_t *cpu, cand_t *cand, int ncand, bool all, bool verbose) {
     int done = 0;
     size_t used0 = ft_used;
@@ -2556,6 +2579,7 @@ static int ft_translate(dbt_cpu_state_t *cpu, cand_t *cand, int ncand, bool all,
     bool settled = true;
     while (qn) {
         int c = queue[qh]; qh = (qh + 1) % ncand; qn--; inq[c] = false;
+        bg_check();
         if (++steps > 64 * ncand) { settled = false; break; }
         plan_live(&cand[c].fn);
         int k = cand[c].k;
@@ -2574,6 +2598,7 @@ static int ft_translate(dbt_cpu_state_t *cpu, cand_t *cand, int ncand, bool all,
     if (verbose) fprintf(stderr, "DBT: ftier: arguments %s in %d steps, %.1f ms\n", settled ? "settled" : "not settled", steps,
                          (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);
     for (int c = 0; c < ncand; c++) {
+        bg_check();
         fn_t *fn = &cand[c].fn;
         uint32_t addr = cand[c].addr;
         plan_live(fn);
@@ -2584,18 +2609,17 @@ static int ft_translate(dbt_cpu_state_t *cpu, cand_t *cand, int ncand, bool all,
             if (verbose) fprintf(stderr, "DBT: ftier: %s left out: too large, or the code buffer is full\n", cand[c].label);
             if (cand[c].k >= 0) ld.inner[cand[c].k] = entry_to_blocks(addr, ld.args[cand[c].k]);
         } else {
-            dbt_hook_t *hk = &cpu->hooks[cpu->num_hooks++];
+            dbt_hook_t *hk = &cpu->hooks[cpu->num_hooks + ld.nnew];     // counted by ft_install
+            ld.fresh = realloc(ld.fresh, (ld.nnew + 1) * sizeof(*ld.fresh));
+            ld.fresh[ld.nnew].k = cand[c].k; ld.fresh[ld.nnew++].nosr = fn->nosr;
             memset(hk, 0, sizeof *hk);
             hk->guest_addr = addr;
             hk->decline_pc = addr;
             hk->tier_fn = code;
             if (cand[c].k >= 0) { ld.code[cand[c].k] = code; ld.inner[cand[c].k] = fn->inner; }
             hk->tier_resumes = true;
-            if (ft_lh && cand[c].k >= 0) jit_translated(cand[c].k, fn->nosr);
             hk->tier_name = cand[c].label;
             cand[c].label = NULL;
-            if (addr < cpu->hook_lo) cpu->hook_lo = addr;
-            if (addr > cpu->hook_hi) cpu->hook_hi = addr;
             done++;
             ft_selects += fn->nsel;
             if (verbose && (!all || ncand - c <= 4)) {
@@ -2610,12 +2634,6 @@ static int ft_translate(dbt_cpu_state_t *cpu, cand_t *cand, int ncand, bool all,
     }
     clock_gettime(CLOCK_MONOTONIC, &t2);
     if (verbose) fprintf(stderr, "DBT: ftier: %d selects; translated in %.1f ms\n", ft_selects, (t2.tv_sec - t1.tv_sec) * 1e3 + (t2.tv_nsec - t1.tv_nsec) / 1e6);
-    for (int c = 0; c < ncand; c++) {
-        int k = cand[c].k;
-        if (k < 0) continue;
-        if (ld.code[k] && ld.starts[k] < cpu->code_limit)
-            ft_entries[ld.starts[k] / 4] = (uint32_t)((uint8_t *)ld.inner[k] - ft_buf);   // the register entry
-    }
     // the direct calls: to the functions they were promised
     dbt_jit_writable_begin();
     for (int b = 0; b < ld.nbl; b++) {
@@ -2650,17 +2668,29 @@ static struct {
     uint8_t *scanned;                   // per start: its loop heads are marked in ft_lh
     dbt_cpu_state_t *cpu;
     uint64_t osrs;
-    uint8_t *done;                      // per start: looked at, or never a candidate
+    uint8_t *done;                      // per start: chosen by a wave, or never a candidate
+    uint8_t *over;                      // and that wave installed (or it was left out): nothing to count, but for loop heads
+    uint8_t *late;                      // its counter ran out while a wave was being made (S32_FTIER=bg)
+    int *chosen, nchosen;               // the wave's functions
+    bool bg;
     char **label;
     uint32_t nocall[8]; int nnocall;
     uint32_t *added; int nadded;
     int waves, taken, refused;
+    double ms;                          // the wave last made took
     bool verbose;
 } jit;
+// S32_FTIER=bg: the thread that makes the waves
+enum { BG_IDLE, BG_MAKING, BG_MADE };
+static struct {
+    pthread_t t; pthread_mutex_t m; pthread_cond_t cv;
+    int state;                          // BG_IDLE to BG_MAKING and BG_MADE to BG_IDLE by the program's thread
+    bool alive, quit;
+} bg = { .m = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
 
 static uint32_t *jit_count_at(uint32_t pc) {
     int k = start_index(pc);
-    return k >= 0 && !jit.done[k] ? &jit.count[k] : NULL;
+    return k >= 0 && !jit.over[k] ? &jit.count[k] : NULL;
 }
 static int jit_enclosing(uint32_t pc) {
     uint32_t lo = 0, hi = ld.ns;
@@ -2676,21 +2706,26 @@ static void jit_scan(int k) {
         decoded_inst_t d = decode_instruction(*(const uint32_t *)(jit.cpu->mem_base + pc));
         bool back = (is_branch(d.opcode) || (d.opcode == OP_JAL && d.rd == 0)) && d.imm < 0;
         uint32_t t = pc + (uint32_t)d.imm + (is_branch(d.opcode) ? 4 : 0);     // a branch's is from the next
-        if (back && t > a && t < pc) ft_lh[t >> 7] |= 1u << ((t >> 2) & 31);
+        if (back && t > a && t < pc) __atomic_fetch_or(&ft_lh[t >> 7], 1u << ((t >> 2) & 31), __ATOMIC_RELAXED);
     }
 }
 static uint32_t *jit_count_in(uint32_t pc) {
     int k = jit_enclosing(pc);
     if (k < 0) return NULL;
     if (!jit.scanned[k]) jit_scan(k);
-    if (!is_lh(pc) || (jit.done[k] && jit.loop[k] == 0x7FFFFFFFu)) return NULL;
+    if (!is_lh(pc) || (jit.over[k] && jit.loop[k] == 0x7FFFFFFFu)) return NULL;
     return &jit.loop[k];
 }
 
 static void jit_setup(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint32_t *sym_value,
-                      uint32_t nsyms, int hot, const uint32_t *nocall, int nnocall, bool verbose) {
+                      uint32_t nsyms, int hot, bool bg, const uint32_t *nocall, int nnocall, bool verbose) {
     uint32_t ns = ld.ns;
-    jit.hot = hot > 0 ? hot : 4000;
+    jit.bg = bg;
+    jit.over = calloc(ns ? ns : 1, 1);
+    jit.late = calloc(ns ? ns : 1, 1);
+    jit.chosen = malloc((ns ? ns : 1) * sizeof(int));
+    ft_osr = malloc(((size_t)cpu->code_limit / 4 + 1) * sizeof(osr_t));
+    jit.hot = hot > 0 ? hot : (bg ? 1000 : 4000);
     jit.warm = jit.hot / 4 > 0 ? jit.hot / 4 : 1;
     jit.count = malloc((ns ? ns : 1) * sizeof(uint32_t));
     jit.loop = malloc((ns ? ns : 1) * sizeof(uint32_t));
@@ -2711,13 +2746,13 @@ static void jit_setup(dbt_cpu_state_t *cpu, const char *const *sym_name, const u
         if (a == cpu->intrinsic_memcpy || a == cpu->intrinsic_memmove || a == cpu->intrinsic_memset ||
             a == cpu->intrinsic_memcmp || a == cpu->intrinsic_memchr || a == cpu->intrinsic_strlen ||
             a == cpu->intrinsic_memswap || dbt_hook_at(cpu, a) >= 0)
-            jit.done[k] = 1;
+            jit.done[k] = jit.over[k] = 1;
     }
     for (uint32_t i = 0; i < nsyms; i++) {
         int k = sym_name[i] && sym_value[i] < cpu->code_limit ? start_index(sym_value[i]) : -1;
         if (k < 0 || jit.label[k]) continue;
         jit.label[k] = strdup(sym_name[i]);
-        if (!strncmp(sym_name[i], "__s32hk_", 8)) jit.done[k] = 1;
+        if (!strncmp(sym_name[i], "__s32hk_", 8)) jit.done[k] = jit.over[k] = 1;
     }
     dbt_ftier_count_at = jit_count_at;
     dbt_ftier_count_in = jit_count_in;
@@ -2737,7 +2772,7 @@ static void jit_translated(int k, int nosr) { jit.loop[k] = nosr ? 1 : 0x7FFFFFF
 bool dbt_ftier_osr(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t *next) {
     if (!ft_osr_at || pc >= cpu->code_limit) return false;
     int k = jit_enclosing(pc);
-    if (k < 0 || !jit.done[k] || jit.loop[k] == 0x7FFFFFFFu) return false;
+    if (k < 0 || !jit.over[k] || jit.loop[k] == 0x7FFFFFFFu) return false;
     jit.loop[k] = 0x7FFFFFFFu;
     uint32_t ix = ft_osr_at[pc / 4];
     if (!ix) return false;
@@ -2761,47 +2796,172 @@ bool dbt_ftier_osr(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t *next) {
 // Is the counter that ran out at pc one of a function translated already,
 // kept at 1 for its loop heads?  Then there is nothing for a wave to do.
 bool dbt_ftier_osr_only(uint32_t pc) {
+    if (jit.bg && __atomic_load_n(&bg.state, __ATOMIC_ACQUIRE) == BG_MADE) return false;     // a wave to install
     int k = pc < ld.cpu->code_limit ? jit_enclosing(pc) : -1;
-    return k >= 0 && jit.done[k];
+    return k >= 0 && jit.over[k];
 }
 
-int dbt_ftier_jit_wave(dbt_cpu_state_t *cpu, const uint32_t **added) {
+// A wave, in three.  What it takes: every function warm by now
+static int wave_choose(void) {
+    jit.nchosen = 0;
+    for (uint32_t k = 0; k < ld.ns; k++) {
+        if (jit.done[k] || (!jit.late[k] && (int32_t)jit.count[k] > jit.hot - jit.warm &&
+                            (int32_t)jit.loop[k] > jit.hot - jit.warm)) continue;
+        jit.done[k] = 1;
+        // what is already counting, never again; or, until the wave is
+        // made, to come and look
+        jit.count[k] = jit.loop[k] = jit.bg ? (uint32_t)jit.warm : 0x7FFFFFFFu;
+        if (jit.bg && !jit.scanned[k]) jit_scan((int)k);    // its loop heads stay what they are while it is made
+        jit.chosen[jit.nchosen++] = (int)k;
+    }
+    return jit.nchosen;
+}
+// It is made; only what no other thread reads is written
+static void wave_make(void) {
+    dbt_cpu_state_t *cpu = jit.cpu;
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     if (!ld.priv) ld.priv = private_conventions();
-    cand_t *cand = NULL; int ncand = 0, ccand = 0, refused = 0;
+    cand_t *cand = malloc((size_t)(jit.nchosen ? jit.nchosen : 1) * sizeof(cand_t)); int ncand = 0;
     int room = MAX_HOOKS - cpu->num_hooks;
-    for (uint32_t k = 0; k < ld.ns; k++) {
-        if (jit.done[k] || ((int32_t)jit.count[k] > jit.hot - jit.warm && (int32_t)jit.loop[k] > jit.hot - jit.warm)) continue;
-        jit.done[k] = 1;
-        jit.count[k] = jit.loop[k] = 0x7FFFFFFFu;   // what is already counting, never again
+    for (int c = 0; c < jit.nchosen; c++) {
+        bg_check();
+        int k = jit.chosen[c];
         uint32_t addr = ld.starts[k];
         fn_t fn = { .nocall = jit.nocall, .nnocall = jit.nnocall };
         fn_init(&fn, addr);
         const char *why = fn.n <= 0 ? "empty" : ld.priv[k] & PRIV_ANSWERS ? ANSWERS : analyse(&fn);
         if (!why && dbt_hook_at(cpu, addr) >= 0) why = "hooked already";
         if (!why && room <= 0) why = "the hook table is full";
-        if (why) { refused++; fn_free(&fn); continue; }
+        if (why) { fn_free(&fn); continue; }
         room--;
         ld.tiered[k] = true; ld.args[k] = 0;
         char buf[16];
         snprintf(buf, sizeof buf, "0x%X", addr);
-        if (ncand == ccand) { ccand = ccand ? 2 * ccand : 64; cand = realloc(cand, ccand * sizeof(cand_t)); }
-        cand[ncand++] = (cand_t){ fn, addr, (int)k, strdup(jit.label[k] ? jit.label[k] : buf) };
+        cand[ncand++] = (cand_t){ fn, addr, k, strdup(jit.label[k] ? jit.label[k] : buf) };
     }
-    for (int c = 0; c < ncand; c++) cand[c].fn.nosr = 0;
-    int done = ncand ? ft_translate(cpu, cand, ncand, false, false) : 0;
-    jit.nadded = 0;
-    for (int c = 0; c < ncand; c++) if (ld.code[cand[c].k]) jit.added[jit.nadded++] = cand[c].addr;
+    if (ncand) ft_translate(cpu, cand, ncand, false, false);
     free(cand);
-    if (done) dbt_hooks_reindex(cpu);
-    jit.waves++; jit.taken += done; jit.refused += refused;
     clock_gettime(CLOCK_MONOTONIC, &t1);
+    jit.ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+}
+// And the program runs it
+static int wave_install(const uint32_t **added) {
+    dbt_cpu_state_t *cpu = jit.cpu;
+    int done = ld.nnew;
+    for (int c = 0; c < jit.nchosen; c++) {
+        int k = jit.chosen[c];
+        jit.over[k] = 1;
+        jit.count[k] = jit.loop[k] = 0x7FFFFFFFu;
+    }
+    jit.nadded = 0;
+    for (int c = 0; c < done; c++) jit.added[jit.nadded++] = cpu->hooks[cpu->num_hooks + c].guest_addr;
+    ft_install(cpu);
+    __asm__ __volatile__("isb" ::: "memory");       // another thread may have written the code
+    if (done) dbt_hooks_reindex(cpu);
+    jit.waves++; jit.taken += done; jit.refused += jit.nchosen - done;
     if (jit.verbose)
-        fprintf(stderr, "DBT: ftier: wave %d: %d functions translated, %d left out, %.1f ms\n", jit.waves, done, refused,
-                (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);
+        fprintf(stderr, "DBT: ftier: wave %d: %d functions translated, %d left out, %.1f ms\n", jit.waves, done,
+                jit.nchosen - done, jit.ms);
     *added = jit.added;
     return jit.nadded;
+}
+
+// S32_FTIER=bg[:N]: as jit, the waves made by a second thread while the
+// blocks run on.  One wave at a time.  The program's thread chooses it and
+// installs it, at the first counter to run out after it is made, so the
+// second thread writes nothing that the first may read: fresh code, the
+// hook table past its end, and what only the translator knows (ld.priv,
+// conf, tiered, args, code, inner, bl).  Which call is the first to a
+// translated function differs from run to run; what the program does not.
+static void bg_stop_here(void) { pthread_exit(NULL); }
+static void bg_check(void) {            // the program has ended: its memory is about to go
+    if (jit.bg && __atomic_load_n(&bg.quit, __ATOMIC_RELAXED)) bg_stop_here();
+}
+static void *bg_main(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&bg.m);
+    for (;;) {
+        while (__atomic_load_n(&bg.state, __ATOMIC_RELAXED) != BG_MAKING && !bg.quit) pthread_cond_wait(&bg.cv, &bg.m);
+        if (bg.quit) break;
+        pthread_mutex_unlock(&bg.m);
+        wave_make();
+        pthread_mutex_lock(&bg.m);
+        __atomic_store_n(&bg.state, BG_MADE, __ATOMIC_RELEASE);
+        pthread_cond_broadcast(&bg.cv);
+    }
+    pthread_mutex_unlock(&bg.m);
+    return NULL;
+}
+// A child of fork has the program's thread alone: the wave under way is
+// finished first, and a child that needs the second thread starts its own
+static void bg_before_fork(void) {
+    pthread_mutex_lock(&bg.m);
+    while (bg.alive && __atomic_load_n(&bg.state, __ATOMIC_RELAXED) == BG_MAKING) pthread_cond_wait(&bg.cv, &bg.m);
+}
+static void bg_parent(void) { pthread_mutex_unlock(&bg.m); }
+static void bg_child(void) {
+    pthread_mutex_init(&bg.m, NULL);
+    pthread_cond_init(&bg.cv, NULL);
+    bg.alive = false;
+}
+static bool bg_start(void) {
+    static bool forks;
+    if (!forks) { pthread_atfork(bg_before_fork, bg_parent, bg_child); forks = true; }
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 4u << 20);
+    sigset_t all, old;                              // signals are the program's thread's
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &old);
+    bg.alive = pthread_create(&bg.t, &a, bg_main, NULL) == 0;
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+    pthread_attr_destroy(&a);
+    return bg.alive;
+}
+void dbt_ftier_stop(void) {
+    if (!bg.alive) return;
+    pthread_mutex_lock(&bg.m);
+    __atomic_store_n(&bg.quit, true, __ATOMIC_RELAXED);
+    pthread_cond_broadcast(&bg.cv);
+    pthread_mutex_unlock(&bg.m);
+    pthread_join(bg.t, NULL);
+    bg.alive = false;
+}
+
+int dbt_ftier_jit_wave(dbt_cpu_state_t *cpu, const uint32_t **added) {
+    if (!jit.bg) {
+        wave_choose();
+        wave_make();
+        return wave_install(added);
+    }
+    int n = 0;
+    int k = cpu->pc < cpu->code_limit ? jit_enclosing(cpu->pc) : -1;
+    if (k >= 0 && !jit.done[k]) jit.late[k] = 1;
+    int state = __atomic_load_n(&bg.state, __ATOMIC_ACQUIRE);
+    if (state == BG_MADE) { n = wave_install(added); state = BG_IDLE; __atomic_store_n(&bg.state, state, __ATOMIC_RELEASE); }
+    if (state == BG_IDLE && wave_choose()) {
+        if (!bg.alive && !bg_start()) {             // no thread to be had
+            jit.bg = false;
+            wave_make();
+            uint32_t *first = malloc((size_t)(n + 1) * sizeof(uint32_t));
+            memcpy(first, jit.added, (size_t)n * sizeof(uint32_t));
+            int m = wave_install(added);
+            memcpy(jit.added + m, first, (size_t)n * sizeof(uint32_t));
+            free(first);
+            return m + n;
+        }
+        pthread_mutex_lock(&bg.m);
+        __atomic_store_n(&bg.state, BG_MAKING, __ATOMIC_RELEASE);
+        pthread_cond_broadcast(&bg.cv);
+        pthread_mutex_unlock(&bg.m);
+    }
+    // what ran out and is not installed yet comes to look again
+    if (k >= 0 && !jit.over[k]) {
+        if ((int32_t)jit.count[k] <= 0) jit.count[k] = (uint32_t)jit.warm;
+        if ((int32_t)jit.loop[k] <= 0) jit.loop[k] = (uint32_t)jit.warm;
+    }
+    return n;
 }
 
 // Does the call to setjmp at pc, in [a, end), only bring the registers
@@ -2955,6 +3115,10 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
         ft_buf = mmap(NULL, FT_BUF, PROT_READ | PROT_WRITE | PROT_EXEC, DBT_JIT_MMAP_FLAGS, -1, 0);
         if (ft_buf == MAP_FAILED) { ft_buf = NULL; fprintf(stderr, "DBT: ftier: no memory for code\n"); return 0; }
     }
+    if (!ft_acc) {
+        ft_acc = mmap(NULL, FT_BUF / 4 * sizeof(acc_t), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (ft_acc == MAP_FAILED) { ft_acc = NULL; fprintf(stderr, "DBT: ftier: no memory for its tables\n"); return 0; }
+    }
     cpu->tier_code = ft_buf;
     cpu->tier_callout = (void *)callout;
     cpu->tier_finish = (void *)finish;
@@ -2998,7 +3162,8 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
     }
     qsort(ptrs, nptrs, sizeof(uint32_t), cmp_u32);
     ld.cpu = cpu; ld.starts = starts; ld.ns = ns; ld.ptrs = ptrs; ld.nptrs = nptrs;
-    bool waves = !strncmp(spec, "jit", 3) && (spec[3] == 0 || spec[3] == ':');
+    int pre = !strncmp(spec, "jit", 3) ? 3 : !strncmp(spec, "bg", 2) ? 2 : 0;
+    bool waves = pre && (spec[pre] == 0 || spec[pre] == ':');
     ld.priv = waves ? NULL : private_conventions();     // the first wave makes it: a short run may have none
     ld.conf = malloc(ns ? ns : 1);
     memset(ld.conf, -1, ns ? ns : 1);
@@ -3022,7 +3187,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
     ft_entries = calloc(cpu->code_limit / 4 + 1, sizeof(uint32_t));
     cpu->tier_entries = ft_entries;
     if (waves) {
-        jit_setup(cpu, sym_name, sym_value, nsyms, spec[3] ? atoi(spec + 4) : 0, nocall, nnocall, verbose);
+        jit_setup(cpu, sym_name, sym_value, nsyms, spec[pre] ? atoi(spec + pre + 1) : 0, pre == 2, nocall, nnocall, verbose);
         return 1;                               // the tier is on; waves translate (dbt_ftier_jit_wave)
     }
     // Each function the spec names is analysed once and kept.  Then the
@@ -3084,6 +3249,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
         cand[ncand++] = (cand_t){ fn, addr, k, strdup(label ? label : name) };
     }
     done = ft_translate(cpu, cand, ncand, all, verbose);
+    ft_install(cpu);
     free(cand);
     free(ld.bl); ld.bl = NULL;
     free(ld.tiered); free(ld.code); free(ld.args); free(ld.inner);

@@ -7,7 +7,7 @@
 # regression suite and the stage08-built kit corpus through their
 # differential harnesses with S32_FTIER=all in the environment, which
 # every engine but the DBT ignores.  Then the same with S32_FTIER=jit and
-# a low count (Lua, SQLite, both differentials).  The kit corpus is the leg that
+# a low count, and S32_FTIER=bg (Lua, SQLite, both differentials).  The kit corpus is the leg that
 # fails when a call is made to a function that does not keep the
 # calling convention as if it did (the kit's __moddi3 calls a helper
 # that answers in r11 and r12).  Last, a C++ program that throws, for
@@ -39,7 +39,7 @@ case "$(uname -m)" in arm64|aarch64) ;; *) echo "ftier-test: arm64 only"; exit 2
 
 W=$(mktemp -d "${TMPDIR:-/tmp}/ftier-test.XXXXXX")
 trap 'rm -rf "$W"' EXIT
-pass=0 fail=0
+pass=0 fail=0 took=0
 TO=$(command -v timeout || command -v gtimeout || true)
 lim() { local t="$1"; shift; if [ -n "$TO" ]; then "$TO" "$t" "$@"; else "$@"; fi; }
 
@@ -52,11 +52,13 @@ same() {
     local use k
     use=$(grep -o "ftier: [0-9]* functions, [0-9]* returns to the blocks partway" "$W/tier.err")
     k=$(echo "$use" | grep -o "[0-9]* functions" | grep -o "[0-9]*")
+    [ -z "$k" ] && [[ "${MODE:-all}" = bg* ]] && grep -q "ftier: [0-9]* waves" "$W/tier.err" && k=0    # none ready in time
+    took=$((took + ${k:-0}))
     local osr
     osr=$(grep -o "[0-9]* entries at loop heads" "$W/tier.err" | grep -o "^[0-9]*")
     if [ -z "$k" ] || [ "$k" -lt "$least" ]; then
         echo "FAIL $n: the tier took ${k:-nothing}"; fail=$((fail+1))
-    elif [ "${MODE:-all}" != all ] && [ "${osr:-0}" -lt 1 ]; then
+    elif [[ "${MODE:-all}" = jit* ]] && [ "${osr:-0}" -lt 1 ]; then
         echo "FAIL $n: no activation went on in the tier at a loop head"; fail=$((fail+1))
     elif cmp -s "$W/plain.out" "$W/tier.out"; then
         echo "ok   $n (${use#ftier: }${osr:+, $osr at loop heads})"; pass=$((pass+1))
@@ -81,6 +83,16 @@ fi
 for f in "$ROOT"/lua/tests/*.lua "$HERE/tests/ftier-calls.lua"; do
     MODE=jit:20 same "$(basename "$f") jit" "$LUA" 10 "$f"
 done
+# the same, a second thread translating while the blocks run on.  How much
+# it has ready before a program ends is not the same twice, and for a short
+# one may be nothing: what is asked is that it took something in all
+took=0
+for f in "$ROOT"/lua/tests/*.lua "$HERE/tests/ftier-calls.lua"; do
+    MODE=bg:20 same "$(basename "$f") bg" "$LUA" 0 "$f"
+done
+if [ "$took" -ge 100 ]; then echo "ok   bg took $took functions"; pass=$((pass+1))
+else echo "FAIL bg took $took functions in all of Lua's tests"; fail=$((fail+1)); fi
+[ -f "$SQ" ] && MODE=bg:20 same "tier-sqlite.sql bg" "$SQ" 1 "$ROOT/tools/lifter/tests/tier-sqlite.sql"
 [ -f "$SQ" ] && MODE=jit:20 same "tier-sqlite.sql jit" "$SQ" 50 "$ROOT/tools/lifter/tests/tier-sqlite.sql"
 
 # a program that unwinds: nothing taken, and the same answer
@@ -135,7 +147,7 @@ if [ -x "$CLANG" ]; then
         a=$(lim 60 "$DBT" "$2" 2>&1)
         case "$3$a" in ran*fault*|ran) echo "FAIL $1: not without the tier either"; fail=$((fail+1)); return;; esac
         # jit:1 never runs out inside a loop already going round (DBT-39)
-        for m in all jit:1 jit:5 jit:20; do
+        for m in all jit:1 jit:5 jit:20 bg:1 bg:5; do
             b=$(lim 60 env S32_FTIER=$m "$DBT" "$2" 2>&1)
             if [ -n "$a" ] && [ "$a" = "$b" ]; then
                 echo "ok   $1, $m"; pass=$((pass+1))
@@ -194,40 +206,29 @@ else
 fi
 
 # random functions, full of clang's selects: regression/fuzz/tierfuzz.py
-if out=$(lim 300 env SLOW32_DBT="$DBT" python3 "$ROOT/regression/fuzz/tierfuzz.py" run -n 300 2>&1); then
+if out=$(lim 300 env SLOW32_DBT="$DBT" python3 "$ROOT/regression/fuzz/tierfuzz.py" run -n 300 --modes none,all,jit:1,jit:5,bg:5 2>&1); then
     echo "ok   $(echo "$out" | tail -1)"; pass=$((pass+1))
 else
     echo "FAIL tierfuzz.py"; echo "$out" | tail -6; fail=$((fail+1))
 fi
 
+# a harness of regression/ under a mode of the tier.  kit-tools: the
+# compiler, assembler and linker on their own sources, large programs that
+# translate a routine long before its callers (DBT-38)
+harness() {     # mode, script
+    if (cd "$ROOT/regression" && lim 1800 env S32_FTIER="$1" WORK="$W/kt" "./$2" > "$W/h.log" 2>&1); then
+        echo "ok   $2, $1 ($(grep -o "[0-9][0-9]* agree" "$W/h.log" | tail -1))"; pass=$((pass+1))
+    else
+        echo "FAIL $2, $1"; sed -n '/[Dd]ivergent/,$p;/DIVERGENCES/,$p' "$W/h.log" | head -8; tail -3 "$W/h.log"; fail=$((fail+1))
+    fi
+}
 if [ -z "${FAST:-}" ]; then
-    if (cd "$ROOT/regression" && lim 1800 env S32_FTIER=all ./run-differential.sh > "$W/diff.log" 2>&1); then
-        echo "ok   run-differential.sh ($(grep -o "[0-9][0-9]* agree" "$W/diff.log" | tail -1))"; pass=$((pass+1))
-    else
-        echo "FAIL run-differential.sh"; grep -A3 "Divergent" "$W/diff.log"; fail=$((fail+1))
-    fi
-    if (cd "$ROOT/regression" && lim 1800 env S32_FTIER=all ./run-kit-differential.sh > "$W/kit.log" 2>&1); then
-        echo "ok   run-kit-differential.sh ($(grep -o "[0-9][0-9]* agree" "$W/kit.log" | tail -1))"; pass=$((pass+1))
-    else
-        echo "FAIL run-kit-differential.sh"; sed -n '/DIVERGENCES/,$p' "$W/kit.log" | head -8; fail=$((fail+1))
-    fi
-    if (cd "$ROOT/regression" && lim 1800 env S32_FTIER=jit:5 ./run-differential.sh > "$W/diff.log" 2>&1); then
-        echo "ok   run-differential.sh, jit:5 ($(grep -o "[0-9][0-9]* agree" "$W/diff.log" | tail -1))"; pass=$((pass+1))
-    else
-        echo "FAIL run-differential.sh, jit:5"; grep -A3 "Divergent" "$W/diff.log"; fail=$((fail+1))
-    fi
-    if (cd "$ROOT/regression" && lim 1800 env S32_FTIER=jit:5 ./run-kit-differential.sh > "$W/kit.log" 2>&1); then
-        echo "ok   run-kit-differential.sh, jit:5 ($(grep -o "[0-9][0-9]* agree" "$W/kit.log" | tail -1))"; pass=$((pass+1))
-    else
-        echo "FAIL run-kit-differential.sh, jit:5"; sed -n '/DIVERGENCES/,$p' "$W/kit.log" | head -8; fail=$((fail+1))
-    fi
-    # the compiler, assembler and linker on their own sources: large
-    # programs that translate a routine long before its callers (DBT-38)
-    if (cd "$ROOT/regression" && lim 1800 env S32_FTIER=jit:5 WORK="$W/kt" ./run-kit-tools-differential.sh > "$W/kt.log" 2>&1); then
-        echo "ok   run-kit-tools-differential.sh, jit:5 ($(grep -o "[0-9][0-9]* agree" "$W/kt.log" | tail -1))"; pass=$((pass+1))
-    else
-        echo "FAIL run-kit-tools-differential.sh, jit:5"; tail -5 "$W/kt.log"; fail=$((fail+1))
-    fi
+    for m in all jit:5 bg:5; do
+        harness $m run-differential.sh
+        harness $m run-kit-differential.sh
+    done
+    harness jit:5 run-kit-tools-differential.sh
+    harness bg:5 run-kit-tools-differential.sh
 fi
 
 echo "ftier-test: $pass ok, $fail failed"

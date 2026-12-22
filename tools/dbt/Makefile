@@ -20,9 +20,9 @@ endif
 #   make clean && make UNAME_M=x86_64 CC=x86_64-linux-gnu-gcc
 
 LDFLAGS = -lm
-# dlopen, for the function tier (tier.h); in libc itself from glibc 2.34 and on macOS
+# dlopen and a second thread, for the function tier (tier.h); in libc itself from glibc 2.34 and on macOS
 ifneq ($(shell uname -s),Darwin)
-LDFLAGS += -ldl
+LDFLAGS += -ldl -pthread
 endif
 
 include ../../common/s32_crypto.mk

@@ -1021,6 +1021,43 @@ regression/fuzz/tierfuzz.py is new with it: random functions that keep the
 calling convention, which isafuzz.py's programs do not, so that the tier
 had no fuzzer of its own below the compilers.  ftier-test.sh runs 300.
 
+### Round 14 of step 2: a second thread (2026-12-22)
+
+`S32_FTIER=bg[:N]` is `jit` with the waves made by a second thread while
+the blocks run on.  A run of 30 ms lost 11 ms to `jit`; it loses nothing
+to `bg`.
+
+| | plain | `jit` | `bg` |
+|---|---|---|---|
+| 22 small compiles, stage08 cc | 0.60 s | 0.85 | 0.60 |
+| one larger file | 0.111 | 0.096 | 0.066 |
+| COBOL report | 0.146 | 0.120 | 0.114 |
+| SQLite | 1.224 | 0.529 | 0.521 |
+| Lua | 1.160 | 0.495 | 0.499 |
+
+A wave has three steps now, in `jit` too.  The program's thread chooses
+the functions (`wave_choose`); either thread makes them (`wave_make`);
+the program's thread installs them (`wave_install`), when the first
+counter runs out after they are made.  Until then what was made is out of
+sight: fresh code, the hook table past its end, the loop-head entries and
+the table of accesses past their published counts.  So there is no lock
+on anything the running program reads; one word, `bg.state`, says whose
+turn it is.  One wave at a time.  A function whose counter runs out in the
+meantime counts on and comes back.  A fork waits for the wave under way,
+and the child starts a thread of its own when it wants one.
+
+N is 1000 in `bg` and 4000 in `jit`: waiting for a wave costs the program
+nothing now, so it may as well come sooner.
+
+What it costs: which call is the first to reach a translated function
+differs from run to run.  What the program prints does not, but a fault
+in the tier found under `bg` may not come twice.  `jit` stays, the same
+every time, and is what to look for one with.
+
+ThreadSanitizer (`make CC="cc -g -fsanitize=thread"`) reports nothing on
+six programs, forks among them; it sees the DBT's own code, not what the
+DBT writes.
+
 ### Paused here, 2026-12-21: what is left
 
 With the JIT, the in-house tier is ahead of the LLVM tier on SQLite and

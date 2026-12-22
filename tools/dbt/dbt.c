@@ -3265,6 +3265,7 @@ int main(int argc, char **argv) {
 #if DBT_TIER
     } else if (tier_count) {
         run_dbt_stage4_tier(&cpu, &cache);
+        dbt_ftier_stop();                       // S32_FTIER=bg: nothing translates from here on
         if (dbt_ftier_count_at) {               // S32_FTIER=jit: what the waves took
             int waves = 0;
             uint64_t osrs = 0;

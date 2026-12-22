@@ -1306,3 +1306,17 @@ in it, and only speed or `-v` could tell.
 
 Test: tools/dbt/tests/ftier-tail.c, in ftier-test.sh, by what `-v` counts.
 The second was found by writing the test for the first.
+
+## 41. Hooks Not Found While a Wave Was Made (FIXED 2026-12-22)
+
+`dbt_hook_at` searches an index sorted by address.  `ft_translate` added
+each function to the hook table and to the table's count at once, and the
+index was made again at the end of the wave, so for the rest of the wave
+the search went over entries the index did not have and could miss any
+hook.  A call to `__moddi3` was then translated as one to an ordinary
+function, seven times in the COBOL report.  No wrong answer: what is not
+known to be a hook is called exactly.  A wave's functions are now counted
+when it is installed, just before the index is made.
+
+Found because splitting the wave for `S32_FTIER=bg` was meant to leave
+`jit`'s code as it was, and the dumps of two programs differed.

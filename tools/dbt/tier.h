@@ -77,6 +77,10 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
 // entries, for dbt_ftier_patch_entry
 int dbt_ftier_jit_wave(dbt_cpu_state_t *cpu, const uint32_t **added);
 int dbt_ftier_jit_taken(int *waves, uint64_t *osrs);  // the functions the waves translated; waves; entries at loop heads
+// S32_FTIER=bg[:N]: the same, but a second thread translates; this installs
+// what it has finished and gives it the next.  Stop it before the program's
+// memory goes.
+void dbt_ftier_stop(void);
 bool dbt_ftier_osr_only(uint32_t pc);
 bool dbt_ftier_osr(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t *next);
 // A fault at host_pc in the tier's code: the guest pc, and the address
