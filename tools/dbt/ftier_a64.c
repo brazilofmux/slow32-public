@@ -412,6 +412,11 @@ static uint32_t through_stubs(const dbt_cpu_state_t *cpu, uint32_t addr, int *n,
     return addr;
 }
 
+static int start_before(uint32_t addr) {        // the function addr is in, or -1
+    uint32_t lo = 0, hi = ld.ns;
+    while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] <= addr) lo = m + 1; else hi = m; }
+    return (int)lo - 1;
+}
 static uint32_t fn_end(uint32_t addr) {
     uint32_t lo = 0, hi = ld.ns;
     while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] <= addr) lo = m + 1; else hi = m; }
@@ -458,11 +463,13 @@ static uint32_t known_pointer(uint32_t pc) {
 // register its caller knows it leaves alone -- C keeps nothing in them),
 // or r1 and r2 at an entry (PRIV_TAKES).  Liveness of r1-r10, a function at
 // a time; one that answers so and ends in, or passes on, what another
-// leaves there makes that one answer so too.  A call that never returns has
-// other code after it, and what it calls is taken to answer: that costs
-// nothing.  Not seen: a read past a jump through a table or a jump to
-// another function (one that takes `...' stores all ten), and a callee
-// reached only through a pointer.
+// leaves there makes that one answer so too -- by a jump, by a branch, or by
+// running on into it: in assembly any label may be a symbol (the Forth
+// kernel's all are).  A call that never returns has other code after it, and
+// what it calls is taken to answer: that costs nothing.  Not seen: a read
+// past a jump through a table, or a jump to a function that makes a frame
+// first (one that takes `...' stores all ten); and a callee reached only
+// through a pointer.
 enum { PRIV_ANSWERS = 1, PRIV_TAKES = 2 };
 #define ANSWERS "its callers read an argument register after it"
 #define LIVE_ANS 0x7F8u
@@ -501,7 +508,11 @@ static uint8_t *private_conventions(void) {
     li_t *l = calloc((size_t)n + 2, sizeof(li_t));
     uint16_t *ans = calloc(ns ? ns : 1, sizeof(uint16_t));
     uint32_t *jumps = malloc(((size_t)n + 1) * sizeof(uint32_t)), nj = 0;
-    for (uint32_t k = 0; k < ns; k++) starts[ld.starts[k] / 4] = 1;
+    for (uint32_t k = 0; k < ns; k++) {
+        // 2: it makes a frame first (addi sp, sp, -N), as all that take `...' do
+        uint32_t f = w[ld.starts[k] / 4];
+        starts[ld.starts[k] / 4] = (f & 0xFFFFF) == (OP_ADDI | 29u << 7 | 29u << 15) && f >> 31 ? 2 : 1;
+    }
     // what most instructions read and write, by opcode: 1 rs1, 2 rs2, 4 rd
     uint8_t rw[128];
     for (uint32_t op = 0; op < 128; op++) {
@@ -542,11 +553,16 @@ static uint8_t *private_conventions(void) {
         while (k + 1 < ns && ld.starts[k + 1] / 4 <= i) k++;        // the function it is in
         uint32_t lo = ns ? ld.starts[k] / 4 : 0;
         if (t >= lo && (k + 1 == ns || t < ld.starts[k + 1] / 4)) l[t].back |= t <= i;
-        else if (starts[t] && l[i].kind == L_JUMP) { l[i].t = -2 - l[i].t; continue; }      // to a function: not followed
+        else if (starts[t] == 2 && l[i].kind == L_JUMP) { l[i].t = -2 - l[i].t; continue; }    // one that may store all ten: not followed
         else if (ns) todo[k] = 3;
         l[i].to = (int32_t)t;
     }
     free(jumps);
+    // and one that runs on into the next
+    for (uint32_t k = 0; k + 1 < ns; k++) {
+        uint32_t hi = ld.starts[k + 1] / 4;
+        if (hi && l[hi - 1].kind <= L_BRANCH) todo[k] = 3;
+    }
     for (bool more = true; more;) {
         more = false;
         for (uint32_t k = ns; k-- > 0;) {
@@ -559,11 +575,18 @@ static uint8_t *private_conventions(void) {
             if (!live_ten(l, lo, hi) && !fresh) continue;
             if (todo[k]) more = true;
             for (uint32_t i = lo; i < hi; i++) {
-                uint32_t a = l[i].kind == L_CALL ? l[i + 1].live & LIVE_ANS : l[i].kind == L_JUMP ? ans[k] : 0;
+                uint32_t a = l[i].kind == L_CALL ? l[i + 1].live & LIVE_ANS : ans[k];
                 int32_t t = l[i].t < -1 ? -2 - l[i].t : l[i].t;
-                if (!a || t < 0 || (l[i].kind == L_CALL && i + 1 == hi)) continue;
-                int nst; uint32_t rd[4], v[4];
-                int to = start_index(through_stubs(cpu, 4 * (uint32_t)t, &nst, rd, v));
+                bool on = i + 1 == hi && l[i].kind <= L_BRANCH;     // runs on into the next function
+                if (!a) continue;
+                if (on && k + 1 < ns && (ans[k + 1] | a) != ans[k + 1]) {
+                    ans[k + 1] |= (uint16_t)a; todo[k + 1] |= 1; more = true;
+                }
+                if (t < 0 || l[i].kind == L_PLAIN || (l[i].kind == L_CALL && i + 1 == hi)) continue;
+                if (l[i].kind != L_CALL && (uint32_t)t >= lo && (uint32_t)t < hi) continue;
+                int nst; uint32_t rd[4], v[4], ta = through_stubs(cpu, 4 * (uint32_t)t, &nst, rd, v);
+                int to = start_index(ta);
+                if (to < 0 && l[i].kind != L_CALL && ta < cpu->code_limit) to = start_before(ta);      // into the middle of one
                 if (to < 0 || (ans[to] | a) == ans[to]) continue;
                 ans[to] |= (uint16_t)a;
                 todo[to] |= 1;
@@ -2692,11 +2715,6 @@ static uint32_t *jit_count_at(uint32_t pc) {
     int k = start_index(pc);
     return k >= 0 && !jit.over[k] ? &jit.count[k] : NULL;
 }
-static int jit_enclosing(uint32_t pc) {
-    uint32_t lo = 0, hi = ld.ns;
-    while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] <= pc) lo = m + 1; else hi = m; }
-    return (int)lo - 1;
-}
 // a function's loop heads: the targets of its backward branches and jumps,
 // its start aside (there it is entered)
 static void jit_scan(int k) {
@@ -2710,7 +2728,7 @@ static void jit_scan(int k) {
     }
 }
 static uint32_t *jit_count_in(uint32_t pc) {
-    int k = jit_enclosing(pc);
+    int k = start_before(pc);
     if (k < 0) return NULL;
     if (!jit.scanned[k]) jit_scan(k);
     if (!is_lh(pc) || (jit.over[k] && jit.loop[k] == 0x7FFFFFFFu)) return NULL;
@@ -2771,7 +2789,7 @@ static void jit_translated(int k, int nosr) { jit.loop[k] = nosr ? 1 : 0x7FFFFFF
 // (or a frame out of bounds) stops them.
 bool dbt_ftier_osr(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t *next) {
     if (!ft_osr_at || pc >= cpu->code_limit) return false;
-    int k = jit_enclosing(pc);
+    int k = start_before(pc);
     if (k < 0 || !jit.over[k] || jit.loop[k] == 0x7FFFFFFFu) return false;
     jit.loop[k] = 0x7FFFFFFFu;
     uint32_t ix = ft_osr_at[pc / 4];
@@ -2797,7 +2815,7 @@ bool dbt_ftier_osr(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t *next) {
 // kept at 1 for its loop heads?  Then there is nothing for a wave to do.
 bool dbt_ftier_osr_only(uint32_t pc) {
     if (jit.bg && __atomic_load_n(&bg.state, __ATOMIC_ACQUIRE) == BG_MADE) return false;     // a wave to install
-    int k = pc < ld.cpu->code_limit ? jit_enclosing(pc) : -1;
+    int k = pc < ld.cpu->code_limit ? start_before(pc) : -1;
     return k >= 0 && jit.over[k];
 }
 
@@ -2936,7 +2954,7 @@ int dbt_ftier_jit_wave(dbt_cpu_state_t *cpu, const uint32_t **added) {
         return wave_install(added);
     }
     int n = 0;
-    int k = cpu->pc < cpu->code_limit ? jit_enclosing(cpu->pc) : -1;
+    int k = cpu->pc < cpu->code_limit ? start_before(cpu->pc) : -1;
     if (k >= 0 && !jit.done[k]) jit.late[k] = 1;
     int state = __atomic_load_n(&bg.state, __ATOMIC_ACQUIRE);
     if (state == BG_MADE) { n = wave_install(added); state = BG_IDLE; __atomic_store_n(&bg.state, state, __ATOMIC_RELEASE); }

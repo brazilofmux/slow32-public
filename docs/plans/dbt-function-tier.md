@@ -1071,6 +1071,9 @@ unasked.  To switch over:
 - the variables cut down to what cannot be guessed;
 - docs/EMULATORS.md and its speeds.
 
+The first day of it found DBT-42, the Forth kernel's labels taken for
+functions, which stopped the bootstrap.
+
 A fault met meanwhile: try `jit` and low counts (`jit:5`, `jit:20`) to
 have it every time, and nothing set to see that it is the tier's.
 

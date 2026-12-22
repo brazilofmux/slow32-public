@@ -255,3 +255,57 @@ rr15:
 	ldw lr, sp+0
 	addi sp, sp, 8
 	jalr r0, r31, 0
+
+# Labels that are symbols, as every one of the Forth kernel's is: the parts
+# of a routine look like functions.  finds(a, b) answers in r5.  It ends in
+# find_zero by a branch and in find_on by running on into it, or by a jump
+# back into find_on's middle; each of them gives the answer.
+	.globl usefind
+usefind:
+	addi sp, sp, -16
+	stw sp+0, lr
+	stw sp+4, r11
+	addi r11, r3, 11
+	addi r5, r0, 1
+	jal r31, finds
+	mul r1, r5, r11
+	ldw r11, sp+4
+	ldw lr, sp+0
+	addi sp, sp, 16
+	jalr r0, r31, 0
+finds:
+	andi r7, r4, 3
+	addi r6, r3, 3
+	beq r7, r0, find_zero
+	addi r8, r0, 1
+	beq r7, r8, find_mid
+	add r6, r6, r4
+find_on:
+	slli r6, r6, 2
+.Lfon:
+	addi r5, r6, 1
+	jalr r0, r31, 0
+find_zero:
+	xori r5, r6, 99
+	jalr r0, r31, 0
+find_mid:
+	addi r6, r6, 17
+	jal r0, .Lfon
+
+# answers in r5 as well as r1; usepast reads r5 past a jump to a symbol
+	.globl usepast
+usepast:
+	addi sp, sp, -16
+	stw sp+0, lr
+	addi r5, r0, 2
+	jal r31, twoans
+	jal r0, past_on
+twoans:
+	xori r5, r3, 7
+	addi r1, r4, 1
+	jalr r0, r31, 0
+past_on:
+	add r1, r1, r5
+	ldw lr, sp+0
+	addi sp, sp, 16
+	jalr r0, r31, 0

@@ -1320,3 +1320,29 @@ when it is installed, just before the index is made.
 
 Found because splitting the wave for `S32_FTIER=bg` was meant to leave
 `jit`'s code as it was, and the dumps of two programs differed.
+
+## 42. A Routine's Parts Taken for Functions (FIXED 2026-12-22)
+
+The bootstrap (`selfhost`, `make`) stopped at its first step under any
+`S32_FTIER`: "Memory fault at PC=0x0004A9FF" from the Forth kernel.  Every
+label of kernel.s is a symbol, and the tier takes what is between two
+symbols for a function.  `dict_find` answers in r5, and its last part,
+`df_store`, is reached by a branch.  `private_conventions` (DBT-38) finds
+who answers in an argument register from what callers read after a call; it
+passed that on to what the callee ends in by a jump, and not by a branch, nor
+to what it runs on into.  So `df_store` was translated as a C function, and
+the r5 it left was dropped.
+
+Nor did it see a register read past a jump to such a part.  It did not
+follow jumps to functions, because one that takes `...' stores all ten
+registers, and looks like it reads them.  It follows them now unless the
+function makes a frame first, as those all do.
+
+The code made for SQLite, Lua, the COBOL report, stage08 cc and three more
+is what it was.  Of the kernel the tier takes 236 functions, from 949.
+The bootstrap makes the same 425 files with no tier and with `jit`, `jit:5`,
+`bg` and `all`.  tier.py had the same rule and has the same fix.
+
+In every build of the tier, wrong for assembly alone: a compiler's labels
+are not symbols.  No gate ran the kernel under it.  Tests: forth/tests in
+ftier-test.sh, and `usefind` and `usepast` in tests/ftier-conv.s.

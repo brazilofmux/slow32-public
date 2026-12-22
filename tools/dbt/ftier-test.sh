@@ -23,6 +23,7 @@
 # calling convention; tests/ftier-tail.c, a jump to a function translated
 # later, which must also reach it, and a loop in main, which must be
 # entered; tests/ftier-count.sh, counters that run out inside a loop; and tests/ftier-big.sh, a function out of reach.
+# The Forth kernel, assembly in no convention of C's, must pass its tests.
 # And random functions, from regression/fuzz/tierfuzz.py.
 # Every run has a time limit: a hang is a failure.
 #
@@ -204,6 +205,15 @@ if [ -x "$CLANG" ]; then
 else
     echo "skip ftier-fault, ftier-known, ftier-stack, ftier-conv, ftier-tail, ftier-count, ftier-big (no clang for SLOW-32; set CLANG)"
 fi
+
+# threaded code, whose every label is a symbol: the Forth kernel (DBT-42)
+for m in all jit:1 jit:5 jit:100 jit bg:1 bg; do
+    if out=$(S32_FTIER=$m EMU="$DBT" lim 300 "$ROOT/forth/tests/run-tests.sh" 2>&1); then
+        echo "ok   forth/tests, $m"; pass=$((pass+1))
+    else
+        echo "FAIL forth/tests, $m"; echo "$out" | grep -a FAIL | head -4; fail=$((fail+1))
+    fi
+done
 
 # random functions, full of clang's selects: regression/fuzz/tierfuzz.py
 if out=$(lim 300 env SLOW32_DBT="$DBT" python3 "$ROOT/regression/fuzz/tierfuzz.py" run -n 300 --modes none,all,jit:1,jit:5,bg:5 2>&1); then

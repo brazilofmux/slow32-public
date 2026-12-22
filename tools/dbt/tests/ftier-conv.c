@@ -7,6 +7,7 @@
 unsigned usepriv(unsigned, unsigned), usetail(unsigned, unsigned), usetail2(unsigned, unsigned);
 unsigned useleaves(unsigned, unsigned), lands(unsigned, unsigned), paras(unsigned, unsigned);
 unsigned a9(unsigned, unsigned), k7(unsigned, unsigned), i2(unsigned, unsigned), rr15(unsigned, unsigned);
+unsigned usefind(unsigned, unsigned), usepast(unsigned, unsigned);
 void *tailcpy(void *, const void *, unsigned);
 unsigned long long taildiv(unsigned long long, unsigned long long);
 long long tailmod(long long, long long);
@@ -32,6 +33,8 @@ KEEP(ka9, a9)
 KEEP(kk7, k7)
 KEEP(ki2, i2)
 KEEP(kr15, rr15)
+KEEP(kfind, usefind)
+KEEP(kpast, usepast)
 
 __attribute__((noinline)) static unsigned kknown(unsigned x, int n)
 {
@@ -60,6 +63,7 @@ int main(void)
         printf("%u: %08x %08x %08x %08x %08x %08x\n", r, kpriv(r, n), ktail(r, n), ktail2(r, n), kleaves(r, n),
                kparas(r, n), kknown(r, n));
         printf("%u: %08x %08x %08x %08x\n", r, ka9(r, n), kk7(r, n), ki2(r, n), kr15(r, n));
+        printf("%u: %08x %08x\n", r, kfind(r, n), kpast(r, n));
     }
     return 0;
 }

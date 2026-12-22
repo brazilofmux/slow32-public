@@ -84,12 +84,13 @@ CV="$ROOT/tools/dbt/tests/ftier-conv"
 if [ -x "$CLANG" ] && SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$CV.c" "$CV.s" -o "$W/conv.s32x" \
         > "$W/cc.log" 2>&1; then
     took=""
-    for f in usepriv usetail usetail2 useleaves tailpriv paras ans9 keep7 in2 a9 k7 i2 rr15; do
+    for f in usepriv usetail usetail2 useleaves tailpriv paras ans9 keep7 in2 a9 k7 i2 rr15 \
+             usefind find_on find_zero find_mid twoans kpast; do
         python3 "$HERE/tier.py" "$W/conv.s32x" -o "$W/no.so" $f 2>&1 | grep -q "$f refused: " || took="$took $f"
     done
     if [ -z "$took" ]; then echo "ok   ftier-conv: loose callees refused"; pass=$((pass+1))
     else echo "FAIL ftier-conv: not refused:$took"; fail=$((fail+1)); fi
-    if python3 "$HERE/tier.py" "$W/conv.s32x" -o "$W/conv.so" kpriv ktail ktail2 kleaves kparas kknown ka9 kk7 ki2 kr15 \
+    if python3 "$HERE/tier.py" "$W/conv.s32x" -o "$W/conv.so" kpriv ktail ktail2 kleaves kparas kknown ka9 kk7 ki2 kr15 kfind \
             tailcpy taildiv tailmod > "$W/build.log" 2>&1 && "$DBT" "$W/conv.s32x" > "$W/plain.out" 2>&1 &&
             S32_TIER="$W/conv.so" "$DBT" "$W/conv.s32x" > "$W/tier.out" 2>&1 && cmp -s "$W/plain.out" "$W/tier.out"; then
         echo "ok   ftier-conv"; pass=$((pass+1))

@@ -30,7 +30,7 @@ services -- is left out, and said so.
 
 LLVM: $LLVM_BIN, else the first opt and llc on PATH, else Homebrew's.
 """
-import argparse, os, re, shutil, struct, subprocess, sys, tempfile
+import argparse, bisect, os, re, shutil, struct, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -119,6 +119,10 @@ def callee_check(fns, labels):
 
     lives = {}
 
+    def frame_first(a):           # addi sp, sp, -N
+        raw = byaddr[a][1][0][1]
+        return byaddr[a][1][0][2] == 'addi' and (raw >> 7) & 31 == 29 and (raw >> 15) & 31 == 29 and raw >> 31
+
     def live_ten(a):
         """r1-r10 live at the entry, and after each call: {pc: registers}"""
         if a in lives:
@@ -127,14 +131,20 @@ def callee_check(fns, labels):
         index = {x[0]: i for i, x in enumerate(fi)}
         live = [frozenset()] * (len(fi) + 1)
         ten = set(range(1, 11))
+        lives[a] = frozenset(ten), {}       # while it is being found, by one that comes round to it
         changed = True
         while changed:
             changed = False
             for i in range(len(fi) - 1, -1, -1):
                 _pc, raw, op, ops = fi[i]
                 rd = (raw >> 7) & 31
-                to = index.get(shape.target(ops, labels)) if op in shape.BR or op == 'jal' else None
-                to = live[to] if to is not None else frozenset()
+                t = shape.target(ops, labels) if op in shape.BR or op == 'jal' and not rd else None
+                if t in index:
+                    to = live[index[t]]
+                elif t in byaddr and not frame_first(t):    # one that takes `...' stores all ten
+                    to = live_ten(t)[0]
+                else:
+                    to = frozenset()
                 if op == 'jal':
                     v = frozenset() if rd else to
                 elif op == 'jalr' or op == 'halt':
@@ -149,7 +159,7 @@ def callee_check(fns, labels):
                     live[i] = v
                     changed = True
         after = {x[0]: live[i + 1] & set(range(3, 11)) for i, x in enumerate(fi) if x[2] == 'jal' and (x[1] >> 7) & 31}
-        lives[a] = live[0], after
+        lives[a] = frozenset(live[0]), after
         return lives[a]
 
     callers = {}
@@ -162,16 +172,43 @@ def callee_check(fns, labels):
 
     def returns(a):
         lo, hi = a, byaddr[a][1][-1][0]
-        return byaddr[a][0] not in ('longjmp', '_longjmp') and any(
+        return byaddr[a][0] not in ('longjmp', '_longjmp') and (a in ends_in or any(
             (op == 'jalr' and not (raw >> 7) & 31) or
             (op == 'jal' and not (raw >> 7) & 31 and not lo <= (shape.target(ops, labels) or 0) <= hi)
-            for _pc, raw, op, ops in byaddr[a][1])
+            for _pc, raw, op, ops in byaddr[a][1]))
+
+    ends_in = set()               # those that go on in another
+    into = {}                     # what ends in a function by a jump, a branch, or running on into it
+    starts = sorted(byaddr)
+    for k, a in enumerate(starts):
+        fi = byaddr[a][1]
+        hi = fi[-1][0]
+        if fi[-1][2] not in ('jal', 'jalr', 'halt') and k + 1 < len(starts):
+            into.setdefault(starts[k + 1], set()).add(a)
+            ends_in.add(a)
+        for _pc, raw, op, ops in fi:
+            if op in shape.BR or (op == 'jal' and not (raw >> 7) & 31):
+                t = shape.target(ops, labels)
+                if t is None or a <= t <= hi:
+                    continue
+                t = through_stub(t)
+                q = bisect.bisect_right(starts, t) - 1
+                if q >= 0:
+                    into.setdefault(starts[q], set()).add(a)
+                    ends_in.add(a)
 
     def read_after(a):
-        """callers that read r3-r10 after calling it"""
+        """callers that read r3-r10 after calling it, or what ends in it"""
         if a not in byaddr or not returns(a):
             return []
-        return sorted({byaddr[f][0] for f, pc in callers.get(a, []) if live_ten(f)[1].get(pc)})
+        out, todo, seen = set(), [a], {a}
+        while todo:
+            x = todo.pop()
+            out |= {byaddr[f][0] for f, pc in callers.get(x, []) if live_ten(f)[1].get(pc)}
+            new = into.get(x, set()) - seen
+            seen |= new
+            todo += new
+        return sorted(out)
 
     def shape_ok(a):
         if a not in shapes:
