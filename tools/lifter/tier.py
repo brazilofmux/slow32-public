@@ -22,9 +22,9 @@ natively (memcpy and its kind) and any that only assembly writes.
 
 The library holds a hash of the program's code, and the DBT refuses it
 for any other program.  A function the tier calls that is not in the
-library runs in the DBT, nested; see the note for what that costs and
-the one case it does not clean up after (a longjmp past every tiered
-frame); an indirect call goes the same way.  A function whose lifted code
+library runs in the DBT, nested; see the note for what that costs; an
+indirect call goes the same way.  The DBT takes no library for a program
+that unwinds, scans its own stack or switches stacks (dbt_tier_unfit).  A function whose lifted code
 needs anything else -- setjmp, or the yield, debug and halt the DBT
 services -- is left out, and said so.
 

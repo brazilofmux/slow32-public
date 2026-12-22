@@ -51,6 +51,13 @@ int dbt_tier_load(dbt_cpu_state_t *cpu, const char *path,
                                       uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
                   void (*mmio)(void));
 
+// Why neither tier may take anything from this program, or NULL.  Both
+// keep a caller's callee-saved values in host registers, and drop saves:
+//  - a C++ unwinder reads them from the register file and the frames;
+//  - a collector that scans the stack for pointers does not find them;
+//  - a program that switches stacks breaks the nesting of host frames.
+const char *dbt_tier_unfit(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint32_t *sym_value, uint32_t nsyms);
+
 // The DBT's own function tier (ftier_a64.c, arm64): translate the
 // functions SPEC names (name,name or 0xADDR) that pass the shape check,
 // and add them to cpu->hooks with tier_resumes set.  Calls out go to

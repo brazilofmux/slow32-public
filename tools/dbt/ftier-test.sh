@@ -17,7 +17,9 @@
 # memory, one straddling its top, and stores below the W^X limit, from
 # functions of the tier, must report the fault the DBT does without it;
 # and tests/ftier-known.c, the 64-bit divisions and memory routines the
-# tier does itself, must print what the DBT prints without it.
+# tier does itself, must print what the DBT prints without it; so must
+# tests/ftier-stack.c, longjmps past the tier, collectors that scan the
+# stack and coroutines, and tests/ftier-big.sh, a function out of reach.
 # Every run has a time limit: a hang is a failure.
 #
 # After a change to ftier_a64.c or the DBT's tier, hook stubs or dispatch.
@@ -81,7 +83,7 @@ done
 CXX="$ROOT/regression/results/cpp-exceptions/test.s32x"
 if [ -f "$CXX" ]; then
     lim 60 env S32_FTIER=all "$DBT" -v "$CXX" < /dev/null > "$W/tier.out" 2> "$W/tier.err"
-    if grep -q "ftier: not for a program that unwinds" "$W/tier.err"; then
+    if grep -q "not for this program: it unwinds" "$W/tier.err"; then
         echo "ok   refused for cpp-exceptions"; pass=$((pass+1))
     else
         echo "FAIL cpp-exceptions: the tier was not refused"; fail=$((fail+1))
@@ -123,8 +125,42 @@ if [ -x "$CLANG" ]; then
     else
         echo "FAIL ftier-known: did not build"; fail=$((fail+1))
     fi
+    # what a program does with its stack; and a function out of a branch's reach
+    against() {     # name, program, "ran" (it must not fault) or "faults"
+        local a b m
+        a=$(lim 60 "$DBT" "$2" 2>&1)
+        case "$3$a" in ran*fault*|ran) echo "FAIL $1: not without the tier either"; fail=$((fail+1)); return;; esac
+        for m in all jit:1; do
+            b=$(lim 60 env S32_FTIER=$m "$DBT" "$2" 2>&1)
+            if [ -n "$a" ] && [ "$a" = "$b" ]; then
+                echo "ok   $1, $m"; pass=$((pass+1))
+            else
+                echo "FAIL $1, $m"; diff <(echo "$a") <(echo "$b") | head -6; fail=$((fail+1))
+            fi
+        done
+    }
+    for c in 1 2 3 4 5; do
+        if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 -DCASE=$c -Wl,--stack-size,32M \
+                "$HERE/tests/ftier-stack.c" -o "$W/st$c.s32x" > "$W/cc.log" 2>&1; then
+            against "ftier-stack $c" "$W/st$c.s32x" ran
+        else
+            echo "FAIL ftier-stack $c: did not build"; fail=$((fail+1))
+        fi
+    done
+    "$HERE/tests/ftier-big.sh" "$W/big"
+    if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$W/big.c" "$W/big.s" -o "$W/bigp.s32x" \
+            > "$W/cc.log" 2>&1; then
+        against ftier-big "$W/bigp.s32x" faults
+        if lim 60 env S32_FTIER=all "$DBT" -v "$W/bigp.s32x" 2>&1 | grep -q "ftier: big left out: too large"; then
+            echo "ok   ftier-big left out"; pass=$((pass+1))
+        else
+            echo "FAIL ftier-big was not left out"; fail=$((fail+1))
+        fi
+    else
+        echo "FAIL ftier-big: did not build"; fail=$((fail+1))
+    fi
 else
-    echo "skip ftier-fault, ftier-known (no clang for SLOW-32; set CLANG)"
+    echo "skip ftier-fault, ftier-known, ftier-stack, ftier-big (no clang for SLOW-32; set CLANG)"
 fi
 
 if [ -z "${FAST:-}" ]; then

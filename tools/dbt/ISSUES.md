@@ -1191,3 +1191,38 @@ regression/tests/feature-args-passed-on (the 73a1d782 tier prints
 `3653990640 2414408704` for `936 1603383713`).  Found when calls through
 pointers began to use the register entry and `stdlib-qsort` diverged
 under the tier: qsort's `qs_call_plain` is that function.
+
+## 37. The Function Tier and What Programs Do With Their Stacks (FIXED 2026-12-22)
+
+Five defects found by reading ftier_a64.c for what it assumes, each then
+shown by a correct program.  The first gave wrong answers in silence; the
+others ended the run, or reported the wrong fault.
+
+- **A collector that scans the stack lost live objects.**  ISLISP and
+  xBase call setjmp only to bring the registers into memory, and then
+  scan the stack for pointers.  The tier keeps a caller's values in host
+  registers and drops saves, so the scan missed them.  With ISLISP
+  collecting every 25 allocations, three of its tests printed other
+  answers.  Such a setjmp is recognized -- its result is never looked at,
+  or a second return from it would do nothing but return -- and neither
+  tier takes anything from the program (`dbt_tier_unfit`).  A scanner
+  that saves its registers some other way is not recognized.
+- **A longjmp past every tiered frame left its level behind.**  A main
+  loop that errors come back to by longjmp ended at the 4096th.  longjmp
+  is now a hook (`dbt_tier_longjmp`): the host unwinds to the level that
+  ran setjmp's caller.
+- **A recursion 4096 calls out deep ended the run,** as one through a
+  function that calls setjmp is.  The limit is 65,536 levels now.
+- **A program that switches stacks** (coroutines) ended the run.  One
+  that loads sp from memory outside longjmp is refused, as above.
+- **A function of more than 1 MB of host code** had conditional branches
+  that did not reach, cut short without notice: a store's fault went to
+  another store's stub.  Such a function is left to the blocks, and so is
+  one the code buffer has no room for, which direct calls had been
+  promised (it ended the run): they get an entry that goes back to the
+  blocks at once.
+
+A call to setjmp through a linker's stub was not seen as one either; now
+stubs are followed.  Tests: tools/dbt/tests/ftier-stack.c and
+ftier-big.sh, in ftier-test.sh; all of them fail with the tier of
+615521fa.

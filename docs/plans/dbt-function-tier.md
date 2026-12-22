@@ -900,6 +900,20 @@ division made unsigned, or with r2 left out of cr.
 The in-house tier under the JIT is now ahead of the LLVM tier on both
 benchmarks.
 
+### What the tiers refuse, and longjmp (2026-12-22)
+
+A review of the tier for what it assumes about programs found five
+defects (tools/dbt/ISSUES.md, 37).  Two rules came of them, for both
+tiers:
+
+- **Nothing is taken from a program whose stack is more than calls and
+  returns** (`dbt_tier_unfit`): one that unwinds, one that scans its own
+  stack for pointers (ISLISP, xBase), one that switches stacks.  With
+  `-v` the DBT says which.
+- **longjmp is done by the host.**  It loads the registers as the guest's
+  does and goes back to the dispatcher of the level that ran setjmp's
+  caller, so no level is left behind.
+
 ### Paused here, 2026-12-21: what is left
 
 With the JIT, the in-house tier is ahead of the LLVM tier on SQLite and

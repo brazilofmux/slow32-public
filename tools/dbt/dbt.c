@@ -1966,16 +1966,16 @@ static void run_dbt_stage3(dbt_cpu_state_t *cpu, block_cache_t *cache) {
 // return to an outer depth's sentinel, and the host unwinds to that depth.
 // _setjmp, not setjmp: macOS's saves the signal mask, a system call on
 // every call out, and the DBT changes no mask in between.
-// One it does not see: a longjmp past every tiered frame.  The program
-// then runs on, correctly, in the innermost nested run, whose host frames
-// are not released until it ends (docs/plans/dbt-function-tier.md).
-#define TIER_SENTINEL(d) (0xFFFF0000u + 4u * (uint32_t)(d))
-#define TIER_MAX_DEPTH 4096
+// A longjmp itself is done by the host (dbt_tier_longjmp), which unwinds
+// to the level that was running setjmp's caller.
+#define TIER_SENTINEL(d) (0xFFF00000u + 4u * (uint32_t)(d))
+#define TIER_MAX_DEPTH 65536
 static dbt_cpu_state_t *tier_cpu;
 static translate_ctx_t *tier_ctx;
 static block_cache_t *tier_cache;
 static jmp_buf tier_top;
-static jmp_buf *tier_level[TIER_MAX_DEPTH];
+static jmp_buf *tier_level[TIER_MAX_DEPTH];     // [0]: the main dispatcher's
+static uint32_t tier_level_sp[TIER_MAX_DEPTH];  // guest sp at the call the level runs
 static int tier_depth;
 // tier_depth changes, and with it the sentinel a call between functions of
 // the DBT's own tier puts in lr (cpu->tier_lr)
@@ -2160,7 +2160,10 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
     }
     jmp_buf here;
     tier_level[d] = &here;
-    if (_setjmp(here) == 0) {
+    // the caller's sp: a longjmp to above it leaves this level behind
+    tier_level_sp[d] = cpu->regs[29] < keep_sp ? cpu->regs[29] : keep_sp;
+    int back = _setjmp(here);       // 1: returned to, 2: on from cpu->pc (dbt_tier_longjmp)
+    if (back == 0) {
         // rest: the rest of a function from pc, whose lr is in the register
         // file already (the sentinel its caller put there, or a value it
         // wrote itself)
@@ -2172,6 +2175,8 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
             if (r) { ftier_resumed++; cpu->pc = r; }
             else cpu->pc = TIER_SENTINEL(d);
         }
+    }
+    if (back != 1) {
         for (;;) {
             if (cpu->pc >= TIER_SENTINEL(0) && cpu->pc <= TIER_SENTINEL(TIER_MAX_DEPTH - 1)) {
                 int k = (int)((cpu->pc - TIER_SENTINEL(0)) / 4);
@@ -2236,6 +2241,68 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
     cpu->regs[29] = keep_sp;
     cpu->regs[31] = keep_lr;
     return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
+}
+
+// longjmp, entered as a function of the tier is.  The guest's own does as
+// well while the frames it passes are the blocks'; but with tiered frames
+// among them their levels, and host stack, would stay until the level that
+// ran setjmp's caller returned, which a main loop never does.  So the
+// registers are loaded as the guest's longjmp loads them (longjmp_env,
+// read from its code), and the host goes back to the dispatcher of the
+// innermost level whose caller's frame is still there, sp being below it.
+static int32_t longjmp_env[32];     // the offset of each register in the jmp_buf, or -1
+static uint32_t dbt_tier_longjmp(uint32_t *regs, uint8_t *mem)
+{
+    dbt_cpu_state_t *cpu = tier_cpu;
+    uint32_t env = regs[3], hi = 0;
+    for (int r = 11; r < 32; r++) if ((uint32_t)longjmp_env[r] > hi) hi = (uint32_t)longjmp_env[r];
+    if ((uint64_t)env + hi + 4 > cpu->mem_size) {     // where the guest's first load would fault
+        for (int r = 11; r < 32; r++)
+            if ((uint64_t)env + (uint32_t)longjmp_env[r] + 4 > cpu->mem_size) {
+                dbt_ftier_fault(longjmp_env[0] + 4u * (uint32_t)(r - 11), env + (uint32_t)longjmp_env[r]);
+            }
+    }
+    if (regs[4] == 0) regs[4] = 1;
+    regs[1] = regs[4];
+    for (int r = 11; r < 32; r++) memcpy(&regs[r], mem + env + (uint32_t)longjmp_env[r], 4);
+    int k = tier_depth;
+    while (k > 0 && tier_level_sp[k] < regs[29]) k--;
+    tier_unwinds++;
+    tier_set_depth(cpu, k);
+    cpu->pc = regs[31];
+    _longjmp(*tier_level[k], 2);
+}
+
+// Hooks for longjmp, where its code is the C libraries' (runtime/setjmp.s):
+// r1 set, r11-r31 loaded from r3's buffer in order, and a return
+static void tier_hook_longjmp(dbt_cpu_state_t *cpu, uint32_t addr)
+{
+    if ((addr & 3) || (uint64_t)addr + 25 * 4 > cpu->code_limit || cpu->num_hooks >= MAX_HOOKS ||
+        dbt_hook_at(cpu, addr) >= 0) return;
+    const uint32_t *w = (const uint32_t *)(cpu->mem_base + addr);
+    decoded_inst_t a = decode_instruction(w[0]), b = decode_instruction(w[1]), c = decode_instruction(w[2]),
+                   j = decode_instruction(w[24]);
+    if (a.opcode != OP_BNE || a.rs1 + a.rs2 != 4 || (a.rs1 && a.rs2) || a.imm != 4) return;
+    if (b.opcode != OP_ADDI || b.rd != 4 || b.rs1 != 0 || b.imm != 1) return;
+    if (c.opcode != OP_ADD || c.rd != 1 || c.rs1 + c.rs2 != 4 || (c.rs1 && c.rs2)) return;
+    if (j.opcode != OP_JALR || j.rd != 0 || j.rs1 != 31 || j.imm != 0) return;
+    int32_t env[32];
+    for (int r = 11; r < 32; r++) {
+        decoded_inst_t l = decode_instruction(w[3 + r - 11]);
+        if (l.opcode != OP_LDW || l.rd != r || l.rs1 != 3 || l.imm < 0) return;
+        env[r] = l.imm;
+    }
+    env[0] = (int32_t)(addr + 12);                  // the first load
+    memcpy(longjmp_env, env, sizeof env);
+    dbt_hook_t *hk = &cpu->hooks[cpu->num_hooks++];
+    memset(hk, 0, sizeof *hk);
+    hk->guest_addr = hk->decline_pc = addr;
+    hk->tier_fn = (void *)dbt_tier_longjmp;
+    hk->tier_resumes = true;
+    hk->tier_name = "longjmp";
+    if (addr < cpu->hook_lo) cpu->hook_lo = addr;
+    if (addr > cpu->hook_hi) cpu->hook_hi = addr;
+    cpu->hooks_sorted = false;
 }
 
 // A thunk: lui rd, hi; addi rd, rd, lo; jalr r0, rd, imm, a jump to a
@@ -2339,13 +2406,18 @@ static void run_dbt_stage4(dbt_cpu_state_t *cpu, block_cache_t *cache) {
 #if DBT_TIER
     tier_cpu = cpu; tier_ctx = &ctx; tier_cache = cache;
 #endif
-    uint64_t dispatch_iter = 0;
+    volatile uint64_t dispatch_iter = 0;            // (kept across the _setjmp below)
     /* SLOW32_DBT_DISPATCH_HIST=1: which guest PCs reach the dispatcher, and
      * how often -- a block exit that is not chained shows here as a PC
      * looked up once per execution (the COBOL islands' mulhu loop made
      * three million lookups where the udiv one made six hundred) */
     static uint32_t dh_pc[4096]; static uint64_t dh_n[4096]; int dh_on;
     { const char *e = getenv("SLOW32_DBT_DISPATCH_HIST"); dh_on = e && e[0] && strcmp(e, "0") != 0; }
+#if DBT_TIER
+    jmp_buf here;                                   // level 0: on from cpu->pc (dbt_tier_longjmp)
+    tier_level[0] = &here;
+    (void)_setjmp(here);
+#endif
 
     while (!cpu->halted) {
         // Look up block in cache
@@ -3120,49 +3192,45 @@ int main(int argc, char **argv) {
     int tier_count = 0;
     (void)tier_count;   // read only where the tier is compiled in
     const char *tier_path = getenv("S32_TIER");
-    if (tier_path && *tier_path) {
+    // S32_FTIER=name,name: the DBT's own function tier (ftier_a64.c), experimental
+    const char *ftier_spec = getenv("S32_FTIER");
+    int ftier_count = 0;
+    (void)ftier_count;
+    if ((tier_path && *tier_path) || (ftier_spec && *ftier_spec)) {
 #if DBT_TIER
+        s32x_symtab_result_t fst = {0};
         if (stage < 4 || paranoid_mode || paranoid_lite_mode || two_pass || !cpu.intrinsics_enabled)
             fprintf(stderr, "DBT: the function tier needs stage 4 with intrinsics, and no paranoid "
                             "or two-pass mode; running without it\n");
-        else
-            tier_count = dbt_tier_load(&cpu, tier_path, dbt_tier_callout, dbt_tier_mmio);
+        else if (!(fst = load_s32x_symtab(filename)).success)
+            fprintf(stderr, "DBT: the function tier needs a symbol table; running without it\n");
+        else {
+            const char **nm = malloc(sizeof(char *) * (fst.num_symbols + 1));
+            uint32_t *va = malloc(sizeof(uint32_t) * (fst.num_symbols + 1));
+            for (uint32_t i = 0; i < fst.num_symbols; i++) { nm[i] = fst.symbols[i].name; va[i] = fst.symbols[i].value; }
+            const char *unfit = dbt_tier_unfit(&cpu, nm, va, fst.num_symbols);
+            if (unfit) {
+                if (verbose) fprintf(stderr, "DBT: the function tier is not for this program: %s\n", unfit);
+            } else {
+                for (uint32_t i = 0; i < fst.num_symbols; i++)
+                    if (nm[i] && (!strcmp(nm[i], "longjmp") || !strcmp(nm[i], "_longjmp"))) tier_hook_longjmp(&cpu, va[i]);
+                if (tier_path && *tier_path) tier_count = dbt_tier_load(&cpu, tier_path, dbt_tier_callout, dbt_tier_mmio);
+                if (ftier_spec && *ftier_spec)
+                    ftier_count = dbt_ftier_load(&cpu, nm, va, fst.num_symbols, ftier_spec,
+                                                 dbt_ftier_callout, dbt_ftier_fault,
+                                                 g_guard_lo ? (uint32_t)(g_guard_lo - cpu.mem_base) : 0,
+                                                 g_guard_hi ? (uint32_t)(g_guard_hi - cpu.mem_base) : 0,
+                                                 &ftier_deopts, dbt_ftier_finish, dbt_ftier_native,
+                                                 g_mem_reserved, verbose);
+                tier_count += ftier_count;
+                dbt_hooks_sort(&cpu);
+            }
+            free(nm); free(va);
+        }
+        s32x_symtab_free(&fst);
         tier_count_targets = verbose;
 #else
         fprintf(stderr, "DBT: this DBT has no function tier (arm64 with dlopen only); running without it\n");
-#endif
-    }
-    // S32_FTIER=name,name: the DBT's own function tier (ftier_a64.c), experimental
-    int ftier_count = 0;
-    (void)ftier_count;
-    const char *ftier_spec = getenv("S32_FTIER");
-    if (ftier_spec && *ftier_spec) {
-#if DBT_TIER
-        if (stage < 4 || paranoid_mode || paranoid_lite_mode || two_pass || !cpu.intrinsics_enabled)
-            fprintf(stderr, "DBT: the function tier needs stage 4 with intrinsics, and no paranoid "
-                            "or two-pass mode; running without it\n");
-        else {
-            s32x_symtab_result_t fst = load_s32x_symtab(filename);
-            if (fst.success) {
-                const char **nm = malloc(sizeof(char *) * (fst.num_symbols + 1));
-                uint32_t *va = malloc(sizeof(uint32_t) * (fst.num_symbols + 1));
-                for (uint32_t i = 0; i < fst.num_symbols; i++) { nm[i] = fst.symbols[i].name; va[i] = fst.symbols[i].value; }
-                ftier_count = dbt_ftier_load(&cpu, nm, va, fst.num_symbols, ftier_spec,
-                                             dbt_ftier_callout, dbt_ftier_fault,
-                                             g_guard_lo ? (uint32_t)(g_guard_lo - cpu.mem_base) : 0,
-                                             g_guard_hi ? (uint32_t)(g_guard_hi - cpu.mem_base) : 0,
-                                             &ftier_deopts, dbt_ftier_finish, dbt_ftier_native,
-                                             g_mem_reserved, verbose);
-                free(nm); free(va);
-            } else
-                fprintf(stderr, "DBT: ftier: no symbol table; running without it\n");
-            s32x_symtab_free(&fst);
-        }
-        tier_count_targets = verbose;
-        tier_count += ftier_count;
-        if (ftier_count) dbt_hooks_sort(&cpu);
-#else
-        fprintf(stderr, "DBT: this DBT has no function tier (arm64 only); running without it\n");
 #endif
     }
 

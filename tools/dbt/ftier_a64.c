@@ -120,6 +120,7 @@ static void (*ft_fault)(uint32_t pc, uint32_t addr);
 static uint32_t *ft_deopts;
 static bool ft_trace;
 #define FT_BUF (64u << 20)
+#define FT_SPARE (MAX_HOOKS * 64u)      // kept for entry_to_blocks
 static uint8_t *ft_buf;
 static size_t ft_used = 16;    // an offset of 0 in ft_entries is no function
 static uint32_t *ft_entries;   // by guest pc / 4: offset in ft_buf + 0 of a function of this tier, or 0
@@ -350,6 +351,24 @@ static int start_index(uint32_t addr) {
     return lo < ld.ns && ld.starts[lo] == addr ? (int)lo : -1;
 }
 
+// Where a call to addr arrives: through the linker's stubs (lui rX / addi
+// rX / jalr r0, rX).  What each sets is told in rd and v, up to 4
+static uint32_t through_stubs(const dbt_cpu_state_t *cpu, uint32_t addr, int *n, uint32_t *rd, uint32_t *v) {
+    *n = 0;
+    while (*n < 4) {
+        if ((addr & 3) || addr > cpu->code_limit || cpu->code_limit - addr < 12) break;
+        const uint32_t *w = (const uint32_t *)(cpu->mem_base + addr);
+        if ((w[0] & 0x7F) != OP_LUI) break;                 // the common case, cheaply
+        decoded_inst_t a = decode_instruction(w[0]), b = decode_instruction(w[1]), c = decode_instruction(w[2]);
+        if (a.opcode != OP_LUI || b.opcode != OP_ADDI || c.opcode != OP_JALR) break;
+        if (a.rd == 0 || b.rd != a.rd || b.rs1 != a.rd || c.rd != 0 || c.rs1 != a.rd) break;
+        rd[*n] = a.rd;
+        v[(*n)++] = (uint32_t)a.imm + (uint32_t)b.imm;
+        addr = (uint32_t)a.imm + (uint32_t)b.imm + (uint32_t)c.imm;
+    }
+    return addr;
+}
+
 static uint32_t fn_end(uint32_t addr) {
     uint32_t lo = 0, hi = ld.ns;
     while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] <= addr) lo = m + 1; else hi = m; }
@@ -379,15 +398,9 @@ static void fn_free(fn_t *fn) { free(fn->f); free(fn->st); free(fn->orph); }
 // memcpy and its kind by the DBT's native ones (tier_native).
 static bool conforming(uint32_t addr) {
     const dbt_cpu_state_t *cpu = ld.cpu;
-    for (int k = 0; k < 4; k++) {
-        if ((addr & 3) || addr > cpu->code_limit || cpu->code_limit - addr < 12) break;
-        const uint32_t *w = (const uint32_t *)(cpu->mem_base + addr);
-        decoded_inst_t a = decode_instruction(w[0]), b = decode_instruction(w[1]), c = decode_instruction(w[2]);
-        if (a.opcode != OP_LUI || b.opcode != OP_ADDI || c.opcode != OP_JALR) break;
-        if (a.rd == 0 || b.rd != a.rd || b.rs1 != a.rd || c.rd != 0 || c.rs1 != a.rd) break;
-        if (!(CALLDEF & BIT(a.rd))) return false;
-        addr = (uint32_t)a.imm + (uint32_t)b.imm + (uint32_t)c.imm;
-    }
+    int nstub; uint32_t rd[4], v[4];
+    addr = through_stubs(cpu, addr, &nstub, rd, v);
+    for (int k = 0; k < nstub; k++) if (!(CALLDEF & BIT(rd[k]))) return false;
     if (dbt_hook_at(cpu, addr) >= 0) return true;
     if (cpu->intrinsics_enabled && (addr == cpu->intrinsic_memcpy || addr == cpu->intrinsic_memmove ||
                                     addr == cpu->intrinsic_memset || addr == cpu->intrinsic_memcmp))
@@ -411,9 +424,11 @@ static const char *analyse(fn_t *fn) {
         fi_t *x = &fn->f[i];
         const decoded_inst_t *d = &x->in;
         if (!fn->shape_only && !supported(d)) return "an instruction the tier does not take";
-        if (!fn->shape_only && d->opcode == OP_JAL && d->rd == 31)
+        if (!fn->shape_only && d->opcode == OP_JAL && fn->nnocall) {
+            int ns; uint32_t rd[4], v[4], t = through_stubs(fn->cpu, x->pc + d->imm, &ns, rd, v);
             for (int k = 0; k < fn->nnocall; k++)
-                if (x->pc + d->imm == fn->nocall[k]) return "calls setjmp";
+                if (t == fn->nocall[k]) return "calls setjmp";
+        }
         x->nsucc = 0;
         x->succ = x->s2;
         int nxt = i + 1 < n ? i + 1 : -1;
@@ -833,6 +848,7 @@ typedef struct {
     fix_t *fix; int nfix, cfix;
     site_t *site; int nsite, csite;
     tj_t *tj; int ntj;
+    bool far;                           // a branch did not reach: the function is left out
 } gen_t;
 
 static void add_fix(gen_t *g, int target, int type) {
@@ -846,6 +862,7 @@ static void add_site(gen_t *g, int idx, int areg) {
 static void patch(gen_t *g, size_t at, size_t to, int type) {
     uint32_t *p = (uint32_t *)(g->e.buf + at);
     int32_t d = (int32_t)((int64_t)to - (int64_t)at) >> 2;
+    if (type && (d < -(1 << 18) || d >= 1 << 18)) g->far = true;       // 1 MB either way
     if (type == 0) *p = (*p & 0xFC000000u) | (d & 0x03FFFFFF);
     else *p = (*p & 0xFF00001Fu) | ((d & 0x7FFFF) << 5);
 }
@@ -1339,10 +1356,13 @@ static void call_out(gen_t *g, const fi_t *x) {
 }
 
 // a 64-bit guest value, lo:hi, into host register d (T0 or T1)
-static void pair64(gen_t *g, int d, int lo, int hi, int t) {
+static void pair64(gen_t *g, const fi_t *x, int d, int lo, int hi, int t) {
     emit_ctx_t *e = &g->e;
-    emit_mov_w32_w32(e, d, src(g, lo, d));
-    int h = src(g, hi, t);
+    mv_t m = val(g, x, lo, d);          // from cr where cr holds it: a host register may not, then
+    pmove(g, &m, 1);
+    m = val(g, x, hi, t);
+    pmove(g, &m, 1);
+    int h = t;
     emit_inst(e, 0xAA008000u | ((uint32_t)h << 16) | ((uint32_t)d << 5) | (uint32_t)d);   // orr xd, xd, xh, lsl #32
 }
 
@@ -1358,18 +1378,9 @@ static bool tier_known_call(gen_t *g, const fi_t *x) {
     fn_t *fn = g->fn;
     emit_ctx_t *e = &g->e;
     dbt_cpu_state_t *cpu = fn->cpu;
-    uint32_t t = x->pc + x->in.imm, stub_rd[4], stub_v[4];
-    int nstub = 0;
-    for (int k = 0; k < 4; k++) {
-        if ((t & 3) || t > cpu->code_limit || cpu->code_limit - t < 12) break;
-        const uint32_t *w = (const uint32_t *)(cpu->mem_base + t);
-        decoded_inst_t a = decode_instruction(w[0]), b = decode_instruction(w[1]), c = decode_instruction(w[2]);
-        if (a.opcode != OP_LUI || b.opcode != OP_ADDI || c.opcode != OP_JALR) break;
-        if (a.rd == 0 || b.rd != a.rd || b.rs1 != a.rd || c.rd != 0 || c.rs1 != a.rd) break;
-        stub_rd[nstub] = a.rd;
-        stub_v[nstub++] = (uint32_t)a.imm + (uint32_t)b.imm;
-        t = (uint32_t)a.imm + (uint32_t)b.imm + (uint32_t)c.imm;
-    }
+    uint32_t stub_rd[4], stub_v[4];
+    int nstub;
+    uint32_t t = through_stubs(cpu, x->pc + x->in.imm, &nstub, stub_rd, stub_v);
     int hk = dbt_hook_at(cpu, t);
     const char *name = hk >= 0 ? dbt_hook_name(cpu, hk) : NULL;
     int div = !name ? 0 : !strcmp(name, "__udivdi3") ? 1 : !strcmp(name, "__umoddi3") ? 2 :
@@ -1384,8 +1395,8 @@ static bool tier_known_call(gen_t *g, const fi_t *x) {
         emit_str_w32_imm(e, T0, 20, CR(stub_rd[k]));
     }
     if (div) {
-        pair64(g, T0, 3, 4, T1);                    // n in x16
-        pair64(g, T1, 5, 6, T2);                    // d in x17
+        pair64(g, x, T0, 3, 4, T1);                    // n in x16
+        pair64(g, x, T1, 5, 6, T2);                    // d in x17
         size_t z = emit_offset(e);
         emit_inst(e, 0xB4000000u | T1);             // cbz x17: the guest's answer
         bool sign = div >= 3, mod = div == 2 || div == 4;
@@ -1746,7 +1757,7 @@ static void *compile(fn_t *fn) {
     size_t nacc0 = ft_nacc;                         // what a failure takes back
     g.lab = calloc(fn->n, sizeof(size_t));
     dbt_jit_writable_begin();
-    emit_init(&g.e, ft_buf + ft_used, FT_BUF - ft_used);
+    emit_init(&g.e, ft_buf + ft_used, FT_BUF - ft_used - FT_SPARE);
     emit_ctx_t *e = &g.e;
     uint32_t live = fn->f[0].live_in;
     int k0 = start_index(fn->start);
@@ -1956,6 +1967,7 @@ static void *compile(fn_t *fn) {
         size_t tab = emit_offset(&g.e);
         for (int k = 0; k < g.ntj; k++) {
             int64_t d = (int64_t)tab - (int64_t)g.tj[k].adr;
+            if (d >= 1 << 20) g.far = true;
             uint32_t *adr = (uint32_t *)(g.e.buf + g.tj[k].adr);
             *adr = 0x10000000u | (uint32_t)((d & 3) << 29) | (uint32_t)(((d >> 2) & 0x7FFFF) << 5) | T1;
         }
@@ -1965,6 +1977,7 @@ static void *compile(fn_t *fn) {
             emit_inst(&g.e, is_t[j] ? (uint32_t)(int32_t)((int64_t)g.lab[j] - (int64_t)tab) : 0);
         free(is_t);
     }
+    if (g.far) ok = false;
     void *code = NULL;
     const char *dump = getenv("S32_FTIER_DUMP");     // the host words, for llvm-mc
     if (dump && ok && !g.e.overflow) {
@@ -1994,6 +2007,25 @@ static void *compile(fn_t *fn) {
     dbt_jit_writable_end();
     free(g.lab); free(g.fix); free(g.site); free(g.tj); free(osr); free(osr_pc);
     return code;
+}
+
+// A register entry for a function that direct calls were promised and that
+// could not be translated: its arguments and sp to cr, and back to the
+// blocks at its start, as a function goes back partway
+static void *entry_to_blocks(uint32_t addr, uint32_t args) {
+    emit_ctx_t e;
+    if (!ft_buf || ft_used + 64 > FT_BUF) return NULL;
+    dbt_jit_writable_begin();
+    emit_init(&e, ft_buf + ft_used, 64);
+    for (int r = 3; r <= 10; r++) if (args & BIT(r)) emit_str_w32_imm(&e, r - 3, 20, CR(r));
+    emit_str_w32_imm(&e, 8, 20, CR(29));
+    emit_mov_w32_imm32(&e, 0, addr);
+    emit_ret_lr(&e);
+    void *code = e.buf;
+    ft_used += 64;
+    dbt_clear_icache(code, (uint8_t *)code + 64);
+    dbt_jit_writable_end();
+    return e.overflow ? NULL : code;
 }
 
 static int cmp_u32(const void *a, const void *b) {
@@ -2055,7 +2087,8 @@ static int ft_translate(dbt_cpu_state_t *cpu, cand_t *cand, int ncand, bool all,
         allocate(fn);
         void *code = compile(fn);
         if (!code) {
-            if (verbose) fprintf(stderr, "DBT: ftier: %s left out: the code buffer is full\n", cand[c].label);
+            if (verbose) fprintf(stderr, "DBT: ftier: %s left out: too large, or the code buffer is full\n", cand[c].label);
+            if (cand[c].k >= 0) ld.inner[cand[c].k] = entry_to_blocks(addr, ld.args[cand[c].k]);
         } else {
             dbt_hook_t *hk = &cpu->hooks[cpu->num_hooks++];
             memset(hk, 0, sizeof *hk);
@@ -2267,6 +2300,133 @@ int dbt_ftier_jit_wave(dbt_cpu_state_t *cpu, const uint32_t **added) {
     return jit.nadded;
 }
 
+// Does the call to setjmp at pc, in [a, end), only bring the registers
+// into memory, for a collector that then scans the stack?  Its result is
+// never looked at, or a second return from it would do nothing but return.
+// The tier keeps a caller's values in host registers, where no scan finds
+// them.
+static bool setjmp_for_a_scan(const dbt_cpu_state_t *cpu, uint32_t a, uint32_t end, uint32_t pc) {
+    int n = (int)((end - a) / 4), i0 = (int)((pc - a) / 4) + 1;
+    if (i0 >= n) return false;
+    const uint32_t *w = (const uint32_t *)(cpu->mem_base + a);
+    // the way a nonzero result takes, to a return with nothing done
+    uint32_t res = BIT(1);                              // registers that hold the result
+    int i = i0;
+    for (int steps = 0; steps < 256 && i >= 0 && i < n; steps++) {
+        decoded_inst_t d = decode_instruction(w[i]);
+        if (d.opcode == OP_JALR && d.rd == 0 && d.rs1 == 31 && d.imm == 0) return true;
+        if (d.opcode == OP_JAL && d.rd == 0) { i += d.imm / 4; continue; }
+        if (is_branch(d.opcode)) {
+            bool onres = (d.rs2 == 0 && (res & BIT(d.rs1))) || (d.rs1 == 0 && (res & BIT(d.rs2)));
+            if (!onres || (d.opcode != OP_BEQ && d.opcode != OP_BNE)) break;
+            i += d.opcode == OP_BNE ? 1 + d.imm / 4 : 1;
+            continue;
+        }
+        if (is_store(d.opcode) || !supported(&d) || d.opcode == OP_JAL || d.opcode == OP_JALR) break;
+        bool copy = (d.opcode == OP_ADDI && d.imm == 0 && (res & BIT(d.rs1))) ||
+                    (d.opcode == OP_ADD && ((d.rs2 == 0 && (res & BIT(d.rs1))) || (d.rs1 == 0 && (res & BIT(d.rs2)))));
+        res &= ~defs_of(&d);
+        if (copy) res |= BIT(d.rd);
+        i++;
+    }
+    // or never looked at, on any path
+    uint32_t *in = calloc(n, sizeof(uint32_t));
+    int *work = malloc(n * sizeof(int)), nw = 0;
+    bool used = false, *inw = calloc(n, 1);
+    in[i0] = BIT(1); work[nw++] = i0;
+    while (nw && !used) {
+        i = work[--nw]; inw[i] = false;
+        decoded_inst_t d = decode_instruction(w[i]);
+        uint32_t t = in[i], u;
+        int s[2] = { i + 1, -1 };
+        bool copy = (d.opcode == OP_ADDI && d.imm == 0) || (d.opcode == OP_ADD && (d.rs1 == 0 || d.rs2 == 0));
+        if (d.opcode == OP_NOP || d.opcode == OP_LUI) u = 0;
+        else if (d.opcode == OP_JAL) u = d.rd ? ARGMASK : 0;
+        else if (d.opcode == OP_JALR) u = BIT(d.rs1) | (d.rd ? ARGMASK : ARGMASK | BIT(1));
+        else if (is_load(d.opcode) || d.format == FMT_I) u = BIT(d.rs1);
+        else u = BIT(d.rs1) | BIT(d.rs2);
+        if (copy && (t & u)) t |= BIT(d.rd);
+        else if (t & u) used = true;
+        else t &= ~(d.rd && (d.opcode == OP_JAL || d.opcode == OP_JALR) ? CALLDEF : defs_of(&d));
+        t &= ~1u;
+        if (d.opcode == OP_JAL && d.rd == 0) s[0] = i + d.imm / 4;
+        else if (d.opcode == OP_JALR && d.rd == 0) s[0] = -1;
+        else if (is_branch(d.opcode)) s[1] = i + 1 + d.imm / 4;
+        for (int k = 0; k < 2; k++)
+            if (s[k] >= 0 && s[k] < n && (in[s[k]] | t) != in[s[k]]) {
+                in[s[k]] |= t;
+                if (!inw[s[k]]) { inw[s[k]] = true; work[nw++] = s[k]; }
+            }
+    }
+    free(in); free(work); free(inw);
+    return !used;
+}
+
+// A program neither tier may take anything from, for what it does with its
+// stack beyond calls, returns and longjmp: why, or NULL
+static const char *stack_games(dbt_cpu_state_t *cpu, const uint32_t *nocall, int nnocall,
+                               const char *const *sym_name, const uint32_t *sym_value, uint32_t nsyms) {
+    uint32_t jumps[8]; int nj = 0;                      // longjmp may load sp
+    for (uint32_t i = 0; i < nsyms && nj < 8; i++)
+        if (sym_name[i] && strstr(sym_name[i], "longjmp")) jumps[nj++] = sym_value[i];
+    const uint32_t *w = (const uint32_t *)cpu->mem_base;
+    for (uint32_t pc = 0; pc + 4 <= cpu->code_limit; pc += 4) {
+        uint32_t op = w[pc / 4] & 0x7F, rd = (w[pc / 4] >> 7) & 31;
+        if (op == OP_LDW && rd == 29) {
+            decoded_inst_t d = decode_instruction(w[pc / 4]);
+            uint32_t lo = 0, hi = ld.ns;
+            while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] <= pc) lo = m + 1; else hi = m; }
+            bool jump = d.rs1 == 29 || d.rs1 == 30;     // from its own frame: a saved sp
+            for (int j = 0; j < nj; j++) if (lo && ld.starts[lo - 1] >= jumps[j] && pc < jumps[j] + 256) jump = true;
+            if (!jump) return "it switches stacks";
+        } else if (op == OP_JAL && rd == 31 && nnocall) {
+            decoded_inst_t d = decode_instruction(w[pc / 4]);
+            int ns; uint32_t r[4], v[4], t = through_stubs(cpu, pc + (uint32_t)d.imm, &ns, r, v);
+            for (int k = 0; k < nnocall; k++) {
+                if (t != nocall[k]) continue;
+                uint32_t lo = 0, hi = ld.ns;
+                while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] <= pc) lo = m + 1; else hi = m; }
+                if (lo && setjmp_for_a_scan(cpu, ld.starts[lo - 1], fn_end(ld.starts[lo - 1]), pc))
+                    return "it scans its own stack (a setjmp only to save the registers)";
+                break;
+            }
+        }
+    }
+    return NULL;
+}
+
+// function starts: every symbol in code, sorted, each once
+static uint32_t *function_starts(const dbt_cpu_state_t *cpu, const uint32_t *sym_value, uint32_t nsyms, uint32_t *n) {
+    uint32_t *starts = malloc(sizeof(uint32_t) * (nsyms + 1)), ns = 0, m = 0;
+    for (uint32_t i = 0; i < nsyms; i++)
+        if (sym_value[i] < cpu->code_limit && !(sym_value[i] & 3)) starts[ns++] = sym_value[i];
+    qsort(starts, ns, sizeof(uint32_t), cmp_u32);
+    for (uint32_t i = 0; i < ns; i++) if (!m || starts[m - 1] != starts[i]) starts[m++] = starts[i];
+    *n = m;
+    return starts;
+}
+static int setjmps(const char *const *sym_name, const uint32_t *sym_value, uint32_t nsyms, uint32_t *at) {
+    static const char *jmps[] = { "setjmp", "_setjmp", "sigsetjmp", "__sigsetjmp" };
+    int n = 0;
+    for (uint32_t i = 0; i < nsyms; i++)
+        for (int k = 0; k < 4 && n < 8; k++)
+            if (sym_name[i] && !strcmp(sym_name[i], jmps[k])) at[n++] = sym_value[i];
+    return n;
+}
+
+const char *dbt_tier_unfit(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint32_t *sym_value, uint32_t nsyms) {
+    for (uint32_t i = 0; i < nsyms; i++)
+        if (sym_name[i] && (!strcmp(sym_name[i], "__cxa_throw") || !strcmp(sym_name[i], "_Unwind_RaiseException")))
+            return "it unwinds (C++ exceptions)";
+    uint32_t nocall[8]; int nnocall = setjmps(sym_name, sym_value, nsyms, nocall);
+    ld.cpu = cpu;
+    ld.starts = function_starts(cpu, sym_value, nsyms, &ld.ns);
+    const char *why = stack_games(cpu, nocall, nnocall, sym_name, sym_value, nsyms);
+    free((void *)ld.starts);
+    ld.starts = NULL; ld.ns = 0;
+    return why;
+}
+
 int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint32_t *sym_value,
                    uint32_t nsyms, const char *spec,
                    uint64_t (*callout)(uint32_t), void (*fault)(uint32_t, uint32_t),
@@ -2286,31 +2446,10 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
         fprintf(stderr, "DBT: ftier: not with alignment traps or a disabled MMIO window\n");
         return 0;
     }
-    // function starts: every symbol in code
-    uint32_t *starts = malloc(sizeof(uint32_t) * (nsyms + 1)), ns = 0;
-    bool unwinds = false;
-    for (uint32_t i = 0; i < nsyms; i++) {
-        if (sym_name[i] && (!strcmp(sym_name[i], "__cxa_throw") || !strcmp(sym_name[i], "_Unwind_RaiseException")))
-            unwinds = true;
-        if (sym_value[i] < cpu->code_limit && !(sym_value[i] & 3)) starts[ns++] = sym_value[i];
-    }
-    if (unwinds) {
-        // the unwinder reads callee-saved registers from cr, where a function
-        // of the tier never puts them (docs/plans/dbt-function-tier.md)
-        if (verbose) fprintf(stderr, "DBT: ftier: not for a program that unwinds (C++ exceptions)\n");
-        free(starts);
-        return 0;
-    }
-    qsort(starts, ns, sizeof(uint32_t), cmp_u32);
-    uint32_t m = 0;
-    for (uint32_t i = 0; i < ns; i++) if (!m || starts[m - 1] != starts[i]) starts[m++] = starts[i];
-    ns = m;
+    uint32_t ns;
+    uint32_t *starts = function_starts(cpu, sym_value, nsyms, &ns);
     // setjmp's callers stay in the blocks: setjmp would save what cr holds
-    uint32_t nocall[8]; int nnocall = 0;
-    static const char *jmps[] = { "setjmp", "_setjmp", "sigsetjmp", "__sigsetjmp" };
-    for (uint32_t i = 0; i < nsyms; i++)
-        for (int k = 0; k < 4 && nnocall < 8; k++)
-            if (sym_name[i] && !strcmp(sym_name[i], jmps[k])) nocall[nnocall++] = sym_value[i];
+    uint32_t nocall[8]; int nnocall = setjmps(sym_name, sym_value, nsyms, nocall);
     // all, or all:A-B (the A-th to the B-th function by address, for bisecting)
     uint32_t *ptrs = malloc(sizeof(uint32_t) * 1024), nptrs = 0, cptrs = 1024;
     uint32_t rlim = cpu->rodata_limit ? cpu->rodata_limit : cpu->code_limit;
@@ -2383,7 +2522,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
         if (!addr) { if (verbose) fprintf(stderr, "DBT: ftier: no function %s\n", name); continue; }
         int k = start_index(addr);
         if (k >= 0 && ld.tiered[k]) continue;                  // named twice
-        fn_t fn = { .keep_saves = unwinds, .nocall = nocall, .nnocall = nnocall };
+        fn_t fn = { .nocall = nocall, .nnocall = nnocall };
         fn_init(&fn, addr);
         if (fn.n <= 0) { fn_free(&fn); continue; }
         const char *why = analyse(&fn);
