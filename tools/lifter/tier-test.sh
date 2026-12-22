@@ -77,6 +77,29 @@ else
     echo "skip tier-sqlite.sql (no sqlite/out/sqlite3.s32x: sqlite/build.sh)"
 fi
 
+# callers of what does not keep the calling convention (tools/dbt/tests/
+# ftier-conv.s): each refused by name; and those that only call these, taken
+CLANG="${CLANG:-$HOME/llvm-project/build/bin/clang}"
+CV="$ROOT/tools/dbt/tests/ftier-conv"
+if [ -x "$CLANG" ] && SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$CV.c" "$CV.s" -o "$W/conv.s32x" \
+        > "$W/cc.log" 2>&1; then
+    took=""
+    for f in usepriv usetail usetail2 useleaves tailpriv paras ans9 keep7 in2 a9 k7 i2 rr15; do
+        python3 "$HERE/tier.py" "$W/conv.s32x" -o "$W/no.so" $f 2>&1 | grep -q "$f refused: " || took="$took $f"
+    done
+    if [ -z "$took" ]; then echo "ok   ftier-conv: loose callees refused"; pass=$((pass+1))
+    else echo "FAIL ftier-conv: not refused:$took"; fail=$((fail+1)); fi
+    if python3 "$HERE/tier.py" "$W/conv.s32x" -o "$W/conv.so" kpriv ktail ktail2 kleaves kparas kknown ka9 kk7 ki2 kr15 \
+            tailcpy taildiv tailmod > "$W/build.log" 2>&1 && "$DBT" "$W/conv.s32x" > "$W/plain.out" 2>&1 &&
+            S32_TIER="$W/conv.so" "$DBT" "$W/conv.s32x" > "$W/tier.out" 2>&1 && cmp -s "$W/plain.out" "$W/tier.out"; then
+        echo "ok   ftier-conv"; pass=$((pass+1))
+    else
+        echo "FAIL ftier-conv"; tail -2 "$W/build.log"; fail=$((fail+1))
+    fi
+else
+    echo "skip ftier-conv (no clang for SLOW-32; set CLANG)"
+fi
+
 # another program: refused, and run as without the tier
 P2=$(ls "$ROOT"/regression/results/*/test.s32x 2>/dev/null | head -1)
 if [ -n "$P2" ]; then

@@ -69,6 +69,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
                    uint32_t guard_lo, uint32_t guard_hi, uint32_t *deopts,
                    uint64_t (*finish)(uint32_t pc, uint32_t sp),
                    uint64_t (*native)(uint32_t pc, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t sp),
+                   uint64_t (*hook)(uint32_t def, uint32_t decline_pc),
                    bool guarded, bool verbose);
 // S32_FTIER=jit[:N]: dbt_ftier_load sets the counters up and returns 1;
 // when one runs out (dbt_ftier_wanted) the dispatcher calls this, which
@@ -76,6 +77,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
 // entries, for dbt_ftier_patch_entry
 int dbt_ftier_jit_wave(dbt_cpu_state_t *cpu, const uint32_t **added);
 int dbt_ftier_jit_taken(int *waves, uint64_t *osrs);  // the functions the waves translated; waves; entries at loop heads
+bool dbt_ftier_osr_only(uint32_t pc);
 bool dbt_ftier_osr(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t *next);
 // A fault at host_pc in the tier's code: the guest pc, and the address
 // from the host registers x[0..31] (false when host_pc is not an access)

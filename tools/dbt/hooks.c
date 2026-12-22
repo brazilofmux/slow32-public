@@ -259,10 +259,14 @@ static uint64_t hook_calls[NDEFS], hook_declines[NDEFS];
 
 int dbt_hook_call(dbt_cpu_state_t *cpu, uint8_t *mem, uint32_t idx)
 {
-    const dbt_hook_t *h = &cpu->hooks[idx];
-    hook_calls[h->def]++;
-    int r = hook_defs[h->def].fn(cpu, mem);
-    if (r != HK_DONE) hook_declines[h->def]++;
+    return dbt_hook_run(cpu, mem, cpu->hooks[idx].def);
+}
+
+int dbt_hook_run(dbt_cpu_state_t *cpu, uint8_t *mem, uint32_t def)
+{
+    hook_calls[def]++;
+    int r = hook_defs[def].fn(cpu, mem);
+    if (r != HK_DONE) hook_declines[def]++;
     return r;
 }
 

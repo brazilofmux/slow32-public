@@ -3837,7 +3837,7 @@ uint32_t *(*dbt_ftier_count_at)(uint32_t pc);
 uint32_t *(*dbt_ftier_count_in)(uint32_t pc);
 uint32_t dbt_ftier_wanted;
 
-static void emit_ftier_count(translate_ctx_t *ctx, uint32_t *ctr, uint32_t pc, bool loop_head) {
+static void emit_ftier_count(translate_ctx_t *ctx, uint32_t *ctr, uint32_t pc, bool in_block) {
     emit_ctx_t *e = &ctx->emit;
     flush_pending_cond(ctx);                    // on both paths, as a loop head does
     flush_pending_write(ctx);
@@ -3847,15 +3847,16 @@ static void emit_ftier_count(translate_ctx_t *ctx, uint32_t *ctr, uint32_t pc, b
     emit_str_w32_imm(e, W17, W16, 0);
     size_t skip = emit_offset(e);
     emit_cbnz_w32(e, W17, 0);
-    // The registers that differ from cr: those dirty here, and at a loop
-    // head those the loop writes, which a back-edge brings here in host
-    // registers without storing them (as the deferred exits allow for).
-    // Not before the prologue: nothing is in host registers there.
+    // The registers that differ from cr: those dirty here, and those a loop
+    // in the block writes, which a back-edge brings round in host registers
+    // without storing them (as the deferred exits allow for) -- to anywhere
+    // in the loop, not its head alone (DBT-39).  Not before the prologue:
+    // nothing is in host registers there.
     if (ctx->reg_cache_enabled)
         for (int i = 0; i < REG_ALLOC_SLOTS; i++) {
             int8_t g = ctx->reg_alloc[i].guest_reg;
             if (g <= 0) continue;
-            if (ctx->reg_alloc[i].dirty || (loop_head && (ctx->loop_written_regs & (1u << (uint8_t)g))))
+            if (ctx->reg_alloc[i].dirty || (in_block && (ctx->loop_written_regs & (1u << (uint8_t)g))))
                 emit_str_w32_imm(e, reg_alloc_hosts[i], W20, GUEST_REG_OFFSET(g));
         }
     emit_mov_x64_imm64(e, W16, (uint64_t)(uintptr_t)&dbt_ftier_wanted);
@@ -5094,7 +5095,7 @@ retry_translate:
             uint32_t *ctr = ctx->guest_pc != guest_pc ? dbt_ftier_count_at(ctx->guest_pc) : NULL;
             if (!ctr && (ctx->guest_pc != guest_pc || is_backedge_target(ctx, ctx->guest_pc)))
                 ctr = dbt_ftier_count_in(ctx->guest_pc);
-            if (ctr) emit_ftier_count(ctx, ctr, ctx->guest_pc, is_backedge_target(ctx, ctx->guest_pc));
+            if (ctr) emit_ftier_count(ctx, ctr, ctx->guest_pc, true);
         }
 
         uint32_t raw = *(uint32_t *)(cpu->mem_base + ctx->guest_pc);

@@ -19,12 +19,14 @@
 # and tests/ftier-known.c, the 64-bit divisions and memory routines the
 # tier does itself, must print what the DBT prints without it; so must
 # tests/ftier-stack.c, longjmps past the tier, collectors that scan the
-# stack and coroutines, and tests/ftier-big.sh, a function out of reach.
+# stack and coroutines; tests/ftier-conv.c, functions that do not keep the
+# calling convention; tests/ftier-count.sh, counters that run out inside a
+# loop; and tests/ftier-big.sh, a function out of reach.
 # Every run has a time limit: a hang is a failure.
 #
 # After a change to ftier_a64.c or the DBT's tier, hook stubs or dispatch.
-# arm64 only.  ~45 s, the harnesses reusing what they built; FAST=1 skips
-# them (~15 s).
+# arm64 only.  ~2 min, the harnesses reusing what they built; FAST=1 skips
+# them (~30 s).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/../.."
@@ -130,7 +132,8 @@ if [ -x "$CLANG" ]; then
         local a b m
         a=$(lim 60 "$DBT" "$2" 2>&1)
         case "$3$a" in ran*fault*|ran) echo "FAIL $1: not without the tier either"; fail=$((fail+1)); return;; esac
-        for m in all jit:1; do
+        # jit:1 never runs out inside a loop already going round (DBT-39)
+        for m in all jit:1 jit:5 jit:20; do
             b=$(lim 60 env S32_FTIER=$m "$DBT" "$2" 2>&1)
             if [ -n "$a" ] && [ "$a" = "$b" ]; then
                 echo "ok   $1, $m"; pass=$((pass+1))
@@ -147,6 +150,19 @@ if [ -x "$CLANG" ]; then
             echo "FAIL ftier-stack $c: did not build"; fail=$((fail+1))
         fi
     done
+    if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$HERE/tests/ftier-conv.c" "$HERE/tests/ftier-conv.s" \
+            -o "$W/conv.s32x" > "$W/cc.log" 2>&1; then
+        against ftier-conv "$W/conv.s32x" ran
+    else
+        echo "FAIL ftier-conv: did not build"; fail=$((fail+1))
+    fi
+    "$HERE/tests/ftier-count.sh" "$W/count"
+    if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$W/count.c" "$W/count.s" \
+            -o "$W/count.s32x" > "$W/cc.log" 2>&1; then
+        against ftier-count "$W/count.s32x" ran
+    else
+        echo "FAIL ftier-count: did not build"; fail=$((fail+1))
+    fi
     "$HERE/tests/ftier-big.sh" "$W/big"
     if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$W/big.c" "$W/big.s" -o "$W/bigp.s32x" \
             > "$W/cc.log" 2>&1; then
@@ -160,7 +176,7 @@ if [ -x "$CLANG" ]; then
         echo "FAIL ftier-big: did not build"; fail=$((fail+1))
     fi
 else
-    echo "skip ftier-fault, ftier-known, ftier-stack, ftier-big (no clang for SLOW-32; set CLANG)"
+    echo "skip ftier-fault, ftier-known, ftier-stack, ftier-conv, ftier-count, ftier-big (no clang for SLOW-32; set CLANG)"
 fi
 
 if [ -z "${FAST:-}" ]; then
@@ -183,6 +199,13 @@ if [ -z "${FAST:-}" ]; then
         echo "ok   run-kit-differential.sh, jit:5 ($(grep -o "[0-9][0-9]* agree" "$W/kit.log" | tail -1))"; pass=$((pass+1))
     else
         echo "FAIL run-kit-differential.sh, jit:5"; sed -n '/DIVERGENCES/,$p' "$W/kit.log" | head -8; fail=$((fail+1))
+    fi
+    # the compiler, assembler and linker on their own sources: large
+    # programs that translate a routine long before its callers (DBT-38)
+    if (cd "$ROOT/regression" && lim 1800 env S32_FTIER=jit:5 WORK="$W/kt" ./run-kit-tools-differential.sh > "$W/kt.log" 2>&1); then
+        echo "ok   run-kit-tools-differential.sh, jit:5 ($(grep -o "[0-9][0-9]* agree" "$W/kt.log" | tail -1))"; pass=$((pass+1))
+    else
+        echo "FAIL run-kit-tools-differential.sh, jit:5"; tail -5 "$W/kt.log"; fail=$((fail+1))
     fi
 fi
 

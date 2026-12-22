@@ -69,6 +69,20 @@ def memop(ops):
     return base, int(m.group(2).replace('+', ''))
 
 
+REGNO = {'zero': 0, 'sp': 29, 'fp': 30, 'lr': 31}
+REGNO.update(('r%d' % r, r) for r in range(32))
+
+
+def reads(op, ops):
+    """The registers an instruction reads, from its text."""
+    regs = [REGNO[t] for t in re.findall(r'\b(?:r\d+|zero|sp|fp|lr)\b', ops)]
+    if op[0] == 'f' and op.split('.')[-1] in ('d', 'l', 'lu'):     # pairs, by what it converts from
+        regs += [r + 1 for r in regs[1:] if 0 < r < 31]
+    if op in NOWRITE:
+        return set(regs)
+    return set(regs[1:])
+
+
 def analyse(fn_insns, start, end, labels):
     byaddr = {pc: i for i, (pc, *_r) in enumerate(fn_insns)}
     n = len(fn_insns)
@@ -176,6 +190,7 @@ def analyse(fn_insns, start, end, labels):
                             O.discard(w)
         if op in ('jal', 'jalr') and rd != 0:
             kind = 'call'
+            O.add(0)                    # a call has been made on every way here
             for r in [r for r in newbases if r not in CS]:
                 del newbases[r]
         exits = False
@@ -205,6 +220,17 @@ def analyse(fn_insns, start, end, labels):
                 if m != state[s]:
                     state[s] = m
                     work.append(s)
+    # its caller's registers, read before any way here has written them:
+    # passed by a convention of its own (a save is no read; and what it has
+    # saved and reads after a call is that call's answer)
+    for i, (_sp, bases, O, saved) in state.items():
+        _pc, raw, op, ops = fn_insns[i]
+        rs1, rs2 = (raw >> 15) & 31, (raw >> 20) & 31
+        own = reads(op, ops) & (O - {0, 31} - (set(dict(saved)) if 0 in O else set()))
+        if op == 'stw' and (rs1 == 29 or rs1 in dict(bases)):
+            own.discard(rs2)
+        for r in sorted(own):
+            reasons.add('reads a callee-saved register: r%d' % r)
     if any(s[0] == 'X' for s in state.values()):
         reasons.add('sp not constant')
     return reasons, kinds

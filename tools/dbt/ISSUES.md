@@ -1226,3 +1226,63 @@ A call to setjmp through a linker's stub was not seen as one either; now
 stubs are followed.  Tests: tools/dbt/tests/ftier-stack.c and
 ftier-big.sh, in ftier-test.sh; all of them fail with the tier of
 615521fa.
+
+## 38. Both Tiers Trusted Callees That Do Not Keep C's Convention (FIXED 2026-12-22)
+
+A function of a tier holds its caller's r11-r28 in host registers, or
+leaves their entry values where they were, across a call; it passes
+r3-r10 and takes back r1 and r2.  A callee was judged by one thing, that
+it restores r11-r28 by its own shape.  Correct assembly can do otherwise,
+and each of these printed a wrong answer without notice:
+
+- a function that ends by a jump into one that answers in r11 and r12;
+- an answer in one of r3-r10, or a caller that knows its callee leaves
+  one of them alone: the tier dropped what was in them at a return;
+- an argument in r1 or r2, or a callee that reads its caller's r15: the
+  caller had it in a host register only;
+- in the LLVM tier, any callee at all: tier.py took a function on its own
+  shape, whatever it called.  Some of its runs never ended.
+
+Now `conforming` counts all that a function ends in, and refuses one that
+reads a callee-saved register it has not written; and a pass over the
+program (`private_conventions`) finds the functions that take r1 or r2
+and those after which a caller reads r3-r10.  The first kind is called
+exactly, the second left to the blocks.  tier.py and shape.py have the
+same rules, and name the callee.  Of SQLite's 2,501 functions the pass
+marks three, of Lua's 1,344 nine: those that never return, whose calls
+have other code after them, and two that read a register before setting
+it.  It takes 5 ms on SQLite.  Not seen: a read past a table's jump or a
+jump to another function, a register read that some way there has
+written, and a callee reached only through a pointer.
+
+No program in the tree is known to have met any of these: compilers keep
+the convention, and the kit's division helper, which does not, was called
+exactly already.
+
+One more was in round 11 of the tier (docs/plans/dbt-function-tier.md)
+and never committed: the tier's functions are in the hook table, a hook
+was taken to keep the convention by its contract, and round 11 began to
+translate functions that do not.  run-kit-tools-differential.sh under
+`jit:5` found it with every other leg green; it is in ftier-test.sh now.
+
+Tests: tools/dbt/tests/ftier-conv.c and .s, in ftier-test.sh and
+tools/lifter/tier-test.sh.  The f4fcce5c tier fails them in every mode.
+
+## 39. A Counter Inside a Loop Left Registers Behind (FIXED 2026-12-22)
+
+`S32_FTIER=jit` puts counters in the blocks, at functions' entries and at
+loop heads.  One that runs out stores the registers that differ from the
+register file and goes to the dispatcher.  In a block that holds a loop,
+a register the loop writes comes round the back-edge in its host register
+alone.  The counter allowed for that at the head of the loop but not at a
+second loop head partway through the body, so a pass after the first left
+behind what was written further down, and a correct program printed a
+wrong answer: `NUMVAL-C` gave 0, and four more COBOL tests differed, all
+through libcob's `numval_scan`, and only at counts that run out there
+(`jit:5`, `jit:6`, `jit:20`).  In every build since the JIT's loop
+counters (round 8).
+
+Fix: `emit_ftier_count` stores what the block's loop writes wherever in
+the block it stands, as the deferred exits do.  Found by running COBOL's
+own suite under the tier, which no gate did.  Test:
+tools/dbt/tests/ftier-count.sh, in ftier-test.sh.

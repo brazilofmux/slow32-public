@@ -90,6 +90,10 @@ typedef struct {
     // The function tier's lr for a call between its functions: the
     // sentinel of the next level of calls out (dbt.c, TIER_SENTINEL)
     uint32_t tier_lr;
+    // what the function tier's code reads by one load (ftier_a64.c)
+    void    *tier_entries;  // register entries by guest pc / 4, offsets in tier_code
+    void    *tier_code;
+    void    *tier_callout, *tier_finish, *tier_native, *tier_hook;
 
     // Guest memory (simple flat model for Stage 1)
     // Offset: 0xA8

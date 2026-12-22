@@ -369,11 +369,10 @@ Correctness: Lua's eleven tests print with the tier what they print
 without, three of them through call-outs.  A test of errors raised in
 metamethods that tiered functions call out to, caught by a `pcall`
 outside, between or beyond the tiered frames, prints what native Lua
-prints; three of its errors unwind host frames.  One gap: an error
-that unwinds past every tiered frame leaves the program running, still
-correct, inside the nested loop.  Its host frames are never released, so
-a program that does that often would exhaust the host stack.  The fix
-is the one above: `setjmp` and `longjmp` known by name.
+prints; three of its errors unwind host frames.  An error that unwinds
+past every tiered frame used to leave the program inside the nested loop
+with its host frames never released; `longjmp` is a hook since
+2026-12-22 (below).
 
 What the prototype says for the tier itself:
 
@@ -914,20 +913,60 @@ tiers:
   does and goes back to the dispatcher of the level that ran setjmp's
   caller, so no level is left behind.
 
+### Round 11 of step 2: COBOL's shapes, and less fixed cost (2026-12-22)
+
+Two aims: the constant work around every store, frame and call, and the
+short COBOL report that ran slower under the tier than without it.
+
+What every function pays:
+
+- The W^X limit stays in x29, and the DBT's tables and routines are
+  fields beside the register file, so a store's check is a compare and
+  a branch and a call loads one address, not a 64-bit constant.
+- The frame check is one subtract, shift and branch in line for a frame
+  in the usual part of the stack; the whole check is out of line.
+- sp stays in its host register across a call to a function of the tier.
+- A call or a tail call to any hooked routine calls the hook in place.
+- A loop-head entry of a function translated already no longer starts an
+  empty wave.
+
+What s32-cobc writes that the tier refused.  The report spent 73% of its
+instructions in three pieces of code it would not take:
+
+- **Paragraphs have no symbol.**  A PROCEDURE DIVISION looked like one
+  function.  Every target of a call is a function's start now.
+- **PERFORM comes back by an address in a register.**  A label whose
+  address a function makes with `lui` and `addi` is a target of its
+  indirect jumps.
+- **PERFORM of a range in another part** jumps out with the frame up.
+  The function is taken, and that jump goes back to the blocks.
+- **Parts change callee-saved registers and say nothing.**  They are
+  taken, write them back at each return, and are called exactly.
+
+Best of 5, the same machine and hour (Gi: 10^9 host instructions):
+
+| | plain | before | now |
+|---|---|---|---|
+| SQLite | 1.264 s | 0.631 s, 16.70 Gi | 0.623 s, 15.61 Gi |
+| Lua | 1.179 s | 0.535 s, 16.48 Gi | 0.512 s, 14.47 Gi |
+| COBOL report | 0.149 s | 0.188 s, 5.50 Gi | 0.127 s, 3.59 Gi |
+| stage08 cc, one file | 0.115 s | 0.136 s, 2.19 Gi | 0.143 s, 2.29 Gi |
+
+The compiler on one file is slower than without the tier, and a little
+slower than before, although it retires a quarter fewer instructions:
+0.1 s is too short to pay for the counters, the waves, and the pass of
+DBT-38 (3 ms of it).
+
+Checking this round found wrong answers the tier had been giving before
+it: DBT-38, callees with conventions of their own, in both tiers, and
+DBT-39, a counter inside a loop.
+
 ### Paused here, 2026-12-21: what is left
 
 With the JIT, the in-house tier is ahead of the LLVM tier on SQLite and
 Lua.  The work stops here for now.  What is known to be left, in no
 order:
 
-- **Calls from the tier to hooked routines.**  The blocks call a hook
-  through its stub; the tier goes out through `tier_call`, which looks
-  for thunks, then native routines, then the hook.  COBOL programs live
-  on their runtime's hooks: a short report program makes 1.1 million
-  calls to `cob_get_num` and `cob_put_num_x`, and is slower under the
-  tier (0.14 s plain, 0.20 s with `jit`, 0.19 s with `all`).  A direct
-  call to a hook could call `dbt_hook_call` as the stub does, with the
-  decline going out.  This is the next lever for COBOL.
 - **Short programs.**  A wave's analysis and translation is a real share
   of a 0.1 s run, and the counters cost 1-5% while code waits.  The
   count, and whether a short run should take the tier at all, are open.

@@ -25,6 +25,7 @@ int dbt_hook_at(const dbt_cpu_state_t *cpu, uint32_t guest_pc);
 
 // The routine hook `idx` stands for (hooks.c's table), or NULL for a
 // function of a tier.
+int dbt_hook_run(dbt_cpu_state_t *cpu, uint8_t *mem, uint32_t def);   // as dbt_hook_call, by its definition
 const char *dbt_hook_name(const dbt_cpu_state_t *cpu, int idx);
 
 // Fill cpu->hooks from the guest's symbol table.  lookup(user, name)

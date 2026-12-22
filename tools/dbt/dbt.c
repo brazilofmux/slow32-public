@@ -2112,9 +2112,11 @@ static uint64_t dbt_ftier_finish(uint32_t pc, uint32_t sp)
 static void ftier_jit(void)
 {
     dbt_ftier_wanted = 0;
-    const uint32_t *added;
-    int n = dbt_ftier_jit_wave(tier_cpu, &added);
-    for (int i = 0; i < n; i++) dbt_ftier_patch_entry(tier_ctx, added[i]);
+    if (!dbt_ftier_osr_only(tier_cpu->pc)) {
+        const uint32_t *added;
+        int n = dbt_ftier_jit_wave(tier_cpu, &added);
+        for (int i = 0; i < n; i++) dbt_ftier_patch_entry(tier_ctx, added[i]);
+    }
     // the activation whose counter ran out, if its function is translated
     // now: on in it, from the loop head the blocks stopped at
     uint32_t next;
@@ -2132,6 +2134,19 @@ static uint64_t dbt_ftier_native(uint32_t pc, uint32_t a3, uint32_t a4, uint32_t
     cpu->regs[3] = a3; cpu->regs[4] = a4; cpu->regs[5] = a5;
     cpu->regs[29] = sp;
     return tier_call(cpu, pc, sp);
+}
+
+// A call from a function of the DBT's own tier to a hooked routine, the
+// arguments and sp in the register file: the hook, or if it declines the
+// guest's own, as a call out
+static uint64_t dbt_ftier_hook(uint32_t def, uint32_t decline_pc)
+{
+    dbt_cpu_state_t *cpu = tier_cpu;
+    uint32_t sp = cpu->regs[29];
+    if (dbt_hook_run(cpu, cpu->mem_base, def) == HK_DONE)
+        return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
+    tier_callouts++;
+    return tier_nest(cpu, decline_pc, NULL, false, sp, cpu->regs[31]);
 }
 
 // A call out of a function of the DBT's own tier: it has stored the
@@ -3220,7 +3235,7 @@ int main(int argc, char **argv) {
                                                  dbt_ftier_callout, dbt_ftier_fault,
                                                  g_guard_lo ? (uint32_t)(g_guard_lo - cpu.mem_base) : 0,
                                                  g_guard_hi ? (uint32_t)(g_guard_hi - cpu.mem_base) : 0,
-                                                 &ftier_deopts, dbt_ftier_finish, dbt_ftier_native,
+                                                 &ftier_deopts, dbt_ftier_finish, dbt_ftier_native, dbt_ftier_hook,
                                                  g_mem_reserved, verbose);
                 tier_count += ftier_count;
                 dbt_hooks_sort(&cpu);

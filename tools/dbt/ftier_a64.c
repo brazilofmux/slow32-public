@@ -56,7 +56,9 @@
 #define BIT(r)   (1u << (r))
 #define CR(r)    ((r) * 4)                // in the register file the tier is handed
 
-enum { K_NONE, K_FRAME, K_SAVE, K_RESTORE, K_CALL, K_RET, K_TAIL, K_TJUMP };
+// K_LEAVE: a jump out of the function with its frame up, into another's
+// code (s32-cobc's PERFORM of a range in another part): back to the blocks
+enum { K_NONE, K_FRAME, K_SAVE, K_RESTORE, K_CALL, K_RET, K_TAIL, K_TJUMP, K_LEAVE };
 
 typedef struct {
     bool set, spx;
@@ -104,6 +106,7 @@ typedef struct {
     const uint32_t *nocall; int nnocall;  // calls the tier refuses: setjmp's
     const uint32_t *ptrs; uint32_t nptrs; // words in rodata that point into code, sorted
     bool shape_only;                    // analyse() for conformance alone
+    bool lost;                          // some return leaves callee-saved registers changed
     bool has_exact;                     // some call is exact: entry values kept in the frame
     bool has_direct;                    // some call is direct: lr's entry value kept too
     uint32_t Z;                         // the callee-saved registers whose entry values are kept
@@ -192,6 +195,16 @@ static uint32_t defs_of(const decoded_inst_t *d) {
         return BIT(d->rd);
     }
     return writes_rd(d) ? BIT(d->rd) : 0;
+}
+static bool is_store(uint8_t op);
+static uint32_t fp_uses(const decoded_inst_t *d);
+// What an instruction that is no jump reads
+static uint32_t uses_of(const decoded_inst_t *d) {
+    if (is_store(d->opcode)) return BIT(d->rs1) | BIT(d->rs2);
+    if (d->opcode == OP_JAL) return 0;
+    if (fp_op(d->opcode)) return fp_uses(d);
+    if (d->format == FMT_R || d->format == FMT_B) return BIT(d->rs1) | BIT(d->rs2);
+    return d->format == FMT_I ? BIT(d->rs1) : 0;
 }
 static uint32_t fp_uses(const decoded_inst_t *d) {
     uint32_t u = 0;
@@ -286,6 +299,7 @@ static const char *step(fn_t *fn, int i, const sst_t *in, sst_t *out) {
         if (d->rd != 31) return "a link register other than lr";
         x->kind = K_CALL;
         out->bm &= CSMASK;
+        out->O |= 1;                    // bit 0: a call has been made on every way here
     }
     if (op == OP_JALR && d->rd == 0) {
         if (d->rs1 == 31 && d->imm == 0) {
@@ -299,11 +313,22 @@ static const char *step(fn_t *fn, int i, const sst_t *in, sst_t *out) {
     }
     if (op == OP_JAL && d->rd == 0) {
         uint32_t t = x->pc + d->imm;
-        if (t < fn->start || t >= fn->start + 4u * fn->n) { x->kind = K_TAIL; exits = true; }
+        if (t < fn->start || t >= fn->start + 4u * fn->n) {
+            if (!in->spx && in->sp != 0) {
+                if (fn->shape_only) return "leaves with its frame up";
+                x->kind = K_LEAVE;
+            } else { x->kind = K_TAIL; exits = true; }
+        }
     }
     if (exits) {
         if (out->spx || out->sp != 0) return "sp unbalanced at exit";
-        if ((CSMASK & ~out->O) != 0) return "callee-saved not restored";
+        // not all the callee-saved registers back: not for a caller that
+        // counts on them (conforming), which calls it exactly; here every
+        // return writes them, as after an exact call.  lr it must have
+        if (CSMASK & ~out->O) {
+            if (fn->shape_only || !(out->O & BIT(31))) return "callee-saved not restored";
+            fn->lost = true;
+        }
     }
     return NULL;
 }
@@ -331,12 +356,15 @@ static bool supported(const decoded_inst_t *d) {
 
 static const char *analyse(fn_t *fn);
 
+#define CONF_SHAPE 2                    // by its own shape, the functions it ends in by a jump not looked at
+
 // The loader's view of the program, for conforming()
 static struct {
     dbt_cpu_state_t *cpu;
     const uint32_t *starts; uint32_t ns;
     const uint32_t *ptrs; uint32_t nptrs;
-    int8_t *conf;                       // per start: -1 not yet, 0 no, 1 keeps the convention
+    uint8_t *priv;                      // per start: PRIV_ANSWERS, PRIV_TAKES
+    int8_t *conf;                       // per start: -1 not yet, 0 no, 1 keeps the convention, CONF_SHAPE
     bool *tiered;                       // per start: will be translated (direct calls go to it)
     void **code;                        // per start: where it was
     struct { uint32_t *site; uint32_t target; uint32_t op; } *bl; int nbl;   // the BLs and Bs to patch
@@ -396,25 +424,185 @@ static void fn_free(fn_t *fn) { free(fn->f); free(fn->st); free(fn->orph); }
 // clobbers anyway -- is followed to where it goes, as tier_call follows
 // it.  A hooked routine keeps the convention by its hook's contract, and
 // memcpy and its kind by the DBT's native ones (tier_native).
-static bool conforming(uint32_t addr) {
+// The target of a jalr whose register the two instructions before it set
+// (the kit's far calls), or 0
+static uint32_t known_pointer(uint32_t pc) {
+    if (pc < 8) return 0;
+    const uint32_t *w = (const uint32_t *)(ld.cpu->mem_base + pc - 8);
+    decoded_inst_t a = decode_instruction(w[0]), b = decode_instruction(w[1]), c = decode_instruction(w[2]);
+    if (a.opcode != OP_LUI || b.opcode != OP_ADDI || c.opcode != OP_JALR || !a.rd ||
+        b.rd != a.rd || b.rs1 != a.rd || c.rs1 != a.rd || c.imm) return 0;
+    uint32_t t = (uint32_t)a.imm + (uint32_t)b.imm;
+    return t < ld.cpu->code_limit && !(t & 3) ? t : 0;
+}
+
+// Which functions assembly calls by a convention of its own, by what is
+// read around calls: r3-r10 after one (PRIV_ANSWERS: an answer there, or a
+// register its caller knows it leaves alone -- C keeps nothing in them),
+// or r1 and r2 at an entry (PRIV_TAKES).  Liveness of r1-r10, a function at
+// a time; one that answers so and ends in, or passes on, what another
+// leaves there makes that one answer so too.  A call that never returns has
+// other code after it, and what it calls is taken to answer: that costs
+// nothing.  Not seen: a read past a jump through a table or a jump to
+// another function (one that takes `...' stores all ten), and a callee
+// reached only through a pointer.
+enum { PRIV_ANSWERS = 1, PRIV_TAKES = 2 };
+#define ANSWERS "its callers read an argument register after it"
+#define LIVE_ANS 0x7F8u
+#define LIVE_TEN 0x7FEu
+typedef struct { uint16_t use, def, live; uint8_t kind, back; int32_t t; } li_t;   // back: jumped back to
+enum { L_PLAIN, L_BRANCH, L_JUMP, L_CALL, L_RET, L_STOP };
+
+// one function's liveness, from what is known of others' code it jumps into
+static bool live_ten(li_t *l, uint32_t lo, uint32_t hi, uint32_t ans) {
+    bool any = false;
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t i = hi; i-- > lo;) {
+            uint32_t v = l[i + 1].live, to = l[i].t >= 0 ? l[l[i].t].live : 0;
+            switch (l[i].kind) {
+            case L_PLAIN:  v = (v & ~l[i].def) | l[i].use; break;
+            case L_BRANCH: v |= to | l[i].use; break;
+            case L_JUMP:   v = to; break;
+            case L_RET:    v = ans; break;
+            default:       v = l[i].use; break;
+            }
+            if (v == l[i].live) continue;
+            l[i].live = (uint16_t)v;
+            any = true;
+            if (l[i].back) changed = true;      // read already this time round, by what jumps here
+        }
+    }
+    return any;
+}
+static uint8_t *private_conventions(void) {
+    const dbt_cpu_state_t *cpu = ld.cpu;
+    const uint32_t *w = (const uint32_t *)cpu->mem_base;
+    uint32_t n = cpu->code_limit / 4, ns = ld.ns;
+    uint8_t *priv = calloc(ns ? ns : 1, 1), *todo = malloc(ns ? ns : 1), *starts = calloc((size_t)n + 1, 1);
+    li_t *l = calloc((size_t)n + 1, sizeof(li_t));
+    uint16_t *ans = calloc(ns ? ns : 1, sizeof(uint16_t));
+    for (uint32_t k = 0; k < ns; k++) starts[ld.starts[k] / 4] = 1;
+    // what most instructions read and write, by opcode: 1 rs1, 2 rs2, 4 rd
+    uint8_t rw[128];
+    for (uint32_t op = 0; op < 128; op++) {
+        decoded_inst_t d = decode_instruction(op | 1u << 7 | 2u << 15 | 3u << 20);
+        uint32_t u = uses_of(&d), f = defs_of(&d);
+        bool jumps = op == OP_JAL || op == OP_JALR || op == OP_HALT || d.format == FMT_B;
+        rw[op] = jumps || fp_op((uint8_t)op) ? 0x80 : (u & BIT(2) ? 1 : 0) | (u & BIT(3) ? 2 : 0) | (f & BIT(1) ? 4 : 0);
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        uint8_t m = rw[w[i] & 127];
+        l[i].t = -1;
+        if (!(m & 0x80)) {
+            l[i].use = ((m & 1 ? BIT(w[i] >> 15 & 31) : 0) | (m & 2 ? BIT(w[i] >> 20 & 31) : 0)) & LIVE_TEN;
+            l[i].def = (m & 4 ? BIT(w[i] >> 7 & 31) : 0) & LIVE_TEN;
+            continue;
+        }
+        decoded_inst_t d = decode_instruction(w[i]);
+        uint32_t t = 4 * i + (uint32_t)d.imm + (d.format == FMT_B ? 4 : 0);    // a branch's is from the next
+        int32_t ti = t < cpu->code_limit && !(t & 3) ? (int32_t)(t / 4) : -1;
+        if (d.opcode == OP_JAL) { l[i].kind = d.rd ? L_CALL : L_JUMP; l[i].t = ti; }
+        else if (d.opcode == OP_JALR && d.rd) {
+            l[i].kind = L_CALL; l[i].use = BIT(d.rs1) & LIVE_TEN;
+            t = known_pointer(4 * i);
+            if (t) l[i].t = (int32_t)(t / 4);
+        }
+        else if (d.opcode == OP_JALR) { l[i].kind = d.rs1 == 31 ? L_RET : L_STOP; l[i].use = BIT(d.rs1) & LIVE_TEN; }
+        else if (d.format == FMT_B) { l[i].kind = L_BRANCH; l[i].t = ti; l[i].use = uses_of(&d) & LIVE_TEN; }
+        else if (d.opcode == OP_HALT) l[i].kind = L_STOP;
+        else { l[i].use = uses_of(&d) & LIVE_TEN; l[i].def = defs_of(&d) & LIVE_TEN; }
+    }
+    // 1: to do; 2: jumps into the middle of another, whose code may change
+    memset(todo, 1, ns ? ns : 1);
+    for (uint32_t k = 0; k < ns; k++)
+        for (uint32_t i = ld.starts[k] / 4, hi = fn_end(ld.starts[k]) / 4, lo = i; i < hi; i++)
+            if ((l[i].kind != L_JUMP && l[i].kind != L_BRANCH) || l[i].t < 0) continue;
+            else if ((uint32_t)l[i].t >= lo && (uint32_t)l[i].t < hi) l[l[i].t].back |= (uint32_t)l[i].t <= i;
+            else {
+                if (starts[l[i].t] && l[i].kind == L_JUMP) l[i].t = -2 - l[i].t;     // to a function: not followed
+                else todo[k] = 3;
+            }
+    for (bool more = true; more;) {
+        more = false;
+        for (uint32_t k = ns; k-- > 0;) {
+            if (!todo[k]) continue;
+            uint32_t lo = ld.starts[k] / 4, hi = fn_end(ld.starts[k]) / 4;
+            bool fresh = todo[k] & 1;
+            todo[k] &= 2;
+            if (!live_ten(l, lo, hi, ans[k]) && !fresh) continue;
+            if (todo[k]) more = true;
+            for (uint32_t i = lo; i < hi; i++) {
+                uint32_t a = l[i].kind == L_CALL ? l[i + 1].live & LIVE_ANS : l[i].kind == L_JUMP ? ans[k] : 0;
+                int32_t t = l[i].t < -1 ? -2 - l[i].t : l[i].t;
+                if (!a || t < 0 || (l[i].kind == L_CALL && i + 1 == hi)) continue;
+                int nst; uint32_t rd[4], v[4];
+                int to = start_index(through_stubs(cpu, 4 * (uint32_t)t, &nst, rd, v));
+                if (to < 0 || (ans[to] | a) == ans[to]) continue;
+                ans[to] |= (uint16_t)a;
+                todo[to] |= 1;
+                more = true;
+            }
+        }
+    }
+    for (uint32_t k = 0; k < ns; k++)
+        priv[k] = (ans[k] ? PRIV_ANSWERS : 0) | (l[ld.starts[k] / 4].live & (BIT(1) | BIT(2)) ? PRIV_TAKES : 0);
+    free(l); free(ans); free(todo); free(starts);
+    return priv;
+}
+
+// 1 if what is at addr keeps the convention, 0 if not, or -1 - k: as
+// function k does (*k its index either way, or -1)
+static int conf_target(uint32_t addr, int *k) {
     const dbt_cpu_state_t *cpu = ld.cpu;
     int nstub; uint32_t rd[4], v[4];
+    *k = -1;
     addr = through_stubs(cpu, addr, &nstub, rd, v);
-    for (int k = 0; k < nstub; k++) if (!(CALLDEF & BIT(rd[k]))) return false;
-    if (dbt_hook_at(cpu, addr) >= 0) return true;
+    for (int q = 0; q < nstub; q++) if (!(CALLDEF & BIT(rd[q]))) return 0;
+    int hk = dbt_hook_at(cpu, addr);        // a function of the tier is a hook too, and may not keep it
+    if (hk >= 0 && !cpu->hooks[hk].tier_fn) return 1;
     if (cpu->intrinsics_enabled && (addr == cpu->intrinsic_memcpy || addr == cpu->intrinsic_memmove ||
                                     addr == cpu->intrinsic_memset || addr == cpu->intrinsic_memcmp))
-        return true;
-    uint32_t lo = 0, hi = ld.ns;
-    while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ld.starts[m] < addr) lo = m + 1; else hi = m; }
-    if (lo >= ld.ns || ld.starts[lo] != addr) return false;
-    if (ld.conf[lo] < 0) {
+        return 1;
+    *k = start_index(addr);
+    if (*k < 0 || ld.priv[*k]) return 0;
+    if (ld.conf[*k] < 0) {
         fn_t c = { .shape_only = true };
         fn_init(&c, addr);
-        ld.conf[lo] = c.n > 0 && analyse(&c) == NULL;
+        ld.conf[*k] = c.n > 0 && analyse(&c) == NULL ? CONF_SHAPE : 0;
         fn_free(&c);
     }
-    return ld.conf[lo] == 1;
+    return ld.conf[*k] == CONF_SHAPE ? -1 : ld.conf[*k];
+}
+// Its own shape, and that of every function it ends in by a jump, however
+// many jumps on: the last one returns to the caller
+static bool conforming(uint32_t addr) {
+    int k, r = conf_target(addr, &k);
+    if (r >= 0) return r;
+    const uint32_t *w = (const uint32_t *)ld.cpu->mem_base;
+    int *todo = malloc(sizeof(int)), n = 1, cap = 1;
+    todo[0] = k;
+    bool ok = true;
+    for (int q = 0; q < n && ok; q++) {
+        uint32_t lo = ld.starts[todo[q]], hi = fn_end(lo);
+        for (uint32_t a = lo; a < hi && ok; a += 4) {
+            if ((w[a / 4] & 0xFFF) != OP_JAL) continue;             // jal zero
+            uint32_t t = a + (uint32_t)decode_instruction(w[a / 4]).imm;
+            if (t >= lo && t < hi) continue;
+            int to;
+            r = conf_target(t, &to);
+            if (r >= 0) { ok = r; continue; }
+            bool seen = false;
+            for (int m = 0; m < n && !seen; m++) seen = todo[m] == to;
+            if (seen) continue;
+            if (n == cap) { cap *= 2; todo = realloc(todo, cap * sizeof(int)); }
+            todo[n++] = to;
+        }
+    }
+    if (ok) for (int q = 0; q < n; q++) ld.conf[todo[q]] = 1;
+    else ld.conf[k] = 0;
+    free(todo);
+    return ok;
 }
 
 static const char *analyse(fn_t *fn) {
@@ -460,20 +648,34 @@ static const char *analyse(fn_t *fn) {
         if (d->opcode == OP_JALR && d->rd == 0 && !(d->rs1 == 31 && d->imm == 0)) ijump = true;
     }
     // a table jump's targets: what nothing else reaches (shape.py's rule),
-    // and what a word in rodata points to, as the lifter finds tables
+    // what a word in rodata points to, as the lifter finds tables, and a
+    // label whose address the function makes itself, with lui and addi (C's
+    // goto *p; COBOL's PERFORM comes back by one).  One it misses goes back
+    // to the blocks at the jump.
     fn->norph = 0;
     if (ijump) {
-        uint32_t lo = 0, hi = fn->nptrs;
-        while (lo < hi) { uint32_t m = (lo + hi) / 2; if (fn->ptrs[m] < fn->start) lo = m + 1; else hi = m; }
+        bool *isorph = calloc(n, 1);
+        uint32_t hi[32], known = 0;
+        for (int i = 0; i < n; i++) {
+            const decoded_inst_t *d = &fn->f[i].in;
+            if (d->opcode == OP_ADDI && (known & BIT(d->rs1))) {
+                uint32_t a = hi[d->rs1] + (uint32_t)d->imm;
+                if (a > fn->start && a < fn->start + 4u * n && !(a & 3) && !isorph[(a - fn->start) / 4]) {
+                    int t = (int)((a - fn->start) / 4);
+                    isorph[t] = true; reached[t] = true; fn->orph[fn->norph++] = t;
+                }
+            }
+            known &= ~defs_of(d);
+            if (d->opcode == OP_LUI && d->rd) { known |= BIT(d->rd); hi[d->rd] = (uint32_t)d->imm; }
+        }
+        uint32_t lo = 0, up = fn->nptrs;
+        while (lo < up) { uint32_t m = (lo + up) / 2; if (fn->ptrs[m] < fn->start) lo = m + 1; else up = m; }
         for (uint32_t k = lo; k < fn->nptrs && fn->ptrs[k] < fn->start + 4u * n; k++) {
             int t = (int)((fn->ptrs[k] - fn->start) / 4);
-            if (!(fn->ptrs[k] & 3) && !reached[t]) { reached[t] = true; fn->orph[fn->norph++] = t; }
-            else if (!(fn->ptrs[k] & 3)) {
-                bool seen = false;
-                for (int j = 0; j < fn->norph && !seen; j++) seen = fn->orph[j] == t;
-                if (!seen) fn->orph[fn->norph++] = t;
-            }
+            if ((fn->ptrs[k] & 3) || isorph[t]) continue;
+            isorph[t] = true; reached[t] = true; fn->orph[fn->norph++] = t;
         }
+        free(isorph);
         for (int i = 0; i < n; i++) if (!reached[i]) fn->orph[fn->norph++] = i;
     }
     free(reached);
@@ -517,6 +719,13 @@ static const char *analyse(fn_t *fn) {
         if (st[i].spx) return "sp not constant";
         const char *why = step(fn, i, &st[i], &out);
         if (why) return why;
+        // a register of its caller's, read: passed by a convention of its
+        // own.  Written on some way here and not on another, it is C's use
+        // of what it has not set; saved and then read after a call, it is
+        // that call's answer (an exact one).
+        uint32_t own = st[i].O & CSMASK & ~BIT(31) & (st[i].O & 1 ? ~st[i].sm : ~0u);
+        if (fn->shape_only && fn->f[i].kind != K_SAVE && (uses_of(&fn->f[i].in) & own))
+            return "reads a callee-saved register";
     }
     if (!st[0].set) return "empty";
     fn->f[0].frame = false;              // checked by itself: a deopt cannot go back to the entry
@@ -530,6 +739,15 @@ static const char *analyse(fn_t *fn) {
 // plan, in three: what does not depend on the callees' arguments (which
 // saves are dropped, which calls are exact or direct, what may differ from
 // cr); uses and liveness, which do; and what follows from liveness
+// A jal's target as a function's start index, or -1: through linker stubs
+// that set only r1 or r2, which no function reads at its entry
+static int callee_index(const fi_t *x) {
+    int n; uint32_t rd[4], v[4];
+    uint32_t t = through_stubs(ld.cpu, x->pc + (uint32_t)x->in.imm, &n, rd, v);
+    for (int k = 0; k < n; k++) if (rd[k] > 2) return -1;
+    return start_index(t);
+}
+
 static void plan_flow(fn_t *fn) {
     int n = fn->n;
     fi_t *f = fn->f;
@@ -558,36 +776,37 @@ static void plan_flow(fn_t *fn) {
     // kit's division helpers answer in r11 and r12).  A call through a
     // pointer is C's, which keeps it: the compiler that made the call
     // took it for granted, as it does for a direct call
-    fn->has_exact = false;
+    fn->has_exact = fn->lost;
     for (int i = 0; i < n; i++) {
         f[i].exact = false;
-        if (!fn->st[i].set || f[i].kind != K_CALL) continue;
-        f[i].exact = f[i].in.opcode == OP_JALR ? !ft_entries : !conforming(f[i].pc + f[i].in.imm);
+        if (!fn->st[i].set || (f[i].kind != K_CALL && f[i].kind != K_TAIL)) continue;
+        uint32_t t = f[i].in.opcode == OP_JAL ? f[i].pc + (uint32_t)f[i].in.imm : known_pointer(f[i].pc);
+        f[i].exact = f[i].kind == K_TAIL ? t && !conforming(t) : t ? !conforming(t) : !ft_entries;
         if (f[i].exact) fn->has_exact = true;
     }
     fn->has_direct = false;
     for (int i = 0; i < n; i++) {
         f[i].direct = false;
         if (!fn->st[i].set || f[i].kind != K_CALL || f[i].exact || !ld.tiered) continue;
-        int k = start_index(f[i].pc + f[i].in.imm);
+        int k = f[i].in.opcode == OP_JAL ? callee_index(&f[i]) : -1;
         f[i].direct = k >= 0 && ld.tiered[k];
         if (f[i].direct) fn->has_direct = true;
     }
     for (int i = 0; i < n; i++) {
         f[i].callee = -1;
-        if (f[i].direct) f[i].callee = start_index(f[i].pc + f[i].in.imm);
-        else if (fn->st[i].set && f[i].kind == K_TAIL && f[i].in.opcode == OP_JAL && ld.tiered) {
-            int k = start_index(f[i].pc + f[i].in.imm);
+        if (f[i].direct) f[i].callee = callee_index(&f[i]);
+        else if (fn->st[i].set && f[i].kind == K_TAIL && f[i].in.opcode == OP_JAL && !f[i].exact && ld.tiered) {
+            int k = callee_index(&f[i]);
             if (k >= 0 && ld.tiered[k]) f[i].callee = k;
         }
     }
     for (int i = 0; i < n; i++) {   // a call through a pointer may be a BLR (tier_pointer_call)
-        f[i].dual = fn->st[i].set && f[i].kind == K_CALL && f[i].in.opcode == OP_JALR && ft_entries;
+        f[i].dual = fn->st[i].set && f[i].kind == K_CALL && f[i].in.opcode == OP_JALR && ft_entries && !f[i].exact;
         // and under S32_FTIER=jit, a call to a function a later wave may
         // translate (tier_later_call)
         if (fn->st[i].set && f[i].kind == K_CALL && f[i].in.opcode == OP_JAL && !f[i].exact && !f[i].direct &&
             ft_jit_done && ft_entries) {
-            int k = start_index(f[i].pc + f[i].in.imm);
+            int k = callee_index(&f[i]);
             f[i].dual = k >= 0 && !ft_jit_done[k];
         }
         if (f[i].dual) fn->has_direct = true;
@@ -605,8 +824,9 @@ static void plan_flow(fn_t *fn) {
             const decoded_inst_t *d = &f[i].in;
             uint32_t o = f[i].dirty_in;
             if (f[i].kind == K_CALL && f[i].dual) {
-                // either way: what may differ stays so, r1, r2 and sp come
-                // back in registers or from the frame
+                // either way: what may differ stays so, r1 and r2 come back
+                // in registers, and sp stays where it is (cr may have the
+                // callee's own)
                 o &= ~CALLDEF; o |= BIT(1) | BIT(2) | BIT(29) | BIT(31); fn->has_calls = true;
             }
             else if (f[i].kind == K_CALL && f[i].exact) {
@@ -615,13 +835,13 @@ static void plan_flow(fn_t *fn) {
             }
             else if (f[i].kind == K_CALL && f[i].callee >= 0) {
                 // to a register entry: r1 and r2 come back in registers,
-                // and sp from the frame (the callee may have left its own in cr)
+                // and sp stays where it is (the callee may have left its own in cr)
                 o &= ~CALLDEF; o |= BIT(1) | BIT(2) | BIT(29) | BIT(31); fn->has_calls = true;
             }
             else if (f[i].kind == K_CALL) { o &= ~(CALLDEF | BIT(29)); o |= BIT(31); fn->has_calls = true; }
             else if (f[i].kind == K_RESTORE && fn->has_exact) o |= BIT(d->rd);   // from the entry copy
             else if (f[i].kind == K_RESTORE) o &= ~BIT(d->rd);
-            else if (f[i].kind != K_TAIL && f[i].kind != K_RET && f[i].kind != K_TJUMP) o |= defs_of(d);
+            else if (f[i].kind != K_TAIL && f[i].kind != K_RET && f[i].kind != K_TJUMP && f[i].kind != K_LEAVE) o |= defs_of(d);
             if (f[i].kind == K_TAIL) fn->has_calls = true;
             dout[i] = o;
             for (int k = 0; k < f[i].nsucc; k++) {
@@ -648,10 +868,11 @@ static void plan_live(fn_t *fn) {
             // takes back the callee-saved ones it wants
             u = (x->exact ? ~0u : ((x->callee >= 0 ? ld.args[x->callee] : ARGMASK) | BIT(29))) & x->dirty_in;
             if (d->opcode == OP_JALR) u |= BIT(d->rs1);
-            df = CALLDEF | (x->exact ? CSMASK & ~BIT(31) : 0) | (x->callee >= 0 || x->dual ? BIT(29) : 0);
+            df = CALLDEF | (x->exact ? CSMASK & ~BIT(31) : 0) ;
             break;
         case K_TAIL:
-            u = ((x->callee >= 0 ? ld.args[x->callee] : ARGMASK) | BIT(29) | (fn->has_exact ? CSMASK : 0)) & x->dirty_in;
+            u = (x->exact ? ~0u : (x->callee >= 0 ? ld.args[x->callee] : ARGMASK) | BIT(29) | (fn->has_exact ? CSMASK : 0)) &
+                x->dirty_in;
             if (d->opcode == OP_JALR) u |= BIT(d->rs1);
             break;
         case K_RET:
@@ -660,14 +881,13 @@ static void plan_live(fn_t *fn) {
         case K_TJUMP:
             u = BIT(d->rs1);                // and all the function touches: below
             break;
+        case K_LEAVE:
+            break;                          // the same
         default:
             if (x->kind == K_RESTORE) { df = BIT(d->rd); break; }
-            if (is_store(d->opcode)) { if (!x->drop) u = BIT(d->rs1) | BIT(d->rs2); break; }
-            if (d->opcode == OP_JAL) break;
-            if (fp_op(d->opcode)) { u = fp_uses(d); df = defs_of(d); break; }
-            if (d->format == FMT_R) u = BIT(d->rs1) | BIT(d->rs2);
-            else if (d->format == FMT_I || d->format == FMT_B) u = BIT(d->rs1) | (d->format == FMT_B ? BIT(d->rs2) : 0);
-            if (writes_rd(d)) df = BIT(d->rd);
+            if (is_store(d->opcode) && x->drop) break;
+            u = uses_of(d);
+            if (d->opcode != OP_JAL) df = defs_of(d);
         }
         x->use = u & ~1u;
         x->def = df & ~1u;
@@ -680,7 +900,7 @@ static void plan_live(fn_t *fn) {
     // an entry that takes them (DBT-36)
     uint32_t touched = ARGMASK | BIT(29);
     for (int i = 0; i < n; i++) if (fn->st[i].set) touched |= f[i].use | f[i].def;
-    for (int i = 0; i < n; i++) if (fn->st[i].set && f[i].kind == K_TJUMP) f[i].use |= touched;
+    for (int i = 0; i < n; i++) if (fn->st[i].set && (f[i].kind == K_TJUMP || f[i].kind == K_LEAVE)) f[i].use |= touched;
     // what a call at the end leaves for the blocks: whatever the function
     // writes, and the arguments and sp, as at a jump
     fn->end_uses = ARGMASK | BIT(29);
@@ -848,6 +1068,7 @@ typedef struct {
     fix_t *fix; int nfix, cfix;
     site_t *site; int nsite, csite;
     tj_t *tj; int ntj;
+    struct { size_t at, back; int idx; } *chk; int nchk;    // frame checks: what the quick one leaves
     bool far;                           // a branch did not reach: the function is left out
 } gen_t;
 
@@ -961,7 +1182,6 @@ static bool save_pair(const fn_t *fn, int p) {
 static void prologue(gen_t *g) {
     emit_ctx_t *e = &g->e;
     emit_stp_x64_pre(e, 29, 30, 31, -16);
-    emit_add_x64_imm(e, 29, 31, 0);
     for (int p = 0; p < 4; p++)
         if (save_pair(g->fn, p)) emit_stp_x64_pre(e, PAIRS[p][0], PAIRS[p][1], 31, -16);
     if (g->fn->frame_bytes) emit_inst(e, 0xD1000000u | ((uint32_t)g->fn->frame_bytes << 10) | (31 << 5) | 31);
@@ -982,6 +1202,19 @@ static void epilogue_pop(gen_t *g) {
 static void store_cr(gen_t *g, uint32_t mask) {
     for (int r = 1; r < 32; r++)
         if (mask & BIT(r)) emit_str_w32_imm(&g->e, src(g, r, T0), 20, CR(r));
+}
+
+// Of the DBT's state, by one load each: a routine to call, a table
+#define CPU_AT(f) ((uint32_t)offsetof(dbt_cpu_state_t, f))
+static void call_at(gen_t *g, uint32_t off) {
+    emit_ldr_x64_imm(&g->e, T2, 20, off);
+    emit_blr(&g->e, T2);
+}
+
+// w29 holds the W^X limit in every function of the tier, set by the entries
+// from the blocks as x20 and x21 are
+static uint32_t wx_limit(const dbt_cpu_state_t *cpu) {
+    return !cpu->wxorx_enabled ? 0 : cpu->rodata_limit ? cpu->rodata_limit : cpu->code_limit;
 }
 
 static void call_host(gen_t *g, void *fn) {
@@ -1052,10 +1285,8 @@ static int address(gen_t *g, int i) {
     }
 wx:
     if (is_store(d->opcode) && cpu->wxorx_enabled) {
-        uint32_t lim = cpu->rodata_limit ? cpu->rodata_limit : cpu->code_limit;
-        if (lim) {
-            if (lim < 4096) emit_cmp_w32_imm(e, a, lim);
-            else { emit_mov_w32_imm32(e, T1, lim); emit_cmp_w32_w32(e, a, T1); }
+        if (wx_limit(cpu)) {
+            emit_cmp_w32_w32(e, a, 29);
             add_site(g, i, a); emit_b_cond(e, COND_LO, 0);
         }
     }
@@ -1169,15 +1400,26 @@ static void emit_fp(gen_t *g, const fi_t *x) {
 // Before a call to a function of this tier: the level's sentinel in lr,
 // and sp kept for a callee that goes back to the blocks (x16 only)
 static void keep_sp(gen_t *g, const fi_t *x);
+static void call_sp(gen_t *g, const fi_t *x);
 static void tier_bl(gen_t *g, const fi_t *x) {
     emit_ctx_t *e = &g->e;
     emit_ldr_w32_imm(e, T0, 20, TIER_LR);
     emit_str_w32_imm(e, T0, 20, CR(31));
     keep_sp(g, x);
 }
+// only when nothing after the call reads sp: else it is kept across the
+// call as any register is, and call_sp finds it
+static void call_sp(gen_t *g, const fi_t *x) {
+    fn_t *fn = g->fn;
+    int h = fn->host[29];
+    if (!(x->live_out & BIT(29))) emit_ldr_w32_imm(&g->e, 1, 31, fn->dslot);
+    else if (h >= 0 && fn->hslot[29] < 0) emit_mov_w32_w32(&g->e, 1, h);
+    else emit_ldr_w32_imm(&g->e, 1, 31, h >= 0 ? fn->hslot[29] : fn->slot[29]);
+}
 static void keep_sp(gen_t *g, const fi_t *x) {
     emit_ctx_t *e = &g->e;
     fn_t *fn = g->fn;
+    if (x->live_out & BIT(29)) return;
     mv_t sp = val(g, x, 29, T0);
     if (sp.kind == 0) emit_str_w32_imm(e, sp.s, 31, fn->dslot);
     else { pmove(g, &sp, 1); emit_str_w32_imm(e, T0, 31, fn->dslot); }
@@ -1192,12 +1434,12 @@ static void tier_direct(gen_t *g, const fi_t *x) {
     ld.bl = realloc(ld.bl, (ld.nbl + 1) * sizeof(*ld.bl));
     ld.bl[ld.nbl].site = (uint32_t *)(e->buf + emit_offset(e));
     ld.bl[ld.nbl].op = 0x94000000u;
-    ld.bl[ld.nbl++].target = x->pc + x->in.imm;
+    ld.bl[ld.nbl++].target = ld.starts[x->callee];
     emit_inst(e, 0x94000000u);                  // bl callee (patched)
     size_t done = emit_offset(e);
     emit_cbz_w32(e, 0, 0);
-    emit_ldr_w32_imm(e, 1, 31, fn->dslot);
-    call_host(g, (void *)ld.finish);
+    call_sp(g, x);
+    call_at(g, CPU_AT(tier_finish));
     emit_ldr_w32_imm(e, 1, 20, CR(1));
     emit_ldr_w32_imm(e, 2, 20, CR(2));
     patch(g, done, emit_offset(e), 1);
@@ -1211,7 +1453,6 @@ static void tier_direct(gen_t *g, const fi_t *x) {
         else emit_str_w32_imm(e, r, 31, fn->slot[r]);
     }
     pmove(g, m, n);
-    if (L & BIT(29)) { int h = dst(g, 29, T0); emit_ldr_w32_imm(e, h, 31, fn->dslot); fin(g, 29, h); }
     for (int r = 3; r <= 10; r++)
         if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
     if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
@@ -1230,13 +1471,13 @@ static void tier_direct(gen_t *g, const fi_t *x) {
 static void tier_later_call(gen_t *g, const fi_t *x) {
     emit_ctx_t *e = &g->e;
     fn_t *fn = g->fn;
-    uint32_t target = x->pc + (uint32_t)x->in.imm;
+    uint32_t target = ld.starts[callee_index(x)];
     uint32_t L = x->live_out;
     keep_sp(g, x);
     emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)&ft_entries[target / 4]);
     emit_ldr_w32_imm(e, T1, T2, 0);
     size_t s1 = emit_offset(e); emit_cbz_w32(e, T1, 0);
-    emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_buf);
+    emit_ldr_x64_imm(e, T2, 20, CPU_AT(tier_code));
     emit_inst(e, 0x8B000000u | (T1 << 16) | (T2 << 5) | T1);   // add x17, x8, x17
     emit_ldr_w32_imm(e, T0, 20, TIER_LR);
     emit_str_w32_imm(e, T0, 20, CR(31));
@@ -1244,8 +1485,8 @@ static void tier_later_call(gen_t *g, const fi_t *x) {
     emit_inst(e, 0xD63F0000u | (T1 << 5));          // blr x17
     size_t done = emit_offset(e);
     emit_cbz_w32(e, 0, 0);
-    emit_ldr_w32_imm(e, 1, 31, fn->dslot);
-    call_host(g, (void *)ld.finish);
+    call_sp(g, x);
+    call_at(g, CPU_AT(tier_finish));
     emit_ldr_w32_imm(e, 1, 20, CR(1));
     emit_ldr_w32_imm(e, 2, 20, CR(2));
     patch(g, done, emit_offset(e), 1);
@@ -1264,11 +1505,10 @@ static void tier_later_call(gen_t *g, const fi_t *x) {
     patch(g, s1, emit_offset(e), 1);
     store_cr(g, x->use);
     emit_mov_w32_imm32(e, 0, target);
-    call_host(g, (void *)ft_callout);
+    call_at(g, CPU_AT(tier_callout));
     if (L & BIT(2)) { int h = dst(g, 2, T0); emit_lsr_x64_imm(e, h, 0, 32); fin(g, 2, h); }
     if (L & BIT(1)) { int h = dst(g, 1, T0); emit_mov_w32_w32(e, h, 0); fin(g, 1, h); }
     patch(g, join, emit_offset(e), 0);
-    if (L & BIT(29)) { int h = dst(g, 29, T0); emit_ldr_w32_imm(e, h, 31, fn->dslot); fin(g, 29, h); }
     for (int r = 3; r <= 10; r++)
         if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
     if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
@@ -1287,10 +1527,10 @@ static void tier_pointer_call(gen_t *g, const fi_t *x) {
     size_t s1 = emit_offset(e); emit_b_cond(e, COND_HS, 0);
     emit_inst(e, 0x72000400u | (0 << 5) | 31);      // tst w0, #3
     size_t s2 = emit_offset(e); emit_b_cond(e, COND_NE, 0);
-    emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_entries);
+    emit_ldr_x64_imm(e, T2, 20, CPU_AT(tier_entries));
     emit_ldr_w32_reg_uxtw(e, T1, T2, 0);
     size_t s3 = emit_offset(e); emit_cbz_w32(e, T1, 0);
-    emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_buf);
+    emit_ldr_x64_imm(e, T2, 20, CPU_AT(tier_code));
     emit_inst(e, 0x8B000000u | (T1 << 16) | (T2 << 5) | T1);   // add x17, x8, x17
     emit_ldr_w32_imm(e, T0, 20, TIER_LR);           // the level's sentinel in lr
     emit_str_w32_imm(e, T0, 20, CR(31));
@@ -1298,8 +1538,8 @@ static void tier_pointer_call(gen_t *g, const fi_t *x) {
     emit_inst(e, 0xD63F0000u | (T1 << 5));          // blr x17
     size_t done = emit_offset(e);
     emit_cbz_w32(e, 0, 0);
-    emit_ldr_w32_imm(e, 1, 31, fn->dslot);
-    call_host(g, (void *)ld.finish);
+    call_sp(g, x);
+    call_at(g, CPU_AT(tier_finish));
     emit_ldr_w32_imm(e, 1, 20, CR(1));
     emit_ldr_w32_imm(e, 2, 20, CR(2));
     patch(g, done, emit_offset(e), 1);
@@ -1321,11 +1561,10 @@ static void tier_pointer_call(gen_t *g, const fi_t *x) {
     // register the pointer is in: cr holds its entry value, which a
     // restore reads
     store_cr(g, x->exact ? x->use & ~(BIT(d->rs1) & ~D) : x->use & D & (ARGMASK | BIT(29)));
-    call_host(g, (void *)ft_callout);
+    call_at(g, CPU_AT(tier_callout));
     if (L & BIT(2)) { int h = dst(g, 2, T0); emit_lsr_x64_imm(e, h, 0, 32); fin(g, 2, h); }
     if (L & BIT(1)) { int h = dst(g, 1, T0); emit_mov_w32_w32(e, h, 0); fin(g, 1, h); }
     patch(g, join, emit_offset(e), 0);
-    if (L & BIT(29)) { int h = dst(g, 29, T0); emit_ldr_w32_imm(e, h, 31, fn->dslot); fin(g, 29, h); }
     for (int r = 3; r <= 10; r++)
         if (L & BIT(r)) { int h = dst(g, r, T0); emit_ldr_w32_imm(e, h, 20, CR(r)); fin(g, r, h); }
     if (L & BIT(31)) { int h = dst(g, 31, T0); emit_mov_w32_imm32(e, h, x->pc + 4); fin(g, 31, h); }
@@ -1351,7 +1590,7 @@ static void call_results(gen_t *g, const fi_t *x) {
 // A call out through the DBT, its target in w0 and what it reads in cr
 // already
 static void call_out(gen_t *g, const fi_t *x) {
-    call_host(g, (void *)ft_callout);
+    call_at(g, CPU_AT(tier_callout));
     call_results(g, x);
 }
 
@@ -1371,7 +1610,8 @@ static void pair64(gen_t *g, const fi_t *x, int d, int lo, int hi, int t) {
 // out only for a zero divisor, whose answer is the guest's own; memcpy,
 // memmove, memset and memcmp in one host call with the arguments in
 // registers (ft_native), which goes out itself when the range would
-// fault.  cr is left as the call out leaves it: the arguments and sp
+// fault; and any other hook called as its stub calls it (ft_hook), out
+// only if it declines.  cr is left as the call out leaves it: the arguments and sp
 // stored, a linker stub's register set as the stub sets it, the results
 // in it (what follows reads the registers a call makes clean from cr).
 static bool tier_known_call(gen_t *g, const fi_t *x) {
@@ -1388,7 +1628,7 @@ static bool tier_known_call(gen_t *g, const fi_t *x) {
     bool mem = ft_native && cpu->intrinsics_enabled &&
                (t == cpu->intrinsic_memcpy || t == cpu->intrinsic_memmove || t == cpu->intrinsic_memset ||
                 t == cpu->intrinsic_memcmp);
-    if (!div && !mem) return false;
+    if (!div && !mem && !name) return false;
     store_cr(g, x->use);
     for (int k = 0; k < nstub; k++) {
         emit_mov_w32_imm32(e, T0, stub_v[k]);
@@ -1415,10 +1655,17 @@ static bool tier_known_call(gen_t *g, const fi_t *x) {
         patch(g, j, emit_offset(e), 0);
         return true;
     }
+    if (!mem) {                                     // another hook: called as its stub calls it
+        emit_mov_w32_imm32(e, 0, cpu->hooks[hk].def);
+        emit_mov_w32_imm32(e, 1, cpu->hooks[hk].decline_pc);
+        call_at(g, CPU_AT(tier_hook));
+        call_results(g, x);
+        return true;
+    }
     mv_t m[4] = { val(g, x, 3, 1), val(g, x, 4, 2), val(g, x, 5, 3), val(g, x, 29, 4) };
     pmove(g, m, 4);
     emit_mov_w32_imm32(e, 0, t);
-    call_host(g, (void *)ft_native);
+    call_at(g, CPU_AT(tier_native));
     call_results(g, x);
     return true;
 }
@@ -1504,7 +1751,7 @@ static bool emit_inst_body(gen_t *g, int i) {
             ld.bl = realloc(ld.bl, (ld.nbl + 1) * sizeof(*ld.bl));
             ld.bl[ld.nbl].site = (uint32_t *)(e->buf + emit_offset(e));
             ld.bl[ld.nbl].op = 0x14000000u;
-            ld.bl[ld.nbl++].target = x->pc + d->imm;
+            ld.bl[ld.nbl++].target = ld.starts[x->callee];
             emit_inst(e, 0x14000000u);              // b callee (patched)
             return true;
         }
@@ -1515,20 +1762,28 @@ static bool emit_inst_body(gen_t *g, int i) {
         } else {
             emit_mov_w32_imm32(e, 0, x->pc + d->imm);
         }
+        if (x->kind == K_TAIL && op == OP_JAL && tier_known_call(g, x)) {
+            // to a routine the DBT does itself: done here, and a return
+            emit_mov_w32_w32(e, 1, 0);
+            emit_lsr_x64_imm(e, 2, 0, 32);
+            emit_mov_w32_imm32(e, 0, 0);
+            epilogue(g);
+            return true;
+        }
         if (x->kind == K_TAIL) {
             // through a pointer to a function of this tier: a host branch
             // to its register entry after the epilogue.  Otherwise back to
             // the caller with the callee's address.
-            if (op == OP_JALR && ft_entries) {
+            if (op == OP_JALR && ft_entries && !x->exact) {
                 emit_mov_w32_imm32(e, T1, fn->cpu->code_limit);
                 emit_cmp_w32_w32(e, 0, T1);
                 size_t s1 = emit_offset(e); emit_b_cond(e, COND_HS, 0);
                 emit_inst(e, 0x72000400u | (0 << 5) | 31);  // tst w0, #3
                 size_t s2 = emit_offset(e); emit_b_cond(e, COND_NE, 0);
-                emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_entries);
+                emit_ldr_x64_imm(e, T2, 20, CPU_AT(tier_entries));
                 emit_ldr_w32_reg_uxtw(e, T1, T2, 0);
                 size_t s3 = emit_offset(e); emit_cbz_w32(e, T1, 0);
-                emit_mov_x64_imm64(e, T2, (uint64_t)(uintptr_t)ft_buf);
+                emit_ldr_x64_imm(e, T2, 20, CPU_AT(tier_code));
                 emit_inst(e, 0x8B000000u | (T1 << 16) | (T2 << 5) | T1);   // add x17, x8, x17
                 call_args(g, x, ARGMASK);
                 epilogue_pop(g);
@@ -1543,6 +1798,9 @@ static bool emit_inst_body(gen_t *g, int i) {
         call_out(g, x);
         return true;
     }
+    case K_LEAVE:                                   // the blocks make the jump
+        emit_deopt(g, i, x->pc, x->live_in & x->dirty_in);
+        return true;
     case K_RET: {
         // r1 and r2 in w1 and w2; the memory entry puts them in cr
         store_cr(g, x->use & ~(BIT(1) | BIT(2)));
@@ -1711,7 +1969,7 @@ static void emit_deopt(gen_t *g, int idx, uint32_t pc, uint32_t mask) {
         // caller-saved host registers hold guest values: kept around the call
         for (int r = 0; r < 16; r += 2) emit_stp_x64_pre(e, r, r + 1, 31, -16);
         emit_mov_w32_imm32(e, 0, pc);
-        emit_mov_w32_imm32(e, 1, x->kind == K_TJUMP ? 1 : pc != x->pc ? 2 : 0);
+        emit_mov_w32_imm32(e, 1, x->kind == K_TJUMP || x->kind == K_LEAVE ? 1 : pc != x->pc ? 2 : 0);
         call_host(g, (void *)ft_trace_deopt);
         for (int r = 14; r >= 0; r -= 2) emit_ldp_x64_post(e, r, r + 1, 31, 16);
     }
@@ -1748,11 +2006,64 @@ static void emit_deopt(gen_t *g, int idx, uint32_t pc, uint32_t mask) {
 // ---------------------------------------------------------------------------
 
 
-static void *compile(fn_t *fn) {
-    if (!ft_buf) {
-        ft_buf = mmap(NULL, FT_BUF, PROT_READ | PROT_WRITE | PROT_EXEC, DBT_JIT_MMAP_FLAGS, -1, 0);
-        if (ft_buf == MAP_FAILED) { ft_buf = NULL; return NULL; }
+// The frame, once: [entry sp + fmin, entry sp + fmax) is in the stack.  In
+// line, whether it lies in the upper part of the stack above the guard, of
+// a size that is a power of two: where a frame almost always is.
+static void frame_check(gen_t *g, int i) {
+    fn_t *fn = g->fn;
+    dbt_cpu_state_t *cpu = fn->cpu;
+    emit_ctx_t *e = &g->e;
+    int64_t lo = (int64_t)fn->fmin - fn->st[i].sp, hi = (int64_t)fn->fmax - fn->st[i].sp;
+    uint32_t base = ft_guard_hi > ft_guard_lo ? ft_guard_hi : wx_limit(cpu);
+    int64_t top = (int64_t)cpu->mem_size - hi, room = top - ((int64_t)base - lo);
+    g->chk = realloc(g->chk, (g->nchk + 1) * sizeof(*g->chk));
+    if (room > 0 && top > 0 && top <= UINT32_MAX) {
+        int k = 63 - __builtin_clzll((uint64_t)room + 1);   // top - sp < 1 << k: within
+        int sp = src(g, 29, T1);
+        emit_mov_w32_imm32(e, T0, (uint32_t)top);
+        emit_sub_w32(e, T0, T0, sp);
+        if (k < 32) emit_lsr_w32_imm(e, T0, T0, k); else emit_mov_w32_imm32(e, T0, 1);
     }
+    g->chk[g->nchk].at = emit_offset(e);
+    g->chk[g->nchk].idx = i;
+    if (room > 0 && top > 0 && top <= UINT32_MAX) emit_cbnz_w32(e, T0, 0); else emit_cbz_w32(e, 31, 0);
+    g->chk[g->nchk++].back = emit_offset(e);
+}
+// out of line, for a frame anywhere else, 64-bit: at or above the W^X
+// limit, within memory, and clear of the guard below the stack (there the
+// blocks make the saves, in order, and fault at the one they would)
+static void frame_check_slow(gen_t *g, int n) {
+    fn_t *fn = g->fn;
+    dbt_cpu_state_t *cpu = fn->cpu;
+    emit_ctx_t *e = &g->e;
+    int i = g->chk[n].idx;
+    patch(g, g->chk[n].at, emit_offset(e), 1);
+    int64_t lo = (int64_t)fn->fmin - fn->st[i].sp, hi = (int64_t)fn->fmax - fn->st[i].sp;
+    int sp = src(g, 29, T0);
+    addx(e, T1, sp, lo);
+    addx(e, T2, sp, hi);
+    emit_mov_x64_imm64(e, T0, (uint64_t)wx_limit(cpu));
+    emit_inst(e, 0xEB00001Fu | (T0 << 16) | (T1 << 5));                   // cmp x17, x16
+    add_site(g, i, -1); emit_b_cond(e, COND_LT, 0);
+    emit_mov_x64_imm64(e, T0, (uint64_t)cpu->mem_size);
+    emit_inst(e, 0xEB00001Fu | (T0 << 16) | (T2 << 5));                   // cmp x8, x16
+    add_site(g, i, -1); emit_b_cond(e, COND_GT, 0);
+    if (ft_guard_hi > ft_guard_lo) {
+        emit_mov_x64_imm64(e, T0, (uint64_t)ft_guard_lo);
+        emit_inst(e, 0xEB00001Fu | (T0 << 16) | (T2 << 5));               // cmp x8, x16
+        size_t skip = emit_offset(e);
+        emit_b_cond(e, COND_LE, 0);                                       // ends below the guard
+        emit_mov_x64_imm64(e, T0, (uint64_t)ft_guard_hi);
+        emit_inst(e, 0xEB00001Fu | (T0 << 16) | (T1 << 5));               // cmp x17, x16
+        add_site(g, i, -1); emit_b_cond(e, COND_LT, 0);
+        patch(g, skip, emit_offset(e), 1);
+    }
+    size_t b = emit_offset(e);
+    emit_b(e, 0);
+    patch(g, b, g->chk[n].back, 0);
+}
+
+static void *compile(fn_t *fn) {
     gen_t g = { .fn = fn };
     size_t nacc0 = ft_nacc;                         // what a failure takes back
     g.lab = calloc(fn->n, sizeof(size_t));
@@ -1770,7 +2081,7 @@ static void *compile(fn_t *fn) {
     // pointers: the arguments from cr into the register entry, and r1, r2
     // and sp back into cr after it
     emit_stp_x64_pre(e, 29, 30, 31, -48);
-    emit_add_x64_imm(e, 29, 31, 0);
+    emit_mov_w32_imm32(e, 29, wx_limit(fn->cpu));
     emit_str_x64_imm(e, 20, 31, 16);
     emit_str_x64_imm(e, 21, 31, 24);
     emit_mov_x64_x64(e, 20, 0);
@@ -1824,52 +2135,14 @@ static void *compile(fn_t *fn) {
     for (int i = 0; i < fn->n && ok; i++) {
         g.lab[i] = emit_offset(&g.e);
         if (!fn->st[i].set) continue;
-        if (fn->f[i].fchk && !fn->cpu->bounds_checks_disabled) {
-            // the frame, once: [entry sp + fmin, entry sp + fmax) within memory
-            dbt_cpu_state_t *cpu = fn->cpu;
-            int sp = src(&g, 29, T0);
-            int64_t lo = (int64_t)fn->fmin - fn->st[i].sp, hi = (int64_t)fn->fmax - fn->st[i].sp;
-            uint32_t lim = 0;
-            if (cpu->wxorx_enabled) lim = cpu->rodata_limit ? cpu->rodata_limit : cpu->code_limit;
-            // [sp + lo, sp + hi), 64-bit: at or above lim, within memory, and
-            // clear of the guard below the stack (there the blocks make the
-            // saves, in order, and fault at the one they would).  First, in
-            // line, the stack above the guard, where a frame almost always is.
-            addx(&g.e, T1, sp, lo);
-            addx(&g.e, T2, sp, hi);
-            uint32_t base = ft_guard_hi > ft_guard_lo ? ft_guard_hi : lim;
-            emit_mov_w32_imm32(&g.e, T0, base);
-            emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T1 << 5));                   // cmp x17, x16
-            size_t f1 = emit_offset(&g.e); emit_b_cond(&g.e, COND_LT, 0);
-            emit_mov_w32_imm32(&g.e, T0, cpu->mem_size);
-            emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T2 << 5));                   // cmp x8, x16
-            size_t f2 = emit_offset(&g.e); emit_b_cond(&g.e, COND_GT, 0);
-            size_t fok = emit_offset(&g.e); emit_b(&g.e, 0);
-            patch(&g, f1, emit_offset(&g.e), 1); patch(&g, f2, emit_offset(&g.e), 1);
-            emit_mov_x64_imm64(&g.e, T0, (uint64_t)lim);
-            emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T1 << 5));                   // cmp x17, x16
-            add_site(&g, i, -1); emit_b_cond(&g.e, COND_LT, 0);
-            emit_mov_x64_imm64(&g.e, T0, (uint64_t)cpu->mem_size);
-            emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T2 << 5));                   // cmp x8, x16
-            add_site(&g, i, -1); emit_b_cond(&g.e, COND_GT, 0);
-            if (ft_guard_hi > ft_guard_lo) {
-                emit_mov_x64_imm64(&g.e, T0, (uint64_t)ft_guard_lo);
-                emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T2 << 5));               // cmp x8, x16
-                size_t skip = emit_offset(&g.e);
-                emit_b_cond(&g.e, COND_LE, 0);                                     // ends below the guard
-                emit_mov_x64_imm64(&g.e, T0, (uint64_t)ft_guard_hi);
-                emit_inst(&g.e, 0xEB00001Fu | (T0 << 16) | (T1 << 5));               // cmp x17, x16
-                add_site(&g, i, -1); emit_b_cond(&g.e, COND_LT, 0);
-                patch(&g, skip, emit_offset(&g.e), 1);
-            }
-            patch(&g, fok, emit_offset(&g.e), 0);
-        }
+        if (fn->f[i].fchk && !fn->cpu->bounds_checks_disabled) frame_check(&g, i);
         ok = emit_inst_at(&g, i);
         if (!fn->st[i].set) continue;
         // falling into an instruction nothing reaches cannot happen: a
         // reached instruction's successors are reached
     }
     size_t body_end = emit_offset(&g.e);
+    for (int k = 0; k < g.nchk && ok; k++) frame_check_slow(&g, k);
     // deopt stubs
     for (int k = 0; k < g.nsite && ok; k++) {
         size_t here = emit_offset(&g.e);
@@ -1900,14 +2173,15 @@ static void *compile(fn_t *fn) {
         const sst_t *s = &fn->st[i];
         fi_t *x = &fn->f[i];
         if (!is_lh(x->pc) || !s->set || x->fused || s->spx) continue;
-        uint32_t fix = x->dirty_in & CSMASK & ~s->O, need = fn->Z | fix;
+        // (with exact calls, restores and returns do not look in cr for them)
+        uint32_t fix = fn->has_exact ? 0 : x->dirty_in & CSMASK & ~s->O, need = fn->Z | fix;
         bool can = true;
         for (int r = 1; r < 32; r++)
             if ((need & BIT(r)) && !(s->O & BIT(r)) && !(s->sm & BIT(r))) can = false;
         if (!can) continue;
         size_t w = emit_offset(e);
         emit_stp_x64_pre(e, 29, 30, 31, -48);
-        emit_add_x64_imm(e, 29, 31, 0);
+        emit_mov_w32_imm32(e, 29, wx_limit(fn->cpu));
         emit_str_x64_imm(e, 20, 31, 16);
         emit_str_x64_imm(e, 21, 31, 24);
         emit_mov_x64_x64(e, 20, 0);
@@ -2005,7 +2279,7 @@ static void *compile(fn_t *fn) {
         dbt_clear_icache(code, (uint8_t *)code + emit_offset(&g.e));
     } else ft_nacc = nacc0;
     dbt_jit_writable_end();
-    free(g.lab); free(g.fix); free(g.site); free(g.tj); free(osr); free(osr_pc);
+    free(g.lab); free(g.fix); free(g.site); free(g.tj); free(g.chk); free(osr); free(osr_pc);
     return code;
 }
 
@@ -2262,6 +2536,13 @@ bool dbt_ftier_osr(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t *next) {
     return true;
 }
 
+// Is the counter that ran out at pc one of a function translated already,
+// kept at 1 for its loop heads?  Then there is nothing for a wave to do.
+bool dbt_ftier_osr_only(uint32_t pc) {
+    int k = pc < ld.cpu->code_limit ? jit_enclosing(pc) : -1;
+    return k >= 0 && jit.done[k];
+}
+
 int dbt_ftier_jit_wave(dbt_cpu_state_t *cpu, const uint32_t **added) {
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -2274,7 +2555,7 @@ int dbt_ftier_jit_wave(dbt_cpu_state_t *cpu, const uint32_t **added) {
         uint32_t addr = ld.starts[k];
         fn_t fn = { .nocall = jit.nocall, .nnocall = jit.nnocall };
         fn_init(&fn, addr);
-        const char *why = fn.n <= 0 ? "empty" : analyse(&fn);
+        const char *why = fn.n <= 0 ? "empty" : ld.priv[k] & PRIV_ANSWERS ? ANSWERS : analyse(&fn);
         if (!why && dbt_hook_at(cpu, addr) >= 0) why = "hooked already";
         if (!why && room <= 0) why = "the hook table is full";
         if (why) { refused++; fn_free(&fn); continue; }
@@ -2395,11 +2676,22 @@ static const char *stack_games(dbt_cpu_state_t *cpu, const uint32_t *nocall, int
     return NULL;
 }
 
-// function starts: every symbol in code, sorted, each once
+// function starts, sorted, each once: every symbol in code, and every
+// target of a call, which may have no symbol (s32-cobc's paragraphs: a
+// whole PROCEDURE DIVISION looked like one function, of no shape).  Not a
+// linker's stub: a call to one is a call to where it goes.
 static uint32_t *function_starts(const dbt_cpu_state_t *cpu, const uint32_t *sym_value, uint32_t nsyms, uint32_t *n) {
-    uint32_t *starts = malloc(sizeof(uint32_t) * (nsyms + 1)), ns = 0, m = 0;
+    const uint32_t *w = (const uint32_t *)cpu->mem_base;
+    uint32_t calls = 0, ns = 0, m = 0;
+    for (uint32_t k = 0; k < cpu->code_limit / 4; k++) calls += (w[k] & 0xFFF) == (OP_JAL | 31 << 7);
+    uint32_t *starts = malloc(sizeof(uint32_t) * ((size_t)nsyms + calls + 1));
     for (uint32_t i = 0; i < nsyms; i++)
         if (sym_value[i] < cpu->code_limit && !(sym_value[i] & 3)) starts[ns++] = sym_value[i];
+    for (uint32_t k = 0; k < cpu->code_limit / 4; k++) {
+        if ((w[k] & 0xFFF) != (OP_JAL | 31 << 7)) continue;
+        int stubs; uint32_t rd[4], v[4], t = 4 * k + (uint32_t)decode_instruction(w[k]).imm;
+        if (t < cpu->code_limit && !(t & 3) && through_stubs(cpu, t, &stubs, rd, v) == t) starts[ns++] = t;
+    }
     qsort(starts, ns, sizeof(uint32_t), cmp_u32);
     for (uint32_t i = 0; i < ns; i++) if (!m || starts[m - 1] != starts[i]) starts[m++] = starts[i];
     *n = m;
@@ -2433,8 +2725,18 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
                    uint32_t guard_lo, uint32_t guard_hi, uint32_t *deopts,
                    uint64_t (*finish)(uint32_t, uint32_t),
                    uint64_t (*native)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
+                   uint64_t (*hook)(uint32_t, uint32_t),
                    bool guarded, bool verbose)
 {
+    if (!ft_buf) {
+        ft_buf = mmap(NULL, FT_BUF, PROT_READ | PROT_WRITE | PROT_EXEC, DBT_JIT_MMAP_FLAGS, -1, 0);
+        if (ft_buf == MAP_FAILED) { ft_buf = NULL; fprintf(stderr, "DBT: ftier: no memory for code\n"); return 0; }
+    }
+    cpu->tier_code = ft_buf;
+    cpu->tier_callout = (void *)callout;
+    cpu->tier_finish = (void *)finish;
+    cpu->tier_native = (void *)native;
+    cpu->tier_hook = (void *)hook;
     ft_native = native;
     ft_guarded = guarded;
     ft_guard_lo = guard_lo; ft_guard_hi = guard_hi;
@@ -2453,15 +2755,27 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
     // all, or all:A-B (the A-th to the B-th function by address, for bisecting)
     uint32_t *ptrs = malloc(sizeof(uint32_t) * 1024), nptrs = 0, cptrs = 1024;
     uint32_t rlim = cpu->rodata_limit ? cpu->rodata_limit : cpu->code_limit;
+    ld.cpu = cpu; ld.starts = starts; ld.ns = ns;
     for (uint32_t a = (cpu->code_limit + 3) & ~3u; a + 4 <= rlim; a += 4) {
         uint32_t w = *(uint32_t *)(cpu->mem_base + a);
-        if (w < cpu->code_limit && !(w & 3) && w) {
+        // a table has another pointer into the same function beside it: a
+        // number alone may look like one
+        bool in_table = false;
+        if (w < cpu->code_limit && !(w & 3) && w)
+            for (int k = -4; k <= 4 && !in_table; k += 8) {
+                uint32_t b = a + (uint32_t)k;
+                if (b < cpu->code_limit || b + 4 > rlim) continue;
+                uint32_t v = *(uint32_t *)(cpu->mem_base + b);
+                in_table = v < cpu->code_limit && !(v & 3) && v && fn_end(v) == fn_end(w);
+            }
+        if (in_table) {
             if (nptrs == cptrs) { cptrs *= 2; ptrs = realloc(ptrs, sizeof(uint32_t) * cptrs); }
             ptrs[nptrs++] = w;
         }
     }
     qsort(ptrs, nptrs, sizeof(uint32_t), cmp_u32);
     ld.cpu = cpu; ld.starts = starts; ld.ns = ns; ld.ptrs = ptrs; ld.nptrs = nptrs;
+    ld.priv = private_conventions();
     ld.conf = malloc(ns ? ns : 1);
     memset(ld.conf, -1, ns ? ns : 1);
     bool all = !strncmp(spec, "all", 3) && (spec[3] == 0 || spec[3] == ':');
@@ -2482,6 +2796,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
     for (uint32_t k = 0; k < ns; k++) ld.args[k] = ARGMASK;
     ld.inner = calloc(ns ? ns : 1, sizeof(void *));
     ft_entries = calloc(cpu->code_limit / 4 + 1, sizeof(uint32_t));
+    cpu->tier_entries = ft_entries;
     if (!strncmp(spec, "jit", 3) && (spec[3] == 0 || spec[3] == ':')) {
         jit_setup(cpu, sym_name, sym_value, nsyms, spec[3] ? atoi(spec + 4) : 0, nocall, nnocall, verbose);
         return 1;                               // the tier is on; waves translate (dbt_ftier_jit_wave)
@@ -2525,7 +2840,8 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
         fn_t fn = { .nocall = nocall, .nnocall = nnocall };
         fn_init(&fn, addr);
         if (fn.n <= 0) { fn_free(&fn); continue; }
-        const char *why = analyse(&fn);
+        int at = start_index(addr);
+        const char *why = at >= 0 && ld.priv[at] & PRIV_ANSWERS ? ANSWERS : analyse(&fn);
         if (!why && dbt_hook_at(cpu, addr) >= 0) why = "hooked already";
         if (!why && room <= 0) why = "the hook table is full";
         if (why) {
@@ -2548,7 +2864,7 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
     free(ld.bl); ld.bl = NULL;
     free(ld.tiered); free(ld.code); free(ld.args); free(ld.inner);
     ld.tiered = NULL; ld.code = NULL; ld.args = NULL; ld.inner = NULL;
-    free(starts); free(ptrs); free(ld.conf);
+    free(starts); free(ptrs); free(ld.conf); free(ld.priv);
     if (verbose && all)
         for (int k = 0; k < nwhy; k++) fprintf(stderr, "DBT: ftier: %d left out: %s\n", whyn[k], whys[k]);
     return done;

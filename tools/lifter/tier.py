@@ -90,6 +90,140 @@ def functions(prog, dis):
     return fns, labels
 
 
+def callee_check(fns, labels):
+    """Why a function, by its address, may not be taken for how it is called
+    or what it calls; [] if it may.  LLVM holds a caller's r11-r28 across a
+    call, passes r3-r10 and takes back r1 and r2, whatever the callee does.
+    So a callee must be seen to keep the convention, with all it ends in by
+    a jump, or at least not be seen to break it (alloca hides its frame);
+    must not take r1 or r2; and nothing may read r3-r10 after a call, which
+    C never does -- but after a call that does not return stands code that
+    other paths come to.  As conforming and private_conventions in
+    tools/dbt/ftier_a64.c have it."""
+    at = {x[0]: x for _n, fi in fns for x in fi}
+    byaddr = {fi[0][0]: (n, fi) for n, fi in fns}
+    shapes = {}
+
+    def through_stub(a):          # the linker's: lui r1 / addi r1, r1 / jalr r0, r1
+        while True:
+            q = [at.get(a + 4 * k) for k in range(3)]
+            if None in q or [x[2] for x in q] != ['lui', 'addi', 'jalr']:
+                return a
+            (_, r0, _, _), (_, r1, _, _), (_, r2, _, _) = q
+            rd = (r0 >> 7) & 31
+            if rd not in (1, 2) or (r1 >> 7) & 31 != rd or (r1 >> 15) & 31 != rd or \
+               (r2 >> 15) & 31 != rd or (r2 >> 7) & 31 or r2 >> 20:
+                return a
+            imm = r1 >> 20
+            a = ((r0 & 0xFFFFF000) + (imm - 4096 if imm & 0x800 else imm)) & 0xFFFFFFFF
+
+    lives = {}
+
+    def live_ten(a):
+        """r1-r10 live at the entry, and after each call: {pc: registers}"""
+        if a in lives:
+            return lives[a]
+        fi = byaddr[a][1]
+        index = {x[0]: i for i, x in enumerate(fi)}
+        live = [frozenset()] * (len(fi) + 1)
+        ten = set(range(1, 11))
+        changed = True
+        while changed:
+            changed = False
+            for i in range(len(fi) - 1, -1, -1):
+                _pc, raw, op, ops = fi[i]
+                rd = (raw >> 7) & 31
+                to = index.get(shape.target(ops, labels)) if op in shape.BR or op == 'jal' else None
+                to = live[to] if to is not None else frozenset()
+                if op == 'jal':
+                    v = frozenset() if rd else to
+                elif op == 'jalr' or op == 'halt':
+                    v = shape.reads(op, ops) & ten
+                elif op in shape.BR:
+                    v = live[i + 1] | to | shape.reads(op, ops) & ten
+                else:
+                    d = set() if op in shape.STORES or op in shape.NOWRITE else {rd, rd + 1} if op in shape.PAIRW else {rd}
+                    v = (live[i + 1] - d) | shape.reads(op, ops) & ten
+                v = frozenset(v)
+                if v != live[i]:
+                    live[i] = v
+                    changed = True
+        after = {x[0]: live[i + 1] & set(range(3, 11)) for i, x in enumerate(fi) if x[2] == 'jal' and (x[1] >> 7) & 31}
+        lives[a] = live[0], after
+        return lives[a]
+
+    callers = {}
+    for _n, fi in fns:
+        for pc, raw, op, ops in fi:
+            if op == 'jal' and (raw >> 7) & 31:
+                t = shape.target(ops, labels)
+                if t is not None:
+                    callers.setdefault(through_stub(t), []).append((fi[0][0], pc))
+
+    def returns(a):
+        lo, hi = a, byaddr[a][1][-1][0]
+        return byaddr[a][0] not in ('longjmp', '_longjmp') and any(
+            (op == 'jalr' and not (raw >> 7) & 31) or
+            (op == 'jal' and not (raw >> 7) & 31 and not lo <= (shape.target(ops, labels) or 0) <= hi)
+            for _pc, raw, op, ops in byaddr[a][1])
+
+    def read_after(a):
+        """callers that read r3-r10 after calling it"""
+        if a not in byaddr or not returns(a):
+            return []
+        return sorted({byaddr[f][0] for f, pc in callers.get(a, []) if live_ten(f)[1].get(pc)})
+
+    def shape_ok(a):
+        if a not in shapes:
+            n, fi = byaddr[a]
+            why = {x.split(':')[0] for x in shape.analyse(fi, a, fi[-1][0] + 4, labels)[0]} - {'table jump'}
+            shapes[a] = (not why or 'sp not constant' in why) and not live_ten(a)[0] & {1, 2}
+        return shapes[a]
+
+    def jumps(a, rd):
+        lo, hi = a, byaddr[a][1][-1][0]
+        for _pc, raw, op, ops in byaddr[a][1]:
+            if op == 'jal' and (raw >> 7) & 31 == rd:
+                t = shape.target(ops, labels)
+                if rd or t is None or not lo <= t <= hi:
+                    yield t
+
+    def keeps(a):
+        todo, seen = [a], set()
+        while todo:
+            a = todo.pop()
+            if a is None:
+                return False
+            a = through_stub(a)
+            if a in seen:
+                continue
+            seen.add(a)
+            if a not in byaddr:
+                return False
+            n = byaddr[a][0]
+            if n in NATIVE or n.startswith('__s32hk_'):       # the DBT's own, or a hook's by its contract
+                continue
+            if not shape_ok(a):
+                return False
+            todo += jumps(a, 0)
+        return True
+
+    def name(t):
+        return byaddr[t][0] if t in byaddr else '0x%x' % t if t is not None else 'an unknown address'
+
+    def why(a):
+        bad = sorted({name(t) for rd in (31, 0) for t in jumps(a, rd)
+                      if not keeps(t) or (rd and read_after(through_stub(t)))})
+        out = ['it calls what does not keep the calling convention: ' + ', '.join(bad)] if bad else []
+        if read_after(a):
+            out.append('its callers read an argument register after it: ' + ', '.join(read_after(a)))
+        if live_ten(a)[0] & {1, 2}:
+            out.append('it takes an argument in r1 or r2')
+        return out
+
+    return why
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('prog')
@@ -110,6 +244,8 @@ def main():
     byname = {n: fi for n, fi in fns}
     byaddr = {fi[0][0]: (n, fi) for n, fi in fns}
 
+    loose = callee_check(fns, labels)
+
     chosen = []   # (addr, name)
     if a.profile:
         prof = {}
@@ -127,6 +263,10 @@ def main():
             if reasons - {'table jump'}:
                 print('tier.py: %s fails the shape check: %s' % (n, '; '.join(sorted(reasons))))
                 continue
+            bad = loose(fi[0][0])
+            if bad:
+                print('tier.py: %s left out: %s' % (n, '; '.join(bad)))
+                continue
             chosen.append((fi[0][0], n))
     for f in a.funcs:
         if re.fullmatch(r'(0x)?[0-9a-fA-F]+', f) and f not in byname:
@@ -142,6 +282,9 @@ def main():
         reasons, _ = shape.analyse(fi, fi[0][0], fi[-1][0] + 4, labels)
         if reasons - {'table jump'}:
             sys.exit('tier.py: %s fails the shape check: %s' % (n, '; '.join(sorted(reasons))))
+        bad = loose(fi[0][0])
+        if bad:
+            sys.exit('tier.py: %s refused: %s' % (n, '; '.join(bad)))
         chosen.append((fi[0][0], n))
     if not chosen:
         sys.exit('tier.py: no functions')
