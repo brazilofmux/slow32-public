@@ -28,6 +28,7 @@ NOPIE=""
 [ "$(uname)" = Linux ] && NOPIE=-no-pie
 
 make -s s32-lift runtime.o mmio_ring.o || exit 2
+LIBS="$(make -s print-libs)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/lift-test.XXXXXX")"
 trap 'rm -rf "$W"' EXIT
 
@@ -59,7 +60,7 @@ for dir in "$ROOT"/regression/results/*/; do
        ! timeout "$STEP_LIMIT" "$LLVM_BIN/llc" "$OPT_LEVEL" "$W/lifted.bc" -filetype=obj -o "$W/lifted.o" 2>"$W/llc.err"; then
         echo "SKIP $test (opt/llc: $(cat "$W/opt.err" "$W/llc.err" | head -1))"; SKIP=$((SKIP+1)); continue
     fi
-    if ! cc $NOPIE "$W/lifted.o" runtime.o mmio_ring.o -o "$W/native" -lm 2>"$W/link.err"; then
+    if ! cc $NOPIE "$W/lifted.o" runtime.o mmio_ring.o -o "$W/native" $LIBS 2>"$W/link.err"; then
         echo "SKIP $test (link: $(head -1 "$W/link.err"))"; SKIP=$((SKIP+1)); continue
     fi
     timeout 30 "$W/native" "${args[@]}" < "$input" > "$W/lifted.out" 2>/dev/null
