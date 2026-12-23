@@ -7054,3 +7054,30 @@ compile; none meets the refusal), ACAS 115 of 115 with both, and the
 harness's 2002-2023 tests, of which 2002/natfiles named a file `AS`,
 renamed.  Tests bad/std2002-reserved-word and free/rw2002name (the
 words as names under 85; GnuCOBOL's -std=cobol85 agrees).
+
+### 152. An island over 256 items was refused (2026-12-23, fixed)
+
+The cobc370 project passed on what a user's 50,000 lines of COBOL 68 had
+found in it, and each kind was tried here: conditions that skip an operand
+(all 32 truth values, operands 40,000 bytes apart), digits moved from an
+alphanumeric item, an alphanumeric item compared with an integer, items
+either side of 256, 4,096 and 65,536 bytes, unaligned binary subscripts and
+LINKAGE items far into a record, and a program of 9,000 items and 6,000
+paragraphs.  All agree with GnuCOBOL but for one MOVE to PIC S9(4) COMP,
+where GnuCOBOL keeps the low 16 bits and ours the picture's four digits.
+
+The large program did not compile: "internal: an island names too many
+items", at 256 in a loop or in a run of statements.  -fno-hir compiled it.
+Now the table grows; a run (not a loop) over more items than that becomes
+several islands, the register allocator's time growing faster than the
+island; and a unit of more than 131,072 lines of text inlines no PERFORM,
+since each inlined paragraph is code twice and the 1 MB a call reaches is
+soon passed.  lw_relabel, which renames a text node's labels each place it
+stands, had stopped at the 256th label without a word; it has no limit now.
+No other program here compiles to different code.
+
+Open: 9,000 items and 6,000 paragraphs take about 15 s to compile, with
+islands or without.
+
+Tests free/itemmany (refused before), condfarjoin, movealnum, cmpnumlit,
+recsizes.

@@ -1043,7 +1043,7 @@ typedef struct { int lo, hi; } LV;      /* a value: a word (hi < 0, its sign the
 static int lw_frame;                    /* the island's frame: 8 for the saved r31, r30, then the allocas */
 static int lw_blk_live;
 typedef struct { int sym, a_lo, a_hi, written; } LwItem;
-static LwItem g_lw_item[256]; static int g_lw_nitem;
+static LwItem *g_lw_item; static int g_lw_nitem, g_lw_itemcap;
 
 static int lw_iconst(int v) { return hi_emit(HI_ICONST, TY_INT, -1, -1, v, NULL); }
 /* a literal: a word when it fits one, whatever width is asked -- the
@@ -1074,11 +1074,12 @@ static int lw_item_slot(int sym)
 {
     for (int i = 0; i < g_lw_nitem; i++) if (g_lw_item[i].sym == sym) return i;
     if (g_lw_items_closed) die_at(cur()->line, "internal: island item %s named by code the collector did not see", g_sym[sym].name);
-    if (g_lw_nitem == 256) die_at(cur()->line, "internal: an island names too many items");
+    LW_GROW(g_lw_item, g_lw_nitem, g_lw_itemcap);
     LwItem *it = &g_lw_item[g_lw_nitem]; it->sym = sym; it->written = 0;
     it->a_lo = lw_alloca(); it->a_hi = g_sym[sym].size == 8 ? lw_alloca() : -1;
     return g_lw_nitem++;
 }
+static LwItem *lw_item_of(int sym) { int i = lw_item_slot(sym); return &g_lw_item[i]; }     /* the slot first: finding it may move the table */
 static void lw_collect_opnd(int oi);
 static void lw_collect_node(int n)
 {
@@ -1109,7 +1110,7 @@ static void lw_collect_cond(int c)
  * statement in the middle stores it before and loads it after (the flag
  * set as the stores were made left a READ loop's totals unstored before
  * its READ, and the reload after undid every ADD) */
-static void lw_item_written(int sym) { g_lw_item[lw_item_slot(sym)].written = 1; }
+static void lw_item_written(int sym) { lw_item_of(sym)->written = 1; }
 static void lw_collect_stmts(int at, int n)
 {
     for (int i = 0; i < n; i++) {
@@ -1245,7 +1246,7 @@ static LV lw_item_val_ref(int sym, int ref)
         if (s->pi.category == PIC_NUMERIC_EDITED) { a[2] = lw_locale_word(); return lw_call("cob_get_edited", a, 3); }
         return lw_call("cob_get_num", a, 2);
     }
-    LwItem *it = &g_lw_item[lw_item_slot(sym)];
+    LwItem *it = lw_item_of(sym);
     LV v; v.lo = hi_emit(HI_LOAD, TY_INT, it->a_lo, -1, 0, NULL); v.hi = -1;
     if (it->a_hi >= 0) v.hi = hi_emit(HI_LOAD, TY_INT, it->a_hi, -1, 0, NULL);
     return v;
@@ -1253,7 +1254,7 @@ static LV lw_item_val_ref(int sym, int ref)
 static LV lw_item_val(int sym) { return lw_item_val_ref(sym, -1); }
 static void lw_item_set(int sym, LV v)
 {
-    LwItem *it = &g_lw_item[lw_item_slot(sym)];
+    LwItem *it = lw_item_of(sym);
     it->written = 1;
     hi_emit(HI_STORE, TY_INT, it->a_lo, v.lo, 0, NULL);
     if (it->a_hi >= 0) hi_emit(HI_STORE, TY_INT, it->a_hi, lw_widen(v).hi, 0, NULL);
@@ -1954,7 +1955,7 @@ static int lw_acmp_val(const LCond *c)
 /* a native item's storage brought up to date, for a routine that reads it */
 static void lw_item_sync(int sym)
 {
-    LwItem *it = &g_lw_item[lw_item_slot(sym)]; const Sym *s = &g_sym[sym];
+    LwItem *it = lw_item_of(sym); const Sym *s = &g_sym[sym];
     if (!it->written) return;
     int a = lw_item_addr(s);
     hi_emit(HI_STORE, lw_item_ty(s), a, hi_emit(HI_LOAD, TY_INT, it->a_lo, -1, 0, NULL), 0, NULL);
@@ -2128,7 +2129,7 @@ static void lw_gen_text(int st)
     /* the items the node may touch: those its lines name, and those the
      * ranges its own code PERFORMs name (a phrase block's PERFORM is that
      * block's node's); the rest stay in registers across it */
-    unsigned char touch[256];
+    unsigned char *touch = xmalloc((size_t)g_lw_nitem + 1);
     int own[64], nown = 0;
     for (int k = 0; k < s->nperf && nown < 64; k++) {
         int pf = s->perf0 + k;
@@ -2156,6 +2157,7 @@ static void lw_gen_text(int st)
     LV v = lw_call(xstrndup(b, strlen(b)), NULL, 0);
     lw_entry_loads();
     g_lw_touch = NULL;
+    free(touch);
     if (s->phrase < 0) return;
     /* the phrases: the status word the call returned, ON when it is 1
      * (on_one) or not 0, and the blocks */
@@ -2174,12 +2176,13 @@ static int lw_text_is(char *name) { return !strncmp(name, ".Ltext", 6); }
  * nodes stand in two or more */
 static void lw_relabel(const Block *t, int (*emit_line)(const char *))
 {
-    int old[256], neu[256], n = 0;
-    for (int i = 0; i < t->n && n < 256; i++) {
+    static int *old, *neu; static int oldcap, neucap;
+    int n = 0;
+    for (int i = 0; i < t->n; i++) {
         const char *l = t->line[i];
         if (l[0] == '.' && l[1] == 'L' && l[2] >= '0' && l[2] <= '9') {
             char *e; long v = strtol(l + 2, &e, 10);
-            if (*e == ':') { old[n] = (int)v; neu[n] = new_label(); n++; }
+            if (*e == ':') { LW_GROW(old, n, oldcap); LW_GROW(neu, n, neucap); old[n] = (int)v; neu[n] = new_label(); n++; }
         }
     }
     char buf[4096];
@@ -2584,17 +2587,20 @@ static void lw_gen_stmts(int at, int n)
 /* the island's statements in g_lw_list[at .. at+n): the lowering the
  * backend calls (hcg_func) */
 static int g_lw_at, g_lw_n_stmts;
-static void hl_func(Node *fn)
+static void lw_collect_run(int at, int n)
 {
-    (void)fn;
     hir_reset();
     hl_nalloca = 0; hl_temp_stack = 0; hl_nparams = 0; hl_param_nflat = 0;
     lw_frame = 8;                               /* the saved r31 and r30 (f77_contract.h tells why) */
     g_lw_nitem = 0; g_lw_items_closed = 0;
     int b = hir_new_block();
     lw_begin_blk(b);
-    lw_collect_stmts(g_lw_at, g_lw_n_stmts);
+    lw_collect_stmts(at, n);
     g_lw_items_closed = 1;
+}
+static void hl_func(Node *fn)
+{
+    lw_collect_run(g_lw_at, g_lw_n_stmts);
     lw_entry_loads();
     g_pf = -1; g_pf_dead = g_pf_kept = 0;
     lw_gen_stmts(g_lw_at, g_lw_n_stmts);
@@ -2766,6 +2772,9 @@ static void lw_inline_performs(void)
 {
     int only = -1;
     { const char *e = getenv("S32_HIR_INLINE"); if (e) { only = atoi(e); if (!only) return; } }    /* S32_HIR_INLINE=0: no PERFORM is inlined; =line: that line's alone (bisection) */
+    /* an inlined paragraph is code twice, its own text staying: a unit whose
+     * text is half of what a call reaches (1 MB each way) already does without */
+    if (g_nasm > 131072) { if (lw_trace()) fprintf(stderr, "hir: %d lines of text: no PERFORM is inlined\n", g_nasm); return; }
     for (int k = 0; k < g_lw_ns; k++) {
         LStmt *s = &g_lw_s[k];
         if (only > 0 && s->line != only) continue;
@@ -2886,6 +2895,9 @@ static void lw_resolve_run(int at, int n)
         const char *why = !loops ? (g_lw_final && lw_para_looped(g_lw_s[g_lw_list[at]].para) ? "no loop of its own (its paragraph is performed in one)" : "no loop") : ntext * 3 > count ? "text statements more than a third" : !lw_native_items(at, n) ? "no native item" : !lw_run_returns(at, n) ? "a PERFORM may not come back" : NULL;
         if (why) { skip = 1; if (lw_trace()) fprintf(stderr, "hir: line %d: %d statements, %d text: %s\n", run, count, ntext, why); }
     }
+    /* a run of statements over more items than that is several islands: the
+     * register allocator's work grows faster than what one of them holds */
+    if (!skip && n > 1 && count > 128 && (lw_collect_run(at, n), g_lw_nitem > 256)) { lw_resolve_run(at, n / 2); lw_resolve_run(at + n / 2, n - n / 2); return; }
     if (!skip && (loops || heavy || count >= lw_min())) { lw_out(lw_make_island(at, n, count, ntext)); return; }
     if (n == 1) {
         if (lw_trace()) fprintf(stderr, "hir: line %d: %d statement%s kept as text\n", g_lw_s[g_lw_list[at]].line, count, count == 1 ? "" : "s");
