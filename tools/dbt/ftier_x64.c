@@ -55,14 +55,11 @@ void ft_host_patch_call(uint32_t *site, uint32_t op, const uint8_t *to) {
     memcpy(site, &off, 4);
 }
 
-void ft_host_sync(void) {}
-
-// translate_a64.c has these on arm64: the counters of S32_FTIER=jit, not on
-// x86-64 yet (dbt.c refuses it)
-uint32_t *(*dbt_ftier_count_at)(uint32_t pc);
-uint32_t *(*dbt_ftier_count_in)(uint32_t pc);
-uint32_t dbt_ftier_wanted;
-bool dbt_ftier_patch_entry(translate_ctx_t *ctx, uint32_t pc) { (void)ctx; (void)pc; return false; }
+// A thread about to run code another has written serializes first
+void ft_host_sync(void) {
+    uint32_t a = 0, b, c = 0, d;
+    __asm__ __volatile__("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d) :: "memory");
+}
 
 // ---------------------------------------------------------------------------
 // Encoding

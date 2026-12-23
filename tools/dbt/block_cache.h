@@ -74,7 +74,9 @@ _Static_assert(sizeof(compact_entry_t) == 16, "compact_entry_t must be 16 bytes"
 #define BLOCK_CACHE_MASK (BLOCK_CACHE_SIZE - 1)
 
 // Code buffer size for translated code
+#ifndef CODE_BUFFER_SIZE          // (a small one, to test flushes: make CC="cc -DCODE_BUFFER_SIZE=1228800")
 #define CODE_BUFFER_SIZE (32 * 1024 * 1024) // 32MB: 4MB flushed 3x on a 1.9MB guest (SQLite shell); mmap commits lazily
+#endif
 
 // Conservative upper bound on the host bytes one translated block can emit
 // (<= MAX_BLOCK_INSTS guest insts plus deferred side-exit stubs). When fewer
@@ -149,6 +151,7 @@ struct block_cache {
     uint8_t *shared_branch_exit;    // mov [rbp+EXIT_REASON], EXIT_BRANCH; jmp native_dispatcher
     uint8_t *native_dispatcher;     // Native dispatch trampoline in code buffer
     uint32_t stubs_end;             // End of shared stubs in code buffer
+    uint32_t kept;                  // Bytes past its end, taken from it (cache_keep)
 
     // Compact direct-mapped lookup table (64K entries, 1MB)
     compact_entry_t *compact_table;
@@ -216,6 +219,12 @@ bool cache_init(block_cache_t *cache);
 void cache_destroy(block_cache_t *cache);
 
 // Flush all blocks (reset cache)
+// Room for code that a flush does not take back: from the end of the code
+// buffer, which is that much shorter from then on.  What the host stack may
+// return into while blocks are translated has to be there.  NULL if there
+// is no more.  May flush.
+uint8_t *cache_keep(block_cache_t *cache, uint32_t size, bool may_flush);
+
 void cache_flush(block_cache_t *cache);
 
 // ============================================================================

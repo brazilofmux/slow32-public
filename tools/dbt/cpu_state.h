@@ -42,6 +42,7 @@ typedef struct {
     const char *tier_name;
     bool     tier_resumes;  // tier_fn is the DBT's own (ftier.c): it returns 0,
                             // or the guest pc where the blocks go on
+    uint8_t *stub;               // its stub, once made: kept by a flush of the blocks (cache_keep)
 } dbt_hook_t;
 
 // Exit reasons (set by translated code before returning to dispatcher)

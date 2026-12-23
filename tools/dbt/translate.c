@@ -3718,6 +3718,7 @@ static int x64_insn_length(const uint8_t *code, size_t offset, size_t len) {
         uint8_t mod = modrm & 0xC0;
         int base = (int)(i - offset + 2);
         if (mod == 0xC0) return base + 1;  // reg, imm8
+        if (modrm == 0x28) return base + 1; // sub [rax], imm8: emit_ftier_count
         return 0;
     }
 
@@ -5430,6 +5431,22 @@ static bool emit_hook_stub(translate_ctx_t *ctx, translated_block_t *block, int 
     return !e->overflow;
 }
 
+// The stub of a function of the tier, made once: the function calls out to
+// the blocks, which may be flushed before it returns, so the stub is where
+// no flush takes it back (DBT-48)
+#define TIER_STUB_BYTES 384
+static uint8_t *tier_stub(translate_ctx_t *ctx, int idx, bool may_flush) {
+    dbt_hook_t *hk = &ctx->cpu->hooks[idx];
+    if (hk->stub) return hk->stub;
+    uint8_t *code = cache_keep(ctx->cache, TIER_STUB_BYTES, may_flush);
+    if (!code) return NULL;
+    translated_block_t none;
+    memset(&none, 0, sizeof(none));
+    emit_init(&ctx->emit, code, TIER_STUB_BYTES);
+    if (!emit_hook_stub(ctx, &none, idx)) return NULL;
+    return hk->stub = code;
+}
+
 static bool emit_native_memcmp_stub(translate_ctx_t *ctx, translated_block_t *block) {
     emit_ctx_t *e = &ctx->emit;
 
@@ -6221,6 +6238,49 @@ static size_t cache_emit_capacity(block_cache_t *cache, uint8_t *code_start) {
     return cache->code_buffer_size - (size_t)(code_start - cache->code_buffer);
 }
 
+// The function tier's counters (translate.h).  rax holds nothing between
+// guest instructions, nor do the flags.  What happens at zero is put after
+// the block, with the registers that differ from cr as they were here.
+uint32_t *(*dbt_ftier_count_at)(uint32_t pc);
+uint32_t *(*dbt_ftier_count_in)(uint32_t pc);
+uint32_t dbt_ftier_wanted;
+static struct { size_t site; uint32_t pc; int8_t store[REG_ALLOC_SLOTS]; } ftier_out[MAX_BLOCK_INSTS + 1];
+static int ftier_nout;
+
+static void emit_ftier_count(translate_ctx_t *ctx, uint32_t *ctr, uint32_t pc) {
+    emit_ctx_t *e = &ctx->emit;
+    if (ftier_nout > MAX_BLOCK_INSTS) return;
+    flush_pending_cond(ctx);                    // on both paths, as a loop head does
+    emit_mov_r64_imm64(e, RAX, (uint64_t)(uintptr_t)ctr);     // ten bytes: dbt_ftier_patch_entry
+    emit_byte(e, 0x83); emit_byte(e, MODRM(0, 5, RAX)); emit_byte(e, 1);    // sub dword [rax], 1
+    emit_je_rel32(e, 0);
+    ftier_out[ftier_nout].site = emit_offset(e) - 4;
+    ftier_out[ftier_nout].pc = pc;
+    for (int i = 0; i < REG_ALLOC_SLOTS; i++) {
+        int8_t g = ctx->reg_cache_enabled ? ctx->reg_alloc[i].guest_reg : -1;
+        // those dirty, and those a loop in the block writes, as the
+        // deferred exits have it
+        bool store = g > 0 && (ctx->reg_alloc[i].dirty || (ctx->loop_written_regs & (1u << (uint8_t)g)));
+        ftier_out[ftier_nout].store[i] = store ? g : -1;
+    }
+    ftier_nout++;
+}
+static void emit_ftier_outs(translate_ctx_t *ctx) {
+    emit_ctx_t *e = &ctx->emit;
+    for (int k = 0; k < ftier_nout; k++) {
+        emit_patch_rel32(e, ftier_out[k].site, emit_offset(e));
+        for (int i = 0; i < REG_ALLOC_SLOTS; i++)
+            if (ftier_out[k].store[i] > 0)
+                emit_mov_m32_r32(e, RBP, GUEST_REG_OFFSET(ftier_out[k].store[i]), reg_alloc_hosts[i]);
+        emit_mov_r64_imm64(e, RAX, (uint64_t)(uintptr_t)&dbt_ftier_wanted);
+        emit_mov_m32_imm32(e, RAX, 0, 1);
+        emit_mov_m32_imm32(e, RBP, CPU_PC_OFFSET, ftier_out[k].pc);
+        emit_mov_m32_imm32(e, RBP, CPU_EXIT_REASON_OFFSET, EXIT_INDIRECT);
+        emit_ret(e);
+    }
+    ftier_nout = 0;
+}
+
 // Check if guest_pc matches a known intrinsic and emit native stub
 // Returns the block if handled, NULL if not an intrinsic
 static translated_block_t *try_emit_intrinsic(translate_ctx_t *ctx, uint32_t guest_pc) {
@@ -6320,12 +6380,34 @@ static translated_block_t *try_emit_intrinsic(translate_ctx_t *ctx, uint32_t gue
     block_cache_t *cache = ctx->cache;
     if (!cache) return NULL;
 
+    uint8_t *kept = NULL;
+    if (hook >= 0 && cpu->hooks[hook].tier_fn) {
+        bool rc = ctx->reg_cache_enabled, pc = ctx->pending_cond.valid;
+        ctx->reg_cache_enabled = false;
+        ctx->pending_cond.valid = false;
+        kept = tier_stub(ctx, hook, true);
+        ctx->reg_cache_enabled = rc;
+        ctx->pending_cond.valid = pc;
+        if (!kept) return NULL;                 // no room: it stays in the blocks
+    }
+
     // Allocate block
     translated_block_t *block = cache_alloc_block(cache, guest_pc);
     if (!block) {
         cache_flush(cache);
         block = cache_alloc_block(cache, guest_pc);
         if (!block) return NULL;
+    }
+    if (kept) {
+        memset(block, 0, sizeof(*block));
+        block->guest_pc = guest_pc;
+        block->host_code = kept;
+        block->guest_size = 4;
+        block->flags |= BLOCK_FLAG_INDIRECT | BLOCK_FLAG_RETURN;
+        native_stub_count++;
+        cache_insert(cache, block);
+        cache_chain_incoming(cache, block);
+        return block;
     }
 
     uint8_t *code_start = cache_get_code_ptr(cache);
@@ -6374,6 +6456,31 @@ static translated_block_t *try_emit_intrinsic(translate_ctx_t *ctx, uint32_t gue
     cache_chain_incoming(cache, block);
 
     return block;
+}
+
+// A function the tier has translated since its entry block was: that
+// block's first instruction (its counter) becomes a jump to a hook stub, so
+// every way in goes to the tier (translate_a64.c)
+bool dbt_ftier_patch_entry(translate_ctx_t *ctx, uint32_t pc) {
+    block_cache_t *cache = ctx->cache;
+    int hook = dbt_hook_at(ctx->cpu, pc);
+    if (!cache || hook < 0) return false;
+    translated_block_t *old = cache_lookup(cache, pc);
+    if (!old || !(old->flags & BLOCK_FLAG_FTCOUNT)) return false;
+    ctx->guest_pc = pc;
+    bool saved_rc = ctx->reg_cache_enabled, saved_pc = ctx->pending_cond.valid;
+    ctx->reg_cache_enabled = false;
+    ctx->pending_cond.valid = false;
+    uint8_t *code = tier_stub(ctx, hook, false);            // (a flush would take `old')
+    ctx->reg_cache_enabled = saved_rc;
+    ctx->pending_cond.valid = saved_pc;
+    if (!code) return false;
+    uint8_t *at = (uint8_t *)old->host_code;
+    int32_t d = (int32_t)(code - (at + 5));
+    at[0] = 0xE9;                                           // jmp stub
+    memcpy(at + 1, &d, 4);
+    old->flags &= ~(uint32_t)BLOCK_FLAG_FTCOUNT;
+    return true;
 }
 
 // ============================================================================
@@ -6461,6 +6568,14 @@ retry_translate:
         // No prologue — LRU demand-driven: registers loaded on first use
     }
 
+    ftier_nout = 0;
+    if (dbt_ftier_count_at) {                   // a function's entry: its first instruction
+        uint32_t *ctr = dbt_ftier_count_at(guest_pc);
+        if (ctr) block->flags |= BLOCK_FLAG_FTCOUNT;
+        else ctr = dbt_ftier_count_in(guest_pc);          // or a loop head
+        if (ctr) emit_ftier_count(ctx, ctr, guest_pc);
+    }
+
     if (DBT_TRACE) {
         fprintf(stderr, "DBT: Translating block at PC=0x%08X (cached)\n", guest_pc);
     }
@@ -6532,6 +6647,13 @@ retry_translate:
             ctx->pc_map[ctx->pc_map_count].guest_pc = ctx->guest_pc;
             ctx->pc_map[ctx->pc_map_count].host_offset = emit_offset(e);
             ctx->pc_map_count++;
+        }
+
+        if (dbt_ftier_count_at) {               // an entry inside the block, or a loop head
+            uint32_t *ctr = ctx->guest_pc != guest_pc ? dbt_ftier_count_at(ctx->guest_pc) : NULL;
+            if (!ctr && (ctx->guest_pc != guest_pc || is_backedge_target(ctx, ctx->guest_pc)))
+                ctr = dbt_ftier_count_in(ctx->guest_pc);
+            if (ctr) emit_ftier_count(ctx, ctr, ctx->guest_pc);
         }
 
         // Fetch and decode
@@ -6744,6 +6866,7 @@ cached_block_done:
     if (ctx->deferred_exit_count > 0) {
         emit_deferred_side_exits(ctx);
     }
+    if (ftier_nout) emit_ftier_outs(ctx);
 
     if (ctx->block) {
         ctx->block->reg_cache_hits = ctx->reg_cache_hits;

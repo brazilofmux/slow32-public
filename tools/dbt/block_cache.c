@@ -413,7 +413,7 @@ bool cache_init(block_cache_t *cache) {
 
 void cache_destroy(block_cache_t *cache) {
     if (cache->code_buffer && cache->code_buffer != MAP_FAILED) {
-        munmap(cache->code_buffer, cache->code_buffer_size);
+        munmap(cache->code_buffer, (size_t)cache->code_buffer_size + cache->kept);
     }
     if (cache->block_pool) {
         free(cache->block_pool);
@@ -422,6 +422,19 @@ void cache_destroy(block_cache_t *cache) {
         free(cache->compact_table);
     }
     memset(cache, 0, sizeof(*cache));
+}
+
+uint8_t *cache_keep(block_cache_t *cache, uint32_t size, bool may_flush) {
+    size = (size + 15) & ~15u;
+    // the blocks are left room for two of the largest
+    if (cache->code_buffer_size < cache->stubs_end + size + 2 * DBT_MAX_BLOCK_HOST_BYTES) return NULL;
+    if (cache->code_buffer_used + size > cache->code_buffer_size) {
+        if (!may_flush) return NULL;
+        cache_flush(cache);
+    }
+    cache->code_buffer_size -= size;
+    cache->kept += size;
+    return cache->code_buffer + cache->code_buffer_size;
 }
 
 void cache_flush(block_cache_t *cache) {
@@ -767,8 +780,9 @@ void cache_patch_jmp(block_cache_t *cache, uint8_t *patch_site, uint8_t *target)
         cache->patch_attempt_count++;
         uint8_t *base = cache->code_buffer;
         uint8_t *limit = cache->code_buffer + cache->code_buffer_used;
+        uint8_t *kept = cache->code_buffer + cache->code_buffer_size;      // cache_keep's
         if (patch_site < base || patch_site + 4 > limit ||
-            target < base || target >= limit) {
+            target < base || (target >= limit && (target < kept || target >= kept + cache->kept))) {
             cache->patch_oob_count++;
             fprintf(stderr,
                     "DBT: cache_patch_jmp OOB patch=%p target=%p range=[%p,%p)\n",

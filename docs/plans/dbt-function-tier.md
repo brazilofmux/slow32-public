@@ -1128,8 +1128,7 @@ checked against lr; putting `ras_top` back after each one was tried and
 made no difference in either program, so it is not done.
 
 **Step 2 is done (2026-12-23, the same machine):** `S32_FTIER=all`, in
-ftier_x64.c, with ftier.c as it was.  ftier-test.sh runs here with the legs
-of `jit` and `bg` left out, and both are refused by name until step 3.
+ftier_x64.c, with ftier.c as it was.
 Medians of 9 alternating runs, translation at load included:
 
 | | blocks | `S32_FTIER=all` | the LLVM library, 40 functions |
@@ -1144,6 +1143,21 @@ AND, OR and XOR have a second form that leaves the flags (`not` and `lea`, or
 the SSE registers), used only between a set and a select by its flags, and
 the select does without most of those.  tierfuzz.py found nothing in the
 tier, and in the blocks a wrong select that had been there (DBT-47).
+
+**Step 3 is done (2026-12-23, the same machine):** `jit` and `bg`, ftier.c
+again as it was.  ftier-test.sh runs whole, 127 ok.  Medians of 9:
+
+| | blocks | `all` | `jit` | `bg` | the LLVM library |
+|---|---|---|---|---|---|
+| Lua | 0.84 s | 0.65 s | 0.63 s (1.33) | 0.62 s (1.36) | 0.58 s (1.46) |
+| SQLite | 0.38 s | 0.30 s | 0.20 s (1.94) | 0.17 s (2.20) | 0.19 s (2.03) |
+
+The counter (`emit_ftier_count`, translate.c) is a `sub` in memory and a
+`je`; what happens at zero is after the block, with the registers it has to
+store noted where the counter is.  The entry block's first instruction, ten
+bytes, becomes a `jmp`.  A function's stub is kept by a flush of the blocks
+(DBT-48; arm64's is not yet).  `bg:5` under the thread sanitizer, Lua's
+arithmetic.lua and tier-sqlite.sql: nothing said.
 
 As it stood before: the DBT's own tier was split for this on
 2026-12-22, the arm64 code it writes unchanged:

@@ -3384,13 +3384,6 @@ int main(int argc, char **argv) {
     const char *tier_path = getenv("S32_TIER");
     // S32_FTIER=name,name: the DBT's own function tier (ftier.c), experimental
     const char *ftier_spec = getenv("S32_FTIER");
-#if !defined(__aarch64__)
-    // the counters in the blocks that jit and bg go by are arm64's
-    if (DBT_FTIER && ftier_spec && (!strncmp(ftier_spec, "jit", 3) || !strncmp(ftier_spec, "bg", 2))) {
-        fprintf(stderr, "DBT: S32_FTIER=jit and bg are arm64 only so far; running without the function tier\n");
-        ftier_spec = NULL;
-    }
-#endif
     int ftier_count = 0;
     (void)ftier_count;
     if ((tier_path && *tier_path) || (ftier_spec && *ftier_spec)) {

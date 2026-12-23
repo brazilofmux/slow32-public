@@ -1434,3 +1434,20 @@ the def's *source* was stable, which does not help; now such a back-edge
 refuses the fusion.  Not seen with -R, -2 or -3.  Found by tierfuzz.py on its
 first runs on x86-64 (seeds 186, 1000, 1027: 11 programs in 1,800), in the
 blocks and not the tier.  regression/tests/bug-dbt-select-fuse-loop-remat.
+
+## 48. A Flush of the Blocks Under a Function of the Tier (x86-64 FIXED 2026-12-23; arm64 OPEN)
+
+The stub that calls a tier's function is in the code cache, and the function
+returns into it.  The function may call out, and the blocks run for it may
+fill the cache, or its tables: the flush gives the stub's bytes to other
+blocks, and the return goes into the middle of one.  The cache is 32 MB, so
+no program here has done it; one of 1.2 MB (`make CC="cc
+-DCODE_BUFFER_SIZE=1228800"`) crashes on SQLite under `S32_FTIER=jit`.
+Neither tier is free of it, S32_TIER using the same stub.
+
+x86-64: `cache_keep` takes room from the end of the code buffer, which is
+that much shorter from then on, and each function's stub is made there once
+(`tier_stub`).  A flush never reaches it, and finds it again.  At 0.8 MB,
+Lua and SQLite are right under all, jit, jit:5 and bg:5.  arm64's
+`emit_hook_stub_a64` returns into the cache in the same way, and wants the
+same.  Found reading for the counters of `jit`.

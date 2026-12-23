@@ -9,7 +9,7 @@
 // only where the host can load a library: DBT_TIER is 0 elsewhere (the
 // DBTs stage08's cross compilers build, which have no dlopen and no host
 // setjmp), and S32_TIER is then refused.  DBT_FTIER says the same of
-// S32_FTIER, the DBT's own tier (its jit and bg are arm64's, for now).
+// S32_FTIER, the DBT's own tier.
 
 #ifndef DBT_TIER_H
 #define DBT_TIER_H

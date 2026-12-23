@@ -30,8 +30,7 @@
 # Every run has a time limit: a hang is a failure.
 #
 # After a change to ftier.c, ftier_a64.c, ftier_x64.c or the DBT's tier, hook stubs
-# or dispatch.  arm64, or x86-64, where jit and bg are not yet and their legs are
-# left out.  ~2 min, the harnesses reusing what they built; FAST=1 skips
+# or dispatch.  arm64 or x86-64.  ~2 min, the harnesses reusing what they built; FAST=1 skips
 # them (~30 s).
 set -u
 unset S32_FTIER S32_TIER         # the runs without the tier are to be without it
@@ -39,18 +38,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/../.."
 DBT="$HERE/slow32-dbt"
 LUA="$ROOT/lua/lua.s32x"
-case "$(uname -m)" in
-arm64|aarch64) JIT=1;;
-x86_64) JIT=; echo "ftier-test: x86-64: S32_FTIER=all alone; the legs for jit and bg are left out";;
-*) echo "ftier-test: arm64 or x86-64 only"; exit 2;;
-esac
-# of the modes named, those this host has
-modes() {       # (a case: macOS's bash 3.2 has no @(...) in [[ ]] without extglob)
-    local m
-    for m in "$@"; do
-        case "$JIT:$m" in :jit*|:bg*) ;; *) echo "$m";; esac
-    done
-}
+case "$(uname -m)" in arm64|aarch64|x86_64) ;; *) echo "ftier-test: arm64 or x86-64 only"; exit 2;; esac
 [ -x "$DBT" ] && [ -f "$LUA" ] || { echo "ftier-test: build tools/dbt and lua first"; exit 2; }
 
 W=$(mktemp -d "${TMPDIR:-/tmp}/ftier-test.XXXXXX")
@@ -92,7 +80,6 @@ if [ -f "$SQ" ]; then
 else
     echo "skip sqlite (run sqlite/build.sh)"
 fi
-if [ -n "$JIT" ]; then
 # translating what turns hot (S32_FTIER=jit), with a low count so that
 # waves come early and often: counters in the blocks, entry blocks patched
 # while the program runs, calls to functions a later wave translates, and
@@ -111,7 +98,6 @@ if [ "$took" -ge 100 ]; then echo "ok   bg took $took functions"; pass=$((pass+1
 else echo "FAIL bg took $took functions in all of Lua's tests"; fail=$((fail+1)); fi
 [ -f "$SQ" ] && MODE=bg:20 same "tier-sqlite.sql bg" "$SQ" 1 "$ROOT/tools/lifter/tests/tier-sqlite.sql"
 [ -f "$SQ" ] && MODE=jit:20 same "tier-sqlite.sql jit" "$SQ" 50 "$ROOT/tools/lifter/tests/tier-sqlite.sql"
-fi
 
 # a program that unwinds: nothing taken, and the same answer
 CXX="$ROOT/regression/results/cpp-exceptions/test.s32x"
@@ -148,7 +134,7 @@ if [ -x "$CLANG" ]; then
     if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$HERE/tests/ftier-known.c" \
             -o "$W/k.s32x" > "$W/cc.log" 2>&1; then
         a=$(lim 60 "$DBT" "$W/k.s32x" 2>&1)
-        for m in $(modes all jit:1); do
+        for m in all jit:1; do
             b=$(lim 60 env S32_FTIER=$m "$DBT" "$W/k.s32x" 2>&1)
             if [ "$a" = "$b" ]; then
                 echo "ok   ftier-known, $m"; pass=$((pass+1))
@@ -165,7 +151,7 @@ if [ -x "$CLANG" ]; then
         a=$(lim 60 "$DBT" "$2" 2>&1)
         case "$3$a" in ran*fault*|ran) echo "FAIL $1: not without the tier either"; fail=$((fail+1)); return;; esac
         # jit:1 never runs out inside a loop already going round (DBT-39)
-        for m in $(modes all jit:1 jit:5 jit:20 bg:1 bg:5); do
+        for m in all jit:1 jit:5 jit:20 bg:1 bg:5; do
             b=$(lim 60 env S32_FTIER=$m "$DBT" "$2" 2>&1)
             if [ -n "$a" ] && [ "$a" = "$b" ]; then
                 echo "ok   $1, $m"; pass=$((pass+1))
@@ -191,7 +177,7 @@ if [ -x "$CLANG" ]; then
     if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$HERE/tests/ftier-out.c" -o "$W/out.s32x" \
             > "$W/cc.log" 2>&1; then
         against ftier-out "$W/out.s32x" ran
-        lim 60 env S32_FTIER=$([ -n "$JIT" ] && echo jit || echo all) "$DBT" -v "$W/out.s32x" > "$W/out.log" 2>&1
+        lim 60 env S32_FTIER=jit "$DBT" -v "$W/out.s32x" > "$W/out.log" 2>&1
         n=$(sed -n 's/^DBT: tier: .* functions, \([0-9]*\) calls out.*/\1/p' "$W/out.log")
         if [ "${n:-0}" -gt 500000 ]; then echo "ok   ftier-out, jit: $n calls out"; pass=$((pass+1))
         else echo "FAIL ftier-out, jit: ${n:-no} calls out: the tier did not take it"; fail=$((fail+1)); fi
@@ -207,14 +193,12 @@ if [ -x "$CLANG" ]; then
     if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$HERE/tests/ftier-tail.c" -o "$W/tail.s32x" \
             > "$W/cc.log" 2>&1; then
         against ftier-tail "$W/tail.s32x" ran
-        if [ -n "$JIT" ]; then
         lim 60 env S32_FTIER=jit "$DBT" -v "$W/tail.s32x" > "$W/tail.log" 2>&1
         n=$(sed -n 's/.*partway (\([0-9]*\) in calls out).*/\1/p' "$W/tail.log")
         if [ "${n:-9999999}" -lt 100000 ]; then echo "ok   ftier-tail, jit: the jump goes to the later wave's code"; pass=$((pass+1))
         else echo "FAIL ftier-tail, jit: ${n:-no count of} returns to the blocks"; fail=$((fail+1)); fi
         if grep -q " [1-9][0-9]* entries at loop heads" "$W/tail.log"; then echo "ok   ftier-tail, jit: main enters at its loop"; pass=$((pass+1))
         else echo "FAIL ftier-tail, jit: main never entered at its loop"; fail=$((fail+1)); fi
-        fi
     else
         echo "FAIL ftier-tail: did not build"; fail=$((fail+1))
     fi
@@ -244,7 +228,7 @@ else
 fi
 
 # threaded code, whose every label is a symbol: the Forth kernel (DBT-42)
-for m in $(modes all jit:1 jit:5 jit:100 jit bg:1 bg); do
+for m in all jit:1 jit:5 jit:100 jit bg:1 bg; do
     if out=$(S32_FTIER=$m EMU="$DBT" lim 300 "$ROOT/forth/tests/run-tests.sh" 2>&1); then
         echo "ok   forth/tests, $m"; pass=$((pass+1))
     else
@@ -253,7 +237,7 @@ for m in $(modes all jit:1 jit:5 jit:100 jit bg:1 bg); do
 done
 
 # random functions, full of clang's selects: regression/fuzz/tierfuzz.py
-if out=$(lim 300 env SLOW32_DBT="$DBT" python3 "$ROOT/regression/fuzz/tierfuzz.py" run -n 300 --modes $(modes none all jit:1 jit:5 bg:5 | paste -sd, -) 2>&1); then
+if out=$(lim 300 env SLOW32_DBT="$DBT" python3 "$ROOT/regression/fuzz/tierfuzz.py" run -n 300 --modes none,all,jit:1,jit:5,bg:5 2>&1); then
     echo "ok   $(echo "$out" | tail -1)"; pass=$((pass+1))
 else
     echo "FAIL tierfuzz.py"; echo "$out" | tail -6; fail=$((fail+1))
@@ -270,13 +254,12 @@ harness() {     # mode, script
     fi
 }
 if [ -z "${FAST:-}" ]; then
-    for m in $(modes all jit:5 bg:5); do
+    for m in all jit:5 bg:5; do
         harness $m run-differential.sh
         harness $m run-kit-differential.sh
     done
-    for m in $(modes jit:5 bg:5) ${JIT:-all}; do
-        [ "$m" = 1 ] || harness $m run-kit-tools-differential.sh
-    done
+    harness jit:5 run-kit-tools-differential.sh
+    harness bg:5 run-kit-tools-differential.sh
 fi
 
 echo "ftier-test: $pass ok, $fail failed"
