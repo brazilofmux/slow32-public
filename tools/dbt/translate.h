@@ -276,7 +276,7 @@ translated_block_fn translate_block(translate_ctx_t *ctx);
 // Returns the translated_block_t with host code and exit info
 translated_block_t *translate_block_cached(translate_ctx_t *ctx, uint32_t guest_pc);
 
-// The function tier translating what turns hot (S32_FTIER=jit, ftier_a64.c;
+// The function tier translating what turns hot (S32_FTIER=jit, ftier.c;
 // AArch64 only).  While these are set, a block counts down a function's
 // counter at the function's entry and at each loop head in it; at zero it
 // sets dbt_ftier_wanted and goes back to the dispatcher, which translates

@@ -40,7 +40,7 @@ typedef struct {
     uint16_t def;           // index into the hook definitions (hooks.c)
     void    *tier_fn;       // or a function of the tier (tier.h), entered directly
     const char *tier_name;
-    bool     tier_resumes;  // tier_fn is the DBT's own (ftier_a64.c): it returns 0,
+    bool     tier_resumes;  // tier_fn is the DBT's own (ftier.c): it returns 0,
                             // or the guest pc where the blocks go on
 } dbt_hook_t;
 

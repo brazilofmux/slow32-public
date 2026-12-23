@@ -109,7 +109,7 @@ def callee_check(fns, labels, data):
     must not take r1 or r2; and nothing may read r3-r10 after a call, which
     C never does -- but after a call that does not return stands code that
     other paths come to.  As conforming and private_conventions in
-    tools/dbt/ftier_a64.c have it."""
+    tools/dbt/ftier.c have it."""
     at = {x[0]: x for _n, fi in fns for x in fi}
     byaddr = {fi[0][0]: (n, fi) for n, fi in fns}
     shapes = {}
@@ -260,7 +260,7 @@ def callee_check(fns, labels, data):
 
     def reads_link(fi):
         """Does it read the lr it was entered with, but to save it in its
-        frame, bring it back and return?  (reads_link in ftier_a64.c)"""
+        frame, bring it back and return?  (reads_link in ftier.c)"""
         index = {x[0]: i for i, x in enumerate(fi)}
         to, stop = {}, set()
         for i, (_pc, raw, op, ops) in enumerate(fi):

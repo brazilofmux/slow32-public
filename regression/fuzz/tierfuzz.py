@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Random functions for the DBT's function tier (S32_FTIER, ftier_a64.c).
+"""Random functions for the DBT's function tier (S32_FTIER, tools/dbt/ftier.c).
 
     tierfuzz.py run [-n PROGRAMS] [-s FIRST SEED] [--modes all,jit:1,...]
     tierfuzz.py show SEED

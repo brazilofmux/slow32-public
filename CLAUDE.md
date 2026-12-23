@@ -592,7 +592,7 @@ cd ~/slow-32/regression/fuzz && ./isafuzz.py reduce SEED --engines dbt
 # that keep the calling convention, which isafuzz's programs do not, so the
 # tier takes nothing from them.  slow32-fast says what is right.  ~3,000
 # programs/min; tools/dbt/ftier-test.sh runs 300.
-cd ~/slow-32/regression/fuzz && ./tierfuzz.py run -n 3000     # after a change to ftier_a64.c
+cd ~/slow-32/regression/fuzz && ./tierfuzz.py run -n 3000     # after a change to ftier.c or ftier_a64.c
 
 # And after any change under llvm/lib/Target/SLOW32: the LLVM machine
 # verifier over every C library clang builds for SLOW-32 (runtime, libcob,

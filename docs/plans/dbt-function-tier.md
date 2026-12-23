@@ -461,7 +461,7 @@ function.
 
 ## Step 2: the DBT translates whole functions itself (`S32_FTIER`)
 
-`tools/dbt/ftier_a64.c` (arm64 only) translates whole functions with no
+`tools/dbt/ftier.c`, with `ftier_a64.c` (arm64 only), translates whole functions with no
 LLVM.  `S32_FTIER=name,...`, an address, or `all` (`all:A-B` for
 bisecting by function) turns it on.  The shape check is the one in
 `tools/lifter/shape.py`.  On top of it the tier does four things:
@@ -1106,22 +1106,65 @@ order:
   yet translated, and to natives through pointers.
 - **Loop heads with no entry.**  A loop head where a callee-saved entry
   value is neither in a register nor in a frame slot gets no entry.
-- **x86-64** (queued by the user, 2026-12-22, for work on an x86-64
-  machine).  Both tiers are arm64 only in the DBT (`DBT_TIER` in tier.h).
-  About 1,400 of `ftier_a64.c`'s 3,400 lines are analysis and register
-  choice with no host code in them; emission is about 1,000 lines, and the
-  driver has some of both.  In order:
-  1. here, on arm64: split the file into the part any host can use and the
-     arm64 emitter, the code it writes unchanged byte for byte;
-  2. there: `S32_TIER` first, which needs the hook stub and
-     `dbt_tier_enter` for x86-64 but no emitter, and proves the calls out;
-  3. then the x86-64 emitter: half the registers, two-operand
-     instructions, and flags where arm64 has `cbz` and `csel`;
-  4. ftier-test.sh and tierfuzz.py with their arm64 checks lifted, both
-     machines from then on.
+- **x86-64**: "The tiers on x86-64", below.
 - **The environment variables**, below: to be cut down to what cannot
   be chosen automatically.  Likely that is `S32_FTIER` alone, as on or
   off, with the JIT as its behaviour.
+
+### The tiers on x86-64 (queued 2026-12-22, for an x86-64 machine)
+
+Both tiers are arm64 only.  The DBT's own was split for this on
+2026-12-22, the arm64 code it writes unchanged:
+
+- `ftier.h`: the types and state both parts use, and the six things a host
+  supplies (`ft_host_*`, each described there).
+- `ftier.c`: every decision -- the shape check, liveness, selects, which
+  guest register gets which host register, the waves, the second thread.
+  It compiles without a warning for x86-64 now
+  (`cc -arch x86_64 -DDBT_TIER=1 -c ftier.c`).
+- `ftier_a64.c`: the registers, and the code.
+
+What else is arm64's, and wants a twin:
+
+| Where | What |
+|---|---|
+| tier.h | `DBT_TIER`, 0 on any other host |
+| dbt.c | `dbt_tier_enter` and `dbt_tier_leave`: one save of the callee-saved registers, for a block and for a guest longjmp |
+| dbt.c, `dbt_sigfault_handler` | the faulting access's registers, for `dbt_ftier_where`, in the numbering the host's part records |
+| translate_a64.c, `emit_hook_stub_a64` | the stub that calls a tier's function: `tier_fn`, `tier_resumes` |
+| translate_a64.c, `emit_ftier_count`, `dbt_ftier_patch_entry` and their callers | the counters of `jit` and `bg`, and the entry block turned into a stub |
+| ftier-test.sh, tier-test.sh | the arm64 checks at the top |
+
+In this order, each with its gate before the next:
+
+1. **`S32_TIER`**, the LLVM tier.  It needs tier.h, `dbt_tier_enter` and the
+   hook stub, and no emitter: LLVM writes the code.  tier-test.sh, and
+   SQLite and Lua timed with and without.
+2. **`S32_FTIER=all`**: `ftier_x64.c`.  Start with an `ft_host_compile` that
+   refuses everything, then take instructions as they are written; a function
+   it returns NULL for stays in the blocks.  tierfuzz.py with `all` from the
+   first day.
+3. **`jit`, then `bg`**: the counters and the patched entry.
+
+What will differ from arm64:
+
+- Fifteen usable registers and not thirty, three of them cr, memory and sp.
+  `ft_host_regs` says how many there are; expect more in the frame, and
+  smaller gains.
+- Two-operand arithmetic, and nearly every instruction sets the flags, so
+  `ft_host_keeps_flags` is true of little but moves and loads and few
+  selects will be made as they stand.
+- Nothing is patched where another thread may be running it, and that should
+  stay so, an x86-64 call's operand being free to straddle a cache line: a
+  wave's calls are patched before it is installed, and an entry block by the
+  thread that runs the program.
+- Loads and stores are ordered more strongly, so a race that arm64 shows may
+  not show there.  A change to the second thread is tested here too.
+  (`make CC="cc -g -fsanitize=thread"`, `S32_FTIER=bg:5`.  The sanitizer
+  loses some of its own stack on each guest longjmp and hangs after some
+  tens of thousands: ftier-out.c wants smaller counts under it.)
+
+A change to `ftier.c` is a change to both hosts: ftier-test.sh on each.
 
 ### The environment variables, for trimming later
 

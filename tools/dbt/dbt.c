@@ -3334,7 +3334,7 @@ int main(int argc, char **argv) {
     int tier_count = 0;
     (void)tier_count;   // read only where the tier is compiled in
     const char *tier_path = getenv("S32_TIER");
-    // S32_FTIER=name,name: the DBT's own function tier (ftier_a64.c), experimental
+    // S32_FTIER=name,name: the DBT's own function tier (ftier.c), experimental
     const char *ftier_spec = getenv("S32_FTIER");
     int ftier_count = 0;
     (void)ftier_count;

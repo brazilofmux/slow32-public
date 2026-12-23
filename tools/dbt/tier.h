@@ -58,7 +58,7 @@ int dbt_tier_load(dbt_cpu_state_t *cpu, const char *path,
 //  - a program that switches stacks breaks the nesting of host frames.
 const char *dbt_tier_unfit(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint32_t *sym_value, uint32_t nsyms);
 
-// The DBT's own function tier (ftier_a64.c, arm64): translate the
+// The DBT's own function tier (ftier.c, ftier_a64.c): translate the
 // functions SPEC names (name,name or 0xADDR) that pass the shape check,
 // and add them to cpu->hooks with tier_resumes set.  Calls out go to
 // callout(pc), the arguments in cpu->regs; *deopts counts the returns

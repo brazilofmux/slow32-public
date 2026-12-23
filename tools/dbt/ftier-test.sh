@@ -1,5 +1,5 @@
 #!/bin/bash
-# The DBT's own function tier (tools/dbt/ftier_a64.c, S32_FTIER): every
+# The DBT's own function tier (tools/dbt/ftier.c, S32_FTIER): every
 # function it takes translated whole, run against the DBT without it.
 # Lua's tests and the lifter's tier-unwind.lua, then SQLite on
 # tools/lifter/tests/tier-sqlite.sql when sqlite/build.sh has built its
@@ -29,7 +29,7 @@
 # And random functions, from regression/fuzz/tierfuzz.py.
 # Every run has a time limit: a hang is a failure.
 #
-# After a change to ftier_a64.c or the DBT's tier, hook stubs or dispatch.
+# After a change to ftier.c, ftier_a64.c or the DBT's tier, hook stubs or dispatch.
 # arm64 only.  ~2 min, the harnesses reusing what they built; FAST=1 skips
 # them (~30 s).
 set -u
