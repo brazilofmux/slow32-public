@@ -118,7 +118,9 @@ def judge(tgt, texts, jobs, keep=None):
         f = os.path.join(tgt.work, n)
         with open(f + '.c', 'w') as g:
             g.write(t)
-        if sh(['cc', '-O1', '-w', '-ffp-contract=off', f + '.c', '-o', f + '.host'])[0]:
+        # -frounding-math: gcc makes 0.0 - (double)n into -(double)n, which is
+        # -0 for n = 0, unless told that rounding matters
+        if sh(['cc', '-O1', '-w', '-ffp-contract=off', '-frounding-math', f + '.c', '-o', f + '.host'])[0]:
             return ('host', 'cc refused it'), ''
         rc, want = sh([f + '.host'], 20)
         if rc < 0 or rc == 124:

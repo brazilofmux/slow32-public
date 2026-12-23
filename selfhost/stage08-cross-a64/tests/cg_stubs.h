@@ -16,6 +16,9 @@ static int cg_strcmp(char *a, char *b) {
     return (a[i] & 0xFF) - (b[i] & 0xFF);
 }
 
+static int  cg_count(int n, int max, char *what) { (void)max; (void)what; return n + 1; }
+static void cg_room(int len, int max, char *what) { (void)len; (void)max; (void)what; }
+
 #define DRELOC_STRING 0
 #define DRELOC_GLOBAL 1
 #define DRELOC_BSS    2

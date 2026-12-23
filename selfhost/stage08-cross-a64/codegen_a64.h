@@ -28,7 +28,7 @@ static void emit_crt0_to_buf(void);
  * ============================================================================ */
 
 #define CG_MAX_LABELS  16384
-#define CG_MAX_PATCHES 16384
+#define CG_MAX_PATCHES 65536
 
 /* Forward-reference patches for branches whose target hasn't been seen yet.
  * Each entry records: which label this patch is for, and the byte offset of
@@ -44,8 +44,8 @@ static int cg_npatches;
 static int cg_olen;   /* final code size (for the driver) */
 
 /* String pool */
-#define CG_MAX_STRINGS    1024
-#define CG_STRING_POOL_SZ 65536
+#define CG_MAX_STRINGS    65536
+#define CG_STRING_POOL_SZ 4194304
 
 static char cg_str_pool[CG_STRING_POOL_SZ];
 static int  cg_str_off[CG_MAX_STRINGS];
@@ -54,7 +54,7 @@ static int  cg_nstrings;
 static int  cg_str_pool_used;
 
 /* Global variables */
-#define CG_MAX_GLOBALS 1024
+#define CG_MAX_GLOBALS 16384
 
 static char *cg_glob_name[CG_MAX_GLOBALS];
 static int   cg_glob_size[CG_MAX_GLOBALS];
@@ -65,7 +65,7 @@ static int   cg_glob_extern[CG_MAX_GLOBALS];     /* 1=undefined object symbol */
 static int   cg_nglobals;
 
 /* Function symbols */
-#define CG_MAX_FUNCS 512
+#define CG_MAX_FUNCS 16384
 
 static char *cg_func_name[CG_MAX_FUNCS];
 static int   cg_func_off[CG_MAX_FUNCS];
@@ -79,7 +79,7 @@ static int   cg_nfuncs;
  * the magic name "@@str" means "this is a relocation against .rodata
  * with addend = cg_str_rodata_off[cg_cpatch_addend[i]]".  For normal
  * (function/global) entries, addend is unused and stays 0. */
-#define CG_MAX_CALL_PATCHES 8192
+#define CG_MAX_CALL_PATCHES 131072
 
 static char *cg_cpatch_name[CG_MAX_CALL_PATCHES];
 static int   cg_cpatch_off[CG_MAX_CALL_PATCHES];
@@ -88,7 +88,7 @@ static int   cg_cpatch_addend[CG_MAX_CALL_PATCHES];
 static int   cg_ncpatches;
 
 /* Data-section relocations (8-byte ABS64 fixups). */
-#define CG_MAX_DATA_RELOCS 16384
+#define CG_MAX_DATA_RELOCS 131072
 
 #define DRELOC_STRING 0
 #define DRELOC_GLOBAL 1
@@ -112,14 +112,14 @@ static int cg_is_varargs;
 static int cg_nparams;
 static int cg_va_save_off;
 
-#define CG_MAX_LOOP 32
+#define CG_MAX_LOOP 256
 static int cg_break_lbl[CG_MAX_LOOP];
 static int cg_cont_lbl[CG_MAX_LOOP];
 static int cg_loop_depth;
 
 /* Switch state */
-#define CG_MAX_CASE     256
-#define CG_MAX_SW_DEPTH 8
+#define CG_MAX_CASE     4096
+#define CG_MAX_SW_DEPTH 64
 static int cg_sw_val[CG_MAX_CASE];
 static int cg_sw_lbl[CG_MAX_CASE];
 static int cg_sw_base[CG_MAX_SW_DEPTH];
@@ -129,9 +129,10 @@ static int cg_sw_cur[CG_MAX_SW_DEPTH];
 static int cg_sw_depth;
 
 /* Data sections */
-static unsigned char cg_rodata[65536];
+#define CG_DATA_SZ 4194304
+static unsigned char cg_rodata[CG_DATA_SZ];
 static int           cg_rodata_len;
-static unsigned char cg_data[65536];
+static unsigned char cg_data[CG_DATA_SZ];
 static int           cg_data_len;
 static int           cg_bss_size;
 
@@ -238,6 +239,7 @@ static void cg_patch_branch(int site, int target) {
 
 static void cg_ldef(int l) {
     int i;
+    cg_room(l, CG_MAX_LABELS - 1, "labels");
     cg_lbl_off[l] = a64_off;
     i = 0;
     while (i < cg_npatches) {
@@ -259,7 +261,7 @@ static void cg_jmp_label(int l) {
     } else {
         cg_patch_lbl[cg_npatches] = l;
         cg_patch_off[cg_npatches] = a64_off;
-        cg_npatches = cg_npatches + 1;
+        cg_npatches = cg_count(cg_npatches, CG_MAX_PATCHES, "branches in a function");
         a64_b(0);    /* placeholder (offset zero) */
     }
 }
@@ -271,7 +273,7 @@ static void cg_jcc_label(int cond, int l) {
     } else {
         cg_patch_lbl[cg_npatches] = l;
         cg_patch_off[cg_npatches] = a64_off;
-        cg_npatches = cg_npatches + 1;
+        cg_npatches = cg_count(cg_npatches, CG_MAX_PATCHES, "branches in a function");
         a64_b_cond(cond, 0);
     }
 }
@@ -283,7 +285,7 @@ static void cg_cbz_label(int wt, int l) {
     } else {
         cg_patch_lbl[cg_npatches] = l;
         cg_patch_off[cg_npatches] = a64_off;
-        cg_npatches = cg_npatches + 1;
+        cg_npatches = cg_count(cg_npatches, CG_MAX_PATCHES, "branches in a function");
         a64_cbz_w(wt, 0);
     }
 }
@@ -295,7 +297,7 @@ static void cg_cbnz_label(int wt, int l) {
     } else {
         cg_patch_lbl[cg_npatches] = l;
         cg_patch_off[cg_npatches] = a64_off;
-        cg_npatches = cg_npatches + 1;
+        cg_npatches = cg_count(cg_npatches, CG_MAX_PATCHES, "branches in a function");
         a64_cbnz_w(wt, 0);
     }
 }
@@ -454,7 +456,7 @@ static void cg_cpatch_add(char *name, int off, int kind, int addend) {
     cg_cpatch_off[cg_ncpatches]    = off;
     cg_cpatch_kind[cg_ncpatches]   = kind;
     cg_cpatch_addend[cg_ncpatches] = addend;
-    cg_ncpatches = cg_ncpatches + 1;
+    cg_ncpatches = cg_count(cg_ncpatches, CG_MAX_CALL_PATCHES, "calls");
 }
 
 /* Record an ADRP+ADD pair as two cpatches.  The pair shares the same name,
@@ -1196,7 +1198,7 @@ static void gen_stmt(Node *n) {
         l2 = cg_label();
         cg_break_lbl[cg_loop_depth] = l2;
         cg_cont_lbl[cg_loop_depth]  = l1;
-        cg_loop_depth = cg_loop_depth + 1;
+        cg_loop_depth = cg_count(cg_loop_depth, CG_MAX_LOOP, "nested loops");
         cg_ldef(l1);
         gen_expr(n->cond);
         if (n->cond && cg_is_64bit(n->cond->ty)) a64_cmp_x_imm(A64_X0, 0);
@@ -1215,7 +1217,7 @@ static void gen_stmt(Node *n) {
         l3 = cg_label();
         cg_break_lbl[cg_loop_depth] = l3;
         cg_cont_lbl[cg_loop_depth]  = l2;
-        cg_loop_depth = cg_loop_depth + 1;
+        cg_loop_depth = cg_count(cg_loop_depth, CG_MAX_LOOP, "nested loops");
         cg_ldef(l1);
         gen_stmt(n->body);
         cg_ldef(l2);
@@ -1234,7 +1236,7 @@ static void gen_stmt(Node *n) {
         l3 = cg_label();
         cg_break_lbl[cg_loop_depth] = l3;
         cg_cont_lbl[cg_loop_depth]  = l2;
-        cg_loop_depth = cg_loop_depth + 1;
+        cg_loop_depth = cg_count(cg_loop_depth, CG_MAX_LOOP, "nested loops");
         if (n->init) gen_expr(n->init);
         cg_ldef(l1);
         if (n->cond) {
@@ -1256,7 +1258,7 @@ static void gen_stmt(Node *n) {
         l1 = cg_label();
         cg_break_lbl[cg_loop_depth] = l1;
         cg_cont_lbl[cg_loop_depth]  = -1;
-        cg_loop_depth = cg_loop_depth + 1;
+        cg_loop_depth = cg_count(cg_loop_depth, CG_MAX_LOOP, "nested loops");
 
         saved_depth = cg_sw_depth;
         cg_sw_base[cg_sw_depth] = 0;
@@ -1264,13 +1266,14 @@ static void gen_stmt(Node *n) {
             cg_sw_base[cg_sw_depth] = cg_sw_base[cg_sw_depth - 1] + cg_sw_count[cg_sw_depth - 1];
         cg_sw_count[cg_sw_depth] = 0;
         cg_sw_def[cg_sw_depth]   = -1;
-        cg_sw_depth = cg_sw_depth + 1;
+        cg_sw_depth = cg_count(cg_sw_depth, CG_MAX_SW_DEPTH, "nested switches");
 
         c = n->body;
         if (c && c->kind == ND_BLOCK) c = c->body;
         while (c) {
             if (c->kind == ND_CASE) {
                 i = cg_sw_base[saved_depth] + cg_sw_count[saved_depth];
+                cg_room(i, CG_MAX_CASE - 1, "switch cases");
                 cg_sw_val[i] = c->val;
                 cg_sw_lbl[i] = cg_label();
                 cg_sw_count[saved_depth] = cg_sw_count[saved_depth] + 1;
@@ -1367,7 +1370,7 @@ static void gen_func(Node *fn) {
     cg_func_name[cg_nfuncs]  = fn->name;
     cg_func_off[cg_nfuncs]   = a64_off;
     cg_func_local[cg_nfuncs] = fn->is_static;
-    cg_nfuncs = cg_nfuncs + 1;
+    cg_nfuncs = cg_count(cg_nfuncs, CG_MAX_FUNCS, "functions");
 
     cg_epilog     = cg_label();
     cg_loop_depth = 0;
@@ -1459,7 +1462,7 @@ static void gen_data_sections(Node *prog) {
         cg_str_rodata_off[i] = cg_rodata_len;
         j = 0;
         while (j <= cg_str_len[i]) {
-            if (cg_rodata_len < 65536)
+            if (cg_rodata_len < CG_DATA_SZ)
                 cg_rodata[cg_rodata_len] = cg_str_pool[cg_str_off[i] + j];
             cg_rodata_len = cg_rodata_len + 1;
             j = j + 1;
@@ -1483,12 +1486,12 @@ static void gen_data_sections(Node *prog) {
         }
         if (cg_glob_size[i] >= 8) {
             while (cg_data_len & 7) {
-                if (cg_data_len < 65536) cg_data[cg_data_len] = 0;
+                if (cg_data_len < CG_DATA_SZ) cg_data[cg_data_len] = 0;
                 cg_data_len = cg_data_len + 1;
             }
         } else if (cg_glob_size[i] >= 4) {
             while (cg_data_len & 3) {
-                if (cg_data_len < 65536) cg_data[cg_data_len] = 0;
+                if (cg_data_len < CG_DATA_SZ) cg_data[cg_data_len] = 0;
                 cg_data_len = cg_data_len + 1;
             }
         }
@@ -1500,7 +1503,7 @@ static void gen_data_sections(Node *prog) {
             int relend;
             off = 0;
             while (off < ps_ginit_count[i]) {
-                if (cg_data_len < 65536)
+                if (cg_data_len < CG_DATA_SZ)
                     cg_data[cg_data_len] = ps_ginit_pool[ps_ginit_start[i] + off];
                 cg_data_len = cg_data_len + 1;
                 off = off + 1;
@@ -1522,11 +1525,11 @@ static void gen_data_sections(Node *prog) {
                 }
                 cg_dreloc_idx[cg_ndrelocs]  = ps_girel_idx[relj];
                 cg_dreloc_add[cg_ndrelocs]  = ps_girel_add[relj];
-                cg_ndrelocs = cg_ndrelocs + 1;
+                cg_ndrelocs = cg_count(cg_ndrelocs, CG_MAX_DATA_RELOCS, "references to data");
                 relj = relj + 1;
             }
             while (off < cg_glob_size[i]) {
-                if (cg_data_len < 65536) cg_data[cg_data_len] = 0;
+                if (cg_data_len < CG_DATA_SZ) cg_data[cg_data_len] = 0;
                 cg_data_len = cg_data_len + 1;
                 off = off + 1;
             }
@@ -1537,17 +1540,17 @@ static void gen_data_sections(Node *prog) {
             cg_dreloc_idx[cg_ndrelocs]  = cg_glob_init[i];
             cg_dreloc_add[cg_ndrelocs]  = 0;
             cg_dreloc_name[cg_ndrelocs] = NULL;
-            cg_ndrelocs = cg_ndrelocs + 1;
+            cg_ndrelocs = cg_count(cg_ndrelocs, CG_MAX_DATA_RELOCS, "references to data");
             j = 0;
             while (j < 8) {
-                if (cg_data_len < 65536) cg_data[cg_data_len] = 0;
+                if (cg_data_len < CG_DATA_SZ) cg_data[cg_data_len] = 0;
                 cg_data_len = cg_data_len + 1;
                 j = j + 1;
             }
         } else {
             j = 0;
             while (j < cg_glob_size[i]) {
-                if (cg_data_len < 65536) {
+                if (cg_data_len < CG_DATA_SZ) {
                     if (j < 4 && cg_glob_has_init[i] == 1)
                         cg_data[cg_data_len] = (cg_glob_init[i] >> (j * 8)) & 0xFF;
                     else if (j < 8 && cg_glob_has_init[i] == 1)      /* a long long's high word (it was dropped) */
@@ -1573,6 +1576,9 @@ static void gen_data_sections(Node *prog) {
         }
         i = i + 1;
     }
+    cg_room(cg_rodata_len, CG_DATA_SZ, "bytes of read-only data");
+    cg_room(cg_data_len, CG_DATA_SZ, "bytes of initialized data");
+    cg_room(a64_off, A64_BUF_SIZE, "bytes of code");
 }
 
 /* ============================================================================
@@ -1847,7 +1853,7 @@ static void collect_globals(Node *prog) {
             cg_glob_init[cg_nglobals]     = 0;
         }
 
-        cg_nglobals = cg_nglobals + 1;
+        cg_nglobals = cg_count(cg_nglobals, CG_MAX_GLOBALS, "globals");
         i = i + 1;
     }
 }
@@ -1879,7 +1885,7 @@ static void gen_program(Node *prog) {
          * link in the real libc still link. */
         cg_func_name[cg_nfuncs] = "__save_envp";
         cg_func_off[cg_nfuncs]  = a64_off;
-        cg_nfuncs = cg_nfuncs + 1;
+        cg_nfuncs = cg_count(cg_nfuncs, CG_MAX_FUNCS, "functions");
         a64_ret();
     }
 
@@ -1903,7 +1909,8 @@ static void gen_program(Node *prog) {
     /* Copy the lexer's string pool into our pool so cg_str_off/_len are
      * meaningful for gen_data_sections. */
     i = 0;
-    while (i < lex_strpool_len && i < CG_STRING_POOL_SZ) {
+    cg_room(lex_strpool_len, CG_STRING_POOL_SZ, "bytes of strings");
+    while (i < lex_strpool_len) {
         cg_str_pool[i] = lex_strpool[i];
         i = i + 1;
     }
@@ -1913,9 +1920,8 @@ static void gen_program(Node *prog) {
     while (i < lex_str_count && lex_str_off[i] < lex_strpool_len) {   /* the literals (the table grows: tables.h) */
         cg_str_off[i] = lex_str_off[i];
         cg_str_len[i] = lex_str_len[i];
-        cg_nstrings = cg_nstrings + 1;
+        cg_nstrings = cg_count(cg_nstrings, CG_MAX_STRINGS, "strings");
         i = i + 1;
-        if (i >= CG_MAX_STRINGS) break;
     }
 
     gen_data_sections(prog);

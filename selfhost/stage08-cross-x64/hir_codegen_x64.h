@@ -57,7 +57,7 @@ static int hx_loop_align = 0;           /* loop-header alignment in bytes (S32_L
 static int hx_loop_offset = 0;          /* extra NOP bytes after align, lands loop head at mod-align=offset (S32_LOOP_OFFSET) */
 
 /* Forward jump patches: jump at patch_off targets block patch_blk */
-#define HX_MAX_BPATCH 8192
+#define HX_MAX_BPATCH 65536
 static int hx_bpatch_blk[HX_MAX_BPATCH];
 static int hx_bpatch_off[HX_MAX_BPATCH];  /* offset of rel32 in x64_buf */
 static int hx_nbpatch;
@@ -302,7 +302,7 @@ static void hx_mat(int inst, int reg) {
             /* a function, or an external: a call patch holds the address */
             cg_cpatch_name[cg_ncpatches] = h_name[inst];
             cg_cpatch_off[cg_ncpatches] = -(x64_off + 2 + 1);
-            cg_ncpatches = cg_ncpatches + 1;
+            cg_ncpatches = cg_count(cg_ncpatches, CG_MAX_CALL_PATCHES, "calls");
         }
         x64_mov_ri64(reg, 0, 0);
         return;
@@ -415,7 +415,7 @@ static void hx_jump_to_block(int blk) {
         x64_byte(0xE9);
         hx_bpatch_blk[hx_nbpatch] = blk;
         hx_bpatch_off[hx_nbpatch] = x64_off;
-        hx_nbpatch = hx_nbpatch + 1;
+        hx_nbpatch = cg_count(hx_nbpatch, HX_MAX_BPATCH, "branches in a function");
         x64_dword(0);
     }
 }
@@ -430,7 +430,7 @@ static void hx_jcc_to_block(int cc, int blk) {
         x64_byte(cc);
         hx_bpatch_blk[hx_nbpatch] = blk;
         hx_bpatch_off[hx_nbpatch] = x64_off;
-        hx_nbpatch = hx_nbpatch + 1;
+        hx_nbpatch = cg_count(hx_nbpatch, HX_MAX_BPATCH, "branches in a function");
         x64_dword(0);
     }
 }
@@ -439,6 +439,7 @@ static void hx_jcc_to_block(int cc, int blk) {
 static void hx_define_block(int blk) {
     int i;
     hx_blk_off[blk] = x64_off;
+    cg_room(x64_off, X64_BUF_SIZE, "bytes of code");
     i = 0;
     while (i < hx_nbpatch) {
         if (hx_bpatch_blk[i] == blk) {
@@ -470,7 +471,10 @@ static void hx_phi_copies(int from_blk, int to_blk) {
     n = 0;
     i = ssa_phi_head[to_blk];
     while (i >= 0) {
-        if (h_kind[i] == HI_PHI) {
+        /* Not a dead one: its interval is empty, so the register it has may
+         * be another's, a phi of this same block's for one, and the copy
+         * would be over it (selfhost ISSUES-149). */
+        if (h_kind[i] == HI_PHI && ra_iend[i] > ra_pos[i]) {
             if (n >= hir_inst_cap) hx_die("too many PHI copies on edge", i);
             v = ssa_phi_find_arg(i, from_blk);
             hx_phi_insts[n] = i;
@@ -507,7 +511,7 @@ static int hx_edge_has_phi(int from_blk, int to_blk) {
     int i;
     i = ssa_phi_head[to_blk];
     while (i >= 0) {
-        if (h_kind[i] == HI_PHI) return 1;
+        if (h_kind[i] == HI_PHI && ra_iend[i] > ra_pos[i]) return 1;
         i = ssa_phi_next[i];
     }
     return 0;
@@ -1703,7 +1707,7 @@ static void hx_emit_inst(int idx) {
             /* Record patch -- epilog offset not known yet */
             hx_bpatch_blk[hx_nbpatch] = -1;  /* special: epilog */
             hx_bpatch_off[hx_nbpatch] = x64_off - 4;
-            hx_nbpatch = hx_nbpatch + 1;
+            hx_nbpatch = cg_count(hx_nbpatch, HX_MAX_BPATCH, "branches in a function");
         }
         return;
     }
@@ -2006,7 +2010,7 @@ static void hx_emit_inst(int idx) {
                 x64_byte(0xE9);
                 cg_cpatch_name[cg_ncpatches] = h_name[idx];
                 cg_cpatch_off[cg_ncpatches] = x64_off;
-                cg_ncpatches = cg_ncpatches + 1;
+                cg_ncpatches = cg_count(cg_ncpatches, CG_MAX_CALL_PATCHES, "calls");
                 x64_dword(0);
             }
             return;
@@ -2030,7 +2034,7 @@ static void hx_emit_inst(int idx) {
             x64_byte(0xE8);
             cg_cpatch_name[cg_ncpatches] = h_name[idx];
             cg_cpatch_off[cg_ncpatches] = x64_off;
-            cg_ncpatches = cg_ncpatches + 1;
+            cg_ncpatches = cg_count(cg_ncpatches, CG_MAX_CALL_PATCHES, "calls");
             x64_dword(0);
         }
 
@@ -2506,7 +2510,7 @@ static void hx_gen_func(Node *fn) {
     cg_func_name[cg_nfuncs] = fn->name;
     cg_func_off[cg_nfuncs] = x64_off;
     cg_func_is_local[cg_nfuncs] = fn->is_static;
-    cg_nfuncs = cg_nfuncs + 1;
+    cg_nfuncs = cg_count(cg_nfuncs, CG_MAX_FUNCS, "functions");
 
     /* --- Run HIR pipeline --- */
     licm_stat_hoisted = 0;
@@ -3188,6 +3192,7 @@ static void hx_gen_func(Node *fn) {
         x64_ret();
     }
 
+    cg_room(x64_off, X64_BUF_SIZE, "bytes of code");
     /* Resolve epilog patches (RET instructions jump here) */
     i = 0;
     while (i < hx_nbpatch) {
@@ -3346,7 +3351,7 @@ static void hx_gen_program(Node *prog, int compile_only) {
         /* Fallback __save_envp (just ret) */
         cg_func_name[cg_nfuncs] = "__save_envp";
         cg_func_off[cg_nfuncs] = x64_off;
-        cg_nfuncs = cg_nfuncs + 1;
+        cg_nfuncs = cg_count(cg_nfuncs, CG_MAX_FUNCS, "functions");
         x64_ret();
     }
 
@@ -3368,14 +3373,14 @@ static void hx_gen_program(Node *prog, int compile_only) {
         x64_byte(0xE8);
         cg_cpatch_name[cg_ncpatches] = "__save_envp";
         cg_cpatch_off[cg_ncpatches] = x64_off;
-        cg_ncpatches = cg_ncpatches + 1;
+        cg_ncpatches = cg_count(cg_ncpatches, CG_MAX_CALL_PATCHES, "calls");
         x64_dword(0);
         x64_pop(X64_RDI);
         x64_pop(X64_RSI);
         x64_byte(0xE8);
         cg_cpatch_name[cg_ncpatches] = "main";
         cg_cpatch_off[cg_ncpatches] = x64_off;
-        cg_ncpatches = cg_ncpatches + 1;
+        cg_ncpatches = cg_count(cg_ncpatches, CG_MAX_CALL_PATCHES, "calls");
         x64_dword(0);
         x64_mov_rr(X64_RDI, X64_RAX);
         x64_mov_ri(X64_RAX, 60);
@@ -3393,7 +3398,8 @@ static void hx_gen_program(Node *prog, int compile_only) {
 
     /* Copy string pool from lexer (same as gen_program) */
     i = 0;
-    while (i < lex_strpool_len && i < CG_STRING_POOL_SZ) {
+    cg_room(lex_strpool_len, CG_STRING_POOL_SZ, "bytes of strings");
+    while (i < lex_strpool_len) {
         cg_str_pool[i] = lex_strpool[i];
         i = i + 1;
     }
@@ -3403,9 +3409,8 @@ static void hx_gen_program(Node *prog, int compile_only) {
     while (i < lex_str_count && lex_str_off[i] < lex_strpool_len) {   /* the literals (the table grows: tables.h) */
         cg_str_off[i] = lex_str_off[i];
         cg_str_len[i] = lex_str_len[i];
-        cg_nstrings = cg_nstrings + 1;
+        cg_nstrings = cg_count(cg_nstrings, CG_MAX_STRINGS, "strings");
         i = i + 1;
-        if (i >= CG_MAX_STRINGS) break;
     }
 
     /* Build data sections */

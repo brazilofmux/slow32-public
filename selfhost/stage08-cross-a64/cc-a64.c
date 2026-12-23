@@ -107,6 +107,7 @@ static void fdputuint(int f, int v) {
 #include "optimize.h"
 
 /* AArch64 backend.  Include order matters. */
+#include "../stage08-cross-x64/cg_limits.h"
 #include "a64_encode.h"
 #include "a64_reloc_kinds.h"
 #include "elf_writer.h"

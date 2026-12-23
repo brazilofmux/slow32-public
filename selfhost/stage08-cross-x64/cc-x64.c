@@ -122,6 +122,7 @@ static void fdputuint(int f, int v) {
 #include "../stage08/hir_licm.h"
 
 /* x86-64 backend */
+#include "cg_limits.h"
 #include "x64_encode.h"
 
 /* x86-64 BURG instruction selection (needs x64_encode.h, hir_opt.h for ho_src2_is_ref) */

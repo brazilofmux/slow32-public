@@ -5425,5 +5425,20 @@ cc-x64 had 45 of its first 400 wrong, all in the wide profile:
   where a hoisted instruction goes was written out in three places; it is
   one function now (ra_dep_local).
 
-cc-x64 is right on 1,400 programs since; diff-test/corpus/
-d43_fuzz_shapes_x64.c.
+- **The copies of dead phis.**  A phi nothing uses has an empty interval, so
+  its register may be another's, and cc-x64 wrote to it all the same: 1
+  program in 2,000.  cc-a64 had skipped them since item 48.
+
+diff-test/corpus/d43_fuzz_shapes_x64.c.  A fourth sort of difference was the
+oracle's: gcc makes `0.0 - (double)n` into `-(double)n`, -0 for n = 0, at
+every -O; crossfuzz and cfuzz ask the host's compiler for -frounding-math.
+
+**Limits, both compilers.**  Tables were written past their ends, or stopped
+taking entries, without a word.  More than 512 calls in one function (the
+rest did not count when a value's register was chosen), 1,024 strings or
+64 KB of initialized data gave a program that ran and was wrong; 1,024
+globals the same or a failed link; 512 functions crashed the compiler.  The
+list of calls and the interference edges now grow; the other tables are 16
+to 128 times the size and refuse at the end by name (cg_limits.h), as does a
+function over 1 MB on arm64, the reach of a conditional branch.
+d44_large.c.

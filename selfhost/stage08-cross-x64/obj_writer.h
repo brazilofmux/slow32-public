@@ -72,7 +72,7 @@
  * Symbol table
  * ============================================================================ */
 
-#define OBJ_MAX_SYMS 4096
+#define OBJ_MAX_SYMS 65536
 
 static char *obj_sym_name[OBJ_MAX_SYMS];
 static int   obj_sym_stridx[OBJ_MAX_SYMS];
@@ -86,7 +86,7 @@ static int   obj_first_global;
  * String tables
  * ============================================================================ */
 
-#define OBJ_STRTAB_SZ 65536
+#define OBJ_STRTAB_SZ 1048576
 
 static char obj_strtab[OBJ_STRTAB_SZ];
 static int  obj_strtab_len;
@@ -218,7 +218,7 @@ static int obj_add_sym(char *name, int value, int shndx, int bind, int type) {
     obj_sym_value[idx] = value;
     obj_sym_shndx[idx] = shndx;
     obj_sym_info[idx] = (bind << 4) | type;
-    obj_nsyms = obj_nsyms + 1;
+    obj_nsyms = cg_count(obj_nsyms, OBJ_MAX_SYMS, "symbols");
     return idx;
 }
 
@@ -614,6 +614,7 @@ static int obj_write_file(char *filename) {
     }
 
     /* ---- .strtab ---- */
+    cg_room(obj_strtab_len, OBJ_STRTAB_SZ, "bytes of symbol names");
     obj_write_strtab(obj_strtab, obj_strtab_len);
 
     /* ---- .shstrtab ---- */

@@ -17,7 +17,7 @@
  * recorded in a patch list and resolved when the label is defined. */
 
 #define CG_MAX_LABELS  16384
-#define CG_MAX_PATCHES 16384
+#define CG_MAX_PATCHES 65536
 
 static int cg_lbl_off[CG_MAX_LABELS]; /* -1 = not yet defined */
 /* cg_lbl is defined in parser.h */
@@ -31,8 +31,8 @@ static int cg_olen;  /* compatibility: set to final code size */
 /* cg_out is x64_buf from x64_encode.h */
 
 /* --- String pool --- */
-#define CG_MAX_STRINGS    1024
-#define CG_STRING_POOL_SZ 65536
+#define CG_MAX_STRINGS    65536
+#define CG_STRING_POOL_SZ 4194304
 
 static char cg_str_pool[CG_STRING_POOL_SZ];
 static int  cg_str_off[CG_MAX_STRINGS]; /* offset into pool */
@@ -41,7 +41,7 @@ static int  cg_nstrings;
 static int  cg_str_pool_used;
 
 /* --- Global variable tracking --- */
-#define CG_MAX_GLOBALS 1024
+#define CG_MAX_GLOBALS 16384
 
 static char *cg_glob_name[CG_MAX_GLOBALS];
 static int   cg_glob_size[CG_MAX_GLOBALS];
@@ -53,7 +53,7 @@ static int   cg_glob_psidx[CG_MAX_GLOBALS]; /* back-pointer to parser global ind
 static int   cg_nglobals;
 
 /* --- Function symbol table (for call resolution) --- */
-#define CG_MAX_FUNCS 512
+#define CG_MAX_FUNCS 16384
 
 static char *cg_func_name[CG_MAX_FUNCS];
 static int   cg_func_off[CG_MAX_FUNCS];  /* offset in code buffer */
@@ -61,14 +61,14 @@ static int   cg_func_is_local[CG_MAX_FUNCS]; /* 1 if `static` */
 static int   cg_nfuncs;
 
 /* --- Call patch list (function call relocations) --- */
-#define CG_MAX_CALL_PATCHES 4096
+#define CG_MAX_CALL_PATCHES 131072
 
 static char *cg_cpatch_name[CG_MAX_CALL_PATCHES];
 static int   cg_cpatch_off[CG_MAX_CALL_PATCHES]; /* offset of rel32 */
 static int   cg_ncpatches;
 
 /* --- Data relocations (code references to rodata/data addresses) --- */
-#define CG_MAX_DATA_RELOCS 16384
+#define CG_MAX_DATA_RELOCS 131072
 
 #define DRELOC_STRING 0
 #define DRELOC_GLOBAL 1
@@ -95,14 +95,14 @@ static int cg_is_varargs;     /* 1 if current function is variadic */
 static int cg_nparams;        /* number of named parameters */
 static int cg_va_save_off;    /* RBP offset of the contiguous va save area */
 
-#define CG_MAX_LOOP 32
+#define CG_MAX_LOOP 256
 static int cg_break_lbl[CG_MAX_LOOP];
 static int cg_cont_lbl[CG_MAX_LOOP];
 static int cg_loop_depth;
 
 /* Switch state */
-#define CG_MAX_CASE     256
-#define CG_MAX_SW_DEPTH 8
+#define CG_MAX_CASE     4096
+#define CG_MAX_SW_DEPTH 64
 static int cg_sw_val[CG_MAX_CASE];
 static int cg_sw_lbl[CG_MAX_CASE];
 static int cg_sw_base[CG_MAX_SW_DEPTH];
@@ -120,6 +120,7 @@ static int cg_sw_depth;
 
 static void cg_ldef(int l) {
     int i;
+    cg_room(l, CG_MAX_LABELS - 1, "labels");
     cg_lbl_off[l] = x64_off;
     /* Resolve pending patches for this label */
     i = 0;
@@ -148,7 +149,7 @@ static void cg_jmp_label(int l) {
         x64_byte(0xE9);
         cg_patch_lbl[cg_npatches] = l;
         cg_patch_off[cg_npatches] = x64_off;
-        cg_npatches = cg_npatches + 1;
+        cg_npatches = cg_count(cg_npatches, CG_MAX_PATCHES, "branches in a function");
         x64_dword(0);
     }
 }
@@ -164,7 +165,7 @@ static void cg_jcc_label(int cc, int l) {
         x64_byte(cc);
         cg_patch_lbl[cg_npatches] = l;
         cg_patch_off[cg_npatches] = x64_off;
-        cg_npatches = cg_npatches + 1;
+        cg_npatches = cg_count(cg_npatches, CG_MAX_PATCHES, "branches in a function");
         x64_dword(0);
     }
 }
@@ -262,7 +263,7 @@ static void cg_data_reloc(int kind, int idx) {
     cg_dreloc_off[cg_ndrelocs] = x64_off + 2; /* imm64 starts after REX+opcode */
     cg_dreloc_kind[cg_ndrelocs] = kind;
     cg_dreloc_idx[cg_ndrelocs] = idx;
-    cg_ndrelocs = cg_ndrelocs + 1;
+    cg_ndrelocs = cg_count(cg_ndrelocs, CG_MAX_DATA_RELOCS, "references to data");
 }
 
 /* Load 64-bit address placeholder into RAX, record data reloc */
@@ -904,7 +905,7 @@ static void gen_expr(Node *n) {
          * Emit movabs rax, imm64 with a call patch to resolve later. */
         cg_cpatch_name[cg_ncpatches] = n->name;
         cg_cpatch_off[cg_ncpatches] = -(x64_off + 2 + 1); /* negative = func addr patch */
-        cg_ncpatches = cg_ncpatches + 1;
+        cg_ncpatches = cg_count(cg_ncpatches, CG_MAX_CALL_PATCHES, "calls");
         x64_mov_ri64(X64_RAX, 0, 0); /* placeholder 64-bit address */
         return;
     }
@@ -1031,7 +1032,7 @@ static void gen_expr(Node *n) {
             x64_byte(0xE8);
             cg_cpatch_name[cg_ncpatches] = n->name;
             cg_cpatch_off[cg_ncpatches] = x64_off;
-            cg_ncpatches = cg_ncpatches + 1;
+            cg_ncpatches = cg_count(cg_ncpatches, CG_MAX_CALL_PATCHES, "calls");
             x64_dword(0);
         }
         /* Clean up stack args + alignment padding */
@@ -1187,7 +1188,7 @@ static void gen_stmt(Node *n) {
         l2 = cg_label();
         cg_break_lbl[cg_loop_depth] = l2;
         cg_cont_lbl[cg_loop_depth] = l1;
-        cg_loop_depth = cg_loop_depth + 1;
+        cg_loop_depth = cg_count(cg_loop_depth, CG_MAX_LOOP, "nested loops");
         cg_ldef(l1);
         gen_expr(n->cond);
         if (n->cond && cg_is_64bit(n->cond->ty)) x64_test_rr64(X64_RAX, X64_RAX);
@@ -1206,7 +1207,7 @@ static void gen_stmt(Node *n) {
         l3 = cg_label();
         cg_break_lbl[cg_loop_depth] = l3;
         cg_cont_lbl[cg_loop_depth] = l2;
-        cg_loop_depth = cg_loop_depth + 1;
+        cg_loop_depth = cg_count(cg_loop_depth, CG_MAX_LOOP, "nested loops");
         cg_ldef(l1);
         gen_stmt(n->body);
         cg_ldef(l2);
@@ -1225,7 +1226,7 @@ static void gen_stmt(Node *n) {
         l3 = cg_label();
         cg_break_lbl[cg_loop_depth] = l3;
         cg_cont_lbl[cg_loop_depth] = l2;
-        cg_loop_depth = cg_loop_depth + 1;
+        cg_loop_depth = cg_count(cg_loop_depth, CG_MAX_LOOP, "nested loops");
         if (n->init) gen_expr(n->init);
         cg_ldef(l1);
         if (n->cond) {
@@ -1247,7 +1248,7 @@ static void gen_stmt(Node *n) {
         l1 = cg_label(); /* break label */
         cg_break_lbl[cg_loop_depth] = l1;
         cg_cont_lbl[cg_loop_depth] = -1;
-        cg_loop_depth = cg_loop_depth + 1;
+        cg_loop_depth = cg_count(cg_loop_depth, CG_MAX_LOOP, "nested loops");
 
         /* Collect cases */
         saved_depth = cg_sw_depth;
@@ -1256,7 +1257,7 @@ static void gen_stmt(Node *n) {
             cg_sw_base[cg_sw_depth] = cg_sw_base[cg_sw_depth - 1] + cg_sw_count[cg_sw_depth - 1];
         cg_sw_count[cg_sw_depth] = 0;
         cg_sw_def[cg_sw_depth] = -1;
-        cg_sw_depth = cg_sw_depth + 1;
+        cg_sw_depth = cg_count(cg_sw_depth, CG_MAX_SW_DEPTH, "nested switches");
 
         /* Pre-scan body for case/default labels */
         c = n->body;
@@ -1264,6 +1265,7 @@ static void gen_stmt(Node *n) {
         while (c) {
             if (c->kind == ND_CASE) {
                 i = cg_sw_base[saved_depth] + cg_sw_count[saved_depth];
+                cg_room(i, CG_MAX_CASE - 1, "switch cases");
                 cg_sw_val[i] = c->val;
                 cg_sw_lbl[i] = cg_label();
                 cg_sw_count[saved_depth] = cg_sw_count[saved_depth] + 1;
@@ -1374,7 +1376,7 @@ static void gen_func(Node *fn) {
     /* Record function offset */
     cg_func_name[cg_nfuncs] = fn->name;
     cg_func_off[cg_nfuncs] = x64_off;
-    cg_nfuncs = cg_nfuncs + 1;
+    cg_nfuncs = cg_count(cg_nfuncs, CG_MAX_FUNCS, "functions");
 
     cg_epilog = cg_label();
     cg_loop_depth = 0;
@@ -1456,10 +1458,11 @@ static void gen_func(Node *fn) {
  * Data section building
  * ============================================================================ */
 
-static unsigned char cg_rodata[65536];
+#define CG_DATA_SZ 4194304
+static unsigned char cg_rodata[CG_DATA_SZ];
 static int cg_rodata_len;
 
-static unsigned char cg_data[65536];
+static unsigned char cg_data[CG_DATA_SZ];
 static int cg_data_len;
 
 static int cg_bss_size;
@@ -1485,7 +1488,7 @@ static void gen_data_sections(Node *prog) {
         cg_str_rodata_off[i] = cg_rodata_len;
         j = 0;
         while (j <= cg_str_len[i]) { /* <= to include NUL terminator */
-            if (cg_rodata_len < 65536)
+            if (cg_rodata_len < CG_DATA_SZ)
                 cg_rodata[cg_rodata_len] = cg_str_pool[cg_str_off[i] + j];
             cg_rodata_len = cg_rodata_len + 1;
             j = j + 1;
@@ -1509,12 +1512,12 @@ static void gen_data_sections(Node *prog) {
         /* Align */
         if (cg_glob_size[i] >= 8) {
             while (cg_data_len & 7) {
-                if (cg_data_len < 65536) cg_data[cg_data_len] = 0;
+                if (cg_data_len < CG_DATA_SZ) cg_data[cg_data_len] = 0;
                 cg_data_len = cg_data_len + 1;
             }
         } else if (cg_glob_size[i] >= 4) {
             while (cg_data_len & 3) {
-                if (cg_data_len < 65536) cg_data[cg_data_len] = 0;
+                if (cg_data_len < CG_DATA_SZ) cg_data[cg_data_len] = 0;
                 cg_data_len = cg_data_len + 1;
             }
         }
@@ -1525,10 +1528,10 @@ static void gen_data_sections(Node *prog) {
             cg_dreloc_kind[cg_ndrelocs] = DRELOC_STRING;
             cg_dreloc_idx[cg_ndrelocs] = cg_glob_init[i];
             cg_dreloc_add[cg_ndrelocs] = 0;
-            cg_ndrelocs = cg_ndrelocs + 1;
+            cg_ndrelocs = cg_count(cg_ndrelocs, CG_MAX_DATA_RELOCS, "references to data");
             j = 0;
             while (j < 8) {
-                if (cg_data_len < 65536) cg_data[cg_data_len] = 0;
+                if (cg_data_len < CG_DATA_SZ) cg_data[cg_data_len] = 0;
                 cg_data_len = cg_data_len + 1;
                 j = j + 1;
             }
@@ -1552,7 +1555,7 @@ static void gen_data_sections(Node *prog) {
                         cg_dreloc_kind[cg_ndrelocs] = DRELOC_STRING;
                         cg_dreloc_idx[cg_ndrelocs] = ps_girel_idx[reli];
                         cg_dreloc_add[cg_ndrelocs] = ps_girel_add[reli];
-                        cg_ndrelocs = cg_ndrelocs + 1;
+                        cg_ndrelocs = cg_count(cg_ndrelocs, CG_MAX_DATA_RELOCS, "references to data");
                     } else if (ps_girel_kind[reli] == GIRELOC_SYMBOL) {
                         /* A function or `&arr[k]`, by name: ps_girel_idx
                          * is no global index for it, and taking it for one
@@ -1565,7 +1568,7 @@ static void gen_data_sections(Node *prog) {
                         cg_dreloc_idx[cg_ndrelocs] = 0;
                         cg_dreloc_name[cg_ndrelocs] = ps_girel_name[reli];
                         cg_dreloc_add[cg_ndrelocs] = ps_girel_add[reli];
-                        cg_ndrelocs = cg_ndrelocs + 1;
+                        cg_ndrelocs = cg_count(cg_ndrelocs, CG_MAX_DATA_RELOCS, "references to data");
                     } else {
                         /* GIRELOC_GLOBAL — a pointer slot to another
                          * global. */
@@ -1573,18 +1576,18 @@ static void gen_data_sections(Node *prog) {
                         cg_dreloc_kind[cg_ndrelocs] = DRELOC_GLOBAL;
                         cg_dreloc_idx[cg_ndrelocs] = ps_girel_idx[reli];
                         cg_dreloc_add[cg_ndrelocs] = ps_girel_add[reli];
-                        cg_ndrelocs = cg_ndrelocs + 1;
+                        cg_ndrelocs = cg_count(cg_ndrelocs, CG_MAX_DATA_RELOCS, "references to data");
                     }
                     j = 0;
                     while (j < rsz) {
-                        if (cg_data_len < 65536) cg_data[cg_data_len] = 0;
+                        if (cg_data_len < CG_DATA_SZ) cg_data[cg_data_len] = 0;
                         cg_data_len = cg_data_len + 1;
                         j = j + 1;
                     }
                     off = off + rsz;
                     reli = reli + 1;
                 } else {
-                    if (cg_data_len < 65536)
+                    if (cg_data_len < CG_DATA_SZ)
                         cg_data[cg_data_len] = ps_ginit_pool[pool_start + off];
                     cg_data_len = cg_data_len + 1;
                     off = off + 1;
@@ -1593,7 +1596,7 @@ static void gen_data_sections(Node *prog) {
             /* Zero-fill remainder if the declared size is larger than
              * the initializer (e.g. `int a[10] = {1,2}`). */
             while (off < cg_glob_size[i]) {
-                if (cg_data_len < 65536) cg_data[cg_data_len] = 0;
+                if (cg_data_len < CG_DATA_SZ) cg_data[cg_data_len] = 0;
                 cg_data_len = cg_data_len + 1;
                 off = off + 1;
             }
@@ -1601,7 +1604,7 @@ static void gen_data_sections(Node *prog) {
             /* Scalar with initial value */
             j = 0;
             while (j < cg_glob_size[i]) {
-                if (cg_data_len < 65536) {
+                if (cg_data_len < CG_DATA_SZ) {
                     if (j < 4 && cg_glob_has_init[i] == 1) {
                         cg_data[cg_data_len] = (cg_glob_init[i] >> (j * 8)) & 0xFF;
                     } else if (j < 8 && cg_glob_has_init[i] == 1) {
@@ -1636,6 +1639,9 @@ static void gen_data_sections(Node *prog) {
         }
         i = i + 1;
     }
+    cg_room(cg_rodata_len, CG_DATA_SZ, "bytes of read-only data");
+    cg_room(cg_data_len, CG_DATA_SZ, "bytes of initialized data");
+    cg_room(x64_off, X64_BUF_SIZE, "bytes of code");
 }
 
 /* ============================================================================
@@ -1852,7 +1858,7 @@ static void collect_globals(Node *prog) {
             cg_glob_init[cg_nglobals] = 0;
         }
 
-        cg_nglobals = cg_nglobals + 1;
+        cg_nglobals = cg_count(cg_nglobals, CG_MAX_GLOBALS, "globals");
         i = i + 1;
     }
 }
@@ -1904,7 +1910,7 @@ static void gen_program(Node *prog) {
      * If the source defines the real one, it overrides via name lookup. */
     cg_func_name[cg_nfuncs] = "__save_envp";
     cg_func_off[cg_nfuncs] = x64_off;
-    cg_nfuncs = cg_nfuncs + 1;
+    cg_nfuncs = cg_count(cg_nfuncs, CG_MAX_FUNCS, "functions");
     x64_ret();
     }
 
@@ -1955,7 +1961,7 @@ static void gen_program(Node *prog) {
     x64_byte(0xE8);
     cg_cpatch_name[cg_ncpatches] = "__save_envp";
     cg_cpatch_off[cg_ncpatches] = x64_off;
-    cg_ncpatches = cg_ncpatches + 1;
+    cg_ncpatches = cg_count(cg_ncpatches, CG_MAX_CALL_PATCHES, "calls");
     x64_dword(0);
 
     x64_pop(X64_RDI);                           /* argc */
@@ -1965,7 +1971,7 @@ static void gen_program(Node *prog) {
     x64_byte(0xE8);
     cg_cpatch_name[cg_ncpatches] = "main";
     cg_cpatch_off[cg_ncpatches] = x64_off;
-    cg_ncpatches = cg_ncpatches + 1;
+    cg_ncpatches = cg_count(cg_ncpatches, CG_MAX_CALL_PATCHES, "calls");
     x64_dword(0);
 
     x64_mov_rr(X64_RDI, X64_RAX);
@@ -1990,7 +1996,8 @@ static void gen_program(Node *prog) {
      * the max index seen. Simplified: just copy it all. */
     /* lex_strpool_len tells us how much pool is used */
     i = 0;
-    while (i < lex_strpool_len && i < CG_STRING_POOL_SZ) {
+    cg_room(lex_strpool_len, CG_STRING_POOL_SZ, "bytes of strings");
+    while (i < lex_strpool_len) {
         cg_str_pool[i] = lex_strpool[i];
         i = i + 1;
     }
@@ -2001,9 +2008,8 @@ static void gen_program(Node *prog) {
     while (i < lex_str_count && lex_str_off[i] < lex_strpool_len) {   /* the literals (the table grows: tables.h) */
         cg_str_off[i] = lex_str_off[i];
         cg_str_len[i] = lex_str_len[i];
-        cg_nstrings = cg_nstrings + 1;
+        cg_nstrings = cg_count(cg_nstrings, CG_MAX_STRINGS, "strings");
         i = i + 1;
-        if (i >= CG_MAX_STRINGS) break;
     }
 
     /* Build data sections */

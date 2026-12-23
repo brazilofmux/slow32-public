@@ -58,7 +58,7 @@ static int            elf_data_len;
 static int            elf_bss_len;
 static int            elf_entry_off;
 
-#define ELF_OUT_SIZE 8388608
+#define ELF_OUT_SIZE 33554432
 static unsigned char elf_out[ELF_OUT_SIZE];
 static int           elf_out_len;
 

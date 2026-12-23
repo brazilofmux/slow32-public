@@ -36,11 +36,27 @@ static unsigned hoisted(unsigned p0) {
     return p0 + c;
 }
 
+/* v4 and v1 have phis nothing uses: their copies went over v2's */
+static unsigned dead_phi(unsigned p0) {
+    int v0 = 0;
+    unsigned long long v1 = 0;
+    unsigned char v2 = 0;
+    unsigned v4 = 0;
+    unsigned char a0[16];
+    int z;
+    for (z = 0; z < 16; z++) a0[z] = (unsigned char)(z * 37u + p0);
+    v4 = (unsigned)a0[0];
+    if (v4) { v4 -= 1u; v2 -= (unsigned char)0u; }
+    v1 |= (unsigned long long)(unsigned)(((unsigned long long)(unsigned)a0[(1u + v4) & 15u] * (unsigned)v0) >> 32);
+    return (unsigned)v2;
+}
+
 int main(void) {
     struct S s = { 1, 2 }, u = { 3, 4 };
     int v = 5, n = 0x12345680;
     unsigned w[4] = { 1, 2, 3, 4 };
     printf("%u %u\n", address_second(), hoisted(5));
+    printf("%u\n", dead_phi(16));
     printf("%u\n", add_after(2, 2, 7));
     printf("%u\n", add_after(3, 2, 7));
     printf("%u\n", xor_after(w, 1, 1, 8));

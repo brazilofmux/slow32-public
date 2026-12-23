@@ -34,7 +34,7 @@ all: $(OUT)/cc-a64 $(OUT)/ld-a64 $(OUT)/ar-a64 \
 # Built by host gcc against the shared frontend (symlinked from ../src).
 
 CC_DEPS = cc-a64.c codegen_a64.h crt0_emit.h elf_writer.h obj_writer.h \
-          a64_encode.h a64_reloc_kinds.h \
+          ../stage08-cross-x64/cg_limits.h a64_encode.h a64_reloc_kinds.h \
           hir_codegen_a64.h hir_burg_a64.h hir_regalloc_a64.h \
           ../src/parser.h ../src/ast.h ../src/ctype.h ../src/sema.h \
           ../src/optimize.h ../src/pp.h ../src/c_lexer_gen.c \

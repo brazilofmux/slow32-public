@@ -185,7 +185,6 @@ static int ra_norder;
 
 /* Limits */
 #define GC_MAX_NODE  4096
-#define GC_MAX_EDGE  524288
 #define GC_MAX_MOVE  8192
 
 /* Node data */
@@ -195,8 +194,9 @@ static int *gc_node;       /* HIR inst → node index (-1 = none) */
 
 /* Adjacency lists (CSR-like linked list in flat edge pool) */
 static int gc_adj_head[GC_MAX_NODE];    /* first edge index for node, -1 = none */
-static int gc_adj_peer[GC_MAX_EDGE];    /* peer node of this edge */
-static int gc_adj_next[GC_MAX_EDGE];    /* next edge in node's adj list */
+static int *gc_adj_peer;               /* peer node of this edge */
+static int *gc_adj_next;               /* next edge in node's adj list */
+static int gc_edge_cap;
 static int gc_nedge;
 
 /* Node degree (current, decremented during simplify) */
@@ -652,7 +652,14 @@ static int gc_has_edge(int u, int v) {
 static void gc_add_edge(int u, int v) {
     if (u == v) return;
     if (gc_has_edge(u, v)) return;
-    if (gc_nedge + 2 > GC_MAX_EDGE) return;
+    if (gc_nedge + 2 > gc_edge_cap) {
+        int cap;
+        cap = gc_edge_cap ? gc_edge_cap * 2 : 65536;
+        gc_adj_peer = cg_ints(gc_adj_peer, gc_edge_cap, cap);
+        gc_adj_next = cg_ints(gc_adj_next, gc_edge_cap, cap);
+        gc_edge_cap = cap;
+    }
+
 
     /* u → v */
     gc_adj_peer[gc_nedge] = v;
@@ -2195,8 +2202,7 @@ static void ra_assign_spills(void) {
  * These must be allocated to callee-saved registers only.
  * ================================================================= */
 
-#define RA_MAX_CALLS 512
-static int ra_call_positions[RA_MAX_CALLS];
+static int *ra_call_positions;    /* ascending, as ra_order is */
 static int ra_ncalls;
 
 static void ra_mark_call_crossing(void) {
@@ -2205,6 +2211,7 @@ static void ra_mark_call_crossing(void) {
     int k;
     int j;
     int cp;
+    int lo;
 
     /* Collect CALL/CALLP positions */
     ra_ncalls = 0;
@@ -2212,7 +2219,7 @@ static void ra_mark_call_crossing(void) {
     while (i < ra_norder) {
         inst = ra_order[i];
         k = h_kind[inst];
-        if ((k == HI_CALL || k == HI_CALLP || k == HI_A64_DBT_TRAMPOLINE) && ra_ncalls < RA_MAX_CALLS) {
+        if ((k == HI_CALL || k == HI_CALLP || k == HI_A64_DBT_TRAMPOLINE)) {
             ra_call_positions[ra_ncalls] = ra_pos[inst];
             ra_ncalls = ra_ncalls + 1;
         }
@@ -2224,15 +2231,15 @@ static void ra_mark_call_crossing(void) {
     while (i < h_ninst) {
         ra_crosses_call[i] = 0;
         if (ra_pos[i] >= 0 && ra_iend[i] > ra_pos[i]) {
-            j = 0;
-            while (j < ra_ncalls) {
-                cp = ra_call_positions[j];
-                if (cp > ra_pos[i] && cp <= ra_iend[i]) {
-                    ra_crosses_call[i] = 1;
-                    break;
-                }
-                j = j + 1;
+            /* the first call after its definition */
+            lo = 0;
+            j = ra_ncalls;
+            while (lo < j) {
+                cp = (lo + j) / 2;
+                if (ra_call_positions[cp] > ra_pos[i]) j = cp;
+                else lo = cp + 1;
             }
+            if (lo < ra_ncalls && ra_call_positions[lo] <= ra_iend[i]) ra_crosses_call[i] = 1;
         }
         i = i + 1;
     }
@@ -2279,6 +2286,7 @@ static void rx_tables(void) {
     hir_inst_table((char **)&ra_pos, (int)sizeof(int));
     hir_inst_table((char **)&ra_iend, (int)sizeof(int));
     hir_inst_table((char **)&ra_order, (int)sizeof(int));
+    hir_inst_table((char **)&ra_call_positions, (int)sizeof(int));
     hir_inst_table((char **)&gc_node, (int)sizeof(int));
     hir_inst_table((char **)&gc_use_head, (int)sizeof(int));
     hir_inst_table((char **)&gc_edge_dropped, (int)sizeof(int));

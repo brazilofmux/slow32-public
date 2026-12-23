@@ -102,7 +102,6 @@ static int ra_norder;
  * color 0 (=RBX).  1M edges keeps the cost bounded (8MB × 2 = 16MB BSS)
  * while accommodating translate_block_cached and similar hot hub
  * functions.  Spill-on-overflow logic below makes overflow safe. */
-#define GC_MAX_EDGE  1048576
 #define GC_MAX_MOVE  8192
 
 /* Node data */
@@ -112,8 +111,9 @@ static int *gc_node;       /* HIR inst → node index (-1 = none) */
 
 /* Adjacency lists (CSR-like linked list in flat edge pool) */
 static int gc_adj_head[GC_MAX_NODE];    /* first edge index for node, -1 = none */
-static int gc_adj_peer[GC_MAX_EDGE];    /* peer node of this edge */
-static int gc_adj_next[GC_MAX_EDGE];    /* next edge in node's adj list */
+static int *gc_adj_peer;               /* peer node of this edge */
+static int *gc_adj_next;               /* next edge in node's adj list */
+static int gc_edge_cap;
 static int gc_nedge;
 
 /* Node degree (current, decremented during simplify) */
@@ -157,14 +157,6 @@ static int gc_alias[GC_MAX_NODE];
 
 /* Coloring result: color per node (slot index 0..RA_NPHY-1), -1 = spilled */
 static int gc_color[GC_MAX_NODE];
-
-/* Force-spill flag: set when gc_add_edge couldn't record an edge because
- * GC_MAX_EDGE was exhausted.  Such a node will be left uncolored
- * (gc_color = -1) so the IRC's coloring step doesn't accidentally share
- * a register with an unrecorded interferer.  Without this guard, a
- * silent-drop in gc_add_edge causes multiple call args to collapse onto
- * the same physical register and overwrite each other before the call. */
-static int gc_force_spill[GC_MAX_NODE];
 
 /* --- Callee-save tracking --- */
 static int ra_used[RA_NPHY];        /* 1 if slot was assigned */
@@ -544,13 +536,12 @@ static int gc_has_edge(int u, int v) {
 static void gc_add_edge(int u, int v) {
     if (u == v) return;
     if (gc_has_edge(u, v)) return;
-    if (gc_nedge + 2 > GC_MAX_EDGE) {
-        /* Can't record this interference -- mark both nodes as
-         * force-spill so they get spill slots instead of potentially
-         * sharing a color with the unrecorded interferer. */
-        if (u >= 0 && u < GC_MAX_NODE) gc_force_spill[u] = 1;
-        if (v >= 0 && v < GC_MAX_NODE) gc_force_spill[v] = 1;
-        return;
+    if (gc_nedge + 2 > gc_edge_cap) {
+        int cap;
+        cap = gc_edge_cap ? gc_edge_cap * 2 : 65536;
+        gc_adj_peer = cg_ints(gc_adj_peer, gc_edge_cap, cap);
+        gc_adj_next = cg_ints(gc_adj_next, gc_edge_cap, cap);
+        gc_edge_cap = cap;
     }
 
     /* u → v */
@@ -634,7 +625,6 @@ static void gc_build(void) {
     }
     i = 0;
     while (i < GC_MAX_NODE) {
-        gc_force_spill[i] = 0;
         i = i + 1;
     }
 
@@ -1615,10 +1605,6 @@ static void gc_writeback(void) {
     while (n < gc_nnode) {
         inst = gc_inst[n];
         c = gc_color[n];
-        /* Force-spill nodes whose interference couldn't be recorded fully
-         * (GC_MAX_EDGE overflow): the color we computed is unsafe because
-         * we may have missed an interferer that happens to share it. */
-        if (gc_force_spill[n]) c = -1;
         if (c >= 0) {
             /* Floating-point values never live in a GPR — codegen always
              * shuttles them through XMM scratch + spill slot.  Leaving the
@@ -1724,8 +1710,7 @@ static void ra_assign_spills(void) {
  * These must be allocated to callee-saved registers only.
  * ================================================================= */
 
-#define RA_MAX_CALLS 512
-static int ra_call_positions[RA_MAX_CALLS];
+static int *ra_call_positions;    /* ascending, as ra_order is */
 static int ra_ncalls;
 
 static void ra_mark_call_crossing(void) {
@@ -1734,6 +1719,7 @@ static void ra_mark_call_crossing(void) {
     int k;
     int j;
     int cp;
+    int lo;
 
     /* Collect CALL/CALLP positions */
     ra_ncalls = 0;
@@ -1742,8 +1728,7 @@ static void ra_mark_call_crossing(void) {
         inst = ra_order[i];
         k = h_kind[inst];
         if ((k == HI_CALL || k == HI_CALLP ||
-             k == HI_X64_DBT_TRAMPOLINE || k == HI_X64_RDTSC) &&
-            ra_ncalls < RA_MAX_CALLS) {
+             k == HI_X64_DBT_TRAMPOLINE || k == HI_X64_RDTSC)) {
             ra_call_positions[ra_ncalls] = ra_pos[inst];
             ra_ncalls = ra_ncalls + 1;
         }
@@ -1768,15 +1753,15 @@ static void ra_mark_call_crossing(void) {
     while (i < h_ninst) {
         ra_crosses_call[i] = 0;
         if (ra_pos[i] >= 0 && ra_iend[i] > ra_pos[i]) {
-            j = 0;
-            while (j < ra_ncalls) {
-                cp = ra_call_positions[j];
-                if (cp > ra_pos[i] && cp < ra_iend[i]) {
-                    ra_crosses_call[i] = 1;
-                    break;
-                }
-                j = j + 1;
+            /* the first call after its definition */
+            lo = 0;
+            j = ra_ncalls;
+            while (lo < j) {
+                cp = (lo + j) / 2;
+                if (ra_call_positions[cp] > ra_pos[i]) j = cp;
+                else lo = cp + 1;
             }
+            if (lo < ra_ncalls && ra_call_positions[lo] < ra_iend[i]) ra_crosses_call[i] = 1;
         }
         i = i + 1;
     }
@@ -1817,6 +1802,7 @@ static void rx_tables(void) {
     hir_inst_table((char **)&ra_pos, (int)sizeof(int));
     hir_inst_table((char **)&ra_iend, (int)sizeof(int));
     hir_inst_table((char **)&ra_order, (int)sizeof(int));
+    hir_inst_table((char **)&ra_call_positions, (int)sizeof(int));
     hir_inst_table((char **)&gc_node, (int)sizeof(int));
     hir_inst_table((char **)&hx_brc_fuse, (int)sizeof(int));
     hir_inst_table((char **)&hx_cmp_fused, (int)sizeof(int));

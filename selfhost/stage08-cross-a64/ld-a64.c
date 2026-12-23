@@ -341,6 +341,7 @@ static void load_object(const char *path) {
         }
     }
 
+    if (obj->nshdr > MAX_SECTIONS) die("too many sections in an object");
     for (int i = 0; i < obj->nshdr && i < MAX_SECTIONS; i++) {
         const char *name = obj->shstrtab + obj->shdrs[i].sh_name;
         obj->sec_map[i] = classify_section(name);

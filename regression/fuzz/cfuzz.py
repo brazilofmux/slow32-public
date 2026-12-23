@@ -1049,7 +1049,7 @@ def check(text, cc):
             # stage08 agrees with it, the SLOW-32 clang build is the odd
             # one out (the LLVM backend, not stage08).
             cout = couts[odd[0]]
-            hrc, hout = sh(['cc', '-O0', '-w', '-ffp-contract=off', src, '-o', d + '/h.exe'])
+            hrc, hout = sh(['cc', '-O0', '-w', '-ffp-contract=off', '-frounding-math', src, '-o', d + '/h.exe'])
             if hrc == 0:
                 hrc, hout = sh([d + '/h.exe'], timeout=60)
                 hout = '\n'.join(l for l in hout.splitlines() if l.strip())
