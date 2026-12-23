@@ -35,6 +35,8 @@ IMAGE = os.environ.get('CROSSFUZZ_IMAGE', 'localhost/slow32:emulator')
 MACHINE = {'a64': ('aarch64', 'arm64'), 'x64': ('x86_64', 'AMD64')}
 KEEP = os.path.join(ROOT, 'regression', 'results-crossfuzz')
 
+serial = itertools.count()
+
 
 def die(msg):
     print('crossfuzz: ' + msg, file=sys.stderr)
@@ -77,11 +79,15 @@ class Target:
 
     def run(self, names, secs=20):
         """run work/NAME.elf for each; {name: (status, output)}"""
-        with open(self.work + '/names', 'w') as g:
+        if not names:
+            return {}
+        # a new name each time: podman's machine may still see the old file
+        batch = 'batch%d' % next(serial)
+        with open(self.work + '/' + batch, 'w') as g:
             g.write(''.join(n + '\n' for n in names))
         with open(self.work + '/one.sh', 'w') as g:
             g.write('timeout %d ./$1.elf > $1.got 2>&1 < /dev/null; echo $? > $1.rc\n' % secs)
-        script = 'cd %s && xargs -P %d -n 1 sh ./one.sh < names'
+        script = 'cd %s && xargs -P %d -n 1 sh ./one.sh < ' + batch
         limit = 60 + secs * len(names)
         if self.native:
             rc, o = sh(['sh', '-c', script % (self.work, os.cpu_count() or 4)], limit)
@@ -97,12 +103,9 @@ class Target:
                     res[n] = (st, g.read())
             except (OSError, ValueError):
                 res[n] = (None, '')
-        if names and all(r[0] is None for r in res.values()):
+        if all(r[0] is None for r in res.values()):
             die('nothing ran: ' + o[-500:])
         return res
-
-
-serial = itertools.count()
 
 
 def judge(tgt, texts, jobs, keep=None):

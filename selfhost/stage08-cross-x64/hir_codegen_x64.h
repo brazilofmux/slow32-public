@@ -292,28 +292,19 @@ static void hx_mat(int inst, int reg) {
      * the case where the value had its slot optimized away or for
      * direct use.  Normally they go through the spill slot. */
     if (k == HI_GADDR || k == HI_SADDR || k == HI_FADDR) {
-        if (k == HI_GADDR) {
-            gi = hx_find_global(h_name[inst]);
-            if (gi >= 0) {
-                /* Emit movabs into RAX (cg_data_addr hardcodes RAX) */
-                cg_data_addr(DRELOC_GLOBAL, gi);
-            } else {
-                /* External -- use call patch as address */
-                cg_cpatch_name[cg_ncpatches] = h_name[inst];
-                cg_cpatch_off[cg_ncpatches] = -(x64_off + 2 + 1);
-                cg_ncpatches = cg_ncpatches + 1;
-                x64_mov_ri64(X64_RAX, 0, 0);
-            }
-        } else if (k == HI_SADDR) {
-            cg_data_addr(DRELOC_STRING, h_val[inst]);
+        /* Into reg itself, and nothing else touched: these went through RAX
+         * whatever was asked for, and an operand already there was lost --
+         * 3u & ga[i] became (address of ga) & ga[i] (selfhost ISSUES-149). */
+        gi = (k == HI_GADDR) ? hx_find_global(h_name[inst]) : -1;
+        if (gi >= 0 || k == HI_SADDR) {
+            cg_data_reloc(gi >= 0 ? DRELOC_GLOBAL : DRELOC_STRING, gi >= 0 ? gi : h_val[inst]);
         } else {
-            /* FADDR -- function address */
+            /* a function, or an external: a call patch holds the address */
             cg_cpatch_name[cg_ncpatches] = h_name[inst];
             cg_cpatch_off[cg_ncpatches] = -(x64_off + 2 + 1);
             cg_ncpatches = cg_ncpatches + 1;
-            x64_mov_ri64(X64_RAX, 0, 0);
         }
-        if (reg != X64_RAX) x64_mov_rr64(reg, X64_RAX);
+        x64_mov_ri64(reg, 0, 0);
         return;
     }
 
@@ -2436,6 +2427,25 @@ static void hx_emit_inst(int idx) {
  * Function generation
  * ============================================================================ */
 
+/* May the load ld be read at `use' instead, folded into it?  Both in the
+ * block's own body, and nothing between them that may write memory:
+ * `t = a[i]; a[j] = 50; return t + x;` added 50. */
+static int hx_load_may_sink(int ld, int use) {
+    int b;
+    int k;
+    b = h_blk[use];
+    if (h_blk[ld] != b || ld >= use || ld < bb_start[b] || use >= bb_end[b]) return 0;
+    ld = ld + 1;
+    while (ld < use) {
+        k = h_kind[ld];
+        if (k == HI_STORE || k == HI_CALL || k == HI_CALLP ||
+            k == HI_VA_START || k == HI_VA_ARG || k == HI_VA_NEXT ||
+            k == HI_X64_DBT_TRAMPOLINE) return 0;
+        ld = ld + 1;
+    }
+    return 1;
+}
+
 static void hx_gen_func(Node *fn) {
     int b;
     int i;
@@ -2678,6 +2688,7 @@ static void hx_gen_func(Node *fn) {
                    ((h_ty[s1] & TY_BASE_MASK) == TY_SHORT)))) {
                 ld = s1; reg_src = s2;
             }
+            if (ld >= 0 && !hx_load_may_sink(ld, i)) ld = -1;
             if (ld >= 0 && reg_src >= 0) {
                 hx_alu_sib_flag[i] = 1;
                 hx_alu_sib_scale[i] = hx_sib_scale[ld];
@@ -2737,6 +2748,13 @@ static void hx_gen_func(Node *fn) {
                     bg_uses[add_rhs] == 1) {
                     ld_inst = add_rhs; imm_inst = add_lhs;
                 }
+                /* the load too is 32 bits, and nothing wrote in between */
+                if (ld_inst >= 0 &&
+                    (hx_is_wide(h_ty[ld_inst]) ||
+                     (!ty_is_ptr(h_ty[ld_inst]) &&
+                      (((h_ty[ld_inst] & TY_BASE_MASK) == TY_CHAR) ||
+                       ((h_ty[ld_inst] & TY_BASE_MASK) == TY_SHORT))) ||
+                     !hx_load_may_sink(ld_inst, i))) ld_inst = -1;
                 if (ld_inst >= 0 && imm_inst >= 0) {
                     /* Compare addresses: both may be ADDI-folded or raw */
                     int st_base;
@@ -3106,20 +3124,7 @@ static void hx_gen_func(Node *fn) {
             int h = licm_head[b];
             while (h >= 0) {
                 int next_h = licm_next[h];
-                int dep_local = 0;
-                int s1 = h_src1[h];
-                int s2 = h_src2[h];
-                /* An operand creates a body-dep only if it's defined in
-                 * THIS block AND isn't always-available (params,
-                 * rematerialisable values, PHIs).  Rematerialisable values
-                 * are regenerated on demand; PHIs and params are live at
-                 * block entry. */
-                if (s1 >= 0 && h_blk[s1] == b &&
-                    h_kind[s1] != HI_PARAM && h_kind[s1] != HI_PHI &&
-                    !hi_is_remat(h_kind[s1])) dep_local = 1;
-                if (s2 >= 0 && ho_src2_is_ref(h_kind[h]) && h_blk[s2] == b &&
-                    h_kind[s2] != HI_PARAM && h_kind[s2] != HI_PHI &&
-                    !hi_is_remat(h_kind[s2])) dep_local = 1;
+                int dep_local = ra_dep_local(h, b);
                 /* Append to top or bottom list */
                 if (!dep_local) {
                     licm_next[h] = -1;

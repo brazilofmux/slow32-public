@@ -5376,7 +5376,7 @@ c-conformance has 6.10.6-pragma-stdc-placement and -in-struct (DIAG)
 and -fenv (warnings); stage08's run-tests.sh has msg_pragma_stdc and
 msg_pragma_stdc_extra, which the kit differential must see refused.
 
-### 149. [RESOLVED 2026-12-22] cc-a64 fuzzed for the first time: wrong code for the Fibonacci loop, x % y, ~x & 7, `&a[k]` in an initializer
+### 149. [RESOLVED 2026-12-22] cc-a64 and cc-x64 fuzzed for the first time: wrong code for the Fibonacci loop, x % y, ~x & 7, 3u & a[i], `&a[k]` in an initializer
 
 The native cross-compilers share stage08's front end and optimizer, but
 their selection, allocators and address folds are their own, and nothing
@@ -5408,3 +5408,22 @@ could give a correct program a wrong answer:
 
 cc-a64 is right on 3,200 programs since (both profiles).  The shapes are
 in the cross trees' shared corpus, diff-test/corpus/d42_fuzz_shapes.c.
+
+cc-x64 had 45 of its first 400 wrong, all in the wide profile:
+
+- **Addresses made in RAX.**  hx_mat built a global's address in RAX
+  whatever register it was asked for, and an operand already there was
+  lost: `ga[i] % 4u` with the 3 in RAX.  44 of the 45.  It is made in the
+  register asked for.
+- **Loads folded into their use** (`add r, [base + i*4]`, `add [p], imm`)
+  passed over stores and calls: `t = a[i]; a[j] = 50; return t + x;` added
+  the 50.  Neither fold looked between; hx_load_may_sink does.  The second
+  also took a load of a char for one of an int, and one from another block.
+  Found by reading: cfuzz seldom writes the shape.
+- **A load moved out of a loop** went above the instruction computing its
+  index, the index being in src2 only since it was folded.  The rule for
+  where a hoisted instruction goes was written out in three places; it is
+  one function now (ra_dep_local).
+
+cc-x64 is right on 1,400 programs since; diff-test/corpus/
+d43_fuzz_shapes_x64.c.

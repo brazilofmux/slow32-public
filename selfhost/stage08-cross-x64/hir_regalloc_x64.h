@@ -177,6 +177,23 @@ static int ra_stat_spills;          /* cumulative spill count across all functio
  * Step 1: Compute linearized positions (RPO block order)
  * ================================================================= */
 
+/* An instruction LICM moved into block b goes at its top, unless it needs
+ * something defined in b's body: then before the terminator.  An operand
+ * always available (a parameter, a phi, a value made again on demand)
+ * does not count.  The one place this is decided, for the positions below
+ * and for the emission: a folded index is an operand too, and a hoisted
+ * load that had one was emitted above it. */
+static int ra_body_def(int s, int b) {
+    return s >= 0 && h_blk[s] == b && h_kind[s] != HI_PARAM &&
+           h_kind[s] != HI_PHI && !hi_is_remat(h_kind[s]);
+}
+static int ra_dep_local(int i, int b) {
+    if (ra_body_def(h_src1[i], b)) return 1;
+    if ((ho_src2_is_ref(h_kind[i]) || h_kind[i] == HI_LOAD) &&
+        ra_body_def(h_src2[i], b)) return 1;
+    return ra_body_def(hx_sib_index[i], b) || ra_body_def(hx_alu_sib_idx[i], b);
+}
+
 static void ra_compute_pos(void) {
     int ri;
     int b;
@@ -232,15 +249,7 @@ static void ra_compute_pos(void) {
          * This split must match the order in hx_gen_func()'s emission. */
         i = licm_head[b];
         while (i >= 0) {
-            int s1 = h_src1[i];
-            int s2 = h_src2[i];
-            int dep_local = 0;
-            if (s1 >= 0 && h_blk[s1] == b &&
-                h_kind[s1] != HI_PARAM && h_kind[s1] != HI_PHI &&
-                !hi_is_remat(h_kind[s1])) dep_local = 1;
-            if (s2 >= 0 && ho_src2_is_ref(h_kind[i]) && h_blk[s2] == b &&
-                h_kind[s2] != HI_PARAM && h_kind[s2] != HI_PHI &&
-                !hi_is_remat(h_kind[s2])) dep_local = 1;
+            int dep_local = ra_dep_local(i, b);
             if (!dep_local && h_kind[i] != HI_NOP) {
                 ra_pos[i] = pos;
                 ra_order[ra_norder] = i;
@@ -266,15 +275,7 @@ static void ra_compute_pos(void) {
         /* Body-dep hoisted clones, between body and terminator. */
         i = licm_head[b];
         while (i >= 0) {
-            int s1 = h_src1[i];
-            int s2 = h_src2[i];
-            int dep_local = 0;
-            if (s1 >= 0 && h_blk[s1] == b &&
-                h_kind[s1] != HI_PARAM && h_kind[s1] != HI_PHI &&
-                !hi_is_remat(h_kind[s1])) dep_local = 1;
-            if (s2 >= 0 && ho_src2_is_ref(h_kind[i]) && h_blk[s2] == b &&
-                h_kind[s2] != HI_PARAM && h_kind[s2] != HI_PHI &&
-                !hi_is_remat(h_kind[s2])) dep_local = 1;
+            int dep_local = ra_dep_local(i, b);
             if (dep_local && h_kind[i] != HI_NOP) {
                 ra_pos[i] = pos;
                 ra_order[ra_norder] = i;

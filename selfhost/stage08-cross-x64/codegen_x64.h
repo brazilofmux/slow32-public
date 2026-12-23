@@ -257,12 +257,17 @@ static void cg_li(int v) {
     }
 }
 
-/* Load 64-bit address placeholder into RAX, record data reloc */
-static void cg_data_addr(int kind, int idx) {
+/* Data reloc for the imm64 of the x64_mov_ri64 that follows */
+static void cg_data_reloc(int kind, int idx) {
     cg_dreloc_off[cg_ndrelocs] = x64_off + 2; /* imm64 starts after REX+opcode */
     cg_dreloc_kind[cg_ndrelocs] = kind;
     cg_dreloc_idx[cg_ndrelocs] = idx;
     cg_ndrelocs = cg_ndrelocs + 1;
+}
+
+/* Load 64-bit address placeholder into RAX, record data reloc */
+static void cg_data_addr(int kind, int idx) {
+    cg_data_reloc(kind, idx);
     x64_mov_ri64(X64_RAX, 0, 0);
 }
 
