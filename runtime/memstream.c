@@ -56,6 +56,8 @@ static int memstream_reserve(FILE *f, memstream_cookie *ck, size_t needed) {
 }
 
 static void memstream_sync(FILE *f, memstream_cookie *ck) {
+    /* fmemopen: a null byte after what was written, where there is room */
+    if (!ck->user_bufp && (f->flags & FLAG_WRITE) && f->buf_len < f->buf_size) f->buffer[f->buf_len] = '\0';
     if (ck->user_bufp) {
         f->buffer[f->buf_len] = '\0';
         *ck->user_bufp = f->buffer;
@@ -66,11 +68,10 @@ static void memstream_sync(FILE *f, memstream_cookie *ck) {
 size_t __memstream_read(FILE *f, void *p, size_t n) {
     size_t avail = f->buf_len - f->buf_pos;
     if (!(f->flags & FLAG_READ)) return 0;
-    if (avail == 0) {
+    if (n > avail) {        /* fewer than asked: the end was met */
+        n = avail;
         f->eof = 1;
-        return 0;
     }
-    if (n > avail) n = avail;
     memcpy(p, f->buffer + f->buf_pos, n);
     f->buf_pos += n;
     return n;
@@ -115,10 +116,7 @@ int __memstream_seek(FILE *f, long offset, int whence) {
     default: return -1;
     }
     npos = base + offset;
-    if (npos < 0 || (size_t)npos > f->buf_len) {
-        f->error = 1;
-        return -1;
-    }
+    if (npos < 0 || (size_t)npos > f->buf_len) return -1;     /* not a read or write error */
     f->buf_pos = (size_t)npos;
     f->eof = 0;
     return 0;

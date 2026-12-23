@@ -22,6 +22,10 @@ regression	*/results/feature-dbt-select-fuse/test.s32x	asm: scratch below sp
 islisp	*/islisp/out/islisp.s32x	conservative collector scans the whole stack
 islisp	*/islisp/out/islisp-stage08.s32x	conservative collector scans the whole stack
 #
+# The test itself: test-standard-fixes.fth has DUMP show the four bytes at 0,
+# an address whose dump reads the same whatever the kernel's layout.
+forth	*/forth/kernel.s32x	the test dumps address 0
+#
 # The program itself: gfortran's whole_file_14.f90 points a module pointer at a
 # local of an internal subroutine and follows it after the subroutine has
 # returned ("take j out of scope", its own comment says).

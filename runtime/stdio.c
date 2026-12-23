@@ -327,6 +327,19 @@ static size_t fwrite_general(const void *ptr, size_t size, size_t nmemb, FILE *s
     if (stream->flags & FLAG_MEMSTREAM)
         return __memstream_write(stream, ptr, total_bytes) / size;
     
+    if (stream->buf_len > 0) {
+        /* The buffer holds read-ahead, and this is a write.  C allows output
+         * directly after input that met end-of-file, and there the bytes
+         * went into the reader's buffer and were never flushed: lost.  The
+         * buffer becomes the writer's, and the host goes back over what was
+         * read ahead but not read (none, at end-of-file), so the write
+         * lands where the program is. */
+        if (stream->buf_len != stream->buf_pos || stream->ungetc_char >= 0) fseek(stream, 0, SEEK_CUR);
+        stream->buf_pos = 0;                /* also where the host could not go back */
+        stream->buf_len = 0;
+        stream->ungetc_char = -1;
+    }
+
     // Lazy alloc for stdout
     if (stream == stdout && !stream->buffer && stream->mode != _IONBF) {
         __stdio_exit_hook = stdio_at_exit;
@@ -360,17 +373,6 @@ static size_t fwrite_general(const void *ptr, size_t size, size_t nmemb, FILE *s
          return size == 1 ? bytes_written : bytes_written / size;
     }
     
-    if (stream->buf_len > 0) {
-        /* The buffer holds read-ahead, and this is a write.  C allows output
-         * directly after input that met end-of-file, and there the bytes
-         * went into the reader's buffer and were never flushed: lost.  The
-         * buffer becomes the writer's, and the host goes back over what was
-         * read ahead but not read (none, at end-of-file), so the write
-         * lands where the program is. */
-        if (stream->buf_len != stream->buf_pos || stream->ungetc_char >= 0) fseek(stream, 0, SEEK_CUR);
-        else { stream->buf_pos = 0; stream->buf_len = 0; }
-    }
-
     const unsigned char *src = ptr;
     size_t bytes_processed = 0;
     
@@ -396,9 +398,8 @@ static size_t fwrite_general(const void *ptr, size_t size, size_t nmemb, FILE *s
     }
     
     if (stream->mode == _IOLBF) {
-        if (memchr(ptr, '\n', total_bytes)) {
-             fflush(stream);
-        }
+        /* a line that did not get out was not written */
+        if (memchr(ptr, '\n', total_bytes) && internal_flush(stream) == EOF) return 0;
     }
     
     return size == 1 ? bytes_processed : bytes_processed / size;
@@ -494,8 +495,6 @@ static size_t fread_general(void *ptr, size_t size, size_t nmemb, FILE *stream) 
     if (!stream || !ptr) return 0;
     size_t total = size * nmemb;
     if (total == 0) return 0;
-    if (stream->flags & FLAG_MEMSTREAM)
-        return __memstream_read(stream, ptr, total) / size;
 
     unsigned char *dest = ptr;
     size_t remaining = total;
@@ -515,6 +514,9 @@ static size_t fread_general(void *ptr, size_t size, size_t nmemb, FILE *stream) 
      * seek clears it, and a read meanwhile is at end of file (7.21.7.1p3):
      * a file that grew after it was reached read on */
     if (stream->eof) return size == 1 ? bytes_copied : bytes_copied / size;
+
+    if (stream->flags & FLAG_MEMSTREAM)
+        return (bytes_copied + __memstream_read(stream, dest, remaining)) / size;
 
     if (stream->flags & FLAG_CONSOLE) {
         for (size_t i = 0; i < remaining; i++) {
@@ -583,12 +585,7 @@ static size_t fread_general(void *ptr, size_t size, size_t nmemb, FILE *stream) 
             memcpy(dest, (void *)data_buffer, bytes_read);
             dest += bytes_read;
             remaining -= bytes_read;
-            bytes_copied += bytes_read;
-
-            if (bytes_read < chunk) {
-                stream->eof = 1;
-                break;
-            }
+            bytes_copied += bytes_read;     /* fewer than asked is a pipe's or a terminal's way, not the end */
         }
     }
 
@@ -681,9 +678,13 @@ int puts(const char *s) {
 
 int fseek(FILE *stream, long offset, int whence) {
     if (!stream) return -1;
-    stream->wide.nback = 0;     /* and ungetwc's character */
-    if (stream->flags & FLAG_MEMSTREAM)
-        return __memstream_seek(stream, offset, whence);
+    if (stream->flags & FLAG_MEMSTREAM) {
+        if (whence == SEEK_CUR && stream->ungetc_char >= 0) offset -= 1;
+        if (__memstream_seek(stream, offset, whence) != 0) return -1;
+        stream->ungetc_char = -1;
+        stream->wide.nback = 0;
+        return 0;
+    }
 
     /* SEEK_CUR counts from where the program is, and the host is further
      * on by whatever was read ahead into the buffer (and a character put
@@ -693,21 +694,23 @@ int fseek(FILE *stream, long offset, int whence) {
         if (stream->buf_len > 0) offset -= (long)(stream->buf_len - stream->buf_pos);
         if (stream->ungetc_char >= 0) offset -= 1;
     }
-    fflush(stream);
-    stream->buf_pos = 0;
-    stream->buf_len = 0;
-    stream->ungetc_char = -1;
+    if (internal_flush(stream) == EOF) return -1;
 
     volatile unsigned char *data_buffer = S32_MMIO_DATA_BUFFER;
     data_buffer[0] = (unsigned char)whence;
     *(long *)(void *)(data_buffer + 4) = offset;
 
+    /* A seek that fails -- a negative offset, a pipe -- leaves the stream
+     * where it was, what was read ahead still to be read, and is not a
+     * read or write error: ferror stays as it was.  (The read-ahead was
+     * dropped first, and the next read skipped the rest of the buffer.) */
     int result = s32_mmio_request(S32_MMIO_OP_SEEK, 8u, 0u, stream->fd);
-    if (result < 0) {
-        stream->error = 1;
-        return -1;
-    }
+    if (result < 0) return -1;
 
+    stream->buf_pos = 0;
+    stream->buf_len = 0;
+    stream->ungetc_char = -1;
+    stream->wide.nback = 0;     /* and ungetwc's character */
     stream->eof = 0;
     return 0;
 }
@@ -715,17 +718,14 @@ int fseek(FILE *stream, long offset, int whence) {
 long ftell(FILE *stream) {
     if (!stream) return -1L;
     if (stream->flags & FLAG_MEMSTREAM)
-        return __memstream_tell(stream);
+        return __memstream_tell(stream) - (stream->ungetc_char >= 0);
 
     volatile unsigned char *data_buffer = S32_MMIO_DATA_BUFFER;
     data_buffer[0] = (unsigned char)SEEK_CUR;
     *(long *)(void *)(data_buffer + 4) = 0;
 
     int result = s32_mmio_request(S32_MMIO_OP_SEEK, 8u, 0u, stream->fd);
-    if (result < 0) {
-        stream->error = 1;
-        return -1L;
-    }
+    if (result < 0) return -1L;
     
     long pos = (long)result;
     
@@ -802,6 +802,9 @@ int setvbuf(FILE *stream, char *buf, int mode, size_t size) {
     if (!stream) {
         return -1;
     }
+    /* what was written before the change goes first: an unbuffered stream's
+     * next write went ahead of it */
+    if (!(stream->flags & FLAG_MEMSTREAM) && internal_flush(stream) == EOF) return -1;
     switch (mode) {
         case 0: stream->mode = _IOFBF; break;  /* public _IOFBF */
         case 1: stream->mode = _IOLBF; break;  /* public _IOLBF */
@@ -867,9 +870,10 @@ ssize_t getdelim(char **lineptr, size_t *n, int delim, FILE *stream) {
 
     if (!lineptr || !n || !stream) return -1;
     if (!*lineptr || *n == 0) {
+        char *first = realloc(*lineptr, 128);
+        if (!first) return -1;
+        *lineptr = first;
         *n = 128;
-        *lineptr = malloc(*n);
-        if (!*lineptr) return -1;
     }
 
     while ((c = fgetc(stream)) != EOF) {

@@ -44,6 +44,7 @@ The clang-built suite and the kit corpus catch different engine bugs
 | `run-stage08-fuzz.sh [N]` | random C (`fuzz/cfuzz.py`), stage08 cc vs clang at -O2 and -Os |
 | `run-stage07-differential.sh` | stage08's tools built by stage07 vs by stage08 |
 | `run-libc-differential.sh` | `libc-tests/` against `runtime/` and the stage08 libc (and the host, for `HOSTLEG` tests) |
+| `run-libc-fuzz.sh` | random calls on both C libraries (`fuzz/libcfuzz.c`), the host's library as the oracle |
 | `run-as-differential.sh` | host `slow32asm` vs the self-hosted `s32-as`, object bytes |
 | `run-ld-differential.sh` | host `s32-ld` vs the self-hosted `s32-ld`, program behaviour |
 | `run-local-symbols.sh` | static functions and tables named in objects and executables, both toolchains; no hook binds to a local; tables past the old fixed sizes |

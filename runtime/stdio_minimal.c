@@ -24,7 +24,7 @@ int fputc(int c, FILE *stream) {
     // Debug runtime just outputs everything via DEBUG instruction
     (void)stream;
     putchar(c);
-    return c;
+    return (unsigned char)c;
 }
 
 int putc(int c, FILE *stream) {

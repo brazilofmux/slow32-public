@@ -39,10 +39,10 @@ typedef struct {
 #define HEADER_SIZE ALIGN(sizeof(header_t))
 #define FOOTER_SIZE (sizeof(footer_t))
 #define MIN_BLOCK_SIZE ALIGN(sizeof(free_node_t) + FOOTER_SIZE)
-// More than the whole 256 MB address space.  Turned away before any size
+// All but the last page of the largest address space, 2 GB.  Turned away before any size
 // arithmetic, so ALIGN and the header and footer cannot wrap a request
 // near SIZE_MAX round to a small block.
-#define MAX_REQUEST ((size_t)0x40000000)
+#define MAX_REQUEST ((size_t)0x7FFFF000)
 
 // Bins
 // Sizes: 16, 24, 32, 40, 48, 56, 64, >64

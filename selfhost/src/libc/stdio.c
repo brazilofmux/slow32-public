@@ -48,6 +48,7 @@ int rename(const char *oldpath, const char *newpath);
 unsigned int strlen(const char *s);
 char *memcpy(char *dst, const char *src, unsigned int n);
 void __s32_halt(int status);
+extern int errno;
 
 char *malloc(int size);
 void free(char *ptr);
@@ -236,15 +237,23 @@ static int s_buffer(FILE *fp) {
     return 1;
 }
 
+/* how far the host is ahead of the program: what was read and not handed
+ * out, and a character put back */
+static int s_ahead(FILE *fp) {
+    int back;
+    back = 0;
+    if (fp->blen > 0) back = fp->blen - fp->bpos;
+    if (fp->unget >= 0) back = back + 1;
+    return back;
+}
+
 /* The buffer holds input, or a character was put back, and the stream is
  * now written (or its position asked for from the host): forget the
  * input, and put the host's position back over what the program had not
  * read -- the host is that far ahead.  Returns how far that was. */
 static int s_drop_input(FILE *fp) {
     int back;
-    back = 0;
-    if (fp->blen > 0) back = fp->blen - fp->bpos;
-    if (fp->unget >= 0) back = back + 1;
+    back = s_ahead(fp);
     if (fp->blen > 0) {
         fp->blen = 0;
         fp->bpos = 0;
@@ -390,20 +399,21 @@ static int s_tell(FILE *fp) {
     return pos;
 }
 
-/* move; returns the host's answer, the resulting offset, or below zero */
+/* move; returns the host's answer, the resulting offset, or below zero.
+ * A seek that fails -- a negative offset, a pipe -- leaves the stream
+ * where it was, what was read ahead still to be read, and is not a read
+ * or write error: ferror stays as it was.  (The read-ahead was dropped
+ * first, and the next read skipped the rest of the buffer.) */
 static int s_seek(FILE *fp, int offset, int whence) {
     int rc;
     if (s_flush(fp) < 0) return -1;
-    fp->wnback = 0;     /* ungetwc's character goes too */
     /* from here means from where the program is, and the host is past
      * whatever was read ahead */
-    if (whence == SEEK_CUR) offset = offset - s_drop_input(fp);
-    else s_drop_input(fp);
+    if (whence == SEEK_CUR) offset = offset - s_ahead(fp);
     rc = lseek(fp->fd, offset, whence);
-    if (rc < 0) {
-        fp->error = 1;
-        return rc;
-    }
+    if (rc < 0) return rc;
+    s_drop_input(fp);
+    fp->wnback = 0;     /* ungetwc's character goes too */
     fp->eof = 0;
     return rc;
 }
@@ -690,7 +700,7 @@ int fputc(int c, FILE *fp) {
     /* room in the buffer, nothing read ahead, and no line to end: store it */
     if (fp->buf && (fp->flags & FLAG_WRITE) && fp->blen == 0 && fp->unget < 0 &&
         fp->bpos < fp->bsize - 1 &&
-        (fp->mode == BUF_FULL || (fp->mode == BUF_LINE && c != 10))) {
+        (fp->mode == BUF_FULL || (fp->mode == BUF_LINE && (c & 255) != 10))) {
         fp->buf[fp->bpos] = c;
         fp->bpos = fp->bpos + 1;
         return c & 255;
@@ -851,8 +861,20 @@ int setvbuf(FILE *fp, char *buf, int mode, unsigned int size) {
     return 0;
 }
 
+/* a file is unlinked, a directory removed (POSIX): a host's unlink of a
+ * directory fails.  The request for rmdir is made here and not through
+ * posix_fs.c's, as ftruncate's is. */
 int remove(const char *path) {
-    return unlink(path);
+    int saved;
+    unsigned int len;
+    if (unlink(path) == 0) return 0;
+    saved = errno;
+    len = strlen(path) + 1;
+    if (len > 48 * 1024) return -1;
+    memcpy((char *)__s32_mmio_data(), path, len);
+    if (s32_mmio_request(0x23, len, 0, 0) == 0) return 0;     /* RMDIR */
+    if (errno == 20) errno = saved;     /* ENOTDIR: a file, and unlink said why not */
+    return -1;
 }
 
 void fput_uint(FILE *fp, unsigned int val) {

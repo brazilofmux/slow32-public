@@ -438,6 +438,7 @@ static size_t vformat(char *buffer, size_t buffer_size, const char *format, va_l
         }
 
         fmt++; // Skip '%'
+        if (!*fmt) break;   // a lone '%' ends the format: undefined, and nothing past it is read
 
         // Parse flags
         bool left_justify = false;
@@ -612,6 +613,7 @@ static size_t vformat(char *buffer, size_t buffer_size, const char *format, va_l
                     conv_len = slow32_utox64((uint64_t)val, conv_buf, uppercase);
                 } else if (length_mod == 1) {
                     unsigned long val = va_arg(ap, unsigned long);
+                    int_zero = (val == 0);
                     if (sizeof(long) > 4) {
                         conv_len = slow32_utox64((uint64_t)val, conv_buf, uppercase);
                     } else {
@@ -845,15 +847,19 @@ static size_t vformat(char *buffer, size_t buffer_size, const char *format, va_l
             {
                 size_t zeros = ((size_t)precision > dlen)
                                    ? (size_t)precision - dlen : 0;
-                if (zeros + dlen + 1 < CONV_BUF_SIZE) {
-                    char tmp[CONV_BUF_SIZE];
-                    memcpy(tmp, dsrc, dlen);
-                    memset(conv_buf, '0', zeros);
-                    memcpy(conv_buf + zeros, tmp, dlen);
-                    conv_buf[zeros + dlen] = '\0';
-                    conv_str = conv_buf;
-                    conv_len = zeros + dlen;
+                /* Digits past the conversion buffer are the heap's: they
+                 * were left out, and "%.40d" printed the number alone. */
+                char *dst = conv_buf;
+                if (zeros + dlen + 1 > CONV_BUF_SIZE) {
+                    conv_alloc = (char *)malloc(zeros + dlen + 1);
+                    if (conv_alloc == NULL) goto no_memory;
+                    dst = conv_alloc;
                 }
+                memmove(dst + zeros, dsrc, dlen);
+                memset(dst, '0', zeros);
+                dst[zeros + dlen] = '\0';
+                conv_str = dst;
+                conv_len = zeros + dlen;
             }
         }
 
@@ -1004,6 +1010,12 @@ static size_t vformat(char *buffer, size_t buffer_size, const char *format, va_l
     }
     if (nchars) *nchars = total_chars;
     return total_idx;
+
+no_memory:                      // errno is malloc's
+    if (can_write) {
+        buffer[write_idx] = '\0';
+    }
+    return (size_t)-1;
 
 encoding_error:
     if (can_write) {

@@ -396,6 +396,43 @@ exists to write there (docs/SPEC.md 7), so nothing was wrong; the order is
 now r3 and sp last, through sp, and nothing is read below the stack
 pointer.
 
+### 32. The two C libraries read through (Resolved 2026-12-22)
+
+Both libraries were read -- malloc, stdio, memory streams, printf, scanf,
+the conversions, strings, wide characters, time -- each suspicion run
+against the host's library, and then random calls compared
+(`regression/run-libc-fuzz.sh`).  Wrong in both, unless a line says which:
+
+- `printf("%.40d")`: a precision wanting more than 30 digits was left out,
+  and the number printed alone.  C asks for at least 4,095 characters.
+- `printf("%#lx", 0L)` printed `0x0`; it is `0`, as `%#x` had it.
+- A `fseek` that failed (a negative offset, a pipe) had already dropped the
+  read-ahead: the next read skipped the rest of the buffer, and an earlier
+  relative seek could then succeed to the wrong place.  It also set the
+  error indicator, as did a failing `ftell` in runtime/.  Now the stream
+  stays where it was and `ferror` as it was.
+- `scanf`'s `%f` went through a double and was rounded twice; it is
+  `strtof`'s now.
+- `%5c` with fewer than five characters left returned EOF; it is a matching
+  failure, 0.
+- `malloc` refused more than 1 GB, whatever the address space.
+- runtime/: `setvbuf` to unbuffered with output waiting let the next write
+  go ahead of it.
+- runtime/: a line that could not be written to a line-buffered stream was
+  reported as written (`ferror` said otherwise).
+- runtime/: on a host without direct reads, a short read -- a pipe's -- was
+  taken for end of file.
+- runtime/, `fmemopen`: no null byte after what was written; `feof` false
+  after a short `fread`; `ungetc`'s byte passed over by `fread`, and not
+  counted by `fseek` and `ftell`.
+- runtime/: `strtof` near a midpoint compared digits only as far as a `.`,
+  so a locale with another radix could round to the wrong neighbour.
+- the self-hosted library: `remove` of a directory failed.
+
+Left: `builtins.c`'s signed 64-bit division negates INT64_MIN as a signed
+value, which C leaves undefined; clang's code for it is right today, and an
+edit there changes the tag slow32-dbt's hooks look for.
+
 ## A landing pad's SP after a call with stack arguments (fixed 2026-12-09)
 
 A call with nine or more argument words lowers SP for the ones on the

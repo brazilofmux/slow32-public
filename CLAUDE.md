@@ -427,6 +427,11 @@ cd ~/slow-32/xbase/tests/foxpro && FPW26=... ./foxrun.py diff cases/*
 # Arguments name tests; none runs all.  ~1 minute.
 cd ~/slow-32/regression && ./run-libc-differential.sh
 
+# And random calls on both C libraries, the host's as the oracle
+# (fuzz/libcfuzz.c): printf, strto*, scanf, strings, streams, time, malloc,
+# wide strings.  After a change to either library.  ~5 s for 4,000 seeds.
+cd ~/slow-32/regression && ./run-libc-fuzz.sh [SEEDS [FIRST [KINDS]]]
+
 # The C11 conformance probes, after any stage08 FRONT-END change, beside
 # check-stage08.sh: every probe in selfhost/c-conformance/probes against
 # its recorded verdict (verdicts.txt; clang -std=c11 as the oracle).  It

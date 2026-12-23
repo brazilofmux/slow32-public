@@ -5494,3 +5494,11 @@ compiler on 400.
 
 stage05 to stage07 are frozen and keep the older passes; nothing they
 compile has been seen to depend on it.
+
+### 151. [RESOLVED 2026-12-22] The C library read through beside runtime/
+
+runtime ISSUES-32 has the list: this library shares printf, scanf and strtof
+with runtime/ and had its own copy of the others' mistakes.  Its own were
+`fseek` (a failing one dropped the read-ahead and set the error indicator),
+`malloc` above 1 GB, and `remove` of a directory, which only ever unlinked.
+regression/run-libc-fuzz.sh compares random calls on both with the host's.

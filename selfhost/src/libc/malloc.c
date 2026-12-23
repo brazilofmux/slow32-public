@@ -22,10 +22,10 @@ char *__get_heap_end(void);
 #define HDR_SIZE 8
 #define FTR_SIZE 4
 #define MIN_BLK 24
-/* More than the whole 256 MB address space.  Turned away before any size
+/* All but the last page of the largest address space, 2 GB.  Turned away before any size
  * arithmetic, so align_up and the header and footer cannot carry a
  * request just under 2 GB negative, where every block looks big enough. */
-#define MAX_REQ 0x40000000
+#define MAX_REQ 0x7FFFF000
 
 /* Free node: overlaid on free blocks at offset 0 */
 struct fnode {
@@ -192,7 +192,7 @@ char *aligned_alloc(unsigned int alignment, unsigned int size) {
     int lead;
     if (alignment == 0 || (alignment & (alignment - 1)) != 0) return (char *)0;
     if (alignment <= ALIGNMENT) return malloc((int)size);
-    if (size > MAX_REQ || alignment > MAX_REQ) return (char *)0;
+    if (size > MAX_REQ || alignment > MAX_REQ || size + alignment > MAX_REQ - MIN_BLK) return (char *)0;
     al = (int)alignment;
     raw = malloc((int)size + al + MIN_BLK);
     if (!raw) return (char *)0;

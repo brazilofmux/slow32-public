@@ -20,6 +20,7 @@
  */
 #include <errno.h>
 #include <float.h>
+#include <locale.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -113,6 +114,7 @@ static int hexval(int c) {
 static int cmp_midpoint(const char *s, uint64_t M, long K) {
     const char *p = s;
     int hex = 0;
+    int radix = (unsigned char)localeconv()->decimal_point[0];     /* strtod's */
     long ndig = 0;          /* significant digits */
     long frac = 0;          /* of those, after the point */
     long ex = 0;            /* the written exponent */
@@ -128,7 +130,7 @@ static int cmp_midpoint(const char *s, uint64_t M, long K) {
     if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X') && hexval((unsigned char)p[2]) >= 0) {
         hex = 1;
         p += 2;
-    } else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X') && p[2] == '.' && hexval((unsigned char)p[3]) >= 0) {
+    } else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X') && (unsigned char)p[2] == radix && hexval((unsigned char)p[3]) >= 0) {
         hex = 1;
         p += 2;
     }
@@ -137,7 +139,7 @@ static int cmp_midpoint(const char *s, uint64_t M, long K) {
         int seen_point = 0;
         for (;; p++) {
             int c = (unsigned char)*p;
-            if (c == '.' && !seen_point) { seen_point = 1; continue; }
+            if (c == radix && !seen_point) { seen_point = 1; continue; }
             if (hex ? hexval(c) < 0 : (c < '0' || c > '9')) break;
             ndig++;
             if (seen_point) frac++;
@@ -179,7 +181,7 @@ static int cmp_midpoint(const char *s, uint64_t M, long K) {
         long left = ndig;
     for (p = dstart; left > 0; p++) {
         int c = (unsigned char)*p;
-        if (c == '.') continue;
+        if (c == radix) continue;
         left--;
         if (hex) {
             int v = hexval(c);

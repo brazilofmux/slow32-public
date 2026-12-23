@@ -19,7 +19,8 @@
  * read (mbrtowc), their field widths counting those characters, as glibc's
  * and the BSDs' do.  Integers convert as strtoll/strtoull would; a value
  * out of range is undefined behaviour (p10), and wraps.  Floating
- * items go through strtod.
+ * items go through strtof or strtod, by the object's type (a float by way
+ * of a double was rounded twice).
  *
  * The wide family (7.29.2.2, .4, .6, .8, .10, .12) is the same scanner
  * over wide characters: a wide format, a wide string or a stream read with
@@ -508,7 +509,9 @@ static int sc_vscan(struct scan_src *s, struct scan_fmt *f, va_list ap0) {
             case 'a': case 'A': case 'e': case 'E': case 'f': case 'F': case 'g': case 'G': {
                 struct scan_buf b;
                 int r;
-                double d;
+                double d = 0;
+                float fl = 0;
+                int isf = (len != LEN_L && len != LEN_BIGL);
                 buf_init(&b);
                 r = sc_float_item(s, &b, width > 0 ? width : 0x7FFFFFFF);
                 if (r <= 0) {
@@ -516,11 +519,12 @@ static int sc_vscan(struct scan_src *s, struct scan_fmt *f, va_list ap0) {
                     if (r < 0) goto input_failure;
                     goto done;
                 }
-                d = strtod(b.p, NULL);
+                if (isf) fl = strtof(b.p, NULL);
+                else d = strtod(b.p, NULL);
                 buf_free(&b);
                 if (!suppress) {
-                    if (len == LEN_L || len == LEN_BIGL) *va_arg(ap, double *) = d;
-                    else *va_arg(ap, float *) = (float)d;
+                    if (isf) *va_arg(ap, float *) = fl;
+                    else *va_arg(ap, double *) = d;
                     assigned++;
                 }
                 converted = 1;
@@ -556,7 +560,9 @@ static int sc_vscan(struct scan_src *s, struct scan_fmt *f, va_list ap0) {
                     if (!pending) got++;    /* the width counts whole characters */
                 }
                 if (got == 0 || (conv == 'c' && got < n)) {
-                    if (c == EOF) goto input_failure;
+                    /* some characters but not enough are no matching sequence;
+                     * only the end met before any is an input failure (p9) */
+                    if (c == EOF && at == 0 && got == 0) goto input_failure;
                     goto done;
                 }
                 if (pending) goto done;     /* the last multibyte character is cut off */
