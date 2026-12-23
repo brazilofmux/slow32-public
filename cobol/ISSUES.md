@@ -7057,8 +7057,8 @@ words as names under 85; GnuCOBOL's -std=cobol85 agrees).
 
 ### 152. An island over 256 items was refused (2026-12-23, fixed)
 
-The cobc370 project passed on what a user's 50,000 lines of COBOL 68 had
-found in it, and each kind was tried here: conditions that skip an operand
+The cobc370 project passed on what a port of a large COBOL 68 application
+had found in it, and each kind was tried here: conditions that skip an operand
 (all 32 truth values, operands 40,000 bytes apart), digits moved from an
 alphanumeric item, an alphanumeric item compared with an integer, items
 either side of 256, 4,096 and 65,536 bytes, unaligned binary subscripts and
