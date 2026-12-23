@@ -81,6 +81,14 @@ SLOW-32 code to x86-64 (or AArch64) native code. Features include:
 - **Constant propagation / folding**: Eliminates redundant computation
 - **Bounds check elimination**: Removes redundant memory access checks
 - **Direct block chaining**: Patches jumps between translated blocks
+- **Function tier** (the default since 2026-12-23): a second thread translates
+  whole functions as they turn hot, each keeping its registers across blocks
+  and calls ([plans/dbt-function-tier.md](plans/dbt-function-tier.md)).
+  `S32_FTIER=off` turns it off, and `S32_FTIER=jit:5` translates in the
+  program's own thread, the same way every time, for looking for a fault.  It
+  stays off with `-I`, the paranoid modes, stages below 4, and the options that
+  report on blocks (`-p`, `-d`, `-D`, `-E`, `-X`, `-Q`, `-t`), and for a
+  program that throws C++ exceptions or switches stacks
 - **Intrinsic hooking**: Recognizes memcpy, memset, memmove, strlen, memswap,
   memcmp and memchr plus math functions (via symbol table lookup) and replaces
   them with native host calls; a math stub sets the guest's errno by the C

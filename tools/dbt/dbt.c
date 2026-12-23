@@ -42,6 +42,7 @@
 #define GUEST_MEM_SIZE   (256 * 1024 * 1024)  // 256MB guest memory (must cover stack at 0x0FFFFFF0)
 
 // Profiling accumulators (nanoseconds)
+static const char *g_ftier_spec;        // the function tier asked for (main), or NULL
 static bool profile_timing = false;
 static uint32_t profile_sample_rate = 1000;
 static uint64_t profile_translate_cycles = 0;
@@ -1226,8 +1227,7 @@ bool dbt_load_s32x(dbt_cpu_state_t *cpu, const char *filename) {
 
     // Resize guest memory to match the executable's declared memory size;
     // for the function tier, inside a reservation of 4 GB
-    const char *ftier_env = DBT_FTIER ? getenv("S32_FTIER") : NULL;
-    bool reserve = ftier_env && *ftier_env && hdr.mem_size != 0;
+    bool reserve = DBT_FTIER && g_ftier_spec && hdr.mem_size != 0;
     if (hdr.mem_size != 0 && (hdr.mem_size != cpu->mem_size || reserve != g_mem_reserved)) {
         if (cpu->mem_base && cpu->mem_base != MAP_FAILED) {
             munmap(cpu->mem_base, g_mem_reserved ? MEM_RESERVE : cpu->mem_size);
@@ -2847,6 +2847,9 @@ static void usage(const char *prog) {
     fprintf(stderr, "  --paranoid-pc <addr>  Only verify blocks starting at <addr>\n");
     fprintf(stderr, "  --paranoid-skip <N>   Skip first N blocks before verifying\n");
     fprintf(stderr, "\nEnvironment:\n");
+    fprintf(stderr, "  S32_FTIER=off  No function tier: hot functions stay in the blocks.  Unset is\n");
+    fprintf(stderr, "                 bg (a second thread translates them whole), or off with an\n");
+    fprintf(stderr, "                 option above it cannot run with, or that reports on blocks\n");
     fprintf(stderr, "  SLOW32_DBT_ALIGN_TRAP=1  Trap on unaligned LD/ST/fetch\n");
     fprintf(stderr, "  SLOW32_DBT_EMIT_TRACE=1  Trace emitted x86-64 code\n");
     fprintf(stderr, "  SLOW32_DBT_EMIT_TRACE_PC=0xNNN  Only trace block at guest PC\n");
@@ -3149,6 +3152,19 @@ int main(int argc, char **argv) {
     cpu.align_traps_enabled = align_traps_enabled;
     cpu.bounds_checks_disabled = bounds_checks_disabled;
 
+    // S32_FTIER: the DBT's own function tier (ftier.c).  Unset, it is bg;
+    // empty or "off", none.  Unset, it also stays out of the way of whatever
+    // cannot run with it or reports on the blocks.
+    const char *tier_path = getenv("S32_TIER");         // the function tier of tier.h, a library
+    if (tier_path && !*tier_path) tier_path = NULL;
+    const char *ftier_env = getenv("S32_FTIER");
+    if (ftier_env) {
+        if (*ftier_env && strcmp(ftier_env, "off") != 0) g_ftier_spec = ftier_env;
+    } else if (DBT_FTIER && !tier_path && stage >= 4 && !paranoid_mode && !paranoid_lite_mode && !two_pass &&
+               !intrinsics_disabled && !align_traps_enabled && !dbt_no_chain && !emit_trace && !probe.enabled &&
+               !profile_timing && !profile_side_exits && !dump_hot_count && !dump_offenders && !dump_pc)
+        g_ftier_spec = "bg";
+
     // Load program
     if (!dbt_load_s32x(&cpu, filename)) {
         dbt_cpu_destroy(&cpu);
@@ -3378,23 +3394,25 @@ int main(int argc, char **argv) {
         dbt_start_probe_timer(probe.probe_interval_sec);
     }
 
-    // S32_TIER: the function tier (tier.h), experimental
+    // the function tiers: tier_path and g_ftier_spec, above
     int tier_count = 0;
     (void)tier_count;   // read only where the tier is compiled in
-    const char *tier_path = getenv("S32_TIER");
-    // S32_FTIER=name,name: the DBT's own function tier (ftier.c), experimental
-    const char *ftier_spec = getenv("S32_FTIER");
+    const char *ftier_spec = g_ftier_spec;
+    bool tier_asked = tier_path || ftier_env;           // else say nothing of doing without
+    if (!tier_asked && !cpu.mmio_enabled && cpu.mmio_base) ftier_spec = NULL;
     int ftier_count = 0;
     (void)ftier_count;
-    if ((tier_path && *tier_path) || (ftier_spec && *ftier_spec)) {
+    if (tier_path || ftier_spec) {
 #if DBT_TIER
         s32x_symtab_result_t fst = {0};
-        if (stage < 4 || paranoid_mode || paranoid_lite_mode || two_pass || !cpu.intrinsics_enabled)
-            fprintf(stderr, "DBT: the function tier needs stage 4 with intrinsics, and no paranoid "
-                            "or two-pass mode; running without it\n");
-        else if (!(fst = load_s32x_symtab(filename)).success)
-            fprintf(stderr, "DBT: the function tier needs a symbol table; running without it\n");
-        else {
+        if (stage < 4 || paranoid_mode || paranoid_lite_mode || two_pass || !cpu.intrinsics_enabled) {
+            if (tier_asked || verbose)
+                fprintf(stderr, "DBT: the function tier needs stage 4 with intrinsics, and no paranoid "
+                                "or two-pass mode; running without it\n");
+        } else if (!(fst = load_s32x_symtab(filename)).success) {
+            if (tier_asked || verbose)
+                fprintf(stderr, "DBT: the function tier needs a symbol table; running without it\n");
+        } else {
             const char **nm = malloc(sizeof(char *) * (fst.num_symbols + 1));
             uint32_t *va = malloc(sizeof(uint32_t) * (fst.num_symbols + 1));
             for (uint32_t i = 0; i < fst.num_symbols; i++) { nm[i] = fst.symbols[i].name; va[i] = fst.symbols[i].value; }
@@ -3404,8 +3422,8 @@ int main(int argc, char **argv) {
             } else {
                 for (uint32_t i = 0; i < fst.num_symbols; i++)
                     if (nm[i] && (!strcmp(nm[i], "longjmp") || !strcmp(nm[i], "_longjmp"))) tier_hook_longjmp(&cpu, va[i]);
-                if (tier_path && *tier_path) tier_count = dbt_tier_load(&cpu, tier_path, dbt_tier_callout, dbt_tier_mmio);
-                if (ftier_spec && *ftier_spec)
+                if (tier_path) tier_count = dbt_tier_load(&cpu, tier_path, dbt_tier_callout, dbt_tier_mmio);
+                if (ftier_spec)
                     ftier_count = dbt_ftier_load(&cpu, nm, va, fst.num_symbols, ftier_spec,
                                                  dbt_ftier_callout, dbt_ftier_fault,
                                                  g_guard_lo ? (uint32_t)(g_guard_lo - cpu.mem_base) : 0,

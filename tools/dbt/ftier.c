@@ -1686,15 +1686,15 @@ static const char *stack_games(dbt_cpu_state_t *cpu, const uint32_t *nocall, int
         if (sym_name[i] && strstr(sym_name[i], "longjmp")) jumps[nj++] = sym_value[i];
     const uint32_t *w = (const uint32_t *)cpu->mem_base;
     for (uint32_t pc = 0; pc + 4 <= cpu->code_limit; pc += 4) {
-        uint32_t op = w[pc / 4] & 0x7F, rd = (w[pc / 4] >> 7) & 31;
-        if (op == OP_LDW && rd == 29) {
+        uint32_t oprd = w[pc / 4] & 0xFFF;
+        if (oprd == (OP_LDW | 29 << 7)) {
             decoded_inst_t d = decode_instruction(w[pc / 4]);
             uint32_t lo = 0, hi = ft_ld.ns;
             while (lo < hi) { uint32_t m = (lo + hi) / 2; if (ft_ld.starts[m] <= pc) lo = m + 1; else hi = m; }
             bool jump = d.rs1 == 29 || d.rs1 == 30;     // from its own frame: a saved sp
             for (int j = 0; j < nj; j++) if (lo && ft_ld.starts[lo - 1] >= jumps[j] && pc < jumps[j] + 256) jump = true;
             if (!jump) return "it switches stacks";
-        } else if (op == OP_JAL && rd == 31 && nnocall) {
+        } else if (nnocall && oprd == (OP_JAL | 31 << 7)) {
             decoded_inst_t d = decode_instruction(w[pc / 4]);
             int ns; uint32_t r[4], v[4], t = ft_through_stubs(cpu, pc + (uint32_t)d.imm, &ns, r, v);
             for (int k = 0; k < nnocall; k++) {
@@ -1716,18 +1716,21 @@ static const char *stack_games(dbt_cpu_state_t *cpu, const uint32_t *nocall, int
 // linker's stub: a call to one is a call to where it goes.
 static uint32_t *function_starts(const dbt_cpu_state_t *cpu, const uint32_t *sym_value, uint32_t nsyms, uint32_t *n) {
     const uint32_t *w = (const uint32_t *)cpu->mem_base;
-    uint32_t calls = 0, ns = 0, m = 0;
-    for (uint32_t k = 0; k < cpu->code_limit / 4; k++) calls += (w[k] & 0xFFF) == (OP_JAL | 31 << 7);
-    uint32_t *starts = malloc(sizeof(uint32_t) * ((size_t)nsyms + calls + 1));
+    uint32_t nw = cpu->code_limit / 4, m = 0, ns = 0;
+    uint64_t *at = calloc(nw / 64 + 1, sizeof(uint64_t));   // a bit a word: in order, and each once
     for (uint32_t i = 0; i < nsyms; i++)
-        if (sym_value[i] < cpu->code_limit && !(sym_value[i] & 3)) starts[ns++] = sym_value[i];
-    for (uint32_t k = 0; k < cpu->code_limit / 4; k++) {
+        if (sym_value[i] / 4 < nw && !(sym_value[i] & 3)) at[sym_value[i] / 256] |= 1ull << (sym_value[i] / 4 & 63);
+    for (uint32_t k = 0; k < nw; k++) {
         if ((w[k] & 0xFFF) != (OP_JAL | 31 << 7)) continue;
         int stubs; uint32_t rd[4], v[4], t = 4 * k + (uint32_t)decode_instruction(w[k]).imm;
-        if (t < cpu->code_limit && !(t & 3) && ft_through_stubs(cpu, t, &stubs, rd, v) == t) starts[ns++] = t;
+        if (t / 4 >= nw || (t & 3) || (at[t / 256] >> (t / 4 & 63) & 1)) continue;
+        if (ft_through_stubs(cpu, t, &stubs, rd, v) == t) at[t / 256] |= 1ull << (t / 4 & 63);
     }
-    qsort(starts, ns, sizeof(uint32_t), cmp_u32);
-    for (uint32_t i = 0; i < ns; i++) if (!m || starts[m - 1] != starts[i]) starts[m++] = starts[i];
+    for (uint32_t i = 0; i <= nw / 64; i++) ns += (uint32_t)__builtin_popcountll(at[i]);
+    uint32_t *starts = malloc(sizeof(uint32_t) * ((size_t)ns + 1));
+    for (uint32_t i = 0; i <= nw / 64; i++)
+        for (uint64_t b = at[i]; b; b &= b - 1) starts[m++] = 256 * i + 4 * (uint32_t)__builtin_ctzll(b);
+    free(at);
     *n = m;
     return starts;
 }
@@ -1740,6 +1743,8 @@ static int setjmps(const char *const *sym_name, const uint32_t *sym_value, uint3
     return n;
 }
 
+static uint32_t *fit_starts, fit_ns;            // what dbt_tier_unfit found, for dbt_ftier_load
+
 const char *dbt_tier_unfit(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint32_t *sym_value, uint32_t nsyms) {
     for (uint32_t i = 0; i < nsyms; i++)
         if (sym_name[i] && (!strcmp(sym_name[i], "__cxa_throw") || !strcmp(sym_name[i], "_Unwind_RaiseException")))
@@ -1748,7 +1753,8 @@ const char *dbt_tier_unfit(dbt_cpu_state_t *cpu, const char *const *sym_name, co
     ft_ld.cpu = cpu;
     ft_ld.starts = function_starts(cpu, sym_value, nsyms, &ft_ld.ns);
     const char *why = stack_games(cpu, nocall, nnocall, sym_name, sym_value, nsyms);
-    free((void *)ft_ld.starts);
+    if (why) free((void *)ft_ld.starts);
+    else { fit_starts = (uint32_t *)ft_ld.starts; fit_ns = ft_ld.ns; }
     ft_ld.starts = NULL; ft_ld.ns = 0;
     return why;
 }
@@ -1795,8 +1801,9 @@ int dbt_ftier_load(dbt_cpu_state_t *cpu, const char *const *sym_name, const uint
         fprintf(stderr, "DBT: ftier: not with alignment traps or a disabled MMIO window\n");
         return 0;
     }
-    uint32_t ns;
-    uint32_t *starts = function_starts(cpu, sym_value, nsyms, &ns);
+    uint32_t ns = fit_ns, *starts = fit_starts;
+    fit_starts = NULL;
+    if (!starts) starts = function_starts(cpu, sym_value, nsyms, &ns);
     // setjmp's callers stay in the blocks: setjmp would save what cr holds
     uint32_t nocall[8]; int nnocall = setjmps(sym_name, sym_value, nsyms, nocall);
     // all, or all:A-B (the A-th to the B-th function by address, for bisecting)

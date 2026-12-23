@@ -83,9 +83,12 @@ ENGINES=()
 SKIPPED_ENGINES=()
 for spec in "slow32-fast|$SLOW32_FAST|1" \
             "slow32-dbt|$SLOW32_DBT|1" \
+            "dbt-blocks|$SLOW32_DBT|1" \
             "qemu|$QEMU_S32|0"; do
     name="${spec%%|*}"
     path="$(echo "$spec" | cut -d'|' -f2)"
+    # the DBT without its function tier, unless S32_FTIER says what to run
+    [ "$name" = dbt-blocks ] && [ -n "${S32_FTIER+set}" ] && continue
     if [ -x "$path" ]; then
         ENGINES+=("$spec")
     else
@@ -158,6 +161,7 @@ run_engine() {
     local name="$1" path="$2" s32x="$3" out="$4"
     shift 4
     local rc=0
+    [ "$name" = dbt-blocks ] && local -x S32_FTIER=off
     if [ "$name" = "qemu" ]; then
         timeout "$TIMEOUT" "$path" -machine slow32-tcg -nographic -monitor none \
             -kernel "$s32x" </dev/null >"$out" 2>&1 || rc=$?

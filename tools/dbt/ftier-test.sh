@@ -33,7 +33,8 @@
 # or dispatch.  arm64 or x86-64.  ~2 min, the harnesses reusing what they built; FAST=1 skips
 # them (~30 s).
 set -u
-unset S32_FTIER S32_TIER         # the runs without the tier are to be without it
+unset S32_TIER
+export S32_FTIER=off             # the runs without the tier are to be without it (unset is bg)
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/../.."
 DBT="$HERE/slow32-dbt"

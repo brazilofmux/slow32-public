@@ -11,6 +11,8 @@
 #   slow32       reference interpreter      output + exit code compared
 #   slow32-fast  predecoded interpreter     output + exit code compared
 #   slow32-dbt   dynamic binary translator  output + exit code compared
+#   dbt-blocks   the DBT, S32_FTIER=off     output + exit code compared
+#                (not when S32_FTIER is set: the one DBT leg then runs that)
 #   qemu         qemu-system-slow32 (TCG)   output + exit code compared
 #
 # Missing engines are reported as loud SKIPs, never silently dropped.
@@ -66,9 +68,12 @@ ENGINES=()
 SKIPPED_ENGINES=()
 for spec in "slow32-fast|$SLOW32_FAST|1" \
             "slow32-dbt|$SLOW32_DBT|1" \
+            "dbt-blocks|$SLOW32_DBT|1" \
             "qemu|$QEMU_S32|1"; do
     name="${spec%%|*}"
     path="$(echo "$spec" | cut -d'|' -f2)"
+    # the DBT without its function tier, unless S32_FTIER says what to run
+    [ "$name" = dbt-blocks ] && [ -n "${S32_FTIER+set}" ] && continue
     if [ -x "$path" ]; then
         ENGINES+=("$spec")
     else
@@ -187,6 +192,7 @@ run_engine() {
         viewer_pid=$!
         viewer_env=(S32_TUBE_PORT="$out.port")
     fi
+    [ "$name" = dbt-blocks ] && viewer_env+=(S32_FTIER=off)
     if [ "$name" = "qemu" ]; then
         # The guest's arguments go in -append, which qemu splits as a shell
         # would (g_shell_parse_argv): each one single-quoted.

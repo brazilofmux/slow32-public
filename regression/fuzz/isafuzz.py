@@ -61,16 +61,19 @@ FAST = os.path.join(ROOT, 'tools/emulator/slow32-fast')
 DBT = os.environ.get('SLOW32_DBT', os.path.join(ROOT, 'tools/dbt/slow32-dbt'))
 QEMU = os.environ.get('QEMU_S32', os.path.expanduser('~/qemu/build/qemu-system-slow32'))
 
+BLOCKS = ['env', 'S32_FTIER=off', DBT]             # without the function tier
+
 # name -> argv prefix (the program path is appended; qemu's comes after -kernel)
 ENGINES = {
     'fast': [FAST],
-    'dbt': [DBT],
-    'dbt-1': [DBT, '-1'],
-    'dbt-2': [DBT, '-2'],
-    'dbt-3': [DBT, '-3'],
-    'dbt-noP': [DBT, '-P'],
-    'dbt-noS': [DBT, '-S'],
-    'dbt-noR': [DBT, '-R'],
+    'dbt': [DBT],                                  # as it comes, or as S32_FTIER says
+    'dbt-blocks': BLOCKS,
+    'dbt-1': BLOCKS + ['-1'],
+    'dbt-2': BLOCKS + ['-2'],
+    'dbt-3': BLOCKS + ['-3'],
+    'dbt-noP': BLOCKS + ['-P'],
+    'dbt-noS': BLOCKS + ['-S'],
+    'dbt-noR': BLOCKS + ['-R'],
     'qemu': [QEMU, '-machine', 'slow32-tcg', '-nographic', '-monitor', 'none', '-kernel'],
 }
 

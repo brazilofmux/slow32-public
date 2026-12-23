@@ -184,7 +184,7 @@ def one(seed, modes):
         if want == 'timeout' or len(want[1]) != 12 * NFUN: return seed, 'the interpreter does not finish it', 0
         sel = 0
         for m in modes:
-            got = sh([DBT, '-v', d + '/p.s32x'], dict(os.environ, S32_FTIER='' if m == 'none' else m))
+            got = sh([DBT, '-v', d + '/p.s32x'], dict(os.environ, S32_FTIER='off' if m == 'none' else m))
             if got == 'timeout': return seed, m + ' hangs', 0
             if got[1] != want[1]:
                 n = next((i for i, (a, b) in enumerate(zip(want[1], got[1])) if a != b), len(got[1]))

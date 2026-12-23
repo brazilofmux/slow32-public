@@ -1058,9 +1058,28 @@ ThreadSanitizer (`make CC="cc -g -fsanitize=thread"`) reports nothing on
 six programs, forks among them; it sees the DBT's own code, not what the
 DBT writes.
 
-### To do: make `bg` the default on arm64
+### `bg` is the default (2026-12-23), arm64 and x86-64
 
-Decided 2026-12-22: `S32_FTIER=bg` is used by hand for a while first, on
+Unset, `S32_FTIER` is `bg`; `off` (or empty) is no tier.  Unset, the tier
+also keeps out of whatever cannot run with it or reports on the blocks
+(docs/EMULATORS.md), and says nothing of a program it does not take.  The
+gates run both ways: the differential harnesses have a `dbt-blocks` engine
+beside `slow32-dbt`, isafuzz.py's `dbt-*` are the blocks and `dbt` is the
+DBT as it comes, and ftier-test.sh's plain runs are `off`.
+
+Every start pays for the scans of the program.  They were made cheaper
+first: function_starts has a bitmap where it had a sort, and runs once.
+On the Xeon, SQLite with nothing to do took 9.7 ms without the tier, 17.0
+with it, and takes 12.6; with one query, 42, 55 and 51.  A program too
+short for the tier to pay for that is where `off` is still faster.
+
+On one processor (`taskset -c 0`) it still pays: Lua 0.84 s to 0.63,
+SQLite 0.37 to 0.20.  It adds 2 MB to Lua's memory and 5 to SQLite's.
+The selfhost bootstrap, stages 0 to 8, is no faster (243 s without, 249
+with, one run each) and its 442 objects, archives and programs are the
+same bytes.
+
+The plan it was done to, of 2026-12-22: `S32_FTIER=bg` is used by hand for a while first, on
 real work the gates do not cover, and then becomes what the DBT does
 unasked.  To switch over:
 

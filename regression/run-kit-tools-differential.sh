@@ -81,8 +81,10 @@ done
 # Engine roster: name|path. The reference is separate and always first.
 ENGINES=()
 SKIPPED_ENGINES=()
-for spec in "slow32-fast|$SLOW32_FAST" "slow32-dbt|$SLOW32_DBT" "qemu|$QEMU_S32"; do
+for spec in "slow32-fast|$SLOW32_FAST" "slow32-dbt|$SLOW32_DBT" "dbt-blocks|$SLOW32_DBT" "qemu|$QEMU_S32"; do
     path="${spec#*|}"
+    # the DBT without its function tier, unless S32_FTIER says what to run
+    [ "${spec%%|*}" = dbt-blocks ] && [ -n "${S32_FTIER+set}" ] && continue
     if [ -x "$path" ]; then
         ENGINES+=("$spec")
     else
@@ -135,6 +137,7 @@ DIVERGED_ITEMS=()
 # both 0 and 96 count as clean.
 run_tool() {
     local engine="$1" out="$2"; shift 2
+    [ "${name:-}" = dbt-blocks ] && local -x S32_FTIER=off     # the loop below names the engine
     local rc=0
     if [ "${engine##*/}" = "qemu-system-slow32" ]; then
         # the program is -kernel, its arguments -append, which qemu splits
