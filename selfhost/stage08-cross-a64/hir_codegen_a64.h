@@ -838,15 +838,22 @@ static void hx_bcond_to_block(int cond, int blk) {
     a64_b_cond(cond, 0);
 }
 
-static void hx_cbz_to_block(int reg, int blk) {
+/* CBZ on a whole condition: its 64 bits when it has them (long long, a
+ * pointer) -- the low 32 of 0x100000000 are 0 (selfhost ISSUES-150). */
+static void hx_cbz(int wide, int reg, int byte_off) {
+    if (wide) a64_cbz_x(reg, byte_off);
+    else      a64_cbz_w(reg, byte_off);
+}
+
+static void hx_cbz_to_block(int wide, int reg, int blk) {
     if (hx_blk_off[blk] >= 0) {
-        a64_cbz_w(reg, hx_blk_off[blk] - a64_off);
+        hx_cbz(wide, reg, hx_blk_off[blk] - a64_off);
         return;
     }
     hx_bpatch_blk[hx_nbpatch] = blk;
     hx_bpatch_off[hx_nbpatch] = a64_off;
     hx_nbpatch = cg_count(hx_nbpatch, HX_MAX_BPATCH, "branches in a function");
-    a64_cbz_w(reg, 0);
+    hx_cbz(wide, reg, 0);
 }
 
 static int hx_edge_has_phi(int from_blk, int to_blk) {
@@ -3084,12 +3091,12 @@ static void hx_emit_inst(int idx) {
             if (direct_notaken) {
                 /* Symmetric to the fused branch above; same gate, same
                  * fall-through-into-taken-edge-phi-copies layout. */
-                hx_cbz_to_block(cond_reg, notaken);
+                hx_cbz_to_block(hx_is_wide(h_ty[s1]), cond_reg, notaken);
                 hx_phi_copies(h_blk[idx], taken);
                 return;
             }
             site = a64_off;
-            a64_cbz_w(cond_reg, 0);  /* placeholder */
+            hx_cbz(hx_is_wide(h_ty[s1]), cond_reg, 0);  /* placeholder */
         }
 
         /* Taken path: phi copies + jump.  We can't elide this even when

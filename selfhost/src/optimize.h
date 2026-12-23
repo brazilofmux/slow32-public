@@ -18,29 +18,50 @@ static int opt_is_pow2(int v) {
     return -1;
 }
 
+/* dst becomes src, every field of it, in dst's place in its list */
 static void opt_copy_node(Node *dst, Node *src) {
-    Node *saved_next;
-    saved_next = dst->next;
-    dst->kind = src->kind;
-    dst->ty = src->ty;
-    dst->op = src->op;
-    dst->val = src->val;
-    dst->name = src->name;
-    dst->offset = src->offset;
-    dst->slot_id = src->slot_id;
-    dst->is_local = src->is_local;
-    dst->is_array = src->is_array;
-    dst->nparams = src->nparams;
-    dst->locals_size = src->locals_size;
-    dst->lhs = src->lhs;
-    dst->rhs = src->rhs;
-    dst->cond = src->cond;
-    dst->body = src->body;
-    dst->init = src->init;
-    dst->step = src->step;
-    dst->els = src->els;
-    dst->args = src->args;
-    dst->next = saved_next;
+    Node *next;
+    next = dst->next;
+    memcpy(dst, src, sizeof(Node));
+    dst->next = next;
+}
+
+/* The type of a constant folded from n: n's own where it is unsigned int,
+ * int otherwise (a comparison's, and what was left before) -- (double)(1u -
+ * 2u) was -1.0, the constant having become an int on the way to the cast
+ * (selfhost ISSUES-150). */
+static int opt_const_ty(Node *n) {
+    if (n->ty & TY_PTR_MASK) return TY_INT;
+    if (ty_size(n->ty) == 4 && (n->ty & TY_UNSIGNED) && !ty_is_fp(n->ty)) return n->ty;
+    return TY_INT;
+}
+
+/* A condition known from the low word: a constant of 32 bits.  A 64-bit
+ * one keeps its high word elsewhere, and `if (0x100000000LL)` was taken
+ * for if (0). */
+static int opt_is_const(Node *n) {
+    return n && n->kind == ND_NUM && !ty_is_llong(n->ty);
+}
+
+/* Does statement s hold a label anywhere inside it?  A block walk that
+ * skips what follows a terminator must not skip one: goto in; { in: ... }
+ * dropped the block with its label, then every statement after it, and
+ * left the function empty (6.8.6.1: a goto may jump into a block).  Nor
+ * may an if (0) with one inside be dropped (optimize.h). */
+static int nd_has_label(Node *s) {
+    Node *c;
+    if (!s) return 0;
+    if (s->kind == ND_LABEL || s->kind == ND_CASE || s->kind == ND_DEFAULT) return 1;
+    if (s->kind == ND_BLOCK) {
+        c = s->body;
+        while (c) {
+            if (nd_has_label(c)) return 1;
+            c = c->next;
+        }
+        return 0;
+    }
+    if (s->kind == ND_EXPR_STMT || s->kind == ND_RETURN) return 0;
+    return nd_has_label(s->body) || nd_has_label(s->els);
 }
 
 /* --- Constant Folding --- */
@@ -71,12 +92,12 @@ static void opt_fold(Node *n) {
         opt_fold(n->args);
 
         /* Fold unary on constant */
-        if (n->kind == ND_UNARY && n->lhs && n->lhs->kind == ND_NUM) {
+        if (n->kind == ND_UNARY && opt_is_const(n->lhs)) {
             lv = n->lhs->val;
             if (n->op == TK_MINUS) {
                 n->kind = ND_NUM;
                 n->val = 0 - lv;
-                n->ty = TY_INT;
+                n->ty = opt_const_ty(n);
                 n->lhs = NULL;
                 continue;
             }
@@ -90,7 +111,7 @@ static void opt_fold(Node *n) {
             if (n->op == TK_TILDE) {
                 n->kind = ND_NUM;
                 n->val = ~lv;
-                n->ty = TY_INT;
+                n->ty = opt_const_ty(n);
                 n->lhs = NULL;
                 continue;
             }
@@ -137,7 +158,7 @@ static void opt_fold(Node *n) {
 
             n->kind = ND_NUM;
             n->val = result;
-            n->ty = TY_INT;
+            n->ty = opt_const_ty(n);
             n->op = 0;
             n->lhs = NULL;
             n->rhs = NULL;
@@ -194,7 +215,8 @@ static void opt_dce(Node *n) {
         opt_dce(n->args);
 
         /* if(0) body → empty block; if(0) A else B → B */
-        if (n->kind == ND_IF && n->cond && n->cond->kind == ND_NUM) {
+        if (n->kind == ND_IF && opt_is_const(n->cond) &&
+            !nd_has_label(n->cond->val == 0 ? n->body : n->els)) {
             if (n->cond->val == 0) {
                 if (n->els) {
                     opt_copy_node(n, n->els);
@@ -211,8 +233,8 @@ static void opt_dce(Node *n) {
         }
 
         /* while(0) body → empty block */
-        if (n->kind == ND_WHILE && n->cond && n->cond->kind == ND_NUM) {
-            if (n->cond->val == 0) {
+        if (n->kind == ND_WHILE && opt_is_const(n->cond)) {
+            if (n->cond->val == 0 && !nd_has_label(n->body)) {
                 empty = nd_block(NULL);
                 opt_copy_node(n, empty);
                 continue;

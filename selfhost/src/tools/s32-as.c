@@ -2005,6 +2005,7 @@ int resolve_local_text_relocs() {
     int rs1;
     int rs2;
     int rd;
+    int far;
 
     out = 0;
     for (i = 0; i < g_nrel; i = i + 1) {
@@ -2012,6 +2013,7 @@ int resolve_local_text_relocs() {
         typ = g_rel_typ[i];
         off = g_rel_off[i];
         keep = 1;
+        far = 0;
 
         if (g_rel_sec[i] == SEC_TEXT &&
             (typ == S32O_REL_BRANCH || typ == S32O_REL_JAL) &&
@@ -2045,17 +2047,15 @@ int resolve_local_text_relocs() {
             } else {
                 inst = rd32(g_text + off);
                 rd = (inst >> 7) & 31;
-                if (disp < -1048576 || disp > 1048574) {
-                    fputs("s32-as: jal offset out of range (+/-1MB): ", stderr);
-                    fputs(g_lbl_name_pool + g_lbl_name_off[li], stderr);
-                    fputc(10, stderr);
-                    return -1;
+                if (disp >= -1048576 && disp <= 1048574) {
+                    patched = enc_j(0, rd, disp);
+                    patched = patched | (inst & 0xFFF);
+                    wr32(g_text + off, patched);
+                } else {
+                    far = 1;    /* past +/-1MB: the linker's, which has veneers */
                 }
-                patched = enc_j(0, rd, disp);
-                patched = patched | (inst & 0xFFF);
-                wr32(g_text + off, patched);
             }
-            keep = 0;
+            keep = far;
         }
 
         if (keep) {

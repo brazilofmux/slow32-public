@@ -15,9 +15,9 @@ this machine if it is Linux of that architecture and in podman if not
 (CROSSFUZZ_IMAGE names the image, any with a shell and timeout; an arm64
 podman machine runs x86-64 files too).
 
-  crossfuzz.py run  [-a a64|x64|both] [-n 200] [-s 1] [--profile wide|narrow|both]
+  crossfuzz.py run  [-a a64|x64|both] [-n 200] [-s 1] [--profile wide|narrow|odd|both (all three)]
   crossfuzz.py file FILE.c ... [-a a64|x64|both]
-  crossfuzz.py reduce SEED [-a a64|x64] [--profile wide|narrow] [-o OUT.c]
+  crossfuzz.py reduce SEED [-a a64|x64] [--profile wide|narrow|odd] [-o OUT.c]
 
 Failing programs are kept in regression/results-crossfuzz.  Exit status 1
 if any program differs, 2 if something needed is missing.  400 programs
@@ -156,7 +156,7 @@ def cmd_run(a, work):
     bad = 0
     for arch in (['a64', 'x64'] if a.arch == 'both' else [a.arch]):
         tgt = Target(arch, work)
-        for prof in (['wide', 'narrow'] if a.profile == 'both' else [a.profile]):
+        for prof in (cfuzz.PROFILES if a.profile == 'both' else [a.profile]):
             cfuzz.PROFILE = prof
             t0, tally = time.time(), {}
             for s in range(a.s, a.s + a.n, 200):
@@ -252,7 +252,7 @@ def main():
     ap.add_argument('-j', type=int, default=os.cpu_count() or 4)
     ap.add_argument('-t', type=int, default=60, help='seconds to spend reducing')
     ap.add_argument('-o', default=None)
-    ap.add_argument('--profile', choices=['wide', 'narrow', 'both'], default='both')
+    ap.add_argument('--profile', choices=cfuzz.PROFILES + ('both',), default='both')
     a = ap.parse_args()
     if a.cmd != 'run' and not a.what:
         ap.error(a.cmd + ' needs an argument')

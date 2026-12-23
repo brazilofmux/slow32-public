@@ -5442,3 +5442,55 @@ list of calls and the interference edges now grow; the other tables are 16
 to 128 times the size and refuse at the end by name (cg_limits.h), as does a
 function over 1 MB on arm64, the reach of a conditional branch.
 d44_large.c.
+
+### 150. [RESOLVED 2026-12-22] stage08's optimizer read through: wrong answers from the hoister, the folders, the unroller, and conditions on 64-bit values
+
+Every file of the middle end read (hir_alias.h, hir_licm.h, hir_opt.h,
+hir_ssa.h, optimize.h, and the unroller, peeler and inliner in
+hir_lower.h), each suspicion made into a small function and run against the
+host's compiler.  All of it had passed every gate, cfuzz included: cfuzz
+never writes these shapes.  On all three compilers unless it says:
+
+- **A load hoisted over a store on the way into the loop.**
+  `if (c) { g = 50; goto L; } goto L; L: x += g; if (--n) goto L;` read g
+  before the store.  A hoisted value goes to the header's immediate
+  dominator, and only the loop's own blocks were searched for stores.  Now
+  a load is hoisted only when the dominator is the loop's one way in, and
+  one through a pointer only when the dominator goes nowhere else.  The
+  same code was in the copies: `K = 50` before a Fortran GOTO loop was
+  lost too, and s32-bc has the fix.
+- **`!(!!p < q)`** became `!!p`: the comparison was inverted in place, and
+  the next rule, still holding the old kind, took it for a double not.
+- **`*(unsigned char *)&c` of a signed char** gave -1 for 255.  A slot read
+  as a type of the same size was made a register whatever the signedness;
+  below a word the register is extended one way or the other (al_same_rep).
+- **The AST folder:** `if`, `!` and `while` on a 64-bit constant looked at
+  its low word, so `if (0x100000000LL)` was false.  `(double)(1u - 2u)` was
+  -1.0, the folded constant being an int.  And an `if (0)` with a label in
+  it was dropped, so a goto to it was refused.
+- **The unroller and peeler** counted loops they could not: the variable
+  changed through a pointer made before the loop; `int i < 5u` with i
+  negative; a 64-bit bound cut to 32 bits; a `case` of a switch around the
+  loop inside its body.  The two had a copy each of the analysis; it is one
+  function now (hl_counted_loop).
+- **cc-a64 tested 32 bits** of any long long or pointer used as a condition
+  that was not a comparison: `if (x)`, `while (x)`, `x && a`.
+- **cc-a64 and cc-x64:** a switch on a long long dropped the high word of
+  its cases; -0.0 was true.
+
+Found on the way: a loop's blocks past 16,384 were left out of the search
+for stores (the table grows now); ho_dead_blocks's stack could pass its
+table in a function of many near-empty blocks; opt_copy_node left fields
+behind.  And cc.s32x as stage07 builds it passed 1 MB of code, where s32-as
+refused a call from one end to the other: such a call goes to the linker,
+as the host assembler has always done, and the linker has veneers.
+
+tests/test_opt_review.c (307 checks; d45 in the cross corpus),
+fortran/tests/f77/gotoloop.f, sbasic/tests/gotoloop.bas, and a third
+profile for cfuzz and crossfuzz, `odd`, which writes these shapes among the
+others: the compiler as it was fails 156 of its first 200 programs, 136 of
+them the refused goto.  stage08 is right on 1,500 since and each cross
+compiler on 400.
+
+stage05 to stage07 are frozen and keep the older passes; nothing they
+compile has been seen to depend on it.

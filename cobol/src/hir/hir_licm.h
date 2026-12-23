@@ -86,8 +86,7 @@ static char *sp_post;
 static char *sp_bad;
 
 /* --- Scratch for loop body --- */
-#define LICM_MAX_BODY 16384   /* was 2048 */
-static int licm_body[LICM_MAX_BODY];
+static int *licm_body;        /* a loop's blocks */
 
 /* --- Helpers --- */
 
@@ -139,6 +138,7 @@ static void licm_tables(void) {
     if (licm_tables_done) return;
     licm_tables_done = 1;
     hir_blk_table((char **)&licm_head, (int)sizeof(int));
+    hir_blk_table((char **)&licm_body, (int)sizeof(int));
     hir_blk_table((char **)&licm_tail, (int)sizeof(int));
     hir_blk_table((char **)&licm_in_any_loop, (int)sizeof(int));
     hir_blk_table((char **)&licm_depth, (int)sizeof(int));
@@ -208,20 +208,16 @@ static int licm_find_body(int header, int latch) {
      * position).  Every latch now sees the whole loop. */
     if (latch != header) {
         ssa_vis[latch] = 1;
-        if (n < LICM_MAX_BODY) {
-            licm_body[n] = latch;
-            n = n + 1;
-        }
+        licm_body[n] = latch;
+        n = n + 1;
     }
     j = 0;
     while (j < ssa_npred[header]) {
         p = ssa_pred[ssa_pbase[header] + j];
         if (p >= 0 && p < bb_nblk && !ssa_vis[p] && licm_dominates(header, p)) {
             ssa_vis[p] = 1;
-            if (n < LICM_MAX_BODY) {
-                licm_body[n] = p;
-                n = n + 1;
-            }
+            licm_body[n] = p;
+            n = n + 1;
         }
         j = j + 1;
     }
@@ -243,10 +239,8 @@ static int licm_find_body(int header, int latch) {
             p = ssa_pred[ssa_pbase[b] + j];
             if (p >= 0 && p < bb_nblk && !ssa_vis[p]) {
                 ssa_vis[p] = 1;
-                if (wt < LICM_MAX_BODY) {
-                    licm_body[wt] = p;
-                    wt = wt + 1;
-                }
+                licm_body[wt] = p;
+                wt = wt + 1;
             }
             j = j + 1;
         }
@@ -412,13 +406,34 @@ static void licm_prune(int body_count) {
  * makes it on every trip -- its block is the header, or dominates the
  * latch in a loop that exits only at the latch -- while a frame slot or
  * a global cannot fault and moves regardless.  A volatile load never
- * moves (h_vol).  The front end's read-only promise (h_ld_ro) remains
+ * moves (h_vol).  And the preheader must be the loop's one way in
+ * (licm_one_way_in): `if (c) { g = 50; goto L; } goto L; L: x += g; ...`
+ * has the block of the `if` for the header's dominator, and the store is
+ * between them, in no block of the loop (selfhost ISSUES-150).  The front end's read-only promise (h_ld_ro) remains
  * the other way to say so. */
 #define LICM_MAX_ST 512
 static int licm_st[LICM_MAX_ST];
 static int licm_nst;
 static int licm_body_calls;       /* a call, asm or trampoline in the body */
 static int licm_body_exits_latch; /* every exit edge leaves from the latch */
+
+/* 2: the header is entered from its immediate dominator alone, which goes
+ * nowhere else; 1: which may go elsewhere; 0: from other blocks */
+static int licm_one_way_in(void) {
+    int j;
+    int p;
+    int pre;
+    pre = ssa_idom[licm_cur_header];
+    if (pre < 0 || pre >= bb_nblk || pre == licm_cur_header) return 0;
+    j = 0;
+    while (j < ssa_npred[licm_cur_header]) {
+        p = ssa_pred[ssa_pbase[licm_cur_header] + j];
+        if (p != pre && !ssa_vis[p]) return 0;
+        j = j + 1;
+    }
+    return ssa_nsucc[pre] == 1 ? 2 : 1;
+}
+static int licm_way_in;
 
 static void licm_scan_body(int body_count) {
     int bi;
@@ -430,6 +445,7 @@ static void licm_scan_body(int body_count) {
     licm_nst = 0;
     licm_body_calls = 0;
     licm_body_exits_latch = 1;
+    licm_way_in = licm_one_way_in();
     bi = 0;
     while (bi < body_count) {
         b = licm_body[bi];
@@ -464,10 +480,11 @@ static int licm_load_invariant(int i) {
     int off;
     int q;
     int st;
-    if (h_vol[i] || licm_body_calls || licm_nst > LICM_MAX_ST) return 0;
+    if (h_vol[i] || licm_body_calls || licm_nst > LICM_MAX_ST || !licm_way_in) return 0;
     kind = al_resolve(h_src1[i], &base, &off);
     if (kind == AL_UNKNOWN) return 0;
     if (kind == AL_PTR) {
+        if (licm_way_in < 2) return 0;    /* the way in may be a test of the pointer */
         if (h_blk[i] != licm_cur_header &&
             !(licm_body_exits_latch && licm_cur_latch >= 0 &&
               licm_dominates(h_blk[i], licm_cur_latch)))

@@ -118,6 +118,24 @@ if [ ${#corpus[@]} -eq 0 ]; then
     } > "$W/gen_manylabels.s"
     corpus+=("$W/gen_manylabels.s")
 
+    # Calls past JAL's 1MB, to a local and to a global label of the same
+    # file: both assemblers leave them to the linker, which has veneers.
+    # The self-hosted one refused them until stage08's own compiler, built
+    # by stage07, grew past 1MB (selfhost ISSUES-150).
+    {
+        echo ".text"
+        echo ".globl near"
+        echo "near:"
+        echo "    jalr r0, r31, 0"
+        echo "loc:"
+        echo "    jalr r0, r31, 0"
+        awk 'BEGIN { for (i = 0; i < 262200; i++) print "    addi r1, r1, 1" }'
+        echo "    jal r31, loc"
+        echo "    jal r31, near"
+        echo "    jalr r0, r31, 0"
+    } > "$W/gen_farcall.s"
+    corpus+=("$W/gen_farcall.s")
+
     # A generated LITERAL case: a 32-bit word in every spelling -- signed
     # and unsigned decimal, hexadecimal in both cases, octal, at and
     # around 2^31 and 2^32-1 -- as data and as immediates.  Compiler

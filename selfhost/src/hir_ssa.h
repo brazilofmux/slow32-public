@@ -589,9 +589,8 @@ static void ssa_find_promo(void) {
      * PUNNED access counts too: `*(unsigned long long *)&d` is a LOAD on
      * d's alloca, so the old scan happily promoted d -- the pun then
      * read a stale slot or a wrong-class register (cc-a64: every such
-     * pun returned stack junk; d35_fp_loads).  fp-ness or width
-     * mismatch blocks promotion; same-width integer sign punning stays
-     * promotable.  (An earlier version consulted ssa_promo[] here while
+     * pun returned stack junk; d35_fp_loads).  al_same_rep says which
+     * accesses are of the slot's own type.  (An earlier version consulted ssa_promo[] here while
      * it still held the previous function's list, and promoted an
      * escaping alloca whose id collided with a stale entry.) */
     i = 0;
@@ -604,8 +603,7 @@ static void ssa_find_promo(void) {
             if (a >= 0 && h_kind[a] == HI_ALLOCA) {
                 bad = 1;
                 if (hi_ref_is_addr(i, n2) && !h_vol[i])
-                    bad = (ty_is_fp(h_ty[i]) != ty_is_fp(h_ty[a]) ||
-                           ty_size(h_ty[i]) != ty_size(h_ty[a]));
+                    bad = !al_same_rep(h_ty[i], h_ty[a]);
                 if (bad) {
                     j = 0;
                     while (j < hl_nalloca) {

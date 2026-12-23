@@ -40,6 +40,7 @@ builds), LLVM (default ~/llvm-project/build/bin).
 import argparse
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -76,13 +77,16 @@ class Fn:
         self.rptrs = []         # (name, row kind, row offset): a pointer to a row of a mat
 
 
-PROFILE = 'wide'     # 'narrow': scalars, local arrays and counted loops only
+PROFILE = 'wide'     # 'narrow': scalars, local arrays and counted loops only; 'odd': wide and Gen.odd
+PROFILES = ('wide', 'narrow', 'odd')
 
 
 class Gen:
     def __init__(self, seed):
         self.r = random.Random(seed)
         self.wide_on = PROFILE != 'narrow'
+        self.odd_on = PROFILE == 'odd'
+        self.nodd = 0
         self.fns = []
         self.depth = 0
         self.loopvars = []      # loop variables in scope (read-only in bodies)
@@ -284,6 +288,8 @@ class Gen:
 
     def stmt(self):
         r = self.r
+        if self.odd_on and self.depth < 3 and r.random() < 0.25:
+            return self.odd()
         c = r.random()
         if self.depth >= 3:
             c = c * 0.45
@@ -334,6 +340,19 @@ class Gen:
         if c < 0.80:
             return ('goto', self.cond())
         return ('asg', '=', self.lvalue(), self.expr())
+
+    def odd(self):
+        """A block in one of the shapes selfhost ISSUES-150 found wrong,
+        which the statements above never make: rodd writes them out."""
+        r = self.r
+        form = r.randrange(len(ODD))
+        self.nodd += 1
+        n = self.nodd           # the blocks inside take the next ones
+        self.depth += 1
+        body = self.stmts(r.randrange(0, 3)) if form in ODD_BODY else []
+        self.depth -= 1
+        ks = (r.randrange(1, 9), r.randrange(0, 6), r.randrange(0, 6))
+        return ('odd', form, n, self.lvalue(), [self.expr(1) for _ in range(3)], ks, body)
 
     def rowstore(self):
         r = self.r
@@ -439,6 +458,8 @@ def rx(e):
         return '%uu' % (e[1] & 0xffffffff)
     if k == 'v':
         return '(unsigned)%s' % e[1] if not e[1].startswith('(') else e[1]
+    if k == 'raw':
+        return e[1]
     if k == 'idx':
         return '(unsigned)%s[(%s) & %du]' % (e[1], rx(e[3]), e[2] - 1)
     if k == 'bin':
@@ -563,6 +584,73 @@ def rd(e):
         return '%s(%s)' % (e[1], ', '.join(rd(x) for x in e[2:]))
     # an unsigned expression the reducer put in a double's place
     return '(double)%s' % rx(e)
+
+
+# The 'odd' profile's blocks.  Each has three unsigneds, oa, ob and oc, and
+# leaves its answer in ox; @ is a label number, K, L and M small constants,
+# $ where statements go.  Every loop ends, whatever the three are.
+ODD = [
+    # a store on one of two ways into a loop, which loads what it stores
+    ['unsigned on = oa % 5u + 1u;', 'if (ob & 1u) { g1 = oc; goto o@; }', 'o@: ox = ox * 3u + g1;', '$',
+     'if (--on) goto o@;'],
+    ['unsigned on = oa % 5u + 1u, *op = &ga[ob & 7u];',
+     'switch (oc % 3u) { case 0: *op = oa; goto o@; case 1: *op += 5u; goto o@; default: goto o@; }',
+     'o@: do { ox += *op; } while (--on);'],
+    # labels in what never runs from above
+    ['if (oa & 1u) goto o@;', 'ox = ob;', 'if (0) { o@: ox += oc; $ }', 'ox ^= 1u;'],
+    ['if (oa & 1u) goto o@;', 'if (K) { ox = ob; } else { o@: ox = oc; $ }'],
+    ['if (oa & 1u) goto o@;', 'while (0) { o@: ox += oc; }', 'ox += ob;'],
+    ['int oi = L;', 'switch (oa % 3u) { case 0: for (oi = 0; oi < 4; oi++) { case 1: ox = ox * 5u + (unsigned)oi; } }'],
+    # 64-bit and floating conditions, and 64-bit cases
+    ['long long ow = (long long)(((unsigned long long)(oa & 3u) << 32) | (ob & 1u));',
+     'if (ow) ox = 1u;', 'if (!ow) ox += 2u;', 'ox += (ow ? 4u : 8u) + (ow && oc) * 16u + (ow || (oc & 1u)) * 32u;',
+     'while (ow) { ox += 64u; ow = (long long)((unsigned long long)ow << 8); }'],
+    ['long long ow = (long long)(((unsigned long long)(oa & 1u) << 32) | (ob & 3u));',
+     'switch (ow) { case 0: ox = 1u; break; case 0x100000000LL: ox = 2u; case 0x100000001LL: ox += 3u; break;',
+     'case 1: ox = 5u; break; case 2: ox = 6u; break; case 0x100000002LL: ox = 7u; break; default: ox = 8u; }'],
+    ['double od = (double)(oa & 1u) * -0.0 + (double)(ob & 1u) * -0.5;',
+     'od = (oc & 1u) ? -od * 0.0 : od;', 'if (od) ox = 1u;', 'ox += !od * 2u + (od ? 4u : 8u) + (od && oa) * 16u;'],
+    # sub-word locals read through a pointer of the other signedness
+    ['signed char ot = (signed char)oa; unsigned char ou = (unsigned char)ob; short os = (short)oc;',
+     'ox = *(unsigned char *)&ot + (unsigned)*(signed char *)&ou * 3u + *(unsigned short *)&os * 5u + (unsigned)ot;'],
+    # a not of a comparison of a not
+    ['int op = (int)(oa & 1u) - (int)(ob & 1u); unsigned oq = oc & 1u;',
+     'ox = (unsigned)(!(!!op < (int)oq) + !(!op == (int)oq) * 2 + !((unsigned)!!op > oq) * 4);'],
+    # counted loops: the variable changed behind the body's back, and
+    # compared with an unsigned or a 64-bit constant
+    ['int oi, *op = &oi;', 'for (oi = L; oi < 12; oi++) { ox = ox * 3u + (unsigned)oi; if (oi == M) *op += K; }'],
+    ['int oi;', 'for (oi = K; oi > -L - 2; oi--) { ox = ox * 3u + (unsigned)oi; if (oi < 4u) ox += 7u; }'],
+    ['int oi;', 'for (oi = -L; oi < 4u; oi++) ox = ox * 3u + 1u;'],
+    ['int oi;', 'for (oi = L; oi < 0x100000005LL; oi++) { ox += (unsigned)oi; if (oi == 20) break; }',
+     'for (oi = 0; oi < 30; oi++) { if (oi != 0x10000001dLL) ox++; else ox += oa; $ }'],
+    # unsigned constants, wider than int on their way out
+    ['ox = (unsigned)((unsigned long long)(1u - K##u) >> 32) + (unsigned)((double)(L##u - 6u) / 65536.0)',
+     '    + (0x100000000LL ? oa : ob) + !0x100000000LL;'],
+]
+ODD_BODY = [i for i, t in enumerate(ODD) if any('$' in l for l in t)]
+
+
+def rodd(s, ind, out, types):
+    _, form, n, lv, es, (kk, kl, km), body = s
+    p = '    ' * (ind + 1)
+    out.append('%s{   unsigned ox = 0u, oa = %s;' % (p[4:], rx(es[0])))
+    out.append('%sunsigned ob = %s;' % (p, rx(es[1])))
+    out.append('%sunsigned oc = %s;' % (p, rx(es[2])))
+    for l in ODD[form]:
+        l = l.replace('##', '').replace('@', str(n))
+        l = re.sub(r'\b([KLM])(?=u?\b)', lambda m: str({'K': kk, 'L': kl, 'M': km}[m.group(1)]), l)
+        if '$' in l:
+            a, b = l.split('$')
+            if a:
+                out.append(p + a)
+            for t in body:
+                rs(t, ind + 2, out, types)
+            if b:
+                out.append(p + b)
+        else:
+            out.append(p + l)
+    rs(('asg', '^=', lv, ('raw', 'ox')), ind + 1, out, types)
+    out.append('%s}' % p[4:])
 
 
 FIELD_T = {'a': 'unsigned', 'b': 'unsigned short', 'c': 'unsigned char', 'd': 'unsigned long long'}
@@ -741,6 +829,8 @@ def rs(s, ind, out, types):
             out.append('%s}' % p)
         else:
             out.append('%s} while (%s < %d && %s);' % (p, v, lim, rx(cond)))
+    elif k == 'odd':
+        rodd(s, ind, out, types)
     elif k == 'goto':
         out.append('%sif (%s) goto done;' % (p, rx(s[1])))
     elif k == 'mset':
@@ -923,6 +1013,8 @@ def sequence(stmts):
         elif k in ('while', 'do'):
             (c,) = full_expr(s[3])
             s = (k, s[1], s[2], c, sequence(s[4]))
+        elif k == 'odd':
+            s = s[:3] + (drop_calls(s[3]), [full_expr(e)[0] for e in s[4]], s[5], sequence(s[6]))
         elif k == 'goto':
             (c,) = full_expr(s[1])
             s = ('goto', c)
@@ -1142,6 +1234,8 @@ def stmt_lists(body, path=()):
             yield from stmt_lists(s[6], path + (j, 6))
         elif s[0] in ('while', 'do'):
             yield from stmt_lists(s[4], path + (j, 4))
+        elif s[0] == 'odd':
+            yield from stmt_lists(s[6], path + (j, 6))
         elif s[0] == 'switch':
             for ci, (c, b, brk) in enumerate(s[2]):
                 yield from stmt_lists(b, path + (j, 2, ci))
@@ -1227,8 +1321,9 @@ def main():
     ap.add_argument('--cc', default=CC08)
     ap.add_argument('--keep', default=os.path.join(ROOT, 'regression/results-fuzz'))
     ap.add_argument('-o', default=None)
-    ap.add_argument('--profile', choices=['wide', 'narrow'], default='wide',
-                    help='narrow: the first generator\'s scalar subset, where the shapes it found stay dense')
+    ap.add_argument('--profile', choices=PROFILES, default='wide',
+                    help='narrow: the first generator\'s scalar subset, where the shapes it found stay dense; '
+                         'odd: wide, with the blocks of ODD')
     a = ap.parse_args()
     global PROFILE
     PROFILE = a.profile

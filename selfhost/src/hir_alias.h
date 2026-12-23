@@ -56,6 +56,17 @@ static int al_resolve(int id, int *base, int *off) {
     return AL_UNKNOWN;
 }
 
+/* Does an access of type a leave, or find, in a register what one of
+ * type b does?  Then a slot accessed as both can be a value: the width
+ * and the register class are the same, and below a word the signedness
+ * too, a char or short being held extended -- *(unsigned char *)&c for a
+ * signed char c of -1 is 255 (selfhost ISSUES-150). */
+static int al_same_rep(int a, int b) {
+    if (ty_is_fp(a) != ty_is_fp(b) || ty_size(a) != ty_size(b)) return 0;
+    if (ty_size(a) >= 4) return 1;
+    return (a & (TY_BASE_MASK | TY_UNSIGNED)) == (b & (TY_BASE_MASK | TY_UNSIGNED));
+}
+
 /* The bytes an access of this type touches. */
 static int al_acc_size(int ty) {
     int sz;

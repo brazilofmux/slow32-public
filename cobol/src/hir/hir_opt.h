@@ -549,7 +549,7 @@ static int ho_const_fold(void) {
          * or a NOT).  NOT is the logical !: !!x is x != 0, not x -- the
          * rule applied to any x, and `v = !p; v = !(unsigned)v;` gave p
          * back (cfuzz seed 500). */
-        if (k == HI_NOT && h_src1[i] >= 0 &&
+        if (h_kind[i] == HI_NOT && h_src1[i] >= 0 &&   /* still one: not the comparison just made */
             h_kind[h_src1[i]] == HI_NOT && h_src1[h_src1[i]] >= 0 &&
             (h_kind[h_src1[h_src1[i]]] == HI_NOT ||
              (h_kind[h_src1[h_src1[i]]] >= HI_SEQ && h_kind[h_src1[h_src1[i]]] <= HI_SGEU))) {
@@ -724,7 +724,10 @@ static int ho_dead_blocks(void) {
 
     if (bb_nblk == 0) return 0;
 
-    /* ho_use[0..bb_nblk-1] = visited, ho_use[bb_nblk..] = DFS stack */
+    /* ho_use[0..bb_nblk-1] = visited, ho_use[bb_nblk..] = DFS stack: a
+     * block is on it once, and there can be more than half as many
+     * blocks as instructions */
+    if (2 * bb_nblk > h_ninst) hir_inst_room(2 * bb_nblk - h_ninst);
     i = 0;
     while (i < bb_nblk) { ho_use[i] = 0; i = i + 1; }
 
@@ -1930,9 +1933,7 @@ static int ho_promote_single_store_alloca(void) {
                      * handed the raw double to an integer consumer
                      * (cc-a64: every local-double pun returned junk —
                      * d35_fp_loads' locmem shape). */
-                    if (ty_is_fp(h_ty[j]) != ty_is_fp(h_ty[i]) ||
-                        ty_size(h_ty[j]) != ty_size(h_ty[i]))
-                        has_bad = 1;
+                    if (!al_same_rep(h_ty[j], h_ty[i])) has_bad = 1;
                 } else if (k == HI_STORE && s1 == i) {
                     if (h_vol[j]) has_bad = 1;
                     /* Direct store *into* alloca.  But if the value being
@@ -1941,8 +1942,7 @@ static int ho_promote_single_store_alloca(void) {
                      * store blocks promotion the same way a punned
                      * load does. */
                     if (s2 == i) { has_bad = 1; }
-                    else if (ty_is_fp(h_ty[j]) != ty_is_fp(h_ty[i]) ||
-                             ty_size(h_ty[j]) != ty_size(h_ty[i])) {
+                    else if (!al_same_rep(h_ty[j], h_ty[i])) {
                         has_bad = 1;
                     } else {
                         n_stores = n_stores + 1;

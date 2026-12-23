@@ -602,27 +602,61 @@ static void hl_sw_sort_cases(int sw_b, int sw_n, int is_unsigned) {
     }
 }
 
-#ifndef S12CC_X64_HOST
+/* A 64-bit constant of type ty: HI_ICONST's h_val is 32 bits.  On a
+ * 64-bit host its two words are stored in a temporary and loaded as one;
+ * on SLOW-32 it is two words, the high one in hl_hi. */
+static int hl_iconst64(int lo, int hi, int ty) {
+    int ilo;
+    int ihi;
+#ifdef S12CC_X64_HOST
+    int tmp;
+    int addr4;
+    hl_temp_stack = hl_temp_stack + 8;
+    tmp = hl_emit_temp_alloca(TY_LLONG, 0 - hl_temp_stack);
+    ilo = hi_emit(HI_ICONST, TY_INT, -1, -1, lo, NULL);
+    ihi = hi_emit(HI_ICONST, TY_INT, -1, -1, hi, NULL);
+    hi_emit(HI_STORE, TY_INT, tmp, ilo, 0, NULL);
+    addr4 = hi_emit(HI_ADDI, HL_ADDR_TY, tmp, -1, 4, NULL);
+    hi_emit(HI_STORE, TY_INT, addr4, ihi, 0, NULL);
+    return hi_emit(HI_LOAD, ty, tmp, -1, 0, NULL);
+#else
+    (void)ty;
+    ilo = hi_emit(HI_ICONST, TY_INT, -1, -1, lo, NULL);
+    ihi = hi_emit(HI_ICONST, TY_INT, -1, -1, hi, NULL);
+    hl_hi = ihi;
+    return ilo;
+#endif
+}
+
 /* A switch on a long long: compare both words of every case.  It
  * dispatched on the LO word with 32-bit case values, so 0x100000001
  * matched case 1 (6.8.4.2p5: the controlling expression keeps its
- * promoted type, and so do the case constants).  A linear chain: long
- * long switches are rare, and the jump table and binary search are
- * 32-bit. */
+ * promoted type, and so do the case constants); on the 64-bit hosts the
+ * high word of a case was dropped until selfhost ISSUES-150.  A linear
+ * chain: long long switches are rare, and the jump table and binary
+ * search are 32-bit. */
 static void hl_sw_emit_chain64(int lo, int hi, int def_blk, int sw_b, int sw_n) {
     int sw_i;
     int cv;
+#ifndef S12CC_X64_HOST
     int eq_lo;
     int eq_hi;
+#endif
     int both;
     int next_blk;
     sw_i = 0;
     while (sw_i < sw_n) {
+#ifdef S12CC_X64_HOST
+        (void)hi;
+        cv = hl_iconst64(hl_sw_val[sw_b + sw_i], hl_sw_valhi[sw_b + sw_i], TY_LLONG);
+        both = hi_emit(HI_SEQ, TY_INT, lo, cv, 0, NULL);
+#else
         cv = hi_emit(HI_ICONST, TY_INT, -1, -1, hl_sw_val[sw_b + sw_i], NULL);
         eq_lo = hi_emit(HI_SEQ, TY_INT, lo, cv, 0, NULL);
         cv = hi_emit(HI_ICONST, TY_INT, -1, -1, hl_sw_valhi[sw_b + sw_i], NULL);
         eq_hi = hi_emit(HI_SEQ, TY_INT, hi, cv, 0, NULL);
         both = hi_emit(HI_AND, TY_INT, eq_lo, eq_hi, 0, NULL);
+#endif
         next_blk = hir_new_block();
         hi_emit(HI_BRC, 0, both, hl_sw_blk[sw_b + sw_i], next_blk, NULL);
         hl_switch_block(next_blk);
@@ -630,7 +664,6 @@ static void hl_sw_emit_chain64(int lo, int hi, int def_blk, int sw_b, int sw_n) 
     }
     hi_emit(HI_BR, 0, -1, -1, def_blk, NULL);
 }
-#endif
 
 static void hl_sw_emit_chain(int lv, int def_blk, int sw_b, int sw_n) {
     int sw_i;
@@ -1547,9 +1580,16 @@ static int hl_truthy(int ty, int lv) {
     return lv;
 }
 #else
+/* An integer or a pointer is one value; a float or double is compared
+ * with zero: its bits are not all clear when it is -0.0. */
 static int hl_truthy(int ty, int lv) {
-    (void)ty;
-    return lv;
+    int z;
+    int r;
+    if (!ty_is_fp(ty)) return lv;
+    z = hi_emit(HI_ICONST, TY_INT, -1, -1, 0, NULL);
+    z = hl_int_to_fp(z, -1, TY_INT, ty);
+    r = hi_emit(HI_FEQ, TY_INT, lv, z, 0, NULL);
+    return hi_emit(HI_NOT, TY_INT, r, -1, 0, NULL);
 }
 #endif
 
@@ -1558,16 +1598,7 @@ static int hl_truthy(int ty, int lv) {
  * assignment to a _Bool with a floating rhs: b += 0.5 converted the sum
  * to int first, and 0.5 became 0. */
 static int hl_fp_bool(int v, int ty) {
-#ifdef S12CC_NATIVE_F64
-    int z;
-    int r;
-    z = hi_emit(HI_ICONST, TY_INT, -1, -1, 0, NULL);
-    z = hl_int_to_fp(z, -1, TY_INT, ty);
-    r = hi_emit(HI_FEQ, TY_INT, v, z, 0, NULL);
-    return hi_emit(HI_NOT, TY_INT, r, -1, 0, NULL);
-#else
     return hl_truthy(ty, v);
-#endif
 }
 
 /* A compound assignment's operation on a bit-field's value old_val and
@@ -2018,6 +2049,7 @@ static Node *hl_inl_candidate(Node *call) {
  * all.  Innermost loops only, into a budget of S12CC_UNROLL nodes
  * (copies times body size). */
 static int hl_unroll_budget;
+static Node *hl_cur_fn;           /* the function being lowered */
 
 static int hl_same_lvar(Node *a, Node *b) {
     return a && b && a->kind == ND_VAR && b->kind == ND_VAR &&
@@ -2025,10 +2057,107 @@ static int hl_same_lvar(Node *a, Node *b) {
            a->offset == b->offset && a->slot_id == b->slot_id;
 }
 
+/* Is v's address taken anywhere in n?  Asked of the whole function: a
+ * pointer made before the loop, or on an earlier turn of a loop around
+ * it, changes the variable behind the count's back (selfhost
+ * ISSUES-150). */
+static int hl_addr_taken(Node *n, Node *v) {
+    /* a list walked, not recursed along (selfhost ISSUES-145) */
+    for (; n; n = n->next) {
+        if (n->kind == ND_UNARY && n->op == TK_AMP && hl_same_lvar(n->lhs, v))
+            return 1;
+        if (hl_addr_taken(n->lhs, v) || hl_addr_taken(n->rhs, v) ||
+            hl_addr_taken(n->cond, v) || hl_addr_taken(n->body, v) ||
+            hl_addr_taken(n->init, v) || hl_addr_taken(n->step, v) ||
+            hl_addr_taken(n->els, v) || hl_addr_taken(n->args, v)) return 1;
+    }
+    return 0;
+}
+
+/* An integer constant whose value is its low word's */
+static int hl_is_c32(Node *n) {
+    if (!n || n->kind != ND_NUM) return 0;
+    return !ty_is_llong(n->ty) || n->val_hi == (n->val < 0 ? -1 : 0);
+}
+
+/* a op b, or -1 where it is not a comparison, or where an unsigned one
+ * (int i < 5u is) would see a negative number as a large one */
+static int hl_cmp_known(int op, int a, int b, int uns) {
+    if (uns && (a < 0 || b < 0)) return -1;
+    if (op == TK_EQ) return a == b;
+    if (op == TK_NE) return a != b;
+    if (op == TK_LT) return a < b;
+    if (op == TK_LE) return a <= b;
+    if (op == TK_GT) return a > b;
+    if (op == TK_GE) return a >= b;
+    return -1;
+}
+
+/* Is v op k an unsigned comparison? */
+static int hl_cmp_uns(Node *c, Node *v, Node *k) {
+    return (c->attr & AT_UCMP) != 0 || ((v->ty | k->ty) & TY_UNSIGNED) != 0;
+}
+
+/* How many times the counted `for` n runs, by simulating it: 0 when n is
+ * not one, or runs once or not at all, or over max times.  Its body is
+ * for the caller to look at. */
+static Node *hl_cl_var;           /* the variable ... */
+static int hl_cl_x0;              /* ... its first value ... */
+static int hl_cl_stp;             /* ... and what each pass adds */
+static int hl_counted_loop(Node *n, int max) {
+    Node *v;
+    Node *c;
+    Node *s;
+    int x;
+    int lim;
+    int stp;
+    int trips;
+    int go;
+    int uns;
+
+    if (hl_inl_depth > 0) return 0;
+    if (n->kind != ND_FOR || !n->init || !n->cond || !n->step || !n->body) return 0;
+    if (n->init->kind != ND_ASSIGN || !n->init->rhs || n->init->rhs->kind != ND_NUM) return 0;
+    v = n->init->lhs;
+    if (!v || v->kind != ND_VAR || !v->is_local || v->is_array) return 0;
+    if ((v->ty & ~TY_UNSIGNED) != TY_INT || v->is_vol) return 0;
+    c = n->cond;
+    if (c->kind != ND_BINOP || !hl_same_lvar(c->lhs, v) || !hl_is_c32(c->rhs)) return 0;
+    if (c->op == TK_EQ) return 0;
+    uns = hl_cmp_uns(c, v, c->rhs);
+    s = n->step;
+    if (s->kind == ND_POST_INC && hl_same_lvar(s->lhs, v)) stp = 1;
+    else if (s->kind == ND_POST_DEC && hl_same_lvar(s->lhs, v)) stp = -1;
+    else if (s->kind == ND_COMP_ASSIGN && hl_same_lvar(s->lhs, v) &&
+             s->rhs && s->rhs->kind == ND_NUM &&
+             (s->op == TK_PLUS || s->op == TK_MINUS)) {
+        stp = s->rhs->val;
+        if (s->op == TK_MINUS) stp = 0 - stp;
+    } else return 0;
+    if (stp == 0 || stp > 4096 || stp < -4096) return 0;
+    x = n->init->rhs->val;
+    lim = c->rhs->val;
+    if (x > 65536 || x < -65536 || lim > 65536 || lim < -65536) return 0;
+    hl_cl_var = v;
+    hl_cl_x0 = x;
+    hl_cl_stp = stp;
+    trips = 0;
+    while (1) {
+        go = hl_cmp_known(c->op, x, lim, uns);
+        if (go < 0) return 0;
+        if (!go) break;
+        trips = trips + 1;
+        if (trips > max) return 0;
+        x = x + stp;
+    }
+    return trips < 2 ? 0 : trips;
+}
+
 /* Anything in the body that makes the trip count other than the
  * simulated one, or that cannot be lowered twice: a nested loop, goto
- * or label, asm, a statement expression, the variable assigned or its
- * address taken, a break (outside a nested switch) or a continue. */
+ * or label, asm, a statement expression, a case of a switch around the
+ * loop, the variable assigned, a break (outside a nested switch) or a
+ * continue. */
 static int hl_unroll_blocked(Node *n, Node *v, int in_sw) {
     int k;
     int sw;
@@ -2039,9 +2168,7 @@ static int hl_unroll_blocked(Node *n, Node *v, int in_sw) {
             k == ND_GOTO || k == ND_LABEL || k == ND_ASM ||
             k == ND_STMT_EXPR || k == ND_CONTINUE)
             return 1;
-        if (k == ND_BREAK && !in_sw) return 1;
-        if (k == ND_UNARY && n->op == TK_AMP && hl_same_lvar(n->lhs, v))
-            return 1;
+        if ((k == ND_BREAK || k == ND_CASE || k == ND_DEFAULT) && !in_sw) return 1;
         if ((k == ND_ASSIGN || k == ND_COMP_ASSIGN || k == ND_POST_INC ||
              k == ND_POST_DEC) && hl_same_lvar(n->lhs, v))
             return 1;
@@ -2064,62 +2191,18 @@ static int hl_unroll_blocked(Node *n, Node *v, int in_sw) {
 }
 
 static int hl_unroll_trips(Node *n) {
-    Node *v;
-    Node *c;
-    Node *s;
-    int x;
-    int lim;
-    int stp;
     int trips;
-    int go;
     int sz;
-    int uns;
 
-    if (hl_unroll_budget <= 0 || hl_inl_depth > 0) return 0;
-    if (n->kind != ND_FOR || !n->init || !n->cond || !n->step || !n->body) return 0;
-    if (n->init->kind != ND_ASSIGN || !n->init->rhs || n->init->rhs->kind != ND_NUM) return 0;
-    v = n->init->lhs;
-    if (!v || v->kind != ND_VAR || !v->is_local || v->is_array) return 0;
-    if ((v->ty & ~TY_UNSIGNED) != TY_INT) return 0;
-    uns = (v->ty & TY_UNSIGNED) != 0;
-    c = n->cond;
-    if (c->kind != ND_BINOP || !hl_same_lvar(c->lhs, v) ||
-        !c->rhs || c->rhs->kind != ND_NUM) return 0;
-    if (c->op != TK_LT && c->op != TK_LE && c->op != TK_GT &&
-        c->op != TK_GE && c->op != TK_NE) return 0;
-    s = n->step;
-    if (s->kind == ND_POST_INC && hl_same_lvar(s->lhs, v)) stp = 1;
-    else if (s->kind == ND_POST_DEC && hl_same_lvar(s->lhs, v)) stp = -1;
-    else if (s->kind == ND_COMP_ASSIGN && hl_same_lvar(s->lhs, v) &&
-             s->rhs && s->rhs->kind == ND_NUM &&
-             (s->op == TK_PLUS || s->op == TK_MINUS)) {
-        stp = s->rhs->val;
-        if (s->op == TK_MINUS) stp = 0 - stp;
-    } else return 0;
-    if (stp == 0 || stp > 4096 || stp < -4096) return 0;
-    x = n->init->rhs->val;
-    lim = c->rhs->val;
-    if (x > 65536 || x < -65536 || lim > 65536 || lim < -65536) return 0;
-    if (uns && (x < 0 || lim < 0)) return 0;
-    trips = 0;
-    while (1) {
-        if (c->op == TK_LT) go = x < lim;
-        else if (c->op == TK_LE) go = x <= lim;
-        else if (c->op == TK_GT) go = x > lim;
-        else if (c->op == TK_GE) go = x >= lim;
-        else go = x != lim;
-        if (uns && x < 0) return 0;
-        if (!go) break;
-        trips = trips + 1;
-        if (trips > 16) return 0;
-        x = x + stp;
-    }
-    if (trips < 2) return 0;
-    if (hl_unroll_blocked(n->body, v, 0)) return 0;
+    if (hl_unroll_budget <= 0) return 0;
+    trips = hl_counted_loop(n, 16);
+    if (trips == 0) return 0;
+    if (hl_unroll_blocked(n->body, hl_cl_var, 0)) return 0;
     sz = hl_inl_size(n->body, hl_unroll_budget + 1);
     if (sz * trips > hl_unroll_budget) return 0;
     if (h_ninst + sz * trips * 16 + 4096 >= HL_INST_BUDGET) return 0;
     if (bb_nblk + (sz + 4) * trips + 64 >= HL_BLOCK_BUDGET) return 0;
+    if (hl_addr_taken(hl_cur_fn->body, hl_cl_var)) return 0;
     return trips;
 }
 
@@ -2156,8 +2239,7 @@ static int hl_peel_blocked(Node *n, Node *v, int in_loop, int in_sw) {
             return 1;
         if (k == ND_BREAK && !in_loop && !in_sw) return 1;
         if (k == ND_CONTINUE && !in_loop) return 1;
-        if (k == ND_UNARY && n->op == TK_AMP && hl_same_lvar(n->lhs, v))
-            return 1;
+        if ((k == ND_CASE || k == ND_DEFAULT) && !in_sw) return 1;
         if ((k == ND_ASSIGN || k == ND_COMP_ASSIGN || k == ND_POST_INC ||
              k == ND_POST_DEC) && hl_same_lvar(n->lhs, v))
             return 1;
@@ -2177,29 +2259,18 @@ static int hl_peel_blocked(Node *n, Node *v, int in_loop, int in_sw) {
 }
 
 /* A comparison of v with a constant, at v = x: 1/0, or -1 if c is not one */
-static int hl_peel_test(Node *c, Node *v, int x, int uns) {
-    int a;
-    int b;
-    int op;
-    if (!c || c->kind != ND_BINOP || !c->lhs || !c->rhs) return -1;
-    op = c->op;
-    if (op != TK_EQ && op != TK_NE && op != TK_LT && op != TK_LE &&
-        op != TK_GT && op != TK_GE) return -1;
-    if (hl_same_lvar(c->lhs, v) && c->rhs->kind == ND_NUM) { a = x; b = c->rhs->val; }
-    else if (hl_same_lvar(c->rhs, v) && c->lhs->kind == ND_NUM) { a = c->lhs->val; b = x; }
-    else return -1;
-    if (uns && (a < 0 || b < 0)) return -1;
-    if (op == TK_EQ) return a == b;
-    if (op == TK_NE) return a != b;
-    if (op == TK_LT) return a < b;
-    if (op == TK_LE) return a <= b;
-    if (op == TK_GT) return a > b;
-    return a >= b;
+static int hl_peel_test(Node *c, Node *v, int x) {
+    if (!c || c->kind != ND_BINOP) return -1;
+    if (hl_same_lvar(c->lhs, v) && hl_is_c32(c->rhs))
+        return hl_cmp_known(c->op, x, c->rhs->val, hl_cmp_uns(c, v, c->rhs));
+    if (hl_same_lvar(c->rhs, v) && hl_is_c32(c->lhs))
+        return hl_cmp_known(c->op, c->lhs->val, x, hl_cmp_uns(c, v, c->lhs));
+    return -1;
 }
 
 /* The ifs in the body the last pass decides differently.  x0, stp and
  * trips give the variable's values. */
-static void hl_peel_find(Node *n, Node *v, int x0, int stp, int trips, int uns) {
+static void hl_peel_find(Node *n, Node *v, int x0, int stp, int trips) {
     int t;
     int k;
     int first;
@@ -2207,98 +2278,59 @@ static void hl_peel_find(Node *n, Node *v, int x0, int stp, int trips, int uns) 
     /* a list walked, not recursed along (selfhost ISSUES-145) */
     for (; n; n = n->next) {
         if (n->kind == ND_IF && hl_pp_n < 8) {
-            first = hl_peel_test(n->cond, v, x0, uns);
+            first = hl_peel_test(n->cond, v, x0);
             if (first >= 0) {
                 same = 1;
                 k = 1;
                 while (k < trips - 1) {
-                    t = hl_peel_test(n->cond, v, x0 + k * stp, uns);
+                    t = hl_peel_test(n->cond, v, x0 + k * stp);
                     if (t != first) { same = 0; break; }
                     k = k + 1;
                 }
-                if (same && hl_peel_test(n->cond, v, x0 + (trips - 1) * stp, uns) != first) {
+                if (same && hl_peel_test(n->cond, v, x0 + (trips - 1) * stp) != first) {
                     hl_pp_if[hl_pp_n] = n;
                     hl_pp_loop[hl_pp_n] = first;
                     hl_pp_n = hl_pp_n + 1;
                 }
             }
         }
-        hl_peel_find(n->lhs, v, x0, stp, trips, uns);
-        hl_peel_find(n->rhs, v, x0, stp, trips, uns);
-        hl_peel_find(n->body, v, x0, stp, trips, uns);
-        hl_peel_find(n->els, v, x0, stp, trips, uns);
-        hl_peel_find(n->init, v, x0, stp, trips, uns);
-        hl_peel_find(n->step, v, x0, stp, trips, uns);
+        hl_peel_find(n->lhs, v, x0, stp, trips);
+        hl_peel_find(n->rhs, v, x0, stp, trips);
+        hl_peel_find(n->body, v, x0, stp, trips);
+        hl_peel_find(n->els, v, x0, stp, trips);
+        hl_peel_find(n->init, v, x0, stp, trips);
+        hl_peel_find(n->step, v, x0, stp, trips);
     }
 }
 
 /* The loop's new condition (v != last), or NULL: no peel. */
 static Node *hl_peel_plan(Node *n) {
-    Node *v;
-    Node *c;
-    Node *s;
     Node *nc;
     Node *nn;
-    int x;
+    Node *v;
     int x0;
-    int lim;
     int stp;
     int trips;
-    int go;
-    int uns;
 
     hl_pp_n = 0;
-    if (hl_peel_budget <= 0 || hl_inl_depth > 0) return NULL;
-    if (n->kind != ND_FOR || !n->init || !n->cond || !n->step || !n->body) return NULL;
-    if (n->init->kind != ND_ASSIGN || !n->init->rhs || n->init->rhs->kind != ND_NUM) return NULL;
-    v = n->init->lhs;
-    if (!v || v->kind != ND_VAR || !v->is_local || v->is_array) return NULL;
-    if ((v->ty & ~TY_UNSIGNED) != TY_INT) return NULL;
-    uns = (v->ty & TY_UNSIGNED) != 0;
-    c = n->cond;
-    if (c->kind != ND_BINOP || !hl_same_lvar(c->lhs, v) ||
-        !c->rhs || c->rhs->kind != ND_NUM) return NULL;
-    if (c->op != TK_LT && c->op != TK_LE && c->op != TK_GT &&
-        c->op != TK_GE && c->op != TK_NE) return NULL;
-    s = n->step;
-    if (s->kind == ND_POST_INC && hl_same_lvar(s->lhs, v)) stp = 1;
-    else if (s->kind == ND_POST_DEC && hl_same_lvar(s->lhs, v)) stp = -1;
-    else if (s->kind == ND_COMP_ASSIGN && hl_same_lvar(s->lhs, v) &&
-             s->rhs && s->rhs->kind == ND_NUM &&
-             (s->op == TK_PLUS || s->op == TK_MINUS)) {
-        stp = s->rhs->val;
-        if (s->op == TK_MINUS) stp = 0 - stp;
-    } else return NULL;
-    if (stp == 0 || stp > 4096 || stp < -4096) return NULL;
-    x0 = n->init->rhs->val;
-    lim = c->rhs->val;
-    if (x0 > 65536 || x0 < -65536 || lim > 65536 || lim < -65536) return NULL;
-    if (uns && (x0 < 0 || lim < 0)) return NULL;
-    x = x0;
-    trips = 0;
-    while (1) {
-        if (c->op == TK_LT) go = x < lim;
-        else if (c->op == TK_LE) go = x <= lim;
-        else if (c->op == TK_GT) go = x > lim;
-        else if (c->op == TK_GE) go = x >= lim;
-        else go = x != lim;
-        if (uns && x < 0) return NULL;
-        if (!go) break;
-        trips = trips + 1;
-        if (trips > 200000) return NULL;
-        x = x + stp;
-    }
-    if (trips < 2) return NULL;
+    if (hl_peel_budget <= 0) return NULL;
+    trips = hl_counted_loop(n, 200000);
+    if (trips == 0) return NULL;
+    v = hl_cl_var;
+    x0 = hl_cl_x0;
+    stp = hl_cl_stp;
     if (hl_peel_blocked(n->body, v, 0, 0)) return NULL;
     if (hl_inl_size(n->body, hl_peel_budget + 1) > hl_peel_budget) return NULL;
-    hl_peel_find(n->body, v, x0, stp, trips, uns);
+    hl_peel_find(n->body, v, x0, stp, trips);
     if (hl_pp_n == 0) return NULL;
+    if (hl_addr_taken(hl_cur_fn->body, v)) { hl_pp_n = 0; return NULL; }
     nc = (Node *)malloc(sizeof(Node));
     nn = (Node *)malloc(sizeof(Node));
     if (!nc || !nn) { hl_pp_n = 0; return NULL; }
-    memcpy(nc, c, sizeof(Node));
-    memcpy(nn, c->rhs, sizeof(Node));
+    memcpy(nc, n->cond, sizeof(Node));
+    memcpy(nn, n->cond->rhs, sizeof(Node));
     nn->val = x0 + (trips - 1) * stp;
+    if (ty_is_llong(nn->ty)) nn->val_hi = nn->val < 0 ? -1 : 0;
     nc->op = TK_NE;
     nc->rhs = nn;
     return nc;
@@ -2840,36 +2872,7 @@ static int hl_expr_main(Node *n) {
     /* Integer literal */
     if (n->kind == ND_NUM) {
         if (ty_is_llong(n->ty)) {
-            /* 64-bit literal — HIR's h_val is only 32 bits, so a single
-             * HI_ICONST can't carry the full value.  Materialise it the
-             * same way ND_FNUM does for native doubles: alloca 8 bytes,
-             * store lo at +0 and hi at +4, then LOAD as TY_LLONG.  On
-             * 64-bit hosts (cc-x64 / cc-a64) the codegen's spill-load
-             * collapse makes the alloca virtual when the value is used
-             * in registers; on slow32 native the alloca / store / load
-             * fall out as regular memory ops, which is the only way to
-             * stage a 64-bit constant on that target. */
-            int ilo;
-            int ihi;
-#ifdef S12CC_X64_HOST
-            int tmp_alloca;
-            int addr4;
-            hl_temp_stack = hl_temp_stack + 8;
-            tmp_alloca = hl_emit_temp_alloca(TY_LLONG, 0 - hl_temp_stack);
-            ilo = hi_emit(HI_ICONST, TY_INT, -1, -1, n->val, NULL);
-            ihi = hi_emit(HI_ICONST, TY_INT, -1, -1, n->val_hi, NULL);
-            hi_emit(HI_STORE, TY_INT, tmp_alloca, ilo, 0, NULL);
-            addr4 = hi_emit(HI_ADDI, HL_ADDR_TY, tmp_alloca, -1, 4, NULL);
-            hi_emit(HI_STORE, TY_INT, addr4, ihi, 0, NULL);
-            return hi_emit(HI_LOAD, n->ty, tmp_alloca, -1, 0, NULL);
-#else
-            /* slow32 native: TY_LLONG is two 32-bit halves, passed via
-             * the hl_hi side channel. */
-            ilo = hi_emit(HI_ICONST, TY_INT, -1, -1, n->val, NULL);
-            ihi = hi_emit(HI_ICONST, TY_INT, -1, -1, n->val_hi, NULL);
-            hl_hi = ihi;
-            return ilo;
-#endif
+            return hl_iconst64(n->val, n->val_hi, n->ty);
         }
         return hi_emit(HI_ICONST, n->ty, -1, -1, n->val, NULL);
     }
@@ -3187,7 +3190,6 @@ static int hl_expr_main(Node *n) {
                 eq_hi = hi_emit(HI_SEQ, TY_INT, lv_hi, z, 0, NULL);
                 return hi_emit(HI_AND, TY_INT, eq_lo, eq_hi, 0, NULL);
             }
-#ifndef S12CC_X64_HOST
             /* !double / !float are FP compares against +0.0 — a raw
              * word NOT is pair-blind (dtoa returned "0" for 255.0). */
             if (ty_is_fp(n->lhs->ty)) {
@@ -3195,7 +3197,6 @@ static int hl_expr_main(Node *n) {
                 lv = hl_truthy(n->lhs->ty, lv);
                 return hi_emit(HI_NOT, TY_INT, lv, -1, 0, NULL);
             }
-#endif
             lv = hl_expr(n->lhs);
             return hi_emit(HI_NOT, n->ty, lv, -1, 0, NULL);
         }
@@ -4707,26 +4708,6 @@ static void hl_sw_prescan(Node *cs, int sw_d, int sw_b) {
     }
 }
 
-/* Does statement s hold a label anywhere inside it?  A block walk that
- * skips what follows a terminator must not skip one: goto in; { in: ... }
- * dropped the block with its label, then every statement after it, and
- * left the function empty (6.8.6.1: a goto may jump into a block). */
-static int hl_stmt_has_label(Node *s) {
-    Node *c;
-    if (!s) return 0;
-    if (s->kind == ND_LABEL || s->kind == ND_CASE || s->kind == ND_DEFAULT) return 1;
-    if (s->kind == ND_BLOCK) {
-        c = s->body;
-        while (c) {
-            if (hl_stmt_has_label(c)) return 1;
-            c = c->next;
-        }
-        return 0;
-    }
-    if (s->kind == ND_EXPR_STMT || s->kind == ND_RETURN) return 0;
-    return hl_stmt_has_label(s->body) || hl_stmt_has_label(s->els);
-}
-
 /* At a function's end: every label a goto named must have been lowered. */
 static void hl_check_labels(void) {
     int i;
@@ -5088,9 +5069,13 @@ static void hl_stmt_body(Node *n) {
         /* Evaluate switch expression */
         lv = hl_expr(n->cond);
         sw_hi = -1;
-#ifndef S12CC_X64_HOST
-        if (n->cond && ty_is_llong(n->cond->ty)) sw_hi = hl_hi;
+        if (n->cond && ty_is_llong(n->cond->ty)) {
+#ifdef S12CC_X64_HOST
+            sw_hi = lv;      /* one value */
+#else
+            sw_hi = hl_hi;
 #endif
+        }
 
         sw_n = hl_sw_count[sw_d];
         if (n->cond && (n->cond->ty & TY_UNSIGNED)) lt_kind = HI_SLTU;
@@ -5110,12 +5095,10 @@ static void hl_stmt_body(Node *n) {
          * switches; gate it off for a64 (it falls back to the binary-search /
          * comparison-chain paths below, which are correct). */
         use_jt = 0;
-#ifndef S12CC_X64_HOST
         if (sw_hi >= 0) {
             hl_sw_emit_chain64(lv, sw_hi, def_blk, sw_b, sw_n);
             use_jt = 1;      /* dispatched: skip the 32-bit paths */
         }
-#endif
 #ifndef S12CC_TARGET_A64
         if (!use_jt && sw_n >= 5 && !hl_switch_nested_labels(n->body)) {
             use_jt = hl_sw_emit_jumptable(lv, def_blk, sw_b, sw_n, n->body);
@@ -5211,7 +5194,7 @@ static void hl_stmt_body(Node *n) {
         while (s) {
             if (hl_terminated() && s->kind != ND_LABEL &&
                 s->kind != ND_CASE && s->kind != ND_DEFAULT) {
-                if (!hl_stmt_has_label(s)) {
+                if (!nd_has_label(s)) {
                     s = s->next;
                     continue;
                 }
@@ -5241,6 +5224,7 @@ static void hl_stmt_body(Node *n) {
 static void hl_func(Node *fn) {
     int entry;
     hl_cur_fn_dbg = fn->name;
+    hl_cur_fn = fn;
     int pi;
     int param_inst;
     int param_alloca;
