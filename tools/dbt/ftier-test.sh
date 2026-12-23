@@ -45,7 +45,12 @@ x86_64) JIT=; echo "ftier-test: x86-64: S32_FTIER=all alone; the legs for jit an
 *) echo "ftier-test: arm64 or x86-64 only"; exit 2;;
 esac
 # of the modes named, those this host has
-modes() { local m; for m in "$@"; do [[ -z "$JIT" && "$m" = @(jit|bg)* ]] || echo "$m"; done; }
+modes() {       # (a case: macOS's bash 3.2 has no @(...) in [[ ]] without extglob)
+    local m
+    for m in "$@"; do
+        case "$JIT:$m" in :jit*|:bg*) ;; *) echo "$m";; esac
+    done
+}
 [ -x "$DBT" ] && [ -f "$LUA" ] || { echo "ftier-test: build tools/dbt and lua first"; exit 2; }
 
 W=$(mktemp -d "${TMPDIR:-/tmp}/ftier-test.XXXXXX")
