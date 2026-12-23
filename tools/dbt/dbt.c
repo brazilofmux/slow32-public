@@ -654,12 +654,24 @@ static void dbt_guard_fault(uint8_t *addr) {
 static bool g_mem_reserved;
 
 static void dbt_sigfault_handler(int sig, siginfo_t *si, void *ucontext) {
-#if DBT_TIER && defined(__aarch64__)
+#if DBT_FTIER
     if (si && g_dbt_cpu && g_mem_reserved && ucontext &&
         (uint8_t *)si->si_addr >= g_dbt_cpu->mem_base && (uint8_t *)si->si_addr < g_dbt_cpu->mem_base + MEM_RESERVE) {
         ucontext_t *uc = (ucontext_t *)ucontext;
-        uint64_t x[32], hpc;
+        uint64_t x[32] = {0}, hpc;              // by the numbers the host's part of the tier gives them
+#if defined(__x86_64__)
 #if defined(__APPLE__)
+#define GREG(l, u) uc->uc_mcontext->__ss.__##l
+#else
+#define GREG(l, u) (uint64_t)uc->uc_mcontext.gregs[REG_##u]
+#endif
+        x[0] = GREG(rax, RAX); x[1] = GREG(rcx, RCX); x[2] = GREG(rdx, RDX); x[3] = GREG(rbx, RBX);
+        x[4] = GREG(rsp, RSP); x[5] = GREG(rbp, RBP); x[6] = GREG(rsi, RSI); x[7] = GREG(rdi, RDI);
+        x[8] = GREG(r8, R8); x[9] = GREG(r9, R9); x[10] = GREG(r10, R10); x[11] = GREG(r11, R11);
+        x[12] = GREG(r12, R12); x[13] = GREG(r13, R13); x[14] = GREG(r14, R14); x[15] = GREG(r15, R15);
+        hpc = GREG(rip, RIP);
+#undef GREG
+#elif defined(__APPLE__)
         for (int r = 0; r < 29; r++) x[r] = uc->uc_mcontext->__ss.__x[r];
         x[29] = uc->uc_mcontext->__ss.__fp; x[30] = uc->uc_mcontext->__ss.__lr;
         hpc = uc->uc_mcontext->__ss.__pc;
@@ -3372,10 +3384,13 @@ int main(int argc, char **argv) {
     const char *tier_path = getenv("S32_TIER");
     // S32_FTIER=name,name: the DBT's own function tier (ftier.c), experimental
     const char *ftier_spec = getenv("S32_FTIER");
-    if (DBT_TIER && !DBT_FTIER && ftier_spec && *ftier_spec) {
-        fprintf(stderr, "DBT: S32_FTIER is arm64 only so far; running without it\n");
+#if !defined(__aarch64__)
+    // the counters in the blocks that jit and bg go by are arm64's
+    if (DBT_FTIER && ftier_spec && (!strncmp(ftier_spec, "jit", 3) || !strncmp(ftier_spec, "bg", 2))) {
+        fprintf(stderr, "DBT: S32_FTIER=jit and bg are arm64 only so far; running without the function tier\n");
         ftier_spec = NULL;
     }
+#endif
     int ftier_count = 0;
     (void)ftier_count;
     if ((tier_path && *tier_path) || (ftier_spec && *ftier_spec)) {

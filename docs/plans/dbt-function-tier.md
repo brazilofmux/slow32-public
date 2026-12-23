@@ -1125,9 +1125,25 @@ in a library, medians of 9 alternating runs, the output the same:
 The blocks' return-address stack is on here, and a call out takes a
 prediction it never put there.  That can only cost time, a prediction being
 checked against lr; putting `ras_top` back after each one was tried and
-made no difference in either program, so it is not done.  `S32_FTIER` is
-refused (`DBT_FTIER`, tier.h), and ftier_x64.c holds the `ft_host_*` that
-ftier.c needs to link, writing nothing: step 2 begins there.
+made no difference in either program, so it is not done.
+
+**Step 2 is done (2026-12-23, the same machine):** `S32_FTIER=all`, in
+ftier_x64.c, with ftier.c as it was.  ftier-test.sh runs here with the legs
+of `jit` and `bg` left out, and both are refused by name until step 3.
+Medians of 9 alternating runs, translation at load included:
+
+| | blocks | `S32_FTIER=all` | the LLVM library, 40 functions |
+|---|---|---|---|
+| Lua | 0.84 s | 0.65 s (1.30) | 0.57 s (1.48) |
+| SQLite | 0.38 s | 0.30 s (1.25) | 0.19 s (1.99) |
+
+SQLite's 2,648 functions take 64 ms of the 0.30 s to translate, which `jit`
+would mostly save.  Ten registers are given to guest registers, rax, rcx and
+rdx being kept for what must be made there.  Selects are made after all: SUB,
+AND, OR and XOR have a second form that leaves the flags (`not` and `lea`, or
+the SSE registers), used only between a set and a select by its flags, and
+the select does without most of those.  tierfuzz.py found nothing in the
+tier, and in the blocks a wrong select that had been there (DBT-47).
 
 As it stood before: the DBT's own tier was split for this on
 2026-12-22, the arm64 code it writes unchanged:
@@ -1169,7 +1185,7 @@ What will differ from arm64:
   smaller gains.
 - Two-operand arithmetic, and nearly every instruction sets the flags, so
   `ft_host_keeps_flags` is true of little but moves and loads and few
-  selects will be made as they stand.
+  selects will be made as they stand (step 2's answer is above).
 - Nothing is patched where another thread may be running it, and that should
   stay so, an x86-64 call's operand being free to straddle a cache line: a
   wave's calls are patched before it is installed, and an entry block by the
