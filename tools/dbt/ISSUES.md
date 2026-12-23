@@ -1409,3 +1409,15 @@ only a library made by tier.py and a program lifted whole.  Now
 `llvm.fptosi.sat` and `llvm.fptoui.sat`, which are SPEC's rule exactly.
 tools/lifter/tests/tier-fcvt.c, in tier-test.sh.  Found reading the lifter
 for the x86-64 port.
+
+## 46. A Function Left Out Halfway Left Its Calls to Patch Behind (FIXED 2026-12-22)
+
+`ft_host_compile` queues each direct call for `ft_translate` to patch when
+the wave is done.  A function given up after that (too large for a branch,
+or an instruction refused late) took back its access table and not its
+queue, and the next function was written where it had been: the old BLs were
+then written into the middle of that one.  Wrong answers or a crash, from
+a function that calls the tier and is then left out, with another after it
+in the same wave.  The queue is taken back too.  Found by reading, by the
+agent writing ftier_x64.c.  tests/ftier-big.sh now has such a pair, which
+gave wrong answers under `S32_FTIER=all` before.

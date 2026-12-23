@@ -1095,6 +1095,7 @@ static void frame_check_slow(gen_t *g, int n) {
 void *ft_host_compile(fn_t *fn) {
     gen_t g = { .fn = fn };
     size_t nacc0 = ft_nacc;                         // what a failure takes back
+    int nbl0 = ft_ld.nbl;                           // (its calls to patch, or they go into the next function)
     g.lab = calloc(fn->n, sizeof(size_t));
     dbt_jit_writable_begin();
     emit_init(&g.e, ft_buf + ft_used, FT_BUF - ft_used - FT_SPARE);
@@ -1301,7 +1302,7 @@ void *ft_host_compile(fn_t *fn) {
         }
         fn->nosr = nosr;
         ft_used += (emit_offset(&g.e) + 15) & ~(size_t)15;
-    } else ft_nacc = nacc0;
+    } else { ft_nacc = nacc0; ft_ld.nbl = nbl0; }
     dbt_jit_writable_end();
     free(g.lab); free(g.fix); free(g.site); free(g.tj); free(g.chk); free(osr);
     return code;
