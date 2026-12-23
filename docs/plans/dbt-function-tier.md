@@ -1079,8 +1079,8 @@ day, each held to its own run without: Fortran (f77's suite, FCVS,
 gfortran's corpus by flang and by f77, ffuzz.py), PL/I, Pascal, BASIC,
 Prolog, Forth 2012, the kit's drivers, and LAPACK, whose 90 suites print the
 same bytes.  They found DBT-43, wrong output from libf77's string
-temporaries, and DBT-44, a loop that runs slower in the tier, which is open
-and to be settled before the switch.  To do it again:
+temporaries, and DBT-44, calls out of the tier that cost 13 ns more than
+between blocks (5 since).  To do it again:
 
 - most suites run on the interpreter unless `EMU` names the DBT, and
   short programs give `bg` nothing: `jit:5` is what tests those;
@@ -1106,8 +1106,19 @@ order:
   yet translated, and to natives through pointers.
 - **Loop heads with no entry.**  A loop head where a callee-saved entry
   value is neither in a register nor in a frame slot gets no entry.
-- **x86-64.**  The tier is arm64 only (`ftier_a64.c`); the LLVM tier
-  runs on both.
+- **x86-64** (queued by the user, 2026-12-22, for work on an x86-64
+  machine).  Both tiers are arm64 only in the DBT (`DBT_TIER` in tier.h).
+  About 1,400 of `ftier_a64.c`'s 3,400 lines are analysis and register
+  choice with no host code in them; emission is about 1,000 lines, and the
+  driver has some of both.  In order:
+  1. here, on arm64: split the file into the part any host can use and the
+     arm64 emitter, the code it writes unchanged byte for byte;
+  2. there: `S32_TIER` first, which needs the hook stub and
+     `dbt_tier_enter` for x86-64 but no emitter, and proves the calls out;
+  3. then the x86-64 emitter: half the registers, two-operand
+     instructions, and flags where arm64 has `cbz` and `csel`;
+  4. ftier-test.sh and tierfuzz.py with their arm64 checks lifted, both
+     machines from then on.
 - **The environment variables**, below: to be cut down to what cannot
   be chosen automatically.  Likely that is `S32_FTIER` alone, as on or
   off, with the JIT as its behaviour.

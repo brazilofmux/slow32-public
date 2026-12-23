@@ -1977,6 +1977,60 @@ static jmp_buf tier_top;
 static jmp_buf *tier_level[TIER_MAX_DEPTH];     // [0]: the main dispatcher's
 static uint32_t tier_level_sp[TIER_MAX_DEPTH];  // guest sp at the call the level runs
 static int tier_depth;
+// A level entered by dbt_tier_enter and not by tier_nest: the host sp of
+// the frame its registers are saved in, which does for its jmp_buf
+static void *tier_level_host[TIER_MAX_DEPTH];
+
+// Run a block as execute_translated does, for a level of its own: every
+// callee-saved register is saved once, for the block and for a longjmp
+// both.  0: the block came back.  dbt_tier_leave comes back in its place,
+// with a level's code (1 or 2, as _setjmp's in tier_nest).
+int dbt_tier_enter(dbt_cpu_state_t *cpu, uint8_t *mem_base, void *block, void *compact_table,
+                   void **host_sp) __asm__("dbt_tier_enter");
+_Noreturn void dbt_tier_leave(void *host_sp, int code) __asm__("dbt_tier_leave");
+__asm__(
+    ".text\n"
+    ".p2align 4\n"
+    "dbt_tier_enter:\n"
+    "    stp x29, x30, [sp, #-160]!\n"
+    "    mov x29, sp\n"
+    "    stp x19, x20, [sp, #16]\n"
+    "    stp x21, x22, [sp, #32]\n"
+    "    stp x23, x24, [sp, #48]\n"
+    "    stp x25, x26, [sp, #64]\n"
+    "    stp x27, x28, [sp, #80]\n"
+    "    stp d8, d9, [sp, #96]\n"
+    "    stp d10, d11, [sp, #112]\n"
+    "    stp d12, d13, [sp, #128]\n"
+    "    stp d14, d15, [sp, #144]\n"
+    "    str x29, [x4]\n"
+    "    mov x20, x0\n"
+    "    mov x21, x1\n"
+    "    mov x22, x3\n"
+    "    blr x2\n"
+    "    mov w0, #0\n"
+    "1:  ldp x19, x20, [sp, #16]\n"
+    "    ldp x21, x22, [sp, #32]\n"
+    "    ldp x23, x24, [sp, #48]\n"
+    "    ldp x25, x26, [sp, #64]\n"
+    "    ldp x27, x28, [sp, #80]\n"
+    "    ldp x29, x30, [sp], #160\n"
+    "    ret\n"
+    ".p2align 4\n"
+    "dbt_tier_leave:\n"
+    "    mov sp, x0\n"
+    "    mov w0, w1\n"
+    "    ldp d8, d9, [sp, #96]\n"
+    "    ldp d10, d11, [sp, #112]\n"
+    "    ldp d12, d13, [sp, #128]\n"
+    "    ldp d14, d15, [sp, #144]\n"
+    "    b 1b\n");
+
+// back to level k of the host stack
+_Noreturn static void tier_leave(int k, int code) {
+    if (tier_level_host[k]) dbt_tier_leave(tier_level_host[k], code);
+    _longjmp(*tier_level[k], code);
+}
 // tier_depth changes, and with it the sentinel a call between functions of
 // the DBT's own tier puts in lr (cpu->tier_lr)
 static void tier_set_depth(dbt_cpu_state_t *cpu, int d) {
@@ -2157,15 +2211,83 @@ static uint64_t dbt_ftier_callout(uint32_t pc)
 }
 
 
-// A call out of the tier, the callee's arguments in the register file
-// already; sp is keep_sp again afterwards.  A function of the DBT's own
-// tier is run at a new level, so that when it returns to the blocks
-// partway they return to the sentinel.
+// The callees the blocks run, by address: what tier_call found the last
+// time, that the target is no thunk, native routine or hook, and its block.
+// A loop around a call out makes one every few nanoseconds (DBT-44).  A new
+// hook, which a function the tier takes is, or a flush of the blocks
+// empties it.
+#define TIER_KNOWN 256
+static struct { uint32_t pc; translated_block_t *block; } tier_known[TIER_KNOWN];
+static int tier_known_hooks = -1;
+static uint64_t tier_known_flushes;
+
+static inline translated_block_t *tier_known_at(const dbt_cpu_state_t *cpu, uint32_t pc) {
+    if (cpu->num_hooks != tier_known_hooks || tier_cache->flush_count != tier_known_flushes) return NULL;
+    uint32_t i = (pc >> 2) & (TIER_KNOWN - 1);
+    return tier_known[i].pc == pc ? tier_known[i].block : NULL;
+}
+
+static void tier_known_add(const dbt_cpu_state_t *cpu, uint32_t pc, translated_block_t *block) {
+    if (cpu->num_hooks != tier_known_hooks || tier_cache->flush_count != tier_known_flushes) {
+        memset(tier_known, 0, sizeof tier_known);
+        tier_known_hooks = cpu->num_hooks;
+        tier_known_flushes = tier_cache->flush_count;
+    }
+    uint32_t i = (pc >> 2) & (TIER_KNOWN - 1);
+    tier_known[i].pc = pc;
+    tier_known[i].block = block;
+}
+
+static uint64_t tier_level_run(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(uint32_t *, uint8_t *),
+                               bool ran, uint32_t level_sp, uint32_t keep_sp, uint32_t keep_lr);
+
+// tier_nest for a callee whose block is known.  Nearly always the callee
+// runs from block to block and returns; whatever else it does, tier_level_run
+// goes on with at the same level.
+static uint64_t tier_known_run(dbt_cpu_state_t *cpu, uint32_t pc, const translated_block_t *block,
+                               uint32_t keep_sp, uint32_t keep_lr)
+{
+    int d = tier_depth + 1;
+    if (d >= TIER_MAX_DEPTH) return tier_nest(cpu, pc, NULL, false, keep_sp, keep_lr);
+    tier_set_depth(cpu, d);
+    uint32_t level_sp = cpu->regs[29] < keep_sp ? cpu->regs[29] : keep_sp;
+    tier_level_sp[d] = level_sp;
+    cpu->regs[31] = TIER_SENTINEL(d);
+    cpu->pc = pc;
+    g_dbt_block_pc = pc;
+    g_dbt_block_code = (uintptr_t)block->host_code;
+    g_dbt_block_size = block->host_size;
+    int back = dbt_tier_enter(cpu, cpu->mem_base, block->host_code, cpu->compact_table, &tier_level_host[d]);
+    tier_set_depth(cpu, d - 1);
+    if (back == 1 || (back == 0 && cpu->pc == TIER_SENTINEL(d) && !dbt_ftier_wanted && !cpu->halted &&
+                      (cpu->exit_reason == EXIT_INDIRECT || cpu->exit_reason == EXIT_BRANCH))) {
+        cpu->regs[29] = keep_sp;
+        cpu->regs[31] = keep_lr;
+        return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
+    }
+    return tier_level_run(cpu, cpu->pc, NULL, back == 0, level_sp, keep_sp, keep_lr);
+}
+
 // Run guest code at a new level until it returns to the level's sentinel:
 // from pc, or after resume (a function of the DBT's own tier) went back
-// to the blocks partway
+// to the blocks partway, which then return to the sentinel.  The callee's
+// arguments are in the register file already; sp is keep_sp again
+// afterwards.  rest: it is the rest of a function, whose lr is in the
+// register file already (the sentinel its caller put there, or a value it
+// wrote itself)
 static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(uint32_t *, uint8_t *),
                            bool rest, uint32_t keep_sp, uint32_t keep_lr)
+{
+    // the caller's sp: a longjmp to above it leaves this level behind
+    uint32_t level_sp = cpu->regs[29] < keep_sp ? cpu->regs[29] : keep_sp;
+    if (!rest) cpu->regs[31] = TIER_SENTINEL(tier_depth + 1);
+    return tier_level_run(cpu, pc, resume, false, level_sp, keep_sp, keep_lr);
+}
+
+// As tier_nest, lr in the register file already.  ran: a block of this
+// level has run (tier_known_run), and what it came back with is to be seen to
+static uint64_t tier_level_run(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(uint32_t *, uint8_t *),
+                               bool ran, uint32_t level_sp, uint32_t keep_sp, uint32_t keep_lr)
 {
     int d = tier_depth + 1;
     tier_set_depth(cpu, d);
@@ -2175,14 +2297,10 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
     }
     jmp_buf here;
     tier_level[d] = &here;
-    // the caller's sp: a longjmp to above it leaves this level behind
-    tier_level_sp[d] = cpu->regs[29] < keep_sp ? cpu->regs[29] : keep_sp;
+    tier_level_host[d] = NULL;
+    tier_level_sp[d] = level_sp;
     int back = _setjmp(here);       // 1: returned to, 2: on from cpu->pc (dbt_tier_longjmp)
     if (back == 0) {
-        // rest: the rest of a function from pc, whose lr is in the register
-        // file already (the sentinel its caller put there, or a value it
-        // wrote itself)
-        if (!rest) cpu->regs[31] = TIER_SENTINEL(d);
         cpu->pc = pc;
         if (resume) {
             tier_direct++;
@@ -2192,6 +2310,7 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
         }
     }
     if (back != 1) {
+        if (back == 0 && ran) goto seen_to;
         for (;;) {
             if (cpu->pc >= TIER_SENTINEL(0) && cpu->pc <= TIER_SENTINEL(TIER_MAX_DEPTH - 1)) {
                 int k = (int)((cpu->pc - TIER_SENTINEL(0)) / 4);
@@ -2199,7 +2318,7 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
                 if (k > 0 && k < d) {
                     tier_unwinds++;
                     tier_set_depth(cpu, k);
-                    _longjmp(*tier_level[k], 1);
+                    tier_leave(k, 1);
                 }
                 fprintf(stderr, "DBT: tier: a return to depth %d at depth %d\n", k, d);
                 abort();
@@ -2214,6 +2333,7 @@ static uint64_t tier_nest(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t (*resume)(
                 }
             }
             if (block) execute_cached_block(cpu, block);
+        seen_to:
             if (__builtin_expect(dbt_ftier_wanted, 0)) ftier_jit();
             if (!cpu->halted) switch (cpu->exit_reason) {
             case EXIT_BRANCH: case EXIT_INDIRECT: case EXIT_BLOCK_END:
@@ -2285,7 +2405,7 @@ static uint32_t dbt_tier_longjmp(uint32_t *regs, uint8_t *mem)
     tier_unwinds++;
     tier_set_depth(cpu, k);
     cpu->pc = regs[31];
-    _longjmp(*tier_level[k], 2);
+    tier_leave(k, 2);
 }
 
 // Hooks for longjmp, where its code is the C libraries' (runtime/setjmp.s):
@@ -2343,9 +2463,14 @@ static uint32_t tier_through_thunks(dbt_cpu_state_t *cpu, uint32_t pc)
 static uint64_t tier_call(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t keep_sp)
 {
     tier_callouts++;
+    uint32_t keep_lr = cpu->regs[31], called = pc;
+    translated_block_t *known = tier_known_at(cpu, pc);
+    if (known) {
+        if (tier_count_targets) tier_count_target(pc);
+        return tier_known_run(cpu, pc, known, keep_sp, keep_lr);
+    }
     pc = tier_through_thunks(cpu, pc);
     if (tier_count_targets) tier_count_target(pc);
-    uint32_t keep_lr = cpu->regs[31];
     uint32_t (*resume)(uint32_t *, uint8_t *) = NULL;
     if (tier_native(cpu, pc, cpu->regs[3], cpu->regs[4], cpu->regs[5])) {
         tier_direct++;
@@ -2372,6 +2497,8 @@ static uint64_t tier_call(dbt_cpu_state_t *cpu, uint32_t pc, uint32_t keep_sp)
             return (uint64_t)cpu->regs[1] | ((uint64_t)cpu->regs[2] << 32);
         }
     }
+    if (hk < 0 && pc == called && (known = cache_lookup(tier_cache, pc)) != NULL)
+        tier_known_add(cpu, pc, known);
     return tier_nest(cpu, pc, resume, false, keep_sp, keep_lr);
 }
 

@@ -15,6 +15,7 @@
 # dispatch.  arm64 only (the tier is), with LLVM's opt, llc and
 # llvm-extract (LLVM_BIN, PATH or Homebrew); exit 2 without them.
 set -u
+unset S32_FTIER S32_TIER         # the runs without the tier are to be without it
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/../.."
 DBT="$ROOT/tools/dbt/slow32-dbt"

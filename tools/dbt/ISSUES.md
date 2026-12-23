@@ -1371,19 +1371,29 @@ In every build of the tier.  Found by running the suites of the other
 languages under it.  Test: tests/ftier-link.c, in ftier-test.sh and
 tier-test.sh.
 
-## 44. A Loop Around a Function the Tier Leaves Out Runs Slower (OPEN)
+## 44. A Loop Around a Function the Tier Leaves Out Runs Slower (FIXED 2026-12-22)
 
-A call from the tier to a function in the blocks costs about 15 ns, where
-one from block to block costs about 2.  gfortran's read_5.f90 reads a list
-of a million integers a hundred times over: `main`'s loop is a call of
-`f77_rd_i` and little else, and `f77_rd_i` calls setjmp and so stays in the
-blocks.  0.21 s with no tier, 1.55 s with `jit` or `bg`, in every build
-that has them.  (The test has a limit of its own, half a second, so
-run-f77-corpus.sh under `S32_FTIER` says WORSE for it: exit 2 is that limit
-and not a wrong answer.)
+A call from the tier to a function in the blocks cost about 13 ns more than
+one from block to block.  gfortran's read_5.f90 reads a list of a million
+integers a hundred times over: `main`'s loop is a call of `f77_rd_i` and
+little else, and `f77_rd_i` calls setjmp and so stays in the blocks.
+0.20 s with no tier, 1.46 s with `jit` or `bg`, in every build that had them.
 
-Two ways, neither tried.  Leave such a caller out: it wants a measure of how
-much of the loop is the call, since SQLite's interpreter also calls
-functions that stay out and gains from being in.  Or make the call cheaper:
-it goes through `dbt_ftier_callout` and a nested run of the dispatcher, and
-could enter the callee's block at once when there is one.
+Each call asked again whether its target was a thunk, a native routine or a
+hook, looked up its block, and saved every register three times: for
+`_setjmp`, for `tier_nest` and for `execute_translated`.  Now what a target
+was found to be is remembered (`tier_known`, emptied by a new hook or a
+flush), and `dbt_tier_enter` saves the registers once and records where, so
+that a guest longjmp comes back through the same frame.  Whatever the callee
+does besides return goes on in `tier_level_run` as before.  0.69 s: about
+5 ns more than a call between blocks, which a loop of nothing but such calls
+still shows.  SQLite, Lua, stage08 cc and the COBOL report are as they were.
+tests/ftier-out.c.
+
+run-f77-corpus.sh under `S32_FTIER` still says WORSE for read_5.f90: the
+test has a limit of its own, half a second of CPU time, and exit 2 is that
+limit and not a wrong answer.
+
+Found beside it: ftier-test.sh and tier-test.sh took their runs without the
+tier from the environment as it stood, and with S32_FTIER=bg exported held
+the tier to itself.  They unset it now.
