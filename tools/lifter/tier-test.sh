@@ -111,8 +111,19 @@ if [ -x "$CLANG" ] && SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none 
     else
         echo "FAIL ftier-link: did not build"; fail=$((fail+1))
     fi
+    # floating point to integer past the range (DBT-45)
+    F=""; for f in ws wus wd wud ls lus ld lud; do F="$F v$f kbig$f kneg$f knan$f"; done
+    if SLOW32_HOME="$ROOT" "$CLANG" --target=slow32-unknown-none -O2 "$HERE/tests/tier-fcvt.c" -o "$W/fcvt.s32x" > "$W/cc.log" 2>&1 &&
+            python3 "$HERE/tier.py" "$W/fcvt.s32x" -o "$W/fcvt.so" $F > "$W/build.log" 2>&1 &&
+            "$DBT" "$W/fcvt.s32x" > "$W/plain.out" 2>&1 &&
+            S32_TIER="$W/fcvt.so" "$DBT" -v "$W/fcvt.s32x" > "$W/tier.out" 2> "$W/tier.err" &&
+            grep -q "tier: 32 functions" "$W/tier.err" && cmp -s "$W/plain.out" "$W/tier.out"; then
+        echo "ok   tier-fcvt"; pass=$((pass+1))
+    else
+        echo "FAIL tier-fcvt"; tail -2 "$W/cc.log" "$W/build.log"; diff "$W/plain.out" "$W/tier.out" | head -4; fail=$((fail+1))
+    fi
 else
-    echo "skip ftier-conv (no clang for SLOW-32; set CLANG)"
+    echo "skip ftier-conv, ftier-link, tier-fcvt (no clang for SLOW-32; set CLANG)"
 fi
 
 # another program: refused, and run as without the tier

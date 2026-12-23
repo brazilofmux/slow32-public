@@ -1397,3 +1397,15 @@ limit and not a wrong answer.
 Found beside it: ftier-test.sh and tier-test.sh took their runs without the
 tier from the environment as it stood, and with S32_FTIER=bg exported held
 the tier to itself.  They unset it now.
+
+## 45. The Lifter's Conversions to an Integer Had No Value Out of Range (FIXED 2026-12-22)
+
+`s32_lift.c` wrote `fptosi` and `fptoui`, which in LLVM are poison for a NaN
+or a value past the range; docs/SPEC.md 4.7 says 0, and the nearest end.
+Compiled, they became arm64's own instruction, which gives those; where opt
+could fold them the answer was anything (1e30 to a signed word: 2), and
+x86-64's instruction gives 0x80000000 throughout.  The DBT was never wrong,
+only a library made by tier.py and a program lifted whole.  Now
+`llvm.fptosi.sat` and `llvm.fptoui.sat`, which are SPEC's rule exactly.
+tools/lifter/tests/tier-fcvt.c, in tier-test.sh.  Found reading the lifter
+for the x86-64 port.

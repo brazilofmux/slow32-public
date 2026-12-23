@@ -1244,18 +1244,20 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         return false;
     }
 
-    /* ---- Conversions ---- */
+    /* ---- Conversions ----
+     * to an integer: past the range its nearest end, a NaN 0 (docs/SPEC.md
+     * 4.7), where LLVM's plain fptosi and fptoui have no value at all */
     case OP_FCVT_W_S: {
         int a = read_f32(rs1);
         int t = T();
-        fprintf(out, "  %%t%d = fptosi float %%t%d to i32\n", t, a);
+        fprintf(out, "  %%t%d = call i32 @llvm.fptosi.sat.i32.f32(float %%t%d)\n", t, a);
         write_reg(rd, t);
         return false;
     }
     case OP_FCVT_WU_S: {
         int a = read_f32(rs1);
         int t = T();
-        fprintf(out, "  %%t%d = fptoui float %%t%d to i32\n", t, a);
+        fprintf(out, "  %%t%d = call i32 @llvm.fptoui.sat.i32.f32(float %%t%d)\n", t, a);
         write_reg(rd, t);
         return false;
     }
@@ -1277,7 +1279,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         require_reg_pair(pc, rs1, "FCVT.W.D");
         int a = read_f64(rs1);
         int t = T();
-        fprintf(out, "  %%t%d = fptosi double %%t%d to i32\n", t, a);
+        fprintf(out, "  %%t%d = call i32 @llvm.fptosi.sat.i32.f64(double %%t%d)\n", t, a);
         write_reg(rd, t);
         return false;
     }
@@ -1285,7 +1287,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         require_reg_pair(pc, rs1, "FCVT.WU.D");
         int a = read_f64(rs1);
         int t = T();
-        fprintf(out, "  %%t%d = fptoui double %%t%d to i32\n", t, a);
+        fprintf(out, "  %%t%d = call i32 @llvm.fptoui.sat.i32.f64(double %%t%d)\n", t, a);
         write_reg(rd, t);
         return false;
     }
@@ -1325,7 +1327,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         require_reg_pair(pc, rd, "FCVT.L.S");
         int a = read_f32(rs1);
         int t = T();
-        fprintf(out, "  %%t%d = fptosi float %%t%d to i64\n", t, a);
+        fprintf(out, "  %%t%d = call i64 @llvm.fptosi.sat.i64.f32(float %%t%d)\n", t, a);
         write_i64(rd, t);
         return false;
     }
@@ -1333,7 +1335,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         require_reg_pair(pc, rd, "FCVT.LU.S");
         int a = read_f32(rs1);
         int t = T();
-        fprintf(out, "  %%t%d = fptoui float %%t%d to i64\n", t, a);
+        fprintf(out, "  %%t%d = call i64 @llvm.fptoui.sat.i64.f32(float %%t%d)\n", t, a);
         write_i64(rd, t);
         return false;
     }
@@ -1358,7 +1360,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         require_reg_pair(pc, rd, "FCVT.L.D");
         int a = read_f64(rs1);
         int t = T();
-        fprintf(out, "  %%t%d = fptosi double %%t%d to i64\n", t, a);
+        fprintf(out, "  %%t%d = call i64 @llvm.fptosi.sat.i64.f64(double %%t%d)\n", t, a);
         write_i64(rd, t);
         return false;
     }
@@ -1367,7 +1369,7 @@ static bool emit_instruction(uint32_t pc, uint32_t inst) {
         require_reg_pair(pc, rd, "FCVT.LU.D");
         int a = read_f64(rs1);
         int t = T();
-        fprintf(out, "  %%t%d = fptoui double %%t%d to i64\n", t, a);
+        fprintf(out, "  %%t%d = call i64 @llvm.fptoui.sat.i64.f64(double %%t%d)\n", t, a);
         write_i64(rd, t);
         return false;
     }
@@ -1816,6 +1818,14 @@ static void emit_header(void) {
     fprintf(out, "declare float @llvm.sqrt.f32(float)\n");
     fprintf(out, "declare double @llvm.sqrt.f64(double)\n");
     fprintf(out, "declare float @llvm.fabs.f32(float)\n");
+    fprintf(out, "declare i32 @llvm.fptosi.sat.i32.f32(float)\n");
+    fprintf(out, "declare i32 @llvm.fptosi.sat.i32.f64(double)\n");
+    fprintf(out, "declare i64 @llvm.fptosi.sat.i64.f32(float)\n");
+    fprintf(out, "declare i64 @llvm.fptosi.sat.i64.f64(double)\n");
+    fprintf(out, "declare i32 @llvm.fptoui.sat.i32.f32(float)\n");
+    fprintf(out, "declare i32 @llvm.fptoui.sat.i32.f64(double)\n");
+    fprintf(out, "declare i64 @llvm.fptoui.sat.i64.f32(float)\n");
+    fprintf(out, "declare i64 @llvm.fptoui.sat.i64.f64(double)\n");
     fprintf(out, "declare double @llvm.fabs.f64(double)\n");
     fprintf(out, "\n");
 
