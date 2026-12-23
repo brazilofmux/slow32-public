@@ -365,6 +365,14 @@ static inline void emit_mov_m16_r16_idx(emit_ctx_t *ctx, x64_reg_t base, x64_reg
     emit_byte(ctx, SIB(0, index, base));
 }
 
+// lea r64, [base + disp32]  (REX.W 8D /r); base is not rsp or r12
+static inline void emit_lea_r64_m(emit_ctx_t *ctx, x64_reg_t dst, x64_reg_t base, int32_t disp) {
+    emit_byte(ctx, (uint8_t)(0x48 | (dst >= R8 ? 4 : 0) | (base >= R8 ? 1 : 0)));
+    emit_byte(ctx, 0x8D);
+    emit_byte(ctx, (uint8_t)(0x80 | ((dst & 7) << 3) | (base & 7)));
+    for (int i = 0; i < 4; i++) emit_byte(ctx, (uint8_t)((uint32_t)disp >> (8 * i)));
+}
+
 // lea r32, [base + disp]  (8D /r)
 static inline void emit_lea_r32_r32_disp(emit_ctx_t *ctx, x64_reg_t dst, x64_reg_t base, int32_t disp) {
     CHECK_RAX_WRITE(ctx, dst);

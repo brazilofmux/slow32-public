@@ -5379,6 +5379,35 @@ static bool emit_hook_stub(translate_ctx_t *ctx, translated_block_t *block, int 
     emit_ctx_t *e = &ctx->emit;
     uint32_t decline_pc = ctx->cpu->hooks[idx].decline_pc;
 
+    if (ctx->cpu->hooks[idx].tier_fn) {
+        // A function of the tier (tier.h): called directly with the
+        // register file and guest memory, it never declines.
+        emit_lea_r64_m(e, RDI, RBP, GUEST_REG_OFFSET(0));
+        emit_mov_r64_r64(e, RSI, R14);
+        emit_push_r64(e, RAX);                     // align the stack for the call
+        emit_mov_r64_imm64(e, RAX, (uint64_t)(uintptr_t)ctx->cpu->hooks[idx].tier_fn);
+        emit_call_r64(e, RAX);
+        emit_pop_r64(e, RCX);
+        size_t resume_patch = 0;
+        bool resumes = ctx->cpu->hooks[idx].tier_resumes;
+        if (resumes) {
+            // it returns 0, or the pc where the blocks go on
+            emit_test_r32_r32(e, RAX, RAX);
+            emit_jne_rel32(e, 0);
+            resume_patch = e->offset - 4;
+        }
+        emit_intrinsic_return(ctx);
+        if (resumes) {
+            emit_patch_rel32(e, resume_patch, e->offset);
+            emit_mov_m32_r32(e, RBP, CPU_PC_OFFSET, RAX);
+            emit_mov_m32_imm32(e, RBP, CPU_EXIT_REASON_OFFSET, EXIT_INDIRECT);
+            emit_ret(e);
+        }
+        block->flags |= BLOCK_FLAG_INDIRECT | BLOCK_FLAG_RETURN;
+        block->guest_size = 4;
+        return !e->overflow;
+    }
+
     emit_mov_r64_r64(e, RDI, RBP);                 // cpu
     emit_mov_r64_r64(e, RSI, R14);                 // guest memory
     emit_mov_r32_imm32(e, RDX, (uint32_t)idx);

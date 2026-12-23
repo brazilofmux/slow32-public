@@ -1113,7 +1113,23 @@ order:
 
 ### The tiers on x86-64 (queued 2026-12-22, for an x86-64 machine)
 
-Both tiers are arm64 only.  The DBT's own was split for this on
+**Step 1 is done (2026-12-23, a Xeon 8259CL, LLVM 21):** `S32_TIER` runs on
+x86-64, tier-test.sh 18 ok with nothing skipped.  The 40 hottest functions
+in a library, medians of 9 alternating runs, the output the same:
+
+| | blocks | with the library | |
+|---|---|---|---|
+| Lua (sort, calls, strings) | 0.84 s | 0.58 s | 1.46 |
+| SQLite (tier-sqlite.sql) | 0.38 s | 0.19 s | 1.99 |
+
+The blocks' return-address stack is on here, and a call out takes a
+prediction it never put there.  That can only cost time, a prediction being
+checked against lr; putting `ras_top` back after each one was tried and
+made no difference in either program, so it is not done.  `S32_FTIER` is
+refused (`DBT_FTIER`, tier.h), and ftier_x64.c holds the `ft_host_*` that
+ftier.c needs to link, writing nothing: step 2 begins there.
+
+As it stood before: the DBT's own tier was split for this on
 2026-12-22, the arm64 code it writes unchanged:
 
 - `ftier.h`: the types and state both parts use, and the six things a host

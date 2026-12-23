@@ -5,21 +5,27 @@
 // its guest address through a hook stub that calls it directly, with the
 // register file and guest memory; the function leaves r1 and r2 and
 // returns.  A guest function it calls that is not in the library runs in
-// the DBT, nested (dbt_tier_callout in dbt.c).  arm64 only, for now, and
+// the DBT, nested (dbt_tier_callout in dbt.c).  arm64 and x86-64, and
 // only where the host can load a library: DBT_TIER is 0 elsewhere (the
 // DBTs stage08's cross compilers build, which have no dlopen and no host
-// setjmp), and S32_TIER is then refused.
+// setjmp), and S32_TIER is then refused.  DBT_FTIER says the same of
+// S32_FTIER, the DBT's own tier, which writes arm64 code only, for now.
 
 #ifndef DBT_TIER_H
 #define DBT_TIER_H
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__x86_64__)
 #if __has_include(<dlfcn.h>)
 #define DBT_TIER 1
 #endif
 #endif
 #ifndef DBT_TIER
 #define DBT_TIER 0
+#endif
+#if DBT_TIER && defined(__aarch64__)
+#define DBT_FTIER 1
+#else
+#define DBT_FTIER 0
 #endif
 
 #include <stdint.h>

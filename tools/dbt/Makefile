@@ -39,7 +39,7 @@ ifeq ($(UNAME_M),aarch64)
     ARCH_SRCS = emit_a64.c translate_a64.c ftier_a64.c
     ARCH_HDRS = emit_a64.h
 else
-    ARCH_SRCS = emit_x64.c translate.c
+    ARCH_SRCS = emit_x64.c translate.c ftier_x64.c
     ARCH_HDRS = emit_x64.h
 endif
 

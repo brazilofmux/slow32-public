@@ -12,7 +12,7 @@
 # a library offered to the wrong program, which the DBT must refuse.
 #
 # After a change to tier.py, s32-lift, or the DBT's tier, hook stubs or
-# dispatch.  arm64 only (the tier is), with LLVM's opt, llc and
+# dispatch.  arm64 or x86-64, with LLVM's opt, llc and
 # llvm-extract (LLVM_BIN, PATH or Homebrew); exit 2 without them.
 set -u
 unset S32_FTIER S32_TIER         # the runs without the tier are to be without it
@@ -20,7 +20,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/../.."
 DBT="$ROOT/tools/dbt/slow32-dbt"
 LUA="$ROOT/lua/lua.s32x"
-case "$(uname -m)" in arm64|aarch64) ;; *) echo "tier-test: arm64 only"; exit 2;; esac
+case "$(uname -m)" in arm64|aarch64|x86_64) ;; *) echo "tier-test: arm64 or x86-64 only"; exit 2;; esac
 for t in opt llc llvm-extract; do
     if [ -z "${LLVM_BIN:-}" ] && ! command -v $t >/dev/null && [ ! -x /opt/homebrew/opt/llvm/bin/$t ]; then
         echo "tier-test: no $t (set LLVM_BIN)"; exit 2

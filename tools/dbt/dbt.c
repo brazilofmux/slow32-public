@@ -1214,7 +1214,7 @@ bool dbt_load_s32x(dbt_cpu_state_t *cpu, const char *filename) {
 
     // Resize guest memory to match the executable's declared memory size;
     // for the function tier, inside a reservation of 4 GB
-    const char *ftier_env = DBT_TIER ? getenv("S32_FTIER") : NULL;
+    const char *ftier_env = DBT_FTIER ? getenv("S32_FTIER") : NULL;
     bool reserve = ftier_env && *ftier_env && hdr.mem_size != 0;
     if (hdr.mem_size != 0 && (hdr.mem_size != cpu->mem_size || reserve != g_mem_reserved)) {
         if (cpu->mem_base && cpu->mem_base != MAP_FAILED) {
@@ -1988,6 +1988,7 @@ static void *tier_level_host[TIER_MAX_DEPTH];
 int dbt_tier_enter(dbt_cpu_state_t *cpu, uint8_t *mem_base, void *block, void *compact_table,
                    void **host_sp) __asm__("dbt_tier_enter");
 _Noreturn void dbt_tier_leave(void *host_sp, int code) __asm__("dbt_tier_leave");
+#if defined(__aarch64__)
 __asm__(
     ".text\n"
     ".p2align 4\n"
@@ -2025,6 +2026,41 @@ __asm__(
     "    ldp d12, d13, [sp, #128]\n"
     "    ldp d14, d15, [sp, #144]\n"
     "    b 1b\n");
+#else   // x86-64
+// rsp is 8 mod 16 on entry, as after any call, and so again after the six
+// pushes: 8 more, and the block starts with it 8 mod 16, which its stubs'
+// host calls rely on (execute_translated)
+__asm__(
+    ".text\n"
+    ".p2align 4\n"
+    "dbt_tier_enter:\n"
+    "    push %rbp\n"
+    "    push %rbx\n"
+    "    push %r12\n"
+    "    push %r13\n"
+    "    push %r14\n"
+    "    push %r15\n"
+    "    sub $8, %rsp\n"
+    "    mov %rsp, (%r8)\n"
+    "    mov %rdi, %rbp\n"
+    "    mov %rsi, %r14\n"
+    "    mov %rcx, %r13\n"
+    "    call *%rdx\n"
+    "    xor %eax, %eax\n"
+    "1:  add $8, %rsp\n"
+    "    pop %r15\n"
+    "    pop %r14\n"
+    "    pop %r13\n"
+    "    pop %r12\n"
+    "    pop %rbx\n"
+    "    pop %rbp\n"
+    "    ret\n"
+    ".p2align 4\n"
+    "dbt_tier_leave:\n"
+    "    mov %rdi, %rsp\n"
+    "    mov %esi, %eax\n"
+    "    jmp 1b\n");
+#endif
 
 // back to level k of the host stack
 _Noreturn static void tier_leave(int k, int code) {
@@ -3336,6 +3372,10 @@ int main(int argc, char **argv) {
     const char *tier_path = getenv("S32_TIER");
     // S32_FTIER=name,name: the DBT's own function tier (ftier.c), experimental
     const char *ftier_spec = getenv("S32_FTIER");
+    if (DBT_TIER && !DBT_FTIER && ftier_spec && *ftier_spec) {
+        fprintf(stderr, "DBT: S32_FTIER is arm64 only so far; running without it\n");
+        ftier_spec = NULL;
+    }
     int ftier_count = 0;
     (void)ftier_count;
     if ((tier_path && *tier_path) || (ftier_spec && *ftier_spec)) {
@@ -3372,7 +3412,7 @@ int main(int argc, char **argv) {
         s32x_symtab_free(&fst);
         tier_count_targets = verbose;
 #else
-        fprintf(stderr, "DBT: this DBT has no function tier (arm64 with dlopen only); running without it\n");
+        fprintf(stderr, "DBT: this DBT has no function tier (arm64 or x86-64, with dlopen); running without it\n");
 #endif
     }
 
