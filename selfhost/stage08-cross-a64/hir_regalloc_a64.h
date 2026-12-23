@@ -981,30 +981,62 @@ static void gc_remove_edge(int u, int v) {
     if (gc_degree[v] > 0) gc_degree[v] = gc_degree[v] - 1;
 }
 
-/* Per-inst flag: 1 if the inst's value is consumed by any non-PHI
- * user (src1/src2 of an ALU/LOAD/STORE/cmp/etc., a call arg, or a
- * SIB-index slot).  PHI-arg uses are not counted — those become
- * implicit copies at the predecessor terminator after out-of-SSA, so
- * they're consistent with phi-result/phi-arg coalescing. */
-static int *gc_has_nonphi_user;
-static int *gc_last_nonphi_use; /* max ra position of a non-PHI use, -1 if none */
+/* Whether they do overlap is asked exactly.  In SSA two live ranges meet
+ * only if one of the values is live where the other is defined, so the
+ * edge between a phi and its argument goes when neither is.  The rules
+ * this replaces looked only at uses by other than phis: an argument that
+ * a second phi took as well (`x = c ? 2 : v` with v wanted later through
+ * another phi) lost its register to the first one's other argument, and
+ * a phi that another phi read at the end of the block (`t = a + b;
+ * a = b; b = t`) lost it to its own next value. */
 
-static void gc_mark_use(int s, int pos) {
-    gc_has_nonphi_user[s] = 1;
-    if (pos > gc_last_nonphi_use[s]) gc_last_nonphi_use[s] = pos;
+/* The uses of each value: gc_use_head[v], then gc_use_next.  A phi reads
+ * its argument at the end of the predecessor, whatever comes last there
+ * (GC_USE_END); a fused comparison's operands are read by the branch. */
+#define GC_USE_END 0x7FFFFFFF
+static int *hx_brc_fuse;   /* BRC idx → fused comparison idx, -1 = none */
+static int *gc_use_head;
+static int *gc_use_next;
+static int *gc_use_blk;
+static int *gc_use_pos;
+static int gc_nuse;
+static int *gc_edge_dropped;    /* 1: shares a register by leave of gc_drop_phi_edges */
+static int *gc_in_a;            /* per block: the walk that found the value live in */
+static int *gc_out_a;           /* ... and live out */
+static int *gc_in_p;
+static int *gc_out_p;
+static int gc_walk;
+
+static void gc_add_use(int v, int blk, int pos) {
+    if (v < 0 || blk < 0) return;
+    gc_use_next[gc_nuse] = gc_use_head[v];
+    gc_use_blk[gc_nuse] = blk;
+    gc_use_pos[gc_nuse] = pos;
+    gc_use_head[v] = gc_nuse;
+    gc_nuse = gc_nuse + 1;
 }
 
-static void gc_compute_nonphi_users(void) {
+static void gc_collect_uses(void) {
     int i;
     int j;
     int inst;
     int k;
-    int s;
+    int b;
+    int room;
 
+    room = 5 * h_ninst + h_ncarg + h_nparg + 1;
+    gc_use_next = (int *)malloc(room * (int)sizeof(int));
+    gc_use_blk = (int *)malloc(room * (int)sizeof(int));
+    gc_use_pos = (int *)malloc(room * (int)sizeof(int));
+    if (!gc_use_next || !gc_use_blk || !gc_use_pos) {
+        fdputs("cc-a64: out of memory\n", 2);
+        exit(1);
+    }
+    gc_nuse = 0;
     i = 0;
     while (i < h_ninst) {
-        gc_has_nonphi_user[i] = 0;
-        gc_last_nonphi_use[i] = -1;
+        gc_use_head[i] = -1;
+        gc_edge_dropped[i] = 0;
         i = i + 1;
     }
 
@@ -1012,102 +1044,149 @@ static void gc_compute_nonphi_users(void) {
     while (i < ra_norder) {
         inst = ra_order[i];
         k = h_kind[inst];
-        if (k == HI_PHI) { i = i + 1; continue; }
-
-        s = h_src1[inst];
-        if (s >= 0) gc_mark_use(s, i);
-
-        s = h_src2[inst];
-        if (s >= 0 && (ho_src2_is_ref(k) || k == HI_LOAD)) {
-            gc_mark_use(s, i);
+        b = h_blk[inst];
+        if (k == HI_PHI) {
+            j = 0;
+            while (h_pbase[inst] >= 0 && j < h_pcnt[inst]) {
+                gc_add_use(h_pval[h_pbase[inst] + j], h_pblk[h_pbase[inst] + j], GC_USE_END);
+                j = j + 1;
+            }
+            i = i + 1;
+            continue;
         }
-
+        gc_add_use(h_src1[inst], b, i);
+        if (ho_src2_is_ref(k) || k == HI_LOAD) gc_add_use(h_src2[inst], b, i);
+        if (k == HI_BRC && hx_brc_fuse[inst] >= 0) {
+            gc_add_use(h_src1[hx_brc_fuse[inst]], b, i);
+            gc_add_use(h_src2[hx_brc_fuse[inst]], b, i);
+        }
         if ((k == HI_CALL || k == HI_CALLP || k == HI_A64_DBT_TRAMPOLINE) &&
             h_cbase[inst] >= 0) {
             j = 0;
             while (j < h_val[inst]) {
-                s = h_carg[h_cbase[inst] + j];
-                if (s >= 0) gc_mark_use(s, i);
+                gc_add_use(h_carg[h_cbase[inst] + j], b, i);
                 j = j + 1;
             }
         }
-
-        if (k == HI_STORE && hx_sib_index[inst] >= 0) {
-            gc_mark_use(hx_sib_index[inst], i);
-        }
-        if (hx_alu_sib_idx[inst] >= 0) {
-            gc_mark_use(hx_alu_sib_idx[inst], i);
-        }
-
+        if (k == HI_STORE) gc_add_use(hx_sib_index[inst], b, i);
+        gc_add_use(hx_alu_sib_idx[inst], b, i);
         i = i + 1;
     }
+}
+
+/* The blocks v is live into and out of, marked gc_walk in in[] and out[]:
+ * from each use back to the definition. */
+static void gc_live_blocks(int v, int *in, int *out) {
+    int u;
+    int n;
+    int b;
+    int j;
+    int p;
+    int def;
+
+    gc_walk = gc_walk + 1;
+    def = h_blk[v];
+    n = 0;
+    u = gc_use_head[v];
+    while (u >= 0) {
+        b = gc_use_blk[u];
+        if (gc_use_pos[u] == GC_USE_END) out[b] = gc_walk;
+        if (b != def && in[b] != gc_walk) { in[b] = gc_walk; ra_bwl[n] = b; n = n + 1; }
+        u = gc_use_next[u];
+    }
+    while (n > 0) {
+        n = n - 1;
+        b = ra_bwl[n];
+        j = 0;
+        while (j < ssa_npred[b]) {
+            p = ssa_pred[ssa_pbase[b] + j];
+            if (p >= 0 && p < bb_nblk) {
+                out[p] = gc_walk;
+                if (p != def && in[p] != gc_walk) { in[p] = gc_walk; ra_bwl[n] = p; n = n + 1; }
+            }
+            j = j + 1;
+        }
+    }
+}
+
+static int gc_used_after(int v, int blk, int pos) {
+    int u;
+    u = gc_use_head[v];
+    while (u >= 0) {
+        if (gc_use_blk[u] == blk && gc_use_pos[u] > pos) return 1;
+        u = gc_use_next[u];
+    }
+    return 0;
 }
 
 static void gc_drop_phi_edges(void) {
     int i;
     int j;
-    int k;
+    int phi;
     int phi_n;
     int arg;
     int arg_n;
+    int blk;
+    int walk_p;
 
-    gc_compute_nonphi_users();
+    gc_collect_uses();
+    gc_walk = 0;
+    i = 0;
+    while (i < bb_nblk) {
+        gc_in_a[i] = 0;
+        gc_out_a[i] = 0;
+        gc_in_p[i] = 0;
+        gc_out_p[i] = 0;
+        i = i + 1;
+    }
 
     i = 0;
     while (i < ra_norder) {
-        int inst;
-        inst = ra_order[i];
-        k = h_kind[inst];
-        if (k == HI_PHI && h_pbase[inst] >= 0) {
-            phi_n = gc_node[inst];
-            if (phi_n >= 0) {
-                j = 0;
-                while (j < h_pcnt[inst]) {
-                    arg = h_pval[h_pbase[inst] + j];
-                    if (arg >= 0) {
-                        /* Don't drop edges to phi-args that are PARAMs:
-                         * coalescing a PARAM with a phi-result drifts it
-                         * out of its ABI register, and the prologue's
-                         * sequential `mov dst,arg_reg` materialization
-                         * doesn't handle the resulting parallel-move
-                         * problem (e.g., PARAM 0 placed in X1 clobbers
-                         * PARAM 1's incoming value before it's read). */
-                        if (h_kind[arg] == HI_PARAM) { j = j + 1; continue; }
-                        /* Don't drop edges to phi-args that have a
-                         * non-PHI user.  Those uses keep `arg` live
-                         * past the implicit-copy point at the
-                         * predecessor terminator, so `arg` and the
-                         * phi-result genuinely interfere — coalescing
-                         * them would fold a still-live value into the
-                         * phi-result's storage and corrupt later reads.
-                         * (Bug found via strtok_r in libc_a64: `start =
-                         * s; while (...) s = s + 1; return start;`
-                         * coalesced `start`'s value with the loop
-                         * phi.) */
-                        if (gc_has_nonphi_user[arg]) { j = j + 1; continue; }
-                        /* The mirror case: the PHI-RESULT is still read
-                         * after the phi-arg is defined.  A post-increment
-                         * through a loop-carried pointer lowers to
-                         *     old = phi; new = old + 1; ... = LOAD old
-                         * so `old` and `new` overlap inside the body,
-                         * and coalescing them emits `add x4,x4,#1` before
-                         * `ldrb [x4]` -- the load reads the incremented
-                         * pointer.  (GitHub issue 80: libutf's
-                         * RunIntegerDFA_u16 was fed its input shifted by
-                         * one byte, so utf_nfc_is_nfc said U+0958 was
-                         * NFC.)  `>` not `>=`: a last read *as the operand
-                         * of* the arg's own definition is the destructive
-                         * 2-address form, and sharing is fine there. */
-                        if (gc_last_nonphi_use[inst] > ra_pos[arg]) { j = j + 1; continue; }
-                        arg_n = gc_node[arg];
-                        if (arg_n >= 0) gc_remove_edge(phi_n, arg_n);
-                    }
-                    j = j + 1;
-                }
-            }
-        }
+        phi = ra_order[i];
         i = i + 1;
+        if (h_kind[phi] != HI_PHI || h_pbase[phi] < 0) continue;
+        phi_n = gc_node[phi];
+        if (phi_n < 0) continue;
+        blk = h_blk[phi];
+        walk_p = 0;
+        j = 0;
+        while (j < h_pcnt[phi]) {
+            arg = h_pval[h_pbase[phi] + j];
+            j = j + 1;
+            if (arg < 0 || arg == phi || ra_pos[arg] < 0) continue;
+            arg_n = gc_node[arg];
+            if (arg_n < 0 || !gc_has_edge(phi_n, arg_n)) continue;
+            /* Don't drop edges to phi-args that are PARAMs: coalescing a
+             * PARAM with a phi-result drifts it out of its ABI register,
+             * and the prologue's sequential `mov dst,arg_reg`
+             * materialization doesn't handle the resulting parallel-move
+             * problem (e.g., PARAM 0 placed in X1 clobbers PARAM 1's
+             * incoming value before it's read). */
+            if (h_kind[arg] == HI_PARAM) continue;
+            /* two phis of one block are defined together */
+            if (h_kind[arg] == HI_PHI && h_blk[arg] == blk) continue;
+
+            if (!walk_p) {
+                gc_live_blocks(phi, gc_in_p, gc_out_p);
+                walk_p = gc_walk;
+            }
+            /* the phi, where the argument is defined: strictly after, a
+             * last read by that definition itself being the destructive
+             * two-address form */
+            if (gc_out_p[h_blk[arg]] == walk_p) continue;
+            if (gc_used_after(phi, h_blk[arg], ra_pos[arg])) continue;
+            /* the argument, where the phi is */
+            gc_live_blocks(arg, gc_in_a, gc_out_a);
+            if (gc_in_a[blk] == gc_walk) continue;
+
+            gc_remove_edge(phi_n, arg_n);
+            gc_edge_dropped[phi] = 1;
+            gc_edge_dropped[arg] = 1;
+        }
     }
+    free(gc_use_next);
+    free(gc_use_blk);
+    free(gc_use_pos);
 }
 
 /* --- Find coalesce candidates (moves) --- */
@@ -2168,7 +2247,6 @@ static void ra_mark_call_crossing(void) {
  * CMP + Jcc directly instead of SETcc + MOVZX + TEST + Jcc.
  * ================================================================= */
 
-static int *hx_brc_fuse;   /* BRC idx → fused comparison idx, -1 = none */
 static int *hx_cmp_fused;  /* 1 if comparison is fused into a BRC */
 static int *hx_cmp_kind;   /* saved comparison kind (before NOP) */
 
@@ -2202,8 +2280,12 @@ static void rx_tables(void) {
     hir_inst_table((char **)&ra_iend, (int)sizeof(int));
     hir_inst_table((char **)&ra_order, (int)sizeof(int));
     hir_inst_table((char **)&gc_node, (int)sizeof(int));
-    hir_inst_table((char **)&gc_has_nonphi_user, (int)sizeof(int));
-    hir_inst_table((char **)&gc_last_nonphi_use, (int)sizeof(int));
+    hir_inst_table((char **)&gc_use_head, (int)sizeof(int));
+    hir_inst_table((char **)&gc_edge_dropped, (int)sizeof(int));
+    hir_blk_table((char **)&gc_in_a, (int)sizeof(int));
+    hir_blk_table((char **)&gc_out_a, (int)sizeof(int));
+    hir_blk_table((char **)&gc_in_p, (int)sizeof(int));
+    hir_blk_table((char **)&gc_out_p, (int)sizeof(int));
     hir_inst_table((char **)&hx_brc_fuse, (int)sizeof(int));
     hir_inst_table((char **)&hx_cmp_fused, (int)sizeof(int));
     hir_inst_table((char **)&hx_cmp_kind, (int)sizeof(int));

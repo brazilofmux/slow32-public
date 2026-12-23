@@ -224,6 +224,12 @@ static int ho_const_fold(void) {
                 else if (k == HI_MUL) result = a * b;
                 else if (k == HI_MULH) result = (int)(((long long)a * (long long)b) >> 32);
                 else if (k == HI_MULHU) result = (int)(((unsigned long long)(unsigned)a * (unsigned long long)(unsigned)b) >> 32);
+                else if ((k == HI_DIV || k == HI_REM) && (h_ty[i] & TY_UNSIGNED)) {
+                    /* the native back ends' (SLOW-32's is a call): 1 / 0xFFFFFFFF is 0 */
+                    if (b == 0) can_fold = 0;
+                    else if (k == HI_DIV) result = (int)((unsigned int)a / (unsigned int)b);
+                    else result = (int)((unsigned int)a % (unsigned int)b);
+                }
                 else if (k == HI_DIV) {
                     /* -2**31 / -1 overflows in C; DIV gives -2**31, REM 0 */
                     if (b == -1) result = (int)(0u - (unsigned int)a);

@@ -79,7 +79,7 @@ static int cg_dreloc_off[CG_MAX_DATA_RELOCS];  /* offset of imm64 in code */
 static int cg_dreloc_kind[CG_MAX_DATA_RELOCS]; /* DRELOC_STRING, _GLOBAL or _SYMBOL */
 static int cg_dreloc_idx[CG_MAX_DATA_RELOCS];
 static char *cg_dreloc_name[CG_MAX_DATA_RELOCS]; /* DRELOC_SYMBOL */
-static int cg_dreloc_add[CG_MAX_DATA_RELOCS];    /* DRELOC_SYMBOL */
+static int cg_dreloc_add[CG_MAX_DATA_RELOCS];    /* `&a[k]`, `"abc" + k`: the bytes past the symbol (in .data) */
 static int cg_ndrelocs;
 
 /* --- Object mode flag --- */
@@ -1519,6 +1519,7 @@ static void gen_data_sections(Node *prog) {
             cg_dreloc_off[cg_ndrelocs] = -(cg_data_len + 1);
             cg_dreloc_kind[cg_ndrelocs] = DRELOC_STRING;
             cg_dreloc_idx[cg_ndrelocs] = cg_glob_init[i];
+            cg_dreloc_add[cg_ndrelocs] = 0;
             cg_ndrelocs = cg_ndrelocs + 1;
             j = 0;
             while (j < 8) {
@@ -1545,6 +1546,7 @@ static void gen_data_sections(Node *prog) {
                         cg_dreloc_off[cg_ndrelocs] = -(cg_data_len + 1);
                         cg_dreloc_kind[cg_ndrelocs] = DRELOC_STRING;
                         cg_dreloc_idx[cg_ndrelocs] = ps_girel_idx[reli];
+                        cg_dreloc_add[cg_ndrelocs] = ps_girel_add[reli];
                         cg_ndrelocs = cg_ndrelocs + 1;
                     } else if (ps_girel_kind[reli] == GIRELOC_SYMBOL) {
                         /* A function or `&arr[k]`, by name: ps_girel_idx
@@ -1565,6 +1567,7 @@ static void gen_data_sections(Node *prog) {
                         cg_dreloc_off[cg_ndrelocs] = -(cg_data_len + 1);
                         cg_dreloc_kind[cg_ndrelocs] = DRELOC_GLOBAL;
                         cg_dreloc_idx[cg_ndrelocs] = ps_girel_idx[reli];
+                        cg_dreloc_add[cg_ndrelocs] = ps_girel_add[reli];
                         cg_ndrelocs = cg_ndrelocs + 1;
                     }
                     j = 0;
@@ -1676,7 +1679,6 @@ static void resolve_relocations(void) {
                     si = si + 1;
                 }
             }
-            addr = addr + cg_dreloc_add[i];
         } else {
             /* DRELOC_GLOBAL: check if this global is in BSS or data */
             int gidx;
@@ -1694,6 +1696,7 @@ static void resolve_relocations(void) {
              * off is -(data_offset + 1), so data_offset = -(off + 1). */
             int doff;
             doff = -(off + 1);
+            addr = addr + cg_dreloc_add[i];
             cg_data[doff]     = addr & 0xFF;
             cg_data[doff + 1] = (addr >> 8) & 0xFF;
             cg_data[doff + 2] = (addr >> 16) & 0xFF;

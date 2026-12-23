@@ -541,6 +541,16 @@ cd ~/slow-32/regression && ./run-local-symbols.sh
 cd ~/slow-32/regression && ./run-stage08-fuzz.sh            # 2,000 seeds x 2 profiles, + pkfuzz
 cd ~/slow-32/regression/fuzz && ./cfuzz.py reduce SEED --profile wide   # shrink one
 
+# The same programs through the native cross-compilers, cc-a64 and cc-x64,
+# whose allocators and instruction selection are their own: the ELF files run
+# here where they can, in podman otherwise, and must print what the host's
+# compiler makes of the program.  Its first run (2026-12-22) had 79 of 400
+# wrong on cc-a64, the Fibonacci loop among them (selfhost ISSUES-149).
+# After a change to selfhost/stage08-cross-*, or to selfhost/src beside the
+# gates above.  ~20 s for 400.  `file` takes C files (the shared diff-test
+# corpus, say), `reduce SEED` shrinks a failure.
+cd ~/slow-32/regression/fuzz && ./crossfuzz.py run -n 200 && ./crossfuzz.py file ../../selfhost/stage08-cross-x64/diff-test/corpus/*.c
+
 # Its Fortran sibling: ffuzz.py generates fixed-form Fortran 77 with one answer
 # -- INTEGER, REAL, DOUBLE PRECISION, COMPLEX, COMPLEX*16 and CHARACTER, EQUIVALENCE, DATA,
 # BLOCK DATA, SAVE, CHARACTER*(*) and adjustable-array arguments, 2-D arrays,

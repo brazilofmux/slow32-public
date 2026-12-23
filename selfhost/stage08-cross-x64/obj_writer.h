@@ -587,7 +587,7 @@ static int obj_write_file(char *filename) {
             doff = -(off + 1);
             if (cg_dreloc_kind[i] == DRELOC_STRING) {
                 obj_emit_rela(doff, OBJ_SEC_RODATA, OBJ_R_X86_64_64,
-                              cg_str_rodata_off[cg_dreloc_idx[i]]);
+                              cg_str_rodata_off[cg_dreloc_idx[i]] + cg_dreloc_add[i]);
             } else if (cg_dreloc_kind[i] == DRELOC_SYMBOL) {
                 sym_idx = obj_find_sym(cg_dreloc_name[i]);
                 if (sym_idx < 0) sym_idx = 0;
@@ -598,7 +598,7 @@ static int obj_write_file(char *filename) {
                 gidx = cg_dreloc_idx[i];
                 gsec = (gidx < cg_nglobals && cg_glob_in_bss[gidx]) ? OBJ_SEC_BSS : OBJ_SEC_DATA;
                 obj_emit_rela(doff, gsec, OBJ_R_X86_64_64,
-                              cg_glob_data_off[gidx]);
+                              cg_glob_data_off[gidx] + cg_dreloc_add[i]);
             }
         }
         i = i + 1;

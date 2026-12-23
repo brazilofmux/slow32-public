@@ -507,27 +507,29 @@ static void hx_emit_load_to_reg(int dst_reg, int spill_off, int wide) {
         else      a64_ldur_w_imm(dst_reg, A64_X29, off);
         return;
     }
-    /* General path: compute address into scratch2, then load. */
+    /* General path: the address goes through dst_reg itself.  It went
+     * through scratch2, which may hold the caller's other operand: a
+     * spilled dividend past FP-256 took the product of x % y with it. */
     {
         int neg;
         if (off < 0) {
             neg = -off;
             if (neg <= 4095) {
-                a64_sub_x_imm(HX_SCRATCH2, A64_X29, neg);
+                a64_sub_x_imm(dst_reg, A64_X29, neg);
             } else {
-                a64_sub_x_imm(HX_SCRATCH2, A64_X29, neg & 0xFFF);
-                a64_sub_x_imm_lsl12(HX_SCRATCH2, HX_SCRATCH2, (neg >> 12) & 0xFFF);
+                a64_sub_x_imm(dst_reg, A64_X29, neg & 0xFFF);
+                a64_sub_x_imm_lsl12(dst_reg, dst_reg, (neg >> 12) & 0xFFF);
             }
         } else {
             if (off <= 4095) {
-                a64_add_x_imm(HX_SCRATCH2, A64_X29, off);
+                a64_add_x_imm(dst_reg, A64_X29, off);
             } else {
-                a64_add_x_imm(HX_SCRATCH2, A64_X29, off & 0xFFF);
-                a64_add_x_imm_lsl12(HX_SCRATCH2, HX_SCRATCH2, (off >> 12) & 0xFFF);
+                a64_add_x_imm(dst_reg, A64_X29, off & 0xFFF);
+                a64_add_x_imm_lsl12(dst_reg, dst_reg, (off >> 12) & 0xFFF);
             }
         }
-        if (wide) a64_ldr_x_imm(dst_reg, HX_SCRATCH2, 0);
-        else      a64_ldr_w_imm(dst_reg, HX_SCRATCH2, 0);
+        if (wide) a64_ldr_x_imm(dst_reg, dst_reg, 0);
+        else      a64_ldr_w_imm(dst_reg, dst_reg, 0);
     }
 }
 
@@ -970,14 +972,31 @@ static int hx_fold_src_safe_at_use(int folded_inst, int src_inst, int use_inst) 
      * doesn't index. */
     if (use_pos < 0) return 0;
 
-    /* If the original source is live here, regalloc protects its register. */
+    /* If the original source is live here, regalloc protects its register
+     * -- but for a phi and an argument allowed to share one, whose
+     * intervals reach past where they are live (gc_drop_phi_edges).  Then
+     * nothing may have written the register since the folded instruction. */
+    if (gc_edge_dropped[src_inst]) {
+        int p;
+        if (folded_inst < 0 || h_blk[folded_inst] != h_blk[use_inst]) return 0;
+        p = ra_pos[folded_inst];
+        if (p < 0) return 0;
+        while (p < use_pos) {
+            if (ra_order[p] != folded_inst && ra_reg[ra_order[p]] == ra_reg[src_inst] &&
+                ra_class_of(ra_order[p]) == ra_class_of(src_inst)) return 0;
+            p = p + 1;
+        }
+    }
     if (ra_iend[src_inst] >= use_pos) return 1;
 
     /* Otherwise the fold is still safe when IRC coalesced the folded
      * instruction onto the source register: the folded interval protects
      * the same physical register, and suppressing the instruction leaves
-     * the original source value there. */
+     * the original source value there -- as far as that interval goes: in
+     * base + (idx << 3) the shift is used by the add and not by the load,
+     * and what comes between the two may have its register. */
     if (folded_inst < 0 || ra_reg[folded_inst] < 0) return 0;
+    if (ra_iend[folded_inst] < use_pos) return 0;
     src_reg = hx_slot_reg(ra_reg[src_inst]);
     folded_reg = hx_slot_reg(ra_reg[folded_inst]);
     return src_reg == folded_reg;
@@ -2631,8 +2650,12 @@ static void hx_emit_inst(int idx) {
          * HI_SEXT32 / HI_ZEXT32 to widen it for a 64-bit op, so the bare
          * `h_kind == HI_ICONST` checks further down miss it.  Peek
          * through and try the X-form imm encoders.  Covers ADD/SUB
-         * imm12 (with negate) and AND/OR/XOR logical-imm. */
-        if (wide && (k == HI_ADD || k == HI_SUB
+         * imm12 (with negate) and AND/OR/XOR logical-imm.
+         *
+         * None of the immediate forms below is for an AND/OR/XOR fused with
+         * a complement (hx_bic_fuse): its src2 is the value to complement,
+         * and `~x & 7` came out as `x & 7`. */
+        if (wide && !hx_bic_fuse[idx] && (k == HI_ADD || k == HI_SUB
                   || k == HI_AND || k == HI_OR || k == HI_XOR)) {
             int v_; long long llv;
             int ok = 0;
@@ -2667,7 +2690,7 @@ static void hx_emit_inst(int idx) {
          * AArch64 ADD/SUB take an unsigned 12-bit imm (optionally LSL #12);
          * we handle the [0, 4095] and [-4095, -1] cases without LSL.  For
          * shifts the count must fit in [0, 31] (W) or [0, 63] (X). */
-        if (s2 >= 0 && h_kind[s2] == HI_ICONST) {
+        if (!hx_bic_fuse[idx] && s2 >= 0 && h_kind[s2] == HI_ICONST) {
             int v;
             int max_shift;
             v = h_val[s2];
@@ -2724,7 +2747,7 @@ static void hx_emit_inst(int idx) {
             /* Fall through to register-register form. */
         }
         /* Symmetric: ICONST on the LEFT for commutative ops. */
-        if (s1 >= 0 && h_kind[s1] == HI_ICONST) {
+        if (!hx_bic_fuse[idx] && s1 >= 0 && h_kind[s1] == HI_ICONST) {
             int v;
             v = h_val[s1];
             if (k == HI_ADD) {
@@ -2776,20 +2799,36 @@ static void hx_emit_inst(int idx) {
                 else                         a64_sdiv_w(dst, r1, r2);
             }
         } else if (k == HI_REM) {
-            /* dst = r1 - (r1/r2)*r2.  Compute quotient into scratch, MSUB. */
+            /* dst = r1 - (r1/r2)*r2.  The quotient goes in whichever scratch
+             * the operands leave free; when they fill both (each spilled or
+             * a constant), over the dividend, which is fetched again. */
+            int q;
+            int uns;
+            uns = (h_ty[idx] & TY_UNSIGNED) != 0;
+            q = HX_SCRATCH1;
+            if (r1 == HX_SCRATCH1 && r2 != HX_SCRATCH2) q = HX_SCRATCH2;
             if (wide) {
-                if (h_ty[idx] & TY_UNSIGNED) a64_udiv_x(HX_SCRATCH1, r1, r2);
-                else                         a64_sdiv_x(HX_SCRATCH1, r1, r2);
+                if (uns) a64_udiv_x(q, r1, r2);
+                else     a64_sdiv_x(q, r1, r2);
+            } else {
+                if (uns) a64_udiv_w(q, r1, r2);
+                else     a64_sdiv_w(q, r1, r2);
+            }
+            if (q == r1) {
+                if (wide) a64_mul_x(r2, q, r2);
+                else      a64_mul_w(r2, q, r2);
+                hx_mat(s1, r1);
+                if (wide) a64_sub_x(dst, r1, r2);
+                else      a64_sub_w(dst, r1, r2);
+            } else if (wide) {
                 /* MSUB Xd, Xn, Xm, Xa: 1 00 11011 000 Rm 1 Ra Rn Rd */
                 a64_inst(0x9B008000
                          | ((r2 & 0x1F) << 16)
                          | ((r1 & 0x1F) << 10)
-                         | ((HX_SCRATCH1 & 0x1F) << 5)
+                         | ((q & 0x1F) << 5)
                          |  (dst & 0x1F));
             } else {
-                if (h_ty[idx] & TY_UNSIGNED) a64_udiv_w(HX_SCRATCH1, r1, r2);
-                else                         a64_sdiv_w(HX_SCRATCH1, r1, r2);
-                a64_msub_w(dst, HX_SCRATCH1, r2, r1);
+                a64_msub_w(dst, q, r2, r1);
             }
         } else if (k == HI_AND) {
             if (hx_bic_fuse[idx]) {

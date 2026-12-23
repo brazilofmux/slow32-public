@@ -5375,3 +5375,36 @@ initializer outright; stage08 still takes it there.)
 c-conformance has 6.10.6-pragma-stdc-placement and -in-struct (DIAG)
 and -fenv (warnings); stage08's run-tests.sh has msg_pragma_stdc and
 msg_pragma_stdc_extra, which the kit differential must see refused.
+
+### 149. [RESOLVED 2026-12-22] cc-a64 fuzzed for the first time: wrong code for the Fibonacci loop, x % y, ~x & 7, `&a[k]` in an initializer
+
+The native cross-compilers share stage08's front end and optimizer, but
+their selection, allocators and address folds are their own, and nothing
+had fuzzed them: cfuzz builds for SLOW-32.  regression/fuzz/crossfuzz.py
+gives cfuzz's programs to cc-a64 and cc-x64 and holds them to the host's
+compiler.  Of the first 400 on cc-a64, 79 were wrong.  Each of these
+could give a correct program a wrong answer:
+
+- **PHIs sharing a register** (hir_regalloc_a64.h, gc_drop_phi_edges).
+  A phi and its argument may have one register when their lives do not
+  overlap; the test for it looked only at uses by instructions other than
+  phis.  `t = a + b; a = b; b = t` in a loop gave 1 2 4 8 16, and
+  `x = c ? 2 : v` destroyed a v wanted later through another phi.  It is
+  asked exactly now, by liveness.  (GitHub issue 80 was one
+  of the special cases of the rule this replaces.)  Code is a little smaller.
+- **Folded addresses.**  `base + (i << 3)` read i's register at the load,
+  though it was kept only as far as the add.
+- **x % y.**  A constant dividend was overwritten by the quotient, and a
+  spilled operand far from the frame pointer took the other scratch
+  register for its address.
+- **~x & 7** (and |, ^ with a constant) lost the ~.
+- **Static pointers.**  `static int *p = a + 1`, `&s[1].b` and "abc" + 1
+  pointed at the start of the object, an array of them too.  cc-x64 did
+  this to all but names it took by symbol.
+- **1u / 0xFFFFFFFFu** folded as signed (src/hir_opt.h, shared; on
+  SLOW-32 that division is a call by then, and its code is unchanged).
+- The native C library's printf: `%u` from 2^31 up printed nothing,
+  INT_MIN "-", and snprintf's `%p` decimal digits after the 0x.
+
+cc-a64 is right on 3,200 programs since (both profiles).  The shapes are
+in the cross trees' shared corpus, diff-test/corpus/d42_fuzz_shapes.c.

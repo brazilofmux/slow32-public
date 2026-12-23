@@ -99,6 +99,7 @@ static int cg_dreloc_off[CG_MAX_DATA_RELOCS];
 static int cg_dreloc_kind[CG_MAX_DATA_RELOCS];
 static int cg_dreloc_idx[CG_MAX_DATA_RELOCS];
 static char *cg_dreloc_name[CG_MAX_DATA_RELOCS];
+static int cg_dreloc_add[CG_MAX_DATA_RELOCS];    /* `&a[k]`, `"abc" + k`: the bytes past the symbol */
 static int cg_ndrelocs;
 
 /* Object mode: write a .o instead of an executable. */
@@ -1520,6 +1521,7 @@ static void gen_data_sections(Node *prog) {
                     cg_dreloc_name[cg_ndrelocs] = NULL;
                 }
                 cg_dreloc_idx[cg_ndrelocs]  = ps_girel_idx[relj];
+                cg_dreloc_add[cg_ndrelocs]  = ps_girel_add[relj];
                 cg_ndrelocs = cg_ndrelocs + 1;
                 relj = relj + 1;
             }
@@ -1533,6 +1535,7 @@ static void gen_data_sections(Node *prog) {
             cg_dreloc_off[cg_ndrelocs]  = -(cg_data_len + 1);
             cg_dreloc_kind[cg_ndrelocs] = DRELOC_STRING;
             cg_dreloc_idx[cg_ndrelocs]  = cg_glob_init[i];
+            cg_dreloc_add[cg_ndrelocs]  = 0;
             cg_dreloc_name[cg_ndrelocs] = NULL;
             cg_ndrelocs = cg_ndrelocs + 1;
             j = 0;
@@ -1644,6 +1647,17 @@ static void resolve_relocations(void) {
                 }
                 fi = fi + 1;
             }
+            if (fi == cg_nfuncs) {                  /* not a function: a global */
+                fi = 0;
+                while (fi < cg_nglobals) {
+                    if (cg_strcmp(cg_dreloc_name[i], cg_glob_name[fi]) == 0) {
+                        if (cg_glob_in_bss[fi]) addr = data_base + cg_data_len + cg_glob_data_off[fi];
+                        else                    addr = data_base + cg_glob_data_off[fi];
+                        break;
+                    }
+                    fi = fi + 1;
+                }
+            }
         } else {
             int gidx;
             gidx = idx;
@@ -1659,6 +1673,7 @@ static void resolve_relocations(void) {
             /* Negative encoding = ABS64 in .data. Patch 8 bytes. */
             int doff;
             doff = -(off + 1);
+            addr = addr + cg_dreloc_add[i];
             cg_data[doff]     = addr & 0xFF;
             cg_data[doff + 1] = (addr >> 8) & 0xFF;
             cg_data[doff + 2] = (addr >> 16) & 0xFF;

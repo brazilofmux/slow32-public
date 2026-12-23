@@ -507,8 +507,8 @@ int vsnprintf(char *buf, int sz, char *fmt, va_list ap) {
             } else if (fmt[i] == 'p') {
                 pos = sn_emit(buf, sz, pos, '0');
                 pos = sn_emit(buf, sz, pos, 'x');
-                pos = sn_putu64(buf, sz, pos,
-                                (unsigned long long)va_arg(ap, char *), 0, 0);
+                pos = sn_puthex64(buf, sz, pos,
+                                  (unsigned long long)va_arg(ap, char *), 0, 0, 0);
             } else if (fmt[i] == 'f' || fmt[i] == 'F' ||
                        fmt[i] == 'g' || fmt[i] == 'G' ||
                        fmt[i] == 'e' || fmt[i] == 'E') {

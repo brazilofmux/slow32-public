@@ -56,6 +56,7 @@ static void cg_cpatch_add(char *name, int off, int kind, int addend) {
 static int   cg_dreloc_off[CG_MAX_DRELOCS];
 static int   cg_dreloc_kind[CG_MAX_DRELOCS];
 static int   cg_dreloc_idx[CG_MAX_DRELOCS];
+static int   cg_dreloc_add[CG_MAX_DRELOCS];
 static char *cg_dreloc_name[CG_MAX_DRELOCS];
 static int   cg_ndrelocs;
 

@@ -328,7 +328,7 @@ static void fmt_int(int val, int is_unsigned, int base, int width, int zero_pad,
     char buf[24];
     int i;
     int neg;
-    int uval;
+    unsigned int uval;
     int len;
     int pad;
     int d;
@@ -336,9 +336,9 @@ static void fmt_int(int val, int is_unsigned, int base, int width, int zero_pad,
     neg = 0;
     if (!is_unsigned && val < 0) {
         neg = 1;
-        uval = 0 - val;
+        uval = 0u - (unsigned int)val;
     } else {
-        uval = val;
+        uval = (unsigned int)val;
     }
 
     i = 0;
@@ -347,10 +347,10 @@ static void fmt_int(int val, int is_unsigned, int base, int width, int zero_pad,
         i = i + 1;
     } else {
         while (uval > 0) {
-            d = uval % base;
+            d = (int)(uval % (unsigned int)base);
             if (d < 10) buf[i] = '0' + d;
             else buf[i] = 'a' + d - 10;
-            uval = uval / base;
+            uval = uval / (unsigned int)base;
             i = i + 1;
         }
     }
