@@ -662,7 +662,7 @@ static bool select_remat_op_ok(uint8_t opcode) {
 // On success fills {op, src, imm}: op 0 = direct read of `reg`.
 static bool select_operand_route(translate_ctx_t *ctx,
                                  const decoded_inst_t *decoded,
-                                 const uint32_t *pcs, int inst_count,
+                                 const uint32_t *pcs,
                                  int at, int k, uint8_t reg, bool clobbered,
                                  uint8_t *op, uint8_t *src, int32_t *imm) {
     *op = 0; *src = reg; *imm = 0;
@@ -674,15 +674,14 @@ static bool select_operand_route(translate_ctx_t *ctx,
     if (!select_remat_op_ok(decoded[da].opcode)) return false;
     uint8_t s = decoded[da].rs1;
     if (defined_between(decoded, da, k, s)) return false;
-    // In-block back-edge entering in (def, XOR]: iteration 2+ re-reads the
-    // literal operand unchanged, while a remat would see any post-XOR
-    // redefinition of the source. Require source stability to block end.
+    // An in-block back-edge entering in (def, XOR]: only the first time
+    // round is the operand what its def made it.  We are here because the
+    // register is written again before the XOR, so after that it holds what
+    // the loop left in it, and the def made again would be the wrong value
+    // (tierfuzz seeds 186, 1000, 1027; DBT-47).
     for (int t = 0; t < ctx->backedge_target_count; t++) {
         uint32_t tpc = ctx->backedge_targets[t];
-        if (tpc > pcs[da] && tpc <= pcs[k]) {
-            if (defined_between(decoded, k - 1, inst_count, s)) return false;
-            break;
-        }
+        if (tpc > pcs[da] && tpc <= pcs[k]) return false;
     }
     *op = decoded[da].opcode;
     *src = s;
@@ -781,10 +780,10 @@ static void select_idiom_scan(translate_ctx_t *ctx,
                 // `addi r3,r0,255; sgtu r3,r1,r3`) leaves only the remat
                 uint8_t a_op, a_src, b_op, b_src;
                 int32_t a_imm, b_imm;
-                if (!select_operand_route(ctx, decoded, pcs, inst_count,
+                if (!select_operand_route(ctx, decoded, pcs,
                                           i0, k, a, c == a, &a_op, &a_src, &a_imm))
                     continue;
-                if (!select_operand_route(ctx, decoded, pcs, inst_count,
+                if (!select_operand_route(ctx, decoded, pcs,
                                           i0, k, b, c == b, &b_op, &b_src, &b_imm))
                     continue;
                 // T and F must survive untouched until the fusion point

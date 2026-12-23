@@ -1421,3 +1421,16 @@ a function that calls the tier and is then left out, with another after it
 in the same wave.  The queue is taken back too.  Found by reading, by the
 agent writing ftier_x64.c.  tests/ftier-big.sh now has such a pair, which
 gave wrong answers under `S32_FTIER=all` before.
+
+## 47. A Select in a Loop Compared What Its Operand Was Before the Loop (FIXED 2026-12-23)
+
+x86-64 only.  `select_idiom_scan` turns the backend's branchless select
+(setcc, 0 - c, and, xor) into CMP + CMOVcc at the last XOR.  Where a compare
+operand is written again between the setcc and there, it is made again from
+its def (`addi r1, r5, -4`).  With that def before a loop in the same block
+and the select inside, that is right on the first turn alone: afterwards the
+operand is what the loop left in it.  The guard for this looked at whether
+the def's *source* was stable, which does not help; now such a back-edge
+refuses the fusion.  Not seen with -R, -2 or -3.  Found by tierfuzz.py on its
+first runs on x86-64 (seeds 186, 1000, 1027: 11 programs in 1,800), in the
+blocks and not the tier.  regression/tests/bug-dbt-select-fuse-loop-remat.
