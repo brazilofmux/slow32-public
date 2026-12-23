@@ -4146,6 +4146,23 @@ static bool emit_hook_stub_a64(translate_ctx_t *ctx, translated_block_t *block, 
     return !e->overflow;
 }
 
+// The stub of a tier's function: the function returns into it from under
+// the blocks, which may be flushed before it returns, so the stub is where
+// no flush takes it back (DBT-48; translate.c has x86-64's).
+#define TIER_STUB_BYTES 384
+static uint8_t *tier_stub_a64(translate_ctx_t *ctx, int idx, bool may_flush) {
+    dbt_hook_t *hk = &ctx->cpu->hooks[idx];
+    if (hk->stub) return hk->stub;
+    uint8_t *code = cache_keep(ctx->cache, TIER_STUB_BYTES, may_flush);
+    if (!code) return NULL;
+    translated_block_t none;
+    memset(&none, 0, sizeof(none));
+    emit_init(&ctx->emit, code, TIER_STUB_BYTES);
+    if (!emit_hook_stub_a64(ctx, &none, idx) || ctx->emit.overflow) return NULL;
+    dbt_clear_icache(code, code + emit_offset(&ctx->emit));
+    return hk->stub = code;
+}
+
 static bool emit_native_memcmp_stub_a64(translate_ctx_t *ctx, translated_block_t *block) {
     emit_ctx_t *e = &ctx->emit;
 
@@ -4845,12 +4862,30 @@ static translated_block_t *try_emit_intrinsic_a64(translate_ctx_t *ctx, uint32_t
     block_cache_t *cache = ctx->cache;
     if (!cache) return NULL;
 
+    uint8_t *kept = NULL;
+    if (hook >= 0 && cpu->hooks[hook].tier_fn) {
+        kept = tier_stub_a64(ctx, hook, true);
+        if (!kept) return NULL;                 // no room: it stays in the blocks
+    }
+
     // Allocate block
     translated_block_t *block = cache_alloc_block(cache, guest_pc);
     if (!block) {
         cache_flush(cache);
         block = cache_alloc_block(cache, guest_pc);
         if (!block) return NULL;
+    }
+
+    if (kept) {
+        memset(block, 0, sizeof(*block));
+        block->guest_pc = guest_pc;
+        block->host_code = kept;
+        block->guest_size = 4;
+        block->flags |= BLOCK_FLAG_INDIRECT | BLOCK_FLAG_RETURN;
+        native_stub_count++;
+        cache_insert(cache, block);
+        cache_chain_incoming(cache, block);
+        return block;
     }
 
     uint8_t *code_start = cache_get_code_ptr(cache);
@@ -4929,20 +4964,11 @@ bool dbt_ftier_patch_entry(translate_ctx_t *ctx, uint32_t pc) {
     if (!cache || hook < 0) return false;
     translated_block_t *old = cache_lookup(cache, pc);
     if (!old || !(old->flags & BLOCK_FLAG_FTCOUNT)) return false;
-    uint8_t *code = cache_get_code_ptr(cache);
-    uint32_t room = cache->code_buffer_size - (uint32_t)(code - cache->code_buffer);
-    if (room < 4096) return false;              // no flush here: frames may be in the buffer
-    translated_block_t *stub = cache_alloc_block(cache, pc);
-    if (!stub) return false;
     dbt_jit_writable_begin();
-    emit_init(&ctx->emit, code, room);
-    stub->guest_pc = pc;
-    stub->host_code = code;
     ctx->guest_pc = pc;
-    bool ok = emit_hook_stub_a64(ctx, stub, hook) && !ctx->emit.overflow;
+    uint8_t *code = tier_stub_a64(ctx, hook, false);        // (a flush would take `old')
+    bool ok = code != NULL;
     if (ok) {
-        stub->host_size = emit_offset(&ctx->emit);
-        cache_commit_code(cache, stub->host_size);
         int64_t d = (code - (uint8_t *)old->host_code) / 4;
         *(uint32_t *)old->host_code = 0x14000000u | ((uint32_t)d & 0x03FFFFFFu);   // b stub
         dbt_clear_icache(old->host_code, (uint8_t *)old->host_code + 4);
