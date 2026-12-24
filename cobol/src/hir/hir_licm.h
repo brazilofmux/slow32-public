@@ -84,23 +84,20 @@ static int licm_stat_split;
 static char *sp_inbody;
 static char *sp_post;
 static char *sp_bad;
+static char *sp_where;        /* block -> SP_* for the loop being split */
+#define SP_BEFORE 0           /* in the preheader or above the loop */
+#define SP_INBODY 1
+#define SP_POST   2           /* the preheader dominates it: after the loop */
+#define SP_OTHER  3
 
 /* --- Scratch for loop body --- */
 static int *licm_body;        /* a loop's blocks */
 
 /* --- Helpers --- */
 
-/* Does block a dominate block b?  Walk ssa_idom[] chain from b. */
+/* Does block a dominate block b? */
 static int licm_dominates(int a, int b) {
-    int depth;
-    depth = 0;
-    while (b >= 0 && depth < hir_blk_cap) {
-        if (b == a) return 1;
-        if (b == ssa_idom[b]) return 0;  /* root */
-        b = ssa_idom[b];
-        depth = depth + 1;
-    }
-    return 0;
+    return ssa_dominates(a, b);
 }
 
 /* Is b -> s a back edge: does s dominate b?  A block that dominates
@@ -149,6 +146,7 @@ static void licm_tables(void) {
     hir_inst_table((char **)&sp_inbody, (int)sizeof(char));
     hir_inst_table((char **)&sp_post, (int)sizeof(char));
     hir_inst_table((char **)&sp_bad, (int)sizeof(char));
+    hir_blk_table((char **)&sp_where, (int)sizeof(char));
     hir_inst_table((char **)&licm_ucnt, (int)sizeof(int));
 }
 
@@ -704,13 +702,27 @@ static void licm_rewrite(void) {
  * ---------------------------------------------------------------- */
 
 /* Classify one use of value v occurring in block ub, for licm_split. */
-static void sp_use(int v, int ub, int pre, int header) {
+static void sp_use(int v, int ub) {
+    int w;
     if (v < 0) return;
-    if (ub < 0 || ub >= bb_nblk) { sp_bad[v] = 1; return; }
-    if (ssa_vis[ub]) { sp_inbody[v] = 1; return; }
-    if (ub == pre || licm_dominates(ub, header)) return;   /* pre-loop */
-    if (licm_dominates(pre, ub)) { sp_post[v] = 1; return; }
-    sp_bad[v] = 1;
+    w = SP_OTHER;
+    if (ub >= 0 && ub < bb_nblk) w = sp_where[ub];
+    if (w == SP_INBODY) sp_inbody[v] = 1;
+    else if (w == SP_POST) sp_post[v] = 1;
+    else if (w == SP_OTHER) sp_bad[v] = 1;
+}
+
+/* Where each block stands to the loop, for sp_use */
+static void sp_place(int pre, int header) {
+    int b;
+    b = 0;
+    while (b < bb_nblk) {
+        if (ssa_vis[b]) sp_where[b] = SP_INBODY;
+        else if (b == pre || licm_dominates(b, header)) sp_where[b] = SP_BEFORE;
+        else if (licm_dominates(pre, b)) sp_where[b] = SP_POST;
+        else sp_where[b] = SP_OTHER;
+        b = b + 1;
+    }
 }
 
 static int sp_new_inst(int kind, int ty, int s1, int s2, int val, int blk) {
@@ -745,6 +757,18 @@ static int sp_new_inst(int kind, int ty, int s1, int s2, int val, int blk) {
     return cl;
 }
 
+/* Can value v be split around the loop, as far as v itself goes: is it
+ * defined before the loop, and worth a register? */
+static int sp_able(int v, int header) {
+    int k;
+    int b;
+    k = h_kind[v];
+    b = h_blk[v];
+    if (k == HI_NOP || b < 0 || b >= bb_nblk || ssa_vis[b]) return 0;
+    if (!licm_dominates(b, header)) return 0;
+    return hi_has_value(k) && k != HI_CALL && k != HI_CALLHI && !hi_inst_remat(v);
+}
+
 static void licm_split(int header) {
     int pre;
     int i;
@@ -762,7 +786,14 @@ static void licm_split(int header) {
     pre = ssa_idom[header];
     if (pre < 0 || pre >= bb_nblk || ssa_vis[pre]) return;
 
+    /* Most loops of a large function have no value to split: say so
+     * before every use in it is looked at. */
     lim = h_ninst;
+    v = 0;
+    while (v < lim && !sp_able(v, header)) v = v + 1;
+    if (v == lim) return;
+    sp_place(pre, header);
+
     i = 0;
     while (i < lim) {
         sp_inbody[i] = 0;
@@ -779,18 +810,17 @@ static void licm_split(int header) {
         if (k == HI_PHI && h_pbase[i] >= 0) {
             j = 0;
             while (j < h_pcnt[i]) {
-                sp_use(h_pval[h_pbase[i] + j], h_pblk[h_pbase[i] + j],
-                       pre, header);
+                sp_use(h_pval[h_pbase[i] + j], h_pblk[h_pbase[i] + j]);
                 j = j + 1;
             }
         } else {
-            if (h_src1[i] >= 0) sp_use(h_src1[i], h_blk[i], pre, header);
+            if (h_src1[i] >= 0) sp_use(h_src1[i], h_blk[i]);
             if (h_src2[i] >= 0 && ho_src2_is_ref(k))
-                sp_use(h_src2[i], h_blk[i], pre, header);
+                sp_use(h_src2[i], h_blk[i]);
             if ((k == HI_CALL || k == HI_CALLP) && h_cbase[i] >= 0) {
                 j = 0;
                 while (j < h_val[i]) {
-                    sp_use(h_carg[h_cbase[i] + j], h_blk[i], pre, header);
+                    sp_use(h_carg[h_cbase[i] + j], h_blk[i]);
                     j = j + 1;
                 }
             }
@@ -802,11 +832,7 @@ static void licm_split(int header) {
     v = 0;
     while (v < lim && nsplit < 8) {
         k = h_kind[v];
-        if (k == HI_NOP || !hi_has_value(k) || hi_inst_remat(v) ||
-            k == HI_CALL || k == HI_CALLHI ||
-            sp_inbody[v] || sp_bad[v] || !sp_post[v] ||
-            h_blk[v] < 0 || h_blk[v] >= bb_nblk || ssa_vis[h_blk[v]] ||
-            !licm_dominates(h_blk[v], header)) { v = v + 1; continue; }
+        if (sp_inbody[v] || sp_bad[v] || !sp_post[v] || !sp_able(v, header)) { v = v + 1; continue; }
 
         split_frame = split_frame + 4;
         a_inst = sp_new_inst(HI_ALLOCA, TY_INT, -1, -1, 0 - split_frame, pre);
@@ -831,9 +857,7 @@ static void licm_split(int header) {
                     if (h_pval[h_pbase[i] + j] == v) {
                         int ub;
                         ub = h_pblk[h_pbase[i] + j];
-                        if (ub >= 0 && ub < bb_nblk && !ssa_vis[ub] &&
-                            ub != pre && !licm_dominates(ub, header) &&
-                            licm_dominates(pre, ub)) {
+                        if (ub >= 0 && ub < bb_nblk && sp_where[ub] == SP_POST) {
                             int ld;
                             int x;
                             ld = -1;
@@ -870,9 +894,7 @@ static void licm_split(int header) {
                         j = j + 1;
                     }
                 }
-                if (!refs || ub < 0 || ub >= bb_nblk || ssa_vis[ub] ||
-                    ub == pre || licm_dominates(ub, header) ||
-                    !licm_dominates(pre, ub)) {
+                if (!refs || ub < 0 || ub >= bb_nblk || sp_where[ub] != SP_POST) {
                     i = i + 1;
                     continue;
                 }

@@ -38,6 +38,8 @@ static int ssa_rpo_cnt;
 
 /* --- Dominators --- */
 static int *ssa_idom;
+static int *ssa_dpre;          /* its place in a walk of the dominator tree, -1 if unreachable */
+static int *ssa_dsize;         /* the blocks it dominates, itself included */
 
 /* --- Dominance frontier --- */
 /* Block b's frontier is ssa_dfc[b] entries at ssa_dfv + ssa_dfo[b], in
@@ -433,6 +435,54 @@ static int ssa_intersect(int b1, int b2) {
     return b1;
 }
 
+/* Number the dominator tree, so that ssa_dominates need not climb it: a
+ * block's descendants are the ssa_dsize[b] numbers from ssa_dpre[b].  In
+ * reverse postorder a block comes after its dominator. */
+static void ssa_number_dtree(void) {
+    int b;
+    int d;
+    int ri;
+
+    b = 0;
+    while (b < bb_nblk) {
+        ssa_dpre[b] = -1;
+        ssa_dsize[b] = 0;
+        b = b + 1;
+    }
+    ri = ssa_rpo_cnt - 1;
+    while (ri > 0) {
+        b = ssa_rpo_ord[ri];
+        ssa_dsize[b] = ssa_dsize[b] + 1;
+        d = ssa_idom[b];
+        if (d >= 0) ssa_dsize[d] = ssa_dsize[d] + ssa_dsize[b];
+        ri = ri - 1;
+    }
+    ssa_dsize[0] = ssa_dsize[0] + 1;
+    ssa_dpre[0] = 0;
+    ssa_tmp1[0] = 1;               /* the next number free under each block */
+    ri = 1;
+    while (ri < ssa_rpo_cnt) {
+        b = ssa_rpo_ord[ri];
+        d = ssa_idom[b];
+        if (d >= 0) {
+            ssa_dpre[b] = ssa_tmp1[d];
+            ssa_tmp1[d] = ssa_tmp1[d] + ssa_dsize[b];
+            ssa_tmp1[b] = ssa_dpre[b] + 1;
+        }
+        ri = ri + 1;
+    }
+}
+
+/* Does block a dominate block b?  (A block dominates itself; an
+ * unreachable one dominates, and is dominated by, no other.) */
+static int ssa_dominates(int a, int b) {
+    int a_to_b;
+    if (a < 0 || b < 0) return 0;
+    if (a == b) return 1;
+    a_to_b = ssa_dpre[b] - ssa_dpre[a];
+    return a_to_b > 0 && a_to_b < ssa_dsize[a];     /* (no size: unreachable) */
+}
+
 static void ssa_compute_idom(void) {
     int changed;
     int ri;
@@ -474,6 +524,7 @@ static void ssa_compute_idom(void) {
             ri = ri + 1;
         }
     }
+    ssa_number_dtree();
 }
 
 /* ------------------------------------------------------------ */
@@ -1161,129 +1212,123 @@ static void ssa_rename(void) {
  * ================================================================= */
 static int ssa_split_pairs;
 
+/* what the splitter knows of each instruction and alloca: */
+static int *sp_home;            /* inst -> the alloca (hl_ainst's index) whose lo or
+                                 * hi address it is, -1 if neither */
+static char *sp_hi;             /* inst -> 1 for a hi address, ADDI(A, 4) */
+static int *sp_nhi;             /* alloca -> its hi addresses, -1 once refused */
+static int sp_n;                /* the instructions there were to begin with */
+
+/* The use of v is one no half can have: refuse v's alloca.  hi says which
+ * addresses are being judged. */
+static void sp_refuse(int v, int hi) {
+    if (v < 0 || v >= sp_n || sp_home[v] < 0 || sp_hi[v] != hi) return;
+    if (sp_nhi[sp_home[v]] >= 0 && getenv("HIR_RA_DEBUG")) {
+        fdputs("PAIRSPLIT refused alloca=", 2);
+        fdputuint(2, (unsigned)hl_ainst[sp_home[v]]);
+        fdputc(10, 2);
+    }
+    sp_nhi[sp_home[v]] = -1;
+}
+
+/* Judge instruction i's uses of the lo addresses (hi 0) or the hi ones (1) */
+static void sp_judge(int i, int hi) {
+    int k;
+    int q;
+    int v;
+    k = h_kind[i];
+    v = h_src1[i];
+    if (v >= 0 && v < sp_n && v != i && sp_home[v] >= 0 && sp_hi[v] == hi) {
+        if ((k == HI_LOAD || k == HI_STORE) && ty_size(h_ty[i]) == 4 &&
+            !ty_is_fp(h_ty[i]) && h_val[i] == 0) {
+            /* an access to that half */
+        } else if (!hi && k == HI_ADDI && h_val[i] == 4) {
+            sp_home[i] = sp_home[v];
+            sp_hi[i] = 1;
+            if (sp_nhi[sp_home[v]] >= 0) {
+                sp_nhi[sp_home[v]] = sp_nhi[sp_home[v]] + 1;
+                if (sp_nhi[sp_home[v]] > 256) sp_refuse(v, hi);
+            }
+        } else {
+            sp_refuse(v, hi);
+        }
+    }
+    if (k != HI_BR && k != HI_BRC && k != HI_PHI && h_src2[i] != i)
+        sp_refuse(h_src2[i], hi);
+    if ((k == HI_CALL || k == HI_CALLP || k == HI_A64_DBT_TRAMPOLINE ||
+         k == HI_X64_DBT_TRAMPOLINE) && h_cbase[i] >= 0) {
+        q = 0;
+        while (q < h_val[i]) { sp_refuse(h_carg[h_cbase[i] + q], hi); q = q + 1; }
+    }
+    if (k == HI_PHI && h_pbase[i] >= 0) {
+        q = 0;
+        while (q < h_pcnt[i]) { sp_refuse(h_pval[h_pbase[i] + q], hi); q = q + 1; }
+    }
+}
+
+/* (The function is read a fixed number of times, not once for each local:
+ * a machine-written one has thousands of both.  selfhost ISSUES-152) */
 static void ssa_split_pair_allocas(void) {
     int j;
     int i;
     int k;
-    int q;
+    int v;
     int a_inst;
-    int nhi;
-    /* One ADDI(A, 4) per hi-half access site.  Eight was enough for a
-     * loop's double and not for an i64 that a function touches in
-     * every arm: sqlite3GetToken's `i64 i` has sixteen, so it stayed in
-     * the frame -- 116 reloads where clang's build has two -- and so
-     * did sqlite3VdbeExec's nVmStep (selfhost ISSUES-98). */
-    int hi_nodes[256];
+    int ah;
+    int na;
+    int any;
+    int *half;                  /* alloca -> its hi half's, -1 if not split */
 
+    na = hl_nalloca;
+    any = 0;
     j = 0;
-    while (j < hl_nalloca) {
-        int ok;
-        int ah;
+    while (j < na && !any) {
         a_inst = hl_ainst[j];
-        if (a_inst < 0 || h_kind[a_inst] != HI_ALLOCA ||
-            ty_size(h_ty[a_inst]) != 8 || ty_is_struct(h_ty[a_inst])) {
-            j = j + 1;
-            continue;
-        }
+        if (a_inst >= 0 && h_kind[a_inst] == HI_ALLOCA &&
+            ty_size(h_ty[a_inst]) == 8 && !ty_is_struct(h_ty[a_inst])) any = 1;
+        j = j + 1;
+    }
+    if (!any) return;
 
-        ok = 1;
-        nhi = 0;
+    sp_n = h_ninst;
+    sp_home = (int *)malloc((unsigned)sp_n * sizeof(int));
+    sp_hi = (char *)malloc((unsigned)sp_n);
+    sp_nhi = (int *)malloc((unsigned)na * sizeof(int));
+    half = (int *)malloc((unsigned)na * sizeof(int));
+    if (!sp_home || !sp_hi || !sp_nhi || !half) {
+        fdputs("s12cc: out of memory\n", 2);
+        exit(1);
+    }
+    i = 0;
+    while (i < sp_n) { sp_home[i] = -1; sp_hi[i] = 0; i = i + 1; }
+    j = 0;
+    while (j < na) {
+        half[j] = -1;
+        sp_nhi[j] = -1;
+        a_inst = hl_ainst[j];
+        if (a_inst >= 0 && h_kind[a_inst] == HI_ALLOCA && sp_home[a_inst] < 0 &&
+            ty_size(h_ty[a_inst]) == 8 && !ty_is_struct(h_ty[a_inst])) {
+            sp_home[a_inst] = j;
+            sp_nhi[j] = 0;
+        }
+        j = j + 1;
+    }
+    /* The hi addresses must feed only word loads and stores: they are
+     * judged when all of them are known. */
+    k = 0;
+    while (k < 2) {
         i = 0;
-        while (i < h_ninst && ok) {
-            k = h_kind[i];
-            if (k == HI_NOP) { i = i + 1; continue; }
-            if (h_src1[i] == a_inst) {
-                if ((k == HI_LOAD || k == HI_STORE) &&
-                    ty_size(h_ty[i]) == 4 && !ty_is_fp(h_ty[i]) &&
-                    h_val[i] == 0) {
-                    /* lo-half access: stays on A */
-                } else if (k == HI_ADDI && h_val[i] == 4) {
-                    if (nhi >= 256) { ok = 0; }
-                    else { hi_nodes[nhi] = i; nhi = nhi + 1; }
-                } else {
-                    ok = 0;
-                }
-            }
-            if (ok && h_src2[i] == a_inst &&
-                k != HI_BR && k != HI_BRC && k != HI_PHI)
-                ok = 0;
-            if (!ok && getenv("HIR_RA_DEBUG")) {
-                fdputs("PAIRSPLIT refused alloca=", 2);
-                fdputuint(2, (unsigned)a_inst);
-                fdputs(" at inst=", 2);
-                fdputuint(2, (unsigned)i);
-                fdputs(" kind=", 2);
-                fdputuint(2, (unsigned)k);
-                fdputs(" ty=", 2);
-                fdputuint(2, (unsigned)h_ty[i]);
-                fdputs(" val=", 2);
-                fdputuint(2, (unsigned)h_val[i]);
-                fdputc(10, 2);
-            }
-            if (ok && (k == HI_CALL || k == HI_CALLP ||
-                       k == HI_A64_DBT_TRAMPOLINE ||
-                       k == HI_X64_DBT_TRAMPOLINE) && h_cbase[i] >= 0) {
-                q = 0;
-                while (q < h_val[i]) {
-                    if (h_carg[h_cbase[i] + q] == a_inst) ok = 0;
-                    q = q + 1;
-                }
-            }
-            if (ok && k == HI_PHI && h_pbase[i] >= 0) {
-                q = 0;
-                while (q < h_pcnt[i]) {
-                    if (h_pval[h_pbase[i] + q] == a_inst) ok = 0;
-                    q = q + 1;
-                }
-            }
+        while (i < sp_n) {
+            if (h_kind[i] != HI_NOP) sp_judge(i, k);
             i = i + 1;
         }
+        k = k + 1;
+    }
 
-        /* The hi-address nodes must feed only word loads/stores. */
-        q = 0;
-        while (q < nhi && ok) {
-            int hn;
-            hn = hi_nodes[q];
-            i = 0;
-            while (i < h_ninst && ok) {
-                k = h_kind[i];
-                if (k == HI_NOP || i == hn) { i = i + 1; continue; }
-                if (h_src1[i] == hn) {
-                    if (!((k == HI_LOAD || k == HI_STORE) &&
-                          ty_size(h_ty[i]) == 4 && !ty_is_fp(h_ty[i]) &&
-                          h_val[i] == 0))
-                        ok = 0;
-                }
-                if (ok && h_src2[i] == hn &&
-                    k != HI_BR && k != HI_BRC && k != HI_PHI)
-                    ok = 0;
-                if (ok && (k == HI_CALL || k == HI_CALLP ||
-                           k == HI_A64_DBT_TRAMPOLINE ||
-                           k == HI_X64_DBT_TRAMPOLINE) && h_cbase[i] >= 0) {
-                    int p;
-                    p = 0;
-                    while (p < h_val[i]) {
-                        if (h_carg[h_cbase[i] + p] == hn) ok = 0;
-                        p = p + 1;
-                    }
-                }
-                if (ok && k == HI_PHI && h_pbase[i] >= 0) {
-                    int p;
-                    p = 0;
-                    while (p < h_pcnt[i]) {
-                        if (h_pval[h_pbase[i] + p] == hn) ok = 0;
-                        p = p + 1;
-                    }
-                }
-                i = i + 1;
-            }
-            q = q + 1;
-        }
-
-        if (!ok) {
-            j = j + 1;
-            continue;
-        }
+    j = 0;
+    while (j < na) {
+        if (sp_nhi[j] < 0) { j = j + 1; continue; }
+        a_inst = hl_ainst[j];
         hl_alloca_room(1);
 
         /* Mint the hi-half alloca (same 8-byte slot, upper word). */
@@ -1308,26 +1353,31 @@ static void ssa_split_pair_allocas(void) {
         hl_nalloca = hl_nalloca + 1;
 
         h_ty[a_inst] = TY_INT;
-
-        q = 0;
-        while (q < nhi) {
-            int hn;
-            hn = hi_nodes[q];
-            i = 0;
-            while (i < h_ninst) {
-                if (h_kind[i] != HI_NOP && h_src1[i] == hn &&
-                    (h_kind[i] == HI_LOAD || h_kind[i] == HI_STORE))
-                    h_src1[i] = ah;
-                i = i + 1;
-            }
-            h_kind[hn] = HI_NOP;
-            h_src1[hn] = -1;
-            h_src2[hn] = -1;
-            q = q + 1;
-        }
-
+        half[j] = ah;
         j = j + 1;
     }
+
+    i = 0;
+    while (i < sp_n) {
+        v = h_src1[i];
+        if ((h_kind[i] == HI_LOAD || h_kind[i] == HI_STORE) &&
+            v >= 0 && v < sp_n && sp_hi[v] && half[sp_home[v]] >= 0)
+            h_src1[i] = half[sp_home[v]];
+        i = i + 1;
+    }
+    i = 0;
+    while (i < sp_n) {
+        if (sp_hi[i] && half[sp_home[i]] >= 0) {
+            h_kind[i] = HI_NOP;
+            h_src1[i] = -1;
+            h_src2[i] = -1;
+        }
+        i = i + 1;
+    }
+    free(sp_home);
+    free(sp_hi);
+    free(sp_nhi);
+    free(half);
 }
 
 /* =================================================================
@@ -1376,6 +1426,8 @@ static void ssa_tables(void) {
     hir_blk_table((char **)&ssa_npred, (int)sizeof(int));
     hir_blk_table((char **)&ssa_rpo, (int)sizeof(int));
     hir_blk_table((char **)&ssa_rpo_ord, (int)sizeof(int));
+    hir_blk_table((char **)&ssa_dpre, (int)sizeof(int));
+    hir_blk_table((char **)&ssa_dsize, (int)sizeof(int));
     hir_blk_table((char **)&ssa_idom, (int)sizeof(int));
     hir_blk_table((char **)&ssa_dfo, (int)sizeof(int));
     hir_blk_table((char **)&ssa_dfc, (int)sizeof(int));

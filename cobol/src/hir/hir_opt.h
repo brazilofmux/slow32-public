@@ -639,16 +639,7 @@ static int ho_branch_simplify(void) {
 /* Does block a strictly dominate block b?  (ho_block_dominates, below,
  * is the same walk; this pass comes first in the file.) */
 static int ho_phi_sdom(int a, int b) {
-    int depth;
-    if (a == b || a < 0 || b < 0) return 0;
-    depth = 0;
-    while (depth < hir_blk_cap) {
-        if (b == ssa_idom[b]) return 0;  /* root */
-        b = ssa_idom[b];
-        if (b == a) return 1;
-        depth = depth + 1;
-    }
-    return 0;
+    return a != b && ssa_dominates(a, b);
 }
 
 static int ho_phi_simplify(void) {
@@ -1771,17 +1762,9 @@ static int ho_mem_avail(void) {
  * Multi-store allocas need phi insertion (full mem2reg); we punt those.
  * ---------------------------------------------------------------- */
 
-/* Does block `a` dominate block `b`? Walks ssa_idom[] from b. */
+/* Does block `a` dominate block `b`? */
 static int ho_block_dominates(int a, int b) {
-    int depth;
-    depth = 0;
-    while (b >= 0 && depth < hir_blk_cap) {
-        if (b == a) return 1;
-        if (b == ssa_idom[b]) return 0;  /* root */
-        b = ssa_idom[b];
-        depth = depth + 1;
-    }
-    return 0;
+    return ssa_dominates(a, b);
 }
 
 /* Each alloca's references, ascending, threaded through ho_ps_next:

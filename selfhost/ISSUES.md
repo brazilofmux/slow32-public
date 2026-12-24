@@ -5503,16 +5503,31 @@ with runtime/ and had its own copy of the others' mistakes.  Its own were
 `malloc` above 1 GB, and `remove` of a directory, which only ever unlinked.
 regression/run-libc-fuzz.sh compares random calls on both with the host's.
 
-### 152. [OPEN] stage08 is slow on a very large function full of 8-byte locals
+### 152. [RESOLVED 2026-12-24] stage08 was slow on a very large function
 
-Compile time only; the code is right.  `ssa_split_pair_allocas` (hir_ssa.h)
-reads every instruction of the function for each 8-byte alloca, and again for
-each address of a high half, so a function's cost grows with the square of its
-size and worse.  C that s32-sbc writes for BASIC sums of 250 terms (600 KB, one
-function of it with some 600 temporaries) takes ten minutes, where clang takes
-a second; `licm_dominates`, which walks the dominator chain for each question,
-is next (22% of the same compiler on calls nested 60 deep, 26 s).  One pass
-that notes each alloca's uses, and numbering the dominator tree, would do.
-Four copies of hir_ssa.h (cobol/src/hir, fortran/src, sbc/bc/hir).  Found
-2026-12-24 by the first sizes of sbc/tests/native/longsums.bas and
-deepcalls.bas, which are smaller now.
+Compile time only; the code was right, and it is the same code now, byte for
+byte.  C that s32-sbc writes for BASIC sums of 250 terms (600 KB, one function
+of it most of that) took ten minutes and takes five seconds; calls nested 60
+deep took 26 seconds and take four.  Found by the first sizes of
+sbc/tests/native/longsums.bas and deepcalls.bas.  Each of these read the whole
+function, or climbed the dominator tree, once for every something:
+
+- `ssa_split_pair_allocas`, for each 8-byte local and each address of a high
+  half: three passes for all of them now.
+- "does a dominate b", asked by the hoister, the optimizer and the allocator:
+  the tree is numbered when it is made (`ssa_number_dtree`), and the answer is
+  two comparisons.
+- `hcg_addi_folds_away`, for each address, to find its users: a list of them,
+  made once (`hcg_note_users`).
+- `licm_split`, for each loop: it looks first for a value it could split, and
+  places each block, not each use, against the loop.
+- `gc_simplify`, for each node, from node zero: from the lowest that can be
+  ready.
+- `ra_init_phys_regs`, which rebuilt the register tables each time anything
+  asked how many registers there are: when r30's use changes.
+
+The same in cobol/src/hir, fortran/src (f77 and pli) and sbc/bc/hir.  Old and
+new write the same assembly for 873 C files, SQLite, 3,345 BASIC, 1,543 COBOL,
+7,113 Fortran and 536 PL/I sources.  `ho_dominates` (common subexpressions), which
+gives up after 200 steps, is left as it is: looking further would change the
+code.

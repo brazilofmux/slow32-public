@@ -964,6 +964,10 @@ static int *hcg_argmap;
  * instructions (hir_tab_add, hir.h): registered once, before any
  * block of the first function is made. */
 static int hcg_tables_done;
+static int *hcg_u1;             /* (hcg_note_users) */
+static int *hcg_u1_next;
+static char *hcg_u2;
+
 static void hcg_tables(void) {
     if (hcg_tables_done) return;
     hcg_tables_done = 1;
@@ -979,6 +983,9 @@ static void hcg_tables(void) {
     hir_blk_table((char **)&hcg_rp_path, (int)sizeof(int));
     hir_blk_table((char **)&hcg_rp_wl, (int)sizeof(int));
     hir_inst_table((char **)&hcg_ret_direct, (int)sizeof(char));
+    hir_inst_table((char **)&hcg_u1, (int)sizeof(int));
+    hir_inst_table((char **)&hcg_u1_next, (int)sizeof(int));
+    hir_inst_table((char **)&hcg_u2, (int)sizeof(char));
     hir_inst_table((char **)&hcg_usecnt, (int)sizeof(char));
     hir_inst_table((char **)&hcg_rp_stamp, (int)sizeof(int));
     hir_inst_table((char **)&hcg_rp_inner, (int)sizeof(char));
@@ -3030,7 +3037,27 @@ static int hcg_addi_lnt(int i) {
     return -1;
 }
 
-static int hcg_dbg_addi[6];
+
+/* The instructions that take v as src1: hcg_u1[v], then hcg_u1_next from
+ * each; hcg_u2[v] when one takes it as src2 alone.  Made once the
+ * instructions are final, so that asking who uses an address does not read
+ * the whole function (selfhost ISSUES-152). */
+static void hcg_note_users(void) {
+    int i;
+    i = 0;
+    while (i < h_ninst) { hcg_u1[i] = -1; hcg_u2[i] = 0; i = i + 1; }
+    i = 0;
+    while (i < h_ninst) {
+        if (h_src1[i] >= 0 && h_src1[i] < h_ninst) {
+            hcg_u1_next[i] = hcg_u1[h_src1[i]];
+            hcg_u1[h_src1[i]] = i;
+        }
+        if (h_src2[i] >= 0 && h_src2[i] < h_ninst && h_src2[i] != h_src1[i])
+            hcg_u2[h_src2[i]] = 1;
+        i = i + 1;
+    }
+}
+
 static int hcg_addi_folds_away_d(int idx, int depth);
 
 static int hcg_addi_folds_away(int idx) {
@@ -3045,7 +3072,6 @@ static int hcg_addi_folds_away_d(int idx, int depth) {
     int off;
     int lnt_i;
 
-    hcg_dbg_addi[0]++;
     if (depth > 4) return 0;
     if (h_kind[idx] != HI_ADDI) return 0;
     /* A spilled ADDI folds away as well: its folding consumers read the
@@ -3054,21 +3080,22 @@ static int hcg_addi_folds_away_d(int idx, int depth) {
      * definition for nothing -- round16's in[k] addresses, eight dead
      * stores, once correct SSA left the allocator no copies to split
      * at (test_respill). */
-    if (bg_uses[idx] <= 0) { hcg_dbg_addi[2]++; return 0; }
+    if (bg_uses[idx] <= 0) return 0;
+    if (hcg_u2[idx]) return 0;               /* used as a value somewhere */
 
     users = 0;
     folded = 0;
-    i = 0;
-    while (i < h_ninst) {
+    i = hcg_u1[idx];
+    while (i >= 0) {
         int k2;
         k2 = h_kind[i];
-        if (h_src1[i] == idx && (k2 == HI_LOAD || k2 == HI_STORE)) {
+        if (k2 == HI_LOAD || k2 == HI_STORE) {
             users = users + 1;
             lnt_i = hcg_addi_lnt(i);
             if (lnt_i != BG_FADDR && lnt_i != BG_SADDR &&
                 hcg_addr_base_off(idx, &base_i, &off) && base_i != idx && hcg_is_i12(off))
                 folded = folded + 1;
-        } else if (h_src1[i] == idx && k2 == HI_ADDI) {
+        } else if (k2 == HI_ADDI) {
             /* DIVERGENCE (f77, port upstream): an ADDI stacked on an
              * ADDI -- a double's +4 hi-word address on top of a folded
              * subscript displacement -- counts as folded exactly when
@@ -3077,23 +3104,17 @@ static int hcg_addi_folds_away_d(int idx, int depth) {
              * predicate refused them and materialized dead ADDIs. */
             users = users + 1;
             if (hcg_addi_folds_away_d(i, depth + 1)) folded = folded + 1;
-        } else if (h_src1[i] == idx || h_src2[i] == idx) {
-            hcg_dbg_addi[3]++;
-            return 0;                        /* used as a value somewhere */
+        } else {
+            return 0;                        /* used as a value */
         }
-        i = i + 1;
+        i = hcg_u1_next[i];
     }
     /* Requiring users == bg_uses[idx] proves this scan saw EVERY use --
      * bg_uses also counts call arguments and phi operands, which this
      * walk does not look at.  One ADDI commonly feeds both the hi load
      * and the hi store of the same double, so several uses is normal;
      * what matters is that they all fold. */
-    if (!(users > 0 && users == folded && users == bg_uses[idx])) {
-        hcg_dbg_addi[4]++;
-        return 0;
-    }
-    hcg_dbg_addi[5]++;
-    return 1;
+    return users > 0 && users == folded && users == bg_uses[idx];
 }
 
 static void hcg_inst(int idx) {
@@ -4806,6 +4827,7 @@ static void hcg_func(Node *fn) {
         hcg_entry_off = 0 - hl_temp_stack;
     }
     hir_regalloc();
+    hcg_note_users();
 
     /* Optional per-function regalloc dump (Issue #31 diagnostic) */
     if (s12cc_dump_intervals) {

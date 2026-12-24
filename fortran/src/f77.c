@@ -1550,7 +1550,6 @@ int main(int argc, char **argv) {
     if (f77_nerr == 0) f77_mod_write();
 
     if (getenv("HIR_PAIR_STATS")) {
-        int z;
         fdputs("split doubles: ", 2);
         fdputuint(2, (unsigned int)f77_split_count);
         fdputc(10, 2);
@@ -1563,9 +1562,6 @@ int main(int argc, char **argv) {
         }
         fdputs("pair-pref hits: ", 2);
         fdputuint(2, (unsigned int)ra_stat_pair_pref);
-        fdputs("  addi[calls,spill,nouse,valuse,mismatch,HIT]=", 2);
-        z = 0;
-        while (z < 6) { fdputuint(2, (unsigned)hcg_dbg_addi[z]); fdputc(' ', 2); z = z + 1; }
         fdputc(10, 2);
     }
     if (f77_nerr > 0) {

@@ -100,11 +100,16 @@ static int ra_phys_reg[RA_NPHY_TOTAL];
 static int ra_is_callee[RA_NPHY_TOTAL];
 
 /* Initialize the physical register map and callee/caller classification.
- * Rebuilt per function so r30 can join the callee pool when ra_r30_alloc.
+ * Rebuilt when ra_r30_alloc changes: r30 joins the callee pool with it.
+ * (The helpers below all ask, some once for every node.)
  */
+static int ra_phys_r30 = -1;    /* the ra_r30_alloc the tables are for */
 static void ra_init_phys_regs(void) {
     int i;
     int ncal;
+
+    if (ra_phys_r30 == ra_r30_alloc) return;
+    ra_phys_r30 = ra_r30_alloc;
 
     /* Callee-saved pool: r11..r28 (indices 0..17), then r30 if enabled. */
     for (i = 0; i < RA_NCALLEE; i = i + 1) {
@@ -1278,13 +1283,21 @@ static int gc_get_alias(int n) {
  * (Alpine, certain Debian builds) when building the single-TU s12cc.c. */
 static int gc_k(int n);
 
+/* Node n can be simplified.  gc_simplify takes the lowest such node there
+ * is, and none is below gc_ready_lo. */
+static int gc_ready_lo;
+static void gc_ready(int n) {
+    gc_wl[n] = GC_WL_SIMPLIFY;
+    if (n < gc_ready_lo) gc_ready_lo = n;
+}
+
 static void gc_dec_degree(int n) {
     int k;
     gc_degree[n] = gc_degree[n] - 1;
     k = gc_k(n);
     if (gc_degree[n] == k - 1) {
         if (gc_move_related(n)) gc_wl[n] = GC_WL_FREEZE;
-        else gc_wl[n] = GC_WL_SIMPLIFY;
+        else gc_ready(n);
     }
 }
 
@@ -1988,17 +2001,18 @@ static void gc_make_worklists(void) {
         k = gc_k(n);
         if (gc_degree[n] >= k) gc_wl[n] = GC_WL_SPILL;
         else if (gc_move_related(n)) gc_wl[n] = GC_WL_FREEZE;
-        else gc_wl[n] = GC_WL_SIMPLIFY;
+        else gc_ready(n);
         n = n + 1;
     }
 }
 
 static int gc_simplify(void) {
     int n, e, peer;
-    n = 0;
+    n = gc_ready_lo;
     while (n < gc_nnode) {
         if (gc_wl[n] == GC_WL_SIMPLIFY) {
             gc_wl[n] = GC_WL_SELECT;
+            gc_ready_lo = n + 1;        /* (a neighbour made ready may lower it) */
             gc_sel_stk[gc_nsel] = n;
             gc_nsel = gc_nsel + 1;
             e = gc_adj_head[n];
@@ -2013,6 +2027,7 @@ static int gc_simplify(void) {
         }
         n = n + 1;
     }
+    gc_ready_lo = n;
     return 0;
 }
 
@@ -2146,16 +2161,16 @@ static int gc_coalesce(void) {
         if (u == v) {
             gc_mv_status[mv] = GC_MV_COALESCED;
             if (!gc_move_related(u) && gc_degree[u] < gc_k(u) && gc_wl[u] == GC_WL_FREEZE) {
-                gc_wl[u] = GC_WL_SIMPLIFY;
+                gc_ready(u);
             }
             return 1;
         }
         if (gc_has_edge(u, v)) {
             gc_mv_status[mv] = GC_MV_CONSTRAINED;
             if (!gc_move_related(u) && gc_degree[u] < gc_k(u) && gc_wl[u] == GC_WL_FREEZE)
-                gc_wl[u] = GC_WL_SIMPLIFY;
+                gc_ready(u);
             if (!gc_move_related(v) && gc_degree[v] < gc_k(v) && gc_wl[v] == GC_WL_FREEZE)
-                gc_wl[v] = GC_WL_SIMPLIFY;
+                gc_ready(v);
             return 1;
         }
         /* A call-split COPY exists to separate the pre-call half
@@ -2183,7 +2198,7 @@ static int gc_coalesce(void) {
             gc_mv_status[mv] = GC_MV_COALESCED;
             gc_combine(u, v);
             if (!gc_move_related(u) && gc_degree[u] < gc_k(u)) {
-                if (gc_wl[u] == GC_WL_FREEZE) gc_wl[u] = GC_WL_SIMPLIFY;
+                if (gc_wl[u] == GC_WL_FREEZE) gc_ready(u);
             }
             return 1;
         }
@@ -2198,7 +2213,7 @@ static int gc_freeze(void) {
     n = 0;
     while (n < gc_nnode) {
         if (gc_wl[n] == GC_WL_FREEZE) {
-            gc_wl[n] = GC_WL_SIMPLIFY;
+            gc_ready(n);
             e = gc_nmlist_head[n];
             while (e >= 0) {
                 mv = gc_nmlist_mv[e];
@@ -2208,7 +2223,7 @@ static int gc_freeze(void) {
                     if (other == n) other = gc_get_alias(gc_mv_b[mv]);
                     if (!gc_move_related(other) && gc_degree[other] < gc_k(other) &&
                         gc_wl[other] == GC_WL_FREEZE) {
-                        gc_wl[other] = GC_WL_SIMPLIFY;
+                        gc_ready(other);
                     }
                 }
                 e = gc_nmlist_next[e];
@@ -2634,7 +2649,7 @@ static int gc_select_spill(void) {
     /* Optimistic spill: move the chosen node back to simplify and let the
      * main IRC loop try to color it later (after more coalescing/simplification).
      * Its moves are frozen so we stop trying to coalesce them. */
-    gc_wl[best] = GC_WL_SIMPLIFY;
+    gc_ready(best);
 
     {
         int e, mv, other;
@@ -2647,7 +2662,7 @@ static int gc_select_spill(void) {
                 if (other == best) other = gc_get_alias(gc_mv_b[mv]);
                 if (!gc_move_related(other) && gc_degree[other] < gc_k(other) &&
                     gc_wl[other] == GC_WL_FREEZE) {
-                    gc_wl[other] = GC_WL_SIMPLIFY;
+                    gc_ready(other);
                 }
             }
             e = gc_nmlist_next[e];
@@ -5009,17 +5024,9 @@ static int ra_new_split_copy(int src, int blk) {
 
 static int ra_split_pairing = 0;  /* guards the fp64 partner recursion below */
 
-/* Does block a dominate block b (ssa_idom)? */
+/* Does block a dominate block b? */
 static int ra_blk_dominates(int a, int b) {
-    int depth;
-    depth = 0;
-    while (b >= 0 && depth < hir_blk_cap) {
-        if (b == a) return 1;
-        if (b == ssa_idom[b]) return 0;
-        b = ssa_idom[b];
-        depth = depth + 1;
-    }
-    return 0;
+    return ssa_dominates(a, b);
 }
 
 /* The call splitter's use lists.  ra_split_at_calls asks, of each
