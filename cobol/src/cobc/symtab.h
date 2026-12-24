@@ -222,6 +222,35 @@ static const char *indirect_kind(const Sym *rec) { return rec->is_based ? "BASED
 
 /* name [OF|IN qualifier]...: the unique item that matches */
 static void unit_range(int level, int *from, int *to);   /* an ancestor's symbol range */
+
+/* An index of a table's entries by name: a chain for each hash, in the
+ * table's order.  It is brought up to date when it is asked, so an entry
+ * must have its name by then and keep it; entries taken off the table's
+ * end are a reset.  (A program of 20,000 names looks each up more than
+ * once: read through, that is most of the compile.  cobol ISSUES-153) */
+#define NIX_HEADS 8192
+typedef struct { int head[NIX_HEADS], tail[NIX_HEADS], *next, n, cap; } NameIx;     /* head, tail, next: the entry + 1, or 0 */
+static unsigned name_hash(const char *p)
+{
+    unsigned h = 2166136261u;
+    for (; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
+    return h ^ h >> 15;
+}
+static unsigned nix_hash(const char *p) { return name_hash(p) % NIX_HEADS; }
+static void nix_reset(NameIx *x)
+{
+    memset(x->head, 0, sizeof x->head); memset(x->tail, 0, sizeof x->tail);
+    x->n = 0;
+}
+static void nix_add(NameIx *x, const char *name)      /* entry x->n */
+{
+    unsigned h = nix_hash(name);
+    if (x->n == x->cap) { x->cap = x->cap ? 2 * x->cap : 256; x->next = xrealloc(x->next, (size_t)x->cap * sizeof *x->next); }
+    x->next[x->n] = 0;
+    if (x->tail[h]) x->next[x->tail[h] - 1] = x->n + 1; else x->head[h] = x->n + 1;
+    x->tail[h] = ++x->n;
+}
+static NameIx g_sym_ix;             /* g_sym, once a PROCEDURE DIVISION asks (sym_first) */
 static const char *file_name_of(int fd);                /* the FD's file-name (File is declared below) */
 
 static char g_poison[64][64]; static int g_npoison;   /* names whose uses fail quietly: data entries dropped after an error, a refused module's registers */
@@ -443,13 +472,31 @@ static int g_lk_check;              /* -std=85, in a PROCEDURE DIVISION after it
 static int g_lk_using[32], g_lk_nusing;   /* that division's USING records, by index */
 static int g_in_proc;               /* (defined with the PROCEDURE DIVISION's state) */
 static void lk_reference(const Sym *s, int line);
+/* the symbols that may have this name, ascending: the chain in a
+ * PROCEDURE DIVISION, where every item is declared and what is added has
+ * its name at once; each symbol from `from` before that */
+static int sym_first(const char *name, int from)
+{
+    if (!g_in_proc) return from;
+    while (g_sym_ix.n < g_nsym) nix_add(&g_sym_ix, g_sym[g_sym_ix.n].name);
+    int i = g_sym_ix.head[nix_hash(name)] - 1;
+    while (i >= 0 && i < from) i = g_sym_ix.next[i] - 1;
+    return i < 0 ? g_nsym : i;
+}
+static int sym_after(int i)
+{
+    if (!g_in_proc) return i + 1;
+    i = g_sym_ix.next[i] - 1;
+    return i < 0 ? g_nsym : i;
+}
+
 static Sym *sym_lookup(const char *name, char **quals, int nq, int line)
 {
     Sym *found = NULL; int nfound = 0;
     int from = g_sym_base, to = g_nsym, global_only = 0;
     for (int level = g_udepth; level >= 0 && !nfound; level--) {
         if (level < g_udepth) { unit_range(level, &from, &to); global_only = 1; }
-        for (int i = from; i < to; i++) {
+        for (int i = sym_first(name, from); i < to; i = sym_after(i)) {
             Sym *s = &g_sym[i];
             if (s->is_filler || strcmp(s->name, name)) continue;
             if (global_only && !s->is_global) continue;
@@ -501,11 +548,11 @@ static void lk_reference(const Sym *s, int line)
 
 static Sym *sym_lookup_quiet(const char *name)
 {
-    for (int i = g_sym_base; i < g_nsym; i++)
+    for (int i = sym_first(name, g_sym_base); i < g_nsym; i = sym_after(i))
         if (!g_sym[i].is_filler && !strcmp(g_sym[i].name, name)) return &g_sym[i];
     for (int level = g_udepth - 1; level >= 0; level--) {
         int from, to; unit_range(level, &from, &to);
-        for (int i = from; i < to; i++)
+        for (int i = sym_first(name, from); i < to; i = sym_after(i))
             if (g_sym[i].is_global && !g_sym[i].is_filler && !strcmp(g_sym[i].name, name)) return &g_sym[i];
     }
     return NULL;

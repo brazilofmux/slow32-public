@@ -1283,6 +1283,7 @@ static void compile_nested_unit(void)
     g_udepth--;
     g_unit = u->unit; g_sym_base = u->sym_base; g_nsym = u->sym_end; g_file_base = u->file_base; g_nfile = u->file_end;
     g_para_base = u->para_base; g_npara = u->para_end;
+    nix_reset(&g_sym_ix); nix_reset(&g_para_ix);     /* the contained program's names are gone */
     memcpy(g_progid, u->progid, sizeof g_progid); memcpy(g_progid_orig, u->progid_orig, sizeof g_progid_orig);
     g_nreport = u->nreport; g_report_base = u->report_base; g_nscreen = u->nscreen; g_screen_base = u->screen_base; g_nclass = u->nclass; g_nswitch = u->nswitch; g_nalphabet = u->nalphabet;
     memcpy(g_alphabet, u->alphabets, sizeof u->alphabets);

@@ -1238,9 +1238,28 @@ static void gc_add_new_edge(int u, int v) {
     gc_degree[v] = gc_degree[v] + 1;
 }
 
+/* u's neighbours, stamped, for the coalescing tests and for building
+ * the graph: "t interferes with u" is then one load, not a walk of t's
+ * list (gc_has_edge) -- edges are added both ways, so u on t's list is t
+ * on u's.  The walk per neighbour of v was nearly all of salvoend's 25
+ * minutes, and the walk per edge added most of a large COBOL program's
+ * 47 seconds (cobol ISSUES-153). */
+static int gc_nbr_stamp;
+static void gc_mark_nbrs(int u) {
+    int e;
+    gc_nbr_stamp = gc_nbr_stamp + 1;
+    e = gc_adj_head[u];
+    while (e >= 0) {
+        gc_nbr_mark[gc_adj_peer[e]] = gc_nbr_stamp;
+        e = gc_adj_next[e];
+    }
+}
+
+/* u is the node gc_mark_nbrs was last called for */
 static void gc_add_edge(int u, int v) {
     if (u == v) return;
-    if (gc_has_edge(u, v)) return;
+    if (gc_nbr_mark[v] == gc_nbr_stamp) return;
+    gc_nbr_mark[v] = gc_nbr_stamp;
     gc_add_new_edge(u, v);
 }
 
@@ -1721,6 +1740,7 @@ static void lv_build_edges(void) {
                 lv_live[id >> 5] = lv_live[id >> 5] & ~(1u << (id & 31));
             }
             if (ni >= 0) {
+                gc_mark_nbrs(ni);
                 w = 0;
                 while (w < lv_nw) {
                     unsigned int bits;
@@ -1794,6 +1814,7 @@ static void lv_build_edges(void) {
         p1 = ssa_phi_head[b];
         while (p1 >= 0) {
             if (h_kind[p1] == HI_PHI && gc_node[p1] >= 0) {
+                gc_mark_nbrs(gc_node[p1]);
                 p2 = ssa_phi_next[p1];
                 while (p2 >= 0) {
                     if (h_kind[p2] == HI_PHI && gc_node[p2] >= 0)
@@ -1942,6 +1963,7 @@ static void gc_build(void) {
                 if (two_s1 >= 0 && ra_iend[two_s1] <= p)
                     skip_node = gc_node[two_s1];
             }
+            gc_mark_nbrs(ni);
             j = 0;
             while (j < nact) {
                 if (act[j] != skip_node)
@@ -2033,21 +2055,6 @@ static int gc_simplify(void) {
     }
     gc_ready_lo = n;
     return 0;
-}
-
-/* u's neighbours, stamped for the coalescing tests: "t interferes
- * with u" is then one load, not a walk of t's list (gc_has_edge) --
- * edges are added both ways, so u on t's list is t on u's.  The walk
- * per neighbour of v was nearly all of salvoend's 25 minutes. */
-static int gc_nbr_stamp;
-static void gc_mark_nbrs(int u) {
-    int e;
-    gc_nbr_stamp = gc_nbr_stamp + 1;
-    e = gc_adj_head[u];
-    while (e >= 0) {
-        gc_nbr_mark[gc_adj_peer[e]] = gc_nbr_stamp;
-        e = gc_adj_next[e];
-    }
 }
 
 static int gc_george(int u, int v) {

@@ -5,7 +5,7 @@
 
 static void build_tree(void)
 {
-    int stack[64], sp = 0;              /* open items by level */
+    int stack[64], last[64], sp = 0;    /* open items by level, and the last child of each so far */
     for (int i = g_sym_base; i < g_nsym; i++) {
         Sym *s = &g_sym[i];
         if (s->is_cond) continue;
@@ -27,9 +27,10 @@ static void build_tree(void)
             g_sym[p].is_group = 1;
             /* append as last child */
             if (g_sym[p].child < 0) g_sym[p].child = i;
-            else { int c = g_sym[p].child; while (g_sym[c].sibling >= 0) c = g_sym[c].sibling; g_sym[c].sibling = i; }
+            else { int c = last[sp - 1] >= 0 ? last[sp - 1] : g_sym[p].child; while (g_sym[c].sibling >= 0) c = g_sym[c].sibling; g_sym[c].sibling = i; }
+            last[sp - 1] = i;
         }
-        stack[sp++] = i;
+        last[sp] = -1; stack[sp++] = i;
     }
     /* a group must not carry PICTURE/USAGE of its own; an item with no
      * children is elementary */

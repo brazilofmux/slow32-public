@@ -310,10 +310,30 @@ static void lr_merge(LrState *d, const LrState *s)
         if (s->hd[r].stamp > d->hd[r].stamp) d->hd[r].stamp = s->hd[r].stamp;
     }
 }
+/* the labels of the lines being read, by name: open addressing, a place
+ * holding the label's index + 1 (lr_scan makes it) */
+static int *g_lr_lx, g_lr_lxsize, g_lr_lxcap;
 static LrLabel *lr_label(LrLabel *lb, int nlb, const char *name)
 {
-    for (int k = 0; k < nlb; k++) if (!strcmp(lb[k].name, name)) return &lb[k];
-    return NULL;
+    if (!nlb) return NULL;
+    for (unsigned h = name_hash(name); ; h++) {
+        int k = g_lr_lx[h & (unsigned)(g_lr_lxsize - 1)];
+        if (!k) return NULL;
+        if (!strcmp(lb[k - 1].name, name)) return &lb[k - 1];
+    }
+}
+static void lr_labels_index(LrLabel *lb, int nlb)
+{
+    if (!nlb) return;
+    g_lr_lxsize = 16; while (g_lr_lxsize < 2 * nlb) g_lr_lxsize *= 2;
+    if (g_lr_lxsize > g_lr_lxcap) { g_lr_lxcap = g_lr_lxsize; g_lr_lx = xrealloc(g_lr_lx, (size_t)g_lr_lxcap * sizeof *g_lr_lx); }
+    memset(g_lr_lx, 0, (size_t)g_lr_lxsize * sizeof *g_lr_lx);
+    for (int k = 0; k < nlb; k++) {
+        if (lr_label(lb, nlb, lb[k].name)) continue;        /* (the first of two is the one) */
+        unsigned h = name_hash(lb[k].name);
+        while (g_lr_lx[h & (unsigned)(g_lr_lxsize - 1)]) h++;
+        g_lr_lx[h & (unsigned)(g_lr_lxsize - 1)] = k + 1;
+    }
 }
 /* the state goes along a jump or a branch to label t */
 static void lr_flow(LrLabel *lb, int nlb, const char *t, int at, const LrState *st)
@@ -369,6 +389,7 @@ static void lr_scan(int a, int b, LrItem *it, int nit, unsigned char *ok, LrAvai
         memcpy(lb[nlb].name, name, strlen(name) + 1);
         lb[nlb].def = i; nlb++;
     }
+    lr_labels_index(lb, nlb);
     for (int i = a; i < b && nlb; i++) {
         LrIns x; const char *l = g_asm[i];
         if (lr_is_mark(l) || !lr_ins(l, &x)) continue;

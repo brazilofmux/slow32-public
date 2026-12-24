@@ -1116,6 +1116,132 @@ static int ho_dse_covers(int i, int j) {
     return oj <= oi && oj + al_acc_size(h_ty[j]) >= oi + al_acc_size(h_ty[i]);
 }
 
+/* What a scan forward from a store has to look at, by instruction, and
+ * nothing else: made at the start of a pass (ho_dse_index).  A block of
+ * 40,000 stores was 40,000 readings of the block (cobol ISSUES-153).
+ *
+ * ho_dse_ev: the next instruction of the block after this one that may
+ * read memory or ends the function (ho_dse_event); h_ninst if none.
+ *
+ * ho_dse_nx, ho_dse_nxlo: the next store of the block after this one
+ * that begins in the same granule (16 bytes, no access being larger) off
+ * the same base, and in the granule below: a store that covers this
+ * one's bytes is in one or the other chain.  -1 at the end.  An address
+ * that does not resolve is its own base, below zero.  ho_dse_slot, by
+ * block, base and granule: the first in the block. */
+static int *ho_dse_ev;
+static int *ho_dse_nx;
+static int *ho_dse_nxlo;
+static int *ho_dse_base;
+static int *ho_dse_gran;
+static int *ho_dse_slot;
+static int ho_dse_nslot;    /* a power of two, more than the stores */
+static int ho_dse_slotcap;
+static int ho_dse_onegran;  /* a larger access somewhere: every granule is 0 */
+
+static int ho_dse_event(int j) {
+    int k;
+    k = h_kind[j];
+    if (k == HI_STORE) return h_vol[j] != 0;
+    return k == HI_LOAD || k == HI_RET || k == HI_CALL || k == HI_CALLP ||
+           k == HI_A64_DBT_TRAMPOLINE || hi_is_a64_cache_asm(k) ||
+           k == HI_X64_DBT_TRAMPOLINE || k == HI_X64_RDTSC;
+}
+
+/* the place in ho_dse_slot of a block's stores at this base and granule */
+static int ho_dse_find(int b, int base, int gran) {
+    unsigned h;
+    int s;
+    int j;
+    h = (unsigned)base * 2654435761u + (unsigned)gran * 40503u + (unsigned)b * 65599u;
+    h = h ^ (h >> 15);
+    s = (int)(h & (unsigned)(ho_dse_nslot - 1));
+    while (1) {
+        j = ho_dse_slot[s];
+        if (j < 0) return s;
+        if (h_blk[j] == b && ho_dse_base[j] == base && ho_dse_gran[j] == gran) return s;
+        s = (s + 1) & (ho_dse_nslot - 1);
+    }
+}
+
+static void ho_dse_index(void) {
+    int i;
+    int b;
+    int n;
+    int ev;
+    int s;
+    int base;
+    int off;
+    n = 0;
+    ho_dse_onegran = 0;
+    i = 0;
+    while (i < h_ninst) {
+        ho_dse_ev[i] = h_ninst;
+        ho_dse_nx[i] = -1;
+        ho_dse_nxlo[i] = -1;
+        if (h_kind[i] == HI_STORE) {
+            n = n + 1;
+            if (al_acc_size(h_ty[i]) > 16) ho_dse_onegran = 1;
+        }
+        i = i + 1;
+    }
+    ho_dse_nslot = 64;
+    while (ho_dse_nslot < 2 * n && ho_dse_nslot < 0x20000000) ho_dse_nslot = ho_dse_nslot * 2;
+    if (ho_dse_nslot > ho_dse_slotcap) {
+        free(ho_dse_slot);
+        ho_dse_slot = (int *)malloc((unsigned long)ho_dse_nslot * sizeof(int));
+        if (!ho_dse_slot) {
+            fdputs("out of memory for the dead-store tables\n", 2);
+            exit(1);
+        }
+        ho_dse_slotcap = ho_dse_nslot;
+    }
+    i = 0;
+    while (i < ho_dse_nslot) { ho_dse_slot[i] = -1; i = i + 1; }
+
+    b = 0;
+    while (b < bb_nblk) {
+        ev = h_ninst;
+        i = bb_start[b] < 0 ? -1 : bb_end[b] - 1;
+        while (i >= 0 && i >= bb_start[b]) {
+            ho_dse_ev[i] = ev;
+            if (ho_dse_event(i)) ev = i;
+            if (h_kind[i] == HI_STORE && !h_vol[i] && h_blk[i] == b) {
+                if (al_resolve(h_src1[i], &base, &off) == AL_UNKNOWN) {
+                    base = -2 - h_src1[i];
+                    off = 0;
+                }
+                ho_dse_base[i] = base;
+                ho_dse_gran[i] = ho_dse_onegran ? 0 : off & ~15;
+                if (!ho_dse_onegran)
+                    ho_dse_nxlo[i] = ho_dse_slot[ho_dse_find(b, base, ho_dse_gran[i] - 16)];
+                s = ho_dse_find(b, base, ho_dse_gran[i]);
+                ho_dse_nx[i] = ho_dse_slot[s];
+                ho_dse_slot[s] = i;
+            }
+            i = i - 1;
+        }
+        b = b + 1;
+    }
+}
+
+/* The first store that covers st's bytes, of those at lo or after and
+ * before upto; upto if none.  a and c: its two chains, from where the
+ * search begins. */
+static int ho_dse_cover(int st, int a, int c, int lo, int upto) {
+    int pass;
+    pass = 0;
+    while (pass < 2) {
+        while (a >= 0 && a < upto) {
+            if (a >= lo && h_kind[a] == HI_STORE && ho_dse_covers(st, a)) upto = a;
+            a = ho_dse_nx[a];
+        }
+        a = c;
+        pass = pass + 1;
+    }
+    return upto;
+}
+
 /* A store with nothing after it in its block (ho_dse_pass): is it dead
  * on every path from the block's end?  Walk the successors; in each
  * block scan from its start.  A load that may read the bytes, or a
@@ -1149,6 +1275,7 @@ static int ho_dse_dead_after(int st) {
     int startb;
     int from;
     int upto;
+    int cov;
     addr = h_src1[st];
     sz = al_acc_size(h_ty[st]);
     kind = al_resolve(addr, &base, &off);
@@ -1184,15 +1311,20 @@ static int ho_dse_dead_after(int st) {
             nseen = nseen + 1;
             j = bb_start[b];
             upto = (b == startb) ? st : bb_end[b];
+            if (j < 0) j = upto;
+            cov = ho_dse_cover(st, ho_dse_slot[ho_dse_find(b, ho_dse_base[st], ho_dse_gran[st])],
+                               ho_dse_onegran ? -1 : ho_dse_slot[ho_dse_find(b, ho_dse_base[st], ho_dse_gran[st] - 16)],
+                               j, upto);
+            if (j < upto && !ho_dse_event(j)) j = ho_dse_ev[j];
         } else {
-            j = from;
             upto = bb_end[b];
+            cov = ho_dse_cover(st, ho_dse_nx[st], ho_dse_nxlo[st], from, upto);
+            j = ho_dse_ev[st];
             from = -1;
         }
         live = 0;      /* 0: fell off the block's end; 1: a read; 2: covered */
-        while (j < upto && live == 0) {
+        while (j < cov && live == 0) {
             k = h_kind[j];
-            if (k == HI_NOP) { j = j + 1; continue; }
             if ((k == HI_LOAD || k == HI_STORE) && h_vol[j]) live = 1;
             else if (k == HI_LOAD) {
                 if (al_may_alias(addr, sz, h_src1[j], al_acc_size(h_ty[j]), 1)) live = 1;
@@ -1200,13 +1332,12 @@ static int ho_dse_dead_after(int st) {
                        hi_is_a64_cache_asm(k) || k == HI_X64_DBT_TRAMPOLINE ||
                        k == HI_X64_RDTSC) {
                 if (!frame) live = 1;
-            } else if (k == HI_STORE) {
-                if (ho_dse_covers(st, j)) live = 2;
             } else if (k == HI_RET) {
                 live = frame ? 2 : 1;
             }
-            j = j + 1;
+            j = ho_dse_ev[j];
         }
+        if (live == 0 && cov < upto) live = 2;
         if (live == 1) return 0;
         if (live == 2) continue;
         if (b == startb && upto == st) return 0;   /* reached the store again: a loop keeps it */
@@ -1232,10 +1363,12 @@ static int ho_dse_pass(void) {
     int end;
     int alive;
     int jk;
+    int cov;
 
     changed = 0;
     if (bb_nblk < 1) return 0;
     al_escapes();
+    ho_dse_index();
     i = 0;
     while (i < h_ninst) {
         if (h_kind[i] != HI_STORE || h_vol[i]) { i = i + 1; continue; }
@@ -1243,40 +1376,29 @@ static int ho_dse_pass(void) {
         blk = h_blk[i];
         end = bb_end[blk];
 
-        /* Scan forward in same block for another STORE to same address */
+        /* The next STORE of the block over the same bytes, if any, and
+         * what is before it.  A load that may read the stored bytes, or a
+         * call, observes them.  A load that cannot -- another word off the
+         * same pointer, another frame slot -- does not: BlaMka's z[k] were
+         * stored twice per permutation, the first dead under loads of
+         * their neighbours. */
+        cov = ho_dse_cover(i, ho_dse_nx[i], ho_dse_nxlo[i], i + 1, end);
         alive = 1;
-        j = i + 1;
-        while (j < end && alive) {
+        j = ho_dse_ev[i];
+        while (j < cov && alive) {
             jk = h_kind[j];
-            if (jk == HI_NOP) { j = j + 1; continue; }
-            /* A load that may read the stored bytes, or a call, observes
-             * them.  A load that cannot -- another word off the same
-             * pointer, another frame slot -- does not: BlaMka's z[k] were
-             * stored twice per permutation, the first dead under loads of
-             * their neighbours. */
-            if ((jk == HI_LOAD || jk == HI_STORE) && h_vol[j]) alive = 0;
-            if (jk == HI_LOAD &&
-                al_may_alias(addr, al_acc_size(h_ty[i]), h_src1[j], al_acc_size(h_ty[j]), 1))
-                alive = 0;
-            if (jk == HI_CALL || jk == HI_CALLP ||
-                jk == HI_A64_DBT_TRAMPOLINE || hi_is_a64_cache_asm(jk) ||
-                jk == HI_X64_DBT_TRAMPOLINE || jk == HI_X64_RDTSC) {
-                alive = 0;
+            if (jk == HI_LOAD) {
+                if (h_vol[j] || al_may_alias(addr, al_acc_size(h_ty[i]), h_src1[j], al_acc_size(h_ty[j]), 1))
+                    alive = 0;
+            } else if (jk != HI_RET) {
+                alive = 0;              /* a call; a volatile store */
             }
-            /* Found another STORE over the same bytes — first store is dead */
-            if (alive && jk == HI_STORE && ho_dse_covers(i, j)) {
-                h_kind[i] = HI_NOP;
-                h_src1[i] = -1;
-                h_src2[i] = -1;
-                changed = 1;
-                ho_stat_dse = ho_stat_dse + 1;
-                alive = 0;
-            }
-            j = j + 1;
+            j = ho_dse_ev[j];
         }
-        /* Nothing in its block reads or covers it: is every path from
-         * the block's end dead for it too? */
-        if (alive && j >= end && ho_dse_dead_after(i)) {
+        /* Covered, and nothing before that reads it: dead.  Or nothing in
+         * its block reads or covers it: is every path from the block's end
+         * dead for it too? */
+        if (alive && (cov < end || ho_dse_dead_after(i))) {
             h_kind[i] = HI_NOP;
             h_src1[i] = -1;
             h_src2[i] = -1;
@@ -2088,6 +2210,11 @@ static void ho_tables(void) {
     hir_inst_table((char **)&ho_use, (int)sizeof(int));
     hir_inst_table((char **)&ho_phi_vouched, (int)sizeof(char));
     hir_inst_table((char **)&ho_cse_next, (int)sizeof(int));
+    hir_inst_table((char **)&ho_dse_ev, (int)sizeof(int));
+    hir_inst_table((char **)&ho_dse_nx, (int)sizeof(int));
+    hir_inst_table((char **)&ho_dse_nxlo, (int)sizeof(int));
+    hir_inst_table((char **)&ho_dse_base, (int)sizeof(int));
+    hir_inst_table((char **)&ho_dse_gran, (int)sizeof(int));
     hir_inst_table((char **)&ho_phi_nx, (int)sizeof(int));
     hir_blk_table((char **)&ho_bphi, (int)sizeof(int));
 #ifndef S12CC_X64_HOST

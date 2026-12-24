@@ -182,6 +182,32 @@ static int cen_native_size(const Sym *s, int *inplace)
     return need;
 }
 
+/* census_unit's notes, by symbol from g_sym_base.  A record is plain when
+ * nothing in it redefines, renames, shares a byte (bit items) or has a
+ * length of its own to come to: then the only names that lie over an item
+ * are those of the groups it is in.  And each item's condition-names,
+ * chained. */
+static char *g_cn_plain; static int *g_cn_cond, *g_cn_condnext;
+static void cen_note_records(int nu)
+{
+    g_cn_plain = xmalloc((size_t)nu + 1); memset(g_cn_plain, 1, (size_t)nu + 1);
+    g_cn_cond = xmalloc(sizeof *g_cn_cond * (size_t)(nu + 1)); g_cn_condnext = xmalloc(sizeof *g_cn_condnext * (size_t)(nu + 1));
+    for (int k = 0; k <= nu; k++) g_cn_cond[k] = g_cn_condnext[k] = -1;
+    for (int i = g_sym_base; i < g_nsym; i++) {
+        Sym *s = &g_sym[i];
+        if (s->is_cond) {
+            if (s->parent < g_sym_base) continue;
+            g_cn_condnext[i - g_sym_base] = g_cn_cond[s->parent - g_sym_base];
+            g_cn_cond[s->parent - g_sym_base] = i;
+            continue;
+        }
+        if (s->is_index || s->record < g_sym_base) continue;
+        int root = i; while (g_sym[root].parent >= 0) root = g_sym[root].parent;
+        if (root != s->record || s->redefines >= 0 || s->is_rename || s->split_key || s->dyn || s->dynl || s->any_len || s->odo_dep[0] || s->usage == U_BIT)
+            g_cn_plain[s->record - g_sym_base] = 0;
+    }
+}
+
 static const char *cen_native_cand(int i, int group, int alias)
 {
     Sym *s = &g_sym[i];
@@ -209,20 +235,26 @@ static const char *cen_native_cand(int i, int group, int alias)
     for (int p = s->parent; p >= 0; p = g_sym[p].parent) if (g_sym[p].value_tok) return "value";
     /* laid over something else: what that left there is what it starts with */
     for (int p = i; p >= 0; p = g_sym[p].parent) if (g_sym[p].redefines >= 0) return "redefines";
+    for (int t = g_cn_cond[i - g_sym_base]; t >= 0; t = g_cn_condnext[t - g_sym_base]) {
+        Sym *o = &g_sym[t];
+        if (o->record != s->record) continue;
+        for (int k = 0; k < o->ncv; k++) {
+            if (o->cv_lo[k]->kind != T_NUM && strncmp(o->cv_lo[k]->s, "zero", 4)) return "value";
+            if (o->cv_hi[k] && o->cv_hi[k]->kind != T_NUM && strncmp(o->cv_hi[k]->s, "zero", 4)) return "value";
+        }
+        if (o->cv_all) return "value";
+        if (o->cv_false && o->cv_false->kind != T_NUM && strncmp(o->cv_false->s, "zero", 4)) return "value";
+    }
+#ifndef CEN_CHECK                   /* (a group's VALUE has been asked for above) */
+    if (s->record >= g_sym_base && g_cn_plain[s->record - g_sym_base]) return NULL;
+#endif
     for (int t = g_sym_base; t < g_nsym; t++) {
         Sym *o = &g_sym[t];
         if (t == i || o->record != s->record) continue;
-        if (o->is_cond) {
-            if (o->parent != i) continue;
-            for (int k = 0; k < o->ncv; k++) {
-                if (o->cv_lo[k]->kind != T_NUM && strncmp(o->cv_lo[k]->s, "zero", 4)) return "value";
-                if (o->cv_hi[k] && o->cv_hi[k]->kind != T_NUM && strncmp(o->cv_hi[k]->s, "zero", 4)) return "value";
-            }
-            if (o->cv_all) return "value";
-            if (o->cv_false && o->cv_false->kind != T_NUM && strncmp(o->cv_false->s, "zero", 4)) return "value";
-            continue;
-        }
-        if (o->is_index || !o->value_tok) continue;
+        if (o->is_cond || o->is_index || !o->value_tok) continue;
+#ifdef CEN_CHECK
+        if (cen_overlap(i, t) && s->record >= g_sym_base && g_cn_plain[s->record - g_sym_base]) { fprintf(stderr, "CEN_CHECK value\n"); abort(); }
+#endif
         if (cen_overlap(i, t)) return "value";
     }
     return NULL;
@@ -269,11 +301,29 @@ static void census_unit(void)
     memset(cv, 0, sizeof *cv * (size_t)(nu + 1));
     for (int i = g_sym_base; i < g_nsym; i++)
         if (!g_sym[i].is_cond && !g_sym[i].is_index && cen_named(i)) named[nnamed++] = i;
+    cen_note_records(nu);
     for (int i = g_sym_base; i < g_nsym; i++) {
         Sym *s = &g_sym[i];
         struct CenV *v = &cv[i - g_sym_base];
         if (s->is_group || s->is_cond || s->is_rename || s->is_index || s->record < 0) continue;
-        for (int k = 0; k < nnamed; k++) {
+        int plain = s->record >= g_sym_base && g_cn_plain[s->record - g_sym_base];
+        if (plain)
+            for (int p = s->parent; p >= 0; p = g_sym[p].parent)
+                if (cen_named(p)) { v->group = 1; v->gv |= g_cen[p].verbs; }
+#ifdef CEN_CHECK
+        if (plain) {
+            struct CenV w; memset(&w, 0, sizeof w);
+            for (int k = 0; k < nnamed; k++) {
+                int t = named[k];
+                if (t == i || g_sym[t].record != s->record) continue;
+                int o = cen_overlap(i, t);
+                if (o == 1) { w.group = 1; w.gv |= g_cen[t].verbs; }
+                else if (o == 2) { w.alias = 1; w.av |= g_cen[t].verbs; }
+            }
+            if (w.group != v->group || w.gv != v->gv || w.alias || w.av) { fprintf(stderr, "CEN_CHECK %s\n", s->name); abort(); }
+        }
+#endif
+        for (int k = 0; k < nnamed && !plain; k++) {
             int t = named[k];
             if (t == i || g_sym[t].record != s->record) continue;
             int o = cen_overlap(i, t);
@@ -350,7 +400,7 @@ static void census_unit(void)
         cen_names(f, c->pins, g_cen_why, g_cen_nwhy);
         fprintf(f, "\t%s\n", v->native ? "y" : v->held ? v->held : "-");
     }
-    free(named); free(cv);
+    free(named); free(cv); free(g_cn_plain); free(g_cn_cond); free(g_cn_condnext);
     if (f) fflush(f);
     for (int i = g_sym_base; i < g_nsym && i < g_cen_cap; i++) memset(&g_cen[i], 0, sizeof g_cen[i]);
 }

@@ -82,6 +82,15 @@ static int g_sentence_label = -1;   /* NEXT SENTENCE target, made on demand */
 
 typedef struct { char name[64], oname[64]; int id, is_section, line, section, unit, in_decl; } Para;   /* oname: as written */   /* section: id of the enclosing section, 0 none; unit: where it is */
 static Para *g_para; static int g_npara, g_pcap;
+static NameIx g_para_ix;
+/* the paragraphs and sections of this program that may have this name, ascending; -1 at the end */
+static int para_from(int i) { while (i >= 0 && i < g_para_base) i = g_para_ix.next[i] - 1; return i; }
+static int para_first(const char *name)
+{
+    while (g_para_ix.n < g_npara) nix_add(&g_para_ix, g_para[g_para_ix.n].name);
+    return para_from(g_para_ix.head[nix_hash(name)] - 1);
+}
+static int para_after(int i) { return g_para_ix.next[i] - 1; }
 
 static int g_cur_sec_id;            /* the section being parsed (or prescanned), -1 outside one */
 
@@ -89,7 +98,7 @@ static int g_cur_sec_id;            /* the section being parsed (or prescanned),
  * reference means the one in the current section, else the only one */
 static Para *para_find_in(const char *name, int section)
 {
-    for (int i = g_para_base; i < g_npara; i++)
+    for (int i = para_first(name); i >= 0; i = para_after(i))
         if (!strcmp(g_para[i].name, name) && (g_para[i].is_section || g_para[i].section == section)) return &g_para[i];
     return NULL;
 }
@@ -99,7 +108,7 @@ static Para *para_find(const char *name)
 {
     Para *found = NULL; int n = 0;
     g_para_ambiguous = 0;
-    for (int i = g_para_base; i < g_npara; i++) {
+    for (int i = para_first(name); i >= 0; i = para_after(i)) {
         if (strcmp(g_para[i].name, name)) continue;
         if (g_para[i].is_section || g_para[i].section == g_cur_sec_id) return &g_para[i];
         if (!found) found = &g_para[i];
@@ -113,7 +122,7 @@ static int g_prescan_decl;          /* the prescan is between DECLARATIVES and E
 static Para *para_add(const char *name, const char *oname, int is_section, int line)
 {
     user_word(name, line, is_section ? "a section" : "a paragraph");
-    if (is_section) { for (int i = g_para_base; i < g_npara; i++) if (!strcmp(g_para[i].name, name)) die_at(line, "the procedure-name '%s' is declared twice", name); }
+    if (is_section) { for (int i = para_first(name); i >= 0; i = para_after(i)) if (!strcmp(g_para[i].name, name)) die_at(line, "the procedure-name '%s' is declared twice", name); }
     else if (para_find_in(name, g_cur_sec_id)) die_at(line, "the paragraph '%s' is declared twice in the same section", name);
     if (g_npara == g_pcap) { g_pcap = g_pcap ? g_pcap * 2 : 64; g_para = realloc(g_para, g_pcap * sizeof *g_para); }
     Para *p = &g_para[g_npara];

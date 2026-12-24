@@ -7076,8 +7076,38 @@ soon passed.  lw_relabel, which renames a text node's labels each place it
 stands, had stopped at the 256th label without a word; it has no limit now.
 No other program here compiles to different code.
 
-Open: 9,000 items and 6,000 paragraphs take about 15 s to compile, with
-islands or without.
+The compile time of such a program, about 15 s then, is ISSUES-153.
 
 Tests free/itemmany (refused before), condfarjoin, movealnum, cmpnumlit,
 recsizes.
+
+### 153. A very large program was slow to compile (2026-12-24, fixed)
+
+What ISSUES-152 left open.  Programs with 20,000 of one thing took up to 49 s
+(data items in tables, stored one after another), 28 s (CALLs) and 17 s
+(paragraphs); now 1.4 s, 0.5 s and 0.2 s.  9,000 items and 6,000 paragraphs
+together took 47 s, now 7 s.  Each cause was a search of everything, once for
+each item:
+
+- a label by name, in reading a unit's text for what the registers hold
+  (lr_label): a hash table of the labels;
+- a paragraph and a data item by name (para_find, sym_lookup): a chain for
+  each hash, in the table's order, so the first of two is still the first
+  (NameIx, symtab.h).  Data items use it in the PROCEDURE DIVISION only;
+- the census, every item against every item named: in a record where nothing
+  redefines, renames, shares a byte or varies in length, only the groups over
+  an item lie over it.  `-DCEN_CHECK` builds a compiler that does both and
+  stops where they differ;
+- the last child of a group (build_tree), and the check that no table with
+  DEPENDING ON is inside a table (occurs_rules);
+- in the back end all the compilers share, dead stores: each store read the
+  rest of its block.  Now it looks at the stores that begin near it and at
+  what may read memory (ho_dse_index; the same in selfhost/src, fortran/src
+  and sbc/bc/hir);
+- and the register allocator's graph: each edge added read the node's list to
+  see whether it was there.  The node's neighbours are marked first
+  (gc_mark_nbrs), in the same four copies.
+
+Old and new write the same assembly for 1,543 COBOL, 3,239 C, 7,113 Fortran,
+3,345 BASIC and 536 PL/I sources.  The 7 s left are the register allocator's
+own work, spread over its parts.

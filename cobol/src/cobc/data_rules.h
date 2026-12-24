@@ -8,13 +8,14 @@ static int sym_under(int j, int i)          /* is entry j entry i or below it? *
     for (int a = j; a >= 0; a = g_sym[a].parent) if (a == i) return 1;
     return 0;
 }
+static int g_last_odo;              /* the last symbol with a DEPENDING ON, or -1 (occurs_rules) */
 static void occurs_rules_one(int i)
 {
     Sym *s = &g_sym[i];
     int e85 = g_std < 2002;
     if (!s->occurs || s->is_cond) return;
     /* no ODO table below a table (rule 1b) */
-    for (int j = i + 1; j < g_nsym; j++)       /* index-names sit among the entries: test each, stop at none */
+    for (int j = i + 1; j <= g_last_odo; j++)  /* index-names sit among the entries: test each, stop at none */
         if (g_sym[j].odo_dep[0] && !g_sym[j].is_index && sym_under(j, i))
             die_at(g_sym[j].line, "'%s' has OCCURS DEPENDING ON inside the table '%s'; a variable table is not subordinate to another table (%s)",
                    g_sym[j].name, s->name, e85 ? "X3.23-1985 OCCURS syntax rule 1b" : "2023 13.18.38.3 rule 1b");
@@ -69,6 +70,8 @@ static void clause_rules_one(int i)
 static void occurs_rules(void)
 {
     volatile int i;
+    g_last_odo = -1;
+    for (i = g_sym_base; i < g_nsym; i++) if (g_sym[i].odo_dep[0]) g_last_odo = i;
     for (i = g_sym_base; i < g_nsym; i++) {
         jmp_buf jb, *outer = g_recover;
         if (setjmp(jb)) { g_recover = outer; continue; }

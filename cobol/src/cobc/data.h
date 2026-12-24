@@ -448,7 +448,7 @@ static void parse_data_item(void)
     g_entry_level = -1;
     if (setjmp(jb)) {
         /* the entry is dropped; later references to its name fail quietly */
-        g_nsym = nsym; g_last_item = last;
+        g_nsym = nsym; g_last_item = last; nix_reset(&g_sym_ix);
         g_recover = outer;
         int lv = g_entry_level;
         if (lv >= 1 && lv != 66 && lv != 78 && lv != 88) {   /* a data item's level (an expansion's may pass 49) */

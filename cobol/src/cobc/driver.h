@@ -571,7 +571,7 @@ int main(int argc, char **argv)
         g_nsym = 0; g_nfile = 0; g_npara = 0; g_nreport = 0; g_report_base = 0; g_nscreen = 0; g_screen_base = 0; g_nclass = 0; g_nswitch = 0; g_nalphabet = 0; g_nmnemonic = 0; g_nlocale = 0; g_norder = 0; g_last_item = -1;
         g_nsame_groups = 0; g_collate = -1; g_collate_name[0] = 0; g_lowval = 0x00; g_highval = 0xFF; g_cur_fd = -1; g_in_linkage = 0;
         g_sym_base = g_file_base = g_para_base = 0; g_udepth = 0; g_nuse = 0; g_initial = 0; g_recursive = 0; g_nsymch = 0; g_default_rmode = 0; g_float_bigend = 0; g_float_dpd = 0; g_iround = 0; g_arith_sd = 0; g_iround_given = 0; g_nohx = g_nohx_cli; g_init_fill_ws = g_init_fill_ls = -1;
-        g_in_proc = 0;
+        g_in_proc = 0; nix_reset(&g_sym_ix); nix_reset(&g_para_ix);
         parse_identification_division();
         parse_environment_division();
         parse_data_division();
