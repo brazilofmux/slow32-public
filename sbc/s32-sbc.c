@@ -332,15 +332,27 @@ static void emit_cstring(FILE *out, const char *p, int n) {
 
 static int emit_expr(FILE *out, const expr_t *e, const char *path);
 
+/* The path to an expression within path, the C that reaches it from its op:
+ * as long as the nesting makes it (a sum of a hundred terms is a hundred
+ * deep to its left).  The caller frees it. */
+static char *path_sub(const char *path, const char *fmt, int i) {
+    size_t n = strlen(path), m = strlen(fmt) + 16;
+    char *s = malloc(n + m);
+    if (!s) { fprintf(stderr, "s32-sbc: out of memory\n"); exit(1); }
+    memcpy(s, path, n);
+    snprintf(s + n, m, fmt, i);
+    return s;
+}
+
 /* name(args): an array read when eval_call_array says it is one */
 static int emit_call(FILE *out, const expr_t *e, const char *path, int t) {
     fprintf(out, "    { sb_array_t *ar = eval_call_array(");
     emit_cstring(out, e->call.name, (int)strlen(e->call.name));
     fprintf(out, ");\n      if (ar) { int ix[8];\n");
     for (int i = 0; i < e->call.nargs; i++) {
-        char sub[1024];
-        snprintf(sub, sizeof sub, "%s->call.args[%d]", path, i);
+        char *sub = path_sub(path, "->call.args[%d]", i);
         int u = emit_expr(out, e->call.args[i], sub);
+        free(sub);
         fprintf(out, "    err = val_to_integer(&T[%d], &ix[%d]); VAL_CLEAR(&T[%d]); " CHECK "\n", u, i, u);
     }
     fprintf(out, "    err = eval_array_read(ar, %d, ix, &T[%d]); " CHECK " }\n", e->call.nargs, t);
@@ -350,7 +362,6 @@ static int emit_call(FILE *out, const expr_t *e, const char *path, int t) {
 
 static int emit_expr(FILE *out, const expr_t *e, const char *path) {
     int t = new_temp();
-    char l[1024], r[1024];
     switch (e->type) {
         case EXPR_LITERAL: {
             const value_t *v = &e->literal;
@@ -379,8 +390,9 @@ static int emit_expr(FILE *out, const expr_t *e, const char *path) {
             return t;
         }
         case EXPR_UNARY: {
-            snprintf(l, sizeof l, "%s->unary.operand", path);
+            char *l = path_sub(path, "->unary.operand", 0);
             int u = emit_expr(out, e->unary.operand, l);
+            free(l);
             fprintf(out, "    err = eval_unary(%d, &T[%d], &T[%d]); VAL_CLEAR(&T[%d]); " CHECK "\n",
                     (int)e->unary.op, u, t, u);
             return t;
@@ -388,8 +400,8 @@ static int emit_expr(FILE *out, const expr_t *e, const char *path) {
         case EXPR_BINARY:
         case EXPR_COMPARE: {
             int bin = e->type == EXPR_BINARY;
-            snprintf(l, sizeof l, "%s->%s.left", path, bin ? "binary" : "compare");
-            snprintf(r, sizeof r, "%s->%s.right", path, bin ? "binary" : "compare");
+            char *l = path_sub(path, bin ? "->binary.left" : "->compare.left", 0);
+            char *r = path_sub(path, bin ? "->binary.right" : "->compare.right", 0);
             int u, w;
             if (bin && lazy_concat(e)) {        /* (s$ read after e, as QBasic reads it) */
                 w = emit_expr(out, e->binary.right, r);
@@ -398,6 +410,8 @@ static int emit_expr(FILE *out, const expr_t *e, const char *path) {
                 u = emit_expr(out, bin ? e->binary.left : e->compare.left, l);
                 w = emit_expr(out, bin ? e->binary.right : e->compare.right, r);
             }
+            free(l);
+            free(r);
             fprintf(out, "    err = eval_%s(%d, &T[%d], &T[%d], &T[%d]); VAL_CLEAR(&T[%d]); VAL_CLEAR(&T[%d]); " CHECK "\n",
                     bin ? "binary" : "compare", bin ? (int)e->binary.op : (int)e->compare.op,
                     u, w, t, u, w);
@@ -407,9 +421,9 @@ static int emit_expr(FILE *out, const expr_t *e, const char *path) {
             if (is_function_call(e) && args_compilable(e->call.args, e->call.nargs)) {
                 /* the arguments here, then the call: as call_proc */
                 int n = e->call.nargs, ta[16];
-                char base[1024];
-                snprintf(base, sizeof base, "%s->call.args", path);
+                char *base = path_sub(path, "->call.args", 0);
                 int rid = emit_args(out, e->call.args, n, base, ta, e->call.name, proc_index(e->call.name));
+                free(base);
                 int pj = proc_index(e->call.name);
                 if (native_ok_proc[pj]) {
                     /* its native version when it may run: references as
@@ -453,9 +467,8 @@ static int emit_args(FILE *out, expr_t *const *args, int n, const char *base, in
     int id = nrefs++;
     fprintf(out, "    value_t *R%d[%d];\n", id, n ? n : 1);
     for (int i = 0; i < n; i++) {
-        char sub[1100];
         const expr_t *a = args[i];
-        snprintf(sub, sizeof sub, "%s[%d]", base, i);
+        char *sub = path_sub(base, "[%d]", i);
         if (a->type == EXPR_VARIABLE && !a->paren) {
             ta[i] = new_temp();
             fprintf(out, "    R%d[%d] = eval_arg_ref(env, ", id, i);
@@ -470,6 +483,7 @@ static int emit_args(FILE *out, expr_t *const *args, int n, const char *base, in
             ta[i] = emit_expr(out, a, sub);
             fprintf(out, "    R%d[%d] = NULL;\n", id, i);
         }
+        free(sub);
     }
     return id;
 }
@@ -540,9 +554,7 @@ static int nat_type(const expr_t *e);
 
 /* its result's type, from its argument's (builtin_call's retag: a double
  * from a function is a single unless the argument was a double or a LONG) */
-static int nat_builtin_type(const expr_t *e) {
-    const char *n = e->call.name;
-    int a = nat_type(e->call.args[0]);
+static int nat_builtin_type(const char *n, int a) {
     if (a < 0) return -1;
     if (!strcmp(n, "ABS") || !strcmp(n, "INT") || !strcmp(n, "FIX")) return a;
     if (!strcmp(n, "SGN") || !strcmp(n, "CINT")) return N_INT;
@@ -617,6 +629,17 @@ static int nat_type(const expr_t *e) {
     return (nat_local && t == N_STRING) ? N_NONE : t;
 }
 
+/* n expressions, each a number done natively.  (Each one's type is worked
+ * out once: twice would be twice at every level of a(a(a(...))), and forty
+ * levels would never finish.) */
+static int nat_numbers(expr_t *const *x, int n) {
+    for (int i = 0; i < n; i++) {
+        int t = nat_type(x[i]);
+        if (t == N_NONE || t == N_STRING) return 0;
+    }
+    return 1;
+}
+
 static int nat_type_(const expr_t *e) {
     int l, r;
     switch (e->type) {
@@ -646,8 +669,8 @@ static int nat_type_(const expr_t *e) {
             }
             }
             if (nat_builtin(e)) {
-                if (nat_type(e->call.args[0]) == N_STRING) return N_NONE;
-                return nat_builtin_type(e);
+                int at = nat_type(e->call.args[0]);
+                return at == N_STRING ? N_NONE : nat_builtin_type(e->call.name, at);
             }
             if (rt_builtin_type(e) != N_NONE) {
                 for (int i = 0; i < e->call.nargs; i++)
@@ -657,16 +680,12 @@ static int nat_type_(const expr_t *e) {
             if (is_function_call(e)) {
                 /* its value's type is its name's (DEFtype's written into it) */
                 if (!args_compilable(e->call.args, e->call.nargs)) return N_NONE;
-                for (int i = 0; i < e->call.nargs; i++)
-                    if (nat_type(e->call.args[i]) == N_NONE || nat_type(e->call.args[i]) == N_STRING)
-                        return N_NONE;
+                if (!nat_numbers(e->call.args, e->call.nargs)) return N_NONE;
                 return predict_name(e->call.name) == N_STRING ? N_NONE : predict_name(e->call.name);
             }
             if (nat_local || !is_array_name(e->call.name) || e->call.nargs < 1 || e->call.nargs > 8)
                 return N_NONE;
-            for (int i = 0; i < e->call.nargs; i++)
-                if (nat_type(e->call.args[i]) == N_NONE || nat_type(e->call.args[i]) == N_STRING)
-                    return N_NONE;
+            if (!nat_numbers(e->call.args, e->call.nargs)) return N_NONE;
             return predict_name(e->call.name);
         case EXPR_UNARY:
             l = nat_type(e->unary.operand);

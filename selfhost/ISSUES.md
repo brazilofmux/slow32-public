@@ -5502,3 +5502,17 @@ with runtime/ and had its own copy of the others' mistakes.  Its own were
 `fseek` (a failing one dropped the read-ahead and set the error indicator),
 `malloc` above 1 GB, and `remove` of a directory, which only ever unlinked.
 regression/run-libc-fuzz.sh compares random calls on both with the host's.
+
+### 152. [OPEN] stage08 is slow on a very large function full of 8-byte locals
+
+Compile time only; the code is right.  `ssa_split_pair_allocas` (hir_ssa.h)
+reads every instruction of the function for each 8-byte alloca, and again for
+each address of a high half, so a function's cost grows with the square of its
+size and worse.  C that s32-sbc writes for BASIC sums of 250 terms (600 KB, one
+function of it with some 600 temporaries) takes ten minutes, where clang takes
+a second; `licm_dominates`, which walks the dominator chain for each question,
+is next (22% of the same compiler on calls nested 60 deep, 26 s).  One pass
+that notes each alloca's uses, and numbering the dominator tree, would do.
+Four copies of hir_ssa.h (cobol/src/hir, fortran/src, sbc/bc/hir).  Found
+2026-12-24 by the first sizes of sbc/tests/native/longsums.bas and
+deepcalls.bas, which are smaller now.

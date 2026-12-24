@@ -1684,6 +1684,9 @@ static stmt_t **bc_fns;
 static int bc_nfns, bc_capfns;
 static const char *bc_fn_open[16];     /* the DEF FNs being inlined, outermost first */
 static int bc_nfn_open;
+static int bc_nfn_copies;              /* bodies lowered for the outermost call so far */
+#define BC_FN_COPIES 1024              /* the most one call may come to: with FNB calling FNA
+                                        * twice, FNC FNB twice ..., they double at each DEF */
 
 static stmt_t *def_fn_find(const char *name) {
     for (int i = 0; i < bc_nfns; i++)
@@ -1712,6 +1715,11 @@ static bv_t def_fn_call(expr_t *e, const char *name, int nargs, expr_t **args) {
         bc_not_yet(e->line, "this DEF FN call");
         return zero();
     }
+    if (bc_nfn_open == 0) bc_nfn_copies = 0;
+    if (bc_nfn_copies >= BC_FN_COPIES) {
+        bc_not_yet(e->line, "a DEF FN call of more than 1024 in one another");
+        return zero();
+    }
     for (int i = 0; i < nargs; i++) {
         params[i] = var_param(d->def_fn.params[i], d->def_fn.param_types[i]);
         var_store(params[i], expr(args[i]));
@@ -1721,6 +1729,7 @@ static bv_t def_fn_call(expr_t *e, const char *name, int nargs, expr_t **args) {
     bc_scope0 = bc_nscope;
     for (int i = 0; i < nargs; i++) bc_scope[bc_nscope++] = params[i];
     bc_fn_open[bc_nfn_open++] = name;
+    bc_nfn_copies++;
     r = expr(d->def_fn.body);
     bc_nfn_open--;
     bc_nscope = saved;
