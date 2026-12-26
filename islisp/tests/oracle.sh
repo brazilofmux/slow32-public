@@ -9,7 +9,13 @@
 #
 # Usage:   ./oracle.sh prog.lsp
 #          ./oracle.sh --check            (0 when the image is present)
-# Exit:    the program's own exit status, or 2 when the oracle is missing.
+# Exit:    the program's own exit status, 2 when the oracle is missing, or
+#          124 when the program ran past ISLISP_ORACLE_TIMEOUT seconds
+#          (300 unless set).
+#
+# The limit is kept inside the container: a caller's own timeout ends the
+# podman client and leaves the container running (LENGTH of a circular list
+# does not return in Easy-ISLisp).
 #
 # The container mounts the source file's directory as /work and runs
 # with that as the working directory, so a program's relative file
@@ -42,4 +48,5 @@ if ! have_image; then
     exit 2
 fi
 
-exec "$ENGINE" run --rm -i -v "$DIR:/work" -w /work "$IMAGE" "$BASE" "$@"
+exec "$ENGINE" run --rm -i -v "$DIR:/work" -w /work --entrypoint timeout \
+    "$IMAGE" -k 5 "${ISLISP_ORACLE_TIMEOUT:-300}" /usr/local/bin/islrun "$BASE" "$@"
