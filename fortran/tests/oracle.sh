@@ -10,6 +10,13 @@
 # Usage:   ./oracle.sh prog.f [args...]
 # Exit:    the program's own exit status (so STOP n is testable), or
 #          2 when the oracle itself failed to compile the source.
+#          A program still running after F77_ORACLE_TIMEOUT seconds (300
+#          unless set) is stopped, with a status over 128.
+#
+# The limit is kept inside the container: a caller's own timeout ends the
+# podman client and leaves the container running.  The shell stays as
+# process 1 because Alpine's timeout execs the program in its own place,
+# and process 1 would ignore its signals.
 #
 # The container mounts only the source file's directory.  Podman on
 # macOS runs in a VM that shares home paths but not /tmp, so sources
@@ -46,4 +53,6 @@ FF=()
 case "$BASE" in
     *.f90|*.F90|*.f95|*.F95) FF=(-e "FFLAGS=-std=legacy -fno-range-check") ;;
 esac
-exec "$ENGINE" run --rm -i ${FF[@]+"${FF[@]}"} -v "$DIR:/work" "$IMAGE" "/work/$BASE" "$@"
+exec "$ENGINE" run --rm -i ${FF[@]+"${FF[@]}"} -v "$DIR:/work" \
+    --entrypoint sh "$IMAGE" \
+    -c 'timeout -k 5 "$@"; exit $?' sh "${F77_ORACLE_TIMEOUT:-300}" /usr/local/bin/f77run "/work/$BASE" "$@"
