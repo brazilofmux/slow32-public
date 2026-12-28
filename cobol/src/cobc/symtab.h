@@ -490,6 +490,7 @@ static int sym_after(int i)
     return i < 0 ? g_nsym : i;
 }
 
+static int ctr_under(int i, char **quals, int nq);
 static Sym *sym_lookup(const char *name, char **quals, int nq, int line)
 {
     Sym *found = NULL; int nfound = 0;
@@ -501,6 +502,7 @@ static Sym *sym_lookup(const char *name, char **quals, int nq, int line)
             if (s->is_filler || strcmp(s->name, name)) continue;
             if (global_only && !s->is_global) continue;
             int ok = 1, at = i;
+            if (nq && s->level == 77 && ctr_under(i, quals, nq)) { found = s; nfound++; continue; }
             for (int q = 0; q < nq && ok; q++) {
                 int hit = -1;
                 for (int p = g_sym[at].parent; p >= 0; p = g_sym[p].parent)
@@ -639,12 +641,14 @@ typedef struct {
     int usage_nat;                      /* USAGE NATIONAL on a numeric or numeric-edited PICTURE */
     char ename[64];                     /* the entry's data-name (a SUM entry's names its counter) */
     int gi;                             /* GROUP INDICATE */
-    int has_sum, nsum, sum_tp[8];       /* SUM operands: token positions, resolved when the report is first used */
-    int nupon, upon_tp[4];              /* UPON detail-names */
+    int has_sum, nsum, sum_tp[16];      /* SUM operands: token positions, resolved when the report is first used */
+    int nupon, upon_tp[16];             /* UPON detail-names */
+    int nsumcl;                         /* the entry's SUM clauses, all into its one counter, each with its own UPON (2023 13.18.54.2) */
+    unsigned char sum_cl[16], upon_cl[16];   /* ... the clause an operand, or an UPON name, belongs to */
     int reset_tp, reset_final;          /* RESET ON: a control's token position, or FINAL */
     int ctr_sym;                        /* the sum counter item (0 = none) */
-    int sum_sym[8], sum_is_ctr[8];      /* resolved operands */
-    int upon_g[4];                      /* resolved UPON detail groups (indexes into r->g) */
+    int sum_sym[16], sum_is_ctr[16];    /* resolved operands */
+    int upon_g[16];                     /* resolved UPON detail groups (indexes into r->g) */
     int reset_lvl;                      /* resolved: 0 FINAL, 1..nctl; the own CF's level by default */
     int sign_lead, sign_sep;            /* SIGN IS LEADING/TRAILING SEPARATE */
     /* COBOL 2002's Report Writer (standard-queue item 37, 2026-10-07) */
@@ -657,6 +661,7 @@ typedef struct {
 } RField;
 
 typedef struct {
+    char name[64];                      /* the LINE entry's data-name, if it is not itself printable */
     int abs, plus, line, np;            /* np: LINE ... NEXT PAGE */
     RField *f; int nf, fcap;
     int present_tp;                     /* PRESENT WHEN on the LINE entry (2002): the line and its items absent when false */

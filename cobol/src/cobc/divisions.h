@@ -1537,16 +1537,15 @@ static void parse_rd(void)
                 if (accept_word("display")) { usage_disp = 1; continue; }
                 if (g_std >= 2002 && accept_word("national")) { fd.usage_nat = 1; continue; }
                 if (accept_word("sum")) {
-                    fd.has_sum = 1; is_field = 1;
+                    fd.has_sum = 1; is_field = 1; fd.nsumcl++;
                     for (;;) {
                         accept_word("of");
                         if (cur()->kind != T_WORD) die_at(t->line, "SUM needs data-names");
-                        if (fd.nsum == 8) die_at(t->line, "more than 8 SUM operands");
-                        fd.sum_tp[fd.nsum++] = g_tp; advance();
+                        if (fd.nsum == 16) die_at(t->line, "more than 16 SUM operands");
+                        fd.sum_cl[fd.nsum] = (unsigned char)fd.nsumcl; fd.sum_tp[fd.nsum++] = g_tp; advance();
                         while (at_word("of") || at_word("in")) { advance(); if (cur()->kind == T_WORD) advance(); }
                         if (at_word("upon") || at_word("reset") || cur()->kind == T_PERIOD || at_word("sum")) {
-                            if (accept_word("sum")) continue;
-                            break;
+                            break;                  /* another SUM is a clause of its own, with its own UPON */
                         }
                         {   /* the next clause of the entry: the operands end (clauses come in any order) */
                             int cw = 0;
@@ -1555,14 +1554,19 @@ static void parse_rd(void)
                         }
                     }
                     if (accept_word("upon")) {
+                        int n0 = fd.nupon;
                         while (cur()->kind == T_WORD && !at_word("reset") && !at_word("sign") && !at_word("indicate")) {
                             int cw = 0;             /* the entry's next clause, in any order */
                             for (int k = 0; clause_words[k]; k++) if (at_word(clause_words[k])) cw = 1;
                             if (cw) break;
-                            if (fd.nupon == 4) die_at(t->line, "more than 4 UPON details");
-                            fd.upon_tp[fd.nupon++] = g_tp; advance();
+                            if (fd.nupon == 16) die_at(t->line, "more than 16 UPON details");
+                            fd.upon_cl[fd.nupon] = (unsigned char)fd.nsumcl; fd.upon_tp[fd.nupon++] = g_tp; advance();
+                            if (accept_word("of") || accept_word("in")) {      /* qualified by the report-name */
+                                if (cur()->kind != T_WORD) die_at(t->line, "expected the report-name after UPON detail OF");
+                                advance();
+                            }
                         }
-                        if (!fd.nupon) die_at(t->line, "UPON needs a DETAIL group name");
+                        if (fd.nupon == n0) die_at(t->line, "UPON needs a DETAIL group name");
                     }
                     if (accept_word("reset")) {
                         accept_word("on");
@@ -1662,6 +1666,7 @@ static void parse_rd(void)
                 ln->line = eline; ln->abs = labs; ln->plus = lplus; ln->np = lnp;
                 ln->present_tp = present_tp;
                 if (mlines) { ln->nlines = nmline; for (int k = 0; k < nmline; k++) ln->lines[k] = mline[k]; }
+                if (!is_field) snprintf(ln->name, sizeof ln->name, "%s", fd.ename);
                 ln->occ = occ; ln->occ_to = occ_to; ln->occ_dep_tp = occ_dep_tp; ln->occ_step = occ_step;
                 ln->vary_sym = vary_sym; ln->vary_from_tp = vary_from_tp; ln->vary_by_tp = vary_by_tp;
                 if (is_field) { present_tp = 0; occ = 0; vary_sym = 0; }   /* a printable LINE entry: the clauses are the line's */

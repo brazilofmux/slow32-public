@@ -456,13 +456,14 @@ static void emit_rw_subtotals(Report *r, RGroup *det)
             for (int fi = 0; fi < r->g[gi].l[li].nf; fi++) {
                 RField *f = &r->g[gi].l[li].f[fi];
                 if (!f->has_sum) continue;
-                if (f->nupon) {
-                    int hit = 0;
-                    for (int k = 0; k < f->nupon; k++) if (det && &r->g[f->upon_g[k]] == det) hit = 1;
-                    if (!hit) continue;
+                for (int k = 0; k < f->nsum; k++) {
+                    if (f->sum_is_ctr[k]) continue;
+                    /* once, or with UPON as many times as its own clause names this detail (2023 13.18.54.4 rule 7) */
+                    int upon = 0, hits = 0;
+                    for (int u = 0; u < f->nupon; u++)
+                        if (f->upon_cl[u] == f->sum_cl[k]) { upon = 1; if (det && &r->g[f->upon_g[u]] == det) hits++; }
+                    for (int n = upon ? hits : 1; n > 0; n--) emit_rw_add_into(f->sum_sym[k], f->ctr_sym);
                 }
-                for (int k = 0; k < f->nsum; k++)
-                    if (!f->sum_is_ctr[k]) emit_rw_add_into(f->sum_sym[k], f->ctr_sym);
             }
 }
 

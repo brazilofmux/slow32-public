@@ -7321,3 +7321,20 @@ The length is four bytes after the key's arrival number, where no comparison
 comes to them; an SD of fixed length has none.
 
 Test free/sortvary.
+
+### 160. Report Writer: several SUM clauses, UPON names, a counter qualified (2026-12-28, fixed)
+
+From the author of cobc370, who found them there first.
+
+- `SUM A UPON X SUM B UPON Y`, one entry's two SUM clauses, was read as one:
+  A and B were both added at X and at Y, a wrong total without a word.  Each
+  SUM has its own UPON and all add into the entry's one counter (2023
+  13.18.54.2).
+- A detail named twice after UPON was added once: twice (13.18.54.4 rule 7).
+- `UPON detail OF report-name` was refused (13.18.54.3 rule 7).
+- A sum counter qualified by its report group, `SUM TOT OF FOOT`, was refused:
+  a counter's qualifiers are its LINE entry, its group and the report.
+
+Up to 16 operands and 16 UPON names an entry, 8 and 4 before.
+
+Test free/rwupon.

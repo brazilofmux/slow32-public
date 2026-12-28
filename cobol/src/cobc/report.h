@@ -58,6 +58,25 @@ static Sym *rw_ref_sym(int tp, int line)
     return rr.sym;
 }
 
+/* a sum counter qualified by the entries it is under in the report section:
+ * its LINE entry, its report group, the report (each optional, in that order) */
+static int ctr_under(int i, char **quals, int nq)
+{
+    for (int ri = 0; ri < g_nreport; ri++) {
+        Report *r = &g_reports[ri];
+        for (int gi = 0; gi < r->ng; gi++)
+            for (int li = 0; li < r->g[gi].nl; li++)
+                for (int fi = 0; fi < r->g[gi].l[li].nf; fi++) {
+                    if (r->g[gi].l[li].f[fi].ctr_sym != i) continue;
+                    const char *up[3] = { r->g[gi].l[li].name, r->g[gi].name, r->name };
+                    int q = 0;
+                    for (int u = 0; u < 3 && q < nq; u++) if (!strcmp(up[u], quals[q])) q++;
+                    return q == nq;
+                }
+    }
+    return 0;
+}
+
 static int rw_ctl_level_of(Report *r, Sym *sym, int line)
 {
     for (int i = 0; i < r->nctl; i++) if (r->ctl_sym[i] == sym_idx(sym)) return i + 1;
@@ -96,13 +115,17 @@ static void rw_resolve(Report *r)
                     f->sum_sym[k] = sym_idx(op);
                     f->sum_is_ctr[k] = rw_sym_is_counter(r, f->sum_sym[k]);
                     if (!is_numeric_sym(op)) die_at(f->line, "SUM '%s': identifier-1 is numeric (X3.23-1985 XIII 3.19.3 rule 1)", op->name);
-                    if (f->nupon && f->sum_is_ctr[k]) die_at(f->line, "SUM '%s' UPON: with UPON the operands are not sum counters (X3.23-1985 XIII 3.19.3 rule 1)", op->name);
+                    int upon = 0;                   /* its own SUM clause has UPON */
+                    for (int u = 0; u < f->nupon; u++) if (f->upon_cl[u] == f->sum_cl[k]) upon = 1;
+                    if (upon && f->sum_is_ctr[k]) die_at(f->line, "SUM '%s' UPON: with UPON the operands are not sum counters (X3.23-1985 XIII 3.19.3 rule 1)", op->name);
                 }
                 for (int k = 0; k < f->nupon; k++) {
                     Tok *nt = &g_tok[f->upon_tp[k]];
                     int found = -1;
                     for (int gj = 0; gj < r->ng; gj++)
                         if (r->g[gj].type == RG_DETAIL && r->g[gj].name[0] && !strcmp(r->g[gj].name, nt->s)) found = gj;
+                    if ((!strcmp(nt[1].s, "of") || !strcmp(nt[1].s, "in")) && nt[1].kind == T_WORD && strcmp(nt[2].s, r->name))
+                        die_at(f->line, "UPON '%s' OF %s: a detail of this report, %s (2023 13.18.54.3 rule 7)", nt->s, nt[2].s, r->name);
                     if (found < 0) die_at(f->line, "UPON '%s' is not a DETAIL group of RD %s", nt->s, r->name);
                     f->upon_g[k] = found;
                 }
