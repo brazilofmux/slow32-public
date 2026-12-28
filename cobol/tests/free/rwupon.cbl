@@ -4,7 +4,7 @@ program-id. rwupon.
 *> rule 7; X3.23-1985 XIII 3.19): each SUM has its own UPON, all add into the
 *> entry's one counter; a detail named twice is added twice; UPON detail OF
 *> report-name; a counter qualified by its group and report; the entry's other clauses after them.  cobol ISSUES-160.
-*> No oracle: GnuCOBOL refuses a second SUM and the comma after an UPON name.
+*> No oracle: GnuCOBOL refuses a second UPON name, and a name qualified by the report.
 environment division.
 input-output section.
 file-control.

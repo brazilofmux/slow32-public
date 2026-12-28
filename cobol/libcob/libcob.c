@@ -7039,11 +7039,13 @@ void cob_rw_first_page(cob_report *r) { r->page_started = 1; }
  * been presented on the page goes to FIRST DETAIL -- the 85 rule for
  * the first body group, and (measured on majesty's activity report) where
  * GnuCOBOL puts a group's remaining lines when they spill onto a new
- * page */
+ * page.  A report without PAGE has no first body group of a page: every
+ * line is its integer past LINE-COUNTER (XIII, first print line rule 4d;
+ * 2023 13.18.35.4 rule 5c) */
 static int rw_target(cob_report *r, int abs, int plus, int is_body)
 {
     if (abs) return abs;
-    if (is_body && !r->body_seen) return r->next_line ? r->next_line + 1 : r->first_detail;     /* after the integer NEXT GROUP saved, the line after it (XIII, first print line rule 4b; 2023 13.18.37.4 rule 4a3) */
+    if (is_body && !r->body_seen && r->page_limit) return r->next_line ? r->next_line + 1 : r->first_detail;     /* after the integer NEXT GROUP saved, the line after it (XIII, first print line rule 4b; 2023 13.18.37.4 rule 4a3) */
     return r->line_counter + plus;
 }
 

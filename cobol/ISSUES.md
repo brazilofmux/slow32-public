@@ -7338,3 +7338,11 @@ From the author of cobc370, who found them there first.
 Up to 16 operands and 16 UPON names an entry, 8 and 4 before.
 
 Test free/rwupon.
+
+### 161. Report Writer: the first group of a report without PAGE (2026-12-28, fixed)
+
+A first body group with LINE PLUS 2 went on the next line, its blank line
+lost: the rule for the first body group of a page was used where there are
+no pages.  The line is LINE-COUNTER and the integer (X3.23-1985 XIII, first
+print line rule 4d; 2023 13.18.35.4 rule 5c).  From random report programs of
+the author of another COBOL.  Test free/rwnopage.
