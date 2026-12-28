@@ -821,6 +821,7 @@ def based(n, b):
 def run_ours(m, d, emu, only=None):
     src = os.path.join(d, 'p.cbl')
     open(src, 'w').write(m.source(only))
+    for n, t in getattr(m, 'files', {}).items(): open(os.path.join(d, n), 'w').write(t)      # its copybooks
     p = subprocess.run(['bash', os.path.join(ROOT, 'cobol', 'compile.sh'), '-free'] + (['-std=%d' % m.std] if m.std > 85 else []) + [src, '-o', os.path.join(d, 'p.s32x')], capture_output=True, text=True)
     if 'too many staged operands' in p.stdout + p.stderr or 'the composite of operands is' in p.stderr + p.stdout: return ['DEEP']      # functions nested past the compiler's limit
     if p.returncode: return ['BUILD ' + '\n'.join(l for l in (p.stdout + p.stderr).splitlines() if 'warning' not in l)[:500]]

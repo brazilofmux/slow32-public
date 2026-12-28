@@ -566,8 +566,7 @@ class Prog:
             nm = u.named(c) + (f.txt[f.txt.index(' ('):] if ' (' in f.txt else '')
             if r.random() < .4:
                 sh, show = self.show(f)
-                def run(): f.put(self.moved('x', [ord(x) for x in c.vals[0][0]], 'x', c.parent.just, f.node.size) if k == 'x' else enc(k, c.vals[0][0])); show()
-                if c.parent.just and k == 'x': raise Again
+                def run(): f.put(self.moved('x', [ord(x) for x in c.vals[0][0]], 'x', False, f.node.size) if k == 'x' else enc(k, c.vals[0][0])); show()
                 return S('    set %s to true\n%s' % (nm, sh), run)
             def run():
                 if k == 'x': b = text(f.get()); ok = '?' not in b and any(self.cmp(b, v) == 0 for v, _ in c.vals)

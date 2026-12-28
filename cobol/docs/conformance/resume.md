@@ -1,12 +1,16 @@
 # 14.9.33 RESUME statement
 
+The statement is over: nothing more of it is done, its expression's operands
+and a SORT under way are dropped (2023/ecstmt; ISSUES-174 -- until then the
+statement went on where it was).
+
 Implemented 2026-10-07 (docs/plans/standard-queue.md item 42). COBOL
 2002 and later; under -std=85 refused (bad/resume-85). Test 2023/resume
 (no oracle: GnuCOBOL 4 has no RESUME).
 
 How: RESUME AT NEXT STATEMENT leaves the procedure as its end would --
 a declarative section's exit (as EXIT SECTION), a WHEN phrase's return to
-its resume point (cob_ecp_pop) -- after setting a mark (cob_resume_mark)
+its resume point (cob_ecp_pop), the end of the lowest-level statement -- after setting a mark (cob_resume_mark)
 that the return point reads where it would otherwise end the run for a
 fatal condition (cob_ec_abort_unless_resumed; cob_ecp_pop): RESUME is the
 recovery from a fatal condition the text provides. RESUME AT

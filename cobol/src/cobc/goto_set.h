@@ -94,11 +94,11 @@ static int ec_match_rank(int w, int wf, int i, int fidx)
 }
 
 /* the WHEN phrase of the innermost exception-checking PERFORM that takes
- * condition i here, or -1; *resume set to where its return goes.  A fatal
+ * condition i here, or -1; *other set for a WHEN OTHER.  A fatal
  * condition goes to a WHEN that names it or its hierarchy only, never to
  * WHEN OTHER (14.6.13.1.3 rule 4); a nonfatal one to WHEN OTHER when no
  * WHEN names it (14.9.28 rule 18). */
-static int ecp_target(int i, int fidx, Ecp **ep, int *resume)
+static int ecp_target(int i, int fidx, Ecp **ep, int *other)
 {
     for (int k = g_necp - 1; k >= 0; k--) {
         Ecp *e = g_ecp[k];
@@ -108,9 +108,9 @@ static int ecp_target(int i, int fidx, Ecp **ep, int *resume)
                 int r = ec_match_rank(e->w[w].ec[q], e->w[w].file[q], i, fidx);
                 if (r >= 0 && r < rank) { rank = r; best = e->w[w].label; }
             }
-        *ep = e; *resume = e->resume;
+        *ep = e; *other = 0;
         if (best >= 0) return best;
-        if (e->Lother >= 0 && !ec_fatal(i)) { *resume = e->Lend; return e->Lother; }
+        if (e->Lother >= 0 && !ec_fatal(i)) { *other = 1; return e->Lother; }
     }
     return -1;
 }
@@ -121,13 +121,13 @@ static int ecp_target(int i, int fidx, Ecp **ep, int *resume)
  * when a WHEN took it */
 static int ecp_dispatch(int i)
 {
-    Ecp *e; int resume;
-    int target = ecp_target(i, g_ec_fidx, &e, &resume);
+    Ecp *e; int other;
+    int target = ecp_target(i, g_ec_fidx, &e, &other);
     if (target < 0) return 0;
-    char lab[32]; snprintf(lab, sizeof lab, ".L%d", resume);
+    char lab[32]; snprintf(lab, sizeof lab, ".L%d", stmt_end_label());
     emit_li("r3", e->id);
     emit_la("r4", lab);
-    emit_li("r5", ec_fatal(i));
+    emit_li("r5", ec_fatal(i) | (other ? 2 : 0));
     emit("\tadd r6, sp, r0");                   /* the activation's frame */
     emit_call("cob_ecp_push");
     emit_jump(target);
@@ -140,6 +140,7 @@ static int ecp_dispatch(int i)
  * -- then stop the run if i is fatal */
 static void emit_ec_dispatch(int i)
 {
+    if (g_ec_note) return;
     if (g_necp && ecp_dispatch(i)) return;          /* the WHEN takes it; USE does not (17) */
     int cand[3] = { i, ec_group(i), ec_find("EC-ALL", 0) }, sec = -1;
     /* a USE naming the condition's file first, level 3 then level 2
@@ -167,7 +168,18 @@ static void emit_ec_dispatch(int i)
         emit("\tjal r0, .Lgb%d", g_unit);
         return;
     }
-    if (ec_fatal(i)) emit_call(sec >= 0 ? "cob_ec_abort_unless_resumed" : "cob_ec_abort");   /* abnormal run unit termination (14.6.12), unless the declarative left by RESUME */
+    /* abnormal run unit termination (14.6.12), unless the declarative left
+     * by RESUME: the statement is over then, whatever it had done so far */
+    if (ec_fatal(i)) {
+        emit_call(sec >= 0 ? "cob_ec_abort_unless_resumed" : "cob_ec_abort");
+        if (sec >= 0) emit_stmt_skip();
+    } else if (sec >= 0) {
+        int Lon = new_label();
+        emit_call("cob_ec_take_resume");
+        emit("\tbeq r1, r0, .L%d", Lon);
+        emit_stmt_skip();
+        emit_label(Lon);
+    }
 }
 
 /* RESUME AT {NEXT STATEMENT | procedure-name} (2023 14.9.33): in a
@@ -189,6 +201,7 @@ static void parse_resume(void)
         emit_call("cob_resume_mark");
         emit_li("r3", g_ecp_when_cur->id);
         emit("\tadd r4, sp, r0");
+        emit_ecp_end(g_ecp_when_cur);
         emit_call("cob_ecp_pop");
         emit("\tjalr r0, r1, 0");
         return;
@@ -291,6 +304,8 @@ static void emit_ec_raise(int i)
  * runtime (fn, with r3 set up by `args`) and raise it if the answer is
  * nonzero (want 1) or zero (want 0).  Nothing is emitted when checking
  * is off: the statement runs as before. */
+/* ... noted, and no more: the statement has a phrase for it */
+static void emit_ec_raise_note(int i) { g_ec_note++; emit_ec_raise(i); g_ec_note--; }
 static void emit_ec_query(const char *name, const char *fn, int want)
 {
     if (!ec_on_name(name)) return;
@@ -377,7 +392,10 @@ static void set_cond_move(Opnd *v, Ref *p)
         (x->pi.category == PIC_NUMERIC_EDITED || x->pi.category == PIC_ALPHANUMERIC_EDITED)) {
         p->rm = 1; p->rm_start = 1; p->rm_len = x->size;
     }
+    int just = x->just, desc = x->desc_id;
+    if (just) { x->just = 0; x->desc_id = -1; }        /* a VALUE is not affected by JUSTIFIED (13.18.63.4) */
     emit_move(v, p);
+    if (just) { x->just = just; x->desc_id = desc; }
 }
 
 static void env_text_args(Opnd *o, const char *what);

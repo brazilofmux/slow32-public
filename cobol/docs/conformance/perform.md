@@ -45,7 +45,7 @@ AFTER) -- all 348 programs match GnuCOBOL's tally.
 | 17 | a WHEN takes the condition by USE rule 3c-3g; USE ignored | **test**: 2023/ecpreview (E8, E11) |
 | 18 | WHEN OTHER for a condition no WHEN names | **test**: 2023/ecperform; a fatal one never goes there (2023/ecpfatal) |
 | 19 | WHEN COMMON after the phrase | **test**: 2023/ecperform |
-| 20 | resume after the raising statement, or the fatal rules | **test**: 2023/ecprecur, ecpfatal2 |
+| 20 | resume after the raising statement, or the fatal rules | **test**: 2023/ecprecur, ecpfatal2, ecstmt. **Ruling** (ISSUES-174): the statement is the lowest-level one, as 14.9.33.4 rule 2a3 has it, not the IF or loop around it; EXIT PERFORM from a WHEN phrase does not recover from a fatal condition |
 | 21 | raises in the phrases are not taken by them | **test**: 2023/ecperform; RAISE there is refused (bad/std2023-ecp-raise) |
 | 22 | after END-PERFORM, implicitly enabled checking is off again | **test**: 2023/ecpreview (E5) |
 

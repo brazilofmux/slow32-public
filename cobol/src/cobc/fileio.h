@@ -543,13 +543,13 @@ advancing_done:;
          * the page overflowed EC-I-O-EOP-OVERFLOW (14.9.51.4 rule 27a, with
          * or without an END-OF-PAGE phrase), the LINAGE values out of range
          * EC-I-O-LINAGE (13.18.34.4 rule 6, fatal) */
-        int Lok = new_label();
+        int Lok = new_label(), phrase = at_word("eop") || at_word("end-of-page") || (at_word("at") && (is_word(peek(1), "eop") || is_word(peek(1), "end-of-page")));   /* it takes the condition (rule 27b), else a declarative (27d) */
         emit_file_addr("r3", f);
         emit("\tldw r13, r3+%d", COB_FILE_LIN_COUNTER_OFF + 4);
         emit("\tbeq r13, r0, .L%d", Lok);
         if (ec_on_name("EC-I-O-LINAGE")) { int Ln = new_label(); emit("\tandi r1, r13, 4"); emit("\tbeq r1, r0, .L%d", Ln); emit_ec_raise(ec_find("EC-I-O-LINAGE", 0)); emit_jump(Lok); emit_label(Ln); }
-        if (ec_on_name("EC-I-O-EOP-OVERFLOW")) { int Ln = new_label(); emit("\tandi r1, r13, 2"); emit("\tbeq r1, r0, .L%d", Ln); emit_ec_raise(ec_find("EC-I-O-EOP-OVERFLOW", 0)); emit_jump(Lok); emit_label(Ln); }
-        if (ec_on_name("EC-I-O-EOP")) { int Ln = new_label(); emit("\tandi r1, r13, 1"); emit("\tbeq r1, r0, .L%d", Ln); emit_ec_raise(ec_find("EC-I-O-EOP", 0)); emit_label(Ln); }
+        if (ec_on_name("EC-I-O-EOP-OVERFLOW")) { int Ln = new_label(); emit("\tandi r1, r13, 2"); emit("\tbeq r1, r0, .L%d", Ln); if (phrase) emit_ec_raise_note(ec_find("EC-I-O-EOP-OVERFLOW", 0)); else emit_ec_raise(ec_find("EC-I-O-EOP-OVERFLOW", 0)); emit_jump(Lok); emit_label(Ln); }
+        if (ec_on_name("EC-I-O-EOP")) { int Ln = new_label(); emit("\tandi r1, r13, 1"); emit("\tbeq r1, r0, .L%d", Ln); if (phrase) emit_ec_raise_note(ec_find("EC-I-O-EOP", 0)); else emit_ec_raise(ec_find("EC-I-O-EOP", 0)); emit_label(Ln); }
         emit_label(Lok);
     }
     if (!f->linage && (at_word("eop") || at_word("end-of-page") || (at_word("at") && (is_word(peek(1), "eop") || is_word(peek(1), "end-of-page"))) ||

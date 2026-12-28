@@ -17,7 +17,8 @@ static int cur_use_is_global(void)
 }
 static void parse_statement(void)
 {
-    int outer = g_stmt_convcheck;
+    int outer = g_stmt_convcheck, outer_end = g_stmt_end;
+    g_stmt_end = -1;
     char stmt[16]; memcpy(stmt, g_cur_stmt, sizeof stmt);
     const Tok *stok = g_stmt_tok;
     g_stmt_convcheck = 0;
@@ -46,6 +47,8 @@ static void parse_statement(void)
         emit_ec_raise(ec_find("EC-DATA-CONVERSION", 0));
         emit_label(Lok);
     }
+    if (g_stmt_end >= 0) emit_label(g_stmt_end);
+    g_stmt_end = outer_end;
     if (g_stmt_calls.n) {
         Block body = block_cut(b0);
         for (int i = 0; i < g_stmt_calls.n; i++) block_put(&g_stmt_calls.b[i]);

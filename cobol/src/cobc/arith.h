@@ -54,7 +54,9 @@ static void emit_size_phrases(const SizePh *p)
     if (!p->size_err) return;
     Phrases ph; memset(&ph, 0, sizeof ph);
     ph.has_not = p->has_not; ph.not_on = p->not_on;
-    if (p->has_on) { ph.has_on = 1; ph.on = p->on; }
+    if (p->has_on && ec_size_on()) {            /* the phrase takes the condition, which is raised (14.6.13.1.3 rule 1) */
+        int b0 = block_begin(); g_ec_note++; emit_ec_size(); g_ec_note--; block_put(&p->on); ph.on = block_cut(b0); ph.has_on = 1;
+    } else if (p->has_on) { ph.has_on = 1; ph.on = p->on; }
     else if (ec_size_on()) {                    /* no ON SIZE ERROR: EC-SIZE, if checking is on (2023 14.7.5) */
         int b0 = block_begin(); emit_ec_size(); ph.on = block_cut(b0); ph.has_on = 1;
     }

@@ -204,6 +204,7 @@ static void parse_sort(void)
     emit_file_addr("r3", sd); emit_la("r4", tab); emit_li("r5", t->nk); emit_li("r6", dups);
     if (coll >= 0) { char al[32]; snprintf(al, sizeof al, ".Lalph%d_%d", g_unit, coll); emit_la("r7", al); } else emit_li("r7", 0);
     emit_call("cob_sort_begin");
+    g_sort_sd = sd;
     if (accept_word("using")) {
         int n = 0;
         while (cur()->kind == T_WORD && !at_word("giving") && !at_word("output")) {
@@ -220,6 +221,7 @@ static void parse_sort(void)
             emit_file_addr("r3", in);
             emit_ec_query("EC-SORT-MERGE-FILE-OPEN", "cob_open_mode", 1);   /* a USING file open when the sort begins (14.9.40.4, 14.9.24.4) */
             emit_file_addr("r3", sd); emit_file_addr("r4", in); emit_call(g_is_merge ? "cob_merge_using" : "cob_sort_using"); n++;
+            emit("\tstw sp+%d, r1", SLOT_C); emit_use_dispatch(in, 0);      /* its OPEN failed: as an OPEN statement's failure goes (14.9.40.4 rule 12) */
             if (g_is_merge) emit_ec_query("EC-SORT-MERGE-SEQUENCE", "cob_merge_sequence_error", 1);   /* a USING file out of order (14.9.24.4 rule 6) */
         }
         if (!n) die_at(cur()->line, "expected a file-name after USING");
@@ -250,6 +252,7 @@ static void parse_sort(void)
             emit_file_addr("r3", out);
             emit_ec_query("EC-SORT-MERGE-FILE-OPEN", "cob_open_mode", 1);   /* a GIVING file open */
             emit_file_addr("r3", sd); emit_file_addr("r4", out); emit_call("cob_sort_giving"); n++;
+            emit("\tstw sp+%d, r1", SLOT_C); emit_use_dispatch(out, 0);
         }
         if (!n) die_at(cur()->line, "expected a file-name after GIVING");
     } else if (accept_word("output")) {
@@ -261,6 +264,7 @@ static void parse_sort(void)
         emit_body(&b);
     } else die_at(cur()->line, "SORT needs GIVING or OUTPUT PROCEDURE");
     emit_file_addr("r3", sd); emit_call("cob_sort_end");
+    g_sort_sd = NULL;
 }
 
 static int record_odo_length(File *f, const Ref *rec, int slot);        /* fileio.h */
@@ -575,6 +579,9 @@ static void ecp_implicit_turn(int i, int file, int loc)
     if (file < 0 && ec_covers_later_users(i) && !g_ecs.user_on) { g_ecs.user_on = 1; g_ecs.user_loc = loc; }
 }
 
+/* the end of the PERFORM, where a WHEN OTHER phrase that ends goes on (18) */
+static void emit_ecp_end(const Ecp *e) { char lab[32]; snprintf(lab, sizeof lab, ".L%d", e->Lend); emit_la("r5", lab); }
+
 /* PERFORM [WITH LOCATION] imperative-statement-1 {WHEN EXCEPTION ...}...
  * [WHEN OTHER EXCEPTION ...] [WHEN COMMON EXCEPTION ...] [FINALLY ...]
  * END-PERFORM (2023 14.9.28 format 3) */
@@ -600,9 +607,7 @@ static void parse_perform_ecp(void)
     if (g_necp == g_ecp_cap) { g_ecp_cap = g_ecp_cap ? 2 * g_ecp_cap : 8; g_ecp = xrealloc(g_ecp, (size_t)g_ecp_cap * sizeof *g_ecp); }
     g_ecp[g_necp++] = e;
     while (!at_word("when") && !at_word("finally") && !at_word("end-perform") && !at_scope_end()) {
-        e->resume = new_label();
         parse_statement();
-        emit_label(e->resume);
     }
     g_necp--;
     emit_jump(e->Lend);
@@ -631,6 +636,7 @@ static void parse_perform_ecp(void)
         if (!is_common && e->Lcommon >= 0) { emit_jump(e->Lcommon); continue; }
         emit_li("r3", e->id);
         emit("\tadd r4, sp, r0");
+        emit_ecp_end(e);
         emit_call("cob_ecp_pop");
         emit("\tjalr r0, r1, 0");
     }

@@ -117,7 +117,7 @@ section finds only the USE procedures declared before it in the source
 | name | cat | disposition |
 |---|---|---|
 | EC-I-O-AT-END | NF | **test**: 2023/ecio, 2023/ecpreview, 2002/ecturnfile |
-| EC-I-O-EOP | NF | **test**: 2002/eceop -- a WRITE on a LINAGE file that reaches the footing area (14.9.51.4 rule 27a), with or without an END-OF-PAGE phrase (2026-10-08) |
+| EC-I-O-EOP | NF | **test**: 2002/eceop -- a WRITE on a LINAGE file that reaches the footing area (14.9.51.4 rule 27a); the END-OF-PAGE phrase takes it, else the declarative (27b, 27d) |
 | EC-I-O-EOP-OVERFLOW | NF | **test**: 2002/eceop -- a WRITE that passes the page body (rule 26a), the device on the next page's first line (2026-10-08) |
 | EC-I-O-FILE-SHARING | NF | raised from I-O status class 6: **61** at an OPEN Table 19 refuses beside another connector of the run unit, **62** at DELETE FILE of a file open through another (locking.md; 2002/locking, 2023/lockdel) |
 | EC-I-O-IMP | Imp | **ruling**: no implementor-defined condition is defined here, so it never arises |

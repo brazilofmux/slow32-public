@@ -69,7 +69,7 @@ exception-sites gate (`SET ix TO n`, `ix` an index data item).
 | GR 3 | an arithmetic-expression-2 that is not an integer: EC-BOUND-SUBSCRIPT | as GR 2a1: the same code path |
 | GR 4 | UP BY / DOWN BY moves each index by the value | **test**: 2002/setformats, 2002/setexpr |
 | GR 5 | a switch set ON or OFF, which its condition-names then report | **test**: CCVS NC174A, NC135A |
-| GR 6 | TO TRUE: the first literal of the VALUE clause, placed by the VALUE clause's rules | **test**: free/setcond. Fixed in this sweep: for an edited item given an alphanumeric literal, VALUE places the characters as written (13.18.63.3 rules 4 and 7-8), but SET moved them with editing, so `SET c TO TRUE` left `c` false. GnuCOBOL still does that (docs/oracles.md). A group conditional variable over a table takes its length by OCCURS; this compiler lays such a group out at its maximum, which is that length |
+| GR 6 | TO TRUE: the first literal of the VALUE clause, placed by the VALUE clause's rules | **test**: free/setcond, free/setjust (JUSTIFIED has no effect). Fixed in this sweep: for an edited item given an alphanumeric literal, VALUE places the characters as written (13.18.63.3 rules 4 and 7-8), but SET moved them with editing, so `SET c TO TRUE` left `c` false. GnuCOBOL still does that (docs/oracles.md). A group conditional variable over a table takes its length by OCCURS; this compiler lays such a group out at its maximum, which is that length |
 | GR 7 | TO FALSE: the FALSE phrase's literal, likewise | **test**: 2002/condfalse, 2002/setformats |
 | GR 8 | several condition-names: each in turn, left to right | **test**: 2002/setformats (`SET s-no s2-on TO TRUE`) |
 

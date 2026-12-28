@@ -1309,7 +1309,7 @@ static void parse_search(void)
             emit("\tslt r1, r1, r2");
             emit("\tbeq r1, r0, .L%d", Lok);
             emit_label(Lbad);
-            emit_ec_raise(ec_find("EC-RANGE-SEARCH-INDEX", 0));
+            if (has_atend) emit_ec_raise_note(ec_find("EC-RANGE-SEARCH-INDEX", 0)); else emit_ec_raise(ec_find("EC-RANGE-SEARCH-INDEX", 0));
             emit_jump(Latend);
             emit_label(Lok);
         }
@@ -1337,7 +1337,7 @@ static void parse_search(void)
 
     /* AT END */
     emit_label(Latend);
-    if (ec_on_name("EC-RANGE-SEARCH-NO-MATCH")) emit_ec_raise(ec_find("EC-RANGE-SEARCH-NO-MATCH", 0));   /* the search unsuccessful (2023 14.9.37.4) */
+    if (ec_on_name("EC-RANGE-SEARCH-NO-MATCH")) { if (has_atend) emit_ec_raise_note(ec_find("EC-RANGE-SEARCH-NO-MATCH", 0)); else emit_ec_raise(ec_find("EC-RANGE-SEARCH-NO-MATCH", 0)); }   /* the search unsuccessful (2023 14.9.37.4) */
     if (has_atend) block_put(&atend);
     emit_jump(Lend);
     /* WHEN bodies */

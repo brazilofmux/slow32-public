@@ -1,0 +1,8 @@
+read one 
+at end
+EC-I-O-AT-END      10f READ
+invalid key
+EC-I-O-INVALID-KEY 23f
+declarative: EC-I-O-INVALID-KEY 23f
+declarative: EC-I-O-INVALID-KEY 23f
+on

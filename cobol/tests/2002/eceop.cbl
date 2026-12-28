@@ -38,10 +38,14 @@ m1.
     perform varying i from 1 by 1 until i > 6
         move i to prec
         write prec after advancing 1 line
-            at end-of-page display "  phrase: eop after line " i
+            at end-of-page display "  phrase: eop after line " i " " function trim(function exception-status)
         end-write
         display "wrote " i " counter=" linage-counter of p
     end-perform.
+    write prec after advancing 1 line.
+    write prec after advancing 1 line
+        not at end-of-page display "not expected"
+    end-write.
     close p.
     open output q.
     display "q open, counter=" linage-counter of q.

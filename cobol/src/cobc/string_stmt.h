@@ -40,6 +40,19 @@ static int parse_overflow_phrases(Phrases *ph)
     return ph->has_on || ph->has_not;
 }
 
+/* STRING's and UNSTRING's overflow, checked (2023 14.9.43.4 rule 8,
+ * 14.9.48.4): the ON OVERFLOW phrase takes it, else a declarative -- and
+ * then no phrase runs, NOT ON OVERFLOW included */
+static void emit_ec_overflow(const char *name, const char *fn)
+{
+    if (!ec_on_name(name)) return;
+    int phrase = at_word("overflow") || (at_word("on") && is_word(peek(1), "overflow")), Lok = new_label();
+    emit_call(fn);
+    emit("\tbeq r1, r0, .L%d", Lok);
+    if (phrase) emit_ec_raise_note(ec_find(name, 0));
+    else { emit_ec_raise(ec_find(name, 0)); emit_jump(stmt_end_label()); }
+    emit_label(Lok);
+}
 static void parse_string_1(void);
 static void parse_string(void)
 {
@@ -150,8 +163,8 @@ static void parse_string_1(void)
         emit("\tldw r5, sp+%d", SLOT_C);
         emit_call("cob_store_int");
     }
+    emit_ec_overflow("EC-OVERFLOW-STRING", "cob_str_overflow");
     Phrases ph;
-    emit_ec_query("EC-OVERFLOW-STRING", "cob_str_overflow", 1);       /* 2023 14.9.43.4 rule 8b; nonfatal: the phrase follows */
     if (parse_overflow_phrases(&ph)) { emit_call("cob_str_overflow"); emit_phrases(&ph, -1, 0); }
     accept_word("end-string");
 }
@@ -324,8 +337,8 @@ static void parse_unstring_1(void)
         emit("\tldw r5, sp+%d", SLOT_C);
         emit_call("cob_store_int");
     }
+    emit_ec_overflow("EC-OVERFLOW-UNSTRING", "cob_unstr_overflow");
     Phrases ph;
-    emit_ec_query("EC-OVERFLOW-UNSTRING", "cob_unstr_overflow", 1);   /* 2023 14.9.48.4 */
     if (parse_overflow_phrases(&ph)) { emit_call("cob_unstr_overflow"); emit_phrases(&ph, -1, 0); }
     accept_word("end-unstring");
 }

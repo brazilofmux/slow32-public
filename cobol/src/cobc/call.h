@@ -415,6 +415,7 @@ static void parse_call(void)
         emit_ref_addr(&target, "r3"); emit("\tldw r12, r3+0");
         emit("\tbne r12, r0, .L%d", Lcall);
         if (ecnf) emit_ec_raise(ec_find("EC-PROGRAM-PTR-NULL", 0));
+        else if (on_phrase && ec_on_name("EC-PROGRAM-PTR-NULL")) emit_ec_raise_note(ec_find("EC-PROGRAM-PTR-NULL", 0));
         if (has_clause) { emit_li("r1", 1); emit("\tstw sp+%d, r1", SLOT_C); emit_jump(Lafter); }
         else { emit_la("r3", lit_label((const unsigned char *)target.sym->name, (int)strlen(target.sym->name) + 1)); emit_call("cob_call_null_ptr"); }
         emit_label(Lcall);
@@ -428,6 +429,7 @@ static void parse_call(void)
         if (has_clause || ecnf) {
             emit("\tbne r12, r0, .L%d", Lcall);
             if (ecnf) emit_ec_raise(ec_find("EC-PROGRAM-NOT-FOUND", 0));
+            else if (on_phrase && ec_on_name("EC-PROGRAM-NOT-FOUND")) emit_ec_raise_note(ec_find("EC-PROGRAM-NOT-FOUND", 0));
             emit_li("r1", 1); emit("\tstw sp+%d, r1", SLOT_C);
             emit_jump(Lafter);
             emit_label(Lcall);

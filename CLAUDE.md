@@ -684,6 +684,28 @@ cd ~/slow-32/regression/fuzz && ./cobarith.py run -n 5000
 # cob_b functions.
 cd ~/slow-32/regression/fuzz && ./cobbit.py run -n 3000
 
+# And for exception conditions: cobexc.py writes declaratives for names of all
+# levels, >>TURN anywhere, RAISE and the conditions of ordinary statements, in
+# IFs, loops, paragraphs and exception-checking PERFORMs, with handlers that
+# end, RESUME or leave, and compares the trace.  Its first run (2026-12-28) had
+# four in ten programs wrong: a MOVE whose bad subscript was handled still
+# stored past the table (cobol ISSUES-174).  ~4,000 a minute.  After a change to cobc's
+# control.h, goto_set.h or sort.h, or libcob's cob_ec functions.
+cd ~/slow-32/regression/fuzz && ./cobexc.py run -n 3000
+
+# And for types and allocated storage: cobtype.py nests TYPEDEFs, STRONG ones
+# too, in records, tables, BASED items and parameters, and runs ALLOCATE, FREE,
+# SET of addresses and pointer arithmetic over them.  ~5,000 a minute.  After a change
+# to cobc's expansion of types, dispatch.h or layout.h.
+cd ~/slow-32/regression/fuzz && ./cobtype.py run -n 3000
+
+# And for COPY and REPLACE: cobcopy.py writes library texts, some copying others,
+# and copies them into the middle of statements with REPLACING of every kind,
+# under REPLACE, ALSO, LAST OFF and OFF, on a model over text-words.  Its first
+# 4,000 (2026-12-28) found one fault, a doubled quote compared as the wrong
+# character (cobol ISSUES-175).  After a change to cobc's copy.h.
+cd ~/slow-32/regression/fuzz && ./cobcopy.py run -n 3000
+
 # cobol/tests/gen has more, a generator to an area (its README.md): the
 # suite runs a few fixed seeds of each, and other seeds find other things.
 # Seeds from 5001 (2026-12-28) found PERFORM VARYING ... AFTER running a loop

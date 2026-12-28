@@ -2848,8 +2848,42 @@ static void pframes_drop(int k)
  * frames above a base, searches no lower, and on return drops them all;
  * a RECURSIVE program's activations are kept apart the same way. */
 static int prog_depth;          /* program activations under way: the first is the run unit's own */
-int cob_perform_enter(void) { int old = pbase; pbase = psp; prog_depth++; return old; }
-void cob_perform_leave(int old) { pframes_drop(pbase); pbase = old; prog_depth--; }
+static char ec_prop[64];         /* the condition a program hands its caller (below) */
+static int nsp, wsp, bsp;
+/* What the arithmetic and boolean stacks held where the statement under
+ * way began: nothing, unless a declarative or a called program runs in the
+ * middle of a statement that has operands there.  A condition that ends a
+ * statement (RESUME, a WHEN phrase) puts the stacks back so. */
+static struct { int depth, p, use, n, w, b; } *sbase; static int nsbase, sbase_cap;
+static void sbase_push(int use)
+{
+    if (nsbase == sbase_cap) {
+        sbase_cap = sbase_cap ? 2 * sbase_cap : 16;
+        sbase = realloc(sbase, (size_t)sbase_cap * sizeof *sbase);
+        if (!sbase) cob_fatal("out of memory");
+    }
+    sbase[nsbase].depth = prog_depth; sbase[nsbase].p = psp; sbase[nsbase].use = use;
+    sbase[nsbase].n = nsp; sbase[nsbase].w = wsp; sbase[nsbase].b = bsp; nsbase++;
+}
+/* the entries whose program or declarative is over */
+static void sbase_trim(void)
+{
+    while (nsbase && (sbase[nsbase - 1].depth > prog_depth ||
+                      (sbase[nsbase - 1].use && sbase[nsbase - 1].depth == prog_depth && sbase[nsbase - 1].p >= psp))) nsbase--;
+}
+void cob_ec_abandon(void)
+{
+    sbase_trim();
+    nsp = nsbase ? sbase[nsbase - 1].n : 0; wsp = nsbase ? sbase[nsbase - 1].w : 0; bsp = nsbase ? sbase[nsbase - 1].b : 0;
+}
+int cob_perform_enter(void)
+{
+    int old = pbase; pbase = psp; prog_depth++;
+    ec_prop[0] = 0;                     /* what an earlier program handed a caller that was not checking */
+    if (nsp | wsp | bsp) sbase_push(0);
+    return old;
+}
+void cob_perform_leave(int old) { pframes_drop(pbase); pbase = old; prog_depth--; if (nsbase) sbase_trim(); }
 /* is the running program under the control of a calling one (EXIT
  * PROGRAM: X3.23-1985 general rule 1, 2023 14.9.14.4 rule 2) */
 int cob_called(void) { return prog_depth > 1; }
@@ -2866,12 +2900,25 @@ static char ec_io[2];                   /* EC-I-O's I-O status */
 static unsigned io_stw;                 /* the last I-O statement's status (below) */
 static int ec_any;
 
+/* RESUME (2023 14.9.33): a declarative or a WHEN phrase that leaves by
+ * RESUME AT NEXT STATEMENT recovers from the condition, a fatal one too
+ * -- the mark is read, and cleared, where it returns */
+static int ec_resumed;
+void cob_resume_mark(void) { ec_resumed = 1; }
+int cob_ec_take_resume(void) { int r = ec_resumed; ec_resumed = 0; return r; }
+/* a condition a called program handed back: the statement it arose in here */
+void cob_ec_where(const char *stmt, const char *loc)
+{
+    memset(ec_stmt, ' ', sizeof ec_stmt);
+    for (int i = 0; stmt[i] && i < 63; i++) ec_stmt[i] = stmt[i];
+    ec_loc = loc;
+}
 void cob_ec_raise(const char *name, const char *stmt, const char *loc, const char *file)
 {
     memset(ec_last, ' ', sizeof ec_last); memset(ec_stmt, ' ', sizeof ec_stmt);
     for (int i = 0; name[i] && i < 31; i++) ec_last[i] = (char)toupper((unsigned char)name[i]);
     if (stmt) for (int i = 0; stmt[i] && i < 63; i++) ec_stmt[i] = stmt[i];
-    ec_loc = loc; ec_file = file;
+    ec_loc = loc; ec_file = file; cob_ec_take_resume();
     if (file) { ec_io[0] = (char)('0' + (io_stw >> 8)); ec_io[1] = (char)('0' + (io_stw & 255)); }
     ec_any = 1;
 }
@@ -2886,7 +2933,6 @@ void cob_ec_clear(void) { ec_any = 0; }
  * EC-RAISING-NOT-SPECIFIED (14.9.18.4 rule 1b3a).  The caller, when any
  * checking is on at its CALL, asks for the condition by its own table
  * of names and raises it as its own. */
-static char ec_prop[64];
 void cob_ec_propagate(const char *name, const char *allowed)
 {
     char nm[64]; int n = 0;
@@ -2908,11 +2954,13 @@ int cob_ec_propagated(const char *names, int n)
     /* the caller's enabled names, every level: the condition itself,
      * else its level-2 group (EC-USER-X under EC-USER), else EC-ALL --
      * the caller may not know a user name the callee made up, and
-     * checking by the group is what lets it through (14.6.13.1.4) */
+     * checking by the group is what lets it through (14.6.13.1.4).
+     * -NAME: one it does know and has off */
     int r = -2, best = 9;
     const char *p = names;
     for (int i = 0; i < n; i++, p += strlen(p) + 1) {
         size_t pl = strlen(p);
+        if (*p == '-') { if (!strcasecmp(p + 1, ec_prop)) { ec_prop[0] = 0; return -2; } continue; }
         int rank = !strcasecmp(p, ec_prop) ? 0 : (!strncasecmp(p, ec_prop, pl) && ec_prop[pl] == '-') ? 1 : !strcasecmp(p, "EC-ALL") ? 2 : 9;
         if (rank < best) { best = rank; r = i; }
     }
@@ -2969,24 +3017,22 @@ void cob_ecp_push(int id, void *resume, int fatal, void *frame)
         if (!ecps) cob_fatal("out of memory");
     }
     ecps[necps].id = id; ecps[necps].resume = resume; ecps[necps].fatal = fatal; ecps[necps].frame = frame; necps++;
+    ec_resumed = 0;
+    cob_ec_abandon();                   /* the statement is over (rule 20) */
 }
 /* the end of the last phrase: where to resume; a fatal condition ends
  * the run instead (14.6.13.1.3 rule 4) */
-/* RESUME (2023 14.9.33): a declarative or a WHEN phrase that leaves by
- * RESUME AT NEXT STATEMENT recovers from the condition, a fatal one too
- * -- the mark is read where the return would end the run */
-static int ec_resumed;
-void cob_resume_mark(void) { ec_resumed = 1; }
 void cob_ec_abort_unless_resumed(void)
 {
     if (ec_resumed) { ec_resumed = 0; return; }
     cob_ec_abort();
 }
-void *cob_ecp_pop(int id, void *frame)
+void *cob_ecp_pop(int id, void *frame, void *end)
 {
     if (!necps || ecps[necps - 1].id != id || ecps[necps - 1].frame != frame) cob_fatal("exception-checking PERFORM: no raise to return to");
     struct ecp_ent e = ecps[--necps];
-    if (e.fatal && !ec_resumed) cob_ec_abort();
+    if ((e.fatal & 1) && !ec_resumed) cob_ec_abort();
+    if ((e.fatal & 2) && !ec_resumed) return end;       /* a WHEN OTHER phrase ends the PERFORM (rule 18), unless it said RESUME */
     ec_resumed = 0;
     return e.resume;
 }
@@ -2995,7 +3041,7 @@ void *cob_ecp_pop(int id, void *frame)
 void cob_ecp_drop(int id, void *frame)
 {
     while (necps && ecps[necps - 1].id == id && ecps[necps - 1].frame == frame) {
-        if (ecps[--necps].fatal) cob_ec_abort();
+        if (ecps[--necps].fatal & 1) cob_ec_abort();
     }
 }
 
@@ -3196,6 +3242,7 @@ int cob_in_global_use(void) { return use_global_depth > 0; }
 void cob_use_push(int *cell, void *ret)
 {
     if (*cell > pbase) { cob_ec_raise("EC-FLOW-USE", 0, 0, 0); cob_ec_abort(); }
+    sbase_trim(); sbase_push(1);
     cob_perform_push(cell, ret);
 }
 
@@ -5105,31 +5152,52 @@ static void sort_take(cob_file *sd, cob_sorter *so, cob_file *in)
     sort_put(sd, so, len);
 }
 
-/* USING: every record of a file, read as that file reads */
-void cob_sort_using(cob_file *sd, cob_file *in)
+/* a SORT or MERGE a condition ended (RESUME AT NEXT STATEMENT) */
+static void sort_drop(cob_file *sd)
+{
+    cob_sorter *so = sorter_of(sd, "SORT");
+    free(so->giving);
+    xs_free(&so->xs); free(so->kbuf); free(so);
+    sd->idx = 0; sd->open_mode = 0;
+    if (cob_sorts_active) cob_sorts_active--;
+}
+void cob_sort_abandon(cob_file *sd)
+{
+    cob_sorter *so = sorter_of(sd, "SORT");
+    for (int i = 0; i < so->ngiving; i++) cob_close(so->giving[i]);
+    sort_drop(sd);
+}
+
+/* USING: every record of a file, read as that file reads.  The OPEN's
+ * failure is the result, and the file gives nothing: the compiled code
+ * goes on as after an OPEN statement */
+int cob_sort_using(cob_file *sd, cob_file *in)
 {
     cob_sorter *so = sorter_of(sd, "SORT USING");
-    if (cob_open(in, COB_OPEN_INPUT) == 2) cob_fatal("SORT USING: cannot open the input file");
+    int o = cob_open(in, COB_OPEN_INPUT);
+    if (o) return o;
     for (;;) {
         int r = cob_read(in);
         if (r == 1) break;
-        if (r == 2) cob_fatal("SORT USING: read failed");
+        if (r >= 2) cob_fatal("SORT USING: read failed");
         sort_take(sd, so, in);
     }
     cob_close(in);
+    return 0;
 }
 
 /* MERGE USING: a file already in key order joins as presorted runs */
-void cob_merge_using(cob_file *sd, cob_file *in)
+int cob_merge_using(cob_file *sd, cob_file *in)
 {
     cob_sorter *so = sorter_of(sd, "MERGE USING");
+    int o = cob_open(in, COB_OPEN_INPUT);
+    if (o) return o;
     xs_source_begin(&so->xs);
-    if (cob_open(in, COB_OPEN_INPUT) == 2) cob_fatal("MERGE USING: cannot open the input file");
     unsigned char *prev = malloc(so->klen); int have = 0;
     for (;;) {
         int r = cob_read(in);
         if (r == 1) break;
-        if (r == 2) cob_fatal("MERGE USING: read failed");
+        if (r >= 2) cob_fatal("MERGE USING: read failed");
         sort_take(sd, so, in);
         /* each USING file is in key order already (2023 14.9.24.4 rule 6):
          * a record before its predecessor is EC-SORT-MERGE-SEQUENCE, which
@@ -5143,6 +5211,7 @@ void cob_merge_using(cob_file *sd, cob_file *in)
     free(prev);
     cob_close(in);
     xs_source_end(&so->xs);
+    return 0;
 }
 
 void cob_sort_perform(cob_file *sd)
@@ -5159,13 +5228,15 @@ void cob_sort_perform(cob_file *sd)
  * so one pass writes each record to all of them.  Writing per file here
  * drained the stream into the first and left the rest empty (CCVS-85
  * ST147A, a MERGE with three GIVING files; cobol ISSUES-42). */
-void cob_sort_giving(cob_file *sd, cob_file *out)
+int cob_sort_giving(cob_file *sd, cob_file *out)
 {
     cob_sorter *so = sorter_of(sd, "SORT GIVING");
-    if (cob_open(out, COB_OPEN_OUTPUT) == 2) cob_fatal("SORT GIVING: cannot open the output file");
+    int o = cob_open(out, COB_OPEN_OUTPUT);
+    if (o) return o;
     cob_file **g = realloc(so->giving, (size_t)(so->ngiving + 1) * sizeof *g);
     if (!g) cob_fatal("SORT GIVING: out of memory");
     so->giving = g; so->giving[so->ngiving++] = out;
+    return 0;
 }
 
 /* A GIVING file of variable-length records gets each record at its own
@@ -5185,7 +5256,7 @@ static void sort_write_giving(cob_file *sd, cob_sorter *so)
             if (out->varying && out->org != COB_ORG_LINESEQ) { out->dep_item = &glen; out->dep_desc = &gdesc; }
             int rc = cob_write(out, 0, 0, 0);
             out->dep_item = di; out->dep_desc = dd;
-            if (rc == 2) cob_fatal("SORT GIVING: write failed");
+            if (rc >= 2) cob_fatal("SORT GIVING: write failed");
         }
     for (int i = 0; i < so->ngiving; i++) cob_close(so->giving[i]);
 }
@@ -5207,10 +5278,7 @@ void cob_sort_end(cob_file *sd)
 {
     cob_sorter *so = sorter_of(sd, "SORT");
     if (so->ngiving) sort_write_giving(sd, so);
-    free(so->giving);
-    xs_free(&so->xs); free(so->kbuf); free(so);
-    sd->idx = 0; sd->open_mode = 0;
-    if (cob_sorts_active) cob_sorts_active--;
+    sort_drop(sd);
 }
 
 /* MOVE of a group whose last child is an OCCURS DEPENDING ON table: the
@@ -10630,6 +10698,19 @@ void cob_accept_console_dynl(cob_dyn *dd, const cob_dynl_desc *t)
     cob_desc sd; memset(&sd, 0, sizeof sd); sd.cat = COB_ALNUM; sd.size = (unsigned)n;
     if (n) cob_dynl_move(dd, t, line, &sd); else cob_dynl_size(dd, t, 0);
 }
+/* [+|-] digits [. digits] [+|-], with a sign or a point, spaces around it */
+static int signed_number(const char *s, int n)
+{
+    const char point = cob_dp_comma ? ',' : '.';
+    int i = 0, dig = 0, mark = 0;
+    while (n > 0 && s[n - 1] == ' ') n--;
+    while (i < n && s[i] == ' ') i++;
+    int lead = i < n && (s[i] == '+' || s[i] == '-');
+    if (lead) { i++; mark = 1; while (i < n && s[i] == ' ') i++; }
+    for (int pt = 0; i < n && ((s[i] >= '0' && s[i] <= '9') || (!pt && s[i] == point)); i++) { if (s[i] == point) pt = mark = 1; else dig = 1; }
+    if (!lead && i == n - 1 && (s[i] == '+' || s[i] == '-')) { i++; mark = 1; }
+    return i == n && dig && mark;
+}
 void cob_accept_console(void *p, const cob_desc *d)
 {
     char line[4096];
@@ -10642,8 +10723,9 @@ void cob_accept_console(void *p, const cob_desc *d)
     while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) n--;
     /* a line longer than a numeric DISPLAY item arrives as characters,
      * left-justified and truncated (what the NIST suite and GnuCOBOL do);
-     * otherwise it is moved as text, which converts */
-    if (d->cat == COB_NUM && d->usage == COB_U_DISPLAY && n > (int)d->size) { memcpy(p, line, d->size); return; }
+     * otherwise it is moved as text, which converts, and so is a number
+     * written with a sign or a decimal point, whatever its length */
+    if (d->cat == COB_NUM && d->usage == COB_U_DISPLAY && n > (int)d->size && !signed_number(line, n)) { memcpy(p, line, d->size); return; }
     put_text(p, d, line, n);
 }
 

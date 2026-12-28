@@ -1,7 +1,8 @@
-declarative: EC-OVERFLOW-STRING             
 on overflow: abc
-declarative: EC-OVERFLOW-UNSTRING           
 unstring overflow
-declarative: EC-RANGE-SEARCH-NO-MATCH       
+last: EC-OVERFLOW-UNSTRING           
+declarative: EC-OVERFLOW-UNSTRING           
+declarative: EC-OVERFLOW-STRING             
 search: at end
+declarative: EC-RANGE-SEARCH-NO-MATCH       
 overflow, checking off: ghi

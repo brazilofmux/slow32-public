@@ -509,6 +509,11 @@ static void block_put(const Block *b)
 typedef struct { Block *b; int n, cap; } CallList;
 static CallList g_stmt_calls;
 static int g_stmt_calls_on, g_stmt_calls_hold;
+/* the end of the statement being compiled, the lowest-level one: where a
+ * condition that interrupts it goes on (2023 14.9.28.4 rule 20, 14.9.33.4
+ * rule 2a); -1 until something asks for the label, -2 outside a statement */
+static int g_stmt_end = -2;
+static int g_ec_note;               /* a phrase of the statement takes the condition: it is raised, and no declarative runs (14.6.13.1.3 rule 1, .4 rule 1) */
 static void stmt_call_cut(int from)
 {
     if (!g_stmt_calls_on || g_stmt_calls_hold || g_noemit) return;
@@ -549,7 +554,7 @@ static int lw_phrases(const Phrases *p, int slot, int on_one);      /* lower.h: 
 static void emit_phrases(const Phrases *p, int slot, int on_one)
 {
     if (!p->has_on && !p->has_not) return;
-    if (lw_phrases(p, slot, on_one)) return;
+    if (g_stmt_end < 0 && lw_phrases(p, slot, on_one)) return;      /* (a statement whose end has a label is text: its marker would not be the last line) */
     char t[96];
     int Lend = new_label();
     if (slot >= 0) emit("\tldw r1, sp+%d", slot);

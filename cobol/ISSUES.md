@@ -7645,3 +7645,72 @@ wrong.  Fixed:
   characters (found by the cobc370 agent in both compilers).
 
 Tests 2014/bitstore, 2014/natsnap, free/alledit.
+
+### 174. Exception conditions: a statement ended is ended; types and allocated storage (2026-12-28, fixed)
+
+`regression/fuzz/cobexc.py` writes random programs of exception conditions:
+declaratives for names of all three levels, >>TURN anywhere, RAISE and the
+conditions of DIVIDE, subscripts, reference modification, STRING and CALL
+(GOBACK RAISING), in IFs, loops, performed paragraphs and nested
+exception-checking PERFORMs, with handlers that end, RESUME or EXIT PERFORM,
+on a model from the 2023 text.  `cobtype.py` does the same for TYPEDEF (types
+in types, STRONG, VALUE, condition-names, tables, parameters) and for BASED
+items, ALLOCATE, FREE and pointers.  Fixed:
+
+- After RESUME AT NEXT STATEMENT the interrupted statement went on: MOVE
+  "Q" TO E (9) of a three-element table, its EC-BOUND-SUBSCRIPT handled,
+  still stored the Q past the table.  A statement now has an end that a
+  handled condition goes to (`stmt_end_label`), and what its expression had
+  on libcob's stacks is dropped (`cob_ec_abandon`), as is a SORT under way.
+- RESUME from a nonfatal condition, or from an I-O declarative, left its mark
+  set, and the next fatal condition did not end the run.
+- A condition handed back by GOBACK RAISING to a caller not checking for it
+  stayed pending, and a later CALL that was checking received it.
+- ON OVERFLOW, AT END (of SEARCH) and END-OF-PAGE ran after the declarative had
+  run as well; the phrase takes the condition and the declarative does not run
+  (14.6.13.1.4 rule 1).  Three tests had recorded the old behavior.
+- NOT ON OVERFLOW ran after an overflow whose declarative had itself executed
+  a STRING.
+- A condition taken by a phrase (ON SIZE ERROR, AT END, INVALID KEY, ON
+  EXCEPTION of CALL ...) was not the last exception: EXCEPTION-STATUS gave
+  the one before it, or spaces.
+- EXCEPTION-STATEMENT and EXCEPTION-LOCATION were empty for a condition a
+  called program handed back, checked WITH LOCATION.
+- An EC-USER name turned off in the caller, EC-USER itself being on, was
+  raised there all the same when a CALL handed it back.
+- RESUME AT NEXT STATEMENT in a WHEN OTHER phrase went to the end of the
+  PERFORM, not to the statement after the one that raised the condition.
+- In an exception-checking PERFORM a condition inside an IF or a loop resumed
+  after the whole IF or loop.  14.9.28.4 rule 20 says "the statement in
+  imperative-statement-1"; that was read as the outermost one (ISSUES-94 E9),
+  and is now the lowest-level one, as 14.9.33.4 rule 2a3 defines it for RESUME
+  and as a declarative returns.
+- SET condition-name TO TRUE on a JUSTIFIED item moved the literal to the
+  right, and the condition was then false.
+
+And two reported by the vcc agent: SORT USING or GIVING a file that would not
+open, with no FILE STATUS, read it for ever -- the opening now ends as an OPEN
+statement's does, USE procedures included (14.9.40.4 rule 12; with a FILE
+STATUS and no USE procedure the statement goes on without the file, where it
+used to end the run) -- and ACCEPT of "-3.456" into S9(3)V99 stored the
+characters.  Its third, FACTORIAL (31), is right: 34 digits.
+
+Tests 2023/ecstmt, 2002/ecioph, free/setjust, free/sortnofile, free/acceptnum;
+2002/ecovfstr, ecsearchidx, eceop and 2023/ecprecur changed.
+
+### 175. COPY REPLACING and REPLACE: a doubled quote in a literal (2026-12-28, fixed)
+
+`regression/fuzz/cobcopy.py` writes random library texts, COPY statements with
+REPLACING operands of every kind (pseudo-text, words, literals, identifiers,
+LEADING and TRAILING partial words, nothing), library texts that copy others,
+and REPLACE, ALSO, LAST OFF and OFF over them, on a model of 7.2.3.4 and
+7.2.4.4 over text-words.  One fault in its first 4,000 programs:
+
+- A delimiter doubled inside a literal was compared as a quotation mark
+  whichever it was, so =="it's"== did not replace 'it''s', and =="it""s"== did.
+  Rule 9c4b: two occurrences are one "of that character".  free/copyquote had
+  recorded the second as right; it is changed.
+
+fixed/copywords has cases the cobc370 agent sent, all right here already:
+matching over line ends, comment lines and continued literals and words,
+separator commas, and numbers and pictures as whole words.

@@ -281,9 +281,9 @@ static void tw_lines(const TWV *v, SrcLine **out, int *nout)
 }
 
 /* two text-words equal for matching (2023 7.2.3.4 rule 9c, 7.2.4.4 rule
- * 8c): words without regard to case; literals by prefix, content with a
- * doubled quote as one, either quotation mark (the rule's two
- * representations; this compiler takes the apostrophe in COBOL 85 too),
+ * 8c): words without regard to case; literals by prefix, content with the
+ * delimiter doubled as one of that character, either quotation mark as
+ * the delimiter (the rule's two representations; this compiler takes the apostrophe in COBOL 85 too),
  * a hexadecimal literal's digits without regard to case */
 static int tw_eq(const TW *a, const TW *b)
 {
@@ -302,8 +302,6 @@ static int tw_eq(const TW *a, const TW *b)
         char cx = *x, cy = *y;
         if (cx == qa && x + 1 < xe && x[1] == qa) x++;
         if (cy == qb && y + 1 < ye && y[1] == qb) y++;
-        if (cx == qa) cx = '"';
-        if (cy == qb) cy = '"';
         if (hex ? tolower((unsigned char)cx) != tolower((unsigned char)cy) : cx != cy) return 0;
         x++; y++;
     }

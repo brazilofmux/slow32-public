@@ -29,7 +29,7 @@ format allows only one form, and it is now enforced.
 | 3a | a serial search starts at the index's current value | **test**: free/searchrules (the oracle agrees) |
 | 3b1, 3c | VARYING an index, another table's index: stepped with the search index | **test**: free/searchrules |
 | 3b2 | VARYING an integer item: incremented by one with each step, from its own value | **test**: free/searchvary -- no oracle: GnuCOBOL sets it from the index |
-| 4 | an index outside the table at the start: unsuccessful, AT END; EC-RANGE-SEARCH-INDEX | **test**: free/searchvary (no oracle: GnuCOBOL searches from the first occurrence), 2002/ecsearchidx -- the condition was registered and never raised |
+| 4 | an index outside the table at the start: unsuccessful, AT END; EC-RANGE-SEARCH-INDEX | **test**: free/searchvary (no oracle: GnuCOBOL searches from the first occurrence), 2002/ecsearchidx; AT END takes the condition, a declarative only without it (ISSUES-174) |
 | 4 | the first WHEN that holds | **test**: free/searchrules |
 | SEARCH ALL | two keys, a descending key, a condition-name, an ODO table searched as far as its count | **test**: free/searchrules, 2002/searchall |
 

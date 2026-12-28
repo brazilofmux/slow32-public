@@ -348,7 +348,20 @@ static int ec_on_io(const char *name, int file);
  * handler's return -- where to resume, and whether the condition was
  * fatal (general rule 20) */
 typedef struct { int *ec, *file, n, cap, label; } EcpWhen;
-typedef struct { EcpWhen *w; int nw, wcap, Lother, Lcommon, Lend, id, resume; } Ecp;
+typedef struct { EcpWhen *w; int nw, wcap, Lother, Lcommon, Lend, id; } Ecp;
+static int stmt_end_label(void) { if (g_stmt_end == -1) g_stmt_end = new_label(); return g_stmt_end; }
+static File *g_sort_sd;     /* the SD of the SORT or MERGE being compiled, once begun */
+/* leave the statement: what its expressions had on libcob's stacks goes,
+ * and a SORT begun ends */
+static void emit_stmt_skip(void)
+{
+    if (g_stmt_end == -2) return;
+    if (g_sort_sd) { emit_file_addr("r3", g_sort_sd); emit_call("cob_sort_abandon"); }
+    emit_call("cob_ec_abandon");
+    emit_jump(stmt_end_label());
+}
+static void ec_location(char *b, size_t n);
+
 static Ecp **g_ecp; static int g_necp, g_ecp_cap, g_ecp_handler;
 static int g_in_decl;
 /* the unit's PROCEDURE DIVISION ... RAISING list (the exception-names it
@@ -389,15 +402,23 @@ static void emit_ec_propagated(void)
         if (any && all) on[n++] = i;
     }
     if (!n) return;
-    char *buf = xmalloc((size_t)n * 64 + 1); int len = 0;
+    char *buf = xmalloc((size_t)(n + g_necu) * 66 + 1); int len = 0, noff = 0;
     for (int k = 0; k < n; k++) { const char *nm = ec_name(on[k]); size_t l = strlen(nm) + 1; memcpy(buf + len, nm, l); len += (int)l; }
-    emit_la("r3", lit_label((const unsigned char *)buf, len)); emit_li("r4", n);
+    /* a user name this unit has off, EC-USER being on: listed with a '-', so that the group does not take it */
+    if (g_ecs.user_on) for (int j = NEC; j < NEC + g_necu; j++) if (!g_ecs.on[j]) { len += sprintf(buf + len, "-%s", ec_name(j)) + 1; noff++; }
+    emit_la("r3", lit_label((const unsigned char *)buf, len)); emit_li("r4", n + noff);
     emit_call("cob_ec_propagated");
     int Ldone = new_label();
     emit("\tblt r1, r0, .L%d", Ldone);
     for (int k = 0; k < n; k++) {
         int Lnext = new_label();
         emit_li("r2", k); emit("\tbne r1, r2, .L%d", Lnext);
+        if ((!strcmp(ec_name(on[k]), "EC-USER") ? g_ecs.user_loc : g_ecs.loc[on[k]]) && g_cur_stmt[0]) {    /* raised by this CALL, or the statement the function is in */
+            char loc[256]; ec_location(loc, sizeof loc);
+            emit_la("r3", lit_label((const unsigned char *)g_cur_stmt, (int)strlen(g_cur_stmt) + 1));
+            emit_la("r4", lit_label((const unsigned char *)loc, (int)strlen(loc) + 1));
+            emit_call("cob_ec_where");
+        }
         emit_ec_dispatch(on[k]);                /* the runtime recorded the exact name; here its WHEN, USE or end */
         emit_jump(Ldone);
         emit_label(Lnext);
@@ -490,6 +511,7 @@ static void ec_turn_c(int c, int file, int on, int loc)
 static EcState g_push_ecs[64]; static int g_npush_ecs;
 static int g_push_rmz[64], g_npush_rmz;
 static unsigned char g_push_f14[64][NF14]; static int g_npush_f14;
+static void emit_ec_raise_note(int i);
 static void push_dir_pos(const char *nm, int all, Tok *d)
 {
     if (all || !strcasecmp(nm, "turn")) { if (g_npush_ecs == 64) die_at(d->line, ">>PUSH TURN nests deeper than 64"); ecs_copy(&g_push_ecs[g_npush_ecs++], &g_ecs); }
@@ -696,7 +718,7 @@ static void parse_use(void)
  * mode's), then continue with the next statement */
 static void unit_use_range(int level, int *from, int *to);
 static int unit_use_own_from(void);                     /* where this unit's own USE entries begin */
-static int ecp_target(int i, int fidx, Ecp **ep, int *resume);
+static int ecp_target(int i, int fidx, Ecp **ep, int *other);
 
 /* is there a USE AFTER ERROR procedure the file could reach (its own, or
  * one for an open mode, here or GLOBAL in a containing program)? */
@@ -753,7 +775,24 @@ static void emit_use_dispatch(File *f, int has_clause)
     int warn = ec_on_io("EC-I-O-WARNING", fidx), Lwarn = warn ? new_label() : 0;
     emit("\tldw r13, sp+%d", SLOT_C);
     emit("\tbeq r13, r0, .L%d", warn ? Lwarn : Ldone);
-    if (has_clause) { emit_li("r2", 1); emit("\tbeq r13, r2, .L%d", Ldone); }
+    if (has_clause) {
+        int ae = ec_on_io("EC-I-O-AT-END", fidx), ik = ec_on_io("EC-I-O-INVALID-KEY", fidx);
+        int Lmine = ae || ik ? new_label() : Ldone, Lother = new_label();
+        emit_li("r2", 1); emit(ae || ik ? "\tbne r13, r2, .L%d" : "\tbeq r13, r2, .L%d", ae || ik ? Lother : Lmine);
+        if (ae || ik) {                             /* the phrase takes the condition, which is raised (14.6.13.1.4 rule 1) */
+            g_ec_file = f->oname; g_ec_fidx = fidx;
+            for (int k = 1; k <= 2; k++) {
+                if (!(k == 1 ? ae : ik)) continue;
+                int Ln = new_label();
+                emit_call("cob_io_class"); emit_li("r2", k); emit("\tbne r1, r2, .L%d", Ln);
+                emit_ec_raise_note(ec_find(k == 1 ? "EC-I-O-AT-END" : "EC-I-O-INVALID-KEY", 0));
+                emit_label(Ln);
+            }
+            g_ec_file = NULL; g_ec_fidx = -1;
+            emit_jump(Ldone);
+        }
+        emit_label(Lother);
+    }
     static const struct { const char *name; int digit; } ecio[] = {
         { "EC-I-O-AT-END", 1 }, { "EC-I-O-INVALID-KEY", 2 }, { "EC-I-O-PERMANENT-ERROR", 3 },
         { "EC-I-O-LOGIC-ERROR", 4 }, { "EC-I-O-RECORD-OPERATION", 5 }, { "EC-I-O-FILE-SHARING", 6 },
@@ -773,7 +812,7 @@ static void emit_use_dispatch(File *f, int has_clause)
                 if (fk <= -10 && -10 - fk < 8) { bymode[-10 - fk] = e->w[w].label; anym = 1; }
             }
         if (byfile < 0 && !anym) continue;
-        char lab[32]; snprintf(lab, sizeof lab, ".L%d", e->resume);
+        char lab[32]; snprintf(lab, sizeof lab, ".L%d", stmt_end_label());
         if (byfile < 0) { emit_file_addr("r3", f); emit_call("cob_open_mode"); emit("	add r12, r0, r1"); }
         for (int m = 0; m < 8; m++) {
             if (byfile < 0 && !bymode[m]) continue;
@@ -821,6 +860,11 @@ static void emit_use_dispatch(File *f, int has_clause)
         emit("\tjal r0, .Lp%d_%d", c[i]->unit, c[i]->sec);
         emit_label(Lret);
         if (c[i]->global) { emit_li("r3", -1); emit_call("cob_use_global"); }
+        else {
+            emit_call("cob_ec_take_resume");           /* left by RESUME AT NEXT STATEMENT */
+            emit("\tbeq r1, r0, .L%d", Ldone);
+            emit_stmt_skip();
+        }
         emit_jump(Ldone);
         emit_label(Lnext);
     }
