@@ -94,13 +94,13 @@ static int db_bind_int64(dbst *st, int i, long long v)
 {
     if (!g_pg) return sqlite3_bind_int64(st, i, v);
     char b[24]; snprintf(b, sizeof b, "%lld", v);
-    return pg_bind_text(st, i, b, -1);
+    return pg_bind_number(st, i, b);
 }
 static int db_bind_double(dbst *st, int i, double v)
 {
     if (!g_pg) return sqlite3_bind_double(st, i, v);
     char b[32]; snprintf(b, sizeof b, "%.17g", v);
-    return pg_bind_text(st, i, b, -1);
+    return pg_bind_number(st, i, b);
 }
 static int db_bind_text(dbst *st, int i, const char *t, int n)
 {
@@ -419,42 +419,53 @@ static void host_set_dbl(const host *h, double x)
  * NUMERIC columns hold */
 static int bind_number(dbst *st, int i, const char *t)
 {
-    if (g_pg) return db_bind_text(st, i, t, -1);
+    if (g_pg) return pg_bind_number(st, i, t);
     int n = (int)strlen(t);
     if (!strpbrk(t, ".eE") && n < 19) return db_bind_int64(st, i, strtoll(t, NULL, 10));
     return db_bind_double(st, i, strtod(t, NULL));
 }
 
+/* a host variable's value as text: a VARCHAR's bytes as they are, a number
+ * exactly, anything else without its trailing spaces, national as UTF-8.
+ * *own is what to free, or NULL when the text is the item's own */
+static const char *host_value(const host *h, int *n, char **own)
+{
+    const cob_desc *d = h->d;
+    const char *s = h->p;
+    *own = NULL; *n = (int)d->size;
+    if (h->lp) {
+        long long l = cob_get_num(h->lp, h->ld);
+        *n = l < 0 ? 0 : l > (long long)d->size ? (int)d->size : (int)l;
+        return s;
+    }
+    if (d->cat == COB_NUM) {
+        s = *own = malloc(96);
+        if (d->usage == COB_U_FLOAT) snprintf(*own, 96, "%.17g", host_dbl(h));
+        else cob_num_text(h->p, d, *own);
+        *n = (int)strlen(s);
+        return s;
+    }
+    if (d->cat == COB_NATIONAL || d->usage == COB_U_NATIONAL) {        /* UTF-16 here, UTF-8 there */
+        s = *own = malloc((size_t)d->size * 2 + 1);
+        *n = cob_nat_utf8(h->p, d, *own);
+    }
+    while (*n && s[*n - 1] == ' ') --*n;
+    return s;
+}
+
 /* one input: NULL by a negative indicator; a numeric item as a number;
- * anything else as text, trailing spaces trimmed (SQL-92 compares CHAR
- * blank-padded, SQLite exactly) */
+ * anything else as text (SQL-92 compares CHAR blank-padded, SQLite
+ * exactly: hence no trailing spaces) */
 static int bind_in(dbst *st, int i, const host *h)
 {
     if (h->ip && cob_get_num(h->ip, h->id) < 0) return db_bind_null(st, i);
     const cob_desc *d = h->d;
-    if (h->lp) {                                    /* a VARCHAR: its length's bytes, nothing trimmed */
-        long long n = cob_get_num(h->lp, h->ld);
-        if (n < 0) n = 0;
-        if (n > (long long)d->size) n = d->size;
-        return db_bind_text(st, i, h->p, (int)n);
-    }
     if (d->usage == COB_U_FLOAT) return db_bind_double(st, i, host_dbl(h));   /* COMP-1/COMP-2: REAL (docs/usage.md) */
-    if (d->cat == COB_NUM) {
-        if (d->scale == 0 && d->digits < 19 && d->size <= 18) return db_bind_int64(st, i, cob_get_num(h->p, d));
-        char buf[96];
-        cob_num_text(h->p, d, buf);
-        return bind_number(st, i, buf);
-    }
-    int n = (int)d->size;
-    const char *s = h->p;
-    char *b = NULL;
-    if (d->cat == COB_NATIONAL || d->usage == COB_U_NATIONAL) {        /* UTF-16 here, UTF-8 there */
-        s = b = malloc((size_t)n * 2 + 1);
-        n = cob_nat_utf8(h->p, d, b);
-    }
-    while (n && s[n - 1] == ' ') n--;
-    int r = db_bind_text(st, i, s, n);
-    free(b);
+    if (d->cat == COB_NUM && d->scale == 0 && d->digits < 19 && d->size <= 18) return db_bind_int64(st, i, cob_get_num(h->p, d));
+    int n; char *own;
+    const char *s = host_value(h, &n, &own);
+    int r = d->cat == COB_NUM ? bind_number(st, i, s) : db_bind_text(st, i, s, n);
+    free(own);
     return r;
 }
 
@@ -540,7 +551,7 @@ static char *own_schema(const char *text)
     for (size_t i = 0; i < n; ) {
         char c = text[i];
         if (quote) { if (c == quote) quote = 0; out[o++] = text[i++]; continue; }
-        if (c == '\'') { quote = c; out[o++] = text[i++]; continue; }
+        if (c == '\'' || c == '"') { quote = c; out[o++] = text[i++]; continue; }
         int uv = -1;
         for (int k = 0; uservals[k] && uv < 0; k++) if (wordat(text, i, uservals[k])) uv = k;
         if (uv >= 0) {
@@ -684,12 +695,11 @@ static int end_transaction(int commit)
 /* an input host variable's value as text, trimmed */
 static void host_text(const host *h, char *out, int cap)
 {
-    int n = (int)h->d->size; const char *s = h->p;
-    if (h->d->usage == COB_U_FLOAT) { snprintf(out, (size_t)cap, "%.17g", host_dbl(h)); return; }
-    if (h->d->cat == COB_NUM) { snprintf(out, (size_t)cap, "%lld", cob_get_num(h->p, h->d)); return; }
-    while (n && s[n - 1] == ' ') n--;
+    int n; char *own;
+    const char *s = host_value(h, &n, &own);
     if (n > cap - 1) n = cap - 1;
     memcpy(out, s, (size_t)n); out[n] = 0;
+    free(own);
 }
 
 /* CONNECT [TO target] [AS name] [USER user [USING pw]] | CONNECT RESET |
@@ -1237,16 +1247,14 @@ void cob_sql_desc_set(void *p, const cob_desc *d, int field)
     desc_item *it = g_ditem;
     if (!it) return;
     int chartype = it->type == 1 || it->type == 12;
+    host h = { p, d, NULL, NULL, NULL, NULL };
+    int n; char *own;
+    const char *t = host_value(&h, &n, &own);
     if (d->cat == COB_NUM && !chartype) {
-        char b[96];
-        if (d->usage == COB_U_FLOAT) { host h = { p, d, NULL, NULL }; host_text(&h, b, sizeof b); desc_set_value(it, SQLITE_FLOAT, 0, b, (int)strlen(b)); return; }
-        if (d->scale == 0 && d->digits < 19 && d->size <= 18) { long long v = cob_get_num(p, d); int n = snprintf(b, sizeof b, "%lld", v); desc_set_value(it, SQLITE_INTEGER, v, b, n); }
-        else { cob_num_text(p, d, b); desc_set_value(it, SQLITE_FLOAT, 0, b, (int)strlen(b)); }
-    } else {
-        char b[512]; host h = { p, d, NULL, NULL }; host_text(&h, b, sizeof b);
-        if (chartype && it->type == 1 && it->length > 0 && (int)strlen(b) > it->length) b[it->length] = 0;
-        desc_set_value(it, SQLITE_TEXT, 0, b, (int)strlen(b));
-    }
+        int whole = d->usage != COB_U_FLOAT && d->scale == 0 && n < 19;
+        desc_set_value(it, whole ? SQLITE_INTEGER : SQLITE_FLOAT, whole ? cob_get_num(p, d) : 0, t, n);
+    } else desc_set_value(it, SQLITE_TEXT, 0, t, it->type == 1 && it->length > 0 && n > it->length ? it->length : n);
+    free(own);
 }
 
 /* GET DESCRIPTOR: a field into a host variable */
@@ -1352,6 +1360,7 @@ static int bind_desc(dbst *st)
 {
     desc_area *d = g_desc_in; g_desc_in = NULL;
     if (d == (desc_area *)-1) { set_status(-1, "33000"); return 0; }
+    if (d->count > d->max) { set_status(-1, "07008"); return 0; }       /* DESCRIBE counted more than there is room for */
     for (int k = 0; k < d->count; k++) {
         desc_item *it = &d->it[k];
         if (it->indicator < 0 || it->vty == SQLITE_NULL || (it->vty == 0 && !it->tv)) db_bind_null(st, k + 1);

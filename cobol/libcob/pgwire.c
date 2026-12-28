@@ -25,12 +25,17 @@ struct pg_conn {
     char txn;                                         /* ReadyForQuery: I, T or E */
     long long changes;
     unsigned next_stmt;
+    int want_commit;                                  /* COMMIT has been sent */
+    int sp, sp_fresh;                                 /* the savepoint is there; nothing has run since it was set */
 };
 
 struct pg_stmt {
     pg_conn *c;
     char name[16];
+    char *text;                                       /* with $1, $2, ... */
     int nparams;
+    unsigned *ptype;                                  /* each parameter's type's OID, as the server has it */
+    char *pnum;                                       /* bound by pg_bind_number */
     char **pval; int *plen;                           /* bound values, NULL for SQL NULL */
     int ncols;
     char **colname; unsigned *coltype;
@@ -149,6 +154,13 @@ static int server_error(pg_conn *c, const unsigned char *b, int len)
     return fail(c, strlen(state) == 5 ? state : "XX000", msg);
 }
 
+/* ReadyForQuery: the transaction's status.  No savepoint outlives its transaction */
+static void ready(pg_conn *c, const unsigned char *b, int n)
+{
+    c->txn = n > 0 ? (char)b[0] : 'I';
+    if (c->txn == 'I') c->sp = c->sp_fresh = 0;
+}
+
 /* read to ReadyForQuery, keeping the first error; the messages a
  * statement's reply may carry and this caller does not want are skipped */
 static int sync_reply(pg_conn *c, int rc)
@@ -156,13 +168,44 @@ static int sync_reply(pg_conn *c, int rc)
     for (;;) {
         char t; const unsigned char *b; int n;
         if (next_msg(c, &t, &b, &n)) return PG_ERROR;
-        if (t == 'Z') { c->txn = n > 0 ? (char)b[0] : 'I'; return rc; }
+        if (t == 'Z') { ready(c, b, n); return rc; }
         if (t == 'E' && rc == PG_OK) rc = server_error(c, b, n);
         if (t == 'C') {                                 /* CommandComplete: "INSERT 0 5", "UPDATE 3" */
             const char *sp = strrchr((const char *)b, ' ');
             c->changes = sp ? atoll(sp + 1) : 0;
+            /* a transaction in which a statement had failed: nothing was committed */
+            if (c->want_commit && !strcmp((const char *)b, "ROLLBACK") && rc == PG_OK) rc = fail(c, "40000", "the transaction was rolled back");
         }
     }
+}
+
+/* PostgreSQL gives up the whole transaction when a statement in it fails:
+ * every later statement is refused, and COMMIT rolls back.  In SQL a
+ * statement that fails has no effect and the transaction goes on, so in a
+ * transaction each statement has a savepoint ahead of it, and one that
+ * fails is rolled back to it (as psql's ON_ERROR_ROLLBACK does).  It is
+ * sent with the statement, not awaited: its reply is read first. */
+static int guard_begin(pg_conn *c)
+{
+    if (c->txn != 'T' || c->sp_fresh) return 0;
+    msg_begin(c, 'Q'); put_str(c, c->sp ? "RELEASE SAVEPOINT s32_stmt; SAVEPOINT s32_stmt" : "SAVEPOINT s32_stmt"); msg_end(c);
+    return 1;
+}
+static int guard_reply(pg_conn *c, int sent)
+{
+    if (!sent) return PG_OK;
+    int rc = sync_reply(c, PG_OK);
+    c->sp = c->sp_fresh = rc == PG_OK;
+    return rc;
+}
+/* after the statement: rc is its result, and its error is kept */
+static void guard_end(pg_conn *c, int rc)
+{
+    if (rc == PG_OK || c->txn != 'E' || !c->sp) return;
+    long long ch = c->changes;
+    msg_begin(c, 'Q'); put_str(c, "ROLLBACK TO SAVEPOINT s32_stmt"); msg_end(c);
+    if (!flush_out(c)) sync_reply(c, PG_ERROR);
+    c->changes = ch; c->sp_fresh = c->sp;
 }
 
 /* ---- the connection ------------------------------------------------------ */
@@ -283,7 +326,10 @@ int pg_exec(pg_conn *c, const char *sql)
     msg_begin(c, 'Q'); put_str(c, sql); msg_end(c);
     if (flush_out(c)) return PG_ERROR;
     c->err[0] = 0; memcpy(c->state, "00000", 6);
-    return sync_reply(c, PG_OK);
+    c->want_commit = !strcmp(sql, "COMMIT");
+    int rc = sync_reply(c, PG_OK);
+    c->want_commit = 0;
+    return rc;
 }
 
 int pg_in_transaction(pg_conn *c) { return c && c->txn != 'I'; }
@@ -366,28 +412,46 @@ static char *dollar_params(const char *sql, int *nparams)
     return out;
 }
 
-int pg_prepare(pg_conn *c, const char *sql, pg_stmt **out)
+static void close_statement(pg_stmt *s)
 {
-    *out = NULL;
-    int np;
-    char *text = dollar_params(sql, &np);
-    pg_stmt *s = calloc(1, sizeof *s);
-    if (!text || !s) { free(text); free(s); return fail(c, "53200", "out of memory"); }
-    s->c = c; s->cur = -1;
-    snprintf(s->name, sizeof s->name, "s32_%u", ++c->next_stmt);
-    msg_begin(c, 'P'); put_str(c, s->name); put_str(c, text); put16(c, 0); msg_end(c);   /* Parse: the server infers the types */
+    pg_conn *c = s->c;
+    if (!c || c->fd < 0 || !s->name[0]) return;
+    msg_begin(c, 'C'); put8(c, 'S'); put_str(c, s->name); msg_end(c);
+    msg_begin(c, 'S'); msg_end(c);
+    if (!flush_out(c)) sync_reply(c, PG_ERROR);         /* the last statement's error stays */
+}
+static void drop_columns(pg_stmt *s)
+{
+    for (int i = 0; i < s->ncols; i++) free(s->colname ? s->colname[i] : NULL);
+    free(s->colname); free(s->coltype); s->colname = NULL; s->coltype = NULL; s->ncols = 0;
+}
+/* Parse and Describe: the server infers each parameter's type, or takes the
+ * one in ptype */
+static int parse(pg_stmt *s, int typed)
+{
+    pg_conn *c = s->c;
+    int g = guard_begin(c);
+    msg_begin(c, 'P'); put_str(c, s->name); put_str(c, s->text);
+    put16(c, typed ? s->nparams : 0);
+    for (int i = 0; typed && i < s->nparams; i++) put32(c, (int)s->ptype[i]);
+    msg_end(c);
     msg_begin(c, 'D'); put8(c, 'S'); put_str(c, s->name); msg_end(c);                    /* Describe the statement */
     msg_begin(c, 'S'); msg_end(c);                                                      /* Sync */
-    free(text);
+    if (flush_out(c)) return PG_ERROR;
+    guard_reply(c, g);
     c->err[0] = 0; memcpy(c->state, "00000", 6);
-    if (flush_out(c)) { free(s); return PG_ERROR; }
+    drop_columns(s);
     int rc = PG_OK;
     for (;;) {
         char t; const unsigned char *b; int n;
-        if (next_msg(c, &t, &b, &n)) { pg_finalize(s); return PG_ERROR; }
-        if (t == 'Z') { c->txn = n > 0 ? (char)b[0] : 'I'; break; }
+        if (next_msg(c, &t, &b, &n)) return PG_ERROR;
+        if (t == 'Z') { ready(c, b, n); break; }
         if (t == 'E' && rc == PG_OK) rc = server_error(c, b, n);
-        if (t == 't' && n >= 2) s->nparams = (int)get16(b);              /* ParameterDescription */
+        if (t == 't' && n >= 2 && !typed) {                               /* ParameterDescription */
+            s->nparams = (int)get16(b);
+            s->ptype = calloc((size_t)(s->nparams ? s->nparams : 1), sizeof *s->ptype);
+            for (int i = 0; s->ptype && i < s->nparams && 2 + 4 * (i + 1) <= n; i++) s->ptype[i] = get32(b + 2 + 4 * i);
+        }
         if (t == 'T' && n >= 2) {                                         /* RowDescription */
             int nc = (int)get16(b), off = 2;
             s->colname = calloc((size_t)(nc ? nc : 1), sizeof *s->colname);
@@ -401,10 +465,25 @@ int pg_prepare(pg_conn *c, const char *sql, pg_stmt **out)
             s->ncols = nc;
         }
     }
-    if (rc) { pg_finalize(s); return PG_ERROR; }
-    if (s->nparams < np) s->nparams = np;
-    s->pval = calloc((size_t)(s->nparams ? s->nparams : 1), sizeof *s->pval);
-    s->plen = calloc((size_t)(s->nparams ? s->nparams : 1), sizeof *s->plen);
+    guard_end(c, rc);
+    return rc;
+}
+
+int pg_prepare(pg_conn *c, const char *sql, pg_stmt **out)
+{
+    *out = NULL;
+    int np;
+    char *text = dollar_params(sql, &np);
+    pg_stmt *s = calloc(1, sizeof *s);
+    if (!text || !s) { free(text); free(s); return fail(c, "53200", "out of memory"); }
+    s->c = c; s->cur = -1; s->text = text;
+    snprintf(s->name, sizeof s->name, "s32_%u", ++c->next_stmt);
+    if (parse(s, 0)) { pg_finalize(s); return PG_ERROR; }
+    size_t n = (size_t)(s->nparams ? s->nparams : 1);
+    s->pval = calloc(n, sizeof *s->pval);
+    s->plen = calloc(n, sizeof *s->plen);
+    s->pnum = calloc(n, 1);
+    if (!s->pval || !s->plen || !s->pnum || !s->ptype) { pg_finalize(s); return fail(c, "53200", "out of memory"); }
     *out = s;
     return PG_OK;
 }
@@ -417,7 +496,7 @@ unsigned pg_column_type(pg_stmt *s, int i) { return i >= 0 && i < s->ncols ? s->
 int pg_bind_text(pg_stmt *s, int i, const char *text, int len)
 {
     if (i < 1 || i > s->nparams) return fail(s->c, "07001", "a parameter number out of range");
-    free(s->pval[i - 1]); s->pval[i - 1] = NULL;
+    free(s->pval[i - 1]); s->pval[i - 1] = NULL; s->pnum[i - 1] = 0;
     if (text) {
         if (len < 0) len = (int)strlen(text);
         s->pval[i - 1] = malloc((size_t)len + 1);
@@ -428,8 +507,54 @@ int pg_bind_text(pg_stmt *s, int i, const char *text, int len)
     return PG_OK;
 }
 
+int pg_bind_number(pg_stmt *s, int i, const char *text)
+{
+    int rc = pg_bind_text(s, i, text, -1);
+    if (rc == PG_OK) s->pnum[i - 1] = 1;
+    return rc;
+}
+
+/* numbers where the server has inferred an integer (an integer column's
+ * value, or something compared with one): it takes no other text for one,
+ * not even 3.00.  A whole number is sent without its zeros; anything else,
+ * or one the type has no room for, makes the parameter NUMERIC, and the
+ * server converts or compares it as that. */
+static int fit_numbers(pg_stmt *s)
+{
+    int retype = 0;
+    pg_stmt t = *s;
+    t.ptype = malloc((size_t)(s->nparams ? s->nparams : 1) * sizeof *t.ptype);
+    if (!t.ptype) return fail(s->c, "53200", "out of memory");
+    memcpy(t.ptype, s->ptype, (size_t)s->nparams * sizeof *t.ptype);
+    for (int i = 0; i < s->nparams; i++) {
+        unsigned ty = s->ptype[i];
+        if (!s->pval[i] || !s->pnum[i] || (ty != 20 && ty != 21 && ty != 23)) continue;
+        char *v = s->pval[i], *dot = strchr(v, '.');
+        int whole = !strpbrk(v, "eEnN");                       /* not 1e20, inf or nan */
+        if (dot && whole) for (char *q = dot + 1; *q; q++) if (*q != '0') whole = 0;
+        const char *d = v; while (*d == '-' || *d == '+' || *d == '0') d++;
+        int nd = dot && whole ? (int)(dot - d) : (int)strlen(d);
+        if (whole && nd < (ty == 21 ? 5 : ty == 23 ? 10 : 19)) {
+            if (dot) { *dot = 0; if (dot == v || (dot == v + 1 && *v == '-')) strcpy(v, "0"); s->plen[i] = (int)strlen(v); }
+            continue;
+        }
+        t.ptype[i] = 1700; retype = 1;
+    }
+    if (!retype) { free(t.ptype); return PG_OK; }
+    /* under a name of its own: the statement stays as it was if the server refuses */
+    snprintf(t.name, sizeof t.name, "s32_%u", ++s->c->next_stmt);
+    t.ncols = 0; t.colname = NULL; t.coltype = NULL;
+    if (parse(&t, 1)) { drop_columns(&t); free(t.ptype); return PG_ERROR; }
+    close_statement(s);
+    drop_columns(s); free(s->ptype);
+    memcpy(s->name, t.name, sizeof s->name);
+    s->ptype = t.ptype; s->ncols = t.ncols; s->colname = t.colname; s->coltype = t.coltype;
+    return PG_OK;
+}
+
 void pg_clear_bindings(pg_stmt *s)
 {
+    if (!s->pval) return;
     for (int i = 0; i < s->nparams; i++) { free(s->pval[i]); s->pval[i] = NULL; }
 }
 
@@ -464,6 +589,8 @@ static int keep_value(pg_stmt *s, const unsigned char *p, int len)
 static int execute(pg_stmt *s)
 {
     pg_conn *c = s->c;
+    if (fit_numbers(s)) return PG_ERROR;
+    int g = guard_begin(c);
     msg_begin(c, 'B');
     put_str(c, "");                             /* the unnamed portal */
     put_str(c, s->name);
@@ -477,17 +604,24 @@ static int execute(pg_stmt *s)
     msg_end(c);
     msg_begin(c, 'E'); put_str(c, ""); put32(c, 0); msg_end(c);     /* Execute, every row */
     msg_begin(c, 'S'); msg_end(c);
+    if (flush_out(c)) return PG_ERROR;
+    guard_reply(c, g);
     c->err[0] = 0; memcpy(c->state, "00000", 6);
     c->changes = 0;
-    if (flush_out(c)) return PG_ERROR;
+    c->sp_fresh = 0;
     s->nvals = 0; s->data_len = 0; s->nrows = 0; s->cur = -1;
     int rc = PG_OK;
     for (;;) {
         char t; const unsigned char *b; int n;
         if (next_msg(c, &t, &b, &n)) return PG_ERROR;
-        if (t == 'Z') { c->txn = n > 0 ? (char)b[0] : 'I'; break; }
+        if (t == 'Z') { ready(c, b, n); break; }
         if (t == 'E' && rc == PG_OK) rc = server_error(c, b, n);
-        if (t == 'C') { const char *sp = strrchr((const char *)b, ' '); c->changes = sp ? atoll(sp + 1) : 0; }
+        if (t == 'C') {
+            const char *tag = (const char *)b, *sp = strrchr(tag, ' ');
+            c->changes = sp ? atoll(sp + 1) : 0;
+            /* the program's own savepoints: ours is under or gone, and must not take theirs with it */
+            if (!strcmp(tag, "SAVEPOINT") || !strcmp(tag, "RELEASE") || !strcmp(tag, "ROLLBACK")) c->sp = 0;
+        }
         if (t == 'D' && rc == PG_OK && n >= 2) {                         /* DataRow */
             int nc = (int)get16(b), off = 2;
             for (int i = 0; i < nc; i++) {
@@ -501,6 +635,7 @@ static int execute(pg_stmt *s)
         }
     }
     s->executed = 1;
+    guard_end(c, rc);
     return rc;
 }
 
@@ -526,15 +661,10 @@ const char *pg_column_text(pg_stmt *s, int i, int *len)
 void pg_finalize(pg_stmt *s)
 {
     if (!s) return;
-    pg_conn *c = s->c;
-    if (c && c->fd >= 0 && s->name[0]) {
-        msg_begin(c, 'C'); put8(c, 'S'); put_str(c, s->name); msg_end(c);   /* Close the statement */
-        msg_begin(c, 'S'); msg_end(c);
-        if (!flush_out(c)) sync_reply(c, PG_OK);
-    }
+    close_statement(s);
     pg_clear_bindings(s);
-    for (int i = 0; i < s->ncols; i++) free(s->colname ? s->colname[i] : NULL);
-    free(s->colname); free(s->coltype); free(s->pval); free(s->plen);
+    drop_columns(s);
+    free(s->text); free(s->ptype); free(s->pnum); free(s->pval); free(s->plen);
     free(s->data); free(s->vlen); free(s->voff);
     free(s);
 }

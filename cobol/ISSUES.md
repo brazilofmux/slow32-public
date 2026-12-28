@@ -7809,3 +7809,38 @@ Fixed:
 `ref_pin` (move.h) works an operand's subscripts out at the start, into
 compiler-made integers, only when a receiver before it shares storage with
 one.  Test free/identonce.
+
+### 180. SQL: descriptors' values, and PostgreSQL's transactions (2026-12-28, fixed)
+
+`regression/fuzz/cobsql.py` now also writes SQL descriptors, two schemas with
+CONNECT, the SQLCA, and fixed form; its tables start with rows, without which
+half its statements showed nothing.  `regression/fuzz/cobpg.py` is its sibling
+for the PostgreSQL backend, on a model of one table, and needs a server.
+
+Descriptors, either backend:
+
+- SET DESCRIPTOR ... TYPE = 12, DATA = :D with D a decimal item gave its
+  digits without the point: 12.50 was '1250'.  A national item gave its
+  UTF-16 bytes, up to the first zero byte.  Text was cut at 511 bytes.
+  `host_value` (esql.c) is now the one place a host variable becomes text.
+- EXECUTE or OPEN USING a descriptor that DESCRIBE had counted more into than
+  it has room for read past it.  It is 07008, as INTO was already.
+
+PostgreSQL:
+
+- A statement that failed took the whole transaction with it.  The server
+  refuses everything after an error until the transaction ends, and answers
+  COMMIT with a rollback, which was reported as SQLCODE 0: one duplicate key,
+  and the rows inserted before it were gone.  Each statement in a transaction
+  now has a savepoint ahead of it, sent in the same write (`guard_begin`,
+  pgwire.c), and a failed one is rolled back to it.  A COMMIT the server
+  answers with ROLLBACK is an error, 40000.
+- A decimal item or COMP-2 where the server had inferred an integer (an
+  INTEGER column's value, or a comparison with one) was refused, 22P02, even
+  for 3.00.  A whole number is sent as one; for any other the parameter is
+  made NUMERIC, so an INTEGER column takes 12.75 as 13, PostgreSQL's rounding,
+  and K = 1.5 is false rather than an error.  An integer too big for the
+  column's type compares likewise.
+
+Test 2002/esqldesc2.  Not tested at random: positioned cursors on PostgreSQL
+(not implemented there), and the server's date and time types.

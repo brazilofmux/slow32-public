@@ -1,0 +1,5 @@
+decimal as varchar [12.50               ] +0000000000 00000
+national as varchar [ab                  ] +0000000000 00000
+long +000000600 +0000000000 00000
+describe +0000000000 01005
+short -0000000001 07008

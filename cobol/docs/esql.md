@@ -119,7 +119,7 @@ Done since:
   - `--` inside a COBOL host name (:CITY1---city1) is no SQL comment;
   - a separator comma with no space after it is BP-E22.
 
-- **SQL descriptors** (tests/free/esqldesc; esqldyn has the rest):
+- **SQL descriptors** (tests/free/esqldesc, 2002/esqldesc2; esqldyn has the rest):
   - ALLOCATE DESCRIPTOR [WITH MAX n | :h] and DEALLOCATE;
   - SET DESCRIPTOR COUNT, and for VALUE n: TYPE (which resets the
     item), LENGTH, OCTET_LENGTH, PRECISION, SCALE, NULLABLE, INDICATOR,
@@ -328,6 +328,16 @@ of the month-end not on SLOW-32 but `accounts`.  Majesty's
 - **SQLCODE from the server's SQLSTATE**, as DB2 would give it: 23505
   -803, 23502 -407, 42xxx -204, 22xxx -302, 08xxx -900, else -1.  The
   SQLSTATE is passed through.
+- **A statement that fails** undoes itself and leaves the transaction as it
+  was, as with SQLite: in a transaction each statement has a savepoint ahead
+  of it, `s32_stmt`, sent in the same write (since 2026-12-28; the server
+  itself would give up the transaction).  A COMMIT that the server answers
+  with a rollback is SQLCODE -1, SQLSTATE 40000.
+- **Numbers** go as text of the type the server infers.  Where that is an
+  integer and the value is not one, or is too big for it, the parameter is
+  made NUMERIC; an INTEGER column rounds such a value, as PostgreSQL does.
+- **Tested at random** by `regression/fuzz/cobpg.py`, which needs a server
+  (its header says how to start one).
 - **Not implemented for PostgreSQL**: a cursor for positioned UPDATE or
   DELETE.  It goes through SQLite's rowid, and its OPEN is refused
   (0A000).

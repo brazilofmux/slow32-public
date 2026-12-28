@@ -30,6 +30,7 @@ int pg_prepare(pg_conn *c, const char *sql, pg_stmt **out);
 int pg_param_count(pg_stmt *s);
 /* i from 1; text NULL is SQL NULL */
 int pg_bind_text(pg_stmt *s, int i, const char *text, int len);
+int pg_bind_number(pg_stmt *s, int i, const char *text);    /* a number's text: any type of number takes it */
 void pg_clear_bindings(pg_stmt *s);
 int pg_step(pg_stmt *s);                    /* PG_ROW, PG_DONE or PG_ERROR */
 int pg_reset(pg_stmt *s);

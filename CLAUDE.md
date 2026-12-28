@@ -722,6 +722,10 @@ cd ~/slow-32/regression/fuzz && ./cobscr.py run -n 3000
 # ~2,500 a minute.  tests/nist-sql-run.sh beside it, ~1 min.  After a change to
 # libcob/esql.c or cobc's esql.h.
 cd ~/slow-32/regression/fuzz && ./cobsql.py run -n 2000
+# And cobpg.py, the same for the PostgreSQL backend, which needs a server: its
+# header has the container to start.  Its first run (2026-12-28) found that one
+# failed statement lost the whole transaction while COMMIT said 0 (cobol
+# ISSUES-180).  ~500 a minute.  After a change to libcob/pgwire.c or esql.c.
 
 # And for subscripts and indexes: cobidx.py writes statements whose receivers
 # subscript the other operands -- SET, MOVE, arithmetic, SEARCH, PERFORM VARYING,

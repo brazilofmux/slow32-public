@@ -311,6 +311,10 @@ from the server's SQLSTATE, as DB2 would give it (23505 is -803, 23502
 -407, 42xxx -204, 22xxx -302).  A cursor for `UPDATE ... WHERE CURRENT
 OF` is not available with PostgreSQL.
 
+A statement that fails undoes itself only: the transaction goes on, as it
+does with SQLite, and `COMMIT` keeps what the other statements did.  A number
+with decimals put into an integer column is rounded by the server.
+
 ## What SQLite does not do
 
 SQLite is not all of SQL-92, and its limits are the program's:

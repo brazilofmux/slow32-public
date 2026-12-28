@@ -1236,6 +1236,7 @@ static const char *const g_libsyms[] = {
     "pathconf",
     "pbkdf2_sha256",
     "perror",
+    "pg_bind_number",
     "pg_bind_text",
     "pg_changes",
     "pg_clear_bindings",
