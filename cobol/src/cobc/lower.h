@@ -2170,7 +2170,13 @@ static void lw_gen_text(int st)
     int b_on = hir_new_block(), b_not = hir_new_block(), b_join = hir_new_block();
     lw_brc(c, b_on, b_not);
     lw_begin_blk(b_on); lw_gen_stmts(ph->body, ph->nbody); lw_goto(b_join);
-    lw_begin_blk(b_not); lw_gen_stmts(ph->els, ph->nels); lw_goto(b_join);
+    lw_begin_blk(b_not);
+    if (ph->on_one && ph->nels) {       /* NOT ON is the value 0; any other is an error, which runs neither */
+        int b_zero = hir_new_block();
+        lw_brc(hi_emit(HI_SEQ, TY_INT, v.lo, lw_iconst(0), 0, NULL), b_zero, b_join);
+        lw_begin_blk(b_zero);
+    }
+    lw_gen_stmts(ph->els, ph->nels); lw_goto(b_join);
     lw_begin_blk(b_join);
 }
 /* the emitter's side (hcg_text_call): the lines, marks left out */

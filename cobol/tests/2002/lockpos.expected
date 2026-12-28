@@ -1,0 +1,37 @@
+  USE for b, 42
+unlock, not open: 42
+input beside output: 00
+i-o beside output and input: 00
+b next 00 10xone
+  USE for b, 51
+b next, locked 51
+  USE for b, 51
+b next again 51
+b next, unlocked 00 20ytwo
+b by z 00 40zfor
+  USE for b, 51
+b by y, locked 51
+  USE for b, 10
+b next, by the key before: 10
+b by z 00 40zfor
+  USE for b, 22
+b writes 20 22
+a deletes 20 00
+b writes 20 02
+s read 00 10xone
+b deletes 10 00
+b writes 50 00
+s deletes what it read 23
+50 is there 00 50qfiv
+s extend 00
+b writes 90 02
+s writes 60 02
+s writes 55 21
+rb writes 2 00
+ra writes 00
+2 is rb 2
+3 is ra  
+qb 00 q1  
+qa, locked 51
+qa 00 Q1  
+qb 00 q2  

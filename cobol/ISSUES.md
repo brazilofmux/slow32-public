@@ -7184,8 +7184,8 @@ programs 573 fail on the runtime before ISSUES-154.  What it found after that:
   after their numbers: it goes on after the highest record there is (14.9.27.4
   rule 15).
 
-It does not write LINAGE files, record locks and sharing, split keys, SUPPRESS
-WHEN, or READ PREVIOUS of variable-length sequential records (refused here).
+It did not write LINAGE files, record locks and sharing, split keys (since
+2026-12-28 it does: ISSUES-157), SUPPRESS WHEN, or READ PREVIOUS of variable-length sequential records (refused here).
 
 Test 2002/filemodes.
 
@@ -7217,3 +7217,54 @@ with an answer of its own.  The compiler before got 316 of 2,400 wrong; now
 none of 24,000.
 
 Tests 2002/varfig, free/inspsigned, gen/part.
+
+### 157. LINAGE, record locks, split keys: the random file programs extended (2026-12-28, fixed)
+
+regression/fuzz/cobfile.py now writes LINAGE print files (the pages are
+compared as well as LINAGE-COUNTER), files shared by several connectors open
+at once with every sharing and lock mode, split keys, and START WITH LENGTH;
+and it puts a third of the statements in a loop.  About half of its programs
+had a wrong answer before, two in three with the loops.
+
+One fault was in the compiler, and is not about locks.  **An I-O statement in
+a loop that failed in some other way than its phrase's condition ran the NOT
+phrase**: READ ... NOT AT END on a file not open (47), WRITE ... NOT INVALID
+KEY refused with 48, a READ of a locked record (51).  Outside a loop the
+status word is tested for 1 and for 0; the island (635f591f, 2026-10-03)
+tested it for 1 and took the rest for 0.  The statements it generated had been
+in straight lines, so the first version of the tester could not see it.
+Test 2002/notphrase.
+
+In libcob, all silent:
+
+- A sequential READ that met another connector's lock gave 51 and moved past
+  the record, changing the RELATIVE KEY and DEPENDING ON items.  It stays
+  (14.9.30.4 rule 10).
+- A READ by an alternate key looked for a lock on the prime key left in the
+  record area: 51 for a free record, or a locked one read and locked twice.
+- A WRITE of a key that exists gave 51 if its record was locked: 22.  A WRITE
+  or REWRITE in the wrong mode, or without its READ, gave 51: 48, 49, 43.
+- Under sequential access REWRITE and DELETE looked for the lock of the record
+  the key item names, not of the one last read; and when that one had been
+  deleted through another connector they took whatever record had its slot
+  since.  23.
+- A failed statement kept a single-record lock; a deleted record kept its
+  lock under MULTIPLE, so the next record of that key was born locked.
+- OPEN of a file another connector had open OUTPUT was 61 whatever the sharing.
+- An indexed file open INPUT, then I-O through another connector: every WRITE
+  gave 30, the first one's stream being read-only.
+- An indexed WRITE under sequential access was held to ascend from the other
+  connector's records too; a relative one in EXTEND wrote over them.
+- Two connectors on a sequential file each had their own buffer: what one
+  rewrote the other did not read.
+- UNLOCK of a file not open is 42, and runs a USE procedure.
+- LINAGE: a WRITE refused with 48, or one after the page's values went out of
+  range, ran NOT AT END-OF-PAGE; LINAGE-COUNTER went from 0 to 1 when they did
+  so at a new page, and the record was printed.
+
+Not written: SUPPRESS WHEN (refused here), READ PREVIOUS of variable-length
+sequential records (refused), DELETE FILE, WRITE with BEFORE and AFTER both by
+item (refused), two connectors in EXTEND at once, and lines read while their
+writer is still open.
+
+Tests 2002/lockpos, 2002/notphrase, free/linagebad.

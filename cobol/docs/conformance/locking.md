@@ -24,7 +24,12 @@ connector with neither is then taken as *sharing with all other*,
 holding no locks: it is refused where Table 19 refuses it, it reads
 another connector's locked record freely (12.4.5.9.4 rule 1).
 
-Tests 2002/locking (indexed, relative and sequential files under every
+The syntax and the first statuses were swept then; on 2026-12-28 the
+random file programs (regression/fuzz/cobfile.py) were given sharing and
+locks and corrected most of what follows (ISSUES-157).
+
+Tests 2002/lockpos (positions, alternate keys, slots, EXTEND beside
+another writer), 2002/locking (indexed, relative and sequential files under every
 form below), 2002/lockseq (sequential EXTEND WRITE vs the last record's
 lock), 2002/lockkey (indexed keys longer than 60 bytes) and 2023/lockdel
 (DELETE FILE, OPEN RETRY); no oracle:
@@ -40,7 +45,7 @@ run unit -- every status there is 00. Bad: std2002-lock-multiple-seq,
 |---|---|---|
 | 12.4.5.15, 14.9.27.2 | SHARING WITH ALL OTHER / NO OTHER / READ ONLY, as a clause or an OPEN phrase; the phrase wins (12.4.5.15.4 rule 3) | **implemented**: 2002/locking (both; `OPEN I-O SHARING WITH READ ONLY f2`) |
 | 12.4.5.15.4 rule 2 | neither: the implementor's mode | no checks and no locks, above; a LOCK MODE clause alone implies *all other* with locks (the clause has to mean something) |
-| 9.1.15, Table 19 | a connector of the run unit is open on the physical file: the new OPEN is refused -- (a) that one is *no other*, (b) this one is, (c) that one *read only* and this I-O or EXTEND, (d) this one *read only* and that I-O or EXTEND, (e) this OUTPUT, or that one OUTPUT | **implemented**: **61**, EC-I-O-FILE-SHARING; 2002/locking tries each. "The physical file" is the assigned name, compared as a string |
+| 9.1.15, Table 19 | a connector of the run unit is open on the physical file: the new OPEN is refused -- (a) that one is *no other*, (b) this one is, (c) that one *read only* and this I-O or EXTEND, (d) this one *read only* and that I-O, EXTEND or OUTPUT, (e) this OUTPUT.  One open OUTPUT that shares lets others in as one open EXTEND does | **implemented**: **61**, EC-I-O-FILE-SHARING; 2002/locking tries each. "The physical file" is the assigned name, compared as a string |
 | 9.1.13.9 | DELETE FILE of a physical file open through another connector of the run unit | **62**, the file left alone: 2023/lockdel. The connector's own open file is still **41** |
 | 14.9.27.3 | the phrase written before the mode (`OPEN SHARING ... I-O f`) | **refused** as before: the format puts the phrase after the mode, before the file names |
 | -- | the statement phrases (OPEN SHARING, RETRY, the LOCK phrases) under -std=85 | **refused**: bad/sharing-std85, retry-std85. The two *clauses* under -std=85 are an extension, BP-E33 (behavior-points.md): majesty's 85 programs carry SHARING WITH ALL OTHER, as GnuCOBOL takes it |
@@ -55,9 +60,13 @@ run unit -- every status there is 00. Bad: std2002-lock-multiple-seq,
 | 12.4.5.9.4 rule 3 | sharing with no other: LOCK MODE has no effect | **implemented** (nobody else can be open) |
 | 12.4.5.9.4 rule 4; 14.9.30.4 rule 11c | AUTOMATIC: every READ locks the record read | **implemented** |
 | 12.4.5.9.4 rule 5; 14.9.30.4 rule 11d, 14.9.35.4, 14.9.51.4 rule 11 | MANUAL: a lock only by WITH LOCK, on READ, REWRITE or WRITE | **implemented** |
-| 12.4.5.9.4 rule 6; 14.9.30.4 rule 11a; 14.9.51.4 rule 10 | single-record locking: any I-O statement but START releases the connector's lock, before its own | **implemented**: a REWRITE WITH LOCK moves the lock; a plain READ, WRITE, REWRITE or DELETE drops it |
+| 12.4.5.9.4 rule 6; 14.9.30.4 rule 11a; 14.9.51.4 rule 10 | single-record locking: any I-O statement but START releases the connector's lock, before its own, whatever comes of the statement; but a REWRITE's or DELETE's lock on its own record is released when it succeeds (14.9.35.4 rule 12, 14.9.10.4 rule 7) | **implemented**: a REWRITE WITH LOCK moves the lock; a plain READ, WRITE, REWRITE or DELETE drops it |
 | 12.4.5.9.4 rule 7 | MULTIPLE: the connector keeps every lock until UNLOCK or CLOSE; limits of at least 15 per connector and 255 per run unit | **implemented**: 255 per connector, 1024 per run unit; the operation that would pass a limit is **54** (connector) or **53** (run unit), EC-I-O-RECORD-OPERATION |
-| 9.1.16; 14.9.30.4 rules 8-9, 14.9.10.4 rule 6, 14.9.35.4, 14.9.51.4 | a record locked by another connector: READ (keyed, or sequential of that record), REWRITE, DELETE, WRITE of it is **51**, EC-I-O-RECORD-OPERATION; the holder reads its own freely | **implemented**. The record: a relative file's number (the RELATIVE KEY item before a keyed operation, the number read after a sequential one), an indexed record's primary key (the whole key, up to 255 bytes, the tree's `BT_KEYMAX`; 2002/lockkey), a sequential record's start (the byte position the record began at, not `fpos` past it: a WRITE in EXTEND at EOF is not the last record a READ just locked; 2002/lockseq) |
+| 9.1.16; 14.9.30.4 rules 8-9, 14.9.10.4 rule 6, 14.9.35.4 | a record locked by another connector: READ (keyed, or sequential of that record), REWRITE, DELETE of it is **51**, EC-I-O-RECORD-OPERATION; the holder reads its own freely. 47, 49, 43 and 23 come first | **implemented**. The record: a relative file's number (for a REWRITE or DELETE the RELATIVE KEY item, or under sequential access the record last read), an indexed record's primary key (the whole key, up to 255 bytes, the tree's `BT_KEYMAX`; 2002/lockkey), a sequential record's start (the byte position the record began at, not `fpos` past it: a WRITE in EXTEND at EOF is not the last record a READ just locked; 2002/lockseq) |
+| 14.9.51.4 rule 33 | a WRITE of a key that is there is **22** "regardless of any locks" | **implemented**: a WRITE meets no lock |
+| 14.9.30.4 rule 10; 13.18.43.4 rule 12 | a READ that is 51 leaves the file position and the key of reference, the RELATIVE KEY and DEPENDING ON items | **implemented**. **Ruling**: the next READ NEXT or PREVIOUS tries the same record again; rule 21, by which an unsuccessful READ leaves no valid position (46), gives way to the rule that is about locks |
+| 14.9.10.4 rule 7 | the lock on a record goes when the record is deleted, under MULTIPLE too | **implemented** |
+| 14.9.51.4 rules 29a, 38 | WRITE under sequential access beside another connector's: relative numbers ascend, not consecutively; indexed keys ascend from the highest at this connector's OPEN EXTEND, not from the other's | **implemented** |
 | 14.9.41.4 rule 3 | START neither detects, acquires nor releases locks | **implemented** (RETRY is its only phrase) |
 | 9.1.16; 14.9.6 | CLOSE releases the connector's locks | **implemented** |
 | 14.9.47 | UNLOCK releases them (environment.md for its statuses) | **implemented**; the test's UNLOCK frees a record another connector then reads |
@@ -87,9 +96,12 @@ rewritten or deleted through one is what the other reads, and START
 sees it (2002/locking, "one image for the two connectors"). An OPEN
 OUTPUT starts an image of its own: the file is new. A relative file was
 coherent already (each operation seeks its slot). A **sequential** file's
-records appended through one connector reach another's READ when the
-writer closes (stdio's buffer): the text leaves the moment to the
-implementor, and that is where it is here.
+records go to the host as they are written, and come from it as they are
+read, once two connectors are open on it (2026-12-28; before, a REWRITE
+through one was not seen by the other); a file with one connector keeps
+its buffers. Of line sequential files only the written lines do: the text
+leaves the moment to the implementor, and a reader's 8K read ahead is
+what it has.
 
 ## Left for a later stage
 

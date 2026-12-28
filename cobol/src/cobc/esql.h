@@ -950,9 +950,11 @@ static void parse_statement_1(void)
         if (uf->org == COB_ORG_SORT) die_at(cur()->line, "UNLOCK of the sort file '%s' (2023 14.9.47.3 rule 1)", uf->name);
         advance();
         accept_word("all"); accept_word("record"); accept_word("records");
-        /* the file's I-O status is set (14.9.47.4 rule 3): 00 when open, 47 when not (rule 2) */
+        /* the file's I-O status is set (14.9.47.4 rule 3): 00 when open, 42
+         * when not (9.1.13.7 item 2), an error as any other's (9.1.12) */
         emit_file_addr("r3", uf);
         emit_call("cob_unlock");
+        emit("\tstw sp+%d, r1", SLOT_C); emit_use_dispatch(uf, 0);
         return;
     }
     if (!strcmp(v, "stop")) {

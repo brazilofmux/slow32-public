@@ -391,8 +391,9 @@ file open.  An `OPEN` that the modes already open forbid fails with
 status 61.  Under `LOCK MODE IS AUTOMATIC` every `READ` locks the
 record it reads; under `MANUAL` only a `READ ... WITH LOCK` does, or
 `WRITE` and `REWRITE` `WITH LOCK`.  A record locked by one connector
-cannot be read with a lock, rewritten or deleted through another: the
-statement fails with status 51.  `IGNORING LOCK` reads it anyway.  A
+cannot be read, rewritten or deleted through another: the statement
+fails with status 51, and a sequential `READ` that fails so stays where
+it was, to be tried again.  `IGNORING LOCK` reads it anyway.  A
 connector holds one lock at a time unless the clause says `MULTIPLE`;
 `UNLOCK` and `CLOSE` release them.
 

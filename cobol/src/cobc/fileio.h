@@ -566,9 +566,18 @@ advancing_done:;
         if (!(at_word("at") || at_word("end-of-page") || (at_word("not") && (is_word(peek(1), "at") || is_word(peek(1), "end-of-page")))))
             f14(F14_WRITE_EOP, cur()->line, "WRITE to a LINAGE file without END-OF-PAGE: 2023 raises EC-I-O-EOP where the phrase could stand (E.2 item 20)");
         if (at_word("at") || at_word("end-of-page") || (at_word("not") && (is_word(peek(1), "at") || is_word(peek(1), "end-of-page")))) {
+            /* 1 the condition, 0 not, 2 neither phrase: the WRITE failed, or the
+             * page's values are out of range (13.18.34.4 rule 6: on with the
+             * statement after it) */
+            int Lv = new_label();
+            emit("\tldw r4, sp+%d", SLOT_C); emit_li("r1", 2);
+            emit("\tbne r4, r0, .L%d", Lv);
             emit_file_addr("r3", f);
-            emit("\tldw r1, r3+%d", COB_FILE_LIN_COUNTER_OFF + 4);    /* lin_eop: the footing or the overflow (bits 0-1) */
-            emit("\tandi r1, r1, 3"); emit("\tsne r1, r1, r0");
+            emit("\tldw r4, r3+%d", COB_FILE_LIN_COUNTER_OFF + 4);    /* lin_eop: the footing or the overflow (bits 0-1), the values (bit 2) */
+            emit_li("r1", 2); emit("\tandi r5, r4, 4");
+            emit("\tbne r5, r0, .L%d", Lv);
+            emit("\tandi r4, r4, 3"); emit("\tsne r1, r4, r0");
+            emit_label(Lv);
             emit("\tstw sp+%d, r1", SLOT_C);
             g_io_file = NULL;
             parse_condition_clauses("at", "end-of-page", "end-write");

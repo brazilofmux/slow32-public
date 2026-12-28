@@ -3216,12 +3216,17 @@ static void lin_values(cob_file *f);
  * record identity): the relative record number, an indexed record's
  * primary key, a sequential record's position.  A record locked by
  * another connector is a record operation conflict, status 51, for READ
- * (but IGNORING LOCK, and ADVANCING ON LOCK, which skips it), REWRITE,
- * DELETE, WRITE and START; the connector that holds the lock reads its
- * own record freely.  AUTOMATIC locks what READ reads, MANUAL locks on
- * the LOCK phrase; single-record locking frees the previous lock at the
- * next I-O statement but START, MULTIPLE keeps them until UNLOCK or
- * CLOSE.  Limits: 255 locks per connector (status 54), 1024 per run unit
+ * (but IGNORING LOCK, and ADVANCING ON LOCK, which skips it), REWRITE
+ * and DELETE; the connector that holds the lock reads its own record
+ * freely.  A WRITE of a key that is there is 22 whatever locks its record
+ * has (14.9.51.4 rule 33), and START takes no notice of locks.  A READ
+ * that meets a lock leaves the file position and the key of reference as
+ * they were (14.9.30.4 rule 10), so the same READ NEXT may be tried
+ * again.  AUTOMATIC locks what READ reads, MANUAL locks on the LOCK
+ * phrase; single-record locking frees the previous lock at the next I-O
+ * statement but START, done or not -- the lock on the record a REWRITE or
+ * DELETE is for only when that is done; MULTIPLE keeps them until UNLOCK
+ * or CLOSE, or the record is deleted.  Limits: 255 locks per connector (status 54), 1024 per run unit
  * (53).  RETRY: the locks are this run unit's own, so a retry cannot
  * succeed -- TIMES re-attempts at once, FOR n SECONDS waits that long
  * attempting, FOREVER is capped at 60 seconds, the implementor's maximum.
@@ -3249,9 +3254,16 @@ static void lk_opt_clear(void)      /* field by field: a memset call would give 
     if (cob_io_opt.set) { cob_io_opt.flags = 0; cob_io_opt.times = 0; cob_io_opt.secs = 0; cob_io_opt.forever = 0; cob_io_opt.set = 0; }
 }
 static int lk_sharing(const cob_file *f) { return (int)(f->lk_state & 15); }
+/* another connector of the run unit is, or was, open on the physical file
+ * beside this one: a sequential file's records then go to the host as they
+ * are written and come from it as they are read, so that each connector
+ * has what the other wrote (a buffer of one's own is for a file of one's
+ * own) */
+#define LK_BESIDE 0x80000000u
+static int lk_beside(const cob_file *f) { return (f->lk_state & LK_BESIDE) != 0; }
 static int lk_lockmode(const cob_file *f) { return (int)((f->share_lock >> 4) & 15); }
 static int lk_multiple(const cob_file *f) { return (int)((f->share_lock >> 8) & 1); }
-static int lk_fid(const cob_file *f) { return (int)(f->lk_state >> 8) - 1; }
+static int lk_fid(const cob_file *f) { return (int)((f->lk_state & ~LK_BESIDE) >> 8) - 1; }
 /* the physical file's slot by its assigned name, made when absent */
 static int lk_file_slot(cob_file *f)
 {
@@ -3286,9 +3298,8 @@ static int lk_open_conflict(cob_file *f, int fid, int mode, int sharing)
         if (osh == 2) return 61;                /* a: open there with no other */
         if (sharing == 2) return 61;            /* b: this one wants no other */
         if (osh == 3 && (mode == COB_OPEN_IO || mode == COB_OPEN_EXTEND)) return 61;   /* c: read only there, I-O or EXTEND here */
-        if (sharing == 3 && (om == COB_OPEN_IO || om == COB_OPEN_EXTEND)) return 61;   /* d */
-        if (mode == COB_OPEN_OUTPUT) return 61; /* e: OUTPUT while open elsewhere */
-        if (om == COB_OPEN_OUTPUT) return 61;   /* the mirror of e: open elsewhere for OUTPUT */
+        if (sharing == 3 && om != COB_OPEN_INPUT) return 61;   /* d; and OUTPUT there, which Table 19 has with the two */
+        if (mode == COB_OPEN_OUTPUT) return 61; /* e: OUTPUT while open elsewhere (not the other way about: Table 19) */
     }
     return 0;
 }
@@ -3299,21 +3310,35 @@ static void lk_release_all(cob_file *f)
     lk_nlocks = k;
 }
 static int lk_count(cob_file *f) { int n = 0; for (int i = 0; i < lk_nlocks; i++) if (lk_locks[i].owner == f) n++; return n; }
-/* the identity of the record an operation concerns: the relative record
- * number (the RELATIVE KEY item before a keyed operation, the number read
- * after a sequential one), an indexed record's primary key bytes, a
- * sequential record's position */
-static unsigned lk_key_of(cob_file *f, int after_read, unsigned char *key)
+/* the identity of the record just read or written: the relative record
+ * number, an indexed record's primary key bytes, a sequential record's
+ * position */
+static unsigned lk_key_of(cob_file *f, unsigned char *key)
 {
-    if (f->org == COB_ORG_RELATIVE) {
-        unsigned n = after_read ? f->rel_last : (f->rel_key ? (unsigned)cob_get_num(f->rel_key, (const cob_desc *)f->rel_key_desc) : f->rel_pos);
-        memcpy(key, &n, 4); return 4;
-    }
     if (f->org == COB_ORG_INDEXED) {
         unsigned n = f->keylen > LK_KEYMAX ? LK_KEYMAX : f->keylen;
         memcpy(key, f->record + f->keyoff, n); return n;
     }
-    unsigned pos = f->rec_start; memcpy(key, &pos, 4); return 4;
+    unsigned v = f->org == COB_ORG_RELATIVE ? f->rel_last : f->rec_start;
+    memcpy(key, &v, 4); return 4;
+}
+static void split_fill(cob_file *f);
+static const unsigned char *idx_last_key(cob_file *f);
+/* ... of the record a REWRITE or DELETE is for: the one last read under
+ * sequential access, else the one the key names; 0 when there is none
+ * (the statement is 43 or 49) */
+static unsigned lk_target(cob_file *f, unsigned char *key)
+{
+    if (f->open_mode != COB_OPEN_IO) return 0;
+    if (f->org == COB_ORG_INDEXED) {
+        if (f->access == 0) { const unsigned char *k = idx_last_key(f); if (!k) return 0; memcpy(key, k, f->keylen); return f->keylen; }
+        split_fill(f);
+        return lk_key_of(f, key);
+    }
+    unsigned v;
+    if (f->org == COB_ORG_RELATIVE) { v = f->access == 0 ? f->rel_last : f->rel_key ? (unsigned)cob_get_num(f->rel_key, (const cob_desc *)f->rel_key_desc) : 0; if (!v) return 0; }
+    else { if (!f->last_len) return 0; v = f->rec_start; }
+    memcpy(key, &v, 4); return 4;
 }
 static int lk_find(int fid, const unsigned char *key, unsigned klen)
 {
@@ -3326,6 +3351,11 @@ static int lk_conflict(cob_file *f, const unsigned char *key, unsigned klen)
 {
     int i = lk_find(lk_fid(f), key, klen);
     return i >= 0 && lk_locks[i].owner != f;
+}
+static void lk_drop(int fid, const unsigned char *key, unsigned klen, const cob_file *owner)
+{
+    int i = lk_find(fid, key, klen);
+    if (i >= 0 && (!owner || lk_locks[i].owner == owner)) lk_locks[i] = lk_locks[--lk_nlocks];
 }
 /* lock a record for f: 0, or the status that refuses (53, 54) */
 static int lk_lock(cob_file *f, const unsigned char *key, unsigned klen)
@@ -3353,33 +3383,31 @@ static int lk_retry(void)
     return 0;
 }
 static int lk_result_51(cob_file *f) { lk_retry(); return file_result(f, "51", "record locked by another file connector"); }
-/* before an operation that names its record (keyed READ, REWRITE, DELETE,
- * WRITE, START): a lock by another connector is 51 */
-static int lk_before(cob_file *f)
+/* a statement begins: single-record locking lets go of the connector's
+ * lock, whatever comes of the statement (12.4.5.9.4 rule 6) -- but the
+ * lock on the record a REWRITE or DELETE is for (key) stays until that is
+ * done (14.9.35.4 rule 12a, 14.9.10.4 rule 7a) */
+static void lk_begin(cob_file *f, const unsigned char *key, unsigned klen)
 {
-    if (!lk_locks_effective(f) || (cob_io_opt.flags & COB_IO_IGNORE_LOCK)) return 0;
-    unsigned char key[LK_KEYMAX]; unsigned klen = lk_key_of(f, 0, key);
-    return lk_conflict(f, key, klen) ? 51 : 0;
+    if (!lk_locks_effective(f) || lk_multiple(f)) return;
+    int k = 0, fid = lk_fid(f);
+    for (int i = 0; i < lk_nlocks; i++)
+        if (lk_locks[i].owner != f || (klen && lk_locks[i].fid == fid && lk_locks[i].klen == klen && !memcmp(lk_locks[i].key, key, klen))) lk_locks[k++] = lk_locks[i];
+    lk_nlocks = k;
 }
-/* after a successful operation: AUTOMATIC's READ, or a LOCK phrase, locks
- * the record; NO LOCK on a READ frees the connector's (single) lock */
-static int lk_after(cob_file *f, int is_read, int rc)
+/* after a successful READ, WRITE or REWRITE of the record: AUTOMATIC's
+ * READ, or a LOCK phrase, locks it; else single-record locking has no lock
+ * now, and multiple-record locking loses this one by NO LOCK alone */
+static int lk_after(cob_file *f, int is_read, const unsigned char *key, unsigned klen)
 {
-    if (!lk_locks_effective(f)) return rc;
-    if (rc != 0 && rc != 1) return rc;          /* (1: the statement's own condition, a lock still set under AUTOMATIC? no record) */
-    if (rc == 1) return rc;
-    unsigned char key[LK_KEYMAX]; unsigned klen = lk_key_of(f, is_read, key);
+    if (!lk_locks_effective(f)) return 0;
     unsigned fl = cob_io_opt.flags;
-    if (fl & COB_IO_NOLOCK) {                   /* 14.9.30.4 rule 11b: under multiple-record locking NO LOCK frees this record's lock, if this connector's */
-        if (!lk_multiple(f)) lk_release_all(f);
-        else { int i = lk_find(lk_fid(f), key, klen); if (i >= 0 && lk_locks[i].owner == f) lk_locks[i] = lk_locks[--lk_nlocks]; }
-        return rc;
-    }
-    int want = (fl & COB_IO_LOCK) || (is_read && lk_lockmode(f) == 2 && !(fl & COB_IO_IGNORE_LOCK));
-    if (!want) { if (!lk_multiple(f)) lk_release_all(f); return rc; }   /* single-record locking: any I-O statement but START releases the previous lock (12.4.5.9.4 rule 6) */
-    int st = lk_lock(f, key, klen);
-    if (st) { char s[3]; snprintf(s, sizeof s, "%d", st); return file_result(f, s, "record lock limit reached"); }
-    return rc;
+    if ((fl & COB_IO_LOCK) || (is_read && lk_lockmode(f) == 2 && !(fl & COB_IO_IGNORE_LOCK))) {
+        int st = lk_lock(f, key, klen);
+        if (st) { char s[3]; snprintf(s, sizeof s, "%d", st); return file_result(f, s, "record lock limit reached"); }
+    } else if (!lk_multiple(f)) lk_release_all(f);
+    else if (fl & COB_IO_NOLOCK) lk_drop(lk_fid(f), key, klen, f);
+    return 0;
 }
 
 static int cob_open_1(cob_file *f, int mode);
@@ -3395,6 +3423,17 @@ int cob_open(cob_file *f, int mode)
         int st = lk_open_conflict(f, fid, mode & 7, sharing);
         if (st) { lk_retry(); lk_opt_clear(); return file_result(f, "61", "file sharing conflict"); }
         lk = (unsigned)sharing | ((unsigned)(fid + 1) << 8);
+        for (int i = 0; i < lk_nconns; i++) {
+            cob_file *o = lk_conns[i];
+            if (o == f || lk_fid(o) != fid || !o->open_mode) continue;
+            lk |= LK_BESIDE;
+            if (lk_beside(o)) continue;
+            o->lk_state |= LK_BESIDE;
+            if (o->org == COB_ORG_SEQ && o->fp) {      /* what it wrote is written now, and what it read ahead it reads again */
+                o->fast_r1 = o->fast_r = o->fast_w1 = o->fast_w = 0; o->rpos = o->rlen = 0;
+                fseek((FILE *)o->fp, (long)o->fpos, 0);
+            }
+        }
     }
     f->lk_state = lk;
     int rc = cob_open_1(f, mode);
@@ -3737,26 +3776,11 @@ static int seq_read_prev(cob_file *f)
 }
 
 static int cob_read_prev_1(cob_file *f);
+static int lk_read(cob_file *f, int how, int ki);
 int cob_read_prev(cob_file *f)
 {
-    if (!lk_active) { int rc = cob_read_prev_1(f); lk_opt_clear(); return rc; }
-    /* a sequential READ: the record read may be another connector's locked
-     * one -- 51, or the next under ADVANCING ON LOCK, or no matter under
-     * IGNORING LOCK (14.9.30.4 rule 12) */
-    int rc;
-    for (;;) {
-        rc = cob_read_prev_1(f);
-        if (rc == 0 && (f->org == COB_ORG_SEQ || f->org == COB_ORG_LINESEQ) && f->last_len)
-            f->rec_start = f->fpos - f->last_len;
-        if (rc != 0 || !lk_locks_effective(f) || (cob_io_opt.flags & COB_IO_IGNORE_LOCK)) break;
-        unsigned char key[LK_KEYMAX]; unsigned klen = lk_key_of(f, 1, key);
-        if (!lk_conflict(f, key, klen)) break;
-        if (cob_io_opt.flags & COB_IO_ADV_LOCK) continue;
-        rc = lk_result_51(f); lk_opt_clear(); return rc;
-    }
-    rc = lk_after(f, 1, rc);
-    lk_opt_clear();
-    return rc;
+    if (!lk_locks_effective(f)) { int rc = cob_read_prev_1(f); lk_opt_clear(); return rc; }
+    return lk_read(f, 1, 0);
 }
 static int cob_read_prev_1(cob_file *f)
 {
@@ -3874,23 +3898,57 @@ static __attribute__((noinline)) int cob_read_slow(cob_file *f)
     if (!lk_locks_effective(f)) { lk_opt_clear(); return cob_read_1(f); }
     return cob_read_lk(f);
 }
-static __attribute__((noinline)) int cob_read_lk(cob_file *f)
+static __attribute__((noinline)) int cob_read_lk(cob_file *f) { return lk_read(f, 0, 0); }
+/* where a connector stands in its file: what a READ moves, and what one
+ * that meets another connector's lock leaves alone (14.9.30.4 rule 10) */
+typedef struct { unsigned at_eof, eof_seen, fpos, started, rel_pos; long long rk, dep; int ref, have_cur, cur_at; unsigned char cur[BT_KEYMAX + 4]; } lk_pos;
+static void idx_pos(cob_file *f, lk_pos *p, int put);
+static void lk_pos_get(cob_file *f, lk_pos *p)
 {
-    /* a sequential READ: the record read may be another connector's locked
-     * one -- 51, or the next under ADVANCING ON LOCK, or no matter under
-     * IGNORING LOCK (14.9.30.4 rule 12) */
-    int rc;
+    p->at_eof = f->at_eof; p->eof_seen = f->eof_seen; p->fpos = f->fpos; p->started = f->started; p->rel_pos = f->rel_pos;
+    if (f->rel_key) p->rk = cob_get_num(f->rel_key, (const cob_desc *)f->rel_key_desc);
+    if (f->dep_item) p->dep = cob_get_num(f->dep_item, (const cob_desc *)f->dep_desc);
+    if (f->idx) idx_pos(f, p, 0);
+}
+/* the RELATIVE KEY and DEPENDING ON items, which an unsuccessful READ leaves (13.18.43.4 rule 12) */
+static void lk_items_put(cob_file *f, const lk_pos *p)
+{
+    if (f->rel_key) cob_put_num(f->rel_key, (const cob_desc *)f->rel_key_desc, p->rk, 0);
+    if (f->dep_item) cob_put_num(f->dep_item, (const cob_desc *)f->dep_desc, p->dep, 0);
+}
+static void lk_pos_put(cob_file *f, const lk_pos *p)
+{
+    f->at_eof = p->at_eof; f->eof_seen = p->eof_seen; f->fpos = p->fpos; f->started = p->started; f->rel_pos = p->rel_pos;
+    lk_items_put(f, p);
+    if (f->idx) idx_pos(f, (lk_pos *)p, 1);
+    else if (f->fp && f->org != COB_ORG_RELATIVE) { f->rpos = f->rlen = 0; fseek((FILE *)f->fp, (long)f->fpos, 0); }
+    f->rel_last = 0; f->last_len = 0;           /* and there is no record read, for a REWRITE or DELETE */
+}
+static int cob_read_key_1(cob_file *f, int ki);
+/* a READ through a connector that has record locks: NEXT (how 0), PREVIOUS
+ * (1), by key ki (2).  The record it comes to may be another connector's
+ * locked one -- 51, or the next under ADVANCING ON LOCK, or no matter under
+ * IGNORING LOCK (14.9.30.4 rules 9, 12, 22) */
+static int lk_read(cob_file *f, int how, int ki)
+{
+    lk_pos was; unsigned char key[LK_KEYMAX]; unsigned klen; int rc, skipped = 0;
+    lk_begin(f, 0, 0);
+    lk_pos_get(f, &was);
     for (;;) {
         unsigned start = f->fpos;
-        rc = cob_read_1(f);
-        if (rc == 0) f->rec_start = start;
-        if (rc != 0 || !lk_locks_effective(f) || (cob_io_opt.flags & COB_IO_IGNORE_LOCK)) break;
-        unsigned char key[LK_KEYMAX]; unsigned klen = lk_key_of(f, 1, key);
-        if (!lk_conflict(f, key, klen)) break;
-        if (cob_io_opt.flags & COB_IO_ADV_LOCK) continue;
-        rc = lk_result_51(f); lk_opt_clear(); return rc;
+        rc = how == 0 ? cob_read_1(f) : how == 1 ? cob_read_prev_1(f) : cob_read_key_1(f, ki);
+        if (rc != 0) {
+            if (skipped) lk_items_put(f, &was);     /* no record was delivered, only passed over */
+            break;
+        }
+        f->rec_start = how == 1 ? f->fpos - f->last_len : f->reversed ? f->fpos : start;
+        klen = lk_key_of(f, key);
+        if ((cob_io_opt.flags & COB_IO_IGNORE_LOCK) || !lk_conflict(f, key, klen)) { rc = lk_after(f, 1, key, klen); break; }
+        if ((cob_io_opt.flags & COB_IO_ADV_LOCK) && how != 2) { skipped = 1; continue; }
+        lk_pos_put(f, &was);
+        rc = lk_result_51(f);
+        break;
     }
-    rc = lk_after(f, 1, rc);
     lk_opt_clear();
     return rc;
 }
@@ -3964,6 +4022,7 @@ static __attribute__((noinline)) int cob_read_rest(cob_file *f)
     char *rec = f->record;
     unsigned n = f->recsize;
 
+    if (f->org == COB_ORG_SEQ && lk_beside(f)) fseek(fp, (long)f->fpos, 0);      /* not what was read ahead: another connector may have written there */
     if (f->org == COB_ORG_SEQ && f->varying) {
         /* mode V: the four-byte RDW tapemgr writes -- 2 bytes big-endian
          * length including the RDW, 2 zero bytes -- then the payload.  The
@@ -3998,7 +4057,7 @@ static __attribute__((noinline)) int cob_read_rest(cob_file *f)
     if (f->org == COB_ORG_SEQ) {
         size_t got;
         f->started = 0;                         /* a START's position: this read takes the record there, as any next one */
-        if (f->open_mode == COB_OPEN_INPUT && n <= COB_RBUF / 4) {
+        if (f->open_mode == COB_OPEN_INPUT && n <= COB_RBUF / 4 && !lk_beside(f)) {
             /* open for input only, so nothing else moves the file's
              * position: records out of the runtime's own block buffer, as
              * the line sequential read below has them.  A short record
@@ -4043,6 +4102,7 @@ static __attribute__((noinline)) int cob_read_rest(cob_file *f)
     unsigned i = 0; int truncated = 0, any = 0, r15 = ls_rule15(f);
     for (;;) {
         if (f->rpos >= f->rlen) {
+            if (lk_beside(f)) fseek(fp, (long)f->fpos, 0);      /* past an end of file met before: another connector may have added lines */
             size_t got = fread(f->rbuf, 1, COB_RBUF, fp);
             if (got == 0) break;
             f->rpos = 0; f->rlen = (unsigned)got;
@@ -4144,7 +4204,7 @@ static void lin_new_page(cob_file *f)
     lin_newlines(f, f->lin_bot);
     lin_values(f);
     lin_newlines(f, f->lin_top);
-    f->lin_counter = 1;
+    f->lin_counter = f->lin_needs_top & 2 ? 0 : 1;
     f->pr_state = 0;
 }
 
@@ -4158,17 +4218,20 @@ static void lin_advance(cob_file *f, unsigned n)
 /* before: the AFTER phrase's count, after: the BEFORE phrase's; -1 PAGE,
  * -2 zero lines, 0 the phrase absent; both 0, no ADVANCING phrase */
 static inline unsigned ls_trim(const char *rec, unsigned n);
+/* EC-I-O-LINAGE, until the file is closed (13.18.34.4 rule 6) */
+static int lin_bad(cob_file *f) { f->lin_eop = 4; f->lin_counter = 0; f->last_len = 0; return file_result(f, "00", ""); }
 static int lin_write(cob_file *f, int before, int after, int reclen)
 {
     FILE *fp = (FILE *)f->fp;
     const char *rec = f->record;
     unsigned n = reclen > 0 && (unsigned)reclen < f->recsize ? (unsigned)reclen : f->recsize;
     f->lin_eop = 0;
-    if (f->lin_needs_top & 2) { f->lin_eop = 4; f->lin_counter = 0; f->last_len = 0; return file_result(f, "00", ""); }   /* EC-I-O-LINAGE: until the file is closed */
+    if (f->lin_needs_top & 2) return lin_bad(f);
     if (f->lin_needs_top & 1) { lin_newlines(f, f->lin_top); f->lin_needs_top &= ~1u; f->pr_state = 0; }
     if (before == 0 && after == 0) before = 1;              /* no ADVANCING phrase: AFTER ADVANCING 1 LINE */
     if (before == -1) lin_new_page(f);                      /* AFTER ADVANCING PAGE */
     else if (before > 0) lin_advance(f, (unsigned)before);
+    if (f->lin_needs_top & 2) return lin_bad(f);            /* the next page's values, taken on the way to it: the record has no page to go on */
     /* the record without its trailing spaces, as on any line sequential
      * file: a record of spaces puts no ink on the line, and nothing written
      * over it is an overprint (SQ201M prints a message BEFORE 1 on the line
@@ -4182,6 +4245,7 @@ static int lin_write(cob_file *f, int before, int after, int reclen)
     }
     if (after == -1) lin_new_page(f);                       /* BEFORE ADVANCING PAGE */
     else if (after > 0) lin_advance(f, (unsigned)after);
+    if (f->lin_needs_top & 2) return lin_bad(f);
     if (f->lin_foot && !(f->lin_eop & 2) && f->lin_counter >= f->lin_foot && f->lin_counter <= f->lin_lines) f->lin_eop |= 1;
     f->last_len = 0;
     return file_result(f, "00", "");
@@ -4197,6 +4261,7 @@ static int lin_write(cob_file *f, int before, int after, int reclen)
 static __attribute__((noinline)) int cob_write_n(cob_file *f, int before, int after, int reclen);
 static __attribute__((noinline)) int cob_write_rest(cob_file *f, int before, int after, int reclen);
 static void idx_no_read(cob_file *f);
+static long rel_key_value(cob_file *f);
 /* WRITE ... AFTER n BEFORE m (2023 14.9.51: both phrases): the BEFORE
  * count for the next cob_write of a print file, whose encoding carries
  * one phrase; a LINAGE file's write takes both counts itself */
@@ -4226,10 +4291,19 @@ static __attribute__((noinline)) int cob_write_slow(cob_file *f, int before, int
 }
 static __attribute__((noinline)) int cob_write_lk(cob_file *f, int before, int after, int reclen)
 {
-    if (f->org == COB_ORG_SEQ || f->org == COB_ORG_LINESEQ) f->rec_start = f->fpos;
-    if (f->open_mode && lk_before(f)) { int rc = lk_result_51(f); lk_opt_clear(); return rc; }
+    int text = f->org == COB_ORG_SEQ || f->org == COB_ORG_LINESEQ;
+    /* the end of the file may be further on than this connector left it, by what another wrote */
+    if (text && f->fp && lk_beside(f) && f->open_mode == COB_OPEN_EXTEND && fseek((FILE *)f->fp, 0, 2) == 0) f->fpos = (unsigned)ftell((FILE *)f->fp);
+    f->rec_start = f->fpos;
+    lk_begin(f, 0, 0);
     int rc = cob_write_1(f, before, after, reclen);
-    rc = lk_after(f, 0, rc);
+    if (text && f->fp && lk_beside(f)) fflush((FILE *)f->fp);
+    if (rc == 0 && (cob_io_opt.flags & COB_IO_LOCK)) {
+        unsigned char key[LK_KEYMAX]; unsigned klen;
+        if (f->org == COB_ORG_RELATIVE) { unsigned n = f->access == 0 ? f->rel_pos - 1 : (unsigned)rel_key_value(f); memcpy(key, &n, 4); klen = 4; }
+        else { if (f->org == COB_ORG_INDEXED) split_fill(f); klen = lk_key_of(f, key); }     /* (idx_padded put the area's tail back) */
+        rc = lk_after(f, 0, key, klen);
+    }
     lk_opt_clear();
     return rc;
 }
@@ -4330,6 +4404,7 @@ static __attribute__((noinline)) int cob_write_rest(cob_file *f, int before, int
         unsigned char rdw[4] = { (unsigned char)((len + 4) >> 8), (unsigned char)((len + 4) & 255), 0, 0 };
         if (fwrite(rdw, 1, 4, fp) != 4 || fwrite(cs_out(f, rec, len), 1, len, fp) != len) return file_result(f, write_fail_st(), "write failed");
         f->fpos += 4 + len; f->last_len = 0;
+        if (lk_beside(f)) fflush(fp);
         return file_result(f, "00", "");
     }
     if (f->org == COB_ORG_SEQ) {
@@ -4338,7 +4413,8 @@ static __attribute__((noinline)) int cob_write_rest(cob_file *f, int before, int
         /* a fixed-length record, open OUTPUT or EXTEND (the tests above),
          * nothing to translate, a stream that can be stored into: the next
          * one need not come this far (the short entries) */
-        if (!f->code_out && __s32_out_plain(fp) && !lk_locks_effective(f)) { f->fast_w = 1; if (n == 1) f->fast_w1 = 1; }
+        if (lk_beside(f)) fflush(fp);
+        else if (!f->code_out && __s32_out_plain(fp) && !lk_locks_effective(f)) { f->fast_w = 1; if (n == 1) f->fast_w1 = 1; }
         return file_result(f, "00", "");
     }
     /* A print file is a line printer (cobol ISSUES-46).  The cursor sits on
@@ -4561,6 +4637,7 @@ static int rel_write(cob_file *f, int reclen)
         if (r == -2) return file_result(f, "30", "read failed");
         if (r == 1) return file_result(f, "22", "");
     }
+    if (f->access == 0 && f->open_mode == COB_OPEN_EXTEND && lk_beside(f)) while (rel_slot_get(f, n, 0) == 1) n++;      /* another connector's record there: the numbers ascend, not consecutively (2023 14.9.51.4 rule 29a) */
     if (f->access == 0 && f->rel_key) {
         /* the record number must fit the RELATIVE KEY item */
         int kd = ((const cob_desc *)f->rel_key_desc)->digits;
@@ -5916,6 +5993,7 @@ typedef struct idx_sh {
     long fpos;              /* the stream's position, -1 unknown: a write to the next slot needs no seek */
     FILE *fp;               /* the data file */
     int refs;               /* connectors open on it */
+    int ro;                 /* fp was opened for input alone */
     struct idx_sh *next;
 } idx_sh;
 static idx_sh *idx_shared;
@@ -5926,6 +6004,8 @@ typedef struct {
     unsigned char cur[BT_KEYMAX + 4];   /* next (key, arrival) to deliver, inclusive */
     int cur_at;             /* cur is the entry START found (READ PREVIOUS takes it), not one past the last READ */
     int last_slot;          /* slot the last READ delivered, for REWRITE/DELETE; -1 */
+    unsigned char last_key[BT_KEYMAX];  /* sequential access: and its primary key */
+    int have_high; unsigned char high[BT_KEYMAX];   /* sequential access: the highest primary key at OPEN EXTEND, then the last written through this connector */
     unsigned char *tmp;     /* a record's worth of scratch */
     btpos hint;             /* where the last lookup landed (bt_first_ge_near) */
     unsigned wlen;          /* a variable-length file: the length the next slot_write stores */
@@ -5974,7 +6054,7 @@ static int slot_read_len(cob_file *f, unsigned slot, unsigned char *buf, unsigne
         if (len) *len = f->varying ? bt_getbe(c + f->recsize) : f->recsize;
         return 1;
     }
-    FILE *fp = (FILE *)f->fp;
+    FILE *fp = x && x->sh->fp ? x->sh->fp : (FILE *)f->fp;       /* the image's stream, which an OPEN I-O may have changed (idx_open) */
     long at = (long)slot * (long)ssz;
     if (!x || x->sh->fpos != at) { if (fseek(fp, at, 0) != 0) return 0; }
     int ok = fread(buf, 1, f->recsize, fp) == f->recsize && (!f->varying || fread(tr, 1, 4, fp) == 4);
@@ -5995,7 +6075,7 @@ static int slot_read(cob_file *f, unsigned slot)
 static int slot_write(cob_file *f, unsigned slot)
 {
     cob_idx *x = f->idx;
-    FILE *fp = (FILE *)f->fp;
+    FILE *fp = x && x->sh->fp ? x->sh->fp : (FILE *)f->fp;
     unsigned ssz = idx_ssz(f);
     long at = (long)slot * (long)ssz;
     unsigned char tr[4];
@@ -6291,7 +6371,18 @@ static void idx_free(cob_idx *x, int save)
     free(x->tmp); free(x);
 }
 
+static int idx_open_1(cob_file *f, int mode);
 static int idx_open(cob_file *f, int mode)
+{
+    int rc = idx_open_1(f, mode);
+    cob_idx *x = f->idx;
+    unsigned page, ix; unsigned char last[BT_KEYMAX + 4];
+    if (rc == 0 && mode == COB_OPEN_EXTEND && x && x->sh->bt.k[0].count && bt_last(&x->sh->bt, 0, &page, &ix)) {
+        bt_read(&x->sh->bt, 0, page, ix, last); memcpy(x->high, last, f->keylen); x->have_high = 1;
+    }
+    return rc;
+}
+static int idx_open_1(cob_file *f, int mode)
 {
     const char *name = file_name(f);
     if (f->keylen == 0 || f->keylen > BT_KEYMAX) cob_fatal("RECORD KEY must be 1 to 255 bytes");
@@ -6302,6 +6393,12 @@ static int idx_open(cob_file *f, int mode)
         /* another connector has the file open: its image, one cursor more */
         if (have->bt.recsize != idx_ssz(f) || have->bt.keyoff != f->keyoff || have->bt.keylen != f->keylen)
             return file_result(f, "39", "another connector has the file open with a different record or key");
+        if (have->ro && mode != COB_OPEN_INPUT) {       /* the stream there is for input alone: one that writes in its place */
+            errno = 0;
+            FILE *fp = fopen(name, "r+b");
+            if (!fp) return file_result(f, open_fail_st(errno), name);
+            fclose(have->fp); have->fp = fp; have->fpos = -1; have->ro = 0;
+        }
         cob_idx *x = calloc(1, sizeof *x);
         if (!x) cob_fatal("out of memory");
         x->sh = have; have->refs++;
@@ -6342,7 +6439,7 @@ static int idx_open(cob_file *f, int mode)
         if (!idx_load(f, x, 0)) { fclose(fp); f->fp = 0; idx_free(x, 0); return file_result(f, "39", "key file missing or does not match the FD"); }
         idx_cache_load(f, x);
     }
-    x->sh->fp = fp; idx_publish(x->sh);
+    x->sh->fp = fp; x->sh->ro = mode == COB_OPEN_INPUT; idx_publish(x->sh);
     f->fp = fp; f->idx = x; f->open_mode = (unsigned char)mode; f->at_eof = 0; f->eof_seen = 0;
     return file_result(f, "00", name);
 }
@@ -6456,11 +6553,8 @@ static int idx_write_1(cob_file *f, int reclen)
     btf *b = &x->sh->bt;
     const unsigned char *k = (const unsigned char *)f->record + f->keyoff;
     unsigned page, ix;
-    if (f->access == 0 && b->k[0].count) {                       /* sequential access: keys must ascend */
-        unsigned char last[BT_KEYMAX + 4];
-        bt_last(b, 0, &page, &ix); bt_read(b, 0, page, ix, last);
-        if (memcmp(last, k, f->keylen) >= 0) return file_result(f, "21", "");
-    }
+    /* sequential access: the keys written through this connector ascend, from the highest there was at an OPEN EXTEND (2023 14.9.51.4 rule 38) */
+    if (f->access == 0 && x->have_high && memcmp(x->high, k, f->keylen) >= 0) return file_result(f, "21", "");
     if (idx_find(x, 0, k, &page, &ix)) return file_result(f, "22", "");    /* duplicate prime key */
     int dup02 = 0;
     if (!alt_check(x, (const unsigned char *)f->record, (unsigned)-1, &dup02)) return file_result(f, "22", "");
@@ -6472,24 +6566,37 @@ static int idx_write_1(cob_file *f, int reclen)
     bt_insert_x(b, 0, k, seq, slot, ex);
     for (unsigned a = 1; a < b->nkeys; a++) bt_insert(b, a, (const unsigned char *)f->record + b->k[a].off, seq, slot);
     x->last_slot = -1;
+    if (f->access == 0) { memcpy(x->high, k, f->keylen); x->have_high = 1; }
     return file_result(f, dup02 ? "02" : "00", "");
 }
 
 /* READ with KEY (random): by the prime key (ki 0) or an alternate (ki i),
  * whose value is what the record's field holds; that key becomes the key
  * of reference.  02: another record has the same alternate key. */
-static int cob_read_key_1(cob_file *f, int ki);
 int cob_read_key(cob_file *f, int ki)
 {
-    if (!lk_active) { int rc = cob_read_key_1(f, ki); lk_opt_clear(); return rc; }
-    if (f->open_mode && lk_before(f)) { int rc = lk_result_51(f); lk_opt_clear(); return rc; }
-    int rc = cob_read_key_1(f, ki);
-    rc = lk_after(f, 1, rc);
-    lk_opt_clear();
-    return rc;
+    if (!lk_locks_effective(f)) { int rc = cob_read_key_1(f, ki); lk_opt_clear(); return rc; }
+    return lk_read(f, 2, ki);
 }
 /* the last statement was not a successful READ */
 static void idx_no_read(cob_file *f) { ((cob_idx *)f->idx)->last_slot = -1; }
+static void lk_no_read(cob_file *f) { f->rel_last = 0; f->last_len = 0; if (f->idx) idx_no_read(f); }
+/* the primary key of the record last read, or 0 */
+static const unsigned char *idx_last_key(cob_file *f) { cob_idx *x = f->idx; return x && x->last_slot >= 0 ? x->last_key : 0; }
+static void idx_pos(cob_file *f, lk_pos *p, int put)
+{
+    cob_idx *x = f->idx;
+    if (put) { x->ref = p->ref; x->have_cur = p->have_cur; x->cur_at = p->cur_at; memcpy(x->cur, p->cur, sizeof x->cur); x->last_slot = -1; }
+    else { p->ref = x->ref; p->have_cur = x->have_cur; p->cur_at = x->cur_at; memcpy(p->cur, x->cur, sizeof x->cur); }
+}
+/* the record last read, for a REWRITE or DELETE under sequential access:
+ * its slot and its primary key -- the slot alone may be another record's
+ * by then, the record deleted through another connector */
+static void idx_was_read(cob_file *f, cob_idx *x, unsigned slot)
+{
+    x->last_slot = (int)slot;
+    if (f->access == 0) memcpy(x->last_key, f->record + f->keyoff, f->keylen);
+}
 
 static int cob_read_key_1(cob_file *f, int ki)
 {
@@ -6509,7 +6616,7 @@ static int cob_read_key_1(cob_file *f, int ki)
     if (!idx_find(x, ki, key, &page, &ix)) { x->last_slot = -1; return pos_lost(f, "23"); }
     unsigned slot = bt_read(b, ki, page, ix, ka);
     if (!slot_read(f, slot)) return file_result(f, "30", "read failed");
-    x->ref = ki; idx_cursor_after(x, ki, ka); x->last_slot = (int)slot; f->at_eof = 0; f->eof_seen = 0;
+    x->ref = ki; idx_cursor_after(x, ki, ka); idx_was_read(f, x, slot); f->at_eof = 0; f->eof_seen = 0;
     int more = b->k[ki].dups && bt_step(b, &page, &ix) && (bt_read(b, ki, page, ix, nk), !memcmp(nk, key, kl));
     return file_result(f, more ? "02" : "00", "");
 }
@@ -6528,7 +6635,7 @@ static int idx_read_next(cob_file *f)
     unsigned char ka[BT_KEYMAX + 4], nk[BT_KEYMAX + 4];
     unsigned slot = bt_read(b, ki, page, ix, ka);
     if (!slot_read(f, slot)) return file_result(f, "30", "read failed");
-    x->last_slot = (int)slot; idx_cursor_after(x, ki, ka);
+    idx_was_read(f, x, slot); idx_cursor_after(x, ki, ka);
     int more = b->k[ki].dups && bt_step(b, &page, &ix) && (bt_read(b, ki, page, ix, nk), !memcmp(nk, ka, kl));
     return file_result(f, more ? "02" : "00", "");
 }
@@ -6557,7 +6664,7 @@ static int idx_read_prev(cob_file *f)
     if (!got) { f->at_eof = 1; f->eof_seen = 1; x->last_slot = -1; return file_result(f, "10", ""); }
     unsigned slot = bt_read(b, ki, page, ix, ka);
     if (!slot_read(f, slot)) return file_result(f, "30", "read failed");
-    x->last_slot = (int)slot; idx_cursor_after(x, ki, ka);
+    idx_was_read(f, x, slot); idx_cursor_after(x, ki, ka);
     int more = b->k[ki].dups && bt_back(b, &page, &ix) && (bt_read(b, ki, page, ix, pk), !memcmp(pk, ka, kl));
     return file_result(f, more ? "02" : "00", "");
 }
@@ -6644,7 +6751,8 @@ static int idx_rewrite_1(cob_file *f, int reclen)
     unsigned slot = found ? bt_read(b, 0, page, ix, 0) : 0;
     if (f->access == 0) {
         if (x->last_slot < 0) return file_result(f, "43", "");
-        if (!found || slot != (unsigned)x->last_slot) return file_result(f, "21", "");
+        if (memcmp(k, x->last_key, f->keylen)) return file_result(f, "21", "");
+        if (!found) return file_result(f, "23", "");     /* deleted since, through another connector */
     } else if (!found) return file_result(f, "23", "");
     if (!slot_read_to(f, slot, x->tmp)) return file_result(f, "30", "read failed");
     int dup02 = 0;
@@ -6670,10 +6778,12 @@ static int idx_rewrite_1(cob_file *f, int reclen)
 static int cob_rewrite_1(cob_file *f, int reclen);
 int cob_rewrite(cob_file *f, int reclen)
 {
-    if (!lk_active) { int rc = cob_rewrite_1(f, reclen); lk_opt_clear(); return rc; }
-    if (f->open_mode && lk_before(f)) { int rc = lk_result_51(f); lk_opt_clear(); return rc; }
-    int rc = cob_rewrite_1(f, reclen);
-    rc = lk_after(f, 0, rc);
+    if (!lk_locks_effective(f)) { int rc = cob_rewrite_1(f, reclen); lk_opt_clear(); return rc; }
+    unsigned char key[LK_KEYMAX]; unsigned klen = lk_target(f, key);
+    int rc;
+    lk_begin(f, key, klen);
+    if (klen && lk_conflict(f, key, klen)) { lk_no_read(f); rc = lk_result_51(f); }
+    else { rc = cob_rewrite_1(f, reclen); if (rc == 0) rc = lk_after(f, 0, key, klen); }
     lk_opt_clear();
     return rc;
 }
@@ -6703,7 +6813,7 @@ static int cob_rewrite_1(cob_file *f, int reclen)
             if (fseek(fp, (long)(f->fpos - len), 0) != 0) return file_result(f, "30", "seek failed");
             if (fwrite(cs_out(f, f->record, len), 1, len, fp) != len) return file_result(f, write_fail_st(), "write failed");
         }
-        fseek(fp, (long)f->fpos, 0);                    /* back to after the record; the read buffer refills */
+        fseek(fp, (long)f->fpos, 0);                    /* back to after the record; the read buffer refills, and what was written is with the host */
         return file_result(f, "00", "");
     }
     return file_result(f, "49", "REWRITE on a LINE SEQUENTIAL file");
@@ -6716,9 +6826,11 @@ static int cob_delete_1(cob_file *f);
 int cob_delete(cob_file *f)
 {
     if (!lk_active) { int rc = cob_delete_1(f); lk_opt_clear(); return rc; }
-    if (f->open_mode && lk_before(f)) { int rc = lk_result_51(f); lk_opt_clear(); return rc; }
-    int rc = cob_delete_1(f);
-    rc = lk_after(f, 0, rc);
+    unsigned char key[LK_KEYMAX]; unsigned klen = lk_target(f, key);
+    int rc;
+    lk_begin(f, key, klen);
+    if (klen && lk_locks_effective(f) && lk_conflict(f, key, klen)) { lk_no_read(f); rc = lk_result_51(f); }
+    else { rc = cob_delete_1(f); if (rc == 0 && klen) lk_drop(lk_fid(f), key, klen, 0); }    /* the record's lock goes with it, whoever has it (rule 7) */
     lk_opt_clear();
     return rc;
 }
@@ -6734,9 +6846,10 @@ static int cob_delete_1(cob_file *f)
     unsigned slot, page, ix;
     if (f->access == 0) {
         if (x->last_slot < 0) return file_result(f, "43", "");
-        slot = (unsigned)x->last_slot; x->last_slot = -1;
+        x->last_slot = -1;
+        if (!idx_find(x, 0, x->last_key, &page, &ix)) return file_result(f, "23", "");
+        slot = bt_read(b, 0, page, ix, 0);
         if (!slot_read_to(f, slot, x->tmp)) return file_result(f, "30", "read failed");
-        if (!idx_find(x, 0, x->tmp + f->keyoff, &page, &ix)) return file_result(f, "23", "");
     } else {
         if (!idx_find(x, 0, (const unsigned char *)f->record + f->keyoff, &page, &ix)) return file_result(f, "23", "");
         slot = bt_read(b, 0, page, ix, 0);
@@ -8255,7 +8368,7 @@ int cob_delete_file(cob_file *f, int override)
  * record locks released, whether it holds any or not; the file is open */
 int cob_unlock(cob_file *f)
 {
-    if (!f->open_mode) return file_result(f, "47", "UNLOCK of a file not open");
+    if (!f->open_mode) return file_result(f, "42", "UNLOCK of a file not open");      /* 9.1.13.7 item 2 */
     if (lk_active) lk_release_all(f);
     return file_result(f, "00", "");
 }
