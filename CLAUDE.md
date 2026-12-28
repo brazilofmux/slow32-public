@@ -714,6 +714,15 @@ cd ~/slow-32/regression/fuzz && ./cobcopy.py run -n 3000
 # minute.  After a change to cobc's screens (divisions.h, display.h) or libcob's scr_.
 cd ~/slow-32/regression/fuzz && ./cobscr.py run -n 3000
 
+# And for embedded SQL: cobsql.py writes programs of static and dynamic SQL,
+# cursors, positioned statements, transactions and WHENEVER, with host variables
+# of every usage, and runs the same SQL on Python's sqlite3, binding and fetching
+# by docs/esql.md's rules.  Its first day (2026-12-28) found decimals bound as
+# text, so that a comparison with an expression was wrong (cobol ISSUES-177).
+# ~2,500 a minute.  tests/nist-sql-run.sh beside it, ~1 min.  After a change to
+# libcob/esql.c or cobc's esql.h.
+cd ~/slow-32/regression/fuzz && ./cobsql.py run -n 2000
+
 # cobol/tests/gen has more, a generator to an area (its README.md): the
 # suite runs a few fixed seeds of each, and other seeds find other things.
 # Seeds from 5001 (2026-12-28) found PERFORM VARYING ... AFTER running a loop

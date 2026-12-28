@@ -703,6 +703,71 @@ void cob_wget(const void *vp, const cob_desc *d, cob_wnum *w)
     w->neg = neg && !mp_is_zero(w->m, WL);
 }
 
+static int nat_to_utf8(const unsigned char *p, int nch, char *out);
+
+/* a decimal item's value as text, exact, for the SQL runtime: "-12.50",
+ * its scale's digits after the point; out holds 80.  Returns the digits
+ * after the point */
+int cob_num_text(const void *p, const cob_desc *d, char *out)
+{
+    cob_wnum w; cob_wget(p, d, &w);
+    char r[96]; int k = 0, sc = w.scale > 0 ? w.scale : 0;
+    if (w.scale > 38 || w.scale < -18) {                           /* a floating format's (FLOAT-DECIMAL-16, -34) */
+        while (!mp_is_zero(w.m, WL)) r[k++] = (char)('0' + mp_div_small(w.m, WL, 10));
+        if (!k) r[k++] = '0';
+        if (w.neg) *out++ = '-';
+        while (k) *out++ = r[--k];
+        snprintf(out, 16, "E%d", -w.scale);
+        return 0;
+    }
+    for (int i = w.scale; i < 0; i++) r[k++] = '0';                /* P positions right of the digits */
+    while (!mp_is_zero(w.m, WL)) r[k++] = (char)('0' + mp_div_small(w.m, WL, 10));
+    if (k == -w.scale) k = 0;                                      /* zero */
+    while (k <= sc) r[k++] = '0';
+    if (w.neg) *out++ = '-';
+    while (k) { if (k == sc) *out++ = '.'; *out++ = r[--k]; }
+    *out = 0;
+    return sc;
+}
+
+/* a national item's characters as UTF-8, for the same; out holds four bytes a character */
+int cob_nat_utf8(const void *p, const cob_desc *d, char *out) { return nat_to_utf8(p, (int)d->size / 2, out); }
+
+/* a number's text, exponent and all, into a numeric or numeric-edited item;
+ * a fraction past its places is cut.  0 stored, 1 too large for it, -1 not
+ * a number, the item untouched in both */
+int cob_num_from_text(void *p, const cob_desc *d, const char *t)
+{
+    char digs[40]; int n = 0, scale = 0, pt = 0, any = 0, over = 0;
+    cob_wnum w; memset(&w, 0, sizeof w);
+    while (*t == ' ') t++;
+    if (*t == '+' || *t == '-') w.neg = *t++ == '-';
+    for (; ; t++) {
+        if (*t >= '0' && *t <= '9') {
+            any = 1;
+            if (n == 38) { if (!pt) over++; continue; }
+            if (n || *t != '0') digs[n++] = *t;
+            if (pt) scale++;
+        } else if (*t == '.' && !pt) pt = 1;
+        else break;
+    }
+    if (!any) return -1;
+    int e = 0;
+    if (*t == 'e' || *t == 'E') { e = atoi(t + 1); while (*t && *t != ' ') t++; }
+    while (*t == ' ') t++;
+    if (*t) return -1;
+    scale -= e + over;
+    if (n) {
+        while (scale < 0 && n < 38) { digs[n++] = '0'; scale++; }
+        if (scale < 0) return 1;
+        while (scale > 38 && n) { n--; scale--; }
+    }
+    if (!n) { w.neg = 0; scale = 0; }
+    w_from_digits(w.m, digs, n);
+    w.scale = scale;
+    return cob_wput_x(p, d, &w, 2) ? 1 : 0;
+}
+
 static int rmode_away(int mode, int cmp, int odd, int neg);
 /* store w, as cob_put_num_x does: opts 1 ROUNDED, 2 report a size error
  * (1 returned, the item untouched) instead of truncating */
@@ -903,7 +968,7 @@ static void emit_scaled(unsigned long long mag, int neg, int digits, int scale, 
     }
 }
 
-static int nat_to_utf8(const unsigned char *p, int nch, char *out);
+
 void cob_display_field(const void *vp, const cob_desc *d)
 {
     if (is_natnum(d)) { unsigned char b[NATNUM_MAX]; cob_desc nd; cob_display_field(nat_narrow(vp, d, b, &nd), &nd); return; }

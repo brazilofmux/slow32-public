@@ -7745,3 +7745,31 @@ Fixed:
 - Refused before: an identifier for LINE, COLUMN or a colour under OCCURS.
 
 Test 2002/screenplace; 2002/screenmore changed (a COLUMN PLUS after a LINE PLUS).
+
+### 177. Embedded SQL: numbers in expressions, and a cursor on no row (2026-12-28, fixed)
+
+`regression/fuzz/cobsql.py` writes random programs of embedded SQL -- INSERT,
+UPDATE, DELETE, SELECT INTO, cursors and positioned statements, COMMIT and
+ROLLBACK, PREPARE and EXECUTE, WHENEVER, host structures, VARCHARs,
+indicators, host variables of every usage -- and runs the same SQL on
+Python's sqlite3, binding and fetching by docs/esql.md's rules.  Reading
+libcob/esql.c for the model found the first three; the runs found the rest.
+Fixed:
+
+- A host variable with decimals went to SQLite as text.  A column's affinity
+  made it a number, but an expression has none, and SQLite puts every text
+  above every number: `WHERE a * 2 > :lim` found nothing and `:x < :y`
+  compared digits as characters.  It is a double now.
+- An item of more than 18 digits stopped the program.
+- A cursor opened over and over in one transaction (512 times) was no longer
+  closed by COMMIT.
+- UPDATE or DELETE ... WHERE CURRENT OF before the first FETCH, or past the
+  last row, changed the row the cursor had last been on.  -508, 24000.
+- A national item went as its UTF-16 bytes, and an empty string filled one
+  with alphanumeric spaces.
+- '12ab' fetched into a number was 12; it is 22018, as 'ab' was.
+- A USAGE BIT host variable was read past its end; it is refused.
+
+Tests 2002/esqlhost, bad/std2002-esql-bit.  The NIST suite passes 389 tests, 386 before.  Not
+in the generator: SQL descriptors, the SQLCA, several schemas, PostgreSQL,
+fixed format.

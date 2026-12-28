@@ -219,6 +219,7 @@ static void sql_emit_hosts(const SqlHost *hs, int n, const char *fn)
         Ref r, ri; memset(&r, 0, sizeof r); memset(&ri, 0, sizeof ri);
         r.sym = hs[i].sym ? hs[i].sym : sql_sym(hs[i].name, hs[i].qual, hs[i].line); r.line = hs[i].line;
         if (r.sym->ndims) die_at(hs[i].line, "EXEC SQL: ':%s' is in a table; subscripted host variables are not implemented yet", hs[i].name);
+        if (r.sym->usage == U_BIT) die_at(hs[i].line, "EXEC SQL: ':%s' is USAGE BIT; a boolean host variable is USAGE DISPLAY", hs[i].name);
         Arg a[4] = { arg_ref(&r), arg_desc(sym_desc(r.sym)), arg_imm(0), arg_imm(0) };
         if (hs[i].ind[0]) {
             ri.sym = sql_sym(hs[i].ind, hs[i].indqual, hs[i].line); ri.line = hs[i].line;

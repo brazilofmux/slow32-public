@@ -1,1 +1,1 @@
-NIST SQL embedded COBOL: 429 programs, 421 compile, 421 run to the end; tests 386 pass, 445 fail; 8 do not compile, 0 stop early, 14 not run (concurrent pairs, C); 35 schema elements refused
+NIST SQL embedded COBOL: 429 programs, 421 compile, 421 run to the end; tests 389 pass, 442 fail; 8 do not compile, 0 stop early, 14 not run (concurrent pairs, C); 35 schema elements refused

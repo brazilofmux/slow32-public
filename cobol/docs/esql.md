@@ -3,7 +3,7 @@
 ## Status
 
 Now (`tests/nist-sql-baseline.txt`, which gate 5b holds): 429
-programs, 421 compile, 421 run to the end; tests 386 pass, 445 fail;
+programs, 421 compile, 421 run to the end; tests 389 pass, 442 fail;
 8 do not compile, 14 not run (concurrent pairs, C); 35 schema
 elements refused. Phases 2 and 3 and the PostgreSQL backend landed
 2026-09-30, below.
@@ -249,14 +249,22 @@ implementation.
 
 | from | to | how |
 |---|---|---|
-| numeric item, scale 0, fits 64 bits | SQLite | integer |
-| other numeric item | SQLite | its exact decimal text; the column's affinity decides the storage |
+| numeric item with no decimals, up to 18 digits | SQLite | integer |
+| other numeric item | SQLite | a double, which is what a NUMERIC column holds: exact to 15 digits. Not its text: in an expression SQLite puts every text above every number |
+| numeric item | PostgreSQL | its exact decimal text |
+| national item | both | UTF-8, trailing spaces trimmed |
 | alphanumeric item | SQLite | text, trailing spaces trimmed (SQL-92 compares CHAR blank-padded; SQLite compares exactly, and a trimmed value compares like a padded one against what literals inserted) |
-| SQLite | numeric item | the value's text, read as a decimal |
+| SQLite | numeric or numeric-edited item | the value's text, read as a decimal of up to 38 digits; anything after the number is 22018 |
 | SQLite | alphanumeric item | text, by the MOVE rules |
 
 NULL into an item with no indicator gives SQLCODE -305 and SQLSTATE
 22002.
+
+A positioned UPDATE or DELETE needs its cursor on a row: before a FETCH,
+past the last row, or after the row was deleted it is -508, 24000.
+
+Random programs hold these rules to a model on Python's sqlite3:
+`regression/fuzz/cobsql.py`.
 
 **Schemas.** SQLite has no CREATE SCHEMA and no users. So:
 

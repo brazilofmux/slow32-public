@@ -33,6 +33,9 @@ typedef void dbst;
 long long cob_get_num(const void *p, const cob_desc *d);
 void cob_put_num(void *p, const cob_desc *d, long long v, int vscale);
 int cob_put_num_x(void *p, const cob_desc *d, long long v, int vscale, int opts);
+int cob_num_text(const void *p, const cob_desc *d, char *out);      /* any decimal item, exact */
+int cob_nat_utf8(const void *p, const cob_desc *d, char *out);
+int cob_num_from_text(void *p, const cob_desc *d, const char *t);
 void cob_move(const void *src, const cob_desc *sd, void *dst, const cob_desc *dd);
 
 /* the compiler's descriptors (s32-cobc.c emit_sql_data) */
@@ -40,7 +43,7 @@ typedef struct cob_sql_cursor {
     const char *text;           /* the query; SELECT rowid, ... when positioned */
     dbst *st;
     int positioned;             /* its first column is the rowid */
-    int open;                   /* 1 open, 2 open and past its last row */
+    int open;                   /* 1 open and on no row, 2 past its last row, 3 on a row */
     unsigned rowid_lo, rowid_hi;
     const char *name;
     struct cob_sql_dyn *dyn;    /* DECLARE c CURSOR FOR s: the prepared statement, else 0 */
@@ -398,13 +401,6 @@ static const char *strcasestr_simple(const char *h, const char *n)
     return NULL;
 }
 
-static const long long p10[19] = { 1LL, 10LL, 100LL, 1000LL, 10000LL, 100000LL, 1000000LL, 10000000LL, 100000000LL,
-    1000000000LL, 10000000000LL, 100000000000LL, 1000000000000LL, 10000000000000LL, 100000000000000LL,
-    1000000000000000LL, 10000000000000000LL, 100000000000000000LL, 1000000000000000000LL };
-
-/* one input: NULL by a negative indicator; a numeric item as an integer
- * or its exact decimal text; anything else as text, trailing spaces
- * trimmed (SQL-92 compares CHAR blank-padded, SQLite exactly) */
 static double host_dbl(const host *h)
 {
     if (h->d->size == 4) { float f; memcpy(&f, h->p, 4); return f; }
@@ -416,6 +412,22 @@ static void host_set_dbl(const host *h, double x)
     else memcpy(h->p, &x, 8);
 }
 
+/* a number from its exact text.  PostgreSQL takes the text and knows the
+ * parameter's type.  SQLite does not: in an expression no column's affinity
+ * is there to make a text a number, and a text is greater than every number
+ * (a * 2 > :lim).  So it gets an integer or a double, which is what its
+ * NUMERIC columns hold */
+static int bind_number(dbst *st, int i, const char *t)
+{
+    if (g_pg) return db_bind_text(st, i, t, -1);
+    int n = (int)strlen(t);
+    if (!strpbrk(t, ".eE") && n < 19) return db_bind_int64(st, i, strtoll(t, NULL, 10));
+    return db_bind_double(st, i, strtod(t, NULL));
+}
+
+/* one input: NULL by a negative indicator; a numeric item as a number;
+ * anything else as text, trailing spaces trimmed (SQL-92 compares CHAR
+ * blank-padded, SQLite exactly) */
 static int bind_in(dbst *st, int i, const host *h)
 {
     if (h->ip && cob_get_num(h->ip, h->id) < 0) return db_bind_null(st, i);
@@ -428,55 +440,24 @@ static int bind_in(dbst *st, int i, const host *h)
     }
     if (d->usage == COB_U_FLOAT) return db_bind_double(st, i, host_dbl(h));   /* COMP-1/COMP-2: REAL (docs/usage.md) */
     if (d->cat == COB_NUM) {
-        long long v = cob_get_num(h->p, d);
-        int sc = d->scale;
-        if (sc <= 0) {
-            for (int k = 0; k < -sc && k < 18; k++) v *= 10;
-            return db_bind_int64(st, i, v);
-        }
-        char buf[48];
-        unsigned long long m = v < 0 ? 0 - (unsigned long long)v : (unsigned long long)v;
-        unsigned long long ip = m / (unsigned long long)p10[sc > 18 ? 18 : sc], fp = m % (unsigned long long)p10[sc > 18 ? 18 : sc];
-        snprintf(buf, sizeof buf, "%s%llu.%0*llu", v < 0 ? "-" : "", ip, sc, fp);
-        return db_bind_text(st, i, buf, -1);
+        if (d->scale == 0 && d->digits < 19 && d->size <= 18) return db_bind_int64(st, i, cob_get_num(h->p, d));
+        char buf[96];
+        cob_num_text(h->p, d, buf);
+        return bind_number(st, i, buf);
     }
     int n = (int)d->size;
     const char *s = h->p;
+    char *b = NULL;
+    if (d->cat == COB_NATIONAL || d->usage == COB_U_NATIONAL) {        /* UTF-16 here, UTF-8 there */
+        s = b = malloc((size_t)n * 2 + 1);
+        n = cob_nat_utf8(h->p, d, b);
+    }
     while (n && s[n - 1] == ' ') n--;
-    return db_bind_text(st, i, s, n);
+    int r = db_bind_text(st, i, s, n);
+    free(b);
+    return r;
 }
 
-/* the decimal text of a value as a scaled integer: *v at scale *sc; 0 when
- * it is not a number, -1 when it does not fit 18 digits */
-static int parse_decimal(const char *t, long long *v, int *sc)
-{
-    while (*t == ' ') t++;
-    int neg = 0;
-    if (*t == '+' || *t == '-') neg = *t++ == '-';
-    unsigned long long m = 0; int digits = 0, scale = 0, pt = 0, any = 0;
-    for (; *t; t++) {
-        if (*t >= '0' && *t <= '9') {
-            any = 1;
-            if (!digits && *t == '0' && !pt) continue;
-            if (digits < 18) { m = m * 10 + (unsigned)(*t - '0'); digits++; if (pt) scale++; }
-            else if (!pt) return -1;                 /* an integer part past 18 digits */
-        } else if (*t == '.' && !pt) pt = 1;
-        else break;
-    }
-    if (!any) return 0;
-    if (*t == 'e' || *t == 'E') {
-        int e = atoi(t + 1);
-        scale -= e;
-        while (scale < 0) { if (m > 922337203685477580ULL) return -1; m *= 10; scale++; }
-        while (scale > 18) { m /= 10; scale--; }
-    }
-    *v = neg ? -(long long)m : (long long)m;
-    *sc = scale;
-    return 1;
-}
-
-/* one output, column c: NULL to the indicator (or an error), a number by
- * its exact text, anything else by the MOVE rules */
 /* one value (SQLite's type, its integer, its text) to a host variable:
  * NULL to the indicator (or an error), a number by its exact text,
  * anything else by the MOVE rules */
@@ -495,31 +476,31 @@ static int store_val(int ty, long long iv, const char *t, int n, const host *h)
         host_set_dbl(h, x);
         return 1;
     }
-    if (d->cat == COB_NUM) {
-        long long v; int sc;
-        if (ty == SQLITE_INTEGER) { v = iv; sc = 0; }
-        else {
-            int r = parse_decimal(t ? t : "", &v, &sc);
-            if (r <= 0) { set_status(r < 0 ? -304 : -302, r < 0 ? "22003" : "22018"); trace_error("fetch: not a number"); return 0; }
-        }
+    if (d->cat == COB_NUM || (d->cat == COB_NUM_ED && (ty == SQLITE_INTEGER || ty == SQLITE_FLOAT))) {
         /* too many integer digits for the host variable: 22003, not the
          * silent high-order truncation of a MOVE; the lost fraction
          * digits are the implementation's (SQL-92: rounding or truncation) */
-        if (cob_put_num_x(h->p, d, v, sc, 2)) { set_status(-304, "22003"); trace_error("fetch: value out of range"); return 0; }
+        int r = ty == SQLITE_INTEGER ? cob_put_num_x(h->p, d, iv, 0, 2) : cob_num_from_text(h->p, d, t ? t : "");
+        if (r) { set_status(r > 0 ? -304 : -302, r > 0 ? "22003" : "22018"); trace_error(r > 0 ? "fetch: value out of range" : "fetch: not a number"); return 0; }
         return 1;
     }
     cob_desc sd; memset(&sd, 0, sizeof sd);
     sd.cat = COB_ALNUM; sd.size = (unsigned)n;
-    if (n) cob_move(t, &sd, h->p, d);
-    else memset(h->p, ' ', d->size);
+    if (!n) sd.size = 1;                             /* an empty string: spaces, in the item's own characters */
+    cob_move(n ? t : " ", &sd, h->p, d);
     if (h->lp) cob_put_num(h->lp, h->ld, n < (int)d->size ? n : (int)d->size, 0);   /* a VARCHAR: the bytes it holds */
-    if (n > (int)d->size) {
+    int have = n, room = (int)d->size;
+    if (d->cat == COB_NATIONAL) {                    /* counted as the item counts: UTF-16 units */
+        room /= 2; have = 0;
+        for (int k = 0; k < n; k++) have += (t[k] & 0xC0) != 0x80 ? ((unsigned char)t[k] >= 0xF0 ? 2 : 1) : 0;
+    }
+    if (have > room) {
         /* SQL-92: string data, right truncation, a warning; the indicator
          * holds the length the value had */
-        int k = n; while (k > (int)d->size && t[k - 1] == ' ') k--;
-        if (k > (int)d->size) {
+        int k = n, u = have; while (u > room && t[k - 1] == ' ') k--, u--;
+        if (u > room) {
             set_warning("01004");
-            if (h->ip) cob_put_num(h->ip, h->id, n, 0);
+            if (h->ip) cob_put_num(h->ip, h->id, have, 0);
         }
     }
     return 1;
@@ -850,7 +831,7 @@ static int run_stmt(dbst **slot, const char *text, int kind, cob_sql_cursor *cur
     else for (; i < g_nin; i++) bind_in(st, i + 1, &g_in[i]);
     if (kind == K_POSITIONED) {
         cob_sql_cursor *c = cur;
-        if (!c->open) { set_status(-508, "24000"); trace_error("positioned: cursor not open"); goto done; }
+        if (c->open != 3) { set_status(-508, "24000"); trace_error("positioned: the cursor is not on a row"); goto done; }
         db_bind_int64(st, i + 1, (long long)(((unsigned long long)c->rowid_hi << 32) | c->rowid_lo));
     }
     int rc = db_step(st);
@@ -868,6 +849,7 @@ static int run_stmt(dbst **slot, const char *text, int kind, cob_sql_cursor *cur
         else if (first_word(text, "update") || first_word(text, "delete") || first_word(text, "insert")) {
             g_rows = db_changes();
             if (g_rows == 0) set_status(100, "02000");                      /* no row: no data (SQL-92) */
+            else if (kind == K_POSITIONED && first_word(text, "delete")) cur->open = 1;     /* the cursor is before the next row */
         }
     }
 done:
@@ -1076,6 +1058,7 @@ int cob_sql_open(cob_sql_cursor *c)
     else for (int i = 0; i < g_nin; i++) bind_in(c->st, i + 1, &g_in[i]);
     clear_hosts();
     c->open = 1;
+    for (int i = 0; i < g_ncur; i++) if (g_cursors[i] == c) { g_cursors[i] = g_cursors[--g_ncur]; break; }     /* once, however often it opens */
     if (g_ncur < 512) g_cursors[g_ncur++] = c;
     diag_end("OPEN", NULL);
     return 0;
@@ -1093,6 +1076,7 @@ int cob_sql_fetch(cob_sql_cursor *c)
     if (rc == SQLITE_ROW) {
         int base = 0;
         g_rows = 1;
+        c->open = 3;
         if (c->positioned) {
             unsigned long long r = (unsigned long long)db_column_int64(c->st, 0);
             c->rowid_lo = (unsigned)r; c->rowid_hi = (unsigned)(r >> 32);
@@ -1254,13 +1238,10 @@ void cob_sql_desc_set(void *p, const cob_desc *d, int field)
     if (!it) return;
     int chartype = it->type == 1 || it->type == 12;
     if (d->cat == COB_NUM && !chartype) {
-        long long v = cob_get_num(p, d);
-        if (d->scale <= 0) { for (int k = 0; k < -d->scale; k++) v *= 10; char b[32]; int n = snprintf(b, sizeof b, "%lld", v); desc_set_value(it, SQLITE_INTEGER, v, b, n); }
-        else {
-            unsigned long long m = v < 0 ? 0 - (unsigned long long)v : (unsigned long long)v;
-            char b[48]; int n = snprintf(b, sizeof b, "%s%llu.%0*llu", v < 0 ? "-" : "", m / (unsigned long long)p10[d->scale], d->scale, m % (unsigned long long)p10[d->scale]);
-            desc_set_value(it, SQLITE_TEXT, 0, b, n);
-        }
+        char b[96];
+        if (d->usage == COB_U_FLOAT) { host h = { p, d, NULL, NULL }; host_text(&h, b, sizeof b); desc_set_value(it, SQLITE_FLOAT, 0, b, (int)strlen(b)); return; }
+        if (d->scale == 0 && d->digits < 19 && d->size <= 18) { long long v = cob_get_num(p, d); int n = snprintf(b, sizeof b, "%lld", v); desc_set_value(it, SQLITE_INTEGER, v, b, n); }
+        else { cob_num_text(p, d, b); desc_set_value(it, SQLITE_FLOAT, 0, b, (int)strlen(b)); }
     } else {
         char b[512]; host h = { p, d, NULL, NULL }; host_text(&h, b, sizeof b);
         if (chartype && it->type == 1 && it->length > 0 && (int)strlen(b) > it->length) b[it->length] = 0;
@@ -1375,6 +1356,7 @@ static int bind_desc(dbst *st)
         desc_item *it = &d->it[k];
         if (it->indicator < 0 || it->vty == SQLITE_NULL || (it->vty == 0 && !it->tv)) db_bind_null(st, k + 1);
         else if (it->vty == SQLITE_INTEGER) db_bind_int64(st, k + 1, it->iv);
+        else if (it->vty == SQLITE_FLOAT) bind_number(st, k + 1, it->tv);
         else db_bind_text(st, k + 1, it->tv, it->tn);
     }
     return 1;

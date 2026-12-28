@@ -1,0 +1,12 @@
+expression over a limit +000000001 00000
+9.50 below 10.50 +000000002 00000
+25 digits 1234567890120000000000000 00000
+edited [  6.00] 00000
+national [né  ] +000000002 00000
+national, empty [    ] 00000
+scaled 123000 +000000012 00000
+12ab as a number +000000012 22018
+UPDATE before a FETCH -0000000508 24000
+DELETE past the end -0000000508 24000
+rows untouched +000000002
+FETCH after COMMIT -0000000501 24000
