@@ -738,8 +738,9 @@ int from_lit;               /* FROM literal-1: a VALUE slot that must have its P
 int rsv;                    /* COB_SR_BELL, COB_SR_BLINK: clauses with no room in flags */
 struct Ref_ *fg_r, *bg_r;   /* FOREGROUND-/BACKGROUND-COLOR identifier-1 (13.18.4.2): stored at run time */
 int line_rel, col_rel;      /* LINE / COLUMN PLUS (1) or MINUS (-1) with an identifier in line_r / col_r: relative to the slot before, computed at run time */
-int line_rel_n, col_rel_n;  /* ... or with an integer after a slot placed at run time: the step (a line count; columns from the slot's last), computed at run time too */
-int dynpos;                 /* the line or column is stored at run time (an identifier here, or a relative step from a slot that is) */
+int ls, ln, cs, cn;         /* the LINE and COLUMN clauses as written, the entry's or its group's: 0 none, 1 n, 2 PLUS n (MINUS: negative); scr_place makes line and col of them */
+int ldyn, cdyn, cstep;      /* the line, the column stored at run time (an identifier here, or a step from a slot whose own is); cstep: columns from the slot before's last */
+int dynpos;                 /* either */
 int samepos;                /* the TO twin of FROM x TO y: at its FROM's place, copied at run time when that is computed */
 int occ_k;                  /* an OCCURS occurrence: 1 + its number, the subscript the FROM/TO/USING item takes (13.18.38.3 rule 13) */
 } SField;
@@ -750,6 +751,7 @@ typedef struct {
     char name[64];
     int line, blank_screen;
     int bs_fg, bs_bg;           /* the colours written on the BLANK SCREEN entry (13.18.7.3 rules 3-4: the screen's defaults), 255 none */
+    struct Ref_ *fg_r, *bg_r;   /* the 01's colours given as identifiers */
     int fg, bg;                 /* the 01's FOREGROUND-/BACKGROUND-COLOR, 255 when not given: the base its entries inherit */
     int flags, rsv;             /* the 01's attributes and input clauses (COB_SF_*, COB_SR_BELL/BLINK), inherited likewise */
     SField *f; int nf, fcap;

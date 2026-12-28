@@ -706,6 +706,14 @@ cd ~/slow-32/regression/fuzz && ./cobtype.py run -n 3000
 # character (cobol ISSUES-175).  After a change to cobc's copy.h.
 cd ~/slow-32/regression/fuzz && ./cobcopy.py run -n 3000
 
+# And for screens: cobscr.py writes SCREEN SECTIONs and DISPLAYs and ACCEPTs of
+# them with random keys, reads the output with a small terminal of its own, and
+# compares the cells, items, CRT STATUS and cursor with a model.  Its first run
+# (2026-12-28) found ten faults in placing and inheritance (cobol ISSUES-176).
+# Editing within a field is cobol/tests/scredit-differential.sh's.  ~4,000 a
+# minute.  After a change to cobc's screens (divisions.h, display.h) or libcob's scr_.
+cd ~/slow-32/regression/fuzz && ./cobscr.py run -n 3000
+
 # cobol/tests/gen has more, a generator to an area (its README.md): the
 # suite runs a few fixed seeds of each, and other seeds find other things.
 # Seeds from 5001 (2026-12-28) found PERFORM VARYING ... AFTER running a loop

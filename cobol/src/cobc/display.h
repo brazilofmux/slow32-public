@@ -556,36 +556,36 @@ static void screen_at_origin(int line, const char *scrlab)
 static void emit_screen_dyn_pos(Screen *sc, int first, int count)
 {
     char rec[48]; snprintf(rec, sizeof rec, ".Lscrf%d_%d", sc->unit, (int)(sc - g_screens));
-    for (int k = first; k < first + count && k < sc->nf; k++) {
+    int start = first;                              /* a group on its own: from the slots its first one counts from */
+    while (start > 0 && start < sc->nf && sc->f[start].dynpos) start--;
+    for (int k = start; k < first + count && k < sc->nf; k++) {
         SField *f = &sc->f[k];
         if (f->ext & COB_SX_POS) continue;          /* a positioned statement's slot: emit_pos_stmt's */
         if (f->samepos && k > 0) {                  /* the TO twin of FROM x TO y: its FROM's line and column */
             emit_la_off("r2", rec, (k - 1) * SCRF_SIZE + 2); emit("\tldw r1, r2+0");   /* line and column, one word */
             emit_la_off("r2", rec, k * SCRF_SIZE + 2); emit("\tstw r2+0, r1");
-            continue;
-        }
+        } else {
         if (f->line_r) {
             emit_pos_int(f->line_r);
             if (f->line_rel && k > 0) { emit_la_off("r2", rec, (k - 1) * SCRF_SIZE + 2); emit("\tldhu r2, r2+0"); emit(f->line_rel > 0 ? "\tadd r1, r2, r1" : "\tsub r1, r2, r1"); }
             emit_la_off("r2", rec, k * SCRF_SIZE + 2); emit("\tsth r2+0, r1");
-        } else if (f->line_rel_n && k > 0) {
-            emit_la_off("r2", rec, (k - 1) * SCRF_SIZE + 2); emit("\tldhu r1, r2+0"); emit("\taddi r1, r1, %d", f->line_rel_n);
-            emit_la_off("r2", rec, k * SCRF_SIZE + 2); emit("\tsth r2+0, r1");
-        } else if (f->dynpos && k > 0 && !f->line_r) {
-            /* no LINE clause after a slot placed at run time: its line */
+        } else if (f->ldyn && k > 0) {
+            /* PLUS or MINUS, or no LINE clause, after a slot whose line is stored at run time */
             emit_la_off("r2", rec, (k - 1) * SCRF_SIZE + 2); emit("\tldhu r1, r2+0");
+            if (f->ls) emit("\taddi r1, r1, %d", f->ln);
             emit_la_off("r2", rec, k * SCRF_SIZE + 2); emit("\tsth r2+0, r1");
         }
-        if (f->col_r || f->col_rel_n) {
+        if (f->col_r || (f->cdyn && k > 0)) {
             /* from the last column of the slot before: PLUS n lands n past it, MINUS n that many back */
-            if (f->col_r) emit_pos_int(f->col_r); else emit_li("r1", f->col_rel_n);
-            if ((f->col_rel || f->col_rel_n) && k > 0) {
+            if (f->col_r) emit_pos_int(f->col_r); else emit_li("r1", f->cstep);
+            if ((f->col_rel || !f->col_r) && k > 0) {
                 SField *p = &sc->f[k - 1];
                 emit_la_off("r2", rec, (k - 1) * SCRF_SIZE + 4); emit("\tldhu r2, r2+0");
                 emit("\taddi r2, r2, %d", p->width - 1 + (f->col_r && f->col_rel > 0 && (g_dialect_gnu || g_dialect_mf) ? 1 : 0));
                 emit(f->col_r && f->col_rel < 0 ? "\tsub r1, r2, r1" : "\tadd r1, r2, r1");
             }
             emit_la_off("r2", rec, k * SCRF_SIZE + 4); emit("\tsth r2+0, r1");
+        }
         }
         if (f->fg_r) { emit_pos_int(f->fg_r); emit_la_off("r2", rec, k * SCRF_SIZE + 6); emit("\tstb r2+0, r1"); }
         if (f->bg_r) { emit_pos_int(f->bg_r); emit_la_off("r2", rec, k * SCRF_SIZE + 7); emit("\tstb r2+0, r1"); }

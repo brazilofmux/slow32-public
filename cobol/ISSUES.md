@@ -7714,3 +7714,34 @@ and REPLACE, ALSO, LAST OFF and OFF over them, on a model of 7.2.3.4 and
 fixed/copywords has cases the cobc370 agent sent, all right here already:
 matching over line ends, comment lines and continued literals and words,
 separator commas, and numbers and pictures as whole words.
+
+### 176. Screens: where an item stands, and what it takes from its group (2026-12-28, fixed)
+
+`regression/fuzz/cobscr.py` writes random SCREEN SECTIONs -- groups, FROM, TO,
+USING, FROM ... TO, OCCURS, LINE and COLUMN in every form, attributes and
+colours at every level, AUTO, REQUIRED, FULL, SECURE, JUSTIFIED -- and
+DISPLAYs and ACCEPTs of them with random keys.  It reads the output with a
+small terminal of its own and compares the cells, the items, CRT STATUS and
+the cursor with a model from the 2023 text and docs/conformance/screen.md.
+Fixed:
+
+- COLUMN PLUS n on another line than the item before counted from column 0,
+  a column short, and depended on which of LINE and COLUMN was written first.
+  It counts from the end of the item before (13.18.14.4 rule 15).
+- LINE n beside COLUMN identifier: the LINE was dropped, and the item painted
+  on the line of the one before.
+- A colour, LINE or COLUMN from an identifier on a group did nothing; a
+  colour from one on the 01 was refused.
+- A nested group that came first in its group did not take that group's
+  place; the next item did.
+- FROM x TO y: the item overlapped itself, so ON EXCEPTION was taken and
+  EC-SCREEN-FIELD-OVERLAP raised; AUTO, REQUIRED, FULL and SECURE of its group
+  did not reach it; a colour from an identifier was lost in the ACCEPT.
+- A group DISPLAYed by itself, its first item placed from an item before it
+  whose place is computed: that place was not computed.
+- REQUIRED was satisfied by a typed space, and FULL refused a field of typed
+  spaces (13.18.47.3 rule 3, 13.18.26.3 rule 3a).
+- SECURE showed the spaces inside the text.
+- Refused before: an identifier for LINE, COLUMN or a colour under OCCURS.
+
+Test 2002/screenplace; 2002/screenmore changed (a COLUMN PLUS after a LINE PLUS).

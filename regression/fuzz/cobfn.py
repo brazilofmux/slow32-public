@@ -825,9 +825,9 @@ def run_ours(m, d, emu, only=None):
     p = subprocess.run(['bash', os.path.join(ROOT, 'cobol', 'compile.sh'), '-free'] + (['-std=%d' % m.std] if m.std > 85 else []) + [src, '-o', os.path.join(d, 'p.s32x')], capture_output=True, text=True)
     if 'too many staged operands' in p.stdout + p.stderr or 'the composite of operands is' in p.stderr + p.stdout: return ['DEEP']      # functions nested past the compiler's limit
     if p.returncode: return ['BUILD ' + '\n'.join(l for l in (p.stdout + p.stderr).splitlines() if 'warning' not in l)[:500]]
-    try: p = subprocess.run([emu, '-q', 'p.s32x'], cwd=d, capture_output=True, text=True, errors='replace', timeout=30)
+    try: p = subprocess.run([emu, '-q', 'p.s32x'], cwd=d, capture_output=True, text=True, errors='replace', timeout=30, input=m.keys(only) if hasattr(m, 'keys') else None)
     except subprocess.TimeoutExpired: return ['TIMEOUT']
-    out = p.stdout.splitlines()
+    out = m.post(p.stdout) if hasattr(m, 'post') else p.stdout.splitlines()
     if p.returncode or p.stderr.strip(): out.append('EXIT %d %s' % (p.returncode, p.stderr.strip()[:200]))
     return out
 

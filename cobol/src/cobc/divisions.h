@@ -1833,6 +1833,37 @@ static struct Ref_ *scr_pos_ident(int line, const char *what)
         die_at(line, "%s identifier-1 is an unsigned integer item (2023 13.18.14.3 rule 12)", what);
     return r;
 }
+/* where a slot stands, from its LINE and COLUMN clauses (or its group's) and
+ * the slot before it, whichever clause was written first.  PLUS n and MINUS n
+ * of COLUMN count from the end of the item before, on whatever line that is
+ * (2023 13.18.14.4 rule 15); GnuCOBOL and Micro Focus count PLUS n as n columns
+ * beyond the end, and from column 1 on another line, kept under their switches */
+static void scr_place(SField *f, const SField *prev, int line)
+{
+    int other = g_dialect_gnu || g_dialect_mf;
+    if (!prev && ((f->line_r ? f->line_rel : f->ls == 2) || (f->col_r ? f->col_rel : f->cs == 2)))
+        die_at(line, "LINE PLUS and COLUMN PLUS or MINUS are relative to the screen item before, and the first item of a screen has none (2023 13.18.35.3 rule 13, 13.18.14.3 rule 13)");
+    f->ldyn = f->cdyn = 0;
+    if (f->line_r) { f->ldyn = 1; f->line = prev ? prev->line : 1; }
+    else if (f->ls == 1) f->line = f->ln;
+    else {                                          /* PLUS or MINUS; no LINE: the line of the slot before */
+        f->line = prev ? prev->line + (f->ls ? f->ln : 0) : 1;
+        f->ldyn = prev && prev->ldyn;
+        if (!f->ldyn && f->line < 1) die_at(line, "LINE MINUS %d puts the item above line 1", -f->ln);
+    }
+    if (f->col_r) { f->cdyn = 1; f->col = 1; }
+    else if (f->cs == 1) f->col = f->cn;
+    else if (!f->cs && (f->ls || f->line_r || !prev)) f->col = 1;       /* no COLUMN: column 1 of a LINE clause's line (rule 16) */
+    else {                                          /* ... with neither, right after the item before (rule 17b) */
+        f->cstep = !f->cs ? 1 : f->cn > 0 && other ? f->cn + 1 : f->cn;
+        f->cdyn = prev->cdyn;
+        if (other && f->cs && !f->ldyn && !prev->ldyn && f->line != prev->line) { f->col = f->cn; f->cdyn = 0; }
+        else f->col = prev->col + prev->width - 1 + f->cstep;
+        if (!f->cdyn && f->col < 1) die_at(line, "COLUMN MINUS %d puts the item before column 1", -f->cn);
+        if (f->col < 1) f->col = 1;
+    }
+    f->dynpos = f->ldyn || f->cdyn;
+}
 static void parse_screen_section(void)
 {
     while (cur()->kind == T_NUM && !strcmp(cur()->s, "01")) {
@@ -1858,7 +1889,8 @@ static void parse_screen_section(void)
                 Tok *t = cur(); advance();
                 int bg = t->s[0] == 'b' || t->s[0] == 'B';
                 accept_word("is");
-                if (cur()->kind != T_NUM) die_at(t->line, "expected a colour number 0-7 after %s", t->s);
+                if (cur()->kind == T_WORD && !is_verb(cur()->s)) { if (bg) sc->bg_r = scr_pos_ident(t->line, "BACKGROUND-COLOR"); else sc->fg_r = scr_pos_ident(t->line, "FOREGROUND-COLOR"); continue; }
+                if (cur()->kind != T_NUM) die_at(t->line, "expected a colour number 0-7 or an identifier after %s", t->s);
                 int c = atoi(cur()->s); advance();
                 if (c < 0 || c > 7) die_at(t->line, "a screen colour is 0-7 (black, blue, green, cyan, red, magenta, yellow, white)");
                 if (bg) sc->bg = c; else sc->fg = c;
@@ -1890,7 +1922,7 @@ static void parse_screen_section(void)
         /* nested groups: a stack of the enclosing entries.  Each carries
          * the composed look (flags, colours) its children inherit, and
          * the group's LINE/COLUMN, which anchor its first child. */
-        struct { int level, flags, fg, bg, line, col, subidx, usage, rsv; } gstk[16];
+        struct { int level, flags, fg, bg, subidx, usage, rsv, ls, ln, cs, cn, line_rel, col_rel; struct Ref_ *fg_r, *bg_r, *line_r, *col_r; } gstk[16];
         int gdepth = 0;
         while (cur()->kind == T_NUM && strcmp(cur()->s, "01")) {
             int fl = parse_level(); int fline = cur()->line; advance();
@@ -1920,7 +1952,7 @@ static void parse_screen_section(void)
             /* OCCURS n: n occurrences, each placed as though it had the same
              * LINE and COLUMN clauses (2023 13.18.38.4 rule 6) -- so a LINE
              * PLUS or COLUMN PLUS steps from the occurrence before */
-            int occ = 0, line_plus = 0, col_plus = 0, line_rel_set = 0, col_rel_set = 0, fromto = 0, fromto_tp = -1;
+            int occ = 0, fromto = 0, fromto_tp = -1;
             unsigned seen = 0;
             while (cur()->kind != T_PERIOD) {
                 Tok *t = cur();
@@ -1953,19 +1985,16 @@ static void parse_screen_section(void)
                     int rel = (accept_word("plus") || accept_word("+")) ? 1 : (accept_word("minus") || accept_word("-")) ? -1 : 0;   /* relative to the previous slot's line (13.18.35.4) */
                     if (cur()->kind == T_WORD && !is_verb(cur()->s)) {
                         /* identifier-1 (13.18.35.2): an unsigned integer item, read when the statement runs */
-                        if (rel && occ) die_at(t->line, "LINE PLUS/MINUS identifier with OCCURS is not implemented");
-                        f->line_r = scr_pos_ident(t->line, "LINE"); f->line_rel = rel; f->line = prev ? prev->line : 1; f->dynpos = 1; continue;
+                        f->line_r = scr_pos_ident(t->line, "LINE"); f->line_rel = rel; continue;
                     }
                     if (rel) {
                         int n = 1;
                         if (cur()->kind == T_NUM) { n = atoi(cur()->s); advance(); }
-                        f->line = (prev ? prev->line : 0) + rel * n; line_plus = rel * n; line_rel_set = 1;
-                        if (prev && prev->dynpos) { f->line_rel_n = rel * n; f->dynpos = 1; }   /* after a slot placed at run time: so is this */
-                        else if (f->line < 1 && rel < 0) die_at(t->line, "LINE MINUS %d puts the item above line 1", n);
+                        f->ls = 2; f->ln = rel * n;
                         continue;
                     }
                     if (cur()->kind != T_NUM) die_at(t->line, "expected a number or an identifier after LINE");
-                    f->line = atoi(cur()->s); advance(); continue;
+                    f->ls = 1; f->ln = atoi(cur()->s); advance(); continue;
                 }
                 if (accept_word("column") || accept_word("col")) {
                     accept_word("number"); accept_word("is");
@@ -1973,26 +2002,19 @@ static void parse_screen_section(void)
                     if (cur()->kind == T_WORD && !is_verb(cur()->s)) {
                         /* identifier-1 (13.18.14.2): read when the statement runs; PLUS and
                          * MINUS then count from the end of the slot before (rule 15) */
-                        if (rel && occ) die_at(t->line, "COLUMN PLUS/MINUS identifier with OCCURS is not implemented");
-                        f->col_r = scr_pos_ident(t->line, "COLUMN"); f->col_rel = rel; f->col = 1; f->dynpos = 1; continue;
+                        f->col_r = scr_pos_ident(t->line, "COLUMN"); f->col_rel = rel; continue;
                     }
                     if (rel) {
                         /* relative to the end of the item before: PLUS 1 is immediately
-                         * after it (2023 13.18.14.4 rule 15), MINUS n that many columns
-                         * back from its last; GnuCOBOL and Micro Focus count PLUS n as n
-                         * columns beyond the end, kept under their switches */
+                         * after it, MINUS n that many columns back from its last (scr_place) */
                         int n = 1;
                         if (cur()->kind == T_NUM) { n = atoi(cur()->s); advance(); }
                         if (n < 1) die_at(t->line, "COLUMN %s takes a positive integer (2023 13.18.14.3 rule 12)", rel > 0 ? "PLUS" : "MINUS");
-                        int step = rel > 0 ? (g_dialect_gnu || g_dialect_mf ? n : n - 1) : -n - 1;
-                        if (!prev) die_at(t->line, "LINE PLUS and COLUMN PLUS or MINUS are relative to the screen item before, and the first item of a screen has none (2023 13.18.35.3 rule 13, 13.18.14.3 rule 13)");
-                        f->col = (prev && (!f->line || f->line == prev->line) ? prev->col + prev->width : 0) + step; col_plus = step; col_rel_set = 1;
-                        if (prev && prev->dynpos) { f->col_rel_n = step + 1; f->dynpos = 1; if (f->col < 1) f->col = 1; }   /* from the slot before's last column, at run time */
-                        else if (f->col < 1) die_at(t->line, "COLUMN MINUS %d puts the item before column 1", n);
+                        f->cs = 2; f->cn = rel * n;
                         continue;
                     }
                     if (cur()->kind != T_NUM) die_at(t->line, "expected a number or an identifier after COLUMN");
-                    f->col = atoi(cur()->s); advance(); continue;
+                    f->cs = 1; f->cn = atoi(cur()->s); advance(); continue;
                 }
                 if (accept_word("value")) {
                     accept_word("is");
@@ -2078,7 +2100,6 @@ static void parse_screen_section(void)
                     accept_word("is");
                     if (cur()->kind == T_WORD && !is_verb(cur()->s)) {
                         /* identifier-1 (13.18.4.2, 13.18.23.2): an unsigned integer item, read when the statement runs */
-                        if (occ) die_at(t->line, "a colour identifier with OCCURS is not implemented");
                         if (bg) f->bg_r = scr_pos_ident(t->line, "BACKGROUND-COLOR"); else f->fg_r = scr_pos_ident(t->line, "FOREGROUND-COLOR");
                         continue;
                     }
@@ -2127,13 +2148,10 @@ static void parse_screen_section(void)
                 pend_erase |= f->ext & (COB_SX_ERASE_EOL | COB_SX_ERASE_EOS);   /* a group's ERASE: its first field's */
                 f->ext &= ~(COB_SX_ERASE_EOL | COB_SX_ERASE_EOS);
             }
-            if (sc->nf == 0 && (line_rel_set || col_rel_set || (f->line_r && f->line_rel) || (f->col_r && f->col_rel)))
-                die_at(fline, "LINE PLUS and COLUMN PLUS are relative to the screen item before, and the first item of a screen has none (2023 13.18.35.3 rule 13, 13.18.14.3 rule 13)");
             if (blank_screen_entry) { if (f->fg != 255) sc->bs_fg = f->fg; if (f->bg != 255) sc->bs_bg = f->bg; }   /* its colours: the screen's defaults (13.18.7.3 rules 3-4) */
             if (blank_screen_entry && f->kind < 0 && !f->has_pic) continue;   /* just BLANK SCREEN */
             if (occ > 1 && f->kind < 0 && !f->has_pic) die_at(fline, "OCCURS on a screen group is not implemented");
-            if (occ && (f->line_r || f->col_r || f->fg_r || f->bg_r)) die_at(fline, "an identifier for LINE, COLUMN or a colour with OCCURS is not implemented");
-            if (occ && !line_rel_set && !col_rel_set && (seen & (scr_clause_bit("line") | scr_clause_bit("col"))))
+            if (occ && f->ls != 2 && f->cs != 2 && !f->line_rel && !f->col_rel && (seen & (scr_clause_bit("line") | scr_clause_bit("col"))))
                 die_at(fline, "an OCCURS screen item with LINE or COLUMN places its occurrences with PLUS or MINUS in one of them (2023 13.18.38.3 rules 14, 15)");
             if (f->kind < 0 && !f->has_pic && !f->value) {
                 if (f->just) die_at(fline, "JUSTIFIED is written on an elementary screen item only (2023 13.18.32.3 rule 1)");
@@ -2150,7 +2168,19 @@ static void parse_screen_section(void)
                 gstk[gdepth].rsv = (gdepth ? gstk[gdepth - 1].rsv : sc->rsv) | f->rsv;
                 gstk[gdepth].fg = f->fg != 255 ? f->fg : pfg;
                 gstk[gdepth].bg = f->bg != 255 ? f->bg : pbg;
-                gstk[gdepth].line = f->line; gstk[gdepth].col = f->col;
+                /* a colour identifier: the entry's own, else the enclosing one's
+                 * unless this entry has a number */
+                gstk[gdepth].fg_r = f->fg_r ? f->fg_r : f->fg != 255 ? NULL : gdepth ? gstk[gdepth - 1].fg_r : sc->fg_r;
+                gstk[gdepth].bg_r = f->bg_r ? f->bg_r : f->bg != 255 ? NULL : gdepth ? gstk[gdepth - 1].bg_r : sc->bg_r;
+                /* the anchor, for the first item below: its own clauses, else
+                 * the enclosing group's when this group comes first in it */
+                gstk[gdepth].ls = f->ls; gstk[gdepth].ln = f->ln; gstk[gdepth].line_r = f->line_r; gstk[gdepth].line_rel = f->line_rel;
+                gstk[gdepth].cs = f->cs; gstk[gdepth].cn = f->cn; gstk[gdepth].col_r = f->col_r; gstk[gdepth].col_rel = f->col_rel;
+                if (gdepth) {
+                    if (!f->ls && !f->line_r) { gstk[gdepth].ls = gstk[gdepth - 1].ls; gstk[gdepth].ln = gstk[gdepth - 1].ln; gstk[gdepth].line_r = gstk[gdepth - 1].line_r; gstk[gdepth].line_rel = gstk[gdepth - 1].line_rel; }
+                    if (!f->cs && !f->col_r) { gstk[gdepth].cs = gstk[gdepth - 1].cs; gstk[gdepth].cn = gstk[gdepth - 1].cn; gstk[gdepth].col_r = gstk[gdepth - 1].col_r; gstk[gdepth].col_rel = gstk[gdepth - 1].col_rel; }
+                    gstk[gdepth - 1].ls = gstk[gdepth - 1].cs = 0; gstk[gdepth - 1].line_r = gstk[gdepth - 1].col_r = NULL;
+                }
                 gstk[gdepth].subidx = -1;
                 gstk[gdepth].usage = susage;
                 if (ename[0] && strcmp(ename, "filler")) {
@@ -2188,26 +2218,26 @@ static void parse_screen_section(void)
                 /* inherit the enclosing look; the input-only clauses reach
                  * only the fields that take input */
                 int gf = gstk[gdepth - 1].flags;
-                if (f->kind != COB_SCR_TO && f->kind != COB_SCR_USING)
+                if (f->kind != COB_SCR_TO && f->kind != COB_SCR_USING && !fromto)
                     gf &= ~(COB_SF_AUTO | COB_SF_SECURE | COB_SF_REQUIRED | COB_SF_FULL);
                 if (f->just) gf &= ~COB_SF_FULL;              /* FULL at a group skips a JUSTIFIED item (13.18.26.3 rule 1) */
                 f->flags |= gf;
                 f->rsv |= gstk[gdepth - 1].rsv;
-                if (f->fg == 255) f->fg = gstk[gdepth - 1].fg;
-                if (f->bg == 255) f->bg = gstk[gdepth - 1].bg;
-                if (!f->line && gstk[gdepth - 1].line) f->line = gstk[gdepth - 1].line;
-                if (!f->col && gstk[gdepth - 1].col) f->col = gstk[gdepth - 1].col;
-                gstk[gdepth - 1].line = 0; gstk[gdepth - 1].col = 0;    /* the anchor is the first child's */
+                if (f->fg == 255 && !f->fg_r) { f->fg = gstk[gdepth - 1].fg; f->fg_r = gstk[gdepth - 1].fg_r; }
+                if (f->bg == 255 && !f->bg_r) { f->bg = gstk[gdepth - 1].bg; f->bg_r = gstk[gdepth - 1].bg_r; }
+                if (!f->ls && !f->line_r) { f->ls = gstk[gdepth - 1].ls; f->ln = gstk[gdepth - 1].ln; f->line_r = gstk[gdepth - 1].line_r; f->line_rel = gstk[gdepth - 1].line_rel; }
+                if (!f->cs && !f->col_r) { f->cs = gstk[gdepth - 1].cs; f->cn = gstk[gdepth - 1].cn; f->col_r = gstk[gdepth - 1].col_r; f->col_rel = gstk[gdepth - 1].col_rel; }
+                gstk[gdepth - 1].ls = gstk[gdepth - 1].cs = 0; gstk[gdepth - 1].line_r = gstk[gdepth - 1].col_r = NULL;    /* the anchor is the first child's */
             } else {
                 /* straight under the 01: its colours and attributes */
                 int gf = sc->flags;
-                if (f->kind != COB_SCR_TO && f->kind != COB_SCR_USING)
+                if (f->kind != COB_SCR_TO && f->kind != COB_SCR_USING && !fromto)
                     gf &= ~(COB_SF_AUTO | COB_SF_SECURE | COB_SF_REQUIRED | COB_SF_FULL);
                 if (f->just) gf &= ~COB_SF_FULL;
                 f->flags |= gf;
                 f->rsv |= sc->rsv;
-                if (f->fg == 255) f->fg = sc->fg;
-                if (f->bg == 255) f->bg = sc->bg;
+                if (f->fg == 255 && !f->fg_r) { f->fg = sc->fg; f->fg_r = sc->fg_r; }
+                if (f->bg == 255 && !f->bg_r) { f->bg = sc->bg; f->bg_r = sc->bg_r; }
             }
             if (f->from_lit && !f->has_pic) die_at(fline, "a FROM/TO/USING slot needs a PICTURE");   /* rule 7: PICTURE with FROM */
             if (f->kind == COB_SCR_VALUE && f->has_pic) {
@@ -2285,10 +2315,7 @@ static void parse_screen_section(void)
                 if (!f->has_pic) die_at(fline, "a FROM/TO/USING slot needs a PICTURE");
                 f->width = sfield_cols(f) + (f->sign_sep ? 1 : 0);   /* SEPARATE: the sign its own column */
             }
-            if (!f->line) f->line = prev ? prev->line : 1;        /* no LINE: the previous slot's line */
-            /* no COLUMN: column 1 when the entry has a LINE clause (13.18.14.4
-             * rule 16); with neither, right after the item before (rule 17b) */
-            if (!f->col) f->col = !(seen & scr_clause_bit("line")) && prev && prev->line == f->line ? prev->col + prev->width : 1;
+            scr_place(f, prev, fline);
             /* SECURE, REQUIRED, FULL and AUTO on an item that takes no input
              * have no effect (13.18.3.3 rule 2, 13.18.47.3 rule 1, 13.18.50.3
              * rule 2): nothing forbids writing them */
@@ -2313,7 +2340,7 @@ static void parse_screen_section(void)
                 *second = *first;
                 second->kind = COB_SCR_TO; second->ref_tp = fromto_tp; second->rsv |= COB_SR_FROMTO; second->flags = flags_in;
                 second->ref = NULL; second->item = NULL; second->dyn = 0; second->stat_off = 0; second->ext &= ~(COB_SX_ERASE_EOL | COB_SX_ERASE_EOS | COB_SX_ERASE_ALL);
-                second->line_r = second->col_r = NULL; second->line_rel = second->col_rel = 0; second->line_rel_n = second->col_rel_n = 0;
+                second->line_r = second->col_r = NULL; second->line_rel = second->col_rel = 0;
                 second->samepos = first->dynpos;        /* where the FROM is, copied at run time when that is computed */
                 sc->nf++;
             }
@@ -2323,8 +2350,7 @@ static void parse_screen_section(void)
                 if (sc->nf == sc->fcap) { sc->fcap = sc->fcap ? sc->fcap * 2 : 16; sc->f = realloc(sc->f, sc->fcap * sizeof *sc->f); }
                 SField *last = &sc->f[sc->nf - 1], *o = &sc->f[sc->nf];
                 *o = *last;
-                if (line_rel_set) o->line = last->line + line_plus;
-                if (col_rel_set) o->col = (!line_rel_set ? last->col + last->width : o->col) + col_plus;
+                scr_place(o, last, fline);
                 if (o->occ_k) o->occ_k = k + 1;
                 sc->nf++;
             }

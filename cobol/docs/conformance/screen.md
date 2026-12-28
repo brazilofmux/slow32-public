@@ -49,7 +49,7 @@ dropped.
 |---|---|---|
 | AUTO GR 1-2 | at a group, reaches the input items; ignored on an output item | **test**: free/scrattr, free/screen |
 | AUTO GR 4-5 | the last character typed moves on; the last field ends the ACCEPT, status 0000 | **test**: free/posauto, free/scrnumed |
-| BACKGROUND/FOREGROUND SR 1 | identifier-1, an unsigned integer item | **test**: 2002/screenmore (FOREGROUND-COLOR from an item, read when the statement runs; implemented 2026-10-07); with OCCURS **refused** as not implemented |
+| BACKGROUND/FOREGROUND SR 1 | identifier-1, an unsigned integer item | **test**: 2002/screenmore (FOREGROUND-COLOR from an item, read when the statement runs; implemented 2026-10-07); on the 01, a group and under OCCURS: 2002/screenplace |
 | BACKGROUND/FOREGROUND SR 2 | integer 0-7 | **refused** |
 | BACKGROUND/FOREGROUND GR 2-4 | the colour; a group's reaches its items; out of range is the implementor's | **test**: free/poscolor, free/scr01color |
 | BELL GR 1 | the tone once at the start of a DISPLAY, however many entries; not for ACCEPT | **test**: free/scrattr (one BEL for DISPLAY and ACCEPT) -- read and dropped before |
@@ -62,7 +62,7 @@ dropped.
 | COLUMN SR 13, LINE SR 13 | no PLUS or MINUS on the first item | **refused**: bad/screen-plus-first -- accepted before |
 | COLUMN, LINE: MINUS | MINUS | **test**: 2002/screenmore (COLUMN MINUS 3: that many back from the slot before's last column; LINE MINUS likewise); **refused**: bad/std2002-screen-col-minus-first |
 | COLUMN GR 13-14 | the column within the screen record | **test**: free/screen |
-| COLUMN GR 15 | PLUS n from the end of the item before: PLUS 1 is immediately after | **test**: free/scrrulings (ruled 2026-10-07, item 50: PLUS n leaves n - 1 blank columns); GnuCOBOL and Micro Focus count PLUS n as n columns beyond the end, kept under their switches (free/gnu-scrrulings); **refused**: PLUS 0 |
+| COLUMN GR 15 | PLUS n from the end of the item before: PLUS 1 is immediately after | **test**: free/scrrulings (ruled 2026-10-07, item 50: PLUS n leaves n - 1 blank columns), 2002/screenplace (on another line too: from the end of the item before); GnuCOBOL and Micro Focus count PLUS n as n columns beyond the end, kept under their switches (free/gnu-scrrulings); **refused**: PLUS 0 |
 | COLUMN GR 16-17, LINE GR 13 | COLUMN 1 when only LINE is given; neither: the line before, immediately after the item before | **test**: free/scrlinecol -- LINE alone on the line of the item before used to follow it, not start at column 1 |
 | COLUMN GR 18-19, LINE GR 14 | column 0, or past the terminal: EC-SCREEN-STARTING-COLUMN / -LINE-NUMBER, the item left out | **test**: 2002/screenmore (a field at line 90 left out, DISPLAY's ON EXCEPTION taken; implemented 2026-10-07: libcob notes the conditions (scr_field_out), the compiler raises those checked after the statement); column 0 paints at column 1 and is noted |
 | ERASE SR 1-2 | EOL, EOS | **test**: free/screrase |
@@ -81,11 +81,11 @@ dropped.
 | LINE SR 12 | identifier-1 | **test**: 2002/screenmore (LINE from an item; a LINE PLUS integer after it computed when the statement runs) |
 | LINE GR 11-13 | the line within the screen record; omitted: the line before | **test**: free/screen2 |
 | OCCURS SR 11-12 | format 1, no phrases; two dimensions at most | **test**: free/scroccurs (one dimension, VALUE items) |
-| OCCURS SR 13 | OCCURS over FROM, TO or USING: a matching table | **test**: 2002/screenmore (implemented 2026-10-07); OCCURS on a group stays a **gap**, as does an identifier for LINE, COLUMN or a colour under OCCURS |
+| OCCURS SR 13 | OCCURS over FROM, TO or USING: a matching table | **test**: 2002/screenmore (implemented 2026-10-07); OCCURS on a group stays a **gap**; identifiers for LINE, COLUMN and the colours under OCCURS: 2002/screenplace |
 | OCCURS SR 14-15 | with LINE and COLUMN, PLUS or MINUS in one of them | **refused**: bad/screen-occurs-absolute -- accepted before |
 | OCCURS GR 5-6 | each occurrence placed by the same clauses | **test**: free/scroccurs |
-| REQUIRED GR 1-7 | input only; not until entered; refuses every move out; nonzero / non-space; not for a function key; group | **test**: free/screen2, free/scrattr; on an output item it is allowed and does nothing (it was refused) |
-| SECURE GR 1-3 | input only; the keyed data not shown | **test**: free/screen2. **ruling**: an asterisk is shown for each character (docs/plans/screen-input.md, decision 4), and a SECURE field painted by DISPLAY shows asterisks too |
+| REQUIRED GR 1-7 (a typed space is not enough: 2002/screenplace) | input only; not until entered; refuses every move out; nonzero / non-space; not for a function key; group | **test**: free/screen2, free/scrattr; on an output item it is allowed and does nothing (it was refused) |
+| SECURE GR 1-3 | input only; the keyed data not shown | **test**: free/screen2. **ruling**: an asterisk is shown for each character, a space too (docs/plans/screen-input.md, decision 4), and a SECURE field painted by DISPLAY shows asterisks too |
 | SECURE GR 4 | whether the cursor moves | **ruling**: it moves |
 | SIGN (screen) | SIGN on a signed numeric item; SEPARATE takes a column | **test**: free/scrclauses; **refused** otherwise: bad/screen-sign |
 | TO SR 1-2, USING SR 1-3 | MOVE-compatible both ways; no variable-length group | **test**: free/screen, free/scrnumed |
@@ -126,8 +126,7 @@ item 38: identifiers for LINE, COLUMN and the colours, MINUS, the AT
 phrase on ACCEPT and DISPLAY of a screen, DISPLAY's ON EXCEPTION and the
 EC-SCREEN conditions, FROM with TO, a FROM numeric literal, BLANK LINE,
 BLANK SCREEN's default colours, OCCURS over FROM, TO and USING items,
-GLOBAL, SET ... ATTRIBUTE). Still open: OCCURS on a group, and an
-identifier for LINE, COLUMN or a colour under OCCURS; combined display
+GLOBAL, SET ... ATTRIBUTE). Still open: OCCURS on a group; combined display
 attributes (one per cell in the term service); boolean screen input;
 JUSTIFIED and USAGE NATIONAL on national pictures; EC-SCREEN-ITEM-
 TRUNCATED; a GLOBAL screen's item with a run-time address.

@@ -7795,7 +7795,10 @@ static void scr_paint_text(const cob_scr_field *f, const char *buf)
     int line, col;
     scr_paint_begin(f, &line, &col);
     int prompt = (f->ext & COB_SX_PROMPT) && (scr_kind(f) == COB_SCR_TO || scr_kind(f) == COB_SCR_USING) ? f->prompt : 0;
-    if (f->flags & COB_SF_SECURE) { for (unsigned i = 0; i < f->width; i++) term_putc(buf[i] == ' ' ? ' ' : '*'); }
+    if (f->flags & COB_SF_SECURE) {                 /* as the editor paints it: an asterisk for each character, a space inside the text too */
+        unsigned n = f->width; while (n > 0 && buf[n - 1] == ' ') n--;
+        for (unsigned i = 0; i < f->width; i++) term_putc(i < n ? '*' : ' ');
+    }
     else if (prompt) { for (unsigned i = 0; i < f->width; i++) term_putc(buf[i] == ' ' ? prompt : buf[i]); }
     else scr_puts_n(buf, f->width);
     scr_paint_end(f, line, col);
@@ -7832,7 +7835,7 @@ static void scr_paint_fields(const cob_screen *s)
         }
         int line, col; scr_pos(f, &line, &col);
         if (scr_field_out(f, line, col)) continue;
-        if (!(f->ext & COB_SX_POS)) scr_claim(line, col, f->width);
+        if (!(f->ext & COB_SX_POS) && !(f->rsv & COB_SR_FROMTO)) scr_claim(line, col, f->width);
         scr_paint_field(f);
     }
 }

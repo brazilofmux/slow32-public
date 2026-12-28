@@ -238,7 +238,7 @@ behaviour point: both forms compile, the switch chooses the count.
 | behaviour | the text (default) | -dialect=gnucobol / -dialect=mf |
 |---|---|---|
 | BLANK SCREEN during an ACCEPT (13.18.7.3 rule 5) | ignored: the ACCEPT paints without clearing | the screen is cleared on the ACCEPT too |
-| COLUMN PLUS n (13.18.14.4 rule 15) | PLUS 1 is immediately after the item before: n - 1 blank columns | n blank columns |
+| COLUMN PLUS n (13.18.14.4 rule 15) | PLUS 1 is immediately after the item before: n - 1 blank columns; on another line, still from that item's end | n blank columns; from column 1 on another line |
 | the CRT STATUS item (12.3.7.3 rule 30) | an alphanumeric item of four characters | PIC 9(4) as well; Micro Focus's three-byte item under -dialect=mf alone |
 
 ## Class G — GnuCOBOL's own forms (`-dialect=gnucobol`)

@@ -190,9 +190,11 @@ notes ask, with GnuCOBOL nowhere in reach (its screens need a tty):
   yellow, 7 white), mapped to ANSI's; painted and reset after the
   field. `BLINK`, `BELL`, `ERASE` are accepted and do nothing.
 - **Placement.** `LINE PLUS n` is the previous slot's line plus n;
-  `COLUMN PLUS n` counts from the position after the previous slot, as
-  GnuCOBOL does; a slot without `LINE` takes the previous slot's line,
-  without `COLUMN` the position after it.
+  `COLUMN PLUS n` counts from the previous slot's last column, on whatever
+  line that is (`PLUS 1` is right after it; `-dialect=gnucobol` and `mf`
+  count as those compilers do); a slot without `LINE` takes the previous
+  slot's line; without `COLUMN`, column 1 when it has a `LINE`, else the
+  position after the previous slot.
 
 - **`CRT STATUS`** (Stage 59). `SPECIAL-NAMES. CRT STATUS IS item.`
   puts the ACCEPT's ending in the item, in GnuCOBOL's numbering: 0000

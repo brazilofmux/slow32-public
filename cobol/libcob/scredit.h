@@ -189,7 +189,7 @@ static void se_image(const se_field *f, const se_state *s, char *out, int cur)
     for (int k = 0; k < f->nd; k++) {
         char c = s->d[k];
         if (k >= n) c = cur && !(f->flags & SE_F_NOPROMPT) ? (char)f->prompt : ' ';
-        else if (f->flags & SE_F_SECURE) c = c == ' ' ? ' ' : '*';
+        else if (f->flags & SE_F_SECURE) c = '*';
         out[f->col[k]] = c;
     }
 }
@@ -207,10 +207,11 @@ static int se_cursor(const se_field *f, const se_state *s) { return f->nd ? f->c
 /* REQUIRED: at least one character that is not a space (2023 13.18.47.4
  * rule 3).  FULL: all spaces, or the first and the last position both
  * filled (13.18.26.4 rule 3). */
-static int se_required_ok(const se_field *f, const se_state *s) { return se_len(f, s) > 0; }
+/* a space keyed is data to the editor, not to these (2023 13.18.47.3 rule 3, 13.18.26.3 rule 3a) */
+static int se_required_ok(const se_field *f, const se_state *s) { return se_trimmed(f, s) > 0; }
 static int se_full_ok(const se_field *f, const se_state *s)
 {
-    int n = se_len(f, s);
+    int n = se_trimmed(f, s);
     return n == 0 || (f->nd > 0 && s->d[0] != ' ' && s->d[f->nd - 1] != ' ');
 }
 
