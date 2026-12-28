@@ -372,6 +372,24 @@ static void emit_insp_unsign(const Opnd *x, const Opnd *y)
 typedef struct { int hb, ha; Opnd before, after; } InspRange;
 typedef struct { int kind; Opnd pat, rep; InspRange rg; Ref tally; int szchk; } InspPh;   /* kind: 0 CHARACTERS, 1 ALL, 2 LEADING, 3 FIRST; szchk: a length computed, compared at run time */
 
+/* Is the identifier here the next tally, FOR after its qualifiers and
+ * subscripts: CNT OF G (I) FOR? */
+static int insp_next_tally(void)
+{
+    int k = 1;
+    while ((is_word(peek(k), "of") || is_word(peek(k), "in")) && peek(k + 1)->kind == T_WORD) k += 2;
+    if (peek(k)->kind == T_LP) {
+        int depth = 0;
+        do {
+            int t = peek(k)->kind;
+            if (t == T_EOF || t == T_PERIOD) return 0;
+            depth += (t == T_LP) - (t == T_RP);
+            k++;
+        } while (depth);
+    }
+    return is_word(peek(k), "for");
+}
+
 static void parse_inspect_range(InspRange *g)
 {
     g->hb = g->ha = 0;
@@ -510,7 +528,7 @@ static void parse_inspect_1(void)
                         ntl++;
                         /* another operand under the same ALL/LEADING: not a keyword, not the next tally (an identifier followed by FOR) */
                         if (!kind || !at_operand() || at_word("characters") || at_word("all") || at_word("leading") || at_word("replacing")) break;
-                        if (cur()->kind == T_WORD && is_word(peek(1), "for")) break;
+                        if (cur()->kind == T_WORD && insp_next_tally()) break;
                     }
                     if (!(at_word("characters") || at_word("all") || at_word("leading"))) break;
                 }

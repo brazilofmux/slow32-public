@@ -7773,3 +7773,16 @@ Fixed:
 Tests 2002/esqlhost, bad/std2002-esql-bit.  The NIST suite passes 389 tests, 386 before.  Not
 in the generator: SQL descriptors, the SQLCA, several schemas, PostgreSQL,
 fixed format.
+
+### 178. SET with a sender its own receivers subscript; INSPECT's next counter (2026-12-28, fixed)
+
+From a list of shapes that had found faults in another compiler, tried here:
+
+- `SET I J TO N (I)`, and `UP BY` and `DOWN BY`: N (I) was read again for J,
+  after I had changed.  It is read once, at the start (X3.23-1985 SET general
+  rules 3d and 4; 2023 14.9.39.4 rules 2 and 3), by MOVE's snapshot.
+- INSPECT TALLYING ... ALL "," CNT (I) FOR ...: a subscripted or qualified
+  counter after an ALL or LEADING phrase was taken for one more operand, and
+  FOR refused.
+
+Test free/setonce.  No random tester writes a SET with several receivers.

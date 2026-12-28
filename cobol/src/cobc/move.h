@@ -1028,6 +1028,20 @@ static void part_fdesc(FDesc *fd, const Ref *r, int n)
     } else if (r->rm_nat) { fd->has_pic = 1; snprintf(fd->pic, sizeof fd->pic, "n(%d)", n); fd->usage = U_DISPLAY; fd->size = 2 * n; }     /* as a PICTURE N item's is kept */
     else { fd->group = 1; snprintf(fd->pic, sizeof fd->pic, "-"); }
 }
+
+/* the sender copied to a compiler-made record, which becomes the sender */
+static void sender_snapshot(Opnd *src)
+{
+    FDesc fd; fdesc_of(&fd, src->ref.sym);
+    if (src->ref.rm) part_fdesc(&fd, &src->ref, (int)src->ref.rm_len);
+    else if (src->ref.sym->bitgroup) { Ref b = src->ref; b.rm_bit = 1; part_fdesc(&fd, &b, src->ref.sym->bits); }
+    Sym *t = ftemp_new(&fd, src->line);
+    Ref tr = ftemp_ref(t, src->line);
+    emit_move(src, &tr);
+    Opnd o; memset(&o, 0, sizeof o); o.kind = O_REF; o.ref = tr; o.line = src->line;
+    *src = o;
+}
+
 /* 1: the sender copied whole; 2: its DEPENDING ON item; 3: a part whose
  * length is known only when it runs, with that length */
 static int move_needs_temp(const Opnd *src, const Ref *dst, int n)
@@ -1112,14 +1126,7 @@ static void parse_move(void)
         emit_move(&o, &tr);
         src.ref.odo_dep = t;
     } else if (snap == 1) {
-        FDesc fd; fdesc_of(&fd, src.ref.sym);
-        if (src.ref.rm) part_fdesc(&fd, &src.ref, (int)src.ref.rm_len);
-        else if (src.ref.sym->bitgroup) { Ref b = src.ref; b.rm_bit = 1; part_fdesc(&fd, &b, src.ref.sym->bits); }
-        Sym *t = ftemp_new(&fd, src.line);
-        Ref tr = ftemp_ref(t, src.line);
-        emit_move(&src, &tr);
-        Opnd o; memset(&o, 0, sizeof o); o.kind = O_REF; o.ref = tr; o.line = src.line;
-        src = o;
+        sender_snapshot(&src);
     } else if (snap == 3) {
         /* a part of computed length whose length names an item a
          * receiver changes: the bytes into a record of the item's size,

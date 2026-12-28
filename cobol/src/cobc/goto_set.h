@@ -856,6 +856,7 @@ static void parse_set(void)
             emit_label(Lskip);
             return;
         }
+        if (nr > 1 && move_needs_temp(&v, rs, nr) == 1) sender_snapshot(&v);    /* read once: SET I J TO N (I) (14.9.39.4 rule 2) */
         for (int i = 0; i < nr; i++) { recv_calls(&rs[i]); emit_move(&v, &rs[i]); }
         return;
     }
@@ -893,6 +894,7 @@ static void parse_set(void)
         return;
     }
     emit_incompat(&v); emit_incompat_refs(rs, nr);      /* the receivers are summed too */
+    if (nr > 1 && move_needs_temp(&v, rs, nr) == 1) sender_snapshot(&v);        /* rule 3, as above */
     for (int i = 0; i < nr; i++) {
         recv_calls(&rs[i]);
         Opnd ops[1] = { v };
