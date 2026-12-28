@@ -658,10 +658,11 @@ static void parse_inspect_1(void)
  * receiver's own subscripts leading, the rest unrolled at compile time */
 static void init_replace_walk(Sym *s, const Ref *base, int cat, Opnd *value, long *sub, int nsub, int line, int bits_only)
 {
-    if (s->is_cond || s->is_index || s->redefines >= 0 || s->dyn || s->dynl) return;
+    if (s->is_cond || s->is_index || s->dyn || s->dynl) return;
     if (s->is_group) {
         for (int c = s->child; c >= 0; c = g_sym[c].sibling) {
             Sym *k = &g_sym[c];
+            if (k->redefines >= 0) continue;        /* below the receiver: which may be a REDEFINES item itself (ISSUES-171) */
             if (k->dyn) continue;                   /* filled apart (init_dyn_fill) */
             if (k->occurs) {
                 /* one more dimension: every occurrence (a bit array's

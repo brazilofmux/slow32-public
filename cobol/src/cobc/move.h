@@ -549,6 +549,17 @@ static void emit_move(Opnd *src, Ref *dst)
         emit_args(a, 4); emit_li("r7", d->just); emit_call("cob_move_alnum");
         return;
     }
+    if (src->kind == O_REF && !src->ref.sym->is_cond && (dst->rm || src->ref.rm) && !dst->rm_nat && !src->ref.rm_nat &&
+        ((d->is_group && !dst->user_rm) || (src->ref.sym->is_group && !src->ref.user_rm))) {
+        /* a group of varying length on either side: its bytes, and the other
+         * operand's, whatever their usage (85 VI-104 general rule 4; 2023
+         * 14.9.25.4 rule 4; cobol ISSUES-171) */
+        const Ref *sr = &src->ref;
+        Arg m[4] = { arg_ref(sr), sr->rm ? (sr->rm_len ? arg_imm((long)sr->rm_len) : arg_rlen(sr)) : arg_imm(sr->sym->size),
+                     arg_ref(dst), dst->rm ? (dst->rm_len ? arg_imm((long)dst->rm_len) : arg_rlen(dst)) : arg_imm(d->size) };
+        emit_args(m, 4); emit_li("r7", !dst->rm && d->just); emit_call("cob_move_alnum");
+        return;
+    }
     /* a reference-modified receiver is alphanumeric, whatever its item's category (8.4.2.4.3) */
     if (!d->is_group && !dst->rm && (d->pi.category == PIC_NUMERIC_EDITED || d->pi.category == PIC_ALPHANUMERIC_EDITED)) {
         int ned = d->pi.category == PIC_NUMERIC_EDITED;
@@ -799,7 +810,7 @@ static int move_cat_sym(const Sym *s, int rm)
     case PIC_ALPHANUMERIC: return MC_ALNUM;
     case PIC_ALPHANUMERIC_EDITED: return MC_ALNUMED;
     case PIC_NATIONAL: return s->pi.edited ? MC_NATED : MC_NAT;
-    case PIC_NUMERIC: return s->pi.scale > 0 ? MC_NONINT : MC_INT;
+    case PIC_NUMERIC: return s->pi.scale > 0 || s->usage == U_FLOAT || s->usage == U_DFLOAT ? MC_NONINT : MC_INT;
     case PIC_NUMERIC_EDITED: return MC_NUMED;
     }
     return MC_NONE;
@@ -883,7 +894,7 @@ static const char *move_invalid(const Opnd *src, const Ref *dst, char *msg)
              * move a noninteger item to an alphanumeric one, and the cases
              * win under -std=85 (the ruling of 2026-08-31; a literal was
              * always refused) */
-            ok = g_std < 2002 && src->kind == O_REF; r85 = "3c"; break;
+            ok = g_std < 2002 && src->kind == O_REF && sy->usage != U_FLOAT && sy->usage != U_DFLOAT; r85 = "3c"; break;    /* a float has no digits as stored */
         }
         ok = r != MC_NAT && r != MC_NATED;
         break;
@@ -927,11 +938,14 @@ static int corr_walk(Ref *a, Ref *b, int mode, int rounded, int size_err)
         } else {
             if (c1->is_group || c2->is_group || c1->pi.category != PIC_NUMERIC || c2->pi.category != PIC_NUMERIC) continue;
             Opnd o = ref_opnd(&r1);
-            arith_composite(&o, 1, &r2, 1, mode == 2 ? "SUBTRACT CORRESPONDING" : "ADD CORRESPONDING",
+            int comp = arith_composite(&o, 1, &r2, 1, mode == 2 ? "SUBTRACT CORRESPONDING" : "ADD CORRESPONDING",
                             mode == 2 ? "X3.23-1985 SUBTRACT rule 3c" : "X3.23-1985 ADD rule 3c", r2.line);
+            int was = g_wide, wasf = g_fstmt, wasq = g_qstmt;       /* each pair a statement of its own: a float, 31 digits (ISSUES-171) */
+            g_wide = (g_std >= 2002 && comp > 18) || opnds_wide(&o, 1) || refs_wide(&r2, 1) || was;
             emit_push(&o);
             int rd = rounded;
             emit_store_receivers(&r2, &rd, 1, 0, 0, mode == 2, size_err, -1, 0);
+            g_wide = was; g_fstmt = wasf; g_qstmt = wasq;
             if (size_err) {         /* the size error of any pair is the statement's */
                 emit("\tldw r1, sp+%d", SLOT_B); emit("\tldw r2, sp+%d", SLOT_A);
                 emit("\tor r1, r1, r2"); emit("\tstw sp+%d, r1", SLOT_A);

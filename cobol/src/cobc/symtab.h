@@ -97,6 +97,7 @@ typedef struct Sym {
     int  redefines;                 /* sym index, -1 */
     int  redef_clause;              /* ... from a REDEFINES clause, not a file's records sharing storage */
     int  sync, just, blank_zero;
+    int  bwz_num;                               /* a numeric PICTURE that BLANK WHEN ZERO makes numeric-edited: its VALUE may be a number */
     int  fbig, fdpd;                /* a standard floating-point usage: HIGH-ORDER-LEFT; DECIMAL-ENCODING (13.18.60, the endianness and encoding phrases; the unit's OPTIONS defaults otherwise) */
     int  aligned;                   /* ALIGNED (2023 13.18.1): a bit item or bit group on the first bit of a byte, each occurrence so */
     int  sign_lead, sign_sep;        /* SIGN IS LEADING/TRAILING [SEPARATE] */

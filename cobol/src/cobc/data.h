@@ -211,7 +211,13 @@ static void sym_finish(Sym *s)
     }
     if (s->just && pi->category == PIC_NUMERIC)
         die_at(s->line, "'%s': JUSTIFIED is only for alphanumeric items", s->name);
-    if (s->blank_zero && !s->is_ftemp) bwz_check(s->name, pi, u != U_DISPLAY && u != U_NATIONAL, s->line);
+    if (s->blank_zero && !s->is_ftemp) {
+        bwz_check(s->name, pi, u != U_DISPLAY && u != U_NATIONAL, s->line);
+        /* the item is numeric-edited (X3.23-1985 5.4.4 rule 2; 2023 13.18.8.4
+         * rule 2) wherever its category counts: INITIALIZE, a relation, an
+         * arithmetic operand (cobol ISSUES-171) */
+        if (pi->category == PIC_NUMERIC) { s->pi.category = PIC_NUMERIC_EDITED; s->pi.edited = 1; s->bwz_num = 1; }
+    }
 }
 
 static int is_numeric_sym(Sym *s) { return !s->is_group && s->pi.category == PIC_NUMERIC; }

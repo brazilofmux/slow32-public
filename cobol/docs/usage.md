@@ -279,8 +279,8 @@ Each is a class E behavior point, as COMP-3 and COMP-5 are now.
 - **Not done:**
   - floating-point literals (`1.5E3`) and external floating-point
     PICTUREs (step 4, when code asks);
-  - MOVE of a float to or from an alphanumeric item (bytes, as a group
-    move);
+  - MOVE of a float to an alphanumeric item is no valid move, refused
+    since 2026-12-28 (ISSUES-171);
   - CALL BY VALUE of a float.
 - **Tests:**
   - `tests/free/comp12.cbl`: GnuCOBOL computes the same values, with

@@ -172,6 +172,17 @@ static int align_of(Sym *s)
     }
 }
 
+/* the largest boundary a SYNCHRONIZED item under s starts on */
+static int sync_align(int si)
+{
+    int m = 1;
+    for (int c = g_sym[si].child; c >= 0; c = g_sym[c].sibling) {
+        int a = g_sym[c].is_group ? sync_align(c) : g_sym[c].sync && !g_sym[c].dyn && !g_sym[c].dynl ? align_of(&g_sym[c]) : 1;
+        if (a > m) m = a;
+    }
+    return m;
+}
+
 /* lay out s at `base` (offset within the record); returns one occurrence's size */
 /* a bit item or a bit group: laid out at bit positions (cobol ISSUES-78) */
 static int sym_bitlike(const Sym *s) { return (!s->is_group && s->usage == U_BIT) || s->bitgroup; }
@@ -246,6 +257,10 @@ static int layout(int si, int base)
     }
     if (s->bitgroup) s->bits = (off - base) * 8 + cur - s->bitoff;
     s->size = end - base;
+    /* SYNCHRONIZED applies to each occurrence (2023 13.18.55.4 rule 8a):
+     * slack bytes at an occurrence's end keep the next one's items where
+     * the first one's are (cobol ISSUES-170) */
+    if (s->occurs && !s->bitgroup) { int a = sync_align(si); s->size = (s->size + a - 1) / a * a; }
     if (s->bitgroup && s->occurs) s->size = (s->bitoff + bit_total(s) + 7) / 8;   /* the occurrences at the next bits: the bytes they span */
     return s->size;
 }
@@ -415,7 +430,7 @@ static void init_numed_value(Sym *s, unsigned char *p, const NumLit *lit, Tok *v
 
 static void init_elem(Sym *s, unsigned char *p, int defaults)
 {
-    int numeric = is_numeric_sym(s);
+    int numeric = is_numeric_sym(s) || s->bwz_num;
     if (s->pi.category == PIC_NATIONAL) { init_national(s, p, defaults); return; }
     if (s->usage == U_BIT) {
         /* bits: initialized as the DISPLAY form, then packed at the item's
@@ -493,11 +508,11 @@ static void init_elem(Sym *s, unsigned char *p, int defaults)
         /* ZERO for a numeric-edited item: the numeric literal zero, edited
          * (2023 13.18.63.3 rule 6; E.2 item 28); 1985 through 2014 a string
          * of zeros, the figurative moved as alphanumeric (2002 rule 8) */
-        if (s->pi.category == PIC_NUMERIC_EDITED && !strncmp(v->s, "zero", 4)) {
+        if (s->pi.category == PIC_NUMERIC_EDITED && !s->bwz_num && !strncmp(v->s, "zero", 4)) {
             f14(F14_NUMED_ZERO, v->line, "VALUE ZERO of a numeric-edited item: 2023 edits the numeric zero where 2014 moved a string of zeros (E.2 item 28)");
             f14(F14_VALUE_ZERO, v->line, "VALUE ZERO of a numeric-edited item: 2023 edits the numeric zero where 2014 moved a string of zeros (E.2 item 28)");
         }
-        if (s->pi.category == PIC_NUMERIC_EDITED && !strncmp(v->s, "zero", 4) && g_std >= 2023) { NumLit z; numlit_zero(&z); init_numed_value(s, p, &z, v); return; }
+        if (s->pi.category == PIC_NUMERIC_EDITED && !s->bwz_num && !strncmp(v->s, "zero", 4) && g_std >= 2023) { NumLit z; numlit_zero(&z); init_numed_value(s, p, &z, v); return; }
         if (numeric && s->blank_zero && !strncmp(v->s, "zero", 4)) { memset(p, ' ', s->size); return; }   /* a numeric item with BLANK WHEN ZERO is numeric-edited (13.18.8.4 rule 2): zero is spaces (GnuCOBOL agrees under 85) */
         if (numeric) {
             if (!strncmp(v->s, "zero", 4)) { NumLit z; numlit_zero(&z); store_numeric(s, &z, p, v->line); }
@@ -507,7 +522,7 @@ static void init_elem(Sym *s, unsigned char *p, int defaults)
         return;
     }
     if (v->kind == T_NUM) {
-        if (s->pi.category == PIC_NUMERIC_EDITED) {
+        if (s->pi.category == PIC_NUMERIC_EDITED && !s->bwz_num) {
             f14(F14_VALUE_EDIT, v->line, "a numeric literal as the VALUE of a numeric-edited item: 2023 edits it where 2014 wanted the literal written edited (E.2 item 27)");
             NumLit n; numlit_parse(v, &n); init_numed_value(s, p, &n, v); return;
         }
@@ -936,6 +951,7 @@ static void finish_data_division(void)
         if (!b && !a->is_group) {
             s->usage = a->usage; s->uvar = a->uvar; s->has_usage = a->has_usage; s->pi = a->pi; s->has_pic = a->has_pic;
             memcpy(s->pic, a->pic, sizeof s->pic); s->sign_lead = a->sign_lead; s->sign_sep = a->sign_sep;
+            s->just = a->just; s->blank_zero = a->blank_zero; s->bwz_num = a->bwz_num;
             s->is_group = 0;
         } else s->is_group = 1;
     }

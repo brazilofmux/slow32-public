@@ -333,7 +333,8 @@ converted too.
 `SYNCHRONIZED` (or `SYNC`) on a binary, pointer, index or
 floating-point item aligns it on a boundary of its own size, up to 8
 bytes, counted from the start of its record, with unused slack bytes
-before it.  On any other item it does nothing.  Under `-std=2023` it
+before it.  In a table an occurrence ends with slack bytes too, if the
+next one's items need them.  On any other item it does nothing.  Under `-std=2023` it
 may be written on a group, and applies to each item in it.
 
 ```{.cobol .run}

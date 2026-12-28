@@ -121,6 +121,7 @@ agrees with its documented divergence").
 | `fixed/indexed` | `REWRITE` of an absent key, ACCESS DYNAMIC | status **23** (record not found; 21 is the *sequential-access* sequence error) | 21 |
 | `free/vrec` | `WRITE` with `DEPENDING ON` past `RECORD IS VARYING ... TO n` | status **44**, nothing written | clamps to n, status 00 |
 | (not a test) | mode-V bytes on disk | IBM RDW: length includes the 4-byte header, then two zero bytes -- tapemgr's and cobc370's | length excludes the header |
+| `free/syncocc` | a table element of `PIC X` and `S9(9) COMP SYNC` that starts at offset 1 | the binary items at 4, 12, 20 of the record, the clause applying to each occurrence (2023 13.18.55.4 rule 8a) | at 5, 13, 21: aligned within the element |
 | `free/fncollate` | `FUNCTION CHAR(27)`, the position `"." ALSO "*"` gives two characters | `.`, the first defined for the position (2023 15.15.4 rule 2) | `*` |
 | `free/altkey` | READ under an alternate key WITH DUPLICATES, the next record having the same key | status **02** on that READ, whether it followed a START, a random READ or a READ NEXT (4.5.4: "equal to the value of that same key in the next record") | 02 only when the READ NEXT followed another READ NEXT |
 | `free/nestuse` (no oracle) | a containing program's `USE GLOBAL` procedure invoked for a contained program's I/O | runs, control returns after the statement (X3.23 USE general rules; NIST IC233A/IC234A agree) | 4.0-early-dev hangs after the procedure; the harness now times every oracle run out at 60 s |

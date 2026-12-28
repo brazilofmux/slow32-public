@@ -652,6 +652,17 @@ cd ~/slow-32/regression/fuzz && ./cobcall.py run -n 3000
 # udf.h or arith_reg.h.
 cd ~/slow-32/regression/fuzz && ./cobfn.py run -n 1000
 
+# And for the layout of data: cobdata.py describes records at random -- the
+# same names in many places, tables, REDEFINES, RENAMES, SYNCHRONIZED,
+# JUSTIFIED, USAGE and SIGN on groups, condition-names, OCCURS DEPENDING ON,
+# an EXTERNAL record two programs describe differently -- and holds every
+# byte of them to a model after MOVE, ADD and SUBTRACT CORRESPONDING,
+# INITIALIZE, SET and IF.  Its first run (2026-12-28) found eight faults,
+# INITIALIZE of a BLANK WHEN ZERO item among them (cobol ISSUES-170, 171).
+# ~2,500 a minute; `reduce SEED` shrinks the records too.  Not in it: bit
+# items, pointers, TYPEDEF.  After a change to cobc's layout.h, data.h, move.h or verbs.h.
+cd ~/slow-32/regression/fuzz && ./cobdata.py run -n 2000
+
 # cobol/tests/gen has more, a generator to an area (its README.md): the
 # suite runs a few fixed seeds of each, and other seeds find other things.
 # Seeds from 5001 (2026-12-28) found PERFORM VARYING ... AFTER running a loop

@@ -7536,3 +7536,42 @@ Left: functions nested past some ten levels are refused ("too many staged
 operands"); with LAST, FIND-STRING's argument-3 skips matches from the left,
 the text not saying which.  Tests free/fnmaxtext, free/fncollate,
 free/divwide, 2023/fnmisc.
+
+### 170. SYNCHRONIZED in a table: the second occurrence was not aligned (2026-12-28, fixed)
+
+The clause applies to each occurrence (2023 13.18.55.4 rule 8a), and the
+manual says an item starts at a multiple of its size from the start of the
+record.  An occurrence was as long as its items, so with `C PIC X, N PIC
+S9(9) COMP SYNC` seven bytes long only the first N was where it should be.
+An occurrence now ends with the slack bytes that make it a multiple of its
+largest boundary (layout.h, sync_align).  Records with such tables are
+longer than before, as GnuCOBOL's are; it aligns N within the element, not
+the record (docs/oracles.md).  Nothing else moves.  Test free/syncocc.
+
+### 171. Data layout: what random records found (2026-12-28, fixed)
+
+`regression/fuzz/cobdata.py` describes records at random -- the same names in
+many places, tables, REDEFINES, RENAMES, SYNCHRONIZED, JUSTIFIED, USAGE and
+SIGN on groups, condition-names, OCCURS DEPENDING ON, an EXTERNAL record two
+programs describe differently -- and holds every byte of them to a model
+after MOVE, ADD and SUBTRACT CORRESPONDING, INITIALIZE, SET and IF.  Wrong
+answers:
+
+- A numeric PICTURE with BLANK WHEN ZERO is numeric-edited (13.18.8.4 rule
+  2), and was so only to MOVE: INITIALIZE put zeros in it, REPLACING took it
+  for numeric, and a blank one was equal to ZERO in a relation.  As an
+  operand of arithmetic it was taken; it is refused now, as GnuCOBOL does.
+- MOVE to or from a group of varying length converted the other operand:
+  digits for a P or a binary item's bytes.  A group move is of bytes
+  (free/moveonce had the wrong digit in its expected output).
+- INITIALIZE of an item that is itself a REDEFINES left its numeric-edited
+  items blank, and with REPLACING left everything alone.
+- A level 66 for a JUSTIFIED or BLANK WHEN ZERO item had neither clause.
+- MOVE of a COMP-1 or COMP-2 to an alphanumeric item gave zeros.  A float is
+  no integer (Table 16): refused, and in MOVE CORRESPONDING no pair.
+
+Refused: ADD and SUBTRACT CORRESPONDING with a floating-point receiver, or a
+composite past 18 digits under -std=2002.
+
+Tests free/bwzcat, free/groupbytes, 2002/corrfloat, bad/bwz-operand,
+bad/std2002-move-float-alnum.
