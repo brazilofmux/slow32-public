@@ -698,6 +698,7 @@ static const char *const g_libsyms[] = {
     "cob_register_fn",
     "cob_register_nested",
     "cob_release",
+    "cob_release_range",
     "cob_release_short",
     "cob_resolve",
     "cob_resolve_fn",

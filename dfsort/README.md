@@ -38,7 +38,8 @@ the same), `ZD` (zoned decimal: overpunched sign, trailing or leading
 with blanks to LENGTH for the sort and written back trimmed -- the form
 most SLOW-32 files take, and not in DFSORT, whose variable records carry
 an RDW. `SUM` collapses records equal on the sort fields into the first,
-with the named numeric fields summed (`NONE`: kept as is). `INREC`
+with the named numeric fields summed (`NONE`: kept as is); a text line
+shorter than a summed field becomes long enough to hold it. `INREC`
 reformats before the sort, `OUTREC` after.
 
 **OUTFIL**: any number of statements. After the sort (and SUM and the

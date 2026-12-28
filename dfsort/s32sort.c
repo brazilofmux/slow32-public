@@ -481,15 +481,16 @@ static void parse_joinkeys(void)
 
 static void parse_join(void)
 {
-    char w[32];
+    char w[32]; int f1 = 0, f2 = 0;
     while (word(w, sizeof w)) {
         if (!strcmp(w, "UNPAIRED")) { join_unpaired1 = join_unpaired2 = 1; }
-        else if (!strcmp(w, "F1")) { join_unpaired2 = 0; join_unpaired1 = 1; }
-        else if (!strcmp(w, "F2")) { if (join_unpaired1 && !join_unpaired2 && 0) {} join_unpaired2 = 1; }
+        else if (!strcmp(w, "F1")) f1 = 1;
+        else if (!strcmp(w, "F2")) f2 = 1;
         else if (!strcmp(w, "ONLY")) join_only = 1;
         else syntax("unknown JOIN keyword");
         if (!accept(',')) break;
     }
+    if (f1 || f2) { join_unpaired1 = f1; join_unpaired2 = f2; }     /* UNPAIRED alone is both; a file named, that one */
 }
 
 static void parse_reformat(void)
@@ -951,7 +952,12 @@ int main(int argc, char **argv)
         unsigned kcmp = klen - 4;                                       /* the key without the arrival number */
         while ((e = xs_next(&xs)) != 0) {
             if (have && !memcmp(hk, e, kcmp)) {
-                for (unsigned i = 0; i < nsumf; i++) enc_num(held, &sumf[i], dec_num(held, &sumf[i]) + dec_num(e + klen, &sumf[i]));
+                for (unsigned i = 0; i < nsumf; i++) {
+                    enc_num(held, &sumf[i], dec_num(held, &sumf[i]) + dec_num(e + klen, &sumf[i]));
+                    /* a line that ended before the field is as long as the field now: written back trimmed, the sum lost its last digits */
+                    unsigned end = (unsigned)(sumf[i].pos + sumf[i].len);
+                    if (rec_text && line_len(held, rec_len) < end) set_line_len(held, rec_len, end);
+                }
                 continue;
             }
             if (have) emit(out, held);

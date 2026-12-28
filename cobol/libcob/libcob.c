@@ -4728,7 +4728,8 @@ static int rel_start(cob_file *f, int op)
 typedef struct {
     const cob_sort_key *keys; int nkeys;
     const unsigned char *coll;      /* SORT ... COLLATING SEQUENCE: the alphabet's ranks, or 0 */
-    unsigned klen;                  /* the normalized key (below) */
+    unsigned klen;                  /* the normalized key (below), and vl */
+    unsigned vl;                    /* an SD of variable-length records: 4, the bytes of the record's length, after the key's arrival number where no comparison comes to them; else 0 */
     unsigned char *kbuf;            /* one key, built at RELEASE */
     unsigned n;                     /* records released: the arrival number */
     xsort xs;                       /* the engine: entries of klen + recsize */
@@ -4878,7 +4879,8 @@ void cob_sort_begin(cob_file *sd, const cob_sort_key *keys, int nkeys, int dups,
     cob_sorter *so = calloc(1, sizeof *so);
     if (!so) cob_fatal("SORT: out of memory");
     so->keys = keys; so->nkeys = nkeys; so->coll = coll;
-    so->klen = sort_klen(so);
+    so->vl = sd->varying ? 4 : 0;
+    so->klen = sort_klen(so) + so->vl;
     so->kbuf = malloc(so->klen);
     if (!so->kbuf) cob_fatal("SORT: out of memory");
     xs_init(&so->xs, so->klen + sd->recsize, so->klen, sort_budget(), sort_fan(), file_name(sd), cob_fatal);
@@ -4907,17 +4909,46 @@ int cob_merge_sequence_error(void) { int e = cob_merge_seq_err; cob_merge_seq_er
 /* RELEASE of an 01 shorter than the SD's longest: the sort's records are
  * of one length, so the rest is spaces, not the record before's */
 void cob_release(cob_file *sd);
+/* the record in the SD's area joins the set, len bytes of it its own: an SD
+ * of variable-length records keeps the length with the record */
+static void sort_put(cob_file *sd, cob_sorter *so, unsigned len)
+{
+    sort_key_build(so, sd->record, so->n, so->kbuf);
+    if (so->vl) memcpy(so->kbuf + so->klen - 4, &len, 4);
+    xs_put(&so->xs, so->kbuf, sd->record);
+    so->n++;
+}
+static unsigned sort_len(const cob_sorter *so, const unsigned char *e, unsigned recsize)
+{
+    unsigned len = recsize;
+    if (so->vl) memcpy(&len, e + so->klen - 4, 4);
+    return len;
+}
+/* RELEASE with DEPENDING ON: the item outside the RECORD clause's range
+ * (2023 13.18.43.4 rule 14b, EC-SORT-MERGE-RELEASE) */
+int cob_release_range(cob_file *sd)
+{
+    if (!sd->dep_item) return 0;
+    long long d = cob_get_num(sd->dep_item, (const cob_desc *)sd->dep_desc);
+    return d < (long long)sd->minlen || d > (long long)sd->recsize;
+}
 void cob_release_short(cob_file *sd, int len)
 {
-    if (len >= 0 && (unsigned)len < sd->recsize) memset(sd->record + len, ' ', sd->recsize - (unsigned)len);
-    cob_release(sd);
+    cob_sorter *so = sorter_of(sd, "RELEASE");
+    unsigned n = len >= 0 && (unsigned)len < sd->recsize ? (unsigned)len : sd->recsize;
+    if (sd->dep_item) { cob_release(sd); return; }         /* the item gives the length, not the 01 (rule 13a) */
+    memset(sd->record + n, ' ', sd->recsize - n);
+    sort_put(sd, so, n);
 }
 void cob_release(cob_file *sd)
 {
     cob_sorter *so = sorter_of(sd, "RELEASE");
-    sort_key_build(so, sd->record, so->n, so->kbuf);
-    xs_put(&so->xs, so->kbuf, sd->record);
-    so->n++;
+    unsigned len = sd->recsize;
+    if (so->vl && sd->dep_item) {
+        if (cob_release_range(sd)) cob_fatal("RELEASE: the record's length is outside the SD's RECORD VARYING range");
+        len = (unsigned)cob_get_num(sd->dep_item, (const cob_desc *)sd->dep_desc);
+    }
+    sort_put(sd, so, len);
 }
 
 /* a record moves between a file's area and the SD's as a group MOVE would */
@@ -4928,18 +4959,36 @@ static void sort_copy(char *dst, unsigned dn, const char *src, unsigned sn)
     if (k < dn) memset(dst + k, ' ', dn - k);
 }
 
+/* a record just read by USING or MERGE joins the set.  An SD of
+ * variable-length records takes the length it was read with, whatever the
+ * SD's DEPENDING ON item holds, and that is in the SD's range or the
+ * statement ends (2023 14.9.40.4 rule 12b, 14.9.24.4 rule 8); a line of a
+ * line sequential file shorter than the least is filled to it. */
+static void sort_take(cob_file *sd, cob_sorter *so, cob_file *in)
+{
+    int invar = in->varying && in->org != COB_ORG_LINESEQ;
+    unsigned len = in->last_len || invar ? in->last_len : in->recsize;
+    sort_copy(sd->record, sd->recsize, in->record, len);
+    if (so->vl) {
+        if (in->org == COB_ORG_LINESEQ && len < sd->minlen) len = sd->minlen;
+        if (len < sd->minlen || len > sd->recsize) {
+            char m[160]; snprintf(m, sizeof m, "SORT or MERGE USING: a record of %u bytes, and the sort file's are %u to %u", len, sd->minlen, sd->recsize);
+            cob_fatal(m);
+        }
+    }
+    sort_put(sd, so, len);
+}
+
 /* USING: every record of a file, read as that file reads */
 void cob_sort_using(cob_file *sd, cob_file *in)
 {
     cob_sorter *so = sorter_of(sd, "SORT USING");
-    (void)so;
     if (cob_open(in, COB_OPEN_INPUT) == 2) cob_fatal("SORT USING: cannot open the input file");
     for (;;) {
         int r = cob_read(in);
         if (r == 1) break;
         if (r == 2) cob_fatal("SORT USING: read failed");
-        sort_copy(sd->record, sd->recsize, in->record, in->last_len ? in->last_len : in->recsize);
-        cob_release(sd);
+        sort_take(sd, so, in);
     }
     cob_close(in);
 }
@@ -4955,14 +5004,13 @@ void cob_merge_using(cob_file *sd, cob_file *in)
         int r = cob_read(in);
         if (r == 1) break;
         if (r == 2) cob_fatal("MERGE USING: read failed");
-        sort_copy(sd->record, sd->recsize, in->record, in->last_len ? in->last_len : in->recsize);
-        cob_release(sd);
+        sort_take(sd, so, in);
         /* each USING file is in key order already (2023 14.9.24.4 rule 6):
          * a record before its predecessor is EC-SORT-MERGE-SEQUENCE, which
          * the compiler raises after this call when its checking is on;
          * the keys compare by memcmp, the sequence number last */
         if (prev) {
-            if (have && memcmp(prev, so->kbuf, so->klen - 4) > 0) cob_merge_seq_err = 1;
+            if (have && memcmp(prev, so->kbuf, so->klen - 4 - so->vl) > 0) cob_merge_seq_err = 1;
             memcpy(prev, so->kbuf, so->klen); have = 1;
         }
     }
@@ -4994,14 +5042,24 @@ void cob_sort_giving(cob_file *sd, cob_file *out)
     so->giving = g; so->giving[so->ngiving++] = out;
 }
 
+/* A GIVING file of variable-length records gets each record at its own
+ * length, whatever its DEPENDING ON item holds (2023 14.9.40.4 rule 15b):
+ * for the WRITE the item is this module's own. */
 static void sort_write_giving(cob_file *sd, cob_sorter *so)
 {
+    static unsigned glen; static cob_desc gdesc;
+    gdesc.cat = COB_NUM; gdesc.usage = COB_U_BINARY; gdesc.digits = 9; gdesc.size = 4;
     const unsigned char *e;
     while ((e = xs_next(&so->xs)) != 0)
         for (int i = 0; i < so->ngiving; i++) {
             cob_file *out = so->giving[i];
-            sort_copy(out->record, out->recsize, (const char *)e + so->klen, sd->recsize);
-            if (cob_write(out, 0, 0, 0) == 2) cob_fatal("SORT GIVING: write failed");
+            glen = sort_len(so, e, sd->recsize);
+            sort_copy(out->record, out->recsize, (const char *)e + so->klen, glen);
+            void *di = out->dep_item; const void *dd = out->dep_desc;
+            if (out->varying && out->org != COB_ORG_LINESEQ) { out->dep_item = &glen; out->dep_desc = &gdesc; }
+            int rc = cob_write(out, 0, 0, 0);
+            out->dep_item = di; out->dep_desc = dd;
+            if (rc == 2) cob_fatal("SORT GIVING: write failed");
         }
     for (int i = 0; i < so->ngiving; i++) cob_close(so->giving[i]);
 }
@@ -5014,7 +5072,8 @@ int cob_return(cob_file *sd)
     const unsigned char *e = xs_next(&so->xs);
     if (!e) { sd->at_eof = 1; return file_result(sd, "10", ""); }
     memcpy(sd->record, e + so->klen, sd->recsize);
-    sd->last_len = sd->recsize;
+    sd->last_len = sort_len(so, e, sd->recsize);
+    if (so->vl && sd->dep_item) cob_put_num(sd->dep_item, (const cob_desc *)sd->dep_desc, (long long)sd->last_len, 0);   /* 2023 13.18.43.4 rule 15 */
     return file_result(sd, "00", "");
 }
 

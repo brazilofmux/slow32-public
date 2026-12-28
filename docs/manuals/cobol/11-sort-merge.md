@@ -134,6 +134,11 @@ RETURN sort-file [RECORD] [INTO identifier]
 [END-RETURN]
 ```
 
+When the `SD` has `RECORD IS VARYING`, every record keeps the length it
+was released with, and `RETURN` sets the `DEPENDING ON` item to it.
+`USING` takes the length each record was read with, and `GIVING` a file
+of variable-length records writes it at that length.
+
 A procedure can do anything a program can except start another sort
 or merge; it may read and write files of its own.  It should end by
 reaching its last paragraph, not leave by `GO TO`.  `RELEASE` is allowed only in an input procedure and

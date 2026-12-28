@@ -263,6 +263,7 @@ static void parse_sort(void)
     emit_file_addr("r3", sd); emit_call("cob_sort_end");
 }
 
+static int record_odo_length(File *f, const Ref *rec, int slot);        /* fileio.h */
 /* RELEASE record [FROM x] */
 static void parse_release(void)
 {
@@ -273,8 +274,15 @@ static void parse_release(void)
     emit_file_addr("r3", f);
     emit_ec_query("EC-FLOW-RELEASE", "cob_sort_under_way", 0);        /* RELEASE outside its SORT (2023 14.9.32.4 rule 1) */
     emit_file_addr("r3", f);
-    if (rec.sym->size < f->recsize) { emit_li("r4", rec.sym->size); emit_call("cob_release_short"); }
+    if (f->varying && f->dep_name[0]) {
+        emit_ec_query("EC-SORT-MERGE-RELEASE", "cob_release_range", 1);   /* the length item out of range (2023 13.18.43.4 rule 14b) */
+        emit_file_addr("r3", f);
+    }
+    int lslot = g_slot_base++;
+    if (f->varying && record_odo_length(f, &rec, lslot)) { emit_file_addr("r3", f); emit("\tldw r4, sp+%d", SLOT(lslot)); emit_call("cob_release_short"); }
+    else if (rec.sym->size < f->recsize) { emit_li("r4", rec.sym->size); emit_call("cob_release_short"); }
     else emit_call("cob_release");
+    g_slot_base--;
 }
 
 /* RETURN sd [RECORD] [INTO x] AT END ... [NOT AT END ...] [END-RETURN] */

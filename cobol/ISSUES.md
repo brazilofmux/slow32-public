@@ -7300,3 +7300,24 @@ A group's last lines that print nothing still do not count in the fit test
 measured on do not.  That one is by choice.
 
 Test free/rwfit.
+
+### 159. SORT and MERGE kept no record's own length (2026-12-28, fixed)
+
+An SD with RECORD IS VARYING (or RECORD CONTAINS m TO n) was sorted as records
+of the longest length.
+
+- RETURN did not set the DEPENDING ON item, which kept what the last RELEASE
+  left in it, and RETURN INTO moved the longest length (2023 13.18.43.4 rules
+  15 and 16).
+- GIVING a file of variable-length records wrote every one at whatever its
+  DEPENDING ON item held, or at the longest: each goes out at its own length
+  (14.9.40.4 rule 15b).  The records themselves were right but for the spaces
+  after them.
+- A length outside the RECORD clause's range at a RELEASE was taken:
+  EC-SORT-MERGE-RELEASE, and the run ends (rule 14b), as it does for a record
+  read by USING that is outside it.
+
+The length is four bytes after the key's arrival number, where no comparison
+comes to them; an SD of fixed length has none.
+
+Test free/sortvary.
