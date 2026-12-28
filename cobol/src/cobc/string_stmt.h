@@ -287,6 +287,23 @@ static void parse_unstring_1(void)
         if (has_d[i]) { ro.ref = dlm[i]; ro.line = dlm[i].line; nat_class_check(&ro, nat, "UNSTRING", urule); }
     }
 
+    {   /* every operand is identified first (2023 14.6.4; 85's rule in its
+         * list of changes, 34), though the receivers before it change its
+         * subscripts */
+        Ref *was = xmalloc(sizeof *was * (size_t)(3 * n + 2)); int nw = 0;
+        for (int i = 0; i < n; i++) {
+            Ref own[3]; int no = 0;
+            own[no++] = rcv[i]; if (has_d[i]) own[no++] = dlm[i]; if (has_c[i]) own[no++] = cnt[i];
+            /* the runtime takes one INTO phrase's three together */
+            ref_pin(&rcv[i], was, nw);
+            if (has_d[i]) ref_pin(&dlm[i], was, nw);
+            if (has_c[i]) ref_pin(&cnt[i], was, nw);
+            for (int k = 0; k < no; k++) was[nw++] = own[k];
+        }
+        if (has_ptr) { Ref p = ptr; ref_pin(&ptr, was, nw); was[nw++] = p; }
+        if (has_tly) ref_pin(&tly, was, nw);
+        free(was);
+    }
     /* begin: the source, its length, the pointer */
     if (has_ptr) {
         Arg a[2] = { arg_ref(&ptr), arg_desc(sym_desc(ptr.sym)) }; emit_args(a, 2); emit_call("cob_load_int");

@@ -592,6 +592,11 @@ static void parse_inspect_1(void)
      * item or part, no BEFORE/AFTER, not BACKWARD, single-byte characters --
      * CONVERTING literal TO literal, or one TALLYING phrase FOR CHARACTERS
      * or FOR ALL of one byte, a literal; the runtime drives the sweep kernel */
+    {   /* every tally is identified first (2023 14.9.22.4 rule 6) */
+        Ref was[32];
+        for (int i = 0; i < ntl; i++) was[i] = tl[i].tally;
+        for (int i = 1; i < ntl; i++) ref_pin(&tl[i].tally, was, i);
+    }
     int plain = !fsubj && !g_insp_nat && !backward && w == 1 && (itemo.ref.rm || !is_numeric_sym(item.sym));
     if (plain && converting && !crg.hb && !crg.ha && !conv_szchk && from.kind == O_STR && to.kind == O_STR && from.tok->len == to.tok->len && from.tok->len > 0) {
         Arg a[5], x;
@@ -1331,9 +1336,10 @@ static void parse_search(void)
             emit_jump(Latend);
             emit_label(Lok);
         }
+        Opnd ixo; memset(&ixo, 0, sizeof ixo); ixo.kind = O_REF; ixo.ref = ixr; ixo.line = t.line;
+        if (!all) { emit_hot_value(&ixo); emit("\tbge r0, r1, .L%d", Latend); }     /* an index of zero or less: unsuccessful (rule 4) */
         emit_label(Ltop);
         /* at end when the index passes the bound */
-        Opnd ixo; memset(&ixo, 0, sizeof ixo); ixo.kind = O_REF; ixo.ref = ixr; ixo.line = t.line;
         emit_hot_value(&ixo);
         if (!tbl->odo_dep_sym && !tbl->dyn && !g_nohx) {          /* a fixed bound: no spill */
             emit_li("r2", tbl->occurs);

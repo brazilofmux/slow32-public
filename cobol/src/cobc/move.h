@@ -1070,6 +1070,65 @@ static int move_needs_temp(const Opnd *src, const Ref *dst, int n)
     return 0;
 }
 
+/* ---- an operand identified at the start of its statement ----------------
+ * A statement whose text identifies every operand first (2023 14.6.4) and
+ * then stores into several: a subscript or a reference modifier that shares
+ * storage with a receiver stored before the operand is used is worked out
+ * at the start, into a compiler-made integer that takes its place. */
+
+/* does what r's subscripts and reference modifier name share storage with
+ * one of the n receivers? */
+static int ref_shares(const Ref *r, const Ref *dst, int n)
+{
+    MvShare m = { dst, n + 1, r->line, 0 };
+    for (int k = 0; k < r->nsub; k++) {
+        if (r->sub[k].sym == &g_subx) expr_names(r->sub[k].x, mv_shares, &m);
+        else if (r->sub[k].sym) mv_shares(r->sub[k].sym, &m);
+    }
+    if (r->rm_sx) expr_names(r->rm_sx, mv_shares, &m);
+    if (r->rm_lx) expr_names(r->rm_lx, mv_shares, &m);
+    return m.shares;
+}
+
+static Sym *pin_temp(int line)
+{
+    FDesc fd; memset(&fd, 0, sizeof fd);
+    fd.size = 4; fd.usage = U_SINT; snprintf(fd.pic, sizeof fd.pic, "-");
+    return ftemp_new(&fd, line);
+}
+static Sym *pin_expr(Expr *e, int line)
+{
+    Sym *t = pin_temp(line);
+    emit_expr_pos(e);
+    emit_la("r2", g_sym[t->record].label);
+    emit("\tstw r2+0, r1");
+    return t;
+}
+static Expr *pin_name(Sym *t, int line)
+{
+    Opnd *o = xmalloc(sizeof *o); memset(o, 0, sizeof *o); o->kind = O_REF; o->ref = ftemp_ref(t, line); o->line = line;
+    Expr *e = xmalloc(sizeof *e); memset(e, 0, sizeof *e); e->o = o;
+    return e;
+}
+static void ref_pin(Ref *r, const Ref *dst, int n)
+{
+    if (!n || !ref_shares(r, dst, n)) return;
+    for (int k = 0; k < r->nsub; k++) {
+        Sym *s = r->sub[k].sym, *t;
+        if (!s) continue;
+        if (s == &g_subx) t = pin_expr(r->sub[k].x, r->line);
+        else {
+            t = pin_temp(r->line);
+            Ref tr = ftemp_ref(t, r->line);
+            Opnd o; memset(&o, 0, sizeof o); o.kind = O_REF; o.ref.sym = s; o.ref.line = o.line = r->line;
+            emit_move(&o, &tr);
+        }
+        r->sub[k].sym = t; r->sub[k].x = NULL;
+    }
+    if (r->rm_sx) r->rm_sx = pin_name(pin_expr(r->rm_sx, r->line), r->line);
+    if (r->rm_lx) r->rm_lx = pin_name(pin_expr(r->rm_lx, r->line), r->line);
+}
+
 static int lw_move(Opnd *src, Ref *dst, int n, int src_tp);     /* lower.h */
 static void parse_move(void)
 {

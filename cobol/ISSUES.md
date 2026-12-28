@@ -7785,4 +7785,27 @@ From a list of shapes that had found faults in another compiler, tried here:
   counter after an ALL or LEADING phrase was taken for one more operand, and
   FOR refused.
 
-Test free/setonce.  No random tester writes a SET with several receivers.
+Test free/setonce.  Random programs of it: ISSUES-179.
+
+### 179. Operands identified after a receiver had changed their subscripts (2026-12-28, fixed)
+
+`regression/fuzz/cobidx.py` writes statements whose receivers subscript the
+other operands -- SET, MOVE, the arithmetic verbs, SEARCH, PERFORM VARYING,
+INSPECT, STRING, UNSTRING over tables with index-names, index data items and
+small integers -- on a model that identifies each operand when the text says.
+Fixed:
+
+- INSPECT TALLYING A FOR ... T (A) FOR ...: T (A) was found after A had been
+  counted up.  Every operand is identified first (2023 14.9.22.4 rule 6).
+- UNSTRING ... INTO A T (A) TALLYING IN T (A): the same, for receivers,
+  DELIMITER IN, COUNT IN, POINTER and TALLYING IN (14.6.4; X3.23-1985's list
+  of changes, 34).
+- DIVIDE T (A) BY 5 GIVING A REMAINDER R: the remainder was worked out from
+  the new T (A).  The dividend and divisor are kept when the quotient's item
+  shares storage with them or with their subscripts.
+- SEARCH with an index of zero or less read in front of the table.  It is
+  unsuccessful at once (2023 14.9.37.4 rule 4).
+
+`ref_pin` (move.h) works an operand's subscripts out at the start, into
+compiler-made integers, only when a receiver before it shares storage with
+one.  Test free/identonce.

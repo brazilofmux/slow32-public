@@ -723,6 +723,14 @@ cd ~/slow-32/regression/fuzz && ./cobscr.py run -n 3000
 # libcob/esql.c or cobc's esql.h.
 cd ~/slow-32/regression/fuzz && ./cobsql.py run -n 2000
 
+# And for subscripts and indexes: cobidx.py writes statements whose receivers
+# subscript the other operands -- SET, MOVE, arithmetic, SEARCH, PERFORM VARYING,
+# INSPECT, UNSTRING -- on a model that identifies each operand when the text says.
+# Its first run (2026-12-28) found four that did it too late (cobol ISSUES-179).
+# ~2,500 a minute.  After a change to cobc's move.h, arith.h, arith_reg.h,
+# goto_set.h, string_stmt.h, or verbs.h.
+cd ~/slow-32/regression/fuzz && ./cobidx.py run -n 3000
+
 # cobol/tests/gen has more, a generator to an area (its README.md): the
 # suite runs a few fixed seeds of each, and other seeds find other things.
 # Seeds from 5001 (2026-12-28) found PERFORM VARYING ... AFTER running a loop

@@ -1324,7 +1324,8 @@ static void emit_divide_giving(Arith *st, Opnd *dividend, Opnd *divisor)
     else if (mode != 1) {
         /* The remainder is of the dividend and the divisor as they were:
          * when the quotient's item is one of them (DIVIDE D INTO N GIVING
-         * D REMAINDER R), its value is kept before the quotient is stored
+         * D REMAINDER R) or subscripts one (DIVIDE T (Q) BY 5 GIVING Q
+         * REMAINDER R, ISSUES-179), its value is kept before the quotient is stored
          * over it.  The remainder was worked out from the quotient where
          * the divisor had been -- 10 / 4 left 0, not 2 (tests/gen/
          * gen-native.py found it; tests/free/divremgiving). */
@@ -1333,7 +1334,7 @@ static void emit_divide_giving(Arith *st, Opnd *dividend, Opnd *divisor)
             for (int k = 0; k < 2; k++) {
                 Opnd *o = k ? divisor : dividend;
                 int same = 0;
-                for (int i = 0; i < nr; i++) if (o->kind == O_REF && o->ref.sym == rs[i].sym) same = 1;
+                for (int i = 0; i < nr; i++) if (o->kind == O_REF && (o->ref.sym == rs[i].sym || rec_base(o->ref.sym) == rec_base(rs[i].sym) || ref_shares(&o->ref, &rs[i], 1))) same = 1;
                 if (!same) continue;
                 FDesc fd; memset(&fd, 0, sizeof fd); fd.group = 1; fd.size = 64;       /* a cob_wnum, with room */
                 kd[k] = ftemp_new(&fd, o->line);

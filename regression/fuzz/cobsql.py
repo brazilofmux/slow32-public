@@ -475,6 +475,9 @@ class Prog:
 
     # ---- the program
 
+    def about(s, body):
+        return ['01 %s %s.' % (v.name, v.pic()) for v in s.vars if v.name in body] + ['%s: %s' % (c[0], s.fill(c[1], c[2])) for c in s.curs if c[0] in body]
+
     def answer(s, ops=None):
         m = Model(s); out = []
         for i, o in enumerate(s.stmts if ops is None else ops):
@@ -501,7 +504,7 @@ class Prog:
 def run_ours(p, d, emu, ops=None):
     for n in os.listdir(d): os.unlink(os.path.join(d, n))
     src = os.path.join(d, 'p.cbl'); open(src, 'w').write(p.source(ops))
-    q = subprocess.run(['bash', os.path.join(ROOT, 'cobol', 'compile.sh'), '-free', '-std=%d' % p.std, src, '-o', os.path.join(d, 'p.s32x')], capture_output=True, text=True)
+    q = subprocess.run(['bash', os.path.join(ROOT, 'cobol', 'compile.sh'), '-free'] + (['-std=%d' % p.std] if p.std > 85 else []) + [src, '-o', os.path.join(d, 'p.s32x')], capture_output=True, text=True)
     if q.returncode: return ['BUILD ' + '\n'.join(l for l in (q.stdout + q.stderr).splitlines() if 'warning' not in l)[:500]]
     try: q = subprocess.run([emu, '-q', 'p.s32x'], cwd=d, capture_output=True, text=True, errors='replace', timeout=60)
     except subprocess.TimeoutExpired: return ['TIMEOUT']
@@ -512,7 +515,11 @@ def run_ours(p, d, emu, ops=None):
 
 def shrink(p, d, emu):
     """the fewest statements that still differ"""
-    ops = list(p.stmts); bad = lambda o: first_diff(p.answer(o), run_ours(p, d, emu, o))
+    ops = list(p.stmts)
+
+    def bad(o):
+        try: return first_diff(p.answer(o), run_ours(p, d, emu, o))
+        except Skip: return False
     step = max(len(ops) // 2, 1)
     while True:
         i, done = 0, False
@@ -534,16 +541,14 @@ def check(seed, emu, tmp, why=True):
         ops = shrink(p, d, emu)
         x = first_diff(p.answer(ops), run_ours(p, d, emu, ops))
         body = '\n    '.join(l for o in ops for l in o.src)
-        used = [v for v in p.vars if v.name in body]
-        return seed, 'std %d\n    %s\n    %s\n    %s\n    want %s\n    got  %s' % (p.std, '\n    '.join('01 %s %s.' % (v.name, v.pic()) for v in used),
-            '\n    '.join('%s: %s' % (c[0], p.fill(c[1], c[2])) for c in p.curs if c[0] in body), body, x[1], x[2])
+        return seed, '\n    '.join(['std %d' % p.std] + p.about(body) + [body, 'want %s' % x[1], 'got  %s' % x[2]])
     except Exception as e:
         import traceback
         return seed, 'the model: ' + traceback.format_exc()[-500:]
     finally: shutil.rmtree(d, ignore_errors=True)
 
 
-def main():
+def main(name='cobsql'):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0]); sub = ap.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('run'); r.add_argument('-n', type=int, default=500); r.add_argument('-s', type=int, default=1); r.add_argument('-j', type=int, default=8)
     sh, rd = sub.add_parser('show'), sub.add_parser('reduce')
@@ -559,7 +564,7 @@ def main():
     with cf.ThreadPoolExecutor(a.j) as ex:
         for s, why in ex.map(lambda s: check(s, a.emu, tmp), range(a.s, a.s + a.n)):
             if why: bad += 1; print('seed %d: %s' % (s, why), flush=True)
-    print('cobsql: %d programs, %d wrong' % (a.n, bad))
+    print('%s: %d programs, %d wrong' % (name, a.n, bad))
     return 1 if bad else 0
 
 
