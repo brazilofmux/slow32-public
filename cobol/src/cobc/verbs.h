@@ -1013,6 +1013,9 @@ static void parse_initialize(void)
                 continue;
             }
             if (t->dynl) { long sub0[MAXDIM]; init_dynl_zero(t, r, sub0, r->nsub, r->line); continue; }   /* its length to zero (14.9.20.4 rule 7) */
+            if (r->rm && t->bitgroup) {             /* an occurring bit group's: its items, not the filler bits between them */
+                long sub0[MAXDIM] = { 0 }; init_replace_walk(t, r, PIC_BOOLEAN, &fig_zero, sub0, r->nsub, r->line, 0); continue;
+            }
             if (r->rm) { emit_move(&fig_zero, r); continue; }      /* a bit array's element */
             Sym tmp; memset(&tmp, 0, sizeof tmp);
             tmp.image = xmalloc(t->size); tmp.image_size = t->size;

@@ -251,7 +251,7 @@ static void emit_push_opnd(Opnd *o)
 static int paren_is_condition(void)
 {
     int depth = 0, words = 0;
-    Tok *only = NULL;
+    Tok *only = NULL, *first = NULL;
     for (int i = g_tp; i < g_ntok; i++) {
         Tok *t = &g_tok[i];
         if (t->kind == T_LP) depth++;
@@ -266,13 +266,16 @@ static int paren_is_condition(void)
              * -- ( a OMITTED ) is a condition (X-COBOL's cobcurses) */
             if (g_std >= 2002 && (!strcmp(t->s, "omitted") || !strcmp(t->s, "boolean"))) return 1;
             for (int k = 0; k < g_nclass; k++) if (!strcmp(t->s, g_class[k].name)) return 1;
-            words++; only = t;
+            words++; only = t; if (!first) first = t;
         }
         else if (t->kind == T_PERIOD || t->kind == T_EOF) break;
     }
-    /* (cond-name) alone is a condition */
-    if (words == 1 && only) {
-        for (int i = g_sym_base; i < g_nsym; i++) if (g_sym[i].is_cond && !strcmp(g_sym[i].name, only->s)) return 1;
+    /* (cond-name) alone is a condition; with subscripts or qualifiers too,
+     * its name being the first word -- unless a data item has the name */
+    if (first) {
+        int cond = 0, data = 0;
+        for (int i = g_sym_base; i < g_nsym; i++) if (!strcmp(g_sym[i].name, first->s)) { if (g_sym[i].is_cond) cond = 1; else data = 1; }
+        if (cond && (!data || (words == 1 && only))) return 1;
     }
     return 0;
 }
@@ -304,7 +307,7 @@ static void parse_compute_stmt(void)
         parse_bexpr();
         if (g_bexpr_all) die_at(rs[0].line, "a boolean COMPUTE's expression cannot be an ALL literal alone (2023 14.9.8.3 rule 3)");
         for (int i = 0; i < nr; i++) {
-            Arg a[2] = { arg_ref(&rs[i]), rs[i].rm ? (rs[i].rm_len ? arg_desc(bool_desc((int)rs[i].rm_len)) : arg_rdesc(&rs[i])) : arg_desc(sym_desc(rs[i].sym)) };
+            Arg a[2] = { arg_ref(&rs[i]), bool_recv_desc(&rs[i]) };
             emit_args(a, 2);
             emit_call("cob_bstore");
         }

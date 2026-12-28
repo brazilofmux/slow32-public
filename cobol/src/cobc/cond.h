@@ -30,8 +30,11 @@ static int bool_opnd_len(const Opnd *o);
 /* a boolean operand whose positions are known only at run time: a
  * reference modification with a computed length, or a function result
  * of run-time length (cobol ISSUES-94 B4) */
+static int bool_len_dynamic(const Opnd *o);
+static int bx_len_dynamic(const BExpr *b) { return b && (b->op ? bx_len_dynamic(b->l) || bx_len_dynamic(b->r) : bool_len_dynamic(b->o)); }
 static int bool_len_dynamic(const Opnd *o)
 {
+    if (o->kind == O_BEXPR) return bx_len_dynamic(o->bx);           /* any operand's: the longest gives the value its length */
     if (o->kind == O_REF) return o->ref.rm && !o->ref.rm_len && !o->ref.rm_odo;
     if (o->kind == O_FUNC) return o->fvar;
     return 0;
@@ -316,8 +319,8 @@ static void emit_bexpr(BExpr *b)
 }
 
 /* does the parenthesis at the cursor open a boolean expression: a boolean
- * operator before its match */
-static int paren_is_boolean(void)
+ * operator before its match, or a boolean operand first in it */
+static int paren_has_bool_op(void)
 {
     int depth = 0;
     for (int i = g_tp; i < g_ntok; i++) {
@@ -327,6 +330,18 @@ static int paren_is_boolean(void)
         else if (bool_op(&g_tok[i])) return 1;
     }
     return 0;
+}
+static int paren_is_boolean(void)
+{
+    if (paren_has_bool_op()) return 1;
+    int start = g_tp, is = 0;
+    while (cur()->kind == T_LP) advance();
+    if ((cur()->kind == T_WORD || cur()->kind == T_STR) && at_operand()) {
+        g_noemit++; Opnd x; parse_operand(&x); g_noemit--;
+        is = opnd_is_boolean(&x);
+    }
+    g_tp = start;
+    return is;
 }
 
 /* a boolean expression as a condition operand: scanned now, emitted later */
@@ -388,7 +403,7 @@ static Cond *cond_88(Ref *r, int neg)
 {
     Sym *c = r->sym;
     Opnd p; memset(&p, 0, sizeof p);
-    p.kind = O_REF; p.ref = *r; p.ref.sym = &g_sym[c->parent]; p.line = r->line;
+    p.kind = O_REF; p.ref = *r; p.ref.sym = &g_sym[c->parent]; ref_resolve_bits(&p.ref); p.line = r->line;
     Cond *all = NULL;
     for (int i = 0; i < c->ncv; i++) {
         Opnd lo = lit_opnd(c->cv_lo[i]);

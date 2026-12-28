@@ -318,9 +318,9 @@ static int parse_ref_list(Ref *rs, int *rounded, int max, int edited_ok)
         if (n >= max) die_at(cur()->line, "too many receiving items");
         parse_ref(&rs[n]);
         Sym *d = rs[n].sym;
-        if (rs[n].rm) die_at(rs[n].line, "a reference-modified item cannot be an arithmetic receiver");
-        if (d->is_group || (d->pi.category != PIC_NUMERIC && !(edited_ok && d->pi.category == PIC_NUMERIC_EDITED) &&
-                            !(edited_ok == 2 && sym_is_boolean(d))))    /* 2: COMPUTE, whose format 2 stores a boolean */
+        int isb = edited_ok == 2 && sym_is_boolean(d);          /* 2: COMPUTE, whose format 2 stores a boolean: an item, a bit group or a part of one (2023 14.9.8.2) */
+        if (rs[n].rm && !isb) die_at(rs[n].line, "a reference-modified item cannot be an arithmetic receiver");
+        if (!isb && (d->is_group || (d->pi.category != PIC_NUMERIC && !(edited_ok && d->pi.category == PIC_NUMERIC_EDITED))))
             die_at(rs[n].line, "'%s' is not numeric", d->name);
         rounded[n] = 0;
         if (accept_word("rounded")) { rounded[n] = parse_rounded_mode(); rs[n].rtrunc = g_rtrunc; }

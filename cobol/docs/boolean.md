@@ -86,7 +86,8 @@ element's start in the array, (i - 1) * bits + start, is worked out on
 the numeric stack.
 
 SYNCHRONIZED on a bit item or bit group is the implementor's to place
-(8.5.1.6.3). Here the item starts at a byte, and whatever follows it
+(8.5.1.6.3). Here the item, and each occurrence of a table's
+(ISSUES-173), starts at a byte, and whatever follows it
 starts at the next byte (ISSUES-93).
 
 A VALUE on a bit group (GROUP-USAGE BIT) is a boolean literal, ZERO or

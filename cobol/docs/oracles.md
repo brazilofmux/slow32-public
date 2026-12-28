@@ -125,6 +125,7 @@ agrees with its documented divergence").
 | `free/fncollate` | `FUNCTION CHAR(27)`, the position `"." ALSO "*"` gives two characters | `.`, the first defined for the position (2023 15.15.4 rule 2) | `*` |
 | `free/interwide` | `MULTIPLY x BY x y`, x 12.5 and y 3 | y is **37.50**: the multiplier is taken once (the 1985 text's own expansion of `MULTIPLY a(i) BY i, a(i)`) | 468.75, the new x |
 | `free/pscalesize` | the size of a `9(2)P(3) COMP` item | **2** (the 1985 binary sizes here start at two) | 1 |
+| `free/alledit` | `MOVE ALL "AB"` to a `XX/XX` item | **AB/AB**, the repeated literal edited as any sender | ABABA |
 | `free/altkey` | READ under an alternate key WITH DUPLICATES, the next record having the same key | status **02** on that READ, whether it followed a START, a random READ or a READ NEXT (4.5.4: "equal to the value of that same key in the next record") | 02 only when the READ NEXT followed another READ NEXT |
 | `free/nestuse` (no oracle) | a containing program's `USE GLOBAL` procedure invoked for a contained program's I/O | runs, control returns after the statement (X3.23 USE general rules; NIST IC233A/IC234A agree) | 4.0-early-dev hangs after the procedure; the harness now times every oracle run out at 60 s |
 | `free/picmix` | `MOVE 12300 TO` an item `PICTURE ZZZPP`; `45678` likewise, moved back to `9(5)` | `123`; `456` and `45600` (X3.23 5.3.9: P scaling positions, the stored digits the high ones) | `  1`; `  4` and `00400` -- 4.0-early-dev scales by the P count twice |

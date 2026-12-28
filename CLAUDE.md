@@ -674,6 +674,16 @@ cd ~/slow-32/regression/fuzz && ./cobdata.py run -n 2000
 # cobc's arith.h, arith_reg.h, expr.h or lower.h.
 cd ~/slow-32/regression/fuzz && ./cobarith.py run -n 5000
 
+# And for boolean data: cobbit.py makes records of PICTURE 1 items -- bits,
+# characters, national; bit groups and tables, ALIGNED, SYNCHRONIZED -- and
+# MOVE, COMPUTE, conditions, SET, INITIALIZE and EVALUATE over them, with every
+# operator and computed subscripts and parts, on a model of the record's bits.
+# Its first run (2026-12-28) had nearly every program wrong: COMPUTE into a
+# bit table wrote over what follows it (cobol ISSUES-173).  ~4,000 a minute.
+# After a change to cobc's layout.h, move.h, cond.h or args.h, or libcob's
+# cob_b functions.
+cd ~/slow-32/regression/fuzz && ./cobbit.py run -n 3000
+
 # cobol/tests/gen has more, a generator to an area (its README.md): the
 # suite runs a few fixed seeds of each, and other seeds find other things.
 # Seeds from 5001 (2026-12-28) found PERFORM VARYING ... AFTER running a loop

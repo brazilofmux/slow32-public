@@ -769,7 +769,7 @@ static void parse_set(void)
                 Opnd v = lit_opnd(c->cv_lo[0]);
                 if (c->cv_all & 1u) v.kind = O_ALL;
                 recv_calls(&rs[i]);
-                Ref p = rs[i]; p.sym = &g_sym[c->parent];
+                Ref p = rs[i]; p.sym = &g_sym[c->parent]; ref_resolve_bits(&p);
                 set_cond_move(&v, &p);
             }
             return;
@@ -784,7 +784,7 @@ static void parse_set(void)
                 if (!c->cv_false) die_at(rs[i].line, "SET '%s' TO FALSE: its VALUE clause has no FALSE phrase (2023 14.9.39.3 rule 7)", c->name);
                 Opnd v = lit_opnd(c->cv_false);
                 recv_calls(&rs[i]);
-                Ref p = rs[i]; p.sym = &g_sym[c->parent];
+                Ref p = rs[i]; p.sym = &g_sym[c->parent]; ref_resolve_bits(&p);
                 set_cond_move(&v, &p);
             }
             return;

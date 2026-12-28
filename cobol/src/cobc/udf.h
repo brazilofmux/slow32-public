@@ -214,6 +214,7 @@ static int fdesc_native_int(const FDesc *d)
     }
 }
 
+static int any_picture(const char *pic, PicInfo *pi) { return bool_picture(pic, pi, 0) || nat_picture(pic, pi, 0) || pic_analyse(pic, pi) >= 0; }
 static int fdesc_match(const FDesc *a, const FDesc *b)
 {
     /* an implementor extension (docs/behavior-points.md, class E): the same
@@ -227,7 +228,8 @@ static int fdesc_match(const FDesc *a, const FDesc *b)
         a->sign_lead != b->sign_lead || a->sign_sep != b->sign_sep) return 0;
     if (!a->has_pic) return 1;
     PicInfo pa, pb;
-    if (pic_analyse(a->pic, &pa) < 0 || pic_analyse(b->pic, &pb) < 0) return 0;
+    if (!strcmp(a->pic, b->pic)) return 1;
+    if (!any_picture(a->pic, &pa) || !any_picture(b->pic, &pb)) return 0;
     return pa.category == pb.category && pa.digits == pb.digits && pa.scale == pb.scale && pa.is_signed == pb.is_signed &&
            pa.bytes == pb.bytes && !strcmp(pa.pat, pb.pat);
 }
@@ -292,7 +294,7 @@ static Sym *ftemp_new(const FDesc *d, int line)
         t->has_pic = 1; snprintf(t->pic, sizeof t->pic, "%s", d->pic);
         t->just = d->just; t->blank_zero = d->bwz; t->sign_lead = d->sign_lead; t->sign_sep = d->sign_sep;
     }
-    if (t->has_pic && !bool_picture(t->pic, &t->pi, line) && pic_analyse(t->pic, &t->pi) < 0) die_at(line, "internal: function signature picture '%s': %s", t->pic, t->pi.err);
+    if (t->has_pic && !bool_picture(t->pic, &t->pi, line) && !nat_picture(t->pic, &t->pi, line) && pic_analyse(t->pic, &t->pi) < 0) die_at(line, "internal: function signature picture '%s': %s", t->pic, t->pi.err);
     sym_finish(t);
     int zero[1] = { 0 };
     layout(idx, 0);

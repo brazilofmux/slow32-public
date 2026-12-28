@@ -360,6 +360,10 @@ static int opnd_is_boolean(const Opnd *o)
  * or truncated on the right (14.6.8.6); a boolean sender goes to an
  * alphanumeric, national or group receiver as its characters 0 and 1.
  * Numeric and edited categories are no boolean's partners either way. */
+static Arg bool_recv_desc(const Ref *r)      /* a boolean receiver's descriptor: the item's, its part's, or -- the part or the bit known only at run time -- the one made there */
+{
+    return !r->rm ? arg_desc(sym_desc(r->sym)) : r->rm_len && (r->rm_start || !r->rm_bit) ? arg_desc(part_desc(r)) : arg_rdesc(r);
+}
 static int emit_move_boolean(Opnd *src, Ref *dst)
 {
     Sym *d = dst->sym;
@@ -402,7 +406,7 @@ static int emit_move_boolean(Opnd *src, Ref *dst)
     Arg a[4];
     opnd_args(src, &a[0], &a[1], n, 0);
     a[2] = arg_ref(dst);
-    a[3] = !dst->rm ? arg_desc(sym_desc(d)) : dst->rm_len && (dst->rm_start || !dst->rm_bit) ? arg_desc(part_desc(dst)) : arg_rdesc(dst);
+    a[3] = bool_recv_desc(dst);
     emit_args(a, 4); emit_call("cob_move");
     return 1;
 }
@@ -533,7 +537,8 @@ static void emit_move(Opnd *src, Ref *dst)
         g_cen_hold++; emit_copy_fixed(a, d->size); g_cen_hold--;
         return;
     }
-    if (src->kind == O_REF && src->ref.sym->is_group && !src->ref.rm && !dst->rm && !src->ref.sym->is_cond) {
+    int sbg = src->kind == O_REF && src->ref.sym->bitgroup && !d->is_group;       /* a bit group is an elementary item (13.18.29.4 rule 1b): its bits as characters */
+    if (!sbg && src->kind == O_REF && src->ref.sym->is_group && !src->ref.rm && !dst->rm && !src->ref.sym->is_cond) {
         /* a group sending item: an alphanumeric-to-alphanumeric move whatever
          * the receiver -- no conversion, no editing (X3.23 6.18.2; NC105A
          * moves a group to numeric and to edited items and reads the bytes) */
@@ -550,7 +555,7 @@ static void emit_move(Opnd *src, Ref *dst)
         return;
     }
     if (src->kind == O_REF && !src->ref.sym->is_cond && (dst->rm || src->ref.rm) && !dst->rm_nat && !src->ref.rm_nat &&
-        ((d->is_group && !dst->user_rm) || (src->ref.sym->is_group && !src->ref.user_rm))) {
+        ((d->is_group && !dst->user_rm) || (src->ref.sym->is_group && !src->ref.user_rm && !sbg))) {
         /* a group of varying length on either side: its bytes, and the other
          * operand's, whatever their usage (85 VI-104 general rule 4; 2023
          * 14.9.25.4 rule 4; cobol ISSUES-171) */
@@ -579,8 +584,13 @@ static void emit_move(Opnd *src, Ref *dst)
         }
         if (src->kind == O_ALL && ned) { emit_move_all_numeric(src, dst, d->size); return; }
         if (src->kind == O_ALL) {
-            Arg a[4] = { arg_ref(dst), arg_imm(d->size), arg_label(lit_label((unsigned char *)src->tok->s, src->tok->len)), arg_imm(src->tok->len) };
-            emit_args(a, 4); emit_call("cob_fill_all");
+            /* the literal repeated to the item's size (X3.23-1985 IV-11), and
+             * that through the edit, as a figurative constant above: ALL "AB"
+             * to XX/XX is AB/AB (it was filled, slash and all: ISSUES-173) */
+            unsigned char *f = xmalloc((size_t)d->size); for (int k = 0; k < d->size; k++) f[k] = (unsigned char)src->tok->s[k % src->tok->len];
+            Arg a[4] = { arg_label(lit_label(f, d->size)), arg_desc(str_desc(d->size)), arg_ref(dst), arg_desc(sym_desc(d)) };
+            free(f);
+            emit_args(a, 4); emit_call("cob_move");
             return;
         }
         if (src->kind == O_REF && src->ref.sym->is_cond) die_at(src->line, "'%s' is a condition-name and cannot be moved", src->ref.sym->name);
@@ -694,7 +704,7 @@ static void emit_move(Opnd *src, Ref *dst)
              * forbids it, the NIST cases (NC105A, NC114M, NC124A) want it --
              * the digits as stored, the sign and the point unrepresented; the
              * cases win (the user's ruling, 2026-08-31) */
-            if (!is_numeric_sym(s) && s->size == d->size && !d->just) {
+            if (!is_numeric_sym(s) && s->size == d->size && !d->just && (d->is_group || !(s->bitgroup || (sym_is_boolean(s) && s->usage != U_DISPLAY)))) {     /* bits, or a boolean USAGE NATIONAL, go as characters (ISSUES-173) */
                 Arg a[2] = { arg_ref(dst), arg_ref(&src->ref) };
                 emit_copy_fixed(a, d->size);
                 return;
@@ -1005,6 +1015,21 @@ static int mv_shares(const Sym *s, const void *cx)
         if (rec_base(s) == rec_base(m->dst[i].sym)) m->shares = 1;
     return 0;
 }
+/* a record for a part of r's item, or a bit array's element, of n positions:
+ * of the part's own class -- national, boolean in the item's usage, else
+ * alphanumeric (2023 8.4.3.3.4 rule 6; it was alphanumeric for all, ISSUES-173) */
+static void part_fdesc(FDesc *fd, const Ref *r, int n)
+{
+    memset(fd, 0, sizeof *fd);
+    fd->size = n;
+    if (r->rm_bit || (sym_is_boolean(r->sym) && r->user_rm)) {
+        fd->has_pic = 1; snprintf(fd->pic, sizeof fd->pic, "1(%d)", n);
+        fd->usage = r->rm_bit ? U_BIT : r->sym->usage == U_NATIONAL ? U_NATIONAL : U_DISPLAY;
+    } else if (r->rm_nat) { fd->has_pic = 1; snprintf(fd->pic, sizeof fd->pic, "n(%d)", n); fd->usage = U_DISPLAY; fd->size = 2 * n; }     /* as a PICTURE N item's is kept */
+    else { fd->group = 1; snprintf(fd->pic, sizeof fd->pic, "-"); }
+}
+/* 1: the sender copied whole; 2: its DEPENDING ON item; 3: a part whose
+ * length is known only when it runs, with that length */
 static int move_needs_temp(const Opnd *src, const Ref *dst, int n)
 {
     if (n < 2 || src->kind != O_REF) return 0;
@@ -1013,12 +1038,12 @@ static int move_needs_temp(const Opnd *src, const Ref *dst, int n)
         int rb = rec_base(dst[i].sym);
         if (r->rm_odo) { if (r->odo_dep && rec_base(r->odo_dep) == rb) return 2; continue; }
         for (int k = 0; k < r->nsub; k++)
-            if (r->sub[k].sym == &g_subx || (r->sub[k].sym && rec_base(r->sub[k].sym) == rb)) return 1;
+            if (r->sub[k].sym == &g_subx || (r->sub[k].sym && rec_base(r->sub[k].sym) == rb)) return r->rm && !r->rm_len ? 3 : 1;
     }
     if (r->rm_odo) return 0;
     /* a reference modifier's start that is an expression: any receiver
      * may be in it */
-    if (r->rm && r->rm_len && !r->rm_bit && !r->rm_start) return 1;
+    if (r->rm && r->rm_len && !r->rm_start && (!r->rm_bit || r->user_rm)) return 1;
     /* a length that is one would need a snapshot of run-time length: not
      * done, so refused when a receiver ahead of the last shares storage
      * with an item the expressions name (docs/conformance/move.md) */
@@ -1088,7 +1113,8 @@ static void parse_move(void)
         src.ref.odo_dep = t;
     } else if (snap == 1) {
         FDesc fd; fdesc_of(&fd, src.ref.sym);
-        if (src.ref.rm) { fd.group = 1; fd.size = (int)(src.ref.rm_nat ? 2 * src.ref.rm_len : src.ref.rm_len); }
+        if (src.ref.rm) part_fdesc(&fd, &src.ref, (int)src.ref.rm_len);
+        else if (src.ref.sym->bitgroup) { Ref b = src.ref; b.rm_bit = 1; part_fdesc(&fd, &b, src.ref.sym->bits); }
         Sym *t = ftemp_new(&fd, src.line);
         Ref tr = ftemp_ref(t, src.line);
         emit_move(&src, &tr);
@@ -1099,19 +1125,21 @@ static void parse_move(void)
          * receiver changes: the bytes into a record of the item's size,
          * the length into an integer record, and the sender becomes that
          * record's part of that length (general rule 1, the snapshot) */
-        FDesc fd; memset(&fd, 0, sizeof fd); fd.group = 1; fd.size = (int)src.ref.sym->size; snprintf(fd.pic, sizeof fd.pic, "-");
+        const Sym *is = src.ref.sym;
+        FDesc fd; part_fdesc(&fd, &src.ref, src.ref.rm_bit ? is->bits : src.ref.rm_nat ? is->size / 2 : (int)is->size);
         Sym *buf = ftemp_new(&fd, src.line);
         FDesc ld; memset(&ld, 0, sizeof ld); ld.size = 4; ld.usage = U_SINT; snprintf(ld.pic, sizeof ld.pic, "-");
         Sym *lt = ftemp_new(&ld, src.line);
-        emit_ref_addr_len(&src.ref);                       /* r3 the part, r4 its bytes */
-        emit("\tadd r5, r4, r0"); emit("\tadd r4, r3, r0");
-        emit_la("r1", g_sym[lt->record].label); emit("\tstw r1+0, r5");
-        emit_la("r3", g_sym[buf->record].label);
-        emit_call("memcpy");
+        Arg la[1] = { arg_rlen(&src.ref) };
+        emit_args(la, 1);                                  /* r3: its length, in bytes -- of bits, in positions */
+        if (src.ref.rm_nat) emit("\tsrai r3, r3, 1");
+        emit_la("r1", g_sym[lt->record].label); emit("\tstw r1+0, r3");
+        Ref bt = ftemp_ref(buf, src.line);
+        emit_move(&src, &bt);
         Opnd *lo = xmalloc(sizeof *lo); lo->kind = O_REF; lo->ref = ftemp_ref(lt, src.line); lo->line = src.line;
         Expr *lx = xmalloc(sizeof *lx); lx->o = lo;
         Ref br = ftemp_ref(buf, src.line);
-        br.rm = 1; br.user_rm = 1; br.rm_start = 1; br.rm_len = 0; br.rm_sx = NULL; br.rm_lx = lx; br.rm_nat = src.ref.rm_nat;
+        br.rm = 1; br.user_rm = 1; br.rm_start = 1; br.rm_len = 0; br.rm_sx = NULL; br.rm_lx = lx; br.rm_nat = src.ref.rm_nat; br.rm_bit = src.ref.rm_bit;
         Opnd o; memset(&o, 0, sizeof o); o.kind = O_REF; o.ref = br; o.line = src.line;
         src = o;
     }

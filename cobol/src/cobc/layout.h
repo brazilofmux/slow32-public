@@ -188,10 +188,10 @@ static int sync_align(int si)
 static int sym_bitlike(const Sym *s) { return (!s->is_group && s->usage == U_BIT) || s->bitgroup; }
 /* the bits a bit item or bit group takes, every occurrence of a bit
  * array's elements following one another (cobol ISSUES-84) */
-/* a bit array's occurrences follow at the next bit; ALIGNED, each on a
- * byte (13.18.1.4 rule 2); an occurring bit group's likewise, the group
+/* a bit array's occurrences follow at the next bit; ALIGNED or
+ * SYNCHRONIZED, each on a byte (13.18.1.4 rule 2, 13.18.55.4 rule 8a); an occurring bit group's likewise, the group
  * being a bit item of its own bits (13.18.29.4 rule 1b) */
-static int bit_stride(const Sym *s) { return s->aligned ? (s->bits + 7) / 8 * 8 : s->bits; }
+static int bit_stride(const Sym *s) { return s->aligned || s->sync ? (s->bits + 7) / 8 * 8 : s->bits; }
 static int bit_total(const Sym *s) { int n = (!s->is_group || s->bitgroup) && s->occurs ? s->occurs : 1; return bit_stride(s) * (n - 1) + s->bits; }
 static int g_lay_bit;                   /* the bit offset the next layout() call starts at */
 

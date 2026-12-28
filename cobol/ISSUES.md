@@ -7613,3 +7613,35 @@ written or by default -- on a model in exact fractions.  Wrong answers:
 
 Records with P in COMP or COMP-3 items are shorter than before.  Tests
 free/interwide, free/pscalesize, 2014/rmodefloat; 2014/floatbin's 0.1 (double) + 0.2 is now the exact sum.
+
+### 173. Boolean data: bit tables, parts and COMPUTE (2026-12-28, fixed)
+
+`regression/fuzz/cobbit.py` writes random records of PICTURE 1 items in the
+three usages, bit groups, tables, ALIGNED and SYNCHRONIZED, and statements over
+them, on a model of the record's bits.  283 of its first 300 programs were
+wrong.  Fixed:
+
+- COMPUTE into an element of a bit table stored the characters 0 and 1, a
+  byte each, over the element and the bytes after it.
+- COMPUTE refused a part of a boolean item, and a bit group, as a receiver.
+- SET of a condition-name to TRUE, and a test of one, whose item is an
+  element of a bit table, used the table's first bits or the wrong ones.
+- MOVE of a bit item or bit group to an alphanumeric item copied the raw bits
+  when the sizes in bytes agreed, and always for a bit group.
+- MOVE of a bit group, or an element or part of a bit item, to several
+  receivers, its subscript or start computed: the temporary was alphanumeric.
+  A part of a national item whose length was computed came out wrong the
+  same way (it has nothing to do with bits); a computed subscript with a
+  computed length did not compile.
+- SYNCHRONIZED on a bit table put only the first occurrence at a byte
+  (13.18.55.4 rule 8a).
+- INITIALIZE of an occurrence of a bit group cleared the filler bits in it.
+- An ALL literal beside an expression with an operand of computed length was
+  repeated to the wrong length: IF a (i:j) B-AND b = ALL B"1".
+- Refused in conditions: a subscripted condition-name, a boolean item or an ALL
+  literal in parentheses that hold no operator.
+- A user function's parameter PICTURE N or 1 matched no argument.
+- MOVE ALL "AB" to an alphanumeric-edited item overwrote its insertion
+  characters (found by the cobc370 agent in both compilers).
+
+Tests 2014/bitstore, 2014/natsnap, free/alledit.
