@@ -40,7 +40,7 @@ static void parse_goto(void)
         ps[n++] = expect_para();
         decl_ref_check(ps[n - 1], 0, cur()->line);
     }
-    int altered = g_cur_para && is_altered_para(g_cur_para->name);
+    int altered = g_cur_para && is_altered_para(g_cur_para);
     if (!n && !altered && at_para_name(cur()) && !(cur()->kind == T_WORD && (is_verb(cur()->s) || is_terminator(cur()->s))) &&
         !at_word("depending"))
         die_at(cur()->line, "'%s' is not a paragraph or section", cur()->s);

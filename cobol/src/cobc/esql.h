@@ -1146,7 +1146,7 @@ static void parse_statement_1(void)
             Para *p1 = expect_para();
             decl_ref_check(p1, 0, cur()->line);
             if (p1->is_section) die_at(t->line, "ALTER names a paragraph, not a section");
-            if (!is_altered_para(p1->name)) die_at(t->line, "internal: '%s' was not seen by the ALTER prescan", p1->name);
+            if (!is_altered_para(p1)) die_at(t->line, "internal: '%s' was not seen by the ALTER prescan", p1->name);
             expect_word("to");
             if (accept_word("proceed")) expect_word("to");
             Para *p2 = expect_para();
@@ -1156,7 +1156,7 @@ static void parse_statement_1(void)
             snprintf(tgt, sizeof tgt, ".Lp%d_%d", g_unit, p2->id);
             pc_goto_from(p1, p2, "alter");
             emit_la("r2", tgt); emit_la("r1", cell); emit("\tstw r1+0, r2");
-            if (!(cur()->kind == T_WORD && !is_verb(cur()->s) && !is_terminator(cur()->s) && para_find(cur()->s))) break;
+            if (!(at_para_name(cur()) && !(cur()->kind == T_WORD && (is_verb(cur()->s) || is_terminator(cur()->s))) && para_find(cur()->s))) break;
         }
         return;
     }
@@ -1891,11 +1891,11 @@ static void parse_procedure_division(void)
             advance(); if (p->is_section) advance();
             expect_period();
             g_para_body_tp = g_tp;
-            if (!p->is_section && is_altered_para(p->name)) {
+            if (!p->is_section && is_altered_para(p)) {
                 /* a paragraph ALTER names holds one sentence, a GO TO without
                  * DEPENDING (X3.23-1985 ALTER syntax rule 1) */
                 int j = g_tp, ok = is_word(&g_tok[j], "go");
-                if (ok) { j++; if (is_word(&g_tok[j], "to")) j++; if (g_tok[j].kind == T_WORD || g_tok[j].kind == T_NUM) j++; ok = g_tok[j].kind == T_PERIOD; j++; }
+                if (ok) { j++; if (is_word(&g_tok[j], "to")) j++; if (g_tok[j].kind == T_WORD || g_tok[j].kind == T_NUM) { j++; if (is_word(&g_tok[j], "of") || is_word(&g_tok[j], "in")) j += 2; } ok = g_tok[j].kind == T_PERIOD; j++; }
                 if (ok) {
                     Tok *nx = &g_tok[j];
                     ok = nx->kind == T_EOF || (is_word(nx, "end") && (is_word(&g_tok[j + 1], "program") || is_word(&g_tok[j + 1], "declaratives") || is_word(&g_tok[j + 1], "function"))) ||

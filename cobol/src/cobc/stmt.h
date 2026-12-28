@@ -80,7 +80,7 @@ static int g_sentence_label = -1;   /* NEXT SENTENCE target, made on demand */
 
 /* ---- paragraphs ------------------------------------------------------- */
 
-typedef struct { char name[64], oname[64]; int id, is_section, line, section, unit, in_decl; } Para;   /* oname: as written */   /* section: id of the enclosing section, 0 none; unit: where it is */
+typedef struct { char name[64], oname[64]; int id, is_section, line, section, unit, in_decl, altered; } Para;   /* oname: as written */   /* section: id of the enclosing section, 0 none; unit: where it is; altered: an ALTER names it */
 static Para *g_para; static int g_npara, g_pcap;
 static NameIx g_para_ix;
 /* the paragraphs and sections of this program that may have this name, ascending; -1 at the end */
@@ -128,7 +128,7 @@ static Para *para_add(const char *name, const char *oname, int is_section, int l
     Para *p = &g_para[g_npara];
     snprintf(p->name, sizeof p->name, "%s", name);
     snprintf(p->oname, sizeof p->oname, "%s", oname);
-    p->id = g_npara + 1; p->is_section = is_section; p->line = line; p->unit = g_unit; p->in_decl = g_prescan_decl;
+    p->id = g_npara + 1; p->is_section = is_section; p->line = line; p->unit = g_unit; p->in_decl = g_prescan_decl; p->altered = 0;
     p->section = is_section ? 0 : (g_cur_sec_id >= 0 ? g_cur_sec_id : 0);
     if (is_section) g_cur_sec_id = p->id;
     g_npara++;
@@ -174,37 +174,53 @@ static void emit_para_label(Para *p) { emit(".Lp%d_%d:\t# %s%s", g_unit, p->id, 
 /* prescan the Procedure Division for paragraph and section headers */
 /* ALTER (obsolete in the 1985 text; NC302M, NC303M and NC401M use it): a
  * paragraph named in an ALTER statement holds one GO TO, which jumps
- * through a cell the ALTER rewrites.  The names are gathered before the
+ * through a cell the ALTER rewrites.  The paragraphs are marked before the
  * procedure division is compiled; the cells are laid out with the unit's
  * data, each initialised to the GO TO's own target (or 0 for a bare GO TO). */
-static char g_altname[64][64]; static int g_naltname;
 static struct { int para, target; } g_altcell[64]; static int g_naltcell;
 static Para *g_cur_para;
-static int is_altered_para(const char *name)
+static int is_altered_para(const Para *p) { return p->altered; }
+static int at_para_name(Tok *t);
+
+/* mark the paragraphs the ALTER at token i names, seen from section sec: p1
+ * [OF section] TO [PROCEED TO] p2 [OF section] ...  A name that is no
+ * paragraph is left for the statement's own parse to refuse. */
+static void mark_altered(int i, int sec)
 {
-    for (int i = 0; i < g_naltname; i++) if (!strcmp(g_altname[i], name)) return 1;
-    return 0;
+    int was = g_cur_sec_id; g_cur_sec_id = sec;
+    for (int j = i + 1; j + 1 < g_ntok && at_para_name(&g_tok[j]); ) {
+        const char *name = g_tok[j++].s, *q = NULL;
+        if (is_word(&g_tok[j], "of") || is_word(&g_tok[j], "in")) { q = g_tok[j + 1].s; j += 2; }
+        if (j + 1 >= g_ntok || !is_word(&g_tok[j], "to")) break;
+        Para *p = NULL;
+        if (!q) p = para_find(name);
+        else for (int k = g_para_base; k < g_npara; k++)
+            if (g_para[k].is_section && !strcmp(g_para[k].name, q)) { p = para_find_in(name, g_para[k].id); break; }
+        if (p) p->altered = 1;
+        j++;
+        if (is_word(&g_tok[j], "proceed") && is_word(&g_tok[j + 1], "to")) j += 2;
+        if (!at_para_name(&g_tok[j])) break;
+        j++;
+        if (is_word(&g_tok[j], "of") || is_word(&g_tok[j], "in")) j += 2;
+    }
+    g_cur_sec_id = was;
 }
 
 static void prescan_paragraphs(int from)
 {
     int sentence_start = 1;
+    struct { int tok, sec; } *alt = NULL; int nalt = 0, calt = 0;
     g_prescan_decl = 0;
     g_cur_sec_id = -1;
     for (int i = from; i < g_ntok; i++) {
         Tok *t = &g_tok[i];
         if (t->kind == T_EOF) break;
         if (t->kind == T_WORD && !strcmp(t->s, "alter")) {
-            /* ALTER p1 TO [PROCEED TO] p2 [p3 TO [PROCEED TO] p4]... -- anywhere
-             * in a sentence: GENSRT19's sit inside IF/ELSE (GitHub #36).  ALTER
-             * is a reserved word, so the match cannot be a data-name. */
-            for (int j = i + 1; j + 2 < g_ntok && g_tok[j].kind == T_WORD && is_word(&g_tok[j + 1], "to"); ) {
-                if (g_naltname < 64) snprintf(g_altname[g_naltname++], 64, "%s", g_tok[j].s);
-                j += 2;
-                if (is_word(&g_tok[j], "proceed") && is_word(&g_tok[j + 1], "to")) j += 2;
-                if (g_tok[j].kind != T_WORD) break;
-                j++;
-            }
+            /* anywhere in a sentence: GENSRT19's sit inside IF/ELSE (GitHub
+             * #36).  ALTER is a reserved word, so the match cannot be a
+             * data-name.  Its paragraphs may be further on: marked below */
+            if (nalt == calt) { calt = calt ? calt * 2 : 16; alt = realloc(alt, (size_t)calt * sizeof *alt); }
+            alt[nalt].tok = i; alt[nalt++].sec = g_cur_sec_id;
         }
         if (sentence_start && t->kind == T_NUM && !strchr(t->s, '.') && !strchr(t->s, '+') && !strchr(t->s, '-')) {
             /* a procedure-name of digits only (NC107A's paragraphs 3, 4, 5) */
@@ -226,6 +242,8 @@ static void prescan_paragraphs(int from)
         }
         sentence_start = (t->kind == T_PERIOD);
     }
+    for (int i = 0; i < nalt; i++) mark_altered(alt[i].tok, alt[i].sec);
+    free(alt);
     g_cur_sec_id = -1;
 }
 

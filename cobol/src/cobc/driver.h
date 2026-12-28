@@ -395,7 +395,7 @@ static void emit_unit_data(void)
         emit(".Lalt%d_%d:\t# ALTERed paragraph's GO TO target", g_unit, g_altcell[i].para);
         if (g_altcell[i].target >= 0) emit("\t.word .Lp%d_%d", g_unit, g_altcell[i].target); else emit("\t.word 0");
     }
-    g_naltcell = 0; g_naltname = 0;
+    g_naltcell = 0;
     for (int i = g_report_base; i < g_nreport; i++) {
         Report *r = &g_reports[i];
         emit("\t.p2align 2");

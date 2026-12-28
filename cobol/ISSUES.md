@@ -7844,3 +7844,18 @@ PostgreSQL:
 
 Test 2002/esqldesc2.  Not tested at random: positioned cursors on PostgreSQL
 (not implemented there), and the server's date and time types.
+
+### 181. ALTER of a qualified paragraph, or of one named by digits (2026-12-28, fixed)
+
+Found by a shape the COBC370 project sent (CCVS has the same paragraph-name in
+two sections).  The prescan for ALTER collected bare words:
+
+- ALTER P OF S, and ALTER 7, were refused with an internal error, as was any
+  name after the 64th in a program.
+- A paragraph of another section with an altered one's name was held to
+  ALTER's rule, one GO TO and nothing else, and refused.
+
+The prescan now marks the paragraphs themselves, each name looked up from the
+section its ALTER is in.  Test fixed/alterqual, which also holds what of that
+project's list was right here already: PERFORM and GO TO DEPENDING of qualified
+names, and UNSTRING's COUNT IN of a receiver not reached.
