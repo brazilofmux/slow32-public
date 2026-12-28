@@ -1175,7 +1175,7 @@ static void rw_layout_check(Report *r, int paged)
              * of a multiple clause and each occurrence; items under different
              * PRESENT WHEN clauses may overlap (SR 7, 8a), so an item with one
              * is left out of the check */
-            int endcol = 0;
+            int endcol = 0, maybe = 0;              /* maybe: an item before may be absent, so a PLUS after it has no known place */
             for (int f = 0; f < ln->nf; f++) {
                 RField *fd = &ln->f[f];
                 if (!fd->column) continue;
@@ -1191,7 +1191,12 @@ static void rw_layout_check(Report *r, int paged)
                     if (left <= endcol && !fd->present_tp)
                         die_at(fd->line, "COLUMN %d: the printable items of a line ascend and do not overlap (the one before ends at %d; X3.23-1985 XIII 3.11.3 rule 2; 2023 13.18.14.3 rules 7-8)", left, endcol);
                     if (left + w - 1 > endcol) endcol = left + w - 1;
+                    if (!fd->present_tp && !(fd->col_rel && maybe) && !(fd->occ_to && j >= fd->occ) && left + w - 1 > ln->endcol) {
+                        ln->endcol = left + w - 1; ln->end_line = fd->line;
+                        if (ln->endcol > 512) die_at(fd->line, "COLUMN %d: the item ends at column %d, and a report line here has at most 512 (2023 13.18.14.3 rule 8)", left, ln->endcol);
+                    }
                 }
+                if (fd->present_tp || fd->occ_to) maybe = 1;
             }
         }
         /* the page region the group's absolute lines fall in (3.8.3 rule 8) */
@@ -1473,6 +1478,7 @@ static void parse_rd(void)
                     }
                     if (cur()->kind != T_NUM) die_at(t->line, "expected a number after COLUMN");
                     fd.column = atoi(cur()->s); advance(); is_field = 1;
+                    if (fd.column < 1) die_at(t->line, "COLUMN takes a positive integer: the first column is 1 (X3.23-1985 XIII 3.11.4 rule 4)");
                     fd.col_mode = mode > 0 ? mode : 0;
                     while (cur()->kind == T_NUM || at_word("plus") || at_op("+")) {
                         if (g_std < 2002) die_at(t->line, "several COLUMN numbers in one clause is COBOL 2002; compile with -std=2002");

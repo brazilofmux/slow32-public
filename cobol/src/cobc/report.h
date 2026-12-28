@@ -106,6 +106,12 @@ static void rw_resolve(Report *r)
                 g->ctl_level = 0;
             } else g->ctl_level = rw_ctl_level_of(r, rw_ref_sym(g->ctl_tp, g->line), g->line);
         }
+        if (r->file >= 0 && g_files[r->file].org != COB_ORG_LINESEQ && g_files[r->file].recsize > 0)
+            for (int li = 0; li < g->nl; li++) {    /* each line is a record of the file: past its end an item would be cut off */
+                int code = r->code_lit ? r->code_lit->len : 0;
+                if (g->l[li].endcol + code > g_files[r->file].recsize)
+                    die_at(g->l[li].end_line, "the item ends at column %d of the report line, past the %d-character record of file '%s'", g->l[li].endcol + code, g_files[r->file].recsize, g_files[r->file].name);
+            }
         for (int li = 0; li < g->nl; li++)
             for (int fi = 0; fi < g->l[li].nf; fi++) {
                 RField *f = &g->l[li].f[fi];

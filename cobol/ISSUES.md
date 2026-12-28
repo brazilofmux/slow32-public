@@ -7346,3 +7346,16 @@ lost: the rule for the first body group of a page was used where there are
 no pages.  The line is LINE-COUNTER and the integer (X3.23-1985 XIII, first
 print line rule 4d; 2023 13.18.35.4 rule 5c).  From random report programs of
 the author of another COBOL.  Test free/rwnopage.
+
+### 162. Report Writer: items outside the print line (2026-12-28, fixed)
+
+Also found first in cobc370.
+
+- `COLUMN 0` was taken and the item never printed: refused, the first column
+  being 1.
+- An item past the end of the file's record was cut off at it: refused, when
+  the report's file has a record description and is not LINE SEQUENTIAL.
+- An item past column 512, the longest line here, stopped the run: refused by
+  the compiler.  One whose place depends on a PRESENT WHEN still does.
+
+Tests bad/rw85-column-zero, -past-line and -past-record.

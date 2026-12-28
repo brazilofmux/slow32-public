@@ -664,6 +664,7 @@ typedef struct {
     char name[64];                      /* the LINE entry's data-name, if it is not itself printable */
     int abs, plus, line, np;            /* np: LINE ... NEXT PAGE */
     RField *f; int nf, fcap;
+    int endcol, end_line;               /* the last column an item always printed there takes, and that entry's source line */
     int present_tp;                     /* PRESENT WHEN on the LINE entry (2002): the line and its items absent when false */
     int nlines, lines[8];               /* a multiple LINE clause: the line at each number (abs) or step (plus) */
     int occ, occ_to, occ_dep_tp, occ_step;   /* OCCURS on the LINE entry: vertical repetition */
