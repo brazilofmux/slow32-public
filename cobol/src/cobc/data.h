@@ -19,6 +19,10 @@ static int binary_bytes(int digits, int usage)
     return 16;                          /* 19-31 digits (COBOL 2002; docs/wide.md) */
 }
 
+/* the PICTURE's P symbols: scaling positions, not counted in the size of
+ * the item (X3.23-1985 VI-30 5.9.4 rule 8; 2023 13.18.40.4) */
+static int pic_np(const PicInfo *pi) { int n = 0; for (const char *q = pi->pat; *q; q++) n += *q == 'P'; return n; }
+
 static int capacity_digits(int bytes)
 {
     /* the digits of the largest value the bytes hold, 256^n - 1 (COMP-X
@@ -189,7 +193,7 @@ static void sym_finish(Sym *s)
             if (pi->is_signed) die_at(s->line, "'%s': a COMP-X item is unsigned (Micro Focus)", s->name);
             if (pi->digits > 18) die_at(s->line, "'%s': COMP-X of more than 18 digits is not implemented", s->name);
             unsigned long long top = 1; int b = 0;
-            for (int i = 0; i < pi->digits; i++) top *= 10;              /* 10^digits, the first value too big */
+            for (int i = pic_np(pi); i < pi->digits; i++) top *= 10;              /* 10^digits, the first value too big */
             while (b < 8 && (b == 0 || (1ULL << (8 * b)) < top)) b++;
             s->size = b;
             break;
@@ -198,7 +202,7 @@ static void sym_finish(Sym *s)
             if (u == U_COMP5) die_at(s->line, "'%s': USAGE COMP-5 needs a PICTURE of 9s or of Xs (Micro Focus)", s->name);
             die_at(s->line, "'%s': USAGE %s needs a numeric PICTURE (2023 13.18.60.3 rule 3)", s->name, usage_name(u));
         }
-        s->size = binary_bytes(pi->digits, u);
+        s->size = binary_bytes(pi->digits - pic_np(pi), u);
         break;
     }
     case U_PACKED:
@@ -206,7 +210,7 @@ static void sym_finish(Sym *s)
             die_at(s->line, "'%s': USAGE PACKED-DECIMAL (COMP-3) needs a numeric PICTURE (2023 13.18.60.3 rule 3)", s->name);
         if (s->uvar == UV_NOSIGN && pi->is_signed && s->nosign_clause) die_at(s->line, "'%s': PACKED-DECIMAL WITH NO SIGN takes a PICTURE without S (2023 13.18.60 GR 25)", s->name);
         if (s->uvar == UV_NOSIGN && pi->is_signed) s->uvar = UV_NONE;    /* signed COMP-6 is COMP-3 (MF COMP-6"2") */
-        s->size = s->uvar == UV_NOSIGN ? (pi->digits + 1) / 2 : pi->digits / 2 + 1;
+        s->size = s->uvar == UV_NOSIGN ? (pi->digits - pic_np(pi) + 1) / 2 : (pi->digits - pic_np(pi)) / 2 + 1;
         break;
     }
     if (s->just && pi->category == PIC_NUMERIC)
@@ -255,6 +259,11 @@ static void store_numeric(Sym *s, const NumLit *n, unsigned char *p, int line)
         die_at(line, "VALUE %s%.*s does not fit PICTURE of '%s'", n->neg ? "-" : "",
                n->ndigits, n->digits, s->name);
     int neg = n->neg && pi->is_signed;
+    if (s->usage != U_DISPLAY) {                /* the P positions have no digits: 99000 in 9(2)P(3) is 99 (it was stored as 99000 thousands: ISSUES-172) */
+        int np = pic_np(pi);
+        digits -= np;
+        if (scale >= 0 && np) memmove(d, d + np, (size_t)digits);
+    }
 
     switch (s->usage) {
     case U_DISPLAY: {

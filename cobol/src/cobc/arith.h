@@ -162,6 +162,7 @@ static void emit_push(Opnd *o)
 static void emit_top_op(Ref *r, const char *fn, int opts)
 {
     if (!g_wide && !r->rm && sym_wide(r->sym)) wide_arith_refuse(r->line, "a receiver");
+    if (r->rtrunc && (g_fstmt || g_qstmt)) opts |= 8 << 4;
     Arg a[3] = { arg_ref(r), arg_desc(sym_desc(r->sym)), arg_imm(opts) };
     emit_args(a, 3);
     emit_call(fn);
@@ -288,8 +289,10 @@ static int g_default_rmode;             /* OPTIONS DEFAULT ROUNDED MODE IS (2023
  * any other mode in bits 4-7 */
 static const char *g_rounding_modes[] = { "away-from-zero", "nearest-away-from-zero", "nearest-even", "nearest-toward-zero",
                                           "prohibited", "toward-greater", "toward-lesser", "truncation", NULL };
+static int g_rtrunc;                    /* the last ROUNDED's mode was TRUNCATION */
 static int rounded_mode_code(int m)
 {
+    g_rtrunc = m == 8;
     if (m == 2 || m == 0) return 1;
     if (m == 8) return 0;
     g_rmode = 1;
@@ -320,7 +323,7 @@ static int parse_ref_list(Ref *rs, int *rounded, int max, int edited_ok)
                             !(edited_ok == 2 && sym_is_boolean(d))))    /* 2: COMPUTE, whose format 2 stores a boolean */
             die_at(rs[n].line, "'%s' is not numeric", d->name);
         rounded[n] = 0;
-        if (accept_word("rounded")) rounded[n] = parse_rounded_mode();
+        if (accept_word("rounded")) { rounded[n] = parse_rounded_mode(); rs[n].rtrunc = g_rtrunc; }
         n++;
     }
     return n;
@@ -754,3 +757,7 @@ static int refs_wide(const Ref *rs, int nr)
     for (int k = 0; k < nr; k++) if (!rs[k].rm && sym_wide(rs[k].sym)) return 1;
     return 0;
 }
+/* both asked, always: each marks the statement when it has a float (g_fstmt,
+ * g_qstmt).  With || a wide operand kept a floating-point receiver from
+ * being seen (cobol ISSUES-172) */
+static int both_wide(const Opnd *ops, int n, const Ref *rs, int nr) { int w = opnds_wide(ops, n); return refs_wide(rs, nr) || w; }

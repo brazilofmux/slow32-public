@@ -39,8 +39,8 @@ is read as a decimal (a binary value of either hardware or software
 format exactly, to 36 significant digits), the stack holds 38 digits and
 sheds low digits for room instead of reporting a size error, a quotient
 takes 36 digits, and the store rounds to the receiver's format
-(nearest-even, IEEE's default; ROUNDED MODE is not applied to these
-receivers). So 0.1 + 0.2 is 0.3 in decimal64, and a binary128
+(nearest-even, IEEE's default; ROUNDED and its MODE are applied to
+FLOAT-DECIMAL receivers since ISSUES-172). So 0.1 + 0.2 is 0.3 in decimal64, and a binary128
 computation is decimal arithmetic rounded twice (into and out of the
 format) rather than IEEE binary arithmetic -- NATIVE arithmetic leaves
 the intermediates to the implementor (2023 8.8.1.3). A value past the

@@ -743,6 +743,7 @@ static int lw_addto(int sum, Ref *rs, int *rd, int nr, int subtract, int line, c
 }
 /* ADD, SUBTRACT, MULTIPLY, DIVIDE as nodes (arith_reg.h): after the
  * phrases are read, before any code.  verb: 'A' 'S' 'M' 'D'. */
+static int once_needed(const Opnd *a, const Ref *rs, int nr);
 static int lw_arith(Arith *st, char verb)
 {
     if (lw_off()) return 0;
@@ -769,6 +770,7 @@ static int lw_arith(Arith *st, char verb)
         return lw_store_stmt(x, st->rs, st->rd, st->nr, st->has_rem ? &st->rem : NULL, line, name);
     }
     /* MULTIPLY a BY r ...; DIVIDE a INTO r ...: each receiver its own statement */
+    if (once_needed(&st->a, st->rs, st->nr)) { lw_refuse(line, name, "a receiver in the operand"); return 0; }
     int first = g_lw_ns, nplace = g_nasm;
     for (int i = 0; i < st->nr; i++) {
         if (!lw_recv_ok(&st->rs[i])) { lw_refuse(line, name, "a receiver"); goto undo; }

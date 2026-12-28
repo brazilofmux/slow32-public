@@ -169,13 +169,14 @@ KFN long long cob_k_get_num(const unsigned char *p, const cob_kdesc *d)
         return (long long)u;
     }
     case K_U_PACKED: {
-        int bytes = (int)d->size;
+        int bytes = (int)d->size, eff = d->digits, cap = 2 * bytes - ((d->flags2 & K_F2_NOSIGN) ? 0 : 1);
+        if (eff > cap) eff = cap;                       /* the P positions have no nibbles */
         /* the high nibble of the first byte is a pad when the digits do not
          * fill the nibbles (an even count with a sign, an odd one without):
          * not a digit, whatever it holds -- content nobody promised (a group
          * MOVE put '0' = 0x30 there) read as the picture reads it, as the
          * compiler's in-line decoders and GnuCOBOL do (gen-native seed 51) */
-        unsigned b0 = 2 * bytes - ((d->flags2 & K_F2_NOSIGN) ? 0 : 1) - d->digits > 0 ? (p[0] & 15u) : p[0];
+        unsigned b0 = 2 * bytes - ((d->flags2 & K_F2_NOSIGN) ? 0 : 1) - eff > 0 ? (p[0] & 15u) : p[0];
         if (d->flags2 & K_F2_NOSIGN) {                  /* COMP-6: every nibble a digit */
             unsigned long long u = (b0 >> 4) * 10 + (b0 & 15);
             for (int i = 1; i < bytes; i++) u = u * 100 + (p[i] >> 4) * 10 + (p[i] & 15);
@@ -259,7 +260,7 @@ KFN int cob_k_put_scale(const cob_kdesc *d, int eff, long long v, int vscale, in
         long long k = pow10tab[m > 18 ? 18 : m], r;
         long long q = div_pow10(v, m, &r);
         unsigned long long ar = r < 0 ? 0 - (unsigned long long)r : (unsigned long long)r;
-        if ((opts & 1) && ar >= ((unsigned long long)k + 1) / 2) q += (v < 0) ? -1 : 1;   /* |r| * 2 >= k, without the overflow */
+        if ((opts & 1) && (m <= 18 ? ar >= ((unsigned long long)k + 1) / 2 : m == 19 && ar >= 5000000000000000000ULL)) q += (v < 0) ? -1 : 1;   /* |r| * 2 >= k, without the overflow */
         v = q;
     } else if (vscale < d->scale) {
         /* scaling up can pass 64 bits (12345 into 9V9(17)): the size error
@@ -275,6 +276,11 @@ KFN int cob_k_put_scale(const cob_kdesc *d, int eff, long long v, int vscale, in
             int keep = eff - k;
             if (keep <= 0) v = 0; else if (keep <= 18 && a >= (unsigned long long)pow10tab[keep]) div_pow10(v, keep, &v);
         }
+        if ((d->flags & K_F_NOTRUNC) && (opts & 2) && v) {
+            /* the capacity is the limit, and 64 bits are the most there is */
+            unsigned long long a = v < 0 ? 0 - (unsigned long long)v : (unsigned long long)v;
+            if (k > 18 || a > 0x7fffffffffffffffULL / (unsigned long long)pow10tab[k]) return 1;
+        }
         if (v) v = (long long)((unsigned long long)v * (unsigned long long)pow10tab[k > 18 ? 18 : k]);   /* wraps, as the guest always has */
     }
 
@@ -284,7 +290,7 @@ KFN int cob_k_put_scale(const cob_kdesc *d, int eff, long long v, int vscale, in
         if ((opts & 2) && (d->flags2 & K_F2_SIZEDIG) && d->digits <= 18 && mag >= (unsigned long long)pow10tab[d->digits]) return 1;
         if ((opts & 2) && d->size < 8) {
             unsigned long long lim = 1ULL << (d->size * 8 - ((d->flags & K_F_SIGNED) ? 1 : 0));
-            if (mag >= lim) return 1;
+            if (mag >= lim + ((d->flags & K_F_SIGNED) && neg)) return 1;      /* the least is one further from zero than the greatest */
         }
     } else if (d->digits <= 18) {
         if (mag >= (unsigned long long)pow10tab[eff]) {
@@ -309,7 +315,7 @@ KFN int cob_k_put_num(unsigned char *p, const cob_kdesc *d, int eff, long long v
         break;
     }
     case K_U_PACKED: {
-        int digits = d->digits, bytes = (int)d->size;
+        int digits = eff, bytes = (int)d->size;         /* the P positions have no nibbles */
         char dg[20];
         mag_to_digits(mag, dg, digits);
         if (d->flags2 & K_F2_NOSIGN) {                  /* COMP-6: the digits right-aligned, no sign */

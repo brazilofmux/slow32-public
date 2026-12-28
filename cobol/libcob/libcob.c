@@ -323,7 +323,8 @@ static int w_from_dbl_q(cob_wnum *w, double x)
 /* a wide value into a standard software float: nearest-even (IEEE's
  * default, the standard usages' rounding); 1 when the value is past the
  * format (a size error) */
-static int sf_store(void *p, const cob_desc *d, const cob_wnum *w0)
+static int rmode_away(int mode, int cmp, int odd, int neg);
+static int sf_store(void *p, const cob_desc *d, const cob_wnum *w0, int opts)
 {
     cob_wnum w = *w0;
     if (w.isf) { if (w_from_dbl_q(&w, w.f)) return 1; }
@@ -331,8 +332,21 @@ static int sf_store(void *p, const cob_desc *d, const cob_wnum *w0)
     /* the scale in a local of its own: the kit's cc reloads a local
      * struct's member from the wrong frame offset after a call takes its
      * address (selfhost ISSUES-81) */
-    int sc = w.scale;
-    ieee_round_digits(w.m, &sc, d->size == 8 ? 16 : 34);
+    int sc = w.scale, mode = (opts >> 4) & 15, keep = d->size == 8 ? 16 : 34;
+    if (!mode && !(opts & 1)) ieee_round_digits(w.m, &sc, keep);
+    else {
+        /* ROUNDED: the nearest value the item can represent, by the mode
+         * (2023 14.7.4.3), as for any receiver */
+        int half, nz, k = w_ndigits(w.m) - keep;
+        if (k > 0) {
+            w_drop_digits(w.m, WL, k, &half, &nz); sc -= k;
+            if (mode == 5 && nz) return 2;
+            if (nz && rmode_away(mode, half, (int)(w.m[0] & 1), w.neg)) {
+                mp_mul_small(w.m, WL, 1, 1);
+                if (w_ndigits(w.m) > keep) { mp_div_small(w.m, WL, 10); sc--; }
+            }
+        }
+    }
     return dec_encode(p, (int)d->size, d->flags2 & COB_F2_BIGEND, d->flags2 & COB_F2_DPD, w.m, sc, w.neg);
 }
 /* DISPLAY of a standard float: the value's significant digits, one before
@@ -421,6 +435,23 @@ static int w_from_dbl(cob_wnum *w, double x, int scale, int rounded)
     memcpy(w->m, t, sizeof w->m);
     if (w_ndigits(w->m) > 38) return 1;
     w->neg = x < 0 && !mp_is_zero(w->m, WL); w->scale = scale;
+    return 0;
+}
+/* x as the decimal of its fifteen significant digits, those a double
+ * always holds: the value a ROUNDED MODE rounds, so that 0.1 + 0.2 is 0.3
+ * and TOWARD-GREATER leaves it there */
+static int w_from_dbl15(cob_wnum *w, double x)
+{
+    if (x != x || x - x != 0 || fabs(x) >= 1e38) return 1;
+    char b[40]; snprintf(b, sizeof b, "%.14e", fabs(x));
+    char dg[16]; dg[0] = b[0]; memcpy(dg + 1, b + 2, 14);
+    int sc = 14 - atoi(b + 17), n = 15;
+    while (n > 1 && dg[n - 1] == '0') { n--; sc--; }
+    memset(w, 0, sizeof *w);
+    w_from_digits(w->m, dg, n);
+    if (sc < 0) { w_scale_up(w->m, -sc); sc = 0; }
+    if (sc > 100) { memset(w->m, 0, sizeof w->m); sc = 0; }
+    w->scale = sc; w->neg = x < 0 && !mp_is_zero(w->m, WL);
     return 0;
 }
 /* MF's DISPLAY of a float, as the PICTURE -.9(8)E-99 (COMP-1) or
@@ -559,7 +590,7 @@ void cob_bytes_sweep_impl(unsigned char *p, int n, const unsigned char *who, con
 int cob_put_num_x_impl(void *vp, const cob_desc *d, long long v, int vscale, int opts)
 {
     if (is_float(d)) { f_store(vp, d, (double)v / pow10d(vscale)); return 0; }
-    if (is_sfloat(d)) { cob_wnum w; w_from_i64(&w, v, vscale); return sf_store(vp, d, &w) && (opts & 2); }
+    if (is_sfloat(d)) { cob_wnum w; w_from_i64(&w, v, vscale); int r = sf_store(vp, d, &w, opts); return r == 2 || (r && (opts & 2)); }
     if (cob_k_put_ok((const cob_kdesc *)d)) return cob_k_put_num(vp, (const cob_kdesc *)d, eff_digits(d), v, vscale, opts);
     if (d->digits > 18 || (d->usage == COB_U_BINARY && d->size > 8)) {
         if (is_wide(d)) { cob_wnum w; w_from_i64(&w, v, vscale); return cob_wput_x(vp, d, &w, opts); }
@@ -678,7 +709,7 @@ static int rmode_away(int mode, int cmp, int odd, int neg);
 int cob_wput_x(void *vp, const cob_desc *d, const cob_wnum *win, int opts)
 {
     if (is_float(d)) { f_store(vp, d, w_to_dbl(win)); return 0; }
-    if (is_sfloat(d)) return sf_store(vp, d, win) && (opts & 2);
+    if (is_sfloat(d)) { int r = sf_store(vp, d, win, opts); return r == 2 || (r && (opts & 2)); }
     if (win->isq && !win->isf && !cob_arith_sd && !is_natnum(d) && win->scale < d->scale - 60) {
         /* a floating value far past any receiver's digits */
         if (opts & 2) return 1;
@@ -698,6 +729,7 @@ int cob_wput_x(void *vp, const cob_desc *d, const cob_wnum *win, int opts)
         /* a float into a decimal item: to its scale (truncated, or ROUNDED),
          * then as a wide value; past 38 digits a size error */
         cob_wnum t;
+        if (((opts & 0xF0) || (d->scale < 0 && (opts & 1))) && !w_from_dbl15(&t, win->f)) return cob_wput_x(vp, d, &t, opts);
         if (w_from_dbl(&t, win->f, d->scale > 0 ? d->scale : 0, opts & 1)) {
             if (opts & 2) return 1;
             double y = fmod(fabs(win->f) * pow10d(d->scale > 0 ? d->scale : 0), 1e38);
@@ -758,7 +790,6 @@ int cob_wput_x(void *vp, const cob_desc *d, const cob_wnum *win, int opts)
         for (int i = 0; i < L - 38; i++) if (D[i] != '0') return 1;
         wl_t mag[WL]; w_from_digits(mag, D + L - 38, 38);
         int sgn = (d->flags & COB_F_SIGNED) != 0, bits = (int)d->size * 8 - sgn, nb = mp_bits(mag, WL);
-        if (!sgn && neg && !zero) return 1;
         if (nb > bits) {
             int exact = nb == bits + 1 && neg && sgn;   /* -2^bits fits */
             for (int i = 0; exact && i < bits; i++) if ((mag[i / 32] >> (i % 32)) & 1) exact = 0;
@@ -784,7 +815,7 @@ int cob_wput_x(void *vp, const cob_desc *d, const cob_wnum *win, int opts)
         break;
     }
     case COB_U_PACKED: {
-        int digits = d->digits, bytes = (int)d->size;
+        int digits = eff, bytes = (int)d->size;
         const char *dg = D + L - digits;
         int k = digits - 1, j = bytes - 1;
         if (d->flags2 & COB_F2_NOSIGN) {                /* COMP-6: the digits right-aligned, no sign */
@@ -1997,19 +2028,73 @@ int cob_class_user(const void *vp, const cob_desc *d, const unsigned char *tab)
 
 /* ---- the numeric stack: ADD/SUBTRACT/MULTIPLY/DIVIDE, COMPUTE later --- */
 
-typedef struct { long long v; int scale; } cob_num;
+/* w: a value the 64 bits cannot hold as it is -- a product past 18 digits,
+ * operands whose scales are too far apart -- is kept wide in nwd, 38 digits,
+ * beside its entry, and comes back to 64 bits when a result fits.  Digits
+ * were shed instead until 2026-12-28: (9.999999 ** 3) ** 2 was out in the
+ * seventh digit, and a relation whose product overflowed took the wrong
+ * branch (cobol ISSUES-172). */
+typedef struct { long long v; int scale; int w; } cob_num;
+static cob_wnum *nwd;
 /* The evaluation stack grows: a user-defined function (COBOL 2002) runs
  * with its caller's pending operands still on it, so the depth is the
  * recursion's, not one statement's (cobol ISSUES-50). */
 static cob_num *nstk;
 static int nsp, ncap;
 
+void cob_wnpush_saved(const cob_wnum *b);
+void cob_wadd(void); void cob_wsub(void); void cob_wmul(void); void cob_wdivn(int need); void cob_wpow(void);
+void cob_ndivn(int need);
+static int mp_ge_1e38(const wl_t *a, int n);
+static cob_wnum *wstk; static int wsp;
+static int div0;
 static void nstk_room(void)
 {
-    if (nsp < ncap) return;
+    if (nsp < ncap) { nstk[nsp].w = 0; return; }
     ncap = ncap ? 2 * ncap : 64;
     nstk = realloc(nstk, (size_t)ncap * sizeof *nstk);
-    if (!nstk) cob_fatal("numeric stack: out of memory");
+    nwd = realloc(nwd, (size_t)ncap * sizeof *nwd);
+    if (!nstk || !nwd) cob_fatal("numeric stack: out of memory");
+    nstk[nsp].w = 0;
+}
+
+/* entry i, kept wide: back to 64 bits when it fits as it is */
+static void n_settle(int i)
+{
+    cob_wnum *w = &nwd[i];
+    if (!w_fits_i64(w) || w->scale > 18 || w->scale < 0) return;
+    nstk[i].v = w_to_i64(w); nstk[i].scale = w->scale; nstk[i].w = 0;
+}
+static void n_widen(int i)
+{
+    if (nstk[i].w) return;
+    w_from_i64(&nwd[i], nstk[i].v, nstk[i].scale); nstk[i].w = 1;
+}
+/* the last n entries as 64-bit values, for what takes only those (a
+ * function's arguments, a position): fraction digits shed until they fit;
+ * an integer part that cannot stops the run, never a wrong number */
+static cob_num *n_args(int n)
+{
+    if (nsp < n) cob_fatal("numeric stack underflow");
+    for (int i = nsp - n; i < nsp; i++) {
+        if (!nstk[i].w) continue;
+        cob_wnum *w = &nwd[i];
+        while (w->scale < 0 && !mp_ge_1e38(w->m, WL)) { mp_mul_small(w->m, WL, 10, 0); w->scale++; }
+        while ((!w_fits_i64(w) || w->scale > 18) && w->scale > 0) { mp_div_small(w->m, WL, 10); w->scale--; }
+        if (!w_fits_i64(w)) cob_fatal("a value of more than 18 digits reached an operation that holds 18 (docs/wide.md)");
+        n_settle(i);
+    }
+    return &nstk[nsp - n];
+}
+/* a dyadic operation of the wide stack on the top two entries */
+static void n_wide(void (*op)(void))
+{
+    n_widen(nsp - 2); n_widen(nsp - 1);
+    cob_wnpush_saved(&nwd[nsp - 2]); cob_wnpush_saved(&nwd[nsp - 1]);
+    op();
+    nwd[nsp - 2] = wstk[--wsp]; nsp--;
+    if (nwd[nsp - 1].isf) { cob_wnum t; if (w_from_dbl_q(&t, nwd[nsp - 1].f)) { div0 = 2; w_from_i64(&t, 0, 0); } nwd[nsp - 1] = t; }      /* a fractional power */
+    n_settle(nsp - 1);
 }
 
 void cob_push(const void *p, const cob_desc *d)
@@ -2027,13 +2112,8 @@ void cob_push(const void *p, const cob_desc *d)
     }
     if (d->digits > 18 && is_wide(d)) {
         /* a wide value on the narrow stack (an exact function's result in
-         * a narrow statement): decimals shed until 64 bits hold it, as
-         * cob_nmul sheds them; one whose integer part does not fit stops
-         * the run, never a wrong number (docs/wide.md) */
-        cob_wnum w; cob_wget(p, d, &w);
-        while (!w_fits_i64(&w) && w.scale > 0) { mp_div_small(w.m, WL, 10); w.scale--; }
-        if (!w_fits_i64(&w)) cob_fatal("a value of more than 18 digits reached an operation that holds 18 (docs/wide.md)");
-        nstk[nsp].v = w_to_i64(&w); nstk[nsp].scale = w.scale; nsp++;
+         * a narrow statement) */
+        cob_wget(p, d, &nwd[nsp]); nstk[nsp].w = 1; n_settle(nsp++);
         return;
     }
     nstk[nsp].v = cob_get_num(p, d); nstk[nsp].scale = d->scale; nsp++;
@@ -2045,19 +2125,24 @@ void cob_push_lit(long long v, int scale)
     nstk[nsp].v = v; nstk[nsp].scale = scale; nsp++;
 }
 
-static void align2(cob_num *a, cob_num *b)
+/* one scale for both, the smaller scaled up; 0 when 64 bits cannot hold it
+ * (GitHub #21 shed the other's fraction digits) */
+static int align2(cob_num *a, cob_num *b)
 {
-    /* Prefer scaling the smaller magnitude up. If that would overflow
-     * i64, shed a fraction digit from the other instead (GitHub #21). */
+    if (a->w | b->w) return 0;
     while (a->scale != b->scale) {
-        if (a->scale < b->scale) {
-            if (cob_fits_mul10(a->v, 1)) { a->v *= 10; a->scale++; }
-            else { b->v /= 10; b->scale--; }
-        } else {
-            if (cob_fits_mul10(b->v, 1)) { b->v *= 10; b->scale++; }
-            else { a->v /= 10; a->scale--; }
-        }
+        cob_num *lo = a->scale < b->scale ? a : b;
+        if (!cob_fits_mul10(lo->v, 1)) return 0;
+        lo->v *= 10; lo->scale++;
     }
+    return 1;
+}
+static int i64_add(long long a, long long b, long long *r)     /* 0 on overflow */
+{
+    long long s = (long long)((unsigned long long)a + (unsigned long long)b);
+    if (((a ^ s) & (b ^ s)) < 0) return 0;
+    *r = s;
+    return 1;
 }
 
 static int div0;        /* a size error happened in this statement: 1 a zero divisor, 2 an i64 overflow */
@@ -2108,41 +2193,27 @@ static int iround_up(int half, int sticky, int odd)
 static int size_kind;   /* the last size error's kind, for EC-SIZE (cobol ISSUES-55): 1 zero divide, 2 overflow, 3 truncation, 4 exponentiation */
 int cob_size_kind(void) { return size_kind; }
 
-void cob_nadd(void) { cob_num *a = &nstk[nsp - 2], *b = &nstk[nsp - 1]; align2(a, b); a->v += b->v; nsp--; }
-void cob_nsub(void) { cob_num *a = &nstk[nsp - 2], *b = &nstk[nsp - 1]; align2(a, b); a->v -= b->v; nsp--; }
+void cob_nadd(void)
+{
+    cob_num *a = &nstk[nsp - 2], *b = &nstk[nsp - 1];
+    if (align2(a, b) && i64_add(a->v, b->v, &a->v)) { nsp--; return; }
+    n_wide(cob_wadd);
+}
+void cob_nsub(void)
+{
+    cob_num *a = &nstk[nsp - 2], *b = &nstk[nsp - 1];
+    if (align2(a, b) && b->v != (-0x7fffffffffffffffLL - 1) && i64_add(a->v, -b->v, &a->v)) { nsp--; return; }
+    n_wide(cob_wsub);
+}
 void cob_nmul(void)
 {
     cob_num *a = &nstk[nsp - 2], *b = &nstk[nsp - 1];
-    /* wide operands (the NIST suite works with S9V9(17) items): shed
-     * fraction digits until the product fits 64 bits and 18 of scale */
-    for (;;) {
+    if (!(a->w | b->w) && a->scale + b->scale <= 18) {
         unsigned long long ua = a->v < 0 ? 0 - (unsigned long long)a->v : (unsigned long long)a->v;
         unsigned long long ub = b->v < 0 ? 0 - (unsigned long long)b->v : (unsigned long long)b->v;
-        int over = ub && ua > 0x7fffffffffffffffULL / ub;
-        if (!over && a->scale + b->scale <= 18) break;
-        cob_num *w = a->scale >= b->scale ? a : b;
-        if (w->scale == 0) w = w == a ? b : a;
-        if (w->scale == 0) break;                    /* nothing left to shed: the store's size error catches it */
-        if (cob_iround || cob_arith_sd) {
-            /* the digit shed, rounded into what stays (each step on its own:
-             * the digits below it were already rounded away) */
-            long long d = w->v % 10; int neg = w->v < 0; if (neg) d = -d;
-            w->v /= 10; w->scale--;
-            if (shed_up(d > 5 ? 1 : d == 5 ? 0 : -1, 0, (int)((neg ? -w->v : w->v) & 1))) w->v += neg ? -1 : 1;
-            continue;
-        }
-        w->v /= 10; w->scale--;
+        if (!ub || ua <= 0x7fffffffffffffffULL / ub) { a->v *= b->v; a->scale += b->scale; nsp--; return; }
     }
-    {
-    unsigned long long ua = a->v < 0 ? 0 - (unsigned long long)a->v : (unsigned long long)a->v;
-    unsigned long long ub = b->v < 0 ? 0 - (unsigned long long)b->v : (unsigned long long)b->v;
-    if (ub && ua > 0x7fffffffffffffffULL / ub) {
-        div0 = 2;                                   /* size error: product does not fit i64 */
-        nsp--;
-        return;
-    }
-    }
-    a->v *= b->v; a->scale += b->scale; nsp--;
+    n_wide(cob_wmul);
 }
 
 /* Division carries the operands' larger scale plus guard digits, so a
@@ -2150,21 +2221,29 @@ void cob_nmul(void)
  * the store truncates.  (The 85 intermediate rules are implementor-defined;
  * this is the stage-2 rule and stage 3 may tighten it.) */
 static int ndiv_core(cob_num *a, const cob_num *b, int lo, int hi);
-void cob_ndiv(void)
-{
-    cob_num *a = &nstk[nsp - 2], *b = &nstk[nsp - 1];
-    if (ndiv_core(a, b, 0, 99)) div0 = 1;          /* size error; the left operand stands in */
-    nsp--;
-}
+static int ndiv_short;                          /* the last quotient is short of the digits its rule wants: 64 bits were full */
+static int ndiv_need;
+static int ndiv_rest;                           /* ... has a remainder: under a ROUNDED MODE the last digit, a guard digit, is made to say so */
+static void n_wdiv(void) { cob_wdivn(ndiv_need); }
+void cob_ndiv(void) { cob_ndivn(0); }
 /* the same, in a statement whose receivers keep `need` fraction digits
  * (one more for a ROUNDED one), more than the rule's nine: a quotient
  * stored is the receiver's to truncate, so it is made to that many
  * (cobol ISSUES-140) */
 void cob_ndivn(int need)
 {
+    int jam = need & 256; need &= 255;
     cob_num *a = &nstk[nsp - 2], *b = &nstk[nsp - 1];
-    if (ndiv_core(a, b, need, 99)) div0 = 1;
-    nsp--;
+    if (!(a->w | b->w)) {
+        cob_num q = *a;
+        if (ndiv_core(&q, b, need, 99)) { div0 = 1; nsp--; return; }       /* a size error; the left operand stands in */
+        if (!ndiv_short) {
+            if (jam && ndiv_rest && q.v % 5 == 0) q.v += (a->v < 0) != (b->v < 0) ? -1 : 1;
+            *a = q; nsp--; return;
+        }
+    }
+    ndiv_need = need | jam;
+    n_wide(n_wdiv);
 }
 
 /* the compiler's decimal arithmetic in registers (cobc/arith_reg.h dx_*):
@@ -2177,7 +2256,7 @@ void cob_ndivn(int need)
 int cob_xdiv_scale;
 long long cob_xdivn(long long a, long long b, int sa, int sb, int need)
 {
-    cob_num x = { a, sa }, y = { b, sb };
+    cob_num x = { a, sa, 0 }, y = { b, sb, 0 };
     if (ndiv_core(&x, &y, need, need)) { cob_xdiv_scale = -1; return 0; }
     cob_xdiv_scale = x.scale;
     return x.v;
@@ -2188,6 +2267,7 @@ long long cob_xdivn(long long a, long long b, int sa, int sb, int need)
  * (0 and 99: the rule alone) */
 static int ndiv_core(cob_num *a, const cob_num *b, int lo, int hi)
 {
+    ndiv_short = 0;
     if (b->v == 0) return 1;
     /* long division in decimal: the integer quotient of the scaled values,
      * then one fraction digit at a time from the remainder, until the quotient holds
@@ -2205,7 +2285,8 @@ static int ndiv_core(cob_num *a, const cob_num *b, int lo, int hi)
     if (want < 9) want = 9;                         /* an intrinsic's argument keeps nine fraction digits (TAN(1 / 180)) */
     if (want < lo) want = lo;                       /* a receiver keeps more (ISSUES-140) */
     if (want > hi) want = hi;                       /* no receiver keeps more (cob_xdivn) */
-    if (want > 18) want = 18;                       /* the stack's scale never passes 18 */
+    int cap = want > 18;
+    if (cap) want = 18;                             /* the stack's scale never passes 18 */
     if (ub < (1u << 28)) {                          /* r * 10 stays in 32 bits: the hardware divider */
         unsigned d32 = (unsigned)ub, r32 = (unsigned)r;
         while (scale < want && q < (unsigned long long)pow10tab[17]) {
@@ -2234,9 +2315,11 @@ static int ndiv_core(cob_num *a, const cob_num *b, int lo, int hi)
     }
     if (scale < 0) {                            /* the divisor's scale exceeded the dividend's */
         while (scale < 0 && q < (unsigned long long)pow10tab[17]) { q *= 10; scale++; }
-        if (scale < 0) { q = (unsigned long long)pow10tab[18]; scale = 0; }   /* beyond eighteen digits: a size error at the store */
+        if (scale < 0) { q = (unsigned long long)pow10tab[18]; scale = 0; ndiv_short = 1; }   /* beyond eighteen digits: a size error at the store */
     }
-    if (cob_iround && r) {                      /* the fraction left over, against half the divisor */
+    if (r && (scale < want || cap)) ndiv_short = 1;
+    ndiv_rest = r != 0;
+    if (cob_iround && r && !ndiv_short) {                      /* the fraction left over, against half the divisor */
         int half = r > ub - r ? 1 : r == ub - r ? 0 : -1;
         if (iround_up(half, half != 0, (int)(q & 1))) q++;   /* any remainder is something dropped (PROHIBITED) */
     }
@@ -2244,15 +2327,21 @@ static int ndiv_core(cob_num *a, const cob_num *b, int lo, int hi)
     return 0;
 }
 
-void cob_nneg(void) { nstk[nsp - 1].v = -nstk[nsp - 1].v; }
+void cob_nneg(void) { if (nstk[nsp - 1].w) { cob_wnum *a = &nwd[nsp - 1]; a->neg = !a->neg && !mp_is_zero(a->m, WL); return; } nstk[nsp - 1].v = -nstk[nsp - 1].v; }
 /* the magnitude: DIVIDE ... REMAINDER's quotient when the quotient item is
  * unsigned (X3.23-1985 VI-81, DIVIDE rule 6) */
-void cob_nabs(void) { if (nstk[nsp - 1].v < 0) nstk[nsp - 1].v = -nstk[nsp - 1].v; }
+void cob_nabs(void) { if (nstk[nsp - 1].w) { nwd[nsp - 1].neg = 0; return; } if (nstk[nsp - 1].v < 0) nstk[nsp - 1].v = -nstk[nsp - 1].v; }
 /* the top truncated to `scale` decimals (DIVIDE ... REMAINDER: the
  * quotient as it would be stored before ROUNDED, X3.23 6.9.4) */
 void cob_ntrunc(int scale)
 {
     cob_num *a = &nstk[nsp - 1];
+    if (a->w) {
+        cob_wnum *w = &nwd[nsp - 1];
+        if (w->scale > scale) { w_drop_digits(w->m, WL, w->scale - scale, 0, 0); w->scale = scale; if (mp_is_zero(w->m, WL)) w->neg = 0; }
+        n_settle(nsp - 1);
+        return;
+    }
     if (a->scale > scale) { a->v = div_pow10(a->v, a->scale - scale, 0); a->scale = scale; }
 }
 
@@ -2260,6 +2349,7 @@ void cob_ntrunc(int scale)
 void cob_npow(void)
 {
     cob_num *a = &nstk[nsp - 2], *b = &nstk[nsp - 1];
+    if (a->w | b->w) { n_wide(cob_wpow); return; }
     if ((b->scale > 0 && b->v % pow10tab[b->scale]) || b->v < 0) {
         /* a fractional or negative exponent: approximate, in double (a zero
          * base to such a power, or a negative one to a fraction, is a size
@@ -2279,14 +2369,12 @@ void cob_npow(void)
     }
     if (b->scale > 0) { b->v /= pow10tab[b->scale]; b->scale = 0; }
     if (a->v == 0 && b->v == 0) { div0 = 4; nsp--; return; }   /* zero to the power zero (rule 6a) */
+    if (b->v > 60) { n_wide(cob_wpow); return; }
     long long base = a->v, r = 1; int bs = a->scale, scale = 0;
-    while (bs > 9) { base /= 10; bs--; }            /* nine fraction digits of base carry the answer */
     unsigned long long ab = base < 0 ? 0 - (unsigned long long)base : (unsigned long long)base;
     for (long long i = 0; i < b->v; i++) {
-        while (scale > 0 && ab &&
-               (unsigned long long)(r < 0 ? -r : r) > 0x7fffffffffffffffULL / ab) { r /= 10; scale--; }
+        if ((ab && (unsigned long long)(r < 0 ? -r : r) > 0x7fffffffffffffffULL / ab) || scale + bs > 18) { n_wide(cob_wpow); return; }
         r *= base; scale += bs;
-        while (scale > 12) { r /= 10; scale--; }
     }
     a->v = r; a->scale = scale;
     nsp--;
@@ -2296,8 +2384,9 @@ void cob_npow(void)
 int cob_ncmp(void)
 {
     cob_num *a = &nstk[nsp - 2], *b = &nstk[nsp - 1];
-    align2(a, b);
-    int r = a->v < b->v ? -1 : a->v > b->v ? 1 : 0;
+    int r;
+    if (align2(a, b)) r = a->v < b->v ? -1 : a->v > b->v ? 1 : 0;
+    else { n_widen(nsp - 2); n_widen(nsp - 1); r = w_cmp_val(&nwd[nsp - 2], &nwd[nsp - 1]); }
     nsp -= 2; div0 = 0;
     return r;
 }
@@ -2317,6 +2406,7 @@ static int rmode_away(int mode, int cmp, int odd, int neg)
     case 4: return cmp > 0;
     case 6: return !neg;
     case 7: return neg;
+    case 8: return 0;                       /* TRUNCATION, written of a floating-point result */
     default: return cmp >= 0;               /* NEAREST-AWAY-FROM-ZERO */
     }
 }
@@ -2332,7 +2422,7 @@ static int rmode_round(long long *v, int *vs, int ds, int mode)
     if (!r) { *v = q; *vs = ds; return 0; }
     if (mode == 5) return 1;
     unsigned long long ar = (unsigned long long)(r < 0 ? -r : r);
-    int cmp = k > 18 ? -1 : 2 * ar > (unsigned long long)p ? 1 : 2 * ar == (unsigned long long)p ? 0 : -1;
+    int cmp = k > 18 ? (k > 19 || ar < 5000000000000000000ULL ? -1 : ar > 5000000000000000000ULL) : 2 * ar > (unsigned long long)p ? 1 : 2 * ar == (unsigned long long)p ? 0 : -1;
     if (rmode_away(mode, cmp, (int)((q < 0 ? -q : q) & 1), *v < 0)) q += *v < 0 ? -1 : 1;
     *v = q; *vs = ds;
     return 0;
@@ -2349,21 +2439,32 @@ static int put_rmode(void *p, const cob_desc *d, long long v, int vs, int opts)
     return cob_put_num_x(p, d, v, vs, opts & ~0xF0);
 }
 
+static int w_top_addsub(void *p, const cob_desc *d, int opts, int sub);
+/* the top added to an item, or taken from it, where 64 bits do not hold both */
+static int n_top_wide(void *p, const cob_desc *d, int opts, int sub)
+{
+    n_widen(nsp - 1);
+    cob_wnpush_saved(&nwd[nsp - 1]);
+    int r = w_top_addsub(p, d, opts, sub);
+    wsp--;
+    return r;
+}
+
 /* opts as cob_put_num_x; return 1 on a size error (receiver unchanged) */
 int cob_top_store(void *p, const cob_desc *d, int opts)
 {
     if (div0) { size_kind = div0; return 1; }
-    int r = put_rmode(p, d, nstk[nsp - 1].v, nstk[nsp - 1].scale, opts);
-    if (r) size_kind = 3;
+    int r = nstk[nsp - 1].w ? cob_wput_x(p, d, &nwd[nsp - 1], opts) : put_rmode(p, d, nstk[nsp - 1].v, nstk[nsp - 1].scale, opts);
+    if (r) size_kind = nstk[nsp - 1].w && nwd[nsp - 1].isq == 2 ? 2 : 3;
     return r;
 }
 
 int cob_top_addto(void *p, const cob_desc *d, int opts)
 {
     if (div0) { size_kind = div0; return 1; }
-    cob_num a = { cob_get_num(p, d), d->scale }, b = nstk[nsp - 1];
-    align2(&a, &b);
-    int r = put_rmode(p, d, a.v + b.v, a.scale, opts);
+    cob_num a = { cob_get_num(p, d), d->scale, 0 }, b = nstk[nsp - 1];
+    if (!align2(&a, &b) || !i64_add(a.v, b.v, &a.v)) return n_top_wide(p, d, opts, 0);
+    int r = put_rmode(p, d, a.v, a.scale, opts);
     if (r) size_kind = 3;
     return r;
 }
@@ -2371,9 +2472,9 @@ int cob_top_addto(void *p, const cob_desc *d, int opts)
 int cob_top_subfrom(void *p, const cob_desc *d, int opts)
 {
     if (div0) { size_kind = div0; return 1; }
-    cob_num a = { cob_get_num(p, d), d->scale }, b = nstk[nsp - 1];
-    align2(&a, &b);
-    int r = put_rmode(p, d, a.v - b.v, a.scale, opts);
+    cob_num a = { cob_get_num(p, d), d->scale, 0 }, b = nstk[nsp - 1];
+    if (!align2(&a, &b) || !i64_add(a.v, -b.v, &a.v)) return n_top_wide(p, d, opts, 1);
+    int r = put_rmode(p, d, a.v, a.scale, opts);
     if (r) size_kind = 3;
     return r;
 }
@@ -2489,7 +2590,7 @@ static void w_addsub(cob_wnum *a, const cob_wnum *b0, int sub)
     if (a->isf || b0->isf) { double x = w_to_dbl(a), y = w_to_dbl(b0); w_set_f(a, sub ? x - y : x + y); return; }
     cob_wnum b = *b0;
     if (sub) b.neg = !b.neg;
-    int q = a->isq || b.isq, before = sd_sticky;
+    int q = a->isq > b.isq ? a->isq : b.isq, before = sd_sticky;
     sd_sticky = 0;
     w_align2(a, &b);
     int cut = sd_sticky;                            /* STANDARD-DECIMAL: the smaller operand lost digits below the larger's 38th */
@@ -2497,7 +2598,7 @@ static void w_addsub(cob_wnum *a, const cob_wnum *b0, int sub)
     int differ = a->neg != b.neg;
     if (!differ) {
         mp_add(a->m, b.m, WL);                      /* two below 10^38 fit 128 bits */
-        if (!w_fit_q(a->m, WL, &a->scale, q)) div0 = 2;
+        if (!w_fit_q(a->m, WL, &a->scale, q)) { q = 2; w_fit_q(a->m, WL, &a->scale, 1); }
     } else if (mp_cmp(a->m, b.m, WL) >= 0) mp_sub(a->m, b.m, WL);
     else { wl_t t[WL]; memcpy(t, b.m, sizeof t); mp_sub(t, a->m, WL); memcpy(a->m, t, sizeof t); a->neg = b.neg; }
     if (cut && differ) { wl_t one[WL] = { 1 }; mp_sub(a->m, one, WL); }   /* taken away: the difference is below this, by less than one in its last place (cobol ISSUES-165) */
@@ -2516,12 +2617,12 @@ static void w_mul(cob_wnum *a, const cob_wnum *b)
     if (a->isf || b->isf) { w_set_f(a, w_to_dbl(a) * w_to_dbl(b)); return; }
     wl_t p[2 * WL];
     mp_mul(a->m, WL, b->m, WL, p);
-    int scale = a->scale + b->scale, q = a->isq || b->isq;
+    int scale = a->scale + b->scale, q = a->isq > b->isq ? a->isq : b->isq;       /* 2: it passed 38 digits (EC-SIZE-OVERFLOW, should the store not hold it) */
     if (scale > 38 && !q) {                     /* a floating product keeps its scale (a product below 1E-38 vanished) */
         int half, nz; w_drop_digits(p, 2 * WL, scale - 38, &half, &nz); scale = 38;
         if (shed_up(half, nz && half < 0 ? 1 : 0, (int)(p[0] & 1))) mp_mul_small(p, 2 * WL, 1, 1);
     }
-    if (!w_fit_q(p, 2 * WL, &scale, q)) { div0 = 2; return; }
+    if (!w_fit_q(p, 2 * WL, &scale, q)) { q = 2; w_fit_q(p, 2 * WL, &scale, 1); }        /* past 38 integer digits: its leading ones, the magnitude kept (a store that cannot hold it says so) */
     memcpy(a->m, p, sizeof a->m);
     a->scale = scale;
     a->neg = a->neg != b->neg && !mp_is_zero(a->m, WL);
@@ -2535,6 +2636,7 @@ void cob_wmul(void) { w_mul(&wstk[wsp - 2], &wstk[wsp - 1]); wsp--; }
  * hold */
 static void w_div(cob_wnum *a, const cob_wnum *b, int lo)
 {
+    int jam = lo & 256; lo &= 255;
     cob_wnum qb; if (b->isf && a->isq && !w_from_dbl_q(&qb, b->f)) b = &qb;
     if (a->isf && b->isq) { cob_wnum qa; if (!w_from_dbl_q(&qa, a->f)) *a = qa; }
     if (a->isf || b->isf) {
@@ -2543,7 +2645,7 @@ static void w_div(cob_wnum *a, const cob_wnum *b, int lo)
         return;
     }
     if (mp_is_zero(b->m, WL)) { div0 = 1; return; }
-    int fq = a->isq || b->isq;
+    int fq = a->isq > b->isq ? a->isq : b->isq;
     int want = (a->scale > b->scale ? a->scale : b->scale) + 6;
     if (want < 9) want = 9;
     if (want < lo) want = lo;                       /* a receiver keeps more (ISSUES-140) */
@@ -2565,6 +2667,10 @@ static void w_div(cob_wnum *a, const cob_wnum *b, int lo)
     for (int i = 0; i < -k; i++) mp_mul_small(dv, 2 * WL, 10, 0);
     mp_divmod(n, dv, 2 * WL, q, r);                 /* a*10^k/b, or a/(b*10^-k): scale want either way */
     int scale = want;
+    if ((jam || (fq && !cob_arith_sd && !cob_iround)) && !mp_is_zero(r, 2 * WL)) {            /* as ndiv_rest; a floating quotient's 36th digit too, so that rounding it to 34 or 16 sees no tie that is not one */
+        wl_t t[2 * WL]; memcpy(t, q, sizeof t);
+        if (mp_div_small(t, 2 * WL, 10) % 5 == 0) mp_mul_small(q, 2 * WL, 1, 1);
+    }
     if (cob_arith_sd && !mp_is_zero(r, 2 * WL)) sd_sticky = 1;        /* the remainder: something nonzero below the quotient */
     if (cob_iround && !cob_arith_sd && !mp_is_zero(r, 2 * WL) && scale <= 38) {
         /* the remainder against half the divisor: 2r vs dv */
@@ -2622,11 +2728,14 @@ void cob_wpow(void)
     }
     if (b->scale > 0) { w_drop_digits(b->m, WL, b->scale, 0, 0); b->scale = 0; }
     if (mp_is_zero(a->m, WL) && mp_is_zero(b->m, WL)) { div0 = 4; wsp--; return; }   /* zero to the power zero (rule 6a) */
-    if (b->m[1] || b->m[2] || b->m[3] || b->m[0] > 1000) cob_fatal("** with an exponent past 1000 is not implemented");
+    if (b->m[1] || b->m[2] || b->m[3] || (cob_arith_sd && b->m[0] > 1000)) cob_fatal("** with an exponent past 1000 is not implemented");
     cob_wnum r; w_from_i64(&r, 1, 0);
     if (cob_arith_sd && b->m[0] == 4) {
         /* 8.8.1.5.4 rule 2d: (x * x) * (x * x), each product rounded as an SDIDI */
         r = *a; w_mul(&r, a); cob_wnum s = r; if (!div0) w_mul(&r, &s);
+    } else if (!cob_arith_sd && b->m[0] > 4) {      /* by squaring */
+        cob_wnum x = *a;
+        for (wl_t e = b->m[0]; ; ) { if (e & 1) w_mul(&r, &x); e >>= 1; if (!e) break; w_mul(&x, &x); }
     } else for (wl_t i = 0; i < b->m[0] && !div0; i++) w_mul(&r, a);   /* rules 2a-c and e: x, x*x, (x*x)*x, then on by one */
     if (cob_arith_sd) r.isq = 1;
     *a = r;
@@ -2644,9 +2753,9 @@ int cob_wtop_store(void *p, const cob_desc *d, int opts)
 {
     sd_sticky = 0;                              /* the statement's own: not carried into the next */
     if (div0) { size_kind = div0; return 1; }
-    if (wstk[wsp - 1].isf) opts |= 1;           /* a floating-point result is always rounded (MF: ROUNDED documentary) */
+    if (wstk[wsp - 1].isf && !(opts & 0xF0)) opts |= 1;           /* a floating-point result is always rounded (MF: ROUNDED documentary) */
     int r = cob_wput_x(p, d, &wstk[wsp - 1], opts);
-    if (r) size_kind = 3;
+    if (r) size_kind = wstk[wsp - 1].isq == 2 && !wstk[wsp - 1].isf ? 2 : 3;
     return r;
 }
 
@@ -2657,9 +2766,9 @@ static int w_top_addsub(void *p, const cob_desc *d, int opts, int sub)
     cob_wnum a; cob_wget(p, d, &a);
     w_addsub(&a, &wstk[wsp - 1], sub);
     if (div0) { size_kind = div0; return 1; }
-    if (a.isf) opts |= 1;                       /* a floating-point result is always rounded (MF) */
+    if (a.isf && !(opts & 0xF0)) opts |= 1;                       /* a floating-point result is always rounded (MF) */
     int r = cob_wput_x(p, d, &a, opts);
-    if (r) size_kind = 3;
+    if (r) size_kind = a.isq == 2 && !a.isf ? 2 : 3;
     return r;
 }
 int cob_wtop_addto(void *p, const cob_desc *d, int opts) { return w_top_addsub(p, d, opts, 0); }
@@ -2671,13 +2780,12 @@ void cob_wdrop(void) { if (wsp) wsp--; div0 = 0; sd_sticky = 0; }
  * evaluated once, at the beginning (2023 14.9.13.4 rule 3), and compared
  * with each WHEN's objects.  Kept in the wide form whichever stack it
  * came from, so it goes back onto either. */
-void cob_nsave(cob_wnum *b) { if (!nsp) return; nsp--; w_from_i64(b, nstk[nsp].v, nstk[nsp].scale); }
+void cob_nsave(cob_wnum *b) { if (!nsp) return; nsp--; if (nstk[nsp].w) { *b = nwd[nsp]; return; } w_from_i64(b, nstk[nsp].v, nstk[nsp].scale); }
 void cob_wnsave(cob_wnum *b) { if (!wsp) return; *b = wstk[--wsp]; }
 void cob_npush_saved(const cob_wnum *b)
 {
-    cob_wnum w = *b;
     nstk_room();
-    nstk[nsp].v = w_to_i64(&w); nstk[nsp].scale = w.scale; nsp++;
+    nwd[nsp] = *b; nstk[nsp].w = 1; n_settle(nsp++);
 }
 void cob_wnpush_saved(const cob_wnum *b) { wstk_room(); wstk[wsp++] = *b; }
 
@@ -5388,8 +5496,7 @@ void cob_fn_argbad_set(void) { fn_argbad = 1; }
  * dropped; -1 outside it */
 int cob_pop_seconds(void)
 {
-    if (nsp <= 0) cob_fatal("numeric stack underflow");
-    cob_num *a = &nstk[--nsp];
+    cob_num *a = n_args(1); nsp--;
     long long v = a->v;
     if (a->scale > 0) v = div_pow10(v, a->scale, 0);
     else for (int k = a->scale; k < 0; k++) v *= 10;
@@ -5865,8 +5972,7 @@ void cob_bshift(int kind, int count)
  * shifts nothing */
 void cob_bshift_pop(int kind)
 {
-    if (nsp <= 0) cob_fatal("numeric stack underflow");
-    cob_num *a = &nstk[--nsp];
+    cob_num *a = n_args(1); nsp--;
     long long c = a->v;
     if (a->scale > 0) c = div_pow10(c, a->scale, 0);
     int n = bstk[bsp - 1].n;
@@ -5906,8 +6012,7 @@ int cob_bcmp(void)
  * filled or truncated on the left (cobol ISSUES-76) */
 char *cob_fn_boolean_of_integer(int n)
 {
-    if (nsp <= 0) cob_fatal("numeric stack underflow");
-    cob_num *a = &nstk[--nsp];
+    cob_num *a = n_args(1); nsp--;
     long long v = a->v;
     if (a->scale > 0) v = div_pow10(v, a->scale, 0);
     unsigned long long u = (unsigned long long)v;
@@ -8461,8 +8566,7 @@ static int screen_accept(const cob_screen *s)
 int cob_pop_int(void);
 int cob_pop_pos(void)
 {
-    if (nsp <= 0) cob_fatal("numeric stack underflow");
-    cob_num *a = &nstk[nsp - 1];
+    cob_num *a = n_args(1);
     if (a->scale > 0) {
         long long f;
         div_pow10(a->v < 0 ? -a->v : a->v, a->scale, &f);
@@ -8477,8 +8581,7 @@ int cob_pop_pos(void)
  * is the libc's nanosleep, the MMIO sleep service. */
 int cob_continue_after(void)
 {
-    if (nsp <= 0) cob_fatal("numeric stack underflow");
-    cob_num a = nstk[--nsp];
+    cob_num a = *n_args(1); nsp--;
     long long h = cob_rescale(a.v, a.scale, 2);             /* hundredths */
     int neg = h < 0;
     if (neg) h = 0;
@@ -8521,8 +8624,7 @@ int cob_unlock(cob_file *f)
  * fraction noted as an incorrect argument (2023 15.3 rule 6) */
 int cob_pop_fnint(void)
 {
-    if (nsp <= 0) cob_fatal("numeric stack underflow");
-    cob_num *a = &nstk[nsp - 1];
+    cob_num *a = n_args(1);
     if (a->scale > 0 && a->v % pow10tab[a->scale]) fn_argbad = 1;
     return cob_pop_int();
 }
@@ -8551,8 +8653,7 @@ int cob_wpop_pos(void)
 
 int cob_pop_int(void)
 {
-    if (nsp <= 0) cob_fatal("numeric stack underflow");
-    cob_num *a = &nstk[--nsp];
+    cob_num *a = n_args(1); nsp--;
     long long v = a->v;
     if (a->scale > 0) v = div_pow10(v, a->scale, 0);
     return (int)v;
@@ -8562,8 +8663,7 @@ int cob_pop_int(void)
  * decimals, the implementor's m of 14.7.9.3 rule 2), truncated */
 int cob_pop_hundredths(void)
 {
-    if (nsp <= 0) cob_fatal("numeric stack underflow");
-    cob_num *a = &nstk[--nsp];
+    cob_num *a = n_args(1); nsp--;
     long long v = a->v;
     if (a->scale > 2) v = div_pow10(v, a->scale - 2, 0);
     else for (int k = a->scale; k < 2; k++) v *= 10;
@@ -8574,8 +8674,7 @@ int cob_pop_hundredths(void)
  * value, a fraction rounded up */
 int cob_pop_alloc_size(void)
 {
-    if (nsp <= 0) cob_fatal("numeric stack underflow");
-    cob_num *a = &nstk[--nsp];
+    cob_num *a = n_args(1); nsp--;
     long long v = a->v, d = 1;
     for (int i = 0; i < a->scale; i++) d *= 10;
     long long q = v / d;
@@ -9624,7 +9723,7 @@ char *cob_fn_wnum(int which, int n, int fscale)
 
 char *cob_fn_num(int which, int n)
 {
-    cob_num *a = &nstk[nsp - n];               /* the n arguments, oldest first */
+    cob_num *a = n_args(n);               /* the n arguments, oldest first */
     char *res = 0;
     switch (which) {
     case COB_FN_MAX: case COB_FN_MIN: case COB_FN_ORD_MAX: case COB_FN_ORD_MIN:
@@ -9822,7 +9921,7 @@ char *cob_fn_dtfmt(int which, const unsigned char *fmt, int flen, int nat, int n
 {
     cob_fn_dtfmt_arg(fmt, flen, nat);
     cob_dtfmt *f = &dt_fmt;
-    cob_num *a = &nstk[nsp - n];
+    cob_num *a = n_args(n);
     long dt = 1; long long sec9 = 0; int off = 0, k = 0;
     if (which == 1) {
         struct tm t; int h; long g; cob_clock(&t, &h, &g);

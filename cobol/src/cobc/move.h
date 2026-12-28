@@ -918,7 +918,7 @@ static void move_valid(const Opnd *src, const Ref *dst)
 }
 
 static int arith_composite(const Opnd *ops, int n, const Ref *rs, int nr, const char *stmt, const char *rule85, int line);
-static int corr_walk(Ref *a, Ref *b, int mode, int rounded, int size_err)
+static int corr_walk(Ref *a, Ref *b, int mode, int rounded, int rtrunc, int size_err)
 {
     int n = 0;
     for (int i = a->sym->child; i >= 0; i = g_sym[i].sibling) {
@@ -929,7 +929,7 @@ static int corr_walk(Ref *a, Ref *b, int mode, int rounded, int size_err)
             if (corr_eligible(&g_sym[j]) && !strcmp(g_sym[j].name, c1->name)) { c2 = &g_sym[j]; break; }
         if (!c2) continue;
         Ref r1 = *a, r2 = *b; r1.sym = c1; r2.sym = c2;
-        if (c1->is_group && c2->is_group) { n += corr_walk(&r1, &r2, mode, rounded, size_err); continue; }
+        if (c1->is_group && c2->is_group) { n += corr_walk(&r1, &r2, mode, rounded, rtrunc, size_err); continue; }
         if (mode == 0) {
             Opnd o = ref_opnd(&r1);
             char msg[MV_MSG];
@@ -941,9 +941,9 @@ static int corr_walk(Ref *a, Ref *b, int mode, int rounded, int size_err)
             int comp = arith_composite(&o, 1, &r2, 1, mode == 2 ? "SUBTRACT CORRESPONDING" : "ADD CORRESPONDING",
                             mode == 2 ? "X3.23-1985 SUBTRACT rule 3c" : "X3.23-1985 ADD rule 3c", r2.line);
             int was = g_wide, wasf = g_fstmt, wasq = g_qstmt;       /* each pair a statement of its own: a float, 31 digits (ISSUES-171) */
-            g_wide = (g_std >= 2002 && comp > 18) || opnds_wide(&o, 1) || refs_wide(&r2, 1) || was;
+            g_wide = both_wide(&o, 1, &r2, 1) || (g_std >= 2002 && comp > 18) || was;
             emit_push(&o);
-            int rd = rounded;
+            int rd = rounded; r2.rtrunc = rtrunc;
             emit_store_receivers(&r2, &rd, 1, 0, 0, mode == 2, size_err, -1, 0);
             g_wide = was; g_fstmt = wasf; g_qstmt = wasq;
             if (size_err) {         /* the size error of any pair is the statement's */
@@ -969,13 +969,15 @@ static void parse_corr_operands(Ref *a, Ref *b, const char *between)
 }
 
 static int parse_rounded_mode(void);
+static int g_rtrunc;
 static void parse_arith_corr(int mode, const char *between, const char *end_word)
 {
     Ref a, b; parse_corr_operands(&a, &b, between);
-    int rounded = accept_word("rounded") ? parse_rounded_mode() : 0;
+    g_rtrunc = 0;
+    int rounded = accept_word("rounded") ? parse_rounded_mode() : 0, rtrunc = g_rtrunc;
     int size_err = at_size_error_clause() || ec_size_on();
     if (size_err) emit("\tstw sp+%d, r0", SLOT_A);
-    corr_walk(&a, &b, mode, rounded, size_err);
+    corr_walk(&a, &b, mode, rounded, rtrunc, size_err);
     if (size_err) { emit("\tldw r1, sp+%d", SLOT_A); emit("\tstw sp+%d, r1", SLOT_B); }
     parse_size_error_clauses(size_err, end_word);
 }
@@ -1034,7 +1036,7 @@ static void parse_move(void)
 {
     if (accept_word("corresponding") || accept_word("corr")) {
         Ref a, b; parse_corr_operands(&a, &b, "to");
-        corr_walk(&a, &b, 0, 0, 0);
+        corr_walk(&a, &b, 0, 0, 0, 0);
         return;
     }
     /* read whole before any code (docs/plans/frontend-pass.md, step 4):

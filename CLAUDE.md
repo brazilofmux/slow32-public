@@ -663,6 +663,17 @@ cd ~/slow-32/regression/fuzz && ./cobfn.py run -n 1000
 # items, pointers, TYPEDEF.  After a change to cobc's layout.h, data.h, move.h or verbs.h.
 cd ~/slow-32/regression/fuzz && ./cobdata.py run -n 2000
 
+# And for arithmetic: cobarith.py writes COMPUTE and the four verbs in every
+# format, REMAINDER, MOVE and relations over every numeric usage -- P
+# pictures, native binaries, FLOAT-DECIMAL and edited receivers among them --
+# with every ROUNDED MODE, written or from DEFAULT ROUNDED, and in some
+# programs ARITHMETIC IS STANDARD-DECIMAL, on a model in exact fractions.
+# Its first run (2026-12-28) found a dozen faults, a relation whose power
+# passed 18 digits among them (cobol ISSUES-172).  ~5,000 a minute.  After a
+# change to libcob's stacks (cob_n*, cob_w*), kern.h, wide.h or ieee.h, or
+# cobc's arith.h, arith_reg.h, expr.h or lower.h.
+cd ~/slow-32/regression/fuzz && ./cobarith.py run -n 5000
+
 # cobol/tests/gen has more, a generator to an area (its README.md): the
 # suite runs a few fixed seeds of each, and other seeds find other things.
 # Seeds from 5001 (2026-12-28) found PERFORM VARYING ... AFTER running a loop

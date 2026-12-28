@@ -1015,7 +1015,7 @@ static void parse_add(void)
     int n = st.n, nr = st.nr, giving = st.giving, comp = st.comp, size_err = st.size_err;
     for (int k = 0; k < n; k++) emit_incompat(&ops[k]);
     if (!giving) emit_incompat_refs(rs, nr);            /* ADD a TO b: b is summed too */
-    g_wide = (g_std >= 2002 && comp > 18) || opnds_wide(ops, n) || refs_wide(rs, nr);
+    g_wide = both_wide(ops, n, rs, nr) || (g_std >= 2002 && comp > 18);
 
     int hot = !g_wide && !size_err && !any_rounded(rd, nr) && all_hot(ops, n) &&
               refs_hot(rs, nr, 0, ops_all_nonneg(ops, n)) && hot_sum_fits(ops, n);
@@ -1083,7 +1083,7 @@ static void parse_subtract(void)
         if (giving) all[na++] = minuend;
         for (int k = 0; k < na; k++) emit_incompat(&all[k]);
         if (!giving) emit_incompat_refs(rs, nr);
-        g_wide = (g_std >= 2002 && st.comp > 18) || opnds_wide(all, na) || refs_wide(rs, nr);
+        g_wide = both_wide(all, na, rs, nr) || (g_std >= 2002 && st.comp > 18);
     }
 
     int hot = !g_wide && !size_err && !any_rounded(rd, nr) && all_hot(ops, n) &&
@@ -1138,6 +1138,24 @@ static void parse_multiply_node(Arith *st)
     st->size_err = at_size_error_clause() || ec_size_on();
 }
 
+/* MULTIPLY a BY r s and DIVIDE a INTO r s: a is evaluated once, before the
+ * first store (2023 14.9.12.4 rule 4a, 14.9.26.4 rule 3a); when a receiver
+ * ahead of the last may be in it, from a copy */
+static int once_needed(const Opnd *a, const Ref *rs, int nr)
+{
+    if (nr < 2 || a->kind != O_REF) return 0;
+    for (int i = 0; i < nr - 1; i++) if (rec_base(a->ref.sym) == rec_base(rs[i].sym)) return 1;
+    return move_needs_temp(a, rs, nr) != 0;
+}
+static void opnd_once(Opnd *a, const Ref *rs, int nr)
+{
+    if (!once_needed(a, rs, nr)) return;
+    FDesc fd; fdesc_of(&fd, a->ref.sym);
+    Ref tr = ftemp_ref(ftemp_new(&fd, a->line), a->line);
+    emit_move(a, &tr);
+    a->ref = tr;
+}
+
 static void parse_multiply(void)
 {
     Arith st; memset(&st, 0, sizeof st);
@@ -1149,7 +1167,7 @@ static void parse_multiply(void)
     int nr = st.nr, comp = st.comp, size_err = st.size_err;
     if (st.giving) {
         emit_incompat(&a); emit_incompat(&b);
-        { Opnd ab[2] = { a, b }; g_wide = (g_std >= 2002 && comp > 18) || opnds_wide(ab, 2) || refs_wide(rs, nr) || prod_wide(&a, &b); }
+        { Opnd ab[2] = { a, b }; g_wide = both_wide(ab, 2, rs, nr) || (g_std >= 2002 && comp > 18) || prod_wide(&a, &b); }
         g_nhn = 0; int root = hn_new('*', hx_leaf(&a), hx_leaf(&b), NULL); long long bd; int nn;
         int mode = hx_ok(root, rs, rd, nr, NULL, size_err, &bd, &nn), Lslow = -1, Ldone = -1;
         if (mode) { if (mode == 2) Lslow = new_label(); hx_store(root, rs, rd, nr, NULL, bd, nn, Lslow); }
@@ -1167,7 +1185,8 @@ static void parse_multiply(void)
         return;
     }
     emit_incompat(&a); emit_incompat_refs(rs, nr);
-    g_wide = (g_std >= 2002 && comp > 18) || opnds_wide(&a, 1) || refs_wide(rs, nr);
+    opnd_once(&a, rs, nr);
+    g_wide = both_wide(&a, 1, rs, nr) || (g_std >= 2002 && comp > 18);
     for (int i = 0; i < nr && !g_wide; i++) { Opnd ro = ref_opnd(&rs[i]); if (prod_wide(&a, &ro)) g_wide = 1; }
     if (size_err) emit("\tstw sp+%d, r0", SLOT_B);
     for (int i = 0; i < nr; i++) {
@@ -1293,7 +1312,7 @@ static void emit_divide_giving(Arith *st, Opnd *dividend, Opnd *divisor)
     Ref *rs = st->rs; int *rd = st->rd; int nr = st->nr, size_err = st->size_err;
     int save_need = g_div_need; g_div_need = div_need_of(rs, rd, nr);   /* ISSUES-140 */
     emit_incompat(&st->a); emit_incompat(&st->b);
-    { Opnd ab[2] = { st->a, st->b }; g_wide = (g_std >= 2002 && st->comp > 18) || opnds_wide(ab, 2) || refs_wide(rs, nr) || round_wide(rs, rd, nr); }
+    { Opnd ab[2] = { st->a, st->b }; g_wide = both_wide(ab, 2, rs, nr) || (g_std >= 2002 && st->comp > 18) || round_wide(rs, rd, nr); }
     g_nhn = 0; int root = hn_new('/', hx_leaf(dividend), hx_leaf(divisor), NULL); long long bd; int nn;
     Ref *rr = st->has_rem ? &st->rem : NULL;
     int mode = hx_ok(root, rs, rd, nr, rr, size_err, &bd, &nn), Lslow = -1, Ldone = -1;
@@ -1346,7 +1365,8 @@ static void parse_divide(void)
     Opnd a = st.a; Ref *rs = st.rs; int *rd = st.rd;
     int nr = st.nr, size_err = st.size_err;
     emit_incompat(&a); emit_incompat_refs(rs, nr);
-    g_wide = (g_std >= 2002 && st.comp > 18) || opnds_wide(&a, 1) || refs_wide(rs, nr) || round_wide(rs, rd, nr);
+    opnd_once(&a, rs, nr);
+    g_wide = both_wide(&a, 1, rs, nr) || (g_std >= 2002 && st.comp > 18) || round_wide(rs, rd, nr);
     if (size_err) emit("\tstw sp+%d, r0", SLOT_B);
     for (int i = 0; i < nr; i++) {
         recv_access(&rs[i], 1);                 /* as each dividend is determined (2023 14.9.12.4) */

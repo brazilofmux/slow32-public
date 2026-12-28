@@ -382,10 +382,11 @@ static const char *wide_fn(const char *fn)
         { "cob_drop", "cob_wdrop" }, { "cob_pop_int", "cob_wpop_int" }, { "cob_pop_pos", "cob_wpop_pos" },
         { "cob_nsave", "cob_wnsave" }, { "cob_npush_saved", "cob_wnpush_saved" }, { NULL, NULL } };
     for (int i = 0; map[i][0]; i++) if (!strcmp(fn, map[i][0])) {
-        if (g_fstmt && !strcmp(map[i][1], "cob_wpush")) return "cob_fpush";
-        if (g_fstmt && !strcmp(map[i][1], "cob_wpush_lit")) return "cob_fpush_lit";
+        /* a standard software float decides: a double beside it is read as decimals (docs/usage.md) */
         if (g_qstmt && !strcmp(map[i][1], "cob_wpush")) return "cob_qpush";
         if (g_qstmt && !strcmp(map[i][1], "cob_wpush_lit")) return "cob_qpush_lit";
+        if (g_fstmt && !strcmp(map[i][1], "cob_wpush")) return "cob_fpush";
+        if (g_fstmt && !strcmp(map[i][1], "cob_wpush_lit")) return "cob_fpush_lit";
         return map[i][1];
     }
     return fn;
@@ -396,9 +397,12 @@ static void emit_call(const char *fn) { if (g_cen_on) cen_called(fn); if (g_wide
 static int g_div_need;
 /* a division on the stack: past the rule's nine digits when the
  * statement's receivers keep more (cobol ISSUES-140) */
+static int g_rmode;
 static void emit_div(void)
 {
-    if (g_div_need > 9) { emit_li("r3", g_div_need); emit_call("cob_ndivn"); }
+    /* 256: a ROUNDED MODE that asks whether the value is exact -- a digit is
+     * left where the remainder is not zero (libcob div_jam) */
+    if (g_div_need > 9 || g_rmode) { emit_li("r3", g_div_need + (g_rmode ? 257 : 0)); emit_call("cob_ndivn"); }
     else emit_call("cob_ndiv");
 }
 static void emit_jump(int label) { emit("\tjal r0, .L%d", label); }

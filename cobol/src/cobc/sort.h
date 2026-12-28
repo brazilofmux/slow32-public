@@ -353,7 +353,7 @@ static void emit_add_to_ref(Opnd *by, Ref *var)
     Opnd ops[1] = { *by }; Ref rs[1] = { *var };
     emit_incompat(by); emit_incompat_refs(rs, 1);       /* both are summed */
     int was = g_wide;
-    g_wide = was || opnds_wide(ops, 1) || refs_wide(rs, 1);
+    g_wide = both_wide(ops, 1, rs, 1) || was;
     int hot = !g_wide && opnd_hot_int(by) && ref_hot_store(var, 0, ops_all_nonneg(ops, 1));
     int rd[1] = { 0 };
     long k = by->kind == O_NUM ? (long)numlit_int(&by->num) : 0;

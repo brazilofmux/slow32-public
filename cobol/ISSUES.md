@@ -7575,3 +7575,41 @@ composite past 18 digits under -std=2002.
 
 Tests free/bwzcat, free/groupbytes, 2002/corrfloat, bad/bwz-operand,
 bad/std2002-move-float-alnum.
+
+### 172. Arithmetic: ROUNDED MODE, decimal floats, intermediates past 18 digits (2026-12-28, fixed)
+
+`regression/fuzz/cobarith.py` writes random arithmetic -- the five statements
+in every format, REMAINDER, MOVE and relations, over every numeric usage, P
+pictures, native binaries and FLOAT-DECIMAL, with the eight ROUNDED MODEs
+written or by default -- on a model in exact fractions.  Wrong answers:
+
+- The 64-bit stack made room for a long product by dropping fraction digits:
+  `(9.999999 ** 3) ** 2` was out in the seventh digit.  A power or product
+  past 18 digits in a relation was forgotten and the wrong branch taken; past
+  38 digits, on the wide stack too.  A value that does not fit now goes wide
+  beside its entry (libcob `n_wide`), and one past 38 digits keeps its leading
+  digits; what fitted before runs as before.
+- MULTIPLY a BY r s and DIVIDE a INTO r s read a again for each receiver: with
+  a among them the second got a changed operand.  All paths, in 1985 COBOL.
+- ROUNDED MODE was ignored for a floating-point receiver or result.  With no
+  ROUNDED a binary float's result is still rounded (Micro Focus's rule); a
+  written mode rounds its value at fifteen digits.  TRUNCATION, taken as "no
+  ROUNDED", was rounded.  FLOAT-SHORT, -LONG and FLOAT-BINARY receivers hold
+  the nearest value whatever the mode says.
+- A floating receiver was not noticed when an operand or the composite was
+  wide (`||` between two tests that also mark): 1 / a large number was 0.
+- A quotient inexact only past its guard digits was exact to AWAY-FROM-ZERO,
+  TOWARD-... and PROHIBITED.
+- A double beside a FLOAT-DECIMAL was computed in double, not decimal.
+- P positions took storage in binary and packed items (X3.23-1985 VI-30 rule
+  8 does not count them): 9(2)P(3) COMP-3 is 2 bytes, was 3.  A COMP or COMP-3
+  item's VALUE with trailing P was stored a thousandfold.  A floating result
+  into such an item was rounded at the units, then cut.
+- COMP-5: an 8-byte item's size error was not seen when the value had to be
+  scaled up; the least value (-128 in a byte) was one.  An unsigned native
+  item took a negative result's magnitude on one path, a size error on the
+  other: the magnitude now, as GnuCOBOL.
+- A value with twenty or more digits below the receiver's last was rounded up.
+
+Records with P in COMP or COMP-3 items are shorter than before.  Tests
+free/interwide, free/pscalesize, 2014/rmodefloat; 2014/floatbin's 0.1 (double) + 0.2 is now the exact sum.

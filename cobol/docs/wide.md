@@ -68,8 +68,7 @@ The digits an intermediate sheds -- here, at `w_align2` (the larger
 scale cut to the smaller once the smaller has no room to scale up), in
 `w_mul` and `w_div` (a scale past 38; a quotient's remainder) and in
 `w_fit` (a magnitude past 38 digits), and on the narrow stack in
-`ndiv_core` (the quotient's remainder) and `cob_nmul` (an operand's
-fraction digits shed for room) -- are truncated, the implementor's rule
+`ndiv_core` (the quotient's remainder) -- are truncated, the implementor's rule
 for NATIVE arithmetic (2023 11.9.11 GR 1). A unit's OPTIONS
 INTERMEDIATE ROUNDING clause changes that for its own statements:
 `cob_iround`, set by the activation descriptor on entry and restored on
@@ -148,7 +147,9 @@ the value and described at run time, and written as before for any value
 that fitted the old 18-digit result; SORT keys past 18 digits (table and
 file); the class test, INITIALIZE, SET, SEARCH ALL, EVALUATE and national
 numeric items, which needed nothing new (2002/wide4). A wide function
-result in a narrow statement sheds decimals to fit 64 bits.
+result in a narrow statement sheds decimals to fit 64 bits. (Since
+ISSUES-172 the narrow stack keeps any value 64 bits cannot hold as a wide
+one beside its entry; only a function's narrow arguments are shed.)
 
 Phase 3 first put every exact function on the wide stack, 85 programs
 included (the old S9(9)V9(9) result of MAX, SUM, NUMVAL and the rest was

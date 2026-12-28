@@ -37,6 +37,7 @@ typedef struct Ref_ {
     int rm_file;                    /* rm_odo with no table: 1 + the file whose record READ or RETURN just delivered, sent at that record's length (INTO) */
     int lw_lenx, lw_startx;         /* lower.h: a computed length's, a computed start's node + 1 when an island takes it, else 0 */
     int recv;                       /* a receiving operand (set where the statements name one): an element of a dynamic-capacity table past its capacity is made, not refused (2023 8.5.1.9.3) */
+    int rtrunc;                     /* an arithmetic receiver written ROUNDED MODE IS TRUNCATION: said of a floating-point result, which is rounded where nothing is said */
     int rm_dynl;                    /* a dynamic-length item's characters: the address is the slot's content, the length (when none is written) the slot's (2023 8.5.1.10.4) */
 } Ref;
 static void emit_refmod_check(const Ref *r, long len, int slot);
@@ -178,6 +179,7 @@ static int expr_names(const Expr *e, SymVisit f, const void *cx);
 static int opnd_names(const Opnd *o, SymVisit f, const void *cx);
 static int opnds_wide(const Opnd *ops, int n);
 static int refs_wide(const Ref *rs, int nr);
+static int both_wide(const Opnd *ops, int n, const Ref *rs, int nr);
 static int opnd_is_national(const Opnd *o);
 static int opnd_is_boolean(const Opnd *o);
 static int ref_is_national(const Ref *r);

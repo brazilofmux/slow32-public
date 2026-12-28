@@ -365,7 +365,8 @@ class Prog:
                 q = V(x.v / y.v, (x.err() + abs(x.v / y.v) * y.err()) / abs(y.v)) if x.err() or y.err() else V.__new__(V)
                 if not (x.err() or y.err()): q.v, q.e = x.v / y.v, Fr(0)
                 n = q.cut(floor=k == 'mod')
-                return V(x.v - y.v * n, x.err() + abs(n) * y.err())
+                e = abs(x.v) / 10 ** 14 if y.err() or x.err() or 'f1' in args[0].t + args[1].t or 'f2' in args[0].t + args[1].t else 0     # a float's product has fifteen digits
+                return V(x.v - y.v * n, x.err() + abs(n) * y.err() + e)
             return res(k, up(f), k == 'mod')
         if k in ('max', 'imax', 'sum', 'range', 'midrange', 'mean', 'median', 'variance', 'standard-deviation', 'ord-max'):
             args = self.many(depth, k == 'imax')
@@ -821,7 +822,7 @@ def run_ours(m, d, emu, only=None):
     src = os.path.join(d, 'p.cbl')
     open(src, 'w').write(m.source(only))
     p = subprocess.run(['bash', os.path.join(ROOT, 'cobol', 'compile.sh'), '-free'] + (['-std=%d' % m.std] if m.std > 85 else []) + [src, '-o', os.path.join(d, 'p.s32x')], capture_output=True, text=True)
-    if 'too many staged operands' in p.stdout + p.stderr: return ['DEEP']      # functions nested past the compiler's limit
+    if 'too many staged operands' in p.stdout + p.stderr or 'the composite of operands is' in p.stderr + p.stdout: return ['DEEP']      # functions nested past the compiler's limit
     if p.returncode: return ['BUILD ' + '\n'.join(l for l in (p.stdout + p.stderr).splitlines() if 'warning' not in l)[:500]]
     try: p = subprocess.run([emu, '-q', 'p.s32x'], cwd=d, capture_output=True, text=True, errors='replace', timeout=30)
     except subprocess.TimeoutExpired: return ['TIMEOUT']
@@ -841,14 +842,14 @@ def check(seed, emu, tmp):
         for s in m.stmts:                       # which statements, each alone
             got1 = run_ours(m, d, emu, [s])
             x = first_diff(s[1], got1) if got1 != ['DEEP'] else None
-            if x: why.append('%s\n    want %s\n    got  %s' % ('\n    '.join(s[0]), x[1], x[2]))
+            if x: why.append('%s\n    want %s\n    got  %s' % ('\n    '.join(s[0] + [t for t in (m.about(s) if hasattr(m, 'about') else [])]), x[1], x[2]))
         if not why and got == ['DEEP']: return seed, None
         return seed, 'std %d\n    ' % m.std + ('\n    '.join(why) or 'only together: want %s got %s' % df[1:])
     except Exception as e: return seed, 'the model: %r' % e
     finally: shutil.rmtree(d, ignore_errors=True)
 
 
-def main():
+def main(name='cobfn'):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('run')
@@ -881,7 +882,7 @@ def main():
     with cf.ThreadPoolExecutor(a.j) as ex:
         for s, why in ex.map(lambda s: check(s, a.emu, tmp), range(a.s, a.s + a.n)):
             if why: bad += 1; print('seed %d: %s' % (s, why), flush=True)
-    print('cobfn: %d programs, %d wrong' % (a.n, bad))
+    print('%s: %d programs, %d wrong' % (name, a.n, bad))
     return 1 if bad else 0
 
 
