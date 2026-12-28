@@ -505,7 +505,7 @@ static Cond *parse_simple(void)
         else if (g_std >= 2002 && !strcmp(t->s, "omitted")) {
             /* the omitted-argument condition (2023 8.8.4.8): a USING
              * parameter whose argument was OMITTED or not passed */
-            if (x.kind != O_REF || x.ref.nsub || x.ref.rm || x.ref.sym->parent >= 0 || !x.ref.sym->is_linkage)
+            if (x.kind != O_REF || x.ref.nsub || (x.ref.rm && (x.ref.user_rm || !x.ref.sym->any_len)) || x.ref.sym->parent >= 0 || !x.ref.sym->is_linkage)
                 die_at(line, "IS OMITTED tests a level 01 or 77 LINKAGE item, a parameter (2023 8.8.4.8)");
             advance();
             Cond *c = cond_new(C_CLASS); c->x = x; c->klass = -3; c->neg = neg;

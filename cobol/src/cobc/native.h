@@ -34,7 +34,7 @@
 static int g_native_on = 1;
 static int g_native_child;              /* this process is the one taking the census */
 static int g_native_fd = -1;            /* ... and where it sends the verdicts */
-typedef struct { int unit, sym; unsigned h; } NatRec;
+typedef struct { int unit, sym; unsigned h; } NatRec;     /* sym: counted from its unit's first -- a contained program's are after the temporaries of the statements before it, and the two readings may not make as many */
 static NatRec *g_nat; static int g_nnat;
 
 static unsigned nat_hash(const Sym *s)
@@ -50,7 +50,7 @@ static void native_verdicts(const char *native, int stride)
     if (!g_native_child || !native || g_nerrors) return;     /* a program with errors is compiled as written: its messages are about what was written */
     for (int i = g_sym_base; i < g_nsym; i++) {
         if (!native[(size_t)(i - g_sym_base) * (size_t)stride]) continue;
-        NatRec r; r.unit = g_unit; r.sym = i; r.h = nat_hash(&g_sym[i]);
+        NatRec r; r.unit = g_unit; r.sym = i - g_sym_base; r.h = nat_hash(&g_sym[i]);
         const char *p = (const char *)&r; size_t left = sizeof r;
         while (left) { ssize_t w = write(g_native_fd, p, left); if (w <= 0) _exit(1); p += w; left -= (size_t)w; }
     }
@@ -148,10 +148,10 @@ static void native_apply(void)
     for (int k = 0; k < g_nnat; k++) {
         const NatRec *r = &g_nat[k];
         if (r->unit != g_unit) continue;
-        if (r->sym < g_sym_base || r->sym >= g_nsym || nat_hash(&g_sym[r->sym]) != r->h) {
+        if (r->sym < 0 || g_sym_base + r->sym >= g_nsym || nat_hash(&g_sym[g_sym_base + r->sym]) != r->h) {
             fprintf(stderr, "s32-cobc: internal: the census names an item this compile does not have (unit %d, symbol %d)\n", r->unit, r->sym);
             fail();
         }
-        native_flip(&g_sym[r->sym]);
+        native_flip(&g_sym[g_sym_base + r->sym]);
     }
 }

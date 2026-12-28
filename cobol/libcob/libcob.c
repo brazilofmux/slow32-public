@@ -2449,7 +2449,7 @@ void cob_wpush(const void *p, const cob_desc *d) { wstk_room(); cob_wget(p, d, &
 void cob_wpush_lit(long long v, int scale) { wstk_room(); w_from_i64(&wstk[wsp++], v, scale); sd_round(&wstk[wsp - 1]); }
 /* a statement that computes in double (a float among its operands or
  * receivers, docs/usage.md): every operand goes on as a double */
-void cob_fpush(const void *p, const cob_desc *d) { wstk_room(); w_set_f(&wstk[wsp++], num_dbl(p, d)); }
+void cob_fpush(const void *p, const cob_desc *d) { wstk_room(); w_set_f(&wstk[wsp], num_dbl(p, d)); if (is_float(d) && d->size == 4) wstk[wsp].isf = 2; wsp++; }     /* 2: a COMP-1's value, of seven digits (w_from_flt) */
 void cob_fpush_lit(long long v, int scale) { wstk_room(); w_set_f(&wstk[wsp++], (double)v / pow10d(scale)); }
 /* a statement that computes as floating decimals (a standard software
  * float among its operands or receivers): every operand goes on marked
@@ -9366,6 +9366,27 @@ static void fn_dres(cob_wnum *r, double x)
     fn_argbad = 1; memset(r, 0, sizeof *r);
 }
 
+/* a floating-point argument of an exact function, as a decimal: the
+ * fewest digits that read back as the same COMP-1 or COMP-2, so that
+ * ABS(f) is f, and 0.3's is 0.3 and not the double's 0.29999999999999998.
+ * Not a finite number, or past 38 digits: no value to compute with */
+static void w_from_flt(cob_wnum *w)
+{
+    if (!w->isf) return;
+    double x = w->f; int single = w->isf == 2;
+    if (x != x || fabs(x) >= 1e38) { fn_argbad = 1; memset(w, 0, sizeof *w); return; }
+    int e = x == 0 ? 0 : (int)floor(log10(fabs(x)));
+    cob_wnum t; int first = single ? 6 : 15, last = single ? 9 : 17;
+    for (int k = first; k <= last; k++) {
+        int sc = k - 1 - e; if (sc < 0) sc = 0; if (sc > 37) sc = 37;
+        if (w_from_dbl(&t, x, sc, 1)) break;
+        double y = w_to_dbl(&t);
+        if (single ? (float)y == (float)x : y == x) { *w = t; return; }
+    }
+    int sc = first - 1 - e; if (sc < 0) sc = 0; if (sc > 37) sc = 37;
+    if (w_from_dbl(w, x, sc, 1)) memset(w, 0, sizeof *w);
+}
+
 /* the exact functions over the wide stack: MAX, MIN, ORD-MAX, ORD-MIN,
  * SUM, RANGE, MIDRANGE, MOD, REM, INTEGER, INTEGER-PART, ABS, SIGN,
  * FRACTION-PART -- any argument of up to 31 digits, the result exact */
@@ -9374,6 +9395,13 @@ char *cob_fn_wnum(int which, int n, int fscale)
     cob_wnum *a = &wstk[wsp - n], r;
     memset(&r, 0, sizeof r);
     switch (which) {
+    case COB_FN_RANGE: case COB_FN_MIDRANGE: case COB_FN_SUM: case COB_FN_MOD: case COB_FN_REM:
+    case COB_FN_INTEGER: case COB_FN_INTEGER_PART: case COB_FN_FRACTION_PART: case COB_FN_ABS:
+        for (int i = 0; i < n; i++) w_from_flt(&a[i]);
+        break;
+    default: break;                             /* compared as they are, or computed in double */
+    }
+    switch (which) {
     case COB_FN_MAX: case COB_FN_MIN: case COB_FN_ORD_MAX: case COB_FN_ORD_MIN:
     case COB_FN_RANGE: case COB_FN_MIDRANGE: {
         int hi = 0, lo = 0;
@@ -9381,8 +9409,8 @@ char *cob_fn_wnum(int which, int n, int fscale)
             if (w_cmp_val(&a[i], &a[hi]) > 0) hi = i;
             if (w_cmp_val(&a[i], &a[lo]) < 0) lo = i;
         }
-        if (which == COB_FN_MAX) r = a[hi];
-        else if (which == COB_FN_MIN) r = a[lo];
+        if (which == COB_FN_MAX) { r = a[hi]; w_from_flt(&r); }
+        else if (which == COB_FN_MIN) { r = a[lo]; w_from_flt(&r); }
         else if (which == COB_FN_ORD_MAX) w_from_i64(&r, hi + 1, 0);
         else if (which == COB_FN_ORD_MIN) w_from_i64(&r, lo + 1, 0);
         else if (which == COB_FN_RANGE) { r = a[hi]; w_addsub(&r, &a[lo], 1); }
@@ -9435,7 +9463,7 @@ char *cob_fn_wnum(int which, int n, int fscale)
         break;
     }
     case COB_FN_ABS: r = a[0]; r.neg = 0; break;
-    case COB_FN_SIGN: w_from_i64(&r, mp_is_zero(a[0].m, WL) ? 0 : a[0].neg ? -1 : 1, 0); break;
+    case COB_FN_SIGN: w_from_i64(&r, a[0].isf ? (a[0].f > 0) - (a[0].f < 0) : mp_is_zero(a[0].m, WL) ? 0 : a[0].neg ? -1 : 1, 0); break;
     case COB_FN_PI: case COB_FN_E: {
         /* native arithmetic: an approximation of 3 + 0.1415926535897932384626433832795
          * (2023 15.73.3 rule 1), and of e likewise (15.27.3); these are those 31 decimals */

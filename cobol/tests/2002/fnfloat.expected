@@ -1,0 +1,18 @@
+abs +0007.2500
+abs comp-1 +0002.1000
+abs 0.3 +0000.3000
+abs is it
+max +0002.0000
+min -0007.2500
+ord-max +0002
+ord-min +0003
+sum -0003.7500
+range +0009.2500
+midrange -0002.6250
+rem -0001.2500
+integer -0008
+integer-part -0007
+fraction-part -0000.2500
+sign -0001
+big +00123456789013
+rem of a sum +0002.5000

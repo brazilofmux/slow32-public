@@ -7442,3 +7442,61 @@ text said GnuCOBOL was right.  In the direct emitter and in the HIR islands:
 
 No generator had an AFTER whose FROM is the outer item; gen/vary does.  Test
 2002/varyafter.
+
+### 167. Exact functions of a floating-point argument were 0 (2026-12-28, fixed)
+
+ABS, MAX, MIN, SUM, RANGE, MIDRANGE, REM, INTEGER, INTEGER-PART,
+FRACTION-PART, SIGN, ORD-MAX and ORD-MIN work on the wide stack's decimal
+digits, and a COMP-1 or COMP-2 argument is there as a double, its digits
+empty: `FUNCTION ABS(F)` of any float was 0, and so with any argument beside
+one.  A float is now the shortest decimal that reads back as it (0.3, not
+0.29999999999999998; seven digits for a COMP-1), and the functions that only
+compare compare it as it is.  Found by `regression/fuzz/cobcall.py`, whose
+expressions are full of REM.  Test 2002/fnfloat.
+
+### 168. CALL and user functions: what random programs found (2026-12-28, fixed)
+
+`regression/fuzz/cobcall.py` writes programs and functions that call one
+another, on a model that keeps storage as bytes.  Wrong answers:
+
+- A reference-modified argument for a BY REFERENCE parameter with a
+  signature went as a copy: what the callee stored was lost (8.4.3.2.4 rule
+  5a, 14.2.3 rule 8).  A part is the item's storage; one whose computed
+  length is not the parameter's is still copied, at run time.
+- Arguments before a user function among the arguments were evaluated after
+  it: `f(n + 1, g(n))` where G changes N (8.4.3.2.4 rule 2: "individually ...
+  from left to right").  Such arguments are now evaluated in turn and kept,
+  in CALL too.
+- CALL ... RETURNING gave the program the caller's own item to write in, so
+  one that is EXTERNAL, GLOBAL, an argument too, or the program's own in a
+  recursive CALL changed before the return (14.6.5: "after the activated
+  element returns").
+- BY VALUE through a signature passed a number as it was: -4 for a PIC 9(4)
+  parameter arrived as 65532 (14.8.2.3.3 rule 2).
+- Two units of a source whose ANY LENGTH parameters were the same symbol of
+  each had one descriptor for both: after a call of one from the other the
+  caller's parameter had the callee's length.
+- A float in a function's argument made the statement around the call
+  floating-point: `COMPUTE N = F(FLT + 0) * 1` rounded F's -0.5 to -1.
+
+Correct programs stopped or refused:
+
+- A last OPTIONAL parameter that is ANY LENGTH, left out: "its caller passed
+  no lengths", and the run stopped.
+- CALL ... AS NESTED knew no signature unless the contained program came
+  before the CALL, which only a COMMON one's can.  The signatures of the
+  whole source are now read first (`sig_prepass`), which also lets a
+  function defined after its caller compile ("is defined twice").
+- The signature file of a program with no RETURNING could not be read back:
+  REPOSITORY PROGRAM of one compiled separately was refused.
+- The REPOSITORY of a containing program did not hold in the contained one
+  (12.3.4).
+- An argument that starts with a parenthesis or a sign: `f((a + 1) * 2)`.
+- An argument expression with a float or more than 18 digits in it.
+- IS OMITTED of an ANY LENGTH parameter.
+- BY VALUE of a numeric function, or of an item that has to be converted.
+- "internal: the census names an item this compile does not have", from a
+  contained program after a statement that needs a temporary.
+
+A part of a bit item or of a dynamic-length item is still copied.  Tests
+2002/callorder, 2002/anylentwo.

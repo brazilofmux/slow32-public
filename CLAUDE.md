@@ -630,6 +630,16 @@ cd ~/slow-32/regression/fuzz && ./cobrpt.py run -n 3000
 # cob_sort_ functions or cobc's sort.h.
 cd ~/slow-32/regression/fuzz && ./cobsort.py run -n 5000
 
+# And for CALL and user-defined functions: cobcall.py writes programs and
+# functions that call one another -- parameters of every usage BY REFERENCE,
+# CONTENT and VALUE, OPTIONAL, ANY LENGTH, up to ten; RETURNING, REPOSITORY,
+# AS NESTED, recursion, CANCEL, LOCAL-STORAGE, EXTERNAL -- on a model whose
+# storage is bytes, so an item passed twice is one item.  Its first day
+# (2026-12-28) found six wrong answers and nine refusals in CALL, and that
+# ABS, MAX, SUM and ten more were 0 for a COMP-2 argument (cobol ISSUES-167,
+# 168).  ~5,000 a minute.  After a change to cobc's call.h or udf.h.
+cd ~/slow-32/regression/fuzz && ./cobcall.py run -n 3000
+
 # cobol/tests/gen has more, a generator to an area (its README.md): the
 # suite runs a few fixed seeds of each, and other seeds find other things.
 # Seeds from 5001 (2026-12-28) found PERFORM VARYING ... AFTER running a loop

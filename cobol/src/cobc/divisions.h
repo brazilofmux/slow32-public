@@ -162,7 +162,7 @@ static void parse_identification_division(void)
         die_at(cur()->line, "expected IDENTIFICATION DIVISION, found %s", tok_desc(cur()));
     else if (g_std < 2002)
         die_at(cur()->line, "a program without its IDENTIFICATION DIVISION header is COBOL 2002 (11.1.1); compile with -std=2002 -- X3.23-1985 requires the header");
-    g_is_function = 0; g_returning = NULL; g_nrepo_fn = 0; g_nrepo_pg = 0; g_repo_all_intrinsic = 0; g_fn_as[0] = 0; g_prog_as[0] = 0; g_prototype = 0;
+    g_is_function = 0; g_returning = NULL; g_fn_as[0] = 0; g_prog_as[0] = 0; g_prototype = 0;
     if (at_word("function-id")) {
         /* COBOL 2002 11.5: a user-defined function, always recursive */
         if (g_std < 2002) die_at(cur()->line, "FUNCTION-ID is COBOL 2002; compile with -std=2002 (docs/standards.md, Stage B)");

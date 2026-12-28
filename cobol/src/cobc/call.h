@@ -112,7 +112,8 @@ static void parse_call(void)
 {
     int line = cur()->line;
     Tok *t = cur();
-    char name[128]; Ref target; int dynamic = 0, sig = -1, nested_as = 0;
+    char name[128]; Ref target; int dynamic = 0, sig = -1;
+    const FnSig *nested_sig = NULL;         /* AS NESTED: the contained program's, from the scan of the whole source (sig_prepass) */
     int is_proto_name = t->kind == T_WORD && g_std >= 2002 && !sym_lookup_quiet(t->s) && repo_pg_find(t->s) >= 0;
     if (is_proto_name) {
         /* CALL program-prototype-name (14.9.4 format 2): the program
@@ -150,8 +151,8 @@ static void parse_call(void)
             if (dynamic) die_at(line, "CALL ... AS NESTED names the program with a literal (2023 14.9.4.3 rule 15)");
             if (g_is_function) die_at(line, "the NESTED phrase is a program definition's (2023 14.9.4.3 rule 13)");
             if (pnode_find(g_unit, name) < 0) die_at(line, "CALL \"%s\" AS NESTED: no program of that name is contained in, or common to, this one (2023 14.9.4.3 rule 15)", name);
-            nested_as = 1;
-            for (int i = 0; i < g_npgsig; i++) if (!strcmp(g_pgsig[i].name, name) || !strcmp(g_pgsig[i].ext, name)) sig = i;
+            int cn = pnode_find(g_unit, name);
+            for (int i = 0; i < g_npresig; i++) if (g_presig[i].unit == cn) nested_sig = &g_presig[i].sig;
         } else {
             if (cur()->kind != T_WORD || repo_pg_find(cur()->s) < 0)
                 die_at(cur()->line, "CALL ... AS takes NESTED or a program-prototype-name of the REPOSITORY (2023 14.9.4.3 rule 16)");
@@ -160,8 +161,9 @@ static void parse_call(void)
             advance();
         }
     }
-    FnSig *ps = sig >= 0 ? &g_pgsig[sig] : NULL;
+    const FnSig *ps = nested_sig ? nested_sig : sig >= 0 ? &g_pgsig[sig] : NULL;
     int omitted[16] = { 0 };
+    Ref copies[16];                         /* the copies of parts of computed length */
     if (!dynamic && g_dialect_gnu && !strcmp(name, "c$justify")) {
         /* CALL "C$JUSTIFY" USING item ["L"|"R"|"C"] (BP-G7): ACUCOBOL's
          * routine, which GnuCOBOL carries -- the item's text moved to
@@ -186,9 +188,34 @@ static void parse_call(void)
     int cpn = dynamic ? -1 : pnode_find(g_unit, name), cp_direct = 0;
     if (cpn >= 0) { if (pnode_visible(g_unit, cpn)) cp_direct = 1; else dynamic = 2; }
     Arg a[16]; Opnd ops[16]; int n = 0, ncontent = 0;
+    /* a user function among the arguments: each is evaluated in its turn,
+     * and what comes before the function is kept (14.6.4: left to right) */
+    int order = g_std >= 2002 && !g_noemit && ufn_ahead(g_tp, 0), ordered = 0;
+    Ref adr[16], len[16]; int has_len[16] = { 0 }, has_adr[16] = { 0 };
+    if (order && dynamic == 1) {
+        int c0 = block_begin();
+        FDesc fd; memset(&fd, 0, sizeof fd); fd.group = 1; fd.size = target.sym->size; snprintf(fd.pic, sizeof fd.pic, "-");
+        Ref c = ftemp_ref(ftemp_new(&fd, line), line);
+        emit_ref_addr(&target, "r4"); emit_ref_addr(&c, "r3"); emit_li("r5", target.sym->size); emit_call("memcpy");
+        stmt_call_cut(c0);
+        target = c;
+    }
+    int c0 = block_begin();
     if (accept_word("using")) {
         int mode = 0;               /* 0 reference, 1 content, 2 value */
         for (;;) {
+            if (order && ordered < n) {             /* the argument just read, omitted ones apart */
+                int k = ordered++;
+                Opnd *o = &ops[k];
+                const Ref *lr = a[k].kind == A_REF || a[k].kind == A_PART ? a[k].ref : a[k].kind == A_CONTENT && o->kind == O_REF ? &o->ref : NULL;
+                if (lr) { len[k] = ftemp_ref(cell_new(line), line); has_len[k] = 1; emit_cell_len(len[k].sym, lr, line); }
+                if (a[k].kind == A_REF || a[k].kind == A_PART || a[k].kind == A_CONTENT || a[k].kind == A_VALUE) {
+                    adr[k] = ftemp_ref(cell_new(line), line);
+                    emit_cell_arg(adr[k].sym, &a[k], line);
+                    has_adr[k] = 1;                 /* a[k] gives way to it once the signature has been checked */
+                }
+                stmt_call_cut(c0); c0 = block_begin();
+            }
             if (accept_word("by")) {
                 if (accept_word("reference")) mode = 0;
                 else if (accept_word("content")) mode = 1;
@@ -208,11 +235,12 @@ static void parse_call(void)
                 a[n++] = arg_imm(0);
                 continue;
             }
-            if (!at_operand()) break;
+            if (!at_operand() && !(ps && at_expr_start())) break;
             if (n >= 16) die_at(cur()->line, "more than 16 CALL arguments (an implementation limit)");
             int ostart = g_tp;
             g_call_byref = mode == 0;               /* BY REFERENCE: a variable-length group goes by its address, slot and all */
-            parse_operand(&ops[n]);
+            if (ps && at_expr_start()) ops[n] = expr_opnd();
+            else parse_operand(&ops[n]);
             g_call_byref = 0;
             Opnd *o = &ops[n];
             if (mode == 0 && o->kind == O_REF && o->ref.rm_dynl && !o->ref.user_rm) {
@@ -220,9 +248,9 @@ static void parse_call(void)
                  * program's item reads and sets the length there (8.5.1.11.3) */
                 o->ref.rm = 0; o->ref.rm_dynl = 0; o->ref.rm_zero = 0; o->ref.rm_start = 0; o->ref.rm_len = 0;
             }
-            if (ps && at_arith_op()) ops[n] = expr_opnd_after(o, ostart);   /* format 2: an expression, BY CONTENT (implied) or BY VALUE */
+            if (ps && (at_arith_op() || (mode == 2 && o->kind == O_FUNC && opnd_fn_numeric(o)))) ops[n] = expr_opnd_after(o, ostart);   /* format 2: an expression, BY CONTENT (implied) or BY VALUE */
             if (ps && n < ps->nparam && mode != 2 && !ps->byval[n] && !ps->param[n].group && ps->param[n].size != -1 &&
-                (mode == 1 || !(o->kind == O_REF && !o->ref.rm))) {
+                (mode == 1 || !(o->kind == O_REF && (!o->ref.rm || rm_param(&o->ref, &ps->param[n]) == 1)))) {
                 /* through a signature, BY CONTENT (or a literal or
                  * expression) goes into a copy described as the parameter
                  * is, converted as COMPUTE or MOVE would (14.8.2.3.3 rule
@@ -230,27 +258,36 @@ static void parse_call(void)
                 if (o->kind == O_ADDR) die_at(o->line, "ADDRESS OF is passed BY REFERENCE or BY VALUE");
                 Sym *c = ftemp_new(&ps->param[n], o->line);
                 Ref cr = ftemp_ref(c, o->line);
+                int part = mode == 0 && o->kind == O_REF && rm_param(&o->ref, &ps->param[n]) == 2;
                 if (o->kind == O_EXPR) {
-                    int rd[1] = { 0 };
-                    emit_expr(o->ex);
-                    emit_store_receivers(&cr, rd, 1, 0, 1, 0, 0, -1, 0);
+                    emit_arg_expr(o, &cr);
                 } else {
                     if (o->kind == O_REF && o->ref.sym->is_cond) die_at(o->line, "a condition-name cannot be passed");
                     emit_move(o, &cr);
+                }
+                if (part) {
+                    copies[n] = cr; cen_flag(o->ref.sym, CEN_CALL);
+                    a[n] = arg_part(&o->ref, &copies[n], ps->param[n].size);
+                    n++;
+                    continue;
                 }
                 memset(o, 0, sizeof *o); o->kind = O_REF; o->ref = cr; o->line = cr.line;
                 a[n++] = arg_ref(&o->ref);
                 continue;
             }
-            if (ps && mode == 2 && o->kind == O_EXPR) {
-                /* BY VALUE of an expression: its integer value */
-                FDesc fd; memset(&fd, 0, sizeof fd); fd.size = 4; fd.usage = U_SINT; snprintf(fd.pic, sizeof fd.pic, "-");
-                Sym *c = ftemp_new(&fd, o->line);
-                Ref cr = ftemp_ref(c, o->line);
-                int rd[1] = { 0 };
-                emit_expr(o->ex);
-                emit_store_receivers(&cr, rd, 1, 0, 1, 0, 0, -1, 0);
-                memset(o, 0, sizeof *o); o->kind = O_REF; o->ref = cr; o->line = cr.line;
+            if (ps && mode == 2 && n < ps->nparam && ps->byval[n] && !ps->param[n].group && ps->param[n].usage != U_POINTER &&
+                (o->kind == O_EXPR || o->kind == O_NUM || (o->kind == O_REF && !o->ref.rm && !o->ref.sym->is_group && is_numeric_sym(o->ref.sym)))) {
+                /* BY VALUE through a signature: converted to the parameter's
+                 * description, as COMPUTE or MOVE would (14.8.2.3.3 rule 2) --
+                 * an unsigned one takes -4 as 4 -- and that value passed */
+                FDesc ad;
+                if (o->kind == O_REF) fdesc_of(&ad, o->ref.sym);
+                if (o->kind != O_REF || !fdesc_match(&ad, &ps->param[n])) {
+                    Sym *c = ftemp_new(&ps->param[n], o->line);
+                    Ref cr = ftemp_ref(c, o->line);
+                    if (o->kind == O_EXPR) emit_arg_expr(o, &cr); else emit_move(o, &cr);
+                    memset(o, 0, sizeof *o); o->kind = O_REF; o->ref = cr; o->line = cr.line;
+                }
                 a[n++] = arg_value(o);
                 continue;
             }
@@ -412,15 +449,32 @@ static void parse_call(void)
      * worked out into a slot first, the first eight into r3-r10, then the
      * slots are copied to an outgoing area at sp+0 for the call */
     /* the returning item's address, for a COBOL program's result */
-    int rslot = -1;
-    if (g_std >= 2002 && has_ret) { rslot = g_slot_base++; emit_ref_addr(&ret, "r1"); emit("\tstw sp+%d, r1", SLOT(rslot)); }
+    int rslot = -1, rsize = 0;
+    Ref rtmp;
+    if (g_std >= 2002 && has_ret) {
+        rslot = g_slot_base++; emit_ref_addr(&ret, "r1"); emit("\tstw sp+%d, r1", SLOT(rslot));
+        /* the result is the caller's once the program has returned (2023
+         * 14.6.5): until then it is in a record of this CALL's, for the
+         * item may be one the program sees too -- EXTERNAL, GLOBAL, an
+         * argument, or its own in a recursive CALL */
+        rsize = ret.sym->dynl ? 0 : ref_static_len(&ret);
+        if (rsize > 0) {
+            FDesc fd; memset(&fd, 0, sizeof fd); fd.group = 1; fd.size = rsize; snprintf(fd.pic, sizeof fd.pic, "-");
+            rtmp = ftemp_ref(ftemp_new(&fd, ret.line), ret.line);
+            emit("\tadd r4, r1, r0"); emit_ref_addr(&rtmp, "r3"); emit_li("r5", rsize); emit_call("memcpy");    /* a program that sets no result leaves the item as it was */
+        }
+    }
     /* each argument's length in bytes, for a parameter described ANY
      * LENGTH (2023 13.18.2.4): beside the count, before the argument
      * registers are loaded -- a computed length takes calls */
     if (g_std >= 2002) {
         for (int k = 0; k < n; k++) {
+            if (has_len[k]) {
+                emit_ref_addr(&len[k], "r2"); emit("\tldw r2, r2+0"); emit_la("r1", "cob_call_lens"); emit("\tstw r1+%d, r2", 4 * k);
+                continue;
+            }
             Arg *x = &a[k]; long len = -2; const Ref *lr = NULL;
-            if (x->kind == A_REF) lr = x->ref;
+            if (x->kind == A_REF || x->kind == A_PART) lr = x->ref;
             else if (x->kind == A_CONTENT || x->kind == A_LABEL) {
                 Opnd *o = x->kind == A_CONTENT ? x->fn : &ops[k];
                 if (o->kind == O_REF) lr = &o->ref;
@@ -438,6 +492,7 @@ static void parse_call(void)
         }
         emit_la("r1", "cob_call_nlens"); emit_li("r2", n); emit("\tstw r1+0, r2");
     }
+    for (int k = 0; k < n; k++) if (has_adr[k]) a[k] = arg_cell(&adr[k]);
     int nx = n > 8 ? n - 8 : 0, xbase = g_slot_base, out = (nx * 4 + 7) & ~7;
     if (nx) {
         g_slot_base += nx;
@@ -448,8 +503,10 @@ static void parse_call(void)
     /* the count, for a called program's OPTIONAL parameters */
     if (g_std >= 2002) {
         emit_la("r1", "cob_call_nargs"); emit_li("r2", n); emit("\tstw r1+0, r2");
+        if (rsize > 0) emit_ref_addr(&rtmp, "r2");
         emit_la("r1", "cob_call_retaddr");
-        if (rslot >= 0) emit("\tldw r2, sp+%d", SLOT(rslot)); else emit("\tadd r2, r0, r0");
+        if (rsize > 0) { }
+        else if (rslot >= 0) emit("\tldw r2, sp+%d", SLOT(rslot)); else emit("\tadd r2, r0, r0");
         emit("\tstw r1+0, r2");
         emit_la("r1", "cob_call_returned"); emit("\tstw r1+0, r0");
     }
@@ -457,7 +514,6 @@ static void parse_call(void)
         emit("\taddi sp, sp, -%d", out);
         for (int k = 0; k < nx; k++) { emit("\tldw r1, sp+%d", out + SLOT(xbase + k)); emit("\tstw sp+%d, r1", 4 * k); }
     }
-    (void)nested_as;
     if (dynamic || has_clause || ecnf) emit("\tjalr r31, r12, 0");
     else if (cp_direct) emit("\tjal r31, .Lcp%d", cpn);
     else emit("\tjal r31, %s", link_name(name));
@@ -478,7 +534,12 @@ static void parse_call(void)
         /* a COBOL program put its result in place; a C function left it in r1 */
         Lcobret = new_label();
         emit_la("r2", "cob_call_returned"); emit("\tldw r2, r2+0");
-        emit("\tbne r2, r0, .L%d", Lcobret);
+        if (rsize > 0) {
+            int Lc = new_label();
+            emit("\tbeq r2, r0, .L%d", Lc);
+            emit_ref_addr(&rtmp, "r4"); emit("\tldw r3, sp+%d", SLOT(rslot)); emit_li("r5", rsize); emit_call("memcpy");
+            emit_jump(Lcobret); emit_label(Lc);
+        } else emit("\tbne r2, r0, .L%d", Lcobret);
     }
     if (has_ret && !is_int_item(ret.sym)) { /* only a COBOL program fills it */ }
     else if (has_ret) {

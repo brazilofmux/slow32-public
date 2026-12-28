@@ -1,0 +1,18 @@
+1 02,050
+2 50,006
+3 07,020
+conv +0002 +0050 [zz  ] 0001
+conv +0001 +0002 [bcde] 0002
+4 aWXYZfghi
+conv +0001 +0002 [fghi] 0002
+5 aWXYZWXYZ
+conv +0001 +0002 [aWX ] 0002
+6 aWXYZWXYZ
+conv +0001 +0002 [x   ] 0004
+conv +0001 +0002 [x   ] 0002
+conv +0001 +0007 [x   ] 0003
+res before before
+7 after 
+8 033
+inner +005.50 [long]
+9 +0000000000

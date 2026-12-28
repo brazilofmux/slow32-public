@@ -84,7 +84,7 @@ typedef struct { int group, size, usage, has_pic, just, bwz, sign_lead, sign_sep
  * address passed; opt[k]: OPTIONAL, OMITTED or trailing and left out.
  * proto: from a FUNCTION-ID ... IS PROTOTYPE in this group, the
  * definition still to come. */
-typedef struct { char name[64], ext[64], link[128]; int nparam, proto; FDesc param[16], ret; unsigned char byval[16], opt[16]; } FnSig;   /* ext: the externalized name (AS literal, else name) */
+typedef struct { char name[64], ext[64], link[128]; int nparam, proto, ahead; FDesc param[16], ret; unsigned char byval[16], opt[16]; } FnSig;   /* ext: the externalized name (AS literal, else name); ahead: known before its definition is read (sig_prepass, or a signature file), which replaces it */
 static FnSig g_fnsig[128]; static int g_nfnsig;
 /* the unit's REPOSITORY: functions named there are invoked without FUNCTION */
 static char g_repo_fn[32][64]; static int g_nrepo_fn;

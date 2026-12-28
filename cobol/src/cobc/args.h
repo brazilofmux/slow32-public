@@ -3,26 +3,32 @@
 
 /* ---- argument staging ------------------------------------------------- */
 
-enum { A_REF, A_LABEL, A_DESC, A_IMM, A_FUNC, A_VALUE, A_RDESC, A_RLEN, A_CONTENT, A_FDESC, A_FLEN, A_RLENC };
-typedef struct { int kind; const Ref *ref; const char *label; int desc; long imm; Opnd *fn; } Arg;
-static Arg arg_func(Opnd *o)       { Arg a = { A_FUNC, 0, 0, 0, 0, o }; return a; }
-static Arg arg_value(Opnd *o)      { Arg a = { A_VALUE, 0, 0, 0, 0, o }; return a; }
-static Arg arg_content(Opnd *o)    { Arg a = { A_CONTENT, 0, 0, 0, 0, o }; return a; }   /* BY CONTENT: a copy's address */
-static Arg arg_fdesc(Opnd *o)      { Arg a = { A_FDESC, 0, 0, 0, 0, o }; return a; }   /* the descriptor of the function result just evaluated */
-static Arg arg_flen(Opnd *o)       { Arg a = { A_FLEN, 0, 0, 0, 0, o }; return a; }    /* ... and its length in bytes */
-static Arg arg_rdesc(const Ref *r) { Arg a = { A_RDESC, r, 0, 0, 0, 0 }; return a; }
-static Arg arg_rlen(const Ref *r)  { Arg a = { A_RLEN, r, 0, 0, 0, 0 }; return a; }
-static Arg arg_rlenc(const Ref *r) { Arg a = { A_RLENC, r, 0, 0, 0, 0 }; return a; }   /* the part's length, the part checked (cob_refmod_len_chk) */
+enum { A_REF, A_LABEL, A_DESC, A_IMM, A_FUNC, A_VALUE, A_RDESC, A_RLEN, A_CONTENT, A_FDESC, A_FLEN, A_RLENC, A_PART, A_CELL };
+typedef struct { int kind; const Ref *ref; const char *label; int desc; long imm; Opnd *fn; const Ref *copy; } Arg;
+static Arg arg_func(Opnd *o)       { Arg a = { A_FUNC, 0, 0, 0, 0, o, 0 }; return a; }
+static Arg arg_value(Opnd *o)      { Arg a = { A_VALUE, 0, 0, 0, 0, o, 0 }; return a; }
+static Arg arg_content(Opnd *o)    { Arg a = { A_CONTENT, 0, 0, 0, 0, o, 0 }; return a; }   /* BY CONTENT: a copy's address */
+static Arg arg_fdesc(Opnd *o)      { Arg a = { A_FDESC, 0, 0, 0, 0, o, 0 }; return a; }   /* the descriptor of the function result just evaluated */
+static Arg arg_flen(Opnd *o)       { Arg a = { A_FLEN, 0, 0, 0, 0, o, 0 }; return a; }    /* ... and its length in bytes */
+static Arg arg_rdesc(const Ref *r) { Arg a = { A_RDESC, r, 0, 0, 0, 0, 0 }; return a; }
+static Arg arg_rlen(const Ref *r)  { Arg a = { A_RLEN, r, 0, 0, 0, 0, 0 }; return a; }
+static Arg arg_rlenc(const Ref *r) { Arg a = { A_RLENC, r, 0, 0, 0, 0, 0 }; return a; }   /* the part's length, the part checked (cob_refmod_len_chk) */
 static void opnd_args(Opnd *o, Arg *addr, Arg *desc, int other_size, int other_numeric);
 static int g_slot_base;             /* staged operands of nested evaluations use higher slots */
 
 static void emit_fn_value(Opnd *f);
 static void emit_push_opnd(Opnd *o);
 
-static Arg arg_ref(const Ref *r)   { Arg a = { A_REF, r, 0, 0, 0, 0 }; return a; }
-static Arg arg_label(const char *l){ Arg a = { A_LABEL, 0, l, 0, 0, 0 }; return a; }
-static Arg arg_desc(int d)         { Arg a = { A_DESC, 0, 0, d, 0, 0 }; return a; }
-static Arg arg_imm(long v)         { Arg a = { A_IMM, 0, 0, 0, v, 0 }; return a; }
+static Arg arg_ref(const Ref *r)   { Arg a = { A_REF, r, 0, 0, 0, 0, 0 }; return a; }
+static Arg arg_label(const char *l){ Arg a = { A_LABEL, 0, l, 0, 0, 0, 0 }; return a; }
+static Arg arg_desc(int d)         { Arg a = { A_DESC, 0, 0, d, 0, 0, 0 }; return a; }
+static Arg arg_imm(long v)         { Arg a = { A_IMM, 0, 0, 0, v, 0, 0 }; return a; }
+
+/* a part of computed length BY REFERENCE, n bytes its parameter's: the part
+ * itself when it is that long, else the copy made of it (udf.h, rm_param) */
+static Arg arg_part(const Ref *r, const Ref *copy, int n) { Arg a = { A_PART, r, 0, 0, n, 0, copy }; return a; }
+
+static Arg arg_cell(const Ref *cell) { Arg a = { A_CELL, cell, 0, 0, 0, 0, 0 }; return a; }     /* the word a record of the compiler's holds: an argument evaluated already (udf.h) */
 
 static const char *argreg(int i)
 {
@@ -171,6 +177,23 @@ static void emit_args(const Arg *a, int n)
             emit_call("cob_content_push");
             emit("\tstw sp+%d, r1", SLOT(base + i));
             slotted[i] = 1;
+        } else if (a[i].kind == A_PART) {
+            const Ref *r = a[i].ref;
+            int Lown = new_label();
+            emit_rm_start_len(r, base + i);
+            emit("\tadd r4, r1, r0");
+            emit("\tldw r5, sp+%d", SLOT(base + i));
+            emit_desc_addr("r3", sym_desc(r->sym));
+            emit_call(r->rm_zero ? "cob_refmod_len_z" : "cob_refmod_len");
+            emit("\tstw sp+%d, r1", SLOT(base + i));
+            emit_ref_addr(r, "r1");
+            emit("\tldw r2, sp+%d", SLOT(base + i));
+            emit_li("r3", a[i].imm);
+            emit("\tbeq r2, r3, .L%d", Lown);
+            emit_ref_addr(a[i].copy, "r1");
+            emit_label(Lown);
+            emit("\tstw sp+%d, r1", SLOT(base + i));
+            slotted[i] = 1;
         } else if (a[i].kind == A_VALUE) {
             /* BY VALUE: the item's integer value, widened to a word */
             Opnd *o = a[i].fn;
@@ -212,6 +235,7 @@ static void emit_args(const Arg *a, int n)
         case A_LABEL: emit_la(reg, a[i].label); break;
         case A_DESC:  emit_desc_addr(reg, a[i].desc); break;
         case A_IMM:   emit_li(reg, a[i].imm); break;
+        case A_CELL:  emit_ref_addr(a[i].ref, reg); emit("\tldw %s, %s+0", reg, reg); break;
         default: die_at(cur()->line, "internal: unstaged argument kind");
         }
     }
@@ -241,6 +265,7 @@ static void emit_ref_addr_len(Ref *r)
 static void emit_move(Opnd *src, Ref *dst);
 static Opnd expr_opnd(void);
 static int at_arith_op(void);
+static int at_expr_start(void);
 static void init_record(Sym *rec, int si, int defaults);
 static void emit_store_receivers(Ref *rs, int *rounded, int nr, int hot, int giving, int subtract, int size_err,
                                  long long sum_mag, int sum_nonneg);

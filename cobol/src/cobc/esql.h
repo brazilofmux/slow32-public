@@ -1230,6 +1230,9 @@ static int g_unit_contains;         /* the outermost unit contains a program: it
 static int g_unit_defined;          /* a definition (not a prototype) has been seen: prototypes come first (10.6.2 rule 1) */
 static void compile_nested_unit(void)
 {
+    /* the REPOSITORY is the containing unit's too (2023 12.3.4): what this one adds goes after it, and goes */
+    int repo_fn = g_nrepo_fn, repo_pg = g_nrepo_pg, repo_all = g_repo_all_intrinsic;
+    char prog_as[64]; memcpy(prog_as, g_prog_as, sizeof prog_as);
     if (g_udepth == 8) die_at(cur()->line, "programs nested more than 8 deep");
     g_unit_contains = 1;
     UnitSave *u = xmalloc(sizeof *u);
@@ -1277,9 +1280,10 @@ static void compile_nested_unit(void)
     native_apply();
     if (!at_word("procedure")) die_at(cur()->line, "expected PROCEDURE DIVISION, found %s", tok_desc(cur()));
     parse_procedure_division();
+    g_nrepo_fn = repo_fn; g_nrepo_pg = repo_pg; g_repo_all_intrinsic = repo_all; memcpy(g_prog_as, prog_as, sizeof g_prog_as);
     g_in_proc = in_proc; memcpy(g_cur_stmt, cur_stmt, sizeof cur_stmt);
     g_frame = frame; g_uses_rc = uses_rc; g_prog_ret = prog_ret; g_lr_used = lr_used;
-    emit_unit_data();
+    if (!g_fnsig_only) emit_unit_data();
     if (!g_saw_end_program) die_at(cur()->line, "a contained program needs its END PROGRAM");
 
     g_udepth--;
@@ -1328,6 +1332,7 @@ static void skip_unit_body(void)
 {
     const char *kind = g_is_function ? "function" : "program";
     while (cur()->kind != T_EOF) {
+        if (g_sig_fd >= 0 && unit_start(cur())) { compile_nested_unit(); continue; }     /* the scan for signatures reads contained programs' too (udf.h) */
         if (at_word("end") && is_word(peek(1), kind) &&
             (peek(2)->kind == T_PERIOD || peek(2)->kind == T_EOF || is_word(peek(2), g_progid))) {
             advance(); advance();
@@ -1534,11 +1539,14 @@ static void parse_procedure_division(void)
             if (p->ret.size != f->ret.size || (f->ret.size && !fdesc_match(&p->ret, &f->ret)))
                 die_at(cur()->line, "the program '%s': RETURNING is not described as its prototype's is", g_progid);
             *p = *f;
+        } else if (prev >= 0 && g_pgsig[prev].ahead && !g_udepth) {
+            g_pgsig[prev] = *f;
         } else if (prev < 0 || g_udepth) {       /* a contained program's name may repeat in another outer program */
             if (g_npgsig == 64) die_at(cur()->line, "more than 64 program signatures");
             g_pgsig[g_npgsig++] = *f;
         }
-        if (!g_prototype && !g_udepth) fnsig_write(f, "pg");
+        if (g_sig_fd >= 0) sig_send(f, 0);
+        else if (!g_prototype && !g_udepth) fnsig_write(f, "pg");
     }
     if (g_is_function) {
         /* the function's result: a level 01 or 77 item; the caller passes
@@ -1560,6 +1568,7 @@ static void parse_procedure_division(void)
         fdesc_of(&f->ret, r);
         int prev = -1;
         for (int i = 0; i < g_nfnsig; i++) if (!strcmp(g_fnsig[i].ext, f->ext)) prev = i;
+        if (prev >= 0 && g_fnsig[prev].ahead) { g_fnsig[prev] = *f; prev = -2; }
         if (prev >= 0 && !g_fnsig[prev].proto)
             die_at(cur()->line, "the function '%s' is defined twice in this compilation group", g_progid);
         if (prev >= 0) {
@@ -1572,11 +1581,12 @@ static void parse_procedure_division(void)
                     die_at(using[k]->line, "the function '%s': parameter '%s' is not described as its prototype's is", g_progid, using[k]->name);
             if (!fdesc_match(&p->ret, &f->ret)) die_at(r->line, "the function '%s': RETURNING '%s' is not described as its prototype's is", g_progid, r->name);
             *p = *f;
-        } else {
+        } else if (prev == -1) {
             if (g_nfnsig == 128) die_at(cur()->line, "more than 128 user-defined functions");
             g_fnsig[g_nfnsig++] = *f;
         }
-        if (!g_prototype) fnsig_write(f, "fn");
+        if (g_sig_fd >= 0) sig_send(f, 1);
+        else if (!g_prototype) fnsig_write(f, "fn");
     }
     g_nraising = 0;
     if (accept_word("raising")) {
@@ -1717,8 +1727,7 @@ static void parse_procedure_division(void)
             int Lok = new_label();
             emit_la("r1", "cob_call_nlens"); emit("\tldw r2, r1+0");
             emit_li("r3", -1); emit("\tstw r1+0, r3");
-            emit_li("r3", nusing);
-            emit("\tbge r2, r3, .L%d", Lok);
+            emit("\tbge r2, r0, .L%d", Lok);           /* fewer than the parameters: the last ones, OPTIONAL, left out */
             emit_la("r3", lit_label((const unsigned char *)g_progid, (int)strlen(g_progid) + 1));
             emit_call("cob_anylen_missing");
             emit_label(Lok);

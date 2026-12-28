@@ -151,6 +151,13 @@ static Opnd expr_opnd(void)
     return o;
 }
 
+/* an arithmetic expression that starts with no operand: ( or a sign with
+ * a space after it (a function's argument, or CALL's through a signature) */
+static int at_expr_start(void)
+{
+    return cur()->kind == T_LP || at_op("-") || at_op("+");
+}
+
 /* an operand just read, and an arithmetic operator after it: the
  * expression it begins, read on from there -- not again from its first
  * token, which would read the operand twice (and make a user function's

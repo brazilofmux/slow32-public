@@ -13,6 +13,9 @@
  * file is from the compiler that passed the result after the arguments,
  * and its function is recompiled. */
 static const char *g_outdir = ".";
+static int opnds_wide(const Opnd *ops, int n);
+static int refs_wide(const Ref *rs, int nr);
+static int rm_param(const Ref *r, const FDesc *p);
 
 static void fdesc_of(FDesc *d, const Sym *x)
 {
@@ -36,7 +39,7 @@ static void fnsig_write(const FnSig *f, const char *kind)
     fprintf(o, "s32%s 2 %s %s %s %d\n", kind, f->name, f->ext, f->link, f->nparam);
     for (int k = -1; k < f->nparam; k++) {
         const FDesc *d = k < 0 ? &f->ret : &f->param[k];
-        fprintf(o, "%d %d %d %d %d %d %d %d %s %d %d\n", d->group, d->size, d->usage, d->has_pic, d->just, d->bwz, d->sign_lead, d->sign_sep, d->pic,
+        fprintf(o, "%d %d %d %d %d %d %d %d %s %d %d\n", d->group, d->size, d->usage, d->has_pic, d->just, d->bwz, d->sign_lead, d->sign_sep, d->pic[0] ? d->pic : "-",     /* "-": a program with no RETURNING has no field of its own there (cobol ISSUES-167) */
                 k < 0 ? 0 : f->byval[k], k < 0 ? 0 : f->opt[k]);
     }
     fclose(o);
@@ -60,7 +63,59 @@ static int fnsig_read(const char *path, FnSig *f, const char *kind)
         if (k >= 0) { f->byval[k] = (unsigned char)bv; f->opt[k] = (unsigned char)op; }
     }
     fclose(in);
+    f->ahead = 1;
     return ok;
+}
+
+/* The signatures of the whole source, before anything is compiled: a
+ * function or program may be defined after the unit that names it, and a
+ * contained program always is, though CALL ... AS NESTED converts its
+ * arguments to its parameters' descriptions (14.8.2.3).  A child of this
+ * process reads every unit's divisions as -fnsig does and sends back what
+ * they say; its messages are left for the parent to give. */
+typedef struct { int unit, func; FnSig sig; } PreSig;
+static PreSig *g_presig; static int g_npresig;
+static int g_sig_fd = -1;               /* this process is that child: where it sends them */
+static void sig_send(const FnSig *f, int func)
+{
+    PreSig r; memset(&r, 0, sizeof r); r.unit = g_unit; r.func = func; r.sig = *f; r.sig.ahead = 1;
+    const char *p = (const char *)&r; size_t left = sizeof r;
+    while (left) { ssize_t w = write(g_sig_fd, p, left); if (w <= 0) _exit(1); p += w; left -= (size_t)w; }
+}
+static void sig_prepass(int units)
+{
+    if (g_std < 2002 || g_fnsig_only || units < 2) return;
+    int fd[2];
+    if (pipe(fd)) return;
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) { close(fd[0]); close(fd[1]); return; }
+    if (pid == 0) {
+        close(fd[0]);
+        g_sig_fd = fd[1]; g_fnsig_only = 1;
+        if (!freopen("/dev/null", "w", stderr)) _exit(1);
+        return;
+    }
+    close(fd[1]);
+    size_t cap = 0, len = 0; char *buf = NULL;
+    for (;;) {
+        if (len + 65536 > cap) { cap = cap ? 2 * cap : 262144; buf = realloc(buf, cap); if (!buf) { fprintf(stderr, "s32-cobc: out of memory\n"); exit(1); } }
+        ssize_t n = read(fd[0], buf + len, cap - len);
+        if (n <= 0) break;
+        len += (size_t)n;
+    }
+    close(fd[0]);
+    int st; waitpid(pid, &st, 0);
+    g_npresig = (int)(len / sizeof *g_presig);
+    g_presig = (PreSig *)buf;
+}
+/* the outermost function or program of that name defined in this source */
+static const FnSig *presig_find(const char *name, int func)
+{
+    for (int i = 0; i < g_npresig; i++)
+        if (g_presig[i].func == func && !g_presig[i].sig.proto && !unit_is_contained(g_presig[i].unit) &&
+            (!strcmp(g_presig[i].sig.ext, name) || !strcmp(g_presig[i].sig.name, name))) return &g_presig[i].sig;
+    return NULL;
 }
 
 /* the externalized name a function is known by (11.5 GR 1, 12.3.8 GR 2):
@@ -81,6 +136,12 @@ static int fnsig_find(const char *name0)
 {
     const char *name = fn_extname(name0);
     for (int i = 0; i < g_nfnsig; i++) if (!strcmp(g_fnsig[i].ext, name) || !strcmp(g_fnsig[i].name, name)) return i;
+    const FnSig *pre = presig_find(name, 1);
+    if (pre) {
+        if (g_nfnsig == 128) die_at(0, "more than 128 user-defined functions");
+        g_fnsig[g_nfnsig] = *pre;
+        return g_nfnsig++;
+    }
     char srcdir[1024]; snprintf(srcdir, sizeof srcdir, "%s", g_file);
     char *sl = strrchr(srcdir, '/'); if (sl) *sl = 0; else strcpy(srcdir, ".");
     for (int d = -2; d < g_nincdir; d++) {
@@ -111,6 +172,12 @@ static int pgsig_find(const char *name0)
 {
     const char *name = pg_extname(name0);
     for (int i = 0; i < g_npgsig; i++) if (!strcmp(g_pgsig[i].ext, name) || !strcmp(g_pgsig[i].name, name)) return i;
+    const FnSig *pre = presig_find(name, 0);
+    if (pre) {
+        if (g_npgsig == 64) die_at(0, "more than 64 program signatures");
+        g_pgsig[g_npgsig] = *pre;
+        return g_npgsig++;
+    }
     char srcdir[1024]; snprintf(srcdir, sizeof srcdir, "%s", g_file);
     char *sl = strrchr(srcdir, '/'); if (sl) *sl = 0; else strcpy(srcdir, ".");
     for (int d = -2; d < g_nincdir; d++) {
@@ -188,6 +255,24 @@ static int ufn_named(const char *w)
     return 0;
 }
 
+/* is a user function invoked in the tokens from tp -- in: to the ) that
+ * closes the ( before them, else to the statement's end, or past it? */
+static int ufn_ahead(int tp, int in)
+{
+    for (int depth = 0; tp < g_ntok && g_tok[tp].kind != T_EOF && g_tok[tp].kind != T_PERIOD; tp++) {
+        Tok *t = &g_tok[tp];
+        if (t->kind == T_LP) depth++;
+        else if (t->kind == T_RP) { if (depth-- == 0 && in) return 0; }
+        else if (t->kind == T_WORD) {
+            if (!in && is_word(t, "end-call")) return 0;
+            if (ufn_named(t->s)) return 1;
+            Sym *s = g_tok[tp + 1].kind == T_LP ? sym_lookup_quiet(t->s) : NULL;
+            if (s && s->usage == U_POINTER && s->uvar == UV_FPTR) return 1;
+        }
+    }
+    return 0;
+}
+
 /* a compiler-made record described by d: a function's result, or a BY
  * CONTENT argument.  LOCAL-STORAGE in a program that can be re-entered
  * (the same call site in two activations must not share it), static
@@ -220,7 +305,11 @@ static Sym *ftemp_new(const FDesc *d, int line)
     return &g_sym[idx];
 }
 
-typedef struct UCall_ { int sig, nargs, line; Opnd arg[16]; int byref[16]; Sym *ctmp[16]; Sym *res; int via_fp; Ref fp; } UCall;   /* byref 2: OMITTED; via_fp: invoked through the function-pointer fp */
+typedef struct UCall_ { int sig, nargs, line; Opnd arg[16]; int byref[16]; Sym *ctmp[16]; Sym *res; int via_fp; Ref fp; int stage; Sym *adr[16], *len[16]; int done[16]; } UCall;
+/* byref 2: OMITTED; via_fp: invoked through the function-pointer fp;
+ * stage k + 1: no call, only argument k evaluated and kept -- its copy
+ * made, or its address in adr[k], its length in len[k]; done[k]: it was,
+ * by such an entry before this one */
 static UCall *g_ucall; static int g_ucap;
 static void ucall_bind(UCall *u, const char *name);
 static void ucall_emit(const UCall *u);
@@ -231,24 +320,74 @@ static Ref ftemp_ref(Sym *t, int line)
     return r;
 }
 
+/* an argument's expression into its copy, as COMPUTE stores it: on the
+ * stack its own operands and the copy ask for, whatever the statement
+ * around the call computes with */
+static void emit_arg_expr(const Opnd *x, Ref *to)
+{
+    int was = g_wide, wasf = g_fstmt, wasq = g_qstmt, rd[1] = { 0 };
+    g_fstmt = g_qstmt = 0;
+    int rw = refs_wide(to, 1);
+    g_wide = opnds_wide(x, 1) || rw;
+    emit_expr(x->ex);
+    emit_store_receivers(to, rd, 1, 0, 1, 0, 0, -1, 0);
+    g_wide = was; g_fstmt = wasf; g_qstmt = wasq;
+}
+
 /* the call: arguments by reference or into their content copies, the
  * result's address last; the function fills the result */
+static Sym *cell_new(int line)
+{
+    FDesc fd; memset(&fd, 0, sizeof fd); fd.size = 4; fd.usage = U_SINT; snprintf(fd.pic, sizeof fd.pic, "-");
+    Sym *c = ftemp_new(&fd, line); c->ftemp_scan = 0; return c;
+}
+/* r3 into a cell, and an argument's address and length likewise */
+static void emit_cell_store(Sym *cell, int line)
+{
+    Ref c = ftemp_ref(cell, line);
+    emit_ref_addr(&c, "r2"); emit("\tstw r2+0, r3");
+}
+static void emit_cell_arg(Sym *cell, const Arg *a, int line) { emit_args(a, 1); emit_cell_store(cell, line); }
+static void emit_cell_len(Sym *cell, const Ref *r, int line)
+{
+    int sl = ref_static_len(r);
+    if (sl > 0) emit_li("r3", sl); else { Arg l[1] = { arg_rlen(r) }; emit_args(l, 1); }
+    emit_cell_store(cell, line);
+}
+/* argument k's content copy, where it has one; its Arg */
+static Arg emit_uarg(const UCall *u, int k, Ref *ref)
+{
+    const FnSig *f = &g_fnsig[u->sig];
+    const Opnd *o = &u->arg[k];
+    if (u->byref[k] == 2) { memset(ref, 0, sizeof *ref); return arg_imm(0); }
+    if (u->byref[k]) { *ref = o->ref; cen_flag(ref->sym, CEN_CALL); return arg_ref(ref); }
+    *ref = ftemp_ref(u->ctmp[k], u->line);
+    if (o->kind == O_EXPR) emit_arg_expr(o, ref); else { Opnd s = *o; emit_move(&s, ref); }
+    if (!f->byval[k] && f->param[k].size != -1 && o->kind == O_REF && !o->ref.sym->is_ftemp && rm_param(&o->ref, &f->param[k]) == 2) {
+        cen_flag(o->ref.sym, CEN_CALL);
+        return arg_part(&o->ref, ref, f->param[k].size);
+    }
+    return arg_ref(ref);
+}
+
 static void emit_ucall(const UCall *u0)
 {
     /* its own copy: an argument's expression may call a function too, and
      * recording that call grows g_ucall, which u may point into */
     UCall c = *u0, *u = &c;
     FnSig *f = &g_fnsig[u->sig];
-    Ref refs[17]; Arg a[17];
+    Ref refs[17], cells[17]; Arg a[17];
+    if (u->stage) {
+        int k = u->stage - 1;
+        a[0] = emit_uarg(u, k, &refs[k]);
+        if (u->adr[k]) emit_cell_arg(u->adr[k], &a[0], u->line);
+        if (u->len[k]) emit_cell_len(u->len[k], &refs[k], u->line);
+        return;
+    }
     for (int k = 0; k < u->nargs; k++) {
-        if (u->byref[k] == 2) { memset(&refs[k], 0, sizeof refs[k]); continue; }
-        if (u->byref[k]) { refs[k] = u->arg[k].ref; cen_flag(refs[k].sym, CEN_CALL); continue; }
-        refs[k] = ftemp_ref(u->ctmp[k], u->line);
-        if (u->arg[k].kind == O_EXPR) {
-            int rd[1] = { 0 };
-            emit_expr(u->arg[k].ex);
-            emit_store_receivers(&refs[k], rd, 1, 0, 1, 0, 0, -1, 0);
-        } else emit_move(&u->arg[k], &refs[k]);
+        if (!u->done[k]) { a[k] = emit_uarg(u, k, &refs[k]); continue; }
+        if (u->adr[k]) { cells[k] = ftemp_ref(u->adr[k], u->line); a[k] = arg_cell(&cells[k]); }
+        else { refs[k] = ftemp_ref(u->ctmp[k], u->line); a[k] = arg_ref(&refs[k]); }
     }
     Ref rres = ftemp_ref(u->res, u->line);
     if (u->via_fp) {
@@ -264,18 +403,22 @@ static void emit_ucall(const UCall *u0)
         emit_label(Lgo);
     }
     int anyl = 0;
-    for (int k = 0; k < u->nargs; k++) anyl |= f->param[k].size == -1;
+    for (int k = 0; k < f->nparam; k++) anyl |= f->param[k].size == -1;       /* one left out too: the count says so */
     if (anyl) {
         /* the arguments' lengths, for the ANY LENGTH parameters (as CALL) */
         for (int k = 0; k < u->nargs; k++) {
             if (u->byref[k] == 2) { emit_la("r1", "cob_call_lens"); emit("\tstw r1+%d, r0", 4 * k); continue; }
+            if (u->done[k] && u->adr[k]) {
+                if (!u->len[k]) continue;           /* its parameter is not ANY LENGTH */
+                Ref c = ftemp_ref(u->len[k], u->line);
+                emit_ref_addr(&c, "r2"); emit("\tldw r2, r2+0"); emit_la("r1", "cob_call_lens"); emit("\tstw r1+%d, r2", 4 * k); continue;
+            }
             int sl = ref_static_len(&refs[k]);
             if (sl > 0) { emit_la("r1", "cob_call_lens"); emit_li("r2", sl); emit("\tstw r1+%d, r2", 4 * k); }
             else { Arg l[1] = { arg_rlen(&refs[k]) }; emit_args(l, 1); emit_la("r1", "cob_call_lens"); emit("\tstw r1+%d, r3", 4 * k); }
         }
         emit_la("r1", "cob_call_nlens"); emit_li("r2", u->nargs); emit("\tstw r1+0, r2");
     }
-    for (int k = 0; k < u->nargs; k++) a[k] = u->byref[k] == 2 ? arg_imm(0) : arg_ref(&refs[k]);
     /* as CALL stages them: eight in registers, the rest on the stack
      * above the callee's frame; the count and the result's address in
      * the cells a program's CALL fills (the callee reads them at entry) */
@@ -323,6 +466,11 @@ static void parse_ufunc_1(Opnd *o, const char *name, int line, const Ref *fp)
     UCall u; memset(&u, 0, sizeof u);
     u.sig = sig; u.line = line;
     if (fp) { u.via_fp = 1; u.fp = *fp; }
+    /* arguments with a user function among them are read as a scan is, and
+     * made in order by ucall_make */
+    int scan = !g_noemit && cur()->kind == T_LP && ufn_ahead(g_tp + 1, 1);
+    g_noemit += scan;
+    int sw = g_saw_wide, sf = g_saw_float, sq = g_saw_qfloat;       /* what the arguments are made of is not the statement's: only the result is */
     if (cur()->kind == T_LP) {
         advance();
         while (cur()->kind != T_RP) {
@@ -336,20 +484,42 @@ static void parse_ufunc_1(Opnd *o, const char *name, int line, const Ref *fp)
                 continue;
             }
             int start = g_tp;
-            Opnd a; parse_operand(&a);
-            if (at_arith_op()) a = expr_opnd_after(&a, start);
+            Opnd a;
+            if (at_expr_start()) a = expr_opnd();
+            else { parse_operand(&a); if (at_arith_op()) a = expr_opnd_after(&a, start); }
             u.arg[u.nargs++] = a;
         }
         advance();
     }
+    g_saw_wide = sw; g_saw_float = sf; g_saw_qfloat = sq;
     ucall_bind(&u, name);
     memset(o, 0, sizeof *o);
     o->kind = O_REF; o->ref = ftemp_ref(u.res, line); o->line = line;
     if (g_noemit) {                             /* a scan: no call, but it is kept, for emit_expr */
         o->uc = xmalloc(sizeof *o->uc); *o->uc = u;
+        g_noemit -= scan;
+        if (scan) ucall_make(o);
         return;
     }
     ucall_emit(&u);
+}
+
+/* A reference-modified argument for a BY REFERENCE parameter: a part is
+ * an item, alphanumeric or national, that can receive (8.4.3.3), and goes
+ * BY REFERENCE where it is described as the parameter is.  1: it is; 2:
+ * if its computed length is the parameter's, which the call finds (a copy
+ * goes otherwise); 0: a copy, converted.  A part of a bit or
+ * dynamic-length item is copied */
+static int rm_param(const Ref *r, const FDesc *p)
+{
+    if (!r->rm || r->rm_bit || r->bitsub || r->rm_odo || r->rm_file || r->rm_dynl || r->sym->dynl || p->just) return 0;
+    int nat = r->rm_nat || (!r->user_rm && sym_is_national(r->sym));
+    if (!p->group)
+        for (const char *q = p->has_pic ? p->pic : "-"; *q; q++)
+            if (*q != (nat ? 'n' : 'x') && *q != '(' && *q != ')' && !isdigit((unsigned char)*q)) return 0;
+    if (p->group && nat) return 0;
+    int n = ref_static_len(r);
+    return n <= 0 ? 2 : p->group ? n >= p->size : n == p->size;
 }
 
 /* the arguments' passing, and the result's record: BY CONTENT copies and
@@ -407,6 +577,8 @@ static void ucall_bind(UCall *u, const char *name)
                 die_at(a->line, "argument %d of '%s' must be described as the parameter is (PICTURE %s, %d bytes; "
                                 "2023 14.8.2.3), or be a literal or expression", k + 1, name, pd->group ? "group" : pd->pic, pd->size);
             u->byref[k] = 1;
+        } else if (a->kind == O_REF && !a->ref.sym->is_ftemp && rm_param(&a->ref, &f->param[k]) == 1) {
+            u->byref[k] = 1;
         } else {
             u->byref[k] = 0;
             u->ctmp[k] = ftemp_new(&f->param[k], line);
@@ -423,7 +595,9 @@ static void ucall_emit(const UCall *u)
     g_ucall[g_nucall] = *u;
     if (g_cond_depth > 0) { g_nucall++; return; }
     int c0 = block_begin();
+    int sw = g_saw_wide, sf = g_saw_float, sq = g_saw_qfloat;       /* emitted between a COMPUTE's scan and its choice of stack */
     emit_ucall(&g_ucall[g_nucall]);
+    g_saw_wide = sw; g_saw_float = sf; g_saw_qfloat = sq;
     stmt_call_cut(c0);                          /* to go before the statement's code */
 }
 
@@ -523,8 +697,23 @@ static void ucall_make(Opnd *o)
     }
     if (!o->uc) return;
     UCall u = *o->uc;
-    for (int k = 0; k < u.nargs; k++) ucall_make(&u.arg[k]);
     for (int k = 0; k < u.nargs; k++) if (u.ctmp[k]) u.ctmp[k]->ftemp_scan = 0;
+    /* "evaluated individually ... from left to right" (8.4.3.2.4 rule 2):
+     * an argument with a call to make after it is evaluated before that
+     * call, which may change what it is made of, and kept */
+    int last = -1;
+    for (int k = 0; k < u.nargs; k++) if (opnd_pending(&u.arg[k])) last = k;
+    for (int k = 0; k < u.nargs; k++) {
+        ucall_make(&u.arg[k]);
+        if (k >= last || u.byref[k] == 2) continue;
+        FnSig *f = &g_fnsig[u.sig];
+        const Opnd *a = &u.arg[k];
+        if (u.byref[k] || (a->kind == O_REF && !f->byval[k] && f->param[k].size != -1 && !a->ref.sym->is_ftemp && rm_param(&a->ref, &f->param[k]) == 2)) u.adr[k] = cell_new(u.line);
+        if (u.byref[k] && f->param[k].size == -1) u.len[k] = cell_new(u.line);
+        UCall s = u; s.stage = k + 1;
+        ucall_emit(&s);
+        u.done[k] = 1;
+    }
     u.res->ftemp_scan = 0;
     o->uc = NULL;
     ucall_emit(&u);

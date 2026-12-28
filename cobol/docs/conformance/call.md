@@ -27,6 +27,8 @@ VALUE, OPTIONAL and sixteen parameters. Not swept here: 11.6, 11.7,
 - PROCEDURE DIVISION RETURNING of a program: the caller allocates the
   returning item (14.2.3 GR 6 NOTE 1) and leaves its address in
   `cob_call_retaddr`; the program takes it as its returning item's cell.
+  The storage is a record of the CALL's own, moved to RETURNING's item
+  after the return (14.6.5; cobol ISSUES-168).
   A function's result goes the same way since 2026-10-06 (it used to
   ride after the arguments, which held functions to seven parameters);
   a function's arguments take CALL's path above, so a function has
@@ -39,8 +41,9 @@ VALUE, OPTIONAL and sixteen parameters. Not swept here: 11.6, 11.7,
   output -- its parameters' and returning item's descriptions, how each
   is passed, which are OPTIONAL. A prototype in the group supplies the
   same in memory; a definition later in the group must conform to it
-  and replaces it. A caller finds a signature in the group first, then
-  beside the output, beside the source, then on -I.
+  and replaces it. The whole source's signatures are read before any of
+  it is compiled (`sig_prepass`), so a definition may follow its use. A
+  caller finds a signature in the group first, then beside the output, beside the source, then on -I.
   Every -std=2002 program says at exit whether it had a returning item
   (`cob_call_returned`), so CALL ... RETURNING of a C function (its
   result in r1, the extension majesty's bridge uses) is told from one of
@@ -97,7 +100,7 @@ repository's -- and converted where the standard converts them. Test:
 | SR 22 | BY VALUE: class numeric (object, pointer) | **test**: 2002/pgproto; as format 1 |
 | SR 24 | OMITTED for an OPTIONAL parameter | **refused** through a signature: "argument k of 'p' is OMITTED, but the parameter is not OPTIONAL" (format 1 cannot tell: the callee is compiled apart) |
 | GR 1 | the program: literal-1 / identifier-1 the externalized name; a bare prototype-name, the name the REPOSITORY gives it (AS literal, else the name) | **test**: 2002/pgproto (`call area` reaches "pg-area"; `call "pg-area" as area`) |
-| NESTED, a program later in the group | | **gap**: the signature of a contained program defined after the CALL is not known when the CALL is compiled (the group is parsed once, in order), so its arguments pass as format 1's; an earlier common program's is used |
+| NESTED, a program later in the group | its signature | **test**: 2002/callorder (`inner`) |
 
 ## 11.5 FUNCTION-ID, 11.10 PROGRAM-ID: AS literal and IS PROTOTYPE
 

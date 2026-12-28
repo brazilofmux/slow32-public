@@ -178,7 +178,8 @@ static int sym_desc(Sym *s)
 {
     if (s->desc_id >= 0) return s->desc_id;
     Desc d; memset(&d, 0, sizeof d);
-    if (s->any_len) d.anylen = sym_idx(s) + 1;     /* its own, in .data: the size is the argument's, set at entry */
+    static int nanyl;
+    if (s->any_len) d.anylen = ++nanyl;     /* its own, in .data: the size is the argument's, set at entry -- and not another unit's, whose symbols are numbered from the same place */
     if (s->natgroup) { d.cat = COB_NATIONAL; d.usage = COB_U_DISPLAY; }   /* treated as PIC N(m) (13.18.29.4 rule 2b) */
     else if (sym_bitlike(s)) {           /* not a group with a USAGE BIT clause: that one is alphanumeric (13.18.60; B5) */
         /* bits: size the boolean positions, scale the first bit's place */
