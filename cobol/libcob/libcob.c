@@ -7110,16 +7110,19 @@ static int rw_body_bound(cob_report *r, int is_body) { return is_body == 2 ? r->
  * a trial sum; NEXT PAGE wants a page with no body group on it.  A group
  * the saved integer leaves no room for has the next page, without it. */
 static int rw_trial, rw_trial_n, rw_trial_last, rw_trial_no;
+static int rw_first_abs, rw_first_plus, rw_first_np;
 void cob_rw_fit_begin(void) { rw_trial = rw_trial_n = rw_trial_last = rw_trial_no = 0; }
 void cob_rw_fit_line(cob_report *r, int abs, int plus, int is_body, int how)     /* how: 1 it prints something, 2 NEXT PAGE */
 {
     if (rw_trial_n++) rw_trial = abs ? abs : rw_trial + plus;
     else {
+        rw_first_abs = abs; rw_first_plus = plus; rw_first_np = how & 2;
         rw_trial = rw_target(r, abs, plus, is_body);
         if (r->body_seen ? r->next_line || (how & 2) || (abs && abs <= r->line_counter) : abs && r->next_line && abs <= r->next_line) rw_trial_no = 1;
     }
     if (how & 1) rw_trial_last = rw_trial;
 }
+int cob_rw_lines_now(void) { return rw_trial_n; }         /* the lines cob_rw_fit_line saw */
 int cob_rw_fit(cob_report *r, int is_body)
 {
     if (!rw_trial_n) return 0;                      /* nothing to present */
@@ -7262,14 +7265,15 @@ void cob_rw_next_group(cob_report *r, int kind, int n)
     else r->line_counter = r->footing;
 }
 
-/* the REPORT FOOTING's place (X3.23-1985 XIII table 5): after the PAGE
- * FOOTING when one printed, else from the FOOTING line; with NEXT PAGE, or
- * when it does not fit, a page of its own, with no PAGE HEADING */
-void cob_rw_rf_begin(cob_report *r, int abs, int plus, int np)
+/* a footing's place, by the first line it has now (cob_rw_fit_line saw
+ * them): both begin from the FOOTING line, a REPORT FOOTING (X3.23-1985
+ * XIII table 5) after the PAGE FOOTING when one printed.  It has a page of
+ * its own, with no PAGE HEADING, with NEXT PAGE or when it does not fit */
+void cob_rw_foot_begin(cob_report *r, int rf)
 {
-    if (!r->page_limit) return;         /* no PAGE: the next line, by its own LINE clause */
+    if (!r->page_limit || !rw_trial_n) return;          /* no PAGE: the next line, by its own LINE clause */
     if (r->line_counter < r->footing) r->line_counter = r->footing;
-    if (np || (abs ? abs <= r->line_counter : r->line_counter + plus > r->page_limit)) cob_rw_page_end(r);
+    if (rf && (rw_first_np || (rw_first_abs ? rw_first_abs <= r->line_counter : r->line_counter + rw_first_plus > r->page_limit))) cob_rw_page_end(r);
 }
 
 static void rw_close(cob_file *f) { if (rw_held && rw_held->file == f) rw_flush(); }     /* closed with no TERMINATE */

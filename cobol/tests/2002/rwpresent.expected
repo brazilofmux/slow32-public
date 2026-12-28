@@ -1,0 +1,15 @@
+use 05
+use 01
+use 02
+tot +002 cnt +02
+fin +000
+tot +000
+   2 |detail      5|
+   5 |detail      1|
+   8 |total      13|
+   9 |detail      2|
+  12 |foot|
+  16 |total       2|
+  17 |final      15        15|
+  26 |foot|
+lines 028

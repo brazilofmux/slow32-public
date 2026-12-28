@@ -4,7 +4,8 @@
 Each seed makes a report -- PAGE clause or none, up to three controls and
 FINAL, every kind of report group, absolute and relative lines, NEXT GROUP,
 NEXT PAGE, SUM with UPON, RESET, rolling forward and crossfooting, GROUP
-INDICATE, USE BEFORE REPORTING with SUPPRESS -- and some forty GENERATEs of
+INDICATE, USE BEFORE REPORTING with SUPPRESS; a third of them COBOL 2002's,
+with PRESENT WHEN on groups, lines and items and OCCURS on lines -- and some forty GENERATEs of
 it, in one to three INITIATE ... TERMINATE rounds.  The generator produces
 the report itself, on a model written from the standard's text and not from
 libcob: X3.23-1985 module XIII (the presentation rules tables 1 to 5; TYPE
@@ -40,11 +41,12 @@ class Group:
         self.next = None        # ('abs', n), ('plus', n), ('page',)
         self.use = False        # a USE BEFORE REPORTING procedure
         self.sums = []
+        self.when = None        # PRESENT WHEN: (item, op, value); a line's is l[3], its OCCURS l[4]
 
 
 class Sum:
     """an entry's SUM clauses and the one counter they add into"""
-    def __init__(self, name): self.name, self.clauses, self.reset = name, [], None   # clauses: (operands, upon names)
+    def __init__(self, name): self.name, self.clauses, self.reset, self.when = name, [], None, None   # clauses: (operands, upon names)
 
 
 class Report:
@@ -59,6 +61,8 @@ class Report:
         self.make_groups()
         self.make_sums()
         self.make_fields()
+        self.y2002 = r.random() < .35
+        self.make_2002()
         self.ops = self.make_ops()
 
     def page(self):
@@ -77,6 +81,8 @@ class Report:
         for g in self.groups:
             if g.type == type and (level is None or g.level == level): return g
         return None
+
+    def std(self): return '-std=2002' if self.y2002 else '-std=85'
 
     def levels(self): return ([0] if self.final else []) + list(range(1, self.nctl + 1))
 
@@ -214,6 +220,32 @@ class Report:
                         if len(l[2]) < 8: l[2].append(('sum', s, False))
             g.free = [s for s in g.sums if not any(('sum', s, False) in l[2] for l in g.lines)]     # a counter that is not printed
 
+    def cond(self):
+        r = self.rng
+        return r.choice([('c%d' % r.randint(1, 3), r.choice(['=', '<', '>']), r.randint(1, 3)), ('amt', r.choice(['<', '>']), r.choice([0, 500, 1500]))])
+
+    def make_2002(self):
+        r = self.rng
+        cross = {o for s, g in self.sums for c in s.clauses for o in c[0] if o in [x.name for x in g.sums]}
+        for g in self.groups:
+            for l in g.lines: l += [None, 1]
+            if not self.y2002: continue
+            safe = not any(s.name in cross or any(o in cross for c in s.clauses for o in c[0]) or any(o in [x.name for x in g.sums] for c in s.clauses for o in c[0]) for s in g.sums)
+            if safe and r.random() < .15: g.when = self.cond()
+            for l in g.lines:
+                if safe and r.random() < .2: l[3] = self.cond()
+                l[2][:] = [f + (self.cond() if j and safe and r.random() < .15 else None,) for j, f in enumerate(l[2])]
+            if g.type in ('ch', 'de', 'cf') and all(l[0] == 'plus' for l in g.lines) and g.lines and r.random() < .3:
+                l = r.choice(g.lines); l[4] = r.choice([2, 2, 3])
+                if self.paged and self.first + sum(x[1] * x[4] for x in g.lines) - g.lines[0][1] > (self.foot if g.type == 'cf' else self.last): l[4] = 1
+        for g in self.groups:
+            for l in g.lines: l[2][:] = [f if len(f) == 4 else f + (None,) for f in l[2]]
+
+    def true(self, c, items):
+        if c is None: return True
+        v = items[c[0]]
+        return v == c[2] if c[1] == '=' else v < c[2] if c[1] == '<' else v > c[2]
+
     def make_ops(self):
         r, ops = self.rng, []
         details = [g.name for g in self.groups if g.type == 'de']
@@ -221,6 +253,7 @@ class Report:
         used = [g.name for g in self.groups if g.use]
         body = any(g.lines for g in self.groups if g.type in ('de', 'ch', 'cf'))
         for rnd in range(r.choice([1, 1, 2, 3])):
+            if self.sums and r.random() < .1: ops.append(('put', r.choice(self.sums)[0].name, r.randint(-999, 999)))
             ops.append(('init',))
             for _ in range(r.choice([0, 1, 6, 15, 30]) if rnd else r.choice([12, 25, 40])):
                 x = r.random()
@@ -228,6 +261,7 @@ class Report:
                 if k < 3: c[k] = r.randint(1, 3)
                 what = r.choice(details)
                 if len(details) == 1 and self.levels() and body and r.random() < .15: what = 'rpt'
+                if self.sums and r.random() < .02: ops.append(('put', r.choice(self.sums)[0].name, r.randint(-999, 999)))
                 ops.append(('gen', what, tuple(c), r.randint(-999, 2999), r.choice(used) if used and r.random() < .3 else ''))
             ops.append(('term', r.choice(used) if used and r.random() < .3 else ''))
         return ops
@@ -259,15 +293,15 @@ class Report:
             t = '01 %s type %s' % (g.name, types[g.type])
             if g.level is not None: t += ' final' if g.level == 0 else ' c%d' % g.level
             if g.next: t += ' next group ' + {'abs': '%d', 'plus': 'plus %d', 'page': 'next page%s'}[g.next[0]] % (g.next[1] if len(g.next) > 1 else '')
-            L.append(t + '.')
-            for k, n, fields in g.lines:
-                L.append('  02 line ' + {'abs': '%d', 'plus': 'plus %d', 'np': '%d on next page'}[k] % n + '.')
+            L.append(t + self.when(g.when) + '.')
+            for k, n, fields, when, occ in g.lines:
+                L.append('  02 line ' + {'abs': '%d', 'plus': 'plus %d', 'np': '%d on next page'}[k] % n + (' occurs %d times' % occ if occ > 1 else '') + self.when(when) + '.')
                 for i, f in enumerate(fields):
                     e = '    03 ' + (f[1].name + ' ' if f[0] == 'sum' else '') + 'column %d ' % (1 + i * WIDTH)
                     if f[0] == 'tag': e += 'pic x(6) value "%s"' % f[1]
                     elif f[0] == 'src': e += 'pic %s source %s' % (self.pic(f), {'lc': 'line-counter', 'pc': 'page-counter'}.get(f[1], f[1]))
                     else: e += 'pic %s' % self.pic(f) + self.sum_text(f[1])
-                    L.append(e + (' group indicate' if f[2] else '') + '.')
+                    L.append(e + (' group indicate' if f[2] else '') + self.when(f[3]) + '.')
             for s in getattr(g, 'free', []): L.append('  02 %s pic s9(7)v99%s.' % (s.name, self.sum_text(s)))
         L.append('procedure division.')
         used = [g for g in self.groups if g.use]
@@ -282,6 +316,7 @@ class Report:
         L += ['main section.', 'm1.', '    open output prt.']
         for i, o in enumerate(self.ops):
             if o[0] == 'init': L.append('    initiate rpt.')
+            elif o[0] == 'put': L.append('    move %.2f to %s.' % (o[2] / 100, o[1]))      # (SUM general rule 6)
             elif o[0] == 'gen':
                 L.append('    move %d to c1 move %d to c2 move %d to c3 move %s to amt move "%s" to sup' % (o[2] + ('%.2f' % (o[3] / 100), o[4] or ' ')))
                 L.append('    generate %s perform show-it.' % o[1])
@@ -290,6 +325,9 @@ class Report:
         for s, _ in self.sums: L.append('    move %s to ed display "%s " ed.' % (s.name, s.name))
         L.append('    continue.')
         return '\n'.join(L) + '\n'
+
+    def when(self, c):
+        return '' if c is None else ' present when %s %s %s' % (c[0], c[1], c[2] if c[0] != 'amt' else '%.2f' % (c[2] / 100))
 
     def sum_text(self, s):
         t = ''
@@ -306,6 +344,7 @@ class Report:
         self.sup = ''
         for o in self.ops:
             if o[0] == 'init': self.initiate()
+            elif o[0] == 'put': self.ctr[o[1]] = o[2]
             elif o[0] == 'gen':
                 self.now.update(c1=o[2][0], c2=o[2][1], c3=o[2][2], amt=o[3]); self.sup = o[4]
                 self.generate(o[1])
@@ -342,18 +381,24 @@ class Report:
 
     def used(self, g, items):
         """USE BEFORE REPORTING; true when it says SUPPRESS (TYPE rule 9a-b)"""
+        if not self.true(g.when, items): return True                                    # absent: as if not written (2023 13.18.41.4 rule 2b)
         if not g.use: return False
         self.out.append('use %s %d%d%d %06d' % (g.name, items['c1'], items['c2'], items['c3'], self.lc) + (' %06d' % self.pc if self.paged else ''))
         return self.sup == g.name
 
-    def lines(self, g, first, items):
+    def there(self, g, items):
+        """the lines and items that are present, OCCURS written out"""
+        L = [(k, n, [f + (j,) for j, f in enumerate(fields) if self.true(f[3], items)]) for k, n, fields, when, occ in g.lines for _ in range(occ) if self.true(when, items)]
+        return L
+
+    def lines(self, g, G, first, items):
         at = first
-        for i, (k, n, fields) in enumerate(g.lines):
+        for i, (k, n, fields) in enumerate(G):
             if i: at = at + n if k == 'plus' else n
             self.lc = at
             t = ''
             for j, f in enumerate(fields):
-                t = t.ljust(j * WIDTH)
+                t = t.ljust(f[4] * WIDTH)
                 if f[2] and not self.indicate[g.name]: continue
                 if f[0] == 'tag': t += f[1]
                 elif f[0] == 'sum': t += ed(self.ctr[f[1].name], 7)
@@ -363,7 +408,9 @@ class Report:
                 elif f[1] in self.ctr: t += ed(self.ctr[f[1]], 7)
                 else: t += '%d' % items[f[1]]
             while len(self.paper) < self.base + at - 1: self.paper.append('')
+            if self.paged and at > self.limit: raise Skip()                             # (its absolute lines absent)
             if at < 1: raise Skip()                                                     # LINE PLUS 0 with no line yet
+            if not fields: raise Skip()                                                 # (a line that prints nothing: by choice here)
             if len(self.paper) == self.base + at:                                       # LINE PLUS 0 goes over it (2023 13.18.35.4 rule 3)
                 u = self.paper.pop()
                 w = max(len(t), len(u))
@@ -376,13 +423,17 @@ class Report:
         """REPORT HEADING, PAGE HEADING, PAGE FOOTING, REPORT FOOTING: tables 1, 2, 4 and 5"""
         items = items or self.now
         if self.used(g, items): return False
-        k, n, _ = g.lines[0]
+        G = self.there(g, items)
+        if not G: return False
+        k, n, _ = G[0]
         if k != 'plus': first = n                                                       # rules 3a
         elif not self.paged: first = self.lc + n                                        # tables 1 and 5, rule 3d
         elif g.type == 'rh': first = self.head - 1 + n                                  # table 1 rule 3b
         elif g.type == 'ph': first = (self.lc if self.rh_here else self.head - 1) + n   # table 2 rule 3b
+        elif g.type == 'pf': first = self.foot + n                                      # (its absolute lines absent: 2023 13.18.35.4 rule 5b4)
         else: first = (self.lc if self.pf_here else self.foot) + n                      # table 5 rule 3b
-        self.lines(g, first, items)
+        if g.type in ('pf', 'rf') and self.paged and first <= max(self.lc, self.foot): raise Skip()       # (a line for a page of its own, on this one)
+        self.lines(g, G, first, items)
         if g.next:
             if g.next[0] == 'abs': self.lc = g.next[1]
             elif g.next[0] == 'plus': self.lc += g.next[1]
@@ -390,11 +441,13 @@ class Report:
 
     def body_group(self, g, items, next_group=True):
         """CONTROL HEADING, DETAIL, CONTROL FOOTING: table 3"""
-        if self.used(g, items) or not g.lines: return
-        k, n, _ = g.lines[0]
+        if self.used(g, items): return
+        G = self.there(g, items)
+        if not G: return
+        k, n, _ = G[0]
         if self.paged:
             low = self.foot if g.type == 'cf' else self.last
-            rest = sum(l[1] for l in g.lines[1:])                                       # (of a relative group)
+            rest = sum(l[1] for l in G[1:])                                             # (of a relative group)
             while True:                                                                 # the fit test, rules 3a-3c
                 if self.body and self.saved: fits = False                               # (2023 13.18.37.4 rule 4a: a page advance before any other)
                 elif self.body and self.skipped and k == 'plus' and n == 0: raise Skip()  # LINE PLUS 0 at FOOTING: 1985 has room for it
@@ -411,7 +464,7 @@ class Report:
             else: first = self.first
         else: first = self.lc + n                                                       # 4d
         self.body, self.skipped = True, False
-        self.lines(g, first, items)
+        self.lines(g, G, first, items)
         if not g.next or not next_group: return                                         # NEXT GROUP rule 3
         if g.next[0] == 'page': self.lc = self.foot; self.skipped = True                                    # 6c: nothing more fits
         elif g.next[0] == 'abs':                                                        # 6a
@@ -432,10 +485,17 @@ class Report:
                 if sg is not g:
                     for ops, _ in s.clauses:
                         for o in ops:
-                            if o in [x.name for x in g.sums]: self.ctr[s.name] += self.ctr[o]
+                            if o in [x.name for x in g.sums if self.sum_there(g, x, items)]: self.ctr[s.name] += self.ctr[o]
             self.body_group(g, items, lv == highest)
         for s, sg in self.sums:                                                         # 10f reset
-            if (sg.level if s.reset is None else s.reset) == lv: self.ctr[s.name] = 0
+            if (sg.level if s.reset is None else s.reset) == lv and (sg is not g or self.sum_there(g, s, items)): self.ctr[s.name] = 0
+
+    def sum_there(self, g, s, items):
+        """absent, a counter is not reset, nor added on (2023 13.18.41.4 rules 2b, 3g)"""
+        for l in g.lines:
+            for f in l[2]:
+                if f[1] is s: return self.true(g.when, items) and self.true(l[3], items) and self.true(f[3], items)
+        return self.true(g.when, items)
 
     def controls(self): return dict(self.now, **{'c%d' % (i + 1): v for i, v in enumerate(self.prior)})
 
@@ -482,8 +542,8 @@ class Report:
         if g: self.pf_here = self.other(g)
         g = self.of('rf')
         if g:
-            if g.lines[0][0] == 'np':
-                if not self.used(g, items): self.eject(); self.pc += 1; self.lines(g, g.lines[0][1], items)
+            if g.lines[0][0] == 'np' and self.true(g.lines[0][3], items):
+                if not self.used(g, items): self.eject(); self.pc += 1; self.lines(g, self.there(g, items), g.lines[0][1], items)
             else: self.other(g, items)
         if self.paged:
             while len(self.paper) < self.base + self.limit: self.paper.append('')
@@ -497,12 +557,12 @@ def ed(v, w):
 
 # ---- running ----------------------------------------------------------------
 
-def run_ours(src, d, emu):
+def run_ours(src, d, emu, std='-std=2002'):
     f = os.path.join(d, 'p.cbl')
     open(f, 'w').write(src)
     prn = os.path.join(d, 'p.prn')
     if os.path.exists(prn): os.remove(prn)
-    p = subprocess.run(['bash', os.path.join(ROOT, 'cobol', 'compile.sh'), '-free', f, '-o', os.path.join(d, 'p.s32x')], capture_output=True, text=True)
+    p = subprocess.run(['bash', os.path.join(ROOT, 'cobol', 'compile.sh'), '-free', std, f, '-o', os.path.join(d, 'p.s32x')], capture_output=True, text=True)
     if p.returncode: return ['BUILD ' + (p.stdout + p.stderr).strip()[:600]]
     try: p = subprocess.run([emu, '-q', 'p.s32x'], cwd=d, capture_output=True, text=True, errors='replace', timeout=30)
     except subprocess.TimeoutExpired: return ['TIMEOUT']
@@ -529,9 +589,9 @@ def check(seed, emu, tmp):
     d = tempfile.mkdtemp(prefix='cr%d-' % seed, dir=tmp)
     try:
         m = Report(seed)
-        df = first_diff(m.expect(), run_ours(m.source(), d, emu))
+        df = first_diff(m.expect(), run_ours(m.source(), d, emu, m.std()))
         return seed, df and 'line %d\n    want %s\n    got  %s' % (df[0] + 1, df[1], df[2])
-    except Skip: return seed, None
+    except Skip: return seed, 'skip'
     except Exception as e: return seed, 'the model: %r' % e
     finally: shutil.rmtree(d, ignore_errors=True)
 
@@ -543,7 +603,7 @@ def reduce(seed, emu, tmp):
     def bad(x):
         try: want = x.expect()
         except Exception: return False
-        df = first_diff(want, run_ours(x.source(), d, emu))
+        df = first_diff(want, run_ours(x.source(), d, emu, x.std()))
         return df is not None and 'BUILD' not in df[2]
 
     def smaller(x):
@@ -552,7 +612,7 @@ def reduce(seed, emu, tmp):
             if size:
                 for i in range(0, n, size):
                     y = copy.deepcopy(x)
-                    y.ops = [o for j, o in enumerate(x.ops) if not (i <= j < i + size and o[0] == 'gen')]
+                    y.ops = [o for j, o in enumerate(x.ops) if not (i <= j < i + size and o[0] in ('gen', 'put'))]
                     if len(y.ops) < n: yield y
         starts = [i for i, o in enumerate(x.ops) if o[0] == 'init']
         if len(starts) > 1:
@@ -562,12 +622,19 @@ def reduce(seed, emu, tmp):
             if not any(o[0] == 'gen' and o[1] in (g.name, 'rpt') for o in x.ops) and not any(g.name in c[1] for s, _ in x.sums for c in s.clauses) and not g.sums:
                 y = copy.deepcopy(x); del y.groups[i]; yield y
             if g.next: y = copy.deepcopy(x); y.groups[i].next = None; yield y
+            if g.when: y = copy.deepcopy(x); y.groups[i].when = None; yield y
+            for j, l in enumerate(g.lines):
+                if l[3]: y = copy.deepcopy(x); y.groups[i].lines[j][3] = None; yield y
+                if l[4] > 1: y = copy.deepcopy(x); y.groups[i].lines[j][4] = 1; yield y
+                for q, f in enumerate(l[2]):
+                    if f[3]: y = copy.deepcopy(x); y.groups[i].lines[j][2][q] = f[:3] + (None,); yield y
             if g.use: y = copy.deepcopy(x); y.groups[i].use = False; yield y
             for j in range(len(g.lines)):
                 if len(g.lines) > 1 and not any(f[0] == 'sum' for f in g.lines[j][2]): y = copy.deepcopy(x); del y.groups[i].lines[j]; yield y
                 for k in range(1, len(g.lines[j][2])):
                     if g.lines[j][2][k][0] == 'src': y = copy.deepcopy(x); del y.groups[i].lines[j][2][k]; yield y
         for i, (s, g) in enumerate(x.sums):
+            if any(o[0] == 'put' and o[1] == s.name for o in x.ops): continue
             if any(s.name in c[0] for t, _ in x.sums for c in t.clauses) or any(f[1] == s.name for h in x.groups for l in h.lines for f in l[2]): continue
             y = copy.deepcopy(x)
             s2, g2 = y.sums.pop(i)
@@ -581,7 +648,7 @@ def reduce(seed, emu, tmp):
             for y in smaller(m):
                 if bad(y): m = y; break
             else: break
-        return m, run_ours(m.source(), d, emu)
+        return m, run_ours(m.source(), d, emu, m.std())
     finally: shutil.rmtree(d, ignore_errors=True)
 
 
@@ -611,11 +678,12 @@ def main():
         if a.o: open(a.o, 'w').write(text)
         print(text, end='')
         return 1
-    bad = 0
+    bad = skipped = 0
     with cf.ThreadPoolExecutor(a.j) as ex:
         for s, why in ex.map(lambda s: check(s, a.emu, tmp), range(a.s, a.s + a.n)):
-            if why: bad += 1; print('seed %d: %s' % (s, why), flush=True)
-    print('cobrpt: %d reports, %d wrong' % (a.n, bad))
+            if why == 'skip': skipped += 1
+            elif why: bad += 1; print('seed %d: %s' % (s, why), flush=True)
+    print('cobrpt: %d reports, %d wrong%s' % (a.n, bad, ', %d with no one answer' % skipped if skipped else ''))
     return 1 if bad else 0
 
 

@@ -1688,6 +1688,9 @@ static void parse_rd(void)
             if (is_field) { fd.present_tp = present_tp; fd.occ = occ; fd.occ_to = occ_to; fd.occ_dep_tp = occ_dep_tp; fd.occ_step = occ_step; fd.vary_sym = vary_sym; fd.vary_from_tp = vary_from_tp; fd.vary_by_tp = vary_by_tp; }
             else if (!has_line && !first && (present_tp || occ || vary_sym))
                 die_at(eline, "PRESENT WHEN, OCCURS and VARYING on a report group entry that is neither a line nor a printable item are not implemented");
+            /* (one with COLUMN beside a LINE entry, not under it, goes on that
+             * line, as GnuCOBOL has it: 3.15.3 rule 8 wants it under one) */
+            if (is_field && !has_line && !nlstk && !fd.column) fd.loose = 1;
             if (is_field) {
                 if (!g->nl) {
                     if (fd.column) die_at(eline, "a printable entry of report group '%s' before any LINE", g->name);

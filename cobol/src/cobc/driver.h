@@ -406,6 +406,7 @@ static void emit_unit_data(void)
         emit("\t.word %d", r->footing); emit("\t.word 0");           /* footing, page_started */
         for (int w = 0; w < 8; w++) emit("\t.word 0");               /* first_gen brk next_line next_page suppress gi_pending active paper */
         emit("\t.word %d", r->overlays);
+        for (int w = 0; w < r->npres; w++) emit("\t.word 0");
     }
 }
 

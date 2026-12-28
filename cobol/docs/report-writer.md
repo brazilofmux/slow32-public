@@ -252,6 +252,13 @@ So too in a report without PAGE: NEXT GROUP PLUS counts its lines at
 once and the paper shows them before the report's next line, never after
 its last (cobol ISSUES-148).
 
+**PRESENT WHEN** (2002) and the counters: an absent SUM entry, whether by
+its own condition, its line's or its group's, is not reset (2023 13.18.41.4
+rule 3g) and, being as if not written (rule 2b), is not added to another
+counter either; it is added on once, when it is next there.  A group with
+every line absent is one that prints nothing: no NEXT GROUP, GROUP INDICATE
+as it was.
+
 `regression/fuzz/cobrpt.py` writes random reports and holds the whole
 paper, LINE-COUNTER, PAGE-COUNTER and the sum counters to a model
 written from the text.

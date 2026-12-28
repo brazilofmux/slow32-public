@@ -650,6 +650,8 @@ typedef struct {
     int sum_sym[16], sum_is_ctr[16];    /* resolved operands */
     int upon_g[16];                     /* resolved UPON detail groups (indexes into r->g) */
     int reset_lvl;                      /* resolved: 0 FINAL, 1..nctl; the own CF's level by default */
+    int loose;                          /* not in the LINE entry it is kept with, nor in any: not printed */
+    int pres;                           /* a SUM entry under a PRESENT WHEN: 1 + its word of the report block, which says whether it is there */
     int sign_lead, sign_sep;            /* SIGN IS LEADING/TRAILING SEPARATE */
     /* COBOL 2002's Report Writer (standard-queue item 37, 2026-10-07) */
     int col_mode;                       /* COLUMN LEFT (0), RIGHT (1), CENTER (2): what the number names (13.18.14.4 rule 6) */
@@ -690,6 +692,7 @@ typedef struct {
     char name[64];
     int line, file;                  /* the FD whose REPORT IS names it */
     int page_limit, heading, first_detail, last_detail, footing;
+    int npres;                          /* words for the SUM entries under a PRESENT WHEN */
     int overlays;                       /* a LINE PLUS 0: a printed line waits for the next */
     int lc_sym, pc_sym;              /* the synthetic LINE-COUNTER and PAGE-COUNTER items */
     int nctl, ctl_final;             /* CONTROL: levels 1 (most major) .. nctl; FINAL besides */
@@ -706,6 +709,7 @@ typedef struct {
 #define RW_OFF_BRK       44
 #define RW_OFF_SUPPRESS  56
 #define RW_OFF_GI        60
+#define RW_OFF_PRES      76      /* the first of npres words */
 
 static Report *g_reports; static int g_nreport, g_rcap;
 static int g_report_base;           /* the unit's first report: a contained program's follow its container's (ISSUES-94) */

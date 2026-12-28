@@ -612,10 +612,11 @@ cd ~/slow-32/regression/fuzz && ./cobfile.py run -n 2500
 # Its sibling for the Report Writer: cobrpt.py writes random reports --
 # pages or none, controls, every kind of group, LINE and NEXT GROUP in all
 # their forms, SUM with UPON and RESET, rolling forward and crossfooting,
-# GROUP INDICATE, USE BEFORE REPORTING with SUPPRESS -- on a model written
+# GROUP INDICATE, USE BEFORE REPORTING with SUPPRESS, 2002's PRESENT WHEN --
+# on a model written
 # from the 1985 and 2023 texts, and compares the whole paper and every
-# counter.  Its first day (2026-12-28) found seven wrong answers and two
-# refusals (cobol ISSUES-163).  ~3,000 a minute; `reduce SEED`, `show SEED`.
+# counter.  Its first day (2026-12-28) found twelve wrong answers and two
+# refusals (cobol ISSUES-163, 164).  ~3,000 a minute; `reduce SEED`, `show SEED`.
 # After a change to cobc's report.h, helpers.h or divisions.h, or libcob's
 # cob_rw_ functions.
 cd ~/slow-32/regression/fuzz && ./cobrpt.py run -n 3000

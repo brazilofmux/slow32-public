@@ -7386,3 +7386,22 @@ print, by a model of X3.23-1985 module XIII and 2023 13.18.  Wrong here:
   a detail only summed, a control footing with only counters.
 
 Test free/rwgroups; bad/rw85-next-group-no-line.
+
+### 164. Report Writer: PRESENT WHEN and the counters; INITIATE (2026-12-28, fixed)
+
+`cobrpt.py` with the COBOL 2002 clauses, PRESENT WHEN and OCCURS, and with
+MOVEs to sum counters:
+
+- INITIATE did not set the sum counters to 0 (3.19.4 rule 12): one that held
+  something, moved there or left by a PRESENT WHEN, went on with it.
+- An absent SUM entry was reset, and its total lost (2023 13.18.41.4 rule 3g);
+  docs/conformance had it as a gap.
+- An absent group's NEXT GROUP took effect, and its GROUP INDICATE items were
+  taken as shown.
+- A PAGE FOOTING or REPORT FOOTING whose absolute first line is absent
+  counted from LINE-COUNTER, or went by the absent line: FOOTING and the
+  integer of the first line there is (13.18.35.4 rule 5b).
+- An entry `02 TOT PIC ... SUM ...` with no LINE, after a line's entry of the
+  same level, was taken as under that line's PRESENT WHEN.
+
+Test 2002/rwpresent.

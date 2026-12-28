@@ -49,6 +49,44 @@ static void emit_rw_zero(int ctr)
     emit_call("cob_drop");
 }
 
+/* a SUM entry under a PRESENT WHEN, its own, its line's or its group's:
+ * whether it is there, in its word of the report block.  Absent, it is as
+ * if it had not been written, and its counter is not reset (2023 13.18.41.4
+ * rules 2b and 3g): so neither is it added to another, or what it goes on
+ * holding would be added twice.  (A condition on a VARYING item has no one
+ * answer for the entry: it is there.) */
+static void rw_present(int tp, int Lskip);
+static void emit_rw_sums_present(Report *r, int level)
+{
+    for (int gi = 0; gi < r->ng; gi++) {
+        RGroup *g = &r->g[gi];
+        if (g->type != RG_CONTROL_FOOTING || g->ctl_level != level) continue;
+        for (int li = 0; li < g->nl; li++)
+            for (int fi = 0; fi < g->l[li].nf; fi++) {
+                RLine *ln = &g->l[li];
+                RField *f = &ln->f[fi];
+                int lt = ln->vary_sym || f->loose ? 0 : ln->present_tp, ft = f->vary_sym ? 0 : f->present_tp;
+                if (!f->has_sum || !(g->present_tp || lt || ft)) continue;
+                if (!f->pres) f->pres = ++r->npres;
+                int Labsent = new_label();
+                emit_rw_stw_imm(r, RW_OFF_PRES + 4 * (f->pres - 1), 0);
+                if (g->present_tp) rw_present(g->present_tp, Labsent);
+                if (lt) rw_present(lt, Labsent);
+                if (ft) rw_present(ft, Labsent);
+                emit_rw_stw_imm(r, RW_OFF_PRES + 4 * (f->pres - 1), 1);
+                emit_label(Labsent);
+            }
+    }
+}
+static int emit_rw_if_present(Report *r, const RField *f)      /* a label to be put after what an absent one is not to do; -1 */
+{
+    if (!f->pres) return -1;
+    int L = new_label();
+    emit_rw_ldw(r, RW_OFF_PRES + 4 * (f->pres - 1), "r2");
+    emit("\tbeq r2, r0, .L%d", L);
+    return L;
+}
+
 /* the counter arithmetic a control level L owes when it breaks, before its
  * footing presents: the counters of that footing summed into others of its
  * own (crossfooting), in the order the entries stand, then into those of
@@ -58,22 +96,28 @@ static void emit_rw_zero(int ctr)
  * counters resetting at L go to zero. */
 static void emit_rw_rolls(Report *r, int level)
 {
-    for (int own = 1; own >= 0; own--)
+    for (int own = 1; own >= 0; own--) {
+    emit_rw_sums_present(r, level);             /* again after the crossfooting: a condition may be on a total */
     for (int gi = 0; gi < r->ng; gi++)
         for (int li = 0; li < r->g[gi].nl; li++)
             for (int fi = 0; fi < r->g[gi].l[li].nf; fi++) {
                 RField *f = &r->g[gi].l[li].f[fi];
                 if (!f->has_sum) continue;
                 for (int k = 0; k < f->nsum; k++) {
-                    int gs = -1;
+                    int gs = -1; const RField *from = NULL;
                     if (!f->sum_is_ctr[k]) continue;
                     for (int gj = 0; gj < r->ng && gs < 0; gj++)
                         for (int lj = 0; lj < r->g[gj].nl && gs < 0; lj++)
                             for (int fj = 0; fj < r->g[gj].l[lj].nf; fj++)
-                                if (r->g[gj].l[lj].f[fj].ctr_sym == f->sum_sym[k]) { gs = gj; break; }
-                    if (gs >= 0 && r->g[gs].ctl_level == level && (gs == gi) == own) emit_rw_add_into(f->sum_sym[k], f->ctr_sym);
+                                if (r->g[gj].l[lj].f[fj].ctr_sym == f->sum_sym[k]) { gs = gj; from = &r->g[gj].l[lj].f[fj]; break; }
+                    if (gs >= 0 && r->g[gs].ctl_level == level && (gs == gi) == own) {
+                        int L = emit_rw_if_present(r, from);
+                        emit_rw_add_into(f->sum_sym[k], f->ctr_sym);
+                        if (L >= 0) emit_label(L);
+                    }
                 }
             }
+    }
 }
 
 static void emit_rw_resets(Report *r, int level)
@@ -82,7 +126,10 @@ static void emit_rw_resets(Report *r, int level)
         for (int li = 0; li < r->g[gi].nl; li++)
             for (int fi = 0; fi < r->g[gi].l[li].nf; fi++) {
                 RField *f = &r->g[gi].l[li].f[fi];
-                if (f->has_sum && f->reset_lvl == level) emit_rw_zero(f->ctr_sym);
+                if (!f->has_sum || f->reset_lvl != level) continue;
+                int L = r->g[gi].ctl_level == level ? emit_rw_if_present(r, f) : -1;
+                emit_rw_zero(f->ctr_sym);
+                if (L >= 0) emit_label(L);
             }
 }
 
@@ -173,11 +220,8 @@ static int rw_line_reps(const RLine *ln) { return ln->nlines ? ln->nlines : ln->
 /* the page fit test of a body group: the lines it has now, PRESENT WHEN and
  * DEPENDING ON taken into account, shown to the runtime; and a page advance
  * until it fits (cob_rw_fit) */
-static void emit_rw_fit(Report *r, RGroup *g, int is_body)
+static void emit_rw_lines_now(Report *r, RGroup *g, int is_body)
 {
-    if (!g->nl || g->l[0].none) return;
-    int Lagain = new_label(), Lfits = new_label();
-    emit_label(Lagain);
     emit_call("cob_rw_fit_begin");
     for (int i = 0; i < g->nl; i++) {
         RLine *ln = &g->l[i];
@@ -196,6 +240,13 @@ static void emit_rw_fit(Report *r, RGroup *g, int is_body)
         }
         emit_label(Lline_end);
     }
+}
+static void emit_rw_fit(Report *r, RGroup *g, int is_body)
+{
+    if (!g->nl || g->l[0].none) return;
+    int Lagain = new_label(), Lfits = new_label();
+    emit_label(Lagain);
+    emit_rw_lines_now(r, g, is_body);
     emit_report_addr("r3", r); emit_li("r4", is_body);
     emit_call("cob_rw_fit");
     emit("\tbeq r1, r0, .L%d", Lfits);
@@ -234,10 +285,20 @@ static void emit_report_group(Report *r, RGroup *g)
         emit_label(Lrender);
     }
     if (is_body) emit_rw_fit(r, g, is_body);
-    if (g->type == RG_REPORT_FOOTING && g->nl && !g->l[0].none) {
-        emit_report_addr("r3", r);
-        emit_li("r4", g->l[0].abs); emit_li("r5", g->l[0].plus); emit_li("r6", g->l[0].np);
-        emit_call("cob_rw_rf_begin");
+    if ((g->type == RG_REPORT_FOOTING || g->type == RG_PAGE_FOOTING) && g->nl && !g->l[0].none) {
+        emit_rw_lines_now(r, g, 0);
+        emit_report_addr("r3", r); emit_li("r4", g->type == RG_REPORT_FOOTING);
+        emit_call("cob_rw_foot_begin");
+    }
+    /* every line absent: it is a group that prints nothing, and neither its
+     * NEXT GROUP nor GROUP INDICATE hears of it (X3.23-1985 XIII 3.10.8 rule 6e) */
+    int may_be_empty = g->nl && !g->l[0].none;
+    for (int i = 0; i < g->nl; i++) if (!g->l[i].present_tp) may_be_empty = 0;
+    if (may_be_empty) {
+        if (!is_body && g->type != RG_REPORT_FOOTING && g->type != RG_PAGE_FOOTING) emit_rw_lines_now(r, g, 0);
+        if (Lgroup_absent < 0) Lgroup_absent = new_label();
+        emit_call("cob_rw_lines_now");
+        emit("\tbeq r1, r0, .L%d", Lgroup_absent);
     }
     for (int i = 0; i < g->nl; i++) {
         RLine *ln = &g->l[i];
@@ -293,8 +354,8 @@ static void emit_report_group(Report *r, RGroup *g)
         }
         emit_label(Lline_end);
     }
-    if (Lgroup_absent >= 0) emit_label(Lgroup_absent);
     emit_report_group_tail(r, g, is_body, Lsupp);
+    if (Lgroup_absent >= 0) emit_label(Lgroup_absent);          /* not even its NEXT GROUP */
 }
 
 /* one printable item onto the line: at col, or (rel) col beyond the line's
@@ -448,13 +509,16 @@ static void parse_initiate(void)
         }
         emit_report_addr("r3", r);
         emit_call("cob_rw_initiate");
+        for (int gi = 0; gi < r->ng; gi++)              /* the sum counters: 0 (X3.23-1985 XIII 3.19.4 rule 12) */
+            for (int li = 0; li < r->g[gi].nl; li++)
+                for (int fi = 0; fi < r->g[gi].l[li].nf; fi++)
+                    if (r->g[gi].l[li].f[fi].has_sum) emit_rw_zero(r->g[gi].l[li].f[fi].ctr_sym);
         if (r->code_lit) emit_rw_code(r);
     } while (cur()->kind == T_WORD && report_find(cur()->s));
 }
 
 /* the counters a GENERATE subtotals: plain (non-counter) sources, the
- * UPON list honoured -- at GENERATE report-name only unrestricted
- * counters take their sources (X3.23 VIII 2.21.4(11)) */
+ * UPON list honoured (X3.23 VIII 2.21.4(11)) */
 static void emit_rw_subtotals(Report *r, RGroup *det)
 {
     for (int gi = 0; gi < r->ng; gi++)
@@ -574,7 +638,12 @@ static void emit_rw_generate(Report *r, RGroup *det)
     if (nde > 1) sole = NULL;
     emit_rw_subtotals(r, sole);
     if (det) emit_report_group(r, det);
-    else if (sole && sole->use_sec >= 0) { emit_rw_use(sole); emit_rw_stw_imm(r, RW_OFF_SUPPRESS, 0); }
+    else if (sole && sole->use_sec >= 0) {
+        int Labsent = new_label();
+        if (sole->present_tp) rw_present(sole->present_tp, Labsent);
+        emit_rw_use(sole); emit_rw_stw_imm(r, RW_OFF_SUPPRESS, 0);
+        emit_label(Labsent);
+    }
 }
 
 static void parse_terminate_1(Report *r);
