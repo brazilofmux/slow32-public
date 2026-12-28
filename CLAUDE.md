@@ -616,7 +616,8 @@ cd ~/slow-32/regression/fuzz && ./cobfile.py run -n 2500
 # on a model written
 # from the 1985 and 2023 texts, and compares the whole paper and every
 # counter.  Its first day (2026-12-28) found twelve wrong answers and two
-# refusals (cobol ISSUES-163, 164).  ~3,000 a minute; `reduce SEED`, `show SEED`.
+# refusals (cobol ISSUES-163, 164).  GENERATE in loops, added 2026-12-28, found what
+# a USE procedure changed lost (ISSUES-184).  ~3,000 a minute; `reduce SEED`, `show SEED`.
 # After a change to cobc's report.h, helpers.h or divisions.h, or libcob's
 # cob_rw_ functions.
 cd ~/slow-32/regression/fuzz && ./cobrpt.py run -n 3000

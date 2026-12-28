@@ -122,8 +122,9 @@ class Prog(cobsql.Prog):
     def insert(s):
         ins = []; vs = [s.val(c, ins) for c in COLS]
         def do(m):
-            row = [None] + [m.fit(c, g(m)) for c, (_, g) in zip(COLS[1:], vs[1:])]
-            row[0] = m.fit('k', vs[0][1](m))    # NULL is refused after every value has its type
+            k = vs[0][1](m); k = k if k is None else m.fit('k', k)
+            row = [k] + [m.fit(c, g(m)) for c, (_, g) in zip(COLS[1:], vs[1:])]
+            m.fit('k', k)                       # NULL is refused after every value has its type
             t = dict(m.t); dup = row[0] in t
             if row[2] is not None and row[2] >= 900: raise Fail(-545, '23514')
             if dup: raise Fail(-803, '23505')
@@ -237,7 +238,7 @@ class Prog(cobsql.Prog):
         L += ['01 %s pic s9(4) comp.' % i for i in s.inds] + ['01 txt pic x(900).', '01 cnt pic 9(5).', '01 w-ed pic -(18)9.9(4).', '01 di pic s9(4) comp.']
         L += ['exec sql include sqlca end-exec.'] if s.ca else ['01 sqlcode pic s9(9) comp-5.', '01 sqlstate pic x(5).']
         L += ['procedure division.', 'main-1.', '    initialize ' + ' '.join([v.name for v in s.vars] + s.inds)]
-        L += ['    exec sql %s end-exec' % d for d in ['drop table if exists t', 'create table t (k integer primary key, a decimal(9,2), b integer check (b < 900), s varchar(20), c char(8), r double precision)', 'commit']]
+        L += ['    exec sql %s end-exec' % d for d in ['drop table if exists t', 'create table t (k integer primary key, a decimal(9,2), b integer check (b < 900), s varchar(20) collate "C", c char(8) collate "C", r double precision)', 'commit']]
         L += ['    exec sql declare %s cursor for %s end-exec' % (c[0], s.fill(c[1], c[2])) for c in s.curs]
         for i, o in enumerate(s.stmts if ops is None else ops): L.append('    display "%d"' % i); L += ['    ' + x if not x[0] == 'w' or not x.endswith('.') else x for x in o.src]
         return '\n'.join(L + ['    stop run.']) + '\n'

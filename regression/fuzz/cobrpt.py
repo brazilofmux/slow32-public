@@ -264,7 +264,9 @@ class Report:
                 if self.sums and r.random() < .02: ops.append(('put', r.choice(self.sums)[0].name, r.randint(-999, 999)))
                 ops.append(('gen', what, tuple(c), r.randint(-999, 2999), r.choice(used) if used and r.random() < .3 else ''))
             ops.append(('term', r.choice(used) if used and r.random() < .3 else ''))
-        return ops
+        # some GENERATEs in a loop, with integer items a USE procedure changes too (cobol ISSUES-184)
+        q = random.Random(r.randint(0, 1 << 30))
+        return [('loop',) + o[1:] + (q.randint(2, 6),) if o[0] == 'gen' and q.random() < .08 else o for o in ops]
 
     # -- the program
 
@@ -280,7 +282,8 @@ class Report:
         L = ['identification division.', 'program-id. rpt.', 'environment division.', 'input-output section.', 'file-control.',
              '    select prt assign to "p.prn" organization line sequential.', 'data division.', 'file section.', 'fd prt report is rpt.',
              'working-storage section.', '01 c1 pic 9 value 0.', '01 c2 pic 9 value 0.', '01 c3 pic 9 value 0.', '01 amt pic s9(3)v99 value 0.',
-             '01 lcx pic 9(6).', '01 pcx pic 9(6).', '01 one pic 9 value 1.', '01 sup pic x(4) value space.', '01 ed pic -(6)9.99.', 'report section.']
+             '01 lcx pic 9(6).', '01 pcx pic 9(6).', '01 one pic 9 value 1.', '01 sup pic x(4) value space.', '01 ed pic -(6)9.99.',
+             '01 nu pic s9(6) comp value 0.', '01 ix pic s9(6) comp value 0.', '01 acc pic s9(9) comp value 0.', '01 shn pic -(9)9.', 'report section.']
         rd = 'rd rpt'
         if self.levels(): rd += ' controls are' + ''.join(' final' if l == 0 else ' c%d' % l for l in self.levels())
         if self.paged:
@@ -311,7 +314,7 @@ class Report:
                 L += ['u-%s section.' % g.name, '    use before reporting %s.' % g.name, 'p-%s.' % g.name,
                       '    move line-counter to lcx%s' % (' move page-counter to pcx' if self.paged else ''),
                       '    display "use %s " c1 c2 c3 " " lcx%s.' % (g.name, ' " " pcx' if self.paged else ''),
-                      '    if sup = "%s" suppress printing.' % g.name]
+                      '    add 7 to nu.', '    if sup = "%s" suppress printing.' % g.name]
             L.append('end declaratives.')
         L += ['main section.', 'm1.', '    open output prt.']
         for i, o in enumerate(self.ops):
@@ -320,6 +323,10 @@ class Report:
             elif o[0] == 'gen':
                 L.append('    move %d to c1 move %d to c2 move %d to c3 move %s to amt move "%s" to sup' % (o[2] + ('%.2f' % (o[3] / 100), o[4] or ' ')))
                 L.append('    generate %s perform show-it.' % o[1])
+            elif o[0] == 'loop':
+                L.append('    move %d to c1 move %d to c2 move %d to c3 move %s to amt move "%s" to sup' % (o[2] + ('%.2f' % (o[3] / 100), o[4] or ' ')))
+                L += ['    perform varying ix from 1 by 1 until ix > %d' % o[5], '      add nu to acc if acc > 100000 subtract 99999 from acc end-if', '      generate %s' % o[1],
+                      '      add nu to acc add ix to acc', '    end-perform', '    move acc to shn display "loop " shn move nu to shn display shn', '    perform show-it.']
             else: L.append('    move "%s" to sup terminate rpt perform show-sums.' % (o[1] or ' '))
         L += ['    close prt. stop run.', 'show-it.', '    move line-counter to lcx%s display "at " lcx%s.' % ((' move page-counter to pcx', ' " " pcx') if self.paged else ('', '')), '    perform show-sums.', 'show-sums.']
         for s, _ in self.sums: L.append('    move %s to ed display "%s " ed.' % (s.name, s.name))
@@ -341,7 +348,7 @@ class Report:
         self.out, self.paper = [], []
         self.now = {'c1': 0, 'c2': 0, 'c3': 0, 'amt': 0, 'one': 100}
         self.ctr = {}
-        self.sup = ''
+        self.sup = ''; self.nu = acc = 0
         for o in self.ops:
             if o[0] == 'init': self.initiate()
             elif o[0] == 'put': self.ctr[o[1]] = o[2]
@@ -349,6 +356,14 @@ class Report:
                 self.now.update(c1=o[2][0], c2=o[2][1], c3=o[2][2], amt=o[3]); self.sup = o[4]
                 self.generate(o[1])
                 self.out.append('at %06d' % self.lc + (' %06d' % self.pc if self.paged else ''))
+                self.show()
+            elif o[0] == 'loop':
+                self.now.update(c1=o[2][0], c2=o[2][1], c3=o[2][2], amt=o[3]); self.sup = o[4]
+                for i in range(1, o[5] + 1):
+                    acc += self.nu
+                    if acc > 100000: acc -= 99999
+                    self.generate(o[1]); acc += self.nu + i
+                self.out += ['loop %10d' % acc, '%10d' % self.nu, 'at %06d' % self.lc + (' %06d' % self.pc if self.paged else '')]
                 self.show()
             else: self.sup = o[1]; self.terminate(); self.show()
         return self.out + ['%3d|%s' % (i + 1, l) for i, l in enumerate(self.paper)]
@@ -383,6 +398,7 @@ class Report:
         """USE BEFORE REPORTING; true when it says SUPPRESS (TYPE rule 9a-b)"""
         if not self.true(g.when, items): return True                                    # absent: as if not written (2023 13.18.41.4 rule 2b)
         if not g.use: return False
+        self.nu += 7
         self.out.append('use %s %d%d%d %06d' % (g.name, items['c1'], items['c2'], items['c3'], self.lc) + (' %06d' % self.pc if self.paged else ''))
         return self.sup == g.name
 
@@ -612,14 +628,14 @@ def reduce(seed, emu, tmp):
             if size:
                 for i in range(0, n, size):
                     y = copy.deepcopy(x)
-                    y.ops = [o for j, o in enumerate(x.ops) if not (i <= j < i + size and o[0] in ('gen', 'put'))]
+                    y.ops = [o for j, o in enumerate(x.ops) if not (i <= j < i + size and o[0] in ('gen', 'loop', 'put'))]
                     if len(y.ops) < n: yield y
         starts = [i for i, o in enumerate(x.ops) if o[0] == 'init']
         if len(starts) > 1:
             for a, b in zip(starts, starts[1:] + [n]):
                 y = copy.deepcopy(x); del y.ops[a:b]; yield y
         for i, g in enumerate(x.groups):
-            if not any(o[0] == 'gen' and o[1] in (g.name, 'rpt') for o in x.ops) and not any(g.name in c[1] for s, _ in x.sums for c in s.clauses) and not g.sums:
+            if not any(o[0] in ('gen', 'loop') and o[1] in (g.name, 'rpt') for o in x.ops) and not any(g.name in c[1] for s, _ in x.sums for c in s.clauses) and not g.sums:
                 y = copy.deepcopy(x); del y.groups[i]; yield y
             if g.next: y = copy.deepcopy(x); y.groups[i].next = None; yield y
             if g.when: y = copy.deepcopy(x); y.groups[i].when = None; yield y

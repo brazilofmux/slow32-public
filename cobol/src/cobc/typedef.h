@@ -125,13 +125,14 @@ static Tok level_tok(const Tok *like, int level)
 }
 /* a subordinate's level in an expansion: the subject's level plus the
  * relative one -- past 49 when the hierarchy is deep (13.18.57.4 rule
- * 2c, 13.18.49.4 rule 2c), kept in order and clear of 66, 77 and 88;
+ * 2c, 13.18.49.4 rule 2c), kept in order and clear of 66, 77, 78 and 88;
  * the parser takes such a level from an expansion only (data.h) */
+#define TY_LV_OWN 100                    /* in TypeDef.sublvl: 66 and 88 themselves are 166 and 188, a relative level is under 100 */
 static int xlevel(int level, int rel, int line, const char *what)
 {
     int lv = level + rel;
     if (lv >= 66) lv++;
-    if (lv >= 77) lv++;
+    if (lv >= 77) lv += 2;
     if (lv >= 88) lv++;
     if (lv > 99) die_at(line, "%s expands past level 99 here", what);
     return lv;
@@ -211,10 +212,10 @@ static void type_emit_entry(const Tok *tk, int a, int e, int level)
     for (int k = 0; k < used->nsub; k++) {
         if (used->sublvl[k] >= 0) {
             char what[80]; snprintf(what, sizeof what, "the type '%s'", used->name);
-            int lv = used->sublvl[k] >= 66 ? used->sublvl[k] : xlevel(level, used->sublvl[k], tk[a].line, what);
+            int lv = used->sublvl[k] >= TY_LV_OWN ? used->sublvl[k] - TY_LV_OWN : xlevel(level, used->sublvl[k], tk[a].line, what);
             sublv = used->sublvl[k];
             Tok lt = level_tok(&used->sub[k], lv); xt_push(&lt);
-        } else if (subject_value && sublv != 88 && (tok_is(&used->sub[k], "value") || tok_is(&used->sub[k], "values"))) {
+        } else if (subject_value && sublv != TY_LV_OWN + 88 && (tok_is(&used->sub[k], "value") || tok_is(&used->sub[k], "values"))) {
             /* the subordinate's VALUE: skipped, with its operands */
             while (k + 1 < used->nsub) {
                 const Tok *n = &used->sub[k + 1];
@@ -399,9 +400,15 @@ static void expand_types(void)
             /* a level-number opens each subordinate entry: made relative */
             int at = (subst + k == subst) || g_xt[subst + k - 1].kind == T_PERIOD;
             int l2 = at ? tok_level(c) : -1;
-            ty->sublvl[ty->nsub] = l2 < 0 ? -1 : (l2 == 66 || l2 == 88) ? l2 : l2 - lv;
+            ty->sublvl[ty->nsub] = l2 < 0 ? -1 : (l2 == 66 || l2 == 88) ? TY_LV_OWN + l2 : l2 - lv;
             ty->nsub++;
         }
+        /* the levels by their rank, 1, 2, 3 ...: the same hierarchy, and a type
+         * of types of types does not run out of numbers (cobol ISSUES-183) */
+        int rank[TY_LV_OWN] = { 0 }, nrank = 0;
+        for (int k = 0; k < ty->nsub; k++) if (ty->sublvl[k] >= 0 && ty->sublvl[k] < TY_LV_OWN) rank[ty->sublvl[k]] = 1;
+        for (int k = 0; k < TY_LV_OWN; k++) if (rank[k]) rank[k] = ++nrank;
+        for (int k = 0; k < ty->nsub; k++) if (ty->sublvl[k] >= 0 && ty->sublvl[k] < TY_LV_OWN) ty->sublvl[k] = rank[ty->sublvl[k]];
         g_type_recording_strong = 0;
         if (strong && !ns) die_at(t->line, "TYPEDEF STRONG: '%s' is not a group (2023 13.18.58.3 rule 1)", ty->name);
         if (strong) {
@@ -411,13 +418,13 @@ static void expand_types(void)
             int m = 0, gn = 0;
             for (int k = 0; k < ty->nsub; k++) {
                 ns2[m] = ty->sub[k]; nl2[m] = ty->sublvl[k]; m++;
-                if (ty->sublvl[k] >= 0 && ty->sublvl[k] < 66 && k + 1 < ty->nsub) {
+                if (ty->sublvl[k] >= 0 && ty->sublvl[k] < TY_LV_OWN && k + 1 < ty->nsub) {
                     int e2 = k; while (e2 < ty->nsub && ty->sub[e2].kind != T_PERIOD) e2++;
                     int nextlv = -1;
                     for (int q = e2 + 1; q < ty->nsub; q++) if (ty->sublvl[q] >= 0) { nextlv = ty->sublvl[q]; break; }
                     int already = 0;
                     for (int q = k + 1; q < e2; q++) if (ty->sub[q].strong) already = 1;
-                    if (nextlv > ty->sublvl[k] && nextlv < 66 && !already && k + 1 < e2) {
+                    if (nextlv > ty->sublvl[k] && nextlv < TY_LV_OWN && !already && k + 1 < e2) {
                         char key[80]; snprintf(key, sizeof key, "%s#%d", ty->name, ++gn);
                         ns2[m] = ty->sub[k + 1]; nl2[m] = -1; m++;         /* the name */
                         ns2[m] = strong_tok(&ty->sub[k], strong_key(key)); nl2[m] = -1; m++;

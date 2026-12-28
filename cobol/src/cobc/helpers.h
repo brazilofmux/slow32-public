@@ -254,12 +254,21 @@ static void emit_rw_fit(Report *r, RGroup *g, int is_body)
     emit_jump(Lagain);
     emit_label(Lfits);
 }
+/* a USE BEFORE REPORTING procedure is a range this statement PERFORMs: said
+ * to the passes that keep items in registers, which would else take what the
+ * procedure changes for unchanged (lower.h; cobol ISSUES-184) */
+static void rw_note_use(int sec)
+{
+    lw_note_perform(sec, -1);
+    pc_perform(&g_para[sec - 1], NULL, "once");
+}
 /* the USE BEFORE REPORTING procedure of a group, performed */
 static void emit_rw_use(const RGroup *g)
 {
     int Lret = new_label();
     char lab[32]; snprintf(lab, sizeof lab, ".L%d", Lret);
     emit_call("cob_rw_use_in");                   /* a GENERATE, INITIATE or TERMINATE reached from here is EC-FLOW-REPORT */
+    rw_note_use(g->use_sec);
     emit_para_cell("r3", g_unit, g->use_sec);
     emit_la("r4", lab);
     emit_call("cob_perform_push");
@@ -548,7 +557,7 @@ static void emit_rw_cf_level(Report *r, int L)
     emit_rw_resets(r, L);
 }
 
-static void emit_rw_generate(Report *r, RGroup *det)
+static void emit_rw_generate_1(Report *r, RGroup *det)
 {
     rw_resolve(r);
     int Lsense = new_label(), Lbody = new_label();
@@ -643,6 +652,100 @@ static void emit_rw_generate(Report *r, RGroup *det)
         if (sole->present_tp) rw_present(sole->present_tp, Labsent);
         emit_rw_use(sole); emit_rw_stw_imm(r, RW_OFF_SUPPRESS, 0);
         emit_label(Labsent);
+    }
+}
+
+/* A GENERATE is the whole report -- its breaks, its headings and footings, a
+ * page turned at every line -- some thousands of instructions, and a hundred
+ * GENERATEs of one report were 2 MB, past what a call reaches (cobol
+ * ISSUES-185).  So its code is made once for a report and detail, at the first
+ * GENERATE of it, and set down after the unit's last paragraph; each GENERATE
+ * PERFORMs it: the runtime's PERFORM stack, a cell of its own, a jump to a
+ * .Lp label, as a paragraph is performed, which is what the passes that read
+ * the code know.  They also ask a statement's lines which items it touches:
+ * the marks after the jump name the records the body does, and the USE
+ * procedures it performs are noted at each GENERATE.
+ *
+ * Not shared: where any exception condition is checked, since a condition
+ * names its statement and resumes after it; and a body with a user function's
+ * call, which is made before its statement. */
+static int lw_text_names(const Block *t, const char *label);   /* lower.h, as the next three */
+static int lw_is_place(const char *l, int *st);
+static int lw_perf_count(void);
+static int lw_perf_lo(int k);
+typedef struct { int unit, rep, det, rmz, decl, id; Block body; char **rec; int nrec; int *use, nuse; } RwBody;
+static RwBody *g_rwbody; static int g_nrwbody, g_rwbodycap;
+static int rw_any_checked(void)
+{
+    if (g_ecs.user_on) return 1;
+    for (int c = 0; c < NEC + g_necu; c++) if (g_ecs.on[c]) return 1;
+    for (int k = 0; k < g_ecs.nf; k++) if (g_ecs.f[k].on) return 1;
+    return 0;
+}
+static void rw_body_records(RwBody *b)
+{
+    for (int i = g_sym_base; i < g_nsym; i++) {
+        if (!g_sym[i].label[0] || !lw_text_names(&b->body, g_sym[i].label)) continue;
+        int k; for (k = 0; k < b->nrec && strcmp(b->rec[k], g_sym[i].label); k++) ;
+        if (k < b->nrec) continue;
+        b->rec = xrealloc(b->rec, (size_t)(b->nrec + 1) * sizeof *b->rec);
+        b->rec[b->nrec++] = xstrndup(g_sym[i].label, strlen(g_sym[i].label));
+    }
+}
+static void emit_rw_generate(Report *r, RGroup *det)
+{
+    int rep = (int)(r - g_reports), dn = det ? (int)(det - r->g) : -1, k, made = 0;
+    if (g_noemit || rw_any_checked()) { emit_rw_generate_1(r, det); return; }
+    for (k = 0; k < g_nrwbody; k++) {
+        RwBody *b = &g_rwbody[k];
+        if (b->unit == g_unit && b->rep == rep && b->det == dn && b->rmz == g_refmod_zero && b->decl == g_in_decl) break;
+    }
+    if (k == g_nrwbody) {
+        if (g_slot_base) { emit_rw_generate_1(r, det); return; }
+        int from = block_begin(), calls = g_stmt_calls.n, perf0 = lw_perf_count(), st;
+        emit_rw_generate_1(r, det);
+        if (g_stmt_calls.n != calls) return;
+        for (int i = from; i < g_nasm; i++) if (lw_is_place(g_asm[i], &st)) return;
+        if (g_nrwbody == g_rwbodycap) { g_rwbodycap = g_rwbodycap ? 2 * g_rwbodycap : 8; g_rwbody = xrealloc(g_rwbody, (size_t)g_rwbodycap * sizeof *g_rwbody); }
+        RwBody *b = &g_rwbody[g_nrwbody++]; memset(b, 0, sizeof *b);
+        b->unit = g_unit; b->rep = rep; b->det = dn; b->rmz = g_refmod_zero; b->decl = g_in_decl; b->id = g_nrwbody;
+        b->body = block_cut(from);
+        rw_body_records(b);
+        b->nuse = lw_perf_count() - perf0; b->use = xmalloc((size_t)(b->nuse + 1) * sizeof *b->use);
+        for (int i = 0; i < b->nuse; i++) b->use[i] = lw_perf_lo(perf0 + i);
+        made = 1;
+    }
+    const RwBody *b = &g_rwbody[k];
+    if (!made) for (int i = 0; i < b->nuse; i++) rw_note_use(b->use[i]);
+    int Lret = new_label();
+    char lab[32]; snprintf(lab, sizeof lab, ".L%d", Lret);
+    char cell[32]; snprintf(cell, sizeof cell, ".Lpgx%d_%d", g_unit, b->id);
+    emit_la("r3", cell);
+    emit_la("r4", lab);
+    emit_call("cob_perform_push");
+    emit("\tjal r0, .Lpg%d_%d", g_unit, b->id);
+    emit_label(Lret);
+    for (int i = 0; i < b->nrec; i++) emit("#@N %s", b->rec[i]);
+}
+/* the bodies of the unit whose procedure division ends here: passed over by
+ * what falls out of its last paragraph */
+static void emit_rw_bodies(void)
+{
+    int any = 0;
+    for (int k = 0; k < g_nrwbody; k++) {
+        RwBody *b = &g_rwbody[k];
+        if (b->unit != g_unit) continue;
+        if (!any) emit("\tjal r0, .Lgb%d", g_unit);
+        any = 1;
+        char cell[32]; snprintf(cell, sizeof cell, ".Lpgx%d_%d", g_unit, b->id);
+        emit(".Lpg%d_%d:", g_unit, b->id);
+        block_put(&b->body);
+        emit_la("r3", cell);
+        emit_call("cob_perform_exit");
+        emit("\tbeq r1, r0, .Lgb%d", g_unit);
+        emit("\tjalr r0, r1, 0");
+        emit("\t.data"); emit("\t.p2align 2"); emit("%s:", cell); emit("\t.word 0"); emit("\t.text");
+        free(b->body.line); b->body.line = NULL; b->unit = -1;
     }
 }
 

@@ -1944,6 +1944,7 @@ static void parse_procedure_division(void)
     pc_unit();
     sort_proc_check();
 
+    emit_rw_bodies();                           /* GENERATE's shared code (helpers.h) */
     emit_para_cells();                          /* this program's exit cells: its ids end at g_npara */
     emit(".Lgb%d:", g_unit);
     if (has_ext_file)

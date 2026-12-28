@@ -7889,3 +7889,52 @@ Test 2014/localenest.  Left as it is: DISPLAY writes each operand as it comes
 to it, so a condition in a later operand's function finds the earlier ones on
 the line already.  The tester writes no punctuation but space and hyphen,
 where ICU's root order and the DUCET differ by design.
+
+### 183. A type of types whose level came to 66 (2026-12-28, fixed)
+
+A TYPE clause is expanded with the type's levels added to the subject's, past
+49 where it is deep (2023 13.18.57.4 rule 2c), clear of 66, 77 and 88.  But a
+type kept its levels relative to itself, and one of 66 or more there was
+taken for a level 66 or 88 entry's own and copied as it stood: a type of types
+four deep, no level in the program past 37, was refused with "expected
+'renames', found 'pic'".  The sums were not kept clear of 78, the
+constant-name's, and past 99 the program was refused.  A type now keeps its
+levels by their rank, 1, 2, 3 and so on, which is the same hierarchy, and its
+66 and 88 entries apart from them.  Refused programs; none was given a wrong
+layout that could be found.  Test 2002/typedeep.
+
+Found by one program in 30,000 of `cobtype.py`, in a run of every COBOL tester
+on seeds from 5000001 (some 390,000 programs), which found ISSUES-184 and 185 too.
+The other failures were the testers' own: cobpg.py's table now asks for the "C"
+collation, which the server's default is not, and its model has a key too large
+refused in the order of the values; cobarith.py passes over a value its display
+item cannot hold.
+
+### 184. A USE BEFORE REPORTING procedure and items in registers (2026-12-28, fixed)
+
+A GENERATE in an in-line loop, with a USE BEFORE REPORTING procedure on one of
+the report's groups: an item of the loop that the procedure added to kept its
+old value after the GENERATE, and one the procedure read was as it had been
+before the loop.  `add 100 to n` in the procedure was lost.  Default options,
+no message.  An island (lower.h) stores before a statement, and loads after it,
+the items the statement's lines name and those of the ranges it PERFORMs, and
+the USE procedure's PERFORM was not noted as one.  It is now (rw_note_use), so
+a paragraph with such a GENERATE in it is known for what it does as well.
+
+cobrpt.py had no loop round a GENERATE.  It has, with integer items the
+procedures change: 414 of 600 programs were wrong with the compiler of the day
+before, none now.  Test free/rwuseloop.
+
+### 185. A hundred GENERATEs did not link (2026-12-28, fixed)
+
+Each GENERATE was the whole report's code again: the control breaks, every
+heading and footing, and the page turned at each line of each.  A report of
+some size was 5,000 instructions a time, and a program with a hundred GENERATEs
+2 MB, past the 1 MB a call reaches inside one object ("JAL offset out of
+range").  The code is now made once for each detail, set down after the unit's
+last paragraph and PERFORMed by each GENERATE (helpers.h, emit_rw_generate);
+the marks after the jump name the records it touches, for the island above.
+cobrpt.py's seed 5016890 went from 12.2 MB of assembly to 0.5.  Still made
+anew where an exception condition is checked, since a condition names its
+statement and resumes after it, and where a PRESENT WHEN calls a user function.
+Test free/rwmanygen.

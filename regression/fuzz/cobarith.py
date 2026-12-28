@@ -160,7 +160,8 @@ class Field:
             if self.nd: s = s[:-self.nd] + '.' + s[-self.nd:]
             sign = '' if self.ed == 'z' else '-' if x < 0 else '+' if self.ed == '+' else ''
             return '[' + (sign + s).rjust(self.ni + (self.ed != 'z') + (self.nd + 1 if self.nd else 0)) + ']'
-        n = abs(x) * 10 ** 16; assert n.denominator == 1 and n < 10 ** 31
+        n = abs(x) * 10 ** 16
+        if n.denominator != 1 or n >= 10 ** 31: raise Again          # past what SHOWN holds
         t = str(int(n)).rjust(31, '0')
         return ('-' if x < 0 else '+') + t[:15] + '.' + t[15:]
 

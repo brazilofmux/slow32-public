@@ -98,6 +98,8 @@ static void lw_list_add(int st) { LW_GROW(g_lw_list, g_lw_nlist, g_lw_lcap); g_l
 /* the ranges the statement being read PERFORMs out of line (emit_body notes them) */
 static struct { int lo, hi, once; } *g_lw_perf; static int g_lw_nperf, g_lw_pcap2;   /* once: a plain PERFORM of the range (sort.h's g_lw_pf_once) */
 static void lw_note_perform(int lo, int hi) { LW_GROW(g_lw_perf, g_lw_nperf, g_lw_pcap2); g_lw_perf[g_lw_nperf].lo = lo; g_lw_perf[g_lw_nperf].hi = hi; g_lw_perf[g_lw_nperf].once = g_lw_pf_once; g_lw_nperf++; }
+static int lw_perf_count(void) { return g_lw_nperf; }
+static int lw_perf_lo(int k) { return g_lw_perf[k].lo; }
 static int lw_opnd_keep(const Opnd *o) { LW_GROW(g_lw_o, g_lw_no, g_lw_ocap); g_lw_o[g_lw_no] = *o; return g_lw_no++; }
 static int lw_ref_keep(const Ref *r) { Opnd o; memset(&o, 0, sizeof o); o.kind = O_REF; o.ref = *r; o.line = r->line; return lw_opnd_keep(&o); }
 
