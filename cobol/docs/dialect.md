@@ -619,9 +619,12 @@ given, because majesty's `.prn` oracles were produced under it.
 - **Relative files** are fixed slots of `4 + maximum record` bytes
   framed with the mode-V RDW, zero for an empty slot (docs/indexed.md);
   records may be shorter than the slot (`RECORD CONTAINS m TO n`).
-- **SORT** holds its records in memory and is stable; `WITH DUPLICATES
-  IN ORDER` is accepted and is what happens anyway; `COLLATING
-  SEQUENCE` and `MERGE` are refused.
+- **SORT** holds its records in memory, and in work files when they are
+  more than it will hold; it is stable, so `WITH DUPLICATES IN ORDER` is
+  accepted and is what happens anyway.  A record that GIVING cannot write
+  to an indexed file, its key being there already, is left out and the
+  statement goes on.  `regression/fuzz/cobsort.py` holds random SORT and
+  MERGE programs to a model of the text.
 - **Calendar functions** (`INTEGER-OF-DATE`, `DATE-OF-INTEGER`,
   `DAY-OF-INTEGER`, `INTEGER-OF-DAY`): integer 1 is 1601-01-01; an
   invalid argument gives 0; a value DISPLAYed directly shows ten,

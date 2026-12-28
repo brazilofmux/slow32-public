@@ -621,6 +621,15 @@ cd ~/slow-32/regression/fuzz && ./cobfile.py run -n 2500
 # cob_rw_ functions.
 cd ~/slow-32/regression/fuzz && ./cobrpt.py run -n 3000
 
+# And for SORT and MERGE: cobsort.py makes a record of random fields, files of
+# every organization and length, and statements over them -- keys of every
+# usage, COLLATING SEQUENCE, INPUT and OUTPUT PROCEDUREs, several GIVING
+# files, tables under 2002 -- with sort memory small enough to spill.  Its
+# first 9,000 (2026-12-28) found nothing; a library broken on purpose fails
+# a third of them.  ~7,000 a minute.  After a change to xsort.h, libcob's
+# cob_sort_ functions or cobc's sort.h.
+cd ~/slow-32/regression/fuzz && ./cobsort.py run -n 5000
+
 # And random MACHINE CODE, below every compiler: isafuzz.py generates SLOW-32
 # assembly with every Unspecified case of docs/SPEC.md avoided by construction
 # (masked memory, NaNs canonicalized, labelled jump targets; since
