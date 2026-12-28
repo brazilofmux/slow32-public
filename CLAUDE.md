@@ -735,6 +735,15 @@ cd ~/slow-32/regression/fuzz && ./cobsql.py run -n 2000
 # goto_set.h, string_stmt.h, or verbs.h.
 cd ~/slow-32/regression/fuzz && ./cobidx.py run -n 3000
 
+# And for locales: cobloc.py writes SET LOCALE, saved locales, LOCALE-COMPARE,
+# STANDARD-COMPARE and the date and time functions, nested, with the environment's
+# locale there or missing; macOS's ICU gives the order of strings, so Mac only.
+# Its first run (2026-12-28) found nested ones wrong, and any function's bad
+# argument reported against a later one (cobol ISSUES-182).  ~2,000 a minute;
+# `icu` holds the date and time table to ICU's.  After a change to
+# libcob/locale.c, its tables, or cobc's udf.h.
+cd ~/slow-32/regression/fuzz && ./cobloc.py run -n 2000
+
 # cobol/tests/gen has more, a generator to an area (its README.md): the
 # suite runs a few fixed seeds of each, and other seeds find other things.
 # Seeds from 5001 (2026-12-28) found PERFORM VARYING ... AFTER running a loop

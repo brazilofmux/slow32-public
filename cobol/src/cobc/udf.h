@@ -888,10 +888,14 @@ static void emit_fn_value_raw(Opnd *f)
      * an exact function, the narrow one otherwise, whatever the statement
      * around it computes with */
     int was = g_wide;
+    static int depth;
+    /* a note left by a function evaluated where the condition was not
+     * checked is not this one's */
+    if (!depth && ec_on_name("EC-ARGUMENT-FUNCTION")) emit_call("cob_fn_argbad");
     g_wide = f->fwnum && f->fkind == FK_NUMS;
-    g_incompat_push++;
+    g_incompat_push++; depth++;
     emit_fn_value_raw_1(f);
-    g_incompat_push--;
+    g_incompat_push--; depth--;
     g_wide = was; if (!was) g_fstmt = 0;
     if (ec_on_name("EC-ARGUMENT-FUNCTION")) {
         /* an argument, or the value, outside the function's rules: the
@@ -1052,29 +1056,33 @@ static void emit_fn_value_raw_1(Opnd *f)
              * popped whole (cob_pop_seconds: -1 outside standard numeric time form) */
             Opnd *sx = f->fargs[0];
             if (f->fnid == -18) { emit_push_opnd(sx); emit_call("cob_pop_seconds"); emit("\tadd r3, r1, r0"); emit_li("r4", f->floc); emit_call("cob_loc_fn_time_secs"); return; }
-            if (sx->kind == O_FUNC) { emit_fn_value(sx); emit("\tadd r3, r1, r0"); emit_li("r4", sx->fsize); }
-            else if (sx->kind == O_REF) emit_ref_addr_len(&sx->ref);
-            else { emit_la("r3", lit_label((unsigned char *)sx->tok->s, sx->tok->len)); emit_li("r4", sx->tok->len); }
+            emit_str_arg(sx);
             emit_li("r5", opnd_is_national(sx)); emit_li("r6", f->floc);
             emit_call(f->fnid == -16 ? "cob_loc_fn_date" : "cob_loc_fn_time");
             return;
         }
         if (f->fnid == -14 || f->fnid == -15) {
             /* LOCALE-COMPARE, STANDARD-COMPARE (15.51, 15.85; docs/plans/locale.md): the
-             * level first when there is one, argument-1 staged, then argument-2 with
-             * the locale (LOCALE-COMPARE: the named one, or -1 the current LC_COLLATE;
+             * arguments and the level worked out first and kept in the frame -- each
+             * may hold another such function -- then given to the library with the
+             * locale (LOCALE-COMPARE: the named one, or -1 the current LC_COLLATE;
              * STANDARD-COMPARE: 0, the ordering table) -- all in libcobloc.s32a, which
              * the driver links on seeing cob_loc_ */
-            if (f->flev >= 0) { emit_push_opnd(f->fargs[f->flev]); emit_call("cob_pop_int"); emit("\tadd r3, r1, r0"); emit_call("cob_loc_fn_level"); }
+            int base = g_slot_base; g_slot_base += 5;
+            if (g_slot_base > NSLOTS) die_at(f->line, "internal: too many staged operands");
             for (int i = 0; i < 2; i++) {
-                Opnd *sx = f->fargs[i];
-                if (sx->kind == O_FUNC) { emit_fn_value(sx); emit("\tadd r3, r1, r0"); emit_li("r4", sx->fsize); }
-                else if (sx->kind == O_REF) emit_ref_addr_len(&sx->ref);
-                else { emit_la("r3", lit_label((unsigned char *)sx->tok->s, sx->tok->len)); emit_li("r4", sx->tok->len); }
-                emit_li("r5", opnd_is_national(sx));
-                if (i == 0) emit_call("cob_loc_fn_arg");
-                else { emit_li("r6", f->fnid == -14 ? f->floc : 0); emit_li("r7", f->fnid == -15); emit_call("cob_loc_fn_compare"); }
+                emit_str_arg(f->fargs[i]);
+                emit("\tstw sp+%d, r3", SLOT(base + 2 * i)); emit("\tstw sp+%d, r4", SLOT(base + 2 * i + 1));
             }
+            if (f->flev >= 0) { emit_push_opnd(f->fargs[f->flev]); emit_call("cob_pop_int"); emit("\tstw sp+%d, r1", SLOT(base + 4)); }
+            for (int i = 0; i < 2; i++) {
+                emit("\tldw r3, sp+%d", SLOT(base + 2 * i)); emit("\tldw r4, sp+%d", SLOT(base + 2 * i + 1));
+                emit_li("r5", opnd_is_national(f->fargs[i]));
+                if (i) { emit_li("r6", f->fnid == -14 ? f->floc : 0); emit_li("r7", f->fnid == -15); emit_call("cob_loc_fn_compare"); break; }
+                emit_call("cob_loc_fn_arg");
+                if (f->flev >= 0) { emit("\tldw r3, sp+%d", SLOT(base + 4)); emit_call("cob_loc_fn_level"); }
+            }
+            g_slot_base = base;
             return;
         }
         if (f->fkind == FK_NUMS) {

@@ -117,7 +117,7 @@ void cob_loc_set_user_default(int loc)
 /* --- saved locales: SET format 12 saves, format 11 restores (rules 21, 26-27) --- */
 
 #define SAVED_MAGIC 0x4c4f4341u   /* 'LOCA' */
-typedef struct { unsigned magic; int cat[COB_LC_N]; } cob_saved_locale;
+typedef struct { unsigned magic; int cat[COB_LC_N], missing[COB_LC_N]; } cob_saved_locale;
 
 void *cob_loc_save(int user_default)
 {
@@ -125,7 +125,10 @@ void *cob_loc_save(int user_default)
     cob_saved_locale *s = malloc(sizeof *s);
     if (!s) return NULL;
     s->magic = SAVED_MAGIC;
-    for (int c = 0; c < COB_LC_N; c++) s->cat[c] = user_default ? userdef[c] : cur[c];
+    for (int c = 0; c < COB_LC_N; c++) {
+        s->cat[c] = user_default ? userdef[c] : cur[c];
+        s->missing[c] = user_default ? ud_missing[c] : cur_missing[c];
+    }
     return s;
 }
 /* 1 when p is not a saved locale: EC-LOCALE-INVALID-PTR */
@@ -134,7 +137,7 @@ int cob_loc_restore(int cat, const void *p)
     const cob_saved_locale *s = p;
     cur_init();
     if (!s || ((unsigned long)s & 3) || s->magic != SAVED_MAGIC) return 1;
-    for (int c = 0; c < COB_LC_N; c++) if (cat < 0 || c == cat) { cur[c] = s->cat[c]; cur_missing[c] = 0; }
+    for (int c = 0; c < COB_LC_N; c++) if (cat < 0 || c == cat) { cur[c] = s->cat[c]; cur_missing[c] = s->missing[c]; }
     return 0;
 }
 /* SET LOCALE USER-DEFAULT TO identifier: the user default from a saved
@@ -144,7 +147,7 @@ int cob_loc_user_default_from(const void *p)
     const cob_saved_locale *s = p;
     cur_init();
     if (!s || ((unsigned long)s & 3) || s->magic != SAVED_MAGIC) return 1;
-    for (int c = 0; c < COB_LC_N; c++) { userdef[c] = s->cat[c]; ud_missing[c] = 0; }
+    for (int c = 0; c < COB_LC_N; c++) { userdef[c] = s->cat[c]; ud_missing[c] = s->missing[c]; }
     return 0;
 }
 
@@ -241,24 +244,23 @@ done:
  * call for the exception conditions (as it does cob_fn_argbad). --- */
 
 static const unsigned char *fn_a; static int fn_na, fn_nat_a, fn_level, fn_bad;
+char *cob_fn_var_result(const char *s, int n);
 void cob_loc_fn_arg(const unsigned char *p, int n, int nat) { fn_a = p; fn_na = n; fn_nat_a = nat; }
-void cob_loc_fn_level(int level) { fn_level = level; }
+void cob_loc_fn_level(int level) { fn_level = level < 1 || level > 4 ? -1 : level; }
 /* loc: the locale index, or -1 for the current LC_COLLATE (LOCALE-COMPARE),
  * 0 for the ordering table (STANDARD-COMPARE: the root collation is
  * 'ISO_14651_2020_TABLE1' here); standard: 1 for STANDARD-COMPARE, whose
  * level fn_level holds (0: the table's highest) */
 char *cob_loc_fn_compare(const unsigned char *b, int nb, int nat_b, int loc, int standard)
 {
-    static char res[2];
     int level = 0;
+    fn_bad = 0;                                     /* one left where it was not checked is not this call's */
     if (standard) {
         level = fn_level; fn_level = 0;
-        if (level < 0 || level > 4) { fn_bad = 2; level = 0; }   /* EC-ORDER-NOT-SUPPORTED: not a level of the table */
+        if (level < 0) { fn_bad = 2; level = 0; }   /* EC-ORDER-NOT-SUPPORTED: not a level of the table */
     } else if (loc < 0 && cob_loc_missing(COB_LC_COLLATE)) fn_bad = 1;   /* EC-LOCALE-MISSING: the current locale stands in for a missing one */
     int r = cob_loc_compare(fn_a, fn_na, fn_nat_a, b, nb, nat_b, loc, level);
-    res[0] = r < 0 ? '<' : r > 0 ? '>' : '=';
-    res[1] = 0;
-    return res;
+    return cob_fn_var_result(r < 0 ? "<" : r > 0 ? ">" : "=", 1);
 }
 /* the note: 0 fine, 1 EC-LOCALE-MISSING, 2 EC-ORDER-NOT-SUPPORTED; cleared */
 int cob_loc_fn_bad(void) { int r = fn_bad; fn_bad = 0; return r; }
@@ -275,7 +277,6 @@ const char *cob_loc_collator_name(int loc) { locs_init(); return loc >= 0 && loc
  * an empty result. --- */
 #include "locale_data.h"
 
-char *cob_fn_var_result(const char *s, int n);
 void cob_fn_argbad_set(void);
 
 static int leap_year(int y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
@@ -363,6 +364,7 @@ static int digits_of(const unsigned char *p, int n, int nat, int want, int *v)
 
 static const cob_locale_data *loc_data(int loc)
 {
+    fn_bad = loc < 0 && cob_loc_missing(COB_LC_TIME);                /* EC-LOCALE-MISSING, as for a comparison (8.2) */
     if (loc < 0 || loc >= COB_NLOCALES) loc = cob_loc_current(COB_LC_TIME);
     return &cob_locale_data_tab[loc];
 }
@@ -376,7 +378,8 @@ char *cob_loc_fn_date(const unsigned char *p, int n, int nat, int loc)
     t.y = v[0] * 1000 + v[1] * 100 + v[2] * 10 + v[3]; t.mo = v[4] * 10 + v[5]; t.d = v[6] * 10 + v[7];
     if (t.y < 1601 || t.mo < 1 || t.mo > 12 || t.d < 1 || t.d > month_days(t.y, t.mo)) { cob_fn_argbad_set(); return cob_fn_var_result("", 0); }
     t.has_date = 1;
-    int k = expand(loc_data(loc), loc_data(loc)->date_fmt, &t, out, (int)sizeof out);
+    const cob_locale_data *ld = loc_data(loc);
+    int k = expand(ld, ld->date_fmt, &t, out, (int)sizeof out);
     return cob_fn_var_result(out, k);
 }
 
@@ -389,7 +392,8 @@ char *cob_loc_fn_time(const unsigned char *p, int n, int nat, int loc)
     t.h = v[0] * 10 + v[1]; t.mi = v[2] * 10 + v[3]; t.s = v[4] * 10 + v[5];
     if (t.h > 24 || t.mi > 59) { cob_fn_argbad_set(); return cob_fn_var_result("", 0); }
     t.y = 2000; t.mo = 1; t.d = 1; t.has_time = 1;
-    int k = expand(loc_data(loc), loc_data(loc)->time_fmt, &t, out, (int)sizeof out);
+    const cob_locale_data *ld = loc_data(loc);
+    int k = expand(ld, ld->time_fmt, &t, out, (int)sizeof out);
     return cob_fn_var_result(out, k);
 }
 
@@ -403,6 +407,7 @@ char *cob_loc_fn_time_secs(int secs, int loc)
     if (secs < 0 || secs >= 86400) { cob_fn_argbad_set(); return cob_fn_var_result("", 0); }
     t.h = secs / 3600; t.mi = secs / 60 % 60; t.s = secs % 60;
     t.y = 2000; t.mo = 1; t.d = 1; t.has_time = 1;
-    int k = expand(loc_data(loc), loc_data(loc)->time_fmt, &t, out, (int)sizeof out);
+    const cob_locale_data *ld = loc_data(loc);
+    int k = expand(ld, ld->time_fmt, &t, out, (int)sizeof out);
     return cob_fn_var_result(out, k);
 }

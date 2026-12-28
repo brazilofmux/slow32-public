@@ -7859,3 +7859,33 @@ The prescan now marks the paragraphs themselves, each name looked up from the
 section its ALTER is in.  Test fixed/alterqual, which also holds what of that
 project's list was right here already: PERFORM and GO TO DEPENDING of qualified
 names, and UNSTRING's COUNT IN of a receiver not reached.
+
+### 182. Locale functions of functions, missing locales, and a note left over (2026-12-28, fixed)
+
+`regression/fuzz/cobloc.py` writes random locale work: names in every
+spelling, SET LOCALE and saved locales, called programs that switch, the
+environment's locale there or not, LOCALE-COMPARE, STANDARD-COMPARE and the
+date and time functions of literals, items, parts and other functions.  The
+order of strings is ICU's.  The collation of all 54 locales and the formats
+were right from the start; what was around them was not:
+
+- An argument that was a function of run-time length (TRIM, LOCALE-TIME) was
+  taken at its greatest length, so LOCALE-COMPARE (TRIM (X) "abc") read what
+  lay after the result.
+- LOCALE-COMPARE of two LOCALE-COMPAREs compared the second with itself: one
+  result buffer, one staged argument.  STANDARD-COMPARE likewise, and its
+  level.
+- LOCALE-DATE and LOCALE-TIME did not set EC-LOCALE-MISSING when the current
+  locale stood in for one there is none of (2023 8.2); LOCALE-COMPARE did.
+  Such a locale saved and restored was no longer missing.
+- STANDARD-COMPARE with a level of 0 in an item compared at every level; it is
+  EC-ORDER-NOT-SUPPORTED, as 5 was.
+- Any function, not a locale's alone: one outside its rules where
+  EC-ARGUMENT-FUNCTION was not checked left a note, and the next function
+  evaluated where it was checked raised the condition, its own arguments
+  right.  LOCALE-COMPARE's note of a missing locale did the same.
+
+Test 2014/localenest.  Left as it is: DISPLAY writes each operand as it comes
+to it, so a condition in a later operand's function finds the earlier ones on
+the line already.  The tester writes no punctuation but space and hyphen,
+where ICU's root order and the DUCET differ by design.

@@ -64,7 +64,7 @@ def enc(k, v, fits=False):                      # a number's bytes; its high dig
         if k == 'c5': raise Again                                       # its high digits are the implementor's
         m %= 10 ** dg
     if not sg and fits: neg = False
-    if m == 0: neg = False
+    if m == 0 and k in ('sl', 'st'): neg = False                        # 000 of -1000: a separate sign is +, one in a digit or a nibble stays, as GnuCOBOL's
     if k == 'pp': m //= 100
     if k[0] in 'bu': return list((-m if neg else m).to_bytes(n, 'big', signed=bool(sg)))
     if k == 'c5': return list((-m if neg else m).to_bytes(4, 'little', signed=True))
@@ -94,7 +94,7 @@ def dec(k, b):                                  # a number from its bytes, if th
             elif k == 'st': neg, s = s[-1] == '-', s[:-1]
             elif k == 'so' and 'p' <= s[0] <= 'y': neg, s = True, chr(ord(s[0]) - 64) + s[1:]
             elif sg and 'p' <= s[-1] <= 'y': neg, s = True, s[:-1] + chr(ord(s[-1]) - 64)
-            if not s.isdigit(): raise Again
+            if not (s.isascii() and s.isdigit()): raise Again
             v = Fr(int(s), 10 ** d) * (100 if k == 'pp' else 1) * (-1 if neg else 1)
         if enc(k, v) != b: raise Again
         return v
@@ -129,7 +129,10 @@ def unedit(k, b):
 
 
 def text(b): return ''.join('?' if x is None else chr(x) for x in b)
-def nat(b): return [x for c in b for x in (0, c)]
+def nat(b):                                     # to national: UTF-8, U+FFFD for what is not (docs/national.md)
+    if all(c is None or c < 128 for c in b): return [x for c in b for x in (0, c)]
+    if None in b: raise Again
+    return list(bytes(b).decode('utf-8', 'replace').encode('utf-16-be'))
 
 
 class N:                                        # an entry of a record
@@ -213,7 +216,7 @@ def moved(std, k, b, r, just=False, size=None):      # the bytes a receiver of k
             if any(b[::2]): raise Again
             b = b[1::2]
         s = text(b)
-        if not s.isdigit() or len(s) > 18: raise Again
+        if not (s.isascii() and s.isdigit()) or len(s) > 18: raise Again
         v = Fr(int(s))
     return enc(r, v) if r in NUM else edit(r, v)
 
