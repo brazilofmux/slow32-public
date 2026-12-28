@@ -351,13 +351,17 @@ given, because majesty's `.prn` oracles were produced under it.
   NC131A, NC135A and NC245A match GnuCOBOL (the runner now scores
   NC135A's printed 20x15 table as report.pl does).
 - **`PERFORM VARYING ... AFTER` at 85 width** (Stage 41): up to eight
-  levels (the text sets no limit; NC233A and NC243A nest four). With
-  TEST BEFORE an inner item goes back to its FROM when its condition is
-  true and the outer one is augmented, so every inner item reads FROM
-  at the end. `WITH TEST AFTER` across levels follows the text's figure
+  levels (the text sets no limit; NC233A and NC243A nest four). Every
+  item is set before the first condition is tested. With TEST BEFORE,
+  when an inner item's condition is true the outer one is augmented and
+  then the inner goes back to its FROM, in that order, so every inner
+  item reads FROM at the end. The numbered steps of the 2002, 2014 and 2023
+  texts (14.9.28.4 rule 13 e in 2023) set the inner one first, against
+  their own figure (D.12 in 2023); the figure is followed, under
+  every `-std`. `WITH TEST AFTER` across levels follows the text's figure
   (6.20.4): after each body the innermost condition is tested -- false:
-  augment and run again; true: test the next outer -- false: every inner
-  item back to FROM, the outer augmented, run again; true: outward
+  augment and run again; true: test the next outer -- false: the outer
+  augmented, every inner item back to FROM, run again; true: outward
   again; the items keep the values at which their conditions came true.
   NC201A, NC233A and NC243A match GnuCOBOL.
 - **`CLASS name IS "ABCD" ...`** (Stage 42): every character of a

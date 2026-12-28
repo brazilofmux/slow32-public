@@ -400,7 +400,7 @@ static void emit_vary_init(Vary *x)
 static void emit_varying(Vary *v, int nv, int level, Body *body, int test_after)
 {
     Vary *x = &v[level];
-    emit_vary_init(x);
+    if (level == 0) for (int k = 0; k < nv; k++) emit_vary_init(&v[k]);     /* every item, before the first condition is tested (cobol ISSUES-166) */
     if (body->inline_body) lr_begin();          /* the loop, its item set: a region (loopreg.h) */
     if (test_after) {
         int Ltop = new_label(), Lend = new_label();
@@ -417,22 +417,23 @@ static void emit_varying(Vary *v, int nv, int level, Body *body, int test_after)
         emit_label(Lbody);
         if (level + 1 < nv) emit_varying(v, nv, level + 1, body, test_after);
         else emit_body(body);
+        /* the item augmented, then every inner one back to its FROM -- in
+         * that order, so an AFTER ... FROM this item takes the new value
+         * (X3.23-1985 VI-115; 2023 figure D.12) -- then the condition */
         vary_augment(x);
+        for (int k = level + 1; k < nv; k++) emit_vary_init(&v[k]);
         emit_label(Ltest);
         cond_jump_false(x->until, Lbody);
     }
     if (body->inline_body) lr_end();
-    /* an inner item goes back to its FROM when its condition is true and
-     * the outer one is augmented (6.20.4), so it reads FROM at the end */
-    if (level > 0) emit_vary_init(x);
 }
 
 /* VARYING ... AFTER ... WITH TEST AFTER (X3.23 6.20.4, the figure for
  * two identifiers): every item takes its FROM once; after each execution
  * of the body the innermost condition is tested -- false: its item is
  * augmented and the body runs again; true: the next outer condition is
- * tested -- false: every inner item goes back to its FROM, the outer is
- * augmented and the body runs again; true: outward again, the first
+ * tested -- false: the outer is augmented, every inner item goes back to
+ * its FROM and the body runs again; true: outward again, the first
  * condition's truth ending the statement.  The items keep the values at
  * which their conditions came true. */
 static void emit_varying_test_after(Vary *v, int nv, Body *body)
@@ -445,8 +446,8 @@ static void emit_varying_test_after(Vary *v, int nv, Body *body)
     for (int k = nv - 1; k >= 0; k--) {
         int Ldone = new_label();
         cond_jump_true(v[k].until, Ldone);
-        for (int j = k + 1; j < nv; j++) emit_vary_init(&v[j]);
         vary_augment(&v[k]);
+        for (int j = k + 1; j < nv; j++) emit_vary_init(&v[j]);
         emit_jump(Ltop);
         emit_label(Ldone);
     }

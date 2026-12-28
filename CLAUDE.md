@@ -625,10 +625,20 @@ cd ~/slow-32/regression/fuzz && ./cobrpt.py run -n 3000
 # every organization and length, and statements over them -- keys of every
 # usage, COLLATING SEQUENCE, INPUT and OUTPUT PROCEDUREs, several GIVING
 # files, tables under 2002 -- with sort memory small enough to spill.  Its
-# first 9,000 (2026-12-28) found nothing; a library broken on purpose fails
-# a third of them.  ~7,000 a minute.  After a change to xsort.h, libcob's
+# first 9,000 (2026-12-28) found nothing; broken on purpose (the merge's
+# order, equal keys' order, a record's length), it fails a fifth to a third.  ~7,000 a minute.  After a change to xsort.h, libcob's
 # cob_sort_ functions or cobc's sort.h.
 cd ~/slow-32/regression/fuzz && ./cobsort.py run -n 5000
+
+# cobol/tests/gen has more, a generator to an area (its README.md): the
+# suite runs a few fixed seeds of each, and other seeds find other things.
+# Seeds from 5001 (2026-12-28) found PERFORM VARYING ... AFTER running a loop
+# too often and decimal floating-point zeros unequal (cobol ISSUES-165, 166).
+# After a change to cobc or libcob, some fresh ones: GnuCOBOL for run-gen.sh
+# (arith edit cond string table flow pos part), a model for run-ref.sh
+# (national stddec vary).
+cd ~/slow-32/cobol && GEN=flow tests/gen/run-gen.sh FIRST 150 25
+cd ~/slow-32/cobol && GEN=vary STD=2002 tests/gen/run-ref.sh FIRST 100 15
 
 # And random MACHINE CODE, below every compiler: isafuzz.py generates SLOW-32
 # assembly with every Unspecified case of docs/SPEC.md avoided by construction

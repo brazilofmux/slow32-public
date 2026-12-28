@@ -2388,12 +2388,12 @@ static void lw_vary_step(LStmt *s, int k)
 }
 /* a loop laid out as emit_varying does: one jump in to the test, then
  * each iteration the body and the test's branch back; TEST AFTER the
- * body first.  Level k of a VARYING ... AFTER: its item set, the levels
- * inside it run as the body, and when its condition holds an inner item
- * goes back to FROM (6.20.4) */
+ * body first.  A VARYING ... AFTER sets every item, then level k: the
+ * levels inside it run as the body, its item is augmented, and the inner
+ * items go back to their FROMs (6.20.4) */
 static void lw_gen_loop_level(LStmt *s, int k)
 {
-    if (s->nv) lw_vary_init(s, k);
+    if (k == 0) for (int j = 0; j < s->nv; j++) lw_vary_init(s, j);
     int cond = s->nv ? s->vcond[k] : s->cond;
     int b_body = hir_new_block(), b_exit = hir_new_block(), b_test = -1;
     if (s->test_after) {
@@ -2411,7 +2411,10 @@ static void lw_gen_loop_level(LStmt *s, int k)
         lw_begin_blk(b_body);
         if (k + 1 < s->nv) lw_gen_loop_level(s, k + 1); else lw_gen_stmts(s->body, s->nbody);
     }
-    if (s->nv && lw_blk_live) lw_vary_step(s, k);
+    if (s->nv && lw_blk_live) {
+        lw_vary_step(s, k);
+        for (int j = k + 1; j < s->nv; j++) lw_vary_init(s, j);
+    }
     if (s->test_after) lw_goto(b_body);
     else {
         lw_goto(b_test);
@@ -2419,7 +2422,6 @@ static void lw_gen_loop_level(LStmt *s, int k)
         lw_cond_br(cond, b_exit, b_body);
     }
     lw_begin_blk(b_exit);
-    if (k > 0) lw_vary_init(s, k);
 }
 static void lw_gen_loop(LStmt *s) { lw_gen_loop_level(s, 0); }
 /* an inlined PERFORM: each paragraph of the range its own block, entered

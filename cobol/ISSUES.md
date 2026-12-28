@@ -7405,3 +7405,40 @@ MOVEs to sum counters:
   same level, was taken as under that line's PRESENT WHEN.
 
 Test 2002/rwpresent.
+
+### 165. Decimal floating point: zeros that were not equal; a difference not rounded down (2026-12-28, fixed)
+
+`GEN=stddec tests/gen/run-ref.sh 5001 150` (seeds the suite's forty do not
+reach) had 4 of 150 wrong.  Two defects, in libcob:
+
+- `w_cmp_val` compared decimal floating-point values by their exponents
+  first, zeros included, so two zeros of different scales were unequal, and
+  one was greater.  Not only under STANDARD-DECIMAL: a FLOAT-DECIMAL-34 item
+  holding 0 was not equal to a PIC 9(3)V9(9) item holding 0.
+- Under STANDARD-DECIMAL a number less one too small to reach its 38th digit
+  was the number itself with a note that something was lost.  The note is
+  enough for a sum; a difference is below the number, and the rounding has to
+  see that: with INTERMEDIATE ROUNDING TRUNCATION, `(-262) ** 4 -
+  0.000000000000007 ** 4` is 4711998735.999, not 4711998736.
+
+The generator had two faults of its own: Python's `abs()` and unary minus
+round to the default context's 28 digits, so nine reference lines of 1,000
+programs were wrong, and a value of more than 400 digits stopped it.  2,500
+programs agree since.  Test 2014/stddecsub.
+
+### 166. PERFORM VARYING ... AFTER: items set late, and in the wrong order (2026-12-28, fixed)
+
+`GEN=flow tests/gen/run-gen.sh 5001 150` differed on seed 5071, and the
+text said GnuCOBOL was right.  In the direct emitter and in the HIR islands:
+
+- An AFTER item was not set when the first condition was true at once; it
+  kept what it held.  And that condition was tested before the AFTER items
+  were set, though it may name one.
+- When an inner loop ended its item was set from its FROM before the outer
+  item was augmented.  With AFTER J FROM I, J was left at the old I, and a
+  first condition naming J was tested on it: a loop could run too many times.
+- WITH TEST AFTER had the same order inside the loop: `VARYING I FROM 1 BY 1
+  UNTIL I >= 3 AFTER J FROM I BY 1 UNTIL J >= 3` ran eight times, not six.
+
+No generator had an AFTER whose FROM is the outer item; gen/vary does.  Test
+2002/varyafter.

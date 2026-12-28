@@ -837,9 +837,18 @@ elif command -v python3 >/dev/null 2>&1 || [ -n "${GENDIR:-}" ]; then      # GEN
             *)                 report "gen/stddec" 1 "$fout" ;;
         esac
     else echo "SKIP  gen/stddec  (no python3, and GENDIR holds no stddec-N.ref)"; GEN_SKIPPED="${GEN_SKIPPED:-} gen/stddec"; fi
+    # PERFORM VARYING ... AFTER against the generator's model of the text's
+    # figures (gen-vary.py; GnuCOBOL sets a third item late, docs/oracles.md)
+    if command -v python3 >/dev/null 2>&1 || [ -f "${GENDIR:-/nonexistent}/vary-1.ref" ]; then
+        fout="$(GEN=vary STD=2002 "$HERE/gen/run-ref.sh" 1 40 15 2>&1 | tail -1)"
+        case "$fout" in
+            "40 of 40 agree"*) report "gen/vary" 0 "40 programs of 15 PERFORM VARYING each against the figures' model" ;;
+            *)                 report "gen/vary" 1 "$fout" ;;
+        esac
+    else echo "SKIP  gen/vary  (no python3, and GENDIR holds no vary-N.ref)"; GEN_SKIPPED="${GEN_SKIPPED:-} gen/vary"; fi
 else
-    for g in gen/loop gen/held gen/native gen/hir gen/national gen/stddec; do echo "SKIP  $g  (no python3 to write the programs)"; done
-    GEN_SKIPPED=" gen/loop gen/held gen/native gen/hir gen/national gen/stddec"
+    for g in gen/loop gen/held gen/native gen/hir gen/national gen/stddec gen/vary; do echo "SKIP  $g  (no python3 to write the programs)"; done
+    GEN_SKIPPED=" gen/loop gen/held gen/native gen/hir gen/national gen/stddec gen/vary"
 fi
 
 # Gate 8 (sanitizers): the compiler itself, built with the address and

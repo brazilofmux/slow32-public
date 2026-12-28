@@ -831,6 +831,7 @@ static int w_cmp_val(const cob_wnum *a0, const cob_wnum *b0)
     if (a->isf || b->isf) { double x = w_to_dbl(a), y = w_to_dbl(b); return x < y ? -1 : x > y ? 1 : 0; }
     int za = mp_is_zero(a->m, WL), zb = mp_is_zero(b->m, WL);
     int na = a->neg && !za, nb = b->neg && !zb;
+    if (za && zb) return 0;                     /* whatever their scales (cobol ISSUES-165) */
     if (na != nb) return na ? -1 : 1;
     if (za != zb) return za ? (nb ? 1 : -1) : (na ? -1 : 1);
     if (a->isq || b->isq) {
@@ -2462,6 +2463,7 @@ static void w_align2(cob_wnum *a, cob_wnum *b)
 {
     if (a->scale == b->scale) return;
     cob_wnum *lo = a->scale < b->scale ? a : b, *hi = lo == a ? b : a;
+    if (mp_is_zero(lo->m, WL)) { lo->scale = hi->scale; return; }     /* nothing to make room for: the other is kept whole */
     int k = hi->scale - lo->scale, room = 38 - w_ndigits(lo->m);
     int up = k < room ? k : room;
     if (up > 0) { w_scale_up(lo->m, up); lo->scale += up; }
@@ -2478,13 +2480,18 @@ static void w_addsub(cob_wnum *a, const cob_wnum *b0, int sub)
     if (a->isf || b0->isf) { double x = w_to_dbl(a), y = w_to_dbl(b0); w_set_f(a, sub ? x - y : x + y); return; }
     cob_wnum b = *b0;
     if (sub) b.neg = !b.neg;
-    int q = a->isq || b.isq;
+    int q = a->isq || b.isq, before = sd_sticky;
+    sd_sticky = 0;
     w_align2(a, &b);
-    if (a->neg == b.neg) {
+    int cut = sd_sticky;                            /* STANDARD-DECIMAL: the smaller operand lost digits below the larger's 38th */
+    sd_sticky |= before;
+    int differ = a->neg != b.neg;
+    if (!differ) {
         mp_add(a->m, b.m, WL);                      /* two below 10^38 fit 128 bits */
         if (!w_fit_q(a->m, WL, &a->scale, q)) div0 = 2;
     } else if (mp_cmp(a->m, b.m, WL) >= 0) mp_sub(a->m, b.m, WL);
     else { wl_t t[WL]; memcpy(t, b.m, sizeof t); mp_sub(t, a->m, WL); memcpy(a->m, t, sizeof t); a->neg = b.neg; }
+    if (cut && differ) { wl_t one[WL] = { 1 }; mp_sub(a->m, one, WL); }   /* taken away: the difference is below this, by less than one in its last place (cobol ISSUES-165) */
     if (mp_is_zero(a->m, WL)) a->neg = 0;
     a->isq = q;
     sd_round(a);

@@ -60,7 +60,7 @@ def literal():
     elif kind < 0.75: v = Decimal(10) ** r.randint(10, 22)
     elif kind < 0.9: v = Decimal(r.randint(1, 9)).scaleb(-r.randint(7, 20))
     else: v = Decimal("".join(r.choice("123456789") for _ in range(r.randint(19, 31))))
-    if r.random() < 0.3: v = -v
+    if r.random() < 0.3: v = v.copy_negate()
     return v
 
 class Err(Exception): pass
@@ -103,7 +103,8 @@ def expr(depth):
     return "( %s %s %s )" % (ta, op, tb), res, bad
 
 def show(v, signed, ni, nd):
-    q = BIG.quantize(abs(v), Decimal(1).scaleb(-nd)) if nd else BIG.quantize(abs(v), Decimal(1))
+    a = v.copy_abs()                       # abs() and unary minus round to the default context's 28 digits
+    q = BIG.quantize(a, Decimal(1).scaleb(-nd)) if nd else BIG.quantize(a, Decimal(1))
     s = format(q, "f")
     ip, _, fp = s.partition(".")
     ip = ip.rjust(ni, "0")
@@ -145,12 +146,13 @@ while k < nstmt:
             if SD.flags[Overflow] or SD.flags[InvalidOperation] or SD.flags[DivisionByZero]: raise Err
             if prohibited and SD.flags[Inexact]: raise Err
             if SD.flags[Underflow] and v == 0: raise Err
+            if v and v.adjusted() >= ni: raise Err        # more integer digits than the receiver's, maybe more than BIG holds
             # the store
             with localcontext(BIG) as c:
                 c.rounding = ROUND_HALF_UP if rounded else ROUND_DOWN
                 q = abs(v).quantize(Decimal(1).scaleb(-nd)) if nd else abs(v).quantize(Decimal(1))
             if q >= Decimal(10) ** ni: raise Err
-            stored = -q if v < 0 else q
+            stored = q.copy_negate() if v < 0 else q
             cur[name] = stored
             refs.append("%d [%s]" % (k, show(stored, signed, ni, nd)))
         except Err:

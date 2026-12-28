@@ -297,3 +297,11 @@ must print, computed with Python's `decimal` at precision 34 -- decimal128
 (`docs/wide.md`). It runs through `run-ref.sh` (GEN=stddec); no oracle:
 GnuCOBOL does not implement the clause and gcobol takes it as NATIVE.
 The harness runs 40 (gen/stddec).
+
+`gen-vary.py SEED [N]` writes N `PERFORM VARYING` statements of one to four
+items, WITH TEST BEFORE and AFTER, in line and out, each FROM and each
+condition free to name another of the items; the expected lines are its
+model's of the text's figures. `GEN=vary STD=2002 tests/gen/run-ref.sh 1 100
+15`. Of at most two items GnuCOBOL agrees with the model everywhere (1,800
+loops); a third it sets late (`docs/oracles.md`). The harness runs 40
+(gen/vary).
