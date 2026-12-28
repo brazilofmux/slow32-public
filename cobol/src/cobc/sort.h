@@ -273,10 +273,12 @@ static void parse_release(void)
     emit_file_addr("r3", f);
     emit_ec_query("EC-FLOW-RELEASE", "cob_sort_under_way", 0);        /* RELEASE outside its SORT (2023 14.9.32.4 rule 1) */
     emit_file_addr("r3", f);
-    emit_call("cob_release");
+    if (rec.sym->size < f->recsize) { emit_li("r4", rec.sym->size); emit_call("cob_release_short"); }
+    else emit_call("cob_release");
 }
 
 /* RETURN sd [RECORD] [INTO x] AT END ... [NOT AT END ...] [END-RETURN] */
+static void emit_into_move(File *f, Ref *into);         /* fileio.h */
 static void parse_return(void)
 {
     File *f = expect_file();
@@ -295,10 +297,7 @@ static void parse_return(void)
     if (has_into) {
         int Lskip = new_label();
         emit("\tbne r1, r0, .L%d", Lskip);
-        Opnd src; memset(&src, 0, sizeof src); src.kind = O_REF; src.line = into.line;
-        src.ref.sym = &g_sym[f->rec]; src.ref.line = into.line;
-        recv_calls(&into);
-        emit_move(&src, &into);
+        emit_into_move(f, &into);
         emit_label(Lskip);
     }
     parse_condition_clauses("at", "end", "end-return");

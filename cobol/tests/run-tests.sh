@@ -731,7 +731,7 @@ fi
 # disagrees.
 GEN_NOTE=""
 if [ "$ORACLE_ENGINE" = podman ] || [ "$ORACLE_ENGINE" = docker ]; then
-    for g in arith:70 edit:60 cond:60 string:40 table:50 flow:25 pos:40; do
+    for g in arith:70 edit:60 cond:60 string:40 table:50 flow:25 pos:40 part:60; do
         gname=${g%%:*}; gn=${g##*:}
         gout="$(GEN=$gname "$HERE/gen/run-gen.sh" 1 40 "$gn" 2>&1 | tail -1)"
         case "$gout" in

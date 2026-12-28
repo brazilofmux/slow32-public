@@ -52,7 +52,9 @@ available. Follow cobc370: move, do not promise the tail.
 `ORGANIZATION SEQUENTIAL` goes to mode V when the FD says `RECORDING
 MODE V`, `RECORD CONTAINS m TO n`, `RECORD IS VARYING [FROM m] [TO n]
 [DEPENDING ON d]`, or holds 01s of different lengths (cobc370's
-inference). `WRITE record-name` writes the length of the 01 it names;
+inference; such a file with no ORGANIZATION clause that is written with
+ADVANCING is a print file instead, its records lines, cobol ISSUES-154).
+`WRITE record-name` writes the length of the 01 it names;
 with `DEPENDING ON`, the item's value, and a value outside FROM..TO is
 status 44 with nothing written. `READ` delivers the payload behind
 its RDW into the record area, leaves the tail as it was, sets the

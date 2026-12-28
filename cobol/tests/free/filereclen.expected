@@ -1,0 +1,15 @@
+ix1 [001aaaaaaaaa  ]
+ix2 [002bb         ]
+ix3 [001cc         ]
+rl1 [Raaaaaaaaaaa  ]
+rl2 [Sbbbb         ]
+rlj [         Sbbbb]
+rl3 [Tcccc         ]
+ls1 [abcdefghijkl  ]
+ls2 [wxyz          ]
+va1 [abcdefghij    ] 10
+va2 [abc           ] 03
+pr [0123456789  ]
+pr [abcd        ]
+ret [aa34          ]
+ret [zz12345678    ]

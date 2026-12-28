@@ -82,6 +82,11 @@ came before the change is the oracle (`gen-checked.py`: statements
 whose stores the standard leaves undefined, so GnuCOBOL cannot judge
 them).
 
+`gen-part.py` (GEN=part, under run-gen.sh) writes conditions over operands
+whose length only the run knows and holds each to an answer of its own: a
+wrong one is printed by the program itself, so it needs no oracle, and has
+one (cobol ISSUES-156, which every other generator here had missed).
+
 ## References: the text, executable
 
 Every generator also writes each statement's expected line to

@@ -1,0 +1,26 @@
+ix rewrite 00
+ix rewrite again 43 (43)
+ix delete after rewrite 43 (43)
+ix delete after start 43 (43)
+rl rewrite 00
+rl rewrite again 43 (43)
+rl delete 43 (43)
+rd 3 00 ccc
+after delete, next 00 ddd (ddd)
+read 9 23
+next 00 (46)
+start 9 23
+next 46 (46)
+read 2 00
+next 00 ddd (ddd)
+end 10
+sq rewrite again 43 (43)
+read 007 23
+next 00 (46)
+start 008 23
+next 46 (46)
+write again 00
+next 00 003ccc (003ccc)
+other key 00 (21)
+delete 43 (43)
+write i-o 48 (48)

@@ -34,6 +34,7 @@ typedef struct Ref_ {
     Expr *rm_sx, *rm_lx;            /* the start and length when expressions (rm_lx NULL: no length expression) */
     int rm_odo; Sym *odo_dep; int odo_base, odo_elem;   /* a whole group over an ODO table, sent at its current length */
     int odo_bits;                   /* ... the table a bit array: odo_base and odo_elem in bits, odo_bits the element's (cob_odo_length_bits) */
+    int rm_file;                    /* rm_odo with no table: 1 + the file whose record READ or RETURN just delivered, sent at that record's length (INTO) */
     int lw_lenx, lw_startx;         /* lower.h: a computed length's, a computed start's node + 1 when an island takes it, else 0 */
     int recv;                       /* a receiving operand (set where the statements name one): an element of a dynamic-capacity table past its capacity is made, not refused (2023 8.5.1.9.3) */
     int rm_dynl;                    /* a dynamic-length item's characters: the address is the slot's content, the length (when none is written) the slot's (2023 8.5.1.10.4) */

@@ -70,7 +70,7 @@ typedef struct {
     char *assign_item;        /* ASSIGN TO data-name: its bytes ... */
     unsigned int assign_len;  /* ... and length */
     unsigned int at_eof;
-    unsigned int last_len;    /* bytes the last READ delivered */
+    unsigned int last_len;    /* bytes the last READ delivered (sequential I-O: 0 once a REWRITE or START has followed it) */
     unsigned int keyoff, keylen;   /* RECORD KEY: offset in the record, length */
     void *idx;                /* indexed: the in-memory key table while open */
     unsigned int varying;     /* sequential: records carry an IBM RDW (mode V) */
@@ -115,7 +115,7 @@ typedef struct {
      * line sequential file, whose lines take cob_read_n's and
      * cob_write_n's short paths (2026-10-08). */
     unsigned char fast_r1, fast_r, fast_w1, fast_w;
-    unsigned int started;     /* sequential: a START positioned the file (FIRST, LAST): the next READ, NEXT or PREVIOUS, reads the record at fpos (14.9.41 GR 20-21) */
+    unsigned int started;     /* sequential: a START positioned the file (FIRST, LAST): the next READ, NEXT or PREVIOUS, reads the record at fpos (14.9.41 GR 20-21).  relative: OPEN or START did, and rel_pos is that record; clear, rel_pos is one past the last record read */
     unsigned int last_st;     /* the last I-O status of this connector, 0x10000 | its two characters; 0 never accessed (FUNCTION EXCEPTION-FILE (file-name), 2023 15.28.4 rule 2) */
     unsigned int share_lock;  /* the file control entry's SHARING (bits 0-3: 0 none, 1 ALL OTHER, 2 NO OTHER, 3 READ ONLY) and LOCK MODE (bits 4-7: 0 none, 1 MANUAL, 2 AUTOMATIC; bit 8 MULTIPLE) -- 2023 12.4.5.15, 12.4.5.9 */
     unsigned int lk_state;    /* the runtime's: the sharing mode this opening took (bits 0-3), the physical file's slot + 1 (bits 8-) */

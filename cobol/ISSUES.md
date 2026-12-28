@@ -7111,3 +7111,109 @@ each item:
 Old and new write the same assembly for 1,543 COBOL, 3,239 C, 7,113 Fortran,
 3,345 BASIC and 536 PL/I sources.  The 7 s left are the register allocator's
 own work, spread over its parts.
+
+### 154. File positions and record lengths: nine wrong answers (2026-12-27, fixed)
+
+Found by another COBOL compiler's author using this one as the referee: six
+small programs, all six right.  Reading around them found the rest.  Each is
+held to 2023 (the 1985 text says the same); where GnuCOBOL differs the tests
+keep its output beside ours.
+
+Position:
+
+- After an unsuccessful random READ or START there is no valid position, so
+  a READ NEXT is 46 (14.9.30.4 rules 18 and 21, 14.9.41.4 rule 7); it went on
+  from the old one with 00.  Indexed and relative.  GnuCOBOL gives 00 after
+  the READ and 46 after the START.
+- In sequential access a REWRITE or DELETE needs a READ as the last operation
+  on the file, or it is 43 (14.9.10.4 rule 2).  A REWRITE, or a START, did not
+  count as one in between, so REWRITE then DELETE deleted the record.
+- READ NEXT after the record read had been deleted and written again under its
+  key gave the new record; it gives the next key.  READ PREVIOUS too.  A key
+  with duplicates keeps the order of arrival.
+- Relative: READ PREVIOUS after a DELETE of the record read gave the next
+  record, not the one before.
+- WRITE in sequential access to an indexed or relative file open I-O is 48
+  (9.1.13.5); it wrote.
+
+Length (13.18.43.4 rules 13 and 16):
+
+- READ INTO, with 01s of several lengths or variable records, moved as many
+  characters as the first 01 has.  It moves the record's own length.  RETURN
+  INTO likewise.
+- A line sequential WRITE of an 01 shorter than the longest wrote the rest of
+  the area after it, which was an earlier record's.  The same in LINAGE files,
+  in RELEASE, in the slot of an indexed file (now spaces) and in REWRITE of a
+  relative one.
+- An 01 ending in an OCCURS DEPENDING ON table was written at its maximum; now
+  at its length, except in a sequential file of fixed-length records, whose
+  records stay the full length.
+- A file with no ORGANIZATION clause written with ADVANCING is a print file,
+  but not when its 01s had different lengths: that made it mode V, and the
+  advancing was dropped without a word.  It is a print file then too.  A file
+  that asks for variable records (RECORD VARYING, RECORDING MODE V) stays one.
+
+Tests free/filepos, free/filereclen, 2002/fileprev.
+
+### 155. Random file programs: eight more wrong answers (2026-12-27, fixed)
+
+ISSUES-154 came from outside, so the tree got a test of its own:
+regression/fuzz/cobfile.py writes programs of some 90 file statements over
+indexed, relative, sequential and line sequential files, several SELECTs of
+different access modes to a file, a quarter of the statements ones that must
+fail.  It runs them on a model written from the standard, so it knows each
+status, which phrase ran, the INTO item, the RELATIVE KEY and the DEPENDING ON
+item.  GnuCOBOL cannot be the judge: none of 150 programs came out there as the
+text has them (`cobfile.py gnu` lists the first difference of each).  Of 600
+programs 573 fail on the runtime before ISSUES-154.  What it found after that:
+
+- a random READ of a file open OUTPUT or EXTEND read the record: 47;
+- READ PREVIOUS after the OPEN of a sequential file was at end: it gives the
+  first record (14.9.30.4 rule 21, sequential b; docs/conformance/
+  edition-2023-audit.md row 22 for the annex, which seems to say otherwise);
+- a random READ of an absent OPTIONAL relative file was 30: 23 (rule 28);
+- an absent OPTIONAL indexed file closed and opened again gave 46 to its first
+  READ NEXT: 10;
+- a sequential WRITE of a relative record whose number the RELATIVE KEY item
+  cannot hold was 14: 24 (9.1.13.5);
+- a WRITE refused with 48 did not count as the last statement, so a DELETE or
+  REWRITE after it changed the record read before it: 43;
+- the READ that gives 14 changed the DEPENDING ON item and the record area; an
+  unsuccessful READ leaves the item (13.18.43.4 rule 12);
+- OPEN EXTEND of a relative file whose last records had been deleted went on
+  after their numbers: it goes on after the highest record there is (14.9.27.4
+  rule 15).
+
+It does not write LINAGE files, record locks and sharing, split keys, SUPPRESS
+WHEN, or READ PREVIOUS of variable-length sequential records (refused here).
+
+Test 2002/filemodes.
+
+### 156. Conditions on operands of run-time length, and INSPECT of a signed item (2026-12-27, fixed)
+
+Two more reports from the other compiler's author, both right, and a third
+fault behind the first.  All were silent.
+
+- `IF A(1:L) = SPACES` was true whatever A held, and so was one against any
+  literal of another length or another part of run-time length.  Since
+  2026-10-03 (9caab760) lw_bytes_ref_ok gives length -1 for a computed length,
+  "only a MOVE takes one"; lw_cond did not look, and the island compared no
+  bytes.  Such a condition is the runtime's now.
+- Behind it, in the text path and older: a figurative constant or an ALL
+  literal was made as long as the longest the operand could be.  `A(1:L) =
+  ZEROS` with A six long compared "00" with "000000": never equal.  The same
+  for FUNCTION TRIM (X) = ZEROS, a group over an OCCURS DEPENDING ON table, and
+  ANY LENGTH items; SPACES was right, being what pads.  cob_cmp_fill repeats
+  the constant to the length the operand has.
+- INSPECT of an item with SIGN SEPARATE replaced and counted the sign too, and
+  lost a minus: a signed item is inspected as an unsigned one of its digits,
+  and keeps its sign.  The rule is for every identifier in the statement, so a
+  signed item looked for is its digits as well (cob_inspect_unsign where the
+  sign is in a digit).
+
+Every generator here had parts of computed length on one side of a MOVE and
+none in a condition: tests/gen/gen-part.py (GEN=part, in the suite) writes them,
+with an answer of its own.  The compiler before got 316 of 2,400 wrong; now
+none of 24,000.
+
+Tests 2002/varfig, free/inspsigned, gen/part.

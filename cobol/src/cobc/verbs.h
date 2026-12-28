@@ -318,7 +318,22 @@ static Opnd ref_opnd(const Ref *r)
 /* an INSPECT operand other than the item and the tally: an identifier
  * is an elementary item of usage display or national (2023 14.9.22.3
  * rule 2; 85 INSPECT rule 3); a literal is no ALL figurative (rule 3) */
-static void insp_operand(const Opnd *o)
+static int insp_signed(const Ref *r)
+{
+    const Sym *x = r->sym;
+    return !r->rm && !x->is_group && !x->is_cond && x->pi.category == PIC_NUMERIC && x->pi.is_signed && (x->usage == U_DISPLAY || x->usage == U_NATIONAL);
+}
+/* a signed item is inspected, or looked for, as an unsigned one of its
+ * digits (2023 14.9.22.4 rule 4 d; X3.23-1985 the same): a sign that is a
+ * character of its own is left out here, by taking the part beside it; one
+ * held in a digit is the runtime's (cob_inspect_begin, cob_inspect_unsign) */
+static void insp_digits(Ref *r)
+{
+    if (!insp_signed(r) || !r->sym->sign_sep) return;
+    int nat = r->sym->usage == U_NATIONAL;
+    r->rm = 1; r->rm_nat = nat; r->rm_start = r->sym->sign_lead ? 2 : 1; r->rm_len = r->sym->size / (nat ? 2 : 1) - 1;
+}
+static void insp_operand(Opnd *o)
 {
     int e85 = g_std < 2002;
     if (o->kind == O_ALL) die_at(o->line, "INSPECT: an ALL figurative constant is not an INSPECT operand (%s)", e85 ? "X3.23-1985 INSPECT rule 3" : "2023 14.9.22.3 rule 3");
@@ -332,6 +347,18 @@ static void insp_operand(const Opnd *o)
     if (!x->is_group && x->usage != U_DISPLAY && x->usage != U_NATIONAL)
         die_at(o->line, "INSPECT: '%s' is USAGE %s; an operand is usage display%s (%s)", x->name, usage_name(x->usage), e85 ? "" : " or national",
                e85 ? "X3.23-1985 INSPECT rule 2" : "2023 14.9.22.3 rule 2");
+    insp_digits(&o->ref);
+}
+/* before the call that registers x and y: which of them hold a sign in a
+ * digit (1 the last, 2 the first; y's two bits up) */
+static void emit_insp_unsign(const Opnd *x, const Opnd *y)
+{
+    int m = 0;
+    if (x && x->kind == O_REF && insp_signed(&x->ref)) m |= x->ref.sym->sign_lead ? 2 : 1;
+    if (y && y->kind == O_REF && insp_signed(&y->ref)) m |= (y->ref.sym->sign_lead ? 2 : 1) << 2;
+    if (!m) return;
+    emit_li("r3", m);
+    emit_call("cob_inspect_unsign");
 }
 
 /* INSPECT as a node (docs/plans/frontend-pass.md, step 4): the whole
@@ -363,6 +390,7 @@ static void emit_inspect_range(InspRange *g)
 {
     if (!g->hb && !g->ha) return;
     Arg a[4];
+    emit_insp_unsign(g->hb ? &g->before : NULL, g->ha ? &g->after : NULL);
     if (g->hb) pattern_args(&g->before, &a[0], &a[1]); else { a[0] = arg_imm(0); a[1] = arg_imm(0); }
     if (g->ha) pattern_args(&g->after, &a[2], &a[3]); else { a[2] = arg_imm(0); a[3] = arg_imm(0); }
     emit_args(a, 4);
@@ -443,6 +471,7 @@ static void parse_inspect_1(void)
             die_at(item.line, "INSPECT of '%s', USAGE %s: the item is usage display%s, or a group (%s)", item.sym->name, usage_name(item.sym->usage),
                    g_std < 2002 ? "" : " or national", g_std < 2002 ? "X3.23-1985 INSPECT rule 1" : "2023 14.9.22.3 rule 1");
         g_insp_nat = sym_is_national(item.sym) || (!item.sym->is_group && item.sym->usage == U_NATIONAL);
+        insp_digits(&item);
         itemo = ref_opnd(&item);
         operand_odo_length(&itemo);             /* a group over an ODO table is inspected at its current length */
 
@@ -567,6 +596,7 @@ static void parse_inspect_1(void)
     if (converting) {
         int fl = from.kind == O_FIG ? w : opnd_size(&from);
         emit_inspect_range(&crg);
+        emit_insp_unsign(&from, &to);
         Arg a[3], x;
         if (to.kind == O_FIG && fl > w) {
             /* CONVERTING "abc" TO SPACE: the figurative is as long as the other */
@@ -586,6 +616,7 @@ static void parse_inspect_1(void)
     for (int i = 0; i < ntl; i++) {
         InspPh *ph = &tl[i];
         emit_inspect_range(&ph->rg);
+        emit_insp_unsign(ph->kind ? &ph->pat : NULL, NULL);
         Arg a[5];
         a[0] = arg_imm(1); a[1] = arg_imm(ph->kind);
         if (ph->kind) pattern_args(&ph->pat, &a[2], &a[3]); else { a[2] = arg_imm(0); a[3] = arg_imm(0); }
@@ -605,6 +636,7 @@ static void parse_inspect_1(void)
         InspPh *ph = &rp[i];
         if (ph->szchk) insp_size_check(&ph->pat, &ph->rep);
         emit_inspect_range(&ph->rg);
+        emit_insp_unsign(ph->kind ? &ph->pat : NULL, &ph->rep);
         Arg a[5];
         a[0] = arg_imm(0); a[1] = arg_imm(ph->kind);
         if (ph->kind) pattern_args(&ph->pat, &a[2], &a[3]); else { a[2] = arg_imm(0); a[3] = arg_imm(1); }

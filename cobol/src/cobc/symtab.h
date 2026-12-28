@@ -595,6 +595,7 @@ typedef struct {
     int  recsize;
     int  org_given;                  /* an ORGANIZATION clause was written */
     int  varying;                    /* mode V: RECORDING MODE V, RECORD CONTAINS m TO n, VARYING, unequal 01s */
+    int  vary_01;                    /* ... for the unequal 01s alone: no clause asked for variable records */
     int  minlen, maxlen;             /* from RECORD CONTAINS / VARYING; 0 = unset */
     char dep_name[64]; Sym *dep_sym; /* RECORD IS VARYING ... DEPENDING ON */
     int  unit;                       /* the program unit that declares it (its image is .Lf<unit>_<index>) */

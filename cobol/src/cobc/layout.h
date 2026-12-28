@@ -1089,7 +1089,7 @@ static void finish_data_division(void)
                 if (!minrec || g_sym[j].size < minrec) minrec = g_sym[j].size;
             }
         /* 01s of different lengths under a sequential FD: mode V, as cobc370 infers */
-        if (f->org == COB_ORG_SEQ && minrec && minrec != f->recsize) f->varying = 1;
+        if (f->org == COB_ORG_SEQ && minrec && minrec != f->recsize && !f->varying) f->varying = f->vary_01 = 1;
         /* RECORD CONTAINS larger than the 01s: the record area is that
          * size (GnuCOBOL's reading of majesty's sglentry, 98 over a
          * 92-byte 01); smaller is a contradiction */

@@ -250,6 +250,50 @@ static int file_key_index(File *f, Sym *s, int *len)
     return -1;
 }
 
+/* the move of READ ... INTO and RETURN ... INTO: the current record, of the
+ * length it was read with (2023 13.18.43.4 rule 16; cobol ISSUES-154).
+ * Records of one length move as the 01 they are described by.  Where they
+ * differ -- several 01s, or variable records -- the area is that of the
+ * longest 01 and the length is the runtime's; a receiver that is not
+ * alphanumeric, national or a group (its editing or conversion wants a
+ * description) takes the longest 01 as described. */
+static void emit_into_move(File *f, Ref *into)
+{
+    Sym *big = &g_sym[f->rec], *d = into->sym;
+    int uneq = 0;
+    for (int j = 0; j < g_nsym; j++) {
+        Sym *q = &g_sym[j];
+        if (q->level != 1 || q->fd < 0 || q->fd != g_sym[f->rec].fd) continue;
+        if (q->size != big->size) uneq = 1;
+        if (q->size > big->size) big = q;
+    }
+    Opnd src; memset(&src, 0, sizeof src); src.kind = O_REF; src.line = into->line;
+    src.ref.sym = big; src.ref.line = into->line;
+    if ((uneq || f->varying) && (d->is_group || into->rm || d->pi.category == PIC_ALPHANUMERIC || d->pi.category == PIC_NATIONAL)) {
+        src.ref.rm = 1; src.ref.rm_start = 1; src.ref.rm_zero = 1; src.ref.rm_odo = 1;
+        src.ref.rm_nat = !big->is_group && big->pi.category == PIC_NATIONAL;
+        src.ref.rm_file = 1 + (int)(f - g_files);
+    }
+    recv_calls(into);
+    emit_move(&src, into);
+}
+
+/* WRITE and REWRITE of an 01 whose last item is an OCCURS DEPENDING ON
+ * table: the record's length is that of the occurrences there are now
+ * (2023 13.18.43.4 rule 13c), left in the slot.  A sequential file of
+ * fixed-length records keeps the 01's full length. */
+static int record_odo_length(File *f, const Ref *rec, int slot)
+{
+    if ((f->org == COB_ORG_SEQ && !f->varying) || !rec->sym->is_group || !has_odo(rec->sym)) return 0;
+    Sym *tbl = odo_table_below(rec->sym);
+    if (!tbl || !tbl->odo_dep_sym) return 0;
+    for (Sym *k = tbl; k != rec->sym; k = &g_sym[k->parent]) if (k->sibling >= 0) return 0;
+    Opnd o; memset(&o, 0, sizeof o); o.kind = O_REF; o.ref = *rec; o.line = rec->line;
+    operand_odo_length(&o);
+    emit_rm_start_len(&o.ref, slot);
+    return 1;
+}
+
 static void parse_read(void)
 {
     File *f = expect_file();
@@ -324,10 +368,7 @@ static void parse_read(void)
     if (has_into) {
         int Lskip = new_label();
         emit("\tbne r1, r0, .L%d", Lskip);
-        Opnd src; memset(&src, 0, sizeof src); src.kind = O_REF; src.line = into.line;
-        src.ref.sym = &g_sym[f->rec]; src.ref.line = into.line;
-        recv_calls(&into);
-        emit_move(&src, &into);
+        emit_into_move(f, &into);
         emit_label(Lskip);
     }
     if (keyed) {
@@ -401,6 +442,10 @@ static void parse_write(void)
         Opnd src; parse_operand(&src);
         emit_move(&src, &rec);
     }
+    if (!file_phrase) {
+        lslot = g_slot_base++; if (g_slot_base > NSLOTS) die_at(rec.line, "internal: too many staged operands");
+        if (record_odo_length(f, &rec, lslot)) wlen = -1; else { g_slot_base--; lslot = -1; }
+    }
     int before = 0, after = 0, after_kw = 0; Opnd n; int dyn = 0, adv = 0;
     if (at_word("before") || at_word("after")) {
         adv = 1;
@@ -463,7 +508,9 @@ advancing_done:;
      * record's own, so testing the counts left a file written only AFTER 1
      * a plain sequential file with no line breaks at all (CCVS-85 NC113M;
      * cobol ISSUES-44) */
-    if (adv && f->org == COB_ORG_SEQ && !f->org_given && !f->varying) f->org = COB_ORG_LINESEQ;
+    /* (01s of different lengths do not make it mode V then: print lines
+     * have them, and mode V has no place for the advancing) */
+    if (adv && f->org == COB_ORG_SEQ && !f->org_given && (!f->varying || f->vary_01)) { f->org = COB_ORG_LINESEQ; f->varying = 0; }
     /* (a LINAGE file took the line counts themselves above, not n-1: AFTER n
      * in r4, BEFORE n in r5, -1 for PAGE, -2 for zero lines, 0/0 for no
      * ADVANCING) */
@@ -546,6 +593,10 @@ static void parse_rewrite(void)
         lslot = g_slot_base++; if (g_slot_base > NSLOTS) die_at(rec.line, "internal: too many staged operands");
         wlen = file_phrase_from(f, &rec, lslot);
     } else if (accept_word("from")) { Opnd src; parse_operand(&src); emit_move(&src, &rec); }
+    if (!file_phrase) {
+        lslot = g_slot_base++; if (g_slot_base > NSLOTS) die_at(rec.line, "internal: too many staged operands");
+        if (record_odo_length(f, &rec, lslot)) wlen = -1; else { g_slot_base--; lslot = -1; }
+    }
     io_phrases("REWRITE", f);
     emit_file_addr("r3", f);
     if (wlen >= 0) emit_li("r4", wlen); else emit("\tldw r4, sp+%d", SLOT(lslot));

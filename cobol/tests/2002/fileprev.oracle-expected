@@ -1,0 +1,18 @@
+del 00
+prev 00 002xbbb (002)
+prev 00 001xaaa (001)
+next 00 002xnew (002xnew)
+next 00 004yddd (004)
+start, prev 00 002xnew (002)
+prev 00 001xaaa (001)
+prev 10 (10)
+prev 46 (46)
+next 00 (46)
+alt 00 001xaaa
+next 00 002xnew
+prev 00 001xaaa
+rl prev 10 bbb (aaa)
+rl next 00 ccc (ccc)
+rl prev 10 ccc (aaa)
+rl start, prev 00 ccc (ccc)
+seq write i-o 48 (48)

@@ -1699,6 +1699,21 @@ int cob_cmp(const void *a, const cob_desc *ad, const void *b, const cob_desc *bd
     return cmp_bytes(pa, na, pb, nb);
 }
 
+/* an operand whose length the compiler does not know against a figurative
+ * constant or an ALL literal: the constant b, given once, repeated to that
+ * length (2023 8.3.3.6.4 rule 2) */
+int cob_cmp_fill(const void *a, const cob_desc *ad, const void *b, const cob_desc *bd)
+{
+    unsigned n = ad->size ? ad->size : bd->cat == COB_NATIONAL ? 2 : 1, u = bd->size;     /* one character at the least */
+    unsigned char few[256], *t = n <= sizeof few ? few : malloc(n);
+    if (!t) cob_fatal("out of memory");
+    for (unsigned i = 0; i < n; i++) t[i] = ((const unsigned char *)b)[i % u];
+    cob_desc d = *bd; d.size = n;
+    int r = cob_cmp(a, ad, t, &d);
+    if (t != few) free(t);
+    return r;
+}
+
 /* two strongly-typed groups of one type (2023 8.8.4.2.12): each elementary
  * item compared in order, by its own rules, until a pair differs (cobol
  * ISSUES-80); tab holds (offset, descriptor) pairs */
@@ -3174,11 +3189,16 @@ static const char *file_name(cob_file *f)
 static int idx_open(cob_file *f, int mode);
 static int idx_close(cob_file *f);
 static int idx_read_next(cob_file *f);
+/* an unsuccessful READ or START leaves no valid record position: every
+ * sequential READ until the next successful READ, START or OPEN is 46
+ * (2023 14.9.30.4 rules 18 and 21, 14.9.41.4 rule 7; cobol ISSUES-154).
+ * at_eof with eof_seen is that state, as after a second READ past the end */
+static int pos_lost(cob_file *f, const char *st) { f->at_eof = 1; f->eof_seen = 1; return file_result(f, st, ""); }
 static int idx_write(cob_file *f, int reclen);
 static int rel_read_next(cob_file *f);
 static int rel_read_key(cob_file *f);
 static int rel_write(cob_file *f, int reclen);
-static int rel_rewrite(cob_file *f);
+static int rel_rewrite(cob_file *f, int reclen);
 static int rel_delete(cob_file *f);
 static int rel_start(cob_file *f, int op);
 static unsigned rel_slot_size(cob_file *f);
@@ -3363,6 +3383,7 @@ static int lk_after(cob_file *f, int is_read, int rc)
 }
 
 static int cob_open_1(cob_file *f, int mode);
+static int rel_slot_get(cob_file *f, unsigned n, int into_area);
 int cob_open(cob_file *f, int mode)
 {
     /* the sharing mode this opening takes, checked against the connectors open on the physical file (9.1.15; Table 19) */
@@ -3433,16 +3454,23 @@ static int cob_open_1(cob_file *f, int mode)
         if (fp) {
             f->fp = fp; f->open_mode = (unsigned char)mode; f->at_eof = 0; f->eof_seen = 0; f->last_len = 0; f->fpos = 0;
             f->pr_state = 0;
-            if (f->org == COB_ORG_RELATIVE) { f->rel_pos = 1; f->rel_last = 0; }
+            if (f->org == COB_ORG_RELATIVE) { f->rel_pos = 1; f->rel_last = 0; f->started = 1; }
             return file_result(f, "05", name);
         }
     }
     f->at_eof = 0; f->eof_seen = 0; f->last_len = 0; f->fpos = 0;
     f->rpos = f->rlen = 0; f->pr_state = 0;
     if (fp && f->org == COB_ORG_RELATIVE) {
-        f->rel_pos = 1; f->rel_last = 0;
-        if (mode == COB_OPEN_EXTEND && fseek(fp, 0, 2) == 0)
-            f->rel_pos = (unsigned)(ftell(fp) / (long)rel_slot_size(f)) + 1;
+        f->rel_pos = 1; f->rel_last = 0; f->started = 1;
+        if (mode == COB_OPEN_EXTEND && fseek(fp, 0, 2) == 0) {
+            /* after the existing record with the highest number (2023 14.9.27.4 rule 15): slots a DELETE emptied at the end are written again */
+            unsigned n = (unsigned)(ftell(fp) / (long)rel_slot_size(f));
+            void *was = f->fp;
+            f->fp = fp;
+            while (n && rel_slot_get(f, n, 0) == 0) n--;
+            f->fp = was;
+            f->rel_pos = n + 1;
+        }
     }
     if (!fp) {
         if (mode == COB_OPEN_INPUT && f->optional) {
@@ -3642,7 +3670,7 @@ static int ls_read_national_r15(cob_file *f)
 
 static int ls_write_national(cob_file *f, int before, int after, int reclen)
 {
-    const unsigned char *rec = (const unsigned char *)f->record; unsigned n = f->recsize, nch = n / 2;
+    const unsigned char *rec = (const unsigned char *)f->record; unsigned n = f->recsize, nch = (reclen > 0 && (unsigned)reclen < n ? (unsigned)reclen : n) / 2;
     for (unsigned i = 0; i < nch; i++) {
         unsigned u = nat_at(rec, (int)i);
         if (u >= 0xD800 && u <= 0xDBFF && i + 1 < nch && nat_at(rec, (int)i + 1) >= 0xDC00 && nat_at(rec, (int)i + 1) <= 0xDFFF) { i++; continue; }
@@ -3653,7 +3681,7 @@ static int ls_write_national(cob_file *f, int before, int after, int reclen)
     char *save = f->record;
     unsigned v = f->varying;
     f->record = t; f->recsize = k; f->varying = 3;
-    int r = cob_write_1(f, before, after, reclen);         /* inside the lock layer's call already */
+    int r = cob_write_1(f, before, after, 0);              /* inside the lock layer's call already */
     f->record = save; f->recsize = n; f->varying = v;
     free(t);
     return r;
@@ -3693,13 +3721,16 @@ static int seq_read_prev(cob_file *f)
     if (f->rbuf) { f->rpos = f->rlen = 0; }
     f->fast_r = f->fast_r1 = 0;
     unsigned at;
-    if (f->started) { at = f->fpos; f->started = 0; }
-    else {
+    if (f->started || f->fpos == 0) {       /* after START or OPEN the record NEXT would give (GR 21, sequential b) */
+        at = f->fpos; f->started = 0;
+    } else {
         if (f->fpos < 2 * n) { f->at_eof = 1; f->eof_seen = 1; f->last_len = 0; return file_result(f, "10", ""); }
         at = f->fpos - 2 * n;
     }
     fseek(fp, (long)at, 0);
-    if (fread(f->record, 1, n, fp) != n) return file_result(f, "30", "read");
+    unsigned got = (unsigned)fread(f->record, 1, n, fp);
+    if (got == 0 && !ferror(fp)) { clearerr(fp); f->at_eof = 1; f->eof_seen = 1; f->last_len = 0; return file_result(f, "10", ""); }     /* no records */
+    if (got != n) return file_result(f, "30", "read");
     cs_in(f, (char *)f->record, n);
     f->fpos = at + n; f->last_len = n;
     return file_result(f, "00", "");
@@ -3751,7 +3782,8 @@ static int seq_start(cob_file *f, int op)
     f->fast_r = f->fast_r1 = 0;
     fseek(fp, 0, 2);
     long size = ftell(fp);
-    if (size <= 0) { fseek(fp, 0, 0); f->fpos = 0; return file_result(f, "23", ""); }
+    f->last_len = 0;                            /* the last operation is not a READ: a REWRITE now is 43 */
+    if (size <= 0) { fseek(fp, 0, 0); f->fpos = 0; return pos_lost(f, "23"); }
     unsigned at = 0;
     if (op == 6) {
         if (!f->varying) at = (unsigned)((size - 1) / n * n);          /* the last record's start */
@@ -4126,11 +4158,11 @@ static void lin_advance(cob_file *f, unsigned n)
 /* before: the AFTER phrase's count, after: the BEFORE phrase's; -1 PAGE,
  * -2 zero lines, 0 the phrase absent; both 0, no ADVANCING phrase */
 static inline unsigned ls_trim(const char *rec, unsigned n);
-static int lin_write(cob_file *f, int before, int after)
+static int lin_write(cob_file *f, int before, int after, int reclen)
 {
     FILE *fp = (FILE *)f->fp;
     const char *rec = f->record;
-    unsigned n = f->recsize;
+    unsigned n = reclen > 0 && (unsigned)reclen < f->recsize ? (unsigned)reclen : f->recsize;
     f->lin_eop = 0;
     if (f->lin_needs_top & 2) { f->lin_eop = 4; f->lin_counter = 0; f->last_len = 0; return file_result(f, "00", ""); }   /* EC-I-O-LINAGE: until the file is closed */
     if (f->lin_needs_top & 1) { lin_newlines(f, f->lin_top); f->lin_needs_top &= ~1u; f->pr_state = 0; }
@@ -4164,6 +4196,7 @@ static int lin_write(cob_file *f, int before, int after)
  * whichever path it takes: docs/performance.md.) */
 static __attribute__((noinline)) int cob_write_n(cob_file *f, int before, int after, int reclen);
 static __attribute__((noinline)) int cob_write_rest(cob_file *f, int before, int after, int reclen);
+static void idx_no_read(cob_file *f);
 /* WRITE ... AFTER n BEFORE m (2023 14.9.51: both phrases): the BEFORE
  * count for the next cob_write of a print file, whose encoding carries
  * one phrase; a LINAGE file's write takes both counts itself */
@@ -4256,7 +4289,7 @@ static __attribute__((noinline)) int cob_write_n(cob_file *f, int before, int af
             if (!__s32_out_byte(fp, '\n') && fputc('\n', fp) == EOF) return file_result(f, write_fail_st(), "write failed");
             f->fpos++;
         }
-        unsigned n = ls_trim(f->record, f->recsize);
+        unsigned n = ls_trim(f->record, reclen > 0 && (unsigned)reclen < f->recsize ? (unsigned)reclen : f->recsize);
         if (n) {
             char *p = __s32_out_room(fp, n);
             if (p) memcpy(p, f->record, n);
@@ -4276,12 +4309,14 @@ static __attribute__((noinline)) int cob_write_rest(cob_file *f, int before, int
 {
     if (!f->open_mode) return file_result(f, "48", "WRITE of a file not open");
     if (f->open_mode == COB_OPEN_INPUT) return file_result(f, "48", "WRITE of a file open for input");
-    if (f->open_mode == COB_OPEN_IO && (f->org == COB_ORG_SEQ || f->org == COB_ORG_LINESEQ))
-        return file_result(f, "48", "WRITE of a sequential file open I-O");
+    if (f->open_mode == COB_OPEN_IO && (f->org == COB_ORG_SEQ || f->org == COB_ORG_LINESEQ || f->access == 0)) {
+        f->last_len = 0; f->rel_last = 0; if (f->idx) idx_no_read(f);       /* and a REWRITE or DELETE after it has no READ: 43 */
+        return file_result(f, "48", "WRITE in sequential access to a file open I-O");       /* 2023 9.1.13.5 item 8a: OUTPUT or EXTEND */
+    }
     if (f->org == COB_ORG_INDEXED) return idx_write(f, reclen);
     if (f->org == COB_ORG_RELATIVE) return rel_write(f, reclen);
     if (ls_national(f)) return ls_write_national(f, before, after, reclen);
-    if (f->linage) return lin_write(f, before, after);
+    if (f->linage) return lin_write(f, before, after, reclen);
     FILE *fp = (FILE *)f->fp;
     const char *rec = f->record;
     unsigned n = f->recsize;
@@ -4341,6 +4376,7 @@ static __attribute__((noinline)) int cob_write_rest(cob_file *f, int before, int
         if (st == PR_INK) PR_PUT('\r');
         else st = PR_OPEN;
     }
+    if (reclen > 0 && (unsigned)reclen < n) n = (unsigned)reclen;      /* the 01 the WRITE named (2023 13.18.43.4 rule 13): the area past it is an earlier record's */
     n = ls_trim(rec, n);
     if (n && fwrite(rec, 1, n, fp) != n) return file_result(f, write_fail_st(), "write failed");
     f->fpos += n;
@@ -4449,15 +4485,14 @@ static int rel_read_next(cob_file *f)
         f->eof_seen = 1; return file_result(f, "10", "");
     }
     for (unsigned n = f->rel_pos; ; n++) {
-        int r = rel_slot_get(f, n, 1);
+        int wide = 0;           /* a record number the RELATIVE KEY item cannot hold: 14, nothing delivered */
+        if (f->rel_key) { int kd = ((const cob_desc *)f->rel_key_desc)->digits; wide = kd > 0 && kd < 10 && (long long)n >= pow10tab[kd]; }
+        int r = rel_slot_get(f, n, !wide);
         if (r == -2) return file_result(f, "30", "read failed");
         if (r == -1) { f->at_eof = 1; f->eof_seen = 1; f->rel_last = 0; return file_result(f, "10", ""); }
         if (r == 0) continue;
-        if (f->rel_key) {       /* a record number the RELATIVE KEY item cannot hold: 14 */
-            int kd = ((const cob_desc *)f->rel_key_desc)->digits;
-            if (kd > 0 && kd < 10 && (long long)n >= pow10tab[kd]) { f->rel_pos = n + 1; return file_result(f, "14", ""); }
-        }
-        f->rel_last = n; f->rel_pos = n + 1;
+        if (wide) { f->rel_last = 0; return pos_lost(f, "14"); }    /* the at end condition, GR 21 d */
+        f->rel_last = n; f->rel_pos = n + 1; f->started = 0;
         rel_key_set(f, n);
         return file_result(f, "00", "");
     }
@@ -4472,12 +4507,12 @@ static int rel_read_prev(cob_file *f)
         if (f->eof_seen) return file_result(f, "46", "");
         f->eof_seen = 1; return file_result(f, "10", "");
     }
-    if (!f->rel_last) return rel_read_next(f);
-    for (unsigned n = f->rel_last - 1; n >= 1; n--) {
+    if (f->started) return rel_read_next(f);
+    for (unsigned n = f->rel_pos - 2; n >= 1; n--) {        /* rel_pos is one past the last record read, which a DELETE may have taken */
         int r = rel_slot_get(f, n, 1);
         if (r == -2) return file_result(f, "30", "read failed");
         if (r <= 0) continue;
-        f->rel_last = n; f->rel_pos = n + 1;
+        f->rel_last = n; f->rel_pos = n + 1; f->started = 0;
         rel_key_set(f, n);
         return file_result(f, "00", "");
     }
@@ -4489,11 +4524,11 @@ static int rel_read_prev(cob_file *f)
 static int rel_read_key(cob_file *f)
 {
     long k = rel_key_value(f);
-    if (k < 1) { f->rel_last = 0; return file_result(f, "23", ""); }
+    if (k < 1 || !f->fp) { f->rel_last = 0; return pos_lost(f, "23"); }      /* GR 28: an OPTIONAL file that is absent */
     int r = rel_slot_get(f, (unsigned)k, 1);
     if (r == -2) return file_result(f, "30", "read failed");
-    if (r <= 0) { f->rel_last = 0; return file_result(f, "23", ""); }
-    f->rel_last = (unsigned)k; f->rel_pos = (unsigned)k + 1; f->at_eof = 0;
+    if (r <= 0) { f->rel_last = 0; return pos_lost(f, "23"); }
+    f->rel_last = (unsigned)k; f->rel_pos = (unsigned)k + 1; f->started = 0; f->at_eof = 0; f->eof_seen = 0;
     return file_result(f, "00", "");
 }
 
@@ -4529,7 +4564,7 @@ static int rel_write(cob_file *f, int reclen)
     if (f->access == 0 && f->rel_key) {
         /* the record number must fit the RELATIVE KEY item */
         int kd = ((const cob_desc *)f->rel_key_desc)->digits;
-        if (kd > 0 && kd < 10 && (long long)n >= pow10tab[kd]) return file_result(f, "14", "");
+        if (kd > 0 && kd < 10 && (long long)n >= pow10tab[kd]) return file_result(f, "24", "");      /* 2023 9.1.13.5 item 4 */
     }
     if (!rel_slot_put(f, n, 0, len)) return file_result(f, write_fail_st(), "write failed");
     if (f->access == 0) { f->rel_pos = n + 1; rel_key_set(f, n); }
@@ -4554,11 +4589,12 @@ static int rel_target(cob_file *f, unsigned *n)
     return 0;
 }
 
-static int rel_rewrite(cob_file *f)
+static int rel_rewrite(cob_file *f, int reclen)
 {
     unsigned n, len; int rc = rel_target(f, &n);
+    f->rel_last = 0;                            /* under sequential access a second REWRITE or a DELETE needs a READ of its own */
     if (rc) return rc;
-    if ((rc = rel_write_len(f, 0, &len))) return rc;
+    if ((rc = rel_write_len(f, reclen, &len))) return rc;
     if (!rel_slot_put(f, n, 0, len)) return file_result(f, write_fail_st(), "write failed");
     return file_result(f, "00", "");
 }
@@ -4566,9 +4602,9 @@ static int rel_rewrite(cob_file *f)
 static int rel_delete(cob_file *f)
 {
     unsigned n; int rc = rel_target(f, &n);
+    f->rel_last = 0;
     if (rc) return rc;
     if (!rel_slot_put(f, n, 1, 0)) return file_result(f, write_fail_st(), "write failed");
-    f->rel_last = 0;
     return file_result(f, "00", "");
 }
 
@@ -4577,12 +4613,13 @@ static int rel_delete(cob_file *f)
 static int rel_start(cob_file *f, int op)
 {
     unsigned count = rel_slot_count(f), found = 0;
+    f->rel_last = 0;
     if (op == 5 || op == 6) {
         /* FIRST, LAST (GR 11-12): the first or last existing record */
         if (op == 5) { for (unsigned n = 1; n <= count && !found; n++) if (rel_slot_get(f, n, 0) == 1) found = n; }
         else { for (unsigned n = count; n >= 1 && !found; n--) if (rel_slot_get(f, n, 0) == 1) found = n; }
-        if (!found) return file_result(f, "23", "");
-        f->rel_pos = found; f->rel_last = 0; f->at_eof = 0;
+        if (!found) return pos_lost(f, "23");
+        f->rel_pos = found; f->started = 1; f->at_eof = 0; f->eof_seen = 0;
         return file_result(f, "00", "");
     }
     long k = rel_key_value(f);
@@ -4596,8 +4633,8 @@ static int rel_start(cob_file *f, int op)
         if (op == 0) { if (k >= 1 && rel_slot_get(f, (unsigned)k, 0) == 1) found = (unsigned)k; }
         else for (long n = from; n <= (long)count && !found; n++) if (rel_slot_get(f, (unsigned)n, 0) == 1) found = (unsigned)n;
     }
-    if (!found) return file_result(f, "23", "");
-    f->rel_pos = found; f->rel_last = 0; f->at_eof = 0;
+    if (!found) return pos_lost(f, "23");
+    f->rel_pos = found; f->started = 1; f->at_eof = 0; f->eof_seen = 0;
     return file_result(f, "00", "");
 }
 
@@ -4790,6 +4827,14 @@ static int cob_merge_seq_err;
 int cob_merge_sequence_error(void) { int e = cob_merge_seq_err; cob_merge_seq_err = 0; return e; }
 
 /* RELEASE: the SD's record area joins the set to be sorted */
+/* RELEASE of an 01 shorter than the SD's longest: the sort's records are
+ * of one length, so the rest is spaces, not the record before's */
+void cob_release(cob_file *sd);
+void cob_release_short(cob_file *sd, int len)
+{
+    if (len >= 0 && (unsigned)len < sd->recsize) memset(sd->record + len, ' ', sd->recsize - (unsigned)len);
+    cob_release(sd);
+}
 void cob_release(cob_file *sd)
 {
     cob_sorter *so = sorter_of(sd, "RELEASE");
@@ -5158,6 +5203,14 @@ static char *fn_buffer(int n)
  * from here, as a descriptor for a CALL-style operand or as a count. */
 static int fn_conv_bad;                         /* a checked conversion substituted: EC-DATA-CONVERSION */
 
+/* the length of the record the last READ or RETURN delivered, what its INTO
+ * moves (2023 13.18.43.4 rule 16): in characters of `unit` bytes, max bytes
+ * at most */
+int cob_read_len(const cob_file *f, int max, int unit)
+{
+    int n = (int)f->last_len;
+    return (n > max ? max : n) / unit;
+}
 int cob_fn_last_len(void) { return fn_var_len; }
 
 /* --- for libcob/locale.c, the LC_TIME functions (docs/plans/locale.md step 2):
@@ -5935,6 +5988,7 @@ static int slot_read(cob_file *f, unsigned slot)
 {
     unsigned len;
     if (!slot_read_len(f, slot, (unsigned char *)f->record, &len)) return 0;
+    f->last_len = f->varying ? len : f->recsize;
     if (f->varying && f->dep_item) cob_put_num(f->dep_item, (const cob_desc *)f->dep_desc, (long long)len, 0);
     return 1;
 }
@@ -6273,7 +6327,7 @@ static int idx_open(cob_file *f, int mode)
         }
         if (!fp) {
             if (!f->optional) { idx_free(x, 0); return file_result(f, "35", name); }
-            if (mode == COB_OPEN_INPUT) { idx_free(x, 0); f->open_mode = (unsigned char)mode; f->fp = 0; f->at_eof = 1; return file_result(f, "05", name); }
+            if (mode == COB_OPEN_INPUT) { idx_free(x, 0); f->open_mode = (unsigned char)mode; f->fp = 0; f->at_eof = 1; f->eof_seen = 0; return file_result(f, "05", name); }
             /* OPTIONAL, absent, I-O or EXTEND: the file comes into being, empty */
             fp = fopen(name, "w+b");
             if (!fp) { idx_free(x, 0); return file_result(f, "30", name); }
@@ -6350,7 +6404,9 @@ static void idx_cursor_after(cob_idx *x, unsigned ki, const unsigned char *ka)
 {
     unsigned kl = x->sh->bt.k[ki].klen;
     memcpy(x->cur, ka, kl + 4);
-    bt_putbe(x->cur + kl, bt_getbe(ka + kl) + 1);
+    /* a key without duplicates: past the key whatever its arrival, so a
+     * record deleted and written again under it is not the next one */
+    bt_putbe(x->cur + kl, x->sh->bt.k[ki].dups ? bt_getbe(ka + kl) + 1 : 0xffffffffu);
     x->have_cur = 1; x->cur_at = 0;
 }
 
@@ -6373,7 +6429,25 @@ static void split_fill(cob_file *f)
     }
 }
 
-static int idx_write(cob_file *f, int reclen)
+/* an indexed file of fixed slots whose WRITE or REWRITE names an 01
+ * shorter than the longest: the record is that 01's bytes (2023 13.18.43.4
+ * rule 13), so the slot past them is spaces, not what an earlier record
+ * left in the area.  The area is put back after. */
+static int idx_write_1(cob_file *f, int reclen);
+static int idx_rewrite_1(cob_file *f, int reclen);
+static int idx_padded(cob_file *f, int reclen, int (*op)(cob_file *, int))
+{
+    unsigned n = f->recsize - (unsigned)reclen;
+    char *keep = malloc(n);
+    if (!keep) cob_fatal("out of memory");
+    memcpy(keep, f->record + reclen, n); memset(f->record + reclen, ' ', n);
+    int rc = op(f, reclen);
+    memcpy(f->record + reclen, keep, n); free(keep);
+    return rc;
+}
+static int idx_short(const cob_file *f, int reclen) { return !f->varying && reclen > 0 && (unsigned)reclen < f->recsize; }
+static int idx_write(cob_file *f, int reclen) { return idx_short(f, reclen) ? idx_padded(f, reclen, idx_write_1) : idx_write_1(f, reclen); }
+static int idx_write_1(cob_file *f, int reclen)
 {
     split_fill(f);
     cob_idx *x = f->idx;
@@ -6414,20 +6488,25 @@ int cob_read_key(cob_file *f, int ki)
     lk_opt_clear();
     return rc;
 }
+/* the last statement was not a successful READ */
+static void idx_no_read(cob_file *f) { ((cob_idx *)f->idx)->last_slot = -1; }
+
 static int cob_read_key_1(cob_file *f, int ki)
 {
     if (!f->open_mode) return file_result(f, "47", "READ of a file not open");
+    if (f->open_mode == COB_OPEN_OUTPUT || f->open_mode == COB_OPEN_EXTEND)
+        return file_result(f, "47", "READ of a file open for output");
     if (f->org == COB_ORG_RELATIVE) return rel_read_key(f);
     if (f->org != COB_ORG_INDEXED) cob_fatal("READ ... KEY on a file that is not INDEXED");
     split_fill(f);
     cob_idx *x = f->idx;
-    if (!x) return file_result(f, "23", "");
+    if (!x) return pos_lost(f, "23");
     btf *b = &x->sh->bt;
     if (ki < 0 || (unsigned)ki >= b->nkeys) cob_fatal("READ ... KEY: no such key");
     unsigned kl = b->k[ki].klen, page, ix;
     unsigned char key[BT_KEYMAX], ka[BT_KEYMAX + 4], nk[BT_KEYMAX + 4];
     memcpy(key, f->record + b->k[ki].off, kl);
-    if (!idx_find(x, ki, key, &page, &ix)) { x->last_slot = -1; return file_result(f, "23", ""); }
+    if (!idx_find(x, ki, key, &page, &ix)) { x->last_slot = -1; return pos_lost(f, "23"); }
     unsigned slot = bt_read(b, ki, page, ix, ka);
     if (!slot_read(f, slot)) return file_result(f, "30", "read failed");
     x->ref = ki; idx_cursor_after(x, ki, ka); x->last_slot = (int)slot; f->at_eof = 0; f->eof_seen = 0;
@@ -6440,8 +6519,8 @@ static int cob_read_key_1(cob_file *f, int ki)
 static int idx_read_next(cob_file *f)
 {
     cob_idx *x = f->idx;
-    if (!x) return file_result(f, "10", "");
     if (f->at_eof) { if (f->eof_seen) return file_result(f, "46", ""); f->eof_seen = 1; return file_result(f, "10", ""); }
+    if (!x) return pos_lost(f, "10");
     btf *b = &x->sh->bt;
     unsigned ki = (unsigned)x->ref, kl = b->k[ki].klen, page, ix;
     if (!x->have_cur) { memset(x->cur, 0, kl + 4); x->have_cur = 1; }
@@ -6464,15 +6543,16 @@ static int idx_read_next(cob_file *f)
 static int idx_read_prev(cob_file *f)
 {
     cob_idx *x = f->idx;
-    if (!x) return file_result(f, "10", "");
     if (f->at_eof) { if (f->eof_seen) return file_result(f, "46", ""); f->eof_seen = 1; return file_result(f, "10", ""); }
+    if (!x) return pos_lost(f, "10");
     if (!x->have_cur) { f->at_eof = 1; f->eof_seen = 1; x->last_slot = -1; return file_result(f, "10", ""); }
     btf *b = &x->sh->bt;
     unsigned ki = (unsigned)x->ref, kl = b->k[ki].klen, page, ix;
     unsigned char bound[BT_KEYMAX + 4], ka[BT_KEYMAX + 4], pk[BT_KEYMAX + 4];
     memcpy(bound, x->cur, kl + 4);
     unsigned t = bt_getbe(bound + kl);
-    bt_putbe(bound + kl, x->cur_at ? t + 1 : t - 1);
+    if (b->k[ki].dups) bt_putbe(bound + kl, x->cur_at ? t + 1 : t - 1);
+    else bt_putbe(bound + kl, x->cur_at ? 0xffffffffu : 0);
     int got = bt_first_ge(b, ki, bound, kl + 4, &page, &ix) ? bt_back(b, &page, &ix) : bt_last(b, ki, &page, &ix);
     if (!got) { f->at_eof = 1; f->eof_seen = 1; x->last_slot = -1; return file_result(f, "10", ""); }
     unsigned slot = bt_read(b, ki, page, ix, ka);
@@ -6504,20 +6584,21 @@ static int cob_start_1(cob_file *f, int op, int ki, int len)
     if (f->org != COB_ORG_INDEXED) cob_fatal("START on a file that is not INDEXED");
     split_fill(f);
     cob_idx *x = f->idx;
-    if (!x) return file_result(f, "23", "");
+    if (!x) return pos_lost(f, "23");
     btf *b = &x->sh->bt;
+    x->last_slot = -1;                          /* the last operation is not a READ (43 for a REWRITE or DELETE), found or not */
     if (op == 5 || op == 6) {
         /* FIRST, LAST (GR 18-19): the first or last record by the prime
          * key, which becomes the key of reference */
         unsigned page, ix; unsigned char zero[BT_KEYMAX + 4]; memset(zero, 0, sizeof zero);
         int got = op == 5 ? bt_first_ge(b, 0, zero, b->k[0].klen + 4, &page, &ix) : bt_last(b, 0, &page, &ix);
-        if (!got) return file_result(f, "23", "");
+        if (!got) return pos_lost(f, "23");
         x->ref = 0; idx_cursor_at(x, 0, page, ix); x->last_slot = -1; f->at_eof = 0; f->eof_seen = 0;
         return file_result(f, "00", "");
     }
     if (ki < 0 || (unsigned)ki >= b->nkeys) cob_fatal("START ... KEY: no such key");
     unsigned kl = b->k[ki].klen;
-    if (haslen && (len < 1 || (unsigned)len > kl)) return file_result(f, "23", "");   /* GR 14: a length outside 1 to the key's */
+    if (haslen && (len < 1 || (unsigned)len > kl)) return pos_lost(f, "23");   /* GR 14: a length outside 1 to the key's */
     unsigned n = (len > 0 && (unsigned)len < kl) ? (unsigned)len : kl;
     const unsigned char *k = (const unsigned char *)f->record + b->k[ki].off;
     unsigned char target[BT_KEYMAX + 4], ka[BT_KEYMAX + 4];
@@ -6536,7 +6617,7 @@ static int cob_start_1(cob_file *f, int op, int ki, int len)
         break;
     case 3: pos = got ? bt_back(b, &page, &ix) : bt_last(b, ki, &page, &ix); break;
     }
-    if (!pos) return file_result(f, "23", "");
+    if (!pos) return pos_lost(f, "23");
     x->ref = ki; idx_cursor_at(x, ki, page, ix); x->last_slot = -1; f->at_eof = 0; f->eof_seen = 0;
     return file_result(f, "00", "");
 }
@@ -6546,6 +6627,12 @@ static int cob_start_1(cob_file *f, int op, int ki, int len)
  * alternate key may change, keeping the duplicates rule (22), 02 when a
  * duplicate-allowing one now duplicates */
 static int idx_rewrite(cob_file *f, int reclen)
+{
+    int rc = idx_short(f, reclen) ? idx_padded(f, reclen, idx_rewrite_1) : idx_rewrite_1(f, reclen);
+    if (f->idx) ((cob_idx *)f->idx)->last_slot = -1;    /* under sequential access the next REWRITE or DELETE needs a READ of its own (43), this one done or not */
+    return rc;
+}
+static int idx_rewrite_1(cob_file *f, int reclen)
 {
     split_fill(f);
     cob_idx *x = f->idx;
@@ -6594,7 +6681,7 @@ static int cob_rewrite_1(cob_file *f, int reclen)
 {
     if (!f->open_mode) return file_result(f, "49", "REWRITE of a file not open");
     if (f->open_mode != COB_OPEN_IO) return file_result(f, "49", "REWRITE needs OPEN I-O");
-    if (f->org == COB_ORG_RELATIVE) return rel_rewrite(f);
+    if (f->org == COB_ORG_RELATIVE) return rel_rewrite(f, reclen);
     if (f->org == COB_ORG_INDEXED) return idx_rewrite(f, reclen);
     if (f->org == COB_ORG_SEQ) {
         /* the record last read, at the position libcob kept (the libc's
@@ -6603,6 +6690,7 @@ static int cob_rewrite_1(cob_file *f, int reclen)
         FILE *fp = (FILE *)f->fp;
         if (!f->last_len) return file_result(f, "43", "");                 /* no READ before it */
         unsigned len = f->last_len;
+        f->last_len = 0;                        /* done or not, another needs a READ of its own */
         if (f->varying) {
             unsigned want = reclen > 0 ? (unsigned)reclen : len;
             if (f->dep_item) want = (unsigned)cob_get_num(f->dep_item, (const cob_desc *)f->dep_desc);
@@ -6616,7 +6704,6 @@ static int cob_rewrite_1(cob_file *f, int reclen)
             if (fwrite(cs_out(f, f->record, len), 1, len, fp) != len) return file_result(f, write_fail_st(), "write failed");
         }
         fseek(fp, (long)f->fpos, 0);                    /* back to after the record; the read buffer refills */
-        f->last_len = 0;
         return file_result(f, "00", "");
     }
     return file_result(f, "49", "REWRITE on a LINE SEQUENTIAL file");
@@ -6647,7 +6734,7 @@ static int cob_delete_1(cob_file *f)
     unsigned slot, page, ix;
     if (f->access == 0) {
         if (x->last_slot < 0) return file_result(f, "43", "");
-        slot = (unsigned)x->last_slot;
+        slot = (unsigned)x->last_slot; x->last_slot = -1;
         if (!slot_read_to(f, slot, x->tmp)) return file_result(f, "30", "read failed");
         if (!idx_find(x, 0, x->tmp + f->keyoff, &page, &ix)) return file_result(f, "23", "");
     } else {
@@ -8646,8 +8733,24 @@ int cob_bound_refmod_z(int start, int len, int size)
  * the phrases (cob_inspect_range before each, when it has one), runs
  * the pass, then adds each TALLYING phrase's count to its item. */
 static const char *ci_before, *ci_after; static int ci_blen, ci_alen;
+/* operands that are signed items with the sign in a digit, of the next
+ * _range, _phrase or _convert: taken as unsigned (2023 14.9.22.4 rule 4 d),
+ * which needs a copy where a digit holds a minus */
+static int ci_unsign; static char ci_pool[32 * 4 * 40]; static int ci_poolp;
+void cob_inspect_unsign(int which) { ci_unsign = which; }
+static const char *ci_digits(const char *p, int n, int which)
+{
+    if (!which || !p || n < 1 || n > 40) return p;
+    int at = which == 2 ? 0 : n - 1;
+    unsigned char c = (unsigned char)p[at];
+    if (c < 'p' || c > 'y' || ci_poolp + n > (int)sizeof ci_pool) return p;
+    char *q = ci_pool + ci_poolp; ci_poolp += n;
+    memcpy(q, p, (size_t)n); q[at] = (char)(c - 'p' + '0');
+    return q;
+}
 void cob_inspect_range(const char *bp, int bl, const char *ap, int al)
 {
+    if (ci_unsign) { bp = ci_digits(bp, bl, ci_unsign & 3); ap = ci_digits(ap, al, ci_unsign >> 2); ci_unsign = 0; }
     ci_before = bp; ci_blen = bl; ci_after = ap; ci_alen = al;
 }
 static int ci_w = 1;                   /* a character's bytes: 2 for a national item */
@@ -8726,6 +8829,7 @@ static char ci_copy[4096];
  * INSPECT general rules); the sign goes back afterwards */
 void cob_inspect_begin(char *item, int n, const cob_desc *d)
 {
+    ci_poolp = 0; ci_unsign = 0;
     cin.item = item; cin.n = n; cin.np = 0; cin.real = NULL; cin.signpos = -1; cin.neg = 0; cin.backward = 0;
     ci_w = d && (d->cat == COB_NATIONAL || d->usage == COB_U_NATIONAL) ? 2 : 1;     /* positions are characters (2023 14.9.22.4 rule 3) */
     if (d && d->cat == COB_NUM && d->usage == COB_U_DISPLAY && (d->flags & COB_F_SIGNED) && !(d->flags & (COB_F_SEPLEAD | COB_F_SEPTRAIL)) && n > 0 && n <= (int)sizeof ci_copy) {
@@ -8739,6 +8843,7 @@ void cob_inspect_begin(char *item, int n, const cob_desc *d)
 void cob_inspect_phrase(int tallying, int kind, const char *pat, int plen, const char *rep)
 {
     if (cin.np == 32) cob_fatal("INSPECT: more than 32 phrases");
+    if (ci_unsign) { if (kind) pat = ci_digits(pat, plen, ci_unsign & 3); rep = ci_digits(rep, kind ? plen : ci_w, ci_unsign >> 2); ci_unsign = 0; }
     int lo, hi; ci_range(&lo, &hi);
     cin.ph[cin.np].tallying = tallying; cin.ph[cin.np].kind = kind; cin.ph[cin.np].pat = pat;
     cin.ph[cin.np].plen = kind == 0 ? ci_w : plen; cin.ph[cin.np].rep = rep;
@@ -8835,6 +8940,7 @@ int cob_inspect_count(int k) { return cin.ph[k].count; }
  * character of `from`, all in the range set for the next phrase */
 void cob_inspect_convert(const char *from, int n, const char *to)
 {
+    if (ci_unsign) { from = ci_digits(from, n, ci_unsign & 3); to = ci_digits(to, n, ci_unsign >> 2); ci_unsign = 0; }
     if (ci_w == 1 && cin.np == 0) {
         /* single-byte characters: one translation table, applied over the
          * range in one sweep.  The phrase-per-character pass below does the

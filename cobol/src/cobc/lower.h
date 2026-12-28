@@ -884,6 +884,10 @@ static int lw_cond(Cond *c)
         long lx, ly;
         int bx = c->x.kind != O_FIG && lw_bytes_src_ok(&c->x, &lx), by = c->y.kind != O_FIG && lw_bytes_src_ok(&c->y, &ly);
         int fx = c->x.kind == O_FIG && lw_bytes_src_ok(&c->x, &lx), fy = c->y.kind == O_FIG && lw_bytes_src_ok(&c->y, &ly);
+        /* a part of computed length (-1) is the runtime's to compare: lx == ly
+         * says nothing of it, and lw_gen_cond would compare no bytes (ISSUES-156) */
+        if (bx && lx < 0) bx = 0;
+        if (by && ly < 0) by = 0;
         int bytewise = 0;
         if (c->x.kind == O_REF && c->y.kind == O_REF && !c->x.ref.rm && !c->y.ref.rm && cmp_is_bytewise(&c->x, &c->y)) {
             g_lw_bytes_any = 1;

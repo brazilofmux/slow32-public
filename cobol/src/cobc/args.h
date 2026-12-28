@@ -66,6 +66,7 @@ static void emit_refmod_check(const Ref *r, long len, int slot)
     emit("\tadd r1, r12, r0");
 }
 
+static void emit_file_addr(const char *reg, File *f);
 static void emit_rm_start_len(const Ref *r, int slot)
 {
     if (r->rm_dynl && !r->rm_len && !r->rm_lx) {
@@ -79,6 +80,15 @@ static void emit_rm_start_len(const Ref *r, int slot)
         emit_call("cob_dynl_rem");                  /* the characters from the start to the end, none below zero */
         emit("\tstw sp+%d, r1", SLOT(slot));
         if (r->rm_start) emit_li("r1", r->rm_start); else emit_expr_pos(r->rm_sx);
+        return;
+    }
+    if (r->rm_file) {
+        /* the record just read: as many characters as it has */
+        emit_file_addr("r3", &g_files[r->rm_file - 1]);
+        emit_li("r4", r->sym->size); emit_li("r5", r->rm_nat ? 2 : 1);
+        emit_call("cob_read_len");
+        emit("\tstw sp+%d, r1", SLOT(slot));
+        emit_li("r1", 1);
         return;
     }
     if (r->rm_odo) {

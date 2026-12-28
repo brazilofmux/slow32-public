@@ -203,6 +203,13 @@ static void fig_char_args(const Opnd *o, int nat, Arg *addr, Arg *len)
 static void nat_fig_opnd(Opnd *o, int nbytes)
 {
     if (o->kind != O_FIG && o->kind != O_ALL) return;
+    if (!nbytes && o->kind == O_ALL) {      /* the literal once */
+        nbytes = o->tok->len;
+        if (!o->tok->nat) {
+            unsigned char *t = xmalloc((size_t)nbytes * 4 + 2);
+            nbytes = utf8_to_utf16be((const unsigned char *)o->tok->s, nbytes, t); free(t);
+        }
+    }
     if (nbytes < 2) nbytes = 2;
     unsigned char *b = xmalloc((size_t)nbytes);
     if (o->kind == O_FIG) {

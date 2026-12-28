@@ -167,10 +167,12 @@ with status 06.
 
 A `SEQUENTIAL` file has variable-length records when its `FD` says
 `RECORD IS VARYING` or `RECORD CONTAINS m TO n`, or `RECORDING MODE V`,
-or when its 01s are of different lengths.  `WRITE` writes as many
+or when its 01s are of different lengths.  (If that is the only reason,
+and the file has no `ORGANIZATION` clause and is written with
+`ADVANCING`, it is a print file: its records are lines.)  `WRITE` writes as many
 characters as the `DEPENDING ON` item says, or else the length of the
 01 named.  `READ` sets the `DEPENDING ON` item to the length of the
-record it read.  A length outside the `FROM`...`TO` range on `WRITE`
+record it read, and `READ ... INTO` moves that many characters.  A length outside the `FROM`...`TO` range on `WRITE`
 gives status 44, and nothing is written.
 
 ```{.cobol .run}

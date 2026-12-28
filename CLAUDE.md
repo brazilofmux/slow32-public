@@ -592,6 +592,17 @@ cd ~/slow-32/regression/fuzz && ./pfuzz.py run -n 5000
 # on the interpreter under memcheck (~15 s).  After a change to pli/src.
 cd ~/slow-32/regression && ./run-pli-sanitize.sh && ./run-memcheck.sh pli
 
+# COBOL's files: cobfile.py writes random programs of file statements --
+# indexed, relative, sequential and line sequential, several SELECTs to a
+# file, a quarter of the statements ones that must fail -- and runs them on a
+# model written from the 2023 text, so it knows every status, phrase, INTO,
+# RELATIVE KEY and DEPENDING ON.  GnuCOBOL is no judge here (`cobfile.py gnu`
+# reports where it differs).  Its first day (2026-12-27) found eight wrong
+# answers in libcob (cobol ISSUES-155).  ~40 programs/s; `reduce SEED`
+# shrinks one, `show SEED` prints one with its answer.  After a change to
+# libcob's files or cobc's fileio.h.
+cd ~/slow-32/regression/fuzz && ./cobfile.py run -n 2500
+
 # And random MACHINE CODE, below every compiler: isafuzz.py generates SLOW-32
 # assembly with every Unspecified case of docs/SPEC.md avoided by construction
 # (masked memory, NaNs canonicalized, labelled jump targets; since

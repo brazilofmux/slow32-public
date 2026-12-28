@@ -727,6 +727,18 @@ static int class_bytes_ok(const Opnd *o)
 }
 
 /* r1 = 0/1 for a simple condition */
+/* x's length is known only at run time, and y is a figurative constant or
+ * an ALL literal (NULL aside) to be made that long */
+static int cmp_fig_varies(Opnd *x, Opnd *y)
+{
+    if (y->kind != O_ALL && (y->kind != O_FIG || !strncmp(y->tok->s, "null", 4))) return 0;
+    if (opnd_numeric(x) || opnd_func_numeric(x) || opnd_is_boolean(x)) return 0;
+    if (x->kind == O_FUNC) return x->fvar;
+    if (x->kind != O_REF) return 0;
+    if (!x->ref.rm) return x->ref.sym->any_len || x->ref.sym->dynl;
+    return !(x->ref.rm_len && (x->ref.rm_start || !x->ref.rm_bit));     /* opnd_args' own test: no descriptor made here */
+}
+
 static void emit_cond_value(Cond *c)
 {
     if (c->uc1 > c->uc0) emit_ucalls(c->uc0, c->uc1);
@@ -975,6 +987,22 @@ static void emit_cond_value(Cond *c)
         Arg a[4];
         /* a figurative constant or ALL literal against a national operand
          * is national itself: HIGH-VALUE is U+FFFF, not the byte FF */
+        int swapped = 0;
+        if (cmp_fig_varies(&c->x, &c->y) || (swapped = cmp_fig_varies(&c->y, &c->x))) {
+            /* ... and one beside an operand whose length only the run knows
+             * is as long as that length: the runtime repeats it (2023
+             * 8.3.3.6.4 rule 2; expanded to the longest the operand can be,
+             * TRIM (X) = ZEROS was never true: ISSUES-156) */
+            Opnd *v = swapped ? &c->y : &c->x, f = swapped ? c->x : c->y;
+            int unit = f.kind == O_ALL ? f.tok->len : 1;
+            if (opnd_is_national(v)) { nat_fig_opnd(&f, 0); unit = f.tok->len; }
+            opnd_args(v, &a[0], &a[1], 0, 0);
+            opnd_args(&f, &a[2], &a[3], unit, 0);
+            emit_args(a, 4);
+            emit_call("cob_cmp_fill");
+            if (swapped) emit("\tsub r1, r0, r1");
+            goto relation;
+        }
         if (opnd_is_national(&c->x)) nat_fig_opnd(&c->y, opnd_size_bound(&c->x));
         if (opnd_is_national(&c->y)) nat_fig_opnd(&c->x, opnd_size_bound(&c->y));
         /* two numbers -- numeric items, numeric literals, ZERO beside one of
@@ -1009,6 +1037,7 @@ static void emit_cond_value(Cond *c)
         }
         emit_call("cob_cmp");
         }
+    relation:
         switch (c->op) {
         case R_EQ: emit("\tseq r1, r1, r0"); break;
         case R_NE: emit("\tsne r1, r1, r0"); break;

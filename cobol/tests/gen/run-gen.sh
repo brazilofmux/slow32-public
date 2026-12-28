@@ -1,7 +1,7 @@
 #!/bin/bash
 # run-gen.sh FIRST COUNT [STATEMENTS] -- differential testing on generated
 # programs: gen-$GEN.py (GEN=arith, the default, edit, cond, string,
-# table, flow or pos) seeds
+# table, flow, pos or part) seeds
 # FIRST..FIRST+COUNT-1, each built and run
 # here (compile.sh, slow32-fast) and under GnuCOBOL -std=cobol85 (pos:
 # -std=2002 here and the oracle's default dialect; the
@@ -22,6 +22,7 @@ EMU="${EMU:-$ROOT/tools/emulator/slow32-fast}"
 STD=85; OSTD=cobol85
 # expression subscripts are COBOL 2002; the oracle's strict 2002 has no
 # COMP-3 or COMP-5, so it takes its default dialect there
+[ "$GEN" = part ] && { STD=2002; OSTD=default; }
 [ "$GEN" = pos ] && { STD=2002; OSTD=default; export GENPOS_NEG=0; }   # and no intermediate below zero: the oracle wraps it (2002/refmodneg)
 
 mkdir -p "$CDIR/out"
