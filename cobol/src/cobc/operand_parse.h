@@ -269,7 +269,7 @@ static int opnd_is_boolean(const Opnd *o);
  * 15.2): the table's scale 0 or 9, or a calendar or length function */
 static int fn_is_numeric(int fn);
 static int opnd_fn_numeric(const Opnd *o) { return o->fn < 0 ? o->fscale >= 0 : fn_is_numeric(o->fn); }
-static int opnd_fn_integer(const Opnd *o) { return o->fn < 0 ? o->fscale == 0 : fn_is_numeric(o->fn); }
+static int opnd_fn_integer(const Opnd *o) { return o->fn < 0 ? o->fscale == 0 || o->fint : fn_is_numeric(o->fn); }
 /* a function computed in double, FACTORIAL, PI or E: its value as wide
  * as it is, so a statement that uses it computes on the wide stack */
 static int fn_inexact(const Opnd *o)
@@ -480,7 +480,7 @@ static int fn89_parse(Opnd *o, Tok *n)
     o->fsize = g_fn89[f].fsize; o->fn = -1;
     o->nfargs = 0; o->floc = -1; o->flev = -1;
     int ford = 0;
-    if (cur()->kind == T_LP) {
+    if (cur()->kind == T_LP && !(g_fn89[f].minargs == 0 && cur()->after_comma)) {     /* MAX(FUNCTION PI, (A + B)): the next argument */
         advance();
         o->fargs = xmalloc(16 * sizeof *o->fargs);
         while (cur()->kind != T_RP) {
@@ -569,9 +569,9 @@ static int fn89_parse(Opnd *o, Tok *n)
         if (anyclass) {
             /* one class throughout, alphabetic mixing with alphanumeric;
              * not boolean (2023 15.59.3, 15.63.3, 15.71.3, 15.72.3 rules 1-2) */
-            int c0 = opnd_class(o->fargs[0]);
+            int c0 = 0;
             for (int i = 0; i < o->nfargs; i++) {
-                int c = o->fargs[i]->all_sub ? (is_numeric_sym(o->fargs[i]->ref.sym) ? 'N' : 'A') : opnd_class(o->fargs[i]);
+                int c = opnd_class(o->fargs[i]);
                 if (i == 0) c0 = c;
                 char up[40]; snprintf(up, sizeof up, "%s", n->s);
                 for (char *q = up; *q; q++) *q = (char)toupper((unsigned char)*q);
@@ -606,16 +606,25 @@ static int fn89_parse(Opnd *o, Tok *n)
     }
     if (g_fn89[f].kind == FK_NUMS &&
         (o->fnid == COB_FN_MAX || o->fnid == COB_FN_MIN || o->fnid == COB_FN_ORD_MAX || o->fnid == COB_FN_ORD_MIN)) {
-        int alnum = 0, w = 0;
+        int c = opnd_class(o->fargs[0]), w = 1;      /* one class throughout, checked above */
+        if (c != 'N') {                     /* the largest ARGUMENT, as a string */
+            for (int i = 0; i < o->nfargs; i++) {
+                Opnd *x = o->fargs[i];
+                int aw = x->kind == O_REF ? (int)x->ref.sym->size : x->kind == O_FUNC ? x->fsize : x->tok->len;
+                if (aw > w) w = aw;
+            }
+            o->fkind = FK_ALNUMS; o->fargnat = c == 'X';
+            if (o->fnid == COB_FN_MAX || o->fnid == COB_FN_MIN) { o->fscale = -1; o->fsize = w; o->fvar = 1; o->fnat = o->fargnat; }   /* the selected argument's size (15.59.4 rule 3) */
+        }
+    }
+    if (o->fkind == FK_NUMS && (o->fnid == COB_FN_MAX || o->fnid == COB_FN_MIN || o->fnid == COB_FN_SUM || o->fnid == COB_FN_RANGE || o->fnid == COB_FN_ABS)) {
+        /* an integer function when every argument is an integer (15.7.1, 15.59.1,
+         * 15.63.1, 15.76.1, 15.88.1); an expression's value is seen at run time */
+        o->fint = 1;
         for (int i = 0; i < o->nfargs; i++) {
             Opnd *x = o->fargs[i];
-            int aw = x->kind == O_STR ? x->tok->len
-                   : x->kind == O_REF && !is_numeric_sym(x->ref.sym) ? (int)x->ref.sym->size : 0;
-            if (aw) { alnum = 1; if (aw > w) w = aw; }
-        }
-        if (alnum) {                        /* the largest ARGUMENT, as a string */
-            o->fkind = FK_ALNUMS;
-            if (o->fnid == COB_FN_MAX || o->fnid == COB_FN_MIN) { o->fscale = -1; o->fsize = w; o->fvar = 1; }   /* the selected argument's size (15.59.4 rule 3) */
+            if ((x->kind == O_NUM && !numlit_is_int(&x->num)) || (x->kind == O_FUNC && !opnd_fn_integer(x)) ||
+                (x->kind == O_REF && (x->ref.sym->pi.scale > 0 || x->ref.sym->usage == U_FLOAT || x->ref.sym->usage == U_DFLOAT))) o->fint = 0;
         }
     }
     /* the exact functions: any argument of up to 31 digits, the result as
@@ -681,12 +690,15 @@ static void fn_refuse(Tok *n)
  * gives the result in its buffer with its run-time length (fvar). */
 static int fn_arg_is_string(const Opnd *a)
 {
-    if (a->kind == O_STR) return !a->tok->boolv;
-    if (a->kind == O_FUNC) return !fn_is_numeric(a->fn) && !a->fbool && a->fn != -1;
-    if (a->kind == O_REF) return !a->ref.sym->is_group ? !(is_numeric_sym(a->ref.sym) || sym_is_boolean(a->ref.sym) || a->ref.sym->pi.category == PIC_NUMERIC_EDITED) : 1;
-    return 0;
+    int c = opnd_class(a);
+    return (a->kind == O_STR || a->kind == O_FUNC || a->kind == O_REF) && (c == 'A' || c == 'X');
 }
-static int fn_arg_width(Opnd *a) { int w = a->kind == O_FUNC ? a->fsize : opnd_size(a); return w < 1 ? 1 : w; }
+static int fn_arg_width(Opnd *a)               /* the most it can be: a part of computed length may be the whole item */
+{
+    int w = a->kind == O_FUNC ? a->fsize : opnd_size(a);
+    if (w < 1 && a->kind == O_REF) w = (int)a->ref.sym->size;
+    return w < 1 ? 1 : w;
+}
 static void fn_string_arg(Opnd *a, int nat, const char *fname, const char *rule)
 {
     char up[32]; int k = 0;
@@ -1162,14 +1174,14 @@ static void parse_operand_raw_1(Opnd *o)
                     die_at(n->line, "FUNCTION NATIONAL-OF: the substitution character is one national character (15.66.3)");
                 o->fn = FN_NATOF; o->fnat = 1; o->fvar = 1;
                 /* at most one national character per alphanumeric byte */
-                o->fsize = 2 * (a1->kind == O_FUNC ? a1->fsize : opnd_size(a1));
+                o->fsize = 2 * fn_arg_width(a1);
             } else if (dispof) {
                 if (!opnd_is_national(a1)) die_at(n->line, "FUNCTION DISPLAY-OF takes a national argument (15.26.3)");
                 if (a2 && (opnd_is_national(a2) || a2->kind == O_NUM || a2->kind == O_FUNC || opnd_size(a2) != 1))
                     die_at(n->line, "FUNCTION DISPLAY-OF: the substitution character is one alphanumeric character (15.26.3)");
                 o->fn = FN_DISPOF; o->fvar = 1;
                 /* at most three UTF-8 bytes per national character */
-                o->fsize = 3 * ((a1->kind == O_FUNC ? a1->fsize : opnd_size(a1)) / 2);
+                o->fsize = 3 * (fn_arg_width(a1) / 2);
             } else {
                 if (a1->kind != O_NUM && !(a1->kind == O_REF && is_int_item(a1->ref.sym)))
                     die_at(n->line, "FUNCTION CHAR-NATIONAL takes an integer (15.16.3)");
@@ -1207,8 +1219,7 @@ static void parse_operand_raw_1(Opnd *o)
             advance();
             memset(o, 0, sizeof *o); o->kind = O_FUNC; o->fn = FN_TRIM; o->farg = a1; o->line = n->line;
             o->fvar = 1; o->fnat = nat;
-            o->fsize = a1->kind == O_FUNC ? a1->fsize : opnd_size(a1);
-            if (o->fsize < 1) o->fsize = 1;
+            o->fsize = fn_arg_width(a1);
             o->fnid = mode;
             if (nch) {
                 Tok *t = xmalloc(sizeof *t); memset(t, 0, sizeof *t);

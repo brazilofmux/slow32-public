@@ -225,6 +225,7 @@ static void emit_unit_data(void)
     if (g_collate >= 0) {
         emit(".Lcoll%d:\t# PROGRAM COLLATING SEQUENCE %s: rank of each character", g_unit, g_alphabet[g_collate].name);
         emit_bytes(g_alphabet[g_collate].rank, 256);
+        emit_bytes(g_alphabet[g_collate].at, 256);              /* and the character of each position */
     }
     for (int i = 0; i < g_nalphabet; i++)
         if (g_alphabet[i].used) {

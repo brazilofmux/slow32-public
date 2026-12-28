@@ -664,6 +664,7 @@ def main():
     rd.add_argument('-o')
     for p in (r, sh, rd): p.add_argument('--emu', default=os.path.join(ROOT, 'tools', 'emulator', 'slow32-fast'))
     a = ap.parse_args()
+    a.emu = os.path.abspath(a.emu)
     tmp = os.path.join(ROOT, 'cobol', 'out')
     os.makedirs(tmp, exist_ok=True)
     def listing(m): a, b = m.sources(); return a + ('\n*> ---- subs.cbl\n' + b if b.strip() else '') + '\n'

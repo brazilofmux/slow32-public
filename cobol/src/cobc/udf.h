@@ -730,6 +730,7 @@ static int g_stmt_convcheck;            /* this statement evaluated a checked NA
  * dimension that has one.  Each element is pushed (alnum 0) or handed to
  * MAX/MIN over strings (alnum 1); cslot, when >= 0, counts them. */
 static Sym *odo_table_for(Sym *s);
+/* alnum: MAX's strings, their state's number in this slot; -1 numbers */
 static void emit_all_elements(Opnd *ax, int alnum, int cslot)
 {
     Sym *s = ax->ref.sym, *ot = odo_table_for(s), *dt = dyn_table_for(s);
@@ -765,7 +766,7 @@ static void emit_all_elements(Opnd *ax, int alnum, int cslot)
         emit("\tmul r1, r1, r2");
         emit("\tadd r3, r3, r1");
     }
-    if (alnum) { emit_li("r4", (long)s->size); emit_call("cob_fn_al_arg"); }
+    if (alnum >= 0) { emit_li("r4", (long)s->size); emit("\tldw r5, sp+%d", SLOT(alnum)); emit_call("cob_fn_al_arg"); }
     else { emit_desc_addr("r4", sym_desc(s)); emit_call("cob_push"); }
     if (cslot >= 0) { emit("\tldw r1, sp+%d", SLOT(cslot)); emit("\taddi r1, r1, 1"); emit("\tstw sp+%d, r1", SLOT(cslot)); }
     for (int q = nk - 1; q >= 0; q--) {
@@ -1081,7 +1082,7 @@ static void emit_fn_value_raw_1(Opnd *f)
             emit_li("r1", 0); emit("\tstw sp+%d, r1", SLOT(cslot));
             for (int i = 0; i < f->nfargs; i++) {
                 Opnd *ax = f->fargs[i];
-                if (ax->all_sub) { emit_all_elements(ax, 0, cslot); continue; }
+                if (ax->all_sub) { emit_all_elements(ax, -1, cslot); continue; }
                 emit_push_opnd(ax);
                 emit("\tldw r1, sp+%d", SLOT(cslot)); emit("\taddi r1, r1, 1"); emit("\tstw sp+%d, r1", SLOT(cslot));
             }
@@ -1093,16 +1094,20 @@ static void emit_fn_value_raw_1(Opnd *f)
             return;
         }
         if (f->fkind == FK_ALNUMS) {                    /* MAX/MIN over strings */
+            /* the number of its state in libcob, an argument being a MAX
+             * itself as often as not */
+            int st = g_slot_base++;
+            if (g_slot_base > NSLOTS) die_at(f->line, "internal: too many staged operands");
+            emit_li("r3", f->fnid + (f->fargnat ? 256 : 0)); emit_call("cob_fn_al_begin"); emit("\tstw sp+%d, r1", SLOT(st));
             for (int i = 0; i < f->nfargs; i++) {
                 Opnd *ax = f->fargs[i];
-                if (ax->all_sub) { emit_all_elements(ax, 1, -1); continue; }
-                if (ax->kind == O_STR) { emit_la("r3", lit_label((unsigned char *)ax->tok->s, ax->tok->len)); emit_li("r4", ax->tok->len); }
-                else if (ax->kind == O_FUNC) { emit_fn_value(ax); emit("\tadd r3, r1, r0"); emit_li("r4", ax->fsize); }
-                else emit_ref_addr_len(&ax->ref);
+                if (ax->all_sub) { emit_all_elements(ax, st, -1); continue; }
+                if (ax->kind == O_REF) emit_ref_addr_len(&ax->ref); else emit_str_arg(ax);
+                emit("\tldw r5, sp+%d", SLOT(st));
                 emit_call("cob_fn_al_arg");
             }
-            emit_li("r3", f->fnid);
-            emit_li("r4", f->fsize);
+            emit("\tldw r3, sp+%d", SLOT(st));
+            g_slot_base = st;
             emit_call("cob_fn_al");
             return;
         }

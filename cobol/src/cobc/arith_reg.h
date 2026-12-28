@@ -72,7 +72,8 @@ static int g_dx_chk;                    /* the checked 64-bit analysis is under 
 static int g_hn_wants_chk;              /* a tree was refused only for want of it: MOD or REM by an item (expr.h then tries the checked path) */
 static int hn_fn(const Opnd *o, int (*leaf)(const Opnd *))
 {
-    if (o->kind == O_FUNC && o->fkind == FK_ALNUM && o->fnid == -5 && g_dx_chk) {
+    if (o->kind != O_FUNC || o->fn != -1) return -2;           /* fnid is the 1989 table's id for those alone: FIND-STRING's LAST is 1, as MAX is */
+    if (o->fkind == FK_ALNUM && o->fnid == -5 && g_dx_chk) {
         /* NUMVAL of one character: op 'V', a leaf holding the function.
          * A digit is its value; anything else is the runtime's to judge,
          * so the node is a test and only a checked statement has it
@@ -85,7 +86,7 @@ static int hn_fn(const Opnd *o, int (*leaf)(const Opnd *))
         if (r->rm && sym_is_national(r->sym)) return -2;
         return hn_new('V', -1, -1, o);
     }
-    if (o->kind != O_FUNC || o->fkind != FK_NUMS) return -2;
+    if (o->fkind != FK_NUMS) return -2;
     switch (o->fnid) {
     case COB_FN_MOD: case COB_FN_REM: {
         if (o->nfargs != 2) return -2;

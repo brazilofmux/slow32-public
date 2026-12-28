@@ -153,6 +153,7 @@ typedef struct Opnd_ {
     struct Opnd_ **fargs; int nfargs;        /* its argument list (an ALL-subscript table arg has all_sub set) */
     unsigned all_sub;                        /* O_REF: the subscript positions written ALL (bit k: subscript k+1) -- every element, looped over at emission */
     int fsaved;                              /* O_FUNC evaluated already: 1 + the label of its result's copy (MOVE, general rule 1) */
+    int fint;                                /* O_FUNC: MAX, SUM and their like of integers only, an integer function (2023 15.59.1) */
     int fwnum;                               /* O_FUNC: an exact numeric function on the wide stack, its result described at run time (docs/wide.md) */
     const char *fname;                       /* O_FUNC: the intrinsic's name, for messages */
     int floc, flev;                          /* LOCALE-COMPARE: the locale-name's index, -1 the current; STANDARD-COMPARE: the level argument's position in fargs, -1 none (docs/plans/locale.md) */

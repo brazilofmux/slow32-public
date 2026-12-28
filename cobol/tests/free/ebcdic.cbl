@@ -36,6 +36,11 @@ working-storage section.
 01  codes  pic x(40) value spaces.
 01  p      pic 99.
 01  cv     pic 999.
+*> a byte's number: ORD goes by the program collating sequence (ISSUES-169)
+01  bin    pic 9(4) comp value 0.
+01  bin-x  redefines bin.
+    05 filler pic x.
+    05 bin-lo pic x.
 01  tbl.
     05 t-e pic x(3) occurs 4.
 procedure division.
@@ -50,7 +55,8 @@ procedure division.
     read raw-f
     move 1 to p
     perform varying i from 1 by 1 until i > 9
-        compute cv = function ord(r-rec(i:1)) - 1
+        move r-rec(i:1) to bin-lo
+        move bin to cv
         string cv " " delimited by size into codes with pointer p
     end-perform
     display "raw codes: " codes

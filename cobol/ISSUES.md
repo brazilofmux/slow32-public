@@ -7500,3 +7500,39 @@ Correct programs stopped or refused:
 
 A part of a bit item or of a dynamic-length item is still copied.  Tests
 2002/callorder, 2002/anylentwo.
+
+### 169. Intrinsic functions: what random programs found (2026-12-28, fixed)
+
+`regression/fuzz/cobfn.py` writes programs of functions inside one another,
+on a model from clause 15.  Wrong answers:
+
+- MAX, MIN, ORD-MAX and ORD-MIN of strings kept 64 arguments and left the
+  rest out without a word: MAX(T(ALL)) of a longer table.
+- The same with a function first among the arguments, or alone: the strings
+  were taken for numbers.  One inside another ran the two lists together;
+  a function's result was cut or filled to another's length; the program
+  collating sequence was not used, nor by ORD and CHAR.
+- COMBINED-DATETIME was 0 after any function had met an incorrect argument.
+- FIND-STRING ... LAST n was n when nothing matched, in a COMPUTE: the
+  register code took it for MAX, whose number LAST's flag is.
+- A function's result stayed only until four more: a statement with five
+  could use the wrong one.
+- A quotient whose divisor is a product of functions with nine decimals was
+  wrong altogether: ten times the remainder passed 64 bits.
+- MEAN, MEDIAN and VARIANCE kept nine decimals of a quotient that does not
+  end: 49254.8 * MEAN(1 0 0) was 16418.266650.  Eighteen now.
+- MOVE FUNCTION ABS(F) of a COMP-1 holding 3711.9 gave 3711.89.
+- TEST-NUMVAL("31d9") was 3; the D may begin DB, so the 9 is in error, 4.
+
+Refused: MAX, SUM, RANGE and ABS of integers where an integer is required
+(they are integer functions then); CONCAT, SUBSTITUTE and CONVERT of a
+MAX or of a part of a function's result; PI followed by an argument in
+parentheses; a four-digit exponent in NUMVAL-F.
+
+DATE-TO-YYYYMMDD(0) and DAY-TO-YYYYDDD(0) now raise EC-ARGUMENT-FUNCTION
+when it is checked (argument-1 is positive); the value is as before.
+
+Left: functions nested past some ten levels are refused ("too many staged
+operands"); with LAST, FIND-STRING's argument-3 skips matches from the left,
+the text not saying which.  Tests free/fnmaxtext, free/fncollate,
+free/divwide, 2023/fnmisc.

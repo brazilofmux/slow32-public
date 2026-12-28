@@ -43,7 +43,7 @@ static SwitchName *switch_find(const char *name)
 /* SPECIAL-NAMES ALPHABET name IS STANDARD-1|NATIVE|...: only the native
  * (ASCII) sequence exists here; another alphabet is recorded and refused
  * where it would be used */
-typedef struct { char name[64]; int native, used, ebcdic; unsigned char rank[256]; unsigned char member[256]; } Alphabet;   /* member: the characters the alphabet names (a class condition by alphabet-name, 2023 8.8.4.4.4 rule 3a); every one for NATIVE, STANDARD-1 and EBCDIC */   /* ebcdic: ALPHABET ... IS EBCDIC, rank = the CP037 code */
+typedef struct { char name[64]; int native, used, ebcdic; unsigned char rank[256]; unsigned char at[256]; unsigned char member[256]; } Alphabet;   /* at: the first character defined for each position, CHAR's (15.15.4 rule 2) */   /* member: the characters the alphabet names (a class condition by alphabet-name, 2023 8.8.4.4.4 rule 3a); every one for NATIVE, STANDARD-1 and EBCDIC */   /* ebcdic: ALPHABET ... IS EBCDIC, rank = the CP037 code */
 /* ISO 8859-1 to EBCDIC code page 037 (US/Canada), IBM's reference EBCDIC:
  * ALPHABET ... IS EBCDIC collates by it and CODE-SET converts by it.
  * Generated from Python's cp037 codec; a bijection. */

@@ -750,6 +750,7 @@ static void parse_environment_division(void)
                         if (at_word("locale") || at_word("ucs-4") || at_word("utf-8") || at_word("utf-16"))
                             die_at(cur()->line, "ALPHABET ... IS %s is COBOL 2002 (2023 12.3.7); not implemented", cur()->s);
                         memset(a->member, 1, 256);
+                        for (int c = 0; c < 256; c++) a->at[c] = (unsigned char)c;
                         if (accept_word("native") || accept_word("standard-1") || accept_word("standard-2")) a->native = 1;
                         else if (accept_word("ebcdic")) {
                             /* EBCDIC (the user's ruling of 2026-09-28): a collating sequence
@@ -757,6 +758,7 @@ static void parse_environment_division(void)
                              * stays in the machine's code; only order and file bytes change */
                             a->native = 0; a->ebcdic = 1;
                             memcpy(a->rank, g_cp037, 256);
+                            for (int c = 0; c < 256; c++) a->at[a->rank[c]] = (unsigned char)c;
                         }
                         else {
                             /* literal phrases: lit [THROUGH lit | ALSO lit ...] ... -- the
@@ -775,16 +777,16 @@ static void parse_environment_division(void)
                                 if (!(lo->kind == T_STR || lo->kind == T_NUM || (lo->kind == T_WORD && is_figurative(lo->s)))) break;
                                 if (lo->kind == T_STR && lo->len > 1) {
                                     /* a longer literal: each character in turn */
-                                    for (int c = 0; c < lo->len; c++) { unsigned char ch = (unsigned char)lo->s[c]; if (!seen[ch]) { seen[ch] = 1; a->rank[ch] = (unsigned char)rank++; } }
+                                    for (int c = 0; c < lo->len; c++) { unsigned char ch = (unsigned char)lo->s[c]; if (!seen[ch]) { seen[ch] = 1; a->at[rank & 255] = ch; a->rank[ch] = (unsigned char)rank++; } }
                                     advance(); any = 1; continue;
                                 }
                                 unsigned char c1; ALPHA_CH(lo, &c1); advance();
                                 if (accept_word("through") || accept_word("thru")) {
                                     unsigned char c2 = 0; ALPHA_CH(cur(), &c2); advance();
                                     int step = c2 >= c1 ? 1 : -1;
-                                    for (int c = c1; ; c += step) { if (!seen[c]) { seen[c] = 1; a->rank[c] = (unsigned char)rank++; } if (c == c2) break; }
+                                    for (int c = c1; ; c += step) { if (!seen[c]) { seen[c] = 1; a->at[rank & 255] = (unsigned char)c; a->rank[c] = (unsigned char)rank++; } if (c == c2) break; }
                                 } else {
-                                    if (!seen[c1]) { seen[c1] = 1; a->rank[c1] = (unsigned char)rank; }
+                                    if (!seen[c1]) { seen[c1] = 1; a->at[rank & 255] = c1; a->rank[c1] = (unsigned char)rank; }
                                     while (accept_word("also")) { unsigned char c3 = 0; ALPHA_CH(cur(), &c3); advance(); if (!seen[c3]) { seen[c3] = 1; a->rank[c3] = (unsigned char)rank; } }
                                     rank++;
                                 }
@@ -793,7 +795,7 @@ static void parse_environment_division(void)
                             #undef ALPHA_CH
                             if (!any) die_at(cur()->line, "ALPHABET %s: expected NATIVE, STANDARD-1 or literals", a->name);
                             for (int c = 0; c < 256; c++) a->member[c] = (unsigned char)(seen[c] != 0);
-                            for (int c = 0; c < 256; c++) if (!seen[c]) a->rank[c] = (unsigned char)(rank < 255 ? rank++ : 255);
+                            for (int c = 0; c < 256; c++) if (!seen[c]) { if (rank < 256) a->at[rank] = (unsigned char)c; a->rank[c] = (unsigned char)(rank < 255 ? rank++ : 255); }
                         }
                         continue;
                     }

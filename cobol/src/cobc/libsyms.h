@@ -533,6 +533,7 @@ static const char *const g_libsyms[] = {
     "cob_fill_nat",
     "cob_fn_al",
     "cob_fn_al_arg",
+    "cob_fn_al_begin",
     "cob_fn_argbad",
     "cob_fn_argbad_set",
     "cob_fn_baseconvert",

@@ -55,6 +55,10 @@ item held, and MAX and MIN over strings saw the first element only.
 **test**: 2002/fnallsub. There is no oracle: GnuCOBOL 4.0-early-dev refuses
 ALL there.
 
+Random programs of functions inside one another are held to a model of
+the clause by `regression/fuzz/cobfn.py` (2026-12-28; what it found is cobol
+ISSUES-169).
+
 ## What changed
 
 - **The functions computed in double were held to nine integer

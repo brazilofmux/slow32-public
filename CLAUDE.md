@@ -640,6 +640,18 @@ cd ~/slow-32/regression/fuzz && ./cobsort.py run -n 5000
 # 168).  ~5,000 a minute.  After a change to cobc's call.h or udf.h.
 cd ~/slow-32/regression/fuzz && ./cobcall.py run -n 3000
 
+# And for the intrinsic functions: cobfn.py nests them at random, with
+# items of every usage, ALL subscripts and expressions as arguments, in
+# COMPUTE, MOVE, IF, STRING, DISPLAY and reference modification, some under a
+# PROGRAM COLLATING SEQUENCE, on a model from the text -- exact fractions,
+# with a bound on the error where the text says "approximation".  Its first
+# run (2026-12-28) had half its programs wrong, a dozen faults: MAX of a text
+# table past 64 elements, ORD and CHAR under a collating sequence (cobol
+# ISSUES-169).  ~1,000 a minute.  Not yet: DECIMAL-POINT IS COMMA, locales.
+# After a change to libcob's cob_fn_ functions or cobc's operand_parse.h,
+# udf.h or arith_reg.h.
+cd ~/slow-32/regression/fuzz && ./cobfn.py run -n 1000
+
 # cobol/tests/gen has more, a generator to an area (its README.md): the
 # suite runs a few fixed seeds of each, and other seeds find other things.
 # Seeds from 5001 (2026-12-28) found PERFORM VARYING ... AFTER running a loop

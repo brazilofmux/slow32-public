@@ -2190,8 +2190,7 @@ static int ndiv_core(cob_num *a, const cob_num *b, int lo, int hi)
 {
     if (b->v == 0) return 1;
     /* long division in decimal: the integer quotient of the scaled values,
-     * then one fraction digit at a time from the remainder (ten times a
-     * remainder below 10^18 fits in 64 bits), until the quotient holds
+     * then one fraction digit at a time from the remainder, until the quotient holds
      * seventeen digits or the wanted scale -- the operands' larger one plus
      * six guard digits -- is reached.  Exact, so 111111111.111111111
      * divided by itself is 1.000000000 and not 1.001001001. */
@@ -2216,6 +2215,16 @@ static int ndiv_core(cob_num *a, const cob_num *b, int lo, int hi)
             scale++;
         }
         r = r32;
+    } else if (ub >= 0xffffffffffffffffULL / 10) {
+        /* a divisor past 1.8 * 10^18, a product as often as not: ten times
+         * the remainder does not fit, so it is added ten times, less the
+         * divisor whenever that goes */
+        while (scale < want && q < (unsigned long long)pow10tab[17]) {
+            unsigned long long t = 0; int dg = 0;
+            for (int i = 0; i < 10; i++) { t += r; if (t >= ub) { t -= ub; dg++; } }
+            q = q * 10 + (unsigned)dg; r = t;
+            scale++;
+        }
     } else {
         while (scale < want && q < (unsigned long long)pow10tab[17]) {
             r *= 10;
@@ -2445,7 +2454,7 @@ static void sd_round(cob_wnum *w)
     }
 }
 
-void cob_wpush(const void *p, const cob_desc *d) { wstk_room(); cob_wget(p, d, &wstk[wsp++]); sd_round(&wstk[wsp - 1]); }
+void cob_wpush(const void *p, const cob_desc *d) { wstk_room(); cob_wget(p, d, &wstk[wsp++]); if (is_float(d) && d->size == 4 && wstk[wsp - 1].isf) wstk[wsp - 1].isf = 2; sd_round(&wstk[wsp - 1]); }     /* 2: as cob_fpush */
 void cob_wpush_lit(long long v, int scale) { wstk_room(); w_from_i64(&wstk[wsp++], v, scale); sd_round(&wstk[wsp - 1]); }
 /* a statement that computes in double (a float among its operands or
  * receivers, docs/usage.md): every operand goes on as a double */
@@ -5331,13 +5340,18 @@ void cob_store_int(void *p, const cob_desc *d, int v) { cob_put_num(p, d, v, 0);
 /* Intrinsic functions                                                     */
 /* ====================================================================== */
 
-static char fnbuf[4][8192];
-static int fnrot;
+/* a result stays until 56 KB more have been returned: a statement's own
+ * results, however many, are all there when it uses them */
+static char fnbuf[65536];
+static int fnpos;
 
 static char *fn_buffer(int n)
 {
     if (n > 8192) cob_fatal("intrinsic function result longer than 8192 bytes");
-    char *b = fnbuf[fnrot++ & 3];
+    n = (n + 8) & ~7;                           /* and a byte past it, for a terminator */
+    if (fnpos + n > (int)sizeof fnbuf) fnpos = 0;
+    char *b = fnbuf + fnpos;
+    fnpos += n;
     return b;
 }
 
@@ -9481,8 +9495,9 @@ char *cob_fn_wnum(int which, int n, int fscale)
     }
     /* computed in double (libm; the DBT runs those natively) */
     case COB_FN_MEAN: case COB_FN_MEDIAN: case COB_FN_VARIANCE: {
-        /* exact, in decimal, as MIDRANGE is: the quotients to the scale
-         * the wide division keeps (at least nine decimals) */
+        /* exact, in decimal, as MIDRANGE is: the quotients to eighteen
+         * decimals, the zeros past the ninth left out -- with nine alone
+         * 49254.8 * MEAN(1 0 0) was 16418.26665 (cobol ISSUES-169) */
         int anyf = 0;
         for (int i = 0; i < n; i++) anyf |= a[i].isf;
         if (anyf) goto dbl_stats;
@@ -9497,18 +9512,24 @@ char *cob_fn_wnum(int which, int n, int fscale)
                 ix[j] = i;
             }
             r = a[ix[n / 2]];
-            if (!(n & 1)) { cob_wnum two; w_from_i64(&two, 2, 0); w_addsub(&r, &a[ix[n / 2 - 1]], 0); w_div(&r, &two, 0); }
+            if (!(n & 1)) { cob_wnum two; w_from_i64(&two, 2, 0); w_addsub(&r, &a[ix[n / 2 - 1]], 0); w_div(&r, &two, 18); }
             free(ix);
         } else {
             cob_wnum m = a[0];
             for (int i = 1; i < n; i++) w_addsub(&m, &a[i], 0);
-            w_div(&m, &cnt, 0);
+            w_div(&m, &cnt, 18);
             if (which == COB_FN_MEAN) r = m;
             else {
                 w_from_i64(&r, 0, 0);
                 for (int i = 0; i < n; i++) { cob_wnum d = a[i]; w_addsub(&d, &m, 1); w_mul(&d, &d); w_addsub(&r, &d, 0); }
-                w_div(&r, &cnt, 0);
+                w_div(&r, &cnt, 18);
             }
+        }
+        while (r.scale > 9 && !(r.m[0] & 1)) {              /* an even number, so perhaps a multiple of ten */
+            cob_wnum t = r; int nz;
+            w_drop_digits(t.m, WL, 1, 0, &nz);
+            if (nz) break;
+            t.scale--; r = t;
         }
         if (div0) { fn_argbad = 1; w_from_i64(&r, 0, 0); }   /* past 38 digits: not a returned value it can give */
         div0 = save;
@@ -9672,6 +9693,7 @@ char *cob_fn_num(int which, int n)
         long unit = which == COB_FN_DATE_TO_YYYYMMDD ? 10000 : which == COB_FN_DAY_TO_YYYYDDD ? 1000 : 1;
         long v = (long)(a[0].v / pow10tab[a[0].scale]), y = 0;
         int ok = v >= 0 && v < 100 * unit;
+        if (v == 0 && unit > 1) fn_argbad = 1;             /* positive, for a date (rule 1); the value is still the window's */
         for (int i = 0; i < n; i++) if (a[i].scale > 0 && a[i].v % pow10tab[a[i].scale]) ok = 0;
         if (ok) y = fn_year_window(v / unit, n, a);
         if (!y) fn_argbad = 1;
@@ -9696,11 +9718,11 @@ char *cob_fn_num(int which, int n)
         break;
     }
     case COB_FN_COMBINED_DATETIME: {                   /* 2014; 2023 15.17: argument-1 + argument-2 / 100000 */
-        long dt = (long)(a[0].v / pow10tab[a[0].scale]);
-        if ((a[0].scale > 0 && a[0].v % pow10tab[a[0].scale]) || dt < 1 || dt > MAX_DAY) fn_argbad = 1;   /* integer date form */
-        long long sec9 = cob_rescale(a[1].v, a[1].scale, 9);
-        if (sec9 < 0 || sec9 >= 86400LL * 1000000000LL) fn_argbad = 1;              /* standard numeric time form */
-        res = fn_signed18(fn_argbad ? 0 : dt * 1000000000LL + sec9 / 100000);
+        long long dt = a[0].v / pow10tab[a[0].scale], sec9 = cob_rescale(a[1].v, a[1].scale, 9);
+        int bad = (a[0].scale > 0 && a[0].v % pow10tab[a[0].scale]) || dt < 1 || dt > MAX_DAY       /* integer date form */
+               || sec9 < 0 || sec9 >= 86400LL * 1000000000LL;                       /* standard numeric time form */
+        if (bad) fn_argbad = 1;             /* and only then: another function's may still be noted */
+        res = fn_signed18(bad ? 0 : dt * 1000000000LL + sec9 / 100000);
         break;
     }
     case COB_FN_SECONDS_PAST_MIDNIGHT: {               /* 15.80: the local time of day, to the hundredth */
@@ -9966,58 +9988,66 @@ char *cob_fn_dtfmt_scan(const unsigned char *p, int n, int which)
     return fn_signed18(sec9);
 }
 
-/* MAX and MIN over alphanumeric arguments: the winning argument's
- * value, space-padded comparison in the native sequence; ORD-MAX and
- * ORD-MIN its position */
-static const char *al_arg_p[64]; static int al_arg_n[64]; static int al_cnt;
+/* MAX and MIN over alphanumeric or national arguments: the winning
+ * argument's value, compared as a relation condition would (15.59.4 rule
+ * 1), the leftmost of equals; ORD-MAX and ORD-MIN its position.  A state
+ * for each one under way, an argument being one itself as may be; those a
+ * condition's declarative left for good are taken again in turn. */
+typedef struct { int which, count, at; const char *p; int n; } al_state;   /* which: + 256 national */
+static al_state al_best[64];
+static int al_depth;
 
-void cob_fn_al_arg(const char *p, int n)
+int cob_fn_al_begin(int which)
 {
-    if (al_cnt < 64) { al_arg_p[al_cnt] = p; al_arg_n[al_cnt] = n; al_cnt++; }
+    int k = al_depth & 63;
+    al_depth = k + 1;
+    al_best[k].which = which; al_best[k].count = 0;
+    return k;
 }
 
-static int al_cmp(const char *a, int an, const char *b, int bn)
+void cob_fn_al_arg(const char *p, int n, int k)
 {
-    int n = an > bn ? an : bn;
-    for (int i = 0; i < n; i++) {
-        unsigned char x = i < an ? (unsigned char)a[i] : ' ';
-        unsigned char y = i < bn ? (unsigned char)b[i] : ' ';
-        if (x != y) return x < y ? -1 : 1;
+    al_state *b = &al_best[k];
+    if (b->count++) {
+        int c, w = b->which & 255;
+        if (b->which & 256) {
+            static const cob_desc nat = { .cat = COB_NATIONAL };
+            cob_desc x = nat, y = nat;
+            x.size = (unsigned)n; y.size = (unsigned)b->n;
+            c = cob_cmp(p, &x, b->p, &y);
+        } else c = cmp_bytes((const unsigned char *)p, n, (const unsigned char *)b->p, b->n);
+        if ((w == COB_FN_MAX || w == COB_FN_ORD_MAX) ? c <= 0 : c >= 0) return;
     }
-    return 0;
+    b->p = p; b->n = n; b->at = b->count;
 }
 
-char *cob_fn_al(int which, int fsize)
+char *cob_fn_al(int k)
 {
-    int best = 0;
-    for (int i = 1; i < al_cnt; i++) {
-        int c = al_cmp(al_arg_p[i], al_arg_n[i], al_arg_p[best], al_arg_n[best]);
-        if ((which == COB_FN_MAX || which == COB_FN_ORD_MAX) ? c > 0 : c < 0) best = i;
-    }
-    int n = al_cnt; al_cnt = 0;
-    if (n == 0) cob_fatal("FUNCTION MAX/MIN with no arguments");
-    if (which == COB_FN_ORD_MAX || which == COB_FN_ORD_MIN) return fn_signed18(best + 1);
-    char *b = fn_buffer((unsigned)fsize + 1);
-    memset(b, ' ', (size_t)fsize);
-    memcpy(b, al_arg_p[best], (size_t)(al_arg_n[best] < fsize ? al_arg_n[best] : fsize));
-    b[fsize] = 0;
-    fn_var_len = al_arg_n[best] < fsize ? al_arg_n[best] : fsize;   /* the selected argument's size (2023 15.59.4 rule 3) */
-    return b;
+    al_state *b = &al_best[k];
+    int w = b->which & 255;
+    al_depth = k;
+    if (w == COB_FN_ORD_MAX || w == COB_FN_ORD_MIN) return fn_signed18(b->at);
+    char *r = fn_buffer(b->n);
+    memcpy(r, b->p, (size_t)b->n);
+    fn_var_len = b->n;                          /* the selected argument's size (15.59.4 rule 3) */
+    return r;
 }
 
-/* CHAR: the character at ordinal position n of the native sequence;
+/* CHAR: the character at ordinal position n of the program collating
+ * sequence, whose characters by position follow the ranks (driver.h);
  * ORD: an argument character's position -- each the other's inverse */
 char *cob_fn_char(int n)
 {
     char *b = fn_buffer(2);
     if (n < 1 || n > 256) { fn_argbad = 1; n = ' ' + 1; }   /* 1 to the sequence's 256 positions (15.15.3 rule 2) */
-    b[0] = (char)(n - 1); b[1] = 0;
+    b[0] = cob_collating ? (char)cob_collating[256 + n - 1] : (char)(n - 1); b[1] = 0;
     return b;
 }
 
 char *cob_fn_ord(const char *p)
 {
-    return fn_signed18((unsigned char)p[0] + 1);
+    unsigned char c = (unsigned char)p[0];
+    return fn_signed18((cob_collating ? cob_collating[c] : c) + 1);
 }
 
 /* ORD of a national character: its position in the national collating
@@ -10144,13 +10174,17 @@ static int numval_scan(const char *p, int n, int form, cob_wnum *wv, int *exp10)
         int k = 0;
         while (i < n && p[i] >= '0' && p[i] <= '9' && k < 4) { e = e * 10 + (p[i] - '0'); i++; k++; }
         if (k == 0) return i < n ? i + 1 : n + 1;
-        if (k > 3) return i;
         if (eneg) e = -e;
         SP();
     } else if (form != 2 && !lead && i < n) {
-        if (p[i] == '+' || p[i] == '-') { neg = p[i] == '-'; i++; SP(); }
-        else if (i + 1 < n && (p[i] == 'C' || p[i] == 'c') && (p[i + 1] == 'R' || p[i + 1] == 'r')) { neg = 1; i += 2; SP(); }
-        else if (i + 1 < n && (p[i] == 'D' || p[i] == 'd') && (p[i + 1] == 'B' || p[i + 1] == 'b')) { neg = 1; i += 2; SP(); }
+        int c = tolower((unsigned char)p[i]);
+        if (c == '+' || c == '-') { neg = c == '-'; i++; SP(); }
+        else if (c == 'c' || c == 'd') {
+            /* CR, DB: with another letter second, that one is in error; with none the string is incomplete */
+            if (i + 1 == n) return n + 1;
+            if (tolower((unsigned char)p[i + 1]) != (c == 'c' ? 'r' : 'b')) return i + 2;
+            neg = 1; i += 2; SP();
+        }
     }
     if (i < n) return i + 1;
 #undef SP
