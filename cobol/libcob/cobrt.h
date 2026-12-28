@@ -193,11 +193,12 @@ typedef struct {
     int first_gen;            /* (40) the first GENERATE has run: controls saved, RH presented */
     int brk;                  /* (44) the level of the current control break; 0 none, 1 most major */
     int next_line;            /* (48) NEXT GROUP integer saved for the next page's body group */
-    int next_page;            /* (52) NEXT GROUP NEXT PAGE (or an integer that did not fit) */
+    int next_page;            /* (52) the REPORT HEADING has its page to itself: NEXT GROUP NEXT PAGE */
     int suppress;             /* (56) SUPPRESS PRINTING from a USE BEFORE REPORTING procedure */
     int gi_pending;           /* (60) GROUP INDICATE: bit k set = group k presents its indicated fields */
     int active;               /* (64) INITIATEd and not yet TERMINATEd (EC-REPORT-ACTIVE, -INACTIVE, -NOT-TERMINATED) */
-    int owed;                 /* (68) a report without PAGE: blank lines NEXT GROUP has counted and the paper not yet shown */
+    int paper;                /* (68) the lines this page has on paper: LINE-COUNTER runs ahead of it after NEXT GROUP */
+    int overlays;             /* (72) it has a LINE PLUS 0: a line waits, the next may go over it */
 } cob_report;
 
 /* a SCREEN SECTION 01: a table of slots (docs/screen.md).  kind: 0 VALUE,

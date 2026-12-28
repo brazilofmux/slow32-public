@@ -62,7 +62,8 @@ A group is made of lines, and a line of printable items:
 ```
 
 `LINE n` puts a line on line n of the page, `LINE PLUS n` n lines
-below the last line printed.  `COLUMN n` puts an item's first
+below the last line printed; `LINE PLUS 0` prints over that line, its
+characters replacing the ones there except where it has spaces.  `COLUMN n` puts an item's first
 character in column n.  An item shows a `VALUE`, a `SOURCE` (any data
 item, moved to the item's picture as by `MOVE` each time the line is
 printed), or a `SUM`.  A group with one line may put `LINE` and the
@@ -207,7 +208,8 @@ Some things to notice:
   not the one that broke it.
 
 `PAGE-COUNTER` and `LINE-COUNTER` are special registers of each
-report: the page number, from 1, and the line last printed.  With more
+report: the page number, from 1, and the line last printed, or where
+`NEXT GROUP` has moved it.  With more
 than one report, they are qualified: `LINE-COUNTER OF report-name`.
 
 ## More clauses
@@ -223,7 +225,9 @@ break runs through it.
 
 `GENERATE report-name` instead of a detail group's name is *summary
 reporting*: breaks are checked and sums are added, but no detail is
-printed.  A report that is only totals is written that way.
+printed.  A report that is only totals is written that way.  If the
+report has one detail group, its `USE BEFORE REPORTING` procedure and
+the sums `UPON` it work as if it had been named.
 
 Here both appear, in two reports on one file.
 

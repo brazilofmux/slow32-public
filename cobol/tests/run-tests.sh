@@ -58,10 +58,38 @@
 #   line expects -- RAISED where the statement references invalid numeric
 #   content under EC-DATA-INCOMPATIBLE checking, "not raised" where it does
 #   not.  A fatal condition ends the run, so one program per site.
+#
+# JOBS=N runs the same gates in N processes, each with its own work
+# directory: every Nth program of Gate 2, and the other gates dealt out
+# whole.  The parts' output follows, one after the other, then the totals.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CDIR="$(cd "$HERE/.." && pwd)"
+if [ "${JOBS:-1}" -gt 1 ] 2>/dev/null && [ -z "${PART:-}" ]; then
+    mkdir -p "$CDIR/out"
+    P="$(mktemp -d "$CDIR/out/parts.XXXXXX")"
+    [ -x "${S32_COBC:-$CDIR/out/s32-cobc}" ] && [ -f "${S32_LIBCOB:-$CDIR/libcob/libcob.s32o}" ] || "$CDIR/build.sh" >/dev/null || { echo "build failed"; exit 1; }
+    echo $$ > "$CDIR/out/harness.lock"
+    trap 'rm -rf "$P"; rm -f "$CDIR/out/harness.lock"' EXIT
+    for k in $(seq 1 "$JOBS"); do (PART="$k/$JOBS" bash "$HERE/run-tests.sh" > "$P/$k" 2>&1 < /dev/null; echo $? > "$P/$k.rc") & done
+    wait
+    pass=0; fail=0; bad=0
+    for k in $(seq 1 "$JOBS"); do
+        grep -v '^cobol: \|^$' "$P/$k"
+        t="$(grep '^cobol: [0-9]* passed, ' "$P/$k")"
+        if [ -z "$t" ]; then echo "cobol: part $k of $JOBS did not finish"; bad=1; tail -3 "$P/$k"; continue; fi
+        t="${t#cobol: }"; pass=$((pass + ${t%% *})); t="${t#*passed, }"; fail=$((fail + ${t%% *}))
+        [ "$(cat "$P/$k.rc")" = 0 ] || bad=1
+    done
+    echo
+    cat "$P"/[0-9]* | grep '^cobol: ' | grep -v '^cobol: [0-9]* passed, ' | sort -u
+    grep -h 'FAIL' "$P"/[0-9]* | grep '^  [^ ]*: *FAIL'
+    echo "cobol: $pass passed, $fail failed$([ "${ORACLE:-1}" = 0 ] && echo " (ORACLE=0: expected output only, GnuCOBOL not consulted)")"
+    exit $bad
+fi
+PART="${PART:-1/1}"; PARTN="${PART#*/}"; PARTK="${PART%/*}"
+mine() { [ $(($1 % PARTN)) = $((PARTK - 1)) ]; }        # is this number this part's
 ROOT="$(cd "$CDIR/.." && pwd)"
 # Tree paths by default; the same S32_* knobs compile.sh honours point the
 # suite at an installed copy (the slow32:cobol image: /opt/slow32).
@@ -130,8 +158,10 @@ mkdir -p "$CDIR/out"
 W="$(mktemp -d "$CDIR/out/tests.XXXXXX")"
 # build.sh refuses to rebuild under a running harness (a rebuild mid-run
 # mixes compilers); this run's own builds pass
-echo $$ > "$CDIR/out/harness.lock"; export S32_HARNESS=1
-trap 'rm -rf "$W"; rm -f "$CDIR/out/harness.lock"' EXIT
+export S32_HARNESS=1
+if [ "$PARTN" = 1 ]; then
+    echo $$ > "$CDIR/out/harness.lock"; trap 'rm -rf "$W"; rm -f "$CDIR/out/harness.lock"' EXIT
+else trap 'rm -rf "$W"' EXIT; fi            # (the lock is JOBS's own)
 
 oracle_cc() {   # oracle_cc out.orc [cobc args...]: compile under GnuCOBOL, cwd $W
     out="$1"; shift
@@ -222,6 +252,8 @@ if [ ! -x "$COBC" ] || [ ! -f "$LIBCOB" ]; then
     "$CDIR/build.sh" >/dev/null || { echo "build failed"; exit 1; }
 fi
 
+SKIPPED=""; GEN_SKIPPED=""
+if mine 0; then
 # --- Gate 0: the run-time libraries' symbols ---------------------------
 # s32-cobc refuses a program named like one (src/cobc/libsyms.h, cobol
 # ISSUES-139); the list must be the libraries' as built.  Exit 2: a
@@ -234,7 +266,6 @@ else report "libsyms" $rc "$(head -1 "$W/libsyms.log")"; fi
 # Gates 1 and 1b build host programs.  Without a host C compiler (the
 # slow32:cobol image has none) they are SKIPPED, and the summary says so:
 # a run that silently dropped two gates would read as a full one.
-SKIPPED=""; GEN_SKIPPED=""
 if ! command -v "$HOSTCC" >/dev/null 2>&1; then
     SKIPPED=" pictest bt_test wide_test ieee_test scredit_test scrnum_test scram_test"
     echo "SKIP  pictest  (no host C compiler: $HOSTCC)"
@@ -417,12 +448,16 @@ else
     if [ $btfail = 0 ]; then report "bt_test" 0 "6 shapes"; else report "bt_test" 1 "$(tail -1 "$W/bt.out")"; fi
 fi
 
+fi
+
 # --- Gate 2: programs --------------------------------------------------
 # tests/2002 is Stage B (docs/standards.md): free format, compiled with
 # -std=2002, the oracle with -std=cobol2002.  fixed/ and free/ are -std=85.
+pn=0
 for fmt in fixed free 2002 2014 2023; do
     for src in "$HERE/$fmt"/*.cbl; do
         [ -e "$src" ] || continue
+        pn=$((pn + 1)); mine $pn || continue
         name="$(basename "$src" .cbl)"
         exp="${src%.cbl}.expected"
         flag="-$fmt"; stdflag=""; ostd="-std=cobol85"
@@ -555,6 +590,7 @@ JSON
     done
 done
 
+if mine 1; then
 # --- Gate 3: refusals --------------------------------------------------
 for src in "$HERE/bad"/*.cbl; do
     [ -e "$src" ] || continue
@@ -618,6 +654,8 @@ for src in "$HERE/warn"/*.cbl; do
     report "warn/$name" 0 "$(echo $got | wc -w) point(s), silent by default"
 done
 
+fi
+
 # Gate 6 (exception sites): one program per line of a sites file, its
 # statement put into a template, all counted as one report so the tally
 # stays readable; the first failure is named.  template.cbl + sites.txt:
@@ -638,8 +676,10 @@ run_sites() {   # name template sites
     done < "$HERE/ecsites/$3"
     if [ -z "$esbad" ]; then report "$1" 0 "$esn sites"; else report "$1" 1 "$esbad"; fi
 }
+if mine 2; then
 run_sites ecsites template.cbl sites.txt
 run_sites ecsites/argfn argfn.cbl argfn.txt
+fi
 
 # Gate 5 (NIST): the CCVS-85 totals line must equal tests/ccvs-baseline.txt.
 # The suite runs in seconds, and outside this gate a MERGE regression sat
@@ -648,7 +688,8 @@ run_sites ecsites/argfn argfn.cbl argfn.txt
 # No tree is reported, never silent; CCVS=0 switches the gate off.
 CCVS_NOTE=""
 CCVS_TREE=${CCVS85:-$HOME/gnucobol-svn/tests/cobol85}
-if [ "${CCVS:-1}" = 0 ]; then
+if ! mine 3; then :
+elif [ "${CCVS:-1}" = 0 ]; then
     CCVS_NOTE="cobol: CCVS-85 NOT RUN -- switched off by CCVS=0"
 elif [ -d "$CCVS_TREE" ] && ! ls "$CCVS_TREE"/NC/*.CBL >/dev/null 2>&1; then
     # the harness without the programs (no newcob.val split into NC/, SQ/ ...):
@@ -712,7 +753,8 @@ fi
 # tree is reported, and NISTSQL_RUN=0 switches the gate off.
 NSQL_NOTE=""
 NSQL_TREE=${NISTSQL:-$HOME/refs/nist-sql}
-if [ "${NISTSQL_RUN:-1}" = 0 ]; then
+if ! mine 4; then :
+elif [ "${NISTSQL_RUN:-1}" = 0 ]; then
     NSQL_NOTE="cobol: NIST SQL NOT RUN -- switched off by NISTSQL_RUN=0"
 elif [ -d "$NSQL_TREE/pco" ] && command -v python3 >/dev/null 2>&1; then
     got="$(NISTSQL="$NSQL_TREE" "$HERE/nist-sql-run.sh" 2>/dev/null | tail -1)"
@@ -730,7 +772,8 @@ fi
 # names its program; run-gen.sh keeps the work directory when anything
 # disagrees.
 GEN_NOTE=""
-if [ "$ORACLE_ENGINE" = podman ] || [ "$ORACLE_ENGINE" = docker ]; then
+if ! mine 5; then :
+elif [ "$ORACLE_ENGINE" = podman ] || [ "$ORACLE_ENGINE" = docker ]; then
     for g in arith:70 edit:60 cond:60 string:40 table:50 flow:25 pos:40 part:60; do
         gname=${g%%:*}; gn=${g##*:}
         gout="$(GEN=$gname "$HERE/gen/run-gen.sh" 1 40 "$gn" 2>&1 | tail -1)"
@@ -753,7 +796,8 @@ fi
 # the slow32:cobol image does not carry: without it they are skipped and
 # said to be, as the host-compiler gates are (a missing generator made an
 # empty program and a bare FAIL, and cost the build fleet a round).
-if command -v python3 >/dev/null 2>&1 || [ -n "${GENDIR:-}" ]; then      # GENDIR: the programs pre-generated (gen/run-flag.sh)
+if ! mine 6; then :
+elif command -v python3 >/dev/null 2>&1 || [ -n "${GENDIR:-}" ]; then      # GENDIR: the programs pre-generated (gen/run-flag.sh)
     fout="$(GEN=loop "$HERE/gen/run-flag.sh" -fno-loop-reg 1 60 2>&1 | tail -1)"
     case "$fout" in
         "all 60 the same"*) report "gen/loop" 0 "60 programs, with the registers and without" ;;
@@ -801,12 +845,14 @@ fi
 # Gate 8 (sanitizers): the compiler itself, built with the address and
 # undefined-behavior sanitizers, over every source there is (sanitize.sh)
 SAN_NOTE=""
+if mine 7; then
 sout="$("$HERE/sanitize.sh" 2>&1 | tail -1)"
 case "$sout" in
     *"no findings")  report "sanitize" 0 "${sout#sanitize: }" ;;
     *"NOT RUN"*)     SAN_NOTE="cobol: $sout" ;;
     *)               report "sanitize" 1 "$sout" ;;
 esac
+fi
 
 echo
 case "$ORACLE_ENGINE" in
@@ -820,7 +866,7 @@ case "$ORACLE_ENGINE" in
 esac
 if [ -n "$GCOBOL_ENGINE" ]; then
     echo "cobol: second oracle $GCOBOL_IMAGE under $GCOBOL_ENGINE: $GC_AGREE agree, $GC_DIFF differ, $GC_REFUSED refused, $GC_SKIP skipped${GC_DIFF:+}"
-    if [ -s "$W/gcobol-differs.txt" ]; then cp "$W/gcobol-differs.txt" "$CDIR/out/gcobol-differs.txt"; echo "cobol: gcobol's disagreements are in out/gcobol-differs.txt"; fi
+    if [ -s "$W/gcobol-differs.txt" ]; then d="gcobol-differs$([ "$PARTN" = 1 ] || echo "-$PARTK").txt"; cp "$W/gcobol-differs.txt" "$CDIR/out/$d"; echo "cobol: gcobol's disagreements are in out/$d"; fi
 elif [ "${GCOBOL:-1}" != 0 ]; then
     echo "cobol: no $GCOBOL_IMAGE image: the second oracle was not consulted"
 fi

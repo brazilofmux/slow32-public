@@ -175,7 +175,7 @@ static int rw_line_reps(const RLine *ln) { return ln->nlines ? ln->nlines : ln->
  * until it fits (cob_rw_fit) */
 static void emit_rw_fit(Report *r, RGroup *g, int is_body)
 {
-    if (!g->nl) return;
+    if (!g->nl || g->l[0].none) return;
     int Lagain = new_label(), Lfits = new_label();
     emit_label(Lagain);
     emit_call("cob_rw_fit_begin");
@@ -203,6 +203,19 @@ static void emit_rw_fit(Report *r, RGroup *g, int is_body)
     emit_jump(Lagain);
     emit_label(Lfits);
 }
+/* the USE BEFORE REPORTING procedure of a group, performed */
+static void emit_rw_use(const RGroup *g)
+{
+    int Lret = new_label();
+    char lab[32]; snprintf(lab, sizeof lab, ".L%d", Lret);
+    emit_call("cob_rw_use_in");                   /* a GENERATE, INITIATE or TERMINATE reached from here is EC-FLOW-REPORT */
+    emit_para_cell("r3", g_unit, g->use_sec);
+    emit_la("r4", lab);
+    emit_call("cob_perform_push");
+    emit("\tjal r0, .Lp%d_%d", g_unit, g->use_sec);
+    emit_label(Lret);
+    emit_call("cob_rw_use_out");
+}
 static void emit_report_group(Report *r, RGroup *g)
 {
     int is_body = g->type == RG_DETAIL || g->type == RG_CONTROL_HEADING ? 1
@@ -210,21 +223,8 @@ static void emit_report_group(Report *r, RGroup *g)
     int Lsupp = -1;
     int Lgroup_absent = -1;
     if (g->present_tp) { Lgroup_absent = new_label(); rw_present(g->present_tp, Lgroup_absent); }   /* PRESENT WHEN on the 01: the group omitted (13.18.41.4 rule 2b) */
-    if (g->type == RG_REPORT_FOOTING && g->nl) {
-        emit_report_addr("r3", r);
-        emit_li("r4", g->l[0].abs); emit_li("r5", g->l[0].plus);
-        emit_call("cob_rw_rf_begin");
-    }
     if (g->use_sec >= 0) {
-        int Lret = new_label();
-        char lab[32]; snprintf(lab, sizeof lab, ".L%d", Lret);
-        emit_call("cob_rw_use_in");                   /* a GENERATE, INITIATE or TERMINATE reached from here is EC-FLOW-REPORT */
-        emit_para_cell("r3", g_unit, g->use_sec);
-        emit_la("r4", lab);
-        emit_call("cob_perform_push");
-        emit("\tjal r0, .Lp%d_%d", g_unit, g->use_sec);
-        emit_label(Lret);
-        emit_call("cob_rw_use_out");
+        emit_rw_use(g);
         Lsupp = new_label();
         emit_rw_ldw(r, RW_OFF_SUPPRESS, "r2");
         int Lrender = new_label();
@@ -234,8 +234,14 @@ static void emit_report_group(Report *r, RGroup *g)
         emit_label(Lrender);
     }
     if (is_body) emit_rw_fit(r, g, is_body);
+    if (g->type == RG_REPORT_FOOTING && g->nl && !g->l[0].none) {
+        emit_report_addr("r3", r);
+        emit_li("r4", g->l[0].abs); emit_li("r5", g->l[0].plus); emit_li("r6", g->l[0].np);
+        emit_call("cob_rw_rf_begin");
+    }
     for (int i = 0; i < g->nl; i++) {
         RLine *ln = &g->l[i];
+        if (ln->none) break;                    /* a group that prints nothing */
         /* the line's repetitions (2002): a multiple LINE clause's numbers, or
          * OCCURS (vertical, STEP or the relative number); VARYING stepped
          * between; PRESENT WHEN on the entry skips the line */
@@ -492,12 +498,14 @@ static void emit_rw_generate(Report *r, RGroup *det)
     for (int k = 0; k < r->ng; k++) if (r->g[k].type == RG_REPORT_HEADING) emit_report_group(r, &r->g[k]);
     {
         int Lpg = new_label();
-        emit_rw_ldw(r, 52, "r2");                   /* next_page: an RH that kept the page to itself */
-        emit("\tbne r2, r0, .L%d", Lpg);
+        emit_rw_ldw(r, 52, "r2");                   /* next_page: a REPORT HEADING that kept the page to itself */
+        emit("\tbeq r2, r0, .L%d", Lpg);
+        emit_report_addr("r3", r);
+        emit_call("cob_rw_page_end");
+        emit_label(Lpg);
         emit_report_addr("r3", r);
         emit_call("cob_rw_first_page");
         for (int k = 0; k < r->ng; k++) if (r->g[k].type == RG_PAGE_HEADING) emit_report_group(r, &r->g[k]);
-        emit_label(Lpg);
     }
     for (int L = 0; L <= r->nctl; L++)
         for (int k = 0; k < r->ng; k++)
@@ -557,8 +565,16 @@ static void emit_rw_generate(Report *r, RGroup *det)
         }
     }
     emit_label(Lbody);
-    emit_rw_subtotals(r, det);
+    /* GENERATE report-name of a report with one detail: all that GENERATE of
+     * that detail does, its UPON sums and USE procedure too, but no line of
+     * it (X3.23-1985 XIII 3.20.4 rule 11; 2023 14.9.16.4 rule 2) */
+    RGroup *sole = det;
+    int nde = 0;
+    if (!det) for (int k = 0; k < r->ng; k++) if (r->g[k].type == RG_DETAIL) { sole = &r->g[k]; nde++; }
+    if (nde > 1) sole = NULL;
+    emit_rw_subtotals(r, sole);
     if (det) emit_report_group(r, det);
+    else if (sole && sole->use_sec >= 0) { emit_rw_use(sole); emit_rw_stw_imm(r, RW_OFF_SUPPRESS, 0); }
 }
 
 static void parse_terminate_1(Report *r);

@@ -3561,8 +3561,10 @@ int cob_close_lock(cob_file *f)
 }
 
 static int cob_close_1(cob_file *f);
+static void rw_close(cob_file *f);
 int cob_close(cob_file *f)
 {
+    rw_close(f);
     int rc = cob_close_1(f);
     if (lk_active) {                           /* the file lock and the record locks go with the connector (9.1.15, 9.1.16) */
         lk_release_all(f);
@@ -6982,16 +6984,15 @@ void cob_rw_code(cob_report *r, const char *p, int n)
     memcpy(rwcodes[k].v, p, (size_t)n); rwcodes[k].n = n;
 }
 
+static void rw_flush(void);
 static void rw_put_line(cob_report *r, const char *p, int n)
 {
+    rw_flush();
     cob_file *f = r->file;
     const struct rw_code *code = NULL;
     for (int k = 0; k < nrwcodes; k++) if (rwcodes[k].r == r) code = &rwcodes[k];
     if (!f->open_mode || !f->fp) cob_fatal("GENERATE: the report's print file is not open");
     unsigned cn = code ? (unsigned)code->n : 0;
-    /* the blank lines a NEXT GROUP owes, now that a line follows them;
-     * LINE-COUNTER counted them when the clause ran */
-    while (r->owed > 0) { r->owed--; r->line_counter--; rw_put_line(r, "", 0); }
     if (f->org != COB_ORG_LINESEQ && f->recsize) {
         /* a record-oriented print file: each line is one record, space-filled */
         if (cn > f->recsize) cn = f->recsize;
@@ -6999,19 +7000,64 @@ static void rw_put_line(cob_report *r, const char *p, int n)
         unsigned room = f->recsize - cn, m = (unsigned)n < room ? (unsigned)n : room;
         fwrite(p, 1, m, (FILE *)f->fp);
         for (unsigned k = m; k < room; k++) fputc(' ', (FILE *)f->fp);
-        r->line_counter++;
+        r->paper++;
         return;
     }
     while (n > 0 && p[n - 1] == ' ') n--;
     if (cn) fwrite(code->v, 1, cn, (FILE *)f->fp);
     if (n) fwrite(p, 1, n, (FILE *)f->fp);
     fputc('\n', (FILE *)f->fp);
-    r->line_counter++;
+    r->paper++;
 }
 
-static void rw_blank_to(cob_report *r, int line)   /* blank lines up to, not including, line */
+/* a line that a LINE PLUS 0 may still go over (2023 13.18.35.4 rule 3: its
+ * non-space characters replace those of the line before): of a report that
+ * has such a line, each one is kept in rw_line until the paper moves on */
+static cob_report *rw_held;
+static struct { char line[RW_WIDTH]; unsigned char kind[RW_WIDTH]; int off[RW_WIDTH], len[RW_WIDTH]; } rw_under;
+static int rw_over;                 /* the line being made goes over rw_under */
+
+static void rw_overlay(void)
 {
-    while (r->line_counter < line - 1) rw_put_line(r, "", 0);
+    for (int c = 0; c < RW_WIDTH; c++) {
+        if (rw_kind[c] || rw_line[c] != ' ') {
+            /* what was half under it is gone */
+            if (rw_under.kind[c] == 2 && rw_kind[c] != 2) { rw_under.kind[c - 1] = 0; rw_under.line[c - 1] = ' '; }
+            if (c + 1 < RW_WIDTH && rw_under.kind[c + 1] == 2 && rw_kind[c + 1] != 2) { rw_under.kind[c + 1] = 0; rw_under.line[c + 1] = ' '; }
+            rw_under.line[c] = rw_line[c]; rw_under.kind[c] = rw_kind[c]; rw_under.off[c] = rw_off[c]; rw_under.len[c] = rw_len[c];
+        }
+    }
+    memcpy(rw_line, rw_under.line, sizeof rw_line); memcpy(rw_kind, rw_under.kind, sizeof rw_kind);
+    memcpy(rw_off, rw_under.off, sizeof rw_off); memcpy(rw_len, rw_under.len, sizeof rw_len);
+}
+
+static void rw_compose(cob_report *r)           /* rw_line and its clusters, to the paper */
+{
+    if (rw_out_cap < RW_WIDTH + rw_pool_n) {
+        rw_out_cap = RW_WIDTH + rw_pool_n;
+        rw_out = realloc(rw_out, (size_t)rw_out_cap);
+        if (!rw_out) cob_fatal("out of memory");
+    }
+    int k = 0;
+    for (int c = 0; c < RW_WIDTH; c++) {
+        if (rw_kind[c] == 0) rw_out[k++] = rw_line[c];
+        else if (rw_kind[c] == 1) { memcpy(rw_out + k, rw_pool + rw_off[c], (size_t)rw_len[c]); k += rw_len[c]; }
+    }
+    rw_put_line(r, rw_out, k);
+}
+
+static void rw_flush(void)
+{
+    cob_report *r = rw_held;
+    if (!r) return;
+    rw_held = NULL;
+    r->paper--;                     /* counted when it was held */
+    rw_compose(r);
+}
+
+static void rw_blank_to(cob_report *r, int line)   /* the paper at this line: blank lines before it */
+{
+    while (r->paper < line - 1) rw_put_line(r, "", 0);
 }
 
 /* INITIATE: LINE-COUNTER 0, PAGE-COUNTER 1 (X3.23 VIII-53 3.2.4); the
@@ -7030,7 +7076,7 @@ void cob_rw_initiate(cob_report *r)
     r->active = 1;
     r->line_counter = 0; r->page_counter = 1; r->body_seen = 0; r->page_started = 0;
     r->first_gen = 0; r->brk = 0; r->next_line = 0; r->next_page = 0; r->suppress = 0;
-    r->gi_pending = ~0;
+    r->gi_pending = ~0; r->paper = 0;
 }
 int cob_rw_page_started(cob_report *r) { return r->page_started; }
 void cob_rw_first_page(cob_report *r) { r->page_started = 1; }
@@ -7041,11 +7087,14 @@ void cob_rw_first_page(cob_report *r) { r->page_started = 1; }
  * GnuCOBOL puts a group's remaining lines when they spill onto a new
  * page.  A report without PAGE has no first body group of a page: every
  * line is its integer past LINE-COUNTER (XIII, first print line rule 4d;
- * 2023 13.18.35.4 rule 5c) */
+ * 2023 13.18.35.4 rule 5c).  A REPORT or PAGE HEADING that is the first on
+ * its page counts from the line before HEADING (tables 1 and 2, rule 3b);
+ * a PAGE HEADING after the REPORT HEADING, from LINE-COUNTER */
 static int rw_target(cob_report *r, int abs, int plus, int is_body)
 {
     if (abs) return abs;
     if (is_body && !r->body_seen && r->page_limit) return r->next_line ? r->next_line + 1 : r->first_detail;     /* after the integer NEXT GROUP saved, the line after it (XIII, first print line rule 4b; 2023 13.18.37.4 rule 4a3) */
+    if (!is_body && !r->line_counter && r->page_limit) return r->heading - 1 + plus;
     return r->line_counter + plus;
 }
 
@@ -7056,7 +7105,8 @@ static int rw_body_bound(cob_report *r, int is_body) { return is_body == 2 ? r->
  * the verdict, 1 for a page advance and the test again.  The group goes to
  * the page whole or not at all, as far as its last line with something to
  * print (docs/report-writer.md).  An absolute first line must be past
- * LINE-COUNTER, or past the integer NEXT GROUP saved; a relative one makes
+ * LINE-COUNTER, or past the integer NEXT GROUP saved (saved on this page, it
+ * always means the next: 2023 13.18.37.4 rule 4a); a relative one makes
  * a trial sum; NEXT PAGE wants a page with no body group on it.  A group
  * the saved integer leaves no room for has the next page, without it. */
 static int rw_trial, rw_trial_n, rw_trial_last, rw_trial_no;
@@ -7066,29 +7116,25 @@ void cob_rw_fit_line(cob_report *r, int abs, int plus, int is_body, int how)    
     if (rw_trial_n++) rw_trial = abs ? abs : rw_trial + plus;
     else {
         rw_trial = rw_target(r, abs, plus, is_body);
-        if (r->body_seen ? (how & 2) || (abs && abs <= r->line_counter) : abs && r->next_line && abs <= r->next_line) rw_trial_no = 1;
+        if (r->body_seen ? r->next_line || (how & 2) || (abs && abs <= r->line_counter) : abs && r->next_line && abs <= r->next_line) rw_trial_no = 1;
     }
     if (how & 1) rw_trial_last = rw_trial;
 }
 int cob_rw_fit(cob_report *r, int is_body)
 {
     if (!rw_trial_n) return 0;                      /* nothing to present */
-    if (!r->page_started || r->next_page) return 1;
     if (!r->body_seen && !r->next_line) return 0;
     if (!rw_trial_no && rw_trial_last <= rw_body_bound(r, is_body)) return 0;
-    if (!r->body_seen) r->next_line = 0;
+    if (!r->body_seen) { r->line_counter = r->next_line; r->next_line = 0; }
     return 1;
 }
 
-/* end the page: pad to PAGE LIMIT (when anything was printed), count it */
+/* end the page: the paper to PAGE LIMIT, the page counted */
 void cob_rw_page_end(cob_report *r)
 {
-    if (r->page_started || r->line_counter) {           /* (or the REPORT HEADING has a page to itself) */
-        while (r->line_counter < r->page_limit) rw_put_line(r, "", 0);
-        r->page_counter++;
-    }
-    r->page_started = 1;
-    r->line_counter = 0; r->body_seen = 0;
+    rw_blank_to(r, r->page_limit + 1);
+    r->page_counter++;
+    r->paper = 0; r->line_counter = 0; r->body_seen = 0;
     r->next_page = 0;
     r->gi_pending = ~0;                 /* GROUP INDICATE prints again after a page advance */
 }
@@ -7103,13 +7149,20 @@ static int rw_hcol;
 void cob_rw_line_begin(cob_report *r, int abs, int plus, int is_body)
 {
     int target = rw_target(r, abs, plus, is_body);
-    if (target < r->line_counter + 1) target = r->line_counter + 1;
+    rw_over = rw_held == r && target == r->paper;
+    if (rw_over) {
+        memcpy(rw_under.line, rw_line, sizeof rw_line); memcpy(rw_under.kind, rw_kind, sizeof rw_kind);
+        memcpy(rw_under.off, rw_off, sizeof rw_off); memcpy(rw_under.len, rw_len, sizeof rw_len);
+    } else {
+        rw_flush();
+        if (target < r->paper + 1) target = r->paper + 1;
+    }
     rw_blank_to(r, target);
     r->line_counter = target;
     rw_hcol = 0;
     memset(rw_line, ' ', RW_WIDTH);
     memset(rw_kind, 0, RW_WIDTH);
-    rw_pool_n = 0;
+    if (!rw_over) rw_pool_n = 0;
 }
 
 /* columns [a, b) become plain bytes; half a double-width character left
@@ -7173,18 +7226,9 @@ void cob_rw_field_rel(int n, const cob_desc *dd, const void *src, const cob_desc
 
 void cob_rw_line_write(cob_report *r, int is_body)
 {
-    r->line_counter--;                  /* rw_put_line counts it again */
-    if (rw_out_cap < RW_WIDTH + rw_pool_n) {
-        rw_out_cap = RW_WIDTH + rw_pool_n;
-        rw_out = realloc(rw_out, (size_t)rw_out_cap);
-        if (!rw_out) cob_fatal("out of memory");
-    }
-    int k = 0;
-    for (int c = 0; c < RW_WIDTH; c++) {
-        if (rw_kind[c] == 0) rw_out[k++] = rw_line[c];
-        else if (rw_kind[c] == 1) { memcpy(rw_out + k, rw_pool + rw_off[c], (size_t)rw_len[c]); k += rw_len[c]; }
-    }
-    rw_put_line(r, rw_out, k);
+    if (rw_over) { rw_overlay(); rw_over = 0; }
+    else if (r->overlays) { rw_held = r; r->paper++; }
+    else rw_compose(r);
     if (is_body) { r->body_seen = 1; r->next_line = 0; }
 }
 
@@ -7195,56 +7239,45 @@ void cob_rw_line_write(cob_report *r, int is_body)
  * TERMINATE padding that page). */
 int cob_rw_line_overflows(cob_report *r, int abs, int plus, int is_body)
 {
-    if (!is_body || !r->page_started) return 0;
-    if (r->next_page) return 1;
+    if (!is_body) return 0;
     return rw_target(r, abs, plus, is_body) > rw_body_bound(r, is_body);
 }
 
-/* NEXT GROUP, after its group presented (X3.23 VIII: the final-setting
- * rules, reduced to their effect): an integer ahead of the position
- * moves LINE-COUNTER there; one behind saves itself for the next page;
- * PLUS spaces down; NEXT PAGE defers the next body group to a new page */
+/* NEXT GROUP, after its group: LINE-COUNTER alone moves, the paper when a
+ * line is printed there (X3.23-1985 XIII tables 1, 3 and 4, the final
+ * LINE-COUNTER settings; 2023 13.18.37.4).  Of a body group: an integer
+ * ahead is LINE-COUNTER, one that is not is saved for the next page;
+ * PLUS stops at FOOTING; and LINE-COUNTER at FOOTING is what leaves no
+ * room for another body group on the page.  kind: 1 integer, 2 PLUS,
+ * 3 NEXT PAGE; + 16 for a REPORT HEADING or PAGE FOOTING */
 void cob_rw_next_group(cob_report *r, int kind, int n)
 {
-    if (kind & 16) {                    /* of a REPORT HEADING or PAGE FOOTING: LINE-COUNTER moves, no body group being concerned */
-        if (kind == 19) r->next_page = 1;
-        else if (!r->page_limit) { r->line_counter += n; r->owed += n; }
-        else for (int to = kind == 17 ? n : r->line_counter + n; r->line_counter < to && r->line_counter < r->page_limit; ) rw_put_line(r, "", 0);
-        return;
-    }
-    if (kind == 1) {
-        if (n > r->line_counter && n <= r->page_limit) { while (r->line_counter < n) rw_put_line(r, "", 0); }
-        else { r->next_page = 1; r->next_line = n; }
-    } else if (kind == 2) {
-        /* a report without PAGE: the clause sets LINE-COUNTER (2023
-         * 13.18.37.4 rule 2), and the paper moves only when another line
-         * of the report is printed -- none after the last group (cobol
-         * ISSUES-148) */
-        if (!r->page_limit) { r->line_counter += n; r->owed += n; return; }
-        if (r->line_counter + n >= r->footing) r->next_page = 1;       /* LINE-COUNTER is FOOTING then, and nothing more fits (6b; 2023 rule 4b) */
-        else for (int i = 0; i < n; i++) rw_put_line(r, "", 0);
-    } else r->next_page = 1;
+    if (kind == 19) r->next_page = 1;
+    else if (kind == 17) r->line_counter = n;
+    else if (kind == 18 || !r->page_limit) r->line_counter += n;
+    else if (kind == 1) {
+        if (r->line_counter < n) r->line_counter = n;
+        else { r->next_line = n; r->line_counter = r->footing; }
+    } else if (kind == 2 && r->line_counter + n < r->footing) r->line_counter += n;
+    else r->line_counter = r->footing;
 }
 
-/* the REPORT FOOTING's place (X3.23 VIII Table 5, as cobc370 derived
- * it): after the PAGE FOOTING when one printed, else from the FOOTING
- * line; a footing that cannot fit takes a page of its own, with no
- * PAGE HEADING after the eject (2.21.4(3)a) */
-void cob_rw_rf_begin(cob_report *r, int abs, int plus)
+/* the REPORT FOOTING's place (X3.23-1985 XIII table 5): after the PAGE
+ * FOOTING when one printed, else from the FOOTING line; with NEXT PAGE, or
+ * when it does not fit, a page of its own, with no PAGE HEADING */
+void cob_rw_rf_begin(cob_report *r, int abs, int plus, int np)
 {
-    if (!r->page_started || !r->page_limit) return;     /* no PAGE: the next line, by its own LINE clause */
-    /* in this engine LINE-COUNTER is the paper: positioning writes lines */
-    while (r->line_counter < r->footing) rw_put_line(r, "", 0);
-    if (abs ? abs <= r->line_counter : r->line_counter + plus > r->page_limit) {
-        while (r->line_counter < r->page_limit) rw_put_line(r, "", 0);
-        r->page_counter++; r->line_counter = 0; r->body_seen = 0;
-    }
+    if (!r->page_limit) return;         /* no PAGE: the next line, by its own LINE clause */
+    if (r->line_counter < r->footing) r->line_counter = r->footing;
+    if (np || (abs ? abs <= r->line_counter : r->line_counter + plus > r->page_limit)) cob_rw_page_end(r);
 }
+
+static void rw_close(cob_file *f) { if (rw_held && rw_held->file == f) rw_flush(); }     /* closed with no TERMINATE */
 
 void cob_rw_terminate(cob_report *r)
 {
-    if (r->page_started) while (r->line_counter < r->page_limit) rw_put_line(r, "", 0);
-    r->owed = 0;
+    if (r->page_started) rw_blank_to(r, r->page_limit + 1);
+    if (rw_held == r) rw_flush();
     r->active = 0;
 }
 

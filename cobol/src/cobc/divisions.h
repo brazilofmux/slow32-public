@@ -1150,6 +1150,8 @@ static void rw_layout_check(Report *r, int paged)
         /* NEXT GROUP */
         if (g->next_kind && (g->type == RG_REPORT_FOOTING || g->type == RG_PAGE_HEADING))
             die_at(g->line, "NEXT GROUP is not for a %s group (X3.23-1985 XIII 3.16.3 rule 5)", rg_type_name(g->type));
+        if (g->next_kind && (!g->nl || g->l[0].none))
+            die_at(g->line, "NEXT GROUP in a report group with no LINE (X3.23-1985 XIII 3.16.3 rule 1)");
         if (g->next_kind == 3 && g->type == RG_PAGE_FOOTING)
             die_at(g->line, "NEXT GROUP NEXT PAGE is not for a PAGE FOOTING group (X3.23-1985 XIII 3.16.3 rule 4)");
         if (!paged && (g->next_kind == 1 || g->next_kind == 3))
@@ -1158,6 +1160,7 @@ static void rw_layout_check(Report *r, int paged)
         int seen_rel = 0, last_abs = 0;
         for (int k = 0; k < g->nl; k++) {
             RLine *ln = &g->l[k];
+            if (ln->none) continue;
             if (ln->np && k > 0) die_at(ln->line, "NEXT PAGE is in the first LINE clause of a group, once (X3.23-1985 XIII 3.15.3 rule 6)");
             if (ln->np && !isbody && g->type != RG_REPORT_FOOTING)
                 die_at(ln->line, "LINE ... NEXT PAGE is for body groups and the REPORT FOOTING, not a %s group (X3.23-1985 XIII 3.15.3 rule 7)", rg_type_name(g->type));
@@ -1330,7 +1333,7 @@ static void parse_rd(void)
     if (!r->heading) r->heading = 1;
     if (!r->first_detail) r->first_detail = r->heading;
     if (!r->last_detail) r->last_detail = r->footing ? r->footing : r->page_limit;
-    if (!r->footing) r->footing = r->page_limit;
+    if (!r->footing) r->footing = pg_l ? r->last_detail : r->page_limit;      /* X3.23-1985 XIII 3.8.4 rules 2c-2e; 2023 13.18.39.4 rule 3 */
     /* LINE-COUNTER and PAGE-COUNTER: four-byte unsigned cells of the report block */
     for (int which = 0; which < 2; which++) {
         Sym *c = sym_new();
@@ -1381,7 +1384,7 @@ static void parse_rd(void)
             while (nlstk && lstk[nlstk - 1] >= lvl) nlstk--;       /* entries this one is not under */
             /* the entry's clauses */
             int has_line = 0, labs = 0, lplus = 0, is_field = 0, lnp = 0;
-            int mlines = 0, nmline = 0, mline[8];     /* a multiple LINE clause: the numbers (negative: PLUS steps) */
+            int mlines = 0, nmline = 0, mline[8], lrel = 0;     /* a multiple LINE clause: the numbers (negative: PLUS steps) */
             int present_tp = 0;                       /* PRESENT WHEN condition-1 */
             int occ = 0, occ_to = 0, occ_dep_tp = 0, occ_step = 0;   /* OCCURS format 3 */
             int vary_sym = 0, vary_from_tp = 0, vary_by_tp = 0;      /* VARYING */
@@ -1415,10 +1418,10 @@ static void parse_rd(void)
                 }
                 if (accept_word("line") || accept_word("lines")) {
                     accept_word("number"); accept_word("numbers"); accept_word("is"); accept_word("are");
-                    if (accept_word("plus")) { if (cur()->kind != T_NUM) die_at(t->line, "expected a number after LINE PLUS"); lplus = atoi(cur()->s); advance(); }
-                    else if (at_op("+")) { advance(); if (cur()->kind != T_NUM) die_at(t->line, "expected a number after LINE +"); lplus = atoi(cur()->s); advance(); }
+                    if (accept_word("plus")) { if (cur()->kind != T_NUM) die_at(t->line, "expected a number after LINE PLUS"); lplus = atoi(cur()->s); lrel = 1; advance(); }
+                    else if (at_op("+")) { advance(); if (cur()->kind != T_NUM) die_at(t->line, "expected a number after LINE +"); lplus = atoi(cur()->s); lrel = 1; advance(); }
                     else if (cur()->kind == T_NUM) {
-                        if (cur()->s[0] == '+') lplus = atoi(cur()->s + 1);      /* "+1" read as a signed literal */
+                        if (cur()->s[0] == '+') { lplus = atoi(cur()->s + 1); lrel = 1; }     /* "+1" read as a signed literal */
                         else if (cur()->s[0] == '-') die_at(t->line, "LINE cannot be negative");
                         else labs = atoi(cur()->s);
                         advance();
@@ -1433,13 +1436,15 @@ static void parse_rd(void)
                         if (cur()->kind != T_NUM) die_at(t->line, "expected a line number");
                         int v = atoi(cur()->s[0] == '+' ? cur()->s + 1 : cur()->s); if (cur()->s[0] == '+') rel = 1; advance();
                         if (nmline == 8) die_at(t->line, "more than 8 LINE numbers in one clause");
-                        if ((rel != 0) != (mline[0] < 0)) die_at(t->line, "a multiple LINE clause is all absolute or all PLUS (2023 13.18.35.3 rule 10)");
+                        if ((rel != 0) != lrel) die_at(t->line, "a multiple LINE clause is all absolute or all PLUS (2023 13.18.35.3 rule 10)");
                         if (!rel && v <= (mline[nmline - 1])) die_at(t->line, "the numbers of a multiple LINE clause increase (2023 13.18.35.3 rule 10)");
                         mline[nmline++] = rel ? -v : v;
                     }
                     if (accept_word("on")) { expect_word("next"); expect_word("page"); lnp = 1; }
                     else if (labs && at_word("next") && is_word(peek(1), "page")) { advance(); advance(); lnp = 1; }
-                    if (!lnp && !labs && !lplus) die_at(t->line, "LINE needs a number");
+                    if (!lnp && !labs && !lrel) die_at(t->line, "LINE 0: the lines of a page are numbered from 1");
+                    if (lrel && !lplus && !nmline) r->overlays = 1;
+                    for (int k = 0; k < nmline; k++) if (!mline[k]) r->overlays = 1;       /* PLUS 0: over the line before */
                     if (labs > 999 || lplus > 999) die_at(t->line, "LINE: at most three significant digits (X3.23-1985 XIII 3.15.3 rule 1)");
                     if (r->page_limit && labs > r->page_limit) die_at(t->line, "LINE %d is past PAGE LIMIT %d", labs, r->page_limit);
                     if (nlstk) die_at(t->line, "a LINE clause in an entry under another with LINE (X3.23-1985 XIII 3.9.3 rule 9, 3.15.3 rule 2)");
@@ -1666,9 +1671,12 @@ static void parse_rd(void)
             if (occ && has_line && labs && !occ_step) die_at(eline, "OCCURS on an absolute LINE needs STEP (2023 13.18.38.3 rule 25a)");
             if (occ && is_field && !has_line && !fd.col_rel && fd.column && !occ_step) die_at(eline, "OCCURS on an absolute COLUMN needs STEP (2023 13.18.38.3 rule 25c)");
             if (has_line) {
+                RField *held = NULL; int nheld = 0, cheld = 0;
+                if (g->nl == 1 && g->l[0].none) { held = g->l[0].f; nheld = g->l[0].nf; cheld = g->l[0].fcap; g->nl = 0; }   /* unprinted entries before the first LINE go with it, first */
                 if (g->nl == g->lcap) { g->lcap = g->lcap ? g->lcap * 2 : 4; g->l = realloc(g->l, g->lcap * sizeof *g->l); }
                 RLine *ln = &g->l[g->nl++];
                 memset(ln, 0, sizeof *ln);
+                ln->f = held; ln->nf = nheld; ln->fcap = cheld;
                 ln->line = eline; ln->abs = labs; ln->plus = lplus; ln->np = lnp;
                 ln->present_tp = present_tp;
                 if (mlines) { ln->nlines = nmline; for (int k = 0; k < nmline; k++) ln->lines[k] = mline[k]; }
@@ -1681,7 +1689,12 @@ static void parse_rd(void)
             else if (!has_line && !first && (present_tp || occ || vary_sym))
                 die_at(eline, "PRESENT WHEN, OCCURS and VARYING on a report group entry that is neither a line nor a printable item are not implemented");
             if (is_field) {
-                if (!g->nl) die_at(eline, "a printable entry of report group '%s' before any LINE", g->name);
+                if (!g->nl) {
+                    if (fd.column) die_at(eline, "a printable entry of report group '%s' before any LINE", g->name);
+                    g->lcap = 4; g->l = xmalloc(g->lcap * sizeof *g->l); g->nl = 1;
+                    memset(&g->l[0], 0, sizeof g->l[0]);
+                    g->l[0].line = eline; g->l[0].none = 1;
+                }
                 RLine *ln = &g->l[g->nl - 1];
                 if (fd.has_sum) {
                     /* the sum counter: a signed item sized by the entry's
@@ -1766,7 +1779,6 @@ static void parse_rd(void)
             }
             first = 0;
         }
-        if (!g->nl) die_at(g->line, "report group '%s' has no LINE", g->name);
     }
     rw_layout_check(r, pg_given);
 }

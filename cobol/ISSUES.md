@@ -7359,3 +7359,30 @@ Also found first in cobc370.
   the compiler.  One whose place depends on a PRESENT WHEN still does.
 
 Tests bad/rw85-column-zero, -past-line and -past-record.
+
+### 163. Report Writer: what random reports found (2026-12-28, fixed)
+
+`regression/fuzz/cobrpt.py` writes random reports and the paper each must
+print, by a model of X3.23-1985 module XIII and 2023 13.18.  Wrong here:
+
+- An RD with LAST DETAIL and no FOOTING gave FOOTING the PAGE LIMIT: it is
+  LAST DETAIL's integer (3.8.4 rule 2e), so control footings went lower on
+  the page than they may.
+- LINE-COUNTER after NEXT GROUP was the last line printed where the text has
+  FOOTING: after NEXT PAGE, an integer kept for the next page, and a PLUS
+  that reaches FOOTING (3.10, table 3, rules 6a to 6c).  LINE-COUNTER was the
+  paper's position; the two are now apart.
+- A REPORT HEADING or PAGE HEADING with a relative first line counted from
+  line 0, not from HEADING (tables 1 and 2, rule 3b).
+- A REPORT FOOTING with LINE n NEXT PAGE went on the last page when line n
+  was free there: it has a page of its own (table 5).  Its page was also
+  ended before its USE procedure ran, and even when that said SUPPRESS.
+- GENERATE report-name of a report with one detail gave nothing to counters
+  with UPON, and did not perform the detail's USE procedure (3.20.4 rule 11).
+- After a REPORT HEADING on a page of its own, the page heading waited for the
+  first body group, and a PAGE FOOTING could come with it.
+- LINE PLUS 0 was refused: integer-2 may be zero (3.15.3 rule 1).
+- A report group with no LINE was refused.  It prints nothing and is legal:
+  a detail only summed, a control footing with only counters.
+
+Test free/rwgroups; bad/rw85-next-group-no-line.

@@ -219,9 +219,18 @@ standard's tables (its slices 3-5, which IKFCBL00 corroborated):
   applied only at its own break level (2.15.4(3)); at TERMINATE that is
   FINAL when the report has it. An integer not past LINE-COUNTER is kept,
   and the next page's first group starts on the line after it, or if it
-  does not fit there on one page more, without it. In this engine
-  LINE-COUNTER is the paper, so positioning writes blank records --
-  the register-vs-paper split cobc370 hit is designed out.
+  does not fit there on one page more, without it. LINE-COUNTER moves
+  at once and the paper when a line is printed there: after NEXT PAGE,
+  after an integer kept for the next page, and after a PLUS that reaches
+  it, LINE-COUNTER is the FOOTING line, which is what leaves no room for
+  another body group (table 3, rule 6). Until 2026-12-28 LINE-COUNTER
+  was the paper and a program that read it saw the last line instead
+  (cobol ISSUES-163).
+- **LINE PLUS 0** goes over the line before it: its characters other
+  than spaces replace those of that line (2023 13.18.35.4 rule 3).  A
+  report with such a line keeps each one back until the next.  A group
+  that begins with LINE PLUS 0 after a NEXT GROUP that put LINE-COUNTER at
+  FOOTING is printed on that line if it fits there, by the 1985 rules.
 - **GROUP INDICATE**: a bit per detail group in the report block, set
   by INITIATE, page advance and control break, cleared as the group
   presents.
@@ -230,17 +239,22 @@ standard's tables (its slices 3-5, which IKFCBL00 corroborated):
   no paper while the footing's rolls and resets still run.
 - **LINE ... NEXT PAGE** on a body group begins a page (rule 3c).
 - **GENERATE report-name** (summary reporting): breaks and sums,
-  no detail lines; counters with UPON take nothing.
+  no detail lines.  With one detail group it is that detail's GENERATE
+  otherwise, its UPON sums and USE procedure included (1985 3.20.4
+  rule 11); with several, counters with UPON take nothing.
 
 Still out then, by choice: `CODE` and `REPORTS ARE` with several
 reports on one FD.  Both work now: CODE in fixed/rwcode, and two
 reports on one file in the COBOL manual's chapter 12, whose examples
 `scripts/manual.py check cobol` runs.
 
-On a report without PAGE, LINE-COUNTER and the paper part in one
-place: NEXT GROUP PLUS counts its lines at once and the paper shows
-them before the report's next line, never after its last (cobol
-ISSUES-148).
+So too in a report without PAGE: NEXT GROUP PLUS counts its lines at
+once and the paper shows them before the report's next line, never after
+its last (cobol ISSUES-148).
+
+`regression/fuzz/cobrpt.py` writes random reports and holds the whole
+paper, LINE-COUNTER, PAGE-COUNTER and the sum counters to a model
+written from the text.
 
 ### Where GnuCOBOL 4 disagrees (the text wins; oracles.md)
 

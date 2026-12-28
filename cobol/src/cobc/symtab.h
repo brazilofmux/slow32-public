@@ -663,6 +663,7 @@ typedef struct {
 typedef struct {
     char name[64];                      /* the LINE entry's data-name, if it is not itself printable */
     int abs, plus, line, np;            /* np: LINE ... NEXT PAGE */
+    int none;                           /* no LINE: it holds the counters and other unprinted entries of a group that has none (yet) */
     RField *f; int nf, fcap;
     int endcol, end_line;               /* the last column an item always printed there takes, and that entry's source line */
     int present_tp;                     /* PRESENT WHEN on the LINE entry (2002): the line and its items absent when false */
@@ -689,6 +690,7 @@ typedef struct {
     char name[64];
     int line, file;                  /* the FD whose REPORT IS names it */
     int page_limit, heading, first_detail, last_detail, footing;
+    int overlays;                       /* a LINE PLUS 0: a printed line waits for the next */
     int lc_sym, pc_sym;              /* the synthetic LINE-COUNTER and PAGE-COUNTER items */
     int nctl, ctl_final;             /* CONTROL: levels 1 (most major) .. nctl; FINAL besides */
     int ctl_sym[8], ctl_clone[8];    /* each control item and its prior-value clone (X3.23 VIII 2.21.4(13)) */

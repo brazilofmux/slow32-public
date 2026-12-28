@@ -592,6 +592,10 @@ cd ~/slow-32/regression/fuzz && ./pfuzz.py run -n 5000
 # on the interpreter under memcheck (~15 s).  After a change to pli/src.
 cd ~/slow-32/regression && ./run-pli-sanitize.sh && ./run-memcheck.sh pli
 
+# COBOL's own suite; JOBS=N splits the same tests over N processes
+# (1,350 programs with both oracles: 12 minutes, 4 with JOBS=6).
+cd ~/slow-32/cobol && JOBS=6 tests/run-tests.sh
+
 # COBOL's files: cobfile.py writes random programs of file statements --
 # indexed (split keys too), relative, sequential, line sequential and LINAGE,
 # several SELECTs to a file, with sharing and record locks, a quarter of the
@@ -604,6 +608,17 @@ cd ~/slow-32/regression && ./run-pli-sanitize.sh && ./run-memcheck.sh pli
 # shrinks one, `show SEED` prints one with its answer.  After a change to
 # libcob's files, cobc's fileio.h or its islands (lower.h).
 cd ~/slow-32/regression/fuzz && ./cobfile.py run -n 2500
+
+# Its sibling for the Report Writer: cobrpt.py writes random reports --
+# pages or none, controls, every kind of group, LINE and NEXT GROUP in all
+# their forms, SUM with UPON and RESET, rolling forward and crossfooting,
+# GROUP INDICATE, USE BEFORE REPORTING with SUPPRESS -- on a model written
+# from the 1985 and 2023 texts, and compares the whole paper and every
+# counter.  Its first day (2026-12-28) found seven wrong answers and two
+# refusals (cobol ISSUES-163).  ~3,000 a minute; `reduce SEED`, `show SEED`.
+# After a change to cobc's report.h, helpers.h or divisions.h, or libcob's
+# cob_rw_ functions.
+cd ~/slow-32/regression/fuzz && ./cobrpt.py run -n 3000
 
 # And random MACHINE CODE, below every compiler: isafuzz.py generates SLOW-32
 # assembly with every Unspecified case of docs/SPEC.md avoided by construction

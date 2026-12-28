@@ -43,7 +43,7 @@ found that are now thirty refusal tests, `tests/bad/rw85-*`.
 | 3.15 SR 6 | NEXT PAGE once, in the group's first LINE | **refused**: "NEXT PAGE is in the first LINE clause". `LINE n ON NEXT PAGE`, the 1985 form, is now accepted; only `LINE NEXT PAGE` was |
 | 3.15 SR 7 | LINE ... NEXT PAGE only in body groups and the REPORT FOOTING | **refused**: rw85-next-page-ph |
 | 3.15 SR 9 | a PAGE FOOTING's first LINE is absolute | **refused**: rw85-pf-first-relative |
-| 3.16 SR 1 | NEXT GROUP only in a group with a LINE | **refused**: "has no LINE" |
+| 3.16 SR 1 | NEXT GROUP only in a group with a LINE | **refused**: bad/rw85-next-group-no-line |
 | 3.16 SR 3 | without PAGE, only NEXT GROUP PLUS | **refused**: "only NEXT GROUP PLUS" |
 | 3.16 SR 4-5 | no NEXT GROUP NEXT PAGE in a PAGE FOOTING; no NEXT GROUP in a PAGE HEADING or REPORT FOOTING | **refused**: rw85-next-group-pf-next-page, rw85-next-group-ph |
 | 3.17 SR 1-3 | SIGN: a signed numeric PICTURE, usage display, SEPARATE required | **test**: free/rwsign (LEADING and TRAILING SEPARATE, both agreeing with the oracle); **refused**: rw85-sign-not-separate. SIGN was refused as "unexpected 'sign'" |
