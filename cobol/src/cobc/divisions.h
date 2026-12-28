@@ -1555,7 +1555,10 @@ static void parse_rd(void)
                         }
                     }
                     if (accept_word("upon")) {
-                        while (cur()->kind == T_WORD && !at_word("reset")) {
+                        while (cur()->kind == T_WORD && !at_word("reset") && !at_word("sign") && !at_word("indicate")) {
+                            int cw = 0;             /* the entry's next clause, in any order */
+                            for (int k = 0; clause_words[k]; k++) if (at_word(clause_words[k])) cw = 1;
+                            if (cw) break;
                             if (fd.nupon == 4) die_at(t->line, "more than 4 UPON details");
                             fd.upon_tp[fd.nupon++] = g_tp; advance();
                         }

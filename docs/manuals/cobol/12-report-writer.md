@@ -216,7 +216,8 @@ than one report, they are qualified: `LINE-COUNTER OF report-name`.
 first time the group prints after a control break or a new page, so a
 column of repeated values shows only its first.  `NEXT GROUP PLUS n`
 on a group leaves n blank lines after it; `NEXT GROUP n` moves to line
-n, and `NEXT GROUP NEXT PAGE` starts a new page.  On a control footing
+n, or to line n of the next page if this one is past it; the next group
+follows that line.  `NEXT GROUP NEXT PAGE` starts a new page.  On a control footing
 it takes effect only at its own break, not when a higher control's
 break runs through it.
 

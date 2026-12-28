@@ -108,8 +108,13 @@ reproduced byte for byte:
   transaction lands on line 6 after a three-line heading, not 5 or 8.
   Later groups land on LINE-COUNTER + n.
 - Fit: a body group whose last line (first line plus the relative
-  extent of its remaining lines) would pass `LAST DETAIL` advances the
-  page first: blank lines to `PAGE LIMIT`, then the heading again.
+  extent of its remaining lines) would pass its lower limit -- `LAST
+  DETAIL`, for a CONTROL FOOTING the `FOOTING` line -- advances the page
+  first: blank lines to `PAGE LIMIT`, then the heading again.  So does one
+  whose absolute first line is not past LINE-COUNTER, or whose first line
+  is NEXT PAGE with a body group on the page.  (Since 2026-12-28 for every
+  body group: until then for a DETAIL alone, and the lines of the others
+  were split between pages; cobol ISSUES-158.)
 - `TERMINATE` pads the current page to `PAGE LIMIT`; with nothing
   generated it prints nothing.
 - Two rules measured later on the profit-and-loss and activity
@@ -196,8 +201,10 @@ standard's tables (its slices 3-5, which IKFCBL00 corroborated):
   PICTURE, named and referable when the entry has a data-name, zeroed
   by INITIATE. Subtotalling (plain sources) at GENERATE, `UPON`
   restricting a counter to its named details; counter-summing
-  (crossfooting, rolling forward) when the summed counter's reset
-  level breaks, before that level's footing presents; resets after it;
+  (crossfooting, then rolling forward) when the footing that holds the
+  summed counter is processed, before it presents -- at each break, so
+  a counter with RESET ON a higher level is added in more than once;
+  resets after it;
   a level with no footing group still rolls and resets. `RESET ON`
   moves a counter's reset level.
 - **TERMINATE**: nothing at all unless a GENERATE ran; else a break in
@@ -209,7 +216,10 @@ standard's tables (its slices 3-5, which IKFCBL00 corroborated):
   from the RD FOOTING line (Table 5), a page of its own -- with no
   PAGE HEADING -- only when it cannot fit.
 - **NEXT GROUP** integer / PLUS / NEXT PAGE, on a CONTROL FOOTING
-  applied only at its own break level (2.15.4(3)). In this engine
+  applied only at its own break level (2.15.4(3)); at TERMINATE that is
+  FINAL when the report has it. An integer not past LINE-COUNTER is kept,
+  and the next page's first group starts on the line after it, or if it
+  does not fit there on one page more, without it. In this engine
   LINE-COUNTER is the paper, so positioning writes blank records --
   the register-vs-paper split cobc370 hit is designed out.
 - **GROUP INDICATE**: a bit per detail group in the report block, set
@@ -236,6 +246,9 @@ ISSUES-148).
 
 - The REPORT FOOTING always takes a fresh page; Table 5 puts it in the
   footing area of the current page when it fits (rptctl).
+- A counter with `RESET ON FINAL` summed in a higher footing is rolled
+  forward when it is reset, once; by the text at each break of its own
+  footing (2002/rptuse: GRAND 10.00, where 6.00 + 10.00 is meant).
 - `LINE n NEXT PAGE` on a detail is ignored when a body group is
   already on the page; rule 3c starts one (rptnext).
 - A counter with `UPON` is fed by every GENERATE; the text feeds it

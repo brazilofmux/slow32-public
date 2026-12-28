@@ -6984,26 +6984,45 @@ void cob_rw_first_page(cob_report *r) { r->page_started = 1; }
 static int rw_target(cob_report *r, int abs, int plus, int is_body)
 {
     if (abs) return abs;
-    if (is_body && !r->body_seen) return r->next_line ? r->next_line : r->first_detail;
+    if (is_body && !r->body_seen) return r->next_line ? r->next_line + 1 : r->first_detail;     /* after the integer NEXT GROUP saved, the line after it (XIII, first print line rule 4b; 2023 13.18.37.4 rule 4a3) */
     return r->line_counter + plus;
-}
-
-/* 1 if the body group (first line abs/plus, `height` further lines of
- * relative extent) needs a new page before it is presented */
-int cob_rw_fit(cob_report *r, int abs, int plus, int height)
-{
-    if (!r->page_started) return 1;
-    if (r->next_page) return 1;
-    int first = rw_target(r, abs, plus, 1);
-    return first + height > r->last_detail;
 }
 
 static int rw_body_bound(cob_report *r, int is_body) { return is_body == 2 ? r->footing : r->last_detail; }
 
+/* the page fit test of a body group (X3.23-1985 XIII, fit test rules 3a-3c;
+ * 2023 13.18.35.4 rule 4): begun, then each line the group has now, then
+ * the verdict, 1 for a page advance and the test again.  The group goes to
+ * the page whole or not at all, as far as its last line with something to
+ * print (docs/report-writer.md).  An absolute first line must be past
+ * LINE-COUNTER, or past the integer NEXT GROUP saved; a relative one makes
+ * a trial sum; NEXT PAGE wants a page with no body group on it.  A group
+ * the saved integer leaves no room for has the next page, without it. */
+static int rw_trial, rw_trial_n, rw_trial_last, rw_trial_no;
+void cob_rw_fit_begin(void) { rw_trial = rw_trial_n = rw_trial_last = rw_trial_no = 0; }
+void cob_rw_fit_line(cob_report *r, int abs, int plus, int is_body, int how)     /* how: 1 it prints something, 2 NEXT PAGE */
+{
+    if (rw_trial_n++) rw_trial = abs ? abs : rw_trial + plus;
+    else {
+        rw_trial = rw_target(r, abs, plus, is_body);
+        if (r->body_seen ? (how & 2) || (abs && abs <= r->line_counter) : abs && r->next_line && abs <= r->next_line) rw_trial_no = 1;
+    }
+    if (how & 1) rw_trial_last = rw_trial;
+}
+int cob_rw_fit(cob_report *r, int is_body)
+{
+    if (!rw_trial_n) return 0;                      /* nothing to present */
+    if (!r->page_started || r->next_page) return 1;
+    if (!r->body_seen && !r->next_line) return 0;
+    if (!rw_trial_no && rw_trial_last <= rw_body_bound(r, is_body)) return 0;
+    if (!r->body_seen) r->next_line = 0;
+    return 1;
+}
+
 /* end the page: pad to PAGE LIMIT (when anything was printed), count it */
 void cob_rw_page_end(cob_report *r)
 {
-    if (r->page_started) {
+    if (r->page_started || r->line_counter) {           /* (or the REPORT HEADING has a page to itself) */
         while (r->line_counter < r->page_limit) rw_put_line(r, "", 0);
         r->page_counter++;
     }
@@ -7126,8 +7145,14 @@ int cob_rw_line_overflows(cob_report *r, int abs, int plus, int is_body)
  * PLUS spaces down; NEXT PAGE defers the next body group to a new page */
 void cob_rw_next_group(cob_report *r, int kind, int n)
 {
+    if (kind & 16) {                    /* of a REPORT HEADING or PAGE FOOTING: LINE-COUNTER moves, no body group being concerned */
+        if (kind == 19) r->next_page = 1;
+        else if (!r->page_limit) { r->line_counter += n; r->owed += n; }
+        else for (int to = kind == 17 ? n : r->line_counter + n; r->line_counter < to && r->line_counter < r->page_limit; ) rw_put_line(r, "", 0);
+        return;
+    }
     if (kind == 1) {
-        if (n > r->line_counter && n <= r->last_detail) { while (r->line_counter < n) rw_put_line(r, "", 0); }
+        if (n > r->line_counter && n <= r->page_limit) { while (r->line_counter < n) rw_put_line(r, "", 0); }
         else { r->next_page = 1; r->next_line = n; }
     } else if (kind == 2) {
         /* a report without PAGE: the clause sets LINE-COUNTER (2023
@@ -7135,7 +7160,7 @@ void cob_rw_next_group(cob_report *r, int kind, int n)
          * of the report is printed -- none after the last group (cobol
          * ISSUES-148) */
         if (!r->page_limit) { r->line_counter += n; r->owed += n; return; }
-        if (r->line_counter + n > r->last_detail) r->next_page = 1;
+        if (r->line_counter + n >= r->footing) r->next_page = 1;       /* LINE-COUNTER is FOOTING then, and nothing more fits (6b; 2023 rule 4b) */
         else for (int i = 0; i < n; i++) rw_put_line(r, "", 0);
     } else r->next_page = 1;
 }
@@ -7146,7 +7171,7 @@ void cob_rw_next_group(cob_report *r, int kind, int n)
  * PAGE HEADING after the eject (2.21.4(3)a) */
 void cob_rw_rf_begin(cob_report *r, int abs, int plus)
 {
-    if (!r->page_started) return;
+    if (!r->page_started || !r->page_limit) return;     /* no PAGE: the next line, by its own LINE clause */
     /* in this engine LINE-COUNTER is the paper: positioning writes lines */
     while (r->line_counter < r->footing) rw_put_line(r, "", 0);
     if (abs ? abs <= r->line_counter : r->line_counter + plus > r->page_limit) {

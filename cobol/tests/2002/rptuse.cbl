@@ -4,7 +4,8 @@
 *> while its counter still rolls and resets. GENERATE report-name
 *> (summary reporting) drives it: details never print, sums do.
 *> UPON restricts one counter to one detail; RESET ON FINAL keeps a
-*> running total across breaks. Oracle: GnuCOBOL.
+*> running total across breaks, rolled into GRAND at each (GnuCOBOL: once,
+*> at the reset; docs/oracles.md).
 *> Under -std=2002 since 2026-09-30: GENERATE report-name over two
 *> details is 2002's (1985 allows one, XIII 4.3.3 rule 2b).
 identification division.

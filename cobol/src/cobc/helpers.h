@@ -49,26 +49,30 @@ static void emit_rw_zero(int ctr)
     emit_call("cob_drop");
 }
 
-/* the counter arithmetic a control level L owes when it breaks: every
- * counter summing a counter that resets at L takes its value (rolling
- * forward, crossfooting), in the order the entries stand; then, after
- * the footing presents, the counters resetting at L go to zero */
+/* the counter arithmetic a control level L owes when it breaks, before its
+ * footing presents: the counters of that footing summed into others of its
+ * own (crossfooting), in the order the entries stand, then into those of
+ * the footings above (rolling forward) -- whichever level resets them, so a
+ * RESET counter's running total goes up at each break (X3.23-1985 XIII
+ * 3.19.4 rule 9, 3.20.4 rule 10; 2023 13.18.54.4 rule 7).  After it, the
+ * counters resetting at L go to zero. */
 static void emit_rw_rolls(Report *r, int level)
 {
+    for (int own = 1; own >= 0; own--)
     for (int gi = 0; gi < r->ng; gi++)
         for (int li = 0; li < r->g[gi].nl; li++)
             for (int fi = 0; fi < r->g[gi].l[li].nf; fi++) {
                 RField *f = &r->g[gi].l[li].f[fi];
                 if (!f->has_sum) continue;
-                for (int k = 0; k < f->nsum; k++)
-                    if (f->sum_is_ctr[k]) {
-                        RField *sf = NULL;
-                        for (int gj = 0; gj < r->ng && !sf; gj++)
-                            for (int lj = 0; lj < r->g[gj].nl && !sf; lj++)
-                                for (int fj = 0; fj < r->g[gj].l[lj].nf; fj++)
-                                    if (r->g[gj].l[lj].f[fj].ctr_sym == f->sum_sym[k]) { sf = &r->g[gj].l[lj].f[fj]; break; }
-                        if (sf && sf->reset_lvl == level) emit_rw_add_into(f->sum_sym[k], f->ctr_sym);
-                    }
+                for (int k = 0; k < f->nsum; k++) {
+                    int gs = -1;
+                    if (!f->sum_is_ctr[k]) continue;
+                    for (int gj = 0; gj < r->ng && gs < 0; gj++)
+                        for (int lj = 0; lj < r->g[gj].nl && gs < 0; lj++)
+                            for (int fj = 0; fj < r->g[gj].l[lj].nf; fj++)
+                                if (r->g[gj].l[lj].f[fj].ctr_sym == f->sum_sym[k]) { gs = gj; break; }
+                    if (gs >= 0 && r->g[gs].ctl_level == level && (gs == gi) == own) emit_rw_add_into(f->sum_sym[k], f->ctr_sym);
+                }
             }
 }
 
@@ -158,6 +162,47 @@ static int rw_left_col(const RField *f, int number)
 }
 static void emit_report_field(Report *r, RGroup *g, RField *f, int col, int rel);
 static void emit_report_group_tail(Report *r, RGroup *g, int is_body, int Lsupp);
+/* one of a line's repetitions: its number, absolute or relative */
+static void rw_line_pos(const RLine *ln, int rep, int *abs, int *plus)
+{
+    *abs = ln->abs; *plus = ln->plus;
+    if (ln->nlines) { if (ln->lines[rep] < 0) { *abs = 0; *plus = -ln->lines[rep]; } else { *abs = ln->lines[rep]; *plus = 0; } }
+    else if (ln->occ && rep > 0) { if (ln->occ_step) { if (*abs) *abs += rep * ln->occ_step; else { *abs = 0; *plus = ln->occ_step; } } }
+}
+static int rw_line_reps(const RLine *ln) { return ln->nlines ? ln->nlines : ln->occ ? (ln->occ_to ? ln->occ_to : ln->occ) : 1; }
+/* the page fit test of a body group: the lines it has now, PRESENT WHEN and
+ * DEPENDING ON taken into account, shown to the runtime; and a page advance
+ * until it fits (cob_rw_fit) */
+static void emit_rw_fit(Report *r, RGroup *g, int is_body)
+{
+    if (!g->nl) return;
+    int Lagain = new_label(), Lfits = new_label();
+    emit_label(Lagain);
+    emit_call("cob_rw_fit_begin");
+    for (int i = 0; i < g->nl; i++) {
+        RLine *ln = &g->l[i];
+        int Lline_end = new_label(), reps = rw_line_reps(ln);
+        if (ln->present_tp) rw_vary_set(ln->vary_sym, ln->vary_from_tp, 0);
+        for (int rep = 0; rep < reps; rep++) {
+            int Lrep_end = new_label(), labs, lplus;
+            if (rep > 0 && ln->occ_to) rw_occ_check(ln->occ_dep_tp, rep + 1, Lline_end);
+            if (ln->present_tp) rw_present(ln->present_tp, Lrep_end);
+            rw_line_pos(ln, rep, &labs, &lplus);
+            emit_report_addr("r3", r);
+            emit_li("r4", labs); emit_li("r5", lplus); emit_li("r6", is_body); emit_li("r7", (ln->nf > 0) | (ln->np ? 2 : 0));
+            emit_call("cob_rw_fit_line");
+            emit_label(Lrep_end);
+            if (ln->present_tp && rep + 1 < reps) rw_vary_set(ln->vary_sym, ln->vary_by_tp, 1);
+        }
+        emit_label(Lline_end);
+    }
+    emit_report_addr("r3", r); emit_li("r4", is_body);
+    emit_call("cob_rw_fit");
+    emit("\tbeq r1, r0, .L%d", Lfits);
+    emit_page_advance(r);
+    emit_jump(Lagain);
+    emit_label(Lfits);
+}
 static void emit_report_group(Report *r, RGroup *g)
 {
     int is_body = g->type == RG_DETAIL || g->type == RG_CONTROL_HEADING ? 1
@@ -188,27 +233,24 @@ static void emit_report_group(Report *r, RGroup *g)
         emit_jump(Lsupp);
         emit_label(Lrender);
     }
+    if (is_body) emit_rw_fit(r, g, is_body);
     for (int i = 0; i < g->nl; i++) {
         RLine *ln = &g->l[i];
         /* the line's repetitions (2002): a multiple LINE clause's numbers, or
          * OCCURS (vertical, STEP or the relative number); VARYING stepped
          * between; PRESENT WHEN on the entry skips the line */
-        int reps = ln->nlines ? ln->nlines : ln->occ ? (ln->occ_to ? ln->occ_to : ln->occ) : 1;
+        int reps = rw_line_reps(ln);
         int Lline_end = new_label();
         rw_vary_set(ln->vary_sym, ln->vary_from_tp, 0);
         for (int rep = 0; rep < reps; rep++) {
         int Lrep_end = new_label();
         if (rep > 0 && ln->occ_to) rw_occ_check(ln->occ_dep_tp, rep + 1, Lline_end);
         if (ln->present_tp) rw_present(ln->present_tp, Lrep_end);
-        int labs = ln->abs, lplus = ln->plus;
-        if (ln->nlines) { if (ln->lines[rep] < 0) { labs = 0; lplus = -ln->lines[rep]; } else { labs = ln->lines[rep]; lplus = 0; } }
-        else if (ln->occ && rep > 0) { if (ln->occ_step) { if (labs) labs += rep * ln->occ_step; else { labs = 0; lplus = ln->occ_step; } } }
-        if (ln->np && is_body) {                    /* LINE ... NEXT PAGE */
-            emit_page_advance(r);
-        }
+        int labs, lplus;
+        rw_line_pos(ln, rep, &labs, &lplus);
         if (is_body) {
             emit_report_addr("r3", r);
-            emit_li("r4", labs); emit_li("r5", lplus); emit_li("r6", 1);
+            emit_li("r4", labs); emit_li("r5", lplus); emit_li("r6", is_body);
             emit_call("cob_rw_line_overflows");
             int Lok = new_label();
             emit("\tbeq r1, r0, .L%d", Lok);
@@ -300,7 +342,6 @@ static void emit_report_field(Report *r, RGroup *g, RField *f, int col, int rel)
 
 static void emit_report_group_tail(Report *r, RGroup *g, int is_body, int Lsupp)
 {
-    (void)is_body;
     if (g->type == RG_DETAIL) {
         int gi_any = 0;
         for (int i = 0; i < g->nl; i++) for (int k = 0; k < g->l[i].nf; k++) if (g->l[i].f[k].gi) gi_any = 1;
@@ -321,7 +362,7 @@ static void emit_report_group_tail(Report *r, RGroup *g, int is_body, int Lsupp)
             emit("\tbne r2, r3, .L%d", Lskip);
         }
         emit_report_addr("r3", r);
-        emit_li("r4", g->next_kind);
+        emit_li("r4", g->next_kind | (is_body ? 0 : 16));
         emit_li("r5", g->next_n);
         emit_call("cob_rw_next_group");
         if (Lskip >= 0) emit_label(Lskip);
@@ -516,20 +557,7 @@ static void emit_rw_generate(Report *r, RGroup *det)
     }
     emit_label(Lbody);
     emit_rw_subtotals(r, det);
-    if (det) {
-        int last_printing = 0;
-        for (int i = 0; i < det->nl; i++) if (det->l[i].nf) last_printing = i;
-        int height = 0;
-        for (int i = 1; i <= last_printing; i++) height += det->l[i].plus;
-        emit_report_addr("r3", r);
-        emit_li("r4", det->l[0].abs); emit_li("r5", det->l[0].plus); emit_li("r6", height);
-        emit_call("cob_rw_fit");
-        int Lfits = new_label();
-        emit("\tbeq r1, r0, .L%d", Lfits);
-        emit_page_advance(r);
-        emit_label(Lfits);
-        emit_report_group(r, det);
-    }
+    if (det) emit_report_group(r, det);
 }
 
 static void parse_terminate_1(Report *r);
@@ -551,7 +579,7 @@ static void parse_terminate_1(Report *r)
     emit("\tbeq r2, r0, .L%d", Lend);              /* no GENERATE ran: TERMINATE presents nothing */
     /* a break in the most major control, FINAL included, then the
      * REPORT FOOTING; the footings read the last GENERATE's values */
-    emit_rw_stw_imm(r, RW_OFF_BRK, 1);
+    emit_rw_stw_imm(r, RW_OFF_BRK, r->ctl_final ? 0 : 1);      /* the highest level there is: NEXT GROUP of a footing below it has no effect (3.16.4 rule 3) */
     for (int L = 0; L < r->nctl; L++) {         /* the footings read the last GENERATE's values */
         emit_rw_move_sym(r->ctl_sym[L], r->ctl_held[L]);
         emit_rw_move_sym(r->ctl_clone[L], r->ctl_sym[L]);

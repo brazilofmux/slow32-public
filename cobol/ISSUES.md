@@ -7268,3 +7268,35 @@ item (refused), two connectors in EXTEND at once, and lines read while their
 writer is still open.
 
 Tests 2002/lockpos, 2002/notphrase, free/linagebad.
+
+### 158. Report Writer: where a group goes on the page, and rolling forward (2026-12-28, fixed)
+
+Reported by the author of another COBOL, from random report programs; each
+held to the presentation rules of X3.23-1985 XIII and 2023 13.18.35, 13.18.37
+and 13.18.54.
+
+- **A counter with RESET ON a higher level, summed in a higher footing, was
+  added in once, when it was reset.**  It goes in each time its own footing is
+  processed (3.20.4 rule 10b).  GnuCOBOL does as we did, and 2002/rptuse had
+  its answer from there: 10.00, now 16.00.
+- A CONTROL HEADING or FOOTING of several lines was split between two pages;
+  only a DETAIL had the page fit test.  And a CONTROL FOOTING stopped at LAST
+  DETAIL: its limit is FOOTING.
+- An absolute LINE that the page was already past went on the next line: the
+  group belongs on the next page.
+- NEXT GROUP integer kept for the next page: the group starts on the line
+  after it, not on it.  At TERMINATE a NEXT GROUP of a footing below FINAL was
+  applied.
+- LINE NEXT PAGE as the first group of a page left that page empty.
+- REPORT HEADING ... NEXT GROUP NEXT PAGE followed by a CONTROL HEADING: that
+  one went on the heading's page, and no PAGE HEADING was printed.
+- A REPORT FOOTING in a report without a PAGE clause: TERMINATE wrote blank
+  lines without end.
+- SUM ... UPON detail-name followed by another clause of the entry: refused,
+  the clause's word taken for a second name.
+
+A group's last lines that print nothing still do not count in the fit test
+(docs/report-writer.md): the text counts them, and the reports this was
+measured on do not.  That one is by choice.
+
+Test free/rwfit.

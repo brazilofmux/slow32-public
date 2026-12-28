@@ -713,6 +713,8 @@ static const char *const g_libsyms[] = {
     "cob_rw_field_rel",
     "cob_rw_first_page",
     "cob_rw_fit",
+    "cob_rw_fit_begin",
+    "cob_rw_fit_line",
     "cob_rw_in_use",
     "cob_rw_initiate",
     "cob_rw_line_begin",

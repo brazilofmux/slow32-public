@@ -1,0 +1,54 @@
+01/01 HEAD                
+01/05 abs 5               
+02/01 HEAD                
+02/05 abs 5               
+02/06 one                 
+03/01 HEAD                
+03/05 five                
+03/07 seven               
+03/08 one                 
+04/01 HEAD                
+04/03 save 6              
+04/07 one                 
+04/08 one                 
+05/01 HEAD                
+05/03 one                 
+05/04 one                 
+05/05 save 6              
+06/01 HEAD                
+06/05 abs 5               
+06/06 one                 
+06/07 save 6              
+07/01 HEAD                
+07/07 save 6              
+08/01 HEAD                
+09/01 HEAD                
+09/03 3a                  
+09/04 3b                  
+09/05 3c                  
+10/01 HEAD                
+10/04 next page           
+11/01 HEAD                
+11/04 next page           
+12/01 REPORT              
+13/01 Q                   
+13/03 ch                  
+13/04 qd                  
+13/05 qd                  
+13/06 cf                  
+13/08 cf, total   10      
+14/01 Q                   
+14/03 ch                  
+14/04 qd                  
+14/05 qd                  
+14/06 qd                  
+14/07 cf                  
+14/09 cf, total   15      
+15/01 Q                   
+15/03 ch                  
+15/04 qd                  
+15/05 cf                  
+15/07 cf, total    5      
+15/08 final       30      
+16/01 no page             
+16/03 end                 
