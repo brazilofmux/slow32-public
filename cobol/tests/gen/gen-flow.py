@@ -31,6 +31,7 @@ mistake would change:
   that falls through (docs/oracles.md), which run-gen.sh counts apart.
 """
 import random
+import re
 import sys
 
 
@@ -302,7 +303,9 @@ def main():
             w("    " + simple(npara + 1))
         w("    ADD 1 TO U1")
         w("    .")
-    print("\n".join(out))
+    # GnuCOBOL cuts a source line at 512 bytes: a long one goes on several,
+    # broken at a space outside the literals
+    print("\n".join(re.sub(r'((?:"[^"]*"|[^"]){300}(?:"[^"]*"|[^" ])*) ', r"\1\n        ", l) if len(l) > 400 else l for l in out))
 
 
 main()
