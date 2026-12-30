@@ -312,7 +312,9 @@ enum { BP_M1_VARYING_AFTER, BP_M2_ODO_RECEIVE,
        BP_E15_INIT_ODO, BP_E16_NUMERIC_KEY, BP_E17_NUMERIC_STATUS, BP_E18_NO_ATEND, BP_E19_LINESEQ_CLAUSES,
        BP_E20_LONG_LITERAL, BP_E21_EXIT_PROGRAM_NOT_LAST, BP_E22_SEPARATOR_SPACE, BP_E23_CONDNAME_GROUP,
        BP_E24_COMMENT_ENTRY_2002, BP_E25_CONSTANT_NO_AS, BP_E26_LEVEL_78, BP_E27_TRIM, BP_E28_ANY_LENGTH_OUTER, BP_E29_ROUNDED_MODE, BP_E30_DOLLAR_SET,
-       BP_D1_MF_NO_FILE_CONTROL, BP_D2_MF_SPLIT_KEY, BP_D3_MF_STOP_NOT_LAST, BP_D4_MF_EXIT_NOT_ALONE, BP_D5_MF_NO_FILE_SECTION, BP_D6_MF_ASSIGN_IMPLICIT, BP_D7_MF_VALUE_TRUNCATED, BP_E31_ENVIRONMENT, BP_E32_SCREEN_DIMS, BP_E33_SHARING_85, BP_E34_LONG_WORD,
+       BP_D1_MF_NO_FILE_CONTROL, BP_D2_MF_SPLIT_KEY, BP_D3_MF_STOP_NOT_LAST, BP_D4_MF_EXIT_NOT_ALONE, BP_D5_MF_NO_FILE_SECTION, BP_D6_MF_ASSIGN_IMPLICIT, BP_D7_MF_VALUE_TRUNCATED,
+       BP_D8_MF_FILE_ID, BP_D9_MF_REDEFINES_LARGER, BP_D10_MF_NOT_OPTIONAL, BP_D11_MF_IGNORE_LOCK, BP_D12_MF_COLOUR_15, BP_D13_MF_CTRL_Z,
+       BP_E31_ENVIRONMENT, BP_E32_SCREEN_DIMS, BP_E33_SHARING_85, BP_E34_LONG_WORD,
        BP_G1_SET_ENVIRONMENT, BP_G2_COB_CRT_STATUS, BP_G3_ACCEPT_SCREEN_UPDATE, BP_G4_SCREEN_ITEM_STORAGE, BP_G5_SCREEN_SLOT_NO_PIC, BP_G6_SCREEN_WITH_IGNORED, BP_G7_C_JUSTIFY,
        BP_R1_WORD_CONTINUATION, BP_R2_CALL_ON_OVERFLOW, BP_R3_CLOSE_WITH_LOCK, BP_R4_COPY_REPLACING_WORD, BP_R5_EXIT_FUNCTION,
        BP_COUNT };
@@ -401,6 +403,15 @@ static const struct { const char *id; char cls; const char *msg; } g_bp[BP_COUNT
                     "enough for a file name (its SELECT rule 4); the standard's data-name is declared" },
     { "BP-D7", 'D', "a VALUE literal longer than its alphanumeric item, cut on the right to the item; the "
                     "standard refuses it (X3.23-1985 VALUE syntax rule 3; 2023 13.18.63.3 rule 4), as Micro Focus's reference does" },
+    { "BP-D8", 'D', "ASSIGN TO DISK alone, or VALUE OF FILE-ID: Micro Focus takes the file's name from the FD's VALUE OF "
+                    "FILE-ID, or else it is the file-name itself; the standard names the file in ASSIGN" },
+    { "BP-D9", 'D', "a redefinition larger than what it redefines, below level 01: Micro Focus reserves room for the largest; "
+                    "the standard refuses it (X3.23-1985 REDEFINES syntax rule 6; 2023 13.18.44.3 rule 8)" },
+    { "BP-D10", 'D', "SELECT NOT OPTIONAL: Micro Focus's; a file is not optional here unless the SELECT says OPTIONAL" },
+    { "BP-D11", 'D', "READ ... IGNORE LOCK is Micro Focus's spelling of IGNORING LOCK (2002 14.8.27)" },
+    { "BP-D12", 'D', "a colour of 8 to 15: Micro Focus's, the colour less 8 with HIGHLIGHT (a foreground) or BLINK (a "
+                     "background); the standard's colours are 0 to 7" },
+    { "BP-D13", 'D', "Ctrl-Z padding at the end of the source, as CP/M and MS-DOS editors wrote it" },
     { "BP-E31", 'E', "ENVIRONMENT-NAME, ENVIRONMENT-VALUE and ACCEPT ... FROM ENVIRONMENT are X/Open's and Micro "
                      "Focus's, not standard COBOL (the standard names devices through SPECIAL-NAMES)" },
     { "BP-E32", 'E', "ACCEPT ... FROM LINES and FROM COLUMNS, the terminal's size, are X/Open's, not standard COBOL" },
@@ -440,14 +451,14 @@ static void bp(int point, int line)
      * no longer the language, whatever the warnings asked for */
     /* (not BP-O9: 2023 14.9.25.3 rule 5 permits an ALL literal of digits
      * to an integer item again, as an obsolete feature) */
-    /* (nor, under -dialect=mf, LABEL RECORDS and DATA RECORDS: Micro Focus
-     * keeps both as documentary only (its LABEL RECORDS and DATA RECORDS
-     * clauses, rule 1), so its programs carry them into 2002 code.  VALUE
-     * OF is not among them: MF's FILE-ID gives it a meaning.) */
-    int mf_documentary = g_dialect_mf && (point == BP_O6_LABEL_RECORDS || point == BP_O8_DATA_RECORDS);
+    /* (nor, under -dialect=mf, LABEL RECORDS, DATA RECORDS and VALUE OF:
+     * Micro Focus keeps them as documentary only (general rule 1 of each),
+     * so its programs carry them into 2002 code.  VALUE OF FILE-ID, which
+     * it gives a meaning, is BP-D8.) */
+    int mf_documentary = g_dialect_mf && (point == BP_O6_LABEL_RECORDS || point == BP_O7_VALUE_OF || point == BP_O8_DATA_RECORDS);
     if (g_std >= 2002 && point >= BP_O1_ALTER && point <= BP_O11_MULTIPLE_FILE && point != BP_O9_ALL_NUMERIC && !mf_documentary)
         die_at(line, "[%s] %s (ISO/IEC 1989:2002 F.1); under -std=2002 it is refused -- compile with -std=85%s", g_bp[point].id, g_bp[point].msg,
-               point == BP_O6_LABEL_RECORDS || point == BP_O8_DATA_RECORDS ? ", or -dialect=mf, which keeps it as documentary" : "");
+               point == BP_O6_LABEL_RECORDS || point == BP_O7_VALUE_OF || point == BP_O8_DATA_RECORDS ? ", or -dialect=mf, which keeps it as documentary" : "");
     /* class D: a dialect's own, taken only under its switch (-dialect=mf) */
     if (g_bp[point].cls == 'D' && !g_dialect_mf)
         die_at(line, "[%s] %s -- compile with -dialect=mf", g_bp[point].id, g_bp[point].msg);

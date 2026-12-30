@@ -143,7 +143,8 @@ static void parse_pos_clauses(SField *f, int is_accept)
             accept_word("is");
             if (cur()->kind != T_NUM) die_at(t->line, "%s takes a colour number 0-7 here; an identifier is not implemented", t->s);
             int c = atoi(cur()->s); advance();
-            if (c < 0 || c > 7) die_at(t->line, "a screen colour is 0-7 (black, blue, green, cyan, red, magenta, yellow, white)");
+            int hi = 0, bl = 0; c = colour_number(t->line, c, bg, &hi, &bl);     /* BLINK is taken with no effect here, below */
+            if (hi) f->flags |= COB_SF_HIGHLIGHT;
             if (bg) f->bg = c; else f->fg = c;
             continue;
         }

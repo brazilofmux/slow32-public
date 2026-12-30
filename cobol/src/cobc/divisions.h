@@ -301,6 +301,8 @@ static void parse_select(void)
     memset(f, 0, sizeof *f);
     f->line = line; f->rec = -1; f->org = COB_ORG_SEQ; f->unit = g_unit;
     if (accept_word("optional")) f->optional = 1;
+    else if (at_word("not") && is_word(peek(1), "optional")) { bp(BP_D10_MF_NOT_OPTIONAL, line); advance(); advance(); }
+    Tok *ftok = cur();
     if (cur()->kind != T_WORD) die_at(line, "expected a file-name after SELECT");
     if (file_find(cur()->s)) die_at(line, "file '%s' is SELECTed twice", cur()->s);
     user_word(cur()->s, line, "a file");
@@ -355,6 +357,13 @@ static void parse_select(void)
                 for (int i = 0; devs[i]; i++) if (at_word(devs[i])) dev = 1;
                 for (int i = 0; clauses[i]; i++) if (is_word(peek(1), clauses[i])) clause_next = 1;
                 if (dev && !clause_next) advance();
+                else if (dev && at_word("disk")) {      /* Micro Focus's SELECT rule 8: named by the FD, or by the file-name */
+                    bp(BP_D8_MF_FILE_ID, t->line); advance();
+                    Tok *k = xmalloc(sizeof *k); *k = *ftok; k->kind = T_STR;
+                    k->s = xstrndup(tok_orig(ftok), (int)strlen(tok_orig(ftok))); k->len = (int)strlen(k->s);
+                    f->assign_lit = k; f->assign_disk = 1; has_assign = 1;
+                    continue;
+                }
                 else if (dev)
                     die_at(t->line, "ASSIGN TO %s (a device) is not supported; name a file", cur()->s);
                 if (cur()->kind == T_STR) { f->assign_lit = cur(); advance(); }
@@ -1048,6 +1057,16 @@ static void parse_fd(void)
             if (accept_word("f")) { f->varying = 0; continue; }
             if (accept_word("v")) { f->varying = 1; continue; }
             die_at(t->line, "RECORDING MODE %s is refused (U and S are tapemgr's business; docs/framing.md)", cur()->s);
+        }
+        if (g_dialect_mf && at_word("value") && is_word(peek(1), "of") && is_word(peek(2), "file-id")) {
+            /* the external file-name, over anything ASSIGN says (Micro Focus's VALUE OF rules 1, 2, 5) */
+            bp(BP_D8_MF_FILE_ID, t->line);
+            advance(); advance(); advance(); accept_word("is");
+            f->assign_lit = NULL; f->assign_name[0] = 0; f->assign_using = 0; f->file_id = 1;
+            if (cur()->kind == T_STR) { no_zero_tok(cur(), "VALUE OF FILE-ID", "2023 12.4.5.2 rule 4"); f->assign_lit = cur(); advance(); }
+            else if (cur()->kind == T_WORD) { snprintf(f->assign_name, sizeof f->assign_name, "%s", cur()->s); advance(); }
+            else die_at(t->line, "expected a literal or data-name after VALUE OF FILE-ID");
+            continue;
         }
         if (at_word("value")) bp(BP_O7_VALUE_OF, cur()->line);
         if (accept_word("value")) { expect_word("of"); while (cur()->kind != T_PERIOD && !at_word("block") && !at_word("record") && !at_word("data")) advance(); continue; }
@@ -1820,6 +1839,18 @@ static unsigned scr_clause_bit(const char *t)
         for (int k = 0; k < 3 && w[i][k]; k++) if (!strcmp(t, w[i][k])) return 1u << i;
     return 0;
 }
+/* PLUS or +, MINUS or -, of a screen's LINE and COLUMN (2023 13.18.35.3
+ * rule 1, 13.18.14.3): 1, -1, or 0 for none.  A sign may stand apart, or
+ * be the first character of the number, which stays the cursor's */
+static int scr_rel_sign(void)
+{
+    if (accept_word("plus")) return 1;
+    if (accept_word("minus")) return -1;
+    if (at_op("+")) { advance(); return 1; }
+    if (at_op("-")) { advance(); return -1; }
+    if (cur()->kind == T_NUM && (cur()->s[0] == '+' || cur()->s[0] == '-')) return cur()->s[0] == '+' ? 1 : -1;
+    return 0;
+}
 
 /* 01 screen-name. then slot entries at deeper levels, each with LINE /
  * COLUMN / VALUE / PIC FROM|TO|USING / attributes */
@@ -1892,7 +1923,9 @@ static void parse_screen_section(void)
                 if (cur()->kind == T_WORD && !is_verb(cur()->s)) { if (bg) sc->bg_r = scr_pos_ident(t->line, "BACKGROUND-COLOR"); else sc->fg_r = scr_pos_ident(t->line, "FOREGROUND-COLOR"); continue; }
                 if (cur()->kind != T_NUM) die_at(t->line, "expected a colour number 0-7 or an identifier after %s", t->s);
                 int c = atoi(cur()->s); advance();
-                if (c < 0 || c > 7) die_at(t->line, "a screen colour is 0-7 (black, blue, green, cyan, red, magenta, yellow, white)");
+                int hi = 0, bl = 0; c = colour_number(t->line, c, bg, &hi, &bl);
+                if (hi) sc->flags |= COB_SF_HIGHLIGHT;
+                if (bl) sc->rsv |= COB_SR_BLINK;
                 if (bg) sc->bg = c; else sc->fg = c;
                 continue;
             }
@@ -1982,14 +2015,14 @@ static void parse_screen_section(void)
                 }
                 if (accept_word("line")) {
                     accept_word("number"); accept_word("is");
-                    int rel = (accept_word("plus") || accept_word("+")) ? 1 : (accept_word("minus") || accept_word("-")) ? -1 : 0;   /* relative to the previous slot's line (13.18.35.4) */
+                    int rel = scr_rel_sign();   /* relative to the previous slot's line (13.18.35.4) */
                     if (cur()->kind == T_WORD && !is_verb(cur()->s)) {
                         /* identifier-1 (13.18.35.2): an unsigned integer item, read when the statement runs */
                         f->line_r = scr_pos_ident(t->line, "LINE"); f->line_rel = rel; continue;
                     }
                     if (rel) {
                         int n = 1;
-                        if (cur()->kind == T_NUM) { n = atoi(cur()->s); advance(); }
+                        if (cur()->kind == T_NUM) { n = abs(atoi(cur()->s)); advance(); }     /* +1 is one token, its sign read already */
                         f->ls = 2; f->ln = rel * n;
                         continue;
                     }
@@ -1998,7 +2031,7 @@ static void parse_screen_section(void)
                 }
                 if (accept_word("column") || accept_word("col")) {
                     accept_word("number"); accept_word("is");
-                    int rel = (accept_word("plus") || accept_word("+")) ? 1 : (accept_word("minus") || accept_word("-")) ? -1 : 0;
+                    int rel = scr_rel_sign();
                     if (cur()->kind == T_WORD && !is_verb(cur()->s)) {
                         /* identifier-1 (13.18.14.2): read when the statement runs; PLUS and
                          * MINUS then count from the end of the slot before (rule 15) */
@@ -2008,7 +2041,7 @@ static void parse_screen_section(void)
                         /* relative to the end of the item before: PLUS 1 is immediately
                          * after it, MINUS n that many columns back from its last (scr_place) */
                         int n = 1;
-                        if (cur()->kind == T_NUM) { n = atoi(cur()->s); advance(); }
+                        if (cur()->kind == T_NUM) { n = abs(atoi(cur()->s)); advance(); }     /* +1 is one token, its sign read already */
                         if (n < 1) die_at(t->line, "COLUMN %s takes a positive integer (2023 13.18.14.3 rule 12)", rel > 0 ? "PLUS" : "MINUS");
                         f->cs = 2; f->cn = rel * n;
                         continue;
@@ -2105,7 +2138,9 @@ static void parse_screen_section(void)
                     }
                     if (cur()->kind != T_NUM) die_at(t->line, "expected a colour number 0-7 or an identifier after %s", t->s);
                     int c = atoi(cur()->s); advance();
-                    if (c < 0 || c > 7) die_at(t->line, "a screen colour is 0-7 (black, blue, green, cyan, red, magenta, yellow, white)");
+                    int hi = 0, bl = 0; c = colour_number(t->line, c, bg, &hi, &bl);
+                    if (hi) f->flags |= COB_SF_HIGHLIGHT;
+                    if (bl) f->rsv |= COB_SR_BLINK;
                     if (bg) f->bg = c; else f->fg = c;
                     continue;
                 }

@@ -95,6 +95,11 @@ static int read_lines(const char *path, SrcLine **out, int *nout)
         int len = e ? (int)(e - p) : (int)strlen(p);
         lineno++;
         if (len && p[len - 1] == '\r') len--;
+        const char *cz = memchr(p, 0x1A, (size_t)len);
+        if (cz && !cz[strspn(cz, "\x1a \t\r\n")]) {      /* Ctrl-Z to the end of the file, and nothing else: padding (BP-D13) */
+            bp(BP_D13_MF_CTRL_Z, lineno);
+            len = (int)(cz - p); e = NULL;
+        }
         if (!free_form && memchr(p, '\t', (size_t)len)) {
             /* a tab in reference format: spaces to the next stop of every
              * eight columns, as GnuCOBOL and Micro Focus read it (the
@@ -195,7 +200,9 @@ static int read_lines(const char *path, SrcLine **out, int *nout)
                 /* directives: NAME, NAME"value", NAME'value' or NAME(value) */
                 static const char *quiet[] = { "list", "nolist", "listwidth", "listpath", "form", "noform", "echo", "noecho",
                     "xref", "noxref", "ref", "noref", "settings", "nosettings", "confirm", "noconfirm", "warning", "nowarning",
-                    "anim", "noanim", NULL };
+                    "anim", "noanim",
+                    /* the size of a compiler table, the compression of index files (this library's are its own), the name of the output */
+                    "linkcount", "keycompress", "nokeycompress", "gnt", "nognt", NULL };
                 for (;;) {
                     while (d < de && (*d == ' ' || *d == '\t')) d++;
                     if (d >= de || (d + 1 < de && d[0] == '*' && d[1] == '>')) break;
@@ -204,6 +211,8 @@ static int read_lines(const char *path, SrcLine **out, int *nout)
                     nm[nk] = 0;
                     if (!nk) die_at(lineno, "$SET: expected a directive, found '%c'", *d);
                     val[0] = 0;
+                    const char *dv = d; while (dv < de && (*dv == ' ' || *dv == '\t')) dv++;
+                    if (dv < de && (*dv == '"' || *dv == '\'' || *dv == '(')) d = dv;      /* KEYCOMPRESS "7" */
                     if (d < de && (*d == '"' || *d == '\'' || *d == '(')) {
                         char close = *d == '(' ? ')' : *d;
                         d++;

@@ -7948,3 +7948,19 @@ the entry in a copybook and anything after the COPY, the message gave the
 copybook's line and the source's name, or the name of the last copybook.  An
 entry now keeps its file (Sym.file), and those checks name it (g_diag_file).
 Test bad/copy-value-file.
+
+### 187. Six of Micro Focus's forms (2026-12-29, done)
+
+Found in a program written for Micro Focus's compiler, tried as a test.  Six
+forms are now taken under -dialect=mf, points BP-D8 to BP-D13
+(docs/behavior-points.md), and $SET LINKCOUNT, KEYCOMPRESS and GNT are taken
+without effect.
+
+### 188. LINE + 1 and COLUMN + 1 in a screen (2026-12-29, fixed)
+
+The standard has + for PLUS and - for MINUS in a screen's LINE and COLUMN (2023
+13.18.35.3 rule 1).  `LINE + 1` was refused, and `LINE +1`, the sign beside the
+number, was taken for the absolute line 1, with no message: the item was drawn
+in the wrong place.  The code asked for a word spelled "+", which there is none
+of.  Report Writer's LINE was right.  cobscr.py had the sign as a choice, turned
+off; it writes all three spellings now.  Test 2023/screensign.

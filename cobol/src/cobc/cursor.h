@@ -14,6 +14,17 @@ static const char *diag_file(int line)
     if (g_tok && g_tp > 0 && g_tp <= g_ntok && g_tok[g_tp - 1].file && g_tok[g_tp - 1].line == line) return g_tok[g_tp - 1].file;
     return g_tok_file ? g_tok_file : g_file;
 }
+/* a colour number just read: 0-7, or under -dialect=mf 8-15 (BP-D12) */
+static int colour_number(int line, int c, int bg, int *highlight, int *blink)
+{
+    if (c > 7 && c <= 15) {
+        bp(BP_D12_MF_COLOUR_15, line);
+        *(bg ? blink : highlight) = 1;
+        return c - 8;
+    }
+    if (c < 0 || c > 7) die_at(line, "a screen colour is 0-7 (black, blue, green, cyan, red, magenta, yellow, white)");
+    return c;
+}
 static Tok *peek(int k){ int i = g_tp + k; if (i >= g_ntok) i = g_ntok - 1; return &g_tok[i]; }
 static void advance(void) { if (g_tp < g_ntok - 1) g_tp++; }
 

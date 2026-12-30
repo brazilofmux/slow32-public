@@ -28,6 +28,13 @@ KEY = {'tab': '\t', 'btab': '\33[Z', 'enter': '\r', 'up': '\33[A', 'down': '\33[
 STAT = {'f1': 1001, 'f3': 1003, 'f7': 1007, 'f12': 1012, 'pgup': 2001, 'pgdn': 2002, 'esc': 2005}
 
 
+def signed(r, word, n):
+    """PLUS or MINUS before a number or an item: the word, or its sign, apart or beside a number (2023 13.18.35.3 rule 1)"""
+    sign = '+' if word == 'plus' else '-'
+    x = r.random()
+    if x < .5: return ' ' + word + n
+    return ' ' + sign + (n.strip() if x > .75 and n.strip().isdigit() else ' ' + n.strip())
+
 class Again(Exception): pass
 
 
@@ -166,12 +173,12 @@ class Scene:                                    # one statement: a screen of its
             return ct, line, col
         x = r.random()
         if x < .35 or first and x < .8: v = r.randint(1, 20); line = ('abs', v); lt = r.choice([' line', ' line number is']) + num(v, 0)
-        elif x < .65 and not first: v = r.randint(1, 3); line = ('plus', v); lt = ' line %s' % r.choice(['plus', '+ ' if 0 else 'plus']) + num(v, 0)
-        elif x < .7 and not first: line = ('minus', 1); lt = ' line minus 1'
+        elif x < .65 and not first: v = r.randint(1, 3); line = ('plus', v); lt = ' line' + signed(r, 'plus', num(v, 0))
+        elif x < .7 and not first: line = ('minus', 1); lt = ' line' + signed(r, 'minus', ' 1')
         y = r.random()
         if y < .4: v = r.randint(1, 60); col = ('abs', v); ct = r.choice([' column', ' col', ' column number is']) + num(v, 0)
-        elif y < .7 and not first: v = r.randint(1, 5); col = ('plus', v); ct = ' column plus' + num(v, 0)
-        elif y < .75 and not first: v = r.randint(0, 3) + 1; col = ('minus', v); ct = ' column minus' + num(v, 0)
+        elif y < .7 and not first: v = r.randint(1, 5); col = ('plus', v); ct = ' column' + signed(r, 'plus', num(v, 0))
+        elif y < .75 and not first: v = r.randint(0, 3) + 1; col = ('minus', v); ct = ' column' + signed(r, 'minus', num(v, 0))
         if occ and not (line and line[0] == 'plus' or col and col[0] == 'plus' or not line and not col): raise Again
         if occ and line and col and line[0] == col[0] == 'abs': raise Again
         return (lt + ct if r.random() < .8 else ct + lt), line, col

@@ -88,6 +88,12 @@ without the switch each is refused, with a message naming it:
 | BP-D5 | file descriptions without the `FILE SECTION` header |
 | BP-D6 | `ASSIGN TO` a data-name declared nowhere, which is then declared |
 | BP-D7 | a `VALUE` literal longer than its item, cut to it |
+| BP-D8 | `ASSIGN TO DISK` alone, the file named by its FD's `VALUE OF FILE-ID` |
+| BP-D9 | a `REDEFINES` larger than its original, which gets the room it needs |
+| BP-D10 | `SELECT NOT OPTIONAL` |
+| BP-D11 | `READ ... IGNORE LOCK`, for `IGNORING LOCK` |
+| BP-D12 | colours 8 to 15: 0 to 7 with `HIGHLIGHT` or, for a background, `BLINK` |
+| BP-D13 | Ctrl-Z padding at the end of a source file |
 
 ```{.cobol .refuse expect="compile with -dialect=mf"}
        IDENTIFICATION DIVISION.

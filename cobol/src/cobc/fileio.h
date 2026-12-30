@@ -61,6 +61,11 @@ static void parse_io_phrases(File *f, int allow)
             if (f && f->lockmode == 2) die_at(t->line, "'%s' takes no LOCK phrase: its LOCK MODE is AUTOMATIC (2023 14.9.30.3 rule 4, 14.9.35.3 rule 4, 14.9.51.3 rule 22)", f->name);
             any = 1; continue;
         }
+        if ((allow & 2) && (is_word(t, "ignore") ? is_word(peek(1), "lock") : at_word("with") && is_word(peek(1), "ignore") && is_word(peek(2), "lock"))) {
+            bp(BP_D11_MF_IGNORE_LOCK, t->line);         /* [WITH] IGNORE LOCK: Micro Focus's READ rule 28 */
+            accept_word("with"); advance(); advance();
+            flags |= COB_IO_IGNORE_LOCK; any = 1; continue;
+        }
         if ((allow & 2) && accept_word("ignoring")) {
             if (g_std < 2002) die_at(t->line, "IGNORING LOCK is COBOL 2002; compile with -std=2002");
             expect_word("lock"); flags |= COB_IO_IGNORE_LOCK;

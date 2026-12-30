@@ -243,7 +243,7 @@ static int layout(int si, int base)
             if (ch->sync) { off = cend; cur = 0; run = 0; }
         } else {
             cend = cbase + (ch->dyn ? (int)sizeof(cob_dyn) : ch->dynl ? (int)sizeof(cob_dyn) * (ch->occurs ? ch->occurs : 1) : sym_bitlike(ch) ? sz : sz * (ch->occurs ? ch->occurs : 1));   /* a bit item's size spans its occurrences; a dynamic table is its slot, a dynamic-length item a slot an occurrence */
-            if (ch->redefines < 0) off = cend;
+            if (ch->redefines < 0 || (g_dialect_mf && cend > off && !run)) off = cend;   /* BP-D9: what follows starts past the largest */
             else if (!sym_bitlike(ch) && run) {
                 /* a character item, REDEFINES or not, ends a run of bits: the
                  * next bit item follows it, not the bit before (8.5.1.6.3;
@@ -724,6 +724,7 @@ static void finish_data_division(void)
         int dup = 0;
         for (int j = g_file_base; j < i; j++) if (!strcmp(g_files[j].assign_name, f->assign_name)) dup = 1;
         if (dup) continue;
+        if (f->file_id) die_at(f->line, "VALUE OF FILE-ID %s: no such data item", f->assign_name);
         bp(BP_D6_MF_ASSIGN_IMPLICIT, f->line);     /* without -dialect=mf: refused, naming the switch */
         Sym *s = sym_new();
         snprintf(s->name, sizeof s->name, "%s", f->assign_name);
@@ -870,8 +871,9 @@ static void finish_data_division(void)
             die_at(s->line, "'%s' REDEFINES '%s': a pointer item is neither redefined nor a redefinition (2023 13.18.44.3 rules 12 and 14)", s->name, o->name);
         if (!sym_bitlike(s) && !sym_bitlike(o) && !(o->level == 1 && !o->is_external)) {
             long ssz = (long)s->size * (s->occurs ? s->occurs : 1);
-            if (ssz > o->size)
-                die_at(s->line, "'%s' (%ld bytes) REDEFINES the smaller '%s' (%d bytes); only a level 01 item that is not EXTERNAL may be redefined by a larger one (%s)",
+            if (ssz > o->size && g_dialect_mf) bp(BP_D9_MF_REDEFINES_LARGER, s->line);
+            else if (ssz > o->size)
+                die_at(s->line, "'%s' (%ld bytes) REDEFINES the smaller '%s' (%d bytes); only a level 01 item that is not EXTERNAL may be redefined by a larger one (%s); -dialect=mf takes it, as Micro Focus does",
                        s->name, ssz, o->name, o->size, e85 ? "X3.23-1985 REDEFINES syntax rule 6" : "2023 13.18.44.3 rule 8");
         }
         for (int j = i; j < g_nsym; j++) {             /* this entry and its subordinates: no VALUE but at level 88 */
