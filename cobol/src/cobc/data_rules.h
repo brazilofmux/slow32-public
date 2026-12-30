@@ -74,11 +74,11 @@ static void occurs_rules(void)
     for (i = g_sym_base; i < g_nsym; i++) if (g_sym[i].odo_dep[0]) g_last_odo = i;
     for (i = g_sym_base; i < g_nsym; i++) {
         jmp_buf jb, *outer = g_recover;
-        if (setjmp(jb)) { g_recover = outer; continue; }
-        g_recover = &jb;
+        if (setjmp(jb)) { g_recover = outer; g_diag_file = NULL; continue; }
+        g_recover = &jb; g_diag_file = g_sym[i].file;
         occurs_rules_one(i);
         clause_rules_one(i);
-        g_recover = outer;
+        g_recover = outer; g_diag_file = NULL;
     }
 }
 
@@ -196,10 +196,10 @@ static void value_rules(void)
     volatile int i;
     for (i = g_sym_base; i < g_nsym; i++) {
         jmp_buf jb, *outer = g_recover;
-        if (setjmp(jb)) { g_recover = outer; continue; }
-        g_recover = &jb;
+        if (setjmp(jb)) { g_recover = outer; g_diag_file = NULL; continue; }
+        g_recover = &jb; g_diag_file = g_sym[i].file;
         value_rules_one(i);
-        g_recover = outer;
+        g_recover = outer; g_diag_file = NULL;
     }
 }
 static void value_rules_one(int i)

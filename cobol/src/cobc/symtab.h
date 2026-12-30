@@ -51,6 +51,7 @@ typedef struct TabVal {
 typedef struct Sym {
     char name[64];
     int  level, line, is_filler;
+    const char *file;               /* the file line is in: a copybook, or the source */
     int  parent, child, sibling;    /* tree, as indices; -1 = none */
     int  record;                    /* the 01/77 (or index) owning the storage */
     int  usage, has_usage, has_pic;

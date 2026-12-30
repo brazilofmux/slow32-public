@@ -334,6 +334,7 @@ static void init_one_v(Sym *rec, int si, int base, int defaults);
 static void init_one(Sym *rec, int si, int base, int defaults)
 {
     Sym *s = &g_sym[si];
+    if (g_diag_file && s->file) g_diag_file = s->file;
     if (!s->tv_map || g_no_values) { init_one_v(rec, si, base, defaults); return; }
     Tok *save = s->value_tok, *v = s->tv_map[tv_flat(s, g_tv_sub)];
     s->value_tok = v; s->value_fig = v && v->kind == T_WORD;
@@ -661,10 +662,10 @@ static void init_instance(Sym *rec, int si, int base, int defaults)
 static void init_record(Sym *rec, int si, int defaults)
 {
     jmp_buf jb, *outer = g_recover;
-    if (setjmp(jb)) { g_recover = outer; return; }
-    g_recover = &jb;
+    if (setjmp(jb)) { g_recover = outer; g_diag_file = NULL; return; }
+    g_recover = &jb; g_diag_file = rec->file;
     init_instance(rec, si, 0, defaults);
-    g_recover = outer;
+    g_recover = outer; g_diag_file = NULL;
 }
 
 /* a split key (2002 12.3.4.12 SOURCE IS; Micro Focus's "=", BP-D2): the

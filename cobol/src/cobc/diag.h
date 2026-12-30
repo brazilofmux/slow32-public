@@ -8,6 +8,7 @@
 static const char *g_file = "?";
 static const char *g_tok_file = "?";    /* the file being tokenized (a copybook, or the source) */
 static int g_free = 0;              /* -free: majesty; default is fixed */
+static const char *g_diag_file;         /* the file of the entry a check made after the DATA DIVISION is about; NULL: ask the cursor */
 static const char *diag_file(int line);
 static int g_module = 0;            /* -m: no main entry; every unit is a subprogram */
 static int g_std;                   /* -std=85 or 2002; set in main (defined with the program state) */

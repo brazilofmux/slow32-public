@@ -7938,3 +7938,13 @@ cobrpt.py's seed 5016890 went from 12.2 MB of assembly to 0.5.  Still made
 anew where an exception condition is checked, since a condition names its
 statement and resumes after it, and where a PRESENT WHEN calls a user function.
 Test free/rwmanygen.
+
+### 186. An error in a copybook named another file (2026-12-29, fixed)
+
+A check made once the DATA DIVISION has been read (OCCURS, JUSTIFIED and SIGN,
+VALUE, a record's initial values) has the line of the entry it is about, and
+named the file by looking for that line at the cursor, which has gone on: with
+the entry in a copybook and anything after the COPY, the message gave the
+copybook's line and the source's name, or the name of the last copybook.  An
+entry now keeps its file (Sym.file), and those checks name it (g_diag_file).
+Test bad/copy-value-file.

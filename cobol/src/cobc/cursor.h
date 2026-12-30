@@ -9,6 +9,7 @@ static Tok *cur(void)  { return &g_tok[g_tp]; }
 
 static const char *diag_file(int line)
 {
+    if (g_diag_file) return g_diag_file;
     if (g_tok && g_tp < g_ntok && g_tok[g_tp].file && g_tok[g_tp].line == line) return g_tok[g_tp].file;
     if (g_tok && g_tp > 0 && g_tp <= g_ntok && g_tok[g_tp - 1].file && g_tok[g_tp - 1].line == line) return g_tok[g_tp - 1].file;
     return g_tok_file ? g_tok_file : g_file;

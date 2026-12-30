@@ -1,0 +1,3 @@
+valfile.cpy:5: error: 'vf-g' is a group; JUSTIFIED is for an elementary item
+valfile.cpy:3: error: VALUE 208 does not fit the PICTURE of the conditional variable 'vf-a'
+valfile.cpy:4: error: VALUE literal (4 characters) is longer than 'vf-b' (3)

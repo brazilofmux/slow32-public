@@ -605,7 +605,7 @@ static void parse_data_item1(void)
     }
 
     Sym *s = sym_new();
-    s->level = level; s->line = line; s->usage = U_DISPLAY;
+    s->level = level; s->line = line; s->file = g_tok[g_tp - 1].file; s->usage = U_DISPLAY;
     s->is_linkage = g_in_linkage;
     s->is_local = g_in_local;
     if (accept_word("filler")) {
