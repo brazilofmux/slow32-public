@@ -29,6 +29,14 @@ static void emit_act_desc(void)
                 snprintf(words[nw++], sizeof words[0], ".Lf%d_%d+16", f->unit, i);
             if (f->assign_sym && (g_sym[f->assign_sym->record].is_linkage || g_sym[f->assign_sym->record].is_local) && nw < 256)
                 snprintf(words[nw++], sizeof words[0], ".Lf%d_%d+24", f->unit, i);
+            /* ... and the RELATIVE KEY, DEPENDING ON and LINAGE items' (cobol ISSUES-195) */
+            if (f->relkey_sym && (g_sym[f->relkey_sym->record].is_linkage || g_sym[f->relkey_sym->record].is_local) && nw < 256)
+                snprintf(words[nw++], sizeof words[0], ".Lf%d_%d+68", f->unit, i);
+            if (f->dep_sym && (g_sym[f->dep_sym->record].is_linkage || g_sym[f->dep_sym->record].is_local) && nw < 256)
+                snprintf(words[nw++], sizeof words[0], ".Lf%d_%d+60", f->unit, i);
+            for (int k = 0; f->linage && k < 4; k++)
+                if (f->lin_sym[k] && (g_sym[f->lin_sym[k]->record].is_linkage || g_sym[f->lin_sym[k]->record].is_local) && nw < 256)
+                    snprintf(words[nw++], sizeof words[0], ".Llin%d_%d+%d", g_unit, i, 12 * k + 4);
         }
         for (int k = 0; k < g_ncnt; k++)
             if (g_cnt_unit[k] == g_unit && nw < 256) snprintf(words[nw++], sizeof words[0], ".Lcnt%d", k);

@@ -8032,3 +8032,17 @@ the exit is the innermost's and then the outer's, and it did not.  A range is
 known by its first paragraph as well now, read from the PERFORM's own jump, so
 the short entries are as they were (cob_perform_push_rest).  Test
 free/performshare; tests/gen/gen-share.py writes such programs.
+
+### 195. A file's items in LOCAL-STORAGE, after recursion (2026-12-30, fixed)
+
+A RECURSIVE program with its RELATIVE KEY in LOCAL-STORAGE or LINKAGE that was
+called again while active: once the inner activation had returned, the outer's
+READ took the inner's key, and got its record with status 00.  RECORD VARYING's
+DEPENDING ON item and LINAGE's items went the same way.  The addresses are put
+in the file's block at entry, and of those only FILE STATUS's and ASSIGN's were
+among the words an activation saves and puts back (emit_act_desc).  All are now.
+Any file, EXTERNAL or not.  Test 2002/localfileitems.
+
+Found by regression/fuzz/cobext.py, written the same day for ISSUES-189: random
+programs that call one another over shared EXTERNAL files, each with items of its
+own.  4 of its first 1,500 were wrong, all of them this.

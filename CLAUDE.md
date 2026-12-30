@@ -609,6 +609,14 @@ cd ~/slow-32/cobol && JOBS=6 tests/run-tests.sh
 # libcob's files, cobc's fileio.h or its islands (lower.h).
 cd ~/slow-32/regression/fuzz && ./cobfile.py run -n 2500
 
+# And for files programs share: cobext.py writes RECURSIVE programs that CALL one
+# another over EXTERNAL files -- relative, variable-length, LINAGE -- each with a
+# RELATIVE KEY, FILE STATUS, ASSIGN, DEPENDING ON and LINAGE item of its own, in
+# WORKING-STORAGE, LOCAL-STORAGE or an EXTERNAL record.  Its first run (2026-12-30)
+# found an outer activation using the inner's key (cobol ISSUES-195).  ~5,000 a
+# minute.  After a change to libcob's cob_ext_ functions or cobc's driver.h or esql.h.
+cd ~/slow-32/regression/fuzz && ./cobext.py run -n 3000
+
 # Its sibling for the Report Writer: cobrpt.py writes random reports --
 # pages or none, controls, every kind of group, LINE and NEXT GROUP in all
 # their forms, SUM with UPON and RESET, rolling forward and crossfooting,
