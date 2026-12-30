@@ -8617,8 +8617,7 @@ static int screen_accept(const cob_screen *s)
             /* a point where there is no fraction, a sign on an unsigned
              * picture: refused, and the field is as it was */
             if ((fn == SN_POINT && !e->nf->nf) || ((fn == SN_MINUS || fn == SN_PLUS) && !e->nf->has_sign)) { scr_beep_f(f); continue; }
-            if (e->fresh && (fn == SN_DIGIT || fn == SN_POINT || fn == SN_BACKSPACE)) sn_key(e->nf, e->ns, SN_CLEAR_FIELD, 0);
-            if (fn != SN_MINUS && fn != SN_PLUS) e->fresh = 0;
+            e->fresh = sn_first(e->nf, e->ns, fn, e->fresh);
             int v = sn_key(e->nf, e->ns, fn, ch);
             if (v == SN_REFUSED) { if (fn == SN_DIGIT || fn == SN_POINT || fn == SN_MINUS || fn == SN_PLUS) scr_beep_f(f); continue; }
             if (v == SN_OK || v == SN_FILLED) { term_begin_update(); scr_num_paint(e, 1); term_end_update(); }

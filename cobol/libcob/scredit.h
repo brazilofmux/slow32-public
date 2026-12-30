@@ -542,6 +542,23 @@ static void sn_home(const sn_field *f, sn_state *s)
     if (s->pos >= f->ni && !sn_has_point(f)) s->pos = f->ni ? f->ni - 1 : 0;
 }
 
+/* Natural entry's first key in a field: a digit, the point or Backspace
+ * replaces the value there.  A sign does not, and a sign keyed before the
+ * digits is the new number's (cobol ISSUES-196).  fresh: 1 nothing keyed
+ * yet, 2 a sign; the new state comes back.  Called before sn_key(fn). */
+static int sn_key(const sn_field *f, sn_state *s, int fn, int ch);
+static int sn_first(const sn_field *f, sn_state *s, int fn, int fresh)
+{
+    if (!fresh) return 0;
+    if (fn == SN_MINUS || fn == SN_PLUS) return 2;
+    if (fn == SN_DIGIT || fn == SN_POINT || fn == SN_BACKSPACE) {
+        int neg = fresh == 2 && fn != SN_BACKSPACE && s->neg;
+        sn_key(f, s, SN_CLEAR_FIELD, 0);
+        s->neg = neg;
+    }
+    return 0;
+}
+
 /* digits: the item's value as ni+nf digits (leading zeros), neg its sign */
 static void sn_enter(const sn_field *f, sn_state *s, const char *digits, int neg)
 {

@@ -381,7 +381,9 @@ otherwise.
   cursor moves right.
 - **Keys**: `-` and `+` set the sign where the picture has one (an
   edited sign, or `S`), from anywhere in the field and without
-  replacing the value; Backspace takes the last integer digit out at
+  replacing the value; a digit or the point typed next, before anything
+  else, starts a new number with that sign, so `-60` is -60 whatever the
+  field held.  `-` in a negative field leaves it negative.  Backspace takes the last integer digit out at
   the point, or zeroes the digit to the left elsewhere; Delete closes up
   from the left; Ctrl-X zeroes the field, Ctrl-Z from the cursor on,
   Ctrl-A puts back the value the field was entered with.  Left, Right

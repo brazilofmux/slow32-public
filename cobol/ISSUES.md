@@ -8046,3 +8046,16 @@ Any file, EXTERNAL or not.  Test 2002/localfileitems.
 Found by regression/fuzz/cobext.py, written the same day for ISSUES-189: random
 programs that call one another over shared EXTERNAL files, each with items of its
 own.  4 of its first 1,500 were wrong, all of them this.
+
+### 196. A minus typed before the digits of a numeric field was lost (2026-12-30, fixed)
+
+In a screen ACCEPT, `-60` stored 60: `-` sets the sign without replacing the
+value, and the first digit then replaced the value the field held, sign
+included.  `60-` was right.  The sign keyed is the new number's now (sn_first,
+scredit.h); over a value already negative too, where `60` alone still gives 60.
+`-` in a negative field leaves it negative, as docs/screen.md says of `-`.  Test
+free/scrsignfirst.
+
+tests/scrnum_test.c had a copy of the runtime's rule, so scrnum.expected had
+recorded the wrong answer; both call sn_first now.  regression/fuzz/cobscr.py
+typed no signs, and does.

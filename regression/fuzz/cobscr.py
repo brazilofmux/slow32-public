@@ -285,11 +285,11 @@ class Scene:                                    # one statement: a screen of its
     def type(self, g, I, off, start):           # random keys, and what the fields make of them
         r = self.r; E = []
         for s in I:
-            e = Slot(); e.s = s; e.num = s.p[0] not in 'xa'; e.t = list(self.shown(s)); E.append(e); e.pos = 0; e.typed = ''; e.end = 0; e.off = e.last = False
+            e = Slot(); e.s = s; e.num = s.p[0] not in 'xa'; e.t = list(self.shown(s)); E.append(e); e.pos = 0; e.typed = ''; e.neg = e.sign = False; e.end = 0; e.off = e.last = False
         c = 0; keys = ''; quick = r.random() < .2
         def ln(e): return max(len(''.join(e.t).rstrip()), e.end)      # (a space typed is data)
         def enter(e, last=False):
-            e.pos = 0; e.typed = ''; e.off = False; e.last = last and e.num and e.s.p[2]
+            e.pos = 0; e.typed = ''; e.neg = e.sign = False; e.off = False; e.last = last and e.num and e.s.p[2]
             if last and not e.num: e.pos = min(ln(e), e.s.w - 1)
         def cap(e): return e.s.p[1] - (e.s.p[0] == '-')
         def show(e): self.paint(g, e.s, ''.join(e.t), off, 0 if e.num else ln(e))
@@ -320,6 +320,7 @@ class Scene:                                    # one statement: a screen of its
             elif x < .25: k = r.choice(['tab', 'tab', 'down', 'btab', 'up', 'home'])
             elif x < .32 and not e.num: k = r.choice(['left', 'right'])
             elif e.num and e.s.p[2] and (e.last or len(e.typed) >= cap(e)): k = 'tab'      # (the fraction: scrnum's own tests)
+            elif e.num and r.random() < .15: k = r.choice('---+')
             elif e.num and r.random() < .9: k = r.choice('0123456789' if e.s.p[0] == '9' or e.typed else '123456789')
             else: k = r.choice('abcdxyZ' if e.num else 'abcdxyZ 05')
             keys += KEY.get(k, k); stat = '0000'
@@ -341,10 +342,16 @@ class Scene:                                    # one statement: a screen of its
                     else: e.off = True
                 elif c + 1 < len(E) and ok(e): go(c + 1)
             else:
+                if e.num and k in '+-':         # the sign, of the value there or of the number typed next
+                    if e.s.p[0] != '-': continue
+                    e.neg, e.sign = k == '-', True; t = ''.join(e.t).replace(' ', '').lstrip('-')
+                    v = Fr(int(e.typed)) if e.typed else Fr(t or 0)
+                    e.t = list(edit(e.s.p, -v if e.neg else v, False)); show(e); continue
                 if e.num and not k.isdigit() or e.s.p[0] == 'a' and not (k.isalpha() or k == ' '): continue
                 if e.num:                       # docs/screen.md, "natural entry": the digits push left from the point
                     if len(e.typed) >= cap(e): continue
-                    e.typed += k; e.t = list(edit(e.s.p, Fr(int(e.typed)), False)); last = len(e.typed) == cap(e) and not e.s.p[2]
+                    if not e.typed and not e.sign: e.neg = False
+                    e.typed += k; e.t = list(edit(e.s.p, Fr(-int(e.typed) if e.neg else int(e.typed)), False)); last = len(e.typed) == cap(e) and not e.s.p[2]
                 else: e.t[e.pos] = k; last = e.off = e.pos == e.s.w - 1; e.end = max(e.end, e.pos + 1)
                 show(e)
                 if not last: e.pos += 1

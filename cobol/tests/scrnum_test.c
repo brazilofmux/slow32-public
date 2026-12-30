@@ -111,8 +111,7 @@ int main(int argc, char **argv)
         if (fn == -1) sn_home(&F, &S);
         else if (fn != -2) {
             if (natural && ((fn == SN_POINT && !F.nf) || ((fn == SN_MINUS || fn == SN_PLUS) && !F.has_sign))) { show(name); continue; }
-            if (fresh && (fn == SN_DIGIT || fn == SN_POINT || fn == SN_BACKSPACE)) sn_key(&F, &S, SN_CLEAR_FIELD, 0);
-            if (fn != SN_MINUS && fn != SN_PLUS) fresh = 0;
+            fresh = sn_first(&F, &S, fn, fresh);
             sn_key(&F, &S, fn, ch);
         }
         show(name);
