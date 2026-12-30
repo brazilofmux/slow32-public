@@ -543,7 +543,10 @@ static void parse_call(void)
             emit_jump(Lcobret); emit_label(Lc);
         } else emit("\tbne r2, r0, .L%d", Lcobret);
     }
-    if (has_ret && !is_int_item(ret.sym)) { /* only a COBOL program fills it */ }
+    if (has_ret && !is_int_item(ret.sym)) {
+        /* only a COBOL program fills it */
+        emit_la("r3", lit_label((const unsigned char *)ret.sym->name, (int)strlen(ret.sym->name) + 1)); emit_call("cob_call_no_result");
+    }
     else if (has_ret) {
         if (is_hot_int(ret.sym)) {
             emit("\tstw sp+%d, r1", SLOT_C);

@@ -47,7 +47,9 @@ VALUE, OPTIONAL and sixteen parameters. Not swept here: 11.6, 11.7,
   Every -std=2002 program says at exit whether it had a returning item
   (`cob_call_returned`), so CALL ... RETURNING of a C function (its
   result in r1, the extension majesty's bridge uses) is told from one of
-  a COBOL program. A program called without RETURNING writes its result
+  a COBOL program. A result that never came, for an item that is not an
+  integer, stops the run (`cob_call_no_result`; test 2002/callnoresult).
+  A program called without RETURNING writes its result
   to a scratch item.
 
 ## 14.2 PROCEDURE DIVISION header

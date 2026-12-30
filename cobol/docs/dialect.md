@@ -156,7 +156,7 @@ given, because majesty's `.prn` oracles were produced under it.
 - **`CALL`**: literal program-names only; `BY REFERENCE` passes the
   address, `BY VALUE` an integer item of up to four bytes widened to a
   word (or an integer literal), `RETURNING` takes `r1` into an integer
-  item; the first eight arguments in the C ABI's registers, up to eight
+  item (into another, under -std=2002, the run stops with a message); the first eight arguments in the C ABI's registers, up to eight
   more on the stack where C looks for them. Under -std=2002 a COBOL
   program's PROCEDURE DIVISION RETURNING result goes straight into the
   RETURNING item (docs/conformance/call.md). The
@@ -243,13 +243,14 @@ given, because majesty's `.prn` oracles were produced under it.
   out one block per name (`cob_external`, zeroed like GnuCOBOL's, grown
   if a later program declares it longer) and the record is addressed
   through a cell, as a LINKAGE item is; no VALUE. **`FD ... EXTERNAL`**
-  is one file connector for every program naming the file: the first
-  program to enter with it lends its image, its record area is a block
+  is one file connector for every program naming the file: the connector
+  is made from the first program's description, its record area is a block
   shared under the file's name (so the records of every program's FD
-  are the same bytes), and each program entering sets the connector's
-  FILE STATUS to its own item and puts the previous one back on exit,
-  so the program executing the statement is the one whose status is
-  written (IC227A). A `SELECT` may leave `ASSIGN TO` empty only for an
+  are the same bytes), and each program entering puts its own items on the
+  connector -- FILE STATUS, RELATIVE KEY, ASSIGN, RECORD VARYING ...
+  DEPENDING ON, LINAGE -- and the previous ones back on exit, so the items
+  a statement uses are those of the program executing it (IC227A; cobol
+  ISSUES-189). A `SELECT` may leave `ASSIGN TO` empty only for an
   EXTERNAL file (the other program names it; GnuCOBOL always wants a
   name, and so does NIST IC227A-1 -- an X-card). A FILE STATUS item may now be in the LINKAGE SECTION:
   its address goes into the image at entry.

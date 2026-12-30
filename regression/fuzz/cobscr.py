@@ -4,7 +4,8 @@
 SCREEN SECTIONs of groups, literals, FROM, TO, USING and FROM ... TO items,
 OCCURS, LINE and COLUMN absolute, PLUS, MINUS, from an item or left out,
 attributes and colours at every level, AUTO, REQUIRED, FULL, SECURE,
-JUSTIFIED and BLANK WHEN ZERO; DISPLAY and ACCEPT of the screen or of a group
+JUSTIFIED and BLANK WHEN ZERO; BLANK LINE and ERASE, on an item or as one;
+BELL as one; DISPLAY and ACCEPT of the screen or of a group
 in it, placed by AT or not, with keys that type, move between the fields and
 end the ACCEPT in every way; CURSOR, CRT STATUS and ON EXCEPTION.  The output is
 read by a small terminal here, and its cells, the items, the status and the
@@ -38,6 +39,10 @@ def signed(r, word, n):
 class Again(Exception): pass
 
 
+def wipe(c, y, x, below):                       # the cells from here to the end of the line, or of the screen
+    for k in [k for k in c if k[0] == y and k[1] >= x or below and k[0] > y]: del c[k]
+
+
 class Term:                                     # what a terminal shows of the stream
     def __init__(self): self.c = {}; self.y = self.x = 1; self.a, self.f, self.b = None, 9, 9
 
@@ -49,6 +54,7 @@ class Term:                                     # what a terminal shows of the s
                 i = m.end(); p, k = m[1], m[3]; n = [int(x or 0) for x in p.split(';')] if '?' not in p else []
                 if k == 'H': self.y, self.x = (n + [1, 1])[:2] if p else (1, 1)
                 elif k == 'J' and n[0] == 2: self.c = {}
+                elif k in 'JK': wipe(self.c, self.y, self.x, k == 'J')
                 elif k == 'm':
                     for v in n:
                         if v == 0: self.a, self.f, self.b = None, 9, 9
@@ -205,7 +211,9 @@ class Scene:                                    # one statement: a screen of its
     def entry1(self, lev, look, flags, anchor):
         r = self.r; occ = r.randint(2, 4) if r.random() < .15 and not anchor and self.slots else 0
         pos, line, col = self.place(anchor, occ); l = self.look(.15); lt = self.looktext(l); L = self.under(look, l); x = r.random(); t = ''; F = set(); it = src = None; bwz = just = False
-        if x < .4: how = 'value'; v = ''.join(r.choice('abcdeFGH 12:') for _ in range(r.randint(1, 9))); v = v[:-1] + '.'; p = ('x', len(v), 0); t = ' value "%s"' % v
+        clr = r.choice(['line', 'eol', 'eos']) if r.random() < .12 else None
+        if r.random() < .08: how, v, p = 'bare', '', ('x', 0, 0); clr = None if r.random() < .2 else clr or 'line'; t = '' if clr else r.choice([' bell', ' beep'])
+        elif x < .4: how = 'value'; v = ''.join(r.choice('abcdeFGH 12:') for _ in range(r.randint(1, 9))); v = v[:-1] + '.'; p = ('x', len(v), 0); t = ' value "%s"' % v
         else:
             how = r.choice(['from', 'from', 'using', 'using', 'to', 'fromto']); y = r.random()
             if how == 'fromto' and (self.std < 2002 or occ): how = 'using'
@@ -225,17 +233,18 @@ class Scene:                                    # one statement: a screen of its
                 t += ''.join(' ' + q for q in sorted(F)); F = F | flags
                 if just: F.discard('full')
             t = ' pic %s' % pictext(p) + t
+        if clr: t = r.choice([{'line': ' blank line', 'eol': r.choice([' erase eol', ' erase end of line']), 'eos': r.choice([' erase eos', ' erase end of screen'])}[clr] + t, t + {'line': ' blank line', 'eol': ' erase eol', 'eos': ' erase eos'}[clr]])
         w = p[1] + (p[2] + 1 if p[2] else 0)
         for i in range(occ or 1):
             y, c = self.at(line, col)
             if not 1 <= y <= 22 or not 1 <= c or c + w - 1 > 80: raise Again
-            s = Slot(); s.line, s.col, s.w, s.p, s.how, s.it, s.src, s.i, s.look, s.F, s.bwz, s.just, s.lit = y, c, w, p, how, it, src, i, L, F, bwz, just, v if how == 'value' else None
+            s = Slot(); s.line, s.col, s.w, s.p, s.how, s.it, s.src, s.i, s.look, s.F, s.bwz, s.just, s.lit, s.clr = y, c, w, p, how, it, src, i, L, F, bwz, just, v if how in ('value', 'bare') else None, clr
             self.slots.append(s); self.prev = (y, c + w - 1)
         self.lines.append(lev + pos + lt + t + (' occurs %d' % occ if occ else '') + '.')
 
     # ---- the model's screen
     def shown(self, s, acc=False):
-        if s.how == 'value': return s.lit
+        if s.how in ('value', 'bare'): return s.lit
         if s.how == 'to': return ' ' * s.w
         v = (s.src or s.it).val[0 if s.src else s.i]
         if s.just: return v[-s.w:].rjust(s.w)       # (a MOVE to a JUSTIFIED item: 13.18.32)
@@ -252,8 +261,11 @@ class Scene:                                    # one statement: a screen of its
         if self.std >= 2002 and r.random() < .15: off = (r.randint(0, 2), r.randint(0, 3)); at = ' at line %d column %d' % (off[0] + 1, off[1] + 1)
         if any(s.col + s.w - 1 + off[1] > 80 for s in S): off, at = (0, 0), ''
         I = [s for s in S if s in self.inputs]; exc = 'move "E" to exf'; L, keys = [], ''; exf = 'N'; crt = self.crt
-        for s in S: self.paint(g, s, self.shown(s), off)
-        if not I or r.random() < .3:
+        shows = not I or r.random() < .3
+        for s in S:
+            if shows and s.clr: wipe(g, s.line + off[0], 1 if s.clr == 'line' else s.col + off[1], s.clr == 'eos')      # (ignored on an ACCEPT)
+            self.paint(g, s, self.shown(s), off)
+        if shows:
             ov = self.overlap(S)
             if self.std >= 2002: L.append('display %s%s on exception %s not on exception move "N" to exf end-display' % (name, at, exc)); exf = 'E' if ov else 'N'
             else: L += ['move "N" to exf', 'display %s%s' % (name, at)]

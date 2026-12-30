@@ -1910,7 +1910,7 @@ static void parse_screen_section(void)
         sc->fg = sc->bg = 255; sc->bs_fg = sc->bs_bg = 255;
         /* an ERASE on a group clears from the group's position, which is
          * its first field's: it waits for that field (13.18.21.4 rule 1) */
-        int pend_erase = 0;
+        int pend_erase = 0, pend_rsv = 0;
         while (cur()->kind != T_PERIOD) {
             if (accept_word("blank")) { expect_word("screen"); sc->blank_screen = 1; continue; }
             if (accept_word("erase")) { pend_erase |= parse_erase_clause(cur()->line); continue; }
@@ -1991,6 +1991,8 @@ static void parse_screen_section(void)
                 Tok *t = cur();
                 if (t->kind == T_WORD) {
                     unsigned b = scr_clause_bit(t->s);
+                    if (!strcmp(t->s, "blank") && (is_word(peek(1), "when") || is_word(peek(1), "zero") || is_word(peek(1), "zeros") || is_word(peek(1), "zeroes")))
+                        b = 1u << 31;                       /* BLANK WHEN ZERO is a clause of its own, beside BLANK LINE or SCREEN */
                     if (b & seen) {
                         char up[32]; int i = 0;
                         for (; t->s[i] && i < 31; i++) up[i] = (char)toupper((unsigned char)t->s[i]);
@@ -2179,12 +2181,25 @@ static void parse_screen_section(void)
                 die_at(fline, "a screen item with a PICTURE of N takes only USAGE NATIONAL (2023 13.18.60.3 rule 20)");
             if (f->has_pic && susage == 2 && f->pi.category != PIC_NATIONAL)
                 die_at(fline, "USAGE NATIONAL on a screen item whose PICTURE is not N is not implemented");
-            if (f->kind < 0 && !f->has_pic && (f->ext & (COB_SX_ERASE_EOL | COB_SX_ERASE_EOS))) {
-                pend_erase |= f->ext & (COB_SX_ERASE_EOL | COB_SX_ERASE_EOS);   /* a group's ERASE: its first field's */
-                f->ext &= ~(COB_SX_ERASE_EOL | COB_SX_ERASE_EOS);
+            int childless = !(cur()->kind == T_NUM && parse_level() > fl), acts = 0;
+            if (f->kind < 0 && !f->has_pic) {
+                acts = (f->ext & (COB_SX_ERASE_EOL | COB_SX_ERASE_EOS)) || (f->rsv & (COB_SR_BLANK_LINE | COB_SR_BELL));
+                if (!childless) {
+                    pend_erase |= f->ext & (COB_SX_ERASE_EOL | COB_SX_ERASE_EOS);   /* a group's ERASE: its first field's */
+                    pend_rsv |= f->rsv & COB_SR_BLANK_LINE;                         /* ... and its BLANK LINE: cleared once, not before each field */
+                    f->ext &= ~(COB_SX_ERASE_EOL | COB_SX_ERASE_EOS); f->rsv &= ~COB_SR_BLANK_LINE;
+                } else if (!f->value && !f->just && !f->blank_zero && (acts || !blank_screen_entry)) {
+                    /* an elementary item with nothing to show: BLANK LINE, ERASE or
+                     * BELL alone is an item (2023 13.17.3 rule 7), its place a LINE
+                     * PLUS or COLUMN PLUS steps from; it is painted as a VALUE of
+                     * no characters (cobol ISSUES-191) */
+                    if (!acts) warn_at(fline, "this screen item shows nothing and clears nothing: an item has a PICTURE, VALUE, BLANK, ERASE or BELL (2023 13.17.3 rule 7)");
+                    Tok *v = xmalloc(sizeof *v); memset(v, 0, sizeof *v); v->kind = T_STR; v->line = fline; v->s = xstrdup("");
+                    f->value = v; f->kind = COB_SCR_VALUE;
+                }
             }
             if (blank_screen_entry) { if (f->fg != 255) sc->bs_fg = f->fg; if (f->bg != 255) sc->bs_bg = f->bg; }   /* its colours: the screen's defaults (13.18.7.3 rules 3-4) */
-            if (blank_screen_entry && f->kind < 0 && !f->has_pic) continue;   /* just BLANK SCREEN */
+            if (blank_screen_entry && childless && f->kind < 0 && !f->has_pic) continue;   /* just BLANK SCREEN */
             if (occ > 1 && f->kind < 0 && !f->has_pic) die_at(fline, "OCCURS on a screen group is not implemented");
             if (occ && f->ls != 2 && f->cs != 2 && !f->line_rel && !f->col_rel && (seen & (scr_clause_bit("line") | scr_clause_bit("col"))))
                 die_at(fline, "an OCCURS screen item with LINE or COLUMN places its occurrences with PLUS or MINUS in one of them (2023 13.18.38.3 rules 14, 15)");
@@ -2367,13 +2382,14 @@ static void parse_screen_section(void)
                 f->occ_k = 1;
             }
             if (pend_erase) { f->ext |= pend_erase; pend_erase = 0; }
+            f->rsv |= pend_rsv; pend_rsv = 0;
             sc->nf++;
             if (fromto) {
                 /* the TO slot of FROM x TO y, at the same place with the same picture */
                 if (sc->nf == sc->fcap) { sc->fcap = sc->fcap ? sc->fcap * 2 : 16; sc->f = realloc(sc->f, sc->fcap * sizeof *sc->f); }
                 SField *second = &sc->f[sc->nf], *first = &sc->f[sc->nf - 1];
                 *second = *first;
-                second->kind = COB_SCR_TO; second->ref_tp = fromto_tp; second->rsv |= COB_SR_FROMTO; second->flags = flags_in;
+                second->kind = COB_SCR_TO; second->ref_tp = fromto_tp; second->rsv = (second->rsv & ~COB_SR_BLANK_LINE) | COB_SR_FROMTO; second->flags = flags_in;
                 second->ref = NULL; second->item = NULL; second->dyn = 0; second->stat_off = 0; second->ext &= ~(COB_SX_ERASE_EOL | COB_SX_ERASE_EOS | COB_SX_ERASE_ALL);
                 second->line_r = second->col_r = NULL; second->line_rel = second->col_rel = 0;
                 second->samepos = first->dynpos;        /* where the FROM is, copied at run time when that is computed */

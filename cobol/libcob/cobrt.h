@@ -95,7 +95,7 @@ typedef struct {
     unsigned int lin_counter; /* LINAGE-COUNTER (offset 136: the compiler reads it as a data item) */
     unsigned int lin_eop;     /* the last WRITE met the footing or overflowed the page */
     unsigned int lin_needs_top;   /* the top margin has not been written yet */
-    char *saved_status;       /* EXTERNAL: the entering program's own image keeps the shared connector's previous status item here */
+    struct cob_ext_bind *ext_binds;   /* EXTERNAL, in the shared connector: the items of the programs under the running one (libcob.c) */
     unsigned int reversed;    /* OPEN INPUT ... REVERSED: fixed-length records read from the last back */
     unsigned int pr_state;    /* line sequential: the printer's cursor (libcob.c, PR_TOP..PR_INK) */
     char *rbuf;               /* line sequential input: the runtime's read buffer ... */

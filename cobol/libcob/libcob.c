@@ -1513,6 +1513,14 @@ void *cob_resolve_v(const unsigned char *p, int len, int must, void *const *vis)
 void *cob_resolve(const unsigned char *p, int len, int must) { return cob_resolve_v(p, len, must, 0); }
 /* CALL through a program-pointer holding NULL, with no ON EXCEPTION and
  * EC-PROGRAM-PTR-NULL not checked: the run stops (2023 14.9.4.4 rule 3h) */
+/* CALL ... RETURNING an item that is not an integer, and no result came: a
+ * C function's int has no such item to go to, and a COBOL program without
+ * RETURNING has none (2023 14.8.3; cobol ISSUES-190) */
+void cob_call_no_result(const char *item)
+{
+    char msg[300]; snprintf(msg, sizeof msg, "CALL ... RETURNING %s: the program returned no result for it (a COBOL program's own RETURNING gives one; a C function's int needs an integer item)", item);
+    cob_fatal(msg);
+}
 void cob_call_null_ptr(const char *item)
 {
     char msg[200]; snprintf(msg, sizeof msg, "CALL %s: the program-pointer is NULL", item);
@@ -1549,11 +1557,8 @@ void cob_fn_null_ptr(const char *item)
 
 /* EXTERNAL: storage shared by name between the programs of one executable.
  * A record's block is made on first request (zeroed, as GnuCOBOL's); an
- * EXTERNAL file has one connector, the image of the first program to enter
- * with it, whose record area is that program's shared record block.  Each
- * program entering sets the connector's FILE STATUS item to its own and
- * puts the previous one back on exit, so the statement's own program's
- * status is the one written. */
+ * EXTERNAL file has one connector, made from the description of the first
+ * program to enter with it, whose record area is the shared record block. */
 static struct { const char *name; void *p; unsigned size; const char *sig; } cob_exts[128]; static int cob_nexts;
 void *cob_external(const char *name, unsigned size)
 {
@@ -1586,7 +1591,8 @@ int cob_ext_sig(const char *name, const char *sig)
         }
     return 0;
 }
-static struct { const char *name; cob_file *f; const char *sig; } cob_extf[64]; static int cob_nextf;
+static struct { const char *name; cob_file *f; const cob_file *first; const char *sig; } cob_extf[64];   /* the connector, and the first program's description */
+static int cob_nextf;
 int cob_ext_file_sig(const char *name, const char *sig)
 {
     for (int i = 0; i < cob_nextf; i++)
@@ -1596,17 +1602,27 @@ int cob_ext_file_sig(const char *name, const char *sig)
         }
     return 0;
 }
-/* 14.8.4.2: the FILE STATUS, RELATIVE KEY and LINAGE items of every
- * program's entry for an external file are the same storage.  After
- * cob_ext_file_enter: the connector's status item is this program's now,
- * the previous one in saved_status */
+/* An EXTERNAL file's items are the running program's: its FILE STATUS,
+ * RELATIVE KEY, RECORD VARYING ... DEPENDING ON, LINAGE and ASSIGN items.
+ * The standard wants the first two and LINAGE's external (2023 14.8.4.2),
+ * and then there is nothing to choose; where they are not, each program's
+ * statements use the items its own SELECT and FD name (cobol ISSUES-189).
+ * A program's entry puts its own on the connector and its exit the ones
+ * that were there back: a stack on the connector, so that a program may be
+ * active twice. */
+typedef struct cob_ext_bind {
+    struct cob_ext_bind *up;
+    char *status; const char *assign; char *assign_item; unsigned assign_len;
+    void *dep_item; const void *dep_desc; void *rel_key; const void *rel_key_desc; const void *linage;
+} cob_ext_bind;
+/* 14.8.4.2 checked: this program's items against those of the first */
 int cob_ext_file_items(const char *name, cob_file *mine)
 {
     for (int i = 0; i < cob_nextf; i++)
-        if (!strcmp(cob_extf[i].name, name) && cob_extf[i].f) {
-            cob_file *f = cob_extf[i].f;
+        if (!strcmp(cob_extf[i].name, name)) {
+            const cob_file *f = cob_extf[i].first;
             if (f == mine) return 0;
-            if (mine->saved_status != mine->status || f->rel_key != mine->rel_key) return 1;
+            if (f->status != mine->status || f->rel_key != mine->rel_key) return 1;
             if (f->linage && mine->linage)
                 for (int k = 0; k < 4; k++) if (((void *const *)f->linage)[3 * k + 1] != ((void *const *)mine->linage)[3 * k + 1]) return 1;
             return 0;
@@ -1615,23 +1631,39 @@ int cob_ext_file_items(const char *name, cob_file *mine)
 }
 cob_file *cob_ext_file_enter(const char *name, cob_file *mine, void *rec)
 {
-    for (int i = 0; i < cob_nextf; i++)
-        if (!strcmp(cob_extf[i].name, name)) {
-            cob_file *f = cob_extf[i].f;
-            if (f != mine) { mine->saved_status = f->status; f->status = mine->status; }
-            return f;
-        }
-    if (cob_nextf == 64) cob_fatal("more than 64 EXTERNAL files");
-    mine->record = rec;
-    cob_extf[cob_nextf].name = name; cob_extf[cob_nextf].f = mine; cob_extf[cob_nextf].sig = NULL; cob_nextf++;
-    return mine;
+    int i = 0;
+    while (i < cob_nextf && strcmp(cob_extf[i].name, name)) i++;
+    if (i == cob_nextf) {
+        if (cob_nextf == 64) cob_fatal("more than 64 EXTERNAL files");
+        cob_file *n = malloc(sizeof *n);
+        if (!n) cob_fatal("out of memory for an EXTERNAL file");
+        *n = *mine; n->record = rec; n->ext_binds = NULL;
+        cob_extf[i].name = name; cob_extf[i].f = n; cob_extf[i].first = mine; cob_extf[i].sig = NULL; cob_nextf++;
+    }
+    cob_file *f = cob_extf[i].f;
+    cob_ext_bind *b = malloc(sizeof *b);
+    if (!b) cob_fatal("out of memory for an EXTERNAL file");
+    b->up = f->ext_binds; f->ext_binds = b;
+    b->status = f->status; b->assign = f->assign; b->assign_item = f->assign_item; b->assign_len = f->assign_len;
+    b->dep_item = f->dep_item; b->dep_desc = f->dep_desc; b->rel_key = f->rel_key; b->rel_key_desc = f->rel_key_desc; b->linage = f->linage;
+    f->status = mine->status;
+    if (mine->assign || mine->assign_item) { f->assign = mine->assign; f->assign_item = mine->assign_item; f->assign_len = mine->assign_len; }   /* ASSIGN may be left to another program */
+    f->dep_item = mine->dep_item; f->dep_desc = mine->dep_desc;
+    f->rel_key = mine->rel_key; f->rel_key_desc = mine->rel_key_desc;
+    if (mine->linage) f->linage = mine->linage;
+    return f;
 }
-void cob_ext_file_exit(const char *name, cob_file *mine)
+void cob_ext_file_exit(const char *name)
 {
     for (int i = 0; i < cob_nextf; i++)
         if (!strcmp(cob_extf[i].name, name)) {
-            cob_file *f = cob_extf[i].f;
-            if (f != mine) f->status = mine->saved_status;
+            cob_file *f = cob_extf[i].f; cob_ext_bind *b = f->ext_binds;
+            if (!b) return;
+            f->status = b->status;
+            if (b->assign || b->assign_item) { f->assign = b->assign; f->assign_item = b->assign_item; f->assign_len = b->assign_len; }
+            f->dep_item = b->dep_item; f->dep_desc = b->dep_desc;
+            f->rel_key = b->rel_key; f->rel_key_desc = b->rel_key_desc; f->linage = b->linage;
+            f->ext_binds = b->up; free(b);
             return;
         }
 }

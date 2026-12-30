@@ -1837,6 +1837,8 @@ static void parse_procedure_division(void)
         emit("\tadd r2, r0, r1");
         emit_la("r1", lab);
         emit("\tstw r1+0, r2");
+        for (int k = g_report_base; k < g_nreport; k++)            /* its reports print on the shared connector */
+            if (g_reports[k].file == i) { snprintf(lab, sizeof lab, ".Lrpt%d_%d", g_unit, k); emit_la("r1", lab); emit("\tstw r1+0, r2"); }
     }
 
     int cur_par = -1, cur_sec = -1;
@@ -1883,6 +1885,15 @@ static void parse_procedure_division(void)
             Para *p = is_word(peek(1), "section") ? para_find(t->s) : para_find_in(t->s, cur_sec >= 0 ? cur_sec : -1);
             if (!p) p = para_find(t->s);
             if (!p) die_at(t->line, "internal: paragraph '%s' not prescanned", t->s);
+            if (!p->is_section && t->kind == T_WORD && (!strcmp(t->s, "commit") || !strcmp(t->s, "rollback"))) {
+                /* a user's word until 2023, and a statement in 2023 and in other
+                 * compilers: alone in a sentence it does nothing.  Nothing is said
+                 * when some statement names the paragraph (cobol ISSUES-192) */
+                int used = 0;
+                for (int j = 1; j < g_ntok && !used; j++)
+                    used = is_word(&g_tok[j], t->s) && (is_word(&g_tok[j - 1], "perform") || is_word(&g_tok[j - 1], "to") || is_word(&g_tok[j - 1], "thru") || is_word(&g_tok[j - 1], "through"));
+                if (!used) warn_at(t->line, "'%s' is a paragraph-name here, not a statement: %s is COBOL 2023's, and not implemented", t->s, t->s[0] == 'c' ? "COMMIT" : "ROLLBACK");
+            }
             if (cur_par >= 0) { end_par_label(); pc_para_end(cur_par); emit_exit_check(cur_par); }
             if (p->is_section && cur_sec >= 0) { end_sec_label(); pc_para_end(cur_sec); emit_exit_check(cur_sec); }
             emit_para_label(p);
@@ -1953,8 +1964,6 @@ static void parse_procedure_division(void)
             if (!f->external) continue;
             char nm[80]; snprintf(nm, sizeof nm, "%s", f->name);
             emit_la("r3", lit_label((const unsigned char *)nm, (int)strlen(nm) + 1));
-            char lab[32]; snprintf(lab, sizeof lab, ".Lf%d_%d", f->unit, i);
-            emit_la("r4", lab);
             emit_call("cob_ext_file_exit");
         }
     emit("\tldw r3, sp+%d", SLOT_PBASE); emit_call("cob_perform_leave");

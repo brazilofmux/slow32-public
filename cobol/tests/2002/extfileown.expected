@@ -1,0 +1,12 @@
+sub 1: asked 1, got ONE   00
+sub: sub len 03
+mid: asked 3, got THREE 00
+sub 2: asked 1, got ONE   00
+mid: asked 2, got TWO   00
+sub: asked 3, got THREE 00
+main: key 00002 len 04 status 00
+main: asked 2, got TWO   00
+main: main len 04
+lin: linage-counter 0000000003
+lin: linage-counter 0000000004
+main: linage-counter 0000000004

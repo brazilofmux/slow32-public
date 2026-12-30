@@ -174,7 +174,7 @@ static void emit_unit_data(void)
         emit("\t.word %d", f->nalt);
         if (f->linage) emit("\t.word .Llin%d_%d", g_unit, i); else emit("\t.word 0");   /* LINAGE: lines/footing/top/bottom */
         for (int w = 0; w < 7; w++) emit("\t.word 0");    /* lin_lines lin_foot lin_top lin_bot lin_counter lin_eop lin_needs_top */
-        emit("\t.word 0");                                 /* saved_status (EXTERNAL) */
+        emit("\t.word 0");                                 /* ext_binds (EXTERNAL) */
         emit("\t.word 0");                                 /* reversed (OPEN INPUT ... REVERSED) */
         emit("\t.word 0");                                 /* pr_state (the print file's cursor) */
         emit("\t.word 0");                                 /* rbuf, rpos, rlen: the runtime's line-sequential read buffer */

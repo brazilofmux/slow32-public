@@ -462,6 +462,7 @@ static const char *const g_libsyms[] = {
     "cob_call_lens",
     "cob_call_nargs",
     "cob_call_nlens",
+    "cob_call_no_result",
     "cob_call_null_ptr",
     "cob_call_retaddr",
     "cob_call_returned",

@@ -207,7 +207,7 @@ static void lr_call(const char *fn, const LrVal *v, LrItem *it, int nit)
          * the item its record's length is left in */
         int u, i; char tail;
         if (v[3].k == LV_AT && v[3].off == 0 && sscanf(v[3].label, ".Lf%d_%d%c", &u, &i, &tail) == 2 && i >= 0 && i < g_nfile &&
-            g_files[i].unit == u && !g_files[i].external) {            /* (an EXTERNAL file's status item may be another program's) */
+            g_files[i].unit == u && !g_files[i].external) {            /* (an EXTERNAL file's block is reached through a cell) */
             const File *f = &g_files[i];
             lr_store(it, nit, v[3].label, LONG_MIN, -1, -1);
             lr_store_sym(it, nit, f->status_sym);

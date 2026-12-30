@@ -789,7 +789,9 @@ static void finish_data_division(void)
         if (s->lin_file >= 0) {
             /* LINAGE-COUNTER: the cell in the file's cob_file image */
             s->record = i; s->offset = COB_FILE_LIN_COUNTER_OFF;
-            snprintf(s->label, sizeof s->label, ".Lf%d_%d", g_files[s->lin_file].unit, s->lin_file);
+            /* an EXTERNAL file's: in the shared connector, through its cell */
+            if (g_files[s->lin_file].external) s->is_external = 1;
+            snprintf(s->label, sizeof s->label, ".Lf%s%d_%d", s->is_external ? "x" : "", g_files[s->lin_file].unit, s->lin_file);
             continue;
         }
         /* SYNCHRONIZED on a group (2023 13.18.55.4 rule 1): as if on each

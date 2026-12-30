@@ -30,7 +30,7 @@ dropped.
 | SR 1 | one of FROM, TO, USING, VALUE (FROM with TO is one element) | **refused**: a second one; FROM with TO **implemented** 2026-10-07 (item 38): shown from the FROM item, keyed into the TO item -- two slots at one place, the TO's initial content its FROM's (free/scrfromto, 2002/screenmore); **refused**: bad/std2002-screen-fromto-lit (FROM literal with TO) |
 | SR 2 | GLOBAL only on a named 01 | **test**: 2002/screenglobal (a contained program DISPLAYs the containing program's screen; implemented 2026-10-07: its references are bound in the declaring program before its procedure division); **refused**: bad/std2002-screen-global-item (on a subordinate entry); a GLOBAL screen's item with a run-time address is **refused** as not implemented |
 | SR 3, 5 | level 1-48 for a group, 1-49 for an elementary item | **refused**: level 50 ("bad level 50 in a screen"); a group at 49 is refused by its child's level |
-| SR 7 | an elementary item has PICTURE with FROM/TO/USING, or a VALUE, BLANK, ERASE or BELL | **test**: free/scrattr (BELL alone, VALUE alone), free/screrase; a PICTURE with neither is **refused** unless -dialect=gnucobol (BP-G4) |
+| SR 7 | an elementary item has PICTURE with FROM/TO/USING, or a VALUE, BLANK, ERASE or BELL | **test**: free/scrattr (BELL alone, VALUE alone), free/screrase, 2002/screenbare (BLANK LINE, ERASE or BELL alone, each acting at its own place); an entry with none of them is warned about; a PICTURE with neither is **refused** unless -dialect=gnucobol (BP-G4) |
 | SR 7, VALUE SR 15 | PICTURE with a numeric VALUE | **ruling**: refused. 13.17.3 rule 7 names "a PICTURE and a VALUE with a numeric literal", 13.18.63.3 rule 15 allows only an alphanumeric or national literal in the screen section; the narrower rule is kept |
 | SR 8 | FULL and JUSTIFIED not together | **refused**: bad/screen-full-just |
 | SR 9 | LOCALE with SIGN | **n/a**: PICTURE LOCALE is not implemented |
@@ -39,7 +39,7 @@ dropped.
 | GR 1 (13.17.4) | a clause at the lowest level wins | **test**: free/scr01color (colours), free/scrattr |
 | GR 2 | HIGHLIGHT against LOWLIGHT at different levels: the lower wins | **ruling**: both flags are kept and HIGHLIGHT is painted; one attribute is painted per field (below) |
 | format 1 | JUSTIFIED, BLANK WHEN ZERO not on a group | **refused**: bad/screen-group-just -- accepted and ignored before |
-| format 1 | ERASE, BLANK LINE not on a group | **ruling**: ERASE on a group is taken, applied from its first field, as ACAS writes it on its screens' 01 (free/screrase); BLANK LINE **implemented** 2026-10-07 (2002/screenmore) |
+| format 1 | ERASE, BLANK LINE not on a group | **ruling**: ERASE on a group is taken, applied from its first field, as ACAS writes it on its screens' 01 (free/screrase); BLANK LINE on a group likewise, once (2002/screenbare) |
 | format 1 | the 01 takes the group clauses | **test**: free/scrattr (AUTO, REQUIRED on the 01), free/scr01color -- only BLANK SCREEN, ERASE and the colours were taken before |
 | names | a screen-name is a user-defined word | **refused**: bad/screen-reserved-name -- MOVE and GLOBAL were taken as names |
 

@@ -7964,3 +7964,50 @@ number, was taken for the absolute line 1, with no message: the item was drawn
 in the wrong place.  The code asked for a word spelled "+", which there is none
 of.  Report Writer's LINE was right.  cobscr.py had the sign as a choice, turned
 off; it writes all three spellings now.  Test 2023/screensign.
+
+### 189. An EXTERNAL file used the first program's items (2026-12-30, fixed)
+
+Two programs with one EXTERNAL relative file, each naming a RELATIVE KEY of its
+own: the second asked for record 1 and was given record 2, status 00, for the
+key read was the first program's.  The connector was the first program's own
+block, and only its FILE STATUS was changed as programs came and went.  The
+same was true of the ASSIGN item (the second program's OPEN OUTPUT wrote over
+the first's file), of RECORD VARYING's DEPENDING ON item and of LINAGE's items;
+LINAGE-COUNTER in any program but the first was 0; a report on such a file
+printed on a connector never opened; and a program active twice left another's
+FILE STATUS item behind.  The standard asks for an external item for the
+RELATIVE KEY in every edition (85 VIII-11 rule 8, 2023 14.8.4.2), which is
+EC-EXTERNAL-DATA-MISMATCH where checked and was silence where not.
+
+The connector is a block of its own now, and each program's entry puts its items
+on it and its exit takes them off, a stack (cob_ext_file_enter).  Tests
+2002/extfileown, 2002/extfilereport.
+
+### 190. CALL ... RETURNING an item no result came for (2026-12-30, fixed)
+
+Under -std=2002 and later, `CALL "f" RETURNING A` with A PIC X(2) and f a C
+function, or a COBOL program without RETURNING, left A as it was, with no
+message.  What f is cannot be known when the CALL is compiled, so the run stops
+there, naming the item.  An integer item takes a C function's int as before.
+Test 2002/callnoresult.
+
+### 191. Screen items with nothing to show were dropped (2026-12-30, fixed)
+
+BLANK LINE, ERASE or BELL alone makes an elementary screen item (2023 13.17.3
+rule 7).  An entry with neither PICTURE nor VALUE was taken for a group, and
+with nothing below it BLANK LINE did nothing, and ERASE waited for the next
+item and cleared that one's line instead.  Such an entry is an item with no
+width now, and its place counts for the LINE PLUS after it.  Beside it: a group
+with BLANK SCREEN lost its LINE, colours and attributes for the items below; a
+group's BLANK LINE cleared the line again before each of them; and BLANK LINE
+with BLANK WHEN ZERO was refused as one clause written twice.  cobscr.py had
+none of these clauses; it writes them now, and found the last.  Test
+2002/screenbare.
+
+### 192. A paragraph named COMMIT (2026-12-30, a warning)
+
+`COMMIT.` alone in a sentence is a paragraph-name before 2023, and correctly so,
+but a statement to 2023 and to other compilers, whose programs then compiled and
+did nothing there.  COMMIT and ROLLBACK as paragraphs that no statement names
+are warned about; -std=2023 refuses them.  Tests 2002/commitpara,
+bad/std2023-commit-para.

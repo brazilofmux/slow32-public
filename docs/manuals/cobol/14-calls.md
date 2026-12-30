@@ -413,7 +413,8 @@ compiled to an object elsewhere and the object named to the driver,
   byte; the C side gets no length, so pass one.
 - `BY VALUE` passes an integer, a C `int`.
 - `RETURNING item` takes the C function's `int` result into an integer
-  item; `USAGE COMP-5` or `BINARY` holds it as C does.
+  item; `USAGE COMP-5` or `BINARY` holds it as C does.  With an item
+  of another kind, a `PIC X` say, the run stops with a message.
 - COBOL text is not terminated by a zero byte, and is padded with
   spaces.
 
