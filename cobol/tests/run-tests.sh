@@ -846,9 +846,17 @@ elif command -v python3 >/dev/null 2>&1 || [ -n "${GENDIR:-}" ]; then      # GEN
             *)                 report "gen/vary" 1 "$fout" ;;
         esac
     else echo "SKIP  gen/vary  (no python3, and GENDIR holds no vary-N.ref)"; GEN_SKIPPED="${GEN_SKIPPED:-} gen/vary"; fi
+    # PERFORM ranges that share an exit, against a model (gen-share.py; GnuCOBOL prints the same)
+    if command -v python3 >/dev/null 2>&1 || [ -f "${GENDIR:-/nonexistent}/share-1.ref" ]; then
+        fout="$(GEN=share STD=85 "$HERE/gen/run-ref.sh" 1 40 20 2>&1 | tail -1)"
+        case "$fout" in
+            "40 of 40 agree"*) report "gen/share" 0 "40 programs of 20 PERFORM groups each against the model" ;;
+            *)                 report "gen/share" 1 "$fout" ;;
+        esac
+    else echo "SKIP  gen/share  (no python3, and GENDIR holds no share-N.ref)"; GEN_SKIPPED="${GEN_SKIPPED:-} gen/share"; fi
 else
-    for g in gen/loop gen/held gen/native gen/hir gen/national gen/stddec gen/vary; do echo "SKIP  $g  (no python3 to write the programs)"; done
-    GEN_SKIPPED=" gen/loop gen/held gen/native gen/hir gen/national gen/stddec gen/vary"
+    for g in gen/loop gen/held gen/native gen/hir gen/national gen/stddec gen/vary gen/share; do echo "SKIP  $g  (no python3 to write the programs)"; done
+    GEN_SKIPPED=" gen/loop gen/held gen/native gen/hir gen/national gen/stddec gen/vary gen/share"
 fi
 
 # Gate 8 (sanitizers): the compiler itself, built with the address and

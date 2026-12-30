@@ -305,3 +305,9 @@ model's of the text's figures. `GEN=vary STD=2002 tests/gen/run-ref.sh 1 100
 15`. Of at most two items GnuCOBOL agrees with the model everywhere (1,800
 loops); a third it sets late (`docs/oracles.md`). The harness runs 40
 (gen/vary).
+
+`gen-share.py SEED [N]` writes N groups of paragraphs whose PERFORM ranges
+share exits, one range inside another, with GO TO and TIMES; the expected
+lines are its model's, the exit the innermost range's (cobol ISSUES-194), and
+GnuCOBOL prints the same. `GEN=share STD=85 tests/gen/run-ref.sh 1 100 20`.
+The harness runs 40 (gen/share).

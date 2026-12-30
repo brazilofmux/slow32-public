@@ -8011,3 +8011,24 @@ but a statement to 2023 and to other compilers, whose programs then compiled and
 did nothing there.  COMMIT and ROLLBACK as paragraphs that no statement names
 are warned about; -std=2023 refuses them.  Tests 2002/commitpara,
 bad/std2023-commit-para.
+
+### 193. MOVE of a COMP-5 item to an alphanumeric one (2026-12-30, fixed)
+
+PIC 9(8) COMP-5 holding 1234, moved to PIC X(8), gave 00000012: the digits sent
+were the binary field's capacity, ten of them, and the last two were cut off.  A
+number of 9(4) COMP-5 lost its last digit the same way.  No message.  COMP was
+right.  Capacity is DISPLAY's rule for the usage (docs/dialect.md); the MOVE
+sends the PICTURE's digits now, as GnuCOBOL does, for COMP-X too.  Test
+free/comp5move.
+
+### 194. PERFORM ranges that share an exit (2026-12-30, fixed)
+
+PERFORM A1 THRU X1 inside PERFORM B1 THRU X1: after the inner one the outer had
+no return, and control fell through past X1.  The runtime drops a range that is
+performed again while it is under way, having been left by a GO TO, and took any
+range with the same exit for the same range.  The standard leaves the case
+undefined; docs/dialect.md said it went as in GnuCOBOL and Micro Focus, where
+the exit is the innermost's and then the outer's, and it did not.  A range is
+known by its first paragraph as well now, read from the PERFORM's own jump, so
+the short entries are as they were (cob_perform_push_rest).  Test
+free/performshare; tests/gen/gen-share.py writes such programs.

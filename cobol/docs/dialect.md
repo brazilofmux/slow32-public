@@ -495,7 +495,8 @@ given, because majesty's `.prn` oracles were produced under it.
 - **`COMP-5` width**: 1, 2, 4, 8 bytes for 1-2, 3-4, 5-9, 10-18
   digits -- GnuCOBOL's, because COMP-5 is GnuCOBOL's usage and
   majesty's `pic 9 comp-5` is one byte there. DISPLAY of a COMP-5 or
-  C-ABI item shows the field's full capacity (3, 5, 10, 19 digits),
+  C-ABI item shows the field's full capacity (3, 5, 10, 19 digits; a
+  MOVE to an alphanumeric item sends the PICTURE's digits),
   not the picture's digits; DISPLAY of a COMP item shows the picture's.
 - **Numeric DISPLAY sign**: trailing overpunch; a negative last digit
   is `p`..`y` (X'70'..X'79'), a positive one the plain digit. That is a
@@ -688,8 +689,10 @@ each is refused or behaves as the standard says.
 - **RM's I-O status codes** (FILETYPE 21): here the standard's codes.
   The suite's papers do not depend on them.
 - **PERFORM with a return address bound to each procedure** (RM's
-  PERFORM-TYPE): here a stack, as GnuCOBOL and MF's default have it.
-  An abandoned range is dropped when it is performed again.
+  PERFORM-TYPE): here a stack, as GnuCOBOL and MF's default have it: ranges that share
+  an exit nest, the exit the innermost's first (cobol ISSUES-194). An
+  abandoned range is dropped when it -- the same first paragraph and the
+  same last -- is performed again.
 - **Locked records:** one process, so no locking.
 
 ## COBOL 85 beyond v1 (all landed by 2026-08-31)

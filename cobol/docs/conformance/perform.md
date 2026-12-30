@@ -32,7 +32,7 @@ AFTER) -- all 348 programs match GnuCOBOL's tally.
 | rule | paraphrase | disposition |
 |---|---|---|
 | 1 | the range of a PERFORM | **test**: fixed/control, CCVS NC1xx |
-| 2 | overlapping ranges are undefined | **ruling**: the runtime's PERFORM stack abandons an active range re-entered (libcob cob_perform_push); Open Systems relies on the classic behaviour |
+| 2 | overlapping ranges are undefined | **ruling**: the runtime's PERFORM stack abandons an active range re-entered (libcob cob_perform_push); Open Systems relies on the classic behaviour. Two ranges with one exit and different beginnings nest, as Micro Focus and GnuCOBOL have it: free/performshare, gen/share |
 | 3 | VARYING an index-name FROM an identifier that is not positive is EC-RANGE-PERFORM-VARYING | **test**: 2002/perfvary -- not raised before this sweep |
 | 4-8 | out-of-line and inline alike; the return mechanism; THRU; falling into a range; basic PERFORM | **test**: fixed/control, CCVS NC101A-NC108M |
 | 9 | TIMES: the count taken at the start, zero or negative runs nothing | **test**: fixed/control, CCVS |

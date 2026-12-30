@@ -1077,7 +1077,9 @@ static int num_to_digits(const void *p, const cob_desc *d, char *out)
     }
     long long v = cob_get_num(p, d);
     unsigned long long mag = v < 0 ? (unsigned long long)(-v) : (unsigned long long)v;
-    int digits = (d->flags & COB_F_NOTRUNC) ? capacity_digits(d->size) : d->digits;
+    /* the PICTURE's digits, for COMP-5 and COMP-X too: DISPLAY alone shows
+     * their capacity (cobol ISSUES-193; GnuCOBOL the same) */
+    int digits = d->digits ? d->digits : capacity_digits(d->size);
     if (np) {
         /* the stored digits, the P positions zeros on the side they sit */
         int stored = digits - np, o = 0;
@@ -3302,6 +3304,16 @@ void cob_perform_push_rest(int *cell, void *ret);
 void *cob_perform_exit_rest(int *cell);
 void cob_perform_push(int *cell, void *ret);
 
+/* where the PERFORM that returns to ret began: its jump to the range's
+ * first paragraph is the instruction before (sort.h emit_body and its
+ * like), a JAL (docs/SPEC.md); 0 for anything else */
+static unsigned perform_start(const void *ret)
+{
+    unsigned at = (unsigned)(uintptr_t)ret - 4, w = *(const unsigned *)(uintptr_t)at;
+    if ((w & 0xFFF) != 0x40) return 0;             /* JAL r0 */
+    unsigned imm = ((w >> 31) ? 0xFFF00000u : 0) | (w & 0xFF000) | ((w >> 9) & 0x800) | ((w >> 20) & 0x7FE);
+    return at + imm;
+}
 void cob_perform_push_rest(int *cell, void *ret)
 {
     /* A range already on the stack was left by a GO TO (GLENTER: the S
@@ -3309,10 +3321,17 @@ void cob_perform_push_rest(int *cell, void *ret)
      * the screen); COBOL forbids performing an active range, so that frame
      * and everything above it are abandoned.  Replacing it keeps the stack
      * bounded by the number of distinct ranges, as the per-paragraph return
-     * slots of the classic runtimes are.  A frame at or below the base is
+     * slots of the classic runtimes are.  A range is its first paragraph and
+     * its last: one that begins elsewhere and shares the exit is another,
+     * performed inside the first, and the exit is the innermost's, then the
+     * first's again (cobol ISSUES-194).  A frame at or below the base is
      * another activation's (a recursive program's caller): not this one's. */
     int k = *cell;
-    if (k > pbase) pframes_drop(k - 1);
+    if (k > pbase) {
+        unsigned start = perform_start(ret);
+        while (k > pbase && perform_start(pstk[k - 1].ret) != start) k = pstk[k - 1].prev;
+        if (k > pbase) pframes_drop(k - 1);
+    }
     if (psp == pcap) {
         pcap = pcap ? 2 * pcap : 256;
         pstk = realloc(pstk, (size_t)pcap * sizeof *pstk);
